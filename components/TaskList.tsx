@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
+import CopyButton from "./CopyButton";
 import StatusPicker from "./StatusPicker";
 import type { ApiTask } from "./types";
 
@@ -10,13 +11,6 @@ interface Props {
   status: string;
   onEdit: (task: ApiTask) => void;
 }
-
-const TRIAGE_ACTIONS: { label: string; patch: Record<string, unknown> }[] = [
-  { label: "Todo", patch: { status: "todo" } },
-  { label: "今日やる", patch: { status: "todo", scheduledDate: "today" } },
-  { label: "Backlog", patch: { status: "backlog" } },
-  { label: "Waiting", patch: { status: "waiting" } },
-];
 
 function todayLocal(): string {
   const d = new Date();
@@ -57,12 +51,6 @@ export default function TaskList({ status, onEdit }: Props) {
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
-  const removeTask = async (id: string) => {
-    if (!confirm("このタスクを削除しますか?")) return;
-    await fetch(`/api/tasks/${id}`, { method: "DELETE" });
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-  };
-
   if (tasks === null) return <div className="empty">読み込み中…</div>;
   if (tasks.length === 0) {
     return (
@@ -87,6 +75,11 @@ export default function TaskList({ status, onEdit }: Props) {
               status={task.status}
               onChange={(next) => patchTask(task.id, { status: next })}
             />
+            <CopyButton
+              text={`T-${task.seq} ${task.title}`}
+              title="ID+タスク名をコピー"
+            />
+            {task.seq !== null && <span className="task-id">T-{task.seq}</span>}
             <span className="row-title">{task.title}</span>
             <span className="row-meta">
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
@@ -106,22 +99,6 @@ export default function TaskList({ status, onEdit }: Props) {
                 </span>
               )}
             </span>
-            {status === "inbox" && (
-              <span className="row-actions" onClick={(e) => e.stopPropagation()}>
-                {TRIAGE_ACTIONS.map((action) => (
-                  <button
-                    key={action.label}
-                    className="ghost-btn"
-                    onClick={() => patchTask(task.id, action.patch)}
-                  >
-                    {action.label}
-                  </button>
-                ))}
-                <button className="ghost-btn danger" onClick={() => removeTask(task.id)}>
-                  削除
-                </button>
-              </span>
-            )}
           </div>
         );
       })}

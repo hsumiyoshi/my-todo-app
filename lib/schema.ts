@@ -2,6 +2,7 @@ import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 
 export const tasks = sqliteTable("tasks", {
   id: text("id").primaryKey(),
+  seq: integer("seq"),
   title: text("title").notNull(),
   description: text("description"),
   status: text("status").notNull().default("inbox"),

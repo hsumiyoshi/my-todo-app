@@ -169,9 +169,14 @@ export function createTask(input: TaskInput, actor: Actor): Task {
     throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
   }
 
+  const db = getDb();
+  const maxSeq =
+    db.select({ max: sql<number>`COALESCE(MAX(${tasks.seq}), 0)` }).from(tasks).get()?.max ?? 0;
+
   const now = nowIso();
   const row: TaskRow = {
     id: randomUUID(),
+    seq: maxSeq + 1,
     title: input.title.trim(),
     description: input.description ?? null,
     status,
@@ -196,7 +201,7 @@ export function createTask(input: TaskInput, actor: Actor): Task {
     updatedAt: now,
     completedAt: status === "done" ? now : null,
   };
-  getDb().insert(tasks).values(row).run();
+  db.insert(tasks).values(row).run();
   logActivity(row.id, actor, "create", { title: row.title });
   return toApi(row);
 }

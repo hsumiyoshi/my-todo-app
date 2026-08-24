@@ -1,6 +1,7 @@
 // クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
 export interface ApiTask {
   id: string;
+  seq: number | null;
   title: string;
   description: string | null;
   status: string;

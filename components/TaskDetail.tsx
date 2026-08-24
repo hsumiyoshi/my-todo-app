@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { STATUS_LABELS, STATUS_ORDER, type ApiActivity, type ApiTask } from "./types";
 
@@ -38,6 +39,7 @@ function formFrom(t: ApiTask) {
     assigneeType: t.assigneeType,
     acceptance: t.acceptance ?? "",
     waitingFor: t.waitingFor ?? "",
+    links: t.links.join("\n"),
   };
 }
 
@@ -53,6 +55,7 @@ const EMPTY_FORM = {
   assigneeType: "human",
   acceptance: "",
   waitingFor: "",
+  links: "",
 };
 
 export default function TaskDetail({
@@ -120,6 +123,10 @@ export default function TaskDetail({
           assigneeType: form.assigneeType,
           acceptance: form.acceptance,
           waitingFor: form.waitingFor,
+          links: form.links
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean),
         }),
       });
       if (res.ok) {
@@ -160,9 +167,24 @@ export default function TaskDetail({
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
+  const linkLines = form.links
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
   return (
     <>
-      <h1 className="view-title">タスク編集</h1>
+      <div className="modal-head">
+        {task?.seq != null && (
+          <>
+            <CopyButton text={`T-${task.seq} ${form.title}`} title="ID+タスク名をコピー" />
+            <span className="task-id">T-{task.seq}</span>
+          </>
+        )}
+        <h1 className="view-title" style={{ margin: 0 }}>
+          タスク編集
+        </h1>
+      </div>
       <div className="form-grid">
         <label>タイトル</label>
         <input value={form.title} onChange={set("title")} />
@@ -207,7 +229,30 @@ export default function TaskDetail({
             <input value={form.waitingFor} onChange={set("waitingFor")} />
           </>
         )}
+        <label>関連資料(1行に1つ)</label>
+        <textarea
+          value={form.links}
+          onChange={set("links")}
+          placeholder={"https://github.com/...\n/docs/spec.md"}
+          style={{ minHeight: 56 }}
+        />
       </div>
+      {linkLines.length > 0 && (
+        <div className="links-list">
+          {linkLines.map((link) => (
+            <div key={link} className="link-item">
+              <CopyButton text={link} title="パス/URLをコピー" />
+              {/^https?:\/\//.test(link) ? (
+                <a href={link} target="_blank" rel="noreferrer" className="link-text">
+                  {link}
+                </a>
+              ) : (
+                <span className="link-text">{link}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn primary" onClick={save} disabled={saving}>
           保存

@@ -61,6 +61,14 @@ function createDb(): DB {
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
   sqlite.exec(BOOTSTRAP_SQL);
+
+  // seq(表示用の短いID T-<n>)の追加マイグレーション。既存行は挿入順で採番
+  const columns = sqlite.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
+  if (!columns.some((c) => c.name === "seq")) {
+    sqlite.exec("ALTER TABLE tasks ADD COLUMN seq INTEGER");
+  }
+  sqlite.exec("UPDATE tasks SET seq = rowid WHERE seq IS NULL");
+
   return drizzle(sqlite, { schema });
 }
 
