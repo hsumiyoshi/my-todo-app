@@ -33,3 +33,28 @@ curl "http://localhost:3000/api/tasks?assignee_type=ai&status=next" \
 ```
 
 API 仕様の全体は [docs/DESIGN.md](docs/DESIGN.md) §4 を参照。
+
+## MCP サーバー(Claude Code などから直接操作)
+
+REST API をラップした MCP サーバーを同梱している。Claude Code に登録するには
+`.mcp.json`(または `claude mcp add`)で以下を設定する:
+
+```json
+{
+  "mcpServers": {
+    "my-todo": {
+      "command": "node",
+      "args": ["/path/to/my-todo-app/mcp/server.mjs"],
+      "env": {
+        "TODO_API_URL": "http://localhost:3000",
+        "TODO_API_TOKEN": "<API_TOKEN と同じ値>",
+        "TODO_ACTOR_ID": "claude-code:main"
+      }
+    }
+  }
+}
+```
+
+ツール: `list_tasks` / `create_task` / `get_task` / `update_task` / `complete_task` /
+`add_comment` / `next_ai_tasks`(AI委任済み未着手の取得)/ `get_stats`。
+すべての操作は `ai:<TODO_ACTOR_ID>` として履歴に記録される。

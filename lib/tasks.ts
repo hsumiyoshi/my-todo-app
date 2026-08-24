@@ -40,10 +40,12 @@ export function toApi(row: TaskRow): Task {
   return { ...row, tags: parseJsonArray(row.tags), links: parseJsonArray(row.links) };
 }
 
-export type ViewName = "today" | "inbox" | "due";
+export type ViewName = "today" | "inbox" | "due" | "timeline";
 
 export interface TaskFilters {
   view?: ViewName;
+  /** view=timeline の対象日 (YYYY-MM-DD)。省略時は今日 */
+  date?: string;
   statuses?: string[];
   tag?: string;
   project?: string;
@@ -71,6 +73,21 @@ export function listTasks(filters: TaskFilters): Task[] {
     );
   } else if (filters.view === "inbox") {
     conditions.push(eq(tasks.status, "inbox"));
+  } else if (filters.view === "timeline") {
+    // 対象日にタイムブロック配置済みのタスク + 配置候補(その日にやる予定/期限の未完了タスク)。
+    // クライアント側で timeBlockStart の有無により2つに分ける。
+    const date = filters.date ?? todayStr();
+    const candidateDates =
+      date === todayStr()
+        ? or(sql`${tasks.scheduledDate} <= ${date}`, sql`${tasks.dueDate} <= ${date}`)!
+        : or(eq(tasks.scheduledDate, date), eq(tasks.dueDate, date))!;
+    conditions.push(
+      or(
+        like(tasks.timeBlockStart, `${date}%`),
+        and(notInArray(tasks.status, ["done", "archived"]), candidateDates)!
+      )!
+    );
+    orderBy = [asc(tasks.timeBlockStart), asc(tasks.createdAt)];
   } else if (filters.view === "due") {
     conditions.push(isNotNull(tasks.dueDate), notInArray(tasks.status, ["done", "archived"]));
     orderBy = [asc(tasks.dueDate), asc(tasks.createdAt)];

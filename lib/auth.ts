@@ -43,20 +43,20 @@ export type Actor = string; // "human" | "ai:<session-id>" など
  * - Bearer API_TOKEN → X-Actor-Id(なければ ai:unknown)
  */
 export function authenticateApi(req: NextRequest): Actor | null {
-  const expected = expectedSessionValue();
-  const cookieValue = req.cookies.get(SESSION_COOKIE)?.value;
-  if (!expected || (cookieValue !== undefined && safeEqual(cookieValue, expected))) {
-    return "human";
-  }
-
+  // Bearer は開発モード(APP_PASSWORD 未設定)でも先に判定する。
+  // そうしないと開発モードで AI の操作がすべて human として記録されてしまう。
   const auth = req.headers.get("authorization");
   const apiToken = process.env.API_TOKEN;
   if (auth?.startsWith("Bearer ") && apiToken) {
     const token = auth.slice("Bearer ".length).trim();
-    if (safeEqual(token, apiToken)) {
-      const actorId = req.headers.get("x-actor-id")?.trim();
-      return actorId ? `ai:${actorId.replace(/^ai:/, "")}` : "ai:unknown";
-    }
+    if (!safeEqual(token, apiToken)) return null;
+    const actorId = req.headers.get("x-actor-id")?.trim();
+    return actorId ? `ai:${actorId.replace(/^ai:/, "")}` : "ai:unknown";
   }
+
+  const expected = expectedSessionValue();
+  if (!expected) return "human"; // 開発モード
+  const cookieValue = req.cookies.get(SESSION_COOKIE)?.value;
+  if (cookieValue !== undefined && safeEqual(cookieValue, expected)) return "human";
   return null;
 }

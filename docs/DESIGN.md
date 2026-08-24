@@ -1,6 +1,6 @@
-# my-todo-app 詳細設計(フェーズ1 MVP)
+# my-todo-app 詳細設計
 
-- ステータス: v0.1
+- ステータス: v0.2(フェーズ1 MVP + フェーズ2 実装済み)
 - 前提: [REQUIREMENTS.md](../REQUIREMENTS.md) v0.2
 
 ## 1. 技術スタック(MVP確定)
@@ -68,11 +68,14 @@
 | `DELETE /api/tasks/:id` | 削除(activity_log は残す) |
 | `POST /api/tasks/:id/comments` | コメント追加(activity_log に `comment` として記録) |
 | `GET /api/export` | 全データ JSON エクスポート |
+| `GET /api/stats` | 統計(KPI・日別完了数・見積vs実績・タグ別・ステータス内訳) |
 
 ### view クエリの定義(UI と AI で同一ロジックを共有)
 - `today`: `scheduled_date <= 今日` または `due_date <= 今日` のうち未完了(done/archived 以外)
 - `inbox`: `status = inbox`
 - `due`: `due_date IS NOT NULL` かつ未完了、`due_date` 昇順
+- `timeline`(+`date=YYYY-MM-DD`、省略時は今日): 対象日にタイムブロック配置済みのタスク +
+  配置候補(その日にやる予定/期限の未完了タスク)。クライアントは `time_block_start` の有無で2群に分ける
 
 ### autopilot 向け定型クエリ
 - `GET /api/tasks?assignee_type=ai&status=next` — 「AI に委任済みで未着手」の取得
@@ -84,8 +87,30 @@
 /today    今日ビュー(デフォルト)
 /inbox    インボックス + 整理操作
 /due      期限順ビュー
+/timeline タイムライン(タイムブロッキング)
+/stats    統計ダッシュボード
 /tasks/:id タスク詳細・編集(履歴表示含む)
 ```
+
+### タイムライン(フェーズ2)
+- 6:00〜24:00 を30分刻みの縦タイムラインで表示。日送りナビ付き(デフォルト今日)
+- 左に「未配置」リスト(その日にやる予定/期限があり、まだ時間を確保していないタスク)
+- 未配置タスクをドラッグ&ドロップで配置(30分スナップ)。所要時間は見積り(なければ60分)
+- 配置済みブロックもドラッグで移動可、× で解除。重なりはレーン分割で並べる
+
+### 統計ダッシュボード(フェーズ2)
+- KPI: 直近7日の完了(前週比)/ オープンタスク数 / インボックス滞留(件数・平均日数)/ AI処理比率(30日)
+- 完了数の推移(28日、人間/AI の積み上げバー。表表示への切り替え付き)
+- 見積り vs 実績の散布図(基準線 = 見積りどおり)
+- タグ別完了(30日)とオープンタスクのステータス内訳
+- 完了の集計は activity_log の status_change(→done)をタスクごとに最後の1件へ集約して数える
+  (完了→戻す→再完了は最後のみ。操作主体の human / ai:* で人間・AIを判別)
+
+### MCP サーバー(フェーズ2)
+- `mcp/server.mjs`。REST API の薄いラッパー(stdio)。`npm run mcp` で起動
+- 環境変数: `TODO_API_URL` / `TODO_API_TOKEN` / `TODO_ACTOR_ID`(履歴に ai:<この値> で記録)
+- ツール: `list_tasks` `create_task`(quick簡易記法対応)`get_task` `update_task`
+  `complete_task`(実績分の記録可)`add_comment` `next_ai_tasks`(autopilot用)`get_stats`
 
 - 全ビュー共通: 上部にクイック入力欄(`n` キーでフォーカス)。タイトルのみで Enter → inbox に保存
 - クイック入力の簡易記法(MVP はこの3つのみ、決定的パース):
@@ -119,9 +144,10 @@ docs/DESIGN.md
 REQUIREMENTS.md
 ```
 
-## 7. フェーズ2 に持ち越すもの
+## 7. フェーズ3 に持ち越すもの
 
-- MCP サーバー(REST API の薄いラッパーとして別パッケージ `mcp/` に実装予定)
-- タイムラインビュー(time_block カラムは定義済み)
-- 統計ダッシュボード(activity_log と completed_at が材料)
 - インボックス整理のキーボード操作、手動並び替え UI(sort_order は定義済み)
+- 繰り返しタスク、週次レビュー支援
+- カレンダー連携(タイムブロックの Google Calendar 同期)
+- 通知・リマインド
+- autopilot 高度化(タスク委任の運用ルール、実行結果の自動反映)

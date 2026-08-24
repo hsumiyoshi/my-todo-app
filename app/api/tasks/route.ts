@@ -16,8 +16,13 @@ export async function GET(req: NextRequest) {
 
   const params = req.nextUrl.searchParams;
   const view = params.get("view");
+  const date = params.get("date");
   const filters: TaskFilters = {
-    view: view && ["today", "inbox", "due"].includes(view) ? (view as ViewName) : undefined,
+    view:
+      view && ["today", "inbox", "due", "timeline"].includes(view)
+        ? (view as ViewName)
+        : undefined,
+    date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
     statuses: params.get("status")?.split(",").filter(Boolean),
     tag: params.get("tag") ?? undefined,
     project: params.get("project") ?? undefined,
