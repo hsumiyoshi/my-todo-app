@@ -13,7 +13,8 @@
   --accent-text: #ffffff;
   --danger: #de5454;
   --warning: #b98500;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 16px rgba(0, 0, 0, 0.045);
+  --shadow-pop: 0 4px 10px rgba(0, 0, 0, 0.08), 0 12px 32px rgba(0, 0, 0, 0.1);
   /* チャート用トークン(検証済みリファレンスパレット) */
   --viz-surface: #ffffff;
   --viz-series-1: #2a78d6;
@@ -40,7 +41,8 @@
     --accent-text: #ffffff;
     --danger: #e5726f;
     --warning: #d9a933;
-    --shadow: none;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.25);
+    --shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.45);
     --viz-surface: #17181b;
     --viz-series-1: #3987e5;
     --viz-series-2: #d95926;
@@ -62,7 +64,12 @@ html {
 body {
   margin: 0;
   min-height: 100%;
-  background: var(--bg);
+  background: radial-gradient(
+      1200px 500px at 75% -10%,
+      color-mix(in srgb, var(--accent) 5%, transparent),
+      transparent 70%
+    ),
+    var(--bg);
   color: var(--text);
   font-family: var(--font-inter), var(--font-noto), "Hiragino Kaku Gothic ProN",
     "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
@@ -70,6 +77,15 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 a {
@@ -101,9 +117,14 @@ textarea {
 }
 
 .sidebar {
-  width: 210px;
+  width: 216px;
   flex-shrink: 0;
-  background: var(--sidebar-bg);
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 3.5%, transparent),
+      transparent 240px
+    ),
+    var(--sidebar-bg);
   border-right: 1px solid var(--border);
   padding: 14px 10px;
   display: flex;
@@ -125,11 +146,24 @@ textarea {
 }
 
 .brand-mark {
-  width: 16px;
-  height: 16px;
-  border-radius: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
   background: linear-gradient(135deg, var(--accent), #8b7ae8);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 40%, transparent);
   flex-shrink: 0;
+  position: relative;
+}
+
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 5px 4px 6px 4px;
+  border: 2px solid #fff;
+  border-top: none;
+  border-right: none;
+  transform: rotate(-48deg) skewX(-8deg);
+  border-radius: 1px;
 }
 
 .sidebar-nav {
@@ -163,6 +197,28 @@ textarea {
   background: var(--accent-soft);
   color: var(--text);
   font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.nav-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-count {
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 17px;
+}
+
+.nav-item.active .nav-count {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .sidebar-foot {
@@ -274,24 +330,48 @@ textarea {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(10, 10, 14, 0.45);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding: 7vh 16px 16px;
   z-index: 100;
   overflow-y: auto;
+  animation: fade-in 0.15s ease;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .modal-panel {
   position: relative;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 20px 24px 24px;
   width: 100%;
   max-width: 620px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-pop);
+  animation: modal-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .modal-close {
@@ -371,7 +451,15 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: var(--shadow);
-  overflow: hidden;
+  /* overflow: hidden にするとステータスピッカーのポップオーバーが切れる */
+}
+
+.row:first-child {
+  border-radius: 8px 8px 0 0;
+}
+
+.row:last-child {
+  border-radius: 0 0 8px 8px;
 }
 
 .row {
@@ -379,10 +467,11 @@ textarea {
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  min-height: 40px;
+  min-height: 42px;
   border-bottom: 1px solid var(--border);
   transition: background 0.08s ease;
   flex-wrap: wrap;
+  cursor: pointer;
 }
 
 .row:last-child {
@@ -394,8 +483,8 @@ textarea {
 }
 
 .check {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
   border: 1.5px solid var(--border-strong);
   border-radius: 50%;
@@ -403,18 +492,91 @@ textarea {
   align-items: center;
   justify-content: center;
   color: transparent;
-  transition: border-color 0.1s ease, background 0.1s ease, color 0.1s ease;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease,
+    transform 0.12s ease;
 }
 
 .check:hover {
   border-color: var(--accent);
-  color: var(--accent);
+  transform: scale(1.12);
 }
 
 .check.checked {
-  background: var(--accent);
+  background: linear-gradient(135deg, var(--accent), #8b7ae8);
   border-color: var(--accent);
   color: var(--accent-text);
+  animation: check-pop 0.2s ease;
+}
+
+@keyframes check-pop {
+  0% {
+    transform: scale(0.8);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---- ステータスピッカー ---- */
+
+.status-picker {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 148px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: var(--shadow-pop);
+  animation: pop-in 0.14s ease;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.popover-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.popover-item:hover {
+  background: var(--surface-2);
+}
+
+.popover-item.current {
+  background: var(--accent-soft);
+}
+
+.popover-check {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 11px;
 }
 
 .status-dot {
@@ -436,14 +598,9 @@ textarea {
 }
 
 .row-title {
-  cursor: pointer;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 13.5px;
-}
-
-.row-title:hover {
-  color: var(--accent);
 }
 
 .row.done .row-title {
@@ -464,8 +621,9 @@ textarea {
   font-size: 11px;
   color: var(--text-2);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.5px 6px;
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  border-radius: 5px;
+  padding: 0.5px 7px;
   white-space: nowrap;
 }
 
@@ -563,14 +721,16 @@ textarea {
 }
 
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent), #7c6ee0);
+  border-color: transparent;
   color: var(--accent-text);
   font-weight: 500;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 .btn.primary:hover {
   filter: brightness(1.08);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .btn.danger {
@@ -1050,43 +1210,152 @@ textarea {
 /* ---- レスポンシブ ---- */
 
 @media (max-width: 700px) {
+  body {
+    font-size: 14px;
+  }
   .app {
     flex-direction: column;
   }
+  /* サイドバー → 上部固定バー(横スクロールのステータスタブ) */
   .sidebar {
     width: 100%;
     height: auto;
-    position: static;
+    position: sticky;
+    top: 0;
+    z-index: 60;
     flex-direction: row;
     align-items: center;
-    padding: 8px 12px;
-    gap: 10px;
+    padding: 8px 10px;
+    gap: 8px;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    overflow-x: auto;
+    background: color-mix(in srgb, var(--sidebar-bg) 82%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .brand-name {
+    display: none;
   }
   .sidebar-nav {
     flex-direction: row;
-    gap: 2px;
+    gap: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: 1;
   }
-  .nav-item span {
+  .sidebar-nav::-webkit-scrollbar {
     display: none;
   }
-  .nav-item.active span {
-    display: inline;
+  .nav-item {
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    font-size: 12.5px;
+    flex-shrink: 0;
+  }
+  .nav-item.active {
+    box-shadow: none;
+  }
+  .nav-count {
+    line-height: 16px;
+    padding: 0 5px;
   }
   .sidebar-foot {
     display: none;
   }
   .content-inner {
-    padding: 16px 14px 60px;
+    padding: 14px 12px 70px;
+  }
+  /* タスク行: 1行目にステータス+タイトル、2行目にメタ情報 */
+  .row {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    row-gap: 3px;
+    padding: 10px 12px;
+  }
+  .row .status-picker {
+    margin-top: 1px;
+  }
+  .row-title {
+    font-size: 14px;
+  }
+  .row-meta {
+    grid-column: 2;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+  .row-actions {
+    grid-column: 2;
+    padding-left: 0;
+  }
+  .ghost-btn {
+    padding: 6px 10px;
+    font-size: 12.5px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+  .qa-hint {
+    display: none;
+  }
+  .qa-key {
+    display: none;
+  }
+  /* モーダル → フルスクリーンシート */
+  .modal-overlay {
+    padding: 0;
+    align-items: stretch;
+  }
+  .modal-panel {
+    max-width: none;
+    min-height: 100%;
+    border-radius: 0;
+    border: none;
+    padding: 20px 16px 40px;
+    animation: sheet-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  @keyframes sheet-in {
+    from {
+      opacity: 0.6;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .modal-close {
+    top: 14px;
+    right: 14px;
+    font-size: 22px;
+    padding: 6px 10px;
   }
   .form-grid {
     grid-template-columns: 1fr;
     gap: 4px;
   }
   .form-grid label {
-    margin-top: 8px;
+    margin-top: 10px;
+  }
+  .form-grid input,
+  .form-grid select,
+  .form-grid textarea {
+    padding: 9px 12px;
+    font-size: 15px; /* iOSの自動ズームを防ぐ */
+  }
+  .quick-add input {
+    font-size: 15px;
+    padding: 11px 0;
+  }
+  .comment-box input {
+    font-size: 15px;
+    padding: 9px 12px;
+  }
+  .btn {
+    padding: 8px 16px;
+  }
+  .btn.small {
+    padding: 4px 10px;
   }
   .timeline-layout {
     grid-template-columns: 1fr;
@@ -1096,5 +1365,8 @@ textarea {
   }
   .chart-grid {
     grid-template-columns: 1fr;
+  }
+  .chip-title {
+    max-width: 120px;
   }
 }

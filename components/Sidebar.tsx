@@ -2,15 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { REFRESH_EVENT } from "./QuickAdd";
 import { STATUS_DOT, STATUS_LABELS, STATUS_ORDER } from "./types";
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const [counts, setCounts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await fetch("/api/counts");
+        if (res.ok) setCounts((await res.json()).counts);
+      } catch {
+        // 件数はベストエフォート表示
+      }
+    };
+    load();
+    window.addEventListener(REFRESH_EVENT, load);
+    return () => window.removeEventListener(REFRESH_EVENT, load);
+  }, []);
+
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
         <span className="brand-mark" />
-        my-todo
+        <span className="brand-name">my-todo</span>
       </div>
       <nav className="sidebar-nav">
         {STATUS_ORDER.map((status) => {
@@ -27,7 +45,10 @@ export default function Sidebar() {
                 }`}
                 style={{ color: dot.color }}
               />
-              <span>{STATUS_LABELS[status]}</span>
+              <span className="nav-label">{STATUS_LABELS[status]}</span>
+              {counts[status] !== undefined && counts[status] > 0 && (
+                <span className="nav-count">{counts[status]}</span>
+              )}
             </Link>
           );
         })}
@@ -38,7 +59,7 @@ export default function Sidebar() {
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4">
             <path d="M2.5 13.5v-4M6.5 13.5v-8M10.5 13.5v-5.5M14 13.5V2.5" strokeLinecap="round" />
           </svg>
-          <span>統計</span>
+          <span className="nav-label">統計</span>
         </Link>
       </nav>
       <div className="sidebar-foot">

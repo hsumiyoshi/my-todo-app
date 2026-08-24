@@ -302,6 +302,19 @@ export function addComment(id: string, text: string, actor: Actor): boolean {
   return true;
 }
 
+/** サイドバーのバッジ用: ステータスごとの件数 */
+export function countsByStatus(): Record<string, number> {
+  const rows = getDb()
+    .select({ status: tasks.status, count: sql<number>`count(*)` })
+    .from(tasks)
+    .groupBy(tasks.status)
+    .all();
+  const counts: Record<string, number> = {};
+  for (const status of TASK_STATUSES) counts[status] = 0;
+  for (const row of rows) counts[row.status] = row.count;
+  return counts;
+}
+
 export function exportAll() {
   const db = getDb();
   return {

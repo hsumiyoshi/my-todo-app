@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { STATUS_DOT, type ApiTask } from "./types";
+import StatusPicker from "./StatusPicker";
+import type { ApiTask } from "./types";
 
 interface Props {
   status: string;
-  onEdit: (id: string) => void;
+  onEdit: (task: ApiTask) => void;
 }
 
 const TRIAGE_ACTIONS: { label: string; patch: Record<string, unknown> }[] = [
@@ -22,18 +23,6 @@ function todayLocal(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
     d.getDate()
   ).padStart(2, "0")}`;
-}
-
-export function StatusDot({ status }: { status: string }) {
-  const spec = STATUS_DOT[status] ?? STATUS_DOT.todo;
-  return (
-    <span
-      className={`status-dot ${spec.hollow || spec.dashed ? "hollow" : ""} ${
-        spec.dashed ? "dashed" : ""
-      }`}
-      style={{ color: spec.color }}
-    />
-  );
 }
 
 export default function TaskList({ status, onEdit }: Props) {
@@ -89,19 +78,16 @@ export default function TaskList({ status, onEdit }: Props) {
         const done = task.status === "done";
         const overdue = task.dueDate !== null && task.dueDate < today && !done;
         return (
-          <div key={task.id} className={`row ${done ? "done" : ""}`}>
-            <button
-              className={`check ${done ? "checked" : ""}`}
-              aria-label="完了"
-              onClick={() => patchTask(task.id, { status: done ? "todo" : "done" })}
-            >
-              <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 8.5 6.5 12 13 4.5" />
-              </svg>
-            </button>
-            <span className="row-title" onClick={() => onEdit(task.id)}>
-              {task.title}
-            </span>
+          <div
+            key={task.id}
+            className={`row ${done ? "done" : ""}`}
+            onClick={() => onEdit(task)}
+          >
+            <StatusPicker
+              status={task.status}
+              onChange={(next) => patchTask(task.id, { status: next })}
+            />
+            <span className="row-title">{task.title}</span>
             <span className="row-meta">
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               {task.project && <span className="chip">{task.project}</span>}
@@ -121,7 +107,7 @@ export default function TaskList({ status, onEdit }: Props) {
               )}
             </span>
             {status === "inbox" && (
-              <span className="row-actions">
+              <span className="row-actions" onClick={(e) => e.stopPropagation()}>
                 {TRIAGE_ACTIONS.map((action) => (
                   <button
                     key={action.label}

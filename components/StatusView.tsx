@@ -5,13 +5,13 @@ import QuickAdd from "./QuickAdd";
 import TaskList from "./TaskList";
 import TimelinePane from "./TimelinePane";
 import TaskModal from "./TaskModal";
-import { STATUS_LABELS } from "./types";
+import { STATUS_LABELS, type ApiTask } from "./types";
 
 const SPLIT_KEY = "todo:timeline-split";
 
 export default function StatusView({ status }: { status: string }) {
   const [split, setSplit] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ApiTask | null>(null);
 
   useEffect(() => {
     try {
@@ -46,15 +46,17 @@ export default function StatusView({ status }: { status: string }) {
       <QuickAdd />
       <div className={`split-layout ${split ? "split" : ""}`}>
         <div className="split-list">
-          <TaskList status={status} onEdit={setEditingId} />
+          <TaskList status={status} onEdit={setEditing} />
         </div>
         {split && (
           <div className="split-timeline">
-            <TimelinePane onEdit={setEditingId} />
+            <TimelinePane onEdit={setEditing} />
           </div>
         )}
       </div>
-      {editingId && <TaskModal id={editingId} onClose={() => setEditingId(null)} />}
+      {editing && (
+        <TaskModal id={editing.id} initial={editing} onClose={() => setEditing(null)} />
+      )}
     </>
   );
 }

@@ -78,7 +78,7 @@ function layoutBlocks(blocked: ApiTask[]): Block[] {
   return withLane;
 }
 
-export default function TimelinePane({ onEdit }: { onEdit: (id: string) => void }) {
+export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => void }) {
   const router = useRouter();
   const [date, setDate] = useState(todayLocal());
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
@@ -181,14 +181,13 @@ export default function TimelinePane({ onEdit }: { onEdit: (id: string) => void 
                 );
               }}
               title="タイムラインにドラッグして時間を確保"
+              onClick={() => onEdit(task)}
             >
               <span
                 className="status-dot"
                 style={{ color: (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color }}
               />
-              <span className="chip-title" onClick={() => onEdit(task.id)}>
-                {task.title}
-              </span>
+              <span className="chip-title">{task.title}</span>
               {task.estimateMin && <span className="chip-meta">{task.estimateMin}分</span>}
             </div>
           ))}
@@ -235,20 +234,22 @@ export default function TimelinePane({ onEdit }: { onEdit: (id: string) => void 
                   e.dataTransfer.setData("taskId", task.id);
                   e.dataTransfer.setData("duration", String(endMin - startMin));
                 }}
+                onClick={() => onEdit(task)}
               >
                 <div className="block-time">
                   {formatTime(startMin)}–{formatTime(endMin)}
                   <button
                     className="block-remove"
                     title="配置を解除"
-                    onClick={() => patchBlock(task.id, null, 0)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      patchBlock(task.id, null, 0);
+                    }}
                   >
                     ×
                   </button>
                 </div>
-                <div className="block-title" onClick={() => onEdit(task.id)}>
-                  {task.title}
-                </div>
+                <div className="block-title">{task.title}</div>
               </div>
             );
           })}

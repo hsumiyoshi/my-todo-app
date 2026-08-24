@@ -2,8 +2,17 @@
 
 import { useEffect } from "react";
 import TaskDetail from "./TaskDetail";
+import type { ApiTask } from "./types";
 
-export default function TaskModal({ id, onClose }: { id: string; onClose: () => void }) {
+export default function TaskModal({
+  id,
+  initial,
+  onClose,
+}: {
+  id: string;
+  initial?: ApiTask;
+  onClose: () => void;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -22,7 +31,7 @@ export default function TaskModal({ id, onClose }: { id: string; onClose: () => 
         <button className="modal-close" aria-label="閉じる" onClick={onClose}>
           ×
         </button>
-        <TaskDetail id={id} onClose={onClose} />
+        <TaskDetail id={id} initial={initial} onClose={onClose} />
       </div>
     </div>
   );

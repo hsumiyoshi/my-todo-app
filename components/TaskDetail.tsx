@@ -25,60 +25,78 @@ function describeActivity(item: ApiActivity): string {
   return "";
 }
 
-export default function TaskDetail({ id, onClose }: { id: string; onClose?: () => void }) {
+function formFrom(t: ApiTask) {
+  return {
+    title: t.title,
+    description: t.description ?? "",
+    status: t.status,
+    dueDate: t.dueDate ?? "",
+    scheduledDate: t.scheduledDate ?? "",
+    project: t.project ?? "",
+    tags: t.tags.join(", "),
+    estimateMin: t.estimateMin?.toString() ?? "",
+    assigneeType: t.assigneeType,
+    acceptance: t.acceptance ?? "",
+    waitingFor: t.waitingFor ?? "",
+  };
+}
+
+const EMPTY_FORM = {
+  title: "",
+  description: "",
+  status: "inbox",
+  dueDate: "",
+  scheduledDate: "",
+  project: "",
+  tags: "",
+  estimateMin: "",
+  assigneeType: "human",
+  acceptance: "",
+  waitingFor: "",
+};
+
+export default function TaskDetail({
+  id,
+  initial,
+  onClose,
+}: {
+  id: string;
+  initial?: ApiTask;
+  onClose?: () => void;
+}) {
   const router = useRouter();
-  const [task, setTask] = useState<ApiTask | null>(null);
-  const [activity, setActivity] = useState<ApiActivity[]>([]);
+  // 一覧から渡されたデータで即描画し、履歴だけ後から取得する(モーダルの体感速度対策)
+  const [task, setTask] = useState<ApiTask | null>(initial ?? null);
+  const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
 
-  // 編集フォームの状態
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    status: "inbox",
-    dueDate: "",
-    scheduledDate: "",
-    project: "",
-    tags: "",
-    estimateMin: "",
-    assigneeType: "human",
-    acceptance: "",
-    waitingFor: "",
-  });
-
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/tasks/${id}`);
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (res.status === 404) {
-      setNotFound(true);
-      return;
-    }
-    const data = await res.json();
-    const t: ApiTask = data.task;
-    setTask(t);
-    setActivity(data.activity);
-    setForm({
-      title: t.title,
-      description: t.description ?? "",
-      status: t.status,
-      dueDate: t.dueDate ?? "",
-      scheduledDate: t.scheduledDate ?? "",
-      project: t.project ?? "",
-      tags: t.tags.join(", "),
-      estimateMin: t.estimateMin?.toString() ?? "",
-      assigneeType: t.assigneeType,
-      acceptance: t.acceptance ?? "",
-      waitingFor: t.waitingFor ?? "",
-    });
-  }, [id, router]);
+  const load = useCallback(
+    async (refreshForm: boolean) => {
+      const res = await fetch(`/api/tasks/${id}`);
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (res.status === 404) {
+        setNotFound(true);
+        return;
+      }
+      const data = await res.json();
+      const t: ApiTask = data.task;
+      setTask(t);
+      setActivity(data.activity);
+      if (refreshForm) setForm(formFrom(t));
+    },
+    [id, router]
+  );
 
   useEffect(() => {
-    load();
+    // initial がある場合はフォームを上書きせず履歴のみ取得する
+    load(!initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
   const save = async () => {
@@ -107,7 +125,7 @@ export default function TaskDetail({ id, onClose }: { id: string; onClose?: () =
       if (res.ok) {
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         if (onClose) onClose();
-        else load();
+        else load(true);
       }
     } finally {
       setSaving(false);
@@ -132,7 +150,7 @@ export default function TaskDetail({ id, onClose }: { id: string; onClose?: () =
     });
     if (res.ok) {
       setComment("");
-      load();
+      load(false);
     }
   };
 
@@ -214,13 +232,17 @@ export default function TaskDetail({ id, onClose }: { id: string; onClose?: () =
             送信
           </button>
         </div>
-        {activity.map((item) => (
-          <div key={item.id} className="activity-item">
-            <span className="actor">{item.actor}</span>{" "}
-            {ACTION_LABELS[item.action] ?? item.action} — {describeActivity(item)}{" "}
-            <span>({new Date(item.createdAt).toLocaleString("ja-JP")})</span>
-          </div>
-        ))}
+        {activity === null ? (
+          <div className="activity-item">読み込み中…</div>
+        ) : (
+          activity.map((item) => (
+            <div key={item.id} className="activity-item">
+              <span className="actor">{item.actor}</span>{" "}
+              {ACTION_LABELS[item.action] ?? item.action} — {describeActivity(item)}{" "}
+              <span>({new Date(item.createdAt).toLocaleString("ja-JP")})</span>
+            </div>
+          ))
+        )}
       </div>
     </>
   );

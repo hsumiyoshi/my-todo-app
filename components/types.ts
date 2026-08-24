@@ -41,8 +41,8 @@ export const STATUS_ORDER = [
   "backlog",
   "todo",
   "doing",
-  "done",
   "waiting",
+  "done",
   "archived",
 ] as const;
 
