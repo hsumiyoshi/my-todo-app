@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "my-todo": {
+      "command": "node",
+      "args": ["mcp/server.mjs"],
+      "env": {
+        "TODO_API_URL": "https://sumiyoshi-todo.fly.dev",
+        "TODO_API_TOKEN": "${TODO_API_TOKEN}",
+        "TODO_ACTOR_ID": "claude-code:${USER}"
+      }
+    }
+  }
+}

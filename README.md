@@ -36,24 +36,18 @@ API 仕様の全体は [docs/DESIGN.md](docs/DESIGN.md) §4 を参照。
 
 ## MCP サーバー(Claude Code などから直接操作)
 
-REST API をラップした MCP サーバーを同梱している。Claude Code に登録するには
-`.mcp.json`(または `claude mcp add`)で以下を設定する:
+REST API をラップした MCP サーバーを同梱している。リポジトリ直下の
+[`.mcp.json`](.mcp.json) に本番(https://sumiyoshi-todo.fly.dev)向けの設定済み。
+トークンは平文でコミットしないため、シェルの環境変数で渡す:
 
-```json
-{
-  "mcpServers": {
-    "my-todo": {
-      "command": "node",
-      "args": ["/path/to/my-todo-app/mcp/server.mjs"],
-      "env": {
-        "TODO_API_URL": "http://localhost:3000",
-        "TODO_API_TOKEN": "<API_TOKEN と同じ値>",
-        "TODO_ACTOR_ID": "claude-code:main"
-      }
-    }
-  }
-}
+```bash
+# ~/.bashrc / ~/.zshrc などに追加
+export TODO_API_TOKEN="<本番の API_TOKEN>"
 ```
+
+このリポジトリを Claude Code で開くと `my-todo` サーバーが自動で使えるようになる
+(初回は `npm install` が必要。ローカル開発に向ける場合は `TODO_API_URL` を
+`http://localhost:3000` に変える)。
 
 ツール: `list_tasks` / `create_task` / `get_task` / `update_task` / `complete_task` /
 `add_comment` / `next_ai_tasks`(AI委任済み未着手の取得)/ `get_stats`。
