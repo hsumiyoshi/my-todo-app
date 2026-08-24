@@ -47,8 +47,9 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP",
-    "Segoe UI", sans-serif;
+  /* 第一候補はバンドルした Noto Sans JP(layout.tsx の next/font)。ここは非対応環境向けの日本語フォールバック */
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo",
+    sans-serif;
   font-size: 15px;
   line-height: 1.6;
 }

@@ -1,0 +1,24 @@
+# Fly.io 設定。デプロイ手順は docs/DEPLOY.md を参照
+app = "my-todo-app"
+primary_region = "nrt"
+
+[build]
+
+[env]
+  DATABASE_PATH = "/data/todo.db"
+
+[mounts]
+  source = "todo_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # 個人利用なのでアクセスがない間はマシンを停止してコストを抑える
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
