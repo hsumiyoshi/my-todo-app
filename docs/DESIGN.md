@@ -107,10 +107,14 @@
   (完了→戻す→再完了は最後のみ。操作主体の human / ai:* で人間・AIを判別)
 
 ### MCP サーバー(フェーズ2)
-- `mcp/server.mjs`。REST API の薄いラッパー(stdio)。`npm run mcp` で起動
-- 環境変数: `TODO_API_URL` / `TODO_API_TOKEN` / `TODO_ACTOR_ID`(履歴に ai:<この値> で記録)
-- ツール: `list_tasks` `create_task`(quick簡易記法対応)`get_task` `update_task`
-  `complete_task`(実績分の記録可)`add_comment` `next_ai_tasks`(autopilot用)`get_stats`
+- **リモートMCP(推奨)**: アプリ自体が `/api/mcp`(Streamable HTTP)を提供。
+  Bearer + `X-Actor-Id` ヘッダーで認証・名乗り。どこからでも URL だけで接続できる。
+  実装は `app/api/mcp/route.ts`(mcp-handler、lib/ を直接呼ぶ)
+- **stdio版**: `mcp/server.mjs`(REST APIの薄いラッパー)。`npm run mcp` で起動。
+  環境変数: `TODO_API_URL` / `TODO_API_TOKEN` / `TODO_ACTOR_ID`
+- ツール(両方式共通): `list_tasks` `create_task`(quick簡易記法対応)`get_task`
+  `update_task` `complete_task`(実績分の記録可)`add_comment` `delete_task`
+  `next_ai_tasks`(autopilot用)`get_stats`
 
 - 全ビュー共通: 上部にクイック入力欄(`n` キーでフォーカス)。タイトルのみで Enter → inbox に保存
 - クイック入力の簡易記法(MVP はこの3つのみ、決定的パース):

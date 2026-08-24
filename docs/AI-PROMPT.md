@@ -1,88 +1,70 @@
-# 他のAIセッションから my-todo につなぐ
+# AIセッションから my-todo につなぐ
 
-どのプロジェクトのClaude Codeセッションからでもタスクを読み書きできるようにする手順と、
-セッションに貼る運用プロンプト。
+本番アプリ自体がリモートMCPエンドポイント(`https://sumiyoshi-todo.fly.dev/api/mcp`)を
+持っているため、**どのマシン・どのセッションからも URL + トークンだけで接続できる**。
+ローカルへのクローンや npm install は不要。
 
-**セッションの種類で方法が変わる:**
+## A. 接続方法(環境別)
 
-| セッション | 方法 |
-|---|---|
-| クラウド(claude.ai/code のコンテナ) | **REST APIをcurlで直接叩く**(→ §A)。コンテナは毎回使い捨てなのでMCP登録は残らず、npm installも毎回必要になるため |
-| ローカル(手元のマシンのClaude Code) | MCP登録(→ §B) |
+### Claude Code(CLI / Desktop の Code タブ)— 1コマンドで恒久登録
 
-## A. クラウドセッション用(推奨: REST直接)
-
-### 一度だけ: 環境変数を設定
-
-claude.ai/code の環境(Environment)設定で環境変数を追加する:
-
-```
-TODO_API_TOKEN=<本番のAPI_TOKEN>
+```bash
+claude mcp add --transport http --scope user my-todo \
+  https://sumiyoshi-todo.fly.dev/api/mcp \
+  --header "Authorization: Bearer <本番のAPI_TOKEN>" \
+  --header "X-Actor-Id: claude-code:<好きな識別名>"
 ```
 
-これでその環境から起動する全セッションが `$TODO_API_TOKEN` を持つ。
-(環境変数を使いたくない場合は、下のプロンプトのトークン部分に実値を貼ってもよい)
+`--scope user` なので全プロジェクトのセッションで使える。登録後、新しいセッションで
+`my-todo` のツール(list_tasks / create_task / next_ai_tasks など9種)が有効になる。
 
-### セッションに貼る運用プロンプト
+### my-todo-app リポジトリを開くセッション
+
+リポジトリの `.mcp.json`(http型)が自動で効く。トークンは環境変数
+`TODO_API_TOKEN` から展開されるので、以下のいずれかで渡す:
+- ローカル/Desktop: `~/.claude/settings.json` の `"env": {"TODO_API_TOKEN": "..."}`
+- クラウド(claude.ai/code): 環境(Environment)設定の環境変数
+
+### MCPが設定できない環境 — REST APIをcurlで直接
+
+MCP登録の権限や手段がないセッションでは、下の運用プロンプトに接続情報を足して貼る:
 
 ```
-自作のタスク管理API(my-todo)と連携して。
-
 接続情報:
 - ベースURL: https://sumiyoshi-todo.fly.dev
-- 認証: curl に -H "Authorization: Bearer $TODO_API_TOKEN" を付ける
-- 名乗り: -H "X-Actor-Id: claude-code:<このセッションの短い識別名>" も毎回付ける
+- 認証: curl に -H "Authorization: Bearer $TODO_API_TOKEN"
+- 名乗り: -H "X-Actor-Id: claude-code:<識別名>" も毎回付ける
+- 一覧: GET /api/tasks?view=today|inbox|due、AI委任分: ?assignee_type=ai&status=next
+- 作成: POST /api/tasks {"quick":"タイトル #タグ due:tomorrow"}
+- 更新: PATCH /api/tasks/:id {"status":"in_progress"} / 完了: {"status":"done","actualMin":30}
+- 報告: POST /api/tasks/:id/comments {"text":"..."}
+```
 
-エンドポイント:
-- 一覧: GET /api/tasks?view=today|inbox|due、検索は ?q=キーワード
-- AI委任分: GET /api/tasks?assignee_type=ai&status=next
-- 作成: POST /api/tasks に {"quick":"タイトル #タグ due:tomorrow"}(inboxに入る)
-- 詳細+履歴: GET /api/tasks/:id
-- 更新: PATCH /api/tasks/:id に {"status":"in_progress"} など
-- 完了: PATCH /api/tasks/:id に {"status":"done","actualMin":<実績分>}
-- 報告: POST /api/tasks/:id/comments に {"text":"..."}
+## B. セッションに貼る運用プロンプト(共通)
 
-この会話の間の運用:
-1. まず AI委任分(assignee_type=ai&status=next)を確認して報告する
+```
+my-todo(自作タスク管理)と連携して。この会話の間、次の運用で:
+
+1. まず AIに委任済みのタスク(next_ai_tasks)を確認して報告する
 2. この会話で扱えるタスクに着手するときは status を in_progress にしてから作業する。
    タスクの acceptance(受け入れ条件)と links を読み、完了の定義に従う
-3. 完了したら status=done + actualMin を送り、コメントで
+3. 完了したら complete_task(actualMin に実績分)+ コメントで
    「何をしたか・受け入れ条件を満たした根拠」を報告する
 4. 会話中に新しい宿題・TODO・フォローアップが生まれたら、その場で quick 記法で
-   登録する。整理は後で人間がやるので inbox のままでよい
+   登録する(例: "◯◯のバグ調査 #dev due:tomorrow")。整理は後で人間がやるので
+   inbox のままでよい
 5. 迷ったら勝手に削除・archived にしない。判断が必要なことはコメントで質問を残し、
    私にも口頭で報告する
 ```
 
-注意: 接続先環境のネットワークポリシーで sumiyoshi-todo.fly.dev への接続が
-許可されている必要がある(許可制の環境ではドメインを許可リストに追加)。
+## C. 恒久化(毎回貼らない)
 
-## B. ローカルセッション用: ユーザースコープでMCPを登録
+- MCP登録済みの環境: `~/.claude/CLAUDE.md`(全プロジェクト共通)や各リポジトリの
+  `CLAUDE.md` に §B を「## my-todo 連携」として追記
+- 文頭を「my-todo のツールが使える場合は〜」としておくと、未接続環境での誤動作を防げる
 
-my-todo-app リポジトリ以外のセッションでも使えるよう、ユーザースコープで登録する
-(ターミナルで実行。`<repo>` はこのリポジトリのローカルパス、トークンは環境変数から):
+## 補足
 
-```bash
-export TODO_API_TOKEN="<本番のAPI_TOKEN>"   # ~/.zshrc 等に追加済みならスキップ
-claude mcp add --scope user my-todo \
-  --env TODO_API_URL=https://sumiyoshi-todo.fly.dev \
-  --env TODO_API_TOKEN="$TODO_API_TOKEN" \
-  --env TODO_ACTOR_ID="claude-code:$USER" \
-  -- node <repo>/mcp/server.mjs
-```
-
-前提: `<repo>` で `npm install` 済みであること。登録後、新しいセッションから
-`my-todo` のツール(list_tasks / create_task / next_ai_tasks など)が使える。
-
-MCP登録済みセッションでは §A のプロンプトの接続情報部分は不要で、運用5ルールだけ
-貼ればよい(ツール名は list_tasks / create_task / update_task / complete_task /
-add_comment / next_ai_tasks に読み替え)。
-
-## C. 恒久化したい場合(毎回貼らない)
-
-- **クラウド**: よく使うリポジトリの `CLAUDE.md` に §A のプロンプトを
-  「## my-todo 連携」として追記する(トークンは環境変数のまま)
-- **ローカル**: `~/.claude/CLAUDE.md`(全プロジェクト共通メモリ)に追記する
-
-いずれも文頭を「my-todo(sumiyoshi-todo.fly.dev)に到達できる場合は〜」としておくと、
-接続できない環境での誤動作を防げる。
+- stdio版 `mcp/server.mjs` も残してある(オフライン開発や localhost 向け。
+  `TODO_API_URL` で接続先を切り替え)
+- すべての操作は `ai:<X-Actor-Id>` として履歴に記録され、統計の「AI処理比率」に反映される
