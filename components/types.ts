@@ -35,23 +35,38 @@ export interface ApiActivity {
   createdAt: string;
 }
 
+/** サイドバー・一覧の表示順 */
+export const STATUS_ORDER = [
+  "inbox",
+  "backlog",
+  "todo",
+  "doing",
+  "done",
+  "waiting",
+  "archived",
+] as const;
+
 export const STATUS_LABELS: Record<string, string> = {
-  inbox: "インボックス",
-  next: "次にやる",
-  in_progress: "進行中",
-  waiting: "待ち",
-  someday: "いつか",
-  done: "完了",
-  archived: "アーカイブ",
+  inbox: "Inbox",
+  backlog: "Backlog",
+  todo: "Todo",
+  doing: "Doing",
+  done: "Done",
+  waiting: "Waiting",
+  archived: "Archived",
+  // 旧体系(履歴表示用)
+  next: "Todo",
+  in_progress: "Doing",
+  someday: "Backlog",
 };
 
 /** Linear風のステータスドット色(ダーク/ライト共通で成立する彩度) */
 export const STATUS_DOT: Record<string, { color: string; hollow?: boolean; dashed?: boolean }> = {
   inbox: { color: "#8a8f98", dashed: true },
-  next: { color: "#8a8f98", hollow: true },
-  in_progress: { color: "#f2b202" },
-  waiting: { color: "#e07f2e" },
-  someday: { color: "#8a8f98", dashed: true },
+  backlog: { color: "#8a8f98", hollow: true },
+  todo: { color: "#4c9ae8", hollow: true },
+  doing: { color: "#f2b202" },
   done: { color: "#5e6ad2" },
+  waiting: { color: "#e07f2e" },
   archived: { color: "#62666d" },
 };

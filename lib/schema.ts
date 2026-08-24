@@ -41,19 +41,19 @@ export type ActivityRow = typeof activityLog.$inferSelect;
 
 export const TASK_STATUSES = [
   "inbox",
-  "next",
-  "in_progress",
-  "waiting",
-  "someday",
+  "backlog",
+  "todo",
+  "doing",
   "done",
+  "waiting",
   "archived",
 ] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const OPEN_STATUSES: TaskStatus[] = [
   "inbox",
-  "next",
-  "in_progress",
+  "backlog",
+  "todo",
+  "doing",
   "waiting",
-  "someday",
 ];

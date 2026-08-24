@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { REFRESH_EVENT } from "./QuickAdd";
+import { STATUS_LABELS, STATUS_ORDER, type ApiActivity, type ApiTask } from "./types";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -24,7 +25,7 @@ function describeActivity(item: ApiActivity): string {
   return "";
 }
 
-export default function TaskDetail({ id }: { id: string }) {
+export default function TaskDetail({ id, onClose }: { id: string; onClose?: () => void }) {
   const router = useRouter();
   const [task, setTask] = useState<ApiTask | null>(null);
   const [activity, setActivity] = useState<ApiActivity[]>([]);
@@ -103,7 +104,11 @@ export default function TaskDetail({ id }: { id: string }) {
           waitingFor: form.waitingFor,
         }),
       });
-      if (res.ok) load();
+      if (res.ok) {
+        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        if (onClose) onClose();
+        else load();
+      }
     } finally {
       setSaving(false);
     }
@@ -112,7 +117,9 @@ export default function TaskDetail({ id }: { id: string }) {
   const remove = async () => {
     if (!confirm("このタスクを削除しますか?")) return;
     await fetch(`/api/tasks/${id}`, { method: "DELETE" });
-    router.push("/today");
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    if (onClose) onClose();
+    else router.push("/inbox");
   };
 
   const postComment = async () => {
@@ -145,9 +152,9 @@ export default function TaskDetail({ id }: { id: string }) {
         <textarea value={form.description} onChange={set("description")} />
         <label>ステータス</label>
         <select value={form.status} onChange={set("status")}>
-          {Object.entries(STATUS_LABELS).map(([value, label]) => (
+          {STATUS_ORDER.map((value) => (
             <option key={value} value={value}>
-              {label}
+              {STATUS_LABELS[value]}
             </option>
           ))}
         </select>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
-import type { ApiTask } from "./types";
+import { STATUS_DOT, type ApiTask } from "./types";
 
 const DAY_START_HOUR = 6;
 const DAY_END_HOUR = 24;
@@ -21,11 +21,8 @@ function shiftDate(date: string, days: number): string {
   return d.toLocaleDateString("sv-SE");
 }
 
-/** "YYYY-MM-DDTHH:MM:00" のローカル表記から 0:00 起点の分を返す */
 function minutesOf(local: string): number {
-  const hh = Number(local.slice(11, 13));
-  const mm = Number(local.slice(14, 16));
-  return hh * 60 + mm;
+  return Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
 }
 
 function toLocalDatetime(date: string, minutes: number): string {
@@ -69,7 +66,6 @@ function layoutBlocks(blocked: ApiTask[]): Block[] {
     return { ...item, lane, lanes: 1 };
   });
 
-  // 同時に重なる最大レーン数を各ブロックに反映
   for (const block of withLane) {
     let lanes = 1;
     for (const other of withLane) {
@@ -82,7 +78,7 @@ function layoutBlocks(blocked: ApiTask[]): Block[] {
   return withLane;
 }
 
-export default function Timeline() {
+export default function TimelinePane({ onEdit }: { onEdit: (id: string) => void }) {
   const router = useRouter();
   const [date, setDate] = useState(todayLocal());
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
@@ -121,7 +117,7 @@ export default function Timeline() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    load();
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
   const onDrop = (e: React.DragEvent) => {
@@ -143,9 +139,7 @@ export default function Timeline() {
   if (tasks === null) return <div className="empty">読み込み中…</div>;
 
   const blocked = tasks.filter((t) => t.timeBlockStart?.startsWith(date));
-  const unscheduled = tasks.filter(
-    (t) => !t.timeBlockStart && t.status !== "done" && t.status !== "archived"
-  );
+  const unscheduled = tasks.filter((t) => !t.timeBlockStart && t.status !== "archived");
   const blocks = layoutBlocks(blocked);
   const totalHeight = (DAY_END_HOUR - DAY_START_HOUR) * 60 * PX_PER_MIN;
   const hours = Array.from(
@@ -154,9 +148,8 @@ export default function Timeline() {
   );
 
   return (
-    <>
-      <div className="timeline-header">
-        <h1 className="view-title">タイムライン</h1>
+    <div className="timeline-pane">
+      <div className="timeline-pane-head">
         <div className="date-nav">
           <button className="btn small" onClick={() => setDate(shiftDate(date, -1))}>
             ◀
@@ -171,14 +164,14 @@ export default function Timeline() {
         </div>
       </div>
 
-      <div className="timeline-layout">
-        <div className="unscheduled">
-          <h2>未配置({unscheduled.length})</h2>
-          <p className="hint">タイムラインにドラッグして時間を確保</p>
+      {unscheduled.length > 0 && (
+        <div className="unscheduled-strip">
           {unscheduled.map((task) => (
             <div
               key={task.id}
-              className="unscheduled-chip"
+              className={`unscheduled-chip ${
+                task.status === "done" || task.status === "archived" ? "struck" : ""
+              }`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData("taskId", task.id);
@@ -187,75 +180,80 @@ export default function Timeline() {
                   String(task.estimateMin ?? DEFAULT_DURATION_MIN)
                 );
               }}
+              title="タイムラインにドラッグして時間を確保"
             >
-              <span className="task-title" onClick={() => router.push(`/tasks/${task.id}`)}>
+              <span
+                className="status-dot"
+                style={{ color: (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color }}
+              />
+              <span className="chip-title" onClick={() => onEdit(task.id)}>
                 {task.title}
               </span>
-              <span className="chip-meta">{task.estimateMin ? `${task.estimateMin}分` : ""}</span>
+              {task.estimateMin && <span className="chip-meta">{task.estimateMin}分</span>}
             </div>
           ))}
-          {unscheduled.length === 0 && <p className="hint">この日の候補はありません</p>}
         </div>
+      )}
 
-        <div className="timeline-scroll">
-          <div
-            className="timeline-body"
-            ref={bodyRef}
-            style={{ height: totalHeight }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={onDrop}
-          >
-            {hours.map((hour) => (
+      <div className="timeline-scroll">
+        <div
+          className="timeline-body"
+          ref={bodyRef}
+          style={{ height: totalHeight }}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={onDrop}
+        >
+          {hours.map((hour) => (
+            <div
+              key={hour}
+              className="hour-line"
+              style={{ top: (hour - DAY_START_HOUR) * 60 * PX_PER_MIN }}
+            >
+              <span className="hour-label">{hour}:00</span>
+            </div>
+          ))}
+          {blocks.map(({ task, startMin, endMin, lane, lanes }) => {
+            const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;
+            const height = Math.max((endMin - startMin) * PX_PER_MIN, 20);
+            const width = 100 / lanes;
+            const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
+            const struck = task.status === "done" || task.status === "archived";
+            return (
               <div
-                key={hour}
-                className="hour-line"
-                style={{ top: (hour - DAY_START_HOUR) * 60 * PX_PER_MIN }}
+                key={task.id}
+                className={`time-block ${struck ? "struck" : ""}`}
+                style={{
+                  top,
+                  height,
+                  left: `calc(46px + (100% - 52px) * ${(lane * width) / 100})`,
+                  width: `calc((100% - 52px) * ${width / 100} - 4px)`,
+                  borderLeftColor: color,
+                  background: `color-mix(in srgb, ${color} 13%, var(--surface))`,
+                }}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("taskId", task.id);
+                  e.dataTransfer.setData("duration", String(endMin - startMin));
+                }}
               >
-                <span className="hour-label">{hour}:00</span>
-              </div>
-            ))}
-            {blocks.map(({ task, startMin, endMin, lane, lanes }) => {
-              const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;
-              const height = Math.max((endMin - startMin) * PX_PER_MIN, 20);
-              const width = 100 / lanes;
-              return (
-                <div
-                  key={task.id}
-                  className={`time-block ${task.status === "done" ? "done" : ""}`}
-                  style={{
-                    top,
-                    height,
-                    left: `calc(56px + (100% - 64px) * ${(lane * width) / 100})`,
-                    width: `calc((100% - 64px) * ${width / 100} - 4px)`,
-                  }}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData("taskId", task.id);
-                    e.dataTransfer.setData("duration", String(endMin - startMin));
-                  }}
-                >
-                  <div className="block-time">
-                    {formatTime(startMin)}–{formatTime(endMin)}
-                    <button
-                      className="block-remove"
-                      title="配置を解除"
-                      onClick={() => patchBlock(task.id, null, 0)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <div
-                    className="block-title"
-                    onClick={() => router.push(`/tasks/${task.id}`)}
+                <div className="block-time">
+                  {formatTime(startMin)}–{formatTime(endMin)}
+                  <button
+                    className="block-remove"
+                    title="配置を解除"
+                    onClick={() => patchBlock(task.id, null, 0)}
                   >
-                    {task.title}
-                  </div>
+                    ×
+                  </button>
                 </div>
-              );
-            })}
-          </div>
+                <div className="block-title" onClick={() => onEdit(task.id)}>
+                  {task.title}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
-    </>
+    </div>
   );
 }

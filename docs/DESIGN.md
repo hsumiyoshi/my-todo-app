@@ -28,7 +28,7 @@
 | id | TEXT (uuid) | 主キー |
 | title | TEXT NOT NULL | 唯一の必須項目 |
 | description | TEXT | Markdown 可 |
-| status | TEXT | `inbox` / `next` / `in_progress` / `waiting` / `someday` / `done` / `archived`。デフォルト `inbox` |
+| status | TEXT | `inbox` / `backlog` / `todo` / `doing` / `done` / `waiting` / `archived`。デフォルト `inbox`(旧体系 next/in_progress/someday は起動時に todo/doing/backlog へ自動移行) |
 | due_date | TEXT (ISO date) | 締切 |
 | scheduled_date | TEXT (ISO date) | 実行予定日(今日ビューの軸) |
 | time_block_start / time_block_end | TEXT (ISO datetime) | タイムブロッキング用(フェーズ2で UI 化。カラムは先行定義) |

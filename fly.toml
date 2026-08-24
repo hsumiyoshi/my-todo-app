@@ -14,8 +14,9 @@ primary_region = "nrt"
 [http_service]
   internal_port = 3000
   force_https = true
-  # 個人利用なのでアクセスがない間はマシンを停止してコストを抑える
-  auto_stop_machines = "stop"
+  # アイドル時はsuspend(メモリスナップショット)にする。
+  # "stop"だと再開時にVMフル起動となり、放置後の初回アクセスが数秒固まるため
+  auto_stop_machines = "suspend"
   auto_start_machines = true
   min_machines_running = 0
 

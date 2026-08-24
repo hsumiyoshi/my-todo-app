@@ -3,17 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
+import { STATUS_DOT, type ApiTask } from "./types";
 
 interface Props {
-  view: "today" | "inbox" | "due";
+  status: string;
+  onEdit: (id: string) => void;
 }
 
 const TRIAGE_ACTIONS: { label: string; patch: Record<string, unknown> }[] = [
-  { label: "次にやる", patch: { status: "next" } },
-  { label: "今日やる", patch: { status: "next", scheduledDate: "today" } },
-  { label: "いつか", patch: { status: "someday" } },
-  { label: "待ち", patch: { status: "waiting" } },
+  { label: "Todo", patch: { status: "todo" } },
+  { label: "今日やる", patch: { status: "todo", scheduledDate: "today" } },
+  { label: "Backlog", patch: { status: "backlog" } },
+  { label: "Waiting", patch: { status: "waiting" } },
 ];
 
 function todayLocal(): string {
@@ -24,31 +25,30 @@ function todayLocal(): string {
 }
 
 export function StatusDot({ status }: { status: string }) {
-  const spec = STATUS_DOT[status] ?? STATUS_DOT.next;
+  const spec = STATUS_DOT[status] ?? STATUS_DOT.todo;
   return (
     <span
       className={`status-dot ${spec.hollow || spec.dashed ? "hollow" : ""} ${
         spec.dashed ? "dashed" : ""
       }`}
       style={{ color: spec.color }}
-      title={STATUS_LABELS[status] ?? status}
     />
   );
 }
 
-export default function TaskList({ view }: Props) {
+export default function TaskList({ status, onEdit }: Props) {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/tasks?view=${view}`);
+    const res = await fetch(`/api/tasks?status=${status}`);
     if (res.status === 401) {
       router.push("/login");
       return;
     }
     const data = await res.json();
     setTasks(data.tasks);
-  }, [view, router]);
+  }, [status, router]);
 
   useEffect(() => {
     load();
@@ -65,21 +65,19 @@ export default function TaskList({ view }: Props) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    load();
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
   const removeTask = async (id: string) => {
     if (!confirm("このタスクを削除しますか?")) return;
     await fetch(`/api/tasks/${id}`, { method: "DELETE" });
-    load();
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
   if (tasks === null) return <div className="empty">読み込み中…</div>;
   if (tasks.length === 0) {
     return (
-      <div className="empty">
-        {view === "inbox" ? "インボックスは空です" : "タスクはありません"}
-      </div>
+      <div className="empty">{status === "inbox" ? "Inboxは空です" : "タスクはありません"}</div>
     );
   }
 
@@ -95,14 +93,13 @@ export default function TaskList({ view }: Props) {
             <button
               className={`check ${done ? "checked" : ""}`}
               aria-label="完了"
-              onClick={() => patchTask(task.id, { status: done ? "next" : "done" })}
+              onClick={() => patchTask(task.id, { status: done ? "todo" : "done" })}
             >
               <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 8.5 6.5 12 13 4.5" />
               </svg>
             </button>
-            {view !== "inbox" && <StatusDot status={task.status} />}
-            <span className="row-title" onClick={() => router.push(`/tasks/${task.id}`)}>
+            <span className="row-title" onClick={() => onEdit(task.id)}>
               {task.title}
             </span>
             <span className="row-meta">
@@ -113,7 +110,7 @@ export default function TaskList({ view }: Props) {
                   #{tag}
                 </span>
               ))}
-              {task.scheduledDate && view !== "today" && (
+              {task.scheduledDate && (
                 <span className="meta-date">予定 {task.scheduledDate.slice(5).replace("-", "/")}</span>
               )}
               {task.dueDate && (
@@ -123,7 +120,7 @@ export default function TaskList({ view }: Props) {
                 </span>
               )}
             </span>
-            {view === "inbox" && (
+            {status === "inbox" && (
               <span className="row-actions">
                 {TRIAGE_ACTIONS.map((action) => (
                   <button

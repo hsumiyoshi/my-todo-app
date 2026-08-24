@@ -209,6 +209,107 @@ textarea {
   margin: 0 0 14px;
 }
 
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.page-header .view-title {
+  margin-bottom: 10px;
+}
+
+/* ---- リスト+タイムラインの2分割 ---- */
+
+.split-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.split-layout.split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.timeline-pane-head {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.unscheduled-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.unscheduled-strip .unscheduled-chip {
+  margin-bottom: 0;
+  align-items: center;
+}
+
+.chip-title {
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.chip-title:hover {
+  color: var(--accent);
+}
+
+.unscheduled-chip.struck .chip-title,
+.time-block.struck .block-title {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+
+/* ---- モーダル ---- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 7vh 16px 16px;
+  z-index: 100;
+  overflow-y: auto;
+}
+
+.modal-panel {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 24px 24px;
+  width: 100%;
+  max-width: 620px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.25);
+}
+
+.modal-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  font-size: 18px;
+  color: var(--text-3);
+  line-height: 1;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.modal-close:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
 /* ---- クイック入力 ---- */
 
 .quick-add-wrap {
@@ -988,6 +1089,9 @@ textarea {
     margin-top: 8px;
   }
   .timeline-layout {
+    grid-template-columns: 1fr;
+  }
+  .split-layout.split {
     grid-template-columns: 1fr;
   }
   .chart-grid {

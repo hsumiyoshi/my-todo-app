@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS activity_log (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_activity_task ON activity_log(task_id);
+
+-- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
+UPDATE tasks SET status = 'todo'    WHERE status = 'next';
+UPDATE tasks SET status = 'doing'   WHERE status = 'in_progress';
+UPDATE tasks SET status = 'backlog' WHERE status = 'someday';
 `;
 
 type DB = BetterSQLite3Database<typeof schema>;

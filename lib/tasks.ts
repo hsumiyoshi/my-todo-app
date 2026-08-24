@@ -74,19 +74,18 @@ export function listTasks(filters: TaskFilters): Task[] {
   } else if (filters.view === "inbox") {
     conditions.push(eq(tasks.status, "inbox"));
   } else if (filters.view === "timeline") {
-    // 対象日にタイムブロック配置済みのタスク + 配置候補(その日にやる予定/期限の未完了タスク)。
+    // 対象日にタイムブロック配置済みのタスク + 配置候補(その日にやる予定/期限のタスク)。
+    // ステータスは問わない(done/archived も表示側で取り消し線を付けて出す)。
     // クライアント側で timeBlockStart の有無により2つに分ける。
     const date = filters.date ?? todayStr();
     const candidateDates =
       date === todayStr()
-        ? or(sql`${tasks.scheduledDate} <= ${date}`, sql`${tasks.dueDate} <= ${date}`)!
+        ? and(
+            or(sql`${tasks.scheduledDate} <= ${date}`, sql`${tasks.dueDate} <= ${date}`)!,
+            notInArray(tasks.status, ["archived"])
+          )!
         : or(eq(tasks.scheduledDate, date), eq(tasks.dueDate, date))!;
-    conditions.push(
-      or(
-        like(tasks.timeBlockStart, `${date}%`),
-        and(notInArray(tasks.status, ["done", "archived"]), candidateDates)!
-      )!
-    );
+    conditions.push(or(like(tasks.timeBlockStart, `${date}%`), candidateDates)!);
     orderBy = [asc(tasks.timeBlockStart), asc(tasks.createdAt)];
   } else if (filters.view === "due") {
     conditions.push(isNotNull(tasks.dueDate), notInArray(tasks.status, ["done", "archived"]));

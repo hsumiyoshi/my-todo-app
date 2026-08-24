@@ -47,7 +47,7 @@ const taskFields = {
   title: z.string().optional().describe("タスクのタイトル"),
   description: z.string().optional().describe("説明(Markdown可)"),
   status: z
-    .enum(["inbox", "next", "in_progress", "waiting", "someday", "done", "archived"])
+    .enum(["inbox", "backlog", "todo", "doing", "done", "waiting", "archived"])
     .optional(),
   dueDate: z.string().optional().describe("締切 YYYY-MM-DD(空文字で解除)"),
   scheduledDate: z.string().optional().describe("実行予定日 YYYY-MM-DD(空文字で解除)"),
@@ -72,7 +72,7 @@ server.registerTool(
     inputSchema: {
       view: z.enum(["today", "inbox", "due", "timeline"]).optional(),
       date: z.string().optional().describe("view=timeline の対象日 YYYY-MM-DD"),
-      status: z.string().optional().describe("カンマ区切り可(例: next,in_progress)"),
+      status: z.string().optional().describe("カンマ区切り可(例: todo,doing)"),
       tag: z.string().optional(),
       project: z.string().optional(),
       assignee_type: z.enum(["human", "ai"]).optional(),
@@ -181,12 +181,12 @@ server.registerTool(
   "next_ai_tasks",
   {
     description:
-      "AI に委任済みで未着手のタスク一覧(autopilot 用)。着手時は update_task で in_progress に、完了時は complete_task + add_comment で報告する",
+      "AI に委任済みで未着手のタスク一覧(autopilot 用)。着手時は update_task で doing に、完了時は complete_task + add_comment で報告する",
     inputSchema: {},
   },
   async () => {
     try {
-      return asResult(await api("GET", "/api/tasks?assignee_type=ai&status=next"));
+      return asResult(await api("GET", "/api/tasks?assignee_type=ai&status=todo"));
     } catch (err) {
       return asError(err);
     }
