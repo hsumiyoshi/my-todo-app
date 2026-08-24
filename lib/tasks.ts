@@ -1,0 +1,298 @@
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray, isNotNull, like, notInArray, or, sql } from "drizzle-orm";
+import { getDb } from "./db";
+import {
+  activityLog,
+  OPEN_STATUSES,
+  TASK_STATUSES,
+  tasks,
+  type TaskRow,
+  type TaskStatus,
+} from "./schema";
+import type { Actor } from "./auth";
+
+/** サーバーのローカルタイムゾーンでの今日 (YYYY-MM-DD) */
+export function todayStr(): string {
+  return new Date().toLocaleDateString("sv-SE");
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/** API/画面向けのタスク表現(tags/links を配列に展開) */
+export interface Task extends Omit<TaskRow, "tags" | "links"> {
+  tags: string[];
+  links: string[];
+}
+
+function parseJsonArray(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function toApi(row: TaskRow): Task {
+  return { ...row, tags: parseJsonArray(row.tags), links: parseJsonArray(row.links) };
+}
+
+export type ViewName = "today" | "inbox" | "due";
+
+export interface TaskFilters {
+  view?: ViewName;
+  statuses?: string[];
+  tag?: string;
+  project?: string;
+  assigneeType?: string;
+  q?: string;
+}
+
+export function listTasks(filters: TaskFilters): Task[] {
+  const db = getDb();
+  const conditions = [];
+  let orderBy = [
+    sql`${tasks.sortOrder} IS NULL`,
+    asc(tasks.sortOrder),
+    desc(tasks.createdAt),
+  ];
+
+  if (filters.view === "today") {
+    const today = todayStr();
+    conditions.push(
+      notInArray(tasks.status, ["done", "archived"]),
+      or(
+        sql`${tasks.scheduledDate} <= ${today}`,
+        sql`${tasks.dueDate} <= ${today}`
+      )!
+    );
+  } else if (filters.view === "inbox") {
+    conditions.push(eq(tasks.status, "inbox"));
+  } else if (filters.view === "due") {
+    conditions.push(isNotNull(tasks.dueDate), notInArray(tasks.status, ["done", "archived"]));
+    orderBy = [asc(tasks.dueDate), asc(tasks.createdAt)];
+  }
+
+  if (filters.statuses?.length) {
+    const valid = filters.statuses.filter((s) => (TASK_STATUSES as readonly string[]).includes(s));
+    if (valid.length) conditions.push(inArray(tasks.status, valid));
+  }
+  if (filters.tag) {
+    conditions.push(like(tasks.tags, `%${JSON.stringify(filters.tag)}%`));
+  }
+  if (filters.project) {
+    conditions.push(eq(tasks.project, filters.project));
+  }
+  if (filters.assigneeType) {
+    conditions.push(eq(tasks.assigneeType, filters.assigneeType));
+  }
+  if (filters.q) {
+    const pattern = `%${filters.q}%`;
+    conditions.push(or(like(tasks.title, pattern), like(tasks.description, pattern))!);
+  }
+
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(...orderBy)
+    .all();
+  return rows.map(toApi);
+}
+
+export interface TaskInput {
+  title: string;
+  description?: string;
+  status?: string;
+  dueDate?: string;
+  scheduledDate?: string;
+  timeBlockStart?: string;
+  timeBlockEnd?: string;
+  estimateMin?: number;
+  actualMin?: number;
+  project?: string;
+  tags?: string[];
+  priority?: number;
+  parentId?: string;
+  acceptance?: string;
+  links?: string[];
+  assigneeType?: string;
+  waitingFor?: string;
+  sortOrder?: number;
+}
+
+function assertStatus(status: string): asserts status is TaskStatus {
+  if (!(TASK_STATUSES as readonly string[]).includes(status)) {
+    throw new ValidationError(`invalid status: ${status}`);
+  }
+}
+
+export class ValidationError extends Error {}
+
+function logActivity(taskId: string, actor: Actor, action: string, detail?: unknown) {
+  getDb()
+    .insert(activityLog)
+    .values({
+      taskId,
+      actor,
+      action,
+      detail: detail === undefined ? null : JSON.stringify(detail),
+      createdAt: nowIso(),
+    })
+    .run();
+}
+
+export function createTask(input: TaskInput, actor: Actor): Task {
+  if (!input.title?.trim()) throw new ValidationError("title is required");
+  const status = input.status ?? "inbox";
+  assertStatus(status);
+  if (input.assigneeType && !["human", "ai"].includes(input.assigneeType)) {
+    throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
+  }
+
+  const now = nowIso();
+  const row: TaskRow = {
+    id: randomUUID(),
+    title: input.title.trim(),
+    description: input.description ?? null,
+    status,
+    dueDate: input.dueDate ?? null,
+    scheduledDate: input.scheduledDate ?? null,
+    timeBlockStart: input.timeBlockStart ?? null,
+    timeBlockEnd: input.timeBlockEnd ?? null,
+    estimateMin: input.estimateMin ?? null,
+    actualMin: input.actualMin ?? null,
+    project: input.project ?? null,
+    tags: JSON.stringify(input.tags ?? []),
+    priority: input.priority ?? null,
+    parentId: input.parentId ?? null,
+    acceptance: input.acceptance ?? null,
+    links: JSON.stringify(input.links ?? []),
+    assigneeType: input.assigneeType ?? "human",
+    waitingFor: input.waitingFor ?? null,
+    sortOrder: input.sortOrder ?? null,
+    createdBy: actor,
+    updatedBy: actor,
+    createdAt: now,
+    updatedAt: now,
+    completedAt: status === "done" ? now : null,
+  };
+  getDb().insert(tasks).values(row).run();
+  logActivity(row.id, actor, "create", { title: row.title });
+  return toApi(row);
+}
+
+export function getTask(id: string): Task | null {
+  const row = getDb().select().from(tasks).where(eq(tasks.id, id)).get();
+  return row ? toApi(row) : null;
+}
+
+export function getTaskActivity(id: string) {
+  return getDb()
+    .select()
+    .from(activityLog)
+    .where(eq(activityLog.taskId, id))
+    .orderBy(desc(activityLog.createdAt))
+    .all();
+}
+
+export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor): Task | null {
+  const db = getDb();
+  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!existing) return null;
+
+  const changes: Record<string, unknown> = {};
+  const diff: Record<string, unknown> = {};
+
+  const assign = (column: keyof TaskRow, value: unknown) => {
+    changes[column] = value;
+    diff[column] = value;
+  };
+
+  if (patch.title !== undefined) {
+    if (!patch.title.trim()) throw new ValidationError("title cannot be empty");
+    assign("title", patch.title.trim());
+  }
+  if (patch.description !== undefined) assign("description", patch.description || null);
+  if (patch.dueDate !== undefined) assign("dueDate", patch.dueDate || null);
+  if (patch.scheduledDate !== undefined) assign("scheduledDate", patch.scheduledDate || null);
+  if (patch.timeBlockStart !== undefined) assign("timeBlockStart", patch.timeBlockStart || null);
+  if (patch.timeBlockEnd !== undefined) assign("timeBlockEnd", patch.timeBlockEnd || null);
+  if (patch.estimateMin !== undefined) assign("estimateMin", patch.estimateMin ?? null);
+  if (patch.actualMin !== undefined) assign("actualMin", patch.actualMin ?? null);
+  if (patch.project !== undefined) assign("project", patch.project || null);
+  if (patch.tags !== undefined) assign("tags", JSON.stringify(patch.tags ?? []));
+  if (patch.priority !== undefined) assign("priority", patch.priority ?? null);
+  if (patch.parentId !== undefined) assign("parentId", patch.parentId || null);
+  if (patch.acceptance !== undefined) assign("acceptance", patch.acceptance || null);
+  if (patch.links !== undefined) assign("links", JSON.stringify(patch.links ?? []));
+  if (patch.waitingFor !== undefined) assign("waitingFor", patch.waitingFor || null);
+  if (patch.sortOrder !== undefined) assign("sortOrder", patch.sortOrder ?? null);
+  if (patch.assigneeType !== undefined) {
+    if (!["human", "ai"].includes(patch.assigneeType)) {
+      throw new ValidationError(`invalid assignee_type: ${patch.assigneeType}`);
+    }
+    assign("assigneeType", patch.assigneeType);
+  }
+
+  let statusChanged = false;
+  if (patch.status !== undefined && patch.status !== existing.status) {
+    assertStatus(patch.status);
+    statusChanged = true;
+    assign("status", patch.status);
+    if (patch.status === "done") {
+      changes["completedAt"] = nowIso();
+    } else if (existing.status === "done") {
+      changes["completedAt"] = null;
+    }
+  }
+
+  if (Object.keys(changes).length === 0) return toApi(existing);
+
+  changes["updatedBy"] = actor;
+  changes["updatedAt"] = nowIso();
+  db.update(tasks).set(changes).where(eq(tasks.id, id)).run();
+
+  if (statusChanged) {
+    logActivity(id, actor, "status_change", { from: existing.status, to: patch.status });
+  }
+  const nonStatusDiff = { ...diff };
+  delete nonStatusDiff["status"];
+  if (Object.keys(nonStatusDiff).length > 0) {
+    logActivity(id, actor, "update", nonStatusDiff);
+  }
+
+  const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  return updated ? toApi(updated) : null;
+}
+
+export function deleteTask(id: string, actor: Actor): boolean {
+  const db = getDb();
+  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!existing) return false;
+  db.delete(tasks).where(eq(tasks.id, id)).run();
+  logActivity(id, actor, "delete", { title: existing.title });
+  return true;
+}
+
+export function addComment(id: string, text: string, actor: Actor): boolean {
+  if (!text.trim()) throw new ValidationError("comment text is required");
+  const existing = getDb().select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!existing) return false;
+  logActivity(id, actor, "comment", { text: text.trim() });
+  return true;
+}
+
+export function exportAll() {
+  const db = getDb();
+  return {
+    exportedAt: nowIso(),
+    tasks: db.select().from(tasks).all().map(toApi),
+    activity: db.select().from(activityLog).all(),
+  };
+}
+
+export { OPEN_STATUSES, TASK_STATUSES };

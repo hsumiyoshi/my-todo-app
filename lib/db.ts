@@ -1,0 +1,67 @@
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import * as schema from "./schema";
+
+const BOOTSTRAP_SQL = `
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'inbox',
+  due_date TEXT,
+  scheduled_date TEXT,
+  time_block_start TEXT,
+  time_block_end TEXT,
+  estimate_min INTEGER,
+  actual_min INTEGER,
+  project TEXT,
+  tags TEXT,
+  priority INTEGER,
+  parent_id TEXT,
+  acceptance TEXT,
+  links TEXT,
+  assignee_type TEXT NOT NULL DEFAULT 'human',
+  waiting_for TEXT,
+  sort_order REAL,
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
+CREATE INDEX IF NOT EXISTS idx_tasks_scheduled ON tasks(scheduled_date);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_task ON activity_log(task_id);
+`;
+
+type DB = BetterSQLite3Database<typeof schema>;
+
+const globalForDb = globalThis as unknown as { __todoDb?: DB };
+
+function createDb(): DB {
+  const dbPath = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "todo.db");
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const sqlite = new Database(dbPath);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.exec(BOOTSTRAP_SQL);
+  return drizzle(sqlite, { schema });
+}
+
+export function getDb(): DB {
+  if (!globalForDb.__todoDb) {
+    globalForDb.__todoDb = createDb();
+  }
+  return globalForDb.__todoDb;
+}

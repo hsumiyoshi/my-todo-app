@@ -1,0 +1,220 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+
+const ACTION_LABELS: Record<string, string> = {
+  create: "作成",
+  update: "更新",
+  status_change: "ステータス変更",
+  delete: "削除",
+  comment: "コメント",
+};
+
+function describeActivity(item: ApiActivity): string {
+  const detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
+  if (item.action === "comment") return String(detail.text ?? "");
+  if (item.action === "status_change") {
+    return `${STATUS_LABELS[String(detail.from)] ?? detail.from} → ${
+      STATUS_LABELS[String(detail.to)] ?? detail.to
+    }`;
+  }
+  if (item.action === "update") return Object.keys(detail).join(", ");
+  return "";
+}
+
+export default function TaskDetail({ id }: { id: string }) {
+  const router = useRouter();
+  const [task, setTask] = useState<ApiTask | null>(null);
+  const [activity, setActivity] = useState<ApiActivity[]>([]);
+  const [notFound, setNotFound] = useState(false);
+  const [comment, setComment] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // 編集フォームの状態
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    status: "inbox",
+    dueDate: "",
+    scheduledDate: "",
+    project: "",
+    tags: "",
+    estimateMin: "",
+    assigneeType: "human",
+    acceptance: "",
+    waitingFor: "",
+  });
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/tasks/${id}`);
+    if (res.status === 401) {
+      router.push("/login");
+      return;
+    }
+    if (res.status === 404) {
+      setNotFound(true);
+      return;
+    }
+    const data = await res.json();
+    const t: ApiTask = data.task;
+    setTask(t);
+    setActivity(data.activity);
+    setForm({
+      title: t.title,
+      description: t.description ?? "",
+      status: t.status,
+      dueDate: t.dueDate ?? "",
+      scheduledDate: t.scheduledDate ?? "",
+      project: t.project ?? "",
+      tags: t.tags.join(", "),
+      estimateMin: t.estimateMin?.toString() ?? "",
+      assigneeType: t.assigneeType,
+      acceptance: t.acceptance ?? "",
+      waitingFor: t.waitingFor ?? "",
+    });
+  }, [id, router]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/tasks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: form.title,
+          description: form.description,
+          status: form.status,
+          dueDate: form.dueDate,
+          scheduledDate: form.scheduledDate,
+          project: form.project,
+          tags: form.tags
+            .split(",")
+            .map((t) => t.trim().replace(/^#/, ""))
+            .filter(Boolean),
+          estimateMin: form.estimateMin ? Number(form.estimateMin) : null,
+          assigneeType: form.assigneeType,
+          acceptance: form.acceptance,
+          waitingFor: form.waitingFor,
+        }),
+      });
+      if (res.ok) load();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!confirm("このタスクを削除しますか?")) return;
+    await fetch(`/api/tasks/${id}`, { method: "DELETE" });
+    router.push("/today");
+  };
+
+  const postComment = async () => {
+    const text = comment.trim();
+    if (!text) return;
+    const res = await fetch(`/api/tasks/${id}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (res.ok) {
+      setComment("");
+      load();
+    }
+  };
+
+  if (notFound) return <div className="empty">タスクが見つかりません</div>;
+  if (!task) return <div className="empty">読み込み中…</div>;
+
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+    setForm((prev) => ({ ...prev, [key]: e.target.value }));
+
+  return (
+    <>
+      <h1 className="view-title">タスク編集</h1>
+      <div className="form-grid">
+        <label>タイトル</label>
+        <input value={form.title} onChange={set("title")} />
+        <label>説明</label>
+        <textarea value={form.description} onChange={set("description")} />
+        <label>ステータス</label>
+        <select value={form.status} onChange={set("status")}>
+          {Object.entries(STATUS_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <label>期限</label>
+        <input type="date" value={form.dueDate} onChange={set("dueDate")} />
+        <label>実行予定日</label>
+        <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />
+        <label>プロジェクト</label>
+        <input value={form.project} onChange={set("project")} />
+        <label>タグ(カンマ区切り)</label>
+        <input value={form.tags} onChange={set("tags")} placeholder="dev, home" />
+        <label>見積り(分)</label>
+        <input type="number" value={form.estimateMin} onChange={set("estimateMin")} />
+        <label>担当</label>
+        <select value={form.assigneeType} onChange={set("assigneeType")}>
+          <option value="human">人間</option>
+          <option value="ai">AI</option>
+        </select>
+        {form.assigneeType === "ai" && (
+          <>
+            <label>受け入れ条件</label>
+            <textarea
+              value={form.acceptance}
+              onChange={set("acceptance")}
+              placeholder="AI がこのタスクを完了と判断できる条件"
+            />
+          </>
+        )}
+        {form.status === "waiting" && (
+          <>
+            <label>何を待っているか</label>
+            <input value={form.waitingFor} onChange={set("waitingFor")} />
+          </>
+        )}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn primary" onClick={save} disabled={saving}>
+          保存
+        </button>
+        <button className="btn danger" onClick={remove}>
+          削除
+        </button>
+      </div>
+
+      <div className="activity">
+        <h2>履歴・コメント</h2>
+        <div className="comment-box">
+          <input
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="コメントを追加"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") postComment();
+            }}
+          />
+          <button className="btn" onClick={postComment}>
+            送信
+          </button>
+        </div>
+        {activity.map((item) => (
+          <div key={item.id} className="activity-item">
+            <span className="actor">{item.actor}</span>{" "}
+            {ACTION_LABELS[item.action] ?? item.action} — {describeActivity(item)}{" "}
+            <span>({new Date(item.createdAt).toLocaleString("ja-JP")})</span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
