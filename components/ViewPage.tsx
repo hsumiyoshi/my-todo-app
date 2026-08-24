@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { isUiAuthenticated } from "@/lib/auth";
-import Nav from "./Nav";
+import Shell from "./Shell";
 import QuickAdd from "./QuickAdd";
 import TaskList from "./TaskList";
 
@@ -12,11 +12,10 @@ interface Props {
 export default async function ViewPage({ view, title }: Props) {
   if (!(await isUiAuthenticated())) redirect("/login");
   return (
-    <>
-      <Nav />
-      <QuickAdd />
+    <Shell>
       <h1 className="view-title">{title}</h1>
+      <QuickAdd />
       <TaskList view={view} />
-    </>
+    </Shell>
   );
 }

@@ -122,6 +122,7 @@ const handler = createMcpHandler(
                   tags: parsed.tags,
                   dueDate: parsed.dueDate,
                   scheduledDate: parsed.scheduledDate,
+                  project: parsed.project,
                 },
                 currentActor()
               ),

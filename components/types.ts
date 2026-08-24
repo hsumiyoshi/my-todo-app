@@ -44,3 +44,14 @@ export const STATUS_LABELS: Record<string, string> = {
   done: "完了",
   archived: "アーカイブ",
 };
+
+/** Linear風のステータスドット色(ダーク/ライト共通で成立する彩度) */
+export const STATUS_DOT: Record<string, { color: string; hollow?: boolean; dashed?: boolean }> = {
+  inbox: { color: "#8a8f98", dashed: true },
+  next: { color: "#8a8f98", hollow: true },
+  in_progress: { color: "#f2b202" },
+  waiting: { color: "#e07f2e" },
+  someday: { color: "#8a8f98", dashed: true },
+  done: { color: "#5e6ad2" },
+  archived: { color: "#62666d" },
+};

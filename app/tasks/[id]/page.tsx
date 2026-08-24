@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { isUiAuthenticated } from "@/lib/auth";
-import Nav from "@/components/Nav";
+import Shell from "@/components/Shell";
 import TaskDetail from "@/components/TaskDetail";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +9,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   if (!(await isUiAuthenticated())) redirect("/login");
   const { id } = await params;
   return (
-    <>
-      <Nav />
+    <Shell>
       <TaskDetail id={id} />
-    </>
+    </Shell>
   );
 }

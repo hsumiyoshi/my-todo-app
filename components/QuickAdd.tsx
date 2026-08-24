@@ -8,6 +8,7 @@ export default function QuickAdd() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -47,7 +48,7 @@ export default function QuickAdd() {
   };
 
   return (
-    <>
+    <div className="quick-add-wrap">
       <form
         className="quick-add"
         onSubmit={(e) => {
@@ -55,15 +56,29 @@ export default function QuickAdd() {
           submit();
         }}
       >
+        <svg className="qa-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
         <input
           ref={inputRef}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="タスクを追加してEnter(n キーでフォーカス)"
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          placeholder="タスクを追加…"
           disabled={saving}
         />
+        {!focused && !value && <span className="keycap qa-key">N</span>}
       </form>
-      <p className="hint">記法: #タグ / due:2026-09-01・due:today・due:tomorrow / sched:today → インボックスに入ります</p>
-    </>
+      {focused && (
+        <p className="qa-hint">
+          <span>#タグ</span>
+          <span>due:today / due:2026-09-01</span>
+          <span>sched:today</span>
+          <span>proj:名前</span>
+          <span>Enterでインボックスへ</span>
+        </p>
+      )}
+    </div>
   );
 }

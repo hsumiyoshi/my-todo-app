@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { STATUS_LABELS, type ApiTask } from "./types";
+import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
 
 interface Props {
   view: "today" | "inbox" | "due";
@@ -21,6 +21,19 @@ function todayLocal(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
     d.getDate()
   ).padStart(2, "0")}`;
+}
+
+export function StatusDot({ status }: { status: string }) {
+  const spec = STATUS_DOT[status] ?? STATUS_DOT.next;
+  return (
+    <span
+      className={`status-dot ${spec.hollow || spec.dashed ? "hollow" : ""} ${
+        spec.dashed ? "dashed" : ""
+      }`}
+      style={{ color: spec.color }}
+      title={STATUS_LABELS[status] ?? status}
+    />
+  );
 }
 
 export default function TaskList({ view }: Props) {
@@ -65,7 +78,7 @@ export default function TaskList({ view }: Props) {
   if (tasks.length === 0) {
     return (
       <div className="empty">
-        {view === "inbox" ? "インボックスは空です 🎉" : "タスクはありません"}
+        {view === "inbox" ? "インボックスは空です" : "タスクはありません"}
       </div>
     );
   }
@@ -73,56 +86,59 @@ export default function TaskList({ view }: Props) {
   const today = todayLocal();
 
   return (
-    <div className="task-list">
+    <div className="task-group">
       {tasks.map((task) => {
-        const overdue = task.dueDate !== null && task.dueDate < today && task.status !== "done";
+        const done = task.status === "done";
+        const overdue = task.dueDate !== null && task.dueDate < today && !done;
         return (
-          <div key={task.id} className={`task-row ${task.status === "done" ? "done" : ""}`}>
-            <input
-              type="checkbox"
-              checked={task.status === "done"}
-              onChange={() =>
-                patchTask(task.id, { status: task.status === "done" ? "next" : "done" })
-              }
+          <div key={task.id} className={`row ${done ? "done" : ""}`}>
+            <button
+              className={`check ${done ? "checked" : ""}`}
               aria-label="完了"
-            />
-            <div className="task-main">
-              <div className="task-title" onClick={() => router.push(`/tasks/${task.id}`)}>
-                {task.title}
-              </div>
-              <div className="task-meta">
-                {view !== "inbox" && (
-                  <span className="badge">{STATUS_LABELS[task.status] ?? task.status}</span>
-                )}
-                {task.dueDate && (
-                  <span className={`badge ${overdue ? "overdue" : ""}`}>期限 {task.dueDate}</span>
-                )}
-                {task.scheduledDate && <span className="badge">予定 {task.scheduledDate}</span>}
-                {task.assigneeType === "ai" && <span className="badge ai">AI</span>}
-                {task.project && <span className="badge">{task.project}</span>}
-                {task.tags.map((tag) => (
-                  <span key={tag} className="badge">
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-              {view === "inbox" && (
-                <div className="triage">
-                  {TRIAGE_ACTIONS.map((action) => (
-                    <button
-                      key={action.label}
-                      className="btn small"
-                      onClick={() => patchTask(task.id, action.patch)}
-                    >
-                      {action.label}
-                    </button>
-                  ))}
-                  <button className="btn small danger" onClick={() => removeTask(task.id)}>
-                    削除
-                  </button>
-                </div>
+              onClick={() => patchTask(task.id, { status: done ? "next" : "done" })}
+            >
+              <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 8.5 6.5 12 13 4.5" />
+              </svg>
+            </button>
+            {view !== "inbox" && <StatusDot status={task.status} />}
+            <span className="row-title" onClick={() => router.push(`/tasks/${task.id}`)}>
+              {task.title}
+            </span>
+            <span className="row-meta">
+              {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
+              {task.project && <span className="chip">{task.project}</span>}
+              {task.tags.map((tag) => (
+                <span key={tag} className="chip chip-tag">
+                  #{tag}
+                </span>
+              ))}
+              {task.scheduledDate && view !== "today" && (
+                <span className="meta-date">予定 {task.scheduledDate.slice(5).replace("-", "/")}</span>
               )}
-            </div>
+              {task.dueDate && (
+                <span className={`meta-date ${overdue ? "overdue" : ""}`}>
+                  {overdue ? "期限超過 " : ""}
+                  {task.dueDate.slice(5).replace("-", "/")}
+                </span>
+              )}
+            </span>
+            {view === "inbox" && (
+              <span className="row-actions">
+                {TRIAGE_ACTIONS.map((action) => (
+                  <button
+                    key={action.label}
+                    className="ghost-btn"
+                    onClick={() => patchTask(task.id, action.patch)}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+                <button className="ghost-btn danger" onClick={() => removeTask(task.id)}>
+                  削除
+                </button>
+              </span>
+            )}
           </div>
         );
       })}

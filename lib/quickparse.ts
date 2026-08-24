@@ -1,12 +1,13 @@
 /**
  * クイック入力の簡易記法パーサ(DESIGN.md §5)。
- * 対応: `#タグ` / `due:today|tomorrow|YYYY-MM-DD` / `sched:同形式`
+ * 対応: `#タグ` / `due:today|tomorrow|YYYY-MM-DD` / `sched:同形式` / `proj:プロジェクト名`
  */
 export interface QuickParsed {
   title: string;
   tags: string[];
   dueDate?: string;
   scheduledDate?: string;
+  project?: string;
 }
 
 function resolveDate(token: string, today: string): string | undefined {
@@ -24,12 +25,18 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   const tags: string[] = [];
   let dueDate: string | undefined;
   let scheduledDate: string | undefined;
+  let project: string | undefined;
 
   const rest = input
     .split(/\s+/)
     .filter((word) => {
       if (word.startsWith("#") && word.length > 1) {
         tags.push(word.slice(1));
+        return false;
+      }
+      const proj = word.match(/^proj:(\S+)$/);
+      if (proj) {
+        project = proj[1];
         return false;
       }
       const due = word.match(/^due:(\S+)$/);
@@ -53,5 +60,5 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
     .join(" ")
     .trim();
 
-  return { title: rest, tags, dueDate, scheduledDate };
+  return { title: rest, tags, dueDate, scheduledDate, project };
 }

@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
           tags: parsed.tags,
           dueDate: parsed.dueDate,
           scheduledDate: parsed.scheduledDate,
+          project: parsed.project,
         },
         actor
       );
