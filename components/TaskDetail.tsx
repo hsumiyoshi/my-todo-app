@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { STATUS_LABELS, STATUS_ORDER, type ApiActivity, type ApiTask } from "./types";
+import StatusPicker from "./StatusPicker";
+import { STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -75,6 +76,12 @@ export default function TaskDetail({
   const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
+  // 詳細セクションは値が入っている場合に開いた状態で始める
+  const [moreOpen, setMoreOpen] = useState(
+    !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.links.length))
+  );
+  // ユーザーが編集を始めたらサーバー値でフォームを上書きしない
+  const dirty = useRef(false);
 
   const load = useCallback(
     async (refreshForm: boolean) => {
@@ -91,7 +98,8 @@ export default function TaskDetail({
       const t: ApiTask = data.task;
       setTask(t);
       setActivity(data.activity);
-      if (refreshForm) setForm(formFrom(t));
+      // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する
+      if (refreshForm || !dirty.current) setForm(formFrom(t));
     },
     [id, router]
   );
@@ -164,79 +172,98 @@ export default function TaskDetail({
   if (notFound) return <div className="empty">タスクが見つかりません</div>;
   if (!task) return <div className="empty">読み込み中…</div>;
 
-  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+    dirty.current = true;
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
+  };
 
   const linkLines = form.links
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
 
+  const setField = (key: keyof typeof form, value: string) => {
+    dirty.current = true;
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
   return (
     <>
       <div className="modal-head">
         {task?.seq != null && (
           <>
-            <CopyButton text={`T-${task.seq} ${form.title}`} title="ID+タスク名をコピー" />
-            <span className="task-id">T-{task.seq}</span>
+            <CopyButton text={`#${task.seq} ${form.title}`} title="ID+タスク名をコピー" />
+            <span className="task-id">#{task.seq}</span>
           </>
         )}
-        <h1 className="view-title" style={{ margin: 0 }}>
-          タスク編集
-        </h1>
       </div>
-      <div className="form-grid">
-        <label>タイトル</label>
-        <input value={form.title} onChange={set("title")} />
-        <label>説明</label>
-        <textarea value={form.description} onChange={set("description")} />
-        <label>ステータス</label>
-        <select value={form.status} onChange={set("status")}>
-          {STATUS_ORDER.map((value) => (
-            <option key={value} value={value}>
-              {STATUS_LABELS[value]}
-            </option>
-          ))}
-        </select>
-        <label>期限</label>
-        <input type="date" value={form.dueDate} onChange={set("dueDate")} />
-        <label>実行予定日</label>
-        <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />
-        <label>プロジェクト</label>
-        <input value={form.project} onChange={set("project")} />
-        <label>タグ(カンマ区切り)</label>
-        <input value={form.tags} onChange={set("tags")} placeholder="dev, home" />
-        <label>見積り(分)</label>
-        <input type="number" value={form.estimateMin} onChange={set("estimateMin")} />
-        <label>担当</label>
-        <select value={form.assigneeType} onChange={set("assigneeType")}>
-          <option value="human">人間</option>
-          <option value="ai">AI</option>
-        </select>
-        {form.assigneeType === "ai" && (
-          <>
-            <label>受け入れ条件</label>
-            <textarea
-              value={form.acceptance}
-              onChange={set("acceptance")}
-              placeholder="AI がこのタスクを完了と判断できる条件"
-            />
-          </>
-        )}
-        {form.status === "waiting" && (
-          <>
-            <label>何を待っているか</label>
-            <input value={form.waitingFor} onChange={set("waitingFor")} />
-          </>
-        )}
-        <label>関連資料(1行に1つ)</label>
-        <textarea
-          value={form.links}
-          onChange={set("links")}
-          placeholder={"https://github.com/...\n/docs/spec.md"}
-          style={{ minHeight: 56 }}
+      <input
+        className="title-input"
+        value={form.title}
+        onChange={set("title")}
+        placeholder="タスク名"
+      />
+      <textarea
+        className="desc-input"
+        value={form.description}
+        onChange={set("description")}
+        placeholder="説明を追加…"
+      />
+      <div className="meta-row">
+        <StatusPicker
+          status={form.status}
+          withLabel
+          onChange={(next) => setField("status", next)}
         />
+        <label className="meta-chip" title="期限">
+          期限
+          <input type="date" value={form.dueDate} onChange={set("dueDate")} />
+        </label>
+        <label className="meta-chip" title="実行予定日">
+          予定
+          <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />
+        </label>
+        <label className="meta-chip" title="担当">
+          <select value={form.assigneeType} onChange={set("assigneeType")}>
+            <option value="human">担当: 人間</option>
+            <option value="ai">担当: AI</option>
+          </select>
+        </label>
       </div>
+      <details className="more-fields" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+        <summary>詳細(プロジェクト・タグ・見積り・資料)</summary>
+        <div className="form-grid">
+          <label>プロジェクト</label>
+          <input value={form.project} onChange={set("project")} />
+          <label>タグ(カンマ区切り)</label>
+          <input value={form.tags} onChange={set("tags")} placeholder="dev, home" />
+          <label>見積り(分)</label>
+          <input type="number" value={form.estimateMin} onChange={set("estimateMin")} />
+          {form.assigneeType === "ai" && (
+            <>
+              <label>受け入れ条件</label>
+              <textarea
+                value={form.acceptance}
+                onChange={set("acceptance")}
+                placeholder="AI がこのタスクを完了と判断できる条件"
+              />
+            </>
+          )}
+          {form.status === "waiting" && (
+            <>
+              <label>何を待っているか</label>
+              <input value={form.waitingFor} onChange={set("waitingFor")} />
+            </>
+          )}
+          <label>関連資料(1行に1つ)</label>
+          <textarea
+            value={form.links}
+            onChange={set("links")}
+            placeholder={"https://github.com/...\n/docs/spec.md"}
+            style={{ minHeight: 56 }}
+          />
+        </div>
+      </details>
       {linkLines.length > 0 && (
         <div className="links-list">
           {linkLines.map((link) => (

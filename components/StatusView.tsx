@@ -35,13 +35,18 @@ export default function StatusView({ status }: { status: string }) {
     <>
       <div className="page-header">
         <h1 className="view-title">{STATUS_LABELS[status] ?? status}</h1>
-        <button className={`btn small ${split ? "primary" : ""}`} onClick={toggleSplit}>
-          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-            <path d="M8 2.5v11" />
-          </svg>
-          タイムライン
-        </button>
+        <div className="seg-control">
+          <button className={split ? "" : "on"} onClick={() => split && toggleSplit()}>
+            リスト
+          </button>
+          <button className={split ? "on" : ""} onClick={() => !split && toggleSplit()}>
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+              <path d="M8 2.5v11" />
+            </svg>
+            タイムライン
+          </button>
+        </div>
       </div>
       <QuickAdd />
       <div className={`split-layout ${split ? "split" : ""}`}>

@@ -217,10 +217,12 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
             const width = 100 / lanes;
             const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
             const struck = task.status === "done" || task.status === "archived";
+            const compact = endMin - startMin < 45;
             return (
               <div
                 key={task.id}
-                className={`time-block ${struck ? "struck" : ""}`}
+                className={`time-block ${struck ? "struck" : ""} ${compact ? "compact" : ""}`}
+                title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
                 style={{
                   top,
                   height,

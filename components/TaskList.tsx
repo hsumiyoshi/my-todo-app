@@ -76,10 +76,10 @@ export default function TaskList({ status, onEdit }: Props) {
               onChange={(next) => patchTask(task.id, { status: next })}
             />
             <CopyButton
-              text={`T-${task.seq} ${task.title}`}
+              text={`#${task.seq} ${task.title}`}
               title="ID+タスク名をコピー"
             />
-            {task.seq !== null && <span className="task-id">T-{task.seq}</span>}
+            {task.seq !== null && <span className="task-id">#{task.seq}</span>}
             <span className="row-title">{task.title}</span>
             <span className="row-meta">
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
@@ -93,8 +93,16 @@ export default function TaskList({ status, onEdit }: Props) {
                 <span className="meta-date">予定 {task.scheduledDate.slice(5).replace("-", "/")}</span>
               )}
               {task.dueDate && (
-                <span className={`meta-date ${overdue ? "overdue" : ""}`}>
-                  {overdue ? "期限超過 " : ""}
+                <span
+                  className={`meta-date ${overdue ? "overdue" : ""}`}
+                  title={overdue ? "期限超過" : "期限"}
+                >
+                  {overdue && (
+                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ verticalAlign: "-1.5px", marginRight: 3 }}>
+                      <circle cx="8" cy="8" r="6" />
+                      <path d="M8 5v3.5l2 1.5" />
+                    </svg>
+                  )}
                   {task.dueDate.slice(5).replace("-", "/")}
                 </span>
               )}

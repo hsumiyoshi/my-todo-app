@@ -27,7 +27,11 @@ export default function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <span className="brand-mark" />
+        <span className="brand-mark">
+          <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 8.5 6.5 12 13 4.5" />
+          </svg>
+        </span>
         <span className="brand-name">my-todo</span>
       </div>
       <nav className="sidebar-nav">
