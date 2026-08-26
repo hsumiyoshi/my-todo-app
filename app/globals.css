@@ -1969,20 +1969,23 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .app {
     flex-direction: column;
   }
-  /* サイドバー → 上部固定バー(横スクロールのステータスタブ) */
+  /* サイドバー → 下部固定バー(右手親指で届く位置に横スクロールのステータスタブ) */
   .sidebar {
     width: 100%;
     height: auto;
-    position: sticky;
-    top: 0;
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
     z-index: 60;
     flex-direction: row;
     align-items: center;
-    padding: 6px 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
     gap: 6px;
     border-right: none;
-    border-bottom: 1px solid var(--border);
-    background: color-mix(in srgb, var(--sidebar-bg) 82%, transparent);
+    border-top: 1px solid var(--border);
+    background: color-mix(in srgb, var(--sidebar-bg) 88%, transparent);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
   }
@@ -2028,7 +2031,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     display: none;
   }
   .content-inner {
-    padding: 8px 10px 52px;
+    padding: 8px 10px calc(130px + env(safe-area-inset-bottom));
     max-width: 100%;
   }
   .page-header {
@@ -2271,5 +2274,32 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .block-remove {
     font-size: 17px;
     padding: 2px 6px;
+  }
+}
+
+
+/* ---- モバイルのクイック追加FAB ---- */
+.fab {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .fab {
+    display: flex;
+    position: fixed;
+    right: 16px;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    z-index: 59;
+  }
+  .fab:active {
+    transform: scale(0.96);
   }
 }

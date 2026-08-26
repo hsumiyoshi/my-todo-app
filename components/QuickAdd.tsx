@@ -74,6 +74,18 @@ export default function QuickAdd() {
         />
         {!focused && !value && <span className="keycap qa-key">N</span>}
       </form>
+      <button
+        className="fab"
+        aria-label="タスクを追加"
+        onClick={() => {
+          inputRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+          inputRef.current?.focus();
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
+      </button>
       {focused && (
         <p className="qa-hint">
           <span>#タグ</span>
