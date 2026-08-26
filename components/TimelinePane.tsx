@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
+import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
 
 const DAY_START_HOUR = 6;
@@ -298,15 +299,7 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
               onClick={() => onEdit(task)}
             >
               <div className="tray-card-top">
-                <span
-                  className={`status-dot ${
-                    (STATUS_DOT[task.status] ?? STATUS_DOT.todo).hollow ||
-                    (STATUS_DOT[task.status] ?? STATUS_DOT.todo).dashed
-                      ? "hollow"
-                      : ""
-                  }`}
-                  style={{ color: (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color }}
-                />
+                <StatusIcon status={task.status} size={13} />
                 {task.priority !== null && (
                   <span className="prio-chip" style={{ color: "var(--text-2)" }}>
                     P{task.priority}

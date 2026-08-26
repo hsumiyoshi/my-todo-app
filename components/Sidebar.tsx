@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
-import { STATUS_DOT, STATUS_LABELS, STATUS_ORDER } from "./types";
+import StatusIcon from "./StatusIcon";
+import { STATUS_LABELS, STATUS_ORDER } from "./types";
 
 export const ASSIGNEE_KEY = "todo:assignee";
 
@@ -63,27 +64,19 @@ export default function Sidebar() {
         <span className="brand-name">my-todo</span>
       </div>
       <nav className="sidebar-nav">
-        {STATUS_ORDER.map((status) => {
-          const dot = STATUS_DOT[status];
-          return (
-            <Link
-              key={status}
-              href={`/${status}`}
-              className={`nav-item ${pathname === `/${status}` ? "active" : ""}`}
-            >
-              <span
-                className={`status-dot ${dot.hollow || dot.dashed ? "hollow" : ""} ${
-                  dot.dashed ? "dashed" : ""
-                }`}
-                style={{ color: dot.color }}
-              />
-              <span className="nav-label">{STATUS_LABELS[status]}</span>
-              {counts[status] !== undefined && counts[status] > 0 && (
-                <span className="nav-count">{counts[status]}</span>
-              )}
-            </Link>
-          );
-        })}
+        {STATUS_ORDER.map((status) => (
+          <Link
+            key={status}
+            href={`/${status}`}
+            className={`nav-item ${pathname === `/${status}` ? "active" : ""}`}
+          >
+            <StatusIcon status={status} size={14} />
+            <span className="nav-label">{STATUS_LABELS[status]}</span>
+            {counts[status] !== undefined && counts[status] > 0 && (
+              <span className="nav-count">{counts[status]}</span>
+            )}
+          </Link>
+        ))}
         <Link
           href="/stats"
           className={`nav-item stats-link ${pathname === "/stats" ? "active" : ""}`}

@@ -69,8 +69,8 @@ body {
   color: var(--text);
   font-family: var(--font-inter), var(--font-noto), "Hiragino Kaku Gothic ProN",
     "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -113,7 +113,7 @@ textarea {
 }
 
 .sidebar {
-  width: 216px;
+  width: 232px;
   flex-shrink: 0;
   background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
@@ -158,10 +158,10 @@ textarea {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 8px;
+  padding: 6px 9px;
   border-radius: 6px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 13.5px;
   transition: background 0.1s ease, color 0.1s ease;
 }
 
@@ -232,13 +232,13 @@ textarea {
 }
 
 .content-inner {
-  max-width: 800px;
+  max-width: 1100px;
   margin: 0 auto;
-  padding: 18px 22px 56px;
+  padding: 20px 28px 56px;
 }
 
 .view-title {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.015em;
   margin: 0 0 12px;
@@ -270,7 +270,7 @@ textarea {
 
 .timeline-pane {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 188px;
+  grid-template-columns: minmax(0, 1fr) 210px;
   gap: 10px;
   align-items: start;
 }
@@ -281,9 +281,9 @@ textarea {
   margin-bottom: 8px;
 }
 
-/* タイムライン表示中はコンテンツ幅を広げる */
+/* タイムライン表示中はコンテンツ幅をさらに広げる */
 .content-inner:has(.split-timeline) {
-  max-width: 1240px;
+  max-width: 1500px;
 }
 
 /* ---- 未スケジュールトレイ ---- */
@@ -364,20 +364,18 @@ textarea {
 .task-id {
   flex-shrink: 0;
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
 }
 
-@media (hover: hover) {
-  .row .copy-btn {
-    opacity: 0;
-    transition: opacity 0.1s ease;
-  }
-  .row:hover .copy-btn {
-    opacity: 1;
-  }
+.copy-btn {
+  opacity: 0.55;
+}
+
+.copy-btn:hover {
+  opacity: 1;
 }
 
 .copy-btn {
@@ -410,6 +408,17 @@ textarea {
 
 .modal-head .task-id {
   font-size: 12px;
+}
+
+.save-state {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-3);
+  transition: color 0.2s ease;
+}
+
+.save-state.saved {
+  color: var(--viz-good);
 }
 
 .links-list {
@@ -513,9 +522,9 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  padding: 4px 0;
-  font-size: 12px;
-  width: 130px;
+  padding: 5px 0;
+  font-size: 13px;
+  width: 150px;
   color: var(--text);
 }
 
@@ -694,7 +703,7 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
   padding: 0;
@@ -711,9 +720,8 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  resize: vertical;
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text-2);
   min-height: 44px;
   padding: 0;
@@ -916,8 +924,8 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  padding: 7px 0;
-  font-size: 13px;
+  padding: 9px 0;
+  font-size: 14px;
 }
 
 .quick-add input::placeholder {
@@ -1041,9 +1049,9 @@ a.link-text:hover {
 .row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  min-height: 34px;
+  gap: 9px;
+  padding: 7px 14px;
+  min-height: 38px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   transition: background 0.08s ease;
   flex-wrap: wrap;
@@ -1101,6 +1109,25 @@ a.link-text:hover {
 .status-picker {
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
+}
+
+.status-btn {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  transition: background 0.1s ease, transform 0.1s ease;
+}
+
+.status-btn:hover {
+  background: var(--surface-2);
+  transform: scale(1.1);
+}
+
+.nav-item > svg:first-child {
   flex-shrink: 0;
 }
 
@@ -1176,7 +1203,7 @@ a.link-text:hover {
 .row-title {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 450;
 }
 
@@ -1195,7 +1222,7 @@ a.link-text:hover {
 }
 
 .chip {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-2);
   background: var(--surface-2);
   border-radius: 4px;
@@ -1213,7 +1240,7 @@ a.link-text:hover {
 }
 
 .meta-date {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1635,7 +1662,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .kpi-value {
-  font-size: 24px;
+  font-size: 27px;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.4;

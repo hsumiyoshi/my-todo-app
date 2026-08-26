@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import AutoTextarea from "./AutoTextarea";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
@@ -78,7 +79,8 @@ export default function TaskDetail({
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [comment, setComment] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const lastSavedRef = useRef<string | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
@@ -115,43 +117,53 @@ export default function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
-  const save = async () => {
-    setSaving(true);
-    try {
+  // 自動保存: 編集が止まって0.7秒後に変更をPATCHする(保存ボタンなし)
+  const buildPayload = () =>
+    JSON.stringify({
+      title: form.title,
+      description: form.description,
+      status: form.status,
+      dueDate: form.dueDate,
+      scheduledDate: form.scheduledDate,
+      project: form.project,
+      tags: form.tags
+        .split(",")
+        .map((t) => t.trim().replace(/^#/, ""))
+        .filter(Boolean),
+      estimateMin: form.estimateMin ? Number(form.estimateMin) : null,
+      assigneeType: form.assigneeType,
+      priority: form.priority === "" ? null : Number(form.priority),
+      acceptance: form.acceptance,
+      waitingFor: form.waitingFor,
+      links: form.links
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean),
+    });
+
+  useEffect(() => {
+    if (!dirty.current) return;
+    if (!form.title.trim()) return; // タイトル空では保存しない
+    const timer = setTimeout(async () => {
+      const payload = buildPayload();
+      if (payload === lastSavedRef.current) return;
+      setSaveState("saving");
       const res = await fetch(`/api/tasks/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: form.title,
-          description: form.description,
-          status: form.status,
-          dueDate: form.dueDate,
-          scheduledDate: form.scheduledDate,
-          project: form.project,
-          tags: form.tags
-            .split(",")
-            .map((t) => t.trim().replace(/^#/, ""))
-            .filter(Boolean),
-          estimateMin: form.estimateMin ? Number(form.estimateMin) : null,
-          assigneeType: form.assigneeType,
-          priority: form.priority === "" ? null : Number(form.priority),
-          acceptance: form.acceptance,
-          waitingFor: form.waitingFor,
-          links: form.links
-            .split("\n")
-            .map((l) => l.trim())
-            .filter(Boolean),
-        }),
+        body: payload,
       });
       if (res.ok) {
+        lastSavedRef.current = payload;
+        setSaveState("saved");
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        if (onClose) onClose();
-        else load(true);
+      } else {
+        setSaveState("idle");
       }
-    } finally {
-      setSaving(false);
-    }
-  };
+    }, 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, id]);
 
   const remove = async () => {
     if (!confirm("このタスクを削除しますか?")) return;
@@ -227,6 +239,9 @@ export default function TaskDetail({
             <span className="task-id">#{task.seq}</span>
           </>
         )}
+        <span className={`save-state ${saveState}`}>
+          {saveState === "saving" ? "保存中…" : saveState === "saved" ? "✓ 保存済み" : "自動保存"}
+        </span>
       </div>
       <input
         className="title-input"
@@ -234,11 +249,12 @@ export default function TaskDetail({
         onChange={set("title")}
         placeholder="タスク名"
       />
-      <textarea
+      <AutoTextarea
         className="desc-input"
         value={form.description}
         onChange={set("description")}
         placeholder="説明を追加…"
+        minHeight={44}
       />
       <div className="meta-row">
         <StatusPicker
@@ -282,10 +298,11 @@ export default function TaskDetail({
           {form.assigneeType === "ai" && (
             <>
               <label>受け入れ条件</label>
-              <textarea
+              <AutoTextarea
                 value={form.acceptance}
                 onChange={set("acceptance")}
                 placeholder="AI がこのタスクを完了と判断できる条件"
+                minHeight={56}
               />
             </>
           )}
@@ -296,11 +313,11 @@ export default function TaskDetail({
             </>
           )}
           <label>関連資料(1行に1つ)</label>
-          <textarea
+          <AutoTextarea
             value={form.links}
             onChange={set("links")}
             placeholder={"https://github.com/...\n/docs/spec.md"}
-            style={{ minHeight: 56 }}
+            minHeight={40}
           />
         </div>
       </details>
@@ -348,9 +365,6 @@ export default function TaskDetail({
         </div>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
-        <button className="btn primary" onClick={save} disabled={saving}>
-          保存
-        </button>
         <button className="btn danger" onClick={remove}>
           削除
         </button>
