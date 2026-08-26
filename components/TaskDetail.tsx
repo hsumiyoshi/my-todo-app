@@ -74,6 +74,8 @@ export default function TaskDetail({
   // 一覧から渡されたデータで即描画し、履歴だけ後から取得する(モーダルの体感速度対策)
   const [task, setTask] = useState<ApiTask | null>(initial ?? null);
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
+  const [children, setChildren] = useState<ApiTask[]>([]);
+  const [subtaskTitle, setSubtaskTitle] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
@@ -100,6 +102,7 @@ export default function TaskDetail({
       const t: ApiTask = data.task;
       setTask(t);
       setActivity(data.activity);
+      setChildren(data.children ?? []);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する
       if (refreshForm || !dirty.current) setForm(formFrom(t));
     },
@@ -156,6 +159,31 @@ export default function TaskDetail({
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     if (onClose) onClose();
     else router.push("/inbox");
+  };
+
+  const addSubtask = async () => {
+    const title = subtaskTitle.trim();
+    if (!title) return;
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, parentId: id, status: "todo" }),
+    });
+    if (res.ok) {
+      setSubtaskTitle("");
+      load(false);
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    }
+  };
+
+  const toggleChild = async (child: ApiTask) => {
+    await fetch(`/api/tasks/${child.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: child.status === "done" ? "todo" : "done" }),
+    });
+    load(false);
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
   const postComment = async () => {
@@ -292,6 +320,33 @@ export default function TaskDetail({
           ))}
         </div>
       )}
+      <div className="subtasks">
+        {children.map((child) => (
+          <div key={child.id} className={`subtask-row ${child.status === "done" ? "done" : ""}`}>
+            <button
+              className={`check ${child.status === "done" ? "checked" : ""}`}
+              aria-label="サブタスク完了"
+              onClick={() => toggleChild(child)}
+            >
+              <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 8.5 6.5 12 13 4.5" />
+              </svg>
+            </button>
+            {child.seq !== null && <span className="task-id">#{child.seq}</span>}
+            <span className="subtask-title">{child.title}</span>
+          </div>
+        ))}
+        <div className="subtask-add">
+          <input
+            value={subtaskTitle}
+            onChange={(e) => setSubtaskTitle(e.target.value)}
+            placeholder="+ サブタスクを追加(Enter)"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) addSubtask();
+            }}
+          />
+        </div>
+      </div>
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn primary" onClick={save} disabled={saving}>
           保存

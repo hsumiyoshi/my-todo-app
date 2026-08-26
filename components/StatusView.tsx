@@ -101,7 +101,7 @@ export default function StatusView({ status }: { status: string }) {
       <QuickAdd />
       <div className={`split-layout ${split && !searching ? "split" : ""}`}>
         <div className="split-list">
-          <TaskList status={status} query={query} onEdit={setEditing} />
+          <TaskList status={status} query={query} />
         </div>
         {split && !searching && (
           <div className="split-timeline">

@@ -24,6 +24,11 @@ function nowIso(): string {
 export interface Task extends Omit<TaskRow, "tags" | "links"> {
   tags: string[];
   links: string[];
+  /** 一覧表示用: サブタスク数と完了数、親タスクの表示情報 */
+  subtaskTotal?: number;
+  subtaskDone?: number;
+  parentSeq?: number | null;
+  parentTitle?: string | null;
 }
 
 function parseJsonArray(value: string | null): string[] {
@@ -122,7 +127,58 @@ export function listTasks(filters: TaskFilters): Task[] {
     .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(...orderBy)
     .all();
-  return rows.map(toApi);
+  const result = rows.map(toApi);
+
+  // サブタスク進捗(n/m)と、子タスク行の「↳ 親」表示用の情報を付与
+  const ids = rows.map((r) => r.id);
+  if (ids.length > 0) {
+    const childStats = db
+      .select({
+        parentId: tasks.parentId,
+        total: sql<number>`count(*)`,
+        done: sql<number>`sum(CASE WHEN ${tasks.status} = 'done' THEN 1 ELSE 0 END)`,
+      })
+      .from(tasks)
+      .where(inArray(tasks.parentId, ids))
+      .groupBy(tasks.parentId)
+      .all();
+    const statMap = new Map(childStats.map((c) => [c.parentId, c]));
+
+    const parentIds = [...new Set(rows.map((r) => r.parentId).filter((v): v is string => !!v))];
+    const parents = parentIds.length
+      ? db
+          .select({ id: tasks.id, seq: tasks.seq, title: tasks.title })
+          .from(tasks)
+          .where(inArray(tasks.id, parentIds))
+          .all()
+      : [];
+    const parentMap = new Map(parents.map((par) => [par.id, par]));
+
+    for (const task of result) {
+      const stat = statMap.get(task.id);
+      if (stat) {
+        task.subtaskTotal = stat.total;
+        task.subtaskDone = stat.done;
+      }
+      if (task.parentId) {
+        const par = parentMap.get(task.parentId);
+        task.parentSeq = par?.seq ?? null;
+        task.parentTitle = par?.title ?? null;
+      }
+    }
+  }
+  return result;
+}
+
+/** タスクの子タスク一覧(作成順) */
+export function getChildren(id: string): Task[] {
+  return getDb()
+    .select()
+    .from(tasks)
+    .where(eq(tasks.parentId, id))
+    .orderBy(asc(tasks.createdAt))
+    .all()
+    .map(toApi);
 }
 
 export interface TaskInput {

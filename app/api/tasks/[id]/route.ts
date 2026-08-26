@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { deleteTask, getTask, getTaskActivity, updateTask, ValidationError } from "@/lib/tasks";
+import { deleteTask, getChildren, getTask, getTaskActivity, updateTask, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const task = getTask(id);
   if (!task) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return NextResponse.json({ task, activity: getTaskActivity(id) });
+  return NextResponse.json({ task, activity: getTaskActivity(id), children: getChildren(id) });
 }
 
 export async function PATCH(req: NextRequest, { params }: Params) {

@@ -946,12 +946,91 @@ a.link-text:hover {
   /* overflow: hidden にするとステータスピッカーのポップオーバーが切れる */
 }
 
-.row:first-child {
+.row-wrap:first-child .row {
   border-radius: 8px 8px 0 0;
 }
 
-.row:last-child {
+.row-wrap:last-child .row {
   border-radius: 0 0 8px 8px;
+}
+
+.row-wrap:last-child .row:not(.expanded),
+.row-wrap:last-child .row-detail {
+  border-bottom: none;
+}
+
+.row.expanded {
+  background: var(--surface-2);
+}
+
+/* ---- インライン詳細展開 ---- */
+
+.row-detail {
+  padding: 14px 16px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 var(--border);
+  cursor: default;
+}
+
+.row-detail .title-input {
+  font-size: 15px;
+}
+
+.parent-ref {
+  font-size: 11px;
+  color: var(--text-3);
+  font-weight: 400;
+  margin-left: 6px;
+}
+
+.chip-progress {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- サブタスク ---- */
+
+.subtasks {
+  margin: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.subtask-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.subtask-row .check {
+  width: 15px;
+  height: 15px;
+}
+
+.subtask-title {
+  font-size: 12.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.subtask-row.done .subtask-title {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+
+.subtask-add input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: none;
+  font-size: 12.5px;
+  padding: 3px 0;
+  color: var(--text);
+}
+
+.subtask-add input::placeholder {
+  color: var(--text-3);
 }
 
 .row {

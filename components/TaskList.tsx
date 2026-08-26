@@ -7,6 +7,7 @@ import { ASSIGNEE_KEY } from "./Sidebar";
 import CopyButton from "./CopyButton";
 import PriorityChip from "./PriorityChip";
 import StatusPicker from "./StatusPicker";
+import TaskDetail from "./TaskDetail";
 import { usePolling } from "./usePolling";
 import type { ApiTask } from "./types";
 
@@ -14,7 +15,6 @@ interface Props {
   status: string;
   /** 検索クエリ。指定時は全ステータス横断で検索する */
   query?: string;
-  onEdit: (task: ApiTask) => void;
 }
 
 function todayLocal(): string {
@@ -32,9 +32,10 @@ function assigneeFilter(): string {
   }
 }
 
-export default function TaskList({ status, query, onEdit }: Props) {
+export default function TaskList({ status, query }: Props) {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const searching = !!query?.trim();
 
   const load = useCallback(async () => {
@@ -93,11 +94,12 @@ export default function TaskList({ status, query, onEdit }: Props) {
       {tasks.map((task) => {
         const done = task.status === "done";
         const overdue = task.dueDate !== null && task.dueDate < today && !done;
+        const expanded = expandedId === task.id;
         return (
+          <div key={task.id} className="row-wrap">
           <div
-            key={task.id}
-            className={`row ${done ? "done" : ""}`}
-            onClick={() => onEdit(task)}
+            className={`row ${done ? "done" : ""} ${expanded ? "expanded" : ""}`}
+            onClick={() => setExpandedId(expanded ? null : task.id)}
           >
             <StatusPicker
               status={task.status}
@@ -112,8 +114,18 @@ export default function TaskList({ status, query, onEdit }: Props) {
               onChange={(next) => patchTask(task.id, { priority: next })}
             />
             {task.seq !== null && <span className="task-id">#{task.seq}</span>}
-            <span className="row-title">{task.title}</span>
+            <span className="row-title">
+              {task.title}
+              {task.parentTitle && (
+                <span className="parent-ref"> ↳ #{task.parentSeq} {task.parentTitle}</span>
+              )}
+            </span>
             <span className="row-meta">
+              {task.subtaskTotal !== undefined && task.subtaskTotal > 0 && (
+                <span className="chip chip-progress">
+                  {task.subtaskDone}/{task.subtaskTotal}
+                </span>
+              )}
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               {task.project && <span className="chip">{task.project}</span>}
               {task.tags.map((tag) => (
@@ -139,6 +151,12 @@ export default function TaskList({ status, query, onEdit }: Props) {
                 </span>
               )}
             </span>
+          </div>
+          {expanded && (
+            <div className="row-detail" onClick={(e) => e.stopPropagation()}>
+              <TaskDetail id={task.id} initial={task} onClose={() => setExpandedId(null)} />
+            </div>
+          )}
           </div>
         );
       })}

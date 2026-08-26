@@ -25,6 +25,10 @@ export interface ApiTask {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  subtaskTotal?: number;
+  subtaskDone?: number;
+  parentSeq?: number | null;
+  parentTitle?: string | null;
 }
 
 export interface ApiActivity {
