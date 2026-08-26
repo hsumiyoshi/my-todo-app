@@ -327,7 +327,13 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* タッチ用ドラッググリップ */
+/* タッチ用ドラッググリップ(マウス環境では非表示) */
+@media (pointer: fine) {
+  .drag-grip {
+    display: none;
+  }
+}
+
 .drag-grip {
   flex-shrink: 0;
   color: var(--text-3);
@@ -1690,9 +1696,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-size: 10.5px;
   color: var(--text-2);
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 5px;
   font-variant-numeric: tabular-nums;
+}
+
+.block-remove {
+  margin-left: auto;
 }
 
 .block-remove {
@@ -1976,24 +1986,28 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
   }
-  .brand-name {
+  .sidebar-brand {
     display: none;
   }
   .sidebar-nav {
     flex-direction: row;
-    gap: 3px;
+    gap: 6px;
     overflow-x: auto;
     scrollbar-width: none;
     flex: 1;
+    scroll-snap-type: x proximity;
+  }
+  .sidebar-nav .nav-item {
+    scroll-snap-align: start;
   }
   .sidebar-nav::-webkit-scrollbar {
     display: none;
   }
   .nav-item {
-    padding: 9px 13px;
+    padding: 11px 15px;
     border-radius: 999px;
     white-space: nowrap;
-    font-size: 13.5px;
+    font-size: 14px;
     flex-shrink: 0;
   }
   .nav-item svg {
@@ -2243,5 +2257,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .bell-item {
     padding: 10px 10px;
+  }
+  .time-block {
+    padding: 4px 10px;
+  }
+  .block-time {
+    font-size: 12px;
+    gap: 8px;
+  }
+  .block-title {
+    font-size: 13px;
+  }
+  .block-remove {
+    font-size: 17px;
+    padding: 2px 6px;
   }
 }
