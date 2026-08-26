@@ -8,6 +8,7 @@ import CopyButton, { copyText } from "./CopyButton";
 import PriorityChip from "./PriorityChip";
 import StatusPicker from "./StatusPicker";
 import TaskDetail from "./TaskDetail";
+import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { STATUS_ORDER, type ApiTask } from "./types";
 
@@ -36,6 +37,7 @@ export default function TaskList({ status, query }: Props) {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [modalTask, setModalTask] = useState<ApiTask | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(-1);
   const groupRef = useRef<HTMLDivElement>(null);
   const searching = !!query?.trim();
@@ -165,7 +167,12 @@ export default function TaskList({ status, query }: Props) {
             }`}
             onClick={() => {
               setSelectedIdx(i);
-              setExpandedId(expanded ? null : task.id);
+              // モバイルはインライン展開ではなくモーダル(スワイプで閉じられる)
+              if (window.matchMedia("(max-width: 700px)").matches) {
+                setModalTask(task);
+              } else {
+                setExpandedId(expanded ? null : task.id);
+              }
             }}
           >
             <StatusPicker
@@ -227,6 +234,13 @@ export default function TaskList({ status, query }: Props) {
           </div>
         );
       })}
+      {modalTask && (
+        <TaskModal
+          id={modalTask.id}
+          initial={modalTask}
+          onClose={() => setModalTask(null)}
+        />
+      )}
     </div>
   );
 }

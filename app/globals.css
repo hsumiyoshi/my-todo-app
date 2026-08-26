@@ -990,6 +990,21 @@ a.link-text:hover {
   }
 }
 
+.modal-grip {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .modal-grip {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+    margin: 2px auto 12px;
+  }
+}
+
 .modal-close {
   position: absolute;
   top: 12px;
@@ -2106,19 +2121,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .modal-overlay {
     padding: 0;
     align-items: stretch;
-    background: var(--surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
     display: block;
+    overscroll-behavior: contain;
   }
   .modal-panel {
     max-width: none;
-    min-height: 100vh;
-    min-height: 100dvh;
-    border-radius: 0;
+    margin-top: 28px;
+    min-height: calc(100vh - 28px);
+    min-height: calc(100dvh - 28px);
+    border-radius: 16px 16px 0 0;
     border: none;
-    box-shadow: none;
-    padding: 18px 14px 48px;
+    box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.18);
+    padding: 10px 14px 48px;
   }
   @keyframes sheet-in {
     from {
@@ -2130,7 +2144,22 @@ input[type="date"]::-webkit-calendar-picker-indicator {
       transform: translateY(0);
     }
   }
-  .modal-close {
+  .modal-grip {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .modal-grip {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+    margin: 2px auto 12px;
+  }
+}
+
+.modal-close {
     top: 14px;
     right: 14px;
     font-size: 22px;

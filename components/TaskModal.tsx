@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import TaskDetail from "./TaskDetail";
 import type { ApiTask } from "./types";
 
@@ -13,9 +13,14 @@ export default function TaskModal({
   initial?: ApiTask;
   onClose: () => void;
 }) {
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -23,11 +28,64 @@ export default function TaskModal({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
     };
-  }, [onClose]);
+  }, []);
+
+  // 下スワイプで閉じる(スクロールが最上部のときだけドラッグを開始)
+  useEffect(() => {
+    const panel = panelRef.current;
+    const overlay = overlayRef.current;
+    if (!panel || !overlay) return;
+
+    let startY = 0;
+    let dragging = false;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (overlay.scrollTop > 2) return;
+      startY = e.touches[0].clientY;
+      dragging = true;
+      panel.style.transition = "none";
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!dragging) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 0 && overlay.scrollTop <= 0) {
+        e.preventDefault();
+        panel.style.transform = `translateY(${dy * 0.9}px)`;
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      const dy = e.changedTouches[0].clientY - startY;
+      panel.style.transition = "transform 0.2s ease";
+      if (dy > 110) {
+        panel.style.transform = "translateY(100%)";
+        setTimeout(() => onCloseRef.current(), 160);
+      } else {
+        panel.style.transform = "translateY(0)";
+      }
+    };
+
+    panel.addEventListener("touchstart", onTouchStart, { passive: true });
+    panel.addEventListener("touchmove", onTouchMove, { passive: false });
+    panel.addEventListener("touchend", onTouchEnd);
+    panel.addEventListener("touchcancel", onTouchEnd);
+    return () => {
+      panel.removeEventListener("touchstart", onTouchStart);
+      panel.removeEventListener("touchmove", onTouchMove);
+      panel.removeEventListener("touchend", onTouchEnd);
+      panel.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, []);
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-panel">
+    <div
+      className="modal-overlay"
+      ref={overlayRef}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="modal-panel" ref={panelRef}>
+        <div className="modal-grip" />
         <button className="modal-close" aria-label="閉じる" onClick={onClose}>
           ×
         </button>
