@@ -38,9 +38,13 @@ export default function TaskModal({
 
     let startY = 0;
     let dragging = false;
+    let atTop = false;
+    let atBottom = false;
 
     const onTouchStart = (e: TouchEvent) => {
-      if (overlay.scrollTop > 2) return;
+      atTop = overlay.scrollTop <= 2;
+      atBottom = overlay.scrollTop + overlay.clientHeight >= overlay.scrollHeight - 2;
+      if (!atTop && !atBottom) return;
       startY = e.touches[0].clientY;
       dragging = true;
       panel.style.transition = "none";
@@ -48,7 +52,8 @@ export default function TaskModal({
     const onTouchMove = (e: TouchEvent) => {
       if (!dragging) return;
       const dy = e.touches[0].clientY - startY;
-      if (dy > 0 && overlay.scrollTop <= 0) {
+      // 最上部からの下スワイプ / 最下部からの上スワイプで追従
+      if ((dy > 0 && atTop) || (dy < 0 && atBottom)) {
         e.preventDefault();
         panel.style.transform = `translateY(${dy * 0.9}px)`;
       }
@@ -58,8 +63,11 @@ export default function TaskModal({
       dragging = false;
       const dy = e.changedTouches[0].clientY - startY;
       panel.style.transition = "transform 0.2s ease";
-      if (dy > 110) {
+      if (dy > 110 && atTop) {
         panel.style.transform = "translateY(100%)";
+        setTimeout(() => onCloseRef.current(), 160);
+      } else if (dy < -110 && atBottom) {
+        panel.style.transform = "translateY(-100%)";
         setTimeout(() => onCloseRef.current(), 160);
       } else {
         panel.style.transform = "translateY(0)";
