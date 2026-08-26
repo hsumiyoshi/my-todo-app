@@ -77,9 +77,11 @@ body {
   overflow-x: clip;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans",
-    "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Helvetica Neue", Arial,
-    var(--font-noto), sans-serif;
+  /* Mac: SF + ヒラギノ(ネイティブ)。ヒラギノが無い環境は游ゴシックを避けて
+     Noto Sans JP(ヒラギノに最も質感が近い)にフォールバック */
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue",
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", var(--font-noto), Arial,
+    sans-serif;
   font-size: 13px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;

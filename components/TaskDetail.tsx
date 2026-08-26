@@ -240,9 +240,11 @@ export default function TaskDetail({
             <span className="task-id">#{task.seq}</span>
           </>
         )}
-        <span className={`save-state ${saveState}`}>
-          {saveState === "saving" ? "保存中…" : saveState === "saved" ? "✓ 保存済み" : "自動保存"}
-        </span>
+        {saveState !== "idle" && (
+          <span className={`save-state ${saveState}`}>
+            {saveState === "saving" ? "保存中…" : "✓ 保存済み"}
+          </span>
+        )}
       </div>
       <input
         className="title-input"
