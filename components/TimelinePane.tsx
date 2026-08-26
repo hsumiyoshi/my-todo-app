@@ -89,6 +89,14 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   const [preview, setPreview] = useState<{ id: string; endMin: number } | null>(null);
   const resizeRef = useRef<{ id: string; startMin: number; origEnd: number; y0: number } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  // ドラッグ移動・リサイズの直後に発火するclickでモーダルが開かないよう抑制する
+  const suppressClickRef = useRef(false);
+  const armSuppressClick = () => {
+    suppressClickRef.current = true;
+    setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 200);
+  };
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/tasks?view=timeline&date=${date}`);
@@ -146,6 +154,7 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
       window.removeEventListener("mouseup", onUp);
       const r = resizeRef.current;
       resizeRef.current = null;
+      armSuppressClick();
       if (!r) return;
       const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
       const snapped = Math.round((r.origEnd + deltaMin) / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
@@ -247,7 +256,10 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                   e.dataTransfer.setData("taskId", task.id);
                   e.dataTransfer.setData("duration", String(endMin - startMin));
                 }}
-                onClick={() => onEdit(task)}
+                onDragEnd={armSuppressClick}
+                onClick={() => {
+                  if (!suppressClickRef.current) onEdit(task);
+                }}
               >
                 <div className="block-time">
                   {formatTime(startMin)}–{formatTime(effEnd)}
@@ -295,8 +307,11 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                   String(task.estimateMin ?? DEFAULT_DURATION_MIN)
                 );
               }}
+              onDragEnd={armSuppressClick}
               title="タイムラインにドラッグして時間を確保"
-              onClick={() => onEdit(task)}
+              onClick={() => {
+                if (!suppressClickRef.current) onEdit(task);
+              }}
             >
               <div className="tray-card-top">
                 <StatusIcon status={task.status} size={13} />
