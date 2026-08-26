@@ -89,6 +89,10 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   const [preview, setPreview] = useState<{ id: string; endMin: number } | null>(null);
   const resizeRef = useRef<{ id: string; startMin: number; origEnd: number; y0: number } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  // ドロップ先プレビュー(スナップ済み開始時刻)。ドラッグ中に着地位置を可視化する
+  const [dropPreview, setDropPreview] = useState<{ startMin: number; duration: number } | null>(null);
+  // タッチ用カスタムドラッグの状態
+  const touchDragRef = useRef<{ taskId: string; duration: number } | null>(null);
   // ドラッグ移動・リサイズの直後に発火するclickでモーダルが開かないよう抑制する
   const suppressClickRef = useRef(false);
   const armSuppressClick = () => {
@@ -168,20 +172,68 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
     window.addEventListener("mouseup", onUp);
   };
 
+  const snapFromClientY = (clientY: number): number | null => {
+    if (!bodyRef.current) return null;
+    const rect = bodyRef.current.getBoundingClientRect();
+    const rawMin = DAY_START_HOUR * 60 + (clientY - rect.top) / PX_PER_MIN;
+    const snapped = Math.round(rawMin / SNAP_MIN) * SNAP_MIN;
+    return Math.max(DAY_START_HOUR * 60, Math.min(snapped, DAY_END_HOUR * 60 - SNAP_MIN));
+  };
+
+  const onDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    const startMin = snapFromClientY(e.clientY);
+    if (startMin !== null) {
+      const duration = Number(e.dataTransfer.getData("duration")) || DEFAULT_DURATION_MIN;
+      setDropPreview((prev) =>
+        prev?.startMin === startMin ? prev : { startMin, duration: prev?.duration ?? duration }
+      );
+    }
+  };
+
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     const taskId = e.dataTransfer.getData("taskId");
     const duration = Number(e.dataTransfer.getData("duration")) || DEFAULT_DURATION_MIN;
-    if (!taskId || !bodyRef.current) return;
-    const rect = bodyRef.current.getBoundingClientRect();
-    const y = e.clientY - rect.top;
-    const rawMin = DAY_START_HOUR * 60 + y / PX_PER_MIN;
-    const snapped = Math.round(rawMin / SNAP_MIN) * SNAP_MIN;
-    const startMin = Math.max(
-      DAY_START_HOUR * 60,
-      Math.min(snapped, DAY_END_HOUR * 60 - SNAP_MIN)
-    );
+    const startMin = snapFromClientY(e.clientY);
+    setDropPreview(null);
+    if (!taskId || startMin === null) return;
     patchBlock(taskId, startMin, duration);
+  };
+
+  // タッチ端末用: グリップを掴んでのポインタドラッグ(プレビュー付き・指の位置に確実に落ちる)
+  const startTouchDrag = (e: React.PointerEvent, taskId: string, duration: number) => {
+    if (e.pointerType === "mouse") return; // マウスはHTML5 DnDに任せる
+    e.preventDefault();
+    e.stopPropagation();
+    touchDragRef.current = { taskId, duration };
+    const onMove = (ev: PointerEvent) => {
+      ev.preventDefault();
+      const startMin = snapFromClientY(ev.clientY);
+      const d = touchDragRef.current;
+      if (startMin !== null && d) setDropPreview({ startMin, duration: d.duration });
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      const d = touchDragRef.current;
+      touchDragRef.current = null;
+      armSuppressClick();
+      const startMin = snapFromClientY(ev.clientY);
+      setDropPreview(null);
+      if (d && startMin !== null) patchBlock(d.taskId, startMin, d.duration);
+    };
+    const onCancel = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      touchDragRef.current = null;
+      setDropPreview(null);
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
   };
 
   if (tasks === null) return <div className="empty">読み込み中…</div>;
@@ -218,7 +270,8 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
           className="timeline-body"
           ref={bodyRef}
           style={{ height: totalHeight }}
-          onDragOver={(e) => e.preventDefault()}
+          onDragOver={onDragOver}
+          onDragLeave={() => setDropPreview(null)}
           onDrop={onDrop}
         >
           {hours.map((hour) => (
@@ -230,6 +283,19 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
               <span className="hour-label">{hour}:00</span>
             </div>
           ))}
+          {dropPreview && (
+            <div
+              className="drop-preview"
+              style={{
+                top: (dropPreview.startMin - DAY_START_HOUR * 60) * PX_PER_MIN,
+                height: Math.max(dropPreview.duration * PX_PER_MIN, 16),
+              }}
+            >
+              <span className="drop-preview-label">
+                {formatTime(dropPreview.startMin)}–{formatTime(dropPreview.startMin + dropPreview.duration)}
+              </span>
+            </div>
+          )}
           {blocks.map(({ task, startMin, endMin, lane, lanes }) => {
             const effEnd = preview?.id === task.id ? preview.endMin : endMin;
             const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;
@@ -262,6 +328,14 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                 }}
               >
                 <div className="block-time">
+                  <span
+                    className="drag-grip"
+                    title="ドラッグして移動"
+                    onPointerDown={(e) => startTouchDrag(e, task.id, effEnd - startMin)}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    ⠿
+                  </span>
                   {formatTime(startMin)}–{formatTime(effEnd)}
                   <button
                     className="block-remove"
@@ -314,6 +388,16 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
               }}
             >
               <div className="tray-card-top">
+                <span
+                  className="drag-grip"
+                  title="ドラッグして配置"
+                  onPointerDown={(e) =>
+                    startTouchDrag(e, task.id, task.estimateMin ?? DEFAULT_DURATION_MIN)
+                  }
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  ⠿
+                </span>
                 <StatusIcon status={task.status} size={13} />
                 {task.priority !== null && (
                   <span className="prio-chip" style={{ color: "var(--text-2)" }}>
