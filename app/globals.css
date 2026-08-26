@@ -2163,14 +2163,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .form-grid select,
   .form-grid textarea {
     padding: 9px 12px;
-    font-size: 15px; /* iOSの自動ズームを防ぐ */
   }
   .quick-add input {
-    font-size: 15px;
     padding: 11px 0;
   }
   .comment-box input {
-    font-size: 15px;
     padding: 9px 12px;
   }
   .btn {
@@ -2214,6 +2211,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 /* ---- タッチ端末の操作サイズ(タップ前提) ---- */
 @media (pointer: coarse) {
+  /* iOS Safariは16px未満の入力欄フォーカスで画面をズームし、それが残り続ける。
+     全フォーム要素を16pxにしてズーム自体を発生させない */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
   .status-btn {
     width: 30px;
     height: 30px;
@@ -2274,7 +2278,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .search-box input {
     padding: 8px 0;
-    font-size: 14px;
   }
   .bell-item {
     padding: 10px 10px;
