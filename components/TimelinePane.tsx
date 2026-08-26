@@ -152,52 +152,23 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
 
   return (
     <div className="timeline-pane">
-      <div className="timeline-pane-head">
-        <div className="date-nav">
-          <button className="btn small" onClick={() => setDate(shiftDate(date, -1))}>
-            ◀
-          </button>
-          <button className="btn small" onClick={() => setDate(todayLocal())}>
-            今日
-          </button>
-          <button className="btn small" onClick={() => setDate(shiftDate(date, 1))}>
-            ▶
-          </button>
-          <span className="date-label">{date}</span>
+      <div className="timeline-main">
+        <div className="timeline-pane-head">
+          <div className="date-nav">
+            <button className="btn small" onClick={() => setDate(shiftDate(date, -1))}>
+              ◀
+            </button>
+            <button className="btn small" onClick={() => setDate(todayLocal())}>
+              今日
+            </button>
+            <button className="btn small" onClick={() => setDate(shiftDate(date, 1))}>
+              ▶
+            </button>
+            <span className="date-label">{date}</span>
+          </div>
         </div>
-      </div>
 
-      {unscheduled.length > 0 && (
-        <div className="unscheduled-strip">
-          {unscheduled.map((task) => (
-            <div
-              key={task.id}
-              className={`unscheduled-chip ${
-                task.status === "done" || task.status === "archived" ? "struck" : ""
-              }`}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData("taskId", task.id);
-                e.dataTransfer.setData(
-                  "duration",
-                  String(task.estimateMin ?? DEFAULT_DURATION_MIN)
-                );
-              }}
-              title="タイムラインにドラッグして時間を確保"
-              onClick={() => onEdit(task)}
-            >
-              <span
-                className="status-dot"
-                style={{ color: (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color }}
-              />
-              <span className="chip-title">{task.title}</span>
-              {task.estimateMin && <span className="chip-meta">{task.estimateMin}分</span>}
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="timeline-scroll">
+        <div className="timeline-scroll">
         <div
           className="timeline-body"
           ref={bodyRef}
@@ -254,11 +225,61 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                     ×
                   </button>
                 </div>
-                <div className="block-title">{task.title}</div>
+                <div className="block-title">
+                  {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
+                </div>
               </div>
             );
           })}
+          </div>
         </div>
+      </div>
+
+      <div className="unscheduled-tray">
+        <div className="tray-head">未スケジュール({unscheduled.length})</div>
+        {unscheduled.length === 0 && <div className="hint">この日の候補はありません</div>}
+        {unscheduled.map((task) => {
+          const struck = task.status === "done" || task.status === "archived";
+          return (
+            <div
+              key={task.id}
+              className={`tray-card ${struck ? "struck" : ""}`}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData("taskId", task.id);
+                e.dataTransfer.setData(
+                  "duration",
+                  String(task.estimateMin ?? DEFAULT_DURATION_MIN)
+                );
+              }}
+              title="タイムラインにドラッグして時間を確保"
+              onClick={() => onEdit(task)}
+            >
+              <div className="tray-card-top">
+                <span
+                  className={`status-dot ${
+                    (STATUS_DOT[task.status] ?? STATUS_DOT.todo).hollow ||
+                    (STATUS_DOT[task.status] ?? STATUS_DOT.todo).dashed
+                      ? "hollow"
+                      : ""
+                  }`}
+                  style={{ color: (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color }}
+                />
+                {task.priority !== null && (
+                  <span className="prio-chip" style={{ color: "var(--text-2)" }}>
+                    P{task.priority}
+                  </span>
+                )}
+                {task.seq !== null && <span className="task-id">#{task.seq}</span>}
+                <span className={`chip ${task.assigneeType === "ai" ? "chip-ai" : ""}`}>
+                  {task.assigneeType === "ai" ? "AI" : "自分"}
+                </span>
+              </div>
+              <div className="tray-card-title">{task.title}</div>
+              {task.estimateMin && <div className="chip-meta">{task.estimateMin}分</div>}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -12,7 +12,7 @@ export default function PriorityChip({ priority, onChange }: Props) {
   const has = priority !== null && priority in PRIORITY_COLORS;
   return (
     <button
-      className={`prio-chip ${has ? "" : "empty"}`}
+      className={`prio-chip ${has ? "" : "prio-none"}`}
       style={has ? { color: PRIORITY_COLORS[priority!], borderColor: "currentColor" } : undefined}
       title="優先度を変更(クリックで巡回)"
       onClick={(e) => {

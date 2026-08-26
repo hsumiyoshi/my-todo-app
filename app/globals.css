@@ -268,22 +268,77 @@ textarea {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
+.timeline-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 188px;
+  gap: 10px;
+  align-items: start;
+}
+
 .timeline-pane-head {
   display: flex;
   justify-content: flex-end;
   margin-bottom: 8px;
 }
 
-.unscheduled-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-bottom: 8px;
+/* 分割表示中はコンテンツ幅を広げて3カラムを成立させる */
+.content-inner:has(.split-layout.split) {
+  max-width: 1240px;
 }
 
-.unscheduled-strip .unscheduled-chip {
-  margin-bottom: 0;
+/* ---- 未スケジュールトレイ ---- */
+
+.unscheduled-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 12px;
+}
+
+.tray-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 0 2px 2px;
+}
+
+.tray-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  cursor: grab;
+  font-size: 12.5px;
+  transition: border-color 0.1s ease;
+}
+
+.tray-card:hover {
+  border-color: var(--border-strong);
+}
+
+.tray-card-top {
+  display: flex;
   align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.tray-card-title {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.4;
+}
+
+.tray-card.struck .tray-card-title {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+
+.tray-card .chip {
+  margin-left: auto;
 }
 
 .chip-title {
@@ -413,18 +468,18 @@ a.link-text:hover {
   background: none;
 }
 
-.prio-chip.empty {
+.prio-chip.prio-none {
   color: var(--text-3);
   opacity: 0;
   transition: opacity 0.1s ease;
 }
 
-.row:hover .prio-chip.empty {
+.row:hover .prio-chip.prio-none {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .prio-chip.empty {
+  .prio-chip.prio-none {
     opacity: 1;
   }
 }
@@ -1853,6 +1908,24 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .split-layout.split {
     grid-template-columns: 1fr;
+  }
+  /* トレイは横スクロールの帯としてタイムライン上部に */
+  .timeline-pane {
+    grid-template-columns: 1fr;
+  }
+  .unscheduled-tray {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    order: -1;
+  }
+  .tray-head {
+    display: none;
+  }
+  .tray-card {
+    min-width: 170px;
+    flex-shrink: 0;
   }
   .chart-grid {
     grid-template-columns: 1fr;
