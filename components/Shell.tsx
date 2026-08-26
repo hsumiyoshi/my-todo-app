@@ -1,3 +1,4 @@
+import MobileNav from "./MobileNav";
 import Sidebar from "./Sidebar";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
@@ -7,6 +8,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <main className="content">
         <div className="content-inner">{children}</div>
       </main>
+      <MobileNav />
     </div>
   );
 }
