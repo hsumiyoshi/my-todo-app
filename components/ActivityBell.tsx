@@ -1,0 +1,172 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { REFRESH_EVENT } from "./QuickAdd";
+import TaskModal from "./TaskModal";
+import { usePolling } from "./usePolling";
+import { STATUS_LABELS } from "./types";
+
+interface FeedItem {
+  id: number;
+  taskId: string;
+  actor: string;
+  action: string;
+  detail: string | null;
+  createdAt: string;
+  taskSeq: number | null;
+  taskTitle: string | null;
+}
+
+const READ_KEY = "todo:activity-read-at";
+
+const ACTION_LABELS: Record<string, string> = {
+  create: "作成",
+  update: "更新",
+  status_change: "ステータス変更",
+  delete: "削除",
+  comment: "コメント",
+};
+
+function describe(item: FeedItem): string {
+  try {
+    const detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
+    if (item.action === "comment") return String(detail.text ?? "");
+    if (item.action === "status_change") {
+      return `${STATUS_LABELS[String(detail.from)] ?? detail.from} → ${
+        STATUS_LABELS[String(detail.to)] ?? detail.to
+      }`;
+    }
+    if (item.action === "update") return Object.keys(detail).join(", ");
+  } catch {
+    // detailの破損は無視
+  }
+  return "";
+}
+
+function getReadAt(): string {
+  try {
+    return localStorage.getItem(READ_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** 更新履歴ベル。未読は「AIの操作」だけを数える */
+export default function ActivityBell() {
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [open, setOpen] = useState(false);
+  const [readAt, setReadAt] = useState("");
+  const [viewing, setViewing] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/activity?limit=100");
+      if (res.ok) setFeed((await res.json()).activity);
+    } catch {
+      // ベルはベストエフォート
+    }
+  }, []);
+
+  useEffect(() => {
+    setReadAt(getReadAt());
+    load();
+    window.addEventListener(REFRESH_EVENT, load);
+    return () => window.removeEventListener(REFRESH_EVENT, load);
+  }, [load]);
+
+  usePolling(load);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const isUnread = (item: FeedItem) =>
+    item.actor.startsWith("ai:") && item.createdAt > readAt;
+  const unread = feed.filter(isUnread).length;
+
+  const markAllRead = () => {
+    const now = new Date().toISOString();
+    setReadAt(now);
+    try {
+      localStorage.setItem(READ_KEY, now);
+    } catch {
+      // 保存できなくても表示上は既読にする
+    }
+  };
+
+  return (
+    <div className="bell-wrap" ref={ref}>
+      <button
+        className="bell-btn"
+        title="更新履歴(AIの操作を未読としてカウント)"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
+          <path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" />
+        </svg>
+        {unread > 0 && <span className="bell-badge">{unread > 99 ? "99+" : unread}</span>}
+      </button>
+      {open && (
+        <div className="bell-panel">
+          <div className="bell-panel-head">
+            <span>更新履歴</span>
+            {unread > 0 && (
+              <button className="ghost-btn" onClick={markAllRead}>
+                すべて既読
+              </button>
+            )}
+          </div>
+          <div className="bell-list">
+            {feed.length === 0 && <div className="empty">履歴はまだありません</div>}
+            {feed.map((item) => (
+              <button
+                key={item.id}
+                className={`bell-item ${isUnread(item) ? "unread" : ""}`}
+                onClick={() => {
+                  setViewing(item.taskId);
+                  setOpen(false);
+                }}
+              >
+                <span className="bell-dot" />
+                <span className="bell-body">
+                  <span className="bell-line1">
+                    <span className="actor">{item.actor}</span>{" "}
+                    {ACTION_LABELS[item.action] ?? item.action}
+                    {item.taskSeq !== null && <span className="task-id"> #{item.taskSeq}</span>}
+                  </span>
+                  <span className="bell-line2">
+                    {item.taskTitle ?? "(削除済みタスク)"}
+                    {describe(item) && ` — ${describe(item)}`}
+                  </span>
+                  <span className="bell-time">
+                    {new Date(item.createdAt).toLocaleString("ja-JP", {
+                      month: "numeric",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {viewing && <TaskModal id={viewing} onClose={() => setViewing(null)} />}
+    </div>
+  );
+}

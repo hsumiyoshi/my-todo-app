@@ -4,25 +4,53 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { usePolling } from "./usePolling";
 import { STATUS_DOT, STATUS_LABELS, STATUS_ORDER } from "./types";
+
+export const ASSIGNEE_KEY = "todo:assignee";
+
+const ASSIGNEE_OPTIONS = [
+  { value: "all", label: "全部" },
+  { value: "human", label: "自分" },
+  { value: "ai", label: "AI" },
+];
 
 export default function Sidebar() {
   const pathname = usePathname();
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [assignee, setAssignee] = useState("all");
+
+  const load = async () => {
+    try {
+      const res = await fetch("/api/counts");
+      if (res.ok) setCounts((await res.json()).counts);
+    } catch {
+      // 件数はベストエフォート表示
+    }
+  };
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const res = await fetch("/api/counts");
-        if (res.ok) setCounts((await res.json()).counts);
-      } catch {
-        // 件数はベストエフォート表示
-      }
-    };
+    try {
+      setAssignee(localStorage.getItem(ASSIGNEE_KEY) ?? "all");
+    } catch {
+      // 保存不可環境では常に全部
+    }
     load();
     window.addEventListener(REFRESH_EVENT, load);
     return () => window.removeEventListener(REFRESH_EVENT, load);
   }, []);
+
+  usePolling(load);
+
+  const changeAssignee = (value: string) => {
+    setAssignee(value);
+    try {
+      localStorage.setItem(ASSIGNEE_KEY, value);
+    } catch {
+      // 保存できなくてもこのセッション中は効かせる
+    }
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  };
 
   return (
     <aside className="sidebar">
@@ -66,8 +94,22 @@ export default function Sidebar() {
           <span className="nav-label">統計</span>
         </Link>
       </nav>
+      <div className="assignee-filter">
+        <span className="assignee-label">担当</span>
+        <div className="seg-control">
+          {ASSIGNEE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              className={assignee === opt.value ? "on" : ""}
+              onClick={() => changeAssignee(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="sidebar-foot">
-        <span className="keycap">N</span> クイック追加
+        <span className="keycap">N</span> 追加 <span className="keycap">F</span> 検索
       </div>
     </aside>
   );

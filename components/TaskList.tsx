@@ -3,12 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { ASSIGNEE_KEY } from "./Sidebar";
 import CopyButton from "./CopyButton";
+import PriorityChip from "./PriorityChip";
 import StatusPicker from "./StatusPicker";
+import { usePolling } from "./usePolling";
 import type { ApiTask } from "./types";
 
 interface Props {
   status: string;
+  /** 検索クエリ。指定時は全ステータス横断で検索する */
+  query?: string;
   onEdit: (task: ApiTask) => void;
 }
 
@@ -19,19 +24,36 @@ function todayLocal(): string {
   ).padStart(2, "0")}`;
 }
 
-export default function TaskList({ status, onEdit }: Props) {
+function assigneeFilter(): string {
+  try {
+    return localStorage.getItem(ASSIGNEE_KEY) ?? "all";
+  } catch {
+    return "all";
+  }
+}
+
+export default function TaskList({ status, query, onEdit }: Props) {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
+  const searching = !!query?.trim();
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/tasks?status=${status}`);
+    const params = new URLSearchParams();
+    if (searching) {
+      params.set("q", query!.trim());
+    } else {
+      params.set("status", status);
+    }
+    const assignee = assigneeFilter();
+    if (assignee !== "all") params.set("assignee_type", assignee);
+    const res = await fetch(`/api/tasks?${params}`);
     if (res.status === 401) {
       router.push("/login");
       return;
     }
     const data = await res.json();
     setTasks(data.tasks);
-  }, [status, router]);
+  }, [status, query, searching, router]);
 
   useEffect(() => {
     load();
@@ -40,13 +62,13 @@ export default function TaskList({ status, onEdit }: Props) {
     return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
   }, [load]);
 
+  usePolling(load);
+
   const patchTask = async (id: string, patch: Record<string, unknown>) => {
-    const body = { ...patch };
-    if (body.scheduledDate === "today") body.scheduledDate = todayLocal();
     await fetch(`/api/tasks/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(patch),
     });
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
@@ -54,7 +76,13 @@ export default function TaskList({ status, onEdit }: Props) {
   if (tasks === null) return <div className="empty">読み込み中…</div>;
   if (tasks.length === 0) {
     return (
-      <div className="empty">{status === "inbox" ? "Inboxは空です" : "タスクはありません"}</div>
+      <div className="empty">
+        {searching
+          ? "検索結果はありません"
+          : status === "inbox"
+            ? "Inboxは空です"
+            : "タスクはありません"}
+      </div>
     );
   }
 
@@ -79,13 +107,17 @@ export default function TaskList({ status, onEdit }: Props) {
               text={`#${task.seq} ${task.title}`}
               title="ID+タスク名をコピー"
             />
+            <PriorityChip
+              priority={task.priority}
+              onChange={(next) => patchTask(task.id, { priority: next })}
+            />
             {task.seq !== null && <span className="task-id">#{task.seq}</span>}
             <span className="row-title">{task.title}</span>
             <span className="row-meta">
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               {task.project && <span className="chip">{task.project}</span>}
               {task.tags.map((tag) => (
-                <span key={tag} className="chip chip-tag">
+                <span key={tag} className="chip">
                   #{tag}
                 </span>
               ))}

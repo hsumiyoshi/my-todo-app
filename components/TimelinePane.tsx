@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { usePolling } from "./usePolling";
 import { STATUS_DOT, type ApiTask } from "./types";
 
 const DAY_START_HOUR = 6;
@@ -100,6 +101,8 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
     window.addEventListener(REFRESH_EVENT, onRefresh);
     return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
   }, [load]);
+
+  usePolling(load);
 
   const patchBlock = async (taskId: string, startMin: number | null, durationMin: number) => {
     const body =

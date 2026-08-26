@@ -106,8 +106,14 @@ export function listTasks(filters: TaskFilters): Task[] {
     conditions.push(eq(tasks.assigneeType, filters.assigneeType));
   }
   if (filters.q) {
-    const pattern = `%${filters.q}%`;
-    conditions.push(or(like(tasks.title, pattern), like(tasks.description, pattern))!);
+    // "#12" や "12" は表示ID一致、それ以外はタイトル・説明の部分一致
+    const seqMatch = filters.q.trim().match(/^#?(\d+)$/);
+    if (seqMatch) {
+      conditions.push(eq(tasks.seq, Number(seqMatch[1])));
+    } else {
+      const pattern = `%${filters.q}%`;
+      conditions.push(or(like(tasks.title, pattern), like(tasks.description, pattern))!);
+    }
   }
 
   const rows = db
@@ -305,6 +311,26 @@ export function addComment(id: string, text: string, actor: Actor): boolean {
   if (!existing) return false;
   logActivity(id, actor, "comment", { text: text.trim() });
   return true;
+}
+
+/** 更新履歴ベル用: 全タスク横断の履歴フィード(タスク情報付き・新しい順) */
+export function activityFeed(limit = 100) {
+  return getDb()
+    .select({
+      id: activityLog.id,
+      taskId: activityLog.taskId,
+      actor: activityLog.actor,
+      action: activityLog.action,
+      detail: activityLog.detail,
+      createdAt: activityLog.createdAt,
+      taskSeq: tasks.seq,
+      taskTitle: tasks.title,
+    })
+    .from(activityLog)
+    .leftJoin(tasks, eq(activityLog.taskId, tasks.id))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(limit)
+    .all();
 }
 
 /** サイドバーのバッジ用: ステータスごとの件数 */

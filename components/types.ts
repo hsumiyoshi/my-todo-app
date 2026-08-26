@@ -43,6 +43,7 @@ export const STATUS_ORDER = [
   "todo",
   "doing",
   "waiting",
+  "waiting_ext",
   "done",
   "archived",
 ] as const;
@@ -53,7 +54,8 @@ export const STATUS_LABELS: Record<string, string> = {
   todo: "Todo",
   doing: "Doing",
   done: "Done",
-  waiting: "Waiting",
+  waiting: "判断待ち",
+  waiting_ext: "他者待ち",
   archived: "Archived",
   // 旧体系(履歴表示用)
   next: "Todo",
@@ -69,5 +71,23 @@ export const STATUS_DOT: Record<string, { color: string; hollow?: boolean; dashe
   doing: { color: "#f2b202" },
   done: { color: "#5e6ad2" },
   waiting: { color: "#e07f2e" },
+  waiting_ext: { color: "#e07f2e", hollow: true },
   archived: { color: "#62666d" },
 };
+
+/** 優先度 P0(緊急)〜P3(低)。null = 未設定 */
+export const PRIORITY_COLORS: Record<number, string> = {
+  0: "#d0454c",
+  1: "#e8973a",
+  2: "#4c9ae8",
+  3: "#8a8f98",
+};
+
+/** クリックでの巡回順: なし → P1 → P2 → P3 → P0 → なし */
+export function nextPriority(current: number | null): number | null {
+  if (current === null) return 1;
+  if (current === 1) return 2;
+  if (current === 2) return 3;
+  if (current === 3) return 0;
+  return null;
+}

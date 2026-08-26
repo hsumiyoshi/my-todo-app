@@ -38,6 +38,7 @@ function formFrom(t: ApiTask) {
     tags: t.tags.join(", "),
     estimateMin: t.estimateMin?.toString() ?? "",
     assigneeType: t.assigneeType,
+    priority: t.priority?.toString() ?? "",
     acceptance: t.acceptance ?? "",
     waitingFor: t.waitingFor ?? "",
     links: t.links.join("\n"),
@@ -54,6 +55,7 @@ const EMPTY_FORM = {
   tags: "",
   estimateMin: "",
   assigneeType: "human",
+  priority: "",
   acceptance: "",
   waitingFor: "",
   links: "",
@@ -129,6 +131,7 @@ export default function TaskDetail({
             .filter(Boolean),
           estimateMin: form.estimateMin ? Number(form.estimateMin) : null,
           assigneeType: form.assigneeType,
+          priority: form.priority === "" ? null : Number(form.priority),
           acceptance: form.acceptance,
           waitingFor: form.waitingFor,
           links: form.links
@@ -223,6 +226,15 @@ export default function TaskDetail({
           予定
           <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />
         </label>
+        <label className="meta-chip" title="優先度">
+          <select value={form.priority} onChange={set("priority")}>
+            <option value="">P: なし</option>
+            <option value="0">P0 緊急</option>
+            <option value="1">P1 高</option>
+            <option value="2">P2 中</option>
+            <option value="3">P3 低</option>
+          </select>
+        </label>
         <label className="meta-chip" title="担当">
           <select value={form.assigneeType} onChange={set("assigneeType")}>
             <option value="human">担当: 人間</option>
@@ -297,7 +309,8 @@ export default function TaskDetail({
             onChange={(e) => setComment(e.target.value)}
             placeholder="コメントを追加"
             onKeyDown={(e) => {
-              if (e.key === "Enter") postComment();
+              // IME変換確定のEnterでは送信しない
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) postComment();
             }}
           />
           <button className="btn" onClick={postComment}>

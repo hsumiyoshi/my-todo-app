@@ -46,7 +46,7 @@ const taskFieldShapes = {
   title: z.string().optional().describe("タスクのタイトル"),
   description: z.string().optional().describe("説明(Markdown可)"),
   status: z
-    .enum(["inbox", "backlog", "todo", "doing", "done", "waiting", "archived"])
+    .enum(["inbox", "backlog", "todo", "doing", "done", "waiting", "waiting_ext", "archived"])
     .optional(),
   dueDate: z.string().optional().describe("締切 YYYY-MM-DD(空文字で解除)"),
   scheduledDate: z.string().optional().describe("実行予定日 YYYY-MM-DD(空文字で解除)"),
@@ -56,11 +56,11 @@ const taskFieldShapes = {
   actualMin: z.number().int().optional().describe("実績(分)"),
   project: z.string().optional(),
   tags: z.array(z.string()).optional(),
-  priority: z.number().int().min(1).max(3).optional().describe("1=高 〜 3=低"),
+  priority: z.number().int().min(0).max(3).optional().describe("P0=緊急 〜 P3=低"),
   acceptance: z.string().optional().describe("受け入れ条件(AI委任タスクの完了定義)"),
   links: z.array(z.string()).optional().describe("関連URL"),
   assigneeType: z.enum(["human", "ai"]).optional().describe("処理する想定の主体"),
-  waitingFor: z.string().optional().describe("status=waiting のとき何を待っているか"),
+  waitingFor: z.string().optional().describe("status=waiting/waiting_ext のとき何を待っているか"),
 };
 
 const handler = createMcpHandler(

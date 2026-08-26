@@ -47,6 +47,7 @@ export const TASK_STATUSES = [
   "doing",
   "done",
   "waiting",
+  "waiting_ext",
   "archived",
 ] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -57,4 +58,5 @@ export const OPEN_STATUSES: TaskStatus[] = [
   "todo",
   "doing",
   "waiting",
+  "waiting_ext",
 ];

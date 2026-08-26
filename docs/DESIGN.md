@@ -28,14 +28,14 @@
 | id | TEXT (uuid) | 主キー |
 | title | TEXT NOT NULL | 唯一の必須項目 |
 | description | TEXT | Markdown 可 |
-| status | TEXT | `inbox` / `backlog` / `todo` / `doing` / `done` / `waiting` / `archived`。デフォルト `inbox`(旧体系 next/in_progress/someday は起動時に todo/doing/backlog へ自動移行) |
+| status | TEXT | `inbox` / `backlog` / `todo` / `doing` / `done` / `waiting`(判断待ち) / `waiting_ext`(他者待ち) / `archived`。デフォルト `inbox`(旧体系 next/in_progress/someday は起動時に todo/doing/backlog へ自動移行) |
 | due_date | TEXT (ISO date) | 締切 |
 | scheduled_date | TEXT (ISO date) | 実行予定日(今日ビューの軸) |
 | time_block_start / time_block_end | TEXT (ISO datetime) | タイムブロッキング用(フェーズ2で UI 化。カラムは先行定義) |
 | estimate_min / actual_min | INTEGER | 見積り/実績(分) |
 | project | TEXT | プロジェクト名(MVP はテーブル分離せず文字列) |
 | tags | TEXT (JSON array) | タグ。GTD コンテキストも `@home` 形式のタグで表現 |
-| priority | INTEGER | 1(高)〜3(低)、NULL=未設定 |
+| priority | INTEGER | P0(緊急)〜P3(低)、NULL=未設定 |
 | parent_id | TEXT | サブタスクの親 |
 | acceptance | TEXT | 受け入れ条件(AI 委任タスクの完了定義) |
 | links | TEXT (JSON array) | 関連 URL |

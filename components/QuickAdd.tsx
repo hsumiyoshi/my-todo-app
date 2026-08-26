@@ -65,6 +65,10 @@ export default function QuickAdd() {
           onChange={(e) => setValue(e.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
+          onKeyDown={(e) => {
+            // IME変換確定のEnterで誤登録しない
+            if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+          }}
           placeholder="タスクを追加…"
           disabled={saving}
         />
