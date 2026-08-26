@@ -69,22 +69,22 @@ export const STATUS_LABELS: Record<string, string> = {
 
 /** Linear風のステータスドット色(ダーク/ライト共通で成立する彩度) */
 export const STATUS_DOT: Record<string, { color: string; hollow?: boolean; dashed?: boolean }> = {
-  inbox: { color: "#8a8f98", dashed: true },
-  backlog: { color: "#8a8f98", hollow: true },
-  todo: { color: "#4c9ae8", hollow: true },
-  doing: { color: "#f2b202" },
-  done: { color: "#5e6ad2" },
-  waiting: { color: "#e07f2e" },
-  waiting_ext: { color: "#e07f2e", hollow: true },
-  archived: { color: "#62666d" },
+  inbox: { color: "#9a9ea6", dashed: true },
+  backlog: { color: "#9a9ea6", hollow: true },
+  todo: { color: "#4a6cf7", hollow: true },
+  doing: { color: "#4a6cf7" },
+  done: { color: "#2fae5a" },
+  waiting: { color: "#c9770a" },
+  waiting_ext: { color: "#c9770a", hollow: true },
+  archived: { color: "#6d7078" },
 };
 
 /** 優先度 P0(緊急)〜P3(低)。null = 未設定 */
 export const PRIORITY_COLORS: Record<number, string> = {
-  0: "#d0454c",
-  1: "#e8973a",
-  2: "#4c9ae8",
-  3: "#8a8f98",
+  0: "#e5484d",
+  1: "#f5a623",
+  2: "#4a6cf7",
+  3: "#9a9ea6",
 };
 
 /** クリックでの巡回順: なし → P1 → P2 → P3 → P0 → なし */

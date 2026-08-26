@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Inter, Noto_Sans_JP } from "next/font/google";
+import { Noto_Sans_JP } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+// 基本はシステムフォント。Noto Sans JP は日本語フォントの無い環境向けフォールバック
 const notoSansJP = Noto_Sans_JP({
   subsets: ["latin"],
   variable: "--font-noto",
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja">
-      <body className={`${inter.variable} ${notoSansJP.variable}`}>{children}</body>
+      <body className={notoSansJP.variable}>{children}</body>
     </html>
   );
 }

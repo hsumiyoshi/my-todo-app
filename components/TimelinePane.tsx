@@ -306,7 +306,7 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                   </span>
                 )}
                 {task.seq !== null && <span className="task-id">#{task.seq}</span>}
-                <span className={`chip ${task.assigneeType === "ai" ? "chip-ai" : ""}`}>
+                <span className={`chip ${task.assigneeType === "ai" ? "chip-ai" : "chip-me"}`}>
                   {task.assigneeType === "ai" ? "AI" : "自分"}
                 </span>
               </div>

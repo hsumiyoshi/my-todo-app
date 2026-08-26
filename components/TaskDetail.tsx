@@ -77,6 +77,7 @@ export default function TaskDetail({
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   const [children, setChildren] = useState<ApiTask[]>([]);
   const [subtaskTitle, setSubtaskTitle] = useState("");
+  const [newLink, setNewLink] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [comment, setComment] = useState("");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
@@ -84,7 +85,7 @@ export default function TaskDetail({
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
-    !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.links.length))
+    !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance))
   );
   // ユーザーが編集を始めたらサーバー値でフォームを上書きしない
   const dirty = useRef(false);
@@ -287,7 +288,7 @@ export default function TaskDetail({
         </label>
       </div>
       <details className="more-fields" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
-        <summary>詳細(プロジェクト・タグ・見積り・資料)</summary>
+        <summary>詳細(プロジェクト・タグ・見積り)</summary>
         <div className="form-grid">
           <label>プロジェクト</label>
           <input value={form.project} onChange={set("project")} />
@@ -312,32 +313,49 @@ export default function TaskDetail({
               <input value={form.waitingFor} onChange={set("waitingFor")} />
             </>
           )}
-          <label>関連資料(1行に1つ)</label>
-          <AutoTextarea
-            value={form.links}
-            onChange={set("links")}
-            placeholder={"https://github.com/...\n/docs/spec.md"}
-            minHeight={40}
-          />
         </div>
       </details>
-      {linkLines.length > 0 && (
-        <div className="links-list">
-          {linkLines.map((link) => (
-            <div key={link} className="link-item">
-              <CopyButton text={link} title="パス/URLをコピー" />
-              {/^https?:\/\//.test(link) ? (
-                <a href={link} target="_blank" rel="noreferrer" className="link-text">
-                  {link}
-                </a>
-              ) : (
-                <span className="link-text">{link}</span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="links-list">
+        <div className="section-heading">関連資料({linkLines.length})</div>
+        {linkLines.map((link, li) => (
+          <div key={`${link}-${li}`} className="link-item">
+            <CopyButton text={link} title="パス/URLをコピー" />
+            {/^https?:\/\//.test(link) ? (
+              <a href={link} target="_blank" rel="noreferrer" className="link-text">
+                {link}
+              </a>
+            ) : (
+              <span className="link-text">{link}</span>
+            )}
+            <button
+              className="link-remove"
+              title="この資料を外す"
+              onClick={() =>
+                setField("links", linkLines.filter((_, i) => i !== li).join("\n"))
+              }
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <input
+          className="link-add"
+          value={newLink}
+          onChange={(e) => setNewLink(e.target.value)}
+          placeholder="+ パス/URLを追加(Enter)"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              const v = newLink.trim();
+              if (v) {
+                setField("links", [...linkLines, v].join("\n"));
+                setNewLink("");
+              }
+            }
+          }}
+        />
+      </div>
       <div className="subtasks">
+        <div className="section-heading">サブタスク({children.length})</div>
         {children.map((child) => (
           <div key={child.id} className={`subtask-row ${child.status === "done" ? "done" : ""}`}>
             <button
