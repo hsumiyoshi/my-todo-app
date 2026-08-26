@@ -10,6 +10,7 @@ const DAY_START_HOUR = 6;
 const DAY_END_HOUR = 24;
 const PX_PER_MIN = 0.8; // 48px / 時間
 const SNAP_MIN = 30;
+const RESIZE_SNAP_MIN = 15;
 const DEFAULT_DURATION_MIN = 60;
 
 function todayLocal(): string {
@@ -83,6 +84,9 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   const router = useRouter();
   const [date, setDate] = useState(todayLocal());
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
+  // 下端ドラッグでのリサイズ中のプレビュー
+  const [preview, setPreview] = useState<{ id: string; endMin: number } | null>(null);
+  const resizeRef = useRef<{ id: string; startMin: number; origEnd: number; y0: number } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -121,6 +125,37 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
       body: JSON.stringify(body),
     });
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  };
+
+  const startResize = (e: React.MouseEvent, taskId: string, startMin: number, endMin: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizeRef.current = { id: taskId, startMin, origEnd: endMin, y0: e.clientY };
+    const onMove = (ev: MouseEvent) => {
+      const r = resizeRef.current;
+      if (!r) return;
+      const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
+      const raw = r.origEnd + deltaMin;
+      const snapped = Math.round(raw / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
+      const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
+      setPreview({ id: r.id, endMin: endMinNew });
+    };
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      const r = resizeRef.current;
+      resizeRef.current = null;
+      if (!r) return;
+      const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
+      const snapped = Math.round((r.origEnd + deltaMin) / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
+      const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
+      setPreview(null);
+      if (endMinNew !== r.origEnd) {
+        patchBlock(r.id, r.startMin, endMinNew - r.startMin);
+      }
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   };
 
   const onDrop = (e: React.DragEvent) => {
@@ -186,12 +221,13 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
             </div>
           ))}
           {blocks.map(({ task, startMin, endMin, lane, lanes }) => {
+            const effEnd = preview?.id === task.id ? preview.endMin : endMin;
             const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;
-            const height = Math.max((endMin - startMin) * PX_PER_MIN, 20);
+            const height = Math.max((effEnd - startMin) * PX_PER_MIN, 20);
             const width = 100 / lanes;
             const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
             const struck = task.status === "done" || task.status === "archived";
-            const compact = endMin - startMin < 45;
+            const compact = effEnd - startMin < 45;
             return (
               <div
                 key={task.id}
@@ -213,7 +249,7 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                 onClick={() => onEdit(task)}
               >
                 <div className="block-time">
-                  {formatTime(startMin)}–{formatTime(endMin)}
+                  {formatTime(startMin)}–{formatTime(effEnd)}
                   <button
                     className="block-remove"
                     title="配置を解除"
@@ -228,6 +264,12 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                 <div className="block-title">
                   {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
                 </div>
+                <div
+                  className="block-resize"
+                  title="下端をドラッグして時間を変更"
+                  onMouseDown={(e) => startResize(e, task.id, startMin, endMin)}
+                  onClick={(e) => e.stopPropagation()}
+                />
               </div>
             );
           })}

@@ -8,10 +8,12 @@ import TimelinePane from "./TimelinePane";
 import TaskModal from "./TaskModal";
 import { STATUS_LABELS, type ApiTask } from "./types";
 
-const SPLIT_KEY = "todo:timeline-split";
+const VIEW_MODE_KEY = "todo:view-mode";
+
+type ViewMode = "list" | "split" | "timeline";
 
 export default function StatusView({ status }: { status: string }) {
-  const [split, setSplit] = useState(false);
+  const [mode, setMode] = useState<ViewMode>("list");
   const [editing, setEditing] = useState<ApiTask | null>(null);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -19,9 +21,11 @@ export default function StatusView({ status }: { status: string }) {
 
   useEffect(() => {
     try {
-      setSplit(localStorage.getItem(SPLIT_KEY) === "1");
+      const saved = localStorage.getItem(VIEW_MODE_KEY);
+      if (saved === "list" || saved === "split" || saved === "timeline") setMode(saved);
+      else if (localStorage.getItem("todo:timeline-split") === "1") setMode("split"); // 旧設定の引き継ぎ
     } catch {
-      // ストレージ不可の環境では常にリスト単独表示から始める
+      // ストレージ不可の環境では常にリスト表示から始める
     }
   }, []);
 
@@ -43,11 +47,10 @@ export default function StatusView({ status }: { status: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const toggleSplit = () => {
-    const next = !split;
-    setSplit(next);
+  const changeMode = (next: ViewMode) => {
+    setMode(next);
     try {
-      localStorage.setItem(SPLIT_KEY, next ? "1" : "0");
+      localStorage.setItem(VIEW_MODE_KEY, next);
     } catch {
       // 保存できなくても表示は切り替える
     }
@@ -84,14 +87,17 @@ export default function StatusView({ status }: { status: string }) {
             )}
           </div>
           <div className="seg-control">
-            <button className={split ? "" : "on"} onClick={() => split && toggleSplit()}>
+            <button className={mode === "list" ? "on" : ""} onClick={() => changeMode("list")}>
               リスト
             </button>
-            <button className={split ? "on" : ""} onClick={() => !split && toggleSplit()}>
+            <button className={mode === "split" ? "on" : ""} onClick={() => changeMode("split")}>
               <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4">
                 <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
                 <path d="M8 2.5v11" />
               </svg>
+              分割
+            </button>
+            <button className={mode === "timeline" ? "on" : ""} onClick={() => changeMode("timeline")}>
               タイムライン
             </button>
           </div>
@@ -99,11 +105,13 @@ export default function StatusView({ status }: { status: string }) {
         </div>
       </div>
       <QuickAdd />
-      <div className={`split-layout ${split && !searching ? "split" : ""}`}>
-        <div className="split-list">
-          <TaskList status={status} query={query} />
-        </div>
-        {split && !searching && (
+      <div className={`split-layout ${mode === "split" && !searching ? "split" : ""}`}>
+        {(mode !== "timeline" || searching) && (
+          <div className="split-list">
+            <TaskList status={status} query={query} />
+          </div>
+        )}
+        {mode !== "list" && !searching && (
           <div className="split-timeline">
             <TimelinePane onEdit={setEditing} />
           </div>

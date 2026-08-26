@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { ASSIGNEE_KEY } from "./Sidebar";
-import CopyButton from "./CopyButton";
+import CopyButton, { copyText } from "./CopyButton";
 import PriorityChip from "./PriorityChip";
 import StatusPicker from "./StatusPicker";
 import TaskDetail from "./TaskDetail";
 import { usePolling } from "./usePolling";
-import type { ApiTask } from "./types";
+import { STATUS_ORDER, type ApiTask } from "./types";
 
 interface Props {
   status: string;
@@ -36,6 +36,8 @@ export default function TaskList({ status, query }: Props) {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState(-1);
+  const groupRef = useRef<HTMLDivElement>(null);
   const searching = !!query?.trim();
 
   const load = useCallback(async () => {
@@ -65,6 +67,66 @@ export default function TaskList({ status, query }: Props) {
 
   usePolling(load);
 
+  // キーボード操作: j/k 移動・x 完了・s ステータス巡回・1〜4 優先度・e/Enter 展開・c コピー
+  const tasksRef = useRef<ApiTask[] | null>(null);
+  tasksRef.current = tasks;
+  const selectedRef = useRef(-1);
+  selectedRef.current = selectedIdx;
+  const expandedRef = useRef<string | null>(null);
+  expandedRef.current = expandedId;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const list = tasksRef.current;
+      if (!list || list.length === 0) return;
+      const idx = selectedRef.current;
+      const current = idx >= 0 ? list[idx] : undefined;
+
+      const move = (delta: number) => {
+        e.preventDefault();
+        const next = idx < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, idx + delta));
+        setSelectedIdx(next);
+        groupRef.current
+          ?.querySelectorAll(".row")
+          [next]?.scrollIntoView({ block: "nearest" });
+      };
+
+      if (e.key === "j" || e.key === "ArrowDown") return move(1);
+      if (e.key === "k" || e.key === "ArrowUp") return move(-1);
+      if (!current) return;
+
+      if (e.key === "x") {
+        e.preventDefault();
+        patchTask(current.id, { status: current.status === "done" ? "todo" : "done" });
+      } else if (e.key === "s") {
+        e.preventDefault();
+        const order = STATUS_ORDER as readonly string[];
+        const next = order[(order.indexOf(current.status) + 1) % order.length];
+        patchTask(current.id, { status: next });
+      } else if (["1", "2", "3", "4"].includes(e.key)) {
+        e.preventDefault();
+        // 1=P1, 2=P2, 3=P3, 4=P0(緊急)。同じキーをもう一度で解除
+        const map: Record<string, number> = { "1": 1, "2": 2, "3": 3, "4": 0 };
+        const next = map[e.key];
+        patchTask(current.id, { priority: current.priority === next ? null : next });
+      } else if (e.key === "e" || e.key === "Enter") {
+        e.preventDefault();
+        setExpandedId(expandedRef.current === current.id ? null : current.id);
+      } else if (e.key === "c") {
+        e.preventDefault();
+        copyText(`#${current.seq} ${current.title}`);
+      } else if (e.key === "Escape" && expandedRef.current) {
+        setExpandedId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const patchTask = async (id: string, patch: Record<string, unknown>) => {
     await fetch(`/api/tasks/${id}`, {
       method: "PATCH",
@@ -90,16 +152,21 @@ export default function TaskList({ status, query }: Props) {
   const today = todayLocal();
 
   return (
-    <div className="task-group">
-      {tasks.map((task) => {
+    <div className="task-group" ref={groupRef}>
+      {tasks.map((task, i) => {
         const done = task.status === "done";
         const overdue = task.dueDate !== null && task.dueDate < today && !done;
         const expanded = expandedId === task.id;
         return (
           <div key={task.id} className="row-wrap">
           <div
-            className={`row ${done ? "done" : ""} ${expanded ? "expanded" : ""}`}
-            onClick={() => setExpandedId(expanded ? null : task.id)}
+            className={`row ${done ? "done" : ""} ${expanded ? "expanded" : ""} ${
+              selectedIdx === i ? "selected" : ""
+            }`}
+            onClick={() => {
+              setSelectedIdx(i);
+              setExpandedId(expanded ? null : task.id);
+            }}
           >
             <StatusPicker
               status={task.status}
