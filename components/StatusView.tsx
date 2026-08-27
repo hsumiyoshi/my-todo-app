@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import ActivityBell from "./ActivityBell";
+import ReminderBell from "./ReminderBell";
 import QuickAdd from "./QuickAdd";
 import TaskList from "./TaskList";
 import TimelinePane from "./TimelinePane";
@@ -101,6 +102,7 @@ export default function StatusView({ status }: { status: string }) {
               タイムライン
             </button>
           </div>
+          <ReminderBell />
           <ActivityBell />
         </div>
       </div>

@@ -72,3 +72,33 @@ MCP サーバー(ローカルの Claude Code から接続)は `TODO_API_URL` を
 
 `GET /api/export`(要認証)で全データが JSON で取れる。cron で定期取得するか、
 Fly.io なら `fly ssh sftp get /data/todo.db` でファイルごと取得できる。
+
+## 通知(Web Push)とリマインダーの構成
+
+プッシュ通知には VAPID 鍵が必要。未設定でもアプリは動く(通知機能だけ無効になる)。
+
+```bash
+npx web-push generate-vapid-keys   # 鍵ペアを生成
+fly secrets set -a sumiyoshi-todo \
+  VAPID_PUBLIC_KEY=<publicKey> \
+  VAPID_PRIVATE_KEY=<privateKey> \
+  VAPID_SUBJECT=mailto:<自分のメール>
+```
+
+リマインダージョブ(`GET /api/cron`、要 Bearer 認証)は
+1. 予定日(scheduled_date)が来た Backlog タスクを Todo へ自動浮上(actor=system で記録)
+2. 朝7時(JST)以降の最初の実行で、その日1回だけダイジェストをプッシュ通知
+   (期限超過 / 今日期限 / 明日期限 / 今日浮上したタスク)
+
+を行う。アプリ利用中も API アクセスに便乗して浮上処理は走るが、
+アプリを開いていない時間帯のために毎時の定期実行を仕込む:
+
+```bash
+# 毎時 /api/cron を叩くだけの小さなスケジュールマシン(fly deploy では更新されない)
+fly machine run curlimages/curl -a sumiyoshi-todo --schedule hourly --restart no \
+  --name cron-reminder -- \
+  curl -fsS -H "Authorization: Bearer <API_TOKEN>" https://sumiyoshi-todo.fly.dev/api/cron
+```
+
+iPhone でプッシュ通知を受けるには: Safari でサイトを開く → 共有 → ホーム画面に追加 →
+追加したアイコンから起動 → ⏰パネルの「プッシュ通知を有効にする」(iOS 16.4 以降)。

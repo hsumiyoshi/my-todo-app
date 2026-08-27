@@ -6,6 +6,8 @@ primary_region = "nrt"
 
 [env]
   DATABASE_PATH = "/data/todo.db"
+  # 予定日の浮上・期限判定・通知時刻はすべて日本時間で行う
+  TZ = "Asia/Tokyo"
 
 [mounts]
   source = "todo_data"

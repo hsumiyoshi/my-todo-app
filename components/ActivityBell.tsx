@@ -94,7 +94,7 @@ export default function ActivityBell() {
   }, [open]);
 
   const isUnread = (item: FeedItem) =>
-    item.actor.startsWith("ai:") && item.createdAt > readAt;
+    (item.actor.startsWith("ai:") || item.actor === "system") && item.createdAt > readAt;
   const unread = feed.filter(isUnread).length;
 
   const markAllRead = () => {
@@ -111,7 +111,7 @@ export default function ActivityBell() {
     <div className="bell-wrap" ref={ref}>
       <button
         className="bell-btn"
-        title="更新履歴(AIの操作を未読としてカウント)"
+        title="更新履歴(AI・自動処理の操作を未読としてカウント)"
         onClick={() => setOpen((v) => !v)}
       >
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">

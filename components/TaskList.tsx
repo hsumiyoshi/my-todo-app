@@ -39,6 +39,7 @@ export default function TaskList({ status, query }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [modalTask, setModalTask] = useState<ApiTask | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(-1);
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
   const groupRef = useRef<HTMLDivElement>(null);
   const searching = !!query?.trim();
 
@@ -153,13 +154,26 @@ export default function TaskList({ status, query }: Props) {
 
   const today = todayLocal();
 
-  return (
-    <div className="task-group" ref={groupRef}>
-      {tasks.map((task, i) => {
-        const done = task.status === "done";
-        const overdue = task.dueDate !== null && task.dueDate < today && !done;
-        const expanded = expandedId === task.id;
-        return (
+  // Backlogでは「やると決めたが予定日が先」のタスク(浮上待ち)を折りたたみで分離する。
+  // 予定日が来た分はサーバー側で自動的にTodoへ浮上する
+  const splitSnoozed = status === "backlog" && !searching;
+  const snoozed = splitSnoozed
+    ? tasks
+        .filter((t) => t.scheduledDate !== null && t.scheduledDate > today)
+        .sort((a, b) => (a.scheduledDate! < b.scheduledDate! ? -1 : 1))
+    : [];
+  const active = splitSnoozed
+    ? tasks.filter((t) => !(t.scheduledDate !== null && t.scheduledDate > today))
+    : tasks;
+  const visible = snoozeOpen ? [...active, ...snoozed] : active;
+  // キーボード操作(j/k等)は表示中の行と同じ並びを対象にする
+  tasksRef.current = visible;
+
+  const renderRow = (task: ApiTask, i: number) => {
+    const done = task.status === "done";
+    const overdue = task.dueDate !== null && task.dueDate < today && !done;
+    const expanded = expandedId === task.id;
+    return (
           <div key={task.id} className="row-wrap">
           <div
             className={`row ${done ? "done" : ""} ${expanded ? "expanded" : ""} ${
@@ -232,8 +246,25 @@ export default function TaskList({ status, query }: Props) {
             </div>
           )}
           </div>
-        );
-      })}
+    );
+  };
+
+  return (
+    <div className="task-group" ref={groupRef}>
+      {active.map((task, i) => renderRow(task, i))}
+      {snoozed.length > 0 && (
+        <button
+          className={`snooze-toggle ${snoozeOpen ? "open" : ""}`}
+          onClick={() => setSnoozeOpen((v) => !v)}
+        >
+          <svg className="snooze-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m6 4 4 4-4 4" />
+          </svg>
+          浮上待ち {snoozed.length}件
+          <span className="snooze-note">予定日になるとTodoへ自動で浮上</span>
+        </button>
+      )}
+      {snoozeOpen && snoozed.map((task, i) => renderRow(task, active.length + i))}
       {modalTask && (
         <TaskModal
           id={modalTask.id}

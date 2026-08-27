@@ -12,6 +12,15 @@ const notoSansJP = Noto_Sans_JP({
 export const metadata: Metadata = {
   title: "my-todo",
   description: "自分専用タスク管理",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "my-todo",
+    statusBarStyle: "default",
+  },
+  icons: {
+    apple: "/icons/icon-180.png",
+  },
 };
 
 export const viewport: Viewport = {
@@ -19,6 +28,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   // iOSの入力フォーカス自動ズームを抑止(ユーザーのピンチ拡大はiOS側仕様で引き続き可能)
   maximumScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#191a1e" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

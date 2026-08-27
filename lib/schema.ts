@@ -37,8 +37,27 @@ export const activityLog = sqliteTable("activity_log", {
   createdAt: text("created_at").notNull(),
 });
 
+/** Web Push の購読(ブラウザごとに1行) */
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+/** 通知の送信記録(同じ通知を1日に何度も送らないための台帳) */
+export const notificationLog = sqliteTable("notification_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind").notNull(),
+  taskId: text("task_id"),
+  sentOn: text("sent_on").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 export type TaskRow = typeof tasks.$inferSelect;
 export type ActivityRow = typeof activityLog.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 
 export const TASK_STATUSES = [
   "inbox",

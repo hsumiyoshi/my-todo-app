@@ -21,6 +21,8 @@ ENV DATABASE_PATH=/data/todo.db
 
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+# PWA用の静的ファイル(manifest / Service Worker / アイコン)
+COPY --from=builder /app/public ./public
 
 RUN mkdir -p /data
 VOLUME /data

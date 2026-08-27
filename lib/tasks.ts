@@ -45,6 +45,88 @@ export function toApi(row: TaskRow): Task {
   return { ...row, tags: parseJsonArray(row.tags), links: parseJsonArray(row.links) };
 }
 
+/** 自動処理(浮上・通知)がactivity_logに記録するときのactor */
+export const SYSTEM_ACTOR: Actor = "system";
+
+/**
+ * 浮上処理: Backlogのうち予定日(scheduled_date)が来たタスクをTodoへ自動昇格する。
+ * 「だいぶ先だけどやると決めたタスク」はBacklog+予定日で寝かせておき、日が来たら勝手に浮上する。
+ */
+export function promoteScheduled(): Task[] {
+  const db = getDb();
+  const today = todayStr();
+  const targets = db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.status, "backlog"), isNotNull(tasks.scheduledDate), sql`${tasks.scheduledDate} <= ${today}`))
+    .all();
+  const now = nowIso();
+  for (const row of targets) {
+    db.update(tasks)
+      .set({ status: "todo", updatedBy: SYSTEM_ACTOR, updatedAt: now })
+      .where(eq(tasks.id, row.id))
+      .run();
+    logActivity(row.id, SYSTEM_ACTOR, "status_change", {
+      from: "backlog",
+      to: "todo",
+      reason: "scheduled_date_reached",
+    });
+  }
+  return targets.map((row) => toApi({ ...row, status: "todo" }));
+}
+
+let lastPromotionCheck = 0;
+
+/** 通常のAPIアクセスに便乗して浮上処理を回す(60秒に1回まで) */
+export function maybePromoteScheduled(): void {
+  const now = Date.now();
+  if (now - lastPromotionCheck < 60_000) return;
+  lastPromotionCheck = now;
+  promoteScheduled();
+}
+
+function addDays(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export interface Reminders {
+  /** 期限超過 or 期限が3日以内(未完了) */
+  dueSoon: Task[];
+  /** Backlogで寝かせ中(予定日が未来)。近い順 */
+  upcoming: Task[];
+}
+
+/** ⏰リマインダー用: 期限接近タスクと浮上待ちタスク */
+export function listReminders(): Reminders {
+  maybePromoteScheduled();
+  const db = getDb();
+  const today = todayStr();
+  const horizon = addDays(today, 3);
+  const dueSoon = db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        notInArray(tasks.status, ["done", "archived"]),
+        isNotNull(tasks.dueDate),
+        sql`${tasks.dueDate} <= ${horizon}`
+      )
+    )
+    .orderBy(asc(tasks.dueDate), asc(tasks.createdAt))
+    .all()
+    .map(toApi);
+  const upcoming = db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.status, "backlog"), sql`${tasks.scheduledDate} > ${today}`))
+    .orderBy(asc(tasks.scheduledDate), asc(tasks.createdAt))
+    .all()
+    .map(toApi);
+  return { dueSoon, upcoming };
+}
+
 export type ViewName = "today" | "inbox" | "due" | "timeline";
 
 export interface TaskFilters {
@@ -59,6 +141,7 @@ export interface TaskFilters {
 }
 
 export function listTasks(filters: TaskFilters): Task[] {
+  maybePromoteScheduled();
   const db = getDb();
   const conditions = [];
   let orderBy = [
@@ -391,6 +474,7 @@ export function activityFeed(limit = 100) {
 
 /** サイドバーのバッジ用: ステータスごとの件数 */
 export function countsByStatus(): Record<string, number> {
+  maybePromoteScheduled();
   const rows = getDb()
     .select({ status: tasks.status, count: sql<number>`count(*)` })
     .from(tasks)
