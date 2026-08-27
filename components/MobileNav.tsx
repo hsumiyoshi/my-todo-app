@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
 import StatusIcon from "./StatusIcon";
 import { usePolling } from "./usePolling";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
@@ -13,6 +14,7 @@ export default function MobileNav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [assignee, setAssignee] = useState("all");
 
   const current = pathname.slice(1);
   const isStats = current === "stats";
@@ -27,10 +29,25 @@ export default function MobileNav() {
   };
 
   useEffect(() => {
+    try {
+      setAssignee(localStorage.getItem(ASSIGNEE_KEY) ?? "all");
+    } catch {
+      // 保存不可環境では常に全部
+    }
     load();
     window.addEventListener(REFRESH_EVENT, load);
     return () => window.removeEventListener(REFRESH_EVENT, load);
   }, []);
+
+  const changeAssignee = (value: string) => {
+    setAssignee(value);
+    try {
+      localStorage.setItem(ASSIGNEE_KEY, value);
+    } catch {
+      // 保存できなくてもこのセッション中は効かせる
+    }
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  };
 
   usePolling(load);
 
@@ -53,12 +70,31 @@ export default function MobileNav() {
         {!isStats && counts[current] !== undefined && counts[current] > 0 && (
           <span className="nav-count">{counts[current]}</span>
         )}
+        {assignee !== "all" && (
+          <span className="fab-filter">
+            {ASSIGNEE_OPTIONS.find((o) => o.value === assignee)?.label}
+          </span>
+        )}
       </button>
 
       {open && (
         <div className="sheet-overlay" onClick={() => setOpen(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-handle" />
+            <div className="sheet-assignee">
+              <span className="assignee-label">担当</span>
+              <div className="seg-control">
+                {ASSIGNEE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    className={assignee === opt.value ? "on" : ""}
+                    onClick={() => changeAssignee(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             {STATUS_ORDER.map((status) => (
               <Link
                 key={status}

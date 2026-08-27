@@ -10,7 +10,7 @@ import { STATUS_LABELS, STATUS_ORDER } from "./types";
 
 export const ASSIGNEE_KEY = "todo:assignee";
 
-const ASSIGNEE_OPTIONS = [
+export const ASSIGNEE_OPTIONS = [
   { value: "all", label: "全部" },
   { value: "human", label: "自分" },
   { value: "ai", label: "AI" },
