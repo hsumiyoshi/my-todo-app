@@ -154,17 +154,18 @@ export default function TaskList({ status, query }: Props) {
 
   const today = todayLocal();
 
-  // Backlogでは「やると決めたが予定日が先」のタスク(浮上待ち)を折りたたみで分離する。
-  // 予定日が来た分はサーバー側で自動的にTodoへ浮上する
+  // Backlogでは「やると決めたが日付が先」のタスク(浮上待ち)を折りたたみで分離する。
+  // 判定は予定日、無ければ期限。予定日が来た分はサーバー側で自動的にTodoへ浮上する
+  const snoozeDate = (t: ApiTask) => t.scheduledDate ?? t.dueDate;
+  const isSnoozed = (t: ApiTask) => {
+    const d = snoozeDate(t);
+    return d !== null && d > today;
+  };
   const splitSnoozed = status === "backlog" && !searching;
   const snoozed = splitSnoozed
-    ? tasks
-        .filter((t) => t.scheduledDate !== null && t.scheduledDate > today)
-        .sort((a, b) => (a.scheduledDate! < b.scheduledDate! ? -1 : 1))
+    ? tasks.filter(isSnoozed).sort((a, b) => (snoozeDate(a)! < snoozeDate(b)! ? -1 : 1))
     : [];
-  const active = splitSnoozed
-    ? tasks.filter((t) => !(t.scheduledDate !== null && t.scheduledDate > today))
-    : tasks;
+  const active = splitSnoozed ? tasks.filter((t) => !isSnoozed(t)) : tasks;
   const visible = snoozeOpen ? [...active, ...snoozed] : active;
   // キーボード操作(j/k等)は表示中の行と同じ並びを対象にする
   tasksRef.current = visible;
@@ -261,7 +262,7 @@ export default function TaskList({ status, query }: Props) {
             <path d="m6 4 4 4-4 4" />
           </svg>
           浮上待ち {snoozed.length}件
-          <span className="snooze-note">予定日になるとTodoへ自動で浮上</span>
+          <span className="snooze-note">予定日・期限が先のタスク(予定日が来るとTodoへ自動浮上)</span>
         </button>
       )}
       {snoozeOpen && snoozed.map((task, i) => renderRow(task, active.length + i))}

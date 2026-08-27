@@ -117,11 +117,17 @@ export function listReminders(): Reminders {
     .orderBy(asc(tasks.dueDate), asc(tasks.createdAt))
     .all()
     .map(toApi);
+  // 浮上待ち = Backlogで「予定日(無ければ期限)」が未来のタスク
   const upcoming = db
     .select()
     .from(tasks)
-    .where(and(eq(tasks.status, "backlog"), sql`${tasks.scheduledDate} > ${today}`))
-    .orderBy(asc(tasks.scheduledDate), asc(tasks.createdAt))
+    .where(
+      and(
+        eq(tasks.status, "backlog"),
+        sql`COALESCE(${tasks.scheduledDate}, ${tasks.dueDate}) > ${today}`
+      )
+    )
+    .orderBy(sql`COALESCE(${tasks.scheduledDate}, ${tasks.dueDate}) ASC`, asc(tasks.createdAt))
     .all()
     .map(toApi);
   return { dueSoon, upcoming };
