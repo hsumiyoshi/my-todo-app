@@ -5,5 +5,6 @@ import { countsByStatus } from "@/lib/tasks";
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  return NextResponse.json({ counts: countsByStatus() });
+  const assignee = req.nextUrl.searchParams.get("assignee_type") ?? undefined;
+  return NextResponse.json({ counts: countsByStatus(assignee) });
 }

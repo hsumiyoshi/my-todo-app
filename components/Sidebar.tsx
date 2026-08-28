@@ -23,7 +23,15 @@ export default function Sidebar() {
 
   const load = async () => {
     try {
-      const res = await fetch("/api/counts");
+      // 件数もリストと同じ担当者フィルターで数える
+      let filter = "all";
+      try {
+        filter = localStorage.getItem(ASSIGNEE_KEY) ?? "all";
+      } catch {
+        // ストレージ不可なら全部
+      }
+      const params = filter !== "all" ? `?assignee_type=${filter}` : "";
+      const res = await fetch(`/api/counts${params}`);
       if (res.ok) setCounts((await res.json()).counts);
     } catch {
       // 件数はベストエフォート表示

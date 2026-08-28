@@ -481,12 +481,17 @@ export function activityFeed(limit = 100) {
     .all();
 }
 
-/** サイドバーのバッジ用: ステータスごとの件数 */
-export function countsByStatus(): Record<string, number> {
+/** サイドバーのバッジ用: ステータスごとの件数。assigneeType指定時は担当者で絞る */
+export function countsByStatus(assigneeType?: string): Record<string, number> {
   maybePromoteScheduled();
   const rows = getDb()
     .select({ status: tasks.status, count: sql<number>`count(*)` })
     .from(tasks)
+    .where(
+      assigneeType && ["human", "ai"].includes(assigneeType)
+        ? eq(tasks.assigneeType, assigneeType)
+        : undefined
+    )
     .groupBy(tasks.status)
     .all();
   const counts: Record<string, number> = {};
