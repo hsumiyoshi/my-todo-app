@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { activityLog, notificationLog, tasks } from "./schema";
 import { listUnreviewed, promoteScheduled, staleTasks, todayStr, toApi, type Task } from "./tasks";
 import { listOpenQuestions } from "./questions";
+import { familyCalConfigured, fetchFamilyEvents } from "./familycal";
 import { pushEnabled, sendPushToAll } from "./push";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
@@ -116,6 +117,30 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     if (unreviewed.length) lines.push(`🔍 検収待ち ${unreviewed.length}件: ${titles(unreviewed, 2)}`);
     if (aiStale.length)
       lines.push(`🤖 AI委任で止まっている ${aiStale.length}件: ${titles(aiStale.map((s) => s.task))}`);
+
+    // 家族カレンダー(設定時のみ): 今日の予定を朝の1通に同梱
+    if (familyCalConfigured()) {
+      try {
+        const { events } = await fetchFamilyEvents(1);
+        const todays = events.filter(
+          (e) => new Date(e.start).toLocaleDateString("sv-SE") === today
+        );
+        if (todays.length) {
+          const names = todays
+            .slice(0, 3)
+            .map((e) => {
+              const d = new Date(e.start);
+              return e.allDay
+                ? e.title
+                : `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")} ${e.title}`;
+            })
+            .join(" / ");
+          lines.push(`👨‍👩‍👧 今日の家族予定 ${todays.length}件: ${names}`);
+        }
+      } catch (err) {
+        console.error("digest: family calendar failed:", err);
+      }
+    }
 
     const isMonday = new Date(`${today}T00:00:00`).getDay() === 1;
     if (isMonday) lines.push("📋 月曜: 週次レビューで棚卸しを");

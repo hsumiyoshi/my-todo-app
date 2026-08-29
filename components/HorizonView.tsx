@@ -19,6 +19,14 @@ interface StaleItem {
   task: ApiTask;
 }
 
+interface FamilyEvent {
+  title: string;
+  start: string;
+  end: string | null;
+  allDay: boolean;
+  calendar: string;
+}
+
 function todayLocal(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
@@ -52,6 +60,7 @@ export default function HorizonView() {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [stale, setStale] = useState<StaleItem[]>([]);
+  const [familyEvents, setFamilyEvents] = useState<FamilyEvent[]>([]);
   const [modalTask, setModalTask] = useState<ApiTask | null>(null);
 
   const load = useCallback(async () => {
@@ -75,6 +84,9 @@ export default function HorizonView() {
       }
       if (tRes.ok) setTasks((await tRes.json()).tasks);
       if (rRes.ok) setStale((await rRes.json()).stale);
+      // 家族カレンダー(未設定なら空が返るだけ)
+      const fRes = await fetch("/api/family?days=2");
+      if (fRes.ok) setFamilyEvents((await fRes.json()).events ?? []);
     } catch {
       // ポーリングで回復する
     }
@@ -144,6 +156,29 @@ export default function HorizonView() {
         </div>
       </div>
       <QuickAdd />
+
+      {familyEvents.length > 0 && (
+        <div className="family-strip">
+          <span className="family-icon">👨‍👩‍👧</span>
+          {familyEvents.slice(0, 4).map((ev, i) => {
+            const d = new Date(ev.start);
+            const isToday = d.toLocaleDateString("sv-SE") === today;
+            return (
+              <span key={i} className="family-event">
+                <span className="family-when">
+                  {isToday ? "今日" : "明日"}
+                  {!ev.allDay &&
+                    ` ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`}
+                </span>
+                {ev.title}
+              </span>
+            );
+          })}
+          {familyEvents.length > 4 && (
+            <span className="family-more">ほか{familyEvents.length - 4}件</span>
+          )}
+        </div>
+      )}
 
       {radar.length > 0 && (
         <div className="radar">

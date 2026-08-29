@@ -119,3 +119,23 @@ iPhone でプッシュ通知を受けるには: Safari でサイトを開く →
 ```bash
 fly secrets set -a sumiyoshi-todo DISPATCH_WEBHOOK_URL=https://... DISPATCH_WEBHOOK_SECRET=...
 ```
+
+## 家族カレンダー連携(iCloud CalDAV・読み取り専用)
+
+奥さんと共有しているiCloudカレンダーをホライズン・朝のダイジェスト・start_sessionに出す。
+見えるのは**自分のApple IDに共有されているカレンダーだけ**(相手の個人カレンダーは見えない)。
+
+```bash
+# 1. https://account.apple.com → サインインとセキュリティ → App用パスワード を発行
+# 2. シークレット設定(メインのApple IDパスワードは絶対に使わない)
+fly secrets set -a sumiyoshi-todo \
+  APPLE_ID=<Apple IDのメール> \
+  APPLE_APP_PASSWORD=<App用パスワード> \
+  FAMILY_CAL_NAMES="ファミリー"   # 省略すると見える全カレンダーが対象
+
+# 3. 見えているカレンダー名の確認
+curl -s https://sumiyoshi-todo.fly.dev/api/family -H "Authorization: Bearer $API_TOKEN" \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['calendars'])"
+```
+
+App用パスワードはいつでも appleid.apple.com から失効できる。

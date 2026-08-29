@@ -3486,3 +3486,40 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .row-title {
   flex: 1 1 auto;
 }
+
+/* 家族カレンダーの帯(ホライズン上部) */
+.family-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.family-icon {
+  flex-shrink: 0;
+}
+
+.family-event {
+  display: inline-flex;
+  gap: 5px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.family-when {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.family-more {
+  color: var(--text-3);
+  font-size: 11px;
+}
