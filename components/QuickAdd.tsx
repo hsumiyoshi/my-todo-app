@@ -65,9 +65,15 @@ export default function QuickAdd() {
         if (toastTimer.current) clearTimeout(toastTimer.current);
         toastTimer.current = setTimeout(() => setAdded(null), 5000);
       } else {
-        const err = (await res.json().catch(() => null))?.error;
+        const err = (await res.json().catch(() => null))?.error as string | undefined;
         setError(
-          err === "title is required" ? "タイトルが空です(記法だけでは登録できません)" : err ?? "追加に失敗しました"
+          err === "title is required"
+            ? "タイトルが空です(記法だけでは登録できません)"
+            : err?.startsWith("invalid dueDate")
+              ? "期限の日付が不正です(YYYY-MM-DD / today / tomorrow)"
+              : err?.startsWith("invalid scheduledDate")
+                ? "予定日の日付が不正です(YYYY-MM-DD / today / tomorrow)"
+                : err ?? "追加に失敗しました"
         );
       }
     } catch {

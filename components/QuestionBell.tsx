@@ -82,6 +82,8 @@ export default function QuestionBell() {
         setNotice(err === "already answered" ? "この質問は既に回答済みでした。一覧を更新します" : err);
         load();
       }
+    } catch {
+      setNotice("オフラインのため送信できませんでした。接続後にもう一度お試しください");
     } finally {
       setBusy(false);
     }

@@ -119,9 +119,10 @@ export function listReminders(): Reminders {
         notInArray(tasks.status, ["done", "archived"]),
         isNotNull(tasks.dueDate),
         sql`${tasks.dueDate} <= ${horizon}`,
-        // 意図的に寝かせたタスク(Backlog+未来の予定日)は期限接近で騒がせない。
-        // scheduled_dateがNULLの行を落とさないようNULLを明示的に除外する
-        sql`NOT (${tasks.status} = 'backlog' AND ${tasks.scheduledDate} IS NOT NULL AND ${tasks.scheduledDate} > ${today})`
+        // 寝かせ中のBacklog(予定日または期限が未来=浮上待ちに出ている)は期限接近で騒がせない。
+        // 二重掲載を防ぐ。期限が過ぎたら通常どおり超過として鳴る。
+        // この文脈ではdue_dateは非NULL確定なのでCOALESCEがNULLになることはない
+        sql`NOT (${tasks.status} = 'backlog' AND COALESCE(${tasks.scheduledDate}, ${tasks.dueDate}) > ${today})`
       )
     )
     .orderBy(asc(tasks.dueDate), asc(tasks.createdAt))

@@ -434,6 +434,9 @@ export default function TaskDetail({
           placeholder="説明を追加…(**太字** `code` ```ブロック``` - 箇条書き)"
           minHeight={44}
           autoFocus={editingDesc}
+          // フォーカス中は編集モードを固定する。これが無いと空欄への1文字目で
+          // 条件が反転してtextareaがアンマウントされ、以降の入力が消える
+          onFocus={() => setEditingDesc(true)}
           onBlur={() => setEditingDesc(false)}
         />
       ) : (

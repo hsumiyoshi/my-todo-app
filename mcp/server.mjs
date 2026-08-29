@@ -7,6 +7,9 @@
  *   TODO_API_URL   アプリのベースURL(デフォルト http://localhost:3000)
  *   TODO_API_TOKEN API トークン(.env.local の API_TOKEN と同じ値)
  *   TODO_ACTOR_ID  操作主体の識別子(例: claude-code:main)。履歴に ai:<この値> で記録される
+ *
+ * 注: delete_task は意図的に提供しない(削除は人間の明示指示がある場面に限るため、
+ *     必要ならリモートMCP(/api/mcp)側を使う)。検収・質問回答ツールはどちらにも無い(人間専用)。
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
