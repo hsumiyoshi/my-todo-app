@@ -451,32 +451,6 @@ export default function TaskDetail({
         <div className="section-heading">
           コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})
         </div>
-        {activity === null ? (
-          <div className="activity-item">読み込み中…</div>
-        ) : (
-          <div className="comments">
-            {activity
-              .filter((a) => a.action === "comment")
-              .slice()
-              .reverse()
-              .map((item) => {
-                const who = actorInfo(item.actor);
-                const text = commentText(item);
-                return (
-                  <div key={item.id} className={`comment-card ${who.kind}`}>
-                    <div className="comment-head">
-                      <span className={`actor-badge ${who.kind}`}>{who.label}</span>
-                      <span className="comment-time" title={new Date(item.createdAt).toLocaleString("ja-JP")}>
-                        {relativeTime(item.createdAt)}
-                      </span>
-                      <CopyButton text={text} title="コメントをコピー" />
-                    </div>
-                    <CommentBody text={text} />
-                  </div>
-                );
-              })}
-          </div>
-        )}
         <div className="comment-box">
           <AutoTextarea
             value={comment}
@@ -498,6 +472,30 @@ export default function TaskDetail({
             </button>
           </div>
         </div>
+        {activity === null ? (
+          <div className="activity-item">読み込み中…</div>
+        ) : (
+          <div className="comments">
+            {activity
+              .filter((a) => a.action === "comment")
+              .map((item) => {
+                const who = actorInfo(item.actor);
+                const text = commentText(item);
+                return (
+                  <div key={item.id} className={`comment-card ${who.kind}`}>
+                    <div className="comment-head">
+                      <span className={`actor-badge ${who.kind}`}>{who.label}</span>
+                      <span className="comment-time" title={new Date(item.createdAt).toLocaleString("ja-JP")}>
+                        {relativeTime(item.createdAt)}
+                      </span>
+                      <CopyButton text={text} title="コメントをコピー" />
+                    </div>
+                    <CommentBody text={text} />
+                  </div>
+                );
+              })}
+          </div>
+        )}
         <details className="history-fold">
           <summary>
             変更履歴({activity === null ? "…" : activity.filter((a) => a.action !== "comment").length})
