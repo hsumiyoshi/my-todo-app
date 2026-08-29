@@ -32,7 +32,6 @@ import {
   type ViewName,
 } from "@/lib/tasks";
 import { buildBriefing } from "@/lib/briefing";
-import { familyCalConfigured, fetchFamilyEvents } from "@/lib/familycal";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
 
@@ -334,17 +333,7 @@ const handler = createMcpHandler(
           comment: n.comment,
           commentAt: n.commentAt,
         }));
-        // 家族カレンダー(設定時のみ): 納期提案などの文脈として48時間分を渡す
-        let familyEvents: unknown[] = [];
-        if (familyCalConfigured()) {
-          try {
-            familyEvents = (await fetchFamilyEvents(2)).events;
-          } catch {
-            // カレンダー障害でセッション開始を止めない
-          }
-        }
         return ok({
-          familyEvents,
           delegatedTodo: delegated,
           rejected,
           needsResponse,
