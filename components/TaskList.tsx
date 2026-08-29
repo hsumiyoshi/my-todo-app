@@ -167,10 +167,12 @@ export default function TaskList({ status, query, tag }: Props) {
   // 判定は予定日、無ければ期限。予定日が来た分はサーバー側で自動的にTodoへ浮上する
   const snoozeDate = (t: ApiTask) => t.scheduledDate ?? t.dueDate;
   const isSnoozed = (t: ApiTask) => {
+    if (t.status !== "backlog") return false; // タグ横断ビュー等ではBacklog以外を畳まない
     const d = snoozeDate(t);
     return d !== null && d > today;
   };
-  const splitSnoozed = status === "backlog" && !searching;
+  // タグ横断ビューでもBacklogの浮上待ちは分離する
+  const splitSnoozed = !searching && (status === "backlog" || !!tag);
   const snoozed = splitSnoozed
     ? tasks.filter(isSnoozed).sort((a, b) => (snoozeDate(a)! < snoozeDate(b)! ? -1 : 1))
     : [];
@@ -224,6 +226,15 @@ export default function TaskList({ status, query, tag }: Props) {
                   {task.subtaskDone}/{task.subtaskTotal}
                 </span>
               )}
+              {task.status === "done" && task.completedBy?.startsWith("ai:") && (
+                <span className={`chip ${task.reviewedAt ? "chip-reviewed" : "chip-unreviewed"}`}>
+                  {task.reviewedAt ? "検収済" : "検収待ち"}
+                </span>
+              )}
+              {task.claimedBy &&
+                task.claimedAt &&
+                Date.now() - new Date(task.claimedAt).getTime() < 24 * 3600_000 &&
+                !done && <span className="chip chip-claimed">作業中</span>}
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               {task.project && <span className="chip">{task.project}</span>}
               {task.tags.map((tag) => (

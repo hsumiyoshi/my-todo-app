@@ -15,10 +15,17 @@ const ACTION_LABELS: Record<string, string> = {
   status_change: "ステータス変更",
   delete: "削除",
   comment: "コメント",
+  review: "検収",
+  claim: "着手宣言",
 };
 
 function describeActivity(item: ApiActivity): string {
-  const detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
+  let detail: Record<string, unknown> = {};
+  try {
+    detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
+  } catch {
+    return "";
+  }
   if (item.action === "comment") return String(detail.text ?? "");
   if (item.action === "status_change") {
     return `${STATUS_LABELS[String(detail.from)] ?? detail.from} → ${
@@ -26,6 +33,11 @@ function describeActivity(item: ApiActivity): string {
     }`;
   }
   if (item.action === "update") return Object.keys(detail).join(", ");
+  if (item.action === "review") {
+    if (detail.result === "approve") return "承認";
+    if (detail.result === "reject")
+      return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
+  }
   return "";
 }
 
@@ -105,8 +117,9 @@ export default function TaskDetail({
   const [newLink, setNewLink] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [comment, setComment] = useState("");
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const lastSavedRef = useRef<string | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
@@ -116,6 +129,9 @@ export default function TaskDetail({
   const dirty = useRef(false);
   // 説明欄: 表示はリッチレンダリング、クリックで編集モード
   const [editingDesc, setEditingDesc] = useState(false);
+  // コメント・履歴の表示件数(大量でもDOMを溢れさせない)
+  const [commentLimit, setCommentLimit] = useState(30);
+  const [historyLimit, setHistoryLimit] = useState(50);
 
   const load = useCallback(
     async (refreshForm: boolean) => {
@@ -169,12 +185,12 @@ export default function TaskDetail({
         .filter(Boolean),
     });
 
-  useEffect(() => {
-    if (!dirty.current) return;
-    if (!form.title.trim()) return; // タイトル空では保存しない
-    const timer = setTimeout(async () => {
-      const payload = buildPayload(form);
-      if (payload === lastSavedRef.current) return;
+  /**
+   * 保存本体。失敗(オフライン等)しても編集を失わない:
+   * エラー表示 + 5秒ごとの自動再試行 + localStorageへの退避
+   */
+  const saveNow = async (payload: string): Promise<boolean> => {
+    try {
       setSaveState("saving");
       const res = await fetch(`/api/tasks/${id}`, {
         method: "PATCH",
@@ -184,14 +200,77 @@ export default function TaskDetail({
       if (res.ok) {
         lastSavedRef.current = payload;
         setSaveState("saved");
+        try {
+          localStorage.removeItem(`todo:pending:${id}`);
+        } catch {
+          // ストレージ不可でも保存自体は成功している
+        }
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-      } else {
-        setSaveState("idle");
+        return true;
       }
+      // バリデーションエラー等: 再試行しても直らないので表示だけ
+      setSaveState("error");
+      return false;
+    } catch {
+      // ネットワーク断: 退避して再試行を予約
+      setSaveState("error");
+      try {
+        localStorage.setItem(`todo:pending:${id}`, payload);
+      } catch {
+        // 退避できない環境では再試行のみ
+      }
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+      retryTimer.current = setTimeout(() => {
+        const latest = buildPayload(formRef.current);
+        if (latest !== lastSavedRef.current && formRef.current.title.trim()) {
+          void saveNow(latest);
+        }
+      }, 5000);
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    if (!dirty.current) return;
+    if (!form.title.trim()) return; // タイトル空では保存しない
+    const timer = setTimeout(() => {
+      const payload = buildPayload(form);
+      if (payload === lastSavedRef.current) return;
+      void saveNow(payload);
     }, 700);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, id]);
+
+  // 前回オフラインで退避した未保存分があれば復旧を試みる
+  useEffect(() => {
+    try {
+      const pending = localStorage.getItem(`todo:pending:${id}`);
+      if (pending) {
+        fetch(`/api/tasks/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: pending,
+        })
+          .then((res) => {
+            if (res.ok) {
+              localStorage.removeItem(`todo:pending:${id}`);
+              window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+              load(true);
+            }
+          })
+          .catch(() => {
+            // まだオフラインなら次回に持ち越す
+          });
+      }
+    } catch {
+      // ストレージ不可
+    }
+    return () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   // デバウンス中に閉じられても編集を失わない: アンマウント時に未保存分を即時flushする
   const formRef = useRef(form);
@@ -210,9 +289,16 @@ export default function TaskDetail({
         body: payload,
         keepalive: true,
       })
-        .then(() => window.dispatchEvent(new CustomEvent(REFRESH_EVENT)))
+        .then((res) => {
+          if (res.ok) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        })
         .catch(() => {
-          // 閉じた後の失敗は通知先がない。次回ポーリングでサーバー値に戻る
+          // オフライン等で送れなかった編集はlocalStorageへ退避し、次に開いたとき復旧する
+          try {
+            localStorage.setItem(`todo:pending:${id}`, payload);
+          } catch {
+            // 退避先もない場合のみ諦める
+          }
         });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,10 +342,12 @@ export default function TaskDetail({
   };
 
   const [posting, setPosting] = useState(false);
+  const [postError, setPostError] = useState("");
   const postComment = async () => {
     const text = comment.trim();
     if (!text || posting) return;
     setPosting(true);
+    setPostError("");
     try {
       const res = await fetch(`/api/tasks/${id}/comments`, {
         method: "POST",
@@ -269,7 +357,11 @@ export default function TaskDetail({
       if (res.ok) {
         setComment("");
         load(false);
+      } else {
+        setPostError("コメントを送信できませんでした(本文は保持しています)");
       }
+    } catch {
+      setPostError("オフラインのため送信できませんでした(本文は保持しています)");
     } finally {
       setPosting(false);
     }
@@ -304,10 +396,30 @@ export default function TaskDetail({
         )}
         {saveState !== "idle" && (
           <span className={`save-state ${saveState}`}>
-            {saveState === "saving" ? "保存中…" : "✓ 保存済み"}
+            {saveState === "saving"
+              ? "保存中…"
+              : saveState === "error"
+                ? "⚠ 保存できていません(自動で再試行します)"
+                : "✓ 保存済み"}
           </span>
         )}
       </div>
+      {task.claimedBy &&
+        task.claimedAt &&
+        Date.now() - new Date(task.claimedAt).getTime() < 24 * 3600_000 &&
+        !["done", "archived"].includes(task.status) && (
+          <div className="claim-banner">
+            ⚙ {task.claimedBy.replace(/^ai:/, "")} が作業占有中(24時間で自動失効)。
+            編集はセッションの作業と衝突する可能性があります
+          </div>
+        )}
+      {task.status === "done" && task.completedBy?.startsWith("ai:") && (
+        <div className={`review-state ${task.reviewedAt ? "ok" : "pending"}`}>
+          {task.reviewedAt
+            ? `✔ 検収済み(${relativeTime(task.reviewedAt)})`
+            : "🔍 検収待ち — AIの完了はまだ承認されていません"}
+        </div>
+      )}
       <input
         className="title-input"
         value={form.title}
@@ -508,6 +620,7 @@ export default function TaskDetail({
               }
             }}
           />
+          {postError && <div className="question-notice">{postError}</div>}
           <div className="comment-actions">
             <span className="comment-hint">Ctrl+Enterで送信</span>
             <button className="btn" onClick={postComment} disabled={posting || !comment.trim()}>
@@ -521,6 +634,7 @@ export default function TaskDetail({
           <div className="comments">
             {activity
               .filter((a) => a.action === "comment")
+              .slice(0, commentLimit)
               .map((item) => {
                 const who = actorInfo(item.actor);
                 const text = commentText(item);
@@ -537,6 +651,12 @@ export default function TaskDetail({
                   </div>
                 );
               })}
+            {activity.filter((a) => a.action === "comment").length > commentLimit && (
+              <button className="ghost-btn" onClick={() => setCommentLimit((v) => v + 50)}>
+                さらに表示(残り
+                {activity.filter((a) => a.action === "comment").length - commentLimit}件)
+              </button>
+            )}
           </div>
         )}
         <details className="history-fold">
@@ -545,6 +665,7 @@ export default function TaskDetail({
           </summary>
           {activity
             ?.filter((a) => a.action !== "comment")
+            .slice(0, historyLimit)
             .map((item) => {
               const who = actorInfo(item.actor);
               return (
@@ -556,6 +677,11 @@ export default function TaskDetail({
                 </div>
               );
             })}
+          {(activity?.filter((a) => a.action !== "comment").length ?? 0) > historyLimit && (
+            <button className="ghost-btn" onClick={() => setHistoryLimit((v) => v + 100)}>
+              さらに表示
+            </button>
+          )}
         </details>
       </div>
       <div className="danger-zone">

@@ -107,6 +107,10 @@ export function answerQuestion(
   actor: Actor
 ): { question: ApiQuestion; task: Task | null } {
   if (!answer.trim()) throw new ValidationError("answer is required");
+  // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
+  if (actor !== "human") {
+    throw new ValidationError("質問への回答は人間のみが行えます");
+  }
   const db = getDb();
   const row = db.select().from(questions).where(eq(questions.id, questionId)).get();
   if (!row) throw new ValidationError(`question not found: ${questionId}`);

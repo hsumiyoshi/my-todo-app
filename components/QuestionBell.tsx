@@ -26,6 +26,8 @@ export default function QuestionBell() {
   const [viewing, setViewing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  // 選択肢は「選択→もう一度で確定」の2段階(誤タップ=誤指示の防止。回答は取り消せない)
+  const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -87,7 +89,22 @@ export default function QuestionBell() {
 
   const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
 
-  // 選択肢の1-9キー回答は「入力欄の外」でだけ効かせる(自由入力の1文字目と衝突させない)
+  // 質問が切り替わったら選択状態をリセット
+  useEffect(() => {
+    setSelectedOpt(null);
+  }, [current?.id]);
+
+  const pickOption = (q: Question, i: number) => {
+    if (selectedOpt === i) {
+      answer(q, q.options[i]);
+      setSelectedOpt(null);
+    } else {
+      setSelectedOpt(i);
+    }
+  };
+
+  // 選択肢の1-9キーは「入力欄の外」でだけ効かせる(自由入力の1文字目と衝突させない)。
+  // 同じ数字をもう一度(またはEnter)で確定
   useEffect(() => {
     if (!open || !current) return;
     const onKey = (e: KeyboardEvent) => {
@@ -97,13 +114,17 @@ export default function QuestionBell() {
       const n = Number(e.key);
       if (n >= 1 && n <= current.options.length) {
         e.preventDefault();
-        answer(current, current.options[n - 1]);
+        pickOption(current, n - 1);
+      } else if (e.key === "Enter" && selectedOpt !== null) {
+        e.preventDefault();
+        answer(current, current.options[selectedOpt]);
+        setSelectedOpt(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, current?.id, busy]);
+  }, [open, current?.id, busy, selectedOpt]);
 
   return (
     <div className="bell-wrap" ref={ref}>
@@ -151,11 +172,14 @@ export default function QuestionBell() {
                   {current.options.map((opt, i) => (
                     <button
                       key={i}
-                      className="question-option"
+                      className={`question-option ${selectedOpt === i ? "selected" : ""}`}
                       disabled={busy}
-                      onClick={() => answer(current, opt)}
+                      onClick={() => pickOption(current, i)}
                     >
                       <span className="keycap">{i + 1}</span> {opt}
+                      {selectedOpt === i && (
+                        <span className="option-confirm">もう一度押して確定</span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -172,21 +196,37 @@ export default function QuestionBell() {
               </div>
               {notice && <div className="question-notice">{notice}</div>}
               {questions.length > 1 && (
-                <div className="question-rest">
-                  <button
-                    className="ghost-btn"
-                    onClick={() => setIdx((v) => (v - 1 + questions.length) % questions.length)}
-                  >
-                    ◀
-                  </button>
-                  {Math.min(idx, questions.length - 1) + 1} / {questions.length} 件
-                  <button
-                    className="ghost-btn"
-                    onClick={() => setIdx((v) => (v + 1) % questions.length)}
-                  >
-                    ▶
-                  </button>
-                </div>
+                <>
+                  <div className="question-rest">
+                    <button
+                      className="ghost-btn"
+                      onClick={() => setIdx((v) => (v - 1 + questions.length) % questions.length)}
+                    >
+                      ◀
+                    </button>
+                    {Math.min(idx, questions.length - 1) + 1} / {questions.length} 件
+                    <button
+                      className="ghost-btn"
+                      onClick={() => setIdx((v) => (v + 1) % questions.length)}
+                    >
+                      ▶
+                    </button>
+                  </div>
+                  <div className="question-list">
+                    {questions.map((q, i) => (
+                      <button
+                        key={q.id}
+                        className={`question-list-item ${
+                          i === Math.min(idx, questions.length - 1) ? "active" : ""
+                        }`}
+                        onClick={() => setIdx(i)}
+                      >
+                        <span className="task-id">#{q.taskSeq}</span>{" "}
+                        {q.text.length > 42 ? `${q.text.slice(0, 42)}…` : q.text}
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}

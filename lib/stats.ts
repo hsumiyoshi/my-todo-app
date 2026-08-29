@@ -1,7 +1,7 @@
-import { desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
-import { activityLog, OPEN_STATUSES, tasks } from "./schema";
-import { todayStr } from "./tasks";
+import { activityLog, OPEN_STATUSES, questions, tasks } from "./schema";
+import { listUnreviewed, todayStr } from "./tasks";
 
 /** ISO datetime(UTC) をサーバーローカルの YYYY-MM-DD に変換 */
 function localDate(iso: string): string {
@@ -33,45 +33,38 @@ export interface Stats {
     inboxCount: number;
     inboxAvgDays: number | null;
     aiShare30d: number | null; // 直近30日の完了に占める AI の割合(0-1)。完了ゼロなら null
+    /** 検収待ち(AI完了・未検収) */
+    unreviewedCount: number;
+    /** 直近30日の検収判断: 承認/差し戻し */
+    reviewApproved30d: number;
+    reviewRejected30d: number;
+    /** 検収通過率(承認 / 承認+差し戻し)。判断ゼロなら null */
+    reviewPassRate30d: number | null;
+    /** 未回答の質問数 */
+    openQuestions: number;
+    /** 直近30日に回答された質問の平均応答時間(時間)。ゼロ件なら null */
+    questionAvgResponseHours: number | null;
   };
   daily: DailyCompletion[]; // 直近28日
-  scatter: { id: string; title: string; estimateMin: number; actualMin: number }[];
   tags: { tag: string; count: number }[]; // 直近30日の完了数
   statuses: { status: string; count: number }[]; // 現在のオープンタスク内訳
 }
 
 /**
- * 完了イベント(status_change → done)をタスクごとに最後の1件へ集約する。
- * 完了→戻す→再完了のケースは最後の完了のみ数える。
+ * 完了イベント。activity_logではなくtasksのcompletedAt/completedByを使う
+ * (status:done直作成など、遷移ログの無い完了も正しく数えるため)
  */
 function completionEvents(): { taskId: string; actor: string; date: string }[] {
-  const rows = getDb()
+  return getDb()
     .select()
-    .from(activityLog)
-    .where(eq(activityLog.action, "status_change"))
-    .orderBy(desc(activityLog.createdAt))
-    .all();
-
-  const latest = new Map<string, { taskId: string; actor: string; date: string }>();
-  for (const row of rows) {
-    if (latest.has(row.taskId)) continue;
-    try {
-      const detail = row.detail ? JSON.parse(row.detail) : {};
-      if (detail.to === "done") {
-        latest.set(row.taskId, {
-          taskId: row.taskId,
-          actor: row.actor,
-          date: localDate(row.createdAt),
-        });
-      } else {
-        // 最後の遷移が done 以外 = 現在完了ではない
-        latest.set(row.taskId, { taskId: row.taskId, actor: "", date: "" });
-      }
-    } catch {
-      // detail が壊れていても統計全体は落とさない
-    }
-  }
-  return [...latest.values()].filter((e) => e.date !== "");
+    .from(tasks)
+    .where(and(eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
+    .all()
+    .map((row) => ({
+      taskId: row.id,
+      actor: row.completedBy ?? row.updatedBy,
+      date: localDate(row.completedAt!),
+    }));
 }
 
 export function computeStats(): Stats {
@@ -124,16 +117,40 @@ export function computeStats(): Stats {
     }
   }
 
-  // 見積 vs 実績(done で両方入力があるもの)
-  const doneRows = db.select().from(tasks).where(eq(tasks.status, "done")).all();
-  const scatter = doneRows
-    .filter((row) => row.estimateMin !== null && row.actualMin !== null)
-    .map((row) => ({
-      id: row.id,
-      title: row.title,
-      estimateMin: row.estimateMin!,
-      actualMin: row.actualMin!,
-    }));
+  // 検収の判断(30日): activity_log action=review の detail.result
+  const cutoffIso = new Date(`${cutoff30d}T00:00:00`).toISOString();
+  const reviewLogs = db
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.action, "review"), gte(activityLog.createdAt, cutoffIso)))
+    .all();
+  let reviewApproved30d = 0;
+  let reviewRejected30d = 0;
+  for (const log of reviewLogs) {
+    try {
+      const result = JSON.parse(log.detail ?? "{}").result;
+      if (result === "approve") reviewApproved30d++;
+      else if (result === "reject") reviewRejected30d++;
+    } catch {
+      // 壊れたdetailは無視
+    }
+  }
+  const reviewDecisions = reviewApproved30d + reviewRejected30d;
+
+  // 質問の応答時間(30日に回答された分)
+  const answered = db
+    .select()
+    .from(questions)
+    .where(and(isNotNull(questions.answeredAt), gte(questions.answeredAt, cutoffIso)))
+    .all();
+  const responseHours = answered.map(
+    (q) => (new Date(q.answeredAt!).getTime() - new Date(q.createdAt).getTime()) / 3600000
+  );
+  const openQuestionRows = db
+    .select({ id: questions.id })
+    .from(questions)
+    .where(isNull(questions.answeredAt))
+    .all();
 
   // タグ別の完了数(30日)
   const completedIds = new Set(
@@ -160,9 +177,17 @@ export function computeStats(): Stats {
       inboxCount,
       inboxAvgDays: inboxCount > 0 ? inboxAgeSum / inboxCount : null,
       aiShare30d: done30d > 0 ? aiDone30d / done30d : null,
+      unreviewedCount: listUnreviewed().length,
+      reviewApproved30d,
+      reviewRejected30d,
+      reviewPassRate30d: reviewDecisions > 0 ? reviewApproved30d / reviewDecisions : null,
+      openQuestions: openQuestionRows.length,
+      questionAvgResponseHours:
+        responseHours.length > 0
+          ? responseHours.reduce((a, b) => a + b, 0) / responseHours.length
+          : null,
     },
     daily: [...dailyMap.values()],
-    scatter,
     tags: [...tagCounts.entries()]
       .map(([tag, count]) => ({ tag, count }))
       .sort((a, b) => b.count - a.count)

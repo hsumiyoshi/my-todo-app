@@ -20,6 +20,7 @@ export default function QuickAdd() {
   const [focused, setFocused] = useState(false);
   // 追加直後のフィードバック(どこに入ったか見えないと不安になるため)
   const [added, setAdded] = useState<AddedInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -47,6 +48,9 @@ export default function QuickAdd() {
     const quick = value.trim();
     if (!quick || saving) return;
     setSaving(true);
+    // 前回の成功トーストが残ったままだと失敗時に「追加された」と誤認する
+    setAdded(null);
+    setError(null);
     try {
       const res = await fetch("/api/tasks", {
         method: "POST",
@@ -60,7 +64,14 @@ export default function QuickAdd() {
         setAdded({ id: data.task.id, seq: data.task.seq, status: data.task.status });
         if (toastTimer.current) clearTimeout(toastTimer.current);
         toastTimer.current = setTimeout(() => setAdded(null), 5000);
+      } else {
+        const err = (await res.json().catch(() => null))?.error;
+        setError(
+          err === "title is required" ? "タイトルが空です(記法だけでは登録できません)" : err ?? "追加に失敗しました"
+        );
       }
+    } catch {
+      setError("オフラインのため追加できませんでした(入力は保持しています)");
     } finally {
       setSaving(false);
     }
@@ -103,6 +114,14 @@ export default function QuickAdd() {
           <span>status:todo</span>
           <span>ac:受け入れ条件(最後に書く)</span>
         </p>
+      )}
+      {error && (
+        <div className="qa-toast error" role="alert">
+          <span>{error}</span>
+          <button className="qa-toast-close" aria-label="閉じる" onClick={() => setError(null)}>
+            ×
+          </button>
+        </div>
       )}
       {added && (
         <div className="qa-toast" role="status">

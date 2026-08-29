@@ -13,9 +13,14 @@ interface Stats {
     inboxCount: number;
     inboxAvgDays: number | null;
     aiShare30d: number | null;
+    unreviewedCount: number;
+    reviewApproved30d: number;
+    reviewRejected30d: number;
+    reviewPassRate30d: number | null;
+    openQuestions: number;
+    questionAvgResponseHours: number | null;
   };
   daily: { date: string; human: number; ai: number }[];
-  scatter: { id: string; title: string; estimateMin: number; actualMin: number }[];
   tags: { tag: string; count: number }[];
   statuses: { status: string; count: number }[];
 }
@@ -226,6 +231,27 @@ export default function StatsDashboard() {
           <div className="kpi-label">AI処理比率(30日)</div>
           <div className="kpi-value">
             {kpis.aiShare30d !== null ? `${Math.round(kpis.aiShare30d * 100)}%` : "—"}
+          </div>
+          <div className="kpi-delta">
+            {kpis.reviewPassRate30d !== null
+              ? `検収通過率 ${Math.round(kpis.reviewPassRate30d * 100)}%`
+              : "検収判断なし"}
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">検収待ち</div>
+          <div className="kpi-value">{kpis.unreviewedCount}</div>
+          <div className="kpi-delta">
+            30日: 承認{kpis.reviewApproved30d} / 差戻{kpis.reviewRejected30d}
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">未回答の質問</div>
+          <div className="kpi-value">{kpis.openQuestions}</div>
+          <div className="kpi-delta">
+            {kpis.questionAvgResponseHours !== null
+              ? `平均応答 ${kpis.questionAvgResponseHours < 1 ? `${Math.round(kpis.questionAvgResponseHours * 60)}分` : `${kpis.questionAvgResponseHours.toFixed(1)}時間`}`
+              : ""}
           </div>
         </div>
       </div>

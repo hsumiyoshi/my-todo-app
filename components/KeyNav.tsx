@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { PALETTE_EVENT } from "./CommandPalette";
 
 /**
  * g + キーでのビュー移動(Gmail/Linear方式)。
@@ -55,6 +56,13 @@ export default function KeyNav() {
         timer.current = setTimeout(() => {
           pendingG.current = false;
         }, CHORD_TIMEOUT_MS);
+        return;
+      }
+
+      // f = 検索。検索ボックスのないページ(ホライズン・検収・週次・タグ)ではパレットを開く
+      if (event.key === "f" && !document.querySelector(".search-box input")) {
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
       }
     };
     // TaskListのハンドラより先に拾ってe等の衝突を防ぐ(capture)

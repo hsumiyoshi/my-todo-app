@@ -41,7 +41,19 @@ function asError(err) {
   return { content: [{ type: "text", text: `Error: ${err.message}` }], isError: true };
 }
 
-const server = new McpServer({ name: "my-todo", version: "0.2.0" });
+const server = new McpServer({ name: "my-todo", version: "0.4.0" });
+
+const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** 別セッションのアクティブなclaimが付いているか */
+function claimedByOther(task) {
+  return (
+    task.claimedBy &&
+    task.claimedBy !== `ai:${ACTOR_ID}` &&
+    task.claimedAt &&
+    Date.now() - new Date(task.claimedAt).getTime() < CLAIM_TTL_MS
+  );
+}
 
 const taskFields = {
   title: z.string().optional().describe("タスクのタイトル"),
@@ -68,9 +80,9 @@ server.registerTool(
   "list_tasks",
   {
     description:
-      "タスクを一覧・検索する。view: today(今日やる+期限切れ) / inbox(未整理) / due(期限順) / timeline(指定日のタイムブロック+候補)",
+      "タスクを一覧・検索する。view: horizon(未完了すべて=人間のホーム画面と同じ) / today(予定日・期限が今日以前) / inbox(未整理) / due(期限順) / timeline(指定日のタイムブロック+候補)",
     inputSchema: {
-      view: z.enum(["today", "inbox", "due", "timeline"]).optional(),
+      view: z.enum(["today", "inbox", "due", "timeline", "horizon"]).optional(),
       date: z.string().optional().describe("view=timeline の対象日 YYYY-MM-DD"),
       status: z.string().optional().describe("カンマ区切り可(例: todo,doing)"),
       tag: z.string().optional(),
@@ -148,14 +160,108 @@ server.registerTool(
 server.registerTool(
   "complete_task",
   {
-    description: "タスクを完了にする。actualMin で実績時間(分)も記録できる",
-    inputSchema: { id: z.string(), actualMin: z.number().int().optional() },
+    description:
+      "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(人間の検収の材料になる)。AIによる完了は人間の検収待ちになる",
+    inputSchema: {
+      id: z.string(),
+      report: z.string().optional().describe("完了報告(Markdown可)"),
+      actualMin: z.number().int().optional(),
+    },
   },
-  async ({ id, actualMin }) => {
+  async ({ id, report, actualMin }) => {
     try {
+      const current = await api("GET", `/api/tasks/${id}`);
+      if (["done", "archived"].includes(current.task.status)) {
+        return asError(new Error("既に完了済みです。報告の追記は add_comment を使ってください"));
+      }
       const body = { status: "done" };
       if (actualMin !== undefined) body.actualMin = actualMin;
-      return asResult(await api("PATCH", `/api/tasks/${id}`, body));
+      const result = await api("PATCH", `/api/tasks/${id}`, body);
+      if (report && report.trim()) {
+        await api("POST", `/api/tasks/${id}/comments`, { text: `✅ 完了報告\n${report.trim()}` });
+      }
+      return asResult({ ...result, note: "人間の検収待ちになりました" });
+    } catch (err) {
+      return asError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "claim_task",
+  {
+    description:
+      "タスクの着手を宣言する(作業占有・24時間で自動失効)。着手前に必ず呼ぶこと。他セッション占有中はエラーになる",
+    inputSchema: { task_id: z.string() },
+  },
+  async ({ task_id }) => {
+    try {
+      return asResult(await api("POST", `/api/tasks/${task_id}/claim`));
+    } catch (err) {
+      return asError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "ask_human",
+  {
+    description:
+      "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で判断待ちになり、回答が付くとTodoに戻る。コメントに質問を埋めるより必ずこちらを使うこと",
+    inputSchema: {
+      task_id: z.string(),
+      question: z.string(),
+      options: z.array(z.string()).optional(),
+    },
+  },
+  async ({ task_id, question, options }) => {
+    try {
+      return asResult(await api("POST", "/api/questions", { taskId: task_id, text: question, options }));
+    } catch (err) {
+      return asError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "get_briefing",
+  {
+    description:
+      "タスク1件の完全な作業指示書(Markdown)。受け入れ条件・過去の質問と回答・差し戻し理由・直近コメントが揃う。着手前に必ず読むこと",
+    inputSchema: { task_id: z.string() },
+  },
+  async ({ task_id }) => {
+    try {
+      return asResult(await api("GET", `/api/tasks/${task_id}/briefing`));
+    } catch (err) {
+      return asError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "start_session",
+  {
+    description:
+      "セッション開始時に必ず最初に呼ぶ状況同期ツール。AI委任の未着手タスク(他セッション占有分は除外)・未回答の質問・停滞・検収待ち件数を返す",
+    inputSchema: {},
+  },
+  async () => {
+    try {
+      const [tasksRes, questionsRes, reviewRes, radarRes] = await Promise.all([
+        api("GET", "/api/tasks?assignee_type=ai&status=todo"),
+        api("GET", "/api/questions"),
+        api("GET", "/api/review"),
+        api("GET", "/api/radar"),
+      ]);
+      return asResult({
+        delegatedTodo: tasksRes.tasks.filter((t) => !claimedByOther(t)),
+        openQuestions: questionsRes.questions,
+        unreviewedCount: reviewRes.tasks.length,
+        stale: radarRes.stale,
+        guide:
+          "1) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 2) 迷ったら ask_human 3) 完了は complete_task(report必須)",
+      });
     } catch (err) {
       return asError(err);
     }
@@ -181,12 +287,13 @@ server.registerTool(
   "next_ai_tasks",
   {
     description:
-      "AI に委任済みで未着手のタスク一覧(autopilot 用)。着手時は update_task で doing に、完了時は complete_task + add_comment で報告する",
+      "AI に委任済みで未着手のタスク一覧(autopilot 用)。他セッションが作業占有中(claim)のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
     inputSchema: {},
   },
   async () => {
     try {
-      return asResult(await api("GET", "/api/tasks?assignee_type=ai&status=todo"));
+      const res = await api("GET", "/api/tasks?assignee_type=ai&status=todo");
+      return asResult({ tasks: res.tasks.filter((t) => !claimedByOther(t)) });
     } catch (err) {
       return asError(err);
     }

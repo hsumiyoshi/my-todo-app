@@ -3,7 +3,9 @@ import { and, asc, desc, eq, inArray, isNotNull, like, notInArray, or, sql } fro
 import { getDb } from "./db";
 import {
   activityLog,
+  notificationLog,
   OPEN_STATUSES,
+  questions,
   TASK_STATUSES,
   tasks,
   type TaskRow,
@@ -141,7 +143,16 @@ export function listReminders(): Reminders {
   return { dueSoon, upcoming };
 }
 
-export type ViewName = "today" | "inbox" | "due" | "timeline";
+export type ViewName = "today" | "inbox" | "due" | "timeline" | "horizon";
+
+/** YYYY-MM-DD形式かつ実在する日付のみ受け付ける(2026-13-99の混入防止) */
+function assertDateField(value: string | undefined, field: string): void {
+  if (!value) return;
+  const valid =
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    new Date(`${value}T00:00:00`).toLocaleDateString("sv-SE") === value;
+  if (!valid) throw new ValidationError(`invalid ${field}: ${value} (YYYY-MM-DD)`);
+}
 
 export interface TaskFilters {
   view?: ViewName;
@@ -175,6 +186,9 @@ export function listTasks(filters: TaskFilters): Task[] {
     );
   } else if (filters.view === "inbox") {
     conditions.push(eq(tasks.status, "inbox"));
+  } else if (filters.view === "horizon") {
+    // ホーム画面と同じ母集合: 未完了すべて(クライアント/AI側で期限軸にグルーピングする)
+    conditions.push(notInArray(tasks.status, ["done", "archived"]));
   } else if (filters.view === "timeline") {
     // 対象日にタイムブロック配置済みのタスク + 配置候補。
     // 配置済みはステータスを問わない(done/archived も取り消し線付きで枠に出す)。
@@ -333,6 +347,8 @@ export function createTask(input: TaskInput, actor: Actor): Task {
   if (!input.title?.trim()) throw new ValidationError("title is required");
   const status = input.status ?? "inbox";
   assertStatus(status);
+  assertDateField(input.dueDate, "dueDate");
+  assertDateField(input.scheduledDate, "scheduledDate");
   if (input.assigneeType && !["human", "ai"].includes(input.assigneeType)) {
     throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
   }
@@ -388,12 +404,15 @@ export function getTask(id: string): Task | null {
   return row ? toApi(row) : null;
 }
 
-export function getTaskActivity(id: string) {
+export function getTaskActivity(id: string, limit = 200) {
+  // 巨大タスク(コメント数千件)で詳細画面のペイロード・レンダが破綻しないよう上限を設ける。
+  // 全量はexportで取得できる
   return getDb()
     .select()
     .from(activityLog)
     .where(eq(activityLog.taskId, id))
-    .orderBy(desc(activityLog.createdAt))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(limit)
     .all();
 }
 
@@ -428,8 +447,14 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     assign("title", patch.title.trim());
   }
   if (patch.description !== undefined) assign("description", patch.description || null);
-  if (patch.dueDate !== undefined) assign("dueDate", patch.dueDate || null);
-  if (patch.scheduledDate !== undefined) assign("scheduledDate", patch.scheduledDate || null);
+  if (patch.dueDate !== undefined) {
+    assertDateField(patch.dueDate || undefined, "dueDate");
+    assign("dueDate", patch.dueDate || null);
+  }
+  if (patch.scheduledDate !== undefined) {
+    assertDateField(patch.scheduledDate || undefined, "scheduledDate");
+    assign("scheduledDate", patch.scheduledDate || null);
+  }
   if (patch.timeBlockStart !== undefined) assign("timeBlockStart", patch.timeBlockStart || null);
   if (patch.timeBlockEnd !== undefined) assign("timeBlockEnd", patch.timeBlockEnd || null);
   if (patch.estimateMin !== undefined) assign("estimateMin", patch.estimateMin ?? null);
@@ -619,6 +644,10 @@ export function reviewTask(
   reason: string | undefined,
   actor: Actor
 ): Task | null {
+  // 検収は「人間による」承認がこのアプリの背骨。AIの自己検収を許さない
+  if (actor !== "human") {
+    throw new ValidationError("検収は人間のみが行えます(AIセッションからは実行できません)");
+  }
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
@@ -767,6 +796,9 @@ export function exportAll() {
     exportedAt: nowIso(),
     tasks: db.select().from(tasks).all().map(toApi),
     activity: db.select().from(activityLog).all(),
+    // バックアップとして完全にする: 質問(判断記録)と通知台帳(復元後の再送防止)
+    questions: db.select().from(questions).all(),
+    notificationLog: db.select().from(notificationLog).all(),
   };
 }
 

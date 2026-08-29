@@ -88,10 +88,13 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     d.setDate(d.getDate() + 1);
     const tomorrow = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-    const overdue = tasksDueOn("<", today);
-    const dueToday = tasksDueOn("=", today);
-    const dueTomorrow = tasksDueOn("=", tomorrow);
     const surfaced = promotedToday(today);
+    // AI停滞は専用行で通知するので、期限系の行からは除外して二重に騒がない
+    const aiStale = staleTasks().filter((s) => s.kind === "ai_unstarted" || s.kind === "claim_expired");
+    const aiStaleIds = new Set(aiStale.map((s) => s.task.id));
+    const overdue = tasksDueOn("<", today).filter((t) => !aiStaleIds.has(t.id));
+    const dueToday = tasksDueOn("=", today).filter((t) => !aiStaleIds.has(t.id));
+    const dueTomorrow = tasksDueOn("=", tomorrow).filter((t) => !aiStaleIds.has(t.id));
     const lines: string[] = [];
     if (overdue.length) lines.push(`⚠ 期限超過 ${overdue.length}件: ${titles(overdue)}`);
     if (dueToday.length) lines.push(`今日期限 ${dueToday.length}件: ${titles(dueToday)}`);
@@ -100,10 +103,15 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
 
     // 人間の判断・検収がボトルネックにならないよう、待たせている物を毎朝突きつける
     const openQuestions = listOpenQuestions();
-    if (openQuestions.length) lines.push(`❓ 未回答の質問 ${openQuestions.length}件`);
+    if (openQuestions.length) {
+      const sample = openQuestions
+        .slice(0, 2)
+        .map((q) => `#${q.taskSeq} ${q.text.slice(0, 30)}`)
+        .join(" / ");
+      lines.push(`❓ 未回答の質問 ${openQuestions.length}件: ${sample}`);
+    }
     const unreviewed = listUnreviewed();
-    if (unreviewed.length) lines.push(`🔍 検収待ち ${unreviewed.length}件`);
-    const aiStale = staleTasks().filter((s) => s.kind === "ai_unstarted" || s.kind === "claim_expired");
+    if (unreviewed.length) lines.push(`🔍 検収待ち ${unreviewed.length}件: ${titles(unreviewed, 2)}`);
     if (aiStale.length)
       lines.push(`🤖 AI委任で止まっている ${aiStale.length}件: ${titles(aiStale.map((s) => s.task))}`);
 

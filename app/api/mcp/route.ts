@@ -75,9 +75,9 @@ const handler = createMcpHandler(
       "list_tasks",
       {
         description:
-          "タスクを一覧・検索する。view: today(今日やる+期限切れ) / inbox(未整理) / due(期限順) / timeline(指定日のタイムブロック+候補)",
+          "タスクを一覧・検索する。view: horizon(人間のホーム画面と同じ母集合=未完了すべて。期限軸で見るならこれ) / today(予定日・期限が今日以前) / inbox(未整理) / due(期限順) / timeline(指定日のタイムブロック+候補)",
         inputSchema: {
-          view: z.enum(["today", "inbox", "due", "timeline"]).optional(),
+          view: z.enum(["today", "inbox", "due", "timeline", "horizon"]).optional(),
           date: z.string().optional().describe("view=timeline の対象日 YYYY-MM-DD"),
           status: z.string().optional().describe("カンマ区切り可(例: todo,doing)"),
           tag: z.string().optional(),
@@ -207,8 +207,12 @@ const handler = createMcpHandler(
           if (!task) return fail(new Error("not found"));
           if (report?.trim()) {
             addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
+            return ok({ task, note: "人間の検収待ちになりました" });
           }
-          return ok({ task, note: "人間の検収待ちになりました" });
+          return ok({
+            task,
+            note: "人間の検収待ちになりました。⚠ reportがありません — 検収者は受け入れ条件と報告を見比べて判断するため、add_commentで完了報告を必ず残してください",
+          });
         } catch (err) {
           return fail(err);
         }
@@ -365,7 +369,8 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_stats",
       {
-        description: "統計(完了数推移・インボックス滞留・AI処理比率など)を取得する",
+        description:
+          "統計を取得する: 完了数推移・AI処理比率・検収待ち/検収通過率・未回答質問数と応答時間・インボックス滞留など",
         inputSchema: {},
       },
       async () => ok(computeStats())

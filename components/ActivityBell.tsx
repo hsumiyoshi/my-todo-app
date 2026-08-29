@@ -25,6 +25,8 @@ const ACTION_LABELS: Record<string, string> = {
   status_change: "ステータス変更",
   delete: "削除",
   comment: "コメント",
+  review: "検収",
+  claim: "着手宣言",
 };
 
 function describe(item: FeedItem): string {
@@ -37,6 +39,11 @@ function describe(item: FeedItem): string {
       }`;
     }
     if (item.action === "update") return Object.keys(detail).join(", ");
+    if (item.action === "review") {
+      if (detail.result === "approve") return "承認";
+      if (detail.result === "reject")
+        return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
+    }
   } catch {
     // detailの破損は無視
   }

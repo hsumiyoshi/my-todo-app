@@ -110,7 +110,11 @@ export default function HorizonView() {
     later: [],
     none: [],
   };
+  // レーダーに載せたタスクはグループ側から除外(同じタスクが同一画面で二重に騒がない)
+  const radar = stale.slice(0, 3);
+  const radarIds = new Set(radar.map((s) => s.task.id));
   for (const t of tasks ?? []) {
+    if (radarIds.has(t.id)) continue;
     // Backlogで日付が未来のタスク(浮上待ち)はホライズンには出さない
     const snoozeDate = t.scheduledDate ?? t.dueDate;
     if (t.status === "backlog" && snoozeDate && snoozeDate > today) continue;
@@ -128,8 +132,6 @@ export default function HorizonView() {
         (a.priority ?? 9) - (b.priority ?? 9)
     );
   }
-
-  const radar = stale.slice(0, 3);
 
   return (
     <>
