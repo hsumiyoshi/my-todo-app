@@ -10,6 +10,12 @@ export interface QuickParsed {
   scheduledDate?: string;
   project?: string;
   status?: string;
+  /** `@ai` でAI委任 */
+  assigneeType?: string;
+  /** `p0`〜`p3` */
+  priority?: number;
+  /** ` ac:` 以降は受け入れ条件(行末まで) */
+  acceptance?: string;
 }
 
 const QUICK_STATUSES = [
@@ -39,6 +45,16 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   let scheduledDate: string | undefined;
   let project: string | undefined;
   let status: string | undefined;
+  let assigneeType: string | undefined;
+  let priority: number | undefined;
+  let acceptance: string | undefined;
+
+  // ` ac:` 以降はスペースを含む受け入れ条件として丸ごと取り出す
+  const acSplit = input.split(/\sac:/);
+  if (acSplit.length > 1) {
+    acceptance = acSplit.slice(1).join(" ac:").trim();
+    input = acSplit[0];
+  }
 
   const rest = input
     .split(/\s+/)
@@ -73,10 +89,29 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
         status = st[1];
         return false;
       }
+      if (word === "@ai") {
+        assigneeType = "ai";
+        return false;
+      }
+      const prio = word.match(/^[pP]([0-3])$/);
+      if (prio) {
+        priority = Number(prio[1]);
+        return false;
+      }
       return true;
     })
     .join(" ")
     .trim();
 
-  return { title: rest, tags, dueDate, scheduledDate, project, status };
+  return {
+    title: rest,
+    tags,
+    dueDate,
+    scheduledDate,
+    project,
+    status,
+    assigneeType,
+    priority,
+    acceptance,
+  };
 }

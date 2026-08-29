@@ -62,6 +62,19 @@ CREATE TABLE IF NOT EXISTS notification_log (
 );
 CREATE INDEX IF NOT EXISTS idx_notification_sent ON notification_log(kind, sent_on);
 
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  asked_by TEXT NOT NULL,
+  text TEXT NOT NULL,
+  options TEXT,
+  answer TEXT,
+  answered_by TEXT,
+  answered_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_questions_task ON questions(task_id);
+
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';
 UPDATE tasks SET status = 'doing'   WHERE status = 'in_progress';
@@ -85,6 +98,29 @@ function createDb(): DB {
     sqlite.exec("ALTER TABLE tasks ADD COLUMN seq INTEGER");
   }
   sqlite.exec("UPDATE tasks SET seq = rowid WHERE seq IS NULL");
+
+  // 検収キュー・claim用の列(v32)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at"]) {
+    if (!columns.some((c) => c.name === col)) {
+      sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
+    }
+  }
+  // 既存の完了済みタスクのcompleted_byを履歴(status_change→done)から復元
+  sqlite.exec(`
+    UPDATE tasks SET completed_by = (
+      SELECT actor FROM activity_log
+      WHERE activity_log.task_id = tasks.id
+        AND action = 'status_change'
+        AND detail LIKE '%"to":"done"%'
+      ORDER BY created_at DESC, id DESC LIMIT 1
+    )
+    WHERE status = 'done' AND completed_by IS NULL
+  `);
+  // 過去のAI完了分は既検収扱いにする(導入時に検収キューが過去分で溢れないように)
+  sqlite.exec(`
+    UPDATE tasks SET reviewed_at = COALESCE(reviewed_at, completed_at), reviewed_by = COALESCE(reviewed_by, 'migration')
+    WHERE status = 'done' AND completed_by LIKE 'ai:%' AND reviewed_at IS NULL
+  `);
 
   return drizzle(sqlite, { schema });
 }

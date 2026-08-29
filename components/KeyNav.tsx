@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
  * g→w: 判断待ち, g→e: 他者待ち, g→o: Done, g→a: Archived, g→s: 統計
  */
 const TARGETS: Record<string, string> = {
+  h: "/",
   i: "/inbox",
   b: "/backlog",
   t: "/todo",
@@ -18,6 +19,7 @@ const TARGETS: Record<string, string> = {
   o: "/done",
   a: "/archived",
   s: "/stats",
+  r: "/review",
 };
 
 const CHORD_TIMEOUT_MS = 900;

@@ -10,6 +10,7 @@ import {
   type TaskStatus,
 } from "./schema";
 import type { Actor } from "./auth";
+import { dispatchAiTask } from "./dispatch";
 
 /** サーバーのローカルタイムゾーンでの今日 (YYYY-MM-DD) */
 export function todayStr(): string {
@@ -72,7 +73,11 @@ export function promoteScheduled(): Task[] {
       reason: "scheduled_date_reached",
     });
   }
-  return targets.map((row) => toApi({ ...row, status: "todo" }));
+  const promoted = targets.map((row) => toApi({ ...row, status: "todo" }));
+  for (const t of promoted) {
+    if (t.assigneeType === "ai") void dispatchAiTask(t);
+  }
+  return promoted;
 }
 
 let lastPromotionCheck = 0;
@@ -360,10 +365,19 @@ export function createTask(input: TaskInput, actor: Actor): Task {
     createdAt: now,
     updatedAt: now,
     completedAt: status === "done" ? now : null,
+    completedBy: status === "done" ? actor : null,
+    reviewedAt: null,
+    reviewedBy: null,
+    claimedBy: null,
+    claimedAt: null,
   };
   db.insert(tasks).values(row).run();
   logActivity(row.id, actor, "create", { title: row.title });
-  return toApi(row);
+  const api = toApi(row);
+  if (api.assigneeType === "ai" && api.status === "todo") {
+    void dispatchAiTask(api);
+  }
+  return api;
 }
 
 export function getTask(id: string): Task | null {
@@ -426,8 +440,15 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     assign("status", patch.status);
     if (patch.status === "done") {
       changes["completedAt"] = nowIso();
+      changes["completedBy"] = actor;
+      // 完了で作業占有は解除
+      changes["claimedBy"] = null;
+      changes["claimedAt"] = null;
     } else if (existing.status === "done") {
       changes["completedAt"] = null;
+      changes["completedBy"] = null;
+      changes["reviewedAt"] = null;
+      changes["reviewedBy"] = null;
     }
   }
 
@@ -452,7 +473,17 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   }
 
   const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-  return updated ? toApi(updated) : null;
+  const result = updated ? toApi(updated) : null;
+  // AI委任タスクが着手可能(todo)になったらディスパッチ(webhook/プッシュ)を試みる
+  if (
+    result &&
+    result.assigneeType === "ai" &&
+    result.status === "todo" &&
+    (existing.status !== "todo" || existing.assigneeType !== "ai")
+  ) {
+    void dispatchAiTask(result);
+  }
+  return result;
 }
 
 /**
@@ -541,6 +572,163 @@ export function countsByStatus(assigneeType?: string): Record<string, number> {
   for (const status of TASK_STATUSES) counts[status] = 0;
   for (const row of rows) counts[row.status] = row.count;
   return counts;
+}
+
+/* ===== 検収キュー: AIが完了にしたタスクの人間による承認/差し戻し ===== */
+
+/** AIが完了にして、まだ人間が検収していないタスク(新しい順) */
+export function listUnreviewed(): Task[] {
+  return getDb()
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.status, "done"),
+        like(tasks.completedBy, "ai:%"),
+        sql`${tasks.reviewedAt} IS NULL`
+      )
+    )
+    .orderBy(desc(tasks.completedAt))
+    .all()
+    .map(toApi);
+}
+
+/** 検収: approve=承認(記録のみ) / reject=差し戻し(todoへ戻し理由をコメント) */
+export function reviewTask(
+  id: string,
+  action: "approve" | "reject",
+  reason: string | undefined,
+  actor: Actor
+): Task | null {
+  const db = getDb();
+  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!existing) return null;
+  if (action === "approve") {
+    db.update(tasks)
+      .set({ reviewedAt: nowIso(), reviewedBy: actor })
+      .where(eq(tasks.id, id))
+      .run();
+    logActivity(id, actor, "review", { result: "approve" });
+    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+    return updated ? toApi(updated) : null;
+  }
+  // 差し戻し: 理由をコメントに残してtodoへ(completedBy等はupdateTaskがクリアする)
+  logActivity(id, actor, "comment", {
+    text: `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`,
+  });
+  logActivity(id, actor, "review", { result: "reject", reason: reason ?? null });
+  return updateTask(id, { status: "todo" }, actor);
+}
+
+/* ===== claim: AIセッションの作業占有(二重着手防止) ===== */
+
+export const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
+
+function claimActive(row: TaskRow): boolean {
+  return (
+    !!row.claimedBy &&
+    !!row.claimedAt &&
+    Date.now() - new Date(row.claimedAt).getTime() < CLAIM_TTL_MS
+  );
+}
+
+export function claimTask(
+  id: string,
+  actor: Actor
+): { ok: boolean; task?: Task; heldBy?: string } {
+  const db = getDb();
+  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!existing) return { ok: false };
+  if (claimActive(existing) && existing.claimedBy !== actor) {
+    return { ok: false, heldBy: existing.claimedBy!, task: toApi(existing) };
+  }
+  db.update(tasks)
+    .set({ claimedBy: actor, claimedAt: nowIso() })
+    .where(eq(tasks.id, id))
+    .run();
+  logActivity(id, actor, "claim", null);
+  const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  return { ok: true, task: updated ? toApi(updated) : undefined };
+}
+
+/* ===== 停滞レーダー ===== */
+
+export interface StaleItem {
+  kind: "ai_unstarted" | "waiting_stale" | "claim_expired" | "backlog_stale";
+  task: Task;
+}
+
+export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
+  ai_unstarted: "AI委任が24時間未着手",
+  claim_expired: "セッションが着手したまま失効",
+  waiting_stale: "待ちのまま5日以上",
+  backlog_stale: "Backlogで14日以上放置",
+};
+
+export function staleTasks(): StaleItem[] {
+  const db = getDb();
+  const now = Date.now();
+  const h24 = new Date(now - 24 * 3600_000).toISOString();
+  const d5 = new Date(now - 5 * 24 * 3600_000).toISOString();
+  const d14 = new Date(now - 14 * 24 * 3600_000).toISOString();
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(notInArray(tasks.status, ["done", "archived"]))
+    .all();
+  const items: StaleItem[] = [];
+  const seen = new Set<string>();
+  const push = (kind: StaleItem["kind"], row: TaskRow) => {
+    if (seen.has(row.id)) return;
+    seen.add(row.id);
+    items.push({ kind, task: toApi(row) });
+  };
+  for (const row of rows) {
+    if (
+      row.claimedAt &&
+      row.claimedAt < h24 &&
+      ["todo", "doing"].includes(row.status)
+    ) {
+      push("claim_expired", row);
+    } else if (
+      row.assigneeType === "ai" &&
+      row.status === "todo" &&
+      row.updatedAt < h24 &&
+      !claimActive(row)
+    ) {
+      push("ai_unstarted", row);
+    } else if (["waiting", "waiting_ext"].includes(row.status) && row.updatedAt < d5) {
+      push("waiting_stale", row);
+    } else if (
+      row.status === "backlog" &&
+      row.updatedAt < d14 &&
+      !row.scheduledDate &&
+      !row.dueDate
+    ) {
+      push("backlog_stale", row);
+    }
+  }
+  return items;
+}
+
+/* ===== タグ集計(サイドバーのピン留め用) ===== */
+
+export function topTags(limit = 8): { tag: string; count: number }[] {
+  const rows = getDb()
+    .select({ tags: tasks.tags })
+    .from(tasks)
+    .where(notInArray(tasks.status, ["done", "archived"]))
+    .all();
+  const counter = new Map<string, number>();
+  for (const row of rows) {
+    for (const tag of parseJsonArray(row.tags)) {
+      counter.set(tag, (counter.get(tag) ?? 0) + 1);
+    }
+  }
+  return [...counter.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([tag, count]) => ({ tag, count }));
 }
 
 export function exportAll() {

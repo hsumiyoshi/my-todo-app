@@ -161,72 +161,6 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
   );
 }
 
-function EstimateScatter({ scatter }: { scatter: Stats["scatter"] }) {
-  const [tip, setTip] = useState<Tip | null>(null);
-  if (scatter.length === 0) {
-    return <p className="hint">見積りと実績の両方が入力された完了タスクがまだありません</p>;
-  }
-  const width = 320;
-  const height = 240;
-  const pad = { left: 40, right: 12, top: 10, bottom: 30 };
-  const plotW = width - pad.left - pad.right;
-  const plotH = height - pad.top - pad.bottom;
-  const maxVal = niceMax(Math.max(...scatter.flatMap((p) => [p.estimateMin, p.actualMin])));
-  const xOf = (v: number) => pad.left + (v / maxVal) * plotW;
-  const yOf = (v: number) => pad.top + plotH * (1 - v / maxVal);
-  const ticks = [0, maxVal / 2, maxVal];
-
-  return (
-    <div className="chart-wrap">
-      <svg width={width} height={height} role="img" aria-label="見積り対実績">
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={pad.left} x2={width - pad.right} y1={yOf(t)} y2={yOf(t)} className={t === 0 ? "viz-baseline" : "viz-grid"} />
-            <line x1={xOf(t)} x2={xOf(t)} y1={pad.top} y2={pad.top + plotH} className={t === 0 ? "viz-baseline" : "viz-grid"} />
-            <text x={pad.left - 6} y={yOf(t) + 4} textAnchor="end" className="viz-tick">{t}</text>
-            <text x={xOf(t)} y={height - 14} textAnchor="middle" className="viz-tick">{t}</text>
-          </g>
-        ))}
-        {/* 基準線: 実績 = 見積り */}
-        <line x1={xOf(0)} y1={yOf(0)} x2={xOf(maxVal)} y2={yOf(maxVal)} className="viz-refline" />
-        {scatter.map((p) => (
-          <circle
-            key={p.id}
-            cx={xOf(p.estimateMin)}
-            cy={yOf(p.actualMin)}
-            r={5}
-            className="viz-dot"
-            onMouseMove={(e) => {
-              const host = (e.currentTarget.ownerSVGElement?.parentElement as HTMLElement)
-                ?.getBoundingClientRect();
-              if (!host) return;
-              setTip({
-                x: e.clientX - host.left + 12,
-                y: e.clientY - host.top - 10,
-                lines: [p.title, `見積 ${p.estimateMin}分 / 実績 ${p.actualMin}分`],
-              });
-            }}
-            onMouseLeave={() => setTip(null)}
-          />
-        ))}
-        <text x={width / 2} y={height - 2} textAnchor="middle" className="viz-tick">
-          見積り(分)
-        </text>
-        <text x={10} y={height / 2} textAnchor="middle" className="viz-tick" transform={`rotate(-90 10 ${height / 2})`}>
-          実績(分)
-        </text>
-      </svg>
-      {tip && (
-        <div className="viz-tooltip" style={{ left: tip.x, top: tip.y }}>
-          {tip.lines.map((line) => (
-            <div key={line}>{line}</div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function HBarList({ rows }: { rows: { label: string; count: number }[] }) {
   if (rows.length === 0) return <p className="hint">データがまだありません</p>;
   const max = Math.max(...rows.map((r) => r.count));
@@ -303,13 +237,11 @@ export default function StatsDashboard() {
 
       <div className="chart-grid">
         <section className="chart-card">
-          <h2>見積り vs 実績</h2>
-          <EstimateScatter scatter={stats.scatter} />
-        </section>
-        <section className="chart-card">
           <h2>タグ別完了(30日)</h2>
           <HBarList rows={stats.tags.map((t) => ({ label: `#${t.tag}`, count: t.count }))} />
-          <h2 style={{ marginTop: 20 }}>オープンタスクの内訳</h2>
+        </section>
+        <section className="chart-card">
+          <h2>オープンタスクの内訳</h2>
           <HBarList
             rows={stats.statuses
               .filter((s) => s.count > 0)

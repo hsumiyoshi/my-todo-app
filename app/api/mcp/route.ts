@@ -14,17 +14,23 @@ import { authenticateApi, type Actor } from "@/lib/auth";
 import { computeStats } from "@/lib/stats";
 import {
   addComment,
+  claimTask,
   createTask,
   deleteTask,
   getTask,
   getTaskActivity,
   listTasks,
+  listUnreviewed,
+  staleTasks,
+  STALE_KIND_LABELS,
   todayStr,
   updateTask,
   type TaskFilters,
   type TaskInput,
   type ViewName,
 } from "@/lib/tasks";
+import { buildBriefing } from "@/lib/briefing";
+import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
 
 const actorStore = new AsyncLocalStorage<Actor>();
@@ -123,6 +129,10 @@ const handler = createMcpHandler(
                   dueDate: parsed.dueDate,
                   scheduledDate: parsed.scheduledDate,
                   project: parsed.project,
+                  status: parsed.status ?? (parsed.assigneeType === "ai" ? "todo" : undefined),
+                  assigneeType: parsed.assigneeType,
+                  priority: parsed.priority,
+                  acceptance: parsed.acceptance,
                 },
                 currentActor()
               ),
@@ -144,7 +154,7 @@ const handler = createMcpHandler(
       async ({ id }) => {
         const task = getTask(id);
         if (!task) return fail(new Error("not found"));
-        return ok({ task, activity: getTaskActivity(id) });
+        return ok({ task, questions: questionsForTask(id), activity: getTaskActivity(id) });
       }
     );
 
@@ -168,19 +178,117 @@ const handler = createMcpHandler(
     server.registerTool(
       "complete_task",
       {
-        description: "タスクを完了にする。actualMin で実績時間(分)も記録できる",
-        inputSchema: { id: z.string(), actualMin: z.number().int().optional() },
+        description:
+          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間の検収の材料になる)。AIによる完了は人間の検収待ちになる",
+        inputSchema: {
+          id: z.string(),
+          report: z
+            .string()
+            .optional()
+            .describe("完了報告: 何をした・受け入れ条件を満たした根拠(Markdown可)"),
+          actualMin: z.number().int().optional(),
+        },
       },
-      async ({ id, actualMin }) => {
+      async ({ id, report, actualMin }) => {
         try {
+          if (report?.trim()) {
+            addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
+          }
           const patch: Partial<TaskInput> = { status: "done" };
           if (actualMin !== undefined) patch.actualMin = actualMin;
           const task = updateTask(id, patch, currentActor());
           if (!task) return fail(new Error("not found"));
-          return ok({ task });
+          return ok({ task, note: "人間の検収待ちになりました" });
         } catch (err) {
           return fail(err);
         }
+      }
+    );
+
+    server.registerTool(
+      "ask_human",
+      {
+        description:
+          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に即時プッシュ通知される。回答が付くとタスクは自動でTodoに戻り、次のセッションが get_briefing で回答を見て再開できる。コメントに質問を埋めるより必ずこちらを使うこと",
+        inputSchema: {
+          task_id: z.string(),
+          question: z.string().describe("判断してほしい内容(具体的に)"),
+          options: z
+            .array(z.string())
+            .optional()
+            .describe("選択肢(あれば)。人間は1キーで回答できる"),
+        },
+      },
+      async ({ task_id, question, options }) => {
+        try {
+          return ok({ question: askQuestion(task_id, question, options, currentActor()) });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "claim_task",
+      {
+        description:
+          "タスクの着手を宣言する(作業占有)。他のセッションとの二重着手を防ぐ。占有は24時間で自動失効する。着手前に必ず呼ぶこと",
+        inputSchema: { task_id: z.string() },
+      },
+      async ({ task_id }) => {
+        try {
+          const result = claimTask(task_id, currentActor());
+          if (!result.ok && result.heldBy) {
+            return ok({
+              claimed: false,
+              heldBy: result.heldBy,
+              note: "別のセッションが作業中です。このタスクには着手しないでください",
+            });
+          }
+          if (!result.ok) return fail(new Error("not found"));
+          return ok({ claimed: true, task: result.task });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "get_briefing",
+      {
+        description:
+          "タスク1件の完全な作業指示書(Markdown)を取得する。説明・受け入れ条件・関連資料・過去の質問と回答・直近コメント・関連タスクが揃っているので、着手前に必ず読むこと",
+        inputSchema: { task_id: z.string() },
+      },
+      async ({ task_id }) => {
+        const briefing = buildBriefing(task_id);
+        if (!briefing) return fail(new Error("not found"));
+        return ok({ markdown: briefing.markdown });
+      }
+    );
+
+    server.registerTool(
+      "start_session",
+      {
+        description:
+          "セッション開始時に必ず最初に呼ぶ状況同期ツール。AI委任の未着手タスク、回答が付いて再開可能になったタスク、未回答の質問、停滞、検収待ち件数を1コールで返す。この結果に従って作業を選ぶこと",
+        inputSchema: {},
+      },
+      async () => {
+        const delegated = listTasks({ assigneeType: "ai", statuses: ["todo"] });
+        const stale = staleTasks().map((s) => ({
+          kind: s.kind,
+          label: STALE_KIND_LABELS[s.kind],
+          task: { id: s.task.id, seq: s.task.seq, title: s.task.title, status: s.task.status },
+        }));
+        return ok({
+          delegatedTodo: delegated,
+          openQuestions: listOpenQuestions(),
+          unreviewedCount: listUnreviewed().length,
+          stale,
+          guide:
+            "1) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 2) 迷ったら ask_human 3) 完了は complete_task(report必須)",
+        });
       }
     );
 
@@ -216,10 +324,22 @@ const handler = createMcpHandler(
       "next_ai_tasks",
       {
         description:
-          "AIに委任済みで未着手のタスク一覧(autopilot用)。着手時は update_task で doing に、完了時は complete_task + add_comment で報告する",
+          "AIに委任済みで未着手のタスク一覧(autopilot用)。他セッションが作業占有中(claim)のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
         inputSchema: {},
       },
-      async () => ok({ tasks: listTasks({ assigneeType: "ai", statuses: ["todo"] }) })
+      async () => {
+        const me = currentActor();
+        const tasks = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
+          (t) =>
+            !(
+              t.claimedBy &&
+              t.claimedBy !== me &&
+              t.claimedAt &&
+              Date.now() - new Date(t.claimedAt).getTime() < 24 * 3600_000
+            )
+        );
+        return ok({ tasks });
+      }
     );
 
     server.registerTool(

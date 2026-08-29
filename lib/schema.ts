@@ -26,6 +26,14 @@ export const tasks = sqliteTable("tasks", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
   completedAt: text("completed_at"),
+  /** 完了操作を行ったactor(検収キューでAI完了を抽出するため) */
+  completedBy: text("completed_by"),
+  /** 検収(人間によるAI完了の承認)の記録 */
+  reviewedAt: text("reviewed_at"),
+  reviewedBy: text("reviewed_by"),
+  /** AIセッションの作業占有(二重着手防止)。24hで自動失効 */
+  claimedBy: text("claimed_by"),
+  claimedAt: text("claimed_at"),
 });
 
 export const activityLog = sqliteTable("activity_log", {
@@ -34,6 +42,20 @@ export const activityLog = sqliteTable("activity_log", {
   actor: text("actor").notNull(),
   action: text("action").notNull(),
   detail: text("detail"),
+  createdAt: text("created_at").notNull(),
+});
+
+/** AIから人間への構造化された質問(判断要求) */
+export const questions = sqliteTable("questions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  taskId: text("task_id").notNull(),
+  askedBy: text("asked_by").notNull(),
+  text: text("text").notNull(),
+  /** 選択肢(JSON配列)。空なら自由記述 */
+  options: text("options"),
+  answer: text("answer"),
+  answeredBy: text("answered_by"),
+  answeredAt: text("answered_at"),
   createdAt: text("created_at").notNull(),
 });
 
@@ -58,6 +80,7 @@ export const notificationLog = sqliteTable("notification_log", {
 export type TaskRow = typeof tasks.$inferSelect;
 export type ActivityRow = typeof activityLog.$inferSelect;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type QuestionRow = typeof questions.$inferSelect;
 
 export const TASK_STATUSES = [
   "inbox",

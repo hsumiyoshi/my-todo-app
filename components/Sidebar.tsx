@@ -19,6 +19,9 @@ export const ASSIGNEE_OPTIONS = [
 export default function Sidebar() {
   const pathname = usePathname();
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [reviewCount, setReviewCount] = useState(0);
+  const [staleCount, setStaleCount] = useState(0);
+  const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
   const [assignee, setAssignee] = useState("all");
 
   const load = async () => {
@@ -32,7 +35,14 @@ export default function Sidebar() {
       }
       const params = filter !== "all" ? `?assignee_type=${filter}` : "";
       const res = await fetch(`/api/counts${params}`);
-      if (res.ok) setCounts((await res.json()).counts);
+      if (res.ok) {
+        const data = await res.json();
+        setCounts(data.counts);
+        setReviewCount(data.review ?? 0);
+        setStaleCount(data.stale ?? 0);
+      }
+      const tagRes = await fetch("/api/tags");
+      if (tagRes.ok) setTags((await tagRes.json()).tags.slice(0, 6));
     } catch {
       // 件数はベストエフォート表示
     }
@@ -72,6 +82,24 @@ export default function Sidebar() {
         <span className="brand-name">my-todo</span>
       </div>
       <nav className="sidebar-nav">
+        <Link href="/" className={`nav-item ${pathname === "/" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
+            <path d="M2 13.5h12" />
+          </svg>
+          <span className="nav-label">ホライズン</span>
+          {staleCount > 0 && <span className="nav-count stale">{staleCount}</span>}
+        </Link>
+        <Link href="/review" className={`nav-item ${pathname === "/review" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="m10.5 10.5 3 3" />
+            <path d="M5.2 7 6.6 8.4 9 5.8" />
+          </svg>
+          <span className="nav-label">検収</span>
+          {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
+        </Link>
+        <div className="nav-sep" />
         {STATUS_ORDER.map((status) => (
           <Link
             key={status}
@@ -85,6 +113,17 @@ export default function Sidebar() {
             )}
           </Link>
         ))}
+        <div className="nav-sep" />
+        <Link
+          href="/weekly"
+          className={`nav-item ${pathname === "/weekly" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="3" width="12" height="11" rx="2" />
+            <path d="M2 6.5h12M5.5 3V1.8M10.5 3V1.8" />
+          </svg>
+          <span className="nav-label">週次レビュー</span>
+        </Link>
         <Link
           href="/stats"
           className={`nav-item stats-link ${pathname === "/stats" ? "active" : ""}`}
@@ -94,6 +133,23 @@ export default function Sidebar() {
           </svg>
           <span className="nav-label">統計</span>
         </Link>
+        {tags.length > 0 && (
+          <>
+            <div className="nav-sep" />
+            <div className="nav-section-label">タグ</div>
+            {tags.map(({ tag, count }) => (
+              <Link
+                key={tag}
+                href={`/tags/${encodeURIComponent(tag)}`}
+                className={`nav-item nav-tag ${pathname === `/tags/${encodeURIComponent(tag)}` ? "active" : ""}`}
+              >
+                <span className="nav-tag-hash">#</span>
+                <span className="nav-label">{tag}</span>
+                <span className="nav-count">{count}</span>
+              </Link>
+            ))}
+          </>
+        )}
       </nav>
       <div className="assignee-filter">
         <span className="assignee-label">担当</span>

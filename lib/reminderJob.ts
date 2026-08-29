@@ -1,7 +1,8 @@
 import { and, asc, eq, gte, inArray, isNull, like, notInArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, notificationLog, tasks } from "./schema";
-import { promoteScheduled, todayStr, toApi, type Task } from "./tasks";
+import { listUnreviewed, promoteScheduled, staleTasks, todayStr, toApi, type Task } from "./tasks";
+import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
@@ -97,11 +98,23 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     if (dueTomorrow.length) lines.push(`明日期限 ${dueTomorrow.length}件: ${titles(dueTomorrow)}`);
     if (surfaced.length) lines.push(`⏫ 予定日到来でTodoへ ${surfaced.length}件: ${titles(surfaced)}`);
 
+    // 人間の判断・検収がボトルネックにならないよう、待たせている物を毎朝突きつける
+    const openQuestions = listOpenQuestions();
+    if (openQuestions.length) lines.push(`❓ 未回答の質問 ${openQuestions.length}件`);
+    const unreviewed = listUnreviewed();
+    if (unreviewed.length) lines.push(`🔍 検収待ち ${unreviewed.length}件`);
+    const aiStale = staleTasks().filter((s) => s.kind === "ai_unstarted" || s.kind === "claim_expired");
+    if (aiStale.length)
+      lines.push(`🤖 AI委任で止まっている ${aiStale.length}件: ${titles(aiStale.map((s) => s.task))}`);
+
+    const isMonday = new Date(`${today}T00:00:00`).getDay() === 1;
+    if (isMonday) lines.push("📋 月曜: 週次レビューで棚卸しを");
+
     if (lines.length > 0) {
       pushDelivered = await sendPushToAll({
         title: "今日のリマインド",
         body: lines.join("\n"),
-        url: "/todo",
+        url: isMonday ? "/weekly" : "/",
         tag: "daily-digest",
       });
       digestSent = true;

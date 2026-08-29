@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import StatusIcon from "./StatusIcon";
+import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
+
+interface NavItem {
+  kind: "nav";
+  label: string;
+  path: string;
+  status?: string;
+}
+
+interface TaskItem {
+  kind: "task";
+  task: ApiTask;
+}
+
+type Item = NavItem | TaskItem;
+
+const NAV_ITEMS: NavItem[] = [
+  { kind: "nav", label: "ホライズン", path: "/" },
+  ...STATUS_ORDER.map((s) => ({
+    kind: "nav" as const,
+    label: STATUS_LABELS[s],
+    path: `/${s}`,
+    status: s,
+  })),
+  { kind: "nav", label: "検収", path: "/review" },
+  { kind: "nav", label: "週次レビュー", path: "/weekly" },
+  { kind: "nav", label: "統計", path: "/stats" },
+];
+
+/** Cmd/Ctrl+K のコマンドパレット: ビュー移動 + タスク横断検索(タイトル・説明・コメント) */
+export default function CommandPalette() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [taskResults, setTaskResults] = useState<ApiTask[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setOpen((v) => !v);
+        setQuery("");
+        setTaskResults([]);
+        setCursor(0);
+      } else if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (open) setTimeout(() => inputRef.current?.focus(), 30);
+  }, [open]);
+
+  // タスク検索(デバウンス)
+  useEffect(() => {
+    if (!open || !query.trim()) {
+      setTaskResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/tasks?q=${encodeURIComponent(query.trim())}`);
+        if (res.ok) setTaskResults(((await res.json()).tasks as ApiTask[]).slice(0, 8));
+      } catch {
+        // 検索失敗は無視
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [query, open]);
+
+  if (!open) return null;
+
+  const q = query.trim().toLowerCase();
+  const navMatches = q
+    ? NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(q))
+    : NAV_ITEMS;
+  const items: Item[] = [...navMatches, ...taskResults.map((task) => ({ kind: "task" as const, task }))];
+  const active = Math.min(cursor, Math.max(items.length - 1, 0));
+
+  const choose = (item: Item) => {
+    setOpen(false);
+    if (item.kind === "nav") router.push(item.path);
+    else router.push(`/tasks/${item.task.id}`);
+  };
+
+  return (
+    <div className="palette-overlay" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+      <div className="palette">
+        <input
+          ref={inputRef}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setCursor(0);
+          }}
+          placeholder="ビュー名 / #12 / キーワード(コメントも検索)"
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setCursor((c) => Math.min(c + 1, items.length - 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setCursor((c) => Math.max(c - 1, 0));
+            } else if (e.key === "Enter" && items[active]) {
+              e.preventDefault();
+              choose(items[active]);
+            }
+          }}
+        />
+        <div className="palette-list">
+          {items.length === 0 && <div className="empty">該当なし</div>}
+          {items.map((item, i) => (
+            <button
+              key={item.kind === "nav" ? item.path : item.task.id}
+              className={`palette-item ${i === active ? "active" : ""}`}
+              onMouseEnter={() => setCursor(i)}
+              onClick={() => choose(item)}
+            >
+              {item.kind === "nav" ? (
+                <>
+                  {item.status ? (
+                    <StatusIcon status={item.status} size={14} />
+                  ) : (
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4">
+                      <path d="M2.5 8h11M8 2.5v11" strokeLinecap="round" />
+                    </svg>
+                  )}
+                  <span>{item.label}</span>
+                  <span className="palette-kind">ビュー</span>
+                </>
+              ) : (
+                <>
+                  <StatusIcon status={item.task.status} size={14} />
+                  <span className="palette-task-title">
+                    <span className="task-id">#{item.task.seq}</span> {item.task.title}
+                  </span>
+                  <span className="palette-kind">{STATUS_LABELS[item.task.status]}</span>
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+        <div className="palette-foot">
+          <span className="keycap">↑↓</span> 選択 <span className="keycap">Enter</span> 開く{" "}
+          <span className="keycap">Esc</span> 閉じる
+        </div>
+      </div>
+    </div>
+  );
+}

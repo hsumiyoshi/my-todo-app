@@ -16,6 +16,8 @@ interface Props {
   status: string;
   /** 検索クエリ。指定時は全ステータス横断で検索する */
   query?: string;
+  /** タグ絞り込み。指定時は未完了タスクをタグで横断表示する */
+  tag?: string;
 }
 
 function todayLocal(): string {
@@ -33,7 +35,7 @@ function assigneeFilter(): string {
   }
 }
 
-export default function TaskList({ status, query }: Props) {
+export default function TaskList({ status, query, tag }: Props) {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -48,6 +50,9 @@ export default function TaskList({ status, query }: Props) {
     const params = new URLSearchParams();
     if (searching) {
       params.set("q", query!.trim());
+    } else if (tag) {
+      params.set("tag", tag);
+      params.set("status", "inbox,backlog,todo,doing,waiting,waiting_ext");
     } else {
       params.set("status", status);
     }
@@ -60,7 +65,7 @@ export default function TaskList({ status, query }: Props) {
     }
     const data = await res.json();
     setTasks(data.tasks);
-  }, [status, query, searching, router]);
+  }, [status, query, searching, tag, router]);
 
   useEffect(() => {
     load();
@@ -71,7 +76,7 @@ export default function TaskList({ status, query }: Props) {
 
   usePolling(load);
 
-  // キーボード操作: j/k 移動・x 完了・s ステータス巡回・1〜4 優先度・e/Enter 展開・c コピー
+  // キーボード操作: j/k 移動・x 完了・s ステータス巡回・1 優先度フラグ・e/Enter 展開・c コピー
   const tasksRef = useRef<ApiTask[] | null>(null);
   tasksRef.current = tasks;
   const selectedRef = useRef<string | null>(null);
@@ -115,12 +120,10 @@ export default function TaskList({ status, query }: Props) {
         const delta = e.shiftKey ? -1 : 1;
         const next = order[(order.indexOf(current.status) + delta + order.length) % order.length];
         patchTask(current.id, { status: next });
-      } else if (["1", "2", "3", "4"].includes(e.key)) {
+      } else if (e.key === "1") {
         e.preventDefault();
-        // 1=P1, 2=P2, 3=P3, 4=P0(緊急)。同じキーをもう一度で解除
-        const map: Record<string, number> = { "1": 1, "2": 2, "3": 3, "4": 0 };
-        const next = map[e.key];
-        patchTask(current.id, { priority: current.priority === next ? null : next });
+        // 優先度はP1フラグのトグルに簡素化(P0/P2/P3は詳細画面で)
+        patchTask(current.id, { priority: current.priority !== null ? null : 1 });
       } else if (e.key === "e" || e.key === "Enter") {
         e.preventDefault();
         setExpandedId(expandedRef.current === current.id ? null : current.id);

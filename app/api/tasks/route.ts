@@ -50,7 +50,11 @@ export async function POST(req: NextRequest) {
           dueDate: parsed.dueDate,
           scheduledDate: parsed.scheduledDate,
           project: parsed.project,
-          status: parsed.status,
+          // @ai指定はワークオーダーなので、置き場が未指定ならTodo(=着手可能)に直行させる
+          status: parsed.status ?? (parsed.assigneeType === "ai" ? "todo" : undefined),
+          assigneeType: parsed.assigneeType,
+          priority: parsed.priority,
+          acceptance: parsed.acceptance,
         },
         actor
       );

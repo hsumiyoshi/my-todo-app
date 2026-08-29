@@ -18,6 +18,21 @@ export default function MobileNav() {
 
   const current = pathname.slice(1);
   const isStats = current === "stats";
+  const isHorizon = pathname === "/";
+  const isReview = current === "review";
+  const isWeekly = current === "weekly";
+  const [reviewCount, setReviewCount] = useState(0);
+  const fabLabel = isStats
+    ? "統計"
+    : isHorizon
+      ? "ホライズン"
+      : isReview
+        ? "検収"
+        : isWeekly
+          ? "週次"
+          : pathname.startsWith("/tags/")
+            ? `#${decodeURIComponent(pathname.slice(6))}`
+            : STATUS_LABELS[current] ?? current;
 
   const load = async () => {
     try {
@@ -30,7 +45,11 @@ export default function MobileNav() {
       }
       const params = filter !== "all" ? `?assignee_type=${filter}` : "";
       const res = await fetch(`/api/counts${params}`);
-      if (res.ok) setCounts((await res.json()).counts);
+      if (res.ok) {
+        const data = await res.json();
+        setCounts(data.counts);
+        setReviewCount(data.review ?? 0);
+      }
     } catch {
       // 件数はベストエフォート
     }
@@ -68,16 +87,17 @@ export default function MobileNav() {
 
   return (
     <>
-      <button className="status-fab" onClick={() => setOpen(true)} aria-label="ステータスを切り替え">
-        {isStats ? (
-          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <path d="M2.5 13.5v-4M6.5 13.5v-8M10.5 13.5v-5.5M14 13.5V2.5" strokeLinecap="round" />
-          </svg>
-        ) : (
+      <button className="status-fab" onClick={() => setOpen(true)} aria-label="ビューを切り替え">
+        {STATUS_LABELS[current] ? (
           <StatusIcon status={current} size={16} />
+        ) : (
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
+            <path d="M2 13.5h12" />
+          </svg>
         )}
-        <span>{isStats ? "統計" : STATUS_LABELS[current] ?? current}</span>
-        {!isStats && counts[current] !== undefined && counts[current] > 0 && (
+        <span>{fabLabel}</span>
+        {STATUS_LABELS[current] && counts[current] !== undefined && counts[current] > 0 && (
           <span className="nav-count">{counts[current]}</span>
         )}
         {assignee !== "all" && (
@@ -105,6 +125,30 @@ export default function MobileNav() {
                 ))}
               </div>
             </div>
+            <Link
+              href="/"
+              className={`sheet-item ${isHorizon ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
+                <path d="M2 13.5h12" />
+              </svg>
+              <span className="sheet-label">ホライズン</span>
+            </Link>
+            <Link
+              href="/review"
+              className={`sheet-item ${isReview ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="7" cy="7" r="4.5" />
+                <path d="m10.5 10.5 3 3" />
+                <path d="M5.2 7 6.6 8.4 9 5.8" />
+              </svg>
+              <span className="sheet-label">検収</span>
+              {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
+            </Link>
             {STATUS_ORDER.map((status) => (
               <Link
                 key={status}

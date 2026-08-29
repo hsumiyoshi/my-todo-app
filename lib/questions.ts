@@ -1,0 +1,132 @@
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { getDb } from "./db";
+import { questions, tasks, type QuestionRow } from "./schema";
+import { addComment, updateTask, ValidationError, type Task, toApi } from "./tasks";
+import { sendPushToAll } from "./push";
+import type { Actor } from "./auth";
+
+export interface ApiQuestion extends Omit<QuestionRow, "options"> {
+  options: string[];
+  taskSeq?: number | null;
+  taskTitle?: string | null;
+}
+
+function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: string }): ApiQuestion {
+  let options: string[] = [];
+  try {
+    const parsed = JSON.parse(row.options ?? "[]");
+    if (Array.isArray(parsed)) options = parsed.map(String);
+  } catch {
+    // 壊れた選択肢は自由記述扱い
+  }
+  return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title };
+}
+
+/**
+ * AIからの判断要求を発行する。タスクは自動で「判断待ち」になり、
+ * 回答が付くと自動でTodoへ戻る(次のセッションが拾って再開できる)。
+ */
+export function askQuestion(
+  taskId: string,
+  text: string,
+  options: string[] | undefined,
+  actor: Actor
+): ApiQuestion {
+  if (!text.trim()) throw new ValidationError("question text is required");
+  const db = getDb();
+  const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+  if (!task) throw new ValidationError(`task not found: ${taskId}`);
+
+  const row = db
+    .insert(questions)
+    .values({
+      taskId,
+      askedBy: actor,
+      text: text.trim(),
+      options: JSON.stringify(options ?? []),
+      createdAt: new Date().toISOString(),
+    })
+    .returning()
+    .get();
+
+  // タスクを判断待ちへ(質問要約をwaiting_forに)
+  const summary = text.trim().slice(0, 60);
+  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor);
+
+  // 人間の判断がボトルネックなので、質問は即時プッシュ(デイリーとは別枠)
+  void sendPushToAll({
+    title: `❓ ${actor.replace(/^ai:/, "")} からの質問`,
+    body: `#${task.seq} ${task.title}\n${summary}`,
+    url: "/",
+    tag: `question-${row.id}`,
+  }).catch(() => {});
+
+  return toApiQuestion(row, task);
+}
+
+/** 未回答の質問(古い順 = 待たせている順) */
+export function listOpenQuestions(): ApiQuestion[] {
+  const db = getDb();
+  const rows = db
+    .select({ q: questions, seq: tasks.seq, title: tasks.title })
+    .from(questions)
+    .leftJoin(tasks, eq(questions.taskId, tasks.id))
+    .where(isNull(questions.answeredAt))
+    .orderBy(asc(questions.createdAt))
+    .all();
+  return rows.map((r) =>
+    toApiQuestion(r.q, r.title !== null ? { seq: r.seq, title: r.title } : undefined)
+  );
+}
+
+/** タスクに紐づく質問(新しい順)。get_taskとブリーフィングで使う */
+export function questionsForTask(taskId: string): ApiQuestion[] {
+  return getDb()
+    .select()
+    .from(questions)
+    .where(eq(questions.taskId, taskId))
+    .orderBy(desc(questions.createdAt))
+    .all()
+    .map((r) => toApiQuestion(r));
+}
+
+/**
+ * 回答する。回答はコメントとして履歴にも残り、
+ * タスクが判断待ちのままならTodoへ自動復帰させる。
+ */
+export function answerQuestion(
+  questionId: number,
+  answer: string,
+  actor: Actor
+): { question: ApiQuestion; task: Task | null } {
+  if (!answer.trim()) throw new ValidationError("answer is required");
+  const db = getDb();
+  const row = db.select().from(questions).where(eq(questions.id, questionId)).get();
+  if (!row) throw new ValidationError(`question not found: ${questionId}`);
+  if (row.answeredAt) throw new ValidationError("already answered");
+
+  db.update(questions)
+    .set({ answer: answer.trim(), answeredBy: actor, answeredAt: new Date().toISOString() })
+    .where(eq(questions.id, questionId))
+    .run();
+
+  // 履歴にも回答を残す(コメントとして)
+  addComment(row.taskId, `💬 回答: ${answer.trim()}\n(質問: ${row.text})`, actor);
+
+  // 他に未回答の質問が無ければ、判断待ち→Todoへ自動復帰
+  let task: Task | null = null;
+  const remaining = db
+    .select({ id: questions.id })
+    .from(questions)
+    .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
+    .get();
+  const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+  if (current && !remaining && current.status === "waiting") {
+    task = updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
+  } else if (current) {
+    task = toApi(current);
+  }
+
+  const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
+  return { question: toApiQuestion(updated), task };
+}

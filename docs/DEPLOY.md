@@ -102,3 +102,20 @@ fly machine run curlimages/curl -a sumiyoshi-todo --schedule hourly --restart no
 
 iPhone でプッシュ通知を受けるには: Safari でサイトを開く → 共有 → ホーム画面に追加 →
 追加したアイコンから起動 → ⏰パネルの「プッシュ通知を有効にする」(iOS 16.4 以降)。
+
+## ディスパッチ(AI委任タスクの自動起動)
+
+`assignee=ai` のタスクが `todo` になった瞬間、アプリは次のどちらかを行う:
+
+1. **webhook**: 環境変数 `DISPATCH_WEBHOOK_URL` があればそこへPOST
+   `{event:"ai_task_ready", task:{id,seq,title}, briefingPath:"/api/tasks/<id>/briefing"}`。
+   `DISPATCH_WEBHOOK_SECRET` を設定すると `Authorization: Bearer <secret>` が付く。
+   受け側の例: GitHub Actions の `repository_dispatch` を中継して
+   `claude -p "my-todoのget_briefingで#nを読んで実行して"` を起動する
+2. **プッシュ通知(フォールバック)**: webhook未設定なら「AI委任タスクが待機中」を
+   スマホへプッシュ(タスクごとに1日1回まで)。タップ→タスクを開き、
+   ブリーフィングをセッションに渡せば着手できる
+
+```bash
+fly secrets set -a sumiyoshi-todo DISPATCH_WEBHOOK_URL=https://... DISPATCH_WEBHOOK_SECRET=...
+```
