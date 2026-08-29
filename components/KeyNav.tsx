@@ -20,6 +20,7 @@ const TARGETS: Record<string, string> = {
   a: "/archived",
   s: "/stats",
   r: "/review",
+  y: "/weekly",
 };
 
 const CHORD_TIMEOUT_MS = 900;

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { PALETTE_EVENT } from "./CommandPalette";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
 import StatusIcon from "./StatusIcon";
@@ -164,6 +165,17 @@ export default function MobileNav() {
               </Link>
             ))}
             <Link
+              href="/weekly"
+              className={`sheet-item ${isWeekly ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="3" width="12" height="11" rx="2" />
+                <path d="M2 6.5h12M5.5 3V1.8M10.5 3V1.8" />
+              </svg>
+              <span className="sheet-label">週次レビュー</span>
+            </Link>
+            <Link
               href="/stats"
               className={`sheet-item ${isStats ? "active" : ""}`}
               onClick={() => setOpen(false)}
@@ -173,6 +185,19 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">統計</span>
             </Link>
+            <button
+              className="sheet-item"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="7" cy="7" r="4.5" />
+                <path d="m10.5 10.5 3 3" strokeLinecap="round" />
+              </svg>
+              <span className="sheet-label">検索(タスク・コメント)</span>
+            </button>
           </div>
         </div>
       )}

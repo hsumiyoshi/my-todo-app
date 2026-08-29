@@ -19,6 +19,9 @@ interface TaskItem {
 
 type Item = NavItem | TaskItem;
 
+/** このイベントをdispatchするとパレットが開く(モバイルシートの「検索」など) */
+export const PALETTE_EVENT = "todo:palette";
+
 const NAV_ITEMS: NavItem[] = [
   { kind: "nav", label: "ホライズン", path: "/" },
   ...STATUS_ORDER.map((s) => ({
@@ -42,20 +45,30 @@ export default function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const openPalette = () => {
+      setOpen(true);
+      setQuery("");
+      setTaskResults([]);
+      setCursor(0);
+    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
-        setOpen((v) => !v);
-        setQuery("");
-        setTaskResults([]);
-        setCursor(0);
+        if (open) setOpen(false);
+        else openPalette();
       } else if (e.key === "Escape") {
         setOpen(false);
       }
     };
+    // モバイルのシート等からも開けるようにイベントでも起動できるようにする
+    const onOpenEvent = () => openPalette();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    window.addEventListener(PALETTE_EVENT, onOpenEvent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(PALETTE_EVENT, onOpenEvent);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) setTimeout(() => inputRef.current?.focus(), 30);

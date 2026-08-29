@@ -51,17 +51,33 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     .from(activityLog)
     .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment")))
     .orderBy(desc(activityLog.createdAt))
-    .limit(5)
-    .all();
-  if (comments.length) {
-    md += `\n## 直近のコメント(新しい順)\n`;
-    for (const c of comments) {
+    .limit(10)
+    .all()
+    .map((c) => {
       try {
-        const text = String(JSON.parse(c.detail ?? "{}").text ?? "");
-        md += `- [${c.actor}] ${text.split("\n")[0].slice(0, 120)}\n`;
+        return { actor: c.actor, text: String(JSON.parse(c.detail ?? "{}").text ?? "") };
       } catch {
-        // 壊れたコメントは飛ばす
+        return { actor: c.actor, text: "" };
       }
+    })
+    .filter((c) => c.text);
+
+  // 差し戻しと完了報告はループの生命線なので、全文を専用セクションで渡す
+  const rejection = comments.find((c) => c.text.startsWith("🔙 差し戻し:"));
+  if (rejection) {
+    md += `\n## ⚠ 直近の差し戻し(このフィードバックに必ず対応すること)\n${rejection.text}\n`;
+  }
+  const lastReport = comments.find((c) => c.text.startsWith("✅ 完了報告"));
+  if (lastReport) {
+    md += `\n## 前回の完了報告(全文)\n${lastReport.text}\n`;
+  }
+
+  const others = comments.filter((c) => c !== rejection && c !== lastReport).slice(0, 5);
+  if (others.length) {
+    md += `\n## 直近のコメント(新しい順・全文)\n`;
+    for (const c of others) {
+      const body = c.text.length > 600 ? `${c.text.slice(0, 600)}…` : c.text;
+      md += `### [${c.actor}]\n${body}\n`;
     }
   }
 

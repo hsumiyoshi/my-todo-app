@@ -275,7 +275,17 @@ const handler = createMcpHandler(
         inputSchema: {},
       },
       async () => {
-        const delegated = listTasks({ assigneeType: "ai", statuses: ["todo"] });
+        const me = currentActor();
+        // 他セッションが作業占有中のタスクは新セッションに提示しない(next_ai_tasksと同基準)
+        const delegated = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
+          (t) =>
+            !(
+              t.claimedBy &&
+              t.claimedBy !== me &&
+              t.claimedAt &&
+              Date.now() - new Date(t.claimedAt).getTime() < 24 * 3600_000
+            )
+        );
         const stale = staleTasks().map((s) => ({
           kind: s.kind,
           label: STALE_KIND_LABELS[s.kind],

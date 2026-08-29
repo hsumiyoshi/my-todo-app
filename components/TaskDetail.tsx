@@ -347,6 +347,24 @@ export default function TaskDetail({
           期限
           <input type="date" value={form.dueDate} onChange={set("dueDate")} />
         </label>
+        <span className="due-quick">
+          {(() => {
+            const d = new Date();
+            const fmt = (dd: Date) =>
+              `${dd.getFullYear()}-${String(dd.getMonth() + 1).padStart(2, "0")}-${String(dd.getDate()).padStart(2, "0")}`;
+            const tomorrow = new Date(d);
+            tomorrow.setDate(d.getDate() + 1);
+            const week = new Date(d);
+            week.setDate(d.getDate() + 7);
+            return (
+              <>
+                <button onClick={() => setField("dueDate", fmt(d))}>今日</button>
+                <button onClick={() => setField("dueDate", fmt(tomorrow))}>明日</button>
+                <button onClick={() => setField("dueDate", fmt(week))}>+1w</button>
+              </>
+            );
+          })()}
+        </span>
         <label className="meta-chip" title="実行予定日">
           予定
           <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />

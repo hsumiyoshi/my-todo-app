@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
+import QuestionBell from "./QuestionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
@@ -36,7 +37,10 @@ export default function WeeklyReview() {
       return;
     }
     if (res.ok) {
-      const tasks: ApiTask[] = (await res.json()).tasks;
+      const today = new Date().toLocaleDateString("sv-SE");
+      const tasks: ApiTask[] = ((await res.json()).tasks as ApiTask[])
+        // 浮上待ち(予定日が未来)は既に判断済みなので毎週蒸し返さない
+        .filter((t) => !(t.status === "backlog" && t.scheduledDate && t.scheduledDate > today));
       // 触っていない順(古い順)に棚卸しする
       tasks.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
       setQueue(tasks);
@@ -51,13 +55,28 @@ export default function WeeklyReview() {
 
   const current = queue?.[idx] ?? null;
 
+  const [notice, setNotice] = useState("");
   const act = async (action: "keep" | "thisweek" | "archive" | "defer") => {
     if (!current || !queue) return;
+    setNotice("");
+    if (action !== "keep") {
+      // 棚卸し中に裏で状態が変わっている可能性がある(doneをtodoに巻き戻さない)
+      const check = await fetch(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
+      if (!check || check.task.status !== current.status) {
+        setNotice(
+          `#${current.seq} は棚卸し中に状態が変わっていたためスキップしました(現在: ${
+            STATUS_LABELS[check?.task.status] ?? "不明"
+          })`
+        );
+        setIdx((v) => v + 1);
+        return;
+      }
+    }
     if (action === "thisweek") {
       await fetch(`/api/tasks/${current.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "todo", dueDate: thisFriday() }),
+        body: JSON.stringify({ status: "todo", dueDate: thisFriday(), waitingFor: "" }),
       });
     } else if (action === "archive") {
       await fetch(`/api/tasks/${current.id}`, {
@@ -101,12 +120,16 @@ export default function WeeklyReview() {
     <>
       <div className="page-header">
         <h1 className="view-title">週次レビュー</h1>
-        {queue && queue.length > 0 && (
-          <span className="weekly-progress">
-            {Math.min(idx + 1, queue.length)} / {queue.length}
-          </span>
-        )}
+        <div className="header-tools">
+          {queue && queue.length > 0 && (
+            <span className="weekly-progress">
+              {Math.min(idx + 1, queue.length)} / {queue.length}
+            </span>
+          )}
+          <QuestionBell />
+        </div>
       </div>
+      {notice && <div className="review-notice">{notice}</div>}
       {queue === null ? (
         <div className="empty">読み込み中…</div>
       ) : queue.length === 0 ? (

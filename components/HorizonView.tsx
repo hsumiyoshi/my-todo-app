@@ -99,7 +99,8 @@ export default function HorizonView() {
 
   const today = todayLocal();
   const tomorrow = addDays(today, 1);
-  const weekEnd = addDays(today, 7);
+  // 「今週」はローリング7日ではなく今度の日曜まで
+  const weekEnd = addDays(today, (7 - new Date(`${today}T00:00:00`).getDay()) % 7);
 
   const groups: Record<GroupKey, ApiTask[]> = {
     overdue: [],
@@ -203,7 +204,7 @@ export default function HorizonView() {
                         <span className="resched" onClick={(e) => e.stopPropagation()}>
                           <button title="期限を今日に" onClick={() => patchTask(task.id, { dueDate: today })}>今日</button>
                           <button title="期限を明日に" onClick={() => patchTask(task.id, { dueDate: tomorrow })}>明日</button>
-                          <button title="期限を1週間後に" onClick={() => patchTask(task.id, { dueDate: addDays(task.dueDate ?? today, 7) })}>+1w</button>
+                          <button title="期限を今日から1週間後に" onClick={() => patchTask(task.id, { dueDate: addDays(today, 7) })}>+1w</button>
                         </span>
                       </span>
                     </div>

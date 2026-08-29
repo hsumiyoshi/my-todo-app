@@ -63,7 +63,14 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
       continue;
     }
     flushBullets();
-    if (line.trim() === "") {
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      out.push(
+        <p key={`${keyBase}-h${i}`} className="md-head">
+          {renderInline(heading[1], `${keyBase}-h${i}`)}
+        </p>
+      );
+    } else if (line.trim() === "") {
       out.push(<span key={`${keyBase}-sp${i}`} className="comment-para-gap" />);
     } else {
       out.push(

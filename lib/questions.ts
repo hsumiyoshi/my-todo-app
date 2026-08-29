@@ -36,6 +36,12 @@ export function askQuestion(
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
+  // 完了済みタスクへの質問はステータスと完了記録を破壊するため拒否(補足はadd_commentで)
+  if (["done", "archived"].includes(task.status)) {
+    throw new ValidationError(
+      "完了/アーカイブ済みのタスクには質問できません。補足は add_comment を使ってください"
+    );
+  }
 
   const row = db
     .insert(questions)

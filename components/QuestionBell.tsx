@@ -21,9 +21,11 @@ interface Question {
 export default function QuestionBell() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [open, setOpen] = useState(false);
+  const [idx, setIdx] = useState(0);
   const [freeText, setFreeText] = useState("");
   const [viewing, setViewing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -62,6 +64,7 @@ export default function QuestionBell() {
   const answer = async (q: Question, text: string) => {
     if (!text.trim() || busy) return;
     setBusy(true);
+    setNotice("");
     try {
       const res = await fetch(`/api/questions/${q.id}/answer`, {
         method: "POST",
@@ -71,13 +74,36 @@ export default function QuestionBell() {
       if (res.ok) {
         setFreeText("");
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      } else {
+        // 二重回答・競合を握りつぶさない
+        const err = (await res.json().catch(() => null))?.error ?? "回答に失敗しました";
+        setNotice(err === "already answered" ? "この質問は既に回答済みでした。一覧を更新します" : err);
+        load();
       }
     } finally {
       setBusy(false);
     }
   };
 
-  const current = questions[0];
+  const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
+
+  // 選択肢の1-9キー回答は「入力欄の外」でだけ効かせる(自由入力の1文字目と衝突させない)
+  useEffect(() => {
+    if (!open || !current) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= current.options.length) {
+        e.preventDefault();
+        answer(current, current.options[n - 1]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, current?.id, busy]);
 
   return (
     <div className="bell-wrap" ref={ref}>
@@ -141,22 +167,26 @@ export default function QuestionBell() {
                   placeholder={current.options.length ? "または自由に回答…" : "回答を入力…"}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) answer(current, freeText);
-                    // 選択肢の1-9キー回答
-                    const n = Number(e.key);
-                    if (
-                      !freeText &&
-                      n >= 1 &&
-                      n <= current.options.length &&
-                      !e.nativeEvent.isComposing
-                    ) {
-                      e.preventDefault();
-                      answer(current, current.options[n - 1]);
-                    }
                   }}
                 />
               </div>
+              {notice && <div className="question-notice">{notice}</div>}
               {questions.length > 1 && (
-                <div className="question-rest">ほか {questions.length - 1} 件が待機中</div>
+                <div className="question-rest">
+                  <button
+                    className="ghost-btn"
+                    onClick={() => setIdx((v) => (v - 1 + questions.length) % questions.length)}
+                  >
+                    ◀
+                  </button>
+                  {Math.min(idx, questions.length - 1) + 1} / {questions.length} 件
+                  <button
+                    className="ghost-btn"
+                    onClick={() => setIdx((v) => (v + 1) % questions.length)}
+                  >
+                    ▶
+                  </button>
+                </div>
               )}
             </div>
           )}

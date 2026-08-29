@@ -116,7 +116,9 @@ export function listReminders(): Reminders {
       and(
         notInArray(tasks.status, ["done", "archived"]),
         isNotNull(tasks.dueDate),
-        sql`${tasks.dueDate} <= ${horizon}`
+        sql`${tasks.dueDate} <= ${horizon}`,
+        // 意図的に寝かせたタスク(Backlog+未来の予定日)は期限接近で騒がせない
+        sql`NOT (${tasks.status} = 'backlog' AND ${tasks.scheduledDate} > ${today})`
       )
     )
     .orderBy(asc(tasks.dueDate), asc(tasks.createdAt))
@@ -399,6 +401,19 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
 
+  // claimの実効化: 別のAIセッションが作業占有中のタスクへのAIの書き込みは拒否する
+  // (人間とsystemは常に通す。占有は24hで自動失効)
+  if (
+    actor.startsWith("ai:") &&
+    existing.claimedBy &&
+    existing.claimedBy !== actor &&
+    claimActive(existing)
+  ) {
+    throw new ValidationError(
+      `このタスクは ${existing.claimedBy} が作業占有中です。着手しないでください(占有は24時間で自動失効)`
+    );
+  }
+
   const changes: Record<string, unknown> = {};
   const diff: Record<string, unknown> = {};
 
@@ -441,6 +456,9 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     if (patch.status === "done") {
       changes["completedAt"] = nowIso();
       changes["completedBy"] = actor;
+      // 再完了は改めて検収対象にする(過去のreviewedAtを引き継がない)
+      changes["reviewedAt"] = null;
+      changes["reviewedBy"] = null;
       // 完了で作業占有は解除
       changes["claimedBy"] = null;
       changes["claimedAt"] = null;
@@ -576,7 +594,7 @@ export function countsByStatus(assigneeType?: string): Record<string, number> {
 
 /* ===== 検収キュー: AIが完了にしたタスクの人間による承認/差し戻し ===== */
 
-/** AIが完了にして、まだ人間が検収していないタスク(新しい順) */
+/** AIが完了にして、まだ人間が検収していないタスク(待たせている順=古い順) */
 export function listUnreviewed(): Task[] {
   return getDb()
     .select()
@@ -588,7 +606,7 @@ export function listUnreviewed(): Task[] {
         sql`${tasks.reviewedAt} IS NULL`
       )
     )
-    .orderBy(desc(tasks.completedAt))
+    .orderBy(asc(tasks.completedAt))
     .all()
     .map(toApi);
 }
@@ -603,6 +621,14 @@ export function reviewTask(
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
+  // 検収対象(AI完了・未検収のdone)以外への検収操作は拒否する。
+  // これを通すと未来の検収が黙ってスキップされる
+  if (existing.status !== "done") {
+    throw new ValidationError("完了状態ではないタスクは検収できません");
+  }
+  if (existing.reviewedAt) {
+    throw new ValidationError("既に検収済みです");
+  }
   if (action === "approve") {
     db.update(tasks)
       .set({ reviewedAt: nowIso(), reviewedBy: actor })
@@ -639,6 +665,9 @@ export function claimTask(
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return { ok: false };
+  if (["done", "archived"].includes(existing.status)) {
+    throw new ValidationError("完了/アーカイブ済みのタスクはclaimできません");
+  }
   if (claimActive(existing) && existing.claimedBy !== actor) {
     return { ok: false, heldBy: existing.claimedBy!, task: toApi(existing) };
   }

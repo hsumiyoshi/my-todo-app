@@ -96,11 +96,12 @@ export default function QuickAdd() {
       {focused && (
         <p className="qa-hint">
           <span>#タグ</span>
-          <span>due:today / due:2026-09-01</span>
+          <span>due:tomorrow</span>
           <span>sched:today</span>
-          <span>proj:名前</span>
+          <span>@ai(AI委任→Todo直行)</span>
+          <span>p1</span>
           <span>status:todo</span>
-          <span>Enterでインボックスへ</span>
+          <span>ac:受け入れ条件(最後に書く)</span>
         </p>
       )}
       {added && (

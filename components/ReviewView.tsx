@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
+import QuestionBell from "./QuestionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
@@ -15,6 +17,13 @@ export default function ReviewView() {
   const [reports, setReports] = useState<Record<string, ApiActivity | null>>({});
   const [viewing, setViewing] = useState<ApiTask | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  // 差し戻し理由の入力中カード(prompt()ではなくインラインの複数行入力)
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  // 連打ガード(stale closure対策でrefに持つ)
+  const busyRef = useRef(false);
+  const lastActionAt = useRef(0);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/review");
@@ -51,57 +60,90 @@ export default function ReviewView() {
 
   usePolling(load);
 
-  const review = async (task: ApiTask, action: "approve" | "reject") => {
-    if (busy) return;
-    let reason: string | undefined;
-    if (action === "reject") {
-      reason = window.prompt("差し戻し理由(AIへのフィードバックとしてコメントされます)") ?? undefined;
-      if (reason === undefined) return; // キャンセル
-    }
+  const approve = async (task: ApiTask) => {
+    // 連打・処理中・直後500msは受け付けない(見ていない次のカードの誤承認防止)
+    const now = Date.now();
+    if (busyRef.current || now - lastActionAt.current < 500) return;
+    busyRef.current = true;
+    lastActionAt.current = now;
     setBusy(true);
+    setNotice("");
     try {
-      await fetch(`/api/review/${task.id}`, {
+      const res = await fetch(`/api/review/${task.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, reason }),
+        body: JSON.stringify({ action: "approve" }),
       });
+      if (!res.ok) {
+        setNotice((await res.json().catch(() => null))?.error ?? "承認に失敗しました");
+      }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
-  // キーボード: a=先頭を承認 r=先頭を差し戻し
+  const submitReject = async (task: ApiTask) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    lastActionAt.current = Date.now();
+    setBusy(true);
+    setNotice("");
+    try {
+      const res = await fetch(`/api/review/${task.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reject", reason: rejectReason }),
+      });
+      if (!res.ok) {
+        setNotice((await res.json().catch(() => null))?.error ?? "差し戻しに失敗しました");
+      } else {
+        setRejectingId(null);
+        setRejectReason("");
+      }
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  // キーボード: a=先頭を承認 r=先頭の差し戻しフォームを開く
+  const tasksRef = useRef<ApiTask[] | null>(null);
+  tasksRef.current = tasks;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const first = tasks?.[0];
+      const first = tasksRef.current?.[0];
       if (!first) return;
       if (e.key === "a") {
         e.preventDefault();
-        review(first, "approve");
+        approve(first);
       } else if (e.key === "r") {
         e.preventDefault();
-        review(first, "reject");
+        setRejectingId(first.id);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks]);
+  }, []);
 
   return (
     <>
       <div className="page-header">
         <h1 className="view-title">検収</h1>
         <div className="header-tools">
+          <QuestionBell />
           <span className="review-hint">
             <span className="keycap">A</span> 承認 <span className="keycap">R</span> 差し戻し(先頭)
           </span>
         </div>
       </div>
+      {notice && <div className="review-notice">{notice}</div>}
       {tasks === null ? (
         <div className="empty">読み込み中…</div>
       ) : tasks.length === 0 ? (
@@ -156,14 +198,50 @@ export default function ReviewView() {
                   )}
                 </div>
               </div>
-              <div className="review-actions">
-                <button className="btn approve" disabled={busy} onClick={() => review(task, "approve")}>
-                  ✓ 承認
-                </button>
-                <button className="btn danger" disabled={busy} onClick={() => review(task, "reject")}>
-                  差し戻し
-                </button>
-              </div>
+              {rejectingId === task.id ? (
+                <div className="reject-form">
+                  <AutoTextarea
+                    autoFocus
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    placeholder="差し戻し理由(複数行可・AIへのフィードバックとして全文が次のセッションに渡ります)"
+                    minHeight={56}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setRejectingId(null);
+                        setRejectReason("");
+                      }
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        submitReject(task);
+                      }
+                    }}
+                  />
+                  <div className="review-actions">
+                    <button
+                      className="ghost-btn"
+                      onClick={() => {
+                        setRejectingId(null);
+                        setRejectReason("");
+                      }}
+                    >
+                      キャンセル
+                    </button>
+                    <button className="btn danger" disabled={busy} onClick={() => submitReject(task)}>
+                      差し戻す
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="review-actions">
+                  <button className="btn approve" disabled={busy} onClick={() => approve(task)}>
+                    ✓ 承認
+                  </button>
+                  <button className="btn danger" disabled={busy} onClick={() => setRejectingId(task.id)}>
+                    差し戻し
+                  </button>
+                </div>
+              )}
             </div>
           );
         })

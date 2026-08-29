@@ -88,7 +88,11 @@ export default function Sidebar() {
             <path d="M2 13.5h12" />
           </svg>
           <span className="nav-label">ホライズン</span>
-          {staleCount > 0 && <span className="nav-count stale">{staleCount}</span>}
+          {staleCount > 0 && (
+            <span className="nav-count stale" title={`停滞レーダー: ${staleCount}件`}>
+              {staleCount}
+            </span>
+          )}
         </Link>
         <Link href="/review" className={`nav-item ${pathname === "/review" ? "active" : ""}`}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
@@ -167,7 +171,7 @@ export default function Sidebar() {
       </div>
       <div
         className="sidebar-foot"
-        title="g+i/b/t/d/w/e/o/a/s でビュー移動、j/k 選択、x 完了、s ステータス(Shift+Sで逆)、1-4 優先度、e 詳細、c コピー"
+        title="g+h/i/b/t/d/w/e/o/a/s/r/y でビュー移動(h=ホライズン r=検収 y=週次)、Cmd/Ctrl+K パレット、j/k 選択、x 完了、s ステータス(Shift+Sで逆)、1 優先度フラグ、e 詳細、c コピー"
       >
         <span className="keycap">N</span> 追加 <span className="keycap">F</span> 検索{" "}
         <span className="keycap">G</span>+<span className="keycap">T</span> 移動

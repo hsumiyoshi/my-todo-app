@@ -3277,3 +3277,93 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .row.overdue-row .row-title {
   color: var(--danger);
 }
+
+/* ===== v33: 敵対的レビュー(第2回)対応 ===== */
+
+/* モバイルではベルのポップオーバーを画面内固定にする(左寄りベルの画面外描画対策) */
+@media (max-width: 700px) {
+  .bell-panel {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 64px;
+    width: auto;
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+  .review-hint {
+    display: none;
+  }
+}
+
+/* 質問箱・検収の通知メッセージ */
+.question-notice,
+.review-notice {
+  font-size: 12px;
+  color: var(--warning);
+  background: rgba(201, 119, 10, 0.08);
+  border: 1px solid rgba(201, 119, 10, 0.25);
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin: 8px 0;
+}
+
+.question-rest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* 差し戻し理由のインライン入力 */
+.reject-form {
+  margin-top: 10px;
+}
+
+.reject-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: var(--surface);
+  outline: none;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.reject-form .review-actions {
+  margin-top: 6px;
+}
+
+/* 詳細画面の期限クイックボタン */
+.due-quick {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.due-quick button {
+  font-size: 10.5px;
+  color: var(--text-3);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: var(--surface);
+}
+
+.due-quick button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .due-quick button {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+}
+
+/* コメントの見出し(##)対応 */
+.comment-body .md-head {
+  font-weight: 600;
+  margin-top: 6px;
+}
