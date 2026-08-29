@@ -90,7 +90,9 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
 
     const surfaced = promotedToday(today);
     // AI停滞は専用行で通知するので、期限系の行からは除外して二重に騒がない
-    const aiStale = staleTasks().filter((s) => s.kind === "ai_unstarted" || s.kind === "claim_expired");
+    const aiStale = staleTasks().filter(
+      (s) => s.kind === "ai_unstarted" || s.kind === "claim_expired" || s.kind === "ai_backlog"
+    );
     const aiStaleIds = new Set(aiStale.map((s) => s.task.id));
     const overdue = tasksDueOn("<", today).filter((t) => !aiStaleIds.has(t.id));
     const dueToday = tasksDueOn("=", today).filter((t) => !aiStaleIds.has(t.id));

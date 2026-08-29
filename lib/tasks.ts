@@ -714,7 +714,7 @@ export function claimTask(
 /* ===== 停滞レーダー ===== */
 
 export interface StaleItem {
-  kind: "ai_unstarted" | "waiting_stale" | "claim_expired" | "backlog_stale";
+  kind: "ai_unstarted" | "waiting_stale" | "claim_expired" | "backlog_stale" | "ai_backlog";
   task: Task;
 }
 
@@ -723,6 +723,7 @@ export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
   claim_expired: "セッションが着手したまま失効",
   waiting_stale: "待ちのまま5日以上",
   backlog_stale: "Backlogで14日以上放置",
+  ai_backlog: "AI担当だがBacklogのためAIから見えない",
 };
 
 export function staleTasks(): StaleItem[] {
@@ -745,6 +746,14 @@ export function staleTasks(): StaleItem[] {
   };
   for (const row of rows) {
     if (
+      // AI担当なのにBacklog = next_ai_tasks/start_sessionのどこにも出ず永久に着手されない罠。
+      // 浮上日が設定されていれば意図的な寝かせなので除外
+      row.assigneeType === "ai" &&
+      row.status === "backlog" &&
+      !(row.scheduledDate && row.scheduledDate > new Date(now).toLocaleDateString("sv-SE"))
+    ) {
+      push("ai_backlog", row);
+    } else if (
       row.claimedAt &&
       row.claimedAt < h24 &&
       ["todo", "doing"].includes(row.status)
@@ -769,6 +778,108 @@ export function staleTasks(): StaleItem[] {
     }
   }
   return items;
+}
+
+/* ===== AIセッション向けの帰り道: 差し戻し・人間コメント未応答 ===== */
+
+/**
+ * 差し戻されたまま再完了していないタスク(最新の検収判断がrejectで、まだ未完了)。
+ * AIセッションがstart_sessionで「やり直しが必要な仕事」として受け取るための帰り道
+ */
+export function listRejectedOpen(): { task: Task; reason: string | null; rejectedAt: string }[] {
+  const db = getDb();
+  const logs = db
+    .select()
+    .from(activityLog)
+    .where(eq(activityLog.action, "review"))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all();
+  const latest = new Map<string, { result: string; reason: string | null; at: string }>();
+  for (const log of logs) {
+    if (latest.has(log.taskId)) continue;
+    try {
+      const detail = JSON.parse(log.detail ?? "{}");
+      latest.set(log.taskId, {
+        result: String(detail.result ?? ""),
+        reason: detail.reason ?? null,
+        at: log.createdAt,
+      });
+    } catch {
+      // 壊れたdetailは無視
+    }
+  }
+  const rejectedIds = [...latest.entries()].filter(([, v]) => v.result === "reject");
+  if (rejectedIds.length === 0) return [];
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        inArray(
+          tasks.id,
+          rejectedIds.map(([id]) => id)
+        ),
+        notInArray(tasks.status, ["done", "archived"])
+      )
+    )
+    .all();
+  return rows.map((row) => {
+    const info = latest.get(row.id)!;
+    return { task: toApi(row), reason: info.reason, rejectedAt: info.at };
+  });
+}
+
+/**
+ * 人間の最新コメントにAIがまだ応答していない未完了タスク。
+ * 「人間→AIへの確認」の往復をアプリ側の判定で閉じる(AI側の自前判定を不要にする)
+ */
+export function listNeedsResponse(): { task: Task; comment: string; commentAt: string }[] {
+  const db = getDb();
+  const comments = db
+    .select()
+    .from(activityLog)
+    .where(eq(activityLog.action, "comment"))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all();
+  const latestByTask = new Map<string, { actor: string; text: string; at: string }>();
+  for (const c of comments) {
+    if (latestByTask.has(c.taskId)) continue;
+    try {
+      latestByTask.set(c.taskId, {
+        actor: c.actor,
+        text: String(JSON.parse(c.detail ?? "{}").text ?? ""),
+        at: c.createdAt,
+      });
+    } catch {
+      // 壊れたコメントは無視
+    }
+  }
+  // 差し戻し(🔙)はrejected、質問回答(💬)は質問ループが専用経路なので二重掲載しない
+  const humanLatest = [...latestByTask.entries()].filter(
+    ([, v]) =>
+      v.actor === "human" &&
+      !v.text.startsWith("🔙 差し戻し:") &&
+      !v.text.startsWith("💬 回答:")
+  );
+  if (humanLatest.length === 0) return [];
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        inArray(
+          tasks.id,
+          humanLatest.map(([id]) => id)
+        ),
+        notInArray(tasks.status, ["done", "archived"])
+      )
+    )
+    .all();
+  const infoMap = new Map(humanLatest);
+  return rows.map((row) => {
+    const info = infoMap.get(row.id)!;
+    return { task: toApi(row), comment: info.text, commentAt: info.at };
+  });
 }
 
 /* ===== タグ集計(サイドバーのピン留め用) ===== */

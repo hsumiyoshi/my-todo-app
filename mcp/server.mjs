@@ -111,7 +111,7 @@ server.registerTool(
   "create_task",
   {
     description:
-      "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today)を解釈する",
+      "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow @ai p1 ac:条件)を解釈する。注意: assigneeType=ai は status=todo でないと自動では拾われない(backlogに置くなら scheduledDate で浮上日を設定)",
     inputSchema: {
       quick: z
         .string()
@@ -230,7 +230,7 @@ server.registerTool(
   "get_briefing",
   {
     description:
-      "タスク1件の完全な作業指示書(Markdown)。受け入れ条件・過去の質問と回答・差し戻し理由・直近コメントが揃う。着手前に必ず読むこと",
+      "タスク1件の完全な作業指示書(Markdown)。受け入れ条件・過去の質問と回答・検収の差し戻し理由(全文)・前回の完了報告・直近コメントが揃う。着手前に必ず読むこと",
     inputSchema: { task_id: z.string() },
   },
   async ({ task_id }) => {
@@ -246,7 +246,7 @@ server.registerTool(
   "start_session",
   {
     description:
-      "セッション開始時に必ず最初に呼ぶ状況同期ツール。AI委任の未着手タスク(他セッション占有分は除外)・未回答の質問・停滞・検収待ち件数を返す",
+      "セッション開始時に必ず最初に呼ぶ状況同期ツール。AI委任の未着手タスク・差し戻されたタスク(理由付き・最優先)・人間コメントに未応答のタスク・未回答の質問・停滞・検収待ち内訳を返す",
     inputSchema: {},
   },
   async () => {
@@ -259,11 +259,17 @@ server.registerTool(
       ]);
       return asResult({
         delegatedTodo: tasksRes.tasks.filter((t) => !claimedByOther(t)),
+        rejected: radarRes.rejected ?? [],
+        needsResponse: radarRes.needsResponse ?? [],
         openQuestions: questionsRes.questions,
         unreviewedCount: reviewRes.tasks.length,
+        unreviewedByOrigin: {
+          aiCreated: reviewRes.tasks.filter((t) => t.createdBy?.startsWith("ai:")).length,
+          humanCreated: reviewRes.tasks.filter((t) => !t.createdBy?.startsWith("ai:")).length,
+        },
         stale: radarRes.stale,
         guide:
-          "1) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 2) 迷ったら ask_human 3) 完了は complete_task(report必須)",
+          "優先順: 1) rejected(差し戻し理由に対応) 2) needsResponse(人間コメントにadd_commentで返信) 3) delegatedTodo から1件選び claim_task → get_briefing → 着手 4) 迷ったら ask_human 5) 完了は complete_task(report必須)",
       });
     } catch (err) {
       return asError(err);

@@ -19,6 +19,8 @@ import {
   deleteTask,
   getTask,
   getTaskActivity,
+  listNeedsResponse,
+  listRejectedOpen,
   listTasks,
   listUnreviewed,
   staleTasks,
@@ -108,7 +110,7 @@ const handler = createMcpHandler(
       "create_task",
       {
         description:
-          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today)を解釈する",
+          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today @ai p1 ac:条件)を解釈する。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
         inputSchema: {
           quick: z
             .string()
@@ -138,7 +140,15 @@ const handler = createMcpHandler(
               ),
             });
           }
-          return ok({ task: createTask(fields as TaskInput, currentActor()) });
+          const task = createTask(fields as TaskInput, currentActor());
+          if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
+            return ok({
+              task,
+              warning:
+                "⚠ AI担当タスクがBacklogに置かれました。このままではどのAIセッションからも見えず着手されません。scheduled_dateで浮上日を設定するか、着手可能なら status=todo にしてください",
+            });
+          }
+          return ok({ task });
         } catch (err) {
           return fail(err);
         }
@@ -168,6 +178,13 @@ const handler = createMcpHandler(
         try {
           const task = updateTask(id, fields as Partial<TaskInput>, currentActor());
           if (!task) return fail(new Error("not found"));
+          if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
+            return ok({
+              task,
+              warning:
+                "⚠ AI担当タスクがBacklogにあります。AIセッションからは見えないため、浮上日(scheduled_date)を設定するか todo にしてください",
+            });
+          }
           return ok({ task });
         } catch (err) {
           return fail(err);
@@ -271,7 +288,7 @@ const handler = createMcpHandler(
       "get_briefing",
       {
         description:
-          "タスク1件の完全な作業指示書(Markdown)を取得する。説明・受け入れ条件・関連資料・過去の質問と回答・直近コメント・関連タスクが揃っているので、着手前に必ず読むこと",
+          "タスク1件の完全な作業指示書(Markdown)を取得する。説明・受け入れ条件・関連資料・過去の質問と回答・検収の差し戻し理由(全文)・前回の完了報告・直近コメント・関連タスクが揃っているので、着手前に必ず読むこと",
         inputSchema: { task_id: z.string() },
       },
       async ({ task_id }) => {
@@ -285,7 +302,7 @@ const handler = createMcpHandler(
       "start_session",
       {
         description:
-          "セッション開始時に必ず最初に呼ぶ状況同期ツール。AI委任の未着手タスク、回答が付いて再開可能になったタスク、未回答の質問、停滞、検収待ち件数を1コールで返す。この結果に従って作業を選ぶこと",
+          "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 検収待ち内訳。この結果に従って作業を選ぶこと",
         inputSchema: {},
       },
       async () => {
@@ -305,13 +322,30 @@ const handler = createMcpHandler(
           label: STALE_KIND_LABELS[s.kind],
           task: { id: s.task.id, seq: s.task.seq, title: s.task.title, status: s.task.status },
         }));
+        const unreviewedTasks = listUnreviewed();
+        const rejected = listRejectedOpen().map((r) => ({
+          task: { id: r.task.id, seq: r.task.seq, title: r.task.title, status: r.task.status },
+          reason: r.reason,
+          rejectedAt: r.rejectedAt,
+        }));
+        const needsResponse = listNeedsResponse().map((n) => ({
+          task: { id: n.task.id, seq: n.task.seq, title: n.task.title, status: n.task.status },
+          comment: n.comment,
+          commentAt: n.commentAt,
+        }));
         return ok({
           delegatedTodo: delegated,
+          rejected,
+          needsResponse,
           openQuestions: listOpenQuestions(),
-          unreviewedCount: listUnreviewed().length,
+          unreviewedCount: unreviewedTasks.length,
+          unreviewedByOrigin: {
+            aiCreated: unreviewedTasks.filter((t) => t.createdBy.startsWith("ai:")).length,
+            humanCreated: unreviewedTasks.filter((t) => !t.createdBy.startsWith("ai:")).length,
+          },
           stale,
           guide:
-            "1) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 2) 迷ったら ask_human 3) 完了は complete_task(report必須)",
+            "優先順: 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) needsResponse(人間のコメントにadd_commentで返信) 3) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 4) 迷ったら ask_human 5) 完了は complete_task(report必須)",
         });
       }
     );
