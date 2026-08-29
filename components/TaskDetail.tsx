@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
+import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
@@ -26,6 +27,38 @@ function describeActivity(item: ApiActivity): string {
   }
   if (item.action === "update") return Object.keys(detail).join(", ");
   return "";
+}
+
+/** actor文字列を表示用のバッジ種別とラベルに変換 */
+function actorInfo(actor: string): { kind: "human" | "ai" | "system"; label: string } {
+  if (actor === "human") return { kind: "human", label: "自分" };
+  if (actor === "system") return { kind: "system", label: "自動" };
+  if (actor.startsWith("ai:")) return { kind: "ai", label: actor.slice(3) || "AI" };
+  return { kind: "system", label: actor };
+}
+
+/** 「たった今 / n分前 / n時間前 / 昨日 / M/D HH:mm」の相対表示 */
+function relativeTime(iso: string): string {
+  const d = new Date(iso);
+  const diff = Date.now() - d.getTime();
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return "たった今";
+  if (min < 60) return `${min}分前`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours}時間前`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "昨日";
+  if (days < 7) return `${days}日前`;
+  return d.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function commentText(item: ApiActivity): string {
+  try {
+    const detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
+    return String(detail.text ?? "");
+  } catch {
+    return "";
+  }
 }
 
 function formFrom(t: ApiTask) {
@@ -199,17 +232,23 @@ export default function TaskDetail({
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
+  const [posting, setPosting] = useState(false);
   const postComment = async () => {
     const text = comment.trim();
-    if (!text) return;
-    const res = await fetch(`/api/tasks/${id}/comments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
-    if (res.ok) {
-      setComment("");
-      load(false);
+    if (!text || posting) return;
+    setPosting(true);
+    try {
+      const res = await fetch(`/api/tasks/${id}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (res.ok) {
+        setComment("");
+        load(false);
+      }
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -391,32 +430,74 @@ export default function TaskDetail({
       </div>
 
       <div className="activity">
-        <h2>履歴・コメント</h2>
-        <div className="comment-box">
-          <input
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder="コメントを追加"
-            onKeyDown={(e) => {
-              // IME変換確定のEnterでは送信しない
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) postComment();
-            }}
-          />
-          <button className="btn" onClick={postComment}>
-            送信
-          </button>
+        <div className="section-heading">
+          コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})
         </div>
         {activity === null ? (
           <div className="activity-item">読み込み中…</div>
         ) : (
-          activity.map((item) => (
-            <div key={item.id} className="activity-item">
-              <span className="actor">{item.actor}</span>{" "}
-              {ACTION_LABELS[item.action] ?? item.action} — {describeActivity(item)}{" "}
-              <span>({new Date(item.createdAt).toLocaleString("ja-JP")})</span>
-            </div>
-          ))
+          <div className="comments">
+            {activity
+              .filter((a) => a.action === "comment")
+              .slice()
+              .reverse()
+              .map((item) => {
+                const who = actorInfo(item.actor);
+                const text = commentText(item);
+                return (
+                  <div key={item.id} className={`comment-card ${who.kind}`}>
+                    <div className="comment-head">
+                      <span className={`actor-badge ${who.kind}`}>{who.label}</span>
+                      <span className="comment-time" title={new Date(item.createdAt).toLocaleString("ja-JP")}>
+                        {relativeTime(item.createdAt)}
+                      </span>
+                      <CopyButton text={text} title="コメントをコピー" />
+                    </div>
+                    <CommentBody text={text} />
+                  </div>
+                );
+              })}
+          </div>
         )}
+        <div className="comment-box">
+          <AutoTextarea
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / Ctrl+Enterで送信)"
+            minHeight={60}
+            onKeyDown={(e) => {
+              // Ctrl/Cmd+Enterで送信(IME変換確定は除外)。Enter単独は改行
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                postComment();
+              }
+            }}
+          />
+          <div className="comment-actions">
+            <span className="comment-hint">Ctrl+Enterで送信</span>
+            <button className="btn" onClick={postComment} disabled={posting || !comment.trim()}>
+              {posting ? "送信中…" : "コメント"}
+            </button>
+          </div>
+        </div>
+        <details className="history-fold">
+          <summary>
+            変更履歴({activity === null ? "…" : activity.filter((a) => a.action !== "comment").length})
+          </summary>
+          {activity
+            ?.filter((a) => a.action !== "comment")
+            .map((item) => {
+              const who = actorInfo(item.actor);
+              return (
+                <div key={item.id} className="activity-item">
+                  <span className={`actor-badge ${who.kind}`}>{who.label}</span>{" "}
+                  {ACTION_LABELS[item.action] ?? item.action}
+                  {describeActivity(item) && <> — {describeActivity(item)}</>}{" "}
+                  <span className="comment-time">{relativeTime(item.createdAt)}</span>
+                </div>
+              );
+            })}
+        </details>
       </div>
     </>
   );
