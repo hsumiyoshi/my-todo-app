@@ -122,6 +122,8 @@ export default function TaskDetail({
   );
   // ユーザーが編集を始めたらサーバー値でフォームを上書きしない
   const dirty = useRef(false);
+  // 説明欄: 表示はリッチレンダリング、クリックで編集モード
+  const [editingDesc, setEditingDesc] = useState(false);
 
   const load = useCallback(
     async (refreshForm: boolean) => {
@@ -291,13 +293,29 @@ export default function TaskDetail({
         onChange={set("title")}
         placeholder="タスク名"
       />
-      <AutoTextarea
-        className="desc-input"
-        value={form.description}
-        onChange={set("description")}
-        placeholder="説明を追加…"
-        minHeight={44}
-      />
+      {editingDesc || !form.description.trim() ? (
+        <AutoTextarea
+          className="desc-input"
+          value={form.description}
+          onChange={set("description")}
+          placeholder="説明を追加…(**太字** `code` ```ブロック``` - 箇条書き)"
+          minHeight={44}
+          autoFocus={editingDesc}
+          onBlur={() => setEditingDesc(false)}
+        />
+      ) : (
+        <div
+          className="desc-render"
+          title="クリックで編集"
+          onClick={(e) => {
+            // リンクのクリックは編集モードに入らずそのまま開く
+            if ((e.target as HTMLElement).closest("a")) return;
+            setEditingDesc(true);
+          }}
+        >
+          <CommentBody text={form.description} />
+        </div>
+      )}
       <div className="meta-row">
         <StatusPicker
           status={form.status}

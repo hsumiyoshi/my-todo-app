@@ -2690,3 +2690,21 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     opacity: 1;
   }
 }
+
+/* 説明欄のリッチ表示(クリックで編集モードへ) */
+.desc-render {
+  min-height: 24px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  cursor: text;
+}
+
+.desc-render:hover {
+  background: var(--surface-2);
+  box-shadow: 0 0 0 4px var(--surface-2);
+}
+
+.desc-render .comment-body {
+  font-size: 13px;
+  color: var(--text-2);
+}
