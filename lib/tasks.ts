@@ -77,7 +77,7 @@ export function promoteScheduled(): Task[] {
   }
   const promoted = targets.map((row) => toApi({ ...row, status: "todo" }));
   for (const t of promoted) {
-    if (t.assigneeType === "ai") void dispatchAiTask(t);
+    if (t.assigneeType === "ai") void dispatchAiTask(t, SYSTEM_ACTOR);
   }
   return promoted;
 }
@@ -395,7 +395,7 @@ export function createTask(input: TaskInput, actor: Actor): Task {
   logActivity(row.id, actor, "create", { title: row.title });
   const api = toApi(row);
   if (api.assigneeType === "ai" && api.status === "todo") {
-    void dispatchAiTask(api);
+    void dispatchAiTask(api, actor);
   }
   return api;
 }
@@ -526,7 +526,7 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     result.status === "todo" &&
     (existing.status !== "todo" || existing.assigneeType !== "ai")
   ) {
-    void dispatchAiTask(result);
+    void dispatchAiTask(result, actor);
   }
   return result;
 }
