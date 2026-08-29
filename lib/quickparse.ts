@@ -1,6 +1,7 @@
 /**
  * クイック入力の簡易記法パーサ(DESIGN.md §5)。
  * 対応: `#タグ` / `due:today|tomorrow|YYYY-MM-DD` / `sched:同形式` / `proj:プロジェクト名`
+ *       / `status:todo などステータス直接指定`
  */
 export interface QuickParsed {
   title: string;
@@ -8,7 +9,18 @@ export interface QuickParsed {
   dueDate?: string;
   scheduledDate?: string;
   project?: string;
+  status?: string;
 }
+
+const QUICK_STATUSES = [
+  "inbox",
+  "backlog",
+  "todo",
+  "doing",
+  "waiting",
+  "waiting_ext",
+  "done",
+];
 
 function resolveDate(token: string, today: string): string | undefined {
   if (token === "today") return today;
@@ -26,6 +38,7 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   let dueDate: string | undefined;
   let scheduledDate: string | undefined;
   let project: string | undefined;
+  let status: string | undefined;
 
   const rest = input
     .split(/\s+/)
@@ -55,10 +68,15 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
           return false;
         }
       }
+      const st = word.match(/^status:(\S+)$/);
+      if (st && QUICK_STATUSES.includes(st[1])) {
+        status = st[1];
+        return false;
+      }
       return true;
     })
     .join(" ")
     .trim();
 
-  return { title: rest, tags, dueDate, scheduledDate, project };
+  return { title: rest, tags, dueDate, scheduledDate, project, status };
 }

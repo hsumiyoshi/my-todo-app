@@ -38,7 +38,8 @@ export default function TaskList({ status, query }: Props) {
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [modalTask, setModalTask] = useState<ApiTask | null>(null);
-  const [selectedIdx, setSelectedIdx] = useState(-1);
+  // 選択は行位置ではなくタスクIDで追跡する(行の増減で選択が別タスクに飛ばないように)
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const groupRef = useRef<HTMLDivElement>(null);
   const searching = !!query?.trim();
@@ -73,8 +74,8 @@ export default function TaskList({ status, query }: Props) {
   // キーボード操作: j/k 移動・x 完了・s ステータス巡回・1〜4 優先度・e/Enter 展開・c コピー
   const tasksRef = useRef<ApiTask[] | null>(null);
   tasksRef.current = tasks;
-  const selectedRef = useRef(-1);
-  selectedRef.current = selectedIdx;
+  const selectedRef = useRef<string | null>(null);
+  selectedRef.current = selectedId;
   const expandedRef = useRef<string | null>(null);
   expandedRef.current = expandedId;
 
@@ -85,13 +86,15 @@ export default function TaskList({ status, query }: Props) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const list = tasksRef.current;
       if (!list || list.length === 0) return;
-      const idx = selectedRef.current;
+      const idx = list.findIndex((t) => t.id === selectedRef.current);
       const current = idx >= 0 ? list[idx] : undefined;
 
       const move = (delta: number) => {
         e.preventDefault();
         const next = idx < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, idx + delta));
-        setSelectedIdx(next);
+        setSelectedId(list[next].id);
+        // 詳細を開いたまま移動したら、開く対象も追従させる(見ている物と操作対象を一致させる)
+        if (expandedRef.current) setExpandedId(list[next].id);
         groupRef.current
           ?.querySelectorAll(".row")
           [next]?.scrollIntoView({ block: "nearest" });
@@ -103,11 +106,14 @@ export default function TaskList({ status, query }: Props) {
 
       if (e.key === "x") {
         e.preventDefault();
-        patchTask(current.id, { status: current.status === "done" ? "todo" : "done" });
-      } else if (e.key === "s") {
+        // 完了の取り消しは直前のステータスへ戻す(サーバー側で履歴から復元)
+        patchTask(current.id, current.status === "done" ? { revert: true } : { status: "done" });
+      } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
-        const order = STATUS_ORDER as readonly string[];
-        const next = order[(order.indexOf(current.status) + 1) % order.length];
+        // Archivedは巡回から除外(誤爆で即アーカイブしない。ピッカーからのみ)。Shift+Sで逆巡回
+        const order = (STATUS_ORDER as readonly string[]).filter((st) => st !== "archived");
+        const delta = e.shiftKey ? -1 : 1;
+        const next = order[(order.indexOf(current.status) + delta + order.length) % order.length];
         patchTask(current.id, { status: next });
       } else if (["1", "2", "3", "4"].includes(e.key)) {
         e.preventDefault();
@@ -178,10 +184,10 @@ export default function TaskList({ status, query }: Props) {
           <div key={task.id} className="row-wrap">
           <div
             className={`row ${done ? "done" : ""} ${expanded ? "expanded" : ""} ${
-              selectedIdx === i ? "selected" : ""
+              selectedId === task.id ? "selected" : ""
             }`}
             onClick={() => {
-              setSelectedIdx(i);
+              setSelectedId(task.id);
               // モバイルはインライン展開ではなくモーダル(スワイプで閉じられる)
               if (window.matchMedia("(max-width: 700px)").matches) {
                 setModalTask(task);

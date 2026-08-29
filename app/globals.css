@@ -283,9 +283,17 @@ textarea {
 
 .split-layout {
   display: grid;
-  grid-template-columns: 1fr;
+  /* minmax(0,…)にしないと長いコードブロック等が列をmin-contentまで押し広げる */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   align-items: start;
+}
+
+.split-list,
+.split-timeline,
+.row-wrap,
+.row-detail {
+  min-width: 0;
 }
 
 .split-layout.split {
@@ -2707,4 +2715,107 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .desc-render .comment-body {
   font-size: 13px;
   color: var(--text-2);
+}
+
+/* ===== UXレビュー対応の調整 ===== */
+
+/* コメントのコードブロックがページ全体を横に広げないよう封じ込め */
+.activity,
+.comments,
+.comment-card,
+.comment-body,
+.desc-render {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.comment-body pre {
+  max-width: 100%;
+}
+
+/* actor不明(ID未設定)の書き込みは異常として琥珀色で目立たせる */
+.actor-badge.unknown {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+@media (prefers-color-scheme: dark) {
+  .actor-badge.unknown {
+    color: #fbbf24;
+    background: #452f0a;
+  }
+}
+
+/* クイック追加のフィードバックトースト */
+.qa-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.qa-toast .ghost-btn {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.qa-toast-close {
+  color: var(--text-3);
+  font-size: 14px;
+  padding: 0 4px;
+}
+
+/* デスクトップの一覧は1行表示でタイトルを省略(メタ情報を画面外に押し出さない) */
+@media (min-width: 701px) {
+  .row-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* サブタスク名クリックで開ける */
+.subtask-open {
+  text-align: left;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.subtask-open:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* 削除はコメントより下の最下部へ(最頻操作の途中に最危険操作を置かない) */
+.danger-zone {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* グリップはドラッグ専用領域(ブラウザのスクロールに取られない) */
+.drag-grip {
+  touch-action: none;
+}
+
+/* タイムラインは0-24時。デスクトップでは内部スクロールで朝に初期位置を合わせる */
+@media (min-width: 701px) {
+  .timeline-scroll {
+    max-height: calc(100vh - 210px);
+    overflow-y: auto;
+  }
 }

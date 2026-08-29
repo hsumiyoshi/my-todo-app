@@ -109,8 +109,12 @@ export default function Sidebar() {
           ))}
         </div>
       </div>
-      <div className="sidebar-foot">
-        <span className="keycap">N</span> 追加 <span className="keycap">F</span> 検索
+      <div
+        className="sidebar-foot"
+        title="g+i/b/t/d/w/e/o/a/s でビュー移動、j/k 選択、x 完了、s ステータス(Shift+Sで逆)、1-4 優先度、e 詳細、c コピー"
+      >
+        <span className="keycap">N</span> 追加 <span className="keycap">F</span> 検索{" "}
+        <span className="keycap">G</span>+<span className="keycap">T</span> 移動
       </div>
     </aside>
   );

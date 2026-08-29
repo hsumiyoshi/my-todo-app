@@ -203,13 +203,19 @@ export function listTasks(filters: TaskFilters): Task[] {
     conditions.push(eq(tasks.assigneeType, filters.assigneeType));
   }
   if (filters.q) {
-    // "#12" や "12" は表示ID一致、それ以外はタイトル・説明の部分一致
+    // "#12" や "12" は表示ID一致、それ以外はタイトル・説明・コメント本文の部分一致
     const seqMatch = filters.q.trim().match(/^#?(\d+)$/);
     if (seqMatch) {
       conditions.push(eq(tasks.seq, Number(seqMatch[1])));
     } else {
       const pattern = `%${filters.q}%`;
-      conditions.push(or(like(tasks.title, pattern), like(tasks.description, pattern))!);
+      conditions.push(
+        or(
+          like(tasks.title, pattern),
+          like(tasks.description, pattern),
+          sql`${tasks.id} IN (SELECT task_id FROM activity_log WHERE action = 'comment' AND detail LIKE ${pattern})`
+        )!
+      );
     }
   }
 
@@ -436,12 +442,49 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   }
   const nonStatusDiff = { ...diff };
   delete nonStatusDiff["status"];
-  if (Object.keys(nonStatusDiff).length > 0) {
+  // タイムブロックのドラッグ移動・並び替えだけの更新は履歴に残さない
+  // (🔔がドラッグ1回ごとのノイズで埋まるのを防ぐ)
+  const noiseOnly = Object.keys(nonStatusDiff).every((k) =>
+    ["timeBlockStart", "timeBlockEnd", "sortOrder"].includes(k)
+  );
+  if (Object.keys(nonStatusDiff).length > 0 && !noiseOnly) {
     logActivity(id, actor, "update", nonStatusDiff);
   }
 
   const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
   return updated ? toApi(updated) : null;
+}
+
+/**
+ * ステータスを直前の状態に戻す(完了の取り消し等)。
+ * 現在のステータスへの遷移ログから from を拾う。見つからなければ todo に戻す
+ */
+export function revertStatus(id: string, actor: Actor): Task | null {
+  const db = getDb();
+  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!existing) return null;
+  const logs = db
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "status_change")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(20)
+    .all();
+  let previous: string | undefined;
+  for (const log of logs) {
+    try {
+      const detail = JSON.parse(log.detail ?? "{}") as { from?: string; to?: string };
+      if (detail.to === existing.status && detail.from) {
+        previous = detail.from;
+        break;
+      }
+    } catch {
+      // 壊れたdetailは飛ばす
+    }
+  }
+  const target =
+    previous && (TASK_STATUSES as readonly string[]).includes(previous) ? previous : "todo";
+  return updateTask(id, { status: target }, actor);
 }
 
 export function deleteTask(id: string, actor: Actor): boolean {

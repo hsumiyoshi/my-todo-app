@@ -1,14 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { STATUS_LABELS } from "./types";
 
 export const REFRESH_EVENT = "todo:refresh";
 
+interface AddedInfo {
+  id: string;
+  seq: number | null;
+  status: string;
+}
+
 export default function QuickAdd() {
+  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [focused, setFocused] = useState(false);
+  // 追加直後のフィードバック(どこに入ったか見えないと不安になるため)
+  const [added, setAdded] = useState<AddedInfo | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -25,7 +37,10 @@ export default function QuickAdd() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
   }, []);
 
   const submit = async () => {
@@ -39,8 +54,12 @@ export default function QuickAdd() {
         body: JSON.stringify({ quick }),
       });
       if (res.ok) {
+        const data = await res.json();
         setValue("");
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        setAdded({ id: data.task.id, seq: data.task.seq, status: data.task.status });
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(() => setAdded(null), 5000);
       }
     } finally {
       setSaving(false);
@@ -80,8 +99,22 @@ export default function QuickAdd() {
           <span>due:today / due:2026-09-01</span>
           <span>sched:today</span>
           <span>proj:名前</span>
+          <span>status:todo</span>
           <span>Enterでインボックスへ</span>
         </p>
+      )}
+      {added && (
+        <div className="qa-toast" role="status">
+          <span>
+            #{added.seq} を{STATUS_LABELS[added.status] ?? added.status}に追加しました
+          </span>
+          <button className="ghost-btn" onClick={() => router.push(`/tasks/${added.id}`)}>
+            開く
+          </button>
+          <button className="qa-toast-close" aria-label="閉じる" onClick={() => setAdded(null)}>
+            ×
+          </button>
+        </div>
       )}
     </div>
   );

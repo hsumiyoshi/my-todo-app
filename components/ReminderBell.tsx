@@ -209,8 +209,8 @@ export default function ReminderBell() {
             {dueSoon.map((task) =>
               renderRow(task, task.dueDate, task.dueDate !== null && task.dueDate < today)
             )}
-            {upcoming.length > 0 && <div className="bell-section">浮上待ち(Backlogで予定日待ち)</div>}
-            {upcoming.map((task) => renderRow(task, task.scheduledDate, false))}
+            {upcoming.length > 0 && <div className="bell-section">浮上待ち(Backlogで予定日・期限待ち)</div>}
+            {upcoming.map((task) => renderRow(task, task.scheduledDate ?? task.dueDate, false))}
           </div>
           <div className="bell-panel-foot">
             {pushState === "on" || pushState === "off" || pushState === "busy" ? (

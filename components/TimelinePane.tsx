@@ -7,8 +7,10 @@ import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
 
-const DAY_START_HOUR = 6;
+const DAY_START_HOUR = 0;
 const DAY_END_HOUR = 24;
+/** 初期表示でスクロールを合わせる時刻 */
+const INITIAL_SCROLL_HOUR = 6;
 const PX_PER_MIN = 0.8; // 48px / 時間
 const SNAP_MIN = 30;
 const RESIZE_SNAP_MIN = 15;
@@ -89,6 +91,9 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   const [preview, setPreview] = useState<{ id: string; endMin: number } | null>(null);
   const resizeRef = useRef<{ id: string; startMin: number; origEnd: number; y0: number } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // HTML5 DnDのdragover中はdataTransferが読めないため、ドラッグ中ブロックの長さをここに保持
+  const dragDurationRef = useRef<number | null>(null);
   // ドロップ先プレビュー(スナップ済み開始時刻)。ドラッグ中に着地位置を可視化する
   const [dropPreview, setDropPreview] = useState<{ startMin: number; duration: number } | null>(null);
   // タッチ用カスタムドラッグの状態
@@ -120,6 +125,16 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   }, [load]);
 
   usePolling(load);
+
+  // 0時始まりの全日グリッドを、初期表示では朝の時間帯に合わせておく
+  // (初回ロード中はDOMがまだ無いので、読み込み完了も発火条件に含める)
+  const loaded = tasks !== null;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && el.scrollHeight > el.clientHeight) {
+      el.scrollTop = INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
+    }
+  }, [date, loaded]);
 
   const patchBlock = async (taskId: string, startMin: number | null, durationMin: number) => {
     const body =
@@ -184,9 +199,11 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
     e.preventDefault();
     const startMin = snapFromClientY(e.clientY);
     if (startMin !== null) {
-      const duration = Number(e.dataTransfer.getData("duration")) || DEFAULT_DURATION_MIN;
+      const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
       setDropPreview((prev) =>
-        prev?.startMin === startMin ? prev : { startMin, duration: prev?.duration ?? duration }
+        prev?.startMin === startMin && prev?.duration === duration
+          ? prev
+          : { startMin, duration }
       );
     }
   };
@@ -194,20 +211,28 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     const taskId = e.dataTransfer.getData("taskId");
-    const duration = Number(e.dataTransfer.getData("duration")) || DEFAULT_DURATION_MIN;
+    const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
+    dragDurationRef.current = null;
     const startMin = snapFromClientY(e.clientY);
     setDropPreview(null);
     if (!taskId || startMin === null) return;
     patchBlock(taskId, startMin, duration);
   };
 
-  // タッチ端末用: グリップを掴んでのポインタドラッグ(プレビュー付き・指の位置に確実に落ちる)
+  // タッチ端末用: グリップを掴んでのポインタドラッグ(プレビュー付き・指の位置に確実に落ちる)。
+  // 8px以上動くまでは「タップ」とみなし、何も書き込まない(誤タップでの暴発防止)
   const startTouchDrag = (e: React.PointerEvent, taskId: string, duration: number) => {
     if (e.pointerType === "mouse") return; // マウスはHTML5 DnDに任せる
-    e.preventDefault();
     e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let started = false;
     touchDragRef.current = { taskId, duration };
     const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
+        started = true;
+      }
       ev.preventDefault();
       const startMin = snapFromClientY(ev.clientY);
       const d = touchDragRef.current;
@@ -219,9 +244,10 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
       window.removeEventListener("pointercancel", onCancel);
       const d = touchDragRef.current;
       touchDragRef.current = null;
+      setDropPreview(null);
+      if (!started) return; // タップだけならデータを変更しない
       armSuppressClick();
       const startMin = snapFromClientY(ev.clientY);
-      setDropPreview(null);
       if (d && startMin !== null) patchBlock(d.taskId, startMin, d.duration);
     };
     const onCancel = () => {
@@ -265,7 +291,7 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
           </div>
         </div>
 
-        <div className="timeline-scroll">
+        <div className="timeline-scroll" ref={scrollRef}>
         <div
           className="timeline-body"
           ref={bodyRef}
@@ -320,9 +346,12 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer.setData("taskId", task.id);
-                  e.dataTransfer.setData("duration", String(endMin - startMin));
+                  dragDurationRef.current = endMin - startMin;
                 }}
-                onDragEnd={armSuppressClick}
+                onDragEnd={() => {
+                  dragDurationRef.current = null;
+                  armSuppressClick();
+                }}
                 onClick={() => {
                   if (!suppressClickRef.current) onEdit(task);
                 }}
@@ -376,12 +405,12 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData("taskId", task.id);
-                e.dataTransfer.setData(
-                  "duration",
-                  String(task.estimateMin ?? DEFAULT_DURATION_MIN)
-                );
+                dragDurationRef.current = task.estimateMin ?? DEFAULT_DURATION_MIN;
               }}
-              onDragEnd={armSuppressClick}
+              onDragEnd={() => {
+                dragDurationRef.current = null;
+                armSuppressClick();
+              }}
               title="タイムラインにドラッグして時間を確保"
               onClick={() => {
                 if (!suppressClickRef.current) onEdit(task);

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
-import { STATUS_LABELS } from "./types";
+import { actorInfo, STATUS_LABELS } from "./types";
 
 interface FeedItem {
   id: number;
@@ -78,7 +78,9 @@ export default function ActivityBell() {
   usePolling(load);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      return;
+    }
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -90,7 +92,10 @@ export default function ActivityBell() {
     return () => {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
+      // パネルを閉じたら既読にする(毎回「すべて既読」を押させない)
+      markAllRead();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const isUnread = (item: FeedItem) =>
@@ -144,7 +149,9 @@ export default function ActivityBell() {
                 <span className="bell-dot" />
                 <span className="bell-body">
                   <span className="bell-line1">
-                    <span className="actor">{item.actor}</span>{" "}
+                    <span className={`actor-badge ${actorInfo(item.actor).kind}`}>
+                      {actorInfo(item.actor).label}
+                    </span>{" "}
                     {ACTION_LABELS[item.action] ?? item.action}
                     {item.taskSeq !== null && <span className="task-id"> #{item.taskSeq}</span>}
                   </span>

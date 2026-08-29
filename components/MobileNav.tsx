@@ -55,6 +55,8 @@ export default function MobileNav() {
       // 保存できなくてもこのセッション中は効かせる
     }
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    // ステータス選択と同じく、選んだらシートを閉じる(挙動の一貫性)
+    setOpen(false);
   };
 
   usePolling(load);

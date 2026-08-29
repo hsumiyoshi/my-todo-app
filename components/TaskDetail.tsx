@@ -7,7 +7,7 @@ import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
-import { STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { actorInfo, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -27,14 +27,6 @@ function describeActivity(item: ApiActivity): string {
   }
   if (item.action === "update") return Object.keys(detail).join(", ");
   return "";
-}
-
-/** actor文字列を表示用のバッジ種別とラベルに変換 */
-function actorInfo(actor: string): { kind: "human" | "ai" | "system"; label: string } {
-  if (actor === "human") return { kind: "human", label: "自分" };
-  if (actor === "system") return { kind: "system", label: "自動" };
-  if (actor.startsWith("ai:")) return { kind: "ai", label: actor.slice(3) || "AI" };
-  return { kind: "system", label: actor };
 }
 
 /** 「たった今 / n分前 / n時間前 / 昨日 / M/D HH:mm」の相対表示 */
@@ -154,24 +146,24 @@ export default function TaskDetail({
   }, [load]);
 
   // 自動保存: 編集が止まって0.7秒後に変更をPATCHする(保存ボタンなし)
-  const buildPayload = () =>
+  const buildPayload = (f: typeof form) =>
     JSON.stringify({
-      title: form.title,
-      description: form.description,
-      status: form.status,
-      dueDate: form.dueDate,
-      scheduledDate: form.scheduledDate,
-      project: form.project,
-      tags: form.tags
+      title: f.title,
+      description: f.description,
+      status: f.status,
+      dueDate: f.dueDate,
+      scheduledDate: f.scheduledDate,
+      project: f.project,
+      tags: f.tags
         .split(",")
         .map((t) => t.trim().replace(/^#/, ""))
         .filter(Boolean),
-      estimateMin: form.estimateMin ? Number(form.estimateMin) : null,
-      assigneeType: form.assigneeType,
-      priority: form.priority === "" ? null : Number(form.priority),
-      acceptance: form.acceptance,
-      waitingFor: form.waitingFor,
-      links: form.links
+      estimateMin: f.estimateMin ? Number(f.estimateMin) : null,
+      assigneeType: f.assigneeType,
+      priority: f.priority === "" ? null : Number(f.priority),
+      acceptance: f.acceptance,
+      waitingFor: f.waitingFor,
+      links: f.links
         .split("\n")
         .map((l) => l.trim())
         .filter(Boolean),
@@ -181,7 +173,7 @@ export default function TaskDetail({
     if (!dirty.current) return;
     if (!form.title.trim()) return; // タイトル空では保存しない
     const timer = setTimeout(async () => {
-      const payload = buildPayload();
+      const payload = buildPayload(form);
       if (payload === lastSavedRef.current) return;
       setSaveState("saving");
       const res = await fetch(`/api/tasks/${id}`, {
@@ -201,6 +193,31 @@ export default function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, id]);
 
+  // デバウンス中に閉じられても編集を失わない: アンマウント時に未保存分を即時flushする
+  const formRef = useRef(form);
+  formRef.current = form;
+  useEffect(() => {
+    return () => {
+      if (!dirty.current) return;
+      const f = formRef.current;
+      if (!f.title.trim()) return;
+      const payload = buildPayload(f);
+      if (payload === lastSavedRef.current) return;
+      // keepalive付きでページ遷移中でも送り切る
+      fetch(`/api/tasks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      })
+        .then(() => window.dispatchEvent(new CustomEvent(REFRESH_EVENT)))
+        .catch(() => {
+          // 閉じた後の失敗は通知先がない。次回ポーリングでサーバー値に戻る
+        });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
   const remove = async () => {
     if (!confirm("このタスクを削除しますか?")) return;
     await fetch(`/api/tasks/${id}`, { method: "DELETE" });
@@ -212,10 +229,14 @@ export default function TaskDetail({
   const addSubtask = async () => {
     const title = subtaskTitle.trim();
     if (!title) return;
+    // サブタスクは親と同じステータスで作る(親がDone/Archivedならtodo)。
+    // 親Inboxの子が突然Todoビューに現れる違和感を防ぐ
+    const childStatus =
+      task && !["done", "archived"].includes(task.status) ? task.status : "todo";
     const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, parentId: id, status: "todo" }),
+      body: JSON.stringify({ title, parentId: id, status: childStatus }),
     });
     if (res.ok) {
       setSubtaskTitle("");
@@ -366,10 +387,14 @@ export default function TaskDetail({
               />
             </>
           )}
-          {form.status === "waiting" && (
+          {(form.status === "waiting" || form.status === "waiting_ext") && (
             <>
               <label>何を待っているか</label>
-              <input value={form.waitingFor} onChange={set("waitingFor")} />
+              <input
+                value={form.waitingFor}
+                onChange={set("waitingFor")}
+                placeholder={form.status === "waiting_ext" ? "誰の・何待ちか" : ""}
+              />
             </>
           )}
         </div>
@@ -427,7 +452,13 @@ export default function TaskDetail({
               </svg>
             </button>
             {child.seq !== null && <span className="task-id">#{child.seq}</span>}
-            <span className="subtask-title">{child.title}</span>
+            <button
+              className="subtask-title subtask-open"
+              title="サブタスクを開く"
+              onClick={() => router.push(`/tasks/${child.id}`)}
+            >
+              {child.title}
+            </button>
           </div>
         ))}
         <div className="subtask-add">
@@ -441,12 +472,6 @@ export default function TaskDetail({
           />
         </div>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button className="btn danger" onClick={remove}>
-          削除
-        </button>
-      </div>
-
       <div className="activity">
         <div className="section-heading">
           コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})
@@ -514,6 +539,11 @@ export default function TaskDetail({
               );
             })}
         </details>
+      </div>
+      <div className="danger-zone">
+        <button className="btn danger" onClick={remove}>
+          このタスクを削除
+        </button>
       </div>
     </>
   );

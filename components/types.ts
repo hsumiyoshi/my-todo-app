@@ -87,6 +87,19 @@ export const PRIORITY_COLORS: Record<number, string> = {
   3: "#9a9ea6",
 };
 
+/** actor文字列("human" / "ai:<id>" / "system")を表示用のバッジ種別とラベルに変換 */
+export function actorInfo(actor: string): {
+  kind: "human" | "ai" | "system" | "unknown";
+  label: string;
+} {
+  if (actor === "human") return { kind: "human", label: "自分" };
+  if (actor === "system") return { kind: "system", label: "自動" };
+  // actor属性が欠落した書き込みは異常として目立たせる(AI共生の記録が信用できなくなるため)
+  if (actor === "ai:unknown") return { kind: "unknown", label: "⚠ ID未設定" };
+  if (actor.startsWith("ai:")) return { kind: "ai", label: actor.slice(3) || "AI" };
+  return { kind: "system", label: actor };
+}
+
 /** クリックでの巡回順: なし → P1 → P2 → P3 → P0 → なし */
 export function nextPriority(current: number | null): number | null {
   if (current === null) return 1;

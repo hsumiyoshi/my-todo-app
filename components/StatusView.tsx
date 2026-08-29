@@ -79,7 +79,8 @@ export default function StatusView({ status }: { status: string }) {
                   (e.target as HTMLInputElement).blur();
                 }
               }}
-              placeholder="#12 / キーワード"
+              placeholder="検索"
+              title="タイトル・説明・コメントを検索。#12 でID指定"
             />
             {query && (
               <button className="search-clear" onClick={() => setQuery("")} aria-label="クリア">

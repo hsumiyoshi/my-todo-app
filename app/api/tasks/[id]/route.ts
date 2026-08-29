@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { deleteTask, getChildren, getTask, getTaskActivity, updateTask, ValidationError } from "@/lib/tasks";
+import { deleteTask, getChildren, getTask, getTaskActivity, revertStatus, updateTask, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,6 +23,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if (!body) return NextResponse.json({ error: "invalid json body" }, { status: 400 });
 
   try {
+    // { revert: true } はステータスを直前の状態へ戻す(完了の取り消し等)
+    if (body.revert === true) {
+      const reverted = revertStatus(id, actor);
+      if (!reverted) return NextResponse.json({ error: "not found" }, { status: 404 });
+      return NextResponse.json({ task: reverted });
+    }
     const task = updateTask(id, body, actor);
     if (!task) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json({ task });
