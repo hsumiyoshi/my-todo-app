@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions(task_id);
 
+-- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';
 UPDATE tasks SET status = 'doing'   WHERE status = 'in_progress';
@@ -105,7 +111,7 @@ function createDb(): DB {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }
   }
-  // 既存の完了済みタスクのcompleted_byを履歴(status_change→done)から復元
+  // 既存の完了済みタスクのcompleted_byを履歴(status_change→done)から復元(NULLのみ埋める冪等処理)
   sqlite.exec(`
     UPDATE tasks SET completed_by = (
       SELECT actor FROM activity_log
@@ -116,11 +122,23 @@ function createDb(): DB {
     )
     WHERE status = 'done' AND completed_by IS NULL
   `);
-  // 過去のAI完了分は既検収扱いにする(導入時に検収キューが過去分で溢れないように)
-  sqlite.exec(`
-    UPDATE tasks SET reviewed_at = COALESCE(reviewed_at, completed_at), reviewed_by = COALESCE(reviewed_by, 'migration')
-    WHERE status = 'done' AND completed_by LIKE 'ai:%' AND reviewed_at IS NULL
-  `);
+
+  // 修復migration(一度きり): かつて「過去分を既検収扱いにする」backfillが
+  // 再起動のたびに再実行され、新しいAI完了まで reviewedBy='migration' で
+  // 検収済みに塗りつぶしていた。誤って塗られた分を検収キューへ戻す。
+  // 以後この種のbackfillはmetaフラグで一度きりを保証する
+  const done = (key: string) =>
+    sqlite.prepare("SELECT value FROM meta WHERE key = ?").get(key) !== undefined;
+  const markDone = (key: string) =>
+    sqlite
+      .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
+      .run(key, new Date().toISOString());
+  if (!done("fix_migration_review_v39")) {
+    sqlite.exec(
+      "UPDATE tasks SET reviewed_at = NULL, reviewed_by = NULL WHERE reviewed_by = 'migration'"
+    );
+    markDone("fix_migration_review_v39");
+  }
 
   return drizzle(sqlite, { schema });
 }
