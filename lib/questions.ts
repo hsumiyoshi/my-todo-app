@@ -43,6 +43,11 @@ export function askQuestion(
     );
   }
 
+  // 先にステータス遷移(claimガード含む)を通す。拒否されるセッションの
+  // 質問レコードだけが残る事故を防ぐため、質問の挿入はその後
+  const summary = text.trim().slice(0, 60);
+  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor);
+
   const row = db
     .insert(questions)
     .values({
@@ -54,10 +59,6 @@ export function askQuestion(
     })
     .returning()
     .get();
-
-  // タスクを判断待ちへ(質問要約をwaiting_forに)
-  const summary = text.trim().slice(0, 60);
-  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor);
 
   // 人間の判断がボトルネックなので、質問は即時プッシュ(デイリーとは別枠)
   void sendPushToAll({

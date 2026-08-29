@@ -191,13 +191,23 @@ const handler = createMcpHandler(
       },
       async ({ id, report, actualMin }) => {
         try {
-          if (report?.trim()) {
-            addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
+          const existing = getTask(id);
+          if (!existing) return fail(new Error("not found"));
+          // done済みへの再completeを許すと、検収を経ずに報告だけ差し替えられてしまう
+          if (existing.status === "done" || existing.status === "archived") {
+            return fail(
+              new Error("既に完了済みです。報告の追記は add_comment を使ってください")
+            );
           }
+          // 先にステータス遷移(claimガード含む)を通し、成功した場合のみ報告を書く。
+          // 逆順だと、拒否されたセッションの偽の完了報告だけが記録されてしまう
           const patch: Partial<TaskInput> = { status: "done" };
           if (actualMin !== undefined) patch.actualMin = actualMin;
           const task = updateTask(id, patch, currentActor());
           if (!task) return fail(new Error("not found"));
+          if (report?.trim()) {
+            addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
+          }
           return ok({ task, note: "人間の検収待ちになりました" });
         } catch (err) {
           return fail(err);

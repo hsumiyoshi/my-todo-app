@@ -72,31 +72,29 @@ export default function WeeklyReview() {
         return;
       }
     }
+    const patch = async (body: Record<string, unknown>) => {
+      const res = await fetch(`/api/tasks/${current.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return res.ok;
+    };
+    let applied = true;
     if (action === "thisweek") {
-      await fetch(`/api/tasks/${current.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "todo", dueDate: thisFriday(), waitingFor: "" }),
-      });
+      applied = await patch({ status: "todo", dueDate: thisFriday(), waitingFor: "" });
     } else if (action === "archive") {
-      await fetch(`/api/tasks/${current.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "archived" }),
-      });
+      applied = await patch({ status: "archived" });
     } else if (action === "defer") {
-      await fetch(`/api/tasks/${current.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          status: "backlog",
-          scheduledDate: addDays(new Date(), 14),
-        }),
-      });
+      applied = await patch({ status: "backlog", scheduledDate: addDays(new Date(), 14) });
     }
     if (action !== "keep") {
+      if (!applied) {
+        setNotice(`#${current.seq} の更新に失敗しました(スキップします)`);
+      } else {
+        setDecided((v) => v + 1);
+      }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-      setDecided((v) => v + 1);
     }
     setIdx((v) => v + 1);
   };
