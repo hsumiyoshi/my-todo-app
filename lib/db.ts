@@ -139,6 +139,14 @@ function createDb(): DB {
     );
     markDone("fix_migration_review_v39");
   }
+  // 修復(一度きり): claim自動解除の導入前に残った「解けない占有」を掃除する。
+  // 担当が人間 or doing以外の状態で残っているclaimは表明として意味を失っている
+  if (!done("fix_release_stale_claims_v42")) {
+    sqlite.exec(
+      "UPDATE tasks SET claimed_by = NULL, claimed_at = NULL WHERE claimed_by IS NOT NULL AND (assignee_type = 'human' OR status NOT IN ('doing'))"
+    );
+    markDone("fix_release_stale_claims_v42");
+  }
 
   return drizzle(sqlite, { schema });
 }

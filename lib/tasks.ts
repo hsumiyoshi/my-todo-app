@@ -486,15 +486,24 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
       // 再完了は改めて検収対象にする(過去のreviewedAtを引き継がない)
       changes["reviewedAt"] = null;
       changes["reviewedBy"] = null;
-      // 完了で作業占有は解除
-      changes["claimedBy"] = null;
-      changes["claimedAt"] = null;
     } else if (existing.status === "done") {
       changes["completedAt"] = null;
       changes["completedBy"] = null;
       changes["reviewedAt"] = null;
       changes["reviewedBy"] = null;
     }
+    // 作業占有(claim)は「AIが今このタスクを触っている」の表明なので、
+    // doingへの遷移以外(完了・待ちへ移す・todoへ戻す・寝かせる等)では自動で解く。
+    // 明示releaseの呼び忘れを故障点にしない(状態遷移で解けるものは状態遷移で解く)
+    if (patch.status !== "doing") {
+      changes["claimedBy"] = null;
+      changes["claimedAt"] = null;
+    }
+  }
+  // 担当が人間に移った時点でも占有は意味を失うので解く
+  if (patch.assigneeType === "human" && existing.assigneeType !== "human") {
+    changes["claimedBy"] = null;
+    changes["claimedAt"] = null;
   }
 
   if (Object.keys(changes).length === 0) return toApi(existing);

@@ -263,7 +263,7 @@ const handler = createMcpHandler(
       "claim_task",
       {
         description:
-          "タスクの着手を宣言する(作業占有)。他のセッションとの二重着手を防ぐ。占有は24時間で自動失効する。着手前に必ず呼ぶこと",
+          "タスクの着手を宣言する(作業占有)。他のセッションとの二重着手を防ぐ。占有は24時間で自動失効するほか、doing以外へのステータス遷移・担当が人間に戻った時点で自動的に解除される(明示的なreleaseは不要)。着手前に必ず呼ぶこと",
         inputSchema: { task_id: z.string() },
       },
       async ({ task_id }) => {

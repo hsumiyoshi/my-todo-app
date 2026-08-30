@@ -194,7 +194,7 @@ server.registerTool(
   "claim_task",
   {
     description:
-      "タスクの着手を宣言する(作業占有・24時間で自動失効)。着手前に必ず呼ぶこと。他セッション占有中はエラーになる",
+      "タスクの着手を宣言する(作業占有)。24時間で自動失効するほか、doing以外への遷移・担当が人間に戻った時点で自動解除される(明示releaseは不要)。着手前に必ず呼ぶこと",
     inputSchema: { task_id: z.string() },
   },
   async ({ task_id }) => {
