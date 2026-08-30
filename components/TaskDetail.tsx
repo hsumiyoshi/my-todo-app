@@ -343,6 +343,18 @@ export default function TaskDetail({
 
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState("");
+  // モバイル: コメント入力中は入力バーをキーボードの上に固定し、本文を見ながら書けるようにする
+  const [composing, setComposing] = useState(false);
+  const composeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startComposing = () => {
+    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    if (composeTimer.current) clearTimeout(composeTimer.current);
+    setComposing(true);
+  };
+  const stopComposing = () => {
+    // 送信ボタンのタップがblurで潰れないよう少し待ってから解除
+    composeTimer.current = setTimeout(() => setComposing(false), 250);
+  };
   const postComment = async () => {
     const text = comment.trim();
     if (!text || posting) return;
@@ -609,12 +621,15 @@ export default function TaskDetail({
         <div className="section-heading">
           コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})
         </div>
-        <div className="comment-box">
+        {composing && <div className="compose-spacer" />}
+        <div className={`comment-box ${composing ? "composing" : ""}`}>
           <AutoTextarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder="コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / Ctrl+Enterで送信)"
             minHeight={60}
+            onFocus={startComposing}
+            onBlur={stopComposing}
             onKeyDown={(e) => {
               // Ctrl/Cmd+Enterで送信(IME変換確定は除外)。Enter単独は改行
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {

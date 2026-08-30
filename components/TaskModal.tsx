@@ -42,6 +42,8 @@ export default function TaskModal({
       if (!vv) return;
       const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
       overlay.style.paddingBottom = inset > 0 ? `${inset}px` : "";
+      // 固定表示のコメント入力バーがキーボードの真上に座れるよう高さを配る
+      overlay.style.setProperty("--kb-inset", `${inset}px`);
     };
     vv?.addEventListener("resize", onViewportChange);
     vv?.addEventListener("scroll", onViewportChange);
@@ -49,6 +51,8 @@ export default function TaskModal({
     const onFocusIn = (e: FocusEvent) => {
       const el = e.target as HTMLElement;
       if (!["TEXTAREA", "INPUT"].includes(el.tagName)) return;
+      // コメント欄は入力中キーボード上に固定表示されるのでスクロール不要
+      if (el.closest(".comment-box")) return;
       // キーボードのアニメーション完了を待ってから見える位置へ
       setTimeout(() => {
         el.scrollIntoView({ block: "center", behavior: "smooth" });
