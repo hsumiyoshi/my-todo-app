@@ -30,6 +30,39 @@ export default function TaskModal({
     };
   }, []);
 
+  // ソフトウェアキーボード対策: キーボードの高さ分だけ下に余白を足し、
+  // フォーカスした入力欄をキーボードの上まで自動スクロールする
+  // (iOSはキーボードが出てもレイアウトが縮まないため、対策なしだと入力欄が隠れる)
+  useEffect(() => {
+    const overlay = overlayRef.current;
+    if (!overlay) return;
+    const vv = window.visualViewport;
+
+    const onViewportChange = () => {
+      if (!vv) return;
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      overlay.style.paddingBottom = inset > 0 ? `${inset}px` : "";
+    };
+    vv?.addEventListener("resize", onViewportChange);
+    vv?.addEventListener("scroll", onViewportChange);
+
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as HTMLElement;
+      if (!["TEXTAREA", "INPUT"].includes(el.tagName)) return;
+      // キーボードのアニメーション完了を待ってから見える位置へ
+      setTimeout(() => {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 300);
+    };
+    overlay.addEventListener("focusin", onFocusIn);
+
+    return () => {
+      vv?.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("scroll", onViewportChange);
+      overlay.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
+
   // 下スワイプで閉じる(スクロールが最上部のときだけドラッグを開始)
   useEffect(() => {
     const panel = panelRef.current;
