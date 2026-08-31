@@ -19,6 +19,8 @@ export const tasks = sqliteTable("tasks", {
   acceptance: text("acceptance"),
   links: text("links"),
   assigneeType: text("assignee_type").notNull().default("human"),
+  /** 担当AIの識別子(例 "claude-code:haruki")。NULL=どのAIでも拾える共有プール */
+  assigneeId: text("assignee_id"),
   waitingFor: text("waiting_for"),
   sortOrder: real("sort_order"),
   createdBy: text("created_by").notNull(),

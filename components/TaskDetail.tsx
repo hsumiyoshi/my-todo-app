@@ -76,6 +76,7 @@ function formFrom(t: ApiTask) {
     tags: t.tags.join(", "),
     estimateMin: t.estimateMin?.toString() ?? "",
     assigneeType: t.assigneeType,
+    assigneeId: t.assigneeId ?? "",
     priority: t.priority?.toString() ?? "",
     acceptance: t.acceptance ?? "",
     waitingFor: t.waitingFor ?? "",
@@ -93,6 +94,7 @@ const EMPTY_FORM = {
   tags: "",
   estimateMin: "",
   assigneeType: "human",
+  assigneeId: "",
   priority: "",
   acceptance: "",
   waitingFor: "",
@@ -127,6 +129,10 @@ export default function TaskDetail({
   );
   // ユーザーが編集を始めたらサーバー値でフォームを上書きしない
   const dirty = useRef(false);
+  // ユーザーが実際に触ったフィールドだけをPATCHする。
+  // 全フィールド送信だと、古いリストキャッシュで初期化されたフォーム値
+  // (例: 変更済みのassigneeType)を黙って書き戻す事故が起きる
+  const touchedRef = useRef<Set<keyof ReturnType<typeof formFrom>>>(new Set());
   // 説明欄: 表示はリッチレンダリング、クリックで編集モード
   const [editingDesc, setEditingDesc] = useState(false);
   // コメント・履歴の表示件数(大量でもDOMを溢れさせない)
@@ -150,7 +156,10 @@ export default function TaskDetail({
       setActivity(data.activity);
       setChildren(data.children ?? []);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する
-      if (refreshForm || !dirty.current) setForm(formFrom(t));
+      if (refreshForm || !dirty.current) {
+        setForm(formFrom(t));
+        touchedRef.current.clear();
+      }
     },
     [id, router]
   );
@@ -161,9 +170,9 @@ export default function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
-  // 自動保存: 編集が止まって0.7秒後に変更をPATCHする(保存ボタンなし)
-  const buildPayload = (f: typeof form) =>
-    JSON.stringify({
+  // 自動保存: 編集が止まって0.7秒後に「触ったフィールドだけ」をPATCHする(保存ボタンなし)
+  const buildPayload = (f: typeof form) => {
+    const full: Record<string, unknown> = {
       title: f.title,
       description: f.description,
       status: f.status,
@@ -176,6 +185,7 @@ export default function TaskDetail({
         .filter(Boolean),
       estimateMin: f.estimateMin ? Number(f.estimateMin) : null,
       assigneeType: f.assigneeType,
+      assigneeId: f.assigneeId,
       priority: f.priority === "" ? null : Number(f.priority),
       acceptance: f.acceptance,
       waitingFor: f.waitingFor,
@@ -183,7 +193,14 @@ export default function TaskDetail({
         .split("\n")
         .map((l) => l.trim())
         .filter(Boolean),
-    });
+    };
+    // キー順を固定してlastSavedRefとの文字列比較を安定させる
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(full)) {
+      if (touchedRef.current.has(key as keyof typeof f)) out[key] = full[key];
+    }
+    return JSON.stringify(out);
+  };
 
   /**
    * 保存本体。失敗(オフライン等)しても編集を失わない:
@@ -231,11 +248,11 @@ export default function TaskDetail({
   };
 
   useEffect(() => {
-    if (!dirty.current) return;
-    if (!form.title.trim()) return; // タイトル空では保存しない
+    if (!dirty.current || touchedRef.current.size === 0) return;
+    if (touchedRef.current.has("title") && !form.title.trim()) return; // タイトル空では保存しない
     const timer = setTimeout(() => {
       const payload = buildPayload(form);
-      if (payload === lastSavedRef.current) return;
+      if (payload === lastSavedRef.current || payload === "{}") return;
       void saveNow(payload);
     }, 700);
     return () => clearTimeout(timer);
@@ -277,11 +294,11 @@ export default function TaskDetail({
   formRef.current = form;
   useEffect(() => {
     return () => {
-      if (!dirty.current) return;
+      if (!dirty.current || touchedRef.current.size === 0) return;
       const f = formRef.current;
-      if (!f.title.trim()) return;
+      if (touchedRef.current.has("title") && !f.title.trim()) return;
       const payload = buildPayload(f);
-      if (payload === lastSavedRef.current) return;
+      if (payload === lastSavedRef.current || payload === "{}") return;
       // keepalive付きでページ遷移中でも送り切る
       fetch(`/api/tasks/${id}`, {
         method: "PATCH",
@@ -384,6 +401,7 @@ export default function TaskDetail({
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     dirty.current = true;
+    touchedRef.current.add(key);
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
   };
 
@@ -394,6 +412,7 @@ export default function TaskDetail({
 
   const setField = (key: keyof typeof form, value: string) => {
     dirty.current = true;
+    touchedRef.current.add(key);
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -523,6 +542,12 @@ export default function TaskDetail({
           <input type="number" value={form.estimateMin} onChange={set("estimateMin")} />
           {form.assigneeType === "ai" && (
             <>
+              <label>担当AI</label>
+              <input
+                value={form.assigneeId}
+                onChange={set("assigneeId")}
+                placeholder="例: claude-code:haruki(空=どのAIでも)"
+              />
               <label>受け入れ条件</label>
               <AutoTextarea
                 value={form.acceptance}

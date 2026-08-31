@@ -105,8 +105,8 @@ function createDb(): DB {
   }
   sqlite.exec("UPDATE tasks SET seq = rowid WHERE seq IS NULL");
 
-  // 検収キュー・claim用の列(v32)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at"]) {
+  // 検収キュー・claim用の列(v32)+担当AI(v45)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }
@@ -141,6 +141,14 @@ function createDb(): DB {
   }
   // 修復(一度きり): claim自動解除の導入前に残った「解けない占有」を掃除する。
   // 担当が人間 or doing以外の状態で残っているclaimは表明として意味を失っている
+  // 移行(一度きり): 複数AI対応前の assigneeType=ai タスクは全て現場セッションのもの
+  // (現場からの報告で確認済み)。担当AIを明示して開発セッションと混ざらないようにする
+  if (!done("backfill_assignee_id_v45")) {
+    sqlite.exec(
+      "UPDATE tasks SET assignee_id = 'claude-code:haruki' WHERE assignee_type = 'ai' AND assignee_id IS NULL"
+    );
+    markDone("backfill_assignee_id_v45");
+  }
   if (!done("fix_release_stale_claims_v42")) {
     sqlite.exec(
       "UPDATE tasks SET claimed_by = NULL, claimed_at = NULL WHERE claimed_by IS NOT NULL AND (assignee_type = 'human' OR status NOT IN ('doing'))"

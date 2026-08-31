@@ -18,6 +18,7 @@ export interface ApiTask {
   acceptance: string | null;
   links: string[];
   assigneeType: string;
+  assigneeId: string | null;
   waitingFor: string | null;
   sortOrder: number | null;
   createdBy: string;

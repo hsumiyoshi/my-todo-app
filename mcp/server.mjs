@@ -58,6 +58,13 @@ function claimedByOther(task) {
   );
 }
 
+/** 担当スコープ: 自分宛(assigneeId一致)か共有プール(未設定)のタスクか */
+function forMe(task) {
+  if (task.assigneeType !== "ai") return true;
+  if (!task.assigneeId) return true;
+  return task.assigneeId === ACTOR_ID;
+}
+
 const taskFields = {
   title: z.string().optional().describe("タスクのタイトル"),
   description: z.string().optional().describe("説明(Markdown可)"),
@@ -76,6 +83,10 @@ const taskFields = {
   acceptance: z.string().optional().describe("受け入れ条件(AI委任タスクの完了定義)"),
   links: z.array(z.string()).optional().describe("関連URL"),
   assigneeType: z.enum(["human", "ai"]).optional().describe("処理する想定の主体"),
+  assigneeId: z
+    .string()
+    .optional()
+    .describe("担当AIの識別子(例 claude-code:haruki)。空文字で解除、未設定=共有プール"),
   waitingFor: z.string().optional().describe("status=waiting/waiting_ext のとき何を待っているか"),
 };
 
@@ -258,9 +269,9 @@ server.registerTool(
         api("GET", "/api/radar"),
       ]);
       return asResult({
-        delegatedTodo: tasksRes.tasks.filter((t) => !claimedByOther(t)),
-        rejected: radarRes.rejected ?? [],
-        needsResponse: radarRes.needsResponse ?? [],
+        delegatedTodo: tasksRes.tasks.filter((t) => forMe(t) && !claimedByOther(t)),
+        rejected: (radarRes.rejected ?? []).filter((r) => forMe(r.task)),
+        needsResponse: (radarRes.needsResponse ?? []).filter((n) => forMe(n.task)),
         openQuestions: questionsRes.questions,
         unreviewedCount: reviewRes.tasks.length,
         unreviewedByOrigin: {
@@ -302,7 +313,7 @@ server.registerTool(
   async () => {
     try {
       const res = await api("GET", "/api/tasks?assignee_type=ai&status=todo");
-      return asResult({ tasks: res.tasks.filter((t) => !claimedByOther(t)) });
+      return asResult({ tasks: res.tasks.filter((t) => forMe(t) && !claimedByOther(t)) });
     } catch (err) {
       return asError(err);
     }

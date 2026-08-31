@@ -41,6 +41,17 @@ function currentActor(): Actor {
   return actorStore.getStore() ?? "ai:unknown";
 }
 
+/**
+ * 担当スコープ: 呼び出し元セッション(X-Actor-Id)のタスクか。
+ * assigneeId未設定は共有プール(誰でも)。絞り忘れを故障点にしないため、
+ * 呼び出し側の引数ではなく接続情報で自動的に決まる
+ */
+function forMe(task: { assigneeType: string; assigneeId: string | null }, me: Actor): boolean {
+  if (task.assigneeType !== "ai") return true;
+  if (!task.assigneeId) return true;
+  return `ai:${task.assigneeId}` === me;
+}
+
 function ok(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
@@ -68,6 +79,12 @@ const taskFieldShapes = {
   acceptance: z.string().optional().describe("受け入れ条件(AI委任タスクの完了定義)"),
   links: z.array(z.string()).optional().describe("関連URL"),
   assigneeType: z.enum(["human", "ai"]).optional().describe("処理する想定の主体"),
+  assigneeId: z
+    .string()
+    .optional()
+    .describe(
+      "担当AIの識別子(例 claude-code:haruki)。空文字で解除。未指定でAI起票なら起票者自身、人間起票ならNULL=どのAIでも拾える共有プール"
+    ),
   waitingFor: z.string().optional().describe("status=waiting/waiting_ext のとき何を待っているか"),
 };
 
@@ -307,9 +324,10 @@ const handler = createMcpHandler(
       },
       async () => {
         const me = currentActor();
-        // 他セッションが作業占有中のタスクは新セッションに提示しない(next_ai_tasksと同基準)
+        // 担当スコープ(forMe)+他セッションが作業占有中のタスクは提示しない
         const delegated = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
           (t) =>
+            forMe(t, me) &&
             !(
               t.claimedBy &&
               t.claimedBy !== me &&
@@ -317,22 +335,28 @@ const handler = createMcpHandler(
               Date.now() - new Date(t.claimedAt).getTime() < 24 * 3600_000
             )
         );
-        const stale = staleTasks().map((s) => ({
-          kind: s.kind,
-          label: STALE_KIND_LABELS[s.kind],
-          task: { id: s.task.id, seq: s.task.seq, title: s.task.title, status: s.task.status },
-        }));
+        const stale = staleTasks()
+          .filter((s) => forMe(s.task, me))
+          .map((s) => ({
+            kind: s.kind,
+            label: STALE_KIND_LABELS[s.kind],
+            task: { id: s.task.id, seq: s.task.seq, title: s.task.title, status: s.task.status },
+          }));
         const unreviewedTasks = listUnreviewed();
-        const rejected = listRejectedOpen().map((r) => ({
-          task: { id: r.task.id, seq: r.task.seq, title: r.task.title, status: r.task.status },
-          reason: r.reason,
-          rejectedAt: r.rejectedAt,
-        }));
-        const needsResponse = listNeedsResponse().map((n) => ({
-          task: { id: n.task.id, seq: n.task.seq, title: n.task.title, status: n.task.status },
-          comment: n.comment,
-          commentAt: n.commentAt,
-        }));
+        const rejected = listRejectedOpen()
+          .filter((r) => forMe(r.task, me))
+          .map((r) => ({
+            task: { id: r.task.id, seq: r.task.seq, title: r.task.title, status: r.task.status },
+            reason: r.reason,
+            rejectedAt: r.rejectedAt,
+          }));
+        const needsResponse = listNeedsResponse()
+          .filter((n) => forMe(n.task, me))
+          .map((n) => ({
+            task: { id: n.task.id, seq: n.task.seq, title: n.task.title, status: n.task.status },
+            comment: n.comment,
+            commentAt: n.commentAt,
+          }));
         return ok({
           delegatedTodo: delegated,
           rejected,
@@ -389,6 +413,7 @@ const handler = createMcpHandler(
         const me = currentActor();
         const tasks = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
           (t) =>
+            forMe(t, me) &&
             !(
               t.claimedBy &&
               t.claimedBy !== me &&

@@ -319,6 +319,8 @@ export interface TaskInput {
   acceptance?: string;
   links?: string[];
   assigneeType?: string;
+  /** 担当AIの識別子(例 "claude-code:haruki")。空文字で解除(=共有プール) */
+  assigneeId?: string;
   waitingFor?: string;
   sortOrder?: number;
 }
@@ -378,6 +380,13 @@ export function createTask(input: TaskInput, actor: Actor): Task {
     acceptance: input.acceptance ?? null,
     links: JSON.stringify(input.links ?? []),
     assigneeType: input.assigneeType ?? "human",
+    // AI委任でAI自身が起票した場合、担当AIは既定で起票者自身。
+    // 人間が起票してAI指定なしならNULL=共有プール(どのAIでも拾える)
+    assigneeId:
+      input.assigneeId?.trim().replace(/^ai:/, "") ||
+      (input.assigneeType === "ai" && actor.startsWith("ai:") && actor !== "ai:unknown"
+        ? actor.slice(3)
+        : null),
     waitingFor: input.waitingFor ?? null,
     sortOrder: input.sortOrder ?? null,
     createdBy: actor,
@@ -473,6 +482,13 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
       throw new ValidationError(`invalid assignee_type: ${patch.assigneeType}`);
     }
     assign("assigneeType", patch.assigneeType);
+    if (patch.assigneeType === "human" && patch.assigneeId === undefined) {
+      // 人間担当に戻ったら担当AI指定も外す
+      assign("assigneeId", null);
+    }
+  }
+  if (patch.assigneeId !== undefined) {
+    assign("assigneeId", patch.assigneeId.trim().replace(/^ai:/, "") || null);
   }
 
   let statusChanged = false;
