@@ -788,7 +788,9 @@ export function staleTasks(): StaleItem[] {
       row.assigneeType === "ai" &&
       row.status === "todo" &&
       row.updatedAt < h24 &&
-      !claimActive(row)
+      !claimActive(row) &&
+      // 浮上日が未来 = 意図的にその日まで着手しないタスク。未着手ではなく待機中
+      !(row.scheduledDate && row.scheduledDate > new Date(now).toLocaleDateString("sv-SE"))
     ) {
       push("ai_unstarted", row);
     } else if (["waiting", "waiting_ext"].includes(row.status) && row.updatedAt < d5) {

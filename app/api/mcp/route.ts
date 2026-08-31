@@ -52,6 +52,11 @@ function forMe(task: { assigneeType: string; assigneeId: string | null }, me: Ac
   return `ai:${task.assigneeId}` === me;
 }
 
+/** 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない */
+function notDeferred(task: { scheduledDate: string | null }): boolean {
+  return !(task.scheduledDate && task.scheduledDate > todayStr());
+}
+
 function ok(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
@@ -328,6 +333,7 @@ const handler = createMcpHandler(
         const delegated = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
           (t) =>
             forMe(t, me) &&
+            notDeferred(t) &&
             !(
               t.claimedBy &&
               t.claimedBy !== me &&
@@ -406,7 +412,7 @@ const handler = createMcpHandler(
       "next_ai_tasks",
       {
         description:
-          "AIに委任済みで未着手のタスク一覧(autopilot用)。他セッションが作業占有中(claim)のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
+          "AIに委任済みで着手可能なタスク一覧(autopilot用)。他セッションが作業占有中(claim)のタスクと、浮上日(scheduled_date)が未来のタスク(=その日まで着手しない意思表示)は除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
         inputSchema: {},
       },
       async () => {
@@ -414,6 +420,7 @@ const handler = createMcpHandler(
         const tasks = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
           (t) =>
             forMe(t, me) &&
+            notDeferred(t) &&
             !(
               t.claimedBy &&
               t.claimedBy !== me &&

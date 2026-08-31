@@ -65,6 +65,13 @@ function forMe(task) {
   return task.assigneeId === ACTOR_ID;
 }
 
+/** 浮上日が未来のタスクはまだ着手対象ではない */
+function notDeferred(task) {
+  if (!task.scheduledDate) return true;
+  const today = new Date().toLocaleDateString("sv-SE");
+  return task.scheduledDate <= today;
+}
+
 const taskFields = {
   title: z.string().optional().describe("タスクのタイトル"),
   description: z.string().optional().describe("説明(Markdown可)"),
@@ -269,7 +276,7 @@ server.registerTool(
         api("GET", "/api/radar"),
       ]);
       return asResult({
-        delegatedTodo: tasksRes.tasks.filter((t) => forMe(t) && !claimedByOther(t)),
+        delegatedTodo: tasksRes.tasks.filter((t) => forMe(t) && notDeferred(t) && !claimedByOther(t)),
         rejected: (radarRes.rejected ?? []).filter((r) => forMe(r.task)),
         needsResponse: (radarRes.needsResponse ?? []).filter((n) => forMe(n.task)),
         openQuestions: questionsRes.questions,
@@ -313,7 +320,7 @@ server.registerTool(
   async () => {
     try {
       const res = await api("GET", "/api/tasks?assignee_type=ai&status=todo");
-      return asResult({ tasks: res.tasks.filter((t) => forMe(t) && !claimedByOther(t)) });
+      return asResult({ tasks: res.tasks.filter((t) => forMe(t) && notDeferred(t) && !claimedByOther(t)) });
     } catch (err) {
       return asError(err);
     }
