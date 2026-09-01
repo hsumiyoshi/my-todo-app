@@ -51,6 +51,9 @@ export default function TaskModal({
     const onFocusIn = (e: FocusEvent) => {
       const el = e.target as HTMLElement;
       if (!["TEXTAREA", "INPUT"].includes(el.tagName)) return;
+      // キーボードのアニメーション完了後にインセットを再計測する
+      // (iOSはresizeイベントの発火タイミングが揺れるため保険をかける)
+      setTimeout(onViewportChange, 350);
       // コメント欄は入力中キーボード上に固定表示されるのでスクロール不要
       if (el.closest(".comment-box")) return;
       // キーボードのアニメーション完了を待ってから見える位置へ
@@ -108,6 +111,13 @@ export default function TaskModal({
         setTimeout(() => onCloseRef.current(), 160);
       } else {
         panel.style.transform = "translateY(0)";
+        // アニメーション完了後にtransformを完全に外す。残しておくと(単位行列でも)
+        // パネルがfixed要素のcontaining blockになり、iOSでキーボード上の
+        // コメント入力バーの位置が狂う
+        setTimeout(() => {
+          panel.style.transform = "";
+          panel.style.transition = "";
+        }, 220);
       }
     };
 
