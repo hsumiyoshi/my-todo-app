@@ -490,6 +490,18 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   if (patch.assigneeId !== undefined) {
     assign("assigneeId", patch.assigneeId.trim().replace(/^ai:/, "") || null);
   }
+  // 人間担当→AI担当に切り替えたとき担当AIが空なら、起票したAIを既定にする。
+  // (AIが人間宛に出した日課カードを「AIに戻す」操作で共有プールへ落ちるのを防ぐ。
+  //  人間が起票したタスクは従来どおりNULL=共有プールのまま)
+  if (
+    patch.assigneeType === "ai" &&
+    existing.assigneeType !== "ai" &&
+    !(changes["assigneeId"] ?? existing.assigneeId) &&
+    existing.createdBy.startsWith("ai:") &&
+    existing.createdBy !== "ai:unknown"
+  ) {
+    assign("assigneeId", existing.createdBy.slice(3));
+  }
 
   let statusChanged = false;
   if (patch.status !== undefined && patch.status !== existing.status) {
