@@ -755,8 +755,11 @@ export interface StaleItem {
   task: Task;
 }
 
+/** 期限がこの日数以内(または期限なし)のAI委任だけを「未着手の停滞」とみなす */
+export const AI_UNSTARTED_DUE_WINDOW_DAYS = 3;
+
 export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
-  ai_unstarted: "AI委任が24時間未着手",
+  ai_unstarted: "AI委任が未着手(期限なしで24h超、または期限3日以内)",
   claim_expired: "セッションが着手したまま失効",
   waiting_stale: "待ちのまま5日以上",
   backlog_stale: "Backlogで14日以上放置",
@@ -769,6 +772,8 @@ export function staleTasks(): StaleItem[] {
   const h24 = new Date(now - 24 * 3600_000).toISOString();
   const d5 = new Date(now - 5 * 24 * 3600_000).toISOString();
   const d14 = new Date(now - 14 * 24 * 3600_000).toISOString();
+  const today = todayStr();
+  const dueSoon = addDays(today, AI_UNSTARTED_DUE_WINDOW_DAYS);
   const rows = db
     .select()
     .from(tasks)
@@ -787,7 +792,7 @@ export function staleTasks(): StaleItem[] {
       // 浮上日が設定されていれば意図的な寝かせなので除外
       row.assigneeType === "ai" &&
       row.status === "backlog" &&
-      !(row.scheduledDate && row.scheduledDate > new Date(now).toLocaleDateString("sv-SE"))
+      !(row.scheduledDate && row.scheduledDate > today)
     ) {
       push("ai_backlog", row);
     } else if (
@@ -802,7 +807,10 @@ export function staleTasks(): StaleItem[] {
       row.updatedAt < h24 &&
       !claimActive(row) &&
       // 浮上日が未来 = 意図的にその日まで着手しないタスク。未着手ではなく待機中
-      !(row.scheduledDate && row.scheduledDate > new Date(now).toLocaleDateString("sv-SE"))
+      !(row.scheduledDate && row.scheduledDate > today) &&
+      // 期限が先(3日より後)のタスクも同様に「まだ着手しない」が意図。
+      // 期限なしは「投げたら拾ってほしい」ものなので従来どおり24hで停滞扱い
+      !(row.dueDate && row.dueDate > dueSoon)
     ) {
       push("ai_unstarted", row);
     } else if (["waiting", "waiting_ext"].includes(row.status) && row.updatedAt < d5) {
