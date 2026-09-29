@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, isNotNull, isNull, notInArray } from "drizzle-or
 import { getDb } from "./db";
 import { activityLog, OPEN_STATUSES, questions, tasks } from "./schema";
 import { listUnreviewed, todayStr } from "./tasks";
+import { CLOSED_TASK_STATUSES } from "./questions";
 
 /** ISO datetime(UTC) をサーバーローカルの YYYY-MM-DD に変換 */
 function localDate(iso: string): string {
@@ -146,10 +147,12 @@ export function computeStats(): Stats {
   const responseHours = answered.map(
     (q) => (new Date(q.answeredAt!).getTime() - new Date(q.createdAt).getTime()) / 3600000
   );
+  // 完了/アーカイブ済みタスクの質問は判断待ちに数えない(listOpenQuestionsと同じ基準)
   const openQuestionRows = db
     .select({ id: questions.id })
     .from(questions)
-    .where(isNull(questions.answeredAt))
+    .innerJoin(tasks, eq(questions.taskId, tasks.id))
+    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, CLOSED_TASK_STATUSES)))
     .all();
 
   // タグ別の完了数(30日)

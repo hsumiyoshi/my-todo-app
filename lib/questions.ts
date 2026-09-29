@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { questions, tasks, type QuestionRow } from "./schema";
 import { addComment, updateTask, ValidationError, type Task, toApi } from "./tasks";
@@ -71,20 +71,25 @@ export function askQuestion(
   return toApiQuestion(row, task);
 }
 
-/** 未回答の質問(古い順 = 待たせている順) */
+/**
+ * 未回答の質問(古い順 = 待たせている順)。
+ * タスクが完了/アーカイブ済み(または削除済み)なら、その質問はもう判断を要しないので
+ * 一覧・件数・通知から外す。質問レコード自体は消さないので、タスクを戻せば再び浮上する
+ */
 export function listOpenQuestions(): ApiQuestion[] {
   const db = getDb();
   const rows = db
     .select({ q: questions, seq: tasks.seq, title: tasks.title })
     .from(questions)
-    .leftJoin(tasks, eq(questions.taskId, tasks.id))
-    .where(isNull(questions.answeredAt))
+    .innerJoin(tasks, eq(questions.taskId, tasks.id))
+    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, CLOSED_TASK_STATUSES)))
     .orderBy(asc(questions.createdAt))
     .all();
-  return rows.map((r) =>
-    toApiQuestion(r.q, r.title !== null ? { seq: r.seq, title: r.title } : undefined)
-  );
+  return rows.map((r) => toApiQuestion(r.q, { seq: r.seq, title: r.title }));
 }
+
+/** 質問が「判断待ち」として意味を持たなくなるタスク状態 */
+export const CLOSED_TASK_STATUSES: string[] = ["done", "archived"];
 
 /** タスクに紐づく質問(新しい順)。get_taskとブリーフィングで使う */
 export function questionsForTask(taskId: string): ApiQuestion[] {
