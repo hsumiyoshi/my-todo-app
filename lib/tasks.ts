@@ -468,6 +468,7 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   if (patch.timeBlockStart !== undefined) assign("timeBlockStart", patch.timeBlockStart || null);
   if (patch.timeBlockEnd !== undefined) assign("timeBlockEnd", patch.timeBlockEnd || null);
   if (patch.estimateMin !== undefined) assign("estimateMin", patch.estimateMin ?? null);
+  syncEstimateWithBlock(patch, existing, changes, assign);
   if (patch.actualMin !== undefined) assign("actualMin", patch.actualMin ?? null);
   if (patch.project !== undefined) assign("project", patch.project || null);
   if (patch.tags !== undefined) assign("tags", JSON.stringify(patch.tags ?? []));
@@ -746,6 +747,55 @@ export function claimTask(
   logActivity(id, actor, "claim", null);
   const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
   return { ok: true, task: updated ? toApi(updated) : undefined };
+}
+
+/* ===== 見積り ⇔ タイムブロックの長さ(後勝ちで連動) ===== */
+
+/** "YYYY-MM-DDTHH:MM[:SS]" の時刻部分を0時からの分に。タイムラインは日付内の分で扱う */
+function blockMinutesOf(local: string): number {
+  return Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
+}
+
+function blockLocalDatetime(date: string, minutes: number): string {
+  const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
+  const mm = String(minutes % 60).padStart(2, "0");
+  return `${date}T${hh}:${mm}:00`;
+}
+
+/**
+ * 見積りとタイムブロックの長さを同じ値として扱う。最後に触った方が勝つ。
+ * - 見積りを変えた(ブロックの終了は触っていない) → 終了時刻 = 開始 + 見積り(その日の24:00で頭打ち)
+ * - ブロックを置いた/伸縮した(見積りは触っていない) → 見積り = ブロックの長さ
+ * 値が変わらないときは何も書かない(ドラッグ移動を履歴ノイズにしないため)
+ */
+function syncEstimateWithBlock(
+  patch: Partial<TaskInput>,
+  existing: TaskRow,
+  changes: Record<string, unknown>,
+  assign: (column: keyof TaskRow, value: unknown) => void
+) {
+  const start = (changes["timeBlockStart"] ?? existing.timeBlockStart) as string | null;
+  if (!start) return;
+  const date = start.slice(0, 10);
+  const startMin = blockMinutesOf(start);
+
+  const estimateTouched = patch.estimateMin !== undefined;
+  const endTouched = patch.timeBlockEnd !== undefined;
+
+  if (estimateTouched && !endTouched) {
+    const est = patch.estimateMin;
+    if (!est || est <= 0) return; // 見積りを消しただけならブロックはそのまま
+    const end = blockLocalDatetime(date, Math.min(startMin + est, 24 * 60));
+    if (end !== existing.timeBlockEnd) assign("timeBlockEnd", end);
+    return;
+  }
+
+  if (endTouched && !estimateTouched) {
+    const end = changes["timeBlockEnd"] as string | null;
+    if (!end || end.slice(0, 10) !== date) return; // 日付をまたぐブロックは連動対象外
+    const duration = blockMinutesOf(end) - startMin;
+    if (duration > 0 && duration !== existing.estimateMin) assign("estimateMin", duration);
+  }
 }
 
 /* ===== 停滞レーダー ===== */
