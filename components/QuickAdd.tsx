@@ -6,10 +6,45 @@ import { STATUS_LABELS } from "./types";
 
 export const REFRESH_EVENT = "todo:refresh";
 
-interface AddedInfo {
+export interface AddedInfo {
   id: string;
   seq: number | null;
   status: string;
+}
+
+/**
+ * クイック記法でタスクを1件追加する。デスクトップの上部入力とモバイルの追加モーダルで共用。
+ * 成功時は一覧を再読込させ、追加先を返す。失敗時は利用者向けの日本語メッセージを返す
+ */
+export async function submitQuickAdd(
+  quick: string
+): Promise<{ ok: true; added: AddedInfo } | { ok: false; error: string }> {
+  try {
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quick }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      return { ok: true, added: { id: data.task.id, seq: data.task.seq, status: data.task.status } };
+    }
+    const err = (await res.json().catch(() => null))?.error as string | undefined;
+    return {
+      ok: false,
+      error:
+        err === "title is required"
+          ? "タイトルが空です(記法だけでは登録できません)"
+          : err?.startsWith("invalid dueDate")
+            ? "期限の日付が不正です(YYYY-MM-DD / today / tomorrow)"
+            : err?.startsWith("invalid scheduledDate")
+              ? "予定日の日付が不正です(YYYY-MM-DD / today / tomorrow)"
+              : err ?? "追加に失敗しました",
+    };
+  } catch {
+    return { ok: false, error: "オフラインのため追加できませんでした(入力は保持しています)" };
+  }
 }
 
 export default function QuickAdd() {
@@ -51,36 +86,16 @@ export default function QuickAdd() {
     // 前回の成功トーストが残ったままだと失敗時に「追加された」と誤認する
     setAdded(null);
     setError(null);
-    try {
-      const res = await fetch("/api/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quick }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setValue("");
-        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        setAdded({ id: data.task.id, seq: data.task.seq, status: data.task.status });
-        if (toastTimer.current) clearTimeout(toastTimer.current);
-        toastTimer.current = setTimeout(() => setAdded(null), 5000);
-      } else {
-        const err = (await res.json().catch(() => null))?.error as string | undefined;
-        setError(
-          err === "title is required"
-            ? "タイトルが空です(記法だけでは登録できません)"
-            : err?.startsWith("invalid dueDate")
-              ? "期限の日付が不正です(YYYY-MM-DD / today / tomorrow)"
-              : err?.startsWith("invalid scheduledDate")
-                ? "予定日の日付が不正です(YYYY-MM-DD / today / tomorrow)"
-                : err ?? "追加に失敗しました"
-        );
-      }
-    } catch {
-      setError("オフラインのため追加できませんでした(入力は保持しています)");
-    } finally {
-      setSaving(false);
+    const result = await submitQuickAdd(quick);
+    if (result.ok) {
+      setValue("");
+      setAdded(result.added);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setAdded(null), 5000);
+    } else {
+      setError(result.error);
     }
+    setSaving(false);
   };
 
   return (

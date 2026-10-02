@@ -1,6 +1,7 @@
 import CommandPalette from "./CommandPalette";
 import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
+import MobileQuickAdd from "./MobileQuickAdd";
 import Sidebar from "./Sidebar";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
@@ -13,6 +14,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <div className="content-inner">{children}</div>
       </main>
       <MobileNav />
+      <MobileQuickAdd />
     </div>
   );
 }

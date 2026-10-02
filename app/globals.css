@@ -2321,7 +2321,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 
 
-/* ---- モバイル: 左下ステータスボタンとボトムシート ---- */
+/* ---- モバイル: 左下のビュー切替ボタンとボトムシート(右下は＋追加ボタン) ---- */
 .status-fab {
   display: none;
 }
@@ -2330,7 +2330,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .status-fab {
     display: flex;
     position: fixed;
-    right: 16px;
+    left: 16px;
     bottom: calc(18px + env(safe-area-inset-bottom));
     height: 52px;
     padding: 0 18px 0 14px;
@@ -3509,5 +3509,138 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   /* 固定化で流れから抜けた分の場所取り(レイアウトジャンプ防止) */
   .compose-spacer {
     height: 120px;
+  }
+}
+
+/* ===== モバイル: 右下の＋ボタンと追加モーダル(上部の入力欄は置き換え) ===== */
+.add-fab,
+.mqa-toast {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .quick-add-wrap {
+    display: none;
+  }
+  .add-fab {
+    display: flex;
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    z-index: 59;
+  }
+  .add-fab:active {
+    transform: scale(0.95);
+  }
+  /* キーボードに隠れないよう画面上寄せのカード */
+  .mqa-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 110;
+    background: rgba(10, 10, 14, 0.4);
+    display: flex;
+    align-items: flex-start;
+    padding: calc(12px + env(safe-area-inset-top)) 10px 0;
+  }
+  .mqa-modal {
+    width: 100%;
+    background: var(--surface);
+    border-radius: 14px;
+    padding: 12px;
+    box-shadow: var(--shadow-pop);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mqa-head {
+    display: flex;
+    align-items: center;
+  }
+  .mqa-title {
+    flex: 1;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .mqa-close {
+    font-size: 20px;
+    line-height: 1;
+    padding: 2px 6px;
+    color: var(--text-3);
+  }
+  .mqa-input {
+    width: 100%;
+    font-size: 16px; /* 16px未満だとiOSが入力時に画面を拡大する */
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    outline: none;
+  }
+  .mqa-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .mqa-tokens {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .mqa-token {
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    background: var(--surface);
+  }
+  .mqa-token:active {
+    background: var(--selected);
+  }
+  .mqa-error {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--danger);
+  }
+  .mqa-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mqa-help {
+    flex: 1;
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+  /* 追加後のトーストは2つのボタンの上に出す */
+  .mqa-toast {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    z-index: 61;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: var(--shadow-pop);
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .mqa-toast .ghost-btn {
+    margin-left: auto;
+    color: var(--accent);
   }
 }
