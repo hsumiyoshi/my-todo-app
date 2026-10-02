@@ -2,9 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { parseQuickInput } from "@/lib/quickparse";
 import { STATUS_LABELS } from "./types";
 
 export const REFRESH_EVENT = "todo:refresh";
+
+/** 追加時に選べる置き場。判断待ちは ask_human 専用、Done は追加時に使わないので外す */
+export const ADD_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext"] as const;
+
+/**
+ * 実際に入る置き場。サーバーと同じ優先順で決める:
+ * 本文の status: > 追加先の選択 > @ai なら Todo > Inbox
+ */
+export function effectiveAddStatus(quick: string, picked: string | null): string {
+  // 日付は置き場の判定に使わないので固定値でよい
+  const parsed = parseQuickInput(quick, "2000-01-01");
+  return parsed.status ?? picked ?? (parsed.assigneeType === "ai" ? "todo" : "inbox");
+}
 
 export interface AddedInfo {
   id: string;
@@ -17,13 +31,14 @@ export interface AddedInfo {
  * 成功時は一覧を再読込させ、追加先を返す。失敗時は利用者向けの日本語メッセージを返す
  */
 export async function submitQuickAdd(
-  quick: string
+  quick: string,
+  status: string | null = null
 ): Promise<{ ok: true; added: AddedInfo } | { ok: false; error: string }> {
   try {
     const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quick }),
+      body: JSON.stringify(status ? { quick, status } : { quick }),
     });
     if (res.ok) {
       const data = await res.json();
@@ -56,6 +71,8 @@ export default function QuickAdd() {
   // 追加直後のフィードバック(どこに入ったか見えないと不安になるため)
   const [added, setAdded] = useState<AddedInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 追加先。null は自動(Inbox / @ai なら Todo)。続けて同じ所へ入れられるよう追加後も保持する
+  const [picked, setPicked] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -86,7 +103,7 @@ export default function QuickAdd() {
     // 前回の成功トーストが残ったままだと失敗時に「追加された」と誤認する
     setAdded(null);
     setError(null);
-    const result = await submitQuickAdd(quick);
+    const result = await submitQuickAdd(quick, picked);
     if (result.ok) {
       setValue("");
       setAdded(result.added);
@@ -124,6 +141,21 @@ export default function QuickAdd() {
           disabled={saving}
         />
         {!focused && !value && <span className="keycap qa-key">N</span>}
+        <select
+          className="qa-status"
+          value={picked ?? ""}
+          onChange={(e) => setPicked(e.target.value || null)}
+          aria-label="追加先"
+          title="追加先"
+          disabled={saving}
+        >
+          <option value="">自動({STATUS_LABELS[effectiveAddStatus(value, null)]})</option>
+          {ADD_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {STATUS_LABELS[s]}
+            </option>
+          ))}
+        </select>
       </form>
       {focused && (
         <p className="qa-hint">

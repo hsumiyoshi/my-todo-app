@@ -1065,6 +1065,21 @@ a.link-text:hover {
   font-size: 13px;
 }
 
+.qa-status {
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  font-size: 12px;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+
+.qa-status:hover,
+.qa-status:focus {
+  color: var(--text);
+}
+
 .quick-add input::placeholder {
   color: var(--text-3);
 }
@@ -3611,6 +3626,33 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-token:active {
     background: var(--selected);
+  }
+  .mqa-dest {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .mqa-dest-label {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--text-3);
+    margin-right: 2px;
+  }
+  .mqa-dest-chip {
+    flex-shrink: 0;
+    font-size: 13px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    background: var(--surface);
+  }
+  .mqa-dest-chip.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
   }
   .mqa-error {
     margin: 0;

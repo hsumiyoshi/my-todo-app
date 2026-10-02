@@ -51,7 +51,11 @@ export async function POST(req: NextRequest) {
           scheduledDate: parsed.scheduledDate,
           project: parsed.project,
           // @ai指定はワークオーダーなので、置き場が未指定ならTodo(=着手可能)に直行させる
-          status: parsed.status ?? (parsed.assigneeType === "ai" ? "todo" : undefined),
+          // 置き場の優先順: 本文の status: > 追加UIでの選択(body.status) > @ai なら Todo > Inbox
+          status:
+            parsed.status ??
+            (typeof body.status === "string" && body.status ? body.status : undefined) ??
+            (parsed.assigneeType === "ai" ? "todo" : undefined),
           assigneeType: parsed.assigneeType,
           priority: parsed.priority,
           acceptance: parsed.acceptance,

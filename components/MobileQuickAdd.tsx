@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { submitQuickAdd, type AddedInfo } from "./QuickAdd";
+import { ADD_STATUSES, effectiveAddStatus, submitQuickAdd, type AddedInfo } from "./QuickAdd";
 import { STATUS_LABELS } from "./types";
 
 /** 入力欄の末尾に足せる記法(打ちにくい記号をスマホで1タップにする) */
@@ -30,6 +30,8 @@ export default function MobileQuickAdd() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<AddedInfo | null>(null);
+  // 追加先。null は自動(Inbox / @ai なら Todo)。続けて同じ所へ入れられるよう追加後も保持する
+  const [picked, setPicked] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -93,7 +95,7 @@ export default function MobileQuickAdd() {
     setSaving(true);
     setError(null);
     setAdded(null);
-    const result = await submitQuickAdd(quick);
+    const result = await submitQuickAdd(quick, picked);
     setSaving(false);
     if (result.ok) {
       setValue("");
@@ -109,6 +111,8 @@ export default function MobileQuickAdd() {
 
   // タスク詳細ページではコメント入力と重なるので出さない
   if (pathname.startsWith("/tasks/")) return null;
+
+  const dest = effectiveAddStatus(value, picked);
 
   return (
     <>
@@ -162,6 +166,25 @@ export default function MobileQuickAdd() {
                   onClick={() => appendToken(t.text)}
                 >
                   {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="mqa-dest" role="radiogroup" aria-label="追加先">
+              <span className="mqa-dest-label">追加先</span>
+              {ADD_STATUSES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="radio"
+                  aria-checked={dest === s}
+                  className={`mqa-dest-chip ${dest === s ? "on" : ""}`}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setPicked(s);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {STATUS_LABELS[s]}
                 </button>
               ))}
             </div>
