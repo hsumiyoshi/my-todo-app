@@ -17,7 +17,7 @@ const TOKENS: { label: string; text: string }[] = [
 ];
 
 /**
- * モバイル専用: 右下の＋ボタンと追加モーダル。
+ * モバイル専用: 右下の＋ボタンと追加モーダル(親指が届く下端に、キーボードの直上に出す)。
  * デスクトップは各一覧上部の入力欄(QuickAdd)を使うので、この部品はCSSで隠れる
  */
 export default function MobileQuickAdd() {
@@ -45,6 +45,23 @@ export default function MobileQuickAdd() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  // 下端に置くため、開いている間はキーボードの高さを追う。
+  // iOSとAndroid Chromeはキーボードで表示領域(visualViewport)だけが縮み、fixedの下端は隠れる
+  const [kb, setKb] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!open || !vv) return;
+    const update = () => setKb(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      setKb(0);
+    };
   }, [open]);
 
   // 画面遷移したらモーダルは閉じる
@@ -102,7 +119,11 @@ export default function MobileQuickAdd() {
       </button>
 
       {open && (
-        <div className="mqa-overlay" onClick={() => setOpen(false)}>
+        <div
+          className={`mqa-overlay ${kb > 0 ? "kb-open" : ""}`}
+          style={{ "--kb": `${kb}px` } as React.CSSProperties}
+          onClick={() => setOpen(false)}
+        >
           <form
             className="mqa-modal"
             onClick={(e) => e.stopPropagation()}

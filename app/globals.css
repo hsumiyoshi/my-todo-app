@@ -3549,14 +3549,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     z-index: 110;
     background: rgba(10, 10, 14, 0.4);
     display: flex;
-    align-items: flex-start;
-    padding: calc(12px + env(safe-area-inset-top)) 10px 0;
+    /* 親指が届くよう下端に置く。キーボード表示中はその直上(--kb はJSで設定) */
+    align-items: flex-end;
+    padding-bottom: var(--kb, 0px);
+  }
+  .mqa-overlay.kb-open .mqa-modal {
+    /* キーボードに接しているのでホームバー分の余白は不要 */
+    padding-bottom: 12px;
   }
   .mqa-modal {
     width: 100%;
     background: var(--surface);
-    border-radius: 14px;
-    padding: 12px;
+    border-radius: 14px 14px 0 0;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
     box-shadow: var(--shadow-pop);
     display: flex;
     flex-direction: column;
