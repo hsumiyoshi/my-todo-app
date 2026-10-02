@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PALETTE_EVENT } from "./CommandPalette";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
@@ -10,7 +10,7 @@ import StatusIcon from "./StatusIcon";
 import { usePolling } from "./usePolling";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
 
-/** モバイル専用: 左下のステータスボタン+下から出るステータス一覧シート */
+/** モバイル専用: 左下のステータスボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
 export default function MobileNav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -81,6 +81,44 @@ export default function MobileNav() {
 
   usePolling(load);
 
+  // シートを下にスワイプして閉じる(つまみの見た目どおりに動かす)
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; dy: number; t: number; v: number } | null>(null);
+
+  const onSheetTouchStart = (e: React.TouchEvent) => {
+    // 中身をスクロール中は引き下げに使わない
+    if ((sheetRef.current?.scrollTop ?? 0) > 0) return;
+    drag.current = { y: e.touches[0].clientY, dy: 0, t: Date.now(), v: 0 };
+  };
+
+  const onSheetTouchMove = (e: React.TouchEvent) => {
+    const d = drag.current;
+    const el = sheetRef.current;
+    if (!d || !el) return;
+    const dy = Math.max(0, e.touches[0].clientY - d.y);
+    const now = Date.now();
+    // 直近の指の速さ(px/ms)。素早く払った時だけ短い距離でも閉じる
+    d.v = (dy - d.dy) / Math.max(1, now - d.t);
+    d.dy = dy;
+    d.t = now;
+    el.style.transition = "none";
+    el.style.transform = d.dy > 0 ? `translateY(${d.dy}px)` : "";
+  };
+
+  const onSheetTouchEnd = () => {
+    const d = drag.current;
+    const el = sheetRef.current;
+    drag.current = null;
+    if (!d || !el || d.dy === 0) return;
+    el.style.transition = "transform 0.18s ease-out";
+    if (d.dy > 80 || (d.dy > 30 && d.v > 0.5)) {
+      el.style.transform = "translateY(100%)";
+      setTimeout(() => setOpen(false), 180);
+    } else {
+      el.style.transform = "";
+    }
+  };
+
   // ページ遷移でシートを閉じる
   useEffect(() => {
     setOpen(false);
@@ -110,7 +148,15 @@ export default function MobileNav() {
 
       {open && (
         <div className="sheet-overlay" onClick={() => setOpen(false)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={sheetRef}
+            className="sheet"
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={onSheetTouchStart}
+            onTouchMove={onSheetTouchMove}
+            onTouchEnd={onSheetTouchEnd}
+            onTouchCancel={onSheetTouchEnd}
+          >
             <div className="sheet-handle" />
             <div className="sheet-assignee">
               <span className="assignee-label">担当</span>

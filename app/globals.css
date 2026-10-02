@@ -2371,6 +2371,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 6px 10px calc(14px + env(safe-area-inset-bottom));
   max-height: 75vh;
   overflow-y: auto;
+  /* 引き下げ時に背面のページやプル更新へ伝わらないようにする */
+  overscroll-behavior: contain;
 }
 
 .sheet-handle {
