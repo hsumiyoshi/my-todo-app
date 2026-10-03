@@ -31,6 +31,8 @@ export default function MobileNav() {
         ? "検収"
         : isWeekly
           ? "週次"
+          : current === "process"
+            ? "Inbox整理"
           : pathname.startsWith("/tags/")
             ? `#${decodeURIComponent(pathname.slice(6))}`
             : // タスク詳細などビュー以外のページでは、パスをそのまま出さず汎用名にする

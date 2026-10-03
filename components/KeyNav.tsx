@@ -7,7 +7,7 @@ import { PALETTE_EVENT } from "./CommandPalette";
 /**
  * g + キーでのビュー移動(Gmail/Linear方式)。
  * g→i: Inbox, g→b: Backlog, g→t: Todo, g→d: Doing,
- * g→w: 判断待ち, g→e: 他者待ち, g→o: Done, g→a: Archived, g→s: 統計
+ * g→w: 判断待ち, g→e: 他者待ち, g→o: Done, g→a: Archived, g→s: 統計, g→p: Inbox整理
  */
 const TARGETS: Record<string, string> = {
   h: "/",
@@ -22,6 +22,7 @@ const TARGETS: Record<string, string> = {
   s: "/stats",
   r: "/review",
   y: "/weekly",
+  p: "/process",
 };
 
 const CHORD_TIMEOUT_MS = 900;

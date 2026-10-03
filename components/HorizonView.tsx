@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ActivityBell from "./ActivityBell";
 import QuestionBell from "./QuestionBell";
@@ -115,7 +116,13 @@ export default function HorizonView() {
   // レーダーに載せたタスクはグループ側から除外(同じタスクが同一画面で二重に騒がない)
   const radar = stale.slice(0, 3);
   const radarIds = new Set(radar.map((s) => s.task.id));
+  // Inboxは未整理なのでホームに混ぜない(Todoと同列に並ぶと「決めた物」が埋もれる)。件数だけ出す
+  let inboxCount = 0;
   for (const t of applyQueued(tasks ?? [])) {
+    if (t.status === "inbox") {
+      inboxCount++;
+      continue;
+    }
     if (radarIds.has(t.id)) continue;
     // オフラインで完了・アーカイブにした行はその場で外す
     if (t.status === "done" || t.status === "archived") continue;
@@ -148,6 +155,15 @@ export default function HorizonView() {
         </div>
       </div>
       <QuickAdd />
+
+      {inboxCount > 0 && (
+        <Link href="/process" className="inbox-banner">
+          <span>
+            Inbox に未整理が <b>{inboxCount}件</b>
+          </span>
+          <span className="inbox-banner-cta">整理する →</span>
+        </Link>
+      )}
 
       {radar.length > 0 && (
         <div className="radar">

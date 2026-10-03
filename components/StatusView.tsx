@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import ActivityBell from "./ActivityBell";
 import QuestionBell from "./QuestionBell";
 import ReminderBell from "./ReminderBell";
+import Link from "next/link";
 import QuickAdd from "./QuickAdd";
 import TaskList from "./TaskList";
 import TimelinePane from "./TimelinePane";
@@ -67,6 +68,11 @@ export default function StatusView({ status }: { status: string }) {
           {searching ? `検索: ${query.trim()}` : STATUS_LABELS[status] ?? status}
         </h1>
         <div className="header-tools">
+          {status === "inbox" && !searching && (
+            <Link href="/process" className="btn primary process-start" title="1件ずつ次の行動を決めて振り分ける(g→p)">
+              整理する
+            </Link>
+          )}
           {/* label にしておくと、モバイルで虫眼鏡だけ見えている時もタップで入力欄にフォーカスする */}
           <label className="search-box" aria-label="検索">
             <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5">

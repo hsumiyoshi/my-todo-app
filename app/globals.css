@@ -3859,3 +3859,98 @@ button.waiting-line.question:hover {
     font-size: 15px;
   }
 }
+
+/* ===== Inbox整理 ===== */
+
+.inbox-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.inbox-banner-cta {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.process-start {
+  text-decoration: none;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.process-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.process-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.process-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.process-fields {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.process-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.process-fields input,
+.process-fields textarea {
+  font-size: 14px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+}
+
+@media (max-width: 700px) {
+  .process-card {
+    margin-top: 8px;
+    padding: 14px;
+  }
+  .process-title,
+  .process-fields input,
+  .process-fields textarea {
+    font-size: 16px; /* iOSの入力時拡大を避ける */
+  }
+  .process-actions .btn {
+    flex: 1 1 calc(50% - 8px);
+    justify-content: center;
+    min-height: 44px;
+  }
+}
