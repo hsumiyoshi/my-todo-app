@@ -36,7 +36,7 @@ MCP登録の権限や手段がないセッションでは、下の運用プロ�
 - 名乗り: -H "X-Actor-Id: claude-code:<識別名>" も毎回付ける
 - 一覧: GET /api/tasks?view=today|inbox|due、AI委任分: ?assignee_type=ai&status=next
 - 作成: POST /api/tasks {"quick":"タイトル #タグ due:tomorrow"}
-- 更新: PATCH /api/tasks/:id {"status":"in_progress"} / 完了: {"status":"done","actualMin":30}
+- 更新: PATCH /api/tasks/:id {"status":"doing"} / 完了: {"status":"done","report":"何をした・受け入れ条件を満たした根拠","actualMin":30}(AIの完了は report 必須)
 - 報告: POST /api/tasks/:id/comments {"text":"..."}
 ```
 

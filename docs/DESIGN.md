@@ -29,8 +29,8 @@
 | title | TEXT NOT NULL | 唯一の必須項目 |
 | description | TEXT | Markdown 可 |
 | status | TEXT | `inbox` / `backlog` / `todo` / `doing` / `done` / `waiting`(判断待ち) / `waiting_ext`(他者待ち) / `archived`。デフォルト `inbox`(旧体系 next/in_progress/someday は起動時に todo/doing/backlog へ自動移行) |
-| due_date | TEXT (ISO date) | 締切 |
-| scheduled_date | TEXT (ISO date) | 実行予定日(今日ビューの軸) |
+| due_date | TEXT (ISO date) | 締切(外部との約束。ホームの「期限超過」はこれだけで判定) |
+| scheduled_date | TEXT (ISO date) | 実行予定日=やる日(ホームの軸。Backlogでは浮上日) |
 | time_block_start / time_block_end | TEXT (ISO datetime) | タイムブロッキング用(フェーズ2で UI 化。カラムは先行定義) |
 | estimate_min / actual_min | INTEGER | 見積り/実績(分) |
 | project | TEXT | プロジェクト名(MVP はテーブル分離せず文字列) |
@@ -44,6 +44,8 @@
 | sort_order | REAL | ビュー内手動並び替え用 |
 | created_by / updated_by | TEXT | actor 識別子 |
 | created_at / updated_at / completed_at | TEXT (ISO datetime) | |
+| recur | TEXT | 繰り返し(`day` / `weekday` / `week` / `month` / `3d` / `2w` / `1m`)。完了すると次回分を作る |
+| recur_from | TEXT | 繰り返しで作られたタスクの元タスクID(二重生成の防止) |
 
 ### activity_log
 | カラム | 型 | 説明 |
@@ -121,6 +123,7 @@
   - `#タグ` → tags に追加
   - `due:2026-09-01` / `due:today` / `due:tomorrow` → due_date
   - `sched:today` など同形式 → scheduled_date
+  - `every:week` など → recur(繰り返し)
 - インボックス整理: 各タスクに [次にやる] [今日やる] [いつか] [待ち] [削除] ボタン。キーボード操作はフェーズ2
 - タスク行: チェックボックスで完了。クリックで詳細へ
 

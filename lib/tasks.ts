@@ -323,6 +323,95 @@ export interface TaskInput {
   assigneeId?: string;
   waitingFor?: string;
   sortOrder?: number;
+  /** 繰り返し(day / weekday / week / month / <N>d / <N>w / <N>m)。空文字で解除 */
+  recur?: string;
+  /** 内部用: 繰り返しで作られた次回分の元タスク */
+  recurFrom?: string;
+}
+
+const RECUR_PATTERN = /^(day|weekday|week|month|[1-9]\d{0,2}[dwm])$/;
+
+function assertRecur(recur: string | undefined) {
+  if (recur && !RECUR_PATTERN.test(recur)) {
+    throw new ValidationError(
+      `invalid recur: ${recur}(day / weekday / week / month / 3d / 2w / 1m の形式)`
+    );
+  }
+}
+
+function shiftDate(date: string, recur: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  const step = recur.match(/^(\d+)([dwm])$/);
+  if (recur === "day") d.setDate(d.getDate() + 1);
+  else if (recur === "weekday") {
+    do d.setDate(d.getDate() + 1);
+    while (d.getDay() === 0 || d.getDay() === 6);
+  } else if (recur === "week") d.setDate(d.getDate() + 7);
+  else if (recur === "month") d.setMonth(d.getMonth() + 1);
+  else if (step) {
+    const n = Number(step[1]);
+    if (step[2] === "d") d.setDate(d.getDate() + n);
+    else if (step[2] === "w") d.setDate(d.getDate() + 7 * n);
+    else d.setMonth(d.getMonth() + n);
+  }
+  return d.toLocaleDateString("sv-SE");
+}
+
+/** 元の日付から繰り返し単位で進め、今日より後になる最初の日付 */
+export function nextRecurrence(base: string, recur: string, today: string): string {
+  let next = shiftDate(base, recur);
+  for (let i = 0; i < 1000 && next <= today; i++) next = shiftDate(next, recur);
+  return next;
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((new Date(`${b}T00:00:00`).getTime() - new Date(`${a}T00:00:00`).getTime()) / 86400000);
+}
+
+/**
+ * 繰り返しタスクの完了時に次回分を作る。次回分は Backlog+予定日 で寝かせ、日が来たら自動でTodoに浮上する。
+ * 完了の取り消し→再完了で二重に作らないよう、同じ元タスクから作った未アーカイブの次回分があれば作らない
+ */
+function spawnNextRecurrence(row: TaskRow) {
+  if (!row.recur) return;
+  const db = getDb();
+  const already = db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.recurFrom, row.id), sql`${tasks.status} != 'archived'`))
+    .get();
+  if (already) return;
+  const today = todayStr();
+  const base = row.scheduledDate ?? row.dueDate ?? today;
+  const next = nextRecurrence(base, row.recur, today);
+  const delta = daysBetween(base, next);
+  const shift = (d: string | null) => {
+    if (!d) return undefined;
+    const x = new Date(`${d}T00:00:00`);
+    x.setDate(x.getDate() + delta);
+    return x.toLocaleDateString("sv-SE");
+  };
+  createTask(
+    {
+      title: row.title,
+      description: row.description ?? undefined,
+      status: "backlog",
+      // 予定日が無かったタスクも、次回分は予定日で浮上させる
+      scheduledDate: row.scheduledDate ? shift(row.scheduledDate) : next,
+      dueDate: shift(row.dueDate),
+      estimateMin: row.estimateMin ?? undefined,
+      project: row.project ?? undefined,
+      tags: parseJsonArray(row.tags),
+      priority: row.priority ?? undefined,
+      acceptance: row.acceptance ?? undefined,
+      links: parseJsonArray(row.links),
+      assigneeType: row.assigneeType,
+      assigneeId: row.assigneeId ?? undefined,
+      recur: row.recur,
+      recurFrom: row.id,
+    },
+    SYSTEM_ACTOR
+  );
 }
 
 function assertStatus(status: string): asserts status is TaskStatus {
@@ -352,6 +441,7 @@ export function createTask(input: TaskInput, actor: Actor): Task {
   assertStatus(status);
   assertDateField(input.dueDate, "dueDate");
   assertDateField(input.scheduledDate, "scheduledDate");
+  assertRecur(input.recur);
   if (input.assigneeType && !["human", "ai"].includes(input.assigneeType)) {
     throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
   }
@@ -399,6 +489,8 @@ export function createTask(input: TaskInput, actor: Actor): Task {
     reviewedBy: null,
     claimedBy: null,
     claimedAt: null,
+    recur: input.recur || null,
+    recurFrom: input.recurFrom ?? null,
   };
   db.insert(tasks).values(row).run();
   logActivity(row.id, actor, "create", { title: row.title });
@@ -478,6 +570,10 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   if (patch.links !== undefined) assign("links", JSON.stringify(patch.links ?? []));
   if (patch.waitingFor !== undefined) assign("waitingFor", patch.waitingFor || null);
   if (patch.sortOrder !== undefined) assign("sortOrder", patch.sortOrder ?? null);
+  if (patch.recur !== undefined) {
+    assertRecur(patch.recur || undefined);
+    assign("recur", patch.recur || null);
+  }
   if (patch.assigneeType !== undefined) {
     if (!["human", "ai"].includes(patch.assigneeType)) {
       throw new ValidationError(`invalid assignee_type: ${patch.assigneeType}`);
@@ -556,6 +652,7 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   }
 
   const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (updated && statusChanged && patch.status === "done") spawnNextRecurrence(updated);
   const result = updated ? toApi(updated) : null;
   // AI委任タスクが着手可能(todo)になったらディスパッチ(webhook/プッシュ)を試みる
   if (

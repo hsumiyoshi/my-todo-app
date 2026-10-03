@@ -41,8 +41,16 @@ export default function ReviewView() {
           const r = await fetch(`/api/tasks/${t.id}`);
           if (!r.ok) return [t.id, null] as const;
           const activity: ApiActivity[] = (await r.json()).activity;
-          const report =
-            activity.find((a) => a.action === "comment" && a.actor.startsWith("ai:")) ?? null;
+          // 完了報告(✅ 完了報告 で始まるコメント)を優先する。完了後の補足コメントで報告が隠れないように
+          const aiComments = activity.filter((a) => a.action === "comment" && a.actor.startsWith("ai:"));
+          const isReport = (a: ApiActivity) => {
+            try {
+              return String(JSON.parse(a.detail ?? "{}").text ?? "").startsWith("✅ 完了報告");
+            } catch {
+              return false;
+            }
+          };
+          const report = aiComments.find(isReport) ?? aiComments[0] ?? null;
           return [t.id, report] as const;
         } catch {
           return [t.id, null] as const;
@@ -171,6 +179,7 @@ export default function ReviewView() {
                     完了
                   </span>
                 )}
+                {task.completedAt && <WaitBadge since={task.completedAt} />}
               </button>
               <div className="review-columns">
                 <div className="review-col">
@@ -249,4 +258,11 @@ export default function ReviewView() {
       {viewing && <TaskModal id={viewing.id} initial={viewing} onClose={() => setViewing(null)} />}
     </>
   );
+}
+
+/** 完了から何時間待たせているか。24時間を超えたら強調する(検収は人間が律速) */
+function WaitBadge({ since }: { since: string }) {
+  const hours = (Date.now() - new Date(since).getTime()) / 3600000;
+  const label = hours < 1 ? "1時間未満" : hours < 48 ? `${Math.floor(hours)}時間` : `${Math.floor(hours / 24)}日`;
+  return <span className={`wait-badge ${hours >= 24 ? "late" : ""}`}>待ち {label}</span>;
 }

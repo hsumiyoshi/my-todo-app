@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
 import QuestionBell from "./QuestionBell";
@@ -8,12 +9,16 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
 
-function addDays(base: Date, days: number): string {
-  const d = new Date(base);
-  d.setDate(d.getDate() + days);
+function fmt(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
     d.getDate()
   ).padStart(2, "0")}`;
+}
+
+function addDays(base: Date, days: number): string {
+  const d = new Date(base);
+  d.setDate(d.getDate() + days);
+  return fmt(d);
 }
 
 /** 今週の金曜(既に金曜以降なら翌週金曜) */
@@ -23,44 +28,92 @@ function thisFriday(): string {
   return addDays(now, diff);
 }
 
-/** 週次レビュー: Backlog・待ち・停滞を1件ずつ棚卸しする */
-export default function WeeklyReview() {
-  const router = useRouter();
-  const [queue, setQueue] = useState<ApiTask[] | null>(null);
-  const [idx, setIdx] = useState(0);
-  const [decided, setDecided] = useState(0);
+/** 次の月曜 */
+function nextMonday(): string {
+  const now = new Date();
+  const diff = (1 - now.getDay() + 7) % 7 || 7;
+  return addDays(now, diff);
+}
 
-  const load = useCallback(async () => {
-    const res = await fetch("/api/tasks?status=backlog,waiting,waiting_ext");
-    if (res.status === 401) {
-      router.push("/login");
-      return;
-    }
-    if (res.ok) {
-      const today = new Date().toLocaleDateString("sv-SE");
-      const tasks: ApiTask[] = ((await res.json()).tasks as ApiTask[])
-        // 浮上待ち(予定日が未来)は既に判断済みなので毎週蒸し返さない
-        .filter((t) => !(t.status === "backlog" && t.scheduledDate && t.scheduledDate > today));
-      // 触っていない順(古い順)に棚卸しする
-      tasks.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-      setQueue(tasks);
-      setIdx(0);
-      setDecided(0);
-    }
-  }, [router]);
+interface CardAction {
+  key: string;
+  label: string;
+  tone?: "primary" | "danger";
+  /** null を返すと何もせず次へ(このまま) */
+  patch: (t: ApiTask) => Record<string, unknown> | null;
+  /** 併せて残すコメント(催促の記録など) */
+  comment?: string;
+}
+
+interface Step {
+  id: string;
+  title: string;
+  description: string;
+}
+
+const STEPS: Step[] = [
+  { id: "inbox", title: "Inboxを空にする", description: "未整理を1件ずつ次の行動に振り分ける" },
+  { id: "overdue", title: "期限切れ・持ち越しを決め直す", description: "締切を過ぎた物と、予定日を過ぎた物のやる日を決める" },
+  { id: "waiting", title: "他者待ちを催促する", description: "待っている相手に連絡したか、届いたかを確かめる" },
+  { id: "backlog", title: "Backlogを棚卸しする", description: "触っていない順に、今週やるか寝かすか捨てるかを決める" },
+  { id: "retro", title: "今週を振り返る", description: "完了・検収・質問の状況を見て来週に備える" },
+];
+
+const OVERDUE_ACTIONS: CardAction[] = [
+  { key: "1", label: "今日やる", tone: "primary", patch: () => ({ status: "todo", scheduledDate: fmt(new Date()) }) },
+  { key: "2", label: "今週中(金)", patch: () => ({ status: "todo", scheduledDate: thisFriday() }) },
+  { key: "3", label: "来週(月)", patch: () => ({ status: "todo", scheduledDate: nextMonday() }) },
+  { key: "4", label: "Backlogへ", patch: () => ({ status: "backlog", scheduledDate: null }) },
+  { key: "5", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
+];
+
+const WAITING_ACTIONS: CardAction[] = [
+  { key: "1", label: "このまま待つ", patch: () => null },
+  { key: "2", label: "催促した", tone: "primary", patch: () => ({}), comment: "📣 週次レビューで催促した" },
+  { key: "3", label: "届いた→Todo", patch: () => ({ status: "todo", waitingFor: "" }) },
+  { key: "4", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
+];
+
+const BACKLOG_ACTIONS: CardAction[] = [
+  { key: "1", label: "このまま", patch: () => null },
+  { key: "2", label: "今週やる", tone: "primary", patch: () => ({ status: "todo", scheduledDate: thisFriday() }) },
+  { key: "3", label: "2週間寝かす", patch: () => ({ status: "backlog", scheduledDate: addDays(new Date(), 14) }) },
+  { key: "4", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
+];
+
+/**
+ * 1件ずつ判断するカード。判断前に最新状態を確かめ、裏で変わっていたらスキップする
+ * (AIが並行して動かすため、done を todo に巻き戻さない)
+ */
+function CardQueue({
+  tasks,
+  actions,
+  onFinish,
+}: {
+  tasks: ApiTask[];
+  actions: CardAction[];
+  onFinish: (moved: number) => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const [moved, setMoved] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const current = tasks[idx] ?? null;
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!current) onFinish(moved);
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const current = queue?.[idx] ?? null;
-
-  const [notice, setNotice] = useState("");
-  const act = async (action: "keep" | "thisweek" | "archive" | "defer") => {
-    if (!current || !queue) return;
+  const act = async (action: CardAction) => {
+    if (!current || busy) return;
     setNotice("");
-    if (action !== "keep") {
-      // 棚卸し中に裏で状態が変わっている可能性がある(doneをtodoに巻き戻さない)
+    const patch = action.patch(current);
+    if (patch === null) {
+      setIdx((v) => v + 1);
+      return;
+    }
+    setBusy(true);
+    try {
       const check = await fetch(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
       if (!check || check.task.status !== current.status) {
         setNotice(
@@ -71,32 +124,32 @@ export default function WeeklyReview() {
         setIdx((v) => v + 1);
         return;
       }
-    }
-    const patch = async (body: Record<string, unknown>) => {
-      const res = await fetch(`/api/tasks/${current.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      return res.ok;
-    };
-    let applied = true;
-    if (action === "thisweek") {
-      applied = await patch({ status: "todo", dueDate: thisFriday(), waitingFor: "" });
-    } else if (action === "archive") {
-      applied = await patch({ status: "archived" });
-    } else if (action === "defer") {
-      applied = await patch({ status: "backlog", scheduledDate: addDays(new Date(), 14) });
-    }
-    if (action !== "keep") {
-      if (!applied) {
-        setNotice(`#${current.seq} の更新に失敗しました(スキップします)`);
-      } else {
-        setDecided((v) => v + 1);
+      let ok = true;
+      if (Object.keys(patch).length > 0) {
+        const res = await fetch(`/api/tasks/${current.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        ok = res.ok;
       }
+      if (ok && action.comment) {
+        const res = await fetch(`/api/tasks/${current.id}/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: action.comment }),
+        });
+        ok = res.ok;
+      }
+      if (ok) setMoved((v) => v + 1);
+      else setNotice(`#${current.seq} の更新に失敗しました(スキップします)`);
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      setIdx((v) => v + 1);
+    } catch {
+      setNotice("オフラインのため更新できませんでした");
+    } finally {
+      setBusy(false);
     }
-    setIdx((v) => v + 1);
   };
 
   useEffect(() => {
@@ -104,84 +157,249 @@ export default function WeeklyReview() {
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "1") act("keep");
-      else if (e.key === "2") act("thisweek");
-      else if (e.key === "3") act("defer");
-      else if (e.key === "4") act("archive");
+      const hit = actions.find((a) => a.key === e.key);
+      if (hit) {
+        e.preventDefault();
+        act(hit);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, queue]);
+  }, [current, busy]);
+
+  if (!current) return null;
+  const today = fmt(new Date());
+  return (
+    <>
+      {notice && <div className="review-notice">{notice}</div>}
+      <div className="weekly-card">
+        <div className="weekly-status">
+          <StatusIcon status={current.status} size={14} />
+          {STATUS_LABELS[current.status]}
+          {current.waitingFor && <span className="weekly-waiting">{current.waitingFor}</span>}
+          <span className="weekly-count">
+            {idx + 1} / {tasks.length}
+          </span>
+        </div>
+        <h2 className="weekly-title">
+          <span className="task-id">#{current.seq}</span> {current.title}
+        </h2>
+        {current.description && (
+          <div className="weekly-desc">
+            <CommentBody text={current.description} />
+          </div>
+        )}
+        <div className="weekly-meta">
+          {current.scheduledDate && (
+            <span className={current.scheduledDate < today ? "weekly-late" : ""}>予定 {current.scheduledDate}</span>
+          )}
+          {current.dueDate && (
+            <span className={current.dueDate < today ? "weekly-late" : ""}>締切 {current.dueDate}</span>
+          )}
+          {current.tags.map((t) => (
+            <span key={t} className="chip">
+              #{t}
+            </span>
+          ))}
+          <span className="weekly-age">
+            最終更新: {new Date(current.updatedAt).toLocaleDateString("ja-JP")}
+          </span>
+        </div>
+        <div className="weekly-actions">
+          {actions.map((a) => (
+            <button
+              key={a.key}
+              className={`btn ${a.tone ?? ""}`}
+              disabled={busy}
+              onClick={() => act(a)}
+            >
+              <span className="keycap">{a.key}</span> {a.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+interface Retro {
+  completedThisWeek: number;
+  completedPrevWeek: number;
+  aiShare30d: number | null;
+  unreviewedCount: number;
+  openQuestions: number;
+  reviewRejected30d: number;
+}
+
+/**
+ * 週次レビュー: GTDの手順(Inbox → 期限切れ → 他者待ち → Backlog → 振り返り)を順に進める。
+ * 各段階は対象が無ければ飛ばせる。月曜の朝プッシュから開く想定
+ */
+export default function WeeklyReview() {
+  const router = useRouter();
+  const [stepIdx, setStepIdx] = useState(0);
+  const [data, setData] = useState<{
+    inbox: number;
+    overdue: ApiTask[];
+    waiting: ApiTask[];
+    backlog: ApiTask[];
+    retro: Retro | null;
+  } | null>(null);
+  const [summary, setSummary] = useState<Record<string, number>>({});
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/tasks?status=inbox,backlog,todo,doing,waiting_ext");
+    if (res.status === 401) {
+      router.push("/login");
+      return;
+    }
+    if (!res.ok) return;
+    const all = (await res.json()).tasks as ApiTask[];
+    const today = fmt(new Date());
+    const byUpdated = (a: ApiTask, b: ApiTask) => a.updatedAt.localeCompare(b.updatedAt);
+    const overdue = all
+      .filter(
+        (t) =>
+          (t.dueDate !== null && t.dueDate < today) ||
+          ((t.status === "todo" || t.status === "doing") && t.scheduledDate !== null && t.scheduledDate < today)
+      )
+      .sort((a, b) => (a.dueDate ?? a.scheduledDate ?? "").localeCompare(b.dueDate ?? b.scheduledDate ?? ""));
+    const overdueIds = new Set(overdue.map((t) => t.id));
+    const waiting = all.filter((t) => t.status === "waiting_ext" && !overdueIds.has(t.id)).sort(byUpdated);
+    // 浮上待ち(予定日が未来)は既に判断済みなので毎週蒸し返さない
+    const backlog = all
+      .filter((t) => t.status === "backlog" && !overdueIds.has(t.id) && !(t.scheduledDate && t.scheduledDate > today))
+      .sort(byUpdated);
+    let retro: Retro | null = null;
+    try {
+      const s = await fetch("/api/stats");
+      if (s.ok) retro = (await s.json()).kpis as Retro;
+    } catch {
+      // 振り返りはおまけ
+    }
+    setData({ inbox: all.filter((t) => t.status === "inbox").length, overdue, waiting, backlog, retro });
+  }, [router]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const step = STEPS[stepIdx];
+  const next = (moved?: number) => {
+    if (moved !== undefined) setSummary((s) => ({ ...s, [step.id]: moved }));
+    setStepIdx((v) => Math.min(v + 1, STEPS.length - 1));
+  };
+
+  const countOf = (id: string): number | null => {
+    if (!data) return null;
+    if (id === "inbox") return data.inbox;
+    if (id === "overdue") return data.overdue.length;
+    if (id === "waiting") return data.waiting.length;
+    if (id === "backlog") return data.backlog.length;
+    return null;
+  };
 
   return (
     <>
       <div className="page-header">
         <h1 className="view-title">週次レビュー</h1>
         <div className="header-tools">
-          {queue && queue.length > 0 && (
-            <span className="weekly-progress">
-              {Math.min(idx + 1, queue.length)} / {queue.length}
-            </span>
-          )}
           <QuestionBell />
         </div>
       </div>
-      {notice && <div className="review-notice">{notice}</div>}
-      {queue === null ? (
+      <ol className="weekly-steps">
+        {STEPS.map((s, i) => {
+          const n = countOf(s.id);
+          return (
+            <li key={s.id} className={i === stepIdx ? "current" : i < stepIdx ? "done" : ""}>
+              <button onClick={() => setStepIdx(i)}>
+                <span className="weekly-step-no">{i < stepIdx ? "✓" : i + 1}</span>
+                <span className="weekly-step-title">{s.title}</span>
+                {n !== null && n > 0 && i >= stepIdx && <span className="nav-count">{n}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="weekly-step-desc">{step.description}</p>
+      {data === null ? (
         <div className="empty">読み込み中…</div>
-      ) : queue.length === 0 ? (
-        <div className="empty">棚卸し対象(Backlog・待ち)はありません 🎉</div>
-      ) : !current ? (
-        <div className="empty">
-          棚卸し完了 🎉({decided}件を動かしました)
-          <div style={{ marginTop: 12 }}>
-            <button className="btn" onClick={() => router.push("/")}>
-              ホライズンへ
-            </button>
-          </div>
+      ) : step.id === "inbox" ? (
+        <div className="weekly-card">
+          {data.inbox > 0 ? (
+            <>
+              <p>
+                Inbox に未整理が <b>{data.inbox}件</b> あります。
+              </p>
+              <div className="weekly-actions">
+                <Link href="/process" className="btn primary">
+                  Inbox整理を開く
+                </Link>
+                <button className="btn" onClick={() => next()}>
+                  後回しにして次へ
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>Inboxは空です 🎉</p>
+              <button className="btn primary" onClick={() => next()}>
+                次へ
+              </button>
+            </>
+          )}
+        </div>
+      ) : step.id === "retro" ? (
+        <div className="weekly-card">
+          {data.retro ? (
+            <ul className="weekly-retro">
+              <li>
+                今週の完了 <b>{data.retro.completedThisWeek}件</b>(先週 {data.retro.completedPrevWeek}件)
+              </li>
+              {data.retro.aiShare30d !== null && (
+                <li>直近30日のAI処理比率 {Math.round(data.retro.aiShare30d * 100)}%</li>
+              )}
+              <li>
+                検収待ち {data.retro.unreviewedCount}件
+                {data.retro.unreviewedCount > 0 && (
+                  <>
+                    {" "}
+                    → <Link href="/review">検収する</Link>
+                  </>
+                )}
+              </li>
+              <li>未回答の質問 {data.retro.openQuestions}件(右上の❓から回答)</li>
+              <li>直近30日の差し戻し {data.retro.reviewRejected30d}件</li>
+            </ul>
+          ) : (
+            <p>統計を読み込めませんでした</p>
+          )}
+          <p className="weekly-summary">
+            このレビューで動かした件数: 期限切れ {summary.overdue ?? 0} / 他者待ち {summary.waiting ?? 0} / Backlog{" "}
+            {summary.backlog ?? 0}
+          </p>
+          <button className="btn primary" onClick={() => router.push("/")}>
+            レビュー完了 → ホライズンへ
+          </button>
         </div>
       ) : (
-        <div className="weekly-card">
-          <div className="weekly-status">
-            <StatusIcon status={current.status} size={14} />
-            {STATUS_LABELS[current.status]}
-            {current.waitingFor && <span className="weekly-waiting">{current.waitingFor}</span>}
-          </div>
-          <h2 className="weekly-title">
-            <span className="task-id">#{current.seq}</span> {current.title}
-          </h2>
-          {current.description && (
-            <div className="weekly-desc">
-              <CommentBody text={current.description} />
-            </div>
-          )}
-          <div className="weekly-meta">
-            {current.dueDate && <span>期限 {current.dueDate}</span>}
-            {current.tags.map((t) => (
-              <span key={t} className="chip">
-                #{t}
-              </span>
-            ))}
-            <span className="weekly-age">
-              最終更新: {new Date(current.updatedAt).toLocaleDateString("ja-JP")}
-            </span>
-          </div>
-          <div className="weekly-actions">
-            <button className="btn" onClick={() => act("keep")}>
-              <span className="keycap">1</span> このまま
-            </button>
-            <button className="btn primary" onClick={() => act("thisweek")}>
-              <span className="keycap">2</span> 今週やる
-            </button>
-            <button className="btn" onClick={() => act("defer")}>
-              <span className="keycap">3</span> 2週間寝かす
-            </button>
-            <button className="btn danger" onClick={() => act("archive")}>
-              <span className="keycap">4</span> Archive
-            </button>
-          </div>
-        </div>
+        (() => {
+          const list = step.id === "overdue" ? data.overdue : step.id === "waiting" ? data.waiting : data.backlog;
+          const actions =
+            step.id === "overdue" ? OVERDUE_ACTIONS : step.id === "waiting" ? WAITING_ACTIONS : BACKLOG_ACTIONS;
+          if (list.length === 0) {
+            return (
+              <div className="weekly-card">
+                <p>対象はありません 🎉</p>
+                <button className="btn primary" onClick={() => next(0)}>
+                  次へ
+                </button>
+              </div>
+            );
+          }
+          return <CardQueue key={step.id} tasks={list} actions={actions} onFinish={(moved) => next(moved)} />;
+        })()
       )}
     </>
   );

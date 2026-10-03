@@ -65,6 +65,14 @@ function commentText(item: ApiActivity): string {
   }
 }
 
+export const RECUR_LABELS: Record<string, string> = {
+  day: "毎日",
+  weekday: "平日",
+  week: "毎週",
+  "2w": "2週ごと",
+  month: "毎月",
+};
+
 function formFrom(t: ApiTask) {
   return {
     title: t.title,
@@ -81,6 +89,7 @@ function formFrom(t: ApiTask) {
     acceptance: t.acceptance ?? "",
     waitingFor: t.waitingFor ?? "",
     links: t.links.join("\n"),
+    recur: t.recur ?? "",
   };
 }
 
@@ -99,6 +108,7 @@ const EMPTY_FORM = {
   acceptance: "",
   waitingFor: "",
   links: "",
+  recur: "",
 };
 
 export default function TaskDetail({
@@ -193,6 +203,7 @@ export default function TaskDetail({
         .split("\n")
         .map((l) => l.trim())
         .filter(Boolean),
+      recur: f.recur,
     };
     // キー順を固定してlastSavedRefとの文字列比較を安定させる
     const out: Record<string, unknown> = {};
@@ -489,9 +500,10 @@ export default function TaskDetail({
           withLabel
           onChange={(next) => setField("status", next)}
         />
-        <label className="meta-chip" title="期限">
-          期限
-          <input type="date" value={form.dueDate} onChange={set("dueDate")} />
+        {/* やる日(予定日)を先に置き、今日/明日/+1w もやる日を動かす。期限は外部の締切専用 */}
+        <label className="meta-chip" title="予定日(やる日)">
+          予定
+          <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />
         </label>
         <span className="due-quick">
           {(() => {
@@ -504,16 +516,16 @@ export default function TaskDetail({
             week.setDate(d.getDate() + 7);
             return (
               <>
-                <button onClick={() => setField("dueDate", fmt(d))}>今日</button>
-                <button onClick={() => setField("dueDate", fmt(tomorrow))}>明日</button>
-                <button onClick={() => setField("dueDate", fmt(week))}>+1w</button>
+                <button title="予定日を今日に" onClick={() => setField("scheduledDate", fmt(d))}>今日</button>
+                <button title="予定日を明日に" onClick={() => setField("scheduledDate", fmt(tomorrow))}>明日</button>
+                <button title="予定日を1週間後に" onClick={() => setField("scheduledDate", fmt(week))}>+1w</button>
               </>
             );
           })()}
         </span>
-        <label className="meta-chip" title="実行予定日">
-          予定
-          <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />
+        <label className="meta-chip" title="期限(外部の締切)">
+          締切
+          <input type="date" value={form.dueDate} onChange={set("dueDate")} />
         </label>
         <label className="meta-chip" title="優先度">
           <select value={form.priority} onChange={set("priority")}>
@@ -540,6 +552,16 @@ export default function TaskDetail({
           <input value={form.tags} onChange={set("tags")} placeholder="dev, home" />
           <label>見積り(分)</label>
           <input type="number" value={form.estimateMin} onChange={set("estimateMin")} />
+          <label>繰り返し</label>
+          <select value={form.recur} onChange={set("recur")} title="完了すると次回分がBacklog+予定日で作られ、日が来るとTodoに浮上する">
+            <option value="">なし</option>
+            <option value="day">毎日</option>
+            <option value="weekday">平日</option>
+            <option value="week">毎週</option>
+            <option value="2w">2週ごと</option>
+            <option value="month">毎月</option>
+            {form.recur && !RECUR_LABELS[form.recur] && <option value={form.recur}>{form.recur}</option>}
+          </select>
           {form.assigneeType === "ai" && (
             <>
               <label>担当AI</label>

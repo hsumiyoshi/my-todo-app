@@ -165,8 +165,12 @@ export default function QuickAdd() {
           <span>@ai(AI委任→Todo直行)</span>
           <span>p1</span>
           <span>status:todo</span>
+          <span>every:week(繰り返し)</span>
           <span>ac:受け入れ条件(最後に書く)</span>
         </p>
+      )}
+      {/\s@ai(\s|$)|^@ai(\s|$)/.test(value) && !/\sac[::]/.test(value) && (
+        <p className="qa-ac-hint">ac: で受け入れ条件を書くと、検収で判断しやすくなります(任意)</p>
       )}
       {error && (
         <div className="qa-toast error" role="alert">

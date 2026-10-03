@@ -41,6 +41,8 @@ export interface Stats {
     reviewRejected30d: number;
     /** 検収通過率(承認 / 承認+差し戻し)。判断ゼロなら null */
     reviewPassRate30d: number | null;
+    /** 直近30日の検収判断までの平均時間(完了→検収、時間)。ゼロ件なら null */
+    reviewAvgHours30d: number | null;
     /** 未回答の質問数 */
     openQuestions: number;
     /** 直近30日に回答された質問の平均応答時間(時間)。ゼロ件なら null */
@@ -127,6 +129,22 @@ export function computeStats(): Stats {
     .all();
   let reviewApproved30d = 0;
   let reviewRejected30d = 0;
+  // 完了→検収の待ち時間。差し戻し後の再完了で completedAt は上書きされるので、検収より前の完了だけ数える
+  const reviewWaitHours: number[] = [];
+  const completedAtById = new Map(
+    db
+      .select({ id: tasks.id, completedAt: tasks.completedAt })
+      .from(tasks)
+      .where(isNotNull(tasks.completedAt))
+      .all()
+      .map((r) => [r.id, r.completedAt!])
+  );
+  for (const log of reviewLogs) {
+    const doneAt = completedAtById.get(log.taskId);
+    if (doneAt && doneAt <= log.createdAt) {
+      reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(doneAt).getTime()) / 3600000);
+    }
+  }
   for (const log of reviewLogs) {
     try {
       const result = JSON.parse(log.detail ?? "{}").result;
@@ -184,6 +202,10 @@ export function computeStats(): Stats {
       reviewApproved30d,
       reviewRejected30d,
       reviewPassRate30d: reviewDecisions > 0 ? reviewApproved30d / reviewDecisions : null,
+      reviewAvgHours30d:
+        reviewWaitHours.length > 0
+          ? reviewWaitHours.reduce((a, b) => a + b, 0) / reviewWaitHours.length
+          : null,
       openQuestions: openQuestionRows.length,
       questionAvgResponseHours:
         responseHours.length > 0

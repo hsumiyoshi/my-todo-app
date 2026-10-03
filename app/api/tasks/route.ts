@@ -59,6 +59,7 @@ export async function POST(req: NextRequest) {
           assigneeType: parsed.assigneeType,
           priority: parsed.priority,
           acceptance: parsed.acceptance,
+          recur: parsed.recur,
         },
         actor
       );

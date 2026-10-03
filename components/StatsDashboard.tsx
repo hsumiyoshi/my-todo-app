@@ -17,6 +17,7 @@ interface Stats {
     reviewApproved30d: number;
     reviewRejected30d: number;
     reviewPassRate30d: number | null;
+    reviewAvgHours30d: number | null;
     openQuestions: number;
     questionAvgResponseHours: number | null;
   };
@@ -243,6 +244,8 @@ export default function StatsDashboard() {
           <div className="kpi-value">{kpis.unreviewedCount}</div>
           <div className="kpi-delta">
             30日: 承認{kpis.reviewApproved30d} / 差戻{kpis.reviewRejected30d}
+            {kpis.reviewAvgHours30d !== null &&
+              ` / 平均待ち ${kpis.reviewAvgHours30d < 1 ? `${Math.round(kpis.reviewAvgHours30d * 60)}分` : `${kpis.reviewAvgHours30d.toFixed(1)}時間`}`}
           </div>
         </div>
         <div className="kpi-tile">

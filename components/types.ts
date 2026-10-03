@@ -31,6 +31,8 @@ export interface ApiTask {
   reviewedBy: string | null;
   claimedBy: string | null;
   claimedAt: string | null;
+  recur?: string | null;
+  recurFrom?: string | null;
   subtaskTotal?: number;
   subtaskDone?: number;
   parentSeq?: number | null;

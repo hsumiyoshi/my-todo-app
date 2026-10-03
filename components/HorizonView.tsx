@@ -12,7 +12,7 @@ import StatusPicker from "./StatusPicker";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
-import { ClaimChip, WaitingLine } from "./TurnInfo";
+import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
 
@@ -45,12 +45,23 @@ const GROUP_LABELS: Record<GroupKey, string> = {
   tomorrow: "明日",
   week: "今週",
   later: "来週以降",
-  none: "期限なし",
+  none: "日付なし",
 };
+
+/**
+ * やる日 = 予定日と期限の早い方。予定日は「自分で決めた実行日」、期限は「外部の締切」。
+ * 期限超過グループは締切を過ぎた物だけにし、予定日を過ぎた物は今日に持ち越す
+ */
+function doDate(t: ApiTask): string | null {
+  if (t.scheduledDate && t.dueDate) return t.scheduledDate < t.dueDate ? t.scheduledDate : t.dueDate;
+  return t.scheduledDate ?? t.dueDate;
+}
+
+const md = (d: string) => d.slice(5).replace("-", "/");
 
 const GROUP_ORDER: GroupKey[] = ["overdue", "today", "tomorrow", "week", "later", "none"];
 
-/** 期限を軸にしたデフォルトビュー + 停滞レーダー */
+/** やる日(予定日・期限の早い方)を軸にしたデフォルトビュー + 停滞レーダー */
 export default function HorizonView() {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
@@ -129,17 +140,18 @@ export default function HorizonView() {
     // Backlogで日付が未来のタスク(浮上待ち)はホライズンには出さない
     const snoozeDate = t.scheduledDate ?? t.dueDate;
     if (t.status === "backlog" && snoozeDate && snoozeDate > today) continue;
-    if (!t.dueDate) groups.none.push(t);
-    else if (t.dueDate < today) groups.overdue.push(t);
-    else if (t.dueDate === today) groups.today.push(t);
-    else if (t.dueDate === tomorrow) groups.tomorrow.push(t);
-    else if (t.dueDate <= weekEnd) groups.week.push(t);
+    const d = doDate(t);
+    if (t.dueDate && t.dueDate < today) groups.overdue.push(t);
+    else if (!d) groups.none.push(t);
+    else if (d <= today) groups.today.push(t); // 予定日を過ぎた物も今日に持ち越す
+    else if (d === tomorrow) groups.tomorrow.push(t);
+    else if (d <= weekEnd) groups.week.push(t);
     else groups.later.push(t);
   }
   for (const key of GROUP_ORDER) {
     groups[key].sort(
       (a, b) =>
-        (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") ||
+        (doDate(a) ?? "9999").localeCompare(doDate(b) ?? "9999") ||
         (a.priority ?? 9) - (b.priority ?? 9)
     );
   }
@@ -217,21 +229,34 @@ export default function HorizonView() {
                       </span>
                       <span className="row-meta">
                         <ClaimChip task={task} />
+                        <RecurChip task={task} />
                         {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
                         {task.tags.slice(0, 2).map((tag) => (
                           <span key={tag} className="chip">
                             #{tag}
                           </span>
                         ))}
-                        {task.dueDate && (
-                          <span className={`meta-date ${task.dueDate < today ? "overdue" : ""}`}>
-                            {task.dueDate.slice(5).replace("-", "/")}
+                        {task.scheduledDate && (
+                          <span
+                            className={`meta-date ${task.scheduledDate < today ? "carried" : ""}`}
+                            title={task.scheduledDate < today ? "予定日を過ぎて持ち越し中" : "予定日(やる日)"}
+                          >
+                            予定 {md(task.scheduledDate)}
                           </span>
                         )}
+                        {task.dueDate && (
+                          <span
+                            className={`meta-date due-badge ${task.dueDate < today ? "overdue" : ""}`}
+                            title="期限(締切)"
+                          >
+                            締切 {md(task.dueDate)}
+                          </span>
+                        )}
+                        {/* 動かすのは予定日(やる日)。締切は外部の約束なのでここでは変えない */}
                         <span className="resched" onClick={(e) => e.stopPropagation()}>
-                          <button title="期限を今日に" onClick={() => patchTask(task.id, { dueDate: today })}>今日</button>
-                          <button title="期限を明日に" onClick={() => patchTask(task.id, { dueDate: tomorrow })}>明日</button>
-                          <button title="期限を今日から1週間後に" onClick={() => patchTask(task.id, { dueDate: addDays(today, 7) })}>+1w</button>
+                          <button title="予定日を今日に" onClick={() => patchTask(task.id, { scheduledDate: today })}>今日</button>
+                          <button title="予定日を明日に" onClick={() => patchTask(task.id, { scheduledDate: tomorrow })}>明日</button>
+                          <button title="予定日を今日から1週間後に" onClick={() => patchTask(task.id, { scheduledDate: addDays(today, 7) })}>+1w</button>
                         </span>
                       </span>
                     </div>

@@ -10,7 +10,7 @@ import StatusPicker from "./StatusPicker";
 import TaskDetail from "./TaskDetail";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
-import { ClaimChip, WaitingLine } from "./TurnInfo";
+import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT } from "./taskActions";
 import { STATUS_ORDER, type ApiTask } from "./types";
 
@@ -238,6 +238,7 @@ export default function TaskList({ status, query, tag }: Props) {
                 </span>
               )}
               <ClaimChip task={task} />
+              <RecurChip task={task} />
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               {task.project && <span className="chip">{task.project}</span>}
               {task.tags.map((tag) => (

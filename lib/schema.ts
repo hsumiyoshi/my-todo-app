@@ -36,6 +36,10 @@ export const tasks = sqliteTable("tasks", {
   /** AIセッションの作業占有(二重着手防止)。24hで自動失効 */
   claimedBy: text("claimed_by"),
   claimedAt: text("claimed_at"),
+  /** 繰り返し: day / weekday / week / month / <N>d / <N>w / <N>m。完了すると次回分を作る */
+  recur: text("recur"),
+  /** 繰り返しで作られたタスクの元タスクID(二重生成の防止) */
+  recurFrom: text("recur_from"),
 });
 
 export const activityLog = sqliteTable("activity_log", {

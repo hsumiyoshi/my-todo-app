@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { deleteTask, getChildren, getTask, getTaskActivity, revertStatus, updateTask, ValidationError } from "@/lib/tasks";
+import { addComment, deleteTask, getChildren, getTask, getTaskActivity, revertStatus, updateTask, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -29,8 +29,25 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (!reverted) return NextResponse.json({ error: "not found" }, { status: 404 });
       return NextResponse.json({ task: reverted });
     }
-    const task = updateTask(id, body, actor);
+    // AIの完了は報告必須(検収者は受け入れ条件と報告を見比べて判断する)。MCPの complete_task と同じ扱い
+    const { report, ...patch } = body as Record<string, unknown>;
+    const existing = getTask(id);
+    if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });
+    const aiCompleting =
+      actor.startsWith("ai:") && patch.status === "done" && existing.status !== "done";
+    const reportText = typeof report === "string" ? report.trim() : "";
+    if (aiCompleting && !reportText) {
+      return NextResponse.json(
+        {
+          error:
+            "report is required when an AI completes a task: 何をしたか・受け入れ条件を満たした根拠を report に書いてください",
+        },
+        { status: 400 }
+      );
+    }
+    const task = updateTask(id, patch, actor);
     if (!task) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if (aiCompleting) addComment(id, `✅ 完了報告\n${reportText}`, actor);
     return NextResponse.json({ task });
   } catch (err) {
     if (err instanceof ValidationError) {

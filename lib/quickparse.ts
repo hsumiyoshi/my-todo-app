@@ -1,7 +1,7 @@
 /**
  * クイック入力の簡易記法パーサ(DESIGN.md §5)。
  * 対応: `#タグ` / `due:today|tomorrow|YYYY-MM-DD` / `sched:同形式` / `proj:プロジェクト名`
- *       / `status:todo などステータス直接指定`
+ *       / `status:todo などステータス直接指定` / `every:week` などの繰り返し
  */
 export interface QuickParsed {
   title: string;
@@ -16,6 +16,8 @@ export interface QuickParsed {
   priority?: number;
   /** ` ac:` 以降は受け入れ条件(行末まで) */
   acceptance?: string;
+  /** `every:week` などの繰り返し */
+  recur?: string;
 }
 
 const QUICK_STATUSES = [
@@ -51,6 +53,7 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   let assigneeType: string | undefined;
   let priority: number | undefined;
   let acceptance: string | undefined;
+  let recur: string | undefined;
 
   /** トークンなら解釈して消費する。トークンでなければfalse */
   const tryConsume = (word: string): boolean => {
@@ -82,6 +85,11 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
     const st = word.match(/^status:(\S+)$/);
     if (st && QUICK_STATUSES.includes(st[1])) {
       status = st[1];
+      return true;
+    }
+    const every = word.match(/^every:(day|weekday|week|month|[1-9]\d{0,2}[dwm])$/);
+    if (every) {
+      recur = every[1];
       return true;
     }
     if (word === "@ai") {
@@ -126,5 +134,6 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
     assigneeType,
     priority,
     acceptance,
+    recur,
   };
 }

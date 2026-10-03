@@ -91,6 +91,10 @@ const taskFieldShapes = {
       "担当AIの識別子(例 claude-code:haruki)。空文字で解除。未指定でAI起票なら起票者自身、人間起票ならNULL=どのAIでも拾える共有プール"
     ),
   waitingFor: z.string().optional().describe("status=waiting/waiting_ext のとき何を待っているか"),
+  recur: z
+    .string()
+    .optional()
+    .describe("繰り返し: day / weekday / week / month / 3d / 2w / 1m(空文字で解除)。完了すると次回分がBacklog+予定日で作られる"),
 };
 
 const handler = createMcpHandler(
@@ -157,6 +161,7 @@ const handler = createMcpHandler(
                   assigneeType: parsed.assigneeType,
                   priority: parsed.priority,
                   acceptance: parsed.acceptance,
+                  recur: parsed.recur,
                 },
                 currentActor()
               ),
@@ -198,6 +203,10 @@ const handler = createMcpHandler(
       },
       async ({ id, ...fields }) => {
         try {
+          // 完了は報告必須の complete_task に一本化する(update_task で報告なしの完了を作らせない)
+          if ((fields as Partial<TaskInput>).status === "done") {
+            return fail(new Error("完了は complete_task(report必須)を使ってください"));
+          }
           const task = updateTask(id, fields as Partial<TaskInput>, currentActor());
           if (!task) return fail(new Error("not found"));
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
@@ -223,13 +232,17 @@ const handler = createMcpHandler(
           id: z.string(),
           report: z
             .string()
-            .optional()
-            .describe("完了報告: 何をした・受け入れ条件を満たした根拠(Markdown可)"),
+            .describe("完了報告(必須): 何をした・受け入れ条件を満たした根拠(Markdown可)"),
           actualMin: z.number().int().optional(),
         },
       },
       async ({ id, report, actualMin }) => {
         try {
+          if (!report?.trim()) {
+            return fail(
+              new Error("report は必須です。何をしたか・受け入れ条件を満たした根拠を書いてください")
+            );
+          }
           const existing = getTask(id);
           if (!existing) return fail(new Error("not found"));
           // done済みへの再completeを許すと、検収を経ずに報告だけ差し替えられてしまう
@@ -244,14 +257,8 @@ const handler = createMcpHandler(
           if (actualMin !== undefined) patch.actualMin = actualMin;
           const task = updateTask(id, patch, currentActor());
           if (!task) return fail(new Error("not found"));
-          if (report?.trim()) {
-            addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
-            return ok({ task, note: "人間の検収待ちになりました" });
-          }
-          return ok({
-            task,
-            note: "人間の検収待ちになりました。⚠ reportがありません — 検収者は受け入れ条件と報告を見比べて判断するため、add_commentで完了報告を必ず残してください",
-          });
+          addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
+          return ok({ task, note: "人間の検収待ちになりました" });
         } catch (err) {
           return fail(err);
         }

@@ -106,7 +106,8 @@ function createDb(): DB {
   sqlite.exec("UPDATE tasks SET seq = rowid WHERE seq IS NULL");
 
   // 検収キュー・claim用の列(v32)+担当AI(v45)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id"]) {
+  // 繰り返し(v57)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }

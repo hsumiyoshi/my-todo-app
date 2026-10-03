@@ -8,9 +8,10 @@ import { STATUS_LABELS } from "./types";
 
 /** 入力欄の末尾に足せる記法(打ちにくい記号をスマホで1タップにする) */
 const TOKENS: { label: string; text: string }[] = [
-  { label: "期限 今日", text: "due:today" },
-  { label: "期限 明日", text: "due:tomorrow" },
+  // やる日は予定日で決める(ホームの軸)。締切は外部の期限がある時だけ
   { label: "予定 今日", text: "sched:today" },
+  { label: "予定 明日", text: "sched:tomorrow" },
+  { label: "締切 明日", text: "due:tomorrow" },
   { label: "@ai", text: "@ai" },
   { label: "p1", text: "p1" },
   { label: "#タグ", text: "#" },
@@ -188,6 +189,9 @@ export default function MobileQuickAdd() {
                 </button>
               ))}
             </div>
+            {/(^|\s)@ai(\s|$)/.test(value) && !/\sac[::]/.test(value) && (
+              <p className="mqa-help">ac: で受け入れ条件を書くと、検収で判断しやすくなります(任意)</p>
+            )}
             {error && (
               <p className="mqa-error" role="alert">
                 {error}
