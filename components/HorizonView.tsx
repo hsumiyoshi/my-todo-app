@@ -11,6 +11,7 @@ import StatusPicker from "./StatusPicker";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
+import { ClaimChip, WaitingLine } from "./TurnInfo";
 import type { ApiTask } from "./types";
 
 interface StaleItem {
@@ -190,8 +191,12 @@ export default function HorizonView() {
                         onChange={(next) => patchTask(task.id, { priority: next })}
                       />
                       {task.seq !== null && <span className="task-id">#{task.seq}</span>}
-                      <span className="row-title">{task.title}</span>
+                      <span className="row-title">
+                        {task.title}
+                        <WaitingLine task={task} />
+                      </span>
                       <span className="row-meta">
+                        <ClaimChip task={task} />
                         {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
                         {task.tags.slice(0, 2).map((tag) => (
                           <span key={tag} className="chip">

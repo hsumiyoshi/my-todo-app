@@ -64,7 +64,8 @@ export function askQuestion(
   void sendPushToAll({
     title: `❓ ${actor.replace(/^ai:/, "")} からの質問`,
     body: `#${task.seq} ${task.title}\n${summary}`,
-    url: "/",
+    // 通知から質問箱の該当質問へ直接開く(QuestionBell が ?q= を読む)
+    url: `/?q=${row.id}`,
     tag: `question-${row.id}`,
   }).catch(() => {});
 

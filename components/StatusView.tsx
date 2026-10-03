@@ -23,6 +23,8 @@ export default function StatusView({ status }: { status: string }) {
 
   useEffect(() => {
     try {
+      // モバイルでは表示切替を出さないので、デスクトップで選んだ分割/タイムラインを持ち込まない
+      if (window.matchMedia("(max-width: 700px)").matches) return;
       const saved = localStorage.getItem(VIEW_MODE_KEY);
       if (saved === "list" || saved === "split" || saved === "timeline") setMode(saved);
       else if (localStorage.getItem("todo:timeline-split") === "1") setMode("split"); // 旧設定の引き継ぎ
@@ -60,12 +62,13 @@ export default function StatusView({ status }: { status: string }) {
 
   return (
     <>
-      <div className="page-header">
+      <div className={`page-header ${searching ? "searching" : ""}`}>
         <h1 className="view-title">
           {searching ? `検索: ${query.trim()}` : STATUS_LABELS[status] ?? status}
         </h1>
         <div className="header-tools">
-          <div className="search-box">
+          {/* label にしておくと、モバイルで虫眼鏡だけ見えている時もタップで入力欄にフォーカスする */}
+          <label className="search-box" aria-label="検索">
             <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5">
               <circle cx="7" cy="7" r="4.5" />
               <path d="m10.5 10.5 3 3" strokeLinecap="round" />
@@ -88,7 +91,7 @@ export default function StatusView({ status }: { status: string }) {
                 ×
               </button>
             )}
-          </div>
+          </label>
           <div className="seg-control">
             <button className={mode === "list" ? "on" : ""} onClick={() => changeMode("list")}>
               リスト

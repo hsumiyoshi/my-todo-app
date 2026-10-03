@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
+import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { usePolling } from "./usePolling";
 import { actorInfo } from "./types";
 
@@ -28,6 +29,10 @@ export default function QuestionBell() {
   const [notice, setNotice] = useState("");
   // 選択肢は「選択→もう一度で確定」の2段階(誤タップ=誤指示の防止。回答は取り消せない)
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
+  // 回答直後は確認表示を挟む。次の質問の選択肢が同じ位置に出て、連打で誤回答するのを防ぐ
+  const [answered, setAnswered] = useState<{ seq: number | null | undefined } | null>(null);
+  // 通知(?q=質問ID)や行の「判断待ち」から開く対象。読み込み後に該当質問へ合わせる
+  const pendingFocus = useRef<{ questionId?: number; taskId?: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -46,6 +51,37 @@ export default function QuestionBell() {
   }, [load]);
 
   usePolling(load);
+
+  useEffect(() => {
+    const q = Number(new URLSearchParams(window.location.search).get("q"));
+    if (q) {
+      pendingFocus.current = { questionId: q };
+      // 再読込で開き直さないよう、URLからは消しておく
+      const url = new URL(window.location.href);
+      url.searchParams.delete("q");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+    const onOpen = (e: Event) => {
+      pendingFocus.current = { taskId: (e as CustomEvent<{ taskId: string }>).detail.taskId };
+      load();
+    };
+    window.addEventListener(OPEN_QUESTION_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_QUESTION_EVENT, onOpen);
+  }, [load]);
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target || questions.length === 0) return;
+    const i = questions.findIndex((q) =>
+      target.questionId ? q.id === target.questionId : q.taskId === target.taskId
+    );
+    pendingFocus.current = null;
+    if (i >= 0) {
+      setIdx(i);
+      setAnswered(null);
+      setOpen(true);
+    }
+  }, [questions]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,6 +111,7 @@ export default function QuestionBell() {
       });
       if (res.ok) {
         setFreeText("");
+        setAnswered({ seq: q.taskSeq });
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       } else {
         // 二重回答・競合を握りつぶさない
@@ -133,7 +170,10 @@ export default function QuestionBell() {
       <button
         className="bell-btn"
         title="AIからの質問(回答するとタスクが自動でTodoに戻る)"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setAnswered(null);
+          setOpen((v) => !v);
+        }}
       >
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5.5 6a2.5 2.5 0 1 1 3.4 2.33c-.55.21-.9.72-.9 1.31V10" />
@@ -149,7 +189,22 @@ export default function QuestionBell() {
           <div className="bell-panel-head">
             <span>質問箱({questions.length})</span>
           </div>
-          {!current ? (
+          {answered ? (
+            <div className="question-answered" role="status">
+              <p>
+                ✓ #{answered.seq} に回答しました。タスクはTodoに戻りました
+              </p>
+              {questions.length > 0 ? (
+                <button className="btn primary" onClick={() => setAnswered(null)}>
+                  次の質問へ({questions.length}件)
+                </button>
+              ) : (
+                <button className="btn" onClick={() => setOpen(false)}>
+                  閉じる
+                </button>
+              )}
+            </div>
+          ) : !current ? (
             <div className="empty">未回答の質問はありません</div>
           ) : (
             <div className="question-body">

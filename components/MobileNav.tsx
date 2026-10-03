@@ -33,7 +33,8 @@ export default function MobileNav() {
           ? "週次"
           : pathname.startsWith("/tags/")
             ? `#${decodeURIComponent(pathname.slice(6))}`
-            : STATUS_LABELS[current] ?? current;
+            : // タスク詳細などビュー以外のページでは、パスをそのまま出さず汎用名にする
+              STATUS_LABELS[current] ?? "メニュー";
 
   const load = async () => {
     try {

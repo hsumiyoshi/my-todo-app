@@ -1,5 +1,6 @@
 "use client";
 
+import { ClaimChip, WaitingLine } from "./TurnInfo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -219,6 +220,7 @@ export default function TaskList({ status, query, tag }: Props) {
               {task.parentTitle && (
                 <span className="parent-ref"> ↳ #{task.parentSeq} {task.parentTitle}</span>
               )}
+              <WaitingLine task={task} />
             </span>
             <span className="row-meta">
               {task.subtaskTotal !== undefined && task.subtaskTotal > 0 && (
@@ -231,10 +233,7 @@ export default function TaskList({ status, query, tag }: Props) {
                   {task.reviewedAt ? "検収済" : "検収待ち"}
                 </span>
               )}
-              {task.claimedBy &&
-                task.claimedAt &&
-                Date.now() - new Date(task.claimedAt).getTime() < 24 * 3600_000 &&
-                !done && <span className="chip chip-claimed">作業中</span>}
+              <ClaimChip task={task} />
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               {task.project && <span className="chip">{task.project}</span>}
               {task.tags.map((tag) => (

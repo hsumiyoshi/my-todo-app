@@ -109,8 +109,8 @@ export default function MobileQuickAdd() {
     }
   };
 
-  // タスク詳細ページではコメント入力と重なるので出さない
-  if (pathname.startsWith("/tasks/")) return null;
+  // タスク詳細ではコメント入力と重なる。検収・週次は判断の画面で、末尾の操作ボタンと重なる
+  if (pathname.startsWith("/tasks/") || pathname === "/review" || pathname === "/weekly") return null;
 
   const dest = effectiveAddStatus(value, picked);
 
