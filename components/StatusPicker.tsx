@@ -37,6 +37,14 @@ export default function StatusPicker({
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
 
+  // 画面下のシート表示はタッチ端末だけ。デスクトップは従来の小さなポップオーバー
+  // (背景をデスクトップにも出すと、背景がポップオーバーより手前に来てクリックを奪っていた)
+  const [coarse, setCoarse] = useState(false);
+  useEffect(() => {
+    setCoarse(window.matchMedia("(pointer: coarse)").matches);
+  }, []);
+  const sheet = !!onQuickDone && coarse;
+
   const quick = () =>
     !!onQuickDone && status !== "done" && window.matchMedia("(pointer: coarse)").matches;
 
@@ -110,11 +118,11 @@ export default function StatusPicker({
         </button>
       )}
       {/* 長押しシートは画面下に固定で出すので、背景で外側のタップを受け止める(下の行を誤って開かない) */}
-      {open && onQuickDone && <div className="status-sheet-backdrop" onClick={() => setOpen(false)} />}
+      {open && sheet && <div className="status-sheet-backdrop" onClick={() => setOpen(false)} />}
       {open && (
-        <div className={`popover ${onQuickDone ? "status-sheet" : ""}`}>
-          {onQuickDone && sheetTitle && <div className="status-sheet-title">{sheetTitle}</div>}
-          {onQuickDone && onReschedule && (
+        <div className={`popover ${sheet ? "status-sheet" : ""}`}>
+          {sheet && sheetTitle && <div className="status-sheet-title">{sheetTitle}</div>}
+          {sheet && onReschedule && (
             <div className="status-sheet-dates">
               <span>予定</span>
               {[
