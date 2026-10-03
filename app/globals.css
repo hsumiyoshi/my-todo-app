@@ -71,12 +71,15 @@
 html {
   height: 100%;
   overflow-x: hidden;
+  /* clip はスクロールコンテナを作らないので、子孫の position: sticky を壊さない */
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
   min-height: 100%;
   overflow-x: hidden;
+  overflow-x: clip;
   overscroll-behavior-x: none;
   background: var(--bg);
   color: var(--text);
@@ -4227,15 +4230,26 @@ button.waiting-line.question:hover {
 /* ===== モバイル: 判断ボタンを親指の届く画面下に固定 ===== */
 
 @media (max-width: 700px) {
+  /* カードが短くても親指の届く位置に来るよう、画面下に固定する(sticky だと短いカードでは中央に残る) */
   .process-actions,
   .weekly-card .weekly-actions {
-    position: sticky;
-    /* 左下のビュー切替ボタン(高さ52px+余白)のすぐ上に止める */
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    /* 左下のビュー切替ボタン(高さ52px+余白)のすぐ上に置く */
     bottom: calc(78px + env(safe-area-inset-bottom));
     z-index: 30;
+    margin: 0;
+    padding: 8px;
     background: var(--surface);
-    padding: 8px 0 0;
-    box-shadow: 0 -8px 12px -8px rgba(0, 0, 0, 0.12);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.12);
+  }
+  /* 固定バーの分だけ下に余白を取り、カードの末尾(入力欄など)が隠れないようにする */
+  .content-inner:has(.process-actions),
+  .content-inner:has(.weekly-card .weekly-actions) {
+    padding-bottom: calc(320px + env(safe-area-inset-bottom));
   }
   .review-actions .btn {
     min-height: 44px;
