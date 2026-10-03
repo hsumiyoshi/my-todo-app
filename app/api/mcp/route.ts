@@ -103,7 +103,7 @@ const handler = createMcpHandler(
       "list_tasks",
       {
         description:
-          "タスクを一覧・検索する。view: horizon(人間のホーム画面と同じ母集合=未完了すべて。期限軸で見るならこれ) / today(予定日・期限が今日以前) / inbox(未整理) / due(期限順) / timeline(指定日のタイムブロック+候補)",
+          "タスクを一覧・検索する。view: horizon(人間のホーム画面と同じ母集合=未完了すべて。期限軸で見るならこれ) / today(予定日・締切が今日以前。Inboxは除く) / inbox(未整理) / due(期限順) / timeline(指定日のタイムブロック+候補)",
         inputSchema: {
           view: z.enum(["today", "inbox", "due", "timeline", "horizon"]).optional(),
           date: z.string().optional().describe("view=timeline の対象日 YYYY-MM-DD"),
@@ -157,7 +157,9 @@ const handler = createMcpHandler(
                   dueDate: parsed.dueDate,
                   scheduledDate: parsed.scheduledDate,
                   project: parsed.project,
-                  status: parsed.status ?? (parsed.assigneeType === "ai" ? "todo" : undefined),
+                  status:
+                    parsed.status ??
+                    (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
                   assigneeType: parsed.assigneeType,
                   priority: parsed.priority,
                   acceptance: parsed.acceptance,
@@ -227,7 +229,7 @@ const handler = createMcpHandler(
       "complete_task",
       {
         description:
-          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間の検収の材料になる)。AIによる完了は人間の検収待ちになる",
+          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間の検収の材料になる)。AIによる完了は人間の検収待ちになる。ただし繰り返し(recur)かつ受け入れ条件ありのタスクは自動承認され、人間は後から差し戻せる",
         inputSchema: {
           id: z.string(),
           report: z

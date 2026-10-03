@@ -17,6 +17,8 @@ const QUEUE_KEY = "todo:queue";
 const CACHE_PREFIX = "todo:cache:";
 
 export interface ToastSpec {
+  /** 同じ id のトーストは置き換える(連続完了を1枚にまとめる等) */
+  id?: string;
   text: string;
   tone?: "info" | "error";
   action?: { label: string; run: () => void };
@@ -73,7 +75,10 @@ export async function patchTask(id: string, patch: Record<string, unknown>): Pro
     res = await sendPatch(id, patch);
   } catch {
     writeQueue([...readQueue(), { id, patch, at: new Date().toISOString() }]);
-    showToast({ text: "オフラインのため送信待ちにしました。つながったら自動で送ります" });
+    // 完了は completeWithUndo が「送信待ち」付きのトーストを出すので、ここでは重ねない
+    if (patch.status !== "done") {
+      showToast({ id: "queued", text: "オフラインのため送信待ちにしました。つながったら自動で送ります" });
+    }
     return { ok: false, queued: true };
   }
   if (res.ok) {
@@ -165,17 +170,48 @@ export async function fetchTasksCached(
   }
 }
 
+/** 送信待ちから、まだ送っていない更新を取り除く(オフライン中の完了の取り消し) */
+function dequeue(id: string, patch: Record<string, unknown>): boolean {
+  const queue = readQueue();
+  const key = JSON.stringify(patch);
+  const idx = queue.findIndex((q) => q.id === id && JSON.stringify(q.patch) === key);
+  if (idx < 0) return false;
+  queue.splice(idx, 1);
+  writeQueue(queue);
+  return true;
+}
+
+// 直近6秒に完了したタスク。続けて完了したら1枚のトーストにまとめ、取り消しは全件に効かせる
+let recentDone: { task: ApiTask; queued: boolean }[] = [];
+let recentTimer: ReturnType<typeof setTimeout> | null = null;
+
 /** 完了にして「取り消す」付きのトーストを出す(モバイルの1タップ完了用) */
 export async function completeWithUndo(task: ApiTask) {
   const result = await patchTask(task.id, { status: "done" });
-  if (!result.ok) return;
+  if (!result.ok && !result.queued) return;
+  recentDone = [...recentDone.filter((r) => r.task.id !== task.id), { task, queued: !result.ok }];
+  if (recentTimer) clearTimeout(recentTimer);
+  recentTimer = setTimeout(() => {
+    recentDone = [];
+  }, 6000);
+  const batch = recentDone;
+  const ids = batch.map((r) => `#${r.task.seq}`).join(" ");
   showToast({
-    text: `#${task.seq} を完了にしました`,
+    id: "complete",
+    text:
+      batch.length > 1
+        ? `${ids} を完了にしました(${batch.length}件)`
+        : `${ids} を完了にしました${batch[0].queued ? "(送信待ち)" : ""}`,
     action: {
-      label: "取り消す",
+      label: batch.length > 1 ? "すべて取り消す" : "取り消す",
       run: () => {
-        // 直前のステータスへ戻す(サーバー側で履歴から復元)
-        void patchTask(task.id, { revert: true });
+        recentDone = [];
+        for (const r of batch) {
+          // 送信待ちならキューから外すだけ。送信済みなら直前のステータスへ戻す(サーバー側で履歴から復元)
+          if (r.queued && dequeue(r.task.id, { status: "done" })) continue;
+          void patchTask(r.task.id, { revert: true });
+        }
+        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       },
     },
   });

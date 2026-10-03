@@ -5,7 +5,7 @@ import HorizonView from "@/components/HorizonView";
 
 export const dynamic = "force-dynamic";
 
-/** デフォルトビュー: 期限ホライズン + 停滞レーダー */
+/** デフォルトビュー: やる日ホライズン + 停滞レーダー */
 export default async function Home() {
   if (!(await isUiAuthenticated())) redirect("/login");
   return (

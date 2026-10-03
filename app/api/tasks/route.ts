@@ -55,7 +55,8 @@ export async function POST(req: NextRequest) {
           status:
             parsed.status ??
             (typeof body.status === "string" && body.status ? body.status : undefined) ??
-            (parsed.assigneeType === "ai" ? "todo" : undefined),
+            // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる
+            (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
           assigneeType: parsed.assigneeType,
           priority: parsed.priority,
           acceptance: parsed.acceptance,

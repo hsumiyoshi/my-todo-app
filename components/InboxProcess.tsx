@@ -5,21 +5,14 @@ import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { showToast } from "./taskActions";
-import type { ApiTask } from "./types";
-
-function localDate(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-}
+import { actorInfo, type ApiTask } from "./types";
+import { fmtLong, todayLocal } from "./dates";
 
 type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive";
 
 const ACTIONS: { key: string; action: Action; label: string; primary?: boolean; danger?: boolean }[] = [
   { key: "1", action: "today", label: "今日やる", primary: true },
-  { key: "2", action: "todo", label: "Todo" },
+  { key: "2", action: "todo", label: "いつでも" },
   { key: "3", action: "backlog", label: "Backlog" },
   { key: "4", action: "ai", label: "AIへ" },
   { key: "5", action: "waiting", label: "他者待ち" },
@@ -40,6 +33,12 @@ export default function InboxProcess() {
   const [acceptance, setAcceptance] = useState("");
   const [waitingFor, setWaitingFor] = useState("");
   const [busy, setBusy] = useState(false);
+  // 週次レビューから来た時の戻り先(?return=/weekly?step=1)。同一サイト内のパスだけ受け付ける
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get("return");
+    if (r && r.startsWith("/") && !r.startsWith("//")) setReturnTo(r);
+  }, []);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/tasks?status=inbox");
@@ -78,13 +77,15 @@ export default function InboxProcess() {
     if (acceptance.trim() !== (current.acceptance ?? "")) patch.acceptance = acceptance.trim();
     switch (action) {
       case "today":
-        Object.assign(patch, { status: "todo", scheduledDate: localDate() });
+        Object.assign(patch, { status: "todo", scheduledDate: todayLocal() });
         break;
       case "todo":
+        // 日付なしのTodo = いつでも着手できる次の行動(ホームの「いつでも」に出る)
         patch.status = "todo";
         break;
       case "backlog":
-        patch.status = "backlog";
+        // 予定日が残ると浮上処理ですぐTodoへ戻ってしまう。寝かせる時は日付を外す(週次の「Backlogへ」と同じ)
+        Object.assign(patch, { status: "backlog", scheduledDate: null });
         break;
       case "ai":
         // 受け入れ条件は任意。書いてあれば作業指示書に載る
@@ -162,7 +163,12 @@ export default function InboxProcess() {
       ) : !current ? (
         <div className="empty">
           {queue.length === 0 ? "Inboxは空です 🎉" : `Inboxゼロ 🎉(${done}件を振り分けました)`}
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center" }}>
+            {returnTo && (
+              <button className="btn primary" onClick={() => router.push(returnTo)}>
+                週次レビューに戻る
+              </button>
+            )}
             <button className="btn" onClick={() => router.push("/")}>
               ホライズンへ
             </button>
@@ -186,14 +192,15 @@ export default function InboxProcess() {
             </div>
           )}
           <div className="weekly-meta">
-            {current.dueDate && <span>期限 {current.dueDate}</span>}
+            {current.scheduledDate && <span>予定 {fmtLong(current.scheduledDate)}</span>}
+            {current.dueDate && <span>締切 {fmtLong(current.dueDate)}</span>}
             {current.tags.map((t) => (
               <span key={t} className="chip">
                 #{t}
               </span>
             ))}
             <span className="weekly-age">
-              追加: {new Date(current.createdAt).toLocaleDateString("ja-JP")}
+              追加: {fmtLong(current.createdAt.slice(0, 10))}・{actorInfo(current.createdBy).label}
             </span>
           </div>
           <div className="process-fields">

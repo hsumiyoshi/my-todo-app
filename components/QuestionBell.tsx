@@ -5,6 +5,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { usePolling } from "./usePolling";
+import type { EmbedProps } from "./bellTypes";
 import { actorInfo } from "./types";
 
 interface Question {
@@ -19,9 +20,16 @@ interface Question {
 }
 
 /** ❓質問箱: AIからの判断要求に1キー/1クリックで回答する */
-export default function QuestionBell() {
+export default function QuestionBell({ embedded = false, visible = false, onClose, onRequestOpen, onCount }: EmbedProps = {}) {
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = embedded ? visible : openState;
+  const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof v === "function" ? v(open) : v;
+    if (!embedded) setOpenState(next);
+    else if (next) onRequestOpen?.();
+    else onClose?.();
+  };
   const [idx, setIdx] = useState(0);
   const [freeText, setFreeText] = useState("");
   const [viewing, setViewing] = useState<string | null>(null);
@@ -84,7 +92,8 @@ export default function QuestionBell() {
   }, [questions]);
 
   useEffect(() => {
-    if (!open) return;
+    // 埋め込み時は親(AttentionBell)が外側クリックとEscapeを受け持つ
+    if (!open || embedded) return;
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -165,27 +174,34 @@ export default function QuestionBell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, current?.id, busy, selectedOpt]);
 
+
+  useEffect(() => {
+    onCount?.(questions.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions.length]);
   return (
     <div className="bell-wrap" ref={ref}>
+      {!embedded && (
       <button
-        className="bell-btn"
-        title="AIからの質問(回答するとタスクが自動でTodoに戻る)"
-        onClick={() => {
-          setAnswered(null);
-          setOpen((v) => !v);
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M5.5 6a2.5 2.5 0 1 1 3.4 2.33c-.55.21-.9.72-.9 1.31V10" />
-          <circle cx="8" cy="12.6" r="0.4" fill="currentColor" />
-          <rect x="1.8" y="1.8" width="12.4" height="12.4" rx="3.4" />
-        </svg>
-        {questions.length > 0 && (
-          <span className="bell-badge question">{questions.length > 9 ? "9+" : questions.length}</span>
-        )}
-      </button>
+          className="bell-btn"
+          title="AIからの質問(回答するとタスクが自動でTodoに戻る)"
+          onClick={() => {
+            setAnswered(null);
+            setOpen((v) => !v);
+          }}
+        >
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5.5 6a2.5 2.5 0 1 1 3.4 2.33c-.55.21-.9.72-.9 1.31V10" />
+            <circle cx="8" cy="12.6" r="0.4" fill="currentColor" />
+            <rect x="1.8" y="1.8" width="12.4" height="12.4" rx="3.4" />
+          </svg>
+          {questions.length > 0 && (
+            <span className="bell-badge question">{questions.length > 9 ? "9+" : questions.length}</span>
+          )}
+        </button>
+      )}
       {open && (
-        <div className="bell-panel question-panel">
+        <div className={`bell-panel question-panel ${embedded ? "embedded" : ""}`}>
           <div className="bell-panel-head">
             <span>質問箱({questions.length})</span>
           </div>

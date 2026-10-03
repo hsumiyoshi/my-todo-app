@@ -3772,12 +3772,20 @@ button.waiting-line.question:hover {
 
 /* ===== 共通トースト(完了の取り消し・送信失敗) ===== */
 
-.app-toast {
+/* トーストは最大3枚まで縦に積む。モーダルの背景(z-index 110)より下に置き、開いたモーダルの操作を隠さない */
+.app-toasts {
   position: fixed;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  z-index: 120;
+  z-index: 105;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.app-toast {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3835,13 +3843,25 @@ button.waiting-line.question:hover {
   touch-action: manipulation;
 }
 
+.toast-close {
+  color: var(--text-3);
+  font-size: 16px;
+  padding: 0 4px;
+}
+
 @media (max-width: 700px) {
-  .app-toast {
+  .app-toasts {
     left: 12px;
     right: 12px;
     transform: none;
-    max-width: none;
     bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+  .app-toast {
+    max-width: none;
+  }
+  .app-toast .ghost-btn {
+    min-height: 36px;
+    padding: 0 10px;
   }
   /* 長押しで開くステータス一覧は、行の位置に関係なく画面下に出す(最下行で画面外に出ない) */
   .popover.status-sheet {
@@ -4093,4 +4113,204 @@ button.waiting-line.question:hover {
 .chip-recur {
   color: var(--accent);
   border-color: var(--accent-soft);
+}
+
+/* ===== 長押しシート: 背景・見出し・予定日 ===== */
+
+.status-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 114;
+  background: rgba(10, 10, 14, 0.35);
+}
+
+.status-sheet-title {
+  padding: 6px 12px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-sheet-dates {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.status-sheet-dates button {
+  flex: 1;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* ===== ホーム: 浮上待ち・停滞の印 ===== */
+
+.row.snoozed-row {
+  opacity: 0.6;
+}
+
+.chip.chip-snoozed {
+  border-style: dashed;
+  color: var(--text-2);
+}
+
+.chip.chip-stale {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+/* ===== 週次: 締切の決め直し ===== */
+
+.weekly-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.weekly-date input {
+  font-size: 15px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ===== 検収: 自動承認の折りたたみ ===== */
+
+.auto-approved {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.auto-approved-toggle {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.auto-approved-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.auto-approved-row .review-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.auto-reject {
+  flex-basis: 100%;
+}
+
+/* ===== モバイル: 判断ボタンを親指の届く画面下に固定 ===== */
+
+@media (max-width: 700px) {
+  .process-actions,
+  .weekly-card .weekly-actions {
+    position: sticky;
+    /* 左下のビュー切替ボタン(高さ52px+余白)のすぐ上に止める */
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    z-index: 30;
+    background: var(--surface);
+    padding: 8px 0 0;
+    box-shadow: 0 -8px 12px -8px rgba(0, 0, 0, 0.12);
+  }
+  .review-actions .btn {
+    min-height: 44px;
+    min-width: 96px;
+  }
+}
+
+/* ===== 要対応ベル(質問・締切・履歴を1つに) ===== */
+
+.attention-tabs {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 91;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  gap: 4px;
+  padding: 6px 6px 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  box-shadow: var(--shadow-pop);
+}
+
+.attention-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  border-bottom: 2px solid transparent;
+}
+
+.attention-tabs button.on {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.bell-panel.embedded {
+  top: calc(100% + 6px + 37px);
+  border-radius: 0 0 10px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.bell-panel.embedded .bell-panel-head {
+  display: none;
+}
+
+.bell-dot-unread {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+@media (max-width: 700px) {
+  .attention-tabs {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 64px;
+    width: auto;
+    max-width: none;
+  }
+  .bell-panel.embedded {
+    top: calc(64px + 37px);
+    max-height: calc(70vh - 37px);
+  }
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
+import type { EmbedProps } from "./bellTypes";
 import { actorInfo, STATUS_LABELS } from "./types";
 
 interface FeedItem {
@@ -59,9 +60,16 @@ function getReadAt(): string {
 }
 
 /** 更新履歴ベル。未読は「AIの操作」だけを数える */
-export default function ActivityBell() {
+export default function ActivityBell({ embedded = false, visible = false, onClose, onRequestOpen, onCount }: EmbedProps = {}) {
   const [feed, setFeed] = useState<FeedItem[]>([]);
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = embedded ? visible : openState;
+  const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof v === "function" ? v(open) : v;
+    if (!embedded) setOpenState(next);
+    else if (next) onRequestOpen?.();
+    else onClose?.();
+  };
   const [readAt, setReadAt] = useState("");
   const [viewing, setViewing] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -94,8 +102,11 @@ export default function ActivityBell() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
+    // 埋め込み時は親(AttentionBell)が外側クリックとEscapeを受け持つ(閉じた時の既読化はここで行う)
+    if (!embedded) {
+      window.addEventListener("mousedown", onDown);
+      window.addEventListener("keydown", onKey);
+    }
     return () => {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
@@ -119,21 +130,28 @@ export default function ActivityBell() {
     }
   };
 
+
+  useEffect(() => {
+    onCount?.(unread);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unread]);
   return (
     <div className="bell-wrap" ref={ref}>
+      {!embedded && (
       <button
-        className="bell-btn"
-        title="更新履歴(AI・自動処理の操作を未読としてカウント)"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
-          <path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" />
-        </svg>
-        {unread > 0 && <span className="bell-badge">{unread > 99 ? "99+" : unread}</span>}
-      </button>
+          className="bell-btn"
+          title="更新履歴(AI・自動処理の操作を未読としてカウント)"
+          onClick={() => setOpen((v) => !v)}
+        >
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
+            <path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" />
+          </svg>
+          {unread > 0 && <span className="bell-badge">{unread > 99 ? "99+" : unread}</span>}
+        </button>
+      )}
       {open && (
-        <div className="bell-panel">
+        <div className={`bell-panel ${embedded ? "embedded" : ""}`}>
           <div className="bell-panel-head">
             <span>更新履歴</span>
             {unread > 0 && (

@@ -41,6 +41,8 @@ export interface Stats {
     reviewRejected30d: number;
     /** 検収通過率(承認 / 承認+差し戻し)。判断ゼロなら null */
     reviewPassRate30d: number | null;
+    /** 直近30日の自動承認(繰り返し・受け入れ条件ありのAIタスク)。承認数とは別に数える */
+    reviewAuto30d: number;
     /** 直近30日の検収判断までの平均時間(完了→検収、時間)。ゼロ件なら null */
     reviewAvgHours30d: number | null;
     /** 未回答の質問数 */
@@ -129,6 +131,7 @@ export function computeStats(): Stats {
     .all();
   let reviewApproved30d = 0;
   let reviewRejected30d = 0;
+  let reviewAuto30d = 0;
   // 完了→検収の待ち時間。差し戻し後の再完了で completedAt は上書きされるので、検収より前の完了だけ数える
   const reviewWaitHours: number[] = [];
   const completedAtById = new Map(
@@ -140,6 +143,8 @@ export function computeStats(): Stats {
       .map((r) => [r.id, r.completedAt!])
   );
   for (const log of reviewLogs) {
+    // 待ち時間は人間の判断(承認・差し戻し)だけで測る
+    if (!/"result":"(approve|reject)"/.test(log.detail ?? "")) continue;
     const doneAt = completedAtById.get(log.taskId);
     if (doneAt && doneAt <= log.createdAt) {
       reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(doneAt).getTime()) / 3600000);
@@ -149,6 +154,8 @@ export function computeStats(): Stats {
     try {
       const result = JSON.parse(log.detail ?? "{}").result;
       if (result === "approve") reviewApproved30d++;
+      else if (result === "undo") reviewApproved30d--; // 承認の取り消しは承認数から引く
+      else if (result === "auto") reviewAuto30d++;
       else if (result === "reject") reviewRejected30d++;
     } catch {
       // 壊れたdetailは無視
@@ -202,6 +209,7 @@ export function computeStats(): Stats {
       reviewApproved30d,
       reviewRejected30d,
       reviewPassRate30d: reviewDecisions > 0 ? reviewApproved30d / reviewDecisions : null,
+      reviewAuto30d,
       reviewAvgHours30d:
         reviewWaitHours.length > 0
           ? reviewWaitHours.reduce((a, b) => a + b, 0) / reviewWaitHours.length

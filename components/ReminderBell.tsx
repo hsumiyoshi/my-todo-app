@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
+import type { EmbedProps } from "./bellTypes";
 import type { ApiTask } from "./types";
 
 function todayLocal(): string {
@@ -31,11 +32,18 @@ type PushState =
   | "on"
   | "busy";
 
-/** ⏰リマインダー: 期限接近・浮上待ちタスクの一覧と、プッシュ通知のオン/オフ */
-export default function ReminderBell() {
+/** ⏰リマインダー: 締切接近・浮上待ちタスクの一覧と、プッシュ通知のオン/オフ */
+export default function ReminderBell({ embedded = false, visible = false, onClose, onRequestOpen, onCount }: EmbedProps = {}) {
   const [dueSoon, setDueSoon] = useState<ApiTask[]>([]);
   const [upcoming, setUpcoming] = useState<ApiTask[]>([]);
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = embedded ? visible : openState;
+  const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof v === "function" ? v(open) : v;
+    if (!embedded) setOpenState(next);
+    else if (next) onRequestOpen?.();
+    else onClose?.();
+  };
   const [viewing, setViewing] = useState<ApiTask | null>(null);
   const [pushState, setPushState] = useState<PushState>("unsupported");
   const ref = useRef<HTMLDivElement>(null);
@@ -94,7 +102,8 @@ export default function ReminderBell() {
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    // 埋め込み時は親(AttentionBell)が外側クリックとEscapeを受け持つ
+    if (!open || embedded) return;
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -151,7 +160,8 @@ export default function ReminderBell() {
   };
 
   const today = todayLocal();
-  const badge = dueSoon.length;
+  // バッジは「今日まで」(締切が今日以前)だけを数える。3日以内の全件だと常時点灯して意味を失う
+  const badge = dueSoon.filter((t) => t.dueDate !== null && t.dueDate <= today).length;
   const isIphoneBrowser =
     typeof navigator !== "undefined" &&
     /iPhone|iPad/.test(navigator.userAgent) &&
@@ -173,43 +183,50 @@ export default function ReminderBell() {
         </span>
         {date && (
           <span className={`bell-time ${overdue ? "overdue" : ""}`}>
-            {overdue ? `期限超過 ${fmtDate(date)}` : fmtDate(date)}
+            {overdue ? `締切超過 ${fmtDate(date)}` : fmtDate(date)}
           </span>
         )}
       </span>
     </button>
   );
 
+
+  useEffect(() => {
+    onCount?.(badge);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [badge]);
   return (
     <div className="bell-wrap" ref={ref}>
+      {!embedded && (
       <button
-        className="bell-btn"
-        title="リマインダー(期限接近・浮上待ち)"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="8" cy="8.5" r="5.5" />
-          <path d="M8 5.5V8.5l2 1.5" />
-          <path d="M2.5 3.5 4 2M13.5 3.5 12 2" />
-        </svg>
-        {badge > 0 && <span className="bell-badge reminder">{badge > 99 ? "99+" : badge}</span>}
-      </button>
+          className="bell-btn"
+          title="リマインダー(締切接近・浮上待ち)"
+          onClick={() => setOpen((v) => !v)}
+        >
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="8" cy="8.5" r="5.5" />
+            <path d="M8 5.5V8.5l2 1.5" />
+            <path d="M2.5 3.5 4 2M13.5 3.5 12 2" />
+          </svg>
+          {badge > 0 && <span className="bell-badge reminder">{badge > 99 ? "99+" : badge}</span>}
+        </button>
+      )}
       {open && (
-        <div className="bell-panel">
+        <div className={`bell-panel ${embedded ? "embedded" : ""}`}>
           <div className="bell-panel-head">
             <span>リマインダー</span>
           </div>
           <div className="bell-list">
             {dueSoon.length === 0 && upcoming.length === 0 && (
-              <div className="empty">期限接近・浮上待ちのタスクはありません</div>
+              <div className="empty">締切接近・浮上待ちのタスクはありません</div>
             )}
             {dueSoon.length > 0 && (
-              <div className="bell-section">期限接近(3日以内)</div>
+              <div className="bell-section">締切接近(3日以内)</div>
             )}
             {dueSoon.map((task) =>
               renderRow(task, task.dueDate, task.dueDate !== null && task.dueDate < today)
             )}
-            {upcoming.length > 0 && <div className="bell-section">浮上待ち(Backlogで予定日・期限待ち)</div>}
+            {upcoming.length > 0 && <div className="bell-section">浮上待ち(Backlogで予定日・締切待ち)</div>}
             {upcoming.map((task) => renderRow(task, task.scheduledDate ?? task.dueDate, false))}
           </div>
           <div className="bell-panel-foot">

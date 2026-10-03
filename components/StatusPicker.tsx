@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import StatusIcon from "./StatusIcon";
+import { addDays, todayLocal } from "./dates";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
 
 interface Props {
@@ -14,12 +15,23 @@ interface Props {
    * 長押しでステータス一覧を開く。完了済みの行はタップで一覧を開く
    */
   onQuickDone?: () => void;
+  /** 長押しシートの見出し(どのタスクの操作か)。例: "#12 資料を送る" */
+  sheetTitle?: string;
+  /** 長押しシートから予定日(やる日)を動かす */
+  onReschedule?: (date: string) => void;
 }
 
 const LONG_PRESS_MS = 450;
 
 /** 行頭の丸ボタン。クリックでステータス選択ポップオーバーを開く */
-export default function StatusPicker({ status, onChange, withLabel, onQuickDone }: Props) {
+export default function StatusPicker({
+  status,
+  onChange,
+  withLabel,
+  onQuickDone,
+  sheetTitle,
+  onReschedule,
+}: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -97,8 +109,31 @@ export default function StatusPicker({ status, onChange, withLabel, onQuickDone 
           <StatusIcon status={status} size={15} />
         </button>
       )}
+      {/* 長押しシートは画面下に固定で出すので、背景で外側のタップを受け止める(下の行を誤って開かない) */}
+      {open && onQuickDone && <div className="status-sheet-backdrop" onClick={() => setOpen(false)} />}
       {open && (
         <div className={`popover ${onQuickDone ? "status-sheet" : ""}`}>
+          {onQuickDone && sheetTitle && <div className="status-sheet-title">{sheetTitle}</div>}
+          {onQuickDone && onReschedule && (
+            <div className="status-sheet-dates">
+              <span>予定</span>
+              {[
+                ["今日", 0],
+                ["明日", 1],
+                ["+1w", 7],
+              ].map(([label, days]) => (
+                <button
+                  key={label}
+                  onClick={() => {
+                    setOpen(false);
+                    onReschedule(addDays(todayLocal(), days as number));
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {STATUS_ORDER.map((s) => (
             <button
               key={s}

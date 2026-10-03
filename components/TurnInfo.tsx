@@ -50,7 +50,8 @@ const RECUR_SHORT: Record<string, string> = { day: "毎日", weekday: "平日", 
 
 /** 繰り返しタスクの印(↻ 毎週 など) */
 export function RecurChip({ task }: { task: ApiTask }) {
-  if (!task.recur) return null;
+  // 完了済みの元タスクには出さない(続きは次回分が引き継ぐ)
+  if (!task.recur || task.status === "done" || task.status === "archived") return null;
   const label = RECUR_SHORT[task.recur] ?? task.recur.replace(/d$/, "日ごと").replace(/w$/, "週ごと").replace(/m$/, "か月ごと");
   return (
     <span className="chip chip-recur" title="完了すると次回分が予定日付きで作られる">

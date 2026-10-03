@@ -11,6 +11,7 @@ import TaskDetail from "./TaskDetail";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
+import { fmtShort, todayLocal } from "./dates";
 import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT } from "./taskActions";
 import { STATUS_ORDER, type ApiTask } from "./types";
 
@@ -22,12 +23,6 @@ interface Props {
   tag?: string;
 }
 
-function todayLocal(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-}
 
 function assigneeFilter(): string {
   try {
@@ -45,6 +40,8 @@ export default function TaskList({ status, query, tag }: Props) {
   // 選択は行位置ではなくタスクIDで追跡する(行の増減で選択が別タスクに飛ばないように)
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
+  // オフラインで一度も読み込めていない(「タスクはありません」と誤認させない)
+  const [offlineEmpty, setOfflineEmpty] = useState(false);
   const groupRef = useRef<HTMLDivElement>(null);
   const searching = !!query?.trim();
 
@@ -65,8 +62,12 @@ export default function TaskList({ status, query, tag }: Props) {
       router.push("/login");
       return;
     }
-    if (result.tasks) setTasks(result.tasks);
-    else if (result.offline) setTasks((prev) => prev ?? []);
+    if (result.tasks) {
+      setTasks(result.tasks);
+      setOfflineEmpty(false);
+    } else if (result.offline) {
+      setOfflineEmpty(true);
+    }
   }, [status, query, searching, tag, router]);
 
   // 送信待ちの更新が増減したら表示に重ね直す
@@ -149,7 +150,13 @@ export default function TaskList({ status, query, tag }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (tasks === null) return <div className="empty">読み込み中…</div>;
+  if (tasks === null) {
+    return (
+      <div className="empty">
+        {offlineEmpty ? "オフラインのため未取得です。接続すると更新します" : "読み込み中…"}
+      </div>
+    );
+  }
   // オフラインで送った更新(完了など)を表示に反映する。完了した行は一覧から外れる
   const shownAll = applyQueued(tasks);
   const shown = searching || tag ? shownAll : shownAll.filter((t) => t.status === status);
@@ -209,6 +216,8 @@ export default function TaskList({ status, query, tag }: Props) {
               status={task.status}
               onChange={(next) => patchTask(task.id, { status: next })}
               onQuickDone={() => completeWithUndo(task)}
+              sheetTitle={`#${task.seq} ${task.title}`}
+              onReschedule={(date) => patchTask(task.id, { scheduledDate: date })}
             />
             <CopyButton
               text={`#${task.seq} ${task.title}`}
@@ -247,12 +256,12 @@ export default function TaskList({ status, query, tag }: Props) {
                 </span>
               ))}
               {task.scheduledDate && (
-                <span className="meta-date">予定 {task.scheduledDate.slice(5).replace("-", "/")}</span>
+                <span className="meta-date" title="予定日(やる日)">予定 {fmtShort(task.scheduledDate)}</span>
               )}
               {task.dueDate && (
                 <span
                   className={`meta-date ${overdue ? "overdue" : ""}`}
-                  title={overdue ? "期限超過" : "期限"}
+                  title={overdue ? "締切超過" : "締切(外部との約束)"}
                 >
                   {overdue && (
                     <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ verticalAlign: "-1.5px", marginRight: 3 }}>
@@ -260,7 +269,7 @@ export default function TaskList({ status, query, tag }: Props) {
                       <path d="M8 5v3.5l2 1.5" />
                     </svg>
                   )}
-                  {task.dueDate.slice(5).replace("-", "/")}
+                  締切 {fmtShort(task.dueDate)}
                 </span>
               )}
             </span>
@@ -286,7 +295,7 @@ export default function TaskList({ status, query, tag }: Props) {
             <path d="m6 4 4 4-4 4" />
           </svg>
           浮上待ち {snoozed.length}件
-          <span className="snooze-note">予定日・期限が先のタスク(予定日が来るとTodoへ自動浮上)</span>
+          <span className="snooze-note">予定日・締切が先のタスク(予定日が来るとTodoへ自動浮上)</span>
         </button>
       )}
       {snoozeOpen && snoozed.map((task, i) => renderRow(task, active.length + i))}

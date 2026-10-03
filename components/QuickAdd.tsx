@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { parseQuickInput } from "@/lib/quickparse";
 import { STATUS_LABELS } from "./types";
 
@@ -12,12 +11,16 @@ export const ADD_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext"]
 
 /**
  * 実際に入る置き場。サーバーと同じ優先順で決める:
- * 本文の status: > 追加先の選択 > @ai なら Todo > Inbox
+ * 本文の status: > 追加先の選択 > @ai か日付(sched:/due:)付きなら Todo > Inbox
  */
 export function effectiveAddStatus(quick: string, picked: string | null): string {
   // 日付は置き場の判定に使わないので固定値でよい
   const parsed = parseQuickInput(quick, "2000-01-01");
-  return parsed.status ?? picked ?? (parsed.assigneeType === "ai" ? "todo" : "inbox");
+  return (
+    parsed.status ??
+    picked ??
+    (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : "inbox")
+  );
 }
 
 export interface AddedInfo {
@@ -52,7 +55,7 @@ export async function submitQuickAdd(
         err === "title is required"
           ? "タイトルが空です(記法だけでは登録できません)"
           : err?.startsWith("invalid dueDate")
-            ? "期限の日付が不正です(YYYY-MM-DD / today / tomorrow)"
+            ? "締切の日付が不正です(YYYY-MM-DD / today / tomorrow)"
             : err?.startsWith("invalid scheduledDate")
               ? "予定日の日付が不正です(YYYY-MM-DD / today / tomorrow)"
               : err ?? "追加に失敗しました",
@@ -62,8 +65,19 @@ export async function submitQuickAdd(
   }
 }
 
+/** 追加できたことと置き場を知らせ、「開く」でその場で詳細へ飛べるトーストを出す */
+export function toastAdded(added: AddedInfo) {
+  // taskActions は REFRESH_EVENT をここから読むので、循環を避けて遅延 import する
+  void import("./taskActions").then(({ showToast }) =>
+    showToast({
+      id: "added",
+      text: `#${added.seq} を${STATUS_LABELS[added.status] ?? added.status}に追加しました`,
+      action: { label: "開く", run: () => window.location.assign(`/tasks/${added.id}`) },
+    })
+  );
+}
+
 export default function QuickAdd() {
-  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -90,25 +104,18 @@ export default function QuickAdd() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-    };
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;
     setSaving(true);
-    // 前回の成功トーストが残ったままだと失敗時に「追加された」と誤認する
-    setAdded(null);
     setError(null);
     const result = await submitQuickAdd(quick, picked);
     if (result.ok) {
       setValue("");
-      setAdded(result.added);
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-      toastTimer.current = setTimeout(() => setAdded(null), 5000);
+      toastAdded(result.added);
     } else {
       setError(result.error);
     }
@@ -176,19 +183,6 @@ export default function QuickAdd() {
         <div className="qa-toast error" role="alert">
           <span>{error}</span>
           <button className="qa-toast-close" aria-label="閉じる" onClick={() => setError(null)}>
-            ×
-          </button>
-        </div>
-      )}
-      {added && (
-        <div className="qa-toast" role="status">
-          <span>
-            #{added.seq} を{STATUS_LABELS[added.status] ?? added.status}に追加しました
-          </span>
-          <button className="ghost-btn" onClick={() => router.push(`/tasks/${added.id}`)}>
-            開く
-          </button>
-          <button className="qa-toast-close" aria-label="閉じる" onClick={() => setAdded(null)}>
             ×
           </button>
         </div>

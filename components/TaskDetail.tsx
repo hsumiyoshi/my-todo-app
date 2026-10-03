@@ -500,7 +500,7 @@ export default function TaskDetail({
           withLabel
           onChange={(next) => setField("status", next)}
         />
-        {/* やる日(予定日)を先に置き、今日/明日/+1w もやる日を動かす。期限は外部の締切専用 */}
+        {/* やる日(予定日)を先に置き、今日/明日/+1w もやる日を動かす。締切は外部との約束専用 */}
         <label className="meta-chip" title="予定日(やる日)">
           予定
           <input type="date" value={form.scheduledDate} onChange={set("scheduledDate")} />
@@ -523,7 +523,7 @@ export default function TaskDetail({
             );
           })()}
         </span>
-        <label className="meta-chip" title="期限(外部の締切)">
+        <label className="meta-chip" title="締切(外部との約束)">
           締切
           <input type="date" value={form.dueDate} onChange={set("dueDate")} />
         </label>

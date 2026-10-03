@@ -4,45 +4,22 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
-import QuestionBell from "./QuestionBell";
+import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
-
-function fmt(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-}
-
-function addDays(base: Date, days: number): string {
-  const d = new Date(base);
-  d.setDate(d.getDate() + days);
-  return fmt(d);
-}
-
-/** 今週の金曜(既に金曜以降なら翌週金曜) */
-function thisFriday(): string {
-  const now = new Date();
-  const diff = (5 - now.getDay() + 7) % 7 || 7;
-  return addDays(now, diff);
-}
-
-/** 次の月曜 */
-function nextMonday(): string {
-  const now = new Date();
-  const diff = (1 - now.getDay() + 7) % 7 || 7;
-  return addDays(now, diff);
-}
+import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 
 interface CardAction {
   key: string;
   label: string;
   tone?: "primary" | "danger";
+  /** カードの日付欄の値を使う(締切を決め直す) */
+  needsDate?: boolean;
   /** null を返すと何もせず次へ(このまま) */
-  patch: (t: ApiTask) => Record<string, unknown> | null;
-  /** 併せて残すコメント(催促の記録など) */
-  comment?: string;
+  patch: (t: ApiTask, date: string) => Record<string, unknown> | null;
+  /** 併せて残すコメント(催促・締切変更の記録など) */
+  comment?: (t: ApiTask, date: string) => string;
 }
 
 interface Step {
@@ -53,31 +30,74 @@ interface Step {
 
 const STEPS: Step[] = [
   { id: "inbox", title: "Inboxを空にする", description: "未整理を1件ずつ次の行動に振り分ける" },
-  { id: "overdue", title: "期限切れ・持ち越しを決め直す", description: "締切を過ぎた物と、予定日を過ぎた物のやる日を決める" },
+  { id: "overdue", title: "締切超過・持ち越しを決め直す", description: "締切を過ぎた物は締切を決め直し、予定日を過ぎた物はやる日を決め直す" },
   { id: "waiting", title: "他者待ちを催促する", description: "待っている相手に連絡したか、届いたかを確かめる" },
   { id: "backlog", title: "Backlogを棚卸しする", description: "触っていない順に、今週やるか寝かすか捨てるかを決める" },
   { id: "retro", title: "今週を振り返る", description: "完了・検収・質問の状況を見て来週に備える" },
 ];
 
-const OVERDUE_ACTIONS: CardAction[] = [
-  { key: "1", label: "今日やる", tone: "primary", patch: () => ({ status: "todo", scheduledDate: fmt(new Date()) }) },
-  { key: "2", label: "今週中(金)", patch: () => ({ status: "todo", scheduledDate: thisFriday() }) },
-  { key: "3", label: "来週(月)", patch: () => ({ status: "todo", scheduledDate: nextMonday() }) },
+/** 着手中(doing)はそのまま、それ以外はTodoへ戻してやる日を決める */
+const keepDoing = (t: ApiTask) => (t.status === "doing" ? {} : { status: "todo" });
+
+/** 締切を過ぎた物: 締切そのものを決め直す(予定日だけ動かしても締切超過に残り続けるため) */
+const DUE_OVERDUE_ACTIONS: CardAction[] = [
+  {
+    key: "1",
+    label: "今日やる(締切も今日)",
+    tone: "primary",
+    patch: (t) => ({ ...keepDoing(t), scheduledDate: todayLocal(), dueDate: todayLocal() }),
+    comment: () => `📅 週次レビューで締切を今日(${fmtShort(todayLocal())})に変更`,
+  },
+  {
+    key: "2",
+    label: "締切を決め直す",
+    needsDate: true,
+    patch: (t, date) => ({
+      ...keepDoing(t),
+      dueDate: date,
+      // 過ぎた予定日が残ると今日に持ち越され続けるので外す
+      ...(t.scheduledDate && t.scheduledDate < todayLocal() ? { scheduledDate: null } : {}),
+    }),
+    comment: (_t, date) => `📅 週次レビューで締切を ${fmtShort(date)} に変更`,
+  },
+  {
+    key: "3",
+    label: "締切を外す",
+    patch: () => ({ dueDate: null }),
+    comment: () => "📅 週次レビューで締切を外した",
+  },
+  {
+    key: "4",
+    label: "Backlogへ",
+    patch: () => ({ status: "backlog", scheduledDate: null, dueDate: null }),
+    comment: () => "📅 週次レビューで締切を外してBacklogへ移した",
+  },
+  { key: "5", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
+];
+
+/** 予定日だけ過ぎた物(締切は先か無し): やる日を決め直す */
+const CARRIED_ACTIONS: CardAction[] = [
+  { key: "1", label: "今日やる", tone: "primary", patch: (t) => ({ ...keepDoing(t), scheduledDate: todayLocal() }) },
+  { key: "2", label: "今週中(日)", patch: (t) => ({ ...keepDoing(t), scheduledDate: weekEnd() }) },
+  { key: "3", label: "来週(月)", patch: (t) => ({ ...keepDoing(t), scheduledDate: nextMonday() }) },
   { key: "4", label: "Backlogへ", patch: () => ({ status: "backlog", scheduledDate: null }) },
   { key: "5", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
 ];
 
+const overdueActions = (t: ApiTask) =>
+  t.dueDate && t.dueDate < todayLocal() ? DUE_OVERDUE_ACTIONS : CARRIED_ACTIONS;
+
 const WAITING_ACTIONS: CardAction[] = [
   { key: "1", label: "このまま待つ", patch: () => null },
-  { key: "2", label: "催促した", tone: "primary", patch: () => ({}), comment: "📣 週次レビューで催促した" },
+  { key: "2", label: "催促した", tone: "primary", patch: () => ({}), comment: () => "📣 週次レビューで催促した" },
   { key: "3", label: "届いた→Todo", patch: () => ({ status: "todo", waitingFor: "" }) },
   { key: "4", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
 ];
 
 const BACKLOG_ACTIONS: CardAction[] = [
   { key: "1", label: "このまま", patch: () => null },
-  { key: "2", label: "今週やる", tone: "primary", patch: () => ({ status: "todo", scheduledDate: thisFriday() }) },
-  { key: "3", label: "2週間寝かす", patch: () => ({ status: "backlog", scheduledDate: addDays(new Date(), 14) }) },
+  { key: "2", label: "今週やる", tone: "primary", patch: () => ({ status: "todo", scheduledDate: weekEnd() }) },
+  { key: "3", label: "2週間寝かす", patch: () => ({ status: "backlog", scheduledDate: addDays(todayLocal(), 14) }) },
   { key: "4", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
 ];
 
@@ -87,11 +107,11 @@ const BACKLOG_ACTIONS: CardAction[] = [
  */
 function CardQueue({
   tasks,
-  actions,
+  actionsFor,
   onFinish,
 }: {
   tasks: ApiTask[];
-  actions: CardAction[];
+  actionsFor: (t: ApiTask) => CardAction[];
   onFinish: (moved: number) => void;
 }) {
   const [idx, setIdx] = useState(0);
@@ -99,6 +119,9 @@ function CardQueue({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const current = tasks[idx] ?? null;
+  const actions = current ? actionsFor(current) : [];
+  // 締切を決め直す時の日付(既定は1週間後)
+  const [date, setDate] = useState(addDays(todayLocal(), 7));
 
   useEffect(() => {
     if (!current) onFinish(moved);
@@ -107,7 +130,11 @@ function CardQueue({
   const act = async (action: CardAction) => {
     if (!current || busy) return;
     setNotice("");
-    const patch = action.patch(current);
+    if (action.needsDate && !date) {
+      setNotice("新しい締切の日付を選んでください");
+      return;
+    }
+    const patch = action.patch(current, date);
     if (patch === null) {
       setIdx((v) => v + 1);
       return;
@@ -137,7 +164,7 @@ function CardQueue({
         const res = await fetch(`/api/tasks/${current.id}/comments`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: action.comment }),
+          body: JSON.stringify({ text: action.comment(current, date) }),
         });
         ok = res.ok;
       }
@@ -166,10 +193,10 @@ function CardQueue({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, busy]);
+  }, [current, busy, date]);
 
   if (!current) return null;
-  const today = fmt(new Date());
+  const today = todayLocal();
   return (
     <>
       {notice && <div className="review-notice">{notice}</div>}
@@ -192,10 +219,13 @@ function CardQueue({
         )}
         <div className="weekly-meta">
           {current.scheduledDate && (
-            <span className={current.scheduledDate < today ? "weekly-late" : ""}>予定 {current.scheduledDate}</span>
+            <span className={current.scheduledDate < today ? "weekly-late" : ""}>予定 {fmtLong(current.scheduledDate)}</span>
           )}
           {current.dueDate && (
-            <span className={current.dueDate < today ? "weekly-late" : ""}>締切 {current.dueDate}</span>
+            <span className={current.dueDate < today ? "weekly-late" : ""}>
+              締切 {fmtLong(current.dueDate)}
+              {current.dueDate < today && "(超過)"}
+            </span>
           )}
           {current.tags.map((t) => (
             <span key={t} className="chip">
@@ -203,9 +233,15 @@ function CardQueue({
             </span>
           ))}
           <span className="weekly-age">
-            最終更新: {new Date(current.updatedAt).toLocaleDateString("ja-JP")}
+            最終更新: {fmtLong(current.updatedAt.slice(0, 10))}
           </span>
         </div>
+        {actions.some((a) => a.needsDate) && (
+          <label className="weekly-date">
+            新しい締切
+            <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
+          </label>
+        )}
         <div className="weekly-actions">
           {actions.map((a) => (
             <button
@@ -233,12 +269,24 @@ interface Retro {
 }
 
 /**
- * 週次レビュー: GTDの手順(Inbox → 期限切れ → 他者待ち → Backlog → 振り返り)を順に進める。
+ * 週次レビュー: GTDの手順(Inbox → 締切超過・持ち越し → 他者待ち → Backlog → 振り返り)を順に進める。
  * 各段階は対象が無ければ飛ばせる。月曜の朝プッシュから開く想定
  */
 export default function WeeklyReview() {
   const router = useRouter();
-  const [stepIdx, setStepIdx] = useState(0);
+  const [stepIdx, setStepIdxState] = useState(0);
+  // 手順はURL(?step=)に持つ。Inbox整理へ行って戻っても途中から続けられる
+  useEffect(() => {
+    const n = Number(new URLSearchParams(window.location.search).get("step"));
+    if (n > 0 && n < STEPS.length) setStepIdxState(n);
+  }, []);
+  const setStepIdx = (next: number | ((v: number) => number)) => {
+    setStepIdxState((v) => {
+      const n = typeof next === "function" ? next(v) : next;
+      window.history.replaceState(null, "", `/weekly?step=${n}`);
+      return n;
+    });
+  };
   const [data, setData] = useState<{
     inbox: number;
     overdue: ApiTask[];
@@ -256,13 +304,15 @@ export default function WeeklyReview() {
     }
     if (!res.ok) return;
     const all = (await res.json()).tasks as ApiTask[];
-    const today = fmt(new Date());
+    const today = todayLocal();
     const byUpdated = (a: ApiTask, b: ApiTask) => a.updatedAt.localeCompare(b.updatedAt);
     const overdue = all
       .filter(
         (t) =>
-          (t.dueDate !== null && t.dueDate < today) ||
-          ((t.status === "todo" || t.status === "doing") && t.scheduledDate !== null && t.scheduledDate < today)
+          // 他者待ちは手順3(催促)で扱う。ここでは自分が動く物だけ
+          ["todo", "doing", "backlog"].includes(t.status) &&
+          ((t.dueDate !== null && t.dueDate < today) ||
+            ((t.status === "todo" || t.status === "doing") && t.scheduledDate !== null && t.scheduledDate < today))
       )
       .sort((a, b) => (a.dueDate ?? a.scheduledDate ?? "").localeCompare(b.dueDate ?? b.scheduledDate ?? ""));
     const overdueIds = new Set(overdue.map((t) => t.id));
@@ -305,7 +355,7 @@ export default function WeeklyReview() {
       <div className="page-header">
         <h1 className="view-title">週次レビュー</h1>
         <div className="header-tools">
-          <QuestionBell />
+          <AttentionBell />
         </div>
       </div>
       <ol className="weekly-steps">
@@ -333,7 +383,7 @@ export default function WeeklyReview() {
                 Inbox に未整理が <b>{data.inbox}件</b> あります。
               </p>
               <div className="weekly-actions">
-                <Link href="/process" className="btn primary">
+                <Link href={`/process?return=${encodeURIComponent("/weekly?step=1")}`} className="btn primary">
                   Inbox整理を開く
                 </Link>
                 <button className="btn" onClick={() => next()}>
@@ -376,7 +426,7 @@ export default function WeeklyReview() {
             <p>統計を読み込めませんでした</p>
           )}
           <p className="weekly-summary">
-            このレビューで動かした件数: 期限切れ {summary.overdue ?? 0} / 他者待ち {summary.waiting ?? 0} / Backlog{" "}
+            このレビューで動かした件数: 締切超過・持ち越し {summary.overdue ?? 0} / 他者待ち {summary.waiting ?? 0} / Backlog{" "}
             {summary.backlog ?? 0}
           </p>
           <button className="btn primary" onClick={() => router.push("/")}>
@@ -386,8 +436,12 @@ export default function WeeklyReview() {
       ) : (
         (() => {
           const list = step.id === "overdue" ? data.overdue : step.id === "waiting" ? data.waiting : data.backlog;
-          const actions =
-            step.id === "overdue" ? OVERDUE_ACTIONS : step.id === "waiting" ? WAITING_ACTIONS : BACKLOG_ACTIONS;
+          const actionsFor =
+            step.id === "overdue"
+              ? overdueActions
+              : step.id === "waiting"
+                ? () => WAITING_ACTIONS
+                : () => BACKLOG_ACTIONS;
           if (list.length === 0) {
             return (
               <div className="weekly-card">
@@ -398,7 +452,7 @@ export default function WeeklyReview() {
               </div>
             );
           }
-          return <CardQueue key={step.id} tasks={list} actions={actions} onFinish={(moved) => next(moved)} />;
+          return <CardQueue key={step.id} tasks={list} actionsFor={actionsFor} onFinish={(moved) => next(moved)} />;
         })()
       )}
     </>

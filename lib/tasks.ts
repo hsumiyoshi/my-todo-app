@@ -179,7 +179,8 @@ export function listTasks(filters: TaskFilters): Task[] {
   if (filters.view === "today") {
     const today = todayStr();
     conditions.push(
-      notInArray(tasks.status, ["done", "archived"]),
+      // Inboxは未整理なので「今日」に含めない(人間のホームと同じ母集合にする)
+      notInArray(tasks.status, ["done", "archived", "inbox"]),
       or(
         sql`${tasks.scheduledDate} <= ${today}`,
         sql`${tasks.dueDate} <= ${today}`
@@ -372,6 +373,26 @@ function daysBetween(a: string, b: string): number {
  * 繰り返しタスクの完了時に次回分を作る。次回分は Backlog+予定日 で寝かせ、日が来たら自動でTodoに浮上する。
  * 完了の取り消し→再完了で二重に作らないよう、同じ元タスクから作った未アーカイブの次回分があれば作らない
  */
+/** 自動承認の記録者。検収済みでも差し戻せる */
+export const AUTO_REVIEWER = "policy:auto";
+
+/**
+ * 繰り返しタスクの完了を取り消した時、作られた次回分がまだ誰にも触られていなければ消す
+ * (取り消し→再完了で次回分が二重に見える・取り消したのに次回分が残る、を防ぐ)
+ */
+function removeUntouchedNextRecurrence(row: TaskRow) {
+  if (!row.recur) return;
+  const db = getDb();
+  const next = db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.recurFrom, row.id), eq(tasks.status, "backlog")))
+    .get();
+  if (!next || next.updatedBy !== SYSTEM_ACTOR || next.createdAt !== next.updatedAt) return;
+  db.delete(tasks).where(eq(tasks.id, next.id)).run();
+  logActivity(next.id, SYSTEM_ACTOR, "delete", { title: next.title, reason: "recurrence_undone" });
+}
+
 function spawnNextRecurrence(row: TaskRow) {
   if (!row.recur) return;
   const db = getDb();
@@ -651,8 +672,30 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     logActivity(id, actor, "update", nonStatusDiff);
   }
 
-  const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-  if (updated && statusChanged && patch.status === "done") spawnNextRecurrence(updated);
+  let updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (updated && statusChanged && patch.status === "done") {
+    spawnNextRecurrence(updated);
+    // 繰り返し・受け入れ条件ありのAIタスクは自動承認する(日課で検収キューを埋めない)。
+    // 差し戻しは後からでもできる(reviewTask が policy:auto を許す)
+    if (actor.startsWith("ai:") && updated.recur && updated.acceptance) {
+      db.update(tasks)
+        .set({ reviewedAt: nowIso(), reviewedBy: AUTO_REVIEWER })
+        .where(eq(tasks.id, id))
+        .run();
+      logActivity(id, SYSTEM_ACTOR, "review", { result: "auto" });
+      updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+    }
+  }
+  if (updated && statusChanged && existing.status === "done" && patch.status !== "done") {
+    removeUntouchedNextRecurrence(existing);
+  }
+  // 繰り返しを止めたら、作成済みの次回分(未完了)も止める。完了済みの元タスクから止められるように
+  if (patch.recur !== undefined && !patch.recur && existing.recur) {
+    db.update(tasks)
+      .set({ recur: null, updatedBy: actor, updatedAt: nowIso() })
+      .where(and(eq(tasks.recurFrom, id), notInArray(tasks.status, ["done", "archived"])))
+      .run();
+  }
   const result = updated ? toApi(updated) : null;
   // AI委任タスクが着手可能(todo)になったらディスパッチ(webhook/プッシュ)を試みる
   if (
@@ -757,6 +800,24 @@ export function countsByStatus(assigneeType?: string): Record<string, number> {
 /* ===== 検収キュー: AIが完了にしたタスクの人間による承認/差し戻し ===== */
 
 /** AIが完了にして、まだ人間が検収していないタスク(待たせている順=古い順) */
+/** 直近の自動承認(繰り返し・受け入れ条件ありのAIタスク)。検収画面で折りたたんで見せ、後から差し戻せる */
+export function listAutoApproved(days = 7): Task[] {
+  const since = new Date(Date.now() - days * 24 * 3600_000).toISOString();
+  return getDb()
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.status, "done"),
+        eq(tasks.reviewedBy, AUTO_REVIEWER),
+        sql`${tasks.reviewedAt} >= ${since}`
+      )
+    )
+    .orderBy(desc(tasks.reviewedAt))
+    .all()
+    .map(toApi);
+}
+
 export function listUnreviewed(): Task[] {
   return getDb()
     .select()
@@ -776,7 +837,7 @@ export function listUnreviewed(): Task[] {
 /** 検収: approve=承認(記録のみ) / reject=差し戻し(todoへ戻し理由をコメント) */
 export function reviewTask(
   id: string,
-  action: "approve" | "reject",
+  action: "approve" | "reject" | "undo",
   reason: string | undefined,
   actor: Actor
 ): Task | null {
@@ -792,7 +853,18 @@ export function reviewTask(
   if (existing.status !== "done") {
     throw new ValidationError("完了状態ではないタスクは検収できません");
   }
-  if (existing.reviewedAt) {
+  // 承認の取り消し(誤承認を戻す)。自動承認・差し戻しは対象外
+  if (action === "undo") {
+    if (!existing.reviewedAt || existing.reviewedBy !== "human") {
+      throw new ValidationError("取り消せる承認がありません");
+    }
+    db.update(tasks).set({ reviewedAt: null, reviewedBy: null }).where(eq(tasks.id, id)).run();
+    logActivity(id, actor, "review", { result: "undo" });
+    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+    return updated ? toApi(updated) : null;
+  }
+  // 自動承認済みは差し戻しだけ受け付ける(承認は不要)
+  if (existing.reviewedAt && !(existing.reviewedBy === AUTO_REVIEWER && action === "reject")) {
     throw new ValidationError("既に検収済みです");
   }
   if (action === "approve") {
@@ -898,9 +970,29 @@ function syncEstimateWithBlock(
 /* ===== 停滞レーダー ===== */
 
 export interface StaleItem {
-  kind: "ai_unstarted" | "waiting_stale" | "claim_expired" | "backlog_stale" | "ai_backlog";
+  kind:
+    | "ai_unstarted"
+    | "waiting_stale"
+    | "claim_expired"
+    | "backlog_stale"
+    | "ai_backlog"
+    | "review_stale"
+    | "inbox_stale"
+    | "todo_stale";
   task: Task;
 }
+
+/** レーダーの並び順(上ほど急ぎ)。上位3件だけがホームに出るので、重い停滞を先に置く */
+const STALE_SEVERITY: StaleItem["kind"][] = [
+  "claim_expired",
+  "review_stale",
+  "ai_backlog",
+  "ai_unstarted",
+  "waiting_stale",
+  "inbox_stale",
+  "todo_stale",
+  "backlog_stale",
+];
 
 /** 期限がこの日数以内(または期限なし)のAI委任だけを「未着手の停滞」とみなす */
 export const AI_UNSTARTED_DUE_WINDOW_DAYS = 3;
@@ -911,6 +1003,9 @@ export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
   waiting_stale: "待ちのまま5日以上",
   backlog_stale: "Backlogで14日以上放置",
   ai_backlog: "AI担当だがBacklogのためAIから見えない",
+  review_stale: "検収待ちのまま48時間以上",
+  inbox_stale: "Inboxで7日以上未整理",
+  todo_stale: "日付なしのTodoで14日以上手付かず",
 };
 
 export function staleTasks(): StaleItem[] {
@@ -919,6 +1014,8 @@ export function staleTasks(): StaleItem[] {
   const h24 = new Date(now - 24 * 3600_000).toISOString();
   const d5 = new Date(now - 5 * 24 * 3600_000).toISOString();
   const d14 = new Date(now - 14 * 24 * 3600_000).toISOString();
+  const d7 = new Date(now - 7 * 24 * 3600_000).toISOString();
+  const h48 = new Date(now - 48 * 3600_000).toISOString();
   const today = todayStr();
   const dueSoon = addDays(today, AI_UNSTARTED_DUE_WINDOW_DAYS);
   const rows = db
@@ -969,8 +1066,30 @@ export function staleTasks(): StaleItem[] {
       !row.dueDate
     ) {
       push("backlog_stale", row);
+    } else if (row.status === "inbox" && row.createdAt < d7) {
+      push("inbox_stale", row);
+    } else if (
+      // 人間側の放置: 日付の無いTodoはホーム下段に沈むので、手付かずが続いたら浮かせる
+      row.status === "todo" &&
+      row.assigneeType !== "ai" &&
+      !row.scheduledDate &&
+      !row.dueDate &&
+      row.updatedAt < d14
+    ) {
+      push("todo_stale", row);
     }
   }
+  // 検収待ちの放置(AIのスループットは人間の検収に律速される)
+  for (const t of listUnreviewed()) {
+    if (t.completedAt && t.completedAt < h48 && !seen.has(t.id)) {
+      seen.add(t.id);
+      items.push({ kind: "review_stale", task: t });
+    }
+  }
+  const rank = (k: StaleItem["kind"]) => STALE_SEVERITY.indexOf(k);
+  items.sort(
+    (a, b) => rank(a.kind) - rank(b.kind) || a.task.updatedAt.localeCompare(b.task.updatedAt)
+  );
   return items;
 }
 

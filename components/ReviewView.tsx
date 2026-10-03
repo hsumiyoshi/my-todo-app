@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
-import QuestionBell from "./QuestionBell";
+import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { showToast } from "./taskActions";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { actorInfo, type ApiActivity, type ApiTask } from "./types";
@@ -14,6 +15,9 @@ import { actorInfo, type ApiActivity, type ApiTask } from "./types";
 export default function ReviewView() {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
+  // 自動承認(繰り返し・受け入れ条件ありのAIタスク)。折りたたんで見せ、必要なら差し戻す
+  const [autoApproved, setAutoApproved] = useState<ApiTask[]>([]);
+  const [autoOpen, setAutoOpen] = useState(false);
   const [reports, setReports] = useState<Record<string, ApiActivity | null>>({});
   const [viewing, setViewing] = useState<ApiTask | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,8 +36,10 @@ export default function ReviewView() {
       return;
     }
     if (!res.ok) return;
-    const list: ApiTask[] = (await res.json()).tasks;
+    const body = await res.json();
+    const list: ApiTask[] = body.tasks;
     setTasks(list);
+    setAutoApproved(body.autoApproved ?? []);
     // 各タスクの最後のAIコメント(完了報告)を取る
     const entries = await Promise.all(
       list.map(async (t) => {
@@ -84,6 +90,26 @@ export default function ReviewView() {
       });
       if (!res.ok) {
         setNotice((await res.json().catch(() => null))?.error ?? "承認に失敗しました");
+      } else {
+        // 誤承認(特に a キーの連打)を戻せるようにする
+        showToast({
+          id: "review",
+          text: `#${task.seq} を承認しました`,
+          action: {
+            label: "取り消す",
+            run: async () => {
+              const r = await fetch(`/api/review/${task.id}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "undo" }),
+              });
+              if (!r.ok) {
+                showToast({ text: (await r.json().catch(() => null))?.error ?? "取り消せませんでした", tone: "error" });
+              }
+              window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+            },
+          },
+        });
       }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     } finally {
@@ -145,7 +171,7 @@ export default function ReviewView() {
       <div className="page-header">
         <h1 className="view-title">検収</h1>
         <div className="header-tools">
-          <QuestionBell />
+          <AttentionBell />
           <span className="review-hint">
             <span className="keycap">A</span> 承認 <span className="keycap">R</span> 差し戻し(先頭)
           </span>
@@ -254,6 +280,50 @@ export default function ReviewView() {
             </div>
           );
         })
+      )}
+      {autoApproved.length > 0 && (
+        <section className="auto-approved">
+          <button className="auto-approved-toggle" onClick={() => setAutoOpen((v) => !v)}>
+            {autoOpen ? "▾" : "▸"} 自動承認 {autoApproved.length}件(直近7日・繰り返しで受け入れ条件ありのAIタスク)
+          </button>
+          {autoOpen &&
+            autoApproved.map((task) => (
+              <div key={task.id} className="auto-approved-row">
+                <button className="review-title" onClick={() => setViewing(task)}>
+                  <span className="task-id">#{task.seq}</span> {task.title}
+                </button>
+                {rejectingId === task.id ? (
+                  <div className="reject-form auto-reject">
+                    <AutoTextarea
+                      autoFocus
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="差し戻し理由(次のセッションに全文が渡ります)"
+                      minHeight={48}
+                    />
+                    <div className="review-actions">
+                      <button
+                        className="ghost-btn"
+                        onClick={() => {
+                          setRejectingId(null);
+                          setRejectReason("");
+                        }}
+                      >
+                        キャンセル
+                      </button>
+                      <button className="btn danger" disabled={busy} onClick={() => submitReject(task)}>
+                        差し戻す
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button className="btn danger" disabled={busy} onClick={() => setRejectingId(task.id)}>
+                    差し戻す
+                  </button>
+                )}
+              </div>
+            ))}
+        </section>
       )}
       {viewing && <TaskModal id={viewing.id} initial={viewing} onClose={() => setViewing(null)} />}
     </>

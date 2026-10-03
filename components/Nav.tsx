@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/today", label: "今日" },
   { href: "/inbox", label: "インボックス" },
-  { href: "/due", label: "期限順" },
+  { href: "/due", label: "締切順" },
   { href: "/timeline", label: "タイムライン" },
   { href: "/stats", label: "統計" },
 ];

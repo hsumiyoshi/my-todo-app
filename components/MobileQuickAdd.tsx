@@ -1,9 +1,9 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ADD_STATUSES, effectiveAddStatus, submitQuickAdd, type AddedInfo } from "./QuickAdd";
+import { ADD_STATUSES, effectiveAddStatus, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { STATUS_LABELS } from "./types";
 
 /** 入力欄の末尾に足せる記法(打ちにくい記号をスマホで1タップにする) */
@@ -22,7 +22,6 @@ const TOKENS: { label: string; text: string }[] = [
  * デスクトップは各一覧上部の入力欄(QuickAdd)を使うので、この部品はCSSで隠れる
  */
 export default function MobileQuickAdd() {
-  const router = useRouter();
   const pathname = usePathname();
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -30,16 +29,8 @@ export default function MobileQuickAdd() {
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [added, setAdded] = useState<AddedInfo | null>(null);
   // 追加先。null は自動(Inbox / @ai なら Todo)。続けて同じ所へ入れられるよう追加後も保持する
   const [picked, setPicked] = useState<string | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-    };
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -95,23 +86,27 @@ export default function MobileQuickAdd() {
     if (!quick || saving) return;
     setSaving(true);
     setError(null);
-    setAdded(null);
     const result = await submitQuickAdd(quick, picked);
     setSaving(false);
     if (result.ok) {
       setValue("");
       setOpen(false);
-      setAdded(result.added);
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-      toastTimer.current = setTimeout(() => setAdded(null), 5000);
+      toastAdded(result.added);
     } else {
       setError(result.error);
       inputRef.current?.focus();
     }
   };
 
-  // タスク詳細ではコメント入力と重なる。検収・週次は判断の画面で、末尾の操作ボタンと重なる
-  if (pathname.startsWith("/tasks/") || pathname === "/review" || pathname === "/weekly") return null;
+  // タスク詳細ではコメント入力と重なる。検収・週次・Inbox整理は判断の画面で、操作ボタンと重なる
+  if (
+    pathname.startsWith("/tasks/") ||
+    pathname === "/review" ||
+    pathname === "/weekly" ||
+    pathname === "/process"
+  ) {
+    return null;
+  }
 
   const dest = effectiveAddStatus(value, picked);
 
@@ -207,19 +202,6 @@ export default function MobileQuickAdd() {
         </div>
       )}
 
-      {added && !open && (
-        <div className="mqa-toast" role="status">
-          <span>
-            #{added.seq} を{STATUS_LABELS[added.status] ?? added.status}に追加しました
-          </span>
-          <button className="ghost-btn" onClick={() => router.push(`/tasks/${added.id}`)}>
-            開く
-          </button>
-          <button className="qa-toast-close" aria-label="閉じる" onClick={() => setAdded(null)}>
-            ×
-          </button>
-        </div>
-      )}
     </>
   );
 }
