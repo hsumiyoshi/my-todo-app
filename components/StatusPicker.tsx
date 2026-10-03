@@ -9,12 +9,49 @@ interface Props {
   onChange: (status: string) => void;
   /** true でラベル付きチップとして描画(モーダル用) */
   withLabel?: boolean;
+  /**
+   * タッチ端末での1タップ完了。渡すと、タップで即完了(取り消しは呼び出し側のトースト)、
+   * 長押しでステータス一覧を開く。完了済みの行はタップで一覧を開く
+   */
+  onQuickDone?: () => void;
 }
 
+const LONG_PRESS_MS = 450;
+
 /** 行頭の丸ボタン。クリックでステータス選択ポップオーバーを開く */
-export default function StatusPicker({ status, onChange, withLabel }: Props) {
+export default function StatusPicker({ status, onChange, withLabel, onQuickDone }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressed = useRef(false);
+
+  const quick = () =>
+    !!onQuickDone && status !== "done" && window.matchMedia("(pointer: coarse)").matches;
+
+  const startPress = () => {
+    longPressed.current = false;
+    if (!quick()) return;
+    pressTimer.current = setTimeout(() => {
+      longPressed.current = true;
+      setOpen(true);
+    }, LONG_PRESS_MS);
+  };
+  const cancelPress = () => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+  const endPress = () => {
+    cancelPress();
+    if (!longPressed.current) return;
+    longPressed.current = false;
+    // 指を離した時のクリックが、指の下に開いたシートの項目に当たるので1回だけ捨てる
+    const swallow = (e: MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 500);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -42,15 +79,26 @@ export default function StatusPicker({ status, onChange, withLabel }: Props) {
       ) : (
         <button
           className="status-btn"
-          aria-label="ステータスを変更"
+          aria-label={onQuickDone ? "完了にする(長押しでステータスを選ぶ)" : "ステータスを変更"}
           title={STATUS_LABELS[status] ?? status}
-          onClick={() => setOpen((v) => !v)}
+          onPointerDown={startPress}
+          onPointerUp={endPress}
+          onPointerLeave={cancelPress}
+          onPointerCancel={cancelPress}
+          onContextMenu={(e) => {
+            if (onQuickDone) e.preventDefault();
+          }}
+          onClick={() => {
+            cancelPress();
+            if (quick()) onQuickDone!();
+            else setOpen((v) => !v);
+          }}
         >
           <StatusIcon status={status} size={15} />
         </button>
       )}
       {open && (
-        <div className="popover">
+        <div className={`popover ${onQuickDone ? "status-sheet" : ""}`}>
           {STATUS_ORDER.map((s) => (
             <button
               key={s}

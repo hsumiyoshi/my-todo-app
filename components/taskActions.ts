@@ -1,0 +1,182 @@
+"use client";
+
+import { REFRESH_EVENT } from "./QuickAdd";
+import type { ApiTask } from "./types";
+
+/**
+ * 一覧からのタスク更新を一か所にまとめる。
+ * - 失敗を握りつぶさずトーストで伝える
+ * - 電波が無い時は localStorage に積み、つながったら順に送り直す(通勤中の操作を消さない)
+ * - 一覧の取得結果も保存し、オフラインでも最後に見た一覧を出せるようにする
+ */
+
+export const TOAST_EVENT = "todo:toast";
+export const QUEUE_EVENT = "todo:queue";
+
+const QUEUE_KEY = "todo:queue";
+const CACHE_PREFIX = "todo:cache:";
+
+export interface ToastSpec {
+  text: string;
+  tone?: "info" | "error";
+  action?: { label: string; run: () => void };
+}
+
+export function showToast(toast: ToastSpec) {
+  window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: toast }));
+}
+
+interface QueuedPatch {
+  id: string;
+  patch: Record<string, unknown>;
+  at: string;
+}
+
+export function readQueue(): QueuedPatch[] {
+  try {
+    const raw = localStorage.getItem(QUEUE_KEY);
+    return raw ? (JSON.parse(raw) as QueuedPatch[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeQueue(queue: QueuedPatch[]) {
+  try {
+    if (queue.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    else localStorage.removeItem(QUEUE_KEY);
+  } catch {
+    // 保存できない環境では再送できないが、操作自体は止めない
+  }
+  window.dispatchEvent(new CustomEvent(QUEUE_EVENT));
+}
+
+function refresh() {
+  window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+}
+
+export type PatchResult =
+  | { ok: true; task: ApiTask }
+  | { ok: false; queued: boolean; error?: string };
+
+async function sendPatch(id: string, patch: Record<string, unknown>): Promise<Response> {
+  return fetch(`/api/tasks/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function patchTask(id: string, patch: Record<string, unknown>): Promise<PatchResult> {
+  let res: Response;
+  try {
+    res = await sendPatch(id, patch);
+  } catch {
+    writeQueue([...readQueue(), { id, patch, at: new Date().toISOString() }]);
+    showToast({ text: "オフラインのため送信待ちにしました。つながったら自動で送ります" });
+    return { ok: false, queued: true };
+  }
+  if (res.ok) {
+    const data = await res.json().catch(() => null);
+    refresh();
+    return { ok: true, task: data?.task };
+  }
+  const error = (await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`;
+  showToast({ text: `更新できませんでした: ${error}`, tone: "error" });
+  refresh();
+  return { ok: false, queued: false, error };
+}
+
+let flushing = false;
+
+/** 送信待ちを古い順に送り直す。通信できなければ次の機会に回す */
+export async function flushQueue(): Promise<void> {
+  if (flushing) return;
+  const queue = readQueue();
+  if (queue.length === 0) return;
+  flushing = true;
+  let sent = 0;
+  try {
+    while (queue.length > 0) {
+      const item = queue[0];
+      let res: Response;
+      try {
+        res = await sendPatch(item.id, item.patch);
+      } catch {
+        break;
+      }
+      if (res.status >= 500) break;
+      if (!res.ok) {
+        // 4xx は再送しても通らない(削除済み・検証エラー等)。捨てて知らせる
+        const error = (await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`;
+        showToast({ text: `送信待ちの更新を1件破棄しました: ${error}`, tone: "error" });
+      }
+      queue.shift();
+      writeQueue(queue);
+      sent++;
+    }
+  } finally {
+    flushing = false;
+  }
+  if (sent > 0) {
+    if (queue.length === 0) showToast({ text: `送信待ちの更新${sent}件を送りました` });
+    refresh();
+  }
+}
+
+/** 送信待ちの更新を表示用に重ねる(オフラインで完了した行が残り続けないように) */
+export function applyQueued(tasks: ApiTask[]): ApiTask[] {
+  const queue = readQueue();
+  if (queue.length === 0) return tasks;
+  return tasks.map((t) => {
+    let next = t;
+    for (const q of queue) {
+      if (q.id !== t.id || q.patch.revert) continue;
+      next = { ...next, ...(q.patch as Partial<ApiTask>) };
+    }
+    return next;
+  });
+}
+
+/**
+ * 一覧取得。成功したら保存し、通信できなければ保存済みの結果を返す。
+ * 401 はそのまま返す(ログイン切れを隠さない)
+ */
+export async function fetchTasksCached(
+  url: string
+): Promise<{ status: number; tasks: ApiTask[] | null; offline: boolean }> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return { status: res.status, tasks: null, offline: false };
+    const data = await res.json();
+    try {
+      localStorage.setItem(CACHE_PREFIX + url, JSON.stringify(data.tasks));
+    } catch {
+      // 容量超過などは無視(キャッシュはおまけ)
+    }
+    return { status: res.status, tasks: data.tasks, offline: false };
+  } catch {
+    try {
+      const raw = localStorage.getItem(CACHE_PREFIX + url);
+      return { status: 0, tasks: raw ? (JSON.parse(raw) as ApiTask[]) : null, offline: true };
+    } catch {
+      return { status: 0, tasks: null, offline: true };
+    }
+  }
+}
+
+/** 完了にして「取り消す」付きのトーストを出す(モバイルの1タップ完了用) */
+export async function completeWithUndo(task: ApiTask) {
+  const result = await patchTask(task.id, { status: "done" });
+  if (!result.ok) return;
+  showToast({
+    text: `#${task.seq} を完了にしました`,
+    action: {
+      label: "取り消す",
+      run: () => {
+        // 直前のステータスへ戻す(サーバー側で履歴から復元)
+        void patchTask(task.id, { revert: true });
+      },
+    },
+  });
+}

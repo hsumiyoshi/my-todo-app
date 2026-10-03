@@ -2,7 +2,9 @@ import CommandPalette from "./CommandPalette";
 import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
 import MobileQuickAdd from "./MobileQuickAdd";
+import OfflineBanner from "./OfflineBanner";
 import Sidebar from "./Sidebar";
+import ToastHost from "./ToastHost";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -11,10 +13,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <CommandPalette />
       <Sidebar />
       <main className="content">
-        <div className="content-inner">{children}</div>
+        <div className="content-inner">
+          <OfflineBanner />
+          {children}
+        </div>
       </main>
       <MobileNav />
       <MobileQuickAdd />
+      <ToastHost />
     </div>
   );
 }

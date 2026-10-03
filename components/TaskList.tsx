@@ -1,6 +1,5 @@
 "use client";
 
-import { ClaimChip, WaitingLine } from "./TurnInfo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -11,6 +10,8 @@ import StatusPicker from "./StatusPicker";
 import TaskDetail from "./TaskDetail";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
+import { ClaimChip, WaitingLine } from "./TurnInfo";
+import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT } from "./taskActions";
 import { STATUS_ORDER, type ApiTask } from "./types";
 
 interface Props {
@@ -59,20 +60,28 @@ export default function TaskList({ status, query, tag }: Props) {
     }
     const assignee = assigneeFilter();
     if (assignee !== "all") params.set("assignee_type", assignee);
-    const res = await fetch(`/api/tasks?${params}`);
-    if (res.status === 401) {
+    const result = await fetchTasksCached(`/api/tasks?${params}`);
+    if (result.status === 401) {
       router.push("/login");
       return;
     }
-    const data = await res.json();
-    setTasks(data.tasks);
+    if (result.tasks) setTasks(result.tasks);
+    else if (result.offline) setTasks((prev) => prev ?? []);
   }, [status, query, searching, tag, router]);
+
+  // 送信待ちの更新が増減したら表示に重ね直す
+  const [, setQueueVersion] = useState(0);
 
   useEffect(() => {
     load();
     const onRefresh = () => load();
+    const onQueue = () => setQueueVersion((v) => v + 1);
     window.addEventListener(REFRESH_EVENT, onRefresh);
-    return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+    };
   }, [load]);
 
   usePolling(load);
@@ -140,17 +149,11 @@ export default function TaskList({ status, query, tag }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const patchTask = async (id: string, patch: Record<string, unknown>) => {
-    await fetch(`/api/tasks/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-  };
-
   if (tasks === null) return <div className="empty">読み込み中…</div>;
-  if (tasks.length === 0) {
+  // オフラインで送った更新(完了など)を表示に反映する。完了した行は一覧から外れる
+  const shownAll = applyQueued(tasks);
+  const shown = searching || tag ? shownAll : shownAll.filter((t) => t.status === status);
+  if (shown.length === 0) {
     return (
       <div className="empty">
         {searching
@@ -175,9 +178,9 @@ export default function TaskList({ status, query, tag }: Props) {
   // タグ横断ビューでもBacklogの浮上待ちは分離する
   const splitSnoozed = !searching && (status === "backlog" || !!tag);
   const snoozed = splitSnoozed
-    ? tasks.filter(isSnoozed).sort((a, b) => (snoozeDate(a)! < snoozeDate(b)! ? -1 : 1))
+    ? shown.filter(isSnoozed).sort((a, b) => (snoozeDate(a)! < snoozeDate(b)! ? -1 : 1))
     : [];
-  const active = splitSnoozed ? tasks.filter((t) => !isSnoozed(t)) : tasks;
+  const active = splitSnoozed ? shown.filter((t) => !isSnoozed(t)) : shown;
   const visible = snoozeOpen ? [...active, ...snoozed] : active;
   // キーボード操作(j/k等)は表示中の行と同じ並びを対象にする
   tasksRef.current = visible;
@@ -205,6 +208,7 @@ export default function TaskList({ status, query, tag }: Props) {
             <StatusPicker
               status={task.status}
               onChange={(next) => patchTask(task.id, { status: next })}
+              onQuickDone={() => completeWithUndo(task)}
             />
             <CopyButton
               text={`#${task.seq} ${task.title}`}

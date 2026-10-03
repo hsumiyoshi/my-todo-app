@@ -12,6 +12,7 @@ import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { ClaimChip, WaitingLine } from "./TurnInfo";
+import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
 
 interface StaleItem {
@@ -67,36 +68,36 @@ export default function HorizonView() {
         // ストレージ不可なら全部
       }
       const [tRes, rRes] = await Promise.all([
-        fetch(`/api/tasks?${params}`),
-        fetch("/api/radar"),
+        fetchTasksCached(`/api/tasks?${params}`),
+        fetch("/api/radar").catch(() => null),
       ]);
       if (tRes.status === 401) {
         router.push("/login");
         return;
       }
-      if (tRes.ok) setTasks((await tRes.json()).tasks);
-      if (rRes.ok) setStale((await rRes.json()).stale);
+      if (tRes.tasks) setTasks(tRes.tasks);
+      else if (tRes.offline) setTasks((prev) => prev ?? []);
+      if (rRes?.ok) setStale((await rRes.json()).stale);
     } catch {
       // ポーリングで回復する
     }
   }, [router]);
 
+  // 送信待ちの更新が増減したら表示に重ね直す
+  const [, setQueueVersion] = useState(0);
+
   useEffect(() => {
     load();
+    const onQueue = () => setQueueVersion((v) => v + 1);
     window.addEventListener(REFRESH_EVENT, load);
-    return () => window.removeEventListener(REFRESH_EVENT, load);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, load);
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+    };
   }, [load]);
 
   usePolling(load);
-
-  const patchTask = async (id: string, patch: Record<string, unknown>) => {
-    await fetch(`/api/tasks/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-  };
 
   const today = todayLocal();
   const tomorrow = addDays(today, 1);
@@ -114,8 +115,10 @@ export default function HorizonView() {
   // レーダーに載せたタスクはグループ側から除外(同じタスクが同一画面で二重に騒がない)
   const radar = stale.slice(0, 3);
   const radarIds = new Set(radar.map((s) => s.task.id));
-  for (const t of tasks ?? []) {
+  for (const t of applyQueued(tasks ?? [])) {
     if (radarIds.has(t.id)) continue;
+    // オフラインで完了・アーカイブにした行はその場で外す
+    if (t.status === "done" || t.status === "archived") continue;
     // Backlogで日付が未来のタスク(浮上待ち)はホライズンには出さない
     const snoozeDate = t.scheduledDate ?? t.dueDate;
     if (t.status === "backlog" && snoozeDate && snoozeDate > today) continue;
@@ -185,6 +188,7 @@ export default function HorizonView() {
                       <StatusPicker
                         status={task.status}
                         onChange={(next) => patchTask(task.id, { status: next })}
+                        onQuickDone={() => completeWithUndo(task)}
                       />
                       <PriorityChip
                         priority={task.priority}
