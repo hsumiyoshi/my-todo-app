@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, isNull, like, notInArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, notificationLog, tasks } from "./schema";
-import { listUnreviewed, promoteScheduled, staleTasks, todayStr, toApi, type Task } from "./tasks";
+import { listUnreviewed, promoteScheduled, releaseStaleAssignments, staleTasks, todayStr, toApi, type Task } from "./tasks";
 import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
 
@@ -77,6 +77,7 @@ export interface ReminderJobResult {
  */
 export async function runReminderJob(): Promise<ReminderJobResult> {
   const promoted = promoteScheduled();
+  releaseStaleAssignments();
 
   const today = todayStr();
   const hour = new Date().getHours();

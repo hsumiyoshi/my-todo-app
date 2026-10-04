@@ -1,7 +1,7 @@
 "use client";
 
 import AttentionBell from "./AttentionBell";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { STATUS_LABELS } from "./types";
 
@@ -50,6 +50,12 @@ function niceMax(value: number): number {
 
 function DailyChart({ daily }: { daily: Stats["daily"] }) {
   const [tip, setTip] = useState<Tip | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  // 狭い画面では横スクロールになる。見たいのは直近なので右端(今日)から見せる
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [daily]);
   const width = 660;
   const height = 190;
   const pad = { left: 30, right: 6, top: 8, bottom: 22 };
@@ -62,7 +68,7 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
   const ticks = [0, maxTotal / 2, maxTotal];
 
   return (
-    <div className="chart-wrap">
+    <div className="chart-wrap" ref={wrapRef}>
       <svg width={width} height={height} role="img" aria-label="日別完了数">
         {ticks.map((t) => (
           <g key={t}>
@@ -109,11 +115,12 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
                 height={plotH}
                 fill="transparent"
                 onMouseMove={(e) => {
-                  const host = (e.currentTarget.ownerSVGElement?.parentElement as HTMLElement)
-                    ?.getBoundingClientRect();
-                  if (!host) return;
+                  const wrap = e.currentTarget.ownerSVGElement?.parentElement as HTMLElement | null;
+                  const host = wrap?.getBoundingClientRect();
+                  if (!wrap || !host) return;
                   setTip({
-                    x: e.clientX - host.left + 12,
+                    // 横スクロール中でも指の位置に出す(ツールチップはスクロール内容の座標で置く)
+                    x: e.clientX - host.left + wrap.scrollLeft + 12,
                     y: e.clientY - host.top - 10,
                     lines: [d.date, `人間 ${d.human} / AI ${d.ai}`],
                   });

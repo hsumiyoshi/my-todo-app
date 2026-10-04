@@ -231,3 +231,44 @@ export async function completeWithUndo(task: ApiTask) {
     },
   });
 }
+
+/** 締切が新しいやる日より前なら、締切もやる日に合わせる(予定だけ動かして締切超過に残り続けないように) */
+export const dueFollows = (t: ApiTask, date: string): { dueDate?: string } =>
+  t.dueDate && t.dueDate < date ? { dueDate: date } : {};
+
+/**
+ * 一覧から予定日(やる日)を動かす。過ぎた締切もやる日に揃え、その旨をコメントに残す。
+ * 行が別のグループへ移って視界から消えるので、行き先と「取り消す」をトーストで出す
+ */
+export async function rescheduleTask(task: ApiTask, date: string, destination?: string) {
+  const follows = dueFollows(task, date);
+  const result = await patchTask(task.id, { scheduledDate: date, ...follows });
+  if (!result.ok && !result.queued) return;
+  if (follows.dueDate && result.ok) {
+    void fetch(`/api/tasks/${task.id}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: `📅 予定を動かしたため締切を ${follows.dueDate.slice(5).replace("-", "/")} に変更` }),
+    }).catch(() => {});
+  }
+  const name = task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title;
+  showToast({
+    id: "reschedule",
+    text: `「${name}」を${destination ? `「${destination}」へ` : `${date.slice(5).replace("-", "/")} に`}移しました${
+      follows.dueDate ? "(締切も変更)" : ""
+    }`,
+    action: {
+      label: "取り消す",
+      run: () => {
+        if (!result.ok && dequeue(task.id, { scheduledDate: date, ...follows })) {
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+          return;
+        }
+        void patchTask(task.id, {
+          scheduledDate: task.scheduledDate ?? null,
+          ...(follows.dueDate ? { dueDate: task.dueDate ?? null } : {}),
+        });
+      },
+    },
+  });
+}

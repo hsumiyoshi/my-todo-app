@@ -295,23 +295,9 @@ textarea {
 
 /* ---- リスト+タイムラインの2分割 ---- */
 
-.split-layout {
-  display: grid;
-  /* minmax(0,…)にしないと長いコードブロック等が列をmin-contentまで押し広げる */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-
-.split-list,
-.split-timeline,
 .row-wrap,
 .row-detail {
   min-width: 0;
-}
-
-.split-layout.split {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 .timeline-pane {
@@ -425,19 +411,6 @@ textarea {
   margin-left: auto;
 }
 
-.chip-title {
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 180px;
-}
-
-.chip-title:hover {
-  color: var(--accent);
-}
-
-.unscheduled-chip.struck .chip-title,
 .time-block.struck .block-title {
   text-decoration: line-through;
   color: var(--text-3);
@@ -549,7 +522,7 @@ textarea {
 
 .link-text {
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--accent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -584,9 +557,6 @@ a.link-add {
   opacity: 1;
 }
 
-.link-text {
-  color: var(--accent);
-}
 
 a.link-text:hover {
   text-decoration: underline;
@@ -627,10 +597,11 @@ a.link-text:hover {
   opacity: 1;
 }
 
-/* タッチ端末では常時表示すると全行に「P–」が並んでノイズになる。優先度は詳細で付ける */
+/* タッチ端末では常時表示すると全行に「P–」が並んでノイズになる。優先度は詳細で付ける。
+   幅は残し、優先度の有無でタイトルの書き出し位置がずれないようにする */
 @media (hover: none) {
   .prio-chip.prio-none {
-    display: none;
+    visibility: hidden;
   }
 }
 
@@ -906,7 +877,9 @@ a.link-text:hover {
   font-size: 12px;
   color: var(--text-2);
   padding: 0;
-  width: 108px;
+  /* 固定幅だと iOS の日付表示(フォント拡大時)が途中で切れる */
+  width: auto;
+  min-width: 108px;
 }
 
 .meta-chip select {
@@ -1348,24 +1321,6 @@ a.link-text:hover {
   font-size: 11px;
 }
 
-.status-dot {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.status-dot.hollow {
-  background: none;
-  border: 1.5px solid currentColor;
-}
-
-.status-dot.dashed {
-  background: none;
-  border: 1.5px dashed currentColor;
-}
-
 .row-title {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1422,25 +1377,6 @@ a.link-text:hover {
 
 .meta-date.overdue {
   color: var(--danger);
-}
-
-.row-actions {
-  display: flex;
-  gap: 2px;
-  flex-basis: 100%;
-  padding-left: 26px;
-}
-
-@media (hover: hover) {
-  .row-actions {
-    flex-basis: auto;
-    padding-left: 0;
-    opacity: 0;
-    transition: opacity 0.1s ease;
-  }
-  .row:hover .row-actions {
-    opacity: 1;
-  }
 }
 
 .ghost-btn {
@@ -1583,31 +1519,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-weight: 500;
 }
 
-.comment-box {
-  display: flex;
-  gap: 8px;
-  margin: 10px 0 14px;
-}
-
-.comment-box input {
-  flex: 1;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  outline: none;
-}
-
-.comment-box input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
 /* ---- ログイン ---- */
 
 .login-card {
   max-width: 300px;
-  margin: 18vh auto 0;
+  /* 上の余白は外側の padding で取る(margin だとモバイルで画面上部が大きく空いたまま縮まない) */
+  margin: 0 auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1643,15 +1560,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 /* ---- タイムライン ---- */
 
-.timeline-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
 .date-nav {
   display: flex;
   align-items: center;
@@ -1665,35 +1573,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-variant-numeric: tabular-nums;
 }
 
-.timeline-layout {
-  display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: 14px;
-  align-items: start;
-}
-
 .unscheduled h2 {
   font-size: 12.5px;
   font-weight: 600;
   margin: 4px 0;
-}
-
-.unscheduled-chip {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 9px;
-  margin-bottom: 5px;
-  cursor: grab;
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  align-items: baseline;
-  font-size: 12px;
-}
-
-.unscheduled-chip:hover {
-  border-color: var(--border-strong);
 }
 
 .chip-meta {
@@ -1902,20 +1785,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   stroke-width: 1;
 }
 
-.viz-refline {
-  stroke: var(--viz-axis);
-  stroke-width: 1;
-}
-
 .viz-tick {
   fill: var(--viz-muted);
   font-size: 10px;
-}
-
-.viz-dot {
-  fill: var(--viz-series-1);
-  stroke: var(--viz-surface);
-  stroke-width: 2;
 }
 
 .viz-tooltip {
@@ -2170,10 +2042,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     margin-left: 0;
     justify-content: flex-start;
   }
-  .row-actions {
-    grid-column: 2;
-    padding-left: 0;
-  }
   .ghost-btn {
     padding: 6px 10px;
     font-size: 12.5px;
@@ -2213,22 +2081,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
       transform: translateY(0);
     }
   }
-  .modal-grip {
-  display: none;
-}
-
-@media (max-width: 700px) {
-  .modal-grip {
-    display: block;
-    width: 36px;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--border-strong);
-    margin: 2px auto 12px;
-  }
-}
-
-.modal-close {
+  .modal-close {
     top: 14px;
     right: 14px;
     font-size: 22px;
@@ -2249,20 +2102,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .quick-add input {
     padding: 11px 0;
   }
-  .comment-box input {
-    padding: 9px 12px;
-  }
   .btn {
     padding: 8px 16px;
   }
   .btn.small {
     padding: 4px 10px;
-  }
-  .timeline-layout {
-    grid-template-columns: 1fr;
-  }
-  .split-layout.split {
-    grid-template-columns: 1fr;
   }
   /* トレイは横スクロールの帯としてタイムライン上部に */
   .timeline-pane {
@@ -2284,9 +2128,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .chart-grid {
     grid-template-columns: 1fr;
-  }
-  .chip-title {
-    max-width: 120px;
   }
 }
 
@@ -2469,22 +2310,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   background: var(--warning);
 }
 
-.bell-section {
-  padding: 8px 8px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-}
-
 .bell-time.overdue {
   color: var(--danger);
-}
-
-.bell-panel-foot {
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: center;
 }
 
 .push-hint {
@@ -2939,12 +2766,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-
-.radar-more {
-  font-size: 11px;
-  color: var(--text-3);
-  padding: 2px 10px;
 }
 
 /* ホライズンのグループ */
@@ -4185,8 +4006,8 @@ button.waiting-line.question:hover {
     position: fixed;
     left: 10px;
     right: 10px;
-    /* 左下のビュー切替ボタン(高さ52px+余白)のすぐ上に置く */
-    bottom: calc(78px + env(safe-area-inset-bottom));
+    /* 左下のビュー切替ボタン(高さ52px+余白)のすぐ上に置く。キーボード表示中はその上へ持ち上げる */
+    bottom: max(calc(78px + env(safe-area-inset-bottom)), calc(var(--kb-inset, 0px) + 8px));
     z-index: 30;
     margin: 0;
     padding: 8px;
@@ -4410,5 +4231,62 @@ button.horizon-head {
   }
   .radar-kind {
     display: none;
+  }
+}
+
+/* ===== v63: 4回目のレビュー対応 ===== */
+
+/* ベルを開いている間の透明な背景。外側のタップを受け止めて閉じるだけにする */
+.bell-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 89;
+}
+
+/* モバイルのタイムライン: 内部スクロールにして朝6時から見せる。トレイの見出し(件数)も残す */
+@media (max-width: 700px) {
+  .timeline-scroll {
+    max-height: calc(100dvh - 280px);
+    min-height: 320px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .unscheduled-tray .tray-head {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 0 4px;
+  }
+}
+
+/* ログイン: 上の余白を画面の高さに合わせて取る(小さい画面では詰める) */
+.login-wrap {
+  padding-top: clamp(24px, 14vh, 160px);
+}
+
+/* 控えめなボタン(Inbox整理の「スキップ」など)。枠を消して文字だけにする */
+.btn.ghost {
+  border-color: transparent;
+  background: none;
+  color: var(--text-2);
+}
+
+.btn.ghost:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* 行のタイトルの書き出しを揃える(#9 と #123 で幅が変わらないように) */
+.row > .task-id {
+  min-width: 4.2ch;
+}
+
+/* グループ見出しは折りたたみボタン。タッチでは指で押せる高さにする */
+@media (pointer: coarse) {
+  button.horizon-head {
+    min-height: 40px;
+    padding: 8px 4px;
+    font-size: 13px;
   }
 }

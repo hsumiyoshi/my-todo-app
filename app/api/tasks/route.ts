@@ -50,10 +50,8 @@ export async function POST(req: NextRequest) {
           dueDate: parsed.dueDate,
           scheduledDate: parsed.scheduledDate,
           project: parsed.project,
-          // @ai指定はワークオーダーなので、置き場が未指定ならTodo(=着手可能)に直行させる
-          // 置き場の優先順: 本文の status: > 追加UIでの選択(body.status) > @ai なら Todo > Inbox
+          // 置き場の優先順: 追加UIでの選択(body.status) > @ai か日付付きなら Todo > Inbox
           status:
-            parsed.status ??
             (typeof body.status === "string" && body.status ? body.status : undefined) ??
             // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる
             (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),

@@ -8,6 +8,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { showToast } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
+import { useKeyboardInset } from "./useKeyboardInset";
 
 type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive";
 
@@ -27,6 +28,7 @@ const ACTIONS: { key: string; action: Action; label: string; primary?: boolean; 
  */
 export default function InboxProcess() {
   const router = useRouter();
+  useKeyboardInset();
   const [queue, setQueue] = useState<ApiTask[] | null>(null);
   const [idx, setIdx] = useState(0);
   const [done, setDone] = useState(0);

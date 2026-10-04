@@ -11,7 +11,15 @@ import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
-import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT } from "./taskActions";
+import {
+  applyQueued,
+  completeWithUndo,
+  dueFollows,
+  fetchTasksCached,
+  patchTask,
+  QUEUE_EVENT,
+  rescheduleTask,
+} from "./taskActions";
 import { addDays, fmtShort, todayLocal, weekEnd as weekEndOf } from "./dates";
 import type { ApiTask } from "./types";
 
@@ -161,26 +169,37 @@ export default function HorizonView() {
     .filter((b) => b.items.length > 0);
   // Inboxは未整理なのでホームに混ぜない(Todoと同列に並ぶと「決めた物」が埋もれる)。件数だけ出す
   let inboxCount = 0;
+  /** どのグループに入るか。ホームに出さない物は null */
+  const classify = (t: ApiTask): GroupKey | null => {
+    // オフラインで完了・アーカイブにした行はその場で外す
+    if (t.status === "done" || t.status === "archived" || t.status === "inbox") return null;
+    const d = doDate(t);
+    // 日付の無いBacklog(いつか/多分)はホームに出さない。日付付きの浮上待ちは該当日に薄く出す
+    if (t.status === "backlog" && !d) return null;
+    if (t.dueDate && t.dueDate < today) return "overdue";
+    // 人を待っている物は日付に関係なく「待ち」に集める(催促を1か所で済ませる)
+    if (t.status === "waiting" || t.status === "waiting_ext") return "waiting";
+    if (!d) return "anytime";
+    if (d <= today) return "today"; // 予定日を過ぎた物も今日に持ち越す
+    if (d === tomorrow) return "tomorrow";
+    if (d <= weekEnd) return "week";
+    if (d <= nextWeekEnd) return "nextweek";
+    return "later";
+  };
   for (const t of applyQueued(tasks ?? [])) {
     if (t.status === "inbox") {
       inboxCount++;
       continue;
     }
-    // オフラインで完了・アーカイブにした行はその場で外す
-    if (t.status === "done" || t.status === "archived") continue;
-    const d = doDate(t);
-    // 日付の無いBacklog(いつか/多分)はホームに出さない。日付付きの浮上待ちは該当日に薄く出す
-    if (t.status === "backlog" && !d) continue;
-    if (t.dueDate && t.dueDate < today) groups.overdue.push(t);
-    // 人を待っている物は日付に関係なく「待ち」に集める(催促を1か所で済ませる)
-    else if (t.status === "waiting" || t.status === "waiting_ext") groups.waiting.push(t);
-    else if (!d) groups.anytime.push(t);
-    else if (d <= today) groups.today.push(t); // 予定日を過ぎた物も今日に持ち越す
-    else if (d === tomorrow) groups.tomorrow.push(t);
-    else if (d <= weekEnd) groups.week.push(t);
-    else if (d <= nextWeekEnd) groups.nextweek.push(t);
-    else groups.later.push(t);
+    const key = classify(t);
+    if (key) groups[key].push(t);
   }
+  /** 予定日を動かす。過ぎた締切も揃え、行き先のグループ名をトーストで伝える(畳んだグループなら一言添える) */
+  const resched = (task: ApiTask, date: string) => {
+    const key = classify({ ...task, scheduledDate: date, ...dueFollows(task, date) });
+    const dest = key ? `${GROUP_LABELS[key]}${collapsed.has(key) ? "(畳んでいます)" : ""}` : undefined;
+    void rescheduleTask(task, date, dest);
+  };
   for (const key of GROUP_ORDER) {
     groups[key].sort(
       (a, b) =>
@@ -276,7 +295,7 @@ export default function HorizonView() {
                         onChange={(next) => (next === "done" ? completeWithUndo(task) : patchTask(task.id, { status: next }))}
                         onQuickDone={() => completeWithUndo(task)}
                         sheetTitle={`#${task.seq} ${task.title}`}
-                        onReschedule={(date) => patchTask(task.id, { scheduledDate: date })}
+                        onReschedule={(date) => resched(task, date)}
                       />
                       <PriorityChip
                         priority={task.priority}
@@ -285,6 +304,11 @@ export default function HorizonView() {
                       {task.seq !== null && <span className="task-id">#{task.seq}</span>}
                       <span className="row-title">
                         {task.title}
+                        {task.parentSeq != null && (
+                          <span className="parent-ref" title={task.parentTitle ?? undefined}>
+                            {" "}↳ #{task.parentSeq}
+                          </span>
+                        )}
                         <WaitingLine task={task} />
                       </span>
                       <span className="row-meta">
@@ -322,11 +346,11 @@ export default function HorizonView() {
                             締切 {fmtShort(task.dueDate)}
                           </span>
                         )}
-                        {/* 動かすのは予定日(やる日)。締切は外部の約束なのでここでは変えない */}
+                        {/* 動かすのは予定日(やる日)。締切は過ぎている時だけやる日に揃える(締切超過に残り続けないように) */}
                         <span className="resched" onClick={(e) => e.stopPropagation()}>
-                          <button title="予定日を今日に" onClick={() => patchTask(task.id, { scheduledDate: today })}>今日</button>
-                          <button title="予定日を明日に" onClick={() => patchTask(task.id, { scheduledDate: tomorrow })}>明日</button>
-                          <button title="予定日を今日から1週間後に" onClick={() => patchTask(task.id, { scheduledDate: addDays(today, 7) })}>+1w</button>
+                          <button title="予定日を今日に" onClick={() => resched(task, today)}>今日</button>
+                          <button title="予定日を明日に" onClick={() => resched(task, tomorrow)}>明日</button>
+                          <button title="予定日を今日から1週間後に" onClick={() => resched(task, addDays(today, 7))}>+1w</button>
                         </span>
                       </span>
                     </div>

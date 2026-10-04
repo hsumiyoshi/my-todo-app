@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TOAST_EVENT, type ToastSpec } from "./taskActions";
 
 interface Shown {
@@ -48,9 +48,22 @@ export default function ToastHost() {
     };
   }, []);
 
+  // 画面下に固定した判断バー(Inbox整理・週次レビュー)があれば、その上に出す。
+  // バーの上にトーストが重なると、次の判断ボタンが押せなくなる
+  const [lift, setLift] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (toasts.length === 0) return;
+    const bar = document.querySelector<HTMLElement>(".process-actions, .weekly-card .weekly-actions");
+    if (!bar || getComputedStyle(bar).position !== "fixed") {
+      setLift(null);
+      return;
+    }
+    setLift(window.innerHeight - bar.getBoundingClientRect().top + 8);
+  }, [toasts]);
+
   if (toasts.length === 0) return null;
   return (
-    <div className="app-toasts">
+    <div className="app-toasts" style={lift !== null ? { bottom: lift } : undefined}>
       {toasts.map(({ key, spec }) => (
         <div
           key={key}

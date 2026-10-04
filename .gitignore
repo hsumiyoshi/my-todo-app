@@ -6,3 +6,5 @@ data/
 *.tsbuildinfo
 next-env.d.ts
 *.log
+scripts/ui-check/out/
+scripts/ui-check/baseline/

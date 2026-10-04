@@ -90,6 +90,35 @@ export function maybePromoteScheduled(): void {
   if (now - lastPromotionCheck < 60_000) return;
   lastPromotionCheck = now;
   promoteScheduled();
+  releaseStaleAssignments();
+}
+
+/**
+ * 担当AIを名指ししたまま未着手で止まっているタスクを共有プールへ戻す。
+ * 名指しされたセッションが二度と来ないと、他のセッションからは永久に見えない(forMeで弾かれる)。
+ * 停滞レーダーの ai_unstarted と同じ条件で、担当AIの指定だけを外す
+ */
+export function releaseStaleAssignments(): Task[] {
+  const db = getDb();
+  const released: Task[] = [];
+  for (const item of staleTasks()) {
+    if (item.kind !== "ai_unstarted" || !item.task.assigneeId) continue;
+    const from = item.task.assigneeId;
+    db.update(tasks)
+      .set({ assigneeId: null, updatedBy: SYSTEM_ACTOR, updatedAt: nowIso() })
+      .where(eq(tasks.id, item.task.id))
+      .run();
+    logActivity(item.task.id, SYSTEM_ACTOR, "update", { assigneeId: null, reason: "auto_release", from });
+    logActivity(item.task.id, SYSTEM_ACTOR, "comment", {
+      text: `🔓 担当AI ai:${from} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した`,
+    });
+    const row = db.select().from(tasks).where(eq(tasks.id, item.task.id)).get();
+    if (row) {
+      released.push(toApi(row));
+      void dispatchAiTask(toApi(row), SYSTEM_ACTOR);
+    }
+  }
+  return released;
 }
 
 function addDays(dateStr: string, days: number): string {
@@ -367,6 +396,14 @@ function daysBetween(a: string, b: string): number {
  * 繰り返しタスクの完了時に次回分を作る。次回分は Backlog+予定日 で寝かせ、日が来たら自動でTodoに浮上する。
  * 完了の取り消し→再完了で二重に作らないよう、同じ元タスクから作った未アーカイブの次回分があれば作らない
  */
+function countOpenQuestions(id: string): number {
+  return getDb()
+    .select()
+    .from(questions)
+    .where(and(eq(questions.taskId, id), sql`${questions.answeredAt} IS NULL`))
+    .all().length;
+}
+
 /** このタスクの直近の検収結果(approve / reject / auto / undo)。無ければ null */
 function latestReviewResult(id: string): string | null {
   const log = getDb()
@@ -568,6 +605,19 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     );
   }
 
+  // 未回答の質問を残したままAIが完了すると、人間の🔔に答えようのない質問が残る。
+  // 取り下げはAIが status=todo 等へ戻すと自動で行う(下の取り下げ処理)
+  if (
+    actor.startsWith("ai:") &&
+    patch.status === "done" &&
+    existing.status !== "done" &&
+    countOpenQuestions(id) > 0
+  ) {
+    throw new ValidationError(
+      "未回答の質問があります。回答を待つか、update_task で status=todo に戻して質問を取り下げてから完了してください"
+    );
+  }
+
   const changes: Record<string, unknown> = {};
   const diff: Record<string, unknown> = {};
 
@@ -701,9 +751,10 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   if (updated && statusChanged && existing.status === "done" && patch.status !== "done") {
     removeUntouchedNextRecurrence(existing);
   }
-  // 人間が判断待ちから手で動かしたら、未回答の質問は取り下げる(バッジだけ残る孤児を作らない)。
-  // 回答経由の復帰は先に回答済みになるので、ここでは何も起きない
-  if (updated && statusChanged && existing.status === "waiting" && actor === "human") {
+  // 判断待ちから手で動かしたら、未回答の質問は取り下げる(バッジだけ残る孤児を作らない)。
+  // 人間が手で動かした場合も、AIが自分の質問を取り下げる場合も同じ扱い。
+  // 人間が完了にした場合も残った質問は意味を失う。回答経由の復帰は先に回答済みになるので何も起きない
+  if (updated && statusChanged && (existing.status === "waiting" || (patch.status === "done" && actor === "human"))) {
     const open = db
       .select()
       .from(questions)
@@ -711,11 +762,17 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
       .all();
     if (open.length > 0) {
       db.update(questions)
-        .set({ answer: "(取り下げ: 状態を手で変更)", answeredBy: actor, answeredAt: nowIso() })
+        .set({
+          answer: actor.startsWith("ai:") ? "(取り下げ: AIが質問を取り下げた)" : "(取り下げ: 状態を手で変更)",
+          answeredBy: actor,
+          answeredAt: nowIso(),
+        })
         .where(and(eq(questions.taskId, id), sql`${questions.answeredAt} IS NULL`))
         .run();
       logActivity(id, actor, "comment", {
-        text: `💬 回答: (取り下げ) 状態を手で ${patch.status} に変えたため、未回答の質問${open.length}件を閉じた`,
+        text: actor.startsWith("ai:")
+          ? `💬 回答: (取り下げ) AIが状態を ${patch.status} に戻し、未回答の質問${open.length}件を取り下げた`
+          : `💬 回答: (取り下げ) 状態を手で ${patch.status} に変えたため、未回答の質問${open.length}件を閉じた`,
       });
     }
   }
@@ -885,7 +942,8 @@ export function reviewTask(
   }
   // 承認の取り消し(誤承認を戻す)。自動承認・差し戻しは対象外
   if (action === "undo") {
-    if (!existing.reviewedAt || existing.reviewedBy !== "human") {
+    // 繰り返しの差し戻しを次回分へ引き継いだ記録も reviewedBy=human になるので、直近の判断で見分ける
+    if (!existing.reviewedAt || existing.reviewedBy !== "human" || latestReviewResult(id) !== "approve") {
       throw new ValidationError("取り消せる承認がありません");
     }
     db.update(tasks).set({ reviewedAt: null, reviewedBy: null }).where(eq(tasks.id, id)).run();
@@ -1214,13 +1272,9 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
   });
 }
 
-/**
- * 人間の最新コメントにAIがまだ応答していない未完了タスク。
- * 「人間→AIへの確認」の往復をアプリ側の判定で閉じる(AI側の自前判定を不要にする)
- */
-export function listNeedsResponse(): { task: Task; comment: string; commentAt: string }[] {
-  const db = getDb();
-  const comments = db
+/** タスクごとの最新コメント(actor・本文・時刻) */
+function latestCommentByTask(): Map<string, { actor: string; text: string; at: string }> {
+  const comments = getDb()
     .select()
     .from(activityLog)
     .where(eq(activityLog.action, "comment"))
@@ -1239,6 +1293,53 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
       // 壊れたコメントは無視
     }
   }
+  return latestByTask;
+}
+
+/**
+ * 人間の回答を受け取ったまま、AIがまだ再開していないAI担当タスク。
+ * 回答で判断待ちから todo に戻ったタスクは、delegatedTodo に埋もれると回答が読まれない
+ */
+export function listAnswered(): { task: Task; answer: string; answeredAt: string }[] {
+  const latest = [...latestCommentByTask().entries()].filter(
+    ([, v]) => v.actor === "human" && v.text.startsWith("💬 回答:") && !v.text.startsWith("💬 回答: (取り下げ)")
+  );
+  if (latest.length === 0) return [];
+  const map = new Map(latest);
+  return getDb()
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        inArray(
+          tasks.id,
+          latest.map(([id]) => id)
+        ),
+        inArray(tasks.status, ["todo", "doing"]),
+        eq(tasks.assigneeType, "ai")
+      )
+    )
+    .all()
+    // 回答後にAIが触っていれば(claim・doing化など)受け取り済みとみなす
+    .filter((row) => {
+      const at = map.get(row.id)!.at;
+      const touched = row.updatedBy.startsWith("ai:") && row.updatedAt > at;
+      const claimed = !!row.claimedAt && row.claimedAt > at;
+      return !touched && !claimed;
+    })
+    .map((row) => {
+      const info = map.get(row.id)!;
+      return { task: toApi(row), answer: info.text, answeredAt: info.at };
+    });
+}
+
+/**
+ * 人間の最新コメントにAIがまだ応答していない未完了タスク。
+ * 「人間→AIへの確認」の往復をアプリ側の判定で閉じる(AI側の自前判定を不要にする)
+ */
+export function listNeedsResponse(): { task: Task; comment: string; commentAt: string }[] {
+  const db = getDb();
+  const latestByTask = latestCommentByTask();
   // 差し戻し(🔙)はrejected、質問回答(💬)は質問ループが専用経路なので二重掲載しない。
   // 週次レビューの定型記録(📅 締切変更・📣 催促)はAIへの依頼ではない
   const humanLatest = [...latestByTask.entries()].filter(

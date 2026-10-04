@@ -16,7 +16,7 @@ claude mcp add --transport http --scope user my-todo \
 ```
 
 `--scope user` なので全プロジェクトのセッションで使える。登録後、新しいセッションで
-`my-todo` のツール(list_tasks / create_task / next_ai_tasks など9種)が有効になる。
+`my-todo` のツール(start_session / claim_task / complete_task など13種)が有効になる。
 
 ### my-todo-app リポジトリを開くセッション
 
@@ -34,7 +34,7 @@ MCP登録の権限や手段がないセッションでは、下の運用プロ�
 - ベースURL: https://sumiyoshi-todo.fly.dev
 - 認証: curl に -H "Authorization: Bearer $TODO_API_TOKEN"
 - 名乗り: -H "X-Actor-Id: claude-code:<識別名>" も毎回付ける
-- 一覧: GET /api/tasks?view=today|inbox|due、AI委任分: ?assignee_type=ai&status=next
+- 一覧: GET /api/tasks?view=today|inbox|due、AI委任分: ?assignee_type=ai&status=todo
 - 作成: POST /api/tasks {"quick":"タイトル #タグ due:tomorrow"}(@ai や日付付きはTodo、それ以外はInboxに入る)
 - 更新: PATCH /api/tasks/:id {"status":"doing"} / 完了: {"status":"done","report":"何をした・受け入れ条件を満たした根拠","actualMin":30}(AIの完了は report 必須)
 - 報告: POST /api/tasks/:id/comments {"text":"..."}
@@ -52,17 +52,21 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
 
 ツールが誘導する運用の全体像(参考):
 
-1. `start_session` — 委任済みタスク・**差し戻し(理由付き・最優先)**・**人間コメントへの未応答**・
-   未回答質問・停滞・検収待ち内訳を1コールで把握。返ってくるguideの優先順に従う
+1. `start_session` — 自分が着手中の続き・委任済みタスク・**差し戻し(理由付き・最優先)**・
+   **質問への回答**・**人間コメントへの未応答**・未回答質問・停滞・検収待ち内訳を1コールで把握する。
+   返ってくるguideの優先順に従う
 2. `claim_task` — 着手宣言(二重着手防止、24hで自動失効)
 3. `get_briefing` — 完全な作業指示書(説明・受け入れ条件・過去の質問と回答・関連タスク)
 4. 作業中に判断が必要になったら `ask_human`(質問+選択肢)。タスクは自動で判断待ちになり、
-   人間に即時プッシュ。回答が付くと自動でTodoに戻り、次のセッションが再開できる
+   人間に即時プッシュ。回答が付くと自動でTodoに戻り、次のセッションが再開できる。
+   不要になった質問は `update_task` で status=todo に戻すと取り下げられる
 5. `complete_task` は report(何をした・受け入れ条件を満たした根拠)必須。
-   AIの完了は人間の**検収待ち**になる(検収キューで承認/差し戻しされる)
+   AIの完了は人間の**検収待ち**になり、人間が検収キューで承認か差し戻しをする。
+   未回答の質問が残っていると完了できない
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)
-7. 「やると決めたが着手は先」は status=backlog + sched:日付(予定日到来で自動浮上)
+7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
+   quick 記法の `sched:` だけでは Todo に入る
 8. 勝手に削除・archived にしない
 
 ## C. 恒久化(毎回貼らない)
@@ -73,6 +77,5 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
 
 ## 補足
 
-- stdio版 `mcp/server.mjs` も残してある(オフライン開発や localhost 向け。
-  `TODO_API_URL` で接続先を切り替え)
+- 担当AIを名指ししたタスクが24時間着手されないと、アプリが担当指定を外して共有プールへ戻す
 - すべての操作は `ai:<X-Actor-Id>` として履歴に記録され、統計の「AI処理比率」に反映される

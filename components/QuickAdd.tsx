@@ -11,13 +11,12 @@ export const ADD_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext"]
 
 /**
  * 実際に入る置き場。サーバーと同じ優先順で決める:
- * 本文の status: > 追加先の選択 > @ai か日付(sched:/due:)付きなら Todo > Inbox
+ * 追加先の選択 > @ai か日付(sched:/due:)付きなら Todo > Inbox
  */
 export function effectiveAddStatus(quick: string, picked: string | null): string {
   // 日付は置き場の判定に使わないので固定値でよい
   const parsed = parseQuickInput(quick, "2000-01-01");
   return (
-    parsed.status ??
     picked ??
     (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : "inbox")
   );

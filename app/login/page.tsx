@@ -25,19 +25,21 @@ export default function LoginPage() {
   };
 
   return (
-    <form className="login-card" onSubmit={submit}>
-      <strong>my-todo</strong>
-      <input
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder="パスワード"
-        autoFocus
-      />
-      {error && <span className="error-text">{error}</span>}
-      <button className="btn primary" type="submit">
-        ログイン
-      </button>
-    </form>
+    <div className="login-wrap">
+      <form className="login-card" onSubmit={submit}>
+        <strong>my-todo</strong>
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="パスワード"
+          autoFocus
+        />
+        {error && <span className="error-text">{error}</span>}
+        <button className="btn primary" type="submit">
+          ログイン
+        </button>
+      </form>
+    </div>
   );
 }

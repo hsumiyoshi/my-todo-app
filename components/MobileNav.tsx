@@ -178,6 +178,20 @@ export default function MobileNav() {
                 ))}
               </div>
             </div>
+            {/* 検索はよく使うので、シートの先頭(担当の直下)に置く */}
+            <button
+              className="sheet-item"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="7" cy="7" r="4.5" />
+                <path d="m10.5 10.5 3 3" strokeLinecap="round" />
+              </svg>
+              <span className="sheet-label">検索(タスク・コメント)</span>
+            </button>
             <Link
               href="/"
               className={`sheet-item ${isHorizon ? "active" : ""}`}
@@ -240,19 +254,6 @@ export default function MobileNav() {
             <div className="sheet-push">
               <PushToggle className="sheet-item" />
             </div>
-            <button
-              className="sheet-item"
-              onClick={() => {
-                setOpen(false);
-                window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
-              }}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <circle cx="7" cy="7" r="4.5" />
-                <path d="m10.5 10.5 3 3" strokeLinecap="round" />
-              </svg>
-              <span className="sheet-label">検索(タスク・コメント)</span>
-            </button>
           </div>
         </div>
       )}

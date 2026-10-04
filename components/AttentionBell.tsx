@@ -104,6 +104,8 @@ export default function AttentionBell() {
           counts.activity > 0 && <span className="bell-dot-unread" aria-hidden />
         )}
       </button>
+      {/* 外側のタップは背景で受け止めて閉じるだけにする(下の行を誤って開かない) */}
+      {open && <div className="bell-backdrop" onClick={() => setOpen(false)} aria-hidden />}
       {open && (
         <div className="attention-tabs" role="tablist">
           {TABS.map((t) => (

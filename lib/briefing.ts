@@ -107,6 +107,8 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   md += `1. claim_task で着手を宣言し、update_task で status を doing に\n`;
   md += `2. 判断に迷ったら ask_human で質問を発行(タスクは自動で判断待ちになる)\n`;
   md += `3. 完了したら complete_task に report(何をした・受け入れ条件を満たした根拠)を付ける。人間の検収待ちになる\n`;
+  md += `   - 繰り返し・受け入れ条件ありのタスクは自動承認になる。ただし差し戻し後のやり直しは人間が検収する\n`;
+  md += `   - 未回答の質問が残っていると完了できない。不要な質問は update_task で status=todo に戻すと取り下げられる\n`;
   md += `4. 勝手に削除・archived にしない\n`;
 
   return { task, markdown: md };

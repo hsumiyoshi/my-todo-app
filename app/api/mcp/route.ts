@@ -4,7 +4,6 @@
  *   claude mcp add --transport http my-todo https://<host>/api/mcp \
  *     --header "Authorization: Bearer <API_TOKEN>" \
  *     --header "X-Actor-Id: claude-code:<名前>"
- * ローカルの mcp/server.mjs(stdio版)と同等のツールを提供する。
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createMcpHandler } from "mcp-handler";
@@ -19,6 +18,7 @@ import {
   deleteTask,
   getTask,
   getTaskActivity,
+  listAnswered,
   listNeedsResponse,
   listRejectedOpen,
   listTasks,
@@ -231,7 +231,7 @@ const handler = createMcpHandler(
       "complete_task",
       {
         description:
-          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間の検収の材料になる)。AIによる完了は人間の検収待ちになる。ただし繰り返し(recur)かつ受け入れ条件ありのタスクは自動承認され、人間は後から差し戻せる",
+          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間の検収の材料になる)。AIによる完了は人間の検収待ちになる。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。ただし繰り返し(recur)かつ受け入れ条件ありのタスクは自動承認され、人間は後から差し戻せる",
         inputSchema: {
           id: z.string(),
           report: z
@@ -280,7 +280,7 @@ const handler = createMcpHandler(
       "ask_human",
       {
         description:
-          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に即時プッシュ通知される。回答が付くとタスクは自動でTodoに戻り、次のセッションが get_briefing で回答を見て再開できる。コメントに質問を埋めるより必ずこちらを使うこと",
+          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に即時プッシュ通知される。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。コメントに質問を埋めるより必ずこちらを使うこと",
         inputSchema: {
           task_id: z.string(),
           question: z.string().describe("判断してほしい内容(具体的に)"),
@@ -342,7 +342,7 @@ const handler = createMcpHandler(
       "start_session",
       {
         description:
-          "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 検収待ち内訳。この結果に従って作業を選ぶこと",
+          "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: 自分が着手中のタスク(inProgress) / AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 質問に回答が付いたタスク(answered) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 検収待ち内訳。この結果に従って作業を選ぶこと",
         inputSchema: {},
       },
       async () => {
@@ -363,8 +363,22 @@ const handler = createMcpHandler(
           .filter((s) => forMe(s.task, me))
           .map((s) => ({
             kind: s.kind,
-            label: STALE_KIND_LABELS[s.kind],
+            label:
+              s.kind === "claim_expired"
+                ? `${STALE_KIND_LABELS[s.kind]}(引き継ぎ可: claim_task で占有し直して続きから進めてよい)`
+                : STALE_KIND_LABELS[s.kind],
             task: { id: s.task.id, seq: s.task.seq, title: s.task.title, status: s.task.status },
+          }));
+        // 自分が着手したまま(doing)のタスク。前回の続きを最初に拾えるようにする
+        const inProgress = listTasks({ assigneeType: "ai", statuses: ["doing"] })
+          .filter((t) => t.claimedBy === me)
+          .map((t) => ({ id: t.id, seq: t.seq, title: t.title, claimedAt: t.claimedAt }));
+        const answered = listAnswered()
+          .filter((a) => forMe(a.task, me))
+          .map((a) => ({
+            task: { id: a.task.id, seq: a.task.seq, title: a.task.title, status: a.task.status },
+            answer: a.answer,
+            answeredAt: a.answeredAt,
           }));
         const unreviewedTasks = listUnreviewed();
         const rejected = listRejectedOpen()
@@ -385,6 +399,8 @@ const handler = createMcpHandler(
           delegatedTodo: delegated,
           rejected,
           needsResponse,
+          inProgress,
+          answered,
           openQuestions: listOpenQuestions(),
           unreviewedCount: unreviewedTasks.length,
           unreviewedByOrigin: {
@@ -393,7 +409,7 @@ const handler = createMcpHandler(
           },
           stale,
           guide:
-            "優先順: 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) needsResponse(人間のコメントにadd_commentで返信) 3) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 4) 迷ったら ask_human 5) 完了は complete_task(report必須)",
+            "優先順: 0) inProgress(自分が着手中の続き) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) answered(質問への回答を読んで再開) 3) needsResponse(人間のコメントにadd_commentで返信) 4) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 5) 迷ったら ask_human 6) 完了は complete_task(report必須。未回答の質問があると完了できない)",
         });
       }
     );

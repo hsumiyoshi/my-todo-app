@@ -8,7 +8,9 @@ import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
+import { dueFollows } from "./taskActions";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
+import { useKeyboardInset } from "./useKeyboardInset";
 
 interface CardAction {
   key: string;
@@ -39,8 +41,6 @@ const STEPS: Step[] = [
 /** 着手中(doing)はそのまま、それ以外はTodoへ戻してやる日を決める */
 const keepDoing = (t: ApiTask) => (t.status === "doing" ? {} : { status: "todo" });
 
-/** 締切が新しいやる日より前なら、締切もやる日に合わせる(予定だけ動かして締切超過に残り続けないように) */
-const dueFollows = (t: ApiTask, date: string) => (t.dueDate && t.dueDate < date ? { dueDate: date } : {});
 const dueNote = (t: ApiTask, date: string) =>
   t.dueDate && t.dueDate < date ? `📅 週次レビューで締切を ${fmtShort(date)} に変更` : "";
 
@@ -284,6 +284,7 @@ interface Retro {
  */
 export default function WeeklyReview() {
   const router = useRouter();
+  useKeyboardInset();
   const [stepIdx, setStepIdxState] = useState(0);
   // 手順はURL(?step=)に持つ。Inbox整理へ行って戻っても途中から続けられる
   useEffect(() => {
@@ -319,8 +320,10 @@ export default function WeeklyReview() {
     const overdue = all
       .filter(
         (t) =>
-          // 他者待ちは手順3(催促)で扱う。ここでは自分が動く物だけ
+          // 他者待ちは手順3(催促)で扱う。ここでは自分が動く物だけ。
+          // AI委任は停滞レーダーと検収で扱うので、人間の決め直しに混ぜない
           ["todo", "doing", "backlog"].includes(t.status) &&
+          t.assigneeType !== "ai" &&
           ((t.dueDate !== null && t.dueDate < today) ||
             ((t.status === "todo" || t.status === "doing") && t.scheduledDate !== null && t.scheduledDate < today))
       )
@@ -429,7 +432,7 @@ export default function WeeklyReview() {
                   </>
                 )}
               </li>
-              <li>未回答の質問 {data.retro.openQuestions}件(右上の❓から回答)</li>
+              <li>未回答の質問 {data.retro.openQuestions}件(🔔要対応の「質問」タブから回答)</li>
               <li>直近30日の差し戻し {data.retro.reviewRejected30d}件</li>
             </ul>
           ) : (

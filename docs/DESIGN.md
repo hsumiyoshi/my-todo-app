@@ -1,6 +1,7 @@
 # my-todo-app 詳細設計
 
-- ステータス: v0.2(フェーズ1 MVP + フェーズ2 実装済み)
+- ステータス: v0.3(2026-10 時点の実装に合わせて §3〜§7 を改訂)
+- 変更の経緯: [ROADMAP.md](ROADMAP.md)
 - 前提: [REQUIREMENTS.md](../REQUIREMENTS.md) v0.2
 
 ## 1. 技術スタック(MVP確定)
@@ -23,138 +24,133 @@
 ## 3. データモデル
 
 ### tasks
-| カラム | 型 | 説明 |
+
+主要カラムを用途別に示す。定義の正は `lib/schema.ts` とする。
+
+| 用途 | カラム | 説明 |
 |---|---|---|
-| id | TEXT (uuid) | 主キー |
-| title | TEXT NOT NULL | 唯一の必須項目 |
-| description | TEXT | Markdown 可 |
-| status | TEXT | `inbox` / `backlog` / `todo` / `doing` / `done` / `waiting`(判断待ち) / `waiting_ext`(他者待ち) / `archived`。デフォルト `inbox`(旧体系 next/in_progress/someday は起動時に todo/doing/backlog へ自動移行) |
-| due_date | TEXT (ISO date) | 締切(外部との約束。ホームの「期限超過」はこれだけで判定) |
-| scheduled_date | TEXT (ISO date) | 実行予定日=やる日(ホームの軸。Backlogでは浮上日) |
-| time_block_start / time_block_end | TEXT (ISO datetime) | タイムブロッキング用(フェーズ2で UI 化。カラムは先行定義) |
-| estimate_min / actual_min | INTEGER | 見積り/実績(分) |
-| project | TEXT | プロジェクト名(MVP はテーブル分離せず文字列) |
-| tags | TEXT (JSON array) | タグ。GTD コンテキストも `@home` 形式のタグで表現 |
-| priority | INTEGER | P0(緊急)〜P3(低)、NULL=未設定 |
-| parent_id | TEXT | サブタスクの親 |
-| acceptance | TEXT | 受け入れ条件(AI 委任タスクの完了定義) |
-| links | TEXT (JSON array) | 関連 URL |
-| assignee_type | TEXT | `human`(default) / `ai` |
-| waiting_for | TEXT | status=waiting のとき何を待っているか |
-| sort_order | REAL | ビュー内手動並び替え用 |
-| created_by / updated_by | TEXT | actor 識別子 |
-| created_at / updated_at / completed_at | TEXT (ISO datetime) | |
-| recur | TEXT | 繰り返し(`day` / `weekday` / `week` / `month` / `3d` / `2w` / `1m`)。完了すると次回分を作る |
-| recur_from | TEXT | 繰り返しで作られたタスクの元タスクID(二重生成の防止) |
+| 識別 | id / seq | uuid と、画面に出す連番(`#12`) |
+| 内容 | title / description / acceptance / links | title だけ必須。acceptance は受け入れ条件(任意) |
+| 置き場 | status | `inbox` / `backlog` / `todo` / `doing` / `waiting`(判断待ち) / `waiting_ext`(他者待ち) / `done` / `archived` |
+| 日付 | due_date / scheduled_date | 締切と、やる日(Backlog では浮上日) |
+| 時間 | time_block_start / time_block_end / estimate_min / actual_min | タイムライン配置と見積・実績(分) |
+| 分類 | tags / priority / parent_id / project | project は UI から外した(列は互換のため残す) |
+| 担当 | assignee_type / assignee_id / waiting_for | `human` か `ai`。assignee_id が NULL なら共有プール |
+| AI作業 | claimed_by / claimed_at | 作業占有。24時間で自動失効する |
+| 完了・検収 | completed_at / completed_by / reviewed_at / reviewed_by | reviewed_by は `human` か `policy:auto` |
+| 繰り返し | recur / recur_from | 完了で次回分を作る。recur_from は二重生成の防止用 |
+| 監査 | created_by / updated_by / created_at / updated_at / sort_order | actor は `human` / `ai:<id>` / `system` |
 
-### activity_log
-| カラム | 型 | 説明 |
-|---|---|---|
-| id | INTEGER AUTOINCREMENT | |
-| task_id | TEXT | 対象タスク |
-| actor | TEXT | `human` / `ai:<session-id>` |
-| action | TEXT | `create` / `update` / `status_change` / `delete` / `comment` |
-| detail | TEXT (JSON) | 変更差分やコメント本文 |
-| created_at | TEXT | |
+### そのほかのテーブル
 
-## 4. REST API 仕様
-
-ベースパス `/api`。認証は §2。エラーは `{ "error": "message" }` + 適切な HTTP ステータス。
-
-| メソッド/パス | 説明 |
+| テーブル | 役割 |
 |---|---|
-| `GET /api/tasks` | 一覧。クエリ: `status`(カンマ区切り可) / `view=today\|inbox\|due` / `tag` / `project` / `assignee_type` / `q`(タイトル・説明の部分一致) |
-| `POST /api/tasks` | 作成。必須は `title` のみ。デフォルト `status=inbox` |
-| `GET /api/tasks/:id` | 詳細(activity 含む) |
-| `PATCH /api/tasks/:id` | 部分更新。`status=done` にすると `completed_at` を自動設定 |
-| `DELETE /api/tasks/:id` | 削除(activity_log は残す) |
-| `POST /api/tasks/:id/comments` | コメント追加(activity_log に `comment` として記録) |
-| `GET /api/export` | 全データ JSON エクスポート |
-| `GET /api/stats` | 統計(KPI・日別完了数・見積vs実績・タグ別・ステータス内訳) |
+| activity_log | 状態遷移・更新差分・コメント・検収の記録。`action` は `create` / `update` / `status_change` / `comment` / `review` / `delete` |
+| questions | AIから人間への質問(ask_human)。回答か取り下げで閉じる |
+| push_subscriptions | Web Push の購読(ブラウザごとに1行) |
+| notification_log | 同じ通知を1日に何度も送らないための台帳 |
 
-### view クエリの定義(UI と AI で同一ロジックを共有)
-- `today`: `scheduled_date <= 今日` または `due_date <= 今日` のうち未完了(done/archived 以外)
-- `inbox`: `status = inbox`
-- `due`: `due_date IS NOT NULL` かつ未完了、`due_date` 昇順
-- `timeline`(+`date=YYYY-MM-DD`、省略時は今日): 対象日にタイムブロック配置済みのタスク +
-  配置候補(その日にやる予定/期限の未完了タスク)。クライアントは `time_block_start` の有無で2群に分ける
+### 日付の扱い
 
-### autopilot 向け定型クエリ
-- `GET /api/tasks?assignee_type=ai&status=next` — 「AI に委任済みで未着手」の取得
+- **やる日** = scheduled_date と due_date の早い方。ホームはこの軸で並べる
+- **締切超過** = due_date が今日より前。scheduled_date だけでは超過にしない
+- **浮上** = Backlog で scheduled_date が来たら Todo へ自動で上げる(actor=system)
 
-## 5. 画面構成(MVP)
+## 4. REST API
 
-```
-/login    パスワード入力
-/today    今日ビュー(デフォルト)
-/inbox    インボックス + 整理操作
-/due      期限順ビュー
-/timeline タイムライン(タイムブロッキング)
-/stats    統計ダッシュボード
-/tasks/:id タスク詳細・編集(履歴表示含む)
-```
+ベースパス `/api`。認証は §2 のとおり。エラーは `{ "error": "message" }` と HTTP ステータスで返す。
 
-### タイムライン(フェーズ2)
-- 6:00〜24:00 を30分刻みの縦タイムラインで表示。日送りナビ付き(デフォルト今日)
-- 左に「未配置」リスト(その日にやる予定/期限があり、まだ時間を確保していないタスク)
-- 未配置タスクをドラッグ&ドロップで配置(30分スナップ)。所要時間は見積り(なければ60分)
-- 配置済みブロックもドラッグで移動可、× で解除。重なりはレーン分割で並べる
+| 分類 | メソッド/パス | 説明 |
+|---|---|---|
+| タスク | `GET /api/tasks` | 一覧。クエリは後述 |
+| | `POST /api/tasks` | 作成。`quick`(簡易記法)か `title` を渡す |
+| | `GET` / `PATCH` / `DELETE /api/tasks/:id` | 詳細・部分更新・削除。AIの `status=done` は `report` 必須 |
+| | `POST /api/tasks/:id/comments` | コメント追加 |
+| | `POST /api/tasks/:id/claim` | AIの作業占有(二重着手防止) |
+| | `GET /api/tasks/:id/briefing` | AI向けの作業指示書(Markdown) |
+| 質問 | `GET /api/questions` / `POST /api/questions/:id/answer` | 未回答の質問一覧と回答 |
+| 検収 | `GET /api/review` / `POST /api/review/:id` | 検収待ちと直近の自動承認。`approve` / `reject` / `undo` |
+| 集計 | `GET /api/counts` / `/api/stats` / `/api/radar` / `/api/reminders` / `/api/activity` / `/api/tags` | サイドバー件数・統計・停滞レーダー・期限・履歴・タグ |
+| 運用 | `GET /api/cron` / `/api/export` / `/api/push/*` / `/api/login` | 定期ジョブ・全件エクスポート・通知購読・ログイン |
+| AI | `/api/mcp` | リモートMCP(§7) |
 
-### 統計ダッシュボード(フェーズ2)
-- KPI: 直近7日の完了(前週比)/ オープンタスク数 / インボックス滞留(件数・平均日数)/ AI処理比率(30日)
-- 完了数の推移(28日、人間/AI の積み上げバー。表表示への切り替え付き)
-- 見積り vs 実績の散布図(基準線 = 見積りどおり)
-- タグ別完了(30日)とオープンタスクのステータス内訳
-- 完了の集計は activity_log の status_change(→done)をタスクごとに最後の1件へ集約して数える
-  (完了→戻す→再完了は最後のみ。操作主体の human / ai:* で人間・AIを判別)
+### GET /api/tasks のクエリ
 
-### MCP サーバー(フェーズ2)
-- **リモートMCP(推奨)**: アプリ自体が `/api/mcp`(Streamable HTTP)を提供。
-  Bearer + `X-Actor-Id` ヘッダーで認証・名乗り。どこからでも URL だけで接続できる。
-  実装は `app/api/mcp/route.ts`(mcp-handler、lib/ を直接呼ぶ)
-- **stdio版**: `mcp/server.mjs`(REST APIの薄いラッパー)。`npm run mcp` で起動。
-  環境変数: `TODO_API_URL` / `TODO_API_TOKEN` / `TODO_ACTOR_ID`
-- ツール(両方式共通): `list_tasks` `create_task`(quick簡易記法対応)`get_task`
-  `update_task` `complete_task`(実績分の記録可)`add_comment` `delete_task`
-  `next_ai_tasks`(autopilot用)`get_stats`
+| クエリ | 意味 |
+|---|---|
+| `view=horizon` | ホームと同じ母集合(未完了すべて) |
+| `view=today` | やる日か締切が今日以前の未完了。Inbox は含めない |
+| `view=inbox` / `view=due` | Inbox / 締切のある未完了を締切順 |
+| `view=timeline&date=YYYY-MM-DD` | その日の配置済みブロックと配置候補 |
+| `status`(カンマ区切り) / `tag` / `assignee_type` | 絞り込み |
+| `q` | `#12` や `12` は連番一致。それ以外はタイトル・説明・コメント本文の部分一致 |
 
-- 全ビュー共通: 上部にクイック入力欄(`n` キーでフォーカス)。タイトルのみで Enter → inbox に保存
-- クイック入力の簡易記法(MVP はこの3つのみ、決定的パース):
-  - `#タグ` → tags に追加
-  - `due:2026-09-01` / `due:today` / `due:tomorrow` → due_date
-  - `sched:today` など同形式 → scheduled_date
-  - `every:week` など → recur(繰り返し)
-- インボックス整理: 各タスクに [次にやる] [今日やる] [いつか] [待ち] [削除] ボタン。キーボード操作はフェーズ2
-- タスク行: チェックボックスで完了。クリックで詳細へ
+AI委任で着手可能なタスクは `?assignee_type=ai&status=todo` で取れる。
 
-## 6. ディレクトリ構成
+## 5. 画面構成
 
-```
-app/
-  layout.tsx  globals.css
-  login/page.tsx
-  today/page.tsx  inbox/page.tsx  due/page.tsx
-  tasks/[id]/page.tsx
-  api/
-    login/route.ts
-    tasks/route.ts
-    tasks/[id]/route.ts
-    tasks/[id]/comments/route.ts
-    export/route.ts
-lib/
-  db.ts       # Drizzle + better-sqlite3 初期化
-  schema.ts   # テーブル定義
-  auth.ts     # クッキー/Bearer 検証、actor 解決
-  tasks.ts    # ビュークエリ・更新ロジック(UI/API 共有)
-  quickparse.ts # クイック入力記法パーサ
-docs/DESIGN.md
-REQUIREMENTS.md
-```
+| パス | 画面 | 要点 |
+|---|---|---|
+| `/` | ホーム | やる日の軸で「締切超過・今日・明日・いつでも・今週・来週・それ以降・待ち」に分ける。停滞レーダーは1行の要約 |
+| `/inbox` ほか `/[status]` | ステータス別リスト | Inbox・Backlog・Todo など |
+| `/process` | Inbox 整理 | 1件ずつ7択で振り分ける(今日やる / いつでも / Backlog / AIへ / 他者待ち / 済んだ / Archive) |
+| `/weekly` | 週次レビュー | 5ステップ。締切超過と放置を片付ける |
+| `/review` | 検収 | AI完了の承認・差し戻し。直近の自動承認も差し戻せる |
+| `/timeline` | タイムライン | 30分刻みでタイムブロックを置く |
+| `/stats` | 統計 | 完了推移・AI処理比率・検収の所要時間など |
+| `/tags/[tag]` / `/tasks/[id]` | タグ別 / タスク詳細 | 詳細は一覧からはモーダルで開く |
 
-## 7. フェーズ3 に持ち越すもの
+### 共通の操作
 
-- インボックス整理のキーボード操作、手動並び替え UI(sort_order は定義済み)
-- 繰り返しタスク、週次レビュー支援
-- カレンダー連携(タイムブロックの Google Calendar 同期)
-- 通知・リマインド
-- autopilot 高度化(タスク委任の運用ルール、実行結果の自動反映)
+- **追加**: デスクトップは上部の入力欄、モバイルは右下の ＋ から下端のモーダル。置き場を選べる
+- **完了**: 行頭の丸をタップで即完了し、トーストから取り消せる。モバイルは長押しでステータスと予定日のシート
+- **🔔要対応**: AIからの質問と更新履歴。バッジは「未回答の質問+締切超過」の件数
+
+### クイック入力の記法
+
+| 記法 | 意味 |
+|---|---|
+| `#タグ` | タグ |
+| `due:today` / `due:tomorrow` / `due:YYYY-MM-DD` | 締切 |
+| `sched:`(同じ形式) | やる日 |
+| `every:day` / `weekday` / `week` / `month` / `3d` / `2w` / `1m` | 繰り返し |
+| `@ai` | AIに委任 |
+| `p0`〜`p3` | 優先度 |
+| ` ac:` 以降 | 受け入れ条件 |
+
+置き場は追加UIでの選択を優先する。未選択なら `@ai` か日付付きは Todo、それ以外は Inbox に入る。
+
+## 6. AIワークオーダーの不変条件
+
+人間とAIセッションが同じ台帳を使うため、次の条件をサーバー側で強制する。
+
+| 条件 | 理由 |
+|---|---|
+| AIの完了には report が要る | 人間が検収の材料を持てるようにする |
+| 未回答の質問を残したまま AI は完了できない | 🔔に答えようのない質問を残さない |
+| 判断待ちから動かすと未回答の質問を取り下げる | 人間の手動変更でも、AI自身の取り下げでも同じ扱いにする |
+| 検収は人間だけが行う | AIの自己承認を防ぐ |
+| 繰り返し+受け入れ条件ありの AI 完了は自動承認する | 日課で検収キューを埋めない。差し戻し後のやり直しは人間が見る |
+| 繰り返しの差し戻しは、開いている次回分へ引き継ぐ | 同じ日課を2本開かない。引き継いだ判断は取り消せない |
+| 担当AIを名指ししたまま24時間未着手なら共有プールへ戻す | 名指しされたセッションが来ないと永久に止まるため |
+| 他セッションの作業占有中は AI の書き込みを拒否する | 二重着手を防ぐ。占有は24時間で失効する |
+
+## 7. MCP
+
+アプリ自体が `/api/mcp`(Streamable HTTP)を提供する。実装は `app/api/mcp/route.ts` で、`lib/` を直接呼ぶ。
+接続は Bearer トークンと `X-Actor-Id` ヘッダーで行う。手順は [AI-PROMPT.md](AI-PROMPT.md) を参照。
+
+ツールは13種ある。
+
+| 分類 | ツール |
+|---|---|
+| 状況把握 | `start_session` / `next_ai_tasks` / `list_tasks` / `get_task` / `get_stats` |
+| 着手 | `claim_task` / `get_briefing` / `update_task` |
+| 報告・相談 | `add_comment` / `ask_human` / `complete_task` |
+| 起票・削除 | `create_task` / `delete_task` |
+
+stdio 版(`mcp/server.mjs`)はリモートMCPと機能がずれて壊れていたため削除した。
+
+## 8. 今後の予定
+
+予定と変更履歴は [ROADMAP.md](ROADMAP.md) にまとめる。この文書は現在の仕様だけを書く。

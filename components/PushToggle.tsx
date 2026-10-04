@@ -9,6 +9,7 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
 }
 
 type PushState =
+  | "checking" // 初回描画(サーバーとクライアントで同じ表示にする。ハイドレーション不一致を防ぐ)
   | "unsupported" // ブラウザ非対応(iOSでホーム画面追加前を含む)
   | "unavailable" // サーバーにVAPID鍵が未設定
   | "denied"
@@ -21,9 +22,15 @@ type PushState =
  * ベルを「質問・履歴」に絞ったので、サイドバー(デスクトップ)とメニューシート(モバイル)に置く
  */
 export default function PushToggle({ className = "ghost-btn" }: { className?: string }) {
-  const [pushState, setPushState] = useState<PushState>("unsupported");
+  const [pushState, setPushState] = useState<PushState>("checking");
+  const [isIphoneBrowser, setIsIphoneBrowser] = useState(false);
 
   useEffect(() => {
+    // UA と表示モードはブラウザでしか分からないので、描画後に判定する
+    setIsIphoneBrowser(
+      /iPhone|iPad/.test(navigator.userAgent) &&
+        !window.matchMedia("(display-mode: standalone)").matches
+    );
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
       setPushState("unsupported");
       return;
@@ -95,12 +102,8 @@ export default function PushToggle({ className = "ghost-btn" }: { className?: st
     }
   };
 
-  const isIphoneBrowser =
-    typeof navigator !== "undefined" &&
-    /iPhone|iPad/.test(navigator.userAgent) &&
-    typeof window !== "undefined" &&
-    !window.matchMedia("(display-mode: standalone)").matches;
-
+  // 判定中は場所だけ確保して文言を出さない(「未対応」が一瞬出てから切り替わるちらつきを防ぐ)
+  if (pushState === "checking") return <span className="push-hint" aria-hidden />;
   if (pushState === "on" || pushState === "off" || pushState === "busy") {
     return (
       <button className={className} onClick={togglePush} disabled={pushState === "busy"}>
