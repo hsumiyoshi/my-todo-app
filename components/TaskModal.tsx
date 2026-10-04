@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import TaskDetail from "./TaskDetail";
+import { TOAST_CLEAR_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
 
 export default function TaskModal({
@@ -17,6 +18,11 @@ export default function TaskModal({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  // 開いた時点で前の画面のトーストを消す(モーダルの中身の上に残って読む邪魔になる)
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(TOAST_CLEAR_EVENT));
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

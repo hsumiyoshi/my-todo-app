@@ -25,6 +25,7 @@ import {
   listUnreviewed,
   AUTO_REVIEWER,
   staleTasks,
+  STALE_BUNDLE,
   STALE_KIND_LABELS,
   todayStr,
   updateTask,
@@ -104,7 +105,7 @@ const handler = createMcpHandler(
       "list_tasks",
       {
         description:
-          "タスクを一覧・検索する。view: horizon(人間のホーム画面と同じ母集合=未完了すべて。期限軸で見るならこれ) / today(予定日・締切が今日以前。Inboxは除く) / inbox(未整理) / due(期限順) / timeline(指定日のタイムブロック+候補)",
+          "タスクを一覧・検索する。view: horizon(人間のホーム画面と同じ母集合=未完了すべて。やる日・締切の軸で見るならこれ) / today(予定日・締切が今日以前。Inboxは除く) / inbox(未整理) / due(締切順) / timeline(指定日のタイムブロック+候補)",
         inputSchema: {
           view: z.enum(["today", "inbox", "due", "timeline", "horizon"]).optional(),
           date: z.string().optional().describe("view=timeline の対象日 YYYY-MM-DD"),
@@ -292,7 +293,10 @@ const handler = createMcpHandler(
       },
       async ({ task_id, question, options }) => {
         try {
-          return ok({ question: askQuestion(task_id, question, options, currentActor()) });
+          return ok({
+            question: askQuestion(task_id, question, options, currentActor()),
+            note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
+          });
         } catch (err) {
           return fail(err);
         }
@@ -359,15 +363,30 @@ const handler = createMcpHandler(
               Date.now() - new Date(t.claimedAt).getTime() < 24 * 3600_000
             )
         );
-        const stale = staleTasks()
-          .filter((s) => forMe(s.task, me))
+        // 停滞はAIに関係する束(AIが止まっている)だけを渡す。人間側の停滞は件数だけ
+        const allStale = staleTasks();
+        const stale = allStale
+          .filter((s) => STALE_BUNDLE[s.kind] === "ai" && forMe(s.task, me))
           .map((s) => ({
             kind: s.kind,
-            label:
-              s.kind === "claim_expired"
-                ? `${STALE_KIND_LABELS[s.kind]}(引き継ぎ可: claim_task で占有し直して続きから進めてよい)`
-                : STALE_KIND_LABELS[s.kind],
+            label: STALE_KIND_LABELS[s.kind],
             task: { id: s.task.id, seq: s.task.seq, title: s.task.title, status: s.task.status },
+          }));
+        const humanStaleCount = allStale.filter((s) => STALE_BUNDLE[s.kind] !== "ai").length;
+        // 委任一覧は要約にし、優先度 → 古い順に並べる(上から取れば古い委任が後回しにならない)
+        const delegatedSummary = [...delegated]
+          .sort(
+            (a, b) =>
+              (a.priority ?? 9) - (b.priority ?? 9) || a.createdAt.localeCompare(b.createdAt)
+          )
+          .map((t) => ({
+            id: t.id,
+            seq: t.seq,
+            title: t.title,
+            priority: t.priority,
+            dueDate: t.dueDate,
+            hasAcceptance: !!t.acceptance,
+            assigneeId: t.assigneeId,
           }));
         // 自分が着手したまま(doing)のタスク。前回の続きを最初に拾えるようにする
         const inProgress = listTasks({ assigneeType: "ai", statuses: ["doing"] })
@@ -396,7 +415,7 @@ const handler = createMcpHandler(
             commentAt: n.commentAt,
           }));
         return ok({
-          delegatedTodo: delegated,
+          delegatedTodo: delegatedSummary,
           rejected,
           needsResponse,
           inProgress,
@@ -408,8 +427,9 @@ const handler = createMcpHandler(
             humanCreated: unreviewedTasks.filter((t) => !t.createdBy.startsWith("ai:")).length,
           },
           stale,
+          humanStaleCount,
           guide:
-            "優先順: 0) inProgress(自分が着手中の続き) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) answered(質問への回答を読んで再開) 3) needsResponse(人間のコメントにadd_commentで返信) 4) delegatedTodo から1件選び claim_task → get_briefing → 着手(update_taskでdoing) 5) 迷ったら ask_human 6) 完了は complete_task(report必須。未回答の質問があると完了できない)",
+            "優先順: 0) inProgress(自分が着手中の続き) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) answered(質問への回答を読み、update_taskでdoingにして再開) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有が24時間更新されないと Todo に戻って共有プールに入る",
         });
       }
     );

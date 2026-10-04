@@ -99,9 +99,9 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     const dueToday = tasksDueOn("=", today).filter((t) => !aiStaleIds.has(t.id));
     const dueTomorrow = tasksDueOn("=", tomorrow).filter((t) => !aiStaleIds.has(t.id));
     const lines: string[] = [];
-    if (overdue.length) lines.push(`⚠ 期限超過 ${overdue.length}件: ${titles(overdue)}`);
-    if (dueToday.length) lines.push(`今日期限 ${dueToday.length}件: ${titles(dueToday)}`);
-    if (dueTomorrow.length) lines.push(`明日期限 ${dueTomorrow.length}件: ${titles(dueTomorrow)}`);
+    if (overdue.length) lines.push(`⚠ 締切超過 ${overdue.length}件: ${titles(overdue)}`);
+    if (dueToday.length) lines.push(`今日締切 ${dueToday.length}件: ${titles(dueToday)}`);
+    if (dueTomorrow.length) lines.push(`明日締切 ${dueTomorrow.length}件: ${titles(dueTomorrow)}`);
     if (surfaced.length) lines.push(`⏫ 予定日到来でTodoへ ${surfaced.length}件: ${titles(surfaced)}`);
 
     // 人間の判断・検収がボトルネックにならないよう、待たせている物を毎朝突きつける

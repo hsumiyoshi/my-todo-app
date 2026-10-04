@@ -4,15 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { ASSIGNEE_KEY } from "./Sidebar";
-import CopyButton, { copyText } from "./CopyButton";
-import PriorityChip from "./PriorityChip";
-import StatusPicker from "./StatusPicker";
+import { copyText } from "./CopyButton";
+import { DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
 import TaskDetail from "./TaskDetail";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { fmtShort, todayLocal } from "./dates";
-import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT } from "./taskActions";
+import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
 import { STATUS_ORDER, type ApiTask } from "./types";
 
 interface Props {
@@ -34,6 +33,7 @@ function assigneeFilter(): string {
 
 export default function TaskList({ status, query, tag }: Props) {
   const router = useRouter();
+  const compact = useCompactRow();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [modalTask, setModalTask] = useState<ApiTask | null>(null);
@@ -213,30 +213,18 @@ export default function TaskList({ status, query, tag }: Props) {
               }
             }}
           >
-            <StatusPicker
-              status={task.status}
-              onChange={(next) => (next === "done" ? completeWithUndo(task) : patchTask(task.id, { status: next }))}
-              onQuickDone={() => completeWithUndo(task)}
-              sheetTitle={`#${task.seq} ${task.title}`}
-              onReschedule={(date) => patchTask(task.id, { scheduledDate: date })}
+            <RowLead
+              task={task}
+              compact={compact}
+              onReschedule={(date) => void rescheduleTask(task, date)}
             />
-            <CopyButton
-              text={`#${task.seq} ${task.title}`}
-              title="ID+タスク名をコピー"
-            />
-            <PriorityChip
-              priority={task.priority}
-              onChange={(next) => patchTask(task.id, { priority: next })}
-            />
-            {task.seq !== null && <span className="task-id">#{task.seq}</span>}
             <span className="row-title">
               {task.title}
-              {task.parentTitle && (
-                <span className="parent-ref"> ↳ #{task.parentSeq} {task.parentTitle}</span>
-              )}
+              <ParentRef task={task} />
               <WaitingLine task={task} />
             </span>
             <span className="row-meta">
+              <RowPrio task={task} compact={compact} />
               {task.subtaskTotal !== undefined && task.subtaskTotal > 0 && (
                 <span className="chip chip-progress">
                   {task.subtaskDone}/{task.subtaskTotal}
@@ -256,23 +244,8 @@ export default function TaskList({ status, query, tag }: Props) {
                   #{tag}
                 </span>
               ))}
-              {task.scheduledDate && (
-                <span className="meta-date" title="予定日(やる日)">予定 {fmtShort(task.scheduledDate)}</span>
-              )}
-              {task.dueDate && (
-                <span
-                  className={`meta-date ${overdue ? "overdue" : ""}`}
-                  title={overdue ? "締切超過" : "締切(外部との約束)"}
-                >
-                  {overdue && (
-                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ verticalAlign: "-1.5px", marginRight: 3 }}>
-                      <circle cx="8" cy="8" r="6" />
-                      <path d="M8 5v3.5l2 1.5" />
-                    </svg>
-                  )}
-                  締切 {fmtShort(task.dueDate)}
-                </span>
-              )}
+              {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
+              {task.dueDate && <DueChip date={task.dueDate} today={today} />}
             </span>
           </div>
           {expanded && (

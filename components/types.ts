@@ -95,6 +95,38 @@ export const PRIORITY_COLORS: Record<number, string> = {
   3: "#9a9ea6",
 };
 
+/** 履歴の「更新」に出す項目名。英語のキー名のまま見せない */
+export const FIELD_LABELS: Record<string, string> = {
+  title: "タイトル",
+  description: "説明",
+  dueDate: "締切",
+  scheduledDate: "予定",
+  timeBlockStart: "時間枠",
+  timeBlockEnd: "時間枠",
+  estimateMin: "見積",
+  actualMin: "実績",
+  project: "プロジェクト",
+  tags: "タグ",
+  priority: "優先度",
+  parentId: "親タスク",
+  acceptance: "受け入れ条件",
+  links: "リンク",
+  assigneeType: "担当",
+  assigneeId: "担当AI",
+  waitingFor: "待ち相手",
+  sortOrder: "並び順",
+  recur: "繰り返し",
+};
+
+/** 「更新」の履歴を「締切・予定」のような日本語の項目名の列にする */
+export function describeUpdate(detail: Record<string, unknown>): string {
+  const names = Object.keys(detail)
+    .filter((k) => k !== "reason" && k !== "from")
+    .map((k) => FIELD_LABELS[k] ?? k);
+  const text = [...new Set(names)].join("・");
+  return detail.reason === "auto_release" ? `${text}(共有プールへ戻した)` : text;
+}
+
 /** actor文字列("human" / "ai:<id>" / "system")を表示用のバッジ種別とラベルに変換 */
 export function actorInfo(actor: string): {
   kind: "human" | "ai" | "system" | "unknown";
@@ -104,7 +136,8 @@ export function actorInfo(actor: string): {
   if (actor === "system") return { kind: "system", label: "自動" };
   // actor属性が欠落した書き込みは異常として目立たせる(AI共生の記録が信用できなくなるため)
   if (actor === "ai:unknown") return { kind: "unknown", label: "⚠ ID未設定" };
-  if (actor.startsWith("ai:")) return { kind: "ai", label: actor.slice(3) || "AI" };
+  // セッション名は「claude-code:」などのクライアント名を外して短く見せる(フル名は title で出す)
+  if (actor.startsWith("ai:")) return { kind: "ai", label: actor.slice(3).replace(/^[\w-]+:/, "") || "AI" };
   return { kind: "system", label: actor };
 }
 

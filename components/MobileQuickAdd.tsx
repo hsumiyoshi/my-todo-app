@@ -184,16 +184,19 @@ export default function MobileQuickAdd() {
                 </button>
               ))}
             </div>
-            {/(^|\s)@ai(\s|$)/.test(value) && !/\sac[::]/.test(value) && (
-              <p className="mqa-help">ac: で受け入れ条件を書くと、検収で判断しやすくなります(任意)</p>
-            )}
+
             {error && (
               <p className="mqa-error" role="alert">
                 {error}
               </p>
             )}
             <div className="mqa-foot">
-              <span className="mqa-help">ac: 以降は受け入れ条件(最後に書く)</span>
+              {/* 案内は1つだけ。@ai の時は受け入れ条件を勧め、それ以外は記法だけを示す */}
+              <span className="mqa-help">
+                {/(^|\s)@ai(\s|$)/.test(value) && !/\sac[::]/.test(value)
+                  ? "ac: で受け入れ条件を書くと検収しやすい(任意)"
+                  : "ac: 以降は受け入れ条件(最後に書く)"}
+              </span>
               <button type="submit" className="btn primary" disabled={saving || !value.trim()}>
                 {saving ? "追加中…" : "追加"}
               </button>

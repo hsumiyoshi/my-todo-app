@@ -9,6 +9,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
 import { dueFollows } from "./taskActions";
+import { DueChip, SchedChip } from "./RowParts";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 import { useKeyboardInset } from "./useKeyboardInset";
 
@@ -74,18 +75,19 @@ const OVERDUE_ACTIONS: CardAction[] = [
     }),
     comment: (t) => (t.dueDate && t.dueDate < todayLocal() ? "📅 週次レビューで締切を外してBacklogへ移した" : ""),
   },
-  { key: "4", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
+  { key: "4", label: "Archiveへ", tone: "danger", patch: () => ({ status: "archived" }) },
 ];
 
 const WAITING_ACTIONS: CardAction[] = [
-  { key: "1", label: "このまま待つ", patch: () => null },
+  // 「このまま」も判断の記録を残す。残さないと停滞レーダーが翌週も同じ物を蒸し返す
+  { key: "1", label: "このまま待つ", patch: () => ({}), comment: () => "📝 週次レビューで「このまま待つ」と判断" },
   { key: "2", label: "催促した", tone: "primary", patch: () => ({}), comment: () => "📣 週次レビューで催促した" },
   { key: "3", label: "届いた→Todo", patch: () => ({ status: "todo", waitingFor: "" }) },
-  { key: "4", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
+  { key: "4", label: "Archiveへ", tone: "danger", patch: () => ({ status: "archived" }) },
 ];
 
 const BACKLOG_ACTIONS: CardAction[] = [
-  { key: "1", label: "このまま", patch: () => null },
+  { key: "1", label: "このまま", patch: () => ({}), comment: () => "📝 週次レビューで「このまま」と判断" },
   { key: "2", label: "今週やる", tone: "primary", patch: () => ({ status: "todo", scheduledDate: weekEnd() }) },
   {
     key: "3",
@@ -99,7 +101,7 @@ const BACKLOG_ACTIONS: CardAction[] = [
       return { status: "backlog", scheduledDate: beforeDue > tomorrow ? beforeDue : tomorrow };
     },
   },
-  { key: "4", label: "Archive", tone: "danger", patch: () => ({ status: "archived" }) },
+  { key: "4", label: "Archiveへ", tone: "danger", patch: () => ({ status: "archived" }) },
 ];
 
 /**
@@ -220,15 +222,8 @@ function CardQueue({
           </div>
         )}
         <div className="weekly-meta">
-          {current.scheduledDate && (
-            <span className={current.scheduledDate < today ? "weekly-late" : ""}>予定 {fmtLong(current.scheduledDate)}</span>
-          )}
-          {current.dueDate && (
-            <span className={current.dueDate < today ? "weekly-late" : ""}>
-              締切 {fmtLong(current.dueDate)}
-              {current.dueDate < today && "(超過)"}
-            </span>
-          )}
+          {current.scheduledDate && <SchedChip date={current.scheduledDate} today={today} long />}
+          {current.dueDate && <DueChip date={current.dueDate} today={today} long />}
           {current.tags.map((t) => (
             <span key={t} className="chip">
               #{t}

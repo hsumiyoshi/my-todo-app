@@ -5,12 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
-import PriorityChip from "./PriorityChip";
-import StatusPicker from "./StatusPicker";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
-import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
+import { ClaimChip, OPEN_QUESTION_EVENT, RecurChip, WaitingLine } from "./TurnInfo";
+import { DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
 import {
   applyQueued,
   completeWithUndo,
@@ -75,6 +74,8 @@ export default function HorizonView() {
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(new Set(DEFAULT_COLLAPSED));
   const [anytimeAll, setAnytimeAll] = useState(false);
   const [radarOpen, setRadarOpen] = useState(false);
+  const compact = useCompactRow();
+  const [pending, setPending] = useState({ questions: 0, review: 0 });
   useEffect(() => {
     try {
       const saved = localStorage.getItem(COLLAPSE_KEY);
@@ -108,9 +109,10 @@ export default function HorizonView() {
       } catch {
         // ストレージ不可なら全部
       }
-      const [tRes, rRes] = await Promise.all([
+      const [tRes, rRes, cRes] = await Promise.all([
         fetchTasksCached(`/api/tasks?${params}`),
         fetch("/api/radar").catch(() => null),
+        fetch("/api/counts").catch(() => null),
       ]);
       if (tRes.status === 401) {
         router.push("/login");
@@ -123,6 +125,10 @@ export default function HorizonView() {
         setOfflineEmpty(true);
       }
       if (rRes?.ok) setStale((await rRes.json()).stale);
+      if (cRes?.ok) {
+        const c = await cRes.json();
+        setPending({ questions: c.questions ?? 0, review: c.review ?? 0 });
+      }
     } catch {
       // ポーリングで回復する
     }
@@ -200,15 +206,18 @@ export default function HorizonView() {
     const dest = key ? `${GROUP_LABELS[key]}${collapsed.has(key) ? "(畳んでいます)" : ""}` : undefined;
     void rescheduleTask(task, date, dest);
   };
+  // AI担当は各グループの末尾へ寄せる(人間がその場で動かせる行を上に。AIの分は検収と質問で関わる)
+  const aiLast = (a: ApiTask, b: ApiTask) => Number(a.assigneeType === "ai") - Number(b.assigneeType === "ai");
   for (const key of GROUP_ORDER) {
     groups[key].sort(
       (a, b) =>
+        aiLast(a, b) ||
         (doDate(a) ?? "9999").localeCompare(doDate(b) ?? "9999") ||
         (a.priority ?? 9) - (b.priority ?? 9)
     );
   }
   // 「いつでも」は古い順。放置された物ほど上に来て、沈まないようにする
-  groups.anytime.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  groups.anytime.sort((a, b) => aiLast(a, b) || a.createdAt.localeCompare(b.createdAt));
   // 浮上待ち = Backlogで予定日が未来(締切だけのBacklogは浮上しないので浮上待ちと呼ばない)
   const isSnoozed = (t: ApiTask) => t.status === "backlog" && !!t.scheduledDate && t.scheduledDate > today;
 
@@ -222,13 +231,29 @@ export default function HorizonView() {
       </div>
       <QuickAdd />
 
-      {inboxCount > 0 && (
-        <Link href="/process" className="inbox-banner">
-          <span>
-            Inbox に未整理が <b>{inboxCount}件</b>
-          </span>
-          <span className="inbox-banner-cta">整理する →</span>
-        </Link>
+      {/* 自分が判断すべきこと(質問・検収・未整理)を先頭の1行にまとめる。0件の項目は出さない */}
+      {pending.questions + pending.review + inboxCount > 0 && (
+        <div className="attention-strip">
+          <span className="attention-strip-label">要対応</span>
+          {pending.questions > 0 && (
+            <button
+              className="attention-strip-item"
+              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_QUESTION_EVENT, { detail: {} }))}
+            >
+              質問 <b>{pending.questions}</b>
+            </button>
+          )}
+          {pending.review > 0 && (
+            <Link href="/review" className="attention-strip-item">
+              検収 <b>{pending.review}</b>
+            </Link>
+          )}
+          {inboxCount > 0 && (
+            <Link href="/process" className="attention-strip-item">
+              Inbox <b>{inboxCount}</b>
+            </Link>
+          )}
+        </div>
       )}
 
       {stale.length > 0 && (
@@ -287,31 +312,17 @@ export default function HorizonView() {
                     <div
                       className={`row ${task.dueDate && task.dueDate < today ? "overdue-row" : ""} ${
                         isSnoozed(task) ? "snoozed-row" : ""
-                      }`}
+                      } ${task.assigneeType === "ai" ? "ai-row" : ""}`}
                       onClick={() => setModalTask(task)}
                     >
-                      <StatusPicker
-                        status={task.status}
-                        onChange={(next) => (next === "done" ? completeWithUndo(task) : patchTask(task.id, { status: next }))}
-                        onQuickDone={() => completeWithUndo(task)}
-                        sheetTitle={`#${task.seq} ${task.title}`}
-                        onReschedule={(date) => resched(task, date)}
-                      />
-                      <PriorityChip
-                        priority={task.priority}
-                        onChange={(next) => patchTask(task.id, { priority: next })}
-                      />
-                      {task.seq !== null && <span className="task-id">#{task.seq}</span>}
+                      <RowLead task={task} compact={compact} onReschedule={(date) => resched(task, date)} />
                       <span className="row-title">
                         {task.title}
-                        {task.parentSeq != null && (
-                          <span className="parent-ref" title={task.parentTitle ?? undefined}>
-                            {" "}↳ #{task.parentSeq}
-                          </span>
-                        )}
+                        <ParentRef task={task} />
                         <WaitingLine task={task} />
                       </span>
                       <span className="row-meta">
+                        <RowPrio task={task} compact={compact} />
                         {isSnoozed(task) && (
                           <span className="chip chip-snoozed" title="Backlogで寝かせ中。予定日にTodoへ自動で浮上する">
                             浮上待ち
@@ -330,22 +341,8 @@ export default function HorizonView() {
                             #{tag}
                           </span>
                         ))}
-                        {task.scheduledDate && (
-                          <span
-                            className={`meta-date ${task.scheduledDate < today ? "carried" : ""}`}
-                            title={task.scheduledDate < today ? "予定日を過ぎて持ち越し中" : "予定日(やる日)"}
-                          >
-                            予定 {fmtShort(task.scheduledDate)}
-                          </span>
-                        )}
-                        {task.dueDate && (
-                          <span
-                            className={`meta-date due-badge ${task.dueDate < today ? "overdue" : ""}`}
-                            title="締切(外部との約束)"
-                          >
-                            締切 {fmtShort(task.dueDate)}
-                          </span>
-                        )}
+                        {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
+                        {task.dueDate && <DueChip date={task.dueDate} today={today} />}
                         {/* 動かすのは予定日(やる日)。締切は過ぎている時だけやる日に揃える(締切超過に残り続けないように) */}
                         <span className="resched" onClick={(e) => e.stopPropagation()}>
                           <button title="予定日を今日に" onClick={() => resched(task, today)}>今日</button>

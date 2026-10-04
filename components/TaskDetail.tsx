@@ -7,7 +7,8 @@ import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
-import { actorInfo, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { actorInfo, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { todayLocal } from "./dates";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -32,7 +33,7 @@ function describeActivity(item: ApiActivity): string {
       STATUS_LABELS[String(detail.to)] ?? detail.to
     }`;
   }
-  if (item.action === "update") return Object.keys(detail).join(", ");
+  if (item.action === "update") return describeUpdate(detail);
   if (item.action === "review") {
     if (detail.result === "approve") return "承認";
     if (detail.result === "reject")
@@ -523,7 +524,10 @@ export default function TaskDetail({
             );
           })()}
         </span>
-        <label className="meta-chip" title="締切(外部との約束)">
+        <label
+          className={`meta-chip ${form.dueDate && form.dueDate < todayLocal() ? "due-overdue" : ""}`}
+          title={form.dueDate && form.dueDate < todayLocal() ? "締切超過" : "締切(外部との約束)"}
+        >
           締切
           <input type="date" value={form.dueDate} onChange={set("dueDate")} />
         </label>
@@ -538,7 +542,7 @@ export default function TaskDetail({
         </label>
         <label className="meta-chip" title="担当">
           <select value={form.assigneeType} onChange={set("assigneeType")}>
-            <option value="human">担当: 人間</option>
+            <option value="human">担当: 自分</option>
             <option value="ai">担当: AI</option>
           </select>
         </label>

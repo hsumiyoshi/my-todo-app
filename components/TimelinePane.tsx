@@ -6,6 +6,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
+import { fmtLong } from "./dates";
 
 const DAY_START_HOUR = 0;
 const DAY_END_HOUR = 24;
@@ -287,7 +288,7 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
             <button className="btn small" onClick={() => setDate(shiftDate(date, 1))}>
               ▶
             </button>
-            <span className="date-label">{date}</span>
+            <span className="date-label">{fmtLong(date)}</span>
           </div>
         </div>
 
@@ -434,9 +435,8 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                   </span>
                 )}
                 {task.seq !== null && <span className="task-id">#{task.seq}</span>}
-                <span className={`chip ${task.assigneeType === "ai" ? "chip-ai" : "chip-me"}`}>
-                  {task.assigneeType === "ai" ? "AI" : "自分"}
-                </span>
+                {/* 自分の分が大半なので、AI担当の時だけ印を付ける */}
+                {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               </div>
               <div className="tray-card-title">{task.title}</div>
               {task.estimateMin && <div className="chip-meta">{task.estimateMin}分</div>}

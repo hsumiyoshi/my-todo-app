@@ -11,6 +11,8 @@ import type { ApiTask } from "./types";
  */
 
 export const TOAST_EVENT = "todo:toast";
+/** 出ているトーストを消す(モーダルを開いた時など) */
+export const TOAST_CLEAR_EVENT = "todo:toast-clear";
 /** どの画面からでもタスクをモーダルで開く(detail: { id })。PWAで別ページに飛んで戻れなくなるのを防ぐ */
 export const OPEN_TASK_EVENT = "todo:open-task";
 
@@ -24,6 +26,9 @@ export function quickDoneBlocked(): boolean {
   return Date.now() - lastQuickDoneAt < 450;
 }
 export const QUEUE_EVENT = "todo:queue";
+
+/** 取り消し付きトーストを出しておく時間(ToastHost と共有) */
+export const UNDO_TOAST_MS = 6000;
 
 const QUEUE_KEY = "todo:queue";
 const CACHE_PREFIX = "todo:cache:";
@@ -244,12 +249,28 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
   const follows = dueFollows(task, date);
   const result = await patchTask(task.id, { scheduledDate: date, ...follows });
   if (!result.ok && !result.queued) return;
+  // 締切を動かした記録(📅)は、取り消しの猶予(トーストが消えるまで)を過ぎてから残す。
+  // 先に残すと、取り消した後も「締切を変更」が履歴に残って実際の締切と食い違う
+  let cancelNote = () => {};
   if (follows.dueDate && result.ok) {
-    void fetch(`/api/tasks/${task.id}/comments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: `📅 予定を動かしたため締切を ${follows.dueDate.slice(5).replace("-", "/")} に変更` }),
-    }).catch(() => {});
+    const text = `📅 予定を動かしたため締切を ${follows.dueDate.slice(5).replace("-", "/")} に変更`;
+    const post = () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", post);
+      void fetch(`/api/tasks/${task.id}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    const timer = setTimeout(post, UNDO_TOAST_MS + 500);
+    // 猶予中に画面を閉じても記録は残す
+    window.addEventListener("pagehide", post);
+    cancelNote = () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", post);
+    };
   }
   const name = task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title;
   showToast({
@@ -260,6 +281,7 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
     action: {
       label: "取り消す",
       run: () => {
+        cancelNote();
         if (!result.ok && dequeue(task.id, { scheduledDate: date, ...follows })) {
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
           return;

@@ -5,7 +5,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
-import { actorInfo, STATUS_LABELS } from "./types";
+import { actorInfo, describeUpdate, STATUS_LABELS } from "./types";
 
 interface FeedItem {
   id: number;
@@ -39,7 +39,7 @@ function describe(item: FeedItem): string {
         STATUS_LABELS[String(detail.to)] ?? detail.to
       }`;
     }
-    if (item.action === "update") return Object.keys(detail).join(", ");
+    if (item.action === "update") return describeUpdate(detail);
     if (item.action === "review") {
       if (detail.result === "approve") return "承認";
       if (detail.result === "reject")
@@ -174,7 +174,7 @@ export default function ActivityBell({ embedded = false, visible = false, onClos
                 <span className="bell-dot" />
                 <span className="bell-body">
                   <span className="bell-line1">
-                    <span className={`actor-badge ${actorInfo(item.actor).kind}`}>
+                    <span className={`actor-badge ${actorInfo(item.actor).kind}`} title={item.actor}>
                       {actorInfo(item.actor).label}
                     </span>{" "}
                     {ACTION_LABELS[item.action] ?? item.action}

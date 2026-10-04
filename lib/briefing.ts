@@ -20,7 +20,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
 
   let md = `# 作業指示書 #${task.seq}: ${task.title}\n\n`;
   md += line("ステータス", STATUS_LABEL_JA[task.status] ?? task.status);
-  md += line("期限", task.dueDate);
+  md += line("締切", task.dueDate);
   md += line("優先度", task.priority !== null ? `P${task.priority}` : null);
   md += line("プロジェクト", task.project);
   md += line("タグ", task.tags.length ? task.tags.map((t) => `#${t}`).join(" ") : null);
@@ -104,7 +104,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   }
 
   md += `\n## 進め方\n`;
-  md += `1. claim_task で着手を宣言し、update_task で status を doing に\n`;
+  md += `1. claim_task で着手を宣言し、update_task で status を doing に(doing にすると自動で作業占有される)\n`;
   md += `2. 判断に迷ったら ask_human で質問を発行(タスクは自動で判断待ちになる)\n`;
   md += `3. 完了したら complete_task に report(何をした・受け入れ条件を満たした根拠)を付ける。人間の検収待ちになる\n`;
   md += `   - 繰り返し・受け入れ条件ありのタスクは自動承認になる。ただし差し戻し後のやり直しは人間が検収する\n`;

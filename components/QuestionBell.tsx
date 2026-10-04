@@ -70,7 +70,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
     const onOpen = (e: Event) => {
-      pendingFocus.current = { taskId: (e as CustomEvent<{ taskId: string }>).detail.taskId };
+      pendingFocus.current = { taskId: (e as CustomEvent<{ taskId?: string }>).detail?.taskId };
       load();
     };
     window.addEventListener(OPEN_QUESTION_EVENT, onOpen);
@@ -80,8 +80,9 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   useEffect(() => {
     const target = pendingFocus.current;
     if (!target || questions.length === 0) return;
+    // 質問IDもタスクIDも無い呼び出し(ホームの「要対応: 質問」)は先頭の質問を開く
     const i = questions.findIndex((q) =>
-      target.questionId ? q.id === target.questionId : q.taskId === target.taskId
+      target.questionId ? q.id === target.questionId : target.taskId ? q.taskId === target.taskId : true
     );
     pendingFocus.current = null;
     if (i >= 0) {
@@ -234,7 +235,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 <span className="task-id">#{current.taskSeq}</span> {current.taskTitle}
               </button>
               <div className="question-meta">
-                <span className={`actor-badge ${actorInfo(current.askedBy).kind}`}>
+                <span className={`actor-badge ${actorInfo(current.askedBy).kind}`} title={current.askedBy}>
                   {actorInfo(current.askedBy).label}
                 </span>
                 からの質問

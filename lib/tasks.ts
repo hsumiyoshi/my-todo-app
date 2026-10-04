@@ -102,6 +102,38 @@ export function releaseStaleAssignments(): Task[] {
   const db = getDb();
   const released: Task[] = [];
   for (const item of staleTasks()) {
+    // 占有が切れたAIの作業中タスク(セッションが途中で落ちた)も、Todo に戻して共有プールへ入れる。
+    // 途中経過はコメントに残っている前提。残さないと誰も拾わない doing が溜まる
+    if (item.kind === "claim_expired" && item.task.assigneeType === "ai") {
+      const from = item.task.claimedBy;
+      db.update(tasks)
+        .set({
+          status: "todo",
+          claimedBy: null,
+          claimedAt: null,
+          assigneeId: null,
+          updatedBy: SYSTEM_ACTOR,
+          updatedAt: nowIso(),
+        })
+        .where(eq(tasks.id, item.task.id))
+        .run();
+      if (item.task.status !== "todo") {
+        logActivity(item.task.id, SYSTEM_ACTOR, "status_change", {
+          from: item.task.status,
+          to: "todo",
+          reason: "claim_expired",
+        });
+      }
+      logActivity(item.task.id, SYSTEM_ACTOR, "comment", {
+        text: `🔓 ${from ?? "AIセッション"} の作業占有が24時間更新されなかったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`,
+      });
+      const row = db.select().from(tasks).where(eq(tasks.id, item.task.id)).get();
+      if (row) {
+        released.push(toApi(row));
+        void dispatchAiTask(toApi(row), SYSTEM_ACTOR);
+      }
+      continue;
+    }
     if (item.kind !== "ai_unstarted" || !item.task.assigneeId) continue;
     const from = item.task.assigneeId;
     db.update(tasks)
@@ -705,6 +737,11 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     if (patch.status !== "doing") {
       changes["claimedBy"] = null;
       changes["claimedAt"] = null;
+    } else if (actor.startsWith("ai:") && !(existing.claimedBy === actor && claimActive(existing))) {
+      // AIが doing にしたら、その時点で作業占有する。claim_task を呼び忘れた doing は
+      // 自分の inProgress にも他セッションの一覧にも停滞にも出ず、誰にも見えなくなるため
+      changes["claimedBy"] = actor;
+      changes["claimedAt"] = nowIso();
     }
   }
   // 担当が人間に移った時点でも占有は意味を失うので解く
@@ -823,8 +860,10 @@ export function revertStatus(id: string, actor: Actor): Task | null {
       // 壊れたdetailは飛ばす
     }
   }
-  const target =
+  let target =
     previous && (TASK_STATUSES as readonly string[]).includes(previous) ? previous : "todo";
+  // 判断待ちは「未回答の質問がある」状態。質問が閉じていれば Todo に戻す(質問ゼロの判断待ちを作らない)
+  if (target === "waiting" && countOpenQuestions(id) === 0) target = "todo";
   return updateTask(id, { status: target }, actor);
 }
 
@@ -1128,8 +1167,8 @@ const STALE_SEVERITY: StaleItem["kind"][] = [
 export const AI_UNSTARTED_DUE_WINDOW_DAYS = 3;
 
 export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
-  ai_unstarted: "AI委任が未着手(期限なしで24h超、または期限3日以内)",
-  claim_expired: "セッションが着手したまま失効",
+  ai_unstarted: "AI委任が未着手(締切なしで24h超、または締切3日以内)",
+  claim_expired: "セッションが着手したまま失効(次の定期処理で Todo に戻る)",
   waiting_stale: "待ちのまま5日以上",
   backlog_stale: "Backlogで14日以上放置",
   ai_backlog: "AI担当だがBacklogのためAIから見えない",
@@ -1153,6 +1192,21 @@ export function staleTasks(): StaleItem[] {
     .from(tasks)
     .where(notInArray(tasks.status, ["done", "archived"]))
     .all();
+  // 最後に人かAIが触った時刻 = 更新日時と最新コメントの遅い方。
+  // 週次の「このまま」や催促はコメントだけを残すので、更新日時だけで測ると判断済みの物を毎週蒸し返す
+  const lastComment = new Map(
+    db
+      .select({ taskId: activityLog.taskId, at: sql<string>`max(${activityLog.createdAt})` })
+      .from(activityLog)
+      .where(and(eq(activityLog.action, "comment"), sql`${activityLog.actor} <> ${SYSTEM_ACTOR}`))
+      .groupBy(activityLog.taskId)
+      .all()
+      .map((r) => [r.taskId, r.at] as const)
+  );
+  const touched = (row: TaskRow) => {
+    const c = lastComment.get(row.id);
+    return c && c > row.updatedAt ? c : row.updatedAt;
+  };
   const items: StaleItem[] = [];
   const seen = new Set<string>();
   const push = (kind: StaleItem["kind"], row: TaskRow) => {
@@ -1187,11 +1241,11 @@ export function staleTasks(): StaleItem[] {
       !(row.dueDate && row.dueDate > dueSoon)
     ) {
       push("ai_unstarted", row);
-    } else if (["waiting", "waiting_ext"].includes(row.status) && row.updatedAt < d5) {
+    } else if (["waiting", "waiting_ext"].includes(row.status) && touched(row) < d5) {
       push("waiting_stale", row);
     } else if (
       row.status === "backlog" &&
-      row.updatedAt < d14 &&
+      touched(row) < d14 &&
       !row.scheduledDate &&
       !row.dueDate
     ) {
@@ -1204,7 +1258,7 @@ export function staleTasks(): StaleItem[] {
       row.assigneeType !== "ai" &&
       !row.scheduledDate &&
       !row.dueDate &&
-      row.updatedAt < d14
+      touched(row) < d14
     ) {
       push("todo_stale", row);
     }
@@ -1262,7 +1316,9 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
           tasks.id,
           rejectedIds.map(([id]) => id)
         ),
-        notInArray(tasks.status, ["done", "archived"])
+        // 人間が引き取った物(担当を人間へ・Backlogへ等)はAIのやり直し対象から外す
+        eq(tasks.assigneeType, "ai"),
+        inArray(tasks.status, ["todo", "doing"])
       )
     )
     .all();
@@ -1270,6 +1326,11 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
     const info = latest.get(row.id)!;
     return { task: toApi(row), reason: info.reason, rejectedAt: info.at };
   });
+}
+
+/** 定型の自動記録コメント(会話ではない) */
+export function isAutoNote(text: string): boolean {
+  return ["📅", "📣", "🔓", "📝"].some((m) => text.startsWith(m));
 }
 
 /** タスクごとの最新コメント(actor・本文・時刻) */
@@ -1284,11 +1345,11 @@ function latestCommentByTask(): Map<string, { actor: string; text: string; at: s
   for (const c of comments) {
     if (latestByTask.has(c.taskId)) continue;
     try {
-      latestByTask.set(c.taskId, {
-        actor: c.actor,
-        text: String(JSON.parse(c.detail ?? "{}").text ?? ""),
-        at: c.createdAt,
-      });
+      // 台帳の自動記録(system)と定型記録(📅 締切変更・📣 催促・🔓 共有プールへ・📝 週次の判断)は
+      // 会話ではないので「最新コメント」に数えない。数えると人間の指示や回答が埋もれる
+      const text = String(JSON.parse(c.detail ?? "{}").text ?? "");
+      if (c.actor === SYSTEM_ACTOR || isAutoNote(text)) continue;
+      latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt });
     } catch {
       // 壊れたコメントは無視
     }
@@ -1341,14 +1402,12 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
   const db = getDb();
   const latestByTask = latestCommentByTask();
   // 差し戻し(🔙)はrejected、質問回答(💬)は質問ループが専用経路なので二重掲載しない。
-  // 週次レビューの定型記録(📅 締切変更・📣 催促)はAIへの依頼ではない
+  // 定型記録(📅📣🔓📝)は latestCommentByTask の時点で除いてある
   const humanLatest = [...latestByTask.entries()].filter(
     ([, v]) =>
       v.actor === "human" &&
       !v.text.startsWith("🔙 差し戻し:") &&
-      !v.text.startsWith("💬 回答:") &&
-      !v.text.startsWith("📅") &&
-      !v.text.startsWith("📣")
+      !v.text.startsWith("💬 回答:")
   );
   if (humanLatest.length === 0) return [];
   const rows = db

@@ -597,11 +597,10 @@ a.link-text:hover {
   opacity: 1;
 }
 
-/* タッチ端末では常時表示すると全行に「P–」が並んでノイズになる。優先度は詳細で付ける。
-   幅は残し、優先度の有無でタイトルの書き出し位置がずれないようにする */
+/* タッチ端末では常時表示すると全行に「P–」が並んでノイズになる。優先度は詳細で付ける */
 @media (hover: none) {
   .prio-chip.prio-none {
-    visibility: hidden;
+    display: none;
   }
 }
 
@@ -1361,13 +1360,6 @@ a.link-text:hover {
   font-weight: 600;
 }
 
-.chip-me {
-  color: var(--me-text);
-  border-color: transparent;
-  background: var(--me-bg);
-  font-weight: 600;
-}
-
 .meta-date {
   font-size: 11px;
   color: var(--text-3);
@@ -2021,7 +2013,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   /* タスク行: 1行目にステータス+タイトル、2行目にメタ情報 */
   .row {
     display: grid;
-    grid-template-columns: auto auto auto auto 1fr;
+    /* ○ / #番号 / タイトル。優先度とコピーは行頭に置かない(RowParts の compact) */
+    grid-template-columns: auto auto 1fr;
     align-items: center;
     row-gap: 1px;
     column-gap: 8px;
@@ -2029,7 +2022,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     min-height: 46px;
   }
   .row-title {
-    grid-column: 5;
+    grid-column: 3;
   }
   .row .status-picker {
     margin-top: 1px;
@@ -2305,10 +2298,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 /* ===== リマインダー(⏰)と浮上待ちセクション ===== */
-
-.bell-badge.reminder {
-  background: var(--warning);
-}
 
 .bell-time.overdue {
   color: var(--danger);
@@ -3341,7 +3330,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .row-title {
-  flex: 1 1 auto;
+  /* 残り幅を基準にする(内容幅を基準にすると、長いタイトルで行が3段に割れる)。
+     メタが多すぎる時はタイトルを潰さずメタを2段目へ落とす */
+  flex: 1 1 0;
+  min-width: min(40%, 240px);
 }
 
 /* モバイル: コメント入力中はバーをキーボードの真上に固定し、裏の本文をスクロールできるようにする */
@@ -3655,27 +3647,6 @@ button.waiting-line.question:hover {
 
 /* ===== Inbox整理 ===== */
 
-.inbox-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: 13px;
-  color: var(--text);
-  text-decoration: none;
-}
-
-.inbox-banner-cta {
-  margin-left: auto;
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .process-start {
   text-decoration: none;
   font-size: 12px;
@@ -3846,10 +3817,6 @@ button.waiting-line.question:hover {
 .weekly-count {
   margin-left: auto;
   color: var(--text-3);
-}
-
-.weekly-late {
-  color: var(--danger);
 }
 
 .weekly-retro {
@@ -4289,4 +4256,157 @@ button.horizon-head {
     padding: 8px 4px;
     font-size: 13px;
   }
+}
+
+/* ===== v64: 5回目のレビュー対応 ===== */
+
+/* Inbox整理: 入力中は判断バーを1段に縮め、キーボードの上でも入力欄を隠さない */
+@media (max-width: 700px) {
+  .process-actions.compact {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .process-actions.compact .hide-while-editing {
+    display: none;
+  }
+  .process-actions.compact .btn {
+    flex: 1 1 0;
+    min-height: 40px;
+    padding: 6px 4px;
+    font-size: 13px;
+  }
+}
+
+/* タッチ端末ではキーボード番号を出さない(押せないキーの案内はノイズ) */
+@media (pointer: coarse) {
+  .keycap {
+    display: none;
+  }
+}
+
+/* ホーム先頭の「要対応」: 自分が判断すべきこと(質問・検収・未整理)を1行に */
+.attention-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.attention-strip-label {
+  font-weight: 600;
+  color: var(--text);
+  margin-right: 2px;
+}
+
+.attention-strip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.attention-strip-item b {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse) {
+  .attention-strip-item {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+}
+
+/* ホームのAI担当行: 人間がその場で動かす行より一段控えめに(末尾に寄せた上で文字を薄く) */
+.row.ai-row .row-title {
+  color: var(--text-2);
+}
+
+/* メニューシート: 画面とステータスを2列に並べ、開いた瞬間に全部見えるようにする */
+.sheet-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 6px;
+}
+
+.sheet-grid .sheet-item {
+  padding: 11px 10px;
+  min-height: 44px;
+  font-size: 14px;
+  gap: 10px;
+}
+
+.sheet-heading {
+  margin: 8px 12px 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+/* 要対応ベル: タブと中身を1つの箱(.attention-pop)で配置する */
+.attention-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 91;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+}
+
+.attention-pop .attention-tabs,
+.attention-pop .bell-panel.embedded {
+  position: static;
+  width: auto;
+  max-width: none;
+}
+
+@media (max-width: 700px) {
+  /* 画面下に出す。選択肢と「次の質問へ」が親指の届く位置に来る */
+  .attention-pop {
+    position: fixed;
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+  }
+  .attention-pop .bell-panel.embedded {
+    max-height: calc(75vh - 37px);
+    overflow-y: auto;
+  }
+}
+
+/* タスク詳細: 締切超過は赤(ホーム・一覧の締切チップと同じ意味の色) */
+.meta-chip.due-overdue,
+.meta-chip.due-overdue input[type="date"] {
+  color: var(--danger);
+}
+
+.meta-chip.due-overdue {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+/* 検収カード: やり直しの時は前回の差し戻し理由を報告の上に1行で添える */
+.review-last-reject {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--danger);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  font-size: 12px;
+  color: var(--text-2);
 }

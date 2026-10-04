@@ -5,21 +5,30 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { showToast } from "./taskActions";
+import { patchTask, showToast } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { useKeyboardInset } from "./useKeyboardInset";
+import { DueChip, SchedChip } from "./RowParts";
 
 type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive";
 
-const ACTIONS: { key: string; action: Action; label: string; primary?: boolean; danger?: boolean }[] = [
-  { key: "1", action: "today", label: "今日やる", primary: true },
-  { key: "2", action: "todo", label: "いつでも" },
-  { key: "3", action: "backlog", label: "Backlog" },
-  { key: "4", action: "ai", label: "AIへ" },
-  { key: "5", action: "waiting", label: "他者待ち" },
+const ACTIONS: {
+  key: string;
+  action: Action;
+  label: string;
+  primary?: boolean;
+  danger?: boolean;
+  /** 入力中(キーボード表示中)も1段のバーに残す */
+  whileEditing?: boolean;
+}[] = [
+  { key: "1", action: "today", label: "今日やる", primary: true, whileEditing: true },
+  { key: "2", action: "todo", label: "いつでも", whileEditing: true },
+  { key: "3", action: "backlog", label: "Backlogへ" },
+  { key: "4", action: "ai", label: "AIへ", whileEditing: true },
+  { key: "5", action: "waiting", label: "他者待ち", whileEditing: true },
   { key: "6", action: "done", label: "済んだ" },
-  { key: "7", action: "archive", label: "Archive", danger: true },
+  { key: "7", action: "archive", label: "Archiveへ", danger: true },
 ];
 
 /**
@@ -29,9 +38,12 @@ const ACTIONS: { key: string; action: Action; label: string; primary?: boolean; 
 export default function InboxProcess() {
   const router = useRouter();
   useKeyboardInset();
+  // 未処理のタスク。振り分けた物は外す。「後で」の物は skipped に入れ、残りを裁き終えてから出し直す
   const [queue, setQueue] = useState<ApiTask[] | null>(null);
-  const [idx, setIdx] = useState(0);
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [done, setDone] = useState(0);
+  // 入力欄の編集中は判断バーを1段に縮める(キーボードの上に出ても入力欄を隠さない)
+  const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [acceptance, setAcceptance] = useState("");
   const [waitingFor, setWaitingFor] = useState("");
@@ -54,14 +66,14 @@ export default function InboxProcess() {
     // 入れた順(古い順)に裁く
     tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     setQueue(tasks);
-    setIdx(0);
+    setSkipped(new Set());
   }, [router]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const current = queue?.[idx] ?? null;
+  const current = queue?.find((t) => !skipped.has(t.id)) ?? null;
 
   useEffect(() => {
     setTitle(current?.title ?? "");
@@ -72,7 +84,7 @@ export default function InboxProcess() {
   const act = async (action: Action | "skip") => {
     if (!current || busy) return;
     if (action === "skip") {
-      setIdx((v) => v + 1);
+      setSkipped((prev) => new Set(prev).add(current.id));
       return;
     }
     const patch: Record<string, unknown> = {};
@@ -120,9 +132,26 @@ export default function InboxProcess() {
         showToast({ text: `#${current.seq} を振り分けられませんでした: ${err}`, tone: "error" });
         return;
       }
+      const handled = current;
       setDone((v) => v + 1);
-      setIdx((v) => v + 1);
+      setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      // 「済んだ」は一覧の1タップ完了と同じく取り消せるようにする(押し間違えで消えたままにしない)
+      if (action === "done") {
+        const name = handled.title.length > 18 ? `${handled.title.slice(0, 18)}…` : handled.title;
+        showToast({
+          id: "complete",
+          text: `「${name}」を完了にしました`,
+          action: {
+            label: "取り消す",
+            run: () => {
+              void patchTask(handled.id, { revert: true });
+              setDone((v) => Math.max(0, v - 1));
+              setQueue((q) => [handled, ...(q ?? [])]);
+            },
+          },
+        });
+      }
     } catch {
       showToast({ text: "オフラインのため振り分けできませんでした", tone: "error" });
     } finally {
@@ -154,11 +183,7 @@ export default function InboxProcess() {
       <div className="page-header">
         <h1 className="view-title">Inbox整理</h1>
         <div className="header-tools">
-          {queue && queue.length > 0 && current && (
-            <span className="weekly-progress">
-              {idx + 1} / {queue.length}
-            </span>
-          )}
+          {queue && current && <span className="weekly-progress">残り {queue.length}</span>}
           <AttentionBell />
         </div>
       </div>
@@ -166,8 +191,17 @@ export default function InboxProcess() {
         <div className="empty">読み込み中…</div>
       ) : !current ? (
         <div className="empty">
-          {queue.length === 0 ? "Inboxは空です 🎉" : `Inboxゼロ 🎉(${done}件を振り分けました)`}
-          <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center" }}>
+          {queue.length > 0
+            ? `${done}件を振り分けました。${queue.length}件を後回しにしています`
+            : done > 0
+              ? `Inboxゼロ 🎉(${done}件を振り分けました)`
+              : "Inboxは空です 🎉"}
+          <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+            {queue.length > 0 && (
+              <button className="btn primary" onClick={() => setSkipped(new Set())}>
+                後回しをもう一度見る
+              </button>
+            )}
             {returnTo && (
               <button className="btn primary" onClick={() => router.push(returnTo)}>
                 週次レビューに戻る
@@ -179,7 +213,20 @@ export default function InboxProcess() {
           </div>
         </div>
       ) : (
-        <div className="weekly-card process-card">
+        <div
+          className="weekly-card process-card"
+          onFocusCapture={(e) => {
+            if ((e.target as HTMLElement).matches("input, textarea")) setEditing(true);
+          }}
+          onBlurCapture={() => {
+            // バーの形を戻すのは押した操作が終わってから(タップ中にボタンが動くと押し損じる)。
+            // 別の入力欄へ移っただけなら縮めたままにする
+            setTimeout(() => {
+              const el = document.activeElement as HTMLElement | null;
+              if (!el?.matches?.(".process-card input, .process-card textarea")) setEditing(false);
+            }, 250);
+          }}
+        >
           <p className="process-hint">次の行動が分かる書き方に直してから振り分ける。2分で済むなら今やって「済んだ」</p>
           <div className="process-title-row">
             <span className="task-id">#{current.seq}</span>
@@ -196,8 +243,8 @@ export default function InboxProcess() {
             </div>
           )}
           <div className="weekly-meta">
-            {current.scheduledDate && <span>予定 {fmtLong(current.scheduledDate)}</span>}
-            {current.dueDate && <span>締切 {fmtLong(current.dueDate)}</span>}
+            {current.scheduledDate && <SchedChip date={current.scheduledDate} today={todayLocal()} long />}
+            {current.dueDate && <DueChip date={current.dueDate} today={todayLocal()} long />}
             {current.tags.map((t) => (
               <span key={t} className="chip">
                 #{t}
@@ -226,18 +273,20 @@ export default function InboxProcess() {
               />
             </label>
           </div>
-          <div className="weekly-actions process-actions">
+          <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>
             {ACTIONS.map((a) => (
               <button
                 key={a.action}
-                className={`btn ${a.primary ? "primary" : ""} ${a.danger ? "danger" : ""}`}
+                className={`btn ${a.primary ? "primary" : ""} ${a.danger ? "danger" : ""} ${
+                  a.whileEditing ? "" : "hide-while-editing"
+                }`}
                 disabled={busy}
                 onClick={() => act(a.action)}
               >
                 <span className="keycap">{a.key}</span> {a.label}
               </button>
             ))}
-            <button className="btn ghost" disabled={busy} onClick={() => act("skip")}>
+            <button className="btn ghost hide-while-editing" disabled={busy} onClick={() => act("skip")}>
               <span className="keycap">S</span> 後で
             </button>
           </div>

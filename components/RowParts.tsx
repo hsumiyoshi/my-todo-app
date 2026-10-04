@@ -1,0 +1,105 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import CopyButton from "./CopyButton";
+import PriorityChip from "./PriorityChip";
+import StatusPicker from "./StatusPicker";
+import { completeWithUndo, patchTask } from "./taskActions";
+import { fmtLong, fmtShort } from "./dates";
+import { PRIORITY_COLORS, type ApiTask } from "./types";
+
+/**
+ * 狭い画面・タッチ端末の行。行頭は ○ と #番号 だけにし、タイトルの書き出しを左に寄せる。
+ * 優先度は2段目(メタ)へ、コピーは詳細の見出しから行う
+ */
+export function useCompactRow(): boolean {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse), (max-width: 700px)");
+    const update = () => setCompact(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return compact;
+}
+
+/** 行の先頭(ホームと一覧で共通): ○ → [優先度 → コピー] → #番号 */
+export function RowLead({
+  task,
+  compact,
+  onReschedule,
+}: {
+  task: ApiTask;
+  compact: boolean;
+  onReschedule: (date: string) => void;
+}) {
+  return (
+    <>
+      <StatusPicker
+        status={task.status}
+        onChange={(next) => (next === "done" ? completeWithUndo(task) : patchTask(task.id, { status: next }))}
+        onQuickDone={() => completeWithUndo(task)}
+        sheetTitle={`#${task.seq} ${task.title}`}
+        onReschedule={onReschedule}
+      />
+      {!compact && (
+        <>
+          <PriorityChip priority={task.priority} onChange={(next) => patchTask(task.id, { priority: next })} />
+          <CopyButton text={`#${task.seq} ${task.title}`} title="ID+タスク名をコピー" />
+        </>
+      )}
+      {task.seq !== null && <span className="task-id">#{task.seq}</span>}
+    </>
+  );
+}
+
+/** 狭い画面では優先度を2段目の先頭に表示だけする(押し間違いで外れないように操作は詳細で) */
+export function RowPrio({ task, compact }: { task: ApiTask; compact: boolean }) {
+  if (!compact || task.priority === null || !(task.priority in PRIORITY_COLORS)) return null;
+  return (
+    <span className="prio-chip" style={{ color: PRIORITY_COLORS[task.priority], borderColor: "currentColor" }}>
+      P{task.priority}
+    </span>
+  );
+}
+
+/** サブタスクの親。行では番号だけを出し、タイトルはツールチップに回す(行を3段にしない) */
+export function ParentRef({ task }: { task: ApiTask }) {
+  if (task.parentSeq == null) return null;
+  return (
+    <span className="parent-ref" title={task.parentTitle ?? undefined}>
+      {" "}↳ #{task.parentSeq}
+    </span>
+  );
+}
+
+/**
+ * 予定日(やる日)。過ぎていれば「持ち越し」として橙。
+ * 全画面で同じ形・色・書式にする(赤は締切超過だけに使う)
+ */
+export function SchedChip({ date, today, long }: { date: string; today: string; long?: boolean }) {
+  const carried = date < today;
+  return (
+    <span
+      className={`meta-date ${carried ? "carried" : ""}`}
+      title={carried ? "予定日を過ぎて持ち越し中" : "予定日(やる日)"}
+    >
+      予定 {long ? fmtLong(date) : fmtShort(date)}
+    </span>
+  );
+}
+
+/** 締切(外部との約束)。過ぎていれば赤枠 */
+export function DueChip({ date, today, long }: { date: string; today: string; long?: boolean }) {
+  const overdue = date < today;
+  return (
+    <span
+      className={`meta-date due-badge ${overdue ? "overdue" : ""}`}
+      title={overdue ? "締切超過" : "締切(外部との約束)"}
+    >
+      締切 {long ? fmtLong(date) : fmtShort(date)}
+      {overdue && long && "(超過)"}
+    </span>
+  );
+}

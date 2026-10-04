@@ -90,7 +90,7 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
           const aiH = (d.ai / maxTotal) * plotH;
           const baseline = pad.top + plotH;
           const gap = d.human > 0 && d.ai > 0 ? 2 : 0;
-          // 下段: 人間(青)、上段: AI(橙)。上端のみ角丸
+          // 下段: 自分(青)、上段: AI(橙)。上端のみ角丸
           const humanY = baseline - humanH;
           const aiY = humanY - gap - aiH;
           const isFirstOfWeek = i % 7 === 0;
@@ -122,7 +122,7 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
                     // 横スクロール中でも指の位置に出す(ツールチップはスクロール内容の座標で置く)
                     x: e.clientX - host.left + wrap.scrollLeft + 12,
                     y: e.clientY - host.top - 10,
-                    lines: [d.date, `人間 ${d.human} / AI ${d.ai}`],
+                    lines: [d.date, `自分 ${d.human} / AI ${d.ai}`],
                   });
                 }}
                 onMouseLeave={() => setTip(null)}
@@ -141,7 +141,7 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
       <div className="viz-legend">
         <span>
           <i className="swatch s1" />
-          人間
+          自分
         </span>
         <span>
           <i className="swatch s2" />
@@ -154,7 +154,7 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
           <thead>
             <tr>
               <th>日付</th>
-              <th>人間</th>
+              <th>自分</th>
               <th>AI</th>
             </tr>
           </thead>
@@ -258,7 +258,7 @@ export default function StatsDashboard() {
           <div className="kpi-delta">
             30日: 承認{kpis.reviewApproved30d} / 差戻{kpis.reviewRejected30d}
             {kpis.reviewAvgHours30d !== null &&
-              ` / 平均待ち ${kpis.reviewAvgHours30d < 1 ? `${Math.round(kpis.reviewAvgHours30d * 60)}分` : `${kpis.reviewAvgHours30d.toFixed(1)}時間`}`}
+              ` / 検収の所要 平均${kpis.reviewAvgHours30d < 1 ? `${Math.round(kpis.reviewAvgHours30d * 60)}分` : `${kpis.reviewAvgHours30d.toFixed(1)}時間`}`}
           </div>
         </div>
         <div className="kpi-tile">

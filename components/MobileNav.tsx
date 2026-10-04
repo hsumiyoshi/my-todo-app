@@ -192,6 +192,8 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">検索(タスク・コメント)</span>
             </button>
+            {/* よく使う画面を先頭の2列に置き、シートを開いた瞬間に全部見えるようにする */}
+            <div className="sheet-grid">
             <Link
               href="/"
               className={`sheet-item ${isHorizon ? "active" : ""}`}
@@ -216,20 +218,6 @@ export default function MobileNav() {
               <span className="sheet-label">検収</span>
               {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
             </Link>
-            {STATUS_ORDER.map((status) => (
-              <Link
-                key={status}
-                href={`/${status}`}
-                className={`sheet-item ${current === status ? "active" : ""}`}
-                onClick={() => setOpen(false)}
-              >
-                <StatusIcon status={status} size={16} />
-                <span className="sheet-label">{STATUS_LABELS[status]}</span>
-                {counts[status] !== undefined && counts[status] > 0 && (
-                  <span className="nav-count">{counts[status]}</span>
-                )}
-              </Link>
-            ))}
             <Link
               href="/weekly"
               className={`sheet-item ${isWeekly ? "active" : ""}`}
@@ -251,6 +239,35 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">統計</span>
             </Link>
+            <Link
+              href="/timeline"
+              className={`sheet-item ${current === "timeline" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M8 4.5V8l2.5 1.5" />
+              </svg>
+              <span className="sheet-label">タイムライン</span>
+            </Link>
+            </div>
+            <div className="sheet-heading">ステータス</div>
+            <div className="sheet-grid">
+            {STATUS_ORDER.map((status) => (
+              <Link
+                key={status}
+                href={`/${status}`}
+                className={`sheet-item ${current === status ? "active" : ""}`}
+                onClick={() => setOpen(false)}
+              >
+                <StatusIcon status={status} size={16} />
+                <span className="sheet-label">{STATUS_LABELS[status]}</span>
+                {counts[status] !== undefined && counts[status] > 0 && (
+                  <span className="nav-count">{counts[status]}</span>
+                )}
+              </Link>
+            ))}
+            </div>
             <div className="sheet-push">
               <PushToggle className="sheet-item" />
             </div>

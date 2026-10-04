@@ -100,12 +100,15 @@ async function unknownClasses(page) {
 
 const browser = await chromium.launch({ executablePath: CHROMIUM });
 
-async function newContext(kind) {
-  const ctx = await browser.newContext(
-    kind === "mobile"
-      ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }
-      : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }
-  );
+const CONTEXTS = {
+  mobile: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 },
+  small: { viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 },
+  desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
+  laptop: { viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1 },
+};
+
+async function newContext(kind, extra = {}) {
+  const ctx = await browser.newContext({ ...CONTEXTS[kind], ...extra });
   const res = await ctx.request.post(`${BASE}/api/login`, { data: { password: PASSWORD } });
   if (!res.ok()) throw new Error(`login failed: ${res.status()}`);
   return ctx;
@@ -176,11 +179,19 @@ async function shot(page, name) {
   check("mobile home: グループ見出しが指で押せる高さ", head && head.height >= 40, `h=${head?.height}`);
   await shot(home, "home");
 
-  // ベル: 外側タップは閉じるだけで、下の行を開かない
+  // 行の先頭: ○ と #番号 だけにして、タイトルを左に寄せる(優先度・コピーで書き出しがずれない)
+  const lead = await home.locator(".horizon-group .row .row-title").evaluateAll((els) =>
+    els.map((e) => Math.round(e.getBoundingClientRect().left - e.closest(".row").getBoundingClientRect().left))
+  );
+  check("mobile home: タイトルの書き出しが行頭から100px以内で揃う", lead.length > 0 && Math.max(...lead) <= 100 && Math.max(...lead) - Math.min(...lead) <= 2, JSON.stringify([...new Set(lead)]));
+
+  // ベル: 画面下に出し、外側タップは閉じるだけで下の行を開かない
   await home.locator(".attention-bell .bell-btn").tap();
   await home.waitForTimeout(300);
   check("mobile bell: 開くと背景がある", (await home.locator(".bell-backdrop").count()) === 1);
-  await home.touchscreen.tap(200, 780);
+  const pop = await home.locator(".attention-pop").boundingBox();
+  check("mobile bell: 質問の箱が画面下に付く", pop && pop.y + pop.height >= 844 - 20, JSON.stringify(pop));
+  await home.touchscreen.tap(200, 70);
   await home.waitForTimeout(400);
   check(
     "mobile bell: 外側タップで閉じ、行のモーダルは開かない",
@@ -249,12 +260,89 @@ async function shot(page, name) {
   await shot(stats, "stats");
   await stats.close();
 
+  // 一覧(/todo)も行の先頭はホームと同じ
+  const todo = await open(ctx, "/todo", "mobile todo");
+  const lead2 = await todo.locator(".row .row-title").evaluateAll((els) =>
+    els.map((e) => Math.round(e.getBoundingClientRect().left - e.closest(".row").getBoundingClientRect().left))
+  );
+  check("mobile todo: タイトルの書き出しが行頭から100px以内", lead2.length > 0 && Math.max(...lead2) <= 100, JSON.stringify([...new Set(lead2)]));
+  await todo.close();
+
+  // メニューシート: 主要画面が開いた瞬間に全部見える
+  const nav = await open(ctx, "/", "mobile nav");
+  await nav.locator(".view-fab, .status-fab").first().tap();
+  await nav.waitForTimeout(400);
+  const statsItem = await nav.locator(".sheet .sheet-item", { hasText: "統計" }).boundingBox();
+  check("mobile nav: 「統計」がスクロールなしで見える", statsItem && statsItem.y + statsItem.height <= 844, JSON.stringify(statsItem));
+  await nav.close();
+
   // タイムライン: 6時から見せる
   const tl = await open(ctx, "/timeline", "mobile timeline");
   const top = await tl.locator(".timeline-scroll").evaluate((e) => e.scrollTop);
   check("mobile timeline: 朝6時付近から見える", top > 100, `scrollTop=${top}`);
   await tl.close();
 
+  await ctx.close();
+}
+
+// ---- 小さい画面(375x667): Inbox整理の入力中は判断バーが入力欄を隠さない ----
+{
+  const ctx = await newContext("small");
+  const proc = await open(ctx, "/process", "small process");
+  const ta = proc.locator(".process-fields textarea");
+  if (await ta.count()) {
+    await ta.tap();
+    await proc.waitForTimeout(400);
+    const bar = await proc.locator(".process-actions").boundingBox();
+    const field = await ta.boundingBox();
+    check("small process: 入力中は判断バーが1段になる", bar && bar.height <= 70, JSON.stringify(bar));
+    check("small process: 判断バーが入力欄に重ならない", bar && field && (bar.y >= field.y + field.height || bar.y + bar.height <= field.y), JSON.stringify({ bar, field }));
+  }
+  await ctx.close();
+}
+
+// ---- ダークモード: 未定義クラス・横スクロール・画素比較 ----
+{
+  const ctx = await newContext("mobile", { colorScheme: "dark" });
+  const home = await open(ctx, "/", "dark home");
+  await shot(home, "dark-home");
+  await ctx.close();
+}
+
+// ---- ノートPC幅(1024px): 長いタイトルで行が割れない ----
+{
+  const ctx = await newContext("laptop");
+  const home = await open(ctx, "/", "laptop home");
+  const tall = await home.locator(".horizon-group .row").evaluateAll((rows) =>
+    rows
+      .filter((r) => (r.querySelector(".row-title")?.textContent ?? "").length >= 40)
+      .map((r) => Math.round(r.getBoundingClientRect().height))
+  );
+  check("laptop home: 長いタイトルの行が2段以内(高さ64px以下)", tall.every((h) => h <= 64), JSON.stringify(tall));
+  await ctx.close();
+}
+
+// ---- 取り消しの整合: 予定変更を取り消したら締切変更の記録(📅)を残さない ----
+{
+  const ctx = await newContext("desktop");
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/`);
+  await page.waitForTimeout(800);
+  const row = page.locator(".horizon-group .row.overdue-row").first();
+  if (await row.count()) {
+    const id = await row.evaluate((el) => el.closest(".row-wrap")?.getAttribute("data-id") ?? null);
+    const seq = (await row.locator(".task-id").textContent())?.replace("#", "");
+    await row.hover();
+    await row.locator(".resched button", { hasText: "明日" }).click();
+    await page.waitForTimeout(500);
+    await page.locator(".app-toast .ghost-btn", { hasText: "取り消す" }).click();
+    await page.waitForTimeout(7500);
+    const list = await (await ctx.request.get(`${BASE}/api/tasks?q=${seq}`)).json();
+    const task = list.tasks?.[0];
+    const detail = task ? await (await ctx.request.get(`${BASE}/api/tasks/${task.id}`)).json() : null;
+    const notes = (detail?.activity ?? []).filter((a) => a.action === "comment" && String(a.detail).includes("予定を動かしたため"));
+    check("undo: 取り消した予定変更の📅記録が残らない", notes.length === 0, `id=${id ?? task?.id} notes=${notes.length}`);
+  }
   await ctx.close();
 }
 

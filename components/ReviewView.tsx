@@ -19,6 +19,7 @@ export default function ReviewView() {
   const [autoApproved, setAutoApproved] = useState<ApiTask[]>([]);
   const [autoOpen, setAutoOpen] = useState(false);
   const [reports, setReports] = useState<Record<string, ApiActivity | null>>({});
+  const [lastRejects, setLastRejects] = useState<Record<string, string | null>>({});
   const [viewing, setViewing] = useState<ApiTask | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -57,13 +58,32 @@ export default function ReviewView() {
             }
           };
           const report = aiComments.find(isReport) ?? aiComments[0] ?? null;
-          return [t.id, report] as const;
+          // やり直しの検収では、前回の差し戻し理由と見比べたい(activity は新しい順)
+          const lastReject = activity.find((a) => {
+            try {
+              return a.action === "comment" && String(JSON.parse(a.detail ?? "{}").text ?? "").startsWith("🔙 差し戻し:");
+            } catch {
+              return false;
+            }
+          });
+          let rejectText: string | null = null;
+          try {
+            rejectText = lastReject
+              ? String(JSON.parse(lastReject.detail ?? "{}").text ?? "")
+                  .replace(/^🔙 差し戻し:\s*/, "")
+                  .split("\n")[0]
+              : null;
+          } catch {
+            rejectText = null;
+          }
+          return [t.id, report, rejectText] as const;
         } catch {
-          return [t.id, null] as const;
+          return [t.id, null, null] as const;
         }
       })
     );
-    setReports(Object.fromEntries(entries));
+    setReports(Object.fromEntries(entries.map(([id, r]) => [id, r])));
+    setLastRejects(Object.fromEntries(entries.map(([id, , why]) => [id, why ?? null])));
   }, [router]);
 
   useEffect(() => {
@@ -190,7 +210,7 @@ export default function ReviewView() {
               <button className="review-title" onClick={() => setViewing(task)}>
                 <span className="task-id">#{task.seq}</span> {task.title}
                 {task.completedBy && (
-                  <span className={`actor-badge ${actorInfo(task.completedBy).kind}`}>
+                  <span className={`actor-badge ${actorInfo(task.completedBy).kind}`} title={task.completedBy ?? undefined}>
                     {actorInfo(task.completedBy).label}
                   </span>
                 )}
@@ -218,11 +238,17 @@ export default function ReviewView() {
                 </div>
                 <div className="review-col">
                   <div className="section-heading">AIの完了報告</div>
+                  {lastRejects[task.id] && (
+                    <div className="review-last-reject" title="前回の差し戻し理由">
+                      前回の差し戻し: {lastRejects[task.id]}
+                    </div>
+                  )}
                   {report ? (
                     <CommentBody
                       text={(() => {
                         try {
-                          return String(JSON.parse(report.detail ?? "{}").text ?? "");
+                          // 見出し「AIの完了報告」と重なるので、本文先頭の「✅ 完了報告」は外す
+                          return String(JSON.parse(report.detail ?? "{}").text ?? "").replace(/^✅ 完了報告\n?/, "");
                         } catch {
                           return "";
                         }
@@ -334,5 +360,5 @@ export default function ReviewView() {
 function WaitBadge({ since }: { since: string }) {
   const hours = (Date.now() - new Date(since).getTime()) / 3600000;
   const label = hours < 1 ? "1時間未満" : hours < 48 ? `${Math.floor(hours)}時間` : `${Math.floor(hours / 24)}日`;
-  return <span className={`wait-badge ${hours >= 24 ? "late" : ""}`}>待ち {label}</span>;
+  return <span className={`wait-badge ${hours >= 24 ? "late" : ""}`}>完了から {label}</span>;
 }
