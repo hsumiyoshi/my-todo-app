@@ -17,7 +17,8 @@ export default function LoginPage() {
       body: JSON.stringify({ password }),
     });
     if (res.ok) {
-      router.push("/today");
+      // ホーム(やる日ホライズン)へ。旧 /today 画面は撤去済みで 404 になっていた
+      router.push("/");
     } else {
       setError("パスワードが違います");
     }
