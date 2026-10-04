@@ -3549,7 +3549,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 /* ===== モバイル: 右下の＋ボタンと追加モーダル(上部の入力欄は置き換え) ===== */
-.add-fab,
+.add-fab {
+  display: none;
+}
 
 @media (max-width: 700px) {
   .quick-add-wrap {
