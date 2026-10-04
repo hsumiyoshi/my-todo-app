@@ -5,6 +5,7 @@
 
 - 要件: [REQUIREMENTS.md](REQUIREMENTS.md)
 - 設計: [docs/DESIGN.md](docs/DESIGN.md)
+- 運用イメージ(ある1日と1週間): [docs/OPERATIONS.md](docs/OPERATIONS.md)
 
 ## セットアップ
 

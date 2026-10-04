@@ -2,6 +2,7 @@
 
 - ステータス: v0.3(2026-10 時点の実装に合わせて §3〜§7 を改訂)
 - 変更の経緯: [ROADMAP.md](ROADMAP.md)
+- 運用の流れ: [OPERATIONS.md](OPERATIONS.md)
 - 前提: [REQUIREMENTS.md](../REQUIREMENTS.md) v0.2
 
 ## 1. 技術スタック(MVP確定)
