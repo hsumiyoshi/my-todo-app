@@ -1,5 +1,6 @@
 "use client";
 
+import PushToggle from "./PushToggle";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -129,6 +130,15 @@ export default function Sidebar() {
           <span className="nav-label">週次レビュー</span>
         </Link>
         <Link
+          href="/timeline"
+          className={`nav-item ${pathname === "/timeline" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <path d="M3 2.5v11M3 5h8M3 9h10M3 12.5h6" />
+          </svg>
+          <span className="nav-label">タイムライン</span>
+        </Link>
+        <Link
           href="/stats"
           className={`nav-item stats-link ${pathname === "/stats" ? "active" : ""}`}
         >
@@ -155,6 +165,9 @@ export default function Sidebar() {
           </>
         )}
       </nav>
+      <div className="sidebar-push">
+        <PushToggle />
+      </div>
       <div className="assignee-filter">
         <span className="assignee-label">担当</span>
         <div className="seg-control">

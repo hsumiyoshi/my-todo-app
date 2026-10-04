@@ -17,6 +17,14 @@ export function usePolling(callback: () => void, intervalMs = 15000) {
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       cbRef.current();
     }, intervalMs);
-    return () => clearInterval(timer);
+    // アプリに戻った瞬間(朝一・通知から復帰)は待たずに取り直す
+    const onVisible = () => {
+      if (!document.hidden) cbRef.current();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [intervalMs]);
 }

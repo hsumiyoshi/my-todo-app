@@ -1,7 +1,8 @@
 /**
  * クイック入力の簡易記法パーサ(DESIGN.md §5)。
- * 対応: `#タグ` / `due:today|tomorrow|YYYY-MM-DD` / `sched:同形式` / `proj:プロジェクト名`
- *       / `status:todo などステータス直接指定` / `every:week` などの繰り返し
+ * 対応: `#タグ` / `due:today|tomorrow|YYYY-MM-DD` / `sched:同形式` / `every:week` などの繰り返し
+ *       / `@ai` / `p0`〜`p3` / ` ac:` 以降は受け入れ条件。
+ * (`proj:` と `status:` は廃止。置き場は追加UIの選択か、@ai・日付で決める)
  */
 export interface QuickParsed {
   title: string;
@@ -19,16 +20,6 @@ export interface QuickParsed {
   /** `every:week` などの繰り返し */
   recur?: string;
 }
-
-const QUICK_STATUSES = [
-  "inbox",
-  "backlog",
-  "todo",
-  "doing",
-  "waiting",
-  "waiting_ext",
-  "done",
-];
 
 function resolveDate(token: string, today: string): string | undefined {
   if (token === "today") return today;
@@ -48,8 +39,9 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   const tags: string[] = [];
   let dueDate: string | undefined;
   let scheduledDate: string | undefined;
-  let project: string | undefined;
-  let status: string | undefined;
+  // proj: / status: は廃止(返り値の形は互換のため残す)
+  const project: string | undefined = undefined;
+  const status: string | undefined = undefined;
   let assigneeType: string | undefined;
   let priority: number | undefined;
   let acceptance: string | undefined;
@@ -59,11 +51,6 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   const tryConsume = (word: string): boolean => {
     if (word.startsWith("#") && word.length > 1) {
       tags.push(word.slice(1));
-      return true;
-    }
-    const proj = word.match(/^proj:(\S+)$/);
-    if (proj) {
-      project = proj[1];
       return true;
     }
     const due = word.match(/^due:(\S+)$/);
@@ -81,11 +68,6 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
         scheduledDate = resolved;
         return true;
       }
-    }
-    const st = word.match(/^status:(\S+)$/);
-    if (st && QUICK_STATUSES.includes(st[1])) {
-      status = st[1];
-      return true;
     }
     const every = word.match(/^every:(day|weekday|week|month|[1-9]\d{0,2}[dwm])$/);
     if (every) {

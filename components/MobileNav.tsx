@@ -1,5 +1,6 @@
 "use client";
 
+import PushToggle from "./PushToggle";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -39,6 +40,8 @@ export default function MobileNav() {
               STATUS_LABELS[current] ?? "メニュー";
 
   const load = async () => {
+    // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない
+    if (window.matchMedia("(min-width: 701px)").matches) return;
     try {
       // 件数もリストと同じ担当者フィルターで数える
       let filter = "all";
@@ -234,6 +237,9 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">統計</span>
             </Link>
+            <div className="sheet-push">
+              <PushToggle className="sheet-item" />
+            </div>
             <button
               className="sheet-item"
               onClick={() => {

@@ -119,26 +119,20 @@ export function listReminders(): Reminders {
         notInArray(tasks.status, ["done", "archived"]),
         isNotNull(tasks.dueDate),
         sql`${tasks.dueDate} <= ${horizon}`,
-        // 寝かせ中のBacklog(予定日または期限が未来=浮上待ちに出ている)は期限接近で騒がせない。
-        // 二重掲載を防ぐ。期限が過ぎたら通常どおり超過として鳴る。
-        // この文脈ではdue_dateは非NULL確定なのでCOALESCEがNULLになることはない
-        sql`NOT (${tasks.status} = 'backlog' AND COALESCE(${tasks.scheduledDate}, ${tasks.dueDate}) > ${today})`
+        // 寝かせ中のBacklog(予定日が未来=浮上待ち)は締切接近で騒がせない。
+        // 浮上は予定日だけで決まる(締切は浮上日として扱わない)
+        sql`NOT (${tasks.status} = 'backlog' AND ${tasks.scheduledDate} IS NOT NULL AND ${tasks.scheduledDate} > ${today})`
       )
     )
     .orderBy(asc(tasks.dueDate), asc(tasks.createdAt))
     .all()
     .map(toApi);
-  // 浮上待ち = Backlogで「予定日(無ければ期限)」が未来のタスク
+  // 浮上待ち = Backlogで予定日が未来のタスク(予定日が来ると自動でTodoへ浮上する)
   const upcoming = db
     .select()
     .from(tasks)
-    .where(
-      and(
-        eq(tasks.status, "backlog"),
-        sql`COALESCE(${tasks.scheduledDate}, ${tasks.dueDate}) > ${today}`
-      )
-    )
-    .orderBy(sql`COALESCE(${tasks.scheduledDate}, ${tasks.dueDate}) ASC`, asc(tasks.createdAt))
+    .where(and(eq(tasks.status, "backlog"), sql`${tasks.scheduledDate} > ${today}`))
+    .orderBy(asc(tasks.scheduledDate), asc(tasks.createdAt))
     .all()
     .map(toApi);
   return { dueSoon, upcoming };
@@ -373,6 +367,23 @@ function daysBetween(a: string, b: string): number {
  * 繰り返しタスクの完了時に次回分を作る。次回分は Backlog+予定日 で寝かせ、日が来たら自動でTodoに浮上する。
  * 完了の取り消し→再完了で二重に作らないよう、同じ元タスクから作った未アーカイブの次回分があれば作らない
  */
+/** このタスクの直近の検収結果(approve / reject / auto / undo)。無ければ null */
+function latestReviewResult(id: string): string | null {
+  const log = getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "review")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(1)
+    .get();
+  if (!log) return null;
+  try {
+    return String(JSON.parse(log.detail ?? "{}").result ?? "") || null;
+  } catch {
+    return null;
+  }
+}
+
 /** 自動承認の記録者。検収済みでも差し戻せる */
 export const AUTO_REVIEWER = "policy:auto";
 
@@ -677,7 +688,8 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     spawnNextRecurrence(updated);
     // 繰り返し・受け入れ条件ありのAIタスクは自動承認する(日課で検収キューを埋めない)。
     // 差し戻しは後からでもできる(reviewTask が policy:auto を許す)
-    if (actor.startsWith("ai:") && updated.recur && updated.acceptance) {
+    // ただし差し戻し後のやり直しは人間が確かめる(指摘が検証されないまま閉じるのを防ぐ)
+    if (actor.startsWith("ai:") && updated.recur && updated.acceptance && latestReviewResult(id) !== "reject") {
       db.update(tasks)
         .set({ reviewedAt: nowIso(), reviewedBy: AUTO_REVIEWER })
         .where(eq(tasks.id, id))
@@ -688,6 +700,24 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   }
   if (updated && statusChanged && existing.status === "done" && patch.status !== "done") {
     removeUntouchedNextRecurrence(existing);
+  }
+  // 人間が判断待ちから手で動かしたら、未回答の質問は取り下げる(バッジだけ残る孤児を作らない)。
+  // 回答経由の復帰は先に回答済みになるので、ここでは何も起きない
+  if (updated && statusChanged && existing.status === "waiting" && actor === "human") {
+    const open = db
+      .select()
+      .from(questions)
+      .where(and(eq(questions.taskId, id), sql`${questions.answeredAt} IS NULL`))
+      .all();
+    if (open.length > 0) {
+      db.update(questions)
+        .set({ answer: "(取り下げ: 状態を手で変更)", answeredBy: actor, answeredAt: nowIso() })
+        .where(and(eq(questions.taskId, id), sql`${questions.answeredAt} IS NULL`))
+        .run();
+      logActivity(id, actor, "comment", {
+        text: `💬 回答: (取り下げ) 状態を手で ${patch.status} に変えたため、未回答の質問${open.length}件を閉じた`,
+      });
+    }
   }
   // 繰り返しを止めたら、作成済みの次回分(未完了)も止める。完了済みの元タスクから止められるように
   if (patch.recur !== undefined && !patch.recur && existing.recur) {
@@ -876,6 +906,27 @@ export function reviewTask(
     const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
     return updated ? toApi(updated) : null;
   }
+  // 繰り返しタスクの差し戻しは、開いている次回分に引き継ぐ(同じ日課が2本開くのを防ぐ)。
+  // 元タスクは完了のまま判断済みにし、次回分を今日のやり直しとしてTodoへ浮上させる
+  if (existing.recur) {
+    const next = db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.recurFrom, id), inArray(tasks.status, ["backlog", "todo", "doing"])))
+      .get();
+    if (next) {
+      const text = `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`;
+      db.update(tasks).set({ reviewedAt: nowIso(), reviewedBy: actor }).where(eq(tasks.id, id)).run();
+      logActivity(id, actor, "comment", { text: `${text}\n(やり直しは次回分 #${next.seq} に引き継いだ)` });
+      logActivity(id, actor, "review", { result: "reject", reason: reason ?? null, carriedTo: next.id });
+      logActivity(next.id, actor, "comment", { text: `${text}\n(前回分 #${existing.seq} の差し戻しを引き継ぎ)` });
+      logActivity(next.id, actor, "review", { result: "reject", reason: reason ?? null, carriedFrom: id });
+      if (next.status === "backlog") {
+        updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor);
+      }
+      return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+    }
+  }
   // 差し戻し: 理由をコメントに残してtodoへ(completedBy等はupdateTaskがクリアする)
   logActivity(id, actor, "comment", {
     text: `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`,
@@ -981,6 +1032,27 @@ export interface StaleItem {
     | "todo_stale";
   task: Task;
 }
+
+/**
+ * 停滞の束。人間が覚えるのは3つだけにする(細かい種類は説明文に残す)
+ * - ai: AIが止まっている / me: 自分が止めている / idle: 放置
+ */
+export const STALE_BUNDLE: Record<StaleItem["kind"], "ai" | "me" | "idle"> = {
+  claim_expired: "ai",
+  ai_unstarted: "ai",
+  ai_backlog: "ai",
+  review_stale: "me",
+  inbox_stale: "me",
+  waiting_stale: "me",
+  todo_stale: "idle",
+  backlog_stale: "idle",
+};
+
+export const STALE_BUNDLE_LABELS: Record<"ai" | "me" | "idle", string> = {
+  ai: "AIが止まっている",
+  me: "自分が止めている",
+  idle: "放置",
+};
 
 /** レーダーの並び順(上ほど急ぎ)。上位3件だけがホームに出るので、重い停滞を先に置く */
 const STALE_SEVERITY: StaleItem["kind"][] = [
@@ -1167,12 +1239,15 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
       // 壊れたコメントは無視
     }
   }
-  // 差し戻し(🔙)はrejected、質問回答(💬)は質問ループが専用経路なので二重掲載しない
+  // 差し戻し(🔙)はrejected、質問回答(💬)は質問ループが専用経路なので二重掲載しない。
+  // 週次レビューの定型記録(📅 締切変更・📣 催促)はAIへの依頼ではない
   const humanLatest = [...latestByTask.entries()].filter(
     ([, v]) =>
       v.actor === "human" &&
       !v.text.startsWith("🔙 差し戻し:") &&
-      !v.text.startsWith("💬 回答:")
+      !v.text.startsWith("💬 回答:") &&
+      !v.text.startsWith("📅") &&
+      !v.text.startsWith("📣")
   );
   if (humanLatest.length === 0) return [];
   const rows = db
@@ -1184,7 +1259,9 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
           tasks.id,
           humanLatest.map(([id]) => id)
         ),
-        notInArray(tasks.status, ["done", "archived"])
+        notInArray(tasks.status, ["done", "archived"]),
+        // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ
+        eq(tasks.assigneeType, "ai")
       )
     )
     .all();

@@ -4,6 +4,8 @@ import {
   listNeedsResponse,
   listRejectedOpen,
   staleTasks,
+  STALE_BUNDLE,
+  STALE_BUNDLE_LABELS,
   STALE_KIND_LABELS,
 } from "@/lib/tasks";
 
@@ -14,7 +16,12 @@ import {
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const items = staleTasks().map((s) => ({ ...s, label: STALE_KIND_LABELS[s.kind] }));
+  const items = staleTasks().map((s) => ({
+    ...s,
+    label: STALE_KIND_LABELS[s.kind],
+    bundle: STALE_BUNDLE[s.kind],
+    bundleLabel: STALE_BUNDLE_LABELS[STALE_BUNDLE[s.kind]],
+  }));
   return NextResponse.json({
     stale: items,
     rejected: listRejectedOpen(),

@@ -1,28 +1,49 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ActivityBell from "./ActivityBell";
 import QuestionBell from "./QuestionBell";
-import ReminderBell from "./ReminderBell";
+import { REFRESH_EVENT } from "./QuickAdd";
+import { usePolling } from "./usePolling";
+import { todayLocal } from "./dates";
+import type { ApiTask } from "./types";
 
-type Tab = "question" | "reminder" | "activity";
+type Tab = "question" | "activity";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "question", label: "質問" },
-  { id: "reminder", label: "締切" },
   { id: "activity", label: "履歴" },
 ];
 
 /**
- * 「要対応」ベル: 質問・締切リマインダー・更新履歴を1つにまとめる。
- * バッジは人間が判断すべき件数(未回答の質問+今日までの締切)だけ。
- * 更新履歴は件数を数えず、未読がある時だけ小さな点を出す(常時赤いバッジは意味を失うため)
+ * 「要対応」ベル: AIからの質問と更新履歴。
+ * 締切の一覧はホームの「締切超過/今日/明日」と重なるのでタブにしない。件数だけバッジに足す。
+ * バッジは人間が判断すべき件数(未回答の質問+締切超過)。履歴は未読の点だけ
  */
 export default function AttentionBell() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("question");
-  const [counts, setCounts] = useState<Record<Tab, number>>({ question: 0, reminder: 0, activity: 0 });
+  const [counts, setCounts] = useState<Record<Tab, number>>({ question: 0, activity: 0 });
+  const [overdue, setOverdue] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+
+  const loadOverdue = useCallback(async () => {
+    try {
+      const res = await fetch("/api/reminders");
+      if (!res.ok) return;
+      const today = todayLocal();
+      const due = ((await res.json()).dueSoon ?? []) as ApiTask[];
+      setOverdue(due.filter((t) => t.dueDate !== null && t.dueDate < today).length);
+    } catch {
+      // バッジはベストエフォート
+    }
+  }, []);
+  useEffect(() => {
+    loadOverdue();
+    window.addEventListener(REFRESH_EVENT, loadOverdue);
+    return () => window.removeEventListener(REFRESH_EVENT, loadOverdue);
+  }, [loadOverdue]);
+  usePolling(loadOverdue);
 
   const setCount = (id: Tab) => (n: number) =>
     setCounts((c) => (c[id] === n ? c : { ...c, [id]: n }));
@@ -46,12 +67,12 @@ export default function AttentionBell() {
   const toggle = () => {
     if (!open) {
       // 開く時は「判断が要る物」があるタブを先に見せる
-      setTab(counts.question > 0 ? "question" : counts.reminder > 0 ? "reminder" : "activity");
+      setTab(counts.question > 0 ? "question" : "activity");
     }
     setOpen((v) => !v);
   };
 
-  const badge = counts.question + counts.reminder;
+  const badge = counts.question + overdue;
   const embed = (id: Tab) => ({
     embedded: true,
     visible: open && tab === id,
@@ -67,7 +88,7 @@ export default function AttentionBell() {
     <div className="bell-wrap attention-bell" ref={ref}>
       <button
         className="bell-btn"
-        title="要対応(AIからの質問・今日までの締切・更新履歴)"
+        title={`要対応(AIからの質問${overdue > 0 ? `・締切超過${overdue}件` : ""})と更新履歴`}
         aria-label={`要対応${badge > 0 ? ` ${badge}件` : ""}`}
         onClick={toggle}
       >
@@ -99,9 +120,8 @@ export default function AttentionBell() {
           ))}
         </div>
       )}
-      {/* 3つとも常にマウントしておく(件数の取得、通知・行リンクからの呼び出しを受けるため) */}
+      {/* 2つとも常にマウントしておく(件数の取得、通知・行リンクからの呼び出しを受けるため) */}
       <QuestionBell {...embed("question")} />
-      <ReminderBell {...embed("reminder")} />
       <ActivityBell {...embed("activity")} />
     </div>
   );

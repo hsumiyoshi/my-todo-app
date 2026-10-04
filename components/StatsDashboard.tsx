@@ -1,5 +1,6 @@
 "use client";
 
+import AttentionBell from "./AttentionBell";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { STATUS_LABELS } from "./types";
@@ -207,7 +208,12 @@ export default function StatsDashboard() {
 
   return (
     <>
-      <h1 className="view-title">統計</h1>
+      <div className="page-header">
+        <h1 className="view-title">統計</h1>
+        <div className="header-tools">
+          <AttentionBell />
+        </div>
+      </div>
       <div className="kpi-row">
         <div className="kpi-tile">
           <div className="kpi-label">直近7日の完了</div>

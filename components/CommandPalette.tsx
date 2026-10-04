@@ -1,5 +1,6 @@
 "use client";
 
+import { openTask } from "./taskActions";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import StatusIcon from "./StatusIcon";
@@ -103,7 +104,8 @@ export default function CommandPalette() {
   const choose = (item: Item) => {
     setOpen(false);
     if (item.kind === "nav") router.push(item.path);
-    else router.push(`/tasks/${item.task.id}`);
+    // タスクは今の画面の上にモーダルで開く(PWAで別ページから戻れなくなるのを防ぐ)
+    else openTask(item.task.id);
   };
 
   return (

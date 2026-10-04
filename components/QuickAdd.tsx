@@ -68,11 +68,12 @@ export async function submitQuickAdd(
 /** 追加できたことと置き場を知らせ、「開く」でその場で詳細へ飛べるトーストを出す */
 export function toastAdded(added: AddedInfo) {
   // taskActions は REFRESH_EVENT をここから読むので、循環を避けて遅延 import する
-  void import("./taskActions").then(({ showToast }) =>
+  void import("./taskActions").then(({ showToast, openTask }) =>
     showToast({
       id: "added",
       text: `#${added.seq} を${STATUS_LABELS[added.status] ?? added.status}に追加しました`,
-      action: { label: "開く", run: () => window.location.assign(`/tasks/${added.id}`) },
+      // 別ページに飛ぶとPWAでは戻れないので、今の画面の上にモーダルで開く
+      action: { label: "開く", run: () => openTask(added.id) },
     })
   );
 }
@@ -111,13 +112,12 @@ export default function QuickAdd() {
     const quick = value.trim();
     if (!quick || saving) return;
     setSaving(true);
-    setError(null);
     const result = await submitQuickAdd(quick, picked);
     if (result.ok) {
       setValue("");
       toastAdded(result.added);
     } else {
-      setError(result.error);
+      void import("./taskActions").then(({ showToast }) => showToast({ text: result.error, tone: "error" }));
     }
     setSaving(false);
   };
@@ -171,21 +171,12 @@ export default function QuickAdd() {
           <span>sched:today</span>
           <span>@ai(AI委任→Todo直行)</span>
           <span>p1</span>
-          <span>status:todo</span>
           <span>every:week(繰り返し)</span>
           <span>ac:受け入れ条件(最後に書く)</span>
         </p>
       )}
       {/\s@ai(\s|$)|^@ai(\s|$)/.test(value) && !/\sac[::]/.test(value) && (
         <p className="qa-ac-hint">ac: で受け入れ条件を書くと、検収で判断しやすくなります(任意)</p>
-      )}
-      {error && (
-        <div className="qa-toast error" role="alert">
-          <span>{error}</span>
-          <button className="qa-toast-close" aria-label="閉じる" onClick={() => setError(null)}>
-            ×
-          </button>
-        </div>
       )}
     </div>
   );

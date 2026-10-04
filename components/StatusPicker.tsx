@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import StatusIcon from "./StatusIcon";
 import { addDays, todayLocal } from "./dates";
+import { quickDoneBlocked } from "./taskActions";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
 
 interface Props {
@@ -110,8 +111,10 @@ export default function StatusPicker({
           }}
           onClick={() => {
             cancelPress();
-            if (quick()) onQuickDone!();
-            else setOpen((v) => !v);
+            if (quick()) {
+              // 完了直後は次の行が同じ位置に繰り上がるので、二度打ちを無視する
+              if (!quickDoneBlocked()) onQuickDone!();
+            } else setOpen((v) => !v);
           }}
         >
           <StatusIcon status={status} size={15} />
@@ -122,6 +125,24 @@ export default function StatusPicker({
       {open && (
         <div className={`popover ${sheet ? "status-sheet" : ""}`}>
           {sheet && sheetTitle && <div className="status-sheet-title">{sheetTitle}</div>}
+          {/* 判断待ちはAIの質問専用(ask_humanで入る)なので人間には出さない。Inboxは整理前の置き場なのでシートでは省く */}
+          {STATUS_ORDER.filter(
+            (s) => s === status || (s !== "waiting" && !(sheet && s === "inbox"))
+          ).map((s) => (
+            <button
+              key={s}
+              className={`popover-item ${s === status ? "current" : ""}`}
+              onClick={() => {
+                setOpen(false);
+                if (s !== status) onChange(s);
+              }}
+            >
+              <StatusIcon status={s} size={13} />
+              {STATUS_LABELS[s]}
+              {s === status && <span className="popover-check">✓</span>}
+            </button>
+          ))}
+          {/* 予定はよく使うので、親指に近いシートの最下段に置く */}
           {sheet && onReschedule && (
             <div className="status-sheet-dates">
               <span>予定</span>
@@ -142,20 +163,6 @@ export default function StatusPicker({
               ))}
             </div>
           )}
-          {STATUS_ORDER.map((s) => (
-            <button
-              key={s}
-              className={`popover-item ${s === status ? "current" : ""}`}
-              onClick={() => {
-                setOpen(false);
-                if (s !== status) onChange(s);
-              }}
-            >
-              <StatusIcon status={s} size={13} />
-              {STATUS_LABELS[s]}
-              {s === status && <span className="popover-check">✓</span>}
-            </button>
-          ))}
         </div>
       )}
     </span>

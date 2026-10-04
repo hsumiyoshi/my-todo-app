@@ -12,9 +12,11 @@ export function ClaimChip({ task }: { task: ApiTask }) {
   if (!task.claimedBy || !task.claimedAt || task.status === "done") return null;
   if (Date.now() - new Date(task.claimedAt).getTime() >= CLAIM_TTL_MS) return null;
   const who = task.claimedBy.replace(/^ai:/, "");
+  // 「claude-code:haruki」の接頭辞は長いだけなので、行では末尾の名前だけ出す
+  const short = who.split(":").pop() || who;
   return (
     <span className="chip chip-claimed" title={`${who} が作業中(24時間で自動失効)`}>
-      作業中: {who}
+      作業中: {short}
     </span>
   );
 }

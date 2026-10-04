@@ -152,7 +152,10 @@ export function computeStats(): Stats {
   }
   for (const log of reviewLogs) {
     try {
-      const result = JSON.parse(log.detail ?? "{}").result;
+      const detail = JSON.parse(log.detail ?? "{}");
+      // 繰り返しの差し戻しは元と次回分の両方に記録するので、引き継ぎ側は数えない
+      if (detail.carriedFrom) continue;
+      const result = detail.result;
       if (result === "approve") reviewApproved30d++;
       else if (result === "undo") reviewApproved30d--; // 承認の取り消しは承認数から引く
       else if (result === "auto") reviewAuto30d++;

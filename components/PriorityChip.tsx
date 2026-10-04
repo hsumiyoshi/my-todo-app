@@ -19,6 +19,9 @@ export default function PriorityChip({ priority, onChange }: Props) {
       style={has ? { color: PRIORITY_COLORS[priority!], borderColor: "currentColor" } : undefined}
       title={has ? "クリックで優先度を外す(詳細で他段階も設定可)" : "クリックでP1を付ける"}
       onClick={(e) => {
+        // タッチ端末では表示だけにする。○の隣(8px)なので、狙いを外すとP0/P1が無言で消えていた。
+        // 優先度は詳細で変える。タップは行と同じく詳細を開く動きに任せる
+        if (window.matchMedia("(pointer: coarse)").matches) return;
         e.stopPropagation();
         onChange(has ? null : 1);
       }}

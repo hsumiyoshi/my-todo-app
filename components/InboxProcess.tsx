@@ -1,5 +1,6 @@
 "use client";
 
+import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
@@ -156,6 +157,7 @@ export default function InboxProcess() {
               {idx + 1} / {queue.length}
             </span>
           )}
+          <AttentionBell />
         </div>
       </div>
       {queue === null ? (

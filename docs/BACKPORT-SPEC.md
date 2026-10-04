@@ -182,7 +182,7 @@ AI起票のAI委任は既定で起票者自身が担当、人間起票はNULL。
   軽量Markdown(**太字**・`code`・```ブロック```・箇条書き・URL自動リンク・#見出し)。
   **Reactノード組み立てでレンダリング(innerHTML禁止)**。コードブロックはカード内で
   横スクロール(コンテナ全チェーンに min-width:0、グリッドは minmax(0,1fr))
-- **クイック追加記法**: `#タグ due:tomorrow sched:today proj:X status:todo @ai p1 ac:受け入れ条件`
+- **クイック追加記法**: `#タグ due:tomorrow sched:today every:week @ai p1 ac:受け入れ条件`(`proj:` と `status:` は2026-10に廃止。置き場は追加UIの選択か status 引数)
   (`ac:`は行末まで。ただし末尾の他トークンは救出する。全角コロン許容。
   **tomorrow計算はtoISOString禁止** — UTC変換でJSTの日付が巻き戻る)
 - **キーボード**: j/k選択(**行indexでなくタスクIDで追跡** — 行が消えると隣に誤爆する)、

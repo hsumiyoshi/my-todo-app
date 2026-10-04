@@ -38,6 +38,7 @@ MCP登録の権限や手段がないセッションでは、下の運用プロ�
 - 作成: POST /api/tasks {"quick":"タイトル #タグ due:tomorrow"}(@ai や日付付きはTodo、それ以外はInboxに入る)
 - 更新: PATCH /api/tasks/:id {"status":"doing"} / 完了: {"status":"done","report":"何をした・受け入れ条件を満たした根拠","actualMin":30}(AIの完了は report 必須)
 - 報告: POST /api/tasks/:id/comments {"text":"..."}
+- start_session の needsResponse(返信すべきコメント)は、AI担当タスクへの人間のコメントだけが対象
 ```
 
 ## B. セッションに貼る運用プロンプト

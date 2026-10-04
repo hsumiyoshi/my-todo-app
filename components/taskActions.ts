@@ -11,6 +11,18 @@ import type { ApiTask } from "./types";
  */
 
 export const TOAST_EVENT = "todo:toast";
+/** どの画面からでもタスクをモーダルで開く(detail: { id })。PWAで別ページに飛んで戻れなくなるのを防ぐ */
+export const OPEN_TASK_EVENT = "todo:open-task";
+
+export function openTask(id: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id } }));
+}
+
+// 1タップ完了の直後は、次の行が同じ位置に繰り上がる。二度打ちで次の行まで完了しないよう少し待つ
+let lastQuickDoneAt = 0;
+export function quickDoneBlocked(): boolean {
+  return Date.now() - lastQuickDoneAt < 450;
+}
 export const QUEUE_EVENT = "todo:queue";
 
 const QUEUE_KEY = "todo:queue";
@@ -187,6 +199,7 @@ let recentTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 完了にして「取り消す」付きのトーストを出す(モバイルの1タップ完了用) */
 export async function completeWithUndo(task: ApiTask) {
+  lastQuickDoneAt = Date.now();
   const result = await patchTask(task.id, { status: "done" });
   if (!result.ok && !result.queued) return;
   recentDone = [...recentDone.filter((r) => r.task.id !== task.id), { task, queued: !result.ok }];
@@ -195,13 +208,15 @@ export async function completeWithUndo(task: ApiTask) {
     recentDone = [];
   }, 6000);
   const batch = recentDone;
-  const ids = batch.map((r) => `#${r.task.seq}`).join(" ");
+  // 番号だけでは何を完了したか分からないので、直近のタイトルを出す
+  const latest = batch[batch.length - 1].task;
+  const name = latest.title.length > 18 ? `${latest.title.slice(0, 18)}…` : latest.title;
   showToast({
     id: "complete",
     text:
       batch.length > 1
-        ? `${ids} を完了にしました(${batch.length}件)`
-        : `${ids} を完了にしました${batch[0].queued ? "(送信待ち)" : ""}`,
+        ? `「${name}」ほか${batch.length - 1}件を完了にしました`
+        : `「${name}」を完了にしました${batch[0].queued ? "(送信待ち)" : ""}`,
     action: {
       label: batch.length > 1 ? "すべて取り消す" : "取り消す",
       run: () => {

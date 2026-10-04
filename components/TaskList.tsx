@@ -123,7 +123,8 @@ export default function TaskList({ status, query, tag }: Props) {
       if (e.key === "x") {
         e.preventDefault();
         // 完了の取り消しは直前のステータスへ戻す(サーバー側で履歴から復元)
-        patchTask(current.id, current.status === "done" ? { revert: true } : { status: "done" });
+        if (current.status === "done") patchTask(current.id, { revert: true });
+        else completeWithUndo(current); // 取り消しトーストを出す(タップ・メニューと同じ)
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
         // Archivedは巡回から除外(誤爆で即アーカイブしない。ピッカーからのみ)。Shift+Sで逆巡回
@@ -175,8 +176,8 @@ export default function TaskList({ status, query, tag }: Props) {
   const today = todayLocal();
 
   // Backlogでは「やると決めたが日付が先」のタスク(浮上待ち)を折りたたみで分離する。
-  // 判定は予定日、無ければ期限。予定日が来た分はサーバー側で自動的にTodoへ浮上する
-  const snoozeDate = (t: ApiTask) => t.scheduledDate ?? t.dueDate;
+  // 判定は予定日だけ(締切は浮上日として扱わない)。予定日が来た分はサーバー側で自動的にTodoへ浮上する
+  const snoozeDate = (t: ApiTask) => t.scheduledDate;
   const isSnoozed = (t: ApiTask) => {
     if (t.status !== "backlog") return false; // タグ横断ビュー等ではBacklog以外を畳まない
     const d = snoozeDate(t);
@@ -214,7 +215,7 @@ export default function TaskList({ status, query, tag }: Props) {
           >
             <StatusPicker
               status={task.status}
-              onChange={(next) => patchTask(task.id, { status: next })}
+              onChange={(next) => (next === "done" ? completeWithUndo(task) : patchTask(task.id, { status: next }))}
               onQuickDone={() => completeWithUndo(task)}
               sheetTitle={`#${task.seq} ${task.title}`}
               onReschedule={(date) => patchTask(task.id, { scheduledDate: date })}
@@ -295,7 +296,7 @@ export default function TaskList({ status, query, tag }: Props) {
             <path d="m6 4 4 4-4 4" />
           </svg>
           浮上待ち {snoozed.length}件
-          <span className="snooze-note">予定日・締切が先のタスク(予定日が来るとTodoへ自動浮上)</span>
+          <span className="snooze-note">予定日が先のタスク(予定日が来るとTodoへ自動浮上)</span>
         </button>
       )}
       {snoozeOpen && snoozed.map((task, i) => renderRow(task, active.length + i))}

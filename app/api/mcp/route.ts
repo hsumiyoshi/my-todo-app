@@ -23,6 +23,7 @@ import {
   listRejectedOpen,
   listTasks,
   listUnreviewed,
+  AUTO_REVIEWER,
   staleTasks,
   STALE_KIND_LABELS,
   todayStr,
@@ -136,7 +137,7 @@ const handler = createMcpHandler(
       "create_task",
       {
         description:
-          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today @ai p1 ac:条件)を解釈する。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
+          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today every:week @ai p1 ac:条件)を解釈する。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
         inputSchema: {
           quick: z
             .string()
@@ -157,8 +158,9 @@ const handler = createMcpHandler(
                   dueDate: parsed.dueDate,
                   scheduledDate: parsed.scheduledDate,
                   project: parsed.project,
+                  // 置き場は quick と一緒に渡した status を優先(記法の status: は廃止)
                   status:
-                    parsed.status ??
+                    (fields as Partial<TaskInput>).status ??
                     (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
                   assigneeType: parsed.assigneeType,
                   priority: parsed.priority,
@@ -260,7 +262,14 @@ const handler = createMcpHandler(
           const task = updateTask(id, patch, currentActor());
           if (!task) return fail(new Error("not found"));
           addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
-          return ok({ task, note: "人間の検収待ちになりました" });
+          const done = getTask(id) ?? task;
+          return ok({
+            task: done,
+            note:
+              done.reviewedBy === AUTO_REVIEWER
+                ? "繰り返し・受け入れ条件ありのため自動承認されました(人間は後から差し戻せます)"
+                : "人間の検収待ちになりました",
+          });
         } catch (err) {
           return fail(err);
         }
