@@ -4699,7 +4699,6 @@ button.horizon-head {
 }
 .weekly-date input {
   min-width: 0;
-  flex: 1 1 140px;
 }
 
 /* ===== v72: 9回目のレビュー対応 ===== */
