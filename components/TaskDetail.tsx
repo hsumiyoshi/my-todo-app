@@ -8,7 +8,18 @@ import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
 import { usePolling } from "./usePolling";
-import { enqueuePatch, fetchWithTimeout, flushQueue, hasQueued, openTask, patchTask, QUEUE_EVENT, readQueue, showToast } from "./taskActions";
+import {
+  applyQueued,
+  enqueuePatch,
+  fetchWithTimeout,
+  flushQueue,
+  hasQueued,
+  openTask,
+  patchTask,
+  QUEUE_EVENT,
+  readQueue,
+  showToast,
+} from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
@@ -262,6 +273,18 @@ export default function TaskDetail({
       document.removeEventListener("visibilitychange", retry);
     };
   }, [loadFailed, load]);
+  // 送信待ちが動いたらサブタスクの重ねを描き直し、送れたら読み直す(送れた後も次の取得まで未完了に見えた)
+  const [, setQueueTick] = useState(0);
+  useEffect(() => {
+    const onQueue = () => setQueueTick((v) => v + 1);
+    const onRefresh = () => void load(false);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    return () => {
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+    };
+  }, [load]);
   // 保存済みの一覧から読めた時は、フォームにも入れる(何も無い欄で上書き保存しないように)
   useEffect(() => {
     if (task && !dirty.current && form === EMPTY_FORM) setForm(formFrom(task));
@@ -464,6 +487,8 @@ export default function TaskDetail({
       { label: `サブタスク「${child.title}」の${child.status === "done" ? "完了の取り消し" : "完了"}` }
     );
     if (res.ok) load(false);
+    // 完了は送信待ちでも黙っていた(圏外で押しても手応えが無く、二度押しで同じ完了が積まれた)
+    else if (res.queued) showToast({ id: "queued", text: "サブタスクの更新は送信待ちです。つながったら送ります" });
   };
 
   const [posting, setPosting] = useState(false);
@@ -786,7 +811,7 @@ export default function TaskDetail({
       </div>
       <div className="subtasks">
         <div className="section-heading">サブタスク({children.length})</div>
-        {children.map((child) => (
+        {applyQueued(children).map((child) => (
           <div key={child.id} className={`subtask-row ${child.status === "done" ? "done" : ""}`}>
             <button
               className={`check ${child.status === "done" ? "checked" : ""}`}

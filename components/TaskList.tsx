@@ -163,7 +163,7 @@ export default function TaskList({ status, query, tag }: Props) {
     );
   }
   // オフラインで送った更新(完了など)を表示に反映する。完了した行は一覧から外れる
-  const shownAll = applyQueued(tasks);
+  const shownAll = applyQueued(tasks, { restore: !searching && !tag });
   const shown = searching || tag ? shownAll : shownAll.filter((t) => t.status === status);
   if (shown.length === 0) {
     return (

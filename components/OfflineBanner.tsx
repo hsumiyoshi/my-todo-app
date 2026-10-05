@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { flushQueue, QUEUE_EVENT, readQueue } from "./taskActions";
+import { flushQueue, isOtherTabSending, QUEUE_EVENT, readQueue } from "./taskActions";
 
 /**
  * オフライン中・送信待ちがある時だけ上部に出す帯。
@@ -9,17 +9,28 @@ import { flushQueue, QUEUE_EVENT, readQueue } from "./taskActions";
  */
 /** これより長く残った送信待ちだけを「送信待ち」として見せる */
 const STUCK_MS = 3000;
+/** 送っている最中の物は、応答の打ち切り(8秒)を過ぎるまで数えない */
+const SENDING_MS = 9500;
 
 export default function OfflineBanner() {
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
+  const [otherTab, setOtherTab] = useState(false);
 
   useEffect(() => {
     // 積んだばかりで送っている最中の物は数えない(回線が生きていても毎回帯が出て、圏外かと迷った)
     const update = () => {
       setOnline(navigator.onLine);
+      setOtherTab(isOtherTabSending());
       // 圏外の時は全部数える(送れないことがはっきりしている)
-      setPending(readQueue().filter((q) => !navigator.onLine || Date.now() - Date.parse(q.at) > STUCK_MS).length);
+      setPending(
+        readQueue().filter((q) => {
+          if (!navigator.onLine) return true;
+          const age = Date.now() - Date.parse(q.at);
+          // 遅い回線で送っている最中に帯が出て、「今すぐ送る」を押しても何も起きなかった
+          return age > (q.sending ? SENDING_MS : STUCK_MS);
+        }).length
+      );
     };
     const retry = () => {
       update();
@@ -57,7 +68,8 @@ export default function OfflineBanner() {
       {!online && <span>オフライン: 最後に読み込んだ内容を表示中</span>}
       {pending > 0 && (
         <>
-          <span>送信待ち {pending}件</span>
+          {/* 別のタブ(Safari と PWA など)が送信の役を持つ間は、このタブからは送れない。押しても何も起きないと迷った */}
+          <span>送信待ち {pending}件{otherTab && online ? "(別のタブが送信中です。そのタブを開くか閉じると送れます)" : ""}</span>
           <button className="ghost-btn" onClick={() => void flushQueue()}>
             今すぐ送る
           </button>

@@ -201,7 +201,7 @@ export default function HorizonView() {
     if (d <= nextWeekEnd) return "nextweek";
     return "later";
   };
-  for (const t of applyQueued(tasks ?? [])) {
+  for (const t of applyQueued(tasks ?? [], { restore: true })) {
     if (t.status === "inbox") {
       inboxCount++;
       continue;

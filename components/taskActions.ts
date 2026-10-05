@@ -62,6 +62,9 @@ if (typeof window !== "undefined") {
       }
     };
     if (len(e.newValue) < len(e.oldValue)) window.dispatchEvent(new CustomEvent("todo:refresh"));
+    // 別のタブが自分の項目を送り終えた: 待っている呼び出し側に送れたと返す(届いた完了を「送信待ち」と知らせていた)
+    const left = new Set(readQueue().map((q) => q.qid));
+    for (const qid of [...waiters.keys()]) if (!left.has(qid)) settle(qid, { ok: true });
   });
 }
 
@@ -87,6 +90,10 @@ interface QueuedPatch {
   maybeSent?: boolean;
   /** 破棄した時に何が消えたかを伝える名前(「#12 の完了」など) */
   label?: string;
+  /** 一覧に重ねる見た目。完了の取り消し(revert)は中身から戻り先が分からないので、積む時に添える */
+  view?: Record<string, unknown>;
+  /** 取り消して逆の更新に差し替えた時に重ねる見た目 */
+  undoView?: Record<string, unknown>;
 }
 
 /** 打ち切り(AbortError)か。打ち切りは届いたかもしれず、圏外の失敗(TypeError)は届いていない */
@@ -94,10 +101,10 @@ const isTimeout = (err: unknown) => err instanceof DOMException && err.name === 
 
 const newQid = () => `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-function enqueue(item: Omit<QueuedPatch, "qid" | "at">): string {
+/** 積めなければ null(容量超過・保存を禁じた端末) */
+function enqueue(item: Omit<QueuedPatch, "qid" | "at">): string | null {
   const qid = newQid();
-  writeQueue([...readQueue(), { ...item, qid, at: new Date().toISOString() }]);
-  return qid;
+  return writeQueue([...readQueue(), { ...item, qid, at: new Date().toISOString() }]) ? qid : null;
 }
 
 /** 圏外で追加した物を送信待ちに積む(通勤中の発注を、電波が戻る前に消さない) */
@@ -155,7 +162,10 @@ export function queuedAdds(): string[] {
 function replaceQueued(qid: string, item: Omit<QueuedPatch, "qid" | "at">) {
   const queue = readQueue();
   const idx = queue.findIndex((q) => q.qid === qid);
-  if (idx < 0) return enqueue(item);
+  if (idx < 0) {
+    enqueue(item);
+    return;
+  }
   queue[idx] = { ...item, qid: newQid(), at: queue[idx].at };
   writeQueue(queue);
 }
@@ -170,14 +180,17 @@ function updateQueued(qid: string, change: Partial<QueuedPatch> | null) {
   writeQueue(queue);
 }
 
-function writeQueue(queue: QueuedPatch[]) {
+function writeQueue(queue: QueuedPatch[]): boolean {
+  let ok = true;
   try {
     if (queue.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
     else localStorage.removeItem(QUEUE_KEY);
   } catch {
-    // 保存できない環境では再送できないが、操作自体は止めない
+    // 保存できない環境では列に積めない。積む側(patchTask)が直接送るか止めて知らせる
+    ok = false;
   }
   window.dispatchEvent(new CustomEvent(QUEUE_EVENT));
+  return ok;
 }
 
 function refresh() {
@@ -185,7 +198,8 @@ function refresh() {
 }
 
 export type PatchResult =
-  | { ok: true; task: ApiTask }
+  // task: 別のタブが送り終えた時は応答の中身が無い
+  | { ok: true; task?: ApiTask }
   // cancelled: 送る前に取り消されて列から外れた(何も送っていない)
   | { ok: false; queued: boolean; error?: string; cancelled?: boolean };
 
@@ -277,11 +291,18 @@ function settle(qid: string, r: PatchResult) {
 export async function patchTask(
   id: string,
   patch: Record<string, unknown>,
-  opts: { quiet?: boolean; undoPatch?: Record<string, unknown>; label?: string } = {}
+  opts: {
+    quiet?: boolean;
+    undoPatch?: Record<string, unknown>;
+    label?: string;
+    view?: Record<string, unknown>;
+    undoView?: Record<string, unknown>;
+  } = {}
 ): Promise<PatchResult> {
   // 同じタスクへの新しい更新(取り消しを含む)が来たら、古い送信後の重ねを外す(取り消した行が数秒戻らないのを防ぐ)
   for (const [k, v] of inflight) if (v.id === id) inflight.delete(k);
-  const qid = enqueue({ id, patch, undoPatch: opts.undoPatch, label: opts.label });
+  const qid = enqueue({ id, patch, undoPatch: opts.undoPatch, label: opts.label, view: opts.view, undoView: opts.undoView });
+  if (!qid) return sendWithoutQueue(id, patch);
   const result = new Promise<PatchResult>((resolve) => {
     waiters.set(qid, resolve);
     // 別のタブが送っている間などで結果が返らない時は、送信待ちとして扱う(列には残り、後で送る)
@@ -309,6 +330,29 @@ export async function patchTask(
     showToast({ id: "queued", text: "送れなかったため送信待ちにしました。つながったら自動で送ります" });
   }
   return res;
+}
+
+/**
+ * 列に積めない端末(容量超過・保存の禁止)での送り方。列が空なら順序は崩れないので直接送る。
+ * 列に物が残っていれば、追い越すと古い更新が後から上書きするので止めて知らせる
+ */
+async function sendWithoutQueue(id: string, patch: Record<string, unknown>): Promise<PatchResult> {
+  const stop = (error: string): PatchResult => {
+    showToast({ text: error, tone: "error" });
+    return { ok: false, queued: false, error };
+  };
+  if (readQueue().length > 0) {
+    return stop("この端末に送信待ちを保存できないため、送れませんでした。先に送信待ちを送ってから操作してください");
+  }
+  try {
+    const res = await sendPatch(id, patch);
+    const data = await res.json().catch(() => null);
+    if (!res.ok) return stop(`更新できませんでした: ${data?.error ?? `HTTP ${res.status}`}`);
+    refresh();
+    return { ok: true, task: data?.task };
+  } catch {
+    return stop("この端末に送信待ちを保存できず、通信もできなかったため送れませんでした。つながってからもう一度操作してください");
+  }
 }
 
 let flushing = false;
@@ -346,14 +390,23 @@ export function flushQueue(): Promise<void> {
   return currentFlush;
 }
 
+// 直近の送信で、別のタブが送信の役を持っていた(このタブからは送れない)
+let otherTabSending = false;
+/** 送信待ちが残る理由が「別のタブが送っている」か(帯の文言に使う) */
+export function isOtherTabSending(): boolean {
+  return otherTabSending;
+}
+
 /** 送り切れたら true。途中で止まった・別のタブが送っている時は false */
 async function runFlush(): Promise<boolean> {
   const locks = typeof navigator !== "undefined" ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
   if (locks) {
     let drained = false;
     await locks.request("todo-flush", { ifAvailable: true }, async (lock) => {
+      otherTabSending = !lock;
       if (lock) drained = await flushLocked();
     });
+    window.dispatchEvent(new CustomEvent(QUEUE_EVENT));
     return drained;
   }
   return flushLocked();
@@ -373,11 +426,11 @@ async function flushLocked(): Promise<boolean> {
     // 届いたかもしれない物(送信中のまま落ちた・打ち切り)だけ逆の更新にする。届いていない物は外すだけ
     // (届いていない予定変更の逆の更新は、中身の無い更新と「取り消した」の記録を残した)
     writeQueue(
-      readQueue().flatMap((q) => {
+      readQueue().flatMap((q): QueuedPatch[] => {
         if (!q.undo) return [{ ...q, sending: false }];
         if (!q.sending && !q.maybeSent) return [];
         const inverse = inverseOf(q);
-        return inverse ? [{ qid: q.qid, id: q.id, patch: inverse, at: q.at }] : [];
+        return inverse ? [{ qid: q.qid, id: q.id, patch: inverse, at: q.at, view: q.undoView }] : [];
       })
     );
     for (;;) {
@@ -434,7 +487,12 @@ async function flushLocked(): Promise<boolean> {
         // 列の末尾でなくこの項目の位置に置く(末尾に置くと、後に積んだ完了を打ち消した)
         const inverse = inverseOf(item);
         if (inverse) {
-          replaceQueued(item.qid, { id: item.id, patch: inverse, label: item.label ? `${item.label}の取り消し` : undefined });
+          replaceQueued(item.qid, {
+            id: item.id,
+            patch: inverse,
+            label: item.label ? `${item.label}の取り消し` : undefined,
+            view: item.undoView,
+          });
           sent++;
           continue;
         }
@@ -467,13 +525,31 @@ function restoreDraft(quick: string) {
 }
 
 /** 送信待ちの更新を表示用に重ねる(オフラインで完了した行が残り続けないように) */
-export function applyQueued(tasks: ApiTask[]): ApiTask[] {
+export function applyQueued(tasks: ApiTask[], opts: { restore?: boolean } = {}): ApiTask[] {
   const queue = [...readQueue(), ...inflight.values()];
   if (queue.length === 0) return tasks;
-  return tasks.map((t) => {
+  // 完了の取り消しを送る前の行は、取り直した一覧に無い(台帳では完了のまま)。積む時に添えた元の行を足す。
+  // 検索・タグの一覧には足さない(条件に合うか分からない)
+  const restored = opts.restore
+    ? queue.flatMap((q) =>
+        q.patch.revert &&
+        "view" in q &&
+        q.view &&
+        typeof (q.view as Record<string, unknown>).id === "string" &&
+        !tasks.some((t) => t.id === q.id)
+          ? [q.view as unknown as ApiTask]
+          : []
+      )
+    : [];
+  return [...tasks, ...restored].map((t) => {
     let next = t;
     for (const q of queue) {
-      if (q.id !== t.id || q.patch.revert || ("kind" in q && q.kind === "create") || ("undo" in q && q.undo)) continue;
+      if (q.id !== t.id || ("kind" in q && q.kind === "create") || ("undo" in q && q.undo)) continue;
+      // 完了の取り消しは中身から戻り先が分からないので、積む時に添えた見た目を重ねる(無ければ重ねない)
+      if (q.patch.revert) {
+        if ("view" in q && q.view) next = { ...next, ...(q.view as Partial<ApiTask>) };
+        continue;
+      }
       next = { ...next, ...(q.patch as Partial<ApiTask>) };
     }
     return next;
@@ -514,7 +590,11 @@ export async function fetchTasksCached(
  */
 function dequeue(id: string, patch: Record<string, unknown>): boolean {
   const key = JSON.stringify(patch);
-  const item = readQueue().find((q) => q.id === id && JSON.stringify(q.patch) === key);
+  // 取り消しの印が付いていない一番新しい物に当てる。印の付いた1件目に当てると、
+  // 続けて押した2件目の取り消しが効かず、完了・予定変更が台帳に残った
+  const item = readQueue()
+    .filter((q) => q.id === id && JSON.stringify(q.patch) === key && !q.undo)
+    .pop();
   if (!item) return false;
   if (item.sending) {
     updateQueued(item.qid, { undo: true });
@@ -523,7 +603,7 @@ function dequeue(id: string, patch: Record<string, unknown>): boolean {
     // (届いていなければ逆の更新は何も変えない。完了の revert は状態が違えば台帳が無視する)
     const inverse = inverseOf(item);
     if (inverse) {
-      replaceQueued(item.qid, { id, patch: inverse, label: item.label ? `${item.label}の取り消し` : undefined });
+      replaceQueued(item.qid, { id, patch: inverse, label: item.label ? `${item.label}の取り消し` : undefined, view: item.undoView });
       void flushQueue();
     } else {
       updateQueued(item.qid, null);
@@ -537,7 +617,8 @@ function dequeue(id: string, patch: Record<string, unknown>): boolean {
 }
 
 // 直近6秒に完了したタスク。続けて完了したら1枚のトーストにまとめ、取り消しは全件に効かせる
-let recentDone: { task: ApiTask; result: Promise<PatchResult>; queued?: boolean }[] = [];
+type RecentDone = { task: ApiTask; result: Promise<PatchResult>; queued?: boolean; settled?: boolean; undone?: boolean };
+let recentDone: RecentDone[] = [];
 let recentTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
@@ -556,12 +637,14 @@ export async function completeWithUndo(task: ApiTask) {
     return;
   }
   lastQuickDoneAt = Date.now();
+  // 取り消した時に一覧へ戻す見た目(戻りの更新が送れるまで、行がどこにも出なかった)
+  const backView = { ...task, completedAt: null } as unknown as Record<string, unknown>;
   const result = patchTask(
     task.id,
     { status: "done" },
-    { undoPatch: { revert: true, from: "done" }, label: `#${task.seq} の完了` }
+    { undoPatch: { revert: true, from: "done" }, undoView: backView, label: `#${task.seq} の完了` }
   );
-  const entry: { task: ApiTask; result: Promise<PatchResult>; queued?: boolean } = { task, result };
+  const entry: RecentDone = { task, result };
   recentDone = [...recentDone.filter((r) => r.task.id !== task.id), entry];
   if (recentTimer) clearTimeout(recentTimer);
   recentTimer = setTimeout(() => {
@@ -578,10 +661,13 @@ export async function completeWithUndo(task: ApiTask) {
       text:
         (batch.length > 1 ? `「${name}」ほか${batch.length - 1}件を完了にしました` : `「${name}」を完了にしました`) +
         (queued ? "(送信待ち)" : ""),
+      // 結果が返るまでは消さない(応答が遅いと、打ち切りまでの間に取り消す手段が無かった)
+      sticky: batch.some((r) => !r.settled && !r.queued),
       action: {
         label: batch.length > 1 ? "すべて取り消す" : "取り消す",
         run: () => {
           recentDone = [];
+          for (const r of batch) r.undone = true;
           // 完了の応答を待ってから戻すので、遅い回線では時間がかかる。押せたことをすぐ見せる。
           // 結果は別の id で出す(その間に別のタスクを完了した時の「取り消す」を上書きしない)
           const latest = batch[batch.length - 1].task;
@@ -594,7 +680,11 @@ export async function completeWithUndo(task: ApiTask) {
               ? Promise.resolve(true)
               : r.result.then(async (res): Promise<boolean> => {
                   if (!res.ok && !res.queued) return false;
-                  const back = await patchTask(r.task.id, { revert: true, from: "done" }, { quiet: true });
+                  const back = await patchTask(
+                    r.task.id,
+                    { revert: true, from: "done" },
+                    { quiet: true, view: { ...r.task, completedAt: null } as unknown as Record<string, unknown> }
+                  );
                   return back.ok || (!back.ok && back.queued);
                 })
           );
@@ -621,6 +711,9 @@ export async function completeWithUndo(task: ApiTask) {
   // 応答を待たずに出す(電波が弱くても、押した手応えをすぐ返す)
   toast();
   const res = await result;
+  entry.settled = true;
+  // 送れたら、いつもの長さで出し直す(結果待ちの間は消さずに出していた)
+  if (res.ok && !entry.undone && (recentDone.includes(entry) || recentDone.length === 0)) toast();
   if (!res.ok && res.queued) {
     // 送信待ちに回ったら、同じトーストを「送信待ち」付きに差し替える。
     // 8秒の打ち切りで回った時は最初のトーストが消えているので、この1件の取り消し付きで出し直す
@@ -635,7 +728,7 @@ export async function completeWithUndo(task: ApiTask) {
           label: "取り消す",
           run: () => {
             if (dequeue(task.id, { status: "done" })) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-            else void patchTask(task.id, { revert: true, from: "done" });
+            else void patchTask(task.id, { revert: true, from: "done" }, { view: backView });
           },
         },
       });
