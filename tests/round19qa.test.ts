@@ -59,10 +59,11 @@ test("R19-M4 配列でない選択肢の質問も自由記述として扱い、�
   assert.equal(getTask(t.id)?.status, "archived");
 });
 
-test("R19-M5 2行目以降に「アーカイブ」と書いた「続ける」には、片付けを望んだ印を付けない", () => {
+test("R19-M5 2行目以降にだけ「アーカイブ」と書いた回答には、片付けを望んだ印を付けない", () => {
   const t = aiTask("M5");
   const q = askQuestion(t.id, "片付けますか?", ["Archive する", "続ける"], AI1);
-  answerQuestion(q.id, "続ける\n古いログのアーカイブは来月考える", "human");
+  // 1行目を選択肢と違う言い方にする(「続ける」で始まると、19回目の直しで先に印を外すので壊し方を測れない)
+  answerQuestion(q.id, "まだ要ります\n古いログのアーカイブは来月考える", "human");
   const it = bucketOf(AI1, t.id);
   assert.equal(it?.bucket, "answered");
   assert.equal(it?.detail.archiveRequested, undefined);
