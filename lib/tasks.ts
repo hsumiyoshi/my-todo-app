@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
 import {
@@ -112,7 +112,9 @@ export function lastDoingBy(id: string): string | null {
     .limit(20)
     .all()) {
     try {
-      if (JSON.parse(log.detail ?? "{}").to === "doing") return log.actor;
+      const d = JSON.parse(log.detail ?? "{}");
+      // 回答で台帳が作業中へ戻した記録は、誰かが作業中にした記録に数えない(人間の作業中に見えた)
+      if (d.to === "doing" && d.reason !== "answer") return log.actor;
     } catch {
       // 壊れた記録は飛ばす
     }
@@ -883,10 +885,12 @@ export function getTaskActivity(id: string, limit = 200) {
  * 作業占有の実効化: 別のAIセッションが占有中のタスクへのAIの書き込み(更新・削除・コメント)は拒否する。
  * 人間と自動処理は常に通す。占有は24時間で自動失効する
  */
-function assertNotHeldByOther(existing: TaskRow, actor: Actor) {
+function assertNotHeldByOther(existing: TaskRow, actor: Actor, op: "update" | "comment" = "update") {
   if (actor.startsWith("ai:") && existing.claimedBy && existing.claimedBy !== actor && claimActive(existing)) {
     throw new ValidationError(
-      `このタスクは ${existing.claimedBy} が作業占有中です。着手しないでください(占有は24時間で自動失効)`
+      op === "comment"
+        ? `このタスクは ${existing.claimedBy} が作業占有中のため、他のセッションはコメントを書けません。占有が外れるまで待ってください(占有は24時間で自動失効)`
+        : `このタスクは ${existing.claimedBy} が作業占有中です。着手しないでください(占有は24時間で自動失効)`
     );
   }
 }
@@ -1091,10 +1095,12 @@ export function updateTask(
   }
   // AIは Archive にしない。報告も検収も無いまま仕事を片付けられてしまう(完了は complete_task だけ)
   if (actor.startsWith("ai:") && patch.status === "archived" && existing.status !== "archived") {
-    throw new ValidationError("AIはタスクを Archive にできません。不要なら add_comment で理由を書き、人間に任せてください");
+    throw new ValidationError("AIはタスクを Archive にできません。不要と思う時は ask_human で「Archive してよいか/続けるか」を選択肢つきで聞いてください(add_comment は人間に通知されず、他のセッションにも出続けます)");
   }
   if (actor.startsWith("ai:")) assertAiMayUpdate(existing, patch, actor, opts);
   let restoreHumanDoing = false;
+  // 取り下げる質問者が、質問した時に占有していたか
+  let withdrawerHeldClaim = false;
   // AIが自分の質問を取り下げて Todo・作業中へ戻す時は、質問前の置き場(他者待ち・Backlog・Inbox)へ戻す。
   // 回答で戻るのと同じにする(取り下げだけ待ち相手が消えて、人間の Todo に紛れ込んでいた)
   if (
@@ -1116,6 +1122,7 @@ export function updateTask(
       // 人間担当の作業中への質問の取り下げは、人間の作業中へ戻す(回答で戻るのと同じ。AIの占有は付けない)
       patch.status = "doing";
       restoreHumanDoing = true;
+      withdrawerHeldClaim = first.askedBy === actor && first.prevClaimedBy === actor;
     }
   }
 
@@ -1230,7 +1237,7 @@ export function updateTask(
     now: nowIso(),
   });
   // 質問した自分が作業中にしていた物なら、占有も戻して作業を続ける(外すと宙に浮いた)
-  if (restoreHumanDoing && plan.autoClaimed && lastDoingBy(id) !== actor) {
+  if (restoreHumanDoing && plan.autoClaimed && !withdrawerHeldClaim && lastDoingBy(id) !== actor) {
     delete plan.changes.claimedBy;
     delete plan.changes.claimedAt;
     plan.autoClaimed = false;
@@ -1287,6 +1294,8 @@ export function updateTask(
       updated.recur &&
       updated.acceptance &&
       latestReviewResult(id) !== "reject" &&
+      // AIに委任した日課だけ。人間担当の日課をAIが手伝って完了した物は、人間が確かめる
+      updated.assigneeType === "ai" &&
       // 人間が出した日課だけ。AIが自分で起票した日課は、人間が一度は中身を見る
       originCreator(updated) === "human"
     ) {
@@ -1442,7 +1451,7 @@ export function deleteTask(id: string, actor: Actor): boolean {
         .get();
     if (existing.createdBy !== actor || existing.completedAt || ["done", "archived"].includes(existing.status) || humanTouched) {
       throw new ValidationError(
-        "AIが削除できるのは、自分が起票して人間の手が入っていないタスクだけです。不要なら add_comment で理由を書き、人間に任せてください"
+        "AIが削除できるのは、自分が起票して人間の手が入っていないタスクだけです。不要と思う時は ask_human で「Archive してよいか/続けるか」を選択肢つきで聞いてください(add_comment は人間に通知されず、他のセッションにも出続けます)"
       );
     }
   }
@@ -1503,7 +1512,7 @@ export function addComment(id: string, text: string, actor: Actor, kind?: Commen
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return false;
-  assertNotHeldByOther(existing, actor);
+  assertNotHeldByOther(existing, actor, "comment");
   logActivity(id, actor, "comment", kind ? { text: text.trim(), kind } : { text: text.trim() });
   // 占有者の途中経過コメントも「触っている」証拠なので占有を延ばす
   if (existing.claimedBy === actor) {
@@ -1546,7 +1555,7 @@ export function addNote(id: string, text: string, actor: Actor, key?: string): b
   assertText(text, "comment text", 20_000);
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return false;
-  assertNotHeldByOther(existing, actor);
+  assertNotHeldByOther(existing, actor, "comment");
   logActivity(id, actor, "comment", { text: text.trim(), kind: "note", key });
   return true;
 }
@@ -2211,11 +2220,12 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
         // 未検収のAIの完了への人間の確認は、検収の前の会話なので返信を求める
         or(
           notInArray(tasks.status, ["done", "archived", "waiting"]),
-          and(eq(tasks.status, "done"), isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%"))
+          // 検収前に Archive へ片付けた完了も、検収キューには残るので同じく届ける
+          and(inArray(tasks.status, ["done", "archived"]), isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%"))
         ),
         // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ。
         // ただしAIが完了した検収待ちへの確認は、人間担当でも完了したAIへ届ける
-        or(eq(tasks.assigneeType, "ai"), and(eq(tasks.status, "done"), like(tasks.completedBy, "ai:%")))
+        or(eq(tasks.assigneeType, "ai"), and(inArray(tasks.status, ["done", "archived"]), like(tasks.completedBy, "ai:%")))
       )
     )
     .all();
@@ -2332,15 +2342,17 @@ export function completeTask(
   });
   if (!task) return null;
   let unread: string | undefined;
-  // 報告の直前の会話が人間の指示(種類なし)で、着手より後に書かれていたら、読まずに完了した可能性がある
-  const before = db
+  // 着手より後に人間が書いた指示(種類なし)のうち、このAIが後で返していない物は、読まずに完了した可能性がある。
+  // 回答・定型記録は飛ばして遡る(質問の前に書かれた指示が、回答の陰に隠れていた)
+  const recent = db
     .select()
     .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment")))
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), gt(activityLog.createdAt, since)))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
-    .limit(5)
+    .limit(50)
     .all();
-  for (const c of before) {
+  const pending: string[] = [];
+  for (const c of recent) {
     let detail: { text?: string; kind?: string } = {};
     try {
       detail = JSON.parse(c.detail ?? "{}");
@@ -2348,10 +2360,11 @@ export function completeTask(
       continue;
     }
     if (detail.kind === "report" && c.actor === actor) continue; // 今書いた報告
-    if (detail.kind === "note" || c.actor === SYSTEM_ACTOR) continue;
-    if (c.actor === "human" && !detail.kind && c.createdAt > since) unread = String(detail.text ?? "");
-    break;
+    if (detail.kind === "note" || c.actor === SYSTEM_ACTOR) continue; // 定型記録は返事に数えない
+    if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする
+    if (c.actor === "human" && !detail.kind) pending.unshift(String(detail.text ?? ""));
   }
+  if (pending.length > 0) unread = pending.join("\n");
   const done = getTask(id) ?? task;
   return { task: done, autoApproved: done.reviewedBy === AUTO_REVIEWER, ...(unread ? { unreadHumanComment: unread } : {}) };
 }

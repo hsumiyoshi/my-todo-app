@@ -159,7 +159,7 @@ function createDb(): DB {
 
   // 質問の前の置き場(他者待ちに質問しても、回答後に元の置き場と待ち相手へ戻すため。v65)
   const qcols = sqlite.prepare("PRAGMA table_info(questions)").all() as { name: string }[];
-  for (const col of ["prev_status", "prev_waiting_for"]) {
+  for (const col of ["prev_status", "prev_waiting_for", "prev_claimed_by"]) {
     if (!qcols.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE questions ADD COLUMN ${col} TEXT`);
   }
   // 移行(一度きり): 定型記録のコメントに種類(kind)を付ける。

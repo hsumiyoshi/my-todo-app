@@ -59,7 +59,9 @@ export function askQuestion(
 
   // 名指しの委任は、名指しのセッションに任せる(他のセッションが質問すると回答が名指し側に届き、質問者は待ち続けた)
   if (actor.startsWith("ai:") && task.assigneeType === "ai" && task.assigneeId && `ai:${task.assigneeId}` !== actor) {
-    throw new ValidationError(`このタスクは ai:${task.assigneeId} の名指しです。補足は add_comment で残してください`);
+    throw new ValidationError(
+      `このタスクは ai:${task.assigneeId} の名指しです。補足は add_comment で残してください(名指しのセッションが占有中なら、外れるまで書けません)`
+    );
   }
   // 他のセッションの質問中に質問を重ねない。重ねると「質問: …」が上書きされ、
   // 先の質問に回答が付いても判断待ちのまま残り、先に聞いたセッションが再開できない
@@ -85,7 +87,11 @@ export function askQuestion(
     ["waiting_ext", "backlog", "inbox"].includes(task.status) ||
     // 人間担当の作業中は、回答後も作業中へ戻す(人間の「作業中」を Todo へ落とさない)
     (task.status === "doing" && task.assigneeType !== "ai")
-      ? { prevStatus: task.status, prevWaitingFor: task.status === "waiting_ext" ? task.waitingFor : null }
+      ? {
+          prevStatus: task.status,
+          prevWaitingFor: task.status === "waiting_ext" ? task.waitingFor : null,
+          prevClaimedBy: task.claimedBy === actor ? actor : null,
+        }
       : task.status === "waiting"
         ? (() => {
             const first = db
@@ -94,9 +100,14 @@ export function askQuestion(
               .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
               .orderBy(asc(questions.createdAt))
               .get();
-            return { prevStatus: first?.prevStatus ?? null, prevWaitingFor: first?.prevWaitingFor ?? null };
+            return {
+              prevStatus: first?.prevStatus ?? null,
+              prevWaitingFor: first?.prevWaitingFor ?? null,
+              // 同じ質問者が重ねて質問した時は、最初の質問の占有を引き継ぐ(判断待ちの間は占有が外れている)
+              prevClaimedBy: first?.askedBy === actor ? first.prevClaimedBy : null,
+            };
           })()
-        : { prevStatus: null, prevWaitingFor: null };
+        : { prevStatus: null, prevWaitingFor: null, prevClaimedBy: null };
   updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor, { allowWaiting: true });
 
   const row = db
@@ -109,6 +120,7 @@ export function askQuestion(
       createdAt: new Date().toISOString(),
       prevStatus: prev.prevStatus,
       prevWaitingFor: prev.prevWaitingFor,
+      prevClaimedBy: prev.prevClaimedBy,
     })
     .returning()
     .get();
@@ -210,7 +222,9 @@ function answerInTransaction(
     .get();
   const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
   // 質問したAIが作業中にしていたか(回答で戻す移動の前に見る。移動の後は人間の記録になる)
-  const askerWasDoing = row.askedBy.startsWith("ai:") && lastDoingBy(row.taskId) === row.askedBy;
+  // 質問した時に占有していたか(2回目の質問・人間が始めた作業中を claim して手伝った物も含む)で決める
+  const askerWasDoing =
+    row.askedBy.startsWith("ai:") && (row.prevClaimedBy === row.askedBy || lastDoingBy(row.taskId) === row.askedBy);
   if (current && !remaining && current.status === "waiting") {
     // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox・人間担当の作業中はそのまま。AI担当の Todo・作業中は Todo で再開)
     task =

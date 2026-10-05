@@ -158,7 +158,9 @@ export function sessionView(me: Actor): SessionView {
   // 検収待ちの完了への確認は、完了したセッションにだけ届ける(作業していないセッションが返事をしないように)
   const needsResponse = listNeedsResponse()
     .filter((n) =>
-      n.task.status === "done" ? n.task.completedBy === me && take(n.task) : actionable(n.task) && take(n.task)
+      ["done", "archived"].includes(n.task.status)
+        ? n.task.completedBy === me && take(n.task)
+        : actionable(n.task) && take(n.task)
     )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
     .map((n) =>
@@ -166,7 +168,7 @@ export function sessionView(me: Actor): SessionView {
         comment: n.comment,
         commentAt: n.commentAt,
         canStart: ["todo", "doing"].includes(n.task.status),
-        ...(n.task.status === "done" ? { awaitingReview: true } : {}),
+        ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
       })
     );
 

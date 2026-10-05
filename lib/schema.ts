@@ -66,6 +66,8 @@ export const questions = sqliteTable("questions", {
   /** 質問した時点の置き場と待ち相手(他者待ちだった時だけ記録し、回答後に戻す) */
   prevStatus: text("prev_status"),
   prevWaitingFor: text("prev_waiting_for"),
+  /** 質問した時点で質問者が占有していたら、その質問者(回答・取り下げで作業中へ戻す時に占有も戻す) */
+  prevClaimedBy: text("prev_claimed_by"),
 });
 
 /** Web Push の購読(ブラウザごとに1行) */

@@ -78,7 +78,8 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    AIの完了は人間の**検収待ち**になり、人間が検収キューで承認か差し戻しをする。
    未回答の質問が残っていると完了できない。完了・Archive の状態での起票、Archive への移動もできない。
    結果に `unreadHumanComment` があれば、着手後の人間の指示を読まずに完了した可能性がある。読んで、必要なら add_comment で答える。
-   不要になったタスクは、add_comment で理由を書いて人間に任せる
+   不要になったと思うタスクは、ask_human で「Archive してよいか/続けるか」を選択肢つきで聞く。
+   add_comment は人間に通知されず、他のセッションの候補にも出続ける
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)
 7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
