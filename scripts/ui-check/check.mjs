@@ -143,6 +143,38 @@ const style = (loc, props) =>
     return { ...Object.fromEntries(ps.map((p) => [p, c.getPropertyValue(p)])), top: r.top, bottom: r.bottom, left: r.left, right: r.right };
   }, props);
 
+/**
+ * 要素の文字色の実効コントラスト(祖先の opacity を掛け、ページの背景と混ぜた色で測る)。
+ * 色だけ見ると、控えめ表示の opacity で赤が薄まっても気づけない(7回目)
+ */
+const effectiveContrast = (loc) =>
+  loc.evaluateAll((els) => {
+    const rgb = (s) => (s.match(/[\d.]+/g) ?? []).map(Number);
+    const lum = ([r, g, b]) => {
+      const f = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const bgOf = (el) => {
+      for (let e = el; e; e = e.parentElement) {
+        const c = rgb(getComputedStyle(e).backgroundColor);
+        if (c.length >= 3 && (c[3] === undefined || c[3] > 0.5)) return c.slice(0, 3);
+      }
+      return [255, 255, 255];
+    };
+    return els.map((el) => {
+      let alpha = 1;
+      for (let e = el; e; e = e.parentElement) alpha *= Number(getComputedStyle(e).opacity);
+      const fg = rgb(getComputedStyle(el).color);
+      const bg = bgOf(el);
+      const mixed = [0, 1, 2].map((i) => fg[i] * alpha + bg[i] * (1 - alpha));
+      const [a, b] = [lum(mixed), lum(bg)].sort((x, y) => y - x);
+      return Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100;
+    });
+  });
+
+/** 2つの矩形が重なるか */
+const overlaps = (a, b) => !!a && !!b && !(a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x);
+
 /** CDP のタッチで長押しする(Playwright の tap は長押しを作れない) */
 async function longPress(page, loc, ms = 650) {
   const box = await loc.boundingBox();
@@ -190,6 +222,22 @@ async function shot(page, name) {
     .locator(".horizon-group .row.overdue-row .row-title")
     .evaluateAll((els) => [...new Set(els.map((e) => getComputedStyle(e).color))]);
   check("mobile home: 締切超過のタイトルは全行同じ色(AI行も赤)", overdueColors.length === 1, JSON.stringify(overdueColors));
+  const contrasts = await effectiveContrast(home.locator(".horizon-group .row.overdue-row .row-title"));
+  check("mobile home: 締切超過のタイトルは薄めても実効コントラスト3.0以上", contrasts.length > 0 && Math.min(...contrasts) >= 3, JSON.stringify(contrasts));
+  // 行頭の ○ と #番号 の縦位置: 中心が3px以内で揃う(○だけ上下にずれて見えた。7回目)
+  const leadGap = await home.locator(".horizon-group .row").evaluateAll((rows) =>
+    rows
+      .map((r) => {
+        const a = r.querySelector(".status-btn")?.getBoundingClientRect();
+        const b = r.querySelector(".task-id")?.getBoundingClientRect();
+        return a && b ? Math.round(Math.abs(a.top + a.height / 2 - (b.top + b.height / 2))) : null;
+      })
+      .filter((x) => x !== null)
+  );
+  check("mobile home: 行頭の ○ と #番号 の中心が3px以内", leadGap.length > 0 && Math.max(...leadGap) <= 3, JSON.stringify([...new Set(leadGap)]));
+  // 親の番号(↳ #12)は行末で割らない
+  const parentLines = await home.locator(".parent-ref").evaluateAll((els) => els.map((e) => e.getClientRects().length));
+  check("mobile home: 親の番号(↳ #n)が1行に収まる", parentLines.every((n) => n === 1), JSON.stringify(parentLines));
 
   // トーストと質問の箱: 取り消しトーストが出ている時に箱を開いても、選択肢に重ならない
   await home.evaluate(() =>
@@ -245,6 +293,29 @@ async function shot(page, name) {
     // シートは左右と下に8px余白を取る浮いたカード
     check("mobile sheet: 画面下に固定", st.position === "fixed" && st.bottom >= 844 - 16, JSON.stringify(st));
     await shot(sheetPage, "sheet");
+    // 取り消しトーストはシートに重ならず、シートより手前に出る(押せる)
+    await sheetPage.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("todo:toast", { detail: { text: "番兵", action: { label: "取り消す", run: () => {} } } }))
+    );
+    await sheetPage.waitForTimeout(500);
+    const tb = await sheetPage.locator(".app-toasts").boundingBox();
+    const sb = await sheet.boundingBox();
+    const onTop = await sheetPage.evaluate(() => {
+      const r = document.querySelector(".app-toasts")?.getBoundingClientRect();
+      if (!r) return false;
+      return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".app-toasts");
+    });
+    check("mobile sheet: トーストがシートに重ならず押せる", !overlaps(tb, sb) && onTop, JSON.stringify({ tb, sb, onTop }));
+    // 他者待ちは「誰を待つ?」を聞いてから移す。空のままでは移さない
+    await sheet.locator(".popover-item", { hasText: "他者待ち" }).tap();
+    await sheetPage.waitForTimeout(300);
+    const who = sheet.locator(".status-sheet-who input");
+    check("mobile sheet: 他者待ちを選ぶと待ち相手の入力欄が出る", (await who.count()) === 1);
+    if (await who.count()) {
+      check("mobile sheet: 待ち相手が空なら「移す」は押せない", await sheet.locator(".status-sheet-who button[type=submit]").isDisabled());
+      const lb = await style(sheet.locator(".status-sheet-who-label"), ["text-align"]);
+      check("mobile sheet: 入力欄の見出しは左寄せ", lb["text-align"] === "left" || lb["text-align"] === "start", JSON.stringify(lb));
+    }
   }
   await sheetPage.close();
 
@@ -274,6 +345,13 @@ async function shot(page, name) {
     const t = await style(proc.locator(".app-toasts"), ["position"]);
     const b = await style(pbar, ["position"]);
     check("mobile process: トーストが判断バーより上に出る", t.bottom <= b.top, `toast.bottom=${t.bottom} bar.top=${b.top}`);
+    // 失敗のトーストは画面上部に出す(判断バー・質問の箱と競らない)
+    await proc.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("todo:toast", { detail: { text: "番兵の失敗", tone: "error" } }))
+    );
+    await proc.waitForTimeout(300);
+    const et = await proc.locator(".app-toasts.top").boundingBox();
+    check("mobile process: 失敗のトーストは画面上部に出る", et && et.y < 844 / 3, JSON.stringify(et));
   }
   await proc.close();
 
@@ -298,6 +376,15 @@ async function shot(page, name) {
   await nav.waitForTimeout(400);
   const statsItem = await nav.locator(".sheet .sheet-item", { hasText: "統計" }).boundingBox();
   check("mobile nav: 「統計」がスクロールなしで見える", statsItem && statsItem.y + statsItem.height <= 844, JSON.stringify(statsItem));
+  // 項目名の書き出しが揃う(「検索」だけ中央に寄っていた。7回目)
+  const labelLefts = await nav.locator(".sheet .sheet-item .sheet-label").evaluateAll((els) =>
+    els.map((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return Math.round(range.getBoundingClientRect().left - e.closest(".sheet-item").getBoundingClientRect().left);
+    })
+  );
+  check("mobile nav: シートの項目名の書き出しが揃う", labelLefts.length > 0 && Math.max(...labelLefts) - Math.min(...labelLefts) <= 2, JSON.stringify([...new Set(labelLefts)]));
   await nav.close();
 
   // タイムライン: 6時から見せる
@@ -321,6 +408,19 @@ async function shot(page, name) {
     const field = await ta.boundingBox();
     check("small process: 入力中は判断バーが1段になる", bar && bar.height <= 70, JSON.stringify(bar));
     check("small process: 判断バーが入力欄に重ならない", bar && field && (bar.y >= field.y + field.height || bar.y + bar.height <= field.y), JSON.stringify({ bar, field }));
+    // キーボード(300px)が出ても、最下段の入力欄はバーより上に出せる(本文の下余白が足りる)
+    await proc.evaluate(() => document.documentElement.style.setProperty("--kb-inset", "300px"));
+    await proc.locator(".process-fields input").focus();
+    await proc.waitForTimeout(200);
+    await ta.focus();
+    await proc.waitForTimeout(900);
+    const bar2 = await proc.locator(".process-actions").boundingBox();
+    const field2 = await ta.boundingBox();
+    check("small process: キーボード表示中も入力欄がバーより上に出る", bar2 && field2 && field2.y + field2.height <= bar2.y, JSON.stringify({ bar2, field2 }));
+    await proc.evaluate(() => document.documentElement.style.removeProperty("--kb-inset"));
+    // 長いタイトルは折り返して全文が見える(横にはみ出さない)
+    const title = await proc.locator(".process-title").evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth, tag: e.tagName }));
+    check("small process: タイトルの全文が横にはみ出さない", title.sw <= title.cw + 1, JSON.stringify(title));
   }
   // メニューシート: 375x667 でも全項目がスクロールなしで収まる
   const nav = await open(ctx, "/", "small nav");
@@ -354,29 +454,46 @@ async function shot(page, name) {
       .map((r) => Math.round(r.getBoundingClientRect().height))
   );
   check("laptop home: 長いタイトルの行が2段以内(高さ64px以下)", tall.every((h) => h <= 64), JSON.stringify(tall));
+  // 週次の手順帯: 1024px でも1段(折り返して2段になっていた。7回目)
+  const wk = await open(ctx, "/weekly?step=1", "laptop weekly");
+  const tops = await wk.locator(".weekly-steps li").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  check("laptop weekly: 手順帯が1段", tops.length > 0 && new Set(tops).size === 1, JSON.stringify(tops));
   await ctx.close();
 }
 
 // ---- 取り消しの整合: 予定変更を取り消したら締切変更の記録(📅)を残さない ----
 {
   const ctx = await newContext("desktop");
+  // ctx.request は画面のクッキーを送らないことがあり、以前は 401 の空応答で常に合格していた。
+  // ログインの応答からクッキーを取り、API へ明示して送る
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: PASSWORD }),
+  });
+  const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  const api = async (p) => {
+    const r = await fetch(`${BASE}${p}`, { headers: { cookie } });
+    return { status: r.status, json: await r.json().catch(() => null) };
+  };
   const page = await ctx.newPage();
   await page.goto(`${BASE}/`);
   await page.waitForTimeout(800);
   const row = page.locator(".horizon-group .row.overdue-row").first();
+  check("undo: 台帳に締切超過の行がある(番兵の前提)", (await row.count()) > 0);
   if (await row.count()) {
-    const id = await row.evaluate((el) => el.closest(".row-wrap")?.getAttribute("data-id") ?? null);
-    const seq = (await row.locator(".task-id").textContent())?.replace("#", "");
+    const seq = Number((await row.locator(".task-id").textContent())?.replace("#", ""));
     await row.hover();
     await row.locator(".resched button", { hasText: "明日" }).click();
     await page.waitForTimeout(500);
     await page.locator(".app-toast .ghost-btn", { hasText: "取り消す" }).click();
     await page.waitForTimeout(7500);
-    const list = await (await ctx.request.get(`${BASE}/api/tasks?q=${seq}`)).json();
-    const task = list.tasks?.[0];
-    const detail = task ? await (await ctx.request.get(`${BASE}/api/tasks/${task.id}`)).json() : null;
-    const notes = (detail?.activity ?? []).filter((a) => a.action === "comment" && String(a.detail).includes("予定を動かしたため"));
-    check("undo: 取り消した予定変更の📅記録が残らない", notes.length === 0, `id=${id ?? task?.id} notes=${notes.length}`);
+    const list = await api(`/api/tasks?view=horizon`);
+    const task = (list.json?.tasks ?? []).find((t) => t.seq === seq);
+    const detail = task ? await api(`/api/tasks/${task.id}`) : null;
+    check("undo: 対象のタスクを API で読める(空の応答で合格にしない)", list.status === 200 && !!task && detail?.status === 200, `list=${list.status} seq=${seq} found=${!!task}`);
+    const notes = (detail?.json?.activity ?? []).filter((a) => a.action === "comment" && String(a.detail).includes("予定を動かしたため"));
+    check("undo: 取り消した予定変更の📅記録が残らない", notes.length === 0, `seq=${seq} notes=${notes.length}`);
   }
   await ctx.close();
 }

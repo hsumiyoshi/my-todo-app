@@ -1,4 +1,4 @@
-# プッシュごとに型・台帳のユニットテスト・CSS の構造を確かめる。
+# プッシュごとに型・台帳のユニットテスト・CSS の構造・本番ビルドを確かめる。
 # 画素比較(scripts/ui-check/check.mjs)は台帳と日付に依存するのでローカルで回す
 name: check
 
@@ -22,3 +22,6 @@ jobs:
         run: npm test
       - name: CSS の構造チェック
         run: npm run check:css
+      # 型が通っても、サーバー/クライアントの境界違反などはビルドでしか出ない
+      - name: 本番ビルド
+        run: npm run build

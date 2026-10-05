@@ -24,6 +24,16 @@ SETS=(
   "e2e:r5api"
   "ui:r4ui"
 )
+# どの組にも入っていないテストは失敗にする(新しいテストを足して SETS に書き忘れると、黙って流れない)
+REGISTERED=" $(printf '%s ' "${SETS[@]}" | sed 's/[a-z0-9]*://g') "
+for f in "$ROOT"/scripts/e2e/*.mjs; do
+  name="$(basename "$f" .mjs)"
+  [ "$name" = "seed" ] && continue
+  case "$REGISTERED" in
+    *" $name "*) ;;
+    *) echo "未登録の E2E: scripts/e2e/${name}.mjs を run.sh の SETS に入れてください" >&2; FAILED=$((FAILED + 1)) ;;
+  esac
+done
 if [ $# -gt 0 ]; then SETS=("e2e:$*"); fi
 
 for group in "${SETS[@]}"; do

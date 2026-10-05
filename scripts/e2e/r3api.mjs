@@ -40,8 +40,9 @@ const next1 = tasks.find((x) => x.recurFrom === t1.id);
 check("carry: original stays done", tasks.find((x) => x.id === t1.id).status === "done");
 check("carry: next becomes todo today", next1 && next1.status === "todo" && next1.scheduledDate === today, JSON.stringify(next1 && [next1.status, next1.scheduledDate]));
 check("carry: only one open instance", tasks.filter((x) => x.title === "R3 日次確認" && x.status !== "done").length === 1);
-const radar = (await req("GET", "/api/radar")).json;
-check("carry: rejected list shows next, not original", radar.rejected.some((x) => x.task.id === next1.id) && !radar.rejected.some((x) => x.task.id === t1.id));
+// 7回目以降: AIの帰り道(差し戻し・未応答)は start_session だけが返す(/api/radar からは外した)
+const ss1 = (await call("start_session")).json;
+check("carry: rejected list shows next, not original", ss1.rejected.some((x) => x.task.id === next1.id) && !ss1.rejected.some((x) => x.task.id === t1.id));
 // re-complete next after reject → not auto
 c = await call("complete_task", { id: next1.id, report: "ログ確認した" });
 const rv = (await req("GET", "/api/review")).json;
@@ -54,7 +55,7 @@ await req("POST", `/api/tasks/${aTask.id}/comments`, { text: "これも見て" }
 const aTask2 = (await req("POST", "/api/tasks", { title: "R3 AIタスク2", status: "todo", assigneeType: "ai" })).json.task;
 // 6回目以降: 定型記録は種類(kind: "note")で見分ける。画面の定型ボタンと同じ送り方にする
 await req("POST", `/api/tasks/${aTask2.id}/comments`, { text: "📅 週次レビューで締切を 10/10 に変更", kind: "note" });
-const nr = (await req("GET", "/api/radar")).json.needsResponse.map((x) => x.task.id);
+const nr = (await call("start_session")).json.needsResponse.map((x) => x.task.id);
 check("needsResponse: AI task human comment included", nr.includes(aTask.id));
 check("needsResponse: human task excluded", !nr.includes(hTask.id));
 check("needsResponse: 📅 note excluded", !nr.includes(aTask2.id));

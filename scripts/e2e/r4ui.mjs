@@ -55,7 +55,9 @@ const m = await mctx.newPage();
 await m.goto(`${B}/`);
 await m.waitForTimeout(1200);
 const target = m.locator(".row", { hasText: "図書館の本を返す" });
-await target.scrollIntoViewIfNeeded();
+// 画面の下端に寄せると、固定の「ホライズン」ボタンの裏になって長押しがそちらに当たる。中央へ寄せる
+await target.evaluate((e) => e.scrollIntoView({ block: "center" }));
+await m.waitForTimeout(300);
 const bb = await target.locator(".status-btn").boundingBox();
 const cdp = await mctx.newCDPSession(m);
 await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: bb.x + 15, y: bb.y + 15 }] });
