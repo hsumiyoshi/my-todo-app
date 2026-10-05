@@ -64,7 +64,6 @@ const NO_STYLE_OK = new Set(
     "active",
     "open",
     "collapsed",
-    "composing",
     "struck",
     "error",
     "question",
@@ -318,6 +317,29 @@ async function shot(page, name) {
     }
   }
   await sheetPage.close();
+
+  // タスク詳細のコメント入力: 画面下に固定せず、フォーカスで見える位置へスクロールする。
+  // 固定表示は iOS でキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れた(v67)
+  const detail = await open(ctx, "/", "mobile detail");
+  await detail.locator(".horizon-group .row .row-title").first().tap();
+  await detail.waitForSelector(".modal-panel .comment-box textarea");
+  const ta = detail.locator(".modal-panel .comment-box textarea");
+  await ta.focus();
+  await detail.waitForTimeout(900);
+  const composer = await detail.evaluate(() => {
+    const box = document.querySelector(".modal-panel .comment-box");
+    const r = box.querySelector("textarea").getBoundingClientRect();
+    return { position: getComputedStyle(box).position, top: Math.round(r.top), bottom: Math.round(r.bottom), ih: innerHeight };
+  });
+  // 見える範囲の中ほど(上から25〜60%)に来れば、iOS の浮いた入力補助バー(^ ∨ ✓)にも隠れない。
+  // 入力中は下に余白を足すので、ページの最後の方の欄でも中ほどまで送れる
+  const mid = (composer.top + composer.bottom) / 2;
+  check(
+    "mobile detail: コメント入力欄は固定せず、フォーカスで画面の中ほどへ来る",
+    composer.position !== "fixed" && mid >= composer.ih * 0.25 && mid <= composer.ih * 0.6,
+    JSON.stringify(composer)
+  );
+  await detail.close();
 
   // 検収
   const review = await open(ctx, "/review", "mobile review");
