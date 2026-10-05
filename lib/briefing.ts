@@ -1,7 +1,7 @@
 import { and, desc, eq, like, notInArray, or, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, tasks } from "./schema";
-import { getTask, latestReviewResult, toApi, type Task } from "./tasks";
+import { archiveRequestPending, getTask, latestReviewResult, toApi, type Task } from "./tasks";
 import { questionsForTask } from "./questions";
 import { STATUS_LABEL_JA } from "./labels";
 
@@ -19,6 +19,10 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   const db = getDb();
 
   let md = `# 作業指示書 #${task.seq}: ${task.title}\n\n`;
+  // 片付けを望んだらしい回答の後は、着手させずに聞き直させる(start_session を通らない起動で着手していた)
+  if (archiveRequestPending(id)) {
+    md += `> ⚠ 最新の回答は、人間が片付けを望んだ可能性があります。着手せず、ask_human で「Archive する」「続ける」を聞き直してください\n\n`;
+  }
   md += line("ステータス", STATUS_LABEL_JA[task.status] ?? task.status);
   md += line("締切", task.dueDate);
   md += line("優先度", task.priority !== null ? `P${task.priority}` : null);

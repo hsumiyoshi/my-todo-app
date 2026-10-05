@@ -8,6 +8,7 @@ import {
   ambiguousArchiveOption,
   ARCHIVE_OPTION,
   ARCHIVE_WITHDRAWN,
+  humanTookOver,
   lastDoingBy,
   RECORD_MAX,
   updateTask,
@@ -258,8 +259,11 @@ function answerInTransaction(
   const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
   // 質問したAIが作業中にしていたか(回答で戻す移動の前に見る。移動の後は人間の記録になる)
   // 質問した時に占有していたか(2回目の質問・人間が始めた作業中を claim して手伝った物も含む)で決める
+  // 人間が引き取った(質問者の claim の後で人間が自分で作業中にした)物は戻さない(「自分でやる」と答えても占有が戻った)
   const askerWasDoing =
-    row.askedBy.startsWith("ai:") && (row.prevClaimedBy === row.askedBy || lastDoingBy(row.taskId) === row.askedBy);
+    row.askedBy.startsWith("ai:") &&
+    !humanTookOver(row.taskId, row.askedBy) &&
+    (row.prevClaimedBy === row.askedBy || lastDoingBy(row.taskId) === row.askedBy);
   if (current && !remaining && current.status === "waiting") {
     // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox・人間担当の作業中はそのまま。AI担当の Todo・作業中は Todo で再開)
     task =
@@ -346,7 +350,13 @@ export function answerViaCommentWithTask(
     .all();
   if (open.length === 0) return null;
   // 「Archive する」は、片付けを聞いた質問への回答にする(重ねた質問では最も古い作業の質問に入り、片付けの質問が残った)
-  const target = open.find((q) => archivesTask(q.options, text) && parseJsonOptions(q.options).length > 0) ?? open[0];
+  // 本文が1つの質問の選択肢とだけ一致すれば、その質問への回答にする(「続ける」が形式の質問に入っていた)
+  const head = text.trim().split("\n")[0]?.trim() ?? "";
+  const byOption = open.filter((q) => parseJsonOptions(q.options).some((o) => typeof o === "string" && o.trim() === head));
+  const target =
+    open.find((q) => archivesTask(q.options, text) && parseJsonOptions(q.options).length > 0) ??
+    (byOption.length === 1 ? byOption[0] : undefined) ??
+    open[0];
   return answerQuestion(target.id, text, actor);
 }
 

@@ -31,13 +31,14 @@ test("片付けと紛らわしい選択肢(表記ゆれ・理由つき)は質問
   askQuestion(t.id, "片付けますか?", ["Archive する", "続ける"], AI1);
 });
 
-test("「Archive する」を出した質問への「続ける(Archiveはしない)」には、片付けの印を付けない", () => {
-  const t = createTask({ title: "否定の回答", status: "todo", assigneeType: "ai" }, "human");
-  const q = askQuestion(t.id, "まだ要る?", ["Archive する", "続ける"], AI1);
-  answerQuestion(q.id, "続ける(Archiveはしない)", "human");
-  const item = sessionView(AI1).buckets.answered.find((i) => i.id === t.id);
-  assert.ok(item);
-  assert.equal(item?.detail?.archiveRequested, undefined);
+test("「Archive する」を出した質問への「続ける」は印を付けず、「続ける…アーカイブ」のような曖昧な回答には聞き直しの印を付ける", () => {
+  const plain = createTask({ title: "続ける", status: "todo", assigneeType: "ai" }, "human");
+  answerQuestion(askQuestion(plain.id, "まだ要る?", ["Archive する", "続ける"], AI1).id, "続ける", "human");
+  assert.equal(sessionView(AI1).buckets.answered.find((i) => i.id === plain.id)?.detail?.archiveRequested, undefined);
+  // 20回目: 先頭が「続ける」でも、片付けの語があれば聞き直させる(「続ける必要なし。アーカイブして」で再開していた)
+  const t = createTask({ title: "曖昧な回答", status: "todo", assigneeType: "ai" }, "human");
+  answerQuestion(askQuestion(t.id, "まだ要る?", ["Archive する", "続ける"], AI1).id, "続ける必要なし。アーカイブして", "human");
+  assert.equal(sessionView(AI1).buckets.answered.find((i) => i.id === t.id)?.detail?.archiveRequested, true);
 });
 
 test("重ねた質問へのコメント欄の「Archive する」は、片付けを聞いた質問への回答にする", () => {

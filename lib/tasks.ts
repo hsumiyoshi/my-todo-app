@@ -107,6 +107,16 @@ export function lastDoingBy(id: string): string | null {
   return lastDoing(id)?.actor ?? null;
 }
 
+/**
+ * 人間担当を手伝うAIの claim の後で、人間が自分で作業中にしたか(人間が引き取った)。
+ * 作業中の欄の印・回答での占有の戻し・claim の取り直しの記録で同じ判定を使う
+ */
+export function humanTookOver(id: string, actor: string): boolean {
+  const d = lastDoing(id);
+  const c = lastClaimAt(id, actor);
+  return d?.actor === "human" && !!c && d.at > c;
+}
+
 /** そのセッションが最後に claim した記録の時刻(claim_task と、作業中にした時の自動の claim) */
 export function lastClaimAt(id: string, actor: string): string | null {
   return (
@@ -1176,6 +1186,16 @@ export function updateTask(
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
   const patch = parseTaskFields(rawPatch);
+  // 人間が自分で作業中にしたタスクから手伝いのAIが status=todo で手を引く時は、占有だけ外す
+  // (人間の作業中が Todo に落ちていた)
+  const releaseFromHumanDoing =
+    actor.startsWith("ai:") &&
+    patch.status === "todo" &&
+    existing.status === "doing" &&
+    existing.assigneeType !== "ai" &&
+    existing.claimedBy === actor &&
+    lastDoing(id)?.actor === "human";
+  if (releaseFromHumanDoing) delete patch.status;
   if (patch.parentId) assertParent(patch.parentId, id);
   assertBlockOrder(
     patch.timeBlockStart !== undefined ? patch.timeBlockStart : existing.timeBlockStart,
@@ -1354,7 +1374,9 @@ export function updateTask(
   }
   // 占有したまま着手していない Todo を、AIが status=todo で返したら占有を外す(手を引いた)。
   // 状態が同じなので外れず、24時間誰も拾えなかった
-  const unclaiming = actor.startsWith("ai:") && patch.status === "todo" && existing.status === "todo" && existing.claimedBy === actor;
+  const unclaiming =
+    releaseFromHumanDoing ||
+    (actor.startsWith("ai:") && patch.status === "todo" && existing.status === "todo" && existing.claimedBy === actor);
   if (unclaiming) {
     plan.changes.claimedBy = null;
     plan.changes.claimedAt = null;
@@ -1473,9 +1495,11 @@ export function updateTask(
     result.assigneeType === "ai" &&
     result.status === "todo" &&
     // 手を引いた委任も、次のセッションを起こす(webhook で動かす運用では次の巡回まで止まった)
-    (existing.status !== "todo" || existing.assigneeType !== "ai" || unclaiming)
+    (existing.status !== "todo" || existing.assigneeType !== "ai" || unclaiming) &&
+    // 片付けを望んだらしい回答の委任では起こさない(起こされたセッションが指示書だけ読んで着手した)
+    !archiveRequestPending(id)
   ) {
-    void dispatchAiTask(result, actor);
+    void dispatchAiTask(result, actor, unclaiming ? { reason: "unclaimed" } : undefined);
   }
   return result;
 }
@@ -1908,7 +1932,8 @@ export function claimTask(
     throw new ValidationError("他のセッションの質問に回答が付くまで、このタスクは取れません");
   }
   // 自分の占有の取り直しは延長だけにし、記録を残さない(着手の時刻が進み、読み落としの知らせが消えていた)
-  const renewing = existing.claimedBy === actor && claimActive(existing);
+  // ただし人間が引き取った後の取り直しは記録する(手伝いを続けると決めた印。残さないと「人間が着手した」が消えなかった)
+  const renewing = existing.claimedBy === actor && claimActive(existing) && !humanTookOver(id, actor);
   db.update(tasks)
     .set({ claimedBy: actor, claimedAt: nowIso() })
     .where(eq(tasks.id, id))
@@ -2300,11 +2325,28 @@ export function looksLikeArchiveRequest(options: string | null | undefined, answ
   if (archivesTask(options, answer)) return false;
   const opts = parseOptions(options);
   if (!opts.some((o) => o.trim() === ARCHIVE_OPTION)) return false;
-  // 片付け以外の選択肢(「続ける」など)で始まる回答は、その選択肢を選んだ物とする(「続ける(Archiveはしない)」に印が付いた)
+  // 片付け以外の選択肢と一致する時だけ印を外す。先頭が「続ける」でも、片付けの語があれば聞き直させる
+  // (「続ける必要なし。アーカイブして」で再開していた。曖昧なら聞き直す側に倒す)
   const norm = normalizeAnswer(answer.trim().split("\n")[0] ?? "");
-  if (opts.some((o) => o.trim() !== ARCHIVE_OPTION && normalizeAnswer(o) && norm.startsWith(normalizeAnswer(o)))) return false;
+  if (opts.some((o) => o.trim() !== ARCHIVE_OPTION && normalizeAnswer(o) === norm)) return false;
   const head = (answer.trim().split("\n")[0] ?? "").toLowerCase();
   return head.includes("archive") || head.includes("アーカイブ");
+}
+
+/**
+ * 最新の回答が、片付けを望んだらしい回答のまま(その後に質問し直していない)か。
+ * 指示書・ディスパッチ・next_ai_tasks で同じ判定を使う(守りが start_session だけにあった)
+ */
+export function archiveRequestPending(id: string): boolean {
+  const rows = getDb()
+    .select()
+    .from(questions)
+    .where(eq(questions.taskId, id))
+    .orderBy(desc(questions.createdAt), desc(questions.id))
+    .all();
+  const latest = rows[0];
+  if (!latest?.answeredAt || latest.answeredBy !== "human") return false;
+  return looksLikeArchiveRequest(latest.options, latest.answer ?? "");
 }
 
 /**
@@ -2315,7 +2357,8 @@ export function ambiguousArchiveOption(option: string): boolean {
   if (option.trim() === ARCHIVE_OPTION) return false;
   const head = normalizeAnswer(option.trim());
   const archive = normalizeAnswer(ARCHIVE_OPTION);
-  return head === archive || head === "archive" || head.startsWith(archive);
+  // 片付けの語で始まり、対象(「〜を」)が無い物も紛らわしい(「アーカイブしておく」が受付をすり抜けた)
+  return head === archive || head === "archive" || head.startsWith(archive) || (head.startsWith("archive") && !head.includes("を"));
 }
 
 /** そのタスクの最新の完了報告の時刻 */
@@ -2678,7 +2721,23 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
           )
         )
         .get();
-    if (!handled) out.withdrawnQuestion = q.text;
+    // 取り下げの後にどのAIでも完了していれば、その作業で済んだ(別のセッションの差し戻しに、古い印が出続けた)
+    const completedAfter =
+      withdrawMove &&
+      db
+        .select({ id: activityLog.id })
+        .from(activityLog)
+        .where(
+          and(
+            eq(activityLog.taskId, id),
+            like(activityLog.actor, "ai:%"),
+            eq(activityLog.action, "status_change"),
+            like(activityLog.detail, '%"to":"done"%'),
+            gt(activityLog.id, withdrawMove.id)
+          )
+        )
+        .get();
+    if (!handled && !completedAfter) out.withdrawnQuestion = q.text;
   }
   const lastMove = db
     .select()

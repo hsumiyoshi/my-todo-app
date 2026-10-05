@@ -62,10 +62,10 @@ test("R16-M1 「Archive する」で始まるだけの自由回答では片付�
 });
 
 // 16回目の直しで、人間が「Archive する」と書いたら選択肢に無くても片付けることにした。似た語では片付けない
-test("R16-M2 「Archive しない」を選んだ時は片付けない", () => {
+test("R16-M2 「Archive しない」は片付けと紛らわしいので受け付けず、片付けない", () => {
   const t = createTask({ title: "似た選択肢", status: "todo", assigneeType: "ai" }, "human");
-  const q = askQuestion(t.id, "どうする?", ["Archive しない", "続ける"], AI1);
-  answerQuestion(q.id, "Archive しない", "human");
+  // 20回目から、片付けの語で始まり対象の無い選択肢は質問の受付で断る
+  assert.throws(() => askQuestion(t.id, "どうする?", ["Archive しない", "続ける"], AI1), /紛らわしい/);
   assert.equal(getTask(t.id)?.status, "todo");
 });
 

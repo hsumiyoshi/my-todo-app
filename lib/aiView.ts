@@ -12,8 +12,7 @@ import type { Actor } from "./auth";
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
-  lastClaimAt,
-  lastDoing,
+  humanTookOver,
   latestCommentByTask,
   humanThreadByTask,
   humanChangesSince,
@@ -174,7 +173,7 @@ export function sessionView(me: Actor): SessionView {
       // 添える発言も着手より後に限る(着手前の古い自分用メモまで「作業中に届いた指示」に出ていた)
       // 人間担当を手伝う占有の後で、人間が自分で作業中にした(手伝いのAIが黙って続けていた。外すかは D42)
       // 比べるのは claim の記録の時刻(占有の時刻はAIのコメントで延び、AIが読む前に印が消えた)
-      const humanStarted = t.assigneeType !== "ai" && (() => { const d = lastDoing(t.id); const c = lastClaimAt(t.id, me); return d?.actor === "human" && !!c && d.at > c; })();
+      const humanStarted = t.assigneeType !== "ai" && humanTookOver(t.id, me);
       return item(t, {
         claimedAt: t.claimedAt,
         ...humanNote(t, start, true),
