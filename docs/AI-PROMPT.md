@@ -19,6 +19,10 @@ claude mcp add --transport http --scope user my-todo \
 `--scope user` なので全プロジェクトのセッションで使える。登録後、新しいセッションで
 `my-todo` のツール(start_session / claim_task / complete_task など13種)が有効になる。
 
+占有(claim)は `X-Actor-Id` の名前で区別する。同じ名前のセッションを並行に動かすと、
+両方が同じ占有者になり、二重着手を防げない。同じPCで並行させる時は、セッションごとに名前を分けて登録する
+(例: 作業ディレクトリごとに `--scope local` で `claude-code:<名前>-a`・`-b` を登録する)。
+
 ### my-todo-app リポジトリを開くセッション
 
 リポジトリの `.mcp.json`(http型)が自動で効く。トークンは環境変数
@@ -80,8 +84,11 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
 7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
    quick 記法の `sched:` だけでは Todo に入る
 8. 勝手に削除・archived にしない。AIが削除できるのは、自分が起票して人間の手が入っていない物だけ
-9. 人間が書いたタイトルと受け入れ条件は変えない(変えたい時は ask_human で提案する)。
-   Inbox・Backlog・他者待ちのタスクには着手・完了できない。人間が Todo に出すまで待つ
+9. 人間が書いたタイトル・受け入れ条件・繰り返しは変えない(変えたい時は ask_human で提案する)。
+   Inbox・Backlog・他者待ちのタスクには着手・完了・claim できない。人間が Todo に出すまで待つ。
+   検収済みの完了も戻せない。やり直しが要る時は add_comment か ask_human で人間に頼む
+10. 他のセッションが質問中(判断待ち)のタスクは、コメント以外で触らない。自分の質問を取り下げる時は
+   update_task で status=todo(または doing)にする。質問前の置き場(他者待ち・Backlog・Inbox)へ戻る
 
 ## C. 恒久化(毎回貼らない)
 
