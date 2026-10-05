@@ -28,13 +28,15 @@ export default function TaskModal({
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
-    };
-    window.addEventListener("keydown", onKey);
     // 開いているモーダルを数え、最後の1枚を閉じた時だけスクロール止めを外す
     // (サブタスクを重ねて開き、上の1枚を閉じると、親が開いたまま背景がスクロールした)
     openModals += 1;
+    const depth = openModals;
+    // Escape は一番上の1枚だけを閉じる(重ねて開いた2枚がどちらも閉じていた)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && depth === openModals) onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);

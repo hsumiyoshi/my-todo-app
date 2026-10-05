@@ -155,6 +155,8 @@ function CardQueue({
   const base = [...tasks, ...revisit][idx] ?? null;
   // 「今すぐ送る」で送れなかったカード。カードが替わるか送信待ちが無くなれば出さない(次のカードにも残っていた)
   const [stuckId, setStuckId] = useState<string | null>(null);
+  // 押し直した時刻(押し直しても表示が変わらず、押せたかが分からなかった)
+  const [stuckAt, setStuckAt] = useState("");
   const actions = current ? actionsFor(current) : [];
   // 送信待ちが残るカードは、押す前に判断できないと分かるようにする(押して初めて「スキップしました」と出ていた)
   const [, setQueueTick] = useState(0);
@@ -203,7 +205,9 @@ function CardQueue({
       if (hasQueued(current.id)) await flushQueue();
       // 送り切れなければ、この判断も後回しにする(先に送ると、届いた古い更新が週次の判断を上書きした)
       if (hasQueued(current.id)) {
-        setNotice(`#${current.seq} は送信待ちの更新が残っているためスキップしました。つながってから見直してください`);
+        // 「後で見る」と同じく最後にもう一度出す(黙って手順から外れていた)
+        setNotice(`#${current.seq} は送信待ちの更新が残っているため後回しにしました。手順の最後にもう一度出します`);
+        if (idx < tasks.length) setRevisit((r) => [...r, current]);
         setIdx((v) => (v === pressedAt ? v + 1 : v));
         return;
       }
@@ -318,13 +322,18 @@ function CardQueue({
       const hit = actions.find((a) => a.key === e.key);
       if (hit) {
         e.preventDefault();
+        // 送信待ちの間はボタンと同じくキーも受け付けず、送り方を案内する(キーだけが通り、カードが手順から消えた)
+        if (queued) {
+          setNotice(`#${current?.seq} は送信待ちの変更があるため、まだ判断できません。「今すぐ送る」か「後で見る」を押してください`);
+          return;
+        }
         act(hit);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, busy, date]);
+  }, [current, busy, date, queued]);
 
   if (!current) {
     // 最後のカードの後: 取り消しの猶予の間だけ待ち、すぐ進みたい時はボタンで進む
@@ -419,7 +428,7 @@ function CardQueue({
             {/* 送れなかったことは別の行にエラーの色で出す(括弧書きでは気づかなかった) */}
             {stuckId === current.id && (
               <span className="weekly-stuck" role="alert">
-                #{current.seq} はまだ送れません。電波の良い所でもう一度押してください
+                {stuckAt} に送り直しましたが、#{current.seq} はまだ送れません。電波の良い所でもう一度押してください
               </span>
             )}{" "}
             {/* 帯まで戻らずにその場で送れるようにする。送れなければ一度だけ知らせる */}
@@ -435,6 +444,7 @@ function CardQueue({
                   await flushQueue();
                   if (hasQueued(current.id)) {
                     setStuckId(current.id);
+                    setStuckAt(new Date().toTimeString().slice(0, 5));
                     return;
                   }
                   // 送れたら読み直し、カードを新しい値で出し直す(送れた知らせはトーストに任せる。2つ重なっていた)

@@ -255,6 +255,15 @@ export default function TaskDetail({
 
   const [loadFailed, setLoadFailed] = useState(false);
   // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
+  // 未回答の質問(コメント欄の回答先の見通しに使う)。台帳と同じ順で決める: 片付けの語 → 選択肢が1つの質問と一致 → 最も古い質問
+  const [openQs, setOpenQs] = useState<OpenQuestion[]>([]);
+  const commentTarget = (() => {
+    if (openQs.length < 2) return null;
+    const head = comment.trim().split("\n")[0]?.trim() ?? "";
+    const archive = /archive|アーカイブ/i.test(head) ? openQs.find((q) => q.options.includes("Archive する")) : undefined;
+    const byOption = openQs.filter((q) => q.options.some((o) => o.trim() === head));
+    return archive ?? (byOption.length === 1 ? byOption[0] : openQs[0]);
+  })();
   // 一緒に取り下げた質問の数も持つ(ページでは件数が出ず、モーダルと違っていた)
   const [archivedHere, setArchivedHere] = useState<{ others: number } | null>(null);
   // 「Archive する」と答えて片付いた時。モーダル・行展開は閉じて知らせる。
@@ -272,6 +281,8 @@ export default function TaskDetail({
       onClose();
     } else {
       setArchivedHere({ others });
+      // ページの上端の帯は、コメント欄から送ると画面の外になる。トーストでも知らせる
+      showToast({ text: `タスクを Archive しました${others ? `。他の質問 ${others}件も取り下げました` : ""}` });
       void load(true);
     }
   };
@@ -556,11 +567,22 @@ export default function TaskDetail({
         );
       });
   }, [subtaskKey, subtaskTimedOut, hasTask]);
-  const dropSubtaskRecord = () => {
+  // 「やめる」の前に届いたかを識別子で確かめる(届いた子が黙って残り、「二重には作りません」の知らせと食い違った)
+  const dropSubtaskRecord = async () => {
+    const rec = subtaskKey.current;
     subtaskKey.current = null;
     subtaskTimedOut.current = false;
     setSubtaskNotice("");
-    setSubtaskTitle("");
+    if (!rec) return;
+    // 欄を書き直していれば残す
+    setSubtaskTitle((cur) => (cur.trim() === rec.title ? "" : cur));
+    const found = await getJson(`/api/tasks?clientId=${encodeURIComponent(rec.clientId)}`);
+    if (found?.tasks?.length) {
+      showToast({ id: "subtask", text: `「${rec.title}」は追加されていました。要らなければサブタスクの一覧から削除してください` });
+      load(false);
+    } else {
+      showToast({ id: "subtask", text: found ? `「${rec.title}」の追加をやめました` : `「${rec.title}」が届いたか確かめられませんでした。開き直すと一覧で確かめられます` });
+    }
   };
   // override: 帯の「もう一度追加」は、帯に出した元の題名で送る(欄を書き換えて押すと、元の題名を黙って捨てた)
   const addSubtask = async (override?: string) => {
@@ -856,6 +878,7 @@ export default function TaskDetail({
       {task.status === "waiting" && form.status === "waiting" && (
         <QuestionCards
           taskId={task.id}
+          onList={setOpenQs}
           onAnswered={() => load(true)}
           onAnsweredElsewhere={() => {
             if (!withdrawingRef.current) setAnsweredElsewhere(true);
@@ -1089,7 +1112,7 @@ export default function TaskDetail({
               className="subtask-title subtask-open"
               title="サブタスクを開く"
               // 別ページに飛ぶと、戻った時に親のモーダルが消える。モーダルを入れ替えて開く
-              onClick={() => openTask(child.id)}
+              onClick={() => openTask(child.id, child)}
             >
               {child.title}
             </button>
@@ -1113,7 +1136,7 @@ export default function TaskDetail({
                   <button className="btn" onClick={() => void addSubtask(subtaskKey.current?.title)}>
                     もう一度追加
                   </button>{" "}
-                  <button className="btn ghost" onClick={dropSubtaskRecord}>
+                  <button className="btn ghost" onClick={() => void dropSubtaskRecord()}>
                     やめる
                   </button>
                 </>
@@ -1160,6 +1183,12 @@ export default function TaskDetail({
           {task?.status === "waiting" && form.status === "waiting" && (
             <div className="comment-answer-note" role="note">
               判断待ちの間のコメントは、未回答の質問への回答として送ります(取り消せません)
+              {/* 質問が2件以上なら、送る前に回答先を出す(送った後のトーストで初めて分かった) */}
+              {commentTarget && (
+                <>
+                  。この文は「{commentTarget.text.length > 20 ? `${commentTarget.text.slice(0, 20)}…` : commentTarget.text}」への回答になります
+                </>
+              )}
             </div>
           )}
           <div className="comment-actions">
@@ -1273,11 +1302,14 @@ function QuestionCards({
   onAnswered,
   onAnsweredElsewhere,
   onArchived,
+  onList,
 }: {
   taskId: string;
   onAnswered: () => void;
   onAnsweredElsewhere: () => void;
   onArchived?: (withdrawnOthers: number) => void;
+  /** 未回答の質問の一覧(コメント欄の回答先を、送る前に見せるため) */
+  onList?: (list: OpenQuestion[]) => void;
 }) {
   const [list, setList] = useState<OpenQuestion[] | null>(null);
   const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
@@ -1303,6 +1335,7 @@ function QuestionCards({
       const gone = goneAll.filter((id) => !timedOut.current.has(id));
       shown.current = now;
       setList(mine);
+      onList?.(mine);
       if (mineArrived.length > 0) {
         for (const id of mineArrived) {
           timedOut.current.delete(id);

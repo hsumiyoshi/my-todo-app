@@ -14,6 +14,8 @@
   --accent-soft: #e8edfb;
   --accent-text: #ffffff;
   --danger: #e5484d;
+  /* 小さな文字の赤(白地で 4.5:1 以上) */
+  --danger-strong: #b42328;
   --warning: #c9770a;
   /* 小さな文字に使う濃い色(地の上で実効コントラスト3.0以上。--warning などは面と線の色) */
   --warning-text: #9a5a05;
@@ -54,6 +56,7 @@
     --accent-soft: #233055;
     --accent-text: #ffffff;
     --danger: #ef6a6e;
+    --danger-strong: #ef6a6e;
     --warning: #e0913f;
     --warning-text: #e0913f;
     --approve-bg: #2b8f4c;
@@ -4710,7 +4713,11 @@ button.horizon-head {
 .weekly-stuck {
   display: block;
   margin: 4px 0;
-  color: var(--danger);
+  padding: 4px 8px;
+  border-radius: 6px;
+  /* ライトでは白地に濃い赤で、読める濃さ(4.5:1 以上)にする */
+  background: var(--bg);
+  color: var(--danger-strong);
   font-weight: 600;
 }
 

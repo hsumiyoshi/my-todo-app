@@ -18,8 +18,9 @@ export const TOAST_DISMISS_EVENT = "todo:toast-dismiss";
 /** どの画面からでもタスクをモーダルで開く(detail: { id })。PWAで別ページに飛んで戻れなくなるのを防ぐ */
 export const OPEN_TASK_EVENT = "todo:open-task";
 
-export function openTask(id: string) {
-  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id } }));
+/** initial: 手元にある値(サブタスクの一覧など)。渡すと読み込みを待たずに描く(白紙の「読み込み中…」が出ていた) */
+export function openTask(id: string, initial?: ApiTask) {
+  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial } }));
 }
 
 // 1タップ完了の直後は、次の行が同じ位置に繰り上がる。二度打ちで次の行まで完了しないよう少し待つ

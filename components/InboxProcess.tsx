@@ -123,6 +123,9 @@ export default function InboxProcess() {
   // 他者待ち・AIへ を押した時だけ、その判断に要る欄を出す(常に出すとカードの半分を占める)。
   // 長押しシートの他者待ちと同じく「選ぶ → 書く → もう一度押して移す」の流れにする
   const [asking, setAsking] = useState<"waiting" | "ai" | null>(null);
+  // 押す前の読み直しで見つけた変更の知らせ(カードが替わるまで残す)
+  const [changedNote, setChangedNote] = useState("");
+  useEffect(() => setChangedNote(""), [current?.id]);
   // カードを出した時の値。書き直したかはこの値と比べる。読み直しで新しい値が来たら、書き直していない欄だけ入れ直す
   // (「今すぐ送る」で送った題名を、古い題名の欄が振り分けで上書きした)
   const shown = useRef<{ id: string; title: string; acceptance: string; waitingFor: string } | null>(null);
@@ -229,12 +232,14 @@ export default function InboxProcess() {
       if (changed.length > 0) {
         replace(latest);
         // 自分で書き直した題名は欄に残る。そのまま押すと、別の端末の題名を上書きすることも伝える
+        // 何が変わったかは、押し直すまでカードの上に残す(4秒のトーストでは見直す前に消えた)。
+        // 送信待ちが後から送った自分の編集のこともあるので「別の所で」と書く
         const mine = latest.title !== current.title && title.trim() !== current.title;
-        showToast({
-          text: `#${current.seq} は別の端末で${changed.join("・")}変わっていました。新しい値で見直してください${
-            mine ? "(書き直した題名のまま押すと、そちらで上書きします)" : ""
-          }`,
-        });
+        setChangedNote(
+          `#${current.seq} は別の所で${changed.join("・")}変わっていました。新しい値で見直してから押してください${
+            mine ? "。欄の題名はあなたの書き直しのままです。そのまま押すと、書き直した題名で上書きします" : ""
+          }${(latest.acceptance ?? "") !== (current.acceptance ?? "") ? `。新しい受け入れ条件: ${latest.acceptance || "(なし)"}` : ""}`
+        );
         return;
       }
       const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
@@ -311,6 +316,12 @@ export default function InboxProcess() {
       <div className="page-header">
         <h1 className="view-title">Inbox整理</h1>
         <div className="header-tools">
+          {/* 送信中の印は件数の隣に出す(判断バーの直前に差し込むと、バーが押し下げられた。週次と同じ置き方) */}
+          {slow && (
+            <span className="weekly-sending" role="status">
+              送信中…
+            </span>
+          )}
           {queue && current && <span className="weekly-progress">残り {queue.length}</span>}
           <AttentionBell />
         </div>
@@ -360,6 +371,11 @@ export default function InboxProcess() {
           }}
         >
           <p className="process-hint">次の行動が分かる書き方に直してから振り分ける。2分で済むなら今やって「済んだ」</p>
+          {changedNote && (
+            <div className="review-notice" role="status">
+              {changedNote}
+            </div>
+          )}
           <div className="process-title-row">
             <span className="task-id">#{current.seq}</span>
             {/* 長いタイトルは折り返して全文を見せる(1行の input では書き直す前の後半が見えない) */}
@@ -454,11 +470,6 @@ export default function InboxProcess() {
               >
                 今すぐ送る
               </button>
-            </div>
-          )}
-          {slow && (
-            <div className="review-notice" role="status">
-              送信中…
             </div>
           )}
           <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>
