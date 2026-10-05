@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { addComment, addNote, ValidationError } from "@/lib/tasks";
-import { answerViaCommentWithTask } from "@/lib/questions";
+import { answerViaCommentWithTask, questionsForTask } from "@/lib/questions";
+
+const listOpenCount = (id: string) => questionsForTask(id).filter((q) => !q.answeredAt).length;
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -25,7 +27,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       const answered = answerViaCommentWithTask(id, body.text, actor);
       if (answered) {
         return NextResponse.json(
-          { ok: true, answeredQuestion: answered.question.id, task: answered.task, withdrawnOthers: answered.withdrawnOthers },
+          { ok: true, answeredQuestion: answered.question.id, questionText: answered.question.text, remainingQuestions: listOpenCount(id), task: answered.task, withdrawnOthers: answered.withdrawnOthers },
           { status: 201 }
         );
       }

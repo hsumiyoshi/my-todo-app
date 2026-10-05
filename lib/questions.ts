@@ -5,6 +5,8 @@ import {
   addComment,
   assertText,
   archivesTask,
+  ambiguousArchiveOption,
+  ARCHIVE_OPTION,
   ARCHIVE_WITHDRAWN,
   lastDoingBy,
   RECORD_MAX,
@@ -68,6 +70,12 @@ export function askQuestion(
   }
   // 空の選択肢は押せない空のボタンになる
   if (options?.some((o) => !o.trim())) throw new ValidationError("空の選択肢は使えません。選択肢には文字を入れてください");
+  const ambiguous = options?.find((o) => ambiguousArchiveOption(o));
+  if (ambiguous !== undefined) {
+    throw new ValidationError(
+      `選択肢「${ambiguous}」は片付けの選択肢と紛らわしいです。タスクを片付ける選択肢なら「${ARCHIVE_OPTION}」とだけ書き、理由は質問文に書いてください。作業の中身なら「ログをアーカイブ」のように対象を書いてください`
+    );
+  }
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -330,12 +338,23 @@ export function answerViaCommentWithTask(
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task || task.status !== "waiting") return null;
-  const oldest = db
+  const open = db
     .select()
     .from(questions)
     .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
     .orderBy(asc(questions.createdAt), asc(questions.id))
-    .get();
-  if (!oldest) return null;
-  return answerQuestion(oldest.id, text, actor);
+    .all();
+  if (open.length === 0) return null;
+  // 「Archive する」は、片付けを聞いた質問への回答にする(重ねた質問では最も古い作業の質問に入り、片付けの質問が残った)
+  const target = open.find((q) => archivesTask(q.options, text) && parseJsonOptions(q.options).length > 0) ?? open[0];
+  return answerQuestion(target.id, text, actor);
+}
+
+function parseJsonOptions(options: string | null): string[] {
+  try {
+    const v = JSON.parse(options ?? "null");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
 }

@@ -29,11 +29,13 @@ const bucketOf = (me: string, id: string) => {
   return null;
 };
 
-test("B1 選択肢「archive」(フォルダ名)を選んでも、片付けの質問でなければタスクを Archive しない", () => {
+test("B1 選択肢「archive」(フォルダ名)は片付けと紛らわしいので断り、対象を書いた選択肢ならタスクを Archive しない", () => {
   const t = createTask({ title: "ログの移動", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  const q = askQuestion(t.id, "ログはどのフォルダに移しますか?", ["archive", "tmp"], AI1);
-  answerQuestion(q.id, "archive", "human");
+  // 19回目から、片付けと紛らわしい選択肢は質問の受付で断る
+  assert.throws(() => askQuestion(t.id, "ログはどのフォルダに移しますか?", ["archive", "tmp"], AI1), /紛らわしい/);
+  const q = askQuestion(t.id, "ログはどのフォルダに移しますか?", ["archive フォルダへ移す", "tmp"], AI1);
+  answerQuestion(q.id, "archive フォルダへ移す", "human");
   assert.notEqual(getTask(t.id)?.status, "archived");
 });
 

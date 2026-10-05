@@ -741,7 +741,11 @@ export default function TaskDetail({
           return;
         }
         if (posted?.answeredQuestion) {
-          showToast({ text: "質問への回答として送りました" });
+          // どの質問への回答になったかと、残りの質問の数を出す(重ねた質問で、別の質問の回答になっても分からなかった)
+          const q = String(posted.questionText ?? "");
+          const head = q ? `「${q.length > 20 ? `${q.slice(0, 20)}…` : q}」への` : "質問への";
+          const rest = Number(posted.remainingQuestions ?? 0);
+          showToast({ text: `${head}回答として送りました${rest ? `(残りの質問 ${rest}件)` : ""}` });
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         } else if (task?.status === "waiting") {
           // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った

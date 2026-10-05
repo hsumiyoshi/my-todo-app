@@ -55,6 +55,18 @@ function writer(): Actor {
   return actor;
 }
 
+/**
+ * 回答を受けて再開してよいか(start_session の resume と next_ai_tasks で同じ判定を使う)。
+ * 人間担当は、質問した自分が占有している物だけ。片付けを望んだらしい回答の物は再開させない
+ */
+function canResume(v: ViewItem, me: Actor): boolean {
+  return (
+    !v.detail?.archiveRequested &&
+    ["todo", "doing"].includes(v.task.status) &&
+    (v.task.assigneeType === "ai" || v.task.claimedBy === me)
+  );
+}
+
 function ok(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
@@ -221,9 +233,12 @@ const handler = createMcpHandler(
             return ok({
               task,
               // 名指しは残るので、他のセッションには出ない(「他のセッションも着手できます」は事実と違った)
-              note: task.assigneeId
-                ? "占有を外しました。名指しは残るので、名指しのセッション以外には出ません。24時間着手が無ければ共有プールに戻ります"
-                : "占有を外しました。他のセッションも着手できます",
+              note:
+                task.assigneeType !== "ai"
+                  ? "占有を外しました。人間のタスクなので、他のセッションの候補には出ません"
+                  : task.assigneeId
+                    ? "占有を外しました。名指しは残るので、名指しのセッション以外には出ません。24時間着手が無ければ共有プールに戻ります"
+                    : "占有を外しました。他のセッションも着手できます",
               ...unread,
             });
           }
@@ -411,11 +426,9 @@ const handler = createMcpHandler(
           archiveRequested: v.detail?.archiveRequested,
           // 人間担当は、質問した自分が占有している物(作業中にしていた・claim して手伝っていた物)だけ再開する。
           // claim 前に質問した人間の Todo を再開させると、AIが人間の予定(歯医者の予約など)を作業中にした
-          resume:
-            !v.detail?.archiveRequested &&
-            ["todo", "doing"].includes(v.task.status) &&
-            (v.task.assigneeType === "ai" || v.task.claimedBy === me),
-          ...(v.task.assigneeType !== "ai" && v.task.status === "todo" && !v.task.claimedBy
+          resume: canResume(v, me),
+          // 聞き直す印がある時は、着手を促す案内を並べない(「着手せず聞き直す」と「claim して doing に」が並んでいた)
+          ...(v.task.assigneeType !== "ai" && v.task.status === "todo" && !v.task.claimedBy && !v.detail?.archiveRequested
             ? { nextStep: "人間の Todo です。手伝う時は claim_task で占有してから update_task で doing にしてください" }
             : {}),
         }));
@@ -467,7 +480,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す。humanStarted があれば人間が自分で作業中にしたので、続ける前に add_comment で手伝いを続けるか確かめる) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。archiveRequested があれば人間は片付けを望んだ可能性があるので、着手せず ask_human で「Archive する」「続ける」を聞き直す。nextStep があれば従う。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る。着手前に手を引く時は update_task で status=todo にすると占有が外れる 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す。humanStarted があれば人間が自分で作業中にしたので、続ける前に ask_human で「手伝いを続ける」「自分でやる」を聞く(add_comment は人間に通知されない)) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。archiveRequested があれば人間は片付けを望んだ可能性があるので、着手せず ask_human で「Archive する」「続ける」を聞き直す。nextStep があれば従う。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る。着手前に手を引く時は update_task で status=todo にすると占有が外れる 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
         });
       }
     );
@@ -516,7 +529,8 @@ const handler = createMcpHandler(
         // start_session と同じ判定(lib/aiView.ts)。1つのタスクは1つの欄にだけ入るので、委任だけを返すと
         // 差し戻し・回答済み・返信待ちの物が autopilot に拾われなかった。手を付けられる欄を優先順に結合する
         const b = sessionView(me).buckets;
-        const resumable = (v: ViewItem) => ["todo", "doing"].includes(v.task.status) && (v.task.assigneeType === "ai" || v.task.claimedBy === me);
+        // start_session の resume と同じ判定(片付けを望んだらしい回答の委任を先頭に返していた)
+        const resumable = (v: ViewItem) => canResume(v, me);
         const tasks = [
           ...b.inProgress,
           ...b.rejected,

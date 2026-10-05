@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { activityLog } from "../lib/schema";
+import { activityLog, tasks } from "../lib/schema";
 import { addComment, claimTask, completeTask, createTask, getTask, reviewTask, silentHumanTurn, startedAt, updateTask } from "../lib/tasks";
 import { answerQuestion, answerViaComment, archivesTask, askQuestion } from "../lib/questions";
 import { sessionView } from "../lib/aiView";
@@ -22,11 +22,12 @@ const spreadLogs = (id: string) => {
   );
 };
 
-test("作業の中身を聞く質問の選択肢「アーカイブする」を選んでも、委任は片付けない", () => {
+test("作業の中身を聞く質問の選択肢「ログをアーカイブする」を選んでも、委任は片付けない(紛らわしい「アーカイブする」は断る)", () => {
   const t = createTask({ title: "古いログの扱い", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  const q = askQuestion(t.id, "古いログは?", ["削除する", "アーカイブする"], AI1);
-  answerQuestion(q.id, "アーカイブする", "human");
+  assert.throws(() => askQuestion(t.id, "古いログは?", ["削除する", "アーカイブする"], AI1), /紛らわしい/);
+  const q = askQuestion(t.id, "古いログは?", ["削除する", "ログをアーカイブする"], AI1);
+  answerQuestion(q.id, "ログをアーカイブする", "human");
   assert.notEqual(getTask(t.id)!.status, "archived");
   assert.ok(sessionView(AI1).buckets.answered.some((i) => i.id === t.id));
 });
@@ -108,4 +109,34 @@ test("重ねた質問をコメント欄の「Archive する」で片付けて取
   spreadLogs(t.id);
   updateTask(t.id, { status: "todo" }, "human");
   assert.equal(silentHumanTurn(t.id).archiveReverted, true);
+});
+
+test("前の回で名指しが来なかった日課でも、今回遅れて来て完了したら、次回分へ名指しを引き継ぐ", () => {
+  const db = getDb();
+  const release = (id: string) =>
+    db.insert(activityLog).values({ taskId: id, actor: "system", action: "release", detail: JSON.stringify({ releasedAssignee: "claude-code:r18a" }), createdAt: new Date().toISOString() }).run();
+  const first = createTask({ title: "遅れて来る日課", status: "todo", assigneeType: "ai", assigneeId: "claude-code:r18a", recur: "day" }, "human");
+  release(first.id);
+  updateTask(first.id, { assigneeId: "" }, "system");
+  updateTask(first.id, { status: "done" }, "human");
+  const second = db.select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
+  updateTask(second.id, { status: "todo", assigneeId: "claude-code:r18a" }, "human");
+  release(second.id);
+  updateTask(second.id, { assigneeId: "" }, "system");
+  // 今回は遅れて来て、着手して完了した
+  updateTask(second.id, { status: "doing" }, AI1);
+  completeTask(second.id, "やった", AI1);
+  const third = db.select().from(tasks).where(eq(tasks.recurFrom, second.id)).get()!;
+  assert.equal(third.assigneeId, "claude-code:r18a");
+});
+
+test("人間が作業中にした人間担当を手伝うAIの作業中の欄に、claim より前の古いメモを添えない", () => {
+  const t = createTask({ title: "古いメモ", status: "todo" }, "human");
+  addComment(t.id, "古いメモ", "human");
+  spreadLogs(t.id);
+  claimTask(t.id, AI1);
+  updateTask(t.id, { status: "doing" }, "human");
+  const item = sessionView(AI1).buckets.inProgress.find((i) => i.id === t.id);
+  assert.ok(item);
+  assert.equal(item?.detail?.humanComment, undefined);
 });

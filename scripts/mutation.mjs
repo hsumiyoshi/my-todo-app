@@ -493,7 +493,6 @@ const MUTANTS = [
   ["lib/aiView.ts","      ...(many(undefined).length > 1 ? { humanComments: many(undefined) } : {}),","      ...(many(undefined).length > 0 ? { humanComments: many(undefined) } : {}),","指示が1件でも humanComments を付ける(連投の印の意味が消える)"],
   ["lib/aiView.ts","      ...(many(\"answer\").length > 1 ? { answers: many(\"answer\") } : {}),","      ...(many(\"answer\").length > 0 ? { answers: many(\"answer\") } : {}),","回答が1件でも answers を付ける"],
   ["lib/aiView.ts","        ...(answers.length > 1 ? { answers } : {}),","        ...(answers.length > 0 ? { answers } : {}),","回答の欄で、回答が1件でも answers を付ける"],
-  ["lib/aiView.ts","    const thread = (threads.get(t.id) ?? []).filter((c) => !after || c.at >= after);","    const thread = threads.get(t.id) ?? [];","差し戻しより前の人間の指示も、差し戻しの欄の連投に数える"],
   ["lib/aiView.ts", "      return { ...rejection, ...extra, ...(untyped.length", "      return { ...rejection, ...(untyped.length", "最新が差し戻し・取り下げの時、その前の連投された指示を添えない"],
   ["lib/aiView.ts","      const answers = (threads.get(a.task.id) ?? []).filter((c) => c.kind === \"answer\").map((c) => c.text);","      const answers = (threads.get(a.task.id) ?? []).map((c) => c.text);","回答の欄の answers に、人間の普通のコメントも混ぜる"],
   ["lib/tasks.ts","    const all = (threads.get(row.id) ?? []).filter((c) => !c.kind).map((c) => c.text);","    const all = (threads.get(row.id) ?? []).map((c) => c.text);","返信待ちの連投に、回答・差し戻しの記録も混ぜる"],
@@ -506,7 +505,6 @@ const MUTANTS = [
   ["lib/tasks.ts","const WORK_FIELDS = [\"title\", \"acceptance\", \"description\", \"dueDate\", \"links\"] as const;","const WORK_FIELDS = [\"title\", \"acceptance\"] as const;","説明・締切・リンクの書き換えを知らせない"],
   ["lib/aiView.ts", "      const changed = humanChangesSince(t.id, start);", "      const changed = humanChangesSince(t.id, t.claimedAt);", "書き換えの基準をAIの更新で延びる占有の時刻にする(AIが途中経過を書くと印が消える)"],
   ["lib/aiView.ts","        ...(changed.length ? { changedFields: changed } : {}),\n        ...(humanStarted","        changedFields: changed,\n        ...(humanStarted","書き換えが無くても changedFields: [] を付ける"],
-  ["lib/tasks.ts","      else if (start && detail.to !== \"waiting\" && detail.reason !== \"answer\" && detail.reason !== \"withdraw\") break;","      else if (start && detail.to !== \"waiting\" && detail.reason !== \"answer\") break;","取り下げで人間の作業中へ戻した移動を作業の区切りにする(取り下げ前の指示を読み落としに数えない)"],
   ["lib/tasks.ts", "  if (row.recurFrom && releasedAssignee(row.recurFrom) === released) {", "  if (row.recurFrom && releasedAssignee(row.recurFrom) !== null) {", "前の回で別の名指しが戻されていても、今回の名指しを引き継がない"],
   ["lib/tasks.ts","    cur = (all.find((t) => t.status === \"done\") ?? all[all.length - 1]).id;","    cur = all[0].id;","次回分が複数ある時、完了した方でなく最初(Archive した方)の連なりを辿る"],
   ["lib/tasks.ts","  for (const [v, f] of [[start, \"timeBlockStart\"], [end, \"timeBlockEnd\"]] as const) {","  for (const [v, f] of [[start, \"timeBlockStart\"]] as const) {","タイムブロックの終了の日付を確かめない(2月31日の終了を通す)"],
@@ -580,6 +578,9 @@ const MUTANTS = [
   ["lib/tasks.ts","    .where(inArray(activityLog.action, [\"comment\", \"status_change\"]))\n","    .where(inArray(activityLog.action, [\"comment\", \"status_change\", \"claim\"]))\n","R18-M20 他のセッションの claim を発言の区切りにする"],
   ["lib/tasks.ts","const unclaiming = actor.startsWith(\"ai:\") && patch.status === \"todo\" && existing.status === \"todo\" && existing.claimedBy === actor;","const unclaiming = actor.startsWith(\"ai:\") && patch.status === \"todo\" && existing.status === \"todo\" && existing.claimedBy === actor && existing.assigneeType === \"ai\";","R18-M21 人間の Todo を手伝う占有は status=todo で外さない"],
   ["lib/questions.ts","      .orderBy(asc(questions.createdAt), asc(questions.id))\n      .all();\n    withdrawnOthers","      .orderBy(asc(questions.createdAt), asc(questions.id))\n      .limit(1)\n      .all();\n    withdrawnOthers","R18-M22 取り下げた質問の数を1件までしか数えない"],
+  // 18回目に除いた(16回目の壊し方): 「差し戻しより前の人間の指示も連投に数える」は、AIの完了(状態の移動と報告)が発言の区切りなので
+  // 差し戻しより前の発言が届く場面が無い。「取り下げの移動を作業の区切りにする」は、取り下げの理由が付くのが作業中へ戻す移動だけで、
+  // 区切りの判定に届かない。どちらも結果が変わらない(等価)
   // 18回目: 自分で足した判定
   ["lib/tasks.ts", "  return opts.length === 0 || opts.some((o) => o.trim() === ARCHIVE_OPTION);", "  return true;", "選択肢を見ずに「アーカイブする」で片付ける"],
   ["lib/tasks.ts", "  return head.includes(\"archive\") || head.includes(\"アーカイブ\");", "  return false;", "片付けを望んだらしい回答に印を付けない"],

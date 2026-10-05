@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, lt, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, lte, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
 import {
@@ -105,6 +105,18 @@ export function maybePromoteScheduled(): void {
 /** 最後に作業中へ移した操作者 */
 export function lastDoingBy(id: string): string | null {
   return lastDoing(id)?.actor ?? null;
+}
+
+/** そのセッションが最後に claim した記録の時刻(claim_task と、作業中にした時の自動の claim) */
+export function lastClaimAt(id: string, actor: string): string | null {
+  return (
+    getDb()
+      .select({ at: activityLog.createdAt })
+      .from(activityLog)
+      .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "claim"), eq(activityLog.actor, actor)))
+      .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+      .get()?.at ?? null
+  );
 }
 
 /** 最後に作業中へ動かした記録(誰が・いつ)。回答・取り下げで台帳が戻した記録は数えない */
@@ -1358,7 +1370,8 @@ export function updateTask(
   }
   if (Object.keys(changes).length === 0) return toApi(existing);
   // 占有の延長だけなら、更新者・更新日時は動かさない
-  const claimOnly = Object.keys(changes).every((k) => k === "claimedAt");
+  // 手を引いただけ(占有を外しただけ)の更新も同じ。更新日時が進むと、名指しの24時間の起点が毎回やり直しになった
+  const claimOnly = Object.keys(changes).every((k) => k === "claimedAt" || (unclaiming && k === "claimedBy"));
   if (!claimOnly) {
     changes["updatedBy"] = actor;
     changes["updatedAt"] = nowIso();
@@ -1459,7 +1472,8 @@ export function updateTask(
     result &&
     result.assigneeType === "ai" &&
     result.status === "todo" &&
-    (existing.status !== "todo" || existing.assigneeType !== "ai")
+    // 手を引いた委任も、次のセッションを起こす(webhook で動かす運用では次の巡回まで止まった)
+    (existing.status !== "todo" || existing.assigneeType !== "ai" || unclaiming)
   ) {
     void dispatchAiTask(result, actor);
   }
@@ -2284,9 +2298,24 @@ export function archivesTask(options: string | null | undefined, answer: string)
  */
 export function looksLikeArchiveRequest(options: string | null | undefined, answer: string): boolean {
   if (archivesTask(options, answer)) return false;
-  if (!parseOptions(options).some((o) => o.trim() === ARCHIVE_OPTION)) return false;
+  const opts = parseOptions(options);
+  if (!opts.some((o) => o.trim() === ARCHIVE_OPTION)) return false;
+  // 片付け以外の選択肢(「続ける」など)で始まる回答は、その選択肢を選んだ物とする(「続ける(Archiveはしない)」に印が付いた)
+  const norm = normalizeAnswer(answer.trim().split("\n")[0] ?? "");
+  if (opts.some((o) => o.trim() !== ARCHIVE_OPTION && normalizeAnswer(o) && norm.startsWith(normalizeAnswer(o)))) return false;
   const head = (answer.trim().split("\n")[0] ?? "").toLowerCase();
   return head.includes("archive") || head.includes("アーカイブ");
+}
+
+/**
+ * 片付けの選択肢と紛らわしい書き方か(「Archiveする」「アーカイブする」「archive」「Archive する(不要なので)」)。
+ * 押しても片付かず、作業の中身の選択肢とも見分けられないので、質問の受付で断る
+ */
+export function ambiguousArchiveOption(option: string): boolean {
+  if (option.trim() === ARCHIVE_OPTION) return false;
+  const head = normalizeAnswer(option.trim());
+  const archive = normalizeAnswer(ARCHIVE_OPTION);
+  return head === archive || head === "archive" || head.startsWith(archive);
 }
 
 /** そのタスクの最新の完了報告の時刻 */
@@ -2748,12 +2777,20 @@ export function humanChangesSince(id: string, since: string | null): string[] {
   return WORK_FIELDS.filter((f) => found.has(f));
 }
 
-export function startedAt(id: string): string | null {
+export function startedAt(id: string, before?: string | null): string | null {
   let start: string | null = null;
   for (const log of getDb()
     .select()
     .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), inArray(activityLog.action, ["claim", "status_change", "release", "unclaim"])))
+    .where(
+      and(
+        eq(activityLog.taskId, id),
+        inArray(activityLog.action, ["claim", "status_change", "release", "unclaim"]),
+        // 指定の時刻(完了報告など)までの記録で探す。差し戻しの後に別のセッションが claim して手を引くと、
+        // その claim を着手と数え、差し戻し前の作業中の指示が消えた
+        before ? lte(activityLog.createdAt, before) : undefined
+      )
+    )
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(50)
     .all()) {

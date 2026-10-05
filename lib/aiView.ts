@@ -12,6 +12,7 @@ import type { Actor } from "./auth";
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
+  lastClaimAt,
   lastDoing,
   latestCommentByTask,
   humanThreadByTask,
@@ -172,7 +173,8 @@ export function sessionView(me: Actor): SessionView {
       const changed = humanChangesSince(t.id, start);
       // 添える発言も着手より後に限る(着手前の古い自分用メモまで「作業中に届いた指示」に出ていた)
       // 人間担当を手伝う占有の後で、人間が自分で作業中にした(手伝いのAIが黙って続けていた。外すかは D42)
-      const humanStarted = t.assigneeType !== "ai" && (() => { const d = lastDoing(t.id); return d?.actor === "human" && !!t.claimedAt && d.at > t.claimedAt; })();
+      // 比べるのは claim の記録の時刻(占有の時刻はAIのコメントで延び、AIが読む前に印が消えた)
+      const humanStarted = t.assigneeType !== "ai" && (() => { const d = lastDoing(t.id); const c = lastClaimAt(t.id, me); return d?.actor === "human" && !!c && d.at > c; })();
       return item(t, {
         claimedAt: t.claimedAt,
         ...humanNote(t, start, true),
@@ -193,7 +195,8 @@ export function sessionView(me: Actor): SessionView {
         // 作業中に書かれて返事の無い指示も添える(報告で発言の区切りが切れ、届かなかった)
         ...(() => {
           // 完了報告より後の指摘は humanComment で届けるので、報告より前に限る(同じ指摘が2回届いた)
-          const list = unrepliedInstructions(r.task.id, startedAt(r.task.id), latestReportAt(r.task.id));
+          const reportAt = latestReportAt(r.task.id);
+          const list = unrepliedInstructions(r.task.id, startedAt(r.task.id, reportAt), reportAt);
           return list.length ? { unansweredInstructions: list } : {};
         })(),
         // 人間が答えずに取り下げた質問の印(同じ質問を繰り返さない)
