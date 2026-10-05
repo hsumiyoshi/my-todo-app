@@ -29,7 +29,8 @@ const call = async (name, args) => { const r = await mcp.callTool({ name, argume
 const openQ = async (id) => (await req("GET", "/api/questions")).json.questions.filter((q) => q.taskId === id).length;
 
 // 1. 未回答の質問があると AI は完了できない
-const q = (await req("POST", "/api/tasks", { title: "R4 質問付き", status: "doing", assigneeType: "ai", assigneeId: "r4" }, AI)).json.task;
+// 名指しは質問するセッション自身にする(13回目から、名指し以外のセッションは質問できない)
+const q = (await req("POST", "/api/tasks", { title: "R4 質問付き", status: "doing", assigneeType: "ai", assigneeId: AI }, AI)).json.task;
 await call("ask_human", { task_id: q.id, question: "AとBどちら?", options: ["A", "B"] });
 let c = await call("complete_task", { id: q.id, report: "やった" });
 // 判断待ちのAIは完了できない(9回目から「着手・完了は Todo・作業中から」の判定で止まる)

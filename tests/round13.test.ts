@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { activityLog } from "../lib/schema";
+import { activityLog, tasks } from "../lib/schema";
 import {
   addComment,
   claimTask,
@@ -113,4 +113,60 @@ test("削除: 自作タスクに人間が質問の回答をしただけなら、
   const u = createTask({ title: "自作", status: "todo", assigneeType: "ai" }, AI1);
   addComment(u.id, "残して", "human");
   throwsWith(() => deleteTask(u.id, AI1), /削除できる/);
+});
+
+/* ===== 13回目の QA が見つけた不具合(繰り返しの連なり・作業中の起票・名指し・引き継ぎ・時刻) ===== */
+
+test("繰り返し: 前回分を削除しても、次回分の題名・受け入れ条件・繰り返しは人間の物のまま", () => {
+  const first = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK" }, "human");
+  updateTask(first.id, { status: "doing" }, AI1);
+  completeTask(first.id, "やった", AI1);
+  const next = getDb().select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
+  assert.ok(next, "次回分ができる");
+  deleteTask(first.id, "human");
+  // 最初の回を消したら、次回分が新しい最初の回になり、起票者を引き継ぐ
+  assert.equal(getTask(next.id)?.createdBy, "human");
+  throwsWith(() => updateTask(next.id, { title: "変えた" }, AI1), /人間が書いたタイトル/);
+  throwsWith(() => updateTask(next.id, { acceptance: "" }, AI1), /受け入れ条件/);
+});
+
+test("繰り返し: 途中の回を削除したら、次の回は消した回の前の回へ付け直す", () => {
+  const first = createTask({ title: "日課2", status: "todo", assigneeType: "ai", recur: "day" }, "human");
+  updateTask(first.id, { status: "done" }, "human");
+  const second = getDb().select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
+  updateTask(second.id, { status: "done" }, "human");
+  const third = getDb().select().from(tasks).where(eq(tasks.recurFrom, second.id)).get()!;
+  deleteTask(second.id, "human");
+  assert.equal(getDb().select().from(tasks).where(eq(tasks.id, third.id)).get()?.recurFrom, first.id);
+});
+
+test("AIが人間担当を作業中で起票したら、作業中にした記録を残す(占有が切れたら Todo へ戻せる)", () => {
+  const t = createTask({ title: "人間担当を作業中で", status: "doing", assigneeType: "human" }, AI1);
+  assert.equal(getTask(t.id)?.claimedBy, AI1);
+  const logs = getDb().select().from(activityLog).where(eq(activityLog.taskId, t.id)).all();
+  assert.ok(logs.some((l) => l.action === "status_change" && /"to":"doing"/.test(l.detail ?? "")));
+});
+
+test("担当をAIへ切り替えつつ名指しを空にしたら、共有プールに置く(起票者の名指しにしない)", () => {
+  const t = createTask({ title: "人間宛", status: "todo", assigneeType: "human" }, AI1);
+  assert.equal(updateTask(t.id, { assigneeType: "ai", assigneeId: "" }, "human")?.assigneeId, null);
+  const u = createTask({ title: "人間宛2", status: "todo", assigneeType: "human" }, AI1);
+  // 名指しを省略した時は、従来どおり起票したAIを既定にする
+  assert.equal(updateTask(u.id, { assigneeType: "ai" }, "human")?.assigneeId, "claude-code:alpha");
+});
+
+test("人間担当の日課をAIが完了して差し戻すと、次回分へ引き継いだ差し戻しが完了したAIに届く", () => {
+  const t = createTask({ title: "人間の日課", status: "todo", recur: "day" }, "human");
+  updateTask(t.id, { status: "doing" }, AI1);
+  completeTask(t.id, "やった", AI1);
+  reviewTask(t.id, "reject", "やり直し", "human");
+  const next = getDb().select().from(tasks).where(eq(tasks.recurFrom, t.id)).get()!;
+  assert.ok(sessionView(AI1).buckets.rejected.some((i) => i.id === next.id));
+});
+
+test("タイムブロック: 99:99 のような時刻は断り、24:00 は通す", () => {
+  const t = createTask({ title: "時刻", status: "todo" }, "human");
+  throwsWith(() => updateTask(t.id, { timeBlockStart: `${day(0)}T99:99` }, "human"), /YYYY-MM-DD/);
+  throwsWith(() => updateTask(t.id, { timeBlockStart: `${day(0)}T10:60` }, "human"), /YYYY-MM-DD/);
+  assert.ok(updateTask(t.id, { timeBlockStart: `${day(0)}T23:00`, timeBlockEnd: `${day(0)}T24:00` }, "human"));
 });

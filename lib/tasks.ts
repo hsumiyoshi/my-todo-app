@@ -227,7 +227,8 @@ export type ViewName = "today" | "inbox" | "due" | "timeline" | "horizon";
  * タスクの入力の型と範囲を確かめる(REST・MCP・画面のどこから来ても同じ)。
  * 型の違う値は 500 を出したり、優先度の並びを NaN にしたりする。未知のキーは捨てる
  */
-const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
+// 24:00 は見積りに合わせた終わりの頭打ちで使うので通す。99:99 のような時刻は断る
+const DATETIME = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-4]):[0-5]\d(:[0-5]\d)?$/;
 const opt = <T extends z.ZodType>(t: T) => t.nullable().optional();
 const TASK_FIELDS = z.object({
   title: z.string().max(500, "タイトルは500文字まで").optional(),
@@ -848,7 +849,12 @@ export function createTask(rawInput: TaskInput, actor: Actor, opts: { clientId?:
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
   logActivity(row.id, actor, "create", opts.clientId ? { title: row.title, clientId: opts.clientId } : { title: row.title });
-  if (plan.autoClaimed) logActivity(row.id, actor, "claim", { auto: true });
+  if (plan.autoClaimed) {
+    // 作業中での起票も「AIが作業中にした」記録を残す。無いと占有が切れた時に Todo へ戻せず、
+    // 人間担当なら人間が始めていない作業中が残った
+    logActivity(row.id, actor, "status_change", { from: "", to: row.status });
+    logActivity(row.id, actor, "claim", { auto: true });
+  }
   const api = toApi(row);
   if (api.assigneeType === "ai" && api.status === "todo") {
     void dispatchAiTask(api, actor);
@@ -1183,7 +1189,9 @@ export function updateTask(
   if (
     patch.assigneeType === "ai" &&
     existing.assigneeType !== "ai" &&
-    !(changes["assigneeId"] ?? existing.assigneeId) &&
+    // 空文字を明示した時は名指しなし(共有プール)。起票と同じく、省略した時だけ既定値を使う
+    patch.assigneeId === undefined &&
+    !existing.assigneeId &&
     existing.createdBy.startsWith("ai:") &&
     existing.createdBy !== "ai:unknown"
   ) {
@@ -1447,6 +1455,17 @@ export function deleteTask(id: string, actor: Actor): boolean {
     .set({ answer: "(取り下げ: タスク削除)", answeredBy: actor, answeredAt: nowIso() })
     .where(and(eq(questions.taskId, id), isNull(questions.answeredAt)))
     .run();
+  // 繰り返しの連なりを切らない。次の回は消した回の前の回へ付け直す。最初の回を消した時は、
+  // 次の回が新しい最初の回になるので起票者を引き継ぐ(切れると起票者が system になり、
+  // 人間の日課の題名・受け入れ条件をAIが変えられた。自動承認も外れた)
+  const successors = db.select({ id: tasks.id }).from(tasks).where(eq(tasks.recurFrom, id)).all();
+  if (successors.length > 0) {
+    const origin = originCreator(existing);
+    db.update(tasks)
+      .set(existing.recurFrom ? { recurFrom: existing.recurFrom } : { recurFrom: null, createdBy: origin })
+      .where(eq(tasks.recurFrom, id))
+      .run();
+  }
   db.delete(tasks).where(eq(tasks.id, id)).run();
   logActivity(id, actor, "delete", { title: existing.title });
   // 子タスクは親を外して残す(消えた親を指したままだと、その下に子を作れない)
@@ -1668,7 +1687,14 @@ export function reviewTask(
       logActivity(id, actor, "comment", { kind: "reject", text: `${text}\n(やり直しは次回分 #${next.seq} に引き継いだ)` });
       logActivity(id, actor, "review", { result: "reject", reason: reason ?? null, carriedTo: next.id });
       logActivity(next.id, actor, "comment", { kind: "reject", text: `${text}\n(前回分 #${existing.seq} の差し戻しを引き継ぎ)` });
-      logActivity(next.id, actor, "review", { result: "reject", reason: reason ?? null, carriedFrom: id });
+      // 人間担当の日課をAIが完了した時も、引き継いだ差し戻しをそのAIへ届ける(前回分と同じ印を載せる)
+      logActivity(next.id, actor, "review", {
+        result: "reject",
+        reason: reason ?? null,
+        carriedFrom: id,
+        completedBy: existing.completedBy,
+        humanAssigned: next.assigneeType !== "ai",
+      });
       if (next.status === "backlog" || next.status === "inbox") {
         updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor, { reason: "reject" });
       } else if (["todo", "doing"].includes(next.status) && next.scheduledDate && next.scheduledDate > todayStr()) {
