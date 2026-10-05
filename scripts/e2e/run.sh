@@ -1,0 +1,86 @@
+#!/bin/bash
+# E2E テストを流す。ビルド済みの .next/standalone を、空の DB で起動してから実行する。
+# 台帳の状態を共有すると互いに干渉する組があるので、組ごとに DB を作り直す。
+#
+#   npm run build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/
+#   bash scripts/e2e/run.sh            # 全部
+#   bash scripts/e2e/run.sh r5api      # 1本だけ(e2e 用の台帳で)
+#
+# Chromium の場所は CHROMIUM_PATH で変えられる(既定 /opt/pw-browsers/chromium)
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+PORT="${E2E_PORT:-4024}"
+export E2E_BASE="http://127.0.0.1:${PORT}"
+export E2E_PASSWORD="testpass"
+export E2E_TOKEN="testtoken"
+mkdir -p "$ROOT/scripts/e2e/out"
+FAILED=0
+
+# 組: "台帳の種類:テスト..."。e2e = scripts/e2e/seed.mjs、ui = scripts/ui-check/seed.mjs
+SETS=(
+  "e2e:r4api r3api r2api r3ui r3fix fab b23"
+  "e2e:r2ui"
+  "e2e:b4"
+  "e2e:r5api"
+  "ui:r4ui"
+)
+# どの組にも入っていないテストは失敗にする(新しいテストを足して SETS に書き忘れると、黙って流れない)
+REGISTERED=" $(printf '%s ' "${SETS[@]}" | sed 's/[a-z0-9]*://g') "
+for f in "$ROOT"/scripts/e2e/*.mjs; do
+  name="$(basename "$f" .mjs)"
+  [ "$name" = "seed" ] && continue
+  case "$REGISTERED" in
+    *" $name "*) ;;
+    *) echo "未登録の E2E: scripts/e2e/${name}.mjs を run.sh の SETS に入れてください" >&2; FAILED=$((FAILED + 1)) ;;
+  esac
+done
+if [ $# -gt 0 ]; then SETS=("e2e:$*"); fi
+
+for group in "${SETS[@]}"; do
+  seed="${group%%:*}"
+  suites="${group#*:}"
+  # 前の組のサーバーが残っていると、別の台帳に対してテストしてしまう
+  if curl -s -o /dev/null "$E2E_BASE/login"; then
+    echo "ポート ${PORT} が使用中です。前のサーバーを止めてから実行してください" >&2
+    exit 2
+  fi
+  dir="$(mktemp -d)"
+  export E2E_DB="$dir/e2e.db"
+  (cd "$ROOT/.next/standalone" && PORT="$PORT" HOSTNAME=127.0.0.1 DATABASE_PATH="$E2E_DB" \
+    APP_PASSWORD="$E2E_PASSWORD" API_TOKEN="$E2E_TOKEN" SESSION_SECRET="e2e-secret-e2e-secret-e2e-secret-12" \
+    exec node server.js > "$dir/server.log" 2>&1) &
+  pid=$!
+  for _ in $(seq 1 30); do
+    curl -s -o /dev/null -w "%{http_code}" "$E2E_BASE/login" | grep -q 200 && break
+    sleep 1
+  done
+  if [ "$seed" = "ui" ]; then
+    UI_CHECK_BASE="$E2E_BASE" UI_CHECK_PASSWORD="$E2E_PASSWORD" UI_CHECK_TOKEN="$E2E_TOKEN" \
+      node "$ROOT/scripts/ui-check/seed.mjs" > /dev/null
+  else
+    node "$ROOT/scripts/e2e/seed.mjs" > /dev/null 2>&1
+  fi
+  for t in $suites; do
+    out="$(cd "$ROOT" && node "scripts/e2e/$t.mjs" 2>&1)"
+    if echo "$out" | grep -q "^ALL PASS"; then
+      echo "PASS $t"
+    else
+      echo "FAIL $t"
+      echo "$out" | grep -E "^FAIL|Error|waiting for" | head -8 | sed 's/^/    /'
+      FAILED=$((FAILED + 1))
+    fi
+  done
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  for _ in $(seq 1 20); do
+    curl -s -o /dev/null "$E2E_BASE/login" || break
+    sleep 0.5
+  done
+  rm -rf "$dir"
+done
+
+if [ "$FAILED" -gt 0 ]; then
+  echo "E2E: ${FAILED}本が失敗"
+  exit 1
+fi
+echo "E2E: すべて成功"

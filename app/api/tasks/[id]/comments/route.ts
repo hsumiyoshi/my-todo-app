@@ -1,0 +1,31 @@
+import { NextRequest, NextResponse } from "next/server";
+import { authenticateApi } from "@/lib/auth";
+import { addComment, ValidationError } from "@/lib/tasks";
+
+type Params = { params: Promise<{ id: string }> };
+
+export async function POST(req: NextRequest, { params }: Params) {
+  const actor = authenticateApi(req);
+  if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const { id } = await params;
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body.text !== "string") {
+    return NextResponse.json({ error: "text is required" }, { status: 400 });
+  }
+
+  try {
+    // 画面の定型ボタン(週次の「このまま」・催促・締切変更)は kind=note で記録する。
+    // 会話のコメントと区別し、AIへの返信待ち(needsResponse)や停滞の判定に混ぜない
+    const kind = body.kind === "note" ? "note" : undefined;
+    if (!addComment(id, body.text, actor, kind)) {
+      return NextResponse.json({ error: "not found" }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true }, { status: 201 });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    throw err;
+  }
+}

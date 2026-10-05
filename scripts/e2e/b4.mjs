@@ -1,0 +1,82 @@
+import { chromium } from "playwright-core";
+// E2E テスト(リポジトリ外から取り込んだ物)。scripts/e2e/run.sh から起動する。
+// 接続先は環境変数で渡す: E2E_BASE / E2E_PASSWORD / E2E_TOKEN / E2E_DB(直接書き換える物だけ)
+const __E2E = {
+  base: process.env.E2E_BASE ?? "http://127.0.0.1:4024",
+  password: process.env.E2E_PASSWORD ?? "testpass",
+  token: process.env.E2E_TOKEN ?? "testtoken",
+  db: process.env.E2E_DB ?? "",
+  out: new URL("./out", import.meta.url).pathname,
+  chromium: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium",
+};
+
+const B = __E2E.base;
+const SP = __E2E.out;
+let fail = 0;
+const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
+const api = async (path) => (await fetch(B + path, { headers: { Authorization: `Bearer ${__E2E.token}` } })).json();
+const get = async (id) => (await api(`/api/tasks/${id}`)).task;
+const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const today = fmt(new Date());
+const inbox = (await api("/api/tasks?status=inbox")).tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+const browser = await chromium.launch({ executablePath: __E2E.chromium });
+const d = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+await d.context().request.post(`${B}/api/login`, { data: { password: __E2E.password } });
+await d.goto(`${B}/`);
+await d.waitForTimeout(1200);
+// 5回目: Inbox の帯は「要対応」の1行にまとめた
+check("horizon has inbox in attention strip", (await d.locator(".attention-strip-item", { hasText: "Inbox" }).textContent()).includes(String(inbox.length)));
+const horizonIds = await d.locator(".horizon-group .task-id").allTextContents();
+check("horizon excludes inbox tasks", !inbox.some((t) => horizonIds.includes(`#${t.seq}`)));
+await d.goto(`${B}/inbox`);
+await d.waitForTimeout(800);
+check("inbox page has 整理する", await d.locator(".process-start").isVisible());
+await d.locator(".process-start").click();
+await d.waitForURL(`${B}/process`);
+await d.waitForSelector(".process-card");
+check("process shows oldest first", (await d.locator(".process-card .task-id").textContent()) === `#${inbox[0].seq}`);
+// 1: today with title rewrite
+await d.locator(".process-title").fill(inbox[0].title + "(電話する)");
+await d.locator("body").click({ position: { x: 5, y: 5 } });
+await d.keyboard.press("1");
+await d.waitForTimeout(600);
+let t = await get(inbox[0].id);
+check("1 → todo + scheduled today + title rewritten", t.status === "todo" && t.scheduledDate === today && t.title.endsWith("(電話する)"), JSON.stringify([t.status, t.scheduledDate, t.title]));
+// 4: AI with acceptance
+await d.locator(".process-fields textarea").fill("請求額をスクショで添付");
+await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
+await d.waitForTimeout(600);
+t = await get(inbox[1].id);
+check("4 → AI todo with acceptance", t.status === "todo" && t.assigneeType === "ai" && t.acceptance === "請求額をスクショで添付", JSON.stringify([t.status, t.assigneeType, t.acceptance]));
+// 4 without acceptance is allowed
+await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
+await d.waitForTimeout(600);
+t = await get(inbox[2].id);
+check("AI without acceptance allowed", t.status === "todo" && t.assigneeType === "ai");
+// 5 without waitingFor -> refused
+await d.keyboard.press("5");
+await d.waitForTimeout(400);
+check("5 needs waitingFor", (await d.locator(".app-toast").textContent()).includes("誰の何を待つか") && (await get(inbox[3].id)).status === "inbox");
+await d.locator(".process-fields input").fill("大家さんの返事");
+await d.locator(".process-actions .btn", { hasText: "他者待ち" }).click();
+await d.waitForTimeout(600);
+t = await get(inbox[3].id);
+check("5 → waiting_ext with waitingFor", t.status === "waiting_ext" && t.waitingFor === "大家さんの返事");
+await d.keyboard.press("s");
+await d.waitForTimeout(200);
+check("s skips", (await d.locator(".process-card .task-id").textContent()) === `#${inbox[5].seq}` && (await get(inbox[4].id)).status === "inbox");
+await d.keyboard.press("6");
+await d.waitForTimeout(600);
+check("6 → done", (await get(inbox[5].id)).status === "done");
+await d.screenshot({ path: `${SP}/b4-desktop.png` });
+// mobile
+const m = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+await m.context().request.post(`${B}/api/login`, { data: { password: __E2E.password } });
+await m.goto(`${B}/process`);
+await m.waitForSelector(".process-card");
+await m.screenshot({ path: `${SP}/b4-mobile.png`, fullPage: true });
+const btns = await m.locator(".process-actions .btn").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+check("mobile buttons ≥44px", btns.every((h) => h >= 44), JSON.stringify(btns));
+check("mobile FAB label", (await m.locator(".status-fab").textContent()).includes("Inbox整理"));
+await browser.close();
+console.log(fail ? `FAILED ${fail}` : "ALL PASS");

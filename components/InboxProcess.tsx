@@ -1,0 +1,318 @@
+"use client";
+
+import AttentionBell from "./AttentionBell";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import AutoTextarea from "./AutoTextarea";
+import CommentBody from "./CommentBody";
+import { REFRESH_EVENT } from "./QuickAdd";
+import { patchTask, showToast } from "./taskActions";
+import { actorInfo, type ApiTask } from "./types";
+import { fmtLong, todayLocal } from "./dates";
+import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
+import { DueChip, SchedChip } from "./RowParts";
+
+type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive";
+
+const ACTIONS: {
+  key: string;
+  action: Action;
+  label: string;
+  primary?: boolean;
+  danger?: boolean;
+  /** 入力中(キーボード表示中)も1段のバーに残す */
+  whileEditing?: boolean;
+}[] = [
+  { key: "1", action: "today", label: "今日やる", primary: true, whileEditing: true },
+  { key: "2", action: "todo", label: "いつでも", whileEditing: true },
+  { key: "3", action: "backlog", label: "Backlogへ" },
+  { key: "4", action: "ai", label: "AIへ", whileEditing: true },
+  { key: "5", action: "waiting", label: "他者待ち", whileEditing: true },
+  // 2分で済む物は、タイトルを直したその場で「済んだ」にする。入力中も残す
+  { key: "6", action: "done", label: "済んだ", whileEditing: true },
+  { key: "7", action: "archive", label: "Archiveへ", danger: true },
+];
+
+/**
+ * Inbox整理: 1件ずつ「次の行動」を決めて振り分ける(GTDの処理ステップ)。
+ * タイトルは次の行動が分かる形にその場で書き直せる。2分で終わる物はやって「済んだ」
+ */
+export default function InboxProcess() {
+  const router = useRouter();
+  useKeyboardInset();
+  useFixedBarHeight(".process-actions");
+  // 未処理のタスク。振り分けた物は外す。「後で」の物は skipped に入れ、残りを裁き終えてから出し直す
+  const [queue, setQueue] = useState<ApiTask[] | null>(null);
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  const [done, setDone] = useState(0);
+  // 入力欄の編集中は判断バーを1段に縮める(キーボードの上に出ても入力欄を隠さない)
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState("");
+  const [acceptance, setAcceptance] = useState("");
+  const [waitingFor, setWaitingFor] = useState("");
+  const [busy, setBusy] = useState(false);
+  // 週次レビューから来た時の戻り先(?return=/weekly?step=1)。同一サイト内のパスだけ受け付ける
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get("return");
+    if (r && r.startsWith("/") && !r.startsWith("//")) setReturnTo(r);
+  }, []);
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/tasks?status=inbox");
+    if (res.status === 401) {
+      router.push("/login");
+      return;
+    }
+    if (!res.ok) return;
+    const tasks = (await res.json()).tasks as ApiTask[];
+    // 入れた順(古い順)に裁く
+    tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    setQueue(tasks);
+    setSkipped(new Set());
+  }, [router]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const current = queue?.find((t) => !skipped.has(t.id)) ?? null;
+
+  useEffect(() => {
+    setTitle(current?.title ?? "");
+    setAcceptance(current?.acceptance ?? "");
+    setWaitingFor(current?.waitingFor ?? "");
+  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = async (action: Action | "skip") => {
+    if (!current || busy) return;
+    if (action === "skip") {
+      setSkipped((prev) => new Set(prev).add(current.id));
+      return;
+    }
+    const patch: Record<string, unknown> = {};
+    if (title.trim() && title.trim() !== current.title) patch.title = title.trim();
+    if (acceptance.trim() !== (current.acceptance ?? "")) patch.acceptance = acceptance.trim();
+    switch (action) {
+      case "today":
+        Object.assign(patch, { status: "todo", scheduledDate: todayLocal() });
+        break;
+      case "todo":
+        // 日付なしのTodo = いつでも着手できる次の行動(ホームの「いつでも」に出る)
+        patch.status = "todo";
+        break;
+      case "backlog":
+        // 予定日が残ると浮上処理ですぐTodoへ戻ってしまう。寝かせる時は日付を外す(週次の「Backlogへ」と同じ)
+        Object.assign(patch, { status: "backlog", scheduledDate: null });
+        break;
+      case "ai":
+        // 受け入れ条件は任意。書いてあれば作業指示書に載る
+        Object.assign(patch, { status: "todo", assigneeType: "ai" });
+        break;
+      case "waiting":
+        if (!waitingFor.trim()) {
+          showToast({ text: "他者待ちにするには「誰の何を待つか」を書いてください", tone: "error" });
+          return;
+        }
+        Object.assign(patch, { status: "waiting_ext", waitingFor: waitingFor.trim() });
+        break;
+      case "done":
+        patch.status = "done";
+        break;
+      case "archive":
+        patch.status = "archived";
+        break;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/tasks/${current.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`;
+        showToast({ text: `#${current.seq} を振り分けられませんでした: ${err}`, tone: "error" });
+        return;
+      }
+      // 取り消しで戻すカードは、書き直した内容を反映した物にする(サーバーには新しいタイトルが残る)
+      const handled: ApiTask = {
+        ...current,
+        title: (patch.title as string | undefined) ?? current.title,
+        acceptance: "acceptance" in patch ? (patch.acceptance as string) || null : current.acceptance,
+      };
+      setDone((v) => v + 1);
+      setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      // 「済んだ」は一覧の1タップ完了と同じく取り消せるようにする(押し間違えで消えたままにしない)
+      if (action === "done") {
+        const name = handled.title.length > 18 ? `${handled.title.slice(0, 18)}…` : handled.title;
+        showToast({
+          id: "complete",
+          text: `「${name}」を完了にしました`,
+          action: {
+            label: "取り消す",
+            run: () => {
+              void patchTask(handled.id, { revert: true });
+              setDone((v) => Math.max(0, v - 1));
+              setQueue((q) => [handled, ...(q ?? [])]);
+            },
+          },
+        });
+      }
+    } catch {
+      showToast({ text: "オフラインのため振り分けできませんでした", tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const hit = ACTIONS.find((a) => a.key === e.key);
+      if (hit) {
+        e.preventDefault();
+        act(hit.action);
+      } else if (e.key === "s") {
+        e.preventDefault();
+        act("skip");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, title, acceptance, waitingFor, busy]);
+
+  return (
+    <>
+      <div className="page-header">
+        <h1 className="view-title">Inbox整理</h1>
+        <div className="header-tools">
+          {queue && current && <span className="weekly-progress">残り {queue.length}</span>}
+          <AttentionBell />
+        </div>
+      </div>
+      {queue === null ? (
+        <div className="empty">読み込み中…</div>
+      ) : !current ? (
+        <div className="empty">
+          {queue.length > 0
+            ? `${done}件を振り分けました。${queue.length}件を後回しにしています`
+            : done > 0
+              ? `Inboxゼロ 🎉(${done}件を振り分けました)`
+              : "Inboxは空です 🎉"}
+          <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+            {queue.length > 0 && (
+              <button className="btn primary" onClick={() => setSkipped(new Set())}>
+                後回しをもう一度見る
+              </button>
+            )}
+            {returnTo && (
+              <button className="btn primary" onClick={() => router.push(returnTo)}>
+                週次レビューに戻る
+              </button>
+            )}
+            <button className="btn" onClick={() => router.push("/")}>
+              ホライズンへ
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          className="weekly-card process-card"
+          onFocusCapture={(e) => {
+            const el = e.target as HTMLElement;
+            if (!el.matches("input, textarea")) return;
+            setEditing(true);
+            // バーが1段に縮みキーボードが出てから、入力欄の下端をバーより上へ出す
+            setTimeout(() => revealAboveBar(el, ".process-actions"), 300);
+          }}
+          onBlurCapture={() => {
+            // バーの形を戻すのは押した操作が終わってから(タップ中にボタンが動くと押し損じる)。
+            // 別の入力欄へ移っただけなら縮めたままにする
+            setTimeout(() => {
+              const el = document.activeElement as HTMLElement | null;
+              if (!el?.matches?.(".process-card input, .process-card textarea")) setEditing(false);
+            }, 250);
+          }}
+        >
+          <p className="process-hint">次の行動が分かる書き方に直してから振り分ける。2分で済むなら今やって「済んだ」</p>
+          <div className="process-title-row">
+            <span className="task-id">#{current.seq}</span>
+            {/* 長いタイトルは折り返して全文を見せる(1行の input では書き直す前の後半が見えない) */}
+            <AutoTextarea
+              className="process-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  (e.target as HTMLTextAreaElement).blur();
+                }
+              }}
+              minHeight={36}
+              enterKeyHint="done"
+              aria-label="タイトル"
+            />
+          </div>
+          {current.description && (
+            <div className="weekly-desc">
+              <CommentBody text={current.description} />
+            </div>
+          )}
+          <div className="weekly-meta">
+            {current.scheduledDate && <SchedChip date={current.scheduledDate} today={todayLocal()} long />}
+            {current.dueDate && <DueChip date={current.dueDate} today={todayLocal()} long />}
+            {current.tags.map((t) => (
+              <span key={t} className="chip">
+                #{t}
+              </span>
+            ))}
+            <span className="weekly-age">
+              追加: {fmtLong(current.createdAt.slice(0, 10))}・{actorInfo(current.createdBy).label}
+            </span>
+          </div>
+          <div className="process-fields">
+            <label>
+              <span>他者待ちの相手・内容(他者待ちにする時)</span>
+              <input
+                value={waitingFor}
+                onChange={(e) => setWaitingFor(e.target.value)}
+                placeholder="例: 税理士から決算資料"
+              />
+            </label>
+            <label>
+              <span>受け入れ条件(AIへ渡す時・任意)</span>
+              <textarea
+                value={acceptance}
+                onChange={(e) => setAcceptance(e.target.value)}
+                rows={2}
+                placeholder="例: テストが通り、スマホ幅で表示が崩れないこと"
+              />
+            </label>
+          </div>
+          <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>
+            {ACTIONS.map((a) => (
+              <button
+                key={a.action}
+                className={`btn ${a.primary ? "primary" : ""} ${a.danger ? "danger" : ""} ${
+                  a.whileEditing ? "" : "hide-while-editing"
+                }`}
+                disabled={busy}
+                onClick={() => act(a.action)}
+              >
+                <span className="keycap">{a.key}</span> {a.label}
+              </button>
+            ))}
+            <button className="btn ghost hide-while-editing" disabled={busy} onClick={() => act("skip")}>
+              <span className="keycap">S</span> 後で
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

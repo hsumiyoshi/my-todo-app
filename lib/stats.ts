@@ -1,0 +1,236 @@
+import { and, eq, gte, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { getDb } from "./db";
+import { activityLog, OPEN_STATUSES, questions, tasks } from "./schema";
+import { listUnreviewed, todayStr } from "./tasks";
+import { CLOSED_TASK_STATUSES } from "./questions";
+
+/** ISO datetime(UTC) をサーバーローカルの YYYY-MM-DD に変換 */
+function localDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("sv-SE");
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toLocaleDateString("sv-SE");
+}
+
+function isAi(actor: string): boolean {
+  return actor.startsWith("ai:");
+}
+
+export interface DailyCompletion {
+  date: string;
+  human: number;
+  ai: number;
+}
+
+export interface Stats {
+  today: string;
+  kpis: {
+    completedThisWeek: number;
+    completedPrevWeek: number;
+    openCount: number;
+    inboxCount: number;
+    inboxAvgDays: number | null;
+    aiShare30d: number | null; // 直近30日の完了に占める AI の割合(0-1)。完了ゼロなら null
+    /** 検収待ち(AI完了・未検収) */
+    unreviewedCount: number;
+    /** 直近30日の検収判断: 承認/差し戻し */
+    reviewApproved30d: number;
+    reviewRejected30d: number;
+    /** 検収通過率(承認 / 承認+差し戻し)。判断ゼロなら null */
+    reviewPassRate30d: number | null;
+    /** 直近30日の自動承認(繰り返し・受け入れ条件ありのAIタスク)。承認数とは別に数える */
+    reviewAuto30d: number;
+    /** 直近30日の検収判断までの平均時間(完了→検収、時間)。ゼロ件なら null */
+    reviewAvgHours30d: number | null;
+    /** 未回答の質問数 */
+    openQuestions: number;
+    /** 直近30日に回答された質問の平均応答時間(時間)。ゼロ件なら null */
+    questionAvgResponseHours: number | null;
+  };
+  daily: DailyCompletion[]; // 直近28日
+  tags: { tag: string; count: number }[]; // 直近30日の完了数
+  statuses: { status: string; count: number }[]; // 現在のオープンタスク内訳
+}
+
+/**
+ * 完了イベント。activity_logではなくtasksのcompletedAt/completedByを使う
+ * (status:done直作成など、遷移ログの無い完了も正しく数えるため)
+ */
+function completionEvents(): { taskId: string; actor: string; date: string }[] {
+  return getDb()
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
+    .all()
+    .map((row) => ({
+      taskId: row.id,
+      actor: row.completedBy ?? row.updatedBy,
+      date: localDate(row.completedAt!),
+    }));
+}
+
+export function computeStats(): Stats {
+  const db = getDb();
+  const today = todayStr();
+  const completions = completionEvents();
+
+  // 完了数の推移(28日)
+  const dailyMap = new Map<string, DailyCompletion>();
+  for (let i = 27; i >= 0; i--) {
+    const date = addDays(today, -i);
+    dailyMap.set(date, { date, human: 0, ai: 0 });
+  }
+  for (const event of completions) {
+    const entry = dailyMap.get(event.date);
+    if (!entry) continue;
+    if (isAi(event.actor)) entry.ai += 1;
+    else entry.human += 1;
+  }
+
+  // KPI: 今週(直近7日) / 前週(その前7日)
+  const weekStart = addDays(today, -6);
+  const prevWeekStart = addDays(today, -13);
+  let completedThisWeek = 0;
+  let completedPrevWeek = 0;
+  const cutoff30d = addDays(today, -29);
+  let done30d = 0;
+  let aiDone30d = 0;
+  for (const event of completions) {
+    if (event.date >= weekStart && event.date <= today) completedThisWeek++;
+    else if (event.date >= prevWeekStart && event.date < weekStart) completedPrevWeek++;
+    if (event.date >= cutoff30d) {
+      done30d++;
+      if (isAi(event.actor)) aiDone30d++;
+    }
+  }
+
+  // オープンタスクの内訳とインボックス滞留
+  const openRows = db.select().from(tasks).where(inArray(tasks.status, OPEN_STATUSES)).all();
+  const statusCounts = new Map<string, number>();
+  for (const status of OPEN_STATUSES) statusCounts.set(status, 0);
+  let inboxCount = 0;
+  let inboxAgeSum = 0;
+  const nowMs = Date.now();
+  for (const row of openRows) {
+    statusCounts.set(row.status, (statusCounts.get(row.status) ?? 0) + 1);
+    if (row.status === "inbox") {
+      inboxCount++;
+      inboxAgeSum += (nowMs - new Date(row.createdAt).getTime()) / 86400000;
+    }
+  }
+
+  // 検収の判断(30日): activity_log action=review の detail.result
+  const cutoffIso = new Date(`${cutoff30d}T00:00:00`).toISOString();
+  const reviewLogs = db
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.action, "review"), gte(activityLog.createdAt, cutoffIso)))
+    .all();
+  let reviewApproved30d = 0;
+  let reviewRejected30d = 0;
+  let reviewAuto30d = 0;
+  // 完了→検収の待ち時間。差し戻し後の再完了で completedAt は上書きされるので、検収より前の完了だけ数える
+  const reviewWaitHours: number[] = [];
+  const completedAtById = new Map(
+    db
+      .select({ id: tasks.id, completedAt: tasks.completedAt })
+      .from(tasks)
+      .where(isNotNull(tasks.completedAt))
+      .all()
+      .map((r) => [r.id, r.completedAt!])
+  );
+  for (const log of reviewLogs) {
+    // 待ち時間は人間の判断(承認・差し戻し)だけで測る
+    if (!/"result":"(approve|reject)"/.test(log.detail ?? "")) continue;
+    const doneAt = completedAtById.get(log.taskId);
+    if (doneAt && doneAt <= log.createdAt) {
+      reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(doneAt).getTime()) / 3600000);
+    }
+  }
+  for (const log of reviewLogs) {
+    try {
+      const detail = JSON.parse(log.detail ?? "{}");
+      // 繰り返しの差し戻しは元と次回分の両方に記録するので、引き継ぎ側は数えない
+      if (detail.carriedFrom) continue;
+      const result = detail.result;
+      if (result === "approve") reviewApproved30d++;
+      else if (result === "undo") reviewApproved30d--; // 承認の取り消しは承認数から引く
+      else if (result === "auto") reviewAuto30d++;
+      else if (result === "reject") reviewRejected30d++;
+    } catch {
+      // 壊れたdetailは無視
+    }
+  }
+  const reviewDecisions = reviewApproved30d + reviewRejected30d;
+
+  // 質問の応答時間(30日に回答された分)
+  const answered = db
+    .select()
+    .from(questions)
+    .where(and(isNotNull(questions.answeredAt), gte(questions.answeredAt, cutoffIso)))
+    .all();
+  const responseHours = answered.map(
+    (q) => (new Date(q.answeredAt!).getTime() - new Date(q.createdAt).getTime()) / 3600000
+  );
+  // 完了/アーカイブ済みタスクの質問は判断待ちに数えない(listOpenQuestionsと同じ基準)
+  const openQuestionRows = db
+    .select({ id: questions.id })
+    .from(questions)
+    .innerJoin(tasks, eq(questions.taskId, tasks.id))
+    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, CLOSED_TASK_STATUSES)))
+    .all();
+
+  // タグ別の完了数(30日)
+  const completedIds = new Set(
+    completions.filter((e) => e.date >= cutoff30d).map((e) => e.taskId)
+  );
+  const tagCounts = new Map<string, number>();
+  const allRows = db.select().from(tasks).where(notInArray(tasks.status, ["archived"])).all();
+  for (const row of allRows) {
+    if (!completedIds.has(row.id)) continue;
+    try {
+      const rowTags: string[] = row.tags ? JSON.parse(row.tags) : [];
+      for (const tag of rowTags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+    } catch {
+      // 壊れた tags は無視
+    }
+  }
+
+  return {
+    today,
+    kpis: {
+      completedThisWeek,
+      completedPrevWeek,
+      openCount: openRows.length,
+      inboxCount,
+      inboxAvgDays: inboxCount > 0 ? inboxAgeSum / inboxCount : null,
+      aiShare30d: done30d > 0 ? aiDone30d / done30d : null,
+      unreviewedCount: listUnreviewed().length,
+      reviewApproved30d,
+      reviewRejected30d,
+      reviewPassRate30d: reviewDecisions > 0 ? reviewApproved30d / reviewDecisions : null,
+      reviewAuto30d,
+      reviewAvgHours30d:
+        reviewWaitHours.length > 0
+          ? reviewWaitHours.reduce((a, b) => a + b, 0) / reviewWaitHours.length
+          : null,
+      openQuestions: openQuestionRows.length,
+      questionAvgResponseHours:
+        responseHours.length > 0
+          ? responseHours.reduce((a, b) => a + b, 0) / responseHours.length
+          : null,
+    },
+    daily: [...dailyMap.values()],
+    tags: [...tagCounts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8),
+    statuses: OPEN_STATUSES.map((status) => ({
+      status,
+      count: statusCounts.get(status) ?? 0,
+    })),
+  };
+}

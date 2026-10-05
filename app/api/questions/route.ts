@@ -1,0 +1,35 @@
+import { NextRequest, NextResponse } from "next/server";
+import { authenticateApi } from "@/lib/auth";
+import { askQuestion, listOpenQuestions } from "@/lib/questions";
+import { ValidationError } from "@/lib/tasks";
+
+/** 未回答の質問一覧(待たせている順) */
+export async function GET(req: NextRequest) {
+  const actor = authenticateApi(req);
+  if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  return NextResponse.json({ questions: listOpenQuestions() });
+}
+
+/** 質問を発行: { taskId, text, options? } */
+export async function POST(req: NextRequest) {
+  const actor = authenticateApi(req);
+  if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const body = await req.json().catch(() => null);
+  if (!body?.taskId || !body?.text) {
+    return NextResponse.json({ error: "taskId and text are required" }, { status: 400 });
+  }
+  try {
+    const question = askQuestion(
+      body.taskId,
+      body.text,
+      Array.isArray(body.options) ? body.options.map(String) : undefined,
+      actor
+    );
+    return NextResponse.json({ question }, { status: 201 });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    throw err;
+  }
+}

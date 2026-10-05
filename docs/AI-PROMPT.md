@@ -1,0 +1,88 @@
+# AIセッションから my-todo につなぐ
+
+本番アプリ自体がリモートMCPエンドポイント(`https://sumiyoshi-todo.fly.dev/api/mcp`)を
+持っているため、**どのマシン・どのセッションからも URL + トークンだけで接続できる**。
+ローカルへのクローンや npm install は不要。
+
+## A. 接続方法(環境別)
+
+### Claude Code(CLI / Desktop の Code タブ)— 1コマンドで恒久登録
+
+```bash
+claude mcp add --transport http --scope user my-todo \
+  https://sumiyoshi-todo.fly.dev/api/mcp \
+  --header "Authorization: Bearer <本番のAPI_TOKEN>" \
+  --header "X-Actor-Id: claude-code:<好きな識別名>"
+```
+
+`--scope user` なので全プロジェクトのセッションで使える。登録後、新しいセッションで
+`my-todo` のツール(start_session / claim_task / complete_task など13種)が有効になる。
+
+### my-todo-app リポジトリを開くセッション
+
+リポジトリの `.mcp.json`(http型)が自動で効く。トークンは環境変数
+`TODO_API_TOKEN` から展開されるので、以下のいずれかで渡す:
+- ローカル/Desktop: `~/.claude/settings.json` の `"env": {"TODO_API_TOKEN": "..."}`
+- クラウド(claude.ai/code): 環境(Environment)設定の環境変数
+
+### MCPが設定できない環境 — REST APIをcurlで直接
+
+MCP登録の権限や手段がないセッションでは、下の運用プロンプトに接続情報を足して貼る:
+
+```
+接続情報:
+- ベースURL: https://sumiyoshi-todo.fly.dev
+- 認証: curl に -H "Authorization: Bearer $TODO_API_TOKEN"
+- 名乗り: -H "X-Actor-Id: claude-code:<識別名>" も毎回付ける
+- 一覧: GET /api/tasks?view=today|inbox|due、AI委任分: ?assignee_type=ai&status=todo
+- 作成: POST /api/tasks {"quick":"タイトル #タグ due:tomorrow"}(@ai や日付付きはTodo、それ以外はInboxに入る)
+- 更新: PATCH /api/tasks/:id {"status":"doing"} / 完了: {"status":"done","report":"何をした・受け入れ条件を満たした根拠","actualMin":30}(AIの完了は report 必須)
+- 報告: POST /api/tasks/:id/comments {"text":"..."}
+- start_session の needsResponse(返信すべきコメント)は、AI担当タスクへの人間のコメントだけが対象
+```
+
+## B. セッションに貼る運用プロンプト
+
+運用ルールの大半はツール側(start_session / get_briefing のガイド)に吸収済みなので、
+貼るのは1行でよい:
+
+```
+my-todoと連携して。まず start_session を呼び、返ってきた guide に従って作業して
+```
+
+ツールが誘導する運用の全体像(参考):
+
+1. `start_session` — 自分が着手中の続き・委任済みタスク・**差し戻し(理由付き・最優先)**・
+   **質問への回答**・**人間コメントへの未応答**・未回答質問・停滞・検収待ち内訳を1コールで把握する。
+   返ってくるguideの優先順に従う。delegatedTodo は要約(番号・タイトル・優先度・締切・受け入れ条件の有無)で、
+   優先度 → 古い順に並ぶので上から取る。1つのタスクは1つの欄にだけ出る(上の欄が優先)。
+   停滞はAIに関係する物だけが載り、人間側は件数(humanStaleCount)、順番待ちは件数(queueLength)だけ。
+   inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む
+2. `claim_task` — 着手宣言(二重着手防止)。`update_task` で doing にした時点でも自動で占有される
+   (人間が先に作業中にしていた物でも同じ)。
+   占有は自分の更新・コメントで延びる。24時間止まると、タスクは Todo に戻って共有プールに入る
+3. `get_briefing` — 完全な作業指示書(説明・受け入れ条件・過去の質問と回答・関連タスク)
+4. 作業中に判断が必要になったら `ask_human`(質問+選択肢)。タスクは自動で判断待ちになり、
+   人間に即時プッシュ。回答が付くと自動でTodoに戻り、次のセッションが再開できる。
+   不要になった質問は `update_task` で status=todo に戻すと取り下げられる
+5. `complete_task` は report(何をした・受け入れ条件を満たした根拠)必須。
+   AIの完了は人間の**検収待ち**になり、人間が検収キューで承認か差し戻しをする。
+   未回答の質問が残っていると完了できない。完了状態での起票(create_task の status=done)もできない
+6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
+   (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)
+7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
+   quick 記法の `sched:` だけでは Todo に入る
+8. 勝手に削除・archived にしない
+
+## C. 恒久化(毎回貼らない)
+
+- MCP登録済みの環境: `~/.claude/CLAUDE.md`(全プロジェクト共通)や各リポジトリの
+  `CLAUDE.md` に §B を「## my-todo 連携」として追記
+- 文頭を「my-todo のツールが使える場合は〜」としておくと、未接続環境での誤動作を防げる
+
+## 補足
+
+- 担当AIを名指ししたタスクが24時間着手されないと、アプリが担当指定を外して共有プールへ戻す。
+  24時間は予定日の0時からも数え、先送り中(予定日が未来)の物は戻さない。
+  名指しの日課を戻した場合も、次回分は元の名指しを引き継ぐ
+- すべての操作は `ai:<X-Actor-Id>` として履歴に記録され、統計の「AI処理比率」に反映される

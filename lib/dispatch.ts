@@ -1,0 +1,67 @@
+import { and, eq } from "drizzle-orm";
+import { getDb } from "./db";
+import { notificationLog } from "./schema";
+import { pushEnabled, sendPushToAll } from "./push";
+import type { Task } from "./tasks";
+
+/**
+ * ディスパッチ: AI委任タスク(assignee=ai)が着手可能(todo)になった瞬間に実行系を呼ぶ。
+ * - DISPATCH_WEBHOOK_URL があればそこへPOST(GitHub Actions等で `claude -p ...` を起動する想定)
+ * - なければプッシュ通知「AI委任 #n が待機中」(タスクごとに1日1回まで)。
+ *   ただし人間自身の操作(UIでのステータス変更・@ai起票)では送らない —
+ *   アプリを触っている本人への通知は意味がなく、ステータス巡回のたびに鳴ってうるさいだけ
+ * 失敗しても本体の処理は止めない(ベストエフォート)。
+ */
+export async function dispatchAiTask(task: Task, actor?: string): Promise<void> {
+  try {
+    const webhook = process.env.DISPATCH_WEBHOOK_URL;
+    if (webhook) {
+      await fetch(webhook, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(process.env.DISPATCH_WEBHOOK_SECRET
+            ? { Authorization: `Bearer ${process.env.DISPATCH_WEBHOOK_SECRET}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          event: "ai_task_ready",
+          task: { id: task.id, seq: task.seq, title: task.title },
+          briefingPath: `/api/tasks/${task.id}/briefing`,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      return;
+    }
+
+    if (actor === "human") return; // 本人の操作にはプッシュしない(webhookのみ)
+    if (!pushEnabled()) return;
+    // プッシュは同じタスクにつき1日1回まで
+    const db = getDb();
+    const today = new Date().toLocaleDateString("sv-SE");
+    const kind = "ai_dispatch";
+    const sent = db
+      .select({ id: notificationLog.id })
+      .from(notificationLog)
+      .where(
+        and(
+          eq(notificationLog.kind, kind),
+          eq(notificationLog.taskId, task.id),
+          eq(notificationLog.sentOn, today)
+        )
+      )
+      .get();
+    if (sent) return;
+    await sendPushToAll({
+      title: "AI委任タスクが待機中",
+      body: `#${task.seq} ${task.title}\nセッションに渡すと着手できます`,
+      url: `/tasks/${task.id}`,
+      tag: `ai-dispatch-${task.id}`,
+    });
+    db.insert(notificationLog)
+      .values({ kind, taskId: task.id, sentOn: today, createdAt: new Date().toISOString() })
+      .run();
+  } catch (err) {
+    console.error("dispatch failed:", err);
+  }
+}

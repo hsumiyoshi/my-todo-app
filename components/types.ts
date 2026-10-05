@@ -1,0 +1,159 @@
+// クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
+export interface ApiTask {
+  id: string;
+  seq: number | null;
+  title: string;
+  description: string | null;
+  status: string;
+  dueDate: string | null;
+  scheduledDate: string | null;
+  timeBlockStart: string | null;
+  timeBlockEnd: string | null;
+  estimateMin: number | null;
+  actualMin: number | null;
+  project: string | null;
+  tags: string[];
+  priority: number | null;
+  parentId: string | null;
+  acceptance: string | null;
+  links: string[];
+  assigneeType: string;
+  assigneeId: string | null;
+  waitingFor: string | null;
+  sortOrder: number | null;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  completedBy: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  claimedBy: string | null;
+  claimedAt: string | null;
+  recur?: string | null;
+  recurFrom?: string | null;
+  subtaskTotal?: number;
+  subtaskDone?: number;
+  parentSeq?: number | null;
+  parentTitle?: string | null;
+}
+
+export interface ApiActivity {
+  id: number;
+  taskId: string;
+  actor: string;
+  action: string;
+  detail: string | null;
+  createdAt: string;
+}
+
+/** サイドバー・一覧の表示順 */
+export const STATUS_ORDER = [
+  "inbox",
+  "backlog",
+  "todo",
+  "doing",
+  "waiting",
+  "waiting_ext",
+  "done",
+  "archived",
+] as const;
+
+export const STATUS_LABELS: Record<string, string> = {
+  inbox: "Inbox",
+  backlog: "Backlog",
+  todo: "Todo",
+  doing: "Doing",
+  done: "Done",
+  waiting: "判断待ち",
+  waiting_ext: "他者待ち",
+  archived: "Archived",
+  // 旧体系(履歴表示用)
+  next: "Todo",
+  in_progress: "Doing",
+  someday: "Backlog",
+};
+
+/** Linear風のステータスドット色(ダーク/ライト共通で成立する彩度) */
+export const STATUS_DOT: Record<string, { color: string; hollow?: boolean; dashed?: boolean }> = {
+  inbox: { color: "#9a9ea6", dashed: true },
+  backlog: { color: "#9a9ea6", hollow: true },
+  todo: { color: "#4a6cf7", hollow: true },
+  doing: { color: "#4a6cf7" },
+  done: { color: "#2fae5a" },
+  waiting: { color: "#c9770a" },
+  waiting_ext: { color: "#c9770a", hollow: true },
+  archived: { color: "#6d7078" },
+};
+
+/** 優先度 P0(緊急)〜P3(低)。null = 未設定 */
+export const PRIORITY_COLORS: Record<number, string> = {
+  0: "#e5484d",
+  1: "#f5a623",
+  2: "#4a6cf7",
+  3: "#9a9ea6",
+};
+
+/** 履歴の「更新」に出す項目名。英語のキー名のまま見せない */
+export const FIELD_LABELS: Record<string, string> = {
+  title: "タイトル",
+  description: "説明",
+  dueDate: "締切",
+  scheduledDate: "予定",
+  timeBlockStart: "時間枠",
+  timeBlockEnd: "時間枠",
+  estimateMin: "見積",
+  actualMin: "実績",
+  project: "プロジェクト",
+  tags: "タグ",
+  priority: "優先度",
+  parentId: "親タスク",
+  acceptance: "受け入れ条件",
+  links: "リンク",
+  assigneeType: "担当",
+  assigneeId: "担当AI",
+  waitingFor: "待ち相手",
+  sortOrder: "並び順",
+  recur: "繰り返し",
+};
+
+/** 「更新」の履歴を「締切・予定」のような日本語の項目名の列にする */
+export function describeUpdate(detail: Record<string, unknown>): string {
+  const names = Object.keys(detail)
+    .filter((k) => k !== "reason" && k !== "from")
+    .map((k) => FIELD_LABELS[k] ?? k);
+  const text = [...new Set(names)].join("・");
+  return detail.reason === "auto_release" ? `${text}(共有プールへ戻した)` : text;
+}
+
+/** 自動の戻し(占有や名指しが24時間止まった)の履歴を、外した物の説明にする */
+export function describeRelease(detail: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (detail.releasedAssignee) parts.push(`担当AI ${String(detail.releasedAssignee).replace(/^[\w-]+:/, "")} の名指し`);
+  if (detail.releasedClaim) parts.push(`${String(detail.releasedClaim).replace(/^ai:[\w-]+:/, "")} の占有`);
+  return parts.length ? `${parts.join("と")}を外した(24時間止まったため)` : "24時間止まったため戻した";
+}
+
+/** actor文字列("human" / "ai:<id>" / "system")を表示用のバッジ種別とラベルに変換 */
+export function actorInfo(actor: string): {
+  kind: "human" | "ai" | "system" | "unknown";
+  label: string;
+} {
+  if (actor === "human") return { kind: "human", label: "自分" };
+  if (actor === "system") return { kind: "system", label: "自動" };
+  // actor属性が欠落した書き込みは異常として目立たせる(AI共生の記録が信用できなくなるため)
+  if (actor === "ai:unknown") return { kind: "unknown", label: "⚠ ID未設定" };
+  // セッション名は「claude-code:」などのクライアント名を外して短く見せる(フル名は title で出す)
+  if (actor.startsWith("ai:")) return { kind: "ai", label: actor.slice(3).replace(/^[\w-]+:/, "") || "AI" };
+  return { kind: "system", label: actor };
+}
+
+/** クリックでの巡回順: なし → P1 → P2 → P3 → P0 → なし */
+export function nextPriority(current: number | null): number | null {
+  if (current === null) return 1;
+  if (current === 1) return 2;
+  if (current === 2) return 3;
+  if (current === 3) return 0;
+  return null;
+}

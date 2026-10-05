@@ -1,0 +1,79 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { PALETTE_EVENT } from "./CommandPalette";
+
+/**
+ * g + キーでのビュー移動(Gmail/Linear方式)。
+ * g→i: Inbox, g→b: Backlog, g→t: Todo, g→d: Doing,
+ * g→w: 判断待ち, g→e: 他者待ち, g→o: Done, g→a: Archived, g→s: 統計, g→p: Inbox整理, g→l: タイムライン
+ */
+const TARGETS: Record<string, string> = {
+  h: "/",
+  i: "/inbox",
+  b: "/backlog",
+  t: "/todo",
+  d: "/doing",
+  w: "/waiting",
+  e: "/waiting_ext",
+  o: "/done",
+  a: "/archived",
+  s: "/stats",
+  r: "/review",
+  y: "/weekly",
+  p: "/process",
+  l: "/timeline",
+};
+
+const CHORD_TIMEOUT_MS = 900;
+
+export default function KeyNav() {
+  const router = useRouter();
+  const pendingG = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const el = document.activeElement;
+      if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+      if (pendingG.current) {
+        pendingG.current = false;
+        if (timer.current) clearTimeout(timer.current);
+        const target = TARGETS[event.key];
+        if (target) {
+          event.preventDefault();
+          event.stopPropagation();
+          router.push(target);
+        }
+        return;
+      }
+
+      if (event.key === "g") {
+        event.preventDefault();
+        pendingG.current = true;
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => {
+          pendingG.current = false;
+        }, CHORD_TIMEOUT_MS);
+        return;
+      }
+
+      // f = 検索。検索ボックスのないページ(ホライズン・検収・週次・タグ)ではパレットを開く
+      if (event.key === "f" && !document.querySelector(".search-box input")) {
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
+      }
+    };
+    // TaskListのハンドラより先に拾ってe等の衝突を防ぐ(capture)
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [router]);
+
+  return null;
+}

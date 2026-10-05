@@ -1,0 +1,171 @@
+import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
+import { getDb } from "./db";
+import { questions, tasks, type QuestionRow } from "./schema";
+import { addComment, updateTask, ValidationError, type Task, toApi } from "./tasks";
+import { sendPushToAll } from "./push";
+import type { Actor } from "./auth";
+
+export interface ApiQuestion extends Omit<QuestionRow, "options"> {
+  options: string[];
+  taskSeq?: number | null;
+  taskTitle?: string | null;
+}
+
+function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: string }): ApiQuestion {
+  let options: string[] = [];
+  try {
+    const parsed = JSON.parse(row.options ?? "[]");
+    if (Array.isArray(parsed)) options = parsed.map(String);
+  } catch {
+    // 壊れた選択肢は自由記述扱い
+  }
+  return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title };
+}
+
+/**
+ * AIからの判断要求を発行する。タスクは自動で「判断待ち」になり、
+ * 回答が付くと自動でTodoへ戻る(次のセッションが拾って再開できる)。
+ */
+export function askQuestion(
+  taskId: string,
+  text: string,
+  options: string[] | undefined,
+  actor: Actor
+): ApiQuestion {
+  if (!text.trim()) throw new ValidationError("question text is required");
+  const db = getDb();
+  const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+  if (!task) throw new ValidationError(`task not found: ${taskId}`);
+  // 完了済みタスクへの質問はステータスと完了記録を破壊するため拒否(補足はadd_commentで)
+  if (["done", "archived"].includes(task.status)) {
+    throw new ValidationError(
+      "完了/アーカイブ済みのタスクには質問できません。補足は add_comment を使ってください"
+    );
+  }
+
+  // 先にステータス遷移(claimガード含む)を通す。拒否されるセッションの
+  // 質問レコードだけが残る事故を防ぐため、質問の挿入はその後
+  const summary = text.trim().slice(0, 60);
+  // 他者待ちの途中で質問した時は、回答後に元の置き場と待ち相手へ戻す。
+  // 既に判断待ちなら、最初の質問が覚えている置き場を引き継ぐ
+  const prev =
+    task.status === "waiting_ext"
+      ? { prevStatus: "waiting_ext", prevWaitingFor: task.waitingFor }
+      : task.status === "waiting"
+        ? (() => {
+            const first = db
+              .select()
+              .from(questions)
+              .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+              .orderBy(asc(questions.createdAt))
+              .get();
+            return { prevStatus: first?.prevStatus ?? null, prevWaitingFor: first?.prevWaitingFor ?? null };
+          })()
+        : { prevStatus: null, prevWaitingFor: null };
+  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor);
+
+  const row = db
+    .insert(questions)
+    .values({
+      taskId,
+      askedBy: actor,
+      text: text.trim(),
+      options: JSON.stringify(options ?? []),
+      createdAt: new Date().toISOString(),
+      prevStatus: prev.prevStatus,
+      prevWaitingFor: prev.prevWaitingFor,
+    })
+    .returning()
+    .get();
+
+  // 人間の判断がボトルネックなので、質問は即時プッシュ(デイリーとは別枠)
+  void sendPushToAll({
+    title: `❓ ${actor.replace(/^ai:/, "")} からの質問`,
+    body: `#${task.seq} ${task.title}\n${summary}`,
+    // 通知から質問箱の該当質問へ直接開く(QuestionBell が ?q= を読む)
+    url: `/?q=${row.id}`,
+    tag: `question-${row.id}`,
+  }).catch(() => {});
+
+  return toApiQuestion(row, task);
+}
+
+/**
+ * 未回答の質問(古い順 = 待たせている順)。
+ * タスクが完了/アーカイブ済み(または削除済み)なら、その質問はもう判断を要しないので
+ * 一覧・件数・通知から外す。質問レコード自体は消さないので、タスクを戻せば再び浮上する
+ */
+export function listOpenQuestions(): ApiQuestion[] {
+  const db = getDb();
+  const rows = db
+    .select({ q: questions, seq: tasks.seq, title: tasks.title })
+    .from(questions)
+    .innerJoin(tasks, eq(questions.taskId, tasks.id))
+    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, CLOSED_TASK_STATUSES)))
+    .orderBy(asc(questions.createdAt))
+    .all();
+  return rows.map((r) => toApiQuestion(r.q, { seq: r.seq, title: r.title }));
+}
+
+/** 質問が「判断待ち」として意味を持たなくなるタスク状態 */
+export const CLOSED_TASK_STATUSES: string[] = ["done", "archived"];
+
+/** タスクに紐づく質問(新しい順)。get_taskとブリーフィングで使う */
+export function questionsForTask(taskId: string): ApiQuestion[] {
+  return getDb()
+    .select()
+    .from(questions)
+    .where(eq(questions.taskId, taskId))
+    .orderBy(desc(questions.createdAt))
+    .all()
+    .map((r) => toApiQuestion(r));
+}
+
+/**
+ * 回答する。回答はコメントとして履歴にも残り、
+ * タスクが判断待ちのままならTodoへ自動復帰させる。
+ */
+export function answerQuestion(
+  questionId: number,
+  answer: string,
+  actor: Actor
+): { question: ApiQuestion; task: Task | null } {
+  if (!answer.trim()) throw new ValidationError("answer is required");
+  // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
+  if (actor !== "human") {
+    throw new ValidationError("質問への回答は人間のみが行えます");
+  }
+  const db = getDb();
+  const row = db.select().from(questions).where(eq(questions.id, questionId)).get();
+  if (!row) throw new ValidationError(`question not found: ${questionId}`);
+  if (row.answeredAt) throw new ValidationError("already answered");
+
+  db.update(questions)
+    .set({ answer: answer.trim(), answeredBy: actor, answeredAt: new Date().toISOString() })
+    .where(eq(questions.id, questionId))
+    .run();
+
+  // 履歴にも回答を残す(コメントとして)
+  addComment(row.taskId, `💬 回答: ${answer.trim()}\n(質問: ${row.text})`, actor, "answer");
+
+  // 他に未回答の質問が無ければ、判断待ち→Todoへ自動復帰
+  let task: Task | null = null;
+  const remaining = db
+    .select({ id: questions.id })
+    .from(questions)
+    .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
+    .get();
+  const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+  if (current && !remaining && current.status === "waiting") {
+    // 質問前の置き場へ戻す(他者待ちだった物は他者待ちと待ち相手へ。それ以外は Todo で再開)
+    task =
+      row.prevStatus === "waiting_ext"
+        ? updateTask(row.taskId, { status: "waiting_ext", waitingFor: row.prevWaitingFor ?? "" }, actor)
+        : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
+  } else if (current) {
+    task = toApi(current);
+  }
+
+  const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
+  return { question: toApiQuestion(updated), task };
+}

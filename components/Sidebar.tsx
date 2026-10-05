@@ -1,0 +1,202 @@
+"use client";
+
+import PushToggle from "./PushToggle";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { REFRESH_EVENT } from "./QuickAdd";
+import { usePolling } from "./usePolling";
+import StatusIcon from "./StatusIcon";
+import { STATUS_LABELS, STATUS_ORDER } from "./types";
+
+export const ASSIGNEE_KEY = "todo:assignee";
+
+export const ASSIGNEE_OPTIONS = [
+  { value: "all", label: "全部" },
+  { value: "human", label: "自分" },
+  { value: "ai", label: "AI" },
+];
+
+export default function Sidebar() {
+  const pathname = usePathname();
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [reviewCount, setReviewCount] = useState(0);
+  const [staleCount, setStaleCount] = useState(0);
+  const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
+  const [assignee, setAssignee] = useState("all");
+
+  const load = async () => {
+    try {
+      // 件数もリストと同じ担当者フィルターで数える
+      let filter = "all";
+      try {
+        filter = localStorage.getItem(ASSIGNEE_KEY) ?? "all";
+      } catch {
+        // ストレージ不可なら全部
+      }
+      const params = filter !== "all" ? `?assignee_type=${filter}` : "";
+      const res = await fetch(`/api/counts${params}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCounts(data.counts);
+        setReviewCount(data.review ?? 0);
+        setStaleCount(data.stale ?? 0);
+      }
+      const tagRes = await fetch("/api/tags");
+      if (tagRes.ok) setTags((await tagRes.json()).tags.slice(0, 6));
+    } catch {
+      // 件数はベストエフォート表示
+    }
+  };
+
+  useEffect(() => {
+    try {
+      setAssignee(localStorage.getItem(ASSIGNEE_KEY) ?? "all");
+    } catch {
+      // 保存不可環境では常に全部
+    }
+    load();
+    window.addEventListener(REFRESH_EVENT, load);
+    return () => window.removeEventListener(REFRESH_EVENT, load);
+  }, []);
+
+  usePolling(load);
+
+  const changeAssignee = (value: string) => {
+    setAssignee(value);
+    try {
+      localStorage.setItem(ASSIGNEE_KEY, value);
+    } catch {
+      // 保存できなくてもこのセッション中は効かせる
+    }
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  };
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-brand">
+        <span className="brand-mark">
+          <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 8.5 6.5 12 13 4.5" />
+          </svg>
+        </span>
+        <span className="brand-name">my-todo</span>
+      </div>
+      <nav className="sidebar-nav">
+        <Link href="/" className={`nav-item ${pathname === "/" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
+            <path d="M2 13.5h12" />
+          </svg>
+          <span className="nav-label">ホライズン</span>
+          {staleCount > 0 && (
+            <span className="nav-count stale" title={`停滞レーダー: ${staleCount}件`}>
+              {staleCount}
+            </span>
+          )}
+        </Link>
+        <Link href="/review" className={`nav-item ${pathname === "/review" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="m10.5 10.5 3 3" />
+            <path d="M5.2 7 6.6 8.4 9 5.8" />
+          </svg>
+          <span className="nav-label">検収</span>
+          {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
+        </Link>
+        <div className="nav-sep" />
+        {STATUS_ORDER.map((status) => (
+          <Link
+            key={status}
+            href={`/${status}`}
+            className={`nav-item ${pathname === `/${status}` ? "active" : ""}`}
+          >
+            <StatusIcon status={status} size={14} />
+            <span className="nav-label">{STATUS_LABELS[status]}</span>
+            {counts[status] !== undefined && counts[status] > 0 && (
+              <span className="nav-count">{counts[status]}</span>
+            )}
+          </Link>
+        ))}
+        <div className="nav-sep" />
+        <Link
+          href="/weekly"
+          className={`nav-item ${pathname === "/weekly" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="3" width="12" height="11" rx="2" />
+            <path d="M2 6.5h12M5.5 3V1.8M10.5 3V1.8" />
+          </svg>
+          <span className="nav-label">週次レビュー</span>
+        </Link>
+        <Link
+          href="/timeline"
+          className={`nav-item ${pathname === "/timeline" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <path d="M3 2.5v11M3 5h8M3 9h10M3 12.5h6" />
+          </svg>
+          <span className="nav-label">タイムライン</span>
+        </Link>
+        <Link
+          href="/stats"
+          className={`nav-item stats-link ${pathname === "/stats" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <path d="M2.5 13.5v-4M6.5 13.5v-8M10.5 13.5v-5.5M14 13.5V2.5" strokeLinecap="round" />
+          </svg>
+          <span className="nav-label">統計</span>
+        </Link>
+        {tags.length > 0 && (
+          <>
+            <div className="nav-sep" />
+            <div className="nav-section-label">タグ</div>
+            {tags.map(({ tag, count }) => (
+              <Link
+                key={tag}
+                href={`/tags/${encodeURIComponent(tag)}`}
+                className={`nav-item nav-tag ${pathname === `/tags/${encodeURIComponent(tag)}` ? "active" : ""}`}
+              >
+                <span className="nav-tag-hash">#</span>
+                <span className="nav-label">{tag}</span>
+                <span className="nav-count">{count}</span>
+              </Link>
+            ))}
+          </>
+        )}
+      </nav>
+      <div className="sidebar-push">
+        <PushToggle />
+      </div>
+      <div className="assignee-filter">
+        <span className="assignee-label">担当</span>
+        <div className="seg-control">
+          {ASSIGNEE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              className={assignee === opt.value ? "on" : ""}
+              onClick={() => changeAssignee(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div
+        className="sidebar-foot"
+        title="g+h/i/b/t/d/w/e/o/a/s/r/y でビュー移動(h=ホライズン r=検収 y=週次)、Cmd/Ctrl+K パレット、j/k 選択、x 完了、s ステータス(Shift+Sで逆)、1 優先度フラグ、e 詳細、c コピー"
+      >
+        {/* キーと説明をひとまとまりで折り返す(1文字ずつ縦に割れないように) */}
+        <span className="foot-key">
+          <span className="keycap">N</span> 追加
+        </span>
+        <span className="foot-key">
+          <span className="keycap">F</span> 検索
+        </span>
+        <span className="foot-key">
+          <span className="keycap">G</span>+<span className="keycap">T</span> 移動
+        </span>
+      </div>
+    </aside>
+  );
+}

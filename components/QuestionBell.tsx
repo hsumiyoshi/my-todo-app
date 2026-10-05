@@ -1,0 +1,324 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { REFRESH_EVENT } from "./QuickAdd";
+import TaskModal from "./TaskModal";
+import { OPEN_QUESTION_EVENT } from "./TurnInfo";
+import { usePolling } from "./usePolling";
+import type { EmbedProps } from "./bellTypes";
+import { actorInfo } from "./types";
+
+interface Question {
+  id: number;
+  taskId: string;
+  askedBy: string;
+  text: string;
+  options: string[];
+  createdAt: string;
+  taskSeq?: number | null;
+  taskTitle?: string | null;
+}
+
+/** ❓質問箱: AIからの判断要求に1キー/1クリックで回答する */
+export default function QuestionBell({ embedded = false, visible = false, onClose, onRequestOpen, onCount }: EmbedProps = {}) {
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [openState, setOpenState] = useState(false);
+  const open = embedded ? visible : openState;
+  const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof v === "function" ? v(open) : v;
+    if (!embedded) setOpenState(next);
+    else if (next) onRequestOpen?.();
+    else onClose?.();
+  };
+  const [idx, setIdx] = useState(0);
+  const [freeText, setFreeText] = useState("");
+  /** 自由回答を入力中か。狭い画面では選択肢と一覧を畳み、キーボードの上に質問文と入力欄を残す */
+  const [typing, setTyping] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  // 選択肢は「選択→もう一度で確定」の2段階(誤タップ=誤指示の防止。回答は取り消せない)
+  const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
+  // 回答直後は確認表示を挟む。次の質問の選択肢が同じ位置に出て、連打で誤回答するのを防ぐ
+  const [answered, setAnswered] = useState<{ seq: number | null | undefined } | null>(null);
+  // 通知(?q=質問ID)や行の「判断待ち」から開く対象。読み込み後に該当質問へ合わせる
+  const pendingFocus = useRef<{ questionId?: number; taskId?: string } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/questions");
+      if (res.ok) setQuestions((await res.json()).questions);
+    } catch {
+      // ベストエフォート
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    window.addEventListener(REFRESH_EVENT, load);
+    return () => window.removeEventListener(REFRESH_EVENT, load);
+  }, [load]);
+
+  usePolling(load);
+
+  useEffect(() => {
+    const q = Number(new URLSearchParams(window.location.search).get("q"));
+    if (q) {
+      pendingFocus.current = { questionId: q };
+      // 再読込で開き直さないよう、URLからは消しておく
+      const url = new URL(window.location.href);
+      url.searchParams.delete("q");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+    const onOpen = (e: Event) => {
+      pendingFocus.current = { taskId: (e as CustomEvent<{ taskId?: string }>).detail?.taskId };
+      load();
+    };
+    window.addEventListener(OPEN_QUESTION_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_QUESTION_EVENT, onOpen);
+  }, [load]);
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target || questions.length === 0) return;
+    // 質問IDもタスクIDも無い呼び出し(ホームの「要対応: 質問」)は先頭の質問を開く
+    const i = questions.findIndex((q) =>
+      target.questionId ? q.id === target.questionId : target.taskId ? q.taskId === target.taskId : true
+    );
+    pendingFocus.current = null;
+    if (i >= 0) {
+      setIdx(i);
+      setAnswered(null);
+      setOpen(true);
+    }
+  }, [questions]);
+
+  useEffect(() => {
+    // 埋め込み時は親(AttentionBell)が外側クリックとEscapeを受け持つ
+    if (!open || embedded) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const answer = async (q: Question, text: string) => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const res = await fetch(`/api/questions/${q.id}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answer: text }),
+      });
+      if (res.ok) {
+        setFreeText("");
+        setAnswered({ seq: q.taskSeq });
+        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      } else {
+        // 二重回答・競合を握りつぶさない
+        const err = (await res.json().catch(() => null))?.error ?? "回答に失敗しました";
+        setNotice(err === "already answered" ? "この質問は既に回答済みでした。一覧を更新します" : err);
+        load();
+      }
+    } catch {
+      setNotice("オフラインのため送信できませんでした。接続後にもう一度お試しください");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
+
+  // 質問が切り替わったら選択状態をリセット
+  useEffect(() => {
+    setSelectedOpt(null);
+  }, [current?.id]);
+
+  const pickOption = (q: Question, i: number) => {
+    if (selectedOpt === i) {
+      answer(q, q.options[i]);
+      setSelectedOpt(null);
+    } else {
+      setSelectedOpt(i);
+    }
+  };
+
+  // 選択肢の1-9キーは「入力欄の外」でだけ効かせる(自由入力の1文字目と衝突させない)。
+  // 同じ数字をもう一度(またはEnter)で確定
+  useEffect(() => {
+    if (!open || !current) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= current.options.length) {
+        e.preventDefault();
+        pickOption(current, n - 1);
+      } else if (e.key === "Enter" && selectedOpt !== null) {
+        e.preventDefault();
+        answer(current, current.options[selectedOpt]);
+        setSelectedOpt(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, current?.id, busy, selectedOpt]);
+
+
+  useEffect(() => {
+    onCount?.(questions.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions.length]);
+  return (
+    <div className="bell-wrap" ref={ref}>
+      {!embedded && (
+      <button
+          className="bell-btn"
+          title="AIからの質問(回答するとタスクが自動でTodoに戻る)"
+          onClick={() => {
+            setAnswered(null);
+            setOpen((v) => !v);
+          }}
+        >
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5.5 6a2.5 2.5 0 1 1 3.4 2.33c-.55.21-.9.72-.9 1.31V10" />
+            <circle cx="8" cy="12.6" r="0.4" fill="currentColor" />
+            <rect x="1.8" y="1.8" width="12.4" height="12.4" rx="3.4" />
+          </svg>
+          {questions.length > 0 && (
+            <span className="bell-badge question">{questions.length > 9 ? "9+" : questions.length}</span>
+          )}
+        </button>
+      )}
+      {open && (
+        <div className={`bell-panel question-panel ${embedded ? "embedded" : ""}`}>
+          <div className="bell-panel-head">
+            <span>質問箱({questions.length})</span>
+          </div>
+          {answered ? (
+            <div className="question-answered" role="status">
+              <p>
+                ✓ #{answered.seq} に回答しました。タスクはTodoに戻りました
+              </p>
+              {questions.length > 0 ? (
+                <button className="btn primary" onClick={() => setAnswered(null)}>
+                  次の質問へ({questions.length}件)
+                </button>
+              ) : (
+                <button className="btn" onClick={() => setOpen(false)}>
+                  閉じる
+                </button>
+              )}
+            </div>
+          ) : !current ? (
+            <div className="empty">未回答の質問はありません</div>
+          ) : (
+            <div className={`question-body ${typing ? "typing" : ""}`}>
+              <button
+                className="question-task"
+                onClick={() => {
+                  setViewing(current.taskId);
+                  setOpen(false);
+                }}
+              >
+                <span className="task-id">#{current.taskSeq}</span> {current.taskTitle}
+              </button>
+              <div className="question-meta">
+                <span className={`actor-badge ${actorInfo(current.askedBy).kind}`} title={current.askedBy}>
+                  {actorInfo(current.askedBy).label}
+                </span>
+                からの質問
+              </div>
+              <div className="question-text">{current.text}</div>
+              {current.options.length > 0 && (
+                <div className="question-options">
+                  {current.options.map((opt, i) => (
+                    <button
+                      key={i}
+                      className={`question-option ${selectedOpt === i ? "selected" : ""}`}
+                      disabled={busy}
+                      onClick={() => pickOption(current, i)}
+                    >
+                      <span className="keycap">{i + 1}</span> {opt}
+                      {selectedOpt === i && (
+                        <span className="option-confirm">もう一度押して確定</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form
+                className="question-free"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  answer(current, freeText);
+                }}
+              >
+                <input
+                  value={freeText}
+                  onChange={(e) => setFreeText(e.target.value)}
+                  onFocus={() => setTyping(true)}
+                  onBlur={() => setTimeout(() => setTyping(false), 200)}
+                  placeholder={current.options.length ? "または自由に回答…" : "回答を入力…"}
+                  enterKeyHint="send"
+                />
+                {/* スマホのキーボードは Enter が「改行」に見えて送れると気づきにくい。送る操作を目に見える所に置く */}
+                <button className="btn primary" type="submit" disabled={busy || !freeText.trim()}>
+                  送る
+                </button>
+              </form>
+              {notice && <div className="question-notice">{notice}</div>}
+              {questions.length > 1 && (
+                <>
+                  <div className="question-rest">
+                    <button
+                      className="ghost-btn"
+                      onClick={() => setIdx((v) => (v - 1 + questions.length) % questions.length)}
+                    >
+                      ◀
+                    </button>
+                    {Math.min(idx, questions.length - 1) + 1} / {questions.length} 件
+                    <button
+                      className="ghost-btn"
+                      onClick={() => setIdx((v) => (v + 1) % questions.length)}
+                    >
+                      ▶
+                    </button>
+                  </div>
+                  <div className="question-list">
+                    {questions.map((q, i) => (
+                      <button
+                        key={q.id}
+                        className={`question-list-item ${
+                          i === Math.min(idx, questions.length - 1) ? "active" : ""
+                        }`}
+                        onClick={() => setIdx(i)}
+                      >
+                        <span className="task-id">#{q.taskSeq}</span>{" "}
+                        {q.text.length > 42 ? `${q.text.slice(0, 42)}…` : q.text}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {viewing && <TaskModal id={viewing} onClose={() => setViewing(null)} />}
+    </div>
+  );
+}

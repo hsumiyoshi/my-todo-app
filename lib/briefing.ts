@@ -1,0 +1,115 @@
+import { and, desc, eq, like, notInArray, or, sql } from "drizzle-orm";
+import { getDb } from "./db";
+import { activityLog, tasks } from "./schema";
+import { getTask, toApi, type Task } from "./tasks";
+import { questionsForTask } from "./questions";
+import { STATUS_LABEL_JA } from "./labels";
+
+function line(label: string, value: string | null | undefined): string {
+  return value ? `- ${label}: ${value}\n` : "";
+}
+
+/**
+ * タスク1件を「そのままAIセッションに投入できる完全な作業指示書」として組み立てる。
+ * 運用プロンプトの大半をこちらに吸収し、貼るプロンプトを1行にするための基盤。
+ */
+export function buildBriefing(id: string): { task: Task; markdown: string } | null {
+  const task = getTask(id);
+  if (!task) return null;
+  const db = getDb();
+
+  let md = `# 作業指示書 #${task.seq}: ${task.title}\n\n`;
+  md += line("ステータス", STATUS_LABEL_JA[task.status] ?? task.status);
+  md += line("締切", task.dueDate);
+  md += line("優先度", task.priority !== null ? `P${task.priority}` : null);
+  md += line("プロジェクト", task.project);
+  md += line("タグ", task.tags.length ? task.tags.map((t) => `#${t}`).join(" ") : null);
+  md += line("見積り", task.estimateMin ? `${task.estimateMin}分` : null);
+
+  if (task.description) md += `\n## 説明\n${task.description}\n`;
+  if (task.acceptance) md += `\n## 受け入れ条件(これを満たしたら完了)\n${task.acceptance}\n`;
+  if (task.links.length) {
+    md += `\n## 関連資料\n${task.links.map((l) => `- ${l}`).join("\n")}\n`;
+  }
+
+  const qs = questionsForTask(id);
+  const answered = qs.filter((q) => q.answeredAt);
+  const open = qs.filter((q) => !q.answeredAt);
+  if (answered.length) {
+    md += `\n## 過去の質問と回答\n`;
+    for (const q of answered.slice(0, 5)) {
+      md += `- Q: ${q.text}\n  A: ${q.answer}\n`;
+    }
+  }
+  if (open.length) {
+    md += `\n## ⚠ 未回答の質問(回答が付くまで本作業は保留のはず)\n`;
+    for (const q of open) md += `- ${q.text}\n`;
+  }
+
+  const comments = db
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment")))
+    .orderBy(desc(activityLog.createdAt))
+    .limit(10)
+    .all()
+    .map((c) => {
+      try {
+        return { actor: c.actor, text: String(JSON.parse(c.detail ?? "{}").text ?? "") };
+      } catch {
+        return { actor: c.actor, text: "" };
+      }
+    })
+    .filter((c) => c.text);
+
+  // 差し戻しと完了報告はループの生命線なので、全文を専用セクションで渡す
+  const rejection = comments.find((c) => c.text.startsWith("🔙 差し戻し:"));
+  if (rejection) {
+    md += `\n## ⚠ 直近の差し戻し(このフィードバックに必ず対応すること)\n${rejection.text}\n`;
+  }
+  const lastReport = comments.find((c) => c.text.startsWith("✅ 完了報告"));
+  if (lastReport) {
+    md += `\n## 前回の完了報告(全文)\n${lastReport.text}\n`;
+  }
+
+  const others = comments.filter((c) => c !== rejection && c !== lastReport).slice(0, 5);
+  if (others.length) {
+    md += `\n## 直近のコメント(新しい順・全文)\n`;
+    for (const c of others) {
+      const body = c.text.length > 600 ? `${c.text.slice(0, 600)}…` : c.text;
+      md += `### [${c.actor}]\n${body}\n`;
+    }
+  }
+
+  if (task.tags.length) {
+    const siblings = db
+      .select()
+      .from(tasks)
+      .where(
+        and(
+          notInArray(tasks.status, ["done", "archived"]),
+          sql`${tasks.id} != ${id}`,
+          or(...task.tags.map((t) => like(tasks.tags, `%${JSON.stringify(t)}%`)))!
+        )
+      )
+      .limit(5)
+      .all()
+      .map(toApi);
+    if (siblings.length) {
+      md += `\n## 同じタグの進行中タスク(文脈参考)\n`;
+      for (const s of siblings) {
+        md += `- #${s.seq} ${s.title} (${STATUS_LABEL_JA[s.status] ?? s.status})\n`;
+      }
+    }
+  }
+
+  md += `\n## 進め方\n`;
+  md += `1. claim_task で着手を宣言し、update_task で status を doing に(doing にすると自動で作業占有される)\n`;
+  md += `2. 判断に迷ったら ask_human で質問を発行(タスクは自動で判断待ちになる)\n`;
+  md += `3. 完了したら complete_task に report(何をした・受け入れ条件を満たした根拠)を付ける。人間の検収待ちになる\n`;
+  md += `   - 繰り返し・受け入れ条件ありのタスクは自動承認になる。ただし差し戻し後のやり直しは人間が検収する\n`;
+  md += `   - 未回答の質問が残っていると完了できない。不要な質問は update_task で status=todo に戻すと取り下げられる\n`;
+  md += `4. 勝手に削除・archived にしない\n`;
+
+  return { task, markdown: md };
+}

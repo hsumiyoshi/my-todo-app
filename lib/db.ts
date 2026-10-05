@@ -1,0 +1,210 @@
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import * as schema from "./schema";
+
+const BOOTSTRAP_SQL = `
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'inbox',
+  due_date TEXT,
+  scheduled_date TEXT,
+  time_block_start TEXT,
+  time_block_end TEXT,
+  estimate_min INTEGER,
+  actual_min INTEGER,
+  project TEXT,
+  tags TEXT,
+  priority INTEGER,
+  parent_id TEXT,
+  acceptance TEXT,
+  links TEXT,
+  assignee_type TEXT NOT NULL DEFAULT 'human',
+  waiting_for TEXT,
+  sort_order REAL,
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
+CREATE INDEX IF NOT EXISTS idx_tasks_scheduled ON tasks(scheduled_date);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_task ON activity_log(task_id);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notification_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  task_id TEXT,
+  sent_on TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notification_sent ON notification_log(kind, sent_on);
+
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  asked_by TEXT NOT NULL,
+  text TEXT NOT NULL,
+  options TEXT,
+  answer TEXT,
+  answered_by TEXT,
+  answered_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_questions_task ON questions(task_id);
+
+-- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
+UPDATE tasks SET status = 'todo'    WHERE status = 'next';
+UPDATE tasks SET status = 'doing'   WHERE status = 'in_progress';
+UPDATE tasks SET status = 'backlog' WHERE status = 'someday';
+`;
+
+type DB = BetterSQLite3Database<typeof schema>;
+
+const globalForDb = globalThis as unknown as { __todoDb?: DB };
+
+function createDb(): DB {
+  const dbPath = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "todo.db");
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const sqlite = new Database(dbPath);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.exec(BOOTSTRAP_SQL);
+
+  // seq(表示用の短いID T-<n>)の追加マイグレーション。既存行は挿入順で採番
+  const columns = sqlite.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
+  if (!columns.some((c) => c.name === "seq")) {
+    sqlite.exec("ALTER TABLE tasks ADD COLUMN seq INTEGER");
+  }
+  sqlite.exec("UPDATE tasks SET seq = rowid WHERE seq IS NULL");
+
+  // 検収キュー・claim用の列(v32)+担当AI(v45)
+  // 繰り返し(v57)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from"]) {
+    if (!columns.some((c) => c.name === col)) {
+      sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
+    }
+  }
+  // 既存の完了済みタスクのcompleted_byを履歴(status_change→done)から復元(NULLのみ埋める冪等処理)
+  sqlite.exec(`
+    UPDATE tasks SET completed_by = (
+      SELECT actor FROM activity_log
+      WHERE activity_log.task_id = tasks.id
+        AND action = 'status_change'
+        AND detail LIKE '%"to":"done"%'
+      ORDER BY created_at DESC, id DESC LIMIT 1
+    )
+    WHERE status = 'done' AND completed_by IS NULL
+  `);
+
+  // 修復migration(一度きり): かつて「過去分を既検収扱いにする」backfillが
+  // 再起動のたびに再実行され、新しいAI完了まで reviewedBy='migration' で
+  // 検収済みに塗りつぶしていた。誤って塗られた分を検収キューへ戻す。
+  // 以後この種のbackfillはmetaフラグで一度きりを保証する
+  const done = (key: string) =>
+    sqlite.prepare("SELECT value FROM meta WHERE key = ?").get(key) !== undefined;
+  const markDone = (key: string) =>
+    sqlite
+      .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
+      .run(key, new Date().toISOString());
+  if (!done("fix_migration_review_v39")) {
+    sqlite.exec(
+      "UPDATE tasks SET reviewed_at = NULL, reviewed_by = NULL WHERE reviewed_by = 'migration'"
+    );
+    markDone("fix_migration_review_v39");
+  }
+  // 修復(一度きり): claim自動解除の導入前に残った「解けない占有」を掃除する。
+  // 担当が人間 or doing以外の状態で残っているclaimは表明として意味を失っている
+  // 移行(一度きり): 複数AI対応前の assigneeType=ai タスクは全て現場セッションのもの
+  // (現場からの報告で確認済み)。担当AIを明示して開発セッションと混ざらないようにする
+  if (!done("backfill_assignee_id_v45")) {
+    sqlite.exec(
+      "UPDATE tasks SET assignee_id = 'claude-code:haruki' WHERE assignee_type = 'ai' AND assignee_id IS NULL"
+    );
+    markDone("backfill_assignee_id_v45");
+  }
+  if (!done("fix_release_stale_claims_v42")) {
+    sqlite.exec(
+      "UPDATE tasks SET claimed_by = NULL, claimed_at = NULL WHERE claimed_by IS NOT NULL AND (assignee_type = 'human' OR status NOT IN ('doing'))"
+    );
+    markDone("fix_release_stale_claims_v42");
+  }
+
+  // 質問の前の置き場(他者待ちに質問しても、回答後に元の置き場と待ち相手へ戻すため。v65)
+  const qcols = sqlite.prepare("PRAGMA table_info(questions)").all() as { name: string }[];
+  for (const col of ["prev_status", "prev_waiting_for"]) {
+    if (!qcols.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE questions ADD COLUMN ${col} TEXT`);
+  }
+  // 移行(一度きり): 定型記録のコメントに種類(kind)を付ける。
+  // 以前は絵文字の接頭辞で見分けていたため、人間が 📅 で始めた指示まで定型記録と誤判定していた
+  if (!done("comment_kind_v65")) {
+    const notes = [
+      "📅 週次レビューで%",
+      "📅 予定を動かしたため%",
+      "📣 週次レビューで%",
+      "📝 週次レビューで%",
+      "🔓 %",
+    ];
+    for (const pattern of notes) {
+      sqlite
+        .prepare(
+          "UPDATE activity_log SET detail = json_set(detail, '$.kind', 'note') WHERE action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.text') LIKE ?"
+        )
+        .run(pattern);
+    }
+    const kinds: [string, string][] = [
+      ["💬 回答: (取り下げ)%", "withdraw"],
+      ["🔙 差し戻し:%", "reject"],
+      ["✅ 完了報告%", "report"],
+    ];
+    for (const [pattern, kind] of kinds) {
+      sqlite
+        .prepare(
+          "UPDATE activity_log SET detail = json_set(detail, '$.kind', ?) WHERE action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.text') LIKE ?"
+        )
+        .run(kind, pattern);
+    }
+    sqlite
+      .prepare(
+        "UPDATE activity_log SET detail = json_set(detail, '$.kind', 'answer') WHERE action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.text') LIKE '💬 回答:%' AND json_extract(detail, '$.kind') IS NULL"
+      )
+      .run();
+    markDone("comment_kind_v65");
+  }
+
+  return drizzle(sqlite, { schema });
+}
+
+export function getDb(): DB {
+  if (!globalForDb.__todoDb) {
+    globalForDb.__todoDb = createDb();
+  }
+  return globalForDb.__todoDb;
+}

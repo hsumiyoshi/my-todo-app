@@ -1,0 +1,113 @@
+import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+
+export const tasks = sqliteTable("tasks", {
+  id: text("id").primaryKey(),
+  seq: integer("seq"),
+  title: text("title").notNull(),
+  description: text("description"),
+  status: text("status").notNull().default("inbox"),
+  dueDate: text("due_date"),
+  scheduledDate: text("scheduled_date"),
+  timeBlockStart: text("time_block_start"),
+  timeBlockEnd: text("time_block_end"),
+  estimateMin: integer("estimate_min"),
+  actualMin: integer("actual_min"),
+  project: text("project"),
+  tags: text("tags"),
+  priority: integer("priority"),
+  parentId: text("parent_id"),
+  acceptance: text("acceptance"),
+  links: text("links"),
+  assigneeType: text("assignee_type").notNull().default("human"),
+  /** 担当AIの識別子(例 "claude-code:haruki")。NULL=どのAIでも拾える共有プール */
+  assigneeId: text("assignee_id"),
+  waitingFor: text("waiting_for"),
+  sortOrder: real("sort_order"),
+  createdBy: text("created_by").notNull(),
+  updatedBy: text("updated_by").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  completedAt: text("completed_at"),
+  /** 完了操作を行ったactor(検収キューでAI完了を抽出するため) */
+  completedBy: text("completed_by"),
+  /** 検収(人間によるAI完了の承認)の記録 */
+  reviewedAt: text("reviewed_at"),
+  reviewedBy: text("reviewed_by"),
+  /** AIセッションの作業占有(二重着手防止)。24hで自動失効 */
+  claimedBy: text("claimed_by"),
+  claimedAt: text("claimed_at"),
+  /** 繰り返し: day / weekday / week / month / <N>d / <N>w / <N>m。完了すると次回分を作る */
+  recur: text("recur"),
+  /** 繰り返しで作られたタスクの元タスクID(二重生成の防止) */
+  recurFrom: text("recur_from"),
+});
+
+export const activityLog = sqliteTable("activity_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  taskId: text("task_id").notNull(),
+  actor: text("actor").notNull(),
+  action: text("action").notNull(),
+  detail: text("detail"),
+  createdAt: text("created_at").notNull(),
+});
+
+/** AIから人間への構造化された質問(判断要求) */
+export const questions = sqliteTable("questions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  taskId: text("task_id").notNull(),
+  askedBy: text("asked_by").notNull(),
+  text: text("text").notNull(),
+  /** 選択肢(JSON配列)。空なら自由記述 */
+  options: text("options"),
+  answer: text("answer"),
+  answeredBy: text("answered_by"),
+  answeredAt: text("answered_at"),
+  createdAt: text("created_at").notNull(),
+  /** 質問した時点の置き場と待ち相手(他者待ちだった時だけ記録し、回答後に戻す) */
+  prevStatus: text("prev_status"),
+  prevWaitingFor: text("prev_waiting_for"),
+});
+
+/** Web Push の購読(ブラウザごとに1行) */
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+/** 通知の送信記録(同じ通知を1日に何度も送らないための台帳) */
+export const notificationLog = sqliteTable("notification_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind").notNull(),
+  taskId: text("task_id"),
+  sentOn: text("sent_on").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export type TaskRow = typeof tasks.$inferSelect;
+export type ActivityRow = typeof activityLog.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type QuestionRow = typeof questions.$inferSelect;
+
+export const TASK_STATUSES = [
+  "inbox",
+  "backlog",
+  "todo",
+  "doing",
+  "done",
+  "waiting",
+  "waiting_ext",
+  "archived",
+] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const OPEN_STATUSES: TaskStatus[] = [
+  "inbox",
+  "backlog",
+  "todo",
+  "doing",
+  "waiting",
+  "waiting_ext",
+];

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "my-todo": {
+      "type": "http",
+      "url": "https://sumiyoshi-todo.fly.dev/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${TODO_API_TOKEN}",
+        "X-Actor-Id": "claude-code:${USER}"
+      }
+    }
+  }
+}

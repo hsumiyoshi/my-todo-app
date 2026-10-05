@@ -1,0 +1,279 @@
+"use client";
+
+import PushToggle from "./PushToggle";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { PALETTE_EVENT } from "./CommandPalette";
+import { REFRESH_EVENT } from "./QuickAdd";
+import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
+import StatusIcon from "./StatusIcon";
+import { usePolling } from "./usePolling";
+import { STATUS_LABELS, STATUS_ORDER } from "./types";
+
+/** モバイル専用: 左下のステータスボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
+export default function MobileNav() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [assignee, setAssignee] = useState("all");
+
+  const current = pathname.slice(1);
+  const isStats = current === "stats";
+  const isHorizon = pathname === "/";
+  const isReview = current === "review";
+  const isWeekly = current === "weekly";
+  const [reviewCount, setReviewCount] = useState(0);
+  const fabLabel = isStats
+    ? "統計"
+    : isHorizon
+      ? "ホライズン"
+      : isReview
+        ? "検収"
+        : isWeekly
+          ? "週次"
+          : current === "process"
+            ? "Inbox整理"
+          : pathname.startsWith("/tags/")
+            ? `#${decodeURIComponent(pathname.slice(6))}`
+            : // タスク詳細などビュー以外のページでは、パスをそのまま出さず汎用名にする
+              STATUS_LABELS[current] ?? "メニュー";
+
+  const load = async () => {
+    // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない
+    if (window.matchMedia("(min-width: 701px)").matches) return;
+    try {
+      // 件数もリストと同じ担当者フィルターで数える
+      let filter = "all";
+      try {
+        filter = localStorage.getItem(ASSIGNEE_KEY) ?? "all";
+      } catch {
+        // ストレージ不可なら全部
+      }
+      const params = filter !== "all" ? `?assignee_type=${filter}` : "";
+      const res = await fetch(`/api/counts${params}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCounts(data.counts);
+        setReviewCount(data.review ?? 0);
+      }
+    } catch {
+      // 件数はベストエフォート
+    }
+  };
+
+  useEffect(() => {
+    try {
+      setAssignee(localStorage.getItem(ASSIGNEE_KEY) ?? "all");
+    } catch {
+      // 保存不可環境では常に全部
+    }
+    load();
+    window.addEventListener(REFRESH_EVENT, load);
+    return () => window.removeEventListener(REFRESH_EVENT, load);
+  }, []);
+
+  const changeAssignee = (value: string) => {
+    setAssignee(value);
+    try {
+      localStorage.setItem(ASSIGNEE_KEY, value);
+    } catch {
+      // 保存できなくてもこのセッション中は効かせる
+    }
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    // ステータス選択と同じく、選んだらシートを閉じる(挙動の一貫性)
+    setOpen(false);
+  };
+
+  usePolling(load);
+
+  // シートを下にスワイプして閉じる(つまみの見た目どおりに動かす)
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; dy: number; t: number; v: number } | null>(null);
+
+  const onSheetTouchStart = (e: React.TouchEvent) => {
+    // 中身をスクロール中は引き下げに使わない
+    if ((sheetRef.current?.scrollTop ?? 0) > 0) return;
+    drag.current = { y: e.touches[0].clientY, dy: 0, t: Date.now(), v: 0 };
+  };
+
+  const onSheetTouchMove = (e: React.TouchEvent) => {
+    const d = drag.current;
+    const el = sheetRef.current;
+    if (!d || !el) return;
+    const dy = Math.max(0, e.touches[0].clientY - d.y);
+    const now = Date.now();
+    // 直近の指の速さ(px/ms)。素早く払った時だけ短い距離でも閉じる
+    d.v = (dy - d.dy) / Math.max(1, now - d.t);
+    d.dy = dy;
+    d.t = now;
+    el.style.transition = "none";
+    el.style.transform = d.dy > 0 ? `translateY(${d.dy}px)` : "";
+  };
+
+  const onSheetTouchEnd = () => {
+    const d = drag.current;
+    const el = sheetRef.current;
+    drag.current = null;
+    if (!d || !el || d.dy === 0) return;
+    el.style.transition = "transform 0.18s ease-out";
+    if (d.dy > 80 || (d.dy > 30 && d.v > 0.5)) {
+      el.style.transform = "translateY(100%)";
+      setTimeout(() => setOpen(false), 180);
+    } else {
+      el.style.transform = "";
+    }
+  };
+
+  // ページ遷移でシートを閉じる
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  return (
+    <>
+      <button className="status-fab" onClick={() => setOpen(true)} aria-label="ビューを切り替え">
+        {STATUS_LABELS[current] ? (
+          <StatusIcon status={current} size={16} />
+        ) : (
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
+            <path d="M2 13.5h12" />
+          </svg>
+        )}
+        <span>{fabLabel}</span>
+        {STATUS_LABELS[current] && counts[current] !== undefined && counts[current] > 0 && (
+          <span className="nav-count">{counts[current]}</span>
+        )}
+        {assignee !== "all" && (
+          <span className="fab-filter">
+            {ASSIGNEE_OPTIONS.find((o) => o.value === assignee)?.label}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="sheet-overlay" onClick={() => setOpen(false)}>
+          <div
+            ref={sheetRef}
+            className="sheet"
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={onSheetTouchStart}
+            onTouchMove={onSheetTouchMove}
+            onTouchEnd={onSheetTouchEnd}
+            onTouchCancel={onSheetTouchEnd}
+          >
+            <div className="sheet-handle" />
+            <div className="sheet-assignee">
+              <span className="assignee-label">担当</span>
+              <div className="seg-control">
+                {ASSIGNEE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    className={assignee === opt.value ? "on" : ""}
+                    onClick={() => changeAssignee(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {/* よく使う画面を先頭の2列に置き、シートを開いた瞬間に全部見えるようにする */}
+            <div className="sheet-grid">
+            {/* 検索はよく使うので先頭に。6項目で2列の格子が埋まる */}
+            <button
+              className="sheet-item"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="7" cy="7" r="4.5" />
+                <path d="m10.5 10.5 3 3" strokeLinecap="round" />
+              </svg>
+              <span className="sheet-label">検索</span>
+            </button>
+            <Link
+              href="/"
+              className={`sheet-item ${isHorizon ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
+                <path d="M2 13.5h12" />
+              </svg>
+              <span className="sheet-label">ホライズン</span>
+            </Link>
+            <Link
+              href="/review"
+              className={`sheet-item ${isReview ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="7" cy="7" r="4.5" />
+                <path d="m10.5 10.5 3 3" />
+                <path d="M5.2 7 6.6 8.4 9 5.8" />
+              </svg>
+              <span className="sheet-label">検収</span>
+              {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
+            </Link>
+            <Link
+              href="/weekly"
+              className={`sheet-item ${isWeekly ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="3" width="12" height="11" rx="2" />
+                <path d="M2 6.5h12M5.5 3V1.8M10.5 3V1.8" />
+              </svg>
+              <span className="sheet-label">週次レビュー</span>
+            </Link>
+            <Link
+              href="/stats"
+              className={`sheet-item ${isStats ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <path d="M2.5 13.5v-4M6.5 13.5v-8M10.5 13.5v-5.5M14 13.5V2.5" strokeLinecap="round" />
+              </svg>
+              <span className="sheet-label">統計</span>
+            </Link>
+            <Link
+              href="/timeline"
+              className={`sheet-item ${current === "timeline" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M8 4.5V8l2.5 1.5" />
+              </svg>
+              <span className="sheet-label">タイムライン</span>
+            </Link>
+            </div>
+            <div className="sheet-heading">ステータス</div>
+            <div className="sheet-grid">
+            {STATUS_ORDER.map((status) => (
+              <Link
+                key={status}
+                href={`/${status}`}
+                className={`sheet-item ${current === status ? "active" : ""}`}
+                onClick={() => setOpen(false)}
+              >
+                <StatusIcon status={status} size={16} />
+                <span className="sheet-label">{STATUS_LABELS[status]}</span>
+                {counts[status] !== undefined && counts[status] > 0 && (
+                  <span className="nav-count">{counts[status]}</span>
+                )}
+              </Link>
+            ))}
+            </div>
+            <div className="sheet-push">
+              <PushToggle className="sheet-item" />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

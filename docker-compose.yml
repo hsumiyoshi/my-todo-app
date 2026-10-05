@@ -1,0 +1,15 @@
+services:
+  todo:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # 必ず自分の値に変更すること
+      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD in .env}
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env}
+    volumes:
+      - todo-data:/data
+    restart: unless-stopped
+
+volumes:
+  todo-data:

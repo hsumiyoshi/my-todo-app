@@ -1,0 +1,296 @@
+"use client";
+
+import AttentionBell from "./AttentionBell";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { STATUS_LABELS } from "./types";
+
+interface Stats {
+  today: string;
+  kpis: {
+    completedThisWeek: number;
+    completedPrevWeek: number;
+    openCount: number;
+    inboxCount: number;
+    inboxAvgDays: number | null;
+    aiShare30d: number | null;
+    unreviewedCount: number;
+    reviewApproved30d: number;
+    reviewRejected30d: number;
+    reviewPassRate30d: number | null;
+    reviewAvgHours30d: number | null;
+    openQuestions: number;
+    questionAvgResponseHours: number | null;
+  };
+  daily: { date: string; human: number; ai: number }[];
+  tags: { tag: string; count: number }[];
+  statuses: { status: string; count: number }[];
+}
+
+interface Tip {
+  x: number;
+  y: number;
+  lines: string[];
+}
+
+/** 上端のみ4px角丸・ベースライン側は直角の矩形パス */
+function roundedTopRect(x: number, y: number, w: number, h: number): string {
+  const r = Math.min(4, h / 2, w / 2);
+  return `M${x},${y + h} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + w - r},${y} Q${x + w},${y} ${x + w},${y + r} L${x + w},${y + h} Z`;
+}
+
+function niceMax(value: number): number {
+  if (value <= 4) return 4;
+  const pow = Math.pow(10, Math.floor(Math.log10(value)));
+  for (const m of [1, 2, 4, 5, 10]) {
+    if (value <= m * pow) return m * pow;
+  }
+  return 10 * pow;
+}
+
+function DailyChart({ daily }: { daily: Stats["daily"] }) {
+  const [tip, setTip] = useState<Tip | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  // 狭い画面では横スクロールになる。見たいのは直近なので右端(今日)から見せる
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [daily]);
+  const width = 660;
+  const height = 190;
+  const pad = { left: 30, right: 6, top: 8, bottom: 22 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const maxTotal = niceMax(Math.max(1, ...daily.map((d) => d.human + d.ai)));
+  const slot = plotW / daily.length;
+  const barW = Math.min(24, slot - 4);
+  const yOf = (v: number) => pad.top + plotH * (1 - v / maxTotal);
+  const ticks = [0, maxTotal / 2, maxTotal];
+
+  return (
+    <div className="chart-wrap" ref={wrapRef}>
+      <svg width={width} height={height} role="img" aria-label="日別完了数">
+        {ticks.map((t) => (
+          <g key={t}>
+            <line
+              x1={pad.left}
+              x2={width - pad.right}
+              y1={yOf(t)}
+              y2={yOf(t)}
+              className={t === 0 ? "viz-baseline" : "viz-grid"}
+            />
+            <text x={pad.left - 6} y={yOf(t) + 4} textAnchor="end" className="viz-tick">
+              {t}
+            </text>
+          </g>
+        ))}
+        {daily.map((d, i) => {
+          const x = pad.left + i * slot + (slot - barW) / 2;
+          const humanH = (d.human / maxTotal) * plotH;
+          const aiH = (d.ai / maxTotal) * plotH;
+          const baseline = pad.top + plotH;
+          const gap = d.human > 0 && d.ai > 0 ? 2 : 0;
+          // 下段: 自分(青)、上段: AI(橙)。上端のみ角丸
+          const humanY = baseline - humanH;
+          const aiY = humanY - gap - aiH;
+          const isFirstOfWeek = i % 7 === 0;
+          return (
+            <g key={d.date}>
+              {d.human > 0 &&
+                (d.ai > 0 ? (
+                  <rect x={x} y={humanY} width={barW} height={humanH} className="viz-s1" />
+                ) : (
+                  <path d={roundedTopRect(x, humanY, barW, humanH)} className="viz-s1" />
+                ))}
+              {d.ai > 0 && <path d={roundedTopRect(x, aiY, barW, aiH)} className="viz-s2" />}
+              {isFirstOfWeek && (
+                <text x={x + barW / 2} y={height - 6} textAnchor="middle" className="viz-tick">
+                  {d.date.slice(5)}
+                </text>
+              )}
+              <rect
+                x={pad.left + i * slot}
+                y={pad.top}
+                width={slot}
+                height={plotH}
+                fill="transparent"
+                onMouseMove={(e) => {
+                  const wrap = e.currentTarget.ownerSVGElement?.parentElement as HTMLElement | null;
+                  const host = wrap?.getBoundingClientRect();
+                  if (!wrap || !host) return;
+                  setTip({
+                    // 横スクロール中でも指の位置に出す(ツールチップはスクロール内容の座標で置く)
+                    x: e.clientX - host.left + wrap.scrollLeft + 12,
+                    y: e.clientY - host.top - 10,
+                    lines: [d.date, `自分 ${d.human} / AI ${d.ai}`],
+                  });
+                }}
+                onMouseLeave={() => setTip(null)}
+              />
+            </g>
+          );
+        })}
+      </svg>
+      {tip && (
+        <div className="viz-tooltip" style={{ left: tip.x, top: tip.y }}>
+          {tip.lines.map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      )}
+      <div className="viz-legend">
+        <span>
+          <i className="swatch s1" />
+          自分
+        </span>
+        <span>
+          <i className="swatch s2" />
+          AI
+        </span>
+      </div>
+      <details className="viz-table">
+        <summary>表で見る</summary>
+        <table>
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>自分</th>
+              <th>AI</th>
+            </tr>
+          </thead>
+          <tbody>
+            {daily
+              .filter((d) => d.human + d.ai > 0)
+              .map((d) => (
+                <tr key={d.date}>
+                  <td>{d.date}</td>
+                  <td>{d.human}</td>
+                  <td>{d.ai}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </details>
+    </div>
+  );
+}
+
+function HBarList({ rows }: { rows: { label: string; count: number }[] }) {
+  if (rows.length === 0) return <p className="hint">データがまだありません</p>;
+  const max = Math.max(...rows.map((r) => r.count));
+  return (
+    <div className="hbar-list">
+      {rows.map((row) => (
+        <div key={row.label} className="hbar-row">
+          <span className="hbar-label">{row.label}</span>
+          <div className="hbar-track">
+            <div className="hbar-fill" style={{ width: `${(row.count / max) * 100}%` }} />
+          </div>
+          <span className="hbar-value">{row.count}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function StatsDashboard() {
+  const router = useRouter();
+  const [stats, setStats] = useState<Stats | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const res = await fetch("/api/stats");
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      setStats(await res.json());
+    })();
+  }, [router]);
+
+  if (!stats) return <div className="empty">読み込み中…</div>;
+
+  const { kpis } = stats;
+  const delta = kpis.completedThisWeek - kpis.completedPrevWeek;
+
+  return (
+    <>
+      <div className="page-header">
+        <h1 className="view-title">統計</h1>
+        <div className="header-tools">
+          <AttentionBell />
+        </div>
+      </div>
+      <div className="kpi-row">
+        <div className="kpi-tile">
+          <div className="kpi-label">直近7日の完了</div>
+          <div className="kpi-value">{kpis.completedThisWeek}</div>
+          <div className={`kpi-delta ${delta >= 0 ? "up" : "down"}`}>
+            {delta >= 0 ? "+" : ""}
+            {delta} vs 前の7日
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">オープンタスク</div>
+          <div className="kpi-value">{kpis.openCount}</div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">インボックス滞留</div>
+          <div className="kpi-value">{kpis.inboxCount}</div>
+          <div className="kpi-delta">
+            {kpis.inboxAvgDays !== null ? `平均 ${kpis.inboxAvgDays.toFixed(1)} 日` : ""}
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">AI処理比率(30日)</div>
+          <div className="kpi-value">
+            {kpis.aiShare30d !== null ? `${Math.round(kpis.aiShare30d * 100)}%` : "—"}
+          </div>
+          <div className="kpi-delta">
+            {kpis.reviewPassRate30d !== null
+              ? `検収通過率 ${Math.round(kpis.reviewPassRate30d * 100)}%`
+              : "検収判断なし"}
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">検収待ち</div>
+          <div className="kpi-value">{kpis.unreviewedCount}</div>
+          <div className="kpi-delta">
+            30日: 承認{kpis.reviewApproved30d} / 差戻{kpis.reviewRejected30d}
+            {kpis.reviewAvgHours30d !== null &&
+              ` / 検収の所要 平均${kpis.reviewAvgHours30d < 1 ? `${Math.round(kpis.reviewAvgHours30d * 60)}分` : `${kpis.reviewAvgHours30d.toFixed(1)}時間`}`}
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">未回答の質問</div>
+          <div className="kpi-value">{kpis.openQuestions}</div>
+          <div className="kpi-delta">
+            {kpis.questionAvgResponseHours !== null
+              ? `平均応答 ${kpis.questionAvgResponseHours < 1 ? `${Math.round(kpis.questionAvgResponseHours * 60)}分` : `${kpis.questionAvgResponseHours.toFixed(1)}時間`}`
+              : ""}
+          </div>
+        </div>
+      </div>
+
+      <section className="chart-card">
+        <h2>完了数の推移(28日)</h2>
+        <DailyChart daily={stats.daily} />
+      </section>
+
+      <div className="chart-grid">
+        <section className="chart-card">
+          <h2>タグ別完了(30日)</h2>
+          <HBarList rows={stats.tags.map((t) => ({ label: `#${t.tag}`, count: t.count }))} />
+        </section>
+        <section className="chart-card">
+          <h2>オープンタスクの内訳</h2>
+          <HBarList
+            rows={stats.statuses
+              .filter((s) => s.count > 0)
+              .map((s) => ({ label: STATUS_LABELS[s.status] ?? s.status, count: s.count }))}
+          />
+        </section>
+      </div>
+    </>
+  );
+}
