@@ -407,29 +407,18 @@ export default function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, id]);
 
-  // 前回オフラインで退避した未保存分があれば復旧を試みる
+  // 前の版がオフラインで退避した未保存分(todo:pending)は、送信の列に移す。
+  // 直接送ると列を追い越し、古い編集が後の操作を上書きするおそれがあった
   useEffect(() => {
     try {
       const pending = localStorage.getItem(`todo:pending:${id}`);
       if (pending) {
-        fetch(`/api/tasks/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: pending,
-        })
-          .then((res) => {
-            if (res.ok) {
-              localStorage.removeItem(`todo:pending:${id}`);
-              window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-              load(true);
-            }
-          })
-          .catch(() => {
-            // まだオフラインなら次回に持ち越す
-          });
+        enqueuePatch(id, JSON.parse(pending), `#${taskRef.current?.seq ?? ""} の編集`);
+        localStorage.removeItem(`todo:pending:${id}`);
+        void flushQueue();
       }
     } catch {
-      // ストレージ不可
+      // ストレージ不可・壊れた退避は捨てる
     }
     return () => {
       if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -487,6 +476,7 @@ export default function TaskDetail({
 
   // 打ち切った追加を押し直した時に二重に作らないよう、同じ題名の間は同じ識別子(clientId)で送る
   const subtaskKey = useRef<{ title: string; clientId: string } | null>(null);
+  const subtaskTimedOut = useRef(false);
   const addSubtask = async () => {
     const title = subtaskTitle.trim();
     if (!title) return;
@@ -506,6 +496,9 @@ export default function TaskDetail({
         body: JSON.stringify({ title, parentId: id, status: childStatus, clientId: subtaskKey.current.clientId }),
       });
       if (res.ok) {
+        // 打ち切りの知らせが残っていたら、追加できたことに置き換える
+        if (subtaskTimedOut.current) showToast({ id: "subtask", text: "サブタスクを追加しました" });
+        subtaskTimedOut.current = false;
         subtaskKey.current = null;
         setSubtaskTitle("");
         load(false);
@@ -515,7 +508,9 @@ export default function TaskDetail({
         showToast({ text: `サブタスクを追加できませんでした: ${(await res.json().catch(() => null))?.error ?? res.status}`, tone: "error" });
       }
     } catch (err) {
+      subtaskTimedOut.current = err instanceof DOMException && err.name === "AbortError";
       showToast({
+        id: "subtask",
         text:
           err instanceof DOMException && err.name === "AbortError"
             ? "応答がありません。届いているかもしれません。もう一度押しても二重には作りません"
@@ -540,26 +535,41 @@ export default function TaskDetail({
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState("");
   // 打ち切った(届いたか分からない)コメントの本文
-  const commentTimedOut = useRef<string | null>(null);
+  // after は送る前に見えていた最新の記録の時刻(台帳の時計)。それより後の同じ本文だけを「届いた」と見なす
+  const commentTimedOut = useRef<{ text: string; after: string } | null>(null);
   const postComment = async () => {
     const text = comment.trim();
     if (!text || posting) return;
     setPosting(true);
     setPostError("");
+    // 送る前に見えていた最新の記録の時刻(打ち切った時に、これより後に届いたかを確かめる)
+    const sentAfter = commentTimedOut.current ? commentTimedOut.current.after : activity?.[0]?.createdAt ?? "";
     try {
       // 前の送信が打ち切られていたら、届いていないかを先に確かめる(押し直しで同じコメントが2件付いた)
-      if (commentTimedOut.current === text) {
+      // 照合は打ち切った時の本文で行う(1文字直して押し直すと、2件付いていた)
+      const pendingCheck = commentTimedOut.current;
+      if (pendingCheck) {
         const recent = await fetchWithTimeout(`/api/tasks/${id}`)
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null);
-        const arrived = (recent?.activity ?? []).some((a: { action: string; actor: string; detail: string | null }) => {
-          if (a.action !== "comment" || a.actor !== "human") return false;
+        // 同じ本文の古いコメント(別の日の「OK」など)を、届いた物と取り違えない
+        const arrived = (recent?.activity ?? []).some((a: { action: string; actor: string; detail: string | null; createdAt: string }) => {
+          if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= pendingCheck.after) return false;
           try {
-            return JSON.parse(a.detail ?? "{}").text === text;
+            const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
+            // 判断待ちへのコメントは回答として「💬 回答: 本文」で残る
+            return body === pendingCheck.text || body.startsWith(`💬 回答: ${pendingCheck.text}`);
           } catch {
             return false;
           }
         });
+        if (arrived && pendingCheck.text !== text) {
+          // 直した文は残す。届いていた元の文に足すかは、もう一度押して決めてもらう
+          commentTimedOut.current = null;
+          showToast({ text: "先ほどの文は届いていました。直した文も送るなら、もう一度押してください" });
+          load(false);
+          return;
+        }
         if (arrived) {
           commentTimedOut.current = null;
           setComment("");
@@ -591,7 +601,7 @@ export default function TaskDetail({
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
-        commentTimedOut.current = text;
+        commentTimedOut.current = { text, after: sentAfter };
         setPostError("応答がありません。届いているかもしれません。もう一度押すと、届いたかを確かめてから送ります");
       } else {
         setPostError("オフラインのため送信できませんでした(本文は保持しています)");

@@ -143,7 +143,10 @@ function CardQueue({
     const timer = setTimeout(() => setSlow(true), 1000);
     return () => clearTimeout(timer);
   }, [busy]);
-  const current = tasks[idx] ?? null;
+  // 送信待ちで「後で見る」にしたカードは、手順の最後にもう一度出す(1回だけ。戻ってこなかった)
+  const [revisit, setRevisit] = useState<ApiTask[]>([]);
+  const cards = [...tasks, ...revisit];
+  const current = cards[idx] ?? null;
   const actions = current ? actionsFor(current) : [];
   // 送信待ちが残るカードは、押す前に判断できないと分かるようにする(押して初めて「スキップしました」と出ていた)
   const [, setQueueTick] = useState(0);
@@ -332,7 +335,7 @@ function CardQueue({
             </span>
           )}
           <span className="weekly-count">
-            {idx + 1} / {tasks.length}
+            {idx + 1} / {cards.length}
           </span>
         </div>
         <h2 className="weekly-title">
@@ -359,7 +362,7 @@ function CardQueue({
           <div className="weekly-date">
             <label>
               新しいやる日
-              <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
+              <input type="date" value={date} min={today} disabled={queued} onChange={(e) => setDate(e.target.value)} />
             </label>
             {/* よく使う2つは押した時点で移して次のカードへ進める(日付を選んでからバーで確定、の2段にしない)。
                 日曜は今週の日曜=今日なので「今週中へ」は出さない(「今日やる」と同じになる) */}
@@ -367,7 +370,7 @@ function CardQueue({
             <button
               className="btn"
               title={`やる日を ${weekEnd()} にして次へ`}
-              disabled={busy}
+              disabled={busy || queued}
               onClick={() => act(actions.find((a) => a.needsDate)!, weekEnd())}
             >
               今週中へ
@@ -376,7 +379,7 @@ function CardQueue({
             <button
               className="btn"
               title={`やる日を ${nextMonday()} にして次へ`}
-              disabled={busy}
+              disabled={busy || queued}
               onClick={() => act(actions.find((a) => a.needsDate)!, nextMonday())}
             >
               来週へ
@@ -386,8 +389,14 @@ function CardQueue({
         {queued && (
           <div className="review-notice" role="status">
             このタスクには送信待ちの変更があります。送れるまで判断できません{" "}
-            <button className="btn" onClick={() => setIdx((v) => v + 1)}>
-              後で見る
+            <button
+              className="btn"
+              onClick={() => {
+                if (idx < tasks.length) setRevisit((r) => [...r, current]);
+                setIdx((v) => v + 1);
+              }}
+            >
+              {idx < tasks.length ? "後で見る" : "今回は飛ばす"}
             </button>
           </div>
         )}

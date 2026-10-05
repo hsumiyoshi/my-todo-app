@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { flushQueue, isOtherTabSending, QUEUE_EVENT, readQueue } from "./taskActions";
+import { flushQueue, isFlushing, isOtherTabSending, QUEUE_EVENT, readQueue } from "./taskActions";
 
 /**
  * オフライン中・送信待ちがある時だけ上部に出す帯。
@@ -23,12 +23,19 @@ export default function OfflineBanner() {
       setOnline(navigator.onLine);
       setOtherTab(isOtherTabSending());
       // 圏外の時は全部数える(送れないことがはっきりしている)
+      const queue = readQueue();
+      // 先頭を送っている最中(打ち切り前)なら、列は動いている。後ろの物も「送信待ち」と数えない
+      const head = queue[0];
+      const moving =
+        navigator.onLine && !!head?.sending && !!head.sendingAt && Date.now() - Date.parse(head.sendingAt) < SENDING_MS;
       setPending(
-        readQueue().filter((q) => {
+        queue.filter((q) => {
           if (!navigator.onLine) return true;
+          if (moving) return false;
           const age = Date.now() - Date.parse(q.at);
           // 遅い回線で送っている最中に帯が出て、「今すぐ送る」を押しても何も起きなかった
-          return age > (q.sending ? SENDING_MS : STUCK_MS);
+          // このタブが送っている最中は、後ろの項目も打ち切りの長さまで数えない
+          return age > (q.sending || isFlushing() ? SENDING_MS : STUCK_MS);
         }).length
       );
     };

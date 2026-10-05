@@ -1,7 +1,7 @@
 "use client";
 
 import AttentionBell from "./AttentionBell";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QueuedAdds from "./QueuedAdds";
 import { useRouter } from "next/navigation";
@@ -102,7 +102,10 @@ export default function HorizonView() {
     });
   };
 
+  // 取得の連番。後から投げた取得の応答だけを使う(遅れて届いた古い応答が、取り消した行をまた消していた)
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const mySeq = ++loadSeq.current;
     try {
       const params = new URLSearchParams({
         status: "inbox,backlog,todo,doing,waiting,waiting_ext",
@@ -118,6 +121,7 @@ export default function HorizonView() {
         fetch("/api/radar").catch(() => null),
         fetch("/api/counts").catch(() => null),
       ]);
+      if (mySeq !== loadSeq.current) return;
       if (tRes.status === 401) {
         router.push("/login");
         return;

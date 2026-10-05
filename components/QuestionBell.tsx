@@ -137,7 +137,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
           drafts.current.delete(q.id);
           setFreeText("");
           setNotice("先ほどの回答が届いていました");
-          setAnswered({ seq: q.taskSeq });
+          showArrived(q.taskSeq, q.taskId);
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         } else {
           setNotice(err.includes("回答済み") ? "この質問は別の場所で回答済みでした。一覧を更新します" : err);
@@ -147,7 +147,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
         timedOut.current.add(q.id);
-        timedOutSeq.current.set(q.id, q.taskSeq);
+        timedOutSeq.current.set(q.id, { seq: q.taskSeq, taskId: q.taskId });
         // 選んだ選択肢を残す(選び直さないと押し直せず、2回押す必要があった)
         const oi = q.options.indexOf(text);
         if (oi >= 0) setSelectedOpt(oi);
@@ -175,7 +175,18 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   // 書きかけの質問が別の所で回答されて一覧から消えた時だけ、送っていないことを知らせる
   // 応答が返らなかった回答(押し直しで「回答済み」と言われたら、自分の回答が届いていた)
   const timedOut = useRef<Set<number>>(new Set());
-  const timedOutSeq = useRef(new Map<number, number | null | undefined>());
+  const timedOutSeq = useRef(new Map<number, { seq: number | null | undefined; taskId: string }>());
+  // 届いていた回答の ✓ カードにも、タスクの戻り先を添える(読み直して確かめる)
+  const showArrived = (seq: number | null | undefined, taskId?: string) => {
+    setAnswered({ seq });
+    if (!taskId) return;
+    void fetchWithTimeout(`/api/tasks/${taskId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.task) setAnswered((cur) => (cur && cur.seq === seq ? { seq, status: d.task.status, waitingFor: d.task.waitingFor } : cur));
+      })
+      .catch(() => {});
+  };
   const drafts = useRef(new Map<number, string>());
   useEffect(() => {
     setSelectedOpt(null);
@@ -189,7 +200,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
           drafts.current.delete(prev);
           setNotice("先ほどの回答が届いていました");
           // 押し直しで分かった時と同じく、どの質問に答えたかを ✓ のカードで出す
-          setAnswered({ seq: timedOutSeq.current.get(prev) });
+          const info = timedOutSeq.current.get(prev);
+          showArrived(info?.seq, info?.taskId);
         } else if (freeText.trim()) {
           drafts.current.delete(prev);
           setNotice("書きかけの回答を送る前に、その質問は別の所で回答されました。書きかけは送っていません");
