@@ -28,6 +28,15 @@ export function quickDoneBlocked(): boolean {
   return Date.now() - lastQuickDoneAt < 450;
 }
 export const QUEUE_EVENT = "todo:queue";
+/** 送信待ちが 4xx で送れず捨てられた(detail: { id, error })。詳細の保存状態を「保存済み」にしないために使う */
+export const QUEUE_DROPPED_EVENT = "todo:queue-dropped";
+
+/** 台帳の拒否理由のうち、英語のままの物を日本語にする */
+export function jaError(error: string): string {
+  if (/^not found$/i.test(error)) return "タスクが既に削除されています";
+  if (/^unauthorized$/i.test(error)) return "ログインが切れています";
+  return error;
+}
 
 /** 一覧を取れなかった時の表示(「読み込み中…」のまま止まらないように) */
 export const OFFLINE_LOADING = "オフラインのため未取得です。接続すると更新します";
@@ -321,7 +330,7 @@ export async function patchTask(
     return res;
   }
   if (!res.queued) {
-    showToast({ text: `更新できませんでした: ${res.error}`, tone: "error" });
+    showToast({ text: `更新できませんでした: ${jaError(res.error ?? "")}`, tone: "error" });
     refresh();
     return res;
   }
@@ -476,7 +485,10 @@ async function flushLocked(): Promise<boolean> {
         // 後から送った物は、何が消えたかを添えて知らせる
         const error = (await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`;
         if (waiters.has(item.qid)) settle(item.qid, { ok: false, queued: false, error });
-        else showToast({ text: `送信待ちの${item.label ?? "更新"}を送れず破棄しました: ${error}`, tone: "error" });
+        else {
+          showToast({ text: `送信待ちの${item.label ?? "更新"}を送れず破棄しました: ${jaError(error)}`, tone: "error" });
+          window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: item.id, error: jaError(error) } }));
+        }
         if (item.kind === "create") restoreDraft(String(item.patch.quick ?? ""));
       } else if (waiters.has(item.qid)) {
         const data = await res.json().catch(() => null);
@@ -721,14 +733,23 @@ export async function completeWithUndo(task: ApiTask) {
     if (recentDone.includes(entry)) toast();
     else {
       const name = task.title.length > 18 ? `${task.title.slice(0, 18)}…` : task.title;
+      // 同じく送信待ちに残る完了もまとめて取り消せるようにする(止まった項目の後ろで続けて完了すると、最後の1件しか戻せなかった)
+      const others = readQueue().filter(
+        (q) => q.id !== task.id && !q.kind && !q.undo && q.patch.status === "done" && Object.keys(q.patch).length === 1
+      );
       showToast({
         id: "complete",
-        text: `「${name}」の完了は送信待ちです。つながったら送ります`,
+        text:
+          others.length > 0
+            ? `「${name}」ほか${others.length}件の完了は送信待ちです。つながったら送ります`
+            : `「${name}」の完了は送信待ちです。つながったら送ります`,
         action: {
-          label: "取り消す",
+          label: others.length > 0 ? "すべて取り消す" : "取り消す",
           run: () => {
+            for (const q of others) dequeue(q.id, { status: "done" });
             if (dequeue(task.id, { status: "done" })) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
             else void patchTask(task.id, { revert: true, from: "done" }, { view: backView });
+            window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
           },
         },
       });
@@ -775,9 +796,31 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
   const base = `「${name}」を${destination ? `「${destination}」へ` : `${md(date)} に`}移しました${follows.dueDate ? "(締切も変更)" : ""}`;
   await toastUntilSettled("reschedule", base, pending, () => {
     // 列に残っていれば外す(送信中・届いたかもしれない物は逆の更新に差し替わる)。送り終えていれば戻す
-    if (dequeue(task.id, patch)) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-    else void patchTask(task.id, back);
+    void undoChange(task, patch, back, "reschedule", name);
   });
+}
+
+/**
+ * 移動・予定変更の取り消し。列に残っていれば外し、送り終えていれば戻す更新を送る。
+ * 送る間は「取り消しています…」を出し、結果を知らせる(押すとトーストが消え、何秒も何も出なかった)
+ */
+async function undoChange(
+  task: ApiTask,
+  patch: Record<string, unknown>,
+  back: Record<string, unknown>,
+  id: string,
+  name: string
+) {
+  if (dequeue(task.id, patch)) {
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    showToast({ id, text: `「${name}」を元に戻しました` });
+    return;
+  }
+  showToast({ id, text: `「${name}」を元に戻しています…`, sticky: true });
+  const res = await patchTask(task.id, back, { quiet: true, label: `#${task.seq} の取り消し` });
+  if (res.ok) showToast({ id, text: `「${name}」を元に戻しました` });
+  else if (res.queued) showToast({ id, text: `「${name}」を元に戻す更新は送信待ちです。つながったら送ります` });
+  else window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id } }));
 }
 
 /**
@@ -835,8 +878,7 @@ export async function moveStatus(task: ApiTask, status: string, waitingFor?: str
     return;
   }
   await toastUntilSettled("move", `「${name}」を${where}へ移しました`, pending, () => {
-    if (dequeue(task.id, patch)) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-    else void patchTask(task.id, back);
+    void undoChange(task, patch, back, "move", name);
   });
 }
 

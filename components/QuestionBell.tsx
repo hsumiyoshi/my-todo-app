@@ -147,6 +147,10 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
         timedOut.current.add(q.id);
+        timedOutSeq.current.set(q.id, q.taskSeq);
+        // 選んだ選択肢を残す(選び直さないと押し直せず、2回押す必要があった)
+        const oi = q.options.indexOf(text);
+        if (oi >= 0) setSelectedOpt(oi);
         setNotice("応答がありません。届いているかもしれません。もう一度押すと確かめます");
       } else {
         setNotice("通信できず送信できませんでした。入力は残してあります。もう一度押してください");
@@ -171,6 +175,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   // 書きかけの質問が別の所で回答されて一覧から消えた時だけ、送っていないことを知らせる
   // 応答が返らなかった回答(押し直しで「回答済み」と言われたら、自分の回答が届いていた)
   const timedOut = useRef<Set<number>>(new Set());
+  const timedOutSeq = useRef(new Map<number, number | null | undefined>());
   const drafts = useRef(new Map<number, string>());
   useEffect(() => {
     setSelectedOpt(null);
@@ -183,6 +188,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
           timedOut.current.delete(prev);
           drafts.current.delete(prev);
           setNotice("先ほどの回答が届いていました");
+          // 押し直しで分かった時と同じく、どの質問に答えたかを ✓ のカードで出す
+          setAnswered({ seq: timedOutSeq.current.get(prev) });
         } else if (freeText.trim()) {
           drafts.current.delete(prev);
           setNotice("書きかけの回答を送る前に、その質問は別の所で回答されました。書きかけは送っていません");

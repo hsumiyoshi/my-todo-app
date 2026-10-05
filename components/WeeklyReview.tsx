@@ -16,6 +16,7 @@ import {
   hasQueued,
   OFFLINE_LOADING,
   patchTask,
+  QUEUE_EVENT,
   showToast,
   TOAST_DISMISS_EVENT,
   UNDO_TOAST_MS,
@@ -144,6 +145,14 @@ function CardQueue({
   }, [busy]);
   const current = tasks[idx] ?? null;
   const actions = current ? actionsFor(current) : [];
+  // 送信待ちが残るカードは、押す前に判断できないと分かるようにする(押して初めて「スキップしました」と出ていた)
+  const [, setQueueTick] = useState(0);
+  useEffect(() => {
+    const onQueue = () => setQueueTick((v) => v + 1);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => window.removeEventListener(QUEUE_EVENT, onQueue);
+  }, []);
+  const queued = current ? hasQueued(current.id) : false;
   // 日付を決め直す時の日付(既定は今週の日曜)
   // 日付は選ぶまで空(既定を今週の日曜にすると「今週中へ」と同じ結果のボタンが2つ並ぶ)
   const [date, setDate] = useState("");
@@ -374,12 +383,20 @@ function CardQueue({
             </button>
           </div>
         )}
+        {queued && (
+          <div className="review-notice" role="status">
+            このタスクには送信待ちの変更があります。送れるまで判断できません{" "}
+            <button className="btn" onClick={() => setIdx((v) => v + 1)}>
+              後で見る
+            </button>
+          </div>
+        )}
         <div className="weekly-actions">
           {actions.map((a) => (
             <button
               key={a.key}
               className={`btn ${a.tone ?? ""}`}
-              disabled={busy}
+              disabled={busy || queued}
               onClick={() => act(a)}
             >
               <span className="keycap">{a.key}</span> {a.label}

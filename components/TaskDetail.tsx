@@ -14,8 +14,10 @@ import {
   fetchWithTimeout,
   flushQueue,
   hasQueued,
+  jaError,
   openTask,
   patchTask,
+  QUEUE_DROPPED_EVENT,
   QUEUE_EVENT,
   readQueue,
   showToast,
@@ -187,10 +189,26 @@ export default function TaskDetail({
     const timer = setTimeout(() => setAnsweredElsewhere(false), 10_000);
     return () => clearTimeout(timer);
   }, [answeredElsewhere]);
-  // 送信待ちが送れたら「送信待ち」の表示を消す(送った後も橙のまま残っていた)
+  // 送信待ちが送れたら「送信待ち」の表示を消す(送った後も橙のまま残っていた)。
+  // 送れずに捨てられた時は「保存できませんでした」にする(列から消えただけで「保存済み」に見えていた)
+  const droppedRef = useRef(false);
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => {
+    const onDropped = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; error: string }>).detail;
+      if (d?.id !== id) return;
+      droppedRef.current = true;
+      setSaveError(d.error);
+      setSaveState("error");
+    };
+    window.addEventListener(QUEUE_DROPPED_EVENT, onDropped);
+    return () => window.removeEventListener(QUEUE_DROPPED_EVENT, onDropped);
+  }, [id]);
   useEffect(() => {
     if (saveState !== "queued") return;
+    droppedRef.current = false;
     const onQueue = () => {
+      if (droppedRef.current) return;
       if (!readQueue().some((q) => q.id === id)) setSaveState("saved");
     };
     window.addEventListener(QUEUE_EVENT, onQueue);
@@ -333,6 +351,7 @@ export default function TaskDetail({
   const saveNow = async (payload: string): Promise<boolean> => {
     const mySeq = ++saveSeqRef.current;
     setSaveState("saving");
+    setSaveError("");
     // 一覧の操作と同じ送信待ちの列に積んで、積んだ順に1本で送る。
     // 直接送ると、打ち切った古い版の再送が後の保存や一覧の操作を上書きした
     const res = await patchTask(id, JSON.parse(payload), { quiet: true, label: `#${taskRef.current?.seq ?? ""} の編集` });
@@ -369,7 +388,10 @@ export default function TaskDetail({
       return false;
     }
     // バリデーションエラー等: 再試行しても直らないので表示だけ
-    if (latest) setSaveState("error");
+    if (latest) {
+      setSaveError(jaError(res.error ?? ""));
+      setSaveState("error");
+    }
     return false;
   };
 
@@ -437,23 +459,40 @@ export default function TaskDetail({
     if (!confirm("このタスクを削除しますか?")) return;
     try {
       const res = await fetchWithTimeout(`/api/tasks/${id}`, { method: "DELETE" });
-      if (!res.ok) {
-        showToast({ text: `削除できませんでした: ${(await res.json().catch(() => null))?.error ?? res.status}`, tone: "error" });
+      // 404 は既に削除済み(先の打ち切りで届いていた・別の端末やAIが消した)。どちらでも画面は閉じる
+      if (!res.ok && res.status !== 404) {
+        showToast({ text: `削除できませんでした: ${jaError((await res.json().catch(() => null))?.error ?? String(res.status))}`, tone: "error" });
         return;
       }
-    } catch {
-      // 削除は送信待ちに積まない(取り消せないため)。つながってからもう一度押してもらう
-      showToast({ text: "つながらないため削除できませんでした。電波の良い所でもう一度押してください", tone: "error" });
-      return;
+    } catch (err) {
+      // 削除は送信待ちに積まない(取り消せないため)。応答が無いだけなら、届いたかを確かめる
+      const timedOut = err instanceof DOMException && err.name === "AbortError";
+      const gone = timedOut
+        ? await fetchWithTimeout(`/api/tasks/${id}`).then((r) => r.status === 404).catch(() => false)
+        : false;
+      if (!gone) {
+        showToast({
+          text: timedOut
+            ? "応答がありません。削除されたか確かめられませんでした。もう一度押すと確かめます"
+            : "つながらないため削除できませんでした。電波の良い所でもう一度押してください",
+          tone: "error",
+        });
+        return;
+      }
     }
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     if (onClose) onClose();
     else router.push("/inbox");
   };
 
+  // 打ち切った追加を押し直した時に二重に作らないよう、同じ題名の間は同じ識別子(clientId)で送る
+  const subtaskKey = useRef<{ title: string; clientId: string } | null>(null);
   const addSubtask = async () => {
     const title = subtaskTitle.trim();
     if (!title) return;
+    if (subtaskKey.current?.title !== title) {
+      subtaskKey.current = { title, clientId: `sub-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` };
+    }
     // サブタスクは親と同じステータスで作る(親がDone/Archivedならtodo)。
     // 親Inboxの子が突然Todoビューに現れる違和感を防ぐ
     // 判断待ちは質問でしか入れないので、判断待ちの親の子は Todo で作る。
@@ -464,9 +503,10 @@ export default function TaskDetail({
       const res = await fetchWithTimeout("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, parentId: id, status: childStatus }),
+        body: JSON.stringify({ title, parentId: id, status: childStatus, clientId: subtaskKey.current.clientId }),
       });
       if (res.ok) {
+        subtaskKey.current = null;
         setSubtaskTitle("");
         load(false);
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -474,8 +514,14 @@ export default function TaskDetail({
         // 黙って失敗しない(入力は残す)
         showToast({ text: `サブタスクを追加できませんでした: ${(await res.json().catch(() => null))?.error ?? res.status}`, tone: "error" });
       }
-    } catch {
-      showToast({ text: "オフラインのためサブタスクを追加できませんでした(入力は残してあります)", tone: "error" });
+    } catch (err) {
+      showToast({
+        text:
+          err instanceof DOMException && err.name === "AbortError"
+            ? "応答がありません。届いているかもしれません。もう一度押しても二重には作りません"
+            : "オフラインのためサブタスクを追加できませんでした(入力は残してあります)",
+        tone: "error",
+      });
     }
   };
 
@@ -493,18 +539,42 @@ export default function TaskDetail({
 
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState("");
+  // 打ち切った(届いたか分からない)コメントの本文
+  const commentTimedOut = useRef<string | null>(null);
   const postComment = async () => {
     const text = comment.trim();
     if (!text || posting) return;
     setPosting(true);
     setPostError("");
     try {
+      // 前の送信が打ち切られていたら、届いていないかを先に確かめる(押し直しで同じコメントが2件付いた)
+      if (commentTimedOut.current === text) {
+        const recent = await fetchWithTimeout(`/api/tasks/${id}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+        const arrived = (recent?.activity ?? []).some((a: { action: string; actor: string; detail: string | null }) => {
+          if (a.action !== "comment" || a.actor !== "human") return false;
+          try {
+            return JSON.parse(a.detail ?? "{}").text === text;
+          } catch {
+            return false;
+          }
+        });
+        if (arrived) {
+          commentTimedOut.current = null;
+          setComment("");
+          showToast({ text: "先ほどのコメントが届いていました" });
+          load(false);
+          return;
+        }
+      }
       const res = await fetchWithTimeout(`/api/tasks/${id}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
       });
       if (res.ok) {
+        commentTimedOut.current = null;
         setComment("");
         // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
         if ((await res.json().catch(() => null))?.answeredQuestion) {
@@ -519,8 +589,13 @@ export default function TaskDetail({
       } else {
         setPostError("コメントを送信できませんでした(本文は保持しています)");
       }
-    } catch {
-      setPostError("オフラインのため送信できませんでした(本文は保持しています)");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        commentTimedOut.current = text;
+        setPostError("応答がありません。届いているかもしれません。もう一度押すと、届いたかを確かめてから送ります");
+      } else {
+        setPostError("オフラインのため送信できませんでした(本文は保持しています)");
+      }
     } finally {
       setPosting(false);
     }
@@ -558,12 +633,12 @@ export default function TaskDetail({
         {saveState !== "idle" && (
           <span
             className={`save-state ${saveState}`}
-            title={saveState === "queued" ? "つながったら自動で送ります" : undefined}
+            title={saveState === "queued" ? "つながったら自動で送ります" : saveState === "error" && saveError ? saveError : undefined}
           >
             {saveState === "saving"
               ? "保存中…"
               : saveState === "error"
-                ? "⚠ 保存できませんでした"
+                ? `⚠ 保存できませんでした${saveError ? `: ${saveError}` : ""}`
                 : saveState === "queued"
                   ? "送信待ち"
                 : "✓ 保存済み"}

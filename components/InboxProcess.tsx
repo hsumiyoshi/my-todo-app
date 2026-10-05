@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { fetchWithTimeout, flushQueue, hasQueued, OFFLINE_LOADING, patchTask, showToast } from "./taskActions";
+import { fetchWithTimeout, flushQueue, hasQueued, OFFLINE_LOADING, patchTask, QUEUE_EVENT, showToast } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -86,6 +86,14 @@ export default function InboxProcess() {
   }, [load]);
 
   const current = queue?.find((t) => !skipped.has(t.id)) ?? null;
+  // 送信待ちが残るカードは、押す前に振り分けられないと分かるようにする(押して初めてエラーが出ていた)
+  const [, setQueueTick] = useState(0);
+  useEffect(() => {
+    const onQueue = () => setQueueTick((v) => v + 1);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => window.removeEventListener(QUEUE_EVENT, onQueue);
+  }, []);
+  const queuedHere = current ? hasQueued(current.id) : false;
 
   // 他者待ち・AIへ を押した時だけ、その判断に要る欄を出す(常に出すとカードの半分を占める)。
   // 長押しシートの他者待ちと同じく「選ぶ → 書く → もう一度押して移す」の流れにする
@@ -337,6 +345,11 @@ export default function InboxProcess() {
               )}
             </div>
           )}
+          {queuedHere && (
+            <div className="review-notice" role="status">
+              このタスクには送信待ちの変更があります。送れるまで振り分けられません。「後で」で次へ進めます
+            </div>
+          )}
           <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>
             {ACTIONS.map((a) => (
               <button
@@ -344,7 +357,7 @@ export default function InboxProcess() {
                 className={`btn ${a.primary ? "primary" : ""} ${a.danger ? "danger" : ""} ${
                   a.whileEditing ? "" : "hide-while-editing"
                 }`}
-                disabled={busy}
+                disabled={busy || queuedHere}
                 onClick={() => act(a.action)}
               >
                 <span className="keycap">{a.key}</span> {a.label}
