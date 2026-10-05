@@ -651,7 +651,6 @@ const MUTANTS = [
   ["lib/tasks.ts","  const unreadSince = unreadStart(existing, since);","  const unreadSince = since;","前のセッションへの指示を、完了の読み落としに数えない"],
   ["lib/aiView.ts", "        ...(earlier.length ? { earlierInstructions: earlier } : {}),", "", "前のセッションへの指示を、引き継いだセッションの作業中の欄に添えない"],
   ["lib/tasks.ts", "  if (laterNote) return false;", "", "片付けを望んだらしい回答の後の人間の書き足しを見ない"],
-  ["lib/aiView.ts","        ...turn,\n        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),","        ...turn,","受け取った後の片付けを望んだらしい委任に印を付けない"],
   ["lib/tasks.ts", "  return /^(する|して|しておく|します|しよう|へ|に|へ移す|に移す|へ入れる|に入れる|にする|済み|済|)$/u.test(rest);", "  return true;", "片付けの語で始まる選択肢をすべて断る(作業の中身・否定も断る)"],
   // --- 21回目: QA の壊し方(20回目の判定)。22個中16個が素通りし、14個をテストで塞いだ。
   // 除いた: M1(占有していないAIの手の引き方は D46 の決めに依る)・M9(BUG-1 の直しで結果が揃う)・M14/M15(MCP の受け口でユニットテストの外)
@@ -677,7 +676,6 @@ const MUTANTS = [
   ["lib/tasks.ts", "  if (lastAiComment) return lastAiComment;\n  if (row.assigneeType !== \"ai\") return since;", "  if (lastAiComment) return lastAiComment;\n  return since;", "AIの発言が無いAI担当で、着手前の指示を読み落としに数えない"],
   ["lib/tasks.ts", "        return !d.kind && others.includes(normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\"));", "        return !d.kind;", "何を書き足しても片付けを望んだ印を外す"],
   ["lib/tasks.ts", "  if (actor !== \"human\" || !isArchiveAnswer(text) || !archiveRequestPending(id)) return null;", "  return null;", "片付けを望んだ後の「Archive する」の書き足しで片付けない"],
-  ["lib/aiView.ts", "        // 回答で作業中と占有が戻った物にも、片付けを望んだらしい回答の印を付ける(作業の続きとして先頭に返っていた)\n        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),", "", "作業中の欄に片付けを望んだらしい回答の印を付けない"],
   ["lib/tasks.ts", "    logActivity(id, SYSTEM_ACTOR, \"comment\", { kind: \"note\", text: `⚠ ${manualReviewReason}` });", "", "自動承認しなかった理由を履歴に残さない"],
   // 22回目のQAの壊し方(round22qa.test.ts で塞ぐ)
   ["lib/answerTarget.ts",".replace(/[。.!！]+$/u, \"\")",".replace(/[。.]+$/u, \"\")","R22-M1 末尾の「!」を落とさない(「Archive する!」で片付かない)"],
@@ -702,6 +700,7 @@ const MUTANTS = [
   ["lib/tasks.ts","  const changed = humanChangesSince(id, since);","  const changed = humanChangesSince(id, unreadSince);","R22-M27 前のセッションの間の書き換えも、完了の知らせと自動承認の判断に混ぜる"],
   ["lib/aiView.ts","      const earlier = priorSessionInstructions(t.id, me, start);","      const earlier = priorSessionInstructions(t.id, me, start).slice(-1);","R22-M28 前のセッションへの指示を最新の1件だけ添える"],
   ["lib/tasks.ts","const head = (answer.trim().split(\"\\n\")[0] ?? \"\").toLowerCase();","const head = answer.toLowerCase();","R22-M29 2行目以降の「アーカイブ」でも聞き直しの印を付ける"],
+  // 22回目に印を item() でまとめて付けるようにした。欄ごとの印(作業中・委任)は消したので、その壊し方は除いた
   ["lib/aiView.ts", "    detail: archiveRequestPending(task.id) ? { ...(detail ?? {}), archiveRequested: true } : detail,", "    detail,", "R22-B1 差し戻しの欄に、片付けを望んだらしい回答の印を付けない"],
   ["lib/tasks.ts", "  if (!latest?.answeredAt) return false;\n  // 回答の後に人間が", "  if (!latest?.answeredAt || latest.answeredBy !== \"human\") return false;\n  // 回答の後に人間が", "R22-B2 重ねた質問の残りをAIが取り下げると、片付けを望んだ回答の印を消す"],
 ];

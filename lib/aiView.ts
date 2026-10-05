@@ -183,8 +183,6 @@ export function sessionView(me: Actor): SessionView {
         claimedAt: t.claimedAt,
         ...humanNote(t, start, true),
         ...(earlier.length ? { earlierInstructions: earlier } : {}),
-        // 回答で作業中と占有が戻った物にも、片付けを望んだらしい回答の印を付ける(作業の続きとして先頭に返っていた)
-        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),
         ...(changed.length ? { changedFields: changed } : {}),
         ...(humanStarted ? { humanStarted: true } : {}),
       });
@@ -271,11 +269,9 @@ export function sessionView(me: Actor): SessionView {
     .filter(take)
     .map((t) => {
       const turn = silentHumanTurn(t.id);
-      // 片付けを望んだらしい回答の委任は、ここでも聞き直しの印を付ける(回答を受け取った後に印の無い委任として出ていた)
       const extra = {
         ...(urgent(t) ? { urgent: true, dueDate: t.dueDate } : {}),
         ...turn,
-        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),
       };
       return item(t, Object.keys(extra).length ? extra : undefined);
     });
