@@ -80,3 +80,29 @@ test("人間の Todo を claim して質問したAIが取り下げたら、占�
   assert.equal(after.status, "todo");
   assert.equal(after.claimedBy, AI1);
 });
+
+test("他者待ちで重ねた質問の1問目に「Archive する」と答えたら、待ち相手を残して片付ける(取り消すと他者待ちへ戻る)", () => {
+  const t = createTask({ title: "他者待ちの片付け", status: "waiting_ext", waitingFor: "取引先", assigneeType: "ai" }, "human");
+  const q1 = askQuestion(t.id, "片付けてよい?", ["Archive する", "続ける"], AI1);
+  askQuestion(t.id, "続けるなら?", ["A", "B"], AI1);
+  answerQuestion(q1.id, "Archive する", "human");
+  const after = getTask(t.id)!;
+  assert.equal(after.status, "archived");
+  assert.equal(after.waitingFor, "取引先");
+});
+
+test("空の選択肢は、空と分かる文言で断る", () => {
+  const t = createTask({ title: "空の選択肢", status: "todo", assigneeType: "ai" }, "human");
+  assert.throws(() => askQuestion(t.id, "?", ["A", " "], AI1), /空の選択肢/);
+});
+
+test("差し戻しの欄に、作業中に書かれて返していない指示を添える。答えずに取り下げた質問の印も", () => {
+  const t = createTask({ title: "返していない指示", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(t.id, { status: "doing" }, AI1);
+  addComment(t.id, "ログも確認して", "human");
+  completeTask(t.id, "やった", AI1);
+  reviewTask(t.id, "reject", "コメント参照", "human");
+  spreadLogs(t.id);
+  const item = sessionView(AI1).buckets.rejected.find((i) => i.id === t.id);
+  assert.deepEqual(item?.detail?.unansweredInstructions, ["ログも確認して"]);
+});

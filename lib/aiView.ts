@@ -17,6 +17,7 @@ import {
   humanChangesSince,
   latestReportAt,
   silentHumanTurn,
+  unrepliedInstructions,
   latestRejectionByTask,
   startedAt,
   listAnswered,
@@ -177,7 +178,18 @@ export function sessionView(me: Actor): SessionView {
     .filter((r) => actionable(r.task) && (r.task.assigneeType === "ai" || r.completedBy === me) && take(r.task))
     // 差し戻しの直前(完了報告の後)に書いた指摘も添える(理由に「コメント参照」と書かれると、指摘が届かなかった)
     .map((r) =>
-      item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt) })
+      item(r.task, {
+        reason: r.reason,
+        rejectedAt: r.rejectedAt,
+        ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt),
+        // 作業中に書かれて返事の無い指示も添える(報告で発言の区切りが切れ、届かなかった)
+        ...(() => {
+          const list = unrepliedInstructions(r.task.id, startedAt(r.task.id));
+          return list.length ? { unansweredInstructions: list } : {};
+        })(),
+        // 人間が答えずに取り下げた質問の印(同じ質問を繰り返さない)
+        ...silentHumanTurn(r.task.id),
+      })
     );
 
   // 人間担当のタスクへの回答は、質問したセッションにだけ届ける
@@ -193,6 +205,7 @@ export function sessionView(me: Actor): SessionView {
       // 重ねた質問の回答はすべて添える(最後の1件だけだと、前の回答が get_briefing にしか無かった)
       const answers = (threads.get(a.task.id) ?? []).filter((c) => c.kind === "answer").map((c) => c.text);
       return item(a.task, {
+        ...silentHumanTurn(a.task.id),
         answer: a.answer,
         answeredAt: a.answeredAt,
         followUp: a.followUp,

@@ -218,7 +218,7 @@ const handler = createMcpHandler(
             return ok({ task, note: "占有を外しました。他のセッションも着手できます" });
           }
           // 質問の取り下げで質問前の置き場へ戻った時は、そう伝える(頼んだ状態と違う理由が分からないと迷う)
-          if (requested === "doing" && task.status === "doing" && task.claimedBy !== writer()) {
+          if (before?.status === "waiting" && requested === "doing" && task.status === "doing" && task.claimedBy !== writer()) {
             // 人間の作業中へ戻した質問の取り下げは、占有を付けない(手伝いを続けるなら claim する)
             return ok({ task, note: "人間の作業中のままにしました。占有は付けていません。手伝いを続けるなら claim_task で着手を宣言してください" });
           }
@@ -379,6 +379,9 @@ const handler = createMcpHandler(
           reason: v.detail?.reason,
           rejectedAt: v.detail?.rejectedAt,
           ...note(v),
+          // 作業中に人間が書き、返していなかった指示(差し戻しの理由と一緒に読む)
+          unansweredInstructions: v.detail?.unansweredInstructions,
+          withdrawnQuestion: v.detail?.withdrawnQuestion,
         }));
         // resume: 回答を受けて着手してよいか。Backlog・Inbox・他者待ちへ戻った物や人間担当は、受け取りのコメントだけ返す
         const answered = an.map((v) => ({
@@ -387,6 +390,7 @@ const handler = createMcpHandler(
           answeredAt: v.detail?.answeredAt,
           followUp: v.detail?.followUp,
           answers: v.detail?.answers,
+          withdrawnQuestion: v.detail?.withdrawnQuestion,
           // 人間担当でも、質問した自分が作業中にしていた物(占有が戻っている物)は再開する
           // 人間の Todo で誰も占有していなければ、質問した自分が手伝いを続けてよい(claim 前に質問した時も止めない)
           resume:
@@ -441,7 +445,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
         });
       }
     );

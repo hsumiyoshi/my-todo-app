@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
     const question = askQuestion(
       body.taskId,
       body.text,
-      Array.isArray(body.options) ? body.options.map(String) : undefined,
+      // 文字列以外は lib で断る(String() で包むと MCP と判定がずれた)
+      Array.isArray(body.options) ? body.options : undefined,
       actor
     );
     return NextResponse.json({ question }, { status: 201 });

@@ -61,11 +61,12 @@ export function askQuestion(
     options !== undefined &&
     (!Array.isArray(options) ||
       options.length > 10 ||
-      // 空の選択肢は押せない空のボタンになる
-      options.some((o) => typeof o !== "string" || o.length > 200 || !o.trim()))
+      options.some((o) => typeof o !== "string" || o.length > 200))
   ) {
     throw new ValidationError("options は200文字までの文字列を10個までにしてください");
   }
+  // 空の選択肢は押せない空のボタンになる
+  if (options?.some((o) => !o.trim())) throw new ValidationError("空の選択肢は使えません。選択肢には文字を入れてください");
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -278,11 +279,30 @@ function answerInTransaction(
   let withdrawnOthers = 0;
   if (actor === "human" && isArchiveAnswer(answer)) {
     // 片付けで取り下がる他の質問の数を返す(黙って取り下がっていた)
-    withdrawnOthers = db
-      .select({ id: questions.id })
+    const others = db
+      .select()
       .from(questions)
       .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
-      .all().length;
+      .orderBy(asc(questions.createdAt), asc(questions.id))
+      .all();
+    withdrawnOthers = others.length;
+    if (others.length > 0) {
+      // 残りの質問は取り下げ、質問前の置き場(他者待ちなら相手ごと)へ戻してから片付ける
+      // (判断待ちのまま片付けると待ち相手が消え、取り消しても Todo に落ちた)
+      db.update(questions)
+        .set({ answer: "(取り下げ: Archive したため)", answeredBy: actor, answeredAt })
+        .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
+        .run();
+      const first = others[0];
+      updateTask(
+        row.taskId,
+        first.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(first.prevStatus)
+          ? { status: first.prevStatus, waitingFor: first.prevWaitingFor ?? "" }
+          : { status: "todo", waitingFor: "" },
+        actor,
+        { reason: "answer" }
+      );
+    }
     task = updateTask(row.taskId, { status: "archived" }, actor) ?? task;
   }
 
@@ -308,4 +328,24 @@ export function answerViaComment(taskId: string, text: string, actor: Actor): Ap
     .get();
   if (!oldest) return null;
   return answerQuestion(oldest.id, text, actor).question;
+}
+
+/** コメント欄での回答。回答後のタスクも返す(「Archive する」で片付いたかを画面が知るため) */
+export function answerViaCommentWithTask(
+  taskId: string,
+  text: string,
+  actor: Actor
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } | null {
+  if (actor !== "human") return null;
+  const db = getDb();
+  const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+  if (!task || task.status !== "waiting") return null;
+  const oldest = db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+    .orderBy(asc(questions.createdAt), asc(questions.id))
+    .get();
+  if (!oldest) return null;
+  return answerQuestion(oldest.id, text, actor);
 }

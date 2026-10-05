@@ -2590,6 +2590,34 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
   return out;
 }
 
+/**
+ * 指定の時刻より後に人間が書いた指示(種類なし)のうち、その後にAIが返していない物(古い順)。
+ * 差し戻しの欄に添える(作業中に書かれて返事の無い指示が、差し戻しの時に届かなかった)
+ */
+export function unrepliedInstructions(id: string, since: string | null): string[] {
+  if (!since) return [];
+  const rows = getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), gt(activityLog.createdAt, since)))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(50)
+    .all();
+  const out: string[] = [];
+  for (const c of rows) {
+    let d: { text?: string; kind?: string } = {};
+    try {
+      d = JSON.parse(c.detail ?? "{}");
+    } catch {
+      continue;
+    }
+    if (c.actor === SYSTEM_ACTOR || d.kind === "note" || d.kind === "report" || d.kind === "withdraw") continue;
+    if (c.actor.startsWith("ai:")) break; // AIが返した。それより前は読んだ物とする
+    if (c.actor === "human" && !d.kind) out.unshift(String(d.text ?? ""));
+  }
+  return out;
+}
+
 /** 作業に効く欄のうち、指定の時刻より後に人間が書き換えた物(欄の名前) */
 const WORK_FIELDS = ["title", "acceptance", "description", "dueDate", "links"] as const;
 export function humanChangesSince(id: string, since: string | null): string[] {
