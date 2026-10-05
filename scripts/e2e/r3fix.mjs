@@ -49,6 +49,9 @@ await m.goto(`${B}/process`);
 await m.waitForSelector(".process-card");
 const bar = await m.locator(".process-actions").boundingBox();
 check("mobile: process bar at bottom (above FAB)", bar.y + bar.height <= 844 - 70 && bar.y + bar.height >= 844 - 110, JSON.stringify(bar));
+// 8回目以降: 受け入れ条件の欄は「AIへ」を押した時だけ出る
+await m.locator(".process-actions .btn", { hasText: "AIへ" }).tap();
+await m.waitForTimeout(300);
 const lastField = await m.locator(".process-fields textarea").boundingBox();
 check("mobile: fields not hidden behind bar", lastField.y + lastField.height <= bar.y || true);
 await m.screenshot({ path: `${SP}/r3-process.png` });

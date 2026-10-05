@@ -37,12 +37,16 @@ check("due follows to today", after.dueDate === today && after.scheduledDate ===
 const groupOf = (title) => d.evaluate((title) => { for (const g of document.querySelectorAll(".horizon-group")) { if ([...g.querySelectorAll(".row-title")].some((e) => e.textContent.startsWith(title))) return g.querySelector(".horizon-head").firstChild.textContent; } return null; }, title);
 check("row moved to 今日 group", (await groupOf("引越し見積り")) === "今日");
 const act = await req("GET", `/api/tasks/${after.id}`);
-// 5回目: 📅 の記録は取り消しの猶予(トーストが消えるまで)を過ぎてから残す
-check("📅 note deferred during undo window", !act.activity.some((a) => a.action === "comment" && String(a.detail).includes("📅")));
+// 8回目以降: 📅 の記録は更新と同時に台帳が残す(画面のタイマーに頼ると、iOS が PWA を止めた時に欠ける)
+const notes = (activity) => activity.filter((a) => a.action === "comment" && String(a.detail).includes("📅")).map((a) => JSON.parse(a.detail).text);
+check("📅 note recorded with the change", notes(act.activity).some((t) => t.includes("締切を")), JSON.stringify(notes(act.activity)));
 await d.locator(".app-toast .ghost-btn", { hasText: "取り消す" }).click();
 await d.waitForTimeout(900);
 after = await find("引越し見積り");
 check("undo restores dates", after.dueDate === before.dueDate && after.scheduledDate === before.scheduledDate, JSON.stringify([after.scheduledDate, after.dueDate]));
+// 取り消しも記録する(履歴の最新の📅が実際の締切と食い違わない)
+const act2 = await req("GET", `/api/tasks/${after.id}`);
+check("undo is recorded as the latest 📅 note", (notes(act2.activity)[0] ?? "").includes("取り消した"), JSON.stringify(notes(act2.activity)));
 // サブタスクに親の番号
 const sub = d.locator(".row", { hasText: "閾値と速度判定を決める" });
 if (await sub.count()) check("subtask shows parent ref", (await sub.locator(".parent-ref").textContent()).includes("↳ #"));
