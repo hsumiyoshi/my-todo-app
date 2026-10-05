@@ -316,18 +316,7 @@ function answerInTransaction(
  * 回答にしたら質問を返す(判断待ちでない・質問が無い時は null。呼び出し側は普通のコメントとして書く)
  */
 export function answerViaComment(taskId: string, text: string, actor: Actor): ApiQuestion | null {
-  if (actor !== "human") return null;
-  const db = getDb();
-  const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
-  if (!task || task.status !== "waiting") return null;
-  const oldest = db
-    .select()
-    .from(questions)
-    .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
-    .orderBy(asc(questions.createdAt), asc(questions.id))
-    .get();
-  if (!oldest) return null;
-  return answerQuestion(oldest.id, text, actor).question;
+  return answerViaCommentWithTask(taskId, text, actor)?.question ?? null;
 }
 
 /** コメント欄での回答。回答後のタスクも返す(「Archive する」で片付いたかを画面が知るため) */
