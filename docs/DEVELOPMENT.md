@@ -14,18 +14,43 @@
 |---|---|---|
 | どこでも | `npm run typecheck` | 数秒 |
 | `lib/`(台帳の判定) | `npm test`(ユニットテスト) | 数秒 |
+| `lib/` の判定を足した・変えた | `npm run test:mutation`(変異テスト。下の「テストの検出力」) | 約3分 |
 | `app/globals.css` | `npm run check:css` | 数秒 |
 | 画面 | `scripts/ui-check/check.mjs`(番兵と画素比較。README の「見た目の確認」) | 約2分 |
 | 画面と API の往復 | `npm run test:e2e`(ビルド済みの `.next/standalone` が要る) | 約5分 |
 
-型・ユニットテスト・CSS の構造は、GitHub Actions(`.github/workflows/check.yml`)がプッシュのたびに確かめる。
+型・ユニットテスト・CSS の構造・本番ビルドは、GitHub Actions(`.github/workflows/check.yml`)がプッシュのたびに確かめる。
 画素比較と E2E は台帳・日付・ブラウザに依存するので、手元で実行する。
+E2E は `scripts/e2e/run.sh` の SETS に登録したテストだけを流す。登録し忘れたテストがあると失敗する。
+
+## テストの検出力
+
+テストが通っても、壊れを見逃していれば意味がない。
+7回目のレビューで、台帳の判定をわざと30か所壊したところ、12か所が素通りした(検出60%)。
+6回目のテストは「出るべき物が出る」だけを確かめ、「出てはいけない物が出ない」を確かめていなかったためである。
+
+`npm run test:mutation` は `scripts/mutation.mjs` の壊し方を1つずつ当て、`npm test` が失敗するかを数える。
+
+| 時点 | 検出 | 主な素通り |
+|---|---|---|
+| 6回目のテスト | 18/30(60%) | AIからの見え方・返信待ち・回答済み・移行 |
+| 7回目のテスト | 29/30(97%) | 戻した Todo の通知(外部への送信なのでユニットテストの対象外) |
+
+判定を足した時は、次の手順で検出力を保つ。
+
+1. `scripts/mutation.mjs` の MUTANTS に、足した判定の壊し方を1行足す
+2. `npm run test:mutation` を実行する
+3. 素通りした壊し方があれば、それを検出するテストを `tests/` に足す
+4. 検出が 29/30 を下回ったら、理由を DEVELOPMENT.md の表に書く
 
 ## 台帳を変える時の約束
 
 - 状態遷移の副作用は `lib/transitions.ts` の `planTransition` にだけ書く。`updateTask` に「AIなら」の if を足さない
 - AIから見えるかどうかは `lib/aiView.ts` の `sessionView` にだけ書く。MCP のツールごとに判定を複製しない
-- 直したバグには、まず失敗するユニットテストを書き、直してから通す(`tests/ledger.test.ts`)
+- 直したバグには、まず失敗するユニットテストを書き、直してから通す(`tests/ledger.test.ts`・`tests/visibility.test.ts`)
+- 見え方のテストは「出るべき物が出る」と「出てはいけない物が出ない」を対で書く
+- DB の移行を足したら、古い形の DB から開くテスト(`tests/migration.test.ts`)に行を足す
+- 起票と自動の戻しも、状態遷移は `planTransition` / `updateTask` を通す(DB を直接書き換えない)
 - 判定には本文の絵文字を使わない。記録の種類はコメントの `kind` で持つ
 
 ## コミットの分け方
