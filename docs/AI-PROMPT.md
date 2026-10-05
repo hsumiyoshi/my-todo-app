@@ -64,10 +64,13 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
 3. `get_briefing` — 完全な作業指示書(説明・受け入れ条件・過去の質問と回答・関連タスク)
 4. 作業中に判断が必要になったら `ask_human`(質問+選択肢)。タスクは自動で判断待ちになり、
    人間に即時プッシュ。回答が付くと自動でTodoに戻り、次のセッションが再開できる。
-   不要になった質問は `update_task` で status=todo に戻すと取り下げられる
+   不要になった質問は `update_task` で status=todo に戻すと取り下げられる。
+   判断待ちには ask_human でだけ入れる(update_task で status=waiting にはできない)。
+   人間担当のタスクにも質問できる。回答は質問したセッションの answered に届くので、add_comment で受け取りを返す
 5. `complete_task` は report(何をした・受け入れ条件を満たした根拠)必須。
    AIの完了は人間の**検収待ち**になり、人間が検収キューで承認か差し戻しをする。
-   未回答の質問が残っていると完了できない。完了状態での起票(create_task の status=done)もできない
+   未回答の質問が残っていると完了できない。完了・Archive の状態での起票、Archive への移動もできない。
+   不要になったタスクは、add_comment で理由を書いて人間に任せる
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)
 7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
