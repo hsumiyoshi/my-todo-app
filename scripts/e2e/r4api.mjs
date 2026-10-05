@@ -29,10 +29,12 @@ const call = async (name, args) => { const r = await mcp.callTool({ name, argume
 const openQ = async (id) => (await req("GET", "/api/questions")).json.questions.filter((q) => q.taskId === id).length;
 
 // 1. 未回答の質問があると AI は完了できない
-const q = (await req("POST", "/api/tasks", { title: "R4 質問付き", status: "doing", assigneeType: "ai", assigneeId: "r4" }, AI)).json.task;
+// 名指しは質問するセッション自身にする(13回目から、名指し以外のセッションは質問できない)
+const q = (await req("POST", "/api/tasks", { title: "R4 質問付き", status: "doing", assigneeType: "ai", assigneeId: AI }, AI)).json.task;
 await call("ask_human", { task_id: q.id, question: "AとBどちら?", options: ["A", "B"] });
 let c = await call("complete_task", { id: q.id, report: "やった" });
-check("done blocked with open question (MCP)", c.err && c.text.includes("未回答の質問"), c.text.slice(0, 80));
+// 判断待ちのAIは完了できない(9回目から「着手・完了は Todo・作業中から」の判定で止まる)
+check("done blocked with open question (MCP)", c.err && /未回答/.test(c.text), c.text.slice(0, 80));
 let r = await req("PATCH", `/api/tasks/${q.id}`, { status: "done", report: "やった" }, AI);
 check("done blocked with open question (REST)", r.status === 400, JSON.stringify(r.json));
 check("no fake report comment written", !(await req("GET", `/api/tasks/${q.id}`)).json.activity.some((a) => a.action === "comment" && String(a.detail).includes("完了報告")));

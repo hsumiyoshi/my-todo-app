@@ -1,12 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
+import { usePolling } from "./usePolling";
+import {
+  applyQueued,
+  enqueuePatch,
+  fetchWithTimeout,
+  getJson,
+  flushQueue,
+  hasQueued,
+  jaError,
+  openTask,
+  patchTask,
+  QUEUE_DROPPED_EVENT,
+  QUEUE_EVENT,
+  readQueue,
+  showToast,
+} from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
@@ -19,6 +36,7 @@ const ACTION_LABELS: Record<string, string> = {
   review: "検収",
   claim: "着手宣言",
   release: "自動の戻し",
+  unclaim: "占有を外した",
 };
 
 function describeActivity(item: ApiActivity): string {
@@ -126,19 +144,104 @@ export default function TaskDetail({
   const router = useRouter();
   // 一覧から渡されたデータで即描画し、履歴だけ後から取得する(モーダルの体感速度対策)
   const [task, setTask] = useState<ApiTask | null>(initial ?? null);
+  const taskRef = useRef(task);
+  taskRef.current = task;
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   const [children, setChildren] = useState<ApiTask[]>([]);
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [newLink, setNewLink] = useState("");
   const [notFound, setNotFound] = useState(false);
-  const [comment, setComment] = useState("");
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [comment, setCommentRaw] = useState("");
+  // コメントの下書きは端末に退避する(閉じる・別アプリからのコピーで PWA が再読込される、で消えないように)
+  const draftKey = `todo:draft:comment:${id}`;
+  const setComment = (text: string) => {
+    setCommentRaw(text);
+    try {
+      if (text) localStorage.setItem(draftKey, text);
+      else localStorage.removeItem(draftKey);
+    } catch {
+      // 保存できない環境では退避しない
+    }
+  };
+  useEffect(() => {
+    try {
+      setCommentRaw(localStorage.getItem(draftKey) ?? "");
+    } catch {
+      setCommentRaw("");
+    }
+  }, [draftKey]);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "queued">("idle");
+  const [answeredElsewhere, setAnsweredElsewhere] = useState(false);
+  // 詳細のチップで判断待ちを抜けた(自分で取り下げた)。質問カードが消えても「別の所で回答」とは言わない
+  const withdrawingRef = useRef(false);
+  // 一覧で操作して送信待ちに残っている変更(詳細の欄はサーバーの値なので、一覧と食い違って見えないように知らせる)
+  const [pendingMove, setPendingMove] = useState<string | null>(null);
+  useEffect(() => {
+    const update = () => {
+      // 取り消しの印が付いた物・自分の保存(保存状態の表示に任せる)・送っている最中の物は出さない
+      // (取り消した完了や、送信中の自分の保存まで「送信待ちの変更があります」と出ていた)
+      const moves = readQueue()
+        .filter(
+          (q) =>
+            q.id === id &&
+            typeof q.patch.status === "string" &&
+            !q.undo &&
+            !q.label?.endsWith("の編集") &&
+            !(q.sending && !q.maybeSent)
+        )
+        .map((q) => STATUS_LABELS[q.patch.status as string] ?? String(q.patch.status));
+      setPendingMove(moves.length ? moves[moves.length - 1] : null);
+    };
+    update();
+    window.addEventListener(QUEUE_EVENT, update);
+    return () => window.removeEventListener(QUEUE_EVENT, update);
+  }, [id]);
+  useEffect(() => {
+    if (!answeredElsewhere) return;
+    const timer = setTimeout(() => setAnsweredElsewhere(false), 10_000);
+    return () => clearTimeout(timer);
+  }, [answeredElsewhere]);
+  // 送信待ちが送れたら「送信待ち」の表示を消す(送った後も橙のまま残っていた)。
+  // 送れずに捨てられた時は「保存できませんでした」にする(列から消えただけで「保存済み」に見えていた)
+  const droppedRef = useRef(false);
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => {
+    const onDropped = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; error: string; label?: string; remote?: boolean }>).detail;
+      if (d?.id !== id) return;
+      // 詳細の保存状態は、詳細の編集の物だけで決める。一覧の移動・完了が捨てられた時は別に知らせる
+      // (何も編集していない詳細に「保存できませんでした」と出て、編集が消えたと誤解させた)。
+      // このタブで捨てた物は列のトーストが既に知らせている
+      // 詳細の編集だけをここで受け持つ(閉じた後なら、列の側が知らせる)。
+      // ラベルの無い操作も詳細の物ではない(何も編集していない詳細に「保存できませんでした」が出た)
+      if (d.label?.endsWith("の編集")) e.preventDefault();
+      if (!d.label?.endsWith("の編集")) {
+        if (d.remote) showToast({ id: "dropped", text: `別のタブで押した${d.label ?? "更新"}を送れませんでした: ${jaError(d.error)}`, tone: "error" });
+        return;
+      }
+      droppedRef.current = true;
+      setSaveError(d.error);
+      setSaveState("error");
+    };
+    window.addEventListener(QUEUE_DROPPED_EVENT, onDropped);
+    return () => window.removeEventListener(QUEUE_DROPPED_EVENT, onDropped);
+  }, [id]);
+  useEffect(() => {
+    if (saveState !== "queued") return;
+    droppedRef.current = false;
+    const onQueue = () => {
+      if (droppedRef.current) return;
+      if (!readQueue().some((q) => q.id === id)) setSaveState("saved");
+    };
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => window.removeEventListener(QUEUE_EVENT, onQueue);
+  }, [saveState, id]);
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
-    !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance))
+    !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
   );
   // ユーザーが編集を始めたらサーバー値でフォームを上書きしない
   const dirty = useRef(false);
@@ -152,9 +255,54 @@ export default function TaskDetail({
   const [commentLimit, setCommentLimit] = useState(30);
   const [historyLimit, setHistoryLimit] = useState(50);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
+  // 未回答の質問(コメント欄の回答先の見通しに使う)。台帳と同じ順で決める: 片付けの語 → 選択肢が1つの質問と一致 → 最も古い質問
+  const [openQs, setOpenQs] = useState<OpenQuestion[]>([]);
+  // コメント欄で答えた質問(質問カードをすぐ読み直す)
+  const [commentAnswered, setCommentAnswered] = useState<{ id: number; n: number } | null>(null);
+  // 台帳と同じ関数で決める(画面だけ別の判定にすると、予告と実際の回答先が食い違った)。空欄の時は出さない
+  const commentTarget = openQs.length >= 2 && comment.trim() ? pickAnswerTarget(openQs, comment) ?? null : null;
+  // 一緒に取り下げた質問の数も持つ(ページでは件数が出ず、モーダルと違っていた)
+  const [archivedHere, setArchivedHere] = useState<{ others: number } | null>(null);
+  // 「Archive する」と答えて片付いた時。モーダル・行展開は閉じて知らせる。
+  // ページは遷移するとトーストが消えるので、その場に知らせを残す
+  // 状態が Archive から外れたら帯の記録も消す(手で Archive し直すと、古い件数のまま再び出た)
+  useEffect(() => {
+    if (archivedHere && task && task.status !== "archived") setArchivedHere(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.status]);
+  const handleArchived = (others: number) => {
+    if (onClose) {
+      showToast({
+        text: `タスクを Archive しました(Archived の一覧で見られます)${others ? `。他の質問 ${others}件も取り下げました` : ""}`,
+      });
+      onClose();
+    } else {
+      setArchivedHere({ others });
+      // ページの上端の帯は、コメント欄から送ると画面の外になる。トーストでも知らせる
+      showToast({ text: `タスクを Archive しました${others ? `。他の質問 ${others}件も取り下げました` : ""}` });
+      void load(true);
+    }
+  };
   const load = useCallback(
     async (refreshForm: boolean) => {
-      const res = await fetch(`/api/tasks/${id}`);
+      let res: Response;
+      try {
+        res = await fetch(`/api/tasks/${id}`);
+      } catch {
+        // 圏外: 一覧の保存済みの結果に同じタスクがあれば先に描く。つながったら読み直す
+        setLoadFailed(true);
+        setTask((cur) => cur ?? cachedTask(id));
+        // 送信待ちの編集も重ねる(圏外で開き直すと、編集前の値に見えた)
+        if (!dirty.current && hasQueued(id)) {
+          const cached = taskRef.current ?? cachedTask(id);
+          if (cached) setForm(formFrom(withQueued(cached, id)));
+          setSaveState("queued");
+        }
+        return;
+      }
+      setLoadFailed(false);
       if (res.status === 401) {
         router.push("/login");
         return;
@@ -168,9 +316,10 @@ export default function TaskDetail({
       setTask(t);
       setActivity(data.activity);
       setChildren(data.children ?? []);
-      // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する
+      // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
+      // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
       if (refreshForm || !dirty.current) {
-        setForm(formFrom(t));
+        setForm(formFrom(withQueued(t, id)));
         touchedRef.current.clear();
       }
     },
@@ -182,6 +331,34 @@ export default function TaskDetail({
     load(!initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
+  // 圏外で読めなかった時は、つながった時・画面に戻った時に読み直す
+  useEffect(() => {
+    if (!loadFailed) return;
+    const retry = () => void load(!dirty.current);
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", retry);
+    return () => {
+      window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", retry);
+    };
+  }, [loadFailed, load]);
+  // 送信待ちが動いたらサブタスクの重ねを描き直し、送れたら読み直す(送れた後も次の取得まで未完了に見えた)
+  const [, setQueueTick] = useState(0);
+  useEffect(() => {
+    const onQueue = () => setQueueTick((v) => v + 1);
+    const onRefresh = () => void load(false);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    return () => {
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+    };
+  }, [load]);
+  // 保存済みの一覧から読めた時は、フォームにも入れる(何も無い欄で上書き保存しないように)
+  useEffect(() => {
+    if (task && !dirty.current && form === EMPTY_FORM) setForm(formFrom(task));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task]);
 
   // 自動保存: 編集が止まって0.7秒後に「触ったフィールドだけ」をPATCHする(保存ボタンなし)
   const buildPayload = (f: typeof form) => {
@@ -220,45 +397,58 @@ export default function TaskDetail({
    * 保存本体。失敗(オフライン等)しても編集を失わない:
    * エラー表示 + 5秒ごとの自動再試行 + localStorageへの退避
    */
+  // 保存の連番。後から別の保存を始めていたら、表示と「保存済みの版」はそちらに任せる
+  const saveSeqRef = useRef(0);
   const saveNow = async (payload: string): Promise<boolean> => {
-    try {
-      setSaveState("saving");
-      const res = await fetch(`/api/tasks/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-      });
-      if (res.ok) {
-        lastSavedRef.current = payload;
-        setSaveState("saved");
-        try {
-          localStorage.removeItem(`todo:pending:${id}`);
-        } catch {
-          // ストレージ不可でも保存自体は成功している
+    const mySeq = ++saveSeqRef.current;
+    setSaveState("saving");
+    setSaveError("");
+    // 一覧の操作と同じ送信待ちの列に積んで、積んだ順に1本で送る。
+    // 直接送ると、打ち切った古い版の再送が後の保存や一覧の操作を上書きした
+    // 圏外で少しずつ直した時は、まだ送っていない前の編集に重ねる(送信待ちが1件ずつ増えていた)
+    const res = await patchTask(id, JSON.parse(payload), {
+      quiet: true,
+      coalesce: true,
+      label: `#${taskRef.current?.seq ?? ""} の編集`,
+    });
+    const latest = mySeq === saveSeqRef.current;
+    if (res.ok) {
+      if (!latest) return true;
+      lastSavedRef.current = payload;
+      setSaveState("saved");
+      // 状態を変えた時は読み直す(判断待ちを抜けた後に、質問カードと案内が残らないように)
+      if ("status" in JSON.parse(payload)) {
+        void load(false);
+        if (withdrawingRef.current) {
+          withdrawingRef.current = false;
+          showToast({ text: "未回答の質問を取り下げました" });
         }
-        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        return true;
       }
-      // バリデーションエラー等: 再試行しても直らないので表示だけ
-      setSaveState("error");
-      return false;
-    } catch {
-      // ネットワーク断: 退避して再試行を予約
-      setSaveState("error");
       try {
-        localStorage.setItem(`todo:pending:${id}`, payload);
+        localStorage.removeItem(`todo:pending:${id}`);
       } catch {
-        // 退避できない環境では再試行のみ
+        // ストレージ不可でも保存自体は成功している
       }
-      if (retryTimer.current) clearTimeout(retryTimer.current);
-      retryTimer.current = setTimeout(() => {
-        const latest = buildPayload(formRef.current);
-        if (latest !== lastSavedRef.current && formRef.current.title.trim()) {
-          void saveNow(latest);
-        }
-      }, 5000);
+      return true;
+    }
+    if (res.queued) {
+      // 列に残っているので、つながれば送る
+      if (withdrawingRef.current && "status" in JSON.parse(payload)) {
+        withdrawingRef.current = false;
+        showToast({ text: "質問の取り下げは送信待ちです。つながったら送ります" });
+      }
+      if (latest) {
+        lastSavedRef.current = payload;
+        setSaveState("queued");
+      }
       return false;
     }
+    // バリデーションエラー等: 再試行しても直らないので表示だけ
+    if (latest) {
+      setSaveError(jaError(res.error ?? ""));
+      setSaveState("error");
+    }
+    return false;
   };
 
   useEffect(() => {
@@ -273,29 +463,18 @@ export default function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, id]);
 
-  // 前回オフラインで退避した未保存分があれば復旧を試みる
+  // 前の版がオフラインで退避した未保存分(todo:pending)は、送信の列に移す。
+  // 直接送ると列を追い越し、古い編集が後の操作を上書きするおそれがあった
   useEffect(() => {
     try {
       const pending = localStorage.getItem(`todo:pending:${id}`);
       if (pending) {
-        fetch(`/api/tasks/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: pending,
-        })
-          .then((res) => {
-            if (res.ok) {
-              localStorage.removeItem(`todo:pending:${id}`);
-              window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-              load(true);
-            }
-          })
-          .catch(() => {
-            // まだオフラインなら次回に持ち越す
-          });
+        enqueuePatch(id, JSON.parse(pending), `#${taskRef.current?.seq ?? ""} の編集`);
+        localStorage.removeItem(`todo:pending:${id}`);
+        void flushQueue();
       }
     } catch {
-      // ストレージ不可
+      // ストレージ不可・壊れた退避は捨てる
     }
     return () => {
       if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -313,93 +492,318 @@ export default function TaskDetail({
       if (touchedRef.current.has("title") && !f.title.trim()) return;
       const payload = buildPayload(f);
       if (payload === lastSavedRef.current || payload === "{}") return;
-      // keepalive付きでページ遷移中でも送り切る
-      fetch(`/api/tasks/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-        keepalive: true,
-      })
-        .then((res) => {
-          if (res.ok) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        })
-        .catch(() => {
-          // オフライン等で送れなかった編集はlocalStorageへ退避し、次に開いたとき復旧する
-          try {
-            localStorage.setItem(`todo:pending:${id}`, payload);
-          } catch {
-            // 退避先もない場合のみ諦める
-          }
-        });
+      // 同じ中身の保存が列に残っていれば(送信中の自動保存など)積まない。同じ更新が2回届き、
+      // 間にAIが同じ欄を変えると古い値で上書きした
+      // 比べるのはこのタスクの列の最後の編集だけ(送信中の古い値と同じに戻した最後の編集を、積まずに失っていた)
+      const key = JSON.stringify(JSON.parse(payload));
+      const lastMine = readQueue().filter((q) => q.id === id).at(-1);
+      if (lastMine && JSON.stringify(lastMine.patch) === key) return;
+      // 送信待ちの列に積んでから送る。応答を待つ間に PWA が止められても、端末に残って次に送れる
+      // (以前は応答を待ってから積んでいたので、返らないまま落ちると編集が消えた)
+      enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
+      void flushQueue();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const remove = async () => {
     if (!confirm("このタスクを削除しますか?")) return;
-    await fetch(`/api/tasks/${id}`, { method: "DELETE" });
+    try {
+      const res = await fetchWithTimeout(`/api/tasks/${id}`, { method: "DELETE" });
+      // 404 は既に削除済み(先の打ち切りで届いていた・別の端末やAIが消した)。どちらでも画面は閉じる
+      if (!res.ok && res.status !== 404) {
+        showToast({ text: `削除できませんでした: ${jaError((await res.json().catch(() => null))?.error ?? String(res.status))}`, tone: "error" });
+        return;
+      }
+    } catch (err) {
+      // 削除は送信待ちに積まない(取り消せないため)。応答が無いだけなら、届いたかを確かめる
+      const timedOut = err instanceof DOMException && err.name === "AbortError";
+      const gone = timedOut
+        ? await fetchWithTimeout(`/api/tasks/${id}`).then((r) => r.status === 404).catch(() => false)
+        : false;
+      if (!gone) {
+        showToast({
+          text: timedOut
+            ? "応答がありません。削除されたか確かめられませんでした。もう一度押すと確かめます"
+            : "つながらないため削除できませんでした。電波の良い所でもう一度押してください",
+          tone: "error",
+        });
+        return;
+      }
+    }
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     if (onClose) onClose();
     else router.push("/inbox");
   };
 
-  const addSubtask = async () => {
-    const title = subtaskTitle.trim();
+  // 打ち切った追加を押し直した時に二重に作らないよう、同じ題名の間は同じ識別子(clientId)で送る
+  // 打ち切りの記録は端末に残す(詳細を閉じて開き直すと記録が消え、照合せずに二重に作っていた)
+  const subtaskKey = useMemo(() => persistedRef<{ title: string; clientId: string }>(`todo:timedout-subtask:${id}`), [id]);
+  const subtaskTimedOut = useMemo(() => persistedRef<boolean>(`todo:timedout-subtask-flag:${id}`), [id]);
+  // 開き直した時に打ち切ったサブタスクの追加があれば、子の一覧と照合する。届いていれば記録を消し、
+  // 届いていなければ題名を入力欄に戻して押し直しを促す(題名が消えて知らせも無かった)
+  const [subtaskNotice, setSubtaskNotice] = useState("");
+  // 照合は開いた時に1回だけ。題名を欄に戻すのも1回だけ(空にしても読み直しのたびに埋め直していた)
+  const subtaskChecked = useRef(false);
+  const hasTask = !!task;
+  useEffect(() => {
+    const rec = subtaskKey.current;
+    if (!rec || !subtaskTimedOut.current || !hasTask || subtaskChecked.current) return;
+    subtaskChecked.current = true;
+    // 題名でなく識別子で照合する(届いた後に子の題名を直すと、届いていないと見なしていた)
+    void getJson(`/api/tasks?clientId=${encodeURIComponent(rec.clientId)}`).then((found) => {
+        if (found && (found.tasks ?? []).length > 0) {
+          subtaskKey.current = null;
+          subtaskTimedOut.current = false;
+          setSubtaskNotice("");
+          return;
+        }
+        setSubtaskTitle((cur) => cur || rec.title);
+        setSubtaskNotice(
+          found
+            ? `前回の「${rec.title}」の追加は応答がありませんでした`
+            : `前回の「${rec.title}」の追加が届いたか確かめられませんでした`
+        );
+      });
+  }, [subtaskKey, subtaskTimedOut, hasTask]);
+  // 「やめる」の前に届いたかを識別子で確かめる(届いた子が黙って残り、「二重には作りません」の知らせと食い違った)
+  const dropSubtaskRecord = async () => {
+    const rec = subtaskKey.current;
+    subtaskKey.current = null;
+    subtaskTimedOut.current = false;
+    setSubtaskNotice("");
+    if (!rec) return;
+    // 欄を書き直していれば残す
+    setSubtaskTitle((cur) => (cur.trim() === rec.title ? "" : cur));
+    const found = await getJson(`/api/tasks?clientId=${encodeURIComponent(rec.clientId)}`);
+    if (found?.tasks?.length) {
+      showToast({ id: "subtask", text: `「${rec.title}」は追加されていました。要らなければサブタスクの一覧から削除してください` });
+      load(false);
+    } else {
+      showToast({ id: "subtask", text: found ? `「${rec.title}」の追加をやめました` : `「${rec.title}」が届いたか確かめられませんでした。開き直すと一覧で確かめられます` });
+    }
+  };
+  // override: 帯の「もう一度追加」は、帯に出した元の題名で送る(欄を書き換えて押すと、元の題名を黙って捨てた)
+  const addSubtask = async (override?: string) => {
+    const title = (override ?? subtaskTitle).trim();
     if (!title) return;
+    const prev = subtaskKey.current;
+    if (prev && subtaskTimedOut.current && prev.title !== title) {
+      // 打ち切った追加の後に題名を直した: 先に前の題名が届いたかを確かめる(直して押すと二重に作られた)
+      const latest = await getJson(`/api/tasks?clientId=${encodeURIComponent(prev.clientId)}`);
+      // 確かめられなければ送らない(届いていたら二重に作る)
+      if (!latest) {
+        setSubtaskNotice("前回の追加が届いたか確かめられませんでした。電波の良い所でもう一度押してください");
+        return;
+      }
+      if ((latest.tasks ?? []).length > 0) {
+        subtaskKey.current = null;
+        subtaskTimedOut.current = false;
+        setSubtaskNotice(`先ほどの「${prev.title}」は届いていました。直した題名も追加するなら「追加する」を押してください`);
+        // 打ち切りのトーストを置き換える(「応答がありません」と食い違ったまま残っていた)
+        showToast({ id: "subtask", text: `先ほどの「${prev.title}」は届いていました` });
+        load(false);
+        return;
+      }
+    }
+    if (subtaskKey.current?.title !== title) {
+      subtaskKey.current = { title, clientId: `sub-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` };
+    }
     // サブタスクは親と同じステータスで作る(親がDone/Archivedならtodo)。
     // 親Inboxの子が突然Todoビューに現れる違和感を防ぐ
+    // 判断待ちは質問でしか入れないので、判断待ちの親の子は Todo で作る。
+    // 他者待ちの親の子も Todo(相手を待つのは親の仕事。継ぐと相手なしの他者待ちができていた)
     const childStatus =
-      task && !["done", "archived"].includes(task.status) ? task.status : "todo";
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, parentId: id, status: childStatus }),
-    });
-    if (res.ok) {
-      setSubtaskTitle("");
-      load(false);
-      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      task && !["done", "archived", "waiting", "waiting_ext"].includes(task.status) ? task.status : "todo";
+    try {
+      const res = await fetchWithTimeout("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, parentId: id, status: childStatus, clientId: subtaskKey.current.clientId }),
+      });
+      if (res.ok) {
+        // 打ち切りの知らせが残っていたら、追加できたことに置き換える
+        if (subtaskTimedOut.current) showToast({ id: "subtask", text: "サブタスクを追加しました" });
+        subtaskTimedOut.current = false;
+        subtaskKey.current = null;
+        setSubtaskNotice("");
+        // 欄を別の文に書き換えていれば残す(帯の元の題名で送った時)
+        setSubtaskTitle((cur) => (cur.trim() === title ? "" : cur));
+        load(false);
+        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      } else {
+        // 黙って失敗しない(入力は残す)
+        showToast({ text: `サブタスクを追加できませんでした: ${(await res.json().catch(() => null))?.error ?? res.status}`, tone: "error" });
+      }
+    } catch (err) {
+      // 打ち切りの時だけ印を立てる。圏外の失敗では消さない(前の打ち切りの照合を飛ばし、題名を直すと二重に作った)
+      if (err instanceof DOMException && err.name === "AbortError") subtaskTimedOut.current = true;
+      // 打ち切った直後から「もう一度追加/やめる」を出す(開き直すまで、押し直す手段が改行しか無かった)
+      if (subtaskTimedOut.current) setSubtaskNotice(`「${title}」の追加は応答がありませんでした`);
+      showToast({
+        id: "subtask",
+        text:
+          err instanceof DOMException && err.name === "AbortError"
+            ? "応答がありません。届いているかもしれません。もう一度押しても二重には作りません"
+            : "オフラインのためサブタスクを追加できませんでした(入力は残してあります)",
+        // 打ち切りは失敗と決まっていないので、置き換えの「追加しました」と同じ段に出す(上と下で入れ替わっていた)
+        tone: err instanceof DOMException && err.name === "AbortError" ? undefined : "error",
+      });
     }
   };
 
   const toggleChild = async (child: ApiTask) => {
-    await fetch(`/api/tasks/${child.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: child.status === "done" ? "todo" : "done" }),
-    });
-    load(false);
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    // 一覧の操作と同じ列で送る(圏外でも消えず、順番も守る)
+    const res = await patchTask(
+      child.id,
+      { status: child.status === "done" ? "todo" : "done" },
+      { label: `サブタスク「${child.title}」の${child.status === "done" ? "完了の取り消し" : "完了"}` }
+    );
+    if (res.ok) load(false);
+    // 完了は送信待ちでも黙っていた(圏外で押しても手応えが無く、二度押しで同じ完了が積まれた)
+    else if (res.queued) showToast({ id: "queued", text: "サブタスクの更新は送信待ちです。つながったら送ります" });
   };
 
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState("");
+  // 打ち切った(届いたか分からない)コメントの本文
+  // after は送る前に見えていた最新の記録の時刻(台帳の時計)。それより後の同じ本文だけを「届いた」と見なす
+  const commentTimedOut = useMemo(() => persistedRef<{ text: string; after: string }>(`todo:timedout-comment:${id}`), [id]);
+  // 開き直した時に打ち切りの記録があれば、読み込んだ履歴と照合する。届いていれば下書きを消して知らせ、
+  // 届いていなければ押し直しを促す(履歴に見えているのに「応答がありませんでした」と残っていた)
+  useEffect(() => {
+    const rec = commentTimedOut.current;
+    if (!rec) return;
+    if (!activity) {
+      setPostError("前回の送信は応答がありませんでした。もう一度押すと、届いたかを確かめてから送ります");
+      return;
+    }
+    const arrived = activity.some((a) => {
+      if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= rec.after) return false;
+      try {
+        const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
+        return body === rec.text || body.startsWith(`💬 回答: ${rec.text}`);
+      } catch {
+        return false;
+      }
+    });
+    if (arrived) {
+      commentTimedOut.current = null;
+      setPostError("");
+      let draft = "";
+      try {
+        draft = localStorage.getItem(draftKey) ?? "";
+      } catch {
+        // 読めなければ下書きは残す
+      }
+      if (draft.trim() === rec.text) setComment("");
+      showToast({ text: "先ほどのコメントは届いていました" });
+    } else {
+      setPostError("前回の送信は応答がありませんでした。もう一度押すと、届いたかを確かめてから送ります");
+    }
+  }, [commentTimedOut, activity]);
   const postComment = async () => {
     const text = comment.trim();
     if (!text || posting) return;
     setPosting(true);
     setPostError("");
+    // 送る前に見えていた最新の記録の時刻(打ち切った時に、これより後に届いたかを確かめる)
+    const sentAfter = commentTimedOut.current ? commentTimedOut.current.after : activity?.[0]?.createdAt ?? null;
     try {
-      const res = await fetch(`/api/tasks/${id}/comments`, {
+      // 前の送信が打ち切られていたら、届いていないかを先に確かめる(押し直しで同じコメントが2件付いた)
+      // 照合は打ち切った時の本文で行う(1文字直して押し直すと、2件付いていた)
+      // 送る前の履歴を取れていなかった時は照合できない(古い同じ本文を「届いた」と取り違えた)
+      const pendingCheck = commentTimedOut.current;
+      if (pendingCheck) {
+        const recent = await getJson(`/api/tasks/${id}`);
+        // 確かめられなければ送らない(届いていたら2件付く)
+        if (!recent) {
+          setPostError("前回の送信が届いたか確かめられませんでした。電波の良い所でもう一度押してください");
+          return;
+        }
+        // 同じ本文の古いコメント(別の日の「OK」など)を、届いた物と取り違えない
+        const arrived = (recent?.activity ?? []).some((a: { action: string; actor: string; detail: string | null; createdAt: string }) => {
+          if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= pendingCheck.after) return false;
+          try {
+            const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
+            // 判断待ちへのコメントは回答として「💬 回答: 本文」で残る
+            return body === pendingCheck.text || body.startsWith(`💬 回答: ${pendingCheck.text}`);
+          } catch {
+            return false;
+          }
+        });
+        // 前の文を直した物(書き出しが同じ)なら止めて決めてもらう。まったく別の文なら止めずに送る
+        // (記録が残ったまま別のコメントを書くと、2回押さないと送れなかった)
+        const head = (t: string) => t.slice(0, Math.min(8, t.length));
+        const edited = text.startsWith(head(pendingCheck.text)) || pendingCheck.text.startsWith(head(text));
+        if (arrived && pendingCheck.text !== text) {
+          commentTimedOut.current = null;
+          if (edited) {
+            showToast({ text: "先ほどの文は届いていました。直した文も送るなら、もう一度押してください" });
+            load(false);
+            return;
+          }
+          // まったく別の文は、そのまま送る(届いていた前の文と取り違えて、書いた文を送らずに消していた)
+          showToast({ text: "先ほどの文も届いていました" });
+        }
+        if (arrived && pendingCheck.text === text) {
+          commentTimedOut.current = null;
+          setComment("");
+          showToast({ text: "先ほどのコメントが届いていました" });
+          load(false);
+          return;
+        }
+      }
+      const res = await fetchWithTimeout(`/api/tasks/${id}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
       });
       if (res.ok) {
+        commentTimedOut.current = null;
         setComment("");
+        // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
+        const posted = await res.json().catch(() => null);
+        if ((posted?.answeredQuestion || posted?.archivedByComment) && posted?.task?.status === "archived") {
+          // コメント欄で「Archive する」と答えて片付いた: 質問カードで答えた時と同じく知らせて閉じる
+          handleArchived(posted.withdrawnOthers ?? 0);
+          return;
+        }
+        if (posted?.answeredQuestion) {
+          setCommentAnswered((c) => ({ id: Number(posted.answeredQuestion), n: (c?.n ?? 0) + 1 }));
+          // どの質問への回答になったかと、残りの質問の数を出す(重ねた質問で、別の質問の回答になっても分からなかった)
+          const q = String(posted.questionText ?? "");
+          const head = q ? `「${q.length > 20 ? `${q.slice(0, 20)}…` : q}」への` : "質問への";
+          const rest = Number(posted.remainingQuestions ?? 0);
+          showToast({ text: `${head}回答として送りました${rest ? `(残りの質問 ${rest}件)` : ""}` });
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        } else if (task?.status === "waiting") {
+          // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った
+          showToast({ text: "質問は既に別の所で回答済みでした。書いた文はコメントとして残しました" });
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        }
         load(false);
       } else {
         setPostError("コメントを送信できませんでした(本文は保持しています)");
       }
-    } catch {
-      setPostError("オフラインのため送信できませんでした(本文は保持しています)");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        if (sentAfter !== null) {
+          commentTimedOut.current = { text, after: sentAfter };
+          setPostError("応答がありません。届いているかもしれません。もう一度押すと、届いたかを確かめてから送ります");
+        } else {
+          setPostError("応答がありません。届いたかを確かめられないため、履歴を読み込んでから送り直してください");
+        }
+      } else {
+        setPostError("オフラインのため送信できませんでした(本文は保持しています)");
+      }
     } finally {
       setPosting(false);
     }
   };
 
   if (notFound) return <div className="empty">タスクが見つかりません</div>;
-  if (!task) return <div className="empty">読み込み中…</div>;
+  if (!task) return <div className="empty">{loadFailed ? "オフラインのため未取得です。接続すると読み込みます" : "読み込み中…"}</div>;
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     dirty.current = true;
@@ -428,11 +832,16 @@ export default function TaskDetail({
           </>
         )}
         {saveState !== "idle" && (
-          <span className={`save-state ${saveState}`}>
+          <span
+            className={`save-state ${saveState}`}
+            title={saveState === "queued" ? "つながったら自動で送ります" : saveState === "error" && saveError ? saveError : undefined}
+          >
             {saveState === "saving"
               ? "保存中…"
               : saveState === "error"
-                ? "⚠ 保存できていません(自動で再試行します)"
+                ? `⚠ 保存できませんでした${saveError ? `: ${saveError}` : ""}`
+                : saveState === "queued"
+                  ? "送信待ち"
                 : "✓ 保存済み"}
           </span>
         )}
@@ -441,16 +850,54 @@ export default function TaskDetail({
         task.claimedAt &&
         Date.now() - new Date(task.claimedAt).getTime() < 24 * 3600_000 &&
         !["done", "archived"].includes(task.status) && (
-          <div className="claim-banner">
-            ⚙ {task.claimedBy.replace(/^ai:/, "")} が作業占有中(24時間で自動失効)。
-            編集はセッションの作業と衝突する可能性があります
+          <div className="claim-banner" title={task.claimedBy}>
+            ⚙ {actorInfo(task.claimedBy).label} が作業中(24時間で自動解除)。編集は作業と衝突することがあります
           </div>
         )}
       {task.status === "done" && task.completedBy?.startsWith("ai:") && (
         <div className={`review-state ${task.reviewedAt ? "ok" : "pending"}`}>
-          {task.reviewedAt
-            ? `✔ 検収済み(${relativeTime(task.reviewedAt)})`
-            : "🔍 検収待ち — AIの完了はまだ承認されていません"}
+          {task.reviewedAt ? (
+            `✔ 検収済み(${relativeTime(task.reviewedAt)})`
+          ) : (
+            <>
+              🔍 検収待ち — AIの完了はまだ承認されていません。
+              {/* 承認・差し戻しの場は検収画面に1つだけ。詳細からはそこへ送る */}
+              <button className="link-btn" onClick={() => router.push("/review")}>
+                検収へ
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {pendingMove && (
+        <div className="question-notice" role="status">
+          送信待ちの変更があります: {pendingMove} へ(つながったら送ります)
+        </div>
+      )}
+      {/* 判断待ちは、その場で質問に答えられるようにする(ベルを探しに行かせない) */}
+      {task.status === "waiting" && form.status === "waiting" && (
+        <QuestionCards
+          taskId={task.id}
+          onList={setOpenQs}
+          answeredViaComment={commentAnswered}
+          onAnswered={() => load(true)}
+          onAnsweredElsewhere={() => {
+            if (!withdrawingRef.current) setAnsweredElsewhere(true);
+          }}
+          onArchived={handleArchived}
+        />
+      )}
+      {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
+      {archivedHere && task.status === "archived" && (
+        <div className="question-notice" role="status">
+          タスクを Archive しました。Archived の一覧で見られます
+          {archivedHere.others ? `。他の質問 ${archivedHere.others}件も取り下げました` : ""}
+        </div>
+      )}
+      {/* 別の所(ベル・他の端末)で回答された時は、質問カードが消えた跡地に知らせる */}
+      {answeredElsewhere && task.status !== "waiting" && (
+        <div className="question-notice" role="status">
+          この質問は別の所で回答されました
         </div>
       )}
       <input
@@ -486,10 +933,30 @@ export default function TaskDetail({
         </div>
       )}
       <div className="meta-row">
+        {/* 他者待ちは誰(何)を待っているかを常に見せる(畳んだ欄の中だと催促したい時に分からない) */}
+        {task.status === "waiting_ext" && task.waitingFor && (
+          <span className="meta-chip waiting-chip" title="待ち相手">
+            待ち: {task.waitingFor}
+          </span>
+        )}
         <StatusPicker
           status={form.status}
           withLabel
+          // 判断待ちを抜けると未回答の質問は取り下げられ、戻せない(一覧の移動と同じく、押す前に伝える)。
+          // 他者待ちの相手を書かせる前に聞く
+          confirmLeave={() => {
+            if (task.status !== "waiting") return true;
+            if (!confirm("未回答の質問を取り下げます(戻せません)。よろしいですか?")) return false;
+            withdrawingRef.current = true;
+            return true;
+          }}
           onChange={(next) => setField("status", next)}
+          // 他者待ちは、一覧・長押しシートと同じく誰(何)を待つかを聞く
+          onWaitFor={(who) => {
+            setField("waitingFor", who);
+            setField("status", "waiting_ext");
+            setMoreOpen(true);
+          }}
         />
         {/* やる日(予定日)を先に置き、今日/明日/+1w もやる日を動かす。締切は外部との約束専用 */}
         <label className="meta-chip" title="予定日(やる日)">
@@ -537,11 +1004,31 @@ export default function TaskDetail({
           </select>
         </label>
       </div>
+      {/* AIへ渡す時の完了の定義は、折りたたまずに常に見せる(AIへの発注と検収の材料なので) */}
+      {(form.assigneeType === "ai" || form.acceptance.trim()) && (
+        <div className="form-grid ai-fields">
+          <label>受け入れ条件</label>
+          <AutoTextarea
+            value={form.acceptance}
+            onChange={set("acceptance")}
+            placeholder="AI がこのタスクを完了と判断できる条件"
+            minHeight={56}
+          />
+          {form.assigneeType === "ai" && (
+            <>
+              <label>担当AI</label>
+              <input
+                value={form.assigneeId}
+                onChange={set("assigneeId")}
+                placeholder="例: claude-code:haruki(空=どのAIでも)"
+              />
+            </>
+          )}
+        </div>
+      )}
       <details className="more-fields" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
-        <summary>詳細(プロジェクト・タグ・見積り)</summary>
+        <summary>その他(タグ・見積り・繰り返し)</summary>
         <div className="form-grid">
-          <label>プロジェクト</label>
-          <input value={form.project} onChange={set("project")} />
           <label>タグ(カンマ区切り)</label>
           <input value={form.tags} onChange={set("tags")} placeholder="dev, home" />
           <label>見積り(分)</label>
@@ -556,30 +1043,14 @@ export default function TaskDetail({
             <option value="month">毎月</option>
             {form.recur && !RECUR_LABELS[form.recur] && <option value={form.recur}>{form.recur}</option>}
           </select>
-          {form.assigneeType === "ai" && (
-            <>
-              <label>担当AI</label>
-              <input
-                value={form.assigneeId}
-                onChange={set("assigneeId")}
-                placeholder="例: claude-code:haruki(空=どのAIでも)"
-              />
-              <label>受け入れ条件</label>
-              <AutoTextarea
-                value={form.acceptance}
-                onChange={set("acceptance")}
-                placeholder="AI がこのタスクを完了と判断できる条件"
-                minHeight={56}
-              />
-            </>
-          )}
-          {(form.status === "waiting" || form.status === "waiting_ext") && (
+          {/* 判断待ちの「質問: …」は質問から決まるので編集させない(上の質問カードで答える) */}
+          {form.status === "waiting_ext" && (
             <>
               <label>何を待っているか</label>
               <input
                 value={form.waitingFor}
                 onChange={set("waitingFor")}
-                placeholder={form.status === "waiting_ext" ? "誰の・何待ちか" : ""}
+                placeholder="誰の・何待ちか"
               />
             </>
           )}
@@ -614,7 +1085,7 @@ export default function TaskDetail({
           onChange={(e) => setNewLink(e.target.value)}
           placeholder="+ パス/URLを追加(Enter)"
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               const v = newLink.trim();
               if (v) {
                 setField("links", [...linkLines, v].join("\n"));
@@ -626,7 +1097,7 @@ export default function TaskDetail({
       </div>
       <div className="subtasks">
         <div className="section-heading">サブタスク({children.length})</div>
-        {children.map((child) => (
+        {applyQueued(children).map((child) => (
           <div key={child.id} className={`subtask-row ${child.status === "done" ? "done" : ""}`}>
             <button
               className={`check ${child.status === "done" ? "checked" : ""}`}
@@ -641,7 +1112,8 @@ export default function TaskDetail({
             <button
               className="subtask-title subtask-open"
               title="サブタスクを開く"
-              onClick={() => router.push(`/tasks/${child.id}`)}
+              // 別ページに飛ぶと、戻った時に親のモーダルが消える。モーダルを入れ替えて開く
+              onClick={() => openTask(child.id, child)}
             >
               {child.title}
             </button>
@@ -653,9 +1125,32 @@ export default function TaskDetail({
             onChange={(e) => setSubtaskTitle(e.target.value)}
             placeholder="+ サブタスクを追加(Enter)"
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) addSubtask();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) addSubtask();
             }}
           />
+          {subtaskNotice && (
+            <div className="question-notice" role="status">
+              {subtaskNotice}{" "}
+              {/* Enter でしか押し直せず、やめる手段も無かった */}
+              {subtaskKey.current ? (
+                <>
+                  <button className="btn" onClick={() => void addSubtask(subtaskKey.current?.title)}>
+                    もう一度追加
+                  </button>{" "}
+                  <button className="btn ghost" onClick={() => void dropSubtaskRecord()}>
+                    やめる
+                  </button>
+                </>
+              ) : (
+                // 前の追加が届いていた時は、欄の直した題名を追加するボタンを置く(押す先が無かった)
+                subtaskTitle.trim() && (
+                  <button className="btn" onClick={() => void addSubtask()}>
+                    追加する
+                  </button>
+                )
+              )}
+            </div>
+          )}
         </div>
       </div>
       <div className="activity">
@@ -679,6 +1174,24 @@ export default function TaskDetail({
             }}
           />
           {postError && <div className="question-notice">{postError}</div>}
+          {/* 検収済みの完了へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
+          {task?.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
+            <div className="comment-answer-note" role="note">
+              承認済みのため、このコメントはAIには届きません。続きは新しい委任で頼んでください
+            </div>
+          )}
+          {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
+          {task?.status === "waiting" && form.status === "waiting" && (
+            <div className="comment-answer-note" role="note">
+              判断待ちの間のコメントは、未回答の質問への回答として送ります(取り消せません)
+              {/* 質問が2件以上なら、送る前に回答先を出す(送った後のトーストで初めて分かった) */}
+              {commentTarget && (
+                <>
+                  。この文は「{commentTarget.text.length > 20 ? `${commentTarget.text.slice(0, 20)}…` : commentTarget.text}」への回答になります
+                </>
+              )}
+            </div>
+          )}
           <div className="comment-actions">
             <span className="comment-hint">Ctrl+Enterで送信</span>
             <button className="btn" onClick={postComment} disabled={posting || !comment.trim()}>
@@ -687,7 +1200,7 @@ export default function TaskDetail({
           </div>
         </div>
         {activity === null ? (
-          <div className="activity-item">読み込み中…</div>
+          <div className="activity-item">{loadFailed ? "オフラインのため未取得です(接続すると読み込みます)" : "読み込み中…"}</div>
         ) : (
           <div className="comments">
             {activity
@@ -749,4 +1262,238 @@ export default function TaskDetail({
       </div>
     </>
   );
+}
+
+/** 送信待ちの編集を重ねた値(開き直した詳細で、編集が消えたように見せない) */
+function withQueued(t: ApiTask, id: string): ApiTask {
+  const queued = readQueue()
+    // 取り消しの印が付いた物は重ねない(取り消した完了が、詳細では完了に見えていた)
+    .filter((q) => q.id === id && !q.kind && !q.patch.revert && !q.undo)
+    .reduce<Record<string, unknown>>((acc, q) => ({ ...acc, ...q.patch }), {});
+  return { ...t, ...(queued as Partial<ApiTask>) };
+}
+
+/** 一覧の保存済みの結果(todo:cache:)から、同じタスクを探す(圏外で詳細を開いた時の仮の表示) */
+function cachedTask(id: string): ApiTask | null {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith("todo:cache:")) continue;
+      const list = JSON.parse(localStorage.getItem(key) ?? "[]") as ApiTask[];
+      const hit = list.find((t) => t.id === id);
+      if (hit) return hit;
+    }
+  } catch {
+    // 読めなければ仮の表示はしない
+  }
+  return null;
+}
+
+interface OpenQuestion {
+  id: number;
+  taskId: string;
+  askedBy: string;
+  text: string;
+  options: string[];
+}
+
+/** タスク詳細の中で答える質問カード。選択肢は2回押しで確定(質問箱と同じ。回答は取り消せない) */
+function QuestionCards({
+  taskId,
+  onAnswered,
+  onAnsweredElsewhere,
+  onArchived,
+  onList,
+  answeredViaComment,
+}: {
+  taskId: string;
+  onAnswered: () => void;
+  onAnsweredElsewhere: () => void;
+  onArchived?: (withdrawnOthers: number) => void;
+  /** 未回答の質問の一覧(コメント欄の回答先を、送る前に見せるため) */
+  onList?: (list: OpenQuestion[]) => void;
+  /** コメント欄で答えた質問。すぐ読み直し、「別の所で回答」とは言わない(答えたカードが15秒ほど残っていた) */
+  answeredViaComment?: { id: number; n: number } | null;
+}) {
+  const [list, setList] = useState<OpenQuestion[] | null>(null);
+  const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // 表示中の質問と、ここで回答した質問。別の所(ベル・他の端末)で回答されて消えた時だけ知らせる
+  const shown = useRef<Set<number>>(new Set());
+  const answeredHere = useRef<Set<number>>(new Set());
+  // 応答が返らなかった回答。押し直して「回答済み」と言われたら、自分の回答が届いていたと伝える
+  const timedOut = useRef<Set<number>>(new Set());
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/questions");
+      if (!res.ok) return;
+      const all = (await res.json()).questions as OpenQuestion[];
+      const mine = all.filter((q) => q.taskId === taskId);
+      const now = new Set(mine.map((q) => q.id));
+      const goneAll = [...shown.current].filter((id) => !now.has(id) && !answeredHere.current.has(id));
+      // 応答が返らなかった回答が届いていた物は「別の所」でなく、自分の回答として扱う
+      const mineArrived = goneAll.filter((id) => timedOut.current.has(id));
+      const gone = goneAll.filter((id) => !timedOut.current.has(id));
+      shown.current = now;
+      setList(mine);
+      onList?.(mine);
+      if (mineArrived.length > 0) {
+        for (const id of mineArrived) {
+          timedOut.current.delete(id);
+          answeredHere.current.add(id);
+        }
+        setPicked(null);
+        setText("");
+        setError("先ほどの回答が届いていました");
+        onAnswered();
+      }
+      if (gone.length > 0) {
+        // 状態チップが「判断待ち」のまま残らないよう、タスクも読み直す
+        setPicked(null);
+        onAnsweredElsewhere();
+        onAnswered();
+      }
+    } catch {
+      setError("オフラインのため質問を読み込めません");
+    }
+  }, [taskId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!answeredViaComment) return;
+    answeredHere.current.add(answeredViaComment.id);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answeredViaComment?.n]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  // ベルや別の端末で回答されたら消す(開いた時の1回だけだと、回答済みの質問に答えられてしまう)
+  usePolling(load);
+
+  const answer = async (q: OpenQuestion, value: string) => {
+    if (!value.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetchWithTimeout(`/api/questions/${q.id}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answer: value }),
+      });
+      if (!res.ok) {
+        const err = String((await res.json().catch(() => null))?.error ?? "回答できませんでした");
+        if (err.includes("回答済み") && timedOut.current.has(q.id)) {
+          answeredHere.current.add(q.id);
+          setError("先ほどの回答が届いていました");
+          setText("");
+          setPicked(null);
+          onAnswered();
+          await load();
+          return;
+        }
+        setError(err);
+        // 別の所で回答済みなら、タスクの状態も読み直す(判断待ちのまま残さない)
+        if (err.includes("回答済み")) onAnswered();
+      } else {
+        answeredHere.current.add(q.id);
+        setText("");
+        setPicked(null);
+        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        // 「Archive する」と答えて片付いた時は、そう知らせて詳細を閉じる(Archive 済みの編集画面が残っていた)
+        const data = await res.json().catch(() => null);
+        if (data?.task?.status === "archived" && onArchived) {
+          onArchived(data?.withdrawnOthers ?? 0);
+          return;
+        }
+        onAnswered();
+      }
+      await load();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        timedOut.current.add(q.id);
+        setError("応答がありません。届いているかもしれません。もう一度押すと確かめます");
+      } else {
+        setError("通信できず送れませんでした。入力は残してあります。もう一度押してください");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!list || list.length === 0) return error ? <div className="question-notice">{error}</div> : null;
+  return (
+    <div className="detail-questions">
+      {list.map((q) => (
+        <div key={q.id} className="detail-question">
+          <div className="detail-question-head">
+            ❓ {actorInfo(q.askedBy).label} からの質問
+          </div>
+          <div className="question-text">{q.text}</div>
+          {q.options.length > 0 && (
+            <div className="question-options">
+              {q.options.map((opt, i) => {
+                const on = picked?.id === q.id && picked.i === i;
+                return (
+                  <button
+                    key={i}
+                    className={`question-option ${on ? "selected" : ""}`}
+                    disabled={busy}
+                    onClick={() => (on ? answer(q, opt) : setPicked({ id: q.id, i }))}
+                  >
+                    {opt}
+                    {on && <span className="option-confirm">もう一度押して確定</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <form
+            className="question-free"
+            onSubmit={(e) => {
+              e.preventDefault();
+              answer(q, text);
+            }}
+          >
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={q.options.length ? "または自由に回答…" : "回答を入力…"}
+              enterKeyHint="send"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+              }}
+            />
+            <button className="btn primary" type="submit" disabled={busy || !text.trim()}>
+              送る
+            </button>
+          </form>
+        </div>
+      ))}
+      {error && <div className="question-notice">{error}</div>}
+    </div>
+  );
+}
+
+/** ref と同じ形で、値を端末(localStorage)に残す。保存できない時は何もしない */
+function persistedRef<T>(key: string): { current: T | null } {
+  return {
+    get current(): T | null {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as T) : null;
+      } catch {
+        return null;
+      }
+    },
+    set current(v: T | null) {
+      try {
+        if (v === null || v === false) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(v));
+      } catch {
+        // 保存できない端末では、この画面を開いている間だけ覚える物にはならない(照合せずに送る)
+      }
+    },
+  };
 }

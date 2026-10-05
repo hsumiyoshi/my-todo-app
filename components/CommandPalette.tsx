@@ -3,8 +3,10 @@
 import { openTask } from "./taskActions";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { flushSync } from "react-dom";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
+import { useLayer } from "./useLayer";
 
 interface NavItem {
   kind: "nav";
@@ -40,24 +42,31 @@ const NAV_ITEMS: NavItem[] = [
 export default function CommandPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open);
   const [query, setQuery] = useState("");
   const [taskResults, setTaskResults] = useState<ApiTask[]>([]);
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // iOS はタップ処理の中で同期的に focus しないとキーボードを出さない。
+    // メニューシートの「検索」はタップ処理の中でイベントを投げるので、描画を確定させてからその場で focus する
     const openPalette = () => {
-      setOpen(true);
-      setQuery("");
-      setTaskResults([]);
-      setCursor(0);
+      flushSync(() => {
+        setOpen(true);
+        setQuery("");
+        setTaskResults([]);
+        setCursor(0);
+      });
+      inputRef.current?.focus();
     };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         if (open) setOpen(false);
         else openPalette();
-      } else if (e.key === "Escape") {
+      } else if (e.key === "Escape" && isTopLayer()) {
         setOpen(false);
       }
     };
@@ -120,7 +129,7 @@ export default function CommandPalette() {
           }}
           placeholder="ビュー名 / #12 / キーワード(コメントも検索)"
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setCursor((c) => Math.min(c + 1, items.length - 1));

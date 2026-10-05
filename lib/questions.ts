@@ -1,9 +1,27 @@
 import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { questions, tasks, type QuestionRow } from "./schema";
-import { addComment, updateTask, ValidationError, type Task, toApi } from "./tasks";
+import {
+  addComment,
+  assertText,
+  archivesTask,
+  ambiguousArchiveOption,
+  ARCHIVE_OPTION,
+  ARCHIVE_WITHDRAWN,
+  humanTookOver,
+  lastDoingBy,
+  RECORD_MAX,
+  updateTask,
+  ValidationError,
+  type Task,
+  toApi,
+} from "./tasks";
 import { sendPushToAll } from "./push";
+import { pickAnswerTarget } from "./answerTarget";
 import type { Actor } from "./auth";
+
+// 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
+export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
 
 export interface ApiQuestion extends Omit<QuestionRow, "options"> {
   options: string[];
@@ -22,6 +40,12 @@ function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: str
   return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title };
 }
 
+/** 通知に出す質問者の名前。画面の actorInfo と同じ「AI <名前>」 */
+function askerLabel(actor: Actor): string {
+  const name = actor.replace(/^ai:/, "").replace(/^[\w-]+:/, "");
+  return name ? `AI ${name}` : "AI";
+}
+
 /**
  * AIからの判断要求を発行する。タスクは自動で「判断待ち」になり、
  * 回答が付くと自動でTodoへ戻る(次のセッションが拾って再開できる)。
@@ -32,7 +56,28 @@ export function askQuestion(
   options: string[] | undefined,
   actor: Actor
 ): ApiQuestion {
-  if (!text.trim()) throw new ValidationError("question text is required");
+  assertText(text, "question text", 5_000);
+  assertText(taskId, "taskId", 100);
+  // 判断待ちはAIが人間に聞くための状態。人間が質問を作ると、どのAIも触れない判断待ちになった
+  if (!actor.startsWith("ai:")) {
+    throw new ValidationError("質問(判断待ち)はAIセッションから出してください。人間のメモはコメントに書いてください");
+  }
+  if (
+    options !== undefined &&
+    (!Array.isArray(options) ||
+      options.length > 10 ||
+      options.some((o) => typeof o !== "string" || o.length > 200))
+  ) {
+    throw new ValidationError("options は200文字までの文字列を10個までにしてください");
+  }
+  // 空の選択肢は押せない空のボタンになる
+  if (options?.some((o) => !o.trim())) throw new ValidationError("空の選択肢は使えません。選択肢には文字を入れてください");
+  const ambiguous = options?.find((o) => ambiguousArchiveOption(o));
+  if (ambiguous !== undefined) {
+    throw new ValidationError(
+      `選択肢「${ambiguous}」は片付けの選択肢と紛らわしいです。タスクを片付ける選択肢なら「${ARCHIVE_OPTION}」とだけ書き、理由は質問文に書いてください。作業の中身なら「ログをアーカイブ」のように対象を書いてください`
+    );
+  }
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -43,14 +88,41 @@ export function askQuestion(
     );
   }
 
+  // 名指しの委任は、名指しのセッションに任せる(他のセッションが質問すると回答が名指し側に届き、質問者は待ち続けた)
+  if (actor.startsWith("ai:") && task.assigneeType === "ai" && task.assigneeId && `ai:${task.assigneeId}` !== actor) {
+    throw new ValidationError(
+      `このタスクは ai:${task.assigneeId} の名指しです。補足は add_comment で残してください(名指しのセッションが占有中なら、外れるまで書けません)`
+    );
+  }
+  // 他のセッションの質問中に質問を重ねない。重ねると「質問: …」が上書きされ、
+  // 先の質問に回答が付いても判断待ちのまま残り、先に聞いたセッションが再開できない
+  if (task.status === "waiting" && actor.startsWith("ai:")) {
+    const others = db
+      .select({ askedBy: questions.askedBy })
+      .from(questions)
+      .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+      .all()
+      .filter((q) => q.askedBy !== actor);
+    if (others.length > 0) {
+      throw new ValidationError("他のセッションの質問に回答が付くまで、このタスクには質問できません。補足は add_comment を使ってください");
+    }
+  }
+
   // 先にステータス遷移(claimガード含む)を通す。拒否されるセッションの
   // 質問レコードだけが残る事故を防ぐため、質問の挿入はその後
   const summary = text.trim().slice(0, 60);
-  // 他者待ちの途中で質問した時は、回答後に元の置き場と待ち相手へ戻す。
+  // 他者待ち・Backlog・Inbox で質問した時は、回答後に元の置き場(と待ち相手)へ戻す。
+  // 先送り中の Backlog が回答で Todo に浮上しないように。Todo・作業中からの質問は Todo で再開する。
   // 既に判断待ちなら、最初の質問が覚えている置き場を引き継ぐ
   const prev =
-    task.status === "waiting_ext"
-      ? { prevStatus: "waiting_ext", prevWaitingFor: task.waitingFor }
+    ["waiting_ext", "backlog", "inbox"].includes(task.status) ||
+    // 人間担当の作業中は、回答後も作業中へ戻す(人間の「作業中」を Todo へ落とさない)
+    (task.status === "doing" && task.assigneeType !== "ai")
+      ? {
+          prevStatus: task.status,
+          prevWaitingFor: task.status === "waiting_ext" ? task.waitingFor : null,
+          prevClaimedBy: task.claimedBy === actor ? actor : null,
+        }
       : task.status === "waiting"
         ? (() => {
             const first = db
@@ -59,10 +131,20 @@ export function askQuestion(
               .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
               .orderBy(asc(questions.createdAt))
               .get();
-            return { prevStatus: first?.prevStatus ?? null, prevWaitingFor: first?.prevWaitingFor ?? null };
+            return {
+              prevStatus: first?.prevStatus ?? null,
+              prevWaitingFor: first?.prevWaitingFor ?? null,
+              // 同じ質問者が重ねて質問した時は、最初の質問の占有を引き継ぐ(判断待ちの間は占有が外れている)
+              prevClaimedBy: first?.askedBy === actor ? first.prevClaimedBy : null,
+            };
           })()
-        : { prevStatus: null, prevWaitingFor: null };
-  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor);
+        : {
+            prevStatus: null,
+            prevWaitingFor: null,
+            // 人間担当の Todo を claim して手伝う物も、回答後に占有を戻す(往復1回で手伝いが切れていた)
+            prevClaimedBy: task.assigneeType !== "ai" && task.claimedBy === actor ? actor : null,
+          };
+  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor, { allowWaiting: true });
 
   const row = db
     .insert(questions)
@@ -74,13 +156,15 @@ export function askQuestion(
       createdAt: new Date().toISOString(),
       prevStatus: prev.prevStatus,
       prevWaitingFor: prev.prevWaitingFor,
+      prevClaimedBy: prev.prevClaimedBy,
     })
     .returning()
     .get();
 
   // 人間の判断がボトルネックなので、質問は即時プッシュ(デイリーとは別枠)
   void sendPushToAll({
-    title: `❓ ${actor.replace(/^ai:/, "")} からの質問`,
+    // 画面と同じ「AI <名前>」で出す(セッションが人の名前を名乗っても、人間からの通知に見えないように)
+    title: `❓ ${askerLabel(actor)} からの質問`,
     body: `#${task.seq} ${task.title}\n${summary}`,
     // 通知から質問箱の該当質問へ直接開く(QuestionBell が ?q= を読む)
     url: `/?q=${row.id}`,
@@ -129,8 +213,8 @@ export function answerQuestion(
   questionId: number,
   answer: string,
   actor: Actor
-): { question: ApiQuestion; task: Task | null } {
-  if (!answer.trim()) throw new ValidationError("answer is required");
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
+  assertText(answer, "answer", 20_000);
   // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
   if (actor !== "human") {
     throw new ValidationError("質問への回答は人間のみが行えます");
@@ -138,15 +222,33 @@ export function answerQuestion(
   const db = getDb();
   const row = db.select().from(questions).where(eq(questions.id, questionId)).get();
   if (!row) throw new ValidationError(`question not found: ${questionId}`);
-  if (row.answeredAt) throw new ValidationError("already answered");
+  if (row.answeredAt) throw new ValidationError("この質問は別の場所で回答済みです");
+  // 履歴に残す本文を先に組み立てて確かめる(質問は長いと頭だけ添える)。
+  // 質問を回答済みにした後で本文が長さで落ちると、質問ゼロの判断待ちが残った
+  const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
+  const body = `💬 回答: ${answer.trim()}\n(質問: ${quoted})`;
+  assertText(body, "answer", RECORD_MAX);
 
+  return db.transaction(() => answerInTransaction(row, answer, body, actor));
+}
+
+/** 回答の書き込み(質問・履歴・タスクの状態)。途中で失敗したら全部書かない */
+function answerInTransaction(
+  row: QuestionRow,
+  answer: string,
+  body: string,
+  actor: Actor
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
+  const db = getDb();
+  const questionId = row.id;
+  const answeredAt = new Date().toISOString();
   db.update(questions)
-    .set({ answer: answer.trim(), answeredBy: actor, answeredAt: new Date().toISOString() })
+    .set({ answer: answer.trim(), answeredBy: actor, answeredAt })
     .where(eq(questions.id, questionId))
     .run();
 
   // 履歴にも回答を残す(コメントとして)
-  addComment(row.taskId, `💬 回答: ${answer.trim()}\n(質問: ${row.text})`, actor, "answer");
+  addComment(row.taskId, body, actor, "answer");
 
   // 他に未回答の質問が無ければ、判断待ち→Todoへ自動復帰
   let task: Task | null = null;
@@ -156,16 +258,112 @@ export function answerQuestion(
     .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
     .get();
   const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+  // 質問したAIが作業中にしていたか(回答で戻す移動の前に見る。移動の後は人間の記録になる)
+  // 質問した時に占有していたか(2回目の質問・人間が始めた作業中を claim して手伝った物も含む)で決める
+  // 人間が引き取った(質問者の claim の後で人間が自分で作業中にした)物は戻さない(「自分でやる」と答えても占有が戻った)
+  const askerWasDoing =
+    row.askedBy.startsWith("ai:") &&
+    !humanTookOver(row.taskId, row.askedBy) &&
+    (row.prevClaimedBy === row.askedBy || lastDoingBy(row.taskId) === row.askedBy);
   if (current && !remaining && current.status === "waiting") {
-    // 質問前の置き場へ戻す(他者待ちだった物は他者待ちと待ち相手へ。それ以外は Todo で再開)
+    // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox・人間担当の作業中はそのまま。AI担当の Todo・作業中は Todo で再開)
     task =
-      row.prevStatus === "waiting_ext"
-        ? updateTask(row.taskId, { status: "waiting_ext", waitingFor: row.prevWaitingFor ?? "" }, actor)
-        : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
+      row.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(row.prevStatus)
+        ? updateTask(row.taskId, { status: row.prevStatus, waitingFor: row.prevWaitingFor ?? "" }, actor, { reason: "answer" })
+        : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor, { reason: "answer" });
+    // 人間担当の作業中を質問したAIが進めていた物は、そのAIの占有も戻す(回答の後に作業が宙に浮かないように)
+    if (
+      task &&
+      current.assigneeType !== "ai" &&
+      ((row.prevStatus === "doing" && askerWasDoing) || (task.status === "todo" && row.prevClaimedBy === row.askedBy))
+    ) {
+      // 占有の時刻は回答の時刻にする。回答より後にすると「回答の後に質問者が claim した=受け取り済み」に見え、
+      // 回答が届かないまま24時間止まった
+      db.update(tasks).set({ claimedBy: row.askedBy, claimedAt: answeredAt }).where(eq(tasks.id, row.taskId)).run();
+      const restored = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+      task = restored ? toApi(restored) : task;
+    }
   } else if (current) {
     task = toApi(current);
   }
+  // 「Archive してよいか」への「Archive する」は、人間の片付けとして台帳が行う
+  // (AIは Archive できないので、答えても誰も片付けず、共有プールに出続けていた)
+  // 空白と大文字小文字は無視して比べる(「Archiveする」と打っても片付かなかった)。選択肢に無い質問への
+  // 自由記述でも、人間がこの語で答えたなら片付ける。残りの質問は Archive で取り下がる(重ねた質問で行き止まりになった)
+  let withdrawnOthers = 0;
+  if (actor === "human" && archivesTask(row.options, answer)) {
+    // 片付けで取り下がる他の質問の数を返す(黙って取り下がっていた)
+    const others = db
+      .select()
+      .from(questions)
+      .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
+      .orderBy(asc(questions.createdAt), asc(questions.id))
+      .all();
+    withdrawnOthers = others.length;
+    if (others.length > 0) {
+      // 残りの質問は取り下げ、質問前の置き場(他者待ちなら相手ごと)へ戻してから片付ける
+      // (判断待ちのまま片付けると待ち相手が消え、取り消しても Todo に落ちた)
+      db.update(questions)
+        .set({ answer: ARCHIVE_WITHDRAWN, answeredBy: actor, answeredAt })
+        .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
+        .run();
+      const first = others[0];
+      updateTask(
+        row.taskId,
+        first.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(first.prevStatus)
+          ? { status: first.prevStatus, waitingFor: first.prevWaitingFor ?? "" }
+          : { status: "todo", waitingFor: "" },
+        actor,
+        { reason: "answer" }
+      );
+    }
+    task = updateTask(row.taskId, { status: "archived" }, actor) ?? task;
+  }
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
-  return { question: toApiQuestion(updated), task };
+  return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}) };
+}
+
+/**
+ * 判断待ちのタスクに人間がコメントを書いたら、最も古い未回答の質問への回答として扱う。
+ * 選択肢を押さずにコメント欄で答えると、質問は未回答のまま残り、AIは待ち続けていた。
+ * 回答にしたら質問を返す(判断待ちでない・質問が無い時は null。呼び出し側は普通のコメントとして書く)
+ */
+export function answerViaComment(taskId: string, text: string, actor: Actor): ApiQuestion | null {
+  return answerViaCommentWithTask(taskId, text, actor)?.question ?? null;
+}
+
+/** コメント欄での回答。回答後のタスクも返す(「Archive する」で片付いたかを画面が知るため) */
+export function answerViaCommentWithTask(
+  taskId: string,
+  text: string,
+  actor: Actor
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } | null {
+  if (actor !== "human") return null;
+  const db = getDb();
+  const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+  if (!task || task.status !== "waiting") return null;
+  const open = db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+    .orderBy(asc(questions.createdAt), asc(questions.id))
+    .all();
+  if (open.length === 0) return null;
+  // 「Archive する」は、片付けを聞いた質問への回答にする(重ねた質問では最も古い作業の質問に入り、片付けの質問が残った)
+  // 回答先は画面の予告と同じ関数で決める(片付けの回答 → 選択肢が1つの質問と一致 → 最も古い質問)
+  const target = pickAnswerTarget(
+    open.map((q) => ({ row: q, options: parseJsonOptions(q.options).filter((o): o is string => typeof o === "string") })),
+    text
+  )!.row;
+  return answerQuestion(target.id, text, actor);
+}
+
+function parseJsonOptions(options: string | null): string[] {
+  try {
+    const v = JSON.parse(options ?? "null");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
 }

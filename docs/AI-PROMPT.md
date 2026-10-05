@@ -15,8 +15,13 @@ claude mcp add --transport http --scope user my-todo \
   --header "X-Actor-Id: claude-code:<好きな識別名>"
 ```
 
+`X-Actor-Id` は必ず付ける。無いと読み取りしかできない(書き込みは 400 で断る)。
 `--scope user` なので全プロジェクトのセッションで使える。登録後、新しいセッションで
 `my-todo` のツール(start_session / claim_task / complete_task など13種)が有効になる。
+
+占有(claim)は `X-Actor-Id` の名前で区別する。同じ名前のセッションを並行に動かすと、
+両方が同じ占有者になり、二重着手を防げない。同じPCで並行させる時は、セッションごとに名前を分けて登録する
+(例: 作業ディレクトリごとに `--scope local` で `claude-code:<名前>-a`・`-b` を登録する)。
 
 ### my-todo-app リポジトリを開くセッション
 
@@ -57,22 +62,46 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    返ってくるguideの優先順に従う。delegatedTodo は要約(番号・タイトル・優先度・締切・受け入れ条件の有無)で、
    優先度 → 古い順に並ぶので上から取る。1つのタスクは1つの欄にだけ出る(上の欄が優先)。
    停滞はAIに関係する物だけが載り、人間側は件数(humanStaleCount)、順番待ちは件数(queueLength)だけ。
-   inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む
+   inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む。
+   humanComments / answers / comments は連投された指示・重ねた質問の回答(2件以上の時)なので、すべて読んで答える。
+   changedFields は着手後に人間が書き換えた欄なので、get_briefing で読み直す。
+   delegatedTodo の withdrawnQuestion は人間が答えずに取り下げた質問、completionReverted は人間が完了を取り消した印。
+   delegatedTodo のうち `urgent` の付いた物は締切が3日以内なので先に取る。
+   answered の `followUp` は回答の後に人間が足した補足。`resume` の手順で再開する
 2. `claim_task` — 着手宣言(二重着手防止)。`update_task` で doing にした時点でも自動で占有される
    (人間が先に作業中にしていた物でも同じ)。
-   占有は自分の更新・コメントで延びる。24時間止まると、タスクは Todo に戻って共有プールに入る
+   占有は自分の更新・コメントで延びる。24時間止まると、タスクは Todo に戻って共有プールに入る。
+   着手前に手を引く時は `update_task` で status=todo にする。占有が外れ、他のセッションが着手できる。
+   人間が自分で作業中にしたタスク(`humanStarted`)で同じ更新をすると、人間の作業中のまま占有だけ外れる。
+   手伝いを続けるなら ask_human で確かめてから `claim_task` で取り直す
 3. `get_briefing` — 完全な作業指示書(説明・受け入れ条件・過去の質問と回答・関連タスク)
 4. 作業中に判断が必要になったら `ask_human`(質問+選択肢)。タスクは自動で判断待ちになり、
    人間に即時プッシュ。回答が付くと自動でTodoに戻り、次のセッションが再開できる。
-   不要になった質問は `update_task` で status=todo に戻すと取り下げられる
+   不要になった質問は `update_task` で status=todo に戻すと取り下げられる。
+   判断待ちには ask_human でだけ入れる(update_task で status=waiting にはできない)。
+   人間担当のタスクにも質問できる。回答は質問したセッションの answered に届くので、add_comment で受け取りを返す
 5. `complete_task` は report(何をした・受け入れ条件を満たした根拠)必須。
    AIの完了は人間の**検収待ち**になり、人間が検収キューで承認か差し戻しをする。
-   未回答の質問が残っていると完了できない。完了状態での起票(create_task の status=done)もできない
+   未回答の質問が残っていると完了できない。完了・Archive の状態での起票、Archive への移動もできない。
+   結果に `unreadHumanComment` があれば、着手後の人間の指示を読まずに完了した可能性がある。読んで、必要なら add_comment で答える。
+   不要になったと思うタスクは、ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)。
+   片付けの選択肢は「Archive する」とだけ書く。「Archiveする」「アーカイブする」「Archive する(理由)」などは受け付けない(理由は質問文に書く)。
+   作業の中身の選択肢は「ログをアーカイブ」のように対象を書く。
+   `archiveRequested` があれば、人間は片付けを望んだ可能性がある。どの欄に出ても着手せず、「Archive する」「続ける」を聞き直す。next_ai_tasks では `reask` に入る。
+   add_comment は人間に通知されず、他のセッションの候補にも出続ける
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)
 7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
    quick 記法の `sched:` だけでは Todo に入る
-8. 勝手に削除・archived にしない
+8. 勝手に削除・archived にしない。AIが削除できるのは、自分が起票して人間の手が入っていない物だけ
+9. 人間が書いたタイトル・受け入れ条件・繰り返しは変えない(変えたい時は ask_human で提案する)。
+   Inbox・Backlog・他者待ちのタスクには着手・完了・claim できない。人間が Todo に出すまで待つ。
+   検収済みの完了も戻せない。やり直しが要る時は add_comment か ask_human で人間に頼む
+10. 他のセッションが質問中(判断待ち)のタスクは、コメント以外で触らない。自分の質問を取り下げる時は
+   update_task で status=todo(または doing)にする。質問前の置き場(他者待ち・Backlog・Inbox)へ戻る
+11. 人間のタスクの置き場(Inbox・Backlog・他者待ち)と担当・名指しは変えない。変えたい時は ask_human で提案する。
+   他のセッションの完了(検収待ち)も戻さない。自分で起票して人間が触っていないタスクは自由に動かせる
+12. 他者待ちへ置く時は waitingFor(誰・何を待つか)を必ず書く。人間を待つ時は ask_human を使う
 
 ## C. 恒久化(毎回貼らない)
 

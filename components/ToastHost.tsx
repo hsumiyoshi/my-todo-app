@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { TOAST_CLEAR_EVENT, TOAST_EVENT, UNDO_TOAST_MS, type ToastSpec } from "./taskActions";
+import { TOAST_CLEAR_EVENT, TOAST_DISMISS_EVENT, TOAST_EVENT, UNDO_TOAST_MS, type ToastSpec } from "./taskActions";
 
 interface Shown {
   key: string;
@@ -41,7 +41,8 @@ export default function ToastHost() {
       if (old) clearTimeout(old);
       // 取り消し付きとエラーは少し長めに出す
       const ms = spec.action || spec.tone === "error" ? UNDO_TOAST_MS : 4000;
-      timers.current.set(key, setTimeout(() => dismiss(key), ms));
+      // 進行中の知らせは結果で置き換わるまで残す(念のため30秒で消す)
+      timers.current.set(key, setTimeout(() => dismiss(key), spec.sticky ? 30_000 : ms));
     };
     // モーダルを開いたら消す(取り消しは一覧に戻ってからでは遅いが、詳細を読む邪魔をしない方を取る)
     const onClear = () => {
@@ -49,12 +50,18 @@ export default function ToastHost() {
       timers.current.clear();
       setToasts([]);
     };
+    const onDismiss = (e: Event) => {
+      const key = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (key) dismiss(key);
+    };
     window.addEventListener(TOAST_EVENT, onToast);
     window.addEventListener(TOAST_CLEAR_EVENT, onClear);
+    window.addEventListener(TOAST_DISMISS_EVENT, onDismiss);
     const all = timers.current;
     return () => {
       window.removeEventListener(TOAST_EVENT, onToast);
       window.removeEventListener(TOAST_CLEAR_EVENT, onClear);
+      window.removeEventListener(TOAST_DISMISS_EVENT, onDismiss);
       for (const t of all.values()) clearTimeout(t);
     };
   }, []);
@@ -100,8 +107,9 @@ export default function ToastHost() {
         <button
           className="ghost-btn"
           onClick={() => {
-            spec.action!.run();
+            // 先に消してから実行する(実行中に出し直した同じ id のトーストを消さないように)
             dismiss(key);
+            spec.action!.run();
           }}
         >
           {spec.action.label}

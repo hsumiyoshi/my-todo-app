@@ -3,8 +3,13 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ADD_STATUSES, effectiveAddStatus, submitQuickAdd, toastAdded } from "./QuickAdd";
+import AutoTextarea from "./AutoTextarea";
+import { ADD_STATUSES, effectiveAddStatus, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { STATUS_LABELS } from "./types";
+import { useLayer } from "./useLayer";
+
+/** 下書きの退避先。iOS は PWA を裏で落とすので、メモリだけだと電波が戻る前に消える */
+const DRAFT_KEY = "todo:draft:quickadd";
 
 /** 入力欄の末尾に足せる記法(打ちにくい記号をスマホで1タップにする) */
 const TOKENS: { label: string; text: string }[] = [
@@ -23,19 +28,49 @@ const TOKENS: { label: string; text: string }[] = [
  */
 export default function MobileQuickAdd() {
   const pathname = usePathname();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open);
   // 閉じても下書きは残す(誤タップで消えないように)
-  const [value, setValue] = useState("");
+  const [value, setValueRaw] = useState("");
+  const setValue = (v: string | ((prev: string) => string)) =>
+    setValueRaw((prev) => {
+      const next = typeof v === "function" ? v(prev) : v;
+      try {
+        if (next) localStorage.setItem(DRAFT_KEY, next);
+        else localStorage.removeItem(DRAFT_KEY);
+      } catch {
+        // 保存できない環境では退避しない
+      }
+      return next;
+    });
+  // 起動時に、落ちる前の下書きを戻す(描画後に読む。サーバーの描画と食い違わないように)
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(DRAFT_KEY);
+      if (saved) setValueRaw(saved);
+    } catch {
+      // 読めなければ空のまま
+    }
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 追加先。null は自動(Inbox / @ai なら Todo)。続けて同じ所へ入れられるよう追加後も保持する
   const [picked, setPicked] = useState<string | null>(null);
 
+  // 本文が空のまま閉じたら、追加先と待ち相手も戻す(次の思いつきに前の他者待ちが付いていた)
+  useEffect(() => {
+    if (open || value.trim()) return;
+    setPicked(null);
+    setWho("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && isTopLayer()) setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -81,15 +116,49 @@ export default function MobileQuickAdd() {
     inputRef.current?.focus();
   };
 
+  // 追加先が他者待ちなら、誰(何)を待つかを聞く(相手の無い他者待ちは、週次で催促先が分からない)
+  const [who, setWho] = useState("");
+  // 追加先と待ち相手も下書きと一緒に退避する(再読込で本文だけ戻り、他者待ちの相手が消えていた)
+  const skipFirstSave = useRef(true);
+  useEffect(() => {
+    try {
+      const meta = JSON.parse(localStorage.getItem(`${DRAFT_KEY}:meta`) ?? "null") as { picked?: string | null; who?: string } | null;
+      // 本文の下書きがある時だけ戻す(本文を消した後の追加先・相手が、数日後の別の追加の既定になっていた)
+      if (meta && localStorage.getItem(DRAFT_KEY)) {
+        if (meta.picked) setPicked(meta.picked);
+        if (meta.who) setWho(meta.who);
+      }
+    } catch {
+      // 読めなければ自動のまま
+    }
+  }, []);
+  useEffect(() => {
+    // 最初の1回は復元前の空の値なので書かない(書くと退避した相手を消してしまう)
+    if (skipFirstSave.current) {
+      skipFirstSave.current = false;
+      return;
+    }
+    try {
+      if ((picked || who) && value.trim()) localStorage.setItem(`${DRAFT_KEY}:meta`, JSON.stringify({ picked, who }));
+      else localStorage.removeItem(`${DRAFT_KEY}:meta`);
+    } catch {
+      // 保存できない環境では退避しない
+    }
+  }, [picked, who, value]);
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;
+    if (effectiveAddStatus(quick, picked) === "waiting_ext" && !who.trim()) {
+      setError("他者待ちに入れるには、誰(何)を待つかを書いてください");
+      return;
+    }
     setSaving(true);
     setError(null);
-    const result = await submitQuickAdd(quick, picked);
+    const result = await submitQuickAdd(quick, picked, effectiveAddStatus(quick, picked) === "waiting_ext" ? who.trim() : undefined);
     setSaving(false);
     if (result.ok) {
       setValue("");
+      setWho("");
       // 手で選んだ追加先はその1件だけに効かせる(次の思いつきは既定どおり Inbox へ)
       setPicked(null);
       setOpen(false);
@@ -140,19 +209,38 @@ export default function MobileQuickAdd() {
                 ×
               </button>
             </div>
-            <input
+            {/* 長い発注文(@ai … ac: …)も見返せるよう、折り返して全文を出す。改行は入れず、Enter は追加 */}
+            <AutoTextarea
               ref={inputRef}
               className="mqa-input"
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              // 改行は空白に置き換える。ただし ac: 以降(受け入れ条件)は貼り付けた複数行をそのまま残す
+              onChange={(e) => {
+                const v = e.target.value;
+                const i = v.search(/\sac[::]/);
+                setValue(i < 0 ? v.replace(/\n/g, " ") : v.slice(0, i).replace(/\n/g, " ") + v.slice(i));
+              }}
               onKeyDown={(e) => {
-                // IME変換確定のEnterで誤登録しない
-                if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                // IME変換確定の Enter で誤登録しない(Safari は確定時に isComposing=false・keyCode 229 を出すことがある)
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                submit();
               }}
               placeholder="タスク名(例: 資料を送る due:tomorrow)"
               enterKeyHint="done"
+              minHeight={40}
               disabled={saving}
             />
+            {parsedChips(value).length > 0 && (
+              <div className="mqa-parsed" aria-label="読み取った内容">
+                {parsedChips(value).map((c) => (
+                  <span key={c} className="chip">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="mqa-tokens">
               {TOKENS.map((t) => (
                 <button
@@ -187,6 +275,12 @@ export default function MobileQuickAdd() {
               ))}
             </div>
 
+            {dest === "waiting_ext" && (
+              <label className="mqa-who">
+                <span>誰(何)を待つ?</span>
+                <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="例: 税理士から決算資料" />
+              </label>
+            )}
             {error && (
               <p className="mqa-error" role="alert">
                 {error}
@@ -199,7 +293,11 @@ export default function MobileQuickAdd() {
                   ? "ac: で受け入れ条件を書くと検収しやすい(任意)"
                   : "ac: 以降は受け入れ条件(最後に書く)"}
               </span>
-              <button type="submit" className="btn primary" disabled={saving || !value.trim()}>
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={saving || !value.trim() || (dest === "waiting_ext" && !who.trim())}
+              >
                 {saving ? "追加中…" : "追加"}
               </button>
             </div>

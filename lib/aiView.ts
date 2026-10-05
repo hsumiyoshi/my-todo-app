@@ -10,8 +10,19 @@
  */
 import type { Actor } from "./auth";
 import {
+  AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
+  archiveRequestPending,
+  humanTookOver,
+  priorSessionInstructions,
   latestCommentByTask,
+  humanThreadByTask,
+  humanChangesSince,
+  latestReportAt,
+  silentHumanTurn,
+  unrepliedInstructions,
+  latestRejectionByTask,
+  startedAt,
   listAnswered,
   listNeedsResponse,
   listRejectedOpen,
@@ -33,9 +44,14 @@ export function forMe(task: { assigneeType: string; assigneeId: string | null },
   return `ai:${task.assigneeId}` === me;
 }
 
-/** 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない */
-export function notDeferred(task: { scheduledDate: string | null }): boolean {
-  return !(task.scheduledDate && task.scheduledDate > todayStr());
+/**
+ * 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない。
+ * ただし締切が今日以前なら先送りより締切を優先して見せる(先送りしたまま締切を過ぎると、誰の欄にも出なかった)
+ */
+export function notDeferred(task: { scheduledDate: string | null; dueDate?: string | null }): boolean {
+  const today = todayStr();
+  if (task.dueDate && task.dueDate <= today) return true;
+  return !(task.scheduledDate && task.scheduledDate > today);
 }
 
 /** 他のセッションが作業占有中か */
@@ -52,6 +68,7 @@ export function isQueued(task: {
   assigneeId: string | null;
   status: string;
   scheduledDate: string | null;
+  dueDate?: string | null;
   claimedBy: string | null;
   claimedAt: string | null;
 }): boolean {
@@ -62,6 +79,12 @@ export function isQueued(task: {
     notDeferred(task) &&
     !claimActive(task)
   );
+}
+
+function addDaysStr(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toLocaleDateString("sv-SE");
 }
 
 export interface ViewItem {
@@ -91,13 +114,14 @@ export interface SessionView {
 
 export function sessionView(me: Actor): SessionView {
   const seen = new Set<string>();
+  // 片付けを望んだらしい回答の印は、どの欄に出ても付ける(欄ごとに足していて、差し戻しの欄では落ちていた)
   const item = (task: Task, detail?: Record<string, unknown>): ViewItem => ({
     id: task.id,
     seq: task.seq,
     title: task.title,
     status: task.status,
     task,
-    detail,
+    detail: archiveRequestPending(task.id) ? { ...(detail ?? {}), archiveRequested: true } : detail,
   });
   /** 先に入った欄を優先し、同じタスクを後ろの欄に出さない */
   const take = (task: Task) => {
@@ -110,41 +134,160 @@ export function sessionView(me: Actor): SessionView {
 
   // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)
   const latest = latestCommentByTask();
-  const humanNote = (t: Task, after?: string | null): Record<string, unknown> => {
+  // AIの最後の発言より後の人間の発言。連投・重ねた質問の回答を最新1件に絞らずに添える
+  const { threads, omitted } = humanThreadByTask();
+  const rejectedById = latestRejectionByTask();
+  const humanNote = (t: Task, after?: string | null, withRejection = false): Record<string, unknown> => {
+    const thread = (threads.get(t.id) ?? []).filter((c) => !after || c.at >= after);
+    const many = (kind: string | undefined) => thread.filter((c) => c.kind === kind).map((c) => c.text);
+    const extra: Record<string, unknown> = {
+      ...(many(undefined).length > 1 ? { humanComments: many(undefined) } : {}),
+      // 20件を超えて省いた古い発言の件数(全文は get_briefing)
+      ...(omitted.get(t.id) ? { omittedComments: omitted.get(t.id) } : {}),
+      ...(many("answer").length > 1 ? { answers: many("answer") } : {}),
+    };
+    // 作業中の日課へ引き継いだ差し戻しは rejected 欄に出ない(1欄の規則)ので、作業中の項目に添える。
+    // 最新の発言に頼らず、今回の着手より後の差し戻しで決める(AIが途中経過を書くと消えていた)
+    const rejection = withRejection ? rejectionSince(t) : {};
+    // 区切りより後の回答・指示が1件だけの時も、最新の発言でなくても添える
+    // (「自分でやる」の後に一言書き足すと回答が消え、AIが作業を続けた)
+    const one = (kind: string | undefined) => {
+      const list = thread.filter((x) => x.kind === kind);
+      return list.length === 1 ? list[0] : undefined;
+    };
+    const soleAnswer = one("answer");
+    const soleComment = one(undefined);
+    if (soleAnswer) Object.assign(extra, { answer: soleAnswer.text, answeredAt: soleAnswer.at });
     const c = latest.get(t.id);
-    if (!c || c.actor !== "human" || (after && c.at < after)) return {};
-    if (c.kind === "answer") return { answer: c.text, answeredAt: c.at };
-    if (c.kind === "reject" || c.kind === "withdraw") return {};
-    return { humanComment: c.text, humanCommentAt: c.at };
+    if (!c || c.actor !== "human" || (after && c.at < after)) {
+      return { ...rejection, ...extra, ...(soleComment ? { humanComment: soleComment.text, humanCommentAt: soleComment.at } : {}) };
+    }
+    if (c.kind === "answer") {
+      return { ...(soleComment ? { humanComment: soleComment.text, humanCommentAt: soleComment.at } : {}), answer: c.text, answeredAt: c.at, ...rejection, ...extra };
+    }
+    if (c.kind === "reject" || c.kind === "withdraw") {
+      // 差し戻し・取り下げの直前に書いた指示が1件だけなら、それも添える
+      const untyped = many(undefined);
+      return { ...rejection, ...extra, ...(untyped.length === 1 ? { humanComment: untyped[0] } : {}) };
+    }
+    return { humanComment: c.text, humanCommentAt: c.at, ...rejection, ...extra };
+  };
+  const rejectionSince = (t: Task): Record<string, unknown> => {
+    const start = startedAt(t.id);
+    const r = rejectedById.get(t.id);
+    return r && start && r.at >= start ? { rejection: r.text, rejectedAt: r.at } : {};
   };
 
   // 人間担当でも、自分が占有して作業中にした物は自分の作業中に出す
   const inProgress = listTasks({ statuses: ["doing"] })
     .filter((t) => t.claimedBy === me && claimActive(t))
     .filter(take)
-    .map((t) => item(t, { claimedAt: t.claimedAt, ...humanNote(t) }));
+    .map((t) => {
+      // 着手の後に人間が書き換えた欄(受け入れ条件・説明など)。get_briefing で読み直す
+      const start = startedAt(t.id);
+      const changed = humanChangesSince(t.id, start);
+      // 添える発言も着手より後に限る(着手前の古い自分用メモまで「作業中に届いた指示」に出ていた)
+      // 人間担当を手伝う占有の後で、人間が自分で作業中にした(手伝いのAIが黙って続けていた。外すかは D42)
+      // 比べるのは claim の記録の時刻(占有の時刻はAIのコメントで延び、AIが読む前に印が消えた)
+      const humanStarted = t.assigneeType !== "ai" && humanTookOver(t.id, me);
+      // 前のセッションへの指示で、まだ誰も返していない物も添える(着手より前なので作業中の欄に出なかった)
+      const earlier = priorSessionInstructions(t.id, me, start);
+      return item(t, {
+        claimedAt: t.claimedAt,
+        ...humanNote(t, start, true),
+        ...(earlier.length ? { earlierInstructions: earlier } : {}),
+        ...(changed.length ? { changedFields: changed } : {}),
+        ...(humanStarted ? { humanStarted: true } : {}),
+      });
+    });
 
+  // 人間担当の差し戻しは、完了したセッションにだけ届ける
   const rejected = listRejectedOpen()
-    .filter((r) => actionable(r.task) && take(r.task))
-    .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, r.rejectedAt) }));
+    .filter((r) => actionable(r.task) && (r.task.assigneeType === "ai" || r.completedBy === me) && take(r.task))
+    // 差し戻しの直前(完了報告の後)に書いた指摘も添える(理由に「コメント参照」と書かれると、指摘が届かなかった)
+    .map((r) =>
+      item(r.task, {
+        reason: r.reason,
+        rejectedAt: r.rejectedAt,
+        ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt),
+        // 作業中に書かれて返事の無い指示も添える(報告で発言の区切りが切れ、届かなかった)
+        ...(() => {
+          // 完了報告より後の指摘は humanComment で届けるので、報告より前に限る(同じ指摘が2回届いた)
+          const reportAt = latestReportAt(r.task.id);
+          const list = unrepliedInstructions(r.task.id, startedAt(r.task.id, reportAt), reportAt);
+          return list.length ? { unansweredInstructions: list } : {};
+        })(),
+        // 人間が答えずに取り下げた質問の印(同じ質問を繰り返さない)
+        ...silentHumanTurn(r.task.id),
+      })
+    );
 
+  // 人間担当のタスクへの回答は、質問したセッションにだけ届ける
+  // 名指しが別のセッションでも、質問した自分には回答を届ける
   const answered = listAnswered()
-    .filter((a) => actionable(a.task) && take(a.task))
-    .map((a) => item(a.task, { answer: a.answer, answeredAt: a.answeredAt }));
+    .filter(
+      (a) =>
+        (actionable(a.task) || (a.askedBy === me && notDeferred(a.task) && !heldByOther(a.task, me))) &&
+        (a.task.assigneeType === "ai" || a.askedBy === me) &&
+        take(a.task)
+    )
+    .map((a) => {
+      // 重ねた質問の回答はすべて添える(最後の1件だけだと、前の回答が get_briefing にしか無かった)
+      const answers = (threads.get(a.task.id) ?? []).filter((c) => c.kind === "answer").map((c) => c.text);
+      return item(a.task, {
+        ...silentHumanTurn(a.task.id),
+        answer: a.answer,
+        answeredAt: a.answeredAt,
+        followUp: a.followUp,
+        ...(answers.length > 1 ? { answers } : {}),
+        ...(a.archiveRequested ? { archiveRequested: true } : {}),
+      });
+    });
 
+  // 検収待ちの完了への確認は、完了したセッションにだけ届ける(作業していないセッションが返事をしないように)
   const needsResponse = listNeedsResponse()
-    .filter((n) => actionable(n.task) && take(n.task))
-    .map((n) => item(n.task, { comment: n.comment, commentAt: n.commentAt }));
+    .filter((n) =>
+      ["done", "archived"].includes(n.task.status)
+        ? n.task.completedBy === me && take(n.task)
+        : actionable(n.task) && take(n.task)
+    )
+    // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
+    .map((n) =>
+      item(n.task, {
+        comment: n.comment,
+        commentAt: n.commentAt,
+        ...(n.comments ? { comments: n.comments } : {}),
+        ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
+        canStart: ["todo", "doing"].includes(n.task.status),
+        ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
+      })
+    );
 
   // 着手できる委任: Todo と、占有の無い作業中(人間が作業中にした・占有が外れた)。
   // 優先度 → 古い順に並べ、上から取れば古い委任が後回しにならない
   const candidates = listTasks({ assigneeType: "ai", statuses: ["todo", "doing"] }).filter(
     (t) => (t.status === "todo" || !claimActive(t)) && actionable(t)
   );
+  // 締切超過・3日以内の物を先頭に置く(優先度と起票順だけだと、締切の迫った委任が下に沈む)
+  const soon = addDaysStr(todayStr(), AI_UNSTARTED_DUE_WINDOW_DAYS);
+  const urgent = (t: Task) => !!t.dueDate && t.dueDate <= soon;
   const delegatedTodo = candidates
-    .sort((a, b) => (a.priority ?? 9) - (b.priority ?? 9) || a.createdAt.localeCompare(b.createdAt))
+    .sort(
+      (a, b) =>
+        Number(urgent(b)) - Number(urgent(a)) ||
+        (urgent(a) && urgent(b) ? a.dueDate!.localeCompare(b.dueDate!) : 0) ||
+        (a.priority ?? 9) - (b.priority ?? 9) ||
+        a.createdAt.localeCompare(b.createdAt)
+    )
     .filter(take)
-    .map((t) => item(t));
+    .map((t) => {
+      const turn = silentHumanTurn(t.id);
+      const extra = {
+        ...(urgent(t) ? { urgent: true, dueDate: t.dueDate } : {}),
+        ...turn,
+      };
+      return item(t, Object.keys(extra).length ? extra : undefined);
+    });
 
   const allStale = staleTasks();
   const stale = allStale

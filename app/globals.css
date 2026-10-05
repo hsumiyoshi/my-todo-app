@@ -14,7 +14,16 @@
   --accent-soft: #e8edfb;
   --accent-text: #ffffff;
   --danger: #e5484d;
+  /* 小さな文字の赤(白地で 4.5:1 以上) */
+  --danger-strong: #b42328;
   --warning: #c9770a;
+  /* 小さな文字に使う濃い色(地の上で実効コントラスト3.0以上。--warning などは面と線の色) */
+  --warning-text: #9a5a05;
+  --approve-bg: #1f7a3d;
+  --prio-0: #c62828;
+  --prio-1: #9a5a05;
+  --prio-2: #3451d1;
+  --prio-3: #6b7078;
   --me-text: #0f766e;
   --me-bg: #e6f6f4;
   --ai-text: #7c3aed;
@@ -47,7 +56,14 @@
     --accent-soft: #233055;
     --accent-text: #ffffff;
     --danger: #ef6a6e;
+    --danger-strong: #ef6a6e;
     --warning: #e0913f;
+    --warning-text: #e0913f;
+    --approve-bg: #2b8f4c;
+    --prio-0: #ff6b6e;
+    --prio-1: #f5a623;
+    --prio-2: #8099ff;
+    --prio-3: #a5a9b1;
     --me-text: #5eead4;
     --me-bg: #123b36;
     --ai-text: #c4b5fd;
@@ -2749,7 +2765,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .radar-label {
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--warning);
+  color: var(--warning-text);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -2881,13 +2897,15 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   margin-top: 10px;
 }
 
+/* 承認は塗りつぶし+白文字(緑の文字だけだと白地で2.9しか出ない) */
 .btn.approve {
-  color: var(--done, #2fae5a);
-  border-color: currentColor;
+  color: #fff;
+  background: var(--approve-bg);
+  border-color: var(--approve-bg);
 }
 
 .btn.approve:hover {
-  background: rgba(47, 174, 90, 0.1);
+  filter: brightness(1.08);
 }
 
 /* 質問箱 */
@@ -3057,7 +3075,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.25);
-  z-index: 90;
+  z-index: 110; /* モーダル(100)より上に出す。裏に開いて見えないまま入力を受けていた */
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -3384,6 +3402,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-modal {
     width: 100%;
+    /* キーボード表示中の 375px でも見出しと本文欄が上へ押し出されないよう、残りの高さに収めてスクロールさせる */
+    max-height: calc(100dvh - var(--kb, 0px) - 8px);
+    overflow-y: auto;
     background: var(--surface);
     border-radius: 14px 14px 0 0;
     padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
@@ -3703,7 +3724,7 @@ button.waiting-line.question:hover {
 /* ===== ホーム: 予定日(やる日)と締切の表示 ===== */
 
 .meta-date.carried {
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 .meta-date.due-badge {
@@ -4177,8 +4198,14 @@ button.horizon-head {
   .horizon-group .chip-claimed ~ .chip-ai {
     display: none;
   }
+  /* 狭い画面では種類の説明を2行目に出す(隠すと、なぜ止まっているのか分からない) */
+  .radar-item {
+    flex-wrap: wrap;
+  }
   .radar-kind {
-    display: none;
+    width: 100%;
+    margin-left: 0;
+    white-space: normal;
   }
 }
 
@@ -4566,4 +4593,255 @@ button.horizon-head {
     margin-top: -5px;
     margin-bottom: -5px;
   }
+}
+
+/* ===== v70: 8回目のレビュー対応 ===== */
+
+/* 追加欄は複数行(長い発注文を見返せる)。読み取った内容をチップで出す */
+.mqa-input {
+  font-family: inherit;
+  line-height: 1.45;
+  resize: none;
+}
+.mqa-parsed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+/* タスク詳細: 受け入れ条件と担当AIは折りたたまずに出す */
+.form-grid.ai-fields {
+  margin: 10px 0 4px;
+}
+
+/* タスク詳細の中の質問カード(判断待ち) */
+.detail-questions {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0;
+}
+.detail-question {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warning);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.detail-question-head {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-bottom: 4px;
+}
+.detail-question .question-options {
+  margin: 8px 0;
+}
+
+/* 文中のリンク風ボタン(検収待ちの帯の「検収へ」など) */
+.link-btn {
+  margin-left: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 統計の推移グラフ: 縦軸は固定の左列、棒だけを横スクロール。凡例と表はスクロールの外 */
+.chart-row {
+  display: flex;
+  align-items: flex-start;
+}
+.chart-axis {
+  flex: none;
+}
+.chart-row .chart-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.chart-box {
+  position: relative;
+}
+
+/* ダーク: 週次の今の手順の番号は、明るい青の丸に濃い文字(白文字だと2.8) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .weekly-steps li.current .weekly-step-no {
+    color: #10131a;
+  }
+}
+
+/* 停滞レーダーの行と、その場で直す操作(Backlog のAI委任を Todo へ) */
+.radar-item-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.radar-item-row .radar-item {
+  flex: 1;
+  min-width: 0;
+}
+.radar-act {
+  flex: none;
+  font-size: 12px;
+  padding: 0 10px;
+}
+
+
+/* 週次の日付ボタンは1行で(押すとその日に移して次へ進む) */
+.weekly-date .btn {
+  white-space: nowrap;
+}
+
+/* 375px では日付欄とボタン2つが1行に収まらず「来週へ」がはみ出した。収まらなければ折り返す */
+.weekly-date {
+  flex-wrap: wrap;
+}
+.weekly-date input {
+  min-width: 0;
+}
+/* 「新しいやる日」と入力欄の間を空ける */
+.weekly-date label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* 「今すぐ送る」で送れなかった知らせ。帯の中の別の行に、エラーの色で出す */
+.weekly-stuck {
+  display: block;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  /* ライトでは白地に濃い赤で、読める濃さ(4.5:1 以上)にする */
+  background: var(--bg);
+  color: var(--danger-strong);
+  font-weight: 600;
+}
+
+/* ===== v72: 9回目のレビュー対応 ===== */
+
+/* 送信待ちの追加(圏外で追加した物)。薄く出し、番号は送信後に付く */
+.queued-adds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.queued-adds-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.queued-adds-item {
+  opacity: 0.75;
+}
+
+
+/* タスク詳細: 送信待ちに回った編集(電波が戻ったら送る) */
+.save-state.queued {
+  color: var(--warning-text);
+}
+
+/* 追加の待ち相手(追加先が他者待ちの時だけ出る) */
+.mqa-who {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.mqa-who input,
+.qa-who {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+}
+.qa-who {
+  width: 100%;
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+/* 押せないボタンは見た目でも分かるように薄くする(質問の「送る」など) */
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 週次: 最後のカードの後、取り消しの猶予の間だけ出す */
+.weekly-card-done {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* 質問の選択肢も、押せない間は薄くする(送信中に固まって見えないように) */
+.question-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 判断待ちのコメント欄の案内(タッチ端末でも隠さない) */
+.comment-answer-note {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warning);
+  color: var(--warning-text);
+  font-size: 13px;
+}
+
+/* 詳細の待ち相手(他者待ちの間だけ出す) */
+.waiting-chip {
+  font-weight: 600;
+}
+
+/* 追加モーダル: 縦に収まらない時は中身をスクロールさせ、入力欄やボタンを潰さない */
+.mqa-modal > * {
+  flex-shrink: 0;
+}
+
+/* 詳細の見出し: 右上の × と保存状態が重ならないよう、× の幅を空ける */
+.modal-head {
+  padding-right: 36px;
+}
+
+/* 週次: 送信中の印はカードの右上に重ねる(カードの中身を動かさない) */
+.weekly-card {
+  position: relative;
+}
+.weekly-sending {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.weekly-sending + .weekly-count {
+  margin-left: 8px;
+}
+
+/* 週次で、判断のキーを押した時の案内。エラーではないので赤にしない */
+.weekly-hint {
+  display: block;
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--text-3);
 }

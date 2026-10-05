@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "./db";
-import { notificationLog } from "./schema";
+import { notificationLog, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
 import type { Task } from "./tasks";
 
@@ -12,10 +12,28 @@ import type { Task } from "./tasks";
  *   アプリを触っている本人への通知は意味がなく、ステータス巡回のたびに鳴ってうるさいだけ
  * 失敗しても本体の処理は止めない(ベストエフォート)。
  */
-export async function dispatchAiTask(task: Task, actor?: string): Promise<void> {
+export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?: "unclaimed" } = {}): Promise<void> {
   try {
+    // 同じ処理の中で片付けた物には送らない(「Archive する」の回答は Todo へ戻してから片付けるので、
+    // 片付けた委任に ai_task_ready が飛んでいた)。処理が確定してから今の状態を確かめる
+    await new Promise((r) => setTimeout(r, 0));
+    const now = getDb().select({ status: tasks.status, assigneeType: tasks.assigneeType }).from(tasks).where(eq(tasks.id, task.id)).get();
+    if (!now || now.status !== "todo" || now.assigneeType !== "ai") return;
     const webhook = process.env.DISPATCH_WEBHOOK_URL;
     if (webhook) {
+      // 手を引いた委任の起こし直しは、同じタスクにつき1日1回まで(起動→手を引く→起動が、人間に見えないまま続いた)
+      if (opts.reason === "unclaimed") {
+        const db = getDb();
+        const today = new Date().toLocaleDateString("sv-SE");
+        const kind = "ai_dispatch_unclaimed";
+        const sent = db
+          .select({ id: notificationLog.id })
+          .from(notificationLog)
+          .where(and(eq(notificationLog.kind, kind), eq(notificationLog.taskId, task.id), eq(notificationLog.sentOn, today)))
+          .get();
+        if (sent) return;
+        db.insert(notificationLog).values({ kind, taskId: task.id, sentOn: today, createdAt: new Date().toISOString() }).run();
+      }
       await fetch(webhook, {
         method: "POST",
         headers: {
@@ -26,7 +44,9 @@ export async function dispatchAiTask(task: Task, actor?: string): Promise<void> 
         },
         body: JSON.stringify({
           event: "ai_task_ready",
-          task: { id: task.id, seq: task.seq, title: task.title },
+          // 名指しと起こした理由も渡す(名指しの物まで別のセッションで起動していた)
+          task: { id: task.id, seq: task.seq, title: task.title, assigneeId: task.assigneeId ?? null },
+          ...(opts.reason ? { reason: opts.reason } : {}),
           briefingPath: `/api/tasks/${task.id}/briefing`,
         }),
         signal: AbortSignal.timeout(8000),

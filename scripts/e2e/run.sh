@@ -22,6 +22,14 @@ SETS=(
   "e2e:r2ui"
   "e2e:b4"
   "e2e:r5api"
+  "e2e:r8net"
+  "e2e:r10net"
+  "e2e:r13api"
+  "e2e:r13net"
+  "e2e:r14net"
+  "e2e:r15net"
+  "e2e:r18net"
+  "e2e:r19net"
   "ui:r4ui"
 )
 # どの組にも入っていないテストは失敗にする(新しいテストを足して SETS に書き忘れると、黙って流れない)

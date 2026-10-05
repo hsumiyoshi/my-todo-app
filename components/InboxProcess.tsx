@@ -1,13 +1,25 @@
 "use client";
 
 import AttentionBell from "./AttentionBell";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { patchTask, showToast } from "./taskActions";
-import { actorInfo, type ApiTask } from "./types";
+import {
+  fetchWithTimeout,
+  getJson,
+  isModalOpen,
+  readJson,
+  flushQueue,
+  hasQueued,
+  OFFLINE_LOADING,
+  patchTask,
+  QUEUE_EVENT,
+  queuedLabels,
+  showToast,
+} from "./taskActions";
+import { actorInfo, STATUS_LABELS, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { DueChip, SchedChip } from "./RowParts";
@@ -51,6 +63,16 @@ export default function InboxProcess() {
   const [acceptance, setAcceptance] = useState("");
   const [waitingFor, setWaitingFor] = useState("");
   const [busy, setBusy] = useState(false);
+  // 1秒を超えて待つ時だけ「送信中…」を出す(遅い回線で、押した後に何も出ないまま待たされた)
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), 1000);
+    return () => clearTimeout(timer);
+  }, [busy]);
   // 週次レビューから来た時の戻り先(?return=/weekly?step=1)。同一サイト内のパスだけ受け付ける
   const [returnTo, setReturnTo] = useState<string | null>(null);
   useEffect(() => {
@@ -58,31 +80,128 @@ export default function InboxProcess() {
     if (r && r.startsWith("/") && !r.startsWith("//")) setReturnTo(r);
   }, []);
 
-  const load = useCallback(async () => {
-    const res = await fetch("/api/tasks?status=inbox");
+  // 電波が無いと fetch が失敗する。「読み込み中…」のまま止めず、取れなかったことを出す
+  const [offline, setOffline] = useState(false);
+  // 読み込みの連番と、手元の操作(振り分け・取り消し)の連番。後から返った古い応答で並びを巻き戻さない
+  // (取り消して戻したカードが消え、振り分け済みのカードが末尾に戻っていた)
+  const loadSeq = useRef(0);
+  const mutationSeq = useRef(0);
+  const queueRef = useRef<ApiTask[] | null>(null);
+  const currentIdRef = useRef<string | null>(null);
+  // 読めたかを返す。応答・本文は8秒で諦める(「今すぐ送る」の後の読み直しが返らず、全ボタンが固まった)。
+  // refreshCurrent: 今のカードも新しい値に入れ替える(「今すぐ送る」の後だけ)。
+  // ふだんの裏の読み直しでは今のカードを差し替えない(別の端末の変更を黙って取り込み、押す前の確かめが効かなかった)
+  const load = useCallback(async (opts: { refreshCurrent?: boolean } = {}): Promise<boolean> => {
+    const mySeq = ++loadSeq.current;
+    const myMutation = mutationSeq.current;
+    let res: Response;
+    try {
+      res = await fetchWithTimeout("/api/tasks?status=inbox");
+    } catch {
+      setOffline(true);
+      return false;
+    }
+    setOffline(false);
     if (res.status === 401) {
       router.push("/login");
-      return;
+      return false;
     }
-    if (!res.ok) return;
-    const tasks = (await res.json()).tasks as ApiTask[];
+    if (!res.ok) return false;
+    const body = await readJson(res);
+    if (!body) return false;
+    // 後から始めた読み込みがある・読み込みの間に手元で振り分けた時は、この応答を使わない
+    if (mySeq !== loadSeq.current || myMutation !== mutationSeq.current) return true;
+    const tasks = (body as unknown as { tasks: ApiTask[] }).tasks;
     // 入れた順(古い順)に裁く
     tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    setQueue(tasks);
-    setSkipped(new Set());
+    const fresh = new Map(tasks.map((t) => [t.id, t]));
+    const old = queueRef.current;
+    const curId = currentIdRef.current;
+    const cur = old?.find((t) => t.id === curId);
+    if (old && cur && !opts.refreshCurrent) {
+      const latest = fresh.get(cur.id);
+      if (!latest) {
+        // 見ているカードが別の所で Inbox から出た: 黙って替えず、題名を添えて知らせる
+        const name = cur.title.length > 18 ? `${cur.title.slice(0, 18)}…` : cur.title;
+        showToast({ text: `#${cur.seq}「${name}」は別の所で振り分けられたので外しました` });
+      } else if (latest.title !== cur.title || (latest.acceptance ?? "") !== (cur.acceptance ?? "") || (latest.waitingFor ?? "") !== (cur.waitingFor ?? "")) {
+        // 見ているカードの中身が変わった: カードは差し替えず、押す前の確かめで止めて見せ直す
+        setChangedNote(`#${cur.seq} は別の所で内容が変わっています。振り分けを押すと新しい値を見せます`);
+      }
+    }
+    // 読み直しは差分で取り込む。今の並び(取り消して戻したカード・後回し)は保ち、新しく Inbox に来た物だけ末尾に足す
+    // (丸ごと差し替えると、取り消しで戻ったカードの位置と書きかけの欄が崩れた)
+    setQueue((q) => {
+      if (!q) return tasks;
+      const kept = q
+        .filter((t) => fresh.has(t.id))
+        .map((t) => (t.id === curId && !opts.refreshCurrent ? t : fresh.get(t.id)!));
+      const known = new Set(kept.map((t) => t.id));
+      return [...kept, ...tasks.filter((t) => !known.has(t.id))];
+    });
+    // 「後で」にした物は読み直しでも先頭へ戻さない(戻すのは「後回しをもう一度見る」だけ)
+    return true;
   }, [router]);
 
   useEffect(() => {
     load();
+    // つながった時・画面に戻った時・別の所で台帳が変わった時(送った完了の取り消しなど)に読み直す
+    // (遅い回線で一度オフライン表示になると、つながっても読み直さなかった)
+    const reload = () => void load();
+    const onVisible = () => {
+      if (!document.hidden) reload();
+    };
+    window.addEventListener("online", reload);
+    window.addEventListener(REFRESH_EVENT, reload);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", reload);
+      window.removeEventListener(REFRESH_EVENT, reload);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   const current = queue?.find((t) => !skipped.has(t.id)) ?? null;
-
+  currentIdRef.current = current?.id ?? null;
+  queueRef.current = queue;
+  // 送信待ちが残るカードは、押す前に振り分けられないと分かるようにする(押して初めてエラーが出ていた)
+  const [, setQueueTick] = useState(0);
   useEffect(() => {
-    setTitle(current?.title ?? "");
-    setAcceptance(current?.acceptance ?? "");
-    setWaitingFor(current?.waitingFor ?? "");
-  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const onQueue = () => setQueueTick((v) => v + 1);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => window.removeEventListener(QUEUE_EVENT, onQueue);
+  }, []);
+  const queuedHere = current ? hasQueued(current.id) : false;
+
+  // 他者待ち・AIへ を押した時だけ、その判断に要る欄を出す(常に出すとカードの半分を占める)。
+  // 長押しシートの他者待ちと同じく「選ぶ → 書く → もう一度押して移す」の流れにする
+  const [asking, setAsking] = useState<"waiting" | "ai" | null>(null);
+  // 押す前の読み直しで見つけた変更の知らせ(カードが替わるまで残す)
+  const [changedNote, setChangedNote] = useState("");
+  useEffect(() => setChangedNote(""), [current?.id]);
+  // カードを出した時の値。書き直したかはこの値と比べる。読み直しで新しい値が来たら、書き直していない欄だけ入れ直す
+  // (「今すぐ送る」で送った題名を、古い題名の欄が振り分けで上書きした)
+  const shown = useRef<{ id: string; title: string; acceptance: string; waitingFor: string } | null>(null);
+  useEffect(() => {
+    const next = {
+      id: current?.id ?? "",
+      title: current?.title ?? "",
+      acceptance: current?.acceptance ?? "",
+      waitingFor: current?.waitingFor ?? "",
+    };
+    const prev = shown.current;
+    shown.current = next;
+    if (!prev || prev.id !== next.id) {
+      setTitle(next.title);
+      setAcceptance(next.acceptance);
+      setWaitingFor(next.waitingFor);
+      setAsking(null);
+      return;
+    }
+    setTitle((v) => (v === prev.title ? next.title : v));
+    setAcceptance((v) => (v === prev.acceptance ? next.acceptance : v));
+    setWaitingFor((v) => (v === prev.waitingFor ? next.waitingFor : v));
+  }, [current?.id, current?.title, current?.acceptance, current?.waitingFor]);
 
   const act = async (action: Action | "skip") => {
     if (!current || busy) return;
@@ -93,6 +212,7 @@ export default function InboxProcess() {
     const patch: Record<string, unknown> = {};
     if (title.trim() && title.trim() !== current.title) patch.title = title.trim();
     if (acceptance.trim() !== (current.acceptance ?? "")) patch.acceptance = acceptance.trim();
+    const replace = (t: ApiTask) => setQueue((q) => (q ?? []).map((x) => (x.id === t.id ? t : x)));
     switch (action) {
       case "today":
         Object.assign(patch, { status: "todo", scheduledDate: todayLocal() });
@@ -106,11 +226,19 @@ export default function InboxProcess() {
         Object.assign(patch, { status: "backlog", scheduledDate: null });
         break;
       case "ai":
-        // 受け入れ条件は任意。書いてあれば作業指示書に載る
+        // 受け入れ条件は任意。最初の1回は欄を出し、書くか、もう一度押せば移す
+        if (asking !== "ai" && !acceptance.trim()) {
+          setAsking("ai");
+          return;
+        }
         Object.assign(patch, { status: "todo", assigneeType: "ai" });
         break;
       case "waiting":
         if (!waitingFor.trim()) {
+          if (asking !== "waiting") {
+            setAsking("waiting");
+            return;
+          }
           showToast({ text: "他者待ちにするには「誰の何を待つか」を書いてください", tone: "error" });
           return;
         }
@@ -125,7 +253,49 @@ export default function InboxProcess() {
     }
     setBusy(true);
     try {
-      const res = await fetch(`/api/tasks/${current.id}`, {
+      // 同じタスクの送信待ちが残っていれば先に送る(後の再送がこの振り分けを上書きしないように)
+      if (hasQueued(current.id)) await flushQueue();
+      // 送り切れなければ振り分けない(後から届いた古い更新が、この振り分けを上書きした)
+      if (hasQueued(current.id)) {
+        showToast({ text: `#${current.seq} は送信待ちの更新が残っています。つながってから振り分けてください`, tone: "error" });
+        return;
+      }
+      // 押す前に読み直す。裏の再送で完了した物を「今日やる」が Todo に戻し、送った題名を古いカードが上書きした
+      const check = await getJson(`/api/tasks/${current.id}`);
+      if (check?.notFound) {
+        showToast({ text: `#${current.seq} は削除されていたので外しました` });
+        setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
+        return;
+      }
+      if (!check?.task) {
+        showToast({ text: `#${current.seq} を読み直せませんでした。電波の良い所でもう一度押してください`, tone: "error" });
+        return;
+      }
+      const latest = check.task as ApiTask;
+      if (latest.status !== "inbox") {
+        showToast({ text: `#${current.seq} は${STATUS_LABELS[latest.status] ?? latest.status}になっていたので外しました` });
+        setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
+        return;
+      }
+      // 何が変わったかを出す(受け入れ条件だけが変わると、カードの見た目が同じまま知らせだけ出ていた)
+      const changed: string[] = [];
+      if (latest.title !== current.title) changed.push(`題名が「${latest.title.length > 20 ? `${latest.title.slice(0, 20)}…` : latest.title}」に`);
+      if ((latest.acceptance ?? "") !== (current.acceptance ?? "")) changed.push("受け入れ条件が");
+      if ((latest.waitingFor ?? "") !== (current.waitingFor ?? "")) changed.push("待ち相手が");
+      if (changed.length > 0) {
+        replace(latest);
+        // 自分で書き直した題名は欄に残る。そのまま押すと、別の端末の題名を上書きすることも伝える
+        // 何が変わったかは、押し直すまでカードの上に残す(4秒のトーストでは見直す前に消えた)。
+        // 送信待ちが後から送った自分の編集のこともあるので「別の所で」と書く
+        const mine = latest.title !== current.title && title.trim() !== current.title;
+        setChangedNote(
+          `#${current.seq} は別の所で${changed.join("・")}変わっていました。新しい値で見直してから押してください${
+            mine ? "。欄の題名はあなたの書き直しのままです。そのまま押すと、書き直した題名で上書きします" : ""
+          }${(latest.acceptance ?? "") !== (current.acceptance ?? "") ? `。新しい受け入れ条件: ${latest.acceptance || "(なし)"}` : ""}`
+        );
+        return;
+      }
+      const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -142,6 +312,7 @@ export default function InboxProcess() {
         acceptance: "acceptance" in patch ? (patch.acceptance as string) || null : current.acceptance,
       };
       setDone((v) => v + 1);
+      mutationSeq.current += 1;
       setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       // 「済んだ」は一覧の1タップ完了と同じく取り消せるようにする(押し間違えで消えたままにしない)
@@ -153,15 +324,45 @@ export default function InboxProcess() {
           action: {
             label: "取り消す",
             run: () => {
-              void patchTask(handled.id, { revert: true });
+              // 押した結果を知らせる(押してもカードが今のカードの後ろに戻るだけで、戻ったか分からなかった)
+              void patchTask(handled.id, { revert: true, from: "done" }, { label: `#${handled.seq} の完了の取り消し` }).then((r) => {
+                // 戻せなかったカードは完了のままなので、並びから外し直す
+                if (!r.ok && !r.queued) {
+                  setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
+                  setDone((v) => v + 1);
+                }
+                showToast({
+                  id: "complete",
+                  text: r.ok
+                    ? `「${name}」の完了を取り消しました。今のカードの次に出します`
+                    : r.queued
+                      ? `「${name}」の完了の取り消しは送信待ちです。今のカードの次に出します`
+                      : `「${name}」の完了を取り消せませんでした`,
+                  tone: r.ok || r.queued ? undefined : "error",
+                });
+              });
               setDone((v) => Math.max(0, v - 1));
-              setQueue((q) => [handled, ...(q ?? [])]);
+              mutationSeq.current += 1;
+              // 今のカードの後ろに戻す(先頭に戻すと、今のカードの書きかけの題名が入れ直しで消えた)
+              setQueue((q) => {
+                const list = (q ?? []).filter((t) => t.id !== handled.id);
+                const at = list.findIndex((t) => t.id === currentIdRef.current);
+                return at < 0 ? [handled, ...list] : [...list.slice(0, at + 1), handled, ...list.slice(at + 1)];
+              });
             },
           },
         });
       }
-    } catch {
-      showToast({ text: "オフラインのため振り分けできませんでした", tone: "error" });
+    } catch (err) {
+      // 打ち切りは届いているかもしれない。読み直して、残っていれば押し直してもらう
+      showToast({
+        text:
+          err instanceof DOMException && err.name === "AbortError"
+            ? `#${current.seq} の応答がありません。届いている可能性があるので、読み直しました。残っていれば押し直してください`
+            : "通信できず振り分けできませんでした",
+        tone: "error",
+      });
+      void load();
     } finally {
       setBusy(false);
     }
@@ -169,6 +370,8 @@ export default function InboxProcess() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -191,12 +394,18 @@ export default function InboxProcess() {
       <div className="page-header">
         <h1 className="view-title">Inbox整理</h1>
         <div className="header-tools">
+          {/* 送信中の印は件数の隣に出す(判断バーの直前に差し込むと、バーが押し下げられた。週次と同じ置き方) */}
+          {slow && (
+            <span className="weekly-sending" role="status">
+              送信中…
+            </span>
+          )}
           {queue && current && <span className="weekly-progress">残り {queue.length}</span>}
           <AttentionBell />
         </div>
       </div>
       {queue === null ? (
-        <div className="empty">読み込み中…</div>
+        <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : !current ? (
         <div className="empty">
           {queue.length > 0
@@ -240,6 +449,11 @@ export default function InboxProcess() {
           }}
         >
           <p className="process-hint">次の行動が分かる書き方に直してから振り分ける。2分で済むなら今やって「済んだ」</p>
+          {changedNote && (
+            <div className="review-notice" role="status">
+              {changedNote}
+            </div>
+          )}
           <div className="process-title-row">
             <span className="task-id">#{current.seq}</span>
             {/* 長いタイトルは折り返して全文を見せる(1行の input では書き直す前の後半が見えない) */}
@@ -248,7 +462,7 @@ export default function InboxProcess() {
               value={title}
               onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                   e.preventDefault();
                   (e.target as HTMLTextAreaElement).blur();
                 }
@@ -275,25 +489,80 @@ export default function InboxProcess() {
               追加: {fmtLong(current.createdAt.slice(0, 10))}・{actorInfo(current.createdBy).label}
             </span>
           </div>
-          <div className="process-fields">
-            <label>
-              <span>他者待ちの相手・内容(他者待ちにする時)</span>
-              <input
-                value={waitingFor}
-                onChange={(e) => setWaitingFor(e.target.value)}
-                placeholder="例: 税理士から決算資料"
-              />
-            </label>
-            <label>
-              <span>受け入れ条件(AIへ渡す時・任意)</span>
-              <textarea
-                value={acceptance}
-                onChange={(e) => setAcceptance(e.target.value)}
-                rows={2}
-                placeholder="例: テストが通り、スマホ幅で表示が崩れないこと"
-              />
-            </label>
-          </div>
+          {asking && (
+            <div className="process-fields">
+              {asking === "waiting" ? (
+                <label>
+                  <span>誰(何)を待つ? 書いたら、もう一度「他者待ち」で移す</span>
+                  <input
+                    autoFocus
+                    value={waitingFor}
+                    onChange={(e) => setWaitingFor(e.target.value)}
+                    placeholder="例: 税理士から決算資料"
+                  />
+                </label>
+              ) : (
+                <label>
+                  <span>受け入れ条件(任意)。書くか空のまま、もう一度「AIへ」で移す</span>
+                  <textarea
+                    autoFocus
+                    value={acceptance}
+                    onChange={(e) => setAcceptance(e.target.value)}
+                    rows={2}
+                    placeholder="例: テストが通り、スマホ幅で表示が崩れないこと"
+                  />
+                </label>
+              )}
+            </div>
+          )}
+          {queuedHere && (
+            <div className="review-notice" role="status">
+              このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで振り分けられません。「後で」で次へ進めます{" "}
+              {/* 週次と同じく、その場で送れるようにする */}
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={async () => {
+                  // 読み直しが終わるまで振り分けを止める(終わる前に押すと、送った自分の題名で「変わっていました」と出た)
+                  setBusy(true);
+                  // 送る物に完了が含まれていれば、送れた知らせ(取り消し付き)が列から出る。重ねて出さないために覚えておく
+                  const sendsDone = queuedLabels(current.id).split("・").some((l) => l.endsWith("の完了"));
+                  try {
+                    await flushQueue();
+                    if (hasQueued(current.id)) {
+                      showToast({ text: "まだ送れません。電波の良い所でもう一度押してください", tone: "error" });
+                      return;
+                    }
+                    // 送った結果、Inbox から出た(完了など)カードは、知らせてから外す(黙って次のカードに替わっていた)
+                    const latest = await getJson(`/api/tasks/${current.id}`);
+                    if (latest?.notFound || (latest?.task && latest.task.status !== "inbox")) {
+                      // 知らせたカードは読み直しを待たずに外す(読み直しに失敗するとカードが残っていた)。題名も添える
+                      const name = current.title.length > 18 ? `${current.title.slice(0, 18)}…` : current.title;
+                      // 自分の完了を送っただけなら、列の「完了を送りました」に任せる(トーストが2枚重なっていた)
+                      const status = latest?.task?.status as string | undefined;
+                      if (!(status === "done" && sendsDone)) {
+                        showToast({
+                          text: latest?.notFound
+                            ? `#${current.seq}「${name}」は削除されていたので外しました`
+                            : `#${current.seq}「${name}」は${status === "done" ? "完了" : STATUS_LABELS[status!] ?? status}になったので外しました`,
+                        });
+                      }
+                      setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
+                    }
+                    // 送れた知らせは列のトーストに任せる(2つ重なっていた)。読み直して欄を新しい値で入れ直す
+                    // 読み直せなくても一覧は消さず、知らせてボタンを戻す
+                    if (!(await load({ refreshCurrent: true }))) {
+                      showToast({ text: "送れましたが、一覧を読み直せませんでした。電波の良い所で開き直してください", tone: "error" });
+                    }
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                今すぐ送る
+              </button>
+            </div>
+          )}
           <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>
             {ACTIONS.map((a) => (
               <button
@@ -301,7 +570,7 @@ export default function InboxProcess() {
                 className={`btn ${a.primary ? "primary" : ""} ${a.danger ? "danger" : ""} ${
                   a.whileEditing ? "" : "hide-while-editing"
                 }`}
-                disabled={busy}
+                disabled={busy || queuedHere}
                 onClick={() => act(a.action)}
               >
                 <span className="keycap">{a.key}</span> {a.label}

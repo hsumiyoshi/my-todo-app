@@ -6,6 +6,7 @@ import Link from "next/link";
 import QuickAdd from "./QuickAdd";
 import TaskList from "./TaskList";
 import { STATUS_LABELS } from "./types";
+import { isModalOpen } from "./taskActions";
 
 export default function StatusView({ status }: { status: string }) {
   const [query, setQuery] = useState("");
@@ -14,6 +15,8 @@ export default function StatusView({ status }: { status: string }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       if (
         e.key === "f" &&
         !e.metaKey &&

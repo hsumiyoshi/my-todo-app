@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateApi } from "@/lib/auth";
+import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { claimTask, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
@@ -8,6 +8,8 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
   const { id } = await params;
   try {
     const result = claimTask(id, actor);

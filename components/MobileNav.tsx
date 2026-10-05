@@ -24,20 +24,21 @@ export default function MobileNav() {
   const isReview = current === "review";
   const isWeekly = current === "weekly";
   const [reviewCount, setReviewCount] = useState(0);
-  const fabLabel = isStats
-    ? "統計"
-    : isHorizon
-      ? "ホライズン"
-      : isReview
-        ? "検収"
-        : isWeekly
-          ? "週次"
-          : current === "process"
-            ? "Inbox整理"
-          : pathname.startsWith("/tags/")
-            ? `#${decodeURIComponent(pathname.slice(6))}`
-            : // タスク詳細などビュー以外のページでは、パスをそのまま出さず汎用名にする
-              STATUS_LABELS[current] ?? "メニュー";
+  // 画面の見出しと同じ名前にする(ボタンの名前と見出しが違うと、今どこにいるか迷う)
+  const PAGE_LABELS: Record<string, string> = {
+    stats: "統計",
+    review: "検収",
+    weekly: "週次レビュー",
+    process: "Inbox整理",
+    timeline: "タイムライン",
+  };
+  const fabLabel = isHorizon
+    ? "ホライズン"
+    : PAGE_LABELS[current] ??
+      (pathname.startsWith("/tags/")
+        ? `#${decodeURIComponent(pathname.slice(6))}`
+        : // タスク詳細などビュー以外のページでは、パスをそのまま出さず汎用名にする
+          STATUS_LABELS[current] ?? "メニュー");
 
   const load = async () => {
     // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない

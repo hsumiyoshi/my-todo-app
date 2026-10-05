@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { isModalOpen } from "./taskActions";
 import { useRouter } from "next/navigation";
 import { PALETTE_EVENT } from "./CommandPalette";
 
@@ -35,6 +36,8 @@ export default function KeyNav() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // モーダルを開いている間は、画面の移動のキーも止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;

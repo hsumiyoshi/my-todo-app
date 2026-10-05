@@ -1,12 +1,16 @@
 "use client";
 
+import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
+import type { ApiTask } from "./types";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
-import { actorInfo } from "./types";
+import { actorInfo, STATUS_LABELS } from "./types";
+import { useLayer } from "./useLayer";
 
 interface Question {
   id: number;
@@ -24,6 +28,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   const [questions, setQuestions] = useState<Question[]>([]);
   const [openState, setOpenState] = useState(false);
   const open = embedded ? visible : openState;
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open && !embedded);
   const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof v === "function" ? v(open) : v;
     if (!embedded) setOpenState(next);
@@ -40,7 +46,13 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   // 選択肢は「選択→もう一度で確定」の2段階(誤タップ=誤指示の防止。回答は取り消せない)
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   // 回答直後は確認表示を挟む。次の質問の選択肢が同じ位置に出て、連打で誤回答するのを防ぐ
-  const [answered, setAnswered] = useState<{ seq: number | null | undefined } | null>(null);
+  const [answered, setAnswered] = useState<{
+    seq: number | null | undefined;
+    status?: string;
+    waitingFor?: string | null;
+    /** 片付けで一緒に取り下がった他の質問の数 */
+    others?: number;
+  } | null>(null);
   // 通知(?q=質問ID)や行の「判断待ち」から開く対象。読み込み後に該当質問へ合わせる
   const pendingFocus = useRef<{ questionId?: number; taskId?: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -101,7 +113,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && isTopLayer()) setOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -116,23 +128,51 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     setBusy(true);
     setNotice("");
     try {
-      const res = await fetch(`/api/questions/${q.id}/answer`, {
+      const res = await fetchWithTimeout(`/api/questions/${q.id}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answer: text }),
       });
       if (res.ok) {
+        drafts.current.delete(q.id);
         setFreeText("");
-        setAnswered({ seq: q.taskSeq });
+        // 本文も8秒で打ち切る(本文が止まると busy が戻らず、質問箱が固まった)。読めなければ台帳から読み直して ✓ を出す
+        const data = (await readJson(res)) as { task?: ApiTask; withdrawnOthers?: number } | null;
+        // 選んだ状態を次の質問へ持ち越さない
+        setSelectedOpt(null);
+        if (data) {
+          const task = data.task;
+          setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor, others: data.withdrawnOthers });
+        } else {
+          showArrived(q.taskSeq, q.taskId);
+        }
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       } else {
         // 二重回答・競合を握りつぶさない
-        const err = (await res.json().catch(() => null))?.error ?? "回答に失敗しました";
-        setNotice(err === "already answered" ? "この質問は既に回答済みでした。一覧を更新します" : err);
+        const err = (await readJson(res))?.error ?? "回答に失敗しました";
+        if (err.includes("回答済み") && timedOut.current.has(q.id)) {
+          // 打ち切りの後の押し直し: 自分の回答が届いていた
+          drafts.current.delete(q.id);
+          setFreeText("");
+          setNotice("先ほどの回答が届いていました");
+          showArrived(q.taskSeq, q.taskId);
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        } else {
+          setNotice(err.includes("回答済み") ? "この質問は別の場所で回答済みでした。一覧を更新します" : err);
+        }
         load();
       }
-    } catch {
-      setNotice("オフラインのため送信できませんでした。接続後にもう一度お試しください");
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        timedOut.current.add(q.id);
+        timedOutSeq.current.set(q.id, { seq: q.taskSeq, taskId: q.taskId });
+        // 選んだ選択肢を残す(選び直さないと押し直せず、2回押す必要があった)
+        const oi = q.options.indexOf(text);
+        if (oi >= 0) setSelectedOpt(oi);
+        setNotice("応答がありません。届いているかもしれません。もう一度押すと確かめます");
+      } else {
+        setNotice("通信できず送信できませんでした。入力は残してあります。もう一度押してください");
+      }
     } finally {
       setBusy(false);
     }
@@ -140,9 +180,55 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
 
   const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
 
-  // 質問が切り替わったら選択状態をリセット
+  // 表示中の質問は id で追う。再取得で前の質問が消えて並びがずれても、同じ質問を出し続ける
+  const shownId = useRef<number | null>(null);
+  useEffect(() => {
+    if (shownId.current === null) return;
+    const i = questions.findIndex((q) => q.id === shownId.current);
+    if (i >= 0 && i !== idx) setIdx(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions]);
+
+  // 書きかけの自由回答は質問ごとに持つ。◀▶ や一覧で切り替えても消さず、戻れば続きから書ける。
+  // 書きかけの質問が別の所で回答されて一覧から消えた時だけ、送っていないことを知らせる
+  // 応答が返らなかった回答(押し直しで「回答済み」と言われたら、自分の回答が届いていた)
+  const timedOut = useRef<Set<number>>(new Set());
+  const timedOutSeq = useRef(new Map<number, { seq: number | null | undefined; taskId: string }>());
+  // 届いていた回答の ✓ カードにも、タスクの戻り先を添える(読み直して確かめる)
+  const showArrived = (seq: number | null | undefined, taskId?: string) => {
+    setAnswered({ seq });
+    if (!taskId) return;
+    void fetchWithTimeout(`/api/tasks/${taskId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.task) setAnswered((cur) => (cur && cur.seq === seq ? { seq, status: d.task.status, waitingFor: d.task.waitingFor } : cur));
+      })
+      .catch(() => {});
+  };
+  const drafts = useRef(new Map<number, string>());
   useEffect(() => {
     setSelectedOpt(null);
+    const prev = shownId.current;
+    if (prev !== null && prev !== current?.id) {
+      if (freeText.trim()) drafts.current.set(prev, freeText);
+      if (!questions.some((q) => q.id === prev)) {
+        if (timedOut.current.has(prev)) {
+          // 応答が返らなかった回答が、実は届いていた(再取得で一覧から消えた)
+          timedOut.current.delete(prev);
+          drafts.current.delete(prev);
+          setNotice("先ほどの回答が届いていました");
+          // 押し直しで分かった時と同じく、どの質問に答えたかを ✓ のカードで出す
+          const info = timedOutSeq.current.get(prev);
+          showArrived(info?.seq, info?.taskId);
+        } else if (freeText.trim()) {
+          drafts.current.delete(prev);
+          setNotice("書きかけの回答を送る前に、その質問は別の所で回答されました。書きかけは送っていません");
+        }
+      }
+    }
+    shownId.current = current?.id ?? null;
+    setFreeText(current ? drafts.current.get(current.id) ?? "" : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
 
   const pickOption = (q: Question, i: number) => {
@@ -162,6 +248,10 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // 上にモーダルなどの層が重なっている間は答えない(裏のベルに判断が送られた)
+      if (embedded ? modalLayer.count() > 0 : !isTopLayer()) return;
+      // 「回答しました」の表示中は受けない(画面に出ていない次の質問に答えていた。回答は取り消せない)
+      if (answered) return;
       const n = Number(e.key);
       if (n >= 1 && n <= current.options.length) {
         e.preventDefault();
@@ -175,7 +265,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, current?.id, busy, selectedOpt]);
+  }, [open, current?.id, busy, selectedOpt, answered]);
 
 
   useEffect(() => {
@@ -211,7 +301,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
           {answered ? (
             <div className="question-answered" role="status">
               <p>
-                ✓ #{answered.seq} に回答しました。タスクはTodoに戻りました
+                ✓ #{answered.seq} に回答しました。{whereAfterAnswer(answered.status, answered.waitingFor)}
+                {answered.others ? `。他の質問 ${answered.others}件も取り下げました` : ""}
               </p>
               {questions.length > 0 ? (
                 <button className="btn primary" onClick={() => setAnswered(null)}>
@@ -270,6 +361,10 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 <input
                   value={freeText}
                   onChange={(e) => setFreeText(e.target.value)}
+                  onKeyDown={(e) => {
+                    // IME変換確定の Enter で送らない(Safari は確定時に isComposing=false・keyCode 229 を出すことがある)
+                    if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+                  }}
                   onFocus={() => setTyping(true)}
                   onBlur={() => setTimeout(() => setTyping(false), 200)}
                   placeholder={current.options.length ? "または自由に回答…" : "回答を入力…"}
@@ -321,4 +416,13 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       {viewing && <TaskModal id={viewing} onClose={() => setViewing(null)} />}
     </div>
   );
+}
+
+/** 回答の後にタスクがどこへ戻ったか(質問前の置き場へ戻る。他の質問が残れば判断待ちのまま) */
+function whereAfterAnswer(status: string | undefined, waitingFor: string | null | undefined): string {
+  if (!status) return "";
+  if (status === "waiting") return "他の質問が残っているため、判断待ちのままです";
+  if (status === "archived") return "タスクを Archive しました(Archived の一覧で見られます)";
+  if (status === "waiting_ext") return `タスクは他者待ち${waitingFor ? `(${waitingFor})` : ""}へ戻りました`;
+  return `タスクは${STATUS_LABELS[status] ?? status}へ戻りました`;
 }

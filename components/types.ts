@@ -88,11 +88,12 @@ export const STATUS_DOT: Record<string, { color: string; hollow?: boolean; dashe
 };
 
 /** 優先度 P0(緊急)〜P3(低)。null = 未設定 */
+/** 優先度の文字色。小さな文字なので、ライト・ダークそれぞれで読める濃さの CSS 変数にする(globals.css) */
 export const PRIORITY_COLORS: Record<number, string> = {
-  0: "#e5484d",
-  1: "#f5a623",
-  2: "#4a6cf7",
-  3: "#9a9ea6",
+  0: "var(--prio-0)",
+  1: "var(--prio-1)",
+  2: "var(--prio-2)",
+  3: "var(--prio-3)",
 };
 
 /** 履歴の「更新」に出す項目名。英語のキー名のまま見せない */

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateApi } from "@/lib/auth";
+import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { askQuestion, listOpenQuestions } from "@/lib/questions";
 import { ValidationError } from "@/lib/tasks";
 
@@ -14,6 +14,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
   const body = await req.json().catch(() => null);
   if (!body?.taskId || !body?.text) {
     return NextResponse.json({ error: "taskId and text are required" }, { status: 400 });
@@ -22,7 +24,9 @@ export async function POST(req: NextRequest) {
     const question = askQuestion(
       body.taskId,
       body.text,
-      Array.isArray(body.options) ? body.options.map(String) : undefined,
+      // 文字列以外は lib で断る(String() で包むと MCP と判定がずれた)
+      // 配列でない値も lib へ渡して断らせる(黙って選択肢の無い質問を作り、MCP と判定がずれた)
+      body.options ?? undefined,
       actor
     );
     return NextResponse.json({ question }, { status: 201 });

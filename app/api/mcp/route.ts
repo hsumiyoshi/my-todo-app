@@ -9,7 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createMcpHandler } from "mcp-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { authenticateApi, type Actor } from "@/lib/auth";
+import { anonymousWriteError, authenticateApi, type Actor } from "@/lib/auth";
 import { computeStats } from "@/lib/stats";
 import {
   addComment,
@@ -24,14 +24,17 @@ import {
   listTasks,
   listUnreviewed,
   AUTO_REVIEWER,
+  completeTask,
   staleTasks,
   STALE_BUNDLE,
   STALE_KIND_LABELS,
   todayStr,
   updateTask,
+  type Task,
   type TaskFilters,
   type TaskInput,
   type ViewName,
+  ValidationError,
 } from "@/lib/tasks";
 import { buildBriefing } from "@/lib/briefing";
 import { sessionView, type ViewItem } from "@/lib/aiView";
@@ -42,6 +45,49 @@ const actorStore = new AsyncLocalStorage<Actor>();
 
 function currentActor(): Actor {
   return actorStore.getStore() ?? "ai:unknown";
+}
+
+/** 書き込むセッション。名前(X-Actor-Id)が無ければ止める(全員が同じ ai:unknown になり、占有が素通りする) */
+function writer(): Actor {
+  const actor = currentActor();
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) throw new ValidationError(anonymous);
+  return actor;
+}
+
+/**
+ * 回答を受けて再開してよいか(start_session の resume と next_ai_tasks で同じ判定を使う)。
+ * 人間担当は、質問した自分が占有している物だけ。片付けを望んだらしい回答の物は再開させない
+ */
+function canResume(v: ViewItem, me: Actor): boolean {
+  return (
+    !v.detail?.archiveRequested &&
+    ["todo", "doing"].includes(v.task.status) &&
+    (v.task.assigneeType === "ai" || v.task.claimedBy === me)
+  );
+}
+
+/**
+ * 人間担当への回答を受けたAIの次の一手。人間の作業中で占有の無い物は「手伝いを続ける」と言われても止まっていた。
+ * 占有が戻った物は「自分でやる」と言われた時の手の引き方を添える
+ */
+function helpStep(v: ViewItem, me: Actor): string | undefined {
+  if (v.task.assigneeType === "ai" || v.detail?.archiveRequested) return undefined;
+  if (v.task.status === "todo" && !v.task.claimedBy) {
+    return "人間の Todo です。手伝う時は claim_task で占有してから update_task で doing にしてください";
+  }
+  if (v.task.status === "doing" && !v.task.claimedBy) {
+    return "人間が作業中です。回答が「手伝いを続ける」なら claim_task で取り直して続けてください。「自分でやる」なら add_comment で受け取りだけ返してください";
+  }
+  if (v.task.status === "doing" && v.task.claimedBy === me) {
+    return "回答が「自分でやる」なら update_task で status=todo にしてください(人間の作業中のまま占有だけ外れます)";
+  }
+  return undefined;
+}
+
+/** 作業中の欄のうち、そのまま続けず確かめさせる物 */
+function needsCheck(v: ViewItem): boolean {
+  return !!v.detail?.humanStarted || !!v.detail?.archiveRequested || (!!v.detail?.answer && v.task.assigneeType !== "ai");
 }
 
 function ok(data: unknown) {
@@ -134,30 +180,32 @@ const handler = createMcpHandler(
       },
       async ({ quick, ...fields }) => {
         try {
+          let task: Task;
           if (quick) {
             const parsed = parseQuickInput(quick, todayStr());
-            return ok({
-              task: createTask(
+            task = createTask(
                 {
+                  // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
+                  ...(fields as Partial<TaskInput>),
                   title: parsed.title,
-                  tags: parsed.tags,
-                  dueDate: parsed.dueDate,
-                  scheduledDate: parsed.scheduledDate,
-                  project: parsed.project,
                   // 置き場は quick と一緒に渡した status を優先(記法の status: は廃止)
                   status:
                     (fields as Partial<TaskInput>).status ??
                     (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
-                  assigneeType: parsed.assigneeType,
-                  priority: parsed.priority,
-                  acceptance: parsed.acceptance,
-                  recur: parsed.recur,
+                  assigneeType: parsed.assigneeType ?? (fields as Partial<TaskInput>).assigneeType,
+                  priority: parsed.priority ?? (fields as Partial<TaskInput>).priority,
+                  acceptance: parsed.acceptance ?? (fields as Partial<TaskInput>).acceptance,
+                  recur: parsed.recur ?? (fields as Partial<TaskInput>).recur,
+                  tags: [...parsed.tags, ...((fields as Partial<TaskInput>).tags ?? [])],
+                  dueDate: parsed.dueDate ?? (fields as Partial<TaskInput>).dueDate,
+                  scheduledDate: parsed.scheduledDate ?? (fields as Partial<TaskInput>).scheduledDate,
                 },
-                currentActor()
-              ),
-            });
+                writer()
+              );
+          } else {
+            task = createTask(fields as TaskInput, writer());
           }
-          const task = createTask(fields as TaskInput, currentActor());
+          // quick の起票でも同じ警告を返す(以前は quick の経路だけ警告の前に返していた)
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
             return ok({
               task,
@@ -197,8 +245,50 @@ const handler = createMcpHandler(
           if ((fields as Partial<TaskInput>).status === "done") {
             return fail(new Error("完了は complete_task(report必須)を使ってください"));
           }
-          const task = updateTask(id, fields as Partial<TaskInput>, currentActor());
+          const requested = (fields as Partial<TaskInput>).status;
+          const before = getTask(id);
+          // 自分の質問への回答がまだ受け取られていなければ、応答に添える(手放しで受け取り済みに見え、回答が消えた)
+          // 状態を変えない更新(タグだけなど)でも受け取り済みになるので、いつも添える
+          const pending = listAnswered().find((a) => a.task.id === id && a.askedBy === writer());
+          const task = updateTask(id, fields as Partial<TaskInput>, writer());
           if (!task) return fail(new Error("not found"));
+          const unread = pending ? { unreadAnswer: { answer: pending.answer, answeredAt: pending.answeredAt } } : {};
+          if (requested === "todo" && before?.status === "doing" && task.status === "doing" && before.claimedBy === writer() && !task.claimedBy) {
+            return ok({ task, note: "人間が自分で作業中にしたタスクなので、作業中のまま占有だけ外しました", ...unread });
+          }
+          if (requested === "todo" && before?.status === "todo" && before.claimedBy === writer() && !task.claimedBy) {
+            return ok({
+              task,
+              // 名指しは残るので、他のセッションには出ない(「他のセッションも着手できます」は事実と違った)
+              note:
+                task.assigneeType !== "ai"
+                  ? "占有を外しました。人間のタスクなので、他のセッションの候補には出ません"
+                  : task.assigneeId
+                    ? "占有を外しました。名指しは残るので、名指しのセッション以外には出ません。24時間着手が無ければ共有プールに戻ります"
+                    : "占有を外しました。他のセッションも着手できます",
+              ...unread,
+            });
+          }
+          if (requested === "todo" && before?.status === "waiting" && task.status === "todo" && task.claimedBy === writer()) {
+            // 取り下げで人間の Todo へ戻し、占有も残した(手を引くなら、もう一度 status=todo で外す)
+            return ok({ task, note: "質問を取り下げ、Todo へ戻しました。占有は残っています。手を引く時はもう一度 update_task で status=todo にしてください", ...unread });
+          }
+          if (pending) return ok({ task, ...unread });
+          // 質問の取り下げで質問前の置き場へ戻った時は、そう伝える(頼んだ状態と違う理由が分からないと迷う)
+          if (before?.status === "waiting" && requested === "doing" && task.status === "doing" && task.claimedBy !== writer()) {
+            // 人間の作業中へ戻した質問の取り下げは、占有を付けない(手伝いを続けるなら claim する)
+            return ok({ task, note: "人間の作業中のままにしました。占有は付けていません。手伝いを続けるなら claim_task で着手を宣言してください" });
+          }
+          if (requested && task.status !== requested && task.status === "doing" && task.claimedBy === writer()) {
+            // 人間の作業中へ戻し、質問した時の占有も戻した(手伝いを続けてよい)
+            return ok({ task, note: "質問を取り下げ、人間の作業中へ戻しました。占有も戻したので、手伝いを続けてかまいません" });
+          }
+          if (requested && task.status !== requested) {
+            return ok({
+              task,
+              note: `質問を取り下げ、質問前の置き場(${task.status}${task.waitingFor ? `: ${task.waitingFor}` : ""})へ戻しました。人間のタスクなら人間が Todo に出すまで着手しないでください(自分の起票なら update_task で todo にできます)`,
+            });
+          }
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
             return ok({
               task,
@@ -228,33 +318,18 @@ const handler = createMcpHandler(
       },
       async ({ id, report, actualMin }) => {
         try {
-          if (!report?.trim()) {
-            return fail(
-              new Error("report は必須です。何をしたか・受け入れ条件を満たした根拠を書いてください")
-            );
-          }
-          const existing = getTask(id);
-          if (!existing) return fail(new Error("not found"));
-          // done済みへの再completeを許すと、検収を経ずに報告だけ差し替えられてしまう
-          if (existing.status === "done" || existing.status === "archived") {
-            return fail(
-              new Error("既に完了済みです。報告の追記は add_comment を使ってください")
-            );
-          }
-          // 先にステータス遷移(claimガード含む)を通し、成功した場合のみ報告を書く。
-          // 逆順だと、拒否されたセッションの偽の完了報告だけが記録されてしまう
-          const patch: Partial<TaskInput> = { status: "done" };
-          if (actualMin !== undefined) patch.actualMin = actualMin;
-          const task = updateTask(id, patch, currentActor());
-          if (!task) return fail(new Error("not found"));
-          addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor(), "report");
-          const done = getTask(id) ?? task;
+          const result = completeTask(id, report, writer(), { actualMin });
+          if (!result) return fail(new Error("not found"));
           return ok({
-            task: done,
-            note:
-              done.reviewedBy === AUTO_REVIEWER
-                ? "繰り返し・受け入れ条件ありのため自動承認されました(人間は後から差し戻せます)"
+            task: result.task,
+            note: result.autoApproved
+              ? "繰り返し・受け入れ条件ありのため自動承認されました(人間は後から差し戻せます)"
+              : result.manualReviewReason
+                ? `人間の検収待ちになりました。${result.manualReviewReason}。対応した指示は add_comment で返してから完了すると、次から自動承認されます`
                 : "人間の検収待ちになりました",
+            // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
+            ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
+            ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
           });
         } catch (err) {
           return fail(err);
@@ -279,7 +354,7 @@ const handler = createMcpHandler(
       async ({ task_id, question, options }) => {
         try {
           return ok({
-            question: askQuestion(task_id, question, options, currentActor()),
+            question: askQuestion(task_id, question, options, writer()),
             note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
           });
         } catch (err) {
@@ -292,12 +367,12 @@ const handler = createMcpHandler(
       "claim_task",
       {
         description:
-          "タスクの着手を宣言する(作業占有)。他のセッションとの二重着手を防ぐ。占有は24時間で自動失効するほか、doing以外へのステータス遷移・担当が人間に戻った時点で自動的に解除される(明示的なreleaseは不要)。着手前に必ず呼ぶこと",
+          "タスクの着手を宣言する(作業占有)。他のセッションとの二重着手を防ぐ。占有は24時間で自動失効するほか、doing以外へのステータス遷移・担当が人間に戻った時点で自動的に解除される。着手前に手を引く時は update_task で status=todo にすると占有が外れ、他のセッションが着手できる。着手前に必ず呼ぶこと",
         inputSchema: { task_id: z.string() },
       },
       async ({ task_id }) => {
         try {
-          const result = claimTask(task_id, currentActor());
+          const result = claimTask(task_id, writer());
           if (!result.ok && result.heldBy) {
             return ok({
               claimed: false,
@@ -343,17 +418,72 @@ const handler = createMcpHandler(
         // 作業中・差し戻し中に人間が書いた指示や回答は、その欄の項目に添える(他の欄には出ないため)
         const note = (v: (typeof ip)[number]) => ({
           humanComment: v.detail?.humanComment,
+          // 連投された指示・重ねた質問の回答(2件以上の時だけ。古い順)
+          humanComments: v.detail?.humanComments,
+          // 20件を超えて省いた古い発言の件数。あれば get_briefing で全文を読む
+          omittedComments: v.detail?.omittedComments,
           answer: v.detail?.answer,
+          answers: v.detail?.answers,
+          rejection: v.detail?.rejection,
         });
-        const inProgress = ip.map((v) => ({ ...brief(v), claimedAt: v.detail?.claimedAt, ...note(v) }));
+        const inProgress = ip.map((v) => ({
+          ...brief(v),
+          claimedAt: v.detail?.claimedAt,
+          ...note(v),
+          // 着手の後に人間が書き換えた欄。get_briefing で読み直してから続ける
+          changedFields: v.detail?.changedFields,
+          humanStarted: v.detail?.humanStarted,
+          // 前のセッションへの指示で、まだ誰も返していない物(引き継いだので一緒に対応する)
+          earlierInstructions: v.detail?.earlierInstructions,
+          archiveRequested: v.detail?.archiveRequested,
+          // 人間担当への回答で作業中と占有が戻った物には、回答に応じた次の一手を添える(inProgress が先に取り、落ちていた)
+          ...(v.detail?.answer && v.task.assigneeType !== "ai" && helpStep(v, me) ? { nextStep: helpStep(v, me) } : {}),
+        }));
         const rejected = rj.map((v) => ({
           task: brief(v),
           reason: v.detail?.reason,
           rejectedAt: v.detail?.rejectedAt,
           ...note(v),
+          // 作業中に人間が書き、返していなかった指示(差し戻しの理由と一緒に読む)
+          unansweredInstructions: v.detail?.unansweredInstructions,
+          withdrawnQuestion: v.detail?.withdrawnQuestion,
+          // 差し戻しの後の質問に、片付けを望んだらしい言い回しで答えた。着手せず、聞き直す
+          archiveRequested: v.detail?.archiveRequested,
         }));
-        const answered = an.map((v) => ({ task: brief(v), answer: v.detail?.answer, answeredAt: v.detail?.answeredAt }));
-        const needsResponse = nr.map((v) => ({ task: brief(v), comment: v.detail?.comment, commentAt: v.detail?.commentAt }));
+        // resume: 回答を受けて着手してよいか。Backlog・Inbox・他者待ちへ戻った物や人間担当は、受け取りのコメントだけ返す
+        const answered = an.map((v) => ({
+          task: brief(v),
+          answer: v.detail?.answer,
+          answeredAt: v.detail?.answeredAt,
+          followUp: v.detail?.followUp,
+          answers: v.detail?.answers,
+          withdrawnQuestion: v.detail?.withdrawnQuestion,
+          // 「Archive する」を出した質問に、片付けにならない言い回しで答えた。着手せず、聞き直す
+          archiveRequested: v.detail?.archiveRequested,
+          // 人間担当は、質問した自分が占有している物(作業中にしていた・claim して手伝っていた物)だけ再開する。
+          // claim 前に質問した人間の Todo を再開させると、AIが人間の予定(歯医者の予約など)を作業中にした
+          resume: canResume(v, me),
+          // 聞き直す印がある時は、着手を促す案内を並べない(「着手せず聞き直す」と「claim して doing に」が並んでいた)
+          ...(() => {
+            const step = helpStep(v, me);
+            return step ? { nextStep: step } : {};
+          })(),
+        }));
+        const needsResponse = nr.map((v) => ({
+          task: brief(v),
+          comment: v.detail?.comment,
+          // 連投された指示(2件以上の時だけ。古い順)。すべてに答える
+          comments: v.detail?.comments,
+          omittedComments: v.detail?.omittedComments,
+          commentAt: v.detail?.commentAt,
+          canStart: v.detail?.canStart,
+          awaitingReview: v.detail?.awaitingReview,
+          archiveRequested: v.detail?.archiveRequested,
+          // 着手できない物は、人間に Todo へ出してもらう必要があると返信で伝える
+          ...(v.detail?.canStart || v.detail?.awaitingReview
+            ? {}
+            : { hint: "着手には人間が Todo へ出す必要があります。返信でそう伝えてください(自分の起票なら update_task で todo にできます)" }),
+        }));
         const delegatedSummary = dt.map((v) => ({
           id: v.id,
           seq: v.seq,
@@ -362,6 +492,14 @@ const handler = createMcpHandler(
           dueDate: v.task.dueDate,
           hasAcceptance: !!v.task.acceptance,
           assigneeId: v.task.assigneeId,
+          // 締切超過・3日以内。一覧の先頭に寄せてある
+          urgent: !!v.detail?.urgent,
+          // 人間が答えずに取り下げた質問(同じ質問を繰り返さない)・AIの完了を取り消した印(何を直すか聞く)
+          withdrawnQuestion: v.detail?.withdrawnQuestion,
+          completionReverted: v.detail?.completionReverted,
+          archiveReverted: v.detail?.archiveReverted,
+          // 片付けを望んだらしい回答の後(回答は受け取り済み)。着手せず聞き直す
+          archiveRequested: v.detail?.archiveRequested,
         }));
         const stale = st.map((v) => ({ kind: v.detail?.kind, label: v.detail?.label, task: brief(v) }));
         const humanStaleCount = view.humanStaleCount;
@@ -382,7 +520,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer があれば作業中に届いた人間の指示・回答なので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読み、update_taskでdoingにして再開) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す。earlierInstructions があれば前のセッションへの指示なので一緒に対応する。humanStarted があれば人間が自分で作業中にしたので、続ける前に ask_human で「手伝いを続ける」「自分でやる」を聞く(add_comment は人間に通知されない)。続けるなら claim_task で取り直す(印が消える)。手を引くなら update_task で status=todo(人間の作業中のまま占有だけ外れる)) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。archiveRequested があれば人間は片付けを望んだ可能性があるので、着手せず ask_human で「Archive する」「続ける」を聞き直す。nextStep があれば従う。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。作業中の人間の指示に対応したら、完了の前に add_comment で返す(返さないと日課も自動承認されない)。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る。着手前に手を引く時は update_task で status=todo にすると占有が外れる 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
         });
       }
     );
@@ -395,7 +533,7 @@ const handler = createMcpHandler(
       },
       async ({ id, text }) => {
         try {
-          if (!addComment(id, text, currentActor())) return fail(new Error("not found"));
+          if (!addComment(id, text, writer())) return fail(new Error("not found"));
           return ok({ ok: true });
         } catch (err) {
           return fail(err);
@@ -410,8 +548,12 @@ const handler = createMcpHandler(
         inputSchema: { id: z.string() },
       },
       async ({ id }) => {
-        if (!deleteTask(id, currentActor())) return fail(new Error("not found"));
-        return ok({ ok: true });
+        try {
+          if (!deleteTask(id, writer())) return fail(new Error("not found"));
+          return ok({ ok: true });
+        } catch (err) {
+          return fail(err);
+        }
       }
     );
 
@@ -419,14 +561,48 @@ const handler = createMcpHandler(
       "next_ai_tasks",
       {
         description:
-          "AIに委任済みで着手可能なタスク一覧(autopilot用)。他セッションが作業占有中(claim)のタスクと、浮上日(scheduled_date)が未来のタスク(=その日まで着手しない意思表示)は除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
+          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
         inputSchema: {},
       },
       async () => {
         const me = currentActor();
-        // start_session の delegatedTodo と同じ判定(lib/aiView.ts)。優先度 → 古い順
-        const tasks = sessionView(me).buckets.delegatedTodo.map((v) => v.task);
-        return ok({ tasks });
+        // start_session と同じ判定(lib/aiView.ts)。1つのタスクは1つの欄にだけ入るので、委任だけを返すと
+        // 差し戻し・回答済み・返信待ちの物が autopilot に拾われなかった。手を付けられる欄を優先順に結合する
+        const b = sessionView(me).buckets;
+        // start_session の resume と同じ判定(片付けを望んだらしい回答の委任を先頭に返していた)
+        const resumable = (v: ViewItem) => canResume(v, me);
+        const tasks = [
+          // 人間が自分で作業中にした物・片付けを望んだらしい物・人間担当への回答が届いた物は、確かめてから続けさせる
+          ...b.inProgress.filter((v) => !needsCheck(v)),
+          ...b.rejected,
+          ...b.answered.filter(resumable),
+          ...b.needsResponse.filter((v) => v.detail?.canStart),
+          ...b.delegatedTodo,
+        ]
+          // 片付けを望んだらしい物は、どの欄でも続けさせない(差し戻し・返信待ちの欄では続けていた)
+          .filter((v) => !v.detail?.archiveRequested)
+          .map((v) => v.task);
+        // 片付けを望んだらしい回答の委任は、黙って外さず聞き直しの一手を添えて返す(autopilot だけで回すと誰も聞き直さなかった)
+        const reask = [
+          ...[...b.rejected, ...b.answered, ...b.needsResponse, ...b.delegatedTodo]
+            .filter((v) => v.detail?.archiveRequested)
+            .map((v) => ({ task: v.task, nextStep: "着手せず、ask_human で「Archive する」「続ける」を聞き直してください" })),
+          // 人間の作業中への回答で占有の無い物も、次の一手を添えて返す(next_ai_tasks のどこにも出なかった)
+          ...b.answered
+            .filter((v) => !v.detail?.archiveRequested && v.task.assigneeType !== "ai" && v.task.status === "doing" && !v.task.claimedBy)
+            .map((v) => ({ task: v.task, nextStep: helpStep(v, me)! })),
+          ...b.inProgress
+            .filter((v) => needsCheck(v))
+            .map((v) => ({
+              task: v.task,
+              nextStep: v.detail?.archiveRequested
+                ? "着手せず、ask_human で「Archive する」「続ける」を聞き直してください"
+                : v.detail?.humanStarted
+                  ? "人間が自分で作業中にしました。ask_human で「手伝いを続ける」「自分でやる」を聞き、続けるなら claim_task で取り直してください"
+                  : (helpStep(v, me) ?? "回答を読み、回答に沿って続けるか手を引いてください"),
+            })),
+        ];
+        return ok({ tasks, ...(reask.length ? { reask } : {}) });
       }
     );
 

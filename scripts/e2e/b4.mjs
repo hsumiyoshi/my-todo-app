@@ -42,19 +42,27 @@ await d.keyboard.press("1");
 await d.waitForTimeout(600);
 let t = await get(inbox[0].id);
 check("1 → todo + scheduled today + title rewritten", t.status === "todo" && t.scheduledDate === today && t.title.endsWith("(電話する)"), JSON.stringify([t.status, t.scheduledDate, t.title]));
-// 4: AI with acceptance
+// 4: AI with acceptance(8回目以降: 最初の「AIへ」で受け入れ条件の欄が出て、もう一度押すと移す)
+await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
+await d.waitForTimeout(200);
+check("4 first press asks acceptance", (await d.locator(".process-fields textarea").count()) === 1 && (await get(inbox[1].id)).status === "inbox");
 await d.locator(".process-fields textarea").fill("請求額をスクショで添付");
 await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
 await d.waitForTimeout(600);
 t = await get(inbox[1].id);
 check("4 → AI todo with acceptance", t.status === "todo" && t.assigneeType === "ai" && t.acceptance === "請求額をスクショで添付", JSON.stringify([t.status, t.assigneeType, t.acceptance]));
-// 4 without acceptance is allowed
+// 4 without acceptance is allowed(空のまま2回押す)
+await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
+await d.waitForTimeout(200);
 await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
 await d.waitForTimeout(600);
 t = await get(inbox[2].id);
 check("AI without acceptance allowed", t.status === "todo" && t.assigneeType === "ai");
-// 5 without waitingFor -> refused
+// 5 without waitingFor -> 1回目は欄を出す。空のまま2回目 -> 拒否
 await d.keyboard.press("5");
+await d.waitForTimeout(300);
+check("5 first press asks waitingFor", (await d.locator(".process-fields input").count()) === 1 && (await get(inbox[3].id)).status === "inbox");
+await d.locator(".process-actions .btn", { hasText: "他者待ち" }).click();
 await d.waitForTimeout(400);
 check("5 needs waitingFor", (await d.locator(".app-toast").textContent()).includes("誰の何を待つか") && (await get(inbox[3].id)).status === "inbox");
 await d.locator(".process-fields input").fill("大家さんの返事");

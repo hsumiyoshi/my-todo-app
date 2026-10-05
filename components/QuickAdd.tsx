@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { parseQuickInput } from "@/lib/quickparse";
+import { todayLocal } from "./dates";
 import { STATUS_LABELS } from "./types";
+import { isModalOpen } from "./taskActions";
 
 export const REFRESH_EVENT = "todo:refresh";
 
@@ -22,6 +24,23 @@ export function effectiveAddStatus(quick: string, picked: string | null): string
   );
 }
 
+/** 入力から読み取った内容を短いチップにする(長い発注文でも、何が登録されるかを送る前に見せる) */
+export function parsedChips(value: string): string[] {
+  if (!value.trim()) return [];
+  const p = parseQuickInput(value, todayLocal());
+  const md = (d: string) => d.slice(5).replace("-", "/");
+  const chips: string[] = [];
+  if (p.assigneeType === "ai") chips.push("AIへ");
+  if (p.scheduledDate) chips.push(`予定 ${md(p.scheduledDate)}`);
+  if (p.dueDate) chips.push(`締切 ${md(p.dueDate)}`);
+  if (p.priority !== undefined) chips.push(`P${p.priority}`);
+  if (p.recur) chips.push("繰り返し");
+  for (const t of p.tags) chips.push(`#${t}`);
+  if (p.acceptance) chips.push("受け入れ条件あり");
+  return chips;
+}
+
+
 export interface AddedInfo {
   id: string;
   seq: number | null;
@@ -34,13 +53,27 @@ export interface AddedInfo {
  */
 export async function submitQuickAdd(
   quick: string,
-  status: string | null = null
-): Promise<{ ok: true; added: AddedInfo } | { ok: false; error: string }> {
+  status: string | null = null,
+  waitingFor?: string
+): Promise<{ ok: true; added: AddedInfo | null } | { ok: false; error: string }> {
+  // 端末で識別子を付ける。送れたか分からないまま再送しても、台帳が同じ物と見分けて二重に作らない
+  const clientId =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const body = { quick, clientId, ...(status ? { status } : {}), ...(waitingFor ? { waitingFor } : {}) };
+  // 記法だけでタイトルが空なら、圏外でも今ここで知らせる(送信待ちに積むと、つながった後に 400 で捨てられていた)
+  if (!parseQuickInput(quick, todayLocal()).title.trim()) {
+    return { ok: false, error: "タイトルが空です(記法だけでは登録できません)" };
+  }
+  const { fetchWithTimeout } = await import("./taskActions");
   try {
-    const res = await fetch("/api/tasks", {
+    // 応答は8秒で打ち切る(返らない回線で「追加中…」のまま追加欄が使えなくなっていた)。
+    // 打ち切った物も同じ clientId で送信待ちに積むので、届いていても台帳は二重に作らない
+    const res = await fetchWithTimeout("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(status ? { quick, status } : { quick }),
+      body: JSON.stringify(body),
     });
     if (res.ok) {
       const data = await res.json();
@@ -60,13 +93,24 @@ export async function submitQuickAdd(
               : err ?? "追加に失敗しました",
     };
   } catch {
-    return { ok: false, error: "オフラインのため追加できませんでした(入力は保持しています)" };
+    // 圏外: 送信待ちに積み、つながったら追加する(taskActions は REFRESH_EVENT をここから読むので遅延 import)
+    // 打ち切り(応答が無い)の時は回線が生きていることが多いので、すぐ送り直す(次の周期まで待たせない)
+    const { enqueueCreate, flushQueue } = await import("./taskActions");
+    enqueueCreate(body);
+    if (typeof navigator !== "undefined" && navigator.onLine) setTimeout(() => void flushQueue(), 1000);
+    return { ok: true, added: null };
   }
 }
 
 /** 追加できたことと置き場を知らせ、「開く」でその場で詳細へ飛べるトーストを出す */
-export function toastAdded(added: AddedInfo) {
+export function toastAdded(added: AddedInfo | null) {
   // taskActions は REFRESH_EVENT をここから読むので、循環を避けて遅延 import する
+  if (!added) {
+    void import("./taskActions").then(({ showToast }) =>
+      showToast({ id: "added", text: "送れなかったため送信待ちにしました。つながったら追加します(番号は追加後に付きます)" })
+    );
+    return;
+  }
   void import("./taskActions").then(({ showToast, openTask }) =>
     showToast({
       id: "added",
@@ -91,6 +135,8 @@ export default function QuickAdd() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // 上に層(モーダル・ベルなど)が開いている間は、裏の追加欄に焦点を移さない
+      if (isModalOpen()) return;
       if (
         e.key === "n" &&
         !e.metaKey &&
@@ -107,18 +153,41 @@ export default function QuickAdd() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // 追加先が他者待ちなら、誰(何)を待つかを聞く(モバイルの追加と同じ)
+  const [who, setWho] = useState("");
+  // 追加後に本文欄へ焦点を戻す。入力欄が有効に戻ってからでないと焦点が入らない
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (saving || !refocus.current) return;
+    refocus.current = false;
+    inputRef.current?.focus();
+  }, [saving]);
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;
+    const waiting = effectiveAddStatus(quick, picked) === "waiting_ext";
+    if (waiting && !who.trim()) {
+      void import("./taskActions").then(({ showToast }) =>
+        showToast({ id: "quickadd-error", text: "他者待ちに入れるには、誰(何)を待つかを書いてください", tone: "error" })
+      );
+      return;
+    }
     setSaving(true);
-    const result = await submitQuickAdd(quick, picked);
+    const result = await submitQuickAdd(quick, picked, waiting ? who.trim() : undefined);
     if (result.ok) {
       setValue("");
+      setWho("");
       // 手で選んだ追加先はその1件だけに効かせる(モバイルの追加と同じ)
       setPicked(null);
       toastAdded(result.added);
+      // 直前の失敗の知らせを消し、続けて打てるよう本文欄へ戻る(待ち相手欄の Enter で追加した時も)
+      void import("./taskActions").then(({ TOAST_DISMISS_EVENT }) =>
+        window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "quickadd-error" } }))
+      );
+      // 送信中は入力欄が無効なので、有効に戻った後(下の useEffect)で焦点を移す
+      refocus.current = true;
     } else {
-      void import("./taskActions").then(({ showToast }) => showToast({ text: result.error, tone: "error" }));
+      void import("./taskActions").then(({ showToast }) => showToast({ id: "quickadd-error", text: result.error, tone: "error" }));
     }
     setSaving(false);
   };
@@ -143,7 +212,7 @@ export default function QuickAdd() {
           onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
             // IME変換確定のEnterで誤登録しない
-            if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+            if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
           }}
           placeholder="タスクを追加…"
           disabled={saving}
@@ -165,6 +234,32 @@ export default function QuickAdd() {
           ))}
         </select>
       </form>
+      {effectiveAddStatus(value, picked) === "waiting_ext" && (
+        <input
+          className="qa-who"
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+          onKeyDown={(e) => {
+            // 本文欄と同じく Enter で追加する(欄が form の外にあるので自分で送る。変換確定の Enter は除く)
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          placeholder="誰(何)を待つ?(例: 税理士から決算資料)"
+          aria-label="待ち相手"
+        />
+      )}
+      {/* 読み取った内容(打ち間違いを追加前に気づけるように。モバイルの追加と同じ) */}
+      {parsedChips(value).length > 0 && (
+        <div className="mqa-parsed" aria-label="読み取った内容">
+          {parsedChips(value).map((c) => (
+            <span key={c} className="chip">
+              {c}
+            </span>
+          ))}
+        </div>
+      )}
       {focused && (
         <p className="qa-hint">
           <span>#タグ</span>

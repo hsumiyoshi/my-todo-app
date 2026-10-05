@@ -91,7 +91,7 @@ const keys = Object.keys(ss.delegatedTodo[0] ?? {});
 check("C4: delegatedTodo summarized", keys.length > 0 && keys.length <= 8 && !keys.includes("description"), keys.join(","));
 const order = ss.delegatedTodo.map((x) => x.priority ?? 9);
 check("C4: priority ordered", order.every((v, i) => i === 0 || order[i - 1] <= v), JSON.stringify(order));
-check("C4: stale only AI bundle", ss.stale.every((s) => ["claim_expired", "ai_unstarted", "ai_backlog"].includes(s.kind)), JSON.stringify(ss.stale.map((s) => s.kind)));
+check("C4: stale only AI bundle", ss.stale.every((s) => ["claim_expired", "ai_unstarted"].includes(s.kind)), JSON.stringify(ss.stale.map((s) => s.kind)));
 check("C4: humanStaleCount present", typeof ss.humanStaleCount === "number");
 check("C4: guide mentions auto-claim", ss.guide.includes("自動で作業占有"));
 const ask = await call("ask_human", { task_id: t1.id, question: "確認?" });

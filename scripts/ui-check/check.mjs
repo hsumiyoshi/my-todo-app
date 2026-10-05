@@ -223,6 +223,15 @@ async function shot(page, name) {
   check("mobile home: 締切超過のタイトルは全行同じ色(AI行も赤)", overdueColors.length === 1, JSON.stringify(overdueColors));
   const contrasts = await effectiveContrast(home.locator(".horizon-group .row.overdue-row .row-title"));
   check("mobile home: 締切超過のタイトルは薄めても実効コントラスト3.0以上", contrasts.length > 0 && Math.min(...contrasts) >= 3, JSON.stringify(contrasts));
+  // 小さな意味の文字(優先度・持ち越しの予定・停滞の見出し)も3.0以上(P1 が 2.0 だった。8回目)
+  for (const [sel, label] of [
+    [".horizon-group .prio-chip", "優先度"],
+    [".horizon-group .meta-date.carried", "持ち越しの予定"],
+    [".radar-label", "停滞の見出し"],
+  ]) {
+    const cs = await effectiveContrast(home.locator(sel));
+    check(`mobile home: ${label}の実効コントラスト3.0以上`, cs.length > 0 && Math.min(...cs) >= 3, JSON.stringify([...new Set(cs)]));
+  }
   // 行頭の ○ と #番号 の縦位置: 中心が3px以内で揃う(○だけ上下にずれて見えた。7回目)
   const leadGap = await home.locator(".horizon-group .row").evaluateAll((rows) =>
     rows
@@ -341,8 +350,10 @@ async function shot(page, name) {
   );
   await detail.close();
 
-  // 検収
+  // 検収: 承認ボタンの文字も読める濃さ(緑の文字だけで2.9だった。8回目)
   const review = await open(ctx, "/review", "mobile review");
+  const ap = await effectiveContrast(review.locator(".btn.approve"));
+  check("mobile review: 承認ボタンの実効コントラスト3.0以上", ap.length > 0 && Math.min(...ap) >= 3, JSON.stringify([...new Set(ap)]));
   await shot(review, "review");
   await review.close();
 
@@ -381,6 +392,10 @@ async function shot(page, name) {
   const stats = await open(ctx, "/stats", "mobile stats");
   const sc = await stats.locator(".chart-wrap").first().evaluate((e) => ({ sl: e.scrollLeft, sw: e.scrollWidth, cw: e.clientWidth }));
   check("mobile stats: グラフが右端から見える", sc.sw <= sc.cw || sc.sl + sc.cw >= sc.sw - 2, JSON.stringify(sc));
+  // 凡例と縦軸は横スクロールの外にあり、画面内に見える(右端へ寄せた時に左へ流れていた。8回目)
+  const legend = await stats.locator(".viz-legend").first().boundingBox();
+  const axis = await stats.locator(".chart-axis").first().boundingBox();
+  check("mobile stats: 凡例と縦軸が画面内に見える", legend && axis && legend.x >= 0 && axis.x >= 0 && legend.x + legend.width <= 390, JSON.stringify({ legend, axis }));
   await shot(stats, "stats");
   await stats.close();
 
@@ -422,7 +437,12 @@ async function shot(page, name) {
 {
   const ctx = await newContext("small");
   const proc = await open(ctx, "/process", "small process");
+  // 受け入れ条件の欄は「AIへ」を押した時だけ出る(8回目)。入力欄の位置を見るために開く
+  check("small process: 条件付きの入力欄は最初は出ない", (await proc.locator(".process-fields").count()) === 0);
+  await proc.locator(".process-actions .btn", { hasText: "AIへ" }).tap();
+  await proc.waitForTimeout(300);
   const ta = proc.locator(".process-fields textarea");
+  check("small process: 「AIへ」で受け入れ条件の欄が出る", (await ta.count()) === 1);
   if (await ta.count()) {
     await ta.tap();
     await proc.waitForTimeout(400);
@@ -432,7 +452,7 @@ async function shot(page, name) {
     check("small process: 判断バーが入力欄に重ならない", bar && field && (bar.y >= field.y + field.height || bar.y + bar.height <= field.y), JSON.stringify({ bar, field }));
     // キーボード(300px)が出ても、最下段の入力欄はバーより上に出せる(本文の下余白が足りる)
     await proc.evaluate(() => document.documentElement.style.setProperty("--kb-inset", "300px"));
-    await proc.locator(".process-fields input").focus();
+    await proc.locator(".process-title").focus();
     await proc.waitForTimeout(200);
     await ta.focus();
     await proc.waitForTimeout(900);
@@ -483,7 +503,7 @@ async function shot(page, name) {
   await ctx.close();
 }
 
-// ---- 取り消しの整合: 予定変更を取り消したら締切変更の記録(📅)を残さない ----
+// ---- 取り消しの整合: 予定変更を取り消したら、取り消しも記録する(📅) ----
 {
   const ctx = await newContext("desktop");
   // ctx.request は画面のクッキーを送らないことがあり、以前は 401 の空応答で常に合格していた。
@@ -509,13 +529,16 @@ async function shot(page, name) {
     await row.locator(".resched button", { hasText: "明日" }).click();
     await page.waitForTimeout(500);
     await page.locator(".app-toast .ghost-btn", { hasText: "取り消す" }).click();
-    await page.waitForTimeout(7500);
+    await page.waitForTimeout(1500);
     const list = await api(`/api/tasks?view=horizon`);
     const task = (list.json?.tasks ?? []).find((t) => t.seq === seq);
     const detail = task ? await api(`/api/tasks/${task.id}`) : null;
     check("undo: 対象のタスクを API で読める(空の応答で合格にしない)", list.status === 200 && !!task && detail?.status === 200, `list=${list.status} seq=${seq} found=${!!task}`);
-    const notes = (detail?.json?.activity ?? []).filter((a) => a.action === "comment" && String(a.detail).includes("予定を動かしたため"));
-    check("undo: 取り消した予定変更の📅記録が残らない", notes.length === 0, `seq=${seq} notes=${notes.length}`);
+    // 8回目以降: 変更と取り消しの両方を台帳が記録する。最新の📅記録が取り消しなら、履歴と実際の締切が食い違わない
+    const notes = (detail?.json?.activity ?? [])
+      .filter((a) => a.action === "comment" && String(a.detail).includes("📅"))
+      .map((a) => JSON.parse(a.detail).text);
+    check("undo: 予定変更を取り消すと、最新の📅記録は取り消し", (notes[0] ?? "").includes("取り消した"), `seq=${seq} notes=${JSON.stringify(notes)}`);
   }
   await ctx.close();
 }

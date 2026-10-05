@@ -38,7 +38,9 @@ check("recur: clearing on original stops next", nx2.recur === null, String(nx2.r
 
 // auto-approve
 const ai = "claude-code:r2";
-const a1 = (await req("POST", "/api/tasks", { title: "AI 日次バックアップ確認", status: "doing", assigneeType: "ai", recur: "day", acceptance: "ログに成功が出ている", scheduledDate: today }, ai)).json.task;
+// 自動承認は人間が出した日課だけ(10回目から)
+const a1 = (await req("POST", "/api/tasks", { title: "AI 日次バックアップ確認", status: "todo", assigneeType: "ai", recur: "day", acceptance: "ログに成功が出ている", scheduledDate: today })).json.task;
+await req("PATCH", `/api/tasks/${a1.id}`, { status: "doing" }, ai);
 await req("PATCH", `/api/tasks/${a1.id}`, { status: "done", report: "成功を確認" }, ai);
 const rv = (await req("GET", "/api/review")).json;
 check("auto: not in review queue", !rv.tasks.some((t) => t.id === a1.id));

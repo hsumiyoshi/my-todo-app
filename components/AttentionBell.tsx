@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import ActivityBell from "./ActivityBell";
 import QuestionBell from "./QuestionBell";
 import { KeyboardInset } from "./useKeyboardInset";
+import { useLayer } from "./useLayer";
 
 type Tab = "question" | "activity";
 
@@ -19,6 +20,8 @@ const TABS: { id: Tab; label: string }[] = [
  */
 export default function AttentionBell() {
   const [open, setOpen] = useState(false);
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open);
   const [tab, setTab] = useState<Tab>("question");
   const [counts, setCounts] = useState<Record<Tab, number>>({ question: 0, activity: 0 });
   const ref = useRef<HTMLDivElement>(null);
@@ -34,7 +37,7 @@ export default function AttentionBell() {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && isTopLayer()) setOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);

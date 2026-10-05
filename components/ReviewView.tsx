@@ -6,7 +6,7 @@ import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { showToast } from "./taskActions";
+import { fetchWithTimeout, isModalOpen, OFFLINE_LOADING, showToast } from "./taskActions";
 import TaskModal from "./TaskModal";
 import { revealAboveBar } from "./useKeyboardInset";
 import { usePolling } from "./usePolling";
@@ -39,8 +39,17 @@ export default function ReviewView() {
   }, [tasks]);
   const lastActionAt = useRef(0);
 
+  // 電波が無いと fetch が失敗する。「読み込み中…」のまま止めず、取れなかったことを出す
+  const [offline, setOffline] = useState(false);
   const load = useCallback(async () => {
-    const res = await fetch("/api/review");
+    let res: Response;
+    try {
+      res = await fetch("/api/review");
+    } catch {
+      setOffline(true);
+      return;
+    }
+    setOffline(false);
     if (res.status === 401) {
       router.push("/login");
       return;
@@ -57,24 +66,20 @@ export default function ReviewView() {
           const r = await fetch(`/api/tasks/${t.id}`);
           if (!r.ok) return [t.id, null] as const;
           const activity: ApiActivity[] = (await r.json()).activity;
-          // 完了報告(✅ 完了報告 で始まるコメント)を優先する。完了後の補足コメントで報告が隠れないように
+          // 完了報告(種類 report のコメント)を優先する。完了後の補足コメントで報告が隠れないように。
+          // 判定は種類で行い、本文の絵文字は見ない(6回目に kind を入れた。古い記録は移行で種類が付いている)
           const aiComments = activity.filter((a) => a.action === "comment" && a.actor.startsWith("ai:"));
-          const isReport = (a: ApiActivity) => {
+          const kindOf = (a: ApiActivity) => {
             try {
-              return String(JSON.parse(a.detail ?? "{}").text ?? "").startsWith("✅ 完了報告");
+              return String(JSON.parse(a.detail ?? "{}").kind ?? "");
             } catch {
-              return false;
+              return "";
             }
           };
+          const isReport = (a: ApiActivity) => kindOf(a) === "report";
           const report = aiComments.find(isReport) ?? aiComments[0] ?? null;
           // やり直しの検収では、前回の差し戻し理由と見比べたい(activity は新しい順)
-          const lastReject = activity.find((a) => {
-            try {
-              return a.action === "comment" && String(JSON.parse(a.detail ?? "{}").text ?? "").startsWith("🔙 差し戻し:");
-            } catch {
-              return false;
-            }
-          });
+          const lastReject = activity.find((a) => a.action === "comment" && kindOf(a) === "reject");
           let rejectText: string | null = null;
           try {
             rejectText = lastReject
@@ -112,7 +117,7 @@ export default function ReviewView() {
     setBusy(true);
     setNotice("");
     try {
-      const res = await fetch(`/api/review/${task.id}`, {
+      const res = await fetchWithTimeout(`/api/review/${task.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "approve" }),
@@ -128,12 +133,25 @@ export default function ReviewView() {
           action: {
             label: "取り消す",
             run: async () => {
-              const r = await fetch(`/api/review/${task.id}`, {
+              let timedOut = false;
+              const r = await fetchWithTimeout(`/api/review/${task.id}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "undo" }),
+              }).catch((err) => {
+                timedOut = err instanceof DOMException && err.name === "AbortError";
+                return null;
               });
-              if (!r.ok) {
+              if (!r) {
+                // 打ち切りは届いているかもしれない。一覧を読み直して確かめてもらう
+                showToast({
+                  text: timedOut
+                    ? "応答がありません。取り消しが届いたか、一覧を読み直しました"
+                    : "通信できず取り消せませんでした。つながってから、タスクの詳細の「検収済み」から戻せます",
+                  tone: "error",
+                });
+                void load();
+              } else if (!r.ok) {
                 showToast({ text: (await r.json().catch(() => null))?.error ?? "取り消せませんでした", tone: "error" });
               }
               window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -142,6 +160,9 @@ export default function ReviewView() {
         });
       }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    } catch {
+      // 電波が無いと fetch が投げる。無反応にせず、押し直せることを伝える
+      showToast({ text: "オフラインのため承認できませんでした。つながってから押し直してください", tone: "error" });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -155,7 +176,7 @@ export default function ReviewView() {
     setBusy(true);
     setNotice("");
     try {
-      const res = await fetch(`/api/review/${task.id}`, {
+      const res = await fetchWithTimeout(`/api/review/${task.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "reject", reason: rejectReason }),
@@ -169,6 +190,9 @@ export default function ReviewView() {
         showToast({ id: "review", text: `#${task.seq} を差し戻しました。理由は次のAIセッションに渡ります` });
       }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    } catch {
+      // 書いた理由は入力欄に残したまま(押し直せば送れる)
+      showToast({ text: "オフラインのため差し戻せませんでした。理由は残してあります。つながってから押し直してください", tone: "error" });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -180,6 +204,8 @@ export default function ReviewView() {
   tasksRef.current = tasks;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -211,7 +237,7 @@ export default function ReviewView() {
       </div>
       {notice && <div className="review-notice">{notice}</div>}
       {tasks === null ? (
-        <div className="empty">読み込み中…</div>
+        <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : tasks.length === 0 ? (
         <div className="empty">検収待ちはありません 🎉</div>
       ) : (
