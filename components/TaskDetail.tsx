@@ -8,7 +8,7 @@ import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
 import { usePolling } from "./usePolling";
-import { enqueuePatch, fetchWithTimeout, flushQueue, hasQueued, openTask, QUEUE_EVENT, readQueue, showToast } from "./taskActions";
+import { enqueuePatch, fetchWithTimeout, flushQueue, hasQueued, openTask, patchTask, QUEUE_EVENT, readQueue, showToast } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
@@ -305,64 +305,49 @@ export default function TaskDetail({
    * 保存本体。失敗(オフライン等)しても編集を失わない:
    * エラー表示 + 5秒ごとの自動再試行 + localStorageへの退避
    */
-  // 保存の連番。返らなかった古い保存は、新しい保存が始まっていれば積まない(古い版が新しい版を上書きした)
+  // 保存の連番。後から別の保存を始めていたら、表示と「保存済みの版」はそちらに任せる
   const saveSeqRef = useRef(0);
   const saveNow = async (payload: string): Promise<boolean> => {
     const mySeq = ++saveSeqRef.current;
-    try {
-      // 送信待ちが残っていれば列の後ろに積む(直接送ると、後から再送された古い版が上書きした)
-      if (hasQueued(id)) {
-        enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
-        lastSavedRef.current = payload;
-        setSaveState("queued");
-        void flushQueue();
-        return false;
-      }
-      setSaveState("saving");
-      // 8秒で打ち切り、送信待ちへ回す(返らない回線で「保存中…」のまま止まっていた)
-      const res = await fetchWithTimeout(`/api/tasks/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-      });
-      if (res.ok) {
-        // 後から別の保存を始めていたら、表示と「保存済みの版」はそちらに任せる
-        if (mySeq !== saveSeqRef.current) return true;
-        lastSavedRef.current = payload;
-        setSaveState("saved");
-        // 状態を変えた時は読み直す(判断待ちを抜けた後に、質問カードと案内が残らないように)
-        if ("status" in JSON.parse(payload)) {
-          void load(false);
-          if (withdrawingRef.current) {
-            withdrawingRef.current = false;
-            showToast({ text: "未回答の質問を取り下げました" });
-          }
+    setSaveState("saving");
+    // 一覧の操作と同じ送信待ちの列に積んで、積んだ順に1本で送る。
+    // 直接送ると、打ち切った古い版の再送が後の保存や一覧の操作を上書きした
+    const res = await patchTask(id, JSON.parse(payload), { quiet: true, label: `#${taskRef.current?.seq ?? ""} の編集` });
+    const latest = mySeq === saveSeqRef.current;
+    if (res.ok) {
+      if (!latest) return true;
+      lastSavedRef.current = payload;
+      setSaveState("saved");
+      // 状態を変えた時は読み直す(判断待ちを抜けた後に、質問カードと案内が残らないように)
+      if ("status" in JSON.parse(payload)) {
+        void load(false);
+        if (withdrawingRef.current) {
+          withdrawingRef.current = false;
+          showToast({ text: "未回答の質問を取り下げました" });
         }
-        try {
-          localStorage.removeItem(`todo:pending:${id}`);
-        } catch {
-          // ストレージ不可でも保存自体は成功している
-        }
-        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        return true;
       }
-      // バリデーションエラー等: 再試行しても直らないので表示だけ
-      setSaveState("error");
-      return false;
-    } catch {
-      // ネットワーク断: 一覧の操作と同じ送信待ちの列に積む(古い順に1本で送るので、後から送った古い値が新しい値を上書きしない)。
-      // 後から別の保存を始めていたら積まない。積むのは今のフォームから作った最新の版
-      if (mySeq !== saveSeqRef.current) return false;
-      payload = buildPayload(formRef.current);
+      try {
+        localStorage.removeItem(`todo:pending:${id}`);
+      } catch {
+        // ストレージ不可でも保存自体は成功している
+      }
+      return true;
+    }
+    if (res.queued) {
+      // 列に残っているので、つながれば送る
       if (withdrawingRef.current && "status" in JSON.parse(payload)) {
         withdrawingRef.current = false;
         showToast({ text: "質問の取り下げは送信待ちです。つながったら送ります" });
       }
-      enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
-      lastSavedRef.current = payload;
-      setSaveState("queued");
+      if (latest) {
+        lastSavedRef.current = payload;
+        setSaveState("queued");
+      }
       return false;
     }
+    // バリデーションエラー等: 再試行しても直らないので表示だけ
+    if (latest) setSaveState("error");
+    return false;
   };
 
   useEffect(() => {
@@ -427,7 +412,17 @@ export default function TaskDetail({
 
   const remove = async () => {
     if (!confirm("このタスクを削除しますか?")) return;
-    await fetch(`/api/tasks/${id}`, { method: "DELETE" });
+    try {
+      const res = await fetchWithTimeout(`/api/tasks/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        showToast({ text: `削除できませんでした: ${(await res.json().catch(() => null))?.error ?? res.status}`, tone: "error" });
+        return;
+      }
+    } catch {
+      // 削除は送信待ちに積まない(取り消せないため)。つながってからもう一度押してもらう
+      showToast({ text: "つながらないため削除できませんでした。電波の良い所でもう一度押してください", tone: "error" });
+      return;
+    }
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     if (onClose) onClose();
     else router.push("/inbox");
@@ -443,7 +438,7 @@ export default function TaskDetail({
     const childStatus =
       task && !["done", "archived", "waiting", "waiting_ext"].includes(task.status) ? task.status : "todo";
     try {
-      const res = await fetch("/api/tasks", {
+      const res = await fetchWithTimeout("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, parentId: id, status: childStatus }),
@@ -462,13 +457,13 @@ export default function TaskDetail({
   };
 
   const toggleChild = async (child: ApiTask) => {
-    await fetch(`/api/tasks/${child.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: child.status === "done" ? "todo" : "done" }),
-    });
-    load(false);
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    // 一覧の操作と同じ列で送る(圏外でも消えず、順番も守る)
+    const res = await patchTask(
+      child.id,
+      { status: child.status === "done" ? "todo" : "done" },
+      { label: `サブタスク「${child.title}」の${child.status === "done" ? "完了の取り消し" : "完了"}` }
+    );
+    if (res.ok) load(false);
   };
 
   const [posting, setPosting] = useState(false);
@@ -479,7 +474,7 @@ export default function TaskDetail({
     setPosting(true);
     setPostError("");
     try {
-      const res = await fetch(`/api/tasks/${id}/comments`, {
+      const res = await fetchWithTimeout(`/api/tasks/${id}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
@@ -989,9 +984,22 @@ function QuestionCards({
       const all = (await res.json()).questions as OpenQuestion[];
       const mine = all.filter((q) => q.taskId === taskId);
       const now = new Set(mine.map((q) => q.id));
-      const gone = [...shown.current].filter((id) => !now.has(id) && !answeredHere.current.has(id));
+      const goneAll = [...shown.current].filter((id) => !now.has(id) && !answeredHere.current.has(id));
+      // 応答が返らなかった回答が届いていた物は「別の所」でなく、自分の回答として扱う
+      const mineArrived = goneAll.filter((id) => timedOut.current.has(id));
+      const gone = goneAll.filter((id) => !timedOut.current.has(id));
       shown.current = now;
       setList(mine);
+      if (mineArrived.length > 0) {
+        for (const id of mineArrived) {
+          timedOut.current.delete(id);
+          answeredHere.current.add(id);
+        }
+        setPicked(null);
+        setText("");
+        setError("先ほどの回答が届いていました");
+        onAnswered();
+      }
       if (gone.length > 0) {
         // 状態チップが「判断待ち」のまま残らないよう、タスクも読み直す
         setPicked(null);
@@ -1041,8 +1049,12 @@ function QuestionCards({
       }
       await load();
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") timedOut.current.add(q.id);
-      setError("通信できず送れませんでした。入力は残してあります。もう一度押してください");
+      if (err instanceof DOMException && err.name === "AbortError") {
+        timedOut.current.add(q.id);
+        setError("応答がありません。届いているかもしれません。もう一度押すと確かめます");
+      } else {
+        setError("通信できず送れませんでした。入力は残してあります。もう一度押してください");
+      }
     } finally {
       setBusy(false);
     }

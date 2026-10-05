@@ -178,6 +178,12 @@ function CardQueue({
     try {
       // 同じタスクの送信待ちが残っていれば先に送る(後の再送が週次の判断を上書きしないように)
       if (hasQueued(current.id)) await flushQueue();
+      // 送り切れなければ、この判断も後回しにする(先に送ると、届いた古い更新が週次の判断を上書きした)
+      if (hasQueued(current.id)) {
+        setNotice(`#${current.seq} は送信待ちの更新が残っているためスキップしました。つながってから見直してください`);
+        setIdx((v) => v + 1);
+        return;
+      }
       const check = await fetchWithTimeout(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
       if (!check || check.task.status !== current.status) {
         setNotice(

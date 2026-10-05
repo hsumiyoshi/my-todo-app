@@ -8,7 +8,7 @@ import TaskModal from "./TaskModal";
 import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
-import { actorInfo } from "./types";
+import { actorInfo, STATUS_LABELS } from "./types";
 
 interface Question {
   id: number;
@@ -42,7 +42,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   // 選択肢は「選択→もう一度で確定」の2段階(誤タップ=誤指示の防止。回答は取り消せない)
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   // 回答直後は確認表示を挟む。次の質問の選択肢が同じ位置に出て、連打で誤回答するのを防ぐ
-  const [answered, setAnswered] = useState<{ seq: number | null | undefined } | null>(null);
+  const [answered, setAnswered] = useState<{ seq: number | null | undefined; status?: string; waitingFor?: string | null } | null>(null);
   // 通知(?q=質問ID)や行の「判断待ち」から開く対象。読み込み後に該当質問へ合わせる
   const pendingFocus = useRef<{ questionId?: number; taskId?: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -126,7 +126,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       if (res.ok) {
         drafts.current.delete(q.id);
         setFreeText("");
-        setAnswered({ seq: q.taskSeq });
+        const task = (await res.json().catch(() => null))?.task;
+        setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor });
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       } else {
         // 二重回答・競合を握りつぶさない
@@ -144,8 +145,12 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
         load();
       }
     } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") timedOut.current.add(q.id);
-      setNotice("通信できず送信できませんでした。入力は残してあります。もう一度押してください");
+      if (e instanceof DOMException && e.name === "AbortError") {
+        timedOut.current.add(q.id);
+        setNotice("応答がありません。届いているかもしれません。もう一度押すと確かめます");
+      } else {
+        setNotice("通信できず送信できませんでした。入力は残してあります。もう一度押してください");
+      }
     } finally {
       setBusy(false);
     }
@@ -172,9 +177,16 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     const prev = shownId.current;
     if (prev !== null && prev !== current?.id) {
       if (freeText.trim()) drafts.current.set(prev, freeText);
-      if (freeText.trim() && !questions.some((q) => q.id === prev)) {
-        drafts.current.delete(prev);
-        setNotice("書きかけの回答を送る前に、その質問は別の所で回答されました。書きかけは送っていません");
+      if (!questions.some((q) => q.id === prev)) {
+        if (timedOut.current.has(prev)) {
+          // 応答が返らなかった回答が、実は届いていた(再取得で一覧から消えた)
+          timedOut.current.delete(prev);
+          drafts.current.delete(prev);
+          setNotice("先ほどの回答が届いていました");
+        } else if (freeText.trim()) {
+          drafts.current.delete(prev);
+          setNotice("書きかけの回答を送る前に、その質問は別の所で回答されました。書きかけは送っていません");
+        }
       }
     }
     shownId.current = current?.id ?? null;
@@ -248,7 +260,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
           {answered ? (
             <div className="question-answered" role="status">
               <p>
-                ✓ #{answered.seq} に回答しました。タスクはTodoに戻りました
+                ✓ #{answered.seq} に回答しました。{whereAfterAnswer(answered.status, answered.waitingFor)}
               </p>
               {questions.length > 0 ? (
                 <button className="btn primary" onClick={() => setAnswered(null)}>
@@ -362,4 +374,12 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       {viewing && <TaskModal id={viewing} onClose={() => setViewing(null)} />}
     </div>
   );
+}
+
+/** 回答の後にタスクがどこへ戻ったか(質問前の置き場へ戻る。他の質問が残れば判断待ちのまま) */
+function whereAfterAnswer(status: string | undefined, waitingFor: string | null | undefined): string {
+  if (!status) return "";
+  if (status === "waiting") return "他の質問が残っているため、判断待ちのままです";
+  if (status === "waiting_ext") return `タスクは他者待ち${waitingFor ? `(${waitingFor})` : ""}へ戻りました`;
+  return `タスクは${STATUS_LABELS[status] ?? status}へ戻りました`;
 }

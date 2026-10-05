@@ -148,6 +148,11 @@ export default function InboxProcess() {
     try {
       // 同じタスクの送信待ちが残っていれば先に送る(後の再送がこの振り分けを上書きしないように)
       if (hasQueued(current.id)) await flushQueue();
+      // 送り切れなければ振り分けない(後から届いた古い更新が、この振り分けを上書きした)
+      if (hasQueued(current.id)) {
+        showToast({ text: `#${current.seq} は送信待ちの更新が残っています。つながってから振り分けてください`, tone: "error" });
+        return;
+      }
       const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
