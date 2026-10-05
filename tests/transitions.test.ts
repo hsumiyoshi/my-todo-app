@@ -119,3 +119,51 @@ test("他者待ちの待ち相手(質問ではない)は消さない", () => {
   });
   assert.ok(!("waitingFor" in p.changes));
 });
+
+test("総当たり: 完了の記録を消すのは「完了・Archive → それ以外」だけ。次回分の取り消しも同じ条件", () => {
+  const closed = (s: string) => s === "done" || s === "archived";
+  for (const from of STATUSES) {
+    for (const to of STATUSES) {
+      if (from === to) continue;
+      for (const actor of ACTORS) {
+        const p = planTransition({
+          existing: { ...base, status: from, completedAt: closed(from) ? RECENT : null },
+          next: { status: to },
+          actor,
+          now: NOW,
+        });
+        const label = `${actor}: ${from} → ${to}`;
+        const clears = closed(from) && !closed(to);
+        assert.equal(p.after.reopened, clears, label);
+        if (clears) assert.equal(p.changes.completedAt, null, label);
+        if (from === "done" && to === "archived") assert.ok(!("completedAt" in p.changes), label);
+        // 完了は「完了にした」時だけ。Archive から完了に戻すだけなら記録し直さない
+        assert.equal(p.after.completed, to === "done" && from !== "archived", label);
+      }
+    }
+  }
+});
+
+test("Archive にした未完了の物を完了にしたら、完了として記録する", () => {
+  const p = planTransition({ existing: { ...base, status: "archived" }, next: { status: "done" }, actor: "human", now: NOW });
+  assert.equal(p.changes.completedAt, NOW);
+  assert.equal(p.after.completed, true);
+});
+
+test("AIが作業中を宣言したら、既に作業中でも占有する。自分の占有中なら延ばすだけ", () => {
+  const other = planTransition({ existing: { ...base, status: "doing" }, next: { status: "doing" }, actor: "ai:claude-code:alpha", now: NOW });
+  assert.equal(other.changes.claimedBy, "ai:claude-code:alpha");
+  assert.equal(other.autoClaimed, true);
+  assert.equal(other.statusChanged, false);
+  const mine = planTransition({
+    existing: { ...base, status: "doing", claimedBy: "ai:claude-code:alpha", claimedAt: RECENT },
+    next: { status: "doing" },
+    actor: "ai:claude-code:alpha",
+    now: NOW,
+  });
+  assert.equal(mine.autoClaimed, false);
+  assert.equal(mine.changes.claimedAt, NOW);
+  // 状態に触れない更新では占有しない(説明を直しただけで占有を奪わない)
+  const edit = planTransition({ existing: { ...base, status: "doing" }, next: {}, actor: "ai:claude-code:alpha", now: NOW });
+  assert.equal(edit.autoClaimed, false);
+});

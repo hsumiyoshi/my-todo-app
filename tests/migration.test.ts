@@ -1,0 +1,123 @@
+/**
+ * 古い形式の DB(本番で動いている台帳)から起動した時の移行を確かめる。
+ * 移行は本番の DB に一度だけ効くので、壊れても新しい DB のテストでは気づけない
+ * (7回目のレビューで、移行の行をわざと壊しても全テストが通った)
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import Database from "better-sqlite3";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-migration-"));
+const dbPath = path.join(dir, "old.db");
+process.env.DATABASE_PATH = dbPath;
+
+/** v64 時点の形: seq・占有・担当AI・繰り返しの列が無く、質問に前の置き場が無く、コメントに種類が無い */
+function buildOldDb() {
+  const old = new Database(dbPath);
+  old.exec(`
+    CREATE TABLE tasks (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT,
+      status TEXT NOT NULL DEFAULT 'inbox', due_date TEXT, scheduled_date TEXT,
+      time_block_start TEXT, time_block_end TEXT, estimate_min INTEGER, actual_min INTEGER,
+      project TEXT, tags TEXT, priority INTEGER, parent_id TEXT, acceptance TEXT, links TEXT,
+      assignee_type TEXT NOT NULL DEFAULT 'human', waiting_for TEXT, sort_order REAL,
+      created_by TEXT NOT NULL, updated_by TEXT NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT
+    );
+    CREATE TABLE activity_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, actor TEXT NOT NULL,
+      action TEXT NOT NULL, detail TEXT, created_at TEXT NOT NULL
+    );
+    CREATE TABLE questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, asked_by TEXT NOT NULL,
+      text TEXT NOT NULL, options TEXT, answer TEXT, answered_by TEXT, answered_at TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+  const at = "2026-09-01T00:00:00.000Z";
+  const task = old.prepare(
+    "INSERT INTO tasks (id, title, status, assignee_type, created_by, updated_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  task.run("t-old-1", "旧 次にやる", "next", "human", "human", "human", at, at, null);
+  task.run("t-old-2", "旧 AI 完了", "done", "ai", "ai:claude-code:x", "ai:claude-code:x", at, at, at);
+  task.run("t-old-3", "旧 いつか", "someday", "human", "human", "human", at, at, null);
+  const log = old.prepare("INSERT INTO activity_log (task_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?)");
+  const comment = (text: string, actor = "human") => log.run("t-old-1", actor, "comment", JSON.stringify({ text }), at);
+  comment("📝 週次レビューで「このまま」と判断");
+  comment("🔓 担当AI ai:x が24時間着手しなかったため、共有プールに戻した", "system");
+  comment("💬 回答: (取り下げ) 状態を手で todo に変えたため、未回答の質問1件を閉じた");
+  comment("🔙 差し戻し: 数字が違う");
+  comment("✅ 完了報告\n直した", "ai:claude-code:x");
+  comment("💬 回答: Aで\n(質問: どちら?)");
+  comment("📅 来週の打ち合わせまでに資料を見ておいて");
+  comment("ふつうの指示");
+  log.run("t-old-2", "ai:claude-code:x", "status_change", JSON.stringify({ from: "doing", to: "done" }), at);
+  old.prepare("INSERT INTO questions (task_id, asked_by, text, created_at) VALUES (?, ?, ?, ?)").run(
+    "t-old-1",
+    "ai:claude-code:x",
+    "どちら?",
+    at
+  );
+  old.close();
+}
+
+test("古い形式の DB を開くと、列・状態・コメントの種類が今の形に揃う", async () => {
+  buildOldDb();
+  const { getDb } = await import("../lib/db");
+  const { getTask, createTask } = await import("../lib/tasks");
+  const db = getDb();
+
+  // 旧ステータスの読み替え
+  assert.equal(getTask("t-old-1")!.status, "todo");
+  assert.equal(getTask("t-old-3")!.status, "backlog");
+  // 追加した列: seq は挿入順、完了者は履歴から復元、旧 AI 委任は現場セッションの担当
+  assert.deepEqual(
+    ["t-old-1", "t-old-2", "t-old-3"].map((id) => getTask(id)!.seq),
+    [1, 2, 3]
+  );
+  assert.equal(getTask("t-old-2")!.completedBy, "ai:claude-code:x");
+  assert.equal(getTask("t-old-2")!.assigneeId, "claude-code:haruki");
+  // 番号の払い出しは既存の続きから
+  assert.equal(createTask({ title: "移行後の新規" }, "human").seq, 4);
+
+  // 質問の前の置き場の列
+  const sqlite = (db as unknown as { $client: Database.Database }).$client;
+  const qcols = (sqlite.prepare("PRAGMA table_info(questions)").all() as { name: string }[]).map((c) => c.name);
+  assert.ok(qcols.includes("prev_status") && qcols.includes("prev_waiting_for"));
+
+  // コメントの種類: 本文の接頭辞から一度だけ付ける。人間の 📅 で始まる指示は会話のまま
+  const kinds = (
+    sqlite
+      .prepare("SELECT json_extract(detail, '$.text') AS text, json_extract(detail, '$.kind') AS kind FROM activity_log WHERE action = 'comment' ORDER BY id")
+      .all() as { text: string; kind: string | null }[]
+  ).map((r) => [r.text.slice(0, 8), r.kind]);
+  assert.deepEqual(kinds, [
+    ["📝 週次レビュ", "note"],
+    ["🔓 担当AI ", "note"],
+    ["💬 回答: (", "withdraw"],
+    ["🔙 差し戻し:", "reject"],
+    ["✅ 完了報告\n直", "report"],
+    ["💬 回答: A", "answer"],
+    ["📅 来週の打ち", null],
+    ["ふつうの指示", null],
+  ]);
+});
+
+test("移行は一度きり: 開き直しても、後から書いた種類なしのコメントを塗り替えない", async () => {
+  const { getDb } = await import("../lib/db");
+  const sqlite = (getDb() as unknown as { $client: Database.Database }).$client;
+  sqlite
+    .prepare("INSERT INTO activity_log (task_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run("t-old-1", "human", "comment", JSON.stringify({ text: "📝 週次レビューで、という言葉を含む普通のメモ" }), new Date().toISOString());
+  // 別の接続で開き直す(再起動に相当)
+  const g = globalThis as unknown as { __todoDb?: unknown };
+  delete g.__todoDb;
+  const reopened = (await import("../lib/db")).getDb() as unknown as { $client: Database.Database };
+  const last = reopened.$client
+    .prepare("SELECT json_extract(detail, '$.kind') AS kind FROM activity_log WHERE action = 'comment' ORDER BY id DESC LIMIT 1")
+    .get() as { kind: string | null };
+  assert.equal(last.kind, null);
+});
