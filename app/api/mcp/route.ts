@@ -340,8 +340,18 @@ const handler = createMcpHandler(
         const view = sessionView(me);
         const brief = (v: ViewItem) => ({ id: v.id, seq: v.seq, title: v.title, status: v.status });
         const { inProgress: ip, rejected: rj, answered: an, needsResponse: nr, delegatedTodo: dt, stale: st } = view.buckets;
-        const inProgress = ip.map((v) => ({ ...brief(v), claimedAt: v.detail?.claimedAt }));
-        const rejected = rj.map((v) => ({ task: brief(v), reason: v.detail?.reason, rejectedAt: v.detail?.rejectedAt }));
+        // 作業中・差し戻し中に人間が書いた指示や回答は、その欄の項目に添える(他の欄には出ないため)
+        const note = (v: (typeof ip)[number]) => ({
+          humanComment: v.detail?.humanComment,
+          answer: v.detail?.answer,
+        });
+        const inProgress = ip.map((v) => ({ ...brief(v), claimedAt: v.detail?.claimedAt, ...note(v) }));
+        const rejected = rj.map((v) => ({
+          task: brief(v),
+          reason: v.detail?.reason,
+          rejectedAt: v.detail?.rejectedAt,
+          ...note(v),
+        }));
         const answered = an.map((v) => ({ task: brief(v), answer: v.detail?.answer, answeredAt: v.detail?.answeredAt }));
         const needsResponse = nr.map((v) => ({ task: brief(v), comment: v.detail?.comment, commentAt: v.detail?.commentAt }));
         const delegatedSummary = dt.map((v) => ({
@@ -372,7 +382,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) answered(質問への回答を読み、update_taskでdoingにして再開) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer があれば作業中に届いた人間の指示・回答なので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読み、update_taskでdoingにして再開) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
         });
       }
     );

@@ -105,70 +105,47 @@ export function releaseStaleAssignments(): Task[] {
   const db = getDb();
   const released: Task[] = [];
   for (const item of staleTasks()) {
-    // 占有が切れたAIの作業中タスク(セッションが途中で落ちた)も、Todo に戻して共有プールへ入れる。
-    // 途中経過はコメントに残っている前提。残さないと誰も拾わない doing が溜まる
-    // 人間担当をAIが占有したまま止まった: 占有だけ外す(状態と担当は人間の物なので触らない)
-    if (item.kind === "claim_expired" && item.task.assigneeType !== "ai") {
+    if (item.kind !== "claim_expired" && !(item.kind === "ai_unstarted" && item.task.assigneeId)) continue;
+    const t = item.task;
+    const aiOwned = t.assigneeType === "ai";
+    // 状態と担当の変更は updateTask を通す(副作用の表 lib/transitions.ts を自動の戻しにも効かせる)。
+    // - 占有が切れたAIの作業中(セッションが途中で落ちた): Todo に戻して共有プールへ。途中経過はコメントに残っている前提
+    // - 人間担当をAIが占有したまま止まった: 占有だけ外す(状態と担当は人間の物なので触らない)
+    // - 名指しのAIが着手しない: 名指しだけ外す
+    if (item.kind === "claim_expired" && aiOwned) {
+      updateTask(t.id, { status: "todo", assigneeId: "" }, SYSTEM_ACTOR);
+    } else if (item.kind === "ai_unstarted") {
+      updateTask(t.id, { assigneeId: "" }, SYSTEM_ACTOR);
+    }
+    // Todo のまま占有が切れた物は状態が変わらないので、占有は直接外す
+    const row = db.select().from(tasks).where(eq(tasks.id, t.id)).get();
+    if (!row) continue;
+    if (row.claimedBy) {
       db.update(tasks)
         .set({ claimedBy: null, claimedAt: null, updatedBy: SYSTEM_ACTOR, updatedAt: nowIso() })
-        .where(eq(tasks.id, item.task.id))
+        .where(eq(tasks.id, t.id))
         .run();
-      logActivity(item.task.id, SYSTEM_ACTOR, "update", {
-        claimedBy: null,
-        reason: "claim_expired",
-        from: item.task.claimedBy,
-      });
-      continue;
     }
-    if (item.kind === "claim_expired" && item.task.assigneeType === "ai") {
-      const from = item.task.claimedBy;
-      db.update(tasks)
-        .set({
-          status: "todo",
-          claimedBy: null,
-          claimedAt: null,
-          assigneeId: null,
-          updatedBy: SYSTEM_ACTOR,
-          updatedAt: nowIso(),
-        })
-        .where(eq(tasks.id, item.task.id))
-        .run();
-      if (item.task.status !== "todo") {
-        logActivity(item.task.id, SYSTEM_ACTOR, "status_change", {
-          from: item.task.status,
-          to: "todo",
-          reason: "claim_expired",
-        });
-      }
-      logActivity(item.task.id, SYSTEM_ACTOR, "comment", {
-        kind: "note",
-        text: from
-          ? `🔓 ${from} の作業が24時間止まったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`
-          : "🔓 作業中のまま24時間AIが着手しなかったため、Todo に戻して共有プールに入れた",
-      });
-      const row = db.select().from(tasks).where(eq(tasks.id, item.task.id)).get();
-      if (row) {
-        released.push(toApi(row));
-        void dispatchAiTask(toApi(row), SYSTEM_ACTOR);
-      }
-      continue;
-    }
-    if (item.kind !== "ai_unstarted" || !item.task.assigneeId) continue;
-    const from = item.task.assigneeId;
-    db.update(tasks)
-      .set({ assigneeId: null, updatedBy: SYSTEM_ACTOR, updatedAt: nowIso() })
-      .where(eq(tasks.id, item.task.id))
-      .run();
-    logActivity(item.task.id, SYSTEM_ACTOR, "update", { assigneeId: null, reason: "auto_release", from });
-    logActivity(item.task.id, SYSTEM_ACTOR, "comment", {
-      kind: "note",
-      text: `🔓 担当AI ai:${from} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した`,
+    // 外した担当と占有者を1件の記録に残す。繰り返しの次回分は、この記録から元の名指しを引き継ぐ
+    logActivity(t.id, SYSTEM_ACTOR, "release", {
+      reason: item.kind,
+      releasedAssignee: aiOwned ? t.assigneeId : null,
+      releasedClaim: t.claimedBy,
     });
-    const row = db.select().from(tasks).where(eq(tasks.id, item.task.id)).get();
-    if (row) {
-      released.push(toApi(row));
-      void dispatchAiTask(toApi(row), SYSTEM_ACTOR);
-    }
+    if (!aiOwned) continue;
+    logActivity(t.id, SYSTEM_ACTOR, "comment", {
+      kind: "note",
+      text:
+        item.kind === "ai_unstarted"
+          ? `🔓 担当AI ai:${t.assigneeId} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した`
+          : t.claimedBy
+            ? `🔓 ${t.claimedBy} の作業が24時間止まったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`
+            : "🔓 作業中のまま24時間AIが着手しなかったため、Todo に戻して共有プールに入れた",
+    });
+    const after = toApi(db.select().from(tasks).where(eq(tasks.id, t.id)).get()!);
+    released.push(after);
+    // 作業中 → Todo は updateTask が通知する。Todo のままの物だけここで通知する
+    if (t.status === "todo") void dispatchAiTask(after, SYSTEM_ACTOR);
   }
   return released;
 }
@@ -508,6 +485,30 @@ function removeUntouchedNextRecurrence(row: TaskRow) {
   logActivity(next.id, SYSTEM_ACTOR, "delete", { title: next.title, reason: "recurrence_undone" });
 }
 
+/**
+ * 自動の戻しで外した名指し。その後で担当を指定し直していなければ返す。
+ * 名指しの日課が1回止まっただけで、以後ずっと共有プールに落ちるのを防ぐ
+ */
+function releasedAssignee(id: string): string | null {
+  const logs = getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), inArray(activityLog.action, ["release", "update"])))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all();
+  for (const log of logs) {
+    try {
+      const detail = JSON.parse(log.detail ?? "{}") as Record<string, unknown>;
+      if (log.action === "release") return (detail.releasedAssignee as string | null) ?? null;
+      // 戻しの後で人間やAIが担当を決め直した
+      if ("assigneeId" in detail && log.actor !== SYSTEM_ACTOR) return null;
+    } catch {
+      // 壊れたdetailは飛ばす
+    }
+  }
+  return null;
+}
+
 function spawnNextRecurrence(row: TaskRow) {
   if (!row.recur) return;
   const db = getDb();
@@ -542,7 +543,7 @@ function spawnNextRecurrence(row: TaskRow) {
       acceptance: row.acceptance ?? undefined,
       links: parseJsonArray(row.links),
       assigneeType: row.assigneeType,
-      assigneeId: row.assigneeId ?? undefined,
+      assigneeId: row.assigneeId ?? releasedAssignee(row.id) ?? undefined,
       recur: row.recur,
       recurFrom: row.id,
     },
@@ -571,6 +572,22 @@ function logActivity(taskId: string, actor: Actor, action: string, detail?: unkn
     .run();
 }
 
+/**
+ * 次のタスク番号。消したタスクの番号を再利用しない(会話やコメントの「#12」が別物を指すのを防ぐ)。
+ * 払い出した最大値を meta に持ち、既存の最大値とも比べる(meta が無い古い DB でも続きから振る)
+ */
+function nextSeq(): number {
+  const db = getDb();
+  const maxSeq =
+    db.select({ max: sql<number>`COALESCE(MAX(${tasks.seq}), 0)` }).from(tasks).get()?.max ?? 0;
+  const issued = Number(
+    db.get<{ value: string } | undefined>(sql`SELECT value FROM meta WHERE key = 'task_seq'`)?.value ?? 0
+  );
+  const seq = Math.max(maxSeq, issued) + 1;
+  db.run(sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('task_seq', ${String(seq)})`);
+  return seq;
+}
+
 export function createTask(input: TaskInput, actor: Actor): Task {
   if (!input.title?.trim()) throw new ValidationError("title is required");
   const status = input.status ?? "inbox";
@@ -582,14 +599,25 @@ export function createTask(input: TaskInput, actor: Actor): Task {
     throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
   }
 
-  const db = getDb();
-  const maxSeq =
-    db.select({ max: sql<number>`COALESCE(MAX(${tasks.seq}), 0)` }).from(tasks).get()?.max ?? 0;
+  // AIの完了は complete_task(報告つき)だけ。起票で完了を作ると、報告も検収も無い完了が残る
+  if (status === "done" && actor.startsWith("ai:")) {
+    throw new ValidationError(
+      "AIは完了状態で起票できません。起票してから complete_task で報告をつけて完了してください"
+    );
+  }
 
+  const db = getDb();
   const now = nowIso();
+  // 状態遷移の副作用(占有・完了の記録)は更新と同じ表で決める。起票は「無」からの遷移として扱う
+  const plan = planTransition({
+    existing: { status: "", claimedBy: null, claimedAt: null, waitingFor: null, assigneeType: "human" },
+    next: { status, waitingFor: input.waitingFor ?? null },
+    actor,
+    now,
+  });
   const row: TaskRow = {
     id: randomUUID(),
-    seq: maxSeq + 1,
+    seq: nextSeq(),
     title: input.title.trim(),
     description: input.description ?? null,
     status,
@@ -619,17 +647,19 @@ export function createTask(input: TaskInput, actor: Actor): Task {
     updatedBy: actor,
     createdAt: now,
     updatedAt: now,
-    completedAt: status === "done" ? now : null,
-    completedBy: status === "done" ? actor : null,
+    completedAt: (plan.changes.completedAt as string | undefined) ?? null,
+    completedBy: (plan.changes.completedBy as string | undefined) ?? null,
     reviewedAt: null,
     reviewedBy: null,
-    claimedBy: null,
-    claimedAt: null,
+    claimedBy: (plan.changes.claimedBy as string | undefined) ?? null,
+    claimedAt: (plan.changes.claimedAt as string | undefined) ?? null,
     recur: input.recur || null,
     recurFrom: input.recurFrom ?? null,
   };
+  if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
   logActivity(row.id, actor, "create", { title: row.title });
+  if (plan.autoClaimed) logActivity(row.id, actor, "claim", { auto: true });
   const api = toApi(row);
   if (api.assigneeType === "ai" && api.status === "todo") {
     void dispatchAiTask(api, actor);
@@ -750,14 +780,29 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   }
 
   // 状態遷移の副作用(完了の記録・占有・質問の後始末など)は lib/transitions.ts で一元的に決める
+  if (patch.status !== undefined) assertStatus(patch.status);
   if (patch.status !== undefined && patch.status !== existing.status) {
-    assertStatus(patch.status);
     assign("status", patch.status);
+  }
+  // 判断待ちから他者待ちへ手で戻した時は、質問前の待ち相手を戻す(「質問: …」を消すだけだと相手が消える)
+  if (
+    changes["status"] === "waiting_ext" &&
+    patch.waitingFor === undefined &&
+    existing.waitingFor?.startsWith("質問:")
+  ) {
+    const asked = db
+      .select({ prevWaitingFor: questions.prevWaitingFor })
+      .from(questions)
+      .where(and(eq(questions.taskId, id), eq(questions.prevStatus, "waiting_ext")))
+      .orderBy(desc(questions.createdAt), desc(questions.id))
+      .get();
+    if (asked?.prevWaitingFor) assign("waitingFor", asked.prevWaitingFor);
   }
   const plan = planTransition({
     existing,
     next: {
-      status: changes["status"] as string | undefined,
+      // 今と同じ状態でも渡す(AIが作業中を宣言したら、既に作業中でも占有する)
+      status: patch.status,
       waitingFor: "waitingFor" in changes ? (changes["waitingFor"] as string | null) : undefined,
       assigneeType: changes["assigneeType"] as string | undefined,
     },
@@ -1244,6 +1289,11 @@ export function staleTasks(): StaleItem[] {
     items.push({ kind, task: toApi(row) });
   };
   for (const row of rows) {
+    // 浮上日が未来 = 意図的にその日まで寝かせたタスク。占有や着手の24時間もその日から数える
+    const deferred = !!row.scheduledDate && row.scheduledDate > today;
+    const since = row.scheduledDate
+      ? [row.updatedAt, new Date(`${row.scheduledDate}T00:00:00`).toISOString()].sort().at(-1)!
+      : row.updatedAt;
     if (
       // AI担当なのにBacklog = next_ai_tasks/start_sessionのどこにも出ず永久に着手されない罠。
       // 浮上日が設定されていれば意図的な寝かせなので除外
@@ -1253,18 +1303,19 @@ export function staleTasks(): StaleItem[] {
     ) {
       push("ai_backlog", row);
     } else if (
-      (row.claimedAt && row.claimedAt < h24 && ["todo", "doing"].includes(row.status)) ||
-      // 占有の無いAIの作業中(人間が作業中にした・占有が外れた)も、24時間触られなければ同じ扱い
-      (row.assigneeType === "ai" && row.status === "doing" && !claimActive(row) && row.updatedAt < h24)
+      !deferred &&
+      ((row.claimedAt && row.claimedAt < h24 && ["todo", "doing"].includes(row.status)) ||
+        // 占有の無いAIの作業中(人間が作業中にした・占有が外れた)も、24時間触られなければ同じ扱い
+        (row.assigneeType === "ai" && row.status === "doing" && !claimActive(row) && since < h24))
     ) {
       push("claim_expired", row);
     } else if (
       row.assigneeType === "ai" &&
       row.status === "todo" &&
-      row.updatedAt < h24 &&
+      since < h24 &&
       !claimActive(row) &&
       // 浮上日が未来 = 意図的にその日まで着手しないタスク。未着手ではなく待機中
-      !(row.scheduledDate && row.scheduledDate > today) &&
+      !deferred &&
       // 停滞とみなすのは「名指しのAIが来ない」か「締切が3日以内」の時だけ。
       // 共有プールの未着手は止まっているのではなく順番待ちなので、待ち行列として件数だけ出す
       (row.assigneeId !== null || (row.dueDate !== null && row.dueDate <= dueSoon))
@@ -1406,7 +1457,8 @@ export function listAnswered(): { task: Task; answer: string; answeredAt: string
           tasks.id,
           latest.map(([id]) => id)
         ),
-        inArray(tasks.status, ["todo", "doing"]),
+        // 他者待ちの途中で質問した物は、回答で他者待ちへ戻る。それでも回答はAIへ届ける
+        inArray(tasks.status, ["todo", "doing", "waiting_ext"]),
         eq(tasks.assigneeType, "ai")
       )
     )

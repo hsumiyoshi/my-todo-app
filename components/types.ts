@@ -127,6 +127,14 @@ export function describeUpdate(detail: Record<string, unknown>): string {
   return detail.reason === "auto_release" ? `${text}(共有プールへ戻した)` : text;
 }
 
+/** 自動の戻し(占有や名指しが24時間止まった)の履歴を、外した物の説明にする */
+export function describeRelease(detail: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (detail.releasedAssignee) parts.push(`担当AI ${String(detail.releasedAssignee).replace(/^[\w-]+:/, "")} の名指し`);
+  if (detail.releasedClaim) parts.push(`${String(detail.releasedClaim).replace(/^ai:[\w-]+:/, "")} の占有`);
+  return parts.length ? `${parts.join("と")}を外した(24時間止まったため)` : "24時間止まったため戻した";
+}
+
 /** actor文字列("human" / "ai:<id>" / "system")を表示用のバッジ種別とラベルに変換 */
 export function actorInfo(actor: string): {
   kind: "human" | "ai" | "system" | "unknown";

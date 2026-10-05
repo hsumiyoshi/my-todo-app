@@ -7,7 +7,7 @@ import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
-import { actorInfo, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -18,6 +18,7 @@ const ACTION_LABELS: Record<string, string> = {
   comment: "コメント",
   review: "検収",
   claim: "着手宣言",
+  release: "自動の戻し",
 };
 
 function describeActivity(item: ApiActivity): string {
@@ -39,6 +40,7 @@ function describeActivity(item: ApiActivity): string {
     if (detail.result === "reject")
       return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
   }
+  if (item.action === "release") return describeRelease(detail);
   return "";
 }
 

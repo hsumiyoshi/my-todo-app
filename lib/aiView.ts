@@ -11,6 +11,7 @@
 import type { Actor } from "./auth";
 import {
   claimActive,
+  latestCommentByTask,
   listAnswered,
   listNeedsResponse,
   listRejectedOpen,
@@ -40,6 +41,27 @@ export function notDeferred(task: { scheduledDate: string | null }): boolean {
 /** 他のセッションが作業占有中か */
 export function heldByOther(task: { claimedBy: string | null; claimedAt: string | null }, me: Actor): boolean {
   return !!task.claimedBy && task.claimedBy !== me && claimActive(task);
+}
+
+/**
+ * 共有プールで順番待ちのAI委任か(停滞ではない)。
+ * start_session の queueLength とホームの「AI待ち」の件数を、同じ条件で数える
+ */
+export function isQueued(task: {
+  assigneeType: string;
+  assigneeId: string | null;
+  status: string;
+  scheduledDate: string | null;
+  claimedBy: string | null;
+  claimedAt: string | null;
+}): boolean {
+  return (
+    task.assigneeType === "ai" &&
+    task.status === "todo" &&
+    !task.assigneeId &&
+    notDeferred(task) &&
+    !claimActive(task)
+  );
 }
 
 export interface ViewItem {
@@ -86,14 +108,25 @@ export function sessionView(me: Actor): SessionView {
   /** やり直し・回答・返信の欄に共通の条件: 自分の担当範囲・先送り中でない・他人が作業中でない */
   const actionable = (t: Task) => forMe(t, me) && notDeferred(t) && !heldByOther(t, me);
 
-  const inProgress = listTasks({ assigneeType: "ai", statuses: ["doing"] })
+  // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)
+  const latest = latestCommentByTask();
+  const humanNote = (t: Task, after?: string | null): Record<string, unknown> => {
+    const c = latest.get(t.id);
+    if (!c || c.actor !== "human" || (after && c.at < after)) return {};
+    if (c.kind === "answer") return { answer: c.text, answeredAt: c.at };
+    if (c.kind === "reject" || c.kind === "withdraw") return {};
+    return { humanComment: c.text, humanCommentAt: c.at };
+  };
+
+  // 人間担当でも、自分が占有して作業中にした物は自分の作業中に出す
+  const inProgress = listTasks({ statuses: ["doing"] })
     .filter((t) => t.claimedBy === me && claimActive(t))
     .filter(take)
-    .map((t) => item(t, { claimedAt: t.claimedAt }));
+    .map((t) => item(t, { claimedAt: t.claimedAt, ...humanNote(t) }));
 
   const rejected = listRejectedOpen()
     .filter((r) => actionable(r.task) && take(r.task))
-    .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt }));
+    .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, r.rejectedAt) }));
 
   const answered = listAnswered()
     .filter((a) => actionable(a.task) && take(a.task))
@@ -118,7 +151,7 @@ export function sessionView(me: Actor): SessionView {
     .filter((s) => STALE_BUNDLE[s.kind] === "ai" && forMe(s.task, me) && take(s.task))
     .map((s) => item(s.task, { kind: s.kind, label: STALE_KIND_LABELS[s.kind] }));
 
-  const queueLength = candidates.filter((t) => t.status === "todo" && !t.assigneeId).length;
+  const queueLength = candidates.filter(isQueued).length;
   const humanStaleCount = allStale.filter((s) => STALE_BUNDLE[s.kind] !== "ai").length;
 
   return {

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
+import { isQueued } from "@/lib/aiView";
 import {
-  listNeedsResponse,
-  listRejectedOpen,
   listTasks,
   maybePromoteScheduled,
   staleTasks,
@@ -12,8 +11,9 @@ import {
 } from "@/lib/tasks";
 
 /**
- * 停滞レーダー + AIセッション向けの帰り道
- * (差し戻されたタスク・人間コメントに未応答のタスク)
+ * 停滞レーダー(ホームの「止まっている」帯)。
+ * AIセッション向けの帰り道(差し戻し・未応答)は start_session が lib/aiView.ts で返す。
+ * ここで別に計算すると、判定が2か所に分かれてずれる
  */
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
@@ -27,14 +27,6 @@ export async function GET(req: NextRequest) {
     bundleLabel: STALE_BUNDLE_LABELS[STALE_BUNDLE[s.kind]],
   }));
   // 共有プールで順番待ちのAI委任(止まっているのではないので停滞とは別に件数だけ)
-  const today = new Date().toLocaleDateString("sv-SE");
-  const aiQueue = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
-    (t) => !t.assigneeId && !t.claimedBy && !(t.scheduledDate && t.scheduledDate > today)
-  ).length;
-  return NextResponse.json({
-    aiQueue,
-    stale: items,
-    rejected: listRejectedOpen(),
-    needsResponse: listNeedsResponse(),
-  });
+  const aiQueue = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(isQueued).length;
+  return NextResponse.json({ aiQueue, stale: items });
 }

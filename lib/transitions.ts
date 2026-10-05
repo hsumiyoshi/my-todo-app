@@ -9,8 +9,9 @@
  * | 遷移                 | 副作用                                                                 |
  * |----------------------|------------------------------------------------------------------------|
  * | → done               | 完了時刻・完了者を記録し、検収をやり直しにする。占有を外す             |
- * | done → 他            | 完了と検収の記録を消す。作成済みの次回分(未着手)を消す               |
- * | → doing(AI)          | その AI が占有する(既に自分が占有中なら延ばすだけ)                    |
+ * | done ⇄ archived      | 完了と検収の記録・次回分を残す(片付けただけで、やり直しではない)      |
+ * | done/archived → 他   | 完了と検収の記録を消す。作成済みの次回分(未着手)を消す               |
+ * | → doing(AI)          | その AI が占有する。既に作業中でも同じ(既に自分が占有中なら延ばすだけ)|
  * | → doing(人間/自動)   | 占有は付けない(AIはまだ着手していない。24時間で Todo に戻る)          |
  * | → doing 以外         | 占有を外す                                                             |
  * | 占有者自身の更新     | 占有を延ばす(ハートビート)                                            |
@@ -43,8 +44,12 @@ export interface TransitionInput {
     claimedAt: string | null;
     waitingFor: string | null;
     assigneeType: string;
+    completedAt?: string | null;
   };
-  /** 今回の更新で決まった列(status と waitingFor・assigneeType だけを見る) */
+  /**
+   * 今回の更新で決まった列(status と waitingFor・assigneeType だけを見る)。
+   * status は今と同じ値でもよい(AIが「作業中にする」と言ったら、既に作業中でも占有する)
+   */
   next: { status?: string; waitingFor?: string | null; assigneeType?: string };
   actor: string;
   now: string;
@@ -76,14 +81,17 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
   const statusChanged = to !== undefined && to !== existing.status;
   let autoClaimed = false;
 
+  const closed = (st: string) => st === "done" || st === "archived";
+  // Archive から完了に戻すだけなら、完了の記録はそのまま(次回分を作り直さない)
+  const completing = statusChanged && to === "done" && !(existing.status === "archived" && !!existing.completedAt);
   if (statusChanged) {
-    if (to === "done") {
+    if (completing) {
       changes.completedAt = now;
       changes.completedBy = actor;
       // 再完了は改めて検収対象にする(過去の検収を引き継がない)
       changes.reviewedAt = null;
       changes.reviewedBy = null;
-    } else if (existing.status === "done") {
+    } else if (closed(existing.status) && !closed(to!)) {
       changes.completedAt = null;
       changes.completedBy = null;
       changes.reviewedAt = null;
@@ -93,12 +101,14 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
       // 占有は「AIが今触っている」の表明。doing 以外へ移ったら外す(明示の解放を故障点にしない)
       changes.claimedBy = null;
       changes.claimedAt = null;
-    } else if (who === "ai" && !(existing.claimedBy === actor && claimActive(existing, Date.parse(now)))) {
-      // AIが doing にしたら、その場で占有する(claim_task を呼び忘れても誰からも見える)
-      changes.claimedBy = actor;
-      changes.claimedAt = now;
-      autoClaimed = true;
     }
+  }
+  // AIが doing にしたら、その場で占有する(claim_task を呼び忘れても誰からも見える)。
+  // 人間が先に作業中にした物でも同じ。占有しないと別のセッションも同時に着手できてしまう
+  if (to === "doing" && who === "ai" && !(existing.claimedBy === actor && claimActive(existing, Date.parse(now)))) {
+    changes.claimedBy = actor;
+    changes.claimedAt = now;
+    autoClaimed = true;
   }
   // 占有者自身が触っている間は占有を延ばす。解放処理より先に本人が戻ってきたなら続けてよい
   if (!("claimedBy" in changes) && existing.claimedBy !== null && existing.claimedBy === actor) {
@@ -123,8 +133,8 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
     statusChanged,
     autoClaimed,
     after: {
-      completed: statusChanged && to === "done",
-      reopened: statusChanged && existing.status === "done",
+      completed: completing,
+      reopened: statusChanged && closed(existing.status) && !closed(to!),
       // 判断待ちを抜けた時は誰が動かしても取り下げる。人間が完了にした時も残った質問は意味を失う。
       // (AIの完了は未回答の質問があると拒否するので、ここには来ない)
       withdrawQuestions: statusChanged && (existing.status === "waiting" || (to === "done" && who === "human")),

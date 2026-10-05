@@ -5,7 +5,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
-import { actorInfo, describeUpdate, STATUS_LABELS } from "./types";
+import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS } from "./types";
 
 interface FeedItem {
   id: number;
@@ -28,6 +28,7 @@ const ACTION_LABELS: Record<string, string> = {
   comment: "コメント",
   review: "検収",
   claim: "着手宣言",
+  release: "自動の戻し",
 };
 
 function describe(item: FeedItem): string {
@@ -45,6 +46,7 @@ function describe(item: FeedItem): string {
       if (detail.result === "reject")
         return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
     }
+    if (item.action === "release") return describeRelease(detail);
   } catch {
     // detailの破損は無視
   }
