@@ -260,7 +260,7 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
       void fetch(`/api/tasks/${task.id}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, kind: "note" }),
         keepalive: true,
       }).catch(() => {});
     };

@@ -63,6 +63,9 @@ export const questions = sqliteTable("questions", {
   answeredBy: text("answered_by"),
   answeredAt: text("answered_at"),
   createdAt: text("created_at").notNull(),
+  /** 質問した時点の置き場と待ち相手(他者待ちだった時だけ記録し、回答後に戻す) */
+  prevStatus: text("prev_status"),
+  prevWaitingFor: text("prev_waiting_for"),
 });
 
 /** Web Push の購読(ブラウザごとに1行) */

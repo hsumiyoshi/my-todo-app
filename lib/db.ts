@@ -157,6 +157,48 @@ function createDb(): DB {
     markDone("fix_release_stale_claims_v42");
   }
 
+  // 質問の前の置き場(他者待ちに質問しても、回答後に元の置き場と待ち相手へ戻すため。v65)
+  const qcols = sqlite.prepare("PRAGMA table_info(questions)").all() as { name: string }[];
+  for (const col of ["prev_status", "prev_waiting_for"]) {
+    if (!qcols.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE questions ADD COLUMN ${col} TEXT`);
+  }
+  // 移行(一度きり): 定型記録のコメントに種類(kind)を付ける。
+  // 以前は絵文字の接頭辞で見分けていたため、人間が 📅 で始めた指示まで定型記録と誤判定していた
+  if (!done("comment_kind_v65")) {
+    const notes = [
+      "📅 週次レビューで%",
+      "📅 予定を動かしたため%",
+      "📣 週次レビューで%",
+      "📝 週次レビューで%",
+      "🔓 %",
+    ];
+    for (const pattern of notes) {
+      sqlite
+        .prepare(
+          "UPDATE activity_log SET detail = json_set(detail, '$.kind', 'note') WHERE action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.text') LIKE ?"
+        )
+        .run(pattern);
+    }
+    const kinds: [string, string][] = [
+      ["💬 回答: (取り下げ)%", "withdraw"],
+      ["🔙 差し戻し:%", "reject"],
+      ["✅ 完了報告%", "report"],
+    ];
+    for (const [pattern, kind] of kinds) {
+      sqlite
+        .prepare(
+          "UPDATE activity_log SET detail = json_set(detail, '$.kind', ?) WHERE action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.text') LIKE ?"
+        )
+        .run(kind, pattern);
+    }
+    sqlite
+      .prepare(
+        "UPDATE activity_log SET detail = json_set(detail, '$.kind', 'answer') WHERE action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.text') LIKE '💬 回答:%' AND json_extract(detail, '$.kind') IS NULL"
+      )
+      .run();
+    markDone("comment_kind_v65");
+  }
+
   return drizzle(sqlite, { schema });
 }
 

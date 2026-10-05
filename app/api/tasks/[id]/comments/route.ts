@@ -15,7 +15,10 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
 
   try {
-    if (!addComment(id, body.text, actor)) {
+    // 画面の定型ボタン(週次の「このまま」・催促・締切変更)は kind=note で記録する。
+    // 会話のコメントと区別し、AIへの返信待ち(needsResponse)や停滞の判定に混ぜない
+    const kind = body.kind === "note" ? "note" : undefined;
+    if (!addComment(id, body.text, actor, kind)) {
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
     return NextResponse.json({ ok: true }, { status: 201 });

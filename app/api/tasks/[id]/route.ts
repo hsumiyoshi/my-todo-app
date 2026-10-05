@@ -47,7 +47,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     const task = updateTask(id, patch, actor);
     if (!task) return NextResponse.json({ error: "not found" }, { status: 404 });
-    if (aiCompleting) addComment(id, `✅ 完了報告\n${reportText}`, actor);
+    if (aiCompleting) addComment(id, `✅ 完了報告\n${reportText}`, actor, "report");
     return NextResponse.json({ task });
   } catch (err) {
     if (err instanceof ValidationError) {

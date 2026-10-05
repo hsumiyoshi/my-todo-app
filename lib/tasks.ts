@@ -104,6 +104,19 @@ export function releaseStaleAssignments(): Task[] {
   for (const item of staleTasks()) {
     // 占有が切れたAIの作業中タスク(セッションが途中で落ちた)も、Todo に戻して共有プールへ入れる。
     // 途中経過はコメントに残っている前提。残さないと誰も拾わない doing が溜まる
+    // 人間担当をAIが占有したまま止まった: 占有だけ外す(状態と担当は人間の物なので触らない)
+    if (item.kind === "claim_expired" && item.task.assigneeType !== "ai") {
+      db.update(tasks)
+        .set({ claimedBy: null, claimedAt: null, updatedBy: SYSTEM_ACTOR, updatedAt: nowIso() })
+        .where(eq(tasks.id, item.task.id))
+        .run();
+      logActivity(item.task.id, SYSTEM_ACTOR, "update", {
+        claimedBy: null,
+        reason: "claim_expired",
+        from: item.task.claimedBy,
+      });
+      continue;
+    }
     if (item.kind === "claim_expired" && item.task.assigneeType === "ai") {
       const from = item.task.claimedBy;
       db.update(tasks)
@@ -125,7 +138,10 @@ export function releaseStaleAssignments(): Task[] {
         });
       }
       logActivity(item.task.id, SYSTEM_ACTOR, "comment", {
-        text: `🔓 ${from ?? "AIセッション"} の作業占有が24時間更新されなかったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`,
+        kind: "note",
+        text: from
+          ? `🔓 ${from} の作業が24時間止まったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`
+          : "🔓 作業中のまま24時間AIが着手しなかったため、Todo に戻して共有プールに入れた",
       });
       const row = db.select().from(tasks).where(eq(tasks.id, item.task.id)).get();
       if (row) {
@@ -142,6 +158,7 @@ export function releaseStaleAssignments(): Task[] {
       .run();
     logActivity(item.task.id, SYSTEM_ACTOR, "update", { assigneeId: null, reason: "auto_release", from });
     logActivity(item.task.id, SYSTEM_ACTOR, "comment", {
+      kind: "note",
       text: `🔓 担当AI ai:${from} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した`,
     });
     const row = db.select().from(tasks).where(eq(tasks.id, item.task.id)).get();
@@ -403,14 +420,29 @@ function shiftDate(date: string, recur: string): string {
     do d.setDate(d.getDate() + 1);
     while (d.getDay() === 0 || d.getDay() === 6);
   } else if (recur === "week") d.setDate(d.getDate() + 7);
-  else if (recur === "month") d.setMonth(d.getMonth() + 1);
+  else if (recur === "month") return addMonths(date, 1);
   else if (step) {
     const n = Number(step[1]);
     if (step[2] === "d") d.setDate(d.getDate() + n);
     else if (step[2] === "w") d.setDate(d.getDate() + 7 * n);
-    else d.setMonth(d.getMonth() + n);
+    else return addMonths(date, n);
   }
   return d.toLocaleDateString("sv-SE");
+}
+
+/**
+ * nか月後。日が無い月は月末に丸める(1/31 → 2/28)。
+ * 月末日は「毎月末日」として扱う(2/28 → 3/31)。setMonth の繰り上がり(1/31 → 3/3)を避ける
+ */
+function addMonths(date: string, n: number): string {
+  const [y, m, day] = date.split("-").map(Number);
+  const lastDay = (yy: number, mm: number) => new Date(yy, mm, 0).getDate(); // mm は1始まり
+  const isMonthEnd = day === lastDay(y, m);
+  const total = y * 12 + (m - 1) + n;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  const nd = isMonthEnd ? lastDay(ny, nm) : Math.min(day, lastDay(ny, nm));
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(nd).padStart(2, "0")}`;
 }
 
 /** 元の日付から繰り返し単位で進め、今日より後になる最初の日付 */
@@ -715,6 +747,7 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   }
 
   let statusChanged = false;
+  let autoClaimed = false;
   if (patch.status !== undefined && patch.status !== existing.status) {
     assertStatus(patch.status);
     statusChanged = true;
@@ -742,6 +775,23 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
       // 自分の inProgress にも他セッションの一覧にも停滞にも出ず、誰にも見えなくなるため
       changes["claimedBy"] = actor;
       changes["claimedAt"] = nowIso();
+      autoClaimed = true;
+    }
+  }
+  // 占有の延長(ハートビート): 占有者自身が触っている間は占有を延ばす。
+  // claim_task の呼び直しだけが延長手段だと、作業中のセッションから24時間で仕事を取り上げてしまう
+  // 占有が切れかけていても、解放処理より先に本人が戻ってきたなら占有を続けてよい
+  if (!("claimedBy" in changes) && existing.claimedBy === actor) {
+    changes["claimedAt"] = nowIso();
+  }
+  // 「質問: …」は判断待ちの間だけ意味を持つ。判断待ち以外になったら待ち相手の欄から外す
+  // (回答・取り下げ・手動の移動・完了の取り消しのどの経路でも同じにする)
+  {
+    const finalStatus = (changes["status"] as string | undefined) ?? existing.status;
+    const finalWaitingFor =
+      "waitingFor" in changes ? (changes["waitingFor"] as string | null) : existing.waitingFor;
+    if (finalStatus !== "waiting" && finalWaitingFor?.startsWith("質問:")) {
+      assign("waitingFor", null);
     }
   }
   // 担当が人間に移った時点でも占有は意味を失うので解く
@@ -758,6 +808,10 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
 
   if (statusChanged) {
     logActivity(id, actor, "status_change", { from: existing.status, to: patch.status });
+  }
+  if (autoClaimed) {
+    // 誰が占有したかを履歴で追えるようにする(claim_task と同じ記録)
+    logActivity(id, actor, "claim", { auto: true });
   }
   const nonStatusDiff = { ...diff };
   delete nonStatusDiff["status"];
@@ -807,6 +861,7 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
         .where(and(eq(questions.taskId, id), sql`${questions.answeredAt} IS NULL`))
         .run();
       logActivity(id, actor, "comment", {
+        kind: "withdraw",
         text: actor.startsWith("ai:")
           ? `💬 回答: (取り下げ) AIが状態を ${patch.status} に戻し、未回答の質問${open.length}件を取り下げた`
           : `💬 回答: (取り下げ) 状態を手で ${patch.status} に変えたため、未回答の質問${open.length}件を閉じた`,
@@ -876,11 +931,22 @@ export function deleteTask(id: string, actor: Actor): boolean {
   return true;
 }
 
-export function addComment(id: string, text: string, actor: Actor): boolean {
+/**
+ * コメントの種類。会話(未指定)と、台帳の判定に使う記録を区別する。
+ * 絵文字の接頭辞は表示用で、判定には使わない
+ */
+export type CommentKind = "note" | "answer" | "withdraw" | "reject" | "report";
+
+export function addComment(id: string, text: string, actor: Actor, kind?: CommentKind): boolean {
   if (!text.trim()) throw new ValidationError("comment text is required");
-  const existing = getDb().select().from(tasks).where(eq(tasks.id, id)).get();
+  const db = getDb();
+  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return false;
-  logActivity(id, actor, "comment", { text: text.trim() });
+  logActivity(id, actor, "comment", kind ? { text: text.trim(), kind } : { text: text.trim() });
+  // 占有者の途中経過コメントも「触っている」証拠なので占有を延ばす
+  if (existing.claimedBy === actor) {
+    db.update(tasks).set({ claimedAt: nowIso() }).where(eq(tasks.id, id)).run();
+  }
   return true;
 }
 
@@ -1014,9 +1080,9 @@ export function reviewTask(
     if (next) {
       const text = `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`;
       db.update(tasks).set({ reviewedAt: nowIso(), reviewedBy: actor }).where(eq(tasks.id, id)).run();
-      logActivity(id, actor, "comment", { text: `${text}\n(やり直しは次回分 #${next.seq} に引き継いだ)` });
+      logActivity(id, actor, "comment", { kind: "reject", text: `${text}\n(やり直しは次回分 #${next.seq} に引き継いだ)` });
       logActivity(id, actor, "review", { result: "reject", reason: reason ?? null, carriedTo: next.id });
-      logActivity(next.id, actor, "comment", { text: `${text}\n(前回分 #${existing.seq} の差し戻しを引き継ぎ)` });
+      logActivity(next.id, actor, "comment", { kind: "reject", text: `${text}\n(前回分 #${existing.seq} の差し戻しを引き継ぎ)` });
       logActivity(next.id, actor, "review", { result: "reject", reason: reason ?? null, carriedFrom: id });
       if (next.status === "backlog") {
         updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor);
@@ -1026,6 +1092,7 @@ export function reviewTask(
   }
   // 差し戻し: 理由をコメントに残してtodoへ(completedBy等はupdateTaskがクリアする)
   logActivity(id, actor, "comment", {
+    kind: "reject",
     text: `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`,
   });
   logActivity(id, actor, "review", { result: "reject", reason: reason ?? null });
@@ -1036,7 +1103,7 @@ export function reviewTask(
 
 export const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
 
-function claimActive(row: TaskRow): boolean {
+export function claimActive(row: { claimedBy: string | null; claimedAt: string | null }): boolean {
   return (
     !!row.claimedBy &&
     !!row.claimedAt &&
@@ -1167,9 +1234,9 @@ const STALE_SEVERITY: StaleItem["kind"][] = [
 export const AI_UNSTARTED_DUE_WINDOW_DAYS = 3;
 
 export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
-  ai_unstarted: "AI委任が未着手(締切なしで24h超、または締切3日以内)",
-  claim_expired: "セッションが着手したまま失効(次の定期処理で Todo に戻る)",
-  waiting_stale: "待ちのまま5日以上",
+  ai_unstarted: "名指しのAIが24時間着手しない、または締切3日以内のAI委任が未着手",
+  claim_expired: "作業中のまま占有が24時間途切れている(次の定期処理で戻す)",
+  waiting_stale: "待ちのまま8日以上",
   backlog_stale: "Backlogで14日以上放置",
   ai_backlog: "AI担当だがBacklogのためAIから見えない",
   review_stale: "検収待ちのまま48時間以上",
@@ -1181,8 +1248,9 @@ export function staleTasks(): StaleItem[] {
   const db = getDb();
   const now = Date.now();
   const h24 = new Date(now - 24 * 3600_000).toISOString();
-  const d5 = new Date(now - 5 * 24 * 3600_000).toISOString();
   const d14 = new Date(now - 14 * 24 * 3600_000).toISOString();
+  // 待ちは週次レビュー(7日ごと)の翌日まで猶予する。5日だと「このまま待つ」と決めた物を毎週蒸し返す
+  const d8 = new Date(now - 8 * 24 * 3600_000).toISOString();
   const d7 = new Date(now - 7 * 24 * 3600_000).toISOString();
   const h48 = new Date(now - 48 * 3600_000).toISOString();
   const today = todayStr();
@@ -1194,11 +1262,12 @@ export function staleTasks(): StaleItem[] {
     .all();
   // 最後に人かAIが触った時刻 = 更新日時と最新コメントの遅い方。
   // 週次の「このまま」や催促はコメントだけを残すので、更新日時だけで測ると判断済みの物を毎週蒸し返す
+  // 人間側の停滞(待ち・Backlog・日付なしTodo)は、人間が触ったかで測る。AIのメモで放置が隠れないように
   const lastComment = new Map(
     db
       .select({ taskId: activityLog.taskId, at: sql<string>`max(${activityLog.createdAt})` })
       .from(activityLog)
-      .where(and(eq(activityLog.action, "comment"), sql`${activityLog.actor} <> ${SYSTEM_ACTOR}`))
+      .where(and(eq(activityLog.action, "comment"), eq(activityLog.actor, "human")))
       .groupBy(activityLog.taskId)
       .all()
       .map((r) => [r.taskId, r.at] as const)
@@ -1224,9 +1293,9 @@ export function staleTasks(): StaleItem[] {
     ) {
       push("ai_backlog", row);
     } else if (
-      row.claimedAt &&
-      row.claimedAt < h24 &&
-      ["todo", "doing"].includes(row.status)
+      (row.claimedAt && row.claimedAt < h24 && ["todo", "doing"].includes(row.status)) ||
+      // 占有の無いAIの作業中(人間が作業中にした・占有が外れた)も、24時間触られなければ同じ扱い
+      (row.assigneeType === "ai" && row.status === "doing" && !claimActive(row) && row.updatedAt < h24)
     ) {
       push("claim_expired", row);
     } else if (
@@ -1236,12 +1305,12 @@ export function staleTasks(): StaleItem[] {
       !claimActive(row) &&
       // 浮上日が未来 = 意図的にその日まで着手しないタスク。未着手ではなく待機中
       !(row.scheduledDate && row.scheduledDate > today) &&
-      // 期限が先(3日より後)のタスクも同様に「まだ着手しない」が意図。
-      // 期限なしは「投げたら拾ってほしい」ものなので従来どおり24hで停滞扱い
-      !(row.dueDate && row.dueDate > dueSoon)
+      // 停滞とみなすのは「名指しのAIが来ない」か「締切が3日以内」の時だけ。
+      // 共有プールの未着手は止まっているのではなく順番待ちなので、待ち行列として件数だけ出す
+      (row.assigneeId !== null || (row.dueDate !== null && row.dueDate <= dueSoon))
     ) {
       push("ai_unstarted", row);
-    } else if (["waiting", "waiting_ext"].includes(row.status) && touched(row) < d5) {
+    } else if (["waiting", "waiting_ext"].includes(row.status) && touched(row) < d8) {
       push("waiting_stale", row);
     } else if (
       row.status === "backlog" &&
@@ -1328,28 +1397,29 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
   });
 }
 
-/** 定型の自動記録コメント(会話ではない) */
-export function isAutoNote(text: string): boolean {
-  return ["📅", "📣", "🔓", "📝"].some((m) => text.startsWith(m));
+/** 定型の記録コメント(会話ではない)。種類で判定し、本文の絵文字は見ない */
+export function isAutoNote(detail: { text?: string; kind?: string }): boolean {
+  return detail.kind === "note";
 }
 
 /** タスクごとの最新コメント(actor・本文・時刻) */
-function latestCommentByTask(): Map<string, { actor: string; text: string; at: string }> {
+export function latestCommentByTask(): Map<string, { actor: string; text: string; at: string; kind?: string }> {
   const comments = getDb()
     .select()
     .from(activityLog)
     .where(eq(activityLog.action, "comment"))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
-  const latestByTask = new Map<string, { actor: string; text: string; at: string }>();
+  const latestByTask = new Map<string, { actor: string; text: string; at: string; kind?: string }>();
   for (const c of comments) {
     if (latestByTask.has(c.taskId)) continue;
     try {
       // 台帳の自動記録(system)と定型記録(📅 締切変更・📣 催促・🔓 共有プールへ・📝 週次の判断)は
       // 会話ではないので「最新コメント」に数えない。数えると人間の指示や回答が埋もれる
-      const text = String(JSON.parse(c.detail ?? "{}").text ?? "");
-      if (c.actor === SYSTEM_ACTOR || isAutoNote(text)) continue;
-      latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt });
+      const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
+      if (c.actor === SYSTEM_ACTOR || isAutoNote(detail)) continue;
+      const text = String(detail.text ?? "");
+      latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt, kind: detail.kind });
     } catch {
       // 壊れたコメントは無視
     }
@@ -1363,7 +1433,7 @@ function latestCommentByTask(): Map<string, { actor: string; text: string; at: s
  */
 export function listAnswered(): { task: Task; answer: string; answeredAt: string }[] {
   const latest = [...latestCommentByTask().entries()].filter(
-    ([, v]) => v.actor === "human" && v.text.startsWith("💬 回答:") && !v.text.startsWith("💬 回答: (取り下げ)")
+    ([, v]) => v.actor === "human" && v.kind === "answer"
   );
   if (latest.length === 0) return [];
   const map = new Map(latest);
@@ -1401,13 +1471,10 @@ export function listAnswered(): { task: Task; answer: string; answeredAt: string
 export function listNeedsResponse(): { task: Task; comment: string; commentAt: string }[] {
   const db = getDb();
   const latestByTask = latestCommentByTask();
-  // 差し戻し(🔙)はrejected、質問回答(💬)は質問ループが専用経路なので二重掲載しない。
-  // 定型記録(📅📣🔓📝)は latestCommentByTask の時点で除いてある
+  // 差し戻しは rejected、質問の回答・取り下げは質問ループが専用経路なので二重掲載しない。
+  // 定型記録(kind=note)は latestCommentByTask の時点で除いてある
   const humanLatest = [...latestByTask.entries()].filter(
-    ([, v]) =>
-      v.actor === "human" &&
-      !v.text.startsWith("🔙 差し戻し:") &&
-      !v.text.startsWith("💬 回答:")
+    ([, v]) => v.actor === "human" && !["reject", "answer", "withdraw"].includes(v.kind ?? "")
   );
   if (humanLatest.length === 0) return [];
   const rows = db

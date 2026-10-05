@@ -168,7 +168,8 @@ function CardQueue({
         const res = await fetch(`/api/tasks/${current.id}/comments`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: note }),
+          // 定型の記録(催促・締切変更・「このまま」)は会話と区別する
+          body: JSON.stringify({ text: note, kind: "note" }),
         });
         ok = res.ok;
       }

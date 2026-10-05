@@ -46,6 +46,22 @@ export function askQuestion(
   // 先にステータス遷移(claimガード含む)を通す。拒否されるセッションの
   // 質問レコードだけが残る事故を防ぐため、質問の挿入はその後
   const summary = text.trim().slice(0, 60);
+  // 他者待ちの途中で質問した時は、回答後に元の置き場と待ち相手へ戻す。
+  // 既に判断待ちなら、最初の質問が覚えている置き場を引き継ぐ
+  const prev =
+    task.status === "waiting_ext"
+      ? { prevStatus: "waiting_ext", prevWaitingFor: task.waitingFor }
+      : task.status === "waiting"
+        ? (() => {
+            const first = db
+              .select()
+              .from(questions)
+              .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+              .orderBy(asc(questions.createdAt))
+              .get();
+            return { prevStatus: first?.prevStatus ?? null, prevWaitingFor: first?.prevWaitingFor ?? null };
+          })()
+        : { prevStatus: null, prevWaitingFor: null };
   updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor);
 
   const row = db
@@ -56,6 +72,8 @@ export function askQuestion(
       text: text.trim(),
       options: JSON.stringify(options ?? []),
       createdAt: new Date().toISOString(),
+      prevStatus: prev.prevStatus,
+      prevWaitingFor: prev.prevWaitingFor,
     })
     .returning()
     .get();
@@ -128,7 +146,7 @@ export function answerQuestion(
     .run();
 
   // 履歴にも回答を残す(コメントとして)
-  addComment(row.taskId, `💬 回答: ${answer.trim()}\n(質問: ${row.text})`, actor);
+  addComment(row.taskId, `💬 回答: ${answer.trim()}\n(質問: ${row.text})`, actor, "answer");
 
   // 他に未回答の質問が無ければ、判断待ち→Todoへ自動復帰
   let task: Task | null = null;
@@ -139,7 +157,11 @@ export function answerQuestion(
     .get();
   const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
   if (current && !remaining && current.status === "waiting") {
-    task = updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
+    // 質問前の置き場へ戻す(他者待ちだった物は他者待ちと待ち相手へ。それ以外は Todo で再開)
+    task =
+      row.prevStatus === "waiting_ext"
+        ? updateTask(row.taskId, { status: "waiting_ext", waitingFor: row.prevWaitingFor ?? "" }, actor)
+        : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
   } else if (current) {
     task = toApi(current);
   }

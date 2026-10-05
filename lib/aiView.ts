@@ -1,0 +1,129 @@
+/**
+ * AIセッションから台帳がどう見えるか(start_session の中身)を1か所で決める。
+ *
+ * 1つのタスクは1つの欄にだけ出す。欄の優先順は
+ * inProgress > rejected > answered > needsResponse > delegatedTodo > stale。
+ * 以前は欄ごとに独立に計算していたため、同じタスクが「差し戻し」と「回答あり」の両方に出て、
+ * AIが同じタスクを二度完了しようとした。
+ *
+ * 不変条件(tests/ledger.test.ts): 着手できる未完了のAI担当は、どこかの欄に必ず出る
+ */
+import type { Actor } from "./auth";
+import {
+  claimActive,
+  listAnswered,
+  listNeedsResponse,
+  listRejectedOpen,
+  listTasks,
+  STALE_BUNDLE,
+  STALE_KIND_LABELS,
+  staleTasks,
+  todayStr,
+  type Task,
+} from "./tasks";
+
+/**
+ * 担当スコープ: 呼び出し元セッションのタスクか。
+ * assigneeId 未設定は共有プール(誰でも)。人間担当は対象外にしない(停滞の表示などで使う)
+ */
+export function forMe(task: { assigneeType: string; assigneeId: string | null }, me: Actor): boolean {
+  if (task.assigneeType !== "ai") return true;
+  if (!task.assigneeId) return true;
+  return `ai:${task.assigneeId}` === me;
+}
+
+/** 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない */
+export function notDeferred(task: { scheduledDate: string | null }): boolean {
+  return !(task.scheduledDate && task.scheduledDate > todayStr());
+}
+
+/** 他のセッションが作業占有中か */
+export function heldByOther(task: { claimedBy: string | null; claimedAt: string | null }, me: Actor): boolean {
+  return !!task.claimedBy && task.claimedBy !== me && claimActive(task);
+}
+
+export interface ViewItem {
+  id: string;
+  seq: number | null;
+  title: string;
+  status: string;
+  task: Task;
+  /** 欄ごとの補足(差し戻し理由・回答本文・人間のコメント・停滞の種類) */
+  detail?: Record<string, unknown>;
+}
+
+export interface SessionView {
+  buckets: {
+    inProgress: ViewItem[];
+    rejected: ViewItem[];
+    answered: ViewItem[];
+    needsResponse: ViewItem[];
+    delegatedTodo: ViewItem[];
+    stale: ViewItem[];
+  };
+  /** 共有プールで順番待ちのAI委任(停滞ではない) */
+  queueLength: number;
+  /** 人間側の停滞の件数(AIには中身を渡さない) */
+  humanStaleCount: number;
+}
+
+export function sessionView(me: Actor): SessionView {
+  const seen = new Set<string>();
+  const item = (task: Task, detail?: Record<string, unknown>): ViewItem => ({
+    id: task.id,
+    seq: task.seq,
+    title: task.title,
+    status: task.status,
+    task,
+    detail,
+  });
+  /** 先に入った欄を優先し、同じタスクを後ろの欄に出さない */
+  const take = (task: Task) => {
+    if (seen.has(task.id)) return false;
+    seen.add(task.id);
+    return true;
+  };
+  /** やり直し・回答・返信の欄に共通の条件: 自分の担当範囲・先送り中でない・他人が作業中でない */
+  const actionable = (t: Task) => forMe(t, me) && notDeferred(t) && !heldByOther(t, me);
+
+  const inProgress = listTasks({ assigneeType: "ai", statuses: ["doing"] })
+    .filter((t) => t.claimedBy === me && claimActive(t))
+    .filter(take)
+    .map((t) => item(t, { claimedAt: t.claimedAt }));
+
+  const rejected = listRejectedOpen()
+    .filter((r) => actionable(r.task) && take(r.task))
+    .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt }));
+
+  const answered = listAnswered()
+    .filter((a) => actionable(a.task) && take(a.task))
+    .map((a) => item(a.task, { answer: a.answer, answeredAt: a.answeredAt }));
+
+  const needsResponse = listNeedsResponse()
+    .filter((n) => actionable(n.task) && take(n.task))
+    .map((n) => item(n.task, { comment: n.comment, commentAt: n.commentAt }));
+
+  // 着手できる委任: Todo と、占有の無い作業中(人間が作業中にした・占有が外れた)。
+  // 優先度 → 古い順に並べ、上から取れば古い委任が後回しにならない
+  const candidates = listTasks({ assigneeType: "ai", statuses: ["todo", "doing"] }).filter(
+    (t) => (t.status === "todo" || !claimActive(t)) && actionable(t)
+  );
+  const delegatedTodo = candidates
+    .sort((a, b) => (a.priority ?? 9) - (b.priority ?? 9) || a.createdAt.localeCompare(b.createdAt))
+    .filter(take)
+    .map((t) => item(t));
+
+  const allStale = staleTasks();
+  const stale = allStale
+    .filter((s) => STALE_BUNDLE[s.kind] === "ai" && forMe(s.task, me) && take(s.task))
+    .map((s) => item(s.task, { kind: s.kind, label: STALE_KIND_LABELS[s.kind] }));
+
+  const queueLength = candidates.filter((t) => t.status === "todo" && !t.assigneeId).length;
+  const humanStaleCount = allStale.filter((s) => STALE_BUNDLE[s.kind] !== "ai").length;
+
+  return {
+    buckets: { inProgress, rejected, answered, needsResponse, delegatedTodo, stale },
+    queueLength,
+    humanStaleCount,
+  };
+}

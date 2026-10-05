@@ -34,6 +34,7 @@ import {
   type ViewName,
 } from "@/lib/tasks";
 import { buildBriefing } from "@/lib/briefing";
+import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
 
@@ -41,22 +42,6 @@ const actorStore = new AsyncLocalStorage<Actor>();
 
 function currentActor(): Actor {
   return actorStore.getStore() ?? "ai:unknown";
-}
-
-/**
- * 担当スコープ: 呼び出し元セッション(X-Actor-Id)のタスクか。
- * assigneeId未設定は共有プール(誰でも)。絞り忘れを故障点にしないため、
- * 呼び出し側の引数ではなく接続情報で自動的に決まる
- */
-function forMe(task: { assigneeType: string; assigneeId: string | null }, me: Actor): boolean {
-  if (task.assigneeType !== "ai") return true;
-  if (!task.assigneeId) return true;
-  return `ai:${task.assigneeId}` === me;
-}
-
-/** 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない */
-function notDeferred(task: { scheduledDate: string | null }): boolean {
-  return !(task.scheduledDate && task.scheduledDate > todayStr());
 }
 
 function ok(data: unknown) {
@@ -262,7 +247,7 @@ const handler = createMcpHandler(
           if (actualMin !== undefined) patch.actualMin = actualMin;
           const task = updateTask(id, patch, currentActor());
           if (!task) return fail(new Error("not found"));
-          addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor());
+          addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor(), "report");
           const done = getTask(id) ?? task;
           return ok({
             task: done,
@@ -351,69 +336,26 @@ const handler = createMcpHandler(
       },
       async () => {
         const me = currentActor();
-        // 担当スコープ(forMe)+他セッションが作業占有中のタスクは提示しない
-        const delegated = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
-          (t) =>
-            forMe(t, me) &&
-            notDeferred(t) &&
-            !(
-              t.claimedBy &&
-              t.claimedBy !== me &&
-              t.claimedAt &&
-              Date.now() - new Date(t.claimedAt).getTime() < 24 * 3600_000
-            )
-        );
-        // 停滞はAIに関係する束(AIが止まっている)だけを渡す。人間側の停滞は件数だけ
-        const allStale = staleTasks();
-        const stale = allStale
-          .filter((s) => STALE_BUNDLE[s.kind] === "ai" && forMe(s.task, me))
-          .map((s) => ({
-            kind: s.kind,
-            label: STALE_KIND_LABELS[s.kind],
-            task: { id: s.task.id, seq: s.task.seq, title: s.task.title, status: s.task.status },
-          }));
-        const humanStaleCount = allStale.filter((s) => STALE_BUNDLE[s.kind] !== "ai").length;
-        // 委任一覧は要約にし、優先度 → 古い順に並べる(上から取れば古い委任が後回しにならない)
-        const delegatedSummary = [...delegated]
-          .sort(
-            (a, b) =>
-              (a.priority ?? 9) - (b.priority ?? 9) || a.createdAt.localeCompare(b.createdAt)
-          )
-          .map((t) => ({
-            id: t.id,
-            seq: t.seq,
-            title: t.title,
-            priority: t.priority,
-            dueDate: t.dueDate,
-            hasAcceptance: !!t.acceptance,
-            assigneeId: t.assigneeId,
-          }));
-        // 自分が着手したまま(doing)のタスク。前回の続きを最初に拾えるようにする
-        const inProgress = listTasks({ assigneeType: "ai", statuses: ["doing"] })
-          .filter((t) => t.claimedBy === me)
-          .map((t) => ({ id: t.id, seq: t.seq, title: t.title, claimedAt: t.claimedAt }));
-        const answered = listAnswered()
-          .filter((a) => forMe(a.task, me))
-          .map((a) => ({
-            task: { id: a.task.id, seq: a.task.seq, title: a.task.title, status: a.task.status },
-            answer: a.answer,
-            answeredAt: a.answeredAt,
-          }));
+        // 欄の振り分けは lib/aiView.ts に一元化した(1タスク1欄。テストで不変条件を固定)
+        const view = sessionView(me);
+        const brief = (v: ViewItem) => ({ id: v.id, seq: v.seq, title: v.title, status: v.status });
+        const { inProgress: ip, rejected: rj, answered: an, needsResponse: nr, delegatedTodo: dt, stale: st } = view.buckets;
+        const inProgress = ip.map((v) => ({ ...brief(v), claimedAt: v.detail?.claimedAt }));
+        const rejected = rj.map((v) => ({ task: brief(v), reason: v.detail?.reason, rejectedAt: v.detail?.rejectedAt }));
+        const answered = an.map((v) => ({ task: brief(v), answer: v.detail?.answer, answeredAt: v.detail?.answeredAt }));
+        const needsResponse = nr.map((v) => ({ task: brief(v), comment: v.detail?.comment, commentAt: v.detail?.commentAt }));
+        const delegatedSummary = dt.map((v) => ({
+          id: v.id,
+          seq: v.seq,
+          title: v.title,
+          priority: v.task.priority,
+          dueDate: v.task.dueDate,
+          hasAcceptance: !!v.task.acceptance,
+          assigneeId: v.task.assigneeId,
+        }));
+        const stale = st.map((v) => ({ kind: v.detail?.kind, label: v.detail?.label, task: brief(v) }));
+        const humanStaleCount = view.humanStaleCount;
         const unreviewedTasks = listUnreviewed();
-        const rejected = listRejectedOpen()
-          .filter((r) => forMe(r.task, me))
-          .map((r) => ({
-            task: { id: r.task.id, seq: r.task.seq, title: r.task.title, status: r.task.status },
-            reason: r.reason,
-            rejectedAt: r.rejectedAt,
-          }));
-        const needsResponse = listNeedsResponse()
-          .filter((n) => forMe(n.task, me))
-          .map((n) => ({
-            task: { id: n.task.id, seq: n.task.seq, title: n.task.title, status: n.task.status },
-            comment: n.comment,
-            commentAt: n.commentAt,
-          }));
         return ok({
           delegatedTodo: delegatedSummary,
           rejected,
@@ -428,8 +370,9 @@ const handler = createMcpHandler(
           },
           stale,
           humanStaleCount,
+          queueLength: view.queueLength,
           guide:
-            "優先順: 0) inProgress(自分が着手中の続き) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) answered(質問への回答を読み、update_taskでdoingにして再開) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有が24時間更新されないと Todo に戻って共有プールに入る",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る) 2) answered(質問への回答を読み、update_taskでdoingにして再開) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
         });
       }
     );
@@ -471,17 +414,8 @@ const handler = createMcpHandler(
       },
       async () => {
         const me = currentActor();
-        const tasks = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(
-          (t) =>
-            forMe(t, me) &&
-            notDeferred(t) &&
-            !(
-              t.claimedBy &&
-              t.claimedBy !== me &&
-              t.claimedAt &&
-              Date.now() - new Date(t.claimedAt).getTime() < 24 * 3600_000
-            )
-        );
+        // start_session の delegatedTodo と同じ判定(lib/aiView.ts)。優先度 → 古い順
+        const tasks = sessionView(me).buckets.delegatedTodo.map((v) => v.task);
         return ok({ tasks });
       }
     );
