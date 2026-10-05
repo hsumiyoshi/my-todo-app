@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
@@ -489,8 +489,9 @@ export default function TaskDetail({
   };
 
   // 打ち切った追加を押し直した時に二重に作らないよう、同じ題名の間は同じ識別子(clientId)で送る
-  const subtaskKey = useRef<{ title: string; clientId: string } | null>(null);
-  const subtaskTimedOut = useRef(false);
+  // 打ち切りの記録は端末に残す(詳細を閉じて開き直すと記録が消え、照合せずに二重に作っていた)
+  const subtaskKey = useMemo(() => persistedRef<{ title: string; clientId: string }>(`todo:timedout-subtask:${id}`), [id]);
+  const subtaskTimedOut = useMemo(() => persistedRef<boolean>(`todo:timedout-subtask-flag:${id}`), [id]);
   const addSubtask = async () => {
     const title = subtaskTitle.trim();
     if (!title) return;
@@ -529,7 +530,8 @@ export default function TaskDetail({
           err instanceof DOMException && err.name === "AbortError"
             ? "応答がありません。届いているかもしれません。もう一度押しても二重には作りません"
             : "オフラインのためサブタスクを追加できませんでした(入力は残してあります)",
-        tone: "error",
+        // 打ち切りは失敗と決まっていないので、置き換えの「追加しました」と同じ段に出す(上と下で入れ替わっていた)
+        tone: err instanceof DOMException && err.name === "AbortError" ? undefined : "error",
       });
     }
   };
@@ -550,7 +552,11 @@ export default function TaskDetail({
   const [postError, setPostError] = useState("");
   // 打ち切った(届いたか分からない)コメントの本文
   // after は送る前に見えていた最新の記録の時刻(台帳の時計)。それより後の同じ本文だけを「届いた」と見なす
-  const commentTimedOut = useRef<{ text: string; after: string } | null>(null);
+  const commentTimedOut = useMemo(() => persistedRef<{ text: string; after: string }>(`todo:timedout-comment:${id}`), [id]);
+  // 開き直した時に打ち切りの記録があれば、最初から知らせる(押すと届いたかを確かめてから送る)
+  useEffect(() => {
+    if (commentTimedOut.current) setPostError("前回の送信は応答がありませんでした。もう一度押すと、届いたかを確かめてから送ります");
+  }, [commentTimedOut]);
   const postComment = async () => {
     const text = comment.trim();
     if (!text || posting) return;
@@ -709,6 +715,11 @@ export default function TaskDetail({
           onAnswered={() => load(true)}
           onAnsweredElsewhere={() => {
             if (!withdrawingRef.current) setAnsweredElsewhere(true);
+          }}
+          onArchived={() => {
+            showToast({ text: "タスクを Archive しました(Archived の一覧で見られます)" });
+            if (onClose) onClose();
+            else router.push("/archived");
           }}
         />
       )}
@@ -1091,10 +1102,12 @@ function QuestionCards({
   taskId,
   onAnswered,
   onAnsweredElsewhere,
+  onArchived,
 }: {
   taskId: string;
   onAnswered: () => void;
   onAnsweredElsewhere: () => void;
+  onArchived?: () => void;
 }) {
   const [list, setList] = useState<OpenQuestion[] | null>(null);
   const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
@@ -1175,6 +1188,12 @@ function QuestionCards({
         setText("");
         setPicked(null);
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        // 「Archive する」と答えて片付いた時は、そう知らせて詳細を閉じる(Archive 済みの編集画面が残っていた)
+        const data = await res.json().catch(() => null);
+        if (data?.task?.status === "archived" && onArchived) {
+          onArchived();
+          return;
+        }
         onAnswered();
       }
       await load();
@@ -1244,3 +1263,24 @@ function QuestionCards({
   );
 }
 
+/** ref と同じ形で、値を端末(localStorage)に残す。保存できない時は何もしない */
+function persistedRef<T>(key: string): { current: T | null } {
+  return {
+    get current(): T | null {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as T) : null;
+      } catch {
+        return null;
+      }
+    },
+    set current(v: T | null) {
+      try {
+        if (v === null || v === false) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(v));
+      } catch {
+        // 保存できない端末では、この画面を開いている間だけ覚える物にはならない(照合せずに送る)
+      }
+    },
+  };
+}

@@ -17,6 +17,7 @@ import {
   OFFLINE_LOADING,
   patchTask,
   QUEUE_EVENT,
+  readQueue,
   showToast,
   TOAST_DISMISS_EVENT,
   UNDO_TOAST_MS,
@@ -388,7 +389,17 @@ function CardQueue({
         )}
         {queued && (
           <div className="review-notice" role="status">
-            このタスクには送信待ちの変更があります。送れるまで判断できません{" "}
+            このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで判断できません{" "}
+            {/* 帯まで戻らずにその場で送れるようにする。送れなければ一度だけ知らせる */}
+            <button
+              className="btn"
+              onClick={async () => {
+                await flushQueue();
+                if (hasQueued(current.id)) setNotice("まだ送れません。電波の良い所でもう一度押してください");
+              }}
+            >
+              今すぐ送る
+            </button>{" "}
             <button
               className="btn"
               onClick={() => {
@@ -644,4 +655,12 @@ export default function WeeklyReview() {
       )}
     </>
   );
+}
+
+/** 送信待ちに残っている、このタスクの操作の名前(「#80 の予定変更」など) */
+function queuedLabels(id: string): string {
+  const labels = readQueue()
+    .filter((q) => q.id === id)
+    .map((q) => q.label ?? "更新");
+  return [...new Set(labels)].join("・") || "更新";
 }
