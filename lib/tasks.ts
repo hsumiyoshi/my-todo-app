@@ -138,7 +138,9 @@ export function releaseStaleAssignments(): Task[] {
       kind: "note",
       text:
         item.kind === "ai_unstarted"
-          ? `🔓 担当AI ai:${t.assigneeId} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した`
+          ? t.scheduledDate && t.scheduledDate > todayStr()
+            ? `🔓 締切を過ぎたため、担当AI ai:${t.assigneeId} の名指しを外して共有プールに戻した(予定日 ${t.scheduledDate} は先送りのまま)`
+            : `🔓 担当AI ai:${t.assigneeId} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した`
           : t.claimedBy
             ? `🔓 ${t.claimedBy} の作業が24時間止まったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`
             : "🔓 作業中のまま24時間AIが着手しなかったため、Todo に戻して共有プールに入れた",
@@ -904,6 +906,16 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
   ) {
     throw new ValidationError("検収済みの完了はAIからは戻せません。やり直しが要る時は add_comment か ask_human で人間に頼んでください");
   }
+  // 他のセッションの完了(未検収)は戻さない。戻すと完了者が消え、検収キューから黙って消えた
+  if (
+    ["done", "archived"].includes(existing.status) &&
+    !existing.reviewedAt &&
+    existing.completedBy !== actor &&
+    patch.status !== undefined &&
+    patch.status !== existing.status
+  ) {
+    throw new ValidationError("他のセッションの完了は検収待ちです。やり直しが要る時は add_comment で人間に頼んでください");
+  }
   // 自分の質問だけが残る判断待ちからは、取り下げて作業へ戻れる(取り下げは updateTask が質問前の置き場へ戻す)
   const ownQuestionOnly =
     existing.status === "waiting" && (() => {
@@ -916,9 +928,40 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     !["todo", "doing"].includes(existing.status) &&
     !(ownQuestionOnly && patch.status === "doing")
   ) {
+    // 状況ごとに次の一手を案内する(一律に「人間を待って」と返すと、AIが行き止まりと誤解した)
     throw new ValidationError(
-      `${STATUS_NAME[existing.status] ?? existing.status}のタスクには着手・完了できません。人間が Todo に出すまで待ってください(質問は ask_human、回答の受け取りは add_comment)`
+      ownQuestionOnly
+        ? "自分の質問が未回答です。回答を待つか、update_task で status=todo(または doing)にして質問を取り下げてから完了してください"
+        : existing.status === "done" || existing.status === "archived"
+          ? "完了済みです。やり直す時は update_task で status=todo に戻してから着手してください"
+          : `${STATUS_NAME[existing.status] ?? existing.status}のタスクには着手・完了できません。人間が Todo に出すまで待ってください。作業した内容は add_comment で残してください(質問は ask_human)`
     );
+  }
+  // 人間が決めた置き場(Inbox・Backlog・他者待ち)と担当は、AIが出し入れしない。
+  // Todo へ出してから着手すると「Inbox・Backlog・他者待ちから着手しない」を1手で迂回でき、
+  // 逆に Backlog+先の予定日へ落とすと停滞にも出ず誰も気づかなかった
+  const HUMAN_PLACES = ["inbox", "backlog", "waiting_ext"];
+  if (
+    patch.status !== undefined &&
+    patch.status !== existing.status &&
+    (HUMAN_PLACES.includes(existing.status) || HUMAN_PLACES.includes(patch.status)) &&
+    // 質問(判断待ちへ)は ask_human の入口なので通す。回答後は台帳が質問前の置き場へ戻す
+    !opts.allowWaiting &&
+    humanOwns(existing, "status")
+  ) {
+    throw new ValidationError(
+      `人間のタスクは ${STATUS_NAME[existing.status] ?? existing.status} から ${STATUS_NAME[patch.status] ?? patch.status} へ動かせません。置き場を変えたい時は ask_human で提案してください(人間を待つ時も ask_human)`
+    );
+  }
+  const assigneeChanged =
+    (patch.assigneeType !== undefined && patch.assigneeType !== existing.assigneeType) ||
+    (patch.assigneeId !== undefined && (patch.assigneeId.trim().replace(/^ai:/, "") || null) !== existing.assigneeId);
+  if (assigneeChanged && humanOwns(existing, "assignee")) {
+    throw new ValidationError("人間が決めた担当は変えられません。担当を変えたい時は ask_human で提案してください");
+  }
+  // AIが他者待ちへ置く時は、誰(何)を待つかを必ず書く(相手の無い待ちは人間に何も伝わらない)
+  if (patch.status === "waiting_ext" && existing.status !== "waiting_ext" && !(patch.waitingFor ?? existing.waitingFor)?.trim()) {
+    throw new ValidationError("他者待ちには waitingFor(誰・何を待つか)が要ります。人間を待つ時は ask_human を使ってください");
   }
 }
 
@@ -938,8 +981,16 @@ function originCreator(row: TaskRow): string {
  * その欄を人間が書いたか。人間の起票(繰り返しは元の回の起票者)か、人間がその欄を更新した記録があれば人間の物。
  * AIの起票でも、人間が直したタイトル・書き足した受け入れ条件はAIに戻させない
  */
-function humanOwns(row: TaskRow, field: "title" | "acceptance" | "recur"): boolean {
+function humanOwns(row: TaskRow, field: "title" | "acceptance" | "recur" | "status" | "assignee"): boolean {
   if (originCreator(row) === "human") return true;
+  if (field === "status") {
+    return !!getDb()
+      .select({ id: activityLog.id })
+      .from(activityLog)
+      .where(and(eq(activityLog.taskId, row.id), eq(activityLog.actor, "human"), eq(activityLog.action, "status_change")))
+      .get();
+  }
+  if (field === "assignee") return humanOwns(row, "assigneeType" as never) || humanOwns(row, "assigneeId" as never);
   return !!getDb()
     .select({ id: activityLog.id })
     .from(activityLog)
@@ -1545,7 +1596,14 @@ export function reviewTask(
     kind: "reject",
     text: `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`,
   });
-  logActivity(id, actor, "review", { result: "reject", reason: reason ?? null });
+  // 完了したセッションを残す(人間担当のタスクをAIが完了した時も、差し戻しをそのAIへ届ける)
+  logActivity(id, actor, "review", {
+    result: "reject",
+    reason: reason ?? null,
+    completedBy: existing.completedBy,
+    // 差し戻した時点で人間担当だった物だけ、完了したAIへ届ける(後から人間が引き取った物と区別する)
+    humanAssigned: existing.assigneeType !== "ai",
+  });
   return updateTask(id, { status: "todo" }, actor);
 }
 
@@ -1576,11 +1634,13 @@ export function claimTask(
   if (existing.status === "waiting" && actor.startsWith("ai:") && openQuestionAskers(id).some((a) => a !== actor)) {
     throw new ValidationError("他のセッションの質問に回答が付くまで、このタスクは取れません");
   }
+  // 自分の占有の取り直しは延長だけにし、記録を残さない(着手の時刻が進み、読み落としの知らせが消えていた)
+  const renewing = existing.claimedBy === actor && claimActive(existing);
   db.update(tasks)
     .set({ claimedBy: actor, claimedAt: nowIso() })
     .where(eq(tasks.id, id))
     .run();
-  logActivity(id, actor, "claim", null);
+  if (!renewing) logActivity(id, actor, "claim", null);
   const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
   return { ok: true, task: updated ? toApi(updated) : undefined };
 }
@@ -1691,7 +1751,7 @@ export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
   claim_expired: "作業中のまま占有が24時間途切れている(次の定期処理で戻す)",
   waiting_stale: "待ちのまま8日以上",
   backlog_stale: "Backlogで14日以上放置",
-  ai_backlog: "AI担当なのに Backlog にあり、AIから見えない(Todo へ出すとAIが拾う)",
+  ai_backlog: "AI担当なのに Inbox・Backlog にあり、AIから見えない(Todo へ出すとAIが拾う)",
   review_stale: "検収待ちのまま48時間以上",
   inbox_stale: "Inboxで7日以上未整理",
   todo_stale: "日付なしのTodoで14日以上手付かず",
@@ -1749,7 +1809,7 @@ export function staleTasks(): StaleItem[] {
       // AI担当なのにBacklog = next_ai_tasks/start_sessionのどこにも出ず永久に着手されない罠。
       // 浮上日が設定されていれば意図的な寝かせなので除外
       row.assigneeType === "ai" &&
-      row.status === "backlog" &&
+      (row.status === "backlog" || row.status === "inbox") &&
       !(row.scheduledDate && row.scheduledDate > today)
     ) {
       push("ai_backlog", row);
@@ -1814,7 +1874,7 @@ export function staleTasks(): StaleItem[] {
  * 差し戻されたまま再完了していないタスク(最新の検収判断がrejectで、まだ未完了)。
  * AIセッションがstart_sessionで「やり直しが必要な仕事」として受け取るための帰り道
  */
-export function listRejectedOpen(): { task: Task; reason: string | null; rejectedAt: string }[] {
+export function listRejectedOpen(): { task: Task; reason: string | null; rejectedAt: string; completedBy: string | null }[] {
   const db = getDb();
   const logs = db
     .select()
@@ -1822,7 +1882,7 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
     .where(eq(activityLog.action, "review"))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
-  const latest = new Map<string, { result: string; reason: string | null; at: string }>();
+  const latest = new Map<string, { result: string; reason: string | null; at: string; completedBy: string | null; humanAssigned: boolean }>();
   for (const log of logs) {
     if (latest.has(log.taskId)) continue;
     try {
@@ -1831,6 +1891,8 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
         result: String(detail.result ?? ""),
         reason: detail.reason ?? null,
         at: log.createdAt,
+        completedBy: typeof detail.completedBy === "string" ? detail.completedBy : null,
+        humanAssigned: detail.humanAssigned === true,
       });
     } catch {
       // 壊れたdetailは無視
@@ -1847,15 +1909,20 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
           tasks.id,
           rejectedIds.map(([id]) => id)
         ),
-        // 人間が引き取った物(担当を人間へ・Backlogへ等)はAIのやり直し対象から外す
-        eq(tasks.assigneeType, "ai"),
         inArray(tasks.status, ["todo", "doing"])
       )
     )
-    .all();
+    .all()
+    // 人間が引き取った物(担当を人間へ・Backlogへ等)はAIのやり直し対象から外す。
+    // ただし人間担当でもAIが完了した物は、完了したAIへ差し戻しを届ける
+    .filter((row) => {
+      const info = latest.get(row.id)!;
+      if (row.assigneeType === "ai") return true;
+      return info.humanAssigned && (info.completedBy ?? "").startsWith("ai:");
+    });
   return rows.map((row) => {
     const info = latest.get(row.id)!;
-    return { task: toApi(row), reason: info.reason, rejectedAt: info.at };
+    return { task: toApi(row), reason: info.reason, rejectedAt: info.at, completedBy: info.completedBy };
   });
 }
 
@@ -1902,8 +1969,7 @@ export function listAnswered(): {
 }[] {
   const db = getDb();
   // 各タスクの最新の回答。回答の後に人間が補足を書いても、回答は回答として届ける(補足は followUp に添える)。
-  // 回答の後にAIがコメントしていれば受け取り済み
-  const lastComment = latestCommentByTask();
+  // 回答の後に質問したAI自身がコメントしていれば受け取り済み(別のAIのコメントや人間のメモでは決めない)
   const answers = new Map<string, { actor: string; text: string; at: string; followUp?: string }>();
   const humanComments = db
     .select()
@@ -1928,8 +1994,6 @@ export function listAnswered(): {
     try {
       const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
       if (detail.kind !== "answer") continue;
-      const last = lastComment.get(c.taskId);
-      if (last && last.actor !== "human" && last.at > c.createdAt) continue;
       // 回答の後に人間が書いた補足(種類なし)を古い順にすべて添える。最後の1件だけだと前提が落ちる
       const notes = followUps.get(c.taskId)?.filter((f) => f.at > c.createdAt).map((f) => f.text) ?? [];
       const followUp = notes.length ? notes.join("\n") : undefined;
@@ -1951,6 +2015,16 @@ export function listAnswered(): {
     .all()) {
     askedBy.set(q.taskId, q.askedBy);
   }
+  const aiComments = new Map<string, { actor: string; at: string }[]>();
+  for (const c of db
+    .select({ taskId: activityLog.taskId, actor: activityLog.actor, at: activityLog.createdAt })
+    .from(activityLog)
+    .where(and(eq(activityLog.action, "comment"), like(activityLog.actor, "ai:%"), inArray(activityLog.taskId, latest.map(([id]) => id))))
+    .all()) {
+    const list = aiComments.get(c.taskId) ?? [];
+    list.push({ actor: c.actor, at: c.at });
+    aiComments.set(c.taskId, list);
+  }
   return db
     .select()
     .from(tasks)
@@ -1967,12 +2041,16 @@ export function listAnswered(): {
     .all()
     // AI担当か、AIが質問した人間担当のタスク
     .filter((row) => row.assigneeType === "ai" || (askedBy.get(row.id) ?? "").startsWith("ai:"))
-    // 回答後にAIが触っていれば(claim・doing化など)受け取り済みとみなす
+    // 回答後に質問したAIが触っていれば(コメント・claim・doing化など)受け取り済みとみなす。
+    // 質問者が分からない古い記録は、どのAIでもよい
     .filter((row) => {
       const at = map.get(row.id)!.at;
-      const touched = row.updatedBy.startsWith("ai:") && row.updatedAt > at;
-      const claimed = !!row.claimedAt && row.claimedAt > at;
-      return !touched && !claimed;
+      const asker = askedBy.get(row.id);
+      const isAsker = (a: string | null) => !!a && (asker ? a === asker : a.startsWith("ai:"));
+      const replied = (aiComments.get(row.id) ?? []).some((c) => c.at > at && isAsker(c.actor));
+      const touched = isAsker(row.updatedBy) && row.updatedAt > at;
+      const claimed = !!row.claimedAt && row.claimedAt > at && isAsker(row.claimedBy);
+      return !replied && !touched && !claimed;
     })
     .map((row) => {
       const info = map.get(row.id)!;

@@ -207,8 +207,16 @@ const handler = createMcpHandler(
           if ((fields as Partial<TaskInput>).status === "done") {
             return fail(new Error("完了は complete_task(report必須)を使ってください"));
           }
+          const requested = (fields as Partial<TaskInput>).status;
           const task = updateTask(id, fields as Partial<TaskInput>, writer());
           if (!task) return fail(new Error("not found"));
+          // 質問の取り下げで質問前の置き場へ戻った時は、そう伝える(頼んだ状態と違う理由が分からないと迷う)
+          if (requested && task.status !== requested) {
+            return ok({
+              task,
+              note: `質問を取り下げ、質問前の置き場(${task.status}${task.waitingFor ? `: ${task.waitingFor}` : ""})へ戻しました。人間が Todo に出すまで着手しないでください`,
+            });
+          }
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
             return ok({
               task,

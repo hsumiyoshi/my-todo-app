@@ -58,7 +58,8 @@ export function releasedRecently(now = Date.now()): Task[] {
   return db
     .select()
     .from(tasks)
-    .where(and(inArray(tasks.id, ids), eq(tasks.assigneeType, "ai")))
+    // 戻した後に誰かが拾って完了した物は数えない
+    .where(and(inArray(tasks.id, ids), eq(tasks.assigneeType, "ai"), notInArray(tasks.status, ["done", "archived"])))
     .all()
     .map(toApi);
 }

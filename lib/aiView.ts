@@ -139,8 +139,9 @@ export function sessionView(me: Actor): SessionView {
     .filter(take)
     .map((t) => item(t, { claimedAt: t.claimedAt, ...humanNote(t, null, true) }));
 
+  // 人間担当の差し戻しは、完了したセッションにだけ届ける
   const rejected = listRejectedOpen()
-    .filter((r) => actionable(r.task) && take(r.task))
+    .filter((r) => actionable(r.task) && (r.task.assigneeType === "ai" || r.completedBy === me) && take(r.task))
     .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, r.rejectedAt) }));
 
   // 人間担当のタスクへの回答は、質問したセッションにだけ届ける

@@ -74,7 +74,9 @@ export function askQuestion(
   // 先送り中の Backlog が回答で Todo に浮上しないように。Todo・作業中からの質問は Todo で再開する。
   // 既に判断待ちなら、最初の質問が覚えている置き場を引き継ぐ
   const prev =
-    ["waiting_ext", "backlog", "inbox"].includes(task.status)
+    ["waiting_ext", "backlog", "inbox"].includes(task.status) ||
+    // 人間担当の作業中は、回答後も作業中へ戻す(人間の「作業中」を Todo へ落とさない)
+    (task.status === "doing" && task.assigneeType !== "ai")
       ? { prevStatus: task.status, prevWaitingFor: task.status === "waiting_ext" ? task.waitingFor : null }
       : task.status === "waiting"
         ? (() => {
@@ -183,9 +185,9 @@ export function answerQuestion(
     .get();
   const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
   if (current && !remaining && current.status === "waiting") {
-    // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox はそのまま。Todo・作業中は Todo で再開)
+    // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox・人間担当の作業中はそのまま。AI担当の Todo・作業中は Todo で再開)
     task =
-      row.prevStatus && ["waiting_ext", "backlog", "inbox"].includes(row.prevStatus)
+      row.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(row.prevStatus)
         ? updateTask(row.taskId, { status: row.prevStatus, waitingFor: row.prevWaitingFor ?? "" }, actor)
         : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
   } else if (current) {
