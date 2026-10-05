@@ -15,6 +15,7 @@ claude mcp add --transport http --scope user my-todo \
   --header "X-Actor-Id: claude-code:<好きな識別名>"
 ```
 
+`X-Actor-Id` は必ず付ける。無いと読み取りしかできない(書き込みは 400 で断る)。
 `--scope user` なので全プロジェクトのセッションで使える。登録後、新しいセッションで
 `my-todo` のツール(start_session / claim_task / complete_task など13種)が有効になる。
 
@@ -57,7 +58,9 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    返ってくるguideの優先順に従う。delegatedTodo は要約(番号・タイトル・優先度・締切・受け入れ条件の有無)で、
    優先度 → 古い順に並ぶので上から取る。1つのタスクは1つの欄にだけ出る(上の欄が優先)。
    停滞はAIに関係する物だけが載り、人間側は件数(humanStaleCount)、順番待ちは件数(queueLength)だけ。
-   inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む
+   inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む。
+   delegatedTodo のうち `urgent` の付いた物は締切が3日以内なので先に取る。
+   answered の `followUp` は回答の後に人間が足した補足。`resume` の手順で再開する
 2. `claim_task` — 着手宣言(二重着手防止)。`update_task` で doing にした時点でも自動で占有される
    (人間が先に作業中にしていた物でも同じ)。
    占有は自分の更新・コメントで延びる。24時間止まると、タスクは Todo に戻って共有プールに入る
@@ -70,12 +73,15 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
 5. `complete_task` は report(何をした・受け入れ条件を満たした根拠)必須。
    AIの完了は人間の**検収待ち**になり、人間が検収キューで承認か差し戻しをする。
    未回答の質問が残っていると完了できない。完了・Archive の状態での起票、Archive への移動もできない。
+   結果に `unreadHumanComment` があれば、着手後の人間の指示を読まずに完了した可能性がある。読んで、必要なら add_comment で答える。
    不要になったタスクは、add_comment で理由を書いて人間に任せる
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)
 7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
    quick 記法の `sched:` だけでは Todo に入る
-8. 勝手に削除・archived にしない
+8. 勝手に削除・archived にしない。AIが削除できるのは、自分が起票して人間の手が入っていない物だけ
+9. 人間が書いたタイトルと受け入れ条件は変えない(変えたい時は ask_human で提案する)。
+   Inbox・Backlog・他者待ちのタスクには着手・完了できない。人間が Todo に出すまで待つ
 
 ## C. 恒久化(毎回貼らない)
 
