@@ -8,6 +8,8 @@ export const ARCHIVE_OPTION = "Archive する";
 
 export const normalizeAnswer = (s: string) =>
   s
+    // 全角の英数字(「Ａｒｃｈｉｖｅ」)も同じに扱う
+    .normalize("NFKC")
     .replace(/\s+/g, "")
     .toLowerCase()
     // 末尾の句読点(iPhone の自動句読点など)は落とす

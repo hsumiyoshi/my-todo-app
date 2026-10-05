@@ -1502,7 +1502,14 @@ export function updateTask(
     // 片付けを望んだらしい回答の委任では起こさない(起こされたセッションが指示書だけ読んで着手した)
     !archiveRequestPending(id)
   ) {
-    void dispatchAiTask(result, actor, unclaiming ? { reason: "unclaimed" } : undefined);
+    // 自分の占有で作業中から Todo へ戻した時も「手を引いた」(1日1回まで)として送る(作業中を経ると何度でも送っていた)
+    void dispatchAiTask(
+      result,
+      actor,
+      unclaiming || (actor.startsWith("ai:") && existing.status === "doing" && existing.claimedBy === actor)
+        ? { reason: "unclaimed" }
+        : undefined
+    );
   }
   return result;
 }
@@ -2373,6 +2380,8 @@ export function episodeArchiveRequest(id: string): boolean {
     .where(and(eq(questions.taskId, id), eq(questions.answeredBy, "human"), isNotNull(questions.answeredAt)))
     .all()
     .filter((q) => !entered || (q.answeredAt ?? "") >= entered)
+    // 取り下げの記録(「(取り下げ: Archive したため)」など)は回答ではない(文言の archive で印が付いた)
+    .filter((q) => !(q.answer ?? "").startsWith("(取り下げ"))
     .some((q) => looksLikeArchiveRequest(q.options, q.answer ?? ""));
 }
 
@@ -2387,6 +2396,9 @@ export function ambiguousArchiveOption(option: string): boolean {
   if (head === archive || head.startsWith(archive)) return true;
   // 片付けの語と動詞だけの物も紛らわしい(「アーカイブしておく」「Archive へ」)。
   // 「アーカイブ形式(zip)で保存」「Archive しない」のような作業の中身・否定は通す(断りすぎていた)
+  // タスクそのものを片付ける言い方(「このタスクをアーカイブする」「アーカイブをお願いします」)も断る
+  if (/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|しておく|します|してください)?$/u.test(head)) return true;
+  if (/^archive(を)?(お願いします|お願い|してください|希望)$/u.test(head)) return true;
   if (!head.startsWith("archive")) return false;
   const rest = head.slice("archive".length).replace(/[(（].*$/u, "");
   return /^(する|して|しておく|します|しよう|へ|に|へ移す|に移す|へ入れる|に入れる|にする|済み|済|)$/u.test(rest);

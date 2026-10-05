@@ -645,7 +645,7 @@ const MUTANTS = [
   ["lib/tasks.ts", "      if (unreplied.length) notes.unshift(...unreplied.map((t) => `(作業中の指示)${t}`));", "", "日課の差し戻しの引き継ぎに、作業中に返していない指示を添えない"],
   ["lib/tasks.ts", "  if (!existing.completedAt && action !== \"undo\") {", "  if (false) {", "完了の記録が無いタスクも検収できる"],
   ["lib/tasks.ts", "        (!!asker && (lastClaimAt(row.id, asker) ?? \"\") > at);", "        false;", "回答の後の claim の記録を受け取りに数えない(手を引くと回答がまた出る)"],
-  ["lib/tasks.ts", "    .filter((q) => !entered || (q.answeredAt ?? \"\") >= entered)\n    .some(", "    .slice(-1)\n    .some(", "最後に答えた質問だけで片付けを望んだかを決める"],
+  ["lib/tasks.ts","    .filter((q) => !entered || (q.answeredAt ?? \"\") >= entered)\n    // 取り下げの記録","    .slice(-1)\n    // 取り下げの記録","最後に答えた質問だけで片付けを望んだかを決める"],
   // 21回目: 自分で足した判定
   ["lib/tasks.ts", "      pending.length > 0 || changed.length > 0 ? { noAutoApprove: true } : {}", "      {}", "読み落とし・書き換えがある日課も自動承認する"],
   ["lib/tasks.ts", "  const unreadSince = prior && prior < since ? prior : since;", "  const unreadSince = since;", "前のセッションへの指示を、完了の読み落としに数えない"],
@@ -653,6 +653,26 @@ const MUTANTS = [
   ["lib/tasks.ts", "  if (laterNote) return false;", "", "片付けを望んだらしい回答の後の人間の書き足しを見ない"],
   ["lib/aiView.ts", "        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),", "", "受け取った後の片付けを望んだらしい委任に印を付けない"],
   ["lib/tasks.ts", "  return /^(する|して|しておく|します|しよう|へ|に|へ移す|に移す|へ入れる|に入れる|にする|済み|済|)$/u.test(rest);", "  return true;", "片付けの語で始まる選択肢をすべて断る(作業の中身・否定も断る)"],
+  // --- 21回目: QA の壊し方(20回目の判定)。22個中16個が素通りし、14個をテストで塞いだ。
+  // 除いた: M1(占有していないAIの手の引き方は D46 の決めに依る)・M9(BUG-1 の直しで結果が揃う)・M14/M15(MCP の受け口でユニットテストの外)
+  // M17(「を」の除外)は21回目に判定を「片付けの語と動詞だけ」に変えたので、自分で足した同じ向きの壊し方と重なる。除いた
+  ["lib/tasks.ts","    existing.assigneeType !== \"ai\" &&\n    existing.claimedBy === actor &&\n    lastDoing","    existing.claimedBy === actor &&\n    lastDoing","R21-M2 AI担当でも、人間が作業中にした物はAIの status=todo で Todo へ戻さない"],
+  ["lib/tasks.ts","    existing.claimedBy === actor &&\n    lastDoing(id)?.actor === \"human\";","    existing.claimedBy === actor;","R21-M3 自分が作業中にした人間担当でも、status=todo で占有だけ外して作業中に残す"],
+  ["lib/answerTarget.ts","  const byOption = open.filter((q) => q.options.some((o) => o.trim() === head));","  const byOption = open.filter((q) => q.options.some((o) => head.startsWith(o.trim())));","R21-M4 コメント欄の回答先を、選択肢で始まる文(「CSVで。…」)でも決める"],
+  ["lib/answerTarget.ts","  return archive ?? (byOption.length === 1 ? byOption[0] : open[0]);","  return archive ?? (byOption.length >= 1 ? byOption[0] : open[0]);","R21-M5 選択肢が一致する質問が2つある時も、最初に一致した質問への回答にする"],
+  ["lib/answerTarget.ts","  const head = text.trim().split(\"\\n\")[0]?.trim() ?? \"\";","  const head = text.trim();","R21-M6 2行目に理由を添えたコメントは、選択肢と一致しないと見なす"],
+  ["lib/tasks.ts","like(activityLog.detail, '%\"to\":\"waiting\"%')))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .get()?.at;","like(activityLog.detail, '%\"waiting\"%')))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .get()?.at;","R21-M7 判断待ちに入った時刻でなく、判断待ちを出た時刻から回答を数える"],
+  ["lib/tasks.ts","like(activityLog.detail, '%\"to\":\"waiting\"%')))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .get()?.at;","like(activityLog.detail, '%\"to\":\"waiting\"%')))\n    .orderBy(asc(activityLog.createdAt), asc(activityLog.id))\n    .get()?.at;","R21-M8 最初に判断待ちに入った時刻から数える(聞き直して「続ける」と答えても印が残る)"],
+  ["lib/tasks.ts","  if (!existing.completedAt && action !== \"undo\") {","  if (!existing.completedAt && action === \"reject\") {","R21-M10 完了の記録が無いタスクも承認できる"],
+  ["lib/dispatch.ts","          .get();\n        if (sent) return;\n        db.insert(notificationLog).values({ kind, taskId: task.id, sentOn: today","          .get();\n        db.insert(notificationLog).values({ kind, taskId: task.id, sentOn: today","R21-M11 手を引いた委任の webhook を1日に何度でも送る"],
+  ["lib/dispatch.ts","          task: { id: task.id, seq: task.seq, title: task.title, assigneeId: task.assigneeId ?? null },","          task: { id: task.id, seq: task.seq, title: task.title },","R21-M12 webhook に名指しを載せない(名指しの物を別のセッションで起動する)"],
+  ["lib/tasks.ts","    (existing.status !== \"todo\" || existing.assigneeType !== \"ai\" || unclaiming) &&","    (existing.status !== \"todo\" || existing.assigneeType !== \"ai\") &&","R21-M13 手を引いた委任で次のセッションを起こさない"],
+  ["lib/tasks.ts","  const head = (answer.trim().split(\"\\n\")[0] ?? \"\").toLowerCase();","  const head = answer.toLowerCase();","R21-M16 2行目以降の「アーカイブ」でも片付けの印を付ける"],
+  ["lib/tasks.ts","            like(activityLog.actor, \"ai:%\"),\n            eq(activityLog.action, \"status_change\"),\n            like(activityLog.detail, '%\"to\":\"done\"%'),","            eq(activityLog.action, \"status_change\"),\n            like(activityLog.detail, '%\"to\":\"done\"%'),","R21-M18 取り下げの後の人間の完了も「AIが済ませた」に数える"],
+  ["lib/tasks.ts","      if (d.to === \"doing\" && d.reason !== \"answer\" && d.reason !== \"withdraw\") return","      if (d.to === \"doing\" && d.reason !== \"answer\") return","R21-M19 取り下げで人間の作業中へ戻した記録を、取り下げた人の着手に数える"],
+  ["lib/tasks.ts","        ? { reason: \"unclaimed\" }\n        : undefined","        ? undefined\n        : undefined","R21-M20 手を引いた委任の webhook に理由を付けず、1日1回の制限もかけない"],
+  ["lib/dispatch.ts","    if (!now || now.status !== \"todo\" || now.assigneeType !== \"ai\") return;","    if (!now) return;","R21-M21 回答で片付けた委任にも ai_task_ready を送る"],
+  ["lib/tasks.ts","  const d = lastDoing(id);\n  const c = lastClaimAt(id, actor);\n  return d?.actor === \"human\" && !!c && d.at > c;","  const d = lastDoing(id);\n  const c = lastClaimAt(id, actor);\n  return d?.actor === \"human\" && !!c;","R21-M22 人間が先に作業中にした物を、後から手伝うAIにも引き取りと見なす(claim の時刻と比べない)"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
