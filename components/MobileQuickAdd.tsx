@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import AutoTextarea from "./AutoTextarea";
 import { ADD_STATUSES, effectiveAddStatus, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { STATUS_LABELS } from "./types";
+import { useLayer } from "./useLayer";
 
 /** 下書きの退避先。iOS は PWA を裏で落とすので、メモリだけだと電波が戻る前に消える */
 const DRAFT_KEY = "todo:draft:quickadd";
@@ -29,6 +30,8 @@ export default function MobileQuickAdd() {
   const pathname = usePathname();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open);
   // 閉じても下書きは残す(誤タップで消えないように)
   const [value, setValueRaw] = useState("");
   const setValue = (v: string | ((prev: string) => string)) =>
@@ -67,7 +70,7 @@ export default function MobileQuickAdd() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && isTopLayer()) setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

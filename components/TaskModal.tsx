@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import TaskDetail from "./TaskDetail";
-import { modalLayer, TOAST_CLEAR_EVENT } from "./taskActions";
+import { isTopLayer, modalLayer, popLayer, pushLayer, TOAST_CLEAR_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
 
 export default function TaskModal({
@@ -27,16 +27,19 @@ export default function TaskModal({
   useEffect(() => {
     // 開いているモーダルを数え、最後の1枚を閉じた時だけスクロール止めを外す
     // (サブタスクを重ねて開き、上の1枚を閉じると、親が開いたまま背景がスクロールした)
-    const depth = modalLayer.open();
-    // Escape は一番上の1枚だけを閉じる(重ねて開いた2枚がどちらも閉じていた)
+    modalLayer.open();
+    const layer = pushLayer();
+    // Escape は一番上の層だけで受ける(重ねて開いた2枚・小窓とモーダルがどちらも閉じていた)。
+    // 日本語の変換中の Escape では閉じない(変換中の文字が消えた)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && depth === modalLayer.count()) onCloseRef.current();
+      if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229 && isTopLayer(layer)) onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
       modalLayer.close();
+      popLayer(layer);
       if (modalLayer.count() === 0) document.body.style.overflow = "";
     };
   }, []);

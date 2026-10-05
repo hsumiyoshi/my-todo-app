@@ -6,6 +6,7 @@ import { addDays, todayLocal } from "./dates";
 import { quickDoneBlocked } from "./taskActions";
 import { KeyboardInset } from "./useKeyboardInset";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
+import { useLayer } from "./useLayer";
 
 interface Props {
   status: string;
@@ -44,6 +45,8 @@ export default function StatusPicker({
   confirmLeave,
 }: Props) {
   const [open, setOpenRaw] = useState(false);
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open);
   const [askWho, setAskWho] = useState(false);
   const [who, setWho] = useState("");
   const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
@@ -98,7 +101,7 @@ export default function StatusPicker({
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && isTopLayer()) setOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);

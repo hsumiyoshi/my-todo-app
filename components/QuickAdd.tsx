@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { parseQuickInput } from "@/lib/quickparse";
 import { todayLocal } from "./dates";
 import { STATUS_LABELS } from "./types";
+import { isModalOpen } from "./taskActions";
 
 export const REFRESH_EVENT = "todo:refresh";
 
@@ -134,6 +135,8 @@ export default function QuickAdd() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // 上に層(モーダル・ベルなど)が開いている間は、裏の追加欄に焦点を移さない
+      if (isModalOpen()) return;
       if (
         e.key === "n" &&
         !e.metaKey &&

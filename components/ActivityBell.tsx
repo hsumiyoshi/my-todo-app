@@ -6,6 +6,7 @@ import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS } from "./types";
+import { useLayer } from "./useLayer";
 
 interface FeedItem {
   id: number;
@@ -67,6 +68,8 @@ export default function ActivityBell({ embedded = false, visible = false, onClos
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [openState, setOpenState] = useState(false);
   const open = embedded ? visible : openState;
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open && !embedded);
   const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof v === "function" ? v(open) : v;
     if (!embedded) setOpenState(next);
@@ -103,7 +106,7 @@ export default function ActivityBell({ embedded = false, visible = false, onClos
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && isTopLayer()) setOpen(false);
     };
     // 埋め込み時は親(AttentionBell)が外側クリックとEscapeを受け持つ(閉じた時の既読化はここで行う)
     if (!embedded) {

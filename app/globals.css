@@ -3075,7 +3075,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.25);
-  z-index: 90;
+  z-index: 110; /* モーダル(100)より上に出す。裏に開いて見えないまま入力を受けていた */
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -4836,4 +4836,12 @@ button.horizon-head {
 }
 .weekly-sending + .weekly-count {
   margin-left: 8px;
+}
+
+/* 週次で、判断のキーを押した時の案内。エラーではないので赤にしない */
+.weekly-hint {
+  display: block;
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--text-3);
 }

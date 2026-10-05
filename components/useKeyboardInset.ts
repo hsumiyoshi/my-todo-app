@@ -51,6 +51,8 @@ export function useFixedBarHeight(selector: string) {
       if (observed) ro.unobserve(observed);
       observed = el;
       if (el) ro.observe(el);
+      // バーが消えたら余白も外す(前のバーの高さが残り、下に空白ができた)
+      else root.style.setProperty("--bar-h", "0px");
     };
     attach();
     const timer = setInterval(attach, 500);

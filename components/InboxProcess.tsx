@@ -82,8 +82,18 @@ export default function InboxProcess() {
 
   // 電波が無いと fetch が失敗する。「読み込み中…」のまま止めず、取れなかったことを出す
   const [offline, setOffline] = useState(false);
-  // 読めたかを返す。応答・本文は8秒で諦める(「今すぐ送る」の後の読み直しが返らず、全ボタンが固まった)
-  const load = useCallback(async (): Promise<boolean> => {
+  // 読み込みの連番と、手元の操作(振り分け・取り消し)の連番。後から返った古い応答で並びを巻き戻さない
+  // (取り消して戻したカードが消え、振り分け済みのカードが末尾に戻っていた)
+  const loadSeq = useRef(0);
+  const mutationSeq = useRef(0);
+  const queueRef = useRef<ApiTask[] | null>(null);
+  const currentIdRef = useRef<string | null>(null);
+  // 読めたかを返す。応答・本文は8秒で諦める(「今すぐ送る」の後の読み直しが返らず、全ボタンが固まった)。
+  // refreshCurrent: 今のカードも新しい値に入れ替える(「今すぐ送る」の後だけ)。
+  // ふだんの裏の読み直しでは今のカードを差し替えない(別の端末の変更を黙って取り込み、押す前の確かめが効かなかった)
+  const load = useCallback(async (opts: { refreshCurrent?: boolean } = {}): Promise<boolean> => {
+    const mySeq = ++loadSeq.current;
+    const myMutation = mutationSeq.current;
     let res: Response;
     try {
       res = await fetchWithTimeout("/api/tasks?status=inbox");
@@ -99,15 +109,33 @@ export default function InboxProcess() {
     if (!res.ok) return false;
     const body = await readJson(res);
     if (!body) return false;
+    // 後から始めた読み込みがある・読み込みの間に手元で振り分けた時は、この応答を使わない
+    if (mySeq !== loadSeq.current || myMutation !== mutationSeq.current) return true;
     const tasks = (body as unknown as { tasks: ApiTask[] }).tasks;
     // 入れた順(古い順)に裁く
     tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const fresh = new Map(tasks.map((t) => [t.id, t]));
+    const old = queueRef.current;
+    const curId = currentIdRef.current;
+    const cur = old?.find((t) => t.id === curId);
+    if (old && cur && !opts.refreshCurrent) {
+      const latest = fresh.get(cur.id);
+      if (!latest) {
+        // 見ているカードが別の所で Inbox から出た: 黙って替えず、題名を添えて知らせる
+        const name = cur.title.length > 18 ? `${cur.title.slice(0, 18)}…` : cur.title;
+        showToast({ text: `#${cur.seq}「${name}」は別の所で振り分けられたので外しました` });
+      } else if (latest.title !== cur.title || (latest.acceptance ?? "") !== (cur.acceptance ?? "") || (latest.waitingFor ?? "") !== (cur.waitingFor ?? "")) {
+        // 見ているカードの中身が変わった: カードは差し替えず、押す前の確かめで止めて見せ直す
+        setChangedNote(`#${cur.seq} は別の所で内容が変わっています。振り分けを押すと新しい値を見せます`);
+      }
+    }
     // 読み直しは差分で取り込む。今の並び(取り消して戻したカード・後回し)は保ち、新しく Inbox に来た物だけ末尾に足す
     // (丸ごと差し替えると、取り消しで戻ったカードの位置と書きかけの欄が崩れた)
     setQueue((q) => {
       if (!q) return tasks;
-      const fresh = new Map(tasks.map((t) => [t.id, t]));
-      const kept = q.filter((t) => fresh.has(t.id)).map((t) => fresh.get(t.id)!);
+      const kept = q
+        .filter((t) => fresh.has(t.id))
+        .map((t) => (t.id === curId && !opts.refreshCurrent ? t : fresh.get(t.id)!));
       const known = new Set(kept.map((t) => t.id));
       return [...kept, ...tasks.filter((t) => !known.has(t.id))];
     });
@@ -134,8 +162,8 @@ export default function InboxProcess() {
   }, [load]);
 
   const current = queue?.find((t) => !skipped.has(t.id)) ?? null;
-  const currentIdRef = useRef<string | null>(null);
   currentIdRef.current = current?.id ?? null;
+  queueRef.current = queue;
   // 送信待ちが残るカードは、押す前に振り分けられないと分かるようにする(押して初めてエラーが出ていた)
   const [, setQueueTick] = useState(0);
   useEffect(() => {
@@ -284,6 +312,7 @@ export default function InboxProcess() {
         acceptance: "acceptance" in patch ? (patch.acceptance as string) || null : current.acceptance,
       };
       setDone((v) => v + 1);
+      mutationSeq.current += 1;
       setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       // 「済んだ」は一覧の1タップ完了と同じく取り消せるようにする(押し間違えで消えたままにしない)
@@ -295,8 +324,25 @@ export default function InboxProcess() {
           action: {
             label: "取り消す",
             run: () => {
-              void patchTask(handled.id, { revert: true, from: "done" }, { label: `#${handled.seq} の完了の取り消し` });
+              // 押した結果を知らせる(押してもカードが今のカードの後ろに戻るだけで、戻ったか分からなかった)
+              void patchTask(handled.id, { revert: true, from: "done" }, { label: `#${handled.seq} の完了の取り消し` }).then((r) => {
+                // 戻せなかったカードは完了のままなので、並びから外し直す
+                if (!r.ok && !r.queued) {
+                  setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
+                  setDone((v) => v + 1);
+                }
+                showToast({
+                  id: "complete",
+                  text: r.ok
+                    ? `「${name}」の完了を取り消しました。今のカードの次に出します`
+                    : r.queued
+                      ? `「${name}」の完了の取り消しは送信待ちです。今のカードの次に出します`
+                      : `「${name}」の完了を取り消せませんでした`,
+                  tone: r.ok || r.queued ? undefined : "error",
+                });
+              });
               setDone((v) => Math.max(0, v - 1));
+              mutationSeq.current += 1;
               // 今のカードの後ろに戻す(先頭に戻すと、今のカードの書きかけの題名が入れ直しで消えた)
               setQueue((q) => {
                 const list = (q ?? []).filter((t) => t.id !== handled.id);
@@ -479,6 +525,8 @@ export default function InboxProcess() {
                 onClick={async () => {
                   // 読み直しが終わるまで振り分けを止める(終わる前に押すと、送った自分の題名で「変わっていました」と出た)
                   setBusy(true);
+                  // 送る物に完了が含まれていれば、送れた知らせ(取り消し付き)が列から出る。重ねて出さないために覚えておく
+                  const sendsDone = queuedLabels(current.id).split("・").some((l) => l.endsWith("の完了"));
                   try {
                     await flushQueue();
                     if (hasQueued(current.id)) {
@@ -490,16 +538,20 @@ export default function InboxProcess() {
                     if (latest?.notFound || (latest?.task && latest.task.status !== "inbox")) {
                       // 知らせたカードは読み直しを待たずに外す(読み直しに失敗するとカードが残っていた)。題名も添える
                       const name = current.title.length > 18 ? `${current.title.slice(0, 18)}…` : current.title;
-                      showToast({
-                        text: latest?.notFound
-                          ? `#${current.seq}「${name}」は削除されていたので外しました`
-                          : `#${current.seq}「${name}」は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので外しました`,
-                      });
+                      // 自分の完了を送っただけなら、列の「完了を送りました」に任せる(トーストが2枚重なっていた)
+                      const status = latest?.task?.status as string | undefined;
+                      if (!(status === "done" && sendsDone)) {
+                        showToast({
+                          text: latest?.notFound
+                            ? `#${current.seq}「${name}」は削除されていたので外しました`
+                            : `#${current.seq}「${name}」は${status === "done" ? "完了" : STATUS_LABELS[status!] ?? status}になったので外しました`,
+                        });
+                      }
                       setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
                     }
                     // 送れた知らせは列のトーストに任せる(2つ重なっていた)。読み直して欄を新しい値で入れ直す
                     // 読み直せなくても一覧は消さず、知らせてボタンを戻す
-                    if (!(await load())) {
+                    if (!(await load({ refreshCurrent: true }))) {
                       showToast({ text: "送れましたが、一覧を読み直せませんでした。電波の良い所で開き直してください", tone: "error" });
                     }
                   } finally {

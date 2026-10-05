@@ -434,7 +434,7 @@ function CardQueue({
         )}
         {queued && (
           <div className="review-notice" role="status">
-            このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで判断できません
+            このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れたら判断できます
 {" "}
             {/* 帯まで戻らずにその場で送れるようにする。送れなければ一度だけ知らせる */}
             <button
@@ -493,26 +493,24 @@ function CardQueue({
             )}
             {/* 判断のキーを押した時の案内も、この帯の中に出す(送れた後・カードが替わった後は帯ごと消える) */}
             {keyBlockedId === current.id && (
-              <span className="weekly-stuck" role="status">
-                送信待ちの変更があるため、まだ判断できません。「今すぐ送る」か「{idx < tasks.length ? "後で見る" : "今回は飛ばす"}」を押してください
+              <span className="weekly-hint" role="status">
+                判断のキーは、送れてから使えます
               </span>
             )}
           </div>
         )}
-        <div className="weekly-actions">
-          {actions.map((a) => (
-            <button
-              key={a.key}
-              className={`btn ${a.tone ?? ""}`}
-              disabled={busy || queued}
-              onClick={() => act(a)}
-            >
-              <span className="keycap">{a.key}</span> {a.label}
-              {/* 日付を使う判断は、選んでいる日をボタンに出す(何日にするのかを押す前に見せる) */}
-              {a.needsDate && date ? `(${date.slice(5).replace("-", "/")})` : ""}
-            </button>
-          ))}
-        </div>
+        {/* 送信待ちの間は判断バーを出さない(押せないうえ、375px で送れない知らせと「後で見る」を隠していた) */}
+        {!queued && (
+          <div className="weekly-actions">
+            {actions.map((a) => (
+              <button key={a.key} className={`btn ${a.tone ?? ""}`} disabled={busy} onClick={() => act(a)}>
+                <span className="keycap">{a.key}</span> {a.label}
+                {/* 日付を使う判断は、選んでいる日をボタンに出す(何日にするのかを押す前に見せる) */}
+                {a.needsDate && date ? `(${date.slice(5).replace("-", "/")})` : ""}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </>
   );
@@ -553,7 +551,8 @@ export default function WeeklyReview() {
     overdue: ApiTask[];
     waiting: ApiTask[];
     backlog: ApiTask[];
-    retro: Retro | null;
+    /** 未定義は読み込み中、null は読み込めなかった */
+    retro?: Retro | null;
   } | null>(null);
   const [summary, setSummary] = useState<Record<string, number>>({});
 
@@ -562,7 +561,8 @@ export default function WeeklyReview() {
   const load = useCallback(async () => {
     let res: Response;
     try {
-      res = await fetch("/api/tasks?status=inbox,backlog,todo,doing,waiting_ext");
+      // 電波の弱い所で応答が返らないまま「読み込み中…」で止まらないよう、打ち切る
+      res = await fetchWithTimeout("/api/tasks?status=inbox,backlog,todo,doing,waiting_ext");
     } catch {
       setOffline(true);
       return;
@@ -593,14 +593,12 @@ export default function WeeklyReview() {
     const backlog = all
       .filter((t) => t.status === "backlog" && !overdueIds.has(t.id) && !(t.scheduledDate && t.scheduledDate > today))
       .sort(byUpdated);
-    let retro: Retro | null = null;
-    try {
-      const s = await fetch("/api/stats");
-      if (s.ok) retro = (await s.json()).kpis as Retro;
-    } catch {
-      // 振り返りはおまけ
-    }
-    setData({ inbox: all.filter((t) => t.status === "inbox").length, overdue, waiting, backlog, retro });
+    setData({ inbox: all.filter((t) => t.status === "inbox").length, overdue, waiting, backlog });
+    // 振り返りの数字はおまけなので、待たずに手順を出し、届いたら足す(統計の応答待ちで手順が出なかった)
+    void fetchWithTimeout("/api/stats")
+      .then(async (s) => (s.ok ? ((await s.json()).kpis as Retro) : null))
+      .catch(() => null)
+      .then((retro) => setData((d) => (d ? { ...d, retro } : d)));
   }, [router]);
 
   // 読み込めていない間だけ、つながった時・画面に戻った時に読み直す(オフライン表示のまま止まっていた)。
@@ -725,7 +723,7 @@ export default function WeeklyReview() {
               <li>直近30日の差し戻し {data.retro.reviewRejected30d}件</li>
             </ul>
           ) : (
-            <p>統計を読み込めませんでした</p>
+            <p>{data.retro === undefined ? "統計を読み込み中…" : "統計を読み込めませんでした"}</p>
           )}
           <p className="weekly-summary">
             このレビューで動かした件数: 締切超過・持ち越し {summary.overdue ?? 0} / 他者待ち {summary.waiting ?? 0} / Backlog{" "}

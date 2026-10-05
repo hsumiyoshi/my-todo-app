@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { flushSync } from "react-dom";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
+import { useLayer } from "./useLayer";
 
 interface NavItem {
   kind: "nav";
@@ -41,6 +42,8 @@ const NAV_ITEMS: NavItem[] = [
 export default function CommandPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open);
   const [query, setQuery] = useState("");
   const [taskResults, setTaskResults] = useState<ApiTask[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -63,7 +66,7 @@ export default function CommandPalette() {
         e.preventDefault();
         if (open) setOpen(false);
         else openPalette();
-      } else if (e.key === "Escape") {
+      } else if (e.key === "Escape" && isTopLayer()) {
         setOpen(false);
       }
     };

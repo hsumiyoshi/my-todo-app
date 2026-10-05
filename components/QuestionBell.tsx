@@ -1,6 +1,6 @@
 "use client";
 
-import { fetchWithTimeout } from "./taskActions";
+import { fetchWithTimeout, modalLayer } from "./taskActions";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -9,6 +9,7 @@ import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
 import { actorInfo, STATUS_LABELS } from "./types";
+import { useLayer } from "./useLayer";
 
 interface Question {
   id: number;
@@ -26,6 +27,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   const [questions, setQuestions] = useState<Question[]>([]);
   const [openState, setOpenState] = useState(false);
   const open = embedded ? visible : openState;
+  // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
+  const isTopLayer = useLayer(open && !embedded);
   const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof v === "function" ? v(open) : v;
     if (!embedded) setOpenState(next);
@@ -109,7 +112,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && isTopLayer()) setOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -237,6 +240,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // 上にモーダルなどの層が重なっている間は答えない(裏のベルに判断が送られた)
+      if (embedded ? modalLayer.count() > 0 : !isTopLayer()) return;
       const n = Number(e.key);
       if (n >= 1 && n <= current.options.length) {
         e.preventDefault();

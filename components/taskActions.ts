@@ -19,14 +19,29 @@ export const TOAST_DISMISS_EVENT = "todo:toast-dismiss";
 export const OPEN_TASK_EVENT = "todo:open-task";
 
 /**
- * 開いているモーダルの数。一番上の層だけがキーを受けるように、一覧・週次などのキー操作はモーダルの間は止める
- * (モーダルを開いたまま「1」「s」「x」を押すと、裏の一覧の行が変わっていた)
+ * 画面の上に重なった層(モーダル・ベル・パレット・ステータスの小窓・追加シート)の積み重ね。
+ * キーと Escape は一番上の層だけが受け、裏の画面のキー操作は層が1枚でもあれば止める
+ * (モーダルだけを数えていたので、ベルの数字キーが裏の週次・Inbox整理の判断まで動かした)
  */
+let layerStack: number[] = [];
+let nextLayerId = 1;
+export function pushLayer(): number {
+  const id = nextLayerId++;
+  layerStack = [...layerStack, id];
+  return id;
+}
+export function popLayer(id: number) {
+  layerStack = layerStack.filter((x) => x !== id);
+}
+export const isTopLayer = (id: number) => layerStack[layerStack.length - 1] === id;
+/** 層が1枚でも開いているか(裏の画面のキー操作を止める) */
+export const isModalOpen = () => layerStack.length > 0;
+
+/** 開いているタスクのモーダルの数(背景のスクロール止めを外す時期を決める) */
 let modalCount = 0;
 export const modalLayer = {
-  open(): number {
+  open() {
     modalCount += 1;
-    return modalCount;
   },
   close() {
     modalCount = Math.max(0, modalCount - 1);
@@ -35,7 +50,6 @@ export const modalLayer = {
     return modalCount;
   },
 };
-export const isModalOpen = () => modalCount > 0;
 
 /** initial: 手元にある値(サブタスクの一覧など)。渡すと読み込みを待たずに描く(白紙の「読み込み中…」が出ていた) */
 export function openTask(id: string, initial?: ApiTask) {
@@ -727,7 +741,7 @@ async function flushLocked(): Promise<boolean> {
           // 押した後の結果を知らせる(押しても何も出ず、戻ったか分からなかった)
           run: () => {
             showToast({ id: "complete", text: `${title}の完了を取り消しています…` });
-            void patchTask(one.id, one.undoPatch!, { view: one.undoView }).then((r) =>
+            void patchTask(one.id, one.undoPatch!, { view: one.undoView, label: `${one.label}の取り消し` }).then((r) =>
               showToast({
                 id: "complete",
                 text: r.ok ? `${title}の完了を取り消しました` : r.queued ? `${title}の取り消しは送信待ちです` : `${title}の完了を取り消せませんでした`,
@@ -951,7 +965,7 @@ export async function completeWithUndo(task: ApiTask) {
                   const back = await patchTask(
                     r.task.id,
                     { revert: true, from: "done" },
-                    { quiet: true, view: { ...r.task, completedAt: null } as unknown as Record<string, unknown> }
+                    { quiet: true, label: `#${r.task.seq} の完了の取り消し`, view: { ...r.task, completedAt: null } as unknown as Record<string, unknown> }
                   );
                   return back.ok || (!back.ok && back.queued);
                 })
@@ -1021,7 +1035,7 @@ export async function completeWithUndo(task: ApiTask) {
           run: () => {
             for (const q of others) dequeue(q.id, { status: "done" });
             if (dequeue(task.id, { status: "done" })) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-            else void patchTask(task.id, { revert: true, from: "done" }, { view: backView });
+            else void patchTask(task.id, { revert: true, from: "done" }, { view: backView, label: `#${task.seq} の完了の取り消し` });
             window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
           },
         },
