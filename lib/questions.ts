@@ -46,11 +46,12 @@ export function askQuestion(
   // 先にステータス遷移(claimガード含む)を通す。拒否されるセッションの
   // 質問レコードだけが残る事故を防ぐため、質問の挿入はその後
   const summary = text.trim().slice(0, 60);
-  // 他者待ちの途中で質問した時は、回答後に元の置き場と待ち相手へ戻す。
+  // 他者待ち・Backlog・Inbox で質問した時は、回答後に元の置き場(と待ち相手)へ戻す。
+  // 先送り中の Backlog が回答で Todo に浮上しないように。Todo・作業中からの質問は Todo で再開する。
   // 既に判断待ちなら、最初の質問が覚えている置き場を引き継ぐ
   const prev =
-    task.status === "waiting_ext"
-      ? { prevStatus: "waiting_ext", prevWaitingFor: task.waitingFor }
+    ["waiting_ext", "backlog", "inbox"].includes(task.status)
+      ? { prevStatus: task.status, prevWaitingFor: task.status === "waiting_ext" ? task.waitingFor : null }
       : task.status === "waiting"
         ? (() => {
             const first = db
@@ -62,7 +63,7 @@ export function askQuestion(
             return { prevStatus: first?.prevStatus ?? null, prevWaitingFor: first?.prevWaitingFor ?? null };
           })()
         : { prevStatus: null, prevWaitingFor: null };
-  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor);
+  updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor, { allowWaiting: true });
 
   const row = db
     .insert(questions)
@@ -157,10 +158,10 @@ export function answerQuestion(
     .get();
   const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
   if (current && !remaining && current.status === "waiting") {
-    // 質問前の置き場へ戻す(他者待ちだった物は他者待ちと待ち相手へ。それ以外は Todo で再開)
+    // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox はそのまま。Todo・作業中は Todo で再開)
     task =
-      row.prevStatus === "waiting_ext"
-        ? updateTask(row.taskId, { status: "waiting_ext", waitingFor: row.prevWaitingFor ?? "" }, actor)
+      row.prevStatus && ["waiting_ext", "backlog", "inbox"].includes(row.prevStatus)
+        ? updateTask(row.taskId, { status: row.prevStatus, waitingFor: row.prevWaitingFor ?? "" }, actor)
         : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
   } else if (current) {
     task = toApi(current);

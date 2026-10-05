@@ -50,8 +50,9 @@ export function authenticateApi(req: NextRequest): Actor | null {
   if (auth?.startsWith("Bearer ") && apiToken) {
     const token = auth.slice("Bearer ".length).trim();
     if (!safeEqual(token, apiToken)) return null;
-    const actorId = req.headers.get("x-actor-id")?.trim();
-    return actorId ? `ai:${actorId.replace(/^ai:/, "")}` : "ai:unknown";
+    // 「ai:」だけ等、接頭辞を外すと空になる名前も「ID未設定」として扱う(空の名指しが共有プールに戻らず残るため)
+    const actorId = req.headers.get("x-actor-id")?.trim().replace(/^ai:/, "").trim();
+    return actorId ? `ai:${actorId}` : "ai:unknown";
   }
 
   const expected = expectedSessionValue();

@@ -344,6 +344,7 @@ const handler = createMcpHandler(
         const note = (v: (typeof ip)[number]) => ({
           humanComment: v.detail?.humanComment,
           answer: v.detail?.answer,
+          rejection: v.detail?.rejection,
         });
         const inProgress = ip.map((v) => ({ ...brief(v), claimedAt: v.detail?.claimedAt, ...note(v) }));
         const rejected = rj.map((v) => ({
@@ -382,7 +383,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer があれば作業中に届いた人間の指示・回答なので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読み、update_taskでdoingにして再開) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読み、AI担当なら update_taskでdoingにして再開。人間担当のタスクへの回答なら add_comment で受け取りを返す) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
         });
       }
     );

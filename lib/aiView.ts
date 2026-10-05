@@ -110,11 +110,13 @@ export function sessionView(me: Actor): SessionView {
 
   // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)
   const latest = latestCommentByTask();
-  const humanNote = (t: Task, after?: string | null): Record<string, unknown> => {
+  const humanNote = (t: Task, after?: string | null, withRejection = false): Record<string, unknown> => {
     const c = latest.get(t.id);
     if (!c || c.actor !== "human" || (after && c.at < after)) return {};
     if (c.kind === "answer") return { answer: c.text, answeredAt: c.at };
-    if (c.kind === "reject" || c.kind === "withdraw") return {};
+    // 作業中の日課へ引き継いだ差し戻しは rejected 欄に出ない(1欄の規則)ので、作業中の項目に添える
+    if (c.kind === "reject") return withRejection ? { rejection: c.text, rejectedAt: c.at } : {};
+    if (c.kind === "withdraw") return {};
     return { humanComment: c.text, humanCommentAt: c.at };
   };
 
@@ -122,14 +124,15 @@ export function sessionView(me: Actor): SessionView {
   const inProgress = listTasks({ statuses: ["doing"] })
     .filter((t) => t.claimedBy === me && claimActive(t))
     .filter(take)
-    .map((t) => item(t, { claimedAt: t.claimedAt, ...humanNote(t) }));
+    .map((t) => item(t, { claimedAt: t.claimedAt, ...humanNote(t, null, true) }));
 
   const rejected = listRejectedOpen()
     .filter((r) => actionable(r.task) && take(r.task))
     .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, r.rejectedAt) }));
 
+  // 人間担当のタスクへの回答は、質問したセッションにだけ届ける
   const answered = listAnswered()
-    .filter((a) => actionable(a.task) && take(a.task))
+    .filter((a) => actionable(a.task) && (a.task.assigneeType === "ai" || a.askedBy === me) && take(a.task))
     .map((a) => item(a.task, { answer: a.answer, answeredAt: a.answeredAt }));
 
   const needsResponse = listNeedsResponse()
