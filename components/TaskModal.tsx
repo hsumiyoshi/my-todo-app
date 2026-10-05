@@ -83,21 +83,45 @@ export default function TaskModal({
     if (!panel || !overlay) return;
 
     let startY = 0;
+    let startX = 0;
     let dragging = false;
+    // 指が縦に一定以上動いてから初めてパネルを動かす。それまでは何も止めない
+    let following = false;
     let atTop = false;
     let atBottom = false;
+    /** スワイプで閉じる操作を始めない場所(文字の長押し・選択・ペーストを優先する) */
+    const EDITABLE = "input, textarea, select, [contenteditable='true'], .comment-box";
+    const START_SLOP = 10;
 
     const onTouchStart = (e: TouchEvent) => {
+      dragging = false;
+      following = false;
+      // 入力欄の上では始めない。指のわずかなぶれで preventDefault すると、
+      // iOS の長押し(カーソル移動・選択・ペーストのメニュー)が効かなくなる
+      if ((e.target as HTMLElement).closest?.(EDITABLE)) return;
+      // 文字を選択中も始めない(選択範囲のつまみを動かす操作と取り合わない)
+      if (window.getSelection()?.toString()) return;
       atTop = overlay.scrollTop <= 2;
       atBottom = overlay.scrollTop + overlay.clientHeight >= overlay.scrollHeight - 2;
       if (!atTop && !atBottom) return;
       startY = e.touches[0].clientY;
+      startX = e.touches[0].clientX;
       dragging = true;
-      panel.style.transition = "none";
     };
     const onTouchMove = (e: TouchEvent) => {
       if (!dragging) return;
       const dy = e.touches[0].clientY - startY;
+      const dx = e.touches[0].clientX - startX;
+      if (!following) {
+        // 縦に十分動き、横より縦が大きい時だけスワイプとみなす(長押し中のぶれは無視)
+        if (Math.abs(dy) < START_SLOP || Math.abs(dy) < Math.abs(dx)) return;
+        if (!((dy > 0 && atTop) || (dy < 0 && atBottom))) {
+          dragging = false;
+          return;
+        }
+        following = true;
+        panel.style.transition = "none";
+      }
       // 最上部からの下スワイプ / 最下部からの上スワイプで追従
       if ((dy > 0 && atTop) || (dy < 0 && atBottom)) {
         e.preventDefault();
@@ -107,6 +131,8 @@ export default function TaskModal({
     const onTouchEnd = (e: TouchEvent) => {
       if (!dragging) return;
       dragging = false;
+      if (!following) return;
+      following = false;
       const dy = e.changedTouches[0].clientY - startY;
       panel.style.transition = "transform 0.2s ease";
       if (dy > 110 && atTop) {
