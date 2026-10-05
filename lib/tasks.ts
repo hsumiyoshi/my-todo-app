@@ -230,7 +230,7 @@ export type ViewName = "today" | "inbox" | "due" | "timeline" | "horizon";
  * 型の違う値は 500 を出したり、優先度の並びを NaN にしたりする。未知のキーは捨てる
  */
 // 24:00 は見積りに合わせた終わりの頭打ちで使うので通す。99:99 のような時刻は断る
-const DATETIME = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-4]):[0-5]\d(:[0-5]\d)?$/;
+const DATETIME = /^\d{4}-\d{2}-\d{2}T(([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?|24:00(:00)?)$/;
 const opt = <T extends z.ZodType>(t: T) => t.nullable().optional();
 const TASK_FIELDS = z.object({
   title: z.string().max(500, "タイトルは500文字まで").optional(),
@@ -253,12 +253,13 @@ const TASK_FIELDS = z.object({
   waitingFor: opt(z.string().max(500)),
   sortOrder: opt(z.number().finite()),
   recur: opt(z.string().max(10)),
-  recurFrom: opt(z.string().max(100)),
+  // recurFrom(繰り返しの前の回)は入力で受けない。台帳が次回分を作る時だけ内部で付ける
+  // (受けると、偽の次回分で人間の日課の連なりに割り込めた)
 });
 
 const STRING_FIELDS = new Set([
   "description", "dueDate", "scheduledDate", "timeBlockStart", "timeBlockEnd", "project",
-  "parentId", "acceptance", "assigneeId", "waitingFor", "recur", "recurFrom",
+  "parentId", "acceptance", "assigneeId", "waitingFor", "recur",
 ]);
 
 function parseTaskFields(raw: unknown): Partial<TaskInput> {
@@ -478,8 +479,6 @@ export interface TaskInput {
   sortOrder?: number;
   /** 繰り返し(day / weekday / week / month / <N>d / <N>w / <N>m)。空文字で解除 */
   recur?: string;
-  /** 内部用: 繰り返しで作られた次回分の元タスク */
-  recurFrom?: string;
 }
 
 const RECUR_PATTERN = /^(day|weekday|week|month|[1-9]\d?[dwm])$/;
@@ -576,6 +575,22 @@ export function latestReviewResult(id: string): string | null {
 
 /** 自動承認の記録者。検収済みでも差し戻せる */
 export const AUTO_REVIEWER = "policy:auto";
+
+/**
+ * 繰り返しの連なりで、この回より後の最初の開いている回。直接の次回分が完了済みなら、その先を辿る
+ * (前々回を差し戻した時に前回分を開き直し、同じ日課が2本開いていた)
+ */
+function openSuccessor(id: string): TaskRow | undefined {
+  const db = getDb();
+  let cur = id;
+  for (let i = 0; i < 500; i++) {
+    const next = db.select().from(tasks).where(eq(tasks.recurFrom, cur)).orderBy(asc(tasks.createdAt)).get();
+    if (!next) return undefined;
+    if (!["done", "archived"].includes(next.status)) return next;
+    cur = next.id;
+  }
+  return undefined;
+}
 
 /**
  * 繰り返しタスクの完了を取り消した時、作られた次回分がまだ誰にも触られていなければ消す
@@ -677,9 +692,9 @@ function spawnNextRecurrence(row: TaskRow) {
       assigneeType: row.assigneeType,
       assigneeId: row.assigneeId ?? releasedAssignee(row.id) ?? undefined,
       recur: row.recur,
-      recurFrom: row.id,
     },
-    SYSTEM_ACTOR
+    SYSTEM_ACTOR,
+    { recurFrom: row.id }
   );
 }
 
@@ -767,7 +782,11 @@ export function findTaskByClientId(clientId: string): Task | null {
   return log ? getTask(log.taskId) : null;
 }
 
-export function createTask(rawInput: TaskInput, actor: Actor, opts: { clientId?: string } = {}): Task {
+export function createTask(
+  rawInput: TaskInput,
+  actor: Actor,
+  opts: { clientId?: string; recurFrom?: string } = {}
+): Task {
   const input = parseTaskFields(rawInput) as TaskInput;
   if (!input.title?.trim()) throw new ValidationError("title is required");
   assertParent(input.parentId, null);
@@ -846,7 +865,7 @@ export function createTask(rawInput: TaskInput, actor: Actor, opts: { clientId?:
     claimedBy: (plan.changes.claimedBy as string | undefined) ?? null,
     claimedAt: (plan.changes.claimedAt as string | undefined) ?? null,
     recur: input.recur || null,
-    recurFrom: input.recurFrom || null,
+    recurFrom: opts.recurFrom ?? null,
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
@@ -1471,7 +1490,11 @@ export function deleteTask(id: string, actor: Actor): boolean {
   if (successors.length > 0) {
     const origin = originCreator(existing);
     db.update(tasks)
-      .set(existing.recurFrom ? { recurFrom: existing.recurFrom } : { recurFrom: null, createdBy: origin })
+      // 更新日時も動かす。付け直した回は前の回の完了が作った物ではないので、その完了の取り消しで消さない
+      .set({
+        ...(existing.recurFrom ? { recurFrom: existing.recurFrom } : { recurFrom: null, createdBy: origin }),
+        updatedAt: nowIso(),
+      })
       .where(eq(tasks.recurFrom, id))
       .run();
   }
@@ -1685,11 +1708,7 @@ export function reviewTask(
   // 元タスクは完了のまま判断済みにし、寝かせてある次回分(Backlog・Inbox)は今日のやり直しとしてTodoへ浮上させる。
   // 判断待ち・他者待ちの次回分は置き場を変えず、理由だけ引き継ぐ(質問や待ち相手を消さない)
   if (existing.recur) {
-    const next = db
-      .select()
-      .from(tasks)
-      .where(and(eq(tasks.recurFrom, id), notInArray(tasks.status, ["done", "archived"])))
-      .get();
+    const next = openSuccessor(id);
     if (next) {
       const text = `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`;
       db.update(tasks).set({ reviewedAt: nowIso(), reviewedBy: actor }).where(eq(tasks.id, id)).run();
@@ -1800,8 +1819,13 @@ function syncEstimateWithBlock(
   changes: Record<string, unknown>,
   assign: (column: keyof TaskRow, value: unknown) => void
 ) {
-  const start = (changes["timeBlockStart"] ?? existing.timeBlockStart) as string | null;
-  if (!start) return;
+  // 開始を消した更新(null)は「指定なし」と読まない(消したのに、終わりだけ見積りから作り直していた)
+  const start = ("timeBlockStart" in changes ? changes["timeBlockStart"] : existing.timeBlockStart) as string | null;
+  if (!start) {
+    // 開始を消したら終わりも消す(開始の無い終わりだけが残っていた)
+    if ("timeBlockStart" in changes && existing.timeBlockEnd && patch.timeBlockEnd === undefined) assign("timeBlockEnd", null);
+    return;
+  }
   const date = start.slice(0, 10);
   const startMin = blockMinutesOf(start);
 
@@ -2140,7 +2164,14 @@ export function listAnswered(): {
   for (const q of db
     .select({ taskId: questions.taskId, askedBy: questions.askedBy })
     .from(questions)
-    .where(and(inArray(questions.taskId, latest.map(([id]) => id)), isNotNull(questions.answeredAt)))
+    .where(
+      and(
+        inArray(questions.taskId, latest.map(([id]) => id)),
+        isNotNull(questions.answeredAt),
+        // 取り下げた質問は回答ではない(後の質問を手で取り下げると、古い回答がその質問者に出ていた)
+        notLike(questions.answer, "(取り下げ%")
+      )
+    )
     .orderBy(asc(questions.answeredAt), asc(questions.id))
     .all()) {
     askedBy.set(q.taskId, q.askedBy);

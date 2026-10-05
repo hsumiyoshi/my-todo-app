@@ -234,7 +234,8 @@ function answerInTransaction(
     // 人間担当の作業中を質問したAIが進めていた物は、そのAIの占有も戻す(回答の後に作業が宙に浮かないように)
     if (task && row.prevStatus === "doing" && current.assigneeType !== "ai" && askerWasDoing) {
       db.update(tasks).set({ claimedBy: row.askedBy, claimedAt: new Date().toISOString() }).where(eq(tasks.id, row.taskId)).run();
-      task = { ...task, claimedBy: row.askedBy };
+      const restored = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+      task = restored ? toApi(restored) : task;
     }
   } else if (current) {
     task = toApi(current);
