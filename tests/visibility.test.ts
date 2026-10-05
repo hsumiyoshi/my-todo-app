@@ -73,6 +73,15 @@ test("人間担当のタスクはAIの委任一覧に出ない", () => {
   assert.ok(!bucketsOf(t.id, SOMEONE).includes("delegatedTodo"));
 });
 
+test("他のセッションが占有中なら、人間のコメントや回答が付いても自分の欄に出さない", () => {
+  const t = pooled("V 占有中に指示");
+  updateTask(t.id, { status: "doing" }, AI1);
+  addComment(t.id, "ここも直して", "human");
+  assert.ok(listNeedsResponse().some((n) => n.task.id === t.id), "前提: 返信待ちの一覧には入る");
+  assert.deepEqual(bucketsOf(t.id, AI2), []);
+  assert.deepEqual(bucketsOf(t.id, AI1), ["inProgress"]);
+});
+
 test("自分の占有が切れた作業中は inProgress ではなく委任一覧に出る", () => {
   const t = pooled("V 失効");
   updateTask(t.id, { status: "doing" }, AI1);
@@ -87,6 +96,8 @@ test("委任一覧は優先度 → 古い順。待ち行列の件数は共有プ
   const p2 = pooled("V 順 p2", { priority: 2 });
   backdate(p2.id, { createdAt: ago(24) });
   const p1 = pooled("V 順 p1", { priority: 1 });
+  // 名指しの委任は共有プールの待ち行列に数えない
+  pooled("V 順 名指し", { assigneeId: "claude-code:someone" });
   const v = sessionView(SOMEONE);
   const order = v.buckets.delegatedTodo.map((x) => x.id).filter((id) => [oldest.id, p2.id, p1.id].includes(id));
   assert.deepEqual(order, [p1.id, p2.id, oldest.id]);
