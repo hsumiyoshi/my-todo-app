@@ -114,12 +114,17 @@ if (typeof window !== "undefined") {
       for (const d of readDropped(e.newValue)) {
         if (before.has(d.qid)) continue;
         const own = ownQids.has(d.qid);
-        if (waiters.has(d.qid)) settle(d.qid, { ok: false, queued: false, error: d.error });
-        // このタブで押して、もう結果を待っていない操作は、ここで1回だけ知らせる(詳細は編集の物だけ受け持つ)
-        else if (own && !d.label?.endsWith("の編集")) {
-          showToast({ text: `送信待ちの${d.label ?? "更新"}を送れず破棄しました: ${d.error}`, tone: "error" });
+        const waiting = waiters.has(d.qid);
+        if (waiting) settle(d.qid, { ok: false, queued: false, error: d.error });
+        // 開いている詳細が受け持った(編集の保存状態に出した)かを、取り消せるイベントで確かめる
+        const handledByDetail = !window.dispatchEvent(
+          new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error, label: d.label, remote: !own }, cancelable: true })
+        );
+        // このタブで押して、もう結果を待っていない操作は、ここで1回だけ知らせる。
+        // 詳細の編集も、詳細を閉じた後なら知らせる(編集が黙って消えていた)
+        if (own && !waiting && !handledByDetail) {
+          showToast({ text: `送信待ちの${d.label ?? "更新"}を送れず破棄しました: ${jaError(d.error)}`, tone: "error" });
         }
-        window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error, label: d.label, remote: !ownQids.has(d.qid) } }));
       }
       return;
     }
@@ -318,12 +323,17 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}): Pro
 export async function getJson(url: string): Promise<any | null> {
   try {
     const res = await fetchWithTimeout(url);
+    // 削除済みは圏外と見分ける(削除されたカードで「読み直せませんでした」が続き、先へ進めなかった)
+    if (res.status === 404) return { notFound: true };
     if (!res.ok) return null;
     return await readBody(res);
   } catch {
     return null;
   }
 }
+
+/** 応答の本文を読む。本文が止まっても8秒で諦める(画面の読み直しでも使う) */
+export const readJson = (res: Response) => readBody(res);
 
 /** 応答の本文を読む。本文が止まっても8秒で諦める(ヘッダだけ届いて止まると、列全体が止まっていた) */
 async function readBody(res: Response): Promise<{ error?: string; task?: ApiTask } | null> {

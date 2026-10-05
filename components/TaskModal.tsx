@@ -5,6 +5,9 @@ import TaskDetail from "./TaskDetail";
 import { TOAST_CLEAR_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
 
+/** 開いているモーダルの数(スクロール止めを外す時期を決める) */
+let openModals = 0;
+
 export default function TaskModal({
   id,
   initial,
@@ -29,10 +32,14 @@ export default function TaskModal({
       if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
+    // 開いているモーダルを数え、最後の1枚を閉じた時だけスクロール止めを外す
+    // (サブタスクを重ねて開き、上の1枚を閉じると、親が開いたまま背景がスクロールした)
+    openModals += 1;
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      openModals = Math.max(0, openModals - 1);
+      if (openModals === 0) document.body.style.overflow = "";
     };
   }, []);
 

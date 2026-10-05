@@ -211,6 +211,8 @@ export default function TaskDetail({
       // 詳細の保存状態は、詳細の編集の物だけで決める。一覧の移動・完了が捨てられた時は別に知らせる
       // (何も編集していない詳細に「保存できませんでした」と出て、編集が消えたと誤解させた)。
       // このタブで捨てた物は列のトーストが既に知らせている
+      // 詳細の編集はここで受け持つ(閉じた後なら、列の側が知らせる)
+      if (!d.label || d.label.endsWith("の編集")) e.preventDefault();
       if (d.label && !d.label.endsWith("の編集")) {
         if (d.remote) showToast({ id: "dropped", text: `別のタブで押した${d.label}を送れませんでした: ${jaError(d.error)}`, tone: "error" });
         return;
@@ -613,7 +615,8 @@ export default function TaskDetail({
         showToast({ text: `サブタスクを追加できませんでした: ${(await res.json().catch(() => null))?.error ?? res.status}`, tone: "error" });
       }
     } catch (err) {
-      subtaskTimedOut.current = err instanceof DOMException && err.name === "AbortError";
+      // 打ち切りの時だけ印を立てる。圏外の失敗では消さない(前の打ち切りの照合を飛ばし、題名を直すと二重に作った)
+      if (err instanceof DOMException && err.name === "AbortError") subtaskTimedOut.current = true;
       // 打ち切った直後から「もう一度追加/やめる」を出す(開き直すまで、押し直す手段が改行しか無かった)
       if (subtaskTimedOut.current) setSubtaskNotice(`「${title}」の追加は応答がありませんでした`);
       showToast({

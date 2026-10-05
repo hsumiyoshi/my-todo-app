@@ -183,6 +183,9 @@ function CardQueue({
 
   const act = async (action: CardAction, dateOverride?: string) => {
     if (!current || busy) return;
+    // 押した時のカードの位置。結果が返るまでに位置が変わっていたら(前のカードの取り消しなど)進めない
+    // (取り消して戻ったカードを、後ろのカードの完了が飛ばして消していた)
+    const pressedAt = idx;
     setNotice("");
     const chosen = dateOverride ?? date;
     if (action.needsDate && !chosen) {
@@ -191,7 +194,7 @@ function CardQueue({
     }
     const patch = action.patch(current, chosen);
     if (patch === null) {
-      setIdx((v) => v + 1);
+      setIdx((v) => (v === pressedAt ? v + 1 : v));
       return;
     }
     setBusy(true);
@@ -201,10 +204,15 @@ function CardQueue({
       // 送り切れなければ、この判断も後回しにする(先に送ると、届いた古い更新が週次の判断を上書きした)
       if (hasQueued(current.id)) {
         setNotice(`#${current.seq} は送信待ちの更新が残っているためスキップしました。つながってから見直してください`);
-        setIdx((v) => v + 1);
+        setIdx((v) => (v === pressedAt ? v + 1 : v));
         return;
       }
       const check = await getJson(`/api/tasks/${current.id}`);
+      if (check?.notFound) {
+        setNotice(`#${current.seq} は削除されていたので飛ばしました`);
+        setIdx((v) => (v === pressedAt ? v + 1 : v));
+        return;
+      }
       // 読み直せなかった時は何も送っていない(「届いている可能性」と出て、ホームまで確かめに行かせていた)
       if (!check?.task) {
         setNotice(`#${current.seq} を読み直せませんでした。何も送っていません。電波の良い所でもう一度押してください`);
@@ -216,7 +224,7 @@ function CardQueue({
             STATUS_LABELS[check?.task.status] ?? "不明"
           })`
         );
-        setIdx((v) => v + 1);
+        setIdx((v) => (v === pressedAt ? v + 1 : v));
         return;
       }
       // 予定日・締切が棚卸しの間に変わっていたら、見えている値と違うので判断を止めて見せ直す
@@ -289,7 +297,7 @@ function CardQueue({
         });
       } else setNotice(`#${current.seq} の更新に失敗しました(スキップします)`);
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-      setIdx((v) => v + 1);
+      setIdx((v) => (v === pressedAt ? v + 1 : v));
     } catch (err) {
       // 打ち切りは台帳に届いているかもしれない。押し直す前に確かめてもらう(📅 の記録が重なる)
       setNotice(

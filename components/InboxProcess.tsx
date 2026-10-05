@@ -9,6 +9,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import {
   fetchWithTimeout,
   getJson,
+  readJson,
   flushQueue,
   hasQueued,
   OFFLINE_LOADING,
@@ -80,25 +81,29 @@ export default function InboxProcess() {
 
   // 電波が無いと fetch が失敗する。「読み込み中…」のまま止めず、取れなかったことを出す
   const [offline, setOffline] = useState(false);
-  const load = useCallback(async () => {
+  // 読めたかを返す。応答・本文は8秒で諦める(「今すぐ送る」の後の読み直しが返らず、全ボタンが固まった)
+  const load = useCallback(async (): Promise<boolean> => {
     let res: Response;
     try {
-      res = await fetch("/api/tasks?status=inbox");
+      res = await fetchWithTimeout("/api/tasks?status=inbox");
     } catch {
       setOffline(true);
-      return;
+      return false;
     }
     setOffline(false);
     if (res.status === 401) {
       router.push("/login");
-      return;
+      return false;
     }
-    if (!res.ok) return;
-    const tasks = (await res.json()).tasks as ApiTask[];
+    if (!res.ok) return false;
+    const body = await readJson(res);
+    if (!body) return false;
+    const tasks = (body as unknown as { tasks: ApiTask[] }).tasks;
     // 入れた順(古い順)に裁く
     tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     setQueue(tasks);
     // 「後で」にした物は読み直しでも先頭へ戻さない(戻すのは「後回しをもう一度見る」だけ)
+    return true;
   }, [router]);
 
   useEffect(() => {
@@ -201,6 +206,11 @@ export default function InboxProcess() {
       }
       // 押す前に読み直す。裏の再送で完了した物を「今日やる」が Todo に戻し、送った題名を古いカードが上書きした
       const check = await getJson(`/api/tasks/${current.id}`);
+      if (check?.notFound) {
+        showToast({ text: `#${current.seq} は削除されていたので外しました` });
+        setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
+        return;
+      }
       if (!check?.task) {
         showToast({ text: `#${current.seq} を読み直せませんでした。電波の良い所でもう一度押してください`, tone: "error" });
         return;
@@ -427,8 +437,16 @@ export default function InboxProcess() {
                       showToast({ text: "まだ送れません。電波の良い所でもう一度押してください", tone: "error" });
                       return;
                     }
+                    // 送った結果、Inbox から出た(完了など)カードは、知らせてから外す(黙って次のカードに替わっていた)
+                    const latest = await getJson(`/api/tasks/${current.id}`);
+                    if (latest?.task && latest.task.status !== "inbox") {
+                      showToast({ text: `#${current.seq} は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので外しました` });
+                    }
                     // 送れた知らせは列のトーストに任せる(2つ重なっていた)。読み直して欄を新しい値で入れ直す
-                    await load();
+                    // 読み直せなくても一覧は消さず、知らせてボタンを戻す
+                    if (!(await load())) {
+                      showToast({ text: "送れましたが、一覧を読み直せませんでした。電波の良い所で開き直してください", tone: "error" });
+                    }
                   } finally {
                     setBusy(false);
                   }
