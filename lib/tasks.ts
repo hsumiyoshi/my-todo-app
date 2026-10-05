@@ -164,7 +164,11 @@ export function releaseStaleAssignments(): Task[] {
           ? t.scheduledDate && t.scheduledDate > todayStr()
             ? `🔓 締切を過ぎたため、担当AI ai:${t.assigneeId} の名指しを外して共有プールに戻した(予定日 ${t.scheduledDate} は先送りのまま)`
             : `🔓 担当AI ai:${t.assigneeId} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した${
-                t.recur ? "。次回分も同じ名指しで作り、2回続けて来なければ名指しを外す" : ""
+                !t.recur
+                  ? ""
+                  : missedBefore(t)
+                    ? "。前の回も来なかったため、次回分からは名指しを外す"
+                    : "。次回分も同じ名指しで作り、2回続けて来なければ名指しを外す"
               }`
           : t.claimedBy
             ? `🔓 ${t.claimedBy} の作業が24時間止まったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`
@@ -648,8 +652,30 @@ function releasedAssignee(id: string): string | null {
 function inheritedAssignee(row: TaskRow): string | null {
   const released = releasedAssignee(row.id);
   if (!released) return null;
-  if (row.recurFrom && releasedAssignee(row.recurFrom) === released) return null;
+  if (cameLate(row, released)) return released;
+  if (row.recurFrom && releasedAssignee(row.recurFrom) === released) {
+    const prev = getDb().select().from(tasks).where(eq(tasks.id, row.recurFrom)).get();
+    if (!prev || !cameLate(prev, released)) return null;
+  }
   return released;
+}
+
+/** 日課の前の回でも、同じ名指しが来ずに戻されていたか(戻しの記録の文言を分ける) */
+function missedBefore(t: Task): boolean {
+  if (!t.recurFrom || !t.assigneeId) return false;
+  const prev = getDb().select().from(tasks).where(eq(tasks.id, t.recurFrom)).get();
+  return !!prev && releasedAssignee(prev.id) === t.assigneeId && !cameLate(prev, t.assigneeId);
+}
+
+/** 名指しを戻した後で、その名指しのセッションが来て着手・完了したか(遅れて来た回は「来た」と数える) */
+function cameLate(row: TaskRow, assignee: string): boolean {
+  const actor = `ai:${assignee}`;
+  if (row.completedBy === actor) return true;
+  return !!getDb()
+    .select({ id: activityLog.id })
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, row.id), eq(activityLog.actor, actor), inArray(activityLog.action, ["claim", "status_change"])))
+    .get();
 }
 
 function spawnNextRecurrence(row: TaskRow) {
@@ -694,7 +720,8 @@ function spawnNextRecurrence(row: TaskRow) {
     for (let i = 0; i < steps; i++) x = step(x, anchor);
     return x;
   };
-  createTask(
+  const inherited = row.assigneeId ? null : inheritedAssignee(row);
+  const created = createTask(
     {
       title: row.title,
       description: row.description ?? undefined,
@@ -709,12 +736,21 @@ function spawnNextRecurrence(row: TaskRow) {
       acceptance: row.acceptance ?? undefined,
       links: parseJsonArray(row.links),
       assigneeType: row.assigneeType,
-      assigneeId: row.assigneeId ?? inheritedAssignee(row) ?? undefined,
+      assigneeId: row.assigneeId ?? inherited ?? undefined,
       recur: row.recur,
     },
     SYSTEM_ACTOR,
     { recurFrom: row.id }
   );
+  // 2回続けて来なかった名指しを外した時は、次回分にそう残す(日課が共有プールに落ちたことに気づけなかった)
+  const released = row.assigneeId ? null : releasedAssignee(row.id);
+  if (released && !inherited) {
+    addNote(
+      created.id,
+      `🔓 担当AI ai:${released} が2回続けて来なかったため、この回から名指しを外して共有プールにした。戻すには担当AIを指定する`,
+      SYSTEM_ACTOR
+    );
+  }
 }
 
 function assertStatus(status: string): asserts status is TaskStatus {
@@ -2096,7 +2132,23 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
     .filter((row) => {
       const info = latest.get(row.id)!;
       if (row.assigneeType === "ai") return true;
-      return info.humanAssigned && (info.completedBy ?? "").startsWith("ai:");
+      if (!info.humanAssigned || !(info.completedBy ?? "").startsWith("ai:")) return false;
+      // 差し戻しの後に人間が自分で状態を動かした(作業中にした等)人間担当は、人間が引き取った物として外す
+      // (完了したAIがまた占有し、人間の作業中を取っていた)
+      const humanMoved = db
+        .select({ id: activityLog.id })
+        .from(activityLog)
+        .where(
+          and(
+            eq(activityLog.taskId, row.id),
+            eq(activityLog.action, "status_change"),
+            eq(activityLog.actor, "human"),
+            gt(activityLog.createdAt, info.at),
+            notLike(activityLog.detail, '%"reason":%')
+          )
+        )
+        .get();
+      return !humanMoved;
     });
   return rows.map((row) => {
     const info = latest.get(row.id)!;
@@ -2134,6 +2186,18 @@ export function latestCommentByTask(): Map<string, { actor: string; text: string
   return latestByTask;
 }
 
+/** そのタスクの最新の完了報告の時刻 */
+export function latestReportAt(id: string): string | null {
+  return (
+    getDb()
+      .select({ at: activityLog.createdAt })
+      .from(activityLog)
+      .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), like(activityLog.detail, '%"kind":"report"%')))
+      .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+      .get()?.at ?? null
+  );
+}
+
 /** タスクごとの最新の差し戻しのコメント(本文と時刻) */
 export function latestRejectionByTask(): Map<string, { text: string; at: string }> {
   const rows = getDb()
@@ -2158,17 +2222,27 @@ export function latestRejectionByTask(): Map<string, { text: string; at: string 
  * タスクごとに、AIの最後の発言より後に人間が書いたコメント(古い順)。
  * 連投された指示・重ねた質問の回答を、最新1件だけでなくすべてAIへ届けるために使う
  */
-export function humanThreadByTask(): Map<string, { text: string; at: string; kind?: string }[]> {
+export function humanThreadByTask(): {
+  threads: Map<string, { text: string; at: string; kind?: string }[]>;
+  omitted: Map<string, number>;
+} {
+  // AIの発言だけでなく、AIの着手・状態の移動(質問・作業中にする)も区切りにする
+  // (作業中にして受け取った古い回答が、次の回答と一緒に並んでいた)
   const comments = getDb()
     .select()
     .from(activityLog)
-    .where(eq(activityLog.action, "comment"))
+    .where(inArray(activityLog.action, ["comment", "claim", "status_change"]))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
   const threads = new Map<string, { text: string; at: string; kind?: string }[]>();
+  const omitted = new Map<string, number>();
   const closed = new Set<string>();
   for (const c of comments) {
     if (closed.has(c.taskId)) continue;
+    if (c.action !== "comment") {
+      if (c.actor.startsWith("ai:")) closed.add(c.taskId);
+      continue;
+    }
     let detail: { text?: string; kind?: string } = {};
     try {
       detail = JSON.parse(c.detail ?? "{}");
@@ -2181,10 +2255,12 @@ export function humanThreadByTask(): Map<string, { text: string; at: string; kin
       continue;
     }
     const list = threads.get(c.taskId) ?? [];
+    // 新しい20件まで。超えた分は件数だけ返す(古い指示が黙って落ちていた)
     if (list.length < 20) list.unshift({ text: String(detail.text ?? ""), at: c.createdAt, kind: detail.kind });
+    else omitted.set(c.taskId, (omitted.get(c.taskId) ?? 0) + 1);
     threads.set(c.taskId, list);
   }
-  return threads;
+  return { threads, omitted };
 }
 
 /**
@@ -2306,7 +2382,13 @@ export function listAnswered(): {
  * 人間の最新コメントにAIがまだ応答していない未完了タスク。
  * 「人間→AIへの確認」の往復をアプリ側の判定で閉じる(AI側の自前判定を不要にする)
  */
-export function listNeedsResponse(): { task: Task; comment: string; commentAt: string; comments?: string[] }[] {
+export function listNeedsResponse(): {
+  task: Task;
+  comment: string;
+  commentAt: string;
+  comments?: string[];
+  omittedComments?: number;
+}[] {
   const db = getDb();
   const latestByTask = latestCommentByTask();
   // 差し戻しは rejected、質問の回答・取り下げは質問ループが専用経路なので二重掲載しない。
@@ -2338,12 +2420,19 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
     )
     .all();
   const infoMap = new Map(humanLatest);
-  const threads = humanThreadByTask();
+  const { threads, omitted } = humanThreadByTask();
   return rows.map((row) => {
     const info = infoMap.get(row.id)!;
     // 連投された指示はすべて渡す(最新1件だけだと、前の指示が検収で初めて見つかった)
     const all = (threads.get(row.id) ?? []).filter((c) => !c.kind).map((c) => c.text);
-    return { task: toApi(row), comment: info.text, commentAt: info.at, ...(all.length > 1 ? { comments: all } : {}) };
+    const more = omitted.get(row.id);
+    return {
+      task: toApi(row),
+      comment: info.text,
+      commentAt: info.at,
+      ...(all.length > 1 ? { comments: all } : {}),
+      ...(more ? { omittedComments: more } : {}),
+    };
   });
 }
 

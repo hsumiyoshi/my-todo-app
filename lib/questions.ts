@@ -8,13 +8,10 @@ import type { Actor } from "./auth";
 /** 「不要なので片付けてよいか」の質問で、人間が選ぶと台帳が Archive する選択肢 */
 export const ARCHIVE_OPTION = "Archive する";
 
-function parseOptions(raw: string | null): string[] {
-  try {
-    const parsed = JSON.parse(raw ?? "[]");
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
-  }
+const normalize = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+/** 人間の回答が「Archive する」か(空白・大文字小文字は問わない) */
+export function isArchiveAnswer(answer: string): boolean {
+  return normalize(answer) === normalize(ARCHIVE_OPTION);
 }
 
 export interface ApiQuestion extends Omit<QuestionRow, "options"> {
@@ -222,8 +219,9 @@ function answerInTransaction(
 ): { question: ApiQuestion; task: Task | null } {
   const db = getDb();
   const questionId = row.id;
+  const answeredAt = new Date().toISOString();
   db.update(questions)
-    .set({ answer: answer.trim(), answeredBy: actor, answeredAt: new Date().toISOString() })
+    .set({ answer: answer.trim(), answeredBy: actor, answeredAt })
     .where(eq(questions.id, questionId))
     .run();
 
@@ -254,7 +252,9 @@ function answerInTransaction(
       current.assigneeType !== "ai" &&
       ((row.prevStatus === "doing" && askerWasDoing) || (task.status === "todo" && row.prevClaimedBy === row.askedBy))
     ) {
-      db.update(tasks).set({ claimedBy: row.askedBy, claimedAt: new Date().toISOString() }).where(eq(tasks.id, row.taskId)).run();
+      // 占有の時刻は回答の時刻にする。回答より後にすると「回答の後に質問者が claim した=受け取り済み」に見え、
+      // 回答が届かないまま24時間止まった
+      db.update(tasks).set({ claimedBy: row.askedBy, claimedAt: answeredAt }).where(eq(tasks.id, row.taskId)).run();
       const restored = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
       task = restored ? toApi(restored) : task;
     }
@@ -263,7 +263,9 @@ function answerInTransaction(
   }
   // 「Archive してよいか」への「Archive する」は、人間の片付けとして台帳が行う
   // (AIは Archive できないので、答えても誰も片付けず、共有プールに出続けていた)
-  if (actor === "human" && !remaining && answer.trim() === ARCHIVE_OPTION && parseOptions(row.options).includes(ARCHIVE_OPTION)) {
+  // 空白と大文字小文字は無視して比べる(「Archiveする」と打っても片付かなかった)。選択肢に無い質問への
+  // 自由記述でも、人間がこの語で答えたなら片付ける。残りの質問は Archive で取り下がる(重ねた質問で行き止まりになった)
+  if (actor === "human" && isArchiveAnswer(answer)) {
     task = updateTask(row.taskId, { status: "archived" }, actor) ?? task;
   }
 

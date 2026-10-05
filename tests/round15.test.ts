@@ -64,10 +64,10 @@ test("「Archive する」を選んで答えると、人間の片付けとして
   const k = createTask({ title: "続ける", status: "todo", assigneeType: "ai" }, "human");
   answerQuestion(askQuestion(k.id, "片付けてよい?", ["Archive する", "続ける"], AI1).id, "続ける", "human");
   assert.equal(getTask(k.id)?.status, "todo");
-  // 選択肢に無い自由回答の「Archive する」では片付けない
+  // 16回目から: 選択肢に無い質問への自由記述でも、空白を省いた「Archiveする」でも片付ける
   const f = createTask({ title: "自由回答", status: "todo", assigneeType: "ai" }, "human");
-  answerQuestion(askQuestion(f.id, "どうする?", undefined, AI1).id, "Archive する", "human");
-  assert.equal(getTask(f.id)?.status, "todo");
+  answerQuestion(askQuestion(f.id, "どうする?", undefined, AI1).id, "Archiveする", "human");
+  assert.equal(getTask(f.id)?.status, "archived");
 });
 
 test("着手の後に人間が受け入れ条件を書き換えたら、作業中の項目と完了の結果で知らせる", () => {

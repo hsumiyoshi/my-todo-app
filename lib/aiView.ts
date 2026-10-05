@@ -15,6 +15,7 @@ import {
   latestCommentByTask,
   humanThreadByTask,
   humanChangesSince,
+  latestReportAt,
   silentHumanTurn,
   latestRejectionByTask,
   startedAt,
@@ -129,13 +130,15 @@ export function sessionView(me: Actor): SessionView {
   // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)
   const latest = latestCommentByTask();
   // AIの最後の発言より後の人間の発言。連投・重ねた質問の回答を最新1件に絞らずに添える
-  const threads = humanThreadByTask();
+  const { threads, omitted } = humanThreadByTask();
   const rejectedById = latestRejectionByTask();
   const humanNote = (t: Task, after?: string | null, withRejection = false): Record<string, unknown> => {
     const thread = (threads.get(t.id) ?? []).filter((c) => !after || c.at >= after);
     const many = (kind: string | undefined) => thread.filter((c) => c.kind === kind).map((c) => c.text);
     const extra: Record<string, unknown> = {
       ...(many(undefined).length > 1 ? { humanComments: many(undefined) } : {}),
+      // 20件を超えて省いた古い発言の件数(全文は get_briefing)
+      ...(omitted.get(t.id) ? { omittedComments: omitted.get(t.id) } : {}),
       ...(many("answer").length > 1 ? { answers: many("answer") } : {}),
     };
     // 作業中の日課へ引き継いだ差し戻しは rejected 欄に出ない(1欄の規則)ので、作業中の項目に添える。
@@ -144,7 +147,11 @@ export function sessionView(me: Actor): SessionView {
     const c = latest.get(t.id);
     if (!c || c.actor !== "human" || (after && c.at < after)) return { ...rejection, ...extra };
     if (c.kind === "answer") return { answer: c.text, answeredAt: c.at, ...rejection, ...extra };
-    if (c.kind === "reject" || c.kind === "withdraw") return { ...rejection, ...extra };
+    if (c.kind === "reject" || c.kind === "withdraw") {
+      // 差し戻し・取り下げの直前に書いた指示が1件だけなら、それも添える
+      const untyped = many(undefined);
+      return { ...rejection, ...extra, ...(untyped.length === 1 ? { humanComment: untyped[0] } : {}) };
+    }
     return { humanComment: c.text, humanCommentAt: c.at, ...rejection, ...extra };
   };
   const rejectionSince = (t: Task): Record<string, unknown> => {
@@ -159,14 +166,19 @@ export function sessionView(me: Actor): SessionView {
     .filter(take)
     .map((t) => {
       // 着手の後に人間が書き換えた欄(受け入れ条件・説明など)。get_briefing で読み直す
-      const changed = humanChangesSince(t.id, startedAt(t.id));
-      return item(t, { claimedAt: t.claimedAt, ...humanNote(t, null, true), ...(changed.length ? { changedFields: changed } : {}) });
+      const start = startedAt(t.id);
+      const changed = humanChangesSince(t.id, start);
+      // 添える発言も着手より後に限る(着手前の古い自分用メモまで「作業中に届いた指示」に出ていた)
+      return item(t, { claimedAt: t.claimedAt, ...humanNote(t, start, true), ...(changed.length ? { changedFields: changed } : {}) });
     });
 
   // 人間担当の差し戻しは、完了したセッションにだけ届ける
   const rejected = listRejectedOpen()
     .filter((r) => actionable(r.task) && (r.task.assigneeType === "ai" || r.completedBy === me) && take(r.task))
-    .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, r.rejectedAt) }));
+    // 差し戻しの直前(完了報告の後)に書いた指摘も添える(理由に「コメント参照」と書かれると、指摘が届かなかった)
+    .map((r) =>
+      item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt) })
+    );
 
   // 人間担当のタスクへの回答は、質問したセッションにだけ届ける
   // 名指しが別のセッションでも、質問した自分には回答を届ける
@@ -201,6 +213,7 @@ export function sessionView(me: Actor): SessionView {
         comment: n.comment,
         commentAt: n.commentAt,
         ...(n.comments ? { comments: n.comments } : {}),
+        ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
         canStart: ["todo", "doing"].includes(n.task.status),
         ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
       })
