@@ -201,9 +201,10 @@ test("取り決め: AIは未回答の質問を残したまま完了できず、T
 
 test("取り決め: 日課の自動承認・差し戻しの引き継ぎ・引き継いだ判断は取り消せない", () => {
   const t = createTask(
-    { title: "日課", status: "doing", assigneeType: "ai", recur: "day", acceptance: "ログを確認", scheduledDate: todayStr() },
-    AI
+    { title: "日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "ログを確認", scheduledDate: todayStr() },
+    "human"
   );
+  updateTask(t.id, { status: "doing" }, AI);
   const done = updateTask(t.id, { status: "done" }, AI)!;
   assert.equal(done.reviewedBy, "policy:auto");
   reviewTask(t.id, "reject", "ログ未確認", "human");
