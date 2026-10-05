@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
@@ -257,13 +258,8 @@ export default function TaskDetail({
   // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
   // 未回答の質問(コメント欄の回答先の見通しに使う)。台帳と同じ順で決める: 片付けの語 → 選択肢が1つの質問と一致 → 最も古い質問
   const [openQs, setOpenQs] = useState<OpenQuestion[]>([]);
-  const commentTarget = (() => {
-    if (openQs.length < 2) return null;
-    const head = comment.trim().split("\n")[0]?.trim() ?? "";
-    const archive = /archive|アーカイブ/i.test(head) ? openQs.find((q) => q.options.includes("Archive する")) : undefined;
-    const byOption = openQs.filter((q) => q.options.some((o) => o.trim() === head));
-    return archive ?? (byOption.length === 1 ? byOption[0] : openQs[0]);
-  })();
+  // 台帳と同じ関数で決める(画面だけ別の判定にすると、予告と実際の回答先が食い違った)。空欄の時は出さない
+  const commentTarget = openQs.length >= 2 && comment.trim() ? pickAnswerTarget(openQs, comment) ?? null : null;
   // 一緒に取り下げた質問の数も持つ(ページでは件数が出ず、モーダルと違っていた)
   const [archivedHere, setArchivedHere] = useState<{ others: number } | null>(null);
   // 「Archive する」と答えて片付いた時。モーダル・行展開は閉じて知らせる。

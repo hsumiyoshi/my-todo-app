@@ -13,6 +13,7 @@ import {
   type TaskStatus,
 } from "./schema";
 import type { Actor } from "./auth";
+import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer } from "./answerTarget";
 import { dispatchAiTask } from "./dispatch";
 import { CLAIM_TTL_MS, claimActive, planTransition } from "./transitions";
 
@@ -204,7 +205,8 @@ export function releaseStaleAssignments(): Task[] {
     const after = toApi(db.select().from(tasks).where(eq(tasks.id, t.id)).get()!);
     released.push(after);
     // 作業中 → Todo は updateTask が通知する。Todo のままの物だけここで通知する
-    if (t.status === "todo") void dispatchAiTask(after, SYSTEM_ACTOR);
+    // 片付けを望んだらしい回答の委任は起こさない(ふだんの更新と同じ判定にする)
+    if (t.status === "todo" && !archiveRequestPending(t.id)) void dispatchAiTask(after, SYSTEM_ACTOR);
   }
   return released;
 }
@@ -1180,7 +1182,7 @@ export function updateTask(
   rawPatch: Partial<TaskInput>,
   actor: Actor,
   // reason: 回答・差し戻しによる自動の移動の印。人間が置き場を決めた記録(humanOwns)と区別する
-  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" } = {}
+  opts: { allowWaiting?: boolean; reason?: "answer" | "reject"; noAutoApprove?: boolean } = {}
 ): Task | null {
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -1442,7 +1444,8 @@ export function updateTask(
       // AIに委任した日課だけ。人間担当の日課をAIが手伝って完了した物は、人間が確かめる
       updated.assigneeType === "ai" &&
       // 人間が出した日課だけ。AIが自分で起票した日課は、人間が一度は中身を見る
-      originCreator(updated) === "human"
+      originCreator(updated) === "human" &&
+      !opts.noAutoApprove
     ) {
       db.update(tasks)
         .set({ reviewedAt: nowIso(), reviewedBy: AUTO_REVIEWER })
@@ -2284,25 +2287,9 @@ export function latestCommentByTask(): Map<string, { actor: string; text: string
 }
 
 /** 「不要なので片付けてよいか」の質問で、人間が選ぶと台帳が Archive する選択肢 */
-export const ARCHIVE_OPTION = "Archive する";
+export { ARCHIVE_OPTION, isArchiveAnswer };
 /** 片付けで一緒に取り下げた質問の回答欄 */
 export const ARCHIVE_WITHDRAWN = "(取り下げ: Archive したため)";
-
-const normalizeAnswer = (s: string) =>
-  s
-    .replace(/\s+/g, "")
-    .toLowerCase()
-    // 末尾の句読点(iPhone の自動句読点など)は落とす
-    .replace(/[。.!！]+$/u, "")
-    .replace(/^アーカイブ/u, "archive");
-/**
- * 人間の回答が「Archive する」か。空白・大文字小文字・末尾の句読点・「アーカイブする」は同じに扱う。
- * 先頭の行で決める(コメント欄で「Archive する」の後に理由を添えると片付かなかった)
- */
-export function isArchiveAnswer(answer: string): boolean {
-  const head = normalizeAnswer(answer.trim().split("\n")[0] ?? "");
-  return head === normalizeAnswer(ARCHIVE_OPTION) || head === "archive";
-}
 
 function parseOptions(options: string | null | undefined): string[] {
   try {
@@ -2319,9 +2306,7 @@ function parseOptions(options: string | null | undefined): string[] {
  * 選択肢の無い質問は、人間がこの語で答えたなら片付ける
  */
 export function archivesTask(options: string | null | undefined, answer: string): boolean {
-  if (!isArchiveAnswer(answer)) return false;
-  const opts = parseOptions(options);
-  return opts.length === 0 || opts.some((o) => o.trim() === ARCHIVE_OPTION);
+  return archivesWithOptions(parseOptions(options), answer);
 }
 
 /**
@@ -2353,6 +2338,20 @@ export function archiveRequestPending(id: string): boolean {
     .all();
   const latest = rows[0];
   if (!latest?.answeredAt || latest.answeredBy !== "human") return false;
+  // 回答の後に人間がコメントで書き足していれば、そちらが新しい意思(「やっぱり続けて」で印が消えなかった)
+  const laterNote = getDb()
+    .select({ detail: activityLog.detail })
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), eq(activityLog.actor, "human"), gt(activityLog.createdAt, latest.answeredAt)))
+    .all()
+    .some((c) => {
+      try {
+        return !JSON.parse(c.detail ?? "{}").kind;
+      } catch {
+        return false;
+      }
+    });
+  if (laterNote) return false;
   return episodeArchiveRequest(id);
 }
 
@@ -2385,8 +2384,12 @@ export function ambiguousArchiveOption(option: string): boolean {
   if (option.trim() === ARCHIVE_OPTION) return false;
   const head = normalizeAnswer(option.trim());
   const archive = normalizeAnswer(ARCHIVE_OPTION);
-  // 片付けの語で始まり、対象(「〜を」)が無い物も紛らわしい(「アーカイブしておく」が受付をすり抜けた)
-  return head === archive || head === "archive" || head.startsWith(archive) || (head.startsWith("archive") && !head.includes("を"));
+  if (head === archive || head.startsWith(archive)) return true;
+  // 片付けの語と動詞だけの物も紛らわしい(「アーカイブしておく」「Archive へ」)。
+  // 「アーカイブ形式(zip)で保存」「Archive しない」のような作業の中身・否定は通す(断りすぎていた)
+  if (!head.startsWith("archive")) return false;
+  const rest = head.slice("archive".length).replace(/[(（].*$/u, "");
+  return /^(する|して|しておく|します|しよう|へ|に|へ移す|に移す|へ入れる|に入れる|にする|済み|済|)$/u.test(rest);
 }
 
 /** そのタスクの最新の完了報告の時刻 */
@@ -2604,7 +2607,7 @@ export function listAnswered(): {
         askedBy: askedBy.get(row.id) ?? null,
         ...(info.followUp ? { followUp: info.followUp } : {}),
         // 「Archive する」を出した質問に、片付けにならない言い回しで答えた(片付けを望んだ可能性がある)
-        ...(episodeArchiveRequest(row.id) ? { archiveRequested: true as const } : {}),
+        ...(archiveRequestPending(row.id) ? { archiveRequested: true as const } : {}),
       };
     });
 }
@@ -2818,6 +2821,29 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
  * 指定の時刻より後に人間が書いた指示(種類なし)のうち、その後にAIが返していない物(古い順)。
  * 差し戻しの欄に添える(作業中に書かれて返事の無い指示が、差し戻しの時に届かなかった)
  */
+/**
+ * 前のセッション(落ちた・手を引いた・戻された)への指示で、まだどのAIも返していない物。
+ * 引き継いだセッションの作業中の欄に添える(着手より前の指示は見えず、読まないまま完了した)
+ */
+export function priorSessionInstructions(id: string, me: string, start: string | null): string[] {
+  if (!start) return [];
+  const prior = getDb()
+    .select({ at: activityLog.createdAt })
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.taskId, id),
+        like(activityLog.actor, "ai:%"),
+        sql`${activityLog.actor} != ${me}`,
+        inArray(activityLog.action, ["comment", "status_change", "claim"]),
+        lt(activityLog.createdAt, start)
+      )
+    )
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .get()?.at;
+  return prior ? unrepliedInstructions(id, prior, start) : [];
+}
+
 export function unrepliedInstructions(id: string, since: string | null, until?: string | null): string[] {
   if (!since) return [];
   const rows = getDb()
@@ -2926,24 +2952,30 @@ export function completeTask(
   }
   // 着手の時刻は記録(claim・作業中への移動)から取る。claimedAt は自分の更新のたびに延びるので基準にならない
   const since = startedAt(id) ?? existing.claimedAt ?? existing.updatedAt;
-  // 完了と報告は1つのトランザクションで書く(どちらかが失敗したら両方とも書かない)
-  const task = db.transaction(() => {
-    const done = updateTask(
-      id,
-      { ...(extra.fields ?? {}), status: "done", ...(extra.actualMin !== undefined ? { actualMin: extra.actualMin } : {}) },
-      actor
-    );
-    if (done) addComment(id, body, actor, "report");
-    return done;
-  });
-  if (!task) return null;
+  // 落ちた・手を引いた前のセッションへの指示も見る(引き継いだセッションの着手より前の指示が、読まれないまま完了した)。
+  // 起点は着手より前の、別のAIの最後の記録
+  const prior = db
+    .select({ at: activityLog.createdAt })
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.taskId, id),
+        like(activityLog.actor, "ai:%"),
+        sql`${activityLog.actor} != ${actor}`,
+        inArray(activityLog.action, ["comment", "status_change", "claim"]),
+        lt(activityLog.createdAt, since)
+      )
+    )
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .get()?.at;
+  const unreadSince = prior && prior < since ? prior : since;
   let unread: string | undefined;
   // 着手より後に人間が書いた指示(種類なし)のうち、このAIが後で返していない物は、読まずに完了した可能性がある。
   // 回答・定型記録は飛ばして遡る(質問の前に書かれた指示が、回答の陰に隠れていた)
   const recent = db
     .select()
     .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), gt(activityLog.createdAt, since)))
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), gt(activityLog.createdAt, unreadSince)))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(50)
     .all();
@@ -2955,16 +2987,30 @@ export function completeTask(
     } catch {
       continue;
     }
-    if (detail.kind === "report" && c.actor === actor) continue; // 今書いた報告
     // 定型記録と、自分の質問の取り下げの記録は返事に数えない(取り下げの後の完了で、質問前の指示が隠れていた)
     if (detail.kind === "note" || detail.kind === "withdraw" || c.actor === SYSTEM_ACTOR) continue;
     if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする
+    // 前のセッションが着手より前に返していれば、それより前は読んだ物とする
+    if (c.actor.startsWith("ai:") && c.createdAt < since) break;
     if (c.actor === "human" && !detail.kind) pending.unshift(String(detail.text ?? ""));
   }
   if (pending.length > 0) unread = pending.join("\n");
-  const done = getTask(id) ?? task;
-  // 着手の後に人間が受け入れ条件・説明などを書き換えていたら知らせる(古い条件のまま完了し、差し戻しで1周した)
+  // 着手の後に人間が受け入れ条件・説明などを書き換えていたら知らせる(古い条件のまま完了し、差し戻しで1往復増えた)
   const changed = humanChangesSince(id, since);
+  // 完了と報告は1つのトランザクションで書く(どちらかが失敗したら両方とも書かない)
+  const task = db.transaction(() => {
+    const done = updateTask(
+      id,
+      { ...(extra.fields ?? {}), status: "done", ...(extra.actualMin !== undefined ? { actualMin: extra.actualMin } : {}) },
+      actor,
+      // 読み落とし・書き換えがある完了は自動承認しない(人間の指示が黙って落ちた)。人間の検収に回す
+      pending.length > 0 || changed.length > 0 ? { noAutoApprove: true } : {}
+    );
+    if (done) addComment(id, body, actor, "report");
+    return done;
+  });
+  if (!task) return null;
+  const done = getTask(id) ?? task;
   return {
     task: done,
     autoApproved: done.reviewedBy === AUTO_REVIEWER,

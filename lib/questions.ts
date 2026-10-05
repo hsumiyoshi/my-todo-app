@@ -17,6 +17,7 @@ import {
   toApi,
 } from "./tasks";
 import { sendPushToAll } from "./push";
+import { pickAnswerTarget } from "./answerTarget";
 import type { Actor } from "./auth";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
@@ -350,13 +351,11 @@ export function answerViaCommentWithTask(
     .all();
   if (open.length === 0) return null;
   // 「Archive する」は、片付けを聞いた質問への回答にする(重ねた質問では最も古い作業の質問に入り、片付けの質問が残った)
-  // 本文が1つの質問の選択肢とだけ一致すれば、その質問への回答にする(「続ける」が形式の質問に入っていた)
-  const head = text.trim().split("\n")[0]?.trim() ?? "";
-  const byOption = open.filter((q) => parseJsonOptions(q.options).some((o) => typeof o === "string" && o.trim() === head));
-  const target =
-    open.find((q) => archivesTask(q.options, text) && parseJsonOptions(q.options).length > 0) ??
-    (byOption.length === 1 ? byOption[0] : undefined) ??
-    open[0];
+  // 回答先は画面の予告と同じ関数で決める(片付けの回答 → 選択肢が1つの質問と一致 → 最も古い質問)
+  const target = pickAnswerTarget(
+    open.map((q) => ({ row: q, options: parseJsonOptions(q.options).filter((o): o is string => typeof o === "string") })),
+    text
+  )!.row;
   return answerQuestion(target.id, text, actor);
 }
 

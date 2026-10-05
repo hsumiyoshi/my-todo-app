@@ -39,7 +39,7 @@ const MUTANTS = [
   ["lib/tasks.ts", 'if (asked?.prevWaitingFor) assign("waitingFor", asked.prevWaitingFor);', "", "他者待ちへ戻す時に待ち相手を戻さない"],
   ["lib/tasks.ts", 'if ((status === "done" || status === "archived") && actor.startsWith("ai:")) {', "if (false) {", "AIの完了・Archive の起票を許す"],
   ["lib/tasks.ts", "    logActivity(row.id, actor, \"claim\", { auto: true });\n", "", "起票時の占有を履歴に残さない"],
-  ["lib/tasks.ts", '    if (t.status === "todo") void dispatchAiTask(after, SYSTEM_ACTOR);\n', "", "戻した Todo を通知しない(テスト対象外の外部通知)"],
+  ["lib/tasks.ts","    if (t.status === \"todo\" && !archiveRequestPending(t.id)) void dispatchAiTask(after, SYSTEM_ACTOR);\n","","戻した Todo を通知しない(テスト対象外の外部通知)"],
   ["lib/tasks.ts", "if (row.claimedBy) {\n      db.update(tasks)", "if (false) {\n      db.update(tasks)", "Todo のままの占有を外さない"],
   ["lib/db.ts", '      ["🔙 差し戻し:%", "reject"],\n', "", "移行で差し戻しの種類を付けない"],
   ["lib/db.ts", '      "📝 週次レビューで%",\n', "", "移行で週次の記録を定型扱いしない"],
@@ -185,7 +185,7 @@ const MUTANTS = [
   ["lib/tasks.ts", "  if (from !== undefined && existing.status !== from) return toApi(existing);\n", "", "別の端末で戻された後の取り消しで、さらに戻す"],
   ["lib/tasks.ts", 'if (!["done", "archived"].includes(existing.status)) {\n    throw new ValidationError("取り消せる完了がありません");', 'if (false) {\n    throw new ValidationError("取り消せる完了がありません");', "完了でない物も取り消せる"],
   ["lib/tasks.ts", 'if (existing.status === "done" || existing.status === "archived") {\n    throw new ValidationError("既に完了済み', 'if (false) {\n    throw new ValidationError("既に完了済み', "完了済みに二度目の完了報告を出せる"],
-  ["lib/tasks.ts","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\"), gt(activityLog.createdAt, since)))","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\")))","着手前のコメントも読み落としとして知らせる"],
+  ["lib/tasks.ts","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\"), gt(activityLog.createdAt, unreadSince)))","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\")))","着手前のコメントも読み落としとして知らせる"],
   ["lib/tasks.ts","  })) {\n    return true;\n  }\n  if (!key) return addComment(id, text, actor, \"note\");","  }) && false) {\n    return true;\n  }\n  if (!key) return addComment(id, text, actor, \"note\");","定型記録の重複を止めない"],
   ["lib/tasks.ts", "const since = new Date(Date.now() - 60_000).toISOString();", "const since = new Date(0).toISOString();", "定型記録の重複を期限なしで止める"],
   ["lib/tasks.ts","  if (!/^[A-Za-z0-9-]{8,64}$/.test(clientId)) return null;\n","","端末の識別子の形を確かめない(% で何でも当たる)"],
@@ -241,7 +241,7 @@ const MUTANTS = [
   ["lib/aiView.ts","const inProgress = listTasks({ statuses: [\"doing\"] })","const inProgress = listTasks({ statuses: [\"doing\", \"todo\"] })","claim しただけの Todo を作業中(inProgress)に出す"],
   ["lib/aiView.ts","        (urgent(a) && urgent(b) ? a.dueDate!.localeCompare(b.dueDate!) : 0) ||\n","","締切の近い物どうしを締切順に並べない"],
   // 10回目: 自分で足した判定
-  ["lib/tasks.ts","      originCreator(updated) === \"human\"\n    ) {","      true\n    ) {","AIが起票した日課も自動承認する"],
+  ["lib/tasks.ts","      originCreator(updated) === \"human\" &&\n      !opts.noAutoApprove\n    ) {","      true &&\n      !opts.noAutoApprove\n    ) {","AIが起票した日課も自動承認する"],
   ["lib/tasks.ts","if (patch.recur !== undefined && (patch.recur || \"\") !== (existing.recur ?? \"\") && humanOwns(existing, \"recur\")) {","if (false) {","AIが繰り返しを付けて自動承認に乗せられる"],
   ["lib/tasks.ts","        eq(activityLog.action, \"update\"),\n        like(activityLog.detail, `%\"${field}\":%`)","        eq(activityLog.action, \"never\"),\n        like(activityLog.detail, `%\"${field}\":%`)","人間が直した欄をAIが戻せる(起票者だけで判定する)"],
   ["lib/tasks.ts","  return cur?.createdBy ?? row.createdBy;","  return row.createdBy;","次回分の起票者を元の回まで辿らない"],
@@ -276,7 +276,7 @@ const MUTANTS = [
   ["lib/reminderJob.ts",".where(and(eq(activityLog.action, \"release\"), gte(activityLog.createdAt, since)))",".where(and(inArray(activityLog.action, [\"release\", \"update\"]), gte(activityLog.createdAt, since)))","更新の記録も共有プールへ戻したと数える"],
   ["lib/questions.ts", "              prevStatus: first?.prevStatus ?? null,\n              prevWaitingFor: first?.prevWaitingFor ?? null,", "              prevStatus: null,\n              prevWaitingFor: null,", "2つ目の質問が最初の質問の置き場を引き継がない"],
   ["lib/questions.ts","row.prevStatus && [\"waiting_ext\", \"backlog\", \"inbox\", \"doing\"].includes(row.prevStatus)","row.prevStatus && [\"waiting_ext\", \"backlog\", \"doing\"].includes(row.prevStatus)","Inbox からの質問は回答後に Todo へ出す"],
-  ["lib/questions.ts","    open[0];\n  return answerQuestion","    open[open.length - 1];\n  return answerQuestion","コメントを最も新しい質問への回答にする"],
+  ["lib/answerTarget.ts","  return archive ?? (byOption.length === 1 ? byOption[0] : open[0]);","  return archive ?? (byOption.length === 1 ? byOption[0] : open[open.length - 1]);","コメントを最も新しい質問への回答にする"],
   ["lib/questions.ts","  if (row.answeredAt) throw new ValidationError(\"この質問は別の場所で回答済みです\");\n","","二重回答を許す"],
   ["lib/tasks.ts","      .where(and(eq(questions.taskId, id), eq(questions.prevStatus, \"waiting_ext\"), isNull(questions.answeredAt)))","      .where(and(eq(questions.taskId, id), eq(questions.prevStatus, \"waiting_ext\")))","前のサイクルの質問の待ち相手を戻す"],
   ["lib/tasks.ts","    return d.result === \"reject\" && !!d.carriedTo;","    return d.result === \"reject\" && !!d.carriedFrom;","引き継いだ側でなく引き継がれた側の記録を見る(元の完了を取り消せる)"],
@@ -451,7 +451,7 @@ const MUTANTS = [
   ["lib/tasks.ts","(([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?|24:00(:00)?)$/;","([01]\\d|2[0-4]):[0-5]\\d(:[0-5]\\d)?$/;","24:30 のような時刻を通す"],
   ["lib/questions.ts","      task = restored ? toApi(restored) : task;","      task = { ...task!, claimedBy: row.askedBy };","回答の応答で戻した占有の時刻を返さない"],
   // --- 15回目: QA の壊し方(14回目の判定)と、15回目の直し
-  ["lib/tasks.ts","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\"), gt(activityLog.createdAt, since)))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .limit(50)","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\"), gt(activityLog.createdAt, since)))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .limit(5)","読み落としの探索を直近5件に絞る(6件以上の会話で古い指示を落とす)"],
+  ["lib/tasks.ts","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\"), gt(activityLog.createdAt, unreadSince)))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .limit(50)","const recent = db\n    .select()\n    .from(activityLog)\n    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, \"comment\"), gt(activityLog.createdAt, unreadSince)))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .limit(5)","読み落としの探索を直近5件に絞る(6件以上の会話で古い指示を落とす)"],
   ["lib/tasks.ts","    if (c.actor === \"human\" && !detail.kind) pending.unshift(String(detail.text ?? \"\"));","    if (c.actor === \"human\" && !detail.kind) pending.push(String(detail.text ?? \"\"));","読み落としの指示を新しい順に並べる(古い順でなくなる)"],
   ["lib/tasks.ts","  if (pending.length > 0) unread = pending.join(\"\\n\");","  if (pending.length > 0) unread = pending[0];","読み落としを最初の1件だけ返す(2件目以降を落とす)"],
   ["lib/tasks.ts","    if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする","    if (c.actor.startsWith(\"ai:\")) break; // このAIが返した。それより前の指示は読んだ物とする","他のAIのコメントを自分の返事に数える(占有が切れた後の他AIの補足で指示が隠れる)"],
@@ -488,8 +488,8 @@ const MUTANTS = [
   ["lib/tasks.ts","    const open = all.find((t) => ![\"done\", \"archived\"].includes(t.status));","    const open = all[0] && ![\"done\", \"archived\"].includes(all[0].status) ? all[0] : undefined;","差し戻しの引き継ぎ先の探索で、作り直した開いている次回分を見ない"],
   // --- 16回目: QA の壊し方(15回目の判定)と、16回目の直し
   // 16回目に除いた: 「質問が残っていても「Archive する」で片付ける(他の質問を宙に浮かせる)」は16回目から仕様どおりの振る舞い(人間が「Archive する」と書けば片付ける)
-  ["lib/tasks.ts","  return head === normalizeAnswer(ARCHIVE_OPTION) || head === \"archive\";","  return head.startsWith(normalizeAnswer(ARCHIVE_OPTION)) || head === \"archive\";","「Archive するのはまだ早い」のような自由回答でも片付ける"],
-  ["lib/tasks.ts","  return head === normalizeAnswer(ARCHIVE_OPTION) || head === \"archive\";","  return head.includes(\"archive\");","選択肢に「Archive しない」しか無くても、自由回答の「Archive する」で片付ける"],
+  ["lib/answerTarget.ts","  return head === normalizeAnswer(ARCHIVE_OPTION) || head === \"archive\";","  return head.startsWith(normalizeAnswer(ARCHIVE_OPTION)) || head === \"archive\";","「Archive するのはまだ早い」のような自由回答でも片付ける"],
+  ["lib/answerTarget.ts","  return head === normalizeAnswer(ARCHIVE_OPTION) || head === \"archive\";","  return head.includes(\"archive\");","選択肢に「Archive しない」しか無くても、自由回答の「Archive する」で片付ける"],
   ["lib/aiView.ts","      ...(many(undefined).length > 1 ? { humanComments: many(undefined) } : {}),","      ...(many(undefined).length > 0 ? { humanComments: many(undefined) } : {}),","指示が1件でも humanComments を付ける(連投の印の意味が消える)"],
   ["lib/aiView.ts","      ...(many(\"answer\").length > 1 ? { answers: many(\"answer\") } : {}),","      ...(many(\"answer\").length > 0 ? { answers: many(\"answer\") } : {}),","回答が1件でも answers を付ける"],
   ["lib/aiView.ts","        ...(answers.length > 1 ? { answers } : {}),","        ...(answers.length > 0 ? { answers } : {}),","回答の欄で、回答が1件でも answers を付ける"],
@@ -512,7 +512,7 @@ const MUTANTS = [
   ["lib/questions.ts","claimedAt: answeredAt }","claimedAt: new Date(Date.now() + 1000).toISOString() }","回答で戻した占有の時刻を回答より後にする(受け取り済みに見え、回答が届かない)"],
   ["lib/aiView.ts","humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt)","humanNote(r.task, r.rejectedAt)","差し戻しの直前に書いた指摘を差し戻しの欄に添えない"],
   ["lib/tasks.ts","      return !humanMoved;","      return true;","人間担当の差し戻しを人間が引き取っても、完了したAIのやり直しに出す"],
-  ["lib/tasks.ts","  return head === normalizeAnswer(ARCHIVE_OPTION) || head === \"archive\";","  return answer.trim() === ARCHIVE_OPTION;","空白・理由を添えた「Archive する」で片付けない"],
+  ["lib/answerTarget.ts","  return head === normalizeAnswer(ARCHIVE_OPTION) || head === \"archive\";","  return answer.trim() === ARCHIVE_OPTION;","空白・理由を添えた「Archive する」で片付けない"],
   ["lib/tasks.ts","  if (cameLate(row, released)) return released;\n","","遅れて来て完了した名指しも「来なかった」と数える"],
   ["lib/tasks.ts","      if (c.actor.startsWith(\"ai:\")) closed.add(c.taskId);","      void c;","AIの着手・質問を発言の区切りにしない(受け取り済みの古い回答が並ぶ)"],
   ["lib/tasks.ts","    else omitted.set(c.taskId, (omitted.get(c.taskId) ?? 0) + 1);","","20件を超えて省いた件数を添えない"],
@@ -523,7 +523,7 @@ const MUTANTS = [
   // 17回目に除いた: 「最初の報告を基準にする」「system の種類なしコメント」は結果が変わらない(等価)。
   // 「claim を区切りにしない」は17回目の直し(claim で連投が切れていた)そのものなので除いた
   // 17回目にコメントでの回答を1か所にまとめた。「最も新しい質問に付ける」壊し方は同じ所を壊す3つを1つにした
-  ["lib/tasks.ts","const head = normalizeAnswer(answer.trim().split(\"\\n\")[0] ?? \"\");","const head = normalizeAnswer(answer.split(\"\\n\")[0].trim());","先頭が空行の「Archive する」で片付けない"],
+  ["lib/answerTarget.ts","const head = normalizeAnswer(answer.trim().split(\"\\n\")[0] ?? \"\");","const head = normalizeAnswer(answer.split(\"\\n\")[0].trim());","先頭が空行の「Archive する」で片付けない"],
   ["lib/questions.ts","claimedAt: answeredAt }","claimedAt: row.createdAt }","回答で戻した占有の時刻を質問の時刻にする(1日後の回答では占有が既に切れている)"],
   ["lib/questions.ts","    row.askedBy.startsWith(\"ai:\") &&\n    !humanTookOver(row.taskId, row.askedBy) &&\n    (row.prevClaimedBy === row.askedBy || lastDoingBy(row.taskId) === row.askedBy);","    row.askedBy.startsWith(\"ai:\");","人間が始めた作業中に占有せず質問したAIにも、回答後に占有を付ける"],
   ["lib/questions.ts","    task = updateTask(row.taskId, { status: \"archived\" }, actor) ?? task;","    updateTask(row.taskId, { status: \"archived\" }, actor);","Archive した結果を回答の応答に返さない(画面が片付いたと知らせられない)"],
@@ -550,8 +550,8 @@ const MUTANTS = [
   ["lib/tasks.ts","    .where(and(eq(tasks.recurFrom, row.id), sql`${tasks.status} != 'archived'`))\n    .get();\n  if (already) return;","    .where(eq(tasks.recurFrom, row.id))\n    .get();\n  if (already) return;","Archive した次回分があると次回分を作り直さない"],
   ["lib/aiView.ts","(a.askedBy === me && notDeferred(a.task) && !heldByOther(a.task, me))","a.askedBy === me","名指しが別でも、先送り中・他人の占有中の回答を質問者に出す"],
   ["lib/tasks.ts","    if (lastMove?.actor === \"human\" && d.from === \"done\" && !d.reason) {","    if (lastMove?.actor === \"human\" && d.from === \"done\" && !d.reason && d.to === \"todo\") {","完了を作業中へ取り消した時に「完了を取り消した」印を付けない"],
-  ["lib/tasks.ts","    .replace(/\\s+/g, \"\")\n    .toLowerCase()\n","    .replace(/\\s+/g, \"\")\n","小文字の「archive する」で片付けない"],
-  ["lib/tasks.ts","    .replace(/\\s+/g, \"\")\n    .toLowerCase()\n","    .replace(/ /g, \"\")\n    .toLowerCase()\n","全角空白の「Archive　する」で片付けない"],
+  ["lib/answerTarget.ts","    .replace(/\\s+/g, \"\")\n    .toLowerCase()\n","    .replace(/\\s+/g, \"\")\n","小文字の「archive する」で片付けない"],
+  ["lib/answerTarget.ts","    .replace(/\\s+/g, \"\")\n    .toLowerCase()\n","    .replace(/ /g, \"\")\n    .toLowerCase()\n","全角空白の「Archive　する」で片付けない"],
   ["lib/tasks.ts","            eq(activityLog.actor, \"human\"),\n            gt(activityLog.createdAt, info.at),","            gt(activityLog.createdAt, info.at),","差し戻しの後のAI自身の移動も「人間が引き取った」と数える"],
   ["lib/tasks.ts","    .where(and(eq(activityLog.taskId, row.id), eq(activityLog.actor, actor), eq(activityLog.action, \"status_change\")))","    .where(and(eq(activityLog.taskId, row.id), like(activityLog.actor, \"ai:%\"), eq(activityLog.action, \"status_change\")))","別のAIが来ても名指しのAIが「来た」と数える"],
   // --- 18回目: QA の壊し方(17回目の判定)。22個中19個が素通りし、18個をテストで塞いだ
@@ -562,8 +562,8 @@ const MUTANTS = [
   ["lib/questions.ts","{ status: first.prevStatus, waitingFor: first.prevWaitingFor ?? \"\" }","{ status: first.prevStatus }","R18-M3 片付けの前に待ち相手を戻さない"],
   ["lib/questions.ts","    withdrawnOthers = others.length;\n    if (others.length > 0) {\n","    withdrawnOthers = others.length;\n    if (false) {\n","R18-M4 残りの質問を取り下げず、判断待ちのまま片付ける"],
   ["lib/tasks.ts","export const ARCHIVE_WITHDRAWN = \"(取り下げ: Archive したため)\";","export const ARCHIVE_WITHDRAWN = \"(取り下げ: 状態を手で変更)\";","R18-M5 片付けで取り下げた質問を「手で取り下げた」と記録する"],
-  ["lib/tasks.ts","    .replace(/[。.!！]+$/u, \"\")\n","    .replace(/[。!！]+$/u, \"\")\n","R18-M6 末尾のピリオドを落とさない(「Archive する.」で片付かない)"],
-  ["lib/tasks.ts","    .replace(/^アーカイブ/u, \"archive\");","    .replace(/^アーカイブする/u, \"archiveする\");","R18-M7 「アーカイブ」だけの回答を片付けにしない"],
+  ["lib/answerTarget.ts","    .replace(/[。.!！]+$/u, \"\")\n","    .replace(/[。!！]+$/u, \"\")\n","R18-M6 末尾のピリオドを落とさない(「Archive する.」で片付かない)"],
+  ["lib/answerTarget.ts","    .replace(/^アーカイブ/u, \"archive\");","    .replace(/^アーカイブする/u, \"archiveする\");","R18-M7 「アーカイブ」だけの回答を片付けにしない"],
   ["lib/tasks.ts","    lastAnswer.set(q.taskId, { answer: q.answer ?? \"\", options: q.options, answeredAt: q.answeredAt });","    if (!lastAnswer.has(q.taskId)) lastAnswer.set(q.taskId, { answer: q.answer ?? \"\", options: q.options, answeredAt: q.answeredAt });","R18-M8 最初の回答で片付けの除外を決める(取り消し後の新しい回答も届かない)"],
   ["lib/tasks.ts","      archivedBy?.answeredBy === \"human\" &&\n      archivesTask(archivedBy.options, archivedBy.answer ?? \"\")\n","      true\n","R18-M9 手で片付けた物を戻しても「片付けの取り消し」の印を付ける"],
   ["lib/tasks.ts","    if (c.actor.startsWith(\"ai:\")) break; // AIが返した","    if (c.actor.startsWith(\"ai:\")) continue; // AIが返した","R18-M10 AIが返した後も、それより前の指示を返していない指示に数える"],
@@ -582,7 +582,7 @@ const MUTANTS = [
   // 差し戻しより前の発言が届く場面が無い。「取り下げの移動を作業の区切りにする」は、取り下げの理由が付くのが作業中へ戻す移動だけで、
   // 区切りの判定に届かない。どちらも結果が変わらない(等価)
   // 18回目: 自分で足した判定
-  ["lib/tasks.ts", "  return opts.length === 0 || opts.some((o) => o.trim() === ARCHIVE_OPTION);", "  return true;", "選択肢を見ずに「アーカイブする」で片付ける"],
+  ["lib/answerTarget.ts","  return options.length === 0 || options.some((o) => o.trim() === ARCHIVE_OPTION);","  return true;","選択肢を見ずに「アーカイブする」で片付ける"],
   ["lib/tasks.ts", "  return head.includes(\"archive\") || head.includes(\"アーカイブ\");", "  return false;", "片付けを望んだらしい回答に印を付けない"],
   ["lib/tasks.ts","  return d?.actor === \"human\" && !!c && d.at > c;","  return false;","人間が自分で着手しても手伝いのAIに知らせない"],
   ["lib/tasks.ts", "  if (unclaiming && changes.claimedBy === null) logActivity(id, actor, \"unclaim\", {});", "", "手を引いた記録を残さない"],
@@ -590,8 +590,8 @@ const MUTANTS = [
   ["lib/tasks.ts", "      const askedAgain = !!answeredAt &&", "      const askedAgain = false &&", "回答の後に重ねて質問しても受け取り済みにしない"],
   ["lib/tasks.ts","            eq(activityLog.actor, q.askedBy),\n            inArray(activityLog.action, [\"comment\", \"status_change\"]),\n            gt(activityLog.id, withdrawMove.id)","            eq(activityLog.actor, q.askedBy),\n            inArray(activityLog.action, [\"comment\", \"status_change\"]),\n            gt(activityLog.id, 0)","取り下げより前のAIの記録でも、取り下げを受け止めたと見なす"],
   // --- 19回目: QA の壊し方(18回目の判定)。19個中13個が素通りし、すべてテストで塞いだ。M7 は19回目の直しに合わせた M7b だけを入れた
-  ["lib/tasks.ts","  return opts.length === 0 || opts.some((o) => o.trim() === ARCHIVE_OPTION);","  return opts.length === 0 || opts.some((o) => o === ARCHIVE_OPTION);","R19-M1 前後に空白のある選択肢「Archive する 」を片付けの選択肢と見なさない"],
-  ["lib/tasks.ts","  return opts.length === 0 || opts.some((o) => o.trim() === ARCHIVE_OPTION);","  return opts.length === 0 || opts.some((o) => isArchiveAnswer(o));","R19-M2 作業の中身を聞く選択肢「アーカイブする」も片付けの選択肢と見なす"],
+  ["lib/answerTarget.ts","  return options.length === 0 || options.some((o) => o.trim() === ARCHIVE_OPTION);","  return options.length === 0 || options.some((o) => o === ARCHIVE_OPTION);","R19-M1 前後に空白のある選択肢「Archive する 」を片付けの選択肢と見なさない"],
+  ["lib/answerTarget.ts","  return options.length === 0 || options.some((o) => o.trim() === ARCHIVE_OPTION);","  return options.length === 0 || options.some((o) => isArchiveAnswer(o));","R19-M2 作業の中身を聞く選択肢「アーカイブする」も片付けの選択肢と見なす"],
   ["lib/tasks.ts","    return Array.isArray(v) ? v.filter((o): o is string => typeof o === \"string\") : [];\n  } catch {\n    return [];","    return Array.isArray(v) ? v.filter((o): o is string => typeof o === \"string\") : [];\n  } catch {\n    return [\"?\"];","R19-M3 壊れた選択肢の JSON を「選択肢あり」と見なし、自由記述の「Archive する」で片付けない"],
   ["lib/tasks.ts","    return Array.isArray(v) ? v.filter((o): o is string => typeof o === \"string\") : [];","    return Array.isArray(v) ? v.filter((o): o is string => typeof o === \"string\") : [\"?\"];","R19-M4 配列でない選択肢(\"{}\" など)を「選択肢あり」と見なす"],
   ["lib/tasks.ts","  const head = (answer.trim().split(\"\\n\")[0] ?? \"\").toLowerCase();","  const head = answer.toLowerCase();","R19-M5 2行目以降の「アーカイブ」でも片付けを望んだ印を付ける"],
@@ -611,16 +611,16 @@ const MUTANTS = [
   ["lib/tasks.ts","    plan.changes.claimedBy = null;\n    plan.changes.claimedAt = null;\n  }\n  Object.assign(changes, plan.changes);","    plan.changes.claimedBy = null;\n  }\n  Object.assign(changes, plan.changes);","R19-M19 手を引いた時に占有の時刻を残す(24時間後に「作業が止まった」として戻す)"],
   // 19回目: 自分で足した判定
   ["lib/questions.ts", "  const ambiguous = options?.find((o) => ambiguousArchiveOption(o));", "  const ambiguous = undefined as string | undefined;", "片付けと紛らわしい選択肢を受け付ける"],
-  ["lib/tasks.ts","|| head.startsWith(archive) || (head.startsWith","|| (head.startsWith","理由つきの「Archive する(…)」を紛らわしい選択肢に数えない"],
+  ["lib/tasks.ts","  if (head === archive || head.startsWith(archive)) return true;","  if (head === archive) return true;","理由つきの「Archive する(…)」を紛らわしい選択肢に数えない"],
   ["lib/tasks.ts","  if (opts.some((o) => o.trim() !== ARCHIVE_OPTION && normalizeAnswer(o) === norm)) return false;","","選択肢と一致する回答(「古いログをアーカイブして続ける」)にも片付けの印を付ける"],
-  ["lib/questions.ts","    open.find((q) => archivesTask(q.options, text) && parseJsonOptions(q.options).length > 0) ??\n","","コメント欄の「Archive する」を最も古い作業の質問への回答にする"],
+  ["lib/answerTarget.ts","  const archive = open.find((q) => q.options.length > 0 && archivesWithOptions(q.options, text));","  const archive = undefined as Q | undefined;","コメント欄の「Archive する」を最も古い作業の質問への回答にする"],
   ["lib/tasks.ts", "        before ? lte(activityLog.createdAt, before) : undefined", "        undefined", "差し戻しの欄の着手を、差し戻しの後の claim で探す"],
   ["lib/tasks.ts", "    if (until && c.createdAt > until) continue;\n    if (c.actor === SYSTEM_ACTOR", "    if (c.actor === SYSTEM_ACTOR", "報告の後のAIの返信を、作業中の指示への返事と見なす"],
   // 20回目: 自分で足した判定
   ["lib/tasks.ts", "  if (releaseFromHumanDoing) delete patch.status;", "", "人間が作業中にしたタスクから手を引くと、人間の作業中を Todo に落とす"],
   ["lib/tasks.ts", "claimActive(existing) && !humanTookOver(id, actor);", "claimActive(existing);", "人間が引き取った後の claim の取り直しを記録しない(人間が着手した印が消えない)"],
   ["lib/questions.ts", "    !humanTookOver(row.taskId, row.askedBy) &&\n", "", "人間が引き取った後の回答でも、質問したAIに占有を戻す"],
-  ["lib/questions.ts", "    (byOption.length === 1 ? byOption[0] : undefined) ??\n", "", "コメント欄の回答を、選択肢の一致を見ずに最も古い質問へ入れる"],
+  ["lib/answerTarget.ts","  return archive ?? (byOption.length === 1 ? byOption[0] : open[0]);","  return archive ?? open[0];","コメント欄の回答を、選択肢の一致を見ずに最も古い質問へ入れる"],
   ["lib/tasks.ts", "    const completedAfter =\n      withdrawMove &&", "    const completedAfter =\n      false &&", "取り下げの後に別のセッションが完了しても、取り下げの印を残す"],
   ["lib/briefing.ts", "  if (archiveRequestPending(id)) {", "  if (false) {", "片付けを望んだらしい回答の後も、指示書で聞き直させない"],
   // --- 20回目: QA の壊し方(19回目の判定)。18個中11個が素通りし、10個をテストで塞いだ。
@@ -636,16 +636,23 @@ const MUTANTS = [
   ["lib/tasks.ts","    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .limit(50)\n    .all();\n  const out: string[] = [];","    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .limit(3)\n    .all();\n  const out: string[] = [];","R20-M11 返していない指示を、直近3件の発言の中でしか探さない"],
   ["lib/tasks.ts","      if (next.status === \"backlog\" || next.status === \"inbox\") {","      if (next.status === \"backlog\") {","R20-M12 Inbox にある日課の次回分は、差し戻しを引き継いでも Todo へ浮上させない"],
   ["lib/tasks.ts","      } else if ([\"todo\", \"doing\"].includes(next.status) && next.scheduledDate && next.scheduledDate > todayStr()) {","      } else if (next.status === \"todo\" && next.scheduledDate && next.scheduledDate > todayStr()) {","R20-M13 先送り中の作業中の次回分は、差し戻しを引き継いでも今日に寄せない"],
-  ["lib/tasks.ts","    .replace(/\\s+/g, \"\")\n    .toLowerCase()","    .replace(/ +/g, \"\")\n    .toLowerCase()","R20-M14 全角空白を回答と選択肢の比較で無視しない(「Archive　する」で片付かず、選択肢の受付でも断らない)"],
+  ["lib/answerTarget.ts","    .replace(/\\s+/g, \"\")\n    .toLowerCase()","    .replace(/ +/g, \"\")\n    .toLowerCase()","R20-M14 全角空白を回答と選択肢の比較で無視しない(「Archive　する」で片付かず、選択肢の受付でも断らない)"],
   ["lib/tasks.ts","  const norm = normalizeAnswer(answer.trim().split(\"\\n\")[0] ?? \"\");","  const norm = normalizeAnswer(answer.trim().split(\"\\n\").at(-1) ?? \"\");","R20-M15 片付け以外の選択肢で始まるかを、最後の行で決める"],
-  ["lib/questions.ts","    open.find((q) => archivesTask(q.options, text) && parseJsonOptions(q.options).length > 0) ??\n","    [...open].reverse().find((q) => archivesTask(q.options, text) && parseJsonOptions(q.options).length > 0) ??\n","R20-M16 片付けを聞いた質問が2つある時、コメント欄の「Archive する」を新しい方への回答にする"],
-  ["lib/tasks.ts","  return opts.length === 0 || opts.some((o) => o.trim() === ARCHIVE_OPTION);","  return opts.length === 0 || (opts.length > 1 && opts.some((o) => o.trim() === ARCHIVE_OPTION));","R20-M17 選択肢が「Archive する」1つだけの質問(確認ボタン)に「Archive する」と答えても片付けない"],
+  ["lib/answerTarget.ts","  const archive = open.find((q) => q.options.length > 0 && archivesWithOptions(q.options, text));","  const archive = [...open].reverse().find((q) => q.options.length > 0 && archivesWithOptions(q.options, text));","R20-M16 片付けを聞いた質問が2つある時、コメント欄の「Archive する」を新しい方への回答にする"],
+  ["lib/answerTarget.ts","  return options.length === 0 || options.some((o) => o.trim() === ARCHIVE_OPTION);","  return options.length === 0 || (options.length > 1 && options.some((o) => o.trim() === ARCHIVE_OPTION));","R20-M17 選択肢が「Archive する」1つだけの質問(確認ボタン)に「Archive する」と答えても片付けない"],
   ["lib/tasks.ts","  const claimOnly = Object.keys(changes).every((k) => k === \"claimedAt\" || (unclaiming && k === \"claimedBy\"));","  const claimOnly = Object.keys(changes).every((k) => unclaiming && (k === \"claimedAt\" || k === \"claimedBy\"));","R20-M18 占有の延長だけの更新(同じ値の再送)でも更新者・更新日時を動かす"],
   // 20回目: QA の残りの直し
   ["lib/tasks.ts", "      if (unreplied.length) notes.unshift(...unreplied.map((t) => `(作業中の指示)${t}`));", "", "日課の差し戻しの引き継ぎに、作業中に返していない指示を添えない"],
   ["lib/tasks.ts", "  if (!existing.completedAt && action !== \"undo\") {", "  if (false) {", "完了の記録が無いタスクも検収できる"],
   ["lib/tasks.ts", "        (!!asker && (lastClaimAt(row.id, asker) ?? \"\") > at);", "        false;", "回答の後の claim の記録を受け取りに数えない(手を引くと回答がまた出る)"],
   ["lib/tasks.ts", "    .filter((q) => !entered || (q.answeredAt ?? \"\") >= entered)\n    .some(", "    .slice(-1)\n    .some(", "最後に答えた質問だけで片付けを望んだかを決める"],
+  // 21回目: 自分で足した判定
+  ["lib/tasks.ts", "      pending.length > 0 || changed.length > 0 ? { noAutoApprove: true } : {}", "      {}", "読み落とし・書き換えがある日課も自動承認する"],
+  ["lib/tasks.ts", "  const unreadSince = prior && prior < since ? prior : since;", "  const unreadSince = since;", "前のセッションへの指示を、完了の読み落としに数えない"],
+  ["lib/aiView.ts", "        ...(earlier.length ? { earlierInstructions: earlier } : {}),", "", "前のセッションへの指示を、引き継いだセッションの作業中の欄に添えない"],
+  ["lib/tasks.ts", "  if (laterNote) return false;", "", "片付けを望んだらしい回答の後の人間の書き足しを見ない"],
+  ["lib/aiView.ts", "        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),", "", "受け取った後の片付けを望んだらしい委任に印を付けない"],
+  ["lib/tasks.ts", "  return /^(する|して|しておく|します|しよう|へ|に|へ移す|に移す|へ入れる|に入れる|にする|済み|済|)$/u.test(rest);", "  return true;", "片付けの語で始まる選択肢をすべて断る(作業の中身・否定も断る)"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

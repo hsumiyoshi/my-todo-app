@@ -118,6 +118,8 @@ test("日課の差し戻しを次回分へ引き継ぐ時、作業中に返し�
   const t = createTask({ title: "日課の指示", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   addComment(t.id, "列名は日本語にして", "human");
+  // 同じミリ秒の記録で前後が決まらないよう、時刻を離す
+  spreadLogs(t.id);
   completeTask(t.id, "やった", AI1);
   reviewTask(t.id, "reject", "コメント参照", "human");
   const carried = db.select().from(activityLog).all().filter((l) => l.action === "review" && (l.detail ?? "").includes(`"carriedFrom":"${t.id}"`));

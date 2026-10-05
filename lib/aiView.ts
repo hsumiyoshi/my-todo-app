@@ -12,7 +12,9 @@ import type { Actor } from "./auth";
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
+  archiveRequestPending,
   humanTookOver,
+  priorSessionInstructions,
   latestCommentByTask,
   humanThreadByTask,
   humanChangesSince,
@@ -174,9 +176,12 @@ export function sessionView(me: Actor): SessionView {
       // 人間担当を手伝う占有の後で、人間が自分で作業中にした(手伝いのAIが黙って続けていた。外すかは D42)
       // 比べるのは claim の記録の時刻(占有の時刻はAIのコメントで延び、AIが読む前に印が消えた)
       const humanStarted = t.assigneeType !== "ai" && humanTookOver(t.id, me);
+      // 前のセッションへの指示で、まだ誰も返していない物も添える(着手より前なので作業中の欄に出なかった)
+      const earlier = priorSessionInstructions(t.id, me, start);
       return item(t, {
         claimedAt: t.claimedAt,
         ...humanNote(t, start, true),
+        ...(earlier.length ? { earlierInstructions: earlier } : {}),
         ...(changed.length ? { changedFields: changed } : {}),
         ...(humanStarted ? { humanStarted: true } : {}),
       });
@@ -263,7 +268,12 @@ export function sessionView(me: Actor): SessionView {
     .filter(take)
     .map((t) => {
       const turn = silentHumanTurn(t.id);
-      const extra = { ...(urgent(t) ? { urgent: true, dueDate: t.dueDate } : {}), ...turn };
+      // 片付けを望んだらしい回答の委任は、ここでも聞き直しの印を付ける(回答を受け取った後に印の無い委任として出ていた)
+      const extra = {
+        ...(urgent(t) ? { urgent: true, dueDate: t.dueDate } : {}),
+        ...turn,
+        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),
+      };
       return item(t, Object.keys(extra).length ? extra : undefined);
     });
 
