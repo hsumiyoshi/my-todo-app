@@ -4693,6 +4693,15 @@ button.horizon-head {
   white-space: nowrap;
 }
 
+/* 375px では日付欄とボタン2つが1行に収まらず「来週へ」がはみ出した。収まらなければ折り返す */
+.weekly-date {
+  flex-wrap: wrap;
+}
+.weekly-date input {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
 /* ===== v72: 9回目のレビュー対応 ===== */
 
 /* 送信待ちの追加(圏外で追加した物)。薄く出し、番号は送信後に付く */

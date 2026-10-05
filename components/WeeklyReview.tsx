@@ -150,6 +150,10 @@ function CardQueue({
   const [fresh, setFresh] = useState<Record<string, ApiTask>>({});
   const cards = [...tasks, ...revisit].map((t) => fresh[t.id] ?? t);
   const current = cards[idx] ?? null;
+  // 手順に載せた時の値。状態の照合はこちらと比べる(読み直した値どうしで比べると、送った完了を「今日やる」が Todo に戻した)
+  const base = [...tasks, ...revisit][idx] ?? null;
+  // 「今すぐ送る」で送れなかったカード。カードが替わるか送信待ちが無くなれば出さない(次のカードにも残っていた)
+  const [stuckId, setStuckId] = useState<string | null>(null);
   const actions = current ? actionsFor(current) : [];
   // 送信待ちが残るカードは、押す前に判断できないと分かるようにする(押して初めて「スキップしました」と出ていた)
   const [, setQueueTick] = useState(0);
@@ -200,7 +204,7 @@ function CardQueue({
         return;
       }
       const check = await fetchWithTimeout(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
-      if (!check || check.task.status !== current.status) {
+      if (!check || check.task.status !== (base ?? current).status) {
         setNotice(
           `#${current.seq} は棚卸し中に状態が変わっていたためスキップしました(現在: ${
             STATUS_LABELS[check?.task.status] ?? "不明"
@@ -397,22 +401,28 @@ function CardQueue({
         )}
         {queued && (
           <div className="review-notice" role="status">
-            このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで判断できません{" "}
+            このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで判断できません
+            {stuckId === current.id && <>(#{current.seq} はまだ送れません。電波の良い所でもう一度押してください)</>}{" "}
             {/* 帯まで戻らずにその場で送れるようにする。送れなければ一度だけ知らせる */}
             <button
               className="btn"
               onClick={async () => {
                 await flushQueue();
                 if (hasQueued(current.id)) {
-                  setNotice("まだ送れません。電波の良い所でもう一度押してください");
+                  setStuckId(current.id);
                   return;
                 }
-                // 送れたら読み直し、カードを新しい値で出し直す
+                // 送れたら読み直し、カードを新しい値で出し直す(送れた知らせはトーストに任せる。2つ重なっていた)
                 const latest = await fetchWithTimeout(`/api/tasks/${current.id}`)
                   .then((r) => (r.ok ? r.json() : null))
                   .catch(() => null);
+                // 送った結果、置き場が変わった(完了など)カードは手順の対象ではないので飛ばす
+                if (latest?.task && base && latest.task.status !== base.status) {
+                  setNotice(`#${current.seq} は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので飛ばしました`);
+                  setIdx((v) => v + 1);
+                  return;
+                }
                 if (latest?.task) setFresh((f) => ({ ...f, [current.id]: latest.task }));
-                setNotice(`#${current.seq} の送信待ちを送りました。新しい値で見直してください`);
               }}
             >
               今すぐ送る

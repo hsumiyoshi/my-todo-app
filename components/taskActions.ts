@@ -71,18 +71,21 @@ function parseQueue(raw: string | null): QueuedPatch[] {
  * 完了のトーストは束で共有しているので、他の完了が結果待ち・送信待ちの間は消さない
  * (止まっていた更新が送れた瞬間に、別に押した完了の「取り消す」が消えていた)
  */
-function dismissSentToast(label?: string) {
+function dismissSentToast(label?: string, sentQid?: string) {
   if (label?.endsWith("の完了")) {
     if (recentDone.length || unsettledDone.length || queuedDone().length) return;
     window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "complete" } }));
   } else {
+    // 「送信待ちにしました」は全件で同じトーストを使う。完了以外の送信待ちが残る間は閉じない
+    // (別のタブが1件送っただけで、このタブの送信待ちが残っていても閉じていた)
+    if (readQueue().some((q) => q.qid !== sentQid && !q.label?.endsWith("の完了"))) return;
     window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "queued" } }));
   }
 }
 
 /** 送れずに捨てた項目の記録(タブの間で伝える。直近20件) */
 const DROPPED_KEY = "todo:dropped";
-type Dropped = { qid: string; id: string; error: string };
+type Dropped = { qid: string; id: string; error: string; label?: string };
 function readDropped(raw: string | null): Dropped[] {
   try {
     const list = raw ? (JSON.parse(raw) as Dropped[]) : [];
@@ -109,7 +112,7 @@ if (typeof window !== "undefined") {
       for (const d of readDropped(e.newValue)) {
         if (before.has(d.qid)) continue;
         if (waiters.has(d.qid)) settle(d.qid, { ok: false, queued: false, error: d.error });
-        window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error } }));
+        window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error, label: d.label, remote: true } }));
       }
       return;
     }
@@ -599,17 +602,17 @@ async function flushLocked(): Promise<boolean> {
         if (waiters.has(item.qid)) settle(item.qid, { ok: false, queued: false, error });
         else {
           showToast({ text: `送信待ちの${item.label ?? "更新"}を送れず破棄しました: ${jaError(error)}`, tone: "error" });
-          window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: item.id, error: jaError(error) } }));
+          window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: item.id, error: jaError(error), label: item.label } }));
         }
         // 別のタブで押した操作なら、そのタブにも捨てたことを伝える(列から消えただけで「送れた」と受け取っていた)
-        recordDropped({ qid: item.qid, id: item.id, error: jaError(error) });
+        recordDropped({ qid: item.qid, id: item.id, error: jaError(error), label: item.label });
         if (item.kind === "create") restoreDraft(String(item.patch.quick ?? ""));
       } else if (waiters.has(item.qid)) {
         const data = await readBody(res);
         settle(item.qid, { ok: true, task: data?.task });
       } else if (!latest?.undo) {
         // 打ち切りの後に送れた: 「送信待ちです」のトーストを残さない(「送りました」と食い違っていた)
-        dismissSentToast(item.label);
+        dismissSentToast(item.label, item.qid);
       }
       if (res.ok && latest?.undo && item.kind !== "create") {
         // 再送中に取り消された: 送り終えたので、逆の更新を送る(完了は revert。状態が違えば台帳は何もしない)。
@@ -654,13 +657,26 @@ async function flushLocked(): Promise<boolean> {
   if (staleSent > 0 && readQueue().length === 0) {
     const one = staleSent === 1 ? lastStale : null;
     // 送れたのが完了1件なら、その場で取り消せるようにする(「送信待ちです…取り消す」が取り消し無しに置き換わっていた)
-    if (one && one.label?.endsWith("の完了") && one.patch.status === "done") {
+    // 戻し方の無い完了(判断待ちから完了した物など)には付けない
+    if (one && one.label?.endsWith("の完了") && one.patch.status === "done" && one.undoPatch) {
+      const raw = String(one.undoView?.title ?? one.view?.title ?? "");
+      const title = raw ? `「${raw.length > 18 ? `${raw.slice(0, 18)}…` : raw}」` : one.label.replace(/の完了$/, "");
       showToast({
         id: "complete",
-        text: `${one.label}を送りました`,
+        text: `${title}の完了を送りました`,
         action: {
           label: "取り消す",
-          run: () => void patchTask(one.id, { revert: true, from: "done" }, { view: one.undoView }),
+          // 押した後の結果を知らせる(押しても何も出ず、戻ったか分からなかった)
+          run: () => {
+            showToast({ id: "complete", text: `${title}の完了を取り消しています…` });
+            void patchTask(one.id, one.undoPatch!, { view: one.undoView }).then((r) =>
+              showToast({
+                id: "complete",
+                text: r.ok ? `${title}の完了を取り消しました` : r.queued ? `${title}の取り消しは送信待ちです` : `${title}の完了を取り消せませんでした`,
+                tone: r.ok || r.queued ? undefined : "error",
+              })
+            );
+          },
         },
       });
     } else {

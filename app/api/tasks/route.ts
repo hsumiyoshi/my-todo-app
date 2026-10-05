@@ -17,6 +17,12 @@ export async function GET(req: NextRequest) {
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const params = req.nextUrl.searchParams;
+  // 端末が付けた識別子で探す(打ち切ったサブタスクの追加が届いたかを、題名でなく識別子で確かめる)
+  const clientId = params.get("clientId");
+  if (clientId) {
+    const found = findTaskByClientId(clientId);
+    return NextResponse.json({ tasks: found ? [found] : [] });
+  }
   const view = params.get("view");
   const date = params.get("date");
   const filters: TaskFilters = {

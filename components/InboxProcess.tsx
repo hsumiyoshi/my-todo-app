@@ -1,7 +1,7 @@
 "use client";
 
 import AttentionBell from "./AttentionBell";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
@@ -16,7 +16,7 @@ import {
   queuedLabels,
   showToast,
 } from "./taskActions";
-import { actorInfo, type ApiTask } from "./types";
+import { actorInfo, STATUS_LABELS, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { DueChip, SchedChip } from "./RowParts";
@@ -107,12 +107,29 @@ export default function InboxProcess() {
   // 他者待ち・AIへ を押した時だけ、その判断に要る欄を出す(常に出すとカードの半分を占める)。
   // 長押しシートの他者待ちと同じく「選ぶ → 書く → もう一度押して移す」の流れにする
   const [asking, setAsking] = useState<"waiting" | "ai" | null>(null);
+  // カードを出した時の値。書き直したかはこの値と比べる。読み直しで新しい値が来たら、書き直していない欄だけ入れ直す
+  // (「今すぐ送る」で送った題名を、古い題名の欄が振り分けで上書きした)
+  const shown = useRef<{ id: string; title: string; acceptance: string; waitingFor: string } | null>(null);
   useEffect(() => {
-    setTitle(current?.title ?? "");
-    setAcceptance(current?.acceptance ?? "");
-    setWaitingFor(current?.waitingFor ?? "");
-    setAsking(null);
-  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const next = {
+      id: current?.id ?? "",
+      title: current?.title ?? "",
+      acceptance: current?.acceptance ?? "",
+      waitingFor: current?.waitingFor ?? "",
+    };
+    const prev = shown.current;
+    shown.current = next;
+    if (!prev || prev.id !== next.id) {
+      setTitle(next.title);
+      setAcceptance(next.acceptance);
+      setWaitingFor(next.waitingFor);
+      setAsking(null);
+      return;
+    }
+    setTitle((v) => (v === prev.title ? next.title : v));
+    setAcceptance((v) => (v === prev.acceptance ? next.acceptance : v));
+    setWaitingFor((v) => (v === prev.waitingFor ? next.waitingFor : v));
+  }, [current?.id, current?.title, current?.acceptance, current?.waitingFor]);
 
   const act = async (action: Action | "skip") => {
     if (!current || busy) return;
@@ -123,6 +140,7 @@ export default function InboxProcess() {
     const patch: Record<string, unknown> = {};
     if (title.trim() && title.trim() !== current.title) patch.title = title.trim();
     if (acceptance.trim() !== (current.acceptance ?? "")) patch.acceptance = acceptance.trim();
+    const replace = (t: ApiTask) => setQueue((q) => (q ?? []).map((x) => (x.id === t.id ? t : x)));
     switch (action) {
       case "today":
         Object.assign(patch, { status: "todo", scheduledDate: todayLocal() });
@@ -168,6 +186,25 @@ export default function InboxProcess() {
       // 送り切れなければ振り分けない(後から届いた古い更新が、この振り分けを上書きした)
       if (hasQueued(current.id)) {
         showToast({ text: `#${current.seq} は送信待ちの更新が残っています。つながってから振り分けてください`, tone: "error" });
+        return;
+      }
+      // 押す前に読み直す。裏の再送で完了した物を「今日やる」が Todo に戻し、送った題名を古いカードが上書きした
+      const check = await fetchWithTimeout(`/api/tasks/${current.id}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      if (!check?.task) {
+        showToast({ text: `#${current.seq} を読み直せませんでした。電波の良い所でもう一度押してください`, tone: "error" });
+        return;
+      }
+      const latest = check.task as ApiTask;
+      if (latest.status !== "inbox") {
+        showToast({ text: `#${current.seq} は${STATUS_LABELS[latest.status] ?? latest.status}になっていたので外しました` });
+        setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
+        return;
+      }
+      if (latest.title !== current.title || (latest.acceptance ?? "") !== (current.acceptance ?? "") || (latest.waitingFor ?? "") !== (current.waitingFor ?? "")) {
+        replace(latest);
+        showToast({ text: `#${current.seq} の内容が変わっていました。新しい値で見直してください` });
         return;
       }
       const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
@@ -366,7 +403,7 @@ export default function InboxProcess() {
                     showToast({ text: "まだ送れません。電波の良い所でもう一度押してください", tone: "error" });
                     return;
                   }
-                  showToast({ text: `#${current.seq} の送信待ちを送りました` });
+                  // 送れた知らせは列のトーストに任せる(2つ重なっていた)。読み直して欄を新しい値で入れ直す
                   void load();
                 }}
               >

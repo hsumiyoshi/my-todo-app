@@ -205,8 +205,15 @@ export default function TaskDetail({
   const [saveError, setSaveError] = useState("");
   useEffect(() => {
     const onDropped = (e: Event) => {
-      const d = (e as CustomEvent<{ id: string; error: string }>).detail;
+      const d = (e as CustomEvent<{ id: string; error: string; label?: string; remote?: boolean }>).detail;
       if (d?.id !== id) return;
+      // 詳細の保存状態は、詳細の編集の物だけで決める。一覧の移動・完了が捨てられた時は別に知らせる
+      // (何も編集していない詳細に「保存できませんでした」と出て、編集が消えたと誤解させた)。
+      // このタブで捨てた物は列のトーストが既に知らせている
+      if (d.label && !d.label.endsWith("の編集")) {
+        if (d.remote) showToast({ id: "dropped", text: `別の画面の${d.label}を送れませんでした: ${d.error}`, tone: "error" });
+        return;
+      }
       droppedRef.current = true;
       setSaveError(d.error);
       setSaveState("error");
@@ -245,7 +252,8 @@ export default function TaskDetail({
 
   const [loadFailed, setLoadFailed] = useState(false);
   // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
-  const [archivedHere, setArchivedHere] = useState(false);
+  // 一緒に取り下げた質問の数も持つ(ページでは件数が出ず、モーダルと違っていた)
+  const [archivedHere, setArchivedHere] = useState<{ others: number } | null>(null);
   // 「Archive する」と答えて片付いた時。モーダル・行展開は閉じて知らせる。
   // ページは遷移するとトーストが消えるので、その場に知らせを残す
   const handleArchived = (others: number) => {
@@ -255,7 +263,7 @@ export default function TaskDetail({
       });
       onClose();
     } else {
-      setArchivedHere(true);
+      setArchivedHere({ others });
       void load(true);
     }
   };
@@ -468,8 +476,10 @@ export default function TaskDetail({
       if (payload === lastSavedRef.current || payload === "{}") return;
       // 同じ中身の保存が列に残っていれば(送信中の自動保存など)積まない。同じ更新が2回届き、
       // 間にAIが同じ欄を変えると古い値で上書きした
+      // 比べるのはこのタスクの列の最後の編集だけ(送信中の古い値と同じに戻した最後の編集を、積まずに失っていた)
       const key = JSON.stringify(JSON.parse(payload));
-      if (readQueue().some((q) => q.id === id && JSON.stringify(q.patch) === key)) return;
+      const lastMine = readQueue().filter((q) => q.id === id).at(-1);
+      if (lastMine && JSON.stringify(lastMine.patch) === key) return;
       // 送信待ちの列に積んでから送る。応答を待つ間に PWA が止められても、端末に残って次に送れる
       // (以前は応答を待ってから積んでいたので、返らないまま落ちると編集が消えた)
       enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
@@ -515,28 +525,53 @@ export default function TaskDetail({
   // 開き直した時に打ち切ったサブタスクの追加があれば、子の一覧と照合する。届いていれば記録を消し、
   // 届いていなければ題名を入力欄に戻して押し直しを促す(題名が消えて知らせも無かった)
   const [subtaskNotice, setSubtaskNotice] = useState("");
+  // 照合は開いた時に1回だけ。題名を欄に戻すのも1回だけ(空にしても読み直しのたびに埋め直していた)
+  const subtaskChecked = useRef(false);
+  const hasTask = !!task;
   useEffect(() => {
     const rec = subtaskKey.current;
-    if (!rec || !subtaskTimedOut.current || !task) return;
-    if (children.some((c) => c.title === rec.title)) {
-      subtaskKey.current = null;
-      subtaskTimedOut.current = false;
-      setSubtaskNotice("");
-      return;
-    }
-    setSubtaskTitle((cur) => cur || rec.title);
-    setSubtaskNotice("前回の追加は応答がありませんでした。もう一度押すと、二重に作らずに確かめます");
-  }, [subtaskKey, subtaskTimedOut, children, task]);
+    if (!rec || !subtaskTimedOut.current || !hasTask || subtaskChecked.current) return;
+    subtaskChecked.current = true;
+    // 題名でなく識別子で照合する(届いた後に子の題名を直すと、届いていないと見なしていた)
+    void fetchWithTimeout(`/api/tasks?clientId=${encodeURIComponent(rec.clientId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((found) => {
+        if (found && (found.tasks ?? []).length > 0) {
+          subtaskKey.current = null;
+          subtaskTimedOut.current = false;
+          setSubtaskNotice("");
+          return;
+        }
+        setSubtaskTitle((cur) => cur || rec.title);
+        setSubtaskNotice(
+          found
+            ? `前回の「${rec.title}」の追加は応答がありませんでした`
+            : `前回の「${rec.title}」の追加が届いたか確かめられませんでした`
+        );
+      });
+  }, [subtaskKey, subtaskTimedOut, hasTask]);
+  const dropSubtaskRecord = () => {
+    subtaskKey.current = null;
+    subtaskTimedOut.current = false;
+    setSubtaskNotice("");
+    setSubtaskTitle("");
+  };
   const addSubtask = async () => {
     const title = subtaskTitle.trim();
     if (!title) return;
     const prev = subtaskKey.current;
     if (prev && subtaskTimedOut.current && prev.title !== title) {
       // 打ち切った追加の後に題名を直した: 先に前の題名が届いたかを確かめる(直して押すと二重に作られた)
-      const latest = await fetchWithTimeout(`/api/tasks/${id}`)
+      const latest = await fetchWithTimeout(`/api/tasks?clientId=${encodeURIComponent(prev.clientId)}`)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null);
-      if (latest && (latest.children ?? []).some((c: ApiTask) => c.title === prev.title)) {
+      // 確かめられなければ送らない(届いていたら二重に作る)
+      if (!latest) {
+        setSubtaskNotice("前回の追加が届いたか確かめられませんでした。電波の良い所でもう一度押してください");
+        return;
+      }
+      if ((latest.tasks ?? []).length > 0) {
         subtaskKey.current = null;
         subtaskTimedOut.current = false;
         setSubtaskNotice(`先ほどの「${prev.title}」は届いていました。直した題名も追加するなら、もう一度押してください`);
@@ -652,6 +687,11 @@ export default function TaskDetail({
         const recent = await fetchWithTimeout(`/api/tasks/${id}`)
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null);
+        // 確かめられなければ送らない(届いていたら2件付く)
+        if (!recent) {
+          setPostError("前回の送信が届いたか確かめられませんでした。電波の良い所でもう一度押してください");
+          return;
+        }
         // 同じ本文の古いコメント(別の日の「OK」など)を、届いた物と取り違えない
         const arrived = (recent?.activity ?? []).some((a: { action: string; actor: string; detail: string | null; createdAt: string }) => {
           if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= pendingCheck.after) return false;
@@ -674,8 +714,10 @@ export default function TaskDetail({
             load(false);
             return;
           }
+          // まったく別の文は、そのまま送る(届いていた前の文と取り違えて、書いた文を送らずに消していた)
+          showToast({ text: "先ほどの文も届いていました" });
         }
-        if (arrived) {
+        if (arrived && pendingCheck.text === text) {
           commentTimedOut.current = null;
           setComment("");
           showToast({ text: "先ほどのコメントが届いていました" });
@@ -809,9 +851,11 @@ export default function TaskDetail({
           onArchived={handleArchived}
         />
       )}
-      {archivedHere && (
+      {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
+      {archivedHere && task.status === "archived" && (
         <div className="question-notice" role="status">
           タスクを Archive しました。Archived の一覧で見られます
+          {archivedHere.others ? `。他の質問 ${archivedHere.others}件も取り下げました` : ""}
         </div>
       )}
       {/* 別の所(ベル・他の端末)で回答された時は、質問カードが消えた跡地に知らせる */}
@@ -1050,7 +1094,18 @@ export default function TaskDetail({
           />
           {subtaskNotice && (
             <div className="question-notice" role="status">
-              {subtaskNotice}
+              {subtaskNotice}{" "}
+              {/* Enter でしか押し直せず、やめる手段も無かった */}
+              {subtaskKey.current && (
+                <>
+                  <button className="btn" onClick={() => void addSubtask()}>
+                    もう一度追加
+                  </button>{" "}
+                  <button className="btn ghost" onClick={dropSubtaskRecord}>
+                    やめる
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
