@@ -73,7 +73,8 @@ test("許す操作: 完了済みに同じ状態と説明を送る・質問者が
   completeTask(d.id, "やった", AI1);
   assert.equal(updateTask(d.id, { status: "done", description: "追記" }, AI1)?.description, "追記");
 
-  const w = createTask({ title: "質問してから他者待ちへ", status: "todo", assigneeType: "ai" }, "human");
+  // 人間の置き場は動かせないので、AIの起票で確かめる(11回目から)
+  const w = createTask({ title: "質問してから他者待ちへ", status: "todo", assigneeType: "ai" }, AI1);
   askQuestion(w.id, "誰に聞く?", undefined, AI1);
   const back = updateTask(w.id, { status: "waiting_ext", waitingFor: "経理の山田さん" }, AI1)!;
   assert.equal(back.status, "waiting_ext");

@@ -251,7 +251,8 @@ test("判断待ちを抜けると「質問: …」を消し、質問すると占
 });
 
 test("AIが担当を人間へ渡しながら作業中にしても、自分の占有にしない", () => {
-  const t = createTask({ title: "人間へ渡す", status: "todo", assigneeType: "ai" }, "human");
+  // 人間が決めた担当は変えられないので、AIの起票で確かめる(11回目から)
+  const t = createTask({ title: "人間へ渡す", status: "todo", assigneeType: "ai" }, AI1);
   const after = updateTask(t.id, { status: "doing", assigneeType: "human" }, AI1)!;
   assert.equal(after.claimedBy, null);
   assert.equal(after.assigneeType, "human");
