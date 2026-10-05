@@ -1029,3 +1029,10 @@ export async function moveStatus(task: ApiTask, status: string, waitingFor?: str
   });
 }
 
+/** 送信待ちに残っている、このタスクの操作の名前(「#80 の予定変更」など) */
+export function queuedLabels(id: string): string {
+  const labels = readQueue()
+    .filter((q) => q.id === id)
+    .map((q) => q.label ?? "更新");
+  return [...new Set(labels)].join("・") || "更新";
+}

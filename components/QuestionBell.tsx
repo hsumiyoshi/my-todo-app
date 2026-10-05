@@ -42,7 +42,13 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   // 選択肢は「選択→もう一度で確定」の2段階(誤タップ=誤指示の防止。回答は取り消せない)
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   // 回答直後は確認表示を挟む。次の質問の選択肢が同じ位置に出て、連打で誤回答するのを防ぐ
-  const [answered, setAnswered] = useState<{ seq: number | null | undefined; status?: string; waitingFor?: string | null } | null>(null);
+  const [answered, setAnswered] = useState<{
+    seq: number | null | undefined;
+    status?: string;
+    waitingFor?: string | null;
+    /** 片付けで一緒に取り下がった他の質問の数 */
+    others?: number;
+  } | null>(null);
   // 通知(?q=質問ID)や行の「判断待ち」から開く対象。読み込み後に該当質問へ合わせる
   const pendingFocus = useRef<{ questionId?: number; taskId?: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -126,8 +132,9 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       if (res.ok) {
         drafts.current.delete(q.id);
         setFreeText("");
-        const task = (await res.json().catch(() => null))?.task;
-        setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor });
+        const data = await res.json().catch(() => null);
+        const task = data?.task;
+        setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor, others: data?.withdrawnOthers });
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       } else {
         // 二重回答・競合を握りつぶさない
@@ -280,6 +287,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
             <div className="question-answered" role="status">
               <p>
                 ✓ #{answered.seq} に回答しました。{whereAfterAnswer(answered.status, answered.waitingFor)}
+                {answered.others ? `。他の質問 ${answered.others}件も取り下げました` : ""}
               </p>
               {questions.length > 0 ? (
                 <button className="btn primary" onClick={() => setAnswered(null)}>

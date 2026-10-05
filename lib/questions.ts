@@ -201,7 +201,7 @@ export function answerQuestion(
   questionId: number,
   answer: string,
   actor: Actor
-): { question: ApiQuestion; task: Task | null } {
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
   assertText(answer, "answer", 20_000);
   // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
   if (actor !== "human") {
@@ -226,7 +226,7 @@ function answerInTransaction(
   answer: string,
   body: string,
   actor: Actor
-): { question: ApiQuestion; task: Task | null } {
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
   const db = getDb();
   const questionId = row.id;
   const answeredAt = new Date().toISOString();
@@ -275,12 +275,19 @@ function answerInTransaction(
   // (AIは Archive できないので、答えても誰も片付けず、共有プールに出続けていた)
   // 空白と大文字小文字は無視して比べる(「Archiveする」と打っても片付かなかった)。選択肢に無い質問への
   // 自由記述でも、人間がこの語で答えたなら片付ける。残りの質問は Archive で取り下がる(重ねた質問で行き止まりになった)
+  let withdrawnOthers = 0;
   if (actor === "human" && isArchiveAnswer(answer)) {
+    // 片付けで取り下がる他の質問の数を返す(黙って取り下がっていた)
+    withdrawnOthers = db
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
+      .all().length;
     task = updateTask(row.taskId, { status: "archived" }, actor) ?? task;
   }
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
-  return { question: toApiQuestion(updated), task };
+  return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}) };
 }
 
 /**

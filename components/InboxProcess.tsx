@@ -6,7 +6,16 @@ import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { fetchWithTimeout, flushQueue, hasQueued, OFFLINE_LOADING, patchTask, QUEUE_EVENT, showToast } from "./taskActions";
+import {
+  fetchWithTimeout,
+  flushQueue,
+  hasQueued,
+  OFFLINE_LOADING,
+  patchTask,
+  QUEUE_EVENT,
+  queuedLabels,
+  showToast,
+} from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -347,7 +356,22 @@ export default function InboxProcess() {
           )}
           {queuedHere && (
             <div className="review-notice" role="status">
-              このタスクには送信待ちの変更があります。送れるまで振り分けられません。「後で」で次へ進めます
+              このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで振り分けられません。「後で」で次へ進めます{" "}
+              {/* 週次と同じく、その場で送れるようにする */}
+              <button
+                className="btn"
+                onClick={async () => {
+                  await flushQueue();
+                  if (hasQueued(current.id)) {
+                    showToast({ text: "まだ送れません。電波の良い所でもう一度押してください", tone: "error" });
+                    return;
+                  }
+                  showToast({ text: `#${current.seq} の送信待ちを送りました` });
+                  void load();
+                }}
+              >
+                今すぐ送る
+              </button>
             </div>
           )}
           <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>

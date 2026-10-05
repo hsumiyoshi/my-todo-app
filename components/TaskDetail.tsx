@@ -243,6 +243,8 @@ export default function TaskDetail({
   const [historyLimit, setHistoryLimit] = useState(50);
 
   const [loadFailed, setLoadFailed] = useState(false);
+  // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
+  const [archivedHere, setArchivedHere] = useState(false);
   const load = useCallback(
     async (refreshForm: boolean) => {
       let res: Response;
@@ -492,6 +494,21 @@ export default function TaskDetail({
   // 打ち切りの記録は端末に残す(詳細を閉じて開き直すと記録が消え、照合せずに二重に作っていた)
   const subtaskKey = useMemo(() => persistedRef<{ title: string; clientId: string }>(`todo:timedout-subtask:${id}`), [id]);
   const subtaskTimedOut = useMemo(() => persistedRef<boolean>(`todo:timedout-subtask-flag:${id}`), [id]);
+  // 開き直した時に打ち切ったサブタスクの追加があれば、子の一覧と照合する。届いていれば記録を消し、
+  // 届いていなければ題名を入力欄に戻して押し直しを促す(題名が消えて知らせも無かった)
+  const [subtaskNotice, setSubtaskNotice] = useState("");
+  useEffect(() => {
+    const rec = subtaskKey.current;
+    if (!rec || !subtaskTimedOut.current || !task) return;
+    if (children.some((c) => c.title === rec.title)) {
+      subtaskKey.current = null;
+      subtaskTimedOut.current = false;
+      setSubtaskNotice("");
+      return;
+    }
+    setSubtaskTitle((cur) => cur || rec.title);
+    setSubtaskNotice("前回の追加は応答がありませんでした。もう一度押すと、二重に作らずに確かめます");
+  }, [subtaskKey, subtaskTimedOut, children, task]);
   const addSubtask = async () => {
     const title = subtaskTitle.trim();
     if (!title) return;
@@ -515,6 +532,7 @@ export default function TaskDetail({
         if (subtaskTimedOut.current) showToast({ id: "subtask", text: "サブタスクを追加しました" });
         subtaskTimedOut.current = false;
         subtaskKey.current = null;
+        setSubtaskNotice("");
         setSubtaskTitle("");
         load(false);
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -553,10 +571,39 @@ export default function TaskDetail({
   // 打ち切った(届いたか分からない)コメントの本文
   // after は送る前に見えていた最新の記録の時刻(台帳の時計)。それより後の同じ本文だけを「届いた」と見なす
   const commentTimedOut = useMemo(() => persistedRef<{ text: string; after: string }>(`todo:timedout-comment:${id}`), [id]);
-  // 開き直した時に打ち切りの記録があれば、最初から知らせる(押すと届いたかを確かめてから送る)
+  // 開き直した時に打ち切りの記録があれば、読み込んだ履歴と照合する。届いていれば下書きを消して知らせ、
+  // 届いていなければ押し直しを促す(履歴に見えているのに「応答がありませんでした」と残っていた)
   useEffect(() => {
-    if (commentTimedOut.current) setPostError("前回の送信は応答がありませんでした。もう一度押すと、届いたかを確かめてから送ります");
-  }, [commentTimedOut]);
+    const rec = commentTimedOut.current;
+    if (!rec) return;
+    if (!activity) {
+      setPostError("前回の送信は応答がありませんでした。もう一度押すと、届いたかを確かめてから送ります");
+      return;
+    }
+    const arrived = activity.some((a) => {
+      if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= rec.after) return false;
+      try {
+        const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
+        return body === rec.text || body.startsWith(`💬 回答: ${rec.text}`);
+      } catch {
+        return false;
+      }
+    });
+    if (arrived) {
+      commentTimedOut.current = null;
+      setPostError("");
+      let draft = "";
+      try {
+        draft = localStorage.getItem(draftKey) ?? "";
+      } catch {
+        // 読めなければ下書きは残す
+      }
+      if (draft.trim() === rec.text) setComment("");
+      showToast({ text: "先ほどのコメントは届いていました" });
+    } else {
+      setPostError("前回の送信は応答がありませんでした。もう一度押すと、届いたかを確かめてから送ります");
+    }
+  }, [commentTimedOut, activity]);
   const postComment = async () => {
     const text = comment.trim();
     if (!text || posting) return;
@@ -716,12 +763,24 @@ export default function TaskDetail({
           onAnsweredElsewhere={() => {
             if (!withdrawingRef.current) setAnsweredElsewhere(true);
           }}
-          onArchived={() => {
-            showToast({ text: "タスクを Archive しました(Archived の一覧で見られます)" });
-            if (onClose) onClose();
-            else router.push("/archived");
+          onArchived={(others) => {
+            // モーダル・行展開は閉じて知らせる。ページは遷移するとトーストが消えるので、その場に知らせを残す
+            if (onClose) {
+              showToast({
+                text: `タスクを Archive しました(Archived の一覧で見られます)${others ? `。他の質問 ${others}件も取り下げました` : ""}`,
+              });
+              onClose();
+            } else {
+              setArchivedHere(true);
+              void load(true);
+            }
           }}
         />
+      )}
+      {archivedHere && (
+        <div className="question-notice" role="status">
+          タスクを Archive しました。Archived の一覧で見られます
+        </div>
       )}
       {/* 別の所(ベル・他の端末)で回答された時は、質問カードが消えた跡地に知らせる */}
       {answeredElsewhere && task.status !== "waiting" && (
@@ -957,6 +1016,11 @@ export default function TaskDetail({
               if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) addSubtask();
             }}
           />
+          {subtaskNotice && (
+            <div className="question-notice" role="status">
+              {subtaskNotice}
+            </div>
+          )}
         </div>
       </div>
       <div className="activity">
@@ -1107,7 +1171,7 @@ function QuestionCards({
   taskId: string;
   onAnswered: () => void;
   onAnsweredElsewhere: () => void;
-  onArchived?: () => void;
+  onArchived?: (withdrawnOthers: number) => void;
 }) {
   const [list, setList] = useState<OpenQuestion[] | null>(null);
   const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
@@ -1191,7 +1255,7 @@ function QuestionCards({
         // 「Archive する」と答えて片付いた時は、そう知らせて詳細を閉じる(Archive 済みの編集画面が残っていた)
         const data = await res.json().catch(() => null);
         if (data?.task?.status === "archived" && onArchived) {
-          onArchived();
+          onArchived(data?.withdrawnOthers ?? 0);
           return;
         }
         onAnswered();

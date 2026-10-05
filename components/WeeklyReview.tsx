@@ -17,7 +17,7 @@ import {
   OFFLINE_LOADING,
   patchTask,
   QUEUE_EVENT,
-  readQueue,
+  queuedLabels,
   showToast,
   TOAST_DISMISS_EVENT,
   UNDO_TOAST_MS,
@@ -146,7 +146,9 @@ function CardQueue({
   }, [busy]);
   // 送信待ちで「後で見る」にしたカードは、手順の最後にもう一度出す(1回だけ。戻ってこなかった)
   const [revisit, setRevisit] = useState<ApiTask[]>([]);
-  const cards = [...tasks, ...revisit];
+  // 送信待ちを送った後に読み直した値(カードが古いまま、次の判断が送ったばかりの予定を上書きしていた)
+  const [fresh, setFresh] = useState<Record<string, ApiTask>>({});
+  const cards = [...tasks, ...revisit].map((t) => fresh[t.id] ?? t);
   const current = cards[idx] ?? null;
   const actions = current ? actionsFor(current) : [];
   // 送信待ちが残るカードは、押す前に判断できないと分かるようにする(押して初めて「スキップしました」と出ていた)
@@ -205,6 +207,12 @@ function CardQueue({
           })`
         );
         setIdx((v) => v + 1);
+        return;
+      }
+      // 予定日・締切が棚卸しの間に変わっていたら、見えている値と違うので判断を止めて見せ直す
+      if (check.task.scheduledDate !== current.scheduledDate || check.task.dueDate !== current.dueDate) {
+        setFresh((f) => ({ ...f, [current.id]: check.task }));
+        setNotice(`#${current.seq} は予定・締切が変わっていました。新しい値で見直してください`);
         return;
       }
       let ok = true;
@@ -395,7 +403,16 @@ function CardQueue({
               className="btn"
               onClick={async () => {
                 await flushQueue();
-                if (hasQueued(current.id)) setNotice("まだ送れません。電波の良い所でもう一度押してください");
+                if (hasQueued(current.id)) {
+                  setNotice("まだ送れません。電波の良い所でもう一度押してください");
+                  return;
+                }
+                // 送れたら読み直し、カードを新しい値で出し直す
+                const latest = await fetchWithTimeout(`/api/tasks/${current.id}`)
+                  .then((r) => (r.ok ? r.json() : null))
+                  .catch(() => null);
+                if (latest?.task) setFresh((f) => ({ ...f, [current.id]: latest.task }));
+                setNotice(`#${current.seq} の送信待ちを送りました。新しい値で見直してください`);
               }}
             >
               今すぐ送る
@@ -657,10 +674,3 @@ export default function WeeklyReview() {
   );
 }
 
-/** 送信待ちに残っている、このタスクの操作の名前(「#80 の予定変更」など) */
-function queuedLabels(id: string): string {
-  const labels = readQueue()
-    .filter((q) => q.id === id)
-    .map((q) => q.label ?? "更新");
-  return [...new Set(labels)].join("・") || "更新";
-}
