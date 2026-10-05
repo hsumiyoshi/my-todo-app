@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "check:css": "node scripts/ui-check/css.mjs"
+    "check:css": "node scripts/ui-check/css.mjs",
+    "test:e2e": "bash scripts/e2e/run.sh"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

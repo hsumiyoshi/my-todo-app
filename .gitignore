@@ -10,3 +10,4 @@ scripts/ui-check/out/
 scripts/ui-check/baseline/
 # 検証用の一時スクリプト(実行後に消す前提。消し忘れをコミットしない)
 .*.tmp.mjs
+scripts/e2e/out/
