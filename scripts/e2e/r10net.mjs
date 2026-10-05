@@ -100,6 +100,33 @@ await m.locator(".row", { hasText: `#${wSeq}` }).locator(".status-btn").first().
 await m.waitForTimeout(3500);
 check("queued then complete: 最後の操作(完了)が残る", (await statusOf(w.id)) === "done", await statusOf(w.id));
 
+// --- 12回目: 送信中の移動を取り消すと、逆の更新はその位置で送る(後ろに積んだ完了を打ち消さない)
+const y = (await api("/api/tasks?view=all")).tasks.find((z) => z.status === "todo" && ![t.id, u.id, v.id, w.id].includes(z.id));
+await m.route(`**/api/tasks/${y.id}`, async (route) => {
+  if (route.request().method() === "PATCH") await new Promise((r) => setTimeout(r, 1500));
+  await route.continue();
+});
+await m.evaluate((id) => {
+  const at = new Date().toISOString();
+  localStorage.setItem(
+    "todo:queue",
+    JSON.stringify([
+      { qid: "ya", id, patch: { status: "doing" }, at, undoPatch: { status: "todo" }, label: "移動" },
+      { qid: "yb", id, patch: { status: "done" }, at, undoPatch: { revert: true, from: "done" }, label: "完了" },
+    ])
+  );
+  window.dispatchEvent(new Event("online"));
+}, y.id);
+await m.waitForTimeout(500);
+await m.evaluate(() => {
+  const q = JSON.parse(localStorage.getItem("todo:queue") ?? "[]");
+  if (q[0]) q[0].undo = true;
+  localStorage.setItem("todo:queue", JSON.stringify(q));
+});
+await m.waitForTimeout(6000);
+check("undo in place: 移動の取り消しの後も、後に積んだ完了が残る", (await statusOf(y.id)) === "done", await statusOf(y.id));
+await m.unroute(`**/api/tasks/${y.id}`);
+
 // --- 記法だけの追加は、圏外でもその場でタイトルが空だと知らせる(以前は送信待ちに積まれ、つながった後に捨てられた)
 await m.goto(`${B}/`);
 await m.waitForTimeout(1000);

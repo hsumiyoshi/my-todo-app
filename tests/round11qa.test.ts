@@ -45,10 +45,10 @@ const aiTodo = (title: string, extra: Record<string, unknown> = {}) =>
 
 /* ===== 途中で失敗した時に何も書かない ===== */
 
-test("完了報告が長すぎる時は、完了も報告も書かない", () => {
+test("完了報告が長すぎる時は、完了も報告も書かない(上限ちょうどは通す)", () => {
   const t = aiTodo("長い報告");
   updateTask(t.id, { status: "doing" }, AI1);
-  throwsWith(() => completeTask(t.id, "x".repeat(20_000), AI1), /report/);
+  throwsWith(() => completeTask(t.id, "x".repeat(20_001), AI1), /report/);
   const after = getTask(t.id)!;
   assert.equal(after.status, "doing");
   assert.equal(after.completedBy, null);
@@ -64,7 +64,7 @@ test("回答が長すぎて記録できない時は、質問を回答済みに�
   assert.equal(getTask(t.id)?.status, "todo");
   const u = aiTodo("長すぎる回答");
   const q2 = askQuestion(u.id, "?", undefined, AI1);
-  throwsWith(() => answerQuestion(q2.id, "う".repeat(19_995), "human"), /answer/);
+  throwsWith(() => answerQuestion(q2.id, "う".repeat(20_001), "human"), /answer/);
   assert.equal(questionsForTask(u.id)[0].answeredAt, null);
   assert.equal(getTask(u.id)?.status, "waiting");
 });
@@ -218,4 +218,13 @@ test("待ち行列: 他のセッションが占有中の委任は数えない", 
   const t = aiTodo("占有中の委任");
   claimTask(t.id, "ai:claude-code:other");
   assert.equal(isQueued(getTask(t.id)!), false);
+});
+
+test("上限ちょうどの完了報告と回答は通す(接頭辞と引用の分で断らない)", () => {
+  const t = aiTodo("上限ちょうど");
+  updateTask(t.id, { status: "doing" }, AI1);
+  assert.equal(completeTask(t.id, "x".repeat(20_000), AI1)?.task.status, "done");
+  const u = aiTodo("上限ちょうどの回答");
+  const q = askQuestion(u.id, "あ".repeat(5_000), undefined, AI1);
+  assert.ok(answerQuestion(q.id, "い".repeat(20_000), "human").question.answeredAt);
 });
