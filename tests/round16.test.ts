@@ -116,3 +116,13 @@ test("人間がAI担当の日課を自分で完了しても、自動承認はし
   updateTask(t.id, { status: "done" }, "human");
   assert.notEqual(getTask(t.id)?.reviewedBy, "policy:auto");
 });
+
+test("着手より前に人間が書き換えた欄は、作業中の書き換えとして知らせない", () => {
+  const t = createTask({ title: "着手前の書き換え", status: "todo", assigneeType: "ai", acceptance: "A" }, "human");
+  updateTask(t.id, { acceptance: "A と B" }, "human");
+  updateTask(t.id, { status: "doing" }, AI1);
+  spreadLogs(t.id);
+  const item = sessionView(AI1).buckets.inProgress.find((i) => i.id === t.id);
+  assert.equal(item?.detail?.changedFields, undefined);
+  assert.equal(completeTask(t.id, "やった", AI1)?.humanChangedFields, undefined);
+});
