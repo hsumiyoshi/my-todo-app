@@ -15,7 +15,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "answer is required" }, { status: 400 });
   }
   try {
-    const result = answerQuestion(Number(id), String(body.answer), actor);
+    // 型は台帳で確かめる(String() で包むと、オブジェクトが "[object Object]" として回答になっていた)
+    const result = answerQuestion(Number(id), body.answer, actor);
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof ValidationError) {

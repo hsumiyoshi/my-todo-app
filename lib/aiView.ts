@@ -34,9 +34,14 @@ export function forMe(task: { assigneeType: string; assigneeId: string | null },
   return `ai:${task.assigneeId}` === me;
 }
 
-/** 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない */
-export function notDeferred(task: { scheduledDate: string | null }): boolean {
-  return !(task.scheduledDate && task.scheduledDate > todayStr());
+/**
+ * 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない。
+ * ただし締切が今日以前なら先送りより締切を優先して見せる(先送りしたまま締切を過ぎると、誰の欄にも出なかった)
+ */
+export function notDeferred(task: { scheduledDate: string | null; dueDate?: string | null }): boolean {
+  const today = todayStr();
+  if (task.dueDate && task.dueDate <= today) return true;
+  return !(task.scheduledDate && task.scheduledDate > today);
 }
 
 /** 他のセッションが作業占有中か */
@@ -53,6 +58,7 @@ export function isQueued(task: {
   assigneeId: string | null;
   status: string;
   scheduledDate: string | null;
+  dueDate?: string | null;
   claimedBy: string | null;
   claimedAt: string | null;
 }): boolean {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { addComment, addNote, ValidationError } from "@/lib/tasks";
+import { answerViaComment } from "@/lib/questions";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -19,6 +20,11 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     // 画面の定型ボタン(週次の「このまま」・催促・締切変更)は kind=note で記録する。
     // 会話のコメントと区別し、AIへの返信待ち(needsResponse)や停滞の判定に混ぜない
+    // 判断待ちのタスクへの人間のコメントは、未回答の質問への回答にする(AIに届かず止まるのを防ぐ)
+    if (body.kind !== "note") {
+      const answered = answerViaComment(id, body.text, actor);
+      if (answered) return NextResponse.json({ ok: true, answeredQuestion: answered.id }, { status: 201 });
+    }
     const ok = body.kind === "note" ? addNote(id, body.text, actor) : addComment(id, body.text, actor);
     if (!ok) {
       return NextResponse.json({ error: "not found" }, { status: 404 });

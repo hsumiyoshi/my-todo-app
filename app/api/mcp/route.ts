@@ -384,7 +384,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読む。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りだけ返す。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読む。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りだけ返す。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
         });
       }
     );
@@ -412,8 +412,12 @@ const handler = createMcpHandler(
         inputSchema: { id: z.string() },
       },
       async ({ id }) => {
-        if (!deleteTask(id, writer())) return fail(new Error("not found"));
-        return ok({ ok: true });
+        try {
+          if (!deleteTask(id, writer())) return fail(new Error("not found"));
+          return ok({ ok: true });
+        } catch (err) {
+          return fail(err);
+        }
       }
     );
 

@@ -36,6 +36,33 @@ function tasksDueOn(cmp: "<" | "=", date: string): Task[] {
     .map(toApi);
 }
 
+/**
+ * 直近24時間に共有プールへ戻したAI委任(名指しのAIが来なかった・作業が止まった)。
+ * 戻した時点で停滞ではなくなるので、記録から拾わないと人間が気づけない
+ */
+export function releasedRecently(now = Date.now()): Task[] {
+  const db = getDb();
+  const since = new Date(now - 24 * 3600_000).toISOString();
+  const ids = [
+    ...new Set(
+      db
+        .select({ taskId: activityLog.taskId })
+        .from(activityLog)
+        .where(and(eq(activityLog.action, "release"), gte(activityLog.createdAt, since)))
+        .all()
+        .map((l) => l.taskId)
+    ),
+  ];
+  if (ids.length === 0) return [];
+  // 人間担当は占有だけ外した物なので数えない(担当も状態も変えていない)
+  return db
+    .select()
+    .from(tasks)
+    .where(and(inArray(tasks.id, ids), eq(tasks.assigneeType, "ai")))
+    .all()
+    .map(toApi);
+}
+
 /** 今日(ローカル日付)自動浮上したタスク。深夜のcronで浮上→朝のダイジェストで通知、を成立させる */
 function promotedToday(today: string): Task[] {
   const db = getDb();
@@ -120,6 +147,10 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
       lines.push(`🤖 AI委任で止まっている ${aiStale.length}件: ${titles(aiStale.map((s) => s.task))}`);
     if (aiBacklog.length)
       lines.push(`📦 AIへ出していない(Backlog のAI委任) ${aiBacklog.length}件: ${titles(aiBacklog.map((s) => s.task))}`);
+
+    const released = releasedRecently();
+    if (released.length)
+      lines.push(`🔓 AIが来ず共有プールへ戻した ${released.length}件: ${titles(released)}`);
 
     const isMonday = new Date(`${today}T00:00:00`).getDay() === 1;
     if (isMonday) lines.push("📋 月曜: 週次レビューで棚卸しを");

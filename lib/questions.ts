@@ -53,6 +53,20 @@ export function askQuestion(
     );
   }
 
+  // 他のセッションの質問中に質問を重ねない。重ねると「質問: …」が上書きされ、
+  // 先の質問に回答が付いても判断待ちのまま残り、先に聞いたセッションが再開できない
+  if (task.status === "waiting" && actor.startsWith("ai:")) {
+    const others = db
+      .select({ askedBy: questions.askedBy })
+      .from(questions)
+      .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+      .all()
+      .filter((q) => q.askedBy !== actor);
+    if (others.length > 0) {
+      throw new ValidationError("他のセッションの質問に回答が付くまで、このタスクには質問できません。補足は add_comment を使ってください");
+    }
+  }
+
   // 先にステータス遷移(claimガード含む)を通す。拒否されるセッションの
   // 質問レコードだけが残る事故を防ぐため、質問の挿入はその後
   const summary = text.trim().slice(0, 60);
@@ -180,4 +194,24 @@ export function answerQuestion(
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
   return { question: toApiQuestion(updated), task };
+}
+
+/**
+ * 判断待ちのタスクに人間がコメントを書いたら、最も古い未回答の質問への回答として扱う。
+ * 選択肢を押さずにコメント欄で答えると、質問は未回答のまま残り、AIは待ち続けていた。
+ * 回答にしたら質問を返す(判断待ちでない・質問が無い時は null。呼び出し側は普通のコメントとして書く)
+ */
+export function answerViaComment(taskId: string, text: string, actor: Actor): ApiQuestion | null {
+  if (actor !== "human") return null;
+  const db = getDb();
+  const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+  if (!task || task.status !== "waiting") return null;
+  const oldest = db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+    .orderBy(asc(questions.createdAt), asc(questions.id))
+    .get();
+  if (!oldest) return null;
+  return answerQuestion(oldest.id, text, actor).question;
 }
