@@ -8,7 +8,7 @@ import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
 import { usePolling } from "./usePolling";
-import { enqueuePatch, openTask, showToast } from "./taskActions";
+import { enqueuePatch, fetchWithTimeout, flushQueue, openTask, QUEUE_EVENT, readQueue, showToast } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
@@ -128,6 +128,8 @@ export default function TaskDetail({
   const router = useRouter();
   // 一覧から渡されたデータで即描画し、履歴だけ後から取得する(モーダルの体感速度対策)
   const [task, setTask] = useState<ApiTask | null>(initial ?? null);
+  const taskRef = useRef(task);
+  taskRef.current = task;
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   const [children, setChildren] = useState<ApiTask[]>([]);
   const [subtaskTitle, setSubtaskTitle] = useState("");
@@ -153,6 +155,15 @@ export default function TaskDetail({
     }
   }, [draftKey]);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "queued">("idle");
+  // 送信待ちが送れたら「送信待ち」の表示を消す(送った後も橙のまま残っていた)
+  useEffect(() => {
+    if (saveState !== "queued") return;
+    const onQueue = () => {
+      if (!readQueue().some((q) => q.id === id)) setSaveState("saved");
+    };
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => window.removeEventListener(QUEUE_EVENT, onQueue);
+  }, [saveState, id]);
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
@@ -243,7 +254,8 @@ export default function TaskDetail({
   const saveNow = async (payload: string): Promise<boolean> => {
     try {
       setSaveState("saving");
-      const res = await fetch(`/api/tasks/${id}`, {
+      // 8秒で打ち切り、送信待ちへ回す(返らない回線で「保存中…」のまま止まっていた)
+      const res = await fetchWithTimeout(`/api/tasks/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: payload,
@@ -264,7 +276,7 @@ export default function TaskDetail({
       return false;
     } catch {
       // ネットワーク断: 一覧の操作と同じ送信待ちの列に積む(古い順に1本で送るので、後から送った古い値が新しい値を上書きしない)
-      enqueuePatch(id, JSON.parse(payload));
+      enqueuePatch(id, JSON.parse(payload), `#${task?.seq ?? ""} の編集`);
       lastSavedRef.current = payload;
       setSaveState("queued");
       return false;
@@ -323,20 +335,10 @@ export default function TaskDetail({
       if (touchedRef.current.has("title") && !f.title.trim()) return;
       const payload = buildPayload(f);
       if (payload === lastSavedRef.current || payload === "{}") return;
-      // keepalive付きでページ遷移中でも送り切る
-      fetch(`/api/tasks/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-        keepalive: true,
-      })
-        .then((res) => {
-          if (res.ok) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        })
-        .catch(() => {
-          // オフライン等で送れなかった編集は送信待ちの列に積む(つながったら一覧の操作と同じ順で送る)
-          enqueuePatch(id, JSON.parse(payload));
-        });
+      // 送信待ちの列に積んでから送る。応答を待つ間に PWA が止められても、端末に残って次に送れる
+      // (以前は応答を待ってから積んでいたので、返らないまま落ちると編集が消えた)
+      enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
+      void flushQueue();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -354,9 +356,10 @@ export default function TaskDetail({
     if (!title) return;
     // サブタスクは親と同じステータスで作る(親がDone/Archivedならtodo)。
     // 親Inboxの子が突然Todoビューに現れる違和感を防ぐ
-    // 判断待ちは質問でしか入れないので、判断待ちの親の子は Todo で作る
+    // 判断待ちは質問でしか入れないので、判断待ちの親の子は Todo で作る。
+    // 他者待ちの親の子も Todo(相手を待つのは親の仕事。継ぐと相手なしの他者待ちができていた)
     const childStatus =
-      task && !["done", "archived", "waiting"].includes(task.status) ? task.status : "todo";
+      task && !["done", "archived", "waiting", "waiting_ext"].includes(task.status) ? task.status : "todo";
     try {
       const res = await fetch("/api/tasks", {
         method: "POST",
@@ -401,6 +404,11 @@ export default function TaskDetail({
       });
       if (res.ok) {
         setComment("");
+        // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
+        if ((await res.json().catch(() => null))?.answeredQuestion) {
+          showToast({ text: "質問への回答として送りました" });
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        }
         load(false);
       } else {
         setPostError("コメントを送信できませんでした(本文は保持しています)");
@@ -710,7 +718,9 @@ export default function TaskDetail({
           />
           {postError && <div className="question-notice">{postError}</div>}
           <div className="comment-actions">
-            <span className="comment-hint">Ctrl+Enterで送信</span>
+            <span className="comment-hint">
+              {task?.status === "waiting" ? "判断待ちの間のコメントは、質問への回答として送ります" : "Ctrl+Enterで送信"}
+            </span>
             <button className="btn" onClick={postComment} disabled={posting || !comment.trim()}>
               {posting ? "送信中…" : "コメント"}
             </button>
@@ -796,17 +806,30 @@ function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 表示中の質問と、ここで回答した質問。別の所(ベル・他の端末)で回答されて消えた時だけ知らせる
+  const shown = useRef<Set<number>>(new Set());
+  const answeredHere = useRef<Set<number>>(new Set());
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/questions");
       if (!res.ok) return;
       const all = (await res.json()).questions as OpenQuestion[];
-      setList(all.filter((q) => q.taskId === taskId));
+      const mine = all.filter((q) => q.taskId === taskId);
+      const now = new Set(mine.map((q) => q.id));
+      const gone = [...shown.current].filter((id) => !now.has(id) && !answeredHere.current.has(id));
+      shown.current = now;
+      setList(mine);
+      if (gone.length > 0) {
+        // 状態チップが「判断待ち」のまま残らないよう、タスクも読み直す
+        setPicked(null);
+        setError("この質問は別の所で回答されました");
+        onAnswered();
+      }
     } catch {
       setError("オフラインのため質問を読み込めません");
     }
-  }, [taskId]);
+  }, [taskId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     load();
   }, [load]);
@@ -818,7 +841,7 @@ function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () 
     setBusy(true);
     setError("");
     try {
-      const res = await fetch(`/api/questions/${q.id}/answer`, {
+      const res = await fetchWithTimeout(`/api/questions/${q.id}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answer: value }),
@@ -829,6 +852,7 @@ function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () 
         // 別の所で回答済みなら、タスクの状態も読み直す(判断待ちのまま残さない)
         if (err.includes("回答済み")) onAnswered();
       } else {
+        answeredHere.current.add(q.id);
         setText("");
         setPicked(null);
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -836,7 +860,7 @@ function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () 
       }
       await load();
     } catch {
-      setError("オフラインのため送れませんでした。入力は残してあります");
+      setError("通信できず送れませんでした。入力は残してあります。もう一度押してください");
     } finally {
       setBusy(false);
     }

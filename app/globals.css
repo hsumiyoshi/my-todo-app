@@ -3399,6 +3399,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-modal {
     width: 100%;
+    /* キーボード表示中の 375px でも見出しと本文欄が上へ押し出されないよう、残りの高さに収めてスクロールさせる */
+    max-height: calc(100dvh - var(--kb, 0px) - 8px);
+    overflow-y: auto;
     background: var(--surface);
     border-radius: 14px 14px 0 0;
     padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
@@ -4746,6 +4749,21 @@ button.horizon-head {
 
 /* 押せないボタンは見た目でも分かるように薄くする(質問の「送る」など) */
 .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 週次: 最後のカードの後、取り消しの猶予の間だけ出す */
+.weekly-card-done {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* 質問の選択肢も、押せない間は薄くする(送信中に固まって見えないように) */
+.question-option:disabled {
   opacity: 0.5;
   cursor: default;
 }

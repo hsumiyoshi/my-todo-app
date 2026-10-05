@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
+import QueuedAdds from "./QueuedAdds";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { copyText } from "./CopyButton";
 import { DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
@@ -166,6 +167,8 @@ export default function TaskList({ status, query, tag }: Props) {
   const shown = searching || tag ? shownAll : shownAll.filter((t) => t.status === status);
   if (shown.length === 0) {
     return (
+      <>
+        {!searching && <QueuedAdds />}
       <div className="empty">
         {searching
           ? "検索結果はありません"
@@ -173,6 +176,7 @@ export default function TaskList({ status, query, tag }: Props) {
             ? "Inboxは空です"
             : "タスクはありません"}
       </div>
+      </>
     );
   }
 
@@ -261,6 +265,8 @@ export default function TaskList({ status, query, tag }: Props) {
   };
 
   return (
+    <>
+    {!searching && <QueuedAdds />}
     <div className="task-group" ref={groupRef}>
       {active.map((task, i) => renderRow(task, i))}
       {snoozed.length > 0 && (
@@ -284,5 +290,6 @@ export default function TaskList({ status, query, tag }: Props) {
         />
       )}
     </div>
+    </>
   );
 }

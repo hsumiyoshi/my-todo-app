@@ -61,8 +61,15 @@ export async function submitQuickAdd(
       ? crypto.randomUUID()
       : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   const body = { quick, clientId, ...(status ? { status } : {}), ...(waitingFor ? { waitingFor } : {}) };
+  // 記法だけでタイトルが空なら、圏外でも今ここで知らせる(送信待ちに積むと、つながった後に 400 で捨てられていた)
+  if (!parseQuickInput(quick, todayLocal()).title.trim()) {
+    return { ok: false, error: "タイトルが空です(記法だけでは登録できません)" };
+  }
+  const { fetchWithTimeout } = await import("./taskActions");
   try {
-    const res = await fetch("/api/tasks", {
+    // 応答は8秒で打ち切る(返らない回線で「追加中…」のまま追加欄が使えなくなっていた)。
+    // 打ち切った物も同じ clientId で送信待ちに積むので、届いていても台帳は二重に作らない
+    const res = await fetchWithTimeout("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -214,6 +221,13 @@ export default function QuickAdd() {
           className="qa-who"
           value={who}
           onChange={(e) => setWho(e.target.value)}
+          onKeyDown={(e) => {
+            // 本文欄と同じく Enter で追加する(欄が form の外にあるので自分で送る。変換確定の Enter は除く)
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault();
+              submit();
+            }
+          }}
           placeholder="誰(何)を待つ?(例: 税理士から決算資料)"
           aria-label="待ち相手"
         />

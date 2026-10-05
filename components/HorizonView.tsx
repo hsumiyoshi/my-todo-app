@@ -3,6 +3,7 @@
 import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import QueuedAdds from "./QueuedAdds";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
@@ -18,7 +19,6 @@ import {
   moveStatus,
   patchTask,
   QUEUE_EVENT,
-  queuedAdds,
   rescheduleTask,
 } from "./taskActions";
 import { addDays, fmtShort, todayLocal, weekEnd as weekEndOf } from "./dates";
@@ -241,16 +241,7 @@ export default function HorizonView() {
       <QuickAdd />
 
       {/* 圏外で追加して送信待ちの物。一覧に出ないと同じ思いつきをもう一度追加しやすい */}
-      {queuedAdds().length > 0 && (
-        <div className="queued-adds" role="status">
-          <span className="queued-adds-label">送信待ちの追加</span>
-          {queuedAdds().map((title, i) => (
-            <span key={`${title}-${i}`} className="queued-adds-item">
-              {title}
-            </span>
-          ))}
-        </div>
-      )}
+      <QueuedAdds />
 
       {/* 自分が判断すべきこと(質問・検収・未整理)を先頭の1行にまとめる。0件の項目は出さない */}
       {pending.questions + pending.review + inboxCount > 0 && (

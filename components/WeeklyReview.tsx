@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
@@ -9,7 +9,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
-import { dueFollows, OFFLINE_LOADING, patchTask, showToast } from "./taskActions";
+import { dueFollows, fetchWithTimeout, OFFLINE_LOADING, patchTask, showToast, UNDO_TOAST_MS } from "./taskActions";
 import { DueChip, SchedChip } from "./RowParts";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -127,9 +127,18 @@ function CardQueue({
   // 日付を決め直す時の日付(既定は今週の日曜)
   // 日付は選ぶまで空(既定を今週の日曜にすると「今週中へ」と同じ結果のボタンが2つ並ぶ)
   const [date, setDate] = useState("");
+  // カードが変わったら日付を空に戻す(前のカードで選んだ日が次のカードに残り、キー「2」で揃ってしまう)
+  useEffect(() => setDate(""), [idx]);
+  // 最後のカードを取り消せる間(トーストの間)は次の手順へ進まない。進むと取り消しても画面と件数が戻らない
+  const undoUntil = useRef(0);
+  const movedRef = useRef(0);
+  movedRef.current = moved;
 
   useEffect(() => {
-    if (!current) onFinish(moved);
+    if (current) return;
+    const wait = Math.max(0, undoUntil.current - Date.now());
+    const timer = setTimeout(() => onFinish(movedRef.current), wait);
+    return () => clearTimeout(timer);
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (action: CardAction, dateOverride?: string) => {
@@ -147,7 +156,7 @@ function CardQueue({
     }
     setBusy(true);
     try {
-      const check = await fetch(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
+      const check = await fetchWithTimeout(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
       if (!check || check.task.status !== current.status) {
         setNotice(
           `#${current.seq} は棚卸し中に状態が変わっていたためスキップしました(現在: ${
@@ -159,7 +168,7 @@ function CardQueue({
       }
       let ok = true;
       if (Object.keys(patch).length > 0) {
-        const res = await fetch(`/api/tasks/${current.id}`, {
+        const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(patch),
@@ -168,7 +177,7 @@ function CardQueue({
       }
       const note = action.comment?.(current, chosen);
       if (ok && note) {
-        const res = await fetch(`/api/tasks/${current.id}/comments`, {
+        const res = await fetchWithTimeout(`/api/tasks/${current.id}/comments`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           // 定型の記録(催促・締切変更・「このまま」)は会話と区別する
@@ -182,6 +191,7 @@ function CardQueue({
         const done = current;
         const at = idx;
         const changed = Object.keys(patch);
+        if (changed.length > 0) undoUntil.current = Date.now() + UNDO_TOAST_MS;
         const md = (d: string) => d.slice(5).replace("-", "/");
         const what =
           patch.status === "archived"
@@ -213,6 +223,7 @@ function CardQueue({
                       }
                     });
                     setMoved((v) => Math.max(0, v - 1));
+                    undoUntil.current = 0;
                     setIdx(at);
                   },
                 },
@@ -223,7 +234,7 @@ function CardQueue({
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       setIdx((v) => v + 1);
     } catch {
-      setNotice("オフラインのため更新できませんでした");
+      setNotice("通信できませんでした。電波の良い所でもう一度押してください");
     } finally {
       setBusy(false);
     }
@@ -245,7 +256,17 @@ function CardQueue({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, busy, date]);
 
-  if (!current) return null;
+  if (!current) {
+    // 最後のカードの後: 取り消しの猶予の間だけ待ち、すぐ進みたい時はボタンで進む
+    return tasks.length > 0 && undoUntil.current > Date.now() ? (
+      <div className="weekly-card weekly-card-done">
+        <p>この手順のカードは終わりました。取り消すならトーストから(数秒で次の手順へ進みます)</p>
+        <button className="btn primary" onClick={() => { undoUntil.current = 0; onFinish(movedRef.current); }}>
+          次の手順へ
+        </button>
+      </div>
+    ) : null;
+  }
   const today = todayLocal();
   return (
     <>

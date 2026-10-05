@@ -107,6 +107,32 @@ export default function MobileQuickAdd() {
 
   // 追加先が他者待ちなら、誰(何)を待つかを聞く(相手の無い他者待ちは、週次で催促先が分からない)
   const [who, setWho] = useState("");
+  // 追加先と待ち相手も下書きと一緒に退避する(再読込で本文だけ戻り、他者待ちの相手が消えていた)
+  const skipFirstSave = useRef(true);
+  useEffect(() => {
+    try {
+      const meta = JSON.parse(localStorage.getItem(`${DRAFT_KEY}:meta`) ?? "null") as { picked?: string | null; who?: string } | null;
+      if (meta) {
+        if (meta.picked) setPicked(meta.picked);
+        if (meta.who) setWho(meta.who);
+      }
+    } catch {
+      // 読めなければ自動のまま
+    }
+  }, []);
+  useEffect(() => {
+    // 最初の1回は復元前の空の値なので書かない(書くと退避した相手を消してしまう)
+    if (skipFirstSave.current) {
+      skipFirstSave.current = false;
+      return;
+    }
+    try {
+      if (picked || who) localStorage.setItem(`${DRAFT_KEY}:meta`, JSON.stringify({ picked, who }));
+      else localStorage.removeItem(`${DRAFT_KEY}:meta`);
+    } catch {
+      // 保存できない環境では退避しない
+    }
+  }, [picked, who]);
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;

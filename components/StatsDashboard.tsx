@@ -58,7 +58,8 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
   }, [daily]);
   const width = 660;
   const height = 190;
-  const pad = { left: 30, right: 6, top: 8, bottom: 22 };
+  // 右端の「今日」を棒の中央に置くので、はみ出す分だけ右を空ける
+  const pad = { left: 30, right: 14, top: 8, bottom: 22 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const maxTotal = niceMax(Math.max(1, ...daily.map((d) => d.human + d.ai)));
@@ -144,7 +145,7 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
                     />
                   )}
                   {isToday && !isFirstOfWeek && (
-                <text x={x + barW / 2} y={height - 6} textAnchor="end" className="viz-tick">
+                <text x={x + barW / 2} y={height - 6} textAnchor="middle" className="viz-tick">
                   今日
                 </text>
               )}
