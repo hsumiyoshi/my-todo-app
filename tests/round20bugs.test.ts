@@ -89,6 +89,8 @@ test("BUG-H 日課の差し戻しを次回分へ引き継いでも、作業中�
   const t = createTask({ title: "H", status: "todo", assigneeType: "ai", acceptance: "A", recur: "day", scheduledDate: todayStr() }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   addComment(t.id, "列名は日本語にして", "human");
+  // 着手とコメントが同じミリ秒になると前後が決まらない(半分ほどの確率で落ちていた)。時刻を離す
+  spreadAll();
   completeTask(t.id, "やった", AI1);
   const next = getDb().select().from(tasksT).where(eq(tasksT.recurFrom, t.id)).get()!;
   reviewTask(t.id, "reject", "直して", "human");

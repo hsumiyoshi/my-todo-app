@@ -13,6 +13,7 @@ import {
   dueFollows,
   fetchWithTimeout,
   getJson,
+  isModalOpen,
   flushQueue,
   hasQueued,
   OFFLINE_LOADING,
@@ -157,6 +158,8 @@ function CardQueue({
   const [stuckId, setStuckId] = useState<string | null>(null);
   // 押し直した時刻(押し直しても表示が変わらず、押せたかが分からなかった)
   const [stuckAt, setStuckAt] = useState("");
+  // 送信待ちの間に判断のキーを押したカード(案内をそのカード・その間だけ出す)
+  const [keyBlockedId, setKeyBlockedId] = useState<string | null>(null);
   const actions = current ? actionsFor(current) : [];
   // 送信待ちが残るカードは、押す前に判断できないと分かるようにする(押して初めて「スキップしました」と出ていた)
   const [, setQueueTick] = useState(0);
@@ -205,9 +208,13 @@ function CardQueue({
       if (hasQueued(current.id)) await flushQueue();
       // 送り切れなければ、この判断も後回しにする(先に送ると、届いた古い更新が週次の判断を上書きした)
       if (hasQueued(current.id)) {
-        // 「後で見る」と同じく最後にもう一度出す(黙って手順から外れていた)
-        setNotice(`#${current.seq} は送信待ちの更新が残っているため後回しにしました。手順の最後にもう一度出します`);
-        if (idx < tasks.length) setRevisit((r) => [...r, current]);
+        // 「後で見る」と同じく最後にもう一度出す(黙って手順から外れていた)。出し直したカードは今回は飛ばす
+        if (idx < tasks.length) {
+          setNotice(`#${current.seq} は送信待ちの更新が残っているため後回しにしました。手順の最後にもう一度出します`);
+          setRevisit((r) => [...r, current]);
+        } else {
+          setNotice(`#${current.seq} は送信待ちの更新が残っているため、今回は飛ばしました`);
+        }
         setIdx((v) => (v === pressedAt ? v + 1 : v));
         return;
       }
@@ -290,7 +297,7 @@ function CardQueue({
                       ...(note
                         ? { note: "↩ 週次レビューの判断を取り消した", noteKey: `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` }
                         : {}),
-                    });
+                    }, { label: `#${done.seq} の週次の判断の取り消し` });
                     setMoved((v) => Math.max(0, v - 1));
                     undoUntil.current = 0;
                     setIdx(at);
@@ -316,6 +323,8 @@ function CardQueue({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -324,7 +333,8 @@ function CardQueue({
         e.preventDefault();
         // 送信待ちの間はボタンと同じくキーも受け付けず、送り方を案内する(キーだけが通り、カードが手順から消えた)
         if (queued) {
-          setNotice(`#${current?.seq} は送信待ちの変更があるため、まだ判断できません。「今すぐ送る」か「後で見る」を押してください`);
+          // この案内はそのカードの送信待ちが残る間だけ出す(送れた後もカードが替わった後も残っていた)
+          setKeyBlockedId(current?.id ?? null);
           return;
         }
         act(hit);
@@ -425,12 +435,7 @@ function CardQueue({
         {queued && (
           <div className="review-notice" role="status">
             このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで判断できません
-            {/* 送れなかったことは別の行にエラーの色で出す(括弧書きでは気づかなかった) */}
-            {stuckId === current.id && (
-              <span className="weekly-stuck" role="alert">
-                {stuckAt} に送り直しましたが、#{current.seq} はまだ送れません。電波の良い所でもう一度押してください
-              </span>
-            )}{" "}
+{" "}
             {/* 帯まで戻らずにその場で送れるようにする。送れなければ一度だけ知らせる */}
             <button
               className="btn"
@@ -449,6 +454,11 @@ function CardQueue({
                   }
                   // 送れたら読み直し、カードを新しい値で出し直す(送れた知らせはトーストに任せる。2つ重なっていた)
                   const latest = await getJson(`/api/tasks/${current.id}`);
+                  if (latest?.notFound) {
+                    setNotice(`#${current.seq} は削除されていたので飛ばしました`);
+                    setIdx((v) => (v === at ? v + 1 : v));
+                    return;
+                  }
                   // 送った結果、置き場が変わった(完了など)カードは手順の対象ではないので飛ばす
                   if (latest?.task && base && latest.task.status !== base.status) {
                     setNotice(`#${current.seq} は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので飛ばしました`);
@@ -474,6 +484,19 @@ function CardQueue({
             >
               {idx < tasks.length ? "後で見る" : "今回は飛ばす"}
             </button>
+            {/* 送れなかったことは、押し直すボタンの下の別の行にエラーの色で出す
+                (ボタンの上に出すと、375px でボタンが判断バーの裏へ押し出された) */}
+            {stuckId === current.id && (
+              <span className="weekly-stuck" role="alert">
+                {stuckAt} に送り直しましたが、#{current.seq} はまだ送れません。電波の良い所でもう一度押してください
+              </span>
+            )}
+            {/* 判断のキーを押した時の案内も、この帯の中に出す(送れた後・カードが替わった後は帯ごと消える) */}
+            {keyBlockedId === current.id && (
+              <span className="weekly-stuck" role="status">
+                送信待ちの変更があるため、まだ判断できません。「今すぐ送る」か「{idx < tasks.length ? "後で見る" : "今回は飛ばす"}」を押してください
+              </span>
+            )}
           </div>
         )}
         <div className="weekly-actions">
@@ -580,8 +603,24 @@ export default function WeeklyReview() {
     setData({ inbox: all.filter((t) => t.status === "inbox").length, overdue, waiting, backlog, retro });
   }, [router]);
 
+  // 読み込めていない間だけ、つながった時・画面に戻った時に読み直す(オフライン表示のまま止まっていた)。
+  // 読み込めた後は読み直さない(手順の途中でカードの並びが変わる)
+  const loadedRef = useRef(false);
+  loadedRef.current = data !== null;
   useEffect(() => {
     load();
+    const reload = () => {
+      if (!loadedRef.current) void load();
+    };
+    const onVisible = () => {
+      if (!document.hidden) reload();
+    };
+    window.addEventListener("online", reload);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", reload);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   const step = STEPS[stepIdx];

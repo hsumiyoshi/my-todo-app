@@ -6,7 +6,7 @@ import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { fetchWithTimeout, OFFLINE_LOADING, showToast } from "./taskActions";
+import { fetchWithTimeout, isModalOpen, OFFLINE_LOADING, showToast } from "./taskActions";
 import TaskModal from "./TaskModal";
 import { revealAboveBar } from "./useKeyboardInset";
 import { usePolling } from "./usePolling";
@@ -204,6 +204,8 @@ export default function ReviewView() {
   tasksRef.current = tasks;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;

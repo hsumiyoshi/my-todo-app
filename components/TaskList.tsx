@@ -12,7 +12,7 @@ import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { fmtShort, todayLocal } from "./dates";
-import { applyQueued, completeWithUndo, fetchTasksCached, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
+import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
 import { STATUS_ORDER, type ApiTask } from "./types";
 
 interface Props {
@@ -102,6 +102,8 @@ export default function TaskList({ status, query, tag }: Props) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -128,7 +130,7 @@ export default function TaskList({ status, query, tag }: Props) {
       if (e.key === "x") {
         e.preventDefault();
         // 完了の取り消しは直前のステータスへ戻す(サーバー側で履歴から復元)
-        if (current.status === "done") patchTask(current.id, { revert: true, from: "done" });
+        if (current.status === "done") patchTask(current.id, { revert: true, from: "done" }, { label: `#${current.seq} の完了の取り消し` });
         else completeWithUndo(current); // 取り消しトーストを出す(タップ・メニューと同じ)
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
@@ -139,11 +141,11 @@ export default function TaskList({ status, query, tag }: Props) {
         );
         const delta = e.shiftKey ? -1 : 1;
         const next = order[(order.indexOf(current.status) + delta + order.length) % order.length];
-        patchTask(current.id, { status: next });
+        patchTask(current.id, { status: next }, { label: `#${current.seq} の移動` });
       } else if (e.key === "1") {
         e.preventDefault();
         // 優先度はP1フラグのトグルに簡素化(P0/P2/P3は詳細画面で)
-        patchTask(current.id, { priority: current.priority !== null ? null : 1 });
+        patchTask(current.id, { priority: current.priority !== null ? null : 1 }, { label: `#${current.seq} の優先度` });
       } else if (e.key === "e" || e.key === "Enter") {
         e.preventDefault();
         setExpandedId(expandedRef.current === current.id ? null : current.id);

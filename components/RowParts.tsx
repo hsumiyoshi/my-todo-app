@@ -46,7 +46,7 @@ export function RowLead({
       />
       {!compact && (
         <>
-          <PriorityChip priority={task.priority} onChange={(next) => patchTask(task.id, { priority: next })} />
+          <PriorityChip priority={task.priority} onChange={(next) => patchTask(task.id, { priority: next }, { label: `#${task.seq} の優先度` })} />
           <CopyButton text={`#${task.seq} ${task.title}`} title="ID+タスク名をコピー" />
         </>
       )}

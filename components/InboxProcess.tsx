@@ -9,6 +9,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import {
   fetchWithTimeout,
   getJson,
+  isModalOpen,
   readJson,
   flushQueue,
   hasQueued,
@@ -101,16 +102,40 @@ export default function InboxProcess() {
     const tasks = (body as unknown as { tasks: ApiTask[] }).tasks;
     // 入れた順(古い順)に裁く
     tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    setQueue(tasks);
+    // 読み直しは差分で取り込む。今の並び(取り消して戻したカード・後回し)は保ち、新しく Inbox に来た物だけ末尾に足す
+    // (丸ごと差し替えると、取り消しで戻ったカードの位置と書きかけの欄が崩れた)
+    setQueue((q) => {
+      if (!q) return tasks;
+      const fresh = new Map(tasks.map((t) => [t.id, t]));
+      const kept = q.filter((t) => fresh.has(t.id)).map((t) => fresh.get(t.id)!);
+      const known = new Set(kept.map((t) => t.id));
+      return [...kept, ...tasks.filter((t) => !known.has(t.id))];
+    });
     // 「後で」にした物は読み直しでも先頭へ戻さない(戻すのは「後回しをもう一度見る」だけ)
     return true;
   }, [router]);
 
   useEffect(() => {
     load();
+    // つながった時・画面に戻った時・別の所で台帳が変わった時(送った完了の取り消しなど)に読み直す
+    // (遅い回線で一度オフライン表示になると、つながっても読み直さなかった)
+    const reload = () => void load();
+    const onVisible = () => {
+      if (!document.hidden) reload();
+    };
+    window.addEventListener("online", reload);
+    window.addEventListener(REFRESH_EVENT, reload);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", reload);
+      window.removeEventListener(REFRESH_EVENT, reload);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   const current = queue?.find((t) => !skipped.has(t.id)) ?? null;
+  const currentIdRef = useRef<string | null>(null);
+  currentIdRef.current = current?.id ?? null;
   // 送信待ちが残るカードは、押す前に振り分けられないと分かるようにする(押して初めてエラーが出ていた)
   const [, setQueueTick] = useState(0);
   useEffect(() => {
@@ -270,9 +295,14 @@ export default function InboxProcess() {
           action: {
             label: "取り消す",
             run: () => {
-              void patchTask(handled.id, { revert: true, from: "done" });
+              void patchTask(handled.id, { revert: true, from: "done" }, { label: `#${handled.seq} の完了の取り消し` });
               setDone((v) => Math.max(0, v - 1));
-              setQueue((q) => [handled, ...(q ?? [])]);
+              // 今のカードの後ろに戻す(先頭に戻すと、今のカードの書きかけの題名が入れ直しで消えた)
+              setQueue((q) => {
+                const list = (q ?? []).filter((t) => t.id !== handled.id);
+                const at = list.findIndex((t) => t.id === currentIdRef.current);
+                return at < 0 ? [handled, ...list] : [...list.slice(0, at + 1), handled, ...list.slice(at + 1)];
+              });
             },
           },
         });
@@ -294,6 +324,8 @@ export default function InboxProcess() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
+      if (isModalOpen()) return;
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -455,8 +487,15 @@ export default function InboxProcess() {
                     }
                     // 送った結果、Inbox から出た(完了など)カードは、知らせてから外す(黙って次のカードに替わっていた)
                     const latest = await getJson(`/api/tasks/${current.id}`);
-                    if (latest?.task && latest.task.status !== "inbox") {
-                      showToast({ text: `#${current.seq} は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので外しました` });
+                    if (latest?.notFound || (latest?.task && latest.task.status !== "inbox")) {
+                      // 知らせたカードは読み直しを待たずに外す(読み直しに失敗するとカードが残っていた)。題名も添える
+                      const name = current.title.length > 18 ? `${current.title.slice(0, 18)}…` : current.title;
+                      showToast({
+                        text: latest?.notFound
+                          ? `#${current.seq}「${name}」は削除されていたので外しました`
+                          : `#${current.seq}「${name}」は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので外しました`,
+                      });
+                      setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
                     }
                     // 送れた知らせは列のトーストに任せる(2つ重なっていた)。読み直して欄を新しい値で入れ直す
                     // 読み直せなくても一覧は消さず、知らせてボタンを戻す

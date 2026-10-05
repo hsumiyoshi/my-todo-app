@@ -2,11 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import TaskDetail from "./TaskDetail";
-import { TOAST_CLEAR_EVENT } from "./taskActions";
+import { modalLayer, TOAST_CLEAR_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
-
-/** 開いているモーダルの数(スクロール止めを外す時期を決める) */
-let openModals = 0;
 
 export default function TaskModal({
   id,
@@ -30,18 +27,17 @@ export default function TaskModal({
   useEffect(() => {
     // 開いているモーダルを数え、最後の1枚を閉じた時だけスクロール止めを外す
     // (サブタスクを重ねて開き、上の1枚を閉じると、親が開いたまま背景がスクロールした)
-    openModals += 1;
-    const depth = openModals;
+    const depth = modalLayer.open();
     // Escape は一番上の1枚だけを閉じる(重ねて開いた2枚がどちらも閉じていた)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && depth === openModals) onCloseRef.current();
+      if (e.key === "Escape" && depth === modalLayer.count()) onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      openModals = Math.max(0, openModals - 1);
-      if (openModals === 0) document.body.style.overflow = "";
+      modalLayer.close();
+      if (modalLayer.count() === 0) document.body.style.overflow = "";
     };
   }, []);
 

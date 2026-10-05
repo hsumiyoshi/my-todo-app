@@ -18,6 +18,25 @@ export const TOAST_DISMISS_EVENT = "todo:toast-dismiss";
 /** どの画面からでもタスクをモーダルで開く(detail: { id })。PWAで別ページに飛んで戻れなくなるのを防ぐ */
 export const OPEN_TASK_EVENT = "todo:open-task";
 
+/**
+ * 開いているモーダルの数。一番上の層だけがキーを受けるように、一覧・週次などのキー操作はモーダルの間は止める
+ * (モーダルを開いたまま「1」「s」「x」を押すと、裏の一覧の行が変わっていた)
+ */
+let modalCount = 0;
+export const modalLayer = {
+  open(): number {
+    modalCount += 1;
+    return modalCount;
+  },
+  close() {
+    modalCount = Math.max(0, modalCount - 1);
+  },
+  count(): number {
+    return modalCount;
+  },
+};
+export const isModalOpen = () => modalCount > 0;
+
 /** initial: 手元にある値(サブタスクの一覧など)。渡すと読み込みを待たずに描く(白紙の「読み込み中…」が出ていた) */
 export function openTask(id: string, initial?: ApiTask) {
   window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial } }));

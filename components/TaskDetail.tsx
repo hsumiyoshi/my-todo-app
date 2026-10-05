@@ -212,10 +212,11 @@ export default function TaskDetail({
       // 詳細の保存状態は、詳細の編集の物だけで決める。一覧の移動・完了が捨てられた時は別に知らせる
       // (何も編集していない詳細に「保存できませんでした」と出て、編集が消えたと誤解させた)。
       // このタブで捨てた物は列のトーストが既に知らせている
-      // 詳細の編集はここで受け持つ(閉じた後なら、列の側が知らせる)
-      if (!d.label || d.label.endsWith("の編集")) e.preventDefault();
-      if (d.label && !d.label.endsWith("の編集")) {
-        if (d.remote) showToast({ id: "dropped", text: `別のタブで押した${d.label}を送れませんでした: ${jaError(d.error)}`, tone: "error" });
+      // 詳細の編集だけをここで受け持つ(閉じた後なら、列の側が知らせる)。
+      // ラベルの無い操作も詳細の物ではない(何も編集していない詳細に「保存できませんでした」が出た)
+      if (d.label?.endsWith("の編集")) e.preventDefault();
+      if (!d.label?.endsWith("の編集")) {
+        if (d.remote) showToast({ id: "dropped", text: `別のタブで押した${d.label ?? "更新"}を送れませんでした: ${jaError(d.error)}`, tone: "error" });
         return;
       }
       droppedRef.current = true;
@@ -258,6 +259,8 @@ export default function TaskDetail({
   // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
   // 未回答の質問(コメント欄の回答先の見通しに使う)。台帳と同じ順で決める: 片付けの語 → 選択肢が1つの質問と一致 → 最も古い質問
   const [openQs, setOpenQs] = useState<OpenQuestion[]>([]);
+  // コメント欄で答えた質問(質問カードをすぐ読み直す)
+  const [commentAnswered, setCommentAnswered] = useState<{ id: number; n: number } | null>(null);
   // 台帳と同じ関数で決める(画面だけ別の判定にすると、予告と実際の回答先が食い違った)。空欄の時は出さない
   const commentTarget = openQs.length >= 2 && comment.trim() ? pickAnswerTarget(openQs, comment) ?? null : null;
   // 一緒に取り下げた質問の数も持つ(ページでは件数が出ず、モーダルと違っていた)
@@ -767,6 +770,7 @@ export default function TaskDetail({
           return;
         }
         if (posted?.answeredQuestion) {
+          setCommentAnswered((c) => ({ id: Number(posted.answeredQuestion), n: (c?.n ?? 0) + 1 }));
           // どの質問への回答になったかと、残りの質問の数を出す(重ねた質問で、別の質問の回答になっても分からなかった)
           const q = String(posted.questionText ?? "");
           const head = q ? `「${q.length > 20 ? `${q.slice(0, 20)}…` : q}」への` : "質問への";
@@ -875,6 +879,7 @@ export default function TaskDetail({
         <QuestionCards
           taskId={task.id}
           onList={setOpenQs}
+          answeredViaComment={commentAnswered}
           onAnswered={() => load(true)}
           onAnsweredElsewhere={() => {
             if (!withdrawingRef.current) setAnsweredElsewhere(true);
@@ -1299,6 +1304,7 @@ function QuestionCards({
   onAnsweredElsewhere,
   onArchived,
   onList,
+  answeredViaComment,
 }: {
   taskId: string;
   onAnswered: () => void;
@@ -1306,6 +1312,8 @@ function QuestionCards({
   onArchived?: (withdrawnOthers: number) => void;
   /** 未回答の質問の一覧(コメント欄の回答先を、送る前に見せるため) */
   onList?: (list: OpenQuestion[]) => void;
+  /** コメント欄で答えた質問。すぐ読み直し、「別の所で回答」とは言わない(答えたカードが15秒ほど残っていた) */
+  answeredViaComment?: { id: number; n: number } | null;
 }) {
   const [list, setList] = useState<OpenQuestion[] | null>(null);
   const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
@@ -1352,6 +1360,12 @@ function QuestionCards({
       setError("オフラインのため質問を読み込めません");
     }
   }, [taskId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!answeredViaComment) return;
+    answeredHere.current.add(answeredViaComment.id);
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answeredViaComment?.n]);
   useEffect(() => {
     load();
   }, [load]);
