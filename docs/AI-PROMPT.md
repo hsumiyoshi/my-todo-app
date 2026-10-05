@@ -87,7 +87,7 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    不要になったと思うタスクは、ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)。
    片付けの選択肢は「Archive する」とだけ書く。「Archiveする」「アーカイブする」「Archive する(理由)」などは受け付けない(理由は質問文に書く)。
    作業の中身の選択肢は「ログをアーカイブ」のように対象を書く。
-   answered に `archiveRequested` があれば、人間は片付けを望んだ可能性がある。着手せず、「Archive する」「続ける」を聞き直す。
+   `archiveRequested` があれば、人間は片付けを望んだ可能性がある。どの欄に出ても着手せず、「Archive する」「続ける」を聞き直す。next_ai_tasks では `reask` に入る。
    add_comment は人間に通知されず、他のセッションの候補にも出続ける
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)

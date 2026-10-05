@@ -114,13 +114,14 @@ export interface SessionView {
 
 export function sessionView(me: Actor): SessionView {
   const seen = new Set<string>();
+  // 片付けを望んだらしい回答の印は、どの欄に出ても付ける(欄ごとに足していて、差し戻しの欄では落ちていた)
   const item = (task: Task, detail?: Record<string, unknown>): ViewItem => ({
     id: task.id,
     seq: task.seq,
     title: task.title,
     status: task.status,
     task,
-    detail,
+    detail: archiveRequestPending(task.id) ? { ...(detail ?? {}), archiveRequested: true } : detail,
   });
   /** 先に入った欄を優先し、同じタスクを後ろの欄に出さない */
   const take = (task: Task) => {

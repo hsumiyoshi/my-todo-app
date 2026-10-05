@@ -2344,7 +2344,9 @@ export function archiveRequestPending(id: string): boolean {
     .orderBy(desc(questions.createdAt), desc(questions.id))
     .all();
   const latest = rows[0];
-  if (!latest?.answeredAt || latest.answeredBy !== "human") return false;
+  // 回答者は問わない。重ねた質問の残りをAIが取り下げると、取り下げが最新の回答になり、先の印が消えていた
+  // (判断待ちごとの絞り込み episodeArchiveRequest が人間の回答だけを見る)
+  if (!latest?.answeredAt) return false;
   // 回答の後に人間が片付け以外の選択肢(「続ける」)と同じ言葉を書き足した時だけ、印を外す
   // (「お願いします」「理由: …」など何を書き足しても外れ、AIが再開していた)
   const others = parseOptions(latest.options).filter((o) => o.trim() !== ARCHIVE_OPTION).map((o) => normalizeAnswer(o));
