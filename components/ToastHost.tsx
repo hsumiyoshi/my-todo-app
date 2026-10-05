@@ -106,8 +106,9 @@ export default function ToastHost() {
         <button
           className="ghost-btn"
           onClick={() => {
-            spec.action!.run();
+            // 先に消してから実行する(実行中に出し直した同じ id のトーストを消さないように)
             dismiss(key);
+            spec.action!.run();
           }}
         >
           {spec.action.label}

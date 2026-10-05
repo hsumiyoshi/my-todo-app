@@ -155,6 +155,12 @@ export default function TaskDetail({
     }
   }, [draftKey]);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "queued">("idle");
+  const [answeredElsewhere, setAnsweredElsewhere] = useState(false);
+  useEffect(() => {
+    if (!answeredElsewhere) return;
+    const timer = setTimeout(() => setAnsweredElsewhere(false), 10_000);
+    return () => clearTimeout(timer);
+  }, [answeredElsewhere]);
   // 送信待ちが送れたら「送信待ち」の表示を消す(送った後も橙のまま残っていた)
   useEffect(() => {
     if (saveState !== "queued") return;
@@ -169,7 +175,7 @@ export default function TaskDetail({
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
-    !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance))
+    !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
   );
   // ユーザーが編集を始めたらサーバー値でフォームを上書きしない
   const dirty = useRef(false);
@@ -485,7 +491,19 @@ export default function TaskDetail({
         </div>
       )}
       {/* 判断待ちは、その場で質問に答えられるようにする(ベルを探しに行かせない) */}
-      {task.status === "waiting" && <QuestionCards taskId={task.id} onAnswered={() => load(true)} />}
+      {task.status === "waiting" && (
+        <QuestionCards
+          taskId={task.id}
+          onAnswered={() => load(true)}
+          onAnsweredElsewhere={() => setAnsweredElsewhere(true)}
+        />
+      )}
+      {/* 別の所(ベル・他の端末)で回答された時は、質問カードが消えた跡地に知らせる */}
+      {answeredElsewhere && task.status !== "waiting" && (
+        <div className="question-notice" role="status">
+          この質問は別の所で回答されました
+        </div>
+      )}
       <input
         className="title-input"
         value={form.title}
@@ -519,6 +537,12 @@ export default function TaskDetail({
         </div>
       )}
       <div className="meta-row">
+        {/* 他者待ちは誰(何)を待っているかを常に見せる(畳んだ欄の中だと催促したい時に分からない) */}
+        {task.status === "waiting_ext" && task.waitingFor && (
+          <span className="meta-chip waiting-chip" title="待ち相手">
+            待ち: {task.waitingFor}
+          </span>
+        )}
         <StatusPicker
           status={form.status}
           withLabel
@@ -717,10 +741,14 @@ export default function TaskDetail({
             }}
           />
           {postError && <div className="question-notice">{postError}</div>}
+          {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
+          {task?.status === "waiting" && (
+            <div className="comment-answer-note" role="note">
+              判断待ちの間のコメントは、未回答の質問への回答として送ります(取り消せません)
+            </div>
+          )}
           <div className="comment-actions">
-            <span className="comment-hint">
-              {task?.status === "waiting" ? "判断待ちの間のコメントは、質問への回答として送ります" : "Ctrl+Enterで送信"}
-            </span>
+            <span className="comment-hint">Ctrl+Enterで送信</span>
             <button className="btn" onClick={postComment} disabled={posting || !comment.trim()}>
               {posting ? "送信中…" : "コメント"}
             </button>
@@ -800,7 +828,15 @@ interface OpenQuestion {
 }
 
 /** タスク詳細の中で答える質問カード。選択肢は2回押しで確定(質問箱と同じ。回答は取り消せない) */
-function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () => void }) {
+function QuestionCards({
+  taskId,
+  onAnswered,
+  onAnsweredElsewhere,
+}: {
+  taskId: string;
+  onAnswered: () => void;
+  onAnsweredElsewhere: () => void;
+}) {
   const [list, setList] = useState<OpenQuestion[] | null>(null);
   const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
   const [text, setText] = useState("");
@@ -823,7 +859,7 @@ function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () 
       if (gone.length > 0) {
         // 状態チップが「判断待ち」のまま残らないよう、タスクも読み直す
         setPicked(null);
-        setError("この質問は別の所で回答されました");
+        onAnsweredElsewhere();
         onAnswered();
       }
     } catch {

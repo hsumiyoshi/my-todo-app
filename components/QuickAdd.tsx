@@ -156,7 +156,7 @@ export default function QuickAdd() {
     const waiting = effectiveAddStatus(quick, picked) === "waiting_ext";
     if (waiting && !who.trim()) {
       void import("./taskActions").then(({ showToast }) =>
-        showToast({ text: "他者待ちに入れるには、誰(何)を待つかを書いてください", tone: "error" })
+        showToast({ id: "quickadd-error", text: "他者待ちに入れるには、誰(何)を待つかを書いてください", tone: "error" })
       );
       return;
     }
@@ -168,8 +168,14 @@ export default function QuickAdd() {
       // 手で選んだ追加先はその1件だけに効かせる(モバイルの追加と同じ)
       setPicked(null);
       toastAdded(result.added);
+      // 直前の失敗の知らせを消し、続けて打てるよう本文欄へ戻る(待ち相手欄の Enter で追加した時も)
+      void import("./taskActions").then(({ TOAST_DISMISS_EVENT }) =>
+        window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "quickadd-error" } }))
+      );
+      // 送信中は入力欄が無効なので、有効に戻ってから焦点を移す
+      setTimeout(() => inputRef.current?.focus(), 0);
     } else {
-      void import("./taskActions").then(({ showToast }) => showToast({ text: result.error, tone: "error" }));
+      void import("./taskActions").then(({ showToast }) => showToast({ id: "quickadd-error", text: result.error, tone: "error" }));
     }
     setSaving(false);
   };

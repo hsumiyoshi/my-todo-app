@@ -444,8 +444,11 @@ export async function completeWithUndo(task: ApiTask) {
         label: batch.length > 1 ? "すべて取り消す" : "取り消す",
         run: () => {
           recentDone = [];
-          // 完了の応答を待ってから戻すので、遅い回線では時間がかかる。押せたことをすぐ見せる
-          showToast({ id: "complete", text: "取り消しています…" });
+          // 完了の応答を待ってから戻すので、遅い回線では時間がかかる。押せたことをすぐ見せる。
+          // 結果は別の id で出す(その間に別のタスクを完了した時の「取り消す」を上書きしない)
+          const latest = batch[batch.length - 1].task;
+          const label = latest.title.length > 18 ? `${latest.title.slice(0, 18)}…` : latest.title;
+          showToast({ id: "complete-result", text: `「${label}」の完了を取り消しています…` });
           const undone = batch.map((r) =>
             // 完了の送信が終わってから戻す(戻しが先に届くと、後から着いた完了で完了のままになる)。
             // 送信待ちならキューから外す(届いたかもしれない物は逆の更新も積む)。送信済みなら直前の状態へ戻す
@@ -460,8 +463,11 @@ export async function completeWithUndo(task: ApiTask) {
             window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
             showToast(
               oks.every(Boolean)
-                ? { id: "complete", text: batch.length > 1 ? `${batch.length}件の完了を取り消しました` : "完了を取り消しました" }
-                : { id: "complete", text: "完了を取り消せなかったタスクがあります", tone: "error" }
+                ? {
+                    id: "complete-result",
+                    text: batch.length > 1 ? `「${label}」ほか${batch.length - 1}件の完了を取り消しました` : `「${label}」の完了を取り消しました`,
+                  }
+                : { id: "complete-result", text: `「${label}」などの完了を取り消せませんでした`, tone: "error" }
             );
           });
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));

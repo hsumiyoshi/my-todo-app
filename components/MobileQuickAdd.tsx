@@ -112,7 +112,8 @@ export default function MobileQuickAdd() {
   useEffect(() => {
     try {
       const meta = JSON.parse(localStorage.getItem(`${DRAFT_KEY}:meta`) ?? "null") as { picked?: string | null; who?: string } | null;
-      if (meta) {
+      // 本文の下書きがある時だけ戻す(本文を消した後の追加先・相手が、数日後の別の追加の既定になっていた)
+      if (meta && localStorage.getItem(DRAFT_KEY)) {
         if (meta.picked) setPicked(meta.picked);
         if (meta.who) setWho(meta.who);
       }
@@ -127,12 +128,12 @@ export default function MobileQuickAdd() {
       return;
     }
     try {
-      if (picked || who) localStorage.setItem(`${DRAFT_KEY}:meta`, JSON.stringify({ picked, who }));
+      if ((picked || who) && value.trim()) localStorage.setItem(`${DRAFT_KEY}:meta`, JSON.stringify({ picked, who }));
       else localStorage.removeItem(`${DRAFT_KEY}:meta`);
     } catch {
       // 保存できない環境では退避しない
     }
-  }, [picked, who]);
+  }, [picked, who, value]);
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;

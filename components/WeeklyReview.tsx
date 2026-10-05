@@ -9,7 +9,15 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
-import { dueFollows, fetchWithTimeout, OFFLINE_LOADING, patchTask, showToast, UNDO_TOAST_MS } from "./taskActions";
+import {
+  dueFollows,
+  fetchWithTimeout,
+  OFFLINE_LOADING,
+  patchTask,
+  showToast,
+  TOAST_DISMISS_EVENT,
+  UNDO_TOAST_MS,
+} from "./taskActions";
 import { DueChip, SchedChip } from "./RowParts";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -122,6 +130,16 @@ function CardQueue({
   const [moved, setMoved] = useState(0);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  // 1秒を超えたら送信中と出す(ボタンが薄くなるだけだと、固まったように見えた)
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), 1000);
+    return () => clearTimeout(timer);
+  }, [busy]);
   const current = tasks[idx] ?? null;
   const actions = current ? actionsFor(current) : [];
   // 日付を決め直す時の日付(既定は今週の日曜)
@@ -233,8 +251,13 @@ function CardQueue({
       } else setNotice(`#${current.seq} の更新に失敗しました(スキップします)`);
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       setIdx((v) => v + 1);
-    } catch {
-      setNotice("通信できませんでした。電波の良い所でもう一度押してください");
+    } catch (err) {
+      // 打ち切りは台帳に届いているかもしれない。押し直す前に確かめてもらう(📅 の記録が重なる)
+      setNotice(
+        err instanceof DOMException && err.name === "AbortError"
+          ? `#${current.seq} の応答がありません。届いている可能性があるので、ホームで確かめてから必要なら押し直してください`
+          : "通信できませんでした。電波の良い所でもう一度押してください"
+      );
     } finally {
       setBusy(false);
     }
@@ -261,7 +284,15 @@ function CardQueue({
     return tasks.length > 0 && undoUntil.current > Date.now() ? (
       <div className="weekly-card weekly-card-done">
         <p>この手順のカードは終わりました。取り消すならトーストから(数秒で次の手順へ進みます)</p>
-        <button className="btn primary" onClick={() => { undoUntil.current = 0; onFinish(movedRef.current); }}>
+        <button
+          className="btn primary"
+          onClick={() => {
+            // 進んだ後の取り消しは画面に戻せないので、取り消しのトーストも閉じる
+            window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "weekly" } }));
+            undoUntil.current = 0;
+            onFinish(movedRef.current);
+          }}
+        >
           次の手順へ
         </button>
       </div>
@@ -271,6 +302,11 @@ function CardQueue({
   return (
     <>
       {notice && <div className="review-notice">{notice}</div>}
+      {slow && (
+        <div className="review-notice" role="status">
+          送信中…(電波が弱いと最大8秒かかります)
+        </div>
+      )}
       <div className="weekly-card">
         <div className="weekly-status">
           <StatusIcon status={current.status} size={14} />
@@ -338,7 +374,7 @@ function CardQueue({
             >
               <span className="keycap">{a.key}</span> {a.label}
               {/* 日付を使う判断は、選んでいる日をボタンに出す(何日にするのかを押す前に見せる) */}
-              {a.needsDate && (date ? `(${date.slice(5).replace("-", "/")})` : "…")}
+              {a.needsDate && (date ? `(${date.slice(5).replace("-", "/")})` : "(日付を選ぶ)")}
             </button>
           ))}
         </div>

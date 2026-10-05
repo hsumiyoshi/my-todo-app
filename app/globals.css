@@ -4768,3 +4768,23 @@ button.horizon-head {
   cursor: default;
 }
 
+/* 判断待ちのコメント欄の案内(タッチ端末でも隠さない) */
+.comment-answer-note {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warning);
+  color: var(--warning-text);
+  font-size: 13px;
+}
+
+/* 詳細の待ち相手(他者待ちの間だけ出す) */
+.waiting-chip {
+  font-weight: 600;
+}
+
+/* 追加モーダル: 縦に収まらない時は中身をスクロールさせ、入力欄やボタンを潰さない */
+.mqa-modal > * {
+  flex-shrink: 0;
+}
+
