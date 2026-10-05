@@ -83,7 +83,8 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    未回答の質問が残っていると完了できない。完了・Archive の状態での起票、Archive への移動もできない。
    結果に `unreadHumanComment` があれば、着手後の人間の指示を読まずに完了した可能性がある。読んで、必要なら add_comment で答える。
    不要になったと思うタスクは、ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)。
-   作業の中身を聞く質問の選択肢に「アーカイブする」があっても、タスクは片付かない。
+   片付けの選択肢は「Archive する」とだけ書く。「Archiveする」「アーカイブする」「Archive する(理由)」などは受け付けない(理由は質問文に書く)。
+   作業の中身の選択肢は「ログをアーカイブ」のように対象を書く。
    answered に `archiveRequested` があれば、人間は片付けを望んだ可能性がある。着手せず、「Archive する」「続ける」を聞き直す。
    add_comment は人間に通知されず、他のセッションの候補にも出続ける
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
