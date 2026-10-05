@@ -2671,7 +2671,8 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
         .where(
           and(
             eq(activityLog.taskId, id),
-            like(activityLog.actor, "ai:%"),
+            // 受け止めるのは質問したAIだけ(別のAIの「了解です」で印が消えた)
+            eq(activityLog.actor, q.askedBy),
             inArray(activityLog.action, ["comment", "status_change"]),
             gt(activityLog.id, withdrawMove.id)
           )
@@ -2747,9 +2748,11 @@ export function unrepliedInstructions(id: string, since: string | null, until?: 
     } catch {
       continue;
     }
+    // 区切りより後の記録は飛ばす。人間の指摘は別の欄で届け、AIの返信(検収中の確認への返事など)は
+    // 作業中の指示への返事ではない(返したと見なし、作業中の指示が差し戻しの欄から消えた)
+    if (until && c.createdAt > until) continue;
     if (c.actor === SYSTEM_ACTOR || d.kind === "note" || d.kind === "report" || d.kind === "withdraw") continue;
     if (c.actor.startsWith("ai:")) break; // AIが返した。それより前は読んだ物とする
-    if (until && c.createdAt > until) continue; // 区切りより後の指摘は別の欄で届ける
     if (c.actor === "human" && !d.kind) out.unshift(String(d.text ?? ""));
   }
   return out;
