@@ -195,7 +195,8 @@ export default function TaskModal({
         <button className="modal-close" aria-label="閉じる" onClick={onClose}>
           ×
         </button>
-        <TaskDetail id={id} initial={initial} onClose={onClose} />
+        {/* 開くタスクが替わったら作り直す(前のタスクの編集・触った欄が残り、開いた先に書き込まれた) */}
+        <TaskDetail key={id} id={id} initial={initial} onClose={onClose} />
       </div>
     </div>
   );

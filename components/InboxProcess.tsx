@@ -8,6 +8,7 @@ import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
 import {
   fetchWithTimeout,
+  getJson,
   flushQueue,
   hasQueued,
   OFFLINE_LOADING,
@@ -60,6 +61,16 @@ export default function InboxProcess() {
   const [acceptance, setAcceptance] = useState("");
   const [waitingFor, setWaitingFor] = useState("");
   const [busy, setBusy] = useState(false);
+  // 1秒を超えて待つ時だけ「送信中…」を出す(遅い回線で、押した後に何も出ないまま待たされた)
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), 1000);
+    return () => clearTimeout(timer);
+  }, [busy]);
   // 週次レビューから来た時の戻り先(?return=/weekly?step=1)。同一サイト内のパスだけ受け付ける
   const [returnTo, setReturnTo] = useState<string | null>(null);
   useEffect(() => {
@@ -189,9 +200,7 @@ export default function InboxProcess() {
         return;
       }
       // 押す前に読み直す。裏の再送で完了した物を「今日やる」が Todo に戻し、送った題名を古いカードが上書きした
-      const check = await fetchWithTimeout(`/api/tasks/${current.id}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
+      const check = await getJson(`/api/tasks/${current.id}`);
       if (!check?.task) {
         showToast({ text: `#${current.seq} を読み直せませんでした。電波の良い所でもう一度押してください`, tone: "error" });
         return;
@@ -409,6 +418,11 @@ export default function InboxProcess() {
               >
                 今すぐ送る
               </button>
+            </div>
+          )}
+          {slow && (
+            <div className="review-notice" role="status">
+              送信中…
             </div>
           )}
           <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>

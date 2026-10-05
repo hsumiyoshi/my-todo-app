@@ -111,8 +111,13 @@ if (typeof window !== "undefined") {
       const before = new Set(readDropped(e.oldValue).map((d) => d.qid));
       for (const d of readDropped(e.newValue)) {
         if (before.has(d.qid)) continue;
+        const own = ownQids.has(d.qid);
         if (waiters.has(d.qid)) settle(d.qid, { ok: false, queued: false, error: d.error });
-        window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error, label: d.label, remote: true } }));
+        // このタブで押して、もう結果を待っていない操作は、ここで1回だけ知らせる(詳細は編集の物だけ受け持つ)
+        else if (own && !d.label?.endsWith("の編集")) {
+          showToast({ text: `送信待ちの${d.label ?? "更新"}を送れず破棄しました: ${d.error}`, tone: "error" });
+        }
+        window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error, label: d.label, remote: !ownQids.has(d.qid) } }));
       }
       return;
     }
@@ -176,8 +181,12 @@ const isTimeout = (err: unknown) => err instanceof DOMException && err.name === 
 const newQid = () => `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 /** 積めなければ null(容量超過・保存を禁じた端末) */
+/** このタブで積んだ項目。別のタブが捨てた時、自分で押した操作かを見分ける(「別の画面の…」と出ていた) */
+const ownQids = new Set<string>();
+
 function enqueue(item: Omit<QueuedPatch, "qid" | "at">): string | null {
   const qid = newQid();
+  ownQids.add(qid);
   return writeQueue([...readQueue(), { ...item, qid, at: new Date().toISOString() }]) ? qid : null;
 }
 
@@ -240,7 +249,9 @@ function replaceQueued(qid: string, item: Omit<QueuedPatch, "qid" | "at">) {
     enqueue(item);
     return;
   }
-  queue[idx] = { ...item, qid: newQid(), at: queue[idx].at };
+  const replaced = newQid();
+  ownQids.add(replaced);
+  queue[idx] = { ...item, qid: replaced, at: queue[idx].at };
   writeQueue(queue);
 }
 
@@ -294,6 +305,21 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}): Pro
     return await fetch(url, { ...init, signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * 読み直し用の GET。打ち切り・失敗・本文が止まった時は null を返す(例外にしない)。
+ * 押す前の照合で本文が止まると、ボタンが押せないまま固まった
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function getJson(url: string): Promise<any | null> {
+  try {
+    const res = await fetchWithTimeout(url);
+    if (!res.ok) return null;
+    return await readBody(res);
+  } catch {
+    return null;
   }
 }
 

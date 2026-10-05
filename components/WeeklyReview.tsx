@@ -12,6 +12,7 @@ import { STATUS_LABELS, type ApiTask } from "./types";
 import {
   dueFollows,
   fetchWithTimeout,
+  getJson,
   flushQueue,
   hasQueued,
   OFFLINE_LOADING,
@@ -203,8 +204,13 @@ function CardQueue({
         setIdx((v) => v + 1);
         return;
       }
-      const check = await fetchWithTimeout(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
-      if (!check || check.task.status !== (base ?? current).status) {
+      const check = await getJson(`/api/tasks/${current.id}`);
+      // 読み直せなかった時は何も送っていない(「届いている可能性」と出て、ホームまで確かめに行かせていた)
+      if (!check?.task) {
+        setNotice(`#${current.seq} を読み直せませんでした。何も送っていません。電波の良い所でもう一度押してください`);
+        return;
+      }
+      if (check.task.status !== (base ?? current).status) {
         setNotice(
           `#${current.seq} は棚卸し中に状態が変わっていたためスキップしました(現在: ${
             STATUS_LABELS[check?.task.status] ?? "不明"
@@ -406,23 +412,30 @@ function CardQueue({
             {/* 帯まで戻らずにその場で送れるようにする。送れなければ一度だけ知らせる */}
             <button
               className="btn"
+              disabled={busy}
               onClick={async () => {
-                await flushQueue();
-                if (hasQueued(current.id)) {
-                  setStuckId(current.id);
-                  return;
+                // 読み直しが返るまで判断を受け付けない。押した時のカードの位置で進める
+                // (送り終えた直後に判断を押すと、読み直しと判断の両方が進めて次のカードが黙って飛んだ)
+                const at = idx;
+                setBusy(true);
+                try {
+                  await flushQueue();
+                  if (hasQueued(current.id)) {
+                    setStuckId(current.id);
+                    return;
+                  }
+                  // 送れたら読み直し、カードを新しい値で出し直す(送れた知らせはトーストに任せる。2つ重なっていた)
+                  const latest = await getJson(`/api/tasks/${current.id}`);
+                  // 送った結果、置き場が変わった(完了など)カードは手順の対象ではないので飛ばす
+                  if (latest?.task && base && latest.task.status !== base.status) {
+                    setNotice(`#${current.seq} は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので飛ばしました`);
+                    setIdx((v) => (v === at ? v + 1 : v));
+                    return;
+                  }
+                  if (latest?.task) setFresh((f) => ({ ...f, [current.id]: latest.task }));
+                } finally {
+                  setBusy(false);
                 }
-                // 送れたら読み直し、カードを新しい値で出し直す(送れた知らせはトーストに任せる。2つ重なっていた)
-                const latest = await fetchWithTimeout(`/api/tasks/${current.id}`)
-                  .then((r) => (r.ok ? r.json() : null))
-                  .catch(() => null);
-                // 送った結果、置き場が変わった(完了など)カードは手順の対象ではないので飛ばす
-                if (latest?.task && base && latest.task.status !== base.status) {
-                  setNotice(`#${current.seq} は${STATUS_LABELS[latest.task.status] ?? latest.task.status}になったので飛ばしました`);
-                  setIdx((v) => v + 1);
-                  return;
-                }
-                if (latest?.task) setFresh((f) => ({ ...f, [current.id]: latest.task }));
               }}
             >
               今すぐ送る

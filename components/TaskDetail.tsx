@@ -12,6 +12,7 @@ import {
   applyQueued,
   enqueuePatch,
   fetchWithTimeout,
+  getJson,
   flushQueue,
   hasQueued,
   jaError,
@@ -533,10 +534,7 @@ export default function TaskDetail({
     if (!rec || !subtaskTimedOut.current || !hasTask || subtaskChecked.current) return;
     subtaskChecked.current = true;
     // 題名でなく識別子で照合する(届いた後に子の題名を直すと、届いていないと見なしていた)
-    void fetchWithTimeout(`/api/tasks?clientId=${encodeURIComponent(rec.clientId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null)
-      .then((found) => {
+    void getJson(`/api/tasks?clientId=${encodeURIComponent(rec.clientId)}`).then((found) => {
         if (found && (found.tasks ?? []).length > 0) {
           subtaskKey.current = null;
           subtaskTimedOut.current = false;
@@ -563,9 +561,7 @@ export default function TaskDetail({
     const prev = subtaskKey.current;
     if (prev && subtaskTimedOut.current && prev.title !== title) {
       // 打ち切った追加の後に題名を直した: 先に前の題名が届いたかを確かめる(直して押すと二重に作られた)
-      const latest = await fetchWithTimeout(`/api/tasks?clientId=${encodeURIComponent(prev.clientId)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
+      const latest = await getJson(`/api/tasks?clientId=${encodeURIComponent(prev.clientId)}`);
       // 確かめられなければ送らない(届いていたら二重に作る)
       if (!latest) {
         setSubtaskNotice("前回の追加が届いたか確かめられませんでした。電波の良い所でもう一度押してください");
@@ -609,6 +605,8 @@ export default function TaskDetail({
       }
     } catch (err) {
       subtaskTimedOut.current = err instanceof DOMException && err.name === "AbortError";
+      // 打ち切った直後から「もう一度追加/やめる」を出す(開き直すまで、押し直す手段が改行しか無かった)
+      if (subtaskTimedOut.current) setSubtaskNotice(`「${title}」の追加は応答がありませんでした`);
       showToast({
         id: "subtask",
         text:
@@ -684,9 +682,7 @@ export default function TaskDetail({
       // 送る前の履歴を取れていなかった時は照合できない(古い同じ本文を「届いた」と取り違えた)
       const pendingCheck = commentTimedOut.current;
       if (pendingCheck) {
-        const recent = await fetchWithTimeout(`/api/tasks/${id}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null);
+        const recent = await getJson(`/api/tasks/${id}`);
         // 確かめられなければ送らない(届いていたら2件付く)
         if (!recent) {
           setPostError("前回の送信が届いたか確かめられませんでした。電波の良い所でもう一度押してください");
