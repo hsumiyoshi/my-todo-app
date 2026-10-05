@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { parseQuickInput } from "@/lib/quickparse";
+import { todayLocal } from "./dates";
 import { STATUS_LABELS } from "./types";
 
 export const REFRESH_EVENT = "todo:refresh";
@@ -22,6 +23,23 @@ export function effectiveAddStatus(quick: string, picked: string | null): string
   );
 }
 
+/** 入力から読み取った内容を短いチップにする(長い発注文でも、何が登録されるかを送る前に見せる) */
+export function parsedChips(value: string): string[] {
+  if (!value.trim()) return [];
+  const p = parseQuickInput(value, todayLocal());
+  const md = (d: string) => d.slice(5).replace("-", "/");
+  const chips: string[] = [];
+  if (p.assigneeType === "ai") chips.push("AIへ");
+  if (p.scheduledDate) chips.push(`予定 ${md(p.scheduledDate)}`);
+  if (p.dueDate) chips.push(`締切 ${md(p.dueDate)}`);
+  if (p.priority !== undefined) chips.push(`P${p.priority}`);
+  if (p.recur) chips.push("繰り返し");
+  for (const t of p.tags) chips.push(`#${t}`);
+  if (p.acceptance) chips.push("受け入れ条件あり");
+  return chips;
+}
+
+
 export interface AddedInfo {
   id: string;
   seq: number | null;
@@ -34,9 +52,15 @@ export interface AddedInfo {
  */
 export async function submitQuickAdd(
   quick: string,
-  status: string | null = null
+  status: string | null = null,
+  waitingFor?: string
 ): Promise<{ ok: true; added: AddedInfo | null } | { ok: false; error: string }> {
-  const body = status ? { quick, status } : { quick };
+  // 端末で識別子を付ける。送れたか分からないまま再送しても、台帳が同じ物と見分けて二重に作らない
+  const clientId =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const body = { quick, clientId, ...(status ? { status } : {}), ...(waitingFor ? { waitingFor } : {}) };
   try {
     const res = await fetch("/api/tasks", {
       method: "POST",
@@ -117,13 +141,23 @@ export default function QuickAdd() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // 追加先が他者待ちなら、誰(何)を待つかを聞く(モバイルの追加と同じ)
+  const [who, setWho] = useState("");
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;
+    const waiting = effectiveAddStatus(quick, picked) === "waiting_ext";
+    if (waiting && !who.trim()) {
+      void import("./taskActions").then(({ showToast }) =>
+        showToast({ text: "他者待ちに入れるには、誰(何)を待つかを書いてください", tone: "error" })
+      );
+      return;
+    }
     setSaving(true);
-    const result = await submitQuickAdd(quick, picked);
+    const result = await submitQuickAdd(quick, picked, waiting ? who.trim() : undefined);
     if (result.ok) {
       setValue("");
+      setWho("");
       // 手で選んだ追加先はその1件だけに効かせる(モバイルの追加と同じ)
       setPicked(null);
       toastAdded(result.added);
@@ -175,6 +209,25 @@ export default function QuickAdd() {
           ))}
         </select>
       </form>
+      {effectiveAddStatus(value, picked) === "waiting_ext" && (
+        <input
+          className="qa-who"
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+          placeholder="誰(何)を待つ?(例: 税理士から決算資料)"
+          aria-label="待ち相手"
+        />
+      )}
+      {/* 読み取った内容(打ち間違いを追加前に気づけるように。モバイルの追加と同じ) */}
+      {parsedChips(value).length > 0 && (
+        <div className="mqa-parsed" aria-label="読み取った内容">
+          {parsedChips(value).map((c) => (
+            <span key={c} className="chip">
+              {c}
+            </span>
+          ))}
+        </div>
+      )}
       {focused && (
         <p className="qa-hint">
           <span>#タグ</span>

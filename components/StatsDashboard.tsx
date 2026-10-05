@@ -91,9 +91,9 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
         </svg>
         <div className="chart-wrap" ref={wrapRef}>
           <svg
-            width={width - pad.left + 16}
+            width={width - pad.left + 28}
             height={height}
-            viewBox={`${pad.left - 16} 0 ${width - pad.left + 16} ${height}`}
+            viewBox={`${pad.left - 28} 0 ${width - pad.left + 28} ${height}`}
             role="img"
             aria-label="日別完了数"
           >
@@ -118,6 +118,8 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
               const humanY = baseline - humanH;
               const aiY = humanY - gap - aiH;
               const isFirstOfWeek = i % 7 === 0;
+          // 右端(今日)にも印を付ける。週の頭だけだと、最新の棒がいつの物か分からない
+          const isToday = i === daily.length - 1;
               return (
                 <g key={d.date}>
                   {d.human > 0 &&
@@ -141,7 +143,12 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
                       className="viz-s2"
                     />
                   )}
-                  {isFirstOfWeek && (
+                  {isToday && !isFirstOfWeek && (
+                <text x={x + barW / 2} y={height - 6} textAnchor="end" className="viz-tick">
+                  今日
+                </text>
+              )}
+              {isFirstOfWeek && (
                     <text
                       x={x + barW / 2}
                       y={height - 6}

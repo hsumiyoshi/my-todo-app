@@ -3,30 +3,12 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { parseQuickInput } from "@/lib/quickparse";
 import AutoTextarea from "./AutoTextarea";
-import { todayLocal } from "./dates";
-import { ADD_STATUSES, effectiveAddStatus, submitQuickAdd, toastAdded } from "./QuickAdd";
+import { ADD_STATUSES, effectiveAddStatus, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { STATUS_LABELS } from "./types";
 
 /** 下書きの退避先。iOS は PWA を裏で落とすので、メモリだけだと電波が戻る前に消える */
 const DRAFT_KEY = "todo:draft:quickadd";
-
-/** 入力から読み取った内容を短いチップにする(長い発注文でも、何が登録されるかを送る前に見せる) */
-function parsedChips(value: string): string[] {
-  if (!value.trim()) return [];
-  const p = parseQuickInput(value, todayLocal());
-  const md = (d: string) => d.slice(5).replace("-", "/");
-  const chips: string[] = [];
-  if (p.assigneeType === "ai") chips.push("AIへ");
-  if (p.scheduledDate) chips.push(`予定 ${md(p.scheduledDate)}`);
-  if (p.dueDate) chips.push(`締切 ${md(p.dueDate)}`);
-  if (p.priority !== undefined) chips.push(`P${p.priority}`);
-  if (p.recur) chips.push("繰り返し");
-  for (const t of p.tags) chips.push(`#${t}`);
-  if (p.acceptance) chips.push("受け入れ条件あり");
-  return chips;
-}
 
 /** 入力欄の末尾に足せる記法(打ちにくい記号をスマホで1タップにする) */
 const TOKENS: { label: string; text: string }[] = [
@@ -123,15 +105,22 @@ export default function MobileQuickAdd() {
     inputRef.current?.focus();
   };
 
+  // 追加先が他者待ちなら、誰(何)を待つかを聞く(相手の無い他者待ちは、週次で催促先が分からない)
+  const [who, setWho] = useState("");
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;
+    if (effectiveAddStatus(quick, picked) === "waiting_ext" && !who.trim()) {
+      setError("他者待ちに入れるには、誰(何)を待つかを書いてください");
+      return;
+    }
     setSaving(true);
     setError(null);
-    const result = await submitQuickAdd(quick, picked);
+    const result = await submitQuickAdd(quick, picked, effectiveAddStatus(quick, picked) === "waiting_ext" ? who.trim() : undefined);
     setSaving(false);
     if (result.ok) {
       setValue("");
+      setWho("");
       // 手で選んだ追加先はその1件だけに効かせる(次の思いつきは既定どおり Inbox へ)
       setPicked(null);
       setOpen(false);
@@ -187,7 +176,12 @@ export default function MobileQuickAdd() {
               ref={inputRef}
               className="mqa-input"
               value={value}
-              onChange={(e) => setValue(e.target.value.replace(/\n/g, " "))}
+              // 改行は空白に置き換える。ただし ac: 以降(受け入れ条件)は貼り付けた複数行をそのまま残す
+              onChange={(e) => {
+                const v = e.target.value;
+                const i = v.search(/\sac[::]/);
+                setValue(i < 0 ? v.replace(/\n/g, " ") : v.slice(0, i).replace(/\n/g, " ") + v.slice(i));
+              }}
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
                 e.preventDefault();
@@ -243,6 +237,12 @@ export default function MobileQuickAdd() {
               ))}
             </div>
 
+            {dest === "waiting_ext" && (
+              <label className="mqa-who">
+                <span>誰(何)を待つ?</span>
+                <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="例: 税理士から決算資料" />
+              </label>
+            )}
             {error && (
               <p className="mqa-error" role="alert">
                 {error}
@@ -255,7 +255,11 @@ export default function MobileQuickAdd() {
                   ? "ac: で受け入れ条件を書くと検収しやすい(任意)"
                   : "ac: 以降は受け入れ条件(最後に書く)"}
               </span>
-              <button type="submit" className="btn primary" disabled={saving || !value.trim()}>
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={saving || !value.trim() || (dest === "waiting_ext" && !who.trim())}
+              >
                 {saving ? "追加中…" : "追加"}
               </button>
             </div>

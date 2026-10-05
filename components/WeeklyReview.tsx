@@ -9,7 +9,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
-import { dueFollows, OFFLINE_LOADING } from "./taskActions";
+import { dueFollows, OFFLINE_LOADING, patchTask, showToast } from "./taskActions";
 import { DueChip, SchedChip } from "./RowParts";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -125,7 +125,8 @@ function CardQueue({
   const current = tasks[idx] ?? null;
   const actions = current ? actionsFor(current) : [];
   // 日付を決め直す時の日付(既定は今週の日曜)
-  const [date, setDate] = useState(weekEnd());
+  // 日付は選ぶまで空(既定を今週の日曜にすると「今週中へ」と同じ結果のボタンが2つ並ぶ)
+  const [date, setDate] = useState("");
 
   useEffect(() => {
     if (!current) onFinish(moved);
@@ -136,7 +137,7 @@ function CardQueue({
     setNotice("");
     const chosen = dateOverride ?? date;
     if (action.needsDate && !chosen) {
-      setNotice("新しい締切の日付を選んでください");
+      setNotice("新しいやる日を選んでください(「今週中へ」「来週へ」なら1手で移せます)");
       return;
     }
     const patch = action.patch(current, chosen);
@@ -175,8 +176,50 @@ function CardQueue({
         });
         ok = res.ok;
       }
-      if (ok) setMoved((v) => v + 1);
-      else setNotice(`#${current.seq} の更新に失敗しました(スキップします)`);
+      if (ok) {
+        setMoved((v) => v + 1);
+        // 何をどこへ動かしたかを出し、押し間違いを戻せるようにする(1手で移すので、取り消しが無いと戻せない)
+        const done = current;
+        const at = idx;
+        const changed = Object.keys(patch);
+        const md = (d: string) => d.slice(5).replace("-", "/");
+        const what =
+          patch.status === "archived"
+            ? "Archive へ移しました"
+            : patch.status === "backlog"
+              ? "Backlog へ移しました"
+              : patch.status === "todo" && action.label.includes("届いた")
+                ? "Todo へ戻しました"
+                : typeof patch.scheduledDate === "string"
+                  ? `やる日を ${md(patch.scheduledDate)} にしました${"dueDate" in patch ? "(締切も揃えた)" : ""}`
+                  : `「${action.label}」と記録しました`;
+        showToast({
+          id: "weekly",
+          text: `#${done.seq} の${what}`,
+          ...(changed.length > 0
+            ? {
+                action: {
+                  label: "取り消す",
+                  run: () => {
+                    const back: Record<string, unknown> = {};
+                    for (const k of changed) back[k] = (done as unknown as Record<string, unknown>)[k] ?? null;
+                    void patchTask(done.id, back).then((r) => {
+                      if (r.ok && note) {
+                        void fetch(`/api/tasks/${done.id}/comments`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ text: "↩ 週次レビューの判断を取り消した", kind: "note" }),
+                        }).catch(() => {});
+                      }
+                    });
+                    setMoved((v) => Math.max(0, v - 1));
+                    setIdx(at);
+                  },
+                },
+              }
+            : {}),
+        });
+      } else setNotice(`#${current.seq} の更新に失敗しました(スキップします)`);
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       setIdx((v) => v + 1);
     } catch {
@@ -242,7 +285,9 @@ function CardQueue({
               新しいやる日
               <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
             </label>
-            {/* よく使う2つは押した時点で移して次のカードへ進める(日付を選んでからバーで確定、の2段にしない) */}
+            {/* よく使う2つは押した時点で移して次のカードへ進める(日付を選んでからバーで確定、の2段にしない)。
+                日曜は今週の日曜=今日なので「今週中へ」は出さない(「今日やる」と同じになる) */}
+            {weekEnd() > today && (
             <button
               className="btn"
               title={`やる日を ${weekEnd()} にして次へ`}
@@ -251,6 +296,7 @@ function CardQueue({
             >
               今週中へ
             </button>
+            )}
             <button
               className="btn"
               title={`やる日を ${nextMonday()} にして次へ`}
@@ -271,7 +317,7 @@ function CardQueue({
             >
               <span className="keycap">{a.key}</span> {a.label}
               {/* 日付を使う判断は、選んでいる日をボタンに出す(何日にするのかを押す前に見せる) */}
-              {a.needsDate && date && `(${date.slice(5).replace("-", "/")})`}
+              {a.needsDate && (date ? `(${date.slice(5).replace("-", "/")})` : "…")}
             </button>
           ))}
         </div>
@@ -449,7 +495,7 @@ export default function WeeklyReview() {
                 {data.retro.unreviewedCount > 0 && (
                   <>
                     {" "}
-                    → <Link href="/review">検収する</Link>
+                    → <Link href="/review" className="link-btn">検収する</Link>
                   </>
                 )}
               </li>

@@ -174,7 +174,7 @@ export default function InboxProcess() {
           action: {
             label: "取り消す",
             run: () => {
-              void patchTask(handled.id, { revert: true });
+              void patchTask(handled.id, { revert: true, from: "done" });
               setDone((v) => Math.max(0, v - 1));
               setQueue((q) => [handled, ...(q ?? [])]);
             },

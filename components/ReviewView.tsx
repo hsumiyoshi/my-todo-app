@@ -66,24 +66,20 @@ export default function ReviewView() {
           const r = await fetch(`/api/tasks/${t.id}`);
           if (!r.ok) return [t.id, null] as const;
           const activity: ApiActivity[] = (await r.json()).activity;
-          // 完了報告(✅ 完了報告 で始まるコメント)を優先する。完了後の補足コメントで報告が隠れないように
+          // 完了報告(種類 report のコメント)を優先する。完了後の補足コメントで報告が隠れないように。
+          // 判定は種類で行い、本文の絵文字は見ない(6回目に kind を入れた。古い記録は移行で種類が付いている)
           const aiComments = activity.filter((a) => a.action === "comment" && a.actor.startsWith("ai:"));
-          const isReport = (a: ApiActivity) => {
+          const kindOf = (a: ApiActivity) => {
             try {
-              return String(JSON.parse(a.detail ?? "{}").text ?? "").startsWith("✅ 完了報告");
+              return String(JSON.parse(a.detail ?? "{}").kind ?? "");
             } catch {
-              return false;
+              return "";
             }
           };
+          const isReport = (a: ApiActivity) => kindOf(a) === "report";
           const report = aiComments.find(isReport) ?? aiComments[0] ?? null;
           // やり直しの検収では、前回の差し戻し理由と見比べたい(activity は新しい順)
-          const lastReject = activity.find((a) => {
-            try {
-              return a.action === "comment" && String(JSON.parse(a.detail ?? "{}").text ?? "").startsWith("🔙 差し戻し:");
-            } catch {
-              return false;
-            }
-          });
+          const lastReject = activity.find((a) => a.action === "comment" && kindOf(a) === "reject");
           let rejectText: string | null = null;
           try {
             rejectText = lastReject

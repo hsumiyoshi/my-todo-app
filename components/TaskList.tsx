@@ -123,12 +123,15 @@ export default function TaskList({ status, query, tag }: Props) {
       if (e.key === "x") {
         e.preventDefault();
         // 完了の取り消しは直前のステータスへ戻す(サーバー側で履歴から復元)
-        if (current.status === "done") patchTask(current.id, { revert: true });
+        if (current.status === "done") patchTask(current.id, { revert: true, from: "done" });
         else completeWithUndo(current); // 取り消しトーストを出す(タップ・メニューと同じ)
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
         // Archivedは巡回から除外(誤爆で即アーカイブしない。ピッカーからのみ)。Shift+Sで逆巡回
-        const order = (STATUS_ORDER as readonly string[]).filter((st) => st !== "archived");
+        // 判断待ちは質問(ask_human)でしか入れないので巡回から外す(押しても台帳に拒否されて止まっていた)
+        const order = (STATUS_ORDER as readonly string[]).filter(
+          (st) => st !== "archived" && (st !== "waiting" || current.status === "waiting")
+        );
         const delta = e.shiftKey ? -1 : 1;
         const next = order[(order.indexOf(current.status) + delta + order.length) % order.length];
         patchTask(current.id, { status: next });

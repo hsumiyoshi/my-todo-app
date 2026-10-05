@@ -7,7 +7,8 @@ import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
-import { openTask } from "./taskActions";
+import { usePolling } from "./usePolling";
+import { enqueuePatch, openTask, showToast } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
@@ -151,7 +152,7 @@ export default function TaskDetail({
       setCommentRaw("");
     }
   }, [draftKey]);
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "queued">("idle");
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
@@ -262,20 +263,10 @@ export default function TaskDetail({
       setSaveState("error");
       return false;
     } catch {
-      // ネットワーク断: 退避して再試行を予約
-      setSaveState("error");
-      try {
-        localStorage.setItem(`todo:pending:${id}`, payload);
-      } catch {
-        // 退避できない環境では再試行のみ
-      }
-      if (retryTimer.current) clearTimeout(retryTimer.current);
-      retryTimer.current = setTimeout(() => {
-        const latest = buildPayload(formRef.current);
-        if (latest !== lastSavedRef.current && formRef.current.title.trim()) {
-          void saveNow(latest);
-        }
-      }, 5000);
+      // ネットワーク断: 一覧の操作と同じ送信待ちの列に積む(古い順に1本で送るので、後から送った古い値が新しい値を上書きしない)
+      enqueuePatch(id, JSON.parse(payload));
+      lastSavedRef.current = payload;
+      setSaveState("queued");
       return false;
     }
   };
@@ -343,12 +334,8 @@ export default function TaskDetail({
           if (res.ok) window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         })
         .catch(() => {
-          // オフライン等で送れなかった編集はlocalStorageへ退避し、次に開いたとき復旧する
-          try {
-            localStorage.setItem(`todo:pending:${id}`, payload);
-          } catch {
-            // 退避先もない場合のみ諦める
-          }
+          // オフライン等で送れなかった編集は送信待ちの列に積む(つながったら一覧の操作と同じ順で送る)
+          enqueuePatch(id, JSON.parse(payload));
         });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -367,17 +354,25 @@ export default function TaskDetail({
     if (!title) return;
     // サブタスクは親と同じステータスで作る(親がDone/Archivedならtodo)。
     // 親Inboxの子が突然Todoビューに現れる違和感を防ぐ
+    // 判断待ちは質問でしか入れないので、判断待ちの親の子は Todo で作る
     const childStatus =
-      task && !["done", "archived"].includes(task.status) ? task.status : "todo";
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, parentId: id, status: childStatus }),
-    });
-    if (res.ok) {
-      setSubtaskTitle("");
-      load(false);
-      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      task && !["done", "archived", "waiting"].includes(task.status) ? task.status : "todo";
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, parentId: id, status: childStatus }),
+      });
+      if (res.ok) {
+        setSubtaskTitle("");
+        load(false);
+        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      } else {
+        // 黙って失敗しない(入力は残す)
+        showToast({ text: `サブタスクを追加できませんでした: ${(await res.json().catch(() => null))?.error ?? res.status}`, tone: "error" });
+      }
+    } catch {
+      showToast({ text: "オフラインのためサブタスクを追加できませんでした(入力は残してあります)", tone: "error" });
     }
   };
 
@@ -451,7 +446,9 @@ export default function TaskDetail({
             {saveState === "saving"
               ? "保存中…"
               : saveState === "error"
-                ? "⚠ 保存できていません(自動で再試行します)"
+                ? "⚠ 保存できませんでした"
+                : saveState === "queued"
+                  ? "送信待ち(つながったら自動で送ります)"
                 : "✓ 保存済み"}
           </span>
         )}
@@ -813,6 +810,8 @@ function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () 
   useEffect(() => {
     load();
   }, [load]);
+  // ベルや別の端末で回答されたら消す(開いた時の1回だけだと、回答済みの質問に答えられてしまう)
+  usePolling(load);
 
   const answer = async (q: OpenQuestion, value: string) => {
     if (!value.trim() || busy) return;
@@ -825,7 +824,10 @@ function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () 
         body: JSON.stringify({ answer: value }),
       });
       if (!res.ok) {
-        setError((await res.json().catch(() => null))?.error ?? "回答できませんでした");
+        const err = String((await res.json().catch(() => null))?.error ?? "回答できませんでした");
+        setError(err);
+        // 別の所で回答済みなら、タスクの状態も読み直す(判断待ちのまま残さない)
+        if (err.includes("回答済み")) onAnswered();
       } else {
         setText("");
         setPicked(null);

@@ -122,13 +122,14 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
         body: JSON.stringify({ answer: text }),
       });
       if (res.ok) {
+        drafts.current.delete(q.id);
         setFreeText("");
         setAnswered({ seq: q.taskSeq });
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       } else {
         // 二重回答・競合を握りつぶさない
         const err = (await res.json().catch(() => null))?.error ?? "回答に失敗しました";
-        setNotice(err === "already answered" ? "この質問は既に回答済みでした。一覧を更新します" : err);
+        setNotice(err.includes("回答済み") ? "この質問は別の場所で回答済みでした。一覧を更新します" : err);
         load();
       }
     } catch {
@@ -149,16 +150,21 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questions]);
 
-  // 書きかけの自由回答がどの質問への物か。表示中の質問が変わったら(別の端末で回答された等)、
-  // 書きかけを次の質問へ送らないように消して知らせる
-  const [draftFor, setDraftFor] = useState<number | null>(null);
+  // 書きかけの自由回答は質問ごとに持つ。◀▶ や一覧で切り替えても消さず、戻れば続きから書ける。
+  // 書きかけの質問が別の所で回答されて一覧から消えた時だけ、送っていないことを知らせる
+  const drafts = useRef(new Map<number, string>());
   useEffect(() => {
     setSelectedOpt(null);
-    shownId.current = current?.id ?? null;
-    if (freeText.trim() && draftFor !== null && draftFor !== current?.id) {
-      setFreeText("");
-      setNotice("表示中の質問が変わりました(前の質問は別の所で回答済み)。書きかけの回答は送っていません");
+    const prev = shownId.current;
+    if (prev !== null && prev !== current?.id) {
+      if (freeText.trim()) drafts.current.set(prev, freeText);
+      if (freeText.trim() && !questions.some((q) => q.id === prev)) {
+        drafts.current.delete(prev);
+        setNotice("書きかけの回答を送る前に、その質問は別の所で回答されました。書きかけは送っていません");
+      }
     }
+    shownId.current = current?.id ?? null;
+    setFreeText(current ? drafts.current.get(current.id) ?? "" : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
 
@@ -286,10 +292,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
               >
                 <input
                   value={freeText}
-                  onChange={(e) => {
-                    setFreeText(e.target.value);
-                    setDraftFor(current.id);
-                  }}
+                  onChange={(e) => setFreeText(e.target.value)}
                   onKeyDown={(e) => {
                     // IME変換確定の Enter で送らない(Safari は確定時に isComposing=false・keyCode 229 を出すことがある)
                     if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();

@@ -4689,3 +4689,64 @@ button.horizon-head {
 .weekly-date .btn {
   white-space: nowrap;
 }
+
+/* ===== v72: 9回目のレビュー対応 ===== */
+
+/* 送信待ちの追加(圏外で追加した物)。薄く出し、番号は送信後に付く */
+.queued-adds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.queued-adds-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.queued-adds-item {
+  opacity: 0.75;
+}
+
+
+/* タスク詳細: 送信待ちに回った編集(電波が戻ったら送る) */
+.save-state.queued {
+  color: var(--warning-text);
+}
+
+/* 追加の待ち相手(追加先が他者待ちの時だけ出る) */
+.mqa-who {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.mqa-who input,
+.qa-who {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+}
+.qa-who {
+  width: 100%;
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+/* 押せないボタンは見た目でも分かるように薄くする(質問の「送る」など) */
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
