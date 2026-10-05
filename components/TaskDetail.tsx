@@ -245,6 +245,19 @@ export default function TaskDetail({
   const [loadFailed, setLoadFailed] = useState(false);
   // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
   const [archivedHere, setArchivedHere] = useState(false);
+  // 「Archive する」と答えて片付いた時。モーダル・行展開は閉じて知らせる。
+  // ページは遷移するとトーストが消えるので、その場に知らせを残す
+  const handleArchived = (others: number) => {
+    if (onClose) {
+      showToast({
+        text: `タスクを Archive しました(Archived の一覧で見られます)${others ? `。他の質問 ${others}件も取り下げました` : ""}`,
+      });
+      onClose();
+    } else {
+      setArchivedHere(true);
+      void load(true);
+    }
+  };
   const load = useCallback(
     async (refreshForm: boolean) => {
       let res: Response;
@@ -452,6 +465,10 @@ export default function TaskDetail({
       if (touchedRef.current.has("title") && !f.title.trim()) return;
       const payload = buildPayload(f);
       if (payload === lastSavedRef.current || payload === "{}") return;
+      // 同じ中身の保存が列に残っていれば(送信中の自動保存など)積まない。同じ更新が2回届き、
+      // 間にAIが同じ欄を変えると古い値で上書きした
+      const key = JSON.stringify(JSON.parse(payload));
+      if (readQueue().some((q) => q.id === id && JSON.stringify(q.patch) === key)) return;
       // 送信待ちの列に積んでから送る。応答を待つ間に PWA が止められても、端末に残って次に送れる
       // (以前は応答を待ってから積んでいたので、返らないまま落ちると編集が消えた)
       enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
@@ -512,6 +529,20 @@ export default function TaskDetail({
   const addSubtask = async () => {
     const title = subtaskTitle.trim();
     if (!title) return;
+    const prev = subtaskKey.current;
+    if (prev && subtaskTimedOut.current && prev.title !== title) {
+      // 打ち切った追加の後に題名を直した: 先に前の題名が届いたかを確かめる(直して押すと二重に作られた)
+      const latest = await fetchWithTimeout(`/api/tasks/${id}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      if (latest && (latest.children ?? []).some((c: ApiTask) => c.title === prev.title)) {
+        subtaskKey.current = null;
+        subtaskTimedOut.current = false;
+        setSubtaskNotice(`先ほどの「${prev.title}」は届いていました。直した題名も追加するなら、もう一度押してください`);
+        load(false);
+        return;
+      }
+    }
     if (subtaskKey.current?.title !== title) {
       subtaskKey.current = { title, clientId: `sub-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` };
     }
@@ -631,12 +662,17 @@ export default function TaskDetail({
             return false;
           }
         });
+        // 前の文を直した物(書き出しが同じ)なら止めて決めてもらう。まったく別の文なら止めずに送る
+        // (記録が残ったまま別のコメントを書くと、2回押さないと送れなかった)
+        const head = (t: string) => t.slice(0, Math.min(8, t.length));
+        const edited = text.startsWith(head(pendingCheck.text)) || pendingCheck.text.startsWith(head(text));
         if (arrived && pendingCheck.text !== text) {
-          // 直した文は残す。届いていた元の文に足すかは、もう一度押して決めてもらう
           commentTimedOut.current = null;
-          showToast({ text: "先ほどの文は届いていました。直した文も送るなら、もう一度押してください" });
-          load(false);
-          return;
+          if (edited) {
+            showToast({ text: "先ほどの文は届いていました。直した文も送るなら、もう一度押してください" });
+            load(false);
+            return;
+          }
         }
         if (arrived) {
           commentTimedOut.current = null;
@@ -655,7 +691,13 @@ export default function TaskDetail({
         commentTimedOut.current = null;
         setComment("");
         // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
-        if ((await res.json().catch(() => null))?.answeredQuestion) {
+        const posted = await res.json().catch(() => null);
+        if (posted?.answeredQuestion && posted?.task?.status === "archived") {
+          // コメント欄で「Archive する」と答えて片付いた: 質問カードで答えた時と同じく知らせて閉じる
+          handleArchived(posted.withdrawnOthers ?? 0);
+          return;
+        }
+        if (posted?.answeredQuestion) {
           showToast({ text: "質問への回答として送りました" });
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         } else if (task?.status === "waiting") {
@@ -763,18 +805,7 @@ export default function TaskDetail({
           onAnsweredElsewhere={() => {
             if (!withdrawingRef.current) setAnsweredElsewhere(true);
           }}
-          onArchived={(others) => {
-            // モーダル・行展開は閉じて知らせる。ページは遷移するとトーストが消えるので、その場に知らせを残す
-            if (onClose) {
-              showToast({
-                text: `タスクを Archive しました(Archived の一覧で見られます)${others ? `。他の質問 ${others}件も取り下げました` : ""}`,
-              });
-              onClose();
-            } else {
-              setArchivedHere(true);
-              void load(true);
-            }
-          }}
+          onArchived={handleArchived}
         />
       )}
       {archivedHere && (

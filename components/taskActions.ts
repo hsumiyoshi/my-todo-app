@@ -57,6 +57,29 @@ export interface ToastSpec {
   sticky?: boolean;
 }
 
+function parseQueue(raw: string | null): QueuedPatch[] {
+  try {
+    const list = raw ? (JSON.parse(raw) as QueuedPatch[]) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 送信待ちだった物を送れた時に、その物の「送信待ちです」のトーストを消す。
+ * 完了のトーストは束で共有しているので、他の完了が結果待ち・送信待ちの間は消さない
+ * (止まっていた更新が送れた瞬間に、別に押した完了の「取り消す」が消えていた)
+ */
+function dismissSentToast(label?: string) {
+  if (label?.endsWith("の完了")) {
+    if (recentDone.length || unsettledDone.length || queuedDone().length) return;
+    window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "complete" } }));
+  } else {
+    window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "queued" } }));
+  }
+}
+
 /** 送れずに捨てた項目の記録(タブの間で伝える。直近20件) */
 const DROPPED_KEY = "todo:dropped";
 type Dropped = { qid: string; id: string; error: string };
@@ -80,12 +103,13 @@ function recordDropped(d: Dropped) {
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
     if (e.key === DROPPED_KEY) {
-      // 別のタブが捨てた項目: 待っている呼び出し側に送れなかったと返し、詳細の保存状態も直す
+      // 別のタブが捨てた項目: 待っている呼び出し側に送れなかったと返し、詳細の保存状態も直す。
+      // 待ちが既に終わっていても(送信待ちと返した後でも)知らせる(詳細が「保存済み」になっていた)
+      const before = new Set(readDropped(e.oldValue).map((d) => d.qid));
       for (const d of readDropped(e.newValue)) {
-        if (waiters.has(d.qid)) {
-          settle(d.qid, { ok: false, queued: false, error: d.error });
-          window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error } }));
-        }
+        if (before.has(d.qid)) continue;
+        if (waiters.has(d.qid)) settle(d.qid, { ok: false, queued: false, error: d.error });
+        window.dispatchEvent(new CustomEvent(QUEUE_DROPPED_EVENT, { detail: { id: d.id, error: d.error } }));
       }
       return;
     }
@@ -103,6 +127,11 @@ if (typeof window !== "undefined") {
     // 別のタブが自分の項目を送り終えた: 待っている呼び出し側に送れたと返す(届いた完了を「送信待ち」と知らせていた)
     const left = new Set(readQueue().map((q) => q.qid));
     for (const qid of [...waiters.keys()]) if (!left.has(qid)) settle(qid, { ok: true });
+    // 送り終えた物の「送信待ちです」のトーストも消す(送ったタブでしか消えていなかった)
+    const dropped = new Set(readDropped(localStorage.getItem(DROPPED_KEY)).map((d) => d.qid));
+    for (const q of parseQueue(e.oldValue)) {
+      if (!left.has(q.qid) && !dropped.has(q.qid)) dismissSentToast(q.label);
+    }
   });
 }
 
@@ -510,6 +539,7 @@ async function flushLocked(): Promise<boolean> {
   // 長く待たせた物を送れた時だけ「n件を送りました」と出す(積んですぐ送れた物まで知らせると、圏外かと迷う)
   let staleSent = 0;
   let dropped = 0;
+  let lastStale: QueuedPatch | null = null;
   try {
     // このタブはまだ送っていないので、残っている「送信中」は前に落ちた時の名残り。
     // 印を消して先頭から順に送る(後回しにすると古い更新が新しい更新を上書きした)。
@@ -579,9 +609,7 @@ async function flushLocked(): Promise<boolean> {
         settle(item.qid, { ok: true, task: data?.task });
       } else if (!latest?.undo) {
         // 打ち切りの後に送れた: 「送信待ちです」のトーストを残さない(「送りました」と食い違っていた)
-        window.dispatchEvent(
-          new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: item.label?.endsWith("の完了") ? "complete" : "queued" } })
-        );
+        dismissSentToast(item.label);
       }
       if (res.ok && latest?.undo && item.kind !== "create") {
         // 再送中に取り消された: 送り終えたので、逆の更新を送る(完了は revert。状態が違えば台帳は何もしない)。
@@ -605,7 +633,10 @@ async function flushLocked(): Promise<boolean> {
         sent++;
         // 一度送れなかった物(帯に「送信待ち」と出た物)だけ数える
         // (遅いだけの回線で、列の後ろで順番を待っただけの物まで「送りました」と出ていた)
-        if (latest?.stalled || item.stalled) staleSent++;
+        if (latest?.stalled || item.stalled) {
+          staleSent++;
+          lastStale = item;
+        }
       } else {
         dropped++;
       }
@@ -620,7 +651,22 @@ async function flushLocked(): Promise<boolean> {
       for (const q of rest) settle(q.qid, { ok: false, queued: true });
     }
   }
-  if (staleSent > 0 && readQueue().length === 0) showToast({ text: `送信待ちだった更新${staleSent}件を送りました` });
+  if (staleSent > 0 && readQueue().length === 0) {
+    const one = staleSent === 1 ? lastStale : null;
+    // 送れたのが完了1件なら、その場で取り消せるようにする(「送信待ちです…取り消す」が取り消し無しに置き換わっていた)
+    if (one && one.label?.endsWith("の完了") && one.patch.status === "done") {
+      showToast({
+        id: "complete",
+        text: `${one.label}を送りました`,
+        action: {
+          label: "取り消す",
+          run: () => void patchTask(one.id, { revert: true, from: "done" }, { view: one.undoView }),
+        },
+      });
+    } else {
+      showToast({ text: `送信待ちだった更新${staleSent}件を送りました` });
+    }
+  }
   if (sent + dropped > 0) refresh();
   return drained;
 }
@@ -750,6 +796,15 @@ type RecentDone = { task: ApiTask; result: Promise<PatchResult>; queued?: boolea
 let recentDone: RecentDone[] = [];
 // 結果がまだ返っていない完了(6秒の束の窓を過ぎても、送信中の物はトーストに含め続ける)
 let unsettledDone: RecentDone[] = [];
+// 送信待ちに回った完了。列に残る間は束に含め続ける(次の完了を押すと、前の完了を取り消す手段が消えていた)
+let queuedDoneEntries: RecentDone[] = [];
+function queuedDone(): RecentDone[] {
+  const queue = readQueue();
+  queuedDoneEntries = queuedDoneEntries.filter(
+    (r) => !r.undone && queue.some((q) => q.id === r.task.id && q.patch.status === "done" && !q.undo)
+  );
+  return queuedDoneEntries;
+}
 let recentTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
@@ -849,8 +904,14 @@ export async function completeWithUndo(task: ApiTask) {
       },
     });
   };
+  // 束の窓の物に、まだ結果の返っていない物・送信待ちの完了を足す(窓が切れた後の出し直しで、送信中の最後の1件が消えていた)
+  const current = () => {
+    const all: RecentDone[] = [];
+    for (const r of [...queuedDone(), ...unsettledDone, ...recentDone]) if (!all.includes(r)) all.push(r);
+    return all.filter((r) => !r.undone);
+  };
   // 応答を待たずに出す(電波が弱くても、押した手応えをすぐ返す)
-  toast();
+  toast(current());
   const res = await result;
   entry.settled = true;
   unsettledDone = unsettledDone.filter((r) => r !== entry);
@@ -858,7 +919,6 @@ export async function completeWithUndo(task: ApiTask) {
   // 取り消した後は出し直さない。続けて完了した束があれば、その時点の束で出す
   // (古い束で出し直し、2件目を戻す手段が消えていた)
   // 束の窓の物に、まだ結果の返っていない物を足す(窓が切れた後の出し直しで、送信中の最後の1件が消えていた)
-  const current = () => [...recentDone, ...unsettledDone.filter((r) => !recentDone.includes(r))].filter((r) => !r.undone);
   if (res.ok && !entry.undone) {
     if (recentDone.includes(entry)) toast(current());
     else if (recentDone.length === 0) toast(current().length > 0 ? [...current(), entry] : [entry]);
@@ -868,6 +928,7 @@ export async function completeWithUndo(task: ApiTask) {
     // 送信待ちに回ったら、同じトーストを「送信待ち」付きに差し替える。
     // 8秒の打ち切りで回った時は最初のトーストが消えているので、この1件の取り消し付きで出し直す
     entry.queued = true;
+    queuedDoneEntries = [...queuedDoneEntries.filter((r) => r !== entry), entry];
     if (recentDone.includes(entry)) toast(current());
     else {
       const name = task.title.length > 18 ? `${task.title.slice(0, 18)}…` : task.title;
