@@ -214,6 +214,10 @@ const handler = createMcpHandler(
           const task = updateTask(id, fields as Partial<TaskInput>, writer());
           if (!task) return fail(new Error("not found"));
           // 質問の取り下げで質問前の置き場へ戻った時は、そう伝える(頼んだ状態と違う理由が分からないと迷う)
+          if (requested === "doing" && task.status === "doing" && task.claimedBy !== writer()) {
+            // 人間の作業中へ戻した質問の取り下げは、占有を付けない(手伝いを続けるなら claim する)
+            return ok({ task, note: "人間の作業中のままにしました。占有は付けていません。手伝いを続けるなら claim_task で着手を宣言してください" });
+          }
           if (requested && task.status !== requested && task.status === "doing" && task.claimedBy === writer()) {
             // 人間の作業中へ戻し、質問した時の占有も戻した(手伝いを続けてよい)
             return ok({ task, note: "質問を取り下げ、人間の作業中へ戻しました。占有も戻したので、手伝いを続けてかまいません" });

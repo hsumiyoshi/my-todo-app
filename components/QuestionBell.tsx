@@ -399,6 +399,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
 function whereAfterAnswer(status: string | undefined, waitingFor: string | null | undefined): string {
   if (!status) return "";
   if (status === "waiting") return "他の質問が残っているため、判断待ちのままです";
+  if (status === "archived") return "タスクを Archive に片付けました";
   if (status === "waiting_ext") return `タスクは他者待ち${waitingFor ? `(${waitingFor})` : ""}へ戻りました`;
   return `タスクは${STATUS_LABELS[status] ?? status}へ戻りました`;
 }

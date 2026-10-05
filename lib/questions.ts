@@ -9,9 +9,12 @@ import type { Actor } from "./auth";
 export const ARCHIVE_OPTION = "Archive する";
 
 const normalize = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-/** 人間の回答が「Archive する」か(空白・大文字小文字は問わない) */
+/**
+ * 人間の回答が「Archive する」か(空白・大文字小文字は問わない)。
+ * 先頭の行で決める(コメント欄で「Archive する」の後に理由を添えると片付かなかった)
+ */
 export function isArchiveAnswer(answer: string): boolean {
-  return normalize(answer) === normalize(ARCHIVE_OPTION);
+  return normalize(answer.trim().split("\n")[0] ?? "") === normalize(ARCHIVE_OPTION);
 }
 
 export interface ApiQuestion extends Omit<QuestionRow, "options"> {
@@ -53,7 +56,13 @@ export function askQuestion(
   if (!actor.startsWith("ai:")) {
     throw new ValidationError("質問(判断待ち)はAIセッションから出してください。人間のメモはコメントに書いてください");
   }
-  if (options !== undefined && (!Array.isArray(options) || options.length > 10 || options.some((o) => typeof o !== "string" || o.length > 200))) {
+  if (
+    options !== undefined &&
+    (!Array.isArray(options) ||
+      options.length > 10 ||
+      // 空の選択肢は押せない空のボタンになる
+      options.some((o) => typeof o !== "string" || o.length > 200 || !o.trim()))
+  ) {
     throw new ValidationError("options は200文字までの文字列を10個までにしてください");
   }
   const db = getDb();

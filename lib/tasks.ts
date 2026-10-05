@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
 import {
@@ -2497,12 +2497,21 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
   try {
     const d = JSON.parse(lastMove?.detail ?? "{}");
     if (lastMove?.actor === "human" && d.from === "done" && !d.reason) {
-      const completedByAi = db
+      // 取り消した完了をAIがしていた時だけ付ける(人間が自分の完了を取り消しても付いていた)
+      const completion = db
         .select()
         .from(activityLog)
-        .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), like(activityLog.detail, '%"kind":"report"%')))
+        .where(
+          and(
+            eq(activityLog.taskId, id),
+            eq(activityLog.action, "status_change"),
+            like(activityLog.detail, '%"to":"done"%'),
+            lt(activityLog.createdAt, lastMove.createdAt)
+          )
+        )
+        .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
         .get();
-      if (completedByAi) out.completionReverted = true;
+      if (completion?.actor.startsWith("ai:")) out.completionReverted = true;
     }
   } catch {
     // 壊れた記録は飛ばす
