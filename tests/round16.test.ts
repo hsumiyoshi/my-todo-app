@@ -110,3 +110,9 @@ test("作業中にして受け取った古い回答は、次の回答と一緒�
   assert.ok(item);
   assert.equal(item.detail?.answers, undefined, JSON.stringify(item.detail));
 });
+
+test("人間がAI担当の日課を自分で完了しても、自動承認はしない(AIの完了だけ)", () => {
+  const t = createTask({ title: "AIの日課を人間が", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK" }, "human");
+  updateTask(t.id, { status: "done" }, "human");
+  assert.notEqual(getTask(t.id)?.reviewedBy, "policy:auto");
+});
