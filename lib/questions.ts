@@ -1,21 +1,22 @@
 import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { questions, tasks, type QuestionRow } from "./schema";
-import { addComment, assertText, lastDoingBy, RECORD_MAX, updateTask, ValidationError, type Task, toApi } from "./tasks";
+import {
+  addComment,
+  assertText,
+  isArchiveAnswer,
+  lastDoingBy,
+  RECORD_MAX,
+  updateTask,
+  ValidationError,
+  type Task,
+  toApi,
+} from "./tasks";
 import { sendPushToAll } from "./push";
 import type { Actor } from "./auth";
 
-/** 「不要なので片付けてよいか」の質問で、人間が選ぶと台帳が Archive する選択肢 */
-export const ARCHIVE_OPTION = "Archive する";
-
-const normalize = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-/**
- * 人間の回答が「Archive する」か(空白・大文字小文字は問わない)。
- * 先頭の行で決める(コメント欄で「Archive する」の後に理由を添えると片付かなかった)
- */
-export function isArchiveAnswer(answer: string): boolean {
-  return normalize(answer.trim().split("\n")[0] ?? "") === normalize(ARCHIVE_OPTION);
-}
+// 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
+export { ARCHIVE_OPTION, isArchiveAnswer } from "./tasks";
 
 export interface ApiQuestion extends Omit<QuestionRow, "options"> {
   options: string[];
