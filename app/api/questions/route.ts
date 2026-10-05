@@ -25,7 +25,8 @@ export async function POST(req: NextRequest) {
       body.taskId,
       body.text,
       // 文字列以外は lib で断る(String() で包むと MCP と判定がずれた)
-      Array.isArray(body.options) ? body.options : undefined,
+      // 配列でない値も lib へ渡して断らせる(黙って選択肢の無い質問を作り、MCP と判定がずれた)
+      body.options ?? undefined,
       actor
     );
     return NextResponse.json({ question }, { status: 201 });

@@ -218,7 +218,14 @@ const handler = createMcpHandler(
           if (!task) return fail(new Error("not found"));
           const unread = pending ? { unreadAnswer: { answer: pending.answer, answeredAt: pending.answeredAt } } : {};
           if (requested === "todo" && before?.status === "todo" && before.claimedBy === writer() && !task.claimedBy) {
-            return ok({ task, note: "占有を外しました。他のセッションも着手できます", ...unread });
+            return ok({
+              task,
+              // 名指しは残るので、他のセッションには出ない(「他のセッションも着手できます」は事実と違った)
+              note: task.assigneeId
+                ? "占有を外しました。名指しは残るので、名指しのセッション以外には出ません。24時間着手が無ければ共有プールに戻ります"
+                : "占有を外しました。他のセッションも着手できます",
+              ...unread,
+            });
           }
           if (requested === "todo" && before?.status === "waiting" && task.status === "todo" && task.claimedBy === writer()) {
             // 取り下げで人間の Todo へ戻し、占有も残した(手を引くなら、もう一度 status=todo で外す)

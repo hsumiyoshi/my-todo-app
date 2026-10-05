@@ -2419,9 +2419,9 @@ export function listAnswered(): {
   const map = new Map(latest);
   // 回答した質問を誰が出したか。人間担当のタスクに質問したAIにも、回答を届けるために使う
   const askedBy = new Map<string, string>();
-  const lastAnswer = new Map<string, { answer: string; options: string | null }>();
+  const lastAnswer = new Map<string, { answer: string; options: string | null; answeredAt: string | null }>();
   for (const q of db
-    .select({ taskId: questions.taskId, askedBy: questions.askedBy, answer: questions.answer, options: questions.options })
+    .select({ taskId: questions.taskId, askedBy: questions.askedBy, answer: questions.answer, options: questions.options, answeredAt: questions.answeredAt })
     .from(questions)
     .where(
       and(
@@ -2434,7 +2434,18 @@ export function listAnswered(): {
     .orderBy(asc(questions.answeredAt), asc(questions.id))
     .all()) {
     askedBy.set(q.taskId, q.askedBy);
-    lastAnswer.set(q.taskId, { answer: q.answer ?? "", options: q.options });
+    lastAnswer.set(q.taskId, { answer: q.answer ?? "", options: q.options, answeredAt: q.answeredAt });
+  }
+  // 質問者がその後に出した質問(回答を読んで再開し、重ねて聞いた=受け取った。人間の移動で更新者が上書きされても残る)
+  const askedTimes = new Map<string, { askedBy: string; at: string }[]>();
+  for (const q of db
+    .select({ taskId: questions.taskId, askedBy: questions.askedBy, at: questions.createdAt })
+    .from(questions)
+    .where(inArray(questions.taskId, latest.map(([id]) => id)))
+    .all()) {
+    const list = askedTimes.get(q.taskId) ?? [];
+    list.push({ askedBy: q.askedBy, at: q.at });
+    askedTimes.set(q.taskId, list);
   }
   const aiComments = new Map<string, { actor: string; at: string }[]>();
   for (const c of db
@@ -2476,7 +2487,10 @@ export function listAnswered(): {
       const replied = (aiComments.get(row.id) ?? []).some((c) => c.at > at && isAsker(c.actor));
       const touched = isAsker(row.updatedBy) && row.updatedAt > at;
       const claimed = !!row.claimedAt && row.claimedAt > at && isAsker(row.claimedBy);
-      return !replied && !touched && !claimed;
+      // 比べる時刻は質問の表どうし(回答した質問の回答時刻と、後の質問の作成時刻)
+      const answeredAt = lastAnswer.get(row.id)?.answeredAt;
+      const askedAgain = !!answeredAt && (askedTimes.get(row.id) ?? []).some((q) => q.at > answeredAt && isAsker(q.askedBy));
+      return !replied && !touched && !claimed && !askedAgain;
     })
     .map((row) => {
       const info = map.get(row.id)!;
@@ -2604,7 +2618,38 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
   const db = getDb();
   const out: { withdrawnQuestion?: string; completionReverted?: true; archiveReverted?: true } = {};
   const q = db.select().from(questions).where(eq(questions.taskId, id)).orderBy(desc(questions.createdAt), desc(questions.id)).get();
-  if (q?.answeredBy === "human" && q.answer === "(取り下げ: 状態を手で変更)") out.withdrawnQuestion = q.text;
+  // 取り下げの後にAIが発言・着手・完了していれば、もう受け止めた(済んだ取り下げの印が差し戻しの欄に出ていた)
+  if (q?.answeredBy === "human" && q.answer === "(取り下げ: 状態を手で変更)") {
+    // 取り下げた移動(人間が判断待ちから動かした記録)より後の、AIの記録を探す
+    const withdrawMove = db
+      .select({ id: activityLog.id })
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.taskId, id),
+          eq(activityLog.action, "status_change"),
+          eq(activityLog.actor, "human"),
+          like(activityLog.detail, '%"from":"waiting"%')
+        )
+      )
+      .orderBy(desc(activityLog.id))
+      .get();
+    const handled =
+      withdrawMove &&
+      db
+        .select({ id: activityLog.id })
+        .from(activityLog)
+        .where(
+          and(
+            eq(activityLog.taskId, id),
+            like(activityLog.actor, "ai:%"),
+            inArray(activityLog.action, ["comment", "status_change"]),
+            gt(activityLog.id, withdrawMove.id)
+          )
+        )
+        .get();
+    if (!handled) out.withdrawnQuestion = q.text;
+  }
   const lastMove = db
     .select()
     .from(activityLog)

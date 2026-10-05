@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "./db";
-import { notificationLog } from "./schema";
+import { notificationLog, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
 import type { Task } from "./tasks";
 
@@ -14,6 +14,11 @@ import type { Task } from "./tasks";
  */
 export async function dispatchAiTask(task: Task, actor?: string): Promise<void> {
   try {
+    // 同じ処理の中で片付けた物には送らない(「Archive する」の回答は Todo へ戻してから片付けるので、
+    // 片付けた委任に ai_task_ready が飛んでいた)。処理が確定してから今の状態を確かめる
+    await new Promise((r) => setTimeout(r, 0));
+    const now = getDb().select({ status: tasks.status, assigneeType: tasks.assigneeType }).from(tasks).where(eq(tasks.id, task.id)).get();
+    if (!now || now.status !== "todo" || now.assigneeType !== "ai") return;
     const webhook = process.env.DISPATCH_WEBHOOK_URL;
     if (webhook) {
       await fetch(webhook, {
