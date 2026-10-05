@@ -13,6 +13,11 @@ import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
   latestCommentByTask,
+  humanThreadByTask,
+  humanChangesSince,
+  silentHumanTurn,
+  latestRejectionByTask,
+  startedAt,
   listAnswered,
   listNeedsResponse,
   listRejectedOpen,
@@ -123,21 +128,40 @@ export function sessionView(me: Actor): SessionView {
 
   // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)
   const latest = latestCommentByTask();
+  // AIの最後の発言より後の人間の発言。連投・重ねた質問の回答を最新1件に絞らずに添える
+  const threads = humanThreadByTask();
+  const rejectedById = latestRejectionByTask();
   const humanNote = (t: Task, after?: string | null, withRejection = false): Record<string, unknown> => {
+    const thread = (threads.get(t.id) ?? []).filter((c) => !after || c.at >= after);
+    const many = (kind: string | undefined) => thread.filter((c) => c.kind === kind).map((c) => c.text);
+    const extra: Record<string, unknown> = {
+      ...(many(undefined).length > 1 ? { humanComments: many(undefined) } : {}),
+      ...(many("answer").length > 1 ? { answers: many("answer") } : {}),
+    };
+    // 作業中の日課へ引き継いだ差し戻しは rejected 欄に出ない(1欄の規則)ので、作業中の項目に添える。
+    // 最新の発言に頼らず、今回の着手より後の差し戻しで決める(AIが途中経過を書くと消えていた)
+    const rejection = withRejection ? rejectionSince(t) : {};
     const c = latest.get(t.id);
-    if (!c || c.actor !== "human" || (after && c.at < after)) return {};
-    if (c.kind === "answer") return { answer: c.text, answeredAt: c.at };
-    // 作業中の日課へ引き継いだ差し戻しは rejected 欄に出ない(1欄の規則)ので、作業中の項目に添える
-    if (c.kind === "reject") return withRejection ? { rejection: c.text, rejectedAt: c.at } : {};
-    if (c.kind === "withdraw") return {};
-    return { humanComment: c.text, humanCommentAt: c.at };
+    if (!c || c.actor !== "human" || (after && c.at < after)) return { ...rejection, ...extra };
+    if (c.kind === "answer") return { answer: c.text, answeredAt: c.at, ...rejection, ...extra };
+    if (c.kind === "reject" || c.kind === "withdraw") return { ...rejection, ...extra };
+    return { humanComment: c.text, humanCommentAt: c.at, ...rejection, ...extra };
+  };
+  const rejectionSince = (t: Task): Record<string, unknown> => {
+    const start = startedAt(t.id);
+    const r = rejectedById.get(t.id);
+    return r && start && r.at >= start ? { rejection: r.text, rejectedAt: r.at } : {};
   };
 
   // 人間担当でも、自分が占有して作業中にした物は自分の作業中に出す
   const inProgress = listTasks({ statuses: ["doing"] })
     .filter((t) => t.claimedBy === me && claimActive(t))
     .filter(take)
-    .map((t) => item(t, { claimedAt: t.claimedAt, ...humanNote(t, null, true) }));
+    .map((t) => {
+      // 着手の後に人間が書き換えた欄(受け入れ条件・説明など)。get_briefing で読み直す
+      const changed = humanChangesSince(t.id, startedAt(t.id));
+      return item(t, { claimedAt: t.claimedAt, ...humanNote(t, null, true), ...(changed.length ? { changedFields: changed } : {}) });
+    });
 
   // 人間担当の差し戻しは、完了したセッションにだけ届ける
   const rejected = listRejectedOpen()
@@ -153,7 +177,16 @@ export function sessionView(me: Actor): SessionView {
         (a.task.assigneeType === "ai" || a.askedBy === me) &&
         take(a.task)
     )
-    .map((a) => item(a.task, { answer: a.answer, answeredAt: a.answeredAt, followUp: a.followUp }));
+    .map((a) => {
+      // 重ねた質問の回答はすべて添える(最後の1件だけだと、前の回答が get_briefing にしか無かった)
+      const answers = (threads.get(a.task.id) ?? []).filter((c) => c.kind === "answer").map((c) => c.text);
+      return item(a.task, {
+        answer: a.answer,
+        answeredAt: a.answeredAt,
+        followUp: a.followUp,
+        ...(answers.length > 1 ? { answers } : {}),
+      });
+    });
 
   // 検収待ちの完了への確認は、完了したセッションにだけ届ける(作業していないセッションが返事をしないように)
   const needsResponse = listNeedsResponse()
@@ -167,6 +200,7 @@ export function sessionView(me: Actor): SessionView {
       item(n.task, {
         comment: n.comment,
         commentAt: n.commentAt,
+        ...(n.comments ? { comments: n.comments } : {}),
         canStart: ["todo", "doing"].includes(n.task.status),
         ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
       })
@@ -189,7 +223,11 @@ export function sessionView(me: Actor): SessionView {
         a.createdAt.localeCompare(b.createdAt)
     )
     .filter(take)
-    .map((t) => item(t, urgent(t) ? { urgent: true, dueDate: t.dueDate } : undefined));
+    .map((t) => {
+      const turn = silentHumanTurn(t.id);
+      const extra = { ...(urgent(t) ? { urgent: true, dueDate: t.dueDate } : {}), ...turn };
+      return item(t, Object.keys(extra).length ? extra : undefined);
+    });
 
   const allStale = staleTasks();
   const stale = allStale

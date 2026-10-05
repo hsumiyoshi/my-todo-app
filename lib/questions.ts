@@ -5,6 +5,18 @@ import { addComment, assertText, lastDoingBy, RECORD_MAX, updateTask, Validation
 import { sendPushToAll } from "./push";
 import type { Actor } from "./auth";
 
+/** 「不要なので片付けてよいか」の質問で、人間が選ぶと台帳が Archive する選択肢 */
+export const ARCHIVE_OPTION = "Archive する";
+
+function parseOptions(raw: string | null): string[] {
+  try {
+    const parsed = JSON.parse(raw ?? "[]");
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface ApiQuestion extends Omit<QuestionRow, "options"> {
   options: string[];
   taskSeq?: number | null;
@@ -107,7 +119,12 @@ export function askQuestion(
               prevClaimedBy: first?.askedBy === actor ? first.prevClaimedBy : null,
             };
           })()
-        : { prevStatus: null, prevWaitingFor: null, prevClaimedBy: null };
+        : {
+            prevStatus: null,
+            prevWaitingFor: null,
+            // 人間担当の Todo を claim して手伝う物も、回答後に占有を戻す(往復1回で手伝いが切れていた)
+            prevClaimedBy: task.assigneeType !== "ai" && task.claimedBy === actor ? actor : null,
+          };
   updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor, { allowWaiting: true });
 
   const row = db
@@ -232,13 +249,22 @@ function answerInTransaction(
         ? updateTask(row.taskId, { status: row.prevStatus, waitingFor: row.prevWaitingFor ?? "" }, actor, { reason: "answer" })
         : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor, { reason: "answer" });
     // 人間担当の作業中を質問したAIが進めていた物は、そのAIの占有も戻す(回答の後に作業が宙に浮かないように)
-    if (task && row.prevStatus === "doing" && current.assigneeType !== "ai" && askerWasDoing) {
+    if (
+      task &&
+      current.assigneeType !== "ai" &&
+      ((row.prevStatus === "doing" && askerWasDoing) || (task.status === "todo" && row.prevClaimedBy === row.askedBy))
+    ) {
       db.update(tasks).set({ claimedBy: row.askedBy, claimedAt: new Date().toISOString() }).where(eq(tasks.id, row.taskId)).run();
       const restored = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
       task = restored ? toApi(restored) : task;
     }
   } else if (current) {
     task = toApi(current);
+  }
+  // 「Archive してよいか」への「Archive する」は、人間の片付けとして台帳が行う
+  // (AIは Archive できないので、答えても誰も片付けず、共有プールに出続けていた)
+  if (actor === "human" && !remaining && answer.trim() === ARCHIVE_OPTION && parseOptions(row.options).includes(ARCHIVE_OPTION)) {
+    task = updateTask(row.taskId, { status: "archived" }, actor) ?? task;
   }
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;

@@ -114,7 +114,7 @@ export function lastDoingBy(id: string): string | null {
     try {
       const d = JSON.parse(log.detail ?? "{}");
       // 回答で台帳が作業中へ戻した記録は、誰かが作業中にした記録に数えない(人間の作業中に見えた)
-      if (d.to === "doing" && d.reason !== "answer") return log.actor;
+      if (d.to === "doing" && d.reason !== "answer" && d.reason !== "withdraw") return log.actor;
     } catch {
       // 壊れた記録は飛ばす
     }
@@ -163,7 +163,9 @@ export function releaseStaleAssignments(): Task[] {
         item.kind === "ai_unstarted"
           ? t.scheduledDate && t.scheduledDate > todayStr()
             ? `🔓 締切を過ぎたため、担当AI ai:${t.assigneeId} の名指しを外して共有プールに戻した(予定日 ${t.scheduledDate} は先送りのまま)`
-            : `🔓 担当AI ai:${t.assigneeId} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した`
+            : `🔓 担当AI ai:${t.assigneeId} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した${
+                t.recur ? "。次回分も同じ名指しで作り、2回続けて来なければ名指しを外す" : ""
+              }`
           : t.claimedBy
             ? `🔓 ${t.claimedBy} の作業が24時間止まったため、Todo に戻して共有プールに入れた。途中の作業はコメントを参照`
             : "🔓 作業中のまま24時間AIが着手しなかったため、Todo に戻して共有プールに入れた",
@@ -297,6 +299,10 @@ function assertParent(parentId: string | null | undefined, selfId: string | null
 
 /** タイムブロックは終了が開始より後 */
 function assertBlockOrder(start: string | null | undefined, end: string | null | undefined) {
+  // 日付の部分も確かめる(2026-02-31T10:00 を通していた)
+  for (const [v, f] of [[start, "timeBlockStart"], [end, "timeBlockEnd"]] as const) {
+    if (v) assertDateField(v.slice(0, 10), f);
+  }
   if (start && end && end <= start) throw new ValidationError("タイムブロックの終了は開始より後にしてください");
 }
 
@@ -584,10 +590,12 @@ function openSuccessor(id: string): TaskRow | undefined {
   const db = getDb();
   let cur = id;
   for (let i = 0; i < 500; i++) {
-    const next = db.select().from(tasks).where(eq(tasks.recurFrom, cur)).orderBy(asc(tasks.createdAt)).get();
-    if (!next) return undefined;
-    if (!["done", "archived"].includes(next.status)) return next;
-    cur = next.id;
+    // 同じ回から複数の次回分がある時(Archive した後に作り直した等)は、開いている物を先に見る
+    const all = db.select().from(tasks).where(eq(tasks.recurFrom, cur)).orderBy(asc(tasks.createdAt)).all();
+    if (all.length === 0) return undefined;
+    const open = all.find((t) => !["done", "archived"].includes(t.status));
+    if (open) return open;
+    cur = (all.find((t) => t.status === "done") ?? all[all.length - 1]).id;
   }
   return undefined;
 }
@@ -631,6 +639,17 @@ function releasedAssignee(id: string): string | null {
     }
   }
   return null;
+}
+
+/**
+ * 戻した名指しを次回分へ引き継ぐか。前の回でも同じ名指しが来ずに戻されていたら引き継がない
+ * (名指しのセッションがもう動いていないと、毎回1日遅れて共有プールへ落ち続けた)
+ */
+function inheritedAssignee(row: TaskRow): string | null {
+  const released = releasedAssignee(row.id);
+  if (!released) return null;
+  if (row.recurFrom && releasedAssignee(row.recurFrom) === released) return null;
+  return released;
 }
 
 function spawnNextRecurrence(row: TaskRow) {
@@ -690,7 +709,7 @@ function spawnNextRecurrence(row: TaskRow) {
       acceptance: row.acceptance ?? undefined,
       links: parseJsonArray(row.links),
       assigneeType: row.assigneeType,
-      assigneeId: row.assigneeId ?? releasedAssignee(row.id) ?? undefined,
+      assigneeId: row.assigneeId ?? inheritedAssignee(row) ?? undefined,
       recur: row.recur,
     },
     SYSTEM_ACTOR,
@@ -833,7 +852,8 @@ export function createTask(
     dueDate: input.dueDate || null,
     scheduledDate: input.scheduledDate || null,
     timeBlockStart: input.timeBlockStart || null,
-    timeBlockEnd: input.timeBlockEnd || null,
+    // 開始の無い終わりは持たない(タイムラインに置けない終わりだけが残った)
+    timeBlockEnd: input.timeBlockStart ? input.timeBlockEnd || null : null,
     estimateMin: input.estimateMin ?? null,
     actualMin: input.actualMin ?? null,
     project: input.project || null,
@@ -1114,7 +1134,7 @@ export function updateTask(
   }
   // AIは Archive にしない。報告も検収も無いまま仕事を片付けられてしまう(完了は complete_task だけ)
   if (actor.startsWith("ai:") && patch.status === "archived" && existing.status !== "archived") {
-    throw new ValidationError("AIはタスクを Archive にできません。不要と思う時は ask_human で「Archive してよいか/続けるか」を選択肢つきで聞いてください(add_comment は人間に通知されず、他のセッションにも出続けます)");
+    throw new ValidationError("AIはタスクを Archive にできません。不要と思う時は ask_human で options に「Archive する」「続ける」を入れて聞いてください(人間が「Archive する」を選ぶと台帳が片付けます)(add_comment は人間に通知されず、他のセッションにも出続けます)");
   }
   if (actor.startsWith("ai:")) assertAiMayUpdate(existing, patch, actor, opts);
   let restoreHumanDoing = false;
@@ -1280,7 +1300,10 @@ export function updateTask(
   db.update(tasks).set(changes).where(eq(tasks.id, id)).run();
 
   if (statusChanged) {
-    logActivity(id, actor, "status_change", { from: existing.status, to: patch.status, ...(opts.reason ? { reason: opts.reason } : {}) });
+    // 取り下げで人間の作業中へ戻した記録には理由を付ける。付けないと「AIが作業中にした」記録に見え、
+    // 占有切れで人間の作業中が Todo に落ちた(回答で戻した時と同じ扱いにする)
+    const reason = opts.reason ?? (restoreHumanDoing ? "withdraw" : undefined);
+    logActivity(id, actor, "status_change", { from: existing.status, to: patch.status, ...(reason ? { reason } : {}) });
   }
   if (autoClaimed) {
     // 誰が占有したかを履歴で追えるようにする(claim_task と同じ記録)
@@ -1470,7 +1493,7 @@ export function deleteTask(id: string, actor: Actor): boolean {
         .get();
     if (existing.createdBy !== actor || existing.completedAt || ["done", "archived"].includes(existing.status) || humanTouched) {
       throw new ValidationError(
-        "AIが削除できるのは、自分が起票して人間の手が入っていないタスクだけです。不要と思う時は ask_human で「Archive してよいか/続けるか」を選択肢つきで聞いてください(add_comment は人間に通知されず、他のセッションにも出続けます)"
+        "AIが削除できるのは、自分が起票して人間の手が入っていないタスクだけです。不要と思う時は ask_human で options に「Archive する」「続ける」を入れて聞いてください(人間が「Archive する」を選ぶと台帳が片付けます)(add_comment は人間に通知されず、他のセッションにも出続けます)"
       );
     }
   }
@@ -1823,7 +1846,8 @@ function syncEstimateWithBlock(
   const start = ("timeBlockStart" in changes ? changes["timeBlockStart"] : existing.timeBlockStart) as string | null;
   if (!start) {
     // 開始を消したら終わりも消す(開始の無い終わりだけが残っていた)
-    if ("timeBlockStart" in changes && existing.timeBlockEnd && patch.timeBlockEnd === undefined) assign("timeBlockEnd", null);
+    const end = "timeBlockEnd" in changes ? changes["timeBlockEnd"] : existing.timeBlockEnd;
+    if (end) assign("timeBlockEnd", null);
     return;
   }
   const date = start.slice(0, 10);
@@ -2110,6 +2134,59 @@ export function latestCommentByTask(): Map<string, { actor: string; text: string
   return latestByTask;
 }
 
+/** タスクごとの最新の差し戻しのコメント(本文と時刻) */
+export function latestRejectionByTask(): Map<string, { text: string; at: string }> {
+  const rows = getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.action, "comment"), like(activityLog.detail, '%"kind":"reject"%')))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all();
+  const map = new Map<string, { text: string; at: string }>();
+  for (const r of rows) {
+    if (map.has(r.taskId)) continue;
+    try {
+      map.set(r.taskId, { text: String(JSON.parse(r.detail ?? "{}").text ?? ""), at: r.createdAt });
+    } catch {
+      // 壊れた記録は飛ばす
+    }
+  }
+  return map;
+}
+
+/**
+ * タスクごとに、AIの最後の発言より後に人間が書いたコメント(古い順)。
+ * 連投された指示・重ねた質問の回答を、最新1件だけでなくすべてAIへ届けるために使う
+ */
+export function humanThreadByTask(): Map<string, { text: string; at: string; kind?: string }[]> {
+  const comments = getDb()
+    .select()
+    .from(activityLog)
+    .where(eq(activityLog.action, "comment"))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all();
+  const threads = new Map<string, { text: string; at: string; kind?: string }[]>();
+  const closed = new Set<string>();
+  for (const c of comments) {
+    if (closed.has(c.taskId)) continue;
+    let detail: { text?: string; kind?: string } = {};
+    try {
+      detail = JSON.parse(c.detail ?? "{}");
+    } catch {
+      continue;
+    }
+    if (c.actor === SYSTEM_ACTOR || isAutoNote(detail)) continue;
+    if (c.actor !== "human") {
+      closed.add(c.taskId);
+      continue;
+    }
+    const list = threads.get(c.taskId) ?? [];
+    if (list.length < 20) list.unshift({ text: String(detail.text ?? ""), at: c.createdAt, kind: detail.kind });
+    threads.set(c.taskId, list);
+  }
+  return threads;
+}
+
 /**
  * 人間の回答を受け取ったまま、AIがまだ再開していないAI担当タスク。
  * 回答で判断待ちから todo に戻ったタスクは、delegatedTodo に埋もれると回答が読まれない
@@ -2229,7 +2306,7 @@ export function listAnswered(): {
  * 人間の最新コメントにAIがまだ応答していない未完了タスク。
  * 「人間→AIへの確認」の往復をアプリ側の判定で閉じる(AI側の自前判定を不要にする)
  */
-export function listNeedsResponse(): { task: Task; comment: string; commentAt: string }[] {
+export function listNeedsResponse(): { task: Task; comment: string; commentAt: string; comments?: string[] }[] {
   const db = getDb();
   const latestByTask = latestCommentByTask();
   // 差し戻しは rejected、質問の回答・取り下げは質問ループが専用経路なので二重掲載しない。
@@ -2261,9 +2338,12 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
     )
     .all();
   const infoMap = new Map(humanLatest);
+  const threads = humanThreadByTask();
   return rows.map((row) => {
     const info = infoMap.get(row.id)!;
-    return { task: toApi(row), comment: info.text, commentAt: info.at };
+    // 連投された指示はすべて渡す(最新1件だけだと、前の指示が検収で初めて見つかった)
+    const all = (threads.get(row.id) ?? []).filter((c) => !c.kind).map((c) => c.text);
+    return { task: toApi(row), comment: info.text, commentAt: info.at, ...(all.length > 1 ? { comments: all } : {}) };
   });
 }
 
@@ -2310,7 +2390,60 @@ export { OPEN_STATUSES, TASK_STATUSES };
  * 今回の作業の着手時刻。claim か作業中への移動の記録のうち、最後に作業から離れた
  * (Todo・判断待ち・完了などへ移った)後の最も早い物。claim の後に作業中へ移した時は claim の時刻
  */
-function startedAt(id: string): string | null {
+/**
+ * 委任に添える「人間が黙って動かした」印。答えずに質問を取り下げた・AIの完了を差し戻しでなく取り消した。
+ * どちらも理由が無く、AIは同じ質問を繰り返したり、何を直すか分からないまま作り直したりした
+ */
+export function silentHumanTurn(id: string): { withdrawnQuestion?: string; completionReverted?: true } {
+  const db = getDb();
+  const out: { withdrawnQuestion?: string; completionReverted?: true } = {};
+  const q = db.select().from(questions).where(eq(questions.taskId, id)).orderBy(desc(questions.createdAt), desc(questions.id)).get();
+  if (q?.answeredBy === "human" && q.answer === "(取り下げ: 状態を手で変更)") out.withdrawnQuestion = q.text;
+  const lastMove = db
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "status_change")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .get();
+  try {
+    const d = JSON.parse(lastMove?.detail ?? "{}");
+    if (lastMove?.actor === "human" && d.from === "done" && !d.reason) {
+      const completedByAi = db
+        .select()
+        .from(activityLog)
+        .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), like(activityLog.detail, '%"kind":"report"%')))
+        .get();
+      if (completedByAi) out.completionReverted = true;
+    }
+  } catch {
+    // 壊れた記録は飛ばす
+  }
+  return out;
+}
+
+/** 作業に効く欄のうち、指定の時刻より後に人間が書き換えた物(欄の名前) */
+const WORK_FIELDS = ["title", "acceptance", "description", "dueDate", "links"] as const;
+export function humanChangesSince(id: string, since: string | null): string[] {
+  if (!since) return [];
+  const found = new Set<string>();
+  for (const log of getDb()
+    .select()
+    .from(activityLog)
+    .where(
+      and(eq(activityLog.taskId, id), eq(activityLog.action, "update"), eq(activityLog.actor, "human"), gt(activityLog.createdAt, since))
+    )
+    .all()) {
+    try {
+      const detail = JSON.parse(log.detail ?? "{}") as Record<string, unknown>;
+      for (const f of WORK_FIELDS) if (f in detail) found.add(f);
+    } catch {
+      // 壊れた記録は飛ばす
+    }
+  }
+  return WORK_FIELDS.filter((f) => found.has(f));
+}
+
+export function startedAt(id: string): string | null {
   let start: string | null = null;
   for (const log of getDb()
     .select()
@@ -2334,7 +2467,7 @@ function startedAt(id: string): string | null {
       if (detail.to === "doing") start = log.createdAt;
       // 質問(判断待ちへ)と回答で戻った移動は、同じ作業の続き。そこでは止めずに前の着手まで遡る
       // (回答の後の補足を読まずに完了しても、知らせが出なかった)
-      else if (start && detail.to !== "waiting" && detail.reason !== "answer") break;
+      else if (start && detail.to !== "waiting" && detail.reason !== "answer" && detail.reason !== "withdraw") break;
     } catch {
       // 壊れた記録は飛ばす
     }
@@ -2347,7 +2480,7 @@ export function completeTask(
   report: unknown,
   actor: Actor,
   extra: { actualMin?: number; fields?: Partial<TaskInput> } = {}
-): { task: Task; autoApproved: boolean; unreadHumanComment?: string } | null {
+): { task: Task; autoApproved: boolean; unreadHumanComment?: string; humanChangedFields?: string[] } | null {
   const text = assertText(report, "report", 20_000);
   // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った。
   // 記録の上限は接頭辞の分だけ大きい(上限ちょうどの報告を断らない)
@@ -2391,12 +2524,20 @@ export function completeTask(
       continue;
     }
     if (detail.kind === "report" && c.actor === actor) continue; // 今書いた報告
-    if (detail.kind === "note" || c.actor === SYSTEM_ACTOR) continue; // 定型記録は返事に数えない
+    // 定型記録と、自分の質問の取り下げの記録は返事に数えない(取り下げの後の完了で、質問前の指示が隠れていた)
+    if (detail.kind === "note" || detail.kind === "withdraw" || c.actor === SYSTEM_ACTOR) continue;
     if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする
     if (c.actor === "human" && !detail.kind) pending.unshift(String(detail.text ?? ""));
   }
   if (pending.length > 0) unread = pending.join("\n");
   const done = getTask(id) ?? task;
-  return { task: done, autoApproved: done.reviewedBy === AUTO_REVIEWER, ...(unread ? { unreadHumanComment: unread } : {}) };
+  // 着手の後に人間が受け入れ条件・説明などを書き換えていたら知らせる(古い条件のまま完了し、差し戻しで1周した)
+  const changed = humanChangesSince(id, since);
+  return {
+    task: done,
+    autoApproved: done.reviewedBy === AUTO_REVIEWER,
+    ...(unread ? { unreadHumanComment: unread } : {}),
+    ...(changed.length ? { humanChangedFields: changed } : {}),
+  };
 }
 

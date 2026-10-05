@@ -63,6 +63,9 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    優先度 → 古い順に並ぶので上から取る。1つのタスクは1つの欄にだけ出る(上の欄が優先)。
    停滞はAIに関係する物だけが載り、人間側は件数(humanStaleCount)、順番待ちは件数(queueLength)だけ。
    inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む。
+   humanComments / answers / comments は連投された指示・重ねた質問の回答(2件以上の時)なので、すべて読んで答える。
+   changedFields は着手後に人間が書き換えた欄なので、get_briefing で読み直す。
+   delegatedTodo の withdrawnQuestion は人間が答えずに取り下げた質問、completionReverted は人間が完了を取り消した印。
    delegatedTodo のうち `urgent` の付いた物は締切が3日以内なので先に取る。
    answered の `followUp` は回答の後に人間が足した補足。`resume` の手順で再開する
 2. `claim_task` — 着手宣言(二重着手防止)。`update_task` で doing にした時点でも自動で占有される
@@ -78,7 +81,7 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    AIの完了は人間の**検収待ち**になり、人間が検収キューで承認か差し戻しをする。
    未回答の質問が残っていると完了できない。完了・Archive の状態での起票、Archive への移動もできない。
    結果に `unreadHumanComment` があれば、着手後の人間の指示を読まずに完了した可能性がある。読んで、必要なら add_comment で答える。
-   不要になったと思うタスクは、ask_human で「Archive してよいか/続けるか」を選択肢つきで聞く。
+   不要になったと思うタスクは、ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)。
    add_comment は人間に通知されず、他のセッションの候補にも出続ける
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)

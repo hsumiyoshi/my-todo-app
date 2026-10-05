@@ -50,11 +50,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
       // 完了と一緒に送った定型の記録も残す
       if (typeof note === "string" && note.trim()) {
-        addNote(id, note.trim().slice(0, 500), actor, typeof noteKey === "string" && /^[\w-]{1,64}$/.test(noteKey) ? noteKey : undefined);
+        addNote(id, note.trim().slice(0, 500), actor, typeof noteKey === "string" && /^[A-Za-z0-9-]{1,64}$/.test(noteKey) ? noteKey : undefined);
       }
       return NextResponse.json({
         task: result.task,
         ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
+        ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
       });
     }
     const task = updateTask(id, patch, actor);
@@ -63,7 +64,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const changed = Object.keys(patch).some(
       (k) => JSON.stringify((existing as unknown as Record<string, unknown>)[k] ?? null) !== JSON.stringify((task as unknown as Record<string, unknown>)[k] ?? null)
     );
-    if (changed && typeof note === "string" && note.trim()) addNote(id, note.trim().slice(0, 500), actor, typeof noteKey === "string" && /^[\w-]{1,64}$/.test(noteKey) ? noteKey : undefined);
+    if (changed && typeof note === "string" && note.trim()) addNote(id, note.trim().slice(0, 500), actor, typeof noteKey === "string" && /^[A-Za-z0-9-]{1,64}$/.test(noteKey) ? noteKey : undefined);
     return NextResponse.json({ task });
   } catch (err) {
     if (err instanceof ValidationError) {

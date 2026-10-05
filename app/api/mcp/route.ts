@@ -214,6 +214,10 @@ const handler = createMcpHandler(
           const task = updateTask(id, fields as Partial<TaskInput>, writer());
           if (!task) return fail(new Error("not found"));
           // 質問の取り下げで質問前の置き場へ戻った時は、そう伝える(頼んだ状態と違う理由が分からないと迷う)
+          if (requested && task.status !== requested && task.status === "doing" && task.claimedBy === writer()) {
+            // 人間の作業中へ戻し、質問した時の占有も戻した(手伝いを続けてよい)
+            return ok({ task, note: "質問を取り下げ、人間の作業中へ戻しました。占有も戻したので、手伝いを続けてかまいません" });
+          }
           if (requested && task.status !== requested) {
             return ok({
               task,
@@ -258,6 +262,7 @@ const handler = createMcpHandler(
               : "人間の検収待ちになりました",
             // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
             ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
+            ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
           });
         } catch (err) {
           return fail(err);
@@ -346,10 +351,19 @@ const handler = createMcpHandler(
         // 作業中・差し戻し中に人間が書いた指示や回答は、その欄の項目に添える(他の欄には出ないため)
         const note = (v: (typeof ip)[number]) => ({
           humanComment: v.detail?.humanComment,
+          // 連投された指示・重ねた質問の回答(2件以上の時だけ。古い順)
+          humanComments: v.detail?.humanComments,
           answer: v.detail?.answer,
+          answers: v.detail?.answers,
           rejection: v.detail?.rejection,
         });
-        const inProgress = ip.map((v) => ({ ...brief(v), claimedAt: v.detail?.claimedAt, ...note(v) }));
+        const inProgress = ip.map((v) => ({
+          ...brief(v),
+          claimedAt: v.detail?.claimedAt,
+          ...note(v),
+          // 着手の後に人間が書き換えた欄。get_briefing で読み直してから続ける
+          changedFields: v.detail?.changedFields,
+        }));
         const rejected = rj.map((v) => ({
           task: brief(v),
           reason: v.detail?.reason,
@@ -362,12 +376,15 @@ const handler = createMcpHandler(
           answer: v.detail?.answer,
           answeredAt: v.detail?.answeredAt,
           followUp: v.detail?.followUp,
+          answers: v.detail?.answers,
           // 人間担当でも、質問した自分が作業中にしていた物(占有が戻っている物)は再開する
           resume: ["todo", "doing"].includes(v.task.status) && (v.task.assigneeType === "ai" || v.task.claimedBy === me),
         }));
         const needsResponse = nr.map((v) => ({
           task: brief(v),
           comment: v.detail?.comment,
+          // 連投された指示(2件以上の時だけ。古い順)。すべてに答える
+          comments: v.detail?.comments,
           commentAt: v.detail?.commentAt,
           canStart: v.detail?.canStart,
           awaitingReview: v.detail?.awaitingReview,
@@ -386,6 +403,9 @@ const handler = createMcpHandler(
           assigneeId: v.task.assigneeId,
           // 締切超過・3日以内。一覧の先頭に寄せてある
           urgent: !!v.detail?.urgent,
+          // 人間が答えずに取り下げた質問(同じ質問を繰り返さない)・AIの完了を取り消した印(何を直すか聞く)
+          withdrawnQuestion: v.detail?.withdrawnQuestion,
+          completionReverted: v.detail?.completionReverted,
         }));
         const stale = st.map((v) => ({ kind: v.detail?.kind, label: v.detail?.label, task: brief(v) }));
         const humanStaleCount = view.humanStaleCount;
@@ -406,7 +426,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読む。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で「Archive してよいか/続けるか」を聞く(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
         });
       }
     );
