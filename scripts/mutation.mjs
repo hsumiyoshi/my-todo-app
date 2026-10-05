@@ -7,6 +7,7 @@
 // (残る1個は外部への通知で、ユニットテストの外)。
 // 10回目は QA の壊し方 39個のうち 38個が素通りした(許す側を固定するテストが無かった)。取り込んで 216/217 にした。
 // 11回目は 47個のうち 19個が素通りした(境界と負の場面)。取り込んで 283/284 にした。
+// 12回目は 29個のうち 16個が素通りした。QA が書いた塞ぐテストも取り込み、325/326 にした。
 // 判定を足したら、ここにも「壊し方」を1行足す。生き残った物は、テストが足りない場所を指す
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -358,7 +359,7 @@ const MUTANTS = [
   ["lib/transitions.ts","existing.status === \"waiting\" && finalStatus !== \"waiting\" && finalWaitingFor?.startsWith(\"質問:\")","existing.status === \"waiting\" && finalStatus !== \"waiting\" && finalWaitingFor?.includes(\"質問:\")","途中に「質問:」を含む待ち相手も回答後に消す"],
   ["lib/tasks.ts","    if ((existing as Record<string, unknown>)[k] === v) delete nonStatusDiff[k];","    if ((existing as Record<string, unknown>)[k] === v && k !== \"tags\") delete nonStatusDiff[k];","同じタグを送り直すと更新の記録が残る"],
   ["lib/tasks.ts","    if ((existing as Record<string, unknown>)[k] === v) delete nonStatusDiff[k];","    if ((existing as Record<string, unknown>)[k] === v || v === null) delete nonStatusDiff[k];","欄を消した(null にした)更新を記録しない"],
-  // 12回目: 自分で足した判定
+  // 12回目: 自分で足した判定(自動の戻しを区切りにしない壊し方は、占有の切れ目の判定が同じ所で区切るので除いた)
   ["lib/tasks.ts","...(opts.reason ? { reason: opts.reason } : {})","","回答・差し戻しの移動に理由を残さない(AIの自作が人間の物になる)"],
   ["lib/tasks.ts","  const deferred = !!existing.scheduledDate && existing.scheduledDate > todayStr();\n  return updateTask(id, { status: \"todo\", ...(deferred ? { scheduledDate: todayStr() } : {}) }","  const deferred = false;\n  return updateTask(id, { status: \"todo\", ...(deferred ? { scheduledDate: todayStr() } : {}) }","先送り中の差し戻しを今日に寄せない"],
   ["lib/tasks.ts","    } else if (first?.prevStatus === \"doing\" && existing.assigneeType !== \"ai\") {","    } else if (false) {","人間担当の作業中への質問の取り下げで Todo へ落とす"],
@@ -369,7 +370,6 @@ const MUTANTS = [
   ["lib/tasks.ts","  if (actor.startsWith(\"ai:\") && openQuestionAskers(id).some((a) => a !== actor)) {\n    throw new ValidationError(\"他のセッションの質問に回答が付くまで、このタスクは削除できません\");","  if (false) {\n    throw new ValidationError(\"他のセッションの質問に回答が付くまで、このタスクは削除できません\");","他のセッションが質問中のタスクを削除できる"],
   ["lib/tasks.ts","    .set({ answer: \"(取り下げ: タスク削除)\", answeredBy: actor, answeredAt: nowIso() })","    .set({ answer: \"(取り下げ: タスク削除)\" })","削除で残った質問を閉じない"],
   ["lib/tasks.ts","    if ((existing as Record<string, unknown>)[k] === changes[k]) delete changes[k];\n  }\n  if (Object.keys(changes).length === 0) return toApi(existing);","  }\n  if (Object.keys(changes).length === 0) return toApi(existing);","値の変わらない更新でも更新者・更新日時を書く"],
-  ["lib/tasks.ts","    if (log.action === \"release\") {\n      if (start) break;","    if (log.action === \"release\") {\n      if (false) break;","自動の戻しを作業の区切りにしない"],
   ["lib/tasks.ts","      if (start && Date.parse(start) - Date.parse(log.createdAt) > CLAIM_TTL_MS) break;\n","","占有が切れた後の claim を前の作業と続けて数える"],
   ["lib/tasks.ts","  const currentWho = existing.status === \"waiting\" ? null : existing.waitingFor;","  const currentWho = existing.waitingFor;","質問中の「質問: …」を他者待ちの相手に数える"],
   ["lib/tasks.ts","!existing.completedBy?.startsWith(\"ai:\")\n        ? \"人間が完了・片付けたタスクです。","existing.completedBy === \"never\"\n        ? \"人間が完了・片付けたタスクです。","人間が片付けたタスクを他のセッションの完了と案内する"],

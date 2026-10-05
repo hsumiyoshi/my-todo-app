@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { activityLog, tasks } from "../lib/schema";
+import { activityLog, questions, tasks } from "../lib/schema";
 import {
   addComment, claimTask, completeTask, createTask, deleteTask, getTask, reviewTask, updateTask, ValidationError,
 } from "../lib/tasks";
@@ -162,4 +162,21 @@ test("人間が片付けた(完了の記録なしで Archive した)タスクの
   const t = createTask({ title: "片付け", status: "todo" }, "human");
   updateTask(t.id, { status: "archived" }, "human");
   throwsWith(() => updateTask(t.id, { status: "todo" }, AI1), /人間が完了・片付けた/);
+});
+
+test("記録: 一緒に送った値の変わらない欄(タグ・優先度)は、更新の記録に載せない", () => {
+  const t = createTask({ title: "x", status: "todo", tags: ["a"], priority: 2 }, "human");
+  updateTask(t.id, { title: "y", tags: ["a"], priority: 2 }, "human");
+  const ups = logsOf(t.id, "update");
+  assert.equal(ups.length, 1);
+  assert.deepEqual(Object.keys(JSON.parse(ups[0].detail ?? "{}")), ["title"]);
+});
+
+test("削除: 残った自分の質問は回答済み(取り下げ)として閉じる", () => {
+  const t = createTask({ title: "自分の質問", status: "todo", assigneeType: "ai" }, AI1);
+  askQuestion(t.id, "?", undefined, AI1);
+  deleteTask(t.id, AI1);
+  const rows = getDb().select().from(questions).where(eq(questions.taskId, t.id)).all();
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].answeredAt);
 });
