@@ -7,15 +7,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { activityLog } from "../lib/schema";
+import { activityLog, tasks as tasksT } from "../lib/schema";
 import { addComment, claimTask, completeTask, createTask, updateTask } from "../lib/tasks";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { sessionView } from "../lib/aiView";
 
 const AI1 = "ai:claude-code:r23a";
 const AI2 = "ai:claude-code:r23b";
-const spreadLogs = (id: string) => {
-  const base = Date.now() - 60_000;
+const spreadLogs = (id: string, base = Date.now() - 60_000) => {
   const logs = getDb().select().from(activityLog).where(eq(activityLog.taskId, id)).all();
   logs.sort((a, b) => a.id - b.id).forEach((l, i) =>
     getDb().update(activityLog).set({ createdAt: new Date(base + i * 10).toISOString() }).where(eq(activityLog.id, l.id)).run()
@@ -73,4 +72,17 @@ test("「自分でやる」の後に一言書き足しても、作業中の欄�
   assert.ok(it, "作業中の欄に出る");
   assert.match(String(it?.detail?.answer), /自分でやる/);
   assert.equal(it?.detail?.humanComment, "ありがとう、あとはこちらで");
+});
+
+test("占有が切れた前のセッションの自動の占有(発言なし)は、引き継いだ側の読み落としの起点にしない", () => {
+  const t = createTask({ title: "切れた占有", status: "todo", assigneeType: "ai" }, "human");
+  addComment(t.id, "出力はCSVにして", "human");
+  // 前のセッションは claim_task を使わず作業中にし(自動の占有 {auto:true} が残る)、そのまま落ちた
+  updateTask(t.id, { status: "doing" }, AI2);
+  // 前のセッションの記録は、占有が切れるほど前(別の作業として区切る)
+  spreadLogs(t.id, Date.now() - 26 * 3600_000);
+  getDb().update(tasksT).set({ claimedAt: new Date(Date.now() - 25 * 3600_000).toISOString() }).where(eq(tasksT.id, t.id)).run();
+  claimTask(t.id, AI1);
+  const r = completeTask(t.id, "やりました", AI1)!;
+  assert.match(r.unreadHumanComment ?? "", /CSV/);
 });

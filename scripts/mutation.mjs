@@ -709,6 +709,26 @@ const MUTANTS = [
   ["lib/tasks.ts", "    if (c.actor.startsWith(\"ai:\") && releasedAt && c.createdAt < releasedAt) continue;\n    if (c.actor === actor) break;", "    if (c.actor === actor) break;", "R23-G1c 手放した前の作業の返事を、完了の読み落としの返事に数える"],
   ["lib/tasks.ts", "        return d.from === \"doing\" && [\"todo\", \"backlog\", \"inbox\"].includes(d.to);", "        return false;", "R23-G1d 作業中から Todo へ戻した記録を、手放した区切りに数えない"],
   ["lib/aiView.ts", "    if (soleAnswer) Object.assign(extra, { answer: soleAnswer.text, answeredAt: soleAnswer.at });\n", "", "R23-G2 最新の発言でない1件だけの回答を、作業中の欄に添えない"],
+  // 23回目のQAの壊し方(round23qa.test.ts で塞ぐ)
+  ["lib/tasks.ts","  if (actor !== \"human\" || !isArchiveAnswer(text) || !archiveRequestPending(id)) return null;","  if (!isArchiveAnswer(text) || !archiveRequestPending(id)) return null;","R23-M1 AIのコメント「Archive する」でも、片付けを望んだ委任を片付ける"],
+  ["lib/tasks.ts","  if (actor !== \"human\" || !isArchiveAnswer(text) || !archiveRequestPending(id)) return null;","  if (actor !== \"human\" || !archiveRequestPending(id)) return null;","R23-M2 片付けを望んだ後は、人間のどんな書き足しでも片付ける"],
+  ["lib/tasks.ts","    addComment(id, text, actor);\n    return updateTask(id, { status: \"archived\" }, actor);","    return updateTask(id, { status: \"archived\" }, actor);","R23-M3 書き足しで片付けた時、書き足したコメントを残さない"],
+  ["lib/tasks.ts","  const others = parseOptions(latest.options).filter((o) => o.trim() !== ARCHIVE_OPTION)","  const others = parseOptions(latest.options).filter((o) => o.trim() !== \"\")","R23-M5 「Archive する」の書き足しも、印を外す言葉に数える(片付けを取り消すとAIが再開する)"],
+  ["lib/tasks.ts","others.includes(normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\"))","others.includes(normalizeAnswer(String(d.text ?? \"\").trim()))","R23-M6 2行目に理由を添えた「続ける」では印を外さない"],
+  ["lib/tasks.ts","eq(activityLog.actor, \"human\"), gt(activityLog.createdAt, latest.answeredAt)","gt(activityLog.createdAt, latest.answeredAt)","R23-M7 AIの「続ける」のコメントでも、片付けを望んだ印を外す"],
+  ["lib/tasks.ts","        return kind !== \"withdraw\" && kind !== \"note\";","        return kind !== \"withdraw\";","R23-M8 AIの定型記録(note)を、読み落としの起点(AIの最後の発言)に数える"],
+  ["lib/tasks.ts","        eq(activityLog.action, \"comment\"),\n        lt(activityLog.createdAt, since)","        inArray(activityLog.action, [\"comment\", \"claim\"]),\n        lt(activityLog.createdAt, since)","R23-M9 前のセッションの claim を、読み落としの起点に数える"],
+  ["lib/tasks.ts","  if (existing.recur && existing.acceptance && done.reviewedBy !== AUTO_REVIEWER","  if (existing.recur && done.reviewedBy !== AUTO_REVIEWER","R23-M11 受け入れ条件の無い日課にも、自動承認しなかった理由を付ける"],
+  ["lib/tasks.ts","      pending.length > 0\n        ? `作業中の指示","      changed.length === 0\n        ? `作業中の指示","R23-M12 指示と書き換えの両方がある時、書き換えの理由だけを出す"],
+  ["lib/tasks.ts","/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|しておく|します|してください)?$/u","/^(この|本)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|しておく|します|してください)?$/u","R23-M13 「当タスクをアーカイブする」を断らない"],
+  ["lib/tasks.ts","/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|しておく|します|してください)?$/u","/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|します)?$/u","R23-M14 「このタスクをアーカイブしておく」を断らない"],
+  ["lib/tasks.ts","if (/^archive(を)?(お願いします|お願い|してください|希望)$/u.test(head)) return true;","if (/^archive(を)?(お願いします|してください|希望)$/u.test(head)) return true;","R23-M15 「Archive お願い」を断らない"],
+  ["lib/tasks.ts","|へ移す|に移す|へ入れる|に入れる|にする|","|へ移す|に移す|にする|","R23-M16 「アーカイブに入れる」を断らない"],
+  ["lib/aiView.ts","    detail: archiveRequestPending(task.id) ? { ...(detail ?? {}), archiveRequested: true } : detail,","    detail: archiveRequestPending(task.id) && detail ? { ...detail, archiveRequested: true } : detail,","R23-M17 補足の無い委任には、片付けを望んだらしい印を付けない"],
+  ["lib/tasks.ts","    .filter((q) => !(q.answer ?? \"\").startsWith(\"(取り下げ\"))\n","","R23-M18 「(取り下げ: Archive したため)」を片付けを望んだ回答に数える"],
+  ["lib/tasks.ts","    // 片付けを望んだらしい回答の委任では起こさない(起こされたセッションが指示書だけ読んで着手した)\n    !archiveRequestPending(id)\n","    true\n","R23-M25 片付けを望んだらしい回答の委任も、Todo になったら webhook で起こす"],
+  ["lib/tasks.ts","done.reviewedBy !== AUTO_REVIEWER && (pending.length > 0 || changed.length > 0)) {","done.reviewedBy !== AUTO_REVIEWER && pending.length > 0) {","R23-M28 書き換えだけで自動承認しなかった日課に、理由を残さない"],
+  ["lib/tasks.ts","others.includes(normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\"))","others.some((o) => normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\").startsWith(o))","R23-M38 「続ける」で始まる書き足し(「続けるのはやめてアーカイブ」)でも印を外す"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
