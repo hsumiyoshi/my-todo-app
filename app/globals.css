@@ -1134,6 +1134,8 @@ a.link-text:hover {
   color: var(--text-3);
   font-weight: 400;
   margin-left: 6px;
+  /* 「↳ #12」を行末で割らない */
+  white-space: nowrap;
 }
 
 .chip-progress {
@@ -2295,6 +2297,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .sheet-item .sheet-label {
   flex: 1;
+  /* button の既定は中央寄せ。他の行と書き出しを揃える */
+  text-align: left;
 }
 
 /* ===== リマインダー(⏰)と浮上待ちセクション ===== */
@@ -3669,6 +3673,8 @@ button.waiting-line.question:hover {
 .process-title {
   flex: 1;
   min-width: 0;
+  font-family: inherit;
+  line-height: 1.4;
   font-size: 16px;
   font-weight: 600;
   padding: 6px 8px;
@@ -4331,8 +4337,9 @@ button.horizon-head {
 }
 
 /* ホームのAI担当行: 人間がその場で動かす行より一段控えめに(末尾に寄せた上で薄く)。
-   色は変えない。color を上書きすると締切超過の赤まで消える(scripts/ui-check/css.mjs で禁止) */
-.row.ai-row .row-title {
+   色は変えない。color を上書きすると締切超過の赤まで消える(scripts/ui-check/css.mjs で禁止)。
+   締切超過の行は薄くしない。薄くすると赤の実効コントラストが 3.0 を割る */
+.row.ai-row:not(.overdue-row) .row-title {
   opacity: 0.72;
 }
 
@@ -4425,7 +4432,10 @@ button.horizon-head {
   /* 固定の判断バーの実際の高さぶん、本文の下に余白を取る(小さい画面でバーが入力欄に重ならない) */
   .content-inner:has(.process-actions),
   .content-inner:has(.weekly-card .weekly-actions) {
-    padding-bottom: calc(var(--bar-h, 240px) + 100px + env(safe-area-inset-bottom));
+    /* バーの高さを測る前・1段に縮んだ間も、最下行の入力欄がバーとキーボードの下に隠れない量を取る */
+    padding-bottom: calc(
+      max(var(--bar-h, 240px), 218px) + var(--kb-inset, 0px) + 100px + env(safe-area-inset-bottom)
+    );
   }
   /* メニューシート: 小さい画面でも最下行まで1画面に収める */
   .sheet {
@@ -4472,4 +4482,113 @@ button.horizon-head {
 /* 停滞レーダーの「AI待ち」: 止まっているのではなく順番待ちなので、停滞より控えめに */
 .radar-queue {
   color: var(--text-3);
+}
+
+/* ===== v67: 7回目のレビュー対応 ===== */
+
+/* 失敗のトーストは画面上部(ヘッダの下)に出す。下の判断バー・質問の箱と競り合わない */
+.app-toasts.top {
+  top: calc(12px + env(safe-area-inset-top));
+  bottom: auto;
+  z-index: 125;
+}
+@media (max-width: 700px) {
+  .app-toasts.top {
+    top: calc(56px + env(safe-area-inset-top));
+    bottom: auto;
+  }
+}
+
+/* 長押しシートの「誰を待つ?」。キーボード表示中はシートごとその上へ持ち上げる */
+.status-sheet-who {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 4px;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
+.status-sheet-who-label {
+  font-size: 13px;
+  color: var(--text-2);
+  text-align: left;
+}
+.status-sheet-who-row {
+  display: flex;
+  gap: 8px;
+}
+.status-sheet-who-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+}
+@media (max-width: 700px) {
+  .popover.status-sheet {
+    bottom: max(calc(8px + env(safe-area-inset-bottom)), calc(var(--kb-inset, 0px) + 8px));
+    max-height: calc(100dvh - 24px - var(--kb-inset, 0px));
+    overflow-y: auto;
+  }
+}
+
+/* 質問の自由回答: 入力欄の横に「送る」。入力中は狭い画面で選択肢と一覧を畳む(375px でもキーボードの上に収める) */
+.question-free {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.question-free input {
+  flex: 1;
+  min-width: 0;
+}
+.question-free .btn {
+  flex: none;
+}
+@media (max-width: 700px) {
+  .question-body.typing .question-options,
+  .question-body.typing .question-rest,
+  .question-body.typing .question-list {
+    display: none;
+  }
+  .question-free input {
+    font-size: 16px;
+  }
+}
+
+/* 週次の手順帯: どの幅でも1段。収まらない時は今以外の手順名を省略する(1024px で2段に割れていた) */
+.weekly-steps {
+  flex-wrap: nowrap;
+  max-width: 920px;
+}
+.weekly-steps li {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.weekly-steps li.current {
+  flex-shrink: 0;
+}
+.weekly-steps li button {
+  max-width: 100%;
+}
+.weekly-step-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .weekly-steps li.current {
+    flex-shrink: 1;
+  }
+  /* 複数行のタイトルの1行目に ○ を揃える。○ は押しやすさのため30pxあるので、上下の余白を行に食い込ませる */
+  .row .status-picker {
+    margin-top: -5px;
+    margin-bottom: -5px;
+  }
 }

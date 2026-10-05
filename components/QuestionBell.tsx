@@ -32,6 +32,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   };
   const [idx, setIdx] = useState(0);
   const [freeText, setFreeText] = useState("");
+  /** 自由回答を入力中か。狭い画面では選択肢と一覧を畳み、キーボードの上に質問文と入力欄を残す */
+  const [typing, setTyping] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -224,7 +226,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
           ) : !current ? (
             <div className="empty">未回答の質問はありません</div>
           ) : (
-            <div className="question-body">
+            <div className={`question-body ${typing ? "typing" : ""}`}>
               <button
                 className="question-task"
                 onClick={() => {
@@ -258,16 +260,26 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                   ))}
                 </div>
               )}
-              <div className="question-free">
+              <form
+                className="question-free"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  answer(current, freeText);
+                }}
+              >
                 <input
                   value={freeText}
                   onChange={(e) => setFreeText(e.target.value)}
+                  onFocus={() => setTyping(true)}
+                  onBlur={() => setTimeout(() => setTyping(false), 200)}
                   placeholder={current.options.length ? "または自由に回答…" : "回答を入力…"}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing) answer(current, freeText);
-                  }}
+                  enterKeyHint="send"
                 />
-              </div>
+                {/* スマホのキーボードは Enter が「改行」に見えて送れると気づきにくい。送る操作を目に見える所に置く */}
+                <button className="btn primary" type="submit" disabled={busy || !freeText.trim()}>
+                  送る
+                </button>
+              </form>
               {notice && <div className="question-notice">{notice}</div>}
               {questions.length > 1 && (
                 <>

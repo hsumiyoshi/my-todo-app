@@ -11,7 +11,8 @@ interface Shown {
 const MAX_TOASTS = 3;
 
 /** 画面下に固定され、トーストと重なりうる物 */
-const BOTTOM_FIXED = ".process-actions, .weekly-card .weekly-actions, .attention-pop.open, .popover.status-sheet";
+const BOTTOM_FIXED =
+  ".process-actions, .weekly-card .weekly-actions, .attention-pop.open, .popover.status-sheet, .comment-box.composing";
 
 /**
  * 画面下の共通トースト(完了の取り消し・追加・送信失敗・送信待ち)。
@@ -89,34 +90,43 @@ export default function ToastHost() {
   }, [toasts]);
 
   if (toasts.length === 0) return null;
-  return (
+  const render = ({ key, spec }: Shown) => (
     <div
-      className="app-toasts"
-      style={lift ? { bottom: lift.bottom, ...(lift.above ? { zIndex: 120 } : {}) } : undefined}
+      key={key}
+      className={`app-toast ${spec.tone === "error" ? "error" : ""}`}
+      role={spec.tone === "error" ? "alert" : "status"}
     >
-      {toasts.map(({ key, spec }) => (
-        <div
-          key={key}
-          className={`app-toast ${spec.tone === "error" ? "error" : ""}`}
-          role={spec.tone === "error" ? "alert" : "status"}
+      <span>{spec.text}</span>
+      {spec.action && (
+        <button
+          className="ghost-btn"
+          onClick={() => {
+            spec.action!.run();
+            dismiss(key);
+          }}
         >
-          <span>{spec.text}</span>
-          {spec.action && (
-            <button
-              className="ghost-btn"
-              onClick={() => {
-                spec.action!.run();
-                dismiss(key);
-              }}
-            >
-              {spec.action.label}
-            </button>
-          )}
-          <button className="toast-close" aria-label="閉じる" onClick={() => dismiss(key)}>
-            ×
-          </button>
-        </div>
-      ))}
+          {spec.action.label}
+        </button>
+      )}
+      <button className="toast-close" aria-label="閉じる" onClick={() => dismiss(key)}>
+        ×
+      </button>
     </div>
+  );
+  // 失敗は画面上部に出す。下に積むと判断バーや質問の箱と競り合い、見落とす
+  const errors = toasts.filter((t) => t.spec.tone === "error" && !t.spec.action);
+  const rest = toasts.filter((t) => !errors.includes(t));
+  return (
+    <>
+      {errors.length > 0 && <div className="app-toasts top">{errors.map(render)}</div>}
+      {rest.length > 0 && (
+        <div
+          className="app-toasts"
+          style={lift ? { bottom: lift.bottom, ...(lift.above ? { zIndex: 120 } : {}) } : undefined}
+        >
+          {rest.map(render)}
+        </div>
+      )}
+    </>
   );
 }

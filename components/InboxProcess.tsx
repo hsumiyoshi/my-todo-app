@@ -3,12 +3,13 @@
 import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { patchTask, showToast } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
-import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
+import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { DueChip, SchedChip } from "./RowParts";
 
 type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive";
@@ -27,7 +28,8 @@ const ACTIONS: {
   { key: "3", action: "backlog", label: "Backlogへ" },
   { key: "4", action: "ai", label: "AIへ", whileEditing: true },
   { key: "5", action: "waiting", label: "他者待ち", whileEditing: true },
-  { key: "6", action: "done", label: "済んだ" },
+  // 2分で済む物は、タイトルを直したその場で「済んだ」にする。入力中も残す
+  { key: "6", action: "done", label: "済んだ", whileEditing: true },
   { key: "7", action: "archive", label: "Archiveへ", danger: true },
 ];
 
@@ -225,8 +227,8 @@ export default function InboxProcess() {
             const el = e.target as HTMLElement;
             if (!el.matches("input, textarea")) return;
             setEditing(true);
-            // バーが1段に縮みキーボードが出てから、入力欄を画面の中ほどへ寄せる
-            setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+            // バーが1段に縮みキーボードが出てから、入力欄の下端をバーより上へ出す
+            setTimeout(() => revealAboveBar(el, ".process-actions"), 300);
           }}
           onBlurCapture={() => {
             // バーの形を戻すのは押した操作が終わってから(タップ中にボタンが動くと押し損じる)。
@@ -240,10 +242,19 @@ export default function InboxProcess() {
           <p className="process-hint">次の行動が分かる書き方に直してから振り分ける。2分で済むなら今やって「済んだ」</p>
           <div className="process-title-row">
             <span className="task-id">#{current.seq}</span>
-            <input
+            {/* 長いタイトルは折り返して全文を見せる(1行の input では書き直す前の後半が見えない) */}
+            <AutoTextarea
               className="process-title"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  (e.target as HTMLTextAreaElement).blur();
+                }
+              }}
+              minHeight={36}
+              enterKeyHint="done"
               aria-label="タイトル"
             />
           </div>

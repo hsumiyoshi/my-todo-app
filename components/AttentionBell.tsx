@@ -3,15 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import ActivityBell from "./ActivityBell";
 import QuestionBell from "./QuestionBell";
-import { useKeyboardInset } from "./useKeyboardInset";
+import { KeyboardInset } from "./useKeyboardInset";
 
 type Tab = "question" | "activity";
-
-/** 開いている間だけキーボードの高さを測る(箱を持ち上げるため) */
-function KeyboardInset() {
-  useKeyboardInset();
-  return null;
-}
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "question", label: "質問" },

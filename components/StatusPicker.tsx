@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import StatusIcon from "./StatusIcon";
 import { addDays, todayLocal } from "./dates";
 import { quickDoneBlocked } from "./taskActions";
+import { KeyboardInset } from "./useKeyboardInset";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
 
 interface Props {
@@ -20,6 +21,11 @@ interface Props {
   sheetTitle?: string;
   /** 長押しシートから予定日(やる日)を動かす */
   onReschedule?: (date: string) => void;
+  /**
+   * 他者待ちへ移す。渡すと、他者待ちを選んだ時に「誰を待つか」を聞いてから移す
+   * (相手が空の他者待ちは、週次レビューで催促先が分からない)
+   */
+  onWaitFor?: (who: string) => void;
 }
 
 const LONG_PRESS_MS = 450;
@@ -32,8 +38,16 @@ export default function StatusPicker({
   onQuickDone,
   sheetTitle,
   onReschedule,
+  onWaitFor,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenRaw] = useState(false);
+  const [askWho, setAskWho] = useState(false);
+  const [who, setWho] = useState("");
+  const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+    setOpenRaw(v);
+    setAskWho(false);
+    setWho("");
+  };
   const ref = useRef<HTMLSpanElement>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
@@ -134,6 +148,10 @@ export default function StatusPicker({
               key={s}
               className={`popover-item ${s === status ? "current" : ""}`}
               onClick={() => {
+                if (s === "waiting_ext" && s !== status && onWaitFor) {
+                  setAskWho(true);
+                  return;
+                }
                 setOpen(false);
                 if (s !== status) onChange(s);
               }}
@@ -143,6 +161,37 @@ export default function StatusPicker({
               {s === status && <span className="popover-check">✓</span>}
             </button>
           ))}
+          {askWho && (
+            <form
+              className="status-sheet-who"
+              onSubmit={(e) => {
+                e.preventDefault();
+                // 空のままでは移さない(誰を待つか分からない他者待ちを作らない)
+                if (!who.trim()) return;
+                const value = who.trim();
+                setOpen(false);
+                onWaitFor!(value);
+              }}
+            >
+              <KeyboardInset />
+              <label className="status-sheet-who-label" htmlFor="status-sheet-who">
+                誰(何)を待つ?
+              </label>
+              <div className="status-sheet-who-row">
+                <input
+                  id="status-sheet-who"
+                  autoFocus
+                  value={who}
+                  onChange={(e) => setWho(e.target.value)}
+                  placeholder="例: 田中さんの見積もり"
+                  enterKeyHint="done"
+                />
+                <button className="btn primary" type="submit" disabled={!who.trim()}>
+                  移す
+                </button>
+              </div>
+            </form>
+          )}
           {/* 予定はよく使うので、親指に近いシートの最下段に置く */}
           {sheet && onReschedule && (
             <div className="status-sheet-dates">

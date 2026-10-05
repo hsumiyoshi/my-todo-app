@@ -11,11 +11,11 @@ const CLAIM_TTL_MS = 24 * 3600_000;
 export function ClaimChip({ task }: { task: ApiTask }) {
   const active =
     !!task.claimedBy && !!task.claimedAt && Date.now() - new Date(task.claimedAt).getTime() < CLAIM_TTL_MS;
-  // 作業中なのにAIが占有していない(人間が作業中にした等)。AIはまだ手を付けていない
+  // 作業中なのにAIが占有していない(人間が作業中にした等)。AIの順番待ちなので、ホームの件数と同じ「AI待ち」と呼ぶ
   if (task.status === "doing" && task.assigneeType === "ai" && !active) {
     return (
-      <span className="chip chip-claimed" title="AIはまだ着手していない。24時間拾われなければ Todo に戻る">
-        AI未着手
+      <span className="chip chip-claimed" title="AIの順番待ち(まだどのセッションも着手していない)。24時間拾われなければ Todo に戻る">
+        AI待ち
       </span>
     );
   }

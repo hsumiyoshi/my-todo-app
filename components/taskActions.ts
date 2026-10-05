@@ -1,7 +1,7 @@
 "use client";
 
 import { REFRESH_EVENT } from "./QuickAdd";
-import type { ApiTask } from "./types";
+import { STATUS_LABELS, type ApiTask } from "./types";
 
 /**
  * 一覧からのタスク更新を一か所にまとめる。
@@ -294,3 +294,33 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
     },
   });
 }
+
+/**
+ * 一覧からステータスを移す(完了以外)。行が別のグループへ移って視界から消えるので、
+ * 行き先と「取り消す」をトーストで出す。他者待ちは待ち相手も一緒に入れる
+ */
+export async function moveStatus(task: ApiTask, status: string, waitingFor?: string) {
+  const patch: Record<string, unknown> = { status, ...(waitingFor !== undefined ? { waitingFor } : {}) };
+  const result = await patchTask(task.id, patch);
+  if (!result.ok && !result.queued) return;
+  const name = task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title;
+  const where = `${STATUS_LABELS[status] ?? status}${waitingFor ? `(${waitingFor})` : ""}`;
+  showToast({
+    id: "move",
+    text: `「${name}」を${where}へ移しました${result.ok ? "" : "(送信待ち)"}`,
+    action: {
+      label: "取り消す",
+      run: () => {
+        if (!result.ok && dequeue(task.id, patch)) {
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+          return;
+        }
+        void patchTask(task.id, {
+          status: task.status,
+          ...(waitingFor !== undefined ? { waitingFor: task.waitingFor ?? "" } : {}),
+        });
+      },
+    },
+  });
+}
+

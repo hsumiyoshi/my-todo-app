@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import CopyButton from "./CopyButton";
 import PriorityChip from "./PriorityChip";
 import StatusPicker from "./StatusPicker";
-import { completeWithUndo, patchTask } from "./taskActions";
+import { completeWithUndo, moveStatus, patchTask } from "./taskActions";
 import { fmtLong, fmtShort } from "./dates";
 import { PRIORITY_COLORS, type ApiTask } from "./types";
 
@@ -38,7 +38,8 @@ export function RowLead({
     <>
       <StatusPicker
         status={task.status}
-        onChange={(next) => (next === "done" ? completeWithUndo(task) : patchTask(task.id, { status: next }))}
+        onChange={(next) => (next === "done" ? completeWithUndo(task) : moveStatus(task, next))}
+        onWaitFor={(who) => moveStatus(task, "waiting_ext", who)}
         onQuickDone={() => completeWithUndo(task)}
         sheetTitle={`#${task.seq} ${task.title}`}
         onReschedule={onReschedule}

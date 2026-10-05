@@ -8,6 +8,7 @@ import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { showToast } from "./taskActions";
 import TaskModal from "./TaskModal";
+import { revealAboveBar } from "./useKeyboardInset";
 import { usePolling } from "./usePolling";
 import { actorInfo, type ApiActivity, type ApiTask } from "./types";
 
@@ -28,6 +29,14 @@ export default function ReviewView() {
   const [rejectReason, setRejectReason] = useState("");
   // 連打ガード(stale closure対策でrefに持つ)
   const busyRef = useRef(false);
+  /** 承認・差し戻しの後、次のカードの操作ボタンをトーストより上に出す */
+  const revealNext = useRef(false);
+  useEffect(() => {
+    if (!revealNext.current || !tasks) return;
+    revealNext.current = false;
+    const next = document.querySelector<HTMLElement>(".review-card.first .review-actions");
+    if (next) requestAnimationFrame(() => revealAboveBar(next, ".app-toasts:not(.top)", 16));
+  }, [tasks]);
   const lastActionAt = useRef(0);
 
   const load = useCallback(async () => {
@@ -111,6 +120,7 @@ export default function ReviewView() {
       if (!res.ok) {
         setNotice((await res.json().catch(() => null))?.error ?? "承認に失敗しました");
       } else {
+        revealNext.current = true;
         // 誤承認(特に a キーの連打)を戻せるようにする
         showToast({
           id: "review",
@@ -155,6 +165,8 @@ export default function ReviewView() {
       } else {
         setRejectingId(null);
         setRejectReason("");
+        revealNext.current = true;
+        showToast({ id: "review", text: `#${task.seq} を差し戻しました。理由は次のAIセッションに渡ります` });
       }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     } finally {
