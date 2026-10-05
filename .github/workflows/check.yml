@@ -1,0 +1,24 @@
+# プッシュごとに型・台帳のユニットテスト・CSS の構造を確かめる。
+# 画素比較(scripts/ui-check/check.mjs)は台帳と日付に依存するのでローカルで回す
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 型チェック
+        run: npm run typecheck
+      - name: 台帳のユニットテスト
+        run: npm test
+      - name: CSS の構造チェック
+        run: npm run check:css
