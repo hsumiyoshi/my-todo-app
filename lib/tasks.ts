@@ -658,6 +658,38 @@ function nextSeq(): number {
   return seq;
 }
 
+/** 同じ人の続けての更新を1件の記録にまとめる間隔 */
+const UPDATE_COALESCE_MS = 60_000;
+
+/**
+ * 「更新」の履歴を残す。同じ人が1分以内に続けて更新したら、直前の記録に重ねる。
+ * 画面はタイトルや説明を打つそばから保存するので、スマホのフリック入力では1文字ごとに記録が残っていた
+ */
+function logUpdate(taskId: string, actor: Actor, diff: Record<string, unknown>) {
+  const db = getDb();
+  const last = db
+    .select()
+    .from(activityLog)
+    .where(eq(activityLog.taskId, taskId))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(1)
+    .get();
+  if (last && last.action === "update" && last.actor === actor && Date.now() - Date.parse(last.createdAt) < UPDATE_COALESCE_MS) {
+    let prev: Record<string, unknown> = {};
+    try {
+      prev = JSON.parse(last.detail ?? "{}");
+    } catch {
+      // 壊れた記録は上書きする
+    }
+    db.update(activityLog)
+      .set({ detail: JSON.stringify({ ...prev, ...diff }), createdAt: nowIso() })
+      .where(eq(activityLog.id, last.id))
+      .run();
+    return;
+  }
+  logActivity(taskId, actor, "update", diff);
+}
+
 export function createTask(rawInput: TaskInput, actor: Actor): Task {
   const input = parseTaskFields(rawInput) as TaskInput;
   if (!input.title?.trim()) throw new ValidationError("title is required");
@@ -933,7 +965,7 @@ export function updateTask(
     ["timeBlockStart", "timeBlockEnd", "sortOrder"].includes(k)
   );
   if (Object.keys(nonStatusDiff).length > 0 && !noiseOnly) {
-    logActivity(id, actor, "update", nonStatusDiff);
+    logUpdate(id, actor, nonStatusDiff);
   }
 
   let updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -1316,7 +1348,8 @@ export interface StaleItem {
 export const STALE_BUNDLE: Record<StaleItem["kind"], "ai" | "me" | "idle"> = {
   claim_expired: "ai",
   ai_unstarted: "ai",
-  ai_backlog: "ai",
+  // AI担当を Backlog に置いて止めているのは人間。「AIが止まっている」に入れると次の一手を誤る
+  ai_backlog: "me",
   review_stale: "me",
   inbox_stale: "me",
   waiting_stale: "me",
@@ -1350,7 +1383,7 @@ export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
   claim_expired: "作業中のまま占有が24時間途切れている(次の定期処理で戻す)",
   waiting_stale: "待ちのまま8日以上",
   backlog_stale: "Backlogで14日以上放置",
-  ai_backlog: "AI担当だがBacklogのためAIから見えない",
+  ai_backlog: "AI担当なのに Backlog にあり、AIから見えない(Todo へ出すとAIが拾う)",
   review_stale: "検収待ちのまま48時間以上",
   inbox_stale: "Inboxで7日以上未整理",
   todo_stale: "日付なしのTodoで14日以上手付かず",

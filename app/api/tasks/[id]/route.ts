@@ -30,7 +30,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       return NextResponse.json({ task: reverted });
     }
     // AIの完了は報告必須(検収者は受け入れ条件と報告を見比べて判断する)。MCPの complete_task と同じ扱い
-    const { report, ...patch } = body as Record<string, unknown>;
+    // note: 更新と同時に残す定型の記録(📅 予定に合わせて締切を変更 など)。
+    // 画面のタイマーで後から送ると、iOS が PWA を裏で止めた時に記録が欠ける
+    const { report, note, ...patch } = body as Record<string, unknown>;
     const existing = getTask(id);
     if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });
     const aiCompleting =
@@ -48,6 +50,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const task = updateTask(id, patch, actor);
     if (!task) return NextResponse.json({ error: "not found" }, { status: 404 });
     if (aiCompleting) addComment(id, `✅ 完了報告\n${reportText}`, actor, "report");
+    if (typeof note === "string" && note.trim()) addComment(id, note.trim().slice(0, 500), actor, "note");
     return NextResponse.json({ task });
   } catch (err) {
     if (err instanceof ValidationError) {

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { questions, tasks } from "../lib/schema";
+import { activityLog, questions, tasks } from "../lib/schema";
 import {
   addComment,
   claimTask,
@@ -368,3 +368,15 @@ test("質問: 回答済みの質問の数は質問ごとに数える(取り下�
   const open = getDb().select().from(questions).all().filter((q) => q.taskId === t.id && !q.answeredAt);
   assert.equal(open.length, 0);
 });
+
+test("履歴: 同じ人の続けての更新は1件にまとめる(1文字ごとに記録を残さない)", () => {
+  const t = createTask({ title: "あ" }, "human");
+  for (const title of ["あい", "あいう", "あいうえ"]) updateTask(t.id, { title }, "human");
+  const updates = getDb().select().from(activityLog).all().filter((a) => a.taskId === t.id && a.action === "update");
+  assert.equal(updates.length, 1);
+  assert.equal(JSON.parse(updates[0].detail!).title, "あいうえ");
+  // 別の人の更新は別の記録
+  updateTask(t.id, { description: "AIのメモ" }, AI1);
+  assert.equal(getDb().select().from(activityLog).all().filter((a) => a.taskId === t.id && a.action === "update").length, 2);
+});
+

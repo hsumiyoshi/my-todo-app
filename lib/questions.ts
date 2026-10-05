@@ -22,6 +22,12 @@ function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: str
   return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title };
 }
 
+/** 通知に出す質問者の名前。画面の actorInfo と同じ「AI <名前>」 */
+function askerLabel(actor: Actor): string {
+  const name = actor.replace(/^ai:/, "").replace(/^[\w-]+:/, "");
+  return name ? `AI ${name}` : "AI";
+}
+
 /**
  * AIからの判断要求を発行する。タスクは自動で「判断待ち」になり、
  * 回答が付くと自動でTodoへ戻る(次のセッションが拾って再開できる)。
@@ -81,7 +87,8 @@ export function askQuestion(
 
   // 人間の判断がボトルネックなので、質問は即時プッシュ(デイリーとは別枠)
   void sendPushToAll({
-    title: `❓ ${actor.replace(/^ai:/, "")} からの質問`,
+    // 画面と同じ「AI <名前>」で出す(セッションが人の名前を名乗っても、人間からの通知に見えないように)
+    title: `❓ ${askerLabel(actor)} からの質問`,
     body: `#${task.seq} ${task.title}\n${summary}`,
     // 通知から質問箱の該当質問へ直接開く(QuestionBell が ?q= を読む)
     url: `/?q=${row.id}`,
