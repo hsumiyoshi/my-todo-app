@@ -1809,6 +1809,10 @@ export function reviewTask(
   if (existing.status !== "done" && existing.status !== "archived") {
     throw new ValidationError("完了状態ではないタスクは検収できません");
   }
+  // 完了の記録が無い物(回答や手で Archive しただけの物)は検収しない(完了していないのに差し戻し・承認が付いた)
+  if (!existing.completedAt && action !== "undo") {
+    throw new ValidationError("完了していないタスクは検収できません");
+  }
   // 承認の取り消し(誤承認を戻す)。自動承認・差し戻しは対象外
   if (action === "undo") {
     // 繰り返しの差し戻しを次回分へ引き継いだ記録も reviewedBy=human になるので、直近の判断で見分ける
@@ -1857,6 +1861,9 @@ export function reviewTask(
               }
             })
         : [];
+      // 作業中に書かれて返していない指示も添える(単発のタスクでは差し戻しの欄に出るが、次回分では届かなかった)
+      const unreplied = unrepliedInstructions(id, startedAt(id, reportAt), reportAt).filter((t) => !notes.includes(t));
+      if (unreplied.length) notes.unshift(...unreplied.map((t) => `(作業中の指示)${t}`));
       if (notes.length) reason = `${reason?.trim() || "受け入れ条件を満たしていない"}\n(前回分への指摘)\n${notes.join("\n")}`;
       const text = `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`;
       db.update(tasks).set({ reviewedAt: nowIso(), reviewedBy: actor }).where(eq(tasks.id, id)).run();
@@ -2346,7 +2353,28 @@ export function archiveRequestPending(id: string): boolean {
     .all();
   const latest = rows[0];
   if (!latest?.answeredAt || latest.answeredBy !== "human") return false;
-  return looksLikeArchiveRequest(latest.options, latest.answer ?? "");
+  return episodeArchiveRequest(id);
+}
+
+/**
+ * 今回の判断待ち(最後に判断待ちへ入ってから)に人間が答えた質問のどれかが、片付けを望んだらしい回答か。
+ * 最後に答えた1問だけで決めると、重ねた質問に古い順で答えた時に印が消えた
+ */
+export function episodeArchiveRequest(id: string): boolean {
+  const db = getDb();
+  const entered = db
+    .select({ at: activityLog.createdAt })
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "status_change"), like(activityLog.detail, '%"to":"waiting"%')))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .get()?.at;
+  return db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.taskId, id), eq(questions.answeredBy, "human"), isNotNull(questions.answeredAt)))
+    .all()
+    .filter((q) => !entered || (q.answeredAt ?? "") >= entered)
+    .some((q) => looksLikeArchiveRequest(q.options, q.answer ?? ""));
 }
 
 /**
@@ -2558,7 +2586,10 @@ export function listAnswered(): {
       const isAsker = (a: string | null) => !!a && (asker ? a === asker : a.startsWith("ai:"));
       const replied = (aiComments.get(row.id) ?? []).some((c) => c.at > at && isAsker(c.actor));
       const touched = isAsker(row.updatedBy) && row.updatedAt > at;
-      const claimed = !!row.claimedAt && row.claimedAt > at && isAsker(row.claimedBy);
+      // 今の占有に加えて、回答の後の claim の記録も見る(受け取って claim した後に手を引くと、同じ回答がまた出た)
+      const claimed =
+        (!!row.claimedAt && row.claimedAt > at && isAsker(row.claimedBy)) ||
+        (!!asker && (lastClaimAt(row.id, asker) ?? "") > at);
       // 比べる時刻は質問の表どうし(回答した質問の回答時刻と、後の質問の作成時刻)
       const answeredAt = lastAnswer.get(row.id)?.answeredAt;
       const askedAgain = !!answeredAt && (askedTimes.get(row.id) ?? []).some((q) => q.at > answeredAt && isAsker(q.askedBy));
@@ -2573,10 +2604,7 @@ export function listAnswered(): {
         askedBy: askedBy.get(row.id) ?? null,
         ...(info.followUp ? { followUp: info.followUp } : {}),
         // 「Archive する」を出した質問に、片付けにならない言い回しで答えた(片付けを望んだ可能性がある)
-        ...((() => {
-          const last = lastAnswer.get(row.id);
-          return last && looksLikeArchiveRequest(last.options, last.answer) ? { archiveRequested: true as const } : {};
-        })()),
+        ...(episodeArchiveRequest(row.id) ? { archiveRequested: true as const } : {}),
       };
     });
 }

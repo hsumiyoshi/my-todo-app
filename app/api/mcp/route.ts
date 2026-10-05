@@ -536,16 +536,25 @@ const handler = createMcpHandler(
         // start_session の resume と同じ判定(片付けを望んだらしい回答の委任を先頭に返していた)
         const resumable = (v: ViewItem) => canResume(v, me);
         const tasks = [
-          ...b.inProgress,
+          // 人間が自分で作業中にした物は、確かめてから続けさせる(autopilot が確認せずに続けていた)
+          ...b.inProgress.filter((v) => !v.detail?.humanStarted),
           ...b.rejected,
           ...b.answered.filter(resumable),
           ...b.needsResponse.filter((v) => v.detail?.canStart),
           ...b.delegatedTodo,
         ].map((v) => v.task);
         // 片付けを望んだらしい回答の委任は、黙って外さず聞き直しの一手を添えて返す(autopilot だけで回すと誰も聞き直さなかった)
-        const reask = b.answered
-          .filter((v) => v.detail?.archiveRequested)
-          .map((v) => ({ task: v.task, nextStep: "着手せず、ask_human で「Archive する」「続ける」を聞き直してください" }));
+        const reask = [
+          ...b.answered
+            .filter((v) => v.detail?.archiveRequested)
+            .map((v) => ({ task: v.task, nextStep: "着手せず、ask_human で「Archive する」「続ける」を聞き直してください" })),
+          ...b.inProgress
+            .filter((v) => v.detail?.humanStarted)
+            .map((v) => ({
+              task: v.task,
+              nextStep: "人間が自分で作業中にしました。ask_human で「手伝いを続ける」「自分でやる」を聞き、続けるなら claim_task で取り直してください",
+            })),
+        ];
         return ok({ tasks, ...(reask.length ? { reask } : {}) });
       }
     );

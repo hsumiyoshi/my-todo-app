@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
 import { activityLog } from "../lib/schema";
-import { archiveRequestPending, claimTask, completeTask, createTask, getTask, reviewTask, silentHumanTurn, updateTask } from "../lib/tasks";
+import { addComment, archiveRequestPending, claimTask, completeTask, createTask, getTask, reviewTask, silentHumanTurn, updateTask } from "../lib/tasks";
 import { answerQuestion, answerViaCommentWithTask, askQuestion } from "../lib/questions";
 import { sessionView } from "../lib/aiView";
 import { buildBriefing } from "../lib/briefing";
@@ -111,4 +111,41 @@ test("コメント欄の「アーカイブする」も、片付けを聞いた�
   const res = answerViaCommentWithTask(t.id, "アーカイブする", "human");
   assert.equal(res?.question.id, second.id);
   assert.equal(getTask(t.id)!.status, "archived");
+});
+
+test("日課の差し戻しを次回分へ引き継ぐ時、作業中に返していなかった指示も理由に添える", () => {
+  const db = getDb();
+  const t = createTask({ title: "日課の指示", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
+  updateTask(t.id, { status: "doing" }, AI1);
+  addComment(t.id, "列名は日本語にして", "human");
+  completeTask(t.id, "やった", AI1);
+  reviewTask(t.id, "reject", "コメント参照", "human");
+  const carried = db.select().from(activityLog).all().filter((l) => l.action === "review" && (l.detail ?? "").includes(`"carriedFrom":"${t.id}"`));
+  assert.equal(carried.length, 1);
+  assert.match(JSON.parse(carried[0].detail!).reason, /列名は日本語にして/);
+});
+
+test("完了の記録が無い Archive は検収できない", () => {
+  const t = createTask({ title: "手で片付け", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(t.id, { status: "archived" }, "human");
+  assert.throws(() => reviewTask(t.id, "reject", "違う", "human"), /完了していない/);
+});
+
+test("回答を受け取って claim した後に手を引いても、同じ回答を回答済みに出し直さない", () => {
+  const t = createTask({ title: "受け取り済み", status: "todo", assigneeType: "ai" }, "human");
+  answerQuestion(askQuestion(t.id, "形式は?", ["CSV", "PDF"], AI1).id, "CSV", "human");
+  spreadLogs(t.id);
+  claimTask(t.id, AI1);
+  updateTask(t.id, { status: "todo" }, AI1);
+  assert.equal(sessionView(AI1).buckets.answered.some((i) => i.id === t.id), false);
+});
+
+test("重ねた質問に古い順で答えても、片付けを望んだらしい回答の印を残す", () => {
+  const t = createTask({ title: "古い順", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(t.id, { status: "doing" }, AI1);
+  const q1 = askQuestion(t.id, "片付けますか?", ["Archive する", "続ける"], AI1);
+  const q2 = askQuestion(t.id, "形式は?", ["CSV", "JSON"], AI1);
+  answerQuestion(q1.id, "アーカイブして", "human");
+  answerQuestion(q2.id, "CSV", "human");
+  assert.equal(archiveRequestPending(t.id), true);
 });
