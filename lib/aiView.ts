@@ -12,6 +12,7 @@ import type { Actor } from "./auth";
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
+  lastDoing,
   latestCommentByTask,
   humanThreadByTask,
   humanChangesSince,
@@ -170,7 +171,14 @@ export function sessionView(me: Actor): SessionView {
       const start = startedAt(t.id);
       const changed = humanChangesSince(t.id, start);
       // 添える発言も着手より後に限る(着手前の古い自分用メモまで「作業中に届いた指示」に出ていた)
-      return item(t, { claimedAt: t.claimedAt, ...humanNote(t, start, true), ...(changed.length ? { changedFields: changed } : {}) });
+      // 人間担当を手伝う占有の後で、人間が自分で作業中にした(手伝いのAIが黙って続けていた。外すかは D42)
+      const humanStarted = t.assigneeType !== "ai" && (() => { const d = lastDoing(t.id); return d?.actor === "human" && !!t.claimedAt && d.at > t.claimedAt; })();
+      return item(t, {
+        claimedAt: t.claimedAt,
+        ...humanNote(t, start, true),
+        ...(changed.length ? { changedFields: changed } : {}),
+        ...(humanStarted ? { humanStarted: true } : {}),
+      });
     });
 
   // 人間担当の差し戻しは、完了したセッションにだけ届ける
@@ -184,7 +192,8 @@ export function sessionView(me: Actor): SessionView {
         ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt),
         // 作業中に書かれて返事の無い指示も添える(報告で発言の区切りが切れ、届かなかった)
         ...(() => {
-          const list = unrepliedInstructions(r.task.id, startedAt(r.task.id));
+          // 完了報告より後の指摘は humanComment で届けるので、報告より前に限る(同じ指摘が2回届いた)
+          const list = unrepliedInstructions(r.task.id, startedAt(r.task.id), latestReportAt(r.task.id));
           return list.length ? { unansweredInstructions: list } : {};
         })(),
         // 人間が答えずに取り下げた質問の印(同じ質問を繰り返さない)
@@ -210,6 +219,7 @@ export function sessionView(me: Actor): SessionView {
         answeredAt: a.answeredAt,
         followUp: a.followUp,
         ...(answers.length > 1 ? { answers } : {}),
+        ...(a.archiveRequested ? { archiveRequested: true } : {}),
       });
     });
 

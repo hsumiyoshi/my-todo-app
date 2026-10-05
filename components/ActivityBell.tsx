@@ -29,6 +29,7 @@ const ACTION_LABELS: Record<string, string> = {
   review: "検収",
   claim: "着手宣言",
   release: "自動の戻し",
+  unclaim: "占有を外した",
 };
 
 function describe(item: FeedItem): string {

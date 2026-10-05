@@ -1,6 +1,7 @@
 // 台帳のユニットテストの検出力を測る(変異テスト)。
 // 台帳の判定をわざと1か所ずつ壊し、npm test が失敗するか(=壊れを検出できるか)を数える。
-//   node scripts/mutation.mjs
+//   node scripts/mutation.mjs                  # 全部
+//   node scripts/mutation.mjs --from=0 --to=250 # 範囲を区切る(0始まり)
 // 6回目のテストは 18/30(60%)だった。7回目に 29/30 にしたが、8回目に QA が考えた壊し方 36個のうち
 // 32個が素通りした(テストのすぐ近くの壊し方しか測れていなかった)。QA の壊し方を取り込んで測り直す。
 // 9回目は QA の新しい壊し方 57個のうち 36個が素通りした。取り込んでテストを足し、158/159 にした
@@ -558,9 +559,14 @@ const MUTANTS = [
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
+// --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
+const arg = (name) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1]);
+const from = arg("from") || 0;
+const to = arg("to") || MUTANTS.length;
+const range = MUTANTS.slice(from, to);
 let killed = 0;
 const survived = [];
-for (const [file, before, after, what] of MUTANTS) {
+for (const [file, before, after, what] of range) {
   const p = path.join(ROOT, file);
   const src = fs.readFileSync(p, "utf8");
   if (src.split(before).length !== 2) {
@@ -581,5 +587,5 @@ for (const [file, before, after, what] of MUTANTS) {
   else survived.push(`${file}: ${what}`);
   console.log(`${caught ? "検出" : "素通り"} ${file}: ${what}`);
 }
-console.log(`\n検出 ${killed}/${MUTANTS.length}(${Math.round((killed / MUTANTS.length) * 100)}%)`);
+console.log(`\n検出 ${killed}/${range.length}(${Math.round((killed / range.length) * 100)}%、${from}〜${from + range.length - 1}番)`);
 if (survived.length) console.log(`素通り:\n  ${survived.join("\n  ")}`);

@@ -4,7 +4,8 @@ import { questions, tasks, type QuestionRow } from "./schema";
 import {
   addComment,
   assertText,
-  isArchiveAnswer,
+  archivesTask,
+  ARCHIVE_WITHDRAWN,
   lastDoingBy,
   RECORD_MAX,
   updateTask,
@@ -16,7 +17,7 @@ import { sendPushToAll } from "./push";
 import type { Actor } from "./auth";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
-export { ARCHIVE_OPTION, isArchiveAnswer } from "./tasks";
+export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
 
 export interface ApiQuestion extends Omit<QuestionRow, "options"> {
   options: string[];
@@ -277,7 +278,7 @@ function answerInTransaction(
   // 空白と大文字小文字は無視して比べる(「Archiveする」と打っても片付かなかった)。選択肢に無い質問への
   // 自由記述でも、人間がこの語で答えたなら片付ける。残りの質問は Archive で取り下がる(重ねた質問で行き止まりになった)
   let withdrawnOthers = 0;
-  if (actor === "human" && isArchiveAnswer(answer)) {
+  if (actor === "human" && archivesTask(row.options, answer)) {
     // 片付けで取り下がる他の質問の数を返す(黙って取り下がっていた)
     const others = db
       .select()
@@ -290,7 +291,7 @@ function answerInTransaction(
       // 残りの質問は取り下げ、質問前の置き場(他者待ちなら相手ごと)へ戻してから片付ける
       // (判断待ちのまま片付けると待ち相手が消え、取り消しても Todo に落ちた)
       db.update(questions)
-        .set({ answer: "(取り下げ: Archive したため)", answeredBy: actor, answeredAt })
+        .set({ answer: ARCHIVE_WITHDRAWN, answeredBy: actor, answeredAt })
         .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
         .run();
       const first = others[0];
