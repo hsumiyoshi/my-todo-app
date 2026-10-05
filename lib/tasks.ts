@@ -13,6 +13,9 @@ import {
 } from "./schema";
 import type { Actor } from "./auth";
 import { dispatchAiTask } from "./dispatch";
+import { CLAIM_TTL_MS, claimActive, planTransition } from "./transitions";
+
+export { CLAIM_TTL_MS, claimActive };
 
 /** サーバーのローカルタイムゾーンでの今日 (YYYY-MM-DD) */
 export function todayStr(): string {
@@ -746,59 +749,24 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
     assign("assigneeId", existing.createdBy.slice(3));
   }
 
-  let statusChanged = false;
-  let autoClaimed = false;
+  // 状態遷移の副作用(完了の記録・占有・質問の後始末など)は lib/transitions.ts で一元的に決める
   if (patch.status !== undefined && patch.status !== existing.status) {
     assertStatus(patch.status);
-    statusChanged = true;
     assign("status", patch.status);
-    if (patch.status === "done") {
-      changes["completedAt"] = nowIso();
-      changes["completedBy"] = actor;
-      // 再完了は改めて検収対象にする(過去のreviewedAtを引き継がない)
-      changes["reviewedAt"] = null;
-      changes["reviewedBy"] = null;
-    } else if (existing.status === "done") {
-      changes["completedAt"] = null;
-      changes["completedBy"] = null;
-      changes["reviewedAt"] = null;
-      changes["reviewedBy"] = null;
-    }
-    // 作業占有(claim)は「AIが今このタスクを触っている」の表明なので、
-    // doingへの遷移以外(完了・待ちへ移す・todoへ戻す・寝かせる等)では自動で解く。
-    // 明示releaseの呼び忘れを故障点にしない(状態遷移で解けるものは状態遷移で解く)
-    if (patch.status !== "doing") {
-      changes["claimedBy"] = null;
-      changes["claimedAt"] = null;
-    } else if (actor.startsWith("ai:") && !(existing.claimedBy === actor && claimActive(existing))) {
-      // AIが doing にしたら、その時点で作業占有する。claim_task を呼び忘れた doing は
-      // 自分の inProgress にも他セッションの一覧にも停滞にも出ず、誰にも見えなくなるため
-      changes["claimedBy"] = actor;
-      changes["claimedAt"] = nowIso();
-      autoClaimed = true;
-    }
   }
-  // 占有の延長(ハートビート): 占有者自身が触っている間は占有を延ばす。
-  // claim_task の呼び直しだけが延長手段だと、作業中のセッションから24時間で仕事を取り上げてしまう
-  // 占有が切れかけていても、解放処理より先に本人が戻ってきたなら占有を続けてよい
-  if (!("claimedBy" in changes) && existing.claimedBy === actor) {
-    changes["claimedAt"] = nowIso();
-  }
-  // 「質問: …」は判断待ちの間だけ意味を持つ。判断待ち以外になったら待ち相手の欄から外す
-  // (回答・取り下げ・手動の移動・完了の取り消しのどの経路でも同じにする)
-  {
-    const finalStatus = (changes["status"] as string | undefined) ?? existing.status;
-    const finalWaitingFor =
-      "waitingFor" in changes ? (changes["waitingFor"] as string | null) : existing.waitingFor;
-    if (finalStatus !== "waiting" && finalWaitingFor?.startsWith("質問:")) {
-      assign("waitingFor", null);
-    }
-  }
-  // 担当が人間に移った時点でも占有は意味を失うので解く
-  if (patch.assigneeType === "human" && existing.assigneeType !== "human") {
-    changes["claimedBy"] = null;
-    changes["claimedAt"] = null;
-  }
+  const plan = planTransition({
+    existing,
+    next: {
+      status: changes["status"] as string | undefined,
+      waitingFor: "waitingFor" in changes ? (changes["waitingFor"] as string | null) : undefined,
+      assigneeType: changes["assigneeType"] as string | undefined,
+    },
+    actor,
+    now: nowIso(),
+  });
+  Object.assign(changes, plan.changes);
+  for (const k of plan.logged) diff[k] = plan.changes[k];
+  const { statusChanged, autoClaimed } = plan;
 
   if (Object.keys(changes).length === 0) return toApi(existing);
 
@@ -825,7 +793,7 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
   }
 
   let updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-  if (updated && statusChanged && patch.status === "done") {
+  if (updated && plan.after.completed) {
     spawnNextRecurrence(updated);
     // 繰り返し・受け入れ条件ありのAIタスクは自動承認する(日課で検収キューを埋めない)。
     // 差し戻しは後からでもできる(reviewTask が policy:auto を許す)
@@ -839,13 +807,13 @@ export function updateTask(id: string, patch: Partial<TaskInput>, actor: Actor):
       updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
     }
   }
-  if (updated && statusChanged && existing.status === "done" && patch.status !== "done") {
+  if (updated && plan.after.reopened) {
     removeUntouchedNextRecurrence(existing);
   }
   // 判断待ちから手で動かしたら、未回答の質問は取り下げる(バッジだけ残る孤児を作らない)。
   // 人間が手で動かした場合も、AIが自分の質問を取り下げる場合も同じ扱い。
   // 人間が完了にした場合も残った質問は意味を失う。回答経由の復帰は先に回答済みになるので何も起きない
-  if (updated && statusChanged && (existing.status === "waiting" || (patch.status === "done" && actor === "human"))) {
+  if (updated && plan.after.withdrawQuestions) {
     const open = db
       .select()
       .from(questions)
@@ -1101,15 +1069,7 @@ export function reviewTask(
 
 /* ===== claim: AIセッションの作業占有(二重着手防止) ===== */
 
-export const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
 
-export function claimActive(row: { claimedBy: string | null; claimedAt: string | null }): boolean {
-  return (
-    !!row.claimedBy &&
-    !!row.claimedAt &&
-    Date.now() - new Date(row.claimedAt).getTime() < CLAIM_TTL_MS
-  );
-}
 
 export function claimTask(
   id: string,
