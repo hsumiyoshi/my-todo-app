@@ -4411,3 +4411,65 @@ button.horizon-head {
   font-size: 12px;
   color: var(--text-2);
 }
+
+/* ===== v65: 6回目のレビュー対応 ===== */
+
+@media (max-width: 700px) {
+  /* 質問の箱: キーボード表示中はその上へ持ち上げ、高さもキーボード分だけ縮める */
+  .attention-pop {
+    bottom: max(calc(8px + env(safe-area-inset-bottom)), calc(var(--kb-inset, 0px) + 8px));
+  }
+  .attention-pop .bell-panel.embedded {
+    max-height: calc(75vh - 37px - var(--kb-inset, 0px));
+  }
+  /* 固定の判断バーの実際の高さぶん、本文の下に余白を取る(小さい画面でバーが入力欄に重ならない) */
+  .content-inner:has(.process-actions),
+  .content-inner:has(.weekly-card .weekly-actions) {
+    padding-bottom: calc(var(--bar-h, 240px) + 100px + env(safe-area-inset-bottom));
+  }
+  /* メニューシート: 小さい画面でも最下行まで1画面に収める */
+  .sheet {
+    max-height: 88dvh;
+  }
+  /* 週次の手順帯: 今の手順だけ名前を出し、他は番号の丸。1行に収め、長い手順名は省略する */
+  .weekly-steps {
+    flex-wrap: nowrap;
+  }
+  .weekly-steps li.current {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .weekly-steps li.current button {
+    max-width: 100%;
+  }
+  .weekly-steps li.current .weekly-step-title {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  /* 複数行のタイトルでも ○ と #番号 を1行目の高さに揃える */
+  .row {
+    align-items: start;
+  }
+  .row .status-picker,
+  .row > .task-id {
+    margin-top: 2px;
+  }
+}
+
+/* 質問の選択肢: 指で押せる高さ(44px)と間隔 */
+@media (pointer: coarse) {
+  .question-option {
+    min-height: 44px;
+  }
+  .question-options {
+    gap: 8px;
+  }
+}
+
+/* 停滞レーダーの「AI待ち」: 止まっているのではなく順番待ちなので、停滞より控えめに */
+.radar-queue {
+  color: var(--text-3);
+}

@@ -9,9 +9,18 @@ const CLAIM_TTL_MS = 24 * 3600_000;
 
 /** 作業中(claim が有効)なら「作業中: セッション名」。一覧で誰が手を付けているかを見せる */
 export function ClaimChip({ task }: { task: ApiTask }) {
-  if (!task.claimedBy || !task.claimedAt || task.status === "done") return null;
-  if (Date.now() - new Date(task.claimedAt).getTime() >= CLAIM_TTL_MS) return null;
-  const who = task.claimedBy.replace(/^ai:/, "");
+  const active =
+    !!task.claimedBy && !!task.claimedAt && Date.now() - new Date(task.claimedAt).getTime() < CLAIM_TTL_MS;
+  // 作業中なのにAIが占有していない(人間が作業中にした等)。AIはまだ手を付けていない
+  if (task.status === "doing" && task.assigneeType === "ai" && !active) {
+    return (
+      <span className="chip chip-claimed" title="AIはまだ着手していない。24時間拾われなければ Todo に戻る">
+        AI未着手
+      </span>
+    );
+  }
+  if (!active || task.status === "done") return null;
+  const who = task.claimedBy!.replace(/^ai:/, "");
   // 「claude-code:haruki」の接頭辞は長いだけなので、行では末尾の名前だけ出す
   const short = who.split(":").pop() || who;
   return (

@@ -90,6 +90,8 @@ export default function MobileQuickAdd() {
     setSaving(false);
     if (result.ok) {
       setValue("");
+      // 手で選んだ追加先はその1件だけに効かせる(次の思いつきは既定どおり Inbox へ)
+      setPicked(null);
       setOpen(false);
       toastAdded(result.added);
     } else {

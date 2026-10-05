@@ -114,6 +114,8 @@ export default function QuickAdd() {
     const result = await submitQuickAdd(quick, picked);
     if (result.ok) {
       setValue("");
+      // 手で選んだ追加先はその1件だけに効かせる(モバイルの追加と同じ)
+      setPicked(null);
       toastAdded(result.added);
     } else {
       void import("./taskActions").then(({ showToast }) => showToast({ text: result.error, tone: "error" }));

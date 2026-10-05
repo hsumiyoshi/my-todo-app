@@ -8,7 +8,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { patchTask, showToast } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
-import { useKeyboardInset } from "./useKeyboardInset";
+import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { DueChip, SchedChip } from "./RowParts";
 
 type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive";
@@ -38,6 +38,7 @@ const ACTIONS: {
 export default function InboxProcess() {
   const router = useRouter();
   useKeyboardInset();
+  useFixedBarHeight(".process-actions");
   // 未処理のタスク。振り分けた物は外す。「後で」の物は skipped に入れ、残りを裁き終えてから出し直す
   const [queue, setQueue] = useState<ApiTask[] | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
@@ -132,7 +133,12 @@ export default function InboxProcess() {
         showToast({ text: `#${current.seq} を振り分けられませんでした: ${err}`, tone: "error" });
         return;
       }
-      const handled = current;
+      // 取り消しで戻すカードは、書き直した内容を反映した物にする(サーバーには新しいタイトルが残る)
+      const handled: ApiTask = {
+        ...current,
+        title: (patch.title as string | undefined) ?? current.title,
+        acceptance: "acceptance" in patch ? (patch.acceptance as string) || null : current.acceptance,
+      };
       setDone((v) => v + 1);
       setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -216,7 +222,11 @@ export default function InboxProcess() {
         <div
           className="weekly-card process-card"
           onFocusCapture={(e) => {
-            if ((e.target as HTMLElement).matches("input, textarea")) setEditing(true);
+            const el = e.target as HTMLElement;
+            if (!el.matches("input, textarea")) return;
+            setEditing(true);
+            // バーが1段に縮みキーボードが出てから、入力欄を画面の中ほどへ寄せる
+            setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
           }}
           onBlurCapture={() => {
             // バーの形を戻すのは押した操作が終わってから(タップ中にボタンが動くと押し損じる)。

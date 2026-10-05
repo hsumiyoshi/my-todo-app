@@ -76,6 +76,8 @@ export default function HorizonView() {
   const [radarOpen, setRadarOpen] = useState(false);
   const compact = useCompactRow();
   const [pending, setPending] = useState({ questions: 0, review: 0 });
+  // 共有プールで順番待ちのAI委任(停滞ではない)
+  const [aiQueue, setAiQueue] = useState(0);
   useEffect(() => {
     try {
       const saved = localStorage.getItem(COLLAPSE_KEY);
@@ -124,7 +126,11 @@ export default function HorizonView() {
       } else if (tRes.offline) {
         setOfflineEmpty(true);
       }
-      if (rRes?.ok) setStale((await rRes.json()).stale);
+      if (rRes?.ok) {
+        const r = await rRes.json();
+        setStale(r.stale);
+        setAiQueue(r.aiQueue ?? 0);
+      }
       if (cRes?.ok) {
         const c = await cRes.json();
         setPending({ questions: c.questions ?? 0, review: c.review ?? 0 });
@@ -256,12 +262,21 @@ export default function HorizonView() {
         </div>
       )}
 
+      {stale.length === 0 && aiQueue > 0 && (
+        <div className="radar">
+          <div className="radar-summary">
+            <span className="radar-label">停滞なし</span>
+            <span className="radar-bundles radar-queue">AI待ち {aiQueue}件(誰でも拾える委任の順番待ち)</span>
+          </div>
+        </div>
+      )}
       {stale.length > 0 && (
         <div className={`radar ${radarOpen ? "open" : ""}`}>
           <button className="radar-summary" onClick={() => setRadarOpen((v) => !v)} aria-expanded={radarOpen}>
             <span className="radar-label">停滞 {stale.length}件</span>
             <span className="radar-bundles">
               {bundles.map((b) => `${b.items[0].bundleLabel} ${b.items.length}`).join(" / ")}
+              {aiQueue > 0 && <span className="radar-queue" title="誰でも拾えるAI委任の順番待ち(止まっているわけではない)"> ・AI待ち {aiQueue}</span>}
             </span>
             <span className="radar-toggle">{radarOpen ? "閉じる" : "見る"}</span>
           </button>

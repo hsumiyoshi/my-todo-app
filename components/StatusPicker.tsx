@@ -77,6 +77,7 @@ export default function StatusPicker({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest?.(".app-toasts")) return;
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {

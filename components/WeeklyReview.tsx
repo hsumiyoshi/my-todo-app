@@ -11,7 +11,7 @@ import { STATUS_LABELS, type ApiTask } from "./types";
 import { dueFollows } from "./taskActions";
 import { DueChip, SchedChip } from "./RowParts";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
-import { useKeyboardInset } from "./useKeyboardInset";
+import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 
 interface CardAction {
   key: string;
@@ -281,6 +281,7 @@ interface Retro {
 export default function WeeklyReview() {
   const router = useRouter();
   useKeyboardInset();
+  useFixedBarHeight(".weekly-card .weekly-actions");
   const [stepIdx, setStepIdxState] = useState(0);
   // 手順はURL(?step=)に持つ。Inbox整理へ行って戻っても途中から続けられる
   useEffect(() => {

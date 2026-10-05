@@ -178,7 +178,9 @@ export default function MobileNav() {
                 ))}
               </div>
             </div>
-            {/* 検索はよく使うので、シートの先頭(担当の直下)に置く */}
+            {/* よく使う画面を先頭の2列に置き、シートを開いた瞬間に全部見えるようにする */}
+            <div className="sheet-grid">
+            {/* 検索はよく使うので先頭に。6項目で2列の格子が埋まる */}
             <button
               className="sheet-item"
               onClick={() => {
@@ -190,10 +192,8 @@ export default function MobileNav() {
                 <circle cx="7" cy="7" r="4.5" />
                 <path d="m10.5 10.5 3 3" strokeLinecap="round" />
               </svg>
-              <span className="sheet-label">検索(タスク・コメント)</span>
+              <span className="sheet-label">検索</span>
             </button>
-            {/* よく使う画面を先頭の2列に置き、シートを開いた瞬間に全部見えるようにする */}
-            <div className="sheet-grid">
             <Link
               href="/"
               className={`sheet-item ${isHorizon ? "active" : ""}`}

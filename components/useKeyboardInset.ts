@@ -26,3 +26,32 @@ export function useKeyboardInset() {
     };
   }, []);
 }
+
+/**
+ * 画面下に固定した判断バーの高さを CSS 変数 --bar-h(px)に入れる。
+ * 本文の下余白をバーの実際の高さに合わせ、小さい画面でバーが入力欄に重ならないようにする
+ */
+export function useFixedBarHeight(selector: string) {
+  useEffect(() => {
+    const root = document.documentElement;
+    let observed: Element | null = null;
+    const ro = new ResizeObserver(() => {
+      if (observed) root.style.setProperty("--bar-h", `${Math.round(observed.getBoundingClientRect().height)}px`);
+    });
+    // バーは読み込み後に現れる・入れ替わるので、定期的に付け直す
+    const attach = () => {
+      const el = document.querySelector(selector);
+      if (el === observed) return;
+      if (observed) ro.unobserve(observed);
+      observed = el;
+      if (el) ro.observe(el);
+    };
+    attach();
+    const timer = setInterval(attach, 500);
+    return () => {
+      clearInterval(timer);
+      ro.disconnect();
+      root.style.removeProperty("--bar-h");
+    };
+  }, [selector]);
+}

@@ -10,6 +10,9 @@ interface Shown {
 
 const MAX_TOASTS = 3;
 
+/** 画面下に固定され、トーストと重なりうる物 */
+const BOTTOM_FIXED = ".process-actions, .weekly-card .weekly-actions, .attention-pop.open, .popover.status-sheet";
+
 /**
  * 画面下の共通トースト(完了の取り消し・追加・送信失敗・送信待ち)。
  * 最大3枚まで積む。同じ id のトーストは置き換える(連続完了は1枚にまとめて全件取り消せる)
@@ -56,28 +59,41 @@ export default function ToastHost() {
     };
   }, []);
 
-  // 画面下に固定した判断バー(Inbox整理・週次レビュー)があれば、その上に出す。
-  // バーの上にトーストが重なると、次の判断ボタンが押せなくなる
-  const [lift, setLift] = useState<number | null>(null);
+  // 画面下に固定した物(判断バー・質問の箱・長押しシート)があれば、その上に出す。
+  // 重なると、次の判断ボタンや回答の選択肢を押すつもりで「取り消す」を押してしまう
+  const [lift, setLift] = useState<{ bottom: number; above: boolean } | null>(null);
   useLayoutEffect(() => {
     if (toasts.length === 0) return;
     const measure = () => {
-      const bar = document.querySelector<HTMLElement>(".process-actions, .weekly-card .weekly-actions");
-      const next =
-        bar && getComputedStyle(bar).position === "fixed"
-          ? window.innerHeight - bar.getBoundingClientRect().top + 8
-          : null;
-      setLift((prev) => (prev === next ? prev : next));
+      let top = Infinity;
+      let above = false;
+      for (const el of document.querySelectorAll<HTMLElement>(BOTTOM_FIXED)) {
+        const r = el.getBoundingClientRect();
+        if (r.height === 0 || getComputedStyle(el).position !== "fixed") continue;
+        if (r.top < top) {
+          top = r.top;
+          // 判断バーより手前の重なり(質問の箱・シート)はトーストも手前に出す
+          above = !el.matches(".process-actions, .weekly-actions");
+        }
+      }
+      // 箱が背の高い時は画面上部へ飛ばさず、ヘッダの下で止める
+      const next = top === Infinity ? null : { bottom: Math.min(window.innerHeight - top + 8, window.innerHeight - 120), above };
+      setLift((prev) =>
+        prev?.bottom === next?.bottom && prev?.above === next?.above ? prev : next
+      );
     };
     measure();
-    // 表示中にバーが消える・縮む(最後の1件を振り分けた・入力中で1段になった)ことがあるので測り直す
+    // 表示中にバーが消える・縮む・箱が開くことがあるので測り直す
     const timer = setInterval(measure, 300);
     return () => clearInterval(timer);
   }, [toasts]);
 
   if (toasts.length === 0) return null;
   return (
-    <div className="app-toasts" style={lift !== null ? { bottom: lift } : undefined}>
+    <div
+      className="app-toasts"
+      style={lift ? { bottom: lift.bottom, ...(lift.above ? { zIndex: 120 } : {}) } : undefined}
+    >
       {toasts.map(({ key, spec }) => (
         <div
           key={key}

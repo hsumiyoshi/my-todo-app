@@ -3,8 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import ActivityBell from "./ActivityBell";
 import QuestionBell from "./QuestionBell";
+import { useKeyboardInset } from "./useKeyboardInset";
 
 type Tab = "question" | "activity";
+
+/** 開いている間だけキーボードの高さを測る(箱を持ち上げるため) */
+function KeyboardInset() {
+  useKeyboardInset();
+  return null;
+}
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "question", label: "質問" },
@@ -28,6 +35,8 @@ export default function AttentionBell() {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
+      // トースト(完了の取り消し)を押してもベルは閉じない。箱の上に出しているため
+      if ((e.target as HTMLElement).closest?.(".app-toasts")) return;
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -83,6 +92,8 @@ export default function AttentionBell() {
       </button>
       {/* 外側のタップは背景で受け止めて閉じるだけにする(下の行を誤って開かない) */}
       {open && <div className="bell-backdrop" onClick={() => setOpen(false)} aria-hidden />}
+      {/* 開いている間はキーボードの高さを測り、自由回答の欄がキーボードに隠れないよう箱を持ち上げる */}
+      {open && <KeyboardInset />}
       {/* タブと中身を1つの箱に入れる。モバイルでは箱ごと画面下に出し、回答の選択肢を親指の届く位置に置く */}
       <div className={`attention-pop ${open ? "open" : ""}`}>
         {open && (

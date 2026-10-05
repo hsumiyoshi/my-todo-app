@@ -185,6 +185,30 @@ async function shot(page, name) {
   );
   check("mobile home: タイトルの書き出しが行頭から100px以内で揃う", lead.length > 0 && Math.max(...lead) <= 100 && Math.max(...lead) - Math.min(...lead) <= 2, JSON.stringify([...new Set(lead)]));
 
+  // 締切超過の赤: 担当(人間/AI)に関係なく同じ色。控えめ表示が意味の色を上書きしない(6回目で混入)
+  const overdueColors = await home
+    .locator(".horizon-group .row.overdue-row .row-title")
+    .evaluateAll((els) => [...new Set(els.map((e) => getComputedStyle(e).color))]);
+  check("mobile home: 締切超過のタイトルは全行同じ色(AI行も赤)", overdueColors.length === 1, JSON.stringify(overdueColors));
+
+  // トーストと質問の箱: 取り消しトーストが出ている時に箱を開いても、選択肢に重ならない
+  await home.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("todo:toast", { detail: { text: "番兵", action: { label: "取り消す", run: () => {} } } }))
+  );
+  await home.locator(".attention-bell .bell-btn").tap();
+  await home.waitForTimeout(700);
+  const tb = await home.locator(".app-toasts").boundingBox();
+  const pb = await home.locator(".attention-pop").boundingBox();
+  check("mobile bell: トーストが質問の箱に重ならない", tb && pb && (tb.y + tb.height <= pb.y || tb.y >= pb.y + pb.height), JSON.stringify({ tb, pb }));
+  // キーボード表示中は箱がその上に上がる
+  await home.evaluate(() => document.documentElement.style.setProperty("--kb-inset", "300px"));
+  await home.waitForTimeout(200);
+  const pk = await home.locator(".attention-pop").boundingBox();
+  check("mobile bell: キーボード表示中は箱が持ち上がる", pk && pk.y + pk.height <= 844 - 300, JSON.stringify(pk));
+  await home.evaluate(() => document.documentElement.style.removeProperty("--kb-inset"));
+  await home.touchscreen.tap(200, 70);
+  await home.waitForTimeout(400);
+
   // ベル: 画面下に出し、外側タップは閉じるだけで下の行を開かない
   await home.locator(".attention-bell .bell-btn").tap();
   await home.waitForTimeout(300);
@@ -298,6 +322,17 @@ async function shot(page, name) {
     check("small process: 入力中は判断バーが1段になる", bar && bar.height <= 70, JSON.stringify(bar));
     check("small process: 判断バーが入力欄に重ならない", bar && field && (bar.y >= field.y + field.height || bar.y + bar.height <= field.y), JSON.stringify({ bar, field }));
   }
+  // メニューシート: 375x667 でも全項目がスクロールなしで収まる
+  const nav = await open(ctx, "/", "small nav");
+  await nav.locator(".status-fab").tap();
+  await nav.waitForTimeout(400);
+  const sh = await nav.locator(".sheet").evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
+  check("small nav: メニューシートが1画面に収まる", sh.sh <= sh.ch + 1, JSON.stringify(sh));
+  // 週次の手順帯は1段
+  const wk = await open(ctx, "/weekly?step=1", "small weekly");
+  const stepTops = await wk.locator(".weekly-steps li").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  const titleLines = await wk.locator(".weekly-steps li.current .weekly-step-title").evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight || "16")));
+  check("small weekly: 手順帯が1段で、今の手順名も1行", new Set(stepTops).size === 1 && titleLines <= 1, JSON.stringify({ stepTops, titleLines }));
   await ctx.close();
 }
 
