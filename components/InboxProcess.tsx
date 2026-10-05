@@ -78,7 +78,7 @@ export default function InboxProcess() {
     // 入れた順(古い順)に裁く
     tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     setQueue(tasks);
-    setSkipped(new Set());
+    // 「後で」にした物は読み直しでも先頭へ戻さない(戻すのは「後回しをもう一度見る」だけ)
   }, [router]);
 
   useEffect(() => {

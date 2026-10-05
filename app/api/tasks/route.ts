@@ -8,6 +8,7 @@ import {
   todayStr,
   ValidationError,
   type TaskFilters,
+  type TaskInput,
   type ViewName,
 } from "@/lib/tasks";
 
@@ -52,22 +53,27 @@ export async function POST(req: NextRequest) {
     // { quick: "買い物 #home due:tomorrow" } 形式は簡易記法として解釈する
     if (typeof body.quick === "string") {
       const parsed = parseQuickInput(body.quick, todayStr());
+      // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
+      const { quick: _q, clientId: _c, ...extra } = body as Record<string, unknown>;
+      void _q;
+      void _c;
+      const more = extra as Partial<TaskInput>;
       const task = createTask(
         {
+          ...more,
           title: parsed.title,
-          tags: parsed.tags,
-          dueDate: parsed.dueDate,
-          scheduledDate: parsed.scheduledDate,
-          project: parsed.project,
+          tags: [...parsed.tags, ...(Array.isArray(more.tags) ? more.tags : [])],
+          dueDate: parsed.dueDate ?? more.dueDate,
+          scheduledDate: parsed.scheduledDate ?? more.scheduledDate,
           // 置き場の優先順: 追加UIでの選択(body.status) > @ai か日付付きなら Todo > Inbox
           status:
             (typeof body.status === "string" && body.status ? body.status : undefined) ??
             // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる
             (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
-          assigneeType: parsed.assigneeType,
-          priority: parsed.priority,
-          acceptance: parsed.acceptance,
-          recur: parsed.recur,
+          assigneeType: parsed.assigneeType ?? more.assigneeType,
+          priority: parsed.priority ?? more.priority,
+          acceptance: parsed.acceptance ?? more.acceptance,
+          recur: parsed.recur ?? more.recur,
           // 追加先が他者待ちの時の待ち相手(追加の画面で聞く)
           waitingFor: typeof body.waitingFor === "string" ? body.waitingFor : undefined,
         },

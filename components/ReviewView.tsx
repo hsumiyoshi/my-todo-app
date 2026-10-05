@@ -133,13 +133,24 @@ export default function ReviewView() {
           action: {
             label: "取り消す",
             run: async () => {
+              let timedOut = false;
               const r = await fetchWithTimeout(`/api/review/${task.id}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "undo" }),
-              }).catch(() => null);
+              }).catch((err) => {
+                timedOut = err instanceof DOMException && err.name === "AbortError";
+                return null;
+              });
               if (!r) {
-                showToast({ text: "オフラインのため取り消せませんでした。検収済みの一覧から戻せます", tone: "error" });
+                // 打ち切りは届いているかもしれない。一覧を読み直して確かめてもらう
+                showToast({
+                  text: timedOut
+                    ? "応答がありません。取り消しが届いたか、一覧を読み直しました"
+                    : "通信できず取り消せませんでした。つながってから、タスクの詳細の「検収済み」から戻せます",
+                  tone: "error",
+                });
+                void load();
               } else if (!r.ok) {
                 showToast({ text: (await r.json().catch(() => null))?.error ?? "取り消せませんでした", tone: "error" });
               }

@@ -131,10 +131,20 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       } else {
         // 二重回答・競合を握りつぶさない
         const err = (await res.json().catch(() => null))?.error ?? "回答に失敗しました";
-        setNotice(err.includes("回答済み") ? "この質問は別の場所で回答済みでした。一覧を更新します" : err);
+        if (err.includes("回答済み") && timedOut.current.has(q.id)) {
+          // 打ち切りの後の押し直し: 自分の回答が届いていた
+          drafts.current.delete(q.id);
+          setFreeText("");
+          setNotice("先ほどの回答が届いていました");
+          setAnswered({ seq: q.taskSeq });
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        } else {
+          setNotice(err.includes("回答済み") ? "この質問は別の場所で回答済みでした。一覧を更新します" : err);
+        }
         load();
       }
-    } catch {
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") timedOut.current.add(q.id);
       setNotice("通信できず送信できませんでした。入力は残してあります。もう一度押してください");
     } finally {
       setBusy(false);
@@ -154,6 +164,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
 
   // 書きかけの自由回答は質問ごとに持つ。◀▶ や一覧で切り替えても消さず、戻れば続きから書ける。
   // 書きかけの質問が別の所で回答されて一覧から消えた時だけ、送っていないことを知らせる
+  // 応答が返らなかった回答(押し直しで「回答済み」と言われたら、自分の回答が届いていた)
+  const timedOut = useRef<Set<number>>(new Set());
   const drafts = useRef(new Map<number, string>());
   useEffect(() => {
     setSelectedOpt(null);

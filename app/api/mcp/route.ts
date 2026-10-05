@@ -149,19 +149,20 @@ const handler = createMcpHandler(
             return ok({
               task: createTask(
                 {
+                  // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
+                  ...(fields as Partial<TaskInput>),
                   title: parsed.title,
-                  tags: parsed.tags,
-                  dueDate: parsed.dueDate,
-                  scheduledDate: parsed.scheduledDate,
-                  project: parsed.project,
                   // 置き場は quick と一緒に渡した status を優先(記法の status: は廃止)
                   status:
                     (fields as Partial<TaskInput>).status ??
                     (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
-                  assigneeType: parsed.assigneeType,
-                  priority: parsed.priority,
-                  acceptance: parsed.acceptance,
-                  recur: parsed.recur,
+                  assigneeType: parsed.assigneeType ?? (fields as Partial<TaskInput>).assigneeType,
+                  priority: parsed.priority ?? (fields as Partial<TaskInput>).priority,
+                  acceptance: parsed.acceptance ?? (fields as Partial<TaskInput>).acceptance,
+                  recur: parsed.recur ?? (fields as Partial<TaskInput>).recur,
+                  tags: [...parsed.tags, ...((fields as Partial<TaskInput>).tags ?? [])],
+                  dueDate: parsed.dueDate ?? (fields as Partial<TaskInput>).dueDate,
+                  scheduledDate: parsed.scheduledDate ?? (fields as Partial<TaskInput>).scheduledDate,
                 },
                 writer()
               ),
@@ -359,9 +360,20 @@ const handler = createMcpHandler(
           answer: v.detail?.answer,
           answeredAt: v.detail?.answeredAt,
           followUp: v.detail?.followUp,
-          resume: v.task.assigneeType === "ai" && ["todo", "doing"].includes(v.task.status),
+          // 人間担当でも、質問した自分が作業中にしていた物(占有が戻っている物)は再開する
+          resume: ["todo", "doing"].includes(v.task.status) && (v.task.assigneeType === "ai" || v.task.claimedBy === me),
         }));
-        const needsResponse = nr.map((v) => ({ task: brief(v), comment: v.detail?.comment, commentAt: v.detail?.commentAt }));
+        const needsResponse = nr.map((v) => ({
+          task: brief(v),
+          comment: v.detail?.comment,
+          commentAt: v.detail?.commentAt,
+          canStart: v.detail?.canStart,
+          awaitingReview: v.detail?.awaitingReview,
+          // 着手できない物は、人間に Todo へ出してもらう必要があると返信で伝える
+          ...(v.detail?.canStart || v.detail?.awaitingReview
+            ? {}
+            : { hint: "着手には人間が Todo へ出す必要があります。返信でそう伝えてください(自分の起票なら update_task で todo にできます)" }),
+        }));
         const delegatedSummary = dt.map((v) => ({
           id: v.id,
           seq: v.seq,
@@ -433,13 +445,22 @@ const handler = createMcpHandler(
       "next_ai_tasks",
       {
         description:
-          "AIに委任済みで着手可能なタスク一覧(autopilot用)。他セッションが作業占有中(claim)のタスクと、浮上日(scheduled_date)が未来のタスク(=その日まで着手しない意思表示)は除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
+          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
         inputSchema: {},
       },
       async () => {
         const me = currentActor();
-        // start_session の delegatedTodo と同じ判定(lib/aiView.ts)。優先度 → 古い順
-        const tasks = sessionView(me).buckets.delegatedTodo.map((v) => v.task);
+        // start_session と同じ判定(lib/aiView.ts)。1つのタスクは1つの欄にだけ入るので、委任だけを返すと
+        // 差し戻し・回答済み・返信待ちの物が autopilot に拾われなかった。手を付けられる欄を優先順に結合する
+        const b = sessionView(me).buckets;
+        const resumable = (v: ViewItem) => ["todo", "doing"].includes(v.task.status) && (v.task.assigneeType === "ai" || v.task.claimedBy === me);
+        const tasks = [
+          ...b.inProgress,
+          ...b.rejected,
+          ...b.answered.filter(resumable),
+          ...b.needsResponse.filter((v) => v.detail?.canStart),
+          ...b.delegatedTodo,
+        ].map((v) => v.task);
         return ok({ tasks });
       }
     );

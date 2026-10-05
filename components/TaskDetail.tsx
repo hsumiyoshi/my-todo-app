@@ -214,6 +214,12 @@ export default function TaskDetail({
         // 圏外: 一覧の保存済みの結果に同じタスクがあれば先に描く。つながったら読み直す
         setLoadFailed(true);
         setTask((cur) => cur ?? cachedTask(id));
+        // 送信待ちの編集も重ねる(圏外で開き直すと、編集前の値に見えた)
+        if (!dirty.current && hasQueued(id)) {
+          const cached = taskRef.current ?? cachedTask(id);
+          if (cached) setForm(formFrom(withQueued(cached, id)));
+          setSaveState("queued");
+        }
         return;
       }
       setLoadFailed(false);
@@ -233,10 +239,7 @@ export default function TaskDetail({
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
       if (refreshForm || !dirty.current) {
-        const queued = readQueue()
-          .filter((q) => q.id === id && !q.kind && !q.patch.revert)
-          .reduce<Record<string, unknown>>((acc, q) => ({ ...acc, ...q.patch }), {});
-        setForm(formFrom({ ...t, ...(queued as Partial<ApiTask>) }));
+        setForm(formFrom(withQueued(t, id)));
         touchedRef.current.clear();
       }
     },
@@ -351,6 +354,10 @@ export default function TaskDetail({
       // 後から別の保存を始めていたら積まない。積むのは今のフォームから作った最新の版
       if (mySeq !== saveSeqRef.current) return false;
       payload = buildPayload(formRef.current);
+      if (withdrawingRef.current && "status" in JSON.parse(payload)) {
+        withdrawingRef.current = false;
+        showToast({ text: "質問の取り下げは送信待ちです。つながったら送ります" });
+      }
       enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
       lastSavedRef.current = payload;
       setSaveState("queued");
@@ -572,7 +579,7 @@ export default function TaskDetail({
         </div>
       )}
       {/* 判断待ちは、その場で質問に答えられるようにする(ベルを探しに行かせない) */}
-      {task.status === "waiting" && (
+      {task.status === "waiting" && form.status === "waiting" && (
         <QuestionCards
           taskId={task.id}
           onAnswered={() => load(true)}
@@ -629,20 +636,17 @@ export default function TaskDetail({
         <StatusPicker
           status={form.status}
           withLabel
-          onChange={(next) => {
-            // 判断待ちを抜けると未回答の質問は取り下げられ、戻せない(一覧の移動と同じく、押す前に伝える)
-            if (task.status === "waiting" && next !== "waiting") {
-              if (!confirm("未回答の質問を取り下げます(戻せません)。よろしいですか?")) return;
-              withdrawingRef.current = true;
-            }
-            setField("status", next);
+          // 判断待ちを抜けると未回答の質問は取り下げられ、戻せない(一覧の移動と同じく、押す前に伝える)。
+          // 他者待ちの相手を書かせる前に聞く
+          confirmLeave={() => {
+            if (task.status !== "waiting") return true;
+            if (!confirm("未回答の質問を取り下げます(戻せません)。よろしいですか?")) return false;
+            withdrawingRef.current = true;
+            return true;
           }}
+          onChange={(next) => setField("status", next)}
           // 他者待ちは、一覧・長押しシートと同じく誰(何)を待つかを聞く
           onWaitFor={(who) => {
-            if (task.status === "waiting") {
-              if (!confirm("未回答の質問を取り下げます(戻せません)。よろしいですか?")) return;
-              withdrawingRef.current = true;
-            }
             setField("waitingFor", who);
             setField("status", "waiting_ext");
             setMoreOpen(true);
@@ -841,8 +845,14 @@ export default function TaskDetail({
             }}
           />
           {postError && <div className="question-notice">{postError}</div>}
+          {/* 検収済みの完了へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
+          {task?.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
+            <div className="comment-answer-note" role="note">
+              承認済みのため、このコメントはAIには届きません。続きは新しい委任で頼んでください
+            </div>
+          )}
           {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
-          {task?.status === "waiting" && (
+          {task?.status === "waiting" && form.status === "waiting" && (
             <div className="comment-answer-note" role="note">
               判断待ちの間のコメントは、未回答の質問への回答として送ります(取り消せません)
             </div>
@@ -855,7 +865,7 @@ export default function TaskDetail({
           </div>
         </div>
         {activity === null ? (
-          <div className="activity-item">読み込み中…</div>
+          <div className="activity-item">{loadFailed ? "オフラインのため未取得です(接続すると読み込みます)" : "読み込み中…"}</div>
         ) : (
           <div className="comments">
             {activity
@@ -917,6 +927,14 @@ export default function TaskDetail({
       </div>
     </>
   );
+}
+
+/** 送信待ちの編集を重ねた値(開き直した詳細で、編集が消えたように見せない) */
+function withQueued(t: ApiTask, id: string): ApiTask {
+  const queued = readQueue()
+    .filter((q) => q.id === id && !q.kind && !q.patch.revert)
+    .reduce<Record<string, unknown>>((acc, q) => ({ ...acc, ...q.patch }), {});
+  return { ...t, ...(queued as Partial<ApiTask>) };
 }
 
 /** 一覧の保存済みの結果(todo:cache:)から、同じタスクを探す(圏外で詳細を開いた時の仮の表示) */

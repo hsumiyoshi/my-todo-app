@@ -26,6 +26,8 @@ interface Props {
    * (相手が空の他者待ちは、週次レビューで催促先が分からない)
    */
   onWaitFor?: (who: string) => void;
+  /** 別の状態へ移す前の確認。false なら何もしない */
+  confirmLeave?: () => boolean;
 }
 
 const LONG_PRESS_MS = 450;
@@ -39,6 +41,7 @@ export default function StatusPicker({
   sheetTitle,
   onReschedule,
   onWaitFor,
+  confirmLeave,
 }: Props) {
   const [open, setOpenRaw] = useState(false);
   const [askWho, setAskWho] = useState(false);
@@ -148,6 +151,8 @@ export default function StatusPicker({
               key={s}
               className={`popover-item ${s === status ? "current" : ""}`}
               onClick={() => {
+                // 移す前の確認(判断待ちを抜けると質問を取り下げる等)。相手を書かせる前に聞く
+                if (s !== status && confirmLeave && !confirmLeave()) return;
                 if (s === "waiting_ext" && s !== status && onWaitFor) {
                   setAskWho(true);
                   return;
@@ -180,7 +185,8 @@ export default function StatusPicker({
               <div className="status-sheet-who-row">
                 <input
                   id="status-sheet-who"
-                  autoFocus
+                  // 焦点を入れても画面を送らない(375px でモーダルの題名が画面外へ出ていた)
+                  ref={(el) => el?.focus({ preventScroll: true })}
                   value={who}
                   onChange={(e) => setWho(e.target.value)}
                   placeholder="例: 田中さんの見積もり"

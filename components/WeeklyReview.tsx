@@ -305,16 +305,17 @@ function CardQueue({
     <>
       {notice && <div className="review-notice">{notice}</div>}
       <div className="weekly-card">
-        {/* カードの上に差し込むと内容が下がるので、カードの右上に重ねる */}
-        {slow && (
-          <span className="weekly-sending" role="status">
-            送信中…
-          </span>
-        )}
+
         <div className="weekly-status">
           <StatusIcon status={current.status} size={14} />
           {STATUS_LABELS[current.status]}
           {current.waitingFor && <span className="weekly-waiting">{current.waitingFor}</span>}
+          {/* 送信中の印は件数の左に置く(カードの上に差し込むと内容が下がり、右上に重ねると件数を隠した) */}
+          {slow && (
+            <span className="weekly-sending" role="status">
+              送信中…
+            </span>
+          )}
           <span className="weekly-count">
             {idx + 1} / {tasks.length}
           </span>

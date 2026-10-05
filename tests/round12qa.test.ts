@@ -141,7 +141,7 @@ test("質問中に他者待ちへ移す時も、待ち相手が要る(「質問:
 });
 
 test("他のセッションが質問中のタスクは、起票したAIでも削除できない。削除で残った自分の質問は閉じる", () => {
-  const t = createTask({ title: "AI2 の起票", status: "todo", assigneeType: "ai" }, AI2);
+  const t = createTask({ title: "AI2 の起票", status: "todo", assigneeType: "ai", assigneeId: "" }, AI2);
   askQuestion(t.id, "?", undefined, AI1);
   throwsWith(() => deleteTask(t.id, AI2), /削除できません/);
   const own = createTask({ title: "自分の質問だけ", status: "todo", assigneeType: "ai" }, AI2);

@@ -38,7 +38,7 @@ function spreadLogs(id: string) {
   rows.forEach((r, i) => getDb().update(activityLog).set({ createdAt: ago(5 - i / 60) }).where(eq(activityLog.id, r.id)).run());
 }
 
-test("回答・差し戻しの自動の移動では、AIの自作タスクを人間の物にしない", () => {
+test("回答の自動の移動では、AIの自作タスクを人間の物にしない(差し戻しは人間の判断)", () => {
   const t = createTask({ title: "CI 待ち", status: "todo", assigneeType: "ai" }, AI1);
   updateTask(t.id, { status: "waiting_ext", waitingFor: "CI" }, AI1);
   const q = askQuestion(t.id, "待ち続ける?", undefined, AI1);
@@ -51,7 +51,9 @@ test("回答・差し戻しの自動の移動では、AIの自作タスクを人
   updateTask(r.id, { status: "doing" }, AI1);
   completeTask(r.id, "やった", AI1);
   reviewTask(r.id, "reject", "違う", "human");
-  assert.equal(updateTask(r.id, { status: "backlog", scheduledDate: day(3) }, AI1)?.status, "backlog");
+  // 差し戻しは人間の判断として数える(13回目から)。差し戻された自作を Backlog へ逃がせない。やり直しはできる
+  throwsWith(() => updateTask(r.id, { status: "backlog", scheduledDate: day(3) }, AI1), /動かせません/);
+  assert.equal(updateTask(r.id, { status: "doing" }, AI1)?.status, "doing");
 
   // 人間が手で動かした時は、従来どおり人間の物
   const h = createTask({ title: "人間が動かした", status: "todo", assigneeType: "ai" }, AI1);

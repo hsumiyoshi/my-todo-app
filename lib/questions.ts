@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { questions, tasks, type QuestionRow } from "./schema";
-import { addComment, assertText, RECORD_MAX, updateTask, ValidationError, type Task, toApi } from "./tasks";
+import { addComment, assertText, lastDoingBy, RECORD_MAX, updateTask, ValidationError, type Task, toApi } from "./tasks";
 import { sendPushToAll } from "./push";
 import type { Actor } from "./auth";
 
@@ -57,6 +57,10 @@ export function askQuestion(
     );
   }
 
+  // 名指しの委任は、名指しのセッションに任せる(他のセッションが質問すると回答が名指し側に届き、質問者は待ち続けた)
+  if (actor.startsWith("ai:") && task.assigneeType === "ai" && task.assigneeId && `ai:${task.assigneeId}` !== actor) {
+    throw new ValidationError(`このタスクは ai:${task.assigneeId} の名指しです。補足は add_comment で残してください`);
+  }
   // 他のセッションの質問中に質問を重ねない。重ねると「質問: …」が上書きされ、
   // 先の質問に回答が付いても判断待ちのまま残り、先に聞いたセッションが再開できない
   if (task.status === "waiting" && actor.startsWith("ai:")) {
@@ -205,12 +209,19 @@ function answerInTransaction(
     .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
     .get();
   const current = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+  // 質問したAIが作業中にしていたか(回答で戻す移動の前に見る。移動の後は人間の記録になる)
+  const askerWasDoing = row.askedBy.startsWith("ai:") && lastDoingBy(row.taskId) === row.askedBy;
   if (current && !remaining && current.status === "waiting") {
     // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox・人間担当の作業中はそのまま。AI担当の Todo・作業中は Todo で再開)
     task =
       row.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(row.prevStatus)
         ? updateTask(row.taskId, { status: row.prevStatus, waitingFor: row.prevWaitingFor ?? "" }, actor, { reason: "answer" })
         : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor, { reason: "answer" });
+    // 人間担当の作業中を質問したAIが進めていた物は、そのAIの占有も戻す(回答の後に作業が宙に浮かないように)
+    if (task && row.prevStatus === "doing" && current.assigneeType !== "ai" && askerWasDoing) {
+      db.update(tasks).set({ claimedBy: row.askedBy, claimedAt: new Date().toISOString() }).where(eq(tasks.id, row.taskId)).run();
+      task = { ...task, claimedBy: row.askedBy };
+    }
   } else if (current) {
     task = toApi(current);
   }

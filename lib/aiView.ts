@@ -145,12 +145,21 @@ export function sessionView(me: Actor): SessionView {
     .map((r) => item(r.task, { reason: r.reason, rejectedAt: r.rejectedAt, ...humanNote(r.task, r.rejectedAt) }));
 
   // 人間担当のタスクへの回答は、質問したセッションにだけ届ける
+  // 名指しが別のセッションでも、質問した自分には回答を届ける
   const answered = listAnswered()
-    .filter((a) => actionable(a.task) && (a.task.assigneeType === "ai" || a.askedBy === me) && take(a.task))
+    .filter(
+      (a) =>
+        (actionable(a.task) || (a.askedBy === me && notDeferred(a.task) && !heldByOther(a.task, me))) &&
+        (a.task.assigneeType === "ai" || a.askedBy === me) &&
+        take(a.task)
+    )
     .map((a) => item(a.task, { answer: a.answer, answeredAt: a.answeredAt, followUp: a.followUp }));
 
+  // 検収待ちの完了への確認は、完了したセッションにだけ届ける(作業していないセッションが返事をしないように)
   const needsResponse = listNeedsResponse()
-    .filter((n) => actionable(n.task) && take(n.task))
+    .filter((n) =>
+      n.task.status === "done" ? n.task.completedBy === me && take(n.task) : actionable(n.task) && take(n.task)
+    )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
     .map((n) =>
       item(n.task, {

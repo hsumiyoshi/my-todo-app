@@ -103,7 +103,7 @@ export function maybePromoteScheduled(): void {
  * 停滞レーダーの ai_unstarted と同じ条件で、担当AIの指定だけを外す
  */
 /** 最後に作業中へ移した操作者 */
-function lastDoingBy(id: string): string | null {
+export function lastDoingBy(id: string): string | null {
   for (const log of getDb()
     .select()
     .from(activityLog)
@@ -965,7 +965,9 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
         ? "自分の質問が未回答です。回答を待つか、update_task で status=todo(または doing)にして質問を取り下げてから完了してください"
         : existing.status === "done" || existing.status === "archived"
           ? "完了済みです。やり直す時は update_task で status=todo に戻してから着手してください"
-          : `${STATUS_NAME[existing.status] ?? existing.status}のタスクには着手・完了できません。人間が Todo に出すまで待ってください。作業した内容は add_comment で残してください(質問は ask_human)`
+          : humanOwns(existing, "status")
+            ? `${STATUS_NAME[existing.status] ?? existing.status}のタスクには着手・完了できません。人間が Todo に出すまで待ってください。作業した内容は add_comment で残してください(質問は ask_human)`
+            : `${STATUS_NAME[existing.status] ?? existing.status}のタスクには着手・完了できません。自分の起票なので、update_task で status=todo にしてから着手してください`
     );
   }
   // 人間が決めた置き場(Inbox・Backlog・他者待ち)と担当は、AIが出し入れしない。
@@ -1026,7 +1028,8 @@ function humanOwns(row: TaskRow, field: "title" | "acceptance" | "recur" | "stat
           eq(activityLog.taskId, row.id),
           eq(activityLog.actor, "human"),
           eq(activityLog.action, "status_change"),
-          notLike(activityLog.detail, '%"reason":%')
+          // 差し戻しは人間の判断として数える(数えないと、差し戻された自作をAIが Backlog へ逃がせた)
+          notLike(activityLog.detail, '%"reason":"answer"%')
         )
       )
       .get();
@@ -1218,7 +1221,8 @@ export function updateTask(
     actor,
     now: nowIso(),
   });
-  if (restoreHumanDoing && plan.autoClaimed) {
+  // 質問した自分が作業中にしていた物なら、占有も戻して作業を続ける(外すと宙に浮いた)
+  if (restoreHumanDoing && plan.autoClaimed && lastDoingBy(id) !== actor) {
     delete plan.changes.claimedBy;
     delete plan.changes.claimedAt;
     plan.autoClaimed = false;
@@ -1259,7 +1263,8 @@ export function updateTask(
   const noiseOnly = Object.keys(nonStatusDiff).every((k) =>
     ["timeBlockStart", "timeBlockEnd", "sortOrder"].includes(k)
   );
-  if (Object.keys(nonStatusDiff).length > 0 && !noiseOnly) {
+  // 回答で台帳が動かした欄(待ち相手の付け替え)は、人間が書き換えた記録に残さない
+  if (Object.keys(nonStatusDiff).length > 0 && !noiseOnly && opts.reason !== "answer") {
     logUpdate(id, actor, nonStatusDiff);
   }
 
@@ -1413,13 +1418,15 @@ export function deleteTask(id: string, actor: Actor): boolean {
   // AIが消せるのは、自分が起票して人間の手がまだ入っていない物だけ。
   // 未検収の完了や人間の Inbox を消すと、人間は仕事があったこと自体に気づけない(Archive と同じ理由)
   if (actor.startsWith("ai:")) {
-    // 人間が下に子を作った物も、人間の手が入った物として扱う
+    // 人間が下に子を作った物も、人間の手が入った物として扱う。
+    // 質問への回答と、回答で台帳が動かした記録は「手を入れた」に数えない(答えただけで消せなくなった)
     const humanTouched =
       db
-        .select({ id: activityLog.id })
+        .select({ id: activityLog.id, action: activityLog.action, detail: activityLog.detail })
         .from(activityLog)
         .where(and(eq(activityLog.taskId, id), eq(activityLog.actor, "human")))
-        .get() ??
+        .all()
+        .find((l) => !/"kind":"answer"|"reason":"answer"/.test(l.detail ?? "")) ??
       db
         .select({ id: tasks.id })
         .from(tasks)
@@ -2180,8 +2187,9 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
           notInArray(tasks.status, ["done", "archived", "waiting"]),
           and(eq(tasks.status, "done"), isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%"))
         ),
-        // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ
-        eq(tasks.assigneeType, "ai")
+        // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ。
+        // ただしAIが完了した検収待ちへの確認は、人間担当でも完了したAIへ届ける
+        or(eq(tasks.assigneeType, "ai"), and(eq(tasks.status, "done"), like(tasks.completedBy, "ai:%")))
       )
     )
     .all();

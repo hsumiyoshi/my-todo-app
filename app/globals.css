@@ -4798,9 +4798,7 @@ button.horizon-head {
   position: relative;
 }
 .weekly-sending {
-  position: absolute;
-  top: 8px;
-  right: 12px;
+  margin-left: auto;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--surface);
@@ -4808,4 +4806,6 @@ button.horizon-head {
   color: var(--text-2);
   font-size: 12px;
 }
-
+.weekly-sending + .weekly-count {
+  margin-left: 8px;
+}
