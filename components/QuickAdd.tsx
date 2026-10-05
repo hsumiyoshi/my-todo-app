@@ -152,6 +152,13 @@ export default function QuickAdd() {
 
   // 追加先が他者待ちなら、誰(何)を待つかを聞く(モバイルの追加と同じ)
   const [who, setWho] = useState("");
+  // 追加後に本文欄へ焦点を戻す。入力欄が有効に戻ってからでないと焦点が入らない
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (saving || !refocus.current) return;
+    refocus.current = false;
+    inputRef.current?.focus();
+  }, [saving]);
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;
@@ -174,8 +181,8 @@ export default function QuickAdd() {
       void import("./taskActions").then(({ TOAST_DISMISS_EVENT }) =>
         window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "quickadd-error" } }))
       );
-      // 送信中は入力欄が無効なので、有効に戻ってから焦点を移す
-      setTimeout(() => inputRef.current?.focus(), 0);
+      // 送信中は入力欄が無効なので、有効に戻った後(下の useEffect)で焦点を移す
+      refocus.current = true;
     } else {
       void import("./taskActions").then(({ showToast }) => showToast({ id: "quickadd-error", text: result.error, tone: "error" }));
     }

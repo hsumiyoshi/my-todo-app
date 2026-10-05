@@ -12,6 +12,8 @@ import { STATUS_LABELS, type ApiTask } from "./types";
 import {
   dueFollows,
   fetchWithTimeout,
+  flushQueue,
+  hasQueued,
   OFFLINE_LOADING,
   patchTask,
   showToast,
@@ -174,6 +176,8 @@ function CardQueue({
     }
     setBusy(true);
     try {
+      // 同じタスクの送信待ちが残っていれば先に送る(後の再送が週次の判断を上書きしないように)
+      if (hasQueued(current.id)) await flushQueue();
       const check = await fetchWithTimeout(`/api/tasks/${current.id}`).then((r) => (r.ok ? r.json() : null));
       if (!check || check.task.status !== current.status) {
         setNotice(
@@ -300,12 +304,13 @@ function CardQueue({
   return (
     <>
       {notice && <div className="review-notice">{notice}</div>}
-      {slow && (
-        <div className="review-notice" role="status">
-          送信中…(電波が弱いと最大8秒かかります)
-        </div>
-      )}
       <div className="weekly-card">
+        {/* カードの上に差し込むと内容が下がるので、カードの右上に重ねる */}
+        {slow && (
+          <span className="weekly-sending" role="status">
+            送信中…
+          </span>
+        )}
         <div className="weekly-status">
           <StatusIcon status={current.status} size={14} />
           {STATUS_LABELS[current.status]}

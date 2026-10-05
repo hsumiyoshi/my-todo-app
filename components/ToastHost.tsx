@@ -41,7 +41,8 @@ export default function ToastHost() {
       if (old) clearTimeout(old);
       // 取り消し付きとエラーは少し長めに出す
       const ms = spec.action || spec.tone === "error" ? UNDO_TOAST_MS : 4000;
-      timers.current.set(key, setTimeout(() => dismiss(key), ms));
+      // 進行中の知らせは結果で置き換わるまで残す(念のため30秒で消す)
+      timers.current.set(key, setTimeout(() => dismiss(key), spec.sticky ? 30_000 : ms));
     };
     // モーダルを開いたら消す(取り消しは一覧に戻ってからでは遅いが、詳細を読む邪魔をしない方を取る)
     const onClear = () => {

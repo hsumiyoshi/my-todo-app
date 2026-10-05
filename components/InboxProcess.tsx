@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { fetchWithTimeout, OFFLINE_LOADING, patchTask, showToast } from "./taskActions";
+import { fetchWithTimeout, flushQueue, hasQueued, OFFLINE_LOADING, patchTask, showToast } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -146,6 +146,8 @@ export default function InboxProcess() {
     }
     setBusy(true);
     try {
+      // 同じタスクの送信待ちが残っていれば先に送る(後の再送がこの振り分けを上書きしないように)
+      if (hasQueued(current.id)) await flushQueue();
       const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -181,8 +183,16 @@ export default function InboxProcess() {
           },
         });
       }
-    } catch {
-      showToast({ text: "オフラインのため振り分けできませんでした", tone: "error" });
+    } catch (err) {
+      // 打ち切りは届いているかもしれない。読み直して、残っていれば押し直してもらう
+      showToast({
+        text:
+          err instanceof DOMException && err.name === "AbortError"
+            ? `#${current.seq} の応答がありません。届いている可能性があるので、読み直しました。残っていれば押し直してください`
+            : "通信できず振り分けできませんでした",
+        tone: "error",
+      });
+      void load();
     } finally {
       setBusy(false);
     }

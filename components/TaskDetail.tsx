@@ -156,6 +156,8 @@ export default function TaskDetail({
   }, [draftKey]);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "queued">("idle");
   const [answeredElsewhere, setAnsweredElsewhere] = useState(false);
+  // 詳細のチップで判断待ちを抜けた(自分で取り下げた)。質問カードが消えても「別の所で回答」とは言わない
+  const withdrawingRef = useRef(false);
   // 一覧で操作して送信待ちに残っている変更(詳細の欄はサーバーの値なので、一覧と食い違って見えないように知らせる)
   const [pendingMove, setPendingMove] = useState<string | null>(null);
   useEffect(() => {
@@ -202,9 +204,19 @@ export default function TaskDetail({
   const [commentLimit, setCommentLimit] = useState(30);
   const [historyLimit, setHistoryLimit] = useState(50);
 
+  const [loadFailed, setLoadFailed] = useState(false);
   const load = useCallback(
     async (refreshForm: boolean) => {
-      const res = await fetch(`/api/tasks/${id}`);
+      let res: Response;
+      try {
+        res = await fetch(`/api/tasks/${id}`);
+      } catch {
+        // 圏外: 一覧の保存済みの結果に同じタスクがあれば先に描く。つながったら読み直す
+        setLoadFailed(true);
+        setTask((cur) => cur ?? cachedTask(id));
+        return;
+      }
+      setLoadFailed(false);
       if (res.status === 401) {
         router.push("/login");
         return;
@@ -218,9 +230,13 @@ export default function TaskDetail({
       setTask(t);
       setActivity(data.activity);
       setChildren(data.children ?? []);
-      // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する
+      // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
+      // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
       if (refreshForm || !dirty.current) {
-        setForm(formFrom(t));
+        const queued = readQueue()
+          .filter((q) => q.id === id && !q.kind && !q.patch.revert)
+          .reduce<Record<string, unknown>>((acc, q) => ({ ...acc, ...q.patch }), {});
+        setForm(formFrom({ ...t, ...(queued as Partial<ApiTask>) }));
         touchedRef.current.clear();
       }
     },
@@ -232,6 +248,22 @@ export default function TaskDetail({
     load(!initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
+  // 圏外で読めなかった時は、つながった時・画面に戻った時に読み直す
+  useEffect(() => {
+    if (!loadFailed) return;
+    const retry = () => void load(!dirty.current);
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", retry);
+    return () => {
+      window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", retry);
+    };
+  }, [loadFailed, load]);
+  // 保存済みの一覧から読めた時は、フォームにも入れる(何も無い欄で上書き保存しないように)
+  useEffect(() => {
+    if (task && !dirty.current && form === EMPTY_FORM) setForm(formFrom(task));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task]);
 
   // 自動保存: 編集が止まって0.7秒後に「触ったフィールドだけ」をPATCHする(保存ボタンなし)
   const buildPayload = (f: typeof form) => {
@@ -270,7 +302,10 @@ export default function TaskDetail({
    * 保存本体。失敗(オフライン等)しても編集を失わない:
    * エラー表示 + 5秒ごとの自動再試行 + localStorageへの退避
    */
+  // 保存の連番。返らなかった古い保存は、新しい保存が始まっていれば積まない(古い版が新しい版を上書きした)
+  const saveSeqRef = useRef(0);
   const saveNow = async (payload: string): Promise<boolean> => {
+    const mySeq = ++saveSeqRef.current;
     try {
       // 送信待ちが残っていれば列の後ろに積む(直接送ると、後から再送された古い版が上書きした)
       if (hasQueued(id)) {
@@ -288,8 +323,18 @@ export default function TaskDetail({
         body: payload,
       });
       if (res.ok) {
+        // 後から別の保存を始めていたら、表示と「保存済みの版」はそちらに任せる
+        if (mySeq !== saveSeqRef.current) return true;
         lastSavedRef.current = payload;
         setSaveState("saved");
+        // 状態を変えた時は読み直す(判断待ちを抜けた後に、質問カードと案内が残らないように)
+        if ("status" in JSON.parse(payload)) {
+          void load(false);
+          if (withdrawingRef.current) {
+            withdrawingRef.current = false;
+            showToast({ text: "未回答の質問を取り下げました" });
+          }
+        }
         try {
           localStorage.removeItem(`todo:pending:${id}`);
         } catch {
@@ -302,7 +347,10 @@ export default function TaskDetail({
       setSaveState("error");
       return false;
     } catch {
-      // ネットワーク断: 一覧の操作と同じ送信待ちの列に積む(古い順に1本で送るので、後から送った古い値が新しい値を上書きしない)
+      // ネットワーク断: 一覧の操作と同じ送信待ちの列に積む(古い順に1本で送るので、後から送った古い値が新しい値を上書きしない)。
+      // 後から別の保存を始めていたら積まない。積むのは今のフォームから作った最新の版
+      if (mySeq !== saveSeqRef.current) return false;
+      payload = buildPayload(formRef.current);
       enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
       lastSavedRef.current = payload;
       setSaveState("queued");
@@ -435,6 +483,10 @@ export default function TaskDetail({
         if ((await res.json().catch(() => null))?.answeredQuestion) {
           showToast({ text: "質問への回答として送りました" });
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        } else if (task?.status === "waiting") {
+          // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った
+          showToast({ text: "質問は既に別の所で回答済みでした。書いた文はコメントとして残しました" });
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         }
         load(false);
       } else {
@@ -448,7 +500,7 @@ export default function TaskDetail({
   };
 
   if (notFound) return <div className="empty">タスクが見つかりません</div>;
-  if (!task) return <div className="empty">読み込み中…</div>;
+  if (!task) return <div className="empty">{loadFailed ? "オフラインのため未取得です。接続すると読み込みます" : "読み込み中…"}</div>;
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     dirty.current = true;
@@ -477,13 +529,16 @@ export default function TaskDetail({
           </>
         )}
         {saveState !== "idle" && (
-          <span className={`save-state ${saveState}`}>
+          <span
+            className={`save-state ${saveState}`}
+            title={saveState === "queued" ? "つながったら自動で送ります" : undefined}
+          >
             {saveState === "saving"
               ? "保存中…"
               : saveState === "error"
                 ? "⚠ 保存できませんでした"
                 : saveState === "queued"
-                  ? "送信待ち(つながったら自動で送ります)"
+                  ? "送信待ち"
                 : "✓ 保存済み"}
           </span>
         )}
@@ -521,7 +576,9 @@ export default function TaskDetail({
         <QuestionCards
           taskId={task.id}
           onAnswered={() => load(true)}
-          onAnsweredElsewhere={() => setAnsweredElsewhere(true)}
+          onAnsweredElsewhere={() => {
+            if (!withdrawingRef.current) setAnsweredElsewhere(true);
+          }}
         />
       )}
       {/* 別の所(ベル・他の端末)で回答された時は、質問カードが消えた跡地に知らせる */}
@@ -572,7 +629,24 @@ export default function TaskDetail({
         <StatusPicker
           status={form.status}
           withLabel
-          onChange={(next) => setField("status", next)}
+          onChange={(next) => {
+            // 判断待ちを抜けると未回答の質問は取り下げられ、戻せない(一覧の移動と同じく、押す前に伝える)
+            if (task.status === "waiting" && next !== "waiting") {
+              if (!confirm("未回答の質問を取り下げます(戻せません)。よろしいですか?")) return;
+              withdrawingRef.current = true;
+            }
+            setField("status", next);
+          }}
+          // 他者待ちは、一覧・長押しシートと同じく誰(何)を待つかを聞く
+          onWaitFor={(who) => {
+            if (task.status === "waiting") {
+              if (!confirm("未回答の質問を取り下げます(戻せません)。よろしいですか?")) return;
+              withdrawingRef.current = true;
+            }
+            setField("waitingFor", who);
+            setField("status", "waiting_ext");
+            setMoreOpen(true);
+          }}
         />
         {/* やる日(予定日)を先に置き、今日/明日/+1w もやる日を動かす。締切は外部との約束専用 */}
         <label className="meta-chip" title="予定日(やる日)">
@@ -845,6 +919,22 @@ export default function TaskDetail({
   );
 }
 
+/** 一覧の保存済みの結果(todo:cache:)から、同じタスクを探す(圏外で詳細を開いた時の仮の表示) */
+function cachedTask(id: string): ApiTask | null {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith("todo:cache:")) continue;
+      const list = JSON.parse(localStorage.getItem(key) ?? "[]") as ApiTask[];
+      const hit = list.find((t) => t.id === id);
+      if (hit) return hit;
+    }
+  } catch {
+    // 読めなければ仮の表示はしない
+  }
+  return null;
+}
+
 interface OpenQuestion {
   id: number;
   taskId: string;
@@ -871,6 +961,8 @@ function QuestionCards({
   // 表示中の質問と、ここで回答した質問。別の所(ベル・他の端末)で回答されて消えた時だけ知らせる
   const shown = useRef<Set<number>>(new Set());
   const answeredHere = useRef<Set<number>>(new Set());
+  // 応答が返らなかった回答。押し直して「回答済み」と言われたら、自分の回答が届いていたと伝える
+  const timedOut = useRef<Set<number>>(new Set());
 
   const load = useCallback(async () => {
     try {
@@ -910,6 +1002,15 @@ function QuestionCards({
       });
       if (!res.ok) {
         const err = String((await res.json().catch(() => null))?.error ?? "回答できませんでした");
+        if (err.includes("回答済み") && timedOut.current.has(q.id)) {
+          answeredHere.current.add(q.id);
+          setError("先ほどの回答が届いていました");
+          setText("");
+          setPicked(null);
+          onAnswered();
+          await load();
+          return;
+        }
         setError(err);
         // 別の所で回答済みなら、タスクの状態も読み直す(判断待ちのまま残さない)
         if (err.includes("回答済み")) onAnswered();
@@ -921,7 +1022,8 @@ function QuestionCards({
         onAnswered();
       }
       await load();
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") timedOut.current.add(q.id);
       setError("通信できず送れませんでした。入力は残してあります。もう一度押してください");
     } finally {
       setBusy(false);

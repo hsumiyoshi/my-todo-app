@@ -56,6 +56,14 @@ export default function MobileQuickAdd() {
   // 追加先。null は自動(Inbox / @ai なら Todo)。続けて同じ所へ入れられるよう追加後も保持する
   const [picked, setPicked] = useState<string | null>(null);
 
+  // 本文が空のまま閉じたら、追加先と待ち相手も戻す(次の思いつきに前の他者待ちが付いていた)
+  useEffect(() => {
+    if (open || value.trim()) return;
+    setPicked(null);
+    setWho("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {

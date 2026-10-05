@@ -4788,3 +4788,24 @@ button.horizon-head {
   flex-shrink: 0;
 }
 
+/* 詳細の見出し: 右上の × と保存状態が重ならないよう、× の幅を空ける */
+.modal-head {
+  padding-right: 36px;
+}
+
+/* 週次: 送信中の印はカードの右上に重ねる(カードの中身を動かさない) */
+.weekly-card {
+  position: relative;
+}
+.weekly-sending {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
