@@ -35,6 +35,8 @@ export const QUEUE_DROPPED_EVENT = "todo:queue-dropped";
 export function jaError(error: string): string {
   if (/^not found$/i.test(error)) return "タスクが既に削除されています";
   if (/^unauthorized$/i.test(error)) return "ログインが切れています";
+  // AI向けの言葉(ask_human)を人に見せない
+  if (error.includes("判断待ちには質問(ask_human)")) return "判断待ちへは、AIの質問でだけ移れます";
   return error;
 }
 

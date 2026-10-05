@@ -4700,6 +4700,19 @@ button.horizon-head {
 .weekly-date input {
   min-width: 0;
 }
+/* 「新しいやる日」と入力欄の間を空ける */
+.weekly-date label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* 「今すぐ送る」で送れなかった知らせ。帯の中の別の行に、エラーの色で出す */
+.weekly-stuck {
+  display: block;
+  margin: 4px 0;
+  color: var(--danger);
+  font-weight: 600;
+}
 
 /* ===== v72: 9回目のレビュー対応 ===== */
 

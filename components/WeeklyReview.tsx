@@ -408,7 +408,12 @@ function CardQueue({
         {queued && (
           <div className="review-notice" role="status">
             このタスクには送信待ちの変更があります({queuedLabels(current.id)})。送れるまで判断できません
-            {stuckId === current.id && <>(#{current.seq} はまだ送れません。電波の良い所でもう一度押してください)</>}{" "}
+            {/* 送れなかったことは別の行にエラーの色で出す(括弧書きでは気づかなかった) */}
+            {stuckId === current.id && (
+              <span className="weekly-stuck" role="alert">
+                #{current.seq} はまだ送れません。電波の良い所でもう一度押してください
+              </span>
+            )}{" "}
             {/* 帯まで戻らずにその場で送れるようにする。送れなければ一度だけ知らせる */}
             <button
               className="btn"
@@ -442,6 +447,8 @@ function CardQueue({
             </button>{" "}
             <button
               className="btn"
+              // 送信中は進めない(読み直しと「後で見る」の両方が進め、次のカードが黙って飛んだ)
+              disabled={busy}
               onClick={() => {
                 if (idx < tasks.length) setRevisit((r) => [...r, current]);
                 setIdx((v) => v + 1);

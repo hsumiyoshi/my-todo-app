@@ -211,9 +211,20 @@ export default function InboxProcess() {
         setQueue((q) => (q ?? []).filter((t) => t.id !== current.id));
         return;
       }
-      if (latest.title !== current.title || (latest.acceptance ?? "") !== (current.acceptance ?? "") || (latest.waitingFor ?? "") !== (current.waitingFor ?? "")) {
+      // 何が変わったかを出す(受け入れ条件だけが変わると、カードの見た目が同じまま知らせだけ出ていた)
+      const changed: string[] = [];
+      if (latest.title !== current.title) changed.push(`題名が「${latest.title.length > 20 ? `${latest.title.slice(0, 20)}…` : latest.title}」に`);
+      if ((latest.acceptance ?? "") !== (current.acceptance ?? "")) changed.push("受け入れ条件が");
+      if ((latest.waitingFor ?? "") !== (current.waitingFor ?? "")) changed.push("待ち相手が");
+      if (changed.length > 0) {
         replace(latest);
-        showToast({ text: `#${current.seq} の内容が変わっていました。新しい値で見直してください` });
+        // 自分で書き直した題名は欄に残る。そのまま押すと、別の端末の題名を上書きすることも伝える
+        const mine = latest.title !== current.title && title.trim() !== current.title;
+        showToast({
+          text: `#${current.seq} は別の端末で${changed.join("・")}変わっていました。新しい値で見直してください${
+            mine ? "(書き直した題名のまま押すと、そちらで上書きします)" : ""
+          }`,
+        });
         return;
       }
       const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
@@ -406,14 +417,21 @@ export default function InboxProcess() {
               {/* 週次と同じく、その場で送れるようにする */}
               <button
                 className="btn"
+                disabled={busy}
                 onClick={async () => {
-                  await flushQueue();
-                  if (hasQueued(current.id)) {
-                    showToast({ text: "まだ送れません。電波の良い所でもう一度押してください", tone: "error" });
-                    return;
+                  // 読み直しが終わるまで振り分けを止める(終わる前に押すと、送った自分の題名で「変わっていました」と出た)
+                  setBusy(true);
+                  try {
+                    await flushQueue();
+                    if (hasQueued(current.id)) {
+                      showToast({ text: "まだ送れません。電波の良い所でもう一度押してください", tone: "error" });
+                      return;
+                    }
+                    // 送れた知らせは列のトーストに任せる(2つ重なっていた)。読み直して欄を新しい値で入れ直す
+                    await load();
+                  } finally {
+                    setBusy(false);
                   }
-                  // 送れた知らせは列のトーストに任せる(2つ重なっていた)。読み直して欄を新しい値で入れ直す
-                  void load();
                 }}
               >
                 今すぐ送る

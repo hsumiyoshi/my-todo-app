@@ -212,7 +212,7 @@ export default function TaskDetail({
       // (何も編集していない詳細に「保存できませんでした」と出て、編集が消えたと誤解させた)。
       // このタブで捨てた物は列のトーストが既に知らせている
       if (d.label && !d.label.endsWith("の編集")) {
-        if (d.remote) showToast({ id: "dropped", text: `別の画面の${d.label}を送れませんでした: ${d.error}`, tone: "error" });
+        if (d.remote) showToast({ id: "dropped", text: `別のタブで押した${d.label}を送れませんでした: ${jaError(d.error)}`, tone: "error" });
         return;
       }
       droppedRef.current = true;
@@ -257,6 +257,11 @@ export default function TaskDetail({
   const [archivedHere, setArchivedHere] = useState<{ others: number } | null>(null);
   // 「Archive する」と答えて片付いた時。モーダル・行展開は閉じて知らせる。
   // ページは遷移するとトーストが消えるので、その場に知らせを残す
+  // 状態が Archive から外れたら帯の記録も消す(手で Archive し直すと、古い件数のまま再び出た)
+  useEffect(() => {
+    if (archivedHere && task && task.status !== "archived") setArchivedHere(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.status]);
   const handleArchived = (others: number) => {
     if (onClose) {
       showToast({
@@ -555,8 +560,9 @@ export default function TaskDetail({
     setSubtaskNotice("");
     setSubtaskTitle("");
   };
-  const addSubtask = async () => {
-    const title = subtaskTitle.trim();
+  // override: 帯の「もう一度追加」は、帯に出した元の題名で送る(欄を書き換えて押すと、元の題名を黙って捨てた)
+  const addSubtask = async (override?: string) => {
+    const title = (override ?? subtaskTitle).trim();
     if (!title) return;
     const prev = subtaskKey.current;
     if (prev && subtaskTimedOut.current && prev.title !== title) {
@@ -570,7 +576,9 @@ export default function TaskDetail({
       if ((latest.tasks ?? []).length > 0) {
         subtaskKey.current = null;
         subtaskTimedOut.current = false;
-        setSubtaskNotice(`先ほどの「${prev.title}」は届いていました。直した題名も追加するなら、もう一度押してください`);
+        setSubtaskNotice(`先ほどの「${prev.title}」は届いていました。直した題名も追加するなら「追加する」を押してください`);
+        // 打ち切りのトーストを置き換える(「応答がありません」と食い違ったまま残っていた)
+        showToast({ id: "subtask", text: `先ほどの「${prev.title}」は届いていました` });
         load(false);
         return;
       }
@@ -596,7 +604,8 @@ export default function TaskDetail({
         subtaskTimedOut.current = false;
         subtaskKey.current = null;
         setSubtaskNotice("");
-        setSubtaskTitle("");
+        // 欄を別の文に書き換えていれば残す(帯の元の題名で送った時)
+        setSubtaskTitle((cur) => (cur.trim() === title ? "" : cur));
         load(false);
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       } else {
@@ -1096,15 +1105,22 @@ export default function TaskDetail({
             <div className="question-notice" role="status">
               {subtaskNotice}{" "}
               {/* Enter でしか押し直せず、やめる手段も無かった */}
-              {subtaskKey.current && (
+              {subtaskKey.current ? (
                 <>
-                  <button className="btn" onClick={() => void addSubtask()}>
+                  <button className="btn" onClick={() => void addSubtask(subtaskKey.current?.title)}>
                     もう一度追加
                   </button>{" "}
                   <button className="btn ghost" onClick={dropSubtaskRecord}>
                     やめる
                   </button>
                 </>
+              ) : (
+                // 前の追加が届いていた時は、欄の直した題名を追加するボタンを置く(押す先が無かった)
+                subtaskTitle.trim() && (
+                  <button className="btn" onClick={() => void addSubtask()}>
+                    追加する
+                  </button>
+                )
               )}
             </div>
           )}
