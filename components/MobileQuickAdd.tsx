@@ -3,8 +3,30 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { parseQuickInput } from "@/lib/quickparse";
+import AutoTextarea from "./AutoTextarea";
+import { todayLocal } from "./dates";
 import { ADD_STATUSES, effectiveAddStatus, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { STATUS_LABELS } from "./types";
+
+/** 下書きの退避先。iOS は PWA を裏で落とすので、メモリだけだと電波が戻る前に消える */
+const DRAFT_KEY = "todo:draft:quickadd";
+
+/** 入力から読み取った内容を短いチップにする(長い発注文でも、何が登録されるかを送る前に見せる) */
+function parsedChips(value: string): string[] {
+  if (!value.trim()) return [];
+  const p = parseQuickInput(value, todayLocal());
+  const md = (d: string) => d.slice(5).replace("-", "/");
+  const chips: string[] = [];
+  if (p.assigneeType === "ai") chips.push("AIへ");
+  if (p.scheduledDate) chips.push(`予定 ${md(p.scheduledDate)}`);
+  if (p.dueDate) chips.push(`締切 ${md(p.dueDate)}`);
+  if (p.priority !== undefined) chips.push(`P${p.priority}`);
+  if (p.recur) chips.push("繰り返し");
+  for (const t of p.tags) chips.push(`#${t}`);
+  if (p.acceptance) chips.push("受け入れ条件あり");
+  return chips;
+}
 
 /** 入力欄の末尾に足せる記法(打ちにくい記号をスマホで1タップにする) */
 const TOKENS: { label: string; text: string }[] = [
@@ -23,10 +45,30 @@ const TOKENS: { label: string; text: string }[] = [
  */
 export default function MobileQuickAdd() {
   const pathname = usePathname();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   // 閉じても下書きは残す(誤タップで消えないように)
-  const [value, setValue] = useState("");
+  const [value, setValueRaw] = useState("");
+  const setValue = (v: string | ((prev: string) => string)) =>
+    setValueRaw((prev) => {
+      const next = typeof v === "function" ? v(prev) : v;
+      try {
+        if (next) localStorage.setItem(DRAFT_KEY, next);
+        else localStorage.removeItem(DRAFT_KEY);
+      } catch {
+        // 保存できない環境では退避しない
+      }
+      return next;
+    });
+  // 起動時に、落ちる前の下書きを戻す(描画後に読む。サーバーの描画と食い違わないように)
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(DRAFT_KEY);
+      if (saved) setValueRaw(saved);
+    } catch {
+      // 読めなければ空のまま
+    }
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 追加先。null は自動(Inbox / @ai なら Todo)。続けて同じ所へ入れられるよう追加後も保持する
@@ -140,19 +182,33 @@ export default function MobileQuickAdd() {
                 ×
               </button>
             </div>
-            <input
+            {/* 長い発注文(@ai … ac: …)も見返せるよう、折り返して全文を出す。改行は入れず、Enter は追加 */}
+            <AutoTextarea
               ref={inputRef}
               className="mqa-input"
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onChange={(e) => setValue(e.target.value.replace(/\n/g, " "))}
               onKeyDown={(e) => {
-                // IME変換確定のEnterで誤登録しない
-                if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                // IME変換確定の Enter で誤登録しない(Safari は確定時に isComposing=false・keyCode 229 を出すことがある)
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                submit();
               }}
               placeholder="タスク名(例: 資料を送る due:tomorrow)"
               enterKeyHint="done"
+              minHeight={40}
               disabled={saving}
             />
+            {parsedChips(value).length > 0 && (
+              <div className="mqa-parsed" aria-label="読み取った内容">
+                {parsedChips(value).map((c) => (
+                  <span key={c} className="chip">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="mqa-tokens">
               {TOKENS.map((t) => (
                 <button

@@ -15,6 +15,7 @@ import {
   completeWithUndo,
   dueFollows,
   fetchTasksCached,
+  moveStatus,
   patchTask,
   QUEUE_EVENT,
   rescheduleTask,
@@ -188,8 +189,9 @@ export default function HorizonView() {
     const d = doDate(t);
     // 日付の無いBacklog(いつか/多分)はホームに出さない。日付付きの浮上待ちは該当日に薄く出す
     if (t.status === "backlog" && !d) return null;
+    // 締切を過ぎた物は、待ちでも締切超過に出す(約束の破れを催促より先に見せる)
     if (t.dueDate && t.dueDate < today) return "overdue";
-    // 人を待っている物は日付に関係なく「待ち」に集める(催促を1か所で済ませる)
+    // それ以外の人を待っている物は、日付に関係なく「待ち」に集める(催促を1か所で済ませる)
     if (t.status === "waiting" || t.status === "waiting_ext") return "waiting";
     if (!d) return "anytime";
     if (d <= today) return "today"; // 予定日を過ぎた物も今日に持ち越す
@@ -285,11 +287,19 @@ export default function HorizonView() {
               <div key={b.id} className="radar-bundle">
                 <div className="radar-bundle-head">{b.items[0].bundleLabel}</div>
                 {b.items.map((item) => (
-                  <button key={item.task.id} className="radar-item" onClick={() => setModalTask(item.task)} title={item.label}>
-                    <span className="task-id">#{item.task.seq}</span>
-                    <span className="radar-title">{item.task.title}</span>
-                    <span className="radar-kind">{item.label}</span>
-                  </button>
+                  <div key={item.task.id} className="radar-item-row">
+                    <button className="radar-item" onClick={() => setModalTask(item.task)} title={item.label}>
+                      <span className="task-id">#{item.task.seq}</span>
+                      <span className="radar-title">{item.task.title}</span>
+                      <span className="radar-kind">{item.label}</span>
+                    </button>
+                    {/* Backlog に置いたAI委任は、1タップで Todo へ出せばAIが拾う */}
+                    {item.kind === "ai_backlog" && (
+                      <button className="btn radar-act" onClick={() => moveStatus(item.task, "todo")}>
+                        Todoへ出す
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             ))}

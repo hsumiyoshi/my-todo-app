@@ -7,6 +7,7 @@ import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
+import { openTask } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
@@ -131,7 +132,25 @@ export default function TaskDetail({
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [newLink, setNewLink] = useState("");
   const [notFound, setNotFound] = useState(false);
-  const [comment, setComment] = useState("");
+  const [comment, setCommentRaw] = useState("");
+  // コメントの下書きは端末に退避する(閉じる・別アプリからのコピーで PWA が再読込される、で消えないように)
+  const draftKey = `todo:draft:comment:${id}`;
+  const setComment = (text: string) => {
+    setCommentRaw(text);
+    try {
+      if (text) localStorage.setItem(draftKey, text);
+      else localStorage.removeItem(draftKey);
+    } catch {
+      // 保存できない環境では退避しない
+    }
+  };
+  useEffect(() => {
+    try {
+      setCommentRaw(localStorage.getItem(draftKey) ?? "");
+    } catch {
+      setCommentRaw("");
+    }
+  }, [draftKey]);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -441,18 +460,27 @@ export default function TaskDetail({
         task.claimedAt &&
         Date.now() - new Date(task.claimedAt).getTime() < 24 * 3600_000 &&
         !["done", "archived"].includes(task.status) && (
-          <div className="claim-banner">
-            ⚙ {task.claimedBy.replace(/^ai:/, "")} が作業占有中(24時間で自動失効)。
-            編集はセッションの作業と衝突する可能性があります
+          <div className="claim-banner" title={task.claimedBy}>
+            ⚙ {actorInfo(task.claimedBy).label} が作業中(24時間で自動解除)。編集は作業と衝突することがあります
           </div>
         )}
       {task.status === "done" && task.completedBy?.startsWith("ai:") && (
         <div className={`review-state ${task.reviewedAt ? "ok" : "pending"}`}>
-          {task.reviewedAt
-            ? `✔ 検収済み(${relativeTime(task.reviewedAt)})`
-            : "🔍 検収待ち — AIの完了はまだ承認されていません"}
+          {task.reviewedAt ? (
+            `✔ 検収済み(${relativeTime(task.reviewedAt)})`
+          ) : (
+            <>
+              🔍 検収待ち — AIの完了はまだ承認されていません。
+              {/* 承認・差し戻しの場は検収画面に1つだけ。詳細からはそこへ送る */}
+              <button className="link-btn" onClick={() => router.push("/review")}>
+                検収へ
+              </button>
+            </>
+          )}
         </div>
       )}
+      {/* 判断待ちは、その場で質問に答えられるようにする(ベルを探しに行かせない) */}
+      {task.status === "waiting" && <QuestionCards taskId={task.id} onAnswered={() => load(true)} />}
       <input
         className="title-input"
         value={form.title}
@@ -537,11 +565,31 @@ export default function TaskDetail({
           </select>
         </label>
       </div>
+      {/* AIへ渡す時の完了の定義は、折りたたまずに常に見せる(AIへの発注と検収の材料なので) */}
+      {(form.assigneeType === "ai" || form.acceptance.trim()) && (
+        <div className="form-grid ai-fields">
+          <label>受け入れ条件</label>
+          <AutoTextarea
+            value={form.acceptance}
+            onChange={set("acceptance")}
+            placeholder="AI がこのタスクを完了と判断できる条件"
+            minHeight={56}
+          />
+          {form.assigneeType === "ai" && (
+            <>
+              <label>担当AI</label>
+              <input
+                value={form.assigneeId}
+                onChange={set("assigneeId")}
+                placeholder="例: claude-code:haruki(空=どのAIでも)"
+              />
+            </>
+          )}
+        </div>
+      )}
       <details className="more-fields" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
-        <summary>詳細(プロジェクト・タグ・見積り)</summary>
+        <summary>その他(タグ・見積り・繰り返し)</summary>
         <div className="form-grid">
-          <label>プロジェクト</label>
-          <input value={form.project} onChange={set("project")} />
           <label>タグ(カンマ区切り)</label>
           <input value={form.tags} onChange={set("tags")} placeholder="dev, home" />
           <label>見積り(分)</label>
@@ -556,30 +604,14 @@ export default function TaskDetail({
             <option value="month">毎月</option>
             {form.recur && !RECUR_LABELS[form.recur] && <option value={form.recur}>{form.recur}</option>}
           </select>
-          {form.assigneeType === "ai" && (
-            <>
-              <label>担当AI</label>
-              <input
-                value={form.assigneeId}
-                onChange={set("assigneeId")}
-                placeholder="例: claude-code:haruki(空=どのAIでも)"
-              />
-              <label>受け入れ条件</label>
-              <AutoTextarea
-                value={form.acceptance}
-                onChange={set("acceptance")}
-                placeholder="AI がこのタスクを完了と判断できる条件"
-                minHeight={56}
-              />
-            </>
-          )}
-          {(form.status === "waiting" || form.status === "waiting_ext") && (
+          {/* 判断待ちの「質問: …」は質問から決まるので編集させない(上の質問カードで答える) */}
+          {form.status === "waiting_ext" && (
             <>
               <label>何を待っているか</label>
               <input
                 value={form.waitingFor}
                 onChange={set("waitingFor")}
-                placeholder={form.status === "waiting_ext" ? "誰の・何待ちか" : ""}
+                placeholder="誰の・何待ちか"
               />
             </>
           )}
@@ -614,7 +646,7 @@ export default function TaskDetail({
           onChange={(e) => setNewLink(e.target.value)}
           placeholder="+ パス/URLを追加(Enter)"
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               const v = newLink.trim();
               if (v) {
                 setField("links", [...linkLines, v].join("\n"));
@@ -641,7 +673,8 @@ export default function TaskDetail({
             <button
               className="subtask-title subtask-open"
               title="サブタスクを開く"
-              onClick={() => router.push(`/tasks/${child.id}`)}
+              // 別ページに飛ぶと、戻った時に親のモーダルが消える。モーダルを入れ替えて開く
+              onClick={() => openTask(child.id)}
             >
               {child.title}
             </button>
@@ -653,7 +686,7 @@ export default function TaskDetail({
             onChange={(e) => setSubtaskTitle(e.target.value)}
             placeholder="+ サブタスクを追加(Enter)"
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) addSubtask();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) addSubtask();
             }}
           />
         </div>
@@ -750,3 +783,114 @@ export default function TaskDetail({
     </>
   );
 }
+
+interface OpenQuestion {
+  id: number;
+  taskId: string;
+  askedBy: string;
+  text: string;
+  options: string[];
+}
+
+/** タスク詳細の中で答える質問カード。選択肢は2回押しで確定(質問箱と同じ。回答は取り消せない) */
+function QuestionCards({ taskId, onAnswered }: { taskId: string; onAnswered: () => void }) {
+  const [list, setList] = useState<OpenQuestion[] | null>(null);
+  const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/questions");
+      if (!res.ok) return;
+      const all = (await res.json()).questions as OpenQuestion[];
+      setList(all.filter((q) => q.taskId === taskId));
+    } catch {
+      setError("オフラインのため質問を読み込めません");
+    }
+  }, [taskId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const answer = async (q: OpenQuestion, value: string) => {
+    if (!value.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/questions/${q.id}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answer: value }),
+      });
+      if (!res.ok) {
+        setError((await res.json().catch(() => null))?.error ?? "回答できませんでした");
+      } else {
+        setText("");
+        setPicked(null);
+        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        onAnswered();
+      }
+      await load();
+    } catch {
+      setError("オフラインのため送れませんでした。入力は残してあります");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!list || list.length === 0) return error ? <div className="question-notice">{error}</div> : null;
+  return (
+    <div className="detail-questions">
+      {list.map((q) => (
+        <div key={q.id} className="detail-question">
+          <div className="detail-question-head">
+            ❓ {actorInfo(q.askedBy).label} からの質問
+          </div>
+          <div className="question-text">{q.text}</div>
+          {q.options.length > 0 && (
+            <div className="question-options">
+              {q.options.map((opt, i) => {
+                const on = picked?.id === q.id && picked.i === i;
+                return (
+                  <button
+                    key={i}
+                    className={`question-option ${on ? "selected" : ""}`}
+                    disabled={busy}
+                    onClick={() => (on ? answer(q, opt) : setPicked({ id: q.id, i }))}
+                  >
+                    {opt}
+                    {on && <span className="option-confirm">もう一度押して確定</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <form
+            className="question-free"
+            onSubmit={(e) => {
+              e.preventDefault();
+              answer(q, text);
+            }}
+          >
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={q.options.length ? "または自由に回答…" : "回答を入力…"}
+              enterKeyHint="send"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+              }}
+            />
+            <button className="btn primary" type="submit" disabled={busy || !text.trim()}>
+              送る
+            </button>
+          </form>
+        </div>
+      ))}
+      {error && <div className="question-notice">{error}</div>}
+    </div>
+  );
+}
+

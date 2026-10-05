@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { patchTask, showToast } from "./taskActions";
+import { patchTask, showToast, OFFLINE_LOADING } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -58,8 +58,17 @@ export default function InboxProcess() {
     if (r && r.startsWith("/") && !r.startsWith("//")) setReturnTo(r);
   }, []);
 
+  // 電波が無いと fetch が失敗する。「読み込み中…」のまま止めず、取れなかったことを出す
+  const [offline, setOffline] = useState(false);
   const load = useCallback(async () => {
-    const res = await fetch("/api/tasks?status=inbox");
+    let res: Response;
+    try {
+      res = await fetch("/api/tasks?status=inbox");
+    } catch {
+      setOffline(true);
+      return;
+    }
+    setOffline(false);
     if (res.status === 401) {
       router.push("/login");
       return;
@@ -78,10 +87,14 @@ export default function InboxProcess() {
 
   const current = queue?.find((t) => !skipped.has(t.id)) ?? null;
 
+  // 他者待ち・AIへ を押した時だけ、その判断に要る欄を出す(常に出すとカードの半分を占める)。
+  // 長押しシートの他者待ちと同じく「選ぶ → 書く → もう一度押して移す」の流れにする
+  const [asking, setAsking] = useState<"waiting" | "ai" | null>(null);
   useEffect(() => {
     setTitle(current?.title ?? "");
     setAcceptance(current?.acceptance ?? "");
     setWaitingFor(current?.waitingFor ?? "");
+    setAsking(null);
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (action: Action | "skip") => {
@@ -106,11 +119,19 @@ export default function InboxProcess() {
         Object.assign(patch, { status: "backlog", scheduledDate: null });
         break;
       case "ai":
-        // 受け入れ条件は任意。書いてあれば作業指示書に載る
+        // 受け入れ条件は任意。最初の1回は欄を出し、書くか、もう一度押せば移す
+        if (asking !== "ai" && !acceptance.trim()) {
+          setAsking("ai");
+          return;
+        }
         Object.assign(patch, { status: "todo", assigneeType: "ai" });
         break;
       case "waiting":
         if (!waitingFor.trim()) {
+          if (asking !== "waiting") {
+            setAsking("waiting");
+            return;
+          }
           showToast({ text: "他者待ちにするには「誰の何を待つか」を書いてください", tone: "error" });
           return;
         }
@@ -196,7 +217,7 @@ export default function InboxProcess() {
         </div>
       </div>
       {queue === null ? (
-        <div className="empty">読み込み中…</div>
+        <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : !current ? (
         <div className="empty">
           {queue.length > 0
@@ -248,7 +269,7 @@ export default function InboxProcess() {
               value={title}
               onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                   e.preventDefault();
                   (e.target as HTMLTextAreaElement).blur();
                 }
@@ -275,25 +296,32 @@ export default function InboxProcess() {
               追加: {fmtLong(current.createdAt.slice(0, 10))}・{actorInfo(current.createdBy).label}
             </span>
           </div>
-          <div className="process-fields">
-            <label>
-              <span>他者待ちの相手・内容(他者待ちにする時)</span>
-              <input
-                value={waitingFor}
-                onChange={(e) => setWaitingFor(e.target.value)}
-                placeholder="例: 税理士から決算資料"
-              />
-            </label>
-            <label>
-              <span>受け入れ条件(AIへ渡す時・任意)</span>
-              <textarea
-                value={acceptance}
-                onChange={(e) => setAcceptance(e.target.value)}
-                rows={2}
-                placeholder="例: テストが通り、スマホ幅で表示が崩れないこと"
-              />
-            </label>
-          </div>
+          {asking && (
+            <div className="process-fields">
+              {asking === "waiting" ? (
+                <label>
+                  <span>誰(何)を待つ? 書いたら、もう一度「他者待ち」で移す</span>
+                  <input
+                    autoFocus
+                    value={waitingFor}
+                    onChange={(e) => setWaitingFor(e.target.value)}
+                    placeholder="例: 税理士から決算資料"
+                  />
+                </label>
+              ) : (
+                <label>
+                  <span>受け入れ条件(任意)。書くか空のまま、もう一度「AIへ」で移す</span>
+                  <textarea
+                    autoFocus
+                    value={acceptance}
+                    onChange={(e) => setAcceptance(e.target.value)}
+                    rows={2}
+                    placeholder="例: テストが通り、スマホ幅で表示が崩れないこと"
+                  />
+                </label>
+              )}
+            </div>
+          )}
           <div className={`weekly-actions process-actions ${editing ? "compact" : ""}`}>
             {ACTIONS.map((a) => (
               <button

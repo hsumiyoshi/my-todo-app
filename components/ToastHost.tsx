@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { TOAST_CLEAR_EVENT, TOAST_EVENT, UNDO_TOAST_MS, type ToastSpec } from "./taskActions";
+import { TOAST_CLEAR_EVENT, TOAST_DISMISS_EVENT, TOAST_EVENT, UNDO_TOAST_MS, type ToastSpec } from "./taskActions";
 
 interface Shown {
   key: string;
@@ -49,12 +49,18 @@ export default function ToastHost() {
       timers.current.clear();
       setToasts([]);
     };
+    const onDismiss = (e: Event) => {
+      const key = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (key) dismiss(key);
+    };
     window.addEventListener(TOAST_EVENT, onToast);
     window.addEventListener(TOAST_CLEAR_EVENT, onClear);
+    window.addEventListener(TOAST_DISMISS_EVENT, onDismiss);
     const all = timers.current;
     return () => {
       window.removeEventListener(TOAST_EVENT, onToast);
       window.removeEventListener(TOAST_CLEAR_EVENT, onClear);
+      window.removeEventListener(TOAST_DISMISS_EVENT, onDismiss);
       for (const t of all.values()) clearTimeout(t);
     };
   }, []);

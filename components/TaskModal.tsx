@@ -110,7 +110,6 @@ export default function TaskModal({
     // 指が縦に一定以上動いてから初めてパネルを動かす。それまでは何も止めない
     let following = false;
     let atTop = false;
-    let atBottom = false;
     /** スワイプで閉じる操作を始めない場所(文字の長押し・選択・ペーストを優先する) */
     const EDITABLE = "input, textarea, select, [contenteditable='true'], .comment-box";
     const START_SLOP = 10;
@@ -123,9 +122,10 @@ export default function TaskModal({
       if ((e.target as HTMLElement).closest?.(EDITABLE)) return;
       // 文字を選択中も始めない(選択範囲のつまみを動かす操作と取り合わない)
       if (window.getSelection()?.toString()) return;
+      // 閉じるのは最上部からの下スワイプだけ。最下部の上スワイプは iOS の慣性スクロールの
+      // 行き止まりで払う動作と区別できず、読んでいる途中で閉じてしまう
       atTop = overlay.scrollTop <= 2;
-      atBottom = overlay.scrollTop + overlay.clientHeight >= overlay.scrollHeight - 2;
-      if (!atTop && !atBottom) return;
+      if (!atTop) return;
       startY = e.touches[0].clientY;
       startX = e.touches[0].clientX;
       dragging = true;
@@ -137,15 +137,15 @@ export default function TaskModal({
       if (!following) {
         // 縦に十分動き、横より縦が大きい時だけスワイプとみなす(長押し中のぶれは無視)
         if (Math.abs(dy) < START_SLOP || Math.abs(dy) < Math.abs(dx)) return;
-        if (!((dy > 0 && atTop) || (dy < 0 && atBottom))) {
+        if (!(dy > 0 && atTop)) {
           dragging = false;
           return;
         }
         following = true;
         panel.style.transition = "none";
       }
-      // 最上部からの下スワイプ / 最下部からの上スワイプで追従
-      if ((dy > 0 && atTop) || (dy < 0 && atBottom)) {
+      // 最上部からの下スワイプで追従
+      if (dy > 0 && atTop) {
         e.preventDefault();
         panel.style.transform = `translateY(${dy * 0.9}px)`;
       }
@@ -159,9 +159,6 @@ export default function TaskModal({
       panel.style.transition = "transform 0.2s ease";
       if (dy > 110 && atTop) {
         panel.style.transform = "translateY(100%)";
-        setTimeout(() => onCloseRef.current(), 160);
-      } else if (dy < -110 && atBottom) {
-        panel.style.transform = "translateY(-100%)";
         setTimeout(() => onCloseRef.current(), 160);
       } else {
         panel.style.transform = "translateY(0)";

@@ -67,77 +67,123 @@ function DailyChart({ daily }: { daily: Stats["daily"] }) {
   const yOf = (v: number) => pad.top + plotH * (1 - v / maxTotal);
   const ticks = [0, maxTotal / 2, maxTotal];
 
+  // 縦軸の目盛り・凡例・表は横スクロールの外に置く。中に入れると、右端(今日)へ寄せた時に左へ流れて見えなくなる
   return (
-    <div className="chart-wrap" ref={wrapRef}>
-      <svg width={width} height={height} role="img" aria-label="日別完了数">
-        {ticks.map((t) => (
-          <g key={t}>
-            <line
-              x1={pad.left}
-              x2={width - pad.right}
-              y1={yOf(t)}
-              y2={yOf(t)}
-              className={t === 0 ? "viz-baseline" : "viz-grid"}
-            />
-            <text x={pad.left - 6} y={yOf(t) + 4} textAnchor="end" className="viz-tick">
+    <div className="chart-box">
+      <div className="chart-row">
+        <svg
+          className="chart-axis"
+          width={pad.left}
+          height={height}
+          aria-hidden="true"
+        >
+          {ticks.map((t) => (
+            <text
+              key={t}
+              x={pad.left - 6}
+              y={yOf(t) + 4}
+              textAnchor="end"
+              className="viz-tick"
+            >
               {t}
             </text>
-          </g>
-        ))}
-        {daily.map((d, i) => {
-          const x = pad.left + i * slot + (slot - barW) / 2;
-          const humanH = (d.human / maxTotal) * plotH;
-          const aiH = (d.ai / maxTotal) * plotH;
-          const baseline = pad.top + plotH;
-          const gap = d.human > 0 && d.ai > 0 ? 2 : 0;
-          // 下段: 自分(青)、上段: AI(橙)。上端のみ角丸
-          const humanY = baseline - humanH;
-          const aiY = humanY - gap - aiH;
-          const isFirstOfWeek = i % 7 === 0;
-          return (
-            <g key={d.date}>
-              {d.human > 0 &&
-                (d.ai > 0 ? (
-                  <rect x={x} y={humanY} width={barW} height={humanH} className="viz-s1" />
-                ) : (
-                  <path d={roundedTopRect(x, humanY, barW, humanH)} className="viz-s1" />
-                ))}
-              {d.ai > 0 && <path d={roundedTopRect(x, aiY, barW, aiH)} className="viz-s2" />}
-              {isFirstOfWeek && (
-                <text x={x + barW / 2} y={height - 6} textAnchor="middle" className="viz-tick">
-                  {d.date.slice(5)}
-                </text>
-              )}
-              <rect
-                x={pad.left + i * slot}
-                y={pad.top}
-                width={slot}
-                height={plotH}
-                fill="transparent"
-                onMouseMove={(e) => {
-                  const wrap = e.currentTarget.ownerSVGElement?.parentElement as HTMLElement | null;
-                  const host = wrap?.getBoundingClientRect();
-                  if (!wrap || !host) return;
-                  setTip({
-                    // 横スクロール中でも指の位置に出す(ツールチップはスクロール内容の座標で置く)
-                    x: e.clientX - host.left + wrap.scrollLeft + 12,
-                    y: e.clientY - host.top - 10,
-                    lines: [d.date, `自分 ${d.human} / AI ${d.ai}`],
-                  });
-                }}
-                onMouseLeave={() => setTip(null)}
-              />
-            </g>
-          );
-        })}
-      </svg>
-      {tip && (
-        <div className="viz-tooltip" style={{ left: tip.x, top: tip.y }}>
-          {tip.lines.map((line) => (
-            <div key={line}>{line}</div>
           ))}
+        </svg>
+        <div className="chart-wrap" ref={wrapRef}>
+          <svg
+            width={width - pad.left + 16}
+            height={height}
+            viewBox={`${pad.left - 16} 0 ${width - pad.left + 16} ${height}`}
+            role="img"
+            aria-label="日別完了数"
+          >
+            {ticks.map((t) => (
+              <g key={t}>
+                <line
+                  x1={pad.left}
+                  x2={width - pad.right}
+                  y1={yOf(t)}
+                  y2={yOf(t)}
+                  className={t === 0 ? "viz-baseline" : "viz-grid"}
+                />
+              </g>
+            ))}
+            {daily.map((d, i) => {
+              const x = pad.left + i * slot + (slot - barW) / 2;
+              const humanH = (d.human / maxTotal) * plotH;
+              const aiH = (d.ai / maxTotal) * plotH;
+              const baseline = pad.top + plotH;
+              const gap = d.human > 0 && d.ai > 0 ? 2 : 0;
+              // 下段: 自分(青)、上段: AI(橙)。上端のみ角丸
+              const humanY = baseline - humanH;
+              const aiY = humanY - gap - aiH;
+              const isFirstOfWeek = i % 7 === 0;
+              return (
+                <g key={d.date}>
+                  {d.human > 0 &&
+                    (d.ai > 0 ? (
+                      <rect
+                        x={x}
+                        y={humanY}
+                        width={barW}
+                        height={humanH}
+                        className="viz-s1"
+                      />
+                    ) : (
+                      <path
+                        d={roundedTopRect(x, humanY, barW, humanH)}
+                        className="viz-s1"
+                      />
+                    ))}
+                  {d.ai > 0 && (
+                    <path
+                      d={roundedTopRect(x, aiY, barW, aiH)}
+                      className="viz-s2"
+                    />
+                  )}
+                  {isFirstOfWeek && (
+                    <text
+                      x={x + barW / 2}
+                      y={height - 6}
+                      textAnchor="middle"
+                      className="viz-tick"
+                    >
+                      {d.date.slice(5)}
+                    </text>
+                  )}
+                  <rect
+                    x={pad.left + i * slot}
+                    y={pad.top}
+                    width={slot}
+                    height={plotH}
+                    fill="transparent"
+                    onMouseMove={(e) => {
+                      const wrap = e.currentTarget.ownerSVGElement
+                        ?.parentElement as HTMLElement | null;
+                      const host = wrap?.getBoundingClientRect();
+                      if (!wrap || !host) return;
+                      setTip({
+                        // 横スクロール中でも指の位置に出す(ツールチップはスクロール内容の座標で置く)
+                        x: e.clientX - host.left + wrap.scrollLeft + 12,
+                        y: e.clientY - host.top - 10,
+                        lines: [d.date, `自分 ${d.human} / AI ${d.ai}`],
+                      });
+                    }}
+                    onMouseLeave={() => setTip(null)}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+          {tip && (
+            <div className="viz-tooltip" style={{ left: tip.x, top: tip.y }}>
+              {tip.lines.map((line) => (
+                <div key={line}>{line}</div>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
       <div className="viz-legend">
         <span>
           <i className="swatch s1" />
@@ -184,7 +230,10 @@ function HBarList({ rows }: { rows: { label: string; count: number }[] }) {
         <div key={row.label} className="hbar-row">
           <span className="hbar-label">{row.label}</span>
           <div className="hbar-track">
-            <div className="hbar-fill" style={{ width: `${(row.count / max) * 100}%` }} />
+            <div
+              className="hbar-fill"
+              style={{ width: `${(row.count / max) * 100}%` }}
+            />
           </div>
           <span className="hbar-value">{row.count}</span>
         </div>
@@ -231,25 +280,29 @@ export default function StatsDashboard() {
           </div>
         </div>
         <div className="kpi-tile">
-          <div className="kpi-label">オープンタスク</div>
+          <div className="kpi-label">未完了タスク</div>
           <div className="kpi-value">{kpis.openCount}</div>
         </div>
         <div className="kpi-tile">
-          <div className="kpi-label">インボックス滞留</div>
+          <div className="kpi-label">Inbox 滞留</div>
           <div className="kpi-value">{kpis.inboxCount}</div>
           <div className="kpi-delta">
-            {kpis.inboxAvgDays !== null ? `平均 ${kpis.inboxAvgDays.toFixed(1)} 日` : ""}
+            {kpis.inboxAvgDays !== null
+              ? `平均 ${kpis.inboxAvgDays.toFixed(1)} 日`
+              : ""}
           </div>
         </div>
         <div className="kpi-tile">
           <div className="kpi-label">AI処理比率(30日)</div>
           <div className="kpi-value">
-            {kpis.aiShare30d !== null ? `${Math.round(kpis.aiShare30d * 100)}%` : "—"}
+            {kpis.aiShare30d !== null
+              ? `${Math.round(kpis.aiShare30d * 100)}%`
+              : "—"}
           </div>
           <div className="kpi-delta">
             {kpis.reviewPassRate30d !== null
               ? `検収通過率 ${Math.round(kpis.reviewPassRate30d * 100)}%`
-              : "検収判断なし"}
+              : "30日の検収 0件"}
           </div>
         </div>
         <div className="kpi-tile">
@@ -280,14 +333,22 @@ export default function StatsDashboard() {
       <div className="chart-grid">
         <section className="chart-card">
           <h2>タグ別完了(30日)</h2>
-          <HBarList rows={stats.tags.map((t) => ({ label: `#${t.tag}`, count: t.count }))} />
+          <HBarList
+            rows={stats.tags.map((t) => ({
+              label: `#${t.tag}`,
+              count: t.count,
+            }))}
+          />
         </section>
         <section className="chart-card">
-          <h2>オープンタスクの内訳</h2>
+          <h2>未完了の内訳</h2>
           <HBarList
             rows={stats.statuses
               .filter((s) => s.count > 0)
-              .map((s) => ({ label: STATUS_LABELS[s.status] ?? s.status, count: s.count }))}
+              .map((s) => ({
+                label: STATUS_LABELS[s.status] ?? s.status,
+                count: s.count,
+              }))}
           />
         </section>
       </div>

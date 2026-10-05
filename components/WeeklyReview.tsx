@@ -6,9 +6,10 @@ import { useRouter } from "next/navigation";
 import CommentBody from "./CommentBody";
 import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
-import { dueFollows } from "./taskActions";
+import { dueFollows, OFFLINE_LOADING } from "./taskActions";
 import { DueChip, SchedChip } from "./RowParts";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -130,14 +131,15 @@ function CardQueue({
     if (!current) onFinish(moved);
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const act = async (action: CardAction) => {
+  const act = async (action: CardAction, dateOverride?: string) => {
     if (!current || busy) return;
     setNotice("");
-    if (action.needsDate && !date) {
+    const chosen = dateOverride ?? date;
+    if (action.needsDate && !chosen) {
       setNotice("新しい締切の日付を選んでください");
       return;
     }
-    const patch = action.patch(current, date);
+    const patch = action.patch(current, chosen);
     if (patch === null) {
       setIdx((v) => v + 1);
       return;
@@ -163,7 +165,7 @@ function CardQueue({
         });
         ok = res.ok;
       }
-      const note = action.comment?.(current, date);
+      const note = action.comment?.(current, chosen);
       if (ok && note) {
         const res = await fetch(`/api/tasks/${current.id}/comments`, {
           method: "POST",
@@ -240,11 +242,22 @@ function CardQueue({
               新しいやる日
               <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
             </label>
-            <button className="ghost-btn" onClick={() => setDate(weekEnd())}>
-              今週中(日)
+            {/* よく使う2つは押した時点で移して次のカードへ進める(日付を選んでからバーで確定、の2段にしない) */}
+            <button
+              className="btn"
+              title={`やる日を ${weekEnd()} にして次へ`}
+              disabled={busy}
+              onClick={() => act(actions.find((a) => a.needsDate)!, weekEnd())}
+            >
+              今週中へ
             </button>
-            <button className="ghost-btn" onClick={() => setDate(nextMonday())}>
-              来週(月)
+            <button
+              className="btn"
+              title={`やる日を ${nextMonday()} にして次へ`}
+              disabled={busy}
+              onClick={() => act(actions.find((a) => a.needsDate)!, nextMonday())}
+            >
+              来週へ
             </button>
           </div>
         )}
@@ -257,6 +270,8 @@ function CardQueue({
               onClick={() => act(a)}
             >
               <span className="keycap">{a.key}</span> {a.label}
+              {/* 日付を使う判断は、選んでいる日をボタンに出す(何日にするのかを押す前に見せる) */}
+              {a.needsDate && date && `(${date.slice(5).replace("-", "/")})`}
             </button>
           ))}
         </div>
@@ -304,8 +319,17 @@ export default function WeeklyReview() {
   } | null>(null);
   const [summary, setSummary] = useState<Record<string, number>>({});
 
+  // 電波が無いと fetch が失敗する。「読み込み中…」のまま止めず、取れなかったことを出す
+  const [offline, setOffline] = useState(false);
   const load = useCallback(async () => {
-    const res = await fetch("/api/tasks?status=inbox,backlog,todo,doing,waiting_ext");
+    let res: Response;
+    try {
+      res = await fetch("/api/tasks?status=inbox,backlog,todo,doing,waiting_ext");
+    } catch {
+      setOffline(true);
+      return;
+    }
+    setOffline(false);
     if (res.status === 401) {
       router.push("/login");
       return;
@@ -384,7 +408,7 @@ export default function WeeklyReview() {
       </ol>
       <p className="weekly-step-desc">{step.description}</p>
       {data === null ? (
-        <div className="empty">読み込み中…</div>
+        <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : step.id === "inbox" ? (
         <div className="weekly-card">
           {data.inbox > 0 ? (
@@ -429,7 +453,21 @@ export default function WeeklyReview() {
                   </>
                 )}
               </li>
-              <li>未回答の質問 {data.retro.openQuestions}件(🔔要対応の「質問」タブから回答)</li>
+              <li>
+                未回答の質問 {data.retro.openQuestions}件
+                {data.retro.openQuestions > 0 && (
+                  <>
+                    {" "}
+                    →{" "}
+                    <button
+                      className="link-btn"
+                      onClick={() => window.dispatchEvent(new CustomEvent(OPEN_QUESTION_EVENT, { detail: {} }))}
+                    >
+                      回答する
+                    </button>
+                  </>
+                )}
+              </li>
               <li>直近30日の差し戻し {data.retro.reviewRejected30d}件</li>
             </ul>
           ) : (

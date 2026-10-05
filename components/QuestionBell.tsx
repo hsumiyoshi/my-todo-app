@@ -140,9 +140,26 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
 
   const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
 
-  // 質問が切り替わったら選択状態をリセット
+  // 表示中の質問は id で追う。再取得で前の質問が消えて並びがずれても、同じ質問を出し続ける
+  const shownId = useRef<number | null>(null);
+  useEffect(() => {
+    if (shownId.current === null) return;
+    const i = questions.findIndex((q) => q.id === shownId.current);
+    if (i >= 0 && i !== idx) setIdx(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions]);
+
+  // 書きかけの自由回答がどの質問への物か。表示中の質問が変わったら(別の端末で回答された等)、
+  // 書きかけを次の質問へ送らないように消して知らせる
+  const [draftFor, setDraftFor] = useState<number | null>(null);
   useEffect(() => {
     setSelectedOpt(null);
+    shownId.current = current?.id ?? null;
+    if (freeText.trim() && draftFor !== null && draftFor !== current?.id) {
+      setFreeText("");
+      setNotice("表示中の質問が変わりました(前の質問は別の所で回答済み)。書きかけの回答は送っていません");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
 
   const pickOption = (q: Question, i: number) => {
@@ -269,7 +286,14 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
               >
                 <input
                   value={freeText}
-                  onChange={(e) => setFreeText(e.target.value)}
+                  onChange={(e) => {
+                    setFreeText(e.target.value);
+                    setDraftFor(current.id);
+                  }}
+                  onKeyDown={(e) => {
+                    // IME変換確定の Enter で送らない(Safari は確定時に isComposing=false・keyCode 229 を出すことがある)
+                    if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+                  }}
                   onFocus={() => setTyping(true)}
                   onBlur={() => setTimeout(() => setTyping(false), 200)}
                   placeholder={current.options.length ? "または自由に回答…" : "回答を入力…"}

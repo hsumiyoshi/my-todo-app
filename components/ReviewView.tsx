@@ -6,7 +6,7 @@ import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { showToast } from "./taskActions";
+import { showToast, OFFLINE_LOADING } from "./taskActions";
 import TaskModal from "./TaskModal";
 import { revealAboveBar } from "./useKeyboardInset";
 import { usePolling } from "./usePolling";
@@ -39,8 +39,17 @@ export default function ReviewView() {
   }, [tasks]);
   const lastActionAt = useRef(0);
 
+  // 電波が無いと fetch が失敗する。「読み込み中…」のまま止めず、取れなかったことを出す
+  const [offline, setOffline] = useState(false);
   const load = useCallback(async () => {
-    const res = await fetch("/api/review");
+    let res: Response;
+    try {
+      res = await fetch("/api/review");
+    } catch {
+      setOffline(true);
+      return;
+    }
+    setOffline(false);
     if (res.status === 401) {
       router.push("/login");
       return;
@@ -132,8 +141,10 @@ export default function ReviewView() {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "undo" }),
-              });
-              if (!r.ok) {
+              }).catch(() => null);
+              if (!r) {
+                showToast({ text: "オフラインのため取り消せませんでした。検収済みの一覧から戻せます", tone: "error" });
+              } else if (!r.ok) {
                 showToast({ text: (await r.json().catch(() => null))?.error ?? "取り消せませんでした", tone: "error" });
               }
               window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -142,6 +153,9 @@ export default function ReviewView() {
         });
       }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    } catch {
+      // 電波が無いと fetch が投げる。無反応にせず、押し直せることを伝える
+      showToast({ text: "オフラインのため承認できませんでした。つながってから押し直してください", tone: "error" });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -169,6 +183,9 @@ export default function ReviewView() {
         showToast({ id: "review", text: `#${task.seq} を差し戻しました。理由は次のAIセッションに渡ります` });
       }
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    } catch {
+      // 書いた理由は入力欄に残したまま(押し直せば送れる)
+      showToast({ text: "オフラインのため差し戻せませんでした。理由は残してあります。つながってから押し直してください", tone: "error" });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -211,7 +228,7 @@ export default function ReviewView() {
       </div>
       {notice && <div className="review-notice">{notice}</div>}
       {tasks === null ? (
-        <div className="empty">読み込み中…</div>
+        <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : tasks.length === 0 ? (
         <div className="empty">検収待ちはありません 🎉</div>
       ) : (

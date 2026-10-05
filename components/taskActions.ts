@@ -13,6 +13,8 @@ import { STATUS_LABELS, type ApiTask } from "./types";
 export const TOAST_EVENT = "todo:toast";
 /** 出ているトーストを消す(モーダルを開いた時など) */
 export const TOAST_CLEAR_EVENT = "todo:toast-clear";
+/** id を指定してトーストを1枚消す(detail: { id }) */
+export const TOAST_DISMISS_EVENT = "todo:toast-dismiss";
 /** どの画面からでもタスクをモーダルで開く(detail: { id })。PWAで別ページに飛んで戻れなくなるのを防ぐ */
 export const OPEN_TASK_EVENT = "todo:open-task";
 
@@ -26,6 +28,9 @@ export function quickDoneBlocked(): boolean {
   return Date.now() - lastQuickDoneAt < 450;
 }
 export const QUEUE_EVENT = "todo:queue";
+
+/** 一覧を取れなかった時の表示(「読み込み中…」のまま止まらないように) */
+export const OFFLINE_LOADING = "オフラインのため未取得です。接続すると更新します";
 
 /** 取り消し付きトーストを出しておく時間(ToastHost と共有) */
 export const UNDO_TOAST_MS = 6000;
@@ -49,6 +54,13 @@ interface QueuedPatch {
   id: string;
   patch: Record<string, unknown>;
   at: string;
+  /** create は新規追加(POST /api/tasks の本文を patch に持つ)。番号は送信後に付く */
+  kind?: "create";
+}
+
+/** 圏外で追加した物を送信待ちに積む(通勤中の発注を、電波が戻る前に消さない) */
+export function enqueueCreate(body: Record<string, unknown>) {
+  writeQueue([...readQueue(), { id: "new", patch: body, at: new Date().toISOString(), kind: "create" }]);
 }
 
 export function readQueue(): QueuedPatch[] {
@@ -78,19 +90,54 @@ export type PatchResult =
   | { ok: true; task: ApiTask }
   | { ok: false; queued: boolean; error?: string };
 
+/**
+ * 応答を待つ上限。iOS は圏内表示のまま通らない場面が多く、navigator.onLine では拾えない。
+ * 超えたら送信待ちに回す(同じ更新の再送は、状態が同じなら台帳で何も起きない)
+ */
+const SEND_TIMEOUT_MS = 8000;
+
 async function sendPatch(id: string, patch: Record<string, unknown>): Promise<Response> {
-  return fetch(`/api/tasks/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(patch),
-  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SEND_TIMEOUT_MS);
+  try {
+    return await fetch(`/api/tasks/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+      signal: ctrl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 送信中の更新。応答を待たずに一覧へ重ね、押した行をその場で動かす(電波が弱いと押しても何も起きず、二度押しになる)。
+ * 成功後もしばらく残し、一覧の再取得が終わる前に行が一瞬戻るのを防ぐ
+ */
+const inflight = new Map<string, { id: string; patch: Record<string, unknown> }>();
+let inflightSeq = 0;
+function addInflight(id: string, patch: Record<string, unknown>): string {
+  const key = `f${++inflightSeq}`;
+  inflight.set(key, { id, patch });
+  window.dispatchEvent(new CustomEvent(QUEUE_EVENT));
+  return key;
+}
+function dropInflight(key: string, delayMs = 0) {
+  const drop = () => {
+    if (inflight.delete(key)) window.dispatchEvent(new CustomEvent(QUEUE_EVENT));
+  };
+  if (delayMs) setTimeout(drop, delayMs);
+  else drop();
 }
 
 export async function patchTask(id: string, patch: Record<string, unknown>): Promise<PatchResult> {
   let res: Response;
+  const key = patch.revert ? null : addInflight(id, patch);
   try {
     res = await sendPatch(id, patch);
   } catch {
+    if (key) dropInflight(key);
     writeQueue([...readQueue(), { id, patch, at: new Date().toISOString() }]);
     // 完了は completeWithUndo が「送信待ち」付きのトーストを出すので、ここでは重ねない
     if (patch.status !== "done") {
@@ -101,8 +148,10 @@ export async function patchTask(id: string, patch: Record<string, unknown>): Pro
   if (res.ok) {
     const data = await res.json().catch(() => null);
     refresh();
+    if (key) dropInflight(key, 4000);
     return { ok: true, task: data?.task };
   }
+  if (key) dropInflight(key);
   const error = (await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`;
   showToast({ text: `更新できませんでした: ${error}`, tone: "error" });
   refresh();
@@ -123,7 +172,14 @@ export async function flushQueue(): Promise<void> {
       const item = queue[0];
       let res: Response;
       try {
-        res = await sendPatch(item.id, item.patch);
+        res =
+          item.kind === "create"
+            ? await fetch("/api/tasks", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(item.patch),
+              })
+            : await sendPatch(item.id, item.patch);
       } catch {
         break;
       }
@@ -134,26 +190,33 @@ export async function flushQueue(): Promise<void> {
         showToast({ text: `送信待ちの更新を1件破棄しました: ${error}`, tone: "error" });
       }
       queue.shift();
-      writeQueue(queue);
+      // 送った1件だけを今の送信待ちから除く。再送の間に圏外で積んだ操作を、開始時の写しで消さない
+      const sentKey = JSON.stringify(item);
+      const current = readQueue();
+      const idx = current.findIndex((q) => JSON.stringify(q) === sentKey);
+      if (idx >= 0) current.splice(idx, 1);
+      writeQueue(current);
       sent++;
     }
   } finally {
     flushing = false;
   }
   if (sent > 0) {
-    if (queue.length === 0) showToast({ text: `送信待ちの更新${sent}件を送りました` });
+    if (readQueue().length === 0) showToast({ text: `送信待ちの更新${sent}件を送りました` });
     refresh();
   }
+  // 再送の間に積まれた物があれば続けて送る
+  if (sent > 0 && readQueue().length > 0) void flushQueue();
 }
 
 /** 送信待ちの更新を表示用に重ねる(オフラインで完了した行が残り続けないように) */
 export function applyQueued(tasks: ApiTask[]): ApiTask[] {
-  const queue = readQueue();
+  const queue = [...readQueue(), ...inflight.values()];
   if (queue.length === 0) return tasks;
   return tasks.map((t) => {
     let next = t;
     for (const q of queue) {
-      if (q.id !== t.id || q.patch.revert) continue;
+      if (q.id !== t.id || q.patch.revert || ("kind" in q && q.kind === "create")) continue;
       next = { ...next, ...(q.patch as Partial<ApiTask>) };
     }
     return next;
@@ -199,42 +262,66 @@ function dequeue(id: string, patch: Record<string, unknown>): boolean {
 }
 
 // 直近6秒に完了したタスク。続けて完了したら1枚のトーストにまとめ、取り消しは全件に効かせる
-let recentDone: { task: ApiTask; queued: boolean }[] = [];
+let recentDone: { task: ApiTask; result: Promise<PatchResult>; queued?: boolean }[] = [];
 let recentTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** 完了にして「取り消す」付きのトーストを出す(モバイルの1タップ完了用) */
+/**
+ * 完了にして「取り消す」付きのトーストを出す(モバイルの1タップ完了用)。
+ * 応答を待たずにトーストを出す。行は送信中の更新として先に消える(電波が弱くても押した手応えを返す)
+ */
 export async function completeWithUndo(task: ApiTask) {
   lastQuickDoneAt = Date.now();
-  const result = await patchTask(task.id, { status: "done" });
-  if (!result.ok && !result.queued) return;
-  recentDone = [...recentDone.filter((r) => r.task.id !== task.id), { task, queued: !result.ok }];
+  const result = patchTask(task.id, { status: "done" });
+  const entry: { task: ApiTask; result: Promise<PatchResult>; queued?: boolean } = { task, result };
+  recentDone = [...recentDone.filter((r) => r.task.id !== task.id), entry];
   if (recentTimer) clearTimeout(recentTimer);
   recentTimer = setTimeout(() => {
     recentDone = [];
   }, 6000);
   const batch = recentDone;
-  // 番号だけでは何を完了したか分からないので、直近のタイトルを出す
-  const latest = batch[batch.length - 1].task;
-  const name = latest.title.length > 18 ? `${latest.title.slice(0, 18)}…` : latest.title;
-  showToast({
-    id: "complete",
-    text:
-      batch.length > 1
-        ? `「${name}」ほか${batch.length - 1}件を完了にしました`
-        : `「${name}」を完了にしました${batch[0].queued ? "(送信待ち)" : ""}`,
-    action: {
-      label: batch.length > 1 ? "すべて取り消す" : "取り消す",
-      run: () => {
-        recentDone = [];
-        for (const r of batch) {
-          // 送信待ちならキューから外すだけ。送信済みなら直前のステータスへ戻す(サーバー側で履歴から復元)
-          if (r.queued && dequeue(r.task.id, { status: "done" })) continue;
-          void patchTask(r.task.id, { revert: true });
-        }
-        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  const toast = () => {
+    // 番号だけでは何を完了したか分からないので、直近のタイトルを出す
+    const latest = batch[batch.length - 1].task;
+    const name = latest.title.length > 18 ? `${latest.title.slice(0, 18)}…` : latest.title;
+    const queued = batch.some((r) => r.queued);
+    showToast({
+      id: "complete",
+      text:
+        (batch.length > 1 ? `「${name}」ほか${batch.length - 1}件を完了にしました` : `「${name}」を完了にしました`) +
+        (queued ? "(送信待ち)" : ""),
+      action: {
+        label: batch.length > 1 ? "すべて取り消す" : "取り消す",
+        run: () => {
+          recentDone = [];
+          for (const r of batch) {
+            // 完了の送信が終わってから戻す(戻しが先に届くと、後から着いた完了で完了のままになる)。
+            // 送信待ちならキューから外すだけ。送信済みなら直前のステータスへ戻す(サーバー側で履歴から復元)
+            void r.result.then((res) => {
+              if (!res.ok && !res.queued) return;
+              if (!res.ok && dequeue(r.task.id, { status: "done" })) {
+                window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+                return;
+              }
+              void patchTask(r.task.id, { revert: true });
+            });
+          }
+          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        },
       },
-    },
-  });
+    });
+  };
+  // 応答を待たずに出す(電波が弱くても、押した手応えをすぐ返す)
+  toast();
+  const res = await result;
+  if (!res.ok && res.queued) {
+    // 送信待ちに回ったら、同じトーストを「送信待ち」付きに差し替える
+    entry.queued = true;
+    if (recentDone.includes(entry)) toast();
+  } else if (!res.ok) {
+    // 送れなかった(検証エラー等)時は、完了のトーストを消す(失敗のトーストが上に出る)
+    recentDone = recentDone.filter((r) => r !== entry);
+    window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id: "complete" } }));
+  }
 }
 
 /** 締切が新しいやる日より前なら、締切もやる日に合わせる(予定だけ動かして締切超過に残り続けないように) */
@@ -247,48 +334,37 @@ export const dueFollows = (t: ApiTask, date: string): { dueDate?: string } =>
  */
 export async function rescheduleTask(task: ApiTask, date: string, destination?: string) {
   const follows = dueFollows(task, date);
-  const result = await patchTask(task.id, { scheduledDate: date, ...follows });
+  const md = (d: string) => d.slice(5).replace("-", "/");
+  // 締切を動かした理由(📅)は、更新と同じ要求で台帳に残す。取り消した時は取り消しも記録する。
+  // 以前は取り消しの猶予が過ぎてから画面のタイマーで送っていたが、iOS が PWA を裏で止めると欠けた
+  const patch: Record<string, unknown> = {
+    scheduledDate: date,
+    ...follows,
+    ...(follows.dueDate ? { note: `📅 予定を動かしたため締切を ${md(follows.dueDate)} に変更` } : {}),
+  };
+  const result = await patchTask(task.id, patch);
   if (!result.ok && !result.queued) return;
-  // 締切を動かした記録(📅)は、取り消しの猶予(トーストが消えるまで)を過ぎてから残す。
-  // 先に残すと、取り消した後も「締切を変更」が履歴に残って実際の締切と食い違う
-  let cancelNote = () => {};
-  if (follows.dueDate && result.ok) {
-    const text = `📅 予定を動かしたため締切を ${follows.dueDate.slice(5).replace("-", "/")} に変更`;
-    const post = () => {
-      clearTimeout(timer);
-      window.removeEventListener("pagehide", post);
-      void fetch(`/api/tasks/${task.id}/comments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, kind: "note" }),
-        keepalive: true,
-      }).catch(() => {});
-    };
-    const timer = setTimeout(post, UNDO_TOAST_MS + 500);
-    // 猶予中に画面を閉じても記録は残す
-    window.addEventListener("pagehide", post);
-    cancelNote = () => {
-      clearTimeout(timer);
-      window.removeEventListener("pagehide", post);
-    };
-  }
   const name = task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title;
   showToast({
     id: "reschedule",
-    text: `「${name}」を${destination ? `「${destination}」へ` : `${date.slice(5).replace("-", "/")} に`}移しました${
+    text: `「${name}」を${destination ? `「${destination}」へ` : `${md(date)} に`}移しました${
       follows.dueDate ? "(締切も変更)" : ""
     }`,
     action: {
       label: "取り消す",
       run: () => {
-        cancelNote();
-        if (!result.ok && dequeue(task.id, { scheduledDate: date, ...follows })) {
+        if (!result.ok && dequeue(task.id, patch)) {
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
           return;
         }
         void patchTask(task.id, {
           scheduledDate: task.scheduledDate ?? null,
-          ...(follows.dueDate ? { dueDate: task.dueDate ?? null } : {}),
+          ...(follows.dueDate
+            ? {
+                dueDate: task.dueDate ?? null,
+                note: `📅 締切の変更を取り消した(${task.dueDate ? md(task.dueDate) : "締切なし"} に戻した)`,
+              }
+            : {}),
         });
       },
     },

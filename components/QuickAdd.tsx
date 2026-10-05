@@ -35,12 +35,13 @@ export interface AddedInfo {
 export async function submitQuickAdd(
   quick: string,
   status: string | null = null
-): Promise<{ ok: true; added: AddedInfo } | { ok: false; error: string }> {
+): Promise<{ ok: true; added: AddedInfo | null } | { ok: false; error: string }> {
+  const body = status ? { quick, status } : { quick };
   try {
     const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(status ? { quick, status } : { quick }),
+      body: JSON.stringify(body),
     });
     if (res.ok) {
       const data = await res.json();
@@ -60,13 +61,22 @@ export async function submitQuickAdd(
               : err ?? "追加に失敗しました",
     };
   } catch {
-    return { ok: false, error: "オフラインのため追加できませんでした(入力は保持しています)" };
+    // 圏外: 送信待ちに積み、つながったら追加する(taskActions は REFRESH_EVENT をここから読むので遅延 import)
+    const { enqueueCreate } = await import("./taskActions");
+    enqueueCreate(body);
+    return { ok: true, added: null };
   }
 }
 
 /** 追加できたことと置き場を知らせ、「開く」でその場で詳細へ飛べるトーストを出す */
-export function toastAdded(added: AddedInfo) {
+export function toastAdded(added: AddedInfo | null) {
   // taskActions は REFRESH_EVENT をここから読むので、循環を避けて遅延 import する
+  if (!added) {
+    void import("./taskActions").then(({ showToast }) =>
+      showToast({ id: "added", text: "圏外のため送信待ちにしました。つながったら追加します(番号は追加後に付きます)" })
+    );
+    return;
+  }
   void import("./taskActions").then(({ showToast, openTask }) =>
     showToast({
       id: "added",
@@ -143,7 +153,7 @@ export default function QuickAdd() {
           onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
             // IME変換確定のEnterで誤登録しない
-            if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+            if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
           }}
           placeholder="タスクを追加…"
           disabled={saving}
