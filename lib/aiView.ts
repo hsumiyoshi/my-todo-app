@@ -149,9 +149,22 @@ export function sessionView(me: Actor): SessionView {
     // 作業中の日課へ引き継いだ差し戻しは rejected 欄に出ない(1欄の規則)ので、作業中の項目に添える。
     // 最新の発言に頼らず、今回の着手より後の差し戻しで決める(AIが途中経過を書くと消えていた)
     const rejection = withRejection ? rejectionSince(t) : {};
+    // 区切りより後の回答・指示が1件だけの時も、最新の発言でなくても添える
+    // (「自分でやる」の後に一言書き足すと回答が消え、AIが作業を続けた)
+    const one = (kind: string | undefined) => {
+      const list = thread.filter((x) => x.kind === kind);
+      return list.length === 1 ? list[0] : undefined;
+    };
+    const soleAnswer = one("answer");
+    const soleComment = one(undefined);
+    if (soleAnswer) Object.assign(extra, { answer: soleAnswer.text, answeredAt: soleAnswer.at });
     const c = latest.get(t.id);
-    if (!c || c.actor !== "human" || (after && c.at < after)) return { ...rejection, ...extra };
-    if (c.kind === "answer") return { answer: c.text, answeredAt: c.at, ...rejection, ...extra };
+    if (!c || c.actor !== "human" || (after && c.at < after)) {
+      return { ...rejection, ...extra, ...(soleComment ? { humanComment: soleComment.text, humanCommentAt: soleComment.at } : {}) };
+    }
+    if (c.kind === "answer") {
+      return { ...(soleComment ? { humanComment: soleComment.text, humanCommentAt: soleComment.at } : {}), answer: c.text, answeredAt: c.at, ...rejection, ...extra };
+    }
     if (c.kind === "reject" || c.kind === "withdraw") {
       // 差し戻し・取り下げの直前に書いた指示が1件だけなら、それも添える
       const untyped = many(undefined);

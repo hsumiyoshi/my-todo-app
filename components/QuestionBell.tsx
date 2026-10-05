@@ -1,6 +1,7 @@
 "use client";
 
-import { fetchWithTimeout, modalLayer } from "./taskActions";
+import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
+import type { ApiTask } from "./types";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -135,13 +136,20 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       if (res.ok) {
         drafts.current.delete(q.id);
         setFreeText("");
-        const data = await res.json().catch(() => null);
-        const task = data?.task;
-        setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor, others: data?.withdrawnOthers });
+        // 本文も8秒で打ち切る(本文が止まると busy が戻らず、質問箱が固まった)。読めなければ台帳から読み直して ✓ を出す
+        const data = (await readJson(res)) as { task?: ApiTask; withdrawnOthers?: number } | null;
+        // 選んだ状態を次の質問へ持ち越さない
+        setSelectedOpt(null);
+        if (data) {
+          const task = data.task;
+          setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor, others: data.withdrawnOthers });
+        } else {
+          showArrived(q.taskSeq, q.taskId);
+        }
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
       } else {
         // 二重回答・競合を握りつぶさない
-        const err = (await res.json().catch(() => null))?.error ?? "回答に失敗しました";
+        const err = (await readJson(res))?.error ?? "回答に失敗しました";
         if (err.includes("回答済み") && timedOut.current.has(q.id)) {
           // 打ち切りの後の押し直し: 自分の回答が届いていた
           drafts.current.delete(q.id);
@@ -242,6 +250,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       // 上にモーダルなどの層が重なっている間は答えない(裏のベルに判断が送られた)
       if (embedded ? modalLayer.count() > 0 : !isTopLayer()) return;
+      // 「回答しました」の表示中は受けない(画面に出ていない次の質問に答えていた。回答は取り消せない)
+      if (answered) return;
       const n = Number(e.key);
       if (n >= 1 && n <= current.options.length) {
         e.preventDefault();
@@ -255,7 +265,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, current?.id, busy, selectedOpt]);
+  }, [open, current?.id, busy, selectedOpt, answered]);
 
 
   useEffect(() => {

@@ -703,6 +703,12 @@ const MUTANTS = [
   // 22回目に印を item() でまとめて付けるようにした。欄ごとの印(作業中・委任)は消したので、その壊し方は除いた
   ["lib/aiView.ts", "    detail: archiveRequestPending(task.id) ? { ...(detail ?? {}), archiveRequested: true } : detail,", "    detail,", "R22-B1 差し戻しの欄に、片付けを望んだらしい回答の印を付けない"],
   ["lib/tasks.ts", "  if (!latest?.answeredAt) return false;\n  // 回答の後に人間が", "  if (!latest?.answeredAt || latest.answeredBy !== \"human\") return false;\n  // 回答の後に人間が", "R22-B2 重ねた質問の残りをAIが取り下げると、片付けを望んだ回答の印を消す"],
+  // 23回目の直し(手放した作業の返事・1件だけの回答)
+  ["lib/tasks.ts", "  const lastRelease = lastReleaseAt(row.id, null, since);", "  const lastRelease = undefined as string | undefined;", "R23-G1a 手放した前の作業の返事を、引き継いだ側の読み始めの区切りにする"],
+  ["lib/tasks.ts", "      if (releasedAt && c.createdAt < releasedAt) continue;\n      break; // AIが返した。", "      break; // AIが返した。", "R23-G1b 手放した前の作業の返事を、前のセッションへの指示の返事に数える"],
+  ["lib/tasks.ts", "    if (c.actor.startsWith(\"ai:\") && releasedAt && c.createdAt < releasedAt) continue;\n    if (c.actor === actor) break;", "    if (c.actor === actor) break;", "R23-G1c 手放した前の作業の返事を、完了の読み落としの返事に数える"],
+  ["lib/tasks.ts", "        return d.from === \"doing\" && [\"todo\", \"backlog\", \"inbox\"].includes(d.to);", "        return false;", "R23-G1d 作業中から Todo へ戻した記録を、手放した区切りに数えない"],
+  ["lib/aiView.ts", "    if (soleAnswer) Object.assign(extra, { answer: soleAnswer.text, answeredAt: soleAnswer.at });\n", "", "R23-G2 最新の発言でない1件だけの回答を、作業中の欄に添えない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

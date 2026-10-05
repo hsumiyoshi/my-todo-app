@@ -2864,11 +2864,43 @@ export function priorSessionInstructions(id: string, me: string, start: string |
 }
 
 /**
+ * 作業が手放された最後の時刻(自動の戻し・占有だけ外した記録・作業中から Todo などへ戻した記録)。
+ * 手放された作業の返事は、引き継いだ側の区切りや返事に数えない
+ */
+function lastReleaseAt(id: string, after: string | null, before: string | null): string | undefined {
+  return getDb()
+    .select({ at: activityLog.createdAt, action: activityLog.action, detail: activityLog.detail })
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.taskId, id),
+        inArray(activityLog.action, ["release", "unclaim", "status_change"]),
+        after ? gt(activityLog.createdAt, after) : undefined,
+        before ? lt(activityLog.createdAt, before) : undefined
+      )
+    )
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all()
+    .find((l) => {
+      if (l.action !== "status_change") return true;
+      try {
+        const d = JSON.parse(l.detail ?? "{}");
+        return d.from === "doing" && ["todo", "backlog", "inbox"].includes(d.to);
+      } catch {
+        return false;
+      }
+    })?.at;
+}
+
+/**
  * 読み落としを探す起点。着手より前の、AIの最後の発言(どのセッション・同じ名前の再起動でも)。
  * AIの発言が無ければ、AI担当は起票の時刻から(着手前に書いた指示も届ける)、人間担当は着手から(古い自分用メモを拾わない)
  */
 function unreadStart(row: TaskRow, since: string): string {
-  const lastAiComment = getDb()
+  // 手を引いた・自動で戻された前の作業の返事は、引き継いだ側の区切りにしない
+  // (受け取りだけ返して手放した指示が、引き継いだ側に届かず自動承認で閉じた)
+  const lastRelease = lastReleaseAt(row.id, null, since);
+  const aiComments = getDb()
     .select({ at: activityLog.createdAt, detail: activityLog.detail })
     .from(activityLog)
     .where(
@@ -2881,16 +2913,22 @@ function unreadStart(row: TaskRow, since: string): string {
     )
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all()
-    .find((c) => {
+    .filter((c) => {
       try {
         const kind = JSON.parse(c.detail ?? "{}").kind;
         return kind !== "withdraw" && kind !== "note";
       } catch {
         return false;
       }
-    })?.at;
-  if (lastAiComment) return lastAiComment;
-  if (row.assigneeType !== "ai") return since;
+    })
+    .map((c) => c.at);
+  const afterRelease = aiComments.find((at) => !lastRelease || at > lastRelease);
+  if (afterRelease) return afterRelease;
+  // 手放された作業の返事を飛ばし、その作業の着手より前の返事を区切りにする。無ければ手放された作業の着手から
+  const releasedStart = lastRelease ? startedAt(row.id, lastRelease) : null;
+  const beforeReleased = releasedStart ? aiComments.find((at) => at < releasedStart) : undefined;
+  if (beforeReleased) return beforeReleased;
+  if (row.assigneeType !== "ai") return releasedStart && releasedStart < since ? releasedStart : since;
   // 起票の時刻は履歴の記録から取る(比べる相手と同じ表の時刻にそろえる)
   const created = getDb()
     .select({ at: activityLog.createdAt })
@@ -2910,6 +2948,8 @@ export function unrepliedInstructions(id: string, since: string | null, until?: 
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(50)
     .all();
+  // 手を引いた・自動で戻された作業の返事は、返事に数えない(受け取りだけ返して手放した指示が、引き継いだ側から消えた)
+  const releasedAt = lastReleaseAt(id, since, until ?? null);
   const out: string[] = [];
   for (const c of rows) {
     let d: { text?: string; kind?: string } = {};
@@ -2922,7 +2962,10 @@ export function unrepliedInstructions(id: string, since: string | null, until?: 
     // 作業中の指示への返事ではない(返したと見なし、作業中の指示が差し戻しの欄から消えた)
     if (until && c.createdAt > until) continue;
     if (c.actor === SYSTEM_ACTOR || d.kind === "note" || d.kind === "report" || d.kind === "withdraw") continue;
-    if (c.actor.startsWith("ai:")) break; // AIが返した。それより前は読んだ物とする
+    if (c.actor.startsWith("ai:")) {
+      if (releasedAt && c.createdAt < releasedAt) continue;
+      break; // AIが返した。それより前は読んだ物とする
+    }
     if (c.actor === "human" && !d.kind) out.unshift(String(d.text ?? ""));
   }
   return out;
@@ -3022,6 +3065,8 @@ export function completeTask(
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(50)
     .all();
+  // 手放された前の作業の返事は返事に数えない(受け取りだけ返して手放した指示が、自動承認で閉じた)
+  const releasedAt = lastReleaseAt(id, unreadSince, since);
   const pending: string[] = [];
   for (const c of recent) {
     let detail: { text?: string; kind?: string } = {};
@@ -3032,6 +3077,7 @@ export function completeTask(
     }
     // 定型記録と、自分の質問の取り下げの記録は返事に数えない(取り下げの後の完了で、質問前の指示が隠れていた)
     if (detail.kind === "note" || detail.kind === "withdraw" || c.actor === SYSTEM_ACTOR) continue;
+    if (c.actor.startsWith("ai:") && releasedAt && c.createdAt < releasedAt) continue;
     if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする
     // 前のセッションが着手より前に返していれば、それより前は読んだ物とする
     if (c.actor.startsWith("ai:") && c.createdAt < since) break;
