@@ -80,11 +80,37 @@ await ctx.setOffline(true);
 await m.locator(".mqa-modal button[type=submit]").click();
 await m.waitForTimeout(500);
 check("offline add: 送信待ちのトースト", ((await m.locator(".app-toast").first().textContent()) ?? "").includes("送信待ち"));
+// 送信待ちの追加は一覧の上に薄く出す(出ないと同じ思いつきをもう一度追加しやすい)
+check("offline add: 送信待ちの追加を一覧に出す", ((await m.locator(".queued-adds").textContent().catch(() => "")) ?? "").includes("圏外で思いついた発注"));
 await ctx.setOffline(false);
 await m.evaluate(() => window.dispatchEvent(new Event("online")));
 await m.waitForTimeout(2500);
 const added = (await api("/api/tasks?view=all")).tasks.find((t) => t.title === "圏外で思いついた発注");
 check("offline add: つながったら追加される", !!added && added.assigneeType === "ai", JSON.stringify(added?.title));
+
+// --- 他者待ちへの追加は、誰(何)を待つかを書くまで送れない
+await m.locator(".add-fab").tap();
+await m.waitForSelector(".mqa-modal");
+await m.locator(".mqa-input").fill("見積りの返事");
+await m.locator(".mqa-dest-chip", { hasText: "他者待ち" }).tap();
+const submitBtn = m.locator(".mqa-modal button[type=submit]");
+check("waiting_ext add: 待ち相手が空なら送れない", await submitBtn.isDisabled());
+await m.locator(".mqa-who input").fill("A社の田中さん");
+await submitBtn.click();
+await m.waitForTimeout(1200);
+const ext = (await api("/api/tasks?view=all")).tasks.find((t) => t.title === "見積りの返事");
+check("waiting_ext add: 待ち相手つきで他者待ちに入る", ext?.status === "waiting_ext" && ext?.waitingFor === "A社の田中さん", JSON.stringify([ext?.status, ext?.waitingFor]));
+
+// --- 前の版で積んだ番号の無い送信待ちも、送った後に消える(読むたびに番号が変わり、送り続けていた)
+const old1 = (await api("/api/tasks?view=all")).tasks.find((t) => t.status === "todo");
+if (old1) {
+  await m.evaluate((id) => {
+    localStorage.setItem("todo:queue", JSON.stringify([{ id, patch: { priority: 1 }, at: new Date().toISOString() }]));
+    window.dispatchEvent(new Event("online"));
+  }, old1.id);
+  await m.waitForTimeout(2000);
+  check("legacy queue: 番号の無い項目も送って消える", (await m.evaluate(() => localStorage.getItem("todo:queue"))) === null);
+}
 
 // --- オフラインの検収・画面: 無反応や「読み込み中…」のままにしない
 await ctx.setOffline(true);

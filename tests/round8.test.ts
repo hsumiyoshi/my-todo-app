@@ -63,8 +63,13 @@ test("A1: AIは取り消しで報告なしの完了に戻せない", () => {
   updateTask(t.id, { status: "todo" }, "human");
   assert.throws(() => revertStatus(t.id, AI1));
   assert.equal(getTask(t.id)!.status, "todo");
-  // 人間の取り消しは従来どおり
-  assert.equal(revertStatus(t.id, "human")!.status, "done");
+  // 9回目以降: 取り消しは完了・Archive からだけ(人間でも Todo からは戻さない)
+  assert.throws(() => revertStatus(t.id, "human"));
+  // AIの完了は、人間の取り消しで戻せる
+  const a = createTask({ title: "A1 AIの完了", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(a.id, { status: "doing" }, AI1);
+  updateTask(a.id, { status: "done" }, AI1);
+  assert.equal(revertStatus(a.id, "human")!.status, "doing");
 });
 
 for (const [label, move] of [

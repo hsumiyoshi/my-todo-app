@@ -214,9 +214,10 @@ test("A6/D2: 名指しの日課を共有プールへ戻しても、次回分は�
   assert.equal(next.assigneeId, "claude-code:alpha");
 });
 
-test("A7: 他者待ちに質問 → 完了の取り消しで戻しても、待ち相手を戻す", () => {
+test("A7: 他者待ちを完了 → 取り消しで戻しても、待ち相手を戻す", () => {
+  // 9回目以降: 取り消しは完了・Archive からだけ。完了では待ち相手を消さないので、取り消すと相手ごと戻る
   const t = createTask({ title: "A7 取り消し", status: "waiting_ext", waitingFor: "田中さんの見積もり", assigneeType: "ai" }, "human");
-  askQuestion(t.id, "催促?", undefined, AI1);
+  updateTask(t.id, { status: "done" }, "human");
   const r = revertStatus(t.id, "human")!;
   assert.equal(r.status, "waiting_ext");
   assert.equal(r.waitingFor, "田中さんの見積もり");
