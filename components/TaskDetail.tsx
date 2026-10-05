@@ -175,8 +175,17 @@ export default function TaskDetail({
   const [pendingMove, setPendingMove] = useState<string | null>(null);
   useEffect(() => {
     const update = () => {
+      // 取り消しの印が付いた物・自分の保存(保存状態の表示に任せる)・送っている最中の物は出さない
+      // (取り消した完了や、送信中の自分の保存まで「送信待ちの変更があります」と出ていた)
       const moves = readQueue()
-        .filter((q) => q.id === id && typeof q.patch.status === "string")
+        .filter(
+          (q) =>
+            q.id === id &&
+            typeof q.patch.status === "string" &&
+            !q.undo &&
+            !q.label?.endsWith("の編集") &&
+            !(q.sending && !q.maybeSent)
+        )
         .map((q) => STATUS_LABELS[q.patch.status as string] ?? String(q.patch.status));
       setPendingMove(moves.length ? moves[moves.length - 1] : null);
     };
@@ -354,7 +363,12 @@ export default function TaskDetail({
     setSaveError("");
     // 一覧の操作と同じ送信待ちの列に積んで、積んだ順に1本で送る。
     // 直接送ると、打ち切った古い版の再送が後の保存や一覧の操作を上書きした
-    const res = await patchTask(id, JSON.parse(payload), { quiet: true, label: `#${taskRef.current?.seq ?? ""} の編集` });
+    // 圏外で少しずつ直した時は、まだ送っていない前の編集に重ねる(送信待ちが1件ずつ増えていた)
+    const res = await patchTask(id, JSON.parse(payload), {
+      quiet: true,
+      coalesce: true,
+      label: `#${taskRef.current?.seq ?? ""} の編集`,
+    });
     const latest = mySeq === saveSeqRef.current;
     if (res.ok) {
       if (!latest) return true;
@@ -543,10 +557,11 @@ export default function TaskDetail({
     setPosting(true);
     setPostError("");
     // 送る前に見えていた最新の記録の時刻(打ち切った時に、これより後に届いたかを確かめる)
-    const sentAfter = commentTimedOut.current ? commentTimedOut.current.after : activity?.[0]?.createdAt ?? "";
+    const sentAfter = commentTimedOut.current ? commentTimedOut.current.after : activity?.[0]?.createdAt ?? null;
     try {
       // 前の送信が打ち切られていたら、届いていないかを先に確かめる(押し直しで同じコメントが2件付いた)
       // 照合は打ち切った時の本文で行う(1文字直して押し直すと、2件付いていた)
+      // 送る前の履歴を取れていなかった時は照合できない(古い同じ本文を「届いた」と取り違えた)
       const pendingCheck = commentTimedOut.current;
       if (pendingCheck) {
         const recent = await fetchWithTimeout(`/api/tasks/${id}`)
@@ -601,8 +616,12 @@ export default function TaskDetail({
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
-        commentTimedOut.current = { text, after: sentAfter };
-        setPostError("応答がありません。届いているかもしれません。もう一度押すと、届いたかを確かめてから送ります");
+        if (sentAfter !== null) {
+          commentTimedOut.current = { text, after: sentAfter };
+          setPostError("応答がありません。届いているかもしれません。もう一度押すと、届いたかを確かめてから送ります");
+        } else {
+          setPostError("応答がありません。届いたかを確かめられないため、履歴を読み込んでから送り直してください");
+        }
       } else {
         setPostError("オフラインのため送信できませんでした(本文は保持しています)");
       }
@@ -1037,7 +1056,8 @@ export default function TaskDetail({
 /** 送信待ちの編集を重ねた値(開き直した詳細で、編集が消えたように見せない) */
 function withQueued(t: ApiTask, id: string): ApiTask {
   const queued = readQueue()
-    .filter((q) => q.id === id && !q.kind && !q.patch.revert)
+    // 取り消しの印が付いた物は重ねない(取り消した完了が、詳細では完了に見えていた)
+    .filter((q) => q.id === id && !q.kind && !q.patch.revert && !q.undo)
     .reduce<Record<string, unknown>>((acc, q) => ({ ...acc, ...q.patch }), {});
   return { ...t, ...(queued as Partial<ApiTask>) };
 }

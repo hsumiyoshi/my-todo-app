@@ -27,7 +27,11 @@ export default function OfflineBanner() {
       // 先頭を送っている最中(打ち切り前)なら、列は動いている。後ろの物も「送信待ち」と数えない
       const head = queue[0];
       const moving =
-        navigator.onLine && !!head?.sending && !!head.sendingAt && Date.now() - Date.parse(head.sendingAt) < SENDING_MS;
+        navigator.onLine &&
+        !!head?.sending &&
+        !head.maybeSent &&
+        !!head.sendingAt &&
+        Date.now() - Date.parse(head.sendingAt) < SENDING_MS;
       setPending(
         queue.filter((q) => {
           if (!navigator.onLine) return true;
@@ -35,6 +39,8 @@ export default function OfflineBanner() {
           const age = Date.now() - Date.parse(q.at);
           // 遅い回線で送っている最中に帯が出て、「今すぐ送る」を押しても何も起きなかった
           // このタブが送っている最中は、後ろの項目も打ち切りの長さまで数えない
+          // 打ち切りの後の再送は、一度「送信待ち」と数えた物なので数え続ける(再送のたびに帯が点滅していた)
+          if (q.maybeSent) return true;
           return age > (q.sending || isFlushing() ? SENDING_MS : STUCK_MS);
         }).length
       );
