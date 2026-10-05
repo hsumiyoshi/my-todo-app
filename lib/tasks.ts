@@ -942,8 +942,8 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     patch.status !== existing.status
   ) {
     throw new ValidationError(
-      existing.completedBy === "human"
-        ? "人間が完了したタスクです。やり直しが要る時は add_comment で人間に頼んでください"
+      !existing.completedBy?.startsWith("ai:")
+        ? "人間が完了・片付けたタスクです。やり直しが要る時は add_comment で人間に頼んでください"
         : "他のセッションの完了は検収待ちです。やり直しが要る時は add_comment で人間に頼んでください"
     );
   }
@@ -991,7 +991,9 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     throw new ValidationError("人間が決めた担当は変えられません。担当を変えたい時は ask_human で提案してください");
   }
   // AIが他者待ちへ置く時は、誰(何)を待つかを必ず書く(相手の無い待ちは人間に何も伝わらない)
-  if (patch.status === "waiting_ext" && existing.status !== "waiting_ext" && !(patch.waitingFor ?? existing.waitingFor)?.trim()) {
+  // 判断待ちの「質問: …」は相手ではない(数えると、直後に消えて相手の無い他者待ちになった)
+  const currentWho = existing.status === "waiting" ? null : existing.waitingFor;
+  if (patch.status === "waiting_ext" && existing.status !== "waiting_ext" && !(patch.waitingFor ?? currentWho)?.trim()) {
     throw new ValidationError("他者待ちには waitingFor(誰・何を待つか)が要ります。人間を待つ時は ask_human を使ってください");
   }
 }
@@ -1225,10 +1227,18 @@ export function updateTask(
   for (const k of plan.logged) diff[k] = plan.changes[k];
   const { statusChanged, autoClaimed } = plan;
 
+  // 値の変わらない欄は書かない。何も変わらなければ更新者・更新日時も動かさない
+  // (同じ値の再送で「AIが触った」扱いになり、回答が受け取り済みに見えた)
+  for (const k of Object.keys(changes)) {
+    if ((existing as Record<string, unknown>)[k] === changes[k]) delete changes[k];
+  }
   if (Object.keys(changes).length === 0) return toApi(existing);
-
-  changes["updatedBy"] = actor;
-  changes["updatedAt"] = nowIso();
+  // 占有の延長だけなら、更新者・更新日時は動かさない
+  const claimOnly = Object.keys(changes).every((k) => k === "claimedAt");
+  if (!claimOnly) {
+    changes["updatedBy"] = actor;
+    changes["updatedAt"] = nowIso();
+  }
   db.update(tasks).set(changes).where(eq(tasks.id, id)).run();
 
   if (statusChanged) {
@@ -1421,6 +1431,15 @@ export function deleteTask(id: string, actor: Actor): boolean {
       );
     }
   }
+  // 他のセッションが質問中のタスクは消さない(質問が宙に浮き、そのセッションは回答を待ち続けた)
+  if (actor.startsWith("ai:") && openQuestionAskers(id).some((a) => a !== actor)) {
+    throw new ValidationError("他のセッションの質問に回答が付くまで、このタスクは削除できません");
+  }
+  // 残った未回答の質問は取り下げとして閉じる(🔔や回答の入口に孤児を残さない)
+  db.update(questions)
+    .set({ answer: "(取り下げ: タスク削除)", answeredBy: actor, answeredAt: nowIso() })
+    .where(and(eq(questions.taskId, id), isNull(questions.answeredAt)))
+    .run();
   db.delete(tasks).where(eq(tasks.id, id)).run();
   logActivity(id, actor, "delete", { title: existing.title });
   // 子タスクは親を外して残す(消えた親を指したままだと、その下に子を作れない)
@@ -1450,8 +1469,11 @@ export function assertText(value: unknown, field: string, max: number, required 
   return value;
 }
 
+/** 完了報告・回答の記録の上限(本文の上限 20,000 に、接頭辞と質問の引用の分を足す) */
+export const RECORD_MAX = 21_000;
+
 export function addComment(id: string, text: string, actor: Actor, kind?: CommentKind): boolean {
-  assertText(text, "comment text", 20_000);
+  assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return false;
@@ -2218,11 +2240,17 @@ function startedAt(id: string): string | null {
   for (const log of getDb()
     .select()
     .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), inArray(activityLog.action, ["claim", "status_change"])))
+    .where(and(eq(activityLog.taskId, id), inArray(activityLog.action, ["claim", "status_change", "release"])))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(50)
     .all()) {
+    // 自動の戻し(release)と、占有が切れるほど間の空いた claim は、前の作業との区切り
+    if (log.action === "release") {
+      if (start) break;
+      continue;
+    }
     if (log.action === "claim") {
+      if (start && Date.parse(start) - Date.parse(log.createdAt) > CLAIM_TTL_MS) break;
       start = log.createdAt;
       continue;
     }
@@ -2246,9 +2274,10 @@ export function completeTask(
   extra: { actualMin?: number; fields?: Partial<TaskInput> } = {}
 ): { task: Task; autoApproved: boolean; unreadHumanComment?: string } | null {
   const text = assertText(report, "report", 20_000);
-  // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った
+  // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った。
+  // 記録の上限は接頭辞の分だけ大きい(上限ちょうどの報告を断らない)
   const body = `✅ 完了報告\n${text.trim()}`;
-  assertText(body, "report", 20_000);
+  assertText(body, "report", RECORD_MAX);
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;

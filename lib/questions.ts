@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { questions, tasks, type QuestionRow } from "./schema";
-import { addComment, assertText, updateTask, ValidationError, type Task, toApi } from "./tasks";
+import { addComment, assertText, RECORD_MAX, updateTask, ValidationError, type Task, toApi } from "./tasks";
 import { sendPushToAll } from "./push";
 import type { Actor } from "./auth";
 
@@ -175,7 +175,7 @@ export function answerQuestion(
   // 質問を回答済みにした後で本文が長さで落ちると、質問ゼロの判断待ちが残った
   const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
   const body = `💬 回答: ${answer.trim()}\n(質問: ${quoted})`;
-  assertText(body, "answer", 20_000);
+  assertText(body, "answer", RECORD_MAX);
 
   return db.transaction(() => answerInTransaction(row, answer, body, actor));
 }
