@@ -84,6 +84,22 @@ await m.waitForTimeout(4000);
 check("undo while sending: 移動を取り消すと元の置き場へ戻る", (await statusOf(v.id)) === "todo", await statusOf(v.id));
 await m.unroute(`**/api/tasks/${v.id}`);
 
+// --- 同じタスクの送信待ちが残っている時の操作は、列の後ろに積む(直接送ると、後の再送が古い値で上書きした)
+await m.goto(`${B}/todo`);
+await m.waitForTimeout(1200);
+const wSeq = await seqOf(0);
+const w = await taskBySeq(wSeq);
+await m.evaluate((id) => {
+  // 届かなかった「Todo へ」の送信待ち(行は Todo のまま見える)。直接完了を送ると、後の再送が Todo へ戻していた
+  localStorage.setItem("todo:queue", JSON.stringify([{ qid: "qw", id, patch: { status: "todo" }, at: new Date().toISOString() }]));
+}, w.id);
+await m.reload();
+await m.waitForTimeout(1200);
+// その行を完了にする
+await m.locator(".row", { hasText: `#${wSeq}` }).locator(".status-btn").first().tap();
+await m.waitForTimeout(3500);
+check("queued then complete: 最後の操作(完了)が残る", (await statusOf(w.id)) === "done", await statusOf(w.id));
+
 // --- 記法だけの追加は、圏外でもその場でタイトルが空だと知らせる(以前は送信待ちに積まれ、つながった後に捨てられた)
 await m.goto(`${B}/`);
 await m.waitForTimeout(1000);

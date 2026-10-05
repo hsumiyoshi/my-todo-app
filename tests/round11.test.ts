@@ -174,3 +174,11 @@ test("人間担当の作業中への質問は、回答後も作業中へ戻す",
   answerQuestion(aq.id, "はい", "human");
   assert.equal(getTask(a.id)?.status, "todo");
 });
+
+test("値の変わらない更新は、更新の記録を残さない", () => {
+  const t = createTask({ title: "同じ値", scheduledDate: day(1) }, "human");
+  updateTask(t.id, { scheduledDate: day(1) }, "human");
+  assert.equal(logsOf(t.id, "update").length, 0);
+  updateTask(t.id, { scheduledDate: day(2) }, "human");
+  assert.equal(logsOf(t.id, "update").length, 1);
+});

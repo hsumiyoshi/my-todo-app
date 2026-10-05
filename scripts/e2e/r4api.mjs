@@ -33,7 +33,7 @@ const q = (await req("POST", "/api/tasks", { title: "R4 質問付き", status: "
 await call("ask_human", { task_id: q.id, question: "AとBどちら?", options: ["A", "B"] });
 let c = await call("complete_task", { id: q.id, report: "やった" });
 // 判断待ちのAIは完了できない(9回目から「着手・完了は Todo・作業中から」の判定で止まる)
-check("done blocked with open question (MCP)", c.err && /未回答の質問|判断待ちのタスクには着手・完了できません/.test(c.text), c.text.slice(0, 80));
+check("done blocked with open question (MCP)", c.err && /未回答/.test(c.text), c.text.slice(0, 80));
 let r = await req("PATCH", `/api/tasks/${q.id}`, { status: "done", report: "やった" }, AI);
 check("done blocked with open question (REST)", r.status === 400, JSON.stringify(r.json));
 check("no fake report comment written", !(await req("GET", `/api/tasks/${q.id}`)).json.activity.some((a) => a.action === "comment" && String(a.detail).includes("完了報告")));
