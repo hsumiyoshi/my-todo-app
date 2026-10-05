@@ -221,7 +221,7 @@ test("A11: 入力の型と範囲を確かめる(REST・MCP・画面で同じ)", 
   const t = createTask({ title: "自己参照" }, "human");
   assert.throws(() => updateTask(t.id, { parentId: t.id }, "human"));
   const child = createTask({ title: "子", parentId: t.id }, "human");
-  assert.throws(() => updateTask(t.id, { parentId: child.id }, "human"), undefined, "循環");
+  assert.throws(() => updateTask(t.id, { parentId: child.id }, "human"), ValidationError, "循環");
   assert.throws(() => updateTask(t.id, { status: "bogus" }, "human"));
   // 解除(null・空文字)は通る
   assert.doesNotThrow(() => updateTask(t.id, { dueDate: null as never, priority: null as never }, "human"));
