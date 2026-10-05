@@ -1188,6 +1188,10 @@ export function updateTask(
   }
   const nonStatusDiff = { ...diff };
   delete nonStatusDiff["status"];
+  // 値の変わらない欄は記録しない(届いていない変更の取り消しで、中身の無い更新の記録が残っていた)
+  for (const [k, v] of Object.entries(nonStatusDiff)) {
+    if ((existing as Record<string, unknown>)[k] === v) delete nonStatusDiff[k];
+  }
   // タイムブロックのドラッグ移動・並び替えだけの更新は履歴に残さない
   // (🔔がドラッグ1回ごとのノイズで埋まるのを防ぐ)
   const noiseOnly = Object.keys(nonStatusDiff).every((k) =>
@@ -1330,6 +1334,8 @@ export function revertStatus(id: string, actor: Actor, from?: string): Task | nu
     previous && (TASK_STATUSES as readonly string[]).includes(previous) ? previous : "todo";
   // 判断待ちは「未回答の質問がある」状態。質問が閉じていれば Todo に戻す(質問ゼロの判断待ちを作らない)
   if (target === "waiting" && countOpenQuestions(id) === 0) target = "todo";
+  // AIは完了から作業中へは戻せない(着手は Todo・作業中から)。自分の完了を取り消す時は Todo へ戻す
+  if (target === "doing" && actor.startsWith("ai:")) target = "todo";
   // AIの完了は complete_task(報告つき)だけ。取り消しの取り消しで報告なしの完了を作らせない
   if (target === "done" && actor.startsWith("ai:")) {
     throw new ValidationError("AIは取り消しで完了に戻せません。complete_task で報告をつけて完了してください");
@@ -1618,6 +1624,10 @@ export function claimTask(
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return { ok: false };
+  // 占有はAIセッション同士の二重着手を防ぐ物。人間が占有すると、どのAIも触れなくなる
+  if (!actor.startsWith("ai:")) {
+    throw new ValidationError("claim はAIセッション専用です");
+  }
   if (["done", "archived"].includes(existing.status)) {
     throw new ValidationError("完了/アーカイブ済みのタスクはclaimできません");
   }
@@ -2139,8 +2149,12 @@ export { OPEN_STATUSES, TASK_STATUSES };
  * 報告は必須。先に状態を移し(占有の判定を含む)、通った時だけ報告を残す(拒否されたセッションの偽の報告を残さない)。
  * 着手した後に人間が書いた指示へAIが返していなければ、unreadHumanComment として返す(完了は止めない。止めるかは D8)
  */
-/** 直近に着手した時刻(claim か作業中への移動の記録) */
+/**
+ * 今回の作業の着手時刻。claim か作業中への移動の記録のうち、最後に作業から離れた
+ * (Todo・判断待ち・完了などへ移った)後の最も早い物。claim の後に作業中へ移した時は claim の時刻
+ */
 function startedAt(id: string): string | null {
+  let start: string | null = null;
   for (const log of getDb()
     .select()
     .from(activityLog)
@@ -2148,14 +2162,19 @@ function startedAt(id: string): string | null {
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(50)
     .all()) {
-    if (log.action === "claim") return log.createdAt;
+    if (log.action === "claim") {
+      start = log.createdAt;
+      continue;
+    }
     try {
-      if (JSON.parse(log.detail ?? "{}").to === "doing") return log.createdAt;
+      const to = JSON.parse(log.detail ?? "{}").to;
+      if (to === "doing") start = log.createdAt;
+      else if (start) break;
     } catch {
       // 壊れた記録は飛ばす
     }
   }
-  return null;
+  return start;
 }
 
 export function completeTask(
@@ -2165,6 +2184,9 @@ export function completeTask(
   extra: { actualMin?: number; fields?: Partial<TaskInput> } = {}
 ): { task: Task; autoApproved: boolean; unreadHumanComment?: string } | null {
   const text = assertText(report, "report", 20_000);
+  // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った
+  const body = `✅ 完了報告\n${text.trim()}`;
+  assertText(body, "report", 20_000);
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
@@ -2173,13 +2195,17 @@ export function completeTask(
   }
   // 着手の時刻は記録(claim・作業中への移動)から取る。claimedAt は自分の更新のたびに延びるので基準にならない
   const since = startedAt(id) ?? existing.claimedAt ?? existing.updatedAt;
-  const task = updateTask(
-    id,
-    { ...(extra.fields ?? {}), status: "done", ...(extra.actualMin !== undefined ? { actualMin: extra.actualMin } : {}) },
-    actor
-  );
+  // 完了と報告は1つのトランザクションで書く(どちらかが失敗したら両方とも書かない)
+  const task = db.transaction(() => {
+    const done = updateTask(
+      id,
+      { ...(extra.fields ?? {}), status: "done", ...(extra.actualMin !== undefined ? { actualMin: extra.actualMin } : {}) },
+      actor
+    );
+    if (done) addComment(id, body, actor, "report");
+    return done;
+  });
   if (!task) return null;
-  addComment(id, `✅ 完了報告\n${text.trim()}`, actor, "report");
   let unread: string | undefined;
   // 報告の直前の会話が人間の指示(種類なし)で、着手より後に書かれていたら、読まずに完了した可能性がある
   const before = db

@@ -69,7 +69,8 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
         return true;
       }
     }
-    const every = word.match(/^every:(day|weekday|week|month|[1-9]\d{0,2}[dwm])$/);
+    // 台帳の RECUR_PATTERN と同じ範囲(2桁まで)。3桁は解釈しても起票で 400 になっていた
+    const every = word.match(/^every:(day|weekday|week|month|[1-9]\d?[dwm])$/);
     if (every) {
       recur = every[1];
       return true;

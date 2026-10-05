@@ -40,6 +40,10 @@ export function askQuestion(
 ): ApiQuestion {
   assertText(text, "question text", 5_000);
   assertText(taskId, "taskId", 100);
+  // 判断待ちはAIが人間に聞くための状態。人間が質問を作ると、どのAIも触れない判断待ちになった
+  if (!actor.startsWith("ai:")) {
+    throw new ValidationError("質問(判断待ち)はAIセッションから出してください。人間のメモはコメントに書いてください");
+  }
   if (options !== undefined && (!Array.isArray(options) || options.length > 10 || options.some((o) => typeof o !== "string" || o.length > 200))) {
     throw new ValidationError("options は200文字までの文字列を10個までにしてください");
   }
@@ -167,14 +171,31 @@ export function answerQuestion(
   const row = db.select().from(questions).where(eq(questions.id, questionId)).get();
   if (!row) throw new ValidationError(`question not found: ${questionId}`);
   if (row.answeredAt) throw new ValidationError("この質問は別の場所で回答済みです");
+  // 履歴に残す本文を先に組み立てて確かめる(質問は長いと頭だけ添える)。
+  // 質問を回答済みにした後で本文が長さで落ちると、質問ゼロの判断待ちが残った
+  const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
+  const body = `💬 回答: ${answer.trim()}\n(質問: ${quoted})`;
+  assertText(body, "answer", 20_000);
 
+  return db.transaction(() => answerInTransaction(row, answer, body, actor));
+}
+
+/** 回答の書き込み(質問・履歴・タスクの状態)。途中で失敗したら全部書かない */
+function answerInTransaction(
+  row: QuestionRow,
+  answer: string,
+  body: string,
+  actor: Actor
+): { question: ApiQuestion; task: Task | null } {
+  const db = getDb();
+  const questionId = row.id;
   db.update(questions)
     .set({ answer: answer.trim(), answeredBy: actor, answeredAt: new Date().toISOString() })
     .where(eq(questions.id, questionId))
     .run();
 
   // 履歴にも回答を残す(コメントとして)
-  addComment(row.taskId, `💬 回答: ${answer.trim()}\n(質問: ${row.text})`, actor, "answer");
+  addComment(row.taskId, body, actor, "answer");
 
   // 他に未回答の質問が無ければ、判断待ち→Todoへ自動復帰
   let task: Task | null = null;

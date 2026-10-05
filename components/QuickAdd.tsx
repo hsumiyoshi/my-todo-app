@@ -93,8 +93,10 @@ export async function submitQuickAdd(
     };
   } catch {
     // 圏外: 送信待ちに積み、つながったら追加する(taskActions は REFRESH_EVENT をここから読むので遅延 import)
-    const { enqueueCreate } = await import("./taskActions");
+    // 打ち切り(応答が無い)の時は回線が生きていることが多いので、すぐ送り直す(次の周期まで待たせない)
+    const { enqueueCreate, flushQueue } = await import("./taskActions");
     enqueueCreate(body);
+    if (typeof navigator !== "undefined" && navigator.onLine) setTimeout(() => void flushQueue(), 1000);
     return { ok: true, added: null };
   }
 }
@@ -104,7 +106,7 @@ export function toastAdded(added: AddedInfo | null) {
   // taskActions は REFRESH_EVENT をここから読むので、循環を避けて遅延 import する
   if (!added) {
     void import("./taskActions").then(({ showToast }) =>
-      showToast({ id: "added", text: "圏外のため送信待ちにしました。つながったら追加します(番号は追加後に付きます)" })
+      showToast({ id: "added", text: "送れなかったため送信待ちにしました。つながったら追加します(番号は追加後に付きます)" })
     );
     return;
   }

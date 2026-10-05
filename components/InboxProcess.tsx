@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { patchTask, showToast, OFFLINE_LOADING } from "./taskActions";
+import { fetchWithTimeout, OFFLINE_LOADING, patchTask, showToast } from "./taskActions";
 import { actorInfo, type ApiTask } from "./types";
 import { fmtLong, todayLocal } from "./dates";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -146,7 +146,7 @@ export default function InboxProcess() {
     }
     setBusy(true);
     try {
-      const res = await fetch(`/api/tasks/${current.id}`, {
+      const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),

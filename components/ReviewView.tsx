@@ -6,7 +6,7 @@ import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { showToast, OFFLINE_LOADING } from "./taskActions";
+import { fetchWithTimeout, OFFLINE_LOADING, showToast } from "./taskActions";
 import TaskModal from "./TaskModal";
 import { revealAboveBar } from "./useKeyboardInset";
 import { usePolling } from "./usePolling";
@@ -117,7 +117,7 @@ export default function ReviewView() {
     setBusy(true);
     setNotice("");
     try {
-      const res = await fetch(`/api/review/${task.id}`, {
+      const res = await fetchWithTimeout(`/api/review/${task.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "approve" }),
@@ -133,7 +133,7 @@ export default function ReviewView() {
           action: {
             label: "取り消す",
             run: async () => {
-              const r = await fetch(`/api/review/${task.id}`, {
+              const r = await fetchWithTimeout(`/api/review/${task.id}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "undo" }),
@@ -165,7 +165,7 @@ export default function ReviewView() {
     setBusy(true);
     setNotice("");
     try {
-      const res = await fetch(`/api/review/${task.id}`, {
+      const res = await fetchWithTimeout(`/api/review/${task.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "reject", reason: rejectReason }),

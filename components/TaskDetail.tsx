@@ -8,7 +8,7 @@ import CopyButton from "./CopyButton";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
 import { usePolling } from "./usePolling";
-import { enqueuePatch, fetchWithTimeout, flushQueue, openTask, QUEUE_EVENT, readQueue, showToast } from "./taskActions";
+import { enqueuePatch, fetchWithTimeout, flushQueue, hasQueued, openTask, QUEUE_EVENT, readQueue, showToast } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
@@ -156,6 +156,19 @@ export default function TaskDetail({
   }, [draftKey]);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "queued">("idle");
   const [answeredElsewhere, setAnsweredElsewhere] = useState(false);
+  // 一覧で操作して送信待ちに残っている変更(詳細の欄はサーバーの値なので、一覧と食い違って見えないように知らせる)
+  const [pendingMove, setPendingMove] = useState<string | null>(null);
+  useEffect(() => {
+    const update = () => {
+      const moves = readQueue()
+        .filter((q) => q.id === id && typeof q.patch.status === "string")
+        .map((q) => STATUS_LABELS[q.patch.status as string] ?? String(q.patch.status));
+      setPendingMove(moves.length ? moves[moves.length - 1] : null);
+    };
+    update();
+    window.addEventListener(QUEUE_EVENT, update);
+    return () => window.removeEventListener(QUEUE_EVENT, update);
+  }, [id]);
   useEffect(() => {
     if (!answeredElsewhere) return;
     const timer = setTimeout(() => setAnsweredElsewhere(false), 10_000);
@@ -259,6 +272,14 @@ export default function TaskDetail({
    */
   const saveNow = async (payload: string): Promise<boolean> => {
     try {
+      // 送信待ちが残っていれば列の後ろに積む(直接送ると、後から再送された古い版が上書きした)
+      if (hasQueued(id)) {
+        enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
+        lastSavedRef.current = payload;
+        setSaveState("queued");
+        void flushQueue();
+        return false;
+      }
       setSaveState("saving");
       // 8秒で打ち切り、送信待ちへ回す(返らない回線で「保存中…」のまま止まっていた)
       const res = await fetchWithTimeout(`/api/tasks/${id}`, {
@@ -282,7 +303,7 @@ export default function TaskDetail({
       return false;
     } catch {
       // ネットワーク断: 一覧の操作と同じ送信待ちの列に積む(古い順に1本で送るので、後から送った古い値が新しい値を上書きしない)
-      enqueuePatch(id, JSON.parse(payload), `#${task?.seq ?? ""} の編集`);
+      enqueuePatch(id, JSON.parse(payload), `#${taskRef.current?.seq ?? ""} の編集`);
       lastSavedRef.current = payload;
       setSaveState("queued");
       return false;
@@ -488,6 +509,11 @@ export default function TaskDetail({
               </button>
             </>
           )}
+        </div>
+      )}
+      {pendingMove && (
+        <div className="question-notice" role="status">
+          送信待ちの変更があります: {pendingMove} へ(つながったら送ります)
         </div>
       )}
       {/* 判断待ちは、その場で質問に答えられるようにする(ベルを探しに行かせない) */}

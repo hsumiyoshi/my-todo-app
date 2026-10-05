@@ -84,9 +84,24 @@ export function enqueueCreate(body: Record<string, unknown>) {
   enqueue({ id: "new", patch: body, kind: "create", label: `追加「${String(body.quick ?? body.title ?? "").slice(0, 20)}」` });
 }
 
-/** 送れなかった更新を送信待ちに積む(タスク詳細の編集も、一覧の操作と同じ1本の列で古い順に送る) */
+/**
+ * 送れなかった更新を送信待ちに積む(タスク詳細の編集も、一覧の操作と同じ1本の列で古い順に送る)。
+ * 詳細の編集は、まだ送っていない同じタスクの編集に重ねる(列に古い版を残すと、再送で新しい版を上書きした)
+ */
 export function enqueuePatch(id: string, patch: Record<string, unknown>, label?: string) {
+  const queue = readQueue();
+  const last = queue[queue.length - 1];
+  if (last && last.id === id && !last.sending && !last.kind && last.label === label && label?.endsWith("の編集")) {
+    last.patch = { ...last.patch, ...patch };
+    writeQueue(queue);
+    return;
+  }
   enqueue({ id, patch, label });
+}
+
+/** このタスクに送信待ちの更新があるか(詳細の保存も、残っていれば列の後ろに積む) */
+export function hasQueued(id: string): boolean {
+  return readQueue().some((q) => q.id === id);
 }
 
 export function readQueue(): QueuedPatch[] {
@@ -222,6 +237,13 @@ export async function patchTask(
   let res: Response;
   // 同じタスクへの新しい更新(取り消しを含む)が来たら、古い送信中の重ねを外す(取り消した行が数秒戻らないのを防ぐ)
   for (const [k, v] of inflight) if (v.id === id) inflight.delete(k);
+  // 同じタスクの送信待ちが残っていれば、直接送らず列の後ろに積む。
+  // 直接送ると、後から再送された古い値が新しい値を上書きした(移動の送信待ち → ○で完了 → 再送で作業中に戻る)
+  if (readQueue().some((q) => q.id === id)) {
+    enqueue({ id, patch, undoPatch: opts.undoPatch, label: opts.label });
+    void flushQueue();
+    return { ok: false, queued: true };
+  }
   const key = patch.revert ? null : addInflight(id, patch);
   try {
     res = await sendPatch(id, patch);
@@ -278,9 +300,12 @@ async function flushLocked(): Promise<void> {
     // このタブはまだ送っていないので、残っている「送信中」は前に落ちた時の名残り。
     // 印を消して先頭から順に送る(後回しにすると古い更新が新しい更新を上書きした)。
     // 送信中に取り消された物は届いたかもしれないので、逆の更新に置き換える
+    // 届いたかもしれない物(送信中のまま落ちた・打ち切り)だけ逆の更新にする。届いていない物は外すだけ
+    // (届いていない予定変更の逆の更新は、中身の無い更新と「取り消した」の記録を残した)
     writeQueue(
       readQueue().flatMap((q) => {
         if (!q.undo) return [{ ...q, sending: false }];
+        if (!q.sending && !q.maybeSent) return [];
         const inverse = inverseOf(q);
         return inverse ? [{ qid: q.qid, id: q.id, patch: inverse, at: q.at }] : [];
       })
@@ -294,7 +319,14 @@ async function flushLocked(): Promise<void> {
       try {
         res = item.kind === "create" ? await sendCreate(item.patch) : await sendPatch(item.id, item.patch);
       } catch (err) {
-        updateQueued(item.qid, { sending: false, ...(isTimeout(err) ? { maybeSent: true } : {}) });
+        const timedOut = isTimeout(err);
+        const undone = readQueue().find((q) => q.qid === item.qid)?.undo;
+        if (undone && !timedOut && !item.maybeSent) {
+          // 送れずに取り消された: 届いていないので外すだけ
+          updateQueued(item.qid, null);
+        } else {
+          updateQueued(item.qid, { sending: false, ...(timedOut ? { maybeSent: true } : {}) });
+        }
         break;
       }
       if (res.status >= 500) {

@@ -231,14 +231,12 @@ function CardQueue({
                   run: () => {
                     const back: Record<string, unknown> = {};
                     for (const k of changed) back[k] = (done as unknown as Record<string, unknown>)[k] ?? null;
-                    void patchTask(done.id, back).then((r) => {
-                      if (r.ok && note) {
-                        void fetch(`/api/tasks/${done.id}/comments`, {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ text: "↩ 週次レビューの判断を取り消した", kind: "note" }),
-                        }).catch(() => {});
-                      }
+                    // 取り消しの記録は戻す更新に同梱する(送信待ちに回っても記録だけ欠けない。鍵で再送の重複も防ぐ)
+                    void patchTask(done.id, {
+                      ...back,
+                      ...(note
+                        ? { note: "↩ 週次レビューの判断を取り消した", noteKey: `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` }
+                        : {}),
                     });
                     setMoved((v) => Math.max(0, v - 1));
                     undoUntil.current = 0;
@@ -374,7 +372,7 @@ function CardQueue({
             >
               <span className="keycap">{a.key}</span> {a.label}
               {/* 日付を使う判断は、選んでいる日をボタンに出す(何日にするのかを押す前に見せる) */}
-              {a.needsDate && (date ? `(${date.slice(5).replace("-", "/")})` : "(日付を選ぶ)")}
+              {a.needsDate && date ? `(${date.slice(5).replace("-", "/")})` : ""}
             </button>
           ))}
         </div>

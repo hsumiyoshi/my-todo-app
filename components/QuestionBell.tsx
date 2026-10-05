@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchWithTimeout } from "./taskActions";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
@@ -116,7 +118,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     setBusy(true);
     setNotice("");
     try {
-      const res = await fetch(`/api/questions/${q.id}/answer`, {
+      const res = await fetchWithTimeout(`/api/questions/${q.id}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answer: text }),
@@ -133,7 +135,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
         load();
       }
     } catch {
-      setNotice("オフラインのため送信できませんでした。接続後にもう一度お試しください");
+      setNotice("通信できず送信できませんでした。入力は残してあります。もう一度押してください");
     } finally {
       setBusy(false);
     }

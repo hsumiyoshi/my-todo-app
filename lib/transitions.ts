@@ -130,7 +130,8 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
   // 「質問: …」は判断待ちの間だけ意味を持つ。どの経路で判断待ちを抜けても消す
   const finalStatus = to ?? existing.status;
   const finalWaitingFor = next.waitingFor !== undefined ? next.waitingFor : existing.waitingFor;
-  if (finalStatus !== "waiting" && finalWaitingFor?.startsWith("質問:")) {
+  // 消すのは判断待ちから抜けた時だけ(人間が「質問: …」で始まる待ち相手を書いても消さない)
+  if (existing.status === "waiting" && finalStatus !== "waiting" && finalWaitingFor?.startsWith("質問:")) {
     changes.waitingFor = null;
     logged.push("waitingFor");
   } else if (
