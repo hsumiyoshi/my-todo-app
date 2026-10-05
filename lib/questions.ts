@@ -209,8 +209,8 @@ function answerInTransaction(
     // 質問前の置き場へ戻す(他者待ちは待ち相手ごと。Backlog・Inbox・人間担当の作業中はそのまま。AI担当の Todo・作業中は Todo で再開)
     task =
       row.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(row.prevStatus)
-        ? updateTask(row.taskId, { status: row.prevStatus, waitingFor: row.prevWaitingFor ?? "" }, actor)
-        : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor);
+        ? updateTask(row.taskId, { status: row.prevStatus, waitingFor: row.prevWaitingFor ?? "" }, actor, { reason: "answer" })
+        : updateTask(row.taskId, { status: "todo", waitingFor: "" }, actor, { reason: "answer" });
   } else if (current) {
     task = toApi(current);
   }

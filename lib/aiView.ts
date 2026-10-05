@@ -151,7 +151,15 @@ export function sessionView(me: Actor): SessionView {
 
   const needsResponse = listNeedsResponse()
     .filter((n) => actionable(n.task) && take(n.task))
-    .map((n) => item(n.task, { comment: n.comment, commentAt: n.commentAt }));
+    // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
+    .map((n) =>
+      item(n.task, {
+        comment: n.comment,
+        commentAt: n.commentAt,
+        canStart: ["todo", "doing"].includes(n.task.status),
+        ...(n.task.status === "done" ? { awaitingReview: true } : {}),
+      })
+    );
 
   // 着手できる委任: Todo と、占有の無い作業中(人間が作業中にした・占有が外れた)。
   // 優先度 → 古い順に並べ、上から取れば古い委任が後回しにならない

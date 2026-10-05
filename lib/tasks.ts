@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
 import {
@@ -102,6 +102,24 @@ export function maybePromoteScheduled(): void {
  * 名指しされたセッションが二度と来ないと、他のセッションからは永久に見えない(forMeで弾かれる)。
  * 停滞レーダーの ai_unstarted と同じ条件で、担当AIの指定だけを外す
  */
+/** 最後に作業中へ移した操作者 */
+function lastDoingBy(id: string): string | null {
+  for (const log of getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "status_change")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(20)
+    .all()) {
+    try {
+      if (JSON.parse(log.detail ?? "{}").to === "doing") return log.actor;
+    } catch {
+      // 壊れた記録は飛ばす
+    }
+  }
+  return null;
+}
+
 export function releaseStaleAssignments(): Task[] {
   const db = getDb();
   const released: Task[] = [];
@@ -115,6 +133,9 @@ export function releaseStaleAssignments(): Task[] {
     // - 名指しのAIが着手しない: 名指しだけ外す
     if (item.kind === "claim_expired" && aiOwned) {
       updateTask(t.id, { status: "todo", assigneeId: "" }, SYSTEM_ACTOR);
+    } else if (item.kind === "claim_expired" && t.status === "doing" && t.claimedBy && lastDoingBy(t.id) === t.claimedBy) {
+      // 人間担当をAIが作業中にしたまま止まった: 人間が始めていない「作業中」を残さず Todo へ戻す
+      updateTask(t.id, { status: "todo" }, SYSTEM_ACTOR);
     } else if (item.kind === "ai_unstarted") {
       updateTask(t.id, { assigneeId: "" }, SYSTEM_ACTOR);
     }
@@ -757,6 +778,10 @@ export function createTask(rawInput: TaskInput, actor: Actor, opts: { clientId?:
     throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
   }
 
+  // AIが他者待ちで起票する時も待ち相手が要る(更新と同じ。相手の無い待ちは人間に何も伝わらない)
+  if (status === "waiting_ext" && actor.startsWith("ai:") && !input.waitingFor?.trim()) {
+    throw new ValidationError("他者待ちには waitingFor(誰・何を待つか)が要ります。人間を待つ時は ask_human を使ってください");
+  }
   // AIの完了は complete_task(報告つき)だけ。起票で完了・Archive を作ると、報告も検収も無い仕事が残る
   if ((status === "done" || status === "archived") && actor.startsWith("ai:")) {
     throw new ValidationError(
@@ -798,11 +823,13 @@ export function createTask(rawInput: TaskInput, actor: Actor, opts: { clientId?:
     assigneeType: input.assigneeType ?? "human",
     // AI委任でAI自身が起票した場合、担当AIは既定で起票者自身。
     // 人間が起票してAI指定なしならNULL=共有プール(どのAIでも拾える)
+    // 空文字を明示した時は名指しなし(共有プール)。省略した時だけ既定値を使う
     assigneeId:
-      input.assigneeId?.trim().replace(/^ai:/, "") ||
-      (input.assigneeType === "ai" && actor.startsWith("ai:") && actor !== "ai:unknown"
-        ? actor.slice(3)
-        : null),
+      input.assigneeId !== undefined
+        ? input.assigneeId.trim().replace(/^ai:/, "") || null
+        : input.assigneeType === "ai" && actor.startsWith("ai:") && actor !== "ai:unknown"
+          ? actor.slice(3)
+          : null,
     waitingFor: input.waitingFor || null,
     sortOrder: input.sortOrder ?? null,
     createdBy: actor,
@@ -914,7 +941,11 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     patch.status !== undefined &&
     patch.status !== existing.status
   ) {
-    throw new ValidationError("他のセッションの完了は検収待ちです。やり直しが要る時は add_comment で人間に頼んでください");
+    throw new ValidationError(
+      existing.completedBy === "human"
+        ? "人間が完了したタスクです。やり直しが要る時は add_comment で人間に頼んでください"
+        : "他のセッションの完了は検収待ちです。やり直しが要る時は add_comment で人間に頼んでください"
+    );
   }
   // 自分の質問だけが残る判断待ちからは、取り下げて作業へ戻れる(取り下げは updateTask が質問前の置き場へ戻す)
   const ownQuestionOnly =
@@ -987,7 +1018,15 @@ function humanOwns(row: TaskRow, field: "title" | "acceptance" | "recur" | "stat
     return !!getDb()
       .select({ id: activityLog.id })
       .from(activityLog)
-      .where(and(eq(activityLog.taskId, row.id), eq(activityLog.actor, "human"), eq(activityLog.action, "status_change")))
+      // 回答・差し戻しで台帳が動かした記録(reason つき)は、人間が置き場を決めた物に数えない
+      .where(
+        and(
+          eq(activityLog.taskId, row.id),
+          eq(activityLog.actor, "human"),
+          eq(activityLog.action, "status_change"),
+          notLike(activityLog.detail, '%"reason":%')
+        )
+      )
       .get();
   }
   if (field === "assignee") return humanOwns(row, "assigneeType" as never) || humanOwns(row, "assigneeId" as never);
@@ -1006,6 +1045,8 @@ function humanOwns(row: TaskRow, field: "title" | "acceptance" | "recur" | "stat
 }
 
 const STATUS_NAME: Record<string, string> = {
+  todo: "Todo",
+  doing: "作業中",
   inbox: "Inbox",
   backlog: "Backlog",
   waiting: "判断待ち",
@@ -1018,7 +1059,8 @@ export function updateTask(
   id: string,
   rawPatch: Partial<TaskInput>,
   actor: Actor,
-  opts: { allowWaiting?: boolean } = {}
+  // reason: 回答・差し戻しによる自動の移動の印。人間が置き場を決めた記録(humanOwns)と区別する
+  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" } = {}
 ): Task | null {
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -1041,6 +1083,7 @@ export function updateTask(
     throw new ValidationError("AIはタスクを Archive にできません。不要なら add_comment で理由を書き、人間に任せてください");
   }
   if (actor.startsWith("ai:")) assertAiMayUpdate(existing, patch, actor, opts);
+  let restoreHumanDoing = false;
   // AIが自分の質問を取り下げて Todo・作業中へ戻す時は、質問前の置き場(他者待ち・Backlog・Inbox)へ戻す。
   // 回答で戻るのと同じにする(取り下げだけ待ち相手が消えて、人間の Todo に紛れ込んでいた)
   if (
@@ -1058,6 +1101,10 @@ export function updateTask(
     if (first?.prevStatus && ["waiting_ext", "backlog", "inbox"].includes(first.prevStatus)) {
       patch.status = first.prevStatus as TaskStatus;
       if (first.prevStatus === "waiting_ext") patch.waitingFor = first.prevWaitingFor ?? "";
+    } else if (first?.prevStatus === "doing" && existing.assigneeType !== "ai") {
+      // 人間担当の作業中への質問の取り下げは、人間の作業中へ戻す(回答で戻るのと同じ。AIの占有は付けない)
+      patch.status = "doing";
+      restoreHumanDoing = true;
     }
   }
 
@@ -1169,6 +1216,11 @@ export function updateTask(
     actor,
     now: nowIso(),
   });
+  if (restoreHumanDoing && plan.autoClaimed) {
+    delete plan.changes.claimedBy;
+    delete plan.changes.claimedAt;
+    plan.autoClaimed = false;
+  }
   Object.assign(changes, plan.changes);
   for (const k of plan.logged) diff[k] = plan.changes[k];
   const { statusChanged, autoClaimed } = plan;
@@ -1180,7 +1232,7 @@ export function updateTask(
   db.update(tasks).set(changes).where(eq(tasks.id, id)).run();
 
   if (statusChanged) {
-    logActivity(id, actor, "status_change", { from: existing.status, to: patch.status });
+    logActivity(id, actor, "status_change", { from: existing.status, to: patch.status, ...(opts.reason ? { reason: opts.reason } : {}) });
   }
   if (autoClaimed) {
     // 誰が占有したかを履歴で追えるようにする(claim_task と同じ記録)
@@ -1589,7 +1641,7 @@ export function reviewTask(
       logActivity(next.id, actor, "comment", { kind: "reject", text: `${text}\n(前回分 #${existing.seq} の差し戻しを引き継ぎ)` });
       logActivity(next.id, actor, "review", { result: "reject", reason: reason ?? null, carriedFrom: id });
       if (next.status === "backlog" || next.status === "inbox") {
-        updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor);
+        updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor, { reason: "reject" });
       } else if (["todo", "doing"].includes(next.status) && next.scheduledDate && next.scheduledDate > todayStr()) {
         // 先送り中の Todo・作業中も今日に寄せる(先送りのままだとAIの欄に出ず、差し戻しが届かない)
         updateTask(next.id, { scheduledDate: todayStr() }, actor);
@@ -1610,7 +1662,9 @@ export function reviewTask(
     // 差し戻した時点で人間担当だった物だけ、完了したAIへ届ける(後から人間が引き取った物と区別する)
     humanAssigned: existing.assigneeType !== "ai",
   });
-  return updateTask(id, { status: "todo" }, actor);
+  // 先送り中(予定日が未来)なら今日に寄せる。寄せないと予定日までどの欄にも出なかった(日課の引き継ぎと同じ)
+  const deferred = !!existing.scheduledDate && existing.scheduledDate > todayStr();
+  return updateTask(id, { status: "todo", ...(deferred ? { scheduledDate: todayStr() } : {}) }, actor, { reason: "reject" });
 }
 
 /* ===== claim: AIセッションの作業占有(二重着手防止) ===== */
@@ -1637,7 +1691,9 @@ export function claimTask(
   // AIが取れるのは Todo・作業中(と自分の質問の判断待ち)だけ。Backlog・他者待ちを取ると、他のAIのコメントまで止めてしまう
   if (actor.startsWith("ai:") && ["inbox", "backlog", "waiting_ext"].includes(existing.status)) {
     throw new ValidationError(
-      `${STATUS_NAME[existing.status] ?? existing.status}のタスクは claim できません。人間が Todo に出すまで待ってください`
+      humanOwns(existing, "status")
+        ? `${STATUS_NAME[existing.status] ?? existing.status}のタスクは claim できません。人間が Todo に出すまで待ってください`
+        : `${STATUS_NAME[existing.status] ?? existing.status}のタスクは claim できません。自分の起票なので、update_task で status=todo にしてから claim してください`
     );
   }
   // 判断待ちは質問したセッションの物。回答が付くまで他のAIは取らない
@@ -2096,8 +2152,12 @@ export function listNeedsResponse(): { task: Task; comment: string; commentAt: s
           tasks.id,
           humanLatest.map(([id]) => id)
         ),
-        // 判断待ちは「回答まで触らない」。質問中のコメントは回答の経路(質問箱)で扱う
-        notInArray(tasks.status, ["done", "archived", "waiting"]),
+        // 判断待ちは「回答まで触らない」。質問中のコメントは回答の経路(質問箱)で扱う。
+        // 未検収のAIの完了への人間の確認は、検収の前の会話なので返信を求める
+        or(
+          notInArray(tasks.status, ["done", "archived", "waiting"]),
+          and(eq(tasks.status, "done"), isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%"))
+        ),
         // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ
         eq(tasks.assigneeType, "ai")
       )
@@ -2167,9 +2227,11 @@ function startedAt(id: string): string | null {
       continue;
     }
     try {
-      const to = JSON.parse(log.detail ?? "{}").to;
-      if (to === "doing") start = log.createdAt;
-      else if (start) break;
+      const detail = JSON.parse(log.detail ?? "{}");
+      if (detail.to === "doing") start = log.createdAt;
+      // 質問(判断待ちへ)と回答で戻った移動は、同じ作業の続き。そこでは止めずに前の着手まで遡る
+      // (回答の後の補足を読まずに完了しても、知らせが出なかった)
+      else if (start && detail.to !== "waiting" && detail.reason !== "answer") break;
     } catch {
       // 壊れた記録は飛ばす
     }
