@@ -9,7 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createMcpHandler } from "mcp-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { authenticateApi, type Actor } from "@/lib/auth";
+import { anonymousWriteError, authenticateApi, type Actor } from "@/lib/auth";
 import { computeStats } from "@/lib/stats";
 import {
   addComment,
@@ -24,6 +24,7 @@ import {
   listTasks,
   listUnreviewed,
   AUTO_REVIEWER,
+  completeTask,
   staleTasks,
   STALE_BUNDLE,
   STALE_KIND_LABELS,
@@ -32,6 +33,7 @@ import {
   type TaskFilters,
   type TaskInput,
   type ViewName,
+  ValidationError,
 } from "@/lib/tasks";
 import { buildBriefing } from "@/lib/briefing";
 import { sessionView, type ViewItem } from "@/lib/aiView";
@@ -42,6 +44,14 @@ const actorStore = new AsyncLocalStorage<Actor>();
 
 function currentActor(): Actor {
   return actorStore.getStore() ?? "ai:unknown";
+}
+
+/** 書き込むセッション。名前(X-Actor-Id)が無ければ止める(全員が同じ ai:unknown になり、占有が素通りする) */
+function writer(): Actor {
+  const actor = currentActor();
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) throw new ValidationError(anonymous);
+  return actor;
 }
 
 function ok(data: unknown) {
@@ -153,11 +163,11 @@ const handler = createMcpHandler(
                   acceptance: parsed.acceptance,
                   recur: parsed.recur,
                 },
-                currentActor()
+                writer()
               ),
             });
           }
-          const task = createTask(fields as TaskInput, currentActor());
+          const task = createTask(fields as TaskInput, writer());
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
             return ok({
               task,
@@ -197,7 +207,7 @@ const handler = createMcpHandler(
           if ((fields as Partial<TaskInput>).status === "done") {
             return fail(new Error("完了は complete_task(report必須)を使ってください"));
           }
-          const task = updateTask(id, fields as Partial<TaskInput>, currentActor());
+          const task = updateTask(id, fields as Partial<TaskInput>, writer());
           if (!task) return fail(new Error("not found"));
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
             return ok({
@@ -228,33 +238,15 @@ const handler = createMcpHandler(
       },
       async ({ id, report, actualMin }) => {
         try {
-          if (!report?.trim()) {
-            return fail(
-              new Error("report は必須です。何をしたか・受け入れ条件を満たした根拠を書いてください")
-            );
-          }
-          const existing = getTask(id);
-          if (!existing) return fail(new Error("not found"));
-          // done済みへの再completeを許すと、検収を経ずに報告だけ差し替えられてしまう
-          if (existing.status === "done" || existing.status === "archived") {
-            return fail(
-              new Error("既に完了済みです。報告の追記は add_comment を使ってください")
-            );
-          }
-          // 先にステータス遷移(claimガード含む)を通し、成功した場合のみ報告を書く。
-          // 逆順だと、拒否されたセッションの偽の完了報告だけが記録されてしまう
-          const patch: Partial<TaskInput> = { status: "done" };
-          if (actualMin !== undefined) patch.actualMin = actualMin;
-          const task = updateTask(id, patch, currentActor());
-          if (!task) return fail(new Error("not found"));
-          addComment(id, `✅ 完了報告\n${report.trim()}`, currentActor(), "report");
-          const done = getTask(id) ?? task;
+          const result = completeTask(id, report, writer(), { actualMin });
+          if (!result) return fail(new Error("not found"));
           return ok({
-            task: done,
-            note:
-              done.reviewedBy === AUTO_REVIEWER
-                ? "繰り返し・受け入れ条件ありのため自動承認されました(人間は後から差し戻せます)"
-                : "人間の検収待ちになりました",
+            task: result.task,
+            note: result.autoApproved
+              ? "繰り返し・受け入れ条件ありのため自動承認されました(人間は後から差し戻せます)"
+              : "人間の検収待ちになりました",
+            // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
+            ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
           });
         } catch (err) {
           return fail(err);
@@ -279,7 +271,7 @@ const handler = createMcpHandler(
       async ({ task_id, question, options }) => {
         try {
           return ok({
-            question: askQuestion(task_id, question, options, currentActor()),
+            question: askQuestion(task_id, question, options, writer()),
             note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
           });
         } catch (err) {
@@ -297,7 +289,7 @@ const handler = createMcpHandler(
       },
       async ({ task_id }) => {
         try {
-          const result = claimTask(task_id, currentActor());
+          const result = claimTask(task_id, writer());
           if (!result.ok && result.heldBy) {
             return ok({
               claimed: false,
@@ -353,7 +345,14 @@ const handler = createMcpHandler(
           rejectedAt: v.detail?.rejectedAt,
           ...note(v),
         }));
-        const answered = an.map((v) => ({ task: brief(v), answer: v.detail?.answer, answeredAt: v.detail?.answeredAt }));
+        // resume: 回答を受けて着手してよいか。Backlog・Inbox・他者待ちへ戻った物や人間担当は、受け取りのコメントだけ返す
+        const answered = an.map((v) => ({
+          task: brief(v),
+          answer: v.detail?.answer,
+          answeredAt: v.detail?.answeredAt,
+          followUp: v.detail?.followUp,
+          resume: v.task.assigneeType === "ai" && ["todo", "doing"].includes(v.task.status),
+        }));
         const needsResponse = nr.map((v) => ({ task: brief(v), comment: v.detail?.comment, commentAt: v.detail?.commentAt }));
         const delegatedSummary = dt.map((v) => ({
           id: v.id,
@@ -363,6 +362,8 @@ const handler = createMcpHandler(
           dueDate: v.task.dueDate,
           hasAcceptance: !!v.task.acceptance,
           assigneeId: v.task.assigneeId,
+          // 締切超過・3日以内。一覧の先頭に寄せてある
+          urgent: !!v.detail?.urgent,
         }));
         const stale = st.map((v) => ({ kind: v.detail?.kind, label: v.detail?.label, task: brief(v) }));
         const humanStaleCount = view.humanStaleCount;
@@ -383,7 +384,7 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読み、AI担当なら update_taskでdoingにして再開。人間担当のタスクへの回答なら add_comment で受け取りを返す) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(優先度→古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答) 2) answered(質問への回答を読む。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りだけ返す。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。作業が要るならdoingにして着手) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない 6) 完了は complete_task(report必須。未回答の質問があると完了できない)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る",
         });
       }
     );
@@ -396,7 +397,7 @@ const handler = createMcpHandler(
       },
       async ({ id, text }) => {
         try {
-          if (!addComment(id, text, currentActor())) return fail(new Error("not found"));
+          if (!addComment(id, text, writer())) return fail(new Error("not found"));
           return ok({ ok: true });
         } catch (err) {
           return fail(err);
@@ -411,7 +412,7 @@ const handler = createMcpHandler(
         inputSchema: { id: z.string() },
       },
       async ({ id }) => {
-        if (!deleteTask(id, currentActor())) return fail(new Error("not found"));
+        if (!deleteTask(id, writer())) return fail(new Error("not found"));
         return ok({ ok: true });
       }
     );

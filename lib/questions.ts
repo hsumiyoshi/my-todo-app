@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { questions, tasks, type QuestionRow } from "./schema";
-import { addComment, updateTask, ValidationError, type Task, toApi } from "./tasks";
+import { addComment, assertText, updateTask, ValidationError, type Task, toApi } from "./tasks";
 import { sendPushToAll } from "./push";
 import type { Actor } from "./auth";
 
@@ -38,7 +38,11 @@ export function askQuestion(
   options: string[] | undefined,
   actor: Actor
 ): ApiQuestion {
-  if (!text.trim()) throw new ValidationError("question text is required");
+  assertText(text, "question text", 5_000);
+  assertText(taskId, "taskId", 100);
+  if (options !== undefined && (!Array.isArray(options) || options.length > 10 || options.some((o) => typeof o !== "string" || o.length > 200))) {
+    throw new ValidationError("options は200文字までの文字列を10個までにしてください");
+  }
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -138,7 +142,7 @@ export function answerQuestion(
   answer: string,
   actor: Actor
 ): { question: ApiQuestion; task: Task | null } {
-  if (!answer.trim()) throw new ValidationError("answer is required");
+  assertText(answer, "answer", 20_000);
   // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
   if (actor !== "human") {
     throw new ValidationError("質問への回答は人間のみが行えます");
@@ -146,7 +150,7 @@ export function answerQuestion(
   const db = getDb();
   const row = db.select().from(questions).where(eq(questions.id, questionId)).get();
   if (!row) throw new ValidationError(`question not found: ${questionId}`);
-  if (row.answeredAt) throw new ValidationError("already answered");
+  if (row.answeredAt) throw new ValidationError("この質問は別の場所で回答済みです");
 
   db.update(questions)
     .set({ answer: answer.trim(), answeredBy: actor, answeredAt: new Date().toISOString() })

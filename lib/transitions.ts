@@ -17,6 +17,7 @@
  * | 占有者自身の更新     | 占有を延ばす(ハートビート)                                            |
  * | waiting → 他 / 人間の完了 | 未回答の質問を取り下げる(誰が動かしても同じ)                       |
  * | 判断待ち以外になる   | 待ち相手の「質問: …」を消す                                            |
+ * | 待ち → 着手できる置き場 | 待ち相手を消す(完了・Archive では残す)                             |
  * | 担当が人間へ         | 占有を外す                                                             |
  */
 
@@ -105,7 +106,14 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
   }
   // AIが doing にしたら、その場で占有する(claim_task を呼び忘れても誰からも見える)。
   // 人間が先に作業中にした物でも同じ。占有しないと別のセッションも同時に着手できてしまう
-  if (to === "doing" && who === "ai" && !(existing.claimedBy === actor && claimActive(existing, Date.parse(now)))) {
+  // 同じ更新で担当を人間へ移すなら占有しない(占有しないのに「着手」の記録だけが残るのを防ぐ)
+  const toHuman = next.assigneeType === "human" && existing.assigneeType !== "human";
+  if (
+    to === "doing" &&
+    who === "ai" &&
+    !toHuman &&
+    !(existing.claimedBy === actor && claimActive(existing, Date.parse(now)))
+  ) {
     changes.claimedBy = actor;
     changes.claimedAt = now;
     autoClaimed = true;
@@ -123,6 +131,17 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
   const finalStatus = to ?? existing.status;
   const finalWaitingFor = next.waitingFor !== undefined ? next.waitingFor : existing.waitingFor;
   if (finalStatus !== "waiting" && finalWaitingFor?.startsWith("質問:")) {
+    changes.waitingFor = null;
+    logged.push("waitingFor");
+  } else if (
+    // 待ち相手は待っている間だけ意味を持つ。他者待ちから着手できる置き場へ戻したら消す
+    // (残すと、行にも詳細にも出ない「待ち相手付きの Todo」が溜まる)。
+    // 完了・Archive では残す(取り消しで他者待ちへ戻った時に相手が分かるように)
+    statusChanged &&
+    ["inbox", "backlog", "todo", "doing"].includes(finalStatus) &&
+    next.waitingFor === undefined &&
+    existing.waitingFor
+  ) {
     changes.waitingFor = null;
     logged.push("waitingFor");
   }

@@ -10,6 +10,7 @@
  */
 import type { Actor } from "./auth";
 import {
+  AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
   latestCommentByTask,
   listAnswered,
@@ -62,6 +63,12 @@ export function isQueued(task: {
     notDeferred(task) &&
     !claimActive(task)
   );
+}
+
+function addDaysStr(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toLocaleDateString("sv-SE");
 }
 
 export interface ViewItem {
@@ -133,7 +140,7 @@ export function sessionView(me: Actor): SessionView {
   // 人間担当のタスクへの回答は、質問したセッションにだけ届ける
   const answered = listAnswered()
     .filter((a) => actionable(a.task) && (a.task.assigneeType === "ai" || a.askedBy === me) && take(a.task))
-    .map((a) => item(a.task, { answer: a.answer, answeredAt: a.answeredAt }));
+    .map((a) => item(a.task, { answer: a.answer, answeredAt: a.answeredAt, followUp: a.followUp }));
 
   const needsResponse = listNeedsResponse()
     .filter((n) => actionable(n.task) && take(n.task))
@@ -144,10 +151,19 @@ export function sessionView(me: Actor): SessionView {
   const candidates = listTasks({ assigneeType: "ai", statuses: ["todo", "doing"] }).filter(
     (t) => (t.status === "todo" || !claimActive(t)) && actionable(t)
   );
+  // 締切超過・3日以内の物を先頭に置く(優先度と起票順だけだと、締切の迫った委任が下に沈む)
+  const soon = addDaysStr(todayStr(), AI_UNSTARTED_DUE_WINDOW_DAYS);
+  const urgent = (t: Task) => !!t.dueDate && t.dueDate <= soon;
   const delegatedTodo = candidates
-    .sort((a, b) => (a.priority ?? 9) - (b.priority ?? 9) || a.createdAt.localeCompare(b.createdAt))
+    .sort(
+      (a, b) =>
+        Number(urgent(b)) - Number(urgent(a)) ||
+        (urgent(a) && urgent(b) ? a.dueDate!.localeCompare(b.dueDate!) : 0) ||
+        (a.priority ?? 9) - (b.priority ?? 9) ||
+        a.createdAt.localeCompare(b.createdAt)
+    )
     .filter(take)
-    .map((t) => item(t));
+    .map((t) => item(t, urgent(t) ? { urgent: true, dueDate: t.dueDate } : undefined));
 
   const allStale = staleTasks();
   const stale = allStale

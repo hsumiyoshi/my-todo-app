@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateApi } from "@/lib/auth";
+import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { parseQuickInput } from "@/lib/quickparse";
 import {
   createTask,
+  findTaskByClientId,
   listTasks,
   todayStr,
   ValidationError,
@@ -35,11 +36,19 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
 
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "invalid json body" }, { status: 400 });
 
   try {
+    // 端末が付けた識別子が同じなら、作り直さずに前に作った物を返す(再送で二重に作らない)
+    const clientId = typeof body.clientId === "string" ? body.clientId : undefined;
+    if (clientId) {
+      const prior = findTaskByClientId(clientId);
+      if (prior) return NextResponse.json({ task: prior }, { status: 200 });
+    }
     // { quick: "買い物 #home due:tomorrow" } 形式は簡易記法として解釈する
     if (typeof body.quick === "string") {
       const parsed = parseQuickInput(body.quick, todayStr());
@@ -59,12 +68,17 @@ export async function POST(req: NextRequest) {
           priority: parsed.priority,
           acceptance: parsed.acceptance,
           recur: parsed.recur,
+          // 追加先が他者待ちの時の待ち相手(追加の画面で聞く)
+          waitingFor: typeof body.waitingFor === "string" ? body.waitingFor : undefined,
         },
-        actor
+        actor,
+        { clientId }
       );
       return NextResponse.json({ task }, { status: 201 });
     }
-    const task = createTask(body, actor);
+    const { clientId: _clientId, ...input } = body;
+    void _clientId;
+    const task = createTask(input, actor, { clientId });
     return NextResponse.json({ task }, { status: 201 });
   } catch (err) {
     if (err instanceof ValidationError) {

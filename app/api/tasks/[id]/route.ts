@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateApi } from "@/lib/auth";
-import { addComment, deleteTask, getChildren, getTask, getTaskActivity, revertStatus, updateTask, ValidationError } from "@/lib/tasks";
+import { anonymousWriteError, authenticateApi } from "@/lib/auth";
+import { addNote, assertText, completeTask, deleteTask, getChildren, getTask, getTaskActivity, revertStatus, updateTask, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -17,6 +17,8 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function PATCH(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
 
   const { id } = await params;
   const body = await req.json().catch(() => null);
@@ -25,32 +27,32 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     // { revert: true } はステータスを直前の状態へ戻す(完了の取り消し等)
     if (body.revert === true) {
-      const reverted = revertStatus(id, actor);
+      const reverted = revertStatus(id, actor, typeof body.from === "string" ? body.from : undefined);
       if (!reverted) return NextResponse.json({ error: "not found" }, { status: 404 });
       return NextResponse.json({ task: reverted });
     }
-    // AIの完了は報告必須(検収者は受け入れ条件と報告を見比べて判断する)。MCPの complete_task と同じ扱い
     // note: 更新と同時に残す定型の記録(📅 予定に合わせて締切を変更 など)。
     // 画面のタイマーで後から送ると、iOS が PWA を裏で止めた時に記録が欠ける
     const { report, note, ...patch } = body as Record<string, unknown>;
     const existing = getTask(id);
     if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });
-    const aiCompleting =
-      actor.startsWith("ai:") && patch.status === "done" && existing.status !== "done";
-    const reportText = typeof report === "string" ? report.trim() : "";
-    if (aiCompleting && !reportText) {
-      return NextResponse.json(
-        {
-          error:
-            "report is required when an AI completes a task: 何をしたか・受け入れ条件を満たした根拠を report に書いてください",
-        },
-        { status: 400 }
-      );
+    // AIの完了は報告必須(検収者は受け入れ条件と報告を見比べて判断する)。MCP の complete_task と同じ関数を通す
+    if (actor.startsWith("ai:") && patch.status === "done" && existing.status !== "done") {
+      const { status: _status, actualMin, ...rest } = patch;
+      void _status;
+      // 報告が無ければ何も変えずに拒否する(他の項目だけ先に書き換わらないように、先に確かめる)
+      assertText(report, "report", 20_000);
+      if (Object.keys(rest).length > 0) updateTask(id, rest, actor);
+      const result = completeTask(id, report, actor, { actualMin: typeof actualMin === "number" ? actualMin : undefined });
+      if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
+      return NextResponse.json({
+        task: result.task,
+        ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
+      });
     }
     const task = updateTask(id, patch, actor);
     if (!task) return NextResponse.json({ error: "not found" }, { status: 404 });
-    if (aiCompleting) addComment(id, `✅ 完了報告\n${reportText}`, actor, "report");
-    if (typeof note === "string" && note.trim()) addComment(id, note.trim().slice(0, 500), actor, "note");
+    if (typeof note === "string" && note.trim()) addNote(id, note.trim().slice(0, 500), actor);
     return NextResponse.json({ task });
   } catch (err) {
     if (err instanceof ValidationError) {
@@ -63,6 +65,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
 
   const { id } = await params;
   if (!deleteTask(id, actor)) {

@@ -50,9 +50,10 @@ export function authenticateApi(req: NextRequest): Actor | null {
   if (auth?.startsWith("Bearer ") && apiToken) {
     const token = auth.slice("Bearer ".length).trim();
     if (!safeEqual(token, apiToken)) return null;
-    // 「ai:」だけ等、接頭辞を外すと空になる名前も「ID未設定」として扱う(空の名指しが共有プールに戻らず残るため)
-    const actorId = req.headers.get("x-actor-id")?.trim().replace(/^ai:/, "").trim();
-    return actorId ? `ai:${actorId}` : "ai:unknown";
+    // 「ai:」だけ等、接頭辞を外すと空になる名前も「ID未設定」として扱う(空の名指しが共有プールに戻らず残るため)。
+    // 長すぎる名前は切る(履歴や一覧を巨大な名前で埋めない)
+    const actorId = req.headers.get("x-actor-id")?.trim().replace(/^ai:/, "").trim().slice(0, 100);
+    return actorId ? `ai:${actorId}` : ANONYMOUS_AI;
   }
 
   const expected = expectedSessionValue();
@@ -61,3 +62,17 @@ export function authenticateApi(req: NextRequest): Actor | null {
   if (cookieValue !== undefined && safeEqual(cookieValue, expected)) return "human";
   return null;
 }
+
+/** X-Actor-Id を付けずに接続したAIセッション */
+export const ANONYMOUS_AI = "ai:unknown";
+
+/**
+ * 名前の無いAIセッションの書き込みを止める理由(書き込めるなら null)。
+ * 名前が無いと全員が同じ「ai:unknown」になり、占有が互いに素通りして二重着手が黙って起きる
+ */
+export function anonymousWriteError(actor: Actor): string | null {
+  return actor === ANONYMOUS_AI
+    ? "X-Actor-Id ヘッダー(セッション名)が無いため書き込めません。docs/AI-PROMPT.md の接続手順で X-Actor-Id を設定してください(読み取りはできます)"
+    : null;
+}
+

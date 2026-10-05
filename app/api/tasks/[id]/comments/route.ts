@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateApi } from "@/lib/auth";
-import { addComment, ValidationError } from "@/lib/tasks";
+import { anonymousWriteError, authenticateApi } from "@/lib/auth";
+import { addComment, addNote, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
 
   const { id } = await params;
   const body = await req.json().catch(() => null);
@@ -17,8 +19,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     // 画面の定型ボタン(週次の「このまま」・催促・締切変更)は kind=note で記録する。
     // 会話のコメントと区別し、AIへの返信待ち(needsResponse)や停滞の判定に混ぜない
-    const kind = body.kind === "note" ? "note" : undefined;
-    if (!addComment(id, body.text, actor, kind)) {
+    const ok = body.kind === "note" ? addNote(id, body.text, actor) : addComment(id, body.text, actor);
+    if (!ok) {
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
     return NextResponse.json({ ok: true }, { status: 201 });

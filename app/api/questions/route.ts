@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateApi } from "@/lib/auth";
+import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { askQuestion, listOpenQuestions } from "@/lib/questions";
 import { ValidationError } from "@/lib/tasks";
 
@@ -14,6 +14,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
   const body = await req.json().catch(() => null);
   if (!body?.taskId || !body?.text) {
     return NextResponse.json({ error: "taskId and text are required" }, { status: 400 });

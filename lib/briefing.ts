@@ -1,7 +1,7 @@
 import { and, desc, eq, like, notInArray, or, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, tasks } from "./schema";
-import { getTask, toApi, type Task } from "./tasks";
+import { getTask, latestReviewResult, toApi, type Task } from "./tasks";
 import { questionsForTask } from "./questions";
 import { STATUS_LABEL_JA } from "./labels";
 
@@ -55,19 +55,24 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     .all()
     .map((c) => {
       try {
-        return { actor: c.actor, text: String(JSON.parse(c.detail ?? "{}").text ?? "") };
+        const detail = JSON.parse(c.detail ?? "{}");
+        return { actor: c.actor, text: String(detail.text ?? ""), kind: detail.kind as string | undefined };
       } catch {
-        return { actor: c.actor, text: "" };
+        return { actor: c.actor, text: "", kind: undefined };
       }
     })
     .filter((c) => c.text);
 
-  // 差し戻しと完了報告はループの生命線なので、全文を専用セクションで渡す
-  const rejection = comments.find((c) => c.text.startsWith("🔙 差し戻し:"));
+  // 差し戻しと完了報告はループの生命線なので、全文を専用セクションで渡す。判定はコメントの種類で行う(本文の絵文字は見ない)。
+  // 差し戻しの後で承認された物は、片付いた指摘として「過去の差し戻し」に格下げする
+  const rejection = comments.find((c) => c.kind === "reject");
   if (rejection) {
-    md += `\n## ⚠ 直近の差し戻し(このフィードバックに必ず対応すること)\n${rejection.text}\n`;
+    md +=
+      latestReviewResult(id) === "reject"
+        ? `\n## ⚠ 直近の差し戻し(このフィードバックに必ず対応すること)\n${rejection.text}\n`
+        : `\n## 過去の差し戻し(その後に承認済み。参考)\n${rejection.text}\n`;
   }
-  const lastReport = comments.find((c) => c.text.startsWith("✅ 完了報告"));
+  const lastReport = comments.find((c) => c.kind === "report");
   if (lastReport) {
     md += `\n## 前回の完了報告(全文)\n${lastReport.text}\n`;
   }

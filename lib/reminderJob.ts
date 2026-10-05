@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, isNull, like, notInArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, notificationLog, tasks } from "./schema";
-import { listUnreviewed, promoteScheduled, releaseStaleAssignments, staleTasks, todayStr, toApi, type Task } from "./tasks";
+import { listUnreviewed, promoteScheduled, releaseStaleAssignments, STALE_BUNDLE, staleTasks, todayStr, toApi, type Task } from "./tasks";
 import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
 
@@ -90,11 +90,12 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     const tomorrow = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
     const surfaced = promotedToday(today);
-    // AI停滞は専用行で通知するので、期限系の行からは除外して二重に騒がない
-    const aiStale = staleTasks().filter(
-      (s) => s.kind === "ai_unstarted" || s.kind === "claim_expired" || s.kind === "ai_backlog"
-    );
-    const aiStaleIds = new Set(aiStale.map((s) => s.task.id));
+    // AI停滞は専用行で通知するので、期限系の行からは除外して二重に騒がない。
+    // 束はホームの停滞レーダーと同じ(STALE_BUNDLE)。AI担当の Backlog は自分が止めている物として別の行に出す
+    const stale = staleTasks();
+    const aiStale = stale.filter((s) => STALE_BUNDLE[s.kind] === "ai");
+    const aiBacklog = stale.filter((s) => s.kind === "ai_backlog");
+    const aiStaleIds = new Set([...aiStale, ...aiBacklog].map((s) => s.task.id));
     const overdue = tasksDueOn("<", today).filter((t) => !aiStaleIds.has(t.id));
     const dueToday = tasksDueOn("=", today).filter((t) => !aiStaleIds.has(t.id));
     const dueTomorrow = tasksDueOn("=", tomorrow).filter((t) => !aiStaleIds.has(t.id));
@@ -117,6 +118,8 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     if (unreviewed.length) lines.push(`🔍 検収待ち ${unreviewed.length}件: ${titles(unreviewed, 2)}`);
     if (aiStale.length)
       lines.push(`🤖 AI委任で止まっている ${aiStale.length}件: ${titles(aiStale.map((s) => s.task))}`);
+    if (aiBacklog.length)
+      lines.push(`📦 AIへ出していない(Backlog のAI委任) ${aiBacklog.length}件: ${titles(aiBacklog.map((s) => s.task))}`);
 
     const isMonday = new Date(`${today}T00:00:00`).getDay() === 1;
     if (isMonday) lines.push("📋 月曜: 週次レビューで棚卸しを");

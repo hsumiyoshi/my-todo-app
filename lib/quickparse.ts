@@ -91,12 +91,12 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   if (acSplit.length > 1) {
     let acText = acSplit.slice(1).join(" ac:").trim();
     input = acSplit[0];
-    // 受け入れ条件の末尾に続くトークン(`X ac:条件 @ai p1` など)は救出して解釈する
-    const acWords = acText.split(/\s+/);
-    while (acWords.length > 1 && tryConsume(acWords[acWords.length - 1])) {
-      acWords.pop();
+    // 受け入れ条件の末尾に続くトークン(`X ac:条件 @ai p1` など)は救出して解釈する。
+    // 条件の中の改行は残す(貼り付けた箇条書きを1行に潰さない)
+    let m: RegExpMatchArray | null;
+    while ((m = acText.match(/^([\s\S]*\S)\s+(\S+)$/)) && tryConsume(m[2])) {
+      acText = m[1];
     }
-    acText = acWords.join(" ");
     acceptance = acText || undefined;
   }
 
