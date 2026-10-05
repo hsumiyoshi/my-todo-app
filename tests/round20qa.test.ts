@@ -102,9 +102,10 @@ test("R20-M10 取り下げの後に claim しただけでは、取り下げを�
 
 test("R20-M15 1行目が選択肢「続ける」と一致する回答は、2行目以降に関係なく片付けの印を付けない", () => {
   const t = aiTask("M15");
-  const q = askQuestion(t.id, "片付けますか?", ["Archive する", "続ける"], AI1);
-  // 20回目から「続ける」で始まるだけでは印を外さない(先頭の行が選択肢と一致する時だけ)
-  answerQuestion(q.id, "続ける\n理由: アーカイブは来月考える", "human");
+  // 20回目から「続ける」で始まるだけでは印を外さない(先頭の行が選択肢と一致する時だけ)。
+  // 選択肢自体が片付けの語を含む時に、先頭の行で一致を見ていることを確かめる
+  const q = askQuestion(t.id, "片付けますか?", ["Archive する", "古いログをアーカイブして続ける"], AI1);
+  answerQuestion(q.id, "古いログをアーカイブして続ける\n理由: 容量が足りない", "human");
   const it = bucketOf(AI1, t.id);
   assert.equal(it?.bucket, "answered");
   assert.equal(it?.detail.archiveRequested, undefined);
