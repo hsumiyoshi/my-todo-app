@@ -3340,31 +3340,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   min-width: min(40%, 240px);
 }
 
-/* モバイル: コメント入力中はバーをキーボードの真上に固定し、裏の本文をスクロールできるようにする */
-@media (max-width: 700px) {
-  .comment-box.composing {
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    bottom: calc(var(--kb-inset, 0px) + 8px);
-    z-index: 60;
-    margin: 0;
-    padding: 8px 10px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    box-shadow: var(--shadow-pop);
-  }
-  .comment-box.composing textarea {
-    max-height: 32vh;
-    overflow-y: auto !important;
-  }
-  /* 固定化で流れから抜けた分の場所取り(レイアウトジャンプ防止) */
-  .compose-spacer {
-    height: 120px;
-  }
-}
-
 /* ===== モバイル: 右下の＋ボタンと追加モーダル(上部の入力欄は置き換え) ===== */
 .add-fab {
   display: none;

@@ -11,8 +11,7 @@ interface Shown {
 const MAX_TOASTS = 3;
 
 /** 画面下に固定され、トーストと重なりうる物 */
-const BOTTOM_FIXED =
-  ".process-actions, .weekly-card .weekly-actions, .attention-pop.open, .popover.status-sheet, .comment-box.composing";
+const BOTTOM_FIXED = ".process-actions, .weekly-card .weekly-actions, .attention-pop.open, .popover.status-sheet";
 
 /**
  * 画面下の共通トースト(完了の取り消し・追加・送信失敗・送信待ち)。

@@ -44,12 +44,13 @@ export default function TaskModal({
     if (!overlay) return;
     const vv = window.visualViewport;
 
+    // 入力中か。入力中は下に余白を足し、ページの最後の方の欄でも中ほどまで送れるようにする
+    // (キーボードの高さの計測が小さめにずれても、送る余地が尽きて欄が隠れないように)
+    let typing = false;
     const onViewportChange = () => {
-      if (!vv) return;
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      overlay.style.paddingBottom = inset > 0 ? `${inset}px` : "";
-      // 固定表示のコメント入力バーがキーボードの真上に座れるよう高さを配る
-      overlay.style.setProperty("--kb-inset", `${inset}px`);
+      const inset = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+      const room = Math.max(inset, typing && window.matchMedia("(pointer: coarse)").matches ? window.innerHeight * 0.5 : 0);
+      overlay.style.paddingBottom = room > 0 ? `${Math.round(room)}px` : "";
     };
     vv?.addEventListener("resize", onViewportChange);
     vv?.addEventListener("scroll", onViewportChange);
@@ -57,22 +58,43 @@ export default function TaskModal({
     const onFocusIn = (e: FocusEvent) => {
       const el = e.target as HTMLElement;
       if (!["TEXTAREA", "INPUT"].includes(el.tagName)) return;
+      typing = true;
+      onViewportChange();
       // キーボードのアニメーション完了後にインセットを再計測する
       // (iOSはresizeイベントの発火タイミングが揺れるため保険をかける)
       setTimeout(onViewportChange, 350);
-      // コメント欄は入力中キーボード上に固定表示されるのでスクロール不要
-      if (el.closest(".comment-box")) return;
-      // キーボードのアニメーション完了を待ってから見える位置へ
-      setTimeout(() => {
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-      }, 300);
+      // キーボードのアニメーション完了を待ってから、キーボードを除いた見える範囲の中ほどへ寄せる。
+      // scrollIntoView の center は画面全体の中央に合わせるので、iOS では下半分がキーボードと
+      // 浮いた入力補助バー(^ ∨ ✓)に隠れる。キーボードの出が遅い時のため2回合わせる
+      const reveal = () => {
+        if (document.activeElement !== el) return;
+        const r = el.getBoundingClientRect();
+        const top = vv ? vv.offsetTop : 0;
+        const height = vv ? vv.height : window.innerHeight;
+        // 欄が高い時は上端を見せる(書き出しと直前の本文が見える方を取る)
+        const target = r.height > height / 2 ? top + 16 : top + height / 2 - r.height / 2 - 24;
+        const delta = r.top - target;
+        if (Math.abs(delta) > 4) overlay.scrollBy({ top: delta, behavior: "smooth" });
+      };
+      setTimeout(reveal, 300);
+      setTimeout(reveal, 700);
     };
     overlay.addEventListener("focusin", onFocusIn);
+    // 入力欄から抜けたら余白を戻す(別の欄へ移っただけなら続けて入力中)
+    const onFocusOut = () => {
+      setTimeout(() => {
+        const el = document.activeElement as HTMLElement | null;
+        typing = !!el && overlay.contains(el) && ["TEXTAREA", "INPUT"].includes(el.tagName);
+        onViewportChange();
+      }, 250);
+    };
+    overlay.addEventListener("focusout", onFocusOut);
 
     return () => {
       vv?.removeEventListener("resize", onViewportChange);
       vv?.removeEventListener("scroll", onViewportChange);
       overlay.removeEventListener("focusin", onFocusIn);
+      overlay.removeEventListener("focusout", onFocusOut);
     };
   }, []);
 
