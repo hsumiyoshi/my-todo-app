@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
-import { addComment, addNote, ValidationError } from "@/lib/tasks";
+import { addComment, addNote, archiveByFollowUp, ValidationError } from "@/lib/tasks";
 import { answerViaCommentWithTask, questionsForTask } from "@/lib/questions";
 
 const listOpenCount = (id: string) => questionsForTask(id).filter((q) => !q.answeredAt).length;
@@ -31,6 +31,9 @@ export async function POST(req: NextRequest, { params }: Params) {
           { status: 201 }
         );
       }
+      // 片付けを望んだらしい回答の後の「Archive する」は、その場で片付ける
+      const archived = archiveByFollowUp(id, body.text, actor);
+      if (archived) return NextResponse.json({ ok: true, task: archived, archivedByComment: true }, { status: 201 });
     }
     const ok = body.kind === "note" ? addNote(id, body.text, actor) : addComment(id, body.text, actor);
     if (!ok) {

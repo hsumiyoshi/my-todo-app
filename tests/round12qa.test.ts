@@ -74,8 +74,9 @@ test("S8 再 claim: 切れた占有の取り直しは記録し、今回の着手
   getDb().update(activityLog).set({ createdAt: ago(1) }).where(and(eq(activityLog.taskId, t.id), eq(activityLog.action, "comment"))).run();
   claimTask(t.id, AI1);
   assert.equal(logsOf(t.id, "claim").length, 2);
-  // 12回目から、占有が切れるほど間の空いた claim は前の作業との区切り。切れる前の指示は今回の読み落としに数えない
-  assert.equal(completeTask(t.id, "やった", AI1)?.unreadHumanComment, undefined);
+  // 12回目は、占有が切れるほど間の空いた claim を区切りにして、切れる前の指示を数えなかった。
+  // 22回目から、どのAIも返していない指示は数える(着手前・手放した後に書いた指示が読まれないまま自動承認された)
+  assert.equal(completeTask(t.id, "やった", AI1)?.unreadHumanComment, "前の作業への指示");
 });
 
 test("S9 読み落とし: 人間が Todo へ戻した後に claim せず完了しても、前の着手からの指示を知らせる", () => {

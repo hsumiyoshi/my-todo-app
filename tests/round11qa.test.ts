@@ -211,7 +211,8 @@ test("読み落とし: 種類つきの人間の記録(回答・差し戻し)は�
   updateTask(u.id, { status: "todo" }, AI1);
   updateTask(u.id, { status: "doing" }, AI1);
   spreadLogs(u.id);
-  assert.equal(completeTask(u.id, "やった", AI1)?.unreadHumanComment, undefined);
+  // 22回目から、どのAIも返していない指示は、作業から一度離れた後でも読み落としに数える(手放した回の指示が黙って落ちた)
+  assert.equal(completeTask(u.id, "やった", AI1)?.unreadHumanComment, "前の作業への指示");
 });
 
 test("待ち行列: 他のセッションが占有中の委任は数えない", () => {

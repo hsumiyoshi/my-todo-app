@@ -611,7 +611,7 @@ const MUTANTS = [
   ["lib/tasks.ts","    plan.changes.claimedBy = null;\n    plan.changes.claimedAt = null;\n  }\n  Object.assign(changes, plan.changes);","    plan.changes.claimedBy = null;\n  }\n  Object.assign(changes, plan.changes);","R19-M19 手を引いた時に占有の時刻を残す(24時間後に「作業が止まった」として戻す)"],
   // 19回目: 自分で足した判定
   ["lib/questions.ts", "  const ambiguous = options?.find((o) => ambiguousArchiveOption(o));", "  const ambiguous = undefined as string | undefined;", "片付けと紛らわしい選択肢を受け付ける"],
-  ["lib/tasks.ts","  if (head === archive || head.startsWith(archive)) return true;","  if (head === archive) return true;","理由つきの「Archive する(…)」を紛らわしい選択肢に数えない"],
+  ["lib/tasks.ts","  if (head === archive || (head.startsWith(archive) && /^[(（]/u.test(head.slice(archive.length)))) return true;","  if (head === archive) return true;","理由つきの「Archive する(…)」を紛らわしい選択肢に数えない"],
   ["lib/tasks.ts","  if (opts.some((o) => o.trim() !== ARCHIVE_OPTION && normalizeAnswer(o) === norm)) return false;","","選択肢と一致する回答(「古いログをアーカイブして続ける」)にも片付けの印を付ける"],
   ["lib/answerTarget.ts","  const archive = open.find((q) => q.options.length > 0 && archivesWithOptions(q.options, text));","  const archive = undefined as Q | undefined;","コメント欄の「Archive する」を最も古い作業の質問への回答にする"],
   ["lib/tasks.ts", "        before ? lte(activityLog.createdAt, before) : undefined", "        undefined", "差し戻しの欄の着手を、差し戻しの後の claim で探す"],
@@ -648,10 +648,10 @@ const MUTANTS = [
   ["lib/tasks.ts","    .filter((q) => !entered || (q.answeredAt ?? \"\") >= entered)\n    // 取り下げの記録","    .slice(-1)\n    // 取り下げの記録","最後に答えた質問だけで片付けを望んだかを決める"],
   // 21回目: 自分で足した判定
   ["lib/tasks.ts", "      pending.length > 0 || changed.length > 0 ? { noAutoApprove: true } : {}", "      {}", "読み落とし・書き換えがある日課も自動承認する"],
-  ["lib/tasks.ts", "  const unreadSince = prior && prior < since ? prior : since;", "  const unreadSince = since;", "前のセッションへの指示を、完了の読み落としに数えない"],
+  ["lib/tasks.ts","  const unreadSince = unreadStart(existing, since);","  const unreadSince = since;","前のセッションへの指示を、完了の読み落としに数えない"],
   ["lib/aiView.ts", "        ...(earlier.length ? { earlierInstructions: earlier } : {}),", "", "前のセッションへの指示を、引き継いだセッションの作業中の欄に添えない"],
   ["lib/tasks.ts", "  if (laterNote) return false;", "", "片付けを望んだらしい回答の後の人間の書き足しを見ない"],
-  ["lib/aiView.ts", "        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),", "", "受け取った後の片付けを望んだらしい委任に印を付けない"],
+  ["lib/aiView.ts","        ...turn,\n        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),","        ...turn,","受け取った後の片付けを望んだらしい委任に印を付けない"],
   ["lib/tasks.ts", "  return /^(する|して|しておく|します|しよう|へ|に|へ移す|に移す|へ入れる|に入れる|にする|済み|済|)$/u.test(rest);", "  return true;", "片付けの語で始まる選択肢をすべて断る(作業の中身・否定も断る)"],
   // --- 21回目: QA の壊し方(20回目の判定)。22個中16個が素通りし、14個をテストで塞いだ。
   // 除いた: M1(占有していないAIの手の引き方は D46 の決めに依る)・M9(BUG-1 の直しで結果が揃う)・M14/M15(MCP の受け口でユニットテストの外)
@@ -673,6 +673,12 @@ const MUTANTS = [
   ["lib/tasks.ts","        ? { reason: \"unclaimed\" }\n        : undefined","        ? undefined\n        : undefined","R21-M20 手を引いた委任の webhook に理由を付けず、1日1回の制限もかけない"],
   ["lib/dispatch.ts","    if (!now || now.status !== \"todo\" || now.assigneeType !== \"ai\") return;","    if (!now) return;","R21-M21 回答で片付けた委任にも ai_task_ready を送る"],
   ["lib/tasks.ts","  const d = lastDoing(id);\n  const c = lastClaimAt(id, actor);\n  return d?.actor === \"human\" && !!c && d.at > c;","  const d = lastDoing(id);\n  const c = lastClaimAt(id, actor);\n  return d?.actor === \"human\" && !!c;","R21-M22 人間が先に作業中にした物を、後から手伝うAIにも引き取りと見なす(claim の時刻と比べない)"],
+  // 22回目: 自分で足した判定
+  ["lib/tasks.ts", "  if (lastAiComment) return lastAiComment;\n  if (row.assigneeType !== \"ai\") return since;", "  if (lastAiComment) return lastAiComment;\n  return since;", "AIの発言が無いAI担当で、着手前の指示を読み落としに数えない"],
+  ["lib/tasks.ts", "        return !d.kind && others.includes(normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\"));", "        return !d.kind;", "何を書き足しても片付けを望んだ印を外す"],
+  ["lib/tasks.ts", "  if (actor !== \"human\" || !isArchiveAnswer(text) || !archiveRequestPending(id)) return null;", "  return null;", "片付けを望んだ後の「Archive する」の書き足しで片付けない"],
+  ["lib/aiView.ts", "        // 回答で作業中と占有が戻った物にも、片付けを望んだらしい回答の印を付ける(作業の続きとして先頭に返っていた)\n        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),", "", "作業中の欄に片付けを望んだらしい回答の印を付けない"],
+  ["lib/tasks.ts", "    logActivity(id, SYSTEM_ACTOR, \"comment\", { kind: \"note\", text: `⚠ ${manualReviewReason}` });", "", "自動承認しなかった理由を履歴に残さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

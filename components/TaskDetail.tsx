@@ -764,7 +764,7 @@ export default function TaskDetail({
         setComment("");
         // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
         const posted = await res.json().catch(() => null);
-        if (posted?.answeredQuestion && posted?.task?.status === "archived") {
+        if ((posted?.answeredQuestion || posted?.archivedByComment) && posted?.task?.status === "archived") {
           // コメント欄で「Archive する」と答えて片付いた: 質問カードで答えた時と同じく知らせて閉じる
           handleArchived(posted.withdrawnOthers ?? 0);
           return;

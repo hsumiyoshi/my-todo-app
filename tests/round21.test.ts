@@ -63,12 +63,15 @@ test("コメント欄の回答先は画面と台帳で同じ関数で決める(�
   assert.equal(answerViaCommentWithTask(t.id, "アーカイブはしないで続けて", "human")?.question.id, q1.id);
 });
 
-test("片付けを望んだらしい回答の後に人間がコメントで書き足したら、聞き直しの印を外す", () => {
+test("片付けを望んだらしい回答の後の書き足しは、片付け以外の選択肢と同じ言葉の時だけ聞き直しの印を外す", () => {
   const t = createTask({ title: "書き足し", status: "todo", assigneeType: "ai" }, "human");
   answerQuestion(askQuestion(t.id, "まだ要る?", ["Archive する", "続ける"], AI1).id, "アーカイブして", "human");
   assert.equal(archiveRequestPending(t.id), true);
   spreadLogs(t.id);
-  addComment(t.id, "やっぱり続けて", "human");
+  // 22回目: 何を書き足しても外れ、AIが再開していた
+  addComment(t.id, "お願いします", "human");
+  assert.equal(archiveRequestPending(t.id), true);
+  addComment(t.id, "続ける", "human");
   assert.equal(archiveRequestPending(t.id), false);
 });
 

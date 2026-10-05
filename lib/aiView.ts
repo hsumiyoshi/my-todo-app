@@ -182,6 +182,8 @@ export function sessionView(me: Actor): SessionView {
         claimedAt: t.claimedAt,
         ...humanNote(t, start, true),
         ...(earlier.length ? { earlierInstructions: earlier } : {}),
+        // 回答で作業中と占有が戻った物にも、片付けを望んだらしい回答の印を付ける(作業の続きとして先頭に返っていた)
+        ...(archiveRequestPending(t.id) ? { archiveRequested: true } : {}),
         ...(changed.length ? { changedFields: changed } : {}),
         ...(humanStarted ? { humanStarted: true } : {}),
       });
