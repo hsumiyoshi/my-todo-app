@@ -257,7 +257,7 @@ export function listReminders(): Reminders {
   return { dueSoon, upcoming };
 }
 
-export type ViewName = "today" | "inbox" | "due" | "timeline" | "horizon";
+export type ViewName = "today" | "inbox" | "due" | "timeline" | "horizon" | "calendar";
 
 /** YYYY-MM-DD形式かつ実在する日付のみ受け付ける(2026-13-99の混入防止) */
 /**
@@ -351,6 +351,9 @@ export interface TaskFilters {
   view?: ViewName;
   /** view=timeline の対象日 (YYYY-MM-DD)。省略時は今日 */
   date?: string;
+  /** view=calendar の期間 (YYYY-MM-DD、両端を含む)。週・月のカレンダーが使う */
+  from?: string;
+  to?: string;
   statuses?: string[];
   tag?: string;
   project?: string;
@@ -399,6 +402,21 @@ export function listTasks(filters: TaskFilters): Task[] {
       or(inArray(tasks.status, ["todo", "doing"]), dateMatched)!
     )!;
     conditions.push(or(like(tasks.timeBlockStart, `${date}%`), candidates)!);
+    orderBy = [asc(tasks.timeBlockStart), asc(tasks.createdAt)];
+  } else if (filters.view === "calendar") {
+    // 週・月のカレンダー: 期間内にタイムブロック・予定日・締切のどれかがあるタスク。
+    // 完了も取り消し線付きで出す(何をやったかの記録として)。Archive は出さない
+    const from = filters.from ?? todayStr();
+    const to = filters.to ?? from;
+    const toNext = addDays(to, 1);
+    conditions.push(
+      notInArray(tasks.status, ["archived"]),
+      or(
+        and(sql`${tasks.timeBlockStart} >= ${from}`, sql`${tasks.timeBlockStart} < ${toNext}`),
+        and(sql`${tasks.scheduledDate} >= ${from}`, sql`${tasks.scheduledDate} <= ${to}`),
+        and(sql`${tasks.dueDate} >= ${from}`, sql`${tasks.dueDate} <= ${to}`)
+      )!
+    );
     orderBy = [asc(tasks.timeBlockStart), asc(tasks.createdAt)];
   } else if (filters.view === "due") {
     conditions.push(isNotNull(tasks.dueDate), notInArray(tasks.status, ["done", "archived"]));

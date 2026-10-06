@@ -4878,3 +4878,297 @@ button.horizon-head {
   font-weight: 600;
   color: var(--ai-text);
 }
+
+/* ===== 週・月のカレンダー(タイムラインの拡張) ===== */
+.calendar-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+/* 週: 左に時刻、右に7日。見出しと終日の行は固定し、時間の格子だけを縦に送る */
+.cal-week {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.cal-week-head,
+.cal-allday,
+.cal-week-body {
+  display: grid;
+  grid-template-columns: 40px repeat(7, minmax(0, 1fr));
+}
+.cal-week-head {
+  border-bottom: 1px solid var(--border);
+}
+.cal-gutter {
+  border-right: 1px solid var(--border);
+}
+.cal-day-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.cal-day-head:hover {
+  background: var(--selected);
+}
+.cal-dow {
+  font-size: 11px;
+}
+.cal-dom {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cal-day-head.weekend .cal-dow {
+  color: var(--text-3);
+}
+.cal-day-head.today .cal-dom {
+  color: var(--surface);
+  background: var(--accent);
+  border-radius: 999px;
+  min-width: 26px;
+  text-align: center;
+}
+.cal-allday {
+  border-bottom: 1px solid var(--border);
+  max-height: 96px;
+  overflow-y: auto;
+}
+.cal-allday-label {
+  font-size: 10px;
+  color: var(--text-3);
+  padding: 4px 2px;
+  text-align: center;
+}
+.cal-allday-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  min-width: 0;
+  border-right: 1px solid var(--border);
+}
+.cal-week-scroll {
+  max-height: calc(100dvh - 240px);
+  min-height: 320px;
+  overflow-y: auto;
+}
+.cal-week-body {
+  position: relative;
+}
+.cal-hours {
+  position: relative;
+}
+.cal-hour-label {
+  position: absolute;
+  right: 4px;
+  transform: translateY(-50%);
+  font-size: 10px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.cal-hour-label:first-child {
+  transform: none;
+}
+.cal-day-col {
+  position: relative;
+  min-width: 0;
+  border-right: 1px solid var(--border);
+}
+.cal-day-col.today {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.cal-hour-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border);
+}
+.cal-block {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 1px 3px;
+  border-left: 3px solid;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.25;
+  overflow: hidden;
+  cursor: pointer;
+  color: var(--text);
+}
+.cal-block-time {
+  font-size: 10px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.cal-block-title {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.cal-block.struck .cal-block-title,
+.cal-chip.struck .cal-chip-title {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+.cal-drop-preview {
+  position: absolute;
+  left: 1px;
+  right: 2px;
+  border: 2px dashed var(--accent);
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--accent);
+  pointer-events: none;
+}
+/* 予定日・締切・時刻の付いた予定の1行 */
+.cal-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  border: 0;
+  border-left: 3px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--selected);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+.cal-chip-time {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.cal-chip-due {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--danger);
+}
+.cal-chip.cal-kind-due {
+  border-left-color: var(--danger);
+}
+.cal-chip-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 月: 7列×6週のマス。1マス3件まで、超えた分は「+n件」 */
+.cal-month {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.cal-month-head,
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.cal-month-dow {
+  padding: 4px 0;
+  font-size: 11px;
+  text-align: center;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+}
+.cal-month-dow.weekend {
+  color: var(--text-3);
+}
+.cal-month-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 92px;
+  padding: 2px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.cal-month-cell:nth-child(7n) {
+  border-right: 0;
+}
+.cal-month-cell.other-month {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.cal-month-cell.other-month .cal-month-date {
+  color: var(--text-3);
+}
+.cal-month-date {
+  align-self: flex-start;
+  min-width: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cal-month-cell.today .cal-month-date {
+  background: var(--accent);
+  color: var(--surface);
+}
+.cal-more {
+  align-self: flex-start;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+/* スマホ: 列が細いので、時刻を詰めて題を優先する */
+@media (max-width: 640px) {
+  .cal-week-head,
+  .cal-allday,
+  .cal-week-body {
+    grid-template-columns: 30px repeat(7, minmax(0, 1fr));
+  }
+  .cal-block-time,
+  .cal-chip-time {
+    display: none;
+  }
+  .cal-month-cell {
+    min-height: 64px;
+  }
+  /* 狭いマスでは「締切」の文字を出さず、赤い線で示して題を見せる */
+  .cal-chip-due {
+    display: none;
+  }
+  .cal-chip {
+    font-size: 10px;
+    padding: 0 2px;
+  }
+}
+
+/* 日・週・月の切り替えはスマホでも出す(一覧の表示切替を隠す規則より優先する) */
+.page-header .seg-control.timeline-modes {
+  display: inline-flex;
+}

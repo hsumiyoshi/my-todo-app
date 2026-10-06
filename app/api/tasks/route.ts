@@ -27,10 +27,11 @@ export async function GET(req: NextRequest) {
   const date = params.get("date");
   const filters: TaskFilters = {
     view:
-      view && ["today", "inbox", "due", "timeline", "horizon"].includes(view)
+      view && ["today", "inbox", "due", "timeline", "horizon", "calendar"].includes(view)
         ? (view as ViewName)
         : undefined,
     date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
+    ...calendarRange(params.get("from"), params.get("to")),
     statuses: params.get("status")?.split(",").filter(Boolean),
     tag: params.get("tag") ?? undefined,
     project: params.get("project") ?? undefined,
@@ -98,4 +99,12 @@ export async function POST(req: NextRequest) {
     }
     throw err;
   }
+}
+
+/** カレンダーの期間。日付の形で、from <= to、最長 62 日(月表示の6週)に限る */
+function calendarRange(from: string | null, to: string | null): { from?: string; to?: string } {
+  const ok = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  if (!ok(from) || !ok(to) || from > to) return {};
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+  return days <= 62 ? { from, to } : {};
 }

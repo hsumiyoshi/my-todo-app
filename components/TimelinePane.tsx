@@ -11,33 +11,33 @@ import { fmtLong } from "./dates";
 const DAY_START_HOUR = 0;
 const DAY_END_HOUR = 24;
 /** 初期表示でスクロールを合わせる時刻 */
-const INITIAL_SCROLL_HOUR = 6;
-const PX_PER_MIN = 0.8; // 48px / 時間
-const SNAP_MIN = 30;
+export const INITIAL_SCROLL_HOUR = 6;
+export const PX_PER_MIN = 0.8; // 48px / 時間
+export const SNAP_MIN = 30;
 const RESIZE_SNAP_MIN = 15;
-const DEFAULT_DURATION_MIN = 60;
+export const DEFAULT_DURATION_MIN = 60;
 
-function todayLocal(): string {
+export function todayLocal(): string {
   return new Date().toLocaleDateString("sv-SE");
 }
 
-function shiftDate(date: string, days: number): string {
+export function shiftDate(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00`);
   d.setDate(d.getDate() + days);
   return d.toLocaleDateString("sv-SE");
 }
 
-function minutesOf(local: string): number {
+export function minutesOf(local: string): number {
   return Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
 }
 
-function toLocalDatetime(date: string, minutes: number): string {
+export function toLocalDatetime(date: string, minutes: number): string {
   const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
   const mm = String(minutes % 60).padStart(2, "0");
   return `${date}T${hh}:${mm}:00`;
 }
 
-function formatTime(minutes: number): string {
+export function formatTime(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
@@ -50,7 +50,7 @@ interface Block {
 }
 
 /** 重なるブロックにレーンを割り当てる(貪欲法) */
-function layoutBlocks(blocked: ApiTask[]): Block[] {
+export function layoutBlocks(blocked: ApiTask[]): Block[] {
   const items = blocked
     .map((task) => ({
       task,
@@ -84,9 +84,22 @@ function layoutBlocks(blocked: ApiTask[]): Block[] {
   return withLane;
 }
 
-export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => void }) {
+export default function TimelinePane({
+  onEdit,
+  initialDate,
+  onDateChange,
+}: {
+  onEdit: (task: ApiTask) => void;
+  /** 週・月のカレンダーで日付を押した時に、その日を開く */
+  initialDate?: string;
+  onDateChange?: (date: string) => void;
+}) {
   const router = useRouter();
-  const [date, setDate] = useState(todayLocal());
+  const [date, setDateState] = useState(initialDate ?? todayLocal());
+  const setDate = (d: string) => {
+    setDateState(d);
+    onDateChange?.(d);
+  };
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   // 下端ドラッグでのリサイズ中のプレビュー
   const [preview, setPreview] = useState<{ id: string; endMin: number } | null>(null);
