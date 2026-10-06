@@ -14,7 +14,7 @@ import {
 } from "./schema";
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer } from "./answerTarget";
-import { dispatchAiTask } from "./dispatch";
+import { dispatchAiTask, notifyDelivered, notifyReply } from "./dispatch";
 import { CLAIM_TTL_MS, claimActive, planTransition } from "./transitions";
 
 export { CLAIM_TTL_MS, claimActive };
@@ -954,6 +954,8 @@ export function createTask(
     claimedAt: (plan.changes.claimedAt as string | undefined) ?? null,
     recur: input.recur || null,
     recurFrom: opts.recurFrom ?? null,
+    aiDigest: null,
+    aiDigestAt: null,
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
@@ -1675,12 +1677,70 @@ export function addComment(id: string, text: string, actor: Actor, kind?: Commen
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return false;
   assertNotHeldByOther(existing, actor, "comment");
+  // AIが人間のコメントに返す時は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
+  const replying = actor.startsWith("ai:") && !kind && lastCommentIsHumanInstruction(id);
   logActivity(id, actor, "comment", kind ? { text: text.trim(), kind } : { text: text.trim() });
+  if (replying) notifyReply(existing, actor, text);
   // 占有者の途中経過コメントも「触っている」証拠なので占有を延ばす
   if (existing.claimedBy === actor) {
     db.update(tasks).set({ claimedAt: nowIso() }).where(eq(tasks.id, id)).run();
   }
   return true;
+}
+
+export const AI_DIGEST_MAX_LINES = 3;
+export const AI_DIGEST_MAX_LINE = 100;
+
+/**
+ * AIが保つ要約・現状を書き換える(空文字で消す)。
+ * 人間の題名・説明は変えられないので、別の欄に持つ(「あとで読む」の題では一覧で中身が分からず、
+ * 事業系タスクの「今北産業」を説明の先頭に保てなかった)。更新日時は動かさない(停滞の判定を延ばさない)
+ */
+export function setAiDigest(id: string, text: unknown, actor: Actor): Task | null {
+  if (!actor.startsWith("ai:")) throw new ValidationError("AIの要約は AI だけが書けます");
+  if (typeof text !== "string") throw new ValidationError("text は文字列で指定してください");
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length > AI_DIGEST_MAX_LINES) {
+    throw new ValidationError(`AIの要約は${AI_DIGEST_MAX_LINES}行までです(今は${lines.length}行)`);
+  }
+  const long = lines.find((l) => l.length > AI_DIGEST_MAX_LINE);
+  if (long) throw new ValidationError(`AIの要約は1行${AI_DIGEST_MAX_LINE}字までです: ${long.slice(0, 20)}…`);
+  const db = getDb();
+  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!existing) return null;
+  assertNotHeldByOther(existing, actor, "comment");
+  const digest = lines.length ? lines.join("\n") : null;
+  db.update(tasks)
+    .set({ aiDigest: digest, aiDigestAt: digest ? nowIso() : null })
+    .where(eq(tasks.id, id))
+    .run();
+  return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+}
+
+/** 最後のコメント(定型記録と system を除く)が、人間の書いた指示か */
+export function lastCommentIsHumanInstruction(id: string): boolean {
+  const rows = getDb()
+    .select({ actor: activityLog.actor, detail: activityLog.detail })
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(20)
+    .all();
+  for (const r of rows) {
+    if (r.actor === SYSTEM_ACTOR) continue;
+    let kind: string | undefined;
+    try {
+      kind = JSON.parse(r.detail ?? "{}").kind;
+    } catch {
+      continue;
+    }
+    if (kind === "note") continue;
+    return r.actor === "human" && !kind;
+  }
+  return false;
 }
 
 /**
@@ -3109,6 +3169,8 @@ export function completeTask(
         : `着手の後に人間が書き換えた欄(${changed.join("・")})があるため、自動承認していません`;
     logActivity(id, SYSTEM_ACTOR, "comment", { kind: "note", text: `⚠ ${manualReviewReason}` });
   }
+  // 人間の検収が要る納品は、人間へ知らせる(質問しか届かず、納品に気づけなかった)
+  if (actor.startsWith("ai:") && done.reviewedBy !== AUTO_REVIEWER) notifyDelivered(done, actor, text);
   return {
     task: done,
     autoApproved: done.reviewedBy === AUTO_REVIEWER,

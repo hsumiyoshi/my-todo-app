@@ -906,6 +906,17 @@ export default function TaskDetail({
         onChange={set("title")}
         placeholder="タスク名"
       />
+      {/* AIが保つ要約・現状(人間の題名・説明とは別。AIだけが set_ai_digest で書き換える) */}
+      {task?.aiDigest && (
+        <div className="ai-digest" aria-label="AIの要約・現状">
+          <span className="ai-digest-label">AIの要約・現状</span>
+          {task.aiDigest.split("\n").map((l, i) => (
+            <span key={i} className="ai-digest-line">
+              {l}
+            </span>
+          ))}
+        </div>
+      )}
       {editingDesc || !form.description.trim() ? (
         <AutoTextarea
           className="desc-input"

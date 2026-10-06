@@ -104,3 +104,14 @@ export function DueChip({ date, today, long }: { date: string; today: string; lo
     </span>
   );
 }
+
+/** AIが保つ要約の1行目を題の下に出す(「あとでよむ」の題では、一覧で中身が分からなかった) */
+export function DigestLine({ task }: { task: ApiTask }) {
+  const line = task.aiDigest?.split("\n")[0]?.trim();
+  if (!line) return null;
+  return (
+    <span className="row-digest" title="AIの要約">
+      {line}
+    </span>
+  );
+}

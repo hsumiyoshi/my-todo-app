@@ -30,6 +30,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   md += line("タグ", task.tags.length ? task.tags.map((t) => `#${t}`).join(" ") : null);
   md += line("見積り", task.estimateMin ? `${task.estimateMin}分` : null);
 
+  if (task.aiDigest) md += `\n## AIの要約・現状(set_ai_digest で更新する)\n${task.aiDigest}\n`;
   if (task.description) md += `\n## 説明\n${task.description}\n`;
   if (task.acceptance) md += `\n## 受け入れ条件(これを満たしたら完了)\n${task.acceptance}\n`;
   if (task.links.length) {

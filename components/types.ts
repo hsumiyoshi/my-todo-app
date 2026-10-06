@@ -33,6 +33,9 @@ export interface ApiTask {
   claimedAt: string | null;
   recur?: string | null;
   recurFrom?: string | null;
+  /** AIが保つ要約・現状(最大3行) */
+  aiDigest?: string | null;
+  aiDigestAt?: string | null;
   subtaskTotal?: number;
   subtaskDone?: number;
   parentSeq?: number | null;

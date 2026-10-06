@@ -40,6 +40,9 @@ export const tasks = sqliteTable("tasks", {
   recur: text("recur"),
   /** 繰り返しで作られたタスクの元タスクID(二重生成の防止) */
   recurFrom: text("recur_from"),
+  /** AIが保つ要約・現状(最大3行)。人間の題名・説明とは別に持ち、一覧には1行目を出す */
+  aiDigest: text("ai_digest"),
+  aiDigestAt: text("ai_digest_at"),
 });
 
 export const activityLog = sqliteTable("activity_log", {

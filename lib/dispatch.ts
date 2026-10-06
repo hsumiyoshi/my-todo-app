@@ -85,3 +85,42 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
     console.error("dispatch failed:", err);
   }
 }
+
+/** 通知に出すAIの名前(「AI <名前>」。質問の通知と同じ書き方) */
+function aiLabel(actor: string): string {
+  const name = actor.replace(/^ai:/, "").replace(/^[\w-]+:/, "");
+  return name ? `AI ${name}` : "AI";
+}
+
+const firstLine = (text: string) => {
+  const line = text.trim().split("\n").find((l) => l.trim()) ?? "";
+  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
+};
+
+/**
+ * AIが納品して検収待ちに入れた時に、人間へ知らせる(質問しか届かず、納品に気づけなかった)。
+ * 自動承認で閉じた物は人間の手が要らないので知らせない
+ */
+export function notifyDelivered(task: { id: string; seq: number | null; title: string }, actor: string, report: string): void {
+  if (!pushEnabled()) return;
+  void sendPushToAll({
+    title: `📦 ${aiLabel(actor)} の納品(検収待ち)`,
+    body: `#${task.seq} ${task.title}\n${firstLine(report)}`,
+    url: `/tasks/${task.id}`,
+    tag: `delivered-${task.id}`,
+  }).catch(() => {});
+}
+
+/**
+ * 人間のコメントにAIが返した時に、人間へ知らせる(add_comment は届かず、返事に気づけなかった)。
+ * 同じタスクの返信は端末で1通にまとまる(tag が同じ)
+ */
+export function notifyReply(task: { id: string; seq: number | null; title: string }, actor: string, text: string): void {
+  if (!pushEnabled()) return;
+  void sendPushToAll({
+    title: `💬 ${aiLabel(actor)} からの返信`,
+    body: `#${task.seq} ${task.title}\n${firstLine(text)}`,
+    url: `/tasks/${task.id}`,
+    tag: `reply-${task.id}`,
+  }).catch(() => {});
+}

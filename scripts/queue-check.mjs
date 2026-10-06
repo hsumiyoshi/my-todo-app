@@ -8,6 +8,8 @@
 //   TODO_URL        既定 https://sumiyoshi-todo.fly.dev
 //   TODO_ACTOR      既定 claude-code:app-dev(作業役と同じ名前で見る)
 //   RECENT_MIN      既定 90。占有がこの分数以内の作業中は、別の回が作業中とみなして数えない
+//   TODO_PROJECT    既定 my-todo-app。名指しの無い委任(共有プール)は、このプロジェクトの物だけ数える
+//                   (別のプロジェクトの委任で、毎時作業役を起こしていた)
 //
 // 結果は1行の JSON を標準出力に出し、終了コードでも返す
 //   0  対応が要るタスクは無い(status: "empty")
@@ -19,6 +21,7 @@ const token = process.env.TODO_API_TOKEN;
 const base = (process.env.TODO_URL || "https://sumiyoshi-todo.fly.dev").replace(/\/$/, "");
 const actor = process.env.TODO_ACTOR || "claude-code:app-dev";
 const recentMin = Number(process.env.RECENT_MIN || 90);
+const project = process.env.TODO_PROJECT || "my-todo-app";
 
 const done = (code, body) => {
   console.log(JSON.stringify(body));
@@ -85,7 +88,11 @@ try {
   for (const v of view.rejected ?? []) push("rejected", v.task);
   for (const v of view.answered ?? []) push("answered", v.task);
   for (const v of view.needsResponse ?? []) push("needsResponse", v.task);
-  for (const t of view.delegatedTodo ?? []) push("delegatedTodo", t);
+  // 委任は、自分の名指しの物と、名指しの無いこのプロジェクトの物だけ数える
+  for (const t of view.delegatedTodo ?? []) {
+    if (t.assigneeId === actor || (!t.assigneeId && t.project === project)) push("delegatedTodo", t);
+    else skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });
+  }
 
   done(items.length ? 10 : 0, { status: items.length ? "work" : "empty", items, skipped });
 } catch (err) {

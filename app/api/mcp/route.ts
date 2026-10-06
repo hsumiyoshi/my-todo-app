@@ -29,6 +29,7 @@ import {
   STALE_BUNDLE,
   STALE_KIND_LABELS,
   todayStr,
+  setAiDigest,
   updateTask,
   type Task,
   type TaskFilters,
@@ -492,6 +493,7 @@ const handler = createMcpHandler(
           dueDate: v.task.dueDate,
           hasAcceptance: !!v.task.acceptance,
           assigneeId: v.task.assigneeId,
+          project: v.task.project,
           // 締切超過・3日以内。一覧の先頭に寄せてある
           urgent: !!v.detail?.urgent,
           // 人間が答えずに取り下げた質問(同じ質問を繰り返さない)・AIの完了を取り消した印(何を直すか聞く)
@@ -526,9 +528,28 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "set_ai_digest",
+      {
+        description:
+          "AIが保つ要約・現状を書き換える(最大3行・1行100字。空文字で消す)。人間の題名・説明は変えずに、一覧の題の下に1行目、詳細に全行が出る。「あとで読む」系の題のタスクは中身の要約1行を、事業系タスクは「今北産業」(3行の現状)を保つ。進んだら書き直す",
+        inputSchema: { task_id: z.string(), text: z.string() },
+      },
+      async ({ task_id, text }) => {
+        try {
+          const task = setAiDigest(task_id, text, writer());
+          if (!task) return fail(new Error("not found"));
+          return ok({ ok: true, aiDigest: task.aiDigest });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
       "add_comment",
       {
-        description: "タスクにコメントを残す(作業報告・引き継ぎメモなど)",
+        description:
+          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間のコメントへの返事として書いた時は、人間に通知が届く(同じタスクの返信は1通にまとまる)",
         inputSchema: { id: z.string(), text: z.string() },
       },
       async ({ id, text }) => {
