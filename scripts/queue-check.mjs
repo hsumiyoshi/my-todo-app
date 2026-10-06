@@ -1,0 +1,93 @@
+// AIの作業キューに、対応が要るタスクがあるかだけを確かめる(定期チェックの見張り役が使う)。
+// 依存パッケージは使わない(npm install せずに node だけで動かす)。データベースは読むだけで書かない。
+//
+//   TODO_API_TOKEN=... node scripts/queue-check.mjs
+//
+// 環境変数
+//   TODO_API_TOKEN  必須。AIとして接続するトークン
+//   TODO_URL        既定 https://sumiyoshi-todo.fly.dev
+//   TODO_ACTOR      既定 claude-code:app-dev(作業役と同じ名前で見る)
+//   RECENT_MIN      既定 90。占有がこの分数以内の作業中は、別の回が作業中とみなして数えない
+//
+// 結果は1行の JSON を標準出力に出し、終了コードでも返す
+//   0  対応が要るタスクは無い(status: "empty")
+//   10 対応が要るタスクがある(status: "work"。items に欄・番号・題名)
+//   2  認証に失敗した(status: "auth_failed")
+//   1  それ以外の失敗(status: "error")
+
+const token = process.env.TODO_API_TOKEN;
+const base = (process.env.TODO_URL || "https://sumiyoshi-todo.fly.dev").replace(/\/$/, "");
+const actor = process.env.TODO_ACTOR || "claude-code:app-dev";
+const recentMin = Number(process.env.RECENT_MIN || 90);
+
+const done = (code, body) => {
+  console.log(JSON.stringify(body));
+  process.exit(code);
+};
+
+if (!token) done(1, { status: "error", message: "TODO_API_TOKEN がありません" });
+
+let sessionId;
+let nextId = 1;
+
+/** MCP の JSON-RPC を1回送る。応答は JSON と SSE のどちらでも読む */
+async function rpc(method, params) {
+  const res = await fetch(`${base}/api/mcp`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "X-Actor-Id": actor,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (res.status === 401 || res.status === 403) done(2, { status: "auth_failed", http: res.status });
+  if (!res.ok) throw new Error(`${method}: HTTP ${res.status}`);
+  sessionId = res.headers.get("mcp-session-id") || sessionId;
+  const text = await res.text();
+  const json = (res.headers.get("content-type") || "").includes("text/event-stream")
+    ? JSON.parse(
+        text
+          .split("\n")
+          .filter((l) => l.startsWith("data:"))
+          .map((l) => l.slice(5).trim())
+          .filter(Boolean)
+          .pop() ?? "null"
+      )
+    : JSON.parse(text);
+  if (json?.error) throw new Error(`${method}: ${json.error.message}`);
+  return json?.result;
+}
+
+try {
+  await rpc("initialize", {
+    protocolVersion: "2025-03-26",
+    capabilities: {},
+    clientInfo: { name: "queue-check", version: "1" },
+  });
+  const result = await rpc("tools/call", { name: "start_session", arguments: {} });
+  if (result?.isError) throw new Error(`start_session: ${result.content?.[0]?.text ?? "error"}`);
+  const view = JSON.parse(result.content[0].text);
+
+  const now = Date.now();
+  const items = [];
+  const skipped = [];
+  const push = (bucket, t) => items.push({ bucket, seq: t?.seq, title: t?.title });
+
+  for (const t of view.inProgress ?? []) {
+    const at = Date.parse(t.claimedAt ?? "");
+    if (Number.isFinite(at) && now - at < recentMin * 60_000) skipped.push({ bucket: "inProgress", seq: t.seq, title: t.title });
+    else push("inProgress", t);
+  }
+  for (const v of view.rejected ?? []) push("rejected", v.task);
+  for (const v of view.answered ?? []) push("answered", v.task);
+  for (const v of view.needsResponse ?? []) push("needsResponse", v.task);
+  for (const t of view.delegatedTodo ?? []) push("delegatedTodo", t);
+
+  done(items.length ? 10 : 0, { status: items.length ? "work" : "empty", items, skipped });
+} catch (err) {
+  done(1, { status: "error", message: String(err?.message ?? err) });
+}
