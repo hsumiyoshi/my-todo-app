@@ -101,7 +101,10 @@ function fail(err: unknown) {
 }
 
 const taskFieldShapes = {
-  title: z.string().optional().describe("タスクのタイトル"),
+  title: z
+    .string()
+    .optional()
+    .describe("タスクのタイトル。人間の題名は変えられない。ただし「あとでよむ」系やURLだけの仮の題名は、中身を読んでから「読む: <要点>」に付け直してよい"),
   description: z.string().optional().describe("説明(Markdown可)"),
   status: z
     .enum(["inbox", "backlog", "todo", "doing", "done", "waiting", "waiting_ext", "archived"])

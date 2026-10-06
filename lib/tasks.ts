@@ -1015,13 +1015,31 @@ function openQuestionAskers(taskId: string): string[] {
 }
 
 /**
+ * 中身の分からない仮の題名か。「あとでよむ」「あとで読んでおいて」などの決まった言い方と、URLだけの題名。
+ * 人間が中身を見ずに投げ込む題名なので、AIが中身を読んでから付け直してよい(#111・#114)
+ */
+export function isPlaceholderTitle(title: string): boolean {
+  const t = title.normalize("NFKC").trim();
+  if (/^https?:\/\/\S+$/u.test(t)) return true;
+  const core = t.replace(/[\s、。,.!?！？・…ー〜~「」『』()（）【】\[\]]/gu, "");
+  return /^(これ|これを)?(あとで|後で|あと)(よむ|読む|よんで|読んで|みる|見る|みて|見て|チェック|確認)(おいて|おく|ね|おいてね|ください)?$/u.test(core) ||
+    /^(よんで|読んで|みて|見て)おいて$/u.test(core);
+}
+
+/**
  * AIの更新で、人間の判断を上書きしない(DESIGN.md §6)。
  * - 人間が書いたタイトル・受け入れ条件は変えない(自分で条件を緩めてから完了できてしまう)
  * - 着手・完了は Todo・作業中からだけ(Inbox・Backlog・他者待ちは「今はやらない・相手を待つ」という人間の判断)
  * - 判断待ちの間は、質問した本人以外は状態を動かさない(他人の質問を取り下げてしまう)。待ち相手の「質問: …」も書き換えない
  */
 function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: Actor, opts: { allowWaiting?: boolean }) {
-  if (patch.title !== undefined && patch.title.trim() !== existing.title && humanOwns(existing, "title")) {
+  if (
+    patch.title !== undefined &&
+    patch.title.trim() !== existing.title &&
+    humanOwns(existing, "title") &&
+    // 中身の分からない仮の題名(「あとでよむ」・URLだけ)は、AIが中身から付け直してよい(一覧で中身が分からなかった)
+    !isPlaceholderTitle(existing.title)
+  ) {
     throw new ValidationError("人間が書いたタイトルは変えられません。変えたい時は ask_human で提案してください");
   }
   // 受け入れ条件と繰り返しは検収の基準(繰り返し+条件の完了は自動承認になる)。AIが自分で決めると検収を飛ばせる
@@ -1416,6 +1434,10 @@ export function updateTask(
   }
   // 手を引いた記録を残す(履歴に claim だけが残り、手を引いたことが人間に見えなかった。着手の区切りにもする)
   if (unclaiming && changes.claimedBy === null) logActivity(id, actor, "unclaim", {});
+  // AIが仮の題名(「あとでよむ」など)を付け直した時は、元の題名を履歴に見える形で残す
+  if (actor.startsWith("ai:") && typeof diff.title === "string" && diff.title !== existing.title && isPlaceholderTitle(existing.title)) {
+    logActivity(id, SYSTEM_ACTOR, "comment", { kind: "note", text: `✏️ ${actor.replace(/^ai:/, "AI ")} が題名を「${existing.title}」から付け直した` });
+  }
   const nonStatusDiff = { ...diff };
   delete nonStatusDiff["status"];
   // 値の変わらない欄は記録しない(届いていない変更の取り消しで、中身の無い更新の記録が残っていた)

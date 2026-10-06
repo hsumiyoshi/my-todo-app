@@ -4,7 +4,10 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addComment, addNote, claimTask, createTask, getTask, lastCommentIsHumanInstruction, setAiDigest } from "../lib/tasks";
+import { addComment, addNote, claimTask, createTask, getTask, isPlaceholderTitle, lastCommentIsHumanInstruction, setAiDigest, updateTask } from "../lib/tasks";
+import { eq } from "drizzle-orm";
+import { getDb } from "../lib/db";
+import { activityLog } from "../lib/schema";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { buildBriefing } from "../lib/briefing";
 
@@ -67,4 +70,30 @@ test("#115 回答への受け取りや、コメントの無いタスクでは通
   const q = askQuestion(t.id, "形式は?", ["CSV", "JSON"], AI1);
   answerQuestion(q.id, "CSV", "human");
   assert.equal(lastCommentIsHumanInstruction(t.id), false);
+});
+
+test("#114 仮の題名(「あとでよむ」系・URLだけ)を見分ける", () => {
+  for (const t of ["あとでよむ", "あとで読んでおいて", "後で読む。", "あとで見ておいて", "読んでおいて", "これあとで読む", "https://example.com/a?b=1"]) {
+    assert.equal(isPlaceholderTitle(t), true, t);
+  }
+  for (const t of ["あとでよむ記事を整理する", "請求書を作る", "読む: 価格競争の記事", "https://example.com を見て感想を書く"]) {
+    assert.equal(isPlaceholderTitle(t), false, t);
+  }
+});
+
+test("#114 人間が付けた仮の題名は、AIが中身から付け直せる。元の題名を履歴に残す", () => {
+  const t = createTask({ title: "あとでよむ", description: "https://example.com/a", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(t.id, { title: "読む: 生成AIの価格競争の記事" }, AI1);
+  assert.equal(getTask(t.id)!.title, "読む: 生成AIの価格競争の記事");
+  const notes = getDb().select().from(activityLog).where(eq(activityLog.taskId, t.id)).all().filter((l) => (l.detail ?? "").includes("付け直した"));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].detail ?? "", /「あとでよむ」から/);
+});
+
+test("#114 付け直した後の題名や、普通の題名は、今どおりAIが変えられない", () => {
+  const t = createTask({ title: "あとでよむ", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(t.id, { title: "読む: 記事A" }, AI1);
+  assert.throws(() => updateTask(t.id, { title: "読む: 記事B" }, AI1), /タイトルは変えられません/);
+  const u = createTask({ title: "請求書を作る", status: "todo", assigneeType: "ai" }, "human");
+  assert.throws(() => updateTask(u.id, { title: "請求書を送る" }, AI1), /タイトルは変えられません/);
 });
