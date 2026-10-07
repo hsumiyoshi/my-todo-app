@@ -41,6 +41,7 @@ import { buildBriefing } from "@/lib/briefing";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
+import { addDayNote, deleteDayNote, listDays } from "@/lib/days";
 import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, setPrerequisites, withBlockedBy } from "@/lib/deps";
 
 const actorStore = new AsyncLocalStorage<Actor>();
@@ -577,6 +578,55 @@ const handler = createMcpHandler(
           if (!me) return fail(new Error("not found"));
           const r = setPrerequisites(me.id, depends_on, writer());
           return ok({ ok: true, ...r });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "list_days",
+      {
+        description:
+          "その日がどういう日か(日本の祝日と、人間・AIが付けた注記)を期間で読む。from〜to は YYYY-MM-DD、最長62日。予定を組む前に、休みや行事と重ならないか確かめるのに使う",
+        inputSchema: { from: z.string(), to: z.string() },
+      },
+      async ({ from, to }) => {
+        try {
+          return ok({ days: listDays(from, to) });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "add_day_note",
+      {
+        description:
+          "日付に「どういう日か」の注記を付ける(例: 幼稚園の振替休日・遠足・誕生日)。1件40文字まで。yearly=true なら毎年の同じ月日にも出る。祝日は計算で出るので付けなくてよい。タイムラインと追加の画面の日付の横に出る",
+        inputSchema: { date: z.string(), label: z.string(), yearly: z.boolean().optional() },
+      },
+      async ({ date, label, yearly }) => {
+        try {
+          return ok({ ok: true, day: addDayNote(date, label, writer(), yearly === true) });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "delete_day_note",
+      {
+        description: "add_day_note で付けた注記を消す。id は list_days の結果にある",
+        inputSchema: { id: z.number().int() },
+      },
+      async ({ id }) => {
+        try {
+          writer();
+          if (!deleteDayNote(id)) return fail(new Error("not found"));
+          return ok({ ok: true });
         } catch (err) {
           return fail(err);
         }

@@ -7,6 +7,7 @@ import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
 import { fmtLong } from "./dates";
+import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import {
   DragGhost,
   PlaceBanner,
@@ -132,6 +133,7 @@ export default function TimelinePane({
   const cancelPlacing = useCallback(() => setPlacing(null), []);
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
   const finePointer = useFinePointer();
+  const dayLabels = useDayLabels(date, date);
   // 指で運んでいる間の、指の上の見出し(指の下の置き先は見えない)
   const [ghost, setGhost] = useState<Ghost | null>(null);
   // ドラッグ移動・リサイズの直後に発火するclickでモーダルが開かないよう抑制する
@@ -401,8 +403,10 @@ export default function TimelinePane({
             <button className="btn small" onClick={() => setDate(shiftDate(date, 1))}>
               ▶
             </button>
-            <span className="date-label">{fmtLong(date)}</span>
+            <span className={`date-label ${isHoliday(dayLabels.get(date)) ? "holiday" : ""}`}>{fmtLong(date)}</span>
           </div>
+          {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
+          <DayNotesEditor date={date} labels={dayLabels.get(date)} />
         </div>
 
         {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}

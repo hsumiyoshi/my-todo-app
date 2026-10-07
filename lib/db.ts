@@ -85,6 +85,17 @@ CREATE TABLE IF NOT EXISTS task_deps (
 );
 CREATE INDEX IF NOT EXISTS idx_task_deps_on ON task_deps(depends_on);
 
+-- 日付の注記(その日がどういう日か: 幼稚園の振替休日・誕生日など)。yearly=1 は毎年の同じ月日
+CREATE TABLE IF NOT EXISTS day_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  label TEXT NOT NULL,
+  yearly INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_day_notes_date ON day_notes(date);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,

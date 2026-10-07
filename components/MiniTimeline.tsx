@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DayBadges, useDayLabels } from "./DayLabels";
 import { startEdgeScroll } from "./placeMode";
 import { formatTime, minutesOf, todayLocal } from "./TimelinePane";
 import type { ApiTask } from "./types";
@@ -98,6 +99,8 @@ export default function MiniTimeline({
     d.setDate(d.getDate() + days);
     onDateChange(d.toLocaleDateString("sv-SE"));
   };
+  // その日がどういう日か(祝日・幼稚園の振替休日など)。予定を決める前に見えるように
+  const dayLabels = useDayLabels(date, date);
   // 左右のスワイプで日を送る(縦は今まで通りスクロール)
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -199,6 +202,7 @@ export default function MiniTimeline({
             </button>
           )}
         </div>
+        <DayBadges labels={dayLabels.get(date)} />
         {allDay > 0 && <span className="mini-tl-allday">終日 {allDay}件</span>}
         {start !== null && end !== null && (
           <span className={`mini-tl-state ${clash.length ? "clash" : "free"}`}>

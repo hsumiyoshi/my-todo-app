@@ -51,6 +51,7 @@
 | questions | AIから人間への質問(ask_human)。回答か取り下げで閉じる |
 | push_subscriptions | Web Push の購読(ブラウザごとに1行) |
 | notification_log | 同じ通知を1日に何度も送らないための台帳 |
+| day_notes | その日がどういう日かの注記(幼稚園の振替休日・誕生日など)。yearly=1 は毎年の同じ月日に出す。祝日は保存せず lib/holidays.ts で計算する |
 | task_deps | タスクの依存関係。`task_id` は `depends_on` が Done か Archive になるまで着手できない。変更は activity_log に `deps` で残す |
 
 ### 依存関係(#119)

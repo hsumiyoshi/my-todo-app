@@ -16,6 +16,7 @@ import {
 } from "./placeMode";
 import { usePolling } from "./usePolling";
 import { STATUS_DOT, type ApiTask } from "./types";
+import { DayBadges, isHoliday, useDayLabels, type DayLabel } from "./DayLabels";
 import {
   DEFAULT_DURATION_MIN,
   INITIAL_SCROLL_HOUR,
@@ -103,6 +104,8 @@ export default function CalendarView({
   }, [mode, date]);
   const from = days[0];
   const to = days[days.length - 1];
+  // その日がどういう日か(祝日と注記)
+  const labels = useDayLabels(from, to);
 
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -156,9 +159,9 @@ export default function CalendarView({
       ) : tasks === null ? (
         <div className="empty">読み込み中…</div>
       ) : mode === "week" ? (
-        <WeekGrid days={days} today={today} tasks={tasks} onOpenDay={onOpenDay} onEdit={onEdit} />
+        <WeekGrid days={days} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
       ) : (
-        <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={tasks} onOpenDay={onOpenDay} onEdit={onEdit} />
+        <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
       )}
     </div>
   );
@@ -208,12 +211,14 @@ function WeekGrid({
   days,
   today,
   tasks,
+  labels,
   onOpenDay,
   onEdit,
 }: {
   days: string[];
   today: string;
   tasks: ApiTask[];
+  labels: Map<string, DayLabel[]>;
   onOpenDay: (date: string) => void;
   onEdit: (task: ApiTask) => void;
 }) {
@@ -370,12 +375,13 @@ function WeekGrid({
           <button
             key={day}
             type="button"
-            className={`cal-day-head ${day === today ? "today" : ""} ${i >= 5 ? "weekend" : ""}`}
+            className={`cal-day-head ${day === today ? "today" : ""} ${i >= 5 ? "weekend" : ""} ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
             onClick={() => onOpenDay(day)}
-            title="この日のタイムラインを開く"
+            title={[...(labels.get(day) ?? []).map((l) => l.label), "この日のタイムラインを開く"].join(" / ")}
           >
             <span className="cal-dow">{WEEKDAYS[i]}</span>
             <span className="cal-dom">{Number(day.slice(8, 10))}</span>
+            <DayBadges labels={labels.get(day)} max={1} />
           </button>
         ))}
       </div>
@@ -538,6 +544,7 @@ function MonthGrid({
   month,
   today,
   tasks,
+  labels,
   onOpenDay,
   onEdit,
 }: {
@@ -545,6 +552,7 @@ function MonthGrid({
   month: string;
   today: string;
   tasks: ApiTask[];
+  labels: Map<string, DayLabel[]>;
   onOpenDay: (date: string) => void;
   onEdit: (task: ApiTask) => void;
 }) {
@@ -567,9 +575,15 @@ function MonthGrid({
               key={day}
               className={`cal-month-cell ${day.slice(0, 7) !== month ? "other-month" : ""} ${day === today ? "today" : ""}`}
             >
-              <button type="button" className="cal-month-date" onClick={() => onOpenDay(day)} title="この日のタイムラインを開く">
+              <button
+                type="button"
+                className={`cal-month-date ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
+                onClick={() => onOpenDay(day)}
+                title="この日のタイムラインを開く"
+              >
                 {Number(day.slice(8, 10))}
               </button>
+              <DayBadges labels={labels.get(day)} max={1} />
               {shown.map((it) => (
                 <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} />
               ))}

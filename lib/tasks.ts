@@ -12,6 +12,7 @@ import {
   type TaskRow,
   type TaskStatus,
   taskDeps,
+  dayNotes,
 } from "./schema";
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer } from "./answerTarget";
@@ -2863,6 +2864,7 @@ export function exportAll() {
     questions: db.select().from(questions).all(),
     notificationLog: db.select().from(notificationLog).all(),
     taskDeps: db.select().from(taskDeps).all(),
+    dayNotes: db.select().from(dayNotes).all(),
   };
 }
 

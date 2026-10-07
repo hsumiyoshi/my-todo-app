@@ -62,6 +62,16 @@ export const taskDeps = sqliteTable("task_deps", {
   createdBy: text("created_by").notNull(),
 });
 
+/** 日付の注記(その日がどういう日か)。yearly は毎年の同じ月日に出す */
+export const dayNotes = sqliteTable("day_notes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  date: text("date").notNull(),
+  label: text("label").notNull(),
+  yearly: integer("yearly").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+});
+
 /** AIから人間への構造化された質問(判断要求) */
 export const questions = sqliteTable("questions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
