@@ -9,8 +9,10 @@ my-todo のデータベースは、複数のAIセッションで共有する。
 |---|---|---|---|---|
 | 事業 | company | claude-code:haruki | 事業AI | company |
 | このアプリ | my-todo-app | claude-code:app-dev | 開発AI | my-todo-app |
-| プライベート | my-private | claude-code:private | プライベートAI | private |
-| 趣味 | my-hobby | claude-code:hobby | 趣味AI | hobby |
+| プライベート・趣味 | my-private | claude-code:private | プライベートAI | private・hobby |
+
+趣味は、専用の作業場を作らず my-private にまとめた(2026-10-07)。
+project は private と hobby を使い分け、趣味ごとの区別はタグで付ける(例: #写真)。
 
 呼び名は既定で入っている。タスク詳細の「担当」から付け替えられる。
 
@@ -30,11 +32,14 @@ my-todo のデータベースは、複数のAIセッションで共有する。
 - **見える範囲**: トークンは1つで、どのAIセッションもすべてのタスクを読める。プライベートのタスクも、事業AIや開発AIから見える。家計や健康の細かい中身は、タスクの説明に書かずリポジトリ側に置く
 - **取り合い**: 名指しの無いAI委任は、共有プールとしてどのAIの候補にも出る。各作業場の CLAUDE.md に「自分のプロジェクト以外は取らない」と書いておく
 - **名指しの期限**: 名指しのまま24時間誰も着手しないと、名指しが外れて共有プールに戻る。毎日動かさない作業場では、AIに頼む時に名指しより project を優先して付ける
-- **定期の見回り**: 毎時のチェックは今のところ開発AIだけ。プライベート・趣味でも回すなら、ルーティンを別に作る
+- **定期の見回り**: 毎時のチェックは今のところ開発AIだけ。プライベート・趣味でも回すなら、my-private 向けに1本だけ作る
 
 ---
 
-## プライベート(my-private)
+## プライベート・趣味(my-private)
+
+my-private の準備は、そのリポジトリのセッション(プライベートAI)が済ませた。
+下の初回のプロンプトは、作り直す時の控え。今の CLAUDE.md は my-private 側にある物が正。
 
 ### 初回のプロンプト
 
@@ -95,71 +100,13 @@ TODOアプリ「my-todo」のデータベースとつなぎます。次の準備
 ### 毎回のプロンプト
 
 ```
-my-todoと連携して。まず start_session を呼び、返ってきた guide に従って、project=private の仕事を進めて
+my-todoと連携して。まず start_session を呼び、返ってきた guide に従って、project=private と project=hobby の仕事を進めて
 ```
+
 
 ---
 
-## 趣味(my-hobby)
+## 趣味(my-hobby)— 作らない
 
-### 初回のプロンプト
-
-````
-このリポジトリは、私の趣味(作品づくり・学習・遊びや旅の計画)を進める作業場です。
-TODOアプリ「my-todo」のデータベースとつなぎます。次の準備をして、コミット・プッシュしてください。
-
-1. リポジトリの直下に .mcp.json を、下の内容で作る
-2. リポジトリの直下に CLAUDE.md を、下の内容で作る
-3. 作り終えたら、「セッションを開き直すと my-todo のツールが使えます」と伝えて終える
-
---- .mcp.json ---
-{
-  "mcpServers": {
-    "my-todo": {
-      "type": "http",
-      "url": "https://sumiyoshi-todo.fly.dev/api/mcp",
-      "headers": {
-        "Authorization": "Bearer ${TODO_API_TOKEN}",
-        "X-Actor-Id": "${TODO_ACTOR:-claude-code:hobby}"
-      }
-    }
-  }
-}
-
---- CLAUDE.md ---
-# my-hobby
-
-私の趣味(作品づくり・学習・遊びや旅の計画)を進める作業場。
-タスクは TODOアプリ「my-todo」のデータベースで、私(人間)とほかのAIセッションと共有する。
-
-## my-todo との連携
-
-- 名乗りは claude-code:hobby。画面では「趣味AI」と出る
-- 起票する時は、必ず project に hobby を入れる。趣味ごとの区別はタグで付ける(例: #写真 #ギター)
-- セッションの始めに start_session を呼び、返ってきた guide の順に進める
-- 取るのは、自分の名指し(claude-code:hobby)か、名指しの無い project=hobby のタスクだけ
-- ほかのプロジェクト(company・my-todo-app・private)のタスクは、共有プールに出ていても取らない
-- 「AはBが終わるまで着手できない」と分かったら、set_dependencies で A の前提に B を登録する
-- 題名で中身が分からないタスクには、set_ai_digest で要約1行を付ける
-- 判断が要る時は、ask_human で選択肢を付けて聞く。私の代わりに決めない
-
-## 趣味ならではの決まり
-
-- 調べ物・下書き・計画づくりは任せてよい。購入・予約・申込・公開(投稿)は、必ず ask_human で確かめてから行う
-- 作ったもの(下書き・メモ・計画)は、このリポジトリに置き、タスクには置き場所を書く
-- 趣味は義務ではない。締切は私が付けた物だけにし、AIの側から締切を足さない
-
-## 文章のルール
-
-- 一文は50〜60文字程度までにする
-- 能動態を使える時に受動態を使わない
-- 箇条書きの項目に、文脈を遡らせる指示語(「これ」「前述の通り」)を使わない
-- タスクの保存場所は「データベース」と書く
-- 報告は結論から書く。私に頼みたいことがあれば、何を・いつまでにを明記する
-````
-
-### 毎回のプロンプト
-
-```
-my-todoと連携して。まず start_session を呼び、返ってきた guide に従って、project=hobby の仕事を進めて
-```
+趣味は my-private にまとめた。claude-code:hobby のセッションは無い。
+claude-code:hobby 宛ての名指しは作らない。趣味のタスクは project=hobby で起票し、プライベートAIが取る。
