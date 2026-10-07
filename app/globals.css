@@ -5740,3 +5740,130 @@ button.horizon-head {
     color: var(--danger);
   }
 }
+
+/* ===== スマホの追加の画面: 日付の帯と、動かせる枠 ===== */
+@media (max-width: 700px) {
+  .date-strip {
+    gap: 4px;
+    scroll-snap-type: x proximity;
+  }
+  .ds-day {
+    position: relative;
+    flex-shrink: 0;
+    width: 44px;
+    padding: 4px 0 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    scroll-snap-align: start;
+  }
+  .ds-day.sat .ds-dow {
+    color: var(--prio-2);
+  }
+  .ds-day.sun .ds-dow {
+    color: var(--danger);
+  }
+  .ds-dow {
+    font-size: 10.5px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .ds-num {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 時間枠の埋まり具合(8時間で満杯) */
+  .ds-load {
+    width: 28px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .ds-load span {
+    display: block;
+    height: 100%;
+    background: var(--warning);
+  }
+  /* 時刻の無い予定日・締切がある日 */
+  .ds-dot {
+    position: absolute;
+    top: 4px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .ds-day.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .ds-day.on .ds-dow,
+  .ds-day.on.sat .ds-dow,
+  .ds-day.on.sun .ds-dow {
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .ds-day.on .ds-load {
+    background: rgba(255, 255, 255, 0.35);
+  }
+  .ds-day.on .ds-load span {
+    background: #fff;
+  }
+  .ds-pick {
+    width: 56px;
+  }
+  .ds-pick .ds-num {
+    font-size: 14px;
+  }
+  .ds-pick input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    font-size: 16px;
+  }
+
+  /* このタスクの枠は、掴んで動かし、下の取っ手で長さを変える */
+  .mini-tl-draft {
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .mini-tl-grip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -2px;
+    height: 14px;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+  .mini-tl-grip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 4px;
+    width: 26px;
+    height: 4px;
+    margin-left: -13px;
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0.6;
+  }
+  .mini-tl-hint {
+    color: var(--text-3);
+    font-size: 11px;
+  }
+}

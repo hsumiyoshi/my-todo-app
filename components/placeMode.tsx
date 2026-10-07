@@ -40,17 +40,22 @@ export interface FingerDrag {
  * 指を上下の端に寄せている間、枠を送る。深く寄せるほど速い(最大で毎秒およそ4時間分)。
  * 送った時は onScrolled を呼ぶ(置き先の表示を、送った後の位置で作り直す)
  */
-export function startEdgeScroll(scrollEl: () => HTMLElement | null, lastY: () => number | null, onScrolled: () => void) {
+export function startEdgeScroll(
+  scrollEl: () => HTMLElement | null,
+  lastY: () => number | null,
+  onScrolled: () => void,
+  // 端と見なす幅。startInside は、運び始めから枠の中にいる時(枠の中の物を掴んだ時)
+  { edge = 56, startInside = false }: { edge?: number; startInside?: boolean } = {}
+) {
   // 指が一度枠に入ってから効かせる(運び始めは枠の上の「終日」や候補にあり、上へ送ってしまっていた)
-  let entered = false;
+  let entered = startInside;
   const timer = setInterval(() => {
     const el = scrollEl();
     const y = lastY();
     if (!el || y === null || el.scrollHeight <= el.clientHeight) return;
     const rect = el.getBoundingClientRect();
-    if (!entered && y >= rect.top + 56 && y <= rect.bottom - 56) entered = true;
+    if (!entered && y >= rect.top + edge && y <= rect.bottom - edge) entered = true;
     if (!entered) return;
-    const edge = 56;
     const depth = y < rect.top + edge ? y - (rect.top + edge) : y > rect.bottom - edge ? y - (rect.bottom - edge) : 0;
     const step = Math.round(Math.max(-1, Math.min(1, depth / edge)) * 6);
     if (step) {

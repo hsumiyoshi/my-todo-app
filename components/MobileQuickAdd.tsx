@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import AutoTextarea from "./AutoTextarea";
-import MiniTimeline, { nextFreeSlot, useDayBlocks } from "./MiniTimeline";
+import MiniTimeline, { DateStrip, nextFreeSlot, useDayBlocks, useDayLoads } from "./MiniTimeline";
 import { ADD_STATUSES, QUICKADD_AT_EVENT, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { formatTime, shiftDate, toLocalDatetime, todayLocal } from "./TimelinePane";
 import { openTask } from "./taskActions";
@@ -65,18 +65,6 @@ function md(date: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAY[d.getDay()]})`;
 }
 
-/** 次の土曜(今日が土日なら今日) */
-function weekend(today: string): string {
-  const dow = new Date(`${today}T00:00:00`).getDay();
-  return dow === 6 || dow === 0 ? today : shiftDate(today, 6 - dow);
-}
-
-/** 次の月曜 */
-function nextMonday(today: string): string {
-  const dow = new Date(`${today}T00:00:00`).getDay();
-  return shiftDate(today, ((8 - dow) % 7) || 7);
-}
-
 /** 置き場の自動の決め方(記法の @ai・日付も含めてサーバーと同じ順で決める) */
 function autoPlace(p: Picks, text: string): string {
   if (p.place) return p.place;
@@ -118,6 +106,7 @@ export default function MobileQuickAdd() {
   const today = todayLocal();
   const { sessions } = useAiSessions();
   const { blocks, allDay } = useDayBlocks(open ? picks.day : null);
+  const loads = useDayLoads(today, 14, open);
 
   // 起動時に、落ちる前の下書きを戻す(描画後に読む。サーバーの描画と食い違わないように)
   const restored = useRef(false);
@@ -263,12 +252,6 @@ export default function MobileQuickAdd() {
   const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() };
   const chip = (on: boolean) => `mqa-chip ${on ? "on" : ""}`;
 
-  const dayChoices: [string, string][] = [
-    ["今日", today],
-    ["明日", shiftDate(today, 1)],
-    ["週末", weekend(today)],
-    ["来週", nextMonday(today)],
-  ];
   const free = picks.day ? nextFreeSlot(blocks, picks.day === today ? new Date().getHours() * 60 + new Date().getMinutes() : 9 * 60, picks.duration) : null;
   const aiChoices = sessions.slice(0, 4);
 
@@ -294,7 +277,7 @@ export default function MobileQuickAdd() {
               duration={picks.duration}
               blocks={blocks}
               allDay={allDay}
-              onPick={(t) => setPicks({ time: t })}
+              onChange={(t, d) => setPicks({ time: t, duration: d })}
             />
           )}
           <form
@@ -345,29 +328,14 @@ export default function MobileQuickAdd() {
               </div>
             )}
 
-            <div className="mqa-row" role="group" aria-label="いつ">
-              <span className="mqa-label">いつ</span>
-              {dayChoices.map(([label, d]) => (
-                <button
-                  key={label}
-                  type="button"
-                  {...keep}
-                  className={chip(picks.day === d)}
-                  onClick={() => setPicks(picks.day === d ? { day: null, time: null } : { day: d })}
-                >
-                  {label}
-                </button>
-              ))}
-              <label className={`${chip(!!picks.day && !dayChoices.some(([, d]) => d === picks.day))} mqa-picker`}>
-                {picks.day && !dayChoices.some(([, d]) => d === picks.day) ? md(picks.day) : "📅"}
-                <input
-                  type="date"
-                  aria-label="日付を選ぶ"
-                  value={picks.day ?? ""}
-                  onChange={(e) => setPicks({ day: e.target.value || null, ...(e.target.value ? {} : { time: null }) })}
-                />
-              </label>
-            </div>
+            {/* 今日から2週間を帯で並べ、日ごとの埋まり具合を棒で見せる */}
+            <DateStrip
+              today={today}
+              days={14}
+              value={picks.day}
+              loads={loads}
+              onChange={(day) => setPicks(day ? { day } : { day: null, time: null })}
+            />
 
             {picks.day && (
               <div className="mqa-row" role="group" aria-label="何時から">
