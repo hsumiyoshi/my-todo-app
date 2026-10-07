@@ -94,6 +94,34 @@ export const RECUR_LABELS: Record<string, string> = {
   month: "毎月",
 };
 
+/** 担当の選択肢の「ほかのAIを入力…」 */
+const OTHER_AI = "__other_ai__";
+
+/** 担当に選べるAIセッション。一度読めば画面を開き直すまで使い回す */
+let aiSessionsCache: string[] | null = null;
+function useAiSessions(): string[] {
+  const [list, setList] = useState<string[]>(aiSessionsCache ?? []);
+  useEffect(() => {
+    if (aiSessionsCache) return;
+    fetch("/api/ai-sessions")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { sessions?: { id: string }[] } | null) => {
+        if (!d?.sessions) return;
+        aiSessionsCache = d.sessions.map((s) => s.id);
+        setList(aiSessionsCache);
+      })
+      .catch(() => {
+        // 読めなくても「AI(どれでも)」と手入力は使える
+      });
+  }, []);
+  return list;
+}
+
+/** 選択肢に出すAI。今の担当が一覧に無くても(新しいセッションなど)選択中として出す */
+function aiChoices(sessions: string[], current: string): string[] {
+  return current && !sessions.includes(current) ? [current, ...sessions] : sessions;
+}
+
 function formFrom(t: ApiTask) {
   return {
     title: t.title,
@@ -257,6 +285,7 @@ export default function TaskDetail({
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
+  const aiSessions = useAiSessions();
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
     !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
@@ -1068,10 +1097,29 @@ export default function TaskDetail({
             <option value="3">P3 低</option>
           </select>
         </label>
-        <label className="meta-chip" title="担当">
-          <select value={form.assigneeType} onChange={set("assigneeType")}>
+        {/* 担当は「自分 / AI(どれでも) / 名指しのAI」から選ぶ(セッション名を文字で打たせない) */}
+        <label className="meta-chip" title={form.assigneeId ? `担当: ${form.assigneeId}` : "担当"}>
+          <select
+            value={form.assigneeType === "ai" ? `ai:${form.assigneeId}` : "human"}
+            onChange={(e) => {
+              let v = e.target.value;
+              if (v === OTHER_AI) {
+                const typed = window.prompt("担当AIのセッション名(例: claude-code:haruki)", form.assigneeId)?.trim();
+                if (!typed) return;
+                v = `ai:${typed}`;
+              }
+              setField("assigneeType", v === "human" ? "human" : "ai");
+              setField("assigneeId", v === "human" ? "" : v.slice(3));
+            }}
+          >
             <option value="human">担当: 自分</option>
-            <option value="ai">担当: AI</option>
+            <option value="ai:">担当: AI(どれでも)</option>
+            {aiChoices(aiSessions, form.assigneeId).map((id) => (
+              <option key={id} value={`ai:${id}`}>
+                担当: {actorInfo(`ai:${id}`).label}
+              </option>
+            ))}
+            <option value={OTHER_AI}>ほかのAIを入力…</option>
           </select>
         </label>
       </div>
@@ -1085,16 +1133,6 @@ export default function TaskDetail({
             placeholder="AI がこのタスクを完了と判断できる条件"
             minHeight={56}
           />
-          {form.assigneeType === "ai" && (
-            <>
-              <label>担当AI</label>
-              <input
-                value={form.assigneeId}
-                onChange={set("assigneeId")}
-                placeholder="例: claude-code:haruki(空=どのAIでも)"
-              />
-            </>
-          )}
         </div>
       )}
       <details className="more-fields" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>

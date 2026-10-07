@@ -2820,6 +2820,33 @@ export function topTags(limit = 8): { tag: string; count: number }[] {
     .map(([tag, count]) => ({ tag, count }));
 }
 
+/**
+ * 担当に選べるAIセッション(例: claude-code:haruki)。これまで書き込んだことのあるAIと、
+ * 名指しされたことのあるAIを、最近動いた順に返す(担当AIを文字で打たせないため)
+ */
+export function knownAiSessions(limit = 20): { id: string; lastAt: string | null }[] {
+  const db = getDb();
+  const wrote = db
+    .select({ actor: activityLog.actor, lastAt: sql<string>`max(${activityLog.createdAt})` })
+    .from(activityLog)
+    .where(and(like(activityLog.actor, "ai:%"), sql`${activityLog.actor} != 'ai:unknown'`))
+    .groupBy(activityLog.actor)
+    .all();
+  const named = db
+    .selectDistinct({ id: tasks.assigneeId })
+    .from(tasks)
+    .where(and(eq(tasks.assigneeType, "ai"), isNotNull(tasks.assigneeId)))
+    .all();
+  const lastAt = new Map<string, string | null>();
+  for (const w of wrote) lastAt.set(w.actor.slice(3), w.lastAt);
+  for (const n of named) if (n.id && !lastAt.has(n.id)) lastAt.set(n.id, null);
+  return [...lastAt.entries()]
+    .filter(([id]) => id.trim() !== "")
+    .sort((a, b) => (b[1] ?? "").localeCompare(a[1] ?? "") || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([id, at]) => ({ id, lastAt: at }));
+}
+
 export function exportAll() {
   const db = getDb();
   return {
