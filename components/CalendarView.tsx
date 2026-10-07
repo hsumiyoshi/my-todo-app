@@ -153,7 +153,16 @@ export default function CalendarView({
   );
 }
 
-function ItemChip({ item, onEdit }: { item: DayItem; onEdit: (task: ApiTask) => void }) {
+function ItemChip({
+  item,
+  onEdit,
+  drag,
+}: {
+  item: DayItem;
+  onEdit: (task: ApiTask) => void;
+  /** 週表示の終日の行では、掴んで時間の格子に落とすと時間枠になる */
+  drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean };
+}) {
   const { task, kind } = item;
   const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
   return (
@@ -161,10 +170,19 @@ function ItemChip({ item, onEdit }: { item: DayItem; onEdit: (task: ApiTask) => 
       type="button"
       className={`cal-chip cal-kind-${kind} ${struckOf(task) ? "struck" : ""}`}
       style={kind === "due" ? undefined : { borderLeftColor: color }}
-      title={task.title}
+      title={drag ? `${task.title}(時間の格子へドラッグすると時間枠に置く)` : task.title}
+      draggable={!!drag}
+      onDragStart={
+        drag &&
+        ((e) => {
+          e.dataTransfer.setData("text/plain", task.id);
+          drag.onStart();
+        })
+      }
+      onDragEnd={drag?.onEnd}
       onClick={(e) => {
         e.stopPropagation();
-        onEdit(task);
+        if (!drag?.suppressed()) onEdit(task);
       }}
     >
       {kind === "block" && <span className="cal-chip-time">{formatTime(item.startMin!)}</span>}
@@ -216,6 +234,24 @@ function WeekGrid({
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
+  const endDrag = () => {
+    dragRef.current = null;
+    setDrop(null);
+    suppressClick.current = true;
+    setTimeout(() => (suppressClick.current = false), 200);
+  };
+  // 終日の物は見積り(無ければ1時間)の長さで置く。完了・アーカイブ済みは置かない
+  const allDayDrag = (task: ApiTask) =>
+    struckOf(task)
+      ? undefined
+      : {
+          onStart: () => {
+            dragRef.current = { id: task.id, duration: Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60) };
+          },
+          onEnd: endDrag,
+          suppressed: () => suppressClick.current,
+        };
+
   const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <div className="cal-week">
@@ -234,7 +270,7 @@ function WeekGrid({
           </button>
         ))}
       </div>
-      {/* 時刻の無い物(予定日・締切)は、格子の上の終日の行に出す */}
+      {/* 時刻の無い物(予定日・締切)は、格子の上の終日の行に出す。格子へドラッグすると時間枠になる */}
       <div className="cal-allday">
         <div className="cal-gutter cal-allday-label">終日</div>
         {days.map((day) => (
@@ -242,7 +278,7 @@ function WeekGrid({
             {itemsOn(tasks, day)
               .filter((it) => it.kind !== "block")
               .map((it) => (
-                <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} />
+                <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} drag={allDayDrag(it.task)} />
               ))}
           </div>
         ))}
@@ -309,12 +345,7 @@ function WeekGrid({
                         e.dataTransfer.setData("text/plain", task.id);
                         dragRef.current = { id: task.id, duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin };
                       }}
-                      onDragEnd={() => {
-                        dragRef.current = null;
-                        setDrop(null);
-                        suppressClick.current = true;
-                        setTimeout(() => (suppressClick.current = false), 200);
-                      }}
+                      onDragEnd={endDrag}
                       onClick={() => {
                         if (!suppressClick.current) onEdit(task);
                       }}

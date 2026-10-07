@@ -111,7 +111,22 @@ function formFrom(t: ApiTask) {
     waitingFor: t.waitingFor ?? "",
     links: t.links.join("\n"),
     recur: t.recur ?? "",
+    // 時間枠は時刻だけを入力させる。日付は置いてある日(無ければ予定日・締切・今日)に合わせる
+    blockDate: t.timeBlockStart?.slice(0, 10) ?? "",
+    blockStart: t.timeBlockStart?.slice(11, 16) ?? "",
+    blockEnd: t.timeBlockEnd?.slice(11, 16) ?? "",
   };
+}
+
+/** 時間枠の入力(時刻だけ)を、保存する日時に直す。終わりが空か開始より前なら見積り(無ければ1時間)で埋める */
+function blockPayload(f: { blockDate: string; blockStart: string; blockEnd: string; scheduledDate: string; dueDate: string; estimateMin: string }) {
+  if (!f.blockStart) return { timeBlockStart: "", timeBlockEnd: "" };
+  const day = f.blockDate || f.scheduledDate || f.dueDate || todayLocal();
+  const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+  const at = (min: number) => `${day}T${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}:00`;
+  const start = toMin(f.blockStart);
+  const end = f.blockEnd && toMin(f.blockEnd) > start ? toMin(f.blockEnd) : start + (Number(f.estimateMin) > 0 ? Number(f.estimateMin) : 60);
+  return { timeBlockStart: at(start), timeBlockEnd: at(Math.min(end, 24 * 60)) };
 }
 
 const EMPTY_FORM = {
@@ -130,6 +145,9 @@ const EMPTY_FORM = {
   waitingFor: "",
   links: "",
   recur: "",
+  blockDate: "",
+  blockStart: "",
+  blockEnd: "",
 };
 
 export default function TaskDetail({
@@ -390,6 +408,7 @@ export default function TaskDetail({
     for (const key of Object.keys(full)) {
       if (touchedRef.current.has(key as keyof typeof f)) out[key] = full[key];
     }
+    if (touchedRef.current.has("blockStart") || touchedRef.current.has("blockEnd")) Object.assign(out, blockPayload(f));
     return JSON.stringify(out);
   };
 
@@ -822,6 +841,18 @@ export default function TaskDetail({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  // 開始を動かしたら、終わりも同じだけ動かす(長さを保つ)。初めて置く時は、その時点の予定日の日に置く
+  const setBlockStart = (value: string) => {
+    const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+    const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+    if (!form.blockDate) setField("blockDate", form.scheduledDate || form.dueDate || todayLocal());
+    if (value && form.blockStart && form.blockEnd) {
+      const end = toMin(form.blockEnd) + toMin(value) - toMin(form.blockStart);
+      setField("blockEnd", end > toMin(value) && end < 24 * 60 ? hm(end) : "");
+    }
+    setField("blockStart", value);
+  };
+
   return (
     <>
       <div className="modal-head">
@@ -991,6 +1022,35 @@ export default function TaskDetail({
               </>
             );
           })()}
+        </span>
+        {/* 時間枠(タイムラインに置く時刻)。ドラッグできないスマホでも、ここから置ける */}
+        <span className="meta-chip block-chip" title="時間枠(タイムラインに置く時刻)">
+          時間
+          <input
+            type="time"
+            step={900}
+            aria-label="時間枠の開始"
+            value={form.blockStart}
+            onChange={(e) => setBlockStart(e.target.value)}
+          />
+          {form.blockStart && (
+            <>
+              –
+              <input type="time" step={900} aria-label="時間枠の終了" value={form.blockEnd} onChange={set("blockEnd")} />
+              <button
+                type="button"
+                className="block-clear"
+                title="時間枠を外す"
+                onClick={() => {
+                  setField("blockStart", "");
+                  setField("blockEnd", "");
+                  setField("blockDate", "");
+                }}
+              >
+                ×
+              </button>
+            </>
+          )}
         </span>
         <label
           className={`meta-chip ${form.dueDate && form.dueDate < todayLocal() ? "due-overdue" : ""}`}

@@ -897,6 +897,26 @@ a.link-text:hover {
   min-width: 108px;
 }
 
+.meta-chip input[type="time"] {
+  border: none;
+  outline: none;
+  background: none;
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 0;
+  width: auto;
+  min-width: 64px;
+}
+
+.block-chip .block-clear {
+  border: none;
+  background: none;
+  color: var(--text-3);
+  font-size: 13px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
 .meta-chip select {
   border: none;
   outline: none;
