@@ -5741,90 +5741,30 @@ button.horizon-head {
   }
 }
 
-/* ===== スマホの追加の画面: 日付の帯と、動かせる枠 ===== */
+/* ===== スマホの追加の画面: タイムラインの日付の送りと、動かせる枠 ===== */
 @media (max-width: 700px) {
-  .date-strip {
-    gap: 4px;
-    scroll-snap-type: x proximity;
-  }
-  .ds-day {
-    position: relative;
-    flex-shrink: 0;
-    width: 44px;
-    padding: 4px 0 6px;
+  .mini-tl-nav {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 1px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text);
-    scroll-snap-align: start;
+    gap: 4px;
   }
-  .ds-day.sat .ds-dow {
-    color: var(--prio-2);
-  }
-  .ds-day.sun .ds-dow {
-    color: var(--danger);
-  }
-  .ds-dow {
-    font-size: 10.5px;
-    color: var(--text-3);
-    white-space: nowrap;
-  }
-  .ds-num {
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-  }
-  /* 時間枠の埋まり具合(8時間で満杯) */
-  .ds-load {
-    width: 28px;
-    height: 4px;
-    border-radius: 2px;
+  .mini-tl-step {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--text-2);
     background: var(--surface-2);
-    overflow: hidden;
   }
-  .ds-load span {
-    display: block;
-    height: 100%;
-    background: var(--warning);
-  }
-  /* 時刻の無い予定日・締切がある日 */
-  .ds-dot {
-    position: absolute;
-    top: 4px;
-    right: 5px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--text-3);
-  }
-  .ds-day.on {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-  }
-  .ds-day.on .ds-dow,
-  .ds-day.on.sat .ds-dow,
-  .ds-day.on.sun .ds-dow {
-    color: rgba(255, 255, 255, 0.85);
-  }
-  .ds-day.on .ds-load {
-    background: rgba(255, 255, 255, 0.35);
-  }
-  .ds-day.on .ds-load span {
-    background: #fff;
-  }
-  .ds-pick {
-    width: 56px;
-  }
-  .ds-pick .ds-num {
+  .mini-tl-date {
+    position: relative;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-weight: 600;
     font-size: 14px;
   }
-  .ds-pick input {
+  .mini-tl-date input {
     position: absolute;
     inset: 0;
     opacity: 0;
@@ -5832,7 +5772,18 @@ button.horizon-head {
     height: 100%;
     font-size: 16px;
   }
-
+  .mini-tl-today {
+    padding: 4px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--surface);
+  }
+  /* 縦はスクロール、横のスワイプは日の送りに使う */
+  .mini-tl-scroll {
+    touch-action: pan-y;
+  }
   /* このタスクの枠は、掴んで動かし、下の取っ手で長さを変える */
   .mini-tl-draft {
     pointer-events: auto;
@@ -5865,5 +5816,13 @@ button.horizon-head {
   .mini-tl-hint {
     color: var(--text-3);
     font-size: 11px;
+  }
+}
+@media (max-width: 700px) {
+  .mini-tl-draft-hint {
+    display: block;
+    font-size: 10px;
+    font-weight: normal;
+    opacity: 0.75;
   }
 }

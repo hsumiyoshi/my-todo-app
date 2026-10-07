@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import AutoTextarea from "./AutoTextarea";
-import MiniTimeline, { DateStrip, nextFreeSlot, useDayBlocks, useDayLoads } from "./MiniTimeline";
+import MiniTimeline, { useDayBlocks } from "./MiniTimeline";
 import { ADD_STATUSES, QUICKADD_AT_EVENT, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { formatTime, shiftDate, toLocalDatetime, todayLocal } from "./TimelinePane";
 import { openTask } from "./taskActions";
@@ -19,9 +19,6 @@ const LAST_KEY = "todo:quickadd:last";
 const LAST_TTL_MS = 30 * 60_000;
 
 
-/** 時刻の候補。「次の空き」はその日の予定から決める */
-const TIME_PRESETS = [9 * 60, 13 * 60, 19 * 60];
-const DURATIONS = [15, 30, 60, 90];
 
 /** 選んで決める欄(題名の記法でも同じ物が入る。両方ある時は記法が勝つ) */
 interface Picks {
@@ -106,7 +103,6 @@ export default function MobileQuickAdd() {
   const today = todayLocal();
   const { sessions } = useAiSessions();
   const { blocks, allDay } = useDayBlocks(open ? picks.day : null);
-  const loads = useDayLoads(today, 14, open);
 
   // 起動時に、落ちる前の下書きを戻す(描画後に読む。サーバーの描画と食い違わないように)
   const restored = useRef(false);
@@ -252,7 +248,6 @@ export default function MobileQuickAdd() {
   const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() };
   const chip = (on: boolean) => `mqa-chip ${on ? "on" : ""}`;
 
-  const free = picks.day ? nextFreeSlot(blocks, picks.day === today ? new Date().getHours() * 60 + new Date().getMinutes() : 9 * 60, picks.duration) : null;
   const aiChoices = sessions.slice(0, 4);
 
   return (
@@ -278,6 +273,8 @@ export default function MobileQuickAdd() {
               blocks={blocks}
               allDay={allDay}
               onChange={(t, d) => setPicks({ time: t, duration: d })}
+              onDateChange={(day) => setPicks({ day, time: picks.time })}
+              onTimeClear={() => setPicks({ time: null })}
             />
           )}
           <form
@@ -328,56 +325,43 @@ export default function MobileQuickAdd() {
               </div>
             )}
 
-            {/* 今日から2週間を帯で並べ、日ごとの埋まり具合を棒で見せる */}
-            <DateStrip
-              today={today}
-              days={14}
-              value={picks.day}
-              loads={loads}
-              onChange={(day) => setPicks(day ? { day } : { day: null, time: null })}
-            />
-
-            {picks.day && (
-              <div className="mqa-row" role="group" aria-label="何時から">
-                <span className="mqa-label">何時</span>
-                <button type="button" {...keep} className={chip(picks.time === null)} onClick={() => setPicks({ time: null })}>
-                  なし
-                </button>
-                {free !== null && (
-                  <button type="button" {...keep} className={chip(picks.time === free)} onClick={() => setPicks({ time: free })}>
-                    空き {formatTime(free)}
+            {/* いつ: 日付と時刻は上のタイムラインで、予定を見ながら決める。ここは入り口と、決めた値の表示だけ */}
+            <div className="mqa-row" role="group" aria-label="いつ">
+              <span className="mqa-label">いつ</span>
+              {picks.day ? (
+                <>
+                  <button
+                    type="button"
+                    className="mqa-chip on"
+                    title="上のタイムラインで変えられます"
+                    onClick={() => inputRef.current?.blur()}
+                  >
+                    {md(picks.day)}
+                    {picks.time !== null && ` ${formatTime(picks.time)}–${formatTime(Math.min(picks.time + picks.duration, 24 * 60))}`}
                   </button>
-                )}
-                {TIME_PRESETS.filter((t) => t !== free).map((t) => (
-                  <button key={t} type="button" {...keep} className={chip(picks.time === t)} onClick={() => setPicks({ time: t })}>
-                    {formatTime(t)}
+                  <button type="button" {...keep} className="mqa-chip" aria-label="日時を外す" onClick={() => setPicks({ day: null, time: null })}>
+                    ×
                   </button>
-                ))}
-                <label className={`${chip(picks.time !== null && picks.time !== free && !TIME_PRESETS.includes(picks.time))} mqa-picker`}>
-                  {picks.time !== null && picks.time !== free && !TIME_PRESETS.includes(picks.time) ? formatTime(picks.time) : "⏰"}
-                  <input
-                    type="time"
-                    step={900}
-                    aria-label="時刻を選ぶ"
-                    value={picks.time === null ? "" : formatTime(picks.time).padStart(5, "0")}
-                    onChange={(e) => {
-                      const [h, m] = e.target.value.split(":").map(Number);
-                      setPicks({ time: e.target.value ? h * 60 + Math.round(m / 15) * 15 : null });
+                </>
+              ) : (
+                <>
+                  <button type="button" {...keep} className="mqa-chip" onClick={() => setPicks({ day: today })}>
+                    今日
+                  </button>
+                  <button
+                    type="button"
+                    className="mqa-chip"
+                    // キーボードを閉じ、上のタイムラインを広く使って選ぶ
+                    onClick={() => {
+                      inputRef.current?.blur();
+                      setPicks({ day: today });
                     }}
-                  />
-                </label>
-              </div>
-            )}
-            {picks.day && picks.time !== null && (
-              <div className="mqa-row" role="group" aria-label="長さ">
-                <span className="mqa-label">長さ</span>
-                {DURATIONS.map((d) => (
-                  <button key={d} type="button" {...keep} className={chip(picks.duration === d)} onClick={() => setPicks({ duration: d })}>
-                    {d}分
+                  >
+                    📅 日時を入れる
                   </button>
-                ))}
-              </div>
-            )}
+                </>
+              )}
+            </div>
 
             <div className="mqa-row" role="group" aria-label="だれ">
               <span className="mqa-label">だれ</span>

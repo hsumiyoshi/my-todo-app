@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { startEdgeScroll } from "./placeMode";
 import { formatTime, minutesOf, todayLocal } from "./TimelinePane";
-import { fmtLong } from "./dates";
 import type { ApiTask } from "./types";
 
 /** 追加の画面のタイムラインの縮尺(日表示と同じ 1時間 = 48px) */
@@ -58,134 +57,22 @@ export function overlapping(blocks: DayBlock[], start: number, end: number): Day
   return blocks.filter((b) => b.start < end && start < b.end);
 }
 
-/** from 以降で、duration 分の空きが最初にある15分刻みの時刻。無ければ null */
-export function nextFreeSlot(blocks: DayBlock[], from: number, duration: number): number | null {
-  for (let s = Math.ceil(from / SLOT) * SLOT; s + duration <= 24 * 60; s += SLOT) {
-    if (overlapping(blocks, s, s + duration).length === 0) return s;
-  }
-  return null;
-}
-
-/** 1日あたりの埋まり具合(日付の帯で、どの日が混んでいるかを見せる) */
-export interface DayLoad {
-  /** 時間枠の合計(分) */
-  minutes: number;
-  /** 時刻の無い予定日・締切の件数 */
-  allDay: number;
-}
-
-/** from から days 日分の、日ごとの埋まり具合を読む */
-export function useDayLoads(from: string, days: number, enabled: boolean): Map<string, DayLoad> {
-  const [loads, setLoads] = useState<Map<string, DayLoad>>(new Map());
-  useEffect(() => {
-    if (!enabled) return;
-    const to = (() => {
-      const d = new Date(`${from}T00:00:00`);
-      d.setDate(d.getDate() + days - 1);
-      return d.toLocaleDateString("sv-SE");
-    })();
-    let alive = true;
-    fetch(`/api/tasks?view=calendar&from=${from}&to=${to}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { tasks?: ApiTask[] } | null) => {
-        if (!alive || !d?.tasks) return;
-        const map = new Map<string, DayLoad>();
-        const get = (day: string) => map.get(day) ?? { minutes: 0, allDay: 0 };
-        for (const t of d.tasks) {
-          if (t.status === "archived") continue;
-          if (t.timeBlockStart) {
-            const day = t.timeBlockStart.slice(0, 10);
-            const start = minutesOf(t.timeBlockStart);
-            const end = t.timeBlockEnd?.startsWith(day) ? minutesOf(t.timeBlockEnd) : start + 60;
-            map.set(day, { ...get(day), minutes: get(day).minutes + Math.max(end - start, SLOT) });
-          } else {
-            for (const day of new Set([t.scheduledDate, t.dueDate].filter((x): x is string => !!x))) {
-              map.set(day, { ...get(day), allDay: get(day).allDay + 1 });
-            }
-          }
-        }
-        setLoads(map);
-      })
-      .catch(() => {
-        // 読めなくても日付は選べる(混み具合が見えないだけ)
-      });
-    return () => {
-      alive = false;
-    };
-  }, [from, days, enabled]);
-  return loads;
-}
-
 const DOW = ["日", "月", "火", "水", "木", "金", "土"];
 
-/**
- * 日付の帯。今日から days 日を横に並べ、日ごとに時間枠の埋まり具合(8時間で満杯)を棒で見せる。
- * 押すとその日、もう一度押すと日付なし。帯の外の日は 📅 で選ぶ
- */
-export function DateStrip({
-  today,
-  days,
-  value,
-  loads,
-  onChange,
-}: {
-  today: string;
-  days: number;
-  value: string | null;
-  loads: Map<string, DayLoad>;
-  onChange: (day: string | null) => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const list = Array.from({ length: days }, (_, i) => {
-    const d = new Date(`${today}T00:00:00`);
-    d.setDate(d.getDate() + i);
-    return d.toLocaleDateString("sv-SE");
-  });
-  const outside = value !== null && !list.includes(value);
-  // 選んだ日が見えるよう横に送る(タイムラインから開いた時など)
-  useEffect(() => {
-    ref.current?.querySelector(".ds-day.on")?.scrollIntoView({ inline: "center", block: "nearest" });
-  }, [value]);
-  const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() };
-  return (
-    <div className="mqa-row date-strip" role="group" aria-label="いつ" ref={ref}>
-      <span className="mqa-label">いつ</span>
-      {list.map((day, i) => {
-        const dow = new Date(`${day}T00:00:00`).getDay();
-        const load = loads.get(day);
-        const fill = Math.min(1, (load?.minutes ?? 0) / 480);
-        return (
-          <button
-            key={day}
-            type="button"
-            {...keep}
-            className={`ds-day ${value === day ? "on" : ""} ${dow === 0 ? "sun" : dow === 6 ? "sat" : ""}`}
-            aria-pressed={value === day}
-            aria-label={`${day}${load ? ` 時間枠${Math.round(load.minutes / 60)}時間・終日${load.allDay}件` : ""}`}
-            onClick={() => onChange(value === day ? null : day)}
-          >
-            <span className="ds-dow">{i === 0 ? "今日" : i === 1 ? "明日" : DOW[dow]}</span>
-            <span className="ds-num">{Number(day.slice(8, 10))}</span>
-            <span className="ds-load" aria-hidden>
-              <span style={{ width: `${fill * 100}%` }} />
-            </span>
-            {load && load.allDay > 0 && <span className="ds-dot" aria-hidden />}
-          </button>
-        );
-      })}
-      <label className={`ds-day ds-pick ${outside ? "on" : ""}`}>
-        <span className="ds-dow">{outside ? DOW[new Date(`${value}T00:00:00`).getDay()] : "他の日"}</span>
-        <span className="ds-num">{outside ? `${Number(value!.slice(5, 7))}/${Number(value!.slice(8, 10))}` : "📅"}</span>
-        <input type="date" aria-label="日付を選ぶ" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} />
-      </label>
-    </div>
-  );
+/** 「10/9(木)」。今日・明日はそう書く */
+function dayLabel(date: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  const t = new Date(`${todayLocal()}T00:00:00`);
+  const diff = Math.round((d.getTime() - t.getTime()) / 86_400_000);
+  const base = `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`;
+  return diff === 0 ? `今日 ${base}` : diff === 1 ? `明日 ${base}` : base;
 }
 
 /**
  * 追加の画面の上に出す、その日のタイムライン。選んだ時刻の枠を、他の予定と並べて見せる。
  * 重なれば赤くする。空いた所を押すとその時刻(15分刻み)から入れる。
- * 入れた枠は、掴んで動かし、下の取っ手で長さを変えられる(カレンダーのアプリと同じ)
+ * 入れた枠は、掴んで動かし、下の取っ手で長さを変えられる(カレンダーのアプリと同じ)。
+ * 日付は見出しの ‹ › か、左右のスワイプで変える(予定を見ながら日を選ぶ)
  */
 export default function MiniTimeline({
   date,
@@ -194,6 +81,8 @@ export default function MiniTimeline({
   blocks,
   allDay,
   onChange,
+  onDateChange,
+  onTimeClear,
 }: {
   date: string;
   start: number | null;
@@ -201,7 +90,16 @@ export default function MiniTimeline({
   blocks: DayBlock[];
   allDay: number;
   onChange: (start: number, duration: number) => void;
+  onDateChange: (date: string) => void;
+  onTimeClear: () => void;
 }) {
+  const shift = (days: number) => {
+    const d = new Date(`${date}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    onDateChange(d.toLocaleDateString("sv-SE"));
+  };
+  // 左右のスワイプで日を送る(縦は今まで通りスクロール)
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const end = start === null ? null : Math.min(start + duration, 24 * 60);
   const clash = start === null || end === null ? [] : overlapping(blocks, start, end);
@@ -278,20 +176,56 @@ export default function MiniTimeline({
   return (
     <div className="mini-tl" onClick={(e) => e.stopPropagation()}>
       <div className="mini-tl-head">
-        <span className="mini-tl-date">{fmtLong(date)}</span>
+        <div className="mini-tl-nav" onPointerDown={(e) => e.preventDefault()}>
+          <button type="button" className="mini-tl-step" aria-label="前の日" onClick={() => shift(-1)}>
+            ‹
+          </button>
+          {/* 日付を押すと、端末の日付の選択が開く(遠い日へ跳ぶ) */}
+          <label className="mini-tl-date">
+            {dayLabel(date)}
+            <input type="date" aria-label="日付を選ぶ" value={date} onChange={(e) => e.target.value && onDateChange(e.target.value)} />
+          </label>
+          <button type="button" className="mini-tl-step" aria-label="次の日" onClick={() => shift(1)}>
+            ›
+          </button>
+          {date !== todayLocal() && (
+            <button type="button" className="mini-tl-today" onClick={() => onDateChange(todayLocal())}>
+              今日
+            </button>
+          )}
+          {start !== null && (
+            <button type="button" className="mini-tl-today" onClick={onTimeClear}>
+              時刻なし
+            </button>
+          )}
+        </div>
         {allDay > 0 && <span className="mini-tl-allday">終日 {allDay}件</span>}
         {start !== null && end !== null && (
           <span className={`mini-tl-state ${clash.length ? "clash" : "free"}`}>
             {clash.length ? `⚠ ${clash.map((c) => c.title).join("・")} と重なる` : `${formatTime(start)}–${formatTime(end)} 空いています`}
           </span>
         )}
-        {start === null ? (
-          <span className="mini-tl-hint">空いた所を押すと、その時刻から入ります</span>
-        ) : (
-          <span className="mini-tl-hint">枠を掴んで動かす・下の取っ手で長さを変える</span>
-        )}
+        {start === null && <span className="mini-tl-hint">空いた所を押すと、その時刻から入ります</span>}
       </div>
-      <div className="mini-tl-scroll" ref={scrollRef}>
+      <div
+        className="mini-tl-scroll"
+        ref={scrollRef}
+        onPointerDown={(e) => {
+          swipe.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={(e) => {
+          const s0 = swipe.current;
+          swipe.current = null;
+          if (!s0 || drag.current) return;
+          const dx = e.clientX - s0.x;
+          const dy = e.clientY - s0.y;
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) {
+            justDragged.current = true;
+            setTimeout(() => (justDragged.current = false), 250);
+            shift(dx < 0 ? 1 : -1);
+          }
+        }}
+      >
         <div
           className="mini-tl-body"
           style={{ height: 24 * 60 * PX_PER_MIN }}
@@ -329,6 +263,8 @@ export default function MiniTimeline({
               onPointerCancel={endDrag}
             >
               {formatTime(start)}–{formatTime(end)} このタスク
+              {/* 動かせることを、枠の中で知らせる(高さがある時だけ) */}
+              {end - start >= 45 && <span className="mini-tl-draft-hint">掴んで移動・下の取っ手で長さ</span>}
               <span
                 className="mini-tl-grip"
                 aria-label="長さを変える"
