@@ -31,6 +31,7 @@ export default function MobileNav() {
     weekly: "週次レビュー",
     process: "Inbox整理",
     timeline: "タイムライン",
+    deps: "依存図",
   };
   const fabLabel = isHorizon
     ? "ホライズン"
@@ -250,6 +251,18 @@ export default function MobileNav() {
                 <path d="M8 4.5V8l2.5 1.5" />
               </svg>
               <span className="sheet-label">タイムライン</span>
+            </Link>
+            <Link
+              href="/deps"
+              className={`sheet-item ${current === "deps" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="1.5" y="2" width="5" height="4" rx="1" />
+                <rect x="9.5" y="10" width="5" height="4" rx="1" />
+                <path d="M6.5 4h2.5a1.5 1.5 0 0 1 1.5 1.5V10" />
+              </svg>
+              <span className="sheet-label">依存図</span>
             </Link>
             </div>
             <div className="sheet-heading">ステータス</div>

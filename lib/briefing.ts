@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { activityLog, tasks } from "./schema";
 import { archiveRequestPending, getTask, latestReviewResult, toApi, type Task } from "./tasks";
 import { questionsForTask } from "./questions";
+import { dependentsOf, prerequisitesOf } from "./deps";
 import { STATUS_LABEL_JA } from "./labels";
 
 function line(label: string, value: string | null | undefined): string {
@@ -35,6 +36,21 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   if (task.acceptance) md += `\n## 受け入れ条件(これを満たしたら完了)\n${task.acceptance}\n`;
   if (task.links.length) {
     md += `\n## 関連資料\n${task.links.map((l) => `- ${l}`).join("\n")}\n`;
+  }
+
+  // 依存関係。終わっていない前提があるうちは、着手せず前提の側を進めるか待つ
+  const pres = prerequisitesOf(id);
+  const deps = dependentsOf(id);
+  const ref = (t: { seq: number | null; title: string; status: string }) =>
+    `${t.seq !== null ? `#${t.seq} ` : ""}${t.title}(${STATUS_LABEL_JA[t.status] ?? t.status})`;
+  if (pres.length) {
+    const open = pres.filter((p) => !p.resolved);
+    md += `\n## 前提タスク${open.length ? `(⚠ ${open.length}件が終わっていない。着手せず、前提の側を進めるか待つ)` : "(すべて終わっている)"}\n`;
+    md += pres.map((p) => `- ${p.resolved ? "✓" : "⏳"} ${ref(p)}`).join("\n") + "\n";
+  }
+  if (deps.length) {
+    md += `\n## このタスクを待っているタスク(終えると着手できるようになる)\n`;
+    md += deps.map((d) => `- ${ref(d)}`).join("\n") + "\n";
   }
 
   const qs = questionsForTask(id);

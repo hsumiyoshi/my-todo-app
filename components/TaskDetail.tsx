@@ -6,6 +6,7 @@ import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
+import DepsSection, { type TaskDeps } from "./DepsSection";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
 import { usePolling } from "./usePolling";
@@ -59,6 +60,7 @@ function describeActivity(item: ApiActivity): string {
       return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
   }
   if (item.action === "release") return describeRelease(detail);
+  if (item.action === "deps") return String(detail.text ?? "");
   return "";
 }
 
@@ -194,6 +196,7 @@ export default function TaskDetail({
   taskRef.current = task;
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   const [children, setChildren] = useState<ApiTask[]>([]);
+  const [deps, setDeps] = useState<TaskDeps>({ prerequisites: [], dependents: [] });
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [newLink, setNewLink] = useState("");
   const [notFound, setNotFound] = useState(false);
@@ -363,6 +366,7 @@ export default function TaskDetail({
       setTask(t);
       setActivity(data.activity);
       setChildren(data.children ?? []);
+      if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
       if (refreshForm || !dirty.current) {
@@ -1262,6 +1266,7 @@ export default function TaskDetail({
           )}
         </div>
       </div>
+      <DepsSection taskId={id} deps={deps} onChanged={() => void load(false)} />
       <div className="activity">
         <div className="section-heading">
           コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})

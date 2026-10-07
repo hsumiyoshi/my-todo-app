@@ -1,0 +1,325 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import AttentionBell from "./AttentionBell";
+import StatusIcon from "./StatusIcon";
+import { REFRESH_EVENT } from "./QuickAdd";
+import { usePolling } from "./usePolling";
+import { openTask } from "./taskActions";
+import { actorInfo, STATUS_LABELS } from "./types";
+
+interface GraphNode {
+  id: string;
+  seq: number | null;
+  title: string;
+  status: string;
+  project: string | null;
+  assigneeType: string;
+  assigneeId: string | null;
+  dueDate: string | null;
+  blocked: boolean;
+  ready: boolean;
+  waiting: number;
+}
+interface GraphEdge {
+  from: string;
+  to: string;
+}
+
+const RESOLVED = ["done", "archived"];
+const NO_PROJECT = "__none__";
+
+/** 図の寸法。横向き(PC)は前提を左、縦向き(スマホ)は前提を上に置く */
+const SIZE = {
+  h: { w: 210, h: 80, layerGap: 56, siblingGap: 14, groupGap: 30 },
+  v: { w: 160, h: 84, layerGap: 40, siblingGap: 10, groupGap: 36 },
+};
+
+interface Placed extends GraphNode {
+  x: number;
+  y: number;
+}
+
+/**
+ * 依存の連なりごとに、前提から後続へ段に並べる。段は「最も長い前提の連なり」の長さで決める。
+ * 同じ段の中は、前提の並び順の平均で並べて矢印の交差を減らす
+ */
+function layout(nodes: GraphNode[], edges: GraphEdge[], dir: "h" | "v") {
+  const S = SIZE[dir];
+  const pre = new Map<string, string[]>();
+  const post = new Map<string, string[]>();
+  for (const e of edges) {
+    pre.set(e.to, [...(pre.get(e.to) ?? []), e.from]);
+    post.set(e.from, [...(post.get(e.from) ?? []), e.to]);
+  }
+  // つながっている塊に分ける
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const groupOf = new Map<string, number>();
+  const groups: GraphNode[][] = [];
+  for (const n of nodes) {
+    if (groupOf.has(n.id)) continue;
+    const g: GraphNode[] = [];
+    const stack = [n.id];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (groupOf.has(id) || !byId.has(id)) continue;
+      groupOf.set(id, groups.length);
+      g.push(byId.get(id)!);
+      stack.push(...(pre.get(id) ?? []), ...(post.get(id) ?? []));
+    }
+    groups.push(g);
+  }
+  // 詰まっている塊(前提待ちがある)を先に、次に大きい塊を先に
+  groups.sort((a, b) => Number(b.some((n) => n.blocked)) - Number(a.some((n) => n.blocked)) || b.length - a.length);
+
+  const layerMemo = new Map<string, number>();
+  const layerOf = (id: string): number => {
+    if (layerMemo.has(id)) return layerMemo.get(id)!;
+    const ps = (pre.get(id) ?? []).filter((p) => byId.has(p));
+    const l = ps.length ? Math.max(...ps.map(layerOf)) + 1 : 0;
+    layerMemo.set(id, l);
+    return l;
+  };
+
+  // 塊は縦に積む(横向きは段が横に伸び、縦向きは段が下に伸びる。どちらも次の塊はその下)
+  const placed: Placed[] = [];
+  const unitAlong = (dir === "h" ? S.w : S.h) + S.layerGap;
+  const unitAcross = (dir === "h" ? S.h : S.w) + S.siblingGap;
+  let top = 0;
+  let maxW = 0;
+  for (const g of groups) {
+    const layers: GraphNode[][] = [];
+    for (const n of g) (layers[layerOf(n.id)] ??= []).push(n);
+    const order = new Map<string, number>();
+    layers.forEach((layer, li) => {
+      if (li > 0) {
+        const score = (n: GraphNode) => {
+          const ps = (pre.get(n.id) ?? []).map((p) => order.get(p)).filter((v): v is number => v !== undefined);
+          return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : 0;
+        };
+        layer.sort((a, b) => score(a) - score(b) || (a.seq ?? 0) - (b.seq ?? 0));
+      } else {
+        layer.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+      }
+      layer.forEach((n, i) => order.set(n.id, i));
+    });
+    const breadth = Math.max(...layers.map((l) => l.length));
+    layers.forEach((layer, li) => {
+      // 段の中で少ない物は真ん中に寄せる
+      const shift = (breadth - layer.length) / 2;
+      layer.forEach((n, i) => {
+        const along = li * unitAlong;
+        const across = (i + shift) * unitAcross;
+        placed.push({ ...n, x: dir === "h" ? along : across, y: top + (dir === "h" ? across : along) });
+      });
+    });
+    const gw = dir === "h" ? layers.length * unitAlong - S.layerGap : breadth * unitAcross - S.siblingGap;
+    const gh = dir === "h" ? breadth * unitAcross - S.siblingGap : layers.length * unitAlong - S.layerGap;
+    maxW = Math.max(maxW, gw);
+    top += gh + S.groupGap;
+  }
+  return { placed, width: maxW, height: Math.max(0, top - S.groupGap) };
+}
+
+/** 依存図。業務AIが登録した「AはBが終わるまで着手できない」を、前提→後続の矢印で見せる */
+export default function DepsView() {
+  const router = useRouter();
+  const [graph, setGraph] = useState<{ nodes: GraphNode[]; edges: GraphEdge[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [project, setProject] = useState<string>("");
+  const [showDone, setShowDone] = useState(false);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [narrow, setNarrow] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 700px)");
+    setNarrow(mq.matches);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/deps${showDone ? "?all=1" : ""}`);
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      setGraph(await res.json());
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [router, showDone]);
+  useEffect(() => {
+    void load();
+    const on = () => void load();
+    window.addEventListener(REFRESH_EVENT, on);
+    return () => window.removeEventListener(REFRESH_EVENT, on);
+  }, [load]);
+  usePolling(load);
+
+  const projects = useMemo(() => {
+    const set = new Set((graph?.nodes ?? []).map((n) => n.project ?? NO_PROJECT));
+    return [...set].sort((a, b) => (a === NO_PROJECT ? 1 : b === NO_PROJECT ? -1 : a.localeCompare(b)));
+  }, [graph]);
+
+  // プロジェクトで絞る時は、そのプロジェクトのタスクが端にある矢印だけを残す(他プロジェクトの前提も見せる)
+  const view = useMemo(() => {
+    if (!graph) return null;
+    const match = (n?: GraphNode) => !!n && (project === "" || (n.project ?? NO_PROJECT) === project);
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    const edges = graph.edges.filter((e) => match(byId.get(e.from)) || match(byId.get(e.to)));
+    const used = new Set(edges.flatMap((e) => [e.from, e.to]));
+    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges };
+  }, [graph, project]);
+
+  const dir = narrow ? "v" : "h";
+  const laid = useMemo(() => (view ? layout(view.nodes, view.edges, dir) : null), [view, dir]);
+
+  // 指した(触れた)タスクの前提と後続の連なりだけを濃く見せる
+  const lit = useMemo(() => {
+    if (!focus || !view) return null;
+    const set = new Set([focus]);
+    for (const [key, next] of [
+      ["to", "from"],
+      ["from", "to"],
+    ] as const) {
+      const stack = [focus];
+      while (stack.length) {
+        const cur = stack.pop()!;
+        for (const e of view.edges) {
+          if (e[key] === cur && !set.has(e[next])) {
+            set.add(e[next]);
+            stack.push(e[next]);
+          }
+        }
+      }
+    }
+    return set;
+  }, [focus, view]);
+
+  const counts = useMemo(() => {
+    const ns = view?.nodes ?? [];
+    return { blocked: ns.filter((n) => n.blocked).length, ready: ns.filter((n) => n.ready).length };
+  }, [view]);
+
+  const S = SIZE[dir];
+  const pos = new Map((laid?.placed ?? []).map((p) => [p.id, p]));
+
+  return (
+    <>
+      <div className="page-header">
+        <h1 className="view-title">依存図</h1>
+        <div className="header-tools">
+          <AttentionBell />
+        </div>
+      </div>
+      <div className="deps-toolbar">
+        <label className="meta-chip">
+          <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="プロジェクト">
+            <option value="">プロジェクト: すべて</option>
+            {projects.map((p) => (
+              <option key={p} value={p}>
+                {p === NO_PROJECT ? "プロジェクトなし" : p}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="deps-toggle">
+          <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
+          片付いた連なりも出す
+        </label>
+        {view && view.nodes.length > 0 && (
+          <span className="deps-summary">
+            <span className="deps-key blocked">🔒 前提待ち {counts.blocked}</span>
+            <span className="deps-key ready">▶ 着手可 {counts.ready}</span>
+          </span>
+        )}
+      </div>
+      {failed && !graph ? (
+        <div className="empty">読み込めませんでした。電波の良い所で開き直してください</div>
+      ) : !graph || !laid ? (
+        <div className="empty">読み込み中…</div>
+      ) : view!.nodes.length === 0 ? (
+        <div className="empty deps-empty">
+          <p>依存関係はまだ登録されていません。</p>
+          <p>
+            業務のAIが「AはBが終わるまで着手できない」と分かった時に登録します。自分で登録する時は、タスク詳細の「前提」に番号を入れてください。
+          </p>
+        </div>
+      ) : (
+        <div className="deps-canvas-scroll" onClick={() => setFocus(null)}>
+          <div className="deps-canvas" style={{ width: laid.width, height: laid.height }}>
+            <svg className="deps-arrows" width={laid.width} height={laid.height} aria-hidden>
+              <defs>
+                {/* 矢印の先は、線と同じ色にする(終わった前提からの矢印は薄く) */}
+                <marker id="dep-head-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0 0 L10 5 L0 10 z" className="dep-head open" />
+                </marker>
+                <marker id="dep-head-done" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0 0 L10 5 L0 10 z" className="dep-head done" />
+                </marker>
+              </defs>
+              {view!.edges.map((e) => {
+                const a = pos.get(e.from);
+                const b = pos.get(e.to);
+                if (!a || !b) return null;
+                const [x1, y1, x2, y2] =
+                  dir === "h" ? [a.x + S.w, a.y + S.h / 2, b.x - 2, b.y + S.h / 2] : [a.x + S.w / 2, a.y + S.h, b.x + S.w / 2, b.y - 2];
+                const mid = dir === "h" ? (x2 - x1) / 2 : (y2 - y1) / 2;
+                const d =
+                  dir === "h"
+                    ? `M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}`
+                    : `M${x1},${y1} C${x1},${y1 + mid} ${x2},${y2 - mid} ${x2},${y2}`;
+                const done = RESOLVED.includes(a.status);
+                const dim = lit && !(lit.has(e.from) && lit.has(e.to));
+                return <path key={`${e.from}-${e.to}`} d={d} className={`dep-edge ${done ? "done" : "open"} ${dim ? "dim" : ""}`} markerEnd={`url(#dep-head-${done ? "done" : "open"})`} />;
+              })}
+            </svg>
+            {laid.placed.map((n) => {
+              const resolved = RESOLVED.includes(n.status);
+              const state = resolved ? "resolved" : n.blocked ? "blocked" : n.ready ? "ready" : "open";
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  className={`dep-node ${state} ${lit && !lit.has(n.id) ? "dim" : ""} ${focus === n.id ? "focus" : ""}`}
+                  style={{ left: n.x, top: n.y, width: S.w, height: S.h }}
+                  title={n.title}
+                  onMouseEnter={() => setFocus(n.id)}
+                  onMouseLeave={() => setFocus(null)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openTask(n.id);
+                  }}
+                >
+                  <span className="dep-node-top">
+                    <StatusIcon status={n.status} size={12} />
+                    {n.seq !== null && <span className="task-id">#{n.seq}</span>}
+                    <span className={`dep-state ${state}`}>
+                      {state === "blocked" ? "🔒 前提待ち" : state === "ready" ? "▶ 着手可" : state === "resolved" ? STATUS_LABELS[n.status] : ""}
+                    </span>
+                    {n.waiting > 0 && (
+                      <span className="dep-waiting" title="これが終わるのを待っているタスクの数(間接も含む)">
+                        {n.waiting}件が待つ
+                      </span>
+                    )}
+                  </span>
+                  <span className="dep-node-title">{n.title}</span>
+                  <span className="dep-node-who">
+                    {n.assigneeType === "ai" ? (n.assigneeId ? actorInfo(`ai:${n.assigneeId}`).label : "AI") : "自分"}
+                    {n.project && project === "" ? ` · ${n.project}` : ""}
+                    {n.dueDate && !resolved ? ` · 締切 ${Number(n.dueDate.slice(5, 7))}/${Number(n.dueDate.slice(8, 10))}` : ""}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

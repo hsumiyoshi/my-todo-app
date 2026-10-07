@@ -11,6 +11,7 @@ import {
   tasks,
   type TaskRow,
   type TaskStatus,
+  taskDeps,
 } from "./schema";
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer } from "./answerTarget";
@@ -665,6 +666,8 @@ function removeUntouchedNextRecurrence(row: TaskRow) {
     .get();
   if (!next || next.updatedBy !== SYSTEM_ACTOR || next.createdAt !== next.updatedAt) return;
   db.delete(tasks).where(eq(tasks.id, next.id)).run();
+  // 消したタスクに付いた依存関係も消す(図に行き先の無い矢印を残さない)
+  db.delete(taskDeps).where(or(eq(taskDeps.taskId, next.id), eq(taskDeps.dependsOn, next.id))).run();
   logActivity(next.id, SYSTEM_ACTOR, "delete", { title: next.title, reason: "recurrence_undone" });
 }
 
@@ -811,7 +814,7 @@ function assertStatus(status: string): asserts status is TaskStatus {
 
 export class ValidationError extends Error {}
 
-function logActivity(taskId: string, actor: Actor, action: string, detail?: unknown) {
+export function logActivity(taskId: string, actor: Actor, action: string, detail?: unknown) {
   getDb()
     .insert(activityLog)
     .values({
@@ -1680,6 +1683,8 @@ export function deleteTask(id: string, actor: Actor): boolean {
       .run();
   }
   db.delete(tasks).where(eq(tasks.id, id)).run();
+  // 消したタスクに付いた依存関係も消す(図に行き先の無い矢印を残さない)
+  db.delete(taskDeps).where(or(eq(taskDeps.taskId, id), eq(taskDeps.dependsOn, id))).run();
   logActivity(id, actor, "delete", { title: existing.title });
   // 子タスクは親を外して残す(消えた親を指したままだと、その下に子を作れない)
   const orphans = db.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentId, id)).all();
@@ -2841,7 +2846,8 @@ export function knownAiSessions(limit = 20): { id: string; lastAt: string | null
   for (const w of wrote) lastAt.set(w.actor.slice(3), w.lastAt);
   for (const n of named) if (n.id && !lastAt.has(n.id)) lastAt.set(n.id, null);
   return [...lastAt.entries()]
-    .filter(([id]) => id.trim() !== "")
+    // 展開されなかった名乗り(claude-code:${USER} など)は、担当に選べる名前ではない
+    .filter(([id]) => id.trim() !== "" && !id.includes("${"))
     .sort((a, b) => (b[1] ?? "").localeCompare(a[1] ?? "") || a[0].localeCompare(b[0]))
     .slice(0, limit)
     .map(([id, at]) => ({ id, lastAt: at }));
@@ -2856,6 +2862,7 @@ export function exportAll() {
     // バックアップとして完全にする: 質問(判断記録)と通知台帳(復元後の再送防止)
     questions: db.select().from(questions).all(),
     notificationLog: db.select().from(notificationLog).all(),
+    taskDeps: db.select().from(taskDeps).all(),
   };
 }
 

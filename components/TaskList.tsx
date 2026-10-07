@@ -6,7 +6,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import QueuedAdds from "./QueuedAdds";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { copyText } from "./CopyButton";
-import { DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
+import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
 import TaskDetail from "./TaskDetail";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
@@ -258,6 +258,7 @@ export default function TaskList({ status, query, tag }: Props) {
                   #{tag}
                 </span>
               ))}
+              <BlockedChip task={task} />
               {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
               {task.dueDate && <DueChip date={task.dueDate} today={today} />}
             </span>

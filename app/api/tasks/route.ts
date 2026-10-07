@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { parseQuickInput } from "@/lib/quickparse";
+import { withBlockedBy } from "@/lib/deps";
 import {
   createTask,
   findTaskByClientId,
@@ -38,7 +39,8 @@ export async function GET(req: NextRequest) {
     assigneeType: params.get("assignee_type") ?? undefined,
     q: params.get("q") ?? undefined,
   };
-  return NextResponse.json({ tasks: listTasks(filters) });
+  // 終わっていない前提がある物には、その番号を添える(一覧の「前提待ち #22」)
+  return NextResponse.json({ tasks: withBlockedBy(listTasks(filters)) });
 }
 
 export async function POST(req: NextRequest) {

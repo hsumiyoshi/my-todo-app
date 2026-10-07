@@ -54,6 +54,14 @@ export const activityLog = sqliteTable("activity_log", {
   createdAt: text("created_at").notNull(),
 });
 
+/** タスクの依存関係。taskId は dependsOn が終わる(Done)まで着手できない */
+export const taskDeps = sqliteTable("task_deps", {
+  taskId: text("task_id").notNull(),
+  dependsOn: text("depends_on").notNull(),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+});
+
 /** AIから人間への構造化された質問(判断要求) */
 export const questions = sqliteTable("questions", {
   id: integer("id").primaryKey({ autoIncrement: true }),

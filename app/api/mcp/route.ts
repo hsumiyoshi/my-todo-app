@@ -41,6 +41,7 @@ import { buildBriefing } from "@/lib/briefing";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
+import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, setPrerequisites, withBlockedBy } from "@/lib/deps";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -162,7 +163,7 @@ const handler = createMcpHandler(
             assigneeType: args.assignee_type,
             q: args.q,
           };
-          return ok({ tasks: listTasks(filters) });
+          return ok({ tasks: withBlockedBy(listTasks(filters)) });
         } catch (err) {
           return fail(err);
         }
@@ -237,7 +238,12 @@ const handler = createMcpHandler(
       async ({ id }) => {
         const task = getTask(id);
         if (!task) return fail(new Error("not found"));
-        return ok({ task, questions: questionsForTask(id), activity: getTaskActivity(id) });
+        return ok({
+          task,
+          questions: questionsForTask(id),
+          activity: getTaskActivity(id),
+          deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
+        });
       }
     );
 
@@ -492,6 +498,7 @@ const handler = createMcpHandler(
             ? {}
             : { hint: "着手には人間が Todo へ出す必要があります。返信でそう伝えてください(自分の起票なら update_task で todo にできます)" }),
         }));
+        const blocked = openPrerequisiteMap();
         const delegatedSummary = dt.map((v) => ({
           id: v.id,
           seq: v.seq,
@@ -501,6 +508,8 @@ const handler = createMcpHandler(
           hasAcceptance: !!v.task.acceptance,
           assigneeId: v.task.assigneeId,
           project: v.task.project,
+          // 終わっていない前提の番号。あるうちは着手せず、前提の側を進めるか待つ
+          blockedBy: blocked.get(v.id),
           // 締切超過・3日以内。一覧の先頭に寄せてある
           urgent: !!v.detail?.urgent,
           // 人間が答えずに取り下げた質問(同じ質問を繰り返さない)・AIの完了を取り消した印(何を直すか聞く)
@@ -546,6 +555,28 @@ const handler = createMcpHandler(
           const task = setAiDigest(task_id, text, writer());
           if (!task) return fail(new Error("not found"));
           return ok({ ok: true, aiDigest: task.aiDigest });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "set_dependencies",
+      {
+        description:
+          "タスクの前提(このタスクより先に終わっている必要があるタスク)をそろえる。depends_on に前提の番号(\"#22\" か \"22\")か ID を並べる。渡した並びに置き換わり、空の並びで全部外す。前提が Done か Archive になると待ちは解ける。人間は依存図で詰まりを見るので、起票や整理で「Aが終わらないとBに着手できない」と分かったら必ず登録する(説明文や「何を待っているか」に書くだけでは図に出ない)。輪になる組み合わせは断る",
+        inputSchema: {
+          task_id: z.string().describe("前提を待つ側のタスク(番号か ID)"),
+          depends_on: z.array(z.string()).describe("前提のタスクの並び(番号か ID)"),
+        },
+      },
+      async ({ task_id, depends_on }) => {
+        try {
+          const me = resolveTaskRef(task_id);
+          if (!me) return fail(new Error("not found"));
+          const r = setPrerequisites(me.id, depends_on, writer());
+          return ok({ ok: true, ...r });
         } catch (err) {
           return fail(err);
         }

@@ -36,6 +36,8 @@ export interface ApiTask {
   /** AIが保つ要約・現状(最大3行) */
   aiDigest?: string | null;
   aiDigestAt?: string | null;
+  /** 終わっていない前提の番号(一覧の取得で、前提がある物にだけ付く) */
+  blockedBy?: number[];
   subtaskTotal?: number;
   subtaskDone?: number;
   parentSeq?: number | null;

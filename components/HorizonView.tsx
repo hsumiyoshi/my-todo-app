@@ -10,7 +10,7 @@ import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { ClaimChip, OPEN_QUESTION_EVENT, RecurChip, WaitingLine } from "./TurnInfo";
-import { DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
+import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
 import {
   applyQueued,
   completeWithUndo,
@@ -375,6 +375,7 @@ export default function HorizonView() {
                             #{tag}
                           </span>
                         ))}
+                        <BlockedChip task={task} />
                         {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
                         {task.dueDate && <DueChip date={task.dueDate} today={today} />}
                         {/* 動かすのは予定日(やる日)。締切は過ぎている時だけやる日に揃える(締切超過に残り続けないように) */}

@@ -105,6 +105,19 @@ export function DueChip({ date, today, long }: { date: string; today: string; lo
   );
 }
 
+/** 終わっていない前提がある時の印(「前提待ち #22」)。多い時は先頭2件と件数 */
+export function BlockedChip({ task }: { task: ApiTask }) {
+  const ids = task.blockedBy;
+  if (!ids?.length) return null;
+  const shown = ids.slice(0, 2).map((n) => `#${n}`).join(" ");
+  return (
+    <span className="chip chip-blocked" title={`前提が終わるまで着手できない: ${ids.map((n) => `#${n}`).join(" ")}`}>
+      🔒 前提待ち {shown}
+      {ids.length > 2 ? ` ほか${ids.length - 2}件` : ""}
+    </span>
+  );
+}
+
 /** AIが保つ要約の1行目を題の下に出す(「あとでよむ」の題では、一覧で中身が分からなかった) */
 export function DigestLine({ task }: { task: ApiTask }) {
   const line = task.aiDigest?.split("\n")[0]?.trim();

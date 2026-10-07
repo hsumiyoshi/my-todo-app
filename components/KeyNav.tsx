@@ -25,6 +25,7 @@ const TARGETS: Record<string, string> = {
   y: "/weekly",
   p: "/process",
   l: "/timeline",
+  m: "/deps",
 };
 
 const CHORD_TIMEOUT_MS = 900;

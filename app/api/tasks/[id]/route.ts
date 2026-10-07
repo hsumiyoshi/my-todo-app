@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { addNote, assertText, completeTask, deleteTask, getChildren, getTask, getTaskActivity, revertStatus, updateTask, ValidationError, type TaskInput } from "@/lib/tasks";
 
+import { dependentsOf, prerequisitesOf } from "@/lib/deps";
+
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: Params) {
@@ -11,7 +13,12 @@ export async function GET(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const task = getTask(id);
   if (!task) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return NextResponse.json({ task, activity: getTaskActivity(id), children: getChildren(id) });
+  return NextResponse.json({
+    task,
+    activity: getTaskActivity(id),
+    children: getChildren(id),
+    deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
+  });
 }
 
 export async function PATCH(req: NextRequest, { params }: Params) {

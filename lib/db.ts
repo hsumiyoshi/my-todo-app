@@ -75,6 +75,16 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions(task_id);
 
+-- タスクの依存関係(task_id は depends_on が終わるまで着手できない)
+CREATE TABLE IF NOT EXISTS task_deps (
+  task_id TEXT NOT NULL,
+  depends_on TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  PRIMARY KEY (task_id, depends_on)
+);
+CREATE INDEX IF NOT EXISTS idx_task_deps_on ON task_deps(depends_on);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
