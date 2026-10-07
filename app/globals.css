@@ -5292,15 +5292,16 @@ button.horizon-head {
   touch-action: none;
 }
 @media (pointer: coarse) {
+  /* 予定の下3割まで(短い予定では、つまみが予定の大半を覆い、動かすつもりが長さを変えていた) */
   .block-resize {
-    bottom: -6px;
-    height: 16px;
+    bottom: 0;
+    height: clamp(6px, 30%, 14px);
   }
   .block-resize::after {
     content: "";
     position: absolute;
     left: 50%;
-    bottom: 6px;
+    bottom: 2px;
     width: 24px;
     height: 3px;
     margin-left: -12px;

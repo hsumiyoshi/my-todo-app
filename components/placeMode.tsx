@@ -30,6 +30,8 @@ export interface FingerDrag {
   /** 指を上下の端に寄せた時に送る枠 */
   scrollEl: () => HTMLElement | null;
   setGhost: (g: Ghost | null) => void;
+  /** 長押しした時、掴んだ所が要素の上端から何px下か(置いてある予定は、掴んだ所を指の下に保ったまま動かす) */
+  grab?: (offsetPx: number) => void;
   /** 運び終えた時の後始末(置き先の枠の表示を消すなど)。moved は指を動かして運んだか(その時は click が来ない) */
   end: (moved: boolean) => void;
 }
@@ -70,6 +72,7 @@ export function longPressHandlers(onLong: () => void, onFired: () => void, drag?
       if (e.pointerType === "mouse") return;
       const x = e.clientX;
       const y = e.clientY;
+      const top = (e.currentTarget as HTMLElement).getBoundingClientRect().top;
       const cleanup = () => {
         clearTimeout(timer);
         window.removeEventListener("pointermove", onMove);
@@ -84,7 +87,10 @@ export function longPressHandlers(onLong: () => void, onFired: () => void, drag?
         onFired();
         navigator.vibrate?.(15);
         onLong();
-        if (drag) followFinger(drag, x, y);
+        if (drag) {
+          drag.grab?.(y - top);
+          followFinger(drag, x, y);
+        }
       }, LONG_PRESS_MS);
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", cleanup);
@@ -166,6 +172,11 @@ export function PlaceBanner({ placing, onCancel }: { placing: Placing; onCancel:
       </button>
     </div>
   );
+}
+
+/** 運んだ先の時刻を、近い方の刻み(15分)にそろえる(掴んだ所の分を引いた後の値を渡す) */
+export function roundToSlot(rawMin: number, slot: number, duration: number): number {
+  return Math.max(0, Math.min(Math.round(rawMin / slot) * slot, 24 * 60 - Math.min(duration, 24 * 60)));
 }
 
 /** タップした位置を、その刻み(15分)の枠の頭の時刻にする(丸めると押した枠の次に置かれる) */

@@ -11,6 +11,7 @@ import {
   DragGhost,
   PlaceBanner,
   floorToSlot,
+  roundToSlot,
   startEdgeScroll,
   longPressHandlers,
   useFinePointer,
@@ -120,6 +121,8 @@ export default function TimelinePane({
   const scrollRef = useRef<HTMLDivElement>(null);
   // HTML5 DnDのdragover中はdataTransferが読めないため、ドラッグ中ブロックの長さをここに保持
   const dragDurationRef = useRef<number | null>(null);
+  // 置いてある予定を掴んだ所が、上端から何分下か(マウスのドラッグ用)
+  const dragOffsetRef = useRef(0);
   // ドロップ先プレビュー(スナップ済み開始時刻)。ドラッグ中に着地位置を可視化する
   const [dropPreview, setDropPreview] = useState<{ startMin: number; duration: number } | null>(null);
   // タッチ用カスタムドラッグの状態
@@ -148,37 +151,42 @@ export default function TimelinePane({
     suppressClickRef.current = false;
     return was;
   };
-  /** 指の位置の置き先(15分の枠の頭)。時間の格子の外なら null */
-  const slotAt = (x: number, y: number, duration: number): number | null => {
+  /** 指の位置の置き先(15分刻み)。掴んだ所の分(offsetMin)を引く。時間の格子の外なら null */
+  const slotAt = (x: number, y: number, duration: number, offsetMin = 0): number | null => {
     const body = bodyRef.current;
     if (!body) return null;
     const rect = body.getBoundingClientRect();
     const scroller = scrollRef.current?.getBoundingClientRect();
     const inside = x >= rect.left && x <= rect.right && y >= Math.max(rect.top, scroller?.top ?? -Infinity) && y <= Math.min(rect.bottom, scroller?.bottom ?? Infinity);
     if (!inside) return null;
-    return floorToSlot(DAY_START_HOUR * 60 + (y - rect.top) / PX_PER_MIN, SNAP_MIN, duration);
+    return roundToSlot(DAY_START_HOUR * 60 + (y - rect.top) / PX_PER_MIN - offsetMin, SNAP_MIN, duration);
   };
-  const fingerDrag = (taskId: string, title: string, duration: number): FingerDrag => ({
-    title,
-    target: (x, y) => {
-      const startMin = slotAt(x, y, duration);
-      setDropPreview(startMin === null ? null : { startMin, duration });
-      return startMin === null ? null : `${formatTime(startMin)}–${formatTime(Math.min(startMin + duration, DAY_END_HOUR * 60))}`;
-    },
-    drop: (x, y) => {
-      const startMin = slotAt(x, y, duration);
-      if (startMin === null) return; // 格子の外で離したら、タップで置く待ちのまま
-      setPlacing(null);
-      void patchBlock(taskId, startMin, duration);
-    },
-    scrollEl: () => scrollRef.current,
-    setGhost,
-    end: (moved) => {
-      setDropPreview(null);
-      // 指を動かして離した時は click が来ないので、抑えを解く(次のタップを食べない)
-      if (moved) suppressClickRef.current = false;
-    },
-  });
+  /** 指で運ぶ。置いてある予定(grabbed)は掴んだ所を指の下に保ち、運んだ分だけ動かす */
+  const fingerDrag = (taskId: string, title: string, duration: number, grabbed = false): FingerDrag => {
+    let offsetMin = 0;
+    return {
+      title,
+      grab: grabbed ? (px) => (offsetMin = px / PX_PER_MIN) : undefined,
+      target: (x, y) => {
+        const startMin = slotAt(x, y, duration, offsetMin);
+        setDropPreview(startMin === null ? null : { startMin, duration });
+        return startMin === null ? null : `${formatTime(startMin)}–${formatTime(Math.min(startMin + duration, DAY_END_HOUR * 60))}`;
+      },
+      drop: (x, y) => {
+        const startMin = slotAt(x, y, duration, offsetMin);
+        if (startMin === null) return; // 格子の外で離したら、タップで置く待ちのまま
+        setPlacing(null);
+        void patchBlock(taskId, startMin, duration);
+      },
+      scrollEl: () => scrollRef.current,
+      setGhost,
+      end: (moved) => {
+        setDropPreview(null);
+        // 指を動かして離した時は click が来ないので、抑えを解く(次のタップを食べない)
+        if (moved) suppressClickRef.current = false;
+      },
+    };
+  };
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/tasks?view=timeline&date=${date}`);
@@ -263,17 +271,19 @@ export default function TimelinePane({
     window.addEventListener("pointercancel", onUp);
   };
 
-  const snapFromClientY = (clientY: number): number | null => {
+  // 置いてある予定を動かす時は、掴んだ所が上端から何分下か(offsetMin)を引く。
+  // 引かないと上端が指の位置へ飛び、15分だけ動かしたつもりが45分動いた
+  const snapFromClientY = (clientY: number, offsetMin = 0): number | null => {
     if (!bodyRef.current) return null;
     const rect = bodyRef.current.getBoundingClientRect();
-    const rawMin = DAY_START_HOUR * 60 + (clientY - rect.top) / PX_PER_MIN;
+    const rawMin = DAY_START_HOUR * 60 + (clientY - rect.top) / PX_PER_MIN - offsetMin;
     const snapped = Math.round(rawMin / SNAP_MIN) * SNAP_MIN;
     return Math.max(DAY_START_HOUR * 60, Math.min(snapped, DAY_END_HOUR * 60 - SNAP_MIN));
   };
 
   const onDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    const startMin = snapFromClientY(e.clientY);
+    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current);
     if (startMin !== null) {
       const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
       setDropPreview((prev) =>
@@ -289,7 +299,8 @@ export default function TimelinePane({
     const taskId = e.dataTransfer.getData("taskId");
     const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
     dragDurationRef.current = null;
-    const startMin = snapFromClientY(e.clientY);
+    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current);
+    dragOffsetRef.current = 0;
     setDropPreview(null);
     if (!taskId || startMin === null) return;
     patchBlock(taskId, startMin, duration);
@@ -307,9 +318,12 @@ export default function TimelinePane({
     const startY = e.clientY;
     let started = false;
     let lastY = startY;
+    // 置いてある予定のグリップなら、掴んだ所が上端から何分下かを保つ(候補カードは上端を指に合わせる)
+    const host = (e.currentTarget as HTMLElement).closest(".time-block");
+    const offsetMin = host ? (startY - host.getBoundingClientRect().top) / PX_PER_MIN : 0;
     touchDragRef.current = { taskId, duration };
     const showPreview = () => {
-      const startMin = snapFromClientY(lastY);
+      const startMin = snapFromClientY(lastY, offsetMin);
       const d = touchDragRef.current;
       if (startMin !== null && d) {
         setDropPreview({ startMin, duration: d.duration });
@@ -345,7 +359,7 @@ export default function TimelinePane({
         return;
       }
       armSuppressClick();
-      const startMin = snapFromClientY(ev.clientY);
+      const startMin = snapFromClientY(ev.clientY, offsetMin);
       if (d && startMin !== null) patchBlock(d.taskId, startMin, d.duration);
     };
     const onCancel = () => {
@@ -461,11 +475,12 @@ export default function TimelinePane({
                 {...longPressHandlers(
                   () => setPlacing({ taskId: task.id, title: task.title, duration: effEnd - startMin }),
                   holdSuppressClick,
-                  fingerDrag(task.id, task.title, effEnd - startMin)
+                  fingerDrag(task.id, task.title, effEnd - startMin, true)
                 )}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("taskId", task.id);
                   dragDurationRef.current = endMin - startMin;
+                  dragOffsetRef.current = (e.clientY - e.currentTarget.getBoundingClientRect().top) / PX_PER_MIN;
                 }}
                 onDragEnd={() => {
                   dragDurationRef.current = null;
@@ -530,6 +545,7 @@ export default function TimelinePane({
               onDragStart={(e) => {
                 e.dataTransfer.setData("taskId", task.id);
                 dragDurationRef.current = task.estimateMin ?? DEFAULT_DURATION_MIN;
+                dragOffsetRef.current = 0;
               }}
               onDragEnd={() => {
                 dragDurationRef.current = null;

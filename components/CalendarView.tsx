@@ -7,6 +7,7 @@ import {
   DragGhost,
   PlaceBanner,
   floorToSlot,
+  roundToSlot,
   longPressHandlers,
   useFinePointer,
   type FingerDrag,
@@ -217,7 +218,7 @@ function WeekGrid({
   onEdit: (task: ApiTask) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{ id: string; duration: number } | null>(null);
+  const dragRef = useRef<{ id: string; duration: number; offsetMin?: number } | null>(null);
   const [drop, setDrop] = useState<{ day: string; startMin: number; duration: number } | null>(null);
   const suppressClick = useRef(false);
   const finePointer = useFinePointer();
@@ -236,40 +237,45 @@ function WeekGrid({
 
   // 指で運んでいる間の、指の上の見出し(週表示の列は細く、指の下の置き先が見えない)
   const [ghost, setGhost] = useState<Ghost | null>(null);
-  /** 指の位置の置き先(曜日の列と、その15分の枠の頭)。列の外なら null */
-  const targetAt = (x: number, y: number, duration: number) => {
+  /** 指の位置の置き先(曜日の列と、15分刻みの時刻)。掴んだ所の分(offsetMin)を引く。列の外なら null */
+  const targetAt = (x: number, y: number, duration: number, offsetMin = 0) => {
     const col = document.elementFromPoint(x, y)?.closest<HTMLElement>(".cal-day-col[data-day]");
     const day = col?.dataset.day;
     if (!col || !day) {
       setDrop(null);
       return null;
     }
-    const startMin = floorToSlot((y - col.getBoundingClientRect().top) / PX_PER_MIN, SNAP_MIN, duration);
+    const startMin = roundToSlot((y - col.getBoundingClientRect().top) / PX_PER_MIN - offsetMin, SNAP_MIN, duration);
     setDrop((p) => (p?.day === day && p.startMin === startMin && p.duration === duration ? p : { day, startMin, duration }));
     return { day, startMin };
   };
-  const fingerDrag = (taskId: string, title: string, duration: number): FingerDrag => ({
-    title,
-    target: (x, y) => {
-      const t = targetAt(x, y, duration);
-      if (!t) return null;
-      return `${WEEKDAYS[days.indexOf(t.day)]} ${md(t.day)} ${formatTime(t.startMin)}–${formatTime(Math.min(t.startMin + duration, 24 * 60))}`;
-    },
-    drop: (x, y) => {
-      const t = targetAt(x, y, duration);
-      setDrop(null);
-      if (!t) return; // 列の外で離したら、タップで置く待ちのまま
-      setPlacing(null);
-      void move(taskId, t.day, t.startMin, duration);
-    },
-    scrollEl: () => scrollRef.current,
-    setGhost,
-    end: (moved) => {
-      setDrop(null);
-      // 指を動かして離した時は click が来ないので、抑えを解く(次のタップを食べない)
-      if (moved) suppressClick.current = false;
-    },
-  });
+  /** 指で運ぶ。置いてある予定(grabbed)は掴んだ所を指の下に保ち、運んだ分だけ動かす */
+  const fingerDrag = (taskId: string, title: string, duration: number, grabbed = false): FingerDrag => {
+    let offsetMin = 0;
+    return {
+      title,
+      grab: grabbed ? (px) => (offsetMin = px / PX_PER_MIN) : undefined,
+      target: (x, y) => {
+        const t = targetAt(x, y, duration, offsetMin);
+        if (!t) return null;
+        return `${WEEKDAYS[days.indexOf(t.day)]} ${md(t.day)} ${formatTime(t.startMin)}–${formatTime(Math.min(t.startMin + duration, 24 * 60))}`;
+      },
+      drop: (x, y) => {
+        const t = targetAt(x, y, duration, offsetMin);
+        setDrop(null);
+        if (!t) return; // 列の外で離したら、タップで置く待ちのまま
+        setPlacing(null);
+        void move(taskId, t.day, t.startMin, duration);
+      },
+      scrollEl: () => scrollRef.current,
+      setGhost,
+      end: (moved) => {
+        setDrop(null);
+        // 指を動かして離した時は click が来ないので、抑えを解く(次のタップを食べない)
+        if (moved) suppressClick.current = false;
+      },
+    };
+  };
 
   // 0時始まりの格子を、初期表示では朝の時間帯に合わせる
   useEffect(() => {
@@ -277,10 +283,11 @@ function WeekGrid({
     if (el) el.scrollTop = INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
   }, [days[0]]);
 
-  const snapAt = (e: React.DragEvent<HTMLDivElement>, duration: number) => {
+  // 置いてある予定を動かす時は、掴んだ所が上端から何分下か(offsetMin)を引く。
+  // 引かないと上端がマウスの位置へ飛び、15分だけ動かしたつもりが45分動いた
+  const snapAt = (e: React.DragEvent<HTMLDivElement>, duration: number, offsetMin = 0) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const raw = (e.clientY - rect.top) / PX_PER_MIN;
-    return Math.max(0, Math.min(Math.round(raw / SNAP_MIN) * SNAP_MIN, 24 * 60 - duration));
+    return roundToSlot((e.clientY - rect.top) / PX_PER_MIN - offsetMin, SNAP_MIN, duration);
   };
 
   const move = async (taskId: string, day: string, startMin: number, duration: number) => {
@@ -412,7 +419,7 @@ function WeekGrid({
                   const d = dragRef.current;
                   if (!d) return;
                   e.preventDefault();
-                  setDrop({ day, startMin: snapAt(e, d.duration), duration: d.duration });
+                  setDrop({ day, startMin: snapAt(e, d.duration, d.offsetMin), duration: d.duration });
                 }}
                 onDragLeave={() => setDrop((p) => (p?.day === day ? null : p))}
                 onDrop={(e) => {
@@ -420,7 +427,7 @@ function WeekGrid({
                   const d = dragRef.current;
                   setDrop(null);
                   if (!d) return;
-                  void move(d.id, day, snapAt(e, d.duration), d.duration);
+                  void move(d.id, day, snapAt(e, d.duration, d.offsetMin), d.duration);
                 }}
               >
                 {hours.map((h) => (
@@ -492,11 +499,15 @@ function WeekGrid({
                             duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin,
                           }),
                         hold,
-                        fingerDrag(task.id, task.title, (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin)
+                        fingerDrag(task.id, task.title, (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin, true)
                       )}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/plain", task.id);
-                        dragRef.current = { id: task.id, duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin };
+                        dragRef.current = {
+                          id: task.id,
+                          duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin,
+                          offsetMin: (e.clientY - e.currentTarget.getBoundingClientRect().top) / PX_PER_MIN,
+                        };
                       }}
                       onDragEnd={endDrag}
                       onClick={() => {
