@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT, submitQuickAdd, toastAdded } from "./QuickAdd";
+import { PlaceBanner, floorToSlot, longPressHandlers, useFinePointer, type Placing } from "./placeMode";
 import { usePolling } from "./usePolling";
 import { STATUS_DOT, type ApiTask } from "./types";
 import {
@@ -161,17 +162,18 @@ function ItemChip({
   item: DayItem;
   onEdit: (task: ApiTask) => void;
   /** 週表示の終日の行では、掴んで時間の格子に落とすと時間枠になる */
-  drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean };
+  drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean; onLongPress: () => void; hold: () => void; fine: boolean; selected: boolean };
 }) {
   const { task, kind } = item;
   const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
   return (
     <button
       type="button"
-      className={`cal-chip cal-kind-${kind} ${struckOf(task) ? "struck" : ""}`}
+      className={`cal-chip cal-kind-${kind} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""}`}
       style={kind === "due" ? undefined : { borderLeftColor: color }}
       title={drag ? `${task.title}(時間の格子へドラッグすると時間枠に置く)` : task.title}
-      draggable={!!drag}
+      draggable={!!drag && drag.fine}
+      {...(drag ? longPressHandlers(drag.onLongPress, drag.hold) : {})}
       onDragStart={
         drag &&
         ((e) => {
@@ -209,6 +211,19 @@ function WeekGrid({
   const dragRef = useRef<{ id: string; duration: number } | null>(null);
   const [drop, setDrop] = useState<{ day: string; startMin: number; duration: number } | null>(null);
   const suppressClick = useRef(false);
+  const finePointer = useFinePointer();
+  // 長押しで選んだ、置き先を待っているタスク。次に時間の格子をタップした所に置く
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const cancelPlacing = useCallback(() => setPlacing(null), []);
+  // 長押しの後の click 1回(指を離した時の物)だけを抑える
+  const hold = () => {
+    suppressClick.current = true;
+  };
+  const takeSuppressed = () => {
+    const was = suppressClick.current;
+    suppressClick.current = false;
+    return was;
+  };
 
   // 0時始まりの格子を、初期表示では朝の時間帯に合わせる
   useEffect(() => {
@@ -239,7 +254,8 @@ function WeekGrid({
   const [draftText, setDraftText] = useState("");
   const [draftError, setDraftError] = useState<string | null>(null);
   const openDraft = (e: React.MouseEvent<HTMLDivElement>, day: string) => {
-    if (suppressClick.current || (e.target as HTMLElement).closest(".cal-block, .cal-draft")) return;
+    if ((e.target as HTMLElement).closest(".cal-block, .cal-draft")) return;
+    if (takeSuppressed()) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const raw = (e.clientY - rect.top) / PX_PER_MIN;
     const startMin = Math.max(0, Math.min(Math.floor(raw / 30) * 30, 24 * 60 - 30));
@@ -276,12 +292,18 @@ function WeekGrid({
             dragRef.current = { id: task.id, duration: Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60) };
           },
           onEnd: endDrag,
-          suppressed: () => suppressClick.current,
+          suppressed: takeSuppressed,
+          onLongPress: () =>
+            setPlacing({ taskId: task.id, title: task.title, duration: Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60) }),
+          hold,
+          fine: finePointer,
+          selected: placing?.taskId === task.id,
         };
 
   const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <div className="cal-week">
+      {placing && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
       <div className="cal-week-head">
         <div className="cal-gutter" />
         {days.map((day, i) => (
@@ -326,6 +348,17 @@ function WeekGrid({
                 key={day}
                 className={`cal-day-col ${day === today ? "today" : ""}`}
                 onClick={(e) => openDraft(e, day)}
+                // 置き先待ちの間は、列のどこを押しても(既にある予定の上でも)その時刻に置く
+                onClickCapture={(e) => {
+                  if (!placing) return;
+                  e.stopPropagation();
+                  // 長押しを離した時の click は、置く操作に数えない
+                  if (takeSuppressed()) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const p = placing;
+                  setPlacing(null);
+                  void move(p.taskId, day, floorToSlot((e.clientY - rect.top) / PX_PER_MIN, 30, p.duration), p.duration);
+                }}
                 onDragOver={(e) => {
                   const d = dragRef.current;
                   if (!d) return;
@@ -391,7 +424,7 @@ function WeekGrid({
                   return (
                     <div
                       key={task.id}
-                      className={`cal-block ${struckOf(task) ? "struck" : ""}`}
+                      className={`cal-block ${struckOf(task) ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
                       title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
                       style={{
                         top: startMin * PX_PER_MIN,
@@ -401,14 +434,23 @@ function WeekGrid({
                         borderLeftColor: color,
                         background: `color-mix(in srgb, ${color} 15%, var(--surface))`,
                       }}
-                      draggable
+                      draggable={finePointer}
+                      {...longPressHandlers(
+                        () =>
+                          setPlacing({
+                            taskId: task.id,
+                            title: task.title,
+                            duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin,
+                          }),
+                        hold
+                      )}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/plain", task.id);
                         dragRef.current = { id: task.id, duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin };
                       }}
                       onDragEnd={endDrag}
                       onClick={() => {
-                        if (!suppressClick.current) onEdit(task);
+                        if (!takeSuppressed()) onEdit(task);
                       }}
                     >
                       <span className="cal-block-time">{formatTime(startMin)}</span>

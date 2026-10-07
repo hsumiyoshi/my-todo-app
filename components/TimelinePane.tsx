@@ -7,6 +7,7 @@ import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
 import { fmtLong } from "./dates";
+import { PlaceBanner, floorToSlot, longPressHandlers, useFinePointer, type Placing } from "./placeMode";
 
 const DAY_START_HOUR = 0;
 const DAY_END_HOUR = 24;
@@ -112,6 +113,11 @@ export default function TimelinePane({
   const [dropPreview, setDropPreview] = useState<{ startMin: number; duration: number } | null>(null);
   // タッチ用カスタムドラッグの状態
   const touchDragRef = useRef<{ taskId: string; duration: number } | null>(null);
+  // 長押し(またはグリップのタップ)で選んだ、置き先を待っているタスク。次のタップで置く
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const cancelPlacing = useCallback(() => setPlacing(null), []);
+  // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
+  const finePointer = useFinePointer();
   // ドラッグ移動・リサイズの直後に発火するclickでモーダルが開かないよう抑制する
   const suppressClickRef = useRef(false);
   const armSuppressClick = () => {
@@ -119,6 +125,15 @@ export default function TimelinePane({
     setTimeout(() => {
       suppressClickRef.current = false;
     }, 200);
+  };
+  // 長押しは指を離すまでの長さが決まらないので、次の click 1回だけを抑える
+  const holdSuppressClick = () => {
+    suppressClickRef.current = true;
+  };
+  const takeSuppressedClick = () => {
+    const was = suppressClickRef.current;
+    suppressClickRef.current = false;
+    return was;
   };
 
   const load = useCallback(async () => {
@@ -169,11 +184,12 @@ export default function TimelinePane({
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
-  const startResize = (e: React.MouseEvent, taskId: string, startMin: number, endMin: number) => {
+  // 下端のつまみで長さを変える。マウスでも指でも動く(以前はマウスだけだった)
+  const startResize = (e: React.PointerEvent, taskId: string, startMin: number, endMin: number) => {
     e.preventDefault();
     e.stopPropagation();
     resizeRef.current = { id: taskId, startMin, origEnd: endMin, y0: e.clientY };
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const r = resizeRef.current;
       if (!r) return;
       const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
@@ -182,9 +198,10 @@ export default function TimelinePane({
       const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
       setPreview({ id: r.id, endMin: endMinNew });
     };
-    const onUp = (ev: MouseEvent) => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       const r = resizeRef.current;
       resizeRef.current = null;
       armSuppressClick();
@@ -197,8 +214,9 @@ export default function TimelinePane({
         patchBlock(r.id, r.startMin, endMinNew - r.startMin);
       }
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   };
 
   const snapFromClientY = (clientY: number): number | null => {
@@ -235,31 +253,57 @@ export default function TimelinePane({
 
   // タッチ端末用: グリップを掴んでのポインタドラッグ(プレビュー付き・指の位置に確実に落ちる)。
   // 8px以上動くまでは「タップ」とみなし、何も書き込まない(誤タップでの暴発防止)
-  const startTouchDrag = (e: React.PointerEvent, taskId: string, duration: number) => {
+  // グリップをタップしただけなら、そのタスクを「置き先待ち」にする(次に時刻をタップして置く)。
+  // 指を枠の上下の端に寄せている間は、枠を自動で送る(見えていない時刻へも運べる)
+  const startTouchDrag = (e: React.PointerEvent, task: ApiTask, duration: number) => {
     if (e.pointerType === "mouse") return; // マウスはHTML5 DnDに任せる
     e.stopPropagation();
+    const taskId = task.id;
     const startX = e.clientX;
     const startY = e.clientY;
     let started = false;
+    let lastY = startY;
     touchDragRef.current = { taskId, duration };
+    const showPreview = () => {
+      const startMin = snapFromClientY(lastY);
+      const d = touchDragRef.current;
+      if (startMin !== null && d) setDropPreview({ startMin, duration: d.duration });
+    };
+    const scroller = setInterval(() => {
+      const el = scrollRef.current;
+      if (!started || !el) return;
+      const rect = el.getBoundingClientRect();
+      // 端に深く寄せるほど速く送る(最大で毎秒およそ4時間分)
+      const edge = 56;
+      const depth = lastY < rect.top + edge ? lastY - (rect.top + edge) : lastY > rect.bottom - edge ? lastY - (rect.bottom - edge) : 0;
+      const step = Math.round(Math.max(-1, Math.min(1, depth / edge)) * 6);
+      if (step && el.scrollHeight > el.clientHeight) {
+        el.scrollTop += step;
+        showPreview();
+      }
+    }, 30);
     const onMove = (ev: PointerEvent) => {
       if (!started) {
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
         started = true;
       }
       ev.preventDefault();
-      const startMin = snapFromClientY(ev.clientY);
-      const d = touchDragRef.current;
-      if (startMin !== null && d) setDropPreview({ startMin, duration: d.duration });
+      lastY = ev.clientY;
+      showPreview();
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      clearInterval(scroller);
       const d = touchDragRef.current;
       touchDragRef.current = null;
       setDropPreview(null);
-      if (!started) return; // タップだけならデータを変更しない
+      if (!started) {
+        // タップだけならデータは変えず、置き先待ちにする
+        setPlacing({ taskId, title: task.title, duration });
+        return;
+      }
       armSuppressClick();
       const startMin = snapFromClientY(ev.clientY);
       if (d && startMin !== null) patchBlock(d.taskId, startMin, d.duration);
@@ -268,6 +312,7 @@ export default function TimelinePane({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      clearInterval(scroller);
       touchDragRef.current = null;
       setDropPreview(null);
     };
@@ -305,10 +350,23 @@ export default function TimelinePane({
           </div>
         </div>
 
+        {placing && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
         <div className="timeline-scroll" ref={scrollRef}>
         <div
-          className="timeline-body"
+          className={`timeline-body ${placing ? "placing" : ""}`}
           ref={bodyRef}
+          // 置き先待ちの間は、枠のどこを押しても(既にある予定の上でも)その時刻に置く
+          onClickCapture={(e) => {
+            if (!placing || !bodyRef.current) return;
+            e.stopPropagation();
+            // 長押しを離した時の click は、置く操作に数えない
+            if (takeSuppressedClick()) return;
+            const rect = bodyRef.current.getBoundingClientRect();
+            const raw = DAY_START_HOUR * 60 + (e.clientY - rect.top) / PX_PER_MIN;
+            const p = placing;
+            setPlacing(null);
+            void patchBlock(p.taskId, floorToSlot(raw, SNAP_MIN, p.duration), p.duration);
+          }}
           style={{ height: totalHeight }}
           onDragOver={onDragOver}
           onDragLeave={() => setDropPreview(null)}
@@ -347,7 +405,7 @@ export default function TimelinePane({
             return (
               <div
                 key={task.id}
-                className={`time-block ${struck ? "struck" : ""} ${compact ? "compact" : ""}`}
+                className={`time-block ${struck ? "struck" : ""} ${compact ? "compact" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
                 title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
                 style={{
                   top,
@@ -357,7 +415,11 @@ export default function TimelinePane({
                   borderLeftColor: color,
                   background: `color-mix(in srgb, ${color} 13%, var(--surface))`,
                 }}
-                draggable
+                draggable={finePointer}
+                {...longPressHandlers(
+                  () => setPlacing({ taskId: task.id, title: task.title, duration: effEnd - startMin }),
+                  holdSuppressClick
+                )}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("taskId", task.id);
                   dragDurationRef.current = endMin - startMin;
@@ -367,14 +429,14 @@ export default function TimelinePane({
                   armSuppressClick();
                 }}
                 onClick={() => {
-                  if (!suppressClickRef.current) onEdit(task);
+                  if (!takeSuppressedClick()) onEdit(task);
                 }}
               >
                 <div className="block-time">
                   <span
                     className="drag-grip"
                     title="ドラッグして移動"
-                    onPointerDown={(e) => startTouchDrag(e, task.id, effEnd - startMin)}
+                    onPointerDown={(e) => startTouchDrag(e, task, effEnd - startMin)}
                     onClick={(e) => e.stopPropagation()}
                   >
                     ⠿
@@ -397,7 +459,7 @@ export default function TimelinePane({
                 <div
                   className="block-resize"
                   title="下端をドラッグして時間を変更"
-                  onMouseDown={(e) => startResize(e, task.id, startMin, endMin)}
+                  onPointerDown={(e) => startResize(e, task.id, startMin, endMin)}
                   onClick={(e) => e.stopPropagation()}
                 />
               </div>
@@ -415,8 +477,12 @@ export default function TimelinePane({
           return (
             <div
               key={task.id}
-              className={`tray-card ${struck ? "struck" : ""}`}
-              draggable
+              className={`tray-card ${struck ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
+              draggable={finePointer}
+              {...longPressHandlers(
+                () => setPlacing({ taskId: task.id, title: task.title, duration: task.estimateMin ?? DEFAULT_DURATION_MIN }),
+                holdSuppressClick
+              )}
               onDragStart={(e) => {
                 e.dataTransfer.setData("taskId", task.id);
                 dragDurationRef.current = task.estimateMin ?? DEFAULT_DURATION_MIN;
@@ -427,7 +493,7 @@ export default function TimelinePane({
               }}
               title="タイムラインにドラッグして時間を確保"
               onClick={() => {
-                if (!suppressClickRef.current) onEdit(task);
+                if (!takeSuppressedClick()) onEdit(task);
               }}
             >
               <div className="tray-card-top">
@@ -435,7 +501,7 @@ export default function TimelinePane({
                   className="drag-grip"
                   title="ドラッグして配置"
                   onPointerDown={(e) =>
-                    startTouchDrag(e, task.id, task.estimateMin ?? DEFAULT_DURATION_MIN)
+                    startTouchDrag(e, task, task.estimateMin ?? DEFAULT_DURATION_MIN)
                   }
                   onClick={(e) => e.stopPropagation()}
                 >

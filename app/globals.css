@@ -5232,3 +5232,80 @@ button.horizon-head {
 .page-header .seg-control.timeline-modes {
   display: inline-flex;
 }
+
+/* ===== 指でのタイムライン操作(長押しで選ぶ → 時刻をタップして置く) ===== */
+/* 画面の下に重ねて出す(差し込むと下の要素がずれ、指を離した時のタップが別の物に当たっていた) */
+.place-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  z-index: 60;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 24px));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  font-size: 13px;
+  color: var(--text);
+}
+/* スマホでは下のメニューと追加ボタンの上に出す */
+@media (max-width: 700px) {
+  .place-banner {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+  }
+}
+.place-banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.place-banner .btn {
+  flex-shrink: 0;
+}
+/* 置き先を待っているタスク(元の位置)を目立たせる */
+.placing-src {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.timeline-body.placing,
+.cal-week:has(.place-banner) .cal-day-col {
+  cursor: copy;
+}
+/* 長押しで端末のメニューや文字選択が出ないように */
+.time-block,
+.tray-card,
+.cal-block,
+.cal-allday .cal-chip {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* 下端のつまみは指でも掴める(ブラウザのスクロールに取られない)。スマホでは掴む所を広げる */
+.block-resize {
+  touch-action: none;
+}
+@media (pointer: coarse) {
+  .block-resize {
+    bottom: -6px;
+    height: 16px;
+  }
+  .block-resize::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 6px;
+    width: 24px;
+    height: 3px;
+    margin-left: -12px;
+    border-radius: 2px;
+    background: var(--text-3);
+    opacity: 0.6;
+  }
+}
