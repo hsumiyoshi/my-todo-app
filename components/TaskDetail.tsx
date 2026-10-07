@@ -25,7 +25,7 @@ import {
   readQueue,
   showToast,
 } from "./taskActions";
-import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { actorInfo, describeRelease, describeUpdate, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -99,16 +99,19 @@ export const RECUR_LABELS: Record<string, string> = {
 /** 担当の選択肢の「ほかのAIを入力…」 */
 const OTHER_AI = "__other_ai__";
 
-/** 担当に選べるAIセッション。一度読めば画面を開き直すまで使い回す */
+/** 担当の選択肢の「呼び名を付ける…」 */
+const RENAME_AI = "__rename_ai__";
+
+/** 担当に選べるAIセッション。一度読めば画面を開き直すまで使い回す(呼び名を付け替えた時は読み直す) */
 let aiSessionsCache: string[] | null = null;
-function useAiSessions(): string[] {
+function useAiSessions(): { sessions: string[]; reload: () => void } {
   const [list, setList] = useState<string[]>(aiSessionsCache ?? []);
-  useEffect(() => {
-    if (aiSessionsCache) return;
+  const fetchList = useCallback(() => {
     fetch("/api/ai-sessions")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { sessions?: { id: string }[] } | null) => {
+      .then((d: { sessions?: { id: string }[]; aliases?: Record<string, string> } | null) => {
         if (!d?.sessions) return;
+        if (d.aliases) rememberAiAliases(d.aliases);
         aiSessionsCache = d.sessions.map((s) => s.id);
         setList(aiSessionsCache);
       })
@@ -116,7 +119,17 @@ function useAiSessions(): string[] {
         // 読めなくても「AI(どれでも)」と手入力は使える
       });
   }, []);
-  return list;
+  useEffect(() => {
+    if (!aiSessionsCache) fetchList();
+  }, [fetchList]);
+  return { sessions: list, reload: fetchList };
+}
+
+/** 担当の選択肢の名前。呼び名とセッション名を並べる(どの呼び名がどのセッションか分かるように) */
+function aiOptionLabel(id: string): string {
+  const label = actorInfo(`ai:${id}`).label;
+  const short = id.replace(/^[\w-]+:/, "");
+  return label.includes(short) ? label : `${label}(${short})`;
 }
 
 /** 選択肢に出すAI。今の担当が一覧に無くても(新しいセッションなど)選択中として出す */
@@ -288,7 +301,7 @@ export default function TaskDetail({
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
-  const aiSessions = useAiSessions();
+  const { sessions: aiSessions, reload: reloadAiSessions } = useAiSessions();
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
     !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
@@ -1107,6 +1120,24 @@ export default function TaskDetail({
             value={form.assigneeType === "ai" ? `ai:${form.assigneeId}` : "human"}
             onChange={(e) => {
               let v = e.target.value;
+              if (v === RENAME_AI) {
+                // 選んでいるAIに呼び名を付ける(「事業AI」など。空で外す)
+                const id = form.assigneeId;
+                const name = window.prompt(`「${id}」の呼び名(例: 事業AI)。空にすると外す`, actorInfo(`ai:${id}`).label);
+                if (name === null) return;
+                void fetch("/api/ai-sessions", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ id, alias: name }),
+                })
+                  .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(e))))
+                  .then((d: { aliases: Record<string, string> }) => {
+                    rememberAiAliases(d.aliases);
+                    reloadAiSessions();
+                  })
+                  .catch((e: { error?: string }) => window.alert(e?.error ?? "呼び名を保存できませんでした"));
+                return;
+              }
               if (v === OTHER_AI) {
                 const typed = window.prompt("担当AIのセッション名(例: claude-code:haruki)", form.assigneeId)?.trim();
                 if (!typed) return;
@@ -1120,10 +1151,11 @@ export default function TaskDetail({
             <option value="ai:">担当: AI(どれでも)</option>
             {aiChoices(aiSessions, form.assigneeId).map((id) => (
               <option key={id} value={`ai:${id}`}>
-                担当: {actorInfo(`ai:${id}`).label}
+                担当: {aiOptionLabel(id)}
               </option>
             ))}
             <option value={OTHER_AI}>ほかのAIを入力…</option>
+            {form.assigneeType === "ai" && form.assigneeId && <option value={RENAME_AI}>このAIの呼び名を付ける…</option>}
           </select>
         </label>
       </div>

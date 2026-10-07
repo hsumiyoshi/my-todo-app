@@ -18,6 +18,7 @@ import {
 } from "./tasks";
 import { sendPushToAll } from "./push";
 import { pickAnswerTarget } from "./answerTarget";
+import { aiDisplayName, getAiAliases } from "./aliases";
 import type { Actor } from "./auth";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
@@ -40,10 +41,9 @@ function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: str
   return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title };
 }
 
-/** 通知に出す質問者の名前。画面の actorInfo と同じ「AI <名前>」 */
+/** 通知に出す質問者の名前。呼び名(事業AI など)があればそれ、無ければ「AI <名前>」 */
 function askerLabel(actor: Actor): string {
-  const name = actor.replace(/^ai:/, "").replace(/^[\w-]+:/, "");
-  return name ? `AI ${name}` : "AI";
+  return aiDisplayName(actor.replace(/^ai:/, ""), getAiAliases());
 }
 
 /**

@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { notificationLog, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
 import type { Task } from "./tasks";
+import { aiDisplayName, getAiAliases } from "./aliases";
 
 /**
  * ディスパッチ: AI委任タスク(assignee=ai)が着手可能(todo)になった瞬間に実行系を呼ぶ。
@@ -86,10 +87,9 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
   }
 }
 
-/** 通知に出すAIの名前(「AI <名前>」。質問の通知と同じ書き方) */
+/** 通知に出すAIの名前。呼び名(事業AI など)があればそれ、無ければ「AI <名前>」 */
 function aiLabel(actor: string): string {
-  const name = actor.replace(/^ai:/, "").replace(/^[\w-]+:/, "");
-  return name ? `AI ${name}` : "AI";
+  return aiDisplayName(actor.replace(/^ai:/, ""), getAiAliases());
 }
 
 const firstLine = (text: string) => {

@@ -1,3 +1,4 @@
+import { aiDisplayName } from "@/lib/aiName";
 // クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
 export interface ApiTask {
   id: string;
@@ -142,6 +143,30 @@ export function describeRelease(detail: Record<string, unknown>): string {
 }
 
 /** actor文字列("human" / "ai:<id>" / "system")を表示用のバッジ種別とラベルに変換 */
+/**
+ * 画面で使うAIの呼び名。サーバーから読んだ物を端末に覚え、次に開いた時はすぐ使う
+ * (読めるまでは「AI haruki」のようにセッション名で出す)
+ */
+const ALIAS_KEY = "todo:ai-aliases";
+let aliasCache: Record<string, string> | null = null;
+function clientAliases(): Record<string, string> {
+  if (aliasCache) return aliasCache;
+  try {
+    aliasCache = typeof window === "undefined" ? {} : JSON.parse(localStorage.getItem(ALIAS_KEY) ?? "{}");
+  } catch {
+    aliasCache = {};
+  }
+  return aliasCache ?? {};
+}
+export function rememberAiAliases(aliases: Record<string, string>) {
+  aliasCache = aliases;
+  try {
+    localStorage.setItem(ALIAS_KEY, JSON.stringify(aliases));
+  } catch {
+    // 覚えられない端末では、開くたびに読み直す
+  }
+}
+
 export function actorInfo(actor: string): {
   kind: "human" | "ai" | "system" | "unknown";
   label: string;
@@ -153,8 +178,8 @@ export function actorInfo(actor: string): {
   // セッション名は「claude-code:」などのクライアント名を外して短く見せる(フル名は title で出す)。
   // 先頭に必ず「AI」を付ける。セッションが人の名前(例: haruki)を名乗ると、人間の投稿と取り違えるため
   if (actor.startsWith("ai:")) {
-    const name = actor.slice(3).replace(/^[\w-]+:/, "");
-    return { kind: "ai", label: name ? `AI ${name}` : "AI" };
+    // 呼び名(事業AI など)があればそれで出す。セッション名と頼む相手が頭の中で結びつかないため
+    return { kind: "ai", label: aiDisplayName(actor.slice(3), clientAliases()) };
   }
   return { kind: "system", label: actor };
 }
