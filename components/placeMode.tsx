@@ -11,11 +11,60 @@ import { useEffect, useState } from "react";
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_SLOP = 10;
 
+/** 指で運んでいる間に、指の少し上へ出す置き先の見出し(指の下は見えないため) */
+export interface Ghost {
+  x: number;
+  y: number;
+  title: string;
+  /** 例「金 10/9 14:00–15:00」。置けない所では null */
+  label: string | null;
+}
+
+/** 長押しの後、指を離さずに動かした時の運び方 */
+export interface FingerDrag {
+  title: string;
+  /** 指の位置の置き先を見出しにする(置き先の枠の表示もここで更新する)。置けない所なら null */
+  target: (x: number, y: number) => string | null;
+  /** 指を離した所に置く */
+  drop: (x: number, y: number) => void;
+  /** 指を上下の端に寄せた時に送る枠 */
+  scrollEl: () => HTMLElement | null;
+  setGhost: (g: Ghost | null) => void;
+  /** 運び終えた時の後始末(置き先の枠の表示を消すなど)。moved は指を動かして運んだか(その時は click が来ない) */
+  end: (moved: boolean) => void;
+}
+
+/**
+ * 指を上下の端に寄せている間、枠を送る。深く寄せるほど速い(最大で毎秒およそ4時間分)。
+ * 送った時は onScrolled を呼ぶ(置き先の表示を、送った後の位置で作り直す)
+ */
+export function startEdgeScroll(scrollEl: () => HTMLElement | null, lastY: () => number | null, onScrolled: () => void) {
+  // 指が一度枠に入ってから効かせる(運び始めは枠の上の「終日」や候補にあり、上へ送ってしまっていた)
+  let entered = false;
+  const timer = setInterval(() => {
+    const el = scrollEl();
+    const y = lastY();
+    if (!el || y === null || el.scrollHeight <= el.clientHeight) return;
+    const rect = el.getBoundingClientRect();
+    if (!entered && y >= rect.top + 56 && y <= rect.bottom - 56) entered = true;
+    if (!entered) return;
+    const edge = 56;
+    const depth = y < rect.top + edge ? y - (rect.top + edge) : y > rect.bottom - edge ? y - (rect.bottom - edge) : 0;
+    const step = Math.round(Math.max(-1, Math.min(1, depth / edge)) * 6);
+    if (step) {
+      el.scrollTop += step;
+      onScrolled();
+    }
+  }, 30);
+  return () => clearInterval(timer);
+}
+
 /**
  * 指で長押ししたら onLong を呼ぶ要素用のハンドラ。マウスは対象外(右クリックやドラッグに任せる)。
- * 指が動いた(スクロールした)時は取りやめる。長押しの後に来る click は onFired で抑える
+ * 長押しの前に指が動いた(スクロールした)時は取りやめる。長押しの後に来る click は onFired で抑える。
+ * drag を渡すと、長押しの後に指を離さず動かせば、そのまま運んで離した所に置ける
  */
-export function longPressHandlers(onLong: () => void, onFired: () => void) {
+export function longPressHandlers(onLong: () => void, onFired: () => void, drag?: FingerDrag) {
   return {
     onPointerDown: (e: React.PointerEvent) => {
       if (e.pointerType === "mouse") return;
@@ -35,6 +84,7 @@ export function longPressHandlers(onLong: () => void, onFired: () => void) {
         onFired();
         navigator.vibrate?.(15);
         onLong();
+        if (drag) followFinger(drag, x, y);
       }, LONG_PRESS_MS);
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", cleanup);
@@ -43,6 +93,52 @@ export function longPressHandlers(onLong: () => void, onFired: () => void) {
     // 長押しで出る端末のメニュー(リンクのプレビューなど)を出さない
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   };
+}
+
+/** 長押しの後の指を追う。8px 以上動かしてから離したら、その場所に置く(動かさずに離せばタップで置く待ちのまま) */
+function followFinger(drag: FingerDrag, x0: number, y0: number) {
+  let moved = false;
+  let x = x0;
+  let y = y0;
+  const show = () => drag.setGhost({ x, y, title: drag.title, label: drag.target(x, y) });
+  // 運んでいる間は画面をスクロールさせない(指の動きを運ぶ操作に使う)
+  const blockScroll = (ev: TouchEvent) => ev.preventDefault();
+  const stopScroll = startEdgeScroll(drag.scrollEl, () => (moved ? y : null), show);
+  const onMove = (ev: PointerEvent) => {
+    x = ev.clientX;
+    y = ev.clientY;
+    if (!moved && Math.hypot(x - x0, y - y0) < 8) return;
+    moved = true;
+    show();
+  };
+  const finish = (drop: boolean) => {
+    window.removeEventListener("touchmove", blockScroll);
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
+    stopScroll();
+    drag.setGhost(null);
+    drag.end(moved);
+    if (drop && moved) drag.drop(x, y);
+  };
+  const onUp = () => finish(true);
+  const onCancel = () => finish(false);
+  window.addEventListener("touchmove", blockScroll, { passive: false });
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onCancel);
+}
+
+/** 運んでいる間、指の少し上に出す置き先の見出し。画面の上端では指の下に出す */
+export function DragGhost({ ghost }: { ghost: Ghost }) {
+  const above = ghost.y > 110;
+  const left = Math.max(8, Math.min(ghost.x - 90, (typeof window === "undefined" ? 400 : window.innerWidth) - 188));
+  return (
+    <div className={`drag-ghost ${ghost.label ? "" : "nowhere"}`} style={{ left, top: above ? ghost.y - 84 : ghost.y + 36 }} aria-hidden>
+      <span className="drag-ghost-when">{ghost.label ?? "ここには置けません"}</span>
+      <span className="drag-ghost-title">{ghost.title}</span>
+    </div>
+  );
 }
 
 export interface Placing {

@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT, submitQuickAdd, toastAdded } from "./QuickAdd";
-import { PlaceBanner, floorToSlot, longPressHandlers, useFinePointer, type Placing } from "./placeMode";
+import {
+  DragGhost,
+  PlaceBanner,
+  floorToSlot,
+  longPressHandlers,
+  useFinePointer,
+  type FingerDrag,
+  type Ghost,
+  type Placing,
+} from "./placeMode";
 import { usePolling } from "./usePolling";
 import { STATUS_DOT, type ApiTask } from "./types";
 import {
@@ -162,7 +171,7 @@ function ItemChip({
   item: DayItem;
   onEdit: (task: ApiTask) => void;
   /** 週表示の終日の行では、掴んで時間の格子に落とすと時間枠になる */
-  drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean; onLongPress: () => void; hold: () => void; fine: boolean; selected: boolean };
+  drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean; onLongPress: () => void; hold: () => void; fine: boolean; selected: boolean; finger: FingerDrag };
 }) {
   const { task, kind } = item;
   const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
@@ -173,7 +182,7 @@ function ItemChip({
       style={kind === "due" ? undefined : { borderLeftColor: color }}
       title={drag ? `${task.title}(時間の格子へドラッグすると時間枠に置く)` : task.title}
       draggable={!!drag && drag.fine}
-      {...(drag ? longPressHandlers(drag.onLongPress, drag.hold) : {})}
+      {...(drag ? longPressHandlers(drag.onLongPress, drag.hold, drag.finger) : {})}
       onDragStart={
         drag &&
         ((e) => {
@@ -224,6 +233,43 @@ function WeekGrid({
     suppressClick.current = false;
     return was;
   };
+
+  // 指で運んでいる間の、指の上の見出し(週表示の列は細く、指の下の置き先が見えない)
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  /** 指の位置の置き先(曜日の列と、その30分の枠の頭)。列の外なら null */
+  const targetAt = (x: number, y: number, duration: number) => {
+    const col = document.elementFromPoint(x, y)?.closest<HTMLElement>(".cal-day-col[data-day]");
+    const day = col?.dataset.day;
+    if (!col || !day) {
+      setDrop(null);
+      return null;
+    }
+    const startMin = floorToSlot((y - col.getBoundingClientRect().top) / PX_PER_MIN, 30, duration);
+    setDrop((p) => (p?.day === day && p.startMin === startMin && p.duration === duration ? p : { day, startMin, duration }));
+    return { day, startMin };
+  };
+  const fingerDrag = (taskId: string, title: string, duration: number): FingerDrag => ({
+    title,
+    target: (x, y) => {
+      const t = targetAt(x, y, duration);
+      if (!t) return null;
+      return `${WEEKDAYS[days.indexOf(t.day)]} ${md(t.day)} ${formatTime(t.startMin)}–${formatTime(Math.min(t.startMin + duration, 24 * 60))}`;
+    },
+    drop: (x, y) => {
+      const t = targetAt(x, y, duration);
+      setDrop(null);
+      if (!t) return; // 列の外で離したら、タップで置く待ちのまま
+      setPlacing(null);
+      void move(taskId, t.day, t.startMin, duration);
+    },
+    scrollEl: () => scrollRef.current,
+    setGhost,
+    end: (moved) => {
+      setDrop(null);
+      // 指を動かして離した時は click が来ないので、抑えを解く(次のタップを食べない)
+      if (moved) suppressClick.current = false;
+    },
+  });
 
   // 0時始まりの格子を、初期表示では朝の時間帯に合わせる
   useEffect(() => {
@@ -295,6 +341,7 @@ function WeekGrid({
           suppressed: takeSuppressed,
           onLongPress: () =>
             setPlacing({ taskId: task.id, title: task.title, duration: Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60) }),
+          finger: fingerDrag(task.id, task.title, Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60)),
           hold,
           fine: finePointer,
           selected: placing?.taskId === task.id,
@@ -303,7 +350,8 @@ function WeekGrid({
   const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <div className="cal-week">
-      {placing && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
+      {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
+      {ghost && <DragGhost ghost={ghost} />}
       <div className="cal-week-head">
         <div className="cal-gutter" />
         {days.map((day, i) => (
@@ -347,6 +395,7 @@ function WeekGrid({
               <div
                 key={day}
                 className={`cal-day-col ${day === today ? "today" : ""}`}
+                data-day={day}
                 onClick={(e) => openDraft(e, day)}
                 // 置き先待ちの間は、列のどこを押しても(既にある予定の上でも)その時刻に置く
                 onClickCapture={(e) => {
@@ -442,7 +491,8 @@ function WeekGrid({
                             title: task.title,
                             duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin,
                           }),
-                        hold
+                        hold,
+                        fingerDrag(task.id, task.title, (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin)
                       )}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/plain", task.id);

@@ -5309,3 +5309,33 @@ button.horizon-head {
     opacity: 0.6;
   }
 }
+/* 指で運んでいる間、指の少し上に出す置き先(指の下は見えない) */
+.drag-ghost {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 180px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+}
+.drag-ghost.nowhere {
+  background: var(--text-2);
+}
+.drag-ghost-when {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.drag-ghost-title {
+  font-size: 12px;
+  opacity: 0.9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
