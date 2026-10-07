@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { REFRESH_EVENT } from "./QuickAdd";
+import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
@@ -422,6 +422,14 @@ export default function TimelinePane({
             const p = placing;
             setPlacing(null);
             void patchBlock(p.taskId, floorToSlot(raw, SNAP_MIN, p.duration), p.duration);
+          }}
+          // スマホで空いた所を押したら、その時刻を入れた追加の画面を開く
+          onClick={(e) => {
+            if (!isPhoneWidth() || !bodyRef.current || (e.target as HTMLElement).closest(".time-block")) return;
+            if (takeSuppressedClick()) return;
+            const rect = bodyRef.current.getBoundingClientRect();
+            const raw = DAY_START_HOUR * 60 + (e.clientY - rect.top) / PX_PER_MIN;
+            window.dispatchEvent(new CustomEvent(QUICKADD_AT_EVENT, { detail: { date, startMin: floorToSlot(raw, SNAP_MIN, SNAP_MIN) } }));
           }}
           style={{ height: totalHeight }}
           onDragOver={onDragOver}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { REFRESH_EVENT, submitQuickAdd, toastAdded } from "./QuickAdd";
+import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth, submitQuickAdd, toastAdded } from "./QuickAdd";
 import {
   DragGhost,
   PlaceBanner,
@@ -312,6 +312,11 @@ function WeekGrid({
     const rect = e.currentTarget.getBoundingClientRect();
     const raw = (e.clientY - rect.top) / PX_PER_MIN;
     const startMin = Math.max(0, Math.min(Math.floor(raw / SNAP_MIN) * SNAP_MIN, 24 * 60 - SNAP_MIN));
+    // スマホは列が細いので、その日・時刻を入れた追加の画面(他の予定との重なりが見える)を開く
+    if (isPhoneWidth()) {
+      window.dispatchEvent(new CustomEvent(QUICKADD_AT_EVENT, { detail: { date: day, startMin } }));
+      return;
+    }
     setDraft({ day, startMin });
     setDraftText("");
     setDraftError(null);

@@ -92,10 +92,12 @@ check("offline add: つながったら追加される", !!added && added.assigne
 await m.locator(".add-fab").tap();
 await m.waitForSelector(".mqa-modal");
 await m.locator(".mqa-input").fill("見積りの返事");
-await m.locator(".mqa-dest-chip", { hasText: "他者待ち" }).tap();
+// 置き場は「ほか」の行から選ぶ
+await m.locator(".mqa-row[aria-label=そのほか] .mqa-chip", { hasText: "置き場" }).tap();
+await m.locator(".mqa-panel .mqa-chip", { hasText: "他者待ち" }).tap();
 const submitBtn = m.locator(".mqa-modal button[type=submit]");
 check("waiting_ext add: 待ち相手が空なら送れない", await submitBtn.isDisabled());
-await m.locator(".mqa-who input").fill("A社の田中さん");
+await m.locator(".mqa-panel .mqa-field").fill("A社の田中さん");
 await submitBtn.click();
 await m.waitForTimeout(1200);
 const ext = (await api("/api/tasks?view=all")).tasks.find((t) => t.title === "見積りの返事");

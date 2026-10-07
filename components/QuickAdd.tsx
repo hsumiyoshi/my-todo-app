@@ -7,6 +7,13 @@ import { STATUS_LABELS } from "./types";
 import { isModalOpen } from "./taskActions";
 
 export const REFRESH_EVENT = "todo:refresh";
+/** スマホでタイムラインの空いた所を押した時に、その日・時刻を入れた追加の画面を開く合図 */
+export const QUICKADD_AT_EVENT = "todo:quickadd-at";
+
+/** スマホの幅か(追加の画面はスマホだけにある) */
+export function isPhoneWidth(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
+}
 
 /** 追加時に選べる置き場。判断待ちは ask_human 専用、Done は追加時に使わないので外す */
 export const ADD_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext"] as const;

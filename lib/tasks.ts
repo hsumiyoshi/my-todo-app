@@ -3254,3 +3254,16 @@ export function completeTask(
   };
 }
 
+
+/** 使っているプロジェクト名(未完了のタスクで多い順)。追加の画面で選ばせる */
+export function topProjects(limit = 12): { project: string; count: number }[] {
+  return getDb()
+    .select({ project: tasks.project, count: sql<number>`count(*)` })
+    .from(tasks)
+    .where(and(isNotNull(tasks.project), notInArray(tasks.status, ["done", "archived"])))
+    .groupBy(tasks.project)
+    .orderBy(desc(sql`count(*)`))
+    .limit(limit)
+    .all()
+    .filter((r): r is { project: string; count: number } => !!r.project && r.project.trim() !== "");
+}

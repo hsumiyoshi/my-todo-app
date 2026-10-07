@@ -5543,3 +5543,200 @@ button.horizon-head {
   background: var(--warning);
   white-space: nowrap;
 }
+
+/* ===== スマホの追加の画面: 選んで入れる行と、上に出すその日のタイムライン ===== */
+@media (max-width: 700px) {
+  /* 日付を選ぶと、上の空きにタイムラインを出す(下端の画面はそのまま) */
+  .mqa-overlay.with-tl {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: calc(env(safe-area-inset-top) + 8px);
+  }
+  .mqa-overlay.with-tl .mqa-modal {
+    flex-shrink: 0;
+    /* タイムラインに最低限の高さを残す */
+    max-height: calc(100dvh - var(--kb, 0px) - 150px);
+  }
+  .mqa-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -12px;
+    padding: 0 12px;
+  }
+  .mqa-row::-webkit-scrollbar {
+    display: none;
+  }
+  .mqa-label {
+    flex-shrink: 0;
+    width: 30px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .mqa-chip {
+    position: relative;
+    flex-shrink: 0;
+    font-size: 13px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    background: var(--surface);
+    white-space: nowrap;
+  }
+  .mqa-chip.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  /* 📅・⏰ は、見た目はボタンで、押すと端末の日付・時刻の選択が開く */
+  .mqa-picker input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    font-size: 16px;
+  }
+  .mqa-field {
+    width: 100%;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 16px;
+  }
+  .mqa-field.small {
+    width: auto;
+    flex: 1 0 140px;
+  }
+  .mqa-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+  .mqa-foot .btn.ghost {
+    margin-right: auto;
+  }
+
+  .mini-tl {
+    flex: 1 1 auto;
+    min-height: 130px;
+    margin: 0 8px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: var(--shadow-pop);
+    overflow: hidden;
+  }
+  .mini-tl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .mini-tl-date {
+    font-weight: 600;
+  }
+  .mini-tl-allday,
+  .mini-tl-hint {
+    color: var(--text-3);
+  }
+  .mini-tl-state {
+    margin-left: auto;
+    font-weight: 600;
+  }
+  .mini-tl-state.free {
+    color: var(--accent);
+  }
+  .mini-tl-state.clash {
+    color: var(--danger);
+  }
+  .mini-tl-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .mini-tl-body {
+    position: relative;
+    cursor: pointer;
+  }
+  .mini-tl-hour {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--border);
+    pointer-events: none;
+  }
+  .mini-tl-hour span {
+    position: absolute;
+    top: 1px;
+    left: 4px;
+    font-size: 10px;
+    color: var(--text-3);
+  }
+  .mini-tl-now {
+    position: absolute;
+    left: 38px;
+    right: 0;
+    border-top: 2px solid var(--danger);
+    pointer-events: none;
+  }
+  .mini-tl-block,
+  .mini-tl-draft {
+    position: absolute;
+    left: 40px;
+    right: 8px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 1.3;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  /* 既にある予定は左半分、このタスクは右半分に並べ、重なりを横並びで見せる */
+  .mini-tl-block {
+    right: 51%;
+    background: var(--surface-2);
+    border-left: 3px solid var(--border-strong);
+    color: var(--text-2);
+  }
+  .mini-tl-block.clash {
+    border-left-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  }
+  .mini-tl-time {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+  }
+  .mini-tl-draft {
+    left: 50%;
+    border: 2px dashed var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .mini-tl-draft.clash {
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+    color: var(--danger);
+  }
+}
