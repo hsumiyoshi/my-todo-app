@@ -24,7 +24,8 @@ const DAY_END_HOUR = 24;
 /** 初期表示でスクロールを合わせる時刻 */
 export const INITIAL_SCROLL_HOUR = 6;
 export const PX_PER_MIN = 0.8; // 48px / 時間
-export const SNAP_MIN = 30;
+/** 置く・動かす時刻の刻み(長さを変える刻みと同じ15分) */
+export const SNAP_MIN = 15;
 const RESIZE_SNAP_MIN = 15;
 export const DEFAULT_DURATION_MIN = 60;
 
@@ -147,7 +148,7 @@ export default function TimelinePane({
     suppressClickRef.current = false;
     return was;
   };
-  /** 指の位置の置き先(30分の枠の頭)。時間の格子の外なら null */
+  /** 指の位置の置き先(15分の枠の頭)。時間の格子の外なら null */
   const slotAt = (x: number, y: number, duration: number): number | null => {
     const body = bodyRef.current;
     if (!body) return null;

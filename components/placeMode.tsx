@@ -168,7 +168,7 @@ export function PlaceBanner({ placing, onCancel }: { placing: Placing; onCancel:
   );
 }
 
-/** タップした位置を、その30分の枠の頭の時刻にする(丸めると押した枠の次に置かれる) */
+/** タップした位置を、その刻み(15分)の枠の頭の時刻にする(丸めると押した枠の次に置かれる) */
 export function floorToSlot(rawMin: number, slot: number, duration: number): number {
   return Math.max(0, Math.min(Math.floor(rawMin / slot) * slot, 24 * 60 - Math.min(duration, 24 * 60)));
 }

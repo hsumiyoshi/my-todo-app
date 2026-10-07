@@ -236,7 +236,7 @@ function WeekGrid({
 
   // 指で運んでいる間の、指の上の見出し(週表示の列は細く、指の下の置き先が見えない)
   const [ghost, setGhost] = useState<Ghost | null>(null);
-  /** 指の位置の置き先(曜日の列と、その30分の枠の頭)。列の外なら null */
+  /** 指の位置の置き先(曜日の列と、その15分の枠の頭)。列の外なら null */
   const targetAt = (x: number, y: number, duration: number) => {
     const col = document.elementFromPoint(x, y)?.closest<HTMLElement>(".cal-day-col[data-day]");
     const day = col?.dataset.day;
@@ -244,7 +244,7 @@ function WeekGrid({
       setDrop(null);
       return null;
     }
-    const startMin = floorToSlot((y - col.getBoundingClientRect().top) / PX_PER_MIN, 30, duration);
+    const startMin = floorToSlot((y - col.getBoundingClientRect().top) / PX_PER_MIN, SNAP_MIN, duration);
     setDrop((p) => (p?.day === day && p.startMin === startMin && p.duration === duration ? p : { day, startMin, duration }));
     return { day, startMin };
   };
@@ -304,7 +304,7 @@ function WeekGrid({
     if (takeSuppressed()) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const raw = (e.clientY - rect.top) / PX_PER_MIN;
-    const startMin = Math.max(0, Math.min(Math.floor(raw / 30) * 30, 24 * 60 - 30));
+    const startMin = Math.max(0, Math.min(Math.floor(raw / SNAP_MIN) * SNAP_MIN, 24 * 60 - SNAP_MIN));
     setDraft({ day, startMin });
     setDraftText("");
     setDraftError(null);
@@ -406,7 +406,7 @@ function WeekGrid({
                   const rect = e.currentTarget.getBoundingClientRect();
                   const p = placing;
                   setPlacing(null);
-                  void move(p.taskId, day, floorToSlot((e.clientY - rect.top) / PX_PER_MIN, 30, p.duration), p.duration);
+                  void move(p.taskId, day, floorToSlot((e.clientY - rect.top) / PX_PER_MIN, SNAP_MIN, p.duration), p.duration);
                 }}
                 onDragOver={(e) => {
                   const d = dragRef.current;
