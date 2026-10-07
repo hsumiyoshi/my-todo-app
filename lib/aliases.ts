@@ -9,6 +9,8 @@ import { getDb } from "./db";
 export const DEFAULT_AI_ALIASES: Record<string, string> = {
   "claude-code:haruki": "事業AI",
   "claude-code:app-dev": "開発AI",
+  "claude-code:private": "プライベートAI",
+  "claude-code:hobby": "趣味AI",
 };
 
 export const AI_ALIAS_MAX = 20;
