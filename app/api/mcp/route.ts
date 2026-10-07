@@ -173,7 +173,7 @@ const handler = createMcpHandler(
       "create_task",
       {
         description:
-          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today every:week @ai p1 ac:条件)を解釈する。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
+          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today 明日15:00 30分 every:week @ai p1 ac:条件)を解釈する。時刻は時間枠になる。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
         inputSchema: {
           quick: z
             .string()
@@ -203,6 +203,10 @@ const handler = createMcpHandler(
                   tags: [...parsed.tags, ...((fields as Partial<TaskInput>).tags ?? [])],
                   dueDate: parsed.dueDate ?? (fields as Partial<TaskInput>).dueDate,
                   scheduledDate: parsed.scheduledDate ?? (fields as Partial<TaskInput>).scheduledDate,
+                  // `明日15:00 30分` などの時刻は時間枠と見積りにする
+                  timeBlockStart: parsed.timeBlockStart ?? (fields as Partial<TaskInput>).timeBlockStart,
+                  timeBlockEnd: parsed.timeBlockStart ? parsed.timeBlockEnd : (fields as Partial<TaskInput>).timeBlockEnd,
+                  estimateMin: parsed.estimateMin ?? (fields as Partial<TaskInput>).estimateMin,
                 },
                 writer()
               );

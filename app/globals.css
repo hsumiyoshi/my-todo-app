@@ -5055,6 +5055,39 @@ button.horizon-head {
   color: var(--accent);
   pointer-events: none;
 }
+/* 空いた時間を押した時の、新しいタスクの入力欄。細い列(スマホ)でも書けるよう列より広げる */
+.cal-draft {
+  position: absolute;
+  left: 1px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max(calc(100% - 3px), 180px);
+  padding: 2px 4px 4px;
+  border: 2px solid var(--accent);
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+}
+.cal-draft.from-right {
+  left: auto;
+  right: 2px;
+}
+.cal-draft input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: none;
+  font-size: 13px;
+  color: var(--text);
+  padding: 2px 0;
+}
+.cal-draft-error {
+  font-size: 11px;
+  color: var(--danger, #c0392b);
+}
 /* 予定日・締切・時刻の付いた予定の1行 */
 .cal-chip {
   display: flex;
@@ -5174,6 +5207,13 @@ button.horizon-head {
   .cal-block-time,
   .cal-chip-time {
     display: none;
+  }
+  /* 新しいタスクの入力欄は、押した時刻を見せる。16px 未満だと iOS が入力時に拡大する */
+  .cal-draft .cal-block-time {
+    display: block;
+  }
+  .cal-draft input {
+    font-size: 16px;
   }
   .cal-month-cell {
     min-height: 64px;

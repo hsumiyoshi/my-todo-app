@@ -1,5 +1,6 @@
 "use client";
 
+import { parseQuickInput } from "@/lib/quickparse";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { STATUS_LABELS, type ApiTask } from "./types";
 
@@ -277,8 +278,8 @@ export function queuedAdds(): string[] {
     .filter((q) => q.kind === "create")
     .map((q) => {
       const quick = String(q.patch.quick ?? q.patch.title ?? "");
-      // 記法(#タグ・due: など)と受け入れ条件(改行・全角コロンを含む)を外したタイトルだけを見せる
-      return quick.replace(/\sac[::][\s\S]*$/, "").replace(/(^|\s)(#\S+|@ai|p[0-3]|due:\S+|sched:\S+|every:\S+)/g, "").trim() || quick;
+      // 記法(#タグ・due:・時刻 など)と受け入れ条件を外したタイトルだけを見せる(読み方は台帳と同じ)
+      return parseQuickInput(quick, new Date().toLocaleDateString("sv-SE")).title || quick;
     });
 }
 

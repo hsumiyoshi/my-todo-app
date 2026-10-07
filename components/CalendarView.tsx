@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { REFRESH_EVENT } from "./QuickAdd";
+import { REFRESH_EVENT, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import { STATUS_DOT, type ApiTask } from "./types";
 import {
@@ -234,6 +234,33 @@ function WeekGrid({
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
 
+  // 空いた時間を押すと、その時刻から1時間の枠で新しいタスクを書ける(Googleカレンダーと同じ)
+  const [draft, setDraft] = useState<{ day: string; startMin: number } | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const openDraft = (e: React.MouseEvent<HTMLDivElement>, day: string) => {
+    if (suppressClick.current || (e.target as HTMLElement).closest(".cal-block, .cal-draft")) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const raw = (e.clientY - rect.top) / PX_PER_MIN;
+    const startMin = Math.max(0, Math.min(Math.floor(raw / 30) * 30, 24 * 60 - 30));
+    setDraft({ day, startMin });
+    setDraftText("");
+    setDraftError(null);
+  };
+  const submitDraft = async () => {
+    if (!draft || !draftText.trim()) return setDraft(null);
+    const end = Math.min(draft.startMin + DEFAULT_DURATION_MIN, 24 * 60);
+    // 記法(#タグ・@ai など)も使える。時刻を書けば、押した時刻より記法を優先する
+    const res = await submitQuickAdd(draftText, "todo", undefined, {
+      scheduledDate: draft.day,
+      timeBlockStart: toLocalDatetime(draft.day, draft.startMin),
+      timeBlockEnd: toLocalDatetime(draft.day, end),
+    });
+    if (!res.ok) return setDraftError(res.error);
+    setDraft(null);
+    toastAdded(res.added);
+  };
+
   const endDrag = () => {
     dragRef.current = null;
     setDrop(null);
@@ -298,6 +325,7 @@ function WeekGrid({
               <div
                 key={day}
                 className={`cal-day-col ${day === today ? "today" : ""}`}
+                onClick={(e) => openDraft(e, day)}
                 onDragOver={(e) => {
                   const d = dragRef.current;
                   if (!d) return;
@@ -323,6 +351,39 @@ function WeekGrid({
                   >
                     {formatTime(drop.startMin)}
                   </div>
+                )}
+                {draft?.day === day && (
+                  <form
+                    // 右寄りの曜日では左へ広げる(画面の外へはみ出さない)
+                    className={`cal-draft ${days.indexOf(day) >= 4 ? "from-right" : ""}`}
+                    style={{ top: draft.startMin * PX_PER_MIN, minHeight: DEFAULT_DURATION_MIN * PX_PER_MIN }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void submitDraft();
+                    }}
+                  >
+                    <span className="cal-block-time">
+                      {formatTime(draft.startMin)}–{formatTime(Math.min(draft.startMin + DEFAULT_DURATION_MIN, 24 * 60))}
+                    </span>
+                    <input
+                      autoFocus
+                      aria-label="新しいタスクの題名"
+                      placeholder="題名(Enterで追加)"
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setDraft(null);
+                        }
+                      }}
+                      onBlur={() => {
+                        // 何も書かずに離れたら閉じる(書きかけは残す)
+                        if (!draftText.trim()) setDraft(null);
+                      }}
+                    />
+                    {draftError && <span className="cal-draft-error">{draftError}</span>}
+                  </form>
                 )}
                 {layoutBlocks(blocked).map(({ task, startMin, endMin, lane, lanes }) => {
                   const effEnd = Math.max(endMin, startMin + 15);

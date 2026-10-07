@@ -81,6 +81,10 @@ export async function POST(req: NextRequest) {
           priority: parsed.priority ?? more.priority,
           acceptance: parsed.acceptance ?? more.acceptance,
           recur: parsed.recur ?? more.recur,
+          // `明日15:00 30分` などの時刻は時間枠と見積りにする
+          timeBlockStart: parsed.timeBlockStart ?? more.timeBlockStart,
+          timeBlockEnd: parsed.timeBlockStart ? parsed.timeBlockEnd : more.timeBlockEnd,
+          estimateMin: parsed.estimateMin ?? more.estimateMin,
           // 追加先が他者待ちの時の待ち相手(追加の画面で聞く)
           waitingFor: typeof body.waitingFor === "string" ? body.waitingFor : undefined,
         },
