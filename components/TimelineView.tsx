@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import AttentionBell from "./AttentionBell";
-import CalendarView from "./CalendarView";
+import CalendarView, { mondayOf } from "./CalendarView";
 import TaskModal from "./TaskModal";
-import TimelinePane, { todayLocal } from "./TimelinePane";
+import TimelinePane, { shiftDate, todayLocal } from "./TimelinePane";
 import type { ApiTask } from "./types";
 
 type Mode = "day" | "week" | "month";
@@ -14,6 +14,23 @@ const MODES: { id: Mode; label: string }[] = [
   { id: "month", label: "月" },
 ];
 const MODE_KEY = "todo:timeline:mode";
+const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+/** 見出しに出す期間(スマホ)と、今日を含む期間を見ているか */
+function periodOf(mode: Mode, date: string, today: string): { label: string; current: boolean } {
+  if (mode === "day") {
+    const dow = WEEKDAY[new Date(`${date}T00:00:00`).getDay()];
+    const year = date.slice(0, 4) !== today.slice(0, 4) ? `${date.slice(0, 4)}/` : "";
+    return { label: `${year}${md(date)}(${dow})`, current: date === today };
+  }
+  if (mode === "week") {
+    const from = mondayOf(date);
+    const to = shiftDate(from, 6);
+    return { label: `${md(from)}〜${md(to)}`, current: from <= today && today <= to };
+  }
+  return { label: `${date.slice(0, 4)}年${Number(date.slice(5, 7))}月`, current: date.slice(0, 7) === today.slice(0, 7) };
+}
 
 /**
  * タイムライン(タイムブロッキング)専用ページ。日・週・月を切り替える。
@@ -52,10 +69,23 @@ export default function TimelineView() {
     setMode("day");
   };
 
+  const today = todayLocal();
+  const period = periodOf(mode, date, today);
+
   return (
     <>
       <div className="page-header">
-        <h1 className="view-title">タイムライン</h1>
+        <h1 className="view-title tl-title">タイムライン</h1>
+        {/* スマホ: 見出しの行に期間と「今日」を出す(日・週・月の切り替えは画面の下に浮かべる)。
+            カレンダーに使える高さを広げるため */}
+        <div className="tl-period">
+          <span className="tl-period-label">{period.label}</span>
+          {!period.current && (
+            <button type="button" className="btn small tl-period-today" onClick={() => setDate(today)}>
+              今日
+            </button>
+          )}
+        </div>
         <div className="header-tools">
           <div className="seg-control timeline-modes" role="tablist" aria-label="表示の単位">
             {MODES.map((m) => (

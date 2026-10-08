@@ -6673,3 +6673,78 @@ button.horizon-head {
     justify-content: flex-start;
   }
 }
+
+/* ===== タイムラインのスマホの見出し: 期間と「今日」を見出しの行に、日・週・月は下に浮かべる =====
+   上の2行(見出し・期間)を1行にし、カレンダーに使える高さを広げる */
+.tl-period {
+  display: none;
+}
+@media (max-width: 700px) {
+  .tl-title {
+    display: none;
+  }
+  .tl-period {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .tl-period-label {
+    font-size: var(--fs-xl);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tl-period-today {
+    min-height: 32px;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  /* 期間と「今日」は見出しへ移したので、中の日付の行は出さない */
+  .timeline-pane-head .date-nav {
+    display: none;
+  }
+  /* 週・月の中の見出しは日付の行だけなので、行ごと出さない */
+  .calendar-pane > .timeline-pane-head {
+    display: none;
+  }
+  /* 日・週・月は、左下のメニューと右下の＋の間に浮かべる(親指で切り替えやすい) */
+  .page-header .seg-control.timeline-modes {
+    position: fixed;
+    right: 84px;
+    bottom: calc(22px + env(safe-area-inset-bottom));
+    z-index: 58;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  }
+  .page-header .seg-control.timeline-modes button {
+    min-width: 36px;
+    min-height: 38px;
+    padding: 0 8px;
+    border-radius: 999px;
+  }
+  /* 幅の狭い端末では、左の「タイムライン」とくっつかないよう少し詰める */
+  @media (max-width: 380px) {
+    .page-header .seg-control.timeline-modes {
+      right: 80px;
+    }
+    .page-header .seg-control.timeline-modes button {
+      min-width: 32px;
+      padding: 0 4px;
+    }
+  }
+  @media (max-width: 365px) {
+    .page-header .seg-control.timeline-modes button {
+      min-width: 30px;
+      padding: 0 2px;
+    }
+  }
+  /* 浮かべた切り替えの下に、最後の時刻やマスが隠れないよう余白を取る */
+  .timeline-scroll,
+  .cal-month,
+  .cal-week {
+    margin-bottom: 72px;
+  }
+}

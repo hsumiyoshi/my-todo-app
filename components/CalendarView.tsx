@@ -39,7 +39,7 @@ const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
 const MONTH_CELL_MAX = 3;
 
 /** その日を含む週の月曜(週次レビューと同じく月曜始まり) */
-function mondayOf(date: string): string {
+export function mondayOf(date: string): string {
   const d = new Date(`${date}T00:00:00`);
   const offset = (d.getDay() + 6) % 7;
   return shiftDate(date, -offset);
