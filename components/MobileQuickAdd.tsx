@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { parseQuickInput } from "@/lib/quickparse";
 import AutoTextarea from "./AutoTextarea";
 import MiniTimeline, { useDayBlocks } from "./MiniTimeline";
 import { ADD_STATUSES, QUICKADD_AT_EVENT, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
@@ -191,6 +192,30 @@ export default function MobileQuickAdd() {
 
   const place = autoPlace(picks, value);
 
+  // 題名に書いた日時(記法「今日 10:00 30m」)を、いつ・上のタイムラインに写す。
+  // 写さないと、重なりの警告が出ず、見えている日時と保存される日時が食い違った
+  const parsedWhen = (() => {
+    if (!value.trim()) return null;
+    const p = parseQuickInput(value, today);
+    if (p.timeBlockStart) {
+      const t = Number(p.timeBlockStart.slice(11, 13)) * 60 + Number(p.timeBlockStart.slice(14, 16));
+      const e = p.timeBlockEnd ? Number(p.timeBlockEnd.slice(11, 13)) * 60 + Number(p.timeBlockEnd.slice(14, 16)) : t + 60;
+      return { day: p.timeBlockStart.slice(0, 10), time: t as number | null, duration: Math.max(15, (e || 24 * 60) - t) };
+    }
+    if (p.scheduledDate) return { day: p.scheduledDate, time: null as number | null, duration: picks.duration };
+    return null;
+  })();
+  const whenKey = parsedWhen ? `${parsedWhen.day}|${parsedWhen.time}|${parsedWhen.duration}` : "";
+  const syncedKey = useRef("");
+  useEffect(() => {
+    if (!whenKey || whenKey === syncedKey.current || !parsedWhen) return;
+    syncedKey.current = whenKey;
+    setPicks({ day: parsedWhen.day, time: parsedWhen.time ?? picks.time, duration: parsedWhen.duration });
+  }, [whenKey]);
+  // 写した後にタイムラインで選び直したら、選んだ日時を記法より優先して送る
+  const pickedOverText =
+    !!parsedWhen && (picks.day !== parsedWhen.day || (parsedWhen.time !== null && (picks.time !== parsedWhen.time || picks.duration !== parsedWhen.duration)));
+
   const submit = async (thenOpen = false) => {
     const quick = value.trim();
     if (!quick || saving) return;
@@ -216,6 +241,7 @@ export default function MobileQuickAdd() {
     if (picks.priority !== null) extra.priority = picks.priority;
     if (picks.project) extra.project = picks.project;
     if (picks.tags.length) extra.tags = picks.tags;
+    if (pickedOverText) extra.preferFields = true;
     setSaving(true);
     setError(null);
     // 置き場は選んだ時と、選んだ欄から Todo と決まる時だけ送る(それ以外は記法を読んだサーバーが決める)

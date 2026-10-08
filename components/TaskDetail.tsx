@@ -133,10 +133,25 @@ function formFrom(t: ApiTask) {
   };
 }
 
+/**
+ * 時間枠を置く日。予定日(やる日)を先に見る(台帳は時間枠の日と予定日をそろえる。
+ * 予定日を変えた同じ保存で、時間枠だけ元の日に残らないように)
+ */
+function blockDay(f: { blockDate: string; scheduledDate: string; dueDate: string }): string {
+  return f.scheduledDate || f.blockDate || f.dueDate || todayLocal();
+}
+
+const BLOCK_DOW = ["日", "月", "火", "水", "木", "金", "土"];
+/** 「10/9(金)」 */
+function blockDayLabel(date: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  return `${d.getMonth() + 1}/${d.getDate()}(${BLOCK_DOW[d.getDay()]})`;
+}
+
 /** 時間枠の入力(時刻だけ)を、保存する日時に直す。終わりが空か開始より前なら見積り(無ければ1時間)で埋める */
 function blockPayload(f: { blockDate: string; blockStart: string; blockEnd: string; scheduledDate: string; dueDate: string; estimateMin: string }) {
   if (!f.blockStart) return { timeBlockStart: "", timeBlockEnd: "" };
-  const day = f.blockDate || f.scheduledDate || f.dueDate || todayLocal();
+  const day = blockDay(f);
   const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
   const at = (min: number) => `${day}T${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}:00`;
   const start = toMin(f.blockStart);
@@ -1054,6 +1069,8 @@ export default function TaskDetail({
         {/* 時間枠(タイムラインに置く時刻)。ドラッグできないスマホでも、ここから置ける */}
         <span className="meta-chip block-chip" title="時間枠(タイムラインに置く時刻)">
           時間
+          {/* どの日に置くかを出す(時刻だけでは、締切の日へ黙って置かれても気づけなかった) */}
+          {form.blockStart && <span className="block-day">{blockDayLabel(blockDay(form))}</span>}
           <input
             type="time"
             step={900}

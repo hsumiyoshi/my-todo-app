@@ -1,11 +1,42 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
+import { ASSIGNEE_KEY } from "./Sidebar";
+
+const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
+
+/** 今の時刻の線。1分ごとに動かす */
+function NowLine() {
+  const [min, setMin] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => {
+      const d = new Date();
+      setMin(d.getHours() * 60 + d.getMinutes());
+    };
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => clearInterval(id);
+  }, []);
+  if (min === null) return null;
+  return <div className="now-line" style={{ top: (min - DAY_START_HOUR * 60) * PX_PER_MIN }} aria-hidden />;
+}
+
+/** 候補の並びの区切り(rankOf の順) */
+const TRAY_GROUPS = ["締切超過", "この日", "作業中", "そのほか"];
+
+/** サイドバーの担当の絞り込み(all / human / ai) */
+function readAssignee(): string {
+  try {
+    return localStorage.getItem(ASSIGNEE_KEY) ?? "all";
+  } catch {
+    return "all";
+  }
+}
 import { fmtLong } from "./dates";
 import { applyQueued, changeBlock, QUEUE_EVENT } from "./taskActions";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
@@ -223,7 +254,12 @@ export default function TimelinePane({
   useEffect(() => {
     const el = scrollRef.current;
     if (el && el.scrollHeight > el.clientHeight) {
-      el.scrollTop = INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
+      // 今日は今の時刻を上から1/3に置く(夜に開くと、毎回朝6時から送っていた)
+      const now = new Date();
+      el.scrollTop =
+        date === todayLocal()
+          ? Math.max(0, (now.getHours() * 60 + now.getMinutes() - DAY_START_HOUR * 60) * PX_PER_MIN - el.clientHeight / 3)
+          : INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
     }
   }, [date, loaded]);
 
@@ -407,7 +443,23 @@ export default function TimelinePane({
   const shown = applyQueued(tasks);
   const blocked = shown.filter((t) => t.timeBlockStart?.startsWith(date));
   // 別の日に時刻がある物も候補に出す(予定日だけ動いて時刻が元の日に残ると、どこにも出なかった)
-  const unscheduled = shown.filter((t) => !t.timeBlockStart?.startsWith(date) && t.status !== "archived");
+  // 候補は「締切超過 → この日の物 → 作業中 → そのほか」の順に並べ、サイドバーの担当の絞り込みも効かせる
+  // (起票順で、今日やる物が25件中23番目に埋もれていた)
+  const assignee = readAssignee();
+  const rankOf = (t: ApiTask) =>
+    t.dueDate && t.dueDate < date
+      ? 0
+      : t.scheduledDate === date || t.dueDate === date || (date === todayLocal() && !!t.scheduledDate && t.scheduledDate < date)
+        ? 1
+        : t.status === "doing"
+          ? 2
+          : 3;
+  const unscheduled = shown
+    .filter((t) => !t.timeBlockStart?.startsWith(date) && t.status !== "archived")
+    .filter((t) => assignee === "all" || t.assigneeType === assignee)
+    .map((t) => ({ t, rank: rankOf(t) }))
+    .sort((a, b) => a.rank - b.rank || (a.t.priority ?? 9) - (b.t.priority ?? 9))
+    .map(({ t }) => t);
   const blocks = layoutBlocks(blocked);
   const totalHeight = (DAY_END_HOUR - DAY_START_HOUR) * 60 * PX_PER_MIN;
   const hours = Array.from(
@@ -429,7 +481,9 @@ export default function TimelinePane({
             <button className="btn small" onClick={() => setDate(shiftDate(date, 1))}>
               ▶
             </button>
-            <span className={`date-label ${isHoliday(dayLabels.get(date)) ? "holiday" : ""}`}>{fmtLong(date)}</span>
+            <span className={`date-label ${isHoliday(dayLabels.get(date)) ? "holiday" : ""}`}>
+              {fmtLong(date)}({WEEKDAY_JA[new Date(`${date}T00:00:00`).getDay()]})
+            </span>
           </div>
           {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
           <DayNotesEditor date={date} labels={dayLabels.get(date)} />
@@ -469,6 +523,8 @@ export default function TimelinePane({
           onDragLeave={() => setDropPreview(null)}
           onDrop={onDrop}
         >
+          {/* 今の時刻の線(今日だけ) */}
+          {date === todayLocal() && <NowLine />}
           {hours.map((hour) => (
             <div
               key={hour}
@@ -532,6 +588,22 @@ export default function TimelinePane({
                 onClick={() => {
                   if (!takeSuppressedClick()) onEdit(task);
                 }}
+                // キーボードだけでも開ける・動かせる(Enter で開く、↑↓ で15分ずつ動かす。取り消しはトースト)
+                role="button"
+                tabIndex={0}
+                aria-label={`${formatTime(startMin)}–${formatTime(effEnd)} ${task.title}`}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    onEdit(task);
+                  } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                    e.preventDefault();
+                    const dur = effEnd - startMin;
+                    const next = Math.max(0, Math.min(startMin + (e.key === "ArrowUp" ? -SNAP_MIN : SNAP_MIN), DAY_END_HOUR * 60 - dur));
+                    if (next !== startMin) patchBlock(task.id, next, dur);
+                  }
+                }}
               >
                 <div className="block-time">
                   <span
@@ -573,11 +645,14 @@ export default function TimelinePane({
       <div className="unscheduled-tray">
         <div className="tray-head">未スケジュール({unscheduled.length})</div>
         {unscheduled.length === 0 && <div className="hint">この日の候補はありません</div>}
-        {unscheduled.map((task) => {
+        {unscheduled.map((task, i) => {
           const struck = task.status === "done" || task.status === "archived";
+          const rank = rankOf(task);
+          const head = i === 0 || rankOf(unscheduled[i - 1]) !== rank ? TRAY_GROUPS[rank] : null;
           return (
+            <Fragment key={task.id}>
+            {head && <div className="tray-group">{head}</div>}
             <div
-              key={task.id}
               className={`tray-card ${struck ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
               draggable={finePointer}
               {...longPressHandlers(
@@ -597,6 +672,14 @@ export default function TimelinePane({
               title="タイムラインにドラッグして時間を確保"
               onClick={() => {
                 if (!takeSuppressedClick()) onEdit(task);
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && e.key === "Enter") {
+                  e.preventDefault();
+                  onEdit(task);
+                }
               }}
             >
               <div className="tray-card-top">
@@ -629,6 +712,7 @@ export default function TimelinePane({
               )}
               {task.estimateMin && <div className="chip-meta">{task.estimateMin}分</div>}
             </div>
+            </Fragment>
           );
         })}
       </div>

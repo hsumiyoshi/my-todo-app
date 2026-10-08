@@ -35,6 +35,9 @@ const SIZE = {
   h: { w: 210, h: 80, layerGap: 56, siblingGap: 14, groupGap: 30 },
   v: { w: 160, h: 84, layerGap: 40, siblingGap: 10, groupGap: 36 },
 };
+/** 広い画面(1280px 以上)の横向き。カードを大きくし、題名を3行まで見せる(210x80px のままだった) */
+const SIZE_WIDE = { w: 260, h: 96, layerGap: 64, siblingGap: 16, groupGap: 34 };
+type Size = (typeof SIZE)["h"];
 
 interface Placed extends GraphNode {
   x: number;
@@ -45,8 +48,7 @@ interface Placed extends GraphNode {
  * 依存の連なりごとに、前提から後続へ段に並べる。段は「最も長い前提の連なり」の長さで決める。
  * 同じ段の中は、前提の並び順の平均で並べて矢印の交差を減らす
  */
-function layout(nodes: GraphNode[], edges: GraphEdge[], dir: "h" | "v") {
-  const S = SIZE[dir];
+function layout(nodes: GraphNode[], edges: GraphEdge[], dir: "h" | "v", S: Size) {
   const pre = new Map<string, string[]>();
   const post = new Map<string, string[]>();
   for (const e of edges) {
@@ -131,13 +133,22 @@ export default function DepsView() {
   const [showDone, setShowDone] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
+  const [wide, setWide] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 700px)");
-    setNarrow(mq.matches);
-    const on = () => setNarrow(mq.matches);
+    const mw = window.matchMedia("(min-width: 1280px)");
+    const on = () => {
+      setNarrow(mq.matches);
+      setWide(mw.matches);
+    };
+    on();
     mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    mw.addEventListener("change", on);
+    return () => {
+      mq.removeEventListener("change", on);
+      mw.removeEventListener("change", on);
+    };
   }, []);
 
   const load = useCallback(async () => {
@@ -177,7 +188,8 @@ export default function DepsView() {
   }, [graph, project]);
 
   const dir = narrow ? "v" : "h";
-  const laid = useMemo(() => (view ? layout(view.nodes, view.edges, dir) : null), [view, dir]);
+  const size: Size = dir === "h" && wide ? SIZE_WIDE : SIZE[dir];
+  const laid = useMemo(() => (view ? layout(view.nodes, view.edges, dir, size) : null), [view, dir, size]);
 
   // 指した(触れた)タスクの前提と後続の連なりだけを濃く見せる
   const lit = useMemo(() => {
@@ -206,7 +218,7 @@ export default function DepsView() {
     return { blocked: ns.filter((n) => n.blocked).length, ready: ns.filter((n) => n.ready).length };
   }, [view]);
 
-  const S = SIZE[dir];
+  const S = size;
   const pos = new Map((laid?.placed ?? []).map((p) => [p.id, p]));
 
   return (
@@ -252,7 +264,7 @@ export default function DepsView() {
         </div>
       ) : (
         <div className="deps-canvas-scroll" onClick={() => setFocus(null)}>
-          <div className="deps-canvas" style={{ width: laid.width, height: laid.height }}>
+          <div className={`deps-canvas ${size === SIZE_WIDE ? "wide" : ""}`} style={{ width: laid.width, height: laid.height }}>
             <svg className="deps-arrows" width={laid.width} height={laid.height} aria-hidden>
               <defs>
                 {/* 矢印の先は、線と同じ色にする(終わった前提からの矢印は薄く) */}

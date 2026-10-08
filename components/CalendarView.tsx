@@ -530,6 +530,15 @@ function WeekGrid({
                       onClick={() => {
                         if (!takeSuppressed()) onEdit(task);
                       }}
+                      // キーボードだけでも開ける
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && e.key === "Enter") {
+                          e.preventDefault();
+                          onEdit(task);
+                        }
+                      }}
                     >
                       <span className="cal-block-time">{formatTime(startMin)}</span>
                       <span className="cal-block-title">{task.title}</span>

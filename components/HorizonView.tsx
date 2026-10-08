@@ -24,6 +24,7 @@ import {
 } from "./taskActions";
 import { addDays, fmtShort, todayLocal, weekEnd as weekEndOf } from "./dates";
 import type { ApiTask } from "./types";
+import { DayBadges, useDayLabels } from "./DayLabels";
 
 interface StaleItem {
   kind: string;
@@ -165,6 +166,7 @@ export default function HorizonView() {
 
   const today = todayLocal();
   const tomorrow = addDays(today, 1);
+  const dayLabels = useDayLabels(today, tomorrow);
   // 「今週」はローリング7日ではなく今度の日曜まで(週次レビューの「今週中」と同じ)
   const weekEnd = weekEndOf(today);
 
@@ -229,6 +231,16 @@ export default function HorizonView() {
         (doDate(a) ?? "9999").localeCompare(doDate(b) ?? "9999") ||
         (a.priority ?? 9) - (b.priority ?? 9)
     );
+  }
+  // 今日・明日は、その日に時刻のある物を開始の順に先頭へ並べる(9:30 の朝会が7件中6番目にあった)
+  const timeOn = (t: ApiTask, day: string) => (t.timeBlockStart?.startsWith(day) ? t.timeBlockStart : null);
+  for (const [key, day] of [["today", today], ["tomorrow", tomorrow]] as const) {
+    groups[key].sort((a, b) => {
+      const ta = timeOn(a, day);
+      const tb = timeOn(b, day);
+      if (ta && tb) return ta.localeCompare(tb);
+      return Number(!ta) - Number(!tb);
+    });
   }
   // 「いつでも」は古い順。放置された物ほど上に来て、沈まないようにする
   groups.anytime.sort((a, b) => aiLast(a, b) || a.createdAt.localeCompare(b.createdAt));
@@ -335,6 +347,10 @@ export default function HorizonView() {
               >
                 {GROUP_LABELS[key]}
                 <span className="nav-count">{all.length}</span>
+                {/* 今日・明日がどういう日か(祝日・注記)を、計画を立てる所で見せる */}
+                {(key === "today" || key === "tomorrow") && (
+                  <DayBadges labels={dayLabels.get(key === "today" ? today : tomorrow)} max={1} />
+                )}
                 <span className="horizon-chevron" aria-hidden>
                   {isCollapsed ? "▸" : "▾"}
                 </span>
@@ -377,7 +393,16 @@ export default function HorizonView() {
                           </span>
                         ))}
                         <BlockedChip task={task} />
-                        {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
+                        {/* その日に時刻があれば、予定日の代わりに時刻を出す(何時の予定か分からなかった) */}
+                        {task.timeBlockStart && task.scheduledDate && task.timeBlockStart.startsWith(task.scheduledDate) ? (
+                          <span className="meta-date meta-time" title="時間枠">
+                            {task.scheduledDate !== today && `${fmtShort(task.scheduledDate)} `}
+                            {task.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+                            {task.timeBlockEnd && `–${task.timeBlockEnd.slice(11, 16).replace(/^0/, "")}`}
+                          </span>
+                        ) : (
+                          task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />
+                        )}
                         {task.dueDate && <DueChip date={task.dueDate} today={today} />}
                         {/* 動かすのは予定日(やる日)。締切は過ぎている時だけやる日に揃える(締切超過に残り続けないように) */}
                         <span className="resched" onClick={(e) => e.stopPropagation()}>

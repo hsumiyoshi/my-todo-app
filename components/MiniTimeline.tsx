@@ -109,6 +109,10 @@ export default function MiniTimeline({
   // 枠を動かしている間は、真ん中へ送り直さない(指の下から枠が逃げる)
   const drag = useRef<{
     mode: "move" | "resize";
+    x0: number;
+    lastX: number;
+    /** 枠を動かし始めたか。縦に 12px(長さは 6px)動くまで始めない(横のスワイプや手ぶれで時刻がずれた) */
+    engaged: boolean;
     y0: number;
     scroll0: number;
     lastY: number;
@@ -132,6 +136,27 @@ export default function MiniTimeline({
     el.scrollTo({ top: Math.max(0, center - el.clientHeight / 2), behavior: "smooth" });
   }, [focusMin, duration, start, date]);
 
+  // キーボードが出て高さが縮んだ時も、選んだ枠を真ん中へ送り直す(縮むと枠が見える範囲の外に出た)
+  const startRef = useRef(start);
+  startRef.current = start;
+  const durRef = useRef(duration);
+  durRef.current = duration;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastH = el.clientHeight;
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight === lastH) return;
+      lastH = el.clientHeight;
+      const s0 = startRef.current;
+      if (s0 === null || drag.current) return;
+      const center = (s0 + durRef.current / 2) * PX_PER_MIN;
+      el.scrollTo({ top: Math.max(0, center - el.clientHeight / 2) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const nowMin = date === todayLocal() ? new Date().getHours() * 60 + new Date().getMinutes() : null;
 
   /** 指の位置から枠を決め直す。送った分(スクロール)も足す(送っても枠が指の下に残るように) */
@@ -139,6 +164,12 @@ export default function MiniTimeline({
     const d = drag.current;
     const el = scrollRef.current;
     if (!d || !el) return;
+    if (!d.engaged) {
+      const dx = Math.abs(d.lastX - d.x0);
+      const dy = Math.abs(d.lastY - d.y0);
+      if (dy < (d.mode === "resize" ? 6 : 12) || dx > dy) return;
+      d.engaged = true;
+    }
     const steps = Math.round((d.lastY - d.y0 + el.scrollTop - d.scroll0) / PX_PER_MIN / SLOT) * SLOT;
     if (steps !== 0) d.moved = true;
     if (d.mode === "move") onChange(Math.max(0, Math.min(d.start0 + steps, 24 * 60 - d.dur0)), d.dur0);
@@ -157,17 +188,30 @@ export default function MiniTimeline({
       // 小さいタイムラインなので端は狭く取り、掴んだ時から効かせる
       { edge: 28, startInside: true }
     );
-    drag.current = { mode, y0: e.clientY, scroll0: scrollRef.current.scrollTop, lastY: e.clientY, start0: start, dur0: duration, moved: false, stopScroll };
+    drag.current = { mode, x0: e.clientX, lastX: e.clientX, engaged: false, y0: e.clientY, scroll0: scrollRef.current.scrollTop, lastY: e.clientY, start0: start, dur0: duration, moved: false, stopScroll };
   };
   const onDragMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
     d.lastY = e.clientY;
+    d.lastX = e.clientX;
     applyDrag();
   };
   const endDrag = () => {
     const d = drag.current;
     d?.stopScroll();
+    // 枠の上から横に払った時は、空いた所と同じく日を送る(枠が右半分にあり、親指が触れやすい)
+    if (d && !d.engaged) {
+      const dx = d.lastX - d.x0;
+      const dy = d.lastY - d.y0;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) {
+        justDragged.current = true;
+        setTimeout(() => (justDragged.current = false), 250);
+        drag.current = null;
+        shift(dx < 0 ? 1 : -1);
+        return;
+      }
+    }
     if (d?.moved) {
       // 離した時の click で、押した所へ枠を置き直さない
       justDragged.current = true;

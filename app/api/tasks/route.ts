@@ -63,17 +63,21 @@ export async function POST(req: NextRequest) {
     if (typeof body.quick === "string") {
       const parsed = parseQuickInput(body.quick, todayStr());
       // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
-      const { quick: _q, clientId: _c, ...extra } = body as Record<string, unknown>;
+      const { quick: _q, clientId: _c, preferFields: preferRaw, ...extra } = body as Record<string, unknown>;
       void _q;
       void _c;
       const more = extra as Partial<TaskInput>;
+      // 追加の画面で、記法を読んだ後に日時を選び直した時は、選んだ日時を記法より優先する
+      const preferFields = preferRaw === true;
+      const pick = <T,>(fromText: T | undefined, fromField: T | undefined) =>
+        preferFields && fromField !== undefined ? fromField : (fromText ?? fromField);
       const task = createTask(
         {
           ...more,
           title: parsed.title,
           tags: [...parsed.tags, ...(Array.isArray(more.tags) ? more.tags : [])],
           dueDate: parsed.dueDate ?? more.dueDate,
-          scheduledDate: parsed.scheduledDate ?? more.scheduledDate,
+          scheduledDate: pick(parsed.scheduledDate, more.scheduledDate),
           // 置き場の優先順: 追加UIでの選択(body.status) > @ai か日付付きなら Todo > Inbox
           status:
             (typeof body.status === "string" && body.status ? body.status : undefined) ??
@@ -84,9 +88,9 @@ export async function POST(req: NextRequest) {
           acceptance: parsed.acceptance ?? more.acceptance,
           recur: parsed.recur ?? more.recur,
           // `明日15:00 30分` などの時刻は時間枠と見積りにする
-          timeBlockStart: parsed.timeBlockStart ?? more.timeBlockStart,
-          timeBlockEnd: parsed.timeBlockStart ? parsed.timeBlockEnd : more.timeBlockEnd,
-          estimateMin: parsed.estimateMin ?? more.estimateMin,
+          timeBlockStart: pick(parsed.timeBlockStart, more.timeBlockStart),
+          timeBlockEnd: preferFields && more.timeBlockStart ? more.timeBlockEnd : parsed.timeBlockStart ? parsed.timeBlockEnd : more.timeBlockEnd,
+          estimateMin: pick(parsed.estimateMin, more.estimateMin),
           // 追加先が他者待ちの時の待ち相手(追加の画面で聞く)
           waitingFor: typeof body.waitingFor === "string" ? body.waitingFor : undefined,
         },

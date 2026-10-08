@@ -4,6 +4,17 @@
   --fs: 1.15;
 }
 
+/* 文字の大きさは6段にそろえる(24回目。9.5〜24px の17段が混ざり、同じ役の文字が画面ごとに違った)。
+   17px 以上は記号(× など)と数字の見出しだけで、段に入れない */
+:root {
+  --fs-xs: calc(11px * var(--fs, 1));
+  --fs-sm: calc(12px * var(--fs, 1));
+  --fs-md: calc(13px * var(--fs, 1));
+  --fs-lg: calc(14px * var(--fs, 1));
+  --fs-xl: calc(16px * var(--fs, 1));
+  --fs-2xl: calc(24px * var(--fs, 1));
+}
+
 :root {
   --bg: #ffffff;
   --sidebar-bg: #f7f7f8;
@@ -110,7 +121,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue",
     "Hiragino Sans", "Hiragino Kaku Gothic ProN", var(--font-noto), Arial,
     sans-serif;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -171,7 +182,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   font-weight: 600;
   letter-spacing: -0.01em;
   padding: 2px 8px;
@@ -202,7 +213,7 @@ textarea {
   padding: 5px 8px;
   border-radius: 6px;
   color: var(--text-2);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   transition: background 0.1s ease, color 0.1s ease;
 }
 
@@ -228,7 +239,7 @@ textarea {
 }
 
 .nav-count {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   background: var(--surface-2);
@@ -244,7 +255,7 @@ textarea {
 .sidebar-foot {
   margin-top: auto;
   padding: 4px 8px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3);
   display: flex;
   flex-wrap: wrap;
@@ -271,7 +282,7 @@ textarea {
   border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
   border-radius: 4px;
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-2);
   background: var(--surface);
@@ -286,8 +297,17 @@ textarea {
   padding: 12px 20px 48px;
 }
 
+/* 広い画面では一覧の幅を 1120px までにする(1600px で題名と札が約 1,090px 離れ、目の移動が長かった)。
+   タイムライン・カレンダー・依存図は広さを使うので対象にしない */
+@media (min-width: 1440px) {
+  .horizon-group,
+  .task-group {
+    max-width: 1120px;
+  }
+}
+
 .view-title {
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
   font-weight: 600;
   margin: 0 0 12px;
 }
@@ -308,7 +328,7 @@ textarea {
 
 /* セクション見出し(仕様: 11px/600/letter-spacing .04em/faint) */
 .section-heading {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-3);
@@ -356,7 +376,7 @@ textarea {
   position: absolute;
   top: 1px;
   left: 6px;
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--accent);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -372,7 +392,7 @@ textarea {
 .drag-grip {
   flex-shrink: 0;
   color: var(--text-3);
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   line-height: 1;
   cursor: grab;
   touch-action: none;
@@ -389,10 +409,21 @@ textarea {
   gap: 6px;
   position: sticky;
   top: 12px;
+  /* 候補が多い時はトレイの中だけで送る(下の候補を探すと、置き先のタイムラインが画面の外へ出た) */
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tray-group {
+  margin-top: 6px;
+  padding: 0 2px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-3);
 }
 
 .tray-head {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-2);
   padding: 0 2px 2px;
@@ -404,7 +435,7 @@ textarea {
   border-radius: 8px;
   padding: 7px 9px;
   cursor: grab;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   transition: border-color 0.1s ease;
 }
 
@@ -446,7 +477,7 @@ textarea {
 .task-id {
   flex-shrink: 0;
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
@@ -489,12 +520,12 @@ textarea {
 }
 
 .modal-head .task-id {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 
 .save-state {
   margin-left: auto;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   transition: color 0.2s ease;
 }
@@ -521,7 +552,7 @@ textarea {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   padding: 3px 0 3px 26px;
   color: var(--text);
   width: 100%;
@@ -534,7 +565,7 @@ textarea {
 .link-remove {
   margin-left: 2px;
   color: var(--text-3);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   padding: 0 4px;
   line-height: 1;
   opacity: 0.6;
@@ -546,7 +577,7 @@ textarea {
 }
 
 .link-text {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--accent);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -558,7 +589,7 @@ a.link-add {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   padding: 3px 0 3px 26px;
   color: var(--text);
   width: 100%;
@@ -571,7 +602,7 @@ a.link-add {
 .link-remove {
   margin-left: 2px;
   color: var(--text-3);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   padding: 0 4px;
   line-height: 1;
   opacity: 0.6;
@@ -601,7 +632,7 @@ a.link-text:hover {
 
 .prio-chip {
   flex-shrink: 0;
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   border: 1px solid var(--border);
@@ -659,7 +690,7 @@ a.link-text:hover {
   outline: none;
   background: none;
   padding: 4px 0;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   width: 140px;
   color: var(--text);
 }
@@ -670,7 +701,7 @@ a.link-text:hover {
 
 .search-clear {
   color: var(--text-3);
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
   line-height: 1;
   padding: 0 2px;
 }
@@ -709,7 +740,7 @@ a.link-text:hover {
   border-radius: 999px;
   background: var(--danger);
   color: #fff;
-  font-size: calc(9.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -735,7 +766,7 @@ a.link-text:hover {
   align-items: center;
   justify-content: space-between;
   padding: 8px 12px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   border-bottom: 1px solid var(--border);
 }
@@ -781,7 +812,7 @@ a.link-text:hover {
 }
 
 .bell-line1 {
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -791,7 +822,7 @@ a.link-text:hover {
 }
 
 .bell-line2 {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -801,7 +832,7 @@ a.link-text:hover {
 }
 
 .bell-time {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -816,7 +847,7 @@ a.link-text:hover {
 }
 
 .assignee-label {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -828,7 +859,7 @@ a.link-text:hover {
   flex: 1;
   justify-content: center;
   padding: 2px 6px;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
 }
 
 /* ---- モーダル内のLinear風フォーム ---- */
@@ -838,7 +869,7 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
   padding: 0;
@@ -856,7 +887,7 @@ a.link-text:hover {
   outline: none;
   background: none;
   font: inherit;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text-2);
   min-height: 44px;
   padding: 0;
@@ -883,7 +914,7 @@ a.link-text:hover {
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   background: var(--surface);
   cursor: pointer;
@@ -898,7 +929,7 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   padding: 0;
   /* 固定幅だと iOS の日付表示(フォント拡大時)が途中で切れる */
@@ -910,7 +941,7 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   padding: 0;
   width: auto;
@@ -921,7 +952,7 @@ a.link-text:hover {
   border: none;
   background: none;
   color: var(--text-3);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   padding: 0 2px;
   cursor: pointer;
 }
@@ -930,7 +961,7 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   appearance: none;
   -webkit-appearance: none;
@@ -944,7 +975,7 @@ a.link-text:hover {
 
 .more-fields summary {
   cursor: pointer;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3);
   padding: 4px 0;
   user-select: none;
@@ -974,7 +1005,7 @@ a.link-text:hover {
   gap: 5px;
   padding: 3px 10px;
   border-radius: 5px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -1094,7 +1125,7 @@ a.link-text:hover {
   outline: none;
   background: none;
   padding: 7px 0;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 .qa-status {
@@ -1102,7 +1133,7 @@ a.link-text:hover {
   border: none;
   background: none;
   color: var(--text-3);
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   padding: 4px 2px;
   cursor: pointer;
 }
@@ -1125,7 +1156,7 @@ a.link-text:hover {
   gap: 12px;
   flex-wrap: wrap;
   margin: 6px 2px 0;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -1171,11 +1202,11 @@ a.link-text:hover {
 }
 
 .row-detail .title-input {
-  font-size: calc(15px * var(--fs, 1));
+  font-size: var(--fs-xl);
 }
 
 .parent-ref {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-weight: 400;
   margin-left: 6px;
@@ -1208,7 +1239,7 @@ a.link-text:hover {
 }
 
 .subtask-title {
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1223,7 +1254,7 @@ a.link-text:hover {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   padding: 3px 0;
   color: var(--text);
 }
@@ -1361,7 +1392,7 @@ a.link-text:hover {
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 .status-grid-item:hover {
   background: var(--surface-2);
@@ -1376,7 +1407,7 @@ a.link-text:hover {
   align-items: center;
   gap: 6px;
   padding: 2px 4px 6px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .status-more {
@@ -1389,7 +1420,7 @@ a.link-text:hover {
 .status-more-item {
   min-height: 32px;
   padding: 0 4px;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .status-more-item:hover {
@@ -1397,14 +1428,14 @@ a.link-text:hover {
   text-decoration: underline;
 }
 .status-more-note {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3, var(--text-2));
 }
 
 .row-title {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 .row.done .row-title {
@@ -1422,7 +1453,7 @@ a.link-text:hover {
 }
 
 .chip {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
   border: 1px solid var(--border-strong);
   background: none;
@@ -1442,7 +1473,7 @@ a.link-text:hover {
 }
 
 .meta-date {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1453,7 +1484,7 @@ a.link-text:hover {
 }
 
 .ghost-btn {
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
   padding: 3px 7px;
   border-radius: 5px;
@@ -1473,7 +1504,7 @@ a.link-text:hover {
   color: var(--text-3);
   padding: 40px 0;
   text-align: center;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 /* ---- ボタン・フォーム ---- */
@@ -1487,7 +1518,7 @@ a.link-text:hover {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   transition: background 0.1s ease, border-color 0.1s ease;
 }
 
@@ -1498,7 +1529,7 @@ a.link-text:hover {
 
 .btn.small {
   padding: 2px 8px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 
 .btn.primary {
@@ -1531,7 +1562,7 @@ a.link-text:hover {
 
 .form-grid label {
   color: var(--text-2);
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 
 .form-grid input,
@@ -1575,13 +1606,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .activity h2 {
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   font-weight: 600;
   margin: 0 0 8px;
 }
 
 .activity-item {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   padding: 6px 0;
   overflow-wrap: anywhere;
@@ -1622,12 +1653,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .error-text {
   color: var(--danger);
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 
 .hint {
   color: var(--text-3);
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   margin: 4px 0;
 }
 
@@ -1645,19 +1676,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .date-label {
   font-weight: 500;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   margin-left: 6px;
   font-variant-numeric: tabular-nums;
 }
 
 .unscheduled h2 {
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   margin: 4px 0;
 }
 
 .chip-meta {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -1684,7 +1715,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   position: absolute;
   top: -8px;
   left: 2px;
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   background: var(--surface);
   padding-right: 4px;
@@ -1699,7 +1730,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 2px 8px;
   overflow: hidden;
   cursor: grab;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 
 .time-block.done {
@@ -1709,7 +1740,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .block-time {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
   display: flex;
   align-items: center;
@@ -1723,7 +1754,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .block-remove {
   color: var(--text-3);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   padding: 0 2px;
   line-height: 1;
 }
@@ -1796,19 +1827,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .kpi-label {
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
 .kpi-value {
-  font-size: calc(24px * var(--fs, 1));
+  font-size: var(--fs-2xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.4;
 }
 
 .kpi-delta {
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -1829,7 +1860,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .chart-card h2 {
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   font-weight: 600;
   margin: 0 0 10px;
 }
@@ -1865,7 +1896,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .viz-tick {
   fill: var(--viz-muted);
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
 }
 
 .viz-tooltip {
@@ -1874,7 +1905,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 4px 8px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   pointer-events: none;
   white-space: nowrap;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
@@ -1884,7 +1915,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .viz-legend {
   display: flex;
   gap: 14px;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
   margin-top: 6px;
 }
@@ -1907,7 +1938,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .viz-table {
   margin-top: 8px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -1940,7 +1971,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   grid-template-columns: 90px 1fr 30px;
   align-items: center;
   gap: 8px;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 
 .hbar-label {
@@ -1970,7 +2001,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 @media (max-width: 700px) {
   body {
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
   }
   .app {
     flex-direction: column;
@@ -2000,7 +2031,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     padding: 11px 15px;
     border-radius: 999px;
     white-space: nowrap;
-    font-size: calc(14px * var(--fs, 1));
+    font-size: var(--fs-lg);
     flex-shrink: 0;
   }
   .nav-item svg {
@@ -2036,7 +2067,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .page-header .view-title {
     flex: 1;
     min-width: 0;
-    font-size: calc(14px * var(--fs, 1));
+    font-size: var(--fs-lg);
     margin-bottom: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2114,7 +2145,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     margin-top: 1px;
   }
   .row-title {
-    font-size: calc(14px * var(--fs, 1));
+    font-size: var(--fs-lg);
   }
   .row-meta {
     grid-column: 2 / -1;
@@ -2123,7 +2154,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .ghost-btn {
     padding: 6px 10px;
-    font-size: calc(12.5px * var(--fs, 1));
+    font-size: var(--fs-sm);
     border: 1px solid var(--border);
     border-radius: 999px;
   }
@@ -2204,8 +2235,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     position: static;
     flex-direction: row;
     overflow-x: auto;
+    max-height: none;
     padding-bottom: 4px;
     order: -1;
+  }
+  /* スマホは横に流れる帯なので、区切りの見出しは出さない(並びだけ効かせる) */
+  .tray-group {
+    display: none;
   }
   .tray-head {
     display: none;
@@ -2232,6 +2268,17 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .status-btn {
     width: 30px;
     height: 30px;
+    position: relative;
+  }
+  /* 当たりだけを 44px 四方に広げる(30px の外側を押すと、完了でなく詳細が開いた)。見た目は変えない */
+  .row .status-btn::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
   }
   .status-btn svg {
     width: 18px;
@@ -2247,7 +2294,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     height: 15px;
   }
   .prio-chip {
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
     line-height: 22px;
     padding: 0 7px;
   }
@@ -2257,7 +2304,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .seg-control button {
     padding: 7px 12px;
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
   }
   .bell-btn {
     width: 36px;
@@ -2265,22 +2312,22 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .btn.small {
     padding: 6px 12px;
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
   }
   .date-nav {
     gap: 6px;
   }
   .drag-grip {
-    font-size: calc(15px * var(--fs, 1));
+    font-size: var(--fs-xl);
     padding: 6px 6px;
   }
   .meta-chip {
     height: 34px;
     padding: 0 12px;
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
   }
   .link-remove {
-    font-size: calc(16px * var(--fs, 1));
+    font-size: var(--fs-xl);
     padding: 4px 8px;
   }
   .search-box input {
@@ -2293,11 +2340,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     padding: 4px 10px;
   }
   .block-time {
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
     gap: 8px;
   }
   .block-title {
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
   }
   .block-remove {
     font-size: calc(17px * var(--fs, 1));
@@ -2326,7 +2373,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
     align-items: center;
     gap: 8px;
-    font-size: calc(15px * var(--fs, 1));
+    font-size: var(--fs-xl);
     font-weight: 600;
     color: var(--text);
     z-index: 59;
@@ -2335,7 +2382,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     transform: scale(0.97);
   }
   .status-fab .nav-count {
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
     line-height: 20px;
     padding: 0 8px;
   }
@@ -2375,7 +2422,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   gap: 12px;
   padding: 13px 12px;
   border-radius: 10px;
-  font-size: calc(15px * var(--fs, 1));
+  font-size: var(--fs-xl);
   color: var(--text);
 }
 
@@ -2397,7 +2444,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .push-hint {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   text-align: center;
   line-height: 1.5;
@@ -2412,7 +2459,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   text-align: left;
   padding: 9px 12px;
   margin-top: 6px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-2);
   border-top: 1px solid var(--border);
@@ -2433,7 +2480,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .snooze-note {
   font-weight: 400;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   margin-left: auto;
 }
@@ -2456,13 +2503,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .sheet-assignee .assignee-label {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-3);
 }
 
 .fab-filter {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--accent);
   background: var(--accent-soft);
@@ -2511,7 +2558,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .actor-badge {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   border-radius: 999px;
   padding: 1px 8px;
@@ -2537,12 +2584,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .comment-time {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
 .comment-body {
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   line-height: 1.65;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -2568,7 +2615,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .comment-body code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -2614,7 +2661,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-radius: 8px;
   background: var(--surface);
   outline: none;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   line-height: 1.6;
 }
 
@@ -2632,7 +2679,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .comment-hint {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -2647,7 +2694,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .history-fold summary {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-2);
   cursor: pointer;
@@ -2685,7 +2732,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .desc-render .comment-body {
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text-2);
 }
 
@@ -2779,7 +2826,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .nav-section-label {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-3);
   padding: 4px 10px 2px;
@@ -2827,7 +2874,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-left: 3px solid var(--warning);
   border-radius: 8px;
   background: var(--surface);
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   min-width: 0;
 }
 
@@ -2836,7 +2883,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .radar-label {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--warning-text);
   white-space: nowrap;
@@ -2859,7 +2906,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-2);
   padding: 0 2px 6px;
@@ -2884,7 +2931,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .resched button {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -2905,7 +2952,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 /* 検収キュー */
 .review-hint {
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -2927,7 +2974,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: calc(13.5px * var(--fs, 1));
+  font-size: var(--fs-md);
   font-weight: 600;
   text-align: left;
   margin-bottom: 10px;
@@ -2959,7 +3006,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .review-none {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3);
 }
 
@@ -2995,7 +3042,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .question-task {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   text-align: left;
 }
@@ -3008,13 +3055,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   margin: 6px 0;
 }
 
 .question-text {
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   line-height: 1.6;
   margin-bottom: 10px;
   overflow-wrap: anywhere;
@@ -3035,7 +3082,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   background: var(--surface);
 }
 
@@ -3059,7 +3106,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .question-rest {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   margin-top: 8px;
   text-align: center;
@@ -3067,7 +3114,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 /* 週次レビュー */
 .weekly-progress {
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3);
 }
 
@@ -3085,18 +3132,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   margin-bottom: 8px;
 }
 
 .weekly-waiting {
   color: var(--warning);
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
 }
 
 .weekly-title {
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
   font-weight: 600;
   margin: 0 0 8px;
 }
@@ -3112,7 +3159,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   margin-bottom: 16px;
 }
@@ -3171,7 +3218,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
   border-bottom: 1px solid var(--border);
 }
 
@@ -3189,7 +3236,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   text-align: left;
   padding: 8px 10px;
   border-radius: 8px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 .palette-item.active {
@@ -3206,7 +3253,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .palette-kind {
   margin-left: auto;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   flex-shrink: 0;
 }
@@ -3214,7 +3261,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .palette-foot {
   padding: 7px 12px;
   border-top: 1px solid var(--border);
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -3244,7 +3291,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* 質問箱・検収の通知メッセージ */
 .question-notice,
 .review-notice {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--warning);
   background: rgba(201, 119, 10, 0.08);
   border: 1px solid rgba(201, 119, 10, 0.25);
@@ -3272,7 +3319,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-radius: 8px;
   background: var(--surface);
   outline: none;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   line-height: 1.6;
 }
 
@@ -3287,7 +3334,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .due-quick button {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -3303,7 +3350,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 @media (pointer: coarse) {
   .due-quick button {
     padding: 5px 10px;
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
   }
 }
 
@@ -3317,7 +3364,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 /* claim占有・検収状態の可視化 */
 .claim-banner {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--warning);
   background: rgba(201, 119, 10, 0.08);
   border: 1px solid rgba(201, 119, 10, 0.25);
@@ -3327,7 +3374,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .review-state {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   border-radius: 8px;
   padding: 7px 10px;
   margin-bottom: 8px;
@@ -3383,7 +3430,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .option-confirm {
   margin-left: auto;
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--accent);
   white-space: nowrap;
 }
@@ -3401,7 +3448,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: block;
   width: 100%;
   text-align: left;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
   padding: 4px 6px;
   border-radius: 6px;
@@ -3492,7 +3539,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-title {
     flex: 1;
-    font-size: calc(15px * var(--fs, 1));
+    font-size: var(--fs-xl);
     font-weight: 600;
   }
   .mqa-close {
@@ -3503,7 +3550,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-input {
     width: 100%;
-    font-size: calc(16px * var(--fs, 1)); /* 16px未満だとiOSが入力時に画面を拡大する */
+    font-size: var(--fs-xl); /* 16px未満だとiOSが入力時に画面を拡大する */
     padding: 11px 12px;
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -3524,7 +3571,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     padding: 6px 10px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    font-size: calc(12.5px * var(--fs, 1));
+    font-size: var(--fs-sm);
     color: var(--text-2);
     background: var(--surface);
   }
@@ -3539,13 +3586,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-dest-label {
     flex-shrink: 0;
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
     color: var(--text-3);
     margin-right: 2px;
   }
   .mqa-dest-chip {
     flex-shrink: 0;
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
     padding: 6px 11px;
     border-radius: 999px;
     border: 1px solid var(--border);
@@ -3560,7 +3607,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-error {
     margin: 0;
-    font-size: calc(12.5px * var(--fs, 1));
+    font-size: var(--fs-sm);
     color: var(--danger);
   }
   .mqa-foot {
@@ -3570,7 +3617,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .mqa-help {
     flex: 1;
-    font-size: calc(11.5px * var(--fs, 1));
+    font-size: var(--fs-xs);
     color: var(--text-3);
   }
 }
@@ -3580,7 +3627,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .waiting-line {
   display: block;
   margin-top: 2px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3605,7 +3652,7 @@ button.waiting-line.question:hover {
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 /* ===== 共通トースト(完了の取り消し・送信失敗) ===== */
@@ -3634,7 +3681,7 @@ button.waiting-line.question:hover {
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-pop);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text);
 }
 
@@ -3664,7 +3711,7 @@ button.waiting-line.question:hover {
   border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -3683,7 +3730,7 @@ button.waiting-line.question:hover {
 
 .toast-close {
   color: var(--text-3);
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
   padding: 0 4px;
 }
 
@@ -3719,12 +3766,12 @@ button.waiting-line.question:hover {
   }
   .popover.status-sheet .status-grid-item {
     min-height: 60px;
-    font-size: calc(14px * var(--fs, 1));
+    font-size: var(--fs-lg);
     border-radius: 10px;
   }
   .popover.status-sheet .status-more-item {
     min-height: 44px;
-    font-size: calc(14px * var(--fs, 1));
+    font-size: var(--fs-lg);
   }
 }
 
@@ -3732,13 +3779,13 @@ button.waiting-line.question:hover {
 
 .process-start {
   text-decoration: none;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   padding: 4px 10px;
 }
 
 .process-hint {
   margin: 0 0 10px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -3754,7 +3801,7 @@ button.waiting-line.question:hover {
   min-width: 0;
   font-family: inherit;
   line-height: 1.4;
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
   font-weight: 600;
   padding: 6px 8px;
   border: 1px solid var(--border);
@@ -3772,13 +3819,13 @@ button.waiting-line.question:hover {
 .process-fields label {
   display: grid;
   gap: 4px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
 .process-fields input,
 .process-fields textarea {
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -3795,7 +3842,7 @@ button.waiting-line.question:hover {
   .process-title,
   .process-fields input,
   .process-fields textarea {
-    font-size: calc(16px * var(--fs, 1)); /* iOSの入力時拡大を避ける */
+    font-size: var(--fs-xl); /* iOSの入力時拡大を避ける */
   }
   .process-actions .btn {
     flex: 1 1 calc(50% - 8px);
@@ -3823,7 +3870,7 @@ button.waiting-line.question:hover {
 /* ===== 検収の待ち時間・AI発注のヒント ===== */
 
 .wait-badge {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   padding: 0 6px;
   border-radius: 999px;
   background: var(--surface-2);
@@ -3837,7 +3884,7 @@ button.waiting-line.question:hover {
 
 .qa-ac-hint {
   margin: 4px 2px 0;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -3861,7 +3908,7 @@ button.waiting-line.question:hover {
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -3883,7 +3930,7 @@ button.waiting-line.question:hover {
   height: 18px;
   border-radius: 50%;
   background: var(--surface-2);
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
 }
 
 .weekly-steps li.current .weekly-step-no {
@@ -3894,7 +3941,7 @@ button.waiting-line.question:hover {
 .weekly-step-desc {
   max-width: 560px;
   margin: 4px auto 0;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   text-align: center;
 }
@@ -3909,11 +3956,11 @@ button.waiting-line.question:hover {
   padding-left: 18px;
   display: grid;
   gap: 6px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 .weekly-summary {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -3951,7 +3998,7 @@ button.waiting-line.question:hover {
 
 .status-sheet-title {
   padding: 6px 12px 10px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   font-weight: 600;
   color: var(--text);
   border-bottom: 1px solid var(--border);
@@ -3968,7 +4015,7 @@ button.waiting-line.question:hover {
   padding: 10px 12px 4px;
   border-top: 1px solid var(--border);
   margin-top: 6px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text-2);
 }
 
@@ -3979,13 +4026,59 @@ button.waiting-line.question:hover {
   border-radius: 10px;
   background: var(--surface);
   color: var(--text);
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
 }
 
 /* ===== ホーム: 浮上待ち・停滞の印 ===== */
 
 .row.snoozed-row {
   opacity: 0.6;
+}
+
+/* ホームの時刻(時間枠のある行は予定日の代わりに出す) */
+.meta-date.meta-time {
+  color: var(--accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.horizon-head .day-badges {
+  margin-left: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.block-chip .block-day {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 日表示の今の時刻の線 */
+.now-line {
+  position: absolute;
+  left: 40px;
+  right: 0;
+  height: 2px;
+  background: var(--danger);
+  z-index: 3;
+  pointer-events: none;
+}
+.now-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+/* キーボードで止まった予定・候補を見せる */
+.time-block:focus-visible,
+.tray-card:focus-visible,
+.cal-block:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .chip.chip-snoozed {
@@ -4005,12 +4098,12 @@ button.waiting-line.question:hover {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text-2);
 }
 
 .weekly-date input {
-  font-size: calc(15px * var(--fs, 1));
+  font-size: var(--fs-xl);
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -4027,7 +4120,7 @@ button.waiting-line.question:hover {
 }
 
 .auto-approved-toggle {
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -4105,7 +4198,7 @@ button.waiting-line.question:hover {
   justify-content: center;
   gap: 4px;
   padding: 6px 4px 8px;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   border-bottom: 2px solid transparent;
 }
@@ -4167,7 +4260,7 @@ button.waiting-line.question:hover {
 
 /* タスク詳細ページの戻るボタン */
 .back-btn {
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   padding: 6px 8px;
 }
 
@@ -4177,7 +4270,7 @@ button.waiting-line.question:hover {
 }
 
 .sidebar-push .ghost-btn {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -4200,7 +4293,7 @@ button.horizon-head {
 .horizon-chevron {
   margin-left: auto;
   color: var(--text-3);
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
 }
 
 .horizon-group.collapsed {
@@ -4211,7 +4304,7 @@ button.horizon-head {
   display: block;
   width: 100%;
   padding: 8px 12px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--accent);
   text-align: left;
 }
@@ -4227,7 +4320,7 @@ button.horizon-head {
   border-left: 3px solid var(--warning);
   border-radius: 10px;
   background: var(--surface);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text);
 }
 
@@ -4235,7 +4328,7 @@ button.horizon-head {
   flex: 1;
   min-width: 0;
   color: var(--text-2);
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4244,7 +4337,7 @@ button.horizon-head {
 .radar-toggle {
   color: var(--accent);
   font-weight: 600;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   flex-shrink: 0;
 }
 
@@ -4256,7 +4349,7 @@ button.horizon-head {
 }
 
 .radar-bundle-head {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--warning);
   padding: 2px 4px;
@@ -4265,7 +4358,7 @@ button.horizon-head {
 .radar-kind {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -4345,7 +4438,7 @@ button.horizon-head {
   button.horizon-head {
     min-height: 40px;
     padding: 8px 4px;
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
   }
 }
 
@@ -4364,7 +4457,7 @@ button.horizon-head {
     flex: 1 1 0;
     min-height: 40px;
     padding: 6px 4px;
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
   }
 }
 
@@ -4387,7 +4480,7 @@ button.horizon-head {
   border-left: 3px solid var(--accent);
   border-radius: 10px;
   background: var(--surface);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 .attention-strip-label {
@@ -4405,7 +4498,7 @@ button.horizon-head {
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--accent);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   text-decoration: none;
   cursor: pointer;
 }
@@ -4438,13 +4531,13 @@ button.horizon-head {
 .sheet-grid .sheet-item {
   padding: 11px 10px;
   min-height: 44px;
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
   gap: 10px;
 }
 
 .sheet-heading {
   margin: 8px 12px 2px;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-3);
 }
@@ -4500,7 +4593,7 @@ button.horizon-head {
   border-left: 3px solid var(--danger);
   border-radius: 4px;
   background: color-mix(in srgb, var(--danger) 8%, transparent);
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -4594,7 +4687,7 @@ button.horizon-head {
   margin-top: 6px;
 }
 .status-sheet-who-label {
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text-2);
   text-align: left;
 }
@@ -4611,7 +4704,7 @@ button.horizon-head {
   border-radius: 10px;
   background: var(--surface);
   color: var(--text);
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
 }
 @media (max-width: 700px) {
   .popover.status-sheet {
@@ -4641,7 +4734,7 @@ button.horizon-head {
     display: none;
   }
   .question-free input {
-    font-size: calc(16px * var(--fs, 1));
+    font-size: var(--fs-xl);
   }
 }
 
@@ -4712,7 +4805,7 @@ button.horizon-head {
   background: var(--surface);
 }
 .detail-question-head {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
   margin-bottom: 4px;
 }
@@ -4769,7 +4862,7 @@ button.horizon-head {
 }
 .radar-act {
   flex: none;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   padding: 0 10px;
 }
 
@@ -4816,11 +4909,11 @@ button.horizon-head {
   padding: 6px 10px;
   border: 1px dashed var(--border);
   border-radius: 10px;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text-2);
 }
 .queued-adds-label {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-3);
 }
@@ -4839,7 +4932,7 @@ button.horizon-head {
   display: grid;
   gap: 4px;
   margin-top: 8px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .mqa-who input,
@@ -4850,12 +4943,12 @@ button.horizon-head {
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
 }
 .qa-who {
   width: 100%;
   margin-top: 6px;
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
 }
 
 /* 押せないボタンは見た目でも分かるように薄くする(質問の「送る」など) */
@@ -4870,7 +4963,7 @@ button.horizon-head {
   gap: 10px;
   justify-items: start;
   color: var(--text-2);
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
 }
 
 /* 質問の選択肢も、押せない間は薄くする(送信中に固まって見えないように) */
@@ -4886,7 +4979,7 @@ button.horizon-head {
   border-radius: 8px;
   border: 1px solid var(--warning);
   color: var(--warning-text);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 
 /* 詳細の待ち相手(他者待ちの間だけ出す) */
@@ -4901,7 +4994,7 @@ button.horizon-head {
   margin: -6px -6px -6px 2px;
   border-radius: 50%;
   color: var(--text-2);
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
 }
 .waiting-chip-x:hover {
   background: var(--surface-2);
@@ -4929,7 +5022,7 @@ button.horizon-head {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text-2);
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 .weekly-sending + .weekly-count {
   margin-left: 8px;
@@ -4939,7 +5032,7 @@ button.horizon-head {
 .weekly-hint {
   display: block;
   margin: 4px 0;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3);
 }
 
@@ -4948,7 +5041,7 @@ button.horizon-head {
 .row-digest {
   display: block;
   margin-top: 2px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4956,7 +5049,7 @@ button.horizon-head {
 }
 .row-digest::before {
   content: "AI要約 ";
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--ai-text);
 }
 /* 詳細: 題の下に全行を出す */
@@ -4968,10 +5061,10 @@ button.horizon-head {
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--ai-bg);
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
 }
 .ai-digest-label {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--ai-text);
 }
@@ -5021,10 +5114,10 @@ button.horizon-head {
   background: var(--selected);
 }
 .cal-dow {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
 }
 .cal-dom {
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
   font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -5045,7 +5138,7 @@ button.horizon-head {
   overflow-y: auto;
 }
 .cal-allday-label {
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   padding: 4px 2px;
   text-align: center;
@@ -5073,7 +5166,7 @@ button.horizon-head {
   position: absolute;
   right: 4px;
   transform: translateY(-50%);
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -5102,14 +5195,14 @@ button.horizon-head {
   padding: 1px 3px;
   border-left: 3px solid;
   border-radius: 4px;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   line-height: 1.25;
   overflow: hidden;
   cursor: pointer;
   color: var(--text);
 }
 .cal-block-time {
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -5128,7 +5221,7 @@ button.horizon-head {
   right: 2px;
   border: 2px dashed var(--accent);
   border-radius: 4px;
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--accent);
   pointer-events: none;
 }
@@ -5157,12 +5250,12 @@ button.horizon-head {
   border: none;
   outline: none;
   background: none;
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text);
   padding: 2px 0;
 }
 .cal-draft-error {
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--danger, #c0392b);
 }
 /* 予定日・締切・時刻の付いた予定の1行 */
@@ -5179,20 +5272,20 @@ button.horizon-head {
   background: var(--selected);
   color: var(--text);
   font: inherit;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   line-height: 1.3;
   text-align: left;
   cursor: pointer;
 }
 .cal-chip-time {
   flex: none;
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .cal-chip-due {
   flex: none;
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--danger);
 }
@@ -5219,7 +5312,7 @@ button.horizon-head {
 }
 .cal-month-dow {
   padding: 4px 0;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   text-align: center;
   color: var(--text-2);
   border-bottom: 1px solid var(--border);
@@ -5255,7 +5348,7 @@ button.horizon-head {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -5271,7 +5364,7 @@ button.horizon-head {
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 /* スマホ: 列が細いので、時刻を詰めて題を優先する */
@@ -5290,18 +5383,31 @@ button.horizon-head {
     display: block;
   }
   .cal-draft input {
-    font-size: calc(16px * var(--fs, 1));
+    font-size: var(--fs-xl);
   }
+  /* 月のマスは画面の残りの高さを6週で分ける(64px のままだと下に約 500px 空いていた)。
+     マスを押すとその日を開くので、札は読むための物として 11px・高さ 18px にする */
   .cal-month-cell {
-    min-height: 64px;
+    min-height: max(64px, calc((100dvh - 240px) / 6));
+    cursor: pointer;
   }
   /* 狭いマスでは「締切」の文字を出さず、赤い線で示して題を見せる */
   .cal-chip-due {
     display: none;
   }
   .cal-chip {
-    font-size: calc(10px * var(--fs, 1));
+    font-size: var(--fs-xs);
+    min-height: 18px;
     padding: 0 2px;
+  }
+  /* 週の終日の札は高さ 24px にする(13px で、指で掴めず題名も読めなかった) */
+  .cal-allday .cal-chip {
+    min-height: 24px;
+    align-items: center;
+  }
+  .cal-month-date {
+    min-width: 28px;
+    min-height: 24px;
   }
 }
 
@@ -5327,7 +5433,7 @@ button.horizon-head {
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  font-size: calc(13px * var(--fs, 1));
+  font-size: var(--fs-md);
   color: var(--text);
 }
 /* スマホでは下のメニューと追加ボタンの上に出す */
@@ -5399,8 +5505,26 @@ button.horizon-head {
   .time-block .drag-grip {
     padding: 1px 6px;
   }
+  /* つかみは見た目を変えずに当たりだけ 44px 四方に広げる(23x27px で掴み損ねた) */
+  .drag-grip {
+    position: relative;
+  }
+  .drag-grip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+  }
+  /* 予定の中では、下の題名を押した指を取らないよう高さを 28px にとどめる */
+  .time-block .drag-grip::after {
+    height: 28px;
+    margin-top: -14px;
+  }
   .time-block.compact .block-time {
-    font-size: calc(11.5px * var(--fs, 1));
+    font-size: var(--fs-xs);
   }
 }
 /* 指で運んでいる間、指の少し上に出す置き先(指の下は見えない) */
@@ -5422,12 +5546,12 @@ button.horizon-head {
   background: var(--text-2);
 }
 .drag-ghost-when {
-  font-size: calc(15px * var(--fs, 1));
+  font-size: var(--fs-xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .drag-ghost-title {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   opacity: 0.9;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5446,13 +5570,13 @@ button.horizon-head {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .deps-summary {
   display: inline-flex;
   gap: 10px;
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
 }
 .deps-key.blocked {
   color: var(--warning-text);
@@ -5538,16 +5662,24 @@ button.horizon-head {
   text-decoration: line-through;
   color: var(--text-3);
 }
+/* 広い画面のカード(260x96px)は、題名を3行まで・状態の札を 12px にする */
+.deps-canvas.wide .dep-node-title {
+  font-size: var(--fs-md);
+  -webkit-line-clamp: 3;
+}
+.deps-canvas.wide .dep-node-top {
+  font-size: var(--fs-sm);
+}
 .dep-node-top {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   min-width: 0;
 }
 .dep-state {
   margin-left: auto;
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .dep-state.blocked {
@@ -5561,7 +5693,7 @@ button.horizon-head {
   color: var(--text-3);
 }
 .dep-node-title {
-  font-size: calc(12.5px * var(--fs, 1));
+  font-size: var(--fs-sm);
   line-height: 1.3;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -5569,7 +5701,7 @@ button.horizon-head {
   overflow: hidden;
 }
 .dep-node-who {
-  font-size: calc(10.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -5581,7 +5713,7 @@ button.horizon-head {
     padding: 5px 7px;
   }
   .dep-node-title {
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
   }
 }
 /* タスク詳細の「前提」 */
@@ -5623,7 +5755,7 @@ button.horizon-head {
 .deps-open {
   margin-left: 8px;
   font-weight: normal;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--warning-text);
 }
 .deps-sub {
@@ -5632,13 +5764,13 @@ button.horizon-head {
 .dep-mark {
   width: 15px;
   text-align: center;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   flex-shrink: 0;
 }
 .dep-status {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: calc(11px * var(--fs, 1));
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 .dep-remove {
@@ -5646,7 +5778,7 @@ button.horizon-head {
   border: none;
   background: none;
   color: var(--text-3);
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
   padding: 0 4px;
   cursor: pointer;
 }
@@ -5659,7 +5791,7 @@ button.horizon-head {
   flex-shrink: 0;
   padding: 0 5px;
   border-radius: 8px;
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: #fff;
   background: var(--warning);
@@ -5700,13 +5832,13 @@ button.horizon-head {
   .mqa-label {
     flex-shrink: 0;
     width: 30px;
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
     color: var(--text-3);
   }
   .mqa-chip {
     position: relative;
     flex-shrink: 0;
-    font-size: calc(13px * var(--fs, 1));
+    font-size: var(--fs-md);
     padding: 6px 11px;
     border-radius: 999px;
     border: 1px solid var(--border);
@@ -5727,7 +5859,7 @@ button.horizon-head {
     opacity: 0;
     width: 100%;
     height: 100%;
-    font-size: calc(16px * var(--fs, 1));
+    font-size: var(--fs-xl);
   }
   .mqa-field {
     width: 100%;
@@ -5737,7 +5869,7 @@ button.horizon-head {
     border-radius: 8px;
     background: var(--bg);
     color: var(--text);
-    font-size: calc(16px * var(--fs, 1));
+    font-size: var(--fs-xl);
   }
   .mqa-field.small {
     width: auto;
@@ -5774,7 +5906,7 @@ button.horizon-head {
     gap: 4px 8px;
     padding: 7px 10px;
     border-bottom: 1px solid var(--border);
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
   }
   .mini-tl-date {
     font-weight: 600;
@@ -5814,7 +5946,7 @@ button.horizon-head {
     position: absolute;
     top: 1px;
     left: 4px;
-    font-size: calc(10px * var(--fs, 1));
+    font-size: var(--fs-xs);
     color: var(--text-3);
   }
   .mini-tl-now {
@@ -5831,7 +5963,7 @@ button.horizon-head {
     right: 8px;
     padding: 1px 6px;
     border-radius: 4px;
-    font-size: calc(11px * var(--fs, 1));
+    font-size: var(--fs-xs);
     line-height: 1.3;
     overflow: hidden;
     white-space: nowrap;
@@ -5888,7 +6020,7 @@ button.horizon-head {
     padding: 4px 8px;
     border-radius: 8px;
     font-weight: 600;
-    font-size: calc(14px * var(--fs, 1));
+    font-size: var(--fs-lg);
   }
   .mini-tl-date input {
     position: absolute;
@@ -5896,13 +6028,13 @@ button.horizon-head {
     opacity: 0;
     width: 100%;
     height: 100%;
-    font-size: calc(16px * var(--fs, 1));
+    font-size: var(--fs-xl);
   }
   .mini-tl-today {
     padding: 4px 9px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    font-size: calc(12px * var(--fs, 1));
+    font-size: var(--fs-sm);
     color: var(--text-2);
     background: var(--surface);
   }
@@ -5918,12 +6050,14 @@ button.horizon-head {
     user-select: none;
     -webkit-user-select: none;
   }
+  /* 長さのつまみは下端の中央 64px だけ(全幅だと 30分の枠の大半を占め、動かす・払うつもりの指が長さを変えた) */
   .mini-tl-grip {
     position: absolute;
-    left: 0;
-    right: 0;
+    left: 50%;
+    width: 64px;
+    margin-left: -32px;
     bottom: -2px;
-    height: 14px;
+    height: clamp(8px, 40%, 14px);
     touch-action: none;
     cursor: ns-resize;
   }
@@ -5941,13 +6075,13 @@ button.horizon-head {
   }
   .mini-tl-hint {
     color: var(--text-3);
-    font-size: calc(11px * var(--fs, 1));
+    font-size: var(--fs-xs);
   }
 }
 @media (max-width: 700px) {
   .mini-tl-draft-hint {
     display: block;
-    font-size: calc(10px * var(--fs, 1));
+    font-size: var(--fs-xs);
     font-weight: normal;
     opacity: 0.75;
   }
@@ -5967,7 +6101,7 @@ button.horizon-head {
   max-width: 100%;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: calc(11.5px * var(--fs, 1));
+  font-size: var(--fs-xs);
   line-height: 1.5;
   white-space: nowrap;
   overflow: hidden;
@@ -5987,7 +6121,7 @@ button.horizon-head {
   color: var(--text-3);
 }
 .day-badge-yearly {
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   opacity: 0.75;
 }
 .day-badge-x {
@@ -5999,7 +6133,7 @@ button.horizon-head {
   border: none;
   background: none;
   padding: 0;
-  font-size: calc(14px * var(--fs, 1));
+  font-size: var(--fs-lg);
   line-height: 1;
   color: inherit;
   opacity: 0.6;
@@ -6019,7 +6153,7 @@ button.horizon-head {
   border-radius: 999px;
   background: none;
   padding: 2px 10px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-3);
   cursor: pointer;
 }
@@ -6039,17 +6173,17 @@ button.horizon-head {
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
-  font-size: calc(16px * var(--fs, 1));
+  font-size: var(--fs-xl);
 }
 .day-notes-yearly {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .day-notes-error {
-  font-size: calc(12px * var(--fs, 1));
+  font-size: var(--fs-sm);
   color: var(--danger);
 }
 .date-label.holiday,
@@ -6067,7 +6201,7 @@ button.horizon-head {
 }
 .cal-day-head .day-badge,
 .cal-month-cell .day-badge {
-  font-size: calc(10px * var(--fs, 1));
+  font-size: var(--fs-xs);
   padding: 0 4px;
 }
 .cal-month-cell .day-badges {
