@@ -114,3 +114,30 @@ test("時間枠と予定日: 時間枠を置いて起票したら、予定日は
   );
   assert.equal(t.scheduledDate, "2026-10-21");
 });
+
+test("繰り返し(#153): 毎月の最終営業日は土日・祝日を除いた月の最後の日、毎月末日は月の末日", async () => {
+  const { nextRecurrence } = await import("../lib/tasks");
+  // 10/30(金)の次は 11/30(月)。「毎月」と違い、月によってずれない
+  assert.equal(nextRecurrence("2026-10-30", "lastbizday", "2026-10-30"), "2026-11-30");
+  // 2027/1/31 は日曜なので 1/29(金)。2/28 も日曜なので 2/26(金)
+  assert.equal(nextRecurrence("2026-12-31", "lastbizday", "2026-12-31"), "2027-01-29");
+  assert.equal(nextRecurrence("2027-01-29", "lastbizday", "2027-01-29"), "2027-02-26");
+  // その月の最終営業日がまだ先なら、その月の分
+  assert.equal(nextRecurrence("2026-10-05", "lastbizday", "2026-10-05"), "2026-10-30");
+  // 祝日も飛ばす: 2029/4/30(月)は振替休日なので、4/27(金)
+  assert.equal(nextRecurrence("2029-03-30", "lastbizday", "2029-03-30"), "2029-04-27");
+  assert.equal(nextRecurrence("2027-01-31", "monthend", "2027-01-31"), "2027-02-28");
+  assert.equal(nextRecurrence("2027-02-28", "monthend", "2027-02-28"), "2027-03-31");
+  assert.equal(nextRecurrence("2027-02-10", "monthend", "2027-02-10"), "2027-02-28");
+});
+
+test("繰り返し(#153): 最終営業日の繰り返しは、完了すると次の月の最終営業日を締切にして次回分を作る", () => {
+  const t = createTask({ title: "作業報告書のアップロード", status: "todo", recur: "lastbizday", dueDate: "2099-10-30" }, "human");
+  updateTask(t.id, { status: "done" }, "human");
+  const next = listTasks({ statuses: ["backlog", "todo"] }).find((x) => x.title === "作業報告書のアップロード" && x.id !== t.id);
+  assert.ok(next, "次回分ができる");
+  // 2099/11/30 は月曜
+  assert.equal(next!.dueDate, "2099-11-30");
+  assert.equal(next!.recur, "lastbizday");
+  throwsWith(() => createTask({ title: "x", recur: "lastday" }, "human"), /recur/);
+});

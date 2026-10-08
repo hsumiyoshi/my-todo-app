@@ -59,7 +59,14 @@ export function WaitingLine({ task }: { task: ApiTask }) {
   return null;
 }
 
-const RECUR_SHORT: Record<string, string> = { day: "毎日", weekday: "平日", week: "毎週", month: "毎月" };
+const RECUR_SHORT: Record<string, string> = {
+  day: "毎日",
+  weekday: "平日",
+  week: "毎週",
+  month: "毎月",
+  monthend: "毎月末日",
+  lastbizday: "毎月の最終営業日",
+};
 
 /** 繰り返しタスクの印(↻ 毎週 など) */
 export function RecurChip({ task }: { task: ApiTask }) {

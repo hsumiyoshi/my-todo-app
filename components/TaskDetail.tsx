@@ -98,6 +98,8 @@ export const RECUR_LABELS: Record<string, string> = {
   week: "毎週",
   "2w": "2週ごと",
   month: "毎月",
+  monthend: "毎月末日",
+  lastbizday: "毎月の最終営業日",
 };
 
 /** 担当の選択肢の「ほかのAIを入力…」 */
@@ -1215,6 +1217,8 @@ export default function TaskDetail({
             <option value="week">毎週</option>
             <option value="2w">2週ごと</option>
             <option value="month">毎月</option>
+            <option value="monthend">毎月末日</option>
+            <option value="lastbizday">毎月の最終営業日</option>
             {form.recur && !RECUR_LABELS[form.recur] && <option value={form.recur}>{form.recur}</option>}
           </select>
           {/* 判断待ちの「質問: …」は質問から決まるので編集させない(上の質問カードで答える) */}

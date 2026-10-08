@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { holidayName } from "./holidays";
 import { and, asc, desc, eq, gt, inArray, lt, lte, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
@@ -572,12 +573,13 @@ export interface TaskInput {
   recur?: string;
 }
 
-const RECUR_PATTERN = /^(day|weekday|week|month|[1-9]\d?[dwm])$/;
+// monthend = 毎月末日、lastbizday = 毎月の最終営業日(土日・祝日を除いた月の最後の日)
+const RECUR_PATTERN = /^(day|weekday|week|month|monthend|lastbizday|[1-9]\d?[dwm])$/;
 
 function assertRecur(recur: string | undefined) {
   if (recur && !RECUR_PATTERN.test(recur)) {
     throw new ValidationError(
-      `invalid recur: ${recur}(day / weekday / week / month / 3d / 2w / 1m の形式)`
+      `invalid recur: ${recur}(day / weekday / week / month / monthend / lastbizday / 3d / 2w / 1m の形式)`
     );
   }
 }
@@ -591,6 +593,7 @@ function shiftDate(date: string, recur: string): string {
     while (d.getDay() === 0 || d.getDay() === 6);
   } else if (recur === "week") d.setDate(d.getDate() + 7);
   else if (recur === "month") return addMonths(date, 1);
+  else if (recur === "monthend" || recur === "lastbizday") return nextMonthEnd(date, recur === "lastbizday");
   else if (step) {
     const n = Number(step[1]);
     if (step[2] === "d") d.setDate(d.getDate() + n);
@@ -598,6 +601,28 @@ function shiftDate(date: string, recur: string): string {
     else return addMonths(date, n);
   }
   return d.toLocaleDateString("sv-SE");
+}
+
+/**
+ * その日より後で最初の「月末日」か「最終営業日」。その月の分がまだ先ならその月、過ぎていれば翌月。
+ * 「毎月」は1か月後の同じ日なので、10/30(金)→11/30(月)と、最終営業日からずれた(#153)
+ */
+function nextMonthEnd(date: string, businessDay: boolean): string {
+  const [y, m] = date.split("-").map(Number);
+  const target = (yy: number, mm: number) => {
+    const d = new Date(yy, mm, 0); // mm は1始まり。その月の末日
+    if (businessDay) {
+      for (let i = 0; i < 31; i++) {
+        const iso = d.toLocaleDateString("sv-SE");
+        if (d.getDay() !== 0 && d.getDay() !== 6 && !holidayName(iso)) break;
+        d.setDate(d.getDate() - 1);
+      }
+    }
+    return d.toLocaleDateString("sv-SE");
+  };
+  const here = target(y, m);
+  if (here > date) return here;
+  return m === 12 ? target(y + 1, 1) : target(y, m + 1);
 }
 
 /**
