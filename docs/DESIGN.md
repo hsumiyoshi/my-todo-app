@@ -33,15 +33,23 @@
 |---|---|---|
 | 識別 | id / seq | uuid と、画面に出す連番(`#12`) |
 | 内容 | title / description / acceptance / links | title だけ必須。acceptance は受け入れ条件(任意) |
-| 置き場 | status | `inbox` / `backlog` / `todo` / `doing` / `waiting`(判断待ち) / `waiting_ext`(他者待ち) / `done` / `archived` |
+| 置き場 | status | `inbox` / `backlog` / `todo` / `doing` / `waiting`(判断待ち) / `done` / `archived`。他者待ちは status ではなく「`todo` + waiting_for」で持つ(下の注) |
 | 日付 | due_date / scheduled_date | 締切と、やる日(Backlog では浮上日) |
-| 時間 | time_block_start / time_block_end / estimate_min / actual_min | タイムライン配置と見積・実績(分) |
+| 時間 | time_block_start / time_block_end / estimate_min / actual_min | タイムライン配置と見積・実績(分)。時間枠の日付と scheduled_date は台帳がそろえる(下の注) |
 | 分類 | tags / priority / parent_id / project | project は UI から外した(列は互換のため残す) |
 | 担当 | assignee_type / assignee_id / waiting_for | `human` か `ai`。assignee_id が NULL なら共有プール |
 | AI作業 | claimed_by / claimed_at | 作業占有。24時間で自動失効する |
 | 完了・検収 | completed_at / completed_by / reviewed_at / reviewed_by | reviewed_by は `human` か `policy:auto` |
 | 繰り返し | recur / recur_from | 完了で次回分を作る。recur_from は二重生成の防止用 |
 | 監査 | created_by / updated_by / created_at / updated_at / sort_order | actor は `human` / `ai:<id>` / `system` |
+
+**他者待ちの持ち方(24回目)**: 人が選ぶステータスを減らすため、他者待ちは status をやめ「`todo` + waiting_for」で保存する。
+判定(AIが動かせない置き場・claim できない・質問後の戻り先・停滞)の中では、`lib/place.ts` の `placeOf` で今までの `waiting_ext` と同じ置き場として扱う。
+REST・MCP は `status=waiting_ext` も受け付け、保存の形に読み替える。待ち相手のある Todo に `status=todo` を送ると、待ちを解く。
+
+**時間枠と予定日(24回目)**: 予定日だけを動かすと、時間枠を同じ時刻のまま新しい日へ移す。
+時間枠だけを置く・動かすと、予定日をその日にする。両方を送った時は送ったとおりにする(`alignBlockWithSchedule`)。
+片方だけ動くと、移した先の日のタイムラインに出なかった。
 
 ### そのほかのテーブル
 

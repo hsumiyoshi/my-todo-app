@@ -3,6 +3,7 @@
  * 10回目の制限の「1段外側」(人間の置き場と担当の出し入れ・他のセッションの完了)と、
  * 届け先の誤り(人間担当の差し戻し・回答の受け取り)を固定する
  */
+import { placeOf } from "../lib/place";
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -71,7 +72,7 @@ test("担当: AIは人間が決めた担当・名指しを変えられない(AI�
 test("他者待ち: AIが置く時は待ち相手が要る", () => {
   const own = createTask({ title: "CI の結果待ち", status: "todo", assigneeType: "ai" }, AI1);
   throwsWith(() => updateTask(own.id, { status: "waiting_ext" }, AI1), /waitingFor/);
-  assert.equal(updateTask(own.id, { status: "waiting_ext", waitingFor: "CI の完了" }, AI1)?.status, "waiting_ext");
+  assert.equal(placeOf(updateTask(own.id, { status: "waiting_ext", waitingFor: "CI の完了" }, AI1)!), "waiting_ext");
 });
 
 test("完了: 他のセッションの未検収の完了は戻せない(本人は戻せる)", () => {

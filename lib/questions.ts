@@ -20,6 +20,7 @@ import { sendPushToAll } from "./push";
 import { pickAnswerTarget } from "./answerTarget";
 import { aiDisplayName, getAiAliases } from "./aliases";
 import type { Actor } from "./auth";
+import { placeOf } from "./place";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
 export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
@@ -115,12 +116,13 @@ export function askQuestion(
   // 先送り中の Backlog が回答で Todo に浮上しないように。Todo・作業中からの質問は Todo で再開する。
   // 既に判断待ちなら、最初の質問が覚えている置き場を引き継ぐ
   const prev =
-    ["waiting_ext", "backlog", "inbox"].includes(task.status) ||
+    ["waiting_ext", "backlog", "inbox"].includes(placeOf(task)) ||
     // 人間担当の作業中は、回答後も作業中へ戻す(人間の「作業中」を Todo へ落とさない)
     (task.status === "doing" && task.assigneeType !== "ai")
       ? {
-          prevStatus: task.status,
-          prevWaitingFor: task.status === "waiting_ext" ? task.waitingFor : null,
+          // 他者待ちは「Todo + 待ち相手」で持つが、戻り先は置き場(waiting_ext)として覚える(lib/place.ts)
+          prevStatus: placeOf(task),
+          prevWaitingFor: placeOf(task) === "waiting_ext" ? task.waitingFor : null,
           prevClaimedBy: task.claimedBy === actor ? actor : null,
         }
       : task.status === "waiting"

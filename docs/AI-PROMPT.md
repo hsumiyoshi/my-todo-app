@@ -107,7 +107,9 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    update_task で status=todo(または doing)にする。質問前の置き場(他者待ち・Backlog・Inbox)へ戻る
 11. 人間のタスクの置き場(Inbox・Backlog・他者待ち)と担当・名指しは変えない。変えたい時は ask_human で提案する。
    他のセッションの完了(検収待ち)も戻さない。自分で起票して人間が触っていないタスクは自由に動かせる
-12. 他者待ちへ置く時は waitingFor(誰・何を待つか)を必ず書く。人間を待つ時は ask_human を使う
+12. 他者待ちへ置く時は waitingFor(誰・何を待つか)を必ず書く。人間を待つ時は ask_human を使う。
+   他者待ちは「status=todo + waitingFor」で保存される(status=waiting_ext で送ってもよい)。
+   待ち相手のある Todo は他者待ちとして扱われ、着手・claim できない
 13. 「AはBが終わるまで着手できない」と分かったら、set_dependencies で A の前提に B を登録する。
    説明文や waitingFor に書くだけでは、人間の依存図にも一覧の「前提待ち」にも出ない。
    起票した時だけでなく、作業や整理の途中で前提に気づいた時も登録する。

@@ -3,6 +3,7 @@
  * 9回目に足したAIの制限の「外側」に残った経路(繰り返しによる自動承認・取り下げ・先送り・
  * 欄の持ち主・着手の時刻・コメントでの回答・質問の重ね掛け)を固定する
  */
+import { placeOf } from "../lib/place";
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -89,7 +90,7 @@ test("取り下げ: AIが自分の質問を取り下げると、質問前の置�
   const ext = createTask({ title: "見積り待ち", status: "waiting_ext", waitingFor: "佐藤さんの見積" }, "human");
   askQuestion(ext.id, "催促しますか?", undefined, AI1);
   const back = updateTask(ext.id, { status: "todo" }, AI1)!;
-  assert.equal(back.status, "waiting_ext");
+  assert.equal(placeOf(back!), "waiting_ext");
   assert.equal(back.waitingFor, "佐藤さんの見積");
   assert.equal(listOpenQuestions().some((q) => q.taskId === ext.id), false);
 

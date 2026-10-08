@@ -135,12 +135,12 @@ export default function TaskList({ status, query, tag }: Props) {
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
         // Archivedは巡回から除外(誤爆で即アーカイブしない。ピッカーからのみ)。Shift+Sで逆巡回
-        // 判断待ちは質問(ask_human)でしか入れないので巡回から外す(押しても台帳に拒否されて止まっていた)
-        const order = (STATUS_ORDER as readonly string[]).filter(
-          (st) => st !== "archived" && (st !== "waiting" || current.status === "waiting")
-        );
+        // 判断待ちは質問(ask_human)でしか入れないので巡回に無い。判断待ちの行では何もしない
+        const order = (STATUS_ORDER as readonly string[]).filter((st) => st !== "archived");
+        const at = order.indexOf(current.status);
+        if (at < 0) return;
         const delta = e.shiftKey ? -1 : 1;
-        const next = order[(order.indexOf(current.status) + delta + order.length) % order.length];
+        const next = order[(at + delta + order.length) % order.length];
         patchTask(current.id, { status: next }, { label: `#${current.seq} の移動` });
       } else if (e.key === "1") {
         e.preventDefault();

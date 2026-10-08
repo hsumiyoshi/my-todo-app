@@ -43,6 +43,7 @@ import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/question
 import { parseQuickInput } from "@/lib/quickparse";
 import { addDayNote, deleteDayNote, listDays } from "@/lib/days";
 import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, setPrerequisites, withBlockedBy } from "@/lib/deps";
+import { placeOf } from "@/lib/place";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -65,7 +66,8 @@ function writer(): Actor {
 function canResume(v: ViewItem, me: Actor): boolean {
   return (
     !v.detail?.archiveRequested &&
-    ["todo", "doing"].includes(v.task.status) &&
+    // 待ち相手のある Todo は他者待ち(lib/place.ts)。回答で他者待ちへ戻った物は再開させない
+    ["todo", "doing"].includes(placeOf(v.task)) &&
     (v.task.assigneeType === "ai" || v.task.claimedBy === me)
   );
 }
@@ -76,7 +78,7 @@ function canResume(v: ViewItem, me: Actor): boolean {
  */
 function helpStep(v: ViewItem, me: Actor): string | undefined {
   if (v.task.assigneeType === "ai" || v.detail?.archiveRequested) return undefined;
-  if (v.task.status === "todo" && !v.task.claimedBy) {
+  if (placeOf(v.task) === "todo" && !v.task.claimedBy) {
     return "人間の Todo です。手伝う時は claim_task で占有してから update_task で doing にしてください";
   }
   if (v.task.status === "doing" && !v.task.claimedBy) {
@@ -110,7 +112,8 @@ const taskFieldShapes = {
   description: z.string().optional().describe("説明(Markdown可)"),
   status: z
     .enum(["inbox", "backlog", "todo", "doing", "done", "waiting", "waiting_ext", "archived"])
-    .optional(),
+    .optional()
+    .describe("waiting_ext(他者待ち)は waitingFor と一緒に送る。台帳は「todo + waitingFor」として保存し、他者待ちとして扱う"),
   dueDate: z.string().optional().describe("締切 YYYY-MM-DD(空文字で解除)"),
   scheduledDate: z.string().optional().describe("実行予定日 YYYY-MM-DD(空文字で解除)"),
   timeBlockStart: z.string().optional().describe("タイムブロック開始 YYYY-MM-DDTHH:MM:00"),
@@ -129,7 +132,7 @@ const taskFieldShapes = {
     .describe(
       "担当AIの識別子(例 claude-code:haruki)。空文字で解除。未指定でAI起票なら起票者自身、人間起票ならNULL=どのAIでも拾える共有プール"
     ),
-  waitingFor: z.string().optional().describe("status=waiting/waiting_ext のとき何を待っているか"),
+  waitingFor: z.string().optional().describe("誰(何)を待っているか。todo に入れると他者待ちになる(空文字で解く)"),
   recur: z
     .string()
     .optional()

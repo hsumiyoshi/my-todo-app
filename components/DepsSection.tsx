@@ -78,17 +78,22 @@ export default function DepsSection({ taskId, deps, onChanged }: { taskId: strin
           </button>
         </DepRow>
       ))}
-      <div className="subtask-add">
+      {/* iPhone の数字キーボードには改行キーが無いので、追加のボタンを置く(Enter でしか追加できなかった) */}
+      <div className="subtask-add deps-add">
         <input
           value={ref}
           onChange={(e) => setRef(e.target.value)}
-          placeholder="+ 前提を番号で追加(例: 22・Enter)"
+          placeholder="+ 前提を番号で追加(例: 22)"
           inputMode="numeric"
+          enterKeyHint="done"
           disabled={saving}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) void add();
           }}
         />
+        <button type="button" className="btn small deps-add-btn" disabled={saving || !ref.trim()} onClick={() => void add()}>
+          追加
+        </button>
         {error && (
           <div className="question-notice" role="alert">
             {error}

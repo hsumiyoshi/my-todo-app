@@ -7,6 +7,7 @@ import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { STATUS_DOT, type ApiTask } from "./types";
 import { fmtLong } from "./dates";
+import { applyQueued, changeBlock, QUEUE_EVENT } from "./taskActions";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import {
   DragGhost,
@@ -200,11 +201,18 @@ export default function TimelinePane({
     setTasks(data.tasks);
   }, [date, router]);
 
+  // 送信待ちの更新が増減したら表示に重ね直す(動かした予定がその場で動いて見えるように)
+  const [, setQueueVersion] = useState(0);
   useEffect(() => {
     load();
     const onRefresh = () => load();
+    const onQueue = () => setQueueVersion((v) => v + 1);
     window.addEventListener(REFRESH_EVENT, onRefresh);
-    return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+    };
   }, [load]);
 
   usePolling(load);
@@ -219,33 +227,47 @@ export default function TimelinePane({
     }
   }, [date, loaded]);
 
-  const patchBlock = async (taskId: string, startMin: number | null, durationMin: number) => {
-    const body =
-      startMin === null
-        ? { timeBlockStart: "", timeBlockEnd: "" }
-        : {
-            timeBlockStart: toLocalDatetime(date, startMin),
-            timeBlockEnd: toLocalDatetime(
-              date,
-              Math.min(startMin + durationMin, DAY_END_HOUR * 60)
-            ),
-          };
-    await fetch(`/api/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  // 送信待ちの列に積み、「取り消す」付きのトーストを出す(taskActions.changeBlock)。
+  // 以前は直接送り、× の押し損ねで時刻が黙って消え、圏外では黙って元に戻った
+  const patchBlock = (taskId: string, startMin: number | null, durationMin: number) => {
+    const task = tasks?.find((t) => t.id === taskId);
+    if (!task) return;
+    if (startMin === null) {
+      void changeBlock(task, null, null);
+      return;
+    }
+    const start = toLocalDatetime(date, startMin);
+    const end = toLocalDatetime(date, Math.min(startMin + durationMin, DAY_END_HOUR * 60));
+    if (start === task.timeBlockStart && end === task.timeBlockEnd) return;
+    void changeBlock(task, start, end);
   };
 
   // 下端のつまみで長さを変える。マウスでも指でも動く(以前はマウスだけだった)
+  // 指では 200ms 止めてから伸縮を始める。その前に動いたら何もしない
+  // (スクロールのつもりで下端に触れた指で、長さと見積もりが書き換わっていた)
   const startResize = (e: React.PointerEvent, taskId: string, startMin: number, endMin: number) => {
     e.preventDefault();
     e.stopPropagation();
+    const touch = e.pointerType !== "mouse";
+    const x0 = e.clientX;
+    let armed = !touch;
     resizeRef.current = { id: taskId, startMin, origEnd: endMin, y0: e.clientY };
+    const holdTimer = touch
+      ? setTimeout(() => {
+          armed = true;
+          if (resizeRef.current) setPreview({ id: taskId, endMin });
+        }, 200)
+      : null;
     const onMove = (ev: PointerEvent) => {
       const r = resizeRef.current;
       if (!r) return;
+      if (!armed) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - r.y0) > 6) {
+          if (holdTimer) clearTimeout(holdTimer);
+          resizeRef.current = null;
+        }
+        return;
+      }
       const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
       const raw = r.origEnd + deltaMin;
       const snapped = Math.round(raw / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
@@ -256,10 +278,11 @@ export default function TimelinePane({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      if (holdTimer) clearTimeout(holdTimer);
       const r = resizeRef.current;
       resizeRef.current = null;
       armSuppressClick();
-      if (!r) return;
+      if (!r || !armed) return;
       const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
       const snapped = Math.round((r.origEnd + deltaMin) / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
       const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
@@ -275,19 +298,19 @@ export default function TimelinePane({
 
   // 置いてある予定を動かす時は、掴んだ所が上端から何分下か(offsetMin)を引く。
   // 引かないと上端が指の位置へ飛び、15分だけ動かしたつもりが45分動いた
-  const snapFromClientY = (clientY: number, offsetMin = 0): number | null => {
+  // 長さを保って丸める(日の終わりに置くと、開始が 23:45 で止まって長さが 15分に縮んでいた)
+  const snapFromClientY = (clientY: number, offsetMin: number, duration: number): number | null => {
     if (!bodyRef.current) return null;
     const rect = bodyRef.current.getBoundingClientRect();
     const rawMin = DAY_START_HOUR * 60 + (clientY - rect.top) / PX_PER_MIN - offsetMin;
-    const snapped = Math.round(rawMin / SNAP_MIN) * SNAP_MIN;
-    return Math.max(DAY_START_HOUR * 60, Math.min(snapped, DAY_END_HOUR * 60 - SNAP_MIN));
+    return Math.max(DAY_START_HOUR * 60, roundToSlot(rawMin, SNAP_MIN, duration));
   };
 
   const onDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current);
+    const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
+    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current, duration);
     if (startMin !== null) {
-      const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
       setDropPreview((prev) =>
         prev?.startMin === startMin && prev?.duration === duration
           ? prev
@@ -301,7 +324,7 @@ export default function TimelinePane({
     const taskId = e.dataTransfer.getData("taskId");
     const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
     dragDurationRef.current = null;
-    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current);
+    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current, duration);
     dragOffsetRef.current = 0;
     setDropPreview(null);
     if (!taskId || startMin === null) return;
@@ -325,7 +348,7 @@ export default function TimelinePane({
     const offsetMin = host ? (startY - host.getBoundingClientRect().top) / PX_PER_MIN : 0;
     touchDragRef.current = { taskId, duration };
     const showPreview = () => {
-      const startMin = snapFromClientY(lastY, offsetMin);
+      const startMin = snapFromClientY(lastY, offsetMin, duration);
       const d = touchDragRef.current;
       if (startMin !== null && d) {
         setDropPreview({ startMin, duration: d.duration });
@@ -361,7 +384,7 @@ export default function TimelinePane({
         return;
       }
       armSuppressClick();
-      const startMin = snapFromClientY(ev.clientY, offsetMin);
+      const startMin = snapFromClientY(ev.clientY, offsetMin, duration);
       if (d && startMin !== null) patchBlock(d.taskId, startMin, d.duration);
     };
     const onCancel = () => {
@@ -380,8 +403,11 @@ export default function TimelinePane({
 
   if (tasks === null) return <div className="empty">読み込み中…</div>;
 
-  const blocked = tasks.filter((t) => t.timeBlockStart?.startsWith(date));
-  const unscheduled = tasks.filter((t) => !t.timeBlockStart && t.status !== "archived");
+  // 送信待ちの更新も重ねて見せる(圏外で動かした予定が、送るまで元の位置に戻って見えていた)
+  const shown = applyQueued(tasks);
+  const blocked = shown.filter((t) => t.timeBlockStart?.startsWith(date));
+  // 別の日に時刻がある物も候補に出す(予定日だけ動いて時刻が元の日に残ると、どこにも出なかった)
+  const unscheduled = shown.filter((t) => !t.timeBlockStart?.startsWith(date) && t.status !== "archived");
   const blocks = layoutBlocks(blocked);
   const totalHeight = (DAY_END_HOUR - DAY_START_HOUR) * 60 * PX_PER_MIN;
   const hours = Array.from(
@@ -425,6 +451,9 @@ export default function TimelinePane({
             const raw = DAY_START_HOUR * 60 + (e.clientY - rect.top) / PX_PER_MIN;
             const p = placing;
             setPlacing(null);
+            // 置き先待ちの元の予定そのものを押したら、置かずにやめる(開くつもりのタップで予定が動いた)
+            const own = (e.target as HTMLElement).closest(".time-block.placing-src");
+            if (own) return;
             void patchBlock(p.taskId, floorToSlot(raw, SNAP_MIN, p.duration), p.duration);
           }}
           // スマホで空いた所を押したら、その時刻を入れた追加の画面を開く
@@ -469,7 +498,9 @@ export default function TimelinePane({
             const width = 100 / lanes;
             const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
             const struck = task.status === "done" || task.status === "archived";
-            const compact = effEnd - startMin < 45;
+            // 指の端末では時刻の行が高いので、75分未満(高さ 60px 未満)は時刻と題名を1行にする
+            // (45〜60分の予定の題名が枠の外へ切れて読めなかった)
+            const compact = effEnd - startMin < (finePointer ? 45 : 75);
             return (
               <div
                 key={task.id}
@@ -590,6 +621,12 @@ export default function TimelinePane({
                 {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               </div>
               <div className="tray-card-title">{task.title}</div>
+              {task.timeBlockStart && (
+                <div className="chip-meta tray-elsewhere" title="別の日に時刻があります">
+                  📅 {Number(task.timeBlockStart.slice(5, 7))}/{Number(task.timeBlockStart.slice(8, 10))}{" "}
+                  {task.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+                </div>
+              )}
               {task.estimateMin && <div className="chip-meta">{task.estimateMin}分</div>}
             </div>
           );

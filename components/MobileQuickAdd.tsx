@@ -101,7 +101,9 @@ export default function MobileQuickAdd() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const today = todayLocal();
-  const { sessions } = useAiSessions();
+  const { sessions, others: otherAi } = useAiSessions();
+  // 呼び名の無いAIは「ほかのAI」を押した時だけ並べる
+  const [showOtherAi, setShowOtherAi] = useState(false);
   const { blocks, allDay } = useDayBlocks(open ? picks.day : null);
 
   // 起動時に、落ちる前の下書きを戻す(描画後に読む。サーバーの描画と食い違わないように)
@@ -376,7 +378,35 @@ export default function MobileQuickAdd() {
                   {aiOptionLabel(id)}
                 </button>
               ))}
+              {otherAi.length > 0 && (
+                <button
+                  type="button"
+                  {...keep}
+                  className={chip(showOtherAi || otherAi.some((id) => picks.who === `ai:${id}`))}
+                  onClick={() => setShowOtherAi((v) => !v)}
+                >
+                  {otherAi.find((id) => picks.who === `ai:${id}`) ? aiOptionLabel(otherAi.find((id) => picks.who === `ai:${id}`)!) : "ほかのAI…"}
+                </button>
+              )}
             </div>
+            {showOtherAi && (
+              <div className="mqa-row mqa-subrow" role="group" aria-label="ほかのAI">
+                {otherAi.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    {...keep}
+                    className={chip(picks.who === `ai:${id}`)}
+                    onClick={() => {
+                      setPicks({ who: `ai:${id}` });
+                      setShowOtherAi(false);
+                    }}
+                  >
+                    {aiOptionLabel(id)}
+                  </button>
+                ))}
+              </div>
+            )}
             {picks.who !== "human" && (
               <input
                 className="mqa-field"

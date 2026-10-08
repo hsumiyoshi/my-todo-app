@@ -1,5 +1,6 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { pickAnswerTarget } from "@/lib/answerTarget";
@@ -272,7 +273,7 @@ export default function TaskDetail({
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
-  const { sessions: aiSessions, reload: reloadAiSessions } = useAiSessions();
+  const { sessions: aiSessions, others: otherAiSessions, reload: reloadAiSessions } = useAiSessions();
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
     !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
@@ -993,9 +994,18 @@ export default function TaskDetail({
       )}
       <div className="meta-row">
         {/* 他者待ちは誰(何)を待っているかを常に見せる(畳んだ欄の中だと催促したい時に分からない) */}
-        {task.status === "waiting_ext" && task.waitingFor && (
-          <span className="meta-chip waiting-chip" title="待ち相手">
-            待ち: {task.waitingFor}
+        {form.status === "todo" && isWaitingOn({ status: "todo", waitingFor: form.waitingFor }) && (
+          <span className="meta-chip waiting-chip" title="待ち相手(他者待ち)">
+            ⏳ 待ち: {form.waitingFor}
+            <button
+              type="button"
+              className="waiting-chip-x"
+              aria-label="待ちを解く"
+              title="待ちを解く(Todo のまま)"
+              onClick={() => setField("waitingFor", "")}
+            >
+              ×
+            </button>
           </span>
         )}
         <StatusPicker
@@ -1011,11 +1021,12 @@ export default function TaskDetail({
           }}
           onChange={(next) => setField("status", next)}
           // 他者待ちは、一覧・長押しシートと同じく誰(何)を待つかを聞く
+          // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
           onWaitFor={(who) => {
             setField("waitingFor", who);
-            setField("status", "waiting_ext");
-            setMoreOpen(true);
+            setField("status", "todo");
           }}
+          waitingFor={form.status === "todo" ? form.waitingFor : null}
         />
         {/* やる日(予定日)を先に置き、今日/明日/+1w もやる日を動かす。締切は外部との約束専用 */}
         <label className="meta-chip" title="予定日(やる日)">
@@ -1120,11 +1131,21 @@ export default function TaskDetail({
           >
             <option value="human">担当: 自分</option>
             <option value="ai:">担当: AI(どれでも)</option>
-            {aiChoices(aiSessions, form.assigneeId).map((id) => (
+            {aiChoices(aiSessions, otherAiSessions.includes(form.assigneeId) ? "" : form.assigneeId).map((id) => (
               <option key={id} value={`ai:${id}`}>
                 担当: {aiOptionLabel(id)}
               </option>
             ))}
+            {/* 呼び名の無いセッションは下にまとめる(頼む相手を探しやすくする) */}
+            {otherAiSessions.length > 0 && (
+              <optgroup label="ほかのAI(呼び名なし)">
+                {otherAiSessions.map((id) => (
+                  <option key={id} value={`ai:${id}`}>
+                    担当: {aiOptionLabel(id)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value={OTHER_AI}>ほかのAIを入力…</option>
             {form.assigneeType === "ai" && form.assigneeId && <option value={RENAME_AI}>このAIの呼び名を付ける…</option>}
           </select>
@@ -1160,7 +1181,7 @@ export default function TaskDetail({
             {form.recur && !RECUR_LABELS[form.recur] && <option value={form.recur}>{form.recur}</option>}
           </select>
           {/* 判断待ちの「質問: …」は質問から決まるので編集させない(上の質問カードで答える) */}
-          {form.status === "waiting_ext" && (
+          {task.status === "todo" && isWaitingOn(task) && (
             <>
               <label>何を待っているか</label>
               <input

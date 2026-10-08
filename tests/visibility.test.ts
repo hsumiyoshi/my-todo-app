@@ -4,6 +4,7 @@
  *   (6回目のテストは前者だけで、わざと壊しても12か所が素通りした)
  * - 一元化の外側(起票・自動の戻し)と、6回目に足した規則の例外
  */
+import { placeOf } from "../lib/place";
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -160,7 +161,7 @@ test("A4: 他者待ちに戻ったタスクへの回答も、質問したAIに�
   const t = createTask({ title: "A4 キー待ち", status: "waiting_ext", waitingFor: "APIキー", assigneeType: "ai", assigneeId: "claude-code:alpha" }, "human");
   const q = askQuestion(t.id, "催促しますか?", ["する", "しない"], AI1);
   answerQuestion(q.id, "する", "human");
-  assert.equal(getTask(t.id)!.status, "waiting_ext");
+  assert.equal(placeOf(getTask(t.id)!), "waiting_ext");
   assert.deepEqual(bucketsOf(t.id, AI1), ["answered"]);
 });
 
@@ -219,7 +220,7 @@ test("A7: 他者待ちを完了 → 取り消しで戻しても、待ち相手�
   const t = createTask({ title: "A7 取り消し", status: "waiting_ext", waitingFor: "田中さんの見積もり", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "done" }, "human");
   const r = revertStatus(t.id, "human")!;
-  assert.equal(r.status, "waiting_ext");
+  assert.equal(placeOf(r!), "waiting_ext");
   assert.equal(r.waitingFor, "田中さんの見積もり");
 });
 
@@ -237,7 +238,7 @@ test("A5(質問2件): 他者待ちから2件質問し、両方答えたら他者
   answerQuestion(q1.id, "a", "human");
   assert.equal(getTask(t.id)!.status, "waiting");
   answerQuestion(q2.id, "b", "human");
-  assert.equal(getTask(t.id)!.status, "waiting_ext");
+  assert.equal(placeOf(getTask(t.id)!), "waiting_ext");
   assert.equal(getTask(t.id)!.waitingFor, "相手X");
 });
 

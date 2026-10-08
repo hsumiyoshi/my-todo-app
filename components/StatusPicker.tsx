@@ -5,7 +5,7 @@ import StatusIcon from "./StatusIcon";
 import { addDays, todayLocal } from "./dates";
 import { quickDoneBlocked } from "./taskActions";
 import { KeyboardInset } from "./useKeyboardInset";
-import { STATUS_LABELS, STATUS_ORDER } from "./types";
+import { PICK_STATUSES, STATUS_LABELS } from "./types";
 import { useLayer } from "./useLayer";
 
 interface Props {
@@ -29,6 +29,8 @@ interface Props {
   onWaitFor?: (who: string) => void;
   /** 別の状態へ移す前の確認。false なら何もしない */
   confirmLeave?: () => boolean;
+  /** 今の待ち相手(他者待ちは「Todo + 待ち相手」で持つ)。あれば「待ち相手を変える」と出す */
+  waitingFor?: string | null;
 }
 
 const LONG_PRESS_MS = 450;
@@ -43,6 +45,7 @@ export default function StatusPicker({
   onReschedule,
   onWaitFor,
   confirmLeave,
+  waitingFor,
 }: Props) {
   const [open, setOpenRaw] = useState(false);
   // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
@@ -55,6 +58,12 @@ export default function StatusPicker({
     setWho("");
   };
   const ref = useRef<HTMLSpanElement>(null);
+  const pick = (s: string) => {
+    // 移す前の確認(判断待ちを抜けると質問を取り下げる等)
+    if (s !== status && confirmLeave && !confirmLeave()) return;
+    setOpen(false);
+    if (s !== status) onChange(s);
+  };
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
 
@@ -146,29 +155,48 @@ export default function StatusPicker({
       {open && (
         <div className={`popover ${sheet ? "status-sheet" : ""}`}>
           {sheet && sheetTitle && <div className="status-sheet-title">{sheetTitle}</div>}
-          {/* 判断待ちはAIの質問専用(ask_humanで入る)なので人間には出さない。Inboxは整理前の置き場なのでシートでは省く */}
-          {STATUS_ORDER.filter(
-            (s) => s === status || (s !== "waiting" && !(sheet && s === "inbox"))
-          ).map((s) => (
-            <button
-              key={s}
-              className={`popover-item ${s === status ? "current" : ""}`}
-              onClick={() => {
-                // 移す前の確認(判断待ちを抜けると質問を取り下げる等)。相手を書かせる前に聞く
-                if (s !== status && confirmLeave && !confirmLeave()) return;
-                if (s === "waiting_ext" && s !== status && onWaitFor) {
+          {/* 今の状態が大きなボタンに無い時(Inbox・判断待ち・Archive)は、今どこにあるかを1行で出す */}
+          {!(PICK_STATUSES as readonly string[]).includes(status) && (
+            <div className="status-now">
+              <StatusIcon status={status} size={13} />
+              今は {STATUS_LABELS[status] ?? status}
+            </div>
+          )}
+          {/* 選ぶ置き場は4つだけを横に並べる(24回目。縦7行は目で探しにくかった)。
+              判断待ちはAIの質問で自動で入る。他者待ちは「待ちにする」で待ち相手を入れる */}
+          <div className="status-grid" role="group" aria-label="ステータス">
+            {PICK_STATUSES.map((s) => (
+              <button
+                key={s}
+                className={`status-grid-item ${s === status ? "current" : ""}`}
+                aria-pressed={s === status}
+                onClick={() => pick(s)}
+              >
+                <StatusIcon status={s} size={16} />
+                <span>{STATUS_LABELS[s]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="status-more">
+            {onWaitFor && !["done", "archived"].includes(status) && (
+              <button
+                className="status-more-item"
+                onClick={() => {
+                  setWho(waitingFor ?? "");
                   setAskWho(true);
-                  return;
-                }
-                setOpen(false);
-                if (s !== status) onChange(s);
-              }}
-            >
-              <StatusIcon status={s} size={13} />
-              {STATUS_LABELS[s]}
-              {s === status && <span className="popover-check">✓</span>}
-            </button>
-          ))}
+                }}
+              >
+                ⏳ {waitingFor ? "待ち相手を変える" : "待ちにする…"}
+              </button>
+            )}
+            {status !== "archived" ? (
+              <button className="status-more-item" onClick={() => pick("archived")}>
+                片付ける(Archive)
+              </button>
+            ) : (
+              <span className="status-more-note">Archive 中。戻す時は上から選ぶ</span>
+            )}
+          </div>
           {askWho && (
             <form
               className="status-sheet-who"
@@ -176,6 +204,7 @@ export default function StatusPicker({
                 e.preventDefault();
                 // 空のままでは移さない(誰を待つか分からない他者待ちを作らない)
                 if (!who.trim()) return;
+                if (confirmLeave && status === "waiting" && !confirmLeave()) return;
                 const value = who.trim();
                 setOpen(false);
                 onWaitFor!(value);

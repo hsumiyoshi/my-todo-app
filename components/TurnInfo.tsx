@@ -1,5 +1,6 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import type { ApiTask } from "./types";
 
 /** 行の「判断待ち」表示から質問箱の該当質問を開くためのイベント(detail: { taskId }) */
@@ -51,7 +52,8 @@ export function WaitingLine({ task }: { task: ApiTask }) {
       </button>
     );
   }
-  if (task.status === "waiting_ext") {
+  // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
+  if (isWaitingOn(task)) {
     return <span className="waiting-line">⏳ {task.waitingFor}</span>;
   }
   return null;

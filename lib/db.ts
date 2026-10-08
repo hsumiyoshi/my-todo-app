@@ -156,6 +156,16 @@ function createDb(): DB {
     sqlite
       .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
       .run(key, new Date().toISOString());
+  // 移行(一度きり): 他者待ちはステータスをやめ「Todo + 待ち相手」で持つ(lib/place.ts)。
+  // 待ち相手の無い他者待ちは、相手が分からないことを書いて残す(消すと待ちだったことが分からない)
+  if (!done("fold_waiting_ext_v99")) {
+    sqlite.exec(`
+      UPDATE tasks SET status = 'todo',
+        waiting_for = CASE WHEN trim(coalesce(waiting_for, '')) = '' THEN '(相手の記入なし)' ELSE waiting_for END
+      WHERE status = 'waiting_ext'
+    `);
+    markDone("fold_waiting_ext_v99");
+  }
   if (!done("fix_migration_review_v39")) {
     sqlite.exec(
       "UPDATE tasks SET reviewed_at = NULL, reviewed_by = NULL WHERE reviewed_by = 'migration'"

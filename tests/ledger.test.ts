@@ -3,6 +3,7 @@
  * 守り続けたい取り決め(DESIGN.md §6)を固定する。
  * 実行: npm test
  */
+import { placeOf } from "../lib/place";
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -76,7 +77,7 @@ test("A5: 他者待ちに質問しても、回答後は他者待ちと待ち相�
   assert.equal(getTask(t.id)!.status, "waiting");
   answerQuestion(q.id, "しない", "human");
   const after = getTask(t.id)!;
-  assert.equal(after.status, "waiting_ext");
+  assert.equal(placeOf(after!), "waiting_ext");
   assert.equal(after.waitingFor, "田中さんの見積もり");
 });
 

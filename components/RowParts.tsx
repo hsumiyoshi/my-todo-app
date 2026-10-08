@@ -1,5 +1,6 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import { useEffect, useState } from "react";
 import CopyButton from "./CopyButton";
 import PriorityChip from "./PriorityChip";
@@ -40,6 +41,7 @@ export function RowLead({
         status={task.status}
         onChange={(next) => (next === "done" ? completeWithUndo(task) : moveStatus(task, next))}
         onWaitFor={(who) => moveStatus(task, "waiting_ext", who)}
+        waitingFor={isWaitingOn(task) ? task.waitingFor : null}
         onQuickDone={() => completeWithUndo(task)}
         sheetTitle={`#${task.seq} ${task.title}`}
         onReschedule={onReschedule}

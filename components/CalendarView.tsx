@@ -16,6 +16,7 @@ import {
 } from "./placeMode";
 import { usePolling } from "./usePolling";
 import { STATUS_DOT, type ApiTask } from "./types";
+import { applyQueued, changeBlock, QUEUE_EVENT } from "./taskActions";
 import { DayBadges, isHoliday, useDayLabels, type DayLabel } from "./DayLabels";
 import {
   DEFAULT_DURATION_MIN,
@@ -124,11 +125,18 @@ export default function CalendarView({
     }
   }, [from, to, router]);
 
+  // 送信待ちの更新が増減したら表示に重ね直す
+  const [, setQueueVersion] = useState(0);
   useEffect(() => {
     void load();
     const onRefresh = () => void load();
+    const onQueue = () => setQueueVersion((v) => v + 1);
     window.addEventListener(REFRESH_EVENT, onRefresh);
-    return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+    };
   }, [load]);
   usePolling(load);
 
@@ -159,7 +167,7 @@ export default function CalendarView({
       ) : tasks === null ? (
         <div className="empty">読み込み中…</div>
       ) : mode === "week" ? (
-        <WeekGrid days={days} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+        <WeekGrid days={days} today={today} tasks={applyQueued(tasks)} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
       ) : (
         <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
       )}
@@ -295,16 +303,14 @@ function WeekGrid({
     return roundToSlot((e.clientY - rect.top) / PX_PER_MIN - offsetMin, SNAP_MIN, duration);
   };
 
+  // 送信待ちの列に積み、「取り消す」付きのトーストを出す。予定日は台帳が時間枠の日にそろえる
   const move = async (taskId: string, day: string, startMin: number, duration: number) => {
-    await fetch(`/api/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        timeBlockStart: toLocalDatetime(day, startMin),
-        timeBlockEnd: toLocalDatetime(day, Math.min(startMin + duration, 24 * 60)),
-      }),
-    });
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const start = toLocalDatetime(day, startMin);
+    const end = toLocalDatetime(day, Math.min(startMin + duration, 24 * 60));
+    if (start === task.timeBlockStart && end === task.timeBlockEnd) return;
+    await changeBlock(task, start, end);
   };
 
   // 空いた時間を押すと、その時刻から1時間の枠で新しいタスクを書ける(Googleカレンダーと同じ)
@@ -574,21 +580,40 @@ function MonthGrid({
             <div
               key={day}
               className={`cal-month-cell ${day.slice(0, 7) !== month ? "other-month" : ""} ${day === today ? "today" : ""}`}
+              // スマホではマスのどこを押してもその日を開く(13px の予定や 22px の日付を狙わせない)
+              onClick={() => {
+                if (isPhoneWidth()) onOpenDay(day);
+              }}
             >
               <button
                 type="button"
                 className={`cal-month-date ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
-                onClick={() => onOpenDay(day)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDay(day);
+                }}
                 title="この日のタイムラインを開く"
               >
                 {Number(day.slice(8, 10))}
               </button>
               <DayBadges labels={labels.get(day)} max={1} />
               {shown.map((it) => (
-                <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} />
+                <ItemChip
+                  key={`${it.task.id}-${it.kind}`}
+                  item={it}
+                  // スマホの月表示では、予定を押してもその日を開く(PC は今どおりタスクを開く)
+                  onEdit={(t) => (isPhoneWidth() ? onOpenDay(day) : onEdit(t))}
+                />
               ))}
               {rest > 0 && (
-                <button type="button" className="cal-more" onClick={() => onOpenDay(day)}>
+                <button
+                  type="button"
+                  className="cal-more"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDay(day);
+                  }}
+                >
                   +{rest}件
                 </button>
               )}

@@ -9,6 +9,7 @@
  * 不変条件(tests/ledger.test.ts): 着手できる未完了のAI担当は、どこかの欄に必ず出る
  */
 import type { Actor } from "./auth";
+import { isWaitingOn, placeOf } from "./place";
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
@@ -69,12 +70,14 @@ export function isQueued(task: {
   status: string;
   scheduledDate: string | null;
   dueDate?: string | null;
+  waitingFor?: string | null;
   claimedBy: string | null;
   claimedAt: string | null;
 }): boolean {
   return (
     task.assigneeType === "ai" &&
     task.status === "todo" &&
+    !isWaitingOn(task) &&
     !task.assigneeId &&
     notDeferred(task) &&
     !claimActive(task)
@@ -258,7 +261,7 @@ export function sessionView(me: Actor): SessionView {
         commentAt: n.commentAt,
         ...(n.comments ? { comments: n.comments } : {}),
         ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
-        canStart: ["todo", "doing"].includes(n.task.status),
+        canStart: ["todo", "doing"].includes(placeOf(n.task)),
         ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
       })
     );
@@ -266,7 +269,8 @@ export function sessionView(me: Actor): SessionView {
   // 着手できる委任: Todo と、占有の無い作業中(人間が作業中にした・占有が外れた)。
   // 優先度 → 古い順に並べ、上から取れば古い委任が後回しにならない
   const candidates = listTasks({ assigneeType: "ai", statuses: ["todo", "doing"] }).filter(
-    (t) => (t.status === "todo" || !claimActive(t)) && actionable(t)
+    // 待ち相手のある Todo は他者待ち(lib/place.ts)。着手できる委任に数えない
+    (t) => (t.status === "todo" || !claimActive(t)) && !isWaitingOn(t) && actionable(t)
   );
   // 締切超過・3日以内の物を先頭に置く(優先度と起票順だけだと、締切の迫った委任が下に沈む)
   const soon = addDaysStr(todayStr(), AI_UNSTARTED_DUE_WINDOW_DAYS);

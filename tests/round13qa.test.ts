@@ -102,9 +102,12 @@ test("Q7 他者待ちの相手: 空白だけの相手は起票でも更新でも
   throwsWith(() => updateTask(t.id, { status: "waiting_ext", waitingFor: " \n " }, AI1), /waitingFor/);
 });
 
-test("Q8 他者待ちの相手: 相手の無い人間の他者待ちに、同じ状態を送り直しても断らない", () => {
-  const t = createTask({ title: "人間の他者待ち", status: "waiting_ext", assigneeType: "ai" }, "human");
+test("Q8 他者待ちの相手: 人間の他者待ちに、同じ状態を送り直しても断らない。相手の無い他者待ちは作れない", () => {
+  // 24回目: 他者待ちは「Todo + 待ち相手」で持つので、相手の無い他者待ちは起票でも断る
+  assert.throws(() => createTask({ title: "相手なし", status: "waiting_ext", assigneeType: "ai" }, "human"), /waitingFor/);
+  const t = createTask({ title: "人間の他者待ち", status: "waiting_ext", waitingFor: "A社", assigneeType: "ai" }, "human");
   assert.equal(updateTask(t.id, { status: "waiting_ext", description: "memo" }, AI1)?.description, "memo");
+  assert.equal(getTask(t.id)!.waitingFor, "A社");
 });
 
 test("Q9 削除: 回答済みの質問の回答は、削除で上書きしない", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import TextSizeToggle from "./TextSize";
 import PushToggle from "./PushToggle";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -178,6 +179,7 @@ export default function Sidebar() {
       </nav>
       <div className="sidebar-push">
         <PushToggle />
+        <TextSizeToggle />
       </div>
       <div className="assignee-filter">
         <span className="assignee-label">担当</span>

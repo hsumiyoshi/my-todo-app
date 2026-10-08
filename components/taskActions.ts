@@ -1,6 +1,7 @@
 "use client";
 
 import { parseQuickInput } from "@/lib/quickparse";
+import { isWaitingOn } from "@/lib/place";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { STATUS_LABELS, type ApiTask } from "./types";
 
@@ -1095,6 +1096,44 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
 }
 
 /**
+ * タイムラインの予定の時刻を置く・動かす・長さを変える・外す(24回目)。
+ * 以前は列を通さず直接送り、トーストも取り消しも無かった(× の押し損ねで時刻が黙って消え、圏外では黙って戻った)。
+ * 一覧の移動と同じく列に積み、「取り消す」付きのトーストを出す。
+ * 予定日は台帳が時間枠の日にそろえるので、戻す時は予定日と見積もりも元の値で送る
+ */
+export async function changeBlock(task: ApiTask, start: string | null, end: string | null) {
+  const hm = (iso: string) => iso.slice(11, 16).replace(/^0/, "");
+  const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+  const span = (s: string, e: string | null) => `${hm(s)}–${e ? hm(e) : ""}`;
+  const patch: Record<string, unknown> = start
+    ? { timeBlockStart: start, timeBlockEnd: end ?? "" }
+    : { timeBlockStart: "", timeBlockEnd: "" };
+  const back: Record<string, unknown> = {
+    timeBlockStart: task.timeBlockStart ?? "",
+    timeBlockEnd: task.timeBlockEnd ?? "",
+    scheduledDate: task.scheduledDate ?? "",
+    ...(task.estimateMin !== null && task.estimateMin !== undefined ? { estimateMin: task.estimateMin } : {}),
+  };
+  const before = task.timeBlockStart;
+  const pending = patchTask(task.id, patch, {
+    quiet: true,
+    undoPatch: back,
+    undoView: { ...task } as unknown as Record<string, unknown>,
+    label: `#${task.seq} の時刻`,
+  });
+  const name = task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title;
+  const otherDay = !!(start && before && start.slice(0, 10) !== before.slice(0, 10));
+  const text = !start
+    ? `「${name}」の時刻${before ? `(${span(before, task.timeBlockEnd)})` : ""}を外しました`
+    : !before
+      ? `「${name}」を ${otherDay ? `${md(start)} ` : ""}${span(start, end)} に置きました`
+      : `「${name}」を ${otherDay ? `${md(start)} ` : ""}${span(start, end)} にしました(元は ${otherDay ? `${md(before)} ` : ""}${span(before, task.timeBlockEnd)})`;
+  await toastUntilSettled("block", text, pending, () => {
+    void undoChange(task, patch, back, "block", name);
+  });
+}
+
+/**
  * 移動・予定変更の取り消し。列に残っていれば外し、送り終えていれば戻す更新を送る。
  * 送る間は「取り消しています…」を出し、結果を知らせる(押すとトーストが消え、何秒も何も出なかった)
  */
@@ -1154,11 +1193,16 @@ async function toastUntilSettled(id: string, text: string, pending: Promise<Patc
  * 行き先と「取り消す」をトーストで出す。他者待ちは待ち相手も一緒に入れる
  */
 export async function moveStatus(task: ApiTask, status: string, waitingFor?: string) {
-  const patch: Record<string, unknown> = { status, ...(waitingFor !== undefined ? { waitingFor } : {}) };
+  // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)。待ちにする時は Todo と相手を送る
+  const toWaiting = status === "waiting_ext";
+  const patch: Record<string, unknown> = {
+    status: toWaiting ? "todo" : status,
+    ...(waitingFor !== undefined ? { waitingFor } : {}),
+  };
   // 他者待ちから動かすと待ち相手は消える(台帳の規則)。戻す時は相手ごと戻す
   const back: Record<string, unknown> = {
     status: task.status,
-    ...(waitingFor !== undefined || task.status === "waiting_ext" ? { waitingFor: task.waitingFor ?? "" } : {}),
+    ...(waitingFor !== undefined || isWaitingOn(task) ? { waitingFor: task.waitingFor ?? "" } : {}),
   };
   const pending = patchTask(task.id, patch, {
     quiet: true,
@@ -1167,7 +1211,7 @@ export async function moveStatus(task: ApiTask, status: string, waitingFor?: str
     label: `#${task.seq} の移動`,
   });
   const name = task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title;
-  const where = `${STATUS_LABELS[status] ?? status}${waitingFor ? `(${waitingFor})` : ""}`;
+  const where = toWaiting ? `待ち(${waitingFor})` : `${STATUS_LABELS[status] ?? status}${waitingFor ? `(${waitingFor})` : ""}`;
   // 判断待ちから動かすと、未回答の質問は取り下げられて戻らない(判断待ちには質問からしか入れない)。
   // 押しても失敗する「取り消す」は出さず、戻せないことを伝える
   if (task.status === "waiting") {

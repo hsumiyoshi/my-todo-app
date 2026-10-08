@@ -55,7 +55,7 @@ check("B2: long press opens status sheet", !!sheet);
 check("B2: sheet inside viewport", sheet && sheet.y >= 0 && sheet.y + sheet.height <= 844, JSON.stringify(sheet));
 check("B2: long press did not complete", (await statusOf(t.id)) === "todo");
 await m.screenshot({ path: `${SP}/b2-sheet.png` });
-await m.locator(".popover.status-sheet .popover-item", { hasText: "Doing" }).tap();
+await m.locator(".popover.status-sheet .status-grid-item", { hasText: "Doing" }).tap();
 await m.waitForTimeout(800);
 check("B2: sheet choice applied", (await statusOf(t.id)) === "doing");
 

@@ -38,7 +38,7 @@ await slowFirst(detail, a.id);
 await detail.goto(`${B}/tasks/${a.id}`);
 await detail.waitForTimeout(1200);
 await detail.locator(".detail-panel .meta-chip, .status-picker .meta-chip").first().click();
-await detail.locator(".popover-item", { hasText: "Doing" }).first().click();
+await detail.locator(".status-grid-item", { hasText: "Doing" }).first().click();
 await detail.waitForTimeout(1500);
 const list = await ctx.newPage();
 // 詳細で作業中にした物は、台帳には届いている(応答だけ返らない)ので作業中の一覧に出る
@@ -63,7 +63,7 @@ await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{
 await list.waitForTimeout(700);
 await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 await list.waitForTimeout(300);
-await list.locator(".popover.status-sheet .popover-item", { hasText: "Doing" }).tap();
+await list.locator(".popover.status-sheet .status-grid-item", { hasText: "Doing" }).tap();
 await list.waitForTimeout(1500);
 const toast = (await list.locator(".app-toast").first().textContent().catch(() => "")) ?? "";
 check("move: 応答を待たずにトーストが出る", toast.includes("移しました"), toast);

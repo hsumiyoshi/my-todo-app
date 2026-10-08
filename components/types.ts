@@ -54,17 +54,15 @@ export interface ApiActivity {
   createdAt: string;
 }
 
-/** サイドバー・一覧の表示順 */
-export const STATUS_ORDER = [
-  "inbox",
-  "backlog",
-  "todo",
-  "doing",
-  "waiting",
-  "waiting_ext",
-  "done",
-  "archived",
-] as const;
+/**
+ * サイドバー・一覧の表示順。人が選ぶ置き場だけを並べる(24回目)。
+ * 判断待ちはAIの質問で自動で入る状態なので並べない(🔔とホームから行ける)。
+ * 他者待ちはステータスをやめ「Todo + 待ち相手」で持つ(lib/place.ts)
+ */
+export const STATUS_ORDER = ["inbox", "backlog", "todo", "doing", "done", "archived"] as const;
+
+/** ステータスの選択で大きく並べる4つ。Inbox は今の状態の時だけ、Archive は「片付ける」として下に置く */
+export const PICK_STATUSES = ["backlog", "todo", "doing", "done"] as const;
 
 export const STATUS_LABELS: Record<string, string> = {
   inbox: "Inbox",
@@ -73,7 +71,8 @@ export const STATUS_LABELS: Record<string, string> = {
   doing: "Doing",
   done: "Done",
   waiting: "判断待ち",
-  waiting_ext: "他者待ち",
+  // 他者待ちはステータスでなく「Todo + 待ち相手」(lib/place.ts)。追加の置き場の選択と履歴でだけ使う
+  waiting_ext: "待ち",
   archived: "Archived",
   // 旧体系(履歴表示用)
   next: "Todo",

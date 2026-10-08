@@ -1,5 +1,6 @@
 "use client";
 
+import TextSizeToggle from "./TextSize";
 import PushToggle from "./PushToggle";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -284,6 +285,7 @@ export default function MobileNav() {
             </div>
             <div className="sheet-push">
               <PushToggle className="sheet-item" />
+              <TextSizeToggle className="sheet-item" />
             </div>
           </div>
         </div>

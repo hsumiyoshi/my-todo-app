@@ -1,5 +1,6 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -197,7 +198,7 @@ export default function HorizonView() {
     // 締切を過ぎた物は、待ちでも締切超過に出す(約束の破れを催促より先に見せる)
     if (t.dueDate && t.dueDate < today) return "overdue";
     // それ以外の人を待っている物は、日付に関係なく「待ち」に集める(催促を1か所で済ませる)
-    if (t.status === "waiting" || t.status === "waiting_ext") return "waiting";
+    if (t.status === "waiting" || isWaitingOn(t)) return "waiting";
     if (!d) return "anytime";
     if (d <= today) return "today"; // 予定日を過ぎた物も今日に持ち越す
     if (d === tomorrow) return "tomorrow";

@@ -26,7 +26,7 @@ for (const path of ["/", "/todo"]) {
   await d.locator(".row .status-btn").first().click();
   await d.waitForTimeout(200);
   check(`desktop ${path}: no backdrop`, (await d.locator(".status-sheet-backdrop").count()) === 0);
-  await d.locator(".popover .popover-item", { hasText: "Doing" }).click();
+  await d.locator(".popover .status-grid-item", { hasText: "Doing" }).click();
   await d.waitForTimeout(800);
   const t = (await api("/api/tasks?view=all")).tasks.find((x) => x.seq === seq);
   check(`desktop ${path}: popover changes status`, t.status === "doing", t.status);
