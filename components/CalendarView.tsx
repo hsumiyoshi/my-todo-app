@@ -153,13 +153,16 @@ export default function CalendarView({
     <div className="calendar-pane" ref={swipe.ref}>
       <div className="timeline-pane-head">
         <div className="date-nav">
-          <button className="btn small" onClick={() => step(-1)} aria-label={mode === "week" ? "前の週" : "前の月"}>
+          <button className="btn small date-step" onClick={() => step(-1)} aria-label={mode === "week" ? "前の週" : "前の月"}>
             ‹
           </button>
-          <button className="btn small" onClick={() => onDateChange(today)}>
-            今日
-          </button>
-          <button className="btn small" onClick={() => step(1)} aria-label={mode === "week" ? "次の週" : "次の月"}>
+          {/* 今日を含む週・月を見ている時は出さない(押しても変わらない) */}
+          {!(mode === "week" ? days.includes(today) : date.slice(0, 7) === today.slice(0, 7)) && (
+            <button className="btn small date-today" onClick={() => onDateChange(today)}>
+              今日
+            </button>
+          )}
+          <button className="btn small date-step" onClick={() => step(1)} aria-label={mode === "week" ? "次の週" : "次の月"}>
             ›
           </button>
           <span className="date-label">{label}</span>

@@ -6522,3 +6522,154 @@ button.horizon-head {
 .cal-month-cell .day-badge.span-cont {
   color: transparent;
 }
+
+/* ===== スマホの候補のリスト(日表示の「置く物を選ぶ」) =====
+   横に流れる帯は1枚ずつしか見えず選びにくかったので、スマホでは帯をやめ、下から開く縦のリストにする */
+.tray-open {
+  display: none;
+}
+@media (max-width: 700px) {
+  .timeline-pane > .unscheduled-tray {
+    display: none;
+  }
+  .tray-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: inherit;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+}
+.tray-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 114;
+  background: rgba(10, 10, 14, 0.35);
+}
+.tray-sheet {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: 115;
+  display: flex;
+  flex-direction: column;
+  max-height: 75dvh;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.tray-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.tray-sheet-x {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 20px;
+}
+.tray-sheet-search {
+  margin: 0 4px 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-xl);
+}
+.tray-sheet-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tray-sheet-group {
+  padding: 8px 6px 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.tray-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+}
+.tray-sheet-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.tray-sheet-title {
+  font-size: var(--fs-lg);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tray-sheet-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.tray-sheet-open {
+  flex-shrink: 0;
+  min-height: 40px;
+}
+.tray-sheet-hint {
+  margin: 6px 6px 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+/* スマホの日・週・月の見出し: 前後へは横スワイプでめくれるので ◀ ▶ を出さず、日付・今日・置く物を1行にまとめる */
+@media (max-width: 700px) {
+  .date-nav .date-step {
+    display: none;
+  }
+  .timeline-pane-head {
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .date-nav {
+    min-height: 40px;
+  }
+  .date-nav .date-label {
+    order: -1;
+    font-size: var(--fs-lg);
+    font-weight: 600;
+  }
+  .date-nav .date-today {
+    min-height: 32px;
+    padding: 0 12px;
+  }
+  .calendar-pane .timeline-pane-head {
+    justify-content: flex-start;
+  }
+}

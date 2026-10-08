@@ -27,6 +27,85 @@ function NowLine() {
   return <div className="now-line" style={{ top: (min - DAY_START_HOUR * 60) * PX_PER_MIN }} aria-hidden />;
 }
 
+/**
+ * スマホの候補のリスト。下から開き、区切りごとに縦に並べる。
+ * 行を押すと、その予定を置く時刻を選ぶ状態になる(次にタイムラインを押した所に置く)。「開く」で詳細
+ */
+function TraySheet({
+  tasks,
+  group,
+  onClose,
+  onPick,
+  onOpen,
+}: {
+  tasks: ApiTask[];
+  group: (t: ApiTask) => string;
+  onClose: () => void;
+  onPick: (t: ApiTask) => void;
+  onOpen: (t: ApiTask) => void;
+}) {
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? tasks.filter((t) => t.title.toLowerCase().includes(needle)) : tasks;
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  return (
+    <>
+      <div className="tray-sheet-backdrop" onClick={onClose} />
+      <div className="tray-sheet" role="dialog" aria-label="置く物を選ぶ">
+        <div className="tray-sheet-head">
+          <span>置く物を選ぶ({tasks.length})</span>
+          <button type="button" className="tray-sheet-x" aria-label="閉じる" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {tasks.length > 8 && (
+          <input className="tray-sheet-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="題名で絞る" />
+        )}
+        <div className="tray-sheet-list">
+          {shown.length === 0 && <div className="hint">この日の候補はありません</div>}
+          {shown.map((t, i) => {
+            const g = group(t);
+            const head = i === 0 || group(shown[i - 1]) !== g ? g : null;
+            return (
+              <Fragment key={t.id}>
+                {head && <div className="tray-sheet-group">{head}</div>}
+                <div className="tray-sheet-row">
+                  <button type="button" className="tray-sheet-pick" onClick={() => onPick(t)}>
+                    <span className="tray-sheet-title">
+                      {t.seq !== null && <span className="task-id">#{t.seq}</span>} {t.title}
+                    </span>
+                    <span className="tray-sheet-meta">
+                      {t.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
+                      {t.priority !== null && <span className="prio-chip">P{t.priority}</span>}
+                      {t.dueDate && <span className="meta-date due-badge">締切 {md(t.dueDate)}</span>}
+                      {t.scheduledDate && <span className="meta-date">予定 {md(t.scheduledDate)}</span>}
+                      {t.timeBlockStart && (
+                        <span className="meta-date">
+                          📅 {md(t.timeBlockStart)} {t.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+                        </span>
+                      )}
+                      <span className="chip-meta">{t.estimateMin ?? DEFAULT_DURATION_MIN}分</span>
+                    </span>
+                  </button>
+                  <button type="button" className="btn small ghost tray-sheet-open" onClick={() => onOpen(t)}>
+                    開く
+                  </button>
+                </div>
+              </Fragment>
+            );
+          })}
+        </div>
+        <p className="tray-sheet-hint">押した後、タイムラインの置きたい時刻を押すと置けます</p>
+      </div>
+    </>
+  );
+}
+
 /** 候補の並びの区切り(rankOf の順) */
 const TRAY_GROUPS = ["締切超過", "この日", "作業中", "そのほか"];
 
@@ -164,6 +243,8 @@ export default function TimelinePane({
   // 長押し(またはグリップのタップ)で選んだ、置き先を待っているタスク。次のタップで置く
   const [placing, setPlacing] = useState<Placing | null>(null);
   const cancelPlacing = useCallback(() => setPlacing(null), []);
+  // スマホの候補のリスト(下から開くシート)。横に流れる帯は1枚ずつしか見えず、選びにくかった
+  const [trayOpen, setTrayOpen] = useState(false);
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
   const finePointer = useFinePointer();
   const dayLabels = useDayLabels(date, date);
@@ -478,20 +559,28 @@ export default function TimelinePane({
     <div className="timeline-pane">
       <div className="timeline-main" ref={swipe.ref}>
         <div className="timeline-pane-head">
+          {/* 前後の日へはスワイプでもめくれる。スマホでは ◀ ▶ を出さず、「今日」は今日以外を見ている時だけ出す */}
           <div className="date-nav">
-            <button className="btn small" onClick={() => setDate(shiftDate(date, -1))}>
+            <button className="btn small date-step" aria-label="前の日" onClick={() => setDate(shiftDate(date, -1))}>
               ◀
             </button>
-            <button className="btn small" onClick={() => setDate(todayLocal())}>
-              今日
-            </button>
-            <button className="btn small" onClick={() => setDate(shiftDate(date, 1))}>
+            {date !== todayLocal() && (
+              <button className="btn small date-today" onClick={() => setDate(todayLocal())}>
+                今日
+              </button>
+            )}
+            <button className="btn small date-step" aria-label="次の日" onClick={() => setDate(shiftDate(date, 1))}>
               ▶
             </button>
             <span className={`date-label ${isHoliday(dayLabels.get(date)) ? "holiday" : ""}`}>
               {fmtLong(date)}({WEEKDAY_JA[new Date(`${date}T00:00:00`).getDay()]})
             </span>
           </div>
+          {/* スマホ: 候補は縦のリストで選ぶ(押すと置く時刻を選ぶ状態になる) */}
+          <button type="button" className="tray-open" onClick={() => setTrayOpen(true)}>
+            📥 置く物を選ぶ
+            <span className="nav-count">{unscheduled.length}</span>
+          </button>
           {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
           <DayNotesEditor date={date} labels={dayLabels.get(date)} />
         </div>
@@ -650,6 +739,21 @@ export default function TimelinePane({
         </div>
       </div>
 
+      {trayOpen && (
+        <TraySheet
+          tasks={unscheduled}
+          group={(t) => TRAY_GROUPS[rankOf(t)]}
+          onClose={() => setTrayOpen(false)}
+          onPick={(task) => {
+            setTrayOpen(false);
+            setPlacing({ taskId: task.id, title: task.title, duration: task.estimateMin ?? DEFAULT_DURATION_MIN });
+          }}
+          onOpen={(task) => {
+            setTrayOpen(false);
+            onEdit(task);
+          }}
+        />
+      )}
       <div className="unscheduled-tray">
         <div className="tray-head">未スケジュール({unscheduled.length})</div>
         {unscheduled.length === 0 && <div className="hint">この日の候補はありません</div>}
