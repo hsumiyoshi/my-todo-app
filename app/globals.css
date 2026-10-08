@@ -6469,3 +6469,56 @@ button.horizon-head {
   flex-shrink: 0;
   min-height: 36px;
 }
+
+/* ===== 期間の注記(旅行・出張など): 続く日どうしが帯のようにつながって見える ===== */
+.day-badge.span {
+  border-radius: 0;
+}
+.day-badge.span.span-start {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+}
+.day-badge.span.span-end {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+}
+/* 週の見出し・月のマスでは、帯をマスの幅いっぱいに伸ばし、隣の日とつなげる */
+.cal-day-head .day-badges:has(.span),
+.cal-month-cell .day-badges:has(.span) {
+  flex-direction: column;
+  align-items: stretch;
+}
+.cal-day-head .day-badge.span,
+.cal-month-cell .day-badge.span {
+  max-width: none;
+  margin-inline: -3px;
+}
+.cal-day-head .day-badge.span.span-start,
+.cal-month-cell .day-badge.span.span-start {
+  margin-left: 0;
+}
+.cal-day-head .day-badge.span.span-end,
+.cal-month-cell .day-badge.span.span-end {
+  margin-right: 0;
+}
+.day-notes-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.day-notes-end input {
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-xl);
+}
+
+/* 月のマスは細いので、期間の続きの日は文字を隠して帯だけを出す(名前は始まりの日と週の頭に出す) */
+.cal-month-cell .day-badge.span-cont {
+  color: transparent;
+}

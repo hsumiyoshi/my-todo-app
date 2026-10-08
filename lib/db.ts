@@ -212,6 +212,10 @@ function createDb(): DB {
     markDone("fix_release_stale_claims_v42");
   }
 
+  // 日の注記を期間で持つ(旅行・出張など)。end_date が無ければ1日だけ、numbered=1 なら「n日目」を付ける
+  const dcols = sqlite.prepare("PRAGMA table_info(day_notes)").all() as { name: string }[];
+  if (!dcols.some((c) => c.name === "end_date")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN end_date TEXT");
+  if (!dcols.some((c) => c.name === "numbered")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN numbered INTEGER NOT NULL DEFAULT 0");
   // 質問の前の置き場(他者待ちに質問しても、回答後に元の置き場と待ち相手へ戻すため。v65)
   const qcols = sqlite.prepare("PRAGMA table_info(questions)").all() as { name: string }[];
   for (const col of ["prev_status", "prev_waiting_for", "prev_claimed_by"]) {

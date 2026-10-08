@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** 注記を付ける。{ date, label, yearly? } */
+/** 注記を付ける。{ date, label, yearly?, endDate?, numbered? }(endDate で date〜endDate の各日に出す) */
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -28,7 +28,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "date と label を文字で渡してください" }, { status: 400 });
   }
   try {
-    return NextResponse.json({ day: addDayNote(body.date, body.label, actor, body.yearly === true) }, { status: 201 });
+    const endDate = typeof body.endDate === "string" && body.endDate ? body.endDate : undefined;
+    return NextResponse.json(
+      { day: addDayNote(body.date, body.label, actor, body.yearly === true, { endDate, numbered: body.numbered === true }) },
+      { status: 201 }
+    );
   } catch (err) {
     if (err instanceof ValidationError) return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;

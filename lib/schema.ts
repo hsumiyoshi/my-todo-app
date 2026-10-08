@@ -68,6 +68,10 @@ export const dayNotes = sqliteTable("day_notes", {
   date: text("date").notNull(),
   label: text("label").notNull(),
   yearly: integer("yearly").notNull().default(0),
+  /** 期間の注記の最後の日(旅行・出張など)。無ければ date の1日だけ */
+  endDate: text("end_date"),
+  /** 1 なら各日に「n日目」を付ける */
+  numbered: integer("numbered").notNull().default(0),
   createdAt: text("created_at").notNull(),
   createdBy: text("created_by").notNull(),
 });

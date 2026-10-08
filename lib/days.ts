@@ -21,7 +21,12 @@ export interface DayLabel {
   /** 注記の番号(消す時に使う)。祝日には無い */
   id?: number;
   yearly?: boolean;
+  /** 期間の注記(旅行など)の何日目か。帯のように並べて出すのに使う */
+  span?: { start: string; end: string; index: number; total: number };
 }
+
+/** 期間の注記の長さの上限(旅行・出張・帰省を想定) */
+export const DAY_SPAN_MAX = 31;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -52,7 +57,13 @@ export function listDays(from: string, to: string): DayLabel[] {
   const rows = getDb()
     .select()
     .from(dayNotes)
-    .where(or(and(gte(dayNotes.date, from), lte(dayNotes.date, to)), eq(dayNotes.yearly, 1)))
+    // 期間の注記は、期間が少しでも重なる物を読む
+    .where(
+      or(
+        and(lte(dayNotes.date, to), gte(sql`coalesce(${dayNotes.endDate}, ${dayNotes.date})`, from)),
+        eq(dayNotes.yearly, 1)
+      )
+    )
     .orderBy(dayNotes.id)
     .all();
   const out: DayLabel[] = [];
@@ -60,6 +71,19 @@ export function listDays(from: string, to: string): DayLabel[] {
     const h = holidayName(date);
     if (h) out.push({ date, label: h, kind: "holiday" });
     for (const r of rows) {
+      if (r.endDate && !r.yearly) {
+        if (date < r.date || date > r.endDate) continue;
+        const index = daysBetween(r.date, date).length;
+        const total = daysBetween(r.date, r.endDate).length;
+        out.push({
+          date,
+          label: r.numbered ? `${r.label} ${index}日目` : r.label,
+          kind: "note",
+          id: r.id,
+          span: { start: r.date, end: r.endDate, index, total },
+        });
+        continue;
+      }
       const hit = r.yearly ? r.date.slice(5) === date.slice(5) && r.date <= date : r.date === date;
       if (hit && monthDays.has(date.slice(5))) out.push({ date, label: r.label, kind: "note", id: r.id, yearly: !!r.yearly });
     }
@@ -67,12 +91,28 @@ export function listDays(from: string, to: string): DayLabel[] {
   return out;
 }
 
-/** 注記を付ける。yearly なら毎年の同じ月日にも出す */
-export function addDayNote(date: string, label: string, actor: Actor, yearly = false): DayLabel {
+/**
+ * 注記を付ける。yearly なら毎年の同じ月日にも出す。
+ * endDate を渡すと date〜endDate の各日に出す(旅行・出張など。1回で入れられるように)。numbered なら「n日目」を付ける
+ */
+export function addDayNote(
+  date: string,
+  label: string,
+  actor: Actor,
+  yearly = false,
+  opts: { endDate?: string; numbered?: boolean } = {}
+): DayLabel {
   assertDate(date);
   const text = label.trim();
   if (!text) throw new ValidationError("注記が空です");
   if (text.length > DAY_LABEL_MAX) throw new ValidationError(`注記は${DAY_LABEL_MAX}文字までです`);
+  const endDate = opts.endDate && opts.endDate !== date ? opts.endDate : undefined;
+  if (endDate) {
+    assertDate(endDate, "endDate");
+    if (endDate < date) throw new ValidationError("終わりの日は始まりの日より後にしてください");
+    if (daysBetween(date, endDate).length > DAY_SPAN_MAX) throw new ValidationError(`期間は${DAY_SPAN_MAX}日までです`);
+    if (yearly) throw new ValidationError("期間の注記は毎年にできません(毎年の物は1日ずつ付けてください)");
+  }
   const db = getDb();
   // 同じ日に同じ注記を二重に付けない(AIの再送・二度押し)
   const same = db
@@ -80,13 +120,30 @@ export function addDayNote(date: string, label: string, actor: Actor, yearly = f
     .from(dayNotes)
     .where(and(eq(dayNotes.date, date), eq(dayNotes.label, text)))
     .get();
-  if (same) return { date, label: same.label, kind: "note", id: same.id, yearly: !!same.yearly };
+  if (same && (same.endDate ?? undefined) === endDate) {
+    return { date, label: same.label, kind: "note", id: same.id, yearly: !!same.yearly };
+  }
   const row = db
     .insert(dayNotes)
-    .values({ date, label: text, yearly: yearly ? 1 : 0, createdAt: new Date().toISOString(), createdBy: actor })
+    .values({
+      date,
+      label: text,
+      yearly: yearly ? 1 : 0,
+      endDate: endDate ?? null,
+      numbered: endDate && opts.numbered ? 1 : 0,
+      createdAt: new Date().toISOString(),
+      createdBy: actor,
+    })
     .returning()
     .get();
-  return { date, label: row.label, kind: "note", id: row.id, yearly: !!row.yearly };
+  return {
+    date,
+    label: row.label,
+    kind: "note",
+    id: row.id,
+    yearly: !!row.yearly,
+    ...(endDate ? { span: { start: date, end: endDate, index: 1, total: daysBetween(date, endDate).length } } : {}),
+  };
 }
 
 /** 注記を消す。無ければ false */

@@ -608,12 +608,18 @@ const handler = createMcpHandler(
       "add_day_note",
       {
         description:
-          "日付に「どういう日か」の注記を付ける(例: 幼稚園の振替休日・遠足・誕生日)。1件40文字まで。yearly=true なら毎年の同じ月日にも出る。祝日は計算で出るので付けなくてよい。タイムラインと追加の画面の日付の横に出る",
-        inputSchema: { date: z.string(), label: z.string(), yearly: z.boolean().optional() },
+          "日付に「どういう日か」の注記を付ける(例: 幼稚園の振替休日・遠足・誕生日)。1件40文字まで。yearly=true なら毎年の同じ月日にも出る。祝日は計算で出るので付けなくてよい。タイムラインと追加の画面の日付の横に出る。旅行・出張など何日も続く物は end_date を渡すと1回で date〜end_date の各日に出る(31日まで。毎年にはできない)。numbered=true なら各日に「n日目」を付ける",
+        inputSchema: {
+          date: z.string(),
+          label: z.string(),
+          yearly: z.boolean().optional(),
+          end_date: z.string().optional().describe("期間の最後の日 YYYY-MM-DD(旅行・出張など)"),
+          numbered: z.boolean().optional().describe("期間の各日に「n日目」を付ける"),
+        },
       },
-      async ({ date, label, yearly }) => {
+      async ({ date, label, yearly, end_date, numbered }) => {
         try {
-          return ok({ ok: true, day: addDayNote(date, label, writer(), yearly === true) });
+          return ok({ ok: true, day: addDayNote(date, label, writer(), yearly === true, { endDate: end_date, numbered: numbered === true }) });
         } catch (err) {
           return fail(err);
         }
@@ -669,7 +675,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "delete_day_note",
       {
-        description: "add_day_note で付けた注記を消す。id は list_days の結果にある",
+        description: "add_day_note で付けた注記を消す。id は list_days の結果にある。期間の注記は期間ごと消える",
         inputSchema: { id: z.number().int() },
       },
       async ({ id }) => {

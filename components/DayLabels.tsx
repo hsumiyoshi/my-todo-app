@@ -10,7 +10,19 @@ export interface DayLabel {
   kind: "holiday" | "note";
   id?: number;
   yearly?: boolean;
+  /** 期間の注記(旅行など)の何日目か */
+  span?: { start: string; end: string; index: number; total: number };
 }
+
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+/** 期間の注記は、続く日どうしが帯のようにつながって見えるよう、端だけ丸める */
+const spanClass = (l: DayLabel) =>
+  l.span
+    ? ` span${l.span.index === 1 ? " span-start" : ""}${l.span.index === l.span.total ? " span-end" : ""}${
+        // 続きの日(週の頭=月曜を除く)。月のマスでは文字を隠して帯だけにする(細いマスで名前が何度も切れて並んだ)
+        l.span.index > 1 && new Date(`${l.date}T00:00:00`).getDay() !== 1 ? " span-cont" : ""
+      }`
+    : "";
 
 /** 注記を足した・消した時の合図(開いている画面のすべてで読み直す) */
 const DAYS_EVENT = "todo:days-changed";
@@ -54,7 +66,11 @@ export function DayBadges({ labels, max }: { labels: DayLabel[] | undefined; max
   return (
     <span className="day-badges">
       {shown.map((l, i) => (
-        <span key={`${l.kind}-${l.id ?? i}`} className={`day-badge ${l.kind}`} title={l.yearly ? `${l.label}(毎年)` : l.label}>
+        <span
+          key={`${l.kind}-${l.id ?? i}`}
+          className={`day-badge ${l.kind}${spanClass(l)}`}
+          title={l.span ? `${l.label}(${md(l.span.start)}〜${md(l.span.end)})` : l.yearly ? `${l.label}(毎年)` : l.label}
+        >
           {l.kind === "holiday" ? "🎌" : "🏷"} {l.label}
         </span>
       ))}
@@ -71,6 +87,9 @@ export function DayNotesEditor({ date, labels }: { date: string; labels: DayLabe
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const [yearly, setYearly] = useState(false);
+  // 期間(旅行・出張など)。終わりの日を入れると、その日までの各日に出る
+  const [endDate, setEndDate] = useState("");
+  const [numbered, setNumbered] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const changed = () => window.dispatchEvent(new CustomEvent(DAYS_EVENT));
@@ -81,7 +100,7 @@ export function DayNotesEditor({ date, labels }: { date: string; labels: DayLabe
     const res = await fetch("/api/days", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, label, yearly }),
+      body: JSON.stringify({ date, label, yearly: yearly && !endDate, endDate: endDate || undefined, numbered: !!endDate && numbered }),
     }).catch(() => null);
     if (!res?.ok) {
       setError(((await res?.json().catch(() => null))?.error as string | undefined) ?? "保存できませんでした");
@@ -89,11 +108,16 @@ export function DayNotesEditor({ date, labels }: { date: string; labels: DayLabe
     }
     setText("");
     setYearly(false);
+    setEndDate("");
+    setNumbered(false);
     setAdding(false);
     changed();
   };
   const remove = async (l: DayLabel) => {
-    if (!l.id || !confirm(`「${l.label}」${l.yearly ? "(毎年)" : ""}を消しますか?`)) return;
+    const what = l.span
+      ? `「${l.label.replace(/ \d+日目$/, "")}」(${md(l.span.start)}〜${md(l.span.end)} の${l.span.total}日分)`
+      : `「${l.label}」${l.yearly ? "(毎年)" : ""}`;
+    if (!l.id || !confirm(`${what}を消しますか?`)) return;
     await fetch(`/api/days/${l.id}`, { method: "DELETE" }).catch(() => null);
     changed();
   };
@@ -104,6 +128,11 @@ export function DayNotesEditor({ date, labels }: { date: string; labels: DayLabe
         <span key={`${l.kind}-${l.id ?? i}`} className={`day-badge ${l.kind}`}>
           {l.kind === "holiday" ? "🎌" : "🏷"} {l.label}
           {l.yearly && <span className="day-badge-yearly">毎年</span>}
+          {l.span && (
+            <span className="day-badge-yearly">
+              {md(l.span.start)}〜{md(l.span.end)}
+            </span>
+          )}
           {l.kind === "note" && (
             <button type="button" className="day-badge-x" aria-label={`「${l.label}」を消す`} onClick={() => void remove(l)}>
               ×
@@ -118,7 +147,7 @@ export function DayNotesEditor({ date, labels }: { date: string; labels: DayLabe
             value={text}
             maxLength={40}
             onChange={(e) => setText(e.target.value)}
-            placeholder="どういう日?(例: 幼稚園の振替休日)"
+            placeholder="どういう日?(例: 幼稚園の振替休日・香港旅行)"
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                 e.preventDefault();
@@ -127,10 +156,27 @@ export function DayNotesEditor({ date, labels }: { date: string; labels: DayLabe
               if (e.key === "Escape") setAdding(false);
             }}
           />
-          <label className="day-notes-yearly">
-            <input type="checkbox" checked={yearly} onChange={(e) => setYearly(e.target.checked)} />
-            毎年
+          <label className="day-notes-end">
+            〜
+            <input
+              type="date"
+              value={endDate}
+              min={date}
+              aria-label="終わりの日(旅行・出張など何日も続く時)"
+              onChange={(e) => setEndDate(e.target.value > date ? e.target.value : "")}
+            />
           </label>
+          {endDate ? (
+            <label className="day-notes-yearly">
+              <input type="checkbox" checked={numbered} onChange={(e) => setNumbered(e.target.checked)} />
+              n日目を付ける
+            </label>
+          ) : (
+            <label className="day-notes-yearly">
+              <input type="checkbox" checked={yearly} onChange={(e) => setYearly(e.target.checked)} />
+              毎年
+            </label>
+          )}
           <button type="button" className="btn small" onClick={() => void add()} disabled={!text.trim()}>
             付ける
           </button>
