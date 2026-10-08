@@ -11,6 +11,7 @@ import DepsSection, { type TaskDeps } from "./DepsSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
+import ReferenceHint from "./ReferenceHint";
 import { usePolling } from "./usePolling";
 import {
   applyQueued,
@@ -40,6 +41,7 @@ const ACTION_LABELS: Record<string, string> = {
   claim: "着手宣言",
   release: "自動の戻し",
   unclaim: "占有を外した",
+  reference: "型",
 };
 
 function describeActivity(item: ApiActivity): string {
@@ -62,7 +64,7 @@ function describeActivity(item: ApiActivity): string {
       return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
   }
   if (item.action === "release") return describeRelease(detail);
-  if (item.action === "deps") return String(detail.text ?? "");
+  if (item.action === "deps" || item.action === "reference") return String(detail.text ?? "");
   return "";
 }
 
@@ -886,6 +888,22 @@ export default function TaskDetail({
     setField("blockStart", value);
   };
 
+  // どの節目か。判断待ち=決める(3)、7日動いていない=行き詰まり(6)、AIへの依頼で未着手=人に届ける(5)、
+  // 自分の作業中=着手(1)。どれでもなければ出さない
+  const refScene = (() => {
+    if (!task) return null;
+    if (task.status === "waiting") return { no: 3, lead: "決める前に(場面3: 決めるとき)" };
+    if (task.status === "done" || task.status === "archived") return null;
+    if (["todo", "doing"].includes(task.status) && Date.now() - Date.parse(task.updatedAt) > 7 * 86_400_000) {
+      return { no: 6, lead: "7日動いていません(場面6: 行き詰まったとき)" };
+    }
+    if (task.assigneeType === "ai" && ["inbox", "backlog", "todo"].includes(task.status) && !task.claimedBy) {
+      return { no: 5, lead: "AIに頼む前に(場面5: 人に届けるとき)" };
+    }
+    if (task.status === "doing" && task.assigneeType !== "ai") return { no: 1, lead: "着手したら(場面1: 作業に着手するとき)" };
+    return null;
+  })();
+
   return (
     <>
       <div className="modal-head">
@@ -951,6 +969,8 @@ export default function TaskDetail({
           onArchived={handleArchived}
         />
       )}
+      {/* 仕事の節目に、逆引きリファレンスのその場面の型を出す(当てたら履歴に1行残る) */}
+      {refScene && <ReferenceHint scene={refScene.no} taskId={task.id} lead={refScene.lead} />}
       {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
       {archivedHere && task.status === "archived" && (
         <div className="question-notice" role="status">

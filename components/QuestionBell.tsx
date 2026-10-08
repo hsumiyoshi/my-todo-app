@@ -1,5 +1,6 @@
 "use client";
 
+import ReferenceHint from "./ReferenceHint";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
 import type { ApiTask } from "./types";
 
@@ -409,6 +410,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                   </div>
                 </>
               )}
+              {/* 決める前に、場面3の型を引ける(当てたら質問のタスクの履歴に1行残る) */}
+              <ReferenceHint scene={3} taskId={current.taskId} lead="決める前に(場面3: 決めるとき)" />
             </div>
           )}
         </div>

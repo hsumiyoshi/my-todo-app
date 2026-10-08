@@ -44,6 +44,7 @@ import { parseQuickInput } from "@/lib/quickparse";
 import { addDayNote, deleteDayNote, listDays } from "@/lib/days";
 import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, setPrerequisites, withBlockedBy } from "@/lib/deps";
 import { placeOf } from "@/lib/place";
+import { getReference, setReference } from "@/lib/reference";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -616,6 +617,52 @@ const handler = createMcpHandler(
         } catch (err) {
           return fail(err);
         }
+      }
+    );
+
+    server.registerTool(
+      "set_reference",
+      {
+        description:
+          "逆引きリファレンス(仕事の節目で当てる型)を丸ごと入れ替える。正は事業側の docs/reference.md。そのファイルを直したら、場面ごとの表をこの形で流し込む。人間の画面では、着手・決める・AIへの依頼・行き詰まり・夜の節目にその場面の型が出る。型の文言が同じなら、当てた回数は引き継ぐ",
+        inputSchema: {
+          scenes: z
+            .array(
+              z.object({
+                no: z.number().int().describe("場面の番号(1〜99)。1=着手 3=決める 5=人に届ける 6=行き詰まり 8=夜 が節目に出る"),
+                title: z.string().describe("場面の名前(例: 作業に着手するとき)"),
+                when: z.string().optional().describe("こんなとき(例: タスクに着手する・完了条件を書く)"),
+                items: z.array(
+                  z.object({
+                    pattern: z.string().describe("型(120文字まで)"),
+                    note: z.string().describe("一言(400文字まで)"),
+                    source: z.string().optional().describe("出典の名前"),
+                    url: z.string().optional().describe("出典の URL(http(s) だけ。リポジトリ内のファイルは source に書く)"),
+                  })
+                ),
+              })
+            )
+            .describe("場面の一覧(20件まで、1場面30型まで)"),
+        },
+      },
+      async ({ scenes }) => {
+        try {
+          return ok({ ok: true, ...setReference(scenes, writer()) });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "get_reference",
+      {
+        description: "逆引きリファレンスを読む(場面ごとの型・一言・出典・当てた回数)。scene を渡すとその場面だけ返す",
+        inputSchema: { scene: z.number().int().optional() },
+      },
+      async ({ scene }) => {
+        const r = getReference();
+        return ok(scene === undefined ? r : { ...r, scenes: r.scenes.filter((s) => s.no === scene) });
       }
     );
 

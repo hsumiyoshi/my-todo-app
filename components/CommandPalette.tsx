@@ -1,5 +1,6 @@
 "use client";
 
+import { useReference } from "./ReferenceHint";
 import { openTask } from "./taskActions";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -13,6 +14,8 @@ interface NavItem {
   label: string;
   path: string;
   status?: string;
+  /** 逆引きリファレンスの型(「場面3」などを添えて出す) */
+  scene?: number;
 }
 
 interface TaskItem {
@@ -36,6 +39,8 @@ const NAV_ITEMS: NavItem[] = [
   { kind: "nav", label: "検収", path: "/review" },
   { kind: "nav", label: "週次レビュー", path: "/weekly" },
   { kind: "nav", label: "統計", path: "/stats" },
+  { kind: "nav", label: "依存図", path: "/deps" },
+  { kind: "nav", label: "リファレンス", path: "/reference" },
 ];
 
 /** Cmd/Ctrl+K のコマンドパレット: ビュー移動 + タスク横断検索(タイトル・説明・コメント) */
@@ -47,6 +52,8 @@ export default function CommandPalette() {
   const [query, setQuery] = useState("");
   const [taskResults, setTaskResults] = useState<ApiTask[]>([]);
   const [cursor, setCursor] = useState(0);
+  // 逆引きリファレンス(型を文字で引く)
+  const refScenes = useReference();
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -107,7 +114,17 @@ export default function CommandPalette() {
   const navMatches = q
     ? NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(q))
     : NAV_ITEMS;
-  const items: Item[] = [...navMatches, ...taskResults.map((task) => ({ kind: "task" as const, task }))];
+  // 逆引きリファレンスの型も引ける(型・一言・場面の名前に含む物。多すぎないよう6件まで)
+  const refMatches: NavItem[] = q
+    ? (refScenes ?? [])
+        .flatMap((sc) =>
+          sc.items
+            .filter((it) => [it.pattern, it.note, sc.title, sc.when ?? ""].some((t) => t.toLowerCase().includes(q)))
+            .map((it) => ({ kind: "nav" as const, label: it.pattern, path: `/reference#scene-${sc.no}`, scene: sc.no }))
+        )
+        .slice(0, 6)
+    : [];
+  const items: Item[] = [...navMatches, ...refMatches, ...taskResults.map((task) => ({ kind: "task" as const, task }))];
   const active = Math.min(cursor, Math.max(items.length - 1, 0));
 
   const choose = (item: Item) => {
@@ -146,7 +163,7 @@ export default function CommandPalette() {
           {items.length === 0 && <div className="empty">該当なし</div>}
           {items.map((item, i) => (
             <button
-              key={item.kind === "nav" ? item.path : item.task.id}
+              key={item.kind === "nav" ? `${item.path}|${item.label}` : item.task.id}
               className={`palette-item ${i === active ? "active" : ""}`}
               onMouseEnter={() => setCursor(i)}
               onClick={() => choose(item)}
@@ -160,8 +177,8 @@ export default function CommandPalette() {
                       <path d="M2.5 8h11M8 2.5v11" strokeLinecap="round" />
                     </svg>
                   )}
-                  <span>{item.label}</span>
-                  <span className="palette-kind">ビュー</span>
+                  <span className={item.scene ? "palette-task-title" : undefined}>{item.label}</span>
+                  <span className="palette-kind">{item.scene ? `型・場面${item.scene}` : "ビュー"}</span>
                 </>
               ) : (
                 <>

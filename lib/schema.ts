@@ -72,6 +72,29 @@ export const dayNotes = sqliteTable("day_notes", {
   createdBy: text("created_by").notNull(),
 });
 
+/** 逆引きリファレンスの型(場面ごと)。正は事業側の docs/reference.md */
+export const referenceItems = sqliteTable("reference_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  scene: integer("scene").notNull(),
+  sceneTitle: text("scene_title").notNull(),
+  sceneWhen: text("scene_when"),
+  pattern: text("pattern").notNull(),
+  note: text("note").notNull(),
+  source: text("source"),
+  sourceUrl: text("source_url"),
+  sort: integer("sort").notNull(),
+});
+
+/** 型を当てた記録 */
+export const referenceUses = sqliteTable("reference_uses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  scene: integer("scene").notNull(),
+  pattern: text("pattern").notNull(),
+  taskId: text("task_id"),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+});
+
 /** AIから人間への構造化された質問(判断要求) */
 export const questions = sqliteTable("questions", {
   id: integer("id").primaryKey({ autoIncrement: true }),

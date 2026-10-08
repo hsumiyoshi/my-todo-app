@@ -13,6 +13,8 @@ import {
   type TaskStatus,
   taskDeps,
   dayNotes,
+  referenceItems,
+  referenceUses,
 } from "./schema";
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer } from "./answerTarget";
@@ -2940,6 +2942,8 @@ export function exportAll() {
     notificationLog: db.select().from(notificationLog).all(),
     taskDeps: db.select().from(taskDeps).all(),
     dayNotes: db.select().from(dayNotes).all(),
+    referenceItems: db.select().from(referenceItems).all(),
+    referenceUses: db.select().from(referenceUses).all(),
   };
 }
 

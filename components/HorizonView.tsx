@@ -1,5 +1,6 @@
 "use client";
 
+import ReferenceHint from "./ReferenceHint";
 import { isWaitingOn } from "@/lib/place";
 import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -167,6 +168,12 @@ export default function HorizonView() {
   const today = todayLocal();
   const tomorrow = addDays(today, 1);
   const dayLabels = useDayLabels(today, tomorrow);
+  // 夜(19時〜朝4時)か。サーバーの描画と時刻がずれないよう、描画の後に決める
+  const [evening, setEvening] = useState(false);
+  useEffect(() => {
+    const h = new Date().getHours();
+    setEvening(h >= 19 || h < 4);
+  }, []);
   // 「今週」はローリング7日ではなく今度の日曜まで(週次レビューの「今週中」と同じ)
   const weekEnd = weekEndOf(today);
 
@@ -256,6 +263,8 @@ export default function HorizonView() {
         </div>
       </div>
       <QuickAdd />
+      {/* 19時を過ぎたら、一日を終える時の型を出す(場面8) */}
+      {evening && <ReferenceHint scene={8} lead="一日を終える前に(場面8)" />}
 
       {/* 圏外で追加して送信待ちの物。一覧に出ないと同じ思いつきをもう一度追加しやすい */}
       <QueuedAdds />

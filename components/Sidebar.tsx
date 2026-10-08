@@ -151,6 +151,15 @@ export default function Sidebar() {
           <span className="nav-label">依存図</span>
         </Link>
         <Link
+          href="/reference"
+          className={`nav-item ${pathname === "/reference" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z" /><path d="M3 11.5a2 2 0 0 1 2-2h7.5M6 5.5h4" />
+          </svg>
+          <span className="nav-label">リファレンス</span>
+        </Link>
+        <Link
           href="/stats"
           className={`nav-item stats-link ${pathname === "/stats" ? "active" : ""}`}
         >

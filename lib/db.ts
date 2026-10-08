@@ -96,6 +96,29 @@ CREATE TABLE IF NOT EXISTS day_notes (
 );
 CREATE INDEX IF NOT EXISTS idx_day_notes_date ON day_notes(date);
 
+-- 逆引きリファレンス(仕事の節目で当てる型)。正は事業側の docs/reference.md で、事業AIが流し込む
+CREATE TABLE IF NOT EXISTS reference_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scene INTEGER NOT NULL,
+  scene_title TEXT NOT NULL,
+  scene_when TEXT,
+  pattern TEXT NOT NULL,
+  note TEXT NOT NULL,
+  source TEXT,
+  source_url TEXT,
+  sort INTEGER NOT NULL
+);
+-- 型を当てた記録(どの型が使われ、どれが使われていないかを見る)
+CREATE TABLE IF NOT EXISTS reference_uses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scene INTEGER NOT NULL,
+  pattern TEXT NOT NULL,
+  task_id TEXT,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reference_uses_pattern ON reference_uses(pattern);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
