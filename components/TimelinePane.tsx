@@ -1,5 +1,6 @@
 "use client";
 
+import { swipeBusy, useSwipeNav } from "./useSwipeNav";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
@@ -166,6 +167,12 @@ export default function TimelinePane({
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
   const finePointer = useFinePointer();
   const dayLabels = useDayLabels(date, date);
+  // 横のスワイプで前後の日へめくる(予定を運んでいる間・伸縮の間はめくらない)
+  const swipe = useSwipeNav(
+    () => setDate(shiftDate(date, -1)),
+    () => setDate(shiftDate(date, 1)),
+    () => swipeBusy() || !!resizeRef.current || !!touchDragRef.current
+  );
   // 指で運んでいる間の、指の上の見出し(指の下の置き先は見えない)
   const [ghost, setGhost] = useState<Ghost | null>(null);
   // ドラッグ移動・リサイズの直後に発火するclickでモーダルが開かないよう抑制する
@@ -469,7 +476,7 @@ export default function TimelinePane({
 
   return (
     <div className="timeline-pane">
-      <div className="timeline-main">
+      <div className="timeline-main" ref={swipe.ref}>
         <div className="timeline-pane-head">
           <div className="date-nav">
             <button className="btn small" onClick={() => setDate(shiftDate(date, -1))}>
@@ -493,7 +500,8 @@ export default function TimelinePane({
         {ghost && <DragGhost ghost={ghost} />}
         <div className="timeline-scroll" ref={scrollRef}>
         <div
-          className={`timeline-body ${placing ? "placing" : ""}`}
+          key={swipe.slideKey}
+          className={`timeline-body ${placing ? "placing" : ""} ${swipe.slideClass}`}
           ref={bodyRef}
           // 置き先待ちの間は、枠のどこを押しても(既にある予定の上でも)その時刻に置く
           onClickCapture={(e) => {

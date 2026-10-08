@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import StatusIcon from "./StatusIcon";
@@ -133,6 +133,9 @@ export default function DepsView() {
   const [showDone, setShowDone] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
+  // 図を掴んで動かす(見える範囲)。動かした直後の click を抑える印
+  const panRef = useRef<HTMLDivElement>(null);
+  const panned = useRef(false);
   const [wide, setWide] = useState(false);
 
   useEffect(() => {
@@ -263,7 +266,47 @@ export default function DepsView() {
           </p>
         </div>
       ) : (
-        <div className="deps-canvas-scroll" onClick={() => setFocus(null)}>
+        <div
+          className="deps-canvas-scroll"
+          ref={panRef}
+          onClick={(e) => {
+            // 掴んで動かした後の click では、選んだカードを外さない
+            if (panned.current) {
+              e.stopPropagation();
+              panned.current = false;
+              return;
+            }
+            setFocus(null);
+          }}
+          onPointerDown={(e) => {
+            // マウスで掴んで、見える範囲を動かす(指はそのままスクロールできる)
+            if (e.pointerType !== "mouse" || e.button !== 0 || !panRef.current) return;
+            const el = panRef.current;
+            const x0 = e.clientX;
+            const y0 = e.clientY;
+            const sl = el.scrollLeft;
+            const st = el.scrollTop;
+            panned.current = false;
+            const move = (ev: PointerEvent) => {
+              const dx = ev.clientX - x0;
+              const dy = ev.clientY - y0;
+              if (!panned.current && Math.hypot(dx, dy) < 4) return;
+              panned.current = true;
+              el.classList.add("panning");
+              el.scrollLeft = sl - dx;
+              el.scrollTop = st - dy;
+            };
+            const up = () => {
+              el.classList.remove("panning");
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+              // カードの上で離した時の click も抑える(カードの onClick は先に動く)
+              setTimeout(() => (panned.current = false), 0);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+          }}
+        >
           <div className={`deps-canvas ${size === SIZE_WIDE ? "wide" : ""}`} style={{ width: laid.width, height: laid.height }}>
             <svg className="deps-arrows" width={laid.width} height={laid.height} aria-hidden>
               <defs>
@@ -304,6 +347,11 @@ export default function DepsView() {
                   onMouseEnter={() => setFocus(n.id)}
                   onMouseLeave={() => setFocus(null)}
                   onClick={(e) => {
+                    // 図を掴んで動かした後の離した指(マウス)では、カードを選ばない
+                    if (panned.current) {
+                      e.stopPropagation();
+                      return;
+                    }
                     e.stopPropagation();
                     openTask(n.id);
                   }}

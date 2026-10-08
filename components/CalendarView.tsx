@@ -1,5 +1,6 @@
 "use client";
 
+import { swipeBusy, useSwipeNav } from "./useSwipeNav";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth, submitQuickAdd, toastAdded } from "./QuickAdd";
@@ -141,13 +142,15 @@ export default function CalendarView({
   usePolling(load);
 
   const step = (dir: -1 | 1) => onDateChange(mode === "week" ? shiftDate(date, dir * 7) : shiftMonth(date, dir));
+  // 横のスワイプで前後の週・月へめくる(予定を運んでいる間・置き先を待っている間はめくらない)
+  const swipe = useSwipeNav(() => step(-1), () => step(1), swipeBusy);
   const label =
     mode === "week"
       ? `${date.slice(0, 4)}年 ${md(from)}〜${md(to)}`
       : `${date.slice(0, 4)}年${Number(date.slice(5, 7))}月`;
 
   return (
-    <div className="calendar-pane">
+    <div className="calendar-pane" ref={swipe.ref}>
       <div className="timeline-pane-head">
         <div className="date-nav">
           <button className="btn small" onClick={() => step(-1)} aria-label={mode === "week" ? "前の週" : "前の月"}>
@@ -166,10 +169,14 @@ export default function CalendarView({
         <div className="empty">読み込めませんでした。電波の良い所で開き直してください</div>
       ) : tasks === null ? (
         <div className="empty">読み込み中…</div>
-      ) : mode === "week" ? (
-        <WeekGrid days={days} today={today} tasks={applyQueued(tasks)} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
       ) : (
-        <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+        <div key={swipe.slideKey} className={swipe.slideClass}>
+          {mode === "week" ? (
+            <WeekGrid days={days} today={today} tasks={applyQueued(tasks)} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+          ) : (
+            <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+          )}
+        </div>
       )}
     </div>
   );

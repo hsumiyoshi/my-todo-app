@@ -4052,6 +4052,51 @@ button.waiting-line.question:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* 横のスワイプはめくる操作に使う。ブラウザの「戻る」に取られないよう、横の指の動きは画面で受ける */
+.timeline-main,
+.calendar-pane {
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: none;
+}
+html,
+body {
+  overscroll-behavior-x: none;
+}
+
+/* 横のスワイプでめくった時に、中身を少しだけ横から滑り込ませる(めくったことが分かるように) */
+@keyframes swipe-in-next {
+  from {
+    opacity: 0.4;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes swipe-in-prev {
+  from {
+    opacity: 0.4;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.swipe-in-next {
+  animation: swipe-in-next 0.18s ease-out;
+}
+.swipe-in-prev {
+  animation: swipe-in-prev 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .swipe-in-next,
+  .swipe-in-prev {
+    animation: none;
+  }
+}
+
 /* 日表示の今の時刻の線 */
 .now-line {
   position: absolute;
@@ -5588,10 +5633,27 @@ button.horizon-head {
   margin: 0 0 6px;
   line-height: 1.6;
 }
+/* 図は画面の高さの枠の中で、縦横に動かして見る(枠が無いと縦は画面ごと送られ、横は左上に固定されて見えた)。
+   マウスは掴んで動かす。指はそのまま縦横に送れる */
 .deps-canvas-scroll {
   overflow: auto;
+  height: calc(100dvh - 190px);
+  min-height: 320px;
   padding: 4px 2px 24px;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+@media (pointer: fine) {
+  .deps-canvas-scroll {
+    cursor: grab;
+  }
+  .deps-canvas-scroll.panning {
+    cursor: grabbing;
+    user-select: none;
+  }
 }
 .deps-canvas {
   position: relative;
