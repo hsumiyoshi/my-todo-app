@@ -76,10 +76,30 @@ function itemsOn(tasks: ApiTask[], day: string): DayItem[] {
     if (t.dueDate === day && !t.timeBlockStart?.startsWith(day) && t.scheduledDate !== day) dated.push({ task: t, kind: "due" });
   }
   blocks.sort((a, b) => a.startMin! - b.startMin!);
-  return [...blocks, ...dated];
+  // 済んだ物は後ろへ回す(終日の行・月のマスが完了で埋まり、残りが見えなかった)
+  const all = [...blocks, ...dated];
+  return [...all.filter((it) => !struckOf(it.task)), ...all.filter((it) => struckOf(it.task))];
 }
 
 const struckOf = (t: ApiTask) => t.status === "done" || t.status === "archived";
+
+/** 済んだ物の数の札。押すと、隠した完了を出す・しまう */
+function DoneToggle({ count, open, onToggle }: { count: number; open: boolean; onToggle: () => void }) {
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      className={`cal-done-toggle ${open ? "open" : ""}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      title={open ? "完了をしまう" : "完了を出す"}
+    >
+      ✓{count}
+    </button>
+  );
+}
 
 /**
  * 週・月のカレンダー。日のタイムラインと同じデータ(タイムブロック・予定日・締切)を、
@@ -253,6 +273,8 @@ function WeekGrid({
   const finePointer = useFinePointer();
   // 長押しで選んだ、置き先を待っているタスク。次に時間の格子をタップした所に置く
   const [placing, setPlacing] = useState<Placing | null>(null);
+  // 終日の行の完了は、ふだんは数だけ出してしまう(押すと週の全日で出す)
+  const [showDone, setShowDone] = useState(false);
   const cancelPlacing = useCallback(() => setPlacing(null), []);
   // 長押しの後の click 1回(指を離した時の物)だけを抑える
   const hold = () => {
@@ -410,15 +432,20 @@ function WeekGrid({
       {/* 時刻の無い物(予定日・締切)は、格子の上の終日の行に出す。格子へドラッグすると時間枠になる */}
       <div className="cal-allday">
         <div className="cal-gutter cal-allday-label">終日</div>
-        {days.map((day) => (
-          <div key={day} className="cal-allday-cell">
-            {itemsOn(tasks, day)
-              .filter((it) => it.kind !== "block")
-              .map((it) => (
-                <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} drag={allDayDrag(it.task)} />
-              ))}
-          </div>
-        ))}
+        {days.map((day) => {
+          const items = itemsOn(tasks, day).filter((it) => it.kind !== "block");
+          const done = items.filter((it) => struckOf(it.task)).length;
+          return (
+            <div key={day} className="cal-allday-cell">
+              {items
+                .filter((it) => showDone || !struckOf(it.task))
+                .map((it) => (
+                  <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} drag={allDayDrag(it.task)} />
+                ))}
+              <DoneToggle count={done} open={showDone} onToggle={() => setShowDone((v) => !v)} />
+            </div>
+          );
+        })}
       </div>
       <div className="cal-week-scroll" ref={scrollRef}>
         <div className="cal-week-body" style={{ height: 24 * 60 * PX_PER_MIN }}>
@@ -605,7 +632,10 @@ function MonthGrid({
       </div>
       <div className="cal-month-grid">
         {days.map((day) => {
-          const items = itemsOn(tasks, day);
+          // 月のマスには済んでいない物だけを出し、完了は数だけ添える(押すとその日を開く)
+          const all = itemsOn(tasks, day);
+          const items = all.filter((it) => !struckOf(it.task));
+          const done = all.length - items.length;
           const shown = items.slice(0, MONTH_CELL_MAX);
           const rest = items.length - shown.length;
           return (
@@ -647,6 +677,19 @@ function MonthGrid({
                   }}
                 >
                   +{rest}件
+                </button>
+              )}
+              {done > 0 && (
+                <button
+                  type="button"
+                  className="cal-done-toggle"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDay(day);
+                  }}
+                  title={`完了 ${done}件(押すとこの日を開く)`}
+                >
+                  ✓{done}
                 </button>
               )}
             </div>

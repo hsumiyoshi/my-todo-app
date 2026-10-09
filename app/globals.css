@@ -5431,6 +5431,22 @@ button.horizon-head {
   background: var(--accent);
   color: var(--surface);
 }
+/* 済んだ物の数(✓3)。押すと完了を出す・しまう。月ではその日を開く */
+.cal-done-toggle {
+  align-self: flex-start;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.cal-done-toggle.open {
+  color: var(--text-2);
+  background: var(--selected);
+}
 .cal-more {
   align-self: flex-start;
   padding: 0 4px;
