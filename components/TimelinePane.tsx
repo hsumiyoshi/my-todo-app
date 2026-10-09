@@ -705,7 +705,8 @@ export default function TimelinePane({
                   }
                 }}
               >
-                <div className="block-time">
+                {/* 時刻は格子の位置で分かるので、行には出さない。正時でない始まり(17:15 など)だけ小さく添える */}
+                <div className="block-row">
                   <span
                     className="drag-grip"
                     title="ドラッグして移動"
@@ -714,7 +715,13 @@ export default function TimelinePane({
                   >
                     ⠿
                   </span>
-                  {formatTime(startMin)}–{formatTime(effEnd)}
+                  <div className="block-title">
+                    <span className="block-st" title={STATUS_LABELS[place] ?? place}>
+                      <StatusIcon status={place} size={12} />
+                    </span>
+                    {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
+                  </div>
+                  {startMin % 60 !== 0 && <span className="block-at">{formatTime(startMin)}</span>}
                   <button
                     className="block-remove"
                     title="配置を解除"
@@ -725,12 +732,6 @@ export default function TimelinePane({
                   >
                     ×
                   </button>
-                </div>
-                <div className="block-title">
-                  <span className="block-st" title={STATUS_LABELS[place] ?? place}>
-                    <StatusIcon status={place} size={12} />
-                  </span>
-                  {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
                 </div>
                 <div
                   className="block-resize"

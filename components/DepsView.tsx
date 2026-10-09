@@ -20,6 +20,7 @@ interface GraphNode {
   dueDate: string | null;
   blocked: boolean;
   doing: boolean;
+  held: boolean;
   ready: boolean;
   waiting: number;
 }
@@ -222,6 +223,7 @@ export default function DepsView() {
     return {
       blocked: ns.filter((n) => n.blocked).length,
       doing: ns.filter((n) => n.doing).length,
+      held: ns.filter((n) => n.held).length,
       ready: ns.filter((n) => n.ready).length,
     };
   }, [view]);
@@ -256,6 +258,7 @@ export default function DepsView() {
           <span className="deps-summary">
             <span className="deps-key blocked">🔒 前提待ち {counts.blocked}</span>
             <span className="deps-key doing">◐ 着手中 {counts.doing}</span>
+            <span className="deps-key held">⏳ 待ち {counts.held}</span>
             <span className="deps-key ready">▶ 着手可 {counts.ready}</span>
           </span>
         )}
@@ -342,7 +345,7 @@ export default function DepsView() {
             </svg>
             {laid.placed.map((n) => {
               const resolved = RESOLVED.includes(n.status);
-              const state = resolved ? "resolved" : n.blocked ? "blocked" : n.doing ? "doing" : n.ready ? "ready" : "open";
+              const state = resolved ? "resolved" : n.blocked ? "blocked" : n.doing ? "doing" : n.held ? "held" : n.ready ? "ready" : "open";
               return (
                 <button
                   key={n.id}
@@ -370,7 +373,9 @@ export default function DepsView() {
                         ? "🔒 前提待ち"
                         : state === "doing"
                           ? "◐ 着手中"
-                          : state === "ready"
+                          : state === "held"
+                            ? "⏳ 待ち"
+                            : state === "ready"
                             ? "▶ 着手可"
                             : state === "resolved"
                               ? STATUS_LABELS[n.status]

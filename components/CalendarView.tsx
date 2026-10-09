@@ -557,7 +557,8 @@ function WeekGrid({
                         }
                       }}
                     >
-                      <span className="cal-block-time">{formatTime(startMin)}</span>
+                      {/* 時刻は格子の位置で分かるので、正時でない始まり(17:15 など)だけ出す */}
+                      {startMin % 60 !== 0 && <span className="cal-block-time">{formatTime(startMin)}</span>}
                       <span className="cal-block-title">
                         <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
                           <StatusIcon status={place} size={10} />

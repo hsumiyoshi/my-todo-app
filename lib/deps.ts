@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { taskDeps, tasks, type TaskRow } from "./schema";
 import type { Actor } from "./auth";
 import { logActivity, ValidationError } from "./tasks";
+import { isWaitingOn } from "./place";
 
 /**
  * タスクの依存関係(「#5 は #22 が終わるまで着手できない」)。
@@ -178,7 +179,9 @@ export interface GraphNode {
   blocked: boolean;
   /** 前提は終わっていて、もう手を付けている(Doing・判断待ち) */
   doing: boolean;
-  /** 終わっておらず、終わっていない前提も無く、まだ手を付けていない(今すぐ着手できる) */
+  /** 前提は終わっているが、誰か(何か)を待っている Todo(他者待ち) */
+  held: boolean;
+  /** 終わっておらず、終わっていない前提も無く、まだ手を付けておらず、待ってもいない(今すぐ着手できる) */
   ready: boolean;
   /** これが終わるのを(間接も含めて)待っている、終わっていないタスクの数。詰まりの大きさ */
   waiting: number;
@@ -239,7 +242,8 @@ export function dependencyGraph(opts: { project?: string; includeDone?: boolean 
       dueDate: t.dueDate,
       blocked,
       doing: open && !blocked && IN_HAND.includes(t.status),
-      ready: open && !blocked && !IN_HAND.includes(t.status),
+      held: open && !blocked && isWaitingOn(t),
+      ready: open && !blocked && !IN_HAND.includes(t.status) && !isWaitingOn(t),
       waiting,
     };
   });

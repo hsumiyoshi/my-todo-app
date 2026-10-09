@@ -1739,13 +1739,30 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   background: var(--surface-2);
 }
 
-.block-time {
-  font-size: var(--fs-xs);
-  color: var(--text-2);
+/* 予定の1行: つかみ・題名・(正時でない時だけ)始まりの時刻・× */
+.block-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 5px;
+  min-width: 0;
+}
+.block-row .block-title {
+  flex: 1;
+  min-width: 0;
+}
+/* 高さのある予定は、題名を3行まで折り返す */
+.time-block:not(.compact) .block-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.block-at {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
+  line-height: 1.6;
 }
 
 .block-remove {
@@ -1786,13 +1803,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 0 8px;
 }
 
-.time-block.compact .block-time {
-  flex-shrink: 0;
-}
-
-.time-block.compact .block-title {
+.time-block.compact .block-row {
   flex: 1;
-  min-width: 0;
+  align-items: center;
 }
 /* 進み具合のアイコン(○ Todo・◐ Doing・✓ Done・待ち)。題名の頭に置く */
 .block-st,
@@ -2349,8 +2362,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .time-block {
     padding: 4px 10px;
   }
-  .block-time {
-    font-size: var(--fs-sm);
+  .block-row {
     gap: 8px;
   }
   .block-title {
@@ -5594,9 +5606,7 @@ button.horizon-head {
     height: 28px;
     margin-top: -14px;
   }
-  .time-block.compact .block-time {
-    font-size: var(--fs-xs);
-  }
+
 }
 /* 指で運んでいる間、指の少し上に出す置き先(指の下は見えない) */
 .drag-ghost {
@@ -5657,6 +5667,9 @@ button.horizon-head {
 }
 .deps-key.doing {
   color: var(--text-2);
+}
+.deps-key.held {
+  color: var(--warning-text);
 }
 .deps-empty p {
   margin: 0 0 6px;
@@ -5746,6 +5759,10 @@ button.horizon-head {
   border-left-color: var(--accent);
   border-color: var(--accent);
 }
+/* 待ち(他者待ち)は、タイムラインと同じく待ちの色の帯にする */
+.dep-node.held {
+  border-left-color: #c9770a;
+}
 /* 着手中は、着手可(枠を青)と見分けられるよう、左の帯だけ青にして中を薄く塗る */
 .dep-node.doing {
   border-left-color: var(--accent);
@@ -5787,6 +5804,9 @@ button.horizon-head {
 }
 .dep-state.doing {
   color: var(--text-2);
+}
+.dep-state.held {
+  color: var(--warning-text);
 }
 .dep-state.resolved {
   color: var(--text-3);
