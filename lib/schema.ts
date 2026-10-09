@@ -76,7 +76,7 @@ export const dayNotes = sqliteTable("day_notes", {
   createdBy: text("created_by").notNull(),
 });
 
-/** 逆引きリファレンスの型(場面ごと)。正は事業側の docs/reference.md */
+/** 逆引きリファレンスの型(場面ごと)。正はこの表(事業側のファイルは廃止した) */
 export const referenceItems = sqliteTable("reference_items", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   scene: integer("scene").notNull(),

@@ -44,7 +44,7 @@ export default function ReferenceView() {
       {scenes === null ? (
         <div className="empty">読み込み中…</div>
       ) : scenes.length === 0 ? (
-        <div className="empty">まだ入っていません。事業AIが docs/reference.md を流し込むと出ます</div>
+        <div className="empty">まだ入っていません。事業AIが set_reference で入れると出ます</div>
       ) : (
         <div className="ref-page">
           <p className="ref-lead">

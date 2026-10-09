@@ -630,13 +630,13 @@ const handler = createMcpHandler(
       "set_reference",
       {
         description:
-          "逆引きリファレンス(仕事の節目で当てる型)を丸ごと入れ替える。正は事業側の docs/reference.md。そのファイルを直したら、場面ごとの表をこの形で流し込む。人間の画面では、着手・決める・AIへの依頼・行き詰まり・夜の節目にその場面の型が出る。型の文言が同じなら、当てた回数は引き継ぐ",
+          "逆引きリファレンス(仕事の節目で当てる型)を書き込む。正はこのアプリのデータベースで、別のファイルに写しを持たない(読むのは get_reference)。merge=true なら渡した型だけを足す・直し、他の場面・型は残す。1件だけ足す・直す時はこちらを使う。merge を付けないと丸ごと入れ替え、渡さなかった場面・型は消える。人間の画面では、着手・決める・AIへの依頼・行き詰まり・夜の節目にその場面の型が出る。型の文言が同じなら、当てた回数は引き継ぐ",
         inputSchema: {
           scenes: z
             .array(
               z.object({
                 no: z.number().int().describe("場面の番号(1〜99)。1=着手 3=決める 5=人に届ける 6=行き詰まり 8=夜 が節目に出る"),
-                title: z.string().describe("場面の名前(例: 作業に着手するとき)"),
+                title: z.string().optional().describe("場面の名前(例: 作業に着手するとき)。merge で、すでにある場面なら省ける"),
                 when: z.string().optional().describe("こんなとき(例: タスクに着手する・完了条件を書く)"),
                 items: z.array(
                   z.object({
@@ -648,12 +648,16 @@ const handler = createMcpHandler(
                 ),
               })
             )
-            .describe("場面の一覧(20件まで、1場面30型まで)"),
+            .describe("場面の一覧(20件まで、1場面30型まで)。merge の時は、足す・直す型のある場面だけを渡す"),
+          merge: z
+            .boolean()
+            .optional()
+            .describe("true: 渡した型だけを足す・直す(同じ場面で文言が同じ型は一言・出典を書き換える)。省略: 丸ごと入れ替える"),
         },
       },
-      async ({ scenes }) => {
+      async ({ scenes, merge }) => {
         try {
-          return ok({ ok: true, ...setReference(scenes, writer()) });
+          return ok({ ok: true, ...setReference(scenes, writer(), { merge: merge === true }) });
         } catch (err) {
           return fail(err);
         }

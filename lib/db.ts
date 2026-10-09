@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS day_notes (
 );
 CREATE INDEX IF NOT EXISTS idx_day_notes_date ON day_notes(date);
 
--- 逆引きリファレンス(仕事の節目で当てる型)。正は事業側の docs/reference.md で、事業AIが流し込む
+-- 逆引きリファレンス(仕事の節目で当てる型)。正はこの表で、事業AIが set_reference で直す
 CREATE TABLE IF NOT EXISTS reference_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   scene INTEGER NOT NULL,

@@ -6,7 +6,8 @@ import { getTask, logActivity, ValidationError } from "./tasks";
 
 /**
  * 逆引きリファレンス(仕事の節目で当てる型)。
- * 正は事業側の docs/reference.md。事業AIが直したら set_reference で丸ごと流し込む(ここで手で直さない)。
+ * アプリのデータベースが正(2026-10-08 に事業側の docs/reference.md を廃止した)。
+ * 読むのは get_reference、直すのは set_reference(1件だけなら merge)。
  * 画面は節目(着手・決める・AIへの依頼・行き詰まり・夜)にその場面の型を出し、
  * 当てた型を1行残す。空欄が続けば身に付いていない印(元の文書の使い方)
  */
@@ -74,46 +75,117 @@ export function getReference(): { scenes: ReferenceScene[]; updatedAt: string | 
   return { scenes, updatedAt: m?.at ?? null, updatedBy: m?.by ?? null };
 }
 
-/** 丸ごと入れ替える。当てた記録は型の文言で数えるので、文言が同じ型は回数を引き継ぐ */
-export function setReference(raw: unknown, actor: Actor): { scenes: number; items: number } {
+type Row = typeof referenceItems.$inferInsert;
+
+/**
+ * 渡された場面を検める。merge の時は、すでにある場面の title を省ける
+ * (省いた場面は title を "" で返し、書き込む側が今の名前を使う)
+ */
+function parseScenes(raw: unknown, merge: boolean, known: Set<number>): { no: number; title: string; when?: string; rows: Row[] }[] {
   if (!Array.isArray(raw) || raw.length === 0) throw new ValidationError("scenes を1件以上の配列で渡してください");
   if (raw.length > LIMITS.scenes) throw new ValidationError(`場面は${LIMITS.scenes}件までです`);
-  const rows: (typeof referenceItems.$inferInsert)[] = [];
-  const seenScene = new Set<number>();
+  const out: { no: number; title: string; when?: string; rows: Row[] }[] = [];
   for (const s of raw as Record<string, unknown>[]) {
     const no = s?.no;
     if (typeof no !== "number" || !Number.isInteger(no) || no < 1 || no > 99) throw new ValidationError("場面の no は 1〜99 の整数です");
-    if (seenScene.has(no)) throw new ValidationError(`場面 ${no} が重なっています`);
-    seenScene.add(no);
-    const title = text(s.title, `場面${no}の title`, LIMITS.title)!;
+    if (out.some((o) => o.no === no)) throw new ValidationError(`場面 ${no} が重なっています`);
+    const title = text(s.title, `場面${no}の title`, LIMITS.title, !(merge && known.has(no))) ?? "";
     const when = text(s.when, `場面${no}の when`, LIMITS.when, false);
     const items = s.items;
     if (!Array.isArray(items) || items.length === 0) throw new ValidationError(`場面${no}の items を1件以上で渡してください`);
     if (items.length > LIMITS.items) throw new ValidationError(`場面${no}の型は${LIMITS.items}件までです`);
+    const rows: Row[] = [];
     items.forEach((it: Record<string, unknown>, i: number) => {
       const url = text(it?.url, `場面${no}の型${i + 1}の url`, LIMITS.url, false);
       if (url && !/^https?:\/\//.test(url)) throw new ValidationError(`場面${no}の型${i + 1}の url は http(s) で始めてください`);
+      const pattern = text(it?.pattern, `場面${no}の型${i + 1}の pattern`, LIMITS.pattern)!;
+      if (rows.some((r) => r.pattern === pattern)) throw new ValidationError(`場面${no}に同じ型が2つあります: ${pattern}`);
       rows.push({
         scene: no,
         sceneTitle: title,
         sceneWhen: when ?? null,
-        pattern: text(it?.pattern, `場面${no}の型${i + 1}の pattern`, LIMITS.pattern)!,
+        pattern,
         note: text(it?.note, `場面${no}の型${i + 1}の note`, LIMITS.note)!,
         source: text(it?.source, `場面${no}の型${i + 1}の source`, LIMITS.source, false) ?? null,
         sourceUrl: url ?? null,
         sort: i,
       });
     });
+    out.push({ no, title, ...(when ? { when } : {}), rows });
   }
+  return out;
+}
+
+/**
+ * 型を書き込む。当てた記録は型の文言で数えるので、文言が同じ型は回数を引き継ぐ。
+ * - 既定(merge なし): 丸ごと入れ替える。渡さなかった場面・型は消える
+ * - merge: 渡した型だけを足す・直す。同じ場面に同じ文言の型があれば一言・出典を書き換え、無ければ末尾に足す。
+ *   渡さなかった場面・型はそのまま残す(1件だけ直す時に、他を消す事故を防ぐ)
+ */
+export function setReference(
+  raw: unknown,
+  actor: Actor,
+  opts: { merge?: boolean } = {}
+): { scenes: number; items: number; added?: number; updated?: number } {
   const db = getDb();
+  const existing = db.select().from(referenceItems).orderBy(asc(referenceItems.scene), asc(referenceItems.sort)).all();
+  const known = new Set(existing.map((r) => r.scene));
+  const parsed = parseScenes(raw, opts.merge === true, known);
+  const stamp = sql`INSERT OR REPLACE INTO meta (key, value) VALUES (${META_KEY}, ${JSON.stringify({ at: new Date().toISOString(), by: actor })})`;
+  if (!opts.merge) {
+    const rows = parsed.flatMap((p) => p.rows);
+    db.transaction((tx) => {
+      tx.delete(referenceItems).run();
+      for (const r of rows) tx.insert(referenceItems).values(r).run();
+      tx.run(stamp);
+    });
+    return { scenes: parsed.length, items: rows.length };
+  }
+  // merge: 書き込んだ後の件数が上限を超えないかを先に確かめる
+  const sceneNos = new Set([...known, ...parsed.map((p) => p.no)]);
+  if (sceneNos.size > LIMITS.scenes) throw new ValidationError(`場面は${LIMITS.scenes}件までです`);
+  let added = 0;
+  let updated = 0;
+  const plan: { insert: Row[]; update: { id: number; row: Row }[]; scene: { no: number; title: string; when: string | null | undefined }[] } = {
+    insert: [],
+    update: [],
+    scene: [],
+  };
+  for (const p of parsed) {
+    const cur = existing.filter((r) => r.scene === p.no);
+    const title = p.title || cur[0]?.sceneTitle || "";
+    // when は渡した時だけ書き換える
+    const when = p.when !== undefined ? p.when : cur[0]?.sceneWhen ?? null;
+    let sort = cur.reduce((m, r) => Math.max(m, r.sort), -1) + 1;
+    const fresh = p.rows.filter((r) => !cur.some((c) => c.pattern === r.pattern)).length;
+    if (cur.length + fresh > LIMITS.items) throw new ValidationError(`場面${p.no}の型は${LIMITS.items}件までです`);
+    for (const r of p.rows) {
+      const hit = cur.find((c) => c.pattern === r.pattern);
+      const row = { ...r, sceneTitle: title, sceneWhen: when };
+      if (hit) {
+        plan.update.push({ id: hit.id, row: { ...row, sort: hit.sort } });
+        updated++;
+      } else {
+        plan.insert.push({ ...row, sort: sort++ });
+        added++;
+      }
+    }
+    plan.scene.push({ no: p.no, title, when });
+  }
   db.transaction((tx) => {
-    tx.delete(referenceItems).run();
-    for (const r of rows) tx.insert(referenceItems).values(r).run();
-    tx.run(
-      sql`INSERT OR REPLACE INTO meta (key, value) VALUES (${META_KEY}, ${JSON.stringify({ at: new Date().toISOString(), by: actor })})`
-    );
+    for (const u of plan.update)
+      tx.update(referenceItems)
+        .set({ note: u.row.note, source: u.row.source, sourceUrl: u.row.sourceUrl })
+        .where(eq(referenceItems.id, u.id))
+        .run();
+    for (const r of plan.insert) tx.insert(referenceItems).values(r).run();
+    // 場面の名前・こんなときは、その場面のすべての型にそろえる
+    for (const s of plan.scene)
+      tx.update(referenceItems).set({ sceneTitle: s.title, sceneWhen: s.when ?? null }).where(eq(referenceItems.scene, s.no)).run();
+    tx.run(stamp);
   });
-  return { scenes: seenScene.size, items: rows.length };
+  const total = db.get<{ n: number }>(sql`SELECT count(*) AS n FROM reference_items`);
+  return { scenes: sceneNos.size, items: Number(total?.n ?? 0), added, updated };
 }
 
 /**

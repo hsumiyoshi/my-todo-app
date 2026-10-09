@@ -66,3 +66,45 @@ test("リファレンス: 当てるとタスクの履歴に1行残り、入れ�
   throwsWith(() => recordReferenceUse(3, "判断と決断を分ける", null, "human"), /ありません/);
   throwsWith(() => recordReferenceUse(1, "未完了は成果ゼロ", "no-such-task", "human"), /タスク/);
 });
+
+test("リファレンス(#168): merge は渡した型だけを足す・直し、他の場面・型と当てた回数は残す", () => {
+  setReference(SCENES, AI);
+  recordReferenceUse(1, "未完了は成果ゼロ", null, "human");
+  const before = getReference().scenes[0].items[0].uses;
+  const r = setReference(
+    [
+      {
+        no: 1,
+        items: [
+          { pattern: "未完了は成果ゼロ", note: "完了の形を先に書き、途中で止めない" },
+          { pattern: "新しい型", note: "末尾に足す" },
+        ],
+      },
+    ],
+    AI,
+    { merge: true }
+  );
+  assert.deepEqual(r, { scenes: 2, items: 4, added: 1, updated: 1 });
+  const sc = getReference().scenes;
+  assert.deepEqual(sc.map((s) => s.no), [1, 3]);
+  // 場面の名前・こんなときは、省けば今のまま
+  assert.equal(sc[0].title, "作業に着手するとき");
+  assert.equal(sc[0].when, "タスクに着手する・完了条件を書く");
+  assert.deepEqual(sc[0].items.map((i) => i.pattern), ["未完了は成果ゼロ", "完了条件を相手の言葉のまま書く", "新しい型"]);
+  assert.equal(sc[0].items[0].note, "完了の形を先に書き、途中で止めない");
+  assert.equal(sc[0].items[0].uses, before);
+  // 渡さなかった場面3は消えない
+  assert.equal(sc[1].items[0].pattern, "判断と決断を分ける");
+});
+
+test("リファレンス(#168): merge で新しい場面を足す時は title が要る。上限は書き込んだ後の件数で見る", () => {
+  setReference(SCENES, AI);
+  throwsWith(() => setReference([{ no: 5, items: [{ pattern: "p", note: "n" }] }], AI, { merge: true }), /title/);
+  setReference([{ no: 5, title: "人に届けるとき", items: [{ pattern: "p", note: "n" }] }], AI, { merge: true });
+  assert.deepEqual(getReference().scenes.map((s) => s.no), [1, 3, 5]);
+  const many = Array.from({ length: 29 }, (_, i) => ({ pattern: `型${i}`, note: "n" }));
+  throwsWith(() => setReference([{ no: 1, items: many }], AI, { merge: true }), /30件/);
+  // 丸ごと入れ替え(merge なし)では、場面の title を省けない
+  throwsWith(() => setReference([{ no: 1, items: [{ pattern: "p", note: "n" }] }], AI), /title/);
+  assert.equal(getReference().scenes[0].items.length, 2);
+});
