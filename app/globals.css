@@ -5412,12 +5412,17 @@ button.horizon-head {
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-/* スマホ: 列が細いので、時刻を詰めて題を優先する */
+/* スマホ: 列が細いので、時刻を詰めて題を優先する。
+   時刻の欄は「23:00」が欠けずに入る幅にする(30px では頭の数字が切れ、11:00 が 1:00 に見えた) */
 @media (max-width: 640px) {
   .cal-week-head,
   .cal-allday,
   .cal-week-body {
-    grid-template-columns: 30px repeat(7, minmax(0, 1fr));
+    grid-template-columns: 36px repeat(7, minmax(0, 1fr));
+  }
+  .cal-hour-label {
+    right: 3px;
+    letter-spacing: -0.02em;
   }
   .cal-block-time,
   .cal-chip-time {
