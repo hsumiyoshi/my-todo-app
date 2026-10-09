@@ -16,7 +16,9 @@ import {
   type Placing,
 } from "./placeMode";
 import { usePolling } from "./usePolling";
-import { STATUS_DOT, type ApiTask } from "./types";
+import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
+import StatusIcon from "./StatusIcon";
+import { placeOf } from "@/lib/place";
 import { applyQueued, changeBlock, QUEUE_EVENT } from "./taskActions";
 import { DayBadges, isHoliday, useDayLabels, type DayLabel } from "./DayLabels";
 import {
@@ -196,11 +198,12 @@ function ItemChip({
   drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean; onLongPress: () => void; hold: () => void; fine: boolean; selected: boolean; finger: FingerDrag };
 }) {
   const { task, kind } = item;
-  const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
+  const place = placeOf(task);
+  const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
   return (
     <button
       type="button"
-      className={`cal-chip cal-kind-${kind} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""}`}
+      className={`cal-chip cal-kind-${kind} st-${place} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""}`}
       style={kind === "due" ? undefined : { borderLeftColor: color }}
       title={drag ? `${task.title}(時間の格子へドラッグすると時間枠に置く)` : task.title}
       draggable={!!drag && drag.fine}
@@ -218,6 +221,9 @@ function ItemChip({
         if (!drag?.suppressed()) onEdit(task);
       }}
     >
+      <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
+        <StatusIcon status={place} size={10} />
+      </span>
       {kind === "block" && <span className="cal-chip-time">{formatTime(item.startMin!)}</span>}
       {kind === "due" && <span className="cal-chip-due">締切</span>}
       <span className="cal-chip-title">{task.title}</span>
@@ -503,11 +509,12 @@ function WeekGrid({
                 )}
                 {layoutBlocks(blocked).map(({ task, startMin, endMin, lane, lanes }) => {
                   const effEnd = Math.max(endMin, startMin + 15);
-                  const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
+                  const place = placeOf(task);
+                  const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
                   return (
                     <div
                       key={task.id}
-                      className={`cal-block ${struckOf(task) ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
+                      className={`cal-block st-${place} ${struckOf(task) ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
                       title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
                       style={{
                         top: startMin * PX_PER_MIN,
@@ -515,7 +522,7 @@ function WeekGrid({
                         left: `calc(${(lane * 100) / lanes}% + 1px)`,
                         width: `calc(${100 / lanes}% - 3px)`,
                         borderLeftColor: color,
-                        background: `color-mix(in srgb, ${color} 15%, var(--surface))`,
+                        background: `color-mix(in srgb, ${color} ${place === "doing" ? 30 : 15}%, var(--surface))`,
                       }}
                       draggable={finePointer}
                       {...longPressHandlers(
@@ -551,7 +558,12 @@ function WeekGrid({
                       }}
                     >
                       <span className="cal-block-time">{formatTime(startMin)}</span>
-                      <span className="cal-block-title">{task.title}</span>
+                      <span className="cal-block-title">
+                        <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
+                          <StatusIcon status={place} size={10} />
+                        </span>
+                        {task.title}
+                      </span>
                     </div>
                   );
                 })}

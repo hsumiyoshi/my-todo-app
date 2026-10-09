@@ -1794,6 +1794,16 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   flex: 1;
   min-width: 0;
 }
+/* 進み具合のアイコン(○ Todo・◐ Doing・✓ Done・待ち)。題名の頭に置く */
+.block-st,
+.cal-st {
+  display: inline-flex;
+  flex: none;
+  vertical-align: -1px;
+}
+.block-st {
+  margin-right: 4px;
+}
 
 .block-remove:hover {
   color: var(--danger);
@@ -5337,6 +5347,13 @@ button.horizon-head {
 .cal-chip.cal-kind-due {
   border-left-color: var(--danger);
 }
+/* Doing は中を濃く塗る(Todo と同じ青なので、アイコンの出ないスマホの月でも見分けられるように) */
+.cal-chip.st-doing {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+.cal-block-title .cal-st {
+  margin-right: 2px;
+}
 .cal-chip-title {
   min-width: 0;
   overflow: hidden;
@@ -5426,6 +5443,10 @@ button.horizon-head {
   }
   .cal-block-time,
   .cal-chip-time {
+    display: none;
+  }
+  /* 終日・月の札は2〜3文字しか入らないので、アイコンは出さず塗りで見分ける(週の時間枠には出す) */
+  .cal-chip .cal-st {
     display: none;
   }
   /* 新しいタスクの入力欄は、押した時刻を見せる。16px 未満だと iOS が入力時に拡大する */

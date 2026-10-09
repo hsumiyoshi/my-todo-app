@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
-import { STATUS_DOT, type ApiTask } from "./types";
+import { placeOf } from "@/lib/place";
+import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
 import { ASSIGNEE_KEY } from "./Sidebar";
 
 const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
@@ -649,7 +650,9 @@ export default function TimelinePane({
             const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;
             const height = Math.max((effEnd - startMin) * PX_PER_MIN, 20);
             const width = 100 / lanes;
-            const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
+            // 進み具合は形(○ ◐ ✓)と色で出す。Todo と Doing は同じ青なので、Doing は中を濃く塗る
+            const place = placeOf(task);
+            const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
             const struck = task.status === "done" || task.status === "archived";
             // 指の端末では時刻の行が高いので、75分未満(高さ 60px 未満)は時刻と題名を1行にする
             // (45〜60分の予定の題名が枠の外へ切れて読めなかった)
@@ -657,7 +660,7 @@ export default function TimelinePane({
             return (
               <div
                 key={task.id}
-                className={`time-block ${struck ? "struck" : ""} ${compact ? "compact" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
+                className={`time-block st-${place} ${struck ? "struck" : ""} ${compact ? "compact" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
                 title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
                 style={{
                   top,
@@ -665,7 +668,7 @@ export default function TimelinePane({
                   left: `calc(46px + (100% - 52px) * ${(lane * width) / 100})`,
                   width: `calc((100% - 52px) * ${width / 100} - 4px)`,
                   borderLeftColor: color,
-                  background: `color-mix(in srgb, ${color} 13%, var(--surface))`,
+                  background: `color-mix(in srgb, ${color} ${place === "doing" ? 28 : 13}%, var(--surface))`,
                 }}
                 draggable={finePointer}
                 {...longPressHandlers(
@@ -724,6 +727,9 @@ export default function TimelinePane({
                   </button>
                 </div>
                 <div className="block-title">
+                  <span className="block-st" title={STATUS_LABELS[place] ?? place}>
+                    <StatusIcon status={place} size={12} />
+                  </span>
                   {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
                 </div>
                 <div
