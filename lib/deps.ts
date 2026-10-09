@@ -162,6 +162,9 @@ function reachesIn(edges: { taskId: string; dependsOn: string }[], from: string,
   return false;
 }
 
+/** 手を付けている置き場。依存図で「着手可」と分けて「着手中」と出す */
+const IN_HAND = ["doing", "waiting"];
+
 export interface GraphNode {
   id: string;
   seq: number | null;
@@ -173,7 +176,9 @@ export interface GraphNode {
   dueDate: string | null;
   /** 終わっていない前提がある */
   blocked: boolean;
-  /** 終わっておらず、終わっていない前提も無い(今すぐ着手できる) */
+  /** 前提は終わっていて、もう手を付けている(Doing・判断待ち) */
+  doing: boolean;
+  /** 終わっておらず、終わっていない前提も無く、まだ手を付けていない(今すぐ着手できる) */
   ready: boolean;
   /** これが終わるのを(間接も含めて)待っている、終わっていないタスクの数。詰まりの大きさ */
   waiting: number;
@@ -233,7 +238,8 @@ export function dependencyGraph(opts: { project?: string; includeDone?: boolean 
       assigneeId: t.assigneeId,
       dueDate: t.dueDate,
       blocked,
-      ready: open && !blocked,
+      doing: open && !blocked && IN_HAND.includes(t.status),
+      ready: open && !blocked && !IN_HAND.includes(t.status),
       waiting,
     };
   });

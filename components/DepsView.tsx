@@ -19,6 +19,7 @@ interface GraphNode {
   assigneeId: string | null;
   dueDate: string | null;
   blocked: boolean;
+  doing: boolean;
   ready: boolean;
   waiting: number;
 }
@@ -218,7 +219,11 @@ export default function DepsView() {
 
   const counts = useMemo(() => {
     const ns = view?.nodes ?? [];
-    return { blocked: ns.filter((n) => n.blocked).length, ready: ns.filter((n) => n.ready).length };
+    return {
+      blocked: ns.filter((n) => n.blocked).length,
+      doing: ns.filter((n) => n.doing).length,
+      ready: ns.filter((n) => n.ready).length,
+    };
   }, [view]);
 
   const S = size;
@@ -250,6 +255,7 @@ export default function DepsView() {
         {view && view.nodes.length > 0 && (
           <span className="deps-summary">
             <span className="deps-key blocked">🔒 前提待ち {counts.blocked}</span>
+            <span className="deps-key doing">◐ 着手中 {counts.doing}</span>
             <span className="deps-key ready">▶ 着手可 {counts.ready}</span>
           </span>
         )}
@@ -336,7 +342,7 @@ export default function DepsView() {
             </svg>
             {laid.placed.map((n) => {
               const resolved = RESOLVED.includes(n.status);
-              const state = resolved ? "resolved" : n.blocked ? "blocked" : n.ready ? "ready" : "open";
+              const state = resolved ? "resolved" : n.blocked ? "blocked" : n.doing ? "doing" : n.ready ? "ready" : "open";
               return (
                 <button
                   key={n.id}
@@ -360,7 +366,15 @@ export default function DepsView() {
                     <StatusIcon status={n.status} size={12} />
                     {n.seq !== null && <span className="task-id">#{n.seq}</span>}
                     <span className={`dep-state ${state}`}>
-                      {state === "blocked" ? "🔒 前提待ち" : state === "ready" ? "▶ 着手可" : state === "resolved" ? STATUS_LABELS[n.status] : ""}
+                      {state === "blocked"
+                        ? "🔒 前提待ち"
+                        : state === "doing"
+                          ? "◐ 着手中"
+                          : state === "ready"
+                            ? "▶ 着手可"
+                            : state === "resolved"
+                              ? STATUS_LABELS[n.status]
+                              : ""}
                     </span>
                     {n.waiting > 0 && (
                       <span className="dep-waiting" title="これが終わるのを待っているタスクの数(間接も含む)">

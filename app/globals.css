@@ -5634,6 +5634,9 @@ button.horizon-head {
 .deps-key.ready {
   color: var(--accent);
 }
+.deps-key.doing {
+  color: var(--text-2);
+}
 .deps-empty p {
   margin: 0 0 6px;
   line-height: 1.6;
@@ -5722,6 +5725,11 @@ button.horizon-head {
   border-left-color: var(--accent);
   border-color: var(--accent);
 }
+/* 着手中は、着手可(枠を青)と見分けられるよう、左の帯だけ青にして中を薄く塗る */
+.dep-node.doing {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
 .dep-node.resolved {
   opacity: 0.6;
 }
@@ -5755,6 +5763,9 @@ button.horizon-head {
 .dep-state.ready {
   color: var(--accent);
   font-weight: 600;
+}
+.dep-state.doing {
+  color: var(--text-2);
 }
 .dep-state.resolved {
   color: var(--text-3);

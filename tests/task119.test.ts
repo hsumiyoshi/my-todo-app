@@ -70,7 +70,11 @@ test("#119 前提が Done か Archive なら待ちは解け、図で「着手可
   assert.equal(openPrerequisiteMap().get(main.id), undefined);
   g = dependencyGraph({ project: "t119" });
   const node = g.nodes.find((n) => n.id === main.id)!;
-  assert.deepEqual([node.blocked, node.ready], [false, true]);
+  assert.deepEqual([node.blocked, node.doing, node.ready], [false, false, true]);
+  // 手を付けたら「着手中」に分け、「着手可」には数えない
+  updateTask(main.id, { status: "doing" }, "human");
+  const doing = dependencyGraph({ project: "t119" }).nodes.find((n) => n.id === main.id)!;
+  assert.deepEqual([doing.blocked, doing.doing, doing.ready], [false, true, false]);
   // 両端とも片付いた矢印は図から外す
   updateTask(main.id, { status: "done" }, "human");
   assert.equal(dependencyGraph({ project: "t119" }).edges.length, 0);
