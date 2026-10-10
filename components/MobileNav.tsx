@@ -11,6 +11,7 @@ import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
 import StatusIcon from "./StatusIcon";
 import { usePolling } from "./usePolling";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
+import { DESKTOP_MQ } from "./phone";
 
 /** モバイル専用: 左下のステータスボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
 export default function MobileNav() {
@@ -44,7 +45,7 @@ export default function MobileNav() {
 
   const load = async () => {
     // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない
-    if (window.matchMedia("(min-width: 701px)").matches) return;
+    if (window.matchMedia(DESKTOP_MQ).matches) return;
     try {
       // 件数もリストと同じ担当者フィルターで数える
       let filter = "all";

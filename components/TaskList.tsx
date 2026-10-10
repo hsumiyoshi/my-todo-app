@@ -14,6 +14,7 @@ import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { fmtShort, todayLocal } from "./dates";
 import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
 import { STATUS_ORDER, type ApiTask } from "./types";
+import { PHONE_MQ } from "./phone";
 
 interface Props {
   status: string;
@@ -219,7 +220,7 @@ export default function TaskList({ status, query, tag }: Props) {
             onClick={() => {
               setSelectedId(task.id);
               // モバイルはインライン展開ではなくモーダル(スワイプで閉じられる)
-              if (window.matchMedia("(max-width: 700px)").matches) {
+              if (window.matchMedia(PHONE_MQ).matches) {
                 setModalTask(task);
               } else {
                 setExpandedId(expanded ? null : task.id);

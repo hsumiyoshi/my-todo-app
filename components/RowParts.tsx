@@ -8,6 +8,7 @@ import StatusPicker from "./StatusPicker";
 import { completeWithUndo, moveStatus, patchTask } from "./taskActions";
 import { fmtLong, fmtShort } from "./dates";
 import { PRIORITY_COLORS, type ApiTask } from "./types";
+import { PHONE_MQ } from "./phone";
 
 /**
  * 狭い画面・タッチ端末の行。行頭は ○ と #番号 だけにし、タイトルの書き出しを左に寄せる。
@@ -16,7 +17,7 @@ import { PRIORITY_COLORS, type ApiTask } from "./types";
 export function useCompactRow(): boolean {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia("(pointer: coarse), (max-width: 700px)");
+    const mq = window.matchMedia(`(pointer: coarse), ${PHONE_MQ}`);
     const update = () => setCompact(mq.matches);
     update();
     mq.addEventListener("change", update);

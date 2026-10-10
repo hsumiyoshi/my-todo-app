@@ -8,6 +8,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import { openTask } from "./taskActions";
 import { actorInfo, STATUS_LABELS } from "./types";
+import { PHONE_MQ } from "./phone";
 
 interface GraphNode {
   id: string;
@@ -141,7 +142,7 @@ export default function DepsView() {
   const [wide, setWide] = useState(false);
 
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 700px)");
+    const mq = window.matchMedia(PHONE_MQ);
     const mw = window.matchMedia("(min-width: 1280px)");
     const on = () => {
       setNarrow(mq.matches);
