@@ -176,6 +176,13 @@ textarea {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
+  /* スマホを横にすると高さが足りず、下の方(タグ・担当・文字など)が画面の外で押せなかった。
+     サイドバーだけを縦にスクロールできるようにする */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  padding-left: max(8px, env(safe-area-inset-left));
 }
 
 .sidebar-brand {
