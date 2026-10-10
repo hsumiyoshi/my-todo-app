@@ -6840,6 +6840,10 @@ button.horizon-head {
     min-height: 100dvh;
     overflow: visible;
   }
+  /* 下端に寄せると、本文が長いページほどショートカットの案内が遠くへ離れた。項目のすぐ下に置き、並びを本文の長さで変えない */
+  .sidebar-foot {
+    margin-top: 8px;
+  }
   .cal-week-scroll,
   .timeline-scroll {
     max-height: calc(100dvh - 16px);
