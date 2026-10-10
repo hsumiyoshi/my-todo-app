@@ -6828,3 +6828,27 @@ button.horizon-head {
     margin-bottom: 72px;
   }
 }
+
+/* ===== スマホを横にした時など、幅はあるが高さの低い画面(高さ 560px 以下) =====
+   サイドバーの中だけをスクロールさせると、iOS で下の方が描かれず押せなかった。
+   サイドバーはページと一緒に流し、ページを送れば下まで届くようにする。
+   カレンダーとタイムラインは、ページを少し送れば画面いっぱいに収まる高さにする(回すと高さに合わせて描き直る) */
+@media (min-width: 701px) and (max-height: 560px) {
+  .sidebar {
+    position: relative;
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .cal-week-scroll,
+  .timeline-scroll {
+    max-height: calc(100dvh - 16px);
+    min-height: 200px;
+  }
+  .cal-allday {
+    max-height: 60px;
+  }
+  .cal-month-cell {
+    min-height: max(52px, calc((100dvh - 70px) / 6));
+  }
+}
