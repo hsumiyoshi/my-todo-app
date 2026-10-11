@@ -5524,6 +5524,12 @@ button.horizon-head {
 
 /* ===== 指でのタイムライン操作(長押しで選ぶ → 時刻をタップして置く) ===== */
 /* 画面の下に重ねて出す(差し込むと下の要素がずれ、指を離した時のタップが別の物に当たっていた) */
+/* 日表示の読み込み中・未取得の知らせ。格子は消さずに上へ1行だけ出す */
+.empty.timeline-loading {
+  padding: 8px 0;
+  font-size: var(--fs-sm);
+}
+
 .place-banner {
   position: fixed;
   left: 50%;

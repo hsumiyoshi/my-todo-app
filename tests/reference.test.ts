@@ -29,7 +29,7 @@ const SCENES = [
 ];
 
 test("リファレンス: 丸ごと入れ替えて、場面の順に返す", () => {
-  assert.deepEqual(setReference(SCENES, AI), { scenes: 2, items: 3 });
+  assert.deepEqual(setReference(SCENES, AI), { scenes: 2, items: 3, removed: 0 });
   const r = getReference();
   assert.deepEqual(r.scenes.map((s) => s.no), [1, 3]);
   assert.equal(r.scenes[0].items[0].url, "https://example.com/a");
@@ -61,7 +61,10 @@ test("リファレンス: 当てるとタスクの履歴に1行残り、入れ�
   assert.match(logs[0].detail ?? "", /当てた型: 未完了は成果ゼロ/);
   // コメントにはしない(AI担当のタスクで人間からの指示として扱われる)
   assert.equal(getDb().select().from(activityLog).where(and(eq(activityLog.taskId, t.id), eq(activityLog.action, "comment"))).all().length, 0);
-  setReference([{ ...SCENES[0], items: [SCENES[0].items[0]] }], AI);
+  // 型が減る入れ替えは replaceAll の時だけ通す(merge の付け忘れで全部消えた)
+  throwsWith(() => setReference([{ ...SCENES[0], items: [SCENES[0].items[0]] }], AI), /merge: true/);
+  assert.equal(getReference().scenes.length, 2);
+  assert.equal(setReference([{ ...SCENES[0], items: [SCENES[0].items[0]] }], AI, { replaceAll: true }).removed, 2);
   assert.equal(getReference().scenes[0].items[0].uses, 2);
   throwsWith(() => recordReferenceUse(3, "判断と決断を分ける", null, "human"), /ありません/);
   throwsWith(() => recordReferenceUse(1, "未完了は成果ゼロ", "no-such-task", "human"), /タスク/);
@@ -98,7 +101,7 @@ test("リファレンス(#168): merge は渡した型だけを足す・直し、
 });
 
 test("リファレンス(#168): merge で新しい場面を足す時は title が要る。上限は書き込んだ後の件数で見る", () => {
-  setReference(SCENES, AI);
+  setReference(SCENES, AI, { replaceAll: true });
   throwsWith(() => setReference([{ no: 5, items: [{ pattern: "p", note: "n" }] }], AI, { merge: true }), /title/);
   setReference([{ no: 5, title: "人に届けるとき", items: [{ pattern: "p", note: "n" }] }], AI, { merge: true });
   assert.deepEqual(getReference().scenes.map((s) => s.no), [1, 3, 5]);

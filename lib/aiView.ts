@@ -10,6 +10,7 @@
  */
 import type { Actor } from "./auth";
 import { isWaitingOn, placeOf } from "./place";
+import { openPrerequisiteMap } from "./deps";
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
@@ -58,6 +59,14 @@ export function notDeferred(task: { scheduledDate: string | null; dueDate?: stri
 /** 他のセッションが作業占有中か */
 export function heldByOther(task: { claimedBy: string | null; claimedAt: string | null }, me: Actor): boolean {
   return !!task.claimedBy && task.claimedBy !== me && claimActive(task);
+}
+
+/**
+ * 共有プールで順番待ちのAI委任の件数。前提待ちの物は、着手できないので数えない
+ * (ホームの「AI待ち」と queueLength が、前提待ちまで順番待ちに数えていた)
+ */
+export function queueLengthOf(list: (Parameters<typeof isQueued>[0] & { id: string })[], blocked = openPrerequisiteMap()): number {
+  return list.filter((t) => isQueued(t) && !blocked.has(t.id)).length;
 }
 
 /**
@@ -275,9 +284,13 @@ export function sessionView(me: Actor): SessionView {
   // 締切超過・3日以内の物を先頭に置く(優先度と起票順だけだと、締切の迫った委任が下に沈む)
   const soon = addDaysStr(todayStr(), AI_UNSTARTED_DUE_WINDOW_DAYS);
   const urgent = (t: Task) => !!t.dueDate && t.dueDate <= soon;
+  // 終わっていない前提がある物は末尾へ回し、blockedBy を添える(締切が近いと前提待ちが先頭に来ていた)
+  const blockedMap = openPrerequisiteMap();
+  const blocked = (t: Task) => blockedMap.has(t.id);
   const delegatedTodo = candidates
     .sort(
       (a, b) =>
+        Number(blocked(a)) - Number(blocked(b)) ||
         Number(urgent(b)) - Number(urgent(a)) ||
         (urgent(a) && urgent(b) ? a.dueDate!.localeCompare(b.dueDate!) : 0) ||
         (a.priority ?? 9) - (b.priority ?? 9) ||
@@ -288,6 +301,7 @@ export function sessionView(me: Actor): SessionView {
       const turn = silentHumanTurn(t.id);
       const extra = {
         ...(urgent(t) ? { urgent: true, dueDate: t.dueDate } : {}),
+        ...(blocked(t) ? { blockedBy: blockedMap.get(t.id) } : {}),
         ...turn,
       };
       return item(t, Object.keys(extra).length ? extra : undefined);
@@ -298,7 +312,7 @@ export function sessionView(me: Actor): SessionView {
     .filter((s) => STALE_BUNDLE[s.kind] === "ai" && forMe(s.task, me) && take(s.task))
     .map((s) => item(s.task, { kind: s.kind, label: STALE_KIND_LABELS[s.kind] }));
 
-  const queueLength = candidates.filter(isQueued).length;
+  const queueLength = queueLengthOf(candidates, blockedMap);
   const humanStaleCount = allStale.filter((s) => STALE_BUNDLE[s.kind] !== "ai").length;
 
   return {

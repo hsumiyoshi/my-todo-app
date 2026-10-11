@@ -789,6 +789,28 @@ function cameLate(row: TaskRow, assignee: string): boolean {
     .some((l) => /"to":"(doing|done)"/.test(l.detail ?? ""));
 }
 
+/**
+ * 差し戻しで今日へ寄せる前の予定日(一番新しい記録)。寄せていなければ null。
+ * 次の回を寄せた日から数えると、月単位の日課で同じ月の回が二重に開き、締切が2か月飛んだ
+ */
+function plannedDateBeforeReject(id: string): string | null {
+  const logs = getDb()
+    .select({ detail: activityLog.detail })
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "review")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all();
+  for (const l of logs) {
+    try {
+      const d = JSON.parse(l.detail ?? "{}") as { plannedDate?: unknown };
+      if (typeof d.plannedDate === "string") return d.plannedDate;
+    } catch {
+      // 壊れた記録は飛ばす
+    }
+  }
+  return null;
+}
+
 function spawnNextRecurrence(row: TaskRow) {
   if (!row.recur) return;
   const db = getDb();
@@ -799,11 +821,16 @@ function spawnNextRecurrence(row: TaskRow) {
     .get();
   if (already) return;
   const today = todayStr();
-  const base = row.scheduledDate ?? row.dueDate ?? today;
   const recur = row.recur;
   // 毎月の繰り返しは、最初の回の「日」を基準にする。今の回の日で月末か決めると、
   // 3/30 → 4/30(4月の月末)→ 5/31 と、30日が月末へ変わってしまう
   const months = recur === "month" ? 1 : /^\d+m$/.test(recur) ? Number(recur.slice(0, -1)) : 0;
+  const monthEnd = recur === "monthend" || recur === "lastbizday";
+  // 月単位の繰り返しは、差し戻しで今日へ寄せる前の予定日を起点にする。寄せた日を起点にすると、
+  // 11月分を10月にやり直して完了した時に次の回が10月末に戻り、締切は12月末へ2か月飛んだ
+  const planned = months || monthEnd ? plannedDateBeforeReject(row.id) : null;
+  const sched = planned && (!row.scheduledDate || planned > row.scheduledDate) ? planned : row.scheduledDate;
+  const base = sched ?? row.dueDate ?? today;
   const firstDay = (field: "scheduledDate" | "dueDate") => {
     let cur: TaskRow | undefined = row;
     for (let i = 0; i < 500 && cur?.recurFrom; i++) {
@@ -831,6 +858,18 @@ function spawnNextRecurrence(row: TaskRow) {
     for (let i = 0; i < steps; i++) x = step(x, anchor);
     return x;
   };
+  let nextSched = sched ? shift(sched, baseAnchor) : next;
+  let nextDue = shift(row.dueDate, firstDay("dueDate"));
+  // 月末日・最終営業日で、締切の前に準備の予定日がある回(予定10/26・締切10/30)は、締切で回の月を決め、
+  // 予定日は締切との差を保つ。予定日から数えると、11月分が10/30に浮上して締切だけ11/30になった
+  if (monthEnd && sched && row.dueDate && sched < row.dueDate) {
+    const lead = Math.round((Date.parse(`${row.dueDate}T00:00:00Z`) - Date.parse(`${sched}T00:00:00Z`)) / 86400000);
+    const before = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - lead * 86400000).toISOString().slice(0, 10);
+    let due = nextMonthEnd(row.dueDate, recur === "lastbizday");
+    for (let i = 0; i < 1000 && before(due) <= today; i++) due = nextMonthEnd(due, recur === "lastbizday");
+    nextDue = due;
+    nextSched = before(due);
+  }
   const inherited = row.assigneeId ? null : inheritedAssignee(row);
   const created = createTask(
     {
@@ -838,8 +877,8 @@ function spawnNextRecurrence(row: TaskRow) {
       description: row.description ?? undefined,
       status: "backlog",
       // 予定日が無かったタスクも、次回分は予定日で浮上させる
-      scheduledDate: row.scheduledDate ? shift(row.scheduledDate, baseAnchor) : next,
-      dueDate: shift(row.dueDate, firstDay("dueDate")),
+      scheduledDate: nextSched,
+      dueDate: nextDue,
       estimateMin: row.estimateMin ?? undefined,
       project: row.project ?? undefined,
       tags: parseJsonArray(row.tags),
@@ -2094,6 +2133,8 @@ export function reviewTask(
         carriedFrom: id,
         completedBy: existing.completedBy,
         humanAssigned: next.assigneeType !== "ai",
+        // 今日へ寄せる前の予定日。次の回をこの日から数える(plannedDateBeforeReject)
+        plannedDate: next.scheduledDate ?? null,
       });
       if (next.status === "backlog" || next.status === "inbox") {
         updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor, { reason: "reject" });
@@ -2116,6 +2157,8 @@ export function reviewTask(
     completedBy: existing.completedBy,
     // 差し戻した時点で人間担当だった物だけ、完了したAIへ届ける(後から人間が引き取った物と区別する)
     humanAssigned: existing.assigneeType !== "ai",
+    // 繰り返しの回を今日へ寄せる時は、寄せる前の予定日を残す(次の回をこの日から数える)
+    ...(existing.recur && existing.scheduledDate && existing.scheduledDate > todayStr() ? { plannedDate: existing.scheduledDate } : {}),
   });
   // 先送り中(予定日が未来)なら今日に寄せる。寄せないと予定日までどの欄にも出なかった(日課の引き継ぎと同じ)
   const deferred = !!existing.scheduledDate && existing.scheduledDate > todayStr();

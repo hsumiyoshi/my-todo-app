@@ -119,7 +119,7 @@ function readAssignee(): string {
   }
 }
 import { fmtLong } from "./dates";
-import { applyQueued, changeBlock, QUEUE_EVENT } from "./taskActions";
+import { applyQueued, changeBlock, fetchTasksCached, QUEUE_EVENT } from "./taskActions";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import {
   DragGhost,
@@ -311,14 +311,24 @@ export default function TimelinePane({
     };
   };
 
+  // 圏外では保存済みの結果を出す。保存が無ければ「未取得」と出す
+  // (以前は fetch の失敗を受けず、圏外で開くと「読み込み中…」のまま固まった)
+  const [offlineEmpty, setOfflineEmpty] = useState(false);
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
-    const res = await fetch(`/api/tasks?view=timeline&date=${date}`);
-    if (res.status === 401) {
+    const mySeq = ++loadSeq.current;
+    const result = await fetchTasksCached(`/api/tasks?view=timeline&date=${date}`);
+    if (mySeq !== loadSeq.current) return;
+    if (result.status === 401) {
       router.push("/login");
       return;
     }
-    const data = await res.json();
-    setTasks(data.tasks);
+    if (result.tasks) {
+      setTasks(result.tasks);
+      setOfflineEmpty(false);
+    } else if (result.offline) {
+      setOfflineEmpty(true);
+    }
   }, [date, router]);
 
   // 送信待ちの更新が増減したら表示に重ね直す(動かした予定がその場で動いて見えるように)
@@ -329,9 +339,12 @@ export default function TimelinePane({
     const onQueue = () => setQueueVersion((v) => v + 1);
     window.addEventListener(REFRESH_EVENT, onRefresh);
     window.addEventListener(QUEUE_EVENT, onQueue);
+    // つながったら次の見回り(15秒)を待たずに読み直す
+    window.addEventListener("online", onRefresh);
     return () => {
       window.removeEventListener(REFRESH_EVENT, onRefresh);
       window.removeEventListener(QUEUE_EVENT, onQueue);
+      window.removeEventListener("online", onRefresh);
     };
   }, [load]);
 
@@ -526,10 +539,12 @@ export default function TimelinePane({
     window.addEventListener("pointercancel", onCancel);
   };
 
-  if (tasks === null) return <div className="empty">読み込み中…</div>;
+  // 読み込み中・未取得の間も見出しとスワイプの枠は描く(枠ごと消すと、めくる指を受けられなかった)
+  const loadingNote =
+    tasks === null ? (offlineEmpty ? "オフラインのため未取得です。接続すると読み直します" : "読み込み中…") : null;
 
   // 送信待ちの更新も重ねて見せる(圏外で動かした予定が、送るまで元の位置に戻って見えていた)
-  const shown = applyQueued(tasks);
+  const shown = applyQueued(tasks ?? []);
   const blocked = shown.filter((t) => t.timeBlockStart?.startsWith(date));
   // 別の日に時刻がある物も候補に出す(予定日だけ動いて時刻が元の日に残ると、どこにも出なかった)
   // 候補は「締切超過 → この日の物 → 作業中 → そのほか」の順に並べ、サイドバーの担当の絞り込みも効かせる
@@ -586,6 +601,7 @@ export default function TimelinePane({
           <DayNotesEditor date={date} labels={dayLabels.get(date)} />
         </div>
 
+        {loadingNote && <div className="empty timeline-loading">{loadingNote}</div>}
         {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
         {ghost && <DragGhost ghost={ghost} />}
         <div className="timeline-scroll" ref={scrollRef}>

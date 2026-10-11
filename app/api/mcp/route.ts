@@ -630,7 +630,7 @@ const handler = createMcpHandler(
       "set_reference",
       {
         description:
-          "逆引きリファレンス(仕事の節目で当てる型)を書き込む。正はこのアプリのデータベースで、別のファイルに写しを持たない(読むのは get_reference)。merge=true なら渡した型だけを足す・直し、他の場面・型は残す。1件だけ足す・直す時はこちらを使う。merge を付けないと丸ごと入れ替え、渡さなかった場面・型は消える。人間の画面では、着手・決める・AIへの依頼・行き詰まり・夜の節目にその場面の型が出る。型の文言が同じなら、当てた回数は引き継ぐ",
+          "逆引きリファレンス(仕事の節目で当てる型)を書き込む。正はこのアプリのデータベースで、別のファイルに写しを持たない(読むのは get_reference)。merge=true なら渡した型だけを足す・直し、他の場面・型は残す。1件だけ足す・直す時はこちらを使う。merge を付けないと丸ごと入れ替え、渡さなかった場面・型は消える。すでにある型が減る入れ替えは replace_all=true の時だけ通す(応答の removed が消した件数)。人間の画面では、着手・決める・AIへの依頼・行き詰まり・夜の節目にその場面の型が出る。型の文言が同じなら、当てた回数は引き継ぐ",
         inputSchema: {
           scenes: z
             .array(
@@ -653,11 +653,15 @@ const handler = createMcpHandler(
             .boolean()
             .optional()
             .describe("true: 渡した型だけを足す・直す(同じ場面で文言が同じ型は一言・出典を書き換える)。省略: 丸ごと入れ替える"),
+          replace_all: z
+            .boolean()
+            .optional()
+            .describe("merge なしで、すでにある型が減ってもよい時だけ true(丸ごと入れ替える意図をはっきりさせる)"),
         },
       },
-      async ({ scenes, merge }) => {
+      async ({ scenes, merge, replace_all }) => {
         try {
-          return ok({ ok: true, ...setReference(scenes, writer(), { merge: merge === true }) });
+          return ok({ ok: true, ...setReference(scenes, writer(), { merge: merge === true, replaceAll: replace_all === true }) });
         } catch (err) {
           return fail(err);
         }
@@ -730,7 +734,7 @@ const handler = createMcpHandler(
       "next_ai_tasks",
       {
         description:
-          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
+          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。終わっていない前提がある委任は tasks に入れず、blocked に前提の番号と一緒に返す。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
         inputSchema: {},
       },
       async () => {
@@ -746,7 +750,8 @@ const handler = createMcpHandler(
           ...b.rejected,
           ...b.answered.filter(resumable),
           ...b.needsResponse.filter((v) => v.detail?.canStart),
-          ...b.delegatedTodo,
+          // 終わっていない前提がある委任は着手できないので、tasks でなく blocked に分ける
+          ...b.delegatedTodo.filter((v) => !v.detail?.blockedBy),
         ]
           // 片付けを望んだらしい物は、どの欄でも続けさせない(差し戻し・返信待ちの欄では続けていた)
           .filter((v) => !v.detail?.archiveRequested)
@@ -771,7 +776,13 @@ const handler = createMcpHandler(
                   : (helpStep(v, me) ?? "回答を読み、回答に沿って続けるか手を引いてください"),
             })),
         ];
-        return ok({ tasks, ...(reask.length ? { reask } : {}) });
+        const blocked = b.delegatedTodo
+          .filter((v) => v.detail?.blockedBy && !v.detail?.archiveRequested)
+          .map((v) => {
+            const pre = (v.detail!.blockedBy as number[]).map((n) => `#${n}`).join("・");
+            return { task: v.task, blockedBy: v.detail!.blockedBy, nextStep: `前提 ${pre} が終わるまで着手しないでください` };
+          });
+        return ok({ tasks, ...(reask.length ? { reask } : {}), ...(blocked.length ? { blocked } : {}) });
       }
     );
 

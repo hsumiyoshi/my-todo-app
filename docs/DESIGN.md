@@ -60,7 +60,7 @@ REST・MCP は `status=waiting_ext` も受け付け、保存の形に読み替�
 | push_subscriptions | Web Push の購読(ブラウザごとに1行) |
 | notification_log | 同じ通知を1日に何度も送らないための台帳 |
 | day_notes | その日がどういう日かの注記(幼稚園の振替休日・誕生日など)。yearly=1 は毎年の同じ月日に出す。end_date があれば date〜end_date の各日に出し(31日まで)、numbered=1 なら「n日目」を付ける。祝日は保存せず lib/holidays.ts で計算する |
-| reference_items | 逆引きリファレンス(仕事の節目で当てる型)。正はこの表で、事業AIが set_reference で直す(merge で1件ずつも直せる) |
+| reference_items | 逆引きリファレンス(仕事の節目で当てる型)。正はこの表で、事業AIが set_reference で直す(merge で1件ずつも直せる。型が減る入れ替えは replace_all の時だけ通す) |
 | reference_uses | 型を当てた記録。型の文言で数えるので、流し込み直しても同じ文言の型は回数を引き継ぐ |
 | task_deps | タスクの依存関係。`task_id` は `depends_on` が Done か Archive になるまで着手できない。変更は activity_log に `deps` で残す |
 

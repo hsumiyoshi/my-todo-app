@@ -5,6 +5,7 @@ import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTask, deleteTask, getTaskActivity, updateTask } from "../lib/tasks";
+import { queueLengthOf, sessionView } from "../lib/aiView";
 import { dependencyGraph, dependentsOf, hasDeps, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, setPrerequisites } from "../lib/deps";
 
 const AI = "ai:claude-code:t119";
@@ -126,4 +127,27 @@ test("#119 前提の無い未完了も「着手可」で、後ろで待ってい
   assert.equal(g.nodes.find((n) => n.id === mid.id)!.waiting, 2);
   updateTask(leaf2.id, { status: "done" }, "human");
   assert.equal(dependencyGraph({ project: "t119w" }).nodes.find((n) => n.id === root.id)!.waiting, 2, "終わった後続は数えない");
+});
+
+test("25回目: 前提待ちの委任は作業キューの末尾に回り、blockedBy を添え、順番待ちの件数に数えない", () => {
+  const soon = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const pre = createTask({ title: "R25 人間がやる前提", status: "todo" }, "human");
+  const waiting = mk("R25 前提待ちの委任(締切が近い)", { assigneeType: "ai", dueDate: soon, priority: 1 });
+  const free = mk("R25 すぐ着手できる委任", { assigneeType: "ai", priority: 3 });
+  setPrerequisites(waiting.id, [pre.id], AI);
+  const before = sessionView(AI);
+  const ids = before.buckets.delegatedTodo.map((v) => v.id);
+  assert.ok(ids.indexOf(free.id) >= 0 && ids.indexOf(waiting.id) > ids.indexOf(free.id));
+  const w = before.buckets.delegatedTodo.find((v) => v.id === waiting.id)!;
+  assert.deepEqual(w.detail?.blockedBy, [pre.seq]);
+  // 順番待ちの件数は共有プール(名指しなし)の委任で数える
+  const poolWaiting = createTask({ title: "R25 共有プールの前提待ち", status: "todo", assigneeType: "ai" }, "human");
+  const poolFree = createTask({ title: "R25 共有プールの着手可", status: "todo", assigneeType: "ai" }, "human");
+  setPrerequisites(poolWaiting.id, [pre.id], AI);
+  assert.equal(queueLengthOf([poolWaiting, poolFree]), 1);
+  // 前提が終われば着手できる委任に戻り、件数にも入る
+  updateTask(pre.id, { status: "done" }, "human");
+  assert.equal(queueLengthOf([poolWaiting, poolFree]), 2);
+  const after = sessionView(AI).buckets.delegatedTodo.find((v) => v.id === waiting.id)!;
+  assert.equal(after.detail?.blockedBy, undefined);
 });

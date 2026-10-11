@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { isQueued } from "@/lib/aiView";
+import { queueLengthOf } from "@/lib/aiView";
 import {
   listTasks,
   maybePromoteScheduled,
@@ -27,6 +27,6 @@ export async function GET(req: NextRequest) {
     bundleLabel: STALE_BUNDLE_LABELS[STALE_BUNDLE[s.kind]],
   }));
   // 共有プールで順番待ちのAI委任(止まっているのではないので停滞とは別に件数だけ)
-  const aiQueue = listTasks({ assigneeType: "ai", statuses: ["todo"] }).filter(isQueued).length;
+  const aiQueue = queueLengthOf(listTasks({ assigneeType: "ai", statuses: ["todo"] }));
   return NextResponse.json({ aiQueue, stale: items });
 }

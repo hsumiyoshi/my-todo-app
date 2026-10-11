@@ -118,15 +118,16 @@ function parseScenes(raw: unknown, merge: boolean, known: Set<number>): { no: nu
 
 /**
  * 型を書き込む。当てた記録は型の文言で数えるので、文言が同じ型は回数を引き継ぐ。
- * - 既定(merge なし): 丸ごと入れ替える。渡さなかった場面・型は消える
+ * - 既定(merge なし): 丸ごと入れ替える。渡さなかった場面・型は消える。
+ *   すでにある型が減る時は replaceAll を付けた時だけ通す(merge の付け忘れで、1回の呼び出しで全部の型が消えた)
  * - merge: 渡した型だけを足す・直す。同じ場面に同じ文言の型があれば一言・出典を書き換え、無ければ末尾に足す。
  *   渡さなかった場面・型はそのまま残す(1件だけ直す時に、他を消す事故を防ぐ)
  */
 export function setReference(
   raw: unknown,
   actor: Actor,
-  opts: { merge?: boolean } = {}
-): { scenes: number; items: number; added?: number; updated?: number } {
+  opts: { merge?: boolean; replaceAll?: boolean } = {}
+): { scenes: number; items: number; added?: number; updated?: number; removed?: number } {
   const db = getDb();
   const existing = db.select().from(referenceItems).orderBy(asc(referenceItems.scene), asc(referenceItems.sort)).all();
   const known = new Set(existing.map((r) => r.scene));
@@ -134,12 +135,20 @@ export function setReference(
   const stamp = sql`INSERT OR REPLACE INTO meta (key, value) VALUES (${META_KEY}, ${JSON.stringify({ at: new Date().toISOString(), by: actor })})`;
   if (!opts.merge) {
     const rows = parsed.flatMap((p) => p.rows);
+    const kept = new Set(rows.map((r) => `${r.scene}\u0000${r.pattern}`));
+    const removed = existing.filter((r) => !kept.has(`${r.scene}\u0000${r.pattern}`)).length;
+    if (removed > 0 && !opts.replaceAll) {
+      throw new ValidationError(
+        `merge を付けずに渡すと、渡さなかった型${removed}件(今は${existing.length}件)が消えます。` +
+          "1件だけ足す・直すなら merge: true を、丸ごと入れ替えるなら replace_all: true を付けてください"
+      );
+    }
     db.transaction((tx) => {
       tx.delete(referenceItems).run();
       for (const r of rows) tx.insert(referenceItems).values(r).run();
       tx.run(stamp);
     });
-    return { scenes: parsed.length, items: rows.length };
+    return { scenes: parsed.length, items: rows.length, removed };
   }
   // merge: 書き込んだ後の件数が上限を超えないかを先に確かめる
   const sceneNos = new Set([...known, ...parsed.map((p) => p.no)]);
