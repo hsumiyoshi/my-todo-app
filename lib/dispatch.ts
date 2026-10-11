@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "./db";
-import { notificationLog, tasks } from "./schema";
+import { notificationLog, taskDeps, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
 import type { Task } from "./tasks";
 import { aiDisplayName, getAiAliases } from "./aliases";
@@ -20,6 +20,8 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
     await new Promise((r) => setTimeout(r, 0));
     const now = getDb().select({ status: tasks.status, assigneeType: tasks.assigneeType }).from(tasks).where(eq(tasks.id, task.id)).get();
     if (!now || now.status !== "todo" || now.assigneeType !== "ai") return;
+    // 終わっていない前提がある委任は起こさない(起こしても着手できない)。最後の前提が終わった時に起こす
+    if (hasOpenPrerequisite(task.id)) return;
     const webhook = process.env.DISPATCH_WEBHOOK_URL;
     if (webhook) {
       // 手を引いた委任の起こし直しは、同じタスクにつき1日1回まで(起動→手を引く→起動が、人間に見えないまま続いた)
@@ -123,4 +125,31 @@ export function notifyReply(task: { id: string; seq: number | null; title: strin
     url: `/tasks/${task.id}`,
     tag: `reply-${task.id}`,
   }).catch(() => {});
+}
+
+/** 終わっていない前提(Done・Archive 以外)があるか */
+function hasOpenPrerequisite(id: string): boolean {
+  const db = getDb();
+  const pre = db.select({ id: taskDeps.dependsOn }).from(taskDeps).where(eq(taskDeps.taskId, id)).all();
+  if (pre.length === 0) return false;
+  return db
+    .select({ status: tasks.status })
+    .from(tasks)
+    .where(inArray(tasks.id, pre.map((p) => p.id)))
+    .all()
+    .some((t) => t.status !== "done" && t.status !== "archived");
+}
+
+/**
+ * 前提が終わった(Done・Archive になった)時に、待っていたAI委任を起こす。
+ * 前提が解けても状態は Todo のままなので、状態の変化では起きなかった
+ */
+export function dispatchDependents(id: string, actor?: string): void {
+  const db = getDb();
+  const ids = db.select({ id: taskDeps.taskId }).from(taskDeps).where(eq(taskDeps.dependsOn, id)).all().map((r) => r.id);
+  if (ids.length === 0) return;
+  for (const t of db.select().from(tasks).where(inArray(tasks.id, ids)).all()) {
+    if (t.assigneeType !== "ai" || t.status !== "todo" || (t.waitingFor ?? "").trim()) continue;
+    void dispatchAiTask(t as unknown as Task, actor);
+  }
 }

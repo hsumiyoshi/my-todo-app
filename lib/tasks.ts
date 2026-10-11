@@ -19,7 +19,7 @@ import {
 } from "./schema";
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer } from "./answerTarget";
-import { dispatchAiTask, notifyDelivered, notifyReply } from "./dispatch";
+import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
 import { CLAIM_TTL_MS, claimActive, planTransition } from "./transitions";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 
@@ -1612,6 +1612,10 @@ export function updateTask(
   }
 
   let updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  // 前提が終わったら、待っていたAI委任を起こす(最後の前提が解けた物だけ。判定は dispatchAiTask)
+  if (updated && ["done", "archived"].includes(updated.status) && !["done", "archived"].includes(existing.status)) {
+    dispatchDependents(id, actor);
+  }
   if (updated && plan.after.completed) {
     spawnNextRecurrence(updated);
     // 繰り返し・受け入れ条件ありのAIタスクは自動承認する(日課で検収キューを埋めない)。
