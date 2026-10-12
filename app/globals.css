@@ -515,6 +515,14 @@ textarea {
   background: var(--surface-2);
 }
 
+/* コメント本文のリンクの横のコピー(iPhone のホーム画面アプリだけに出す)。指で押せる大きさにする */
+.comment-body .copy-btn {
+  width: 32px;
+  height: 32px;
+  vertical-align: middle;
+  margin-left: 2px;
+}
+
 .copy-btn.copied {
   color: var(--viz-good);
 }

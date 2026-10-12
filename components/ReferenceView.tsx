@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import AttentionBell from "./AttentionBell";
 import { applyPattern, useReference } from "./ReferenceHint";
+import ExternalLink from "./ExternalLink";
 
 /**
  * 逆引きリファレンスのページ。場面の目次から飛び、型を当てたら記録する。
@@ -83,9 +84,9 @@ export default function ReferenceView() {
                       <div className="ref-item-note">{it.note}</div>
                       <div className="ref-item-meta">
                         {it.url ? (
-                          <a href={it.url} target="_blank" rel="noreferrer">
+                          <ExternalLink href={it.url} copy={false}>
                             {it.source ?? "出典"}
-                          </a>
+                          </ExternalLink>
                         ) : (
                           it.source
                         )}

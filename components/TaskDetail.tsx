@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
+import ExternalLink from "./ExternalLink";
 import CopyButton from "./CopyButton";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
@@ -1240,9 +1241,9 @@ export default function TaskDetail({
           <div key={`${link}-${li}`} className="link-item">
             <CopyButton text={link} title="パス/URLをコピー" />
             {/^https?:\/\//.test(link) ? (
-              <a href={link} target="_blank" rel="noreferrer" className="link-text">
+              <ExternalLink href={link} className="link-text" copy={false}>
                 {link}
-              </a>
+              </ExternalLink>
             ) : (
               <span className="link-text">{link}</span>
             )}
