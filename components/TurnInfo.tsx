@@ -1,5 +1,6 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import type { ApiTask } from "./types";
 
 /** 行の「判断待ち」表示から質問箱の該当質問を開くためのイベント(detail: { taskId }) */
@@ -51,13 +52,21 @@ export function WaitingLine({ task }: { task: ApiTask }) {
       </button>
     );
   }
-  if (task.status === "waiting_ext") {
+  // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
+  if (isWaitingOn(task)) {
     return <span className="waiting-line">⏳ {task.waitingFor}</span>;
   }
   return null;
 }
 
-const RECUR_SHORT: Record<string, string> = { day: "毎日", weekday: "平日", week: "毎週", month: "毎月" };
+const RECUR_SHORT: Record<string, string> = {
+  day: "毎日",
+  weekday: "平日",
+  week: "毎週",
+  month: "毎月",
+  monthend: "毎月末日",
+  lastbizday: "毎月の最終営業日",
+};
 
 /** 繰り返しタスクの印(↻ 毎週 など) */
 export function RecurChip({ task }: { task: ApiTask }) {

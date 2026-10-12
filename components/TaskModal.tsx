@@ -114,13 +114,20 @@ export default function TaskModal({
 
     let startY = 0;
     let startX = 0;
+    // 素早く弾いた時も閉じるよう、指の速さを見る(距離だけだと強く弾かないと閉じなかった)
+    let lastY = 0;
+    let lastT = 0;
+    let velocity = 0;
     let dragging = false;
     // 指が縦に一定以上動いてから初めてパネルを動かす。それまでは何も止めない
     let following = false;
     let atTop = false;
     /** スワイプで閉じる操作を始めない場所(文字の長押し・選択・ペーストを優先する) */
     const EDITABLE = "input, textarea, select, [contenteditable='true'], .comment-box";
-    const START_SLOP = 10;
+    const START_SLOP = 8;
+    const CLOSE_DISTANCE = 70;
+    const FLICK_DISTANCE = 30;
+    const FLICK_VELOCITY = 0.5;
 
     const onTouchStart = (e: TouchEvent) => {
       dragging = false;
@@ -136,6 +143,9 @@ export default function TaskModal({
       if (!atTop) return;
       startY = e.touches[0].clientY;
       startX = e.touches[0].clientX;
+      lastY = startY;
+      lastT = e.timeStamp;
+      velocity = 0;
       dragging = true;
     };
     const onTouchMove = (e: TouchEvent) => {
@@ -152,11 +162,16 @@ export default function TaskModal({
         following = true;
         panel.style.transition = "none";
       }
-      // 最上部からの下スワイプで追従
+      // 最上部からの下スワイプで追従(指と同じだけ動かし、軽く感じるようにする)
       if (dy > 0 && atTop) {
         e.preventDefault();
-        panel.style.transform = `translateY(${dy * 0.9}px)`;
+        panel.style.transform = `translateY(${dy}px)`;
       }
+      const y = e.touches[0].clientY;
+      const dt = e.timeStamp - lastT;
+      if (dt > 0) velocity = (y - lastY) / dt;
+      lastY = y;
+      lastT = e.timeStamp;
     };
     const onTouchEnd = (e: TouchEvent) => {
       if (!dragging) return;
@@ -165,9 +180,11 @@ export default function TaskModal({
       following = false;
       const dy = e.changedTouches[0].clientY - startY;
       panel.style.transition = "transform 0.2s ease";
-      if (dy > 110 && atTop) {
+      // 閉じる条件: 70px 以上引いた、または 30px 以上を素早く弾いた(0.5px/ms 以上)
+      // (110px 引かないと閉じず、続けて次のタスクへ移る時に重かった)
+      if (atTop && (dy > CLOSE_DISTANCE || (dy > FLICK_DISTANCE && velocity > FLICK_VELOCITY))) {
         panel.style.transform = "translateY(100%)";
-        setTimeout(() => onCloseRef.current(), 160);
+        setTimeout(() => onCloseRef.current(), 120);
       } else {
         panel.style.transform = "translateY(0)";
         // アニメーション完了後にtransformを完全に外す。残しておくと(単位行列でも)

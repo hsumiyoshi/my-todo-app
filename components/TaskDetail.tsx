@@ -1,13 +1,17 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import CopyButton from "./CopyButton";
+import DepsSection, { type TaskDeps } from "./DepsSection";
+import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
+import ReferenceHint from "./ReferenceHint";
 import { usePolling } from "./usePolling";
 import {
   applyQueued,
@@ -24,7 +28,7 @@ import {
   readQueue,
   showToast,
 } from "./taskActions";
-import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { actorInfo, describeRelease, describeUpdate, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -37,6 +41,7 @@ const ACTION_LABELS: Record<string, string> = {
   claim: "着手宣言",
   release: "自動の戻し",
   unclaim: "占有を外した",
+  reference: "型",
 };
 
 function describeActivity(item: ApiActivity): string {
@@ -59,6 +64,7 @@ function describeActivity(item: ApiActivity): string {
       return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
   }
   if (item.action === "release") return describeRelease(detail);
+  if (item.action === "deps" || item.action === "reference") return String(detail.text ?? "");
   return "";
 }
 
@@ -92,7 +98,20 @@ export const RECUR_LABELS: Record<string, string> = {
   week: "毎週",
   "2w": "2週ごと",
   month: "毎月",
+  monthend: "毎月末日",
+  lastbizday: "毎月の最終営業日",
 };
+
+/** 担当の選択肢の「ほかのAIを入力…」 */
+const OTHER_AI = "__other_ai__";
+
+/** 担当の選択肢の「呼び名を付ける…」 */
+const RENAME_AI = "__rename_ai__";
+
+/** 選択肢に出すAI。今の担当が一覧に無くても(新しいセッションなど)選択中として出す */
+function aiChoices(sessions: string[], current: string): string[] {
+  return current && !sessions.includes(current) ? [current, ...sessions] : sessions;
+}
 
 function formFrom(t: ApiTask) {
   return {
@@ -111,7 +130,37 @@ function formFrom(t: ApiTask) {
     waitingFor: t.waitingFor ?? "",
     links: t.links.join("\n"),
     recur: t.recur ?? "",
+    // 時間枠は時刻だけを入力させる。日付は置いてある日(無ければ予定日・締切・今日)に合わせる
+    blockDate: t.timeBlockStart?.slice(0, 10) ?? "",
+    blockStart: t.timeBlockStart?.slice(11, 16) ?? "",
+    blockEnd: t.timeBlockEnd?.slice(11, 16) ?? "",
   };
+}
+
+/**
+ * 時間枠を置く日。予定日(やる日)を先に見る(台帳は時間枠の日と予定日をそろえる。
+ * 予定日を変えた同じ保存で、時間枠だけ元の日に残らないように)
+ */
+function blockDay(f: { blockDate: string; scheduledDate: string; dueDate: string }): string {
+  return f.scheduledDate || f.blockDate || f.dueDate || todayLocal();
+}
+
+const BLOCK_DOW = ["日", "月", "火", "水", "木", "金", "土"];
+/** 「10/9(金)」 */
+function blockDayLabel(date: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  return `${d.getMonth() + 1}/${d.getDate()}(${BLOCK_DOW[d.getDay()]})`;
+}
+
+/** 時間枠の入力(時刻だけ)を、保存する日時に直す。終わりが空か開始より前なら見積り(無ければ1時間)で埋める */
+function blockPayload(f: { blockDate: string; blockStart: string; blockEnd: string; scheduledDate: string; dueDate: string; estimateMin: string }) {
+  if (!f.blockStart) return { timeBlockStart: "", timeBlockEnd: "" };
+  const day = blockDay(f);
+  const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+  const at = (min: number) => `${day}T${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}:00`;
+  const start = toMin(f.blockStart);
+  const end = f.blockEnd && toMin(f.blockEnd) > start ? toMin(f.blockEnd) : start + (Number(f.estimateMin) > 0 ? Number(f.estimateMin) : 60);
+  return { timeBlockStart: at(start), timeBlockEnd: at(Math.min(end, 24 * 60)) };
 }
 
 const EMPTY_FORM = {
@@ -130,6 +179,9 @@ const EMPTY_FORM = {
   waitingFor: "",
   links: "",
   recur: "",
+  blockDate: "",
+  blockStart: "",
+  blockEnd: "",
 };
 
 export default function TaskDetail({
@@ -148,6 +200,7 @@ export default function TaskDetail({
   taskRef.current = task;
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   const [children, setChildren] = useState<ApiTask[]>([]);
+  const [deps, setDeps] = useState<TaskDeps>({ prerequisites: [], dependents: [] });
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [newLink, setNewLink] = useState("");
   const [notFound, setNotFound] = useState(false);
@@ -239,6 +292,7 @@ export default function TaskDetail({
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
+  const { sessions: aiSessions, others: otherAiSessions, reload: reloadAiSessions } = useAiSessions();
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
     !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
@@ -316,6 +370,7 @@ export default function TaskDetail({
       setTask(t);
       setActivity(data.activity);
       setChildren(data.children ?? []);
+      if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
       if (refreshForm || !dirty.current) {
@@ -390,6 +445,7 @@ export default function TaskDetail({
     for (const key of Object.keys(full)) {
       if (touchedRef.current.has(key as keyof typeof f)) out[key] = full[key];
     }
+    if (touchedRef.current.has("blockStart") || touchedRef.current.has("blockEnd")) Object.assign(out, blockPayload(f));
     return JSON.stringify(out);
   };
 
@@ -822,6 +878,34 @@ export default function TaskDetail({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  // 開始を動かしたら、終わりも同じだけ動かす(長さを保つ)。初めて置く時は、その時点の予定日の日に置く
+  const setBlockStart = (value: string) => {
+    const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+    const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+    if (!form.blockDate) setField("blockDate", form.scheduledDate || form.dueDate || todayLocal());
+    if (value && form.blockStart && form.blockEnd) {
+      const end = toMin(form.blockEnd) + toMin(value) - toMin(form.blockStart);
+      setField("blockEnd", end > toMin(value) && end < 24 * 60 ? hm(end) : "");
+    }
+    setField("blockStart", value);
+  };
+
+  // どの節目か。判断待ち=決める(3)、7日動いていない=行き詰まり(6)、AIへの依頼で未着手=人に届ける(5)、
+  // 自分の作業中=着手(1)。どれでもなければ出さない
+  const refScene = (() => {
+    if (!task) return null;
+    if (task.status === "waiting") return { no: 3, lead: "決める前に(場面3: 決めるとき)" };
+    if (task.status === "done" || task.status === "archived") return null;
+    if (["todo", "doing"].includes(task.status) && Date.now() - Date.parse(task.updatedAt) > 7 * 86_400_000) {
+      return { no: 6, lead: "7日動いていません(場面6: 行き詰まったとき)" };
+    }
+    if (task.assigneeType === "ai" && ["inbox", "backlog", "todo"].includes(task.status) && !task.claimedBy) {
+      return { no: 5, lead: "AIに頼む前に(場面5: 人に届けるとき)" };
+    }
+    if (task.status === "doing" && task.assigneeType !== "ai") return { no: 1, lead: "着手したら(場面1: 作業に着手するとき)" };
+    return null;
+  })();
+
   return (
     <>
       <div className="modal-head">
@@ -887,6 +971,8 @@ export default function TaskDetail({
           onArchived={handleArchived}
         />
       )}
+      {/* 仕事の節目に、逆引きリファレンスのその場面の型を出す(当てたら履歴に1行残る) */}
+      {refScene && <ReferenceHint scene={refScene.no} taskId={task.id} lead={refScene.lead} />}
       {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
       {archivedHere && task.status === "archived" && (
         <div className="question-notice" role="status">
@@ -906,6 +992,17 @@ export default function TaskDetail({
         onChange={set("title")}
         placeholder="タスク名"
       />
+      {/* AIが保つ要約・現状(人間の題名・説明とは別。AIだけが set_ai_digest で書き換える) */}
+      {task?.aiDigest && (
+        <div className="ai-digest" aria-label="AIの要約・現状">
+          <span className="ai-digest-label">AIの要約・現状</span>
+          {task.aiDigest.split("\n").map((l, i) => (
+            <span key={i} className="ai-digest-line">
+              {l}
+            </span>
+          ))}
+        </div>
+      )}
       {editingDesc || !form.description.trim() ? (
         <AutoTextarea
           className="desc-input"
@@ -934,9 +1031,18 @@ export default function TaskDetail({
       )}
       <div className="meta-row">
         {/* 他者待ちは誰(何)を待っているかを常に見せる(畳んだ欄の中だと催促したい時に分からない) */}
-        {task.status === "waiting_ext" && task.waitingFor && (
-          <span className="meta-chip waiting-chip" title="待ち相手">
-            待ち: {task.waitingFor}
+        {form.status === "todo" && isWaitingOn({ status: "todo", waitingFor: form.waitingFor }) && (
+          <span className="meta-chip waiting-chip" title="待ち相手(他者待ち)">
+            ⏳ 待ち: {form.waitingFor}
+            <button
+              type="button"
+              className="waiting-chip-x"
+              aria-label="待ちを解く"
+              title="待ちを解く(Todo のまま)"
+              onClick={() => setField("waitingFor", "")}
+            >
+              ×
+            </button>
           </span>
         )}
         <StatusPicker
@@ -952,11 +1058,12 @@ export default function TaskDetail({
           }}
           onChange={(next) => setField("status", next)}
           // 他者待ちは、一覧・長押しシートと同じく誰(何)を待つかを聞く
+          // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
           onWaitFor={(who) => {
             setField("waitingFor", who);
-            setField("status", "waiting_ext");
-            setMoreOpen(true);
+            setField("status", "todo");
           }}
+          waitingFor={form.status === "todo" ? form.waitingFor : null}
         />
         {/* やる日(予定日)を先に置き、今日/明日/+1w もやる日を動かす。締切は外部との約束専用 */}
         <label className="meta-chip" title="予定日(やる日)">
@@ -981,6 +1088,37 @@ export default function TaskDetail({
             );
           })()}
         </span>
+        {/* 時間枠(タイムラインに置く時刻)。ドラッグできないスマホでも、ここから置ける */}
+        <span className="meta-chip block-chip" title="時間枠(タイムラインに置く時刻)">
+          時間
+          {/* どの日に置くかを出す(時刻だけでは、締切の日へ黙って置かれても気づけなかった) */}
+          {form.blockStart && <span className="block-day">{blockDayLabel(blockDay(form))}</span>}
+          <input
+            type="time"
+            step={900}
+            aria-label="時間枠の開始"
+            value={form.blockStart}
+            onChange={(e) => setBlockStart(e.target.value)}
+          />
+          {form.blockStart && (
+            <>
+              –
+              <input type="time" step={900} aria-label="時間枠の終了" value={form.blockEnd} onChange={set("blockEnd")} />
+              <button
+                type="button"
+                className="block-clear"
+                title="時間枠を外す"
+                onClick={() => {
+                  setField("blockStart", "");
+                  setField("blockEnd", "");
+                  setField("blockDate", "");
+                }}
+              >
+                ×
+              </button>
+            </>
+          )}
+        </span>
         <label
           className={`meta-chip ${form.dueDate && form.dueDate < todayLocal() ? "due-overdue" : ""}`}
           title={form.dueDate && form.dueDate < todayLocal() ? "締切超過" : "締切(外部との約束)"}
@@ -997,10 +1135,58 @@ export default function TaskDetail({
             <option value="3">P3 低</option>
           </select>
         </label>
-        <label className="meta-chip" title="担当">
-          <select value={form.assigneeType} onChange={set("assigneeType")}>
+        {/* 担当は「自分 / AI(どれでも) / 名指しのAI」から選ぶ(セッション名を文字で打たせない) */}
+        <label className="meta-chip" title={form.assigneeId ? `担当: ${form.assigneeId}` : "担当"}>
+          <select
+            value={form.assigneeType === "ai" ? `ai:${form.assigneeId}` : "human"}
+            onChange={(e) => {
+              let v = e.target.value;
+              if (v === RENAME_AI) {
+                // 選んでいるAIに呼び名を付ける(「事業AI」など。空で外す)
+                const id = form.assigneeId;
+                const name = window.prompt(`「${id}」の呼び名(例: 事業AI)。空にすると外す`, actorInfo(`ai:${id}`).label);
+                if (name === null) return;
+                void fetch("/api/ai-sessions", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ id, alias: name }),
+                })
+                  .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(e))))
+                  .then((d: { aliases: Record<string, string> }) => {
+                    rememberAiAliases(d.aliases);
+                    reloadAiSessions();
+                  })
+                  .catch((e: { error?: string }) => window.alert(e?.error ?? "呼び名を保存できませんでした"));
+                return;
+              }
+              if (v === OTHER_AI) {
+                const typed = window.prompt("担当AIのセッション名(例: claude-code:haruki)", form.assigneeId)?.trim();
+                if (!typed) return;
+                v = `ai:${typed}`;
+              }
+              setField("assigneeType", v === "human" ? "human" : "ai");
+              setField("assigneeId", v === "human" ? "" : v.slice(3));
+            }}
+          >
             <option value="human">担当: 自分</option>
-            <option value="ai">担当: AI</option>
+            <option value="ai:">担当: AI(どれでも)</option>
+            {aiChoices(aiSessions, otherAiSessions.includes(form.assigneeId) ? "" : form.assigneeId).map((id) => (
+              <option key={id} value={`ai:${id}`}>
+                担当: {aiOptionLabel(id)}
+              </option>
+            ))}
+            {/* 呼び名の無いセッションは下にまとめる(頼む相手を探しやすくする) */}
+            {otherAiSessions.length > 0 && (
+              <optgroup label="ほかのAI(呼び名なし)">
+                {otherAiSessions.map((id) => (
+                  <option key={id} value={`ai:${id}`}>
+                    担当: {aiOptionLabel(id)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <option value={OTHER_AI}>ほかのAIを入力…</option>
+            {form.assigneeType === "ai" && form.assigneeId && <option value={RENAME_AI}>このAIの呼び名を付ける…</option>}
           </select>
         </label>
       </div>
@@ -1014,16 +1200,6 @@ export default function TaskDetail({
             placeholder="AI がこのタスクを完了と判断できる条件"
             minHeight={56}
           />
-          {form.assigneeType === "ai" && (
-            <>
-              <label>担当AI</label>
-              <input
-                value={form.assigneeId}
-                onChange={set("assigneeId")}
-                placeholder="例: claude-code:haruki(空=どのAIでも)"
-              />
-            </>
-          )}
         </div>
       )}
       <details className="more-fields" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
@@ -1041,10 +1217,12 @@ export default function TaskDetail({
             <option value="week">毎週</option>
             <option value="2w">2週ごと</option>
             <option value="month">毎月</option>
+            <option value="monthend">毎月末日</option>
+            <option value="lastbizday">毎月の最終営業日</option>
             {form.recur && !RECUR_LABELS[form.recur] && <option value={form.recur}>{form.recur}</option>}
           </select>
           {/* 判断待ちの「質問: …」は質問から決まるので編集させない(上の質問カードで答える) */}
-          {form.status === "waiting_ext" && (
+          {task.status === "todo" && isWaitingOn(task) && (
             <>
               <label>何を待っているか</label>
               <input
@@ -1153,6 +1331,7 @@ export default function TaskDetail({
           )}
         </div>
       </div>
+      <DepsSection taskId={id} deps={deps} onChanged={() => void load(false)} />
       <div className="activity">
         <div className="section-heading">
           コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})

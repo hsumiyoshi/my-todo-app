@@ -6,7 +6,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import QueuedAdds from "./QueuedAdds";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { copyText } from "./CopyButton";
-import { DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
+import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
 import TaskDetail from "./TaskDetail";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
@@ -14,6 +14,7 @@ import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { fmtShort, todayLocal } from "./dates";
 import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
 import { STATUS_ORDER, type ApiTask } from "./types";
+import { PHONE_MQ } from "./phone";
 
 interface Props {
   status: string;
@@ -135,12 +136,12 @@ export default function TaskList({ status, query, tag }: Props) {
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
         // Archivedは巡回から除外(誤爆で即アーカイブしない。ピッカーからのみ)。Shift+Sで逆巡回
-        // 判断待ちは質問(ask_human)でしか入れないので巡回から外す(押しても台帳に拒否されて止まっていた)
-        const order = (STATUS_ORDER as readonly string[]).filter(
-          (st) => st !== "archived" && (st !== "waiting" || current.status === "waiting")
-        );
+        // 判断待ちは質問(ask_human)でしか入れないので巡回に無い。判断待ちの行では何もしない
+        const order = (STATUS_ORDER as readonly string[]).filter((st) => st !== "archived");
+        const at = order.indexOf(current.status);
+        if (at < 0) return;
         const delta = e.shiftKey ? -1 : 1;
-        const next = order[(order.indexOf(current.status) + delta + order.length) % order.length];
+        const next = order[(at + delta + order.length) % order.length];
         patchTask(current.id, { status: next }, { label: `#${current.seq} の移動` });
       } else if (e.key === "1") {
         e.preventDefault();
@@ -219,7 +220,7 @@ export default function TaskList({ status, query, tag }: Props) {
             onClick={() => {
               setSelectedId(task.id);
               // モバイルはインライン展開ではなくモーダル(スワイプで閉じられる)
-              if (window.matchMedia("(max-width: 700px)").matches) {
+              if (window.matchMedia(PHONE_MQ).matches) {
                 setModalTask(task);
               } else {
                 setExpandedId(expanded ? null : task.id);
@@ -234,6 +235,7 @@ export default function TaskList({ status, query, tag }: Props) {
             <span className="row-title">
               {task.title}
               <ParentRef task={task} />
+              <DigestLine task={task} />
               <WaitingLine task={task} />
             </span>
             <span className="row-meta">
@@ -257,6 +259,7 @@ export default function TaskList({ status, query, tag }: Props) {
                   #{tag}
                 </span>
               ))}
+              <BlockedChip task={task} />
               {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
               {task.dueDate && <DueChip date={task.dueDate} today={today} />}
             </span>

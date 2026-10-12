@@ -92,14 +92,17 @@ check("offline add: つながったら追加される", !!added && added.assigne
 await m.locator(".add-fab").tap();
 await m.waitForSelector(".mqa-modal");
 await m.locator(".mqa-input").fill("見積りの返事");
-await m.locator(".mqa-dest-chip", { hasText: "他者待ち" }).tap();
+// 置き場は「ほか」の行から選ぶ
+await m.locator(".mqa-row[aria-label=そのほか] .mqa-chip", { hasText: "置き場" }).tap();
+await m.locator(".mqa-panel .mqa-chip", { hasText: "待ち" }).tap();
 const submitBtn = m.locator(".mqa-modal button[type=submit]");
 check("waiting_ext add: 待ち相手が空なら送れない", await submitBtn.isDisabled());
-await m.locator(".mqa-who input").fill("A社の田中さん");
+await m.locator(".mqa-panel .mqa-field").fill("A社の田中さん");
 await submitBtn.click();
 await m.waitForTimeout(1200);
 const ext = (await api("/api/tasks?view=all")).tasks.find((t) => t.title === "見積りの返事");
-check("waiting_ext add: 待ち相手つきで他者待ちに入る", ext?.status === "waiting_ext" && ext?.waitingFor === "A社の田中さん", JSON.stringify([ext?.status, ext?.waitingFor]));
+// 24回目: 他者待ちは「Todo + 待ち相手」で持つ
+check("waiting_ext add: 待ち相手つきで待ちに入る", ext?.status === "todo" && ext?.waitingFor === "A社の田中さん", JSON.stringify([ext?.status, ext?.waitingFor]));
 
 // --- 前の版で積んだ番号の無い送信待ちも、送った後に消える(読むたびに番号が変わり、送り続けていた)
 const old1 = (await api("/api/tasks?view=all")).tasks.find((t) => t.status === "todo");

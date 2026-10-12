@@ -1,5 +1,6 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -562,7 +563,7 @@ export default function WeeklyReview() {
     let res: Response;
     try {
       // 電波の弱い所で応答が返らないまま「読み込み中…」で止まらないよう、打ち切る
-      res = await fetchWithTimeout("/api/tasks?status=inbox,backlog,todo,doing,waiting_ext");
+      res = await fetchWithTimeout("/api/tasks?status=inbox,backlog,todo,doing");
     } catch {
       setOffline(true);
       return;
@@ -582,13 +583,15 @@ export default function WeeklyReview() {
           // 他者待ちは手順3(催促)で扱う。ここでは自分が動く物だけ。
           // AI委任は停滞レーダーと検収で扱うので、人間の決め直しに混ぜない
           ["todo", "doing", "backlog"].includes(t.status) &&
+          !isWaitingOn(t) &&
           t.assigneeType !== "ai" &&
           ((t.dueDate !== null && t.dueDate < today) ||
             ((t.status === "todo" || t.status === "doing") && t.scheduledDate !== null && t.scheduledDate < today))
       )
       .sort((a, b) => (a.dueDate ?? a.scheduledDate ?? "").localeCompare(b.dueDate ?? b.scheduledDate ?? ""));
     const overdueIds = new Set(overdue.map((t) => t.id));
-    const waiting = all.filter((t) => t.status === "waiting_ext" && !overdueIds.has(t.id)).sort(byUpdated);
+    // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
+    const waiting = all.filter((t) => isWaitingOn(t) && !overdueIds.has(t.id)).sort(byUpdated);
     // 浮上待ち(予定日が未来)は既に判断済みなので毎週蒸し返さない
     const backlog = all
       .filter((t) => t.status === "backlog" && !overdueIds.has(t.id) && !(t.scheduledDate && t.scheduledDate > today))

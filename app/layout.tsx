@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { TEXT_SIZE_BOOT } from "@/lib/textSize";
 import { Noto_Sans_JP } from "next/font/google";
 import "./globals.css";
 
@@ -36,7 +37,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ja">
+    <html lang="ja" suppressHydrationWarning>
+      <head>
+        {/* 文字の大きさの設定を、描画の前に当てる(components/TextSize.tsx) */}
+        <script dangerouslySetInnerHTML={{ __html: TEXT_SIZE_BOOT }} />
+      </head>
       <body className={notoSansJP.variable}>{children}</body>
     </html>
   );

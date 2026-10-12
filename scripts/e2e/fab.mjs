@@ -30,7 +30,7 @@ for (const scheme of ["light", "dark"]) {
   const mb = await m.locator(".mqa-modal").boundingBox();
   const ov = await m.locator(".mqa-overlay").evaluate((e) => getComputedStyle(e).position);
   check(`${scheme}: modal overlay fixed & modal at bottom`, ov === "fixed" && Math.abs(mb.y + mb.height - 844) <= 1, JSON.stringify(mb));
-  check(`${scheme}: chips styled`, (await m.locator(".mqa-token").first().evaluate((e) => getComputedStyle(e).borderRadius)) !== "0px");
+  check(`${scheme}: chips styled`, (await m.locator(".mqa-chip").first().evaluate((e) => getComputedStyle(e).borderRadius)) !== "0px");
   await m.locator(".mqa-input").fill("FAB確認 sched:today");
   await m.screenshot({ path: `${SP}/fab-${scheme}-modal.png` });
   await m.locator(".mqa-input").press("Enter");

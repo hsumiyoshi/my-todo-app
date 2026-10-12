@@ -33,15 +33,23 @@
 |---|---|---|
 | 識別 | id / seq | uuid と、画面に出す連番(`#12`) |
 | 内容 | title / description / acceptance / links | title だけ必須。acceptance は受け入れ条件(任意) |
-| 置き場 | status | `inbox` / `backlog` / `todo` / `doing` / `waiting`(判断待ち) / `waiting_ext`(他者待ち) / `done` / `archived` |
+| 置き場 | status | `inbox` / `backlog` / `todo` / `doing` / `waiting`(判断待ち) / `done` / `archived`。他者待ちは status ではなく「`todo` + waiting_for」で持つ(下の注) |
 | 日付 | due_date / scheduled_date | 締切と、やる日(Backlog では浮上日) |
-| 時間 | time_block_start / time_block_end / estimate_min / actual_min | タイムライン配置と見積・実績(分) |
+| 時間 | time_block_start / time_block_end / estimate_min / actual_min | タイムライン配置と見積・実績(分)。時間枠の日付と scheduled_date は台帳がそろえる(下の注) |
 | 分類 | tags / priority / parent_id / project | project は UI から外した(列は互換のため残す) |
 | 担当 | assignee_type / assignee_id / waiting_for | `human` か `ai`。assignee_id が NULL なら共有プール |
 | AI作業 | claimed_by / claimed_at | 作業占有。24時間で自動失効する |
 | 完了・検収 | completed_at / completed_by / reviewed_at / reviewed_by | reviewed_by は `human` か `policy:auto` |
 | 繰り返し | recur / recur_from | 完了で次回分を作る。recur_from は二重生成の防止用 |
 | 監査 | created_by / updated_by / created_at / updated_at / sort_order | actor は `human` / `ai:<id>` / `system` |
+
+**他者待ちの持ち方(24回目)**: 人が選ぶステータスを減らすため、他者待ちは status をやめ「`todo` + waiting_for」で保存する。
+判定(AIが動かせない置き場・claim できない・質問後の戻り先・停滞)の中では、`lib/place.ts` の `placeOf` で今までの `waiting_ext` と同じ置き場として扱う。
+REST・MCP は `status=waiting_ext` も受け付け、保存の形に読み替える。待ち相手のある Todo に `status=todo` を送ると、待ちを解く。
+
+**時間枠と予定日(24回目)**: 予定日だけを動かすと、時間枠を同じ時刻のまま新しい日へ移す。
+時間枠だけを置く・動かすと、予定日をその日にする。両方を送った時は送ったとおりにする(`alignBlockWithSchedule`)。
+片方だけ動くと、移した先の日のタイムラインに出なかった。
 
 ### そのほかのテーブル
 
@@ -51,6 +59,22 @@
 | questions | AIから人間への質問(ask_human)。回答か取り下げで閉じる |
 | push_subscriptions | Web Push の購読(ブラウザごとに1行) |
 | notification_log | 同じ通知を1日に何度も送らないための台帳 |
+| day_notes | その日がどういう日かの注記(幼稚園の振替休日・誕生日など)。yearly=1 は毎年の同じ月日に出す。end_date があれば date〜end_date の各日に出し(31日まで)、numbered=1 なら「n日目」を付ける。祝日は保存せず lib/holidays.ts で計算する |
+| reference_items | 逆引きリファレンス(仕事の節目で当てる型)。正はこの表で、事業AIが set_reference で直す(merge で1件ずつも直せる。型が減る入れ替えは replace_all の時だけ通す) |
+| reference_uses | 型を当てた記録。型の文言で数えるので、流し込み直しても同じ文言の型は回数を引き継ぐ |
+| task_deps | タスクの依存関係。`task_id` は `depends_on` が Done か Archive になるまで着手できない。変更は activity_log に `deps` で残す |
+
+### 依存関係(#119)
+
+依存関係は、親子(サブタスク)とも「何を待っているか」(自由記述)とも別に持つ。
+2026年8月、初投稿(#5)が10日止まった。前提のXアカウント作成(#22)が、#5 の待ち欄に文字で書かれていただけだったため、誰も気づかなかった。
+
+- 書き込むのは主に業務側のAI(関係を知っている者)。MCP の `set_dependencies` で、前提の並びを丸ごとそろえる
+- 人間は依存図(`/deps`)で詰まりを見る。タスク詳細の「前提」から番号で足し外しもできる
+- 前提が Archive されたら待ちは解く。Archive は「やらないと決めた」なので、後続を止め続けない
+- 輪になる登録は断る。間接の輪も、同じ登録の中で2つ足して輪になる組み合わせも断る
+- 依存図は、両端とも片付いた矢印を既定で外す。終わった連なりが図を埋めると、詰まりが見えなくなるため
+- 依存図の「n件が待つ」は、間接も含めて後ろで待っている未完了の数。前提の無い物でも、これが大きい物が詰まりの元
 
 ### 日付の扱い
 
@@ -98,7 +122,7 @@ AI委任で着手可能なタスクは `?assignee_type=ai&status=todo` で取れ
 | `/process` | Inbox 整理 | 1件ずつ7択で振り分ける(今日やる / いつでも / Backlog / AIへ / 他者待ち / 済んだ / Archive) |
 | `/weekly` | 週次レビュー | 5ステップ。締切超過と放置を片付ける |
 | `/review` | 検収 | AI完了の承認・差し戻し。直近の自動承認も差し戻せる |
-| `/timeline` | タイムライン | 30分刻みでタイムブロックを置く |
+| `/timeline` | タイムライン | 15分刻みでタイムブロックを置く・動かす(日・週) |
 | `/stats` | 統計 | 完了推移・AI処理比率・検収の所要時間など |
 | `/tags/[tag]` / `/tasks/[id]` | タグ別 / タスク詳細 | 詳細は一覧からはモーダルで開く |
 
@@ -117,6 +141,8 @@ AI委任で着手可能なタスクは `?assignee_type=ai&status=todo` で取れ
 | `#タグ` | タグ |
 | `due:today` / `due:tomorrow` / `due:YYYY-MM-DD` | 締切 |
 | `sched:`(同じ形式) | やる日 |
+| `15:00` / `明日15:00` / `10/9 15:00` / `15:00-16:30` | 時間枠(日の無い時刻は予定日か今日)。予定日が無ければその日にする |
+| 時刻と一緒の `30分` / `1.5h` | 時間枠の長さと見積り(書かなければ1時間) |
 | `every:day` / `weekday` / `week` / `month` / `3d` / `2w` / `1m` | 繰り返し |
 | `@ai` | AIに委任 |
 | `p0`〜`p3` | 優先度 |

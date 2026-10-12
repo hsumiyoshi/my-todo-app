@@ -1,3 +1,4 @@
+import { aiDisplayName } from "@/lib/aiName";
 // クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
 export interface ApiTask {
   id: string;
@@ -33,6 +34,11 @@ export interface ApiTask {
   claimedAt: string | null;
   recur?: string | null;
   recurFrom?: string | null;
+  /** AIが保つ要約・現状(最大3行) */
+  aiDigest?: string | null;
+  aiDigestAt?: string | null;
+  /** 終わっていない前提の番号(一覧の取得で、前提がある物にだけ付く) */
+  blockedBy?: number[];
   subtaskTotal?: number;
   subtaskDone?: number;
   parentSeq?: number | null;
@@ -48,17 +54,15 @@ export interface ApiActivity {
   createdAt: string;
 }
 
-/** サイドバー・一覧の表示順 */
-export const STATUS_ORDER = [
-  "inbox",
-  "backlog",
-  "todo",
-  "doing",
-  "waiting",
-  "waiting_ext",
-  "done",
-  "archived",
-] as const;
+/**
+ * サイドバー・一覧の表示順。人が選ぶ置き場だけを並べる(24回目)。
+ * 判断待ちはAIの質問で自動で入る状態なので並べない(🔔とホームから行ける)。
+ * 他者待ちはステータスをやめ「Todo + 待ち相手」で持つ(lib/place.ts)
+ */
+export const STATUS_ORDER = ["inbox", "backlog", "todo", "doing", "done", "archived"] as const;
+
+/** ステータスの選択で大きく並べる4つ。Inbox は今の状態の時だけ、Archive は「片付ける」として下に置く */
+export const PICK_STATUSES = ["backlog", "todo", "doing", "done"] as const;
 
 export const STATUS_LABELS: Record<string, string> = {
   inbox: "Inbox",
@@ -67,7 +71,8 @@ export const STATUS_LABELS: Record<string, string> = {
   doing: "Doing",
   done: "Done",
   waiting: "判断待ち",
-  waiting_ext: "他者待ち",
+  // 他者待ちはステータスでなく「Todo + 待ち相手」(lib/place.ts)。追加の置き場の選択と履歴でだけ使う
+  waiting_ext: "待ち",
   archived: "Archived",
   // 旧体系(履歴表示用)
   next: "Todo",
@@ -137,6 +142,30 @@ export function describeRelease(detail: Record<string, unknown>): string {
 }
 
 /** actor文字列("human" / "ai:<id>" / "system")を表示用のバッジ種別とラベルに変換 */
+/**
+ * 画面で使うAIの呼び名。サーバーから読んだ物を端末に覚え、次に開いた時はすぐ使う
+ * (読めるまでは「AI haruki」のようにセッション名で出す)
+ */
+const ALIAS_KEY = "todo:ai-aliases";
+let aliasCache: Record<string, string> | null = null;
+function clientAliases(): Record<string, string> {
+  if (aliasCache) return aliasCache;
+  try {
+    aliasCache = typeof window === "undefined" ? {} : JSON.parse(localStorage.getItem(ALIAS_KEY) ?? "{}");
+  } catch {
+    aliasCache = {};
+  }
+  return aliasCache ?? {};
+}
+export function rememberAiAliases(aliases: Record<string, string>) {
+  aliasCache = aliases;
+  try {
+    localStorage.setItem(ALIAS_KEY, JSON.stringify(aliases));
+  } catch {
+    // 覚えられない端末では、開くたびに読み直す
+  }
+}
+
 export function actorInfo(actor: string): {
   kind: "human" | "ai" | "system" | "unknown";
   label: string;
@@ -148,8 +177,8 @@ export function actorInfo(actor: string): {
   // セッション名は「claude-code:」などのクライアント名を外して短く見せる(フル名は title で出す)。
   // 先頭に必ず「AI」を付ける。セッションが人の名前(例: haruki)を名乗ると、人間の投稿と取り違えるため
   if (actor.startsWith("ai:")) {
-    const name = actor.slice(3).replace(/^[\w-]+:/, "");
-    return { kind: "ai", label: name ? `AI ${name}` : "AI" };
+    // 呼び名(事業AI など)があればそれで出す。セッション名と頼む相手が頭の中で結びつかないため
+    return { kind: "ai", label: aiDisplayName(actor.slice(3), clientAliases()) };
   }
   return { kind: "system", label: actor };
 }

@@ -65,7 +65,7 @@ await d.screenshot({ path: `${SP}/r3-home.png` });
 // desktop popover has no 判断待ち
 await d.locator(".row .status-btn").first().click();
 await d.waitForTimeout(200);
-const items = await d.locator(".popover .popover-item").allTextContents();
+const items = await d.locator(".popover .status-grid-item, .popover .status-more-item").allTextContents();
 check("popover: no 判断待ち", !items.some((t) => t.includes("判断待ち")), JSON.stringify(items));
 await d.keyboard.press("Escape");
 // desktop x key → undo toast
@@ -149,10 +149,10 @@ await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{
 await m.waitForTimeout(650);
 await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 await m.waitForTimeout(300);
-const sheetItems = await m.locator(".status-sheet .popover-item").allTextContents();
+const sheetItems = await m.locator(".status-sheet .status-grid-item, .status-sheet .status-more-item").allTextContents();
 check("sheet: no 判断待ち / Inbox", !sheetItems.some((t) => t.includes("判断待ち") || t.includes("Inbox")), JSON.stringify(sheetItems));
 const datesY = (await m.locator(".status-sheet-dates").boundingBox()).y;
-const lastItemY = (await m.locator(".status-sheet .popover-item").last().boundingBox()).y;
+const lastItemY = (await m.locator(".status-sheet .status-more-item").last().boundingBox()).y;
 check("sheet: date row at bottom", datesY > lastItemY);
 await m.screenshot({ path: `${SP}/r3-sheet.png` });
 await m.touchscreen.tap(195, 100);

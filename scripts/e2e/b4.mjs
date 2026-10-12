@@ -62,14 +62,15 @@ check("AI without acceptance allowed", t.status === "todo" && t.assigneeType ===
 await d.keyboard.press("5");
 await d.waitForTimeout(300);
 check("5 first press asks waitingFor", (await d.locator(".process-fields input").count()) === 1 && (await get(inbox[3].id)).status === "inbox");
-await d.locator(".process-actions .btn", { hasText: "他者待ち" }).click();
+await d.locator(".process-actions .btn", { hasText: "待ち" }).click();
 await d.waitForTimeout(400);
 check("5 needs waitingFor", (await d.locator(".app-toast").textContent()).includes("誰の何を待つか") && (await get(inbox[3].id)).status === "inbox");
 await d.locator(".process-fields input").fill("大家さんの返事");
-await d.locator(".process-actions .btn", { hasText: "他者待ち" }).click();
+await d.locator(".process-actions .btn", { hasText: "待ち" }).click();
 await d.waitForTimeout(600);
 t = await get(inbox[3].id);
-check("5 → waiting_ext with waitingFor", t.status === "waiting_ext" && t.waitingFor === "大家さんの返事");
+// 24回目: 他者待ちは「Todo + 待ち相手」で持つ
+check("5 → 待ち(Todo + 待ち相手)", t.status === "todo" && t.waitingFor === "大家さんの返事");
 await d.keyboard.press("s");
 await d.waitForTimeout(200);
 check("s skips", (await d.locator(".process-card .task-id").textContent()) === `#${inbox[5].seq}` && (await get(inbox[4].id)).status === "inbox");

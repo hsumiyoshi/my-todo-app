@@ -1,5 +1,6 @@
 "use client";
 
+import TextSizeToggle from "./TextSize";
 import PushToggle from "./PushToggle";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -10,6 +11,7 @@ import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
 import StatusIcon from "./StatusIcon";
 import { usePolling } from "./usePolling";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
+import { DESKTOP_MQ } from "./phone";
 
 /** モバイル専用: 左下のステータスボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
 export default function MobileNav() {
@@ -31,6 +33,7 @@ export default function MobileNav() {
     weekly: "週次レビュー",
     process: "Inbox整理",
     timeline: "タイムライン",
+    deps: "依存図",
   };
   const fabLabel = isHorizon
     ? "ホライズン"
@@ -42,7 +45,7 @@ export default function MobileNav() {
 
   const load = async () => {
     // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない
-    if (window.matchMedia("(min-width: 701px)").matches) return;
+    if (window.matchMedia(DESKTOP_MQ).matches) return;
     try {
       // 件数もリストと同じ担当者フィルターで数える
       let filter = "all";
@@ -251,6 +254,28 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">タイムライン</span>
             </Link>
+            <Link
+              href="/deps"
+              className={`sheet-item ${current === "deps" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="1.5" y="2" width="5" height="4" rx="1" />
+                <rect x="9.5" y="10" width="5" height="4" rx="1" />
+                <path d="M6.5 4h2.5a1.5 1.5 0 0 1 1.5 1.5V10" />
+              </svg>
+              <span className="sheet-label">依存図</span>
+            </Link>
+            <Link
+              href="/reference"
+              className={`sheet-item ${current === "reference" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z" /><path d="M3 11.5a2 2 0 0 1 2-2h7.5M6 5.5h4" />
+              </svg>
+              <span className="sheet-label">リファレンス</span>
+            </Link>
             </div>
             <div className="sheet-heading">ステータス</div>
             <div className="sheet-grid">
@@ -271,6 +296,7 @@ export default function MobileNav() {
             </div>
             <div className="sheet-push">
               <PushToggle className="sheet-item" />
+              <TextSizeToggle className="sheet-item" />
             </div>
           </div>
         </div>

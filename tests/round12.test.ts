@@ -3,6 +3,7 @@
  * 11回目の「人間の置き場」の判定が、回答・差し戻しの自動の移動でAIの自作タスクまで人間の物にしていた。
  * 届け先と着手の時刻の抜けも固定する
  */
+import { placeOf } from "../lib/place";
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -43,7 +44,7 @@ test("回答の自動の移動では、AIの自作タスクを人間の物にし
   updateTask(t.id, { status: "waiting_ext", waitingFor: "CI" }, AI1);
   const q = askQuestion(t.id, "待ち続ける?", undefined, AI1);
   answerQuestion(q.id, "Todo に出して", "human");
-  assert.equal(getTask(t.id)?.status, "waiting_ext");
+  assert.equal(placeOf(getTask(t.id)!), "waiting_ext");
   // 回答で戻った後も、自分の起票なので自分で Todo へ出せる
   assert.equal(updateTask(t.id, { status: "todo" }, AI1)?.status, "todo");
 

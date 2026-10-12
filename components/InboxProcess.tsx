@@ -39,7 +39,7 @@ const ACTIONS: {
   { key: "2", action: "todo", label: "いつでも", whileEditing: true },
   { key: "3", action: "backlog", label: "Backlogへ" },
   { key: "4", action: "ai", label: "AIへ", whileEditing: true },
-  { key: "5", action: "waiting", label: "他者待ち", whileEditing: true },
+  { key: "5", action: "waiting", label: "待ち", whileEditing: true },
   // 2分で済む物は、タイトルを直したその場で「済んだ」にする。入力中も残す
   { key: "6", action: "done", label: "済んだ", whileEditing: true },
   { key: "7", action: "archive", label: "Archiveへ", danger: true },
@@ -239,10 +239,11 @@ export default function InboxProcess() {
             setAsking("waiting");
             return;
           }
-          showToast({ text: "他者待ちにするには「誰の何を待つか」を書いてください", tone: "error" });
+          showToast({ text: "待ちにするには「誰の何を待つか」を書いてください", tone: "error" });
           return;
         }
-        Object.assign(patch, { status: "waiting_ext", waitingFor: waitingFor.trim() });
+        // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
+        Object.assign(patch, { status: "todo", waitingFor: waitingFor.trim() });
         break;
       case "done":
         patch.status = "done";
@@ -493,7 +494,7 @@ export default function InboxProcess() {
             <div className="process-fields">
               {asking === "waiting" ? (
                 <label>
-                  <span>誰(何)を待つ? 書いたら、もう一度「他者待ち」で移す</span>
+                  <span>誰(何)を待つ? 書いたら、もう一度「待ち」で移す</span>
                   <input
                     autoFocus
                     value={waitingFor}

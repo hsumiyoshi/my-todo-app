@@ -5,7 +5,7 @@
       "url": "https://sumiyoshi-todo.fly.dev/api/mcp",
       "headers": {
         "Authorization": "Bearer ${TODO_API_TOKEN}",
-        "X-Actor-Id": "claude-code:${USER}"
+        "X-Actor-Id": "${TODO_ACTOR:-claude-code:app-dev}"
       }
     }
   }

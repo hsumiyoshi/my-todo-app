@@ -2,6 +2,7 @@
  * 10回目に QA が考えた壊し方(39個中38個が素通り)を塞ぐテスト。
  * 「出てはいけない物が出ない」だけでなく、設計どおりに許す操作(厳しくなる向きの壊し方)も固定する
  */
+import { placeOf } from "../lib/place";
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -77,7 +78,7 @@ test("許す操作: 完了済みに同じ状態と説明を送る・質問者が
   const w = createTask({ title: "質問してから他者待ちへ", status: "todo", assigneeType: "ai" }, AI1);
   askQuestion(w.id, "誰に聞く?", undefined, AI1);
   const back = updateTask(w.id, { status: "waiting_ext", waitingFor: "経理の山田さん" }, AI1)!;
-  assert.equal(back.status, "waiting_ext");
+  assert.equal(placeOf(back!), "waiting_ext");
   assert.equal(back.waitingFor, "経理の山田さん");
 
   const e = createTask({ title: "条件なし", status: "todo", assigneeType: "ai" }, "human");

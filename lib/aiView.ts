@@ -9,6 +9,8 @@
  * 不変条件(tests/ledger.test.ts): 着手できる未完了のAI担当は、どこかの欄に必ず出る
  */
 import type { Actor } from "./auth";
+import { isWaitingOn, placeOf } from "./place";
+import { openPrerequisiteMap } from "./deps";
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
@@ -60,6 +62,14 @@ export function heldByOther(task: { claimedBy: string | null; claimedAt: string 
 }
 
 /**
+ * 共有プールで順番待ちのAI委任の件数。前提待ちの物は、着手できないので数えない
+ * (ホームの「AI待ち」と queueLength が、前提待ちまで順番待ちに数えていた)
+ */
+export function queueLengthOf(list: (Parameters<typeof isQueued>[0] & { id: string })[], blocked = openPrerequisiteMap()): number {
+  return list.filter((t) => isQueued(t) && !blocked.has(t.id)).length;
+}
+
+/**
  * 共有プールで順番待ちのAI委任か(停滞ではない)。
  * start_session の queueLength とホームの「AI待ち」の件数を、同じ条件で数える
  */
@@ -69,12 +79,14 @@ export function isQueued(task: {
   status: string;
   scheduledDate: string | null;
   dueDate?: string | null;
+  waitingFor?: string | null;
   claimedBy: string | null;
   claimedAt: string | null;
 }): boolean {
   return (
     task.assigneeType === "ai" &&
     task.status === "todo" &&
+    !isWaitingOn(task) &&
     !task.assigneeId &&
     notDeferred(task) &&
     !claimActive(task)
@@ -258,7 +270,7 @@ export function sessionView(me: Actor): SessionView {
         commentAt: n.commentAt,
         ...(n.comments ? { comments: n.comments } : {}),
         ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
-        canStart: ["todo", "doing"].includes(n.task.status),
+        canStart: ["todo", "doing"].includes(placeOf(n.task)),
         ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
       })
     );
@@ -266,14 +278,19 @@ export function sessionView(me: Actor): SessionView {
   // 着手できる委任: Todo と、占有の無い作業中(人間が作業中にした・占有が外れた)。
   // 優先度 → 古い順に並べ、上から取れば古い委任が後回しにならない
   const candidates = listTasks({ assigneeType: "ai", statuses: ["todo", "doing"] }).filter(
-    (t) => (t.status === "todo" || !claimActive(t)) && actionable(t)
+    // 待ち相手のある Todo は他者待ち(lib/place.ts)。着手できる委任に数えない
+    (t) => (t.status === "todo" || !claimActive(t)) && !isWaitingOn(t) && actionable(t)
   );
   // 締切超過・3日以内の物を先頭に置く(優先度と起票順だけだと、締切の迫った委任が下に沈む)
   const soon = addDaysStr(todayStr(), AI_UNSTARTED_DUE_WINDOW_DAYS);
   const urgent = (t: Task) => !!t.dueDate && t.dueDate <= soon;
+  // 終わっていない前提がある物は末尾へ回し、blockedBy を添える(締切が近いと前提待ちが先頭に来ていた)
+  const blockedMap = openPrerequisiteMap();
+  const blocked = (t: Task) => blockedMap.has(t.id);
   const delegatedTodo = candidates
     .sort(
       (a, b) =>
+        Number(blocked(a)) - Number(blocked(b)) ||
         Number(urgent(b)) - Number(urgent(a)) ||
         (urgent(a) && urgent(b) ? a.dueDate!.localeCompare(b.dueDate!) : 0) ||
         (a.priority ?? 9) - (b.priority ?? 9) ||
@@ -284,6 +301,7 @@ export function sessionView(me: Actor): SessionView {
       const turn = silentHumanTurn(t.id);
       const extra = {
         ...(urgent(t) ? { urgent: true, dueDate: t.dueDate } : {}),
+        ...(blocked(t) ? { blockedBy: blockedMap.get(t.id) } : {}),
         ...turn,
       };
       return item(t, Object.keys(extra).length ? extra : undefined);
@@ -294,7 +312,7 @@ export function sessionView(me: Actor): SessionView {
     .filter((s) => STALE_BUNDLE[s.kind] === "ai" && forMe(s.task, me) && take(s.task))
     .map((s) => item(s.task, { kind: s.kind, label: STALE_KIND_LABELS[s.kind] }));
 
-  const queueLength = candidates.filter(isQueued).length;
+  const queueLength = queueLengthOf(candidates, blockedMap);
   const humanStaleCount = allStale.filter((s) => STALE_BUNDLE[s.kind] !== "ai").length;
 
   return {

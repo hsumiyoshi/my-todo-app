@@ -1,3 +1,4 @@
+import AliasLoader from "./AliasLoader";
 import CommandPalette from "./CommandPalette";
 import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
@@ -10,6 +11,7 @@ import ToastHost from "./ToastHost";
 export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app">
+      <AliasLoader />
       <KeyNav />
       <CommandPalette />
       <Sidebar />

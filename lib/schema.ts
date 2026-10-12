@@ -40,6 +40,9 @@ export const tasks = sqliteTable("tasks", {
   recur: text("recur"),
   /** 繰り返しで作られたタスクの元タスクID(二重生成の防止) */
   recurFrom: text("recur_from"),
+  /** AIが保つ要約・現状(最大3行)。人間の題名・説明とは別に持ち、一覧には1行目を出す */
+  aiDigest: text("ai_digest"),
+  aiDigestAt: text("ai_digest_at"),
 });
 
 export const activityLog = sqliteTable("activity_log", {
@@ -49,6 +52,51 @@ export const activityLog = sqliteTable("activity_log", {
   action: text("action").notNull(),
   detail: text("detail"),
   createdAt: text("created_at").notNull(),
+});
+
+/** タスクの依存関係。taskId は dependsOn が終わる(Done)まで着手できない */
+export const taskDeps = sqliteTable("task_deps", {
+  taskId: text("task_id").notNull(),
+  dependsOn: text("depends_on").notNull(),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+});
+
+/** 日付の注記(その日がどういう日か)。yearly は毎年の同じ月日に出す */
+export const dayNotes = sqliteTable("day_notes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  date: text("date").notNull(),
+  label: text("label").notNull(),
+  yearly: integer("yearly").notNull().default(0),
+  /** 期間の注記の最後の日(旅行・出張など)。無ければ date の1日だけ */
+  endDate: text("end_date"),
+  /** 1 なら各日に「n日目」を付ける */
+  numbered: integer("numbered").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+});
+
+/** 逆引きリファレンスの型(場面ごと)。正はこの表(事業側のファイルは廃止した) */
+export const referenceItems = sqliteTable("reference_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  scene: integer("scene").notNull(),
+  sceneTitle: text("scene_title").notNull(),
+  sceneWhen: text("scene_when"),
+  pattern: text("pattern").notNull(),
+  note: text("note").notNull(),
+  source: text("source"),
+  sourceUrl: text("source_url"),
+  sort: integer("sort").notNull(),
+});
+
+/** 型を当てた記録 */
+export const referenceUses = sqliteTable("reference_uses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  scene: integer("scene").notNull(),
+  pattern: text("pattern").notNull(),
+  taskId: text("task_id"),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
 });
 
 /** AIから人間への構造化された質問(判断要求) */

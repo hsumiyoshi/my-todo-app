@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "./db";
-import { notificationLog, tasks } from "./schema";
+import { notificationLog, taskDeps, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
 import type { Task } from "./tasks";
+import { aiDisplayName, getAiAliases } from "./aliases";
 
 /**
  * ディスパッチ: AI委任タスク(assignee=ai)が着手可能(todo)になった瞬間に実行系を呼ぶ。
@@ -19,6 +20,8 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
     await new Promise((r) => setTimeout(r, 0));
     const now = getDb().select({ status: tasks.status, assigneeType: tasks.assigneeType }).from(tasks).where(eq(tasks.id, task.id)).get();
     if (!now || now.status !== "todo" || now.assigneeType !== "ai") return;
+    // 終わっていない前提がある委任は起こさない(起こしても着手できない)。最後の前提が終わった時に起こす
+    if (hasOpenPrerequisite(task.id)) return;
     const webhook = process.env.DISPATCH_WEBHOOK_URL;
     if (webhook) {
       // 手を引いた委任の起こし直しは、同じタスクにつき1日1回まで(起動→手を引く→起動が、人間に見えないまま続いた)
@@ -83,5 +86,70 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
       .run();
   } catch (err) {
     console.error("dispatch failed:", err);
+  }
+}
+
+/** 通知に出すAIの名前。呼び名(事業AI など)があればそれ、無ければ「AI <名前>」 */
+function aiLabel(actor: string): string {
+  return aiDisplayName(actor.replace(/^ai:/, ""), getAiAliases());
+}
+
+const firstLine = (text: string) => {
+  const line = text.trim().split("\n").find((l) => l.trim()) ?? "";
+  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
+};
+
+/**
+ * AIが納品して検収待ちに入れた時に、人間へ知らせる(質問しか届かず、納品に気づけなかった)。
+ * 自動承認で閉じた物は人間の手が要らないので知らせない
+ */
+export function notifyDelivered(task: { id: string; seq: number | null; title: string }, actor: string, report: string): void {
+  if (!pushEnabled()) return;
+  void sendPushToAll({
+    title: `📦 ${aiLabel(actor)} の納品(検収待ち)`,
+    body: `#${task.seq} ${task.title}\n${firstLine(report)}`,
+    url: `/tasks/${task.id}`,
+    tag: `delivered-${task.id}`,
+  }).catch(() => {});
+}
+
+/**
+ * 人間のコメントにAIが返した時に、人間へ知らせる(add_comment は届かず、返事に気づけなかった)。
+ * 同じタスクの返信は端末で1通にまとまる(tag が同じ)
+ */
+export function notifyReply(task: { id: string; seq: number | null; title: string }, actor: string, text: string): void {
+  if (!pushEnabled()) return;
+  void sendPushToAll({
+    title: `💬 ${aiLabel(actor)} からの返信`,
+    body: `#${task.seq} ${task.title}\n${firstLine(text)}`,
+    url: `/tasks/${task.id}`,
+    tag: `reply-${task.id}`,
+  }).catch(() => {});
+}
+
+/** 終わっていない前提(Done・Archive 以外)があるか */
+function hasOpenPrerequisite(id: string): boolean {
+  const db = getDb();
+  const pre = db.select({ id: taskDeps.dependsOn }).from(taskDeps).where(eq(taskDeps.taskId, id)).all();
+  if (pre.length === 0) return false;
+  return db
+    .select({ status: tasks.status })
+    .from(tasks)
+    .where(inArray(tasks.id, pre.map((p) => p.id)))
+    .all()
+    .some((t) => t.status !== "done" && t.status !== "archived");
+}
+
+/**
+ * 前提が終わった(Done・Archive になった)時に、待っていたAI委任を起こす。
+ * 前提が解けても状態は Todo のままなので、状態の変化では起きなかった
+ */
+export function dispatchDependents(id: string, actor?: string): void {
+  const db = getDb();
+  const ids = db.select({ id: taskDeps.taskId }).from(taskDeps).where(eq(taskDeps.dependsOn, id)).all().map((r) => r.id);
+  if (ids.length === 0) return;
+  for (const t of db.select().from(tasks).where(inArray(tasks.id, ids)).all()) {
+    if (t.assigneeType !== "ai" || t.status !== "todo" || (t.waitingFor ?? "").trim()) continue;
+    void dispatchAiTask(t as unknown as Task, actor);
   }
 }

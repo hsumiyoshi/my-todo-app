@@ -1,43 +1,170 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { swipeBusy, useSwipeNav } from "./useSwipeNav";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { REFRESH_EVENT } from "./QuickAdd";
+import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
-import { STATUS_DOT, type ApiTask } from "./types";
+import { placeOf } from "@/lib/place";
+import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
+import { ASSIGNEE_KEY } from "./Sidebar";
+
+const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
+
+/** 今の時刻の線。1分ごとに動かす */
+function NowLine() {
+  const [min, setMin] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => {
+      const d = new Date();
+      setMin(d.getHours() * 60 + d.getMinutes());
+    };
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => clearInterval(id);
+  }, []);
+  if (min === null) return null;
+  return <div className="now-line" style={{ top: (min - DAY_START_HOUR * 60) * PX_PER_MIN }} aria-hidden />;
+}
+
+/**
+ * スマホの候補のリスト。下から開き、区切りごとに縦に並べる。
+ * 行を押すと、その予定を置く時刻を選ぶ状態になる(次にタイムラインを押した所に置く)。「開く」で詳細
+ */
+function TraySheet({
+  tasks,
+  group,
+  onClose,
+  onPick,
+  onOpen,
+}: {
+  tasks: ApiTask[];
+  group: (t: ApiTask) => string;
+  onClose: () => void;
+  onPick: (t: ApiTask) => void;
+  onOpen: (t: ApiTask) => void;
+}) {
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? tasks.filter((t) => t.title.toLowerCase().includes(needle)) : tasks;
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  return (
+    <>
+      <div className="tray-sheet-backdrop" onClick={onClose} />
+      <div className="tray-sheet" role="dialog" aria-label="置く物を選ぶ">
+        <div className="tray-sheet-head">
+          <span>置く物を選ぶ({tasks.length})</span>
+          <button type="button" className="tray-sheet-x" aria-label="閉じる" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {tasks.length > 8 && (
+          <input className="tray-sheet-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="題名で絞る" />
+        )}
+        <div className="tray-sheet-list">
+          {shown.length === 0 && <div className="hint">この日の候補はありません</div>}
+          {shown.map((t, i) => {
+            const g = group(t);
+            const head = i === 0 || group(shown[i - 1]) !== g ? g : null;
+            return (
+              <Fragment key={t.id}>
+                {head && <div className="tray-sheet-group">{head}</div>}
+                <div className="tray-sheet-row">
+                  <button type="button" className="tray-sheet-pick" onClick={() => onPick(t)}>
+                    <span className="tray-sheet-title">
+                      {t.seq !== null && <span className="task-id">#{t.seq}</span>} {t.title}
+                    </span>
+                    <span className="tray-sheet-meta">
+                      {t.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
+                      {t.priority !== null && <span className="prio-chip">P{t.priority}</span>}
+                      {t.dueDate && <span className="meta-date due-badge">締切 {md(t.dueDate)}</span>}
+                      {t.scheduledDate && <span className="meta-date">予定 {md(t.scheduledDate)}</span>}
+                      {t.timeBlockStart && (
+                        <span className="meta-date">
+                          📅 {md(t.timeBlockStart)} {t.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+                        </span>
+                      )}
+                      <span className="chip-meta">{t.estimateMin ?? DEFAULT_DURATION_MIN}分</span>
+                    </span>
+                  </button>
+                  <button type="button" className="btn small ghost tray-sheet-open" onClick={() => onOpen(t)}>
+                    開く
+                  </button>
+                </div>
+              </Fragment>
+            );
+          })}
+        </div>
+        <p className="tray-sheet-hint">押した後、タイムラインの置きたい時刻を押すと置けます</p>
+      </div>
+    </>
+  );
+}
+
+/** 候補の並びの区切り(rankOf の順) */
+const TRAY_GROUPS = ["締切超過", "この日", "作業中", "そのほか"];
+
+/** サイドバーの担当の絞り込み(all / human / ai) */
+function readAssignee(): string {
+  try {
+    return localStorage.getItem(ASSIGNEE_KEY) ?? "all";
+  } catch {
+    return "all";
+  }
+}
 import { fmtLong } from "./dates";
+import { applyQueued, changeBlock, fetchTasksCached, QUEUE_EVENT } from "./taskActions";
+import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
+import {
+  DragGhost,
+  PlaceBanner,
+  floorToSlot,
+  roundToSlot,
+  startEdgeScroll,
+  longPressHandlers,
+  useFinePointer,
+  type FingerDrag,
+  type Ghost,
+  type Placing,
+} from "./placeMode";
 
 const DAY_START_HOUR = 0;
 const DAY_END_HOUR = 24;
 /** 初期表示でスクロールを合わせる時刻 */
-const INITIAL_SCROLL_HOUR = 6;
-const PX_PER_MIN = 0.8; // 48px / 時間
-const SNAP_MIN = 30;
+export const INITIAL_SCROLL_HOUR = 6;
+export const PX_PER_MIN = 0.8; // 48px / 時間
+/** 置く・動かす時刻の刻み(長さを変える刻みと同じ15分) */
+export const SNAP_MIN = 15;
 const RESIZE_SNAP_MIN = 15;
-const DEFAULT_DURATION_MIN = 60;
+export const DEFAULT_DURATION_MIN = 60;
 
-function todayLocal(): string {
+export function todayLocal(): string {
   return new Date().toLocaleDateString("sv-SE");
 }
 
-function shiftDate(date: string, days: number): string {
+export function shiftDate(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00`);
   d.setDate(d.getDate() + days);
   return d.toLocaleDateString("sv-SE");
 }
 
-function minutesOf(local: string): number {
+export function minutesOf(local: string): number {
   return Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
 }
 
-function toLocalDatetime(date: string, minutes: number): string {
+export function toLocalDatetime(date: string, minutes: number): string {
   const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
   const mm = String(minutes % 60).padStart(2, "0");
   return `${date}T${hh}:${mm}:00`;
 }
 
-function formatTime(minutes: number): string {
+export function formatTime(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
@@ -50,7 +177,7 @@ interface Block {
 }
 
 /** 重なるブロックにレーンを割り当てる(貪欲法) */
-function layoutBlocks(blocked: ApiTask[]): Block[] {
+export function layoutBlocks(blocked: ApiTask[]): Block[] {
   const items = blocked
     .map((task) => ({
       task,
@@ -84,9 +211,22 @@ function layoutBlocks(blocked: ApiTask[]): Block[] {
   return withLane;
 }
 
-export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => void }) {
+export default function TimelinePane({
+  onEdit,
+  initialDate,
+  onDateChange,
+}: {
+  onEdit: (task: ApiTask) => void;
+  /** 週・月のカレンダーで日付を押した時に、その日を開く */
+  initialDate?: string;
+  onDateChange?: (date: string) => void;
+}) {
   const router = useRouter();
-  const [date, setDate] = useState(todayLocal());
+  const [date, setDateState] = useState(initialDate ?? todayLocal());
+  const setDate = (d: string) => {
+    setDateState(d);
+    onDateChange?.(d);
+  };
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   // 下端ドラッグでのリサイズ中のプレビュー
   const [preview, setPreview] = useState<{ id: string; endMin: number } | null>(null);
@@ -95,10 +235,28 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   const scrollRef = useRef<HTMLDivElement>(null);
   // HTML5 DnDのdragover中はdataTransferが読めないため、ドラッグ中ブロックの長さをここに保持
   const dragDurationRef = useRef<number | null>(null);
+  // 置いてある予定を掴んだ所が、上端から何分下か(マウスのドラッグ用)
+  const dragOffsetRef = useRef(0);
   // ドロップ先プレビュー(スナップ済み開始時刻)。ドラッグ中に着地位置を可視化する
   const [dropPreview, setDropPreview] = useState<{ startMin: number; duration: number } | null>(null);
   // タッチ用カスタムドラッグの状態
   const touchDragRef = useRef<{ taskId: string; duration: number } | null>(null);
+  // 長押し(またはグリップのタップ)で選んだ、置き先を待っているタスク。次のタップで置く
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const cancelPlacing = useCallback(() => setPlacing(null), []);
+  // スマホの候補のリスト(下から開くシート)。横に流れる帯は1枚ずつしか見えず、選びにくかった
+  const [trayOpen, setTrayOpen] = useState(false);
+  // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
+  const finePointer = useFinePointer();
+  const dayLabels = useDayLabels(date, date);
+  // 横のスワイプで前後の日へめくる(予定を運んでいる間・伸縮の間はめくらない)
+  const swipe = useSwipeNav(
+    () => setDate(shiftDate(date, -1)),
+    () => setDate(shiftDate(date, 1)),
+    () => swipeBusy() || !!resizeRef.current || !!touchDragRef.current
+  );
+  // 指で運んでいる間の、指の上の見出し(指の下の置き先は見えない)
+  const [ghost, setGhost] = useState<Ghost | null>(null);
   // ドラッグ移動・リサイズの直後に発火するclickでモーダルが開かないよう抑制する
   const suppressClickRef = useRef(false);
   const armSuppressClick = () => {
@@ -107,22 +265,87 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
       suppressClickRef.current = false;
     }, 200);
   };
+  // 長押しは指を離すまでの長さが決まらないので、次の click 1回だけを抑える
+  const holdSuppressClick = () => {
+    suppressClickRef.current = true;
+  };
+  const takeSuppressedClick = () => {
+    const was = suppressClickRef.current;
+    suppressClickRef.current = false;
+    return was;
+  };
+  /** 指の位置の置き先(15分刻み)。掴んだ所の分(offsetMin)を引く。時間の格子の外なら null */
+  const slotAt = (x: number, y: number, duration: number, offsetMin = 0): number | null => {
+    const body = bodyRef.current;
+    if (!body) return null;
+    const rect = body.getBoundingClientRect();
+    const scroller = scrollRef.current?.getBoundingClientRect();
+    const inside = x >= rect.left && x <= rect.right && y >= Math.max(rect.top, scroller?.top ?? -Infinity) && y <= Math.min(rect.bottom, scroller?.bottom ?? Infinity);
+    if (!inside) return null;
+    return roundToSlot(DAY_START_HOUR * 60 + (y - rect.top) / PX_PER_MIN - offsetMin, SNAP_MIN, duration);
+  };
+  /** 指で運ぶ。置いてある予定(grabbed)は掴んだ所を指の下に保ち、運んだ分だけ動かす */
+  const fingerDrag = (taskId: string, title: string, duration: number, grabbed = false): FingerDrag => {
+    let offsetMin = 0;
+    return {
+      title,
+      grab: grabbed ? (px) => (offsetMin = px / PX_PER_MIN) : undefined,
+      target: (x, y) => {
+        const startMin = slotAt(x, y, duration, offsetMin);
+        setDropPreview(startMin === null ? null : { startMin, duration });
+        return startMin === null ? null : `${formatTime(startMin)}–${formatTime(Math.min(startMin + duration, DAY_END_HOUR * 60))}`;
+      },
+      drop: (x, y) => {
+        const startMin = slotAt(x, y, duration, offsetMin);
+        if (startMin === null) return; // 格子の外で離したら、タップで置く待ちのまま
+        setPlacing(null);
+        void patchBlock(taskId, startMin, duration);
+      },
+      scrollEl: () => scrollRef.current,
+      setGhost,
+      end: (moved) => {
+        setDropPreview(null);
+        // 指を動かして離した時は click が来ないので、抑えを解く(次のタップを食べない)
+        if (moved) suppressClickRef.current = false;
+      },
+    };
+  };
 
+  // 圏外では保存済みの結果を出す。保存が無ければ「未取得」と出す
+  // (以前は fetch の失敗を受けず、圏外で開くと「読み込み中…」のまま固まった)
+  const [offlineEmpty, setOfflineEmpty] = useState(false);
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
-    const res = await fetch(`/api/tasks?view=timeline&date=${date}`);
-    if (res.status === 401) {
+    const mySeq = ++loadSeq.current;
+    const result = await fetchTasksCached(`/api/tasks?view=timeline&date=${date}`);
+    if (mySeq !== loadSeq.current) return;
+    if (result.status === 401) {
       router.push("/login");
       return;
     }
-    const data = await res.json();
-    setTasks(data.tasks);
+    if (result.tasks) {
+      setTasks(result.tasks);
+      setOfflineEmpty(false);
+    } else if (result.offline) {
+      setOfflineEmpty(true);
+    }
   }, [date, router]);
 
+  // 送信待ちの更新が増減したら表示に重ね直す(動かした予定がその場で動いて見えるように)
+  const [, setQueueVersion] = useState(0);
   useEffect(() => {
     load();
     const onRefresh = () => load();
+    const onQueue = () => setQueueVersion((v) => v + 1);
     window.addEventListener(REFRESH_EVENT, onRefresh);
-    return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    // つながったら次の見回り(15秒)を待たずに読み直す
+    window.addEventListener("online", onRefresh);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+      window.removeEventListener("online", onRefresh);
+    };
   }, [load]);
 
   usePolling(load);
@@ -133,49 +356,71 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
   useEffect(() => {
     const el = scrollRef.current;
     if (el && el.scrollHeight > el.clientHeight) {
-      el.scrollTop = INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
+      // 今日は今の時刻を上から1/3に置く(夜に開くと、毎回朝6時から送っていた)
+      const now = new Date();
+      el.scrollTop =
+        date === todayLocal()
+          ? Math.max(0, (now.getHours() * 60 + now.getMinutes() - DAY_START_HOUR * 60) * PX_PER_MIN - el.clientHeight / 3)
+          : INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
     }
   }, [date, loaded]);
 
-  const patchBlock = async (taskId: string, startMin: number | null, durationMin: number) => {
-    const body =
-      startMin === null
-        ? { timeBlockStart: "", timeBlockEnd: "" }
-        : {
-            timeBlockStart: toLocalDatetime(date, startMin),
-            timeBlockEnd: toLocalDatetime(
-              date,
-              Math.min(startMin + durationMin, DAY_END_HOUR * 60)
-            ),
-          };
-    await fetch(`/api/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  // 送信待ちの列に積み、「取り消す」付きのトーストを出す(taskActions.changeBlock)。
+  // 以前は直接送り、× の押し損ねで時刻が黙って消え、圏外では黙って元に戻った
+  const patchBlock = (taskId: string, startMin: number | null, durationMin: number) => {
+    const task = tasks?.find((t) => t.id === taskId);
+    if (!task) return;
+    if (startMin === null) {
+      void changeBlock(task, null, null);
+      return;
+    }
+    const start = toLocalDatetime(date, startMin);
+    const end = toLocalDatetime(date, Math.min(startMin + durationMin, DAY_END_HOUR * 60));
+    if (start === task.timeBlockStart && end === task.timeBlockEnd) return;
+    void changeBlock(task, start, end);
   };
 
-  const startResize = (e: React.MouseEvent, taskId: string, startMin: number, endMin: number) => {
+  // 下端のつまみで長さを変える。マウスでも指でも動く(以前はマウスだけだった)
+  // 指では 200ms 止めてから伸縮を始める。その前に動いたら何もしない
+  // (スクロールのつもりで下端に触れた指で、長さと見積もりが書き換わっていた)
+  const startResize = (e: React.PointerEvent, taskId: string, startMin: number, endMin: number) => {
     e.preventDefault();
     e.stopPropagation();
+    const touch = e.pointerType !== "mouse";
+    const x0 = e.clientX;
+    let armed = !touch;
     resizeRef.current = { id: taskId, startMin, origEnd: endMin, y0: e.clientY };
-    const onMove = (ev: MouseEvent) => {
+    const holdTimer = touch
+      ? setTimeout(() => {
+          armed = true;
+          if (resizeRef.current) setPreview({ id: taskId, endMin });
+        }, 200)
+      : null;
+    const onMove = (ev: PointerEvent) => {
       const r = resizeRef.current;
       if (!r) return;
+      if (!armed) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - r.y0) > 6) {
+          if (holdTimer) clearTimeout(holdTimer);
+          resizeRef.current = null;
+        }
+        return;
+      }
       const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
       const raw = r.origEnd + deltaMin;
       const snapped = Math.round(raw / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
       const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
       setPreview({ id: r.id, endMin: endMinNew });
     };
-    const onUp = (ev: MouseEvent) => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (holdTimer) clearTimeout(holdTimer);
       const r = resizeRef.current;
       resizeRef.current = null;
       armSuppressClick();
-      if (!r) return;
+      if (!r || !armed) return;
       const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
       const snapped = Math.round((r.origEnd + deltaMin) / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
       const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
@@ -184,23 +429,26 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
         patchBlock(r.id, r.startMin, endMinNew - r.startMin);
       }
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   };
 
-  const snapFromClientY = (clientY: number): number | null => {
+  // 置いてある予定を動かす時は、掴んだ所が上端から何分下か(offsetMin)を引く。
+  // 引かないと上端が指の位置へ飛び、15分だけ動かしたつもりが45分動いた
+  // 長さを保って丸める(日の終わりに置くと、開始が 23:45 で止まって長さが 15分に縮んでいた)
+  const snapFromClientY = (clientY: number, offsetMin: number, duration: number): number | null => {
     if (!bodyRef.current) return null;
     const rect = bodyRef.current.getBoundingClientRect();
-    const rawMin = DAY_START_HOUR * 60 + (clientY - rect.top) / PX_PER_MIN;
-    const snapped = Math.round(rawMin / SNAP_MIN) * SNAP_MIN;
-    return Math.max(DAY_START_HOUR * 60, Math.min(snapped, DAY_END_HOUR * 60 - SNAP_MIN));
+    const rawMin = DAY_START_HOUR * 60 + (clientY - rect.top) / PX_PER_MIN - offsetMin;
+    return Math.max(DAY_START_HOUR * 60, roundToSlot(rawMin, SNAP_MIN, duration));
   };
 
   const onDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    const startMin = snapFromClientY(e.clientY);
+    const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
+    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current, duration);
     if (startMin !== null) {
-      const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
       setDropPreview((prev) =>
         prev?.startMin === startMin && prev?.duration === duration
           ? prev
@@ -214,7 +462,8 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
     const taskId = e.dataTransfer.getData("taskId");
     const duration = dragDurationRef.current ?? DEFAULT_DURATION_MIN;
     dragDurationRef.current = null;
-    const startMin = snapFromClientY(e.clientY);
+    const startMin = snapFromClientY(e.clientY, dragOffsetRef.current, duration);
+    dragOffsetRef.current = 0;
     setDropPreview(null);
     if (!taskId || startMin === null) return;
     patchBlock(taskId, startMin, duration);
@@ -222,40 +471,67 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
 
   // タッチ端末用: グリップを掴んでのポインタドラッグ(プレビュー付き・指の位置に確実に落ちる)。
   // 8px以上動くまでは「タップ」とみなし、何も書き込まない(誤タップでの暴発防止)
-  const startTouchDrag = (e: React.PointerEvent, taskId: string, duration: number) => {
+  // グリップをタップしただけなら、そのタスクを「置き先待ち」にする(次に時刻をタップして置く)。
+  // 指を枠の上下の端に寄せている間は、枠を自動で送る(見えていない時刻へも運べる)
+  const startTouchDrag = (e: React.PointerEvent, task: ApiTask, duration: number) => {
     if (e.pointerType === "mouse") return; // マウスはHTML5 DnDに任せる
     e.stopPropagation();
+    const taskId = task.id;
     const startX = e.clientX;
     const startY = e.clientY;
     let started = false;
+    let lastY = startY;
+    // 置いてある予定のグリップなら、掴んだ所が上端から何分下かを保つ(候補カードは上端を指に合わせる)
+    const host = (e.currentTarget as HTMLElement).closest(".time-block");
+    const offsetMin = host ? (startY - host.getBoundingClientRect().top) / PX_PER_MIN : 0;
     touchDragRef.current = { taskId, duration };
+    const showPreview = () => {
+      const startMin = snapFromClientY(lastY, offsetMin, duration);
+      const d = touchDragRef.current;
+      if (startMin !== null && d) {
+        setDropPreview({ startMin, duration: d.duration });
+        setGhost({ x: startX, y: lastY, title: task.title, label: `${formatTime(startMin)}–${formatTime(Math.min(startMin + d.duration, DAY_END_HOUR * 60))}` });
+      }
+    };
+    const stopScroll = startEdgeScroll(
+      () => scrollRef.current,
+      () => (started ? lastY : null),
+      showPreview
+    );
     const onMove = (ev: PointerEvent) => {
       if (!started) {
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
         started = true;
       }
       ev.preventDefault();
-      const startMin = snapFromClientY(ev.clientY);
-      const d = touchDragRef.current;
-      if (startMin !== null && d) setDropPreview({ startMin, duration: d.duration });
+      lastY = ev.clientY;
+      showPreview();
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      stopScroll();
       const d = touchDragRef.current;
       touchDragRef.current = null;
       setDropPreview(null);
-      if (!started) return; // タップだけならデータを変更しない
+      setGhost(null);
+      if (!started) {
+        // タップだけならデータは変えず、置き先待ちにする
+        setPlacing({ taskId, title: task.title, duration });
+        return;
+      }
       armSuppressClick();
-      const startMin = snapFromClientY(ev.clientY);
+      const startMin = snapFromClientY(ev.clientY, offsetMin, duration);
       if (d && startMin !== null) patchBlock(d.taskId, startMin, d.duration);
     };
     const onCancel = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      stopScroll();
       touchDragRef.current = null;
+      setGhost(null);
       setDropPreview(null);
     };
     window.addEventListener("pointermove", onMove, { passive: false });
@@ -263,10 +539,31 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
     window.addEventListener("pointercancel", onCancel);
   };
 
-  if (tasks === null) return <div className="empty">読み込み中…</div>;
+  // 読み込み中・未取得の間も見出しとスワイプの枠は描く(枠ごと消すと、めくる指を受けられなかった)
+  const loadingNote =
+    tasks === null ? (offlineEmpty ? "オフラインのため未取得です。接続すると読み直します" : "読み込み中…") : null;
 
-  const blocked = tasks.filter((t) => t.timeBlockStart?.startsWith(date));
-  const unscheduled = tasks.filter((t) => !t.timeBlockStart && t.status !== "archived");
+  // 送信待ちの更新も重ねて見せる(圏外で動かした予定が、送るまで元の位置に戻って見えていた)
+  const shown = applyQueued(tasks ?? []);
+  const blocked = shown.filter((t) => t.timeBlockStart?.startsWith(date));
+  // 別の日に時刻がある物も候補に出す(予定日だけ動いて時刻が元の日に残ると、どこにも出なかった)
+  // 候補は「締切超過 → この日の物 → 作業中 → そのほか」の順に並べ、サイドバーの担当の絞り込みも効かせる
+  // (起票順で、今日やる物が25件中23番目に埋もれていた)
+  const assignee = readAssignee();
+  const rankOf = (t: ApiTask) =>
+    t.dueDate && t.dueDate < date
+      ? 0
+      : t.scheduledDate === date || t.dueDate === date || (date === todayLocal() && !!t.scheduledDate && t.scheduledDate < date)
+        ? 1
+        : t.status === "doing"
+          ? 2
+          : 3;
+  const unscheduled = shown
+    .filter((t) => !t.timeBlockStart?.startsWith(date) && t.status !== "archived")
+    .filter((t) => assignee === "all" || t.assigneeType === assignee)
+    .map((t) => ({ t, rank: rankOf(t) }))
+    .sort((a, b) => a.rank - b.rank || (a.t.priority ?? 9) - (b.t.priority ?? 9))
+    .map(({ t }) => t);
   const blocks = layoutBlocks(blocked);
   const totalHeight = (DAY_END_HOUR - DAY_START_HOUR) * 60 * PX_PER_MIN;
   const hours = Array.from(
@@ -276,31 +573,72 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
 
   return (
     <div className="timeline-pane">
-      <div className="timeline-main">
+      <div className="timeline-main" ref={swipe.ref}>
         <div className="timeline-pane-head">
+          {/* 前後の日へはスワイプでもめくれる。スマホでは ◀ ▶ を出さず、「今日」は今日以外を見ている時だけ出す */}
           <div className="date-nav">
-            <button className="btn small" onClick={() => setDate(shiftDate(date, -1))}>
+            <button className="btn small date-step" aria-label="前の日" onClick={() => setDate(shiftDate(date, -1))}>
               ◀
             </button>
-            <button className="btn small" onClick={() => setDate(todayLocal())}>
-              今日
-            </button>
-            <button className="btn small" onClick={() => setDate(shiftDate(date, 1))}>
+            {date !== todayLocal() && (
+              <button className="btn small date-today" onClick={() => setDate(todayLocal())}>
+                今日
+              </button>
+            )}
+            <button className="btn small date-step" aria-label="次の日" onClick={() => setDate(shiftDate(date, 1))}>
               ▶
             </button>
-            <span className="date-label">{fmtLong(date)}</span>
+            <span className={`date-label ${isHoliday(dayLabels.get(date)) ? "holiday" : ""}`}>
+              {fmtLong(date)}({WEEKDAY_JA[new Date(`${date}T00:00:00`).getDay()]})
+            </span>
           </div>
+          {/* スマホ: 候補は縦のリストで選ぶ(押すと置く時刻を選ぶ状態になる) */}
+          <button type="button" className="tray-open" onClick={() => setTrayOpen(true)}>
+            📥 置く物を選ぶ
+            <span className="nav-count">{unscheduled.length}</span>
+          </button>
+          {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
+          <DayNotesEditor date={date} labels={dayLabels.get(date)} />
         </div>
 
+        {loadingNote && <div className="empty timeline-loading">{loadingNote}</div>}
+        {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
+        {ghost && <DragGhost ghost={ghost} />}
         <div className="timeline-scroll" ref={scrollRef}>
         <div
-          className="timeline-body"
+          key={swipe.slideKey}
+          className={`timeline-body ${placing ? "placing" : ""} ${swipe.slideClass}`}
           ref={bodyRef}
+          // 置き先待ちの間は、枠のどこを押しても(既にある予定の上でも)その時刻に置く
+          onClickCapture={(e) => {
+            if (!placing || !bodyRef.current) return;
+            e.stopPropagation();
+            // 長押しを離した時の click は、置く操作に数えない
+            if (takeSuppressedClick()) return;
+            const rect = bodyRef.current.getBoundingClientRect();
+            const raw = DAY_START_HOUR * 60 + (e.clientY - rect.top) / PX_PER_MIN;
+            const p = placing;
+            setPlacing(null);
+            // 置き先待ちの元の予定そのものを押したら、置かずにやめる(開くつもりのタップで予定が動いた)
+            const own = (e.target as HTMLElement).closest(".time-block.placing-src");
+            if (own) return;
+            void patchBlock(p.taskId, floorToSlot(raw, SNAP_MIN, p.duration), p.duration);
+          }}
+          // スマホで空いた所を押したら、その時刻を入れた追加の画面を開く
+          onClick={(e) => {
+            if (!isPhoneWidth() || !bodyRef.current || (e.target as HTMLElement).closest(".time-block")) return;
+            if (takeSuppressedClick()) return;
+            const rect = bodyRef.current.getBoundingClientRect();
+            const raw = DAY_START_HOUR * 60 + (e.clientY - rect.top) / PX_PER_MIN;
+            window.dispatchEvent(new CustomEvent(QUICKADD_AT_EVENT, { detail: { date, startMin: floorToSlot(raw, SNAP_MIN, SNAP_MIN) } }));
+          }}
           style={{ height: totalHeight }}
           onDragOver={onDragOver}
           onDragLeave={() => setDropPreview(null)}
           onDrop={onDrop}
         >
+          {/* 今の時刻の線(今日だけ) */}
+          {date === todayLocal() && <NowLine />}
           {hours.map((hour) => (
             <div
               key={hour}
@@ -328,13 +666,17 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
             const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;
             const height = Math.max((effEnd - startMin) * PX_PER_MIN, 20);
             const width = 100 / lanes;
-            const color = (STATUS_DOT[task.status] ?? STATUS_DOT.todo).color;
+            // 進み具合は形(○ ◐ ✓)と色で出す。Todo と Doing は同じ青なので、Doing は中を濃く塗る
+            const place = placeOf(task);
+            const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
             const struck = task.status === "done" || task.status === "archived";
-            const compact = effEnd - startMin < 45;
+            // 指の端末では時刻の行が高いので、75分未満(高さ 60px 未満)は時刻と題名を1行にする
+            // (45〜60分の予定の題名が枠の外へ切れて読めなかった)
+            const compact = effEnd - startMin < (finePointer ? 45 : 75);
             return (
               <div
                 key={task.id}
-                className={`time-block ${struck ? "struck" : ""} ${compact ? "compact" : ""}`}
+                className={`time-block st-${place} ${struck ? "struck" : ""} ${compact ? "compact" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
                 title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
                 style={{
                   top,
@@ -342,31 +684,60 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                   left: `calc(46px + (100% - 52px) * ${(lane * width) / 100})`,
                   width: `calc((100% - 52px) * ${width / 100} - 4px)`,
                   borderLeftColor: color,
-                  background: `color-mix(in srgb, ${color} 13%, var(--surface))`,
+                  background: `color-mix(in srgb, ${color} ${place === "doing" ? 28 : 13}%, var(--surface))`,
                 }}
-                draggable
+                draggable={finePointer}
+                {...longPressHandlers(
+                  () => setPlacing({ taskId: task.id, title: task.title, duration: effEnd - startMin }),
+                  holdSuppressClick,
+                  fingerDrag(task.id, task.title, effEnd - startMin, true)
+                )}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("taskId", task.id);
                   dragDurationRef.current = endMin - startMin;
+                  dragOffsetRef.current = (e.clientY - e.currentTarget.getBoundingClientRect().top) / PX_PER_MIN;
                 }}
                 onDragEnd={() => {
                   dragDurationRef.current = null;
                   armSuppressClick();
                 }}
                 onClick={() => {
-                  if (!suppressClickRef.current) onEdit(task);
+                  if (!takeSuppressedClick()) onEdit(task);
+                }}
+                // キーボードだけでも開ける・動かせる(Enter で開く、↑↓ で15分ずつ動かす。取り消しはトースト)
+                role="button"
+                tabIndex={0}
+                aria-label={`${formatTime(startMin)}–${formatTime(effEnd)} ${task.title}`}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    onEdit(task);
+                  } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                    e.preventDefault();
+                    const dur = effEnd - startMin;
+                    const next = Math.max(0, Math.min(startMin + (e.key === "ArrowUp" ? -SNAP_MIN : SNAP_MIN), DAY_END_HOUR * 60 - dur));
+                    if (next !== startMin) patchBlock(task.id, next, dur);
+                  }
                 }}
               >
-                <div className="block-time">
+                {/* 時刻は格子の位置で分かるので、行には出さない。正時でない始まり(17:15 など)だけ小さく添える */}
+                <div className="block-row">
                   <span
                     className="drag-grip"
                     title="ドラッグして移動"
-                    onPointerDown={(e) => startTouchDrag(e, task.id, effEnd - startMin)}
+                    onPointerDown={(e) => startTouchDrag(e, task, effEnd - startMin)}
                     onClick={(e) => e.stopPropagation()}
                   >
                     ⠿
                   </span>
-                  {formatTime(startMin)}–{formatTime(effEnd)}
+                  <div className="block-title">
+                    <span className="block-st" title={STATUS_LABELS[place] ?? place}>
+                      <StatusIcon status={place} size={12} />
+                    </span>
+                    {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
+                  </div>
+                  {startMin % 60 !== 0 && <span className="block-at">{formatTime(startMin)}</span>}
                   <button
                     className="block-remove"
                     title="配置を解除"
@@ -378,13 +749,10 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                     ×
                   </button>
                 </div>
-                <div className="block-title">
-                  {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
-                </div>
                 <div
                   className="block-resize"
                   title="下端をドラッグして時間を変更"
-                  onMouseDown={(e) => startResize(e, task.id, startMin, endMin)}
+                  onPointerDown={(e) => startResize(e, task.id, startMin, endMin)}
                   onClick={(e) => e.stopPropagation()}
                 />
               </div>
@@ -394,19 +762,43 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
         </div>
       </div>
 
+      {trayOpen && (
+        <TraySheet
+          tasks={unscheduled}
+          group={(t) => TRAY_GROUPS[rankOf(t)]}
+          onClose={() => setTrayOpen(false)}
+          onPick={(task) => {
+            setTrayOpen(false);
+            setPlacing({ taskId: task.id, title: task.title, duration: task.estimateMin ?? DEFAULT_DURATION_MIN });
+          }}
+          onOpen={(task) => {
+            setTrayOpen(false);
+            onEdit(task);
+          }}
+        />
+      )}
       <div className="unscheduled-tray">
         <div className="tray-head">未スケジュール({unscheduled.length})</div>
         {unscheduled.length === 0 && <div className="hint">この日の候補はありません</div>}
-        {unscheduled.map((task) => {
+        {unscheduled.map((task, i) => {
           const struck = task.status === "done" || task.status === "archived";
+          const rank = rankOf(task);
+          const head = i === 0 || rankOf(unscheduled[i - 1]) !== rank ? TRAY_GROUPS[rank] : null;
           return (
+            <Fragment key={task.id}>
+            {head && <div className="tray-group">{head}</div>}
             <div
-              key={task.id}
-              className={`tray-card ${struck ? "struck" : ""}`}
-              draggable
+              className={`tray-card ${struck ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
+              draggable={finePointer}
+              {...longPressHandlers(
+                () => setPlacing({ taskId: task.id, title: task.title, duration: task.estimateMin ?? DEFAULT_DURATION_MIN }),
+                holdSuppressClick,
+                fingerDrag(task.id, task.title, task.estimateMin ?? DEFAULT_DURATION_MIN)
+              )}
               onDragStart={(e) => {
                 e.dataTransfer.setData("taskId", task.id);
                 dragDurationRef.current = task.estimateMin ?? DEFAULT_DURATION_MIN;
+                dragOffsetRef.current = 0;
               }}
               onDragEnd={() => {
                 dragDurationRef.current = null;
@@ -414,7 +806,15 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
               }}
               title="タイムラインにドラッグして時間を確保"
               onClick={() => {
-                if (!suppressClickRef.current) onEdit(task);
+                if (!takeSuppressedClick()) onEdit(task);
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && e.key === "Enter") {
+                  e.preventDefault();
+                  onEdit(task);
+                }
               }}
             >
               <div className="tray-card-top">
@@ -422,7 +822,7 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                   className="drag-grip"
                   title="ドラッグして配置"
                   onPointerDown={(e) =>
-                    startTouchDrag(e, task.id, task.estimateMin ?? DEFAULT_DURATION_MIN)
+                    startTouchDrag(e, task, task.estimateMin ?? DEFAULT_DURATION_MIN)
                   }
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -439,8 +839,15 @@ export default function TimelinePane({ onEdit }: { onEdit: (task: ApiTask) => vo
                 {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
               </div>
               <div className="tray-card-title">{task.title}</div>
+              {task.timeBlockStart && (
+                <div className="chip-meta tray-elsewhere" title="別の日に時刻があります">
+                  📅 {Number(task.timeBlockStart.slice(5, 7))}/{Number(task.timeBlockStart.slice(8, 10))}{" "}
+                  {task.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+                </div>
+              )}
               {task.estimateMin && <div className="chip-meta">{task.estimateMin}分</div>}
             </div>
+            </Fragment>
           );
         })}
       </div>

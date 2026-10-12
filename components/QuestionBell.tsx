@@ -1,5 +1,6 @@
 "use client";
 
+import ReferenceHint from "./ReferenceHint";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
 import type { ApiTask } from "./types";
 
@@ -409,6 +410,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                   </div>
                 </>
               )}
+              {/* 決める前に、場面3の型を引ける(当てたら質問のタスクの履歴に1行残る) */}
+              <ReferenceHint scene={3} taskId={current.taskId} lead="決める前に(場面3: 決めるとき)" />
             </div>
           )}
         </div>
@@ -423,6 +426,9 @@ function whereAfterAnswer(status: string | undefined, waitingFor: string | null 
   if (!status) return "";
   if (status === "waiting") return "他の質問が残っているため、判断待ちのままです";
   if (status === "archived") return "タスクを Archive しました(Archived の一覧で見られます)";
-  if (status === "waiting_ext") return `タスクは他者待ち${waitingFor ? `(${waitingFor})` : ""}へ戻りました`;
+  // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
+  if (status === "waiting_ext" || (status === "todo" && waitingFor && !waitingFor.startsWith("質問:"))) {
+    return `タスクは待ち${waitingFor ? `(${waitingFor})` : ""}へ戻りました`;
+  }
   return `タスクは${STATUS_LABELS[status] ?? status}へ戻りました`;
 }

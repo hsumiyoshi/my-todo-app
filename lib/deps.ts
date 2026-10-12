@@ -1,0 +1,268 @@
+import { and, eq, inArray, or } from "drizzle-orm";
+import { getDb } from "./db";
+import { taskDeps, tasks, type TaskRow } from "./schema";
+import type { Actor } from "./auth";
+import { logActivity, ValidationError } from "./tasks";
+import { isWaitingOn } from "./place";
+
+/**
+ * タスクの依存関係(「#5 は #22 が終わるまで着手できない」)。
+ * 前提が Done になるか Archive されたら、待ちは解ける(Archive は「やらないと決めた」なので待たせない)。
+ * 書き込むのは主に業務側のAI(関係を知っている者)で、人間は図で詰まりを見る。
+ */
+
+/** 前提として待ちを解く状態 */
+const RESOLVED = ["done", "archived"];
+
+/** 1つのタスクに付けられる前提の上限(図が読めなくなる前に止める) */
+export const MAX_DEPS = 20;
+
+export interface DepTask {
+  id: string;
+  seq: number | null;
+  title: string;
+  status: string;
+  /** 前提として待ちを解いているか(Done か Archive) */
+  resolved: boolean;
+}
+
+const toDep = (t: Pick<TaskRow, "id" | "seq" | "title" | "status">): DepTask => ({
+  id: t.id,
+  seq: t.seq,
+  title: t.title,
+  status: t.status,
+  resolved: RESOLVED.includes(t.status),
+});
+
+/** 「#22」「22」・UUID のどれでもタスクを引く。無ければ null */
+export function resolveTaskRef(ref: string): TaskRow | null {
+  const db = getDb();
+  const s = ref.trim().replace(/^#/, "");
+  if (/^\d+$/.test(s)) return db.select().from(tasks).where(eq(tasks.seq, Number(s))).get() ?? null;
+  return db.select().from(tasks).where(eq(tasks.id, s)).get() ?? null;
+}
+
+/** id が前提として待っているタスク(前提の側) */
+export function prerequisitesOf(id: string): DepTask[] {
+  const db = getDb();
+  const ids = db.select({ id: taskDeps.dependsOn }).from(taskDeps).where(eq(taskDeps.taskId, id)).all().map((r) => r.id);
+  if (ids.length === 0) return [];
+  return db.select().from(tasks).where(inArray(tasks.id, ids)).all().map(toDep).sort(bySeq);
+}
+
+/** id を前提にしているタスク(後続の側) */
+export function dependentsOf(id: string): DepTask[] {
+  const db = getDb();
+  const ids = db.select({ id: taskDeps.taskId }).from(taskDeps).where(eq(taskDeps.dependsOn, id)).all().map((r) => r.id);
+  if (ids.length === 0) return [];
+  return db.select().from(tasks).where(inArray(tasks.id, ids)).all().map(toDep).sort(bySeq);
+}
+
+function bySeq(a: DepTask, b: DepTask) {
+  return (a.seq ?? Infinity) - (b.seq ?? Infinity);
+}
+
+/**
+ * 終わっていない前提の番号を、タスクごとにまとめて返す(一覧の「前提待ち #22」用)。
+ * 待っている側が終わっている物は入れない
+ */
+export function openPrerequisiteMap(): Map<string, number[]> {
+  const db = getDb();
+  const edges = db.select().from(taskDeps).all();
+  if (edges.length === 0) return new Map();
+  const ids = [...new Set(edges.flatMap((e) => [e.taskId, e.dependsOn]))];
+  const rows = new Map(
+    db
+      .select({ id: tasks.id, seq: tasks.seq, status: tasks.status })
+      .from(tasks)
+      .where(inArray(tasks.id, ids))
+      .all()
+      .map((r) => [r.id, r])
+  );
+  const out = new Map<string, number[]>();
+  for (const e of edges) {
+    const me = rows.get(e.taskId);
+    const pre = rows.get(e.dependsOn);
+    if (!me || !pre || RESOLVED.includes(me.status) || RESOLVED.includes(pre.status) || pre.seq === null) continue;
+    out.set(e.taskId, [...(out.get(e.taskId) ?? []), pre.seq].sort((a, b) => a - b));
+  }
+  return out;
+}
+
+const refOf = (t: Pick<TaskRow, "seq" | "title">) => (t.seq !== null ? `#${t.seq}` : `「${t.title}」`);
+
+/**
+ * id の前提を、refs(「#22」・番号・UUID)の並びにそろえる。足した物と外した物を履歴に1行で残す。
+ * 自分自身・存在しないタスク・輪になる組み合わせは断る
+ */
+export function setPrerequisites(id: string, refs: string[], actor: Actor): { added: DepTask[]; removed: DepTask[]; prerequisites: DepTask[] } {
+  const db = getDb();
+  const me = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!me) throw new ValidationError(`task not found: ${id}`);
+  if (refs.length > MAX_DEPS) throw new ValidationError(`前提は ${MAX_DEPS} 件までです`);
+
+  const wanted = new Map<string, TaskRow>();
+  for (const ref of refs) {
+    const t = resolveTaskRef(String(ref));
+    if (!t) throw new ValidationError(`前提のタスクが見つかりません: ${ref}`);
+    if (t.id === id) throw new ValidationError("自分自身を前提にはできません");
+    wanted.set(t.id, t);
+  }
+
+  const current = db.select({ dependsOn: taskDeps.dependsOn }).from(taskDeps).where(eq(taskDeps.taskId, id)).all().map((r) => r.dependsOn);
+  const toAdd = [...wanted.keys()].filter((d) => !current.includes(d));
+  const toRemove = current.filter((d) => !wanted.has(d));
+
+  // 輪の判定は、外す物を外した後の形で行う(付け替えを1回で済ませられるように)
+  const remaining = db
+    .select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn })
+    .from(taskDeps)
+    .all()
+    .filter((e) => !(e.taskId === id && toRemove.includes(e.dependsOn)));
+  for (const d of toAdd) {
+    const others = remaining.concat(toAdd.filter((x) => x !== d).map((x) => ({ taskId: id, dependsOn: x })));
+    if (reachesIn(others, d, id)) {
+      const t = wanted.get(d)!;
+      throw new ValidationError(`${refOf(t)} は ${refOf(me)} を(間接的に)待っているため、前提にすると輪になります`);
+    }
+  }
+
+  const now = new Date().toISOString();
+  db.transaction((tx) => {
+    if (toRemove.length) tx.delete(taskDeps).where(and(eq(taskDeps.taskId, id), inArray(taskDeps.dependsOn, toRemove))).run();
+    for (const d of toAdd) tx.insert(taskDeps).values({ taskId: id, dependsOn: d, createdAt: now, createdBy: actor }).run();
+  });
+
+  const lookup = (ids: string[]) =>
+    ids.length ? db.select().from(tasks).where(inArray(tasks.id, ids)).all().map(toDep).sort(bySeq) : [];
+  const added = lookup(toAdd);
+  const removed = lookup(toRemove);
+  if (added.length || removed.length) {
+    const parts = [
+      added.length ? `前提に ${added.map(refOf).join("・")} を追加` : "",
+      removed.length ? `前提から ${removed.map(refOf).join("・")} を外した` : "",
+    ].filter(Boolean);
+    logActivity(id, actor, "deps", { text: `🔗 ${parts.join("、")}`, added: toAdd, removed: toRemove });
+  }
+  return { added, removed, prerequisites: prerequisitesOf(id) };
+}
+
+/** 矢印の並び edges の上で、from から to に着くか */
+function reachesIn(edges: { taskId: string; dependsOn: string }[], from: string, to: string): boolean {
+  const next = new Map<string, string[]>();
+  for (const e of edges) next.set(e.taskId, [...(next.get(e.taskId) ?? []), e.dependsOn]);
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (cur === to) return true;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    stack.push(...(next.get(cur) ?? []));
+  }
+  return false;
+}
+
+/** 手を付けている置き場。依存図で「着手可」と分けて「着手中」と出す */
+const IN_HAND = ["doing", "waiting"];
+
+export interface GraphNode {
+  id: string;
+  seq: number | null;
+  title: string;
+  status: string;
+  project: string | null;
+  assigneeType: string;
+  assigneeId: string | null;
+  dueDate: string | null;
+  /** 終わっていない前提がある */
+  blocked: boolean;
+  /** 前提は終わっていて、もう手を付けている(Doing・判断待ち) */
+  doing: boolean;
+  /** 前提は終わっているが、誰か(何か)を待っている Todo(他者待ち) */
+  held: boolean;
+  /** 終わっておらず、終わっていない前提も無く、まだ手を付けておらず、待ってもいない(今すぐ着手できる) */
+  ready: boolean;
+  /** これが終わるのを(間接も含めて)待っている、終わっていないタスクの数。詰まりの大きさ */
+  waiting: number;
+}
+
+export interface GraphEdge {
+  /** 前提 */
+  from: string;
+  /** 前提を待っているタスク */
+  to: string;
+}
+
+/**
+ * 依存図。矢印のどちらかの端が終わっていない物だけを出す(片付いた連なりは図から外す)。
+ * project を渡すと、その project のタスクが端にある矢印だけにする
+ */
+export function dependencyGraph(opts: { project?: string; includeDone?: boolean } = {}): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  const db = getDb();
+  const all = db.select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all();
+  if (all.length === 0) return { nodes: [], edges: [] };
+  const ids = [...new Set(all.flatMap((e) => [e.taskId, e.dependsOn]))];
+  const rows = new Map(db.select().from(tasks).where(inArray(tasks.id, ids)).all().map((r) => [r.id, r]));
+  const edges = all.filter((e) => {
+    const a = rows.get(e.dependsOn);
+    const b = rows.get(e.taskId);
+    if (!a || !b) return false;
+    if (!opts.includeDone && RESOLVED.includes(a.status) && RESOLVED.includes(b.status)) return false;
+    if (opts.project && a.project !== opts.project && b.project !== opts.project) return false;
+    return true;
+  });
+  const used = new Set(edges.flatMap((e) => [e.taskId, e.dependsOn]));
+  const nodes: GraphNode[] = [...used].map((id) => {
+    const t = rows.get(id)!;
+    const pres = all.filter((e) => e.taskId === id).map((e) => rows.get(e.dependsOn)).filter((p): p is TaskRow => !!p);
+    const open = !RESOLVED.includes(t.status);
+    const blocked = open && pres.some((p) => !RESOLVED.includes(p.status));
+    // 後続をたどり、終わっていない物を数える(図に出ている矢印の上で)
+    const seen = new Set<string>();
+    const stack = [id];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      for (const e of edges) {
+        if (e.dependsOn === cur && !seen.has(e.taskId)) {
+          seen.add(e.taskId);
+          stack.push(e.taskId);
+        }
+      }
+    }
+    const waiting = open ? [...seen].filter((d) => !RESOLVED.includes(rows.get(d)?.status ?? "done")).length : 0;
+    return {
+      id,
+      seq: t.seq,
+      title: t.title,
+      status: t.status,
+      project: t.project,
+      assigneeType: t.assigneeType,
+      assigneeId: t.assigneeId,
+      dueDate: t.dueDate,
+      blocked,
+      doing: open && !blocked && IN_HAND.includes(t.status),
+      held: open && !blocked && isWaitingOn(t),
+      ready: open && !blocked && !IN_HAND.includes(t.status) && !isWaitingOn(t),
+      waiting,
+    };
+  });
+  return { nodes, edges: edges.map((e) => ({ from: e.dependsOn, to: e.taskId })) };
+}
+
+/** 依存関係のどこかに id が出てくるか(削除の後始末の確認用) */
+export function hasDeps(id: string): boolean {
+  return !!getDb()
+    .select({ t: taskDeps.taskId })
+    .from(taskDeps)
+    .where(or(eq(taskDeps.taskId, id), eq(taskDeps.dependsOn, id)))
+    .get();
+}
+
+
+/** 一覧のタスクに、終わっていない前提の番号(blockedBy)を添える。前提の無い物には付けない */
+export function withBlockedBy<T extends { id: string }>(list: T[]): (T & { blockedBy?: number[] })[] {
+  const map = openPrerequisiteMap();
+  if (map.size === 0) return list;
+  return list.map((t) => (map.has(t.id) ? { ...t, blockedBy: map.get(t.id) } : t));
+}

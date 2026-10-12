@@ -29,6 +29,7 @@ import {
   STALE_BUNDLE,
   STALE_KIND_LABELS,
   todayStr,
+  setAiDigest,
   updateTask,
   type Task,
   type TaskFilters,
@@ -40,6 +41,10 @@ import { buildBriefing } from "@/lib/briefing";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
+import { addDayNote, deleteDayNote, listDays } from "@/lib/days";
+import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, setPrerequisites, withBlockedBy } from "@/lib/deps";
+import { placeOf } from "@/lib/place";
+import { getReference, setReference } from "@/lib/reference";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -62,7 +67,8 @@ function writer(): Actor {
 function canResume(v: ViewItem, me: Actor): boolean {
   return (
     !v.detail?.archiveRequested &&
-    ["todo", "doing"].includes(v.task.status) &&
+    // 待ち相手のある Todo は他者待ち(lib/place.ts)。回答で他者待ちへ戻った物は再開させない
+    ["todo", "doing"].includes(placeOf(v.task)) &&
     (v.task.assigneeType === "ai" || v.task.claimedBy === me)
   );
 }
@@ -73,7 +79,7 @@ function canResume(v: ViewItem, me: Actor): boolean {
  */
 function helpStep(v: ViewItem, me: Actor): string | undefined {
   if (v.task.assigneeType === "ai" || v.detail?.archiveRequested) return undefined;
-  if (v.task.status === "todo" && !v.task.claimedBy) {
+  if (placeOf(v.task) === "todo" && !v.task.claimedBy) {
     return "人間の Todo です。手伝う時は claim_task で占有してから update_task で doing にしてください";
   }
   if (v.task.status === "doing" && !v.task.claimedBy) {
@@ -100,11 +106,15 @@ function fail(err: unknown) {
 }
 
 const taskFieldShapes = {
-  title: z.string().optional().describe("タスクのタイトル"),
+  title: z
+    .string()
+    .optional()
+    .describe("タスクのタイトル。人間の題名は変えられない。ただし「あとでよむ」系やURLだけの仮の題名は、中身を読んでから「読む: <要点>」に付け直してよい"),
   description: z.string().optional().describe("説明(Markdown可)"),
   status: z
     .enum(["inbox", "backlog", "todo", "doing", "done", "waiting", "waiting_ext", "archived"])
-    .optional(),
+    .optional()
+    .describe("waiting_ext(他者待ち)は waitingFor と一緒に送る。台帳は「todo + waitingFor」として保存し、他者待ちとして扱う"),
   dueDate: z.string().optional().describe("締切 YYYY-MM-DD(空文字で解除)"),
   scheduledDate: z.string().optional().describe("実行予定日 YYYY-MM-DD(空文字で解除)"),
   timeBlockStart: z.string().optional().describe("タイムブロック開始 YYYY-MM-DDTHH:MM:00"),
@@ -123,11 +133,11 @@ const taskFieldShapes = {
     .describe(
       "担当AIの識別子(例 claude-code:haruki)。空文字で解除。未指定でAI起票なら起票者自身、人間起票ならNULL=どのAIでも拾える共有プール"
     ),
-  waitingFor: z.string().optional().describe("status=waiting/waiting_ext のとき何を待っているか"),
+  waitingFor: z.string().optional().describe("誰(何)を待っているか。todo に入れると他者待ちになる(空文字で解く)"),
   recur: z
     .string()
     .optional()
-    .describe("繰り返し: day / weekday / week / month / 3d / 2w / 1m(空文字で解除)。完了すると次回分がBacklog+予定日で作られる"),
+    .describe("繰り返し: day / weekday / week / month / monthend(毎月末日) / lastbizday(毎月の最終営業日。土日・祝日を除く) / 3d / 2w / 1m(空文字で解除)。完了すると次回分がBacklog+予定日で作られる"),
 };
 
 const handler = createMcpHandler(
@@ -158,7 +168,7 @@ const handler = createMcpHandler(
             assigneeType: args.assignee_type,
             q: args.q,
           };
-          return ok({ tasks: listTasks(filters) });
+          return ok({ tasks: withBlockedBy(listTasks(filters)) });
         } catch (err) {
           return fail(err);
         }
@@ -169,7 +179,7 @@ const handler = createMcpHandler(
       "create_task",
       {
         description:
-          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today every:week @ai p1 ac:条件)を解釈する。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
+          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today 明日15:00 30分 every:week @ai p1 ac:条件)を解釈する。時刻は時間枠になる。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
         inputSchema: {
           quick: z
             .string()
@@ -199,6 +209,10 @@ const handler = createMcpHandler(
                   tags: [...parsed.tags, ...((fields as Partial<TaskInput>).tags ?? [])],
                   dueDate: parsed.dueDate ?? (fields as Partial<TaskInput>).dueDate,
                   scheduledDate: parsed.scheduledDate ?? (fields as Partial<TaskInput>).scheduledDate,
+                  // `明日15:00 30分` などの時刻は時間枠と見積りにする
+                  timeBlockStart: parsed.timeBlockStart ?? (fields as Partial<TaskInput>).timeBlockStart,
+                  timeBlockEnd: parsed.timeBlockStart ? parsed.timeBlockEnd : (fields as Partial<TaskInput>).timeBlockEnd,
+                  estimateMin: parsed.estimateMin ?? (fields as Partial<TaskInput>).estimateMin,
                 },
                 writer()
               );
@@ -229,7 +243,12 @@ const handler = createMcpHandler(
       async ({ id }) => {
         const task = getTask(id);
         if (!task) return fail(new Error("not found"));
-        return ok({ task, questions: questionsForTask(id), activity: getTaskActivity(id) });
+        return ok({
+          task,
+          questions: questionsForTask(id),
+          activity: getTaskActivity(id),
+          deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
+        });
       }
     );
 
@@ -484,6 +503,7 @@ const handler = createMcpHandler(
             ? {}
             : { hint: "着手には人間が Todo へ出す必要があります。返信でそう伝えてください(自分の起票なら update_task で todo にできます)" }),
         }));
+        const blocked = openPrerequisiteMap();
         const delegatedSummary = dt.map((v) => ({
           id: v.id,
           seq: v.seq,
@@ -492,6 +512,9 @@ const handler = createMcpHandler(
           dueDate: v.task.dueDate,
           hasAcceptance: !!v.task.acceptance,
           assigneeId: v.task.assigneeId,
+          project: v.task.project,
+          // 終わっていない前提の番号。あるうちは着手せず、前提の側を進めるか待つ
+          blockedBy: blocked.get(v.id),
           // 締切超過・3日以内。一覧の先頭に寄せてある
           urgent: !!v.detail?.urgent,
           // 人間が答えずに取り下げた質問(同じ質問を繰り返さない)・AIの完了を取り消した印(何を直すか聞く)
@@ -520,15 +543,165 @@ const handler = createMcpHandler(
           humanStaleCount,
           queueLength: view.queueLength,
           guide:
-            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す。earlierInstructions があれば前のセッションへの指示なので一緒に対応する。humanStarted があれば人間が自分で作業中にしたので、続ける前に ask_human で「手伝いを続ける」「自分でやる」を聞く(add_comment は人間に通知されない)。続けるなら claim_task で取り直す(印が消える)。手を引くなら update_task で status=todo(人間の作業中のまま占有だけ外れる)) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。archiveRequested があれば人間は片付けを望んだ可能性があるので、着手せず ask_human で「Archive する」「続ける」を聞き直す。nextStep があれば従う。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順)から claim_task → get_briefing → update_taskでdoing。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。作業中の人間の指示に対応したら、完了の前に add_comment で返す(返さないと日課も自動承認されない)。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る。着手前に手を引く時は update_task で status=todo にすると占有が外れる 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
+            "各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す。earlierInstructions があれば前のセッションへの指示なので一緒に対応する。humanStarted があれば人間が自分で作業中にしたので、続ける前に ask_human で「手伝いを続ける」「自分でやる」を聞く(add_comment は人間に通知されない)。続けるなら claim_task で取り直す(印が消える)。手を引くなら update_task で status=todo(人間の作業中のまま占有だけ外れる)) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す) 2) answered(質問への回答を読む。answers があればすべて。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。archiveRequested があれば人間は片付けを望んだ可能性があるので、着手せず ask_human で「Archive する」「続ける」を聞き直す。nextStep があれば従う。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。comments があれば連投なので、すべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は検収待ちの完了への確認なので返信だけ) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順。前提待ちは末尾)から claim_task → get_briefing → update_taskでdoing。blockedBy があれば終わっていない前提の番号なので、前提が終わるまで着手しない。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。作業中の人間の指示に対応したら、完了の前に add_comment で返す(返さないと日課も自動承認されない)。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る。着手前に手を引く時は update_task で status=todo にすると占有が外れる 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける",
         });
+      }
+    );
+
+    server.registerTool(
+      "set_ai_digest",
+      {
+        description:
+          "AIが保つ要約・現状を書き換える(最大3行・1行100字。空文字で消す)。人間の題名・説明は変えずに、一覧の題の下に1行目、詳細に全行が出る。「あとで読む」系の題のタスクは中身の要約1行を、事業系タスクは「今北産業」(3行の現状)を保つ。進んだら書き直す",
+        inputSchema: { task_id: z.string(), text: z.string() },
+      },
+      async ({ task_id, text }) => {
+        try {
+          const task = setAiDigest(task_id, text, writer());
+          if (!task) return fail(new Error("not found"));
+          return ok({ ok: true, aiDigest: task.aiDigest });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "set_dependencies",
+      {
+        description:
+          "タスクの前提(このタスクより先に終わっている必要があるタスク)をそろえる。depends_on に前提の番号(\"#22\" か \"22\")か ID を並べる。渡した並びに置き換わり、空の並びで全部外す。前提が Done か Archive になると待ちは解ける。人間は依存図で詰まりを見るので、起票や整理で「Aが終わらないとBに着手できない」と分かったら必ず登録する(説明文や「何を待っているか」に書くだけでは図に出ない)。輪になる組み合わせは断る",
+        inputSchema: {
+          task_id: z.string().describe("前提を待つ側のタスク(番号か ID)"),
+          depends_on: z.array(z.string()).describe("前提のタスクの並び(番号か ID)"),
+        },
+      },
+      async ({ task_id, depends_on }) => {
+        try {
+          const me = resolveTaskRef(task_id);
+          if (!me) return fail(new Error("not found"));
+          const r = setPrerequisites(me.id, depends_on, writer());
+          return ok({ ok: true, ...r });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "list_days",
+      {
+        description:
+          "その日がどういう日か(日本の祝日と、人間・AIが付けた注記)を期間で読む。from〜to は YYYY-MM-DD、最長62日。予定を組む前に、休みや行事と重ならないか確かめるのに使う",
+        inputSchema: { from: z.string(), to: z.string() },
+      },
+      async ({ from, to }) => {
+        try {
+          return ok({ days: listDays(from, to) });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "add_day_note",
+      {
+        description:
+          "日付に「どういう日か」の注記を付ける(例: 幼稚園の振替休日・遠足・誕生日)。1件40文字まで。yearly=true なら毎年の同じ月日にも出る。祝日は計算で出るので付けなくてよい。タイムラインと追加の画面の日付の横に出る。旅行・出張など何日も続く物は end_date を渡すと1回で date〜end_date の各日に出る(31日まで。毎年にはできない)。numbered=true なら各日に「n日目」を付ける",
+        inputSchema: {
+          date: z.string(),
+          label: z.string(),
+          yearly: z.boolean().optional(),
+          end_date: z.string().optional().describe("期間の最後の日 YYYY-MM-DD(旅行・出張など)"),
+          numbered: z.boolean().optional().describe("期間の各日に「n日目」を付ける"),
+        },
+      },
+      async ({ date, label, yearly, end_date, numbered }) => {
+        try {
+          return ok({ ok: true, day: addDayNote(date, label, writer(), yearly === true, { endDate: end_date, numbered: numbered === true }) });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "set_reference",
+      {
+        description:
+          "逆引きリファレンス(仕事の節目で当てる型)を書き込む。正はこのアプリのデータベースで、別のファイルに写しを持たない(読むのは get_reference)。merge=true なら渡した型だけを足す・直し、他の場面・型は残す。1件だけ足す・直す時はこちらを使う。merge を付けないと丸ごと入れ替え、渡さなかった場面・型は消える。すでにある型が減る入れ替えは replace_all=true の時だけ通す(応答の removed が消した件数)。人間の画面では、着手・決める・AIへの依頼・行き詰まり・夜の節目にその場面の型が出る。型の文言が同じなら、当てた回数は引き継ぐ",
+        inputSchema: {
+          scenes: z
+            .array(
+              z.object({
+                no: z.number().int().describe("場面の番号(1〜99)。1=着手 3=決める 5=人に届ける 6=行き詰まり 8=夜 が節目に出る"),
+                title: z.string().optional().describe("場面の名前(例: 作業に着手するとき)。merge で、すでにある場面なら省ける"),
+                when: z.string().optional().describe("こんなとき(例: タスクに着手する・完了条件を書く)"),
+                items: z.array(
+                  z.object({
+                    pattern: z.string().describe("型(120文字まで)"),
+                    note: z.string().describe("一言(400文字まで)"),
+                    source: z.string().optional().describe("出典の名前"),
+                    url: z.string().optional().describe("出典の URL(http(s) だけ。リポジトリ内のファイルは source に書く)"),
+                  })
+                ),
+              })
+            )
+            .describe("場面の一覧(20件まで、1場面30型まで)。merge の時は、足す・直す型のある場面だけを渡す"),
+          merge: z
+            .boolean()
+            .optional()
+            .describe("true: 渡した型だけを足す・直す(同じ場面で文言が同じ型は一言・出典を書き換える)。省略: 丸ごと入れ替える"),
+          replace_all: z
+            .boolean()
+            .optional()
+            .describe("merge なしで、すでにある型が減ってもよい時だけ true(丸ごと入れ替える意図をはっきりさせる)"),
+        },
+      },
+      async ({ scenes, merge, replace_all }) => {
+        try {
+          return ok({ ok: true, ...setReference(scenes, writer(), { merge: merge === true, replaceAll: replace_all === true }) });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
+      "get_reference",
+      {
+        description: "逆引きリファレンスを読む(場面ごとの型・一言・出典・当てた回数)。scene を渡すとその場面だけ返す",
+        inputSchema: { scene: z.number().int().optional() },
+      },
+      async ({ scene }) => {
+        const r = getReference();
+        return ok(scene === undefined ? r : { ...r, scenes: r.scenes.filter((s) => s.no === scene) });
+      }
+    );
+
+    server.registerTool(
+      "delete_day_note",
+      {
+        description: "add_day_note で付けた注記を消す。id は list_days の結果にある。期間の注記は期間ごと消える",
+        inputSchema: { id: z.number().int() },
+      },
+      async ({ id }) => {
+        try {
+          writer();
+          if (!deleteDayNote(id)) return fail(new Error("not found"));
+          return ok({ ok: true });
+        } catch (err) {
+          return fail(err);
+        }
       }
     );
 
     server.registerTool(
       "add_comment",
       {
-        description: "タスクにコメントを残す(作業報告・引き継ぎメモなど)",
+        description:
+          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間のコメントへの返事として書いた時は、人間に通知が届く(同じタスクの返信は1通にまとまる)",
         inputSchema: { id: z.string(), text: z.string() },
       },
       async ({ id, text }) => {
@@ -561,7 +734,7 @@ const handler = createMcpHandler(
       "next_ai_tasks",
       {
         description:
-          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
+          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。終わっていない前提がある委任は tasks に入れず、blocked に前提の番号と一緒に返す。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
         inputSchema: {},
       },
       async () => {
@@ -577,7 +750,8 @@ const handler = createMcpHandler(
           ...b.rejected,
           ...b.answered.filter(resumable),
           ...b.needsResponse.filter((v) => v.detail?.canStart),
-          ...b.delegatedTodo,
+          // 終わっていない前提がある委任は着手できないので、tasks でなく blocked に分ける
+          ...b.delegatedTodo.filter((v) => !v.detail?.blockedBy),
         ]
           // 片付けを望んだらしい物は、どの欄でも続けさせない(差し戻し・返信待ちの欄では続けていた)
           .filter((v) => !v.detail?.archiveRequested)
@@ -602,7 +776,13 @@ const handler = createMcpHandler(
                   : (helpStep(v, me) ?? "回答を読み、回答に沿って続けるか手を引いてください"),
             })),
         ];
-        return ok({ tasks, ...(reask.length ? { reask } : {}) });
+        const blocked = b.delegatedTodo
+          .filter((v) => v.detail?.blockedBy && !v.detail?.archiveRequested)
+          .map((v) => {
+            const pre = (v.detail!.blockedBy as number[]).map((n) => `#${n}`).join("・");
+            return { task: v.task, blockedBy: v.detail!.blockedBy, nextStep: `前提 ${pre} が終わるまで着手しないでください` };
+          });
+        return ok({ tasks, ...(reask.length ? { reask } : {}), ...(blocked.length ? { blocked } : {}) });
       }
     );
 

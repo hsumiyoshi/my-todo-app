@@ -195,7 +195,8 @@ test("A10: 他者待ちへ手で戻す時、前のサイクルの待ち相手は
   answerQuestion(askQuestion(t.id, "催促?", undefined, AI1).id, "まだ", "human");
   updateTask(t.id, { status: "todo", waitingFor: "" }, "human");
   askQuestion(t.id, "別件?", undefined, AI1);
-  updateTask(t.id, { status: "waiting_ext" }, "human");
+  // 24回目: 相手の分からない他者待ちは作らない(前のサイクルの相手でも埋めない)
+  assert.throws(() => updateTask(t.id, { status: "waiting_ext" }, "human"), /waitingFor/);
   assert.notEqual(getTask(t.id)!.waitingFor, "田中さん");
 });
 

@@ -75,6 +75,50 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions(task_id);
 
+-- タスクの依存関係(task_id は depends_on が終わるまで着手できない)
+CREATE TABLE IF NOT EXISTS task_deps (
+  task_id TEXT NOT NULL,
+  depends_on TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  PRIMARY KEY (task_id, depends_on)
+);
+CREATE INDEX IF NOT EXISTS idx_task_deps_on ON task_deps(depends_on);
+
+-- 日付の注記(その日がどういう日か: 幼稚園の振替休日・誕生日など)。yearly=1 は毎年の同じ月日
+CREATE TABLE IF NOT EXISTS day_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  label TEXT NOT NULL,
+  yearly INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_day_notes_date ON day_notes(date);
+
+-- 逆引きリファレンス(仕事の節目で当てる型)。正はこの表で、事業AIが set_reference で直す
+CREATE TABLE IF NOT EXISTS reference_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scene INTEGER NOT NULL,
+  scene_title TEXT NOT NULL,
+  scene_when TEXT,
+  pattern TEXT NOT NULL,
+  note TEXT NOT NULL,
+  source TEXT,
+  source_url TEXT,
+  sort INTEGER NOT NULL
+);
+-- 型を当てた記録(どの型が使われ、どれが使われていないかを見る)
+CREATE TABLE IF NOT EXISTS reference_uses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scene INTEGER NOT NULL,
+  pattern TEXT NOT NULL,
+  task_id TEXT,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reference_uses_pattern ON reference_uses(pattern);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -107,7 +151,8 @@ function createDb(): DB {
 
   // 検収キュー・claim用の列(v32)+担当AI(v45)
   // 繰り返し(v57)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from"]) {
+  // AIの要約・現状(v88)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }
@@ -134,6 +179,16 @@ function createDb(): DB {
     sqlite
       .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
       .run(key, new Date().toISOString());
+  // 移行(一度きり): 他者待ちはステータスをやめ「Todo + 待ち相手」で持つ(lib/place.ts)。
+  // 待ち相手の無い他者待ちは、相手が分からないことを書いて残す(消すと待ちだったことが分からない)
+  if (!done("fold_waiting_ext_v99")) {
+    sqlite.exec(`
+      UPDATE tasks SET status = 'todo',
+        waiting_for = CASE WHEN trim(coalesce(waiting_for, '')) = '' THEN '(相手の記入なし)' ELSE waiting_for END
+      WHERE status = 'waiting_ext'
+    `);
+    markDone("fold_waiting_ext_v99");
+  }
   if (!done("fix_migration_review_v39")) {
     sqlite.exec(
       "UPDATE tasks SET reviewed_at = NULL, reviewed_by = NULL WHERE reviewed_by = 'migration'"
@@ -157,6 +212,10 @@ function createDb(): DB {
     markDone("fix_release_stale_claims_v42");
   }
 
+  // 日の注記を期間で持つ(旅行・出張など)。end_date が無ければ1日だけ、numbered=1 なら「n日目」を付ける
+  const dcols = sqlite.prepare("PRAGMA table_info(day_notes)").all() as { name: string }[];
+  if (!dcols.some((c) => c.name === "end_date")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN end_date TEXT");
+  if (!dcols.some((c) => c.name === "numbered")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN numbered INTEGER NOT NULL DEFAULT 0");
   // 質問の前の置き場(他者待ちに質問しても、回答後に元の置き場と待ち相手へ戻すため。v65)
   const qcols = sqlite.prepare("PRAGMA table_info(questions)").all() as { name: string }[];
   for (const col of ["prev_status", "prev_waiting_for", "prev_claimed_by"]) {

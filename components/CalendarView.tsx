@@ -1,0 +1,701 @@
+"use client";
+
+import { swipeBusy, useSwipeNav } from "./useSwipeNav";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth, submitQuickAdd, toastAdded } from "./QuickAdd";
+import {
+  DragGhost,
+  PlaceBanner,
+  floorToSlot,
+  roundToSlot,
+  longPressHandlers,
+  useFinePointer,
+  type FingerDrag,
+  type Ghost,
+  type Placing,
+} from "./placeMode";
+import { usePolling } from "./usePolling";
+import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
+import StatusIcon from "./StatusIcon";
+import { placeOf } from "@/lib/place";
+import { applyQueued, changeBlock, QUEUE_EVENT } from "./taskActions";
+import { DayBadges, isHoliday, useDayLabels, type DayLabel } from "./DayLabels";
+import {
+  DEFAULT_DURATION_MIN,
+  INITIAL_SCROLL_HOUR,
+  PX_PER_MIN,
+  SNAP_MIN,
+  formatTime,
+  layoutBlocks,
+  minutesOf,
+  shiftDate,
+  toLocalDatetime,
+  todayLocal,
+} from "./TimelinePane";
+
+export type CalendarMode = "week" | "month";
+
+const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
+/** 月表示で1日に出す件数。超えた分は「+n件」にまとめ、押すとその日を開く */
+const MONTH_CELL_MAX = 3;
+
+/** その日を含む週の月曜(週次レビューと同じく月曜始まり) */
+export function mondayOf(date: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  const offset = (d.getDay() + 6) % 7;
+  return shiftDate(date, -offset);
+}
+
+function firstOfMonth(date: string): string {
+  return `${date.slice(0, 7)}-01`;
+}
+
+function shiftMonth(date: string, months: number): string {
+  const d = new Date(`${firstOfMonth(date)}T00:00:00`);
+  d.setMonth(d.getMonth() + months);
+  return d.toLocaleDateString("sv-SE");
+}
+
+const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+
+/** 1日分の表示項目。時刻のある物(タイムブロック)・予定日・締切の3種 */
+interface DayItem {
+  task: ApiTask;
+  kind: "block" | "scheduled" | "due";
+  startMin?: number;
+}
+
+function itemsOn(tasks: ApiTask[], day: string): DayItem[] {
+  const blocks: DayItem[] = [];
+  const dated: DayItem[] = [];
+  for (const t of tasks) {
+    if (t.timeBlockStart?.startsWith(day)) blocks.push({ task: t, kind: "block", startMin: minutesOf(t.timeBlockStart) });
+    else if (t.scheduledDate === day) dated.push({ task: t, kind: "scheduled" });
+    // 締切は、予定日やタイムブロックと別の日なら締切の日にも出す
+    if (t.dueDate === day && !t.timeBlockStart?.startsWith(day) && t.scheduledDate !== day) dated.push({ task: t, kind: "due" });
+  }
+  blocks.sort((a, b) => a.startMin! - b.startMin!);
+  // 済んだ物は後ろへ回す(終日の行・月のマスが完了で埋まり、残りが見えなかった)
+  const all = [...blocks, ...dated];
+  return [...all.filter((it) => !struckOf(it.task)), ...all.filter((it) => struckOf(it.task))];
+}
+
+const struckOf = (t: ApiTask) => t.status === "done" || t.status === "archived";
+
+/** 済んだ物の数の札。押すと、隠した完了を出す・しまう */
+function DoneToggle({ count, open, onToggle }: { count: number; open: boolean; onToggle: () => void }) {
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      className={`cal-done-toggle ${open ? "open" : ""}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      title={open ? "完了をしまう" : "完了を出す"}
+    >
+      ✓{count}
+    </button>
+  );
+}
+
+/**
+ * 週・月のカレンダー。日のタイムラインと同じデータ(タイムブロック・予定日・締切)を、
+ * Googleカレンダーのように週は時間の格子、月は日のマスで見せる。
+ * タスクを押すと詳細、日付を押すとその日のタイムラインを開く
+ */
+export default function CalendarView({
+  mode,
+  date,
+  onDateChange,
+  onOpenDay,
+  onEdit,
+}: {
+  mode: CalendarMode;
+  date: string;
+  onDateChange: (date: string) => void;
+  onOpenDay: (date: string) => void;
+  onEdit: (task: ApiTask) => void;
+}) {
+  const router = useRouter();
+  const today = todayLocal();
+  const days = useMemo(() => {
+    const start = mode === "week" ? mondayOf(date) : mondayOf(firstOfMonth(date));
+    const count = mode === "week" ? 7 : 42;
+    return Array.from({ length: count }, (_, i) => shiftDate(start, i));
+  }, [mode, date]);
+  const from = days[0];
+  const to = days[days.length - 1];
+  // その日がどういう日か(祝日と注記)
+  const labels = useDayLabels(from, to);
+
+  const [tasks, setTasks] = useState<ApiTask[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/tasks?view=calendar&from=${from}&to=${to}`);
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      const data = await res.json();
+      setTasks(data.tasks);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [from, to, router]);
+
+  // 送信待ちの更新が増減したら表示に重ね直す
+  const [, setQueueVersion] = useState(0);
+  useEffect(() => {
+    void load();
+    const onRefresh = () => void load();
+    const onQueue = () => setQueueVersion((v) => v + 1);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    window.addEventListener(QUEUE_EVENT, onQueue);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+      window.removeEventListener(QUEUE_EVENT, onQueue);
+    };
+  }, [load]);
+  usePolling(load);
+
+  const step = (dir: -1 | 1) => onDateChange(mode === "week" ? shiftDate(date, dir * 7) : shiftMonth(date, dir));
+  // 横のスワイプで前後の週・月へめくる(予定を運んでいる間・置き先を待っている間はめくらない)
+  const swipe = useSwipeNav(() => step(-1), () => step(1), swipeBusy);
+  const label =
+    mode === "week"
+      ? `${date.slice(0, 4)}年 ${md(from)}〜${md(to)}`
+      : `${date.slice(0, 4)}年${Number(date.slice(5, 7))}月`;
+
+  return (
+    <div className="calendar-pane" ref={swipe.ref}>
+      <div className="timeline-pane-head">
+        <div className="date-nav">
+          <button className="btn small date-step" onClick={() => step(-1)} aria-label={mode === "week" ? "前の週" : "前の月"}>
+            ‹
+          </button>
+          {/* 今日を含む週・月を見ている時は出さない(押しても変わらない) */}
+          {!(mode === "week" ? days.includes(today) : date.slice(0, 7) === today.slice(0, 7)) && (
+            <button className="btn small date-today" onClick={() => onDateChange(today)}>
+              今日
+            </button>
+          )}
+          <button className="btn small date-step" onClick={() => step(1)} aria-label={mode === "week" ? "次の週" : "次の月"}>
+            ›
+          </button>
+          <span className="date-label">{label}</span>
+        </div>
+      </div>
+      {failed && tasks === null ? (
+        <div className="empty">読み込めませんでした。電波の良い所で開き直してください</div>
+      ) : tasks === null ? (
+        <div className="empty">読み込み中…</div>
+      ) : (
+        <div key={swipe.slideKey} className={swipe.slideClass}>
+          {mode === "week" ? (
+            <WeekGrid days={days} today={today} tasks={applyQueued(tasks)} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+          ) : (
+            <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ItemChip({
+  item,
+  onEdit,
+  drag,
+}: {
+  item: DayItem;
+  onEdit: (task: ApiTask) => void;
+  /** 週表示の終日の行では、掴んで時間の格子に落とすと時間枠になる */
+  drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean; onLongPress: () => void; hold: () => void; fine: boolean; selected: boolean; finger: FingerDrag };
+}) {
+  const { task, kind } = item;
+  const place = placeOf(task);
+  const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
+  return (
+    <button
+      type="button"
+      className={`cal-chip cal-kind-${kind} st-${place} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""}`}
+      style={kind === "due" ? undefined : { borderLeftColor: color }}
+      title={drag ? `${task.title}(時間の格子へドラッグすると時間枠に置く)` : task.title}
+      draggable={!!drag && drag.fine}
+      {...(drag ? longPressHandlers(drag.onLongPress, drag.hold, drag.finger) : {})}
+      onDragStart={
+        drag &&
+        ((e) => {
+          e.dataTransfer.setData("text/plain", task.id);
+          drag.onStart();
+        })
+      }
+      onDragEnd={drag?.onEnd}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!drag?.suppressed()) onEdit(task);
+      }}
+    >
+      <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
+        <StatusIcon status={place} size={10} />
+      </span>
+      {kind === "block" && <span className="cal-chip-time">{formatTime(item.startMin!)}</span>}
+      {kind === "due" && <span className="cal-chip-due">締切</span>}
+      <span className="cal-chip-title">{task.title}</span>
+    </button>
+  );
+}
+
+function WeekGrid({
+  days,
+  today,
+  tasks,
+  labels,
+  onOpenDay,
+  onEdit,
+}: {
+  days: string[];
+  today: string;
+  tasks: ApiTask[];
+  labels: Map<string, DayLabel[]>;
+  onOpenDay: (date: string) => void;
+  onEdit: (task: ApiTask) => void;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ id: string; duration: number; offsetMin?: number } | null>(null);
+  const [drop, setDrop] = useState<{ day: string; startMin: number; duration: number } | null>(null);
+  const suppressClick = useRef(false);
+  const finePointer = useFinePointer();
+  // 長押しで選んだ、置き先を待っているタスク。次に時間の格子をタップした所に置く
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  // 終日の行の完了は、ふだんは数だけ出してしまう(押すと週の全日で出す)
+  const [showDone, setShowDone] = useState(false);
+  const cancelPlacing = useCallback(() => setPlacing(null), []);
+  // 長押しの後の click 1回(指を離した時の物)だけを抑える
+  const hold = () => {
+    suppressClick.current = true;
+  };
+  const takeSuppressed = () => {
+    const was = suppressClick.current;
+    suppressClick.current = false;
+    return was;
+  };
+
+  // 指で運んでいる間の、指の上の見出し(週表示の列は細く、指の下の置き先が見えない)
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  /** 指の位置の置き先(曜日の列と、15分刻みの時刻)。掴んだ所の分(offsetMin)を引く。列の外なら null */
+  const targetAt = (x: number, y: number, duration: number, offsetMin = 0) => {
+    const col = document.elementFromPoint(x, y)?.closest<HTMLElement>(".cal-day-col[data-day]");
+    const day = col?.dataset.day;
+    if (!col || !day) {
+      setDrop(null);
+      return null;
+    }
+    const startMin = roundToSlot((y - col.getBoundingClientRect().top) / PX_PER_MIN - offsetMin, SNAP_MIN, duration);
+    setDrop((p) => (p?.day === day && p.startMin === startMin && p.duration === duration ? p : { day, startMin, duration }));
+    return { day, startMin };
+  };
+  /** 指で運ぶ。置いてある予定(grabbed)は掴んだ所を指の下に保ち、運んだ分だけ動かす */
+  const fingerDrag = (taskId: string, title: string, duration: number, grabbed = false): FingerDrag => {
+    let offsetMin = 0;
+    return {
+      title,
+      grab: grabbed ? (px) => (offsetMin = px / PX_PER_MIN) : undefined,
+      target: (x, y) => {
+        const t = targetAt(x, y, duration, offsetMin);
+        if (!t) return null;
+        return `${WEEKDAYS[days.indexOf(t.day)]} ${md(t.day)} ${formatTime(t.startMin)}–${formatTime(Math.min(t.startMin + duration, 24 * 60))}`;
+      },
+      drop: (x, y) => {
+        const t = targetAt(x, y, duration, offsetMin);
+        setDrop(null);
+        if (!t) return; // 列の外で離したら、タップで置く待ちのまま
+        setPlacing(null);
+        void move(taskId, t.day, t.startMin, duration);
+      },
+      scrollEl: () => scrollRef.current,
+      setGhost,
+      end: (moved) => {
+        setDrop(null);
+        // 指を動かして離した時は click が来ないので、抑えを解く(次のタップを食べない)
+        if (moved) suppressClick.current = false;
+      },
+    };
+  };
+
+  // 0時始まりの格子を、初期表示では朝の時間帯に合わせる
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
+  }, [days[0]]);
+
+  // 置いてある予定を動かす時は、掴んだ所が上端から何分下か(offsetMin)を引く。
+  // 引かないと上端がマウスの位置へ飛び、15分だけ動かしたつもりが45分動いた
+  const snapAt = (e: React.DragEvent<HTMLDivElement>, duration: number, offsetMin = 0) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return roundToSlot((e.clientY - rect.top) / PX_PER_MIN - offsetMin, SNAP_MIN, duration);
+  };
+
+  // 送信待ちの列に積み、「取り消す」付きのトーストを出す。予定日は台帳が時間枠の日にそろえる
+  const move = async (taskId: string, day: string, startMin: number, duration: number) => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    const start = toLocalDatetime(day, startMin);
+    const end = toLocalDatetime(day, Math.min(startMin + duration, 24 * 60));
+    if (start === task.timeBlockStart && end === task.timeBlockEnd) return;
+    await changeBlock(task, start, end);
+  };
+
+  // 空いた時間を押すと、その時刻から1時間の枠で新しいタスクを書ける(Googleカレンダーと同じ)
+  const [draft, setDraft] = useState<{ day: string; startMin: number } | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const openDraft = (e: React.MouseEvent<HTMLDivElement>, day: string) => {
+    if ((e.target as HTMLElement).closest(".cal-block, .cal-draft")) return;
+    if (takeSuppressed()) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const raw = (e.clientY - rect.top) / PX_PER_MIN;
+    const startMin = Math.max(0, Math.min(Math.floor(raw / SNAP_MIN) * SNAP_MIN, 24 * 60 - SNAP_MIN));
+    // スマホは列が細いので、その日・時刻を入れた追加の画面(他の予定との重なりが見える)を開く
+    if (isPhoneWidth()) {
+      window.dispatchEvent(new CustomEvent(QUICKADD_AT_EVENT, { detail: { date: day, startMin } }));
+      return;
+    }
+    setDraft({ day, startMin });
+    setDraftText("");
+    setDraftError(null);
+  };
+  const submitDraft = async () => {
+    if (!draft || !draftText.trim()) return setDraft(null);
+    const end = Math.min(draft.startMin + DEFAULT_DURATION_MIN, 24 * 60);
+    // 記法(#タグ・@ai など)も使える。時刻を書けば、押した時刻より記法を優先する
+    const res = await submitQuickAdd(draftText, "todo", undefined, {
+      scheduledDate: draft.day,
+      timeBlockStart: toLocalDatetime(draft.day, draft.startMin),
+      timeBlockEnd: toLocalDatetime(draft.day, end),
+    });
+    if (!res.ok) return setDraftError(res.error);
+    setDraft(null);
+    toastAdded(res.added);
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
+    setDrop(null);
+    suppressClick.current = true;
+    setTimeout(() => (suppressClick.current = false), 200);
+  };
+  // 終日の物は見積り(無ければ1時間)の長さで置く。完了・アーカイブ済みは置かない
+  const allDayDrag = (task: ApiTask) =>
+    struckOf(task)
+      ? undefined
+      : {
+          onStart: () => {
+            dragRef.current = { id: task.id, duration: Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60) };
+          },
+          onEnd: endDrag,
+          suppressed: takeSuppressed,
+          onLongPress: () =>
+            setPlacing({ taskId: task.id, title: task.title, duration: Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60) }),
+          finger: fingerDrag(task.id, task.title, Math.min(task.estimateMin || DEFAULT_DURATION_MIN, 24 * 60)),
+          hold,
+          fine: finePointer,
+          selected: placing?.taskId === task.id,
+        };
+
+  const hours = Array.from({ length: 24 }, (_, h) => h);
+  return (
+    <div className="cal-week">
+      {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
+      {ghost && <DragGhost ghost={ghost} />}
+      <div className="cal-week-head">
+        <div className="cal-gutter" />
+        {days.map((day, i) => (
+          <button
+            key={day}
+            type="button"
+            className={`cal-day-head ${day === today ? "today" : ""} ${i >= 5 ? "weekend" : ""} ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
+            onClick={() => onOpenDay(day)}
+            title={[...(labels.get(day) ?? []).map((l) => l.label), "この日のタイムラインを開く"].join(" / ")}
+          >
+            <span className="cal-dow">{WEEKDAYS[i]}</span>
+            <span className="cal-dom">{Number(day.slice(8, 10))}</span>
+            <DayBadges labels={labels.get(day)} max={1} />
+          </button>
+        ))}
+      </div>
+      {/* 時刻の無い物(予定日・締切)は、格子の上の終日の行に出す。格子へドラッグすると時間枠になる */}
+      <div className="cal-allday">
+        <div className="cal-gutter cal-allday-label">終日</div>
+        {days.map((day) => {
+          const items = itemsOn(tasks, day).filter((it) => it.kind !== "block");
+          const done = items.filter((it) => struckOf(it.task)).length;
+          return (
+            <div key={day} className="cal-allday-cell">
+              {items
+                .filter((it) => showDone || !struckOf(it.task))
+                .map((it) => (
+                  <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} drag={allDayDrag(it.task)} />
+                ))}
+              <DoneToggle count={done} open={showDone} onToggle={() => setShowDone((v) => !v)} />
+            </div>
+          );
+        })}
+      </div>
+      <div className="cal-week-scroll" ref={scrollRef}>
+        <div className="cal-week-body" style={{ height: 24 * 60 * PX_PER_MIN }}>
+          <div className="cal-gutter cal-hours">
+            {hours.map((h) => (
+              <span key={h} className="cal-hour-label" style={{ top: h * 60 * PX_PER_MIN }}>
+                {h}:00
+              </span>
+            ))}
+          </div>
+          {days.map((day) => {
+            const blocked = tasks.filter((t) => t.timeBlockStart?.startsWith(day));
+            return (
+              <div
+                key={day}
+                className={`cal-day-col ${day === today ? "today" : ""}`}
+                data-day={day}
+                onClick={(e) => openDraft(e, day)}
+                // 置き先待ちの間は、列のどこを押しても(既にある予定の上でも)その時刻に置く
+                onClickCapture={(e) => {
+                  if (!placing) return;
+                  e.stopPropagation();
+                  // 長押しを離した時の click は、置く操作に数えない
+                  if (takeSuppressed()) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const p = placing;
+                  setPlacing(null);
+                  void move(p.taskId, day, floorToSlot((e.clientY - rect.top) / PX_PER_MIN, SNAP_MIN, p.duration), p.duration);
+                }}
+                onDragOver={(e) => {
+                  const d = dragRef.current;
+                  if (!d) return;
+                  e.preventDefault();
+                  setDrop({ day, startMin: snapAt(e, d.duration, d.offsetMin), duration: d.duration });
+                }}
+                onDragLeave={() => setDrop((p) => (p?.day === day ? null : p))}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const d = dragRef.current;
+                  setDrop(null);
+                  if (!d) return;
+                  void move(d.id, day, snapAt(e, d.duration, d.offsetMin), d.duration);
+                }}
+              >
+                {hours.map((h) => (
+                  <div key={h} className="cal-hour-line" style={{ top: h * 60 * PX_PER_MIN }} />
+                ))}
+                {drop?.day === day && (
+                  <div
+                    className="cal-drop-preview"
+                    style={{ top: drop.startMin * PX_PER_MIN, height: drop.duration * PX_PER_MIN }}
+                  >
+                    {formatTime(drop.startMin)}
+                  </div>
+                )}
+                {draft?.day === day && (
+                  <form
+                    // 右寄りの曜日では左へ広げる(画面の外へはみ出さない)
+                    className={`cal-draft ${days.indexOf(day) >= 4 ? "from-right" : ""}`}
+                    style={{ top: draft.startMin * PX_PER_MIN, minHeight: DEFAULT_DURATION_MIN * PX_PER_MIN }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void submitDraft();
+                    }}
+                  >
+                    <span className="cal-block-time">
+                      {formatTime(draft.startMin)}–{formatTime(Math.min(draft.startMin + DEFAULT_DURATION_MIN, 24 * 60))}
+                    </span>
+                    <input
+                      autoFocus
+                      aria-label="新しいタスクの題名"
+                      placeholder="題名(Enterで追加)"
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setDraft(null);
+                        }
+                      }}
+                      onBlur={() => {
+                        // 何も書かずに離れたら閉じる(書きかけは残す)
+                        if (!draftText.trim()) setDraft(null);
+                      }}
+                    />
+                    {draftError && <span className="cal-draft-error">{draftError}</span>}
+                  </form>
+                )}
+                {layoutBlocks(blocked).map(({ task, startMin, endMin, lane, lanes }) => {
+                  const effEnd = Math.max(endMin, startMin + 15);
+                  const place = placeOf(task);
+                  const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
+                  return (
+                    <div
+                      key={task.id}
+                      className={`cal-block st-${place} ${struckOf(task) ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
+                      title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
+                      style={{
+                        top: startMin * PX_PER_MIN,
+                        height: (effEnd - startMin) * PX_PER_MIN - 2,
+                        left: `calc(${(lane * 100) / lanes}% + 1px)`,
+                        width: `calc(${100 / lanes}% - 3px)`,
+                        borderLeftColor: color,
+                        background: `color-mix(in srgb, ${color} ${place === "doing" ? 30 : 15}%, var(--surface))`,
+                      }}
+                      draggable={finePointer}
+                      {...longPressHandlers(
+                        () =>
+                          setPlacing({
+                            taskId: task.id,
+                            title: task.title,
+                            duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin,
+                          }),
+                        hold,
+                        fingerDrag(task.id, task.title, (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin, true)
+                      )}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("text/plain", task.id);
+                        dragRef.current = {
+                          id: task.id,
+                          duration: (task.timeBlockEnd ? endMin : startMin + DEFAULT_DURATION_MIN) - startMin,
+                          offsetMin: (e.clientY - e.currentTarget.getBoundingClientRect().top) / PX_PER_MIN,
+                        };
+                      }}
+                      onDragEnd={endDrag}
+                      onClick={() => {
+                        if (!takeSuppressed()) onEdit(task);
+                      }}
+                      // キーボードだけでも開ける
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && e.key === "Enter") {
+                          e.preventDefault();
+                          onEdit(task);
+                        }
+                      }}
+                    >
+                      {/* 時刻は格子の位置で分かるので、正時でない始まり(17:15 など)だけ出す */}
+                      {startMin % 60 !== 0 && <span className="cal-block-time">{formatTime(startMin)}</span>}
+                      <span className="cal-block-title">
+                        <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
+                          <StatusIcon status={place} size={10} />
+                        </span>
+                        {task.title}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MonthGrid({
+  days,
+  month,
+  today,
+  tasks,
+  labels,
+  onOpenDay,
+  onEdit,
+}: {
+  days: string[];
+  month: string;
+  today: string;
+  tasks: ApiTask[];
+  labels: Map<string, DayLabel[]>;
+  onOpenDay: (date: string) => void;
+  onEdit: (task: ApiTask) => void;
+}) {
+  return (
+    <div className="cal-month">
+      <div className="cal-month-head">
+        {WEEKDAYS.map((w, i) => (
+          <div key={w} className={`cal-month-dow ${i >= 5 ? "weekend" : ""}`}>
+            {w}
+          </div>
+        ))}
+      </div>
+      <div className="cal-month-grid">
+        {days.map((day) => {
+          // 月のマスには済んでいない物だけを出し、完了は数だけ添える(押すとその日を開く)
+          const all = itemsOn(tasks, day);
+          const items = all.filter((it) => !struckOf(it.task));
+          const done = all.length - items.length;
+          const shown = items.slice(0, MONTH_CELL_MAX);
+          const rest = items.length - shown.length;
+          return (
+            <div
+              key={day}
+              className={`cal-month-cell ${day.slice(0, 7) !== month ? "other-month" : ""} ${day === today ? "today" : ""}`}
+              // スマホではマスのどこを押してもその日を開く(13px の予定や 22px の日付を狙わせない)
+              onClick={() => {
+                if (isPhoneWidth()) onOpenDay(day);
+              }}
+            >
+              <button
+                type="button"
+                className={`cal-month-date ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDay(day);
+                }}
+                title="この日のタイムラインを開く"
+              >
+                {Number(day.slice(8, 10))}
+              </button>
+              <DayBadges labels={labels.get(day)} max={1} />
+              {shown.map((it) => (
+                <ItemChip
+                  key={`${it.task.id}-${it.kind}`}
+                  item={it}
+                  // スマホの月表示では、予定を押してもその日を開く(PC は今どおりタスクを開く)
+                  onEdit={(t) => (isPhoneWidth() ? onOpenDay(day) : onEdit(t))}
+                />
+              ))}
+              {rest > 0 && (
+                <button
+                  type="button"
+                  className="cal-more"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDay(day);
+                  }}
+                >
+                  +{rest}件
+                </button>
+              )}
+              {done > 0 && (
+                <button
+                  type="button"
+                  className="cal-done-toggle"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDay(day);
+                  }}
+                  title={`完了 ${done}件(押すとこの日を開く)`}
+                >
+                  ✓{done}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

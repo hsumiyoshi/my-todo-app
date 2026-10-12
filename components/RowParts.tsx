@@ -1,5 +1,6 @@
 "use client";
 
+import { isWaitingOn } from "@/lib/place";
 import { useEffect, useState } from "react";
 import CopyButton from "./CopyButton";
 import PriorityChip from "./PriorityChip";
@@ -7,6 +8,7 @@ import StatusPicker from "./StatusPicker";
 import { completeWithUndo, moveStatus, patchTask } from "./taskActions";
 import { fmtLong, fmtShort } from "./dates";
 import { PRIORITY_COLORS, type ApiTask } from "./types";
+import { PHONE_MQ } from "./phone";
 
 /**
  * 狭い画面・タッチ端末の行。行頭は ○ と #番号 だけにし、タイトルの書き出しを左に寄せる。
@@ -15,7 +17,7 @@ import { PRIORITY_COLORS, type ApiTask } from "./types";
 export function useCompactRow(): boolean {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia("(pointer: coarse), (max-width: 700px)");
+    const mq = window.matchMedia(`(pointer: coarse), ${PHONE_MQ}`);
     const update = () => setCompact(mq.matches);
     update();
     mq.addEventListener("change", update);
@@ -40,6 +42,7 @@ export function RowLead({
         status={task.status}
         onChange={(next) => (next === "done" ? completeWithUndo(task) : moveStatus(task, next))}
         onWaitFor={(who) => moveStatus(task, "waiting_ext", who)}
+        waitingFor={isWaitingOn(task) ? task.waitingFor : null}
         onQuickDone={() => completeWithUndo(task)}
         sheetTitle={`#${task.seq} ${task.title}`}
         onReschedule={onReschedule}
@@ -101,6 +104,30 @@ export function DueChip({ date, today, long }: { date: string; today: string; lo
     >
       締切 {long ? fmtLong(date) : fmtShort(date)}
       {overdue && long && "(超過)"}
+    </span>
+  );
+}
+
+/** 終わっていない前提がある時の印(「前提待ち #22」)。多い時は先頭2件と件数 */
+export function BlockedChip({ task }: { task: ApiTask }) {
+  const ids = task.blockedBy;
+  if (!ids?.length) return null;
+  const shown = ids.slice(0, 2).map((n) => `#${n}`).join(" ");
+  return (
+    <span className="chip chip-blocked" title={`前提が終わるまで着手できない: ${ids.map((n) => `#${n}`).join(" ")}`}>
+      🔒 前提待ち {shown}
+      {ids.length > 2 ? ` ほか${ids.length - 2}件` : ""}
+    </span>
+  );
+}
+
+/** AIが保つ要約の1行目を題の下に出す(「あとでよむ」の題では、一覧で中身が分からなかった) */
+export function DigestLine({ task }: { task: ApiTask }) {
+  const line = task.aiDigest?.split("\n")[0]?.trim();
+  if (!line) return null;
+  return (
+    <span className="row-digest" title="AIの要約">
+      {line}
     </span>
   );
 }

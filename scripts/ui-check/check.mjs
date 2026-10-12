@@ -314,8 +314,8 @@ async function shot(page, name) {
       return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".app-toasts");
     });
     check("mobile sheet: トーストがシートに重ならず押せる", !overlaps(tb, sb) && onTop, JSON.stringify({ tb, sb, onTop }));
-    // 他者待ちは「誰を待つ?」を聞いてから移す。空のままでは移さない
-    await sheet.locator(".popover-item", { hasText: "他者待ち" }).tap();
+    // 待ちは「誰を待つ?」を聞いてから移す。空のままでは移さない
+    await sheet.locator(".status-more-item", { hasText: "待ちにする" }).tap();
     await sheetPage.waitForTimeout(300);
     const who = sheet.locator(".status-sheet-who input");
     check("mobile sheet: 他者待ちを選ぶと待ち相手の入力欄が出る", (await who.count()) === 1);

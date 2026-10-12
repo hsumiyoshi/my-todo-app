@@ -119,9 +119,10 @@ await post("/api/questions", {
 // ---- 他者待ち ----
 t.w1 = await add("税理士からの決算資料の返答待ち #work  due:" + day(4));
 await patch(`/api/tasks/${t.w1.id}`, { waitingFor: "税理士: 10/6までに返答予定" });
-t.w2 = await add("マンション管理組合の総会日程 #home ", "human", "waiting_ext");
+// 24回目: 他者待ちは「Todo + 待ち相手」で持つ(待ち相手を入れると待ちになる)
+t.w2 = await add("マンション管理組合の総会日程 #home ", "human", "todo");
 await patch(`/api/tasks/${t.w2.id}`, { waitingFor: "理事長からの連絡" });
-t.w3 = await add("ベンダーBの見積り #work ", "human", "waiting_ext");
+t.w3 = await add("ベンダーBの見積り #work ", "human", "todo");
 await patch(`/api/tasks/${t.w3.id}`, { waitingFor: "営業担当からのメール(先週依頼)" });
 
 // ---- Done(AI完了・検収待ち) report必須 ----

@@ -5,8 +5,16 @@ import { parseQuickInput } from "@/lib/quickparse";
 import { todayLocal } from "./dates";
 import { STATUS_LABELS } from "./types";
 import { isModalOpen } from "./taskActions";
+import { PHONE_MQ } from "./phone";
 
 export const REFRESH_EVENT = "todo:refresh";
+/** スマホでタイムラインの空いた所を押した時に、その日・時刻を入れた追加の画面を開く合図 */
+export const QUICKADD_AT_EVENT = "todo:quickadd-at";
+
+/** スマホの幅か(追加の画面はスマホだけにある) */
+export function isPhoneWidth(): boolean {
+  return typeof window !== "undefined" && window.matchMedia(PHONE_MQ).matches;
+}
 
 /** 追加時に選べる置き場。判断待ちは ask_human 専用、Done は追加時に使わないので外す */
 export const ADD_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext"] as const;
@@ -31,7 +39,9 @@ export function parsedChips(value: string): string[] {
   const md = (d: string) => d.slice(5).replace("-", "/");
   const chips: string[] = [];
   if (p.assigneeType === "ai") chips.push("AIへ");
-  if (p.scheduledDate) chips.push(`予定 ${md(p.scheduledDate)}`);
+  if (p.timeBlockStart && p.timeBlockEnd) {
+    chips.push(`時間 ${md(p.timeBlockStart.slice(0, 10))} ${p.timeBlockStart.slice(11, 16)}–${p.timeBlockEnd.slice(11, 16)}`);
+  } else if (p.scheduledDate) chips.push(`予定 ${md(p.scheduledDate)}`);
   if (p.dueDate) chips.push(`締切 ${md(p.dueDate)}`);
   if (p.priority !== undefined) chips.push(`P${p.priority}`);
   if (p.recur) chips.push("繰り返し");
@@ -54,14 +64,16 @@ export interface AddedInfo {
 export async function submitQuickAdd(
   quick: string,
   status: string | null = null,
-  waitingFor?: string
+  waitingFor?: string,
+  /** 記法の外で決まる欄(カレンダーで押した時間枠など)。記法に同じ欄があれば記法を優先する */
+  extra?: Record<string, unknown>
 ): Promise<{ ok: true; added: AddedInfo | null } | { ok: false; error: string }> {
   // 端末で識別子を付ける。送れたか分からないまま再送しても、台帳が同じ物と見分けて二重に作らない
   const clientId =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
       : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-  const body = { quick, clientId, ...(status ? { status } : {}), ...(waitingFor ? { waitingFor } : {}) };
+  const body = { ...extra, quick, clientId, ...(status ? { status } : {}), ...(waitingFor ? { waitingFor } : {}) };
   // 記法だけでタイトルが空なら、圏外でも今ここで知らせる(送信待ちに積むと、つながった後に 400 で捨てられていた)
   if (!parseQuickInput(quick, todayLocal()).title.trim()) {
     return { ok: false, error: "タイトルが空です(記法だけでは登録できません)" };
@@ -265,6 +277,7 @@ export default function QuickAdd() {
           <span>#タグ</span>
           <span>due:tomorrow</span>
           <span>sched:today</span>
+          <span>明日15:00 30分(時間枠)</span>
           <span>@ai(AI委任→Todo直行)</span>
           <span>p1</span>
           <span>every:week(繰り返し)</span>

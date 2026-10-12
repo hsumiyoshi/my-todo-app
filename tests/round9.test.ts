@@ -4,6 +4,7 @@
  * - 取り消し・完了報告・定型記録・端末の識別子・毎月の繰り返しの直しを固定する
  * - 9回目に QA が考えた壊し方 57個のうち 36個が素通りした。その穴を塞ぐ
  */
+import { placeOf } from "../lib/place";
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -85,7 +86,7 @@ test("AIの更新: 着手・完了は Todo・作業中からだけ(Backlog・Inb
     const t = createTask({ title: `AI ${status}`, status, assigneeType: "ai", waitingFor: status === "waiting_ext" ? "税理士" : undefined }, "human");
     throwsWith(() => updateTask(t.id, { status: "doing" }, AI1), /着手・完了できません/);
     throwsWith(() => completeTask(t.id, "やった", AI1), /着手・完了できません/);
-    assert.equal(getTask(t.id)?.status, status);
+    assert.equal(placeOf(getTask(t.id)!), status);
   }
   // 人間は Backlog から直接着手できる
   const h = createTask({ title: "人間の Backlog", status: "backlog" }, "human");
@@ -367,7 +368,7 @@ test("質問: 他者待ちの待ち相手を覚えて戻す。残りの質問が
   throwsWith(() => answerQuestion(a.id, "もう一度", "human"), /回答済み/);
   answerQuestion(b.id, "いいえ", "human");
   const back = getTask(t.id)!;
-  assert.equal(back.status, "waiting_ext");
+  assert.equal(placeOf(back!), "waiting_ext");
   assert.equal(back.waitingFor, "税理士");
 });
 
@@ -390,7 +391,7 @@ test("検収: 差し戻しを引き継いだ記録の承認は取り消せない
   reviewTask(t.id, "reject", "数が違う", "human");
   throwsWith(() => reviewTask(t.id, "undo", undefined, "human"), /取り消せる承認/);
   const n = getTask(next.id)!;
-  assert.equal(n.status, "waiting_ext");
+  assert.equal(placeOf(n!), "waiting_ext");
   assert.equal(n.waitingFor, "取引先");
 });
 
