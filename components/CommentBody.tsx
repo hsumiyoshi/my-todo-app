@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import ExternalLink from "./ExternalLink";
 
 /**
  * コメント本文の軽量レンダラー。外部ライブラリなしで
@@ -26,9 +27,9 @@ function renderInline(text: string, keyBase: string): React.ReactNode[] {
       nodes.push(<strong key={key}>{tok.slice(2, -2)}</strong>);
     } else {
       nodes.push(
-        <a key={key} href={tok} target="_blank" rel="noreferrer" title={tok}>
+        <ExternalLink key={key} href={tok}>
           {tok.length > 60 ? `${tok.slice(0, 57)}…` : tok}
-        </a>
+        </ExternalLink>
       );
     }
     last = m.index + tok.length;

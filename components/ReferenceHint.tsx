@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { showToast } from "./taskActions";
+import ExternalLink from "./ExternalLink";
 
 /** 逆引きリファレンスの型(サーバーの lib/reference.ts と同じ形) */
 export interface RefItem {
@@ -126,9 +127,9 @@ export default function ReferenceHint({ scene, taskId, lead }: { scene: number; 
               <div className="ref-hint-actions">
                 <span className="ref-hint-source">
                   {item.url ? (
-                    <a href={item.url} target="_blank" rel="noreferrer">
+                    <ExternalLink href={item.url} copy={false}>
                       {item.source ?? "出典"}
-                    </a>
+                    </ExternalLink>
                   ) : (
                     item.source
                   )}
