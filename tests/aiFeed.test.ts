@@ -214,6 +214,21 @@ test("AIの列: 名指しが外れた依頼と、共有プールから拾った�
   assert.equal(p.canReply, true);
 });
 
+test("AIの列: 名指しを別のAIへ替えた物は、新しい担当の列にだけ出す(#210)", () => {
+  const t = createTask({ title: "家計チェック", status: "todo", assigneeType: "ai", assigneeId: DEV }, "human");
+  addComment(t.id, "開発AIとしてやることはありません", `ai:${DEV}`);
+  addComment(t.id, "情報最新化して", "human");
+  updateTask(t.id, { assigneeId: BIZ }, "human");
+  assert.ok(!aiFeedColumn(DEV, "開発AI").threads.some((x) => x.task.id === t.id), "前に書いた開発AIの列には出さない");
+  assert.ok(aiFeedColumn(BIZ, "事業AI").threads.some((x) => x.task.id === t.id), "担当の事業AIの列に出す");
+
+  // 担当の決まっていない物(人間の担当)は、書いたAIの列に出す
+  const mine = createTask({ title: "人間の作業(#210)", status: "todo" }, "human");
+  addComment(mine.id, "調べておきました", `ai:${DEV}`);
+  addComment(mine.id, "ありがとう", "human");
+  assert.ok(aiFeedColumn(DEV, "開発AI").threads.some((x) => x.task.id === mine.id));
+});
+
 test("AIの並びは 事業・プライベート・開発 の順", () => {
   assert.deepEqual(
     feedAis().map((a) => a.id),
