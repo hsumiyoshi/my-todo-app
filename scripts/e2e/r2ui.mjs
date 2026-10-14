@@ -37,16 +37,14 @@ const m = await mctx.newPage();
 const cdp = await mctx.newCDPSession(m);
 await m.goto(`${B}/`);
 await m.waitForTimeout(1500);
-// 「いつでも」は7件で畳む(3回目以降)。新しい行は末尾なので全件を出してから調べる
-if (await m.locator(".anytime-more").count()) await m.locator(".anytime-more").tap();
 await m.waitForTimeout(200);
 const groupOf = (title) => m.evaluate((title) => { for (const g of document.querySelectorAll(".horizon-group")) { if ([...g.querySelectorAll(".row-title")].some((e) => e.textContent.startsWith(title))) return g.querySelector(".horizon-head").firstChild.textContent; } return null; }, title);
 check("home: 締切超過 label", (await groupOf("UI 締切超過")) === "締切超過");
-check("home: dateless todo in いつでも", (await groupOf("UI いつでもTodo")) === "いつでも");
+check("home: dateless todo in 日付なし", (await groupOf("UI いつでもTodo")) === "日付なし");
 check("home: dateless backlog hidden", (await groupOf("UI 日付なしBacklog")) === null);
 check("home: snoozed shown faint in 明日", (await groupOf("UI 浮上待ち明日")) === "明日" && (await m.locator(".row.snoozed-row", { hasText: "UI 浮上待ち明日" }).count()) === 1);
 const order = await m.locator(".horizon-head").evaluateAll((els) => els.map((e) => e.firstChild.textContent));
-check("home: いつでも right after 明日", order.indexOf("いつでも") === order.indexOf("明日") + 1 || (order.indexOf("明日") === -1 && order.indexOf("いつでも") > order.indexOf("今日")), JSON.stringify(order));
+check("home: 日付なし right after 明日", order.indexOf("日付なし") === order.indexOf("明日") + 1 || (order.indexOf("明日") === -1 && order.indexOf("日付なし") > order.indexOf("今日")), JSON.stringify(order));
 check("home: one attention bell", (await m.locator(".page-header .bell-btn").count()) === 1);
 // long press sheet
 const row = m.locator(".row", { hasText: "UI いつでもTodo" });

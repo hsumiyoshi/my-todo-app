@@ -4382,15 +4382,6 @@ button.horizon-head {
   margin-bottom: 8px;
 }
 
-.anytime-more {
-  display: block;
-  width: 100%;
-  padding: 8px 12px;
-  font-size: var(--fs-sm);
-  color: var(--accent);
-  text-align: left;
-}
-
 .radar-summary {
   display: flex;
   align-items: center;
@@ -7567,4 +7558,13 @@ button.horizon-head {
     overflow: visible;
     padding: 0 0 24px;
   }
+}
+
+/* 開いている間に置き場を変えた行(画面を離れるまで残す。#203) */
+.row.moved {
+  opacity: 0.75;
+}
+.chip-moved {
+  border-color: var(--accent);
+  color: var(--accent);
 }

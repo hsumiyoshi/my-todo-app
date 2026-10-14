@@ -240,7 +240,7 @@ export default function GanttView() {
           )}
           {plan.undated > 0 && (
             <Link href="/" className="gantt-undated">
-              日付の無いタスク {plan.undated}件はホライズンの「いつでも」に出ます
+              日付の無いタスク {plan.undated}件はホライズンの「日付なし」に出ます
             </Link>
           )}
         </div>

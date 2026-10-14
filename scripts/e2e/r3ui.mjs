@@ -54,9 +54,9 @@ check("home: dated waiting goes to 待ち", (await groupOf("R3 日付付き他�
 await d.reload();
 await d.waitForTimeout(1500);
 check("home: collapse state persists", (await d.locator(".horizon-head", { hasText: "待ち" }).getAttribute("aria-expanded")) === "true");
-const anyRows = await d.locator(".horizon-group", { has: d.locator(".horizon-head", { hasText: "いつでも" }) }).locator(".row").count();
-check("home: いつでも capped at 7", anyRows === 7, String(anyRows));
-check("home: いつでも shows more button", (await d.locator(".anytime-more").count()) === 1);
+// 日付なしは畳まずに全部出す(#203。前は7件で畳んでいた)
+const anyRows = await d.locator(".horizon-group", { has: d.locator(".horizon-head", { hasText: "日付なし" }) }).locator(".row").count();
+check("home: 日付なし shows all", anyRows >= 9, String(anyRows));
 check("home: radar is one-line summary", (await d.locator(".radar-summary").count()) === 1 && (await d.locator(".radar-item").count()) === 0);
 await d.locator(".radar-summary").click();
 await d.waitForTimeout(200);
