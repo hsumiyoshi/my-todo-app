@@ -31,6 +31,7 @@ export default function MobileNav() {
     stats: "統計",
     review: "検収",
     weekly: "週次レビュー",
+    ai: "AI",
     process: "Inbox整理",
     timeline: "タイムライン",
     gantt: "ガント",
@@ -222,6 +223,17 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">検収</span>
               {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
+            </Link>
+            <Link
+              href="/ai"
+              className={`sheet-item ${current === "ai" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
+                <path d="M5.5 7h.01M8 7h.01M10.5 7h.01" />
+              </svg>
+              <span className="sheet-label">AI</span>
             </Link>
             <Link
               href="/weekly"

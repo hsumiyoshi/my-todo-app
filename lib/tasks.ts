@@ -692,6 +692,20 @@ export function latestReviewResult(id: string): string | null {
 /** 自動承認の記録者。検収済みでも差し戻せる */
 export const AUTO_REVIEWER = "policy:auto";
 
+/** 相談・調査として頼んだ物(このタグがあると、AIの完了を自動承認する。#196) */
+export const CONSULT_TAGS = ["相談", "調査"] as const;
+export function isConsultation(row: { tags: string | string[] | null }): boolean {
+  let tags: unknown = row.tags;
+  if (typeof tags === "string") {
+    try {
+      tags = JSON.parse(tags);
+    } catch {
+      return false;
+    }
+  }
+  return Array.isArray(tags) && tags.some((t) => (CONSULT_TAGS as readonly string[]).includes(String(t)));
+}
+
 /**
  * 繰り返しの連なりで、この回より後の最初の開いている回。直接の次回分が完了済みなら、その先を辿る
  * (前々回を差し戻した時に前回分を開き直し、同じ日課が2本開いていた)
@@ -1619,12 +1633,12 @@ export function updateTask(
   if (updated && plan.after.completed) {
     spawnNextRecurrence(updated);
     // 繰り返し・受け入れ条件ありのAIタスクは自動承認する(日課で検収キューを埋めない)。
+    // 相談・調査として頼んだ物も自動承認する(答えを読めば済み、承認の手間だけが残っていた。#196)。
     // 差し戻しは後からでもできる(reviewTask が policy:auto を許す)
     // ただし差し戻し後のやり直しは人間が確かめる(指摘が検証されないまま閉じるのを防ぐ)
     if (
       actor.startsWith("ai:") &&
-      updated.recur &&
-      updated.acceptance &&
+      ((updated.recur && updated.acceptance) || isConsultation(updated)) &&
       latestReviewResult(id) !== "reject" &&
       // AIに委任した日課だけ。人間担当の日課をAIが手伝って完了した物は、人間が確かめる
       updated.assigneeType === "ai" &&
@@ -3389,15 +3403,17 @@ export function completeTask(
   const done = getTask(id) ?? task;
   // 日課を自動承認しなかった理由を残す(人間の検収に落ちても、理由がどこにも出なかった)
   let manualReviewReason: string | undefined;
-  if (existing.recur && existing.acceptance && done.reviewedBy !== AUTO_REVIEWER && (pending.length > 0 || changed.length > 0)) {
+  if (((existing.recur && existing.acceptance) || isConsultation(existing)) && done.reviewedBy !== AUTO_REVIEWER && (pending.length > 0 || changed.length > 0)) {
     manualReviewReason =
       pending.length > 0
         ? `作業中の指示に返事が無いまま完了したため、自動承認していません: ${pending[0].slice(0, 60)}`
         : `着手の後に人間が書き換えた欄(${changed.join("・")})があるため、自動承認していません`;
     logActivity(id, SYSTEM_ACTOR, "comment", { kind: "note", text: `⚠ ${manualReviewReason}` });
   }
-  // 人間の検収が要る納品は、人間へ知らせる(質問しか届かず、納品に気づけなかった)
+  // 人間の検収が要る納品は、人間へ知らせる(質問しか届かず、納品に気づけなかった)。
+  // 相談・調査の答えは自動承認でも知らせる(読むまでが依頼なので)
   if (actor.startsWith("ai:") && done.reviewedBy !== AUTO_REVIEWER) notifyDelivered(done, actor, text);
+  else if (actor.startsWith("ai:") && isConsultation(done)) notifyDelivered(done, actor, text, { answered: true });
   return {
     task: done,
     autoApproved: done.reviewedBy === AUTO_REVIEWER,

@@ -41,6 +41,7 @@ import { buildBriefing } from "@/lib/briefing";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
+import { getAiAliases } from "@/lib/aliases";
 import { addDayNote, deleteDayNote, listDays } from "@/lib/days";
 import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, setPrerequisites, withBlockedBy } from "@/lib/deps";
 import { placeOf } from "@/lib/place";
@@ -179,7 +180,7 @@ const handler = createMcpHandler(
       "create_task",
       {
         description:
-          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today 明日15:00 30分 every:week @ai p1 ac:条件)を解釈する。時刻は時間枠になる。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
+          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today 明日15:00 30分 every:week @ai p1 ac:条件)を解釈する。@事業 @開発 のようにAIの呼び名を書くと、そのAIの名指しになる。時刻は時間枠になる。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
         inputSchema: {
           quick: z
             .string()
@@ -192,7 +193,7 @@ const handler = createMcpHandler(
         try {
           let task: Task;
           if (quick) {
-            const parsed = parseQuickInput(quick, todayStr());
+            const parsed = parseQuickInput(quick, todayStr(), getAiAliases());
             task = createTask(
                 {
                   // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
@@ -203,6 +204,7 @@ const handler = createMcpHandler(
                     (fields as Partial<TaskInput>).status ??
                     (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
                   assigneeType: parsed.assigneeType ?? (fields as Partial<TaskInput>).assigneeType,
+                  assigneeId: parsed.assigneeId ?? (fields as Partial<TaskInput>).assigneeId,
                   priority: parsed.priority ?? (fields as Partial<TaskInput>).priority,
                   acceptance: parsed.acceptance ?? (fields as Partial<TaskInput>).acceptance,
                   recur: parsed.recur ?? (fields as Partial<TaskInput>).recur,
@@ -326,7 +328,7 @@ const handler = createMcpHandler(
       "complete_task",
       {
         description:
-          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間の検収の材料になる)。AIによる完了は人間の検収待ちになる。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。ただし繰り返し(recur)かつ受け入れ条件ありのタスクは自動承認され、人間は後から差し戻せる",
+          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間の検収の材料になる)。AIによる完了は人間の検収待ちになる。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。ただし繰り返し(recur)かつ受け入れ条件ありのタスクと、人間が #相談 #調査 のタグで頼んだタスクは自動承認され、人間は後から差し戻せる。相談・調査の答えは report にそのまま書く(人間はAI画面で report を読む)",
         inputSchema: {
           id: z.string(),
           report: z
@@ -342,7 +344,7 @@ const handler = createMcpHandler(
           return ok({
             task: result.task,
             note: result.autoApproved
-              ? "繰り返し・受け入れ条件ありのため自動承認されました(人間は後から差し戻せます)"
+              ? "繰り返し・受け入れ条件あり、または相談・調査のため自動承認されました(人間は後から差し戻せます)"
               : result.manualReviewReason
                 ? `人間の検収待ちになりました。${result.manualReviewReason}。対応した指示は add_comment で返してから完了すると、次から自動承認されます`
                 : "人間の検収待ちになりました",
