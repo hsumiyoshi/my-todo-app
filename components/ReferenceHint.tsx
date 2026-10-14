@@ -7,6 +7,7 @@ import ExternalLink from "./ExternalLink";
 
 /** 逆引きリファレンスの型(サーバーの lib/reference.ts と同じ形) */
 export interface RefItem {
+  id: number;
   pattern: string;
   note: string;
   source?: string;
@@ -20,7 +21,7 @@ export interface RefScene {
   items: RefItem[];
 }
 
-/** 当てた時の合図(開いている画面のすべてで回数を読み直す) */
+/** 使った・直した時の合図(開いている画面のすべてで読み直す) */
 const REF_EVENT = "todo:reference-changed";
 /** 読み直した結果が届いた合図(同じ型を使う画面のすべてに配る) */
 const REF_LOADED = "todo:reference-loaded";
@@ -74,7 +75,7 @@ export function useReference(): RefScene[] | null {
   return scenes;
 }
 
-/** 型を当てた記録を残す。タスクから当てた時は、そのタスクの履歴にも1行残る */
+/** 型を使った記録を残す。タスクから使った時は、そのタスクの履歴にも1行残る */
 export async function applyPattern(scene: number, pattern: string, taskId?: string | null): Promise<boolean> {
   const res = await fetch("/api/reference/use", {
     method: "POST",
@@ -82,12 +83,17 @@ export async function applyPattern(scene: number, pattern: string, taskId?: stri
     body: JSON.stringify({ scene, pattern, taskId: taskId ?? null }),
   }).catch(() => null);
   if (!res?.ok) {
-    showToast({ text: "当てた型を記録できませんでした", tone: "error" });
+    showToast({ text: "使った型を記録できませんでした", tone: "error" });
     return false;
   }
-  showToast({ text: `当てた型を記録しました: ${pattern}` });
-  window.dispatchEvent(new CustomEvent(REF_EVENT));
+  showToast({ text: `使った型を記録しました: ${pattern}` });
+  reloadReference();
   return true;
+}
+
+/** 型を直した・消した後に、開いている画面のすべてで読み直す */
+export function reloadReference() {
+  window.dispatchEvent(new CustomEvent(REF_EVENT));
 }
 
 const FOLD_KEY = "todo:ref-fold";
@@ -100,7 +106,7 @@ function readFolded(): number[] {
 }
 
 /**
- * 節目に出す、その場面の型。押すと一言が開き、「当てる」で1行記録する。
+ * 節目に出す、その場面の型。押すと一言が開き、「この型を使った」で1行記録する。
  * 見出しを押すと畳める(畳んだ場面は端末ごとに覚える)
  */
 /**
@@ -173,17 +179,18 @@ export default function ReferenceHint({ scene, taskId, lead, tags }: { scene: nu
                   ) : (
                     item.source
                   )}
-                  {item.uses > 0 && ` ・ 当てた ${item.uses}回`}
+                  {item.uses > 0 && ` ・ 使った ${item.uses}回`}
                 </span>
                 <button
                   type="button"
                   className="btn small primary"
+                  title="この仕事でこの型を使ったら押す。回数が残り、まだ使っていない型が分かる"
                   disabled={applied === item.pattern}
                   onClick={async () => {
                     if (await applyPattern(sc.no, item.pattern, taskId)) setApplied(item.pattern);
                   }}
                 >
-                  {applied === item.pattern ? "記録しました" : "この型を当てる"}
+                  {applied === item.pattern ? "記録しました" : "この型を使った"}
                 </button>
               </div>
             </div>

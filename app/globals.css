@@ -1342,6 +1342,60 @@ a.link-text:hover {
   color: var(--ai-text);
 }
 
+/* 段の一覧(題名を押すと開く) */
+.plan-steps {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: 2px 0 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.plan-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 3px 0;
+  font-size: var(--fs-sm);
+}
+
+.plan-step.done .plan-step-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.plan-step.next .plan-step-title {
+  font-weight: 600;
+}
+
+.plan-step-mark {
+  width: 1em;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.plan-step-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-step-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.plan-step-blocked {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
 /* スマホ: 1計画を2段(題名と進み具合 / 次の段)にする */
 @media (max-width: 640px) {
   .plans-list {
@@ -6732,6 +6786,65 @@ button.horizon-head {
 .ref-item .btn {
   flex-shrink: 0;
   min-height: 36px;
+}
+/* 編集(#225): 選ぶ・直す・足す */
+.ref-edit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 0;
+  background: var(--bg);
+}
+.ref-pick {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+}
+.ref-item.picked {
+  background: var(--accent-soft);
+}
+.ref-add {
+  justify-content: flex-start;
+}
+.ref-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ref-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.ref-form-field input,
+.ref-form-field textarea {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.ref-form-error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--danger-strong);
+}
+.ref-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* ===== 期間の注記(旅行・出張など): 続く日どうしが帯のようにつながって見える ===== */
