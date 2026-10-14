@@ -20,12 +20,14 @@ import {
   queuedLabels,
   showToast,
 } from "./taskActions";
-import { actorInfo, STATUS_LABELS, type ApiTask } from "./types";
-import { fmtLong, todayLocal } from "./dates";
+import { actorInfo, clientAliases, STATUS_LABELS, type ApiTask } from "./types";
+import { addDays, fmtLong, todayLocal } from "./dates";
+import { parseQuickInput } from "@/lib/quickparse";
+import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { DueChip, SchedChip } from "./RowParts";
 
-type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive";
+type Action = "today" | "todo" | "backlog" | "ai" | "waiting" | "done" | "archive" | "tomorrow" | "date";
 
 const ACTIONS: {
   key: string;
@@ -44,7 +46,13 @@ const ACTIONS: {
   // 2分で済む物は、タイトルを直したその場で「済んだ」にする。入力中も残す
   { key: "6", action: "done", label: "済んだ", whileEditing: true },
   { key: "7", action: "archive", label: "Archiveへ", danger: true },
+  // 先送り: 明日やる・日付を決める(締切も一緒に決められる。#215)
+  { key: "8", action: "tomorrow", label: "明日" },
+  { key: "9", action: "date", label: "日付…" },
 ];
+
+/** 「後で」に回したカード。その日のうちは開き直しても後回しのままにする(D27・#215) */
+const SKIP_KEY = "todo:process-skipped";
 
 /**
  * Inbox整理: 1件ずつ「次の行動」を決めて振り分ける(GTDの処理ステップ)。
@@ -57,12 +65,35 @@ export default function InboxProcess() {
   // 未処理のタスク。振り分けた物は外す。「後で」の物は skipped に入れ、残りを裁き終えてから出し直す
   const [queue, setQueue] = useState<ApiTask[] | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  const skipLoaded = useRef(false);
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(SKIP_KEY) ?? "null") as { date?: string; ids?: string[] } | null;
+      if (v?.date === todayLocal() && Array.isArray(v.ids)) setSkipped(new Set(v.ids));
+    } catch {
+      // 覚えられない端末では、開き直すと後回しが戻る
+    }
+    skipLoaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!skipLoaded.current) return;
+    try {
+      localStorage.setItem(SKIP_KEY, JSON.stringify({ date: todayLocal(), ids: [...skipped] }));
+    } catch {
+      // 同上
+    }
+  }, [skipped]);
   const [done, setDone] = useState(0);
   // 入力欄の編集中は判断バーを1段に縮める(キーボードの上に出ても入力欄を隠さない)
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [acceptance, setAcceptance] = useState("");
   const [waitingFor, setWaitingFor] = useState("");
+  // 日付…の欄(やる日と締切)と、AIへ の名指し(空 = どのAIでも)
+  const [dateVal, setDateVal] = useState("");
+  const [dueVal, setDueVal] = useState("");
+  const [aiTarget, setAiTarget] = useState("");
+  const { sessions: aiSessions } = useAiSessions();
   const [busy, setBusy] = useState(false);
   // 1秒を超えて待つ時だけ「送信中…」を出す(遅い回線で、押した後に何も出ないまま待たされた)
   const [slow, setSlow] = useState(false);
@@ -176,7 +207,7 @@ export default function InboxProcess() {
 
   // 他者待ち・AIへ を押した時だけ、その判断に要る欄を出す(常に出すとカードの半分を占める)。
   // 長押しシートの他者待ちと同じく「選ぶ → 書く → もう一度押して移す」の流れにする
-  const [asking, setAsking] = useState<"waiting" | "ai" | null>(null);
+  const [asking, setAsking] = useState<"waiting" | "ai" | "date" | null>(null);
   // 押す前の読み直しで見つけた変更の知らせ(カードが替わるまで残す)
   const [changedNote, setChangedNote] = useState("");
   useEffect(() => setChangedNote(""), [current?.id]);
@@ -197,6 +228,9 @@ export default function InboxProcess() {
       setAcceptance(next.acceptance);
       setWaitingFor(next.waitingFor);
       setAsking(null);
+      setDateVal("");
+      setDueVal("");
+      setAiTarget("");
       return;
     }
     setTitle((v) => (v === prev.title ? next.title : v));
@@ -211,8 +245,24 @@ export default function InboxProcess() {
       return;
     }
     const patch: Record<string, unknown> = {};
-    if (title.trim() && title.trim() !== current.title) patch.title = title.trim();
+    // 題名に書いた記法(#タグ due:明日 p1 @事業 ac:… など)を読む。取り込みと同じ読み方(#215)
+    const typed = title.trim();
+    const q = typed ? parseQuickInput(typed, todayLocal(), clientAliases()) : null;
+    const newTitle = q?.title.trim() || typed;
+    if (newTitle && newTitle !== current.title) patch.title = newTitle;
     if (acceptance.trim() !== (current.acceptance ?? "")) patch.acceptance = acceptance.trim();
+    if (q) {
+      if (q.tags.length) patch.tags = [...new Set([...current.tags, ...q.tags])];
+      if (q.dueDate) patch.dueDate = q.dueDate;
+      if (q.scheduledDate) patch.scheduledDate = q.scheduledDate;
+      if (q.priority !== undefined) patch.priority = q.priority;
+      if (q.recur) patch.recur = q.recur;
+      if (q.acceptance && !("acceptance" in patch)) patch.acceptance = q.acceptance;
+      if (q.assigneeType === "ai") {
+        patch.assigneeType = "ai";
+        if (q.assigneeId) patch.assigneeId = q.assigneeId;
+      }
+    }
     const replace = (t: ApiTask) => setQueue((q) => (q ?? []).map((x) => (x.id === t.id ? t : x)));
     switch (action) {
       case "today":
@@ -221,6 +271,19 @@ export default function InboxProcess() {
       case "todo":
         // 日付なしのTodo = いつでも着手できる次の行動(ホームの「日付なし」に出る)
         patch.status = "todo";
+        break;
+      case "tomorrow":
+        Object.assign(patch, { status: "todo", scheduledDate: addDays(todayLocal(), 1) });
+        break;
+      case "date":
+        // 最初の1回は欄を出す。やる日を選んでから、もう一度「日付…」か Enter で移す
+        if (asking !== "date" || !dateVal) {
+          if (asking === "date") showToast({ text: "やる日を選んでください", tone: "error" });
+          setAsking("date");
+          return;
+        }
+        Object.assign(patch, { status: "todo", scheduledDate: dateVal });
+        if (dueVal) patch.dueDate = dueVal;
         break;
       case "backlog":
         // 予定日が残ると浮上処理ですぐTodoへ戻ってしまう。寝かせる時は日付を外す(週次の「Backlogへ」と同じ)
@@ -233,6 +296,8 @@ export default function InboxProcess() {
           return;
         }
         Object.assign(patch, { status: "todo", assigneeType: "ai" });
+        // 名指し(選んだAI)。選ばなければ記法の @呼び名、無ければどのAIでも拾える共有に入る
+        if (aiTarget) patch.assigneeId = aiTarget;
         break;
       case "waiting":
         if (!waitingFor.trim()) {
@@ -317,44 +382,55 @@ export default function InboxProcess() {
       mutationSeq.current += 1;
       setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-      // 「済んだ」は一覧の1タップ完了と同じく取り消せるようにする(押し間違えで消えたままにしない)
-      if (action === "done") {
-        const name = handled.title.length > 18 ? `${handled.title.slice(0, 18)}…` : handled.title;
-        showToast({
-          id: "complete",
-          text: `「${name}」を完了にしました`,
-          action: {
-            label: "取り消す",
-            run: () => {
-              // 押した結果を知らせる(押してもカードが今のカードの後ろに戻るだけで、戻ったか分からなかった)
-              void patchTask(handled.id, { revert: true, from: "done" }, { label: `#${handled.seq} の完了の取り消し` }).then((r) => {
-                // 戻せなかったカードは完了のままなので、並びから外し直す
-                if (!r.ok && !r.queued) {
-                  setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
-                  setDone((v) => v + 1);
-                }
-                showToast({
-                  id: "complete",
-                  text: r.ok
-                    ? `「${name}」の完了を取り消しました。今のカードの次に出します`
-                    : r.queued
-                      ? `「${name}」の完了の取り消しは送信待ちです。今のカードの次に出します`
-                      : `「${name}」の完了を取り消せませんでした`,
-                  tone: r.ok || r.queued ? undefined : "error",
-                });
+      // どの振り分けも取り消せるようにする(押し間違えた Archive などが戻せなかった。#215)。
+      // 完了と Archive は直前の置き場へ戻す。ほかは Inbox と、書き換えた欄の元の値へ戻す(書き直した題名は残す)
+      // 日付で振り分けた時は、その日付を出す(「日付…に振り分けました」と読みにくかった)
+      const sched = typeof patch.scheduledDate === "string" ? patch.scheduledDate.slice(5).replace("-", "/") : "";
+      const label = action === "date" || action === "tomorrow" ? `${sched}の予定` : ACTIONS.find((a) => a.action === action)?.label ?? action;
+      const name = handled.title.length > 18 ? `${handled.title.slice(0, 18)}…` : handled.title;
+      const back: Record<string, unknown> =
+        action === "done" || action === "archive"
+          ? { revert: true, from: action === "done" ? "done" : "archived" }
+          : Object.fromEntries([
+              ["status", "inbox"],
+              ...Object.keys(patch)
+                .filter((k) => k !== "status" && k !== "title")
+                .map((k) => [k, (current as unknown as Record<string, unknown>)[k] ?? (k === "tags" ? [] : null)]),
+            ]);
+      showToast({
+        id: "process-undo",
+        text: action === "done" ? `「${name}」を完了にしました` : `「${name}」を${label}に振り分けました`,
+        action: {
+          label: "取り消す",
+          run: () => {
+            // 押した結果を知らせる(押してもカードが今のカードの後ろに戻るだけで、戻ったか分からなかった)
+            void patchTask(handled.id, back, { label: `#${handled.seq} の振り分けの取り消し` }).then((r) => {
+              // 戻せなかったカードは振り分けたままなので、並びから外し直す
+              if (!r.ok && !r.queued) {
+                setQueue((q) => (q ?? []).filter((t) => t.id !== handled.id));
+                setDone((v) => v + 1);
+              }
+              showToast({
+                id: "process-undo",
+                text: r.ok
+                  ? `「${name}」を Inbox に戻しました。今のカードの次に出します`
+                  : r.queued
+                    ? `「${name}」の取り消しは送信待ちです。今のカードの次に出します`
+                    : `「${name}」を戻せませんでした`,
+                tone: r.ok || r.queued ? undefined : "error",
               });
-              setDone((v) => Math.max(0, v - 1));
-              mutationSeq.current += 1;
-              // 今のカードの後ろに戻す(先頭に戻すと、今のカードの書きかけの題名が入れ直しで消えた)
-              setQueue((q) => {
-                const list = (q ?? []).filter((t) => t.id !== handled.id);
-                const at = list.findIndex((t) => t.id === currentIdRef.current);
-                return at < 0 ? [handled, ...list] : [...list.slice(0, at + 1), handled, ...list.slice(at + 1)];
-              });
-            },
+            });
+            setDone((v) => Math.max(0, v - 1));
+            mutationSeq.current += 1;
+            // 今のカードの後ろに戻す(先頭に戻すと、今のカードの書きかけの題名が入れ直しで消えた)
+            setQueue((q) => {
+              const list = (q ?? []).filter((t) => t.id !== handled.id);
+              const at = list.findIndex((t) => t.id === currentIdRef.current);
+              return at < 0 ? [handled, ...list] : [...list.slice(0, at + 1), handled, ...list.slice(at + 1)];
+            });
           },
-        });
-      }
+        },
+      });
     } catch (err) {
       // 打ち切りは届いているかもしれない。読み直して、残っていれば押し直してもらう
       showToast({
@@ -367,6 +443,22 @@ export default function InboxProcess() {
       void load();
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** 待ち・日付・AIへ の欄のキー: Enter で移す(受け入れ条件は複数行なので ⌘/Ctrl+Enter)、Esc で欄を閉じる(#215) */
+  const fieldKey = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, action: "waiting" | "date" | "ai") => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      (e.target as HTMLElement).blur();
+      setAsking(null);
+      return;
+    }
+    const multiline = e.currentTarget.tagName === "TEXTAREA";
+    if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void act(action);
     }
   };
 
@@ -390,7 +482,7 @@ export default function InboxProcess() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, title, acceptance, waitingFor, busy]);
+  }, [current, title, acceptance, waitingFor, busy, asking, dateVal, dueVal, aiTarget]);
 
   return (
     <>
@@ -403,7 +495,12 @@ export default function InboxProcess() {
               送信中…
             </span>
           )}
-          {queue && current && <span className="weekly-progress">残り {queue.length}</span>}
+          {queue && current && (
+            <span className="weekly-progress">
+              残り {queue.filter((t) => !skipped.has(t.id)).length}
+              {queue.some((t) => skipped.has(t.id)) && `(後回し ${queue.filter((t) => skipped.has(t.id)).length})`}
+            </span>
+          )}
           <AttentionBell />
         </div>
       </div>
@@ -496,25 +593,53 @@ export default function InboxProcess() {
             <div className="process-fields">
               {asking === "waiting" ? (
                 <label>
-                  <span>誰(何)を待つ? 書いたら、もう一度「待ち」で移す</span>
+                  <span>誰(何)を待つ? 書いたら Enter か、もう一度「待ち」で移す(Esc でやめる)</span>
                   <input
                     autoFocus
                     value={waitingFor}
                     onChange={(e) => setWaitingFor(e.target.value)}
+                    onKeyDown={(e) => fieldKey(e, "waiting")}
                     placeholder="例: 税理士から決算資料"
                   />
                 </label>
+              ) : asking === "date" ? (
+                <div className="process-dates">
+                  <label>
+                    <span>やる日</span>
+                    <input autoFocus type="date" value={dateVal} min={todayLocal()} onChange={(e) => setDateVal(e.target.value)} onKeyDown={(e) => fieldKey(e, "date")} />
+                  </label>
+                  <label>
+                    <span>締切(任意)</span>
+                    <input type="date" value={dueVal} onChange={(e) => setDueVal(e.target.value)} onKeyDown={(e) => fieldKey(e, "date")} />
+                  </label>
+                  <span className="process-field-hint">選んだら Enter か、もう一度「日付…」で移す(Esc でやめる)</span>
+                </div>
               ) : (
-                <label>
-                  <span>受け入れ条件(任意)。書くか空のまま、もう一度「AIへ」で移す</span>
-                  <textarea
-                    autoFocus
-                    value={acceptance}
-                    onChange={(e) => setAcceptance(e.target.value)}
-                    rows={2}
-                    placeholder="例: テストが通り、スマホ幅で表示が崩れないこと"
-                  />
-                </label>
+                <>
+                  {aiSessions.length > 0 && (
+                    <div className="process-ai-pick" role="group" aria-label="頼むAI">
+                      <button type="button" className={`chip-btn${aiTarget === "" ? " on" : ""}`} aria-pressed={aiTarget === ""} onClick={() => setAiTarget("")}>
+                        どのAIでも
+                      </button>
+                      {aiSessions.slice(0, 5).map((id) => (
+                        <button key={id} type="button" className={`chip-btn${aiTarget === id ? " on" : ""}`} aria-pressed={aiTarget === id} onClick={() => setAiTarget(id)}>
+                          {aiOptionLabel(id)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <label>
+                    <span>受け入れ条件(任意)。書くか空のまま、⌘/Ctrl+Enter か、もう一度「AIへ」で移す(Esc でやめる)</span>
+                    <textarea
+                      autoFocus
+                      value={acceptance}
+                      onChange={(e) => setAcceptance(e.target.value)}
+                      onKeyDown={(e) => fieldKey(e, "ai")}
+                      rows={2}
+                      placeholder="例: テストが通り、スマホ幅で表示が崩れないこと"
+                    />
+                  </label>
+                </>
               )}
             </div>
           )}

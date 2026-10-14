@@ -3882,6 +3882,39 @@ button.waiting-line.question:hover {
   color: var(--text-2);
 }
 
+/* 日付…の欄(やる日と締切を横に並べる)と、AIへ の名指し。#215 */
+.process-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.process-field-hint {
+  flex-basis: 100%;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.process-ai-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip-btn {
+  min-height: 32px;
+  padding: 2px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.chip-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
 .process-fields input,
 .process-fields textarea {
   font-size: var(--fs-lg);

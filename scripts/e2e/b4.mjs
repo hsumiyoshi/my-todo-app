@@ -65,7 +65,8 @@ await d.waitForTimeout(300);
 check("5 first press asks waitingFor", (await d.locator(".process-fields input").count()) === 1 && (await get(inbox[3].id)).status === "inbox");
 await d.locator(".process-actions .btn", { hasText: "待ち" }).click();
 await d.waitForTimeout(400);
-check("5 needs waitingFor", (await d.locator(".app-toast").textContent()).includes("誰の何を待つか") && (await get(inbox[3].id)).status === "inbox");
+// 前の振り分けの取り消しのトースト(#215)と並ぶので、文で探す
+check("5 needs waitingFor", (await d.locator(".app-toast", { hasText: "誰の何を待つか" }).count()) === 1 && (await get(inbox[3].id)).status === "inbox");
 await d.locator(".process-fields input").fill("大家さんの返事");
 await d.locator(".process-actions .btn", { hasText: "待ち" }).click();
 await d.waitForTimeout(600);
