@@ -140,6 +140,15 @@ export default function Sidebar() {
           <span className="nav-label">タイムライン</span>
         </Link>
         <Link
+          href="/gantt"
+          className={`nav-item ${pathname === "/gantt" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+            <path d="M2 3.5h6M5 8h7M8 12.5h6" />
+          </svg>
+          <span className="nav-label">ガント</span>
+        </Link>
+        <Link
           href="/deps"
           className={`nav-item ${pathname === "/deps" ? "active" : ""}`}
         >

@@ -39,6 +39,7 @@ const NAV_ITEMS: NavItem[] = [
   { kind: "nav", label: "検収", path: "/review" },
   { kind: "nav", label: "週次レビュー", path: "/weekly" },
   { kind: "nav", label: "統計", path: "/stats" },
+  { kind: "nav", label: "ガント", path: "/gantt" },
   { kind: "nav", label: "依存図", path: "/deps" },
   { kind: "nav", label: "リファレンス", path: "/reference" },
 ];

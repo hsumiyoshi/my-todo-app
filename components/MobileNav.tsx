@@ -33,6 +33,7 @@ export default function MobileNav() {
     weekly: "週次レビュー",
     process: "Inbox整理",
     timeline: "タイムライン",
+    gantt: "ガント",
     deps: "依存図",
   };
   const fabLabel = isHorizon
@@ -253,6 +254,16 @@ export default function MobileNav() {
                 <path d="M8 4.5V8l2.5 1.5" />
               </svg>
               <span className="sheet-label">タイムライン</span>
+            </Link>
+            <Link
+              href="/gantt"
+              className={`sheet-item ${current === "gantt" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                <path d="M2 3.5h6M5 8h7M8 12.5h6" />
+              </svg>
+              <span className="sheet-label">ガント</span>
             </Link>
             <Link
               href="/deps"

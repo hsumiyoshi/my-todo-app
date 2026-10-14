@@ -82,7 +82,12 @@ try {
 
   for (const t of view.inProgress ?? []) {
     const at = Date.parse(t.claimedAt ?? "");
-    if (Number.isFinite(at) && now - at < recentMin * 60_000) skipped.push({ bucket: "inProgress", seq: t.seq, title: t.title });
+    // 作業中に届いた人間の指示・回答・差し戻しは、占有が新しくても数える(1分見張りが見落とさないように)
+    const has = (x) => (Array.isArray(x) ? x.length > 0 : Boolean(x));
+    const fromHuman = ["humanComment", "humanComments", "answer", "answers", "rejection", "changedFields", "humanStarted", "earlierInstructions", "archiveRequested"].some((k) =>
+      has(t[k])
+    );
+    if (!fromHuman && Number.isFinite(at) && now - at < recentMin * 60_000) skipped.push({ bucket: "inProgress", seq: t.seq, title: t.title });
     else push("inProgress", t);
   }
   for (const v of view.rejected ?? []) push("rejected", v.task);

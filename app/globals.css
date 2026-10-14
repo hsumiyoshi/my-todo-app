@@ -6842,3 +6842,437 @@ button.horizon-head {
     margin-bottom: 72px;
   }
 }
+
+/* ===== ガント(/gantt) ===== */
+/* PC は左に題名(--gantt-label の幅)、右に帯を1行で並べる。
+   スマホは題名の行の下に帯の行を置き、期間を画面の幅に収める(横にずらさずに全体を見る) */
+.gantt-page {
+  --gantt-label: 300px;
+}
+.gantt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 10px;
+}
+.gantt-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gantt-period {
+  min-width: 92px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.gantt {
+  position: relative;
+}
+.gantt-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: var(--gantt-label) 1fr;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.gantt-head-label {
+  align-self: end;
+  padding: 0 8px 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gantt-axis {
+  position: relative;
+  display: block;
+  height: 36px;
+}
+.gantt-axis-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: block;
+}
+.gantt-axis-row.months {
+  top: 0;
+  height: 14px;
+}
+.gantt-axis-row.dates {
+  top: 14px;
+  height: 22px;
+}
+.gantt-tick {
+  position: absolute;
+  top: 0;
+  padding-left: 3px;
+  border-left: 1px solid var(--viz-axis);
+  font-size: var(--fs-xs);
+  line-height: 14px;
+  color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gantt-axis-row.months .gantt-tick {
+  padding-left: 2px;
+  border-left: none;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.gantt-tick.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1px 0 0;
+  border-left: none;
+  border-radius: 4px;
+  line-height: 10px;
+}
+.gantt-tick.day.off {
+  color: var(--danger-strong);
+}
+.gantt-tick.day.sat {
+  color: var(--prio-2);
+}
+.gantt-tick.day.today {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.gantt-wd {
+  font-size: 9px;
+}
+.gantt-axis-now {
+  position: absolute;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, 50%);
+}
+.gantt-notes {
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border);
+}
+.gantt-note-lane {
+  display: grid;
+  grid-template-columns: var(--gantt-label) 1fr;
+}
+.gantt-note-lane .gantt-track {
+  height: 18px;
+}
+/* 短い期間(4週・8週で数日)でも名前を読めるよう、文字は帯の外へはみ出してよい */
+.gantt-note {
+  position: absolute;
+  top: 1px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.gantt-body {
+  position: relative;
+  padding-bottom: 4px;
+}
+/* 土日・祝日の色、週の区切り、今日の縦の線。帯の段と同じ幅に重ねる */
+.gantt-grid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--gantt-label);
+  right: 0;
+  pointer-events: none;
+}
+.gantt-off {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--surface-2);
+  opacity: 0.7;
+}
+.gantt-week {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--viz-grid);
+}
+.gantt-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--accent);
+  opacity: 0.5;
+  transform: translateX(-1px);
+}
+.gantt-group {
+  position: relative;
+}
+.gantt-group-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 2px;
+  padding: 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.gantt-group-count {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.gantt-empty {
+  position: relative;
+  padding: 24px 8px;
+  text-align: center;
+  font-size: var(--fs-md);
+  color: var(--text-3);
+}
+.gantt-row {
+  --gantt-c: var(--me-text);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--gantt-label) 1fr;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  color: inherit;
+}
+.gantt-row.ai {
+  --gantt-c: var(--ai-text);
+}
+.gantt-row:hover {
+  background: color-mix(in srgb, var(--selected) 55%, transparent);
+}
+.gantt-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: var(--fs-md);
+}
+.gantt-seq {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.gantt-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gantt-row.done .gantt-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.gantt-chip {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.gantt-when {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.gantt-when.late {
+  font-weight: 600;
+  color: var(--danger-strong);
+}
+.gantt-when.carry {
+  color: var(--warning-text);
+}
+.gantt-track {
+  position: relative;
+  display: block;
+  height: 14px;
+}
+.gantt-seg {
+  position: absolute;
+  top: 3px;
+  height: 8px;
+  border-radius: 4px;
+}
+.gantt-seg.plan {
+  background: var(--gantt-c);
+}
+/* 締切だけのタスクの、今日から締切までの残り */
+.gantt-seg.lead {
+  top: 6px;
+  height: 0;
+  border-top: 2px dashed var(--gantt-c);
+  border-radius: 0;
+}
+.gantt-seg.late {
+  top: 4px;
+  height: 6px;
+  background: var(--danger);
+}
+.gantt-seg.carry {
+  top: 5px;
+  height: 4px;
+  background: var(--warning);
+}
+.gantt-seg.done {
+  background: var(--text-3);
+  opacity: 0.45;
+}
+.gantt-seg.clip-l {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.gantt-seg.clip-r {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* 待ち相手のある物は縞にする(自分の手では進められない) */
+.gantt-row.held .gantt-seg.plan {
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, rgba(255, 255, 255, 0.55) 3px 5px);
+}
+/* Inbox・Backlog はまだ動かしていない物として薄く出す */
+.gantt-row.status-inbox .gantt-seg.plan,
+.gantt-row.status-backlog .gantt-seg.plan {
+  opacity: 0.5;
+}
+.gantt-mark {
+  position: absolute;
+  top: 7px;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+}
+.gantt-mark.sched {
+  border: 2px solid var(--gantt-c);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.gantt-mark.sched.solo {
+  width: 10px;
+  height: 10px;
+  border-color: var(--surface);
+  background: var(--gantt-c);
+}
+.gantt-mark.due {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--surface);
+  background: var(--text);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.gantt-mark.due.late {
+  background: var(--danger-strong);
+}
+.gantt-mark.done {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.gantt-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 4px;
+  font-size: var(--fs-sm);
+}
+.gantt-undated {
+  color: var(--text-2);
+}
+.gantt-legend {
+  margin-top: 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.gantt-legend summary {
+  cursor: pointer;
+  color: var(--text-3);
+}
+.gantt-legend ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.gantt-key {
+  display: inline-block;
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--me-text);
+  vertical-align: middle;
+}
+.gantt-key.ai {
+  background: var(--ai-text);
+}
+.gantt-key.lead {
+  height: 0;
+  border-top: 2px dashed var(--me-text);
+  border-radius: 0;
+  background: none;
+}
+.gantt-key.late {
+  background: var(--danger);
+}
+.gantt-key.carry {
+  height: 4px;
+  background: var(--warning);
+}
+.gantt-key.done {
+  background: var(--text-3);
+  opacity: 0.45;
+}
+.gantt-key-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  vertical-align: middle;
+}
+.gantt-key-mark.sched {
+  border: 2px solid var(--me-text);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.gantt-key-mark.due {
+  background: var(--text);
+  transform: rotate(45deg);
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .gantt-page {
+    --gantt-label: 0px;
+  }
+  .gantt-head,
+  .gantt-note-lane,
+  .gantt-row {
+    grid-template-columns: 1fr;
+  }
+  .gantt-head-label {
+    display: none;
+  }
+  .gantt-row {
+    min-height: 0;
+    padding: 4px 0 3px;
+  }
+  .gantt-label {
+    padding: 0 2px 2px;
+  }
+  .gantt-group-label {
+    padding: 0 2px;
+  }
+}
