@@ -24,6 +24,7 @@ import {
   silentHumanTurn,
   unrepliedInstructions,
   latestRejectionByTask,
+  lastScheduleChangeAt,
   startedAt,
   listAnswered,
   listNeedsResponse,
@@ -143,6 +144,16 @@ export function sessionView(me: Actor): SessionView {
   };
   /** やり直し・回答・返信の欄に共通の条件: 自分の担当範囲・先送り中でない・他人が作業中でない */
   const actionable = (t: Task) => forMe(t, me) && notDeferred(t) && !heldByOther(t, me);
+  /**
+   * 先送り中でも、予定日を決めた後に人間が書いた物(コメント・回答・差し戻し)には返事をさせる(#212)。
+   * 予定日の先のタスクへのコメントが、予定日まで誰にも届かなかった。
+   * 書いた後に先送りした物は「後でやる」なので出さない(A9・R14-10)。着手は予定日まで待たせる(deferredUntil)
+   */
+  const heardAfterDeferral = (t: Task, humanAt: string | null | undefined) =>
+    !notDeferred(t) && !!humanAt && humanAt > (lastScheduleChangeAt(t.id) ?? "");
+  const respondable = (t: Task, humanAt: string | null | undefined) =>
+    forMe(t, me) && !heldByOther(t, me) && (notDeferred(t) || heardAfterDeferral(t, humanAt));
+  const deferral = (t: Task) => (notDeferred(t) ? {} : { deferredUntil: t.scheduledDate });
 
   // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)
   const latest = latestCommentByTask();
@@ -215,12 +226,13 @@ export function sessionView(me: Actor): SessionView {
 
   // 人間担当の差し戻しは、完了したセッションにだけ届ける
   const rejected = listRejectedOpen()
-    .filter((r) => actionable(r.task) && (r.task.assigneeType === "ai" || r.completedBy === me) && take(r.task))
+    .filter((r) => respondable(r.task, r.rejectedAt) && (r.task.assigneeType === "ai" || r.completedBy === me) && take(r.task))
     // 差し戻しの直前(完了報告の後)に書いた指摘も添える(理由に「コメント参照」と書かれると、指摘が届かなかった)
     .map((r) =>
       item(r.task, {
         reason: r.reason,
         rejectedAt: r.rejectedAt,
+        ...deferral(r.task),
         ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt),
         // 作業中に書かれて返事の無い指示も添える(報告で発言の区切りが切れ、届かなかった)
         ...(() => {
@@ -239,7 +251,8 @@ export function sessionView(me: Actor): SessionView {
   const answered = listAnswered()
     .filter(
       (a) =>
-        (actionable(a.task) || (a.askedBy === me && notDeferred(a.task) && !heldByOther(a.task, me))) &&
+        (respondable(a.task, a.answeredAt) ||
+          (a.askedBy === me && (notDeferred(a.task) || heardAfterDeferral(a.task, a.answeredAt)) && !heldByOther(a.task, me))) &&
         (a.task.assigneeType === "ai" || a.askedBy === me) &&
         take(a.task)
     )
@@ -251,6 +264,7 @@ export function sessionView(me: Actor): SessionView {
         answer: a.answer,
         answeredAt: a.answeredAt,
         followUp: a.followUp,
+        ...deferral(a.task),
         ...(answers.length > 1 ? { answers } : {}),
         ...(a.archiveRequested ? { archiveRequested: true } : {}),
       });
@@ -261,7 +275,7 @@ export function sessionView(me: Actor): SessionView {
     .filter((n) =>
       ["done", "archived"].includes(n.task.status)
         ? n.task.completedBy === me && take(n.task)
-        : actionable(n.task) && take(n.task)
+        : respondable(n.task, n.commentAt) && take(n.task)
     )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
     .map((n) =>
@@ -270,7 +284,9 @@ export function sessionView(me: Actor): SessionView {
         commentAt: n.commentAt,
         ...(n.comments ? { comments: n.comments } : {}),
         ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
-        canStart: ["todo", "doing"].includes(placeOf(n.task)),
+        // 先送り中は返事だけ。着手は予定日から(deferredUntil)
+        canStart: ["todo", "doing"].includes(placeOf(n.task)) && notDeferred(n.task),
+        ...deferral(n.task),
         ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
       })
     );
