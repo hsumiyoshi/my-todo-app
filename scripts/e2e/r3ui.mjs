@@ -90,7 +90,9 @@ await d.waitForTimeout(300);
 // bell tabs
 await d.locator(".page-header .bell-btn").click();
 await d.waitForTimeout(300);
-const tabs = await d.locator(".attention-tabs button").allTextContents();
+// 右端の「閉じる」(#209)はタブではないので数えない
+const tabs = await d.locator('.attention-tabs button[role="tab"]').allTextContents();
+check("bell: close button", (await d.locator(".attention-tabs .attention-close").count()) === 1);
 check("bell: two tabs 質問/履歴", tabs.length === 2 && tabs[0].startsWith("質問") && tabs[1].startsWith("履歴"), JSON.stringify(tabs));
 await d.keyboard.press("Escape");
 check("sidebar: timeline link & push toggle area", (await d.locator('.sidebar a[href="/timeline"]').count()) === 1 && (await d.locator(".sidebar-push").count()) === 1);
