@@ -1,5 +1,6 @@
 "use client";
 
+import { shortcutKey } from "./keys";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AutoTextarea from "./AutoTextarea";
@@ -211,10 +212,11 @@ export default function ReviewView() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const first = tasksRef.current?.[0];
       if (!first) return;
-      if (e.key === "a") {
+      const key = shortcutKey(e);
+      if (key === "a") {
         e.preventDefault();
         approve(first);
-      } else if (e.key === "r") {
+      } else if (key === "r") {
         e.preventDefault();
         setRejectingId(first.id);
       }

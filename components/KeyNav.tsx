@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { isModalOpen } from "./taskActions";
 import { useRouter } from "next/navigation";
 import { PALETTE_EVENT } from "./CommandPalette";
+import { shortcutKey } from "./keys";
+import { QUICKADD_OPEN_EVENT } from "./QuickAddDialog";
 
 /**
  * g + キーでのビュー移動(Gmail/Linear方式)。
@@ -43,11 +45,13 @@ export default function KeyNav() {
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      // 日本語入力がオンでも効くよう、押した位置から文字を決める(#213)
+      const key = shortcutKey(event);
 
       if (pendingG.current) {
         pendingG.current = false;
         if (timer.current) clearTimeout(timer.current);
-        const target = TARGETS[event.key];
+        const target = TARGETS[key];
         if (target) {
           event.preventDefault();
           event.stopPropagation();
@@ -56,7 +60,7 @@ export default function KeyNav() {
         return;
       }
 
-      if (event.key === "g") {
+      if (key === "g") {
         event.preventDefault();
         pendingG.current = true;
         if (timer.current) clearTimeout(timer.current);
@@ -67,9 +71,17 @@ export default function KeyNav() {
       }
 
       // f = 検索。検索ボックスのないページ(ホライズン・検収・週次・タグ)ではパレットを開く
-      if (event.key === "f" && !document.querySelector(".search-box input")) {
+      if (key === "f" && !document.querySelector(".search-box input")) {
         event.preventDefault();
         window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
+      }
+
+      // n = 追加。上部の追加欄がある画面はそこへ、無い画面(AI・ガント・検収など)は追加の窓を開く(#213)
+      if (key === "n") {
+        event.preventDefault();
+        const input = document.querySelector<HTMLInputElement>(".quick-add-wrap .quick-add input");
+        if (input && input.offsetParent !== null) input.focus();
+        else window.dispatchEvent(new CustomEvent(QUICKADD_OPEN_EVENT));
       }
     };
     // TaskListのハンドラより先に拾ってe等の衝突を防ぐ(capture)

@@ -4,6 +4,7 @@ import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
 import MobileQuickAdd from "./MobileQuickAdd";
 import OfflineBanner from "./OfflineBanner";
+import QuickAddDialog from "./QuickAddDialog";
 import Sidebar from "./Sidebar";
 import TaskModalHost from "./TaskModalHost";
 import ToastHost from "./ToastHost";
@@ -23,6 +24,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </main>
       <MobileNav />
       <MobileQuickAdd />
+      <QuickAddDialog />
       <ToastHost />
       <TaskModalHost />
     </div>

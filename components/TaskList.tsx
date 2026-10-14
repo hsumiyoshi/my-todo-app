@@ -1,5 +1,6 @@
 "use client";
 
+import { shortcutKey } from "./keys";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -153,16 +154,18 @@ export default function TaskList({ status, query, tag }: Props) {
           [next]?.scrollIntoView({ block: "nearest" });
       };
 
-      if (e.key === "j" || e.key === "ArrowDown") return move(1);
-      if (e.key === "k" || e.key === "ArrowUp") return move(-1);
+      // 日本語入力がオンでも効くよう、押した位置から文字を決める(#213)
+      const key = shortcutKey(e);
+      if (key === "j" || key === "ArrowDown") return move(1);
+      if (key === "k" || key === "ArrowUp") return move(-1);
       if (!current) return;
 
-      if (e.key === "x") {
+      if (key === "x") {
         e.preventDefault();
         // 完了の取り消しは直前のステータスへ戻す(サーバー側で履歴から復元)
         if (current.status === "done") patchTask(current.id, { revert: true, from: "done" }, { label: `#${current.seq} の完了の取り消し` });
         else completeWithUndo(current); // 取り消しトーストを出す(タップ・メニューと同じ)
-      } else if (e.key === "s" || e.key === "S") {
+      } else if (key === "s") {
         e.preventDefault();
         // Archivedは巡回から除外(誤爆で即アーカイブしない。ピッカーからのみ)。Shift+Sで逆巡回
         // 判断待ちは質問(ask_human)でしか入れないので巡回に無い。判断待ちの行では何もしない
@@ -172,14 +175,14 @@ export default function TaskList({ status, query, tag }: Props) {
         const delta = e.shiftKey ? -1 : 1;
         const next = order[(at + delta + order.length) % order.length];
         patchTask(current.id, { status: next }, { label: `#${current.seq} の移動` });
-      } else if (e.key === "1") {
+      } else if (key === "1") {
         e.preventDefault();
         // 優先度はP1フラグのトグルに簡素化(P0/P2/P3は詳細画面で)
         patchTask(current.id, { priority: current.priority !== null ? null : 1 }, { label: `#${current.seq} の優先度` });
-      } else if (e.key === "e" || e.key === "Enter") {
+      } else if (key === "e" || key === "Enter") {
         e.preventDefault();
         setExpandedId(expandedRef.current === current.id ? null : current.id);
-      } else if (e.key === "c") {
+      } else if (key === "c") {
         e.preventDefault();
         copyText(`#${current.seq} ${current.title}`);
       } else if (e.key === "Escape" && expandedRef.current) {

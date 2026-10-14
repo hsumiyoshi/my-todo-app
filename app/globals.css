@@ -7756,3 +7756,36 @@ body:has(.ai-page textarea:focus) .status-fab {
     min-height: 44px;
   }
 }
+
+/* N で開く追加の窓(上部の追加欄が無い画面。#213) */
+.qad-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 14vh;
+  background: rgba(10, 10, 14, 0.35);
+}
+.qad-card {
+  width: min(640px, calc(100vw - 32px));
+  padding: 12px 14px 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.qad-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.qad-hint {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-2);
+}
