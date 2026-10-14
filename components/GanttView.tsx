@@ -340,7 +340,9 @@ function Row({ r, n }: { r: GanttRow<Task>; n: number }) {
       <span className="gantt-label">
         <StatusIcon status={t.status} size={12} />
         {t.seq != null && <span className="gantt-seq">#{t.seq}</span>}
-        <span className="gantt-title">{t.title}</span>
+        <span className="gantt-title" title={t.title}>
+          {t.title}
+        </span>
         {waiting && (
           <span className="gantt-chip" title={`待ち: ${t.waitingFor}`}>
             ⏳
