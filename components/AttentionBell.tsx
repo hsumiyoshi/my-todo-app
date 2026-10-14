@@ -106,9 +106,9 @@ export default function AttentionBell({
 
   return (
     <div className={`bell-wrap attention-bell${inMenu ? " in-menu" : ""}`} ref={ref}>
-      <button
+      {/* メニューの中では、開くのはメニューの項目。ボタンは描かない(hidden は .bell-btn の display に負けて下端に出ていた) */}
+      {!inMenu && <button
         className="bell-btn"
-        hidden={inMenu}
         title="AIからの質問と更新履歴"
         aria-label={`要対応${badge > 0 ? ` ${badge}件` : ""}`}
         onClick={toggle}
@@ -124,7 +124,7 @@ export default function AttentionBell({
         ) : (
           counts.activity > 0 && <span className="bell-dot-unread" aria-hidden />
         )}
-      </button>
+      </button>}
       {/* 外側のタップは背景で受け止めて閉じるだけにする(下の行を誤って開かない) */}
       {open && <div className="bell-backdrop" onClick={() => setOpen(false)} aria-hidden />}
       {/* 開いている間はキーボードの高さを測り、自由回答の欄がキーボードに隠れないよう箱を持ち上げる */}
@@ -145,6 +145,10 @@ export default function AttentionBell({
                 {t.id !== "activity" && counts[t.id] > 0 && <span className="nav-count">{counts[t.id]}</span>}
               </button>
             ))}
+            {/* 閉じる操作を目に見える形で置く(外を押す・Escape だけでは閉じ方が分からなかった。#209) */}
+            <button type="button" className="attention-close" onClick={() => setOpen(false)} aria-label="質問と履歴を閉じる">
+              ✕
+            </button>
           </div>
         )}
         {/* 2つとも常にマウントしておく(件数の取得、通知・行リンクからの呼び出しを受けるため) */}

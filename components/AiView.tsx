@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
-import StatusIcon from "./StatusIcon";
+import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
-import { actorInfo, STATUS_LABELS, type ApiTask } from "./types";
+import { actorInfo, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
@@ -21,20 +21,27 @@ interface FeedMessage {
   at: string;
   question?: { id: number; options: string[]; answer: string | null };
 }
+type Phase = "ask" | "review" | "released" | "ai" | "done";
 interface FeedThread {
   task: ApiTask;
   messages: FeedMessage[];
   earlier: number;
   lastAt: string;
   lastAiAt: string | null;
+  lastHumanAt: string | null;
   openQuestionId: number | null;
   needsReview: boolean;
+  phase: Phase;
+  canReply: boolean;
+  started: boolean;
 }
 interface FeedColumn {
   id: string;
   label: string;
   project: string | null;
+  lastActiveAt: string | null;
   threads: FeedThread[];
+  more: number;
 }
 
 /** 頼み方。相談・調査はタグを付け、AIの完了で自動承認する(lib/tasks.ts の CONSULT_TAGS) */
@@ -46,24 +53,56 @@ const KINDS = [
 ] as const;
 type Kind = (typeof KINDS)[number]["id"];
 
+/** 人間の番。質問 → 検収 → 名指し外れ の順に上へ置く */
+const MINE_ORDER: Partial<Record<Phase, number>> = { ask: 0, review: 1, released: 2 };
+const isMine = (t: FeedThread) => t.phase in MINE_ORDER;
+
 const SEEN_KEY = "todo:ai-seen";
 const TAB_KEY = "todo:ai-tab";
+const KIND_KEY = "todo:ai-kind";
+const DRAFT_PREFIX = "todo:ai-draft:";
+const AUTO_REVIEWER = "policy:auto";
 
-function readSeen(): Record<string, string> {
+function readJson(key: string): Record<string, string> {
   try {
-    return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}") as Record<string, string>;
+    return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, string>;
   } catch {
     return {};
   }
 }
 function writeSeen(ids: string[], at: string) {
   try {
-    const cur = readSeen();
+    const cur = readJson(SEEN_KEY);
     for (const id of ids) cur[id] = at;
     localStorage.setItem(SEEN_KEY, JSON.stringify(cur));
   } catch {
     // 覚えられない端末では、未読の印が毎回出る
   }
+}
+
+/** 書きかけを端末に残す(読み直しや区分の移動で部品が作り直されても消えない) */
+function useDraft(key: string): [string, (v: string) => void] {
+  const full = DRAFT_PREFIX + key;
+  const [value, setValue] = useState(() => {
+    try {
+      return sessionStorage.getItem(full) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const set = useCallback(
+    (v: string) => {
+      setValue(v);
+      try {
+        if (v) sessionStorage.setItem(full, v);
+        else sessionStorage.removeItem(full);
+      } catch {
+        // 残せなくても書ける
+      }
+    },
+    [full]
+  );
+  return [value, set];
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -84,10 +123,42 @@ function splitAsk(text: string): { title: string; description: string | null } {
   return { title: head, description: body || null };
 }
 
+/** 通信の失敗を日本語にする(英語の「Failed to fetch」をそのまま見せていた) */
+function netError(e: unknown): string {
+  if (e instanceof DOMException && e.name === "AbortError") return "応答がありません。届いたかもしれないので、読み直した一覧で確かめてください";
+  if (e instanceof TypeError) return "通信できませんでした。電波の良い所でもう一度押してください";
+  return jaError((e as Error).message);
+}
+
+function newClientId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+/** 誰の番かを1つの言葉で出す(英語の状態名と印を並べていた) */
+function turnLabel(t: FeedThread): string {
+  switch (t.phase) {
+    case "ask":
+      return "質問に答えてください";
+    case "review":
+      return "検収してください";
+    case "released":
+      return "名指しが外れ、誰も拾っていません";
+    case "ai":
+      return t.started ? "AIが作業中" : "AIの受け取り待ち";
+    default:
+      return t.task.reviewedBy === AUTO_REVIEWER ? "完了(自動承認)" : "完了";
+  }
+}
+
 /**
  * AI画面(#196): 事業・プライベート・開発のAIに頼み、返事を読む。
  * Desktop で3人のAIを並べて使っていた形を、PCは3列・スマホはタブで再現する。
- * 返信・質問への回答・承認・差し戻しは、その場でできる(詳細を開かなくてよい)
+ * 返信・質問への回答・承認・差し戻しは、その場でできる(詳細を開かなくてよい)。
+ * 各列は「あなたの番」「AIの番」「完了」に分け、手を動かす物を上に置く(#208 のレビュー)
  */
 export default function AiView() {
   const router = useRouter();
@@ -95,9 +166,15 @@ export default function AiView() {
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
-  // 開いた時点の「読んだ時刻」。見ている間は未読の印を消さない(読み終える前に印が消えると、どれが新しいか分からない)
-  const [seen, setSeen] = useState<Record<string, string>>({});
-  const seenLoaded = useRef(false);
+  // 列ごとに、その列を初めて見た時点の「前に読んだ時刻」。見ている間は未読の印を消さない
+  const [seenAtOpen, setSeenAtOpen] = useState<Record<string, string>>({});
+  // いま端末に覚えている「読んだ時刻」(見ていないタブの印に使う)
+  const [seenNow, setSeenNow] = useState<Record<string, string>>({});
+  // 通知から開いた時の対象(/ai?task=<id>)
+  const [focusTask, setFocusTask] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  // 初めて開くAIは、直近1日の発言だけを未読にする(前からのやりとりがすべて未読に並んだ)
+  const dayAgo = useMemo(() => new Date(Date.now() - 86_400_000).toISOString(), []);
 
   useEffect(() => {
     const mq = window.matchMedia(PHONE_MQ);
@@ -109,6 +186,8 @@ export default function AiView() {
     } catch {
       // 覚えた列が読めなければ先頭
     }
+    const task = new URLSearchParams(window.location.search).get("task");
+    if (task) setFocusTask(task);
     return () => mq.removeEventListener("change", on);
   }, []);
 
@@ -136,25 +215,42 @@ export default function AiView() {
     window.addEventListener(REFRESH_EVENT, on);
     return () => window.removeEventListener(REFRESH_EVENT, on);
   }, [load]);
-  usePolling(load);
+  // 返事を待ちながら書くので、書いている間も取り直す(下書きは端末に残している)
+  usePolling(load, 15000, { whileEditing: true });
 
   const active = columns?.find((c) => c.id === tab)?.id ?? columns?.[0]?.id ?? null;
   const visibleIds = useMemo(() => (columns ? (phone ? (active ? [active] : []) : columns.map((c) => c.id)) : []), [columns, phone, active]);
 
-  // 初めて読めた時に、前回までの「読んだ時刻」を取り出し、見えている列は今読んだことにする
+  // 見えている列は今読んだことにする。印は、その列を初めて見た時点の値で付ける
   useEffect(() => {
     if (!columns || !visibleIds.length) return;
-    if (!seenLoaded.current) {
-      seenLoaded.current = true;
-      setSeen(readSeen());
-    }
+    const stored = readJson(SEEN_KEY);
+    setSeenAtOpen((prev) => {
+      const missing = visibleIds.filter((id) => !(id in prev));
+      if (!missing.length) return prev;
+      const next = { ...prev };
+      for (const id of missing) next[id] = stored[id] ?? dayAgo;
+      return next;
+    });
     writeSeen(visibleIds, new Date().toISOString());
-  }, [columns, visibleIds]);
+    setSeenNow(readJson(SEEN_KEY));
+  }, [columns, visibleIds, dayAgo]);
 
-  // 初めて開くAIは、直近1日の発言だけを未読にする(前からのやりとりがすべて未読に並んだ)
-  const dayAgo = useMemo(() => new Date(Date.now() - 86_400_000).toISOString(), [columns]);
-  const isUnread = (c: FeedColumn, t: FeedThread) => !!t.lastAiAt && t.lastAiAt > (seen[c.id] ?? dayAgo);
-  const unreadCount = (c: FeedColumn) => c.threads.filter((t) => isUnread(c, t)).length;
+  // ＋ボタン(MobileQuickAdd)は、開いているAIへ頼む形で開く
+  useEffect(() => {
+    if (!active) return;
+    try {
+      sessionStorage.setItem(AI_ACTIVE_KEY, active);
+    } catch {
+      // ＋は名指しなしで開く
+    }
+  }, [active]);
+
+  // 新着: AIの最後の発言が、読んだ時刻とあなたの最後の発言より後
+  const newer = (t: FeedThread, base: string) => !!t.lastAiAt && t.lastAiAt > base && t.lastAiAt > (t.lastHumanAt ?? "");
+  const isUnread = (c: FeedColumn, t: FeedThread) => newer(t, seenAtOpen[c.id] ?? seenNow[c.id] ?? dayAgo);
+  const tabHasNew = (c: FeedColumn) => c.id !== active && c.threads.some((t) => newer(t, seenNow[c.id] ?? dayAgo));
+  const mineCount = (c: FeedColumn) => c.threads.filter(isMine).length;
 
   const pickTab = (id: string) => {
     setTab(id);
@@ -164,6 +260,35 @@ export default function AiView() {
       // 覚えられなくても切り替えはできる
     }
   };
+
+  // 通知から開いた時: そのやりとりのある列を出し、そこまで送って印を付ける。列に無ければ詳細を開く
+  useEffect(() => {
+    if (!focusTask || !columns) return;
+    const col = columns.find((c) => c.threads.some((t) => t.task.id === focusTask));
+    setFocusTask(null);
+    try {
+      window.history.replaceState(null, "", "/ai");
+    } catch {
+      // 残っても害はない(開き直すと同じ所へ送るだけ)
+    }
+    if (!col) {
+      openTask(focusTask);
+      return;
+    }
+    pickTab(col.id);
+    setFlash(focusTask);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.getElementById(`ai-thread-${focusTask}`)?.scrollIntoView({ block: "center", behavior: "smooth" }))
+    );
+    window.setTimeout(() => setFlash(null), 2400);
+  }, [focusTask, columns]);
+
+  // 続きの依頼(#N「…」の続き)から、元のやりとりを開く
+  const bySeq = useMemo(() => {
+    const m = new Map<number, ApiTask>();
+    for (const c of columns ?? []) for (const t of c.threads) if (t.task.seq != null) m.set(t.task.seq, t.task);
+    return m;
+  }, [columns]);
 
   const shown = columns ? (phone ? columns.filter((c) => c.id === active) : columns) : [];
 
@@ -178,36 +303,51 @@ export default function AiView() {
       {phone && columns && columns.length > 1 && (
         <div className="seg-control ai-tabs" role="tablist" aria-label="頼む相手">
           {columns.map((c) => {
-            const n = unreadCount(c);
+            const n = mineCount(c);
+            const dot = tabHasNew(c);
             return (
-              <button key={c.id} type="button" role="tab" aria-selected={c.id === active} className={c.id === active ? "on" : ""} onClick={() => pickTab(c.id)}>
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={c.id === active}
+                aria-label={`${c.label}${n > 0 ? ` あなたの番 ${n}件` : ""}${dot ? " 新着あり" : ""}`}
+                className={c.id === active ? "on" : ""}
+                onClick={() => pickTab(c.id)}
+              >
                 {c.label}
-                {n > 0 && <span className="ai-unread-count">{n}</span>}
+                {n > 0 && <span className="ai-mine-count">{n}</span>}
+                {dot && <span className="ai-tab-dot" aria-hidden />}
               </button>
             );
           })}
         </div>
       )}
+      {failed && columns && (
+        <div className="ai-stale" role="status">
+          最新の状態を読めませんでした
+          <button type="button" className="btn small" onClick={() => void load()}>
+            読み直す
+          </button>
+        </div>
+      )}
       {failed && !columns ? (
-        <div className="empty">読み込めませんでした。電波の良い所で開き直してください</div>
+        <div className="empty">
+          読み込めませんでした。電波の良い所で読み直してください
+          <div>
+            <button type="button" className="btn small" onClick={() => void load()}>
+              読み直す
+            </button>
+          </div>
+        </div>
       ) : !columns ? (
         <div className="empty">読み込み中…</div>
+      ) : columns.length === 0 ? (
+        <div className="empty">呼び名のあるAIがいません。設定でAIに呼び名を付けると、ここに並びます</div>
       ) : (
         <div className="ai-cols" style={{ "--ai-cols": shown.length } as React.CSSProperties}>
           {shown.map((c) => (
-            <section key={c.id} className="ai-col" aria-label={c.label}>
-              {!phone && (
-                <h2 className="ai-col-title">
-                  {c.label}
-                  {unreadCount(c) > 0 && <span className="ai-unread-count">{unreadCount(c)}</span>}
-                </h2>
-              )}
-              <AskBox col={c} onSent={load} />
-              {c.threads.length === 0 && <div className="ai-empty">最近のやりとりはありません</div>}
-              {c.threads.map((t) => (
-                <Thread key={t.task.id} col={c} t={t} unread={isUnread(c, t)} onDone={load} />
-              ))}
-            </section>
+            <Column key={c.id} col={c} phone={phone} mine={mineCount(c)} isUnread={(t) => isUnread(c, t)} flash={flash} bySeq={bySeq} onChange={load} />
           ))}
         </div>
       )}
@@ -215,14 +355,116 @@ export default function AiView() {
   );
 }
 
-/** 列の上の「頼む」欄。書くと、そのAIの名指しタスクになる */
-function AskBox({ col, onSent, followUp }: { col: FeedColumn; onSent: () => void; followUp?: ApiTask }) {
-  const [text, setText] = useState("");
-  const [kind, setKind] = useState<Kind>(() => {
-    const tags = followUp?.tags ?? [];
-    return (KINDS.find((k) => k.tags.some((tag) => tags.includes(tag)))?.id ?? (followUp ? "作業" : "相談")) as Kind;
+function Column({
+  col,
+  phone,
+  mine,
+  isUnread,
+  flash,
+  bySeq,
+  onChange,
+}: {
+  col: FeedColumn;
+  phone: boolean;
+  mine: number;
+  isUnread: (t: FeedThread) => boolean;
+  flash: string | null;
+  bySeq: Map<number, ApiTask>;
+  onChange: () => void;
+}) {
+  const [showDone, setShowDone] = useState(false);
+  const byNew = (a: FeedThread, b: FeedThread) => b.lastAt.localeCompare(a.lastAt);
+  const mineList = col.threads.filter(isMine).sort((a, b) => (MINE_ORDER[a.phase] ?? 9) - (MINE_ORDER[b.phase] ?? 9) || byNew(a, b));
+  const aiList = col.threads.filter((t) => t.phase === "ai").sort(byNew);
+  const doneList = col.threads.filter((t) => t.phase === "done").sort(byNew);
+  // 通知から開いた完了済みのやりとりは、たたんだ中に隠さない
+  const doneOpen = showDone || doneList.some((t) => t.task.id === flash);
+  const thread = (t: FeedThread, compact: boolean) => (
+    <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} />
+  );
+
+  return (
+    <section className="ai-col" aria-label={col.label}>
+      {!phone && (
+        <h2 className="ai-col-title">
+          {col.label}
+          {mine > 0 && (
+            <span className="ai-mine-count" aria-label={`あなたの番 ${mine}件`}>
+              {mine}
+            </span>
+          )}
+          {col.lastActiveAt && <span className="ai-col-active">最後の動き {when(col.lastActiveAt)}</span>}
+        </h2>
+      )}
+      {phone && col.lastActiveAt && <div className="ai-col-active">{col.label}の最後の動き {when(col.lastActiveAt)}</div>}
+      <AskBox col={col} onSent={onChange} />
+      {col.threads.length === 0 ? (
+        <div className="ai-empty">まだやりとりはありません。上の欄から頼むと、ここに並びます</div>
+      ) : (
+        <>
+          <h3 className="ai-section">
+            あなたの番 <span className="ai-section-n">{mineList.length}</span>
+          </h3>
+          {mineList.length === 0 ? <div className="ai-empty">いま答える物はありません</div> : mineList.map((t) => thread(t, false))}
+          {aiList.length > 0 && (
+            <>
+              <h3 className="ai-section">
+                AIの番 <span className="ai-section-n">{aiList.length}</span>
+              </h3>
+              {aiList.map((t) => thread(t, true))}
+            </>
+          )}
+          {doneList.length > 0 && (
+            <>
+              <button type="button" className="ai-section ai-section-toggle" aria-expanded={doneOpen} onClick={() => setShowDone((v) => !v)}>
+                完了 <span className="ai-section-n">{doneList.length}</span>
+                <span className="ai-section-hint">{doneOpen ? "たたむ" : "開く"}</span>
+              </button>
+              {doneOpen && doneList.map((t) => thread(t, true))}
+            </>
+          )}
+          {col.more > 0 && <div className="ai-empty">古いやりとり {col.more}件は出していません。タスクの一覧で探せます</div>}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** 頼み方の既定。開発AIは作業、ほかは相談。選び直した物は列ごとに覚える */
+function defaultKind(colId: string): Kind {
+  const saved = readJson(KIND_KEY)[colId];
+  if (KINDS.some((k) => k.id === saved)) return saved as Kind;
+  return colId.endsWith(":app-dev") ? "作業" : "相談";
+}
+function rememberKind(colId: string, kind: Kind) {
+  try {
+    const cur = readJson(KIND_KEY);
+    cur[colId] = kind;
+    localStorage.setItem(KIND_KEY, JSON.stringify(cur));
+  } catch {
+    // 覚えられなくても頼める
+  }
+}
+
+/** 列の上の「頼む」欄。書くと、そのAIの名指しタスクになる。触るまでは1行にたたむ */
+function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: () => void; followUp?: ApiTask; onCancel?: () => void }) {
+  const [text, setText] = useDraft(followUp ? `follow:${followUp.id}` : `ask:${col.id}`);
+  const [kind, setKindRaw] = useState<Kind>(() => {
+    if (!followUp) return defaultKind(col.id);
+    const tags = followUp.tags ?? [];
+    return (KINDS.find((k) => k.tags.some((tag) => tags.includes(tag)))?.id ?? "作業") as Kind;
   });
+  const setKind = (k: Kind) => {
+    setKindRaw(k);
+    if (!followUp) rememberKind(col.id, k);
+  };
   const [busy, setBusy] = useState(false);
+  // 書き始めたら頼み方と送るボタンを出す。フォーカスの出入りでは開閉しない(外を押した瞬間に縮み、押した所がずれた)
+  const expanded = !!followUp || !!text.trim();
+  // 応答が無かった時の押し直しで、同じ依頼を2件作らない
+  const clientId = useRef<string | null>(null);
+  const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() };
+
   const send = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
@@ -230,6 +472,9 @@ function AskBox({ col, onSent, followUp }: { col: FeedColumn; onSent: () => void
     const tags = [...(KINDS.find((k) => k.id === kind)?.tags ?? [])];
     // 終わったタスクの続きは、新しいタスクにして元の番号を書く(終わった物へのコメントは、AIの作業キューに出ない)
     const desc = followUp ? [`#${followUp.seq}「${followUp.title}」の続き`, description].filter(Boolean).join("\n\n") : description;
+    // 続きは元のプロジェクトだけを引き継ぐ(元に無ければ付けない)
+    const project = followUp ? followUp.project : col.project;
+    clientId.current ??= newClientId();
     try {
       const res = await fetchWithTimeout("/api/tasks", {
         method: "POST",
@@ -241,32 +486,29 @@ function AskBox({ col, onSent, followUp }: { col: FeedColumn; onSent: () => void
           assigneeType: "ai",
           assigneeId: col.id,
           tags,
-          ...(followUp?.project ?? col.project ? { project: followUp?.project ?? col.project } : {}),
+          clientId: clientId.current,
+          ...(project ? { project } : {}),
         }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? String(res.status));
+      clientId.current = null;
       setText("");
       showToast({ text: `#${data?.task?.seq ?? ""} を${col.label}に頼みました` });
       onSent();
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     } catch (e) {
-      showToast({ text: `頼めませんでした: ${jaError((e as Error).message)}`, tone: "error" });
+      showToast({ text: `頼めませんでした: ${netError(e)}`, tone: "error" });
+      onSent();
     } finally {
       setBusy(false);
     }
   };
   return (
-    <div className={`ai-ask${followUp ? " follow" : ""}`}>
-      <div className="ai-kinds" role="group" aria-label="頼み方">
-        {KINDS.map((k) => (
-          <button key={k.id} type="button" className={`ai-kind${kind === k.id ? " on" : ""}`} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
-            {k.id}
-          </button>
-        ))}
-      </div>
+    <div className={`ai-ask${followUp ? " follow" : ""}${expanded ? " open" : ""}`}>
       <AutoTextarea
         value={text}
+        autoFocus={!!followUp}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -274,149 +516,341 @@ function AskBox({ col, onSent, followUp }: { col: FeedColumn; onSent: () => void
             void send();
           }
         }}
-        placeholder={followUp ? "続けて頼むこと" : `${col.label}に頼む(1行目が題名)`}
+        placeholder={followUp ? "続けて頼むこと(1行目が題名)" : `${col.label}に頼む`}
         aria-label={followUp ? `#${followUp.seq} の続きを${col.label}に頼む` : `${col.label}に頼む`}
-        minHeight={followUp ? 40 : 52}
+        minHeight={expanded ? 64 : 40}
       />
-      <div className="ai-ask-foot">
-        <span className="ai-hint">{kind === "相談" || kind === "調査" ? "答えが届いたら自動で承認します" : "終わったら検収します"}</span>
-        <button type="button" className="btn small primary" disabled={!text.trim() || busy} onClick={() => void send()}>
-          {busy ? "送っています…" : "頼む"}
-        </button>
-      </div>
+      {expanded && (
+        <div className="ai-kinds" role="group" aria-label="頼み方">
+          {KINDS.map((k) => (
+            <button key={k.id} type="button" {...keep} className={`ai-kind${kind === k.id ? " on" : ""}`} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
+              {k.id}
+            </button>
+          ))}
+        </div>
+      )}
+      {expanded && (
+        <div className="ai-ask-foot">
+          <span className="ai-hint">
+            {kind === "相談" || kind === "調査" ? "答えが届いたら自動で承認します" : "終わったら検収します"}
+            {!followUp && "。1行目が題名"}
+          </span>
+          <span className="ai-reply-btns">
+            {onCancel && (
+              <button type="button" className="btn small" onClick={onCancel}>
+                やめる
+              </button>
+            )}
+            <button type="button" {...keep} className="btn small primary" disabled={!text.trim() || busy} onClick={() => void send()}>
+              {busy ? "送っています…" : "頼む"}
+            </button>
+          </span>
+        </div>
+      )}
     </div>
   );
 }
 
-function Thread({ col, t, unread, onDone }: { col: FeedColumn; t: FeedThread; unread: boolean; onDone: () => void }) {
+/** やりとりの1件。長い本文は数行でたたむ */
+function Message({ m, bySeq }: { m: FeedMessage; bySeq: Map<number, ApiTask> }) {
+  const [open, setOpen] = useState(false);
+  const text = m.text.replace(/^✅ 完了報告\n/, "").replace(/^🔙 差し戻し:\s*/, "");
+  const long = text.length > 280 || text.split("\n").length > 8;
+  const ai = actorInfo(m.actor).label;
+  const who =
+    m.kind === "request"
+      ? "あなたの依頼"
+      : m.kind === "reject"
+        ? "あなたの差し戻し"
+        : m.kind === "report"
+          ? `${ai}の完了報告`
+          : m.kind === "question"
+            ? `${ai}の質問`
+            : m.actor === "human"
+              ? "あなた"
+              : ai;
+  // 続きの依頼は、元のやりとりを開けるようにする
+  const origin = m.kind === "request" ? text.match(/^#(\d+)「/) : null;
+  const originTask = origin ? bySeq.get(Number(origin[1])) : undefined;
+  return (
+    <div className={`ai-msg ${m.actor === "human" ? "me" : "ai"} kind-${m.kind}`}>
+      <div className="ai-msg-head">
+        <span className="ai-msg-who">{who}</span>
+        <time dateTime={m.at}>{when(m.at)}</time>
+      </div>
+      {originTask && (
+        <button type="button" className="ai-link" onClick={() => openTask(originTask.id, originTask)}>
+          元の #{originTask.seq} を開く
+        </button>
+      )}
+      <div className={`ai-msg-body${long && !open ? " clamp" : ""}`}>
+        <CommentBody text={text} />
+      </div>
+      {long && (
+        <button type="button" className="ai-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? "たたむ" : "続きを読む"}
+        </button>
+      )}
+      {m.question?.answer != null && <div className="ai-answered">あなたの答え: {m.question.answer}</div>}
+    </div>
+  );
+}
+
+type Box = null | "reply" | "answer" | "reject" | "follow";
+
+function Thread({
+  col,
+  t,
+  compact,
+  unread,
+  flash,
+  bySeq,
+  onDone,
+}: {
+  col: FeedColumn;
+  t: FeedThread;
+  compact: boolean;
+  unread: boolean;
+  flash: boolean;
+  bySeq: Map<number, ApiTask>;
+  onDone: () => void;
+}) {
   const task = t.task;
   const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState("");
-  const [rejecting, setRejecting] = useState(false);
-  const [follow, setFollow] = useState(false);
+  const [draft, setDraft] = useDraft(`thread:${task.id}`);
+  const [box, setBox] = useState<Box>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
-  const post = async (url: string, body: unknown, ok: string) => {
+  const call = async (url: string, method: "POST" | "PATCH", body: unknown) => {
+    const res = await fetchWithTimeout(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error ?? String(res.status));
+    return data;
+  };
+  /** 送って、知らせて、読み直す。失敗した時も読み直す(他の端末で済んでいた時に、古い表示のまま押し直させない) */
+  const run = async (fn: () => Promise<unknown>, ok: string, undo?: () => Promise<unknown>) => {
     if (busy) return false;
     setBusy(true);
     try {
-      const res = await fetchWithTimeout(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error ?? String(res.status));
-      showToast({ text: ok });
-      onDone();
-      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+      await fn();
+      showToast({
+        text: ok,
+        ...(undo
+          ? {
+              action: {
+                label: "取り消す",
+                run: () => {
+                  void undo()
+                    .then(() => showToast({ text: `#${task.seq} を元に戻しました` }))
+                    .catch((e) => showToast({ text: `戻せませんでした: ${netError(e)}`, tone: "error" }))
+                    .finally(() => {
+                      onDone();
+                      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+                    });
+                },
+              },
+            }
+          : {}),
+      });
       return true;
     } catch (e) {
-      showToast({ text: jaError((e as Error).message), tone: "error" });
+      showToast({ text: netError(e), tone: "error" });
       return false;
     } finally {
       setBusy(false);
+      onDone();
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     }
   };
-  const answer = (qid: number, text: string) => post(`/api/questions/${qid}/answer`, { answer: text }, `#${task.seq} に答えました`);
+  const closeBox = () => {
+    setBox(null);
+    setPick(null);
+  };
+  const done = async (ok: boolean) => {
+    if (!ok) return;
+    setDraft("");
+    closeBox();
+  };
+
+  const answer = async (text: string) => done(await run(() => call(`/api/questions/${t.openQuestionId}/answer`, "POST", { answer: text }), `#${task.seq} に答えました`));
   const sendReply = async () => {
-    if (!reply.trim()) return;
-    if (await post(`/api/tasks/${task.id}/comments`, { text: reply.trim() }, `#${task.seq} に返信しました`)) setReply("");
+    if (!draft.trim()) return;
+    done(await run(() => call(`/api/tasks/${task.id}/comments`, "POST", { text: draft.trim() }), `#${task.seq} に返信しました`));
   };
-  const review = async (action: "approve" | "reject") => {
-    if (action === "reject" && !reply.trim()) return;
-    const ok = await post(`/api/review/${task.id}`, action === "approve" ? { action } : { action, reason: reply.trim() }, action === "approve" ? `#${task.seq} を承認しました` : `#${task.seq} を差し戻しました`);
-    if (ok) {
-      setReply("");
-      setRejecting(false);
-    }
+  const approve = () =>
+    run(
+      () => call(`/api/review/${task.id}`, "POST", { action: "approve" }),
+      `#${task.seq} を承認しました`,
+      () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
+    );
+  const reject = async () => {
+    if (!draft.trim()) return;
+    done(
+      await run(
+        () => call(`/api/review/${task.id}`, "POST", { action: "reject", reason: draft.trim() }),
+        `#${task.seq} を差し戻しました。理由は次のAIセッションに渡ります`
+      )
+    );
   };
+  const setStatus = (status: "done" | "archived", ok: string) =>
+    run(
+      () => call(`/api/tasks/${task.id}`, "PATCH", { status }),
+      ok,
+      () => call(`/api/tasks/${task.id}`, "PATCH", { revert: true, from: status })
+    );
+  const askAgain = () => run(() => call(`/api/tasks/${task.id}`, "PATCH", { assigneeType: "ai", assigneeId: col.id }), `#${task.seq} を${col.label}にもう一度頼みました`);
 
   const openQ = t.openQuestionId != null ? t.messages.find((m) => m.question?.id === t.openQuestionId) : undefined;
-  const done = task.status === "done";
+  const consult = task.tags.filter((tag) => KINDS.some((k) => (k.tags as readonly string[]).includes(tag)));
+  // AIの番・完了は、最後の1件だけを出す(人間の番だけを読み込ませる)
+  const msgs = compact && !showAll ? t.messages.slice(-1) : t.messages;
+  const hidden = t.messages.length - msgs.length;
+  const autoDone = t.phase === "done" && task.reviewedBy === AUTO_REVIEWER;
+
+  const replyBox = (label: string, placeholder: string, onSend: () => void, danger = false) => (
+    <ReplyBox value={draft} onChange={setDraft} placeholder={placeholder} busy={busy} label={label} danger={danger} onSend={onSend} onCancel={closeBox} />
+  );
 
   return (
-    <article className={`ai-thread${unread ? " unread" : ""}`}>
+    <article id={`ai-thread-${task.id}`} className={`ai-thread phase-${t.phase}${compact ? " compact" : ""}${unread ? " unread" : ""}${flash ? " flash" : ""}`}>
       <button type="button" className="ai-thread-head" onClick={() => openTask(task.id, task)}>
-        <StatusIcon status={task.status} size={13} />
         <span className="ai-thread-seq">#{task.seq}</span>
         <span className="ai-thread-title">{task.title}</span>
-        {unread && <span className="ai-dot" aria-label="未読" />}
+        {unread && <span className="ai-dot" role="img" aria-label="新着" />}
       </button>
       <div className="ai-thread-meta">
-        {STATUS_LABELS[task.status] ?? task.status}
-        {t.needsReview && <span className="ai-badge review">検収待ち</span>}
-        {openQ && <span className="ai-badge ask">質問あり</span>}
-        {task.tags.map((tag) => (
+        <span className={`ai-turn turn-${t.phase}`}>{turnLabel(t)}</span>
+        {consult.map((tag) => (
           <span key={tag} className="ai-tag">
             #{tag}
           </span>
         ))}
+        <time dateTime={t.lastAt}>{when(t.lastAt)}</time>
       </div>
-      {t.earlier > 0 && (
-        <button type="button" className="ai-earlier" onClick={() => openTask(task.id, task)}>
-          前のやりとり {t.earlier}件を詳細で読む
-        </button>
-      )}
-      <div className="ai-msgs">
-        {t.messages.map((m) => (
-          <div key={m.key} className={`ai-msg ${m.actor === "human" ? "me" : "ai"} kind-${m.kind}`}>
-            <div className="ai-msg-head">
-              <span className="ai-msg-who">{m.kind === "request" ? "依頼" : actorInfo(m.actor).label}</span>
-              {m.kind === "report" && <span className="ai-badge">完了報告</span>}
-              {m.kind === "question" && <span className="ai-badge ask">質問</span>}
-              {m.kind === "reject" && <span className="ai-badge">差し戻し</span>}
-              <time dateTime={m.at}>{when(m.at)}</time>
-            </div>
-            <div className="ai-msg-body">
-              <CommentBody text={m.text.replace(/^✅ 完了報告\n/, "")} />
-            </div>
-            {m.question?.answer != null && <div className="ai-answered">回答: {m.question.answer}</div>}
-          </div>
+      {(t.earlier > 0 || hidden > 0) &&
+        (compact && !showAll ? (
+          <button type="button" className="ai-link" onClick={() => setShowAll(true)}>
+            前のやりとり {hidden}件も見る
+          </button>
+        ) : (
+          t.earlier > 0 && (
+            <button type="button" className="ai-link" onClick={() => openTask(task.id, task)}>
+              もっと前のやりとり {t.earlier}件は詳細で読む
+            </button>
+          )
         ))}
-      </div>
+      {msgs.length > 0 && (
+        <div className="ai-msgs">
+          {msgs.map((m) => (
+            <Message key={m.key} m={m} bySeq={bySeq} />
+          ))}
+        </div>
+      )}
 
-      {openQ?.question ? (
+      {t.phase === "ask" && openQ?.question ? (
         <div className="ai-act">
-          {openQ.question.options.length > 0 && (
+          {box === "answer" ? (
+            replyBox("答える", "ほかの答えを書く", () => {
+              if (draft.trim()) void answer(draft.trim());
+            })
+          ) : pick ? (
+            // 選択肢は押し間違えると取り消せないので、選んでから送る
+            <div className="ai-confirm">
+              <span>
+                「<strong>{pick}</strong>」で答えます
+              </span>
+              <span className="ai-reply-btns">
+                <button type="button" className="btn small" onClick={() => setPick(null)}>
+                  選び直す
+                </button>
+                <button type="button" className="btn small primary" disabled={busy} onClick={() => void answer(pick)}>
+                  送る
+                </button>
+              </span>
+            </div>
+          ) : (
             <div className="ai-options">
               {openQ.question.options.map((o) => (
-                <button key={o} type="button" className="btn small" disabled={busy} onClick={() => void answer(openQ.question!.id, o)}>
+                <button key={o} type="button" className="btn small" disabled={busy} onClick={() => setPick(o)}>
                   {o}
                 </button>
               ))}
+              <button type="button" className="btn small ghost" onClick={() => setBox("answer")}>
+                {openQ.question.options.length > 0 ? "ほかの答えを書く" : "答えを書く"}
+              </button>
             </div>
           )}
-          <ReplyBox value={reply} onChange={setReply} placeholder="ほかの答えを書く" busy={busy} label="答える" onSend={async () => {
-            if (reply.trim() && (await answer(openQ.question!.id, reply.trim()))) setReply("");
-          }} />
         </div>
-      ) : t.needsReview ? (
+      ) : t.phase === "review" || (autoDone && box === "reject") ? (
         <div className="ai-act">
-          {rejecting ? (
-            <ReplyBox value={reply} onChange={setReply} placeholder="直してほしい点" busy={busy} label="差し戻す" onSend={() => void review("reject")} onCancel={() => setRejecting(false)} />
+          {box === "reject" ? (
+            replyBox("差し戻す", "差し戻し理由(次のセッションに全文が渡ります)", () => void reject(), true)
           ) : (
             <div className="ai-options">
-              <button type="button" className="btn small primary" disabled={busy} onClick={() => void review("approve")}>
+              <button type="button" className="btn small approve" disabled={busy} onClick={() => void approve()}>
                 承認
               </button>
-              <button type="button" className="btn small" disabled={busy} onClick={() => setRejecting(true)}>
+              <button type="button" className="btn small danger" disabled={busy} onClick={() => setBox("reject")}>
                 差し戻す
               </button>
             </div>
           )}
         </div>
-      ) : done ? (
+      ) : t.phase === "done" ? (
         <div className="ai-act">
-          {follow ? (
-            <AskBox col={col} followUp={task} onSent={() => {
-              setFollow(false);
-              onDone();
-            }} />
+          {box === "follow" ? (
+            <AskBox
+              col={col}
+              followUp={task}
+              onCancel={closeBox}
+              onSent={() => {
+                closeBox();
+                onDone();
+              }}
+            />
           ) : (
-            <button type="button" className="btn small" onClick={() => setFollow(true)}>
-              続けて頼む
-            </button>
+            <div className="ai-options">
+              <button type="button" className="btn small" onClick={() => setBox("follow")}>
+                ＋ 続けて頼む
+              </button>
+              {autoDone && (
+                <button type="button" className="btn small danger" onClick={() => setBox("reject")}>
+                  差し戻す
+                </button>
+              )}
+            </div>
           )}
         </div>
       ) : (
         <div className="ai-act">
-          <ReplyBox value={reply} onChange={setReply} placeholder={`${col.label}に返信`} busy={busy} label="返信" onSend={() => void sendReply()} />
+          {box === "reply" ? (
+            replyBox("返信", `${col.label}に返信`, () => void sendReply())
+          ) : (
+            <div className="ai-options">
+              {t.phase === "released" && (
+                <button type="button" className="btn small primary" disabled={busy} onClick={() => void askAgain()}>
+                  もう一度頼む
+                </button>
+              )}
+              {t.canReply && (
+                <button type="button" className="btn small" onClick={() => setBox("reply")}>
+                  返信
+                </button>
+              )}
+              {task.assigneeType === "ai" && (
+                <>
+                  <button type="button" className="btn small ghost" disabled={busy} onClick={() => void setStatus("done", `#${task.seq} を完了にしました`)}>
+                    完了にする
+                  </button>
+                  <button type="button" className="btn small ghost" disabled={busy} onClick={() => void setStatus("archived", `#${task.seq} を取り下げました`)}>
+                    取り下げる
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {!t.canReply && task.assigneeType !== "ai" && <div className="ai-hint">人間の担当のため、ここへの返信はAIに届きません。詳細から書いてください</div>}
         </div>
       )}
     </article>
@@ -429,6 +863,7 @@ function ReplyBox({
   placeholder,
   busy,
   label,
+  danger,
   onSend,
   onCancel,
 }: {
@@ -437,32 +872,33 @@ function ReplyBox({
   placeholder: string;
   busy: boolean;
   label: string;
+  danger?: boolean;
   onSend: () => void;
-  onCancel?: () => void;
+  onCancel: () => void;
 }) {
   return (
     <div className="ai-reply">
       <AutoTextarea
         value={value}
+        autoFocus
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
             onSend();
           }
+          if (e.key === "Escape") onCancel();
         }}
         placeholder={placeholder}
         aria-label={placeholder}
-        minHeight={36}
+        minHeight={64}
       />
       <div className="ai-reply-btns">
-        {onCancel && (
-          <button type="button" className="btn small" onClick={onCancel}>
-            やめる
-          </button>
-        )}
-        <button type="button" className="btn small primary" disabled={!value.trim() || busy} onClick={onSend}>
-          {label}
+        <button type="button" className="btn small" onClick={onCancel}>
+          やめる
+        </button>
+        <button type="button" className={`btn small ${danger ? "danger" : "primary"}`} disabled={!value.trim() || busy} onClick={onSend}>
+          {busy ? "送っています…" : label}
         </button>
       </div>
     </div>

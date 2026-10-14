@@ -162,7 +162,8 @@ await d.waitForTimeout(1200);
 await d.locator(".page-header .bell-btn").click();
 await d.waitForTimeout(400);
 // 3回目以降: 質問/履歴の2タブ
-check("bell: tabs shown", (await d.locator(".attention-tabs button").count()) === 2);
+// 右端の「閉じる」(#209)はタブではないので数えない
+check("bell: tabs shown", (await d.locator('.attention-tabs button[role="tab"]').count()) === 2);
 await d.locator(".attention-tabs button", { hasText: "履歴" }).click();
 await d.waitForTimeout(300);
 check("bell: history tab shows feed", (await d.locator(".bell-panel.embedded .bell-item").count()) > 0);

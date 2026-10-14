@@ -2676,6 +2676,28 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: block;
 }
 
+/* 「| 」の表。幅が足りない時は表だけ横に送る(本文を横に広げない) */
+.comment-body .md-table-wrap {
+  margin: 6px 0;
+  overflow-x: auto;
+}
+.comment-body .md-table {
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.comment-body .md-table th,
+.comment-body .md-table td {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.comment-body .md-table th {
+  background: var(--surface-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .comment-body a {
   color: var(--accent);
   text-decoration: none;
@@ -7299,8 +7321,8 @@ button.horizon-head {
   }
 }
 
-/* ===== AI(/ai)。#196 ===== */
-/* PC は呼び名のあるAIを横に並べ、列ごとに縦にずらす(Desktop で3人のAIを並べていた形)。スマホはタブで1列 */
+/* ===== AI(/ai)。#196、#208 のレビューで区分と密度を見直した ===== */
+/* PC は呼び名のあるAIを横に並べ、列ごとに縦に送る(Desktop で3人のAIを並べていた形)。スマホはタブで1列 */
 .ai-cols {
   display: grid;
   grid-template-columns: repeat(var(--ai-cols, 3), minmax(0, 1fr));
@@ -7310,10 +7332,11 @@ button.horizon-head {
 .ai-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  max-height: calc(100vh - 90px);
+  max-height: calc(100dvh - 120px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 4px 24px;
 }
 .ai-col-title {
@@ -7322,6 +7345,7 @@ button.horizon-head {
   z-index: 1;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 0;
   padding: 6px 2px;
@@ -7329,42 +7353,79 @@ button.horizon-head {
   font-size: var(--fs-lg);
   font-weight: 600;
 }
-.ai-unread-count {
-  min-width: 18px;
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--accent-text);
+.ai-col-active {
+  margin-left: auto;
   font-size: var(--fs-xs);
-  line-height: 18px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+div.ai-col-active {
+  margin: 0;
+}
+/* あなたの番の件数(手を動かす数)。新着は別に点で出す */
+.ai-mine-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 20px;
   text-align: center;
 }
+.ai-tab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .ai-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   margin: 0 0 10px;
+  background: var(--bg);
 }
 .ai-tabs button {
   flex: 1;
   justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+}
+.ai-stale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
 }
 .ai-ask {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
+  padding: 6px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
 }
+.ai-ask.open {
+  padding: 8px;
+  border-color: var(--accent);
+}
 .ai-ask.follow {
   padding: 0;
   border: none;
+  background: none;
 }
 .ai-ask textarea,
 .ai-reply textarea {
   width: 100%;
-  padding: 6px 8px;
+  max-height: 40dvh;
+  overflow-y: auto !important;
+  padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
@@ -7372,6 +7433,9 @@ button.horizon-head {
   font: inherit;
   font-size: var(--fs-md);
   resize: none;
+}
+.ai-ask:not(.open) textarea {
+  border-color: transparent;
 }
 .ai-kinds {
   display: flex;
@@ -7395,16 +7459,44 @@ button.horizon-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .ai-hint {
   font-size: var(--fs-xs);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .ai-empty {
-  padding: 12px 4px;
+  padding: 4px 4px 8px;
   font-size: var(--fs-sm);
-  color: var(--text-3);
+  color: var(--text-2);
+}
+/* 区分の見出し: あなたの番 / AIの番 / 完了 */
+.ai-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0 2px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ai-section-n {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ai-section-toggle {
+  width: 100%;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.ai-section-hint {
+  margin-left: auto;
+  font-weight: 400;
+  text-decoration: underline;
 }
 .ai-thread {
   display: flex;
@@ -7415,10 +7507,29 @@ button.horizon-head {
   border-radius: 10px;
   background: var(--surface);
 }
+/* AIの番・完了は詰めて出す(人間の番を読ませる) */
+.ai-thread.compact {
+  gap: 4px;
+  padding: 8px 10px;
+}
+.ai-thread.compact .ai-msg {
+  background: none;
+  padding: 0;
+  color: var(--text-2);
+}
+.ai-thread.phase-ask,
+.ai-thread.phase-review,
+.ai-thread.phase-released {
+  border-left: 3px solid var(--danger);
+}
 /* AIが前に開いた時より後に書いた物 */
 .ai-thread.unread {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent-soft);
+}
+/* 通知から開いた物 */
+.ai-thread.flash {
+  box-shadow: 0 0 0 3px var(--accent);
 }
 .ai-thread-head {
   display: flex;
@@ -7431,15 +7542,11 @@ button.horizon-head {
   font-weight: 600;
   color: var(--text);
 }
-.ai-thread-head svg {
-  flex-shrink: 0;
-  margin-top: 3px;
-}
 .ai-thread-seq {
   margin-top: 2px;
   font-size: var(--fs-xs);
   font-weight: 400;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .ai-thread-title {
   flex: 1;
@@ -7460,33 +7567,33 @@ button.horizon-head {
   align-items: center;
   gap: 4px 8px;
   font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-.ai-badge {
-  padding: 0 6px;
-  border-radius: 6px;
-  background: var(--surface-2);
-  font-size: var(--fs-xs);
   color: var(--text-2);
 }
-.ai-badge.review {
-  background: var(--accent-soft);
-  color: var(--text);
+.ai-thread-meta time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
-.ai-badge.ask {
-  background: var(--ai-bg);
-  color: var(--ai-text);
+/* 誰の番か(1つの言葉で) */
+.ai-turn {
+  font-weight: 600;
+}
+.ai-turn.turn-ask,
+.ai-turn.turn-review,
+.ai-turn.turn-released {
+  color: var(--danger);
 }
 .ai-tag {
-  color: var(--text-3);
+  color: var(--text-2);
 }
-.ai-earlier {
+.ai-link {
   align-self: flex-start;
   padding: 0;
+  border: none;
   background: none;
   font-size: var(--fs-xs);
-  color: var(--text-3);
+  color: var(--text-2);
   text-decoration: underline;
+  cursor: pointer;
 }
 .ai-msgs {
   display: flex;
@@ -7494,6 +7601,8 @@ button.horizon-head {
   gap: 6px;
 }
 .ai-msg {
+  display: flex;
+  flex-direction: column;
   padding: 6px 8px;
   border-radius: 8px;
   background: var(--surface-2);
@@ -7515,7 +7624,7 @@ button.horizon-head {
 }
 .ai-msg-head time {
   margin-left: auto;
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .ai-msg-who {
@@ -7523,6 +7632,16 @@ button.horizon-head {
 }
 .ai-msg-body {
   overflow-wrap: anywhere;
+}
+/* 長い本文は6行でたたむ(「続きを読む」で開く) */
+.ai-msg-body.clamp {
+  max-height: 9.6em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+.ai-thread.compact .ai-msg-body.clamp {
+  max-height: 4.8em;
 }
 .ai-answered {
   margin-top: 4px;
@@ -7539,6 +7658,14 @@ button.horizon-head {
   flex-wrap: wrap;
   gap: 6px;
 }
+.ai-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
 .ai-reply {
   display: flex;
   flex-direction: column;
@@ -7548,6 +7675,27 @@ button.horizon-head {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+  margin-left: auto;
+}
+/* 指で押す端末は、押す所を44pxにする */
+@media (pointer: coarse) {
+  .ai-page .btn.small,
+  .ai-kind,
+  .ai-section-toggle {
+    min-height: 44px;
+  }
+  .ai-link {
+    min-height: 32px;
+    font-size: var(--fs-sm);
+  }
+  .ai-thread-head {
+    min-height: 32px;
+  }
+}
+/* AI画面で書いている間は、下の＋とメニューを隠す(キーボードの上で送るボタンに重なった) */
+body:has(.ai-page textarea:focus) .add-fab,
+body:has(.ai-page textarea:focus) .status-fab {
+  display: none;
 }
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .ai-cols {
@@ -7588,4 +7736,23 @@ button.horizon-head {
 .sheet-item .bell-dot-unread {
   position: static;
   margin-left: auto;
+}
+
+/* 質問と履歴の箱の「閉じる」。タブの右端に置く(#209) */
+.attention-tabs button.attention-close {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 6px 10px 8px;
+  font-size: var(--fs-lg);
+  color: var(--text-2);
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  /* スマホは箱の外を暗くし、外を押すと閉じることを見せる */
+  .bell-backdrop {
+    background: rgba(10, 10, 14, 0.35);
+  }
+  .attention-tabs button.attention-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

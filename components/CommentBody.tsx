@@ -5,7 +5,7 @@ import ExternalLink from "./ExternalLink";
 
 /**
  * コメント本文の軽量レンダラー。外部ライブラリなしで
- * ```コードブロック``` / `インラインコード` / **太字** / URL自動リンク / 「- 」箇条書き
+ * ```コードブロック``` / `インラインコード` / **太字** / URL自動リンク / 「- 」箇条書き / 「| 」の表
  * だけを解釈する。Reactノードとして組み立てるのでXSSの心配はない。
  */
 
@@ -42,7 +42,50 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   const lines = text.split("\n");
   let bullets: string[] = [];
+  let rows: string[][] = [];
   let i = 0;
+
+  // AIの報告は比較を表で書く。素の「|」のまま並ぶと読めなかった(#208 のレビュー)
+  const cells = (line: string) =>
+    line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((c) => c.trim());
+  const isRule = (row: string[]) => row.length > 0 && row.every((c) => /^:?-{2,}:?$/.test(c));
+  const flushTable = () => {
+    if (rows.length === 0) return;
+    // 区切り行(|---|)があれば、その上を見出しにする
+    const ruleAt = rows.findIndex(isRule);
+    const head = ruleAt === 1 ? rows[0] : null;
+    const body = rows.filter((r, ri) => !isRule(r) && !(head && ri === 0));
+    out.push(
+      <div key={`${keyBase}-tw${i}`} className="md-table-wrap">
+        <table className="md-table">
+          {head && (
+            <thead>
+              <tr>
+                {head.map((c, ci) => (
+                  <th key={ci}>{renderInline(c, `${keyBase}-th${i}-${ci}`)}</th>
+                ))}
+              </tr>
+            </thead>
+          )}
+          <tbody>
+            {body.map((r, ri) => (
+              <tr key={ri}>
+                {r.map((c, ci) => (
+                  <td key={ci}>{renderInline(c, `${keyBase}-td${i}-${ri}-${ci}`)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+    rows = [];
+  };
 
   const flushBullets = () => {
     if (bullets.length === 0) return;
@@ -58,6 +101,12 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
 
   for (const line of lines) {
     i += 1;
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      flushBullets();
+      rows.push(cells(line));
+      continue;
+    }
+    flushTable();
     const bullet = line.match(/^\s*[-・]\s+(.*)$/);
     if (bullet) {
       bullets.push(bullet[1]);
@@ -80,6 +129,7 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
     }
   }
   flushBullets();
+  flushTable();
   return out;
 }
 
