@@ -68,12 +68,17 @@ export function RowPrio({ task, compact }: { task: ApiTask; compact: boolean }) 
   );
 }
 
-/** サブタスクの親。行では番号だけを出し、タイトルはツールチップに回す(行を3段にしない) */
+/**
+ * サブタスクの親(計画)と、その中の何段目か。題名は長いと省略し、全文はツールチップに回す(行を3段にしない)。
+ * 計画の中のどこにいるかを一覧から分かるようにする(#214)
+ */
 export function ParentRef({ task }: { task: ApiTask }) {
   if (task.parentSeq == null) return null;
+  const pos = task.parentTotal ? ` ${task.parentStep}/${task.parentTotal}` : "";
   return (
-    <span className="parent-ref" title={task.parentTitle ?? undefined}>
-      {" "}↳ #{task.parentSeq}
+    <span className="parent-ref" title={`計画 #${task.parentSeq} ${task.parentTitle ?? ""}${pos ? ` の${task.parentStep}段目(全${task.parentTotal}段)` : ""}`}>
+      {" "}↳ <span className="parent-ref-title">{task.parentTitle ?? `#${task.parentSeq}`}</span>
+      {pos}
     </span>
   );
 }

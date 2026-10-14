@@ -6,6 +6,7 @@ import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QueuedAdds from "./QueuedAdds";
+import PlansStrip, { type RunningPlan } from "./PlansStrip";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
@@ -78,6 +79,7 @@ export default function HorizonView() {
   const [radarOpen, setRadarOpen] = useState(false);
   const compact = useCompactRow();
   const [pending, setPending] = useState({ questions: 0, review: 0 });
+  const [plans, setPlans] = useState<RunningPlan[]>([]);
   // 共有プールで順番待ちのAI委任(停滞ではない)
   const [aiQueue, setAiQueue] = useState(0);
   useEffect(() => {
@@ -116,10 +118,11 @@ export default function HorizonView() {
       } catch {
         // ストレージ不可なら全部
       }
-      const [tRes, rRes, cRes] = await Promise.all([
+      const [tRes, rRes, cRes, pRes] = await Promise.all([
         fetchTasksCached(`/api/tasks?${params}`),
         fetch("/api/radar").catch(() => null),
         fetch("/api/counts").catch(() => null),
+        fetch("/api/plans").catch(() => null),
       ]);
       if (mySeq !== loadSeq.current) return;
       if (tRes.status === 401) {
@@ -141,6 +144,7 @@ export default function HorizonView() {
         const c = await cRes.json();
         setPending({ questions: c.questions ?? 0, review: c.review ?? 0 });
       }
+      if (pRes?.ok) setPlans((await pRes.json()).plans ?? []);
     } catch {
       // ポーリングで回復する
     }
@@ -294,6 +298,8 @@ export default function HorizonView() {
           )}
         </div>
       )}
+
+      <PlansStrip plans={plans} today={today} />
 
       {stale.length === 0 && aiQueue > 0 && (
         <div className="radar">

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { holidayName } from "./holidays";
-import { and, asc, desc, eq, gt, inArray, lt, lte, isNotNull, isNull, like, notInArray, notLike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, lte, isNotNull, isNull, like, ne, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
 import {
@@ -22,6 +22,7 @@ import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer }
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
 import { CLAIM_TTL_MS, claimActive, planTransition } from "./transitions";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
+import { stepPositions } from "./plans";
 
 export { CLAIM_TTL_MS, claimActive };
 
@@ -43,6 +44,9 @@ export interface Task extends Omit<TaskRow, "tags" | "links"> {
   subtaskDone?: number;
   parentSeq?: number | null;
   parentTitle?: string | null;
+  /** 計画(親)の中で何段目か・全段の数(Archive した段は数えない) */
+  parentStep?: number;
+  parentTotal?: number;
 }
 
 function parseJsonArray(value: string | null): string[] {
@@ -506,7 +510,8 @@ export function listTasks(filters: TaskFilters): Task[] {
         done: sql<number>`sum(CASE WHEN ${tasks.status} = 'done' THEN 1 ELSE 0 END)`,
       })
       .from(tasks)
-      .where(inArray(tasks.parentId, ids))
+      // Archive した段は数えない(ホームの「走っている計画」と同じ数え方。やめた段で分母が膨らまない)
+      .where(and(inArray(tasks.parentId, ids), ne(tasks.status, "archived")))
       .groupBy(tasks.parentId)
       .all();
     const statMap = new Map(childStats.map((c) => [c.parentId, c]));
@@ -520,6 +525,7 @@ export function listTasks(filters: TaskFilters): Task[] {
           .all()
       : [];
     const parentMap = new Map(parents.map((par) => [par.id, par]));
+    const positions = stepPositions(parentIds);
 
     for (const task of result) {
       const stat = statMap.get(task.id);
@@ -531,6 +537,11 @@ export function listTasks(filters: TaskFilters): Task[] {
         const par = parentMap.get(task.parentId);
         task.parentSeq = par?.seq ?? null;
         task.parentTitle = par?.title ?? null;
+        const pos = positions.get(task.id);
+        if (pos) {
+          task.parentStep = pos.step;
+          task.parentTotal = pos.total;
+        }
       }
     }
   }
