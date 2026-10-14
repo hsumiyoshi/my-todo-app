@@ -2044,7 +2044,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .app {
     flex-direction: column;
   }
-  /* サイドバーは非表示(左下のステータスボタン+シートに置き換え) */
+  /* サイドバーは非表示(右下のメニューボタン+シートに置き換え) */
   .sidebar {
     display: none;
   }
@@ -2391,7 +2391,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 
 
-/* ---- モバイル: 左下のビュー切替ボタンとボトムシート(右下は＋追加ボタン) ---- */
+/* ---- モバイル: 右下のビュー切替ボタンとボトムシート(左下は＋追加ボタン。#205 で左右を入れ替えた) ---- */
 .status-fab {
   display: none;
 }
@@ -2400,7 +2400,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .status-fab {
     display: flex;
     position: fixed;
-    left: 16px;
+    right: 16px;
     bottom: calc(18px + env(safe-area-inset-bottom));
     height: 52px;
     padding: 0 18px 0 14px;
@@ -3515,7 +3515,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   min-width: min(40%, 240px);
 }
 
-/* ===== モバイル: 右下の＋ボタンと追加モーダル(上部の入力欄は置き換え) ===== */
+/* ===== モバイル: 左下の＋ボタンと追加モーダル(上部の入力欄は置き換え) ===== */
 .add-fab {
   display: none;
 }
@@ -3527,7 +3527,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .add-fab {
     display: flex;
     position: fixed;
-    right: 16px;
+    left: 16px;
     bottom: calc(16px + env(safe-area-inset-bottom));
     width: 56px;
     height: 56px;
@@ -4233,7 +4233,7 @@ body {
     position: fixed;
     left: 10px;
     right: 10px;
-    /* 左下のビュー切替ボタン(高さ52px+余白)のすぐ上に置く。キーボード表示中はその上へ持ち上げる */
+    /* 下端のボタン(高さ52〜56px+余白)のすぐ上に置く。キーボード表示中はその上へ持ち上げる */
     bottom: max(calc(78px + env(safe-area-inset-bottom)), calc(var(--kb-inset, 0px) + 8px));
     z-index: 30;
     margin: 0;
@@ -6792,10 +6792,10 @@ button.horizon-head {
   .calendar-pane > .timeline-pane-head {
     display: none;
   }
-  /* 日・週・月は、左下のメニューと右下の＋の間に浮かべる(親指で切り替えやすい) */
+  /* 日・週・月は、左下の＋と右下のメニューの間に浮かべる(親指で切り替えやすい) */
   .page-header .seg-control.timeline-modes {
     position: fixed;
-    right: 84px;
+    left: 84px;
     bottom: calc(22px + env(safe-area-inset-bottom));
     z-index: 58;
     padding: 3px;
@@ -7567,4 +7567,25 @@ button.horizon-head {
 .chip-moved {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* スマホ: 右上のベルはメニューへ移した(#206)。AIの質問の件数は、メニューのボタンの角に出す */
+.fab-alert {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.sheet-item .bell-dot-unread {
+  position: static;
+  margin-left: auto;
 }

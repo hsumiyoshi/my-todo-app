@@ -110,7 +110,7 @@ fly machine run curlimages/curl -a sumiyoshi-todo --schedule hourly --restart no
 ```
 
 iPhone でプッシュ通知を受けるには: Safari でサイトを開く → 共有 → ホーム画面に追加 →
-追加したアイコンから起動 → サイドバー(モバイルは左下のメニュー)の「プッシュ通知を有効にする」(iOS 16.4 以降)。
+追加したアイコンから起動 → サイドバー(モバイルは右下のメニュー)の「プッシュ通知を有効にする」(iOS 16.4 以降)。
 
 ## ディスパッチ(AI委任タスクの自動起動)
 

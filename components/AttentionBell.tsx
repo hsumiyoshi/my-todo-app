@@ -5,6 +5,10 @@ import ActivityBell from "./ActivityBell";
 import QuestionBell from "./QuestionBell";
 import { KeyboardInset } from "./useKeyboardInset";
 import { useLayer } from "./useLayer";
+import { PHONE_MQ } from "./phone";
+
+/** メニューから「要対応」を開く合図(スマホ。#206) */
+export const OPEN_ATTENTION_EVENT = "todo:open-attention";
 
 type Tab = "question" | "activity";
 
@@ -18,8 +22,24 @@ const TABS: { id: Tab; label: string }[] = [
  * バッジは未回答の質問の件数だけ。締切超過はホームの「締切超過」グループで見えるので数えない。
  * 履歴は未読の点だけ
  */
-export default function AttentionBell() {
+export default function AttentionBell({
+  inMenu = false,
+  onCounts,
+}: {
+  /** スマホのメニューに置く物。ボタンを出さず、メニューの項目から開く(右上のベルはスマホでは出さない。#206) */
+  inMenu?: boolean;
+  onCounts?: (c: { question: number; activity: number }) => void;
+} = {}) {
   const [open, setOpen] = useState(false);
+  // スマホかどうか。スマホでは右上のベルの代わりに、メニューの中の物だけを動かす(同じ物が2つ動かないように)
+  const [phone, setPhone] = useState<boolean | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE_MQ);
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
   const isTopLayer = useLayer(open);
   const [tab, setTab] = useState<Tab>("question");
@@ -55,6 +75,20 @@ export default function AttentionBell() {
     setOpen((v) => !v);
   };
 
+  useEffect(() => {
+    onCounts?.(counts);
+  }, [counts, onCounts]);
+  // メニューの項目から開く
+  useEffect(() => {
+    if (!inMenu) return;
+    const onOpen = () => {
+      setTab(counts.question > 0 ? "question" : "activity");
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_ATTENTION_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_ATTENTION_EVENT, onOpen);
+  }, [inMenu, counts.question]);
+
   const badge = counts.question;
   const embed = (id: Tab) => ({
     embedded: true,
@@ -67,10 +101,14 @@ export default function AttentionBell() {
     onCount: setCount(id),
   });
 
+  // 画面の幅が分かるまでは出さない。スマホはメニューの中の物、PCは右上の物だけを出す
+  if (phone === null || (inMenu ? !phone : phone)) return null;
+
   return (
-    <div className="bell-wrap attention-bell" ref={ref}>
+    <div className={`bell-wrap attention-bell${inMenu ? " in-menu" : ""}`} ref={ref}>
       <button
         className="bell-btn"
+        hidden={inMenu}
         title="AIからの質問と更新履歴"
         aria-label={`要対応${badge > 0 ? ` ${badge}件` : ""}`}
         onClick={toggle}

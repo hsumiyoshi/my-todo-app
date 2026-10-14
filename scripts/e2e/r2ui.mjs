@@ -45,7 +45,13 @@ check("home: dateless backlog hidden", (await groupOf("UI 日付なしBacklog"))
 check("home: snoozed shown faint in 明日", (await groupOf("UI 浮上待ち明日")) === "明日" && (await m.locator(".row.snoozed-row", { hasText: "UI 浮上待ち明日" }).count()) === 1);
 const order = await m.locator(".horizon-head").evaluateAll((els) => els.map((e) => e.firstChild.textContent));
 check("home: 日付なし right after 明日", order.indexOf("日付なし") === order.indexOf("明日") + 1 || (order.indexOf("明日") === -1 && order.indexOf("日付なし") > order.indexOf("今日")), JSON.stringify(order));
-check("home: one attention bell", (await m.locator(".page-header .bell-btn").count()) === 1);
+// #206: スマホは右上のベルを出さず、メニューの「質問と履歴」から開く
+check("home: no header bell on phone", (await m.locator(".page-header .bell-btn").count()) === 0);
+await m.locator(".status-fab").tap();
+await m.waitForTimeout(300);
+check("menu: 質問と履歴 item", (await m.locator(".sheet-item", { hasText: "質問と履歴" }).count()) === 1);
+await m.locator(".sheet-overlay").click({ position: { x: 10, y: 10 } });
+await m.waitForTimeout(300);
 // long press sheet
 const row = m.locator(".row", { hasText: "UI いつでもTodo" });
 await row.scrollIntoViewIfNeeded();
