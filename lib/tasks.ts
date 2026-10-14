@@ -2715,6 +2715,18 @@ export function latestReportAt(id: string): string | null {
   );
 }
 
+/** 予定日を最後に変えた時刻(作った時のまま変えていなければ null) */
+export function lastScheduleChangeAt(id: string): string | null {
+  return (
+    getDb()
+      .select({ at: activityLog.createdAt })
+      .from(activityLog)
+      .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "update"), like(activityLog.detail, '%"scheduledDate"%')))
+      .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+      .get()?.at ?? null
+  );
+}
+
 /** タスクごとの最新の差し戻しのコメント(本文と時刻) */
 export function latestRejectionByTask(): Map<string, { text: string; at: string }> {
   const rows = getDb()
