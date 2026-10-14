@@ -145,6 +145,10 @@ export default function AttentionBell({
                 {t.id !== "activity" && counts[t.id] > 0 && <span className="nav-count">{counts[t.id]}</span>}
               </button>
             ))}
+            {/* 閉じる操作を目に見える形で置く(外を押す・Escape だけでは閉じ方が分からなかった。#209) */}
+            <button type="button" className="attention-close" onClick={() => setOpen(false)} aria-label="質問と履歴を閉じる">
+              ✕
+            </button>
           </div>
         )}
         {/* 2つとも常にマウントしておく(件数の取得、通知・行リンクからの呼び出しを受けるため) */}

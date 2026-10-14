@@ -7589,3 +7589,21 @@ button.horizon-head {
   position: static;
   margin-left: auto;
 }
+
+/* 質問と履歴の箱の「閉じる」。タブの右端に置く(#209) */
+.attention-tabs button.attention-close {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 6px 10px 8px;
+  font-size: var(--fs-lg);
+  color: var(--text-2);
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  /* スマホは箱の外を暗くし、外を押すと閉じることを見せる */
+  .bell-backdrop {
+    background: rgba(10, 10, 14, 0.35);
+  }
+  .attention-tabs button.attention-close {
+    min-width: 44px;
+  }
+}
