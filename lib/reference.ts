@@ -1,4 +1,4 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { referenceItems, referenceUses } from "./schema";
 import type { Actor } from "./auth";
@@ -13,11 +13,13 @@ import { getTask, logActivity, ValidationError } from "./tasks";
  */
 
 export interface ReferenceItem {
+  /** 画面で直す・消す時に使う */
+  id: number;
   pattern: string;
   note: string;
   source?: string;
   url?: string;
-  /** 当てた回数 */
+  /** 使った回数(画面の「使った」を押した回数) */
   uses: number;
 }
 export interface ReferenceScene {
@@ -63,6 +65,7 @@ export function getReference(): { scenes: ReferenceScene[]; updatedAt: string | 
       scenes.push(sc);
     }
     sc.items.push({
+      id: r.id,
       pattern: r.pattern,
       note: r.note,
       ...(r.source ? { source: r.source } : {}),
@@ -207,11 +210,148 @@ export function recordReferenceUse(scene: number, pattern: string, taskId: strin
   if (!item) throw new ValidationError("その型はリファレンスにありません");
   if (taskId) {
     if (!getTask(taskId)) throw new ValidationError("タスクが見つかりません");
-    logActivity(taskId, actor, "reference", { text: `🧭 当てた型: ${item.pattern}(場面${item.scene}: ${item.sceneTitle})` });
+    logActivity(taskId, actor, "reference", { text: `🧭 使った型: ${item.pattern}(場面${item.scene}: ${item.sceneTitle})` });
   }
   db.insert(referenceUses)
     .values({ scene, pattern: item.pattern, taskId: taskId ?? null, createdAt: new Date().toISOString(), createdBy: actor })
     .run();
   const n = db.get<{ n: number }>(sql`SELECT count(*) AS n FROM reference_uses WHERE pattern = ${item.pattern}`);
   return { uses: Number(n?.n ?? 0) };
+}
+
+/** 画面から1件を足す・直す時の中身 */
+export interface ReferenceItemInput {
+  pattern?: unknown;
+  note?: unknown;
+  source?: unknown;
+  url?: unknown;
+}
+
+function stampBy(actor: Actor) {
+  return sql`INSERT OR REPLACE INTO meta (key, value) VALUES (${META_KEY}, ${JSON.stringify({ at: new Date().toISOString(), by: actor })})`;
+}
+
+function checkUrl(url: string | undefined): string | null {
+  if (url && !/^https?:\/\//.test(url)) throw new ValidationError("url は http(s) で始めてください");
+  return url ?? null;
+}
+
+/**
+ * 画面から型を1件足す(#225)。場面は今ある物だけ。場面の末尾に足す。
+ * AIの set_reference と同じ上限・同じ文言の重なりの検めを使う
+ */
+export function addReferenceItem(scene: number, input: ReferenceItemInput, actor: Actor): ReferenceItem {
+  const db = getDb();
+  const cur = db.select().from(referenceItems).where(eq(referenceItems.scene, scene)).all();
+  if (!cur.length) throw new ValidationError(`場面${scene}はありません`);
+  if (cur.length >= LIMITS.items) throw new ValidationError(`場面${scene}の型は${LIMITS.items}件までです`);
+  const pattern = text(input.pattern, "型", LIMITS.pattern)!;
+  if (cur.some((r) => r.pattern === pattern)) throw new ValidationError(`場面${scene}に同じ型があります: ${pattern}`);
+  const row = {
+    scene,
+    sceneTitle: cur[0].sceneTitle,
+    sceneWhen: cur[0].sceneWhen,
+    pattern,
+    note: text(input.note, "一言", LIMITS.note)!,
+    source: text(input.source, "出典", LIMITS.source, false) ?? null,
+    sourceUrl: checkUrl(text(input.url, "url", LIMITS.url, false)),
+    sort: cur.reduce((m, r) => Math.max(m, r.sort), -1) + 1,
+  };
+  let id = 0;
+  db.transaction((tx) => {
+    id = Number(tx.insert(referenceItems).values(row).run().lastInsertRowid);
+    tx.run(stampBy(actor));
+  });
+  return { id, pattern, note: row.note, ...(row.source ? { source: row.source } : {}), ...(row.sourceUrl ? { url: row.sourceUrl } : {}), uses: 0 };
+}
+
+/**
+ * 画面から型を1件直す(#225)。渡した欄だけを変える(出典・url は空で消す)。
+ * 型の文言を変えた時は、使った記録もその場面の分だけ新しい文言へ移す(回数を引き継ぐ)
+ */
+export function updateReferenceItem(id: number, input: ReferenceItemInput, actor: Actor): void {
+  const db = getDb();
+  const row = db.select().from(referenceItems).where(eq(referenceItems.id, id)).get();
+  if (!row) throw new ValidationError("その型はリファレンスにありません");
+  const patch: Partial<Row> = {};
+  if (input.pattern !== undefined) {
+    const pattern = text(input.pattern, "型", LIMITS.pattern)!;
+    const dup = db
+      .select()
+      .from(referenceItems)
+      .where(eq(referenceItems.scene, row.scene))
+      .all()
+      .some((r) => r.id !== id && r.pattern === pattern);
+    if (dup) throw new ValidationError(`場面${row.scene}に同じ型があります: ${pattern}`);
+    patch.pattern = pattern;
+  }
+  if (input.note !== undefined) patch.note = text(input.note, "一言", LIMITS.note)!;
+  if (input.source !== undefined) patch.source = text(input.source, "出典", LIMITS.source, false) ?? null;
+  if (input.url !== undefined) patch.sourceUrl = checkUrl(text(input.url, "url", LIMITS.url, false));
+  if (!Object.keys(patch).length) return;
+  db.transaction((tx) => {
+    tx.update(referenceItems).set(patch).where(eq(referenceItems.id, id)).run();
+    if (patch.pattern && patch.pattern !== row.pattern)
+      tx.update(referenceUses)
+        .set({ pattern: patch.pattern })
+        .where(and(eq(referenceUses.pattern, row.pattern), eq(referenceUses.scene, row.scene)))
+        .run();
+    tx.run(stampBy(actor));
+  });
+}
+
+/** 消した型の中身。取り消しで同じ場所へ戻すのに使う */
+export type DeletedReferenceItem = typeof referenceItems.$inferSelect;
+
+/**
+ * 画面から型を消す(#225)。まとめて消せる。使った記録は残す(戻した時に回数も戻る)。
+ * 消した行をそのまま返し、取り消し(restoreReferenceItems)に渡す
+ */
+export function deleteReferenceItems(ids: number[], actor: Actor): DeletedReferenceItem[] {
+  if (!ids.length) throw new ValidationError("消す型を選んでください");
+  const db = getDb();
+  const rows = db.select().from(referenceItems).where(inArray(referenceItems.id, ids)).all();
+  if (rows.length !== new Set(ids).size) throw new ValidationError("リファレンスに無い型が含まれています");
+  db.transaction((tx) => {
+    tx.delete(referenceItems).where(inArray(referenceItems.id, ids)).run();
+    tx.run(stampBy(actor));
+  });
+  return rows;
+}
+
+/** 消した型を元の場所へ戻す(取り消し)。その間に同じ場面へ同じ文言の型が足されていれば、その型は戻さない */
+export function restoreReferenceItems(raw: unknown, actor: Actor): number {
+  if (!Array.isArray(raw) || !raw.length) throw new ValidationError("戻す型がありません");
+  // 画面から戻ってきた中身なので、足す時と同じように検める
+  const rows: DeletedReferenceItem[] = (raw as Record<string, unknown>[]).map((r) => {
+    if (!Number.isInteger(r?.id) || !Number.isInteger(r?.scene) || !Number.isInteger(r?.sort)) throw new ValidationError("戻す型の形が違います");
+    return {
+      id: r.id as number,
+      scene: r.scene as number,
+      sceneTitle: text(r.sceneTitle, "場面の名前", LIMITS.title)!,
+      sceneWhen: text(r.sceneWhen, "こんなとき", LIMITS.when, false) ?? null,
+      pattern: text(r.pattern, "型", LIMITS.pattern)!,
+      note: text(r.note, "一言", LIMITS.note)!,
+      source: text(r.source, "出典", LIMITS.source, false) ?? null,
+      sourceUrl: checkUrl(text(r.sourceUrl, "url", LIMITS.url, false)),
+      sort: r.sort as number,
+    };
+  });
+  const db = getDb();
+  let n = 0;
+  db.transaction((tx) => {
+    for (const r of rows) {
+      const clash = tx
+        .select()
+        .from(referenceItems)
+        .where(eq(referenceItems.scene, r.scene))
+        .all()
+        .some((c) => c.id === r.id || c.pattern === r.pattern);
+      if (clash) continue;
+      tx.insert(referenceItems).values(r).run();
+      n++;
+    }
+    tx.run(stampBy(actor));
+  });
+  return n;
 }

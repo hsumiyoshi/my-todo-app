@@ -9,7 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
 import { activityLog } from "../lib/schema";
 import { createTask, ValidationError } from "../lib/tasks";
-import { getReference, recordReferenceUse, setReference } from "../lib/reference";
+import { addReferenceItem, deleteReferenceItems, getReference, recordReferenceUse, restoreReferenceItems, setReference, updateReferenceItem } from "../lib/reference";
 
 const AI = "ai:claude-code:haruki";
 const throwsWith = (fn: () => unknown, re: RegExp) =>
@@ -58,7 +58,7 @@ test("リファレンス: 当てるとタスクの履歴に1行残り、入れ�
     .where(and(eq(activityLog.taskId, t.id), eq(activityLog.action, "reference")))
     .all();
   assert.equal(logs.length, 1);
-  assert.match(logs[0].detail ?? "", /当てた型: 未完了は成果ゼロ/);
+  assert.match(logs[0].detail ?? "", /使った型: 未完了は成果ゼロ/);
   // コメントにはしない(AI担当のタスクで人間からの指示として扱われる)
   assert.equal(getDb().select().from(activityLog).where(and(eq(activityLog.taskId, t.id), eq(activityLog.action, "comment"))).all().length, 0);
   // 型が減る入れ替えは replaceAll の時だけ通す(merge の付け忘れで全部消えた)
@@ -110,4 +110,55 @@ test("リファレンス(#168): merge で新しい場面を足す時は title �
   // 丸ごと入れ替え(merge なし)では、場面の title を省けない
   throwsWith(() => setReference([{ no: 1, items: [{ pattern: "p", note: "n" }] }], AI), /title/);
   assert.equal(getReference().scenes[0].items.length, 2);
+});
+
+const itemOf = (scene: number, pattern: string) => getReference().scenes.find((s) => s.no === scene)!.items.find((i) => i.pattern === pattern)!;
+
+test("リファレンス(#225): 画面から型を足す。場面の末尾に入り、同じ場面の同じ文言・無い場面・http 以外の URL は断る", () => {
+  setReference(SCENES, AI, { replaceAll: true });
+  const it = addReferenceItem(3, { pattern: "撤退の線を先に書く", note: "やめる条件を文にする", source: "本", url: "https://example.com/q" }, "human");
+  assert.equal(it.uses, 0);
+  assert.deepEqual(getReference().scenes[1].items.map((i) => i.pattern), ["判断と決断を分ける", "撤退の線を先に書く"]);
+  assert.equal(getReference().updatedBy, "human");
+  throwsWith(() => addReferenceItem(3, { pattern: "撤退の線を先に書く", note: "n" }, "human"), /同じ型/);
+  throwsWith(() => addReferenceItem(8, { pattern: "p", note: "n" }, "human"), /場面8はありません/);
+  throwsWith(() => addReferenceItem(3, { pattern: "p", note: "n", url: "docs/a.md" }, "human"), /http/);
+  throwsWith(() => addReferenceItem(3, { pattern: "p", note: "" }, "human"), /一言/);
+});
+
+test("リファレンス(#225): 画面から型を直す。文言を変えると使った回数も引き継ぎ、出典は空で消せる", () => {
+  setReference(SCENES, AI, { replaceAll: true });
+  recordReferenceUse(1, "未完了は成果ゼロ", null, "human");
+  const before = itemOf(1, "未完了は成果ゼロ").uses;
+  const id = itemOf(1, "未完了は成果ゼロ").id;
+  updateReferenceItem(id, { pattern: "終わらせて初めて成果", source: "", url: "" }, "human");
+  const it = itemOf(1, "終わらせて初めて成果");
+  assert.equal(it.uses, before);
+  assert.equal(it.source, undefined);
+  assert.equal(it.url, undefined);
+  assert.equal(it.note, "完了の形を先に書く");
+  throwsWith(() => updateReferenceItem(id, { pattern: "完了条件を相手の言葉のまま書く" }, "human"), /同じ型/);
+  throwsWith(() => updateReferenceItem(99999, { note: "n" }, "human"), /ありません/);
+});
+
+test("リファレンス(#225): 選んだ型をまとめて消し、取り消すと同じ場所と回数で戻る", () => {
+  setReference(SCENES, AI, { replaceAll: true });
+  recordReferenceUse(1, "完了条件を相手の言葉のまま書く", null, "human");
+  const uses = itemOf(1, "完了条件を相手の言葉のまま書く").uses;
+  const ids = [itemOf(1, "完了条件を相手の言葉のまま書く").id, itemOf(3, "判断と決断を分ける").id];
+  const deleted = deleteReferenceItems(ids, "human");
+  assert.equal(deleted.length, 2);
+  assert.deepEqual(getReference().scenes.map((s) => s.no), [1]);
+  assert.deepEqual(getReference().scenes[0].items.map((i) => i.pattern), ["未完了は成果ゼロ"]);
+  // 画面から戻ってきた中身(JSON を通した物)で戻す
+  assert.equal(restoreReferenceItems(JSON.parse(JSON.stringify(deleted)), "human"), 2);
+  const sc = getReference().scenes;
+  assert.deepEqual(sc.map((s) => s.no), [1, 3]);
+  assert.deepEqual(sc[0].items.map((i) => i.pattern), ["未完了は成果ゼロ", "完了条件を相手の言葉のまま書く"]);
+  assert.equal(itemOf(1, "完了条件を相手の言葉のまま書く").uses, uses);
+  // もう一度戻しても、同じ型は重ねない
+  assert.equal(restoreReferenceItems(JSON.parse(JSON.stringify(deleted)), "human"), 0);
+  throwsWith(() => deleteReferenceItems([], "human"), /選んで/);
+  throwsWith(() => deleteReferenceItems([99999], "human"), /無い型/);
+  throwsWith(() => restoreReferenceItems([{ id: 1, scene: 1, sort: 0, sceneTitle: "x", pattern: "p", note: "n", sourceUrl: "file:///etc" }], "human"), /http/);
 });

@@ -410,7 +410,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                   </div>
                 </>
               )}
-              {/* 決める前に、場面3の型を引ける(当てたら質問のタスクの履歴に1行残る) */}
+              {/* 決める前に、場面3の型を引ける(使ったら質問のタスクの履歴に1行残る) */}
               <ReferenceHint scene={3} taskId={current.taskId} lead="決める前に(場面3: 決めるとき)" />
             </div>
           )}

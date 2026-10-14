@@ -972,7 +972,7 @@ export default function TaskDetail({
           onArchived={handleArchived}
         />
       )}
-      {/* 仕事の節目に、逆引きリファレンスのその場面の型を出す(当てたら履歴に1行残る) */}
+      {/* 仕事の節目に、逆引きリファレンスのその場面の型を出す(使ったら履歴に1行残る) */}
       {refScene && <ReferenceHint scene={refScene.no} taskId={task.id} lead={refScene.lead} />}
       {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
       {archivedHere && task.status === "archived" && (
