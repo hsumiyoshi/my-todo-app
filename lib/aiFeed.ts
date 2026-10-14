@@ -187,6 +187,11 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       tq.some((q) => q.askedBy === actor) ||
       cs.some((c) => c.actor === actor);
     if (!mine) continue;
+    // 担当のAIが決まっている物は、そのAIの列にだけ出す。
+    // 前に書いたAIの列にも残り、そこでは別のAIの番なのに「受け取り待ち」と出ていた(#210)
+    const owner =
+      row.assigneeType === "ai" && row.assigneeId ? row.assigneeId : row.claimedBy?.startsWith("ai:") ? row.claimedBy.slice(3) : null;
+    if (owner && owner !== aiId) continue;
 
     const msgs: FeedMessage[] = [];
     // 依頼の題名は見出しに出るので、説明だけを依頼として出す(題名を2回読ませていた)
