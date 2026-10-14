@@ -7753,5 +7753,6 @@ body:has(.ai-page textarea:focus) .status-fab {
   }
   .attention-tabs button.attention-close {
     min-width: 44px;
+    min-height: 44px;
   }
 }
