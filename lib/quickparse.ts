@@ -81,9 +81,11 @@ function resolveDate(token: string, today: string): string | undefined {
  * 呼び名・呼び名から末尾の「AI」を除いた物・セッション名の後ろ半分の、どれかと一致すれば名指し
  */
 export function aiMention(word: string, aliases: Record<string, string>): string | undefined {
-  if (!word.startsWith("@") || word.length < 2) return undefined;
   const norm = (v: string) => v.normalize("NFKC").trim().toLowerCase();
-  const name = norm(word.slice(1));
+  // 全角の ＠ と、文末の句読点(「@事業、」「@開発AI。」)も受け付ける
+  const w = norm(word).replace(/[、。,.!?]+$/, "");
+  if (!w.startsWith("@") || w.length < 2) return undefined;
+  const name = w.slice(1);
   for (const [id, alias] of Object.entries(aliases)) {
     const names = [alias, alias.replace(/\s*ai$/i, ""), id.replace(/^[\w-]+:/, "")].map(norm).filter(Boolean);
     if (names.includes(name)) return id;

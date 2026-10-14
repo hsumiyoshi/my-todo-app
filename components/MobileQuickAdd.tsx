@@ -9,7 +9,7 @@ import MiniTimeline, { useDayBlocks } from "./MiniTimeline";
 import { ADD_STATUSES, QUICKADD_AT_EVENT, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { formatTime, shiftDate, toLocalDatetime, todayLocal } from "./TimelinePane";
 import { openTask } from "./taskActions";
-import { STATUS_LABELS } from "./types";
+import { STATUS_LABELS, clientAliases } from "./types";
 import { useAiSessions, aiOptionLabel } from "./useAiSessions";
 import { useLayer } from "./useLayer";
 
@@ -63,12 +63,25 @@ function md(date: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAY[d.getDay()]})`;
 }
 
+/** AI画面で開いているAI(AiView が書く)。AI画面の＋は、そのAIへ頼む形で開く */
+export const AI_ACTIVE_KEY = "todo:ai-active";
+function aiPagePick(): Partial<Picks> | undefined {
+  try {
+    const id = sessionStorage.getItem(AI_ACTIVE_KEY);
+    return id ? { who: `ai:${id}` } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 置き場の自動の決め方(記法の @ai・日付も含めてサーバーと同じ順で決める) */
 function autoPlace(p: Picks, text: string): string {
   if (p.place) return p.place;
   if (p.who !== "human" || p.day || p.due) return "todo";
-  const chips = parsedChips(text);
-  return chips.some((c) => c === "AIへ" || c.startsWith("予定") || c.startsWith("締切") || c.startsWith("時間")) ? "todo" : "inbox";
+  // 記法を直接読む(「@事業」のチップは「事業AIへ」になり、「AIへ」との一致では受信箱へ落ちていた)
+  if (!text.trim()) return "inbox";
+  const q = parseQuickInput(text, todayLocal(), clientAliases());
+  return q.assigneeType === "ai" || q.scheduledDate || q.dueDate || q.timeBlockStart ? "todo" : "inbox";
 }
 
 /**
@@ -97,6 +110,14 @@ export default function MobileQuickAdd() {
       return next;
     });
   const [picks, setPicksRaw] = useState<Picks>(EMPTY);
+  // AI画面の＋で入れた名指し。そのまま閉じたら外す(ほかの画面の＋まで、そのAIへ頼む形で開いた)
+  const aiPrefill = useRef<string | null>(null);
+  useEffect(() => {
+    if (open || !aiPrefill.current) return;
+    const who = aiPrefill.current;
+    aiPrefill.current = null;
+    setPicksRaw((p) => (p.who === who ? { ...p, who: "human" } : p));
+  }, [open]);
   const setPicks = (patch: Partial<Picks>) => setPicksRaw((p) => ({ ...p, ...patch }));
   const [panel, setPanel] = useState<Panel>(null);
   const [saving, setSaving] = useState(false);
@@ -280,7 +301,15 @@ export default function MobileQuickAdd() {
 
   return (
     <>
-      <button className="add-fab" onClick={() => openModal()} aria-label="タスクを追加">
+      <button
+        className="add-fab"
+        onClick={() => {
+          const pick = pathname === "/ai" ? aiPagePick() : undefined;
+          aiPrefill.current = pick?.who ?? null;
+          openModal(pick);
+        }}
+        aria-label="タスクを追加"
+      >
         <svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
           <path d="M8 2.5v11M2.5 8h11" />
         </svg>

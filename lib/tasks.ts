@@ -695,15 +695,18 @@ export const AUTO_REVIEWER = "policy:auto";
 /** 相談・調査として頼んだ物(このタグがあると、AIの完了を自動承認する。#196) */
 export const CONSULT_TAGS = ["相談", "調査"] as const;
 export function isConsultation(row: { tags: string | string[] | null }): boolean {
-  let tags: unknown = row.tags;
-  if (typeof tags === "string") {
-    try {
-      tags = JSON.parse(tags);
-    } catch {
-      return false;
-    }
+  return parseTags(row.tags).some((t) => (CONSULT_TAGS as readonly string[]).includes(t));
+}
+/** 台帳の行(JSON 文字列)でも API の形(配列)でも、タグの配列にする */
+function parseTags(raw: string | string[] | null): string[] {
+  if (Array.isArray(raw)) return raw.map(String);
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
   }
-  return Array.isArray(tags) && tags.some((t) => (CONSULT_TAGS as readonly string[]).includes(String(t)));
 }
 
 /**
@@ -1188,6 +1191,14 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
   if (patch.recur !== undefined && (patch.recur || "") !== (existing.recur ?? "") && humanOwns(existing, "recur")) {
     throw new ValidationError("繰り返しは人間が決めます。変えたい時は ask_human で提案してください");
   }
+  // 相談・調査のタグは、付くと完了が自動承認になる。AIが自分で付けると検収を飛ばせた(#208 のレビュー)
+  if (patch.tags !== undefined) {
+    const before = new Set(parseTags(existing.tags));
+    const added = patch.tags.filter((t) => (CONSULT_TAGS as readonly string[]).includes(t) && !before.has(t));
+    if (added.length > 0) {
+      throw new ValidationError(`「${added.join("・")}」のタグは人間が付けます(付けると完了が自動承認になるため)`);
+    }
+  }
   // 判断待ちの持ち主の確認を、着手元の確認より先に行う(他人の質問中は、その理由で断る)
   if (existing.status === "waiting" && !opts.allowWaiting) {
     const askers = openQuestionAskers(existing.id);
@@ -1638,7 +1649,8 @@ export function updateTask(
     // ただし差し戻し後のやり直しは人間が確かめる(指摘が検証されないまま閉じるのを防ぐ)
     if (
       actor.startsWith("ai:") &&
-      ((updated.recur && updated.acceptance) || isConsultation(updated)) &&
+      // 相談・調査かは、この更新の前のタグで決める(完了と同じ更新で付けたタグで自動承認しない)
+      ((updated.recur && updated.acceptance) || isConsultation(existing)) &&
       latestReviewResult(id) !== "reject" &&
       // AIに委任した日課だけ。人間担当の日課をAIが手伝って完了した物は、人間が確かめる
       updated.assigneeType === "ai" &&
@@ -3413,7 +3425,7 @@ export function completeTask(
   // 人間の検収が要る納品は、人間へ知らせる(質問しか届かず、納品に気づけなかった)。
   // 相談・調査の答えは自動承認でも知らせる(読むまでが依頼なので)
   if (actor.startsWith("ai:") && done.reviewedBy !== AUTO_REVIEWER) notifyDelivered(done, actor, text);
-  else if (actor.startsWith("ai:") && isConsultation(done)) notifyDelivered(done, actor, text, { answered: true });
+  else if (actor.startsWith("ai:") && isConsultation(existing)) notifyDelivered(done, actor, text, { answered: true });
   return {
     task: done,
     autoApproved: done.reviewedBy === AUTO_REVIEWER,

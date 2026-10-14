@@ -1,13 +1,14 @@
-import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, questions, tasks } from "./schema";
 import { DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
 import { toApi, type Task } from "./tasks";
 
 /**
- * AI画面(/ai)の材料: 呼び名のあるAIごとに、最近のやりとりをタスク単位で並べる(#196)。
+ * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
  * Desktop で3人のAIを並べて使っていた形を、アプリの中で再現する。
- * やりとり = 人間の依頼(人間が起票した名指しタスクの題名と説明)・コメント・完了報告・質問と回答・差し戻し
+ * やりとり = 人間の依頼(説明)・コメント・完了報告・質問と回答・差し戻し。
+ * 人間が関わっていないタスク(AIが自分で起こして書いているだけの物)は出さない(#208 のレビュー)
  */
 
 export type FeedKind = "request" | "comment" | "report" | "question" | "reject";
@@ -23,18 +24,31 @@ export interface FeedMessage {
   question?: { id: number; options: string[]; answer: string | null };
 }
 
+/**
+ * 誰の番か。ask=質問に答える review=検収する released=名指しが外れて誰も拾っていない
+ * ai=AIの番(返事待ち・作業中) done=終わった(承認済み・自動承認)
+ */
+export type FeedPhase = "ask" | "review" | "released" | "ai" | "done";
+
 export interface FeedThread {
   task: Task;
-  /** 古い順。最後の MAX_MESSAGES 件 */
+  /** 古い順。最後の MAX_MESSAGES 件(未回答の質問は必ず含める) */
   messages: FeedMessage[];
   /** 省いた古いやりとりの数 */
   earlier: number;
   lastAt: string;
   /** AIの最後の発言の時刻(未読の判定に使う) */
   lastAiAt: string | null;
+  /** 人間の最後の発言の時刻(返した後は未読にしない) */
+  lastHumanAt: string | null;
   openQuestionId: number | null;
   /** AIが完了にして、人間がまだ検収していない */
   needsReview: boolean;
+  phase: FeedPhase;
+  /** ここからの返信が、このAIの作業キューに届くか(AI担当で、名指しがこのAIか無い物) */
+  canReply: boolean;
+  /** AIが受け取ったか(占有・作業中・人間の最後の発言より後の発言のどれか) */
+  started: boolean;
 }
 
 export interface FeedColumn {
@@ -42,7 +56,11 @@ export interface FeedColumn {
   label: string;
   /** 「頼む」欄で作るタスクに付けるプロジェクト(このAIへの名指しで一番多い物) */
   project: string | null;
+  /** このAIが最後に台帳を動かした時刻 */
+  lastActiveAt: string | null;
   threads: FeedThread[];
+  /** 上限で出さなかったスレッドの数 */
+  more: number;
 }
 
 export const FEED_DAYS = 21;
@@ -58,7 +76,7 @@ export function feedAis(): { id: string; label: string }[] {
 }
 const rank = (order: string[], id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
 
-function parseDetail(detail: string | null): { text?: string; kind?: string } {
+function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null } {
   try {
     const v = JSON.parse(detail ?? "{}");
     return v && typeof v === "object" ? v : {};
@@ -90,83 +108,164 @@ function homeProject(aiId: string, now: number): string | null {
   return row?.project ?? null;
 }
 
+const OPEN = (status: string) => status !== "done" && status !== "archived";
+
 /** 1人のAIの列。now はテストで時刻を固定するため */
 export function aiFeedColumn(aiId: string, label: string, now = Date.now()): FeedColumn {
   const db = getDb();
   const since = new Date(now - FEED_DAYS * 86_400_000).toISOString();
   const actor = `ai:${aiId}`;
-  const ids = new Set<string>();
-  // このAIが書いた・聞いた物
-  for (const r of db
-    .select({ id: activityLog.taskId })
-    .from(activityLog)
-    .where(and(eq(activityLog.actor, actor), eq(activityLog.action, "comment"), gte(activityLog.createdAt, since)))
-    .all())
-    ids.add(r.id);
-  for (const r of db.select({ id: questions.taskId }).from(questions).where(and(eq(questions.askedBy, actor), gte(questions.createdAt, since))).all())
-    ids.add(r.id);
-  // 人間がこのAIに頼んだ物(返事がまだでも、頼んだことが見えるように)と、人間がコメントした名指しの物
-  for (const r of db
-    .select({ id: tasks.id })
-    .from(tasks)
-    .where(and(eq(tasks.assigneeId, aiId), eq(tasks.createdBy, "human"), gte(tasks.createdAt, since)))
-    .all())
-    ids.add(r.id);
-  for (const r of db
-    .select({ id: activityLog.taskId })
-    .from(activityLog)
-    .innerJoin(tasks, eq(tasks.id, activityLog.taskId))
-    .where(and(eq(tasks.assigneeId, aiId), eq(activityLog.actor, "human"), eq(activityLog.action, "comment"), gte(activityLog.createdAt, since)))
-    .all())
-    ids.add(r.id);
 
-  const list = ids.size ? db.select().from(tasks).where(and(inArray(tasks.id, [...ids]), ne(tasks.status, "archived"))).all() : [];
-  const threads: FeedThread[] = [];
-  for (const row of list) {
-    const msgs: FeedMessage[] = [];
-    if (row.createdBy === "human" && row.assigneeType === "ai") {
-      msgs.push({ key: "req", actor: "human", kind: "request", text: row.description?.trim() ? `${row.title}\n\n${row.description.trim()}` : row.title, at: row.createdAt });
-    }
-    for (const c of db
-      .select()
+  // ---- 候補を集める(題名や本文はまだ読まない) ----
+  const ids = new Set<string>();
+  const add = (rows: { id: string }[]) => rows.forEach((r) => ids.add(r.id));
+  // 人間がこのAIに頼んだ物(返事がまだでも、頼んだことが見えるように)。終わっていない物は窓に関係なく出す
+  add(
+    db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.assigneeId, aiId), eq(tasks.createdBy, "human"), sql`(${tasks.status} NOT IN ('done','archived') OR ${tasks.updatedAt} >= ${since})`))
+      .all()
+  );
+  // このAIが占有している物・完了した物(共有プールから拾った依頼)
+  add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.claimedBy, actor), ne(tasks.status, "archived"))).all());
+  add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.completedBy, actor), gte(tasks.completedAt, since))).all());
+  // このAIが書いた・聞いた物
+  add(
+    db
+      .select({ id: activityLog.taskId })
       .from(activityLog)
-      .where(and(eq(activityLog.taskId, row.id), eq(activityLog.action, "comment")))
-      .all()) {
-      if (c.actor === "system") continue;
+      .where(and(eq(activityLog.actor, actor), eq(activityLog.action, "comment"), gte(activityLog.createdAt, since)))
+      .all()
+  );
+  add(db.select({ id: questions.taskId }).from(questions).where(and(eq(questions.askedBy, actor), gte(questions.createdAt, since))).all());
+  // 未回答の質問は窓に関係なく出す(古い質問ほど答えを待たせている)
+  add(db.select({ id: questions.taskId }).from(questions).where(and(eq(questions.askedBy, actor), isNull(questions.answeredAt))).all());
+  // このAIの名指しが24時間で外れた依頼(誰も拾っていないまま消えていた)
+  const releasedIds = new Set(
+    db
+      .select({ id: activityLog.taskId })
+      .from(activityLog)
+      .where(and(eq(activityLog.action, "release"), like(activityLog.detail, `%"releasedAssignee":${JSON.stringify(aiId)}%`)))
+      .all()
+      .map((r) => r.id)
+  );
+  releasedIds.forEach((id) => ids.add(id));
+  if (!ids.size) return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), threads: [], more: 0 };
+
+  const idList = [...ids];
+  const rows = db.select().from(tasks).where(and(inArray(tasks.id, idList), ne(tasks.status, "archived"))).all();
+  const comments = db
+    .select()
+    .from(activityLog)
+    .where(and(inArray(activityLog.taskId, idList), eq(activityLog.action, "comment"), ne(activityLog.actor, "system")))
+    .orderBy(activityLog.createdAt, activityLog.id)
+    .all();
+  const qs = db.select().from(questions).where(inArray(questions.taskId, idList)).all();
+  const byTask = <T extends { taskId: string }>(list: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const x of list) m.set(x.taskId, [...(m.get(x.taskId) ?? []), x]);
+    return m;
+  };
+  const commentsOf = byTask(comments);
+  const questionsOf = byTask(qs);
+
+  const threads: FeedThread[] = [];
+  for (const row of rows) {
+    const cs = commentsOf.get(row.id) ?? [];
+    const tq = questionsOf.get(row.id) ?? [];
+    const humanAsked = row.createdBy === "human" && row.assigneeType === "ai";
+    const humanWrote = cs.some((c) => c.actor === "human");
+    // 人間が関わっていない物(AIが自分で起こした作業の途中経過だけ)は出さない
+    if (!humanAsked && !humanWrote && tq.length === 0) continue;
+    const released = releasedIds.has(row.id) && !row.assigneeId && OPEN(row.status) && !row.claimedBy;
+    const mine =
+      row.assigneeId === aiId ||
+      row.claimedBy === actor ||
+      row.completedBy === actor ||
+      released ||
+      tq.some((q) => q.askedBy === actor) ||
+      cs.some((c) => c.actor === actor);
+    if (!mine) continue;
+
+    const msgs: FeedMessage[] = [];
+    // 依頼の題名は見出しに出るので、説明だけを依頼として出す(題名を2回読ませていた)
+    if (humanAsked && row.description?.trim()) {
+      msgs.push({ key: "req", actor: "human", kind: "request", text: row.description.trim(), at: row.createdAt });
+    }
+    for (const c of cs) {
       const d = parseDetail(c.detail);
       // 回答は質問の欄に添えて出す。取り下げ・台帳の注記は、やりとりではないので出さない
       if (d.kind === "answer" || d.kind === "withdraw" || d.kind === "note") continue;
       const kind: FeedKind = d.kind === "report" ? "report" : d.kind === "reject" ? "reject" : "comment";
       msgs.push({ key: `c${c.id}`, actor: c.actor, kind, text: String(d.text ?? ""), at: c.createdAt });
     }
-    let openQuestionId: number | null = null;
-    for (const q of db.select().from(questions).where(eq(questions.taskId, row.id)).all()) {
-      if (!q.answeredAt) openQuestionId = q.id;
-      msgs.push({
+    let openQuestion: FeedMessage | null = null;
+    for (const q of tq) {
+      const m: FeedMessage = {
         key: `q${q.id}`,
         actor: q.askedBy,
         kind: "question",
         text: q.text,
         at: q.createdAt,
         question: { id: q.id, options: parseOptions(q.options), answer: q.answeredAt ? q.answer : null },
-      });
+      };
+      if (!q.answeredAt) openQuestion = m;
+      msgs.push(m);
     }
-    if (!msgs.length) continue;
     // 同じ時刻なら依頼を先に置く(起票と同じ瞬間に書かれたコメントより前)
     msgs.sort((a, b) => a.at.localeCompare(b.at) || Number(b.kind === "request") - Number(a.kind === "request") || a.key.localeCompare(b.key));
-    const ai = msgs.filter((m) => m.actor.startsWith("ai:"));
+    const lastAt = msgs.length ? msgs[msgs.length - 1].at : row.updatedAt;
+    const aiMsgs = msgs.filter((m) => m.actor.startsWith("ai:"));
+    const humanMsgs = msgs.filter((m) => m.actor === "human");
+    // 回答も人間の発言として数える(答えた後に、質問を未読として出さない)
+    const answeredAt = tq.filter((q) => q.answeredAt && q.answeredBy === "human").map((q) => q.answeredAt!);
+    const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;
+    const needsReview = row.status === "done" && !!row.completedBy?.startsWith("ai:") && !row.reviewedAt;
+    const phase: FeedPhase =
+      row.status === "done" ? (needsReview ? "review" : "done") : openQuestion ? "ask" : released ? "released" : "ai";
+    // 最後の4件に、未回答の質問を必ず含める(後ろのコメントに押し出されて、選択肢が消えていた)
+    let shown = msgs.slice(-MAX_MESSAGES);
+    if (openQuestion && !shown.includes(openQuestion)) shown = [openQuestion, ...shown.slice(1)];
+    // 人間が最後に書いた(依頼・返信・差し戻し・回答)後に、AIが受け取ったか
+    const lastAiAt = aiMsgs.length ? aiMsgs[aiMsgs.length - 1].at : null;
+    const humanLast = [humanAsked ? row.createdAt : "", lastHumanAt ?? ""].sort().pop()!;
     threads.push({
       task: toApi(row),
-      messages: msgs.slice(-MAX_MESSAGES),
-      earlier: Math.max(0, msgs.length - MAX_MESSAGES),
-      lastAt: msgs[msgs.length - 1].at,
-      lastAiAt: ai.length ? ai[ai.length - 1].at : null,
-      openQuestionId,
-      needsReview: row.status === "done" && !!row.completedBy?.startsWith("ai:") && !row.reviewedAt,
+      messages: shown,
+      earlier: Math.max(0, msgs.length - shown.length),
+      lastAt: lastAt > row.createdAt ? lastAt : row.createdAt,
+      lastAiAt,
+      lastHumanAt,
+      openQuestionId: openQuestion?.question?.id ?? null,
+      needsReview,
+      phase,
+      canReply: row.assigneeType === "ai" && (!row.assigneeId || row.assigneeId === aiId) && OPEN(row.status),
+      started: !!row.claimedBy?.startsWith("ai:") || row.status === "doing" || (!!lastAiAt && lastAiAt > humanLast),
     });
   }
-  threads.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
-  return { id: aiId, label, project: homeProject(aiId, now), threads: threads.slice(0, MAX_THREADS) };
+
+  // 人間の番(質問・検収・名指し外れ)は上限と窓に関係なく出す。残りは新しい順に上限まで
+  const pinned = threads.filter((t) => t.phase === "ask" || t.phase === "review" || t.phase === "released");
+  const rest = threads
+    .filter((t) => !pinned.includes(t))
+    .filter((t) => t.lastAt >= since || (t.phase === "ai" && OPEN(t.task.status)))
+    .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  const room = Math.max(0, MAX_THREADS - pinned.length);
+  const list = [...pinned, ...rest.slice(0, room)].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), threads: list, more: Math.max(0, rest.length - room) };
+}
+
+/** そのAIが最後に台帳を動かした時刻 */
+function lastActive(actor: string): string | null {
+  const row = getDb()
+    .select({ at: activityLog.createdAt })
+    .from(activityLog)
+    .where(eq(activityLog.actor, actor))
+    .orderBy(desc(activityLog.createdAt))
+    .limit(1)
+    .get();
+  return row?.at ?? null;
 }
 
 export function aiFeed(now = Date.now()): FeedColumn[] {

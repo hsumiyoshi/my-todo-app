@@ -94,6 +94,11 @@ function aiLabel(actor: string): string {
   return aiDisplayName(actor.replace(/^ai:/, ""), getAiAliases());
 }
 
+/** AI画面で開く。呼び名のあるAIだけ、AI画面に列がある(無ければタスクの画面) */
+function threadUrl(taskId: string, actor: string): string {
+  return actor.replace(/^ai:/, "") in getAiAliases() ? `/ai?task=${taskId}` : `/tasks/${taskId}`;
+}
+
 const firstLine = (text: string) => {
   const line = text.trim().split("\n").find((l) => l.trim()) ?? "";
   return line.length > 80 ? `${line.slice(0, 80)}…` : line;
@@ -114,7 +119,7 @@ export function notifyDelivered(
     // 相談・調査の答えは自動承認なので、検収待ちと書かない
     title: opts.answered ? `💬 ${aiLabel(actor)} の答え` : `📦 ${aiLabel(actor)} の納品(検収待ち)`,
     body: `#${task.seq} ${task.title}\n${firstLine(report)}`,
-    url: `/tasks/${task.id}`,
+    url: threadUrl(task.id, actor),
     tag: `delivered-${task.id}`,
   }).catch(() => {});
 }
@@ -128,7 +133,7 @@ export function notifyReply(task: { id: string; seq: number | null; title: strin
   void sendPushToAll({
     title: `💬 ${aiLabel(actor)} からの返信`,
     body: `#${task.seq} ${task.title}\n${firstLine(text)}`,
-    url: `/tasks/${task.id}`,
+    url: threadUrl(task.id, actor),
     tag: `reply-${task.id}`,
   }).catch(() => {});
 }
