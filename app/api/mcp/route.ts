@@ -137,6 +137,12 @@ const taskFieldShapes = {
       "担当AIの識別子(例 claude-code:haruki)。空文字で解除。未指定でAI起票なら起票者自身、人間起票ならNULL=どのAIでも拾える共有プール"
     ),
   waitingFor: z.string().optional().describe("誰(何)を待っているか。todo に入れると他者待ちになる(空文字で解く)"),
+  parentId: z
+    .string()
+    .optional()
+    .describe(
+      "親タスクのID。指定するとそのタスクのサブタスクになる(空文字で外す)。何段かある仕事は、親タスク(計画)+段ごとのサブタスクで登録する。段は作った順に並び、人間のホームに「走っている計画」として出る"
+    ),
   recur: z
     .string()
     .optional()

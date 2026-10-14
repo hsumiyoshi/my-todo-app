@@ -1233,6 +1233,130 @@ a.link-text:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* 計画の題名は長いと省略する(全文はツールチップ) */
+.parent-ref-title {
+  display: inline-block;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+/* ホームの「走っている計画」(#214) */
+.plans-strip {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.plans-strip-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.plans-strip-head b {
+  font-variant-numeric: tabular-nums;
+}
+
+.plans-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1.4fr);
+  gap: 6px 14px;
+  align-items: center;
+  font-size: var(--fs-md);
+}
+
+.plan-row {
+  display: contents;
+}
+
+.plan-title,
+.plan-next-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-title {
+  font-weight: 600;
+}
+
+.plan-title:hover,
+.plan-next-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.plan-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2, var(--text));
+}
+
+.plan-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.plan-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.plan-next {
+  font-size: var(--fs-sm, var(--fs-xs));
+  color: var(--text-3);
+}
+
+.plan-next-title {
+  color: var(--text-2, var(--text));
+}
+
+.plan-who-ai {
+  color: var(--ai-text);
+}
+
+/* スマホ: 1計画を2段(題名と進み具合 / 次の段)にする */
+@media (max-width: 640px) {
+  .plans-list {
+    grid-template-columns: minmax(0, 1fr) 90px;
+    gap: 2px 10px;
+  }
+  .plan-title {
+    min-height: 32px;
+  }
+  .plan-next {
+    grid-column: 1 / -1;
+    margin-bottom: 6px;
+  }
+}
+
 /* ---- サブタスク ---- */
 
 .subtasks {

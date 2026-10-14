@@ -43,6 +43,9 @@ export interface ApiTask {
   subtaskDone?: number;
   parentSeq?: number | null;
   parentTitle?: string | null;
+  /** 計画(親)の中で何段目か・全段の数 */
+  parentStep?: number;
+  parentTotal?: number;
 }
 
 export interface ApiActivity {
