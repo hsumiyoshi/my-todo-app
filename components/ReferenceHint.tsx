@@ -22,28 +22,55 @@ export interface RefScene {
 
 /** 当てた時の合図(開いている画面のすべてで回数を読み直す) */
 const REF_EVENT = "todo:reference-changed";
+/** 読み直した結果が届いた合図(同じ型を使う画面のすべてに配る) */
+const REF_LOADED = "todo:reference-loaded";
 let cache: RefScene[] | null = null;
+let fetchedAt = 0;
+let inflight: Promise<void> | null = null;
 
-/** 場面ごとの型。一度読めば使い回し、当てた時だけ読み直す */
+/** 型を読み直す。続けて呼ばれても1本にまとめ、5秒以内に読んだ物は使い回す(force で必ず読む) */
+function refreshReference(force = false): Promise<void> {
+  if (inflight) return inflight;
+  if (!force && cache && Date.now() - fetchedAt < 5000) return Promise.resolve();
+  inflight = fetch("/api/reference")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d: { scenes?: RefScene[] } | null) => {
+      if (!d?.scenes) return;
+      cache = d.scenes;
+      fetchedAt = Date.now();
+      window.dispatchEvent(new CustomEvent(REF_LOADED));
+    })
+    .catch(() => {
+      // 読めなくても他の操作は困らない(型が出ないだけ)
+    })
+    .finally(() => {
+      inflight = null;
+    });
+  return inflight;
+}
+
+/**
+ * 場面ごとの型。前に読んだ物をすぐ出し、画面を開いた時とアプリに戻った時に読み直す。
+ * AIが set_reference で型を変えても、前は当てた時しか読み直さず、開いている間は古い型のままだった(#202)
+ */
 export function useReference(): RefScene[] | null {
   const [scenes, setScenes] = useState<RefScene[] | null>(cache);
-  const load = useCallback(() => {
-    fetch("/api/reference")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { scenes?: RefScene[] } | null) => {
-        if (!d?.scenes) return;
-        cache = d.scenes;
-        setScenes(d.scenes);
-      })
-      .catch(() => {
-        // 読めなくても他の操作は困らない(型が出ないだけ)
-      });
-  }, []);
+  const sync = useCallback(() => setScenes(cache), []);
   useEffect(() => {
-    if (!cache) load();
-    window.addEventListener(REF_EVENT, load);
-    return () => window.removeEventListener(REF_EVENT, load);
-  }, [load]);
+    void refreshReference();
+    const changed = () => void refreshReference(true);
+    const visible = () => {
+      if (document.visibilityState === "visible") void refreshReference();
+    };
+    window.addEventListener(REF_LOADED, sync);
+    window.addEventListener(REF_EVENT, changed);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener(REF_LOADED, sync);
+      window.removeEventListener(REF_EVENT, changed);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [sync]);
   return scenes;
 }
 
@@ -76,14 +103,27 @@ function readFolded(): number[] {
  * 節目に出す、その場面の型。押すと一言が開き、「当てる」で1行記録する。
  * 見出しを押すと畳める(畳んだ場面は端末ごとに覚える)
  */
-export default function ReferenceHint({ scene, taskId, lead }: { scene: number; taskId?: string | null; lead?: string }) {
+/**
+ * tags を渡すと、頭の【日】【週】などがその中にある型と、頭に【】の無い型だけを出す
+ * (場面9は計画の長さで型を分けており、朝のホームに週や長期の型まで並べると多すぎた)
+ */
+export function itemsFor(items: RefItem[], tags?: string[]): RefItem[] {
+  if (!tags?.length) return items;
+  return items.filter((it) => {
+    const m = it.pattern.match(/^【([^】]+)】/);
+    return !m || tags.includes(m[1]);
+  });
+}
+
+export default function ReferenceHint({ scene, taskId, lead, tags }: { scene: number; taskId?: string | null; lead?: string; tags?: string[] }) {
   const scenes = useReference();
   const [open, setOpen] = useState<string | null>(null);
   const [folded, setFolded] = useState(false);
   const [applied, setApplied] = useState<string | null>(null);
   useEffect(() => setFolded(readFolded().includes(scene)), [scene]);
   const sc = scenes?.find((s) => s.no === scene);
-  if (!sc || sc.items.length === 0) return null;
+  const items = sc ? itemsFor(sc.items, tags) : [];
+  if (!sc || items.length === 0) return null;
   const toggleFold = () => {
     const next = !folded;
     setFolded(next);
@@ -94,7 +134,7 @@ export default function ReferenceHint({ scene, taskId, lead }: { scene: number; 
       // 覚えられなくても、今開いている間は畳める
     }
   };
-  const item = sc.items.find((i) => i.pattern === open);
+  const item = items.find((i) => i.pattern === open);
   return (
     <section className={`ref-hint ${folded ? "folded" : ""}`} aria-label={`場面${sc.no}: ${sc.title}の型`}>
       <button type="button" className="ref-hint-head" onClick={toggleFold} aria-expanded={!folded}>
@@ -109,7 +149,7 @@ export default function ReferenceHint({ scene, taskId, lead }: { scene: number; 
       {!folded && (
         <>
           <div className="ref-hint-items">
-            {sc.items.map((it) => (
+            {items.map((it) => (
               <button
                 key={it.pattern}
                 type="button"

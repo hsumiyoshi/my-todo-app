@@ -28,6 +28,7 @@ import {
 import { DueChip, SchedChip } from "./RowParts";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
+import ReferenceHint from "./ReferenceHint";
 
 interface CardAction {
   key: string;
@@ -662,6 +663,8 @@ export default function WeeklyReview() {
         })}
       </ol>
       <p className="weekly-step-desc">{step.description}</p>
+      {/* 週の見直しの最初に、週と長い計画の型を出す(場面9の【週】【長期】【共通】) */}
+      {stepIdx === 0 && <ReferenceHint scene={9} lead="週と先の計画を立てる時の型(場面9)" tags={["週", "長期", "共通"]} />}
       {data === null ? (
         <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : step.id === "inbox" ? (

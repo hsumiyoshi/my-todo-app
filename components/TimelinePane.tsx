@@ -118,7 +118,8 @@ function readAssignee(): string {
     return "all";
   }
 }
-import { fmtLong } from "./dates";
+import { addDays, fmtLong } from "./dates";
+import ReferenceHint from "./ReferenceHint";
 import { applyQueued, changeBlock, fetchTasksCached, QUEUE_EVENT } from "./taskActions";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import {
@@ -600,6 +601,10 @@ export default function TimelinePane({
           {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
           <DayNotesEditor date={date} labels={dayLabels.get(date)} />
         </div>
+        {/* 今日と明日の時間枠を組む時は、計画の型を出す(場面9の【日】と【共通】) */}
+        {(date === todayLocal() || date === addDays(todayLocal(), 1)) && (
+          <ReferenceHint scene={9} lead="一日を組み立てる時の型(場面9)" tags={["日", "共通"]} />
+        )}
 
         {loadingNote && <div className="empty timeline-loading">{loadingNote}</div>}
         {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
