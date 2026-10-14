@@ -8,19 +8,49 @@
 #   STATE      既定 /tmp/queue-watch.last。前回見た items の控え。控えに無い items が出た時だけ起こす
 #   LOG        既定 /tmp/queue-watch.log。起こした時刻・失敗・張り直しを1行ずつ残す(反応までの時間の計測用)
 #   LIMIT_SEC  既定 7000。run_in_background の上限(2時間)より前に終わり、本体が張り直す
+#   QUIET      既定は空(休まない)。「0-7」なら QUIET_TZ の 0時〜7時は見張らない(#185 で夜は止めると決めた)
+#   QUIET_TZ   既定 Asia/Tokyo
 #
 # 終了コード
 #   10 対応が要るタスクが、前回起こした時と違う(標準出力に queue-check.mjs の JSON)
 #   0  LIMIT_SEC に達した。張り直す
+#   20 休む時間に入った。標準出力に、休みが明ける時刻(UTC、ISO形式)を出す。本体はその時刻に張り直す
+#      (休む間は1分ごとの問い合わせが無いので、アプリのサーバーも休める)
 set -u
 dir=$(cd "$(dirname "$0")" && pwd)
 state=${STATE:-/tmp/queue-watch.last}
 log=${LOG:-/tmp/queue-watch.log}
 limit=${LIMIT_SEC:-7000}
+quiet=${QUIET:-}
+qtz=${QUIET_TZ:-Asia/Tokyo}
 start=$(date +%s)
 stamp() { date -u +%FT%TZ; }
 
+# 休む時間なら、明ける時刻(UTC)を出して 0 を返す
+quiet_until() {
+  [ -n "$quiet" ] || return 1
+  local from=${quiet%-*} to=${quiet#*-} h
+  h=$((10#$(TZ=$qtz date +%H)))
+  if [ "$from" -le "$to" ]; then
+    [ "$h" -ge "$from" ] && [ "$h" -lt "$to" ] || return 1
+  else
+    # 22-6 のように日をまたぐ指定
+    [ "$h" -ge "$from" ] || [ "$h" -lt "$to" ] || return 1
+  fi
+  # 明ける時刻: 今日の to 時。過ぎていれば明日の to 時
+  local today end
+  today=$(TZ=$qtz date +%F)
+  end=$(TZ=$qtz date -d "$today $to:00" +%s)
+  [ "$end" -le "$(date +%s)" ] && end=$(TZ=$qtz date -d "$today $to:00 +1 day" +%s)
+  date -u -d "@$end" +%FT%TZ
+}
+
 while [ $(($(date +%s) - start)) -lt "$limit" ]; do
+  if until=$(quiet_until); then
+    echo "$(stamp) quiet until $until" >>"$log"
+    echo "$until"
+    exit 20
+  fi
   out=$(node "$dir/queue-check.mjs")
   code=$?
   if [ "$code" -eq 10 ]; then
