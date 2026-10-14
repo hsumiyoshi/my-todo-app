@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { parseQuickInput } from "@/lib/quickparse";
 import { todayLocal } from "./dates";
 import { actorInfo, clientAliases, STATUS_LABELS } from "./types";
-import { isModalOpen } from "./taskActions";
 import { PHONE_MQ } from "./phone";
 
 export const REFRESH_EVENT = "todo:refresh";
@@ -134,7 +133,7 @@ export function toastAdded(added: AddedInfo | null) {
   );
 }
 
-export default function QuickAdd() {
+export default function QuickAdd({ autoFocus = false }: { autoFocus?: boolean } = {}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -146,25 +145,10 @@ export default function QuickAdd() {
   const [picked, setPicked] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // N で焦点を移す処理は KeyNav が持つ(追加欄の無い画面でも、追加の窓を開くため。#213)
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      // 上に層(モーダル・ベルなど)が開いている間は、裏の追加欄に焦点を移さない
-      if (isModalOpen()) return;
-      if (
-        e.key === "n" &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
-      ) {
-        e.preventDefault();
-        inputRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
 
   // 追加先が他者待ちなら、誰(何)を待つかを聞く(モバイルの追加と同じ)
   const [who, setWho] = useState("");

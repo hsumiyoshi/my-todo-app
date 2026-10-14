@@ -1,5 +1,6 @@
 "use client";
 
+import { shortcutKey } from "./keys";
 import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -376,11 +377,12 @@ export default function InboxProcess() {
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const hit = ACTIONS.find((a) => a.key === e.key);
+      const key = shortcutKey(e);
+      const hit = ACTIONS.find((a) => a.key === key);
       if (hit) {
         e.preventDefault();
         act(hit.action);
-      } else if (e.key === "s") {
+      } else if (key === "s") {
         e.preventDefault();
         act("skip");
       }

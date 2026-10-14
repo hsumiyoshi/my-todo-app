@@ -1,5 +1,6 @@
 "use client";
 
+import { shortcutKey } from "./keys";
 import AttentionBell from "./AttentionBell";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -18,7 +19,7 @@ export default function StatusView({ status }: { status: string }) {
       // モーダルを開いている間は、裏の画面のキー操作を止める(一番上の層だけがキーを受ける)
       if (isModalOpen()) return;
       if (
-        e.key === "f" &&
+        shortcutKey(e) === "f" &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey &&
