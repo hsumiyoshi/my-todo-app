@@ -41,22 +41,20 @@ const GROUP_LABELS: Record<GroupKey, string> = {
   overdue: "締切超過",
   today: "今日",
   tomorrow: "明日",
-  anytime: "いつでも",
+  anytime: "日付なし",
   week: "今週",
   nextweek: "来週",
   later: "それ以降",
   waiting: "待ち",
 };
 
-/** 「いつでも」(日付なしの次の行動)は明日の直後に置く。今週・来週より先に目に入れる */
+/** 「日付なし」(日付の無い次の行動と Inbox)は明日の直後に置く。今週・来週より先に目に入れる */
 const GROUP_ORDER: GroupKey[] = ["overdue", "today", "tomorrow", "anytime", "week", "nextweek", "later", "waiting"];
 
 /** 最初から畳んでおくグループ(先の話・人待ちは、開いた瞬間の視界を占めない) */
 const DEFAULT_COLLAPSED: GroupKey[] = ["later", "waiting"];
 const COLLAPSE_KEY = "todo:horizon-collapsed";
 
-/** 「いつでも」が長くなると次の行動リストが腐る。上限を超えた分は畳む */
-const ANYTIME_LIMIT = 7;
 
 /**
  * やる日 = 予定日と締切の早い方。予定日は「自分で決めた実行日」、締切は「外部の締切」。
@@ -77,7 +75,6 @@ export default function HorizonView() {
   const [offlineEmpty, setOfflineEmpty] = useState(false);
   // グループの開閉は端末ごとに覚える
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(new Set(DEFAULT_COLLAPSED));
-  const [anytimeAll, setAnytimeAll] = useState(false);
   const [radarOpen, setRadarOpen] = useState(false);
   const compact = useCompactRow();
   const [pending, setPending] = useState({ questions: 0, review: 0 });
@@ -168,11 +165,13 @@ export default function HorizonView() {
   const today = todayLocal();
   const tomorrow = addDays(today, 1);
   const dayLabels = useDayLabels(today, tomorrow);
-  // 夜(19時〜朝4時)か。サーバーの描画と時刻がずれないよう、描画の後に決める
+  // 夜(19時〜朝4時)か、朝(4時〜11時)か。サーバーの描画と時刻がずれないよう、描画の後に決める
   const [evening, setEvening] = useState(false);
+  const [morning, setMorning] = useState(false);
   useEffect(() => {
     const h = new Date().getHours();
     setEvening(h >= 19 || h < 4);
+    setMorning(h >= 4 && h < 11);
   }, []);
   // 「今週」はローリング7日ではなく今度の日曜まで(週次レビューの「今週中」と同じ)
   const weekEnd = weekEndOf(today);
@@ -195,12 +194,13 @@ export default function HorizonView() {
   const bundles = (["ai", "me", "idle"] as const)
     .map((b) => ({ id: b, items: stale.filter((s) => s.bundle === b) }))
     .filter((b) => b.items.length > 0);
-  // Inboxは未整理なのでホームに混ぜない(Todoと同列に並ぶと「決めた物」が埋もれる)。件数だけ出す
+  // Inbox もホームに出す。日付の無い物は「日付なし」の末尾、日付のある物はその日の欄へ。
+  // 前は件数だけで、Inbox から Todo に変えると行が別の画面へ消えた(#203)。件数は「要対応」にも出す
   let inboxCount = 0;
   /** どのグループに入るか。ホームに出さない物は null */
   const classify = (t: ApiTask): GroupKey | null => {
     // オフラインで完了・アーカイブにした行はその場で外す
-    if (t.status === "done" || t.status === "archived" || t.status === "inbox") return null;
+    if (t.status === "done" || t.status === "archived") return null;
     const d = doDate(t);
     // 日付の無いBacklog(いつか/多分)はホームに出さない。日付付きの浮上待ちは該当日に薄く出す
     if (t.status === "backlog" && !d) return null;
@@ -216,10 +216,7 @@ export default function HorizonView() {
     return "later";
   };
   for (const t of applyQueued(tasks ?? [], { restore: true })) {
-    if (t.status === "inbox") {
-      inboxCount++;
-      continue;
-    }
+    if (t.status === "inbox") inboxCount++;
     const key = classify(t);
     if (key) groups[key].push(t);
   }
@@ -249,8 +246,10 @@ export default function HorizonView() {
       return Number(!ta) - Number(!tb);
     });
   }
-  // 「いつでも」は古い順。放置された物ほど上に来て、沈まないようにする
-  groups.anytime.sort((a, b) => aiLast(a, b) || a.createdAt.localeCompare(b.createdAt));
+  // 「日付なし」は古い順。放置された物ほど上に来て、沈まないようにする。
+  // Inbox(まだ決めていない物)は、決めた物の後ろに置く(決めた次の行動が埋もれない)
+  const inboxLast = (a: ApiTask, b: ApiTask) => Number(a.status === "inbox") - Number(b.status === "inbox");
+  groups.anytime.sort((a, b) => aiLast(a, b) || inboxLast(a, b) || a.createdAt.localeCompare(b.createdAt));
   // 浮上待ち = Backlogで予定日が未来(締切だけのBacklogは浮上しないので浮上待ちと呼ばない)
   const isSnoozed = (t: ApiTask) => t.status === "backlog" && !!t.scheduledDate && t.scheduledDate > today;
 
@@ -265,6 +264,8 @@ export default function HorizonView() {
       <QuickAdd />
       {/* 19時を過ぎたら、一日を終える時の型を出す(場面8) */}
       {evening && <ReferenceHint scene={8} lead="一日を終える前に(場面8)" />}
+      {/* 朝は、その日を組み立てる時の型を出す(場面9の【日】と【共通】) */}
+      {morning && <ReferenceHint scene={9} lead="今日を組み立てる前に(場面9)" tags={["日", "共通"]} />}
 
       {/* 圏外で追加して送信待ちの物。一覧に出ないと同じ思いつきをもう一度追加しやすい */}
       <QueuedAdds />
@@ -345,8 +346,8 @@ export default function HorizonView() {
           const all = groups[key];
           if (all.length === 0) return null;
           const isCollapsed = collapsed.has(key);
-          const capped = key === "anytime" && !anytimeAll && all.length > ANYTIME_LIMIT;
-          const list = capped ? all.slice(0, ANYTIME_LIMIT) : all;
+          // 日付なしも畳まずに全部出す(日付の無い物を1か所で見渡したい。#203)
+          const list = all;
           return (
             <div key={key} className={`horizon-group ${isCollapsed ? "collapsed" : ""}`}>
               <button
@@ -423,11 +424,6 @@ export default function HorizonView() {
                     </div>
                   </div>
                 ))}
-                {capped && (
-                  <button className="anytime-more" onClick={() => setAnytimeAll(true)}>
-                    ほか{all.length - ANYTIME_LIMIT}件を表示(古い順)
-                  </button>
-                )}
               </div>
               )}
             </div>

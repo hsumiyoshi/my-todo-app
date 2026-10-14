@@ -148,7 +148,8 @@ export function describeRelease(detail: Record<string, unknown>): string {
  */
 const ALIAS_KEY = "todo:ai-aliases";
 let aliasCache: Record<string, string> | null = null;
-function clientAliases(): Record<string, string> {
+/** 画面で覚えているAIの呼び名(セッション名 → 呼び名)。追加欄の `@事業` の読み取りにも使う */
+export function clientAliases(): Record<string, string> {
   if (aliasCache) return aliasCache;
   try {
     aliasCache = typeof window === "undefined" ? {} : JSON.parse(localStorage.getItem(ALIAS_KEY) ?? "{}");

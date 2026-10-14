@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { parseQuickInput } from "@/lib/quickparse";
 import { todayLocal } from "./dates";
-import { STATUS_LABELS } from "./types";
+import { actorInfo, clientAliases, STATUS_LABELS } from "./types";
 import { isModalOpen } from "./taskActions";
 import { PHONE_MQ } from "./phone";
 
@@ -25,7 +25,7 @@ export const ADD_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext"]
  */
 export function effectiveAddStatus(quick: string, picked: string | null): string {
   // 日付は置き場の判定に使わないので固定値でよい
-  const parsed = parseQuickInput(quick, "2000-01-01");
+  const parsed = parseQuickInput(quick, "2000-01-01", clientAliases());
   return (
     picked ??
     (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : "inbox")
@@ -35,10 +35,11 @@ export function effectiveAddStatus(quick: string, picked: string | null): string
 /** 入力から読み取った内容を短いチップにする(長い発注文でも、何が登録されるかを送る前に見せる) */
 export function parsedChips(value: string): string[] {
   if (!value.trim()) return [];
-  const p = parseQuickInput(value, todayLocal());
+  const p = parseQuickInput(value, todayLocal(), clientAliases());
   const md = (d: string) => d.slice(5).replace("-", "/");
   const chips: string[] = [];
-  if (p.assigneeType === "ai") chips.push("AIへ");
+  // `@事業` などで名指しした時は、誰に頼むかまで見せる
+  if (p.assigneeType === "ai") chips.push(p.assigneeId ? `${actorInfo(`ai:${p.assigneeId}`).label}へ` : "AIへ");
   if (p.timeBlockStart && p.timeBlockEnd) {
     chips.push(`時間 ${md(p.timeBlockStart.slice(0, 10))} ${p.timeBlockStart.slice(11, 16)}–${p.timeBlockEnd.slice(11, 16)}`);
   } else if (p.scheduledDate) chips.push(`予定 ${md(p.scheduledDate)}`);
@@ -75,7 +76,7 @@ export async function submitQuickAdd(
       : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   const body = { ...extra, quick, clientId, ...(status ? { status } : {}), ...(waitingFor ? { waitingFor } : {}) };
   // 記法だけでタイトルが空なら、圏外でも今ここで知らせる(送信待ちに積むと、つながった後に 400 で捨てられていた)
-  if (!parseQuickInput(quick, todayLocal()).title.trim()) {
+  if (!parseQuickInput(quick, todayLocal(), clientAliases()).title.trim()) {
     return { ok: false, error: "タイトルが空です(記法だけでは登録できません)" };
   }
   const { fetchWithTimeout } = await import("./taskActions");

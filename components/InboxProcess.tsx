@@ -218,7 +218,7 @@ export default function InboxProcess() {
         Object.assign(patch, { status: "todo", scheduledDate: todayLocal() });
         break;
       case "todo":
-        // 日付なしのTodo = いつでも着手できる次の行動(ホームの「いつでも」に出る)
+        // 日付なしのTodo = いつでも着手できる次の行動(ホームの「日付なし」に出る)
         patch.status = "todo";
         break;
       case "backlog":

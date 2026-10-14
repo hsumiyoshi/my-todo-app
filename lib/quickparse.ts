@@ -1,7 +1,7 @@
 /**
  * クイック入力の簡易記法パーサ(DESIGN.md §5)。
  * 対応: `#タグ` / `due:today|tomorrow|YYYY-MM-DD` / `sched:同形式` / `every:week` などの繰り返し
- *       / `@ai` / `p0`〜`p3` / ` ac:` 以降は受け入れ条件。
+ *       / `@ai` / `@事業` などAIの呼び名(名指し) / `p0`〜`p3` / ` ac:` 以降は受け入れ条件。
  * (`proj:` と `status:` は廃止。置き場は追加UIの選択か、@ai・日付で決める)
  * 時刻: `15:00` / `明日15:00` / `10/9 15:00` / `15:00-16:30` で時間枠に置く。時刻と一緒の `30分`・`1.5h` は長さ(見積り)
  */
@@ -14,6 +14,8 @@ export interface QuickParsed {
   status?: string;
   /** `@ai` でAI委任 */
   assigneeType?: string;
+  /** `@事業` などAIの呼び名で書いた時の名指し(セッション名) */
+  assigneeId?: string;
   /** `p0`〜`p3` */
   priority?: number;
   /** ` ac:` 以降は受け入れ条件(行末まで) */
@@ -74,7 +76,23 @@ function resolveDate(token: string, today: string): string | undefined {
   return undefined;
 }
 
-export function parseQuickInput(input: string, today: string): QuickParsed {
+/**
+ * `@事業` `@事業AI` `@haruki` のような書き方を、呼び名からAIのセッション名にする。
+ * 呼び名・呼び名から末尾の「AI」を除いた物・セッション名の後ろ半分の、どれかと一致すれば名指し
+ */
+export function aiMention(word: string, aliases: Record<string, string>): string | undefined {
+  if (!word.startsWith("@") || word.length < 2) return undefined;
+  const norm = (v: string) => v.normalize("NFKC").trim().toLowerCase();
+  const name = norm(word.slice(1));
+  for (const [id, alias] of Object.entries(aliases)) {
+    const names = [alias, alias.replace(/\s*ai$/i, ""), id.replace(/^[\w-]+:/, "")].map(norm).filter(Boolean);
+    if (names.includes(name)) return id;
+  }
+  return undefined;
+}
+
+/** aiAliases を渡すと、`@呼び名` で担当のAIを名指しできる(セッション名 → 呼び名) */
+export function parseQuickInput(input: string, today: string, aiAliases: Record<string, string> = {}): QuickParsed {
   const tags: string[] = [];
   let dueDate: string | undefined;
   let scheduledDate: string | undefined;
@@ -82,6 +100,7 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
   const project: string | undefined = undefined;
   const status: string | undefined = undefined;
   let assigneeType: string | undefined;
+  let assigneeId: string | undefined;
   let priority: number | undefined;
   let acceptance: string | undefined;
   let recur: string | undefined;
@@ -129,6 +148,12 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
     }
     if (word === "@ai") {
       assigneeType = "ai";
+      return true;
+    }
+    const named = aiMention(word, aiAliases);
+    if (named) {
+      assigneeType = "ai";
+      assigneeId = named;
       return true;
     }
     const prio = word.match(/^[pP]([0-3])$/);
@@ -194,6 +219,7 @@ export function parseQuickInput(input: string, today: string): QuickParsed {
     project,
     status,
     assigneeType,
+    assigneeId,
     priority,
     acceptance,
     recur,

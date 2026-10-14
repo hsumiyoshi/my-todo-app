@@ -9,17 +9,20 @@ import { PALETTE_EVENT } from "./CommandPalette";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
 import StatusIcon from "./StatusIcon";
+import AttentionBell, { OPEN_ATTENTION_EVENT } from "./AttentionBell";
 import { usePolling } from "./usePolling";
 import { STATUS_LABELS, STATUS_ORDER } from "./types";
 import { DESKTOP_MQ } from "./phone";
 
-/** モバイル専用: 左下のステータスボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
+/** モバイル専用: 右下のメニューボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
 export default function MobileNav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [assignee, setAssignee] = useState("all");
 
+  // 要対応(AIの質問・更新履歴)の件数。スマホでは右上のベルを出さず、このメニューに置く(#206)
+  const [attention, setAttention] = useState({ question: 0, activity: 0 });
   const current = pathname.slice(1);
   const isStats = current === "stats";
   const isHorizon = pathname === "/";
@@ -31,6 +34,7 @@ export default function MobileNav() {
     stats: "統計",
     review: "検収",
     weekly: "週次レビュー",
+    ai: "AI",
     process: "Inbox整理",
     timeline: "タイムライン",
     gantt: "ガント",
@@ -137,7 +141,14 @@ export default function MobileNav() {
 
   return (
     <>
-      <button className="status-fab" onClick={() => setOpen(true)} aria-label="ビューを切り替え">
+      <AttentionBell inMenu onCounts={setAttention} />
+      <button
+        className="status-fab"
+        onClick={() => setOpen(true)}
+        aria-label={`ビューを切り替え${attention.question > 0 ? `(AIの質問 ${attention.question}件)` : ""}`}
+      >
+        {/* AIの質問があれば、メニューのボタンに件数を出す(右上のベルの代わり) */}
+        {attention.question > 0 && <span className="fab-alert">{attention.question > 99 ? "99+" : attention.question}</span>}
         {STATUS_LABELS[current] ? (
           <StatusIcon status={current} size={16} />
         ) : (
@@ -185,7 +196,26 @@ export default function MobileNav() {
             </div>
             {/* よく使う画面を先頭の2列に置き、シートを開いた瞬間に全部見えるようにする */}
             <div className="sheet-grid">
-            {/* 検索はよく使うので先頭に。6項目で2列の格子が埋まる */}
+            {/* 要対応(AIの質問と更新履歴)。スマホでは右上のベルの代わりにここから開く(#206) */}
+            <button
+              className="sheet-item"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new CustomEvent(OPEN_ATTENTION_EVENT));
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 2a4 4 0 0 0-4 4v2.5L2.5 11h11L12 8.5V6a4 4 0 0 0-4-4Z" />
+                <path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" />
+              </svg>
+              <span className="sheet-label">質問と履歴</span>
+              {attention.question > 0 ? (
+                <span className="nav-count review">{attention.question}</span>
+              ) : (
+                attention.activity > 0 && <span className="bell-dot-unread" aria-label="未読の履歴あり" />
+              )}
+            </button>
+            {/* 検索はよく使うので先頭に */}
             <button
               className="sheet-item"
               onClick={() => {
@@ -222,6 +252,17 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">検収</span>
               {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
+            </Link>
+            <Link
+              href="/ai"
+              className={`sheet-item ${current === "ai" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
+                <path d="M5.5 7h.01M8 7h.01M10.5 7h.01" />
+              </svg>
+              <span className="sheet-label">AI</span>
             </Link>
             <Link
               href="/weekly"

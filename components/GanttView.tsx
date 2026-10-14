@@ -240,7 +240,7 @@ export default function GanttView() {
           )}
           {plan.undated > 0 && (
             <Link href="/" className="gantt-undated">
-              日付の無いタスク {plan.undated}件はホライズンの「いつでも」に出ます
+              日付の無いタスク {plan.undated}件はホライズンの「日付なし」に出ます
             </Link>
           )}
         </div>
@@ -340,7 +340,9 @@ function Row({ r, n }: { r: GanttRow<Task>; n: number }) {
       <span className="gantt-label">
         <StatusIcon status={t.status} size={12} />
         {t.seq != null && <span className="gantt-seq">#{t.seq}</span>}
-        <span className="gantt-title">{t.title}</span>
+        <span className="gantt-title" title={t.title}>
+          {t.title}
+        </span>
         {waiting && (
           <span className="gantt-chip" title={`待ち: ${t.waitingFor}`}>
             ⏳

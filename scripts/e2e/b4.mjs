@@ -27,7 +27,8 @@ await d.waitForTimeout(1200);
 // 5回目: Inbox の帯は「要対応」の1行にまとめた
 check("horizon has inbox in attention strip", (await d.locator(".attention-strip-item", { hasText: "Inbox" }).textContent()).includes(String(inbox.length)));
 const horizonIds = await d.locator(".horizon-group .task-id").allTextContents();
-check("horizon excludes inbox tasks", !inbox.some((t) => horizonIds.includes(`#${t.seq}`)));
+// #203: Inbox もホームに出す(日付の無い物は「日付なし」の欄の、決めた物の後ろ)
+check("horizon shows inbox tasks", inbox.every((t) => horizonIds.includes(`#${t.seq}`)));
 await d.goto(`${B}/inbox`);
 await d.waitForTimeout(800);
 check("inbox page has 整理する", await d.locator(".process-start").isVisible());

@@ -13,7 +13,7 @@ import { usePolling } from "./usePolling";
 import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { fmtShort, todayLocal } from "./dates";
 import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
-import { STATUS_ORDER, type ApiTask } from "./types";
+import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 
 interface Props {
@@ -24,6 +24,9 @@ interface Props {
   tag?: string;
 }
 
+
+/** 置き場を変えても一覧に残す、まだ開いている置き場(判断待ちを含む) */
+const OPEN_PLACES = ["inbox", "backlog", "todo", "doing", "waiting"];
 
 function assigneeFilter(): string {
   try {
@@ -46,6 +49,13 @@ export default function TaskList({ status, query, tag }: Props) {
   const [offlineEmpty, setOfflineEmpty] = useState(false);
   const groupRef = useRef<HTMLDivElement>(null);
   const searching = !!query?.trim();
+
+  // この一覧に出た行の最新の姿。開いている間に置き場を変えた行も、画面を離れるまで元の位置に残す
+  // (Todo で Doing にした行・Inbox で Todo にした行が、続けて書きたいのに消えていた。#203)
+  const seen = useRef<{ key: string; rows: Map<string, ApiTask> }>({ key: "", rows: new Map() });
+  const placeMode = !searching && !tag;
+  if (seen.current.key !== `${status}|${placeMode}`) seen.current = { key: `${status}|${placeMode}`, rows: new Map() };
+  const [, setSeenVersion] = useState(0);
 
   // 取得の連番。後から投げた取得の応答だけを使う(遅れて届いた古い応答が、取り消した行をまた消していた)
   const loadSeq = useRef(0);
@@ -71,10 +81,29 @@ export default function TaskList({ status, query, tag }: Props) {
     if (result.tasks) {
       setTasks(result.tasks);
       setOfflineEmpty(false);
+      // 置き場の一覧から抜けた行は、1件ずつ今の姿を読み直す(他の端末やAIが動かした後の姿にそろえる)
+      if (placeMode) void refreshLeft(result.tasks, mySeq);
     } else if (result.offline) {
       setOfflineEmpty(true);
     }
-  }, [status, query, searching, tag, router]);
+  }, [status, query, searching, tag, router, placeMode]);
+
+  /** 一覧から抜けた行を読み直す。消えた物・終わった物は残さない */
+  async function refreshLeft(list: ApiTask[], mySeq: number) {
+    const left = [...seen.current.rows.keys()].filter((id) => !list.some((t) => t.id === id));
+    if (!left.length) return;
+    const rows = seen.current.rows;
+    await Promise.all(
+      left.map(async (id) => {
+        const res = await fetch(`/api/tasks/${id}`).catch(() => null);
+        if (!res) return; // 圏外なら前の姿のまま
+        if (res.status === 404) return void rows.delete(id);
+        const data = res.ok ? await res.json().catch(() => null) : null;
+        if (data?.task) rows.set(id, data.task as ApiTask);
+      })
+    );
+    if (mySeq === loadSeq.current) setSeenVersion((v) => v + 1);
+  }
 
   // 送信待ちの更新が増減したら表示に重ね直す
   const [, setQueueVersion] = useState(0);
@@ -171,7 +200,25 @@ export default function TaskList({ status, query, tag }: Props) {
   }
   // オフラインで送った更新(完了など)を表示に反映する。完了した行は一覧から外れる
   const shownAll = applyQueued(tasks, { restore: !searching && !tag });
-  const shown = searching || tag ? shownAll : shownAll.filter((t) => t.status === status);
+  const inPlace = placeMode ? shownAll.filter((t) => t.status === status) : shownAll;
+  // 置き場を変えた行(まだ開いている物だけ)を、元の並びの位置に残す。完了・Archive・削除した行は外す
+  const movedIds = new Set<string>();
+  let shown = inPlace;
+  if (placeMode) {
+    const rows = seen.current.rows;
+    for (const t of inPlace) rows.set(t.id, t);
+    // 送信待ちの置き場の変更(applyQueued の重ね)も、残す行に写す
+    for (const t of shownAll) if (rows.has(t.id)) rows.set(t.id, t);
+    const moved = [...rows.values()].filter((t) => t.status !== status && OPEN_PLACES.includes(t.status) && !inPlace.some((x) => x.id === t.id));
+    for (const t of moved) movedIds.add(t.id);
+    // 一覧の並び(台帳と同じ: 並び順の指定 → 作った日時の新しい順)
+    shown = [...inPlace, ...moved].sort(
+      (a, b) =>
+        Number(a.sortOrder === null) - Number(b.sortOrder === null) ||
+        (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+        b.createdAt.localeCompare(a.createdAt)
+    );
+  }
   if (shown.length === 0) {
     return (
       <>
@@ -216,7 +263,7 @@ export default function TaskList({ status, query, tag }: Props) {
           <div
             className={`row ${done ? "done" : ""} ${expanded ? "expanded" : ""} ${
               selectedId === task.id ? "selected" : ""
-            }`}
+            } ${movedIds.has(task.id) ? "moved" : ""}`}
             onClick={() => {
               setSelectedId(task.id);
               // モバイルはインライン展開ではなくモーダル(スワイプで閉じられる)
@@ -239,6 +286,11 @@ export default function TaskList({ status, query, tag }: Props) {
               <WaitingLine task={task} />
             </span>
             <span className="row-meta">
+              {movedIds.has(task.id) && (
+                <span className="chip chip-moved" title="この画面を離れると一覧から外れます">
+                  {STATUS_LABELS[task.status] ?? task.status}へ移した
+                </span>
+              )}
               <RowPrio task={task} compact={compact} />
               {task.subtaskTotal !== undefined && task.subtaskTotal > 0 && (
                 <span className="chip chip-progress">

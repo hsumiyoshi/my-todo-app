@@ -105,6 +105,13 @@ export default function Sidebar() {
           <span className="nav-label">検収</span>
           {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
         </Link>
+        <Link href="/ai" className={`nav-item ${pathname === "/ai" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
+            <path d="M5.5 7h.01M8 7h.01M10.5 7h.01" />
+          </svg>
+          <span className="nav-label">AI</span>
+        </Link>
         <div className="nav-sep" />
         {STATUS_ORDER.map((status) => (
           <Link

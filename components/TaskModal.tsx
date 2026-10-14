@@ -117,6 +117,7 @@ export default function TaskModal({
     // 素早く弾いた時も閉じるよう、指の速さを見る(距離だけだと強く弾かないと閉じなかった)
     let lastY = 0;
     let lastT = 0;
+    let startT = 0;
     let velocity = 0;
     let dragging = false;
     // 指が縦に一定以上動いてから初めてパネルを動かす。それまでは何も止めない
@@ -125,16 +126,20 @@ export default function TaskModal({
     /** スワイプで閉じる操作を始めない場所(文字の長押し・選択・ペーストを優先する) */
     const EDITABLE = "input, textarea, select, [contenteditable='true'], .comment-box";
     const START_SLOP = 8;
-    const CLOSE_DISTANCE = 70;
-    const FLICK_DISTANCE = 30;
-    const FLICK_VELOCITY = 0.5;
+    // 閉じる距離は短めにする(70px でも「閉じる幅が長い」と言われた。#201)
+    const CLOSE_DISTANCE = 50;
+    const FLICK_DISTANCE = 20;
+    const FLICK_VELOCITY = 0.35;
 
     const onTouchStart = (e: TouchEvent) => {
       dragging = false;
       following = false;
-      // 入力欄の上では始めない。指のわずかなぶれで preventDefault すると、
-      // iOS の長押し(カーソル移動・選択・ペーストのメニュー)が効かなくなる
-      if ((e.target as HTMLElement).closest?.(EDITABLE)) return;
+      // 書いている最中の入力欄の上では始めない。指のわずかなぶれで preventDefault すると、
+      // iOS の長押し(カーソル移動・選択・ペーストのメニュー)が効かなくなる。
+      // 書いていない欄の上からは始めてよい(詳細の上半分は題名・説明・日付の欄で、そこから払っても閉じなかった。#201)。
+      // 縦に START_SLOP 動くまでは何も止めないので、止まったままの長押しとは取り合わない
+      const editable = (e.target as HTMLElement).closest?.(EDITABLE);
+      if (editable && (editable === document.activeElement || editable.contains(document.activeElement))) return;
       // 文字を選択中も始めない(選択範囲のつまみを動かす操作と取り合わない)
       if (window.getSelection()?.toString()) return;
       // 閉じるのは最上部からの下スワイプだけ。最下部の上スワイプは iOS の慣性スクロールの
@@ -145,6 +150,7 @@ export default function TaskModal({
       startX = e.touches[0].clientX;
       lastY = startY;
       lastT = e.timeStamp;
+      startT = e.timeStamp;
       velocity = 0;
       dragging = true;
     };
@@ -180,9 +186,12 @@ export default function TaskModal({
       following = false;
       const dy = e.changedTouches[0].clientY - startY;
       panel.style.transition = "transform 0.2s ease";
-      // 閉じる条件: 70px 以上引いた、または 30px 以上を素早く弾いた(0.5px/ms 以上)
-      // (110px 引かないと閉じず、続けて次のタスクへ移る時に重かった)
-      if (atTop && (dy > CLOSE_DISTANCE || (dy > FLICK_DISTANCE && velocity > FLICK_VELOCITY))) {
+      // 閉じる条件: 50px 以上引いた、または 20px 以上を素早く弾いた(0.35px/ms 以上)。
+      // 速さは最後の動きと、払い全体の平均の速い方で見る(最後の1回の動きだけだと、指を離す直前に緩むと閉じなかった)
+      // (110px → 70px → 50px と短くしてきた。続けて次のタスクへ移る時に重かった)
+      const avg = e.timeStamp > startT ? dy / (e.timeStamp - startT) : 0;
+      const speed = Math.max(velocity, avg);
+      if (atTop && (dy > CLOSE_DISTANCE || (dy > FLICK_DISTANCE && speed > FLICK_VELOCITY))) {
         panel.style.transform = "translateY(100%)";
         setTimeout(() => onCloseRef.current(), 120);
       } else {

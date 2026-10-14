@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { parseQuickInput } from "@/lib/quickparse";
+import { getAiAliases } from "@/lib/aliases";
 import { withBlockedBy } from "@/lib/deps";
 import {
   createTask,
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     }
     // { quick: "買い物 #home due:tomorrow" } 形式は簡易記法として解釈する
     if (typeof body.quick === "string") {
-      const parsed = parseQuickInput(body.quick, todayStr());
+      const parsed = parseQuickInput(body.quick, todayStr(), getAiAliases());
       // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
       const { quick: _q, clientId: _c, preferFields: preferRaw, ...extra } = body as Record<string, unknown>;
       void _q;
@@ -84,6 +85,8 @@ export async function POST(req: NextRequest) {
             // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる
             (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
           assigneeType: parsed.assigneeType ?? more.assigneeType,
+          // `@事業` などの呼び名で書いた名指しは、記法を優先する
+          assigneeId: parsed.assigneeId ?? more.assigneeId,
           priority: parsed.priority ?? more.priority,
           acceptance: parsed.acceptance ?? more.acceptance,
           recur: parsed.recur ?? more.recur,

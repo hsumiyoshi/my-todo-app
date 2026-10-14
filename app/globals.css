@@ -2044,7 +2044,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .app {
     flex-direction: column;
   }
-  /* サイドバーは非表示(左下のステータスボタン+シートに置き換え) */
+  /* サイドバーは非表示(右下のメニューボタン+シートに置き換え) */
   .sidebar {
     display: none;
   }
@@ -2391,7 +2391,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 
 
-/* ---- モバイル: 左下のビュー切替ボタンとボトムシート(右下は＋追加ボタン) ---- */
+/* ---- モバイル: 右下のビュー切替ボタンとボトムシート(左下は＋追加ボタン。#205 で左右を入れ替えた) ---- */
 .status-fab {
   display: none;
 }
@@ -2400,7 +2400,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .status-fab {
     display: flex;
     position: fixed;
-    left: 16px;
+    right: 16px;
     bottom: calc(18px + env(safe-area-inset-bottom));
     height: 52px;
     padding: 0 18px 0 14px;
@@ -3515,7 +3515,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   min-width: min(40%, 240px);
 }
 
-/* ===== モバイル: 右下の＋ボタンと追加モーダル(上部の入力欄は置き換え) ===== */
+/* ===== モバイル: 左下の＋ボタンと追加モーダル(上部の入力欄は置き換え) ===== */
 .add-fab {
   display: none;
 }
@@ -3527,7 +3527,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .add-fab {
     display: flex;
     position: fixed;
-    right: 16px;
+    left: 16px;
     bottom: calc(16px + env(safe-area-inset-bottom));
     width: 56px;
     height: 56px;
@@ -4233,7 +4233,7 @@ body {
     position: fixed;
     left: 10px;
     right: 10px;
-    /* 左下のビュー切替ボタン(高さ52px+余白)のすぐ上に置く。キーボード表示中はその上へ持ち上げる */
+    /* 下端のボタン(高さ52〜56px+余白)のすぐ上に置く。キーボード表示中はその上へ持ち上げる */
     bottom: max(calc(78px + env(safe-area-inset-bottom)), calc(var(--kb-inset, 0px) + 8px));
     z-index: 30;
     margin: 0;
@@ -4380,15 +4380,6 @@ button.horizon-head {
 
 .horizon-group.collapsed {
   margin-bottom: 8px;
-}
-
-.anytime-more {
-  display: block;
-  width: 100%;
-  padding: 8px 12px;
-  font-size: var(--fs-sm);
-  color: var(--accent);
-  text-align: left;
 }
 
 .radar-summary {
@@ -6801,10 +6792,10 @@ button.horizon-head {
   .calendar-pane > .timeline-pane-head {
     display: none;
   }
-  /* 日・週・月は、左下のメニューと右下の＋の間に浮かべる(親指で切り替えやすい) */
+  /* 日・週・月は、左下の＋と右下のメニューの間に浮かべる(親指で切り替えやすい) */
   .page-header .seg-control.timeline-modes {
     position: fixed;
-    right: 84px;
+    left: 84px;
     bottom: calc(22px + env(safe-area-inset-bottom));
     z-index: 58;
     padding: 3px;
@@ -6848,6 +6839,11 @@ button.horizon-head {
    スマホは題名の行の下に帯の行を置き、期間を画面の幅に収める(横にずらさずに全体を見る) */
 .gantt-page {
   --gantt-label: 300px;
+}
+@media (min-width: 1280px) {
+  .gantt-page {
+    --gantt-label: 380px;
+  }
 }
 .gantt-toolbar {
   display: flex;
@@ -7069,12 +7065,16 @@ button.horizon-head {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+/* 題名は2行まで出す(1行で切ると、似た題名どうしを見分けられなかった)。全文は title のツールチップ */
 .gantt-title {
+  display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .gantt-row.done .gantt-title {
   color: var(--text-3);
@@ -7269,10 +7269,323 @@ button.horizon-head {
     min-height: 0;
     padding: 4px 0 3px;
   }
+  /* スマホは題名を折り返して全文を出す。日付の言葉は題名の後ろに続けて置く */
   .gantt-label {
+    display: block;
     padding: 0 2px 2px;
+    line-height: 1.4;
+  }
+  .gantt-label > svg {
+    margin-right: 4px;
+    vertical-align: -1px;
+  }
+  .gantt-seq {
+    margin-right: 4px;
+  }
+  .gantt-chip {
+    margin-left: 4px;
+  }
+  .gantt-title {
+    display: inline;
+    overflow: visible;
+  }
+  .gantt-when {
+    display: inline-block;
+    margin-left: 6px;
+    white-space: nowrap;
   }
   .gantt-group-label {
     padding: 0 2px;
   }
+}
+
+/* ===== AI(/ai)。#196 ===== */
+/* PC は呼び名のあるAIを横に並べ、列ごとに縦にずらす(Desktop で3人のAIを並べていた形)。スマホはタブで1列 */
+.ai-cols {
+  display: grid;
+  grid-template-columns: repeat(var(--ai-cols, 3), minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.ai-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  padding: 0 4px 24px;
+}
+.ai-col-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 2px;
+  background: var(--bg);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.ai-unread-count {
+  min-width: 18px;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  text-align: center;
+}
+.ai-tabs {
+  display: flex;
+  margin: 0 0 10px;
+}
+.ai-tabs button {
+  flex: 1;
+  justify-content: center;
+}
+.ai-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.ai-ask.follow {
+  padding: 0;
+  border: none;
+}
+.ai-ask textarea,
+.ai-reply textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  resize: none;
+}
+.ai-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ai-kind {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.ai-kind.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.ai-ask-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ai-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.ai-empty {
+  padding: 12px 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.ai-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+/* AIが前に開いた時より後に書いた物 */
+.ai-thread.unread {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+.ai-thread-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  text-align: left;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+}
+.ai-thread-head svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.ai-thread-seq {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.ai-thread-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.ai-thread-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.ai-badge {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-badge.review {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.ai-badge.ask {
+  background: var(--ai-bg);
+  color: var(--ai-text);
+}
+.ai-tag {
+  color: var(--text-3);
+}
+.ai-earlier {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  text-decoration: underline;
+}
+.ai-msgs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-msg {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: var(--fs-md);
+}
+.ai-msg.ai {
+  background: var(--ai-bg);
+}
+.ai-msg.me {
+  background: var(--me-bg);
+}
+.ai-msg-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-msg-head time {
+  margin-left: auto;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ai-msg-who {
+  font-weight: 600;
+}
+.ai-msg-body {
+  overflow-wrap: anywhere;
+}
+.ai-answered {
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.ai-act {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ai-reply-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .ai-cols {
+    display: block;
+  }
+  .ai-col {
+    max-height: none;
+    overflow: visible;
+    padding: 0 0 24px;
+  }
+}
+
+/* 開いている間に置き場を変えた行(画面を離れるまで残す。#203) */
+.row.moved {
+  opacity: 0.75;
+}
+.chip-moved {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* スマホ: 右上のベルはメニューへ移した(#206)。AIの質問の件数は、メニューのボタンの角に出す */
+.fab-alert {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.sheet-item .bell-dot-unread {
+  position: static;
+  margin-left: auto;
 }
