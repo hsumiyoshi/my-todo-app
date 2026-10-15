@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AttentionBell from "./AttentionBell";
-import { applyPattern, reloadReference, useReference, type RefItem } from "./ReferenceHint";
+import { reloadReference, useReference, type RefItem } from "./ReferenceHint";
 import ExternalLink from "./ExternalLink";
 import { showToast } from "./taskActions";
 
@@ -75,7 +75,8 @@ function ItemForm({ draft, onDone }: { draft: Draft; onDone: () => void }) {
 }
 
 /**
- * 逆引きリファレンスのページ。場面の目次から飛び、仕事で型を使ったら「使った」で記録する。
+ * 逆引きリファレンスのページ。場面の目次から飛んで型を読む。
+ * 使った記録は、タスクの節目に出る型の「この型を使った」だけで残す(このページの「使った」は、どのタスクにも結び付かず使い道が薄かった。#233)。
  * 文字で絞ると、型・一言・出典のどれかに含む物だけを出す(パレットからもここへ来る)。
  * 「編集」で、型を足す・直す・選んで消す(#225)。消した直後は取り消せる
  */
@@ -114,20 +115,21 @@ export default function ReferenceView() {
     else next.add(id);
     setPicked(next);
   };
-  const removePicked = async () => {
-    const ids = [...picked];
-    if (!ids.length || !window.confirm(`選んだ ${ids.length} 件の型を消しますか? 消した直後なら取り消せます`)) return;
+  /** 型を消す。1件はすぐ消し(取り消せる)、まとめて消す時だけ確かめる */
+  const removeIds = async (ids: number[], label: string) => {
+    if (!ids.length) return;
+    if (ids.length > 1 && !window.confirm(`選んだ ${ids.length} 件の型を消しますか? 消した直後なら取り消せます`)) return;
     const r = await send("/api/reference/items/delete", "POST", { ids });
     if (!r.ok) {
       showToast({ text: typeof r.data.error === "string" ? r.data.error : "消せませんでした", tone: "error" });
       return;
     }
-    setPicked(new Set());
+    setPicked((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
     reloadReference();
     const rows = r.data.deleted;
     showToast({
       id: "ref-delete",
-      text: `型を ${ids.length} 件消しました`,
+      text: label,
       action: {
         label: "取り消す",
         run: () =>
@@ -163,7 +165,7 @@ export default function ReferenceView() {
                 setPicked(new Set());
               }}
             >
-              {editing ? "編集を終える" : "編集"}
+              {editing ? "編集を終える" : "編集(足す・直す・消す)"}
             </button>
           )}
           <AttentionBell />
@@ -177,8 +179,8 @@ export default function ReferenceView() {
         <div className="ref-page">
           <p className="ref-lead">
             {editing
-              ? "型を足す・直す・選んで消す。消した直後は取り消せる。"
-              : `仕事の節目に型を読み、実際に使ったら「使った」を押す。回数が残り、まだ使っていない型が分かる。まだ使っていない型は ${unused}/${total} 件。`}
+              ? "各型の「直す」「消す」で1件ずつ、チェックで選べばまとめて消せる。消した直後は、下に出る「取り消す」で戻る。"
+              : `場面ごとの型の一覧。タスクの節目(着手・決める時など)に出る型で「この型を使った」を押すと、ここの「使った N回」が増える。まだ使っていない型は ${unused}/${total} 件。`}
           </p>
           <input
             className="ref-search"
@@ -198,7 +200,7 @@ export default function ReferenceView() {
               >
                 {shownIds.length && shownIds.every((id) => picked.has(id)) ? "選ぶのをやめる" : needle ? `絞った ${shownIds.length} 件を選ぶ` : "すべて選ぶ"}
               </button>
-              <button type="button" className="btn small danger" disabled={!picked.size} onClick={() => void removePicked()}>
+              <button type="button" className="btn small danger" disabled={!picked.size} onClick={() => void removeIds([...picked], `型を ${picked.size} 件消しました`)}>
                 選んだ {picked.size} 件を消す
               </button>
             </div>
@@ -252,19 +254,20 @@ export default function ReferenceView() {
                         </div>
                       </div>
                       {editing ? (
-                        <button type="button" className="btn small" onClick={() => setForm(draftOf(sc.no, it))}>
-                          直す
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn small"
-                          title="仕事でこの型を使ったら押す。回数が1つ増える"
-                          onClick={() => void applyPattern(sc.no, it.pattern)}
-                        >
-                          使った
-                        </button>
-                      )}
+                        <div className="ref-item-actions">
+                          <button type="button" className="btn small" onClick={() => setForm(draftOf(sc.no, it))}>
+                            直す
+                          </button>
+                          <button
+                            type="button"
+                            className="btn small danger"
+                            aria-label={`「${it.pattern}」を消す`}
+                            onClick={() => void removeIds([it.id], `型を消しました: ${it.pattern}`)}
+                          >
+                            消す
+                          </button>
+                        </div>
+                      ) : null}
                     </li>
                   )
                 )}
