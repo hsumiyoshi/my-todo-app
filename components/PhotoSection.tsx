@@ -7,12 +7,13 @@ import { openTask } from "./taskActions";
 interface CaptureInfo {
   attachments: { id: string; position: number; width: number | null; height: number | null }[];
   derived: { id: string; seq: number | null; title: string; status: string }[];
-  source: { id: string; seq: number | null; title: string; photos: number } | null;
+  spoken: boolean;
+  source: { id: string; seq: number | null; title: string; photos: number; spoken: boolean } | null;
 }
 
 /**
- * タスク詳細の写真(#239)。取り込みには写真と作ったタスクを、写真から作ったタスクには元の取り込みを出す。
- * 写真を押すと大きく開く(画面いっぱい。押すと閉じる)
+ * タスク詳細の写真(#239)。取り込みには写真と作ったタスクを、取り込みから作ったタスクには元の取り込みを出す。
+ * 写真を押すと大きく開く(画面いっぱい。押すと閉じる)。声の取り込み(#246)の話した内容は説明に出るので、ここには出さない
  */
 export default function PhotoSection({ task }: { task: ApiTask }) {
   const isCapture = task.tags.includes("取り込み");
@@ -46,7 +47,7 @@ export default function PhotoSection({ task }: { task: ApiTask }) {
   }, [open]);
 
   if (!info) return null;
-  const { attachments, derived, source } = info;
+  const { attachments, derived, source, spoken } = info;
   if (!attachments.length && !derived.length && !source && !isCapture) return null;
 
   return (
@@ -66,12 +67,12 @@ export default function PhotoSection({ task }: { task: ApiTask }) {
           </ul>
         </>
       )}
-      {isCapture && attachments.length === 0 && (
+      {isCapture && attachments.length === 0 && !spoken && (
         <p className="photo-note">写真は、取り込みと作ったタスクが片付いて30日たったので消しました。</p>
       )}
       {derived.length > 0 && (
         <>
-          <div className="section-heading">この写真から作ったタスク({derived.length})</div>
+          <div className="section-heading">この取り込みから作ったタスク({derived.length})</div>
           <ul className="photo-derived">
             {derived.map((d) => (
               <li key={d.id}>
@@ -86,9 +87,9 @@ export default function PhotoSection({ task }: { task: ApiTask }) {
       )}
       {source && (
         <p className="photo-source">
-          写真から作ったタスクです。{" "}
+          {source.photos > 0 ? "写真" : source.spoken ? "話した内容" : "取り込み"}から作ったタスクです。{" "}
           <button type="button" className="link-btn" onClick={() => openTask(source.id)}>
-            元の写真(#{source.seq}・{source.photos}枚)を開く
+            {source.photos > 0 ? `元の写真(#${source.seq}・${source.photos}枚)を開く` : `元の取り込み(#${source.seq})を開く`}
           </button>
         </p>
       )}

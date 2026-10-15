@@ -5,7 +5,7 @@ import { archiveRequestPending, getTask, latestReviewResult, toApi, type Task } 
 import { questionsForTask } from "./questions";
 import { dependentsOf, prerequisitesOf } from "./deps";
 import { STATUS_LABEL_JA } from "./labels";
-import { CAPTURE_RULES, captureInfo } from "./attachments";
+import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
 
 function line(label: string, value: string | null | undefined): string {
   return value ? `- ${label}: ${value}\n` : "";
@@ -38,18 +38,22 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   if (task.links.length) {
     md += `\n## 関連資料\n${task.links.map((l) => `- ${l}`).join("\n")}\n`;
   }
-  // 写真の取り込み(#239)。写真は get_attachments で読む
+  // 取り込み(#239・#246)。写真は get_attachments で、話した内容は上の説明で読む
   const capture = captureInfo(id);
   if (capture.attachments.length) {
     md += `\n## 写真(${capture.attachments.length}枚。get_attachments で読む)\n${CAPTURE_RULES}\n`;
+  } else if (capture.spoken && task.tags.includes(CAPTURE_TAG)) {
+    md += `\n## 声の取り込み(話した内容は上の説明にある)\n${CAPTURE_RULES}\n`;
   }
   if (capture.derived.length) {
     md += `\n## この取り込みから作ったタスク\n${capture.derived
       .map((d) => `- #${d.seq} ${d.title}(${STATUS_LABEL_JA[d.status] ?? d.status})`)
       .join("\n")}\n`;
   }
-  if (capture.source) {
+  if (capture.source?.photos) {
     md += `\n## 元の写真\n#${capture.source.seq} ${capture.source.title} から作った。写真 ${capture.source.photos}枚(get_attachments に #${capture.source.seq} のIDを渡すと読める)\n`;
+  } else if (capture.source) {
+    md += `\n## 元の取り込み\n#${capture.source.seq} ${capture.source.title} から作った。${capture.source.spoken ? `話した内容は #${capture.source.seq} の説明にある` : "写真は片付いた後に消した"}\n`;
   }
 
   // 依存関係。終わっていない前提があるうちは、着手せず前提の側を進めるか待つ

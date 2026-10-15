@@ -112,13 +112,13 @@ export default function Sidebar() {
           </svg>
           <span className="nav-label">AI</span>
         </Link>
-        {/* 写真から取り込む(#239)。スマホは左下の＋の上のボタンから入る */}
+        {/* 写真・声で取り込む(#239・#246)。スマホは左下の＋の上のボタンから入る */}
         <Link href="/capture" className={`nav-item ${pathname === "/capture" ? "active" : ""}`}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
             <path d="M2.5 5.5h2l1.3-2h4.4l1.3 2h2v7.5h-11z" />
             <circle cx="8" cy="9" r="2.3" />
           </svg>
-          <span className="nav-label">写真から取り込む</span>
+          <span className="nav-label">写真・声で取り込む</span>
         </Link>
         <div className="nav-sep" />
         {NAV_STATUSES.map((status) => (
