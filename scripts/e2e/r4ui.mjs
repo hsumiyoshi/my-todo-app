@@ -47,9 +47,9 @@ check("undo restores dates", after.dueDate === before.dueDate && after.scheduled
 // 取り消しも記録する(履歴の最新の📅が実際の締切と食い違わない)
 const act2 = await req("GET", `/api/tasks/${after.id}`);
 check("undo is recorded as the latest 📅 note", (notes(act2.activity)[0] ?? "").includes("取り消した"), JSON.stringify(notes(act2.activity)));
-// サブタスクに親の番号
+// サブタスクに親(計画)の名前と何段目か(#227 で「↳ #番号」から「↳ 計画名 2/3」にした)
 const sub = d.locator(".row", { hasText: "閾値と速度判定を決める" });
-if (await sub.count()) check("subtask shows parent ref", (await sub.locator(".parent-ref").textContent()).includes("↳ #"));
+if (await sub.count()) check("subtask shows parent ref", /↳ \S.*\d+\/\d+/.test(await sub.locator(".parent-ref").textContent()), await sub.locator(".parent-ref").textContent());
 else console.log("SKIP subtask not on home");
 
 // モバイル: 長押しシートの +1w で行き先トースト

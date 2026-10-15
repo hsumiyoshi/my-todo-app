@@ -16,6 +16,7 @@ import { fmtShort, todayLocal } from "./dates";
 import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
 import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
+import { inPlaceView, viewStatuses } from "@/lib/place";
 
 interface Props {
   status: string;
@@ -69,7 +70,7 @@ export default function TaskList({ status, query, tag }: Props) {
       params.set("tag", tag);
       params.set("status", "inbox,backlog,todo,doing,waiting,waiting_ext");
     } else {
-      params.set("status", status);
+      params.set("status", viewStatuses(status));
     }
     const assignee = assigneeFilter();
     if (assignee !== "all") params.set("assignee_type", assignee);
@@ -203,7 +204,7 @@ export default function TaskList({ status, query, tag }: Props) {
   }
   // オフラインで送った更新(完了など)を表示に反映する。完了した行は一覧から外れる
   const shownAll = applyQueued(tasks, { restore: !searching && !tag });
-  const inPlace = placeMode ? shownAll.filter((t) => t.status === status) : shownAll;
+  const inPlace = placeMode ? shownAll.filter((t) => inPlaceView(status, t)) : shownAll;
   // 置き場を変えた行(まだ開いている物だけ)を、元の並びの位置に残す。完了・Archive・削除した行は外す
   const movedIds = new Set<string>();
   let shown = inPlace;
@@ -212,7 +213,7 @@ export default function TaskList({ status, query, tag }: Props) {
     for (const t of inPlace) rows.set(t.id, t);
     // 送信待ちの置き場の変更(applyQueued の重ね)も、残す行に写す
     for (const t of shownAll) if (rows.has(t.id)) rows.set(t.id, t);
-    const moved = [...rows.values()].filter((t) => t.status !== status && OPEN_PLACES.includes(t.status) && !inPlace.some((x) => x.id === t.id));
+    const moved = [...rows.values()].filter((t) => !inPlaceView(status, t) && OPEN_PLACES.includes(t.status) && !inPlace.some((x) => x.id === t.id));
     for (const t of moved) movedIds.add(t.id);
     // 一覧の並び(台帳と同じ: 並び順の指定 → 作った日時の新しい順)
     shown = [...inPlace, ...moved].sort(
@@ -231,7 +232,9 @@ export default function TaskList({ status, query, tag }: Props) {
           ? "検索結果はありません"
           : status === "inbox"
             ? "Inboxは空です"
-            : "タスクはありません"}
+            : status === "waiting_ext"
+              ? "待っているタスクはありません(判断待ち・他者待ち)"
+              : "タスクはありません"}
       </div>
       </>
     );

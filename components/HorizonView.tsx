@@ -52,9 +52,14 @@ const GROUP_LABELS: Record<GroupKey, string> = {
 /** 「日付なし」(日付の無い次の行動と Inbox)は明日の直後に置く。今週・来週より先に目に入れる */
 const GROUP_ORDER: GroupKey[] = ["overdue", "today", "tomorrow", "anytime", "week", "nextweek", "later", "waiting"];
 
-/** 最初から畳んでおくグループ(先の話・人待ちは、開いた瞬間の視界を占めない) */
-const DEFAULT_COLLAPSED: GroupKey[] = ["later", "waiting"];
-const COLLAPSE_KEY = "todo:horizon-collapsed";
+/**
+ * 最初から畳んでおくグループ(先の話は、開いた瞬間の視界を占めない)。
+ * 「待ち」は一番下なので開いておく。畳むと、待ちにしたタスクが消えたように見えた(#237)
+ */
+const DEFAULT_COLLAPSED: GroupKey[] = ["later"];
+const COLLAPSE_KEY = "todo:horizon-collapsed-2";
+/** 「待ち」も既定で畳んでいた頃の覚え。読み替える時に「待ち」だけ開く(ほかの欄の開閉は引き継ぐ) */
+const OLD_COLLAPSE_KEY = "todo:horizon-collapsed";
 
 
 /**
@@ -85,7 +90,9 @@ export default function HorizonView() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(COLLAPSE_KEY);
+      const old = saved ? null : localStorage.getItem(OLD_COLLAPSE_KEY);
       if (saved) setCollapsed(new Set(JSON.parse(saved) as GroupKey[]));
+      else if (old) setCollapsed(new Set((JSON.parse(old) as GroupKey[]).filter((k) => k !== "waiting")));
     } catch {
       // 保存不可なら既定のまま
     }

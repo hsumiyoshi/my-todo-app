@@ -45,15 +45,18 @@ await d.goto(`${B}/`);
 await d.waitForTimeout(1500);
 const heads = await d.locator(".horizon-head").evaluateAll((els) => els.map((e) => ({ t: e.firstChild.textContent, exp: e.getAttribute("aria-expanded") })));
 check("home: 来週 group exists", heads.some((h) => h.t === "来週"), JSON.stringify(heads));
-check("home: 待ち collapsed by default", heads.find((h) => h.t === "待ち")?.exp === "false");
+// 待ちは一番下なので既定で開く(畳むと、待ちにしたタスクが消えたように見えた。#237)
+check("home: 待ち open by default", heads.find((h) => h.t === "待ち")?.exp === "true");
 const groupOf = (title) => d.evaluate((title) => { for (const g of document.querySelectorAll(".horizon-group")) { if ([...g.querySelectorAll(".row-title")].some((e) => e.textContent.startsWith(title))) return g.querySelector(".horizon-head").firstChild.textContent; } return null; }, title);
 check("home: next-week item in 来週", (await groupOf("R3 来週の物")) === "来週");
+check("home: dated waiting goes to 待ち", (await groupOf("R3 日付付き他者待ち")) === "待ち");
 await d.locator(".horizon-head", { hasText: "待ち" }).click();
 await d.waitForTimeout(200);
-check("home: dated waiting goes to 待ち", (await groupOf("R3 日付付き他者待ち")) === "待ち");
 await d.reload();
 await d.waitForTimeout(1500);
-check("home: collapse state persists", (await d.locator(".horizon-head", { hasText: "待ち" }).getAttribute("aria-expanded")) === "true");
+check("home: collapse state persists", (await d.locator(".horizon-head", { hasText: "待ち" }).getAttribute("aria-expanded")) === "false");
+await d.locator(".horizon-head", { hasText: "待ち" }).click();
+await d.waitForTimeout(200);
 // 日付なしは畳まずに全部出す(#203。前は7件で畳んでいた)
 const anyRows = await d.locator(".horizon-group", { has: d.locator(".horizon-head", { hasText: "日付なし" }) }).locator(".row").count();
 check("home: 日付なし shows all", anyRows >= 9, String(anyRows));

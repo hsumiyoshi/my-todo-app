@@ -64,6 +64,12 @@ export interface ApiActivity {
  */
 export const STATUS_ORDER = ["inbox", "backlog", "todo", "doing", "done", "archived"] as const;
 
+/**
+ * サイドバー・パレットで行ける一覧。置き場に「待ち」を足す(#237)。
+ * 「待ち」は判断待ちと他者待ちをまとめて出す(lib/place.ts の inPlaceView)。待ちにしたタスクがホームの畳んだ欄に隠れ、探せなかった
+ */
+export const NAV_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext", "done", "archived"] as const;
+
 /** ステータスの選択で大きく並べる4つ。Inbox は今の状態の時だけ、Archive は「片付ける」として下に置く */
 export const PICK_STATUSES = ["backlog", "todo", "doing", "done"] as const;
 
@@ -74,7 +80,7 @@ export const STATUS_LABELS: Record<string, string> = {
   doing: "Doing",
   done: "Done",
   waiting: "判断待ち",
-  // 他者待ちはステータスでなく「Todo + 待ち相手」(lib/place.ts)。追加の置き場の選択と履歴でだけ使う
+  // 他者待ちはステータスでなく「Todo + 待ち相手」(lib/place.ts)。追加の置き場の選択・履歴と、「待ち」の一覧(判断待ちも出す。#237)で使う
   waiting_ext: "待ち",
   archived: "Archived",
   // 旧体系(履歴表示用)

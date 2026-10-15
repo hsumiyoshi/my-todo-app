@@ -15,3 +15,16 @@ export function isWaitingOn(t: { status: string; waitingFor?: string | null }): 
 export function placeOf(t: { status: string; waitingFor?: string | null }): string {
   return isWaitingOn(t) ? WAITING_PLACE : t.status;
 }
+
+/**
+ * 一覧の画面に出すか。「待ち」の画面(waiting_ext)には、判断待ちと他者待ちを一緒に出す
+ * (ホームの「待ち」の欄と同じ顔ぶれ。待ちにしたタスクを探す先を1つにする。#237)
+ */
+export function inPlaceView(view: string, t: { status: string; waitingFor?: string | null }): boolean {
+  return view === WAITING_PLACE ? t.status === "waiting" || isWaitingOn(t) : t.status === view;
+}
+
+/** 一覧の画面で取得するステータス。「待ち」は判断待ちも取る */
+export function viewStatuses(view: string): string {
+  return view === WAITING_PLACE ? `waiting,${WAITING_PLACE}` : view;
+}

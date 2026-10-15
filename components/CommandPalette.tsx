@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { flushSync } from "react-dom";
 import StatusIcon from "./StatusIcon";
-import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
+import { NAV_STATUSES, STATUS_LABELS, type ApiTask } from "./types";
 import { useLayer } from "./useLayer";
 
 interface NavItem {
@@ -30,7 +30,7 @@ export const PALETTE_EVENT = "todo:palette";
 
 const NAV_ITEMS: NavItem[] = [
   { kind: "nav", label: "ホライズン", path: "/" },
-  ...STATUS_ORDER.map((s) => ({
+  ...NAV_STATUSES.map((s) => ({
     kind: "nav" as const,
     label: STATUS_LABELS[s],
     path: `/${s}`,

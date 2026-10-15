@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
-import { STATUS_LABELS, STATUS_ORDER } from "./types";
+import { NAV_STATUSES, STATUS_LABELS } from "./types";
 
 export const ASSIGNEE_KEY = "todo:assignee";
 
@@ -113,7 +113,7 @@ export default function Sidebar() {
           <span className="nav-label">AI</span>
         </Link>
         <div className="nav-sep" />
-        {STATUS_ORDER.map((status) => (
+        {NAV_STATUSES.map((status) => (
           <Link
             key={status}
             href={`/${status}`}
