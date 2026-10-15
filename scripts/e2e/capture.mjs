@@ -52,14 +52,24 @@ const files = [await mk(1170, 4000, "mail.png", "image/png"), await mk(1600, 120
 await m.setInputFiles("#capture-choose", files);
 await m.waitForSelector(".capture-thumb");
 await m.waitForTimeout(400);
-check("long screenshot is sliced (3 + 1)", (await m.locator(".capture-thumb").count()) === 4);
-check("slices are numbered", JSON.stringify(await m.locator(".capture-part").allTextContents()) === JSON.stringify(["1/3", "2/3", "3/3"]));
-await m.locator(".capture-thumb").nth(3).locator(".capture-remove").tap();
-check("a photo can be removed", (await m.locator(".capture-thumb").count()) === 3);
-await m.setInputFiles("#capture-choose", [files[1]]);
-await m.waitForTimeout(400);
+// 長いスクショは3つに分けて送るが、画面には元の1枚として出す(#243)
+check("one card per picked photo", (await m.locator(".capture-thumb").count()) === 2);
+check("long screenshot says it is split", JSON.stringify(await m.locator(".capture-part").allTextContents()) === JSON.stringify(["3枚に分けて送る"]));
+check("count shows photos and pieces", (await m.locator(".capture-count").textContent()).includes("送る写真 2枚(長い写真を分けて、4枚で送ります)"));
+await m.locator(".capture-thumb").nth(1).locator(".capture-remove").tap();
+check("a photo can be removed", (await m.locator(".capture-thumb").count()) === 1);
+await m.locator(".capture-thumb").nth(0).locator(".capture-remove").tap();
+check("a split photo is removed whole", (await m.locator(".capture-thumb").count()) === 0);
+// 画面1枚分のスクショ(1179x2556)は分けない
+await m.setInputFiles("#capture-choose", [await mk(1179, 2556, "screen.png", "image/png")]);
+await m.waitForSelector(".capture-thumb");
+check("a one-screen screenshot is not split", (await m.locator(".capture-part").count()) === 0 && (await m.locator(".capture-thumb").count()) === 1);
+await m.locator(".capture-thumb").nth(0).locator(".capture-remove").tap();
+await m.setInputFiles("#capture-choose", files);
+await m.waitForTimeout(600);
 await m.fill("#capture-note", "提出物と締切だけ拾って");
 check("private AI reads by default", (await m.locator(".capture-readers .chip-btn.on").textContent()) === "プライベートAI");
+check("send button counts picked photos", (await m.locator(".capture-send").textContent()).includes("(2枚)"));
 const send = await m.locator(".capture-send").boundingBox();
 const menu = await m.locator(".status-fab").boundingBox();
 check("send button stays above the menu", send.y + send.height <= menu.y, JSON.stringify({ send, menu }));

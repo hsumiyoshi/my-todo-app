@@ -17,7 +17,8 @@ interface Reader {
  * 文字で書く追加画面(＋)とは入口を分けた。写真はここで縮めて区切ってから送る(components/captureImage.ts)
  */
 export default function CaptureView() {
-  const [items, setItems] = useState<(PreparedImage & { key: string })[]>([]);
+  // 区切った写真も、元の1枚(group)ごとにまとめて見せる(1枚選んだのに2枚に見えた。#243)
+  const [items, setItems] = useState<(PreparedImage & { key: string; group: string })[]>([]);
   const [note, setNote] = useState("");
   const [readers, setReaders] = useState<Reader[]>([]);
   const [reader, setReader] = useState<string>("");
@@ -65,11 +66,12 @@ export default function CaptureView() {
     if (!images.length) return;
     setError("");
     setBusy(true);
-    const added: (PreparedImage & { key: string })[] = [];
+    const added: (PreparedImage & { key: string; group: string })[] = [];
     const failed: string[] = [];
     for (const f of images) {
       try {
-        for (const p of await prepareImage(f, f.name || "写真")) added.push({ ...p, key: `${Date.now()}-${Math.random()}` });
+        const group = `${Date.now()}-${Math.random()}`;
+        for (const p of await prepareImage(f, f.name || "写真")) added.push({ ...p, key: `${group}-${p.part}`, group });
       } catch {
         failed.push(f.name || "写真");
       }
@@ -92,13 +94,14 @@ export default function CaptureView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const remove = (key: string) =>
+  /** 元の1枚ごと外す(区切った分もまとめて) */
+  const remove = (group: string) =>
     setItems((prev) => {
-      const it = prev.find((p) => p.key === key);
-      if (it) URL.revokeObjectURL(it.url);
-      return prev.filter((p) => p.key !== key);
+      for (const it of prev) if (it.group === group) URL.revokeObjectURL(it.url);
+      return prev.filter((p) => p.group !== group);
     });
 
+  const groups = items.filter((it) => it.part === 1);
   const over = items.length > maxImages;
   const send = async () => {
     if (!items.length || over || busy) return;
@@ -197,21 +200,23 @@ export default function CaptureView() {
         {items.length > 0 && (
           <section className="capture-section" aria-label="送る写真">
             <div className={`capture-count ${over ? "over" : ""}`}>
-              送る写真 {items.length}枚{over ? `(1回に${maxImages}枚までです。いくつか外してください)` : ""}
+              送る写真 {groups.length}枚
+              {items.length > groups.length ? `(長い写真を分けて、${items.length}枚で送ります)` : ""}
+              {over ? `。分けた分を含めて、1回に${maxImages}枚までです。いくつか外してください` : ""}
             </div>
             <ul className="capture-thumbs">
-              {items.map((it) => (
-                <li key={it.key} className="capture-thumb">
+              {groups.map((it) => (
+                <li key={it.group} className="capture-thumb">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={it.url} alt={`${it.name}${it.parts > 1 ? ` ${it.part}/${it.parts}` : ""}`} />
-                  {it.parts > 1 && <span className="capture-part">{it.part}/{it.parts}</span>}
-                  <button type="button" className="capture-remove" onClick={() => remove(it.key)} aria-label={`${it.part}/${it.parts} を外す`}>
+                  <img src={it.url} alt={it.name} />
+                  {it.parts > 1 && <span className="capture-part">{it.parts}枚に分けて送る</span>}
+                  <button type="button" className="capture-remove" onClick={() => remove(it.group)} aria-label={`「${it.name}」を外す`}>
                     ×
                   </button>
                 </li>
               ))}
             </ul>
-            <p className="capture-hint">長いスクショは、読める大きさに区切りました(1/3 などの番号)。</p>
+            {items.length > groups.length && <p className="capture-hint">長いスクショは、AIが読める大きさに分けて送ります。</p>}
           </section>
         )}
 
@@ -259,7 +264,7 @@ export default function CaptureView() {
 
         {items.length > 0 && (
           <button type="button" className="btn primary capture-send" disabled={busy || over || !online} onClick={() => void send()}>
-            {busy ? "送っています…" : `${readerLabel}に読んでもらう(${items.length}枚)`}
+            {busy ? "送っています…" : `${readerLabel}に読んでもらう(${groups.length}枚)`}
           </button>
         )}
 

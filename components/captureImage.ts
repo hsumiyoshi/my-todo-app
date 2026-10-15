@@ -1,7 +1,7 @@
 /**
  * 写真の取り込み(#239)で、送る前に写真を縮めて区切る。
  * AI(Claude)は長辺の大きい画像を縮めてから読むので、長いスクショをそのまま送ると文字がつぶれる。
- * 幅を最大 1280px に縮め、縦長の物は高さ 1600px ごとに区切る(境目の行が切れないよう少し重ねる)
+ * 幅を最大 1280px に縮め、画面1枚分より長い物は高さ 1600px ごとに区切る(境目の行が切れないよう少し重ねる)
  */
 export const MAX_WIDTH = 1280;
 export const MAX_SLICE_HEIGHT = 1600;
@@ -9,6 +9,11 @@ export const MAX_SLICE_HEIGHT = 1600;
 export const SLICE_OVERLAP = 48;
 /** 最後の切れ端がこれより低ければ、前の区切りにつなげる(数十pxだけの画像を作らない) */
 export const MIN_LAST_SLICE = 300;
+/**
+ * 高さが幅のこの倍までなら区切らない。スマホの画面1枚分のスクショ(縦横比 2.2 前後)はそのまま送る。
+ * 1枚選んだのに2枚に見えて分かりにくかった(#243)。画面1枚分なら、縮めて読まれても文字は読める
+ */
+export const SINGLE_MAX_RATIO = 2.3;
 
 export interface SlicePlan {
   /** 縮めた後の幅と高さ */
@@ -22,6 +27,7 @@ export function slicePlan(srcWidth: number, srcHeight: number): SlicePlan {
   const scale = Math.min(1, MAX_WIDTH / srcWidth);
   const width = Math.max(1, Math.round(srcWidth * scale));
   const height = Math.max(1, Math.round(srcHeight * scale));
+  if (height <= width * SINGLE_MAX_RATIO) return { width, height, slices: [{ y: 0, height }] };
   const slices: SlicePlan["slices"] = [];
   for (let y = 0; y < height; y += MAX_SLICE_HEIGHT - SLICE_OVERLAP) {
     const h = Math.min(MAX_SLICE_HEIGHT, height - y);
