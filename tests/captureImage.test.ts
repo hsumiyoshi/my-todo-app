@@ -25,6 +25,16 @@ test("写真の区切り: 長いスクショは高さ 1600px ごとに、48px �
   assert.equal(p.slices.at(-1)!.y + p.slices.at(-1)!.height, p.height);
 });
 
+test("写真の区切り: スマホの画面1枚分のスクショは区切らない(#243)", () => {
+  // iPhone の画面1枚分(1290x2796 → 1280x2774、1179x2556)
+  assert.deepEqual(hs(slicePlan(1290, 2796)), [[0, 2774]]);
+  assert.deepEqual(hs(slicePlan(1179, 2556)), [[0, 2556]]);
+  // Android の 20:9(1080x2400)
+  assert.deepEqual(hs(slicePlan(1080, 2400)), [[0, 2400]]);
+  // 画面2枚分を超える長いスクショは区切る
+  assert.equal(slicePlan(1179, 5000).slices.length, 4);
+});
+
 test("写真の区切り: 最後の切れ端が低ければ前の区切りにつなげる", () => {
   // 1280x1800: 0-1600 と 1552-1800(248px)→ つなげて 0-1800
   assert.deepEqual(hs(slicePlan(1280, 1800)), [[0, 1800]]);
