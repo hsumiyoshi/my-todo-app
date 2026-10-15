@@ -8073,7 +8073,7 @@ body:has(.ai-page textarea:focus) .status-fab {
   color: var(--text-2);
 }
 
-/* ===== 写真から取り込む(#239) ===== */
+/* ===== 写真・声で取り込む(#239・#246) ===== */
 /* スマホ: 左下の＋のすぐ上に置く入口。PC はサイドバーから入る */
 .capture-fab {
   display: none;
@@ -8104,6 +8104,10 @@ body:has(.ai-page textarea:focus) .status-fab {
 body:has(.ai-page textarea:focus) .capture-fab {
   display: none;
 }
+/* 話して入れる欄で書いている間は、下のメニューを隠す(キーボードの上で送るボタンに重なる) */
+body:has(.capture-page textarea:focus) .status-fab {
+  display: none;
+}
 
 .capture-page {
   display: grid;
@@ -8115,6 +8119,19 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .capture-page.dragging {
   outline: 2px dashed var(--accent);
   outline-offset: 6px;
+}
+.capture-modes {
+  justify-self: start;
+}
+.capture-modes button {
+  padding: 6px 14px;
+  font-size: var(--fs-md);
+}
+.capture-text {
+  min-height: 9.5em;
+}
+.capture-hint.over {
+  color: var(--danger-strong);
 }
 .capture-lead {
   margin: 0;
@@ -8299,7 +8316,7 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-size: 22px;
 }
 
-/* 一覧の「写真 #N」の札(写真から作ったタスク) */
+/* 一覧の「取り込み #N」の札(写真や声の取り込みから作ったタスク) */
 .source-ref {
   font-size: var(--fs-xs);
   color: var(--accent);

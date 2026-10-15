@@ -5,12 +5,13 @@ import CaptureView from "@/components/CaptureView";
 
 export const dynamic = "force-dynamic";
 
-/** 写真から取り込む(#239) */
-export default async function CapturePage() {
+/** 写真・声で取り込む(#239・#246)。?mode=voice で「話して入れる」側を開く */
+export default async function CapturePage({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
   if (!(await isUiAuthenticated())) redirect("/login");
+  const { mode } = await searchParams;
   return (
     <Shell>
-      <CaptureView />
+      <CaptureView initialMode={mode === "voice" ? "voice" : mode === "photo" ? "photo" : undefined} />
     </Shell>
   );
 }

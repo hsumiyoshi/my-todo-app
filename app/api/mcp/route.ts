@@ -198,7 +198,7 @@ const handler = createMcpHandler(
           sourceTaskId: z
             .string()
             .optional()
-            .describe("写真の取り込み(#取り込み)から作る時、その取り込みのタスクID。作ったタスクから元の写真を開けるようになる"),
+            .describe("取り込み(#取り込み。写真か話した内容)から作る時、その取り込みのタスクID。作ったタスクから元の取り込みを開けるようになる"),
           ...taskFieldShapes,
         },
       },
@@ -254,7 +254,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_attachments",
       {
-        description: `タスクに付いた写真を読む(写真の取り込み #取り込み のタスク。#239)。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。\n${CAPTURE_RULES}`,
+        description: `タスクに付いた写真を読む(写真の取り込み #取り込み のタスク。#239)。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。声の取り込み(#246)には写真が無く、話した内容は get_briefing の説明にある。\n${CAPTURE_RULES}`,
         inputSchema: {
           task_id: z.string(),
           from: z.number().int().min(1).optional().describe("何枚目から読むか(既定 1)"),
@@ -262,7 +262,7 @@ const handler = createMcpHandler(
       },
       async ({ task_id, from }) => {
         const metas = listAttachments(task_id);
-        if (!metas.length) return fail(new Error("このタスクに写真はありません"));
+        if (!metas.length) return fail(new Error("このタスクに写真はありません(声の取り込みなら、話した内容は get_briefing の説明で読む)"));
         const page = metas.filter((m) => m.position >= (from ?? 1)).slice(0, 4);
         const last = page.at(-1)?.position ?? 0;
         const rest = metas.filter((m) => m.position > last);
