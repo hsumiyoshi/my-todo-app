@@ -119,6 +119,21 @@ CREATE TABLE IF NOT EXISTS reference_uses (
 );
 CREATE INDEX IF NOT EXISTS idx_reference_uses_pattern ON reference_uses(pattern);
 
+-- タスクに付けた写真(#239)。写真から取り込む時に、取り込みのタスクへ付ける
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  mime TEXT NOT NULL,
+  width INTEGER,
+  height INTEGER,
+  bytes INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -152,7 +167,8 @@ function createDb(): DB {
   // 検収キュー・claim用の列(v32)+担当AI(v45)
   // 繰り返し(v57)
   // AIの要約・現状(v88)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at"]) {
+  // 写真の取り込み元(#239)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }

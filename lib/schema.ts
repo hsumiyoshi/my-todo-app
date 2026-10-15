@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import { blob, sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 
 export const tasks = sqliteTable("tasks", {
   id: text("id").primaryKey(),
@@ -43,6 +43,8 @@ export const tasks = sqliteTable("tasks", {
   /** AIが保つ要約・現状(最大3行)。人間の題名・説明とは別に持ち、一覧には1行目を出す */
   aiDigest: text("ai_digest"),
   aiDigestAt: text("ai_digest_at"),
+  /** 写真の取り込み(#239)から作ったタスクの、元の取り込みのタスクID */
+  sourceTaskId: text("source_task_id"),
 });
 
 export const activityLog = sqliteTable("activity_log", {
@@ -58,6 +60,21 @@ export const activityLog = sqliteTable("activity_log", {
 export const taskDeps = sqliteTable("task_deps", {
   taskId: text("task_id").notNull(),
   dependsOn: text("depends_on").notNull(),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+});
+
+/** タスクに付けた写真(#239)。スマホで縮めてから送るので、1枚あたり数百KB。表の中に持ち、バックアップを1ファイルに保つ */
+export const attachments = sqliteTable("attachments", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull(),
+  /** 何枚目か(1始まり) */
+  position: integer("position").notNull(),
+  mime: text("mime").notNull(),
+  width: integer("width"),
+  height: integer("height"),
+  bytes: integer("bytes").notNull(),
+  data: blob("data", { mode: "buffer" }).notNull(),
   createdAt: text("created_at").notNull(),
   createdBy: text("created_by").notNull(),
 });

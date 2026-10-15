@@ -62,6 +62,7 @@ REST・MCP は `status=waiting_ext` も受け付け、保存の形に読み替�
 | day_notes | その日がどういう日かの注記(幼稚園の振替休日・誕生日など)。yearly=1 は毎年の同じ月日に出す。end_date があれば date〜end_date の各日に出し(31日まで)、numbered=1 なら「n日目」を付ける。祝日は保存せず lib/holidays.ts で計算する |
 | reference_items | 逆引きリファレンス(仕事の節目で使う型)。正はこの表で、事業AIが set_reference で直す(merge で1件ずつも直せる。型が減る入れ替えは replace_all の時だけ通す)。人間もリファレンスの画面の「編集」から、足す・直す・選んで消すができる(#225) |
 | reference_uses | 型を使った記録(タスクの節目に出る型の「この型を使った」。リファレンスの画面からは押せない。#233)。型の文言で数えるので、流し込み直しても同じ文言の型は回数を引き継ぐ。画面で文言を直した時は、その場面の記録を新しい文言へ移す |
+| attachments | タスクに付けた写真(#239)。今は写真の取り込みだけが使う。中身は表の中に BLOB で持ち、バックアップ(ファイルごとの取得)を1つに保つ。スマホで幅 1280px の JPEG に縮めてから送るので、1枚あたり数百KB。取り込みと作ったタスクが全部片付いて30日たったら、リマインダーの処理が消す |
 | task_deps | タスクの依存関係。`task_id` は `depends_on` が Done か Archive になるまで着手できない。変更は activity_log に `deps` で残す |
 
 ### 依存関係(#119)
@@ -98,6 +99,8 @@ REST・MCP は `status=waiting_ext` も受け付け、保存の形に読み替�
 | 検収 | `GET /api/review` / `POST /api/review/:id` | 検収待ちと直近の自動承認。`approve` / `reject` / `undo` |
 | 集計 | `GET /api/counts` / `/api/stats` / `/api/radar` / `/api/reminders` / `/api/activity` / `/api/tags` | サイドバー件数・統計・停滞レーダー(停滞とAI待ちの件数)・期限・履歴・タグ |
 | 計画 | `GET /api/plans` | 走っている計画(親子・題名の頭の【名前】・前提のつながり)と次の段・段の一覧 |
+| 写真 | `GET` / `POST /api/capture` | 取り込み画面の準備(読むAIの候補)と、写真の送信(multipart。人間だけ)。取り込みのタスクを作って写真を付ける |
+| | `GET /api/attachments/:id` / `GET /api/tasks/:id/capture` | 写真の中身と、タスクの写真・作ったタスク・元の取り込み |
 | 運用 | `GET /api/cron` / `/api/export` / `/api/push/*` / `/api/login` | 定期ジョブ・全件エクスポート・通知購読・ログイン |
 | AI | `/api/mcp` | リモートMCP(§7) |
 
@@ -113,6 +116,21 @@ REST・MCP は `status=waiting_ext` も受け付け、保存の形に読み替�
 | `q` | `#12` や `12` は連番一致。それ以外はタイトル・説明・コメント本文の部分一致 |
 
 AI委任で着手可能なタスクは `?assignee_type=ai&status=todo` で取れる。
+
+### 写真から取り込む(#239)
+
+メールや紙に書かれたやることを、文字に起こさずに取り込む。文字で書く追加(＋)とは入口を分けた。
+
+1. スマホは左下の＋の上のカメラ、PC はサイドバーの「写真から取り込む」から開く(`/capture`)
+2. 撮るか選ぶ。PC は貼り付けとドラッグでも入る。画面が幅 1280px に縮め、縦長のスクショは高さ 1600px ごとに区切る(48px 重ねる)
+3. 一言と読むAI(既定はプライベートAI)を選んで送ると、取り込みのタスク(AI担当・#取り込み)ができる
+4. 読むAIが `get_attachments` で写真を読み、やることを1件ずつ Inbox に起票する。各タスクは `sourceTaskId` で取り込みを指す
+5. 取り込みの完了は自動承認で、通知が届く。作ったタスクは一覧に「写真 #N」の札が付き、押すと元の写真を開ける
+
+- 写真を読むのは今のAIセッション。アプリから外部のAIは呼ばないので、費用と鍵の設定が増えない(人間が「A」を選んだ)
+- 縦長のスクショを区切るのは、Claude が長辺の大きい画像を縮めてから読み、文字がつぶれるため
+- 写真を送れるのは人間だけ。取り込みは完了が自動承認なので、AIが作ると検収を飛ばせる
+- 圏外では送らない。写真は今の送信待ちの列(端末の保存領域)に積めない
 
 ### 計画(#214・#227)
 
@@ -138,6 +156,7 @@ AI委任で着手可能なタスクは `?assignee_type=ai&status=todo` で取れ
 |---|---|---|
 | `/` | ホーム | 先頭に「要対応」(質問・検収・Inbox の件数)。その下に「走っている計画」(畳める。上の「計画」を参照)。その下をやる日の軸で「締切超過・今日・明日・日付なし・今週・来週・それ以降・待ち」に分ける。日付なしには Inbox も出す(決めた物の後ろ)。各グループでAI担当は末尾。「それ以降」だけ既定で畳む(「待ち」は畳むと消えたように見えたので開く。#237)。停滞レーダーは1行の要約 |
 | `/inbox` ほか `/[status]` | ステータス別リスト | Inbox・Backlog・Todo など。開いている間に置き場を変えた行は、画面を離れるまで「◯へ移した」の印で残す(#203) |
+| `/capture` | 写真から取り込む | 写真を撮る・選ぶ・貼ると、縮めて区切って並べる。一言と読むAIを選んで送る(上の「写真から取り込む」を参照) |
 | `/waiting_ext` | 待ち | 判断待ちと他者待ちをまとめて出す。ホームの「待ち」の欄と同じ顔ぶれ。サイドバーの「待ち」から行く(#237)。判断待ちだけの `/waiting` はサイドバーに出さない |
 | `/process` | Inbox 整理 | 1件ずつ振り分ける(今日やる / いつでも / Backlog / AIへ / 他者待ち / 済んだ / Archive / 明日 / 日付…)。題名の記法を読み、どの振り分けも取り消せる。後回しはその日のうち覚える(#215) |
 | `/weekly` | 週次レビュー | 5ステップ。締切超過と放置を片付ける |
@@ -307,14 +326,15 @@ AI委任で着手可能なタスクは `?assignee_type=ai&status=todo` で取れ
 アプリ自体が `/api/mcp`(Streamable HTTP)を提供する。実装は `app/api/mcp/route.ts` で、`lib/` を直接呼ぶ。
 接続は Bearer トークンと `X-Actor-Id` ヘッダーで行う。手順は [AI-PROMPT.md](AI-PROMPT.md) を参照。
 
-ツールは13種ある。
+ツールは21種ある。
 
 | 分類 | ツール |
 |---|---|
 | 状況把握 | `start_session` / `next_ai_tasks` / `list_tasks` / `get_task` / `get_stats` |
-| 着手 | `claim_task` / `get_briefing` / `update_task` |
+| 着手 | `claim_task` / `get_briefing` / `update_task` / `set_ai_digest` / `get_attachments` |
 | 報告・相談 | `add_comment` / `ask_human` / `complete_task` |
-| 起票・削除 | `create_task` / `delete_task` |
+| 起票・削除 | `create_task` / `delete_task` / `set_dependencies` |
+| 日付・型 | `list_days` / `add_day_note` / `delete_day_note` / `get_reference` / `set_reference` |
 
 stdio 版(`mcp/server.mjs`)はリモートMCPと機能がずれて壊れていたため削除した。
 

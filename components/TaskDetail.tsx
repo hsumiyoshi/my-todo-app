@@ -9,6 +9,7 @@ import CommentBody from "./CommentBody";
 import ExternalLink from "./ExternalLink";
 import CopyButton from "./CopyButton";
 import DepsSection, { type TaskDeps } from "./DepsSection";
+import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { REFRESH_EVENT } from "./QuickAdd";
 import StatusPicker from "./StatusPicker";
@@ -1333,6 +1334,7 @@ export default function TaskDetail({
         </div>
       </div>
       <DepsSection taskId={id} deps={deps} onChanged={() => void load(false)} />
+      {task && <PhotoSection task={task} />}
       <div className="activity">
         <div className="section-heading">
           コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})

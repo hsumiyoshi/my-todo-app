@@ -4,6 +4,7 @@ import { activityLog, notificationLog, tasks } from "./schema";
 import { listUnreviewed, promoteScheduled, releaseStaleAssignments, STALE_BUNDLE, staleTasks, todayStr, toApi, type Task } from "./tasks";
 import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
+import { purgeCapturePhotos } from "./attachments";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -106,6 +107,8 @@ export interface ReminderJobResult {
 export async function runReminderJob(): Promise<ReminderJobResult> {
   const promoted = promoteScheduled();
   releaseStaleAssignments();
+  // 取り込みと作ったタスクが片付いて30日たった写真を消す(#239)
+  purgeCapturePhotos();
 
   const today = todayStr();
   const hour = new Date().getHours();

@@ -1,4 +1,5 @@
 import AliasLoader from "./AliasLoader";
+import CaptureFab from "./CaptureFab";
 import CommandPalette from "./CommandPalette";
 import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
@@ -25,6 +26,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </main>
       <MobileNav />
+      <CaptureFab />
       <MobileQuickAdd />
       <QuickAddDialog />
       <ToastHost />

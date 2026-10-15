@@ -8070,3 +8070,253 @@ body:has(.ai-page textarea:focus) .status-fab {
   font-weight: 400;
   color: var(--text-2);
 }
+
+/* ===== 写真から取り込む(#239) ===== */
+/* スマホ: 左下の＋のすぐ上に置く入口。PC はサイドバーから入る */
+.capture-fab {
+  display: none;
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .capture-fab {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    left: 22px;
+    bottom: calc(16px + 56px + 12px + env(safe-area-inset-bottom));
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 1.5px solid var(--accent);
+    color: var(--accent);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+    z-index: 59;
+    /* ＋と同じく、iOS の表示領域のずれを打ち消す(components/ViewportHeal.tsx) */
+    translate: 0 var(--vv-shift, 0px);
+  }
+  .capture-fab:active {
+    transform: scale(0.95);
+  }
+}
+/* AI画面で書いている間は、＋とメニューと一緒に隠す */
+body:has(.ai-page textarea:focus) .capture-fab {
+  display: none;
+}
+
+.capture-page {
+  display: grid;
+  gap: 16px;
+  max-width: 720px;
+  padding-bottom: 96px;
+  border-radius: 12px;
+}
+.capture-page.dragging {
+  outline: 2px dashed var(--accent);
+  outline-offset: 6px;
+}
+.capture-lead {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+.capture-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.capture-pick .btn {
+  flex: 1 1 200px;
+  min-height: 48px;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.capture-section {
+  display: grid;
+  gap: 8px;
+}
+.capture-count {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.capture-count.over {
+  color: var(--danger-strong);
+}
+.capture-thumbs,
+.photo-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.capture-thumb {
+  position: relative;
+  aspect-ratio: 3 / 4;
+}
+.capture-thumb img,
+.photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  display: block;
+  background: var(--surface-2);
+}
+.capture-part {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--text) 75%, transparent);
+  color: var(--bg);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+.capture-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 75%, transparent);
+  color: var(--bg);
+  font-size: 15px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+.capture-hint,
+.photo-note {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.capture-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.capture-note {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  resize: vertical;
+  /* iOS のフォーカス時の拡大を避ける(16px 未満で拡大する) */
+  font-size: max(16px, var(--fs-md));
+}
+.capture-readers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.capture-error {
+  margin: 0;
+  color: var(--danger-strong);
+  font-size: var(--fs-sm);
+}
+.capture-send {
+  min-height: 48px;
+  width: 100%;
+  justify-content: center;
+  font-weight: 600;
+}
+.capture-sent {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+/* タスク詳細の写真 */
+.photo-section {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.photo-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+}
+.photo-derived {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.photo-derived li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.photo-status {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.photo-source {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.photo-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(10, 10, 14, 0.88);
+  display: grid;
+  place-items: center;
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+}
+.photo-lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.photo-close {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  right: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 22px;
+}
+
+/* 一覧の「写真 #N」の札(写真から作ったタスク) */
+.source-ref {
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  margin-left: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.source-ref:hover {
+  text-decoration: underline;
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  /* 取り込み画面では文字の追加(＋)を隠し、送るボタンは右下のメニューより上に浮かせる(＋とメニューの裏に隠れた) */
+  body:has(.capture-page) .add-fab {
+    display: none;
+  }
+  .capture-send {
+    position: sticky;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    z-index: 2;
+  }
+}

@@ -38,6 +38,7 @@ import {
   ValidationError,
 } from "@/lib/tasks";
 import { buildBriefing } from "@/lib/briefing";
+import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
@@ -194,10 +195,15 @@ const handler = createMcpHandler(
             .string()
             .optional()
             .describe("簡易記法の1行入力。指定時は他のフィールドより優先"),
+          sourceTaskId: z
+            .string()
+            .optional()
+            .describe("写真の取り込み(#取り込み)から作る時、その取り込みのタスクID。作ったタスクから元の写真を開けるようになる"),
           ...taskFieldShapes,
         },
       },
-      async ({ quick, ...fields }) => {
+      async ({ quick, sourceTaskId, ...fields }) => {
+        const opts = sourceTaskId ? { sourceTaskId } : {};
         try {
           let task: Task;
           if (quick) {
@@ -224,10 +230,11 @@ const handler = createMcpHandler(
                   timeBlockEnd: parsed.timeBlockStart ? parsed.timeBlockEnd : (fields as Partial<TaskInput>).timeBlockEnd,
                   estimateMin: parsed.estimateMin ?? (fields as Partial<TaskInput>).estimateMin,
                 },
-                writer()
+                writer(),
+                opts
               );
           } else {
-            task = createTask(fields as TaskInput, writer());
+            task = createTask(fields as TaskInput, writer(), opts);
           }
           // quick の起票でも同じ警告を返す(以前は quick の経路だけ警告の前に返していた)
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
@@ -241,6 +248,46 @@ const handler = createMcpHandler(
         } catch (err) {
           return fail(err);
         }
+      }
+    );
+
+    server.registerTool(
+      "get_attachments",
+      {
+        description: `タスクに付いた写真を読む(写真の取り込み #取り込み のタスク。#239)。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。\n${CAPTURE_RULES}`,
+        inputSchema: {
+          task_id: z.string(),
+          from: z.number().int().min(1).optional().describe("何枚目から読むか(既定 1)"),
+        },
+      },
+      async ({ task_id, from }) => {
+        const metas = listAttachments(task_id);
+        if (!metas.length) return fail(new Error("このタスクに写真はありません"));
+        const page = metas.filter((m) => m.position >= (from ?? 1)).slice(0, 4);
+        const last = page.at(-1)?.position ?? 0;
+        const rest = metas.filter((m) => m.position > last);
+        const images = page.flatMap((m) => {
+          const a = getAttachment(m.id);
+          return a ? [{ type: "image" as const, data: a.data.toString("base64"), mimeType: a.mime }] : [];
+        });
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  taskId: task_id,
+                  total: metas.length,
+                  shown: page.map((m) => ({ position: m.position, width: m.width, height: m.height })),
+                  ...(rest.length ? { next: rest[0].position, note: `残り ${rest.length}枚は from=${rest[0].position} で読む` } : {}),
+                },
+                null,
+                2
+              ),
+            },
+            ...images,
+          ],
+        };
       }
     );
 
