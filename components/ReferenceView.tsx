@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AttentionBell from "./AttentionBell";
-import { applyPattern, reloadReference, useReference, type RefItem } from "./ReferenceHint";
+import { reloadReference, useReference, type RefItem } from "./ReferenceHint";
 import ExternalLink from "./ExternalLink";
 import { showToast } from "./taskActions";
 
@@ -75,7 +75,8 @@ function ItemForm({ draft, onDone }: { draft: Draft; onDone: () => void }) {
 }
 
 /**
- * 逆引きリファレンスのページ。場面の目次から飛び、仕事で型を使ったら「使った」で記録する。
+ * 逆引きリファレンスのページ。場面の目次から飛んで型を読む。
+ * 使った記録は、タスクの節目に出る型の「この型を使った」だけで残す(このページの「使った」は、どのタスクにも結び付かず使い道が薄かった。#233)。
  * 文字で絞ると、型・一言・出典のどれかに含む物だけを出す(パレットからもここへ来る)。
  * 「編集」で、型を足す・直す・選んで消す(#225)。消した直後は取り消せる
  */
@@ -179,7 +180,7 @@ export default function ReferenceView() {
           <p className="ref-lead">
             {editing
               ? "各型の「直す」「消す」で1件ずつ、チェックで選べばまとめて消せる。消した直後は、下に出る「取り消す」で戻る。"
-              : `仕事の節目に型を読み、実際に使ったら「使った」を押す。回数が残り、まだ使っていない型が分かる。まだ使っていない型は ${unused}/${total} 件。`}
+              : `場面ごとの型の一覧。タスクの節目(着手・決める時など)に出る型で「この型を使った」を押すと、ここの「使った N回」が増える。まだ使っていない型は ${unused}/${total} 件。`}
           </p>
           <input
             className="ref-search"
@@ -266,16 +267,7 @@ export default function ReferenceView() {
                             消す
                           </button>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn small"
-                          title="仕事でこの型を使ったら押す。回数が1つ増える"
-                          onClick={() => void applyPattern(sc.no, it.pattern)}
-                        >
-                          使った
-                        </button>
-                      )}
+                      ) : null}
                     </li>
                   )
                 )}
