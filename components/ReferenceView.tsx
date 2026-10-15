@@ -114,20 +114,21 @@ export default function ReferenceView() {
     else next.add(id);
     setPicked(next);
   };
-  const removePicked = async () => {
-    const ids = [...picked];
-    if (!ids.length || !window.confirm(`選んだ ${ids.length} 件の型を消しますか? 消した直後なら取り消せます`)) return;
+  /** 型を消す。1件はすぐ消し(取り消せる)、まとめて消す時だけ確かめる */
+  const removeIds = async (ids: number[], label: string) => {
+    if (!ids.length) return;
+    if (ids.length > 1 && !window.confirm(`選んだ ${ids.length} 件の型を消しますか? 消した直後なら取り消せます`)) return;
     const r = await send("/api/reference/items/delete", "POST", { ids });
     if (!r.ok) {
       showToast({ text: typeof r.data.error === "string" ? r.data.error : "消せませんでした", tone: "error" });
       return;
     }
-    setPicked(new Set());
+    setPicked((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
     reloadReference();
     const rows = r.data.deleted;
     showToast({
       id: "ref-delete",
-      text: `型を ${ids.length} 件消しました`,
+      text: label,
       action: {
         label: "取り消す",
         run: () =>
@@ -163,7 +164,7 @@ export default function ReferenceView() {
                 setPicked(new Set());
               }}
             >
-              {editing ? "編集を終える" : "編集"}
+              {editing ? "編集を終える" : "編集(足す・直す・消す)"}
             </button>
           )}
           <AttentionBell />
@@ -177,7 +178,7 @@ export default function ReferenceView() {
         <div className="ref-page">
           <p className="ref-lead">
             {editing
-              ? "型を足す・直す・選んで消す。消した直後は取り消せる。"
+              ? "各型の「直す」「消す」で1件ずつ、チェックで選べばまとめて消せる。消した直後は、下に出る「取り消す」で戻る。"
               : `仕事の節目に型を読み、実際に使ったら「使った」を押す。回数が残り、まだ使っていない型が分かる。まだ使っていない型は ${unused}/${total} 件。`}
           </p>
           <input
@@ -198,7 +199,7 @@ export default function ReferenceView() {
               >
                 {shownIds.length && shownIds.every((id) => picked.has(id)) ? "選ぶのをやめる" : needle ? `絞った ${shownIds.length} 件を選ぶ` : "すべて選ぶ"}
               </button>
-              <button type="button" className="btn small danger" disabled={!picked.size} onClick={() => void removePicked()}>
+              <button type="button" className="btn small danger" disabled={!picked.size} onClick={() => void removeIds([...picked], `型を ${picked.size} 件消しました`)}>
                 選んだ {picked.size} 件を消す
               </button>
             </div>
@@ -252,9 +253,19 @@ export default function ReferenceView() {
                         </div>
                       </div>
                       {editing ? (
-                        <button type="button" className="btn small" onClick={() => setForm(draftOf(sc.no, it))}>
-                          直す
-                        </button>
+                        <div className="ref-item-actions">
+                          <button type="button" className="btn small" onClick={() => setForm(draftOf(sc.no, it))}>
+                            直す
+                          </button>
+                          <button
+                            type="button"
+                            className="btn small danger"
+                            aria-label={`「${it.pattern}」を消す`}
+                            onClick={() => void removeIds([it.id], `型を消しました: ${it.pattern}`)}
+                          >
+                            消す
+                          </button>
+                        </div>
                       ) : (
                         <button
                           type="button"
