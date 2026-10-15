@@ -81,7 +81,7 @@ export function SourceRef({ task }: { task: ApiTask }) {
       className="source-ref"
       role="button"
       tabIndex={0}
-      title="写真や声の取り込みから作ったタスク。押すと元の取り込みを開く"
+      title="写真から作ったタスク。押すと元の写真を開く"
       onClick={(e) => {
         e.stopPropagation();
         openTask(sourceId);
@@ -92,7 +92,7 @@ export function SourceRef({ task }: { task: ApiTask }) {
         openTask(sourceId);
       }}
     >
-      取り込み #{task.sourceSeq}
+      写真 #{task.sourceSeq}
     </span>
   );
 }

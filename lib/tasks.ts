@@ -45,7 +45,7 @@ export interface Task extends Omit<TaskRow, "tags" | "links"> {
   subtaskDone?: number;
   parentSeq?: number | null;
   parentTitle?: string | null;
-  /** 取り込み(写真 #239・声 #246)から作ったタスクの、元の取り込みの番号(一覧の「取り込み #N」の札) */
+  /** 写真の取り込み(#239)から作ったタスクの、元の取り込みの番号(一覧の「写真 #N」の札) */
   sourceSeq?: number | null;
   /** 計画(親)の中で何段目か・全段の数(Archive した段は数えない) */
   parentStep?: number;
@@ -329,11 +329,9 @@ function parseTaskFields(raw: unknown): Partial<TaskInput> {
 /** 取り込み元は、写真の付いたタスク(写真の取り込み)であること(#239)。番号の打ち間違いで、関係の無いタスクを指さない */
 function assertCaptureSource(id: string) {
   const db = getDb();
-  const row = db.select({ id: tasks.id, tags: tasks.tags }).from(tasks).where(eq(tasks.id, id)).get();
-  if (!row) throw new ValidationError(`sourceTaskId not found: ${id}`);
-  // 取り込みは #取り込み(人間だけが付けられる)か、写真が付いている。声の取り込みには写真が無い(#246)
-  if (!parseTags(row.tags).includes("取り込み") && !db.select({ id: attachments.id }).from(attachments).where(eq(attachments.taskId, id)).get()) {
-    throw new ValidationError("sourceTaskId には、取り込み(#取り込み。写真か話した内容を送った物)のタスクを指定してください");
+  if (!db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, id)).get()) throw new ValidationError(`sourceTaskId not found: ${id}`);
+  if (!db.select({ id: attachments.id }).from(attachments).where(eq(attachments.taskId, id)).get()) {
+    throw new ValidationError("sourceTaskId には、写真の付いた取り込みのタスクを指定してください");
   }
 }
 
@@ -540,7 +538,7 @@ export function listTasks(filters: TaskFilters): Task[] {
       : [];
     const parentMap = new Map(parents.map((par) => [par.id, par]));
     const positions = stepPositions(parentIds);
-    // 取り込みから作ったタスクは、元の取り込みの番号を添える(#239)
+    // 写真の取り込みから作ったタスクは、元の取り込みの番号を添える(#239)
     const sourceIds = [...new Set(rows.map((r) => r.sourceTaskId).filter((v): v is string => !!v))];
     const sourceSeqs = new Map(
       (sourceIds.length ? db.select({ id: tasks.id, seq: tasks.seq }).from(tasks).where(inArray(tasks.id, sourceIds)).all() : []).map(
@@ -726,7 +724,7 @@ export function latestReviewResult(id: string): string | null {
 export const AUTO_REVIEWER = "policy:auto";
 
 /** 相談・調査として頼んだ物(このタグがあると、AIの完了を自動承認する。#196) */
-// 取り込み(#239・#246): 写真や声から作ったタスクは人間が Inbox の整理で見るので、取り込みそのものは検収しない
+// 取り込み(#239): 写真から作ったタスクは人間が Inbox の整理で見るので、取り込みそのものは検収しない
 export const CONSULT_TAGS = ["相談", "調査", "取り込み"] as const;
 export function isConsultation(row: { tags: string | string[] | null }): boolean {
   return parseTags(row.tags).some((t) => (CONSULT_TAGS as readonly string[]).includes(t));
