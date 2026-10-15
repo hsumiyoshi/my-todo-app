@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { chromium } from "playwright-core";
-// E2E テスト(#239 写真から取り込む・#246 話して入れる)。scripts/e2e/run.sh から起動する。
+// E2E テスト(#239 写真から取り込む)。scripts/e2e/run.sh から起動する。
 // 接続先は環境変数で渡す: E2E_BASE / E2E_PASSWORD / E2E_TOKEN
 const __E2E = {
   base: process.env.E2E_BASE ?? "http://127.0.0.1:4024",
@@ -70,9 +70,6 @@ await m.waitForTimeout(600);
 await m.fill("#capture-note", "提出物と締切だけ拾って");
 check("private AI reads by default", (await m.locator(".capture-readers .chip-btn.on").textContent()) === "プライベートAI");
 check("send button counts picked photos", (await m.locator(".capture-send").textContent()).includes("(2枚)"));
-check("menu hides while writing the note", !(await m.locator(".status-fab").isVisible()));
-// 書き終えてキーボードを閉じると、メニューが戻る
-await m.locator("#capture-note").blur();
 const send = await m.locator(".capture-send").boundingBox();
 const menu = await m.locator(".status-fab").boundingBox();
 check("send button stays above the menu", send.y + send.height <= menu.y, JSON.stringify({ send, menu }));
@@ -108,7 +105,7 @@ check("created task points to the intake", made.sourceTaskId === intake.id);
 await m.goto(`${B}/inbox`);
 await m.waitForTimeout(1200);
 const chip = m.locator(".row", { hasText: "出欠票を出す" }).locator(".source-ref");
-check("inbox row shows the intake tag", (await chip.textContent()) === `取り込み #${seq}`);
+check("inbox row shows the photo tag", (await chip.textContent()) === `写真 #${seq}`);
 await chip.tap();
 await m.waitForSelector(".photo-grid img");
 check("intake detail shows photos and derived task", (await m.locator(".photo-grid img").count()) === 4 && (await m.locator(".photo-derived li", { hasText: "出欠票を出す" }).count()) === 1);
@@ -117,57 +114,6 @@ await m.waitForSelector(".photo-lightbox img");
 await m.screenshot({ path: `${SP}/capture-lightbox.png` });
 await m.locator(".photo-lightbox").tap();
 check("lightbox closes", (await m.locator(".photo-lightbox").count()) === 0);
-
-// #246 話して入れる: キーボードのマイクで話した文を送ると、AIが1件ずつに分ける
-await m.goto(`${B}/capture`);
-await m.waitForSelector(".capture-modes");
-check("photo side opens by default", (await m.locator(".capture-modes button.on").textContent()) === "写真で入れる");
-await m.locator(".capture-modes button", { hasText: "話して入れる" }).tap();
-await m.waitForSelector("#capture-text");
-await m.waitForTimeout(200);
-check("voice tab keeps its place in the URL", m.url().endsWith("/capture?mode=voice"), m.url());
-check("voice tab focuses the text box (keyboard comes up)", await m.evaluate(() => document.activeElement?.id === "capture-text"));
-check("send is off while empty", await m.locator(".capture-send").isDisabled());
-const spoken = "明日までに見積もりを出す。金曜に歯医者を予約する。田中さんに資料の返事を催促する";
-await m.fill("#capture-text", spoken);
-check("menu hides while speaking", !(await m.locator(".status-fab").isVisible()));
-await m.screenshot({ path: `${SP}/capture-voice.png` });
-// 送る前にアプリが落ちても、話した内容は残る。入口から入り直すと、話して入れる側が開く
-await m.goto(`${B}/`);
-await m.waitForTimeout(600);
-await m.locator(".capture-fab").tap();
-await m.waitForSelector("#capture-text");
-check("unsent words survive and reopen the voice side", (await m.inputValue("#capture-text")) === spoken);
-check("send button names the reader", (await m.locator(".capture-send").textContent()) === "プライベートAIに分けてもらう");
-await m.locator(".capture-send").tap();
-await m.waitForSelector(".capture-sent");
-const vseq = (await m.locator(".capture-sent").textContent()).match(/#(\d+)/)?.[1];
-check("voice intake requested and box cleared", !!vseq && (await m.inputValue("#capture-text")) === "" && (await m.evaluate(() => localStorage.getItem("todo:draft:capture-text"))) === null);
-const vintake = (await get(`/api/tasks?q=${encodeURIComponent("#" + vseq)}`)).tasks[0];
-check(
-  "voice intake holds the words and no photos",
-  vintake.title === "声で取り込む: 明日までに見積もりを出す…" && vintake.tags.includes("取り込み") && vintake.description.startsWith(`話した内容:\n${spoken}`),
-  JSON.stringify(vintake)
-);
-const vinfo = await get(`/api/tasks/${vintake.id}/capture`);
-check("voice intake has no photos and is marked spoken", vinfo.attachments.length === 0 && vinfo.spoken === true, JSON.stringify(vinfo));
-// AI: 指示書で話した内容を読み、作ったタスクは声の取り込みを指す
-const brief = JSON.parse((await mcp("get_briefing", { task_id: vintake.id })).content[0].text).markdown;
-check("briefing tells the AI to read the words", brief.includes("## 声の取り込み") && brief.includes(spoken), brief);
-const vatt = await mcp("get_attachments", { task_id: vintake.id });
-check("get_attachments points to the briefing", vatt.isError === true && vatt.content[0].text.includes("get_briefing"), JSON.stringify(vatt));
-const vmade = JSON.parse((await mcp("create_task", { title: "歯医者を予約する", status: "inbox", sourceTaskId: vintake.id })).content[0].text).task;
-check("task made from the voice intake points to it", vmade.sourceTaskId === vintake.id);
-await m.goto(`${B}/inbox`);
-await m.waitForTimeout(1200);
-const vchip = m.locator(".row", { hasText: "歯医者を予約する" }).locator(".source-ref");
-check("inbox row shows the intake tag for voice", (await vchip.textContent()) === `取り込み #${vseq}`);
-await vchip.tap();
-await m.waitForSelector(".photo-derived li");
-check(
-  "voice intake detail lists the made task without the photos-deleted note",
-  (await m.locator(".photo-derived li", { hasText: "歯医者を予約する" }).count()) === 1 && (await m.locator(".photo-note").count()) === 0 && (await m.locator(".photo-grid").count()) === 0
-);
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 await browser.close();

@@ -1,6 +1,5 @@
 /**
  * #239: 写真からタスクを取り込む。取り込みのタスクと写真、作ったタスクのつながり、写真を消す日課
- * #246: 声で取り込む(話した内容だけを送る)
  */
 import "./setup";
 import { test } from "node:test";
@@ -72,9 +71,9 @@ test("取り込み: 作ったタスクは取り込みを指し、取り込みの
   const back = captureInfo(made.id);
   assert.equal(back.source?.id, intake.id);
   assert.equal(back.source?.photos, 1);
-  // 取り込みでないタスクは取り込み元にできない(番号の打ち間違いで関係の無いタスクを指さない)
+  // 写真の無いタスクは取り込み元にできない(番号の打ち間違いで関係の無いタスクを指さない)
   const plain = createTask({ title: "ふつうのタスク" }, "human");
-  throwsWith(() => createTask({ title: "x" }, READER, { sourceTaskId: plain.id }), /取り込み\(#取り込み/);
+  throwsWith(() => createTask({ title: "x" }, READER, { sourceTaskId: plain.id }), /写真の付いた取り込み/);
   throwsWith(() => createTask({ title: "x" }, READER, { sourceTaskId: "no-such-id" }), /not found/);
 });
 
@@ -124,68 +123,4 @@ test("指示書: 取り込みには写真の枚数と読む決まり、作った
   const b2 = buildBriefing(made.id)!.markdown;
   assert.match(b2, /## 元の写真\n#\d+ 写真から取り込む\(2枚\) から作った。写真 2枚/);
   assert.doesNotMatch(buildBriefing(createTask({ title: "ふつう" }, "human").id)!.markdown, /写真/);
-});
-
-const speak = (text: string, extra: { note?: string; reader?: string } = {}) => createCapture({ text, ...extra }, "human");
-
-test("声で取り込む(#246): 話した内容だけで取り込みを作り、説明に話した内容を入れる。写真は付けない", () => {
-  const { task, attachments } = speak("明日までに見積もりを出す。金曜に歯医者を予約する。田中さんに資料の返事を催促する");
-  assert.equal(task.title, "声で取り込む: 明日までに見積もりを出す…");
-  assert.equal(task.status, "todo");
-  assert.equal(task.assigneeId, "claude-code:private");
-  assert.deepEqual(task.tags, ["取り込み"]);
-  assert.match(task.description ?? "", /^話した内容:\n明日までに見積もりを出す。金曜に歯医者を予約する。/);
-  assert.match(task.description ?? "", /AIが話した内容を読み、やることを1件ずつ Inbox に起票する/);
-  assert.doesNotMatch(task.description ?? "", /get_attachments/);
-  assert.equal(attachments.length, 0);
-  assert.equal(listAttachments(task.id).length, 0);
-  assert.equal(captureInfo(task.id).spoken, true);
-  // 開発AIにも頼める(アプリの不具合を話して頼む)
-  assert.equal(speak("取り込み画面のボタンがずれる", { reader: "claude-code:app-dev" }).task.project, "my-todo-app");
-});
-
-test("声で取り込む(#246): 題名は最初の一文。一文だけなら「…」を付けない。長い一文は30文字で切る", () => {
-  assert.equal(captureTitle("", 0, "牛乳を買う"), "声で取り込む: 牛乳を買う");
-  assert.equal(captureTitle("", 0, "牛乳を買う。"), "声で取り込む: 牛乳を買う");
-  assert.equal(captureTitle("", 0, "牛乳を買う\n卵を買う"), "声で取り込む: 牛乳を買う…");
-  assert.equal(captureTitle("", 0, "あ".repeat(40)), `声で取り込む: ${"あ".repeat(30)}…`);
-  assert.equal(captureTitle("会社の件", 0, "見積もりを出す"), "声で取り込む: 会社の件");
-  assert.equal(captureTitle("", 0, "。。"), "声で取り込む");
-  // 写真の題名は変わらない
-  assert.equal(captureTitle("", 3, "話した内容"), "写真から取り込む(3枚)");
-});
-
-test("声で取り込む(#246): 空・長すぎる話した内容は断り、タスクを残さない", () => {
-  const before = getDb().select().from(tasksT).all().length;
-  throwsWith(() => speak("   \n "), /写真がありません/);
-  throwsWith(() => speak("あ".repeat(4001)), /4000文字まで/);
-  assert.equal(getDb().select().from(tasksT).all().length, before);
-  assert.equal(speak("あ".repeat(4000)).task.tags[0], "取り込み");
-});
-
-test("声で取り込む(#246): 作ったタスクは声の取り込みを指せる。指示書は話した内容を読む決まりと元の取り込みを出す", () => {
-  const { task: intake } = speak("保育園の申込書を出す。来週の水曜までに");
-  const made = createTask({ title: "保育園の申込書を出す", status: "inbox" }, READER, { sourceTaskId: intake.id });
-  assert.equal(made.sourceTaskId, intake.id);
-  assert.deepEqual(captureInfo(intake.id).derived.map((d) => d.title), ["保育園の申込書を出す"]);
-  const back = captureInfo(made.id).source!;
-  assert.deepEqual([back.id, back.photos, back.spoken], [intake.id, 0, true]);
-  const b1 = buildBriefing(intake.id)!.markdown;
-  assert.match(b1, /## 説明\n話した内容:\n保育園の申込書を出す/);
-  assert.match(b1, /## 声の取り込み\(話した内容は上の説明にある\)/);
-  assert.match(b1, /聞き違いの誤字は意味をくんで直す/);
-  assert.doesNotMatch(b1, /## 写真/);
-  const b2 = buildBriefing(made.id)!.markdown;
-  assert.match(b2, /## 元の取り込み\n#\d+ 声で取り込む: 保育園の申込書を出す… から作った。話した内容は #\d+ の説明にある/);
-  assert.doesNotMatch(b2, /## 元の写真/);
-});
-
-test("声で取り込む(#246): 写真の取り込みの写真が消えた後も、取り込みとして指せる。話した内容が無い物は声とみなさない", () => {
-  const { task: intake } = capture("", 1);
-  updateTask(intake.id, { status: "done" }, "human");
-  purgeCapturePhotos(Date.now() + 31 * 86_400_000);
-  assert.equal(listAttachments(intake.id).length, 0);
-  const made = createTask({ title: "後から拾った物" }, READER, { sourceTaskId: intake.id });
-  assert.equal(captureInfo(intake.id).spoken, false);
-  assert.match(buildBriefing(made.id)!.markdown, /## 元の取り込み\n.*写真は片付いた後に消した/);
 });
