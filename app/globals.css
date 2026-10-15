@@ -3981,6 +3981,8 @@ button.waiting-line.question:hover {
     right: 12px;
     transform: none;
     bottom: calc(84px + env(safe-area-inset-bottom));
+    /* 下のボタンと同じく、iOS の表示領域のずれを打ち消す(components/ViewportHeal.tsx) */
+    translate: 0 var(--vv-shift, 0px);
   }
   .app-toast {
     max-width: none;
