@@ -11,7 +11,7 @@ import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
 import StatusIcon from "./StatusIcon";
 import AttentionBell, { OPEN_ATTENTION_EVENT } from "./AttentionBell";
 import { usePolling } from "./usePolling";
-import { STATUS_LABELS, STATUS_ORDER } from "./types";
+import { NAV_STATUSES, STATUS_LABELS } from "./types";
 import { DESKTOP_MQ } from "./phone";
 
 /** モバイル専用: 右下のメニューボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
@@ -331,7 +331,7 @@ export default function MobileNav() {
             </div>
             <div className="sheet-heading">ステータス</div>
             <div className="sheet-grid">
-            {STATUS_ORDER.map((status) => (
+            {NAV_STATUSES.map((status) => (
               <Link
                 key={status}
                 href={`/${status}`}

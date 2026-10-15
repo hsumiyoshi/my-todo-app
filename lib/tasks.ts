@@ -2045,6 +2045,20 @@ export function countsByStatus(assigneeType?: string): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const status of TASK_STATUSES) counts[status] = 0;
   for (const row of rows) counts[row.status] = row.count;
+  // 「待ち」の一覧の件数: 判断待ちと、待ち相手のある Todo(lib/place.ts の inPlaceView と同じ顔ぶれ。#237)
+  const waitingOn = getDb()
+    .select({ count: sql<number>`count(*)` })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.status, "todo"),
+        sql`trim(coalesce(${tasks.waitingFor}, '')) <> ''`,
+        sql`${tasks.waitingFor} NOT LIKE '質問:%'`,
+        assigneeType && ["human", "ai"].includes(assigneeType) ? eq(tasks.assigneeType, assigneeType) : undefined
+      )
+    )
+    .get();
+  counts[WAITING_PLACE] = (counts.waiting ?? 0) + (waitingOn?.count ?? 0);
   return counts;
 }
 

@@ -1218,7 +1218,9 @@ export async function moveStatus(task: ApiTask, status: string, waitingFor?: str
     await toastUntilSettled("move", `「${name}」を${where}へ移しました。未回答の質問は取り下げました(戻せません)`, pending);
     return;
   }
-  await toastUntilSettled("move", `「${name}」を${where}へ移しました`, pending, () => {
+  // 待ちは日付の欄から外れるので、行き先を添える(消えたように見えた。#237)
+  const goes = toWaiting ? "。ホームの一番下と「待ち」の一覧に出ます" : "";
+  await toastUntilSettled("move", `「${name}」を${where}へ移しました${goes}`, pending, () => {
     void undoChange(task, patch, back, "move", name);
   });
 }

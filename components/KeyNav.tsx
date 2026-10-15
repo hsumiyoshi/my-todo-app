@@ -10,7 +10,7 @@ import { QUICKADD_OPEN_EVENT } from "./QuickAddDialog";
 /**
  * g + キーでのビュー移動(Gmail/Linear方式)。
  * g→i: Inbox, g→b: Backlog, g→t: Todo, g→d: Doing,
- * g→w: 判断待ち, g→e: 他者待ち, g→o: Done, g→a: Archived, g→s: 統計, g→p: Inbox整理, g→l: タイムライン, g→c: ガント
+ * g→w: 判断待ち, g→e: 待ち(判断待ち+他者待ち), g→o: Done, g→a: Archived, g→s: 統計, g→p: Inbox整理, g→l: タイムライン, g→c: ガント
  */
 const TARGETS: Record<string, string> = {
   h: "/",
