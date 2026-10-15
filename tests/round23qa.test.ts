@@ -136,6 +136,8 @@ test("R23-M11 受け入れ条件の無い日課には、自動承認しなかっ
 test("R23-M12 指示と書き換えの両方がある日課は、返していない指示を理由に出す", () => {
   const t = createTask({ title: "M12", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
+  // 着手の記録を過去へずらす(同じミリ秒の書き換えは「着手の後」と数えず、CI でたまに落ちた)
+  spreadLogs(t.id);
   updateTask(t.id, { acceptance: "出力とログがある" }, "human");
   addComment(t.id, "ログも添えて", "human");
   const r = completeTask(t.id, "やりました", AI1)!;
@@ -145,6 +147,8 @@ test("R23-M12 指示と書き換えの両方がある日課は、返していな
 test("R23-M28 書き換えだけで自動承認しなかった日課にも、理由を残す", () => {
   const t = createTask({ title: "M28", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
+  // 着手の記録を過去へずらす(同じミリ秒の書き換えは「着手の後」と数えず、CI でたまに落ちた)
+  spreadLogs(t.id);
   updateTask(t.id, { acceptance: "出力とログがある" }, "human");
   const r = completeTask(t.id, "やりました", AI1)!;
   assert.equal(r.autoApproved, false);

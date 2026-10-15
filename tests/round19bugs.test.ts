@@ -57,6 +57,8 @@ test("P4 人間が着手した後に手伝いのAIが途中経過を書いても
   const t = createTask({ title: "P4", status: "todo" }, "human");
   claimTask(t.id, AI1);
   getDb().update(tasksT).set({ claimedAt: new Date(Date.now() - 60_000).toISOString() }).where(eq(tasksT.id, t.id)).run();
+  // claim の記録も過去へずらす(同じミリ秒に人間の着手が記録されると、「後から着手した」と判定できずに落ちた。CI で2回)
+  spreadLogs(t.id);
   updateTask(t.id, { status: "doing" }, "human");
   const before = bucketOf(AI1, t.id);
   addComment(t.id, "途中経過: 半分やった", AI1);
