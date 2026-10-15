@@ -10,6 +10,7 @@ import { tasks as tasksT } from "../lib/schema";
 import { claimTask, completeTask, createTask, deleteTask, getTask, updateTask, ValidationError } from "../lib/tasks";
 import {
   captureInfo,
+  captureReaders,
   captureTitle,
   createCapture,
   listAttachments,
@@ -40,12 +41,15 @@ test("取り込み: 写真を付けた AI担当の取り込みタスクを作る
   assert.equal(captureTitle("", 2), "写真から取り込む(2枚)");
 });
 
-test("取り込み: 読むAIを選べる。呼び名の無いAIと開発AIは選べない", () => {
+test("取り込み: 読むAIを選べる(開発AIも選べる。#241)。呼び名の無いAIは選べない", () => {
   const { task } = createCapture({ reader: "claude-code:haruki", images: [{ data: png() }] }, "human");
   assert.equal(task.assigneeId, "claude-code:haruki");
   assert.equal(task.project, "company");
+  const dev = createCapture({ reader: "claude-code:app-dev", images: [{ data: png() }] }, "human").task;
+  assert.equal(dev.assigneeId, "claude-code:app-dev");
+  assert.equal(dev.project, "my-todo-app");
+  assert.deepEqual(captureReaders().map((r) => r.label), ["プライベートAI", "事業AI", "開発AI"]);
   throwsWith(() => createCapture({ reader: "claude-code:nobody", images: [{ data: jpeg() }] }, "human"), /読むAIが見つかりません/);
-  throwsWith(() => createCapture({ reader: "claude-code:app-dev", images: [{ data: jpeg() }] }, "human"), /読むAIが見つかりません/);
 });
 
 test("取り込み: 写真が無い・多すぎる・画像でない物は断り、タスクを残さない", () => {

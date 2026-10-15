@@ -24,12 +24,12 @@ export const PHOTO_KEEP_DAYS = 30;
 /** 写真を読んだAIの決まり。MCP の get_attachments の説明と、取り込みの指示書に出す */
 export const CAPTURE_RULES = [
   "写真に書かれたやることを、1件ずつ create_task で起票する。",
-  "1. やること1件につきタスク1件。status=inbox、担当は人間(assigneeType は付けない)、sourceTaskId にこの取り込みのタスクID",
+  "1. やること1件につきタスク1件。sourceTaskId にこの取り込みのタスクID。既定は status=inbox・担当は人間(assigneeType は付けない)",
   "2. 題名は「出欠票を出す」のように動詞で終える",
   "3. 締切・日付は、写真に書いてある時だけ dueDate・scheduledDate に入れる",
   "4. 相手の返事を待つ物は、status=waiting_ext と waitingFor を入れる",
   "5. カード番号・口座番号・パスワード・金額は書き写さない",
-  "6. 読めない所や迷う所は ask_human で聞く。説明の先頭に「AIへの一言」があれば従う",
+  "6. 読めない所や迷う所は ask_human で聞く。説明の先頭に「AIへの一言」があれば従う(「直して」なら自分の担当で起票する、など)",
   "終わったら complete_task の report に、作ったタスクの番号と題名を並べる(やることが無ければ、そう書く)。",
 ].join("\n");
 
@@ -77,16 +77,23 @@ const META = {
   createdBy: attachments.createdBy,
 };
 
-/** 読むAIとして選べるセッション(呼び名のあるAI。開発AIはアプリを作る係なので除く) */
+/**
+ * 読むAIとして選べるセッション(呼び名のあるAI)。
+ * 開発AIも選べる(アプリの画面のスクショを送って直してもらうため。#241。最初は外していた)
+ */
 export function captureReaders(): { id: string; label: string }[] {
   const aliases = getAiAliases();
-  const ids = Object.keys(aliases).filter((id) => id !== "claude-code:app-dev");
+  const ids = Object.keys(aliases);
   // 既定の読み手を先頭に
   ids.sort((a, b) => Number(b === DEFAULT_READER) - Number(a === DEFAULT_READER));
   return ids.map((id) => ({ id, label: aliases[id] }));
 }
 
-const READER_PROJECT: Record<string, string> = { "claude-code:private": "private", "claude-code:haruki": "company" };
+const READER_PROJECT: Record<string, string> = {
+  "claude-code:private": "private",
+  "claude-code:haruki": "company",
+  "claude-code:app-dev": "my-todo-app",
+};
 
 /** 題名: 一言があればその1行目、無ければ枚数 */
 export function captureTitle(note: string, count: number): string {
