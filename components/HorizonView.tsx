@@ -13,7 +13,7 @@ import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { ClaimChip, OPEN_QUESTION_EVENT, RecurChip, WaitingLine } from "./TurnInfo";
-import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
+import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, SourceRef, useCompactRow } from "./RowParts";
 import {
   applyQueued,
   completeWithUndo,
@@ -392,6 +392,7 @@ export default function HorizonView() {
                       <span className="row-title">
                         {task.title}
                         <ParentRef task={task} />
+                        <SourceRef task={task} />
                         <DigestLine task={task} />
                         <WaitingLine task={task} />
                       </span>

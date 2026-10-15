@@ -5,6 +5,7 @@ import { archiveRequestPending, getTask, latestReviewResult, toApi, type Task } 
 import { questionsForTask } from "./questions";
 import { dependentsOf, prerequisitesOf } from "./deps";
 import { STATUS_LABEL_JA } from "./labels";
+import { CAPTURE_RULES, captureInfo } from "./attachments";
 
 function line(label: string, value: string | null | undefined): string {
   return value ? `- ${label}: ${value}\n` : "";
@@ -36,6 +37,19 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   if (task.acceptance) md += `\n## 受け入れ条件(これを満たしたら完了)\n${task.acceptance}\n`;
   if (task.links.length) {
     md += `\n## 関連資料\n${task.links.map((l) => `- ${l}`).join("\n")}\n`;
+  }
+  // 写真の取り込み(#239)。写真は get_attachments で読む
+  const capture = captureInfo(id);
+  if (capture.attachments.length) {
+    md += `\n## 写真(${capture.attachments.length}枚。get_attachments で読む)\n${CAPTURE_RULES}\n`;
+  }
+  if (capture.derived.length) {
+    md += `\n## この取り込みから作ったタスク\n${capture.derived
+      .map((d) => `- #${d.seq} ${d.title}(${STATUS_LABEL_JA[d.status] ?? d.status})`)
+      .join("\n")}\n`;
+  }
+  if (capture.source) {
+    md += `\n## 元の写真\n#${capture.source.seq} ${capture.source.title} から作った。写真 ${capture.source.photos}枚(get_attachments に #${capture.source.seq} のIDを渡すと読める)\n`;
   }
 
   // 依存関係。終わっていない前提があるうちは、着手せず前提の側を進めるか待つ

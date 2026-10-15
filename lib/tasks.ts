@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb } from "./db";
 import {
   activityLog,
+  attachments,
   notificationLog,
   OPEN_STATUSES,
   questions,
@@ -44,6 +45,8 @@ export interface Task extends Omit<TaskRow, "tags" | "links"> {
   subtaskDone?: number;
   parentSeq?: number | null;
   parentTitle?: string | null;
+  /** 写真の取り込み(#239)から作ったタスクの、元の取り込みの番号(一覧の「写真 #N」の札) */
+  sourceSeq?: number | null;
   /** 計画(親)の中で何段目か・全段の数(Archive した段は数えない) */
   parentStep?: number;
   parentTotal?: number;
@@ -323,6 +326,15 @@ function parseTaskFields(raw: unknown): Partial<TaskInput> {
   return data as Partial<TaskInput>;
 }
 
+/** 取り込み元は、写真の付いたタスク(写真の取り込み)であること(#239)。番号の打ち間違いで、関係の無いタスクを指さない */
+function assertCaptureSource(id: string) {
+  const db = getDb();
+  if (!db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, id)).get()) throw new ValidationError(`sourceTaskId not found: ${id}`);
+  if (!db.select({ id: attachments.id }).from(attachments).where(eq(attachments.taskId, id)).get()) {
+    throw new ValidationError("sourceTaskId には、写真の付いた取り込みのタスクを指定してください");
+  }
+}
+
 /** 親タスクは実在し、自分自身・自分の子ではないこと(循環すると一覧と指示書が無限に辿る) */
 function assertParent(parentId: string | null | undefined, selfId: string | null) {
   if (!parentId) return;
@@ -526,8 +538,16 @@ export function listTasks(filters: TaskFilters): Task[] {
       : [];
     const parentMap = new Map(parents.map((par) => [par.id, par]));
     const positions = stepPositions(parentIds);
+    // 写真の取り込みから作ったタスクは、元の取り込みの番号を添える(#239)
+    const sourceIds = [...new Set(rows.map((r) => r.sourceTaskId).filter((v): v is string => !!v))];
+    const sourceSeqs = new Map(
+      (sourceIds.length ? db.select({ id: tasks.id, seq: tasks.seq }).from(tasks).where(inArray(tasks.id, sourceIds)).all() : []).map(
+        (r) => [r.id, r.seq]
+      )
+    );
 
     for (const task of result) {
+      if (task.sourceTaskId) task.sourceSeq = sourceSeqs.get(task.sourceTaskId) ?? null;
       const stat = statMap.get(task.id);
       if (stat) {
         task.subtaskTotal = stat.total;
@@ -704,7 +724,8 @@ export function latestReviewResult(id: string): string | null {
 export const AUTO_REVIEWER = "policy:auto";
 
 /** 相談・調査として頼んだ物(このタグがあると、AIの完了を自動承認する。#196) */
-export const CONSULT_TAGS = ["相談", "調査"] as const;
+// 取り込み(#239): 写真から作ったタスクは人間が Inbox の整理で見るので、取り込みそのものは検収しない
+export const CONSULT_TAGS = ["相談", "調査", "取り込み"] as const;
 export function isConsultation(row: { tags: string | string[] | null }): boolean {
   return parseTags(row.tags).some((t) => (CONSULT_TAGS as readonly string[]).includes(t));
 }
@@ -1018,9 +1039,10 @@ export function findTaskByClientId(clientId: string): Task | null {
 export function createTask(
   rawInput: TaskInput,
   actor: Actor,
-  opts: { clientId?: string; recurFrom?: string } = {}
+  opts: { clientId?: string; recurFrom?: string; sourceTaskId?: string } = {}
 ): Task {
   const input = parseTaskFields(rawInput) as TaskInput;
+  if (opts.sourceTaskId) assertCaptureSource(opts.sourceTaskId);
   if (!input.title?.trim()) throw new ValidationError("title is required");
   assertParent(input.parentId, null);
   assertBlockOrder(input.timeBlockStart, input.timeBlockEnd);
@@ -1108,6 +1130,7 @@ export function createTask(
     recurFrom: opts.recurFrom ?? null,
     aiDigest: null,
     aiDigestAt: null,
+    sourceTaskId: opts.sourceTaskId ?? null,
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
@@ -1865,6 +1888,8 @@ export function deleteTask(id: string, actor: Actor): boolean {
       .run();
   }
   db.delete(tasks).where(eq(tasks.id, id)).run();
+  // 付けた写真も消す(取り込みを消したら、元の写真も要らない。#239)
+  db.delete(attachments).where(eq(attachments.taskId, id)).run();
   // 消したタスクに付いた依存関係も消す(図に行き先の無い矢印を残さない)
   db.delete(taskDeps).where(or(eq(taskDeps.taskId, id), eq(taskDeps.dependsOn, id))).run();
   logActivity(id, actor, "delete", { title: existing.title });

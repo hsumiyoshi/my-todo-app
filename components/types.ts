@@ -43,6 +43,9 @@ export interface ApiTask {
   subtaskDone?: number;
   parentSeq?: number | null;
   parentTitle?: string | null;
+  /** 写真の取り込み(#239)から作ったタスクの、元の取り込み */
+  sourceTaskId?: string | null;
+  sourceSeq?: number | null;
   /** 計画(親)の中で何段目か・全段の数 */
   parentStep?: number;
   parentTotal?: number;

@@ -7,7 +7,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import QueuedAdds from "./QueuedAdds";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { copyText } from "./CopyButton";
-import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, useCompactRow } from "./RowParts";
+import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, SourceRef, useCompactRow } from "./RowParts";
 import TaskDetail from "./TaskDetail";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
@@ -288,6 +288,7 @@ export default function TaskList({ status, query, tag }: Props) {
             <span className="row-title">
               {task.title}
               <ParentRef task={task} />
+              <SourceRef task={task} />
               <DigestLine task={task} />
               <WaitingLine task={task} />
             </span>

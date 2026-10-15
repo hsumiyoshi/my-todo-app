@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import CopyButton from "./CopyButton";
 import PriorityChip from "./PriorityChip";
 import StatusPicker from "./StatusPicker";
-import { completeWithUndo, moveStatus, patchTask } from "./taskActions";
+import { completeWithUndo, moveStatus, openTask, patchTask } from "./taskActions";
 import { fmtLong, fmtShort } from "./dates";
 import { PRIORITY_COLORS, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
@@ -72,6 +72,31 @@ export function RowPrio({ task, compact }: { task: ApiTask; compact: boolean }) 
  * サブタスクの親(計画)と、その中の何段目か。題名は長いと省略し、全文はツールチップに回す(行を3段にしない)。
  * 計画の中のどこにいるかを一覧から分かるようにする(#214)
  */
+/** 写真の取り込み(#239)から作ったタスクの札。押すと元の写真の取り込みを開く */
+export function SourceRef({ task }: { task: ApiTask }) {
+  if (task.sourceSeq == null || !task.sourceTaskId) return null;
+  const sourceId = task.sourceTaskId;
+  return (
+    <span
+      className="source-ref"
+      role="button"
+      tabIndex={0}
+      title="写真から作ったタスク。押すと元の写真を開く"
+      onClick={(e) => {
+        e.stopPropagation();
+        openTask(sourceId);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        e.stopPropagation();
+        openTask(sourceId);
+      }}
+    >
+      写真 #{task.sourceSeq}
+    </span>
+  );
+}
+
 export function ParentRef({ task }: { task: ApiTask }) {
   if (task.parentSeq == null) return null;
   const pos = task.parentTotal ? ` ${task.parentStep}/${task.parentTotal}` : "";

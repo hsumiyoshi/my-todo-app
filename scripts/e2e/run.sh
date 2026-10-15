@@ -31,6 +31,7 @@ SETS=(
   "e2e:r18net"
   "e2e:r19net"
   "e2e:r25net"
+  "e2e:capture"
   "ui:r4ui"
 )
 # どの組にも入っていないテストは失敗にする(新しいテストを足して SETS に書き忘れると、黙って流れない)
