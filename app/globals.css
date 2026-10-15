@@ -2592,6 +2592,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     font-weight: 600;
     color: var(--text);
     z-index: 59;
+    /* iOS がキーボードを閉じた後も表示領域を戻さない時に、ずれた分だけ下へ送る(components/ViewportHeal.tsx) */
+    translate: 0 var(--vv-shift, 0px);
   }
   .status-fab:active {
     transform: scale(0.97);
@@ -3738,6 +3740,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     color: #fff;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
     z-index: 59;
+    /* 右下のメニューと同じく、iOS の表示領域のずれを打ち消す(components/ViewportHeal.tsx) */
+    translate: 0 var(--vv-shift, 0px);
   }
   .add-fab:active {
     transform: scale(0.95);
