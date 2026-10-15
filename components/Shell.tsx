@@ -8,11 +8,13 @@ import QuickAddDialog from "./QuickAddDialog";
 import Sidebar from "./Sidebar";
 import TaskModalHost from "./TaskModalHost";
 import ToastHost from "./ToastHost";
+import ViewportHeal from "./ViewportHeal";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app">
       <AliasLoader />
+      <ViewportHeal />
       <KeyNav />
       <CommandPalette />
       <Sidebar />
