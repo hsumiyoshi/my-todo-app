@@ -1,0 +1,24 @@
+# Fly.io 設定。my-todo・家計とは別のアプリ・別のボリュームにする(練習の中身と録音を分けるため)
+app = "sumiyoshi-renshu"
+primary_region = "nrt"
+
+[build]
+
+[env]
+  DATABASE_PATH = "/data/renshu.db"
+  TZ = "Asia/Tokyo"
+
+[mounts]
+  source = "renshu_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

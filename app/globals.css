@@ -1,0 +1,343 @@
+/* 練習帳。スマホで片手で使う前提。色は my-todo・家計と同じ系統 */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f4f5f7;
+  --text: #1d1e22;
+  --text-2: #55585f;
+  --text-3: #8a8d94;
+  --border: #e3e5e8;
+  --accent: #3b6cf6;
+  --accent-soft: #eaf0ff;
+  --danger: #d23b3b;
+  --rec: #e5484d;
+  --ok: #2f9e59;
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 19px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #191a1e;
+    --surface: #212227;
+    --surface-2: #2a2c32;
+    --text: #e9eaee;
+    --text-2: #b4b7bf;
+    --text-3: #8a8d94;
+    --border: #34363d;
+    --accent: #7c9bff;
+    --accent-soft: #263055;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-size: var(--fs-md);
+  line-height: 1.7;
+}
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+}
+h1 {
+  font-size: var(--fs-lg);
+  margin: 8px 0 12px;
+}
+h2 {
+  font-size: var(--fs-md);
+  margin: 0 0 8px;
+}
+h3 {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  margin: 12px 0 4px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.brand {
+  font-weight: 700;
+  color: var(--text);
+}
+.main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px 16px calc(32px + env(safe-area-inset-bottom));
+}
+.date {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  margin: 4px 0 8px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin: 0 0 12px;
+}
+.hint {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  margin: 4px 0;
+}
+.error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  margin: 6px 0 0;
+}
+.waiting {
+  color: var(--text-2);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.send {
+  width: 100%;
+  min-height: 52px;
+  margin: 4px 0 12px;
+}
+.push-btn {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.chip {
+  display: inline-block;
+  font-size: var(--fs-xs);
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.material-work {
+  background: #e8f1ff;
+  color: #2456c9;
+}
+.material-book {
+  background: #f6ecff;
+  color: #7a3db8;
+}
+.material-news {
+  background: #e9f7ee;
+  color: #217a46;
+}
+@media (prefers-color-scheme: dark) {
+  .material-work,
+  .material-book,
+  .material-news {
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.chip-btn {
+  min-height: 40px;
+  padding: 4px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.chip-btn.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.q-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.q-source {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.q-text {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  margin: 8px 0 4px;
+}
+.why .q-text {
+  font-size: var(--fs-md);
+}
+.why-past {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.recorder {
+  display: grid;
+  gap: 8px;
+}
+.recorder-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.recorder-done {
+  color: var(--ok);
+}
+.rec-btn {
+  width: 100%;
+  min-height: 56px;
+  font-weight: 600;
+}
+.rec-btn.recording {
+  background: var(--rec);
+  border-color: var(--rec);
+  color: #fff;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.rec-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--rec);
+  flex: none;
+}
+.rec-btn.recording .rec-dot {
+  background: #fff;
+  animation: blink 1s infinite;
+}
+.rec-btn .over {
+  font-weight: 700;
+  text-decoration: underline;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+.rec-play {
+  width: 100%;
+  height: 36px;
+}
+
+.feedback .fb-summary {
+  font-weight: 600;
+  font-size: var(--fs-lg);
+  margin: 0;
+}
+.feedback ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.fb-metrics {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  margin: 10px 0 0;
+}
+.fb-transcripts {
+  margin-top: 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.earlier {
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+  margin-bottom: 16px;
+}
+
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.history a {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 4px 8px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.h-date {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.h-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h-status {
+  grid-column: 3;
+  font-size: var(--fs-xs);
+  color: var(--accent);
+}
+
+/* ログイン(家計と同じ形) */
+.login-wrap {
+  min-height: 70vh;
+  display: grid;
+  place-items: center;
+}
+.login {
+  display: grid;
+  gap: 12px;
+  width: min(320px, 100%);
+}
+.login input {
+  font: inherit;
+  font-size: max(16px, var(--fs-md));
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.neg {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}

@@ -1,0 +1,12 @@
+node_modules
+.next
+*.db
+*.db-*
+data/
+next-env.d.ts
+tsconfig.tsbuildinfo
+Dockerfile.sandbox
+ca-tmp.crt
+# 実際の明細CSVはリポジトリに入れない(テストは tests/fixtures の作り物を使う)
+samples/
+scripts/out/
