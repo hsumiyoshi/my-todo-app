@@ -10,6 +10,9 @@
 //   RECENT_MIN      既定 90。占有がこの分数以内の作業中は、別の回が作業中とみなして数えない
 //   TODO_PROJECT    既定 my-todo-app。名指しの無い委任(共有プール)は、このプロジェクトの物だけ数える
 //                   (別のプロジェクトの委任で、毎時作業役を起こしていた)
+//   RENSHU_API_TOKEN 練習帳(#253)のセッション用の鍵。渡すと、練習帳の仕事(問い・「なぜ」・返り)も見る(欄 renshu)。
+//                   練習の中身は my-todo に置かないので、練習帳に直接聞く。中身は受け取らず、日付と仕事の種類だけ見る
+//   RENSHU_URL      既定 https://sumiyoshi-renshu.fly.dev
 //
 // 結果は1行の JSON を標準出力に出し、終了コードでも返す
 //   0  対応が要るタスクは無い(status: "empty")
@@ -22,6 +25,9 @@ const base = (process.env.TODO_URL || "https://sumiyoshi-todo.fly.dev").replace(
 const actor = process.env.TODO_ACTOR || "claude-code:app-dev";
 const recentMin = Number(process.env.RECENT_MIN || 90);
 const project = process.env.TODO_PROJECT || "my-todo-app";
+const renshuToken = process.env.RENSHU_API_TOKEN;
+const renshuBase = (process.env.RENSHU_URL || "https://sumiyoshi-renshu.fly.dev").replace(/\/$/, "");
+const RENSHU_TITLE = { question: "練習帳: 問いを用意する", why: "練習帳: 「なぜ」を返す", feedback: "練習帳: 返りを書く" };
 
 const done = (code, body) => {
   console.log(JSON.stringify(body));
@@ -97,6 +103,17 @@ try {
   for (const t of view.delegatedTodo ?? []) {
     if (t.assigneeId === actor || (!t.assigneeId && t.project === project)) push("delegatedTodo", t);
     else skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });
+  }
+
+  // 練習帳(#253)。見られない時は練習帳だけ飛ばし、my-todo の仕事は今までどおり返す
+  if (renshuToken) {
+    try {
+      const r = await fetch(`${renshuBase}/api/agent/pending`, { headers: { Authorization: `Bearer ${renshuToken}` }, signal: AbortSignal.timeout(30_000) });
+      if (!r.ok) skipped.push({ bucket: "renshu", reason: `HTTP ${r.status}` });
+      else for (const p of (await r.json()).items ?? []) items.push({ bucket: "renshu", seq: `${p.date}/${p.kind}`, title: RENSHU_TITLE[p.kind] ?? `練習帳: ${p.kind}` });
+    } catch (err) {
+      skipped.push({ bucket: "renshu", reason: String(err?.message ?? err) });
+    }
   }
 
   done(items.length ? 10 : 0, { status: items.length ? "work" : "empty", items, skipped });
