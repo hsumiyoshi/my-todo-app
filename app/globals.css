@@ -7752,15 +7752,32 @@ div.ai-col-active {
 .ai-msg-body {
   overflow-wrap: anywhere;
 }
-/* 長い本文は6行でたたむ(「続きを読む」で開く) */
+/* 長い本文は6行でたたむ(本文か「続きを読む」を押すと開く) */
 .ai-msg-body.clamp {
   max-height: 9.6em;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(#000 70%, transparent);
   mask-image: linear-gradient(#000 70%, transparent);
+  cursor: pointer;
 }
+/* 「続きを読む」は幅いっぱいの押しやすい帯にする(小さな文字のリンクを毎回狙わせていた。#273) */
+.ai-more {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 0;
+  text-align: left;
+  font-size: var(--fs-sm);
+  color: var(--accent);
+}
+@media (pointer: coarse) {
+  .ai-more {
+    min-height: 44px;
+  }
+}
+/* AIの番・完了は短めにたたむ。2行だと、ほとんど毎回開くことになった(#273) */
 .ai-thread.compact .ai-msg-body.clamp {
-  max-height: 4.8em;
+  max-height: 7.2em;
 }
 .ai-answered {
   margin-top: 4px;
