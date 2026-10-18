@@ -7515,16 +7515,18 @@ div.ai-col-active {
   border-radius: 50%;
   background: var(--accent);
 }
+/* AIが増えたら2段に折り返す。1段のままだと5本目から画面の外に出て、質問と報告に届かなかった(26回目) */
 .ai-tabs {
   position: sticky;
   top: 0;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   margin: 0 0 10px;
   background: var(--bg);
 }
 .ai-tabs button {
-  flex: 1;
+  flex: 1 1 auto;
   justify-content: center;
   gap: 4px;
   min-height: 44px;
