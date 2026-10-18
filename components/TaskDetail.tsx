@@ -945,7 +945,7 @@ export default function TaskDetail({
         )}
       {/* AIの報告は、質問と同じ形でその場で選ぶ(#268。AIの画面と同じ3つ) */}
       {task.status === "done" && task.completedBy?.startsWith("ai:") && (
-        <ReportPanel task={task} report={latestReport(activity)} onChanged={() => load(true)} />
+        <ReportPanel task={task} report={latestReport(activity)} lastReview={latestReview(activity)} onChanged={() => load(true)} />
       )}
       {pendingMove && (
         <div className="question-notice" role="status">
@@ -1351,7 +1351,9 @@ export default function TaskDetail({
           {/* 完了にした報告へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
           {task?.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
             <div className="comment-answer-note" role="note">
-              完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください
+              {latestReview(activity) === "reject"
+                ? "やり直しを次の回に引き継いだため、このコメントはAIには届きません。次の回にコメントしてください"
+                : "完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください"}
             </div>
           )}
           {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
@@ -1664,6 +1666,19 @@ function latestReport(activity: ApiActivity[] | null): string {
   return "";
 }
 
+/** 直近の報告への判断(approve / reject / withdraw / undo …)。履歴は新しい順 */
+function latestReview(activity: ApiActivity[] | null): string | null {
+  for (const a of activity ?? []) {
+    if (a.action !== "review") continue;
+    try {
+      return String((a.detail ? (JSON.parse(a.detail) as Record<string, unknown>) : {}).result ?? "") || null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** 報告の頭に出す長さ。全文は下のコメント欄にある */
 const REPORT_PREVIEW = 400;
 
@@ -1671,13 +1686,31 @@ const REPORT_PREVIEW = 400;
  * AIの報告への判断(#268)。AIの画面と同じ3つから選ぶ。
  * 完了にする・取り下げるは数秒だけ取り消せる。直してほしいは書いた文がAIに渡る
  */
-function ReportPanel({ task, report, onChanged }: { task: ApiTask; report: string; onChanged: () => void }) {
+function ReportPanel({
+  task,
+  report,
+  lastReview,
+  onChanged,
+}: {
+  task: ApiTask;
+  report: string;
+  lastReview: string | null;
+  onChanged: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
 
   if (task.reviewedAt) {
+    // 日課の「直してほしい」は次の回へ引き継ぎ、この回は判断済みで閉じる。「完了にしました」と出していた(26回目)
+    if (lastReview === "reject") {
+      return (
+        <div className="review-state pending">
+          ↩ 直してほしいと伝えました({relativeTime(task.reviewedAt)})。やり直しは次の回に引き継ぎました
+        </div>
+      );
+    }
     const auto = task.reviewedBy === "policy:auto";
     return <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>;
   }

@@ -146,6 +146,8 @@ function turnLabel(t: FeedThread): string {
     case "ai":
       return t.started ? "AIが作業中" : "AIの受け取り待ち";
     default:
+      // 日課の「直してほしい」は次の回へ引き継ぎ、この回は判断済みで閉じる。完了と書かない(26回目)
+      if (t.messages[t.messages.length - 1]?.kind === "reject") return "直してほしいと伝えた(次の回でやり直す)";
       return t.task.reviewedBy === AUTO_REVIEWER ? "完了(自動承認)" : "完了";
   }
 }

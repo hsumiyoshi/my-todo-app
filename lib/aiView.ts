@@ -330,9 +330,20 @@ export function sessionView(me: Actor): SessionView {
 
   const queueLength = queueLengthOf(candidates, blockedMap);
   const humanStaleCount = allStale.filter((s) => STALE_BUNDLE[s.kind] !== "ai").length;
+  // 差し戻し・回答・返信待ちの欄でも、終わっていない前提には blockedBy を添える。
+  // 前提と後続を両方差し戻すと、後続を前提より先にやり直させていた(26回目)
+  const withBlocked = (v: ViewItem): ViewItem =>
+    blockedMap.has(v.id) ? { ...v, detail: { ...(v.detail ?? {}), blockedBy: blockedMap.get(v.id) } } : v;
 
   return {
-    buckets: { inProgress, rejected, answered, needsResponse, delegatedTodo, stale },
+    buckets: {
+      inProgress,
+      rejected: rejected.map(withBlocked),
+      answered: answered.map(withBlocked),
+      needsResponse: needsResponse.map(withBlocked),
+      delegatedTodo,
+      stale,
+    },
     queueLength,
     humanStaleCount,
   };
