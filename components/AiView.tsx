@@ -44,7 +44,7 @@ interface FeedColumn {
   more: number;
 }
 
-/** 頼み方。相談・調査はタグを付け、AIの完了で自動承認する(lib/tasks.ts の CONSULT_TAGS) */
+/** 頼み方。相談・調査はタグを付ける(lib/tasks.ts の CONSULT_TAGS)。答えは報告で届き、人間が完了にするか選ぶ(#268) */
 const KINDS = [
   { id: "相談", tags: ["相談"] },
   { id: "調査", tags: ["調査"] },
@@ -53,7 +53,7 @@ const KINDS = [
 ] as const;
 type Kind = (typeof KINDS)[number]["id"];
 
-/** 人間の番。質問 → 検収 → 名指し外れ の順に上へ置く */
+/** 人間の番。質問 → 報告 → 名指し外れ の順に上へ置く */
 const MINE_ORDER: Partial<Record<Phase, number>> = { ask: 0, review: 1, released: 2 };
 const isMine = (t: FeedThread) => t.phase in MINE_ORDER;
 
@@ -144,7 +144,7 @@ function turnLabel(t: FeedThread): string {
     case "ask":
       return "質問に答えてください";
     case "review":
-      return "検収してください";
+      return "報告が届きました。完了にするか選んでください";
     case "released":
       return "名指しが外れ、誰も拾っていません";
     case "ai":
@@ -157,7 +157,7 @@ function turnLabel(t: FeedThread): string {
 /**
  * AI画面(#196): 事業・プライベート・開発のAIに頼み、返事を読む。
  * Desktop で3人のAIを並べて使っていた形を、PCは3列・スマホはタブで再現する。
- * 返信・質問への回答・承認・差し戻しは、その場でできる(詳細を開かなくてよい)。
+ * 返信・質問への回答・報告への判断(完了にする・直してほしい・取り下げる)は、その場でできる(詳細を開かなくてよい)。
  * 各列は「あなたの番」「AIの番」「完了」に分け、手を動かす物を上に置く(#208 のレビュー)
  */
 export default function AiView() {
@@ -532,7 +532,7 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
       {expanded && (
         <div className="ai-ask-foot">
           <span className="ai-hint">
-            {kind === "相談" || kind === "調査" ? "答えが届いたら自動で承認します" : "終わったら検収します"}
+            {kind === "相談" || kind === "調査" ? "答えが届いたら、完了にするか選びます" : "終わったら報告が届きます。完了にするかは選んで決めます"}
             {!followUp && "。1行目が題名"}
           </span>
           <span className="ai-reply-btns">
@@ -561,7 +561,7 @@ function Message({ m, bySeq }: { m: FeedMessage; bySeq: Map<number, ApiTask> }) 
     m.kind === "request"
       ? "あなたの依頼"
       : m.kind === "reject"
-        ? "あなたの差し戻し"
+        ? "あなたの「直してほしい」"
         : m.kind === "report"
           ? `${ai}の完了報告`
           : m.kind === "question"
@@ -678,10 +678,17 @@ function Thread({
     if (!draft.trim()) return;
     done(await run(() => call(`/api/tasks/${task.id}/comments`, "POST", { text: draft.trim() }), `#${task.seq} に返信しました`));
   };
+  // 報告への判断(#268)。完了にする・取り下げるは数秒だけ取り消せる
   const approve = () =>
     run(
       () => call(`/api/review/${task.id}`, "POST", { action: "approve" }),
-      `#${task.seq} を承認しました`,
+      `#${task.seq} を完了にしました`,
+      () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
+    );
+  const withdraw = () =>
+    run(
+      () => call(`/api/review/${task.id}`, "POST", { action: "withdraw" }),
+      `#${task.seq} を取り下げました`,
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
   const reject = async () => {
@@ -689,7 +696,7 @@ function Thread({
     done(
       await run(
         () => call(`/api/review/${task.id}`, "POST", { action: "reject", reason: draft.trim() }),
-        `#${task.seq} を差し戻しました。理由は次のAIセッションに渡ります`
+        `#${task.seq} を直してほしいと伝えました。次のAIセッションに渡ります`
       )
     );
   };
@@ -785,15 +792,21 @@ function Thread({
       ) : t.phase === "review" || (autoDone && box === "reject") ? (
         <div className="ai-act">
           {box === "reject" ? (
-            replyBox("差し戻す", "差し戻し理由(次のセッションに全文が渡ります)", () => void reject(), true)
+            replyBox("送る", "直してほしい点(次のAIセッションに全文が渡ります)", () => void reject(), true)
           ) : (
+            // 報告の選択肢はいつも同じ3つ(#268)。質問の選択肢と同じ並びで出す
             <div className="ai-options">
               <button type="button" className="btn small approve" disabled={busy} onClick={() => void approve()}>
-                承認
+                完了にする
               </button>
-              <button type="button" className="btn small danger" disabled={busy} onClick={() => setBox("reject")}>
-                差し戻す
+              <button type="button" className="btn small" disabled={busy} onClick={() => setBox("reject")}>
+                直してほしい
               </button>
+              {!autoDone && (
+                <button type="button" className="btn small ghost" disabled={busy} onClick={() => void withdraw()}>
+                  取り下げる
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -815,8 +828,8 @@ function Thread({
                 ＋ 続けて頼む
               </button>
               {autoDone && (
-                <button type="button" className="btn small danger" onClick={() => setBox("reject")}>
-                  差し戻す
+                <button type="button" className="btn small" onClick={() => setBox("reject")}>
+                  直してほしい
                 </button>
               )}
             </div>

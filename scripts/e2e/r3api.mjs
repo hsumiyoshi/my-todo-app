@@ -26,16 +26,15 @@ const mcp = new Client({ name: "t", version: "1" });
 await mcp.connect(tr);
 const call = async (name, args) => { const r = await mcp.callTool({ name, arguments: args }); return { err: r.isError, text: r.content[0].text, json: (() => { try { return JSON.parse(r.content[0].text); } catch { return null; } })() }; };
 
-// A1 + A2: auto note, reject, re-complete not auto
-// 自動承認は人間が出した日課だけ(10回目から。AIが自分で起票した日課は人間が一度見る)
+// A1 + A2: 日課も自動承認しない(#268)。差し戻しは次回分へ引き継ぎ、やり直しも報告として届く
 const t1 = (await req("POST", "/api/tasks", { title: "R3 日次確認", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today })).json.task;
 await req("PATCH", `/api/tasks/${t1.id}`, { status: "doing" }, AI);
 let c = await call("complete_task", { id: t1.id, report: "確認した" });
-check("note: auto-approved message", c.text.includes("自動承認"), c.text.slice(0, 80));
+check("note: daily report message", c.text.includes("完了にする") && !c.text.includes("自動承認"), c.text.slice(0, 80));
 const t2 = (await req("POST", "/api/tasks", { title: "R3 単発", status: "doing", assigneeType: "ai", acceptance: "OK" }, AI)).json.task;
 c = await call("complete_task", { id: t2.id, report: "やった" });
-check("note: manual review message", c.text.includes("検収待ち") && !c.text.includes("自動承認"));
-// reject t1 (auto) → carries to next instance
+check("note: one-off report message", c.text.includes("完了にする") && !c.text.includes("自動承認"));
+// reject t1 → carries to next instance
 let r = await req("POST", `/api/review/${t1.id}`, { action: "reject", reason: "ログ未確認" });
 let tasks = await all();
 const next1 = tasks.find((x) => x.recurFrom === t1.id);

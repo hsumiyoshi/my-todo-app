@@ -26,13 +26,12 @@ export default function MobileNav() {
   const current = pathname.slice(1);
   const isStats = current === "stats";
   const isHorizon = pathname === "/";
-  const isReview = current === "review";
   const isWeekly = current === "weekly";
-  const [reviewCount, setReviewCount] = useState(0);
+  // AIの報告(完了にするか選ぶ前)の数。質問と合わせて「あなたの番」として出す(#268)
+  const [reportCount, setReportCount] = useState(0);
   // 画面の見出しと同じ名前にする(ボタンの名前と見出しが違うと、今どこにいるか迷う)
   const PAGE_LABELS: Record<string, string> = {
     stats: "統計",
-    review: "検収",
     weekly: "週次レビュー",
     ai: "AI",
     process: "Inbox整理",
@@ -64,7 +63,7 @@ export default function MobileNav() {
       if (res.ok) {
         const data = await res.json();
         setCounts(data.counts);
-        setReviewCount(data.review ?? 0);
+        setReportCount(data.review ?? 0);
       }
     } catch {
       // 件数はベストエフォート
@@ -139,16 +138,18 @@ export default function MobileNav() {
     setOpen(false);
   }, [pathname]);
 
+  const turnCount = attention.question + reportCount;
+
   return (
     <>
       <AttentionBell inMenu onCounts={setAttention} />
       <button
         className="status-fab"
         onClick={() => setOpen(true)}
-        aria-label={`ビューを切り替え${attention.question > 0 ? `(AIの質問 ${attention.question}件)` : ""}`}
+        aria-label={`ビューを切り替え${turnCount > 0 ? `(あなたの番 ${turnCount}件)` : ""}`}
       >
-        {/* AIの質問があれば、メニューのボタンに件数を出す(右上のベルの代わり) */}
-        {attention.question > 0 && <span className="fab-alert">{attention.question > 99 ? "99+" : attention.question}</span>}
+        {/* あなたの番(AIの質問と報告)があれば、メニューのボタンに件数を出す(右上のベルの代わり) */}
+        {turnCount > 0 && <span className="fab-alert">{turnCount > 99 ? "99+" : turnCount}</span>}
         {STATUS_LABELS[current] ? (
           <StatusIcon status={current} size={16} />
         ) : (
@@ -241,19 +242,6 @@ export default function MobileNav() {
               <span className="sheet-label">ホライズン</span>
             </Link>
             <Link
-              href="/review"
-              className={`sheet-item ${isReview ? "active" : ""}`}
-              onClick={() => setOpen(false)}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="7" cy="7" r="4.5" />
-                <path d="m10.5 10.5 3 3" />
-                <path d="M5.2 7 6.6 8.4 9 5.8" />
-              </svg>
-              <span className="sheet-label">検収</span>
-              {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
-            </Link>
-            <Link
               href="/ai"
               className={`sheet-item ${current === "ai" ? "active" : ""}`}
               onClick={() => setOpen(false)}
@@ -263,6 +251,7 @@ export default function MobileNav() {
                 <path d="M5.5 7h.01M8 7h.01M10.5 7h.01" />
               </svg>
               <span className="sheet-label">AI</span>
+              {turnCount > 0 && <span className="nav-count review">{turnCount}</span>}
             </Link>
             <Link
               href="/weekly"

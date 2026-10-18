@@ -23,20 +23,23 @@ const spreadLogs = (id: string) => {
   );
 };
 
-test("作業中の指示を読まずに完了した日課は自動承認しない(人間の検収に回す)", () => {
+test("作業中の指示を読まずに完了した日課は、読み落としを返し、報告として人間の番に残す", () => {
   const t = createTask({ title: "読み落としの日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   addComment(t.id, "今日は返品も入れて", "human");
   spreadLogs(t.id);
   const res = completeTask(t.id, "やった", AI1)!;
-  assert.equal(res.autoApproved, false);
+  assert.equal(res.task.reviewedAt, null);
   assert.equal(res.unreadHumanComment, "今日は返品も入れて");
 });
 
-test("読み落としの無い日課は今までどおり自動承認する", () => {
+test("読み落としの無い日課も自動承認しない。人間が「完了にする」を選ぶまで報告として残る(#268)", () => {
   const t = createTask({ title: "ふつうの日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(t.id, "やった", AI1)!.autoApproved, true);
+  const res = completeTask(t.id, "やった", AI1)!;
+  assert.equal(res.unreadHumanComment, undefined);
+  assert.equal(res.task.reviewedAt, null);
+  assert.equal(getTask(t.id)?.reviewedBy, null);
 });
 
 test("前のセッションへの指示は、引き継いだセッションの作業中の欄と完了の知らせに出す", () => {

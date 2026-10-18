@@ -23,7 +23,8 @@ const TARGETS: Record<string, string> = {
   o: "/done",
   a: "/archived",
   s: "/stats",
-  r: "/review",
+  // 検収の画面は AI の画面にまとめた(#268)。r は AI の画面(あなたの番の質問と報告)へ
+  r: "/ai",
   y: "/weekly",
   p: "/process",
   l: "/timeline",
@@ -70,13 +71,13 @@ export default function KeyNav() {
         return;
       }
 
-      // f = 検索。検索ボックスのないページ(ホライズン・検収・週次・タグ)ではパレットを開く
+      // f = 検索。検索ボックスのないページ(ホライズン・週次・タグ)ではパレットを開く
       if (key === "f" && !document.querySelector(".search-box input")) {
         event.preventDefault();
         window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
       }
 
-      // n = 追加。上部の追加欄がある画面はそこへ、無い画面(AI・ガント・検収など)は追加の窓を開く(#213)
+      // n = 追加。上部の追加欄がある画面はそこへ、無い画面(AI・ガントなど)は追加の窓を開く(#213)
       if (key === "n") {
         event.preventDefault();
         const input = document.querySelector<HTMLInputElement>(".quick-add-wrap .quick-add input");

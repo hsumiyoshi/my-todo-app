@@ -53,7 +53,7 @@ const STEPS: Step[] = [
   { id: "overdue", title: "締切超過・持ち越しを決め直す", description: "やる日を決め直す。過ぎた締切は新しいやる日に揃える" },
   { id: "waiting", title: "他者待ちを催促する", description: "待っている相手に連絡したか、届いたかを確かめる" },
   { id: "backlog", title: "Backlogを棚卸しする", description: "触っていない順に、今週やるか寝かすか捨てるかを決める" },
-  { id: "retro", title: "今週を振り返る", description: "完了・検収・質問の状況を見て来週に備える" },
+  { id: "retro", title: "今週を振り返る", description: "完了・報告・質問の状況を見て来週に備える" },
 ];
 
 /** 着手中(doing)はそのまま、それ以外はTodoへ戻してやる日を決める */
@@ -582,7 +582,7 @@ export default function WeeklyReview() {
       .filter(
         (t) =>
           // 他者待ちは手順3(催促)で扱う。ここでは自分が動く物だけ。
-          // AI委任は停滞レーダーと検収で扱うので、人間の決め直しに混ぜない
+          // AI委任は停滞レーダーとAIの画面で扱うので、人間の決め直しに混ぜない
           ["todo", "doing", "backlog"].includes(t.status) &&
           !isWaitingOn(t) &&
           t.assigneeType !== "ai" &&
@@ -703,11 +703,11 @@ export default function WeeklyReview() {
                 <li>直近30日のAI処理比率 {Math.round(data.retro.aiShare30d * 100)}%</li>
               )}
               <li>
-                検収待ち {data.retro.unreviewedCount}件
+                完了にするか選ぶ報告 {data.retro.unreviewedCount}件
                 {data.retro.unreviewedCount > 0 && (
                   <>
                     {" "}
-                    → <Link href="/review" className="link-btn">検収する</Link>
+                    → <Link href="/ai" className="link-btn">AIの画面で選ぶ</Link>
                   </>
                 )}
               </li>
@@ -726,7 +726,7 @@ export default function WeeklyReview() {
                   </>
                 )}
               </li>
-              <li>直近30日の差し戻し {data.retro.reviewRejected30d}件</li>
+              <li>直近30日の「直してほしい」 {data.retro.reviewRejected30d}件</li>
             </ul>
           ) : (
             <p>{data.retro === undefined ? "統計を読み込み中…" : "統計を読み込めませんでした"}</p>

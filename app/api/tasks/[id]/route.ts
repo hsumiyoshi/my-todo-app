@@ -43,7 +43,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const { report, note, noteKey, ...patch } = body as Record<string, unknown>;
     const existing = getTask(id);
     if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });
-    // AIの完了は報告必須(検収者は受け入れ条件と報告を見比べて判断する)。MCP の complete_task と同じ関数を通す
+    // AIの完了は報告必須(人間は受け入れ条件と報告を見比べて、完了にするか選ぶ)。MCP の complete_task と同じ関数を通す
     if (actor.startsWith("ai:") && patch.status === "done" && existing.status !== "done") {
       const { status: _status, actualMin, ...rest } = patch;
       void _status;

@@ -21,7 +21,7 @@ export const ASSIGNEE_OPTIONS = [
 export default function Sidebar() {
   const pathname = usePathname();
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [reviewCount, setReviewCount] = useState(0);
+  const [turnCount, setTurnCount] = useState(0);
   const [staleCount, setStaleCount] = useState(0);
   const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
   const [assignee, setAssignee] = useState("all");
@@ -40,7 +40,7 @@ export default function Sidebar() {
       if (res.ok) {
         const data = await res.json();
         setCounts(data.counts);
-        setReviewCount(data.review ?? 0);
+        setTurnCount((data.review ?? 0) + (data.questions ?? 0));
         setStaleCount(data.stale ?? 0);
       }
       const tagRes = await fetch("/api/tags");
@@ -96,21 +96,18 @@ export default function Sidebar() {
             </span>
           )}
         </Link>
-        <Link href="/review" className={`nav-item ${pathname === "/review" ? "active" : ""}`}>
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="7" cy="7" r="4.5" />
-            <path d="m10.5 10.5 3 3" />
-            <path d="M5.2 7 6.6 8.4 9 5.8" />
-          </svg>
-          <span className="nav-label">検収</span>
-          {reviewCount > 0 && <span className="nav-count review">{reviewCount}</span>}
-        </Link>
         <Link href="/ai" className={`nav-item ${pathname === "/ai" ? "active" : ""}`}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
             <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
             <path d="M5.5 7h.01M8 7h.01M10.5 7h.01" />
           </svg>
           <span className="nav-label">AI</span>
+          {/* あなたの番(質問と報告)の数。検収の画面は AI の画面にまとめた(#268) */}
+          {turnCount > 0 && (
+            <span className="nav-count review" title={`あなたの番: 質問と報告 ${turnCount}件`}>
+              {turnCount}
+            </span>
+          )}
         </Link>
         {/* 写真から取り込む(#239)。スマホは左下の＋の上のボタンから入る */}
         <Link href="/capture" className={`nav-item ${pathname === "/capture" ? "active" : ""}`}>
@@ -230,7 +227,7 @@ export default function Sidebar() {
       </div>
       <div
         className="sidebar-foot"
-        title="g+h/i/b/t/d/w/e/o/a/s/r/y でビュー移動(h=ホライズン r=検収 y=週次)、Cmd/Ctrl+K パレット、j/k 選択、x 完了、s ステータス(Shift+Sで逆)、1 優先度フラグ、e 詳細、c コピー"
+        title="g+h/i/b/t/d/w/e/o/a/s/r/y でビュー移動(h=ホライズン r=AI y=週次)、Cmd/Ctrl+K パレット、j/k 選択、x 完了、s ステータス(Shift+Sで逆)、1 優先度フラグ、e 詳細、c コピー"
       >
         {/* キーと説明をひとまとまりで折り返す(1文字ずつ縦に割れないように) */}
         <span className="foot-key">

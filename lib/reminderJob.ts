@@ -146,7 +146,7 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
       lines.push(`❓ 未回答の質問 ${openQuestions.length}件: ${sample}`);
     }
     const unreviewed = listUnreviewed();
-    if (unreviewed.length) lines.push(`🔍 検収待ち ${unreviewed.length}件: ${titles(unreviewed, 2)}`);
+    if (unreviewed.length) lines.push(`📦 完了にするか選ぶ報告 ${unreviewed.length}件: ${titles(unreviewed, 2)}`);
     if (aiStale.length)
       lines.push(`🤖 AI委任で止まっている ${aiStale.length}件: ${titles(aiStale.map((s) => s.task))}`);
     if (aiBacklog.length)

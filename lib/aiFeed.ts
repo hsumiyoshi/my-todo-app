@@ -1,14 +1,15 @@
-import { and, desc, eq, gte, inArray, isNull, like, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, questions, tasks } from "./schema";
-import { DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
+import { aiDisplayName, DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
 import { toApi, type Task } from "./tasks";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
  * Desktop で3人のAIを並べて使っていた形を、アプリの中で再現する。
  * やりとり = 人間の依頼(説明)・コメント・完了報告・質問と回答・差し戻し。
- * 人間が関わっていないタスク(AIが自分で起こして書いているだけの物)は出さない(#208 のレビュー)
+ * 人間が関わっていないタスク(AIが自分で起こして書いているだけの物)は出さない(#208 のレビュー)。
+ * ただし人間が選ぶ前の報告は出す。検収の画面をやめたので、ここが報告を選ぶ場になる(#268)
  */
 
 export type FeedKind = "request" | "comment" | "report" | "question" | "reject";
@@ -25,8 +26,8 @@ export interface FeedMessage {
 }
 
 /**
- * 誰の番か。ask=質問に答える review=検収する released=名指しが外れて誰も拾っていない
- * ai=AIの番(返事待ち・作業中) done=終わった(承認済み・自動承認)
+ * 誰の番か。ask=質問に答える review=AIの報告を見て、完了にするか選ぶ released=名指しが外れて誰も拾っていない
+ * ai=AIの番(返事待ち・作業中) done=終わった(完了にした物と、#268 より前の自動承認)
  */
 export type FeedPhase = "ask" | "review" | "released" | "ai" | "done";
 
@@ -42,7 +43,7 @@ export interface FeedThread {
   /** 人間の最後の発言の時刻(返した後は未読にしない) */
   lastHumanAt: string | null;
   openQuestionId: number | null;
-  /** AIが完了にして、人間がまだ検収していない */
+  /** AIが報告を出して、人間がまだ「完了にする」などを選んでいない */
   needsReview: boolean;
   phase: FeedPhase;
   /** ここからの返信が、このAIの作業キューに届くか(AI担当で、名指しがこのAIか無い物) */
@@ -130,6 +131,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   // このAIが占有している物・完了した物(共有プールから拾った依頼)
   add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.claimedBy, actor), ne(tasks.status, "archived"))).all());
   add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.completedBy, actor), gte(tasks.completedAt, since))).all());
+  // 人間が選ぶ前の報告は窓に関係なく出す(Archive へ片付けた物も、選ぶまで人間の番に残る)
+  add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.completedBy, actor), isNull(tasks.reviewedAt), inArray(tasks.status, ["done", "archived"]))).all());
   // このAIが書いた・聞いた物
   add(
     db
@@ -154,7 +157,16 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   if (!ids.size) return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), threads: [], more: 0 };
 
   const idList = [...ids];
-  const rows = db.select().from(tasks).where(and(inArray(tasks.id, idList), ne(tasks.status, "archived"))).all();
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        inArray(tasks.id, idList),
+        or(ne(tasks.status, "archived"), and(isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%")))
+      )
+    )
+    .all();
   const comments = db
     .select()
     .from(activityLog)
@@ -176,8 +188,9 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     const tq = questionsOf.get(row.id) ?? [];
     const humanAsked = row.createdBy === "human" && row.assigneeType === "ai";
     const humanWrote = cs.some((c) => c.actor === "human");
-    // 人間が関わっていない物(AIが自分で起こした作業の途中経過だけ)は出さない
-    if (!humanAsked && !humanWrote && tq.length === 0) continue;
+    const needsReview = ["done", "archived"].includes(row.status) && !!row.completedBy?.startsWith("ai:") && !row.reviewedAt;
+    // 人間が関わっていない物(AIが自分で起こした作業の途中経過だけ)は出さない。報告は人間が選ぶので出す
+    if (!humanAsked && !humanWrote && tq.length === 0 && !needsReview) continue;
     const released = releasedIds.has(row.id) && !row.assigneeId && OPEN(row.status) && !row.claimedBy;
     const mine =
       row.assigneeId === aiId ||
@@ -226,9 +239,15 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     // 回答も人間の発言として数える(答えた後に、質問を未読として出さない)
     const answeredAt = tq.filter((q) => q.answeredAt && q.answeredBy === "human").map((q) => q.answeredAt!);
     const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;
-    const needsReview = row.status === "done" && !!row.completedBy?.startsWith("ai:") && !row.reviewedAt;
-    const phase: FeedPhase =
-      row.status === "done" ? (needsReview ? "review" : "done") : openQuestion ? "ask" : released ? "released" : "ai";
+    const phase: FeedPhase = needsReview
+      ? "review"
+      : row.status === "done"
+        ? "done"
+        : openQuestion
+          ? "ask"
+          : released
+            ? "released"
+            : "ai";
     // 最後の4件に、未回答の質問を必ず含める(後ろのコメントに押し出されて、選択肢が消えていた)
     let shown = msgs.slice(-MAX_MESSAGES);
     if (openQuestion && !shown.includes(openQuestion)) shown = [openQuestion, ...shown.slice(1)];
@@ -274,5 +293,36 @@ function lastActive(actor: string): string | null {
 }
 
 export function aiFeed(now = Date.now()): FeedColumn[] {
-  return feedAis().map(({ id, label }) => aiFeedColumn(id, label, now));
+  const named = feedAis();
+  const known = new Set(named.map((a) => a.id));
+  // 呼び名の無いAIでも、人間の番(選ぶ前の報告・未回答の質問)があれば列を出す。
+  // 検収の画面をやめたので、ここに出さないと「あなたの番」の数だけ残り、選ぶ場が無かった(#268)
+  const aliases = getAiAliases();
+  const extra = pendingAis()
+    .filter((id) => !known.has(id))
+    .sort()
+    .map((id) => ({ id, label: aiDisplayName(id, aliases) }));
+  return [...named, ...extra].map(({ id, label }) => aiFeedColumn(id, label, now));
+}
+
+/** 人間の番がある列のAI。列は担当のAI(名指し)を優先し、無ければ完了・質問したAI(aiFeedColumn の owner と同じ) */
+function pendingAis(): string[] {
+  const db = getDb();
+  const ids = new Set<string>();
+  const ownerOf = (row: { assigneeType: string | null; assigneeId: string | null }, actor: string) =>
+    row.assigneeType === "ai" && row.assigneeId ? row.assigneeId : actor.slice(3);
+  const reports = db
+    .select({ assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, completedBy: tasks.completedBy })
+    .from(tasks)
+    .where(and(isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%"), inArray(tasks.status, ["done", "archived"])))
+    .all();
+  for (const r of reports) ids.add(ownerOf(r, r.completedBy!));
+  const asks = db
+    .select({ assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, askedBy: questions.askedBy })
+    .from(questions)
+    .innerJoin(tasks, eq(tasks.id, questions.taskId))
+    .where(and(isNull(questions.answeredAt), like(questions.askedBy, "ai:%")))
+    .all();
+  for (const q of asks) ids.add(ownerOf(q, q.askedBy));
+  return [...ids];
 }

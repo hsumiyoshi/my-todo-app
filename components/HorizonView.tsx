@@ -12,7 +12,7 @@ import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
-import { ClaimChip, OPEN_QUESTION_EVENT, RecurChip, WaitingLine } from "./TurnInfo";
+import { ClaimChip, RecurChip, WaitingLine } from "./TurnInfo";
 import { BlockedChip, DigestLine, DueChip, ParentRef, RowLead, RowPrio, SchedChip, SourceRef, useCompactRow } from "./RowParts";
 import {
   applyQueued,
@@ -237,7 +237,7 @@ export default function HorizonView() {
     const dest = key ? `${GROUP_LABELS[key]}${collapsed.has(key) ? "(畳んでいます)" : ""}` : undefined;
     void rescheduleTask(task, date, dest);
   };
-  // AI担当は各グループの末尾へ寄せる(人間がその場で動かせる行を上に。AIの分は検収と質問で関わる)
+  // AI担当は各グループの末尾へ寄せる(人間がその場で動かせる行を上に。AIの分は報告と質問で関わる)
   const aiLast = (a: ApiTask, b: ApiTask) => Number(a.assigneeType === "ai") - Number(b.assigneeType === "ai");
   for (const key of GROUP_ORDER) {
     groups[key].sort(
@@ -281,21 +281,14 @@ export default function HorizonView() {
       {/* 圏外で追加して送信待ちの物。一覧に出ないと同じ思いつきをもう一度追加しやすい */}
       <QueuedAdds />
 
-      {/* 自分が判断すべきこと(質問・検収・未整理)を先頭の1行にまとめる。0件の項目は出さない */}
+      {/* 自分が判断すべきこと(あなたの番・未整理)を先頭の1行にまとめる。0件の項目は出さない。
+          AIの質問と報告は1つの数にまとめ、AIの画面で同じ形で選ぶ(#268) */}
       {pending.questions + pending.review + inboxCount > 0 && (
         <div className="attention-strip">
           <span className="attention-strip-label">要対応</span>
-          {pending.questions > 0 && (
-            <button
-              className="attention-strip-item"
-              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_QUESTION_EVENT, { detail: {} }))}
-            >
-              質問 <b>{pending.questions}</b>
-            </button>
-          )}
-          {pending.review > 0 && (
-            <Link href="/review" className="attention-strip-item">
-              検収 <b>{pending.review}</b>
+          {pending.questions + pending.review > 0 && (
+            <Link href="/ai" className="attention-strip-item" title={`AIの質問 ${pending.questions}件・報告 ${pending.review}件`}>
+              あなたの番 <b>{pending.questions + pending.review}</b>
             </Link>
           )}
           {inboxCount > 0 && (

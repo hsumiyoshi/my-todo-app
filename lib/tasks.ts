@@ -720,11 +720,11 @@ export function latestReviewResult(id: string): string | null {
   }
 }
 
-/** 自動承認の記録者。検収済みでも差し戻せる */
+/** 自動承認の記録者。#268 で自動承認をやめたので、前の記録にだけ残る。判断済みでも差し戻せる */
 export const AUTO_REVIEWER = "policy:auto";
 
-/** 相談・調査として頼んだ物(このタグがあると、AIの完了を自動承認する。#196) */
-// 取り込み(#239): 写真から作ったタスクは人間が Inbox の整理で見るので、取り込みそのものは検収しない
+/** 相談・調査として頼んだ物(#196)。AIの報告は「答え」として知らせる。完了にするかは人間が選ぶ(#268) */
+// 取り込み(#239): 写真から作ったタスクの元。作ったタスクは人間が Inbox の整理で見る
 export const CONSULT_TAGS = ["相談", "調査", "取り込み"] as const;
 export function isConsultation(row: { tags: string | string[] | null }): boolean {
   return parseTags(row.tags).some((t) => (CONSULT_TAGS as readonly string[]).includes(t));
@@ -1218,19 +1218,19 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
   ) {
     throw new ValidationError("人間が書いたタイトルは変えられません。変えたい時は ask_human で提案してください");
   }
-  // 受け入れ条件と繰り返しは検収の基準(繰り返し+条件の完了は自動承認になる)。AIが自分で決めると検収を飛ばせる
+  // 受け入れ条件と繰り返しは、人間が報告を判断する基準。AIが自分で決めると、基準を緩めて報告できる
   if (patch.acceptance !== undefined && (patch.acceptance || "") !== (existing.acceptance ?? "") && humanOwns(existing, "acceptance")) {
     throw new ValidationError("受け入れ条件は人間が決めます。足したい・変えたい時は ask_human で提案してください");
   }
   if (patch.recur !== undefined && (patch.recur || "") !== (existing.recur ?? "") && humanOwns(existing, "recur")) {
     throw new ValidationError("繰り返しは人間が決めます。変えたい時は ask_human で提案してください");
   }
-  // 相談・調査のタグは、付くと完了が自動承認になる。AIが自分で付けると検収を飛ばせた(#208 のレビュー)
+  // 相談・調査・取り込みのタグは、人間の頼み方を表す。AIが付けると、人間が頼んだ相談のように見える(#208 のレビュー)
   if (patch.tags !== undefined) {
     const before = new Set(parseTags(existing.tags));
     const added = patch.tags.filter((t) => (CONSULT_TAGS as readonly string[]).includes(t) && !before.has(t));
     if (added.length > 0) {
-      throw new ValidationError(`「${added.join("・")}」のタグは人間が付けます(付けると完了が自動承認になるため)`);
+      throw new ValidationError(`「${added.join("・")}」のタグは人間が付けます(人間の頼み方を表すタグのため)`);
     }
   }
   // 判断待ちの持ち主の確認を、着手元の確認より先に行う(他人の質問中は、その理由で断る)
@@ -1396,7 +1396,7 @@ export function updateTask(
   rawPatch: Partial<TaskInput>,
   actor: Actor,
   // reason: 回答・差し戻しによる自動の移動の印。人間が置き場を決めた記録(humanOwns)と区別する
-  opts: { allowWaiting?: boolean; reason?: "answer" | "reject"; noAutoApprove?: boolean } = {}
+  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" } = {}
 ): Task | null {
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -1676,29 +1676,9 @@ export function updateTask(
     dispatchDependents(id, actor);
   }
   if (updated && plan.after.completed) {
+    // AIの完了は、日課・相談・調査・取り込みも自動承認しない。人間が報告を見て「完了にする」を選ぶまで、
+    // 人間の番に残す(#268。勝手に完了にしない)
     spawnNextRecurrence(updated);
-    // 繰り返し・受け入れ条件ありのAIタスクは自動承認する(日課で検収キューを埋めない)。
-    // 相談・調査として頼んだ物も自動承認する(答えを読めば済み、承認の手間だけが残っていた。#196)。
-    // 差し戻しは後からでもできる(reviewTask が policy:auto を許す)
-    // ただし差し戻し後のやり直しは人間が確かめる(指摘が検証されないまま閉じるのを防ぐ)
-    if (
-      actor.startsWith("ai:") &&
-      // 相談・調査かは、この更新の前のタグで決める(完了と同じ更新で付けたタグで自動承認しない)
-      ((updated.recur && updated.acceptance) || isConsultation(existing)) &&
-      latestReviewResult(id) !== "reject" &&
-      // AIに委任した日課だけ。人間担当の日課をAIが手伝って完了した物は、人間が確かめる
-      updated.assigneeType === "ai" &&
-      // 人間が出した日課だけ。AIが自分で起票した日課は、人間が一度は中身を見る
-      originCreator(updated) === "human" &&
-      !opts.noAutoApprove
-    ) {
-      db.update(tasks)
-        .set({ reviewedAt: nowIso(), reviewedBy: AUTO_REVIEWER })
-        .where(eq(tasks.id, id))
-        .run();
-      logActivity(id, SYSTEM_ACTOR, "review", { result: "auto" });
-      updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-    }
   }
   if (updated && plan.after.reopened) {
     removeUntouchedNextRecurrence(existing);
@@ -2125,10 +2105,13 @@ export function listUnreviewed(): Task[] {
     .map(toApi);
 }
 
-/** 検収: approve=承認(記録のみ) / reject=差し戻し(todoへ戻し理由をコメント) */
+/**
+ * AIの報告への人間の判断(#268)。approve=完了にする(記録のみ) / reject=直してほしい(todoへ戻し理由をコメント) /
+ * withdraw=取り下げる(完了にせず Archive へ片付ける) / undo=直前の「完了にする」「取り下げる」の取り消し
+ */
 export function reviewTask(
   id: string,
-  action: "approve" | "reject" | "undo",
+  action: "approve" | "reject" | "undo" | "withdraw",
   reason: string | undefined,
   actor: Actor
 ): Task | null {
@@ -2143,11 +2126,19 @@ export function reviewTask(
   // 検収対象(AI完了・未検収のdone)以外への検収操作は拒否する。
   // これを通すと未来の検収が黙ってスキップされる
   if (existing.status !== "done" && existing.status !== "archived") {
-    throw new ValidationError("完了状態ではないタスクは検収できません");
+    throw new ValidationError("完了していないタスクの報告は選べません");
   }
   // 完了の記録が無い物(回答や手で Archive しただけの物)は検収しない(完了していないのに差し戻し・承認が付いた)
   if (!existing.completedAt && action !== "undo") {
-    throw new ValidationError("完了していないタスクは検収できません");
+    throw new ValidationError("完了していないタスク(完了の記録が無い)の報告は選べません");
+  }
+  // 取り下げの取り消し: Archive から報告(人間が選ぶ前の完了)へ戻す。完了の記録は Archive の間も残っている
+  if (action === "undo" && existing.status === "archived" && latestReviewResult(id) === "withdraw") {
+    updateTask(id, { status: "done" }, actor);
+    db.update(tasks).set({ reviewedAt: null, reviewedBy: null }).where(eq(tasks.id, id)).run();
+    logActivity(id, actor, "review", { result: "undo", of: "withdraw" });
+    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+    return updated ? toApi(updated) : null;
   }
   // 承認の取り消し(誤承認を戻す)。自動承認・差し戻しは対象外
   if (action === "undo") {
@@ -2162,7 +2153,16 @@ export function reviewTask(
   }
   // 自動承認済みは差し戻しだけ受け付ける(承認は不要)
   if (existing.reviewedAt && !(existing.reviewedBy === AUTO_REVIEWER && action === "reject")) {
-    throw new ValidationError("既に検収済みです");
+    throw new ValidationError("この報告は選び済みです");
+  }
+  // 取り下げる: 完了にせず片付ける。報告は人間の番から外す(判断済みにする)。Archive の間も完了の記録は残る
+  if (action === "withdraw") {
+    // 未確認のまま Archive に片付けてあった報告は、判断の記録だけ付ける
+    if (existing.status === "done") updateTask(id, { status: "archived" }, actor);
+    db.update(tasks).set({ reviewedAt: nowIso(), reviewedBy: actor }).where(eq(tasks.id, id)).run();
+    logActivity(id, actor, "review", { result: "withdraw" });
+    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+    return updated ? toApi(updated) : null;
   }
   if (action === "approve") {
     db.update(tasks)
@@ -2403,7 +2403,7 @@ export const STALE_KIND_LABELS: Record<StaleItem["kind"], string> = {
   waiting_stale: "待ちのまま8日以上",
   backlog_stale: "Backlogで14日以上放置",
   ai_backlog: "AI担当なのに Inbox・Backlog にあり、AIから見えない(Todo へ出すとAIが拾う)",
-  review_stale: "検収待ちのまま48時間以上",
+  review_stale: "AIの報告を選ばないまま48時間以上",
   inbox_stale: "Inboxで7日以上未整理",
   todo_stale: "日付なしのTodoで14日以上手付かず",
 };
@@ -3413,7 +3413,7 @@ export function completeTask(
   report: unknown,
   actor: Actor,
   extra: { actualMin?: number; fields?: Partial<TaskInput> } = {}
-): { task: Task; autoApproved: boolean; unreadHumanComment?: string; humanChangedFields?: string[]; manualReviewReason?: string } | null {
+): { task: Task; unreadHumanComment?: string; humanChangedFields?: string[] } | null {
   const text = assertText(report, "report", 20_000);
   // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った。
   // 記録の上限は接頭辞の分だけ大きい(上限ちょうどの報告を断らない)
@@ -3466,32 +3466,18 @@ export function completeTask(
     const done = updateTask(
       id,
       { ...(extra.fields ?? {}), status: "done", ...(extra.actualMin !== undefined ? { actualMin: extra.actualMin } : {}) },
-      actor,
-      // 読み落とし・書き換えがある完了は自動承認しない(人間の指示が黙って落ちた)。人間の検収に回す
-      pending.length > 0 || changed.length > 0 ? { noAutoApprove: true } : {}
+      actor
     );
     if (done) addComment(id, body, actor, "report");
     return done;
   });
   if (!task) return null;
   const done = getTask(id) ?? task;
-  // 日課を自動承認しなかった理由を残す(人間の検収に落ちても、理由がどこにも出なかった)
-  let manualReviewReason: string | undefined;
-  if (((existing.recur && existing.acceptance) || isConsultation(existing)) && done.reviewedBy !== AUTO_REVIEWER && (pending.length > 0 || changed.length > 0)) {
-    manualReviewReason =
-      pending.length > 0
-        ? `作業中の指示に返事が無いまま完了したため、自動承認していません: ${pending[0].slice(0, 60)}`
-        : `着手の後に人間が書き換えた欄(${changed.join("・")})があるため、自動承認していません`;
-    logActivity(id, SYSTEM_ACTOR, "comment", { kind: "note", text: `⚠ ${manualReviewReason}` });
-  }
-  // 人間の検収が要る納品は、人間へ知らせる(質問しか届かず、納品に気づけなかった)。
-  // 相談・調査の答えは自動承認でも知らせる(読むまでが依頼なので)
-  if (actor.startsWith("ai:") && done.reviewedBy !== AUTO_REVIEWER) notifyDelivered(done, actor, text);
-  else if (actor.startsWith("ai:") && isConsultation(existing)) notifyDelivered(done, actor, text, { answered: true });
+  // AIの報告は、どれも人間が「完了にする」「直してほしい」「取り下げる」から選ぶ(#268)。
+  // 選ぶまで人間の番に残るので、必ず知らせる(質問しか届かず、報告に気づけなかった)。相談・調査は答えとして知らせる
+  if (actor.startsWith("ai:")) notifyDelivered(done, actor, text, isConsultation(existing) ? { answered: true } : {});
   return {
     task: done,
-    autoApproved: done.reviewedBy === AUTO_REVIEWER,
-    ...(manualReviewReason ? { manualReviewReason } : {}),
     ...(unread ? { unreadHumanComment: unread } : {}),
     ...(changed.length ? { humanChangedFields: changed } : {}),
   };

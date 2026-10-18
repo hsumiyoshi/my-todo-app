@@ -77,13 +77,13 @@ test("取り込み: 作ったタスクは取り込みを指し、取り込みの
   throwsWith(() => createTask({ title: "x" }, READER, { sourceTaskId: "no-such-id" }), /not found/);
 });
 
-test("取り込み: AIが完了すると自動で承認する(作ったタスクは Inbox の整理で見る)", () => {
+test("取り込み: AIの完了も自動承認しない(人間が報告を見て完了にする。#268)", () => {
   const { task } = capture("", 1);
   claimTask(task.id, READER);
   updateTask(task.id, { status: "doing" }, READER);
   const r = completeTask(task.id, "3件を Inbox に入れました", READER)!;
-  assert.equal(r.autoApproved, true);
-  // AIが自分で #取り込み を付けて検収を飛ばすことはできない
+  assert.equal(r.task.reviewedAt, null);
+  // AIが自分で #取り込み を付けることはできない(人間の頼み方を表すタグ)
   const own = createTask({ title: "AIの起票", status: "todo", assigneeType: "ai" }, READER);
   throwsWith(() => updateTask(own.id, { tags: ["取り込み"] }, READER), /人間が付けます/);
 });

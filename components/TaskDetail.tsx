@@ -39,7 +39,7 @@ const ACTION_LABELS: Record<string, string> = {
   status_change: "ステータス変更",
   delete: "削除",
   comment: "コメント",
-  review: "検収",
+  review: "報告への判断",
   claim: "着手宣言",
   release: "自動の戻し",
   unclaim: "占有を外した",
@@ -61,9 +61,12 @@ function describeActivity(item: ApiActivity): string {
   }
   if (item.action === "update") return describeUpdate(detail);
   if (item.action === "review") {
-    if (detail.result === "approve") return "承認";
+    if (detail.result === "approve") return "完了にした";
     if (detail.result === "reject")
-      return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
+      return `直してほしい${detail.reason ? `: ${detail.reason}` : ""}`;
+    if (detail.result === "withdraw") return "取り下げた";
+    if (detail.result === "auto") return "自動で完了";
+    if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";
   }
   if (item.action === "release") return describeRelease(detail);
   if (item.action === "deps" || item.action === "reference") return String(detail.text ?? "");
@@ -940,20 +943,9 @@ export default function TaskDetail({
             ⚙ {actorInfo(task.claimedBy).label} が作業中(24時間で自動解除)。編集は作業と衝突することがあります
           </div>
         )}
+      {/* AIの報告は、質問と同じ形でその場で選ぶ(#268。AIの画面と同じ3つ) */}
       {task.status === "done" && task.completedBy?.startsWith("ai:") && (
-        <div className={`review-state ${task.reviewedAt ? "ok" : "pending"}`}>
-          {task.reviewedAt ? (
-            `✔ 検収済み(${relativeTime(task.reviewedAt)})`
-          ) : (
-            <>
-              🔍 検収待ち — AIの完了はまだ承認されていません。
-              {/* 承認・差し戻しの場は検収画面に1つだけ。詳細からはそこへ送る */}
-              <button className="link-btn" onClick={() => router.push("/review")}>
-                検収へ
-              </button>
-            </>
-          )}
-        </div>
+        <ReportPanel task={task} report={latestReport(activity)} onChanged={() => load(true)} />
       )}
       {pendingMove && (
         <div className="question-notice" role="status">
@@ -1192,7 +1184,7 @@ export default function TaskDetail({
           </select>
         </label>
       </div>
-      {/* AIへ渡す時の完了の定義は、折りたたまずに常に見せる(AIへの発注と検収の材料なので) */}
+      {/* AIへ渡す時の完了の定義は、折りたたまずに常に見せる(AIへの発注と報告を判断する材料なので) */}
       {(form.assigneeType === "ai" || form.acceptance.trim()) && (
         <div className="form-grid ai-fields">
           <label>受け入れ条件</label>
@@ -1356,10 +1348,10 @@ export default function TaskDetail({
             }}
           />
           {postError && <div className="question-notice">{postError}</div>}
-          {/* 検収済みの完了へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
+          {/* 完了にした報告へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
           {task?.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
             <div className="comment-answer-note" role="note">
-              承認済みのため、このコメントはAIには届きません。続きは新しい委任で頼んでください
+              完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください
             </div>
           )}
           {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
@@ -1654,6 +1646,133 @@ function QuestionCards({
         </div>
       ))}
       {error && <div className="question-notice">{error}</div>}
+    </div>
+  );
+}
+
+/** 最新の完了報告の本文。履歴は新しい順 */
+function latestReport(activity: ApiActivity[] | null): string {
+  for (const a of activity ?? []) {
+    if (a.action !== "comment") continue;
+    try {
+      const d = a.detail ? (JSON.parse(a.detail) as Record<string, unknown>) : {};
+      if (d.kind === "report") return String(d.text ?? "");
+    } catch {
+      // 読めない行は飛ばす
+    }
+  }
+  return "";
+}
+
+/** 報告の頭に出す長さ。全文は下のコメント欄にある */
+const REPORT_PREVIEW = 400;
+
+/**
+ * AIの報告への判断(#268)。AIの画面と同じ3つから選ぶ。
+ * 完了にする・取り下げるは数秒だけ取り消せる。直してほしいは書いた文がAIに渡る
+ */
+function ReportPanel({ task, report, onChanged }: { task: ApiTask; report: string; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+
+  if (task.reviewedAt) {
+    const auto = task.reviewedBy === "policy:auto";
+    return <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>;
+  }
+
+  const send = async (body: Record<string, string>) => {
+    const res = await fetchWithTimeout(`/api/review/${task.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(jaError(String((await res.json().catch(() => null))?.error ?? res.status)));
+  };
+  const refresh = () => {
+    onChanged();
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  };
+  const decide = async (action: "approve" | "withdraw" | "reject", ok: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await send(action === "reject" ? { action, reason: text.trim() } : { action });
+      setText("");
+      setFixing(false);
+      showToast({
+        text: ok,
+        ...(action === "reject"
+          ? {}
+          : {
+              action: {
+                label: "取り消す",
+                run: () => {
+                  void send({ action: "undo" })
+                    .then(() => showToast({ text: `#${task.seq} を元に戻しました` }))
+                    .catch((e) => showToast({ text: `戻せませんでした: ${(e as Error).message}`, tone: "error" }))
+                    .finally(refresh);
+                },
+              },
+            }),
+      });
+    } catch (e) {
+      // 失敗した時も読み直す(他の端末で済んでいた時に、古い表示のまま押し直させない)
+      setError(
+        e instanceof DOMException && e.name === "AbortError"
+          ? "応答がありません。届いているかもしれません。表示が変わらなければもう一度押してください"
+          : `送れませんでした: ${(e as Error).message}`
+      );
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+
+  const preview = report.length > REPORT_PREVIEW ? `${report.slice(0, REPORT_PREVIEW)}…(続きは下のコメント欄)` : report;
+  return (
+    <div className="detail-questions">
+      <div className="detail-question report">
+        <div className="detail-question-head">📦 {actorInfo(task.completedBy ?? "").label} からの報告。完了にするか選んでください</div>
+        {preview && <div className="question-text">{preview}</div>}
+        <div className="question-options">
+          <button className="question-option" disabled={busy} onClick={() => decide("approve", `#${task.seq} を完了にしました`)}>
+            完了にする
+          </button>
+          <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy} onClick={() => setFixing(!fixing)}>
+            直してほしい
+          </button>
+          <button className="question-option" disabled={busy} onClick={() => decide("withdraw", `#${task.seq} を取り下げました`)}>
+            取り下げる
+          </button>
+        </div>
+        {fixing && (
+          <form
+            className="question-free"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (text.trim()) decide("reject", `#${task.seq} を直してほしいと伝えました。次のAIセッションに渡ります`);
+            }}
+          >
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="直してほしい点(次のAIセッションに全文が渡ります)"
+              enterKeyHint="send"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+              }}
+            />
+            <button className="btn primary" type="submit" disabled={busy || !text.trim()}>
+              送る
+            </button>
+          </form>
+        )}
+        {error && <div className="question-notice">{error}</div>}
+      </div>
     </div>
   );
 }

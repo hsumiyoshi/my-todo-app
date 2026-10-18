@@ -34,16 +34,18 @@ export interface Stats {
     inboxCount: number;
     inboxAvgDays: number | null;
     aiShare30d: number | null; // 直近30日の完了に占める AI の割合(0-1)。完了ゼロなら null
-    /** 検収待ち(AI完了・未検収) */
+    /** 人間が選ぶ前のAIの報告(AI完了・未確認) */
     unreviewedCount: number;
-    /** 直近30日の検収判断: 承認/差し戻し */
+    /** 直近30日の報告への判断: 完了にする/直してほしい */
     reviewApproved30d: number;
     reviewRejected30d: number;
-    /** 検収通過率(承認 / 承認+差し戻し)。判断ゼロなら null */
+    /** そのまま完了にした割合(完了にする / 完了にする+直してほしい)。判断ゼロなら null */
     reviewPassRate30d: number | null;
-    /** 直近30日の自動承認(繰り返し・受け入れ条件ありのAIタスク)。承認数とは別に数える */
+    /** 直近30日の自動承認(#268 より前の日課・相談・調査・取り込み)。承認数とは別に数える */
     reviewAuto30d: number;
-    /** 直近30日の検収判断までの平均時間(完了→検収、時間)。ゼロ件なら null */
+    /** 直近30日に「取り下げる」を選んだ報告。承認数とは別に数える */
+    reviewWithdrawn30d: number;
+    /** 直近30日の、報告から判断までの平均時間(時間)。ゼロ件なら null */
     reviewAvgHours30d: number | null;
     /** 未回答の質問数 */
     openQuestions: number;
@@ -132,6 +134,7 @@ export function computeStats(): Stats {
   let reviewApproved30d = 0;
   let reviewRejected30d = 0;
   let reviewAuto30d = 0;
+  let reviewWithdrawn30d = 0;
   // 完了→検収の待ち時間。差し戻し後の再完了で completedAt は上書きされるので、検収より前の完了だけ数える
   const reviewWaitHours: number[] = [];
   const completedAtById = new Map(
@@ -143,8 +146,8 @@ export function computeStats(): Stats {
       .map((r) => [r.id, r.completedAt!])
   );
   for (const log of reviewLogs) {
-    // 待ち時間は人間の判断(承認・差し戻し)だけで測る
-    if (!/"result":"(approve|reject)"/.test(log.detail ?? "")) continue;
+    // 待ち時間は人間の判断(完了にする・直してほしい・取り下げる)だけで測る
+    if (!/"result":"(approve|reject|withdraw)"/.test(log.detail ?? "")) continue;
     const doneAt = completedAtById.get(log.taskId);
     if (doneAt && doneAt <= log.createdAt) {
       reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(doneAt).getTime()) / 3600000);
@@ -157,7 +160,11 @@ export function computeStats(): Stats {
       if (detail.carriedFrom) continue;
       const result = detail.result;
       if (result === "approve") reviewApproved30d++;
-      else if (result === "undo") reviewApproved30d--; // 承認の取り消しは承認数から引く
+      // 取り消しは、取り消した判断の数から引く(取り下げの取り消しは of=withdraw)
+      else if (result === "undo") {
+        if (detail.of === "withdraw") reviewWithdrawn30d--;
+        else reviewApproved30d--;
+      } else if (result === "withdraw") reviewWithdrawn30d++;
       else if (result === "auto") reviewAuto30d++;
       else if (result === "reject") reviewRejected30d++;
     } catch {
@@ -213,6 +220,7 @@ export function computeStats(): Stats {
       reviewRejected30d,
       reviewPassRate30d: reviewDecisions > 0 ? reviewApproved30d / reviewDecisions : null,
       reviewAuto30d,
+      reviewWithdrawn30d,
       reviewAvgHours30d:
         reviewWaitHours.length > 0
           ? reviewWaitHours.reduce((a, b) => a + b, 0) / reviewWaitHours.length

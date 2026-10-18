@@ -75,14 +75,14 @@ test("R22-M14 回答の後に人間が書き足したら、回答済みの欄で
   assert.equal(it.detail?.archiveRequested, undefined);
 });
 
-test("R22-M15 作業中に受け入れ条件を書き換えた日課は、コメントが無くても自動承認しない", () => {
+test("R22-M15 作業中に受け入れ条件を書き換えた日課は、コメントが無くても書き換えた欄を返す", () => {
   const t = createTask({ title: "M15", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   updateTask(t.id, { acceptance: "出力と件数がある" }, "human");
   spreadLogs(t.id);
   const res = completeTask(t.id, "やった", AI1)!;
   assert.deepEqual(res.humanChangedFields, ["acceptance"]);
-  assert.equal(res.autoApproved, false);
+  assert.equal(res.task.reviewedAt, null);
 });
 
 /** 前のセッション AI2 は手を引き、claim だけ残した AI1 の後で、AI1 がもう一度着手する */

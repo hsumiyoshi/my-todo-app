@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const anonymous = anonymousWriteError(actor);
   if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
-  // 写真を送るのは人間だけ。取り込みは完了が自動承認になるので、AIが作ると検収を飛ばせる
+  // 写真を送るのは人間だけ。AIが作ると、人間が撮っていない物が取り込みとして並ぶ
   if (actor !== "human") return NextResponse.json({ error: "写真の取り込みは人間が送ります" }, { status: 403 });
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });

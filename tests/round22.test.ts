@@ -1,6 +1,6 @@
 /**
  * 22回目のレビュー対応のテスト。
- * 手放した日課の読み落とし・片付けの書き足し・作業中の欄の印・検収に落ちた理由・作業の中身の選択肢を固定する
+ * 手放した日課の読み落とし・片付けの書き足し・作業中の欄の印・作業の中身の選択肢を固定する
  */
 import "./setup";
 import { test } from "node:test";
@@ -23,7 +23,7 @@ const spreadLogs = (id: string) => {
 };
 const daily = (title: string) => createTask({ title, status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
 
-test("前のセッションが手放した日課の指示は、別のセッションの完了で読み落としに数え、自動承認しない", () => {
+test("前のセッションが手放した日課の指示は、別のセッションの完了で読み落としに数える", () => {
   const t = daily("手放した日課");
   updateTask(t.id, { status: "doing" }, AI1);
   addComment(t.id, "先月分も入れて", "human");
@@ -32,11 +32,8 @@ test("前のセッションが手放した日課の指示は、別のセッシ�
   updateTask(t.id, { status: "doing" }, AI2);
   assert.deepEqual(sessionView(AI2).buckets.inProgress.find((i) => i.id === t.id)?.detail?.earlierInstructions, ["先月分も入れて"]);
   const res = completeTask(t.id, "やった", AI2)!;
-  assert.equal(res.autoApproved, false);
-  assert.match(res.manualReviewReason ?? "", /先月分も入れて/);
-  // 履歴にも理由を残す(検収の時に人間が見られる)
-  const notes = getDb().select().from(activityLog).where(eq(activityLog.taskId, t.id)).all().filter((l) => (l.detail ?? "").includes("自動承認していません"));
-  assert.equal(notes.length, 1);
+  assert.equal(res.unreadHumanComment, "先月分も入れて");
+  assert.equal(res.task.reviewedAt, null);
 });
 
 test("同じ名前のセッションが再起動して完了しても、手放す前の指示を読み落としに数える", () => {
@@ -57,7 +54,7 @@ test("着手前に今日の回へ書いた指示も、作業中の欄に出し�
   claimTask(t.id, AI1);
   updateTask(t.id, { status: "doing" }, AI1);
   assert.deepEqual(sessionView(AI1).buckets.inProgress.find((i) => i.id === t.id)?.detail?.earlierInstructions, ["今日は速報値で"]);
-  assert.equal(completeTask(t.id, "やった", AI1)!.autoApproved, false);
+  assert.equal(completeTask(t.id, "やった", AI1)!.unreadHumanComment, "今日は速報値で");
 });
 
 test("AIが返した後の指示だけを数える(返した指示は読み落としにしない)", () => {
@@ -66,7 +63,7 @@ test("AIが返した後の指示だけを数える(返した指示は読み落�
   addComment(t.id, "先月分も入れて", "human");
   addComment(t.id, "了解、入れます", AI1);
   spreadLogs(t.id);
-  assert.equal(completeTask(t.id, "やった", AI1)!.autoApproved, true);
+  assert.equal(completeTask(t.id, "やった", AI1)!.unreadHumanComment, undefined);
 });
 
 test("片付けを望んだらしい回答の後の「Archive する」の書き足しで、その場で片付ける", () => {

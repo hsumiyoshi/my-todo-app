@@ -270,7 +270,7 @@ export default function QuickAdd({ autoFocus = false }: { autoFocus?: boolean } 
         </p>
       )}
       {/\s@ai(\s|$)|^@ai(\s|$)/.test(value) && !/\sac[::]/.test(value) && (
-        <p className="qa-ac-hint">ac: で受け入れ条件を書くと、検収で判断しやすくなります(任意)</p>
+        <p className="qa-ac-hint">ac: で受け入れ条件を書くと、AIの報告を見て判断しやすくなります(任意)</p>
       )}
     </div>
   );

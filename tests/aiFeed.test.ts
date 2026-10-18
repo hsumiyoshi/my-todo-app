@@ -1,5 +1,5 @@
 /**
- * AI画面(#196): 呼び名での名指し、相談・調査の自動承認、AIごとのやりとりの一覧を固定する
+ * AI画面(#196): 呼び名での名指し、相談・調査の報告(#268 で自動承認をやめた)、AIごとのやりとりの一覧を固定する
  */
 import "./setup";
 import { test } from "node:test";
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { addComment, claimTask, completeTask, createTask, listUnreviewed, logActivity, reviewTask, SYSTEM_ACTOR, updateTask } from "../lib/tasks";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { aiMention, parseQuickInput } from "../lib/quickparse";
-import { aiFeedColumn, feedAis, MAX_MESSAGES, MAX_THREADS } from "../lib/aiFeed";
+import { aiFeed, aiFeedColumn, feedAis, MAX_MESSAGES, MAX_THREADS } from "../lib/aiFeed";
 
 const BIZ = "claude-code:haruki";
 const DEV = "claude-code:app-dev";
@@ -38,22 +38,23 @@ test("@呼び名 で名指しする。末尾の AI を省いても、セッシ�
   assert.equal(pool.assigneeId, undefined);
 });
 
-test("人間が #相談 #調査 で頼んだ物は、AIの完了で自動承認する", () => {
+test("#相談 #調査 の答えも自動承認しない。人間が「完了にする」「取り下げる」を選ぶまで報告として残る(#268)", () => {
   const ask = createTask({ title: "保険の選び方を相談", status: "todo", assigneeType: "ai", assigneeId: BIZ, tags: ["相談"] }, "human");
   updateTask(ask.id, { status: "doing" }, `ai:${BIZ}`);
   const res = completeTask(ask.id, "おすすめはA。理由は…", `ai:${BIZ}`)!;
-  assert.equal(res.autoApproved, true);
+  assert.equal(res.task.reviewedAt, null);
+  assert.ok(listUnreviewed().some((t) => t.id === ask.id));
+  reviewTask(ask.id, "approve", undefined, "human");
   assert.ok(!listUnreviewed().some((t) => t.id === ask.id));
 
-  // タグの無い作業は、今までどおり人間が検収する
+  // タグの無い作業も同じ
   const work = createTask({ title: "画面を直す", status: "todo", assigneeType: "ai", assigneeId: DEV }, "human");
   updateTask(work.id, { status: "doing" }, `ai:${DEV}`);
-  assert.equal(completeTask(work.id, "直した", `ai:${DEV}`)?.autoApproved, false);
+  assert.equal(completeTask(work.id, "直した", `ai:${DEV}`)?.task.reviewedAt, null);
 
-  // AIが自分で #調査 を付けて起票した物は、人間が一度は中身を見る
-  const own = createTask({ title: "AIが自分で決めた調査", status: "todo", assigneeType: "ai", assigneeId: DEV, tags: ["調査"] }, `ai:${DEV}`);
-  updateTask(own.id, { status: "doing" }, `ai:${DEV}`);
-  assert.equal(completeTask(own.id, "調べた", `ai:${DEV}`)?.autoApproved, false);
+  // 取り下げると、完了にせず Archive へ片付け、人間の番から外す
+  assert.equal(reviewTask(work.id, "withdraw", undefined, "human")?.status, "archived");
+  assert.ok(!listUnreviewed().some((t) => t.id === work.id));
 });
 
 test("AIは 相談・調査 のタグを自分で付けられない(付けると検収を飛ばせた)", () => {
@@ -69,13 +70,13 @@ test("AIは 相談・調査 のタグを自分で付けられない(付けると
   updateTask(work.id, { tags: ["UI", "相談"] }, "human");
 });
 
-test("作業中に人間が書いた指示に返さないまま完了した相談は、自動承認しない", () => {
+test("作業中に人間が書いた指示に返さないまま完了した相談は、読み落としとしてAIに返す", () => {
   const ask = createTask({ title: "旅程を相談", status: "todo", assigneeType: "ai", assigneeId: BIZ, tags: ["相談"] }, "human");
   updateTask(ask.id, { status: "doing" }, `ai:${BIZ}`);
   addComment(ask.id, "ホテルは駅の近くで", "human");
   const res = completeTask(ask.id, "案を出した", `ai:${BIZ}`)!;
-  assert.equal(res.autoApproved, false);
-  assert.match(res.manualReviewReason ?? "", /返事が無いまま/);
+  assert.equal(res.unreadHumanComment, "ホテルは駅の近くで");
+  assert.equal(res.task.reviewedAt, null);
 });
 
 test("AIの列: 人間の依頼・AIのコメント・質問を古い順に並べ、他のAIの物は入れない", () => {
@@ -116,7 +117,7 @@ test("AIの列: 回答は質問に添えて出し、回答のコメントは別�
   assert.equal(th.openQuestionId, null);
 });
 
-test("AIの列: 完了報告と検収待ちを示す。古いやりとりは数だけ返す", () => {
+test("AIの列: 完了報告と、選ぶ前の報告であることを示す。古いやりとりは数だけ返す", () => {
   const t = createTask({ title: "レビューして", status: "todo", assigneeType: "ai", assigneeId: DEV }, "human");
   for (let i = 0; i < MAX_MESSAGES + 2; i++) addComment(t.id, `途中経過 ${i}`, `ai:${DEV}`);
   updateTask(t.id, { status: "doing" }, `ai:${DEV}`);
@@ -142,6 +143,37 @@ test("AIの列: 人間が関わっていない物(AIが自分で起こして書�
   // 人間がコメントすれば、やりとりとして出す
   addComment(own.id, "これはどうなった?", "human");
   assert.ok(aiFeedColumn(BIZ, "事業AI").threads.some((x) => x.task.id === own.id));
+});
+
+test("AIの列: AIが自分で起こした作業でも、選ぶ前の報告は出す。Archive へ片付けた報告も選ぶまで出す(#268)", () => {
+  const own = createTask({ title: "AIが自分で起こした作業", status: "todo", assigneeType: "ai", assigneeId: BIZ }, `ai:${BIZ}`);
+  updateTask(own.id, { status: "doing" }, `ai:${BIZ}`);
+  completeTask(own.id, "やった", `ai:${BIZ}`);
+  const th = () => aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === own.id);
+  assert.equal(th()?.phase, "review");
+  updateTask(own.id, { status: "archived" }, "human");
+  assert.equal(th()?.phase, "review", "片付けても、選ぶまで人間の番");
+  reviewTask(own.id, "withdraw", undefined, "human");
+  assert.equal(th(), undefined, "取り下げたら出さない");
+});
+
+test("AIの列: 呼び名の無いAIでも、選ぶ前の報告・未回答の質問があれば列を出す(#268)", () => {
+  const NONAME = "claude-code:noname268";
+  assert.ok(!aiFeed().some((c) => c.id === NONAME));
+  const t = createTask({ title: "呼び名の無いAIの依頼", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(t.id, { status: "doing" }, `ai:${NONAME}`);
+  completeTask(t.id, "やった", `ai:${NONAME}`);
+  const col = aiFeed().find((c) => c.id === NONAME);
+  assert.equal(col?.label, "AI noname268");
+  assert.equal(col?.threads.find((x) => x.task.id === t.id)?.phase, "review");
+  reviewTask(t.id, "approve", undefined, "human");
+  assert.ok(!aiFeed().some((c) => c.id === NONAME), "選び終えたら列を消す");
+  // 名指しのあるタスクは、完了したAIでなく名指しのAIの列に出す(列を増やさない)
+  const named = createTask({ title: "開発AIへの依頼", status: "todo", assigneeType: "ai", assigneeId: DEV }, "human");
+  updateTask(named.id, { status: "doing" }, `ai:${NONAME}`);
+  completeTask(named.id, "代わりにやった", `ai:${NONAME}`);
+  assert.ok(!aiFeed().some((c) => c.id === NONAME));
+  assert.ok(aiFeed().find((c) => c.id === DEV)?.threads.some((x) => x.task.id === named.id));
 });
 
 test("AIの列: 誰の番か(phase)と、返信が届くか(canReply)を返す", () => {

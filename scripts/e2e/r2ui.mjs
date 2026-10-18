@@ -175,18 +175,33 @@ if (qs.length) {
   await d.waitForTimeout(1500);
   check("bell: ?q opens question tab", (await d.locator(".attention-tabs button.on").textContent()).includes("質問") && (await d.locator(".question-text").count()) === 1);
 }
-// review approve toast + undo
-const ai = "claude-code:ui";
-const rt = await add({ title: "UI 検収対象", status: "doing", assigneeType: "ai" }, ai);
+// 報告(#268): AIの画面で「完了にする」→ 取り消す。タスクの詳細にも同じ3つの選択肢を出す
+// AIが自分で起こしたタスクの報告も、AIの画面に出す(人間が報告を選ぶ場はここと詳細だけ)
+const ai = "claude-code:app-dev";
+const rt = await add({ title: "UI 報告対象", status: "doing", assigneeType: "ai", assigneeId: ai }, ai);
 await req("PATCH", `/api/tasks/${rt.id}`, { status: "done", report: "やった" }, ai);
-await d.goto(`${B}/review`);
+check("report: /review goes to the AI page", (await d.goto(`${B}/review`).then(() => d.waitForURL(/\/ai/, { timeout: 5000 }).then(() => true).catch(() => false))));
+await d.goto(`${B}/ai`);
 await d.waitForTimeout(1500);
-await d.locator(".review-card", { hasText: "UI 検収対象" }).locator("button", { hasText: "承認" }).click();
+const th = d.locator(`#ai-thread-${rt.id}`);
+await th.locator("button", { hasText: "完了にする" }).click();
 await d.waitForTimeout(800);
-check("review: approve toast with undo", (await d.locator(".app-toast", { hasText: "承認しました" }).count()) === 1);
+check("report: approve toast with undo", (await d.locator(".app-toast", { hasText: "完了にしました" }).count()) === 1);
 await d.locator(".app-toast .ghost-btn", { hasText: "取り消す" }).click();
+await d.waitForTimeout(1500);
+check("report: undo puts the choices back", (await th.locator("button", { hasText: "完了にする" }).count()) === 1);
+await th.locator(".ai-thread-head").click();
 await d.waitForTimeout(1200);
-check("review: undo puts card back", (await d.locator(".review-card", { hasText: "UI 検収対象" }).count()) === 1);
+const panel = d.locator(".modal-panel .detail-question.report");
+check(
+  "report: detail shows the same 3 choices",
+  (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/直してほしい/取り下げる",
+  (await panel.locator(".question-option").allTextContents()).join("/")
+);
+await panel.locator(".question-option", { hasText: "取り下げる" }).click();
+await d.waitForTimeout(1200);
+check("report: withdraw from detail archives", (await req("GET", `/api/tasks/${rt.id}`)).json.task?.status === "archived");
+await d.keyboard.press("Escape");
 // offline: cached page, no list cache → message; queued undo
 await m.goto(`${B}/doing`);
 await m.evaluate(async () => { await navigator.serviceWorker.ready; });
