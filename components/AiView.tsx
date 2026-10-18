@@ -12,6 +12,7 @@ import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { useSettleGuard } from "./useSettleGuard";
 import { actorInfo, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
+import { fmtShort } from "./dates";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
 interface FeedMessage {
@@ -22,7 +23,7 @@ interface FeedMessage {
   at: string;
   question?: { id: number; options: string[]; answer: string | null };
 }
-type Phase = "ask" | "review" | "released" | "ai" | "done";
+type Phase = "ask" | "review" | "released" | "ai" | "later" | "done";
 interface FeedThread {
   task: ApiTask;
   messages: FeedMessage[];
@@ -146,6 +147,9 @@ function turnLabel(t: FeedThread): string {
       return "名指しが外れ、誰も拾っていません";
     case "ai":
       return t.started ? "AIが作業中" : "AIの受け取り待ち";
+    case "later":
+      // 予定日が先の物は、AIもその日まで動かない(#274)
+      return t.task.scheduledDate ? `予定日 ${fmtShort(t.task.scheduledDate)} まで待つ` : "予定日まで待つ";
     default:
       // 日課の「続けて依頼する」は次の回へ引き継ぎ、この回は判断済みで閉じる。完了と書かない(26回目)
       if (t.messages[t.messages.length - 1]?.kind === "reject") return "続けて依頼した(次の回で受ける)";
@@ -372,14 +376,22 @@ function Column({
   onChange: () => void;
 }) {
   const [showDone, setShowDone] = useState(false);
+  const [showLater, setShowLater] = useState(false);
   const byNew = (a: FeedThread, b: FeedThread) => b.lastAt.localeCompare(a.lastAt);
   const mineList = col.threads.filter(isMine).sort((a, b) => (MINE_ORDER[a.phase] ?? 9) - (MINE_ORDER[b.phase] ?? 9) || byNew(a, b));
   const aiList = col.threads.filter((t) => t.phase === "ai").sort(byNew);
+  // 予定日の近い順。予定日まで誰も動かないので、AIの番から外してたたむ(#274)
+  const laterList = col.threads
+    .filter((t) => t.phase === "later")
+    .sort((a, b) => (a.task.scheduledDate ?? "").localeCompare(b.task.scheduledDate ?? "") || byNew(a, b));
   const doneList = col.threads.filter((t) => t.phase === "done").sort(byNew);
-  // 通知から開いた完了済みのやりとりは、たたんだ中に隠さない
+  // 通知から開いた完了済み・予定日待ちのやりとりは、たたんだ中に隠さない
   const doneOpen = showDone || doneList.some((t) => t.task.id === flash);
+  const laterOpen = showLater || laterList.some((t) => t.task.id === flash);
   // 列の並び。選んだ報告が消えて次が上がった直後や、読み直しで並びが替わった直後の押下を捨てる(26回目)
-  const settled = useSettleGuard([...mineList, ...aiList, ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(","));
+  const settled = useSettleGuard(
+    [...mineList, ...aiList, ...(laterOpen ? laterList : []), ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(",")
+  );
   const thread = (t: FeedThread, compact: boolean) => (
     <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
   );
@@ -413,6 +425,15 @@ function Column({
                 AIの番 <span className="ai-section-n">{aiList.length}</span>
               </h3>
               {aiList.map((t) => thread(t, true))}
+            </>
+          )}
+          {laterList.length > 0 && (
+            <>
+              <button type="button" className="ai-section ai-section-toggle" aria-expanded={laterOpen} onClick={() => setShowLater((v) => !v)}>
+                予定日待ち <span className="ai-section-n">{laterList.length}</span>
+                <span className="ai-section-hint">{laterOpen ? "たたむ" : "開く"}</span>
+              </button>
+              {laterOpen && laterList.map((t) => thread(t, true))}
             </>
           )}
           {doneList.length > 0 && (
