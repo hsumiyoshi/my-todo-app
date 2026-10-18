@@ -2,8 +2,9 @@ import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql } from "drizzle-
 import { getDb } from "./db";
 import { activityLog, questions, tasks } from "./schema";
 import { aiDisplayName, DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
-import { SYSTEM_ACTOR, toApi, type Task } from "./tasks";
+import { claimActive, lastScheduleChangeAt, SYSTEM_ACTOR, toApi, type Task } from "./tasks";
 import { echoedReportIds } from "./reportEcho";
+import { notDeferred } from "./aiView";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -28,9 +29,9 @@ export interface FeedMessage {
 
 /**
  * 誰の番か。ask=質問に答える review=AIの報告を見て、完了にするか選ぶ released=名指しが外れて誰も拾っていない
- * ai=AIの番(返事待ち・作業中) done=終わった(完了にした物と、#268 より前の自動承認)
+ * ai=AIの番(返事待ち・作業中) later=予定日まで誰も動かない(#274) done=終わった(完了にした物と、#268 より前の自動承認)
  */
-export type FeedPhase = "ask" | "review" | "released" | "ai" | "done";
+export type FeedPhase = "ask" | "review" | "released" | "ai" | "later" | "done";
 
 export interface FeedThread {
   task: Task;
@@ -267,6 +268,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     // 回答も人間の発言として数える(答えた後に、質問を未読として出さない)
     const answeredAt = tq.filter((q) => q.answeredAt && q.answeredBy === "human").map((q) => q.answeredAt!);
     const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;
+    const lastAiAt = aiMsgs.length ? aiMsgs[aiMsgs.length - 1].at : null;
     const phase: FeedPhase = needsReview
       ? "review"
       : row.status === "done"
@@ -275,12 +277,13 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
           ? "ask"
           : released
             ? "released"
-            : "ai";
+            : waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), lastAiAt)
+              ? "later"
+              : "ai";
     // 最後の4件に、未回答の質問を必ず含める(後ろのコメントに押し出されて、選択肢が消えていた)
     let shown = msgs.slice(-MAX_MESSAGES);
     if (openQuestion && !shown.includes(openQuestion)) shown = [openQuestion, ...shown.slice(1)];
     // 人間が最後に書いた(依頼・返信・差し戻し・回答)後に、AIが受け取ったか
-    const lastAiAt = aiMsgs.length ? aiMsgs[aiMsgs.length - 1].at : null;
     const humanLast = [humanAsked ? row.createdAt : "", lastHumanAt ?? ""].sort().pop()!;
     threads.push({
       task: toApi(row),
@@ -301,11 +304,29 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   const pinned = threads.filter((t) => t.phase === "ask" || t.phase === "review" || t.phase === "released");
   const rest = threads
     .filter((t) => !pinned.includes(t))
-    .filter((t) => t.lastAt >= since || (t.phase === "ai" && OPEN(t.task.status)))
+    .filter((t) => t.lastAt >= since || ((t.phase === "ai" || t.phase === "later") && OPEN(t.task.status)))
     .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
   const room = Math.max(0, MAX_THREADS - pinned.length);
   const list = [...pinned, ...rest.slice(0, room)].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
   return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), threads: list, more: Math.max(0, rest.length - room) };
+}
+
+/** 起票の後に人間が書いた最後の時刻(返信・差し戻し・回答)。依頼の本文は、予定日に着手すればよいので数えない */
+function lastSaidAt(humanMsgs: FeedMessage[], answeredAt: string[]): string | null {
+  return [...humanMsgs.filter((m) => m.kind !== "request").map((m) => m.at), ...answeredAt].sort().pop() ?? null;
+}
+
+/**
+ * 予定日が先で、AIが返すべき人間の発言も無い物(#274)。
+ * 予定日を先にして保留した物(#108)や、来月の日課(#129)が「AIが作業中」と出続けていた。
+ * セッションの欄と同じく、予定日を決めた後の人間の発言にAIがまだ返していなければ、AIの番に残す(#212)。
+ * AIが占有して作業している物も、AIの番に残す
+ */
+function waitsForDate(row: typeof tasks.$inferSelect, lastSaid: string | null, lastAiAt: string | null): boolean {
+  if (!OPEN(row.status) || notDeferred(row)) return false;
+  if (row.claimedBy?.startsWith("ai:") && claimActive(row)) return false;
+  const unheard = !!lastSaid && (!lastAiAt || lastAiAt < lastSaid) && lastSaid > (lastScheduleChangeAt(row.id) ?? "");
+  return !unheard;
 }
 
 /** そのAIが最後に台帳を動かした時刻 */
