@@ -27,7 +27,7 @@ const ACTION_LABELS: Record<string, string> = {
   status_change: "ステータス変更",
   delete: "削除",
   comment: "コメント",
-  review: "検収",
+  review: "報告への判断",
   claim: "着手宣言",
   release: "自動の戻し",
   unclaim: "占有を外した",
@@ -45,9 +45,12 @@ function describe(item: FeedItem): string {
     }
     if (item.action === "update") return describeUpdate(detail);
     if (item.action === "review") {
-      if (detail.result === "approve") return "承認";
+      if (detail.result === "approve") return "完了にした";
       if (detail.result === "reject")
-        return `差し戻し${detail.reason ? `: ${detail.reason}` : ""}`;
+        return `直してほしい${detail.reason ? `: ${detail.reason}` : ""}`;
+      if (detail.result === "withdraw") return "取り下げた";
+      if (detail.result === "auto") return "自動で完了";
+      if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";
     }
     if (item.action === "release") return describeRelease(detail);
   } catch {

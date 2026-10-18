@@ -23,7 +23,7 @@ const spreadLogs = (id: string, base = Date.now() - 60_000) => {
 const daily = (title: string) => createTask({ title, status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
 const inProgressOf = (me: string, id: string) => sessionView(me).buckets.inProgress.find((i) => i.id === id);
 
-test("受け取りだけ返して手放した指示は、引き継いだ側に出し、返すまで自動承認しない", () => {
+test("受け取りだけ返して手放した指示は、引き継いだ側に出し、返すまで読み落としに数える", () => {
   const t = daily("受け取りだけ返した日課");
   updateTask(t.id, { status: "doing" }, AI1);
   addComment(t.id, "今日は返品分を差し引いて", "human");
@@ -33,11 +33,10 @@ test("受け取りだけ返して手放した指示は、引き継いだ側に�
   updateTask(t.id, { status: "doing" }, AI2);
   assert.deepEqual(inProgressOf(AI2, t.id)?.detail?.earlierInstructions, ["今日は返品分を差し引いて"]);
   const res = completeTask(t.id, "やった", AI2)!;
-  assert.equal(res.autoApproved, false);
   assert.equal(res.unreadHumanComment, "今日は返品分を差し引いて");
 });
 
-test("引き継いだ側が指示に返してから完了すれば、自動承認する", () => {
+test("引き継いだ側が指示に返してから完了すれば、読み落としに数えない", () => {
   const t = daily("引き継いで返した日課");
   updateTask(t.id, { status: "doing" }, AI1);
   addComment(t.id, "今日は返品分を差し引いて", "human");
@@ -46,7 +45,7 @@ test("引き継いだ側が指示に返してから完了すれば、自動承�
   updateTask(t.id, { status: "doing" }, AI2);
   addComment(t.id, "返品分を差し引きました", AI2);
   spreadLogs(t.id);
-  assert.equal(completeTask(t.id, "やった", AI2)!.autoApproved, true);
+  assert.equal(completeTask(t.id, "やった", AI2)!.unreadHumanComment, undefined);
 });
 
 test("手放していない作業の返事は、今まで通り区切りにする(返した指示を読み落としに数えない)", () => {
@@ -57,7 +56,6 @@ test("手放していない作業の返事は、今まで通り区切りにす�
   spreadLogs(t.id);
   const res = completeTask(t.id, "やった", AI1)!;
   assert.equal(res.unreadHumanComment, undefined);
-  assert.equal(res.autoApproved, true);
 });
 
 test("「自分でやる」の後に一言書き足しても、作業中の欄に回答を残し、確かめる一覧に回す", () => {

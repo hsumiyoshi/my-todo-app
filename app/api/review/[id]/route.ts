@@ -4,14 +4,17 @@ import { reviewTask, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** 検収: { action: "approve" | "reject" | "undo", reason?: string }。undo は人間の承認の取り消し */
+/**
+ * AIの報告への判断: { action: "approve" | "reject" | "withdraw" | "undo", reason?: string }。
+ * approve=完了にする / reject=直してほしい / withdraw=取り下げる / undo=直前の完了にする・取り下げるの取り消し
+ */
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
   const body = await req.json().catch(() => null);
-  if (!body || !["approve", "reject", "undo"].includes(body.action)) {
-    return NextResponse.json({ error: "action must be approve, reject or undo" }, { status: 400 });
+  if (!body || !["approve", "reject", "withdraw", "undo"].includes(body.action)) {
+    return NextResponse.json({ error: "action must be approve, reject, withdraw or undo" }, { status: 400 });
   }
   try {
     const task = reviewTask(id, body.action, body.reason, actor);

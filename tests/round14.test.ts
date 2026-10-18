@@ -100,13 +100,13 @@ test("読み落とし: 返していない指示が2つあれば両方知らせ�
   assert.equal(completeTask(t.id, "やった", AI1)?.unreadHumanComment, "一つ目\n二つ目");
 });
 
-test("人間担当の日課をAIが手伝って完了しても自動承認しない(AI委任の日課だけ)", () => {
+test("人間担当の日課をAIが手伝って完了しても、AI委任の日課でも、自動承認しない(#268)", () => {
   const h = createTask({ title: "人間の日課", status: "todo", recur: "day", acceptance: "OK" }, "human");
   updateTask(h.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(h.id, "やった", AI1)?.autoApproved, false);
+  assert.equal(completeTask(h.id, "やった", AI1)?.task.reviewedAt, null);
   const a = createTask({ title: "委任の日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(a.id, "やった", AI1)?.autoApproved, true);
+  assert.equal(completeTask(a.id, "やった", AI1)?.task.reviewedAt, null);
 });
 
 test("検収前に Archive へ片付けた完了への人間のコメントも、完了したAIに届く", () => {

@@ -146,8 +146,10 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   md += `\n## 進め方\n`;
   md += `1. claim_task で着手を宣言し、update_task で status を doing に(doing にすると自動で作業占有される)\n`;
   md += `2. 判断に迷ったら ask_human で質問を発行(タスクは自動で判断待ちになる)\n`;
-  md += `3. 完了したら complete_task に report(何をした・受け入れ条件を満たした根拠)を付ける。人間の検収待ちになる\n`;
-  md += `   - 繰り返し・受け入れ条件ありのタスクは自動承認になる。ただし差し戻し後のやり直しは人間が検収する\n`;
+  md += `3. 完了したら complete_task に report(何をした・受け入れ条件を満たした根拠)を付ける。報告として人間に届く\n`;
+  md += `   - 人間が「完了にする」「直してほしい」「取り下げる」から選ぶ。日課・相談・調査も同じ(自動承認は無い)\n`;
+  md += `   - 「直してほしい」は差し戻しとして次の start_session の rejected に届く\n`;
+  md += `   - 相談・調査・作業の別はタグで決まらない(人間は頼み方を選ばない)。依頼の中身から読み、答えを求める依頼なら答えを report にそのまま書く\n`;
   md += `   - 未回答の質問が残っていると完了できない。不要な質問は update_task で status=todo に戻すと取り下げられる\n`;
   md += `4. 勝手に削除・archived にしない\n`;
 

@@ -18,6 +18,7 @@ interface Stats {
     reviewApproved30d: number;
     reviewRejected30d: number;
     reviewPassRate30d: number | null;
+    reviewWithdrawn30d: number;
     reviewAvgHours30d: number | null;
     openQuestions: number;
     questionAvgResponseHours: number | null;
@@ -309,17 +310,17 @@ export default function StatsDashboard() {
           </div>
           <div className="kpi-delta">
             {kpis.reviewPassRate30d !== null
-              ? `検収通過率 ${Math.round(kpis.reviewPassRate30d * 100)}%`
-              : "30日の検収 0件"}
+              ? `報告をそのまま完了にした割合 ${Math.round(kpis.reviewPassRate30d * 100)}%`
+              : "30日の報告への判断 0件"}
           </div>
         </div>
         <div className="kpi-tile">
-          <div className="kpi-label">検収待ち</div>
+          <div className="kpi-label">完了にするか選ぶ報告</div>
           <div className="kpi-value">{kpis.unreviewedCount}</div>
           <div className="kpi-delta">
-            30日: 承認{kpis.reviewApproved30d} / 差戻{kpis.reviewRejected30d}
+            30日: 完了{kpis.reviewApproved30d} / 直し{kpis.reviewRejected30d} / 取り下げ{kpis.reviewWithdrawn30d}
             {kpis.reviewAvgHours30d !== null &&
-              ` / 検収の所要 平均${kpis.reviewAvgHours30d < 1 ? `${Math.round(kpis.reviewAvgHours30d * 60)}分` : `${kpis.reviewAvgHours30d.toFixed(1)}時間`}`}
+              ` / 選ぶまで 平均${kpis.reviewAvgHours30d < 1 ? `${Math.round(kpis.reviewAvgHours30d * 60)}分` : `${kpis.reviewAvgHours30d.toFixed(1)}時間`}`}
           </div>
         </div>
         <div className="kpi-tile">

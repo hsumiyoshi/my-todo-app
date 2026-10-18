@@ -1,15 +1,8 @@
 import { redirect } from "next/navigation";
-import { isUiAuthenticated } from "@/lib/auth";
-import Shell from "@/components/Shell";
-import ReviewView from "@/components/ReviewView";
 
 export const dynamic = "force-dynamic";
 
-export default async function ReviewPage() {
-  if (!(await isUiAuthenticated())) redirect("/login");
-  return (
-    <Shell>
-      <ReviewView />
-    </Shell>
-  );
+/** 検収の画面は AI の画面にまとめた(#268)。前の知らせ・ブックマークから来ても AI の画面へ送る */
+export default function ReviewPage() {
+  redirect("/ai");
 }

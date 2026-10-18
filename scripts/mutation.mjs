@@ -70,7 +70,7 @@ const MUTANTS = [
   ["lib/tasks.ts", 'if (["done", "archived"].includes(existing.status)) {\n    throw new ValidationError("完了/アーカイブ済みのタスクはclaimできません");', 'if (false) {\n    throw new ValidationError("完了/アーカイブ済みのタスクはclaimできません");', "完了済みを claim できる"],
   ["lib/tasks.ts", "if (claimActive(existing) && existing.claimedBy !== actor) {\n    return { ok: false", "if (!!existing.claimedBy && existing.claimedBy !== actor) {\n    return { ok: false", "claim_task が切れた占有でも拒否する"],
   ["lib/tasks.ts", 'if (actor !== "human") {\n    throw new ValidationError("検収は人間のみ', 'if (false) {\n    throw new ValidationError("検収は人間のみ', "AIが検収できる"],
-  ["lib/tasks.ts", 'if (existing.status !== "done" && existing.status !== "archived") {\n    throw new ValidationError("完了状態ではない', 'if (false) {\n    throw new ValidationError("完了状態ではない', "未完了を検収できる"],
+  ["lib/tasks.ts", 'if (existing.status !== "done" && existing.status !== "archived") {\n    throw new ValidationError("完了していないタスクの報告', 'if (false) {\n    throw new ValidationError("完了していないタスクの報告', "未完了を検収できる"],
   ["lib/tasks.ts", '        like(tasks.completedBy, "ai:%"),\n', "", "人間の完了も検収キューに出る"],
   ["lib/tasks.ts","      updated.recur &&\n      updated.acceptance &&\n","      updated.recur &&\n","受け入れ条件なしの日課も自動承認する"],
   ["lib/tasks.ts","      actor.startsWith(\"ai:\") &&\n      updated.recur &&","      updated.recur &&","人間の日課の完了も自動承認する"],
@@ -226,7 +226,7 @@ const MUTANTS = [
   ["lib/tasks.ts","last.action === \"update\" && last.actor === actor &&","last.action === \"update\" &&","別の人の続けての更新も1件の記録にまとめる"],
   ["lib/tasks.ts","        .where(and(eq(questions.taskId, id), sql`${questions.answeredAt} IS NULL`))\n        .run();","        .where(eq(questions.taskId, id))\n        .run();","取り下げで回答済みの質問の回答も上書きする"],
   ["lib/tasks.ts","export function listAutoApproved(days = 7): Task[] {","export function listAutoApproved(days = 0): Task[] {","直近の自動承認を検収画面に出さない"],
-  ["lib/tasks.ts","    .orderBy(asc(tasks.completedAt))\n    .all()\n    .map(toApi);\n}\n\n/** 検収: ","    .orderBy(desc(tasks.completedAt))\n    .all()\n    .map(toApi);\n}\n\n/** 検収: ","検収待ちを古い順でなく新しい順に出す"],
+  ["lib/tasks.ts","    .orderBy(asc(tasks.completedAt))\n    .all()\n    .map(toApi);\n}\n\n/**\n * AIの報告への","    .orderBy(desc(tasks.completedAt))\n    .all()\n    .map(toApi);\n}\n\n/**\n * AIの報告への","検収待ちを古い順でなく新しい順に出す"],
   ["lib/questions.ts","  assertText(text, \"question text\", 5_000);\n","","質問の本文の型と長さを確かめない"],
   ["lib/questions.ts","  assertText(answer, \"answer\", 20_000);\n","","回答の型と長さを確かめない"],
   ["lib/questions.ts","options.length > 10","options.length > 1000","選択肢の数を制限しない"],
@@ -241,7 +241,6 @@ const MUTANTS = [
   ["lib/aiView.ts","const inProgress = listTasks({ statuses: [\"doing\"] })","const inProgress = listTasks({ statuses: [\"doing\", \"todo\"] })","claim しただけの Todo を作業中(inProgress)に出す"],
   ["lib/aiView.ts","        (urgent(a) && urgent(b) ? a.dueDate!.localeCompare(b.dueDate!) : 0) ||\n","","締切の近い物どうしを締切順に並べない"],
   // 10回目: 自分で足した判定
-  ["lib/tasks.ts","      originCreator(updated) === \"human\" &&\n      !opts.noAutoApprove\n    ) {","      true &&\n      !opts.noAutoApprove\n    ) {","AIが起票した日課も自動承認する"],
   ["lib/tasks.ts","if (patch.recur !== undefined && (patch.recur || \"\") !== (existing.recur ?? \"\") && humanOwns(existing, \"recur\")) {","if (false) {","AIが繰り返しを付けて自動承認に乗せられる"],
   ["lib/tasks.ts","        eq(activityLog.action, \"update\"),\n        like(activityLog.detail, `%\"${field}\":%`)","        eq(activityLog.action, \"never\"),\n        like(activityLog.detail, `%\"${field}\":%`)","人間が直した欄をAIが戻せる(起票者だけで判定する)"],
   ["lib/tasks.ts","  return cur?.createdBy ?? row.createdBy;","  return row.createdBy;","次回分の起票者を元の回まで辿らない"],
@@ -442,7 +441,6 @@ const MUTANTS = [
   ["lib/tasks.ts","      withdrawerHeldClaim = first.askedBy === actor && first.prevClaimedBy === actor;","      withdrawerHeldClaim = false;","取り下げで、質問した時に占有していたAIの占有を戻さない"],
   ["lib/tasks.ts","    if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする","    if (c.actor === actor) continue;","AIが返した後の古い指示も読み落としに数える"],
   ["lib/tasks.ts","    if (c.actor === \"human\" && !detail.kind) pending.unshift(String(detail.text ?? \"\"));","    if (c.actor === \"human\" && !detail.kind) { pending.unshift(String(detail.text ?? \"\")); break; }","読み落としを直近の指示1件だけにする"],
-  ["lib/tasks.ts","      updated.assigneeType === \"ai\" &&\n","","人間担当の日課をAIが手伝った完了も自動承認する"],
   ["lib/aiView.ts","      [\"done\", \"archived\"].includes(n.task.status)\n        ? n.task.completedBy === me && take(n.task)","      n.task.status === \"done\"\n        ? n.task.completedBy === me && take(n.task)","Archive した未検収の完了への確認を、作業していないセッションにも出す"],
   ["lib/tasks.ts", "    if (open) return open;\n    cur = (all.find", "    if (open) return open;\n    return undefined;\n    cur = (all.find", "差し戻しの引き継ぎ先を直接の次回分だけで探す(日課が2本開く)"],
   ["lib/tasks.ts","        ...(existing.recurFrom ? { recurFrom: existing.recurFrom } : { recurFrom: null, createdBy: origin }),\n        updatedAt: nowIso(),","        ...(existing.recurFrom ? { recurFrom: existing.recurFrom } : { recurFrom: null, createdBy: origin }),","付け直した回を、前の回の完了の取り消しで消す"],
@@ -647,7 +645,6 @@ const MUTANTS = [
   ["lib/tasks.ts", "        (!!asker && (lastClaimAt(row.id, asker) ?? \"\") > at);", "        false;", "回答の後の claim の記録を受け取りに数えない(手を引くと回答がまた出る)"],
   ["lib/tasks.ts","    .filter((q) => !entered || (q.answeredAt ?? \"\") >= entered)\n    // 取り下げの記録","    .slice(-1)\n    // 取り下げの記録","最後に答えた質問だけで片付けを望んだかを決める"],
   // 21回目: 自分で足した判定
-  ["lib/tasks.ts", "      pending.length > 0 || changed.length > 0 ? { noAutoApprove: true } : {}", "      {}", "読み落とし・書き換えがある日課も自動承認する"],
   ["lib/tasks.ts","  const unreadSince = unreadStart(existing, since);","  const unreadSince = since;","前のセッションへの指示を、完了の読み落としに数えない"],
   ["lib/aiView.ts", "        ...(earlier.length ? { earlierInstructions: earlier } : {}),", "", "前のセッションへの指示を、引き継いだセッションの作業中の欄に添えない"],
   ["lib/tasks.ts", "  if (laterNote) return false;", "", "片付けを望んだらしい回答の後の人間の書き足しを見ない"],
@@ -676,7 +673,6 @@ const MUTANTS = [
   ["lib/tasks.ts", "  if (lastAiComment) return lastAiComment;\n  if (row.assigneeType !== \"ai\") return since;", "  if (lastAiComment) return lastAiComment;\n  return since;", "AIの発言が無いAI担当で、着手前の指示を読み落としに数えない"],
   ["lib/tasks.ts", "        return !d.kind && others.includes(normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\"));", "        return !d.kind;", "何を書き足しても片付けを望んだ印を外す"],
   ["lib/tasks.ts", "  if (actor !== \"human\" || !isArchiveAnswer(text) || !archiveRequestPending(id)) return null;", "  return null;", "片付けを望んだ後の「Archive する」の書き足しで片付けない"],
-  ["lib/tasks.ts", "    logActivity(id, SYSTEM_ACTOR, \"comment\", { kind: \"note\", text: `⚠ ${manualReviewReason}` });", "", "自動承認しなかった理由を履歴に残さない"],
   // 22回目のQAの壊し方(round22qa.test.ts で塞ぐ)
   ["lib/answerTarget.ts",".replace(/[。.!！]+$/u, \"\")",".replace(/[。.]+$/u, \"\")","R22-M1 末尾の「!」を落とさない(「Archive する!」で片付かない)"],
   ["lib/answerTarget.ts","return options.length === 0 || options.some((o) => o.trim() === ARCHIVE_OPTION);","return options.length === 0 || options.some((o) => o === ARCHIVE_OPTION);","R22-M2 前後に空白のある選択肢「 Archive する 」を片付けの選択肢に数えない"],
@@ -689,7 +685,6 @@ const MUTANTS = [
   ["lib/tasks.ts","  if (option.trim() === ARCHIVE_OPTION) return false;\n  const head = normalizeAnswer(option.trim());","  if (option === ARCHIVE_OPTION) return false;\n  const head = normalizeAnswer(option.trim());","R22-M9 前後に空白のある「 Archive する 」を紛らわしいとして断る"],
   ["lib/tasks.ts","/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)","/^(この|本|当)?(タスク|委任|これ)を(archive|アーカイブ)","R22-M11 「このタスクアーカイブして」(「を」なし)を断らない"],
   ["lib/tasks.ts","        ...(archiveRequestPending(row.id) ? { archiveRequested: true as const } : {}),","        ...(episodeArchiveRequest(row.id) ? { archiveRequested: true as const } : {}),","R22-M14 回答済みの欄で、回答の後の人間の書き足しを見ない"],
-  ["lib/tasks.ts","pending.length > 0 || changed.length > 0 ? { noAutoApprove: true } : {}","pending.length > 0 ? { noAutoApprove: true } : {}","R22-M15 受け入れ条件を書き換えた日課も自動承認する"],
   ["lib/tasks.ts","unclaiming || (actor.startsWith(\"ai:\") && existing.status === \"doing\" && existing.claimedBy === actor)","unclaiming || (actor.startsWith(\"ai:\") && existing.status === \"doing\")","R22-M20 占有の無い作業中をAIが Todo へ戻した時も「手を引いた」(1日1回)にする"],
   ["lib/tasks.ts","    if (t.status === \"todo\" && !archiveRequestPending(t.id)) void dispatchAiTask(after, SYSTEM_ACTOR);","    if (t.status === \"todo\") void dispatchAiTask(after, SYSTEM_ACTOR);","R22-M21 自動の戻しで、片付けを望んだらしい委任も起こす"],
   ["lib/aiView.ts","      const earlier = priorSessionInstructions(t.id, me, start);","      const earlier = priorSessionInstructions(t.id, me, t.claimedAt);","R22-M22 前のセッションへの指示の区切りを、延びる占有の時刻にする"],
@@ -719,7 +714,6 @@ const MUTANTS = [
   ["lib/tasks.ts","        return kind !== \"withdraw\" && kind !== \"note\";","        return kind !== \"withdraw\";","R23-M8 AIの定型記録(note)を、読み落としの起点(AIの最後の発言)に数える"],
   ["lib/tasks.ts","        eq(activityLog.action, \"comment\"),\n        lt(activityLog.createdAt, since)","        inArray(activityLog.action, [\"comment\", \"claim\"]),\n        lt(activityLog.createdAt, since)","R23-M9 前のセッションの claim を、読み落としの起点に数える"],
   ["lib/tasks.ts","  if (existing.recur && existing.acceptance && done.reviewedBy !== AUTO_REVIEWER","  if (existing.recur && done.reviewedBy !== AUTO_REVIEWER","R23-M11 受け入れ条件の無い日課にも、自動承認しなかった理由を付ける"],
-  ["lib/tasks.ts","      pending.length > 0\n        ? `作業中の指示","      changed.length === 0\n        ? `作業中の指示","R23-M12 指示と書き換えの両方がある時、書き換えの理由だけを出す"],
   ["lib/tasks.ts","/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|しておく|します|してください)?$/u","/^(この|本)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|しておく|します|してください)?$/u","R23-M13 「当タスクをアーカイブする」を断らない"],
   ["lib/tasks.ts","/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|しておく|します|してください)?$/u","/^(この|本|当)?(タスク|委任|これ)を?(archive|アーカイブ)(する|して|します)?$/u","R23-M14 「このタスクをアーカイブしておく」を断らない"],
   ["lib/tasks.ts","if (/^archive(を)?(お願いします|お願い|してください|希望)$/u.test(head)) return true;","if (/^archive(を)?(お願いします|してください|希望)$/u.test(head)) return true;","R23-M15 「Archive お願い」を断らない"],
@@ -727,7 +721,6 @@ const MUTANTS = [
   ["lib/aiView.ts","    detail: archiveRequestPending(task.id) ? { ...(detail ?? {}), archiveRequested: true } : detail,","    detail: archiveRequestPending(task.id) && detail ? { ...detail, archiveRequested: true } : detail,","R23-M17 補足の無い委任には、片付けを望んだらしい印を付けない"],
   ["lib/tasks.ts","    .filter((q) => !(q.answer ?? \"\").startsWith(\"(取り下げ\"))\n","","R23-M18 「(取り下げ: Archive したため)」を片付けを望んだ回答に数える"],
   ["lib/tasks.ts","    // 片付けを望んだらしい回答の委任では起こさない(起こされたセッションが指示書だけ読んで着手した)\n    !archiveRequestPending(id)\n","    true\n","R23-M25 片付けを望んだらしい回答の委任も、Todo になったら webhook で起こす"],
-  ["lib/tasks.ts","done.reviewedBy !== AUTO_REVIEWER && (pending.length > 0 || changed.length > 0)) {","done.reviewedBy !== AUTO_REVIEWER && pending.length > 0) {","R23-M28 書き換えだけで自動承認しなかった日課に、理由を残さない"],
   ["lib/tasks.ts","others.includes(normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\"))","others.some((o) => normalizeAnswer(String(d.text ?? \"\").trim().split(\"\\n\")[0] ?? \"\").startsWith(o))","R23-M38 「続ける」で始まる書き足し(「続けるのはやめてアーカイブ」)でも印を外す"],
   // 25回目の QA の壊し方(24回目以降の判定)。26個中13個が素通りし、round25qa.test.ts と round25.test.ts で塞いだ。
   // 日曜も国民の休日にする壊し方は、2020〜2099年では結果が変わらない(敬老の日と秋分の日に挟まれる日は火曜)。除いた
@@ -765,6 +758,11 @@ const MUTANTS = [
   ["lib/tasks.ts", "if (monthEnd && sched && row.dueDate && sched < row.dueDate) {", "if (false) {", "R25-M6 月末・最終営業日の準備日を、締切との差を保たずに進める"],
   ["lib/dispatch.ts", "    if (hasOpenPrerequisite(task.id)) return;\n", "", "R25-M7 前提待ちのAI委任も起こす"],
   ["lib/tasks.ts", "    dispatchDependents(id, actor);\n", "", "R25-M8 前提が終わっても、待っていたAI委任を起こさない"],
+  // #268: 取り下げる(完了にせず片付ける)と、その取り消し・数え方
+  ["lib/tasks.ts", '    if (existing.status === "done") updateTask(id, { status: "archived" }, actor);\n', "", "#268 取り下げても Archive へ片付けない"],
+  ["lib/tasks.ts", '    updateTask(id, { status: "done" }, actor);\n    db.update(tasks).set({ reviewedAt: null, reviewedBy: null }).where(eq(tasks.id, id)).run();\n', '    updateTask(id, { status: "done" }, actor);\n', "#268 取り下げの取り消しで、判断の記録を消さない(人間の番に戻らない)"],
+  ["lib/stats.ts", '        if (detail.of === "withdraw") reviewWithdrawn30d--;\n        else reviewApproved30d--;', "        reviewApproved30d--;", "#268 取り下げの取り消しで、完了にした数を引く"],
+  ["lib/stats.ts", '      } else if (result === "withdraw") reviewWithdrawn30d++;', "      }", "#268 取り下げを数えない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

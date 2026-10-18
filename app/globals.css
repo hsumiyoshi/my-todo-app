@@ -3189,73 +3189,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 }
 
-/* 検収キュー */
-.review-hint {
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-
-.review-card {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  min-width: 0;
-}
-
-.review-card.first {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.review-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-md);
-  font-weight: 600;
-  text-align: left;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
-}
-
-.review-title:hover {
-  color: var(--accent);
-}
-
-.review-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px;
-}
-
-@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
-  .review-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.review-col {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  background: var(--surface-2);
-}
-
-.review-none {
-  font-size: var(--fs-sm);
-  color: var(--text-3);
-}
-
-.review-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 10px;
-}
-
 /* 承認は塗りつぶし+白文字(緑の文字だけだと白地で2.9しか出ない) */
 .btn.approve {
   color: #fff;
@@ -3522,9 +3455,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     max-height: 70vh;
     overflow-y: auto;
   }
-  .review-hint {
-    display: none;
-  }
 }
 
 /* 質問箱・検収の通知メッセージ */
@@ -3544,26 +3474,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   align-items: center;
   justify-content: center;
   gap: 8px;
-}
-
-/* 差し戻し理由のインライン入力 */
-.reject-form {
-  margin-top: 10px;
-}
-
-.reject-form textarea {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--danger);
-  border-radius: 8px;
-  background: var(--surface);
-  outline: none;
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-}
-
-.reject-form .review-actions {
-  margin-top: 6px;
 }
 
 /* 詳細画面の期限クイックボタン */
@@ -4143,20 +4053,7 @@ button.waiting-line.question:hover {
   border-color: var(--danger);
 }
 
-/* ===== 検収の待ち時間・AI発注のヒント ===== */
-
-.wait-badge {
-  font-size: var(--fs-xs);
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-2);
-}
-
-.wait-badge.late {
-  background: var(--danger);
-  color: #fff;
-}
+/* ===== AI発注のヒント ===== */
 
 .qa-ac-hint {
   margin: 4px 2px 0;
@@ -4432,37 +4329,6 @@ body {
   color: var(--text);
 }
 
-/* ===== 検収: 自動承認の折りたたみ ===== */
-
-.auto-approved {
-  margin-top: 18px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-}
-
-.auto-approved-toggle {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-
-.auto-approved-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.auto-approved-row .review-title {
-  flex: 1;
-  min-width: 0;
-}
-
-.auto-reject {
-  flex-basis: 100%;
-}
-
 /* ===== モバイル: 判断ボタンを親指の届く画面下に固定 ===== */
 
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
@@ -4486,10 +4352,6 @@ body {
   .content-inner:has(.process-actions),
   .content-inner:has(.weekly-card .weekly-actions) {
     padding-bottom: calc(320px + env(safe-area-inset-bottom));
-  }
-  .review-actions .btn {
-    min-height: 44px;
-    min-width: 96px;
   }
 }
 
@@ -4898,16 +4760,6 @@ button.horizon-head {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-/* 検収カード: やり直しの時は前回の差し戻し理由を報告の上に1行で添える */
-.review-last-reject {
-  margin: 0 0 6px;
-  padding: 4px 8px;
-  border-left: 3px solid var(--danger);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
 
 /* ===== v65: 6回目のレビュー対応 ===== */
 
@@ -7720,24 +7572,6 @@ div.ai-col-active {
 .ai-ask:not(.open) textarea {
   border-color: transparent;
 }
-.ai-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.ai-kind {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: none;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.ai-kind.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
 .ai-ask-foot {
   display: flex;
   align-items: center;
@@ -7963,7 +7797,6 @@ div.ai-col-active {
 /* 指で押す端末は、押す所を44pxにする */
 @media (pointer: coarse) {
   .ai-page .btn.small,
-  .ai-kind,
   .ai-section-toggle {
     min-height: 44px;
   }
@@ -8321,4 +8154,9 @@ body:has(.ai-page textarea:focus) .capture-fab {
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
     z-index: 2;
   }
+}
+
+/* タスク詳細の中のAIの報告(#268。質問と同じ形で、色だけ変える) */
+.detail-question.report {
+  border-left-color: var(--accent);
 }

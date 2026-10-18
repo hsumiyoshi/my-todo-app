@@ -105,8 +105,8 @@ const firstLine = (text: string) => {
 };
 
 /**
- * AIが納品して検収待ちに入れた時に、人間へ知らせる(質問しか届かず、納品に気づけなかった)。
- * 自動承認で閉じた物は人間の手が要らないので知らせない
+ * AIが報告を出した時に、人間へ知らせる(質問しか届かず、報告に気づけなかった)。
+ * 報告は人間が「完了にする」を選ぶまで閉じないので、どれも知らせる(#268)
  */
 export function notifyDelivered(
   task: { id: string; seq: number | null; title: string },
@@ -116,8 +116,7 @@ export function notifyDelivered(
 ): void {
   if (!pushEnabled()) return;
   void sendPushToAll({
-    // 相談・調査の答えは自動承認なので、検収待ちと書かない
-    title: opts.answered ? `💬 ${aiLabel(actor)} の答え` : `📦 ${aiLabel(actor)} の納品(検収待ち)`,
+    title: opts.answered ? `💬 ${aiLabel(actor)} の答え(完了にするか選ぶ)` : `📦 ${aiLabel(actor)} の報告(完了にするか選ぶ)`,
     body: `#${task.seq} ${task.title}\n${firstLine(report)}`,
     url: threadUrl(task.id, actor),
     tag: `delivered-${task.id}`,

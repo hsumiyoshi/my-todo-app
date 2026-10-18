@@ -9,7 +9,7 @@ import { useLayer } from "./useLayer";
 export const QUICKADD_OPEN_EVENT = "todo:quickadd-open";
 
 /**
- * PC で上部の追加欄が無い画面(AI・ガント・検収・タイムラインなど)の、追加の窓(#213)。
+ * PC で上部の追加欄が無い画面(AI・ガント・タイムラインなど)の、追加の窓(#213)。
  * 中身は一覧の上の追加欄と同じ部品で、記法も追加先も同じ。続けて入れられるよう、追加しても閉じない
  */
 export default function QuickAddDialog() {

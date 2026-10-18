@@ -377,7 +377,7 @@ test("質問: 他者待ちの待ち相手を覚えて戻す。残りの質問が
 test("検収: 人間が承認した物は差し戻せない。承認は人間の承認として記録する", () => {
   const t = aiDone("承認済み");
   assert.equal(reviewTask(t.id, "approve", undefined, "human")?.reviewedBy, "human");
-  throwsWith(() => reviewTask(t.id, "reject", "やっぱり", "human"), /既に検収済み/);
+  throwsWith(() => reviewTask(t.id, "reject", "やっぱり", "human"), /選び済み/);
   // 承認の取り消しはできる
   assert.equal(reviewTask(t.id, "undo", undefined, "human")?.reviewedAt, null);
 });

@@ -306,7 +306,7 @@ export default function TaskList({ status, query, tag }: Props) {
               )}
               {task.status === "done" && task.completedBy?.startsWith("ai:") && (
                 <span className={`chip ${task.reviewedAt ? "chip-reviewed" : "chip-unreviewed"}`}>
-                  {task.reviewedAt ? "検収済" : "検収待ち"}
+                  {task.reviewedAt ? "完了済" : "報告あり"}
                 </span>
               )}
               <ClaimChip task={task} />

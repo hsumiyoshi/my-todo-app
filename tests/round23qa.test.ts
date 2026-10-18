@@ -125,15 +125,15 @@ test("R23-M9 前のセッションの自動の占有(発言なし)は、読み�
   assert.match(r.unreadHumanComment ?? "", /CSV/);
 });
 
-test("R23-M11 受け入れ条件の無い日課には、自動承認しなかった理由を付けない(もともと自動承認しない)", () => {
+test("R23-M11 受け入れ条件の無い日課でも、作業中の指示を読み落としとして返す", () => {
   const t = createTask({ title: "M11", status: "todo", assigneeType: "ai", recur: "day" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   addComment(t.id, "今日はログも見て", "human");
   const r = completeTask(t.id, "やりました", AI1)!;
-  assert.equal(r.manualReviewReason, undefined);
+  assert.equal(r.unreadHumanComment, "今日はログも見て");
 });
 
-test("R23-M12 指示と書き換えの両方がある日課は、返していない指示を理由に出す", () => {
+test("R23-M12 指示と書き換えの両方がある日課は、返していない指示と書き換えた欄の両方を返す", () => {
   const t = createTask({ title: "M12", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   // 着手の記録を過去へずらす(同じミリ秒の書き換えは「着手の後」と数えず、CI でたまに落ちた)
@@ -141,18 +141,19 @@ test("R23-M12 指示と書き換えの両方がある日課は、返していな
   updateTask(t.id, { acceptance: "出力とログがある" }, "human");
   addComment(t.id, "ログも添えて", "human");
   const r = completeTask(t.id, "やりました", AI1)!;
-  assert.match(r.manualReviewReason ?? "", /作業中の指示/);
+  assert.equal(r.unreadHumanComment, "ログも添えて");
+  assert.deepEqual(r.humanChangedFields, ["acceptance"]);
 });
 
-test("R23-M28 書き換えだけで自動承認しなかった日課にも、理由を残す", () => {
+test("R23-M28 書き換えだけの日課は、書き換えた欄だけを返す", () => {
   const t = createTask({ title: "M28", status: "todo", assigneeType: "ai", recur: "day", acceptance: "出力がある" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   // 着手の記録を過去へずらす(同じミリ秒の書き換えは「着手の後」と数えず、CI でたまに落ちた)
   spreadLogs(t.id);
   updateTask(t.id, { acceptance: "出力とログがある" }, "human");
   const r = completeTask(t.id, "やりました", AI1)!;
-  assert.equal(r.autoApproved, false);
-  assert.match(r.manualReviewReason ?? "", /書き換えた欄/);
+  assert.equal(r.unreadHumanComment, undefined);
+  assert.deepEqual(r.humanChangedFields, ["acceptance"]);
 });
 
 test("R23-M13〜M16 片付けの言い回しの選択肢(当タスク・しておく・お願い・に入れる)は断る", () => {

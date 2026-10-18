@@ -350,11 +350,11 @@ async function shot(page, name) {
   );
   await detail.close();
 
-  // 検収: 承認ボタンの文字も読める濃さ(緑の文字だけで2.9だった。8回目)
-  const review = await open(ctx, "/review", "mobile review");
+  // 報告(#268): 「完了にする」ボタンの文字も読める濃さ(緑の文字だけで2.9だった。8回目)
+  const review = await open(ctx, "/ai", "mobile ai report");
   const ap = await effectiveContrast(review.locator(".btn.approve"));
-  check("mobile review: 承認ボタンの実効コントラスト3.0以上", ap.length > 0 && Math.min(...ap) >= 3, JSON.stringify([...new Set(ap)]));
-  await shot(review, "review");
+  check("mobile ai: 完了にするボタンの実効コントラスト3.0以上", ap.length > 0 && Math.min(...ap) >= 3, JSON.stringify([...new Set(ap)]));
+  await shot(review, "ai-report");
   await review.close();
 
   // 週次レビュー(手順2): 判断バーが画面下に固定
@@ -557,7 +557,6 @@ async function shot(page, name) {
   await home.keyboard.press("Escape");
   await home.close();
   for (const [url, label] of [
-    ["/review", "desktop review"],
     ["/weekly", "desktop weekly"],
     ["/stats", "desktop stats"],
     ["/process", "desktop process"],

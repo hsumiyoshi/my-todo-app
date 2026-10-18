@@ -70,10 +70,10 @@ test("R15-3 付け直し: 途中の回を消したら、完了済みの次回分
   deleteTask(b.id, "human");
   assert.equal(getTask(c.id)?.recurFrom, a.id);
   throwsWith(() => updateTask(d.id, { title: "AIが題名を変える" }, AI1), /人間が書いたタイトル/);
-  // 人間の日課なので、4回目の完了も自動承認のまま
+  // 4回目の完了も、人間が「完了にする」を選ぶまで報告として残る(#268 で自動承認をやめた)
   updateTask(d.id, { status: "todo" }, "human");
   updateTask(d.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(d.id, "4", AI1)?.autoApproved, true);
+  assert.equal(completeTask(d.id, "4", AI1)?.task.reviewedAt, null);
 });
 
 test("R15-4 次回分の二重生成: 次回分が完了済みでも、前の回を取り消して完了し直した時に次回分をもう1本作らない", () => {

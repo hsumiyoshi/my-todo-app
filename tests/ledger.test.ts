@@ -200,14 +200,14 @@ test("取り決め: AIは未回答の質問を残したまま完了できず、T
   assert.equal(openQuestionCount(t.id), 0);
 });
 
-test("取り決め: 日課の自動承認・差し戻しの引き継ぎ・引き継いだ判断は取り消せない", () => {
+test("取り決め: 日課も自動承認しない・差し戻しの引き継ぎ・引き継いだ判断は取り消せない", () => {
   const t = createTask(
     { title: "日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "ログを確認", scheduledDate: todayStr() },
     "human"
   );
   updateTask(t.id, { status: "doing" }, AI);
   const done = updateTask(t.id, { status: "done" }, AI)!;
-  assert.equal(done.reviewedBy, "policy:auto");
+  assert.equal(done.reviewedBy, null, "日課の報告も、人間が完了にするか選ぶ(#268)");
   reviewTask(t.id, "reject", "ログ未確認", "human");
   const next = getDb().select().from(tasks).all().find((x) => x.recurFrom === t.id)!;
   assert.equal(next.status, "todo");

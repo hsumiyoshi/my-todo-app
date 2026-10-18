@@ -163,11 +163,12 @@ test("取り下げは未回答の質問だけ。回答済みの回答は残す",
   assert.equal(questionsForTask(t.id).find((q) => q.id === a.id)?.answer, "はい");
 });
 
-test("検収の一覧: 自動承認は直近の一覧に出る。検収待ちは古い順", () => {
-  const t = createTask({ title: "日課の自動承認", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today() }, "human");
+test("報告の一覧: 日課の報告も自動承認の一覧に出さず、選ぶ前の報告に入る。古い順(#268)", () => {
+  const t = createTask({ title: "日課の報告", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today() }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
-  assert.ok(listAutoApproved().some((x) => x.id === t.id));
+  assert.ok(!listAutoApproved().some((x) => x.id === t.id));
+  assert.ok(listUnreviewed().some((x) => x.id === t.id));
   const a = createTask({ title: "古い完了", status: "todo", assigneeType: "ai" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
   completeTask(a.id, "やった", AI1);

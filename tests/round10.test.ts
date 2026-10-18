@@ -50,24 +50,25 @@ const throwsWith = (fn: () => unknown, re: RegExp) =>
   assert.throws(fn, (e: unknown) => e instanceof ValidationError && re.test(e.message));
 const nextOf = (id: string) => getDb().select().from(tasks).all().filter((x) => x.recurFrom === id);
 
-test("自動承認: AIが繰り返しを付けても、AIが起票した日課でも、検収を飛ばさない", () => {
+test("自動承認しない: AIの日課も人間の日課も、報告として人間の番に残る。繰り返し・条件はAIが変えられない(#268)", () => {
   const one = createTask({ title: "単発の委任", status: "todo", assigneeType: "ai", acceptance: "OK" }, "human");
   throwsWith(() => updateTask(one.id, { recur: "day" }, AI1), /繰り返しは人間が決めます/);
 
   const own = createTask({ title: "AIの日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today() }, AI1);
   updateTask(own.id, { status: "doing" }, AI1);
-  const res = completeTask(own.id, "やった", AI1)!;
-  assert.equal(res.autoApproved, false);
+  completeTask(own.id, "やった", AI1);
   assert.ok(listUnreviewed().some((t) => t.id === own.id));
 
-  // 人間が出した日課の次回分(system が作る)は、元の回の起票者で判断して自動承認する
+  // 人間が出した日課も、次回分(system が作る)も、人間が「完了にする」を選ぶまで残る。次回分は完了の時に作る
   const human = createTask({ title: "人間の日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today() }, "human");
   updateTask(human.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(human.id, "やった", AI1)?.autoApproved, true);
+  assert.equal(completeTask(human.id, "やった", AI1)?.task.reviewedAt, null);
+  assert.ok(listUnreviewed().some((t) => t.id === human.id));
   const next = nextOf(human.id)[0];
+  assert.ok(next, "報告を選ぶ前でも次回分はできている");
   updateTask(next.id, { status: "todo", scheduledDate: today() }, "human");
   updateTask(next.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(next.id, "やった", AI1)?.autoApproved, true);
+  assert.equal(completeTask(next.id, "やった", AI1)?.task.reviewedAt, null);
   // 次回分の繰り返し・受け入れ条件もAIは変えられない
   throwsWith(() => updateTask(nextOf(next.id)[0].id, { acceptance: "緩めた" }, AI1), /受け入れ条件は人間が決めます/);
 });

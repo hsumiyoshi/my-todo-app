@@ -83,10 +83,11 @@ test("取り消し: AIは作業中から完了した自分の未検収の完了�
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
   assert.equal(revertStatus(t.id, AI1, "done")?.status, "todo");
-  // 自動承認された完了は戻せない
+  // 人間が「完了にする」を選んだ完了は戻せない
   const d = aiTodo("日課", { recur: "day", acceptance: "OK", scheduledDate: today() });
   updateTask(d.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(d.id, "やった", AI1)?.autoApproved, true);
+  completeTask(d.id, "やった", AI1);
+  reviewTask(d.id, "approve", undefined, "human");
   throwsWith(() => updateTask(d.id, { status: "todo" }, AI1), /検収済み/);
   // 自分の未検収の完了も Archive にはできない
   const a = aiTodo("Archive");

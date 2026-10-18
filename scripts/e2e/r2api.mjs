@@ -36,28 +36,36 @@ await req("PATCH", `/api/tasks/${r1.id}`, { recur: "" });
 const nx2 = (await all()).find((t) => t.id === nx[0].id);
 check("recur: clearing on original stops next", nx2.recur === null, String(nx2.recur));
 
-// auto-approve
+// 報告(#268): 日課も自動承認しない。人間が「完了にする」「直してほしい」「取り下げる」から選ぶ
 const ai = "claude-code:r2";
-// 自動承認は人間が出した日課だけ(10回目から)
 const a1 = (await req("POST", "/api/tasks", { title: "AI 日次バックアップ確認", status: "todo", assigneeType: "ai", recur: "day", acceptance: "ログに成功が出ている", scheduledDate: today })).json.task;
 await req("PATCH", `/api/tasks/${a1.id}`, { status: "doing" }, ai);
 await req("PATCH", `/api/tasks/${a1.id}`, { status: "done", report: "成功を確認" }, ai);
 const rv = (await req("GET", "/api/review")).json;
-check("auto: not in review queue", !rv.tasks.some((t) => t.id === a1.id));
-check("auto: listed as autoApproved", rv.autoApproved.some((t) => t.id === a1.id));
+check("report: daily stays in report queue", rv.tasks.some((t) => t.id === a1.id));
+check("report: daily not auto-approved", !rv.autoApproved.some((t) => t.id === a1.id));
 const a2 = (await req("POST", "/api/tasks", { title: "AI 単発", status: "doing", assigneeType: "ai", acceptance: "x" }, ai)).json.task;
 await req("PATCH", `/api/tasks/${a2.id}`, { status: "done", report: "done" }, ai);
-check("auto: non-recurring stays manual", (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
+check("report: one-off in report queue", (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
 let r = await req("POST", `/api/review/${a1.id}`, { action: "reject", reason: "ログが古い" });
 // 繰り返しの差し戻しは次回分へ引き継ぐ(3回目以降の仕様)。元タスクは完了のまま判断済みになる
-check("auto: can reject auto-approved", r.status === 200 && r.json.task.status === "done" && r.json.task.reviewedBy === "human", JSON.stringify(r.json).slice(0, 80));
+check("report: reject daily carries to next", r.status === 200 && r.json.task.status === "done" && r.json.task.reviewedBy === "human", JSON.stringify(r.json).slice(0, 80));
 r = await req("POST", `/api/review/${a2.id}`, { action: "approve" });
 r = await req("POST", `/api/review/${a2.id}`, { action: "undo" });
 check("review: undo approve returns to queue", r.status === 200 && (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
 r = await req("POST", `/api/review/${a2.id}`, { action: "undo" });
 check("review: undo without approve → 400", r.status === 400);
+// 取り下げる: 完了にせず Archive へ。数秒の取り消しで報告に戻る
+r = await req("POST", `/api/review/${a2.id}`, { action: "withdraw" });
+check("report: withdraw archives", r.status === 200 && r.json.task.status === "archived", JSON.stringify(r.json).slice(0, 80));
+check("report: withdrawn leaves queue", !(await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
+r = await req("POST", `/api/review/${a2.id}`, { action: "undo" });
+check("report: undo withdraw returns to queue", r.status === 200 && r.json.task.status === "done" && (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
+r = await req("POST", `/api/review/${a2.id}`, { action: "withdraw" }, ai);
+check("report: AI cannot withdraw", r.status === 400 || r.status === 403, String(r.status));
+await req("POST", `/api/review/${a2.id}`, { action: "withdraw" });
 const st = (await req("GET", "/api/stats")).json.kpis;
-check("stats: reviewAuto30d counted", st.reviewAuto30d >= 1 && st.reviewApproved30d === 0, JSON.stringify([st.reviewAuto30d, st.reviewApproved30d]));
+check("stats: no auto-approve, withdraw counted", st.reviewAuto30d === 0 && st.reviewApproved30d === 0 && st.reviewWithdrawn30d === 1, JSON.stringify([st.reviewAuto30d, st.reviewApproved30d, st.reviewWithdrawn30d]));
 
 // dated quick → todo; today view excludes inbox
 let q = (await req("POST", "/api/tasks", { quick: "日付付き sched:today" })).json.task;

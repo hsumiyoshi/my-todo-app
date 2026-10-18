@@ -115,21 +115,18 @@ if (old1) {
   check("legacy queue: 番号の無い項目も送って消える", (await m.evaluate(() => localStorage.getItem("todo:queue"))) === null);
 }
 
-// --- オフラインの検収・画面: 無反応や「読み込み中…」のままにしない
-await ctx.setOffline(true);
-await m.goto(`${B}/review`).catch(() => {});
-await ctx.setOffline(false);
+// --- オフラインの報告(#268): 「完了にする」を押したら、無反応にせず失敗を知らせる
 const rv = await ctx.newPage();
-await rv.goto(`${B}/review`);
-await rv.waitForTimeout(1200);
+await rv.goto(`${B}/ai`);
+await rv.waitForTimeout(1500);
 if (await rv.locator(".btn.approve").count()) {
   await ctx.setOffline(true);
   await rv.locator(".btn.approve").first().click();
   await rv.waitForTimeout(600);
-  check("offline review: 承認を押すと失敗を知らせる", ((await rv.locator(".app-toasts.top").textContent()) ?? "").includes("オフライン"));
+  check("offline report: 完了にするを押すと失敗を知らせる", ((await rv.locator(".app-toasts.top").textContent()) ?? "").includes("通信できません"));
   await ctx.setOffline(false);
 } else {
-  console.log("SKIP 検収待ちが無い");
+  console.log("SKIP 選ぶ前の報告が無い");
 }
 
 await browser.close();
