@@ -516,11 +516,15 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
   );
 }
 
-/** やりとりの1件。長い本文は数行でたたむ */
-function Message({ m, bySeq }: { m: FeedMessage; bySeq: Map<number, ApiTask> }) {
+/**
+ * やりとりの1件。長い本文は数行でたたむ。
+ * full の時(あなたの番で、判断する最後の本文)は、たたまずに全文を出す(#273)
+ */
+function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number, ApiTask>; full?: boolean }) {
   const [open, setOpen] = useState(false);
   const text = m.text.replace(/^✅ 完了報告\n/, "").replace(/^🔙 差し戻し:\s*/, "");
-  const long = text.length > 280 || text.split("\n").length > 8;
+  const long = !full && (text.length > 280 || text.split("\n").length > 8);
+  const folded = long && !open;
   const ai = actorInfo(m.actor).label;
   const who =
     m.kind === "request"
@@ -548,12 +552,29 @@ function Message({ m, bySeq }: { m: FeedMessage; bySeq: Map<number, ApiTask> }) 
           元の #{originTask.seq} を開く
         </button>
       )}
-      <div className={`ai-msg-body${long && !open ? " clamp" : ""}`}>
+      {/* たたんだ本文は、どこを押しても開く(小さな「続きを読む」を毎回狙わせていた。#273) */}
+      <div
+        className={`ai-msg-body${folded ? " clamp" : ""}`}
+        {...(folded
+          ? {
+              role: "button",
+              tabIndex: 0,
+              "aria-label": "続きを読む",
+              onClick: () => setOpen(true),
+              onKeyDown: (e: React.KeyboardEvent) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setOpen(true);
+                }
+              },
+            }
+          : {})}
+      >
         <CommentBody text={text} />
       </div>
       {long && (
-        <button type="button" className="ai-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          {open ? "たたむ" : "続きを読む"}
+        <button type="button" className="ai-more" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? "たたむ ▴" : "続きを読む ▾"}
         </button>
       )}
       {m.question?.answer != null && <div className="ai-answered">あなたの答え: {m.question.answer}</div>}
@@ -718,7 +739,7 @@ function Thread({
       {msgs.length > 0 && (
         <div className="ai-msgs">
           {msgs.map((m) => (
-            <Message key={m.key} m={m} bySeq={bySeq} />
+            <Message key={m.key} m={m} bySeq={bySeq} full={!compact && m === msgs[msgs.length - 1]} />
           ))}
         </div>
       )}
