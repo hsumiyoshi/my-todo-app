@@ -32,6 +32,12 @@ export default function CaptureView() {
   const pickRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // 同じ写真の押し直しは1件にまとめる。応答が切れて押し直すと、取り込みが2件でき、AIが2回読んでいた(26回目)。
+  // 写真を足す・外すと別の取り込みなので付け直す
+  const clientId = useRef<string | null>(null);
+  useEffect(() => {
+    clientId.current = null;
+  }, [items]);
 
   useEffect(() => {
     void fetch("/api/capture")
@@ -114,6 +120,11 @@ export default function CaptureView() {
     });
     form.append("note", note);
     if (reader) form.append("reader", reader);
+    clientId.current ??=
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    form.append("clientId", clientId.current);
     try {
       const res = await fetch("/api/capture", { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));

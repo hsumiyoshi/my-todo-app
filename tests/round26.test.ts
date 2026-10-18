@@ -3,6 +3,7 @@
  * - 日課の「直してほしい」を引き継いだ次の回を、名指しのAIの列に出す。元の回は差し戻しの発言で閉じる
  * - 差し戻し・回答・返信待ちの欄でも、終わっていない前提に blockedBy を添える
  * - 名指しのAIの報告は、誰が起票・完了しても、そのAIの列に出す
+ * - 写真の取り込みは、同じ clientId の押し直しを1件にまとめる
  */
 import "./setup";
 import { test } from "node:test";
@@ -11,8 +12,10 @@ import { completeTask, createTask, reviewTask, updateTask } from "../lib/tasks";
 import { setPrerequisites } from "../lib/deps";
 import { sessionView } from "../lib/aiView";
 import { aiFeedColumn } from "../lib/aiFeed";
+import { createCapture } from "../lib/attachments";
 import { getDb } from "../lib/db";
-import { tasks } from "../lib/schema";
+import { activityLog, tasks } from "../lib/schema";
+import { eq } from "drizzle-orm";
 
 const DEV = "claude-code:app-dev";
 const BIZ = "claude-code:haruki";
@@ -75,4 +78,30 @@ test("名指しのAIの報告は、AIが起票して別のAIが完了しても�
   assert.equal(th?.phase, "review");
   // 完了した開発AIの列には出さない(担当の列だけ。同じ報告を2か所に出さない)
   assert.ok(!aiFeedColumn(DEV, "開発AI").threads.some((x) => x.task.id === t.id));
+});
+
+test("写真の取り込み: 同じ clientId の押し直しは1件にまとめ、同じタスクと写真を返す", () => {
+  // 1x1 の PNG(画像として読める最小の物)
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const before = getDb().select().from(tasks).all().length;
+  const first = createCapture({ note: "R26 押し直し", images: [{ data: png }], clientId: "r26-capture-retry-1" }, "human");
+  const again = createCapture({ note: "R26 押し直し", images: [{ data: png }], clientId: "r26-capture-retry-1" }, "human");
+  assert.equal(again.task.id, first.task.id);
+  assert.equal(again.attachments.length, 1);
+  assert.equal(getDb().select().from(tasks).all().length, before + 1);
+  // clientId が違えば別の取り込み
+  const other = createCapture({ note: "R26 別の写真", images: [{ data: png }], clientId: "r26-capture-retry-2" }, "human");
+  assert.notEqual(other.task.id, first.task.id);
+});
+
+test("名指しの無い依頼の選ぶ前の報告は、21日より前の完了でも、完了したAIの列に出す", () => {
+  const t = createTask({ title: "R26 共有の依頼(古い報告)", status: "todo", assigneeType: "ai" }, "human");
+  updateTask(t.id, { status: "doing" }, `ai:${DEV}`);
+  completeTask(t.id, "やった", `ai:${DEV}`);
+  // 完了と更新を30日前に戻す(窓の21日より前)
+  const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  getDb().update(tasks).set({ completedAt: old, updatedAt: old, createdAt: old }).where(eq(tasks.id, t.id)).run();
+  getDb().update(activityLog).set({ createdAt: old }).where(eq(activityLog.taskId, t.id)).run();
+  const th = aiFeedColumn(DEV, "開発AI").threads.find((x) => x.task.id === t.id);
+  assert.equal(th?.phase, "review");
 });

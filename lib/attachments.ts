@@ -4,7 +4,7 @@ import type { Actor } from "./auth";
 import { getAiAliases } from "./aliases";
 import { getDb } from "./db";
 import { attachments, tasks } from "./schema";
-import { createTask, logActivity, SYSTEM_ACTOR, ValidationError, type Task } from "./tasks";
+import { createTask, findTaskByClientId, logActivity, SYSTEM_ACTOR, ValidationError, type Task } from "./tasks";
 
 /**
  * 写真からタスクを取り込む(#239)。
@@ -103,7 +103,15 @@ export function captureTitle(note: string, count: number): string {
 }
 
 /** 写真を送って、取り込みのタスクを作る。写真は取り込みに付ける */
-export function createCapture(input: { note?: string; reader?: string; images: CaptureImage[] }, actor: Actor): { task: Task; attachments: AttachmentMeta[] } {
+export function createCapture(
+  input: { note?: string; reader?: string; images: CaptureImage[]; clientId?: string },
+  actor: Actor
+): { task: Task; attachments: AttachmentMeta[] } {
+  // 同じ clientId の2回目は作らずに返す(応答が切れて押し直すと、取り込みが2件できていた。26回目)
+  if (input.clientId) {
+    const prior = findTaskByClientId(input.clientId);
+    if (prior) return { task: prior, attachments: listAttachments(prior.id) };
+  }
   const images = input.images ?? [];
   if (images.length === 0) throw new ValidationError("写真がありません。撮るか選んでから送ってください");
   if (images.length > MAX_CAPTURE_IMAGES) throw new ValidationError(`写真は1回に${MAX_CAPTURE_IMAGES}枚までです`);
@@ -135,7 +143,8 @@ export function createCapture(input: { note?: string; reader?: string; images: C
         tags: [CAPTURE_TAG],
         ...(READER_PROJECT[reader] ? { project: READER_PROJECT[reader] } : {}),
       },
-      actor
+      actor,
+      input.clientId ? { clientId: input.clientId } : {}
     );
     const now = new Date().toISOString();
     const metas: AttachmentMeta[] = typed.map((img, i) => {
