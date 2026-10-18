@@ -15,6 +15,7 @@ import {
   createTask,
   getTask,
   releaseStaleAssignments,
+  setAiDigest,
   updateTask,
   ValidationError,
 } from "../lib/tasks";
@@ -121,10 +122,11 @@ test("検収前に Archive へ片付けた完了への人間のコメントも�
   assert.ok(!sessionView(AI2).buckets.needsResponse.some((i) => i.id === t.id));
 });
 
-test("占有中のタスクへの他のセッションのコメントは、コメント用の文言で断る", () => {
+test("占有中のタスクへの他のセッションの要約は、コメント用の文言で断る(ふつうのコメントは申し送りとして書ける。#275)", () => {
   const t = createTask({ title: "占有中", status: "todo", assigneeType: "ai" }, "human");
   claimTask(t.id, AI1);
-  throwsWith(() => addComment(t.id, "補足", AI2), /コメントを書けません/);
+  throwsWith(() => setAiDigest(t.id, "横から", AI2), /コメントを書けません/);
+  assert.equal(addComment(t.id, "補足", AI2), true);
 });
 
 test("不要な委任の案内は ask_human を勧める(add_comment は人間に届かない)", () => {

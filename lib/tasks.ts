@@ -1170,8 +1170,13 @@ export function getTaskActivity(id: string, limit = 200) {
  * 作業占有の実効化: 別のAIセッションが占有中のタスクへのAIの書き込み(更新・削除・コメント)は拒否する。
  * 人間と自動処理は常に通す。占有は24時間で自動失効する
  */
+/** 別のAIのセッションが作業占有中か(人間はいつでも触れる) */
+function heldByOtherAi(existing: TaskRow, actor: Actor): boolean {
+  return actor.startsWith("ai:") && !!existing.claimedBy && existing.claimedBy !== actor && claimActive(existing);
+}
+
 function assertNotHeldByOther(existing: TaskRow, actor: Actor, op: "update" | "comment" = "update") {
-  if (actor.startsWith("ai:") && existing.claimedBy && existing.claimedBy !== actor && claimActive(existing)) {
+  if (heldByOtherAi(existing, actor)) {
     throw new ValidationError(
       op === "comment"
         ? `このタスクは ${existing.claimedBy} が作業占有中のため、他のセッションはコメントを書けません。占有が外れるまで待ってください(占有は24時間で自動失効)`
@@ -1413,6 +1418,16 @@ export function updateTask(
     lastDoing(id)?.actor === "human";
   if (releaseFromHumanDoing) delete patch.status;
   alignBlockWithSchedule(patch, existing);
+  // 作業中は「いま手を動かしている」だけを表す。予定日を今日より先へ動かしたら作業中を解き、Todo に戻す(#275)。
+  // #108 は作業中のまま予定日だけ延ばされ、止まった作業の知らせにも出ずに10日残った。
+  // 同じ更新で status を指定した時は、その指定に従う
+  const deferring =
+    patch.status === undefined &&
+    existing.status === "doing" &&
+    !!patch.scheduledDate &&
+    patch.scheduledDate !== existing.scheduledDate &&
+    patch.scheduledDate > todayStr();
+  if (deferring) patch.status = "todo";
   // 待ち相手のある Todo(他者待ち)に status=todo を送るのは、他者待ちから Todo へ出す操作。
   // 以前の waiting_ext → todo と同じく待ち相手を消す(消さないとAIは案内どおりに Todo へ出せない)
   if (patch.status === "todo" && placeOf(existing) === WAITING_PLACE && patch.waitingFor === undefined) {
@@ -1641,7 +1656,7 @@ export function updateTask(
   if (statusChanged) {
     // 取り下げで人間の作業中へ戻した記録には理由を付ける。付けないと「AIが作業中にした」記録に見え、
     // 占有切れで人間の作業中が Todo に落ちた(回答で戻した時と同じ扱いにする)
-    const reason = opts.reason ?? (restoreHumanDoing ? "withdraw" : undefined);
+    const reason = opts.reason ?? (restoreHumanDoing ? "withdraw" : deferring ? "defer" : undefined);
     logActivity(id, actor, "status_change", { from: existing.status, to: patch.status, ...(reason ? { reason } : {}) });
   }
   if (autoClaimed) {
@@ -1908,10 +1923,19 @@ export function addComment(id: string, text: string, actor: Actor, kind?: Commen
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return false;
-  assertNotHeldByOther(existing, actor, "comment");
+  // 占有中のタスクにも、ほかのAIはふつうのコメントを書ける(#275)。状態や欄は変えられないので、二重着手にはならない。
+  // 書けなかったので、手がかりを渡すために別のタスク(#275)を立てていた。
+  // 占有しているAIへの申し送りとして記録する(kind: note)。人間への返事にも、AIの受け取りにも数えない
+  const relay = !kind && heldByOtherAi(existing, actor);
+  if (!relay) assertNotHeldByOther(existing, actor, "comment");
   // AIが人間のコメントに返す時は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
-  const replying = actor.startsWith("ai:") && !kind && lastCommentIsHumanInstruction(id);
-  logActivity(id, actor, "comment", kind ? { text: text.trim(), kind } : { text: text.trim() });
+  const replying = !relay && actor.startsWith("ai:") && !kind && lastCommentIsHumanInstruction(id);
+  logActivity(
+    id,
+    actor,
+    "comment",
+    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind } : { text: text.trim() }
+  );
   if (replying) notifyReply(existing, actor, text);
   // 占有者の途中経過コメントも「触っている」証拠なので占有を延ばす
   if (existing.claimedBy === actor) {
@@ -2597,6 +2621,26 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
 /** 定型の記録コメント(会話ではない)。種類で判定し、本文の絵文字は見ない */
 export function isAutoNote(detail: { text?: string; kind?: string }): boolean {
   return detail.kind === "note";
+}
+
+/** ほかのAIが占有中に書いた申し送り(#275)。since より後の物を古い順に */
+export function relaysSince(taskId: string, me: Actor, since: string | null): { from: string; text: string; at: string }[] {
+  return getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, taskId), eq(activityLog.action, "comment"), like(activityLog.detail, '%"relay":true%')))
+    .orderBy(asc(activityLog.createdAt), asc(activityLog.id))
+    .all()
+    .filter((c) => c.actor !== me && (!since || c.createdAt >= since))
+    .map((c) => {
+      let text = "";
+      try {
+        text = String(JSON.parse(c.detail ?? "{}").text ?? "");
+      } catch {
+        // 壊れた記録は本文なしで渡す
+      }
+      return { from: c.actor, text, at: c.createdAt };
+    });
 }
 
 /** タスクごとの最新コメント(actor・本文・時刻) */
