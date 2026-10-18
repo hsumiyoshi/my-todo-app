@@ -1,6 +1,6 @@
 /**
  * 26回目のレビューで直した判定を固定する
- * - 日課の「直してほしい」を引き継いだ次の回を、名指しのAIの列に出す。元の回は差し戻しの発言で閉じる
+ * - 日課の「続けて依頼する」を引き継いだ次の回を、名指しのAIの列に出す。元の回は差し戻しの発言で閉じる
  * - 差し戻し・回答・返信待ちの欄でも、終わっていない前提に blockedBy を添える
  * - 名指しのAIの報告は、誰が起票・完了しても、そのAIの列に出す
  * - 写真の取り込みは、同じ clientId の押し直しを1件にまとめる
@@ -21,7 +21,7 @@ const DEV = "claude-code:app-dev";
 const BIZ = "claude-code:haruki";
 const nextOf = (id: string) => getDb().select().from(tasks).all().find((x) => x.recurFrom === id)!;
 
-test("日課の「直してほしい」: 次の回を名指しのAIの列に出し、元の回は差し戻しの発言で閉じる", () => {
+test("日課の「続けて依頼する」: 次の回を名指しのAIの列に出し、元の回は差し戻しの発言で閉じる", () => {
   const t = createTask(
     { title: "R26 日課の差し戻し", status: "todo", assigneeType: "ai", assigneeId: DEV, recur: "day", acceptance: "ログに成功" },
     "human"

@@ -36,7 +36,7 @@ await req("PATCH", `/api/tasks/${r1.id}`, { recur: "" });
 const nx2 = (await all()).find((t) => t.id === nx[0].id);
 check("recur: clearing on original stops next", nx2.recur === null, String(nx2.recur));
 
-// 報告(#268): 日課も自動承認しない。人間が「完了にする」「直してほしい」「取り下げる」から選ぶ
+// 報告(#268): 日課も自動承認しない。人間が「完了にする」「続けて依頼する」「取り下げる」から選ぶ
 const ai = "claude-code:r2";
 const a1 = (await req("POST", "/api/tasks", { title: "AI 日次バックアップ確認", status: "todo", assigneeType: "ai", recur: "day", acceptance: "ログに成功が出ている", scheduledDate: today })).json.task;
 await req("PATCH", `/api/tasks/${a1.id}`, { status: "doing" }, ai);

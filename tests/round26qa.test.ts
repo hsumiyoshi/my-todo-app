@@ -55,7 +55,7 @@ test("r26qa 数え方: 取り下げも判断までの時間に数え、「その
   assert.equal(k1.reviewPassRate30d, null, "取り下げだけでは割合を出さない");
   const a = reported("r26 数える完了");
   reviewTask(a.id, "approve", undefined, "human");
-  assert.equal(computeStats().kpis.reviewPassRate30d, 1, "完了にする1・直してほしい0。取り下げは分母に入れない");
+  assert.equal(computeStats().kpis.reviewPassRate30d, 1, "完了にする1・続けて依頼する0。取り下げは分母に入れない");
 });
 
 test("r26qa 取り消し: 取り下げていない報告への取り消しは、Archive のまま変えない", () => {
@@ -76,7 +76,7 @@ test("r26qa 取り消し: 取り下げていない報告への取り消しは、
   assert.equal(computeStats().kpis.reviewWithdrawn30d, k0, "取り下げていないので、取り下げの数を引かない");
 });
 
-test("r26qa 取り下げる: 前の自動承認(policy:auto)の記録には、直してほしいだけを受ける", () => {
+test("r26qa 取り下げる: 前の自動承認(policy:auto)の記録には、続けて依頼するだけを受ける", () => {
   const t = reported("r26 前の自動承認");
   getDb().update(T).set({ reviewedAt: new Date().toISOString(), reviewedBy: AUTO_REVIEWER }).where(eq(T.id, t.id)).run();
   throwsWith(() => reviewTask(t.id, "withdraw", undefined, "human"), /選び済み/);

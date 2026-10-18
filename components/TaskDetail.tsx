@@ -64,7 +64,7 @@ function describeActivity(item: ApiActivity): string {
   if (item.action === "review") {
     if (detail.result === "approve") return "完了にした";
     if (detail.result === "reject")
-      return `直してほしい${detail.reason ? `: ${detail.reason}` : ""}`;
+      return `続けて依頼${detail.reason ? `: ${detail.reason}` : ""}`;
     if (detail.result === "withdraw") return "取り下げた";
     if (detail.result === "auto") return "自動で完了";
     if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";
@@ -1691,7 +1691,7 @@ const REPORT_PREVIEW = 400;
 
 /**
  * AIの報告への判断(#268)。AIの画面と同じ3つから選ぶ。
- * 完了にする・取り下げるは数秒だけ取り消せる。直してほしいは書いた文がAIに渡る
+ * 完了にする・取り下げるは数秒だけ取り消せる。続けて依頼するは書いた文がAIに渡る(#271)
  */
 function ReportPanel({
   task,
@@ -1710,11 +1710,11 @@ function ReportPanel({
   const [error, setError] = useState("");
 
   if (task.reviewedAt) {
-    // 日課の「直してほしい」は次の回へ引き継ぎ、この回は判断済みで閉じる。「完了にしました」と出していた(26回目)
+    // 日課の「続けて依頼する」は次の回へ引き継ぎ、この回は判断済みで閉じる。「完了にしました」と出していた(26回目)
     if (lastReview === "reject") {
       return (
         <div className="review-state pending">
-          ↩ 直してほしいと伝えました({relativeTime(task.reviewedAt)})。やり直しは次の回に引き継ぎました
+          ↩ 続けて依頼しました({relativeTime(task.reviewedAt)})。依頼は次の回に引き継ぎました
         </div>
       );
     }
@@ -1782,7 +1782,7 @@ function ReportPanel({
             完了にする
           </button>
           <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy} onClick={() => setFixing(!fixing)}>
-            直してほしい
+            続けて依頼する
           </button>
           <button className="question-option" disabled={busy} onClick={() => decide("withdraw", `#${task.seq} を取り下げました`)}>
             取り下げる
@@ -1793,13 +1793,13 @@ function ReportPanel({
             className="question-free"
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) decide("reject", `#${task.seq} を直してほしいと伝えました。次のAIセッションに渡ります`);
+              if (text.trim()) decide("reject", `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`);
             }}
           >
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="直してほしい点(次のAIセッションに全文が渡ります)"
+              placeholder="続けて頼むこと(次のAIセッションに全文が渡ります)"
               enterKeyHint="send"
               autoFocus
               onKeyDown={(e) => {

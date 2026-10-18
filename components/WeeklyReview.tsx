@@ -729,7 +729,7 @@ export default function WeeklyReview() {
                   </>
                 )}
               </li>
-              <li>直近30日の「直してほしい」 {data.retro.reviewRejected30d}件</li>
+              <li>直近30日の「続けて依頼する」 {data.retro.reviewRejected30d}件</li>
             </ul>
           ) : (
             <p>{data.retro === undefined ? "統計を読み込み中…" : "統計を読み込めませんでした"}</p>

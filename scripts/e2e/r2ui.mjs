@@ -198,7 +198,7 @@ await d.waitForTimeout(1200);
 const panel = d.locator(".modal-panel .detail-question.report");
 check(
   "report: detail shows the same 3 choices",
-  (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/直してほしい/取り下げる",
+  (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/続けて依頼する/取り下げる",
   (await panel.locator(".question-option").allTextContents()).join("/")
 );
 await panel.locator(".question-option", { hasText: "取り下げる" }).click();

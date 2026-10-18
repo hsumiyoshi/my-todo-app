@@ -36,10 +36,10 @@ export interface Stats {
     aiShare30d: number | null; // 直近30日の完了に占める AI の割合(0-1)。完了ゼロなら null
     /** 人間が選ぶ前のAIの報告(AI完了・未確認) */
     unreviewedCount: number;
-    /** 直近30日の報告への判断: 完了にする/直してほしい */
+    /** 直近30日の報告への判断: 完了にする/続けて依頼する */
     reviewApproved30d: number;
     reviewRejected30d: number;
-    /** そのまま完了にした割合(完了にする / 完了にする+直してほしい)。判断ゼロなら null */
+    /** そのまま完了にした割合(完了にする / 完了にする+続けて依頼する)。判断ゼロなら null */
     reviewPassRate30d: number | null;
     /** 直近30日の自動承認(#268 より前の日課・相談・調査・取り込み)。承認数とは別に数える */
     reviewAuto30d: number;
@@ -146,7 +146,7 @@ export function computeStats(): Stats {
       .map((r) => [r.id, r.completedAt!])
   );
   for (const log of reviewLogs) {
-    // 待ち時間は人間の判断(完了にする・直してほしい・取り下げる)だけで測る
+    // 待ち時間は人間の判断(完了にする・続けて依頼する・取り下げる)だけで測る
     if (!/"result":"(approve|reject|withdraw)"/.test(log.detail ?? "")) continue;
     const doneAt = completedAtById.get(log.taskId);
     if (doneAt && doneAt <= log.createdAt) {
