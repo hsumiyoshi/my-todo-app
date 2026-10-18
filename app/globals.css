@@ -7572,24 +7572,6 @@ div.ai-col-active {
 .ai-ask:not(.open) textarea {
   border-color: transparent;
 }
-.ai-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.ai-kind {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: none;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.ai-kind.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
 .ai-ask-foot {
   display: flex;
   align-items: center;
@@ -7815,7 +7797,6 @@ div.ai-col-active {
 /* 指で押す端末は、押す所を44pxにする */
 @media (pointer: coarse) {
   .ai-page .btn.small,
-  .ai-kind,
   .ai-section-toggle {
     min-height: 44px;
   }

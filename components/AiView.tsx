@@ -44,14 +44,11 @@ interface FeedColumn {
   more: number;
 }
 
-/** 頼み方。相談・調査はタグを付ける(lib/tasks.ts の CONSULT_TAGS)。答えは報告で届き、人間が完了にするか選ぶ(#268) */
-const KINDS = [
-  { id: "相談", tags: ["相談"] },
-  { id: "調査", tags: ["調査"] },
-  { id: "レビュー", tags: ["レビュー"] },
-  { id: "作業", tags: [] as string[] },
-] as const;
-type Kind = (typeof KINDS)[number]["id"];
+/**
+ * 前の「頼み方」のボタンで付けたタグ。やりとりの見出しに札として出す。
+ * ボタンは #268 で外した。相談か作業かは、AIが依頼の中身から読む
+ */
+const KIND_TAGS = ["相談", "調査", "レビュー"];
 
 /** 人間の番。質問 → 報告 → 名指し外れ の順に上へ置く */
 const MINE_ORDER: Partial<Record<Phase, number>> = { ask: 0, review: 1, released: 2 };
@@ -59,7 +56,6 @@ const isMine = (t: FeedThread) => t.phase in MINE_ORDER;
 
 const SEEN_KEY = "todo:ai-seen";
 const TAB_KEY = "todo:ai-tab";
-const KIND_KEY = "todo:ai-kind";
 const DRAFT_PREFIX = "todo:ai-draft:";
 const AUTO_REVIEWER = "policy:auto";
 
@@ -430,36 +426,11 @@ function Column({
   );
 }
 
-/** 頼み方の既定。開発AIは作業、ほかは相談。選び直した物は列ごとに覚える */
-function defaultKind(colId: string): Kind {
-  const saved = readJson(KIND_KEY)[colId];
-  if (KINDS.some((k) => k.id === saved)) return saved as Kind;
-  return colId.endsWith(":app-dev") ? "作業" : "相談";
-}
-function rememberKind(colId: string, kind: Kind) {
-  try {
-    const cur = readJson(KIND_KEY);
-    cur[colId] = kind;
-    localStorage.setItem(KIND_KEY, JSON.stringify(cur));
-  } catch {
-    // 覚えられなくても頼める
-  }
-}
-
 /** 列の上の「頼む」欄。書くと、そのAIの名指しタスクになる。触るまでは1行にたたむ */
 function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: () => void; followUp?: ApiTask; onCancel?: () => void }) {
   const [text, setText] = useDraft(followUp ? `follow:${followUp.id}` : `ask:${col.id}`);
-  const [kind, setKindRaw] = useState<Kind>(() => {
-    if (!followUp) return defaultKind(col.id);
-    const tags = followUp.tags ?? [];
-    return (KINDS.find((k) => k.tags.some((tag) => tags.includes(tag)))?.id ?? "作業") as Kind;
-  });
-  const setKind = (k: Kind) => {
-    setKindRaw(k);
-    if (!followUp) rememberKind(col.id, k);
-  };
   const [busy, setBusy] = useState(false);
-  // 書き始めたら頼み方と送るボタンを出す。フォーカスの出入りでは開閉しない(外を押した瞬間に縮み、押した所がずれた)
+  // 書き始めたら送るボタンを出す。フォーカスの出入りでは開閉しない(外を押した瞬間に縮み、押した所がずれた)
   const expanded = !!followUp || !!text.trim();
   // 応答が無かった時の押し直しで、同じ依頼を2件作らない
   const clientId = useRef<string | null>(null);
@@ -469,7 +440,6 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
     if (!text.trim() || busy) return;
     setBusy(true);
     const { title, description } = splitAsk(text);
-    const tags = [...(KINDS.find((k) => k.id === kind)?.tags ?? [])];
     // 終わったタスクの続きは、新しいタスクにして元の番号を書く(終わった物へのコメントは、AIの作業キューに出ない)
     const desc = followUp ? [`#${followUp.seq}「${followUp.title}」の続き`, description].filter(Boolean).join("\n\n") : description;
     // 続きは元のプロジェクトだけを引き継ぐ(元に無ければ付けない)
@@ -485,7 +455,6 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
           status: "todo",
           assigneeType: "ai",
           assigneeId: col.id,
-          tags,
           clientId: clientId.current,
           ...(project ? { project } : {}),
         }),
@@ -521,18 +490,9 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
         minHeight={expanded ? 64 : 40}
       />
       {expanded && (
-        <div className="ai-kinds" role="group" aria-label="頼み方">
-          {KINDS.map((k) => (
-            <button key={k.id} type="button" {...keep} className={`ai-kind${kind === k.id ? " on" : ""}`} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
-              {k.id}
-            </button>
-          ))}
-        </div>
-      )}
-      {expanded && (
         <div className="ai-ask-foot">
           <span className="ai-hint">
-            {kind === "相談" || kind === "調査" ? "答えが届いたら、完了にするか選びます" : "終わったら報告が届きます。完了にするかは選んで決めます"}
+            終わったら報告が届きます。完了にするかは選んで決めます
             {!followUp && "。1行目が題名"}
           </span>
           <span className="ai-reply-btns">
@@ -709,7 +669,7 @@ function Thread({
   const askAgain = () => run(() => call(`/api/tasks/${task.id}`, "PATCH", { assigneeType: "ai", assigneeId: col.id }), `#${task.seq} を${col.label}にもう一度頼みました`);
 
   const openQ = t.openQuestionId != null ? t.messages.find((m) => m.question?.id === t.openQuestionId) : undefined;
-  const consult = task.tags.filter((tag) => KINDS.some((k) => (k.tags as readonly string[]).includes(tag)));
+  const consult = task.tags.filter((tag) => KIND_TAGS.includes(tag));
   // AIの番・完了は、最後の1件だけを出す(人間の番だけを読み込ませる)
   const msgs = compact && !showAll ? t.messages.slice(-1) : t.messages;
   const hidden = t.messages.length - msgs.length;
