@@ -21,6 +21,7 @@ import {
   showToast,
 } from "./taskActions";
 import { actorInfo, clientAliases, STATUS_LABELS, type ApiTask } from "./types";
+import { useSettleGuard } from "./useSettleGuard";
 import { addDays, fmtLong, todayLocal } from "./dates";
 import { parseQuickInput } from "@/lib/quickparse";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
@@ -204,6 +205,7 @@ export default function InboxProcess() {
     return () => window.removeEventListener(QUEUE_EVENT, onQueue);
   }, []);
   const queuedHere = current ? hasQueued(current.id) : false;
+  const settled = useSettleGuard(current?.id ?? "");
 
   // 他者待ち・AIへ を押した時だけ、その判断に要る欄を出す(常に出すとカードの半分を占める)。
   // 長押しシートの他者待ちと同じく「選ぶ → 書く → もう一度押して移す」の流れにする
@@ -240,10 +242,13 @@ export default function InboxProcess() {
 
   const act = async (action: Action | "skip") => {
     if (!current || busy) return;
+    // 「後で」は片付けないので止めない(続けて送れる)
     if (action === "skip") {
       setSkipped((prev) => new Set(prev).add(current.id));
       return;
     }
+    // 次のカードが上がった直後の押下は捨てる。続けて押すと、読んでいない項目まで片付けていた(26回目)
+    if (!settled()) return;
     const patch: Record<string, unknown> = {};
     // 題名に書いた記法(#タグ due:明日 p1 @事業 ac:… など)を読む。取り込みと同じ読み方(#215)
     const typed = title.trim();

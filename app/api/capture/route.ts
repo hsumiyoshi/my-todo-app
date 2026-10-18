@@ -12,7 +12,8 @@ export async function GET(req: NextRequest) {
 
 /**
  * 写真を送って、取り込みのタスクを作る(#239)。multipart/form-data:
- * images(写真。複数)・sizes(各写真の "幅x高さ"。画面が縮めた後の大きさ)・note(AIへの一言)・reader(読むAI)
+ * images(写真。複数)・sizes(各写真の "幅x高さ"。画面が縮めた後の大きさ)・note(AIへの一言)・reader(読むAI)・
+ * clientId(端末が付けた識別子。押し直しを1件にまとめる)
  */
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
@@ -30,7 +31,12 @@ export async function POST(req: NextRequest) {
       files.map(async (f, i) => ({ data: Buffer.from(await f.arrayBuffer()), width: sizes[i]?.[0], height: sizes[i]?.[1] }))
     );
     const result = createCapture(
-      { images, note: String(form.get("note") ?? ""), reader: String(form.get("reader") ?? "") || undefined },
+      {
+        images,
+        note: String(form.get("note") ?? ""),
+        reader: String(form.get("reader") ?? "") || undefined,
+        clientId: String(form.get("clientId") ?? "") || undefined,
+      },
       actor
     );
     return NextResponse.json(result, { status: 201 });

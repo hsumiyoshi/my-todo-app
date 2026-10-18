@@ -2106,7 +2106,7 @@ export function listUnreviewed(): Task[] {
 }
 
 /**
- * AIの報告への人間の判断(#268)。approve=完了にする(記録のみ) / reject=直してほしい(todoへ戻し理由をコメント) /
+ * AIの報告への人間の判断(#268)。approve=完了にする(記録のみ) / reject=続けて依頼する(todoへ戻し、依頼の文をコメント) /
  * withdraw=取り下げる(完了にせず Archive へ片付ける) / undo=直前の「完了にする」「取り下げる」の取り消し
  */
 export function reviewTask(
@@ -3473,7 +3473,7 @@ export function completeTask(
   });
   if (!task) return null;
   const done = getTask(id) ?? task;
-  // AIの報告は、どれも人間が「完了にする」「直してほしい」「取り下げる」から選ぶ(#268)。
+  // AIの報告は、どれも人間が「完了にする」「続けて依頼する」「取り下げる」から選ぶ(#268・#271)。
   // 選ぶまで人間の番に残るので、必ず知らせる(質問しか届かず、報告に気づけなかった)。相談・調査は答えとして知らせる
   if (actor.startsWith("ai:")) notifyDelivered(done, actor, text, isConsultation(existing) ? { answered: true } : {});
   return {

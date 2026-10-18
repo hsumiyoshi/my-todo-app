@@ -109,6 +109,8 @@ for (let i = 0; i < 40; i++) {
   await m.locator(".process-actions .btn", { hasText: "後で" }).tap();
   await m.waitForTimeout(150);
 }
+// 26回目: カードが替わってから0.7秒は判断の押下を捨てる。人の間合いで押す
+await m.waitForTimeout(800);
 await m.locator(".process-actions .btn", { hasText: "Backlog" }).tap();
 await m.waitForTimeout(800);
 const ib = await get(inboxSched.id);
@@ -145,11 +147,12 @@ for (let i = 0; i < 30; i++) {
   if (t.includes("他者待ち締切超過")) { check("weekly: waiting_ext leaked into overdue", false); break; }
   // 持ち越し/締切超過どちらでも「1 今日やる」で進める
   await d.keyboard.press("1");
-  await d.waitForTimeout(500);
+  await d.waitForTimeout(800);
 }
 check("weekly: target due card reached", found);
 check("weekly: due card shows 新しい締切 input", (await d.locator(".weekly-date input").count()) === 1);
 await d.locator(".weekly-date input").fill(day(5));
+await d.waitForTimeout(800);
 // 3回目以降: 「日付を決め直す」に統一。過ぎた締切は新しいやる日に揃う
 await d.locator(".weekly-actions .btn", { hasText: "日付を決め直す" }).click();
 await d.waitForTimeout(800);
@@ -195,7 +198,7 @@ await d.waitForTimeout(1200);
 const panel = d.locator(".modal-panel .detail-question.report");
 check(
   "report: detail shows the same 3 choices",
-  (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/直してほしい/取り下げる",
+  (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/続けて依頼する/取り下げる",
   (await panel.locator(".question-option").allTextContents()).join("/")
 );
 await panel.locator(".question-option", { hasText: "取り下げる" }).click();

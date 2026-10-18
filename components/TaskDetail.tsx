@@ -32,6 +32,7 @@ import {
 } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
+import { echoedReportIds } from "@/lib/reportEcho";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -63,7 +64,7 @@ function describeActivity(item: ApiActivity): string {
   if (item.action === "review") {
     if (detail.result === "approve") return "完了にした";
     if (detail.result === "reject")
-      return `直してほしい${detail.reason ? `: ${detail.reason}` : ""}`;
+      return `続けて依頼${detail.reason ? `: ${detail.reason}` : ""}`;
     if (detail.result === "withdraw") return "取り下げた";
     if (detail.result === "auto") return "自動で完了";
     if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";
@@ -204,6 +205,13 @@ export default function TaskDetail({
   const taskRef = useRef(task);
   taskRef.current = task;
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
+  // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
+  const comments = useMemo(() => {
+    if (!activity) return null;
+    const list = activity.filter((a) => a.action === "comment");
+    const echoed = echoedReportIds(list);
+    return list.filter((a) => !echoed.has(a.id));
+  }, [activity]);
   const [children, setChildren] = useState<ApiTask[]>([]);
   const [deps, setDeps] = useState<TaskDeps>({ prerequisites: [], dependents: [] });
   const [subtaskTitle, setSubtaskTitle] = useState("");
@@ -945,7 +953,7 @@ export default function TaskDetail({
         )}
       {/* AIの報告は、質問と同じ形でその場で選ぶ(#268。AIの画面と同じ3つ) */}
       {task.status === "done" && task.completedBy?.startsWith("ai:") && (
-        <ReportPanel task={task} report={latestReport(activity)} onChanged={() => load(true)} />
+        <ReportPanel task={task} report={latestReport(activity)} lastReview={latestReview(activity)} onChanged={() => load(true)} />
       )}
       {pendingMove && (
         <div className="question-notice" role="status">
@@ -1329,7 +1337,7 @@ export default function TaskDetail({
       {task && <PhotoSection task={task} />}
       <div className="activity">
         <div className="section-heading">
-          コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})
+          コメント({comments === null ? "…" : comments.length})
         </div>
         {/* 入力中も流れの中に置き、フォーカス時にキーボードの上へスクロールする(TaskModal)。
             画面下に固定すると、iOS ではキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れる */}
@@ -1351,7 +1359,9 @@ export default function TaskDetail({
           {/* 完了にした報告へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
           {task?.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
             <div className="comment-answer-note" role="note">
-              完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください
+              {latestReview(activity) === "reject"
+                ? "やり直しを次の回に引き継いだため、このコメントはAIには届きません。次の回にコメントしてください"
+                : "完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください"}
             </div>
           )}
           {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
@@ -1373,12 +1383,11 @@ export default function TaskDetail({
             </button>
           </div>
         </div>
-        {activity === null ? (
+        {comments === null ? (
           <div className="activity-item">{loadFailed ? "オフラインのため未取得です(接続すると読み込みます)" : "読み込み中…"}</div>
         ) : (
           <div className="comments">
-            {activity
-              .filter((a) => a.action === "comment")
+            {comments
               .slice(0, commentLimit)
               .map((item) => {
                 const who = actorInfo(item.actor);
@@ -1396,10 +1405,10 @@ export default function TaskDetail({
                   </div>
                 );
               })}
-            {activity.filter((a) => a.action === "comment").length > commentLimit && (
+            {comments.length > commentLimit && (
               <button className="ghost-btn" onClick={() => setCommentLimit((v) => v + 50)}>
                 さらに表示(残り
-                {activity.filter((a) => a.action === "comment").length - commentLimit}件)
+                {comments.length - commentLimit}件)
               </button>
             )}
           </div>
@@ -1664,20 +1673,51 @@ function latestReport(activity: ApiActivity[] | null): string {
   return "";
 }
 
+/** 直近の報告への判断(approve / reject / withdraw / undo …)。履歴は新しい順 */
+function latestReview(activity: ApiActivity[] | null): string | null {
+  for (const a of activity ?? []) {
+    if (a.action !== "review") continue;
+    try {
+      return String((a.detail ? (JSON.parse(a.detail) as Record<string, unknown>) : {}).result ?? "") || null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** 報告の頭に出す長さ。全文は下のコメント欄にある */
 const REPORT_PREVIEW = 400;
 
 /**
  * AIの報告への判断(#268)。AIの画面と同じ3つから選ぶ。
- * 完了にする・取り下げるは数秒だけ取り消せる。直してほしいは書いた文がAIに渡る
+ * 完了にする・取り下げるは数秒だけ取り消せる。続けて依頼するは書いた文がAIに渡る(#271)
  */
-function ReportPanel({ task, report, onChanged }: { task: ApiTask; report: string; onChanged: () => void }) {
+function ReportPanel({
+  task,
+  report,
+  lastReview,
+  onChanged,
+}: {
+  task: ApiTask;
+  report: string;
+  lastReview: string | null;
+  onChanged: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
 
   if (task.reviewedAt) {
+    // 日課の「続けて依頼する」は次の回へ引き継ぎ、この回は判断済みで閉じる。「完了にしました」と出していた(26回目)
+    if (lastReview === "reject") {
+      return (
+        <div className="review-state pending">
+          ↩ 続けて依頼しました({relativeTime(task.reviewedAt)})。依頼は次の回に引き継ぎました
+        </div>
+      );
+    }
     const auto = task.reviewedBy === "policy:auto";
     return <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>;
   }
@@ -1742,7 +1782,7 @@ function ReportPanel({ task, report, onChanged }: { task: ApiTask; report: strin
             完了にする
           </button>
           <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy} onClick={() => setFixing(!fixing)}>
-            直してほしい
+            続けて依頼する
           </button>
           <button className="question-option" disabled={busy} onClick={() => decide("withdraw", `#${task.seq} を取り下げました`)}>
             取り下げる
@@ -1753,13 +1793,13 @@ function ReportPanel({ task, report, onChanged }: { task: ApiTask; report: strin
             className="question-free"
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) decide("reject", `#${task.seq} を直してほしいと伝えました。次のAIセッションに渡ります`);
+              if (text.trim()) decide("reject", `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`);
             }}
           >
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="直してほしい点(次のAIセッションに全文が渡ります)"
+              placeholder="続けて頼むこと(次のAIセッションに全文が渡ります)"
               enterKeyHint="send"
               autoFocus
               onKeyDown={(e) => {

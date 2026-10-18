@@ -47,7 +47,7 @@ function describe(item: FeedItem): string {
     if (item.action === "review") {
       if (detail.result === "approve") return "完了にした";
       if (detail.result === "reject")
-        return `直してほしい${detail.reason ? `: ${detail.reason}` : ""}`;
+        return `続けて依頼${detail.reason ? `: ${detail.reason}` : ""}`;
       if (detail.result === "withdraw") return "取り下げた";
       if (detail.result === "auto") return "自動で完了";
       if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";

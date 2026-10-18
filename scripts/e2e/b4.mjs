@@ -36,6 +36,8 @@ await d.locator(".process-start").click();
 await d.waitForURL(`${B}/process`);
 await d.waitForSelector(".process-card");
 check("process shows oldest first", (await d.locator(".process-card .task-id").textContent()) === `#${inbox[0].seq}`);
+// 26回目: カードが替わってから0.7秒は判断の押下を捨てる(連打で次のカードを片付けない)。人の間合いで押す
+const settle = () => d.waitForTimeout(800);
 // 1: today with title rewrite
 await d.locator(".process-title").fill(inbox[0].title + "(電話する)");
 await d.locator("body").click({ position: { x: 5, y: 5 } });
@@ -44,6 +46,7 @@ await d.waitForTimeout(600);
 let t = await get(inbox[0].id);
 check("1 → todo + scheduled today + title rewritten", t.status === "todo" && t.scheduledDate === today && t.title.endsWith("(電話する)"), JSON.stringify([t.status, t.scheduledDate, t.title]));
 // 4: AI with acceptance(8回目以降: 最初の「AIへ」で受け入れ条件の欄が出て、もう一度押すと移す)
+await settle();
 await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
 await d.waitForTimeout(200);
 check("4 first press asks acceptance", (await d.locator(".process-fields textarea").count()) === 1 && (await get(inbox[1].id)).status === "inbox");
@@ -53,6 +56,7 @@ await d.waitForTimeout(600);
 t = await get(inbox[1].id);
 check("4 → AI todo with acceptance", t.status === "todo" && t.assigneeType === "ai" && t.acceptance === "請求額をスクショで添付", JSON.stringify([t.status, t.assigneeType, t.acceptance]));
 // 4 without acceptance is allowed(空のまま2回押す)
+await settle();
 await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
 await d.waitForTimeout(200);
 await d.locator(".process-actions .btn", { hasText: "AIへ" }).click();
@@ -60,6 +64,7 @@ await d.waitForTimeout(600);
 t = await get(inbox[2].id);
 check("AI without acceptance allowed", t.status === "todo" && t.assigneeType === "ai");
 // 5 without waitingFor -> 1回目は欄を出す。空のまま2回目 -> 拒否
+await settle();
 await d.keyboard.press("5");
 await d.waitForTimeout(300);
 check("5 first press asks waitingFor", (await d.locator(".process-fields input").count()) === 1 && (await get(inbox[3].id)).status === "inbox");
@@ -76,6 +81,7 @@ check("5 → 待ち(Todo + 待ち相手)", t.status === "todo" && t.waitingFor =
 await d.keyboard.press("s");
 await d.waitForTimeout(200);
 check("s skips", (await d.locator(".process-card .task-id").textContent()) === `#${inbox[5].seq}` && (await get(inbox[4].id)).status === "inbox");
+await settle();
 await d.keyboard.press("6");
 await d.waitForTimeout(600);
 check("6 → done", (await get(inbox[5].id)).status === "done");

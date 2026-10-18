@@ -6,7 +6,7 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * AIの報告への判断: { action: "approve" | "reject" | "withdraw" | "undo", reason?: string }。
- * approve=完了にする / reject=直してほしい / withdraw=取り下げる / undo=直前の完了にする・取り下げるの取り消し
+ * approve=完了にする / reject=続けて依頼する / withdraw=取り下げる / undo=直前の完了にする・取り下げるの取り消し
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);

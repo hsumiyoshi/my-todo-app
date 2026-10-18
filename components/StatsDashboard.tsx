@@ -318,7 +318,7 @@ export default function StatsDashboard() {
           <div className="kpi-label">完了にするか選ぶ報告</div>
           <div className="kpi-value">{kpis.unreviewedCount}</div>
           <div className="kpi-delta">
-            30日: 完了{kpis.reviewApproved30d} / 直し{kpis.reviewRejected30d} / 取り下げ{kpis.reviewWithdrawn30d}
+            30日: 完了{kpis.reviewApproved30d} / 続けて依頼{kpis.reviewRejected30d} / 取り下げ{kpis.reviewWithdrawn30d}
             {kpis.reviewAvgHours30d !== null &&
               ` / 選ぶまで 平均${kpis.reviewAvgHours30d < 1 ? `${Math.round(kpis.reviewAvgHours30d * 60)}分` : `${kpis.reviewAvgHours30d.toFixed(1)}時間`}`}
           </div>

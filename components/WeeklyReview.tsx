@@ -26,6 +26,7 @@ import {
   UNDO_TOAST_MS,
 } from "./taskActions";
 import { DueChip, SchedChip } from "./RowParts";
+import { useSettleGuard } from "./useSettleGuard";
 import { addDays, fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import ReferenceHint from "./ReferenceHint";
@@ -154,6 +155,8 @@ function CardQueue({
   const [fresh, setFresh] = useState<Record<string, ApiTask>>({});
   const cards = [...tasks, ...revisit].map((t) => fresh[t.id] ?? t);
   const current = cards[idx] ?? null;
+  // 次のカードが上がった直後の押下は捨てる。続けて押すと、読んでいないカードまで動かしていた(26回目)
+  const settled = useSettleGuard(current ? `${idx}:${current.id}` : "");
   // 手順に載せた時の値。状態の照合はこちらと比べる(読み直した値どうしで比べると、送った完了を「今日やる」が Todo に戻した)
   const base = [...tasks, ...revisit][idx] ?? null;
   // 「今すぐ送る」で送れなかったカード。カードが替わるか送信待ちが無くなれば出さない(次のカードにも残っていた)
@@ -189,7 +192,7 @@ function CardQueue({
   }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (action: CardAction, dateOverride?: string) => {
-    if (!current || busy) return;
+    if (!current || busy || !settled()) return;
     // 押した時のカードの位置。結果が返るまでに位置が変わっていたら(前のカードの取り消しなど)進めない
     // (取り消して戻ったカードを、後ろのカードの完了が飛ばして消していた)
     const pressedAt = idx;
@@ -726,7 +729,7 @@ export default function WeeklyReview() {
                   </>
                 )}
               </li>
-              <li>直近30日の「直してほしい」 {data.retro.reviewRejected30d}件</li>
+              <li>直近30日の「続けて依頼する」 {data.retro.reviewRejected30d}件</li>
             </ul>
           ) : (
             <p>{data.retro === undefined ? "統計を読み込み中…" : "統計を読み込めませんでした"}</p>

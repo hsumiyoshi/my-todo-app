@@ -9,6 +9,7 @@ import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
+import { useSettleGuard } from "./useSettleGuard";
 import { actorInfo, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 
@@ -146,6 +147,8 @@ function turnLabel(t: FeedThread): string {
     case "ai":
       return t.started ? "AIが作業中" : "AIの受け取り待ち";
     default:
+      // 日課の「続けて依頼する」は次の回へ引き継ぎ、この回は判断済みで閉じる。完了と書かない(26回目)
+      if (t.messages[t.messages.length - 1]?.kind === "reject") return "続けて依頼した(次の回で受ける)";
       return t.task.reviewedBy === AUTO_REVIEWER ? "完了(自動承認)" : "完了";
   }
 }
@@ -153,7 +156,7 @@ function turnLabel(t: FeedThread): string {
 /**
  * AI画面(#196): 事業・プライベート・開発のAIに頼み、返事を読む。
  * Desktop で3人のAIを並べて使っていた形を、PCは3列・スマホはタブで再現する。
- * 返信・質問への回答・報告への判断(完了にする・直してほしい・取り下げる)は、その場でできる(詳細を開かなくてよい)。
+ * 返信・質問への回答・報告への判断(完了にする・続けて依頼する・取り下げる)は、その場でできる(詳細を開かなくてよい)。
  * 各列は「あなたの番」「AIの番」「完了」に分け、手を動かす物を上に置く(#208 のレビュー)
  */
 export default function AiView() {
@@ -375,8 +378,10 @@ function Column({
   const doneList = col.threads.filter((t) => t.phase === "done").sort(byNew);
   // 通知から開いた完了済みのやりとりは、たたんだ中に隠さない
   const doneOpen = showDone || doneList.some((t) => t.task.id === flash);
+  // 列の並び。選んだ報告が消えて次が上がった直後や、読み直しで並びが替わった直後の押下を捨てる(26回目)
+  const settled = useSettleGuard([...mineList, ...aiList, ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(","));
   const thread = (t: FeedThread, compact: boolean) => (
-    <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} />
+    <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
   );
 
   return (
@@ -521,7 +526,7 @@ function Message({ m, bySeq }: { m: FeedMessage; bySeq: Map<number, ApiTask> }) 
     m.kind === "request"
       ? "あなたの依頼"
       : m.kind === "reject"
-        ? "あなたの「直してほしい」"
+        ? "あなたの続けての依頼"
         : m.kind === "report"
           ? `${ai}の完了報告`
           : m.kind === "question"
@@ -566,6 +571,7 @@ function Thread({
   flash,
   bySeq,
   onDone,
+  settled,
 }: {
   col: FeedColumn;
   t: FeedThread;
@@ -574,6 +580,8 @@ function Thread({
   flash: boolean;
   bySeq: Map<number, ApiTask>;
   onDone: () => void;
+  /** 並びが替わった直後か。替わった直後の押下は、次のやりとりに当たるので捨てる */
+  settled: () => boolean;
 }) {
   const task = t.task;
   const [busy, setBusy] = useState(false);
@@ -656,7 +664,7 @@ function Thread({
     done(
       await run(
         () => call(`/api/review/${task.id}`, "POST", { action: "reject", reason: draft.trim() }),
-        `#${task.seq} を直してほしいと伝えました。次のAIセッションに渡ります`
+        `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`
       )
     );
   };
@@ -752,18 +760,18 @@ function Thread({
       ) : t.phase === "review" || (autoDone && box === "reject") ? (
         <div className="ai-act">
           {box === "reject" ? (
-            replyBox("送る", "直してほしい点(次のAIセッションに全文が渡ります)", () => void reject(), true)
+            replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true)
           ) : (
             // 報告の選択肢はいつも同じ3つ(#268)。質問の選択肢と同じ並びで出す
             <div className="ai-options">
-              <button type="button" className="btn small approve" disabled={busy} onClick={() => void approve()}>
+              <button type="button" className="btn small approve" disabled={busy} onClick={() => settled() && void approve()}>
                 完了にする
               </button>
               <button type="button" className="btn small" disabled={busy} onClick={() => setBox("reject")}>
-                直してほしい
+                続けて依頼する
               </button>
               {!autoDone && (
-                <button type="button" className="btn small ghost" disabled={busy} onClick={() => void withdraw()}>
+                <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void withdraw()}>
                   取り下げる
                 </button>
               )}
@@ -789,7 +797,7 @@ function Thread({
               </button>
               {autoDone && (
                 <button type="button" className="btn small" onClick={() => setBox("reject")}>
-                  直してほしい
+                  続けて依頼する
                 </button>
               )}
             </div>
@@ -802,7 +810,7 @@ function Thread({
           ) : (
             <div className="ai-options">
               {t.phase === "released" && (
-                <button type="button" className="btn small primary" disabled={busy} onClick={() => void askAgain()}>
+                <button type="button" className="btn small primary" disabled={busy} onClick={() => settled() && void askAgain()}>
                   もう一度頼む
                 </button>
               )}
@@ -813,10 +821,10 @@ function Thread({
               )}
               {task.assigneeType === "ai" && (
                 <>
-                  <button type="button" className="btn small ghost" disabled={busy} onClick={() => void setStatus("done", `#${task.seq} を完了にしました`)}>
+                  <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void setStatus("done", `#${task.seq} を完了にしました`)}>
                     完了にする
                   </button>
-                  <button type="button" className="btn small ghost" disabled={busy} onClick={() => void setStatus("archived", `#${task.seq} を取り下げました`)}>
+                  <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void setStatus("archived", `#${task.seq} を取り下げました`)}>
                     取り下げる
                   </button>
                 </>

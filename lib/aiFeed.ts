@@ -2,7 +2,8 @@ import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql } from "drizzle-
 import { getDb } from "./db";
 import { activityLog, questions, tasks } from "./schema";
 import { aiDisplayName, DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
-import { toApi, type Task } from "./tasks";
+import { SYSTEM_ACTOR, toApi, type Task } from "./tasks";
+import { echoedReportIds } from "./reportEcho";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -120,12 +121,36 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   // ---- 候補を集める(題名や本文はまだ読まない) ----
   const ids = new Set<string>();
   const add = (rows: { id: string }[]) => rows.forEach((r) => ids.add(r.id));
-  // 人間がこのAIに頼んだ物(返事がまだでも、頼んだことが見えるように)。終わっていない物は窓に関係なく出す
+  // 人間がこのAIに頼んだ物(返事がまだでも、頼んだことが見えるように)。終わっていない物は窓に関係なく出す。
+  // 日課の次回分(system の起票)も候補に入れる。差し戻しを引き継いだ回が、どの列にも出なかった(26回目)
   add(
     db
       .select({ id: tasks.id })
       .from(tasks)
-      .where(and(eq(tasks.assigneeId, aiId), eq(tasks.createdBy, "human"), sql`(${tasks.status} NOT IN ('done','archived') OR ${tasks.updatedAt} >= ${since})`))
+      .where(
+        and(
+          eq(tasks.assigneeId, aiId),
+          inArray(tasks.createdBy, ["human", SYSTEM_ACTOR]),
+          sql`(${tasks.status} NOT IN ('done','archived') OR ${tasks.updatedAt} >= ${since})`
+        )
+      )
+      .all()
+  );
+  // このAIの名指しで、人間が選ぶ前の報告は、誰が起票・完了しても出す。
+  // AIが起票して別のAIを名指しし、3人目のAIが完了した報告が、どの列にも出なかった(26回目)
+  add(
+    db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.assigneeType, "ai"),
+          eq(tasks.assigneeId, aiId),
+          isNull(tasks.reviewedAt),
+          like(tasks.completedBy, "ai:%"),
+          inArray(tasks.status, ["done", "archived"])
+        )
+      )
       .all()
   );
   // このAIが占有している物・完了した物(共有プールから拾った依頼)
@@ -211,10 +236,13 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     if (humanAsked && row.description?.trim()) {
       msgs.push({ key: "req", actor: "human", kind: "request", text: row.description.trim(), at: row.createdAt });
     }
+    // 報告と同じ文の先のコメントは出さない(同じ答えが2通並んでいた。#270)
+    const echoed = echoedReportIds(cs);
     for (const c of cs) {
       const d = parseDetail(c.detail);
       // 回答は質問の欄に添えて出す。取り下げ・台帳の注記は、やりとりではないので出さない
       if (d.kind === "answer" || d.kind === "withdraw" || d.kind === "note") continue;
+      if (echoed.has(c.id)) continue;
       const kind: FeedKind = d.kind === "report" ? "report" : d.kind === "reject" ? "reject" : "comment";
       msgs.push({ key: `c${c.id}`, actor: c.actor, kind, text: String(d.text ?? ""), at: c.createdAt });
     }
