@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { activityLog, questions, tasks } from "./schema";
 import { aiDisplayName, DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
 import { SYSTEM_ACTOR, toApi, type Task } from "./tasks";
+import { echoedReportIds } from "./reportEcho";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -235,10 +236,13 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     if (humanAsked && row.description?.trim()) {
       msgs.push({ key: "req", actor: "human", kind: "request", text: row.description.trim(), at: row.createdAt });
     }
+    // 報告と同じ文の先のコメントは出さない(同じ答えが2通並んでいた。#270)
+    const echoed = echoedReportIds(cs);
     for (const c of cs) {
       const d = parseDetail(c.detail);
       // 回答は質問の欄に添えて出す。取り下げ・台帳の注記は、やりとりではないので出さない
       if (d.kind === "answer" || d.kind === "withdraw" || d.kind === "note") continue;
+      if (echoed.has(c.id)) continue;
       const kind: FeedKind = d.kind === "report" ? "report" : d.kind === "reject" ? "reject" : "comment";
       msgs.push({ key: `c${c.id}`, actor: c.actor, kind, text: String(d.text ?? ""), at: c.createdAt });
     }

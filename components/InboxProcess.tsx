@@ -241,12 +241,14 @@ export default function InboxProcess() {
   }, [current?.id, current?.title, current?.acceptance, current?.waitingFor]);
 
   const act = async (action: Action | "skip") => {
-    // 次のカードが上がった直後の押下は捨てる。続けて押すと、読んでいない項目まで片付けていた(26回目)
-    if (!current || busy || !settled()) return;
+    if (!current || busy) return;
+    // 「後で」は片付けないので止めない(続けて送れる)
     if (action === "skip") {
       setSkipped((prev) => new Set(prev).add(current.id));
       return;
     }
+    // 次のカードが上がった直後の押下は捨てる。続けて押すと、読んでいない項目まで片付けていた(26回目)
+    if (!settled()) return;
     const patch: Record<string, unknown> = {};
     // 題名に書いた記法(#タグ due:明日 p1 @事業 ac:… など)を読む。取り込みと同じ読み方(#215)
     const typed = title.trim();

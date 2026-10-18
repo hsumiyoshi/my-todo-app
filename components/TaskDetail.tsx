@@ -32,6 +32,7 @@ import {
 } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
+import { echoedReportIds } from "@/lib/reportEcho";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -204,6 +205,13 @@ export default function TaskDetail({
   const taskRef = useRef(task);
   taskRef.current = task;
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
+  // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
+  const comments = useMemo(() => {
+    if (!activity) return null;
+    const list = activity.filter((a) => a.action === "comment");
+    const echoed = echoedReportIds(list);
+    return list.filter((a) => !echoed.has(a.id));
+  }, [activity]);
   const [children, setChildren] = useState<ApiTask[]>([]);
   const [deps, setDeps] = useState<TaskDeps>({ prerequisites: [], dependents: [] });
   const [subtaskTitle, setSubtaskTitle] = useState("");
@@ -1329,7 +1337,7 @@ export default function TaskDetail({
       {task && <PhotoSection task={task} />}
       <div className="activity">
         <div className="section-heading">
-          コメント({activity === null ? "…" : activity.filter((a) => a.action === "comment").length})
+          コメント({comments === null ? "…" : comments.length})
         </div>
         {/* 入力中も流れの中に置き、フォーカス時にキーボードの上へスクロールする(TaskModal)。
             画面下に固定すると、iOS ではキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れる */}
@@ -1375,12 +1383,11 @@ export default function TaskDetail({
             </button>
           </div>
         </div>
-        {activity === null ? (
+        {comments === null ? (
           <div className="activity-item">{loadFailed ? "オフラインのため未取得です(接続すると読み込みます)" : "読み込み中…"}</div>
         ) : (
           <div className="comments">
-            {activity
-              .filter((a) => a.action === "comment")
+            {comments
               .slice(0, commentLimit)
               .map((item) => {
                 const who = actorInfo(item.actor);
@@ -1398,10 +1405,10 @@ export default function TaskDetail({
                   </div>
                 );
               })}
-            {activity.filter((a) => a.action === "comment").length > commentLimit && (
+            {comments.length > commentLimit && (
               <button className="ghost-btn" onClick={() => setCommentLimit((v) => v + 50)}>
                 さらに表示(残り
-                {activity.filter((a) => a.action === "comment").length - commentLimit}件)
+                {comments.length - commentLimit}件)
               </button>
             )}
           </div>

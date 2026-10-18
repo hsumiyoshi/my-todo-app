@@ -8,7 +8,7 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { completeTask, createTask, reviewTask, updateTask } from "../lib/tasks";
+import { addComment, completeTask, createTask, reviewTask, updateTask } from "../lib/tasks";
 import { setPrerequisites } from "../lib/deps";
 import { sessionView } from "../lib/aiView";
 import { aiFeedColumn } from "../lib/aiFeed";
@@ -104,4 +104,23 @@ test("名指しの無い依頼の選ぶ前の報告は、21日より前の完了
   getDb().update(activityLog).set({ createdAt: old }).where(eq(activityLog.taskId, t.id)).run();
   const th = aiFeedColumn(DEV, "開発AI").threads.find((x) => x.task.id === t.id);
   assert.equal(th?.phase, "review");
+});
+
+test("#270 AIが答えをコメントで書いてから同じ文で報告しても、AI画面には1通だけ出す", () => {
+  const t = createTask({ title: "R26 答えの二重", status: "todo", assigneeType: "ai", assigneeId: BIZ }, "human");
+  updateTask(t.id, { status: "doing" }, `ai:${BIZ}`);
+  const answer = "見ました。要点は3つです。\n- 1つ目\n- 2つ目";
+  addComment(t.id, answer, `ai:${BIZ}`);
+  completeTask(t.id, answer, `ai:${BIZ}`);
+  const th = aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === t.id)!;
+  const bodies = th.messages.filter((m) => m.text.includes("要点は3つ"));
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].kind, "report");
+  // 違う文のコメントは残す
+  const u = createTask({ title: "R26 途中経過は残す", status: "todo", assigneeType: "ai", assigneeId: BIZ }, "human");
+  updateTask(u.id, { status: "doing" }, `ai:${BIZ}`);
+  addComment(u.id, "調べ始めました", `ai:${BIZ}`);
+  completeTask(u.id, "答えはAです", `ai:${BIZ}`);
+  const th2 = aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === u.id)!;
+  assert.deepEqual(th2.messages.map((m) => m.kind).filter((k) => k !== "request"), ["comment", "report"]);
 });

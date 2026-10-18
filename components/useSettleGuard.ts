@@ -12,8 +12,11 @@ export const SETTLE_MS = 700;
  */
 export function useSettleGuard(key: string): () => boolean {
   const changedAt = useRef(0);
+  const prevKey = useRef("");
   useEffect(() => {
-    changedAt.current = Date.now();
+    // 最初に出た時(前に何も無かった時)は止めない。替わった時だけ止める
+    if (prevKey.current) changedAt.current = Date.now();
+    prevKey.current = key;
   }, [key]);
   return useCallback(() => Date.now() - changedAt.current >= SETTLE_MS, []);
 }

@@ -125,8 +125,11 @@ for (let i = 0; i < 40; i++) {
     const now = await d.locator(".weekly-card .weekly-title").textContent({ timeout: 500 }).catch(() => "");
     if (now !== t) break;
   }
+  await d.waitForTimeout(800);
 }
 await d.locator(".weekly-date input").fill(day(6));
+// 26回目: カードが替わってから0.7秒は判断の押下を捨てる。人の間合いで押す
+await d.waitForTimeout(800);
 await d.locator(".weekly-actions .btn", { hasText: "日付を決め直す" }).click();
 await d.waitForTimeout(800);
 const ot = await get(overdueT.id);
