@@ -65,6 +65,7 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む。
    humanComments / answers / comments は連投された指示・重ねた質問の回答(2件以上の時)なので、すべて読んで答える。
    changedFields は着手後に人間が書き換えた欄なので、get_briefing で読み直す。
+   inProgress の otherAiComments は、ほかのAIが占有中に書いた申し送り。読むだけでよく、返事は要らない。
    delegatedTodo の withdrawnQuestion は人間が答えずに取り下げた質問、completionReverted は人間が完了を取り消した印。
    delegatedTodo のうち `urgent` の付いた物は締切が3日以内なので先に取る。
    answered の `followUp` は回答の後に人間が足した補足。`resume` の手順で再開する
@@ -92,10 +93,13 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    `archiveRequested` があれば、人間は片付けを望んだ可能性がある。どの欄に出ても着手せず、「Archive する」「続ける」を聞き直す。next_ai_tasks では `reask` に入る。
    add_comment は、人間のコメントへの返事として書いた時だけ人間に通知が届く(同じタスクの返信は1通にまとまる)。
    それ以外の add_comment は通知されず、他のセッションの候補にも出続ける。
+   ほかのAIが作業占有中のタスクにも add_comment は書ける。占有しているAIへの申し送りになり、人間への返事には数えない(#275)。
+   手がかりを渡すために、別のタスクを立てなくてよい
    complete_task の報告は、いつも人間に通知が届く
 6. 新しい宿題は quick 記法で登録: `◯◯を直す #dev due:tomorrow @ai p1 ac:テストが通ること`
    (`@ai`=AI委任でTodo直行、`p1`=優先度、`ac:`以降=受け入れ条件)
 7. 「やると決めたが着手は先」は status=backlog と sched:日付 を両方渡す(予定日に自動浮上)。
+   作業中のタスクの予定日を今日より先へ動かすと、データベースが作業中を解いて Todo に戻す(#275)。作業中のまま延ばさない。
    quick 記法の `sched:` だけでは Todo に入る
 8. 勝手に削除・archived にしない。AIが削除できるのは、自分が起票して人間の手が入っていない物だけ
 9. 人間が書いたタイトル・受け入れ条件・繰り返しは変えない(変えたい時は ask_human で提案する)。

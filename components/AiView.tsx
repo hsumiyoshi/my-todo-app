@@ -36,6 +36,7 @@ interface FeedThread {
   phase: Phase;
   canReply: boolean;
   started: boolean;
+  working: boolean;
 }
 interface FeedColumn {
   id: string;
@@ -146,7 +147,8 @@ function turnLabel(t: FeedThread): string {
     case "released":
       return "名指しが外れ、誰も拾っていません";
     case "ai":
-      return t.started ? "AIが作業中" : "AIの受け取り待ち";
+      // 「作業中」は占有している時だけ。占有が無く、AIが返した物は受け取り済み(#275)
+      return t.working ? "AIが作業中" : t.started ? "AIが受け取り済み" : "AIの受け取り待ち";
     case "later":
       // 予定日が先の物は、AIもその日まで動かない(#274)
       return t.task.scheduledDate ? `予定日 ${fmtShort(t.task.scheduledDate)} まで待つ` : "予定日まで待つ";

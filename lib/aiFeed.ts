@@ -50,8 +50,10 @@ export interface FeedThread {
   phase: FeedPhase;
   /** ここからの返信が、このAIの作業キューに届くか(AI担当で、名指しがこのAIか無い物) */
   canReply: boolean;
-  /** AIが受け取ったか(占有・作業中・人間の最後の発言より後の発言のどれか) */
+  /** AIが受け取ったか(占有したか、人間の最後の発言より後に書いたか) */
   started: boolean;
+  /** このAIが今占有して作業しているか。「AIが作業中」はこの時だけ出す(#275) */
+  working: boolean;
 }
 
 export interface FeedColumn {
@@ -296,7 +298,9 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       needsReview,
       phase,
       canReply: row.assigneeType === "ai" && (!row.assigneeId || row.assigneeId === aiId) && OPEN(row.status),
-      started: !!row.claimedBy?.startsWith("ai:") || row.status === "doing" || (!!lastAiAt && lastAiAt > humanLast),
+      // 状態が作業中なだけでは受け取りに数えない。人間が作業中にした物や、作業中のまま置かれた物があった(#275)
+      started: !!row.claimedBy?.startsWith("ai:") || (!!lastAiAt && lastAiAt > humanLast),
+      working: row.claimedBy === actor && claimActive(row),
     });
   }
 

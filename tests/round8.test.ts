@@ -110,11 +110,11 @@ test("A3: 未検収のAIの完了を人間が Archive しても、検収に残�
   assert.equal(reviewTask(t.id, "approve", undefined, "human")!.reviewedBy, "human");
 });
 
-test("A4: 他のセッションの占有中は、AIは削除もコメントもできない(人間はできる)", () => {
+test("A4: 他のセッションの占有中は、AIは削除できない。コメントは申し送りとして書ける(#275。人間はどちらもできる)", () => {
   const t = createTask({ title: "A4", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   assert.throws(() => deleteTask(t.id, AI2));
-  assert.throws(() => addComment(t.id, "横から", AI2));
+  assert.ok(addComment(t.id, "横から", AI2));
   assert.ok(addComment(t.id, "人間の指示", "human"));
   assert.ok(addComment(t.id, "途中経過", AI1));
 });

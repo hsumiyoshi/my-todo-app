@@ -25,6 +25,7 @@ import {
   unrepliedInstructions,
   latestRejectionByTask,
   lastScheduleChangeAt,
+  relaysSince,
   startedAt,
   listAnswered,
   listNeedsResponse,
@@ -215,10 +216,13 @@ export function sessionView(me: Actor): SessionView {
       const humanStarted = t.assigneeType !== "ai" && humanTookOver(t.id, me);
       // 前のセッションへの指示で、まだ誰も返していない物も添える(着手より前なので作業中の欄に出なかった)
       const earlier = priorSessionInstructions(t.id, me, start);
+      // 占有中に、ほかのAIが書いた申し送り(#275。返事は要らない)
+      const relays = relaysSince(t.id, me, start);
       return item(t, {
         claimedAt: t.claimedAt,
         ...humanNote(t, start, true),
         ...(earlier.length ? { earlierInstructions: earlier } : {}),
+        ...(relays.length ? { otherAiComments: relays } : {}),
         ...(changed.length ? { changedFields: changed } : {}),
         ...(humanStarted ? { humanStarted: true } : {}),
       });

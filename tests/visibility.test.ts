@@ -195,9 +195,12 @@ test("A6/D2: 名指しの寿命は予定日から数える(先送りした当日
 });
 
 test("A6: 先送り中(予定日が未来)の作業中は、占有が切れても戻さない", () => {
-  const t = pooled("A6 先送り中の作業");
-  updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { scheduledDate: day(7) }, "human");
+  // 予定日を先へ動かすと、その場で作業中を解く(#275)。先に始めた作業中(状態を明示)は、占有が切れても戻さない
+  const moved = pooled("A6 先送りした作業");
+  updateTask(moved.id, { status: "doing" }, AI1);
+  assert.equal(updateTask(moved.id, { scheduledDate: day(7) }, "human")?.status, "todo");
+  const t = pooled("A6 先に始めた作業");
+  updateTask(t.id, { status: "doing", scheduledDate: day(7) }, AI1);
   backdate(t.id, { claimedAt: ago(30), updatedAt: ago(30) });
   releaseStaleAssignments();
   assert.equal(getTask(t.id)!.status, "doing");
