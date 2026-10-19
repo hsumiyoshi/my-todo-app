@@ -195,7 +195,8 @@ export interface GraphEdge {
 }
 
 /**
- * 依存図。矢印のどちらかの端が終わっていない物だけを出す(片付いた連なりは図から外す)。
+ * 依存図。つながった塊(計画)の中に終わっていない物が1つでもあれば、塊ごと出す。
+ * 塊がまるごと片付いたら図から外す(#286。矢印ごとに外していたので、動いている計画から終わった段が抜けた)。
  * project を渡すと、その project のタスクが端にある矢印だけにする
  */
 export function dependencyGraph(opts: { project?: string; includeDone?: boolean } = {}): { nodes: GraphNode[]; edges: GraphEdge[] } {
@@ -204,14 +205,26 @@ export function dependencyGraph(opts: { project?: string; includeDone?: boolean 
   if (all.length === 0) return { nodes: [], edges: [] };
   const ids = [...new Set(all.flatMap((e) => [e.taskId, e.dependsOn]))];
   const rows = new Map(db.select().from(tasks).where(inArray(tasks.id, ids)).all().map((r) => [r.id, r]));
-  const edges = all.filter((e) => {
+  const inScope = all.filter((e) => {
     const a = rows.get(e.dependsOn);
     const b = rows.get(e.taskId);
     if (!a || !b) return false;
-    if (!opts.includeDone && RESOLVED.includes(a.status) && RESOLVED.includes(b.status)) return false;
     if (opts.project && a.project !== opts.project && b.project !== opts.project) return false;
     return true;
   });
+  // 矢印でつながった塊を求め、終わっていない物を含む塊だけを残す
+  const root = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (root.has(r) && root.get(r) !== r) r = root.get(r)!;
+    root.set(x, r);
+    return r;
+  };
+  for (const e of inScope) root.set(find(e.taskId), find(e.dependsOn));
+  const liveRoots = new Set(
+    inScope.flatMap((e) => [e.taskId, e.dependsOn]).filter((id) => !RESOLVED.includes(rows.get(id)!.status)).map(find)
+  );
+  const edges = opts.includeDone ? inScope : inScope.filter((e) => liveRoots.has(find(e.taskId)));
   const used = new Set(edges.flatMap((e) => [e.taskId, e.dependsOn]));
   const nodes: GraphNode[] = [...used].map((id) => {
     const t = rows.get(id)!;
