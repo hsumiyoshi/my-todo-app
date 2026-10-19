@@ -24,6 +24,11 @@ export function weekEnd(today: string = todayLocal()): string {
   return addDays(today, (7 - new Date(`${today}T00:00:00`).getDay()) % 7);
 }
 
+/** カレンダーの週の頭 = その日を含む週の日曜(#285 で月曜始まりから改めた) */
+export function weekStartOf(date: string): string {
+  return addDays(date, -new Date(`${date}T00:00:00`).getDay());
+}
+
 /** 次の月曜 */
 export function nextMonday(today: string = todayLocal()): string {
   const diff = (1 - new Date(`${today}T00:00:00`).getDay() + 7) % 7 || 7;
