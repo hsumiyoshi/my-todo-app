@@ -4,7 +4,7 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addComment, addNote, claimTask, createTask, getTask, isPlaceholderTitle, lastCommentIsHumanInstruction, setAiDigest, updateTask } from "../lib/tasks";
+import { addComment, addNote, claimTask, createTask, getTask, humanAwaitsReply, isPlaceholderTitle, setAiDigest, updateTask } from "../lib/tasks";
 import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
 import { activityLog } from "../lib/schema";
@@ -54,22 +54,34 @@ test("#114 作業指示書に要約・現状を出す", () => {
   assert.match(buildBriefing(t.id)!.markdown, /AIの要約・現状[\s\S]*記事の要約/);
 });
 
-test("#115 最後のコメントが人間の指示なら、AIの返事として通知の対象にする", () => {
+test("#115 人間のコメントの後のAIの発言は、通知の対象にする。続けて書いた2通目以降も(#278)", () => {
   const t = createTask({ title: "返信", status: "todo", assigneeType: "ai" }, "human");
   addComment(t.id, "これ調べて", "human");
-  assert.equal(lastCommentIsHumanInstruction(t.id), true);
+  assert.equal(humanAwaitsReply(t.id), true);
   addNote(t.id, "📅 予定日を変えた", "human");
-  assert.equal(lastCommentIsHumanInstruction(t.id), true, "定型記録は飛ばす");
-  addComment(t.id, "調べました", AI1);
-  assert.equal(lastCommentIsHumanInstruction(t.id), false, "AIが返した後は対象にしない");
+  assert.equal(humanAwaitsReply(t.id), true, "定型記録は飛ばす");
+  addComment(t.id, "調べ始めました", AI1);
+  assert.equal(humanAwaitsReply(t.id), true, "AIが返した後も、人間がまた書くまで対象にする");
+  addComment(t.id, "【回答】Aです", AI1);
+  assert.equal(humanAwaitsReply(t.id), true);
 });
 
-test("#115 回答への受け取りや、コメントの無いタスクでは通知の対象にしない", () => {
+test("#115 選択肢を選んだだけの回答の後と、人間が書いていないタスクでは通知の対象にしない", () => {
   const t = createTask({ title: "回答", status: "todo", assigneeType: "ai" }, "human");
-  assert.equal(lastCommentIsHumanInstruction(t.id), false);
+  assert.equal(humanAwaitsReply(t.id), false);
   const q = askQuestion(t.id, "形式は?", ["CSV", "JSON"], AI1);
   answerQuestion(q.id, "CSV", "human");
-  assert.equal(lastCommentIsHumanInstruction(t.id), false);
+  assert.equal(humanAwaitsReply(t.id), false);
+});
+
+test("#278 回答欄に自分で書いた文(選択肢以外)の後のAIの発言は、通知の対象にする", () => {
+  const t = createTask({ title: "回答欄の問い", status: "todo", assigneeType: "ai" }, "human");
+  const q = askQuestion(t.id, "どの方法にしますか", ["A. 外部の字幕サービス", "B. 自前のパソコン"], AI1);
+  answerQuestion(q.id, "今日はできないかも。今後も続けるなら自前のパソコンがいいか", "human");
+  assert.equal(humanAwaitsReply(t.id), true);
+  addComment(t.id, "途中の結果です", AI1);
+  addComment(t.id, "【回答】自前のパソコンがおすすめです", AI1);
+  assert.equal(humanAwaitsReply(t.id), true, "途中の結果の後の答えも知らせる");
 });
 
 test("#114 仮の題名(「あとでよむ」系・URLだけ)を見分ける", () => {
