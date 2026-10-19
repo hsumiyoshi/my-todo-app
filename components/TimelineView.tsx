@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import AttentionBell from "./AttentionBell";
-import CalendarView, { mondayOf } from "./CalendarView";
+import CalendarView from "./CalendarView";
 import TaskModal from "./TaskModal";
 import TimelinePane, { shiftDate, todayLocal } from "./TimelinePane";
 import type { ApiTask } from "./types";
+import { weekStartOf } from "./dates";
 
 type Mode = "day" | "week" | "month";
 const MODES: { id: Mode; label: string }[] = [
@@ -25,7 +26,7 @@ function periodOf(mode: Mode, date: string, today: string): { label: string; cur
     return { label: `${year}${md(date)}(${dow})`, current: date === today };
   }
   if (mode === "week") {
-    const from = mondayOf(date);
+    const from = weekStartOf(date);
     const to = shiftDate(from, 6);
     return { label: `${md(from)}〜${md(to)}`, current: from <= today && today <= to };
   }

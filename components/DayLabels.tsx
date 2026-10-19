@@ -19,8 +19,8 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const spanClass = (l: DayLabel) =>
   l.span
     ? ` span${l.span.index === 1 ? " span-start" : ""}${l.span.index === l.span.total ? " span-end" : ""}${
-        // 続きの日(週の頭=月曜を除く)。月のマスでは文字を隠して帯だけにする(細いマスで名前が何度も切れて並んだ)
-        l.span.index > 1 && new Date(`${l.date}T00:00:00`).getDay() !== 1 ? " span-cont" : ""
+        // 続きの日(週の頭=日曜を除く。#285)。月のマスでは文字を隠して帯だけにする(細いマスで名前が何度も切れて並んだ)
+        l.span.index > 1 && new Date(`${l.date}T00:00:00`).getDay() !== 0 ? " span-cont" : ""
       }`
     : "";
 

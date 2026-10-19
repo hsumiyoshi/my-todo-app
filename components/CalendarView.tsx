@@ -16,6 +16,7 @@ import {
   type Placing,
 } from "./placeMode";
 import { usePolling } from "./usePolling";
+import { weekStartOf } from "./dates";
 import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
 import StatusIcon from "./StatusIcon";
 import { placeOf } from "@/lib/place";
@@ -36,16 +37,11 @@ import {
 
 export type CalendarMode = "week" | "month";
 
-const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
+// 日曜始まり(#285)
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+const isWeekend = (i: number) => i === 0 || i === 6;
 /** 月表示で1日に出す件数。超えた分は「+n件」にまとめ、押すとその日を開く */
 const MONTH_CELL_MAX = 3;
-
-/** その日を含む週の月曜(週次レビューと同じく月曜始まり) */
-export function mondayOf(date: string): string {
-  const d = new Date(`${date}T00:00:00`);
-  const offset = (d.getDay() + 6) % 7;
-  return shiftDate(date, -offset);
-}
 
 function firstOfMonth(date: string): string {
   return `${date.slice(0, 7)}-01`;
@@ -122,7 +118,7 @@ export default function CalendarView({
   const router = useRouter();
   const today = todayLocal();
   const days = useMemo(() => {
-    const start = mode === "week" ? mondayOf(date) : mondayOf(firstOfMonth(date));
+    const start = mode === "week" ? weekStartOf(date) : weekStartOf(firstOfMonth(date));
     const count = mode === "week" ? 7 : 42;
     return Array.from({ length: count }, (_, i) => shiftDate(start, i));
   }, [mode, date]);
@@ -419,7 +415,7 @@ function WeekGrid({
           <button
             key={day}
             type="button"
-            className={`cal-day-head ${day === today ? "today" : ""} ${i >= 5 ? "weekend" : ""} ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
+            className={`cal-day-head ${day === today ? "today" : ""} ${isWeekend(i) ? "weekend" : ""} ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
             onClick={() => onOpenDay(day)}
             title={[...(labels.get(day) ?? []).map((l) => l.label), "この日のタイムラインを開く"].join(" / ")}
           >
@@ -625,7 +621,7 @@ function MonthGrid({
     <div className="cal-month">
       <div className="cal-month-head">
         {WEEKDAYS.map((w, i) => (
-          <div key={w} className={`cal-month-dow ${i >= 5 ? "weekend" : ""}`}>
+          <div key={w} className={`cal-month-dow ${isWeekend(i) ? "weekend" : ""}`}>
             {w}
           </div>
         ))}
