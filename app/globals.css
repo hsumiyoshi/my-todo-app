@@ -5504,7 +5504,9 @@ button.horizon-head {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  min-height: 92px;
+  /* PC でも画面の残りの高さを6週で分ける(92px のままだと、下に 180px ほど空いて縦が窮屈だった。#287)。
+     1日に出す件数も、この式に合わせて CalendarView が数える */
+  min-height: max(92px, calc((100dvh - 150px) / 6));
   padding: 2px;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);

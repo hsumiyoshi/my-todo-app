@@ -40,8 +40,28 @@ export type CalendarMode = "week" | "month";
 // 日曜始まり(#285)
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 const isWeekend = (i: number) => i === 0 || i === 6;
-/** 月表示で1日に出す件数。超えた分は「+n件」にまとめ、押すとその日を開く */
+/** 月表示で1日に出す件数(少なくとも)。超えた分は「+n件」にまとめ、押すとその日を開く */
 const MONTH_CELL_MAX = 3;
+
+/**
+ * PC の月表示で1日に出す件数。マスは画面の高さを6週で分けるので(#287)、入るだけ出す。
+ * CSS の高さの式と同じ式で数える(マスの実の高さで数えると、札が増えてマスが伸び、また増える)
+ */
+function useMonthCellMax(): number {
+  const [max, setMax] = useState(MONTH_CELL_MAX);
+  useEffect(() => {
+    const update = () => {
+      if (isPhoneWidth()) return setMax(MONTH_CELL_MAX);
+      const cell = Math.max(92, (window.innerHeight - 150) / 6);
+      // 日付の行(約22px)と「+n件」(約19px)を除いた高さに、札(16px+隙間2px)が何枚入るか
+      setMax(Math.max(MONTH_CELL_MAX, Math.floor((cell - 42) / 18.5)));
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return max;
+}
 
 function firstOfMonth(date: string): string {
   return `${date.slice(0, 7)}-01`;
@@ -617,6 +637,7 @@ function MonthGrid({
   onOpenDay: (date: string) => void;
   onEdit: (task: ApiTask) => void;
 }) {
+  const cellMax = useMonthCellMax();
   return (
     <div className="cal-month">
       <div className="cal-month-head">
@@ -632,7 +653,7 @@ function MonthGrid({
           const all = itemsOn(tasks, day);
           const items = all.filter((it) => !struckOf(it.task));
           const done = all.length - items.length;
-          const shown = items.slice(0, MONTH_CELL_MAX);
+          const shown = items.slice(0, cellMax);
           const rest = items.length - shown.length;
           return (
             <div
