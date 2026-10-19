@@ -13,6 +13,7 @@ import { useSettleGuard } from "./useSettleGuard";
 import { actorInfo, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 import { fmtShort } from "./dates";
+import { compactMessages } from "./feedMessages";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
 interface FeedMessage {
@@ -722,8 +723,8 @@ function Thread({
 
   const openQ = t.openQuestionId != null ? t.messages.find((m) => m.question?.id === t.openQuestionId) : undefined;
   const consult = task.tags.filter((tag) => KIND_TAGS.includes(tag));
-  // AIの番・完了は、最後の1件だけを出す(人間の番だけを読み込ませる)
-  const msgs = compact && !showAll ? t.messages.slice(-1) : t.messages;
+  // AIの番・完了は、あなたの最後の発言の後のAIの発言だけを出す(無ければ最後の1件。人間の番だけを読み込ませる)
+  const msgs = compact && !showAll ? compactMessages(t.messages, t.lastHumanAt) : t.messages;
   const hidden = t.messages.length - msgs.length;
   const autoDone = t.phase === "done" && task.reviewedBy === AUTO_REVIEWER;
 

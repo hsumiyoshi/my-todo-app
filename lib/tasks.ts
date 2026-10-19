@@ -1928,8 +1928,8 @@ export function addComment(id: string, text: string, actor: Actor, kind?: Commen
   // 占有しているAIへの申し送りとして記録する(kind: note)。人間への返事にも、AIの受け取りにも数えない
   const relay = !kind && heldByOtherAi(existing, actor);
   if (!relay) assertNotHeldByOther(existing, actor, "comment");
-  // AIが人間のコメントに返す時は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
-  const replying = !relay && actor.startsWith("ai:") && !kind && lastCommentIsHumanInstruction(id);
+  // 人間が書いた後のAIの発言は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
+  const replying = !relay && actor.startsWith("ai:") && !kind && humanAwaitsReply(id);
   logActivity(
     id,
     actor,
@@ -1976,17 +1976,21 @@ export function setAiDigest(id: string, text: unknown, actor: Actor): Task | nul
   return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
 }
 
-/** 最後のコメント(定型記録と system を除く)が、人間の書いた指示か */
-export function lastCommentIsHumanInstruction(id: string): boolean {
+/**
+ * AIのコメントを人間に知らせるか(#278)。人間の最後の発言が、ふつうのコメントか、回答欄に書いた文(選択肢以外)なら知らせる。
+ * その後のAIの発言も、人間がまた書くまで毎回知らせる(同じタスクの通知は端末で1通にまとまる)。
+ * #269 で、人間の問いへの答えがAIの3通目になり、通知が出なかった。回答欄に書いた問いへの答えも同じだった。
+ * 選択肢を選んだだけの回答の後は知らせない(受け取りの返事で通知が増えるため)
+ */
+export function humanAwaitsReply(id: string): boolean {
   const rows = getDb()
-    .select({ actor: activityLog.actor, detail: activityLog.detail })
+    .select({ actor: activityLog.actor, detail: activityLog.detail, createdAt: activityLog.createdAt })
     .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment")))
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), eq(activityLog.actor, "human")))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(20)
     .all();
   for (const r of rows) {
-    if (r.actor === SYSTEM_ACTOR) continue;
     let kind: string | undefined;
     try {
       kind = JSON.parse(r.detail ?? "{}").kind;
@@ -1994,9 +1998,30 @@ export function lastCommentIsHumanInstruction(id: string): boolean {
       continue;
     }
     if (kind === "note") continue;
-    return r.actor === "human" && !kind;
+    if (!kind) return true;
+    return kind === "answer" && answeredInOwnWords(id, r.createdAt);
   }
   return false;
+}
+
+/** at の回答が、選択肢ではなく人間が自分で書いた文か(選択肢の無い質問への回答も含む) */
+function answeredInOwnWords(id: string, at: string): boolean {
+  const until = new Date(Date.parse(at) + 1000).toISOString();
+  const q = getDb()
+    .select({ answer: questions.answer, options: questions.options })
+    .from(questions)
+    .where(and(eq(questions.taskId, id), eq(questions.answeredBy, "human"), lte(questions.answeredAt, until)))
+    .orderBy(desc(questions.answeredAt), desc(questions.id))
+    .get();
+  if (!q?.answer) return false;
+  let options: string[] = [];
+  try {
+    const v = JSON.parse(q.options ?? "[]");
+    if (Array.isArray(v)) options = v.map(String);
+  } catch {
+    // 壊れた選択肢は、選択肢の無い質問として扱う
+  }
+  return !options.some((o) => o.trim() === q.answer!.trim());
 }
 
 /**
