@@ -8179,3 +8179,19 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .detail-question.report {
   border-left-color: var(--accent);
 }
+
+/* 追加の画面の詳細(#281)。長いメモは数行で止め、中で送る */
+.mqa-desc {
+  display: block;
+  margin-top: 6px;
+  padding: 7px 10px;
+  font-family: inherit;
+  line-height: 1.45;
+  max-height: 8.5em;
+  overflow-y: auto;
+}
+.mqa-desc:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}

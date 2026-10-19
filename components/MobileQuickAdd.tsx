@@ -33,6 +33,8 @@ interface Picks {
   priority: number | null;
   project: string | null;
   tags: string[];
+  /** 詳細(説明)。あとで読むリンクやメモを、追加と同時に入れる(#281) */
+  description: string;
   /** 置き場。null は自動(日付か締切かAIなら Todo、それ以外は Inbox) */
   place: string | null;
   waitFor: string;
@@ -48,6 +50,7 @@ const EMPTY: Picks = {
   priority: null,
   project: null,
   tags: [],
+  description: "",
   place: null,
   waitFor: "",
 };
@@ -133,9 +136,10 @@ export default function MobileQuickAdd() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
-      if (saved) {
-        setValueRaw(saved);
-        const meta = JSON.parse(localStorage.getItem(`${DRAFT_KEY}:meta`) ?? "null") as Partial<Picks> | null;
+      const meta = JSON.parse(localStorage.getItem(`${DRAFT_KEY}:meta`) ?? "null") as Partial<Picks> | null;
+      // 詳細だけ先に貼った下書きも戻す(リンクを貼ってから題名を考えることがある)
+      if (saved || meta?.description) {
+        if (saved) setValueRaw(saved);
         if (meta) setPicksRaw({ ...EMPTY, ...meta });
       } else {
         // 30分以内に追加していれば、そのプロジェクトとタグを引き継ぐ
@@ -147,11 +151,11 @@ export default function MobileQuickAdd() {
     }
     restored.current = true;
   }, []);
-  // 選んだ欄も本文と一緒に退避する。本文が無ければ消す(数日後の別の追加の既定にしない)
+  // 選んだ欄も本文と一緒に退避する。本文も詳細も無ければ消す(数日後の別の追加の既定にしない)
   useEffect(() => {
     if (!restored.current) return;
     try {
-      if (value.trim()) localStorage.setItem(`${DRAFT_KEY}:meta`, JSON.stringify(picks));
+      if (value.trim() || picks.description.trim()) localStorage.setItem(`${DRAFT_KEY}:meta`, JSON.stringify(picks));
       else localStorage.removeItem(`${DRAFT_KEY}:meta`);
     } catch {
       // 保存できない環境では退避しない
@@ -262,6 +266,7 @@ export default function MobileQuickAdd() {
     if (picks.priority !== null) extra.priority = picks.priority;
     if (picks.project) extra.project = picks.project;
     if (picks.tags.length) extra.tags = picks.tags;
+    if (picks.description.trim()) extra.description = picks.description.trim();
     if (pickedOverText) extra.preferFields = true;
     setSaving(true);
     setError(null);
@@ -381,6 +386,17 @@ export default function MobileQuickAdd() {
                 ))}
               </div>
             )}
+            {/* 詳細はその場で入れる(あとで読むリンクを貼るのに、追加して詳細を開く手間がかかった。#281)。Enter は改行 */}
+            <AutoTextarea
+              className="mqa-field mqa-desc"
+              aria-label="詳細"
+              value={picks.description}
+              onChange={(e) => setPicks({ description: e.target.value })}
+              placeholder="詳細(リンク・メモ。任意)"
+              minHeight={36}
+              disabled={saving}
+              style={{ resize: "none" }}
+            />
 
             {/* いつ: 日付と時刻は上のタイムラインで、予定を見ながら決める。ここは入り口と、決めた値の表示だけ */}
             <div className="mqa-row" role="group" aria-label="いつ">
