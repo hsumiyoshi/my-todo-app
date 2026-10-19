@@ -13,7 +13,7 @@
 //
 // 結果は1行の JSON を標準出力に出し、終了コードでも返す
 //   0  対応が要るタスクは無い(status: "empty")
-//   10 対応が要るタスクがある(status: "work"。items に欄・番号・題名)
+//   10 対応が要るタスクがある(status: "work"。items に欄・番号・題名・人間の最新の発言の時刻、sig に見張りの比べる組)
 //   2  認証に失敗した(status: "auth_failed")
 //   1  それ以外の失敗(status: "error")
 
@@ -78,7 +78,9 @@ try {
   const now = Date.now();
   const items = [];
   const skipped = [];
-  const push = (bucket, t) => items.push({ bucket, seq: t?.seq, title: t?.title });
+  // 人間の最新の発言(コメント・回答)の時刻。同じ欄に居続けるタスクへの新しいコメントでも見張りを起こす(#296)
+  const heard = (v) => [v?.humanCommentAt, v?.answeredAt, v?.commentAt].filter(Boolean).sort().pop();
+  const push = (bucket, t, v = t) => items.push({ bucket, seq: t?.seq, title: t?.title, ...(heard(v) ? { at: heard(v) } : {}) });
 
   for (const t of view.inProgress ?? []) {
     const at = Date.parse(t.claimedAt ?? "");
@@ -90,16 +92,18 @@ try {
     if (!fromHuman && Number.isFinite(at) && now - at < recentMin * 60_000) skipped.push({ bucket: "inProgress", seq: t.seq, title: t.title });
     else push("inProgress", t);
   }
-  for (const v of view.rejected ?? []) push("rejected", v.task);
-  for (const v of view.answered ?? []) push("answered", v.task);
-  for (const v of view.needsResponse ?? []) push("needsResponse", v.task);
+  for (const v of view.rejected ?? []) push("rejected", v.task, v);
+  for (const v of view.answered ?? []) push("answered", v.task, v);
+  for (const v of view.needsResponse ?? []) push("needsResponse", v.task, v);
   // 委任は、自分の名指しの物と、名指しの無いこのプロジェクトの物だけ数える
   for (const t of view.delegatedTodo ?? []) {
     if (t.assigneeId === actor || (!t.assigneeId && t.project === project)) push("delegatedTodo", t);
     else skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });
   }
 
-  done(items.length ? 10 : 0, { status: items.length ? "work" : "empty", items, skipped });
+  // 見張り(queue-watch.sh)が前回と比べる組。欄・番号に、人間の最新の発言の時刻を足す
+  const sig = items.map((i) => `${i.bucket}:${i.seq}${i.at ? `@${i.at}` : ""}`).sort().join(",");
+  done(items.length ? 10 : 0, { status: items.length ? "work" : "empty", items, skipped, sig });
 } catch (err) {
   done(1, { status: "error", message: String(err?.message ?? err) });
 }
