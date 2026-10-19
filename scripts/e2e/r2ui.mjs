@@ -198,13 +198,28 @@ await d.waitForTimeout(1200);
 const panel = d.locator(".modal-panel .detail-question.report");
 check(
   "report: detail shows the same 3 choices",
-  (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/続けて依頼する/取り下げる",
+  (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/続けて依頼する/自分で続ける/取り下げる",
   (await panel.locator(".question-option").allTextContents()).join("/")
 );
 await panel.locator(".question-option", { hasText: "取り下げる" }).click();
 await d.waitForTimeout(1200);
 check("report: withdraw from detail archives", (await req("GET", `/api/tasks/${rt.id}`)).json.task?.status === "archived");
 await d.keyboard.press("Escape");
+// 自分で続ける(#279): AIの分の報告を受け取り、開いたまま自分の Todo に戻す。取り消すと報告に戻る
+const tk = await add({ title: "UI 人の分が残る", status: "doing", assigneeType: "ai", assigneeId: ai }, ai);
+await req("PATCH", `/api/tasks/${tk.id}`, { status: "done", report: "調べた。残り(あなたの分): 住民票を取る" }, ai);
+await d.goto(`${B}/ai`);
+await d.waitForTimeout(1500);
+const tkTh = d.locator(`#ai-thread-${tk.id}`);
+await tkTh.locator("button", { hasText: "自分で続ける" }).click();
+await d.waitForTimeout(800);
+check("takeover: toast with undo", (await d.locator(".app-toast", { hasText: "自分の Todo に戻しました" }).count()) === 1);
+const taken = (await req("GET", `/api/tasks/${tk.id}`)).json.task;
+check("takeover: open and mine", taken?.status === "todo" && taken?.assigneeType === "human" && taken?.assigneeId === null, JSON.stringify([taken?.status, taken?.assigneeType, taken?.assigneeId]));
+await d.locator(".app-toast .ghost-btn", { hasText: "取り消す" }).click();
+await d.waitForTimeout(1500);
+const back = (await req("GET", `/api/tasks/${tk.id}`)).json.task;
+check("takeover: undo returns the report", back?.status === "done" && back?.assigneeId === ai && back?.reviewedAt === null, JSON.stringify([back?.status, back?.assigneeId]));
 // offline: cached page, no list cache → message; queued undo
 await m.goto(`${B}/doing`);
 await m.evaluate(async () => { await navigator.serviceWorker.ready; });

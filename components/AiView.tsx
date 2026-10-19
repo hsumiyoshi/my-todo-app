@@ -698,6 +698,13 @@ function Thread({
       `#${task.seq} を完了にしました`,
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
+  // 自分で続ける(#279): AIの分の報告を受け取り、開いたまま自分の Todo にする。数秒だけ取り消せる
+  const takeover = () =>
+    run(
+      () => call(`/api/review/${task.id}`, "POST", { action: "takeover" }),
+      `#${task.seq} を自分の Todo に戻しました`,
+      () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
+    );
   const withdraw = () =>
     run(
       () => call(`/api/review/${task.id}`, "POST", { action: "withdraw" }),
@@ -807,7 +814,7 @@ function Thread({
           {box === "reject" ? (
             replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true)
           ) : (
-            // 報告の選択肢はいつも同じ3つ(#268)。質問の選択肢と同じ並びで出す
+            // 報告の選択肢は同じ並びで出す(#268)。人の分が残る時の「自分で続ける」は日課に出さない(#279。次の回が開いている)
             <div className="ai-options">
               <button type="button" className="btn small approve" disabled={busy} onClick={() => settled() && void approve()}>
                 完了にする
@@ -815,6 +822,11 @@ function Thread({
               <button type="button" className="btn small" disabled={busy} onClick={() => setBox("reject")}>
                 続けて依頼する
               </button>
+              {!autoDone && !task.recur && (
+                <button type="button" className="btn small" disabled={busy} onClick={() => settled() && void takeover()}>
+                  自分で続ける
+                </button>
+              )}
               {!autoDone && (
                 <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void withdraw()}>
                   取り下げる
