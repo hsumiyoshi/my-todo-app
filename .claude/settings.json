@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "mcp__my-todo__start_session",
-      "mcp__github__merge_pull_request"
+      "mcp__github__merge_pull_request",
+      "Bash(bash scripts/deploy-fly.sh *)"
     ]
   }
 }

@@ -34,6 +34,31 @@ fly deploy
 注意: ボリュームは1つ=マシン1台構成にすること(`fly scale count 1`)。
 SQLite なので複数台に増やしてはいけない。
 
+### AIセッションからの反映(sumiyoshi-todo)
+
+開発AIは、反映を `scripts/deploy-fly.sh` の1本で行う。
+
+```bash
+bash scripts/deploy-fly.sh v138
+```
+
+反映後の確認だけを行う時は、`--check` を付ける。
+
+```bash
+bash scripts/deploy-fly.sh --check
+```
+
+スクリプトは次の順に動く。
+
+1. main を origin/main に揃え、作業ツリーに変更が無いことを確かめる(マージ済みの物だけを出す)
+2. イメージを組み立てて registry.fly.io へ送り、`fly deploy --image` で入れ替える
+3. ログイン画面・ログインへの転送・鍵の無い API の拒否を確かめる
+
+クラウドのセッションでは、プロキシの証明書を入れた Dockerfile で組み立てる。docker が止まっていれば自分で起こし、終われば止める。
+
+`.claude/settings.json` で、このスクリプトだけを確認なしで動かせるようにしてある(#276)。
+反映してよいかは、AIが ask_human で人間に聞く。アプリで「反映してよい」を選べば、チャットの一言は要らない。
+
 ## 案2: 自宅サーバー / VPS(docker compose)
 
 ```bash
