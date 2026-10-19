@@ -31,12 +31,20 @@ for (const scheme of ["light", "dark"]) {
   const ov = await m.locator(".mqa-overlay").evaluate((e) => getComputedStyle(e).position);
   check(`${scheme}: modal overlay fixed & modal at bottom`, ov === "fixed" && Math.abs(mb.y + mb.height - 844) <= 1, JSON.stringify(mb));
   check(`${scheme}: chips styled`, (await m.locator(".mqa-chip").first().evaluate((e) => getComputedStyle(e).borderRadius)) !== "0px");
-  await m.locator(".mqa-input").fill("FAB確認 sched:today");
+  await m.locator(".mqa-input").fill(`FAB確認${scheme} sched:today`);
+  // 詳細はその場で入れる(#281)。詳細の Enter は改行で、追加しない
+  await m.locator(".mqa-desc").fill("https://example.com/read-later");
+  await m.locator(".mqa-desc").press("Enter");
+  await m.locator(".mqa-desc").pressSequentially("あとで読む");
+  check(`${scheme}: Enter in description keeps the modal`, (await m.locator(".mqa-modal").count()) === 1);
   await m.screenshot({ path: `${SP}/fab-${scheme}-modal.png` });
   await m.locator(".mqa-input").press("Enter");
   await m.waitForTimeout(800);
   check(`${scheme}: added toast`, (await m.locator(".app-toast", { hasText: "追加しました" }).count()) === 1);
   check(`${scheme}: modal closed`, (await m.locator(".mqa-modal").count()) === 0);
+  const found = await (await ctx.request.get(`${B}/api/tasks?q=${encodeURIComponent(`FAB確認${scheme}`)}`, { headers: { Authorization: `Bearer ${__E2E.token}` } })).json();
+  const t = found.tasks?.find((x) => x.title === `FAB確認${scheme}`);
+  check(`${scheme}: description saved with the task`, t?.description === "https://example.com/read-later\nあとで読む", JSON.stringify(t?.description));
   await ctx.close();
 }
 await browser.close();
