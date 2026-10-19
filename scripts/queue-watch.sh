@@ -8,6 +8,7 @@
 #   STATE      既定 /tmp/queue-watch.last。前回見た items の控え。控えに無い items が出た時だけ起こす
 #   LOG        既定 /tmp/queue-watch.log。起こした時刻・失敗・張り直しを1行ずつ残す(反応までの時間の計測用)
 #   LIMIT_SEC  既定 7000。run_in_background の上限(2時間)より前に終わり、本体が張り直す
+#   INTERVAL_SEC 既定 60。確かめる間隔(テストで短くする)
 #   QUIET      既定は空(休まない)。「0-7」なら QUIET_TZ の 0時〜7時は見張らない(#185 で夜は止めると決めた)
 #   QUIET_TZ   既定 Asia/Tokyo
 #
@@ -21,6 +22,7 @@ dir=$(cd "$(dirname "$0")" && pwd)
 state=${STATE:-/tmp/queue-watch.last}
 log=${LOG:-/tmp/queue-watch.log}
 limit=${LIMIT_SEC:-7000}
+interval=${INTERVAL_SEC:-60}
 quiet=${QUIET:-}
 qtz=${QUIET_TZ:-Asia/Tokyo}
 start=$(date +%s)
@@ -54,12 +56,19 @@ while [ $(($(date +%s) - start)) -lt "$limit" ]; do
   out=$(node "$dir/queue-check.mjs")
   code=$?
   if [ "$code" -eq 10 ]; then
-    # 欄と番号の組で比べる(題名の書き換えでは起こさない)
-    sig=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>console.log(JSON.parse(s).items.map((i)=>`${i.bucket}:${i.seq}`).sort().join(",")))')
+    # 欄・番号・人間の最新の発言の時刻の組で比べる(題名の書き換えでは起こさない)。
+    # 時刻を足したのは #296: 差し戻しの欄に居続けるタスクへ人間が2件書いても、組が変わらず起きなかった
+    sig=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>console.log(JSON.parse(s).sig))')
     # 前回の控えに無い組が1つでもある時だけ起こす。減っただけ(着手して欄から抜けた等)では起こさない
     # (着手のたびに組の並びが変わり、新しい物が無いのに起こしていた。2026-10-14 の #185 の計測)
     prev=$(cat "$state" 2>/dev/null)
     fresh=$(printf '%s' "$sig" | tr ',' '\n' | grep -vxF -f <(printf '%s' "$prev" | tr ',' '\n') || true)
+    # 時刻が消えただけの組(AIが返信し、人間の発言が「AIの後」でなくなった)は新しい物とみなさない
+    keys=$(printf '%s' "$prev" | tr ',' '\n' | sed 's/@.*//')
+    fresh=$(printf '%s\n' "$fresh" | while read -r e; do
+      case "$e" in "") continue ;; *@*) ;; *) printf '%s\n' "$keys" | grep -qxF "$e" && continue ;; esac
+      printf '%s\n' "$e"
+    done)
     printf '%s' "$sig" >"$state"
     if [ -n "$fresh" ]; then
       echo "$(stamp) wake $sig" >>"$log"
@@ -72,7 +81,7 @@ while [ $(($(date +%s) - start)) -lt "$limit" ]; do
   else
     echo "$(stamp) check-failed code=$code $out" >>"$log"
   fi
-  sleep 60
+  sleep "$interval"
 done
 echo "$(stamp) rearm" >>"$log"
 exit 0

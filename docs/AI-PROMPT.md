@@ -63,6 +63,7 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    優先度 → 古い順に並ぶので上から取る。1つのタスクは1つの欄にだけ出る(上の欄が優先)。
    停滞はAIに関係する物だけが載り、人間側は件数(humanStaleCount)、順番待ちは件数(queueLength)だけ。
    inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む。
+   差し戻しの欄に出ている間に人間が書いたコメントは、needsResponse には出ない。rejected の項目の humanComment / humanComments を読んで返す(#296)。
    humanComments / answers / comments は連投された指示・重ねた質問の回答(2件以上の時)なので、すべて読んで答える。
    changedFields は着手後に人間が書き換えた欄なので、get_briefing で読み直す。
    inProgress の otherAiComments は、ほかのAIが占有中に書いた申し送り。読むだけでよく、返事は要らない。
