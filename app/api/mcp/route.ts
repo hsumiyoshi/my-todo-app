@@ -387,7 +387,7 @@ const handler = createMcpHandler(
       "complete_task",
       {
         description:
-          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間が判断する材料になる)。AIの完了は報告として人間に届き、人間が「完了にする」「続けて依頼する」「取り下げる」から選ぶ。日課・相談・調査・取り込みも同じで、自動承認は無い。「続けて依頼する」は差し戻しとして次の start_session の rejected に届く(理由の欄が、人間が続けて頼んだ内容)。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。答えを求める依頼(相談・調査)は、答えを report にそのまま書く(人間はAI画面で report を読む)。report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)。相談か作業かはタグでなく、依頼の中身から読む",
+          "タスクを完了にする。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間が判断する材料になる)。AIの完了は報告として人間に届き、人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ。「自分で続ける」は、人の分が残る時に人間がタスクを開いたまま引き取る選択肢(日課には出ない)。人の分が残る依頼(例: AIが調べ、書類は人が取る)では、report の最後に「残り(あなたの分): …」と書く。日課・相談・調査・取り込みも同じで、自動承認は無い。「続けて依頼する」は差し戻しとして次の start_session の rejected に届く(理由の欄が、人間が続けて頼んだ内容)。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。答えを求める依頼(相談・調査)は、答えを report にそのまま書く(人間はAI画面で report を読む)。report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)。相談か作業かはタグでなく、依頼の中身から読む",
         inputSchema: {
           id: z.string(),
           report: z
@@ -402,7 +402,7 @@ const handler = createMcpHandler(
           if (!result) return fail(new Error("not found"));
           return ok({
             task: result.task,
-            note: "報告として人間に届きました。人間が「完了にする」「続けて依頼する」「取り下げる」から選びます",
+            note: "報告として人間に届きました。人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選びます",
             // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
             ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
             ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),

@@ -704,6 +704,38 @@ function countOpenQuestions(id: string): number {
 }
 
 /** このタスクの直近の検収結果(approve / reject / auto / undo)。無ければ null */
+/** 直近の判断の記録(自分で続けるの取り消しで、報告の時の完了と名指しを読む) */
+function latestReviewDetail(id: string): Record<string, unknown> | null {
+  const log = getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "review")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(1)
+    .get();
+  try {
+    return log ? (JSON.parse(log.detail ?? "{}") as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 直近の状態の変化の理由(自分で続けるの後に、人間が状態を動かしたかを見る) */
+function latestStatusReason(id: string): string | null {
+  const log = getDb()
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "status_change")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(1)
+    .get();
+  try {
+    return log ? (String(JSON.parse(log.detail ?? "{}").reason ?? "") || null) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function latestReviewResult(id: string): string | null {
   const log = getDb()
     .select()
@@ -1401,7 +1433,7 @@ export function updateTask(
   rawPatch: Partial<TaskInput>,
   actor: Actor,
   // reason: 回答・差し戻しによる自動の移動の印。人間が置き場を決めた記録(humanOwns)と区別する
-  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" } = {}
+  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" | "takeover" } = {}
 ): Task | null {
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -2156,11 +2188,12 @@ export function listUnreviewed(): Task[] {
 
 /**
  * AIの報告への人間の判断(#268)。approve=完了にする(記録のみ) / reject=続けて依頼する(todoへ戻し、依頼の文をコメント) /
- * withdraw=取り下げる(完了にせず Archive へ片付ける) / undo=直前の「完了にする」「取り下げる」の取り消し
+ * withdraw=取り下げる(完了にせず Archive へ片付ける) / takeover=自分で続ける(開いたまま自分の Todo へ。#279) /
+ * undo=直前の「完了にする」「取り下げる」「自分で続ける」の取り消し
  */
 export function reviewTask(
   id: string,
-  action: "approve" | "reject" | "undo" | "withdraw",
+  action: "approve" | "reject" | "undo" | "withdraw" | "takeover",
   reason: string | undefined,
   actor: Actor
 ): Task | null {
@@ -2172,6 +2205,30 @@ export function reviewTask(
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
+  // 自分で続けるの取り消し(#279): 開いたタスクを、人間が選ぶ前の報告へ戻す。引き取った後に動かしていない物だけ戻す
+  if (action === "undo" && existing.status !== "done" && existing.status !== "archived" && latestReviewResult(id) === "takeover") {
+    const prev = latestReviewDetail(id);
+    if (existing.status !== "todo" || latestStatusReason(id) !== "takeover" || !prev?.completedAt) {
+      throw new ValidationError("取り消せる「自分で続ける」がありません(引き取った後に動かしています)");
+    }
+    db.update(tasks)
+      .set({
+        status: "done",
+        completedAt: String(prev.completedAt),
+        completedBy: typeof prev.completedBy === "string" ? prev.completedBy : null,
+        assigneeType: prev.assigneeType === "ai" ? "ai" : "human",
+        assigneeId: typeof prev.assigneeId === "string" ? prev.assigneeId : null,
+        reviewedAt: null,
+        reviewedBy: null,
+        updatedAt: nowIso(),
+        updatedBy: actor,
+      })
+      .where(eq(tasks.id, id))
+      .run();
+    logActivity(id, actor, "status_change", { from: "todo", to: "done", reason: "undo" });
+    logActivity(id, actor, "review", { result: "undo", of: "takeover" });
+    return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+  }
   // 検収対象(AI完了・未検収のdone)以外への検収操作は拒否する。
   // これを通すと未来の検収が黙ってスキップされる
   if (existing.status !== "done" && existing.status !== "archived") {
@@ -2212,6 +2269,22 @@ export function reviewTask(
     logActivity(id, actor, "review", { result: "withdraw" });
     const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
     return updated ? toApi(updated) : null;
+  }
+  // 自分で続ける(#279): AIの分の報告を受け取り、人の分を自分の Todo として続ける。完了にせず開いたまま、AIの名指しを外す。
+  // 例: AIが書類の要否を調べ、住民票は人が取る(#155)。完了にする・続けて依頼する・取り下げるの、どれも合わなかった
+  if (action === "takeover") {
+    if (existing.status !== "done") throw new ValidationError("Archive に片付けた報告は「自分で続ける」を選べません");
+    // 日課は完了した時点で次の回が開いている。この回を開き直すと、同じ日課が2本開く
+    if (existing.recur) throw new ValidationError("日課の報告は「自分で続ける」を選べません(次の回が開いています)");
+    // 取り消しで戻すため、報告の時の完了と名指しを残す
+    logActivity(id, actor, "review", {
+      result: "takeover",
+      completedBy: existing.completedBy,
+      completedAt: existing.completedAt,
+      assigneeType: existing.assigneeType,
+      assigneeId: existing.assigneeId,
+    });
+    return updateTask(id, { status: "todo", assigneeType: "human" }, actor, { reason: "takeover" });
   }
   if (action === "approve") {
     db.update(tasks)
@@ -3542,7 +3615,7 @@ export function completeTask(
   });
   if (!task) return null;
   const done = getTask(id) ?? task;
-  // AIの報告は、どれも人間が「完了にする」「続けて依頼する」「取り下げる」から選ぶ(#268・#271)。
+  // AIの報告は、どれも人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ(#268・#271・#279)。
   // 選ぶまで人間の番に残るので、必ず知らせる(質問しか届かず、報告に気づけなかった)。相談・調査は答えとして知らせる
   if (actor.startsWith("ai:")) notifyDelivered(done, actor, text, isConsultation(existing) ? { answered: true } : {});
   return {

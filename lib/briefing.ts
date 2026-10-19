@@ -147,7 +147,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   md += `1. claim_task で着手を宣言し、update_task で status を doing に(doing にすると自動で作業占有される)\n`;
   md += `2. 判断に迷ったら ask_human で質問を発行(タスクは自動で判断待ちになる)\n`;
   md += `3. 完了したら complete_task に report(何をした・受け入れ条件を満たした根拠)を付ける。報告として人間に届く\n`;
-  md += `   - 人間が「完了にする」「続けて依頼する」「取り下げる」から選ぶ。日課・相談・調査も同じ(自動承認は無い)\n`;
+  md += `   - 人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ。日課・相談・調査も同じ(自動承認は無い)\n`;
   md += `   - 「続けて依頼する」は差し戻しとして次の start_session の rejected に届く。理由の欄が、人間が続けて頼んだ内容\n`;
   md += `   - 相談・調査・作業の別はタグで決まらない(人間は頼み方を選ばない)。依頼の中身から読み、答えを求める依頼なら答えを report にそのまま書く\n`;
   md += `   - report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)\n`;

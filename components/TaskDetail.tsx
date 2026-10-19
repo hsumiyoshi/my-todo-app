@@ -1690,8 +1690,8 @@ function latestReview(activity: ApiActivity[] | null): string | null {
 const REPORT_PREVIEW = 400;
 
 /**
- * AIの報告への判断(#268)。AIの画面と同じ3つから選ぶ。
- * 完了にする・取り下げるは数秒だけ取り消せる。続けて依頼するは書いた文がAIに渡る(#271)
+ * AIの報告への判断(#268)。AIの画面と同じ選択肢から選ぶ(日課以外は「自分で続ける」も出す。#279)。
+ * 完了にする・取り下げる・自分で続けるは数秒だけ取り消せる。続けて依頼するは書いた文がAIに渡る(#271)
  */
 function ReportPanel({
   task,
@@ -1734,7 +1734,7 @@ function ReportPanel({
     onChanged();
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
-  const decide = async (action: "approve" | "withdraw" | "reject", ok: string) => {
+  const decide = async (action: "approve" | "withdraw" | "reject" | "takeover", ok: string) => {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -1784,6 +1784,12 @@ function ReportPanel({
           <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy} onClick={() => setFixing(!fixing)}>
             続けて依頼する
           </button>
+          {/* 人の分が残る時は、開いたまま自分の Todo にする(#279)。日課は次の回が開いているので出さない */}
+          {!task.recur && (
+            <button className="question-option" disabled={busy} onClick={() => decide("takeover", `#${task.seq} を自分の Todo に戻しました`)}>
+              自分で続ける
+            </button>
+          )}
           <button className="question-option" disabled={busy} onClick={() => decide("withdraw", `#${task.seq} を取り下げました`)}>
             取り下げる
           </button>

@@ -45,6 +45,8 @@ export interface Stats {
     reviewAuto30d: number;
     /** 直近30日に「取り下げる」を選んだ報告。承認数とは別に数える */
     reviewWithdrawn30d: number;
+    /** 直近30日に「自分で続ける」を選んだ報告(#279)。承認数とは別に数える */
+    reviewTakenOver30d: number;
     /** 直近30日の、報告から判断までの平均時間(時間)。ゼロ件なら null */
     reviewAvgHours30d: number | null;
     /** 未回答の質問数 */
@@ -135,6 +137,7 @@ export function computeStats(): Stats {
   let reviewRejected30d = 0;
   let reviewAuto30d = 0;
   let reviewWithdrawn30d = 0;
+  let reviewTakenOver30d = 0;
   // 完了→検収の待ち時間。差し戻し後の再完了で completedAt は上書きされるので、検収より前の完了だけ数える
   const reviewWaitHours: number[] = [];
   const completedAtById = new Map(
@@ -147,7 +150,7 @@ export function computeStats(): Stats {
   );
   for (const log of reviewLogs) {
     // 待ち時間は人間の判断(完了にする・続けて依頼する・取り下げる)だけで測る
-    if (!/"result":"(approve|reject|withdraw)"/.test(log.detail ?? "")) continue;
+    if (!/"result":"(approve|reject|withdraw|takeover)"/.test(log.detail ?? "")) continue;
     const doneAt = completedAtById.get(log.taskId);
     if (doneAt && doneAt <= log.createdAt) {
       reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(doneAt).getTime()) / 3600000);
@@ -163,8 +166,10 @@ export function computeStats(): Stats {
       // 取り消しは、取り消した判断の数から引く(取り下げの取り消しは of=withdraw)
       else if (result === "undo") {
         if (detail.of === "withdraw") reviewWithdrawn30d--;
+        else if (detail.of === "takeover") reviewTakenOver30d--;
         else reviewApproved30d--;
       } else if (result === "withdraw") reviewWithdrawn30d++;
+      else if (result === "takeover") reviewTakenOver30d++;
       else if (result === "auto") reviewAuto30d++;
       else if (result === "reject") reviewRejected30d++;
     } catch {
@@ -221,6 +226,7 @@ export function computeStats(): Stats {
       reviewPassRate30d: reviewDecisions > 0 ? reviewApproved30d / reviewDecisions : null,
       reviewAuto30d,
       reviewWithdrawn30d,
+      reviewTakenOver30d,
       reviewAvgHours30d:
         reviewWaitHours.length > 0
           ? reviewWaitHours.reduce((a, b) => a + b, 0) / reviewWaitHours.length

@@ -49,8 +49,10 @@ function describe(item: FeedItem): string {
       if (detail.result === "reject")
         return `続けて依頼${detail.reason ? `: ${detail.reason}` : ""}`;
       if (detail.result === "withdraw") return "取り下げた";
+      if (detail.result === "takeover") return "自分で続けることにした";
       if (detail.result === "auto") return "自動で完了";
-      if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";
+      if (detail.result === "undo")
+        return detail.of === "withdraw" ? "取り下げを取り消した" : detail.of === "takeover" ? "「自分で続ける」を取り消した" : "完了を取り消した";
     }
     if (item.action === "release") return describeRelease(detail);
   } catch {
