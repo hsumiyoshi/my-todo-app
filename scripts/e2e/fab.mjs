@@ -45,6 +45,16 @@ for (const scheme of ["light", "dark"]) {
   const found = await (await ctx.request.get(`${B}/api/tasks?q=${encodeURIComponent(`FAB確認${scheme}`)}`, { headers: { Authorization: `Bearer ${__E2E.token}` } })).json();
   const t = found.tasks?.find((x) => x.title === `FAB確認${scheme}`);
   check(`${scheme}: description saved with the task`, t?.description === "https://example.com/read-later\nあとで読む", JSON.stringify(t?.description));
+  // 長い題名は、詳細で折り返して全文を出す(1行の入力欄では後ろが切れた。#282)
+  if (scheme === "light") {
+    const long = "【家族NISA】T6 スイ: 楽天証券の既存の未成年口座にこどもNISAを申し込む";
+    const made = await (await ctx.request.post(`${B}/api/tasks`, { data: { title: long, status: "todo" }, headers: { Authorization: `Bearer ${__E2E.token}`, "X-Actor-Id": "claude-code:e2e" } })).json();
+    await m.goto(`${B}/tasks/${made.task.id}`);
+    await m.waitForSelector(".title-input");
+    const box = await m.locator(".title-input").first().evaluate((e) => ({ tag: e.tagName, sw: e.scrollWidth, cw: e.clientWidth, h: e.clientHeight, v: e.value }));
+    check("light: long title wraps in detail", box.tag === "TEXTAREA" && box.sw <= box.cw + 1 && box.h > 40 && box.v === long, JSON.stringify(box));
+    await m.screenshot({ path: `${SP}/fab-long-title.png` });
+  }
   await ctx.close();
 }
 await browser.close();
