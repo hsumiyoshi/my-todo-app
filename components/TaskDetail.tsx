@@ -988,11 +988,20 @@ export default function TaskDetail({
           この質問は別の所で回答されました
         </div>
       )}
-      <input
+      {/* 長い題名も全文が見えるよう折り返す(1行の入力欄では、スマホで後ろが切れていた。#282)。改行は入れない */}
+      <AutoTextarea
         className="title-input"
         value={form.title}
-        onChange={set("title")}
+        onChange={(e) => {
+          e.target.value = e.target.value.replace(/\n+/g, " ");
+          set("title")(e);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) e.preventDefault();
+        }}
+        enterKeyHint="done"
         placeholder="タスク名"
+        minHeight={0}
       />
       {/* AIが保つ要約・現状(人間の題名・説明とは別。AIだけが set_ai_digest で書き換える) */}
       {task?.aiDigest && (

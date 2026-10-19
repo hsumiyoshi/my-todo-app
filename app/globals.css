@@ -892,6 +892,14 @@ a.link-text:hover {
   color: var(--text);
 }
 
+/* 題名は折り返す textarea(#282)。1行の入力欄と同じ見た目にする */
+textarea.title-input {
+  display: block;
+  font-family: inherit;
+  line-height: 1.35;
+  resize: none;
+}
+
 .title-input::placeholder {
   color: var(--text-3);
 }
