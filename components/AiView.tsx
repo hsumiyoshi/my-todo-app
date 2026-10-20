@@ -24,7 +24,7 @@ interface FeedMessage {
   at: string;
   question?: { id: number; options: string[]; answer: string | null };
 }
-type Phase = "ask" | "review" | "released" | "ai" | "later" | "done";
+type Phase = "ask" | "review" | "released" | "ai" | "later" | "done" | "yours";
 interface FeedThread {
   task: ApiTask;
   messages: FeedMessage[];
@@ -150,6 +150,9 @@ function turnLabel(t: FeedThread): string {
     case "ai":
       // 「作業中」は占有している時だけ。占有が無く、AIが返した物は受け取り済み(#275)
       return t.working ? "AIが作業中" : t.started ? "AIが受け取り済み" : "AIの受け取り待ち";
+    case "yours":
+      // 「自分で続ける」で引き取った物など。人間担当へのコメントはAIに届かない(#306)
+      return "自分で続けています(AIは動きません)";
     case "later":
       // 予定日が先の物は、AIもその日まで動かない(#274)
       return t.task.scheduledDate ? `予定日 ${fmtShort(t.task.scheduledDate)} まで待つ` : "予定日まで待つ";
@@ -380,6 +383,7 @@ function Column({
 }) {
   const [showDone, setShowDone] = useState(false);
   const [showLater, setShowLater] = useState(false);
+  const [showYours, setShowYours] = useState(false);
   const byNew = (a: FeedThread, b: FeedThread) => b.lastAt.localeCompare(a.lastAt);
   const mineList = col.threads.filter(isMine).sort((a, b) => (MINE_ORDER[a.phase] ?? 9) - (MINE_ORDER[b.phase] ?? 9) || byNew(a, b));
   const aiList = col.threads.filter((t) => t.phase === "ai").sort(byNew);
@@ -388,12 +392,15 @@ function Column({
     .filter((t) => t.phase === "later")
     .sort((a, b) => (a.task.scheduledDate ?? "").localeCompare(b.task.scheduledDate ?? "") || byNew(a, b));
   const doneList = col.threads.filter((t) => t.phase === "done").sort(byNew);
+  // 自分で続ける物(人間の担当で開いている)。AIの番に出ていた(#306)
+  const yoursList = col.threads.filter((t) => t.phase === "yours").sort(byNew);
   // 通知から開いた完了済み・予定日待ちのやりとりは、たたんだ中に隠さない
   const doneOpen = showDone || doneList.some((t) => t.task.id === flash);
   const laterOpen = showLater || laterList.some((t) => t.task.id === flash);
+  const yoursOpen = showYours || yoursList.some((t) => t.task.id === flash);
   // 列の並び。選んだ報告が消えて次が上がった直後や、読み直しで並びが替わった直後の押下を捨てる(26回目)
   const settled = useSettleGuard(
-    [...mineList, ...aiList, ...(laterOpen ? laterList : []), ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(",")
+    [...mineList, ...aiList, ...(laterOpen ? laterList : []), ...(yoursOpen ? yoursList : []), ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(",")
   );
   const thread = (t: FeedThread, compact: boolean) => (
     <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
@@ -437,6 +444,15 @@ function Column({
                 <span className="ai-section-hint">{laterOpen ? "たたむ" : "開く"}</span>
               </button>
               {laterOpen && laterList.map((t) => thread(t, true))}
+            </>
+          )}
+          {yoursList.length > 0 && (
+            <>
+              <button type="button" className="ai-section ai-section-toggle" aria-expanded={yoursOpen} onClick={() => setShowYours((v) => !v)}>
+                自分で続ける <span className="ai-section-n">{yoursList.length}</span>
+                <span className="ai-section-hint">{yoursOpen ? "たたむ" : "開く"}</span>
+              </button>
+              {yoursOpen && yoursList.map((t) => thread(t, true))}
             </>
           )}
           {doneList.length > 0 && (
@@ -835,7 +851,7 @@ function Thread({
             </div>
           )}
         </div>
-      ) : t.phase === "done" ? (
+      ) : t.phase === "done" || t.phase === "yours" ? (
         <div className="ai-act">
           {box === "follow" ? (
             <AskBox

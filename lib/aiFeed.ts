@@ -30,8 +30,9 @@ export interface FeedMessage {
 /**
  * 誰の番か。ask=質問に答える review=AIの報告を見て、完了にするか選ぶ released=名指しが外れて誰も拾っていない
  * ai=AIの番(返事待ち・作業中) later=予定日まで誰も動かない(#274) done=終わった(完了にした物と、#268 より前の自動承認)
+ * yours=人間の担当で開いている(「自分で続ける」で引き取った物など。AIは動かない。#306)
  */
-export type FeedPhase = "ask" | "review" | "released" | "ai" | "later" | "done";
+export type FeedPhase = "ask" | "review" | "released" | "ai" | "later" | "done" | "yours";
 
 export interface FeedThread {
   task: Task;
@@ -279,9 +280,11 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
           ? "ask"
           : released
             ? "released"
-            : waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), lastAiAt)
-              ? "later"
-              : "ai";
+            : humanOwned(row)
+              ? "yours"
+              : waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), lastAiAt)
+                ? "later"
+                : "ai";
     // 最後の4件に、未回答の質問を必ず含める(後ろのコメントに押し出されて、選択肢が消えていた)
     let shown = msgs.slice(-MAX_MESSAGES);
     if (openQuestion && !shown.includes(openQuestion)) shown = [openQuestion, ...shown.slice(1)];
@@ -313,6 +316,14 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   const room = Math.max(0, MAX_THREADS - pinned.length);
   const list = [...pinned, ...rest.slice(0, room)].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
   return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), threads: list, more: Math.max(0, rest.length - room) };
+}
+
+/**
+ * 人間の担当で開いている物。「自分で続ける」で引き取った報告(#279)が「AIの番」に出ていた(#306)。
+ * 人間担当へのコメントはAIに届かないので、AIは動かない。ただしAIが占有して手伝っている間は、AIの番のまま
+ */
+function humanOwned(row: typeof tasks.$inferSelect): boolean {
+  return OPEN(row.status) && row.assigneeType === "human" && !(row.claimedBy?.startsWith("ai:") && claimActive(row));
 }
 
 /** 起票の後に人間が書いた最後の時刻(返信・差し戻し・回答)。依頼の本文は、予定日に着手すればよいので数えない */
