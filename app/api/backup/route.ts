@@ -30,19 +30,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "BACKUP_AGE_RECIPIENT is invalid" }, { status: 503 });
   }
   const tmp = path.join(os.tmpdir(), `todo-backup-${randomUUID()}.db`);
-  // 送り終えたら(途中で切れても、失敗しても)写しを消す
-  const cleanup = () => fs.rm(tmp, { force: true }, () => {});
-  let encrypted: ReadableStream<Uint8Array>;
+  let body: ReadableStream<Uint8Array>;
   try {
     // VACUUM INTO は、書き込み中でも整った写しを作る(パスはこちらで作るので、外の文字は入らない)
     getDb().run(sql.raw(`VACUUM INTO '${tmp}'`));
-    encrypted = await e.encrypt(Readable.toWeb(fs.createReadStream(tmp)) as ReadableStream<Uint8Array>);
-  } catch (err) {
-    cleanup();
-    throw err;
+    // 開いたまま名前を消す。送り終えても、途中で切れても、止まっても、写しはディスクに残らない
+    const fd = fs.openSync(tmp, "r");
+    fs.rmSync(tmp, { force: true });
+    body = await e.encrypt(Readable.toWeb(fs.createReadStream("", { fd })) as ReadableStream<Uint8Array>);
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
-  const body = encrypted.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ flush: cleanup }));
-  setTimeout(cleanup, 15 * 60_000).unref();
   track("backup", { headers: req.headers, actor });
   const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
   return new NextResponse(body, {
