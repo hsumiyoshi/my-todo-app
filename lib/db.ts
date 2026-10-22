@@ -65,6 +65,18 @@ CREATE TABLE IF NOT EXISTS security_events (
 );
 CREATE INDEX IF NOT EXISTS idx_security_events_at ON security_events(at);
 
+-- 用途ごとの API の鍵(#329)。値はハッシュだけを持つ。AIの名前に結び付けた鍵は X-Actor-Id を使わない(なりすまし防止)
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  actor TEXT,
+  scope TEXT NOT NULL CHECK (scope IN ('full','cron','alert','backup')),
+  hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notification_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,

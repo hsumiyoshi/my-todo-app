@@ -8,7 +8,7 @@ import { sendPushToAll } from "./push";
  * 残す物: ログイン(成功・失敗・待たせた)・全端末ログアウト・鍵の違う API の呼び出し・書き出し・AIの写真の取得・
  * ほかのアプリからの知らせ。AIのふつうの読み書きは数が多いので残さない(活動の履歴に残る)
  */
-export type SecurityKind = "login_ok" | "login_fail" | "login_wait" | "logout_all" | "token_fail" | "export" | "attachment" | "app_alert";
+export type SecurityKind = "login_ok" | "login_fail" | "login_wait" | "logout_all" | "token_fail" | "export" | "backup" | "attachment" | "app_alert";
 
 export type SecurityEvent = { id: number; at: string; kind: SecurityKind; actor: string | null; ip: string | null; ua: string | null; detail: string | null };
 

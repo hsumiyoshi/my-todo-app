@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { track } from "./security";
+import { findToken, hasTokens, scopeAllows } from "./tokens";
 
 export const SESSION_COOKIE = "todo_session";
 
@@ -166,17 +167,25 @@ export function authenticateApi(req: NextRequest): Actor | null {
   // Bearer は開発モード(APP_PASSWORD 未設定)でも先に判定する。
   // そうしないと開発モードで AI の操作がすべて human として記録されてしまう。
   const auth = req.headers.get("authorization");
-  const apiToken = process.env.API_TOKEN;
-  if (auth?.startsWith("Bearer ") && apiToken) {
+  if (auth?.startsWith("Bearer ")) {
     const token = auth.slice("Bearer ".length).trim();
-    if (!safeEqual(token, apiToken)) {
-      track("token_fail", { headers: req.headers, detail: req.nextUrl?.pathname ?? null });
-      return null;
-    }
     // 「ai:」だけ等、接頭辞を外すと空になる名前も「ID未設定」として扱う(空の名指しが共有プールに戻らず残るため)。
     // 長すぎる名前は切る(履歴や一覧を巨大な名前で埋めない)
-    const actorId = req.headers.get("x-actor-id")?.trim().replace(/^ai:/, "").trim().slice(0, 100);
-    return actorId ? `ai:${actorId}` : ANONYMOUS_AI;
+    const claimed = () => {
+      const actorId = req.headers.get("x-actor-id")?.trim().replace(/^ai:/, "").trim().slice(0, 100);
+      return actorId ? `ai:${actorId}` : ANONYMOUS_AI;
+    };
+    // 環境の API_TOKEN(全員で使う鍵)。入れ替えの間は API_TOKEN_NEXT も通す
+    const legacy = [process.env.API_TOKEN, process.env.API_TOKEN_NEXT].filter((t): t is string => !!t);
+    if (legacy.some((t) => safeEqual(token, t))) return claimed();
+    // 用途ごとの鍵(#329)。AIの名前に結び付けた鍵は、X-Actor-Id で名乗りを変えられない
+    const path = req.nextUrl?.pathname ?? null;
+    const row = findToken(token);
+    if (row && scopeAllows(row.scope, path)) return row.actor ? `ai:${row.actor}` : claimed();
+    if (legacy.length || hasTokens()) {
+      track("token_fail", { headers: req.headers, detail: `${path ?? ""}${row ? `(用途「${row.scope}」の鍵では呼べない)` : ""}` });
+      return null;
+    }
   }
 
   if (devOpen()) return "human"; // 開発モード

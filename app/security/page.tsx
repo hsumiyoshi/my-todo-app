@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import Shell from "@/components/Shell";
 import { LogoutAllButton, RemoveSubscriptionButton } from "@/components/SecurityActions";
+import TokenManager from "@/components/TokenManager";
 import { isUiAuthenticated } from "@/lib/auth";
 import { listSubscriptions } from "@/lib/push";
 import { listEvents, shortUa, type SecurityKind } from "@/lib/security";
+import { listTokens } from "@/lib/tokens";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,7 @@ const LABEL: Record<SecurityKind, string> = {
   logout_all: "すべての端末からログアウト",
   token_fail: "鍵の違う API の呼び出し",
   export: "書き出し",
+  backup: "暗号化したバックアップ",
   attachment: "AIが写真を読んだ",
   app_alert: "ほかのアプリからの知らせ",
 };
@@ -34,6 +37,11 @@ export default async function SecurityPage() {
         <h2 className="section-heading">ログアウト</h2>
         <p className="security-note">心当たりの無いログインや書き出しがあれば、すべての端末からログアウトしてください。その後、パスワードを替えます(手順は docs/SECURITY.md)。</p>
         <LogoutAllButton />
+      </section>
+      <section className="security-block">
+        <h2 className="section-heading">API の鍵</h2>
+        <p className="security-note">用途ごとに鍵を分けると、漏れた時にその鍵だけを取り消せます。環境の API_TOKEN(全員で使う鍵)は、移し終えたら fly の secrets から消してください。</p>
+        <TokenManager tokens={listTokens()} />
       </section>
       <section className="security-block">
         <h2 className="section-heading">通知の届け先({subs.length})</h2>

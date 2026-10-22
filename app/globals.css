@@ -8279,3 +8279,35 @@ body:has(.ai-page textarea:focus) .capture-fab {
   display: block;
   color: var(--text-3);
 }
+.token-manager {
+  display: grid;
+  gap: 10px;
+}
+.token-issued {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.token-issued code {
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.token-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.token-form input,
+.token-form select {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.security-list li.revoked {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
