@@ -8225,3 +8225,57 @@ body:has(.ai-page textarea:focus) .capture-fab {
   white-space: pre-wrap;
   pointer-events: none;
 }
+
+/* ---- 守り(#329) ---- */
+.security-block {
+  margin: 0 0 20px;
+  display: grid;
+  gap: 8px;
+  max-width: 760px;
+}
+.security-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+.security-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.security-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.security-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--fs-sm);
+}
+.security-table th,
+.security-table td {
+  text-align: left;
+  padding: 6px 8px 6px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.security-table th {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.security-table tr[data-kind="login_fail"] td,
+.security-table tr[data-kind="login_wait"] td,
+.security-table tr[data-kind="token_fail"] td {
+  color: var(--danger-strong);
+}
+.security-detail {
+  display: block;
+  color: var(--text-3);
+}

@@ -189,6 +189,13 @@ export default function Sidebar() {
           </svg>
           <span className="nav-label">統計</span>
         </Link>
+        <Link href="/security" className={`nav-item ${pathname === "/security" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 1.5 13 3.5v4c0 3.2-2.2 5.6-5 7-2.8-1.4-5-3.8-5-7v-4z" />
+            <path d="M5.8 8.1 7.4 9.7 10.4 6.4" />
+          </svg>
+          <span className="nav-label">守り</span>
+        </Link>
         {tags.length > 0 && (
           <>
             <div className="nav-sep" />

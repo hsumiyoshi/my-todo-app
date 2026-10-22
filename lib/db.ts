@@ -53,6 +53,18 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   created_at TEXT NOT NULL
 );
 
+-- 守りの記録(#329): ログイン・鍵の失敗・書き出し・AIの写真の取得。怪しい動きはスマホへ知らせる(lib/security.ts)
+CREATE TABLE IF NOT EXISTS security_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  actor TEXT,
+  ip TEXT,
+  ua TEXT,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_security_events_at ON security_events(at);
+
 CREATE TABLE IF NOT EXISTS notification_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
