@@ -53,6 +53,32 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   created_at TEXT NOT NULL
 );
 
+-- 守りの記録(#329): ログイン・鍵の失敗・書き出し・AIの写真の取得。怪しい動きはスマホへ知らせる(lib/security.ts)
+CREATE TABLE IF NOT EXISTS security_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  actor TEXT,
+  ip TEXT,
+  ua TEXT,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_security_events_at ON security_events(at);
+CREATE INDEX IF NOT EXISTS idx_security_events_kind ON security_events(kind, at);
+CREATE INDEX IF NOT EXISTS idx_security_events_ip ON security_events(ip, kind);
+
+-- 用途ごとの API の鍵(#329)。値はハッシュだけを持つ。AIの名前に結び付けた鍵は X-Actor-Id を使わない(なりすまし防止)
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  actor TEXT,
+  scope TEXT NOT NULL CHECK (scope IN ('full','cron','alert','backup')),
+  hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notification_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,

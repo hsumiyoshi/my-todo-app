@@ -5,6 +5,8 @@ Docker イメージ1つで動く構成(Next.js standalone + SQLite)。
 
 検証済み: イメージのビルド、起動、認証、タスク作成、コンテナ再起動後のデータ永続化。
 
+鍵とパスワードの置き場所、守りの仕組み、非常時の手順は [docs/SECURITY.md](SECURITY.md) にまとめた。
+
 ## 必要な環境変数
 
 | 変数 | 用途 |
@@ -129,10 +131,14 @@ fly secrets set -a sumiyoshi-todo \
 
 ```bash
 # 毎時 /api/cron を叩くだけの小さなスケジュールマシン(fly deploy では更新されない)
+# 鍵は「守り」の画面で、用途「毎時の cron だけ」で発行した物を使う(#329)。
+# マシンの設定に鍵が残っても、/api/cron しか呼べない
 fly machine run curlimages/curl -a sumiyoshi-todo --schedule hourly --restart no \
   --name cron-reminder -- \
-  curl -fsS -H "Authorization: Bearer <API_TOKEN>" https://sumiyoshi-todo.fly.dev/api/cron
+  curl -fsS -H "Authorization: Bearer <cron 用の鍵>" https://sumiyoshi-todo.fly.dev/api/cron
 ```
+
+今の cron-reminder が全員で使う API_TOKEN を使っている時は、`fly machine destroy cron-reminder -a sumiyoshi-todo` で消してから、上の手順で作り直す。
 
 iPhone でプッシュ通知を受けるには: Safari でサイトを開く → 共有 → ホーム画面に追加 →
 追加したアイコンから起動 → サイドバー(モバイルは右下のメニュー)の「プッシュ通知を有効にする」(iOS 16.4 以降)。

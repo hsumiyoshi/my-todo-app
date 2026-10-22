@@ -41,6 +41,18 @@ check() {
   expect 307 GET /review /ai
   expect 404 GET /__deploy_check_missing
   expect 401 POST /api/capture
+  expect 401 GET /api/export
+  expect 401 GET /api/backup
+  expect 403 GET /api/tokens
+  # 使っていない画像変換の入口は閉じてある(#329)
+  expect 404 GET "/_next/image?url=%2Ficons%2Ficon-192.png&w=64&q=75"
+  # 安全のためのヘッダー(#329)。部品の名前は出さない
+  local h
+  h=$(curl -sI "$BASE/login")
+  for want in "content-security-policy: frame-ancestors 'none'" "strict-transport-security:" "x-content-type-options: nosniff"; do
+    if grep -qi "^$want" <<<"$h"; then echo "OK header $want"; else echo "NG header $want が無い"; fail=1; fi
+  done
+  if grep -qi "^x-powered-by:" <<<"$h"; then echo "NG header x-powered-by が出ている"; fail=1; else echo "OK header x-powered-by が出ていない"; fi
   return $fail
 }
 

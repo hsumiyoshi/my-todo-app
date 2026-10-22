@@ -10,10 +10,11 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ sessions: knownAiSessions(), aliases: getAiAliases() });
 }
 
-/** 呼び名を付け替える。{ id: "claude-code:haruki", alias: "事業AI" }。空文字で外す */
+/** 呼び名を付け替える。{ id: "claude-code:haruki", alias: "事業AI" }。空文字で外す。付け替えは人間だけ(AIがほかのAIを名乗れないように。#329) */
 export async function PUT(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (actor !== "human") return NextResponse.json({ error: "呼び名を付け替えられるのは人間だけです" }, { status: 403 });
   const anonymous = anonymousWriteError(actor);
   if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
   const body = await req.json().catch(() => null);

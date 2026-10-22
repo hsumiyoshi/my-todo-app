@@ -10,6 +10,7 @@ import { createMcpHandler } from "mcp-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { anonymousWriteError, authenticateApi, type Actor } from "@/lib/auth";
+import { track } from "@/lib/security";
 import { computeStats } from "@/lib/stats";
 import {
   addComment,
@@ -263,6 +264,7 @@ const handler = createMcpHandler(
       async ({ task_id, from }) => {
         const metas = listAttachments(task_id);
         if (!metas.length) return fail(new Error("このタスクに写真はありません"));
+        track("attachment", { actor: currentActor(), detail: `${task_id} from ${from ?? 1}` });
         const page = metas.filter((m) => m.position >= (from ?? 1)).slice(0, 4);
         const last = page.at(-1)?.position ?? 0;
         const rest = metas.filter((m) => m.position > last);

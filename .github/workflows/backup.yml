@@ -1,0 +1,30 @@
+# 週1回、暗号化したバックアップを fly の外(この GitHub の Actions の成果物)に控える(#329)。
+# アプリは age の公開鍵で暗号にして返す。秘密鍵はハルキの手元だけにあり、ここには置かない。
+# 要る物: GitHub の secrets に TODO_BACKUP_TOKEN(「守り」の画面で、用途「暗号化したバックアップだけ」で発行した鍵)
+name: backup
+
+on:
+  schedule:
+    # 週1回(月曜 3:41 日本時間)。成果物は90日(13回分)残る。無料の枠(500MB)に収めるため毎日にはしない
+    - cron: "41 18 * * 0"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 暗号化したバックアップを取る
+        env:
+          TOKEN: ${{ secrets.TODO_BACKUP_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::TODO_BACKUP_TOKEN が未設定のため、バックアップを飛ばした"; exit 0; fi
+          curl -fsS --max-time 900 -H "Authorization: Bearer $TOKEN" -o todo.db.age https://sumiyoshi-todo.fly.dev/api/backup
+          # 暗号になっていない物を控えない
+          head -c 21 todo.db.age | grep -q "age-encryption.org/v1"
+          ls -l todo.db.age
+      - uses: actions/upload-artifact@v4
+        with:
+          name: todo-backup-${{ github.run_id }}
+          path: todo.db.age
+          retention-days: 90
+          if-no-files-found: ignore

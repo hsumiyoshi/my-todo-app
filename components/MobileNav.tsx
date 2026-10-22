@@ -317,6 +317,17 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">リファレンス</span>
             </Link>
+            <Link
+              href="/security"
+              className={`sheet-item ${current === "security" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 1.5 13 3.5v4c0 3.2-2.2 5.6-5 7-2.8-1.4-5-3.8-5-7v-4z" />
+                <path d="M5.8 8.1 7.4 9.7 10.4 6.4" />
+              </svg>
+              <span className="sheet-label">守り</span>
+            </Link>
             </div>
             <div className="sheet-heading">ステータス</div>
             <div className="sheet-grid">
