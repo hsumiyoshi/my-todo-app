@@ -8205,3 +8205,23 @@ body:has(.ai-page textarea:focus) .capture-fab {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+
+/* 画面の測り値の記録(?vvlog を付けて開いた時だけ。components/ViewportHeal.tsx) */
+.vv-log {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 8px;
+  right: 8px;
+  z-index: 200;
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 45vh;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
