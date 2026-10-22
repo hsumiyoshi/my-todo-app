@@ -15,6 +15,13 @@ export type SecurityEvent = { id: number; at: string; kind: SecurityKind; actor:
 /** 記録を残す日数 */
 const KEEP_DAYS = 180;
 
+/**
+ * 鍵の無い相手でも何度でも起こせる出来事。容量を埋めさせないよう、この種類だけ新しい2万行までにする。
+ * ログインの記録(login_ok)は消さない(新しい場所の判断と、あとで調べる時に要る)
+ */
+const NOISY: SecurityKind[] = ["login_fail", "login_wait", "token_fail"];
+const NOISY_KEEP = 20_000;
+
 type HeaderBag = { get(name: string): string | null };
 
 /** 記録を1行残す。古い記録はここで消す */
@@ -26,6 +33,9 @@ export function recordEvent(kind: SecurityKind, o: { headers?: HeaderBag; actor?
   const detail = o.detail?.slice(0, 300) ?? null;
   const db = getDb();
   db.run(sql`DELETE FROM security_events WHERE at < ${new Date(now.getTime() - KEEP_DAYS * 86400_000).toISOString()}`);
+  if (NOISY.includes(kind))
+    db.run(sql`DELETE FROM security_events WHERE kind IN ('login_fail', 'login_wait', 'token_fail') AND id <= (
+      SELECT id FROM security_events WHERE kind IN ('login_fail', 'login_wait', 'token_fail') ORDER BY id DESC LIMIT 1 OFFSET ${NOISY_KEEP})`);
   db.run(sql`INSERT INTO security_events (at, kind, actor, ip, ua, detail) VALUES (${at}, ${kind}, ${o.actor ?? null}, ${ip}, ${ua}, ${detail})`);
   const id = db.get<{ id: number }>(sql`SELECT last_insert_rowid() AS id`)!.id;
   return { id, at, kind, actor: o.actor ?? null, ip, ua, detail };
@@ -33,6 +43,12 @@ export function recordEvent(kind: SecurityKind, o: { headers?: HeaderBag; actor?
 
 export function listEvents(limit = 100): SecurityEvent[] {
   return getDb().all<SecurityEvent>(sql`SELECT * FROM security_events ORDER BY id DESC LIMIT ${limit}`);
+}
+
+/** この IP から、過去にログインできたことがあるか(全体の待ちをかけない場所) */
+export function hasLoggedInFrom(ip: string): boolean {
+  if (!ip || ip === "unknown") return false;
+  return !!getDb().get(sql`SELECT 1 FROM security_events WHERE ip = ${ip} AND kind = 'login_ok' LIMIT 1`);
 }
 
 const countSince = (kind: SecurityKind, since: Date) =>
@@ -55,16 +71,17 @@ export type Alert = { title: string; body: string };
  * - 10分に5回以上のログインの失敗・鍵の違う呼び出し(1時間に1回まで)
  * - AIの鍵での書き出し(データベースを丸ごと持ち出せるため)
  */
-export function alertFor(e: SecurityEvent, now = new Date()): Alert | null {
+export function alertFor(e: SecurityEvent, now = new Date(), counts: Partial<Record<SecurityKind, number>> = {}): Alert | null {
   const tenMin = new Date(now.getTime() - 10 * 60_000);
+  const recent = (k: SecurityKind) => counts[k] ?? countSince(k, tenMin);
   if (e.kind === "login_ok" && e.ip) {
     const seen = getDb().get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM security_events WHERE kind = 'login_ok' AND ip = ${e.ip} AND id <> ${e.id}`)!.n;
     if (seen === 0) return { title: "新しい場所からログインがありました", body: `IP ${e.ip}${e.ua ? `・${shortUa(e.ua)}` : ""}。心当たりが無ければ「守り」の画面から、すべての端末をログアウトしてください` };
   }
-  if ((e.kind === "login_fail" || e.kind === "login_wait") && countSince("login_fail", tenMin) >= 5 && !quiet("login_fail", 60, now))
-    return { title: "ログインの失敗が続いています", body: `10分に${countSince("login_fail", tenMin)}回。最後の IP ${e.ip ?? "不明"}` };
-  if (e.kind === "token_fail" && countSince("token_fail", tenMin) >= 5 && !quiet("token_fail", 60, now))
-    return { title: "鍵の違う API の呼び出しが続いています", body: `10分に${countSince("token_fail", tenMin)}回。最後の IP ${e.ip ?? "不明"}` };
+  if ((e.kind === "login_fail" || e.kind === "login_wait") && recent("login_fail") >= 5 && !quiet("login_fail", 60, now))
+    return { title: "ログインの失敗が続いています", body: `10分に${recent("login_fail")}回。最後の IP ${e.ip ?? "不明"}` };
+  if (e.kind === "token_fail" && recent("token_fail") >= 5 && !quiet("token_fail", 60, now))
+    return { title: "鍵の違う API の呼び出しが続いています", body: `10分に${recent("token_fail")}回。最後の IP ${e.ip ?? "不明"}` };
   if (e.kind === "export" && e.actor && e.actor !== "human") return { title: "データの書き出しがありました", body: `${e.actor} が全部を書き出しました。心当たりが無ければ鍵を替えてください` };
   if (e.kind === "app_alert") return { title: e.detail?.split("\n")[0]?.slice(0, 60) || "ほかのアプリからの知らせ", body: e.detail?.split("\n").slice(1).join(" ").slice(0, 200) || "" };
   return null;
@@ -78,11 +95,63 @@ export function shortUa(ua: string): string {
   return [dev, br].filter(Boolean).join("・") || ua.slice(0, 40);
 }
 
+/**
+ * 待たせた・鍵の違う呼び出しは、鍵の無い相手が1秒に何百回でも起こせる。
+ * 行は、種類と IP ごとに1分1行、全体で1分30行までにする。間引いた回数は次の行に書く。
+ * 知らせの判断は、間引く前の回数(10分の間、メモリーで数える)で行う
+ */
+const THINNED: SecurityKind[] = ["login_wait", "token_fail"];
+const THIN_EVERY = 60_000;
+const THIN_ROWS_PER_MIN = 30;
+const thinLast = new Map<string, { at: number; skipped: number }>();
+let thinWindow = { start: 0, rows: 0 };
+const attempts = new Map<SecurityKind, number[]>();
+
+/** 10分の間に起きた回数(今回を含む) */
+function countAttempt(kind: SecurityKind, now: number): number {
+  const list = (attempts.get(kind) ?? []).filter((t) => now - t < 10 * 60_000);
+  list.push(now);
+  if (list.length > 1000) list.splice(0, list.length - 1000);
+  attempts.set(kind, list);
+  return list.length;
+}
+
+/** 行に残すなら、前の行から間引いた回数を返す。残さないなら null */
+function thin(kind: SecurityKind, ip: string, now: number): number | null {
+  if (!THINNED.includes(kind)) return 0;
+  if (now - thinWindow.start >= THIN_EVERY) thinWindow = { start: now, rows: 0 };
+  const key = `${kind}|${ip}`;
+  const prev = thinLast.get(key) ?? { at: -Infinity, skipped: 0 };
+  if (now - prev.at < THIN_EVERY || thinWindow.rows >= THIN_ROWS_PER_MIN) {
+    prev.skipped++;
+    thinLast.set(key, prev);
+    return null;
+  }
+  if (thinLast.size > 10_000) thinLast.clear();
+  thinLast.set(key, { at: now, skipped: 0 });
+  thinWindow.rows++;
+  return prev.skipped;
+}
+
+/** テスト用: 間引きと回数を忘れる */
+export function resetThinning() {
+  thinLast.clear();
+  attempts.clear();
+  thinWindow = { start: 0, rows: 0 };
+}
+
 /** 記録して、知らせるべき物ならスマホへ送る(送るのは待たない。失敗しても応答は止めない) */
 export function track(kind: SecurityKind, o: { headers?: HeaderBag; actor?: string | null; detail?: string | null } = {}): void {
   try {
-    const e = recordEvent(kind, o);
-    const a = alertFor(e);
+    const now = new Date();
+    const ip = o.headers ? clientIp(o.headers) : null;
+    const counts = kind === "token_fail" ? { token_fail: countAttempt(kind, now.getTime()) } : {};
+    const skipped = thin(kind, ip ?? "", now.getTime());
+    const e: SecurityEvent =
+      skipped === null
+        ? { id: -1, at: now.toISOString(), kind, actor: o.actor ?? null, ip, ua: null, detail: null }
+        : recordEvent(kind, { ...o, detail: skipped ? `${o.detail ?? ""}(この前の1分に、ほか${skipped}回)` : o.detail }, now);
+    const a = alertFor(e, now, counts);
     if (a) void sendPushToAll({ title: a.title, body: a.body, url: "/security", tag: `security-${kind}` }).catch(() => {});
   } catch (err) {
     // 記録できなくても、ログインや API の応答は止めない

@@ -22,15 +22,25 @@ export async function GET(req: NextRequest) {
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const recipient = process.env.BACKUP_AGE_RECIPIENT;
   if (!recipient) return NextResponse.json({ error: "BACKUP_AGE_RECIPIENT is not set" }, { status: 503 });
-  const tmp = path.join(os.tmpdir(), `todo-backup-${randomUUID()}.db`);
-  // VACUUM INTO は、書き込み中でも整った写しを作る(パスはこちらで作るので、外の文字は入らない)
-  getDb().run(sql.raw(`VACUUM INTO '${tmp}'`));
+  // 公開鍵が壊れていたら、写しを作る前に断る(暗号にしていない写しを残さない)
   const e = new Encrypter();
-  e.addRecipient(recipient);
-  const plain = Readable.toWeb(fs.createReadStream(tmp)) as ReadableStream<Uint8Array>;
-  const encrypted = await e.encrypt(plain);
-  // 送り終えたら(途中で切れても)写しを消す
+  try {
+    e.addRecipient(recipient);
+  } catch {
+    return NextResponse.json({ error: "BACKUP_AGE_RECIPIENT is invalid" }, { status: 503 });
+  }
+  const tmp = path.join(os.tmpdir(), `todo-backup-${randomUUID()}.db`);
+  // 送り終えたら(途中で切れても、失敗しても)写しを消す
   const cleanup = () => fs.rm(tmp, { force: true }, () => {});
+  let encrypted: ReadableStream<Uint8Array>;
+  try {
+    // VACUUM INTO は、書き込み中でも整った写しを作る(パスはこちらで作るので、外の文字は入らない)
+    getDb().run(sql.raw(`VACUUM INTO '${tmp}'`));
+    encrypted = await e.encrypt(Readable.toWeb(fs.createReadStream(tmp)) as ReadableStream<Uint8Array>);
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
   const body = encrypted.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ flush: cleanup }));
   setTimeout(cleanup, 15 * 60_000).unref();
   track("backup", { headers: req.headers, actor });

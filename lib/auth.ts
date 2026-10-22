@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { track } from "./security";
+import { hasLoggedInFrom, track } from "./security";
 import { findToken, hasTokens, scopeAllows } from "./tokens";
 
 export const SESSION_COOKIE = "todo_session";
@@ -98,13 +98,34 @@ const MAX_WAIT = { ip: 15 * 60_000, all: 60_000 };
 /** 最後の失敗からこれだけ空いたら、数え直す */
 const FORGET_AFTER = 24 * 3600_000;
 
-/** 次に試せるまでの待ち時間(ミリ秒)。0 なら試してよい */
+/**
+ * 数える単位。IPv6 は /64 にまとめる(1台の回線が持つ範囲で、末尾を替えれば数を逃れられるため)。
+ * IPv4 を包んだ IPv6(::ffff:1.2.3.4)は、中の IPv4 で数える
+ */
+export function ipKey(ip: string): string {
+  const v4 = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (v4 || !ip.includes(":")) return v4?.[1] ?? ip;
+  const [head, tail] = ip.toLowerCase().split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "") || "0").join(":")}::/64`;
+}
+
+/**
+ * 次に試せるまでの待ち時間(ミリ秒)。0 なら試してよい。
+ * 全体の待ちは、過去にログインできた場所(IP)にはかけない。
+ * かけると、ほかから失敗を送り続けるだけで、持ち主も入れなくなる(全端末ログアウトの直後は締め出される)
+ */
 export function loginWait(ip: string, now = Date.now()): number {
   const w = (k: string) => {
     const s = strikes.get(k);
     return s && s.until > now ? s.until - now : 0;
   };
-  return Math.max(w(ip), w(ALL));
+  const own = w(ipKey(ip));
+  const all = w(ALL);
+  if (all <= own) return own;
+  return hasLoggedInFrom(ip) ? own : all;
 }
 
 /** ログインの失敗を数える。IP ごとに5回、全体で20回を超えたら、失敗のたびに待ち時間を倍にする(2秒から) */
@@ -112,7 +133,7 @@ export function loginFailed(ip: string, now = Date.now()) {
   // 覚えておく IP が多すぎる時は、IP ごとの分だけ捨てる(全体の数は残す)
   if (strikes.size > 10_000) for (const k of [...strikes.keys()]) if (k !== ALL) strikes.delete(k);
   for (const [k, free, max] of [
-    [ip, FREE_FAILS.ip, MAX_WAIT.ip],
+    [ipKey(ip), FREE_FAILS.ip, MAX_WAIT.ip],
     [ALL, FREE_FAILS.all, MAX_WAIT.all],
   ] as const) {
     const prev = strikes.get(k);
@@ -124,7 +145,7 @@ export function loginFailed(ip: string, now = Date.now()) {
 
 /** ログインに成功したら、その IP と全体の失敗を数え直す(持ち主が入れたら、全体の待ちを解く) */
 export function loginSucceeded(ip: string) {
-  strikes.delete(ip);
+  strikes.delete(ipKey(ip));
   strikes.delete(ALL);
 }
 
@@ -144,8 +165,15 @@ export async function isUiAuthenticated(): Promise<boolean> {
 
 export type Actor = string; // "human" | "ai:<session-id>" など
 
-/** ほかのサイトのページから、クッキー付きで書き込ませない(Origin があって Host と違う時は断る) */
-function foreignOrigin(req: NextRequest): boolean {
+/**
+ * ほかのサイトのページから、クッキー付きで呼ばせない。
+ * - ブラウザが付ける Sec-Fetch-Site が、同じサイト以外(cross-site・same-site)なら断る。GET も断る
+ *   (リンクを踏ませるだけで、バックアップや cron を何度も動かせるため)
+ * - 書き込みは、Origin があって Host と違う時も断る(Sec-Fetch-Site を付けない古いブラウザの分)
+ */
+export function foreignOrigin(req: Pick<NextRequest, "method" | "headers">): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return true;
   const method = (req.method ?? "GET").toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false;
   const origin = req.headers.get("origin");

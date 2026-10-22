@@ -9,17 +9,3 @@ export function clientIp(h: HeaderBag): string {
   return h.get("fly-client-ip")?.trim() || h.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
 }
 
-/**
- * Origin が Host と同じか(ほかのサイトのページから送らせる POST を弾く)。
- * ブラウザは POST に Origin を付けるので、Origin の無い送信も弾く
- */
-export function sameOrigin(h: HeaderBag): boolean {
-  const origin = h.get("origin");
-  const host = h.get("host");
-  if (!origin || !host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
