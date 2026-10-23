@@ -8345,3 +8345,108 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
+
+/* 日付の点検(#331)。要対応の帯と同じ形で、色は控えめにする(判断を求める帯ではないため) */
+.date-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-bottom: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.date-check-label {
+  font-weight: 600;
+  color: var(--text-2);
+  margin-right: 2px;
+}
+.date-check-item,
+.date-check-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.date-check-item b {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+/* 締切だけ(やる日を決めていない)が一番困るので、数字を目立たせる */
+.date-check-item.dueOnly b {
+  color: var(--accent);
+}
+.date-check-item.on {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--accent);
+}
+.date-check-clear {
+  background: transparent;
+  color: var(--text-3);
+}
+.date-check-note {
+  margin: -6px 0 12px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+@media (pointer: coarse) {
+  .date-check-item,
+  .date-check-clear {
+    min-height: 34px;
+  }
+}
+
+/* やる日を決める(#331)。絞った時だけ、題名の下に出す */
+.pick-do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+}
+.pick-do-label {
+  color: var(--text-3);
+  margin-right: 2px;
+}
+.pick-do button,
+.pick-do-date {
+  position: relative;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.pick-do button:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+/* 日付の欄は、ボタンの形の上に透明で重ねる(押すと端末の暦が開く) */
+.pick-do-date input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .pick-do button,
+  .pick-do-date {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+}
