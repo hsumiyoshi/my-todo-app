@@ -122,6 +122,7 @@ import { addDays, fmtLong } from "./dates";
 import ReferenceHint from "./ReferenceHint";
 import { applyQueued, changeBlock, fetchTasksCached, QUEUE_EVENT } from "./taskActions";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
+import { useWeather, WeatherLine } from "./Weather";
 import {
   DragGhost,
   PlaceBanner,
@@ -250,6 +251,7 @@ export default function TimelinePane({
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
   const finePointer = useFinePointer();
   const dayLabels = useDayLabels(date, date);
+  const weather = useWeather();
   // 横のスワイプで前後の日へめくる(予定を運んでいる間・伸縮の間はめくらない)
   const swipe = useSwipeNav(
     () => setDate(shiftDate(date, -1)),
@@ -598,6 +600,8 @@ export default function TimelinePane({
             📥 置く物を選ぶ
             <span className="nav-count">{unscheduled.length}</span>
           </button>
+          {/* その日の天気(今日から7日先まで。#330) */}
+          <WeatherLine w={weather.get(date)} />
           {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
           <DayNotesEditor date={date} labels={dayLabels.get(date)} />
         </div>

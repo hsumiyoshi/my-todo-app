@@ -22,6 +22,7 @@ import StatusIcon from "./StatusIcon";
 import { placeOf } from "@/lib/place";
 import { applyQueued, changeBlock, QUEUE_EVENT } from "./taskActions";
 import { DayBadges, isHoliday, useDayLabels, type DayLabel } from "./DayLabels";
+import { useWeather, weatherText, WeatherMark } from "./Weather";
 import {
   DEFAULT_DURATION_MIN,
   INITIAL_SCROLL_HOUR,
@@ -282,6 +283,8 @@ function WeekGrid({
   onOpenDay: (date: string) => void;
   onEdit: (task: ApiTask) => void;
 }) {
+  // 天気(今日から7日先まで。#330)
+  const weather = useWeather();
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ id: string; duration: number; offsetMin?: number } | null>(null);
   const [drop, setDrop] = useState<{ day: string; startMin: number; duration: number } | null>(null);
@@ -437,10 +440,15 @@ function WeekGrid({
             type="button"
             className={`cal-day-head ${day === today ? "today" : ""} ${isWeekend(i) ? "weekend" : ""} ${isHoliday(labels.get(day)) ? "holiday" : ""}`}
             onClick={() => onOpenDay(day)}
-            title={[...(labels.get(day) ?? []).map((l) => l.label), "この日のタイムラインを開く"].join(" / ")}
+            title={[
+              ...(labels.get(day) ?? []).map((l) => l.label),
+              ...(weather.get(day) ? [weatherText(weather.get(day)!)] : []),
+              "この日のタイムラインを開く",
+            ].join(" / ")}
           >
             <span className="cal-dow">{WEEKDAYS[i]}</span>
             <span className="cal-dom">{Number(day.slice(8, 10))}</span>
+            <WeatherMark w={weather.get(day)} withPop />
             <DayBadges labels={labels.get(day)} max={1} />
           </button>
         ))}
@@ -638,6 +646,7 @@ function MonthGrid({
   onEdit: (task: ApiTask) => void;
 }) {
   const cellMax = useMonthCellMax();
+  const weather = useWeather();
   return (
     <div className="cal-month">
       <div className="cal-month-head">
@@ -675,6 +684,7 @@ function MonthGrid({
               >
                 {Number(day.slice(8, 10))}
               </button>
+              <WeatherMark w={weather.get(day)} />
               <DayBadges labels={labels.get(day)} max={1} />
               {shown.map((it) => (
                 <ItemChip
