@@ -2875,13 +2875,18 @@ export function episodeArchiveRequest(id: string): boolean {
     .some((q) => looksLikeArchiveRequest(q.options, q.answer ?? ""));
 }
 
+/** 選択肢の頭に付ける記号。NFKC の後に当てる(全角の「Ａ．」は「A.」、「①」は「1」になる) */
+const OPTION_LABEL = /^(?:[(\[【〔]\s*(?:案\s*)?[a-z0-9]{1,2}\s*案?\s*[)\]】〕]|(?:案\s*)?[a-z]\s*案?\s*(?:[.:、,)]|\s)|(?:案\s*)?\d{1,2}\s*案?\s*[.:、,)]?)\s*/iu;
+
 /**
  * 片付けの選択肢と紛らわしい書き方か(「Archiveする」「アーカイブする」「archive」「Archive する(不要なので)」)。
  * 押しても片付かず、作業の中身の選択肢とも見分けられないので、質問の受付で断る
  */
 export function ambiguousArchiveOption(option: string): boolean {
   if (option.trim() === ARCHIVE_OPTION) return false;
-  const head = normalizeAnswer(option.trim());
+  // 頭の記号(「A.」「1)」「①」「【A】」「A案:」)は外して判定する。
+  // 「A. Archive する(推奨)」が受付を通り、選んでも片付かなかった(#335)
+  const head = normalizeAnswer(option.normalize("NFKC").trim().replace(OPTION_LABEL, ""));
   const archive = normalizeAnswer(ARCHIVE_OPTION);
   // 「Archive する」の後に作業の語が続く物(「Archive するファイルを選び直す」)は通す。括弧の理由が続く物は断る
   if (head === archive || (head.startsWith(archive) && /^[(（]/u.test(head.slice(archive.length)))) return true;
