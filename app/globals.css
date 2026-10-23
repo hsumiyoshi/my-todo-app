@@ -8311,3 +8311,37 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--text-3);
   text-decoration: line-through;
 }
+
+/* 天気(#330)。今日から7日先まで、気象庁の予報(東京地方)の絵と降水確率 */
+.wx-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wx-icon {
+  font-size: 1.1em;
+}
+/* 月のマスでは、日付と同じ行の右上に置く(予定の札の場所を取らない) */
+.cal-month-cell {
+  position: relative;
+}
+.cal-month-cell > .wx-mark {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+}
+.wx-line {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.wx-source {
+  margin-left: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
