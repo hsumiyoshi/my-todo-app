@@ -13,6 +13,7 @@ import { usePathname } from "next/navigation";
  * 対策:
  * - キーボードを閉じた時・画面を移った時・アプリに戻った時に、一番外側の箱(.app)を出し入れして測り直させる
  * - それでも戻らなければ、低いままの分だけボタンを下へ送る(--vv-shift。globals.css)
+ * 4回目(#333)も推測では原因を絞れなかった。測り値をサーバーにも送り、ずれた時刻の値を読めるようにする(lib/viewportLog.ts)
  */
 
 const EDITABLE = "input, textarea, select, [contenteditable='true']";
@@ -28,7 +29,12 @@ export function vvShift(innerHeight: number, vvHeight: number, vvOffsetTop: numb
 const MAX_KEY = "vv-max-height";
 /** 測り値の記録を残す鍵。?vvlog を付けて開くと見られる(次にずれた時の手がかり) */
 const LOG_KEY = "vv-log";
-const LOG_SIZE = 20;
+const LOG_SIZE = 60;
+/** サーバーへ送る間隔と、送れない間に貯める件数 */
+const SEND_MS = 10_000;
+const SEND_KEEP = 200;
+/** 変わっていないか見張る間隔(どの合図も来ないままずれた時の分) */
+const TICK_MS = 15_000;
 
 /** 一番高い値を更新する。画面(screen)より高い値は測り違いとみなし、画面の高さで止める */
 export function nextMaxHeight(prev: number | undefined, innerHeight: number, screenLimit: number): number {
@@ -59,7 +65,31 @@ function writeJson(key: string, value: unknown) {
   }
 }
 
-type LogEntry = { at: string; why: string; ih: number; vh: number; vt: number; sh: number; max: number; shift: number };
+type LogEntry = {
+  at: string;
+  why: string;
+  ih: number;
+  vh: number;
+  vt: number;
+  sh: number;
+  max: number;
+  shift: number;
+  /** レイアウトの表示領域の高さ(documentElement.clientHeight) */
+  doc?: number;
+  /** 100dvh・100lvh の実寸 */
+  dvh?: number;
+  lvh?: number;
+  /** ＋の下端(画面の上からの px)。ずれた時は、画面の高さより大きく上に出る */
+  fab?: number;
+  sy?: number;
+  w?: number;
+  /** キーボードを出す欄を選んでいたか。el は選んでいた物(input:text など) */
+  kb?: boolean;
+  el?: string;
+};
+
+/** 変わった時だけ残す時に比べる項目(スクロールの位置は比べない) */
+const SIG_KEYS = ["ih", "vh", "vt", "doc", "dvh", "lvh", "fab", "shift", "kb"] as const;
 
 function editableFocused(): boolean {
   const el = document.activeElement;
@@ -100,19 +130,81 @@ export default function ViewportHeal() {
     };
     const stuck = () => (standalone && !editableFocused() ? stuckShift(window.innerHeight, maxFor()) : 0);
     const shiftNow = () => Math.max(vv ? vvShift(window.innerHeight, vv.height, vv.offsetTop) : 0, stuck());
-    const log = (why: string) => {
-      const entries = readJson<LogEntry[]>(LOG_KEY, []);
-      entries.push({
+
+    // 100dvh・100lvh の実寸を測る見えない箱(記録を残すホーム画面アプリの時だけ置く)
+    const probe = (height: string) => {
+      const d = document.createElement("div");
+      d.setAttribute("aria-hidden", "true");
+      d.style.cssText = `position:absolute;top:0;left:0;width:0;height:${height};visibility:hidden;pointer-events:none`;
+      document.body.appendChild(d);
+      return d;
+    };
+    const dvhProbe = standalone ? probe("100dvh") : null;
+    const lvhProbe = standalone ? probe("100lvh") : null;
+    const measure = (why: string): LogEntry => {
+      const el = document.activeElement;
+      const fab = document.querySelector<HTMLElement>(".add-fab");
+      return {
         at: new Date().toISOString(),
-        why,
+        why: why.slice(0, 60),
         ih: window.innerHeight,
         vh: Math.round(vv?.height ?? 0),
         vt: Math.round(vv?.offsetTop ?? 0),
         sh: screenLimit(),
         max: maxFor(),
         shift: shiftNow(),
-      });
+        doc: root.clientHeight,
+        dvh: dvhProbe?.offsetHeight,
+        lvh: lvhProbe?.offsetHeight,
+        fab: fab ? Math.round(fab.getBoundingClientRect().bottom) : undefined,
+        sy: Math.round(window.scrollY),
+        w: window.innerWidth,
+        kb: editableFocused(),
+        el: el && el !== document.body ? `${el.tagName.toLowerCase()}${el instanceof HTMLInputElement ? `:${el.type}` : ""}` : undefined,
+      };
+    };
+
+    // 記録は端末に残し、サーバーにも送る(ホーム画面アプリの時だけ)
+    let lastSig = "";
+    let pending: LogEntry[] = [];
+    let sendTimer = 0;
+    let sending = false;
+    const send = () => {
+      window.clearTimeout(sendTimer);
+      sendTimer = 0;
+      if (sending || pending.length === 0) return;
+      const batch = pending.slice(0, 40);
+      sending = true;
+      fetch("/api/viewport-log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries: batch }),
+        keepalive: true,
+      })
+        .then((r) => {
+          // 読めないと断られた分は捨てる。ログインが切れた時などは残して、次の記録の時に送り直す
+          if (r.ok || r.status === 400 || r.status === 413) pending = pending.slice(batch.length);
+        })
+        .catch(() => {})
+        .finally(() => {
+          sending = false;
+        });
+    };
+    const scheduleSend = () => {
+      if (!sendTimer) sendTimer = window.setTimeout(send, SEND_MS);
+    };
+    /** force でなければ、前の記録と同じ値の時は残さない */
+    const log = (why: string, force = true) => {
+      if (!standalone) return;
+      const e = measure(why);
+      const sig = SIG_KEYS.map((k) => String(e[k])).join(",");
+      if (!force && sig === lastSig) return;
+      lastSig = sig;
+      const entries = readJson<LogEntry[]>(LOG_KEY, []);
+      entries.push(e);
       writeJson(LOG_KEY, entries.slice(-LOG_SIZE));
+      pending = [...pending, e].slice(-SEND_KEEP);
+      scheduleSend();
     };
 
     let frame = 0;
@@ -124,7 +216,7 @@ export default function ViewportHeal() {
     };
     const heal = (why: string) => {
       if (editableFocused()) return; // 次の欄へ移っただけ(キーボードは出たまま)
-      if (standalone) log(why);
+      log(why);
       if (stuck() > 0) {
         // 一番外側の箱を出し入れして、WebKit に表示領域を測り直させる(スクロールの位置は戻す)
         const app = document.querySelector<HTMLElement>(".app");
@@ -166,23 +258,42 @@ export default function ViewportHeal() {
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") schedule("visible");
+      // 裏に回る時は、貯めた記録をすぐ送る(そのまま読み込み直されると消える)
+      else send();
     };
+    // スクロールが止まった時と、一定の間隔で、値が変わっていれば残す
+    let scrollTimer = 0;
+    const onScrollEnd = () => {
+      window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => log("scroll", false), 1000);
+    };
+    const tick = window.setInterval(() => {
+      if (document.visibilityState === "visible") log("tick", false);
+    }, TICK_MS);
     remember();
     update();
+    log("load");
     vv?.addEventListener("resize", onResize);
     vv?.addEventListener("scroll", update);
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("scroll", onScrollEnd, { passive: true });
     document.addEventListener("focusout", onFocusOut);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelAnimationFrame(frame);
       timers.forEach((t) => clearTimeout(t));
+      clearTimeout(scrollTimer);
+      clearInterval(tick);
+      send();
+      dvhProbe?.remove();
+      lvhProbe?.remove();
       scheduleRef.current = () => {};
       vv?.removeEventListener("resize", onResize);
       vv?.removeEventListener("scroll", update);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", update);
+      window.removeEventListener("scroll", onScrollEnd);
       document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("visibilitychange", onVisible);
       root.style.removeProperty("--vv-shift");
@@ -225,7 +336,11 @@ function ViewportLog() {
       {entries
         .slice()
         .reverse()
-        .map((e) => `${new Date(e.at).toLocaleTimeString("ja-JP")} ${e.why} ih=${e.ih} vh=${e.vh} vt=${e.vt} sh=${e.sh} max=${e.max} shift=${e.shift}`)
+        .map(
+          (e) =>
+            `${new Date(e.at).toLocaleTimeString("ja-JP")} ${e.why} ih=${e.ih} vh=${e.vh} vt=${e.vt} sh=${e.sh} max=${e.max} shift=${e.shift}` +
+            ` doc=${e.doc ?? "-"} dvh=${e.dvh ?? "-"} lvh=${e.lvh ?? "-"} fab=${e.fab ?? "-"}${e.kb ? ` kb=${e.el ?? "?"}` : ""}`,
+        )
         .join("\n")}
     </pre>
   );
