@@ -27,6 +27,7 @@ import {
 import { addDays, fmtShort, todayLocal, weekEnd as weekEndOf } from "./dates";
 import type { ApiTask } from "./types";
 import { DayBadges, useDayLabels } from "./DayLabels";
+import { countGaps, DATE_GAPS, doDateChoices, GAP_HINTS, GAP_LABELS, GAP_NOTES, gapOf, type DateGap } from "./dateCheck";
 
 interface StaleItem {
   kind: string;
@@ -82,6 +83,8 @@ export default function HorizonView() {
   // グループの開閉は端末ごとに覚える
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(new Set(DEFAULT_COLLAPSED));
   const [radarOpen, setRadarOpen] = useState(false);
+  // 日付の点検で絞っている抜け(#331)。覚えない(開き直すと、いつもの全部の表示に戻る)
+  const [gapFilter, setGapFilter] = useState<DateGap | null>(null);
   const compact = useCompactRow();
   const [pending, setPending] = useState({ questions: 0, review: 0 });
   const [plans, setPlans] = useState<RunningPlan[]>([]);
@@ -226,11 +229,17 @@ export default function HorizonView() {
     if (d <= nextWeekEnd) return "nextweek";
     return "later";
   };
+  // 日付の点検の件数は、ホライズンに出る物で数える(絞っても件数は変えない)
+  const shown: ApiTask[] = [];
   for (const t of applyQueued(tasks ?? [], { restore: true })) {
     if (t.status === "inbox") inboxCount++;
     const key = classify(t);
-    if (key) groups[key].push(t);
+    if (!key) continue;
+    shown.push(t);
+    if (!gapFilter || gapOf(t) === gapFilter) groups[key].push(t);
   }
+  const gapCounts = countGaps(shown);
+  const anyGap = DATE_GAPS.some((g) => gapCounts[g] > 0);
   /** 予定日を動かす。過ぎた締切も揃え、行き先のグループ名をトーストで伝える(畳んだグループなら一言添える) */
   const resched = (task: ApiTask, date: string) => {
     const key = classify({ ...task, scheduledDate: date, ...dueFollows(task, date) });
@@ -299,6 +308,31 @@ export default function HorizonView() {
         </div>
       )}
 
+      {/* 日付の点検(#331)。予定日・締切の抜けを数え、押すとその抜けだけに絞る */}
+      {tasks !== null && (anyGap || gapFilter) && (
+        <div className="date-check">
+          <span className="date-check-label">日付の点検</span>
+          {DATE_GAPS.filter((g) => gapCounts[g] > 0 || gapFilter === g).map((g) => (
+            <button
+              key={g}
+              type="button"
+              className={`date-check-item ${g} ${gapFilter === g ? "on" : ""}`}
+              aria-pressed={gapFilter === g}
+              title={GAP_HINTS[g]}
+              onClick={() => setGapFilter((f) => (f === g ? null : g))}
+            >
+              {GAP_LABELS[g]} <b>{gapCounts[g]}</b>
+            </button>
+          ))}
+          {gapFilter && (
+            <button type="button" className="date-check-clear" onClick={() => setGapFilter(null)}>
+              すべて表示
+            </button>
+          )}
+        </div>
+      )}
+      {gapFilter && <p className="date-check-note">{GAP_NOTES[gapFilter]}</p>}
+
       <PlansStrip plans={plans} today={today} />
 
       {stale.length === 0 && aiQueue > 0 && (
@@ -351,7 +385,8 @@ export default function HorizonView() {
         GROUP_ORDER.map((key) => {
           const all = groups[key];
           if (all.length === 0) return null;
-          const isCollapsed = collapsed.has(key);
+          // 絞っている間は全部の欄を開く(締切だけの物は、畳んだ「それ以降」に多い)
+          const isCollapsed = !gapFilter && collapsed.has(key);
           // 日付なしも畳まずに全部出す(日付の無い物を1か所で見渡したい。#203)
           const list = all;
           return (
@@ -388,6 +423,10 @@ export default function HorizonView() {
                         <SourceRef task={task} />
                         <DigestLine task={task} />
                         <WaitingLine task={task} />
+                        {/* 締切だけ・どちらも無いで絞った時は、その場でやる日を決められるようにする */}
+                        {(gapFilter === "dueOnly" || gapFilter === "none") && (
+                          <PickDoDate task={task} today={today} tomorrow={tomorrow} weekEnd={weekEnd} onPick={(date) => resched(task, date)} />
+                        )}
                       </span>
                       <span className="row-meta">
                         <RowPrio task={task} compact={compact} />
@@ -438,10 +477,66 @@ export default function HorizonView() {
         })
       )}
       {tasks !== null && tasks.length === 0 && <div className="empty">タスクはありません</div>}
+      {tasks !== null && gapFilter && GROUP_ORDER.every((k) => groups[k].length === 0) && (
+        <div className="empty">「{GAP_LABELS[gapFilter]}」のタスクはありません</div>
+      )}
 
       {modalTask && (
         <TaskModal id={modalTask.id} initial={modalTask} onClose={() => setModalTask(null)} />
       )}
     </>
+  );
+}
+
+/**
+ * やる日を決める(#331)。今日・明日・今週末と、日付を選ぶ欄。締切より後の日は選ばせない。
+ * 行を押すと詳細が開くので、ここの押下は行へ伝えない
+ */
+function PickDoDate({
+  task,
+  today,
+  tomorrow,
+  weekEnd,
+  onPick,
+}: {
+  task: ApiTask;
+  today: string;
+  tomorrow: string;
+  weekEnd: string;
+  onPick: (date: string) => void;
+}) {
+  return (
+    <span className="pick-do" onClick={(e) => e.stopPropagation()}>
+      <span className="pick-do-label">やる日</span>
+      {doDateChoices(today, tomorrow, weekEnd, task.dueDate).map((c) => (
+        <button
+          key={c.label}
+          type="button"
+          disabled={!c.ok}
+          title={c.ok ? `予定日を ${fmtShort(c.date)} にする` : `締切(${fmtShort(task.dueDate!)})より後です`}
+          onClick={() => onPick(c.date)}
+        >
+          {c.label}
+        </button>
+      ))}
+      <span className="pick-do-date">
+        日付…
+        <input
+          type="date"
+          aria-label="やる日を選ぶ"
+          min={today}
+          max={task.dueDate ?? undefined}
+          onClick={(e) => {
+            // PC のブラウザは、欄を押しても暦が開かないので開く(スマホは押せば開く)
+            try {
+              e.currentTarget.showPicker();
+            } catch {
+              // 開けないブラウザは、欄に打ち込める
+            }
+          }}
+          onChange={(e) => e.target.value && onPick(e.target.value)}
+        />
+      </span>
+    </span>
   );
 }
