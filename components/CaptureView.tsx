@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import AttentionBell from "./AttentionBell";
-import { prepareImage, type PreparedImage } from "./captureImage";
+import { BlankImageError, prepareImage, type PreparedImage } from "./captureImage";
 import { openTask, showToast } from "./taskActions";
 
 const READER_KEY = "todo:capture-reader";
@@ -74,17 +74,24 @@ export default function CaptureView() {
     setBusy(true);
     const added: (PreparedImage & { key: string; group: string })[] = [];
     const failed: string[] = [];
+    // 縮めると1色だけになった写真(#348)。並べずに知らせる(真っ白の写真で取り込みを頼まない)
+    const blanks: string[] = [];
     for (const f of images) {
       try {
         const group = `${Date.now()}-${Math.random()}`;
         for (const p of await prepareImage(f, f.name || "写真")) added.push({ ...p, key: `${group}-${p.part}`, group });
-      } catch {
-        failed.push(f.name || "写真");
+      } catch (e) {
+        if (e instanceof BlankImageError) blanks.push(e.info);
+        else failed.push(f.name || "写真");
       }
     }
     setBusy(false);
     setItems((prev) => [...prev, ...added]);
-    if (failed.length) setError(`読めない写真がありました(${failed.join("・")})。JPEG か PNG で撮り直すか、スクショにしてください`);
+    const msgs = [
+      ...(blanks.length ? [`真っ白になって読めない写真がありました(${blanks.join("・")})。この写真は送りません。撮り直すか、スクショにしてください`] : []),
+      ...(failed.length ? [`読めない写真がありました(${failed.join("・")})。JPEG か PNG で撮り直すか、スクショにしてください`] : []),
+    ];
+    if (msgs.length) setError(msgs.join("\n"));
   };
 
   // PC: 貼り付け(Ctrl+V)でも入れられる(メールのスクショをそのまま貼る)

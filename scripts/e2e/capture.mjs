@@ -114,6 +114,36 @@ await m.waitForSelector(".photo-lightbox img");
 await m.screenshot({ path: `${SP}/capture-lightbox.png` });
 await m.locator(".photo-lightbox").tap();
 check("lightbox closes", (await m.locator(".photo-lightbox").count()) === 0);
+
+// #348: 写真を描けず、白い下地だけが残る端末を真似る(drawImage が何も描かない)
+const paper = await mk(1600, 1200, "paper348.jpg", "image/jpeg");
+const blankPage = async (mode) => {
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push(String(e)));
+  await p.addInitScript((mode) => {
+    const orig = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (src, ...rest) {
+      // first: 元の大きさで読んだ写真だけ描けない(縮めて読み直せば描ける)。all: どの読み方でも描けない
+      const full = (src instanceof ImageBitmap || src instanceof HTMLImageElement) && (src.width ?? 0) > 1280;
+      if (mode === "all" || (mode === "first" && full)) return;
+      return orig.call(this, src, ...rest);
+    };
+  }, mode);
+  await p.goto(`${B}/capture`);
+  await p.waitForTimeout(800);
+  await p.setInputFiles("#capture-choose", [paper]);
+  await p.waitForTimeout(1500);
+  return p;
+};
+const p1 = await blankPage("first");
+check("blank #348: retries another way and keeps the photo", (await p1.locator(".capture-thumb").count()) === 1 && (await p1.locator(".capture-error").count()) === 0);
+await p1.close();
+const p2 = await blankPage("all");
+const err = (await p2.locator(".capture-error").textContent().catch(() => "")) ?? "";
+check("blank #348: tells before sending, with the photo's type and size", err.includes("真っ白になって読めない写真") && err.includes("image/jpeg・1600×1200"), err);
+check("blank #348: the blank photo is not listed and cannot be sent", (await p2.locator(".capture-thumb").count()) === 0 && (await p2.locator(".capture-send").count()) === 0);
+await p2.screenshot({ path: `${SP}/capture-blank348.png` });
+await p2.close();
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 await browser.close();

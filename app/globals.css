@@ -8225,6 +8225,8 @@ body:has(.ai-page textarea:focus) .capture-fab {
   margin: 0;
   color: var(--danger-strong);
   font-size: var(--fs-sm);
+  /* 真っ白の写真と読めない写真を、別の行で知らせる(#348) */
+  white-space: pre-line;
 }
 .capture-send {
   min-height: 48px;
