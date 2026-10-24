@@ -13,7 +13,7 @@ export const VIEWPORT_LOG_KEEP = 400;
 const PER_POST = 40;
 
 /** 数字で受け取る項目(components/ViewportHeal.tsx の LogEntry と同じ名前) */
-const NUMBERS = ["ih", "vh", "vt", "sh", "max", "shift", "doc", "dvh", "lvh", "fab", "sy", "w"] as const;
+const NUMBERS = ["ih", "vh", "vt", "sh", "max", "shift", "doc", "dvh", "lvh", "fab", "sy", "w", "fx", "sc"] as const;
 
 export type ViewportEntry = { at: string; why: string; kb?: boolean; el?: string } & Partial<Record<(typeof NUMBERS)[number], number>>;
 
