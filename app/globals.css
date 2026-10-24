@@ -7662,6 +7662,86 @@ div.ai-col-active {
 .ai-jump-item.zero {
   color: var(--text-2);
 }
+.ai-jump-item.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.ai-jump-chev {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+/* 分類のボタンで開く、タスクの一覧(#345)。上に残す欄の中で開くので、長い時は一覧の中でスクロールする */
+.ai-jump-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0;
+  max-height: min(45vh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.ai-jump-list li + li {
+  border-top: 1px solid var(--border);
+}
+.ai-jump-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .ai-jump-row:hover {
+    background: var(--surface-2);
+  }
+}
+.ai-jump-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-jump-turn {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ai-jump-turn.turn-ask,
+.ai-jump-turn.turn-review,
+.ai-jump-turn.turn-released {
+  color: var(--danger);
+}
+.ai-jump-row .ai-count {
+  flex-shrink: 0;
+  min-width: 2.5em;
+  text-align: right;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-jump-empty {
+  padding: 8px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+/* 一覧から飛んだ先のやりとり。見出しが上に残した欄の下に隠れないようにし、少しの間だけ枠で示す */
+.ai-thread {
+  scroll-margin-top: calc(var(--ai-top-h, 0px) + 8px);
+}
+.ai-thread.jumped {
+  box-shadow: 0 0 0 3px var(--accent);
+}
 .ai-count {
   font-variant-numeric: tabular-nums;
 }

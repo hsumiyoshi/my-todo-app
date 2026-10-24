@@ -1,0 +1,112 @@
+import { chromium } from "playwright-core";
+// AIの画面の上の分類ボタン(#338)を押すと、その分類のタスクを1行ずつ開く(#345)。
+// 1行は番号・題名・短い状況・やり取りの回数。押すと一覧を閉じ、そのやりとりへ飛ぶ。scripts/e2e/run.sh から起動する
+const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
+const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
+const SP = new URL("./out", import.meta.url).pathname;
+let fail = 0;
+const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
+const login = await fetch(B + "/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
+const COOKIE = login.headers.get("set-cookie").split(";")[0];
+const H = (ai) => (ai ? { Authorization: `Bearer ${TOKEN}`, "content-type": "application/json", "X-Actor-Id": ai } : { Cookie: COOKIE, "content-type": "application/json" });
+const req = async (m, p, b, ai) => { const r = await fetch(B + p, { method: m, headers: H(ai), body: b ? JSON.stringify(b) : undefined }); return { status: r.status, json: await r.json().catch(() => null) }; };
+const add = async (b, ai) => (await req("POST", "/api/tasks", b, ai)).json.task;
+
+const ai = "claude-code:aj345";
+// AIの番: 2件(1件は返事を1回もらった物)。あなたの番: 報告が届いた1件。完了: 1件
+const work1 = await add({ title: "AJ 作業中のタスク", status: "todo", assigneeType: "ai", assigneeId: ai });
+const work2 = await add({ title: "AJ とても長い題名のタスクで、1行に収まらない時は末尾を省いて見せることを確かめるための物", status: "todo", assigneeType: "ai", assigneeId: ai });
+await req("POST", `/api/tasks/${work2.id}/comments`, { text: "受け取りました" }, ai);
+const rep = await add({ title: "AJ 報告が届いたタスク", status: "doing", assigneeType: "ai", assigneeId: ai }, ai);
+await req("PATCH", `/api/tasks/${rep.id}`, { status: "done", report: "やった" }, ai);
+// 列に出る完了は、人間が頼んだ物(AIが自分で起こした物は、選ぶ前の報告の間だけ出る)
+const fin = await add({ title: "AJ 完了したタスク", status: "todo", assigneeType: "ai", assigneeId: ai });
+await req("PATCH", `/api/tasks/${fin.id}`, { status: "doing" }, ai);
+await req("PATCH", `/api/tasks/${fin.id}`, { status: "done", report: "終えた" }, ai);
+check("setup: approve the finished one", (await req("POST", `/api/review/${fin.id}`, { action: "approve" })).status === 200);
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+
+for (const [name, vp] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 700 }]]) {
+  const ctx = await browser.newContext({ viewport: vp, ...(name === "phone" ? { isMobile: true, hasTouch: true } : {}) });
+  await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+  const p = await ctx.newPage();
+  await p.goto(`${B}/ai`);
+  await p.waitForTimeout(1500);
+  // スマホは列ごとのタブ。このAIのタブを選ぶ
+  if (name === "phone") {
+    const tab = p.locator('[role="tab"]', { hasText: "aj345" });
+    if (await tab.count()) await tab.first().click();
+    await p.waitForTimeout(500);
+  }
+  const col = p.locator(`section.ai-col:has(#ai-thread-${work1.id})`);
+  check(`${name}: column found`, (await col.count()) === 1);
+  const btn = (label) => col.locator(".ai-jump-item", { hasText: label });
+  check(`${name}: list closed at first`, (await col.locator(".ai-jump-list").count()) === 0);
+
+  // AIの番を開く: 2行。番号・題名・短い状況・回数が並ぶ
+  await btn("AIの番").click();
+  await p.waitForTimeout(300);
+  const list = col.locator(".ai-jump-list");
+  const rows = list.locator(".ai-jump-row");
+  check(`${name}: AIの番 opens a list`, (await list.count()) === 1 && (await rows.count()) === 2, String(await rows.count()));
+  check(`${name}: button says expanded`, (await btn("AIの番").getAttribute("aria-expanded")) === "true");
+  const texts = await rows.allTextContents();
+  check(`${name}: rows show seq, title, status and count`, texts.some((t) => t.includes(`#${work1.seq}`) && t.includes("AJ 作業中のタスク") && /受け取り待ち|受け取り済み|作業中/.test(t) && /\d+回/.test(t)), texts.join(" | "));
+  check(`${name}: replied task shows 受け取り済み`, texts.some((t) => t.includes(`#${work2.seq}`) && t.includes("受け取り済み")), texts.join(" | "));
+  // 長い題名は1行に収め、横にはみ出さない
+  const longRow = rows.filter({ hasText: `#${work2.seq}` });
+  const box = await longRow.boundingBox();
+  const lh = await longRow.locator(".ai-jump-title").evaluate((e) => [e.scrollWidth > e.clientWidth, Math.round(e.getBoundingClientRect().height)]);
+  check(`${name}: long title is cut to one line`, lh[0] === true && lh[1] < 30, JSON.stringify(lh));
+  check(`${name}: no horizontal overflow`, (await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)) && box.x + box.width <= vp.width + 1);
+  await p.screenshot({ path: `${SP}/aj345-${name}-list.png` });
+
+  // 同じボタンをもう一度押すと閉じる。Escape でも閉じる
+  await btn("AIの番").click();
+  await p.waitForTimeout(200);
+  check(`${name}: pressing again closes`, (await col.locator(".ai-jump-list").count()) === 0);
+  await btn("AIの番").click();
+  await p.waitForTimeout(200);
+  await col.locator(".ai-jump-row").first().focus();
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(200);
+  check(`${name}: Escape closes`, (await col.locator(".ai-jump-list").count()) === 0);
+
+  // ほかの分類を押すと、一覧が替わる
+  await btn("AIの番").click();
+  await p.waitForTimeout(200);
+  await btn("あなたの番").click();
+  await p.waitForTimeout(300);
+  const mine = await col.locator(".ai-jump-list .ai-jump-row").allTextContents();
+  check(`${name}: あなたの番 lists the report`, mine.length === 1 && mine[0].includes(`#${rep.seq}`) && mine[0].includes("報告"), mine.join(" | "));
+
+  // 行を押すと、一覧を閉じて、そのやりとりへ飛ぶ。上に残した欄の下に隠れない
+  await col.locator(".ai-jump-row", { hasText: `#${rep.seq}` }).click();
+  await p.waitForTimeout(1200);
+  check(`${name}: row closes the list`, (await col.locator(".ai-jump-list").count()) === 0);
+  const pos = await p.evaluate((id) => {
+    const el = document.getElementById(`ai-thread-${id}`);
+    const top = el.closest(".ai-col").querySelector(".ai-col-top").getBoundingClientRect().bottom;
+    return { t: Math.round(el.getBoundingClientRect().top), top: Math.round(top), jumped: el.classList.contains("jumped") };
+  }, rep.id);
+  check(`${name}: jumped thread is below the sticky top`, pos.t >= pos.top - 1 && pos.t < vp.height, JSON.stringify(pos));
+  check(`${name}: jumped thread is marked`, pos.jumped, JSON.stringify(pos));
+
+  // たたんだ「完了」の行を押すと、欄を開いてから飛ぶ
+  await btn("完了").click();
+  await p.waitForTimeout(300);
+  await col.locator(".ai-jump-row", { hasText: `#${fin.seq}` }).click();
+  await p.waitForTimeout(1200);
+  const done = p.locator(`#ai-thread-${fin.id}`);
+  check(`${name}: done section opened and thread shown`, (await done.count()) === 1 && (await done.isVisible()));
+  const dt = await done.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  check(`${name}: done thread scrolled into view`, dt >= 0 && dt < vp.height, String(dt));
+  await p.screenshot({ path: `${SP}/aj345-${name}-jump.png` });
+  await ctx.close();
+}
+
+await browser.close();
+console.log(fail ? `${fail} FAILED` : "ALL PASS");
+process.exit(fail ? 1 : 0);
