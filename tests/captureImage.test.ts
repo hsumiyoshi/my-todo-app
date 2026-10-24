@@ -1,7 +1,7 @@
 /** #239: 写真を縮めて区切る計算(長いスクショの文字をつぶさない) */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slicePlan } from "../components/captureImage";
+import { isSingleColor, slicePlan } from "../components/captureImage";
 
 const hs = (p: ReturnType<typeof slicePlan>) => p.slices.map((s) => [s.y, s.height]);
 
@@ -40,4 +40,19 @@ test("写真の区切り: 最後の切れ端が低ければ前の区切りにつ
   assert.deepEqual(hs(slicePlan(1280, 1800)), [[0, 1800]]);
   // 1280x3300: 0-1600, 1552-3152, 3104-3300(196px)→ 1552-3300
   assert.deepEqual(hs(slicePlan(1280, 3300)), [[0, 1600], [1552, 1748]]);
+});
+
+test("#348: 縮めた写真が1色だけか(読めずに白い下地だけが残った写真を見つける)", () => {
+  const px = (...cs: [number, number, number][]) => cs.flatMap(([r, g, b]) => [r, g, b, 255]);
+  // 真っ白・真っ黒は1色。JPEG の小さな揺れ(2以内)も1色に数える
+  assert.equal(isSingleColor(px([255, 255, 255], [255, 255, 255], [255, 255, 255])), true);
+  assert.equal(isSingleColor(px([0, 0, 0], [0, 0, 0])), true);
+  assert.equal(isSingleColor(px([255, 255, 255], [254, 253, 255])), true);
+  // 白い紙に文字が1つでもあれば1色ではない
+  assert.equal(isSingleColor(px([255, 255, 255], [255, 255, 255], [34, 34, 34])), false);
+  // 色むら(3以上の差)も1色ではない
+  assert.equal(isSingleColor(px([240, 240, 240], [244, 240, 240])), false);
+  // step 画素ごとに見る: 間を飛ばすと、飛ばした所の文字は見ない
+  assert.equal(isSingleColor(px([255, 255, 255], [34, 34, 34], [255, 255, 255]), 2, 2), true);
+  assert.equal(isSingleColor([]), true);
 });

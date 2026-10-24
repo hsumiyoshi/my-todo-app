@@ -54,47 +54,121 @@ export interface PreparedImage {
   name: string;
 }
 
-async function decode(file: Blob): Promise<{ source: CanvasImageSource; width: number; height: number; close: () => void }> {
-  try {
-    const bmp = await createImageBitmap(file);
-    return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
-  } catch {
-    // createImageBitmap で読めない形式(古い Safari など)は img で読む
-    const url = URL.createObjectURL(file);
-    try {
-      const img = new Image();
-      img.src = url;
-      await img.decode();
-      return { source: img, width: img.naturalWidth, height: img.naturalHeight, close: () => {} };
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+/**
+ * 縮めた結果が1色だけだった(写真を描けず、白い下地だけが残った)時に投げる(#348)。
+ * info は元の写真の形式と大きさ(「image/jpeg・5712×4284」)。知らせる文に添え、原因を追えるようにする
+ */
+export class BlankImageError extends Error {
+  constructor(readonly info: string) {
+    super(`写真を描けませんでした(${info})`);
   }
 }
 
-/** 1枚の写真を、縮めて区切った JPEG にする。読めない形式なら投げる */
-export async function prepareImage(file: Blob, name = "photo"): Promise<PreparedImage[]> {
-  const src = await decode(file);
-  try {
-    const plan = slicePlan(src.width, src.height);
-    const scale = plan.width / src.width;
-    const out: PreparedImage[] = [];
-    for (const [i, s] of plan.slices.entries()) {
-      const canvas = document.createElement("canvas");
-      canvas.width = plan.width;
-      canvas.height = s.height;
-      const ctx = canvas.getContext("2d")!;
-      // 透過の PNG(スクショ)を白地にする。JPEG では透過が黒になる
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(src.source, 0, s.y / scale, src.width, s.height / scale, 0, 0, plan.width, s.height);
-      const blob = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("画像を作れませんでした"))), "image/jpeg", 0.85)
-      );
-      out.push({ blob, url: URL.createObjectURL(blob), width: plan.width, height: s.height, part: i + 1, parts: plan.slices.length, name });
-    }
-    return out;
-  } finally {
-    src.close();
+/**
+ * 画素(RGBA の並び)が、ほぼ1色だけか(#348)。読めなかった写真は、白い下地だけの画像になる。
+ * 紙や画面を撮った写真は、白い所が多くても文字や色むらがあるので1色にはならない。step 画素ごとに見る
+ */
+export function isSingleColor(data: ArrayLike<number>, tolerance = 2, step = 1): boolean {
+  if (data.length < 4) return true;
+  const [r, g, b] = [data[0], data[1], data[2]];
+  for (let i = 0; i + 2 < data.length; i += 4 * step) {
+    if (Math.abs(data[i] - r) > tolerance || Math.abs(data[i + 1] - g) > tolerance || Math.abs(data[i + 2] - b) > tolerance) return false;
   }
+  return true;
+}
+
+interface Decoded {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  close: () => void;
+}
+
+const viaBitmap = async (file: Blob, size?: { width: number; height: number }): Promise<Decoded> => {
+  const bmp = size ? await createImageBitmap(file, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: "high" }) : await createImageBitmap(file);
+  return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+};
+
+/**
+ * img で読む。URL は描き終わるまで残す。読み込みの直後に URL を消すと、
+ * 大きな写真では描く時に中身が無く、白い下地だけが残ることがある(#348)
+ */
+const viaImage = async (file: Blob): Promise<Decoded> => {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return { source: img, width: img.naturalWidth, height: img.naturalHeight, close: () => URL.revokeObjectURL(url) };
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  }
+};
+
+/** 区切りごとに、白地に写真を描く。src は元の大きさでも、縮めて読んだ物でもよい */
+function draw(src: Decoded, plan: SlicePlan): HTMLCanvasElement[] {
+  const scale = plan.width / src.width;
+  return plan.slices.map((s) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = plan.width;
+    canvas.height = s.height;
+    const ctx = canvas.getContext("2d")!;
+    // 透過の PNG(スクショ)を白地にする。JPEG では透過が黒になる
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(src.source, 0, s.y / scale, src.width, s.height / scale, 0, 0, plan.width, s.height);
+    return canvas;
+  });
+}
+
+/** 描いた区切りが全部1色なら、写真を描けていない */
+const blank = (canvases: HTMLCanvasElement[]) =>
+  canvases.every((c) => isSingleColor(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, 2, 3));
+
+/**
+ * 1枚の写真を、縮めて区切った JPEG にする。読めない形式なら投げる。
+ * 描いた結果が1色だけなら、読み方を替えて描き直す(縮めて読む → img で読む)。
+ * どの読み方でも1色なら BlankImageError を投げ、送らない(#348。iPhone の写真が真っ白で届いた)
+ */
+export async function prepareImage(file: Blob, name = "photo"): Promise<PreparedImage[]> {
+  let first: Decoded;
+  let firstIsBitmap = true;
+  try {
+    first = await viaBitmap(file);
+  } catch {
+    // createImageBitmap で読めない形式(古い Safari など)は img で読む
+    first = await viaImage(file);
+    firstIsBitmap = false;
+  }
+  const plan = slicePlan(first.width, first.height);
+  const info = `${file.type || "形式不明"}・${first.width}×${first.height}`;
+  const retries: (() => Promise<Decoded>)[] = [() => viaBitmap(file, { width: plan.width, height: plan.height }), ...(firstIsBitmap ? [() => viaImage(file)] : [])];
+  let canvases: HTMLCanvasElement[] | null = null;
+  for (const next of [async () => first, ...retries]) {
+    let src: Decoded;
+    try {
+      src = await next();
+    } catch {
+      continue;
+    }
+    try {
+      const drawn = draw(src, plan);
+      if (!blank(drawn)) {
+        canvases = drawn;
+        break;
+      }
+    } finally {
+      src.close();
+    }
+  }
+  if (!canvases) throw new BlankImageError(info);
+  const out: PreparedImage[] = [];
+  for (const [i, canvas] of canvases.entries()) {
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("画像を作れませんでした"))), "image/jpeg", 0.85)
+    );
+    out.push({ blob, url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height, part: i + 1, parts: canvases.length, name });
+  }
+  return out;
 }
