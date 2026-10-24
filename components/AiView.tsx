@@ -141,6 +141,27 @@ function newClientId(): string {
 }
 
 /** 誰の番かを1つの言葉で出す(英語の状態名と印を並べていた) */
+/** 状況の一覧の1行に出す、短い状況(#345)。長い文は、やりとりの枠の turnLabel で読む */
+function shortTurn(t: FeedThread): string {
+  switch (t.phase) {
+    case "ask":
+      return "質問";
+    case "review":
+      return "報告";
+    case "released":
+      return "名指しなし";
+    case "ai":
+      return t.working ? "作業中" : t.started ? "受け取り済み" : "受け取り待ち";
+    case "yours":
+      return "自分で続ける";
+    case "later":
+      return t.task.scheduledDate ? `予定 ${fmtShort(t.task.scheduledDate)}` : "予定日待ち";
+    default:
+      if (t.messages[t.messages.length - 1]?.kind === "reject") return "続けて依頼";
+      return "完了";
+  }
+}
+
 function turnLabel(t: FeedThread): string {
   switch (t.phase) {
     case "ask":
@@ -443,18 +464,32 @@ function Column({
   }, []);
   const secId = (key: string) => `ai-sec-${col.id.replace(/[^\w-]/g, "_")}-${key}`;
   const sections = [
-    { key: "mine", label: "あなたの番", n: mineList.length },
-    { key: "ai", label: "AIの番", n: aiList.length },
-    { key: "later", label: "予定日待ち", n: laterList.length },
-    { key: "yours", label: "自分で続ける", n: yoursList.length },
-    { key: "done", label: "完了", n: doneList.length },
-  ].filter((x) => x.key === "mine" || x.n > 0);
-  /** 状況の一覧から、その欄へ飛ぶ。たたんだ欄は開いてから飛ぶ */
-  const jump = (key: string) => {
+    { key: "mine", label: "あなたの番", list: mineList },
+    { key: "ai", label: "AIの番", list: aiList },
+    { key: "later", label: "予定日待ち", list: laterList },
+    { key: "yours", label: "自分で続ける", list: yoursList },
+    { key: "done", label: "完了", list: doneList },
+  ].filter((x) => x.key === "mine" || x.list.length > 0);
+  // 分類のボタンで開いている、タスクの一覧(#345)。もう一度押すか、ほかの分類を押すと替わる
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const open = sections.find((x) => x.key === openKey) ?? null;
+  const listId = `ai-jump-list-${col.id.replace(/[^\w-]/g, "_")}`;
+  /** 一覧の1行から、そのやりとりへ飛ぶ。たたんだ欄は開いてから飛ぶ。一覧を閉じて上の欄が縮んでから動かす */
+  const jump = (key: string, id: string) => {
     if (key === "later") setShowLater(true);
     if (key === "yours") setShowYours(true);
     if (key === "done") setShowDone(true);
-    requestAnimationFrame(() => document.getElementById(secId(key))?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    setOpenKey(null);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`ai-thread-${id}`);
+        if (!el) return;
+        el.scrollIntoView({ block: "start", behavior: "smooth" });
+        // 飛んだ先を、少しの間だけ枠で示す
+        el.classList.add("jumped");
+        window.setTimeout(() => el.classList.remove("jumped"), 1600);
+      })
+    );
   };
   const thread = (t: FeedThread, compact: boolean) => (
     <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
@@ -477,14 +512,39 @@ function Column({
         )}
         {phone && col.lastActiveAt && <div className="ai-col-active">{col.label}の最後の動き {when(col.lastActiveAt)}</div>}
         {col.threads.length > 0 && (
-          <nav className="ai-jump" aria-label={`${col.label}の状況`}>
+          <nav className="ai-jump" aria-label={`${col.label}の状況`} onKeyDown={(e) => e.key === "Escape" && setOpenKey(null)}>
             {sections.map((x) => (
-              <button key={x.key} type="button" className={`ai-jump-item ${x.key}${x.n > 0 ? "" : " zero"}`} onClick={() => jump(x.key)}>
+              <button
+                key={x.key}
+                type="button"
+                className={`ai-jump-item ${x.key}${x.list.length > 0 ? "" : " zero"}${openKey === x.key ? " on" : ""}`}
+                aria-expanded={openKey === x.key}
+                aria-controls={openKey === x.key ? listId : undefined}
+                onClick={() => setOpenKey((k) => (k === x.key ? null : x.key))}
+              >
                 {x.label}
-                <span className="ai-jump-n">{x.n}</span>
+                <span className="ai-jump-n">{x.list.length}</span>
+                <span className="ai-jump-chev" aria-hidden="true">
+                  {openKey === x.key ? "▴" : "▾"}
+                </span>
               </button>
             ))}
           </nav>
+        )}
+        {open && (
+          <ul id={listId} className="ai-jump-list" aria-label={`${open.label}のタスク`} onKeyDown={(e) => e.key === "Escape" && setOpenKey(null)}>
+            {open.list.length === 0 && <li className="ai-jump-empty">いま答える物はありません</li>}
+            {open.list.map((t) => (
+              <li key={t.task.id}>
+                <button type="button" className="ai-jump-row" onClick={() => jump(open.key, t.task.id)}>
+                  <span className="ai-thread-seq">#{t.task.seq}</span>
+                  <span className="ai-jump-title">{t.task.title}</span>
+                  <span className={`ai-jump-turn turn-${t.phase}`}>{shortTurn(t)}</span>
+                  <span className="ai-count">{t.counts?.total ?? 0}回</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
         <AskBox col={col} onSent={onChange} />
       </div>
