@@ -58,3 +58,16 @@ export function appendViewportLog(entries: unknown, now = new Date()): number {
   getDb().run(sql`INSERT INTO meta (key, value) VALUES (${META_KEY}, ${JSON.stringify(all)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
   return fresh.length;
 }
+
+/**
+ * 開発のAIが読む記録(MCP の get_viewport_log)。around を渡すと、その時刻の前後 minutes 分を返す。
+ * 無ければ新しい方から limit 件。人間が「ずれた」と知らせた時に、スクショの時刻で引く(#342)
+ */
+export function viewportLogAround(around?: string, minutes = 30, limit = 100): { total: number; entries: ViewportEntry[] } {
+  const all = readViewportLog();
+  const center = around ? Date.parse(around) : NaN;
+  const picked = Number.isFinite(center)
+    ? all.filter((e) => Math.abs(Date.parse(e.at) - center) <= minutes * 60_000)
+    : all;
+  return { total: all.length, entries: picked.slice(-limit) };
+}

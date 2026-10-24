@@ -3,7 +3,7 @@ import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { appendViewportLog, cleanEntry, readViewportLog, VIEWPORT_LOG_KEEP } from "../lib/viewportLog";
+import { appendViewportLog, cleanEntry, readViewportLog, VIEWPORT_LOG_KEEP, viewportLogAround } from "../lib/viewportLog";
 import { POST as viewportLogRoute } from "../app/api/viewport-log/route";
 
 const NOW = new Date("2026-10-23T23:00:00Z");
@@ -54,4 +54,16 @@ test("測り値の API は人間の画面だけが送れる", async () => {
   } finally {
     delete process.env.APP_PASSWORD;
   }
+});
+
+test("開発AIが読む記録: スクショの時刻の前後だけを返す(#342)", () => {
+  // ほかのテストの記録(NOW の前後)と混ざらない時刻にする
+  const shot = new Date("2026-10-27T09:32:00Z");
+  const at = (min: number) => new Date(shot.getTime() + min * 60_000).toISOString();
+  appendViewportLog([{ at: at(-90), why: "tick", ih: 932 }, { at: at(-10), why: "focusout+300", ih: 596 }, { at: at(5), why: "tick", ih: 596 }], new Date(shot.getTime() + 6 * 60_000));
+  const near = viewportLogAround(shot.toISOString(), 30);
+  assert.deepEqual(near.entries.map((e) => e.why), ["focusout+300", "tick"]);
+  assert.ok(near.total >= 3);
+  assert.equal(viewportLogAround(undefined, 30, 2).entries.length, 2, "時刻が無ければ新しい方から");
+  assert.equal(viewportLogAround("not a time", 30, 1).entries.at(-1)?.at, at(5));
 });

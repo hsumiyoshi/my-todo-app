@@ -51,6 +51,15 @@ const open = async (standalone) => {
   const body2 = res2 ? JSON.parse(res2.request().postData() ?? "{}") : {};
   const stuck = body2.entries?.find((x) => x.why === "load") ?? {};
   check("stuck reload is logged with the shift", stuck.ih === 620 && stuck.max === 956 && stuck.shift === 336, JSON.stringify(stuck));
+  // 開発のAIが MCP で、その時刻の前後を読める(#342)
+  const mcp = await fetch(`${B}/api/mcp`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.E2E_TOKEN ?? "testtoken"}`, "X-Actor-Id": "claude-code:app-dev", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_viewport_log", arguments: { around: stuck.at, minutes: 5 } } }),
+  }).then((r) => r.text());
+  const line = mcp.split("\n").find((l) => l.startsWith("data:"));
+  const read = JSON.parse(JSON.parse(line ? line.slice(5) : mcp).result.content[0].text);
+  check("AI reads the stuck entry over MCP", read.entries.some((e) => e.why === "load" && e.ih === 620 && e.shift === 336), JSON.stringify(read).slice(0, 300));
   // ?vvlog の画面にも、増やした値が出る
   await page.goto(`${B}/?vvlog=1`);
   await page.waitForTimeout(1500);
