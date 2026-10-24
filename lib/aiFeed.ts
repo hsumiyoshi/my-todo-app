@@ -55,6 +55,8 @@ export interface FeedThread {
   started: boolean;
   /** このAIが今占有して作業しているか。「AIが作業中」はこの時だけ出す(#275) */
   working: boolean;
+  /** やりとりの数(省いた古い物も含む)。続けて依頼した数・質問の数も添える(#338) */
+  counts: { total: number; rejects: number; questions: number };
 }
 
 export interface FeedColumn {
@@ -304,6 +306,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       // 状態が作業中なだけでは受け取りに数えない。人間が作業中にした物や、作業中のまま置かれた物があった(#275)
       started: !!row.claimedBy?.startsWith("ai:") || (!!lastAiAt && lastAiAt > humanLast),
       working: row.claimedBy === actor && claimActive(row),
+      counts: { total: msgs.length, rejects: msgs.filter((m) => m.kind === "reject").length, questions: tq.length },
     });
   }
 

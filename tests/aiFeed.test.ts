@@ -267,3 +267,14 @@ test("AIの並びは 事業・プライベート・開発 の順", () => {
     [BIZ, "claude-code:private", DEV]
   );
 });
+
+test("AIの列: やりとりの数は省いた古い物も数え、続けて依頼した数と質問の数を添える(#338)", () => {
+  const t = createTask({ title: "数える依頼", description: "最初の依頼", status: "todo", assigneeType: "ai", assigneeId: DEV }, "human");
+  for (let i = 0; i < MAX_MESSAGES + 1; i++) addComment(t.id, `途中経過 ${i}`, `ai:${DEV}`);
+  const q = askQuestion(t.id, "どちら?", ["A", "B"], `ai:${DEV}`);
+  answerQuestion(q.id, "A", "human");
+  const th = aiFeedColumn(DEV, "開発AI").threads.find((x) => x.task.id === t.id)!;
+  // 依頼1 + 途中経過5 + 質問1 = 7(回答は質問に添えるので数えない)
+  assert.deepEqual(th.counts, { total: MAX_MESSAGES + 3, rejects: 0, questions: 1 });
+  assert.equal(th.messages.length + th.earlier, th.counts.total);
+});

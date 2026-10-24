@@ -38,6 +38,8 @@ interface FeedThread {
   canReply: boolean;
   started: boolean;
   working: boolean;
+  /** やりとりの数(省いた古い物も含む)と、続けて依頼した数・質問の数(#338) */
+  counts?: { total: number; rejects: number; questions: number };
 }
 interface FeedColumn {
   id: string;
@@ -301,6 +303,20 @@ export default function AiView() {
 
   const shown = columns ? (phone ? columns.filter((c) => c.id === active) : columns) : [];
 
+  // スマホでは、列の上の欄(状況と頼む欄)をタブのすぐ下に残す。タブは折り返すので高さを測る(#338)
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [tabsH, setTabsH] = useState(0);
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el) {
+      setTabsH(0);
+      return;
+    }
+    const ro = new ResizeObserver(() => setTabsH(Math.round(el.getBoundingClientRect().height)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [phone, columns?.length]);
+
   return (
     <div className="ai-page">
       <div className="page-header">
@@ -310,7 +326,7 @@ export default function AiView() {
         </div>
       </div>
       {phone && columns && columns.length > 1 && (
-        <div className="seg-control ai-tabs" role="tablist" aria-label="頼む相手">
+        <div ref={tabsRef} className="seg-control ai-tabs" role="tablist" aria-label="頼む相手">
           {columns.map((c) => {
             const n = mineCount(c);
             const dot = tabHasNew(c);
@@ -356,7 +372,17 @@ export default function AiView() {
       ) : (
         <div className="ai-cols" style={{ "--ai-cols": shown.length } as React.CSSProperties}>
           {shown.map((c) => (
-            <Column key={c.id} col={c} phone={phone} mine={mineCount(c)} isUnread={(t) => isUnread(c, t)} flash={flash} bySeq={bySeq} onChange={load} />
+            <Column
+              key={c.id}
+              col={c}
+              phone={phone}
+              stickyTop={phone ? tabsH : 0}
+              mine={mineCount(c)}
+              isUnread={(t) => isUnread(c, t)}
+              flash={flash}
+              bySeq={bySeq}
+              onChange={load}
+            />
           ))}
         </div>
       )}
@@ -367,6 +393,7 @@ export default function AiView() {
 function Column({
   col,
   phone,
+  stickyTop,
   mine,
   isUnread,
   flash,
@@ -375,6 +402,8 @@ function Column({
 }: {
   col: FeedColumn;
   phone: boolean;
+  /** 上に残す欄を、どこで止めるか(スマホはタブの下) */
+  stickyTop: number;
   mine: number;
   isUnread: (t: FeedThread) => boolean;
   flash: string | null;
@@ -402,36 +431,74 @@ function Column({
   const settled = useSettleGuard(
     [...mineList, ...aiList, ...(laterOpen ? laterList : []), ...(yoursOpen ? yoursList : []), ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(",")
   );
+  // 上に残す欄の高さ。状況の一覧から飛んだ時、見出しがこの欄の下に隠れないようにする
+  const topRef = useRef<HTMLDivElement>(null);
+  const [topH, setTopH] = useState(0);
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setTopH(Math.round(el.getBoundingClientRect().height)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const secId = (key: string) => `ai-sec-${col.id.replace(/[^\w-]/g, "_")}-${key}`;
+  const sections = [
+    { key: "mine", label: "あなたの番", n: mineList.length },
+    { key: "ai", label: "AIの番", n: aiList.length },
+    { key: "later", label: "予定日待ち", n: laterList.length },
+    { key: "yours", label: "自分で続ける", n: yoursList.length },
+    { key: "done", label: "完了", n: doneList.length },
+  ].filter((x) => x.key === "mine" || x.n > 0);
+  /** 状況の一覧から、その欄へ飛ぶ。たたんだ欄は開いてから飛ぶ */
+  const jump = (key: string) => {
+    if (key === "later") setShowLater(true);
+    if (key === "yours") setShowYours(true);
+    if (key === "done") setShowDone(true);
+    requestAnimationFrame(() => document.getElementById(secId(key))?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
   const thread = (t: FeedThread, compact: boolean) => (
     <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
   );
 
   return (
-    <section className="ai-col" aria-label={col.label}>
-      {!phone && (
-        <h2 className="ai-col-title">
-          {col.label}
-          {mine > 0 && (
-            <span className="ai-mine-count" aria-label={`あなたの番 ${mine}件`}>
-              {mine}
-            </span>
-          )}
-          {col.lastActiveAt && <span className="ai-col-active">最後の動き {when(col.lastActiveAt)}</span>}
-        </h2>
-      )}
-      {phone && col.lastActiveAt && <div className="ai-col-active">{col.label}の最後の動き {when(col.lastActiveAt)}</div>}
-      <AskBox col={col} onSent={onChange} />
+    <section className="ai-col" aria-label={col.label} style={{ "--ai-top-h": `${stickyTop + topH}px` } as React.CSSProperties}>
+      {/* 頼む欄と状況の一覧は、スクロールしても上に残す(#338) */}
+      <div ref={topRef} className="ai-col-top" style={{ top: stickyTop }}>
+        {!phone && (
+          <h2 className="ai-col-title">
+            {col.label}
+            {mine > 0 && (
+              <span className="ai-mine-count" aria-label={`あなたの番 ${mine}件`}>
+                {mine}
+              </span>
+            )}
+            {col.lastActiveAt && <span className="ai-col-active">最後の動き {when(col.lastActiveAt)}</span>}
+          </h2>
+        )}
+        {phone && col.lastActiveAt && <div className="ai-col-active">{col.label}の最後の動き {when(col.lastActiveAt)}</div>}
+        {col.threads.length > 0 && (
+          <nav className="ai-jump" aria-label={`${col.label}の状況`}>
+            {sections.map((x) => (
+              <button key={x.key} type="button" className={`ai-jump-item ${x.key}${x.n > 0 ? "" : " zero"}`} onClick={() => jump(x.key)}>
+                {x.label}
+                <span className="ai-jump-n">{x.n}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+        <AskBox col={col} onSent={onChange} />
+      </div>
       {col.threads.length === 0 ? (
         <div className="ai-empty">まだやりとりはありません。上の欄から頼むと、ここに並びます</div>
       ) : (
         <>
-          <h3 className="ai-section">
+          <h3 id={secId("mine")} className="ai-section">
             あなたの番 <span className="ai-section-n">{mineList.length}</span>
           </h3>
           {mineList.length === 0 ? <div className="ai-empty">いま答える物はありません</div> : mineList.map((t) => thread(t, false))}
           {aiList.length > 0 && (
             <>
-              <h3 className="ai-section">
+              <h3 id={secId("ai")} className="ai-section">
                 AIの番 <span className="ai-section-n">{aiList.length}</span>
               </h3>
               {aiList.map((t) => thread(t, true))}
@@ -439,7 +506,7 @@ function Column({
           )}
           {laterList.length > 0 && (
             <>
-              <button type="button" className="ai-section ai-section-toggle" aria-expanded={laterOpen} onClick={() => setShowLater((v) => !v)}>
+              <button id={secId("later")} type="button" className="ai-section ai-section-toggle" aria-expanded={laterOpen} onClick={() => setShowLater((v) => !v)}>
                 予定日待ち <span className="ai-section-n">{laterList.length}</span>
                 <span className="ai-section-hint">{laterOpen ? "たたむ" : "開く"}</span>
               </button>
@@ -448,7 +515,7 @@ function Column({
           )}
           {yoursList.length > 0 && (
             <>
-              <button type="button" className="ai-section ai-section-toggle" aria-expanded={yoursOpen} onClick={() => setShowYours((v) => !v)}>
+              <button id={secId("yours")} type="button" className="ai-section ai-section-toggle" aria-expanded={yoursOpen} onClick={() => setShowYours((v) => !v)}>
                 自分で続ける <span className="ai-section-n">{yoursList.length}</span>
                 <span className="ai-section-hint">{yoursOpen ? "たたむ" : "開く"}</span>
               </button>
@@ -457,7 +524,7 @@ function Column({
           )}
           {doneList.length > 0 && (
             <>
-              <button type="button" className="ai-section ai-section-toggle" aria-expanded={doneOpen} onClick={() => setShowDone((v) => !v)}>
+              <button id={secId("done")} type="button" className="ai-section ai-section-toggle" aria-expanded={doneOpen} onClick={() => setShowDone((v) => !v)}>
                 完了 <span className="ai-section-n">{doneList.length}</span>
                 <span className="ai-section-hint">{doneOpen ? "たたむ" : "開く"}</span>
               </button>
@@ -764,6 +831,8 @@ function Thread({
       </button>
       <div className="ai-thread-meta">
         <span className={`ai-turn turn-${t.phase}`}>{turnLabel(t)}</span>
+        {t.counts && t.counts.total > 0 && <span className="ai-count">やり取り {t.counts.total}回</span>}
+        {t.counts && t.counts.rejects > 0 && <span className="ai-count">続けて依頼 {t.counts.rejects}回</span>}
         {consult.map((tag) => (
           <span key={tag} className="ai-tag">
             #{tag}
