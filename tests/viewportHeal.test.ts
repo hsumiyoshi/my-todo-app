@@ -1,7 +1,7 @@
 /** iOS でキーボードを閉じた後、画面下の＋とメニューが上に残る不具合の打ち消し量 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextMaxHeight, stuckShift, vvShift } from "../components/ViewportHeal";
+import { driftShift, nextMaxHeight, stuckShift, vvShift } from "../components/ViewportHeal";
 
 test("表示領域のずれ: ふだんは0、表示領域が基準より下へずれた分だけ下へ送る", () => {
   // ふだん: 表示領域とレイアウトの表示領域が同じ
@@ -37,4 +37,19 @@ test("一番高い画面の高さ: 高い方を残し、画面(screen)より高�
   assert.equal(nextMaxHeight(2000, 956, 956), 956);
   // 画面の大きさが取れない時は、そのまま比べる
   assert.equal(nextMaxHeight(900, 956, 0), 956);
+});
+
+test("表示領域だけが縮んだまま残った時: 固定の印がずれた分だけ下へ送る(#342 の測り値)", () => {
+  // 18:31 の本番の値: 画面 873・表示領域 527 のまま 236px スクロールし、固定の物が 236px 上がった
+  assert.equal(driftShift(873, 527, 1, 873 - 236, false), 236);
+  // スクロールする前(印がずれていない)は送らない
+  assert.equal(driftShift(873, 527, 1, 873, false), 0);
+  // ふだん(表示領域が縮んでいない)は、端の跳ね返りで印が動いても送らない
+  assert.equal(driftShift(873, 873, 1, 873 - 120, false), 0);
+  assert.equal(driftShift(873, 873, 1, 988, false), 0);
+  // キーボード表示中・指で拡大している時は送らない
+  assert.equal(driftShift(873, 459, 1, 637, true), 0);
+  assert.equal(driftShift(873, 436, 2, 600, false), 0);
+  // 縮み方が揺れ(40px 未満)なら送らない
+  assert.equal(driftShift(873, 850, 1, 800, false), 0);
 });

@@ -18,7 +18,7 @@ FAILED=0
 
 # 組: "台帳の種類:テスト..."。e2e = scripts/e2e/seed.mjs、ui = scripts/ui-check/seed.mjs
 SETS=(
-  "e2e:r4api r3api r2api r3ui r3fix fab b23 vv322 vv333"
+  "e2e:r4api r3api r2api r3ui r3fix fab b23 vv322 vv333 vv342"
   "e2e:r2ui"
   "e2e:b4"
   "e2e:r5api"

@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
  * WebKit が表示領域を元に戻さない不具合(iOS 26 で報告が多い)。現れ方が2つある。
  * - 表示領域(visualViewport)だけがずれたまま残る。ずれは visualViewport で測れる(#240)
  * - ホーム画面アプリで、innerHeight・visualViewport・100dvh が揃って低いまま残る。揃っているので、測ってもずれが0に見えた(#244)
+ * - アプリに戻った時、visualViewport の高さだけが低いまま残る。スクロールした分だけボタンが上がる(#342。サーバーの測り値で分かった)
  * 後者は、それまでに見た一番高い innerHeight を覚えておき、それより低いままなら「戻っていない」とみなす。
  * 一番高い値は端末に残す(#322)。低いまま読み込み直されると、その低さを「一番高い」と覚えてしまい、ずれを見逃した。
  * 対策:
@@ -48,6 +49,22 @@ export function stuckShift(innerHeight: number, maxHeight: number): number {
   return gap >= STUCK_MARGIN ? gap : 0;
 }
 
+/**
+ * 表示領域だけが縮んだまま残った時(キーボードを出していないのに visualViewport.height が低い)に、
+ * 画面下に固定したボタンが上へずれた分(px)。画面下に置いた見えない固定の印(markBottom)の位置で測る。
+ * 4回目(#342)の測り値: 表示領域 527(画面 873)のまま 236px スクロールすると、＋の下端が 857 → 621 と、ちょうど 236px 上がった。
+ * vvShift は「表示領域の下端が下にある分」だけを見るので、この時は負になり0だった
+ */
+export function driftShift(innerHeight: number, vvHeight: number, vvScale: number, markBottom: number, editing: boolean): number {
+  // キーボード表示中は動かさない(ボタンは隠している)
+  if (editing) return 0;
+  // 指で拡大している時は、表示領域が縮むのが正しい
+  if (Math.abs(vvScale - 1) > 0.01) return 0;
+  // 表示領域が縮んでいない時(ふだん・端での跳ね返り)は送らない
+  if (innerHeight - vvHeight < STUCK_MARGIN) return 0;
+  return Math.max(0, Math.round(innerHeight - markBottom));
+}
+
 function readJson<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -86,10 +103,13 @@ type LogEntry = {
   /** キーボードを出す欄を選んでいたか。el は選んでいた物(input:text など) */
   kb?: boolean;
   el?: string;
+  /** 画面下に固定した印の下端(ずれていなければ ih と同じ)と、拡大率の100倍 */
+  fx?: number;
+  sc?: number;
 };
 
 /** 変わった時だけ残す時に比べる項目(スクロールの位置は比べない) */
-const SIG_KEYS = ["ih", "vh", "vt", "doc", "dvh", "lvh", "fab", "shift", "kb"] as const;
+const SIG_KEYS = ["ih", "vh", "vt", "doc", "dvh", "lvh", "fab", "fx", "shift", "kb"] as const;
 
 function editableFocused(): boolean {
   const el = document.activeElement;
@@ -129,7 +149,15 @@ export default function ViewportHeal() {
       if (standalone) writeJson(MAX_KEY, maxH);
     };
     const stuck = () => (standalone && !editableFocused() ? stuckShift(window.innerHeight, maxFor()) : 0);
-    const shiftNow = () => Math.max(vv ? vvShift(window.innerHeight, vv.height, vv.offsetTop) : 0, stuck());
+    // 画面下に固定した見えない印。固定のボタンと同じ所に置き、ずれた分を測る(#342)
+    const mark = document.createElement("div");
+    mark.className = "vv-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.style.cssText = "position:fixed;left:0;bottom:0;width:0;height:0;visibility:hidden;pointer-events:none";
+    document.body.appendChild(mark);
+    const markBottom = () => mark.getBoundingClientRect().bottom;
+    const drift = () => (vv ? driftShift(window.innerHeight, vv.height, vv.scale ?? 1, markBottom(), editableFocused()) : 0);
+    const shiftNow = () => Math.max(vv ? vvShift(window.innerHeight, vv.height, vv.offsetTop) : 0, stuck(), drift());
 
     // 100dvh・100lvh の実寸を測る見えない箱(記録を残すホーム画面アプリの時だけ置く)
     const probe = (height: string) => {
@@ -161,6 +189,8 @@ export default function ViewportHeal() {
         w: window.innerWidth,
         kb: editableFocused(),
         el: el && el !== document.body ? `${el.tagName.toLowerCase()}${el instanceof HTMLInputElement ? `:${el.type}` : ""}` : undefined,
+        fx: Math.round(markBottom()),
+        sc: Math.round((vv?.scale ?? 1) * 100),
       };
     };
 
@@ -288,6 +318,7 @@ export default function ViewportHeal() {
       send();
       dvhProbe?.remove();
       lvhProbe?.remove();
+      mark.remove();
       scheduleRef.current = () => {};
       vv?.removeEventListener("resize", onResize);
       vv?.removeEventListener("scroll", update);
@@ -339,7 +370,7 @@ function ViewportLog() {
         .map(
           (e) =>
             `${new Date(e.at).toLocaleTimeString("ja-JP")} ${e.why} ih=${e.ih} vh=${e.vh} vt=${e.vt} sh=${e.sh} max=${e.max} shift=${e.shift}` +
-            ` doc=${e.doc ?? "-"} dvh=${e.dvh ?? "-"} lvh=${e.lvh ?? "-"} fab=${e.fab ?? "-"}${e.kb ? ` kb=${e.el ?? "?"}` : ""}`,
+            ` doc=${e.doc ?? "-"} dvh=${e.dvh ?? "-"} lvh=${e.lvh ?? "-"} fab=${e.fab ?? "-"} fx=${e.fx ?? "-"}${e.kb ? ` kb=${e.el ?? "?"}` : ""}`,
         )
         .join("\n")}
     </pre>
