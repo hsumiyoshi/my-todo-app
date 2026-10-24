@@ -7610,6 +7610,60 @@ div.ai-col-active {
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-2);
+  /* 状況の一覧から飛んだ時、上に残した欄の下に見出しを出す(#338) */
+  scroll-margin-top: calc(var(--ai-top-h, 0px) + 8px);
+}
+/* 頼む欄と状況の一覧を、スクロールしても上に残す(#338)。スマホはタブの下で止める(top は画面が渡す) */
+.ai-col-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* 列の左右の余白まで背景で覆う(下のやりとりの枠が両脇から透けた) */
+  margin: 0 -4px;
+  padding: 0 4px 6px;
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--border);
+}
+.ai-col-top .ai-col-title {
+  position: static;
+}
+.ai-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-jump-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ai-jump-n {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ai-jump-item.mine:not(.zero) {
+  border-color: var(--danger);
+}
+.ai-jump-item.mine:not(.zero) .ai-jump-n {
+  color: var(--danger);
+}
+.ai-jump-item.zero {
+  color: var(--text-2);
+}
+.ai-count {
+  font-variant-numeric: tabular-nums;
 }
 .ai-section-n {
   font-weight: 400;
@@ -7850,6 +7904,10 @@ body:has(.ai-page textarea:focus) .status-fab {
     max-height: none;
     overflow: visible;
     padding: 0 0 24px;
+  }
+  .ai-col-top {
+    margin: 0;
+    padding: 0 0 6px;
   }
 }
 
