@@ -96,6 +96,6 @@ ss = (await call("start_session", {})).json;
 check("answered cleared once AI touches task", !ss.answered.some((a) => a.task.id === ans.id));
 const tools = (await mcp.listTools()).tools.map((t) => t.name);
 // #114 で set_ai_digest を足して14本。#239 で get_attachments を足して21本
-check("21 tools", tools.length === 21 && tools.includes("get_attachments"), tools.join(","));
+check("22 tools", tools.length === 22 && tools.includes("get_attachments") && tools.includes("get_viewport_log"), tools.join(","));
 await mcp.close();
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");

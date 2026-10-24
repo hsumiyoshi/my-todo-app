@@ -12,6 +12,7 @@ import { z } from "zod";
 import { anonymousWriteError, authenticateApi, type Actor } from "@/lib/auth";
 import { track } from "@/lib/security";
 import { computeStats } from "@/lib/stats";
+import { viewportLogAround } from "@/lib/viewportLog";
 import {
   addComment,
   claimActive,
@@ -868,6 +869,20 @@ const handler = createMcpHandler(
         inputSchema: {},
       },
       async () => ok(computeStats())
+    );
+
+    server.registerTool(
+      "get_viewport_log",
+      {
+        description:
+          "画面下のボタンが上にずれる不具合(#333)の測り値を読む(読むだけ)。ホーム画面アプリが送った数字(画面の高さ・100dvh・＋の位置・選んでいた欄の種類)で、タスクの中身は入っていない。人間が「ずれた」と知らせた時に使う。around(ISO 時刻。スクショの時刻)を渡すと前後 minutes 分(既定30)、無ければ新しい方から limit 件(既定100)を返す",
+        inputSchema: {
+          around: z.string().optional(),
+          minutes: z.number().int().min(1).max(720).optional(),
+          limit: z.number().int().min(1).max(400).optional(),
+        },
+      },
+      async ({ around, minutes, limit }) => ok(viewportLogAround(around, minutes, limit))
     );
   },
   { serverInfo: { name: "my-todo", version: "0.3.0" } }
