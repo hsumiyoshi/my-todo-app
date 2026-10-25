@@ -120,7 +120,8 @@ function readAssignee(): string {
 }
 import { addDays, fmtLong } from "./dates";
 import ReferenceHint from "./ReferenceHint";
-import { applyQueued, changeBlock, fetchTasksCached, QUEUE_EVENT } from "./taskActions";
+import { applyQueued, changeBlock, fetchTasksCached, placeBlocks, QUEUE_EVENT } from "./taskActions";
+import { busyOf, fillable, fillOrder, planFill } from "@/lib/fillGaps";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import { useWeather, WeatherLine } from "./Weather";
 import {
@@ -169,6 +170,18 @@ export function toLocalDatetime(date: string, minutes: number): string {
 export function formatTime(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
+
+/** 「空きに詰める」の範囲の初期値: 今日は今から(15分刻みに切り上げ)、ほかの日は9時から。長さは2時間(#346) */
+const FILL_SPAN_MIN = 120;
+const FILL_DAY_START_MIN = 9 * 60;
+/** 時刻の入力欄の値(HH:MM)。終わりの 24:00 は 00:00 と書く */
+const timeValue = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+const parseTime = (v: string, end: boolean): number | null => {
+  const m = /^(\d{2}):(\d{2})/.exec(v);
+  if (!m) return null;
+  const min = Number(m[1]) * 60 + Number(m[2]);
+  return end && min === 0 ? 24 * 60 : min;
+};
 
 interface Block {
   task: ApiTask;
@@ -248,6 +261,8 @@ export default function TimelinePane({
   const cancelPlacing = useCallback(() => setPlacing(null), []);
   // スマホの候補のリスト(下から開くシート)。横に流れる帯は1枚ずつしか見えず、選びにくかった
   const [trayOpen, setTrayOpen] = useState(false);
+  // 「空きに詰める」(#346)。選んだ範囲(分)と、下書きから外した候補。開いている間、下書きを薄く出す
+  const [fill, setFill] = useState<{ from: number; to: number; skip: string[] } | null>(null);
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
   const finePointer = useFinePointer();
   const dayLabels = useDayLabels(date, date);
@@ -568,6 +583,35 @@ export default function TimelinePane({
     .sort((a, b) => a.rank - b.rank || (a.t.priority ?? 9) - (b.t.priority ?? 9))
     .map(({ t }) => t);
   const blocks = layoutBlocks(blocked);
+  // 「空きに詰める」の下書き。置いてある予定は避け、締切の近い物 → その日の予定 → 優先度の順に並べる(lib/fillGaps.ts)
+  const today = todayLocal();
+  const draft = fill
+    ? planFill(
+        fillOrder(shown.filter((t) => fillable(t, date, today) && !fill.skip.includes(t.id)), date, today),
+        busyOf(shown, date),
+        fill.from,
+        fill.to
+      )
+    : [];
+  const openFill = () => {
+    const now = new Date();
+    const nowMin = Math.ceil((now.getHours() * 60 + now.getMinutes()) / SNAP_MIN) * SNAP_MIN;
+    const from = date === today ? Math.min(nowMin, DAY_END_HOUR * 60 - SNAP_MIN) : FILL_DAY_START_MIN;
+    setPlacing(null);
+    setFill({ from, to: Math.min(from + FILL_SPAN_MIN, DAY_END_HOUR * 60), skip: [] });
+    // 範囲の始まりが見える所まで送る
+    const el = scrollRef.current;
+    if (el) el.scrollTop = Math.max(0, (from - DAY_START_HOUR * 60) * PX_PER_MIN - 40);
+  };
+  const confirmFill = () => {
+    const items = draft.map(({ task, startMin, endMin }) => ({
+      task,
+      start: toLocalDatetime(date, startMin),
+      end: toLocalDatetime(date, Math.min(endMin, DAY_END_HOUR * 60)),
+    }));
+    setFill(null);
+    void placeBlocks(items);
+  };
   const totalHeight = (DAY_END_HOUR - DAY_START_HOUR) * 60 * PX_PER_MIN;
   const hours = Array.from(
     { length: DAY_END_HOUR - DAY_START_HOUR },
@@ -600,6 +644,12 @@ export default function TimelinePane({
             📥 置く物を選ぶ
             <span className="nav-count">{unscheduled.length}</span>
           </button>
+          {/* 空いている時間を選び、候補を下書きで並べる(過ぎた日は組まない。#346) */}
+          {date >= today && !fill && (
+            <button type="button" className="btn small fill-open" onClick={openFill}>
+              空きに詰める
+            </button>
+          )}
           {/* その日の天気(今日から7日先まで。#330) */}
           <WeatherLine w={weather.get(date)} />
           {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
@@ -610,6 +660,53 @@ export default function TimelinePane({
           <ReferenceHint scene={9} lead="一日を組み立てる時の型(場面9)" tags={["日", "共通"]} />
         )}
 
+        {fill && (
+          <div className="fill-bar" role="group" aria-label="空きに詰める">
+            <div className="fill-range">
+              <label>
+                <span>始まり</span>
+                <input
+                  type="time"
+                  step={SNAP_MIN * 60}
+                  value={timeValue(fill.from)}
+                  onChange={(e) => {
+                    const v = parseTime(e.target.value, false);
+                    if (v !== null) setFill({ ...fill, from: v });
+                  }}
+                />
+              </label>
+              <span aria-hidden>〜</span>
+              <label>
+                <span>終わり</span>
+                <input
+                  type="time"
+                  step={SNAP_MIN * 60}
+                  value={timeValue(fill.to)}
+                  onChange={(e) => {
+                    const v = parseTime(e.target.value, true);
+                    if (v !== null) setFill({ ...fill, to: v });
+                  }}
+                />
+              </label>
+            </div>
+            <div className="fill-sum" role="status">
+              {fill.to <= fill.from
+                ? "終わりを始まりより後にしてください"
+                : draft.length === 0
+                  ? "この範囲に入る候補はありません"
+                  : `${draft.length}件・計${draft.reduce((n, d) => n + d.endMin - d.startMin, 0)}分を下書きにしました`}
+            </div>
+            <div className="fill-actions">
+              <button type="button" className="btn primary" disabled={draft.length === 0} onClick={confirmFill}>
+                確定{draft.length > 0 ? `(${draft.length}件)` : ""}
+              </button>
+              <button type="button" className="btn ghost" onClick={() => setFill(null)}>
+                やめる
+              </button>
+            </div>
+            <p className="fill-hint">点線の予定は下書きです。押すと外し、次の候補を詰めます</p>
+          </div>
+        )}
         {loadingNote && <div className="empty timeline-loading">{loadingNote}</div>}
         {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
         {ghost && <DragGhost ghost={ghost} />}
@@ -670,6 +767,49 @@ export default function TimelinePane({
               </span>
             </div>
           )}
+          {/* 「空きに詰める」の範囲と下書き。下書きは置いてある予定と重ならないので、幅いっぱいに出す */}
+          {fill && fill.to > fill.from && (
+            <div
+              className="fill-band"
+              style={{ top: (fill.from - DAY_START_HOUR * 60) * PX_PER_MIN, height: (fill.to - fill.from) * PX_PER_MIN }}
+              aria-hidden
+            />
+          )}
+          {draft.map(({ task, startMin, endMin }) => (
+            <div
+              key={`draft-${task.id}`}
+              className={`time-block draft ${endMin - startMin < (finePointer ? 45 : 75) ? "compact" : ""}`}
+              style={{
+                top: (startMin - DAY_START_HOUR * 60) * PX_PER_MIN,
+                height: Math.max((endMin - startMin) * PX_PER_MIN, 20),
+                left: "46px",
+                width: "calc(100% - 56px)",
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={`下書き ${formatTime(startMin)}–${formatTime(endMin)} ${task.title}。押すと外す`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setFill({ ...fill!, skip: [...fill!.skip, task.id] });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setFill({ ...fill!, skip: [...fill!.skip, task.id] });
+                }
+              }}
+            >
+              <div className="block-row">
+                <div className="block-title">
+                  {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
+                </div>
+                {startMin % 60 !== 0 && <span className="block-at">{formatTime(startMin)}</span>}
+                <span className="draft-x" aria-hidden>
+                  外す
+                </span>
+              </div>
+            </div>
+          ))}
           {blocks.map(({ task, startMin, endMin, lane, lanes }) => {
             const effEnd = preview?.id === task.id ? preview.endMin : endMin;
             const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;

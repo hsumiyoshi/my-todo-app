@@ -617,7 +617,11 @@ export default function InboxProcess() {
                     <span>締切(任意)</span>
                     <input type="date" value={dueVal} onChange={(e) => setDueVal(e.target.value)} onKeyDown={(e) => fieldKey(e, "date")} />
                   </label>
-                  <span className="process-field-hint">選んだら Enter か、もう一度「日付…」で移す(Esc でやめる)</span>
+                  {/* スマホの日付の選択には Enter が無く、もう一度「日付…」を押すとは気づきにくい(#355) */}
+                  <button type="button" className="btn primary process-date-ok" disabled={busy || queuedHere || !dateVal} onClick={() => act("date")}>
+                    {dateVal ? `${Number(dateVal.slice(5, 7))}/${Number(dateVal.slice(8, 10))} の予定で登録` : "予定で登録"}
+                  </button>
+                  <span className="process-field-hint">選んだら「予定で登録」か Enter で移す(Esc でやめる)</span>
                 </div>
               ) : (
                 <>
