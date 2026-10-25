@@ -8373,6 +8373,12 @@ body:has(.ai-page textarea:focus) .capture-fab {
   gap: 8px;
   max-width: 760px;
 }
+/* すべての端末からのログアウトが届かなかった知らせ(27回目) */
+.security-error {
+  margin: 0;
+  color: var(--danger-strong);
+  font-size: var(--fs-sm);
+}
 .security-note {
   margin: 0;
   color: var(--text-2);

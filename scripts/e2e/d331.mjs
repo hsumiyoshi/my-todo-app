@@ -67,6 +67,8 @@ const rowOf = (t) => p.locator(".row-wrap", { has: p.locator(".task-id", { hasTe
 const tightBtns = rowOf(tight).locator(".pick-do button");
 check("締切が今日の物は、明日以降を選べない", (await tightBtns.filter({ hasText: "今日" }).isEnabled()) && (await tightBtns.filter({ hasText: "明日" }).isDisabled()));
 
+// 絞った直後は並びが替わったばかりなので、押下を受け付けるまで待つ(27回目の useSettleGuard。0.7秒)
+await p.waitForTimeout(800);
 await rowOf(a).locator(".pick-do button", { hasText: "明日" }).click();
 await p.waitForTimeout(1200);
 const aAfter = (await api("GET", `/api/tasks/${a.id}`)).task;

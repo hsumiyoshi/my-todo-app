@@ -1050,6 +1050,27 @@ export async function completeWithUndo(task: ApiTask) {
   }
 }
 
+/**
+ * 予定日を今日より先へ動かすと、台帳は作業中を解いて Todo に戻し、占有も外す(#275)。その場面かを、送る前に見る。
+ * 27回目: 黙って解いていた。「取り消す」も予定日しか戻さず、作業中と占有は消えたままだった
+ */
+export function defersDoing(task: ApiTask, date: string | null | undefined): boolean {
+  return task.status === "doing" && !!date && date !== task.scheduledDate && date > new Date().toLocaleDateString("sv-SE");
+}
+
+/** AIが占有して作業しているか(占有は24時間で切れる。lib/transitions.ts の claimActive と同じ) */
+const heldByAi = (task: ApiTask) =>
+  !!task.claimedBy?.startsWith("ai:") && !!task.claimedAt && Date.now() - new Date(task.claimedAt).getTime() < 24 * 60 * 60 * 1000;
+
+/**
+ * 作業中を解く前に確かめる。AIが作業している物は、動かすと占有が外れ、ほかのAIが拾えるようになるため、押す前に聞く。
+ * 動かしてよければ true。人間の作業中は聞かず、トーストで知らせる
+ */
+function confirmDefer(task: ApiTask, date: string | null | undefined): boolean {
+  if (!defersDoing(task, date) || !heldByAi(task)) return true;
+  return confirm(`「${task.title}」はAIが作業中です。先へ動かすと作業中を解き、AIの占有も外れます。動かしますか?`);
+}
+
 /** 締切が新しいやる日より前なら、締切もやる日に合わせる(予定だけ動かして締切超過に残り続けないように) */
 export const dueFollows = (t: ApiTask, date: string): { dueDate?: string } =>
   t.dueDate && t.dueDate < date ? { dueDate: date } : {};
@@ -1070,8 +1091,12 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
     ...follows,
     ...(follows.dueDate ? { note: `📅 予定を動かしたため締切を ${md(follows.dueDate)} に変更`, noteKey } : {}),
   };
+  if (!confirmDefer(task, date)) return;
+  const undoes = defersDoing(task, date);
   const back: Record<string, unknown> = {
     scheduledDate: task.scheduledDate ?? null,
+    // 人間の作業中は「取り消す」で作業中にも戻す。AIの占有は人間の操作では戻せないので、状態は戻さない
+    ...(undoes && !heldByAi(task) ? { status: "doing" } : {}),
     ...(follows.dueDate
       ? {
           dueDate: task.dueDate ?? null,
@@ -1088,7 +1113,7 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
     label: `#${task.seq} の予定変更`,
   });
   const name = task.title.length > 14 ? `${task.title.slice(0, 14)}…` : task.title;
-  const base = `「${name}」を${destination ? `「${destination}」へ` : `${md(date)} に`}移しました${follows.dueDate ? "(締切も変更)" : ""}`;
+  const base = `「${name}」を${destination ? `「${destination}」へ` : `${md(date)} に`}移しました${follows.dueDate ? "(締切も変更)" : ""}${undoes ? (heldByAi(task) ? "。作業中を解き、AIの占有も外しました" : "。作業中を解いて Todo にしました") : ""}`;
   await toastUntilSettled("reschedule", base, pending, () => {
     // 列に残っていれば外す(送信中・届いたかもしれない物は逆の更新に差し替わる)。送り終えていれば戻す
     void undoChange(task, patch, back, "reschedule", name);
@@ -1108,10 +1133,15 @@ export async function changeBlock(task: ApiTask, start: string | null, end: stri
   const patch: Record<string, unknown> = start
     ? { timeBlockStart: start, timeBlockEnd: end ?? "" }
     : { timeBlockStart: "", timeBlockEnd: "" };
+  // 時刻を先の日へ動かすと、予定日もその日にそろい、作業中を解く(#275)
+  const day = start ? start.slice(0, 10) : null;
+  if (!confirmDefer(task, day)) return;
+  const undoes = defersDoing(task, day);
   const back: Record<string, unknown> = {
     timeBlockStart: task.timeBlockStart ?? "",
     timeBlockEnd: task.timeBlockEnd ?? "",
     scheduledDate: task.scheduledDate ?? "",
+    ...(undoes && !heldByAi(task) ? { status: "doing" } : {}),
     ...(task.estimateMin !== null && task.estimateMin !== undefined ? { estimateMin: task.estimateMin } : {}),
   };
   const before = task.timeBlockStart;
@@ -1128,7 +1158,8 @@ export async function changeBlock(task: ApiTask, start: string | null, end: stri
     : !before
       ? `「${name}」を ${otherDay ? `${md(start)} ` : ""}${span(start, end)} に置きました`
       : `「${name}」を ${otherDay ? `${md(start)} ` : ""}${span(start, end)} にしました(元は ${otherDay ? `${md(before)} ` : ""}${span(before, task.timeBlockEnd)})`;
-  await toastUntilSettled("block", text, pending, () => {
+  const note = undoes ? (heldByAi(task) ? "。作業中を解き、AIの占有も外しました" : "。作業中を解いて Todo にしました") : "";
+  await toastUntilSettled("block", `${text}${note}`, pending, () => {
     void undoChange(task, patch, back, "block", name);
   });
 }
