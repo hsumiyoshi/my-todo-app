@@ -486,7 +486,15 @@ export default function TaskDetail({
       lastSavedRef.current = payload;
       setSaveState("saved");
       // 状態を変えた時は読み直す(判断待ちを抜けた後に、質問カードと案内が残らないように)
-      if ("status" in JSON.parse(payload)) {
+      // 作業中の予定日・時刻を先へ動かした時も、台帳が Todo に戻すので読み直して知らせる(27回目。「Doing」のまま見えていた)
+      const sent = JSON.parse(payload);
+      const wasDoing = taskRef.current?.status === "doing";
+      if (wasDoing && !("status" in sent) && ("scheduledDate" in sent || "timeBlockStart" in sent)) {
+        const now = res.task?.status;
+        if (now && now !== "doing") showToast({ text: `予定を先へ動かしたので、作業中を解いて ${STATUS_LABELS[now] ?? now} にしました` });
+        void load(false);
+      }
+      if ("status" in sent) {
         void load(false);
         if (withdrawingRef.current) {
           withdrawingRef.current = false;

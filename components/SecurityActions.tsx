@@ -6,10 +6,30 @@ import { useState } from "react";
 /** すべての端末からログアウトする(発行済みのセッションを全部無効にする。#329) */
 export function LogoutAllButton() {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const run = async () => {
-    if (!confirm("すべての端末からログアウトします。この端末も、ログインし直しになります")) return;
+    // まだ送っていない操作は、ログアウトすると消える。数を知らせてから決めてもらう
+    let pending = 0;
+    try {
+      const q = JSON.parse(localStorage.getItem("todo:queue") ?? "[]");
+      pending = Array.isArray(q) ? q.length : 0;
+    } catch {
+      // 読めない時は数を出さない
+    }
+    const warn = pending ? `\n送信待ちの操作 ${pending}件は、送られずに消えます` : "";
+    if (!confirm(`すべての端末からログアウトします。この端末も、ログインし直しになります${warn}`)) return;
     setBusy(true);
-    await fetch("/api/login", { method: "DELETE" }).catch(() => {});
+    setError("");
+    // 届いたと確かめてから、端末の控えを消してログイン画面へ移る。
+    // 届かなかった時に移ると、どの端末もログインしたままなのに、済んだように見えた(27回目)
+    const ok = await fetch("/api/login", { method: "DELETE" })
+      .then((r) => r.ok)
+      .catch(() => false);
+    if (!ok) {
+      setBusy(false);
+      setError("ログアウトできませんでした。ほかの端末もログインしたままです。つながってから、もう一度押してください");
+      return;
+    }
     // 端末に残した一覧の控えも消す(落とした端末に、前に見た一覧を残さない)
     try {
       localStorage.clear();
@@ -20,9 +40,16 @@ export function LogoutAllButton() {
     location.href = "/login";
   };
   return (
-    <button className="btn danger" type="button" onClick={run} disabled={busy}>
-      すべての端末からログアウト
-    </button>
+    <>
+      <button className="btn danger" type="button" onClick={run} disabled={busy}>
+        {busy ? "ログアウトしています…" : "すべての端末からログアウト"}
+      </button>
+      {error && (
+        <p className="security-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
   );
 }
 
