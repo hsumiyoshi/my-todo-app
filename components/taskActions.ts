@@ -1165,6 +1165,57 @@ export async function changeBlock(task: ApiTask, start: string | null, end: stri
 }
 
 /**
+ * 「空きに詰める」の下書きをまとめて置く(#346)。1件ずつ列に積み、トーストは1枚にまとめる。
+ * 「取り消す」は全件を元に戻す(戻し方は changeBlock と同じ。予定日と見積もりも元の値で送る)
+ */
+export async function placeBlocks(items: { task: ApiTask; start: string; end: string }[]) {
+  if (items.length === 0) return;
+  const runs = items.map(({ task, start, end }) => {
+    const patch: Record<string, unknown> = { timeBlockStart: start, timeBlockEnd: end };
+    const back: Record<string, unknown> = {
+      timeBlockStart: task.timeBlockStart ?? "",
+      timeBlockEnd: task.timeBlockEnd ?? "",
+      scheduledDate: task.scheduledDate ?? "",
+      ...(task.estimateMin !== null && task.estimateMin !== undefined ? { estimateMin: task.estimateMin } : {}),
+    };
+    const pending = patchTask(task.id, patch, {
+      quiet: true,
+      undoPatch: back,
+      undoView: { ...task } as unknown as Record<string, unknown>,
+      label: `#${task.seq} の時刻`,
+    });
+    return { task, patch, back, pending };
+  });
+  const hm = (iso: string) => iso.slice(11, 16).replace(/^0/, "");
+  const first = items.reduce((a, b) => (a.start <= b.start ? a : b)).start;
+  const last = items.reduce((a, b) => (a.end >= b.end ? a : b)).end;
+  // 1件でも送信待ちに回れば「(送信待ち)」、送れない物があればトーストを消す(失敗のトーストが上に出る)
+  const settled = Promise.all(runs.map((r) => r.pending)).then(
+    (results): PatchResult => results.find((r) => !r.ok && !r.queued) ?? results.find((r) => !r.ok) ?? { ok: true }
+  );
+  await toastUntilSettled("fill", `${items.length}件を ${hm(first)}–${hm(last)} に置きました`, settled, () => {
+    void undoBlocks(runs);
+  });
+}
+
+/** 「空きに詰める」の取り消し。1件ずつ列から外すか戻す更新を送り、結果はトースト1枚で知らせる */
+async function undoBlocks(runs: { task: ApiTask; patch: Record<string, unknown>; back: Record<string, unknown> }[]) {
+  const id = "fill";
+  showToast({ id, text: `${runs.length}件を元に戻しています…`, sticky: true });
+  const results = await Promise.all(
+    runs.map((r): Promise<PatchResult> =>
+      dequeue(r.task.id, r.patch)
+        ? Promise.resolve({ ok: true })
+        : patchTask(r.task.id, r.back, { quiet: true, label: `#${r.task.seq} の取り消し` })
+    )
+  );
+  refresh();
+  if (results.every((r) => r.ok)) showToast({ id, text: `${runs.length}件を元に戻しました` });
+  else if (results.some((r) => !r.ok && r.queued)) showToast({ id, text: `${runs.length}件を元に戻す更新は送信待ちです。つながったら送ります` });
+  else window.dispatchEvent(new CustomEvent(TOAST_DISMISS_EVENT, { detail: { id } }));
+}
+
+/**
  * 移動・予定変更の取り消し。列に残っていれば外し、送り終えていれば戻す更新を送る。
  * 送る間は「取り消しています…」を出し、結果を知らせる(押すとトーストが消え、何秒も何も出なかった)
  */
