@@ -28,6 +28,7 @@ import { addDays, fmtShort, todayLocal, weekEnd as weekEndOf } from "./dates";
 import type { ApiTask } from "./types";
 import { DayBadges, useDayLabels } from "./DayLabels";
 import { countGaps, DATE_GAPS, doDateChoices, GAP_HINTS, GAP_LABELS, GAP_NOTES, gapOf, type DateGap } from "./dateCheck";
+import { useSettleGuard } from "./useSettleGuard";
 
 interface StaleItem {
   kind: string;
@@ -240,8 +241,12 @@ export default function HorizonView() {
   }
   const gapCounts = countGaps(shown);
   const anyGap = DATE_GAPS.some((g) => gapCounts[g] > 0);
+  // 行の並びが替わった直後の押下を捨てる(27回目)。日付の点検でやる日を押すと行が消え、次の行が同じ所へ上がる。
+  // 続けて押すと、読んでいない次の行のやる日まで変わった(26回目の Inbox整理・週次と同じ止め方)
+  const settled = useSettleGuard(GROUP_ORDER.map((k) => groups[k].map((t) => t.id).join(",")).join("|"));
   /** 予定日を動かす。過ぎた締切も揃え、行き先のグループ名をトーストで伝える(畳んだグループなら一言添える) */
   const resched = (task: ApiTask, date: string) => {
+    if (!settled()) return;
     const key = classify({ ...task, scheduledDate: date, ...dueFollows(task, date) });
     const dest = key ? `${GROUP_LABELS[key]}${collapsed.has(key) ? "(畳んでいます)" : ""}` : undefined;
     void rescheduleTask(task, date, dest);

@@ -8,15 +8,23 @@ export function LogoutAllButton() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async () => {
-    // まだ送っていない操作は、ログアウトすると消える。数を知らせてから決めてもらう
+    // まだ送っていない操作と書きかけは、ログアウトすると消える。数を知らせてから決めてもらう
     let pending = 0;
+    let drafts = 0;
     try {
       const q = JSON.parse(localStorage.getItem("todo:queue") ?? "[]");
       pending = Array.isArray(q) ? q.length : 0;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith("todo:draft:") && localStorage.getItem(k)?.trim()) drafts++;
+      }
     } catch {
       // 読めない時は数を出さない
     }
-    const warn = pending ? `\n送信待ちの操作 ${pending}件は、送られずに消えます` : "";
+    const warn = [pending ? `送信待ちの操作 ${pending}件は、送られずに消えます` : "", drafts ? `書きかけ ${drafts}件も消えます` : ""]
+      .filter(Boolean)
+      .map((w) => `\n${w}`)
+      .join("");
     if (!confirm(`すべての端末からログアウトします。この端末も、ログインし直しになります${warn}`)) return;
     setBusy(true);
     setError("");
