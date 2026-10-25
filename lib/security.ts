@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { clientIp } from "./http";
+import { ipKey } from "./ipKey";
 import { sendPushToAll } from "./push";
 
 /**
@@ -45,10 +46,16 @@ export function listEvents(limit = 100): SecurityEvent[] {
   return getDb().all<SecurityEvent>(sql`SELECT * FROM security_events ORDER BY id DESC LIMIT ${limit}`);
 }
 
-/** この IP から、過去にログインできたことがあるか(全体の待ちをかけない場所) */
-export function hasLoggedInFrom(ip: string): boolean {
+/**
+ * 過去にログインできた場所か(全体の待ちをかけない場所)。場所は、失敗を数える単位(lib/ipKey.ts)で比べる。
+ * IPv6 は /64 にまとめる。末尾が替わる一時アドレスの持ち主が、攻撃の間は家の回線からも入れなかった(27回目)
+ */
+export function hasLoggedInFrom(ip: string, exceptId?: number): boolean {
   if (!ip || ip === "unknown") return false;
-  return !!getDb().get(sql`SELECT 1 FROM security_events WHERE ip = ${ip} AND kind = 'login_ok' LIMIT 1`);
+  const key = ipKey(ip);
+  return getDb()
+    .all<{ ip: string }>(sql`SELECT DISTINCT ip FROM security_events WHERE kind = 'login_ok' AND ip IS NOT NULL AND id <> ${exceptId ?? -1}`)
+    .some((r) => ipKey(r.ip) === key);
 }
 
 const countSince = (kind: SecurityKind, since: Date) =>
@@ -67,16 +74,16 @@ export type Alert = { title: string; body: string };
 
 /**
  * 記録した出来事から、知らせるべき物を決める(送るのは notify)。
- * - 新しい場所(過去180日にログインしていない IP)からのログイン
+ * - 新しい場所(過去180日にログインしていない IP。IPv6 は /64)からのログイン
  * - 10分に5回以上のログインの失敗・鍵の違う呼び出し(1時間に1回まで)
  * - AIの鍵での書き出し(データベースを丸ごと持ち出せるため)
  */
 export function alertFor(e: SecurityEvent, now = new Date(), counts: Partial<Record<SecurityKind, number>> = {}): Alert | null {
   const tenMin = new Date(now.getTime() - 10 * 60_000);
   const recent = (k: SecurityKind) => counts[k] ?? countSince(k, tenMin);
+  // 新しい場所も、全体の待ちと同じ単位で見る(IPv6 の一時アドレスが替わるたびに知らせていた)
   if (e.kind === "login_ok" && e.ip) {
-    const seen = getDb().get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM security_events WHERE kind = 'login_ok' AND ip = ${e.ip} AND id <> ${e.id}`)!.n;
-    if (seen === 0) return { title: "新しい場所からログインがありました", body: `IP ${e.ip}${e.ua ? `・${shortUa(e.ua)}` : ""}。心当たりが無ければ「守り」の画面から、すべての端末をログアウトしてください` };
+    if (!hasLoggedInFrom(e.ip, e.id)) return { title: "新しい場所からログインがありました", body: `IP ${e.ip}${e.ua ? `・${shortUa(e.ua)}` : ""}。心当たりが無ければ「守り」の画面から、すべての端末をログアウトしてください` };
   }
   if ((e.kind === "login_fail" || e.kind === "login_wait") && recent("login_fail") >= 5 && !quiet("login_fail", 60, now))
     return { title: "ログインの失敗が続いています", body: `10分に${recent("login_fail")}回。最後の IP ${e.ip ?? "不明"}` };
