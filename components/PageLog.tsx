@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { pagePath } from "@/lib/pagePath";
 import { OPEN_TASK_EVENT } from "./taskActions";
 import { PHONE_MQ } from "./phone";
+import { isStandalone, NEW_VISIT_MS, stateAtLoad, writeVisitState } from "./visit";
 
 /**
  * 画面の行き来を記録してサーバーへ送る(#359。lib/pageLog.ts)。導線と使い勝手を直す材料にする。
@@ -15,38 +16,10 @@ import { PHONE_MQ } from "./phone";
 const SEND_MS = 15_000;
 /** 送れない時に端末に持っておく件数 */
 const PENDING_KEEP = 200;
-/** これより長く離れて戻ったら、新しい1回の利用として数える */
-const NEW_VISIT_MS = 30 * 60_000;
-/**
- * 今の画面と1回の利用の印を、タブの中に持つ。読み込み直した時や、通知を押して開き直した時も、
- * 30分以内なら同じ1回の利用として続ける(続けないと、読み込み直すたびに「開いた」と数えてしまう)
- */
-const STATE_KEY = "pagelog-state";
 
 type Entry = { at: string; kind: "view" | "modal" | "leave"; path: string; from?: string; stayMs?: number; src?: string; device: "phone" | "pc"; app: boolean; sid: string };
-/** path・since は今の画面と開いた時刻、seen は最後に見えていた時刻、hidden は離れているか */
-type State = { sid: string; path: string; since: number; seen: number; hidden: boolean };
 
 const newSid = () => Math.random().toString(36).slice(2, 12).padEnd(8, "0");
-
-function readState(): State | null {
-  try {
-    const s = JSON.parse(sessionStorage.getItem(STATE_KEY) ?? "null") as State | null;
-    return s && typeof s.sid === "string" && /^[a-z0-9]{6,16}$/.test(s.sid) && typeof s.path === "string" && Number.isFinite(s.since) && Number.isFinite(s.seen) ? s : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeState(s: State) {
-  try {
-    sessionStorage.setItem(STATE_KEY, JSON.stringify(s));
-  } catch {}
-}
-
-function isStandalone(): boolean {
-  return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-}
 
 /**
  * ルートの layout に置く(画面ごとの Shell に置くと、画面を移るたびに作り直され、前の画面が分からない)
@@ -57,7 +30,7 @@ export default function PageLog() {
 
   useEffect(() => {
     const start = Date.now();
-    const saved = readState();
+    const saved = stateAtLoad();
     const resumed = saved && start - saved.seen <= NEW_VISIT_MS ? saved : null;
     let sid = resumed?.sid ?? newSid();
     // 離れている間に開き直した時は、離れていた時間を滞在に数えない
@@ -68,7 +41,7 @@ export default function PageLog() {
     let sending = false;
     const base = () => ({ device: window.matchMedia(PHONE_MQ).matches ? ("phone" as const) : ("pc" as const), app: isStandalone(), sid });
     const save = (hidden = false) => {
-      if (current) writeState({ sid, path: current.path, since: current.since, seen: Date.now(), hidden });
+      if (current) writeVisitState({ sid, path: current.path, since: current.since, seen: Date.now(), hidden });
     };
 
     const send = () => {

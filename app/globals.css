@@ -8743,3 +8743,26 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--text-2);
   line-height: 1.7;
 }
+
+/* ホーム以外の画面の上に出す1行(#359。アプリはホームでなく前の画面で開くことが多い) */
+.start-card.compact {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
+}
+
+.start-card-counts {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.start-card.compact .start-card-go {
+  margin-top: 0;
+  margin-left: auto;
+}
+
+.start-card.compact .start-card-later {
+  margin-left: 0;
+}

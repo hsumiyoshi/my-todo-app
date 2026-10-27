@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { Nudges } from "@/lib/nudges";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { QUICKADD_OPEN_EVENT } from "./QuickAddDialog";
@@ -12,9 +13,10 @@ const AWAY_DAYS = 3;
 
 /**
  * ホームの先頭の「今日の始め」のカード(#359)。締切超過・今日の候補・Inbox の数と、運用の点検を出し、
- * 「始める」で今日の始め(/start)へ送る。今日済ませたら出さない。「後で」は3時間だけ隠す
+ * 「始める」で今日の始め(/start)へ送る。今日済ませたら出さない。「後で」は3時間だけ隠す。
+ * compact はホーム以外の画面の上に出す1行(運用の点検は出さない)
  */
-export default function StartCard() {
+export default function StartCard({ compact = false }: { compact?: boolean }) {
   const [nudges, setNudges] = useState<Nudges | null>(null);
   // 端末に覚えた「済ませた・後で」を読むまでは出さない(一瞬出て消えるのを避ける)
   const [hidden, setHidden] = useState(true);
@@ -43,6 +45,30 @@ export default function StartCard() {
 
   if (hidden || !nudges) return null;
   const flow = nudges.overdue + nudges.picks + nudges.inbox;
+  const later = () => {
+    markStartLater();
+    setHidden(true);
+  };
+  if (compact) {
+    if (flow === 0) return null;
+    const parts = [
+      nudges.overdue > 0 && `締切超過 ${nudges.overdue}`,
+      nudges.picks > 0 && `今日の候補 ${nudges.picks}`,
+      nudges.inbox > 0 && `Inbox ${nudges.inbox}`,
+    ].filter(Boolean);
+    return (
+      <section className="start-card compact" aria-label="今日の始め">
+        <span className="start-card-title">今日の始め</span>
+        <span className="start-card-counts">{parts.join(" ・ ")}</span>
+        <Link href="/start" className="btn primary start-card-go">
+          始める
+        </Link>
+        <button type="button" className="link-btn start-card-later" onClick={later}>
+          後で
+        </button>
+      </section>
+    );
+  }
   if (flow === 0 && !nudges.weeklyGap && !nudges.captureDrop) return null;
   return (
     <section className="start-card" aria-label="今日の始め">
@@ -51,14 +77,7 @@ export default function StartCard() {
         {nudges.lastSeenDaysAgo !== null && nudges.lastSeenDaysAgo >= AWAY_DAYS && (
           <span className="start-card-away">{nudges.lastSeenDaysAgo}日ぶりです</span>
         )}
-        <button
-          type="button"
-          className="link-btn start-card-later"
-          onClick={() => {
-            markStartLater();
-            setHidden(true);
-          }}
-        >
+        <button type="button" className="link-btn start-card-later" onClick={later}>
           後で
         </button>
       </div>
@@ -102,4 +121,17 @@ export default function StartCard() {
       )}
     </section>
   );
+}
+
+/**
+ * ホーム以外の画面の上に出す1行の「今日の始め」(#359)。アプリはホームでなく、前に開いていた画面
+ * (Todo・AI など)で開くことが多く、ホームのカードだけでは目に入らなかった。
+ * 判断の画面(今日の始め・週次レビュー・Inbox 整理・写真の取り込み)とタスクの画面には出さない
+ */
+const NO_BANNER = /^\/(start|weekly|process|capture|security|tasks\/.*)?$/;
+
+export function StartBanner() {
+  const pathname = usePathname();
+  if (NO_BANNER.test(pathname)) return null;
+  return <StartCard compact />;
 }
