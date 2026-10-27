@@ -4657,13 +4657,21 @@ button.horizon-head {
   z-index: 89;
 }
 
-/* モバイルのタイムライン: 内部スクロールにして朝6時から見せる。トレイの見出し(件数)も残す */
+/* モバイルのタイムライン: 内部スクロールにして朝6時から見せる。トレイの見出し(件数)も残す。
+   枠は画面の残りの高さにぴったり合わせ、画面(ページ)は動かさない(#370)。上端の位置は画面が測って渡す(--tl-top)。
+   下の 72px は、浮かべた日・週・月と＋・メニューの分(下の .timeline-scroll の margin-bottom) */
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .timeline-scroll {
-    max-height: calc(100dvh - 280px);
-    min-height: 320px;
+    height: calc(100dvh - var(--tl-top, 280px) - 72px);
+    min-height: 240px;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* 枠の下端は左下のカメラに重なる。最後の時刻(23時)をカメラより上まで送れるよう、下に送り代を取る */
+    padding-bottom: 64px;
+  }
+  /* 枠の下に余白を足すと、画面がその分だけ動いてしまう */
+  .content-inner:has(.timeline-pane .timeline-scroll) {
+    padding-bottom: 0;
   }
   .unscheduled-tray .tray-head {
     display: flex;

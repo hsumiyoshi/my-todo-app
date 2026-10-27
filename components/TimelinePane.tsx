@@ -368,6 +368,28 @@ export default function TimelinePane({
 
   usePolling(load);
 
+  // スマホでは、時刻の枠を画面の残りの高さにぴったり合わせ、画面(ページ)を動かさない(#370)。
+  // 高さを決め打ち(画面 - 280px)にしていたため、上に天気・注記・型・「今日の始め」が並ぶと画面ごと動き、
+  // 日付と「置く物を選ぶ」の行がスクロールで上へ流れ、時刻だけを動かせなかった。
+  // 枠の上端の位置を測って CSS に渡し(--tl-top)、上の物の高さが変わったら測り直す
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const fit = () => {
+      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
+      if (el.style.getPropertyValue("--tl-top") !== `${top}px`) el.style.setProperty("--tl-top", `${top}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    const inner = el.closest(".content-inner");
+    if (inner) ro.observe(inner);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, []);
+
   // 0時始まりの全日グリッドを、初期表示では朝の時間帯に合わせておく
   // (初回ロード中はDOMがまだ無いので、読み込み完了も発火条件に含める)
   const loaded = tasks !== null;
