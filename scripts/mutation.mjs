@@ -856,6 +856,18 @@ const MUTANTS = [
   ["app/api/page-log/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"画面の行き来は人間の画面だけが送れます\" }, { status: 403 });\n", "", "#359 AIの鍵でも画面の行き来を書ける"],
   ["lib/push.ts", "    .replace(/-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\\d+)$/, \"\")\n", "", "#359 通知の種類に、タスクと質問の番号を残す"],
   ["lib/push.ts", "path.includes(\"?\") ? \"&\" : \"?\"", "\"?\"", "#359 引数のある道に、もう1つ ? を付ける"],
+  ["lib/dailyStart.ts", "const mine = (t: StartTask) => t.assigneeType !== \"ai\" && !isWaitingOn(t);", "const mine = (t: StartTask) => !isWaitingOn(t);", "#359 AI委任も今日の始めに出す"],
+  ["lib/dailyStart.ts", "const mine = (t: StartTask) => t.assigneeType !== \"ai\" && !isWaitingOn(t);", "const mine = (t: StartTask) => t.assigneeType !== \"ai\";", "#359 他者待ちも今日の始めに出す"],
+  ["lib/dailyStart.ts", "mine(t) && t.scheduledDate === null && !(t.dueDate && t.dueDate < today)", "mine(t) && !(t.dueDate && t.dueDate < today)", "#359 やる日を決めた物も今日の候補に出す"],
+  ["lib/dailyStart.ts", "    .slice(0, limit)\n", "", "#359 今日の候補を3件で切らない"],
+  ["lib/dailyStart.ts", "t.dueDate <= addDays(today, 3)) return 0;", "t.dueDate <= addDays(today, 7)) return 0;", "#359 締切が1週間以内の物を、作業中より先に出す"],
+  ["lib/dailyStart.ts", "t.priority !== null && t.priority <= 1", "t.priority !== null && t.priority <= 2", "#359 P2 も今日の候補にする"],
+  ["lib/nudges.ts", "return days >= WEEKLY_GAP_DAYS ? { days } : null;", "return { days };", "#359 週次レビューを7日前に開いていても知らせる"],
+  ["lib/nudges.ts", "if (!first || daysBetween(localDate(first), today) < WEEKLY_GAP_DAYS) return null;", "if (!first) return null;", "#359 記録を取り始めてすぐに、週次レビューをしていないと知らせる"],
+  ["lib/nudges.ts", "WHERE created_by = 'human' AND created_at", "WHERE created_at", "#359 AIの起票も書き出しに数える"],
+  ["lib/nudges.ts", "usual >= CAPTURE_MIN_USUAL && week < usual / 2", "week < usual / 2", "#359 いつもが少ない時も、書き出しの減りと知らせる"],
+  ["lib/nudges.ts", "FROM page_views WHERE at < ${start}", "FROM page_views", "#359 今日の記録も、前に開いた日に数える"],
+  ["lib/nudges.ts", "inboxOld: inbox.filter((t) => t.createdAt < oldBefore).length,", "inboxOld: inbox.length,", "#359 新しい Inbox も、古い物に数える"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

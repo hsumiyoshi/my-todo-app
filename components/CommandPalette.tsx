@@ -38,6 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   })),
   { kind: "nav", label: "AI(頼む・返事を読む・報告を完了にする)", path: "/ai" },
   { kind: "nav", label: "写真から取り込む", path: "/capture" },
+  { kind: "nav", label: "今日の始め(締切超過・今日やる物・Inbox を片付ける)", path: "/start" },
   { kind: "nav", label: "週次レビュー", path: "/weekly" },
   { kind: "nav", label: "統計", path: "/stats" },
   { kind: "nav", label: "ガント", path: "/gantt" },

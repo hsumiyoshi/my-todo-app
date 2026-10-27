@@ -5,12 +5,13 @@
  */
 
 /** 決まった道の画面。/login はログインの前なので記録に出ない */
-const FIXED_PAGES = ["/", "/ai", "/capture", "/deps", "/gantt", "/process", "/reference", "/review", "/security", "/stats", "/timeline", "/weekly"];
+const FIXED_PAGES = ["/", "/ai", "/capture", "/deps", "/gantt", "/process", "/reference", "/review", "/security", "/start", "/stats", "/timeline", "/weekly"];
 /** ステータス別リスト(lib/schema.ts の TASK_STATUSES と同じ。tests/pageLog359.test.ts で比べる) */
 export const STATUS_PAGES = ["inbox", "backlog", "todo", "doing", "done", "waiting", "waiting_ext", "archived"];
 /** 道の後ろに残してよい引数。画面の中のどこにいるかだけを表す物に限る */
 const KEEP_QUERY: Record<string, { key: string; re: RegExp }> = {
   "/weekly": { key: "step", re: /^\d$/ },
+  "/start": { key: "step", re: /^\d$/ },
   "/timeline": { key: "mode", re: /^(day|week|month)$/ },
 };
 /** 知らない道はまとめてこの名前にする(打ち間違いの道などを、そのまま残さない) */

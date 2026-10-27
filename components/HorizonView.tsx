@@ -6,6 +6,7 @@ import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QueuedAdds from "./QueuedAdds";
+import StartCard from "./StartCard";
 import PlansStrip, { type RunningPlan } from "./PlansStrip";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
@@ -287,6 +288,8 @@ export default function HorizonView() {
         </div>
       </div>
       <QuickAdd />
+      {/* 締切超過・今日の候補・Inbox をその場で片付けさせる(#359)。今日済ませたら出さない */}
+      <StartCard />
       {/* 19時を過ぎたら、一日を終える時の型を出す(場面8) */}
       {evening && <ReferenceHint scene={8} lead="一日を終える前に(場面8)" />}
       {/* 朝は、その日を組み立てる時の型を出す(場面9の【日】と【共通】) */}
