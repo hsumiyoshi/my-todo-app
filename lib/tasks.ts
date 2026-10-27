@@ -19,7 +19,7 @@ import {
   referenceUses,
 } from "./schema";
 import type { Actor } from "./auth";
-import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, normalizeAnswer } from "./answerTarget";
+import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
 import { CLAIM_TTL_MS, claimActive, planTransition } from "./transitions";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
@@ -1358,7 +1358,7 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     (patch.assigneeType !== undefined && patch.assigneeType !== existing.assigneeType) ||
     (patch.assigneeId !== undefined && (patch.assigneeId.trim().replace(/^ai:/, "") || null) !== existing.assigneeId);
   if (assigneeChanged && humanOwns(existing, "assignee")) {
-    throw new ValidationError("人間が決めた担当は変えられません。担当を変えたい時は ask_human で提案してください");
+    throw new ValidationError(`人間が決めた担当は変えられません。担当を変えたい時は ask_human で提案してください(人間に戻す時は options に「${TAKE_BACK_OPTION}」を入れる。人間が選ぶと台帳が担当を人間に戻します)`);
   }
   // AIが他者待ちへ置く時は、誰(何)を待つかを必ず書く(相手の無い待ちは人間に何も伝わらない)
   // 判断待ちの「質問: …」は相手ではない(数えると、直後に消えて相手の無い他者待ちになった)
@@ -2770,6 +2770,9 @@ export function latestCommentByTask(): Map<string, { actor: string; text: string
 export { ARCHIVE_OPTION, isArchiveAnswer };
 /** 片付けで一緒に取り下げた質問の回答欄 */
 export const ARCHIVE_WITHDRAWN = "(取り下げ: Archive したため)";
+/** 「自分でやる」で一緒に取り下げた質問の回答欄(#364) */
+export const TAKE_BACK_WITHDRAWN = "(取り下げ: 人間が自分でやるため)";
+export { TAKE_BACK_OPTION, isTakeBackAnswer };
 
 function parseOptions(options: string | null | undefined): string[] {
   try {
@@ -2787,6 +2790,11 @@ function parseOptions(options: string | null | undefined): string[] {
  */
 export function archivesTask(options: string | null | undefined, answer: string): boolean {
   return archivesWithOptions(parseOptions(options), answer);
+}
+
+/** その質問への回答で、台帳が担当を人間に戻すか(#364)。選択肢のある質問は、選択肢に「自分でやる」がある時だけ */
+export function takesBackTask(options: string | null | undefined, answer: string): boolean {
+  return takesBackWithOptions(parseOptions(options), answer);
 }
 
 /**
@@ -2898,6 +2906,15 @@ export function ambiguousArchiveOption(option: string): boolean {
   if (!head.startsWith("archive")) return false;
   const rest = head.slice("archive".length).replace(/[(（].*$/u, "");
   return /^(する|して|しておく|します|しよう|へ|に|へ移す|に移す|へ入れる|に入れる|にする|済み|済|)$/u.test(rest);
+}
+
+/**
+ * 担当を戻す選択肢と紛らわしい書き方か(「A. 自分でやる」「1) 自分でやる」)。頭の記号が付くと、
+ * 選んでも「自分でやる」と読めず担当が戻らないので、質問の受付で断る(#364。#335 の片付けと同じ)
+ */
+export function ambiguousTakeBackOption(option: string): boolean {
+  if (isTakeBackAnswer(option)) return false;
+  return isTakeBackAnswer(option.normalize("NFKC").trim().replace(OPTION_LABEL, ""));
 }
 
 /** そのタスクの最新の完了報告の時刻 */

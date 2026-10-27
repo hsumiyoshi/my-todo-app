@@ -6,8 +6,12 @@ import {
   assertText,
   archivesTask,
   ambiguousArchiveOption,
+  ambiguousTakeBackOption,
   ARCHIVE_OPTION,
   ARCHIVE_WITHDRAWN,
+  TAKE_BACK_OPTION,
+  TAKE_BACK_WITHDRAWN,
+  takesBackTask,
   humanTookOver,
   lastDoingBy,
   RECORD_MAX,
@@ -77,6 +81,12 @@ export function askQuestion(
   if (ambiguous !== undefined) {
     throw new ValidationError(
       `選択肢「${ambiguous}」は片付けの選択肢と紛らわしいです。タスクを片付ける選択肢なら「${ARCHIVE_OPTION}」とだけ書き、理由は質問文に書いてください。作業の中身なら「ログをアーカイブ」のように対象を書いてください`
+    );
+  }
+  const ambiguousTakeBack = options?.find((o) => ambiguousTakeBackOption(o));
+  if (ambiguousTakeBack !== undefined) {
+    throw new ValidationError(
+      `選択肢「${ambiguousTakeBack}」は頭の記号のため、選ばれても担当を人間に戻せません。担当を戻す選択肢は「${TAKE_BACK_OPTION}」と書いてください(頭に A. や 1) を付けない)`
     );
   }
   const db = getDb();
@@ -263,6 +273,8 @@ function answerInTransaction(
   // 質問したAIが作業中にしていたか(回答で戻す移動の前に見る。移動の後は人間の記録になる)
   // 質問した時に占有していたか(2回目の質問・人間が始めた作業中を claim して手伝った物も含む)で決める
   // 人間が引き取った(質問者の claim の後で人間が自分で作業中にした)物は戻さない(「自分でやる」と答えても占有が戻った)
+  // 「自分でやる」は、担当を人間に戻す(#364。下で行う)。質問したAIの占有は戻さない
+  const takeBack = actor === "human" && !archivesTask(row.options, answer) && takesBackTask(row.options, answer);
   const askerWasDoing =
     row.askedBy.startsWith("ai:") &&
     !humanTookOver(row.taskId, row.askedBy) &&
@@ -276,6 +288,7 @@ function answerInTransaction(
     // 人間担当の作業中を質問したAIが進めていた物は、そのAIの占有も戻す(回答の後に作業が宙に浮かないように)
     if (
       task &&
+      !takeBack &&
       current.assigneeType !== "ai" &&
       ((row.prevStatus === "doing" && askerWasDoing) || (task.status === "todo" && row.prevClaimedBy === row.askedBy))
     ) {
@@ -295,35 +308,60 @@ function answerInTransaction(
   let withdrawnOthers = 0;
   if (actor === "human" && archivesTask(row.options, answer)) {
     // 片付けで取り下がる他の質問の数を返す(黙って取り下がっていた)
-    const others = db
-      .select()
-      .from(questions)
-      .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
-      .orderBy(asc(questions.createdAt), asc(questions.id))
-      .all();
-    withdrawnOthers = others.length;
-    if (others.length > 0) {
-      // 残りの質問は取り下げ、質問前の置き場(他者待ちなら相手ごと)へ戻してから片付ける
-      // (判断待ちのまま片付けると待ち相手が消え、取り消しても Todo に落ちた)
-      db.update(questions)
-        .set({ answer: ARCHIVE_WITHDRAWN, answeredBy: actor, answeredAt })
-        .where(and(eq(questions.taskId, row.taskId), isNull(questions.answeredAt)))
-        .run();
-      const first = others[0];
-      updateTask(
-        row.taskId,
-        first.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(first.prevStatus)
-          ? { status: first.prevStatus, waitingFor: first.prevWaitingFor ?? "" }
-          : { status: "todo", waitingFor: "" },
-        actor,
-        { reason: "answer" }
-      );
-    }
+    withdrawnOthers = withdrawOtherQuestions(row.taskId, actor, answeredAt, ARCHIVE_WITHDRAWN);
     task = updateTask(row.taskId, { status: "archived" }, actor) ?? task;
+  }
+
+  // 「自分でやる」は、担当を人間に戻し、AIの占有も外す(#364)。AIは人間が決めた担当を変えられないので、
+  // 答えても誰も戻さず、AIの一覧(委任・回答)に残り続けた
+  if (takeBack) {
+    // 重ねた質問も取り下げる(判断待ちのまま人間担当にすると、誰も答えない質問が残る)
+    withdrawnOthers = withdrawOtherQuestions(row.taskId, actor, answeredAt, TAKE_BACK_WITHDRAWN);
+    const now = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+    if (now) {
+      // AIが進めていた作業中は Todo へ(人間はまだ始めていない)。人間が自分で作業中にした物はそのまま
+      const toTodo = now.status === "doing" && lastDoingBy(row.taskId) !== "human";
+      task = updateTask(row.taskId, { assigneeType: "human", assigneeId: "", ...(toTodo ? { status: "todo" } : {}) }, actor, { reason: "answer" }) ?? task;
+      // もともと人間担当を手伝っていた時は担当が変わらず、占有が残る。人間が自分でやるので外す
+      db.update(tasks).set({ claimedBy: null, claimedAt: null }).where(eq(tasks.id, row.taskId)).run();
+      const released = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+      task = released ? toApi(released) : task;
+    }
   }
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
   return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}) };
+}
+
+/**
+ * 残りの未回答の質問を取り下げ、最も古い質問の前の置き場(他者待ちなら相手ごと)へ戻す。取り下げた数を返す。
+ * 片付け(「Archive する」)と、担当を人間に戻す(「自分でやる」。#364)で使う
+ */
+function withdrawOtherQuestions(taskId: string, actor: Actor, answeredAt: string, note: string): number {
+  const db = getDb();
+  const others = db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+    .orderBy(asc(questions.createdAt), asc(questions.id))
+    .all();
+  if (others.length > 0) {
+    // 判断待ちのまま片付けると待ち相手が消え、取り消しても Todo に落ちた
+    db.update(questions)
+      .set({ answer: note, answeredBy: actor, answeredAt })
+      .where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt)))
+      .run();
+    const first = others[0];
+    updateTask(
+      taskId,
+      first.prevStatus && ["waiting_ext", "backlog", "inbox", "doing"].includes(first.prevStatus)
+        ? { status: first.prevStatus, waitingFor: first.prevWaitingFor ?? "" }
+        : { status: "todo", waitingFor: "" },
+      actor,
+      { reason: "answer" }
+    );
+  }
+  return others.length;
 }
 
 /**
