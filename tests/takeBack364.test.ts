@@ -99,3 +99,15 @@ test("コメント欄の「自分でやる」は、担当を聞いた質問へ�
   const open = getDb().all<{ n: number }>(sql`SELECT COUNT(*) AS n FROM questions WHERE task_id = ${t.id} AND answered_at IS NULL`)[0].n;
   assert.equal(open, 0);
 });
+
+test("人間担当をAIが作業中にして手伝っていた時: 「自分でやる」で Todo に戻す(人間はまだ始めていない)", () => {
+  const t = createTask({ title: "364 AIが始めた手伝い", status: "todo" }, "human");
+  claimTask(t.id, AI);
+  updateTask(t.id, { status: "doing" }, AI);
+  const q = askQuestion(t.id, "手伝いを続けますか", ["手伝いを続ける", "自分でやる"], AI);
+  answerQuestion(q.id, "自分でやる", "human");
+  const after = getTask(t.id)!;
+  assert.equal(after.assigneeType, "human");
+  assert.equal(after.status, "todo");
+  assert.equal(after.claimedBy, null);
+});

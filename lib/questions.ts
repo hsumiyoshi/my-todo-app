@@ -321,11 +321,8 @@ function answerInTransaction(
     if (now) {
       // AIが進めていた作業中は Todo へ(人間はまだ始めていない)。人間が自分で作業中にした物はそのまま
       const toTodo = now.status === "doing" && lastDoingBy(row.taskId) !== "human";
+      // 占有は質問の時に外れている。上で質問者の占有を戻さず、担当が人間に変われば台帳が外す
       task = updateTask(row.taskId, { assigneeType: "human", assigneeId: "", ...(toTodo ? { status: "todo" } : {}) }, actor, { reason: "answer" }) ?? task;
-      // もともと人間担当を手伝っていた時は担当が変わらず、占有が残る。人間が自分でやるので外す
-      db.update(tasks).set({ claimedBy: null, claimedAt: null }).where(eq(tasks.id, row.taskId)).run();
-      const released = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
-      task = released ? toApi(released) : task;
     }
   }
 

@@ -873,7 +873,6 @@ const MUTANTS = [
   ["lib/answerTarget.ts", "return archive ?? takeBack ?? (byOption", "return archive ?? (byOption", "#364 コメント欄の「自分でやる」を、最も古い質問への回答にする"],
   ["lib/questions.ts", "      task &&\n      !takeBack &&\n", "      task &&\n", "#364 「自分でやる」の後も、手伝っていたAIの占有を戻す"],
   ["lib/questions.ts", "const toTodo = now.status === \"doing\" && lastDoingBy(row.taskId) !== \"human\";", "const toTodo = false;", "#364 AIが進めていた作業中のまま人間担当にする"],
-  ["lib/questions.ts", "      db.update(tasks).set({ claimedBy: null, claimedAt: null }).where(eq(tasks.id, row.taskId)).run();\n      const released", "      const released", "#364 人間担当を手伝っていたAIの占有を外さない"],
   ["lib/questions.ts", "withdrawnOthers = withdrawOtherQuestions(row.taskId, actor, answeredAt, TAKE_BACK_WITHDRAWN);", "withdrawnOthers = 0;", "#364 「自分でやる」で重ねた質問を取り下げない"],
   ["lib/tasks.ts", "  return isTakeBackAnswer(option.normalize(\"NFKC\").trim().replace(OPTION_LABEL, \"\"));", "  return false;", "#364 頭に記号の付いた「自分でやる」を受け付ける"],
   ["lib/db.ts", "      if (changedLater) continue;\n", "", "#364 移行で、回答の後に人間が担当を変えた物まで戻す"],
