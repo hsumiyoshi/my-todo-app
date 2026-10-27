@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { TEXT_SIZE_BOOT } from "@/lib/textSize";
 import { Noto_Sans_JP } from "next/font/google";
+import PageLog from "@/components/PageLog";
 import "./globals.css";
 
 // 基本はシステムフォント。Noto Sans JP は日本語フォントの無い環境向けフォールバック
@@ -42,7 +43,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* 文字の大きさの設定を、描画の前に当てる(components/TextSize.tsx) */}
         <script dangerouslySetInnerHTML={{ __html: TEXT_SIZE_BOOT }} />
       </head>
-      <body className={notoSansJP.variable}>{children}</body>
+      <body className={notoSansJP.variable}>
+        {/* 画面の行き来の記録(#359)。画面を移っても作り直されないよう、ここに置く */}
+        <PageLog />
+        {children}
+      </body>
     </html>
   );
 }

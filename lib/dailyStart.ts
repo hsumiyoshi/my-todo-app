@@ -1,0 +1,84 @@
+import { isWaitingOn } from "./place";
+
+/**
+ * 今日の始め(#359)で片付ける物を選ぶ。アプリを開いた時に、締切を過ぎた物と、今日やると良い物を
+ * 1件ずつ決めさせる(通知で知らせるのではなく、画面の中で思い出させて、その場でやらせる)。
+ * ホームのカード・今日の始めの画面・/api/nudges で同じ選び方を使う。DB は読まない(端末でも使うため)
+ */
+
+/** 選ぶのに使う項目だけ(サーバーの Task と画面の ApiTask の両方が渡せる) */
+export interface StartTask {
+  id: string;
+  status: string;
+  assigneeType: string;
+  waitingFor: string | null;
+  dueDate: string | null;
+  scheduledDate: string | null;
+  priority: number | null;
+  createdAt: string;
+}
+
+const addDays = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toLocaleDateString("sv-SE");
+};
+
+/** 自分が動く物(AI委任と他者待ちは、停滞レーダーと AI画面・週次レビューの催促で扱う) */
+const mine = (t: StartTask) => t.assigneeType !== "ai" && !isWaitingOn(t);
+
+/**
+ * 締切超過・持ち越し(やる日を過ぎた Todo・作業中)。週次レビューの手順2と同じ顔ぶれ
+ */
+export function startOverdue<T extends StartTask>(tasks: T[], today: string): T[] {
+  return tasks
+    .filter(
+      (t) =>
+        ["todo", "doing", "backlog"].includes(t.status) &&
+        mine(t) &&
+        ((t.dueDate !== null && t.dueDate < today) ||
+          ((t.status === "todo" || t.status === "doing") && t.scheduledDate !== null && t.scheduledDate < today))
+    )
+    .sort((a, b) => (a.dueDate ?? a.scheduledDate ?? "").localeCompare(b.dueDate ?? b.scheduledDate ?? ""));
+}
+
+/** 今日やる候補に挙げる理由。小さいほど先に出す */
+export function pickRank(t: StartTask, today: string): number | null {
+  if (t.dueDate && t.dueDate <= addDays(today, 3)) return 0;
+  if (t.status === "doing") return 1;
+  if (t.priority !== null && t.priority <= 1) return 2;
+  if (t.dueDate && t.dueDate <= addDays(today, 7)) return 3;
+  return null;
+}
+
+/** 今日やる候補の数の上限。多いと決めきれず、カードを閉じてしまう */
+export const PICK_LIMIT = 3;
+
+/**
+ * 今日やる候補。やる日を決めていない Todo・作業中のうち、締切が近い物 → 作業中 → 優先度 P0・P1 → 締切が1週間以内の順。
+ * 締切を過ぎた物(上の startOverdue)と、もうやる日を決めた物は出さない
+ */
+export function startPicks<T extends StartTask>(tasks: T[], today: string, limit = PICK_LIMIT): T[] {
+  return tasks
+    .filter((t) => (t.status === "todo" || t.status === "doing") && mine(t) && t.scheduledDate === null && !(t.dueDate && t.dueDate < today))
+    .map((t) => ({ t, rank: pickRank(t, today) }))
+    .filter((x): x is { t: T; rank: number } => x.rank !== null)
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        (a.t.dueDate ?? "9999").localeCompare(b.t.dueDate ?? "9999") ||
+        (a.t.priority ?? 9) - (b.t.priority ?? 9) ||
+        a.t.createdAt.localeCompare(b.t.createdAt)
+    )
+    .slice(0, limit)
+    .map((x) => x.t);
+}
+
+/** 候補に挙げた理由の短い文(カードに出す) */
+export function pickReason(t: StartTask, today: string): string {
+  const rank = pickRank(t, today);
+  if ((rank === 0 || rank === 3) && t.dueDate) return t.dueDate === today ? "今日が締切" : `締切 ${Number(t.dueDate.slice(5, 7))}/${Number(t.dueDate.slice(8, 10))}`;
+  if (rank === 1) return "作業中";
+  if (rank === 2) return `優先度 P${t.priority}`;
+  return "";
+}

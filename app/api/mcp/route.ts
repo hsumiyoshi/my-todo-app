@@ -13,6 +13,7 @@ import { anonymousWriteError, authenticateApi, type Actor } from "@/lib/auth";
 import { track } from "@/lib/security";
 import { computeStats } from "@/lib/stats";
 import { viewportLogAround } from "@/lib/viewportLog";
+import { recentPageEvents, usageSummary } from "@/lib/pageLog";
 import {
   addComment,
   claimActive,
@@ -883,6 +884,19 @@ const handler = createMcpHandler(
         },
       },
       async ({ around, minutes, limit }) => ok(viewportLogAround(around, minutes, limit))
+    );
+
+    server.registerTool(
+      "get_usage_log",
+      {
+        description:
+          "画面の行き来の記録(#359)を読む(読むだけ)。導線と使い勝手を直す時に使う。入っているのは画面の道(タスクの番号・タグの名前は伏せる)・滞在の長さ・端末の別(phone/pc)・通知から開いたか(src)だけで、タスクの中身は入っていない。直近 days 日(既定28・最大180)のまとめを返す: 開いた回数と日数・日ごとの数・画面ごとの回数と平均の滞在(秒)・最初に開いた画面・画面から画面への移り(上位20)・タスクを開いた画面・通知から開いた回数・一度も開いていない画面。recent を渡すと、新しい方からその件数の生の記録も返す",
+        inputSchema: {
+          days: z.number().int().min(1).max(180).optional(),
+          recent: z.number().int().min(1).max(200).optional(),
+        },
+      },
+      async ({ days, recent }) => ok({ summary: usageSummary(days ?? 28), ...(recent ? { recent: recentPageEvents(recent) } : {}) })
     );
   },
   { serverInfo: { name: "my-todo", version: "0.3.0" } }

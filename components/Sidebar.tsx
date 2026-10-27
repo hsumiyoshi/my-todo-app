@@ -133,6 +133,16 @@ export default function Sidebar() {
         ))}
         <div className="nav-sep" />
         <Link
+          href="/start"
+          className={`nav-item ${pathname === "/start" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="8" cy="9" r="3" />
+            <path d="M8 2.5v1.5M3 9H1.8M14.2 9H13M4.4 5.4l-.9-.9M11.6 5.4l.9-.9M2 13.5h12" />
+          </svg>
+          <span className="nav-label">今日の始め</span>
+        </Link>
+        <Link
           href="/weekly"
           className={`nav-item ${pathname === "/weekly" ? "active" : ""}`}
         >

@@ -8677,3 +8677,69 @@ body:has(.ai-page textarea:focus) .capture-fab {
     padding: 4px 10px;
   }
 }
+
+/* ===== #359 今日の始め(components/StartCard.tsx・StartView.tsx) ===== */
+/* ホームの先頭のカード。要対応の帯より強く出し、その場で始めさせる */
+.start-card {
+  margin-bottom: 12px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: var(--fs-md);
+}
+
+.start-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.start-card-title {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.start-card-away {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.start-card-later {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}
+
+.start-card-items {
+  margin: 6px 0 0;
+  padding-left: 1.2em;
+  line-height: 1.6;
+}
+
+.start-card-nudge .link-btn,
+.start-nudges .link-btn {
+  margin-left: 6px;
+}
+
+.start-card-go {
+  margin-top: 8px;
+}
+
+.start-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 560px;
+  margin: 12px auto 0;
+}
+
+.start-nudges {
+  margin: 14px 0 0;
+  padding: 10px 0 0 1.2em;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  line-height: 1.7;
+}

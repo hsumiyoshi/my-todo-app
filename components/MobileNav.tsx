@@ -33,6 +33,7 @@ export default function MobileNav() {
   const PAGE_LABELS: Record<string, string> = {
     stats: "統計",
     weekly: "週次レビュー",
+    start: "今日の始め",
     ai: "AI",
     process: "Inbox整理",
     timeline: "タイムライン",
