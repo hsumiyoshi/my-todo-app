@@ -841,6 +841,21 @@ const MUTANTS = [
   ["lib/fillGaps.ts", "      const e = t.timeBlockEnd?.startsWith(date) ? minutesOf(t.timeBlockEnd) : s + FILL_DEFAULT_MIN;", "      const e = t.timeBlockEnd ? minutesOf(t.timeBlockEnd) : s + FILL_DEFAULT_MIN;", "#346 別の日の終わりを、その日の時刻として読む"],
   ["lib/fillGaps.ts", "    .filter((t) => t.timeBlockStart?.startsWith(date))", "    .filter((t) => !!t.timeBlockStart)", "#346 別の日の予定も、その日の置いてある予定に数える"],
   ["lib/fillGaps.ts", "  return out.sort((a, b) => a.startMin - b.startMin);", "  return out;", "#346 下書きを時刻順でなく候補の順で返す"],
+  ["lib/pagePath.ts", "  if (/^\\/tasks\\/[^/]+$/.test(p)) return \"/tasks/:id\";", "  if (/^\\/tasks\\/[^/]+$/.test(p)) return p;", "#359 タスクの番号を伏せずに残す"],
+  ["lib/pagePath.ts", "  if (/^\\/tags\\/[^/]+$/.test(p)) return \"/tags/:tag\";", "  if (/^\\/tags\\/[^/]+$/.test(p)) return p;", "#359 タグの名前を伏せずに残す"],
+  ["lib/pagePath.ts", "  if (!FIXED_PAGES.includes(p)) return OTHER_PAGE;\n", "", "#359 知らない道をそのまま残す"],
+  ["lib/pagePath.ts", "  return q && v && q.re.test(v) ?", "  return q && v ?", "#359 決めた形でない引数も残す"],
+  ["lib/pageLog.ts", "/^push-[a-z0-9_-]{1,40}$/.test(r.src)", "r.src.length > 0", "#359 通知の種類の形でない src も残す"],
+  ["lib/pageLog.ts", "r.stayMs >= 0 && r.stayMs <= MAX_STAY_MS", "r.stayMs >= 0", "#359 2時間より長い滞在も数える"],
+  ["lib/pageLog.ts", "r.from.length <= 300 ? pagePath(r.from) : null", "r.from.length <= 300 ? r.from : null", "#359 前の画面の道を伏せ直さない"],
+  ["lib/pageLog.ts", "  db.run(sql`DELETE FROM page_views WHERE at < ${new Date(now.getTime() - PAGE_LOG_KEEP_DAYS * 86400_000).toISOString()}`);\n", "", "#359 180日より古い記録を消さない"],
+  ["lib/pageLog.ts", "    .slice(-PER_POST)", "    .slice(0, PER_POST)", "#359 51件以上届いた時、新しい方でなく古い方の50件を残す"],
+  ["lib/pageLog.ts", "    if (!e.from) day.visits++;", "    day.visits++;", "#359 日ごとの開いた回数に、画面の移りも数える"],
+  ["lib/pageLog.ts", "    if (e.kind === \"leave\") addStay(e.path, e.stayMs);\n", "", "#359 アプリを離れた時の滞在を数えない"],
+  ["lib/pageLog.ts", " && !(p === \"/tasks/:id\" && modals.length > 0)", "", "#359 一覧の上でタスクを開いても、タスクの画面を使っていないと出す"],
+  ["app/api/page-log/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"画面の行き来は人間の画面だけが送れます\" }, { status: 403 });\n", "", "#359 AIの鍵でも画面の行き来を書ける"],
+  ["lib/push.ts", "    .replace(/-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\\d+)$/, \"\")\n", "", "#359 通知の種類に、タスクと質問の番号を残す"],
+  ["lib/push.ts", "path.includes(\"?\") ? \"&\" : \"?\"", "\"?\"", "#359 引数のある道に、もう1つ ? を付ける"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

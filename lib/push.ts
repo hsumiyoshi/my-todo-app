@@ -75,11 +75,32 @@ export function listSubscriptions(): PushSubscriptionRow[] {
 }
 
 /**
+ * 通知の種類の名前(#359)。tag の末尾のタスクの番号・質問の番号を外す(ai-dispatch-<id> → push-ai-dispatch)。
+ * 画面の行き来の記録で、どの通知から開いたかを数える
+ */
+export function pushSource(tag: string | undefined): string {
+  const base = (tag ?? "")
+    .toLowerCase()
+    .replace(/-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+)$/, "")
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 40);
+  return `push-${base || "other"}`;
+}
+
+/** 通知を押した時に開く道に、通知の種類(src)を付ける。画面が記録した後に外す(components/PageLog.tsx) */
+export function withPushSource(url: string, tag: string | undefined): string {
+  const [path, hash] = url.split("#", 2);
+  const joined = `${path}${path.includes("?") ? "&" : "?"}src=${pushSource(tag)}`;
+  return hash === undefined ? joined : `${joined}#${hash}`;
+}
+
+/**
  * 全購読ブラウザへプッシュ送信。失効した購読(404/410)は削除する。
  * 戻り値は送信成功数。
  */
 export async function sendPushToAll(payload: PushPayload): Promise<number> {
   if (!pushEnabled()) return 0;
+  payload = { ...payload, url: withPushSource(payload.url ?? "/", payload.tag) };
   const subs = listSubscriptions();
   let sent = 0;
   for (const sub of subs) {

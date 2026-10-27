@@ -160,6 +160,21 @@ CREATE TABLE IF NOT EXISTS attachments (
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);
 
+-- 画面の行き来の記録(#359)。画面の道・時刻・滞在の長さ・端末の別だけで、タスクの中身は入れない(lib/pageLog.ts)
+CREATE TABLE IF NOT EXISTS page_views (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  path TEXT NOT NULL,
+  from_path TEXT,
+  stay_ms INTEGER,
+  src TEXT,
+  device TEXT NOT NULL,
+  app INTEGER NOT NULL DEFAULT 0,
+  sid TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_page_views_at ON page_views(at);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
