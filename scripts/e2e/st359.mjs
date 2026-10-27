@@ -26,6 +26,23 @@ const p = await ctx.newPage();
 const errors = [];
 p.on("pageerror", (e) => errors.push(String(e)));
 
+// アプリはホームでなく前の画面(Todo など)で開くことが多い。その画面の上にも1行で出す
+await p.goto(`${B}/todo`);
+const banner = p.locator(".start-card.compact");
+await banner.waitFor({ timeout: 10_000 }).catch(() => {});
+const btext = (await banner.textContent().catch(() => "")) ?? "";
+check("the Todo list shows the one-line start", btext.includes("締切超過 1") && btext.includes("今日の候補 1") && btext.includes("Inbox 1"), btext);
+check("the one-line start links to the flow", (await banner.getByRole("link", { name: "始める" }).getAttribute("href")) === "/start");
+// スマホのメニューからも開ける
+await p.locator(".status-fab").tap();
+await p.waitForTimeout(300);
+check("the phone menu has the start", (await p.locator(".sheet-item", { hasText: "今日の始め" }).getAttribute("href")) === "/start");
+await p.locator(".sheet-overlay").click({ position: { x: 10, y: 10 } });
+// 判断の画面には出さない
+await p.goto(`${B}/weekly`);
+await p.waitForTimeout(1500);
+check("no one-line start on the weekly review", (await p.locator(".start-card").count()) === 0);
+
 await p.goto(`${B}/`);
 const card = p.locator(".start-card");
 await card.waitFor({ timeout: 10_000 }).catch(() => {});
@@ -68,6 +85,10 @@ await p.getByRole("button", { name: "ホームへ" }).click();
 await p.waitForURL((u) => u.pathname === "/");
 await p.waitForTimeout(1500);
 check("the card is gone after finishing today", (await p.locator(".start-card").count()) === 0);
+await p.goto(`${B}/todo`);
+await p.waitForTimeout(1500);
+check("the one-line start is gone after finishing today", (await p.locator(".start-card").count()) === 0);
+await p.goto(`${B}/`);
 
 // 「後で」は隠したままにする(読み込み直しても出ない)
 await p.evaluate(() => localStorage.removeItem("start:done-on"));
