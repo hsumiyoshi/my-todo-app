@@ -58,7 +58,7 @@ test("手放していない作業の返事は、今まで通り区切りにす�
   assert.equal(res.unreadHumanComment, undefined);
 });
 
-test("「自分でやる」の後に一言書き足しても、作業中の欄に回答を残し、確かめる一覧に回す", () => {
+test("「自分でやる」の後に一言書き足しても、回答と一言を質問したAIに届ける", () => {
   const t = createTask({ title: "人間の作業の手伝い", status: "todo" }, "human");
   updateTask(t.id, { status: "doing" }, "human");
   claimTask(t.id, AI1);
@@ -66,10 +66,13 @@ test("「自分でやる」の後に一言書き足しても、作業中の欄�
   answerQuestion(q.id, "自分でやる", "human");
   addComment(t.id, "ありがとう、あとはこちらで", "human");
   spreadLogs(t.id);
-  const it = inProgressOf(AI1, t.id);
-  assert.ok(it, "作業中の欄に出る");
+  // #364 から「自分でやる」は台帳が占有を外すので、作業中の欄でなく回答の欄に出る(受け取りだけを返す)
+  assert.equal(inProgressOf(AI1, t.id), undefined, "作業中の欄には出ない");
+  const it = sessionView(AI1).buckets.answered.find((i) => i.id === t.id);
+  assert.ok(it, "回答の欄に出る");
   assert.match(String(it?.detail?.answer), /自分でやる/);
-  assert.equal(it?.detail?.humanComment, "ありがとう、あとはこちらで");
+  assert.equal(it?.detail?.followUp, "ありがとう、あとはこちらで");
+  assert.equal(it?.task.claimedBy, null);
 });
 
 test("占有が切れた前のセッションの自動の占有(発言なし)は、引き継いだ側の読み落としの起点にしない", () => {

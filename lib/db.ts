@@ -3,6 +3,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
+import { takesBackWithOptions } from "./answerTarget";
 
 const BOOTSTRAP_SQL = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -313,6 +314,40 @@ function createDb(): DB {
       )
       .run();
     markDone("comment_kind_v65");
+  }
+  // 移行(一度きり): 「自分でやる」と答えた後も AI 担当のまま残ったタスクを、人間担当に戻す(#364)。
+  // 台帳が回答で担当を戻すようになる前の回答(#363 など)。最新の回答が「自分でやる」で、その後に人間が担当を変えていない物だけ
+  if (!done("take_back_answers_v364")) {
+    const rows = sqlite
+      .prepare(
+        `SELECT t.id, q.answer, q.options, q.answered_at FROM tasks t JOIN questions q ON q.task_id = t.id
+         WHERE t.assignee_type = 'ai' AND t.status NOT IN ('done', 'archived', 'waiting')
+           AND q.answered_by = 'human' AND q.answer IS NOT NULL
+           AND q.answered_at = (SELECT MAX(answered_at) FROM questions WHERE task_id = t.id)`
+      )
+      .all() as { id: string; answer: string; options: string | null; answered_at: string }[];
+    const now = new Date().toISOString();
+    for (const r of rows) {
+      let options: string[] = [];
+      try {
+        const v = JSON.parse(r.options ?? "null");
+        if (Array.isArray(v)) options = v.filter((o): o is string => typeof o === "string");
+      } catch {}
+      if (!takesBackWithOptions(options, r.answer)) continue;
+      const changedLater = sqlite
+        .prepare("SELECT 1 FROM activity_log WHERE task_id = ? AND actor = 'human' AND action = 'update' AND created_at > ? AND detail LIKE '%assignee%'")
+        .get(r.id, r.answered_at);
+      if (changedLater) continue;
+      sqlite
+        .prepare(
+          "UPDATE tasks SET assignee_type = 'human', assignee_id = NULL, claimed_by = NULL, claimed_at = NULL, status = CASE WHEN status = 'doing' THEN 'todo' ELSE status END, updated_at = ?, updated_by = 'system' WHERE id = ?"
+        )
+        .run(now, r.id);
+      sqlite
+        .prepare("INSERT INTO activity_log (task_id, actor, action, detail, created_at) VALUES (?, 'system', 'update', ?, ?)")
+        .run(r.id, JSON.stringify({ assigneeType: "human", assigneeId: null, reason: "take_back_v364" }), now);
+    }
+    markDone("take_back_answers_v364");
   }
 
   return drizzle(sqlite, { schema });
