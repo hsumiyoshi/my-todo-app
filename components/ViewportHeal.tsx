@@ -11,6 +11,8 @@ import { usePathname } from "next/navigation";
  * - アプリに戻った時、visualViewport の高さだけが低いまま残る。スクロールした分だけボタンが上がる(#342。サーバーの測り値で分かった)
  * 後者は、それまでに見た一番高い innerHeight を覚えておき、それより低いままなら「戻っていない」とみなす。
  * 一番高い値は端末に残す(#322)。低いまま読み込み直されると、その低さを「一番高い」と覚えてしまい、ずれを見逃した。
+ * ステータスバーの分だけ低い時は、戻っていないのでなく表示の姿が違う(#379)。一度だけ画面いっぱい(932)で開いた後、
+ * ふだんの高さ(873)を「59px 低いまま」とみなしてボタンを画面の外へ送っていた。
  * 対策:
  * - キーボードを閉じた時・画面を移った時・アプリに戻った時に、一番外側の箱(.app)を出し入れして測り直させる
  * - それでも戻らなければ、低いままの分だけボタンを下へ送る(--vv-shift。globals.css)
@@ -20,6 +22,12 @@ import { usePathname } from "next/navigation";
 const EDITABLE = "input, textarea, select, [contenteditable='true']";
 /** これより小さい差は、測り方の揺れとみなす(ホーム画面アプリにはツールバーの出し入れが無い) */
 export const STUCK_MARGIN = 40;
+/**
+ * ホーム画面アプリは、ステータスバーの分だけ高さの違う姿で開くことがある(#379。iPhone で 932 と 873)。
+ * 一番高い値との差がこれより小さい時は、低いまま残ったのでなく姿が違うとみなす。
+ * ステータスバー(20〜62px)より大きく、キーボード(本番の測り値で 170px 以上)より十分小さい
+ */
+export const MODE_GAP = 80;
 
 /** ボタンを下へ送る量(px)。表示領域の下端が、固定の基準(レイアウトの表示領域)の下端より下にある分。キーボード表示中(上にある時)は送らない */
 export function vvShift(innerHeight: number, vvHeight: number, vvOffsetTop: number): number {
@@ -37,16 +45,20 @@ const SEND_KEEP = 200;
 /** 変わっていないか見張る間隔(どの合図も来ないままずれた時の分) */
 const TICK_MS = 15_000;
 
-/** 一番高い値を更新する。画面(screen)より高い値は測り違いとみなし、画面の高さで止める */
+/**
+ * 一番高い値を更新する。画面(screen)より高い値は測り違いとみなし、画面の高さで止める。
+ * 少しだけ低い(MODE_GAP 未満)時は姿が変わったとみなし、今の高さに合わせる(#379)
+ */
 export function nextMaxHeight(prev: number | undefined, innerHeight: number, screenLimit: number): number {
-  const h = Math.max(prev ?? 0, innerHeight);
+  const gap = (prev ?? 0) - innerHeight;
+  const h = gap > 0 && gap < MODE_GAP ? innerHeight : Math.max(prev ?? 0, innerHeight);
   return screenLimit > 0 ? Math.min(h, screenLimit) : h;
 }
 
-/** 画面の高さが、それまでに見た一番高い値より低いまま残った分(px)。揺れ(STUCK_MARGIN 未満)は0 */
+/** 画面の高さが、それまでに見た一番高い値より低いまま残った分(px)。姿の違い(MODE_GAP 未満)は0 */
 export function stuckShift(innerHeight: number, maxHeight: number): number {
   const gap = Math.round(maxHeight - innerHeight);
-  return gap >= STUCK_MARGIN ? gap : 0;
+  return gap >= MODE_GAP ? gap : 0;
 }
 
 /**

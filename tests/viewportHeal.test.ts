@@ -21,11 +21,27 @@ test("低いまま残った画面: 一番高かった時との差だけ下へ送
   assert.equal(stuckShift(932, 932), 0);
   // キーボードを閉じた後も、高さが揃って低いまま(932 → 596)
   assert.equal(stuckShift(596, 932), 336);
-  // 40px 未満の差は揺れとみなす
+  // 80px 未満の差は、揺れか表示の姿の違いとみなす
   assert.equal(stuckShift(900, 932), 0);
-  assert.equal(stuckShift(892, 932), 40);
+  assert.equal(stuckShift(853, 932), 0);
+  assert.equal(stuckShift(852, 932), 80);
   // まだ一度も測っていない時(一番高い値が0)は送らない
   assert.equal(stuckShift(596, 0), 0);
+});
+
+test("ステータスバーの分だけ低い姿は、低いまま残ったとみなさない(#379 の測り値)", () => {
+  // 10/28 の本番: 一度だけ 932 で開き、その後のふだんの 873 で＋を 59px 下へ送り、画面の外へ出した
+  assert.equal(stuckShift(873, 932), 0);
+  // 覚えた値も今の姿に合わせる(残すと、次にキーボードで低いまま残った時に 59px 多く送る)
+  assert.equal(nextMaxHeight(932, 873, 932), 873);
+  assert.equal(stuckShift(537, nextMaxHeight(932, 873, 932)), 336);
+  // 画面いっぱいの姿に戻れば、高い方を覚える
+  assert.equal(nextMaxHeight(873, 932, 932), 932);
+  // 境目: 80px 以上低い時は、これまでどおり一番高い値を残す
+  assert.equal(nextMaxHeight(932, 853, 932), 853);
+  assert.equal(nextMaxHeight(932, 852, 932), 932);
+  // 同じ高さの時は変えない
+  assert.equal(nextMaxHeight(873, 873, 932), 873);
 });
 
 test("一番高い画面の高さ: 高い方を残し、画面(screen)より高い値は画面の高さで止める(#322)", () => {
