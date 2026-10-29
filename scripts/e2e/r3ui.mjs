@@ -110,8 +110,8 @@ for (const path of ["/process", "/stats"]) {
 await d.goto(`${B}/tasks/${prio.id}`);
 await d.waitForTimeout(1200);
 check("task page: back + bell", (await d.locator(".back-btn").count()) === 1 && (await d.locator(".page-header .bell-btn").count()) === 1);
-// weekly step 2: four buttons
-await d.goto(`${B}/weekly?step=1`);
+// weekly step 3(締切超過・持ち越し): four buttons
+await d.goto(`${B}/weekly?step=2`);
 await d.waitForTimeout(1500);
 const wbtns = await d.locator(".weekly-actions .btn").allTextContents();
 check("weekly step2: 4 actions", wbtns.length === 4, JSON.stringify(wbtns));

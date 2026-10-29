@@ -106,7 +106,7 @@ export default function InboxProcess() {
     const timer = setTimeout(() => setSlow(true), 1000);
     return () => clearTimeout(timer);
   }, [busy]);
-  // 週次レビューから来た時の戻り先(?return=/weekly?step=1)。同一サイト内のパスだけ受け付ける
+  // 週次レビューから来た時の戻り先(?return=/weekly?step=2)。同一サイト内のパスだけ受け付ける
   const [returnTo, setReturnTo] = useState<string | null>(null);
   useEffect(() => {
     const r = new URLSearchParams(window.location.search).get("return");

@@ -176,6 +176,16 @@ CREATE TABLE IF NOT EXISTS page_views (
 );
 CREATE INDEX IF NOT EXISTS idx_page_views_at ON page_views(at);
 
+-- 週次レビューの最初に、自分の言葉で書いた答え(#380)。週ごとに1件で、人間の画面だけが読み書きする(lib/reflections.ts)
+CREATE TABLE IF NOT EXISTS reflections (
+  week TEXT PRIMARY KEY,
+  concern TEXT NOT NULL DEFAULT '',
+  wish TEXT NOT NULL DEFAULT '',
+  let_go TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
