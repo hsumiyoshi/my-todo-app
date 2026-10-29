@@ -8790,6 +8790,97 @@ body:has(.ai-page textarea:focus) .capture-fab {
   line-height: 1.7;
 }
 
+/* 今日の始めの「頭の中を書き出す」「全体を見渡す」(#380) */
+.start-dump-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.start-dump textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: var(--fs-lg);
+  line-height: 1.6;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  resize: vertical;
+}
+.start-dump-status {
+  min-height: 1.5em;
+  margin: 6px 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.start-overview-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+}
+.start-overview-total {
+  margin: 0 0 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.overview-group {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.overview-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.overview-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.overview-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.overview-task {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.overview-seq {
+  margin-right: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.overview-status,
+.overview-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.overview-status.status-doing {
+  color: var(--accent);
+}
+.overview-more {
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+}
+.overview-ai {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
 /* ホーム以外の画面の上に出す1行(#359。アプリはホームでなく前の画面で開くことが多い) */
 .start-card.compact {
   display: flex;

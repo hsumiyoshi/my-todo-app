@@ -889,6 +889,22 @@ const MUTANTS = [
   ["lib/reflections.ts", "FROM reflections WHERE week < ${week} ORDER BY week DESC LIMIT 1", "FROM reflections WHERE week <= ${week} ORDER BY week DESC LIMIT 1", "#380 今週の答えを前回として出す"],
   ["lib/reflections.ts", "FROM reflections WHERE week < ${week} ORDER BY week DESC LIMIT 1", "FROM reflections WHERE week < ${week} ORDER BY week LIMIT 1", "#380 一番古い答えを前回として出す"],
   ["app/api/reflections/route.ts", "  if (actor !== \"human\") return", "  if (false) return", "#380 AIの鍵で考える段の答えを読み書きできる"],
+  ["lib/overview.ts", "  const mine = open.filter((t) => t.assigneeType !== \"ai\");", "  const mine = open;", "#380 見渡す手順にAI担当も並べる"],
+  ["lib/overview.ts", "export const OVERVIEW_STATUSES = [\"doing\", \"todo\", \"backlog\", \"inbox\"] as const;", "export const OVERVIEW_STATUSES = [\"doing\", \"todo\", \"backlog\", \"inbox\", \"waiting\"] as const;", "#380 判断待ち(AIの質問)も見渡す物に入れる"],
+  ["lib/overview.ts", "    if (parents.has(t.id)) continue;\n", "", "#380 計画の親も項目に並べる"],
+  ["lib/overview.ts", "    if (parent) put(", "    if (false) put(", "#380 親子の計画をまとめない"],
+  ["lib/overview.ts", "    else if (label) put(", "    else if (false) put(", "#380 【名前】の計画をまとめない"],
+  ["lib/overview.ts", "    else if (t.project) put(", "    else if (false) put(", "#380 プロジェクトでまとめない"],
+  ["lib/overview.ts", "KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || ", "", "#380 計画を先に出さない"],
+  ["lib/overview.ts", "b.tasks.length - a.tasks.length || ", "", "#380 まとまりを件数の多い順にしない"],
+  ["lib/overview.ts", "  rank(a.status) - rank(b.status) ||\n", "", "#380 作業中を先に並べない"],
+  ["lib/overview.ts", "(a.dueDate ?? \"9999-99-99\").localeCompare(b.dueDate ?? \"9999-99-99\")", "(a.dueDate ?? \"\").localeCompare(b.dueDate ?? \"\")", "#380 締切の無い物を先に並べる"],
+  ["lib/overview.ts", "  for (const id of parents) if (!groups.has(", "  for (const id of [] as string[]) if (!groups.has(", "#380 入れ子で項目の残らない親を、見渡す物から消す"],
+  ["lib/overview.ts", "aiCount: open.length - mine.length", "aiCount: all.length - mine.length", "#380 済んだAI担当も数える"],
+  ["lib/dailyStart.ts", "    if (!line || seen.has(line)) continue;", "    if (!line) continue;", "#380 書き出しの同じ行を2件にする"],
+  ["lib/dailyStart.ts", "[\\-–—*+]\\s+|", "[\\-–—*+]\\s*|", "#380 「-5度」の「-」を行頭の印として削る"],
+  ["lib/dailyStart.ts", "\\d{1,2}[.)．）]\\s+)", "\\d{1,2}[.)．）]\\s*)", "#380 「1.5kg」の「1.」を行頭の印として削る"],
+  ["lib/dailyStart.ts", "rest: all.slice(DUMP_MAX_LINES)", "rest: []", "#380 上限を超えた書き出しを黙って捨てる"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

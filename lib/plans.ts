@@ -1,5 +1,6 @@
 import { and, asc, inArray, isNotNull, isNull, like, ne } from "drizzle-orm";
 import { getDb } from "./db";
+import { planLabel } from "./planLabel";
 import { taskDeps, tasks, type TaskRow } from "./schema";
 
 /**
@@ -70,11 +71,7 @@ const isDone = (s: string) => s === "done";
 const isRecurring = (r: Row) => !!r.recur || !!r.recurFrom;
 const byCreated = (a: Row, b: Row) => a.createdAt.localeCompare(b.createdAt) || (a.seq ?? 0) - (b.seq ?? 0);
 
-/** 題名の頭の【名前】。無ければ null */
-export function planLabel(title: string): string | null {
-  const m = /^【([^】]{1,30})】/.exec(title.trim());
-  return m ? m[1].trim() || null : null;
-}
+export { planLabel };
 
 /** 親ごとの段(Archive を除き、作った順) */
 function stepsOf(parentIds: string[]): Map<string, Row[]> {

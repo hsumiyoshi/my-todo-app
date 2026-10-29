@@ -14,6 +14,7 @@ const AWAY_DAYS = 3;
 /**
  * ホームの先頭の「今日の始め」のカード(#359)。締切超過・今日の候補・Inbox の数と、運用の点検を出し、
  * 「始める」で今日の始め(/start)へ送る。今日済ませたら出さない。「後で」は3時間だけ隠す。
+ * 片付ける物が無い日も出す。今日の始めは、頭の中を書き出して全体を見渡す時間でもある(#380)。
  * compact はホーム以外の画面の上に出す1行(運用の点検は出さない)
  */
 export default function StartCard({ compact = false }: { compact?: boolean }) {
@@ -44,14 +45,13 @@ export default function StartCard({ compact = false }: { compact?: boolean }) {
   }, [load]);
 
   if (hidden || !nudges) return null;
-  const flow = nudges.overdue + nudges.picks + nudges.inbox;
   const later = () => {
     markStartLater();
     setHidden(true);
   };
   if (compact) {
-    if (flow === 0) return null;
     const parts = [
+      "書き出す・見渡す",
       nudges.overdue > 0 && `締切超過 ${nudges.overdue}`,
       nudges.picks > 0 && `今日の候補 ${nudges.picks}`,
       nudges.inbox > 0 && `Inbox ${nudges.inbox}`,
@@ -69,7 +69,6 @@ export default function StartCard({ compact = false }: { compact?: boolean }) {
       </section>
     );
   }
-  if (flow === 0 && !nudges.weeklyGap && !nudges.captureDrop) return null;
   return (
     <section className="start-card" aria-label="今日の始め">
       <div className="start-card-head">
@@ -82,6 +81,7 @@ export default function StartCard({ compact = false }: { compact?: boolean }) {
         </button>
       </div>
       <ul className="start-card-items">
+        <li>頭の中を書き出し、全体を見渡す</li>
         {nudges.overdue > 0 && (
           <li>
             締切超過・持ち越し <b>{nudges.overdue}件</b> を決め直す
@@ -114,11 +114,9 @@ export default function StartCard({ compact = false }: { compact?: boolean }) {
           </li>
         )}
       </ul>
-      {flow > 0 && (
-        <Link href="/start" className="btn primary start-card-go">
-          始める
-        </Link>
-      )}
+      <Link href="/start" className="btn primary start-card-go">
+        始める
+      </Link>
     </section>
   );
 }
