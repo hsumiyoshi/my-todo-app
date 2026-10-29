@@ -13,19 +13,24 @@ import { fetchWithTimeout, OFFLINE_LOADING } from "./taskActions";
 import { addDays, todayLocal } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { markStartDone } from "./startState";
+import StartDump from "./StartDump";
+import StartOverview from "./StartOverview";
 
 /**
  * 今日の始め(#359): アプリを開いた時に、締切を過ぎた物・今日やると良い物・Inbox を、その場で1件ずつ片付ける。
- * 通知で知らせるのではなく、画面の中で思い出させてやらせる。ホームの「今日の始め」のカードから開く
+ * 通知で知らせるのではなく、画面の中で思い出させてやらせる。ホームの「今日の始め」のカードから開く。
+ * 片付ける前に、頭の中を書き出し、登録済みの全体を見渡す(#380)。届いた物に応えるだけにしない
  */
 
 interface Step {
-  id: "overdue" | "picks" | "inbox" | "done";
+  id: "dump" | "overview" | "overdue" | "picks" | "inbox" | "done";
   title: string;
   description: string;
 }
 
 const STEPS: Step[] = [
+  { id: "dump", title: "頭の中を書き出す", description: "まだ登録していない気がかりを、1行に1つ書き出す" },
+  { id: "overview", title: "全体を見渡す", description: "登録済みの未完了を、計画やプロジェクトごとに見る" },
   { id: "overdue", title: "締切超過・持ち越しを決め直す", description: "過ぎた物のやる日を、今日か先の日に決め直す" },
   { id: "picks", title: "今日やる物を選ぶ", description: "締切が近い物・作業中・優先度の高い物から、今日やる物を選ぶ" },
   { id: "inbox", title: "Inboxを空にする", description: "未整理を1件ずつ次の行動に振り分ける" },
@@ -42,11 +47,14 @@ const PICK_ACTIONS: CardAction[] = [
   { key: "4", label: "今日はやらない", patch: () => null },
 ];
 
-type Counts = Record<Exclude<Step["id"], "done">, number>;
+type Counts = Record<"overdue" | "picks" | "inbox", number>;
 
-/** from 番目から、片付ける物のある手順を探す(空の手順で「次へ」を押させない)。無ければ最後の手順 */
+/**
+ * from 番目から、片付ける物のある手順を探す(空の手順で「次へ」を押させない)。無ければ最後の手順。
+ * 書き出す・見渡す手順は、片付ける物の数によらず毎回通る(考える時間なので飛ばさない)
+ */
 const firstWithWork = (from: number, counts: Counts) => {
-  const i = STEPS.findIndex((s, k) => k >= from && (s.id === "done" || counts[s.id] > 0));
+  const i = STEPS.findIndex((s, k) => k >= from && (s.id === "dump" || s.id === "overview" || s.id === "done" || counts[s.id] > 0));
   return i < 0 ? STEPS.length - 1 : i;
 };
 
@@ -70,7 +78,16 @@ export default function StartView() {
     window.history.replaceState(window.history.state, "", `/start?step=${n}`);
   };
   // todayCount は最後の手順で数え直す。数えている間は null(手順の前の数を出すと、選んだ物が0件に見えた)
-  const [data, setData] = useState<{ inbox: number; overdue: ApiTask[]; picks: ApiTask[]; todayCount: number | null | "unknown" } | null>(null);
+  const [data, setData] = useState<{
+    /** 未完了の全部(見渡す手順で使う) */
+    all: ApiTask[];
+    inbox: number;
+    overdue: ApiTask[];
+    picks: ApiTask[];
+    todayCount: number | null | "unknown";
+  } | null>(null);
+  /** 書き出した物を Inbox に入れた結果(見渡す手順の頭に出す) */
+  const [dumpNote, setDumpNote] = useState("");
   const [nudges, setNudges] = useState<Nudges | null>(null);
   const [offline, setOffline] = useState(false);
 
@@ -90,7 +107,7 @@ export default function StartView() {
     if (!res.ok) return;
     const all = (await res.json()).tasks as ApiTask[];
     const today = todayLocal();
-    const loaded = { inbox: all.filter((t) => t.status === "inbox").length, overdue: startOverdue(all, today), picks: startPicks(all, today) };
+    const loaded = { all, inbox: all.filter((t) => t.status === "inbox").length, overdue: startOverdue(all, today), picks: startPicks(all, today) };
     setData({ ...loaded, todayCount: null });
     if (pickFirst.current) {
       pickFirst.current = false;
@@ -116,6 +133,23 @@ export default function StartView() {
     return () => window.removeEventListener("online", reload);
   }, [load]);
 
+  // 書き出した後は、見渡す物と Inbox の数を読み直す(締切超過と候補の顔ぶれは、書き出しでは変わらない)
+  const reloadAll = async () => {
+    const res = await fetchWithTimeout("/api/tasks?status=inbox,backlog,todo,doing").catch(() => null);
+    if (!res?.ok) return;
+    const all = (await res.json()).tasks as ApiTask[];
+    setData((d) => (d ? { ...d, all, inbox: all.filter((t) => t.status === "inbox").length } : d));
+  };
+  const dumped = (added: number, queued: number) => {
+    setDumpNote(
+      added + queued === 0
+        ? ""
+        : `Inbox に ${added}件 入れました。${queued ? `${queued}件は送信待ちです(つながったら入ります)。` : ""}振り分けは「Inboxを空にする」でします。`
+    );
+    if (added) void reloadAll();
+    next();
+  };
+
   const step = STEPS[stepIdx];
   const countOf = (id: Step["id"]): number | null =>
     !data ? null : id === "overdue" ? data.overdue.length : id === "picks" ? data.picks.length : id === "inbox" ? data.inbox : null;
@@ -123,7 +157,7 @@ export default function StartView() {
     setStepIdx(data ? firstWithWork(stepIdx + 1, { overdue: data.overdue.length, picks: data.picks.length, inbox: data.inbox }) : Math.min(stepIdx + 1, STEPS.length - 1));
 
   // 最後の手順に来たら、今日は済ませたことにする(ホームのカードを出さない)。今日やる数も読み直す
-  // (?step=3 で開いた時は、手順を読み込んでから数える。先に数えると、読み込みが数えた値を消した)
+  // (?step= で最後の手順を開いた時は、手順を読み込んでから数える。先に数えると、読み込みが数えた値を消した)
   const loaded = data !== null;
   useEffect(() => {
     if (step.id !== "done" || !loaded) return;
@@ -146,9 +180,12 @@ export default function StartView() {
     <>
       <div className="page-header">
         <h1 className="view-title">今日の始め</h1>
-        <div className="header-tools">
-          <AttentionBell />
-        </div>
+        {/* 書き出す・見渡す間は、要対応の数を出さない(届いた物に気を取られない。#380) */}
+        {step.id !== "dump" && step.id !== "overview" && (
+          <div className="header-tools">
+            <AttentionBell />
+          </div>
+        )}
       </div>
       <ol className="weekly-steps">
         {STEPS.map((s, i) => {
@@ -167,6 +204,10 @@ export default function StartView() {
       <p className="weekly-step-desc">{step.description}</p>
       {data === null ? (
         <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
+      ) : step.id === "dump" ? (
+        <StartDump onDone={dumped} />
+      ) : step.id === "overview" ? (
+        <StartOverview tasks={data.all} note={dumpNote} onNext={next} />
       ) : step.id === "inbox" ? (
         <div className="weekly-card">
           {data.inbox > 0 ? (
@@ -176,7 +217,7 @@ export default function StartView() {
                 {nudges && nudges.inboxOld > 0 && <>7日より古い物が {nudges.inboxOld}件あります。</>}
               </p>
               <div className="weekly-actions">
-                <Link href={`/process?return=${encodeURIComponent("/start?step=3")}`} className="btn primary">
+                <Link href={`/process?return=${encodeURIComponent(`/start?step=${stepIdx}`)}`} className="btn primary">
                   Inbox整理を開く
                 </Link>
                 <button className="btn" onClick={next}>

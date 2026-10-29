@@ -50,6 +50,9 @@ const text = (await card.textContent().catch(() => "")) ?? "";
 check("home shows the start card with the counts", text.includes("締切超過・持ち越し 1件") && text.includes("候補 1件") && text.includes("Inbox 1件"), text);
 await card.getByRole("link", { name: "始める" }).click();
 await p.waitForURL(/\/start/);
+// 書き出す・見渡すは毎回通る(#380)。ここでは書き出さずに進む
+await p.getByRole("button", { name: "今は無いので次へ" }).click();
+await p.getByRole("button", { name: "見渡したので次へ" }).click();
 
 // 手順1: 締切超過を「今日やる」。過ぎた締切も今日に揃い、記録が残る
 await p.locator(".weekly-title", { hasText: "ST359 過ぎた締切" }).waitFor({ timeout: 10_000 });
@@ -101,11 +104,15 @@ await p.reload();
 await p.waitForTimeout(1500);
 check("later keeps it hidden after a reload", (await p.locator(".start-card").count()) === 0);
 
-// 片付ける物の無い手順は飛ばす: 締切超過と候補はもう今日に決めたので、Inbox の手順から始まる
+// 書き出す・見渡すは毎回通り、片付ける物の無い手順は飛ばす: 締切超過と候補はもう今日に決めたので、見渡した後は Inbox の手順へ
 await p.goto(`${B}/start`);
+await p.locator(".start-dump").waitFor({ timeout: 10_000 }).catch(() => {});
+check("the flow starts with writing things down", ((await p.locator(".weekly-steps li.current").textContent()) ?? "").includes("頭の中を書き出す"), await p.locator(".weekly-steps li.current").textContent());
+await p.getByRole("button", { name: "今は無いので次へ" }).click();
+await p.getByRole("button", { name: "見渡したので次へ" }).click();
 await p.locator(".weekly-steps li.current", { hasText: "Inbox" }).waitFor({ timeout: 10_000 }).catch(() => {});
-check("the flow starts at the first step with work", ((await p.locator(".weekly-steps li.current").textContent()) ?? "").includes("Inbox"), await p.locator(".weekly-steps li.current").textContent());
-check("the step is kept in the address", p.url().endsWith("/start?step=2"), p.url());
+check("after looking over, the flow skips to the first step with work", ((await p.locator(".weekly-steps li.current").textContent()) ?? "").includes("Inbox"), await p.locator(".weekly-steps li.current").textContent());
+check("the step is kept in the address", p.url().endsWith("/start?step=4"), p.url());
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 await browser.close();

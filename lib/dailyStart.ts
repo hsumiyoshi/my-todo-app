@@ -82,3 +82,23 @@ export function pickReason(t: StartTask, today: string): string {
   if (rank === 2) return `優先度 P${t.priority}`;
   return "";
 }
+
+/** 頭の中を書き出す(#380)で、1回に Inbox へ入れる行の上限(貼り付けた長文が、数百件のタスクにならないように) */
+export const DUMP_MAX_LINES = 30;
+
+/**
+ * 書き出した文を、1行1件のタスクの題名にする。行頭の「・」「-」「1.」などの印と前後の空白を外し、
+ * 空の行と同じ行の重なりは捨てる。上限を超えた分は rest で返す(黙って捨てない)
+ */
+export function dumpLines(text: string): { lines: string[]; rest: string[] } {
+  const seen = new Set<string>();
+  const all: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    // 「-」「*」と番号は、後ろに空白がある時だけ印とみなす(「1.5kgの米」「-5度」を削らない)
+    const line = raw.replace(/^\s*(?:[・･●○◯]\s*|[\-–—*+]\s+|\d{1,2}[.)．）]\s+)/u, "").trim();
+    if (!line || seen.has(line)) continue;
+    seen.add(line);
+    all.push(line);
+  }
+  return { lines: all.slice(0, DUMP_MAX_LINES), rest: all.slice(DUMP_MAX_LINES) };
+}
