@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { BOOKS, containsAmount, DIRECTIONS, KINDS, RETURN_STATES, type Book, type Direction, type Kind, type OkaeshiPerson, type OkaeshiRecord, type ReturnState } from "./model";
+import { AMOUNT_MAX, BOOKS, DIRECTIONS, KINDS, RETURN_STATES, type Book, type Direction, type Kind, type OkaeshiPerson, type OkaeshiRecord, parseAmount, type ReturnState } from "./model";
 
 export * from "./model";
 
 /**
  * お返し帳(#382): 人にもらった物・してもらったことと、こちらから返した物を残し、お返しを忘れないようにする。
- * 私用と事業の2冊(札)に分ける。金額は書かない(してもらったことは金額と関係なく、my-todo に金額を残さない決まりのため)
+ * 私用と事業の2冊(札)に分ける。金額の目安(円)も残せる(人間が「my-todo のデータベースに残ってもよい」と決めた)
  */
 
 export class OkaeshiInputError extends Error {}
@@ -27,6 +27,7 @@ export interface OkaeshiInput {
   returnWhat?: string | null;
   returnedOn?: string | null;
   memo?: string | null;
+  amount?: number | null;
 }
 
 const pick = <T extends string>(list: readonly T[], v: unknown, name: string): T => {
@@ -42,7 +43,6 @@ function text(field: TextField, v: unknown, required: boolean): string | null {
   if (typeof v !== "string") throw new OkaeshiInputError(`${FIELD_NAMES[field]}は文字で送ってください`);
   const t = v.trim();
   if (t.length > MAX[field]) throw new OkaeshiInputError(`${FIELD_NAMES[field]}は${MAX[field]}字までです`);
-  if (containsAmount(t)) throw new OkaeshiInputError("金額は書けません(お返し帳は my-todo の中にあり、my-todo に金額を残さない決まりです)");
   return t;
 }
 const FIELD_NAMES: Record<TextField, string> = { person: "誰", what: "何を", occasion: "きっかけ", returnWhat: "返した物", memo: "メモ" };
@@ -65,6 +65,11 @@ export function cleanInput(raw: unknown, adding: boolean): OkaeshiInput {
   if (r.returnedOn !== undefined) out.returnedOn = date(r.returnedOn, "返した日");
   for (const f of ["person", "what"] as const) if (adding || r[f] !== undefined) out[f] = text(f, r[f], true)!;
   for (const f of ["occasion", "returnWhat", "memo"] as const) if (r[f] !== undefined) out[f] = text(f, r[f], false);
+  if (r.amount !== undefined) {
+    const n = parseAmount(r.amount);
+    if (n === undefined) throw new OkaeshiInputError(`金額の目安は円の数字で書いてください(例: 3000。${AMOUNT_MAX.toLocaleString("ja-JP")}円まで)`);
+    out.amount = n;
+  }
   return out;
 }
 
@@ -81,6 +86,7 @@ type Row = {
   return_what: string | null;
   returned_on: string | null;
   memo: string | null;
+  amount: number | null;
   created_at: string;
   created_by: string;
   updated_at: string;
@@ -98,6 +104,7 @@ const toRecord = (r: Row): OkaeshiRecord => ({
   returnWhat: r.return_what,
   returnedOn: r.returned_on,
   memo: r.memo,
+  amount: r.amount,
   createdAt: r.created_at,
   createdBy: r.created_by,
   updatedAt: r.updated_at,
@@ -120,10 +127,10 @@ export function addRecord(book: Book, raw: unknown, actor: string, today: string
   const received = direction === "received";
   const at = now.toISOString();
   const db = getDb();
-  db.run(sql`INSERT INTO okaeshi_records (book, direction, date, person, what, kind, occasion, return_state, return_what, returned_on, memo, created_at, created_by, updated_at)
+  db.run(sql`INSERT INTO okaeshi_records (book, direction, date, person, what, kind, occasion, return_state, return_what, returned_on, memo, amount, created_at, created_by, updated_at)
     VALUES (${pick(BOOKS, book, "札")}, ${direction}, ${input.date ?? today}, ${input.person!}, ${input.what!}, ${input.kind ?? "item"}, ${input.occasion ?? null},
       ${received ? (input.returnState ?? (input.returnWhat || input.returnedOn ? "done" : "needed")) : null}, ${received ? (input.returnWhat ?? null) : null}, ${received ? (input.returnedOn ?? null) : null},
-      ${input.memo ?? null}, ${at}, ${actor}, ${at})`);
+      ${input.memo ?? null}, ${input.amount ?? null}, ${at}, ${actor}, ${at})`);
   const id = db.get<{ id: number }>(sql`SELECT last_insert_rowid() AS id`)!.id;
   return getRecord(id)!;
 }
@@ -147,7 +154,7 @@ export function updateRecord(id: number, raw: unknown, opts: { book?: Book; move
   }
   getDb().run(sql`UPDATE okaeshi_records SET book = ${next.book}, direction = ${next.direction}, date = ${next.date}, person = ${next.person}, what = ${next.what},
     kind = ${next.kind}, occasion = ${next.occasion}, return_state = ${next.returnState}, return_what = ${next.returnWhat}, returned_on = ${next.returnedOn},
-    memo = ${next.memo}, updated_at = ${now.toISOString()} WHERE id = ${id}`);
+    memo = ${next.memo}, amount = ${next.amount}, updated_at = ${now.toISOString()} WHERE id = ${id}`);
   return getRecord(id)!;
 }
 

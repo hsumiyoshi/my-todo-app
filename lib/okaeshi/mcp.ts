@@ -1,17 +1,17 @@
 import { z } from "zod";
 import type { createMcpHandler } from "mcp-handler";
 import { bookForAi, NO_ACCESS } from "./access";
-import { addRecord, BOOK_LABELS, DIRECTIONS, KINDS, listPeople, listRecords, RETURN_STATES, updateRecord } from "./store";
+import { addRecord, AMOUNT_MAX, BOOK_LABELS, DIRECTIONS, KINDS, listPeople, listRecords, RETURN_STATES, updateRecord } from "./store";
 
 /**
  * お返し帳(#382)の MCP の道具。my-todo の MCP に、この区画が自分の道具を足す。
- * 読み書きできるのは、名前に結び付けた鍵のプライベートAI(私用)と事業AI(事業)だけで、自分の冊だけを扱う
+ * 読み書きできるのは、プライベートAI(私用)と事業AI(事業)だけで、自分の冊だけを扱う
  */
 
 type McpServer = Parameters<Parameters<typeof createMcpHandler>[0]>[0];
 
 interface Context {
-  identity: () => { actor: string; boundAi: boolean };
+  actor: () => string;
   today: () => string;
 }
 
@@ -32,9 +32,10 @@ const fields = {
   return_what: z.string().optional().describe("返した物(書くとお返しは済みになる)"),
   returned_on: z.string().optional().describe("返した日 YYYY-MM-DD"),
   memo: z.string().optional().describe("メモ(1000字まで)"),
+  amount: z.number().int().min(0).max(AMOUNT_MAX).optional().describe("金額の目安(円の数。任意)。お返しの目安に使う"),
 };
 const RULES =
-  "金額は書かない(1,000円・2万円・¥500 のような書き方は断る)。写真やハルキの一言から足す時は、読み取った物だけを書く。お返しが要る物は、必要なら my-todo の create_task で「〇〇さんにお礼をする」を起票する";
+  "写真やハルキの一言から足す時は、読み取った物だけを書く。金額が分かれば amount に円の数で入れる(分からなければ空のまま)。お返しが要る物は、必要なら my-todo の create_task で「〇〇さんにお礼をする」を起票する";
 
 type Args = { [K in keyof typeof fields]?: unknown };
 const toInput = (a: Args) => ({
@@ -48,14 +49,15 @@ const toInput = (a: Args) => ({
   returnWhat: a.return_what,
   returnedOn: a.returned_on,
   memo: a.memo,
+  amount: a.amount,
 });
 /** 送られた欄だけを渡す(直す時に、送っていない欄を消さない) */
 const defined = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 export function registerOkaeshiTools(server: McpServer, ctx: Context) {
   const myBook = () => {
-    const { actor, boundAi } = ctx.identity();
-    const book = bookForAi(actor, boundAi);
+    const actor = ctx.actor();
+    const book = bookForAi(actor);
     if (!book) throw new Error(NO_ACCESS);
     return { book, actor };
   };

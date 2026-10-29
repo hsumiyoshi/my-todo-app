@@ -9,7 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createMcpHandler } from "mcp-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { anonymousWriteError, apiIdentity, type Actor } from "@/lib/auth";
+import { anonymousWriteError, authenticateApi, type Actor } from "@/lib/auth";
 import { track } from "@/lib/security";
 import { computeStats } from "@/lib/stats";
 import { viewportLogAround } from "@/lib/viewportLog";
@@ -52,11 +52,10 @@ import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 
-/** 呼び出したセッション。boundAi は、AIの名前に結び付けた鍵か(全員で使う鍵は名乗りを変えられる) */
-const actorStore = new AsyncLocalStorage<{ actor: Actor; boundAi: boolean }>();
+const actorStore = new AsyncLocalStorage<Actor>();
 
 function currentActor(): Actor {
-  return actorStore.getStore()?.actor ?? "ai:unknown";
+  return actorStore.getStore() ?? "ai:unknown";
 }
 
 /** 書き込むセッション。名前(X-Actor-Id)が無ければ止める(全員が同じ ai:unknown になり、占有が素通りする) */
@@ -901,21 +900,18 @@ const handler = createMcpHandler(
       async ({ days, recent }) => ok({ summary: usageSummary(days ?? 28), ...(recent ? { recent: recentPageEvents(recent) } : {}) })
     );
 
-    // 区画(プラグイン)の道具。お返し帳は、名前に結び付けた鍵のAIだけが自分の冊を使う(#382)
-    registerOkaeshiTools(server, {
-      identity: () => actorStore.getStore() ?? { actor: "ai:unknown", boundAi: false },
-      today: todayStr,
-    });
+    // 区画(プラグイン)の道具。お返し帳は、プライベートAIと事業AIだけが自分の冊を使う(#382)
+    registerOkaeshiTools(server, { actor: currentActor, today: todayStr });
   },
   { serverInfo: { name: "my-todo", version: "0.3.0" } }
 );
 
 async function authedHandler(req: NextRequest) {
-  const identity = apiIdentity(req);
-  if (!identity) {
+  const actor = authenticateApi(req);
+  if (!actor) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  return actorStore.run(identity, () => handler(req));
+  return actorStore.run(actor, () => handler(req));
 }
 
 export { authedHandler as GET, authedHandler as POST, authedHandler as DELETE };
