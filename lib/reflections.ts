@@ -19,8 +19,6 @@ export interface Reflection extends ReflectionAnswers {
   updatedAt: string;
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 /** その日を含む週の頭(日曜)。YYYY-MM-DD */
 export function reflectionWeek(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -34,9 +32,8 @@ export function reflectionWeek(date: string): string {
  */
 export function targetWeek(requested: unknown, today: string): string {
   const current = reflectionWeek(today);
-  if (typeof requested !== "string" || !DATE_RE.test(requested)) return current;
   const previous = reflectionWeek(addDays(current, -1));
-  return requested === current || requested === previous ? requested : current;
+  return requested === previous ? previous : current;
 }
 
 function addDays(date: string, days: number): string {
