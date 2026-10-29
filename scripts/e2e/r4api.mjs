@@ -95,7 +95,7 @@ await call("claim_task", { task_id: ans.id });
 ss = (await call("start_session", {})).json;
 check("answered cleared once AI touches task", !ss.answered.some((a) => a.task.id === ans.id));
 const tools = (await mcp.listTools()).tools.map((t) => t.name);
-// #114 で set_ai_digest を足して14本。#239 で get_attachments を足して21本
-check("23 tools", tools.length === 23 && tools.includes("get_attachments") && tools.includes("get_viewport_log") && tools.includes("get_usage_log"), tools.join(","));
+// #114 で set_ai_digest を足して14本。#239 で get_attachments を足して21本。#382 でお返し帳の3本を足して26本
+check("26 tools", tools.length === 26 && tools.includes("get_attachments") && tools.includes("get_viewport_log") && tools.includes("get_usage_log") && tools.includes("okaeshi_list"), tools.join(","));
 await mcp.close();
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");

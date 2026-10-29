@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
 import { takesBackWithOptions } from "./answerTarget";
+import { OKAESHI_SQL } from "./okaeshi/schema";
 
 const BOOTSTRAP_SQL = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -208,6 +209,8 @@ function createDb(): DB {
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
   sqlite.exec(BOOTSTRAP_SQL);
+  // 区画(プラグイン)の表。区画が自分の表を持つ(お返し帳 #382)
+  sqlite.exec(OKAESHI_SQL);
 
   // seq(表示用の短いID T-<n>)の追加マイグレーション。既存行は挿入順で採番
   const columns = sqlite.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
