@@ -32,6 +32,8 @@ export interface OkaeshiRecord {
   returnWhat: string | null;
   returnedOn: string | null;
   memo: string | null;
+  /** 金額の目安(円)。お返しの目安に使う */
+  amount: number | null;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
@@ -47,9 +49,18 @@ export interface OkaeshiPerson {
   last: string;
 }
 
-/** 金額らしい書き方(1,000円・3千円・2万円・¥500)。お返し帳には金額を残さない */
-const AMOUNT_RE = /[0-9０-９][0-9０-９,，.．]*\s*[万千]?\s*円|[¥￥]\s*[0-9０-９]/u;
-export function containsAmount(text: string): boolean {
-  return AMOUNT_RE.test(text);
+/** 金額の目安の上限(円) */
+export const AMOUNT_MAX = 10_000_000;
+
+/** 金額の目安を円の数に読む。「3,000」「３０００」「3000円」「¥3000」は読める。空なら null、読めなければ undefined */
+export function parseAmount(v: unknown): number | null | undefined {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v === "number") return Number.isInteger(v) && v >= 0 && v <= AMOUNT_MAX ? v : undefined;
+  if (typeof v !== "string") return undefined;
+  const t = v.replace(/[０-９]/gu, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[,，\s円¥￥]/gu, "");
+  if (t === "") return null;
+  if (!/^\d+$/.test(t)) return undefined;
+  const n = Number(t);
+  return n <= AMOUNT_MAX ? n : undefined;
 }
 

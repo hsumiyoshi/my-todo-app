@@ -35,6 +35,8 @@ interface Draft {
   kind: Kind;
   occasion: string;
   memo: string;
+  /** 金額の目安。打った文字のまま持ち、送る先で円の数に読む */
+  amount: string;
   returnState: ReturnState;
 }
 
@@ -47,6 +49,7 @@ const emptyDraft = (book: Book): Draft => ({
   kind: "item",
   occasion: "",
   memo: "",
+  amount: "",
   returnState: "needed",
 });
 
@@ -73,7 +76,7 @@ function RecordForm({
   onCancel?: () => void;
 }) {
   const [d, setD] = useState(initial);
-  const [more, setMore] = useState(!!(initial.occasion || initial.memo));
+  const [more, setMore] = useState(!!(initial.occasion || initial.memo || initial.amount));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -137,13 +140,17 @@ function RecordForm({
             <input value={d.occasion} onChange={(e) => set("occasion", e.target.value)} maxLength={200} placeholder="例: 引っ越し祝い" />
           </label>
           <label className="okaeshi-field">
+            <span>金額の目安(円)</span>
+            <input value={d.amount} onChange={(e) => set("amount", e.target.value)} inputMode="numeric" maxLength={20} placeholder="例: 3000" />
+          </label>
+          <label className="okaeshi-field">
             <span>メモ</span>
             <textarea rows={2} value={d.memo} onChange={(e) => set("memo", e.target.value)} maxLength={1000} />
           </label>
         </>
       ) : (
         <button type="button" className="link-btn okaeshi-more" onClick={() => setMore(true)}>
-          きっかけ・メモも書く
+          きっかけ・金額の目安・メモも書く
         </button>
       )}
       {error && (
@@ -174,6 +181,7 @@ const toDraft = (r: OkaeshiRecord): Draft => ({
   kind: r.kind,
   occasion: r.occasion ?? "",
   memo: r.memo ?? "",
+  amount: r.amount === null ? "" : String(r.amount),
   returnState: r.returnState === "none" ? "none" : "needed",
 });
 
@@ -333,6 +341,7 @@ export default function OkaeshiView() {
                   {r.what}
                   <span className="okaeshi-kind">{KIND_LABELS[r.kind]}</span>
                   {r.occasion && <span className="okaeshi-kind">{r.occasion}</span>}
+                  {r.amount !== null && <span className="okaeshi-kind">目安 {r.amount.toLocaleString("ja-JP")}円</span>}
                 </div>
                 {r.returnState === "done" && (r.returnWhat || r.returnedOn) && (
                   <div className="okaeshi-returned">

@@ -182,15 +182,6 @@ export function foreignOrigin(req: Pick<NextRequest, "method" | "headers">): boo
  * - Bearer API_TOKEN → X-Actor-Id(なければ ai:unknown)
  */
 export function authenticateApi(req: NextRequest): Actor | null {
-  return apiIdentity(req)?.actor ?? null;
-}
-
-/**
- * 認証して、誰か(actor)と、AIの名前に結び付けた鍵か(boundAi)を返す。
- * 全員で使う鍵(API_TOKEN)は X-Actor-Id で名乗りを変えられるので、boundAi は false。
- * 特定のAIにだけ見せる物(お返し帳 #382)は、boundAi の時だけ名乗りを信じる
- */
-export function apiIdentity(req: NextRequest): { actor: Actor; boundAi: boolean } | null {
   // Bearer は開発モード(APP_PASSWORD 未設定)でも先に判定する。
   // そうしないと開発モードで AI の操作がすべて human として記録されてしまう。
   const auth = req.headers.get("authorization");
@@ -204,20 +195,20 @@ export function apiIdentity(req: NextRequest): { actor: Actor; boundAi: boolean 
     };
     // 環境の API_TOKEN(全員で使う鍵)。入れ替えの間は API_TOKEN_NEXT も通す
     const legacy = [process.env.API_TOKEN, process.env.API_TOKEN_NEXT].filter((t): t is string => !!t);
-    if (legacy.some((t) => safeEqual(token, t))) return { actor: claimed(), boundAi: false };
+    if (legacy.some((t) => safeEqual(token, t))) return claimed();
     // 用途ごとの鍵(#329)。AIの名前に結び付けた鍵は、X-Actor-Id で名乗りを変えられない
     const path = req.nextUrl?.pathname ?? null;
     const row = findToken(token);
-    if (row && scopeAllows(row.scope, path)) return row.actor ? { actor: `ai:${row.actor}`, boundAi: true } : { actor: claimed(), boundAi: false };
+    if (row && scopeAllows(row.scope, path)) return row.actor ? `ai:${row.actor}` : claimed();
     if (legacy.length || hasTokens()) {
       track("token_fail", { headers: req.headers, detail: `${path ?? ""}${row ? `(用途「${row.scope}」の鍵では呼べない)` : ""}` });
       return null;
     }
   }
 
-  if (devOpen()) return { actor: "human", boundAi: false }; // 開発モード
+  if (devOpen()) return "human"; // 開発モード
   if (foreignOrigin(req)) return null;
-  return isSessionValid(req.cookies.get(SESSION_COOKIE)?.value) ? { actor: "human", boundAi: false } : null;
+  return isSessionValid(req.cookies.get(SESSION_COOKIE)?.value) ? "human" : null;
 }
 
 /** X-Actor-Id を付けずに接続したAIセッション */

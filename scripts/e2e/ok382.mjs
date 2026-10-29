@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-// #382: お返し帳。スマホで足し、お返しが要る物と人ごとに見る。AIは自分に結び付けた鍵で、自分の冊だけを使う。scripts/e2e/run.sh から起動する
+// #382: お返し帳。スマホで足し、お返しが要る物と人ごとに見る。金額の目安も残せる。AIは名乗りで、自分の冊だけを使う。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const SHARED = process.env.E2E_TOKEN ?? "testtoken";
@@ -41,20 +41,23 @@ const first = (await p.locator(".okaeshi-item").first().textContent()) ?? "";
 check("the record is kept with return needed", first.includes("OK382 田中さん") && first.includes("お返し 要る") && first.includes("手伝い") && first.includes("私用"), first);
 check("the form is cleared for the next one", (await form.getByPlaceholder("例: 引っ越しを手伝ってもらった").inputValue()) === "");
 
-// 金額は断る
+// 事業の札で、もう1件(お返しは要らない・金額の目安つき)
 await form.getByPlaceholder("例: 田中さん").fill("OK382 佐藤さん");
-await form.getByPlaceholder("例: 引っ越しを手伝ってもらった").fill("3000円のお菓子");
-await form.getByRole("button", { name: "残す" }).click();
-await p.waitForTimeout(800);
-check("an amount is refused", ((await p.locator(".okaeshi-error").textContent()) ?? "").includes("金額は書けません"));
-
-// 事業の札で、もう1件(お返しは要らない)
 await form.getByPlaceholder("例: 引っ越しを手伝ってもらった").fill("取引先を紹介してもらった");
 await form.getByRole("button", { name: "事業" }).click();
 await form.getByRole("button", { name: "要らない" }).click();
+await form.getByRole("button", { name: "きっかけ・金額の目安・メモも書く" }).click();
+const amount = form.getByPlaceholder("例: 3000");
+await amount.fill("5千");
+await form.getByRole("button", { name: "残す" }).click();
+await p.waitForTimeout(800);
+check("an unreadable amount is refused", ((await p.locator(".okaeshi-error").textContent()) ?? "").includes("金額の目安は円の数字で"));
+await amount.fill("5,000");
 await form.getByRole("button", { name: "残す" }).click();
 await p.waitForTimeout(1000);
 check("two records are listed", (await p.locator(".okaeshi-item").count()) === 2);
+const biz = (await p.locator(".okaeshi-item", { hasText: "取引先を紹介してもらった" }).textContent()) ?? "";
+check("the amount is shown on the record", biz.includes("目安 5,000円") && biz.includes("事業"), biz);
 check("the chosen book is kept for the next add", (await form.getByRole("button", { name: "事業" }).getAttribute("aria-pressed")) === "true");
 
 // お返しが要る物だけ
@@ -88,26 +91,22 @@ check("the person view lists what was received, returned and given", items.lengt
 check("the person's name is filled in for the next add", (await form.getByPlaceholder("例: 田中さん").inputValue()) === "OK382 田中さん");
 await p.screenshot({ path: `${SP}/ok382-person.png`, fullPage: true });
 
-// AI: 全員で使う鍵では読めない。結び付けた鍵なら、自分の冊だけ
-const denied = await mcp(SHARED, "claude-code:private", "okaeshi_list", {});
-check("the shared key cannot read the book", denied.error?.includes("結び付けた鍵でだけ"), JSON.stringify(denied));
-const issue = async (name, actor) => p.evaluate(async (b) => (await fetch("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })).json(), { name, actor, scope: "full" });
-const priv = (await issue("プライベートAI(OK382)", "claude-code:private")).token;
-const biz = (await issue("事業AI(OK382)", "claude-code:haruki")).token;
-const other = (await issue("開発AI(OK382)", "claude-code:app-dev")).token;
-const pl = await mcp(priv, "claude-code:private", "okaeshi_list", {});
+// AI: 全員で使う鍵のまま、名乗りで自分の冊だけを使う。ほかのAIは使えない
+const pl = await mcp(SHARED, "claude-code:private", "okaeshi_list", {});
 check("the private AI reads only the private book", pl.book === "私用" && pl.records.length === 2 && pl.records.every((r) => r.book === "private"), JSON.stringify(pl).slice(0, 300));
-const bl = await mcp(biz, "claude-code:haruki", "okaeshi_list", {});
-check("the business AI reads only the business book", bl.book === "事業" && bl.records.length === 1 && bl.records[0].what === "取引先を紹介してもらった");
-check("another AI's own key cannot read the book", (await mcp(other, "claude-code:app-dev", "okaeshi_list", {})).error?.includes("結び付けた鍵でだけ"));
-const added = await mcp(priv, "claude-code:private", "okaeshi_add", { person: "OK382 鈴木さん", what: "お祝いの花", kind: "celebration", occasion: "誕生日" });
-check("the private AI adds to the private book", added.record?.book === "private" && added.record.returnState === "needed" && added.record.createdBy === "ai:claude-code:private", JSON.stringify(added));
-check("the AI is refused an amount", (await mcp(priv, "claude-code:private", "okaeshi_add", { person: "a", what: "5,000円の花" })).error?.includes("金額は書けません"));
+const bl = await mcp(SHARED, "claude-code:haruki", "okaeshi_list", {});
+check("the business AI reads only the business book", bl.book === "事業" && bl.records.length === 1 && bl.records[0].what === "取引先を紹介してもらった" && bl.records[0].amount === 5000, JSON.stringify(bl).slice(0, 300));
+check("another AI cannot read the book", (await mcp(SHARED, "claude-code:app-dev", "okaeshi_list", {})).error?.includes("プライベートAI(私用)と事業AI(事業)だけ"));
+// 名前に結び付けた鍵は、名乗りを変えても鍵の名前の冊になる
+const bound = (await p.evaluate(async (b) => (await fetch("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })).json(), { name: "事業AI(OK382)", actor: "claude-code:haruki", scope: "full" })).token;
+check("a key bound to the business AI reads the business book", (await mcp(bound, "claude-code:private", "okaeshi_list", {})).book === "事業");
+const added = await mcp(SHARED, "claude-code:private", "okaeshi_add", { person: "OK382 鈴木さん", what: "お祝いの花(3,000円くらい)", kind: "celebration", occasion: "誕生日", amount: 3000 });
+check("the private AI adds to the private book with an amount", added.record?.book === "private" && added.record.returnState === "needed" && added.record.amount === 3000 && added.record.createdBy === "ai:claude-code:private", JSON.stringify(added));
 const bizId = bl.records[0].id;
-check("the private AI cannot change a business record", (await mcp(priv, "claude-code:private", "okaeshi_update", { id: bizId, memo: "x" })).error?.includes("見つかりません"));
-const upd = await mcp(priv, "claude-code:private", "okaeshi_update", { id: added.record.id, return_what: "カード", returned_on: "2026-11-01" });
-check("the private AI marks its record returned", upd.record?.returnState === "done" && upd.record.what === "お祝いの花");
-check("needs_return lists what is still owed", (await mcp(biz, "claude-code:haruki", "okaeshi_list", { needs_return: true })).records.length === 0);
+check("the private AI cannot change a business record", (await mcp(SHARED, "claude-code:private", "okaeshi_update", { id: bizId, memo: "x" })).error?.includes("見つかりません"));
+const upd = await mcp(SHARED, "claude-code:private", "okaeshi_update", { id: added.record.id, return_what: "カード", returned_on: "2026-11-01" });
+check("the private AI marks its record returned", upd.record?.returnState === "done" && upd.record.amount === 3000);
+check("needs_return lists what is still owed", (await mcp(SHARED, "claude-code:haruki", "okaeshi_list", { needs_return: true })).records.length === 0);
 
 check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 check("no page errors", errors.length === 0, errors.join(" | "));
