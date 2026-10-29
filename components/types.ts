@@ -136,12 +136,25 @@ export const FIELD_LABELS: Record<string, string> = {
   recur: "繰り返し",
 };
 
-/** 「更新」の履歴を「締切・予定」のような日本語の項目名の列にする */
+/** 担当の付け替えを、誰にしたかまで言う。担当の欄が無ければ null */
+export function describeAssignee(detail: Record<string, unknown>): string | null {
+  if (detail.assigneeType === "human") return "担当を自分に戻した";
+  if (detail.assigneeType !== "ai" && !("assigneeId" in detail)) return null;
+  const id = typeof detail.assigneeId === "string" ? detail.assigneeId : "";
+  if (id) return `担当を${actorInfo(`ai:${id}`).label}にした`;
+  return detail.assigneeType === "ai" ? "担当をAI(どれでも)にした" : "担当AIの名指しを外した";
+}
+
+/**
+ * 「更新」の履歴を「締切・予定」のような日本語の項目名の列にする。
+ * 担当は誰にしたかまで出す(「担当・担当AI」だけでは、AIに渡ったことに気づけなかった。#384)
+ */
 export function describeUpdate(detail: Record<string, unknown>): string {
+  const assignee = describeAssignee(detail);
   const names = Object.keys(detail)
-    .filter((k) => k !== "reason" && k !== "from")
+    .filter((k) => k !== "reason" && k !== "from" && !(assignee && (k === "assigneeType" || k === "assigneeId")))
     .map((k) => FIELD_LABELS[k] ?? k);
-  const text = [...new Set(names)].join("・");
+  const text = [...new Set(names), ...(assignee ? [assignee] : [])].join("・");
   return detail.reason === "auto_release" ? `${text}(共有プールへ戻した)` : text;
 }
 

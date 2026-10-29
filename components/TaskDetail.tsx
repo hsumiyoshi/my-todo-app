@@ -305,6 +305,8 @@ export default function TaskDetail({
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
+  // 担当の付け替えは、確かめてから残す(#384)。確かめる前の選び先
+  const [assigneeAsk, setAssigneeAsk] = useState<{ type: "human" | "ai"; id: string } | null>(null);
   const { sessions: aiSessions, others: otherAiSessions, reload: reloadAiSessions } = useAiSessions();
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
@@ -899,6 +901,16 @@ export default function TaskDetail({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  const assigneeName = (a: { type: "human" | "ai"; id: string }) => (a.type === "human" ? "自分" : a.id ? actorInfo(`ai:${a.id}`).label : "AI(どれでも)");
+  /** 確かめた担当の付け替えを残し、誰にしたかを知らせる(#384) */
+  const confirmAssignee = () => {
+    if (!assigneeAsk) return;
+    setField("assigneeType", assigneeAsk.type);
+    setField("assigneeId", assigneeAsk.id);
+    showToast({ text: `担当を「${assigneeName(assigneeAsk)}」に変えました` });
+    setAssigneeAsk(null);
+  };
+
   // 開始を動かしたら、終わりも同じだけ動かす(長さを保つ)。初めて置く時は、その時点の予定日の日に置く
   const setBlockStart = (value: string) => {
     const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
@@ -1183,8 +1195,10 @@ export default function TaskDetail({
                 if (!typed) return;
                 v = `ai:${typed}`;
               }
-              setField("assigneeType", v === "human" ? "human" : "ai");
-              setField("assigneeId", v === "human" ? "" : v.slice(3));
+              // すぐには残さず、確かめる(#384。スマホの選択の輪を指がかすめただけで、AIの担当に変わって保存された)
+              const next = { type: v === "human" ? ("human" as const) : ("ai" as const), id: v === "human" ? "" : v.slice(3) };
+              if (next.type === form.assigneeType && next.id === form.assigneeId) return setAssigneeAsk(null);
+              setAssigneeAsk(next);
             }}
           >
             <option value="human">担当: 自分</option>
@@ -1209,6 +1223,21 @@ export default function TaskDetail({
           </select>
         </label>
       </div>
+      {assigneeAsk && (
+        <div className="assignee-confirm" role="alertdialog" aria-label="担当の付け替え">
+          <span>
+            担当を「{assigneeName(assigneeAsk)}」に変えますか{assigneeAsk.type === "ai" && form.assigneeType === "human" ? "(AIへの委任になります)" : ""}
+          </span>
+          <span className="assignee-confirm-actions">
+            <button type="button" className="btn small primary" onClick={confirmAssignee}>
+              変える
+            </button>
+            <button type="button" className="btn small" onClick={() => setAssigneeAsk(null)}>
+              やめる
+            </button>
+          </span>
+        </div>
+      )}
       {/* AIへ渡す時の完了の定義は、折りたたまずに常に見せる(AIへの発注と報告を判断する材料なので) */}
       {(form.assigneeType === "ai" || form.acceptance.trim()) && (
         <div className="form-grid ai-fields">

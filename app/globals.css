@@ -9070,3 +9070,22 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .okaeshi-return-form input:first-child {
   flex: 1 1 160px;
 }
+
+/* 担当の付け替えを確かめる帯(#384)。選んだだけでは残さない */
+.assignee-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+}
+.assignee-confirm-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
