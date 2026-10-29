@@ -81,7 +81,7 @@ export default function StartCard({ compact = false }: { compact?: boolean }) {
         </button>
       </div>
       <ul className="start-card-items">
-        <li>頭の中を書き出し、全体を見渡す</li>
+        <li>頭の中を書き出して仕分け、全体を見渡す</li>
         {nudges.overdue > 0 && (
           <li>
             締切超過・持ち越し <b>{nudges.overdue}件</b> を決め直す

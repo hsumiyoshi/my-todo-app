@@ -83,22 +83,33 @@ export function pickReason(t: StartTask, today: string): string {
   return "";
 }
 
-/** 頭の中を書き出す(#380)で、1回に Inbox へ入れる行の上限(貼り付けた長文が、数百件のタスクにならないように) */
-export const DUMP_MAX_LINES = 30;
+/** 書き出した1行から、行頭の「・」「-」「1.」などの印と前後の空白を外す */
+function cleanDumpLine(raw: string): string {
+  // 「-」「*」と番号は、後ろに空白がある時だけ印とみなす(「1.5kgの米」「-5度」を削らない)
+  return raw.replace(/^\s*(?:[・･●○◯]\s*|[\-–—*+]\s+|\d{1,2}[.)．）]\s+)/u, "").trim();
+}
 
 /**
- * 書き出した文を、1行1件のタスクの題名にする。行頭の「・」「-」「1.」などの印と前後の空白を外し、
- * 空の行と同じ行の重なりは捨てる。上限を超えた分は rest で返す(黙って捨てない)
+ * 頭の中を書き出す(#380)で書いた文を、1行1件にする。印を外し、空の行と同じ行の重なりは捨てる。
+ * 書いた物は、次の「仕分ける」(#390)で1件ずつ決めるまで、タスクにしない
  */
-export function dumpLines(text: string): { lines: string[]; rest: string[] } {
+export function dumpLines(text: string): string[] {
   const seen = new Set<string>();
   const all: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
-    // 「-」「*」と番号は、後ろに空白がある時だけ印とみなす(「1.5kgの米」「-5度」を削らない)
-    const line = raw.replace(/^\s*(?:[・･●○◯]\s*|[\-–—*+]\s+|\d{1,2}[.)．）]\s+)/u, "").trim();
+    const line = cleanDumpLine(raw);
     if (!line || seen.has(line)) continue;
     seen.add(line);
     all.push(line);
   }
-  return { lines: all.slice(0, DUMP_MAX_LINES), rest: all.slice(DUMP_MAX_LINES) };
+  return all;
+}
+
+/** 仕分けた1件を、書いた文から消す(同じ行の重なりも消す。ほかの行は書いたまま残す) */
+export function dropDumpLine(text: string, line: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter((raw) => cleanDumpLine(raw) !== line)
+    .join("\n")
+    .trim();
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { startOverdue, startPicks, pickReason } from "@/lib/dailyStart";
+import { dumpLines, startOverdue, startPicks, pickReason } from "@/lib/dailyStart";
 import type { Nudges } from "@/lib/nudges";
 import AttentionBell from "./AttentionBell";
 import { CardQueue, keepDoing, overdueActions, type CardAction, type CardOrigin } from "./CardQueue";
@@ -15,21 +15,27 @@ import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { markStartDone } from "./startState";
 import StartDump from "./StartDump";
 import StartOverview from "./StartOverview";
+import StartSort from "./StartSort";
 
 /**
  * 今日の始め(#359): アプリを開いた時に、締切を過ぎた物・今日やると良い物・Inbox を、その場で1件ずつ片付ける。
  * 通知で知らせるのではなく、画面の中で思い出させてやらせる。ホームの「今日の始め」のカードから開く。
- * 片付ける前に、頭の中を書き出し、登録済みの全体を見渡す(#380)。届いた物に応えるだけにしない
+ * 片付ける前に、頭の中を書き出し、登録済みの全体を見渡す(#380)。届いた物に応えるだけにしない。
+ * 書き出した物は、すぐタスクにせず、登録済みと見比べて仕分けてから起票する(#390)
  */
 
+/** 書き出した文を端末に残す鍵(仕分け終えるまで、画面を離れても書いた分を消さない) */
+const DRAFT_KEY = "start:dump-draft";
+
 interface Step {
-  id: "dump" | "overview" | "overdue" | "picks" | "inbox" | "done";
+  id: "dump" | "sort" | "overview" | "overdue" | "picks" | "inbox" | "done";
   title: string;
   description: string;
 }
 
 const STEPS: Step[] = [
-  { id: "dump", title: "頭の中を書き出す", description: "まだ登録していない気がかりを、1行に1つ書き出す" },
+  { id: "dump", title: "頭の中を書き出す", description: "頭にある気がかりを、1行に1つ書き出す" },
+  { id: "sort", title: "仕分ける", description: "書き出した1件ずつを、登録済みと同じ・やる・いつか・書いて済んだに分ける" },
   { id: "overview", title: "全体を見渡す", description: "登録済みの未完了を、計画やプロジェクトごとに見る" },
   { id: "overdue", title: "締切超過・持ち越しを決め直す", description: "過ぎた物のやる日を、今日か先の日に決め直す" },
   { id: "picks", title: "今日やる物を選ぶ", description: "締切が近い物・作業中・優先度の高い物から、今日やる物を選ぶ" },
@@ -47,11 +53,11 @@ const PICK_ACTIONS: CardAction[] = [
   { key: "4", label: "今日はやらない", patch: () => null },
 ];
 
-type Counts = Record<"overdue" | "picks" | "inbox", number>;
+type Counts = Record<"sort" | "overdue" | "picks" | "inbox", number>;
 
 /**
  * from 番目から、片付ける物のある手順を探す(空の手順で「次へ」を押させない)。無ければ最後の手順。
- * 書き出す・見渡す手順は、片付ける物の数によらず毎回通る(考える時間なので飛ばさない)
+ * 書き出す・見渡す手順は、片付ける物の数によらず毎回通る(考える時間なので飛ばさない)。仕分けるのは、書き出した物がある時だけ
  */
 const firstWithWork = (from: number, counts: Counts) => {
   const i = STEPS.findIndex((s, k) => k >= from && (s.id === "dump" || s.id === "overview" || s.id === "done" || counts[s.id] > 0));
@@ -86,8 +92,23 @@ export default function StartView() {
     picks: ApiTask[];
     todayCount: number | null | "unknown";
   } | null>(null);
-  /** 書き出した物を Inbox に入れた結果(見渡す手順の頭に出す) */
+  /** 書き出した物を仕分けた結果(見渡す手順の頭に出す) */
   const [dumpNote, setDumpNote] = useState("");
+  // 書き出した文。端末にも残す(残せない端末でも、この画面の間は持つ)
+  const [draft, setDraftState] = useState("");
+  useEffect(() => {
+    try {
+      setDraftState(localStorage.getItem(DRAFT_KEY) ?? "");
+    } catch {}
+  }, []);
+  const setDraft = (text: string) => {
+    setDraftState(text);
+    try {
+      if (text) localStorage.setItem(DRAFT_KEY, text);
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch {}
+  };
+  const sortCount = dumpLines(draft).length;
   const [nudges, setNudges] = useState<Nudges | null>(null);
   const [offline, setOffline] = useState(false);
 
@@ -111,7 +132,7 @@ export default function StartView() {
     setData({ ...loaded, todayCount: null });
     if (pickFirst.current) {
       pickFirst.current = false;
-      const first = firstWithWork(0, { overdue: loaded.overdue.length, picks: loaded.picks.length, inbox: loaded.inbox });
+      const first = firstWithWork(0, { sort: 0, overdue: loaded.overdue.length, picks: loaded.picks.length, inbox: loaded.inbox });
       if (first > 0) setStepIdx(first);
     }
     // 運用の点検はおまけなので、待たずに手順を出す
@@ -133,28 +154,27 @@ export default function StartView() {
     return () => window.removeEventListener("online", reload);
   }, [load]);
 
-  // 書き出した後は、見渡す物と Inbox の数を読み直す(締切超過と候補の顔ぶれは、書き出しでは変わらない)
+  // 仕分けてタスクを作った後は、見渡す物と Inbox の数を読み直す(締切超過と候補の顔ぶれは、仕分けでは変わらない)
   const reloadAll = async () => {
     const res = await fetchWithTimeout("/api/tasks?status=inbox,backlog,todo,doing").catch(() => null);
     if (!res?.ok) return;
     const all = (await res.json()).tasks as ApiTask[];
     setData((d) => (d ? { ...d, all, inbox: all.filter((t) => t.status === "inbox").length } : d));
   };
-  const dumped = (added: number, queued: number) => {
-    setDumpNote(
-      added + queued === 0
-        ? ""
-        : `Inbox に ${added}件 入れました。${queued ? `${queued}件は送信待ちです(つながったら入ります)。` : ""}振り分けは「Inboxを空にする」でします。`
-    );
-    if (added) void reloadAll();
+  const sorted = (note: string) => {
+    setDumpNote(note);
     next();
   };
 
   const step = STEPS[stepIdx];
   const countOf = (id: Step["id"]): number | null =>
-    !data ? null : id === "overdue" ? data.overdue.length : id === "picks" ? data.picks.length : id === "inbox" ? data.inbox : null;
+    id === "sort" ? sortCount : !data ? null : id === "overdue" ? data.overdue.length : id === "picks" ? data.picks.length : id === "inbox" ? data.inbox : null;
   const next = () =>
-    setStepIdx(data ? firstWithWork(stepIdx + 1, { overdue: data.overdue.length, picks: data.picks.length, inbox: data.inbox }) : Math.min(stepIdx + 1, STEPS.length - 1));
+    setStepIdx(
+      data
+        ? firstWithWork(stepIdx + 1, { sort: sortCount, overdue: data.overdue.length, picks: data.picks.length, inbox: data.inbox })
+        : Math.min(stepIdx + 1, STEPS.length - 1)
+    );
 
   // 最後の手順に来たら、今日は済ませたことにする(ホームのカードを出さない)。今日やる数も読み直す
   // (?step= で最後の手順を開いた時は、手順を読み込んでから数える。先に数えると、読み込みが数えた値を消した)
@@ -180,8 +200,8 @@ export default function StartView() {
     <>
       <div className="page-header">
         <h1 className="view-title">今日の始め</h1>
-        {/* 書き出す・見渡す間は、要対応の数を出さない(届いた物に気を取られない。#380) */}
-        {step.id !== "dump" && step.id !== "overview" && (
+        {/* 書き出す・仕分ける・見渡す間は、要対応の数を出さない(届いた物に気を取られない。#380) */}
+        {step.id !== "dump" && step.id !== "sort" && step.id !== "overview" && (
           <div className="header-tools">
             <AttentionBell />
           </div>
@@ -205,7 +225,9 @@ export default function StartView() {
       {data === null ? (
         <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : step.id === "dump" ? (
-        <StartDump onDone={dumped} />
+        <StartDump draft={draft} onChange={setDraft} onDone={next} />
+      ) : step.id === "sort" ? (
+        <StartSort draft={draft} onChange={setDraft} tasks={data.all} onMade={() => void reloadAll()} onDone={sorted} />
       ) : step.id === "overview" ? (
         <StartOverview tasks={data.all} note={dumpNote} onNext={next} />
       ) : step.id === "inbox" ? (

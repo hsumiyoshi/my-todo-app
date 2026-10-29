@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-// #380: 今日の始めで、頭の中を書き出して Inbox に入れ、登録済みの全体を見渡す。scripts/e2e/run.sh から起動する
+// #380: 今日の始めで、頭の中を書き出し、登録済みの全体を見渡す。書き出した物の仕分けは so390。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
@@ -31,20 +31,21 @@ check("nothing written: only the skip button", (await p.locator(".weekly-actions
 
 // 書きかけは、読み込み直しても残る
 await p.locator(".start-dump textarea").fill("・SD380 歯医者の予約\nSD380 実家に電話する\n\nSD380 歯医者の予約");
-check("the lines to add are counted (bullets and repeats dropped)", ((await p.locator(".start-dump-status").textContent()) ?? "").includes("2件を Inbox に入れます"));
+check("the lines to sort are counted (bullets and repeats dropped)", ((await p.locator(".start-dump-status").textContent()) ?? "").includes("2件を、次の手順で1件ずつ仕分けます"));
 await p.reload();
 await p.locator(".start-dump textarea").waitFor({ timeout: 10_000 });
 check("the draft survives a reload", (await p.locator(".start-dump textarea").inputValue()).includes("SD380 実家に電話する"));
 await p.screenshot({ path: `${SP}/sd380-dump.png` });
 
-// 入れると、書いた行が人間の Inbox のタスクになり、見渡す手順へ進む
-await p.getByRole("button", { name: "Inbox に入れて次へ(2件)" }).click();
+// 仕分けへ進み、仕分けずに後へ回すと、書いた物は端末に残り、見渡す手順へ進む(タスクは作らない)
+await p.getByRole("button", { name: "仕分けへ(2件)" }).click();
+await p.locator(".start-sort").waitFor({ timeout: 10_000 });
+await p.getByRole("button", { name: "残りは後で仕分ける" }).click();
 await p.locator(".start-overview").waitFor({ timeout: 10_000 });
-const inbox = ((await api("GET", "/api/tasks?status=inbox")).tasks ?? []).filter((t) => t.title.startsWith("SD380 "));
-check("each line became one inbox task", inbox.map((t) => t.title).sort().join("|") === "SD380 実家に電話する|SD380 歯医者の予約", JSON.stringify(inbox.map((t) => t.title)));
-check("the inbox tasks are the person's own", inbox.every((t) => t.createdBy === "human" && t.assigneeType === "human"), JSON.stringify(inbox.map((t) => [t.createdBy, t.assigneeType])));
-check("the overview says what was added", ((await p.locator(".start-overview-note").textContent()) ?? "").includes("Inbox に 2件 入れました"));
-check("the draft is cleared after adding", await p.evaluate(() => localStorage.getItem("start:dump-draft") === null));
+const made = ((await api("GET", "/api/tasks?status=inbox,backlog,todo,doing")).tasks ?? []).filter((t) => t.title === "SD380 歯医者の予約" || t.title === "SD380 実家に電話する");
+check("the written lines are not tasks yet", made.length === 0, JSON.stringify(made.map((t) => t.title)));
+check("the overview says the lines are kept", ((await p.locator(".start-overview-note").textContent()) ?? "").includes("残りの 2件は書きかけに残しました"));
+check("the draft is kept for later", (await p.evaluate(() => localStorage.getItem("start:dump-draft") ?? "")).includes("SD380 実家に電話する"));
 
 // 見渡す: 計画・プロジェクトごとにまとめ、AI担当は数だけ
 const groupOf = async (title) => {
@@ -59,7 +60,6 @@ const planItems = await groupOf("SD380 引っ越し");
 check("the plan lists its steps under the parent", planItems?.includes("業者を決める") && planItems.includes("役所に届ける") && !planItems.includes("SD380 引っ越し"), planItems);
 check("a 【name】 plan is its own group", (await groupOf("【SD380計画】"))?.includes("口座を申し込む"));
 check("a project is its own group", (await groupOf("SD380仕事"))?.includes("請求書を出す"));
-check("the new inbox tasks are in the overview", (await groupOf("どこにも入っていない物"))?.includes("SD380 歯医者の予約"));
 check("AI tasks are not listed", !((await p.locator(".start-overview").textContent()) ?? "").includes("SD380 AIの下調べ"));
 check("AI tasks are only counted", /AIに任せている物は \d+件/.test((await p.locator(".overview-ai").textContent()) ?? ""));
 await p.screenshot({ path: `${SP}/sd380-overview.png`, fullPage: true });
