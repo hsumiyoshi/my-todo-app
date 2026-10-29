@@ -1,26 +1,24 @@
 /** #380 今日の始めの「頭の中を書き出す」(lib/dailyStart.ts の dumpLines)と「全体を見渡す」(lib/overview.ts) */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DUMP_MAX_LINES, dumpLines } from "../lib/dailyStart";
+import { dumpLines } from "../lib/dailyStart";
 import { overviewGroups, type OverviewTask } from "../lib/overview";
 import { planLabel } from "../lib/plans";
 
 test("書き出し: 1行1件。行頭の印と空白を外し、空の行と重なりは捨てる", () => {
-  const { lines, rest } = dumpLines("・歯医者の予約\n- 実家に電話\n1. 書類を探す\n2) 靴を直す\n\n  歯医者の予約  \n● 鍵を作る\r\n＊メモ");
-  assert.deepEqual(lines, ["歯医者の予約", "実家に電話", "書類を探す", "靴を直す", "鍵を作る", "＊メモ"]);
-  assert.deepEqual(rest, []);
+  assert.deepEqual(dumpLines("・歯医者の予約\n- 実家に電話\n1. 書類を探す\n2) 靴を直す\n\n  歯医者の予約  \n● 鍵を作る\r\n＊メモ"), [
+    "歯医者の予約",
+    "実家に電話",
+    "書類を探す",
+    "靴を直す",
+    "鍵を作る",
+    "＊メモ",
+  ]);
+  assert.deepEqual(dumpLines(" \n\n"), []);
 });
 
 test("書き出し: 番号や「-」に空白が続かない時は、題名の一部として残す", () => {
-  assert.deepEqual(dumpLines("1.5kgの米を買う\n-5度の日の服を出す\n10月の予定を決める").lines, ["1.5kgの米を買う", "-5度の日の服を出す", "10月の予定を決める"]);
-});
-
-test("書き出し: 上限を超えた行は捨てずに rest で返す", () => {
-  const text = Array.from({ length: DUMP_MAX_LINES + 2 }, (_, i) => `気がかり${i + 1}`).join("\n");
-  const { lines, rest } = dumpLines(text);
-  assert.equal(lines.length, DUMP_MAX_LINES);
-  assert.deepEqual(rest, [`気がかり${DUMP_MAX_LINES + 1}`, `気がかり${DUMP_MAX_LINES + 2}`]);
-  assert.deepEqual(dumpLines(" \n\n").lines, []);
+  assert.deepEqual(dumpLines("1.5kgの米を買う\n-5度の日の服を出す\n10月の予定を決める"), ["1.5kgの米を買う", "-5度の日の服を出す", "10月の予定を決める"]);
 });
 
 const T = (o: Partial<OverviewTask> & { id: string }): OverviewTask => ({

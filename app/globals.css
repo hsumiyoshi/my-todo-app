@@ -5555,7 +5555,7 @@ button.horizon-head {
 }
 .cal-draft-error {
   font-size: var(--fs-xs);
-  color: var(--danger, #c0392b);
+  color: var(--danger);
 }
 /* 予定日・締切・時刻の付いた予定の1行 */
 .cal-chip {
@@ -8813,6 +8813,73 @@ body:has(.ai-page textarea:focus) .capture-fab {
   margin: 6px 0 8px;
   font-size: var(--fs-sm);
   color: var(--text-2);
+}
+/* 今日の始めの「仕分ける」(#390) */
+.start-sort-notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.start-sort-left {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.start-sort-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.start-sort-title {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: var(--fs-lg);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.start-sort-similar {
+  margin-top: 12px;
+}
+.start-sort-similar p {
+  margin: 0 0 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.start-sort-similar ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.start-sort-similar li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.start-sort-task {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.start-sort-same {
+  margin-left: auto;
+}
+.start-sort-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.start-sort-later {
+  display: inline-block;
+  margin: 12px 0 8px;
 }
 .start-overview-note {
   margin: 0 0 10px;

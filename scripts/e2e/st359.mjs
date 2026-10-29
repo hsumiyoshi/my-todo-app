@@ -112,7 +112,7 @@ await p.getByRole("button", { name: "今は無いので次へ" }).click();
 await p.getByRole("button", { name: "見渡したので次へ" }).click();
 await p.locator(".weekly-steps li.current", { hasText: "Inbox" }).waitFor({ timeout: 10_000 }).catch(() => {});
 check("after looking over, the flow skips to the first step with work", ((await p.locator(".weekly-steps li.current").textContent()) ?? "").includes("Inbox"), await p.locator(".weekly-steps li.current").textContent());
-check("the step is kept in the address", p.url().endsWith("/start?step=4"), p.url());
+check("the step is kept in the address", p.url().endsWith("/start?step=5"), p.url());
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 await browser.close();
