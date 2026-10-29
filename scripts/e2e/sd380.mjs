@@ -49,7 +49,11 @@ check("the draft is cleared after adding", await p.evaluate(() => localStorage.g
 // 見渡す: 計画・プロジェクトごとにまとめ、AI担当は数だけ
 const groupOf = async (title) => {
   const g = p.locator(".overview-group").filter({ has: p.locator(".overview-title", { hasText: title }) });
-  return (await g.count()) ? ((await g.first().locator(".overview-list").textContent()) ?? "") : null;
+  if (!(await g.count())) return null;
+  // 6件以上のまとまりは5件だけ見せている。台帳に元からある物の後ろに並ぶこともあるので、開いてから読む
+  const more = g.first().locator(".overview-more");
+  if (await more.count()) await more.click();
+  return (await g.first().locator(".overview-list").textContent()) ?? "";
 };
 const planItems = await groupOf("SD380 引っ越し");
 check("the plan lists its steps under the parent", planItems?.includes("業者を決める") && planItems.includes("役所に届ける") && !planItems.includes("SD380 引っ越し"), planItems);
