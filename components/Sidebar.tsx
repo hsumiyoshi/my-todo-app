@@ -191,6 +191,15 @@ export default function Sidebar() {
           <span className="nav-label">リファレンス</span>
         </Link>
         <Link
+          href="/okaeshi"
+          className={`nav-item ${pathname === "/okaeshi" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="6.5" width="12" height="7.5" rx="1" /><path d="M1.5 6.5h13M8 6.5V14M8 6.5C6.8 4 4 3.6 4 5s2.6 1.5 4 1.5zM8 6.5C9.2 4 12 3.6 12 5s-2.6 1.5-4 1.5z" />
+          </svg>
+          <span className="nav-label">お返し帳</span>
+        </Link>
+        <Link
           href="/stats"
           className={`nav-item stats-link ${pathname === "/stats" ? "active" : ""}`}
         >

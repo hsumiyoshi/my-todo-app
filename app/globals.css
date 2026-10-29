@@ -8903,3 +8903,170 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .start-card.compact .start-card-later {
   margin-left: 0;
 }
+
+/* ===== お返し帳(#382) ===== */
+.okaeshi-card {
+  max-width: 640px;
+  margin: 12px auto 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.okaeshi-form {
+  display: grid;
+  gap: 10px;
+}
+.okaeshi-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.okaeshi-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+.okaeshi-field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.okaeshi-field input,
+.okaeshi-field textarea,
+.okaeshi-date input,
+.okaeshi-return-form input {
+  font-size: var(--fs-lg);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+.okaeshi-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.okaeshi-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.okaeshi-more {
+  justify-self: start;
+  font-size: var(--fs-sm);
+}
+.okaeshi-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.okaeshi-actions {
+  display: flex;
+  gap: 8px;
+}
+.okaeshi-notice {
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.okaeshi-filters {
+  max-width: 640px;
+  margin: 16px auto 0;
+  display: grid;
+  gap: 8px;
+}
+.okaeshi-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.okaeshi-person b {
+  font-size: var(--fs-lg);
+  color: var(--text);
+}
+.okaeshi-list {
+  max-width: 640px;
+  margin: 10px auto 24px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.okaeshi-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.okaeshi-item.needed {
+  border-left: 3px solid var(--accent);
+}
+.okaeshi-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.okaeshi-who {
+  font-weight: 600;
+}
+.okaeshi-book,
+.okaeshi-kind,
+.okaeshi-return {
+  font-size: var(--fs-xs);
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-2);
+}
+.okaeshi-return.return-needed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.okaeshi-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.okaeshi-returned,
+.okaeshi-memo {
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.okaeshi-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+}
+.okaeshi-return-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.okaeshi-return-form input:first-child {
+  flex: 1 1 160px;
+}

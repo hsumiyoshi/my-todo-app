@@ -905,6 +905,21 @@ const MUTANTS = [
   ["lib/dailyStart.ts", "[\\-–—*+]\\s+|", "[\\-–—*+]\\s*|", "#380 「-5度」の「-」を行頭の印として削る"],
   ["lib/dailyStart.ts", "\\d{1,2}[.)．）]\\s+)", "\\d{1,2}[.)．）]\\s*)", "#380 「1.5kg」の「1.」を行頭の印として削る"],
   ["lib/dailyStart.ts", "rest: all.slice(DUMP_MAX_LINES)", "rest: []", "#380 上限を超えた書き出しを黙って捨てる"],
+  ["lib/okaeshi/access.ts", "  if (!boundAi) return null;\n", "", "#382 全員で使う鍵でも、名乗りでお返し帳を読める"],
+  ["lib/okaeshi/access.ts", "\"ai:claude-code:haruki\": \"business\",", "\"ai:claude-code:haruki\": \"private\",", "#382 事業AIに私用の冊を見せる"],
+  ["lib/auth.ts", "if (legacy.some((t) => safeEqual(token, t))) return { actor: claimed(), boundAi: false };", "if (legacy.some((t) => safeEqual(token, t))) return { actor: claimed(), boundAi: true };", "#382 全員で使う鍵を、名前に結び付けた鍵とみなす"],
+  ["lib/auth.ts", "boundAi: true } : { actor: claimed(), boundAi: false };", "boundAi: true } : { actor: claimed(), boundAi: true };", "#382 名前の無い用途ごとの鍵を、名前に結び付けた鍵とみなす"],
+  ["lib/okaeshi/model.ts", "円|[¥￥]\\s*[0-9０-９]/u;", "円/u;", "#382 ¥500 の書き方を金額とみなさない"],
+  ["lib/okaeshi/store.ts", "  if (containsAmount(t)) throw", "  if (false) throw", "#382 お返し帳に金額を書いても受ける"],
+  ["lib/okaeshi/store.ts", "return r && (!book || r.book === book) ? toRecord(r) : null;", "return r ? toRecord(r) : null;", "#382 ほかの冊の記録も読める・直せる"],
+  ["lib/okaeshi/store.ts", "(input.returnState ?? (input.returnWhat || input.returnedOn ? \"done\" : \"needed\"))", "(input.returnState ?? \"needed\")", "#382 返した物を書いて足しても、お返しを要るにする"],
+  ["lib/okaeshi/store.ts", "${received ? (input.returnWhat ?? null) : null}", "${input.returnWhat ?? null}", "#382 こちらからした物に、返した物を残す"],
+  ["lib/okaeshi/store.ts", "    if ((input.returnWhat || input.returnedOn) && input.returnState === undefined) next.returnState = \"done\";\n", "", "#382 返した物を書いても、お返しを要るのままにする"],
+  ["lib/okaeshi/store.ts", "    if (next.returnState === null) next.returnState = \"needed\";\n", "", "#382 もらったに戻した物のお返しを空のままにする"],
+  ["lib/okaeshi/store.ts", "(direction = 'received' AND return_state = 'needed'))", "(direction = 'received' AND return_state <> 'none'))", "#382 済みの物も、お返しが要る物に出す"],
+  ["lib/okaeshi/store.ts", "ORDER BY date DESC, id DESC LIMIT", "ORDER BY date DESC, id LIMIT", "#382 同じ日の記録を古い方から並べる"],
+  ["lib/okaeshi/store.ts", "GROUP BY person ORDER BY last DESC, name", "GROUP BY person ORDER BY name", "#382 人の候補を、新しい記録のある人から並べない"],
+  ["lib/okaeshi/http.ts", "  if (actor !== \"human\") return", "  if (false) return", "#382 AIの鍵で、お返し帳の画面の口を使える"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
