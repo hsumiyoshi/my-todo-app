@@ -11,6 +11,7 @@ import { fetchWithTimeout, OFFLINE_LOADING } from "./taskActions";
 import { addDays, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import ReferenceHint from "./ReferenceHint";
+import WeeklyThink from "./WeeklyThink";
 import { CardQueue, overdueActions, type CardAction, type CardOrigin } from "./CardQueue";
 import { startOverdue } from "@/lib/dailyStart";
 
@@ -21,6 +22,8 @@ interface Step {
 }
 
 const STEPS: Step[] = [
+  // 片付けの前に、自分の言葉で考える(#380)。タスクやAIの報告を見ると、届いた物に応えるだけになる
+  { id: "think", title: "立ち止まって考える", description: "タスクやAIの報告を見る前に、自分の言葉で書く" },
   { id: "inbox", title: "Inboxを空にする", description: "未整理を1件ずつ次の行動に振り分ける" },
   { id: "overdue", title: "締切超過・持ち越しを決め直す", description: "やる日を決め直す。過ぎた締切は新しいやる日に揃える" },
   { id: "waiting", title: "他者待ちを催促する", description: "待っている相手に連絡したか、届いたかを確かめる" },
@@ -67,7 +70,7 @@ interface Retro {
 }
 
 /**
- * 週次レビュー: GTDの手順(Inbox → 締切超過・持ち越し → 他者待ち → Backlog → 振り返り)を順に進める。
+ * 週次レビュー: 考える段(#380)の後に、GTDの手順(Inbox → 締切超過・持ち越し → 他者待ち → Backlog → 振り返り)を順に進める。
  * 各段階は対象が無ければ飛ばせる。月曜の朝プッシュから開く想定
  */
 export default function WeeklyReview() {
@@ -173,9 +176,12 @@ export default function WeeklyReview() {
     <>
       <div className="page-header">
         <h1 className="view-title">週次レビュー</h1>
-        <div className="header-tools">
-          <AttentionBell />
-        </div>
+        {/* 考える段では、要対応の数も出さない(届いた物に気を取られない) */}
+        {step.id !== "think" && (
+          <div className="header-tools">
+            <AttentionBell />
+          </div>
+        )}
       </div>
       <ol className="weekly-steps">
         {STEPS.map((s, i) => {
@@ -192,9 +198,11 @@ export default function WeeklyReview() {
         })}
       </ol>
       <p className="weekly-step-desc">{step.description}</p>
-      {/* 週の見直しの最初に、週と長い計画の型を出す(場面9の【週】【長期】【共通】) */}
-      {stepIdx === 0 && <ReferenceHint scene={9} lead="週と先の計画を立てる時の型(場面9)" tags={["週", "長期", "共通"]} />}
-      {data === null ? (
+      {/* 片付けの最初に、週と長い計画の型を出す(場面9の【週】【長期】【共通】) */}
+      {step.id === "inbox" && <ReferenceHint scene={9} lead="週と先の計画を立てる時の型(場面9)" tags={["週", "長期", "共通"]} />}
+      {step.id === "think" ? (
+        <WeeklyThink onNext={() => next()} />
+      ) : data === null ? (
         <div className="empty">{offline ? OFFLINE_LOADING : "読み込み中…"}</div>
       ) : step.id === "inbox" ? (
         <div className="weekly-card">
@@ -204,7 +212,7 @@ export default function WeeklyReview() {
                 Inbox に未整理が <b>{data.inbox}件</b> あります。
               </p>
               <div className="weekly-actions">
-                <Link href={`/process?return=${encodeURIComponent("/weekly?step=1")}`} className="btn primary">
+                <Link href={`/process?return=${encodeURIComponent(`/weekly?step=${stepIdx + 1}`)}`} className="btn primary">
                   Inbox整理を開く
                 </Link>
                 <button className="btn" onClick={() => next()}>

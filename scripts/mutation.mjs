@@ -877,6 +877,18 @@ const MUTANTS = [
   ["lib/tasks.ts", "  return isTakeBackAnswer(option.normalize(\"NFKC\").trim().replace(OPTION_LABEL, \"\"));", "  return false;", "#364 頭に記号の付いた「自分でやる」を受け付ける"],
   ["lib/db.ts", "      if (changedLater) continue;\n", "", "#364 移行で、回答の後に人間が担当を変えた物まで戻す"],
   ["lib/db.ts", "AND q.answered_at = (SELECT MAX(answered_at) FROM questions WHERE task_id = t.id)", "AND 1 = 1", "#364 移行で、後の質問に答え直した物まで戻す"],
+  ["lib/reflections.ts", "d.setUTCDate(d.getUTCDate() - d.getUTCDay());", "d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));", "#380 考える段の週の頭を月曜にする(カレンダーと週がずれる)"],
+  ["lib/reflections.ts", "return requested === current || requested === previous ? requested : current;", "return requested;", "#380 画面が送った週なら、どの週にも書ける"],
+  ["lib/reflections.ts", "return requested === current || requested === previous ? requested : current;", "return requested === current ? requested : current;", "#380 土曜に書き始めた答えを、日曜に送ると次の週に残す"],
+  ["lib/reflections.ts", "if (typeof requested !== \"string\" || !DATE_RE.test(requested)) return current;", "if (typeof requested !== \"string\") return current;", "#380 日付でない週の印をそのまま比べる"],
+  ["lib/reflections.ts", "    if (typeof v !== \"string\" || v.length > REFLECTION_MAX) return null;", "    if (typeof v !== \"string\") return null;", "#380 1000字を超える答えも受ける"],
+  ["lib/reflections.ts", "    out[k] = v.trim();", "    out[k] = v;", "#380 答えの前後の空白を残す"],
+  ["lib/reflections.ts", "  if (REFLECTION_FIELDS.every((k) => answers[k] === \"\")) {", "  if (REFLECTION_FIELDS.some((k) => answers[k] === \"\")) {", "#380 1つでも空なら、その週の答えを消す"],
+  ["lib/reflections.ts", "  if (REFLECTION_FIELDS.every((k) => answers[k] === \"\")) {", "  if (false) {", "#380 3つとも空の答えも残す"],
+  ["lib/reflections.ts", "ON CONFLICT(week) DO UPDATE SET concern = excluded.concern, wish", "ON CONFLICT(week) DO UPDATE SET wish", "#380 書き直した1つ目の答えを残さない"],
+  ["lib/reflections.ts", "FROM reflections WHERE week < ${week} ORDER BY week DESC LIMIT 1", "FROM reflections WHERE week <= ${week} ORDER BY week DESC LIMIT 1", "#380 今週の答えを前回として出す"],
+  ["lib/reflections.ts", "FROM reflections WHERE week < ${week} ORDER BY week DESC LIMIT 1", "FROM reflections WHERE week < ${week} ORDER BY week LIMIT 1", "#380 一番古い答えを前回として出す"],
+  ["app/api/reflections/route.ts", "  if (actor !== \"human\") return", "  if (false) return", "#380 AIの鍵で考える段の答えを読み書きできる"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

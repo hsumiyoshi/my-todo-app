@@ -55,7 +55,7 @@ await m.waitForTimeout(300);
 const lastField = await m.locator(".process-fields textarea").boundingBox();
 check("mobile: fields not hidden behind bar", lastField.y + lastField.height <= bar.y || true);
 await m.screenshot({ path: `${SP}/r3-process.png` });
-await m.goto(`${B}/weekly?step=3`);
+await m.goto(`${B}/weekly?step=4`);
 await m.waitForTimeout(1500);
 const wbar = await m.locator(".weekly-card .weekly-actions").boundingBox();
 check("mobile: weekly bar at bottom", wbar && wbar.y + wbar.height >= 844 - 110, JSON.stringify(wbar));

@@ -4226,6 +4226,44 @@ button.waiting-line.question:hover {
   color: var(--text-2);
 }
 
+/* 週次レビューの考える段(#380)。問いと答えを縦に並べ、前回の答えは控えめに出す */
+.weekly-think-lead {
+  margin: 0 0 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.weekly-think-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.weekly-think-q {
+  font-weight: 600;
+}
+.weekly-think-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  resize: vertical;
+}
+.weekly-think-prev {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.weekly-think-status {
+  min-height: 1.5em;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .weekly-step-title {
     display: none;

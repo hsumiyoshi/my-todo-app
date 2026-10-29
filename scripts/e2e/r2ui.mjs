@@ -96,10 +96,10 @@ await m.locator(".mqa-input").press("Enter");
 await m.waitForTimeout(800);
 check("toast: add uses shared host with 開く", (await m.locator(".app-toast", { hasText: "追加しました" }).count()) === 1 && (await m.locator(".mqa-toast").count()) === 0);
 // process: backlog clears sched, return to weekly
-await m.goto(`${B}/weekly`);
+await m.goto(`${B}/weekly?step=1`);
 await m.waitForTimeout(1200);
 const href = await m.locator(".weekly-card a.btn").getAttribute("href");
-check("weekly: inbox link carries return", href.includes("return=") && decodeURIComponent(href).includes("/weekly?step=1"), href);
+check("weekly: inbox link carries return", href.includes("return=") && decodeURIComponent(href).includes("/weekly?step=2"), href);
 await m.goto(`${B}${href}`);
 await m.waitForSelector(".process-card");
 // find inboxSched by skipping until it shows
@@ -120,7 +120,7 @@ check("process: いつでも label", (await m.locator(".process-actions .btn", {
 for (let i = 0; i < 60 && (await m.locator(".process-card").count()); i++) { await m.locator(".process-actions .btn", { hasText: "後で" }).tap(); await m.waitForTimeout(80); }
 await m.locator("button", { hasText: "週次レビューに戻る" }).tap();
 await m.waitForTimeout(1200);
-check("process→weekly returns to step 2", m.url().includes("/weekly?step=1") && (await m.locator(".weekly-steps li.current").textContent()).includes("締切超過"));
+check("process→weekly returns to the overdue step", m.url().includes("/weekly?step=2") && (await m.locator(".weekly-steps li.current").textContent()).includes("締切超過"));
 // weekly overdue: waiting_ext excluded; due card has date input
 const titles = [];
 for (let i = 0; i < 30; i++) {
@@ -138,7 +138,7 @@ await m.screenshot({ path: `${SP}/r2-weekly.png` });
 // desktop: due-overdue card actions via API seq ordering: open overdue step & iterate until target
 const d = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
 await d.context().request.post(`${B}/api/login`, { data: { password: __E2E.password } });
-await d.goto(`${B}/weekly?step=1`);
+await d.goto(`${B}/weekly?step=2`);
 await d.waitForTimeout(1500);
 let found = false;
 for (let i = 0; i < 30; i++) {

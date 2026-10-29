@@ -358,7 +358,7 @@ async function shot(page, name) {
   await review.close();
 
   // 週次レビュー(手順2): 判断バーが画面下に固定
-  const weekly = await open(ctx, "/weekly?step=1", "mobile weekly");
+  const weekly = await open(ctx, "/weekly?step=2", "mobile weekly");
   const bar = weekly.locator(".weekly-card .weekly-actions");
   if (await bar.count()) {
     const st = await style(bar, ["position"]);
@@ -471,7 +471,7 @@ async function shot(page, name) {
   const sh = await nav.locator(".sheet").evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
   check("small nav: メニューシートが1画面に収まる", sh.sh <= sh.ch + 1, JSON.stringify(sh));
   // 週次の手順帯は1段
-  const wk = await open(ctx, "/weekly?step=1", "small weekly");
+  const wk = await open(ctx, "/weekly?step=2", "small weekly");
   const stepTops = await wk.locator(".weekly-steps li").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   const titleLines = await wk.locator(".weekly-steps li.current .weekly-step-title").evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight || "16")));
   check("small weekly: 手順帯が1段で、今の手順名も1行", new Set(stepTops).size === 1 && titleLines <= 1, JSON.stringify({ stepTops, titleLines }));
@@ -497,7 +497,7 @@ async function shot(page, name) {
   );
   check("laptop home: 長いタイトルの行が2段以内(高さ64px以下)", tall.every((h) => h <= 64), JSON.stringify(tall));
   // 週次の手順帯: 1024px でも1段(折り返して2段になっていた。7回目)
-  const wk = await open(ctx, "/weekly?step=1", "laptop weekly");
+  const wk = await open(ctx, "/weekly?step=2", "laptop weekly");
   const tops = await wk.locator(".weekly-steps li").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   check("laptop weekly: 手順帯が1段", tops.length > 0 && new Set(tops).size === 1, JSON.stringify(tops));
   await ctx.close();
