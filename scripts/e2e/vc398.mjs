@@ -1,0 +1,82 @@
+import { chromium } from "playwright-core";
+// #398: 聞き取り。Omi の webhook で文字起こしを受け、会話ごとに区切る。聞き取りAIが要約を残し、人間は画面で全文と要約を見る。scripts/e2e/run.sh から起動する(VOICE_GAP_SEC=3)
+const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
+const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
+const SP = new URL("./out", import.meta.url).pathname;
+let fail = 0;
+const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const mcp = async (actor, name, args) => {
+  const text = await fetch(`${B}/api/mcp`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": actor, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  }).then((r) => r.text());
+  const line = text.split("\n").find((l) => l.startsWith("data:"));
+  const res = JSON.parse(line.slice(5)).result;
+  const body = res.content[0].text;
+  return res.isError ? { error: body } : JSON.parse(body);
+};
+
+await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const p = await ctx.newPage();
+const errors = [];
+p.on("pageerror", (e) => errors.push(String(e)));
+
+await p.goto(`${B}/voice`);
+await p.locator(".empty", { hasText: "まだ会話がありません" }).waitFor({ timeout: 10_000 });
+check("the page opens empty", true);
+await p.locator(".voice-settings summary").click();
+const url = await p.getByLabel("Omi アプリに貼る送り先").inputValue();
+check("the settings show the webhook URL with a key", /\/api\/voice\/omi\?key=[\w-]{30,}$/.test(url), url.replace(/key=.*/, "key=…"));
+await p.screenshot({ path: `${SP}/vc398-settings.png` });
+
+// Omi の代わりに送る(Omi は URL に uid を足し、{ segments, session_id } を送る)
+const send = (body, key = url) => fetch(`${key}&uid=omi-user`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+check("a wrong key is refused", (await send({ segments: [] }, url.replace(/key=.*/, "key=wrong"))).status === 401);
+const r1 = await send({ segments: [{ id: "e2e-1", text: "来週の水曜までに区役所に書類を出す", speaker: "SPEAKER_00", is_user: true, start: 0, end: 3 }], session_id: "omi-user" });
+check("the webhook accepts and answers with an empty body", r1.status === 200 && JSON.stringify(await r1.json()) === "{}");
+await send({ segments: [{ id: "e2e-2", text: "柿をいただいたので週末にお礼を渡そう", speaker: "SPEAKER_01", is_user: false, start: 3, end: 6 }, { id: "e2e-1", text: "来週の水曜までに区役所に書類を出す", is_user: true, start: 0, end: 3 }] });
+await p.reload();
+const item = p.locator(".voice-item").first();
+await item.waitFor({ timeout: 10_000 });
+check("the conversation shows while it goes on", ((await item.textContent()) ?? "").includes("話している途中") && ((await item.textContent()) ?? "").includes("来週の水曜までに区役所"));
+await item.getByRole("button", { name: "全文を見る" }).click();
+await item.locator(".voice-segments li").nth(1).waitFor({ timeout: 10_000 });
+const lines = await item.locator(".voice-segments li").allTextContents();
+check("the full text marks me and the other person, without the resent duplicate", lines.length === 2 && lines[0].startsWith("自分") && lines[1].startsWith("相手(1)"), JSON.stringify(lines));
+
+// 黙ると区切れて、聞き取りAIが読める
+check("other AIs cannot read the conversations", (await mcp("claude-code:app-dev", "voice_pending", {})).error?.includes("聞き取りAI"));
+await new Promise((r) => setTimeout(r, 4000));
+const pending = await mcp("claude-code:voice", "voice_pending", {});
+const conv = pending.conversations?.[0];
+check("after the silence the listener AI reads the closed conversation", pending.conversations?.length === 1 && conv.segments.length === 2, JSON.stringify(pending).slice(0, 200));
+const countRes = await fetch(`${B}/api/voice/pending`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "e2e:watch" } });
+check("the watcher sees the count only", (await countRes.json()).pending === 1);
+const task = await mcp("claude-code:voice", "create_task", { title: "区役所に書類を出す", status: "inbox", dueDate: "2031-03-12" });
+const done = await mcp("claude-code:voice", "voice_done", { id: conv.id, title: "区役所の書類と柿のお礼", summary: "来週水曜までに区役所へ書類。お隣から柿をもらい、週末にお礼", task_ids: [task.task?.id ?? "x"] });
+check("the listener AI leaves a summary", done.conversation?.state === "processed", JSON.stringify(done).slice(0, 200));
+check("a summary cannot be left twice", (await mcp("claude-code:voice", "voice_done", { id: conv.id, title: "x", summary: "y" })).error?.includes("もう要約"));
+
+await p.reload();
+await p.locator(".voice-item", { hasText: "区役所の書類と柿のお礼" }).waitFor({ timeout: 10_000 });
+const shown = (await p.locator(".voice-item").first().textContent()) ?? "";
+check("the page shows the title, summary and the task count", shown.includes("要約済み") && shown.includes("週末にお礼") && shown.includes("起票したタスク 1件"));
+await p.screenshot({ path: `${SP}/vc398-list.png`, fullPage: true });
+
+// 消す
+p.once("dialog", (d) => d.accept());
+await p.locator(".voice-item").first().getByRole("button", { name: "消す" }).click();
+await p.locator(".empty", { hasText: "まだ会話がありません" }).waitFor({ timeout: 10_000 });
+check("deleting removes the conversation", (await p.locator(".voice-item").count()) === 0);
+const aiList = await ctx.request.fetch(`${B}/api/voice`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:voice" } });
+check("the page API refuses AI keys", aiList.status() === 403);
+check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+check("no page errors", errors.length === 0, errors.join(" | "));
+
+await browser.close();
+console.log(fail ? `FAILED ${fail}` : "ALL PASS");
+process.exit(fail ? 1 : 0);
