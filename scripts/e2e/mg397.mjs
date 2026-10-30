@@ -16,6 +16,7 @@ const dup = await add({ title: "MG397 歯医者を予約する", dueDate: "2031-
 const a = await add({ title: "MG397 役所に届ける", project: "MG397家" });
 const b = await add({ title: "MG397 鍵を返す", project: "MG397家" });
 const ai = await add({ title: "MG397 AIの下調べ", assigneeType: "ai" });
+const c = await add({ title: "MG397 電気を止める", scheduledDate: new Date().toLocaleDateString("sv-SE") });
 const get = async (id) => (await api("GET", `/api/tasks/${id}`)).task;
 
 await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
@@ -67,6 +68,20 @@ const [ra, rb] = [await get(a.id), await get(b.id)];
 check("both tasks are steps of one new plan", ra.parentId && ra.parentId === rb.parentId && ra.status === "todo" && rb.status === "todo", JSON.stringify([ra.parentId, rb.parentId]));
 const plan = await get(ra.parentId);
 check("the new plan has the name and the shared project", plan.title === "MG397 引っ越しの手続き" && plan.project === "MG397家", JSON.stringify([plan.title, plan.project]));
+
+// ホライズンでも選べる。走っている計画に束ねる
+await p.goto(`${B}/`);
+await row("MG397 電気を止める").waitFor({ timeout: 10_000 });
+await p.getByRole("button", { name: "まとめる物を選ぶ" }).click();
+await row("MG397 電気を止める").locator(".row").click();
+check("tapping a horizon row chooses it instead of opening", (await p.locator(".modal-overlay").count()) === 0 && ((await p.locator(".merge-bar").textContent()) ?? "").includes("1件を選んでいます"));
+await p.locator(".merge-bar").getByRole("button", { name: "まとめる" }).click();
+check("with one task, only bundling can be chosen", await dialog.getByRole("radio", { name: "同じ物として1つにする" }).isDisabled());
+await dialog.getByLabel(`#${plan.seq} MG397 引っ越しの手続き`).check();
+await p.screenshot({ path: `${SP}/mg397-horizon.png` });
+await dialog.getByRole("button", { name: "束ねる" }).click();
+await p.waitForTimeout(1500);
+check("the horizon task joins the running plan", (await get(c.id)).parentId === plan.id);
 
 // 今日の始めの「全体を見渡す」でも選べる。束ねた物は計画のまとまりに出る
 await p.goto(`${B}/start?step=2`);

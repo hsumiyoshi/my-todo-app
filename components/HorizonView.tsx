@@ -30,6 +30,7 @@ import type { ApiTask } from "./types";
 import { DayBadges, useDayLabels } from "./DayLabels";
 import { countGaps, DATE_GAPS, doDateChoices, GAP_HINTS, GAP_LABELS, GAP_NOTES, gapOf, type DateGap } from "./dateCheck";
 import { useSettleGuard } from "./useSettleGuard";
+import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
 
 interface StaleItem {
   kind: string;
@@ -92,6 +93,8 @@ export default function HorizonView() {
   const [plans, setPlans] = useState<RunningPlan[]>([]);
   // 共有プールで順番待ちのAI委任(停滞ではない)
   const [aiQueue, setAiQueue] = useState(0);
+  // まとめる物を選ぶ(#397)。選んでいる間は、行を押すと開かずに選ぶ
+  const pick = usePick();
   useEffect(() => {
     try {
       const saved = localStorage.getItem(COLLAPSE_KEY);
@@ -385,6 +388,12 @@ export default function HorizonView() {
         </div>
       )}
 
+      {tasks !== null && tasks.length > 0 && (
+        <div className="merge-head">
+          <PickToggle picking={pick.picking} onStart={pick.start} onStop={pick.stop} />
+        </div>
+      )}
+      {pick.picking && tasks !== null && <MergeBar tasks={tasks} picked={pick.picked} onDone={pick.stop} />}
       {tasks === null ? (
         <div className="empty">
           {offlineEmpty ? "オフラインのため未取得です。接続すると更新します" : "読み込み中…"}
@@ -422,8 +431,12 @@ export default function HorizonView() {
                       className={`row ${task.dueDate && task.dueDate < today ? "overdue-row" : ""} ${
                         isSnoozed(task) ? "snoozed-row" : ""
                       } ${task.assigneeType === "ai" ? "ai-row" : ""}`}
-                      onClick={() => setModalTask(task)}
+                      onClick={() => {
+                        if (!pick.picking) return setModalTask(task);
+                        if (canPick(task)) pick.toggle(task.id);
+                      }}
                     >
+                      {pick.picking && <PickBox task={task} picked={pick.picked.includes(task.id)} onToggle={() => pick.toggle(task.id)} />}
                       <RowLead task={task} compact={compact} onReschedule={(date) => resched(task, date)} />
                       <span className="row-title">
                         {task.title}
