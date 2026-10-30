@@ -35,7 +35,7 @@ interface Step {
 
 const STEPS: Step[] = [
   { id: "dump", title: "頭の中を書き出す", description: "頭にある気がかりを、1行に1つ書き出す" },
-  { id: "sort", title: "仕分ける", description: "書き出した1件ずつを、登録済みと同じ・やる・いつか・書いて済んだに分ける" },
+  { id: "sort", title: "仕分ける", description: "書き出した1件ずつを、登録済みと見比べてから、同じ・新しく起こす・書いて済んだに分ける" },
   { id: "overview", title: "全体を見渡す", description: "登録済みの未完了を、計画やプロジェクトごとに見る" },
   { id: "overdue", title: "締切超過・持ち越しを決め直す", description: "過ぎた物のやる日を、今日か先の日に決め直す" },
   { id: "picks", title: "今日やる物を選ぶ", description: "締切が近い物・作業中・優先度の高い物から、今日やる物を選ぶ" },
@@ -229,7 +229,7 @@ export default function StartView() {
       ) : step.id === "sort" ? (
         <StartSort draft={draft} onChange={setDraft} tasks={data.all} onMade={() => void reloadAll()} onDone={sorted} />
       ) : step.id === "overview" ? (
-        <StartOverview tasks={data.all} note={dumpNote} onNext={next} />
+        <StartOverview tasks={data.all} note={dumpNote} onNext={next} onChanged={() => void reloadAll()} />
       ) : step.id === "inbox" ? (
         <div className="weekly-card">
           {data.inbox > 0 ? (

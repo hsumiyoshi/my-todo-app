@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dropDumpLine, dumpLines } from "../lib/dailyStart";
-import { similarTasks, titleSimilarity } from "../lib/similarTasks";
+import { searchTasks, similarTasks, titleSimilarity } from "../lib/similarTasks";
+import { destinationOf, titleFor } from "../lib/overview";
 
 test("仕分けた1件を消す: 印つきの行も、同じ行の重なりも消し、ほかの行は書いたまま残す", () => {
   const text = "・歯医者の予約\n- 実家に電話\n\n  歯医者の予約  \n確定申告";
@@ -38,4 +39,27 @@ test("似たタスク: 近い順に3件まで。下限より遠い物は出さ�
   assert.deepEqual(similarTasks("歯医者の予約", tasks).map((t) => t.title), ["歯医者を予約する"]);
   assert.deepEqual(similarTasks("散歩に行く", tasks), []);
   assert.deepEqual(similarTasks("予約", [{ title: "歯医者の予約" }]), [], "近さ 0.33 は下限 0.4 に届かない");
+});
+
+test("題名で探す: そろえた題名の一部を含む物を、上限まで。空の言葉では何も出さない", () => {
+  const tasks = ["確定申告の書類を探す", "ＡＢＣ報告書を出す", "歯医者を予約する #health", "牛乳を買う"].map((title, i) => ({ id: String(i), title }));
+  assert.deepEqual(searchTasks("申告", tasks).map((t) => t.title), ["確定申告の書類を探す"]);
+  assert.deepEqual(searchTasks("abc", tasks).map((t) => t.title), ["ＡＢＣ報告書を出す"], "全角・大文字をそろえる");
+  assert.deepEqual(searchTasks("歯医者 予約", tasks).map((t) => t.title), [], "空白は外して続けて探す");
+  assert.deepEqual(searchTasks("歯医者を", tasks).map((t) => t.title), ["歯医者を予約する #health"]);
+  assert.deepEqual(searchTasks("health", tasks), [], "タグは題名として探さない");
+  assert.deepEqual(searchTasks("  ", tasks), []);
+  assert.equal(searchTasks("を", tasks, 2).length, 2);
+});
+
+test("入れ先: 計画は子に、【名前】は題名の頭に、プロジェクトはそのプロジェクトに。どこにも無い物は入れ先にしない", () => {
+  assert.deepEqual(destinationOf({ key: "parent:abc", title: "引っ越し" }), { title: "引っ越し", parentId: "abc" });
+  assert.deepEqual(destinationOf({ key: "label:確定申告", title: "【確定申告】" }), { title: "【確定申告】", titlePrefix: "【確定申告】" });
+  assert.deepEqual(destinationOf({ key: "project:仕事:A", title: "仕事:A" }), { title: "仕事:A", project: "仕事:A" }, "名前の中の「:」も残す");
+  assert.equal(destinationOf({ key: "none", title: "どこにも入っていない物" }), null);
+  const label = destinationOf({ key: "label:確定申告", title: "【確定申告】" });
+  assert.equal(titleFor(" 書類を探す ", label), "【確定申告】書類を探す");
+  assert.equal(titleFor("【確定申告】書類を探す", label), "【確定申告】書類を探す", "もう付いていれば重ねない");
+  assert.equal(titleFor(" 書類を探す ", null), "書類を探す");
+  assert.equal(titleFor("書類を探す", { title: "引っ越し", parentId: "abc" }), "書類を探す");
 });
