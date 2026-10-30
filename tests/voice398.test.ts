@@ -90,6 +90,11 @@ test("区切る: 2分黙ると会話を閉じ、次の文は新しい会話に�
   assert.equal(getConversation(b.conversationId!, later(GAP_SEC + 6))!.state, "open");
   assert.deepEqual(pendingConversations(5, later(GAP_SEC + 6)).map((c) => c.id), [a.conversationId]);
   assert.deepEqual(listConversations(10, later(GAP_SEC + 6)).map((c) => c.id), [b.conversationId, a.conversationId], "一覧は新しい順");
+  // 誰も読まないまま、受け口だけが続けて受けても区切る
+  reset();
+  const c = receiveSegments({ segments: [seg("g3", "読まれない会話")] }, T0);
+  const d = receiveSegments({ segments: [seg("g4", "黙った後の会話")] }, later(GAP_SEC + 5));
+  assert.notEqual(d.conversationId, c.conversationId, "黙った後の文は前の会話に足さない");
 });
 
 test("受けない物: segments が無い・多すぎる", () => {
