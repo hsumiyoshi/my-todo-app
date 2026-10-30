@@ -9451,6 +9451,11 @@ body:has(.ai-page textarea:focus) .capture-fab {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.voice-wait {
+  margin: 4px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
 .voice-actions {
   display: flex;
   gap: 14px;
