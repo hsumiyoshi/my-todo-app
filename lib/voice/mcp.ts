@@ -6,7 +6,7 @@ import { MAX_LEN } from "./model";
 
 /**
  * 聞き取り(#398)の MCP の道具。区切れた会話の全文を読み、要約を残す。
- * 読めるのは名指しのAIだけ(lib/voice/access.ts)。やることの起票は create_task、お返しは okaeshi_add を使う
+ * 読めるのは名指しのAIだけ(lib/voice/access.ts)。やることの起票は create_task を使う
  */
 
 type McpServer = Parameters<Parameters<typeof createMcpHandler>[0]>[0];
@@ -32,7 +32,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_pending",
     {
       description:
-        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)、もらった物・してもらったことは okaeshi_add で残し、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない",
+        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)で起票し、もらった物・してもらったことは要約に書き、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない",
       inputSchema: { limit: z.number().int().min(1).max(20).optional() },
     },
     async ({ limit }) => {

@@ -423,7 +423,8 @@ iPhone のホーム画面アプリで、キーボードを閉じた後に、画�
   - 段階1では、voice.db は毎日のバックアップに入れない。要約から起票したタスクは todo.db に残る
 - 読む人: 全文を読めるのは、聞き取りAI(claude-code:voice)とプライベートAI(claude-code:private)だけ(lib/voice/access.ts)
   - AIは MCP の `voice_pending` で区切れた会話を古い順に読み、`voice_done` で題名・要約・起票したタスクの番号を残す
-  - やることは `create_task`、もらった物・してもらったことは `okaeshi_add` で残す
+  - やることは `create_task` で起票する。もらった物・してもらったことは要約に書く。お返し帳には書かない(書けるのはプライベートAI・事業AI)
+  - セッションの MCP の名前は開発AIのまま変えられない。聞き取りAIは道具を scripts/voice-mcp.mjs で呼び、scripts/voice-watch.sh で1分ごとに見張る(手順は AI-PROMPT の §D)
   - 見張り(queue-watch)は /api/voice/pending で数だけを読む。全文は読まない
 - 人間は /voice の画面で、会話ごとに要約・状態(話している途中・処理待ち・要約済み)・全文を読み、要らない会話を消す
   - 画面の口(/api/voice・/api/voice/settings)は人間だけが使える。AIの鍵では断る
