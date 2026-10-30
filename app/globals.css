@@ -9199,3 +9199,98 @@ body:has(.ai-page textarea:focus) .capture-fab {
   gap: 6px;
   margin-left: auto;
 }
+
+/* まとめる(#397): 一覧で選んだタスクを、同じ物として1つにするか、計画として束ねる */
+.merge-head {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 6px;
+}
+.merge-toggle.on {
+  font-weight: 600;
+}
+.merge-check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0 6px 0 0;
+  accent-color: var(--accent);
+}
+.merge-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-sm);
+}
+.weekly-actions.merge-bar-inline {
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+.content-inner:has(.merge-bar) {
+  padding-bottom: calc(160px + env(safe-area-inset-bottom));
+}
+@media (max-width: 700px) {
+  .merge-bar {
+    left: 10px;
+    right: 10px;
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    justify-content: space-between;
+  }
+}
+.merge-dialog {
+  max-height: 76vh;
+  overflow-y: auto;
+  padding-bottom: 12px;
+}
+.merge-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.merge-note {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.merge-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.merge-list label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.merge-title {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 8px 10px;
+  font-size: var(--fs-md);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.merge-error {
+  margin: 0 0 8px;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.merge-actions {
+  display: flex;
+  gap: 8px;
+}

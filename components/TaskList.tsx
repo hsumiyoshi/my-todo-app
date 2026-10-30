@@ -17,6 +17,7 @@ import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask
 import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 import { inPlaceView, viewStatuses } from "@/lib/place";
+import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
 
 interface Props {
   status: string;
@@ -51,6 +52,8 @@ export default function TaskList({ status, query, tag }: Props) {
   const [offlineEmpty, setOfflineEmpty] = useState(false);
   const groupRef = useRef<HTMLDivElement>(null);
   const searching = !!query?.trim();
+  // まとめる物を選ぶ(#397)。選んでいる間は、行を押すと開かずに選ぶ
+  const pick = usePick();
 
   // この一覧に出た行の最新の姿。開いている間に置き場を変えた行も、画面を離れるまで元の位置に残す
   // (Todo で Doing にした行・Inbox で Todo にした行が、続けて書きたいのに消えていた。#203)
@@ -271,6 +274,10 @@ export default function TaskList({ status, query, tag }: Props) {
               selectedId === task.id ? "selected" : ""
             } ${movedIds.has(task.id) ? "moved" : ""}`}
             onClick={() => {
+              if (pick.picking) {
+                if (canPick(task)) pick.toggle(task.id);
+                return;
+              }
               setSelectedId(task.id);
               // モバイルはインライン展開ではなくモーダル(スワイプで閉じられる)
               if (window.matchMedia(PHONE_MQ).matches) {
@@ -280,6 +287,7 @@ export default function TaskList({ status, query, tag }: Props) {
               }
             }}
           >
+            {pick.picking && <PickBox task={task} picked={pick.picked.includes(task.id)} onToggle={() => pick.toggle(task.id)} />}
             <RowLead
               task={task}
               compact={compact}
@@ -335,6 +343,10 @@ export default function TaskList({ status, query, tag }: Props) {
   return (
     <>
     {!searching && <QueuedAdds />}
+    <div className="merge-head">
+      <PickToggle picking={pick.picking} onStart={pick.start} onStop={pick.stop} />
+    </div>
+    {pick.picking && <MergeBar tasks={visible} picked={pick.picked} onDone={pick.stop} />}
     <div className="task-group" ref={groupRef}>
       {active.map((task, i) => renderRow(task, i))}
       {snoozed.length > 0 && (

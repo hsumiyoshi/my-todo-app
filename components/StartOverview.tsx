@@ -5,6 +5,7 @@ import { overviewGroups } from "@/lib/overview";
 import { STATUS_LABELS, type ApiTask } from "./types";
 import { openTask } from "./taskActions";
 import { fmtShort } from "./dates";
+import { MergeBar, PickBox, PickToggle, usePick } from "./MergeTools";
 
 /**
  * 今日の始めの2つ目の手順(#380)。登録済みの未完了を、計画・プロジェクトごとに短く並べて見渡す。
@@ -14,8 +15,21 @@ import { fmtShort } from "./dates";
 /** 1つのまとまりで、開かずに見せる件数 */
 const SHOWN = 5;
 
-export default function StartOverview({ tasks, note, onNext }: { tasks: ApiTask[]; note?: string; onNext: () => void }) {
+export default function StartOverview({
+  tasks,
+  note,
+  onNext,
+  onChanged,
+}: {
+  tasks: ApiTask[];
+  note?: string;
+  onNext: () => void;
+  /** まとめた後に、登録済みを読み直す(#397) */
+  onChanged?: () => void;
+}) {
   const { groups, aiCount } = useMemo(() => overviewGroups(tasks), [tasks]);
+  // 見渡して、同じ物・関連する物に気づいたら、その場でまとめる(#397)
+  const pick = usePick();
   const [open, setOpen] = useState<Set<string>>(new Set());
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
 
@@ -25,6 +39,9 @@ export default function StartOverview({ tasks, note, onNext }: { tasks: ApiTask[
       <p className="start-overview-total">
         自分の未完了は <b>{total}件</b> です。抜けている物や、もうやらない物が無いかを見ます。
       </p>
+      <div className="merge-head">
+        <PickToggle picking={pick.picking} onStart={pick.start} onStop={pick.stop} />
+      </div>
       {groups.map((g) => {
         const all = open.has(g.key);
         const shown = all ? g.tasks : g.tasks.slice(0, SHOWN);
@@ -37,6 +54,7 @@ export default function StartOverview({ tasks, note, onNext }: { tasks: ApiTask[
             <ul className="overview-list">
               {shown.map((t) => (
                 <li key={t.id}>
+                  {pick.picking && <PickBox task={t} picked={pick.picked.includes(t.id)} onToggle={() => pick.toggle(t.id)} />}
                   <button className="link-btn overview-task" onClick={() => openTask(t.id, t)}>
                     {t.seq !== null && <span className="overview-seq">#{t.seq}</span>}
                     {t.title}
@@ -66,11 +84,23 @@ export default function StartOverview({ tasks, note, onNext }: { tasks: ApiTask[
         );
       })}
       {aiCount > 0 && <p className="overview-ai">AIに任せている物は {aiCount}件です。中身はAIの画面で見ます。</p>}
-      <div className="weekly-actions">
-        <button className="btn primary" onClick={onNext}>
-          見渡したので次へ
-        </button>
-      </div>
+      {pick.picking ? (
+        <MergeBar
+          className="weekly-actions merge-bar-inline"
+          tasks={tasks}
+          picked={pick.picked}
+          onDone={() => {
+            pick.stop();
+            onChanged?.();
+          }}
+        />
+      ) : (
+        <div className="weekly-actions">
+          <button className="btn primary" onClick={onNext}>
+            見渡したので次へ
+          </button>
+        </div>
+      )}
     </div>
   );
 }
