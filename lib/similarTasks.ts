@@ -4,7 +4,7 @@
  */
 
 /** 比べる前に、全角・半角と大文字・小文字をそろえ、空白・記号・タグ(#名前)を外す */
-function normalize(s: string): string {
+export function normalize(s: string): string {
   return s
     .normalize("NFKC")
     .toLowerCase()
@@ -52,4 +52,14 @@ export function similarTasks<T extends { title: string }>(line: string, tasks: T
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((x) => x.t);
+}
+
+/**
+ * 登録済みを、題名の一部で探す(仕分けながら、同じ事が無いかを人間が自分で探す。#390)。
+ * そろえた後の題名が、そろえた後の言葉を含む物を limit 件まで。言葉が空なら何も返さない
+ */
+export function searchTasks<T extends { title: string }>(query: string, tasks: T[], limit = 20): T[] {
+  const q = normalize(query);
+  if (!q) return [];
+  return tasks.filter((t) => normalize(t.title).includes(q)).slice(0, limit);
 }

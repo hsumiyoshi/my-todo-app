@@ -67,3 +67,28 @@ export function overviewGroups<T extends OverviewTask>(all: T[]): { groups: Over
   list.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.tasks.length - a.tasks.length || a.title.localeCompare(b.title, "ja"));
   return { groups: list, aiCount: open.length - mine.length };
 }
+
+/** 仕分けた1件を入れる先(#390)。計画(親タスク)なら子に、【名前】の計画なら題名の頭に名前を、プロジェクトならそのプロジェクトに */
+export interface Destination {
+  title: string;
+  parentId?: string;
+  project?: string;
+  titlePrefix?: string;
+}
+
+/** まとまりを入れ先にする。どこにも入っていない物のまとまりは、入れ先にならない */
+export function destinationOf(g: Pick<OverviewGroup<OverviewTask>, "key" | "title">): Destination | null {
+  const [kind, ...rest] = g.key.split(":");
+  const value = rest.join(":");
+  if (kind === "parent") return { title: g.title, parentId: value };
+  if (kind === "label") return { title: g.title, titlePrefix: `【${value}】` };
+  if (kind === "project") return { title: g.title, project: value };
+  return null;
+}
+
+/** 入れ先に合わせて題名を直す(【名前】の計画は、頭に名前が無ければ付ける) */
+export function titleFor(title: string, dest: Destination | null): string {
+  const t = title.trim();
+  if (!dest?.titlePrefix || t.startsWith(dest.titlePrefix)) return t;
+  return `${dest.titlePrefix}${t}`;
+}
