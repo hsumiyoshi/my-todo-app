@@ -58,7 +58,15 @@ check("after the silence the listener AI reads the closed conversation", pending
 const countRes = await fetch(`${B}/api/voice/pending`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "e2e:watch" } });
 check("the watcher sees the count only", (await countRes.json()).pending === 1);
 const task = await mcp("claude-code:voice", "create_task", { title: "区役所に書類を出す", status: "inbox", dueDate: "2031-03-12" });
-const done = await mcp("claude-code:voice", "voice_done", { id: conv.id, title: "区役所の書類と柿のお礼", summary: "来週水曜までに区役所へ書類。お隣から柿をもらい、週末にお礼", task_ids: [task.task?.id ?? "x"] });
+// A: 会話に出た日を日付の注記にし、番号を会話に残す
+const note = await mcp("claude-code:voice", "add_day_note", { date: "2031-03-12", label: "区役所の締切" });
+const done = await mcp("claude-code:voice", "voice_done", {
+  id: conv.id,
+  title: "区役所の書類と柿のお礼",
+  summary: "来週水曜までに区役所へ書類。お隣から柿をもらい、週末にお礼",
+  task_ids: [task.task?.id ?? "x"],
+  note_ids: [note.day?.id ?? 0],
+});
 check("the listener AI leaves a summary", done.conversation?.state === "processed", JSON.stringify(done).slice(0, 200));
 check("a summary cannot be left twice", (await mcp("claude-code:voice", "voice_done", { id: conv.id, title: "x", summary: "y" })).error?.includes("もう要約"));
 
@@ -66,7 +74,39 @@ check("a summary cannot be left twice", (await mcp("claude-code:voice", "voice_d
 await p.locator(".voice-item", { hasText: "区役所の書類と柿のお礼" }).waitFor({ timeout: 25_000 });
 const shown = (await p.locator(".voice-item").first().textContent()) ?? "";
 check("the open page shows the title, summary and the task count without a reload", shown.includes("要約済み") && shown.includes("週末にお礼") && shown.includes("起票したタスク 1件"));
+check("the page counts the day notes the listener AI added", shown.includes("日付の注記 1件"), shown);
 check("the waiting note goes away once summarized", (await p.locator(".voice-item .voice-wait").count()) === 0);
+
+// D: 言葉で探す。全文に当たった所に印が付く
+await p.getByLabel("会話を言葉で探す").fill("柿 お礼");
+await p.getByRole("button", { name: "探す", exact: true }).click();
+await p.locator(".voice-search-note", { hasText: "「柿 お礼」の会話 1件" }).waitFor({ timeout: 10_000 });
+check("search marks the hit in the full text", (await p.locator(".voice-hits mark").count()) > 0 && ((await p.locator(".voice-hits").textContent()) ?? "").includes("柿をいただいた"));
+await p.getByLabel("会話を言葉で探す").fill("北海道");
+await p.getByRole("button", { name: "探す", exact: true }).click();
+await p.locator(".empty", { hasText: "当てはまる会話がありません" }).waitFor({ timeout: 10_000 });
+check("a word in no conversation finds nothing", (await p.locator(".voice-item").count()) === 0);
+await p.getByRole("button", { name: "探すのをやめる" }).click();
+await p.locator(".voice-item").first().waitFor({ timeout: 10_000 });
+
+// F: 残す印。残した会話だけに絞れる
+await p.locator(".voice-item").first().getByRole("button", { name: "残す", exact: true }).click();
+await p.locator(".voice-item .voice-kept").waitFor({ timeout: 10_000 });
+await p.getByLabel("残した会話だけ").check();
+await p.locator(".voice-item .voice-kept").waitFor({ timeout: 10_000 });
+check("the kept-only filter shows the kept conversation", (await p.locator(".voice-item").count()) === 1);
+await p.getByLabel("残した会話だけ").uncheck();
+
+// E: 聞き取りAIが書いたまとめが、画面の上に出る
+const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+const digest = await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: today, text: "区役所の書類と、柿のお礼の話をした" });
+check("the listener AI leaves a day digest", digest.digest?.kind === "day", JSON.stringify(digest).slice(0, 200));
+check("other AIs cannot write a digest", (await mcp("claude-code:app-dev", "voice_add_digest", { kind: "day", period_start: today, text: "x" })).error?.includes("聞き取りAI"));
+await p.goto(`${B}/voice#voice-${conv.id}`);
+await p.reload();
+await p.locator(".voice-digest", { hasText: "柿のお礼の話をした" }).waitFor({ timeout: 10_000 });
+check("the digest shows above the conversations", ((await p.locator(".voice-digest h2").first().textContent()) ?? "").includes("1日のまとめ"));
+check("a conversation can be opened by its anchor", (await p.locator(`#voice-${conv.id}`).count()) === 1);
 await p.screenshot({ path: `${SP}/vc398-list.png`, fullPage: true });
 
 // 消す

@@ -39,7 +39,30 @@ CREATE TABLE IF NOT EXISTS voice_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS voice_digests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  period_start TEXT NOT NULL,
+  period_end TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_digest_period ON voice_digests(kind, period_start);
 `;
+
+/** 後から足した列(#398 の利活用)。作り済みの voice.db にも足す */
+const ADDED_COLUMNS: [string, string][] = [
+  ["keep", "INTEGER NOT NULL DEFAULT 0"],
+  ["note_ids", "TEXT"],
+];
+
+function addColumns(sqlite: Database.Database) {
+  const have = new Set((sqlite.prepare("PRAGMA table_info(voice_conversations)").all() as { name: string }[]).map((c) => c.name));
+  for (const [name, type] of ADDED_COLUMNS) {
+    if (!have.has(name)) sqlite.exec(`ALTER TABLE voice_conversations ADD COLUMN ${name} ${type}`);
+  }
+}
 
 type VoiceDb = BetterSQLite3Database<Record<string, never>>;
 
@@ -59,6 +82,7 @@ export function getVoiceDb(): VoiceDb {
     const sqlite = new Database(p);
     sqlite.pragma("journal_mode = WAL");
     sqlite.exec(VOICE_SQL);
+    addColumns(sqlite);
     g.__voiceDb = drizzle(sqlite);
   }
   return g.__voiceDb;

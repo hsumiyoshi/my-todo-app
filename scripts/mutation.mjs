@@ -982,6 +982,21 @@ const MUTANTS = [
   ["lib/voice/http.ts", "  if (actor !== \"human\") return", "  if (false) return", "#398 AIの鍵で、聞き取りの画面の口を使える"],
   ["app/api/voice/omi/route.ts", "  if (!webhookKeyMatches(req.nextUrl.searchParams.get(\"key\"))) return", "  if (false) return", "#398 Omi の受け口が鍵を確かめない"],
   ["app/api/voice/omi/route.ts", "  return NextResponse.json({});", "  return NextResponse.json({ message: \"受けました\" });", "#398 返事に message を付けて Omi に通知させる"],
+  ["lib/voice/store.ts", "q.split(/\\s+/).slice(0, 5)", "[q]", "#398 空白で区切った言葉を、続いた1語として探す"],
+  ["lib/voice/store.ts", "t.replace(/[\\\\%_]/g, (m) => `\\\\${m}`)", "t", "#398 % や _ を、何にでも当たる印として探す"],
+  ["lib/voice/store.ts", "dayStart(addDays(to, 1))", "dayStart(to)", "#398 終わりの日を含めずに探す"],
+  ["lib/voice/store.ts", "new Date(`${d}T00:00:00+09:00`)", "new Date(`${d}T00:00:00Z`)", "#398 日付を日本時間でなく UTC で区切る"],
+  ["lib/voice/store.ts", "  if (input.kept === true) conds.push(sql`c.keep = 1`);\n", "", "#398 残した会話だけに絞らない"],
+  ["lib/voice/store.ts", "SET keep = ${keep ? 1 : 0}", "SET keep = 1", "#398 残す印を外せない"],
+  ["lib/voice/store.ts", "SELECT * FROM voice_conversations WHERE keep = 1 ORDER BY id", "SELECT * FROM voice_conversations ORDER BY id", "#398 残さない会話もバックアップに入れる"],
+  ["lib/voice/store.ts", "if (kind === \"week\" && new Date(`${s}T00:00:00Z`).getUTCDay() !== 1) throw", "if (false) throw", "#398 月曜でない日から1週の振り返りを書ける"],
+  ["lib/voice/store.ts", "end: kind === \"day\" ? s : addDays(s, 6)", "end: kind === \"day\" ? s : addDays(s, 7)", "#398 1週を8日にする"],
+  ["lib/voice/store.ts", "ON CONFLICT(kind, period_start) DO UPDATE SET text = excluded.text, created_by = excluded.created_by, created_at = excluded.created_at, period_end = excluded.period_end", "ON CONFLICT(kind, period_start) DO NOTHING", "#398 同じ期間のまとめを書き直せない"],
+  ["lib/voice/store.ts", "conversations: conversations.reverse()", "conversations", "#398 まとめの材料を新しい順に渡す"],
+  ["lib/voice/store.ts", " || (x as number) <= 0", "", "#398 0 を日付の注記の番号として残す"],
+  ["lib/voice/store.ts", "  for (const s of c.segments ?? []) {\n", "  for (const s of [] as VoiceSegment[]) {\n", "#398 全文の中で当たった所を返さない"],
+  ["app/api/backup/route.ts", "      kept = String(copyKeptInto(tmp));", "      kept = \"0\";", "#398 残す会話をバックアップに入れない"],
+  ["app/api/voice/[id]/route.ts", "if (typeof body?.keep !== \"boolean\") return", "if (false) return", "#398 残す印に真偽でない値を受ける"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

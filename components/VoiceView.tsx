@@ -1,18 +1,67 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import { showToast } from "./taskActions";
-import { STATE_LABELS, type VoiceConversation, type VoiceSegment } from "@/lib/voice/model";
+import { DIGEST_LABELS, STATE_LABELS, type VoiceConversation, type VoiceDigest, type VoiceSegment } from "@/lib/voice/model";
 
 /**
  * 聞き取り(#398)。Omi アプリから届いた会話を、新しい順に見る。聞き取りAIが付けた要約と、全文を読める。
- * 上の欄に、Omi アプリへ貼る送り先(鍵入りの URL)を出す
+ * 上の欄に、Omi アプリへ貼る送り先(鍵入りの URL)を出す。
+ * 利活用(#398 の D・E・F): 言葉で探す、1日・1週のまとめを読む、残す会話に印を付ける(バックアップに入る)
  */
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short" });
+
+/** 探した言葉に印を付ける */
+function marked(text: string, terms: string[]): ReactNode {
+  const words = terms.filter(Boolean);
+  if (words.length === 0) return text;
+  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  return text.split(re).map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : <Fragment key={i}>{part}</Fragment>));
+}
+
+const periodLabel = (d: VoiceDigest) => {
+  const f = (s: string) => new Date(`${s}T00:00:00+09:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" });
+  return d.kind === "day" ? `${f(d.periodStart)}の${DIGEST_LABELS.day}` : `${f(d.periodStart)}〜${f(d.periodEnd)}の${DIGEST_LABELS.week}`;
+};
+
+/** 聞き取りAIが書いた1日のまとめ・1週の振り返り。いちばん新しい日と週を開き、前の物はたたむ */
+function Digests() {
+  const [digests, setDigests] = useState<VoiceDigest[]>([]);
+  useEffect(() => {
+    void fetch("/api/voice/digests")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setDigests((d?.digests as VoiceDigest[] | undefined) ?? []))
+      .catch(() => {});
+  }, []);
+  if (digests.length === 0) return null;
+  const latest = (["week", "day"] as const).map((k) => digests.find((d) => d.kind === k)).filter((d): d is VoiceDigest => !!d);
+  const older = digests.filter((d) => !latest.includes(d));
+  return (
+    <section className="voice-digests" aria-label="まとめ">
+      {latest.map((d) => (
+        <article key={d.id} className={`voice-digest ${d.kind}`}>
+          <h2>{periodLabel(d)}</h2>
+          <p>{d.text}</p>
+        </article>
+      ))}
+      {older.length > 0 && (
+        <details className="voice-digest-older">
+          <summary>前のまとめ({older.length}件)</summary>
+          {older.map((d) => (
+            <article key={d.id} className={`voice-digest ${d.kind}`}>
+              <h2>{periodLabel(d)}</h2>
+              <p>{d.text}</p>
+            </article>
+          ))}
+        </details>
+      )}
+    </section>
+  );
+}
 
 function speakerLabel(s: VoiceSegment): string {
   if (s.isUser) return "自分";
@@ -63,8 +112,25 @@ function Settings() {
   );
 }
 
-function Conversation({ c, onDeleted }: { c: VoiceConversation; onDeleted: () => void }) {
+function Conversation({ c, terms, onChanged }: { c: VoiceConversation; terms: string[]; onChanged: () => void }) {
   const [segments, setSegments] = useState<VoiceSegment[] | null>(null);
+  const [keep, setKeep] = useState(c.keep);
+  useEffect(() => setKeep(c.keep), [c.keep]);
+  const toggleKeep = async () => {
+    const next = !keep;
+    setKeep(next);
+    const r = await fetch(`/api/voice/${c.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keep: next }),
+    }).catch(() => null);
+    if (!r?.ok) {
+      setKeep(!next);
+      showToast({ text: "印を付けられませんでした", tone: "error" });
+      return;
+    }
+    showToast({ text: next ? "残す会話にしました。毎日のバックアップに入ります" : "残す印を外しました" });
+  };
   const toggle = async () => {
     if (segments) return setSegments(null);
     const r = await fetch(`/api/voice/${c.id}`).catch(() => null);
@@ -75,25 +141,42 @@ function Conversation({ c, onDeleted }: { c: VoiceConversation; onDeleted: () =>
     const r = await fetch(`/api/voice/${c.id}`, { method: "DELETE" }).catch(() => null);
     if (r?.ok) {
       showToast({ text: "会話を消しました" });
-      onDeleted();
+      onChanged();
     }
   };
+  const made = [
+    c.taskIds.length > 0 ? `起票したタスク ${c.taskIds.length}件` : "",
+    c.noteIds.length > 0 ? `日付の注記 ${c.noteIds.length}件` : "",
+  ].filter(Boolean);
   return (
-    <li className={`voice-item ${c.state}`}>
+    <li className={`voice-item ${c.state}`} id={`voice-${c.id}`}>
       <div className="voice-head">
         <span className="voice-time">
           {dayOf(c.startedAt)} {timeOf(c.startedAt)}〜{timeOf(c.lastAt)}
         </span>
         <span className={`voice-state ${c.state}`}>{STATE_LABELS[c.state]}</span>
         <span className="voice-chars">{c.chars}字</span>
+        {keep && <span className="voice-kept">残す</span>}
       </div>
-      <div className="voice-title">{c.title ?? c.preview}</div>
-      {c.summary && <p className="voice-summary">{c.summary}</p>}
+      <div className="voice-title">{marked(c.title ?? c.preview, terms)}</div>
+      {c.summary && <p className="voice-summary">{marked(c.summary, terms)}</p>}
+      {c.hits && c.hits.some((h) => h.field === "segment") && (
+        <ul className="voice-hits" aria-label="当たった所">
+          {c.hits
+            .filter((h) => h.field === "segment")
+            .map((h) => (
+              <li key={h.segmentId}>{marked(h.snippet, terms)}</li>
+            ))}
+        </ul>
+      )}
       {c.state !== "processed" && <p className="voice-wait">{WAIT_NOTES[c.state]}</p>}
-      {c.taskIds.length > 0 && <p className="voice-tasks">起票したタスク {c.taskIds.length}件</p>}
+      {made.length > 0 && <p className="voice-tasks">{made.join("・")}</p>}
       <div className="voice-actions">
         <button type="button" className="link-btn" onClick={() => void toggle()}>
           {segments ? "全文を閉じる" : "全文を見る"}
+        </button>
+        <button type="button" className="link-btn" aria-pressed={keep} onClick={() => void toggleKeep()}>
+          {keep ? "残す印を外す" : "残す"}
         </button>
         <button type="button" className="link-btn danger" onClick={() => void remove()}>
           消す
@@ -104,7 +187,7 @@ function Conversation({ c, onDeleted }: { c: VoiceConversation; onDeleted: () =>
           {segments.map((s) => (
             <li key={s.id} className={s.isUser ? "me" : "other"}>
               <span className="voice-speaker">{speakerLabel(s)}</span>
-              <span className="voice-text">{s.text}</span>
+              <span className="voice-text">{marked(s.text, terms)}</span>
             </li>
           ))}
         </ol>
@@ -126,14 +209,31 @@ export default function VoiceView() {
   const router = useRouter();
   const [items, setItems] = useState<VoiceConversation[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // 言葉で探す(#398 の D)。入力中の言葉と、探している言葉を分ける(打つたびに探さない)
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [keptOnly, setKeptOnly] = useState(false);
+  const terms = query.split(/\s+/).filter(Boolean);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/voice").catch(() => null);
+    const params = new URLSearchParams();
+    if (query) params.set("q", query);
+    if (keptOnly) params.set("kept", "1");
+    const res = await fetch(`/api/voice${params.size ? `?${params}` : ""}`).catch(() => null);
     if (res?.status === 401) return router.push("/login");
     if (!res?.ok) return setFailed(true);
     setFailed(false);
     setItems(((await res.json()) as { conversations: VoiceConversation[] }).conversations);
-  }, [router]);
+  }, [router, query, keptOnly]);
+
+  // 通知やタスクから /voice#voice-12 で開いた時は、その会話まで送る
+  const [jumped, setJumped] = useState(false);
+  useEffect(() => {
+    if (jumped || !items) return;
+    const target = window.location.hash ? document.getElementById(window.location.hash.slice(1)) : null;
+    if (target) target.scrollIntoView({ block: "start" });
+    setJumped(true);
+  }, [items, jumped]);
 
   useEffect(() => {
     void load();
@@ -163,16 +263,59 @@ export default function VoiceView() {
         </div>
       </div>
       <Settings />
+      <Digests />
+      <form
+        className="voice-search"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery(draft.trim());
+        }}
+      >
+        <input
+          type="search"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="言葉で探す"
+          aria-label="会話を言葉で探す"
+          enterKeyHint="search"
+        />
+        <button type="submit" className="btn small">
+          探す
+        </button>
+        <label className="voice-kept-only">
+          <input type="checkbox" checked={keptOnly} onChange={(e) => setKeptOnly(e.target.checked)} />
+          残した会話だけ
+        </label>
+      </form>
+      {query && items && (
+        <p className="voice-search-note">
+          「{query}」の会話 {items.length}件{" "}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setDraft("");
+              setQuery("");
+            }}
+          >
+            探すのをやめる
+          </button>
+        </p>
+      )}
       {failed && (
         <p className="voice-error" role="alert">
           読み込めませんでした。電波を確かめてください
         </p>
       )}
-      {items && items.length === 0 && <p className="empty">まだ会話がありません。Omi アプリに送り先を入れると、話すそばから届きます</p>}
+      {items && items.length === 0 && !query && !keptOnly && (
+        <p className="empty">まだ会話がありません。Omi アプリに送り先を入れると、話すそばから届きます</p>
+      )}
+      {items && items.length === 0 && (query || keptOnly) && <p className="empty">当てはまる会話がありません</p>}
       {items && items.length > 0 && (
         <ul className="voice-list">
           {items.map((c) => (
-            <Conversation key={c.id} c={c} onDeleted={() => void load()} />
+            <Conversation key={c.id} c={c} terms={terms} onChanged={() => void load()} />
           ))}
         </ul>
       )}
