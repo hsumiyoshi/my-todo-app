@@ -5,6 +5,8 @@ import { listUnreviewed, promoteScheduled, releaseStaleAssignments, STALE_BUNDLE
 import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
 import { purgeCapturePhotos } from "./attachments";
+import { markNotified } from "./suggest/store";
+import { suggestionNotice } from "./suggest/timing";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -95,6 +97,8 @@ function titles(list: Task[], max = 4): string {
 export interface ReminderJobResult {
   promoted: number;
   digestSent: boolean;
+  /** AIのおすすめ(#401)を知らせたか */
+  suggestSent: boolean;
   pushDelivered: number;
 }
 
@@ -103,6 +107,7 @@ export interface ReminderJobResult {
  * 1. 予定日が来たBacklogタスクをTodoへ浮上
  * 2. 朝以降の最初の実行で、その日のダイジェストを1回だけプッシュ通知
  *    (浮上したタスク / 期限超過 / 今日期限 / 明日期限)
+ * 3. AIのおすすめ(#401)があれば、いつもアプリを開く時刻に1回だけプッシュ通知
  */
 export async function runReminderJob(): Promise<ReminderJobResult> {
   const promoted = promoteScheduled();
@@ -172,5 +177,19 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     markSent("daily_digest", today);
   }
 
-  return { promoted: promoted.length, digestSent, pushDelivered };
+  // AIのおすすめ(#401): 開きそうな時刻に1日1回。おすすめが出た後に開いていれば、画面で見えたので送らない
+  let suggestSent = false;
+  if (pushEnabled() && !alreadySent("suggestions", today)) {
+    const r = suggestionNotice();
+    if ("notice" in r) {
+      pushDelivered += await sendPushToAll({ title: r.notice.title, body: r.notice.body, url: r.notice.url, tag: "suggestions" });
+      markNotified(r.notice.ids);
+      markSent("suggestions", today);
+      suggestSent = true;
+    } else if (r.skip === "seen" && r.ids) {
+      markNotified(r.ids);
+    }
+  }
+
+  return { promoted: promoted.length, digestSent, suggestSent, pushDelivered };
 }

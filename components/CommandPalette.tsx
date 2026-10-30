@@ -45,6 +45,7 @@ const NAV_ITEMS: NavItem[] = [
   { kind: "nav", label: "依存図", path: "/deps" },
   { kind: "nav", label: "リファレンス", path: "/reference" },
   { kind: "nav", label: "お返し帳(もらった物・してもらったこと)", path: "/okaeshi" },
+  { kind: "nav", label: "AIのおすすめ(リマインドと提案)", path: "/suggest" },
 ];
 
 /** Cmd/Ctrl+K のコマンドパレット: ビュー移動 + タスク横断検索(タイトル・説明・コメント) */
