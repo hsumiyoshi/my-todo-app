@@ -9,7 +9,8 @@
 | 名前 | 何の鍵か | 置き場所 | 漏れた時に取られる物 |
 | --- | --- | --- | --- |
 | APP_PASSWORD(my-todo) | ハルキのログイン | fly の secrets | 全部(読み書き・承認・書き出し) |
-| API_TOKEN(my-todo) | 全員で使うAIの鍵 | fly の secrets と、AIの環境の TODO_API_TOKEN | タスク・写真・書き出し・お返し帳(金額の目安を含む) |
+| API_TOKEN(my-todo) | 全員で使うAIの鍵 | fly の secrets と、AIの環境の TODO_API_TOKEN | タスク・写真・書き出し・お返し帳(金額の目安を含む)・聞き取りの全文 |
+| 聞き取りの送り先の鍵(my-todo) | Omi から文字起こしを受ける URL の key | voice.db と、iPhone の Omi アプリ | 偽の会話を送り込める(全文は読めない)。聞き取りの画面の「鍵を作り直す」で止める |
 | 用途ごとの鍵(my-todo) | AIごと・cron・知らせ・バックアップ | 「守り」の画面で発行。値は使う所にだけ置く | その用途の範囲だけ |
 | BACKUP_AGE_RECIPIENT(my-todo) | バックアップを暗号にする公開鍵 | fly の secrets | 何も取られない(公開鍵) |
 | age の秘密鍵 | バックアップを戻す鍵 | ハルキの手元だけ(パスワード管理アプリ) | 控えたバックアップの中身 |
