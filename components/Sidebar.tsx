@@ -200,6 +200,15 @@ export default function Sidebar() {
           <span className="nav-label">お返し帳</span>
         </Link>
         <Link
+          href="/suggest"
+          className={`nav-item ${pathname === "/suggest" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 1.5a4.5 4.5 0 0 0-2.5 8.2V11.5h5V9.7A4.5 4.5 0 0 0 8 1.5zM6 13.5h4" />
+          </svg>
+          <span className="nav-label">AIのおすすめ</span>
+        </Link>
+        <Link
           href="/stats"
           className={`nav-item stats-link ${pathname === "/stats" ? "active" : ""}`}
         >

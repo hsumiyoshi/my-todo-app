@@ -946,6 +946,22 @@ const MUTANTS = [
   ["lib/okaeshi/store.ts", "ORDER BY date DESC, id DESC LIMIT", "ORDER BY date DESC, id LIMIT", "#382 同じ日の記録を古い方から並べる"],
   ["lib/okaeshi/store.ts", "GROUP BY person ORDER BY last DESC, name", "GROUP BY person ORDER BY name", "#382 人の候補を、新しい記録のある人から並べない"],
   ["lib/okaeshi/http.ts", "  if (actor !== \"human\") return", "  if (false) return", "#382 AIの鍵で、お返し帳の画面の口を使える"],
+  ["lib/suggest/store.ts", "  if (!actor.startsWith(\"ai:\")) throw", "  if (false) throw", "#401 人間もおすすめを出せる"],
+  ["lib/suggest/store.ts", "      if (t.assigneeType === \"ai\") throw", "      if (false) throw", "#401 AI担当のタスクをリマインドできる"],
+  ["lib/suggest/store.ts", "    if (openTitles.has(key)) throw", "    if (false) throw", "#401 今あるタスクと同じ物を提案できる"],
+  ["lib/suggest/store.ts", "    tx.run(sql`UPDATE suggestions SET state = 'expired' WHERE state = 'open'`);\n", "", "#401 前の組を下げない"],
+  ["lib/suggest/store.ts", "if (n > LIMITS[kind]) throw", "if (n > LIMITS[kind] + 1) throw", "#401 決まりより1件多く出せる"],
+  ["lib/suggest/store.ts", "d.task_id === t.id && d.answered_at >= cut", "d.task_id === t.id", "#401 要らないと答えたリマインドを14日過ぎても出せない"],
+  ["lib/suggest/store.ts", "...(t.status === \"inbox\" || t.status === \"backlog\" ? { status: \"todo\" } : {})", "", "#401 今日やるでも Backlog のままにする"],
+  ["lib/suggest/store.ts", "    if (r.kind === \"remind\" && (!t || !OPEN_TASK.includes(t.status) || t.assigneeType === \"ai\")) {", "    if (r.kind === \"remind\" && !t) {", "#401 終わったタスクのリマインドを出し続ける"],
+  ["lib/suggest/store.ts", "if (s.state !== \"open\") throw", "if (false) throw", "#401 答えたおすすめに、もう一度答えられる"],
+  ["lib/suggest/context.ts", "    if (r.scheduled_date && r.scheduled_date > today && !overdue) continue;\n", "", "#401 寝かせた物をリマインドの候補にする"],
+  ["lib/suggest/context.ts", "    if (since < every * 0.8) continue;", "    if (since < every * 0.2) continue;", "#401 いつもの間隔より前に、繰り返しを出す"],
+  ["lib/suggest/context.ts", "    if (!key || open.has(key) || seen.has(key)) continue;", "    if (!key || seen.has(key)) continue;", "#401 去年の物を、今あるタスクと同じでも出す"],
+  ["lib/suggest/timing.ts", "    if (!first.has(day)) first.set(day, d.getHours());", "    first.set(day, d.getHours());", "#401 その日の最後に開いた時刻で見積もる"],
+  ["lib/suggest/timing.ts", "  if (first.size < MIN_DAYS) return null;", "  if (first.size < 1) return null;", "#401 記録が1日でも時刻を見積もる"],
+  ["lib/suggest/timing.ts", "  if (seen) return { skip: \"seen\", ids };", "", "#401 おすすめが出た後に開いていても知らせる"],
+  ["app/api/suggestions/route.ts", "  if (actor !== \"human\") return", "  if (false) return", "#401 AIの鍵で、おすすめの画面の口を使える"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

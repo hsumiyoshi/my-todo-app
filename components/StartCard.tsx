@@ -124,9 +124,9 @@ export default function StartCard({ compact = false }: { compact?: boolean }) {
 /**
  * ホーム以外の画面の上に出す1行の「今日の始め」(#359)。アプリはホームでなく、前に開いていた画面
  * (Todo・AI など)で開くことが多く、ホームのカードだけでは目に入らなかった。
- * 判断の画面(今日の始め・週次レビュー・Inbox 整理・写真の取り込み)とタスクの画面には出さない
+ * 判断の画面(今日の始め・週次レビュー・Inbox 整理・写真の取り込み・AIのおすすめ)とタスクの画面には出さない
  */
-const NO_BANNER = /^\/(start|weekly|process|capture|security|tasks\/.*)?$/;
+const NO_BANNER = /^\/(start|weekly|process|capture|security|suggest|tasks\/.*)?$/;
 
 export function StartBanner() {
   const pathname = usePathname();

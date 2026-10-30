@@ -51,6 +51,7 @@ import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, set
 import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
+import { registerSuggestTools } from "@/lib/suggest/mcp";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -902,6 +903,8 @@ const handler = createMcpHandler(
 
     // 区画(プラグイン)の道具。お返し帳は、プライベートAIと事業AIだけが自分の冊を使う(#382)
     registerOkaeshiTools(server, { actor: currentActor, today: todayStr });
+    // AIのおすすめ(#401)。AIが材料を読み、リマインドと提案を出す
+    registerSuggestTools(server, { actor: currentActor, today: todayStr });
   },
   { serverInfo: { name: "my-todo", version: "0.3.0" } }
 );
