@@ -14,8 +14,32 @@ export const STATE_LABELS: Record<VoiceState, string> = {
   processed: "要約済み",
 };
 
-/** 要約の長さの上限 */
-export const MAX_LEN = { title: 80, summary: 2000 } as const;
+/** 要約・まとめの長さの上限 */
+export const MAX_LEN = { title: 80, summary: 2000, digest: 4000 } as const;
+
+/** まとめの種類。day: 1日のまとめ / week: 1週の振り返り(月曜〜日曜) */
+export type DigestKind = "day" | "week";
+
+export const DIGEST_LABELS: Record<DigestKind, string> = { day: "1日のまとめ", week: "1週の振り返り" };
+
+export interface VoiceDigest {
+  id: number;
+  kind: DigestKind;
+  /** 期間の最初の日と最後の日(日本時間の YYYY-MM-DD) */
+  periodStart: string;
+  periodEnd: string;
+  text: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** 言葉で探した時に、当たった所の前後 */
+export interface VoiceHit {
+  /** title / summary / segment */
+  field: "title" | "summary" | "segment";
+  segmentId?: number;
+  snippet: string;
+}
 
 export interface VoiceSegment {
   id: number;
@@ -36,9 +60,15 @@ export interface VoiceConversation {
   title: string | null;
   summary: string | null;
   taskIds: string[];
+  /** 聞き取りAIが付けた日付の注記(#398 の A) */
+  noteIds: number[];
+  /** 人間が「残す」にした会話。バックアップに入る(#398 の F) */
+  keep: boolean;
   processedBy: string | null;
   processedAt: string | null;
   /** 一覧で見せる書き出し */
   preview: string;
   segments?: VoiceSegment[];
+  /** 言葉で探した時だけ付く */
+  hits?: VoiceHit[];
 }
