@@ -9,7 +9,7 @@
 // 環境変数
 //   TODO_API_TOKEN  必須。AIとして接続するトークン
 //   TODO_URL        既定 https://sumiyoshi-todo.fly.dev
-//   VOICE_ACTOR     既定 claude-code:voice
+//   VOICE_ACTOR     既定 claude-code:voice。おすすめAI(#401)は claude-code:suggest にして呼ぶ
 //
 // 結果の本文を標準出力に出す。道具がエラーを返したら終了コード 1、認証に失敗したら 2
 
