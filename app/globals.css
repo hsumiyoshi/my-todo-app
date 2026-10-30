@@ -9244,6 +9244,8 @@ body:has(.ai-page textarea:focus) .capture-fab {
     right: 10px;
     bottom: calc(78px + env(safe-area-inset-bottom));
     justify-content: space-between;
+    /* 左下の写真の取り込みボタンに、選んだ数が隠れないように空ける */
+    padding-left: 64px;
   }
 }
 .merge-dialog {
