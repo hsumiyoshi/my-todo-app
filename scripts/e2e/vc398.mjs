@@ -81,6 +81,7 @@ check("the waiting note goes away once summarized", (await p.locator(".voice-ite
 await p.getByLabel("会話を言葉で探す").fill("柿 お礼");
 await p.getByRole("button", { name: "探す", exact: true }).click();
 await p.locator(".voice-search-note", { hasText: "「柿 お礼」の会話 1件" }).waitFor({ timeout: 10_000 });
+await p.locator(".voice-hits mark").first().waitFor({ timeout: 10_000 }).catch(() => {});
 check("search marks the hit in the full text", (await p.locator(".voice-hits mark").count()) > 0 && ((await p.locator(".voice-hits").textContent()) ?? "").includes("柿をいただいた"));
 await p.getByLabel("会話を言葉で探す").fill("北海道");
 await p.getByRole("button", { name: "探す", exact: true }).click();

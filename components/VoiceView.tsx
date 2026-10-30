@@ -213,6 +213,8 @@ export default function VoiceView() {
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [keptOnly, setKeptOnly] = useState(false);
+  // 一覧がどの言葉で探した結果か。探し直している間に、前の結果の件数を出さない
+  const [itemsQuery, setItemsQuery] = useState("");
   const terms = query.split(/\s+/).filter(Boolean);
 
   const load = useCallback(async () => {
@@ -224,6 +226,7 @@ export default function VoiceView() {
     if (!res?.ok) return setFailed(true);
     setFailed(false);
     setItems(((await res.json()) as { conversations: VoiceConversation[] }).conversations);
+    setItemsQuery(query);
   }, [router, query, keptOnly]);
 
   // 通知やタスクから /voice#voice-12 で開いた時は、その会話まで送る
@@ -288,7 +291,7 @@ export default function VoiceView() {
           残した会話だけ
         </label>
       </form>
-      {query && items && (
+      {query && items && itemsQuery === query && (
         <p className="voice-search-note">
           「{query}」の会話 {items.length}件{" "}
           <button
