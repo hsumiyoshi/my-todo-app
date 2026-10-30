@@ -43,6 +43,7 @@ await p.reload();
 const item = p.locator(".voice-item").first();
 await item.waitFor({ timeout: 10_000 });
 check("the conversation shows while it goes on", ((await item.textContent()) ?? "").includes("話している途中") && ((await item.textContent()) ?? "").includes("来週の水曜までに区役所"));
+check("a note says when the summary comes", ((await item.locator(".voice-wait").textContent()) ?? "").includes("話し終えて2分"));
 await item.getByRole("button", { name: "全文を見る" }).click();
 await item.locator(".voice-segments li").nth(1).waitFor({ timeout: 10_000 });
 const lines = await item.locator(".voice-segments li").allTextContents();
@@ -61,10 +62,11 @@ const done = await mcp("claude-code:voice", "voice_done", { id: conv.id, title: 
 check("the listener AI leaves a summary", done.conversation?.state === "processed", JSON.stringify(done).slice(0, 200));
 check("a summary cannot be left twice", (await mcp("claude-code:voice", "voice_done", { id: conv.id, title: "x", summary: "y" })).error?.includes("もう要約"));
 
-await p.reload();
-await p.locator(".voice-item", { hasText: "区役所の書類と柿のお礼" }).waitFor({ timeout: 10_000 });
+// 開いたままの画面が、読み直さなくても要約を出す(#398 の差し戻し: 要約が出ていないと見えた)
+await p.locator(".voice-item", { hasText: "区役所の書類と柿のお礼" }).waitFor({ timeout: 25_000 });
 const shown = (await p.locator(".voice-item").first().textContent()) ?? "";
-check("the page shows the title, summary and the task count", shown.includes("要約済み") && shown.includes("週末にお礼") && shown.includes("起票したタスク 1件"));
+check("the open page shows the title, summary and the task count without a reload", shown.includes("要約済み") && shown.includes("週末にお礼") && shown.includes("起票したタスク 1件"));
+check("the waiting note goes away once summarized", (await p.locator(".voice-item .voice-wait").count()) === 0);
 await p.screenshot({ path: `${SP}/vc398-list.png`, fullPage: true });
 
 // 消す

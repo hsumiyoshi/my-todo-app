@@ -89,6 +89,7 @@ function Conversation({ c, onDeleted }: { c: VoiceConversation; onDeleted: () =>
       </div>
       <div className="voice-title">{c.title ?? c.preview}</div>
       {c.summary && <p className="voice-summary">{c.summary}</p>}
+      {c.state !== "processed" && <p className="voice-wait">{WAIT_NOTES[c.state]}</p>}
       {c.taskIds.length > 0 && <p className="voice-tasks">起票したタスク {c.taskIds.length}件</p>}
       <div className="voice-actions">
         <button type="button" className="link-btn" onClick={() => void toggle()}>
@@ -112,6 +113,15 @@ function Conversation({ c, onDeleted }: { c: VoiceConversation; onDeleted: () =>
   );
 }
 
+/** 要約を待つ間の一言。区切りと要約にかかる時間の目安を出す(#398 の差し戻し: 要約が出ていないと見えた) */
+const WAIT_NOTES: Record<"open" | "closed", string> = {
+  open: "話し終えて2分たつと会話を区切り、聞き取りAIが要約します",
+  closed: "聞き取りAIが要約しています。数分で出ます",
+};
+
+/** 要約を待つ会話がある間、画面を読み直す間隔 */
+const POLL_MS = 15_000;
+
 export default function VoiceView() {
   const router = useRouter();
   const [items, setItems] = useState<VoiceConversation[] | null>(null);
@@ -133,6 +143,16 @@ export default function VoiceView() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [load]);
+
+  // 要約を待つ会話がある間は、開いたままでも読み直す(閉じれば待たない)
+  const waiting = !!items?.some((c) => c.state !== "processed");
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void load();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, load]);
 
   return (
     <>
