@@ -52,6 +52,7 @@ import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
+import { registerVoiceTools } from "@/lib/voice/mcp";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -905,6 +906,8 @@ const handler = createMcpHandler(
     registerOkaeshiTools(server, { actor: currentActor, today: todayStr });
     // AIのおすすめ(#401)。AIが材料を読み、リマインドと提案を出す
     registerSuggestTools(server, { actor: currentActor, today: todayStr });
+    // 聞き取り(#398)。会話の全文は、名指しのAIだけが読む
+    registerVoiceTools(server, { actor: currentActor });
   },
   { serverInfo: { name: "my-todo", version: "0.3.0" } }
 );
