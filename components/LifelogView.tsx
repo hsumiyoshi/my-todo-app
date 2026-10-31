@@ -1,0 +1,260 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import AttentionBell from "./AttentionBell";
+import { showToast } from "./taskActions";
+import {
+  KIND_LABELS,
+  type AppData,
+  type HealthData,
+  type LifelogEvent,
+  type LifelogKind,
+  type LocationData,
+  type PaymentData,
+  type WebData,
+} from "@/lib/lifelog/model";
+
+/**
+ * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに時刻順で見返す。
+ * 上の欄に、送り手に書く受け口の URL と鍵を出す。日付は日本時間で区切る
+ */
+
+const TZ = "Asia/Tokyo";
+const todayJst = () => new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
+const shiftDay = (d: string, n: number) => new Date(new Date(`${d}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+const dayLabel = (d: string) => new Date(`${d}T00:00:00+09:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", timeZone: TZ });
+const yen = (n: number) => `¥${n.toLocaleString("ja-JP")}`;
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+/** 見返す時に絞れる種類(健康は1日1件なので上にまとめて出す) */
+const FILTERS: LifelogKind[] = ["location", "payment", "app", "web"];
+
+function Settings() {
+  const [key, setKey] = useState<string | null>(null);
+  useEffect(() => {
+    void fetch("/api/lifelog/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setKey(d?.key ?? null))
+      .catch(() => {});
+  }, []);
+  const url = typeof window === "undefined" ? "" : `${window.location.origin}/api/lifelog/in`;
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({ text: `${what}をコピーしました` });
+    } catch {
+      showToast({ text: "コピーできませんでした。欄を長押しして選んでください", tone: "error" });
+    }
+  };
+  const rotate = async () => {
+    if (!window.confirm("鍵を作り直しますか。ショートカットと Edge の拡張の鍵も書き直す必要があります")) return;
+    const r = await fetch("/api/lifelog/settings", { method: "POST" }).catch(() => null);
+    if (r?.ok) setKey(((await r.json()) as { key: string }).key);
+  };
+  return (
+    <details className="lifelog-settings">
+      <summary>送り手の設定(受け口と鍵)</summary>
+      <p className="lifelog-note">
+        ショートカットと Edge の拡張に、この2つを書きます。送り方は docs/LIFELOG.md にあります。鍵は見出し X-Lifelog-Key に入れます。
+      </p>
+      <div className="lifelog-field">
+        <input readOnly value={url} aria-label="受け口の URL" onFocus={(e) => e.currentTarget.select()} />
+        <button type="button" className="btn small" onClick={() => void copy(url, "受け口")}>
+          コピー
+        </button>
+      </div>
+      <div className="lifelog-field">
+        <input readOnly value={key ?? ""} aria-label="記録庫の鍵" onFocus={(e) => e.currentTarget.select()} />
+        <button type="button" className="btn small" disabled={!key} onClick={() => void copy(key ?? "", "鍵")}>
+          コピー
+        </button>
+      </div>
+      <p className="lifelog-note">鍵はチャットやメモに貼らないでください。漏れたら作り直します。</p>
+      <button type="button" className="link-btn" onClick={() => void rotate()}>
+        鍵を作り直す
+      </button>
+    </details>
+  );
+}
+
+const LOCATION_EVENTS: Record<string, string> = { arrive: "到着", leave: "出発", hourly: "現在地" };
+
+function Line({ e }: { e: LifelogEvent }) {
+  if (e.kind === "location") {
+    const d = e.data as LocationData;
+    const where = d.place ?? `${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}`;
+    return (
+      <>
+        <span className="lifelog-main">
+          {LOCATION_EVENTS[d.event ?? "hourly"]} {where}
+        </span>
+        <a className="lifelog-sub" href={`https://maps.apple.com/?q=${d.lat},${d.lon}`} target="_blank" rel="noopener noreferrer">
+          地図
+        </a>
+      </>
+    );
+  }
+  if (e.kind === "payment") {
+    const d = e.data as PaymentData;
+    return (
+      <>
+        <span className="lifelog-main">
+          {d.merchant}
+          {d.amount !== undefined && <span className="lifelog-amount"> {yen(d.amount)}</span>}
+        </span>
+        {d.card && <span className="lifelog-sub">{d.card}</span>}
+      </>
+    );
+  }
+  if (e.kind === "app") {
+    const d = e.data as AppData;
+    return (
+      <span className="lifelog-main">
+        {d.app} を{d.action === "open" ? "開いた" : "閉じた"}
+      </span>
+    );
+  }
+  const d = e.data as WebData;
+  return (
+    <>
+      <a className="lifelog-main" href={d.url} target="_blank" rel="noopener noreferrer">
+        {d.title || hostOf(d.url)}
+      </a>
+      <span className="lifelog-sub">
+        {hostOf(d.url)}
+        {d.local === false ? "・別の端末" : ""}
+      </span>
+    </>
+  );
+}
+
+export default function LifelogView() {
+  const router = useRouter();
+  const [day, setDay] = useState(todayJst);
+  const [events, setEvents] = useState<LifelogEvent[] | null>(null);
+  const [health, setHealth] = useState<HealthData | null>(null);
+  const [recent, setRecent] = useState<{ day: string; counts: Partial<Record<LifelogKind, number>> }[]>([]);
+  const [only, setOnly] = useState<LifelogKind | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/lifelog?day=${day}`).catch(() => null);
+    if (res?.status === 401) return router.push("/login");
+    if (!res?.ok) return setFailed(true);
+    setFailed(false);
+    const d = (await res.json()) as { events: LifelogEvent[]; health: HealthData | null };
+    setEvents(d.events);
+    setHealth(d.health);
+  }, [day, router]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    void fetch("/api/lifelog/days")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setRecent(d?.days ?? []))
+      .catch(() => {});
+  }, []);
+
+  const remove = async (e: LifelogEvent) => {
+    if (!window.confirm("この記録を消しますか。元には戻せません")) return;
+    const r = await fetch(`/api/lifelog/${e.id}`, { method: "DELETE" }).catch(() => null);
+    if (r?.ok) {
+      showToast({ text: "記録を消しました" });
+      void load();
+    }
+  };
+
+  const count = (k: LifelogKind) => events?.filter((e) => e.kind === k).length ?? 0;
+  const spent = events?.reduce((s, e) => s + (e.kind === "payment" ? ((e.data as PaymentData).amount ?? 0) : 0), 0) ?? 0;
+  const shown = events?.filter((e) => !only || e.kind === only) ?? [];
+  const today = todayJst();
+
+  return (
+    <>
+      <div className="page-header">
+        <h1 className="view-title">記録庫</h1>
+        <div className="header-tools">
+          <AttentionBell />
+        </div>
+      </div>
+      <Settings />
+      <nav className="lifelog-days" aria-label="日付">
+        <button type="button" className="btn small" onClick={() => setDay(shiftDay(day, -1))}>
+          前の日
+        </button>
+        <input type="date" value={day} max={today} aria-label="見る日" onChange={(e) => e.target.value && setDay(e.target.value)} />
+        <button type="button" className="btn small" disabled={day >= today} onClick={() => setDay(shiftDay(day, 1))}>
+          次の日
+        </button>
+      </nav>
+      {recent.length > 0 && (
+        <div className="lifelog-recent" aria-label="記録のある日">
+          {recent.slice(0, 10).map((r) => (
+            <button key={r.day} type="button" className={`lifelog-chip ${r.day === day ? "active" : ""}`} onClick={() => setDay(r.day)}>
+              {dayLabel(r.day)}
+            </button>
+          ))}
+        </div>
+      )}
+      {failed && (
+        <p className="lifelog-error" role="alert">
+          読み込めませんでした。電波を確かめてください
+        </p>
+      )}
+      {events && (
+        <section className="lifelog-summary" aria-label={`${dayLabel(day)}のまとめ`}>
+          <h2>{dayLabel(day)}</h2>
+          {health && (
+            <p className="lifelog-health">
+              {[
+                health.steps !== undefined ? `${health.steps.toLocaleString("ja-JP")}歩` : "",
+                health.distanceKm !== undefined ? `${health.distanceKm}km` : "",
+                health.floors !== undefined ? `${health.floors}階` : "",
+              ]
+                .filter(Boolean)
+                .join("・")}
+            </p>
+          )}
+          <div className="lifelog-filters">
+            <button type="button" className={`lifelog-chip ${only === null ? "active" : ""}`} onClick={() => setOnly(null)}>
+              すべて {events.length}
+            </button>
+            {FILTERS.map((k) => (
+              <button key={k} type="button" className={`lifelog-chip ${only === k ? "active" : ""}`} onClick={() => setOnly(only === k ? null : k)}>
+                {KIND_LABELS[k]} {count(k)}
+              </button>
+            ))}
+          </div>
+          {count("payment") > 0 && <p className="lifelog-spent">決済の合計 {yen(spent)}</p>}
+        </section>
+      )}
+      {events && shown.length === 0 && <p className="empty">この日の記録はありません</p>}
+      {shown.length > 0 && (
+        <ol className="lifelog-list">
+          {shown.map((e) => (
+            <li key={e.id} className={`lifelog-item kind-${e.kind}`}>
+              <span className="lifelog-time">{timeOf(e.at)}</span>
+              <span className="lifelog-kind">{KIND_LABELS[e.kind]}</span>
+              <span className="lifelog-body">
+                <Line e={e} />
+              </span>
+              <button type="button" className="link-btn lifelog-del" aria-label="この記録を消す" onClick={() => void remove(e)}>
+                消す
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}

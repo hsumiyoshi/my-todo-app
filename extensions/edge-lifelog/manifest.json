@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "my-todo 記録庫(閲覧の記録)",
+  "version": "1.0.0",
+  "description": "Edge の閲覧の記録を、my-todo の記録庫(#406)に送る",
+  "permissions": ["history", "storage", "alarms"],
+  "host_permissions": ["https://sumiyoshi-todo.fly.dev/*"],
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "action": { "default_title": "記録庫に送る", "default_popup": "options.html" }
+}

@@ -42,6 +42,7 @@ export default function MobileNav() {
     okaeshi: "お返し帳",
     suggest: "AIのおすすめ",
     voice: "聞き取り",
+    lifelog: "記録庫",
   };
   const fabLabel = isHorizon
     ? "ホライズン"
@@ -361,6 +362,16 @@ export default function MobileNav() {
                 <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" />
               </svg>
               <span className="sheet-label">聞き取り</span>
+            </Link>
+            <Link
+              href="/lifelog"
+              className={`sheet-item ${current === "lifelog" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 6h12M5.5 1.5v2M10.5 1.5v2M5 9h2M9 9h2M5 11.5h2" />
+              </svg>
+              <span className="sheet-label">記録庫</span>
             </Link>
             <Link
               href="/security"

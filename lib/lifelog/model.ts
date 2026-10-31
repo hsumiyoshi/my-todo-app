@@ -1,0 +1,72 @@
+/**
+ * 記録庫(#406)の型と決まり。画面からも読むので、データベースに触らない
+ */
+
+/** location: 位置 / payment: 決済 / app: アプリ利用 / health: 健康(1日1件) / web: 閲覧 */
+export const KINDS = ["location", "payment", "app", "health", "web"] as const;
+export type LifelogKind = (typeof KINDS)[number];
+
+export const KIND_LABELS: Record<LifelogKind, string> = {
+  location: "位置",
+  payment: "決済",
+  app: "アプリ",
+  health: "健康",
+  web: "閲覧",
+};
+
+export interface LocationData {
+  lat: number;
+  lon: number;
+  /** 到着・出発の時の場所名 */
+  place?: string;
+  /** arrive: 到着 / leave: 出発 / hourly: 1時間ごと */
+  event?: "arrive" | "leave" | "hourly";
+}
+
+export interface PaymentData {
+  merchant: string;
+  /** 円 */
+  amount?: number;
+  /** カードの名前(番号は入れない。長い数字は伏せる) */
+  card?: string;
+}
+
+export interface AppData {
+  app: string;
+  action: "open" | "close";
+}
+
+export interface HealthData {
+  steps?: number;
+  /** km */
+  distanceKm?: number;
+  floors?: number;
+}
+
+export interface WebData {
+  url: string;
+  title?: string;
+  /** この端末での閲覧か(false は同期で届いた別の端末の閲覧。拡張が分かる時だけ) */
+  local?: boolean;
+}
+
+export type LifelogData = LocationData | PaymentData | AppData | HealthData | WebData;
+
+export interface LifelogEvent {
+  id: number;
+  kind: LifelogKind;
+  /** ISO の時刻(UTC)。health はその日の0時(日本時間) */
+  at: string;
+  /** 日本時間の YYYY-MM-DD */
+  day: string;
+  data: LifelogData;
+}
+
+/** 1回に受ける件数の上限(Edge の拡張がまとめて送る) */
+export const MAX_EVENTS = 1000;
+
+/**
+ * 決済の金額を残すか。家計の金額は my-todo の台帳(todo.db)に入れない決まりがある。
+ * 記録庫は別のファイルで人間だけが見るので、人間が「金額も入れる」と選んだ(#406、2026-10-31)
+ */
+export const PAYMENT_AMOUNT = true;
