@@ -17,7 +17,7 @@ import {
 } from "@/lib/lifelog/model";
 
 /**
- * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに時刻順で見返す。
+ * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに新しい順で見返す。
  * 上の欄に、送り手に書く受け口の URL と鍵を出す。日付は日本時間で区切る
  */
 
@@ -156,6 +156,7 @@ const isTrackPoint = (e: LifelogEvent) => e.kind === "location" && !(e.data as L
 
 type Row = { kind: "one"; e: LifelogEvent } | { kind: "track"; points: LifelogEvent[] };
 
+/** 新しい順に並べた記録から、続く位置の点を1行にまとめる */
 function rowsOf(events: LifelogEvent[]): Row[] {
   const rows: Row[] = [];
   for (const e of events) {
@@ -167,20 +168,22 @@ function rowsOf(events: LifelogEvent[]): Row[] {
   return rows;
 }
 
-/** 位置の点のまとまり。何件・いつからいつまで・主な動きを出し、開くと1点ずつ見られる */
+/** 位置の点のまとまり(新しい順)。何件・いつからいつまで・主な動きを出し、開くと1点ずつ見られる */
 function Track({ points }: { points: LifelogEvent[] }) {
   const [open, setOpen] = useState(false);
-  const last = points[points.length - 1].data as LocationData;
+  const newest = points[0];
+  const oldest = points[points.length - 1];
+  const last = newest.data as LocationData;
   const counts = new Map<string, number>();
   for (const p of points) for (const m of (p.data as LocationData).motion ?? []) counts.set(m, (counts.get(m) ?? 0) + 1);
   const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   return (
     <li className="lifelog-item kind-track">
-      <span className="lifelog-time">{timeOf(points[0].at)}</span>
+      <span className="lifelog-time">{timeOf(newest.at)}</span>
       <span className="lifelog-kind">{KIND_LABELS.location}</span>
       <span className="lifelog-body">
         <span className="lifelog-main">
-          位置の点 {points.length}件({timeOf(points[0].at)}〜{timeOf(points[points.length - 1].at)})
+          位置の点 {points.length}件({timeOf(oldest.at)}〜{timeOf(newest.at)})
           {main ? `・${MOTION_LABELS[main] ?? main}` : ""}
         </span>
         <a className="lifelog-sub" href={`https://maps.apple.com/?q=${last.lat},${last.lon}`} target="_blank" rel="noopener noreferrer">
@@ -296,7 +299,8 @@ export default function LifelogView() {
 
   const count = (k: LifelogKind) => events?.filter((e) => e.kind === k).length ?? 0;
   const spent = events?.reduce((s, e) => s + (e.kind === "payment" ? ((e.data as PaymentData).amount ?? 0) : 0), 0) ?? 0;
-  const shown = events?.filter((e) => !only || e.kind === only) ?? [];
+  // 新しい順に出す(#414)。サーバーは古い順(時刻・id)で返すので、裏返す
+  const shown = events?.filter((e) => !only || e.kind === only).reverse() ?? [];
   const today = todayJst();
 
   return (
@@ -363,7 +367,7 @@ export default function LifelogView() {
         <ol className="lifelog-list">
           {rowsOf(shown).map((r) =>
             r.kind === "track" ? (
-              <Track key={`t${r.points[0].id}`} points={r.points} />
+              <Track key={`t${r.points[r.points.length - 1].id}`} points={r.points} />
             ) : (
               <li key={r.e.id} className={`lifelog-item kind-${r.e.kind}`}>
                 <span className="lifelog-time">{timeOf(r.e.at)}</span>
