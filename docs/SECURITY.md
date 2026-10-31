@@ -13,6 +13,7 @@
 | 聞き取りの送り先の鍵(my-todo) | Omi から文字起こしを受ける URL の key | voice.db と、iPhone の Omi アプリ | 偽の会話を送り込める(全文は読めない)。聞き取りの画面の「鍵を作り直す」で止める |
 | 記録庫の鍵(my-todo) | ショートカットと Edge の拡張が記録を送る見出し X-Lifelog-Key | lifelog.db と、iPhone のショートカット・Edge の拡張 | 偽の記録を送り込める(記録は読めない)。記録庫の画面の「鍵を作り直す」で止める |
 | 用途ごとの鍵(my-todo) | AIごと・cron・知らせ・バックアップ | 「守り」の画面で発行。値は使う所にだけ置く | その用途の範囲だけ |
+| CRON_TOKEN(my-todo) | 毎時の cron-reminder が /api/cron を呼ぶ鍵(用途「毎時の cron だけ」) | fly の secrets。cron-reminder が起動時に読む(#411) | /api/cron を呼べるだけ |
 | BACKUP_AGE_RECIPIENT(my-todo) | バックアップを暗号にする公開鍵 | fly の secrets | 何も取られない(公開鍵) |
 | age の秘密鍵 | バックアップを戻す鍵 | ハルキの手元だけ(パスワード管理アプリ) | 控えたバックアップの中身 |
 | APP_PASSWORD(家計) | ハルキのログイン | fly の secrets | 家計の全部 |
@@ -70,7 +71,6 @@
   1. PC で `age-keygen -o todo-backup-key.txt` を流す。出た公開鍵(age1 で始まる)を fly の secrets の BACKUP_AGE_RECIPIENT に入れる
   2. todo-backup-key.txt(秘密鍵)は、パスワード管理アプリに移し、PC から消す
   3. 「守り」の画面で、用途「暗号化したバックアップだけ」の鍵を発行し、GitHub の my-todo-app の secrets に TODO_BACKUP_TOKEN として入れる
-- 毎時の cron の鍵を、用途「毎時の cron だけ」の鍵に替える(docs/DEPLOY.md の手順。今の鍵は全部を読み書きできる)
 - fly の反映の鍵に期限を付ける: `fly tokens create deploy -a <アプリ> -x 720h`(30日)。期限が来たら作り直し、AIの環境の変数を替える
 - 余力があれば、AIの環境を2つに分ける(反映の鍵を持つ環境と、持たない日常の環境)
 
