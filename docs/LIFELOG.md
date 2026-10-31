@@ -169,6 +169,16 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 
 止まっている間は、iPhone が新しい点をほとんど渡さないので、送りも減る(Tracker タブの Queued が少ないまま)。すぐ送りたい時は、Tracker タブの Send Now を押す。
 
+どれだけ動けば点が増えるかは、Settings タブの3つの設定で決まる(値は Overland の README による)。
+
+| 設定 | 勧める値 | 働き |
+|---|---|---|
+| Resume with Geofence | 100m | 止まって10分ほどで iPhone が記録を休ませた後、この距離だけ出ると記録を戻す。off だと、すぐには戻らないことがある |
+| Min Distance Between Points | off か 10m | 前の点からこれより近い点を捨てる。100m 以上にすると、近所の動きが残らない |
+| Min Time Between Points | 5m | 点と点の最短の間隔 |
+
+この値なら、家から100mほど出れば点が増え始める。増えた点は、次の送り(10分ごと)か Send Now で届く。
+
 届いたかは、記録庫の「送り手の設定」の「受け口の様子」で見る。Overland の Last Sent は、送る点が無い時や送りに失敗した時も今の時刻に進むので、届いた証拠にならない(Overland のソースで確かめた)。Send Now の後に Queued が 0 になれば、受け口が result: ok を返している。
 
 「Consider HTTP 2XX Successful」は入れなくてよい。受け口は `"result": "ok"` を返す。
