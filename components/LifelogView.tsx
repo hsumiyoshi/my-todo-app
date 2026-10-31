@@ -123,6 +123,10 @@ function Settings() {
           <li>Settings タブの Logging Mode は All Data のままにする(ほかにすると記録庫が受けない形で送る)</li>
           <li>点を減らしたい時は、Settings タブの Min Time Between Points(点と点の最短の間隔)を5分にする(最長が5分)</li>
           <li>止まっている間は点が増えず、送りも減る。すぐ送りたい時は Tracker タブの Send Now を押す</li>
+          <li>
+            止まって10分ほどで、iPhone は記録を休ませる。Settings タブの Resume with Geofence を100mにすると、家から100mほど出れば記録が戻る。Min
+            Distance Between Points は off か10mにする(前の点から、これより近い点は捨てる)
+          </li>
           <li>届いたかは、上の「受け口の様子」で見る(Overland の Last Sent は、送れなかった時も進む)</li>
           <li>記録を始め、10分ほど後にこの画面の「位置」に「位置の点 N件」が出るか見る</li>
         </ol>
