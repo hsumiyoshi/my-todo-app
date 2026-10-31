@@ -16,10 +16,21 @@ p.on("pageerror", (e) => errors.push(String(e)));
 await p.goto(`${B}/lifelog`);
 await p.locator(".empty", { hasText: "この日の記録はありません" }).waitFor({ timeout: 10_000 });
 check("the page opens on today, empty", true);
-await p.locator(".lifelog-settings summary").click();
+await p.locator(".lifelog-settings > summary").click();
 const url = await p.getByLabel("受け口の URL").inputValue();
 const key = await p.getByLabel("記録庫の鍵").inputValue();
 check("the settings show the endpoint and the key", url.endsWith("/api/lifelog/in") && key.length >= 30, url);
+// 設定の手順は画面の中に出す(差し戻し「設定手順はどこに?」)。拡張は ZIP でダウンロードできる
+await p.getByText("Overland(iPhone)の設定").click();
+check("the Overland steps are on the page", ((await p.locator(".lifelog-howto").first().textContent()) ?? "").includes("Receiver Endpoint"));
+await p.getByText("Edge の拡張(Windows)の入れ方").click();
+const href = await p.getByRole("link", { name: "拡張をダウンロード" }).getAttribute("href");
+const zip = await p.evaluate(async (h) => {
+  const r = await fetch(h);
+  const b = new Uint8Array(await r.arrayBuffer());
+  return { status: r.status, type: r.headers.get("content-type"), head: String.fromCharCode(b[0], b[1]), text: new TextDecoder().decode(b) };
+}, href);
+check("the extension downloads as a zip", zip.status === 200 && zip.type === "application/zip" && zip.head === "PK" && zip.text.includes("edge-lifelog/manifest.json"), `${zip.status} ${zip.type}`);
 
 // ショートカットと Edge の拡張の代わりに送る
 const send = (body, k = key) =>

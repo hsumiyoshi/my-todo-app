@@ -1017,6 +1017,8 @@ const MUTANTS = [
   ["app/api/lifelog/in/route.ts", "  if (process.env.FLY_APP_NAME && req.headers.get(\"x-forwarded-proto\") !== \"https\")\n    return", "  if (false)\n    return", "#406 fly の上で http の送りを受ける"],
   ["app/api/lifelog/in/route.ts", " ?? bearer?.[1] ?? null;", " ?? null;", "#406 Overland の Bearer の鍵を受けない"],
   ["app/api/lifelog/in/route.ts", "NextResponse.json({ result: \"ok\", ...receive(body) })", "NextResponse.json({ ...receive(body) })", "#406 Overland に result: ok を返さない"],
+  ["lib/zip.ts", "    central.writeUInt32LE(offset, 42);", "    central.writeUInt32LE(0, 42);", "#406 ZIP の目録が、2つ目からのファイルの場所を指さない"],
+  ["app/api/lifelog/extension/route.ts", "  if (denied) return denied;", "", "#406 AIの鍵で拡張をダウンロードできる"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
