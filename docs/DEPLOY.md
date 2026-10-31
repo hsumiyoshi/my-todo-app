@@ -131,14 +131,20 @@ fly secrets set -a sumiyoshi-todo \
 
 ```bash
 # 毎時 /api/cron を叩くだけの小さなスケジュールマシン(fly deploy では更新されない)
-# 鍵は「守り」の画面で、用途「毎時の cron だけ」で発行した物を使う(#329)。
-# マシンの設定に鍵が残っても、/api/cron しか呼べない
+# 鍵は「守り」の画面で、用途「毎時の cron だけ」で発行し、fly の secret CRON_TOKEN に入れる(#329・#411)。
+# マシンは起動時に secret を読むので、マシンの設定にも、このコマンドにも鍵が残らない
 fly machine run curlimages/curl -a sumiyoshi-todo --schedule hourly --restart no \
-  --name cron-reminder -- \
-  curl -fsS -H "Authorization: Bearer <cron 用の鍵>" https://sumiyoshi-todo.fly.dev/api/cron
+  --name cron-reminder --entrypoint sh -- \
+  -c 'curl -fsS -H "Authorization: Bearer $CRON_TOKEN" https://sumiyoshi-todo.fly.dev/api/cron'
 ```
 
-今の cron-reminder が全員で使う API_TOKEN を使っている時は、`fly machine destroy cron-reminder -a sumiyoshi-todo` で消してから、上の手順で作り直す。
+鍵を入れ替える時は、「守り」で新しい cron 用の鍵を発行し、fly の管理画面で CRON_TOKEN を書き換える。
+書き換えた後は、次の回が通るかを「守り」の記録で確かめる。断られ続けるなら、cron-reminder を消して上の手順で作り直す。
+
+cron-reminder の呼び出しが断られると、「守り」の記録に、毎時37分ごろの「鍵の違う API の呼び出し /api/cron」が並ぶ(#411)。
+その時は、CRON_TOKEN が「守り」の cron 用の鍵と合っているかを確かめる。
+
+古い cron-reminder がコマンドに鍵を書き込んでいる時は、`fly machine destroy cron-reminder -a sumiyoshi-todo` で消してから、上の手順で作り直す。
 
 iPhone でプッシュ通知を受けるには: Safari でサイトを開く → 共有 → ホーム画面に追加 →
 追加したアイコンから起動 → サイドバー(モバイルは右下のメニュー)の「プッシュ通知を有効にする」(iOS 16.4 以降)。
