@@ -62,12 +62,14 @@ check("the intake panel shows the last batch and the last refusal", intake.inclu
 await p.reload();
 await p.locator(".lifelog-item").nth(4).waitFor({ timeout: 10_000 });
 const rows = await p.locator(".lifelog-item").allTextContents();
-check("the day lists the points, location, payment, app and web in time order", rows.length === 5 && rows[0].includes("位置の点 3件") && rows[1].includes("東京駅") && rows[2].includes("駅のカフェ") && rows[3].includes("Safari を開いた") && rows[4].includes("例のページ"), JSON.stringify(rows));
-check("the Overland points are grouped with their motion", rows[0].includes("歩き"));
+// 新しい順に並ぶ(#414)。位置の点のまとまりは、古い〜新しいの時刻で出す
+check("the day lists web, app, payment, location and the points, newest first", rows.length === 5 && rows[0].includes("例のページ") && rows[1].includes("Safari を開いた") && rows[2].includes("駅のカフェ") && rows[3].includes("東京駅") && rows[4].includes("位置の点 3件"), JSON.stringify(rows));
+const hm = (minAgo) => new Date(now - minAgo * 60_000).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
+check("the Overland points are grouped with their motion, oldest to newest", rows[4].includes("歩き") && rows[4].includes(`${hm(10)}〜${hm(8)}`), rows[4]);
 await p.locator(".kind-track").getByRole("button", { name: "開く" }).click();
 check("opening the group lists each point", (await p.locator(".lifelog-points li").count()) === 3);
 check("the payment shows its amount and card", rows[2].includes("¥1,280") && rows[2].includes("楽天カード"));
-check("the web visit from another device is marked", rows[4].includes("別の端末"));
+check("the web visit from another device is marked", rows[0].includes("別の端末"));
 check("the secret in the URL is not kept", !(await p.locator(".lifelog-item.kind-web a").first().getAttribute("href")).includes("token"));
 check("the health line and payment total show above", ((await p.locator(".lifelog-health").textContent()) ?? "").includes("8,123歩") && ((await p.locator(".lifelog-spent").textContent()) ?? "").includes("¥1,280"));
 await p.screenshot({ path: `${SP}/lf406-day.png`, fullPage: true });
