@@ -76,3 +76,24 @@ export const MAX_EVENTS = 1000;
  * 記録庫は別のファイルで人間だけが見るので、人間が「金額も入れる」と選んだ(#406、2026-10-31)
  */
 export const PAYMENT_AMOUNT = true;
+
+/** 最後に受けた送り。送りの中身は残さず、時刻と数だけ置く */
+export interface IntakeOk {
+  at: string;
+  added: number;
+  duplicates: number;
+  skipped: number;
+}
+
+/** 最後に断った送り。理由は受け口の決まった文だけで、送りの中身は入れない */
+export interface IntakeRefused {
+  at: string;
+  status: number;
+  reason: string;
+}
+
+/** 受け口の様子(#406)。送り手の設定に出し、届いているか・断られているかを記録を開かずに見分ける */
+export interface IntakeStatus {
+  lastOk: IntakeOk | null;
+  lastRefused: IntakeRefused | null;
+}

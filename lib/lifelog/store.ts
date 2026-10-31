@@ -9,6 +9,9 @@ import {
   PAYMENT_AMOUNT,
   type AppData,
   type HealthData,
+  type IntakeOk,
+  type IntakeRefused,
+  type IntakeStatus,
   type LifelogData,
   type LifelogEvent,
   type LifelogKind,
@@ -53,6 +56,35 @@ export function ingestKeyMatches(given: unknown): boolean {
   if (typeof given !== "string" || !given) return false;
   const row = getLifelogDb().get<{ value: string }>(sql`SELECT value FROM lifelog_meta WHERE key = 'ingest_key'`);
   return !!row && safeEqual(given, row.value);
+}
+
+// ---- 受け口の様子 ----
+
+const putMeta = (key: string, value: unknown) =>
+  getLifelogDb().run(sql`INSERT INTO lifelog_meta (key, value) VALUES (${key}, ${JSON.stringify(value)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+
+function getMeta<T>(key: string): T | null {
+  const row = getLifelogDb().get<{ value: string }>(sql`SELECT value FROM lifelog_meta WHERE key = ${key}`);
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** 送りを受けた。送り手の設定で「届いているか」を、記録を読まずに切り分けるため(#406) */
+export function noteIntakeOk(r: Omit<IntakeOk, "at">, now = new Date()): void {
+  putMeta("last_ok", { at: now.toISOString(), added: r.added, duplicates: r.duplicates, skipped: r.skipped } satisfies IntakeOk);
+}
+
+/** 送りを断った。鍵違い・http・形違いを、送り手の設定で見分けるため */
+export function noteIntakeRefused(status: number, reason: string, now = new Date()): void {
+  putMeta("last_refused", { at: now.toISOString(), status, reason: reason.slice(0, 200) } satisfies IntakeRefused);
+}
+
+export function intakeStatus(): IntakeStatus {
+  return { lastOk: getMeta<IntakeOk>("last_ok"), lastRefused: getMeta<IntakeRefused>("last_refused") };
 }
 
 // ---- 形を確かめる ----

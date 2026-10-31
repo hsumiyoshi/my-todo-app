@@ -323,3 +323,55 @@ test("拡張のダウンロード: edge-lifelog のフォルダに拡張の4つ�
     delete process.env.API_TOKEN;
   }
 });
+
+// ---- 受け口の様子(#406 の差し戻し「2通目以降が来ない」) ----
+
+import { intakeStatus } from "../lib/lifelog/store";
+
+test("受け口の様子: 受けた送りは時刻と数、断った送りは時刻と理由だけを残し、設定の口で人間にだけ返す", async () => {
+  reset();
+  getLifelogDb().run(sql`DELETE FROM lifelog_meta WHERE key IN ('last_ok', 'last_refused')`);
+  assert.deepEqual(intakeStatus(), { lastOk: null, lastRefused: null });
+  const key = ingestKey();
+  const post = (headers: Record<string, string>, body: string) =>
+    inRoute(new NextRequest("http://localhost/api/lifelog/in", { method: "POST", headers: { "content-type": "application/json", ...headers }, body }));
+  const at = new Date().toISOString();
+  const points = JSON.stringify({ locations: [feature(139.7, 35.6, { timestamp: at }), feature("x", 35.6, { timestamp: at }), { properties: { type: "trip" } }] });
+  assert.equal((await post({ authorization: `Bearer ${key}` }, points)).status, 200);
+  const ok = intakeStatus().lastOk!;
+  assert.deepEqual({ added: ok.added, duplicates: ok.duplicates, skipped: ok.skipped }, { added: 1, duplicates: 0, skipped: 2 });
+  assert.ok(Date.now() - Date.parse(ok.at) < 60_000);
+  assert.equal(intakeStatus().lastRefused, null, "受けただけでは断った記録は付かない");
+
+  // 断った送りは、理由を見分けられる。送りの中身(位置・鍵)は残さない
+  assert.equal((await post({ authorization: "Bearer wrong-key" }, points)).status, 401);
+  assert.deepEqual({ status: intakeStatus().lastRefused!.status, reason: intakeStatus().lastRefused!.reason }, { status: 401, reason: "鍵が違う" });
+  assert.equal((await post({ "x-lifelog-key": key }, "{not json")).status, 400);
+  assert.equal(intakeStatus().lastRefused!.reason, "JSON が読めない");
+  assert.equal((await post({ "x-lifelog-key": key }, JSON.stringify({ type: "x" }))).status, 400);
+  assert.match(intakeStatus().lastRefused!.reason, /^type は/);
+  process.env.FLY_APP_NAME = "sumiyoshi-todo";
+  try {
+    assert.equal((await post({ "x-lifelog-key": key, "x-forwarded-proto": "http" }, points)).status, 403);
+  } finally {
+    delete process.env.FLY_APP_NAME;
+  }
+  assert.deepEqual({ status: intakeStatus().lastRefused!.status, reason: intakeStatus().lastRefused!.reason }, { status: 403, reason: "http で届いた" });
+  const stored = getLifelogDb().all<{ value: string }>(sql`SELECT value FROM lifelog_meta WHERE key IN ('last_ok', 'last_refused')`);
+  for (const r of stored) {
+    assert.doesNotMatch(r.value, /139\.7|35\.6|wrong-key/, "位置や鍵は残さない");
+    assert.ok(!r.value.includes(key));
+  }
+  assert.equal(intakeStatus().lastOk!.added, 1, "断った送りで、最後に受けた送りは消えない");
+
+  const settings = (await (await settingsRoute(new NextRequest("http://localhost/api/lifelog/settings"))).json()) as { intake: ReturnType<typeof intakeStatus> };
+  assert.equal(settings.intake.lastOk!.skipped, 2);
+  assert.equal(settings.intake.lastRefused!.status, 403);
+  process.env.API_TOKEN = "lf-406i";
+  try {
+    const ai = await settingsRoute(new NextRequest("http://localhost/api/lifelog/settings", { headers: { authorization: "Bearer lf-406i", "x-actor-id": "claude-code:private" } }));
+    assert.equal(ai.status, 403, "受け口の様子もAIの鍵では読めない");
+  } finally {
+    delete process.env.API_TOKEN;
+  }
+});

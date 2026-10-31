@@ -1016,9 +1016,13 @@ const MUTANTS = [
   ["lib/lifelog/store.ts", "          if (e instanceof ValidationError) return null;", "          if (false) return null;", "#406 Overland の形の違う点で、まとめて断る"],
   ["app/api/lifelog/in/route.ts", "  if (process.env.FLY_APP_NAME && req.headers.get(\"x-forwarded-proto\") !== \"https\")\n    return", "  if (false)\n    return", "#406 fly の上で http の送りを受ける"],
   ["app/api/lifelog/in/route.ts", " ?? bearer?.[1] ?? null;", " ?? null;", "#406 Overland の Bearer の鍵を受けない"],
-  ["app/api/lifelog/in/route.ts", "NextResponse.json({ result: \"ok\", ...receive(body) })", "NextResponse.json({ ...receive(body) })", "#406 Overland に result: ok を返さない"],
+  ["app/api/lifelog/in/route.ts", "NextResponse.json({ result: \"ok\", ...r })", "NextResponse.json({ ...r })", "#406 Overland に result: ok を返さない"],
   ["lib/zip.ts", "    central.writeUInt32LE(offset, 42);", "    central.writeUInt32LE(0, 42);", "#406 ZIP の目録が、2つ目からのファイルの場所を指さない"],
   ["app/api/lifelog/extension/route.ts", "  if (denied) return denied;", "", "#406 AIの鍵で拡張をダウンロードできる"],
+  ["app/api/lifelog/in/route.ts", "    noteIntakeOk(r);\n", "", "#406 受けた送りを受け口の様子に残さない"],
+  ["app/api/lifelog/in/route.ts", "  noteIntakeRefused(status, reason);\n  return NextResponse", "  return NextResponse", "#406 断った送りを受け口の様子に残さない"],
+  ["app/api/lifelog/settings/route.ts", "key: ingestKey(), intake: intakeStatus() }", "key: ingestKey() }", "#406 受け口の様子を設定の口で返さない"],
+  ["lib/lifelog/store.ts", "  if (!row) return null;\n  try {\n    return JSON.parse(row.value) as T;", "  if (!row) return null;\n  try {\n    return null as T;", "#406 受け口の様子を読めない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
