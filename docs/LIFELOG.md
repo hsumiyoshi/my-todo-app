@@ -4,6 +4,7 @@
 このページは、送り手(ショートカット・Edge の拡張)を作る人向けに、受け口と送る JSON の形をまとめる。
 
 見返す画面は my-todo の「記録庫」(/lifelog)である。読めるのは人間の画面だけで、AIの鍵では読めない。
+Overland と Edge の拡張の設定の手順は、記録庫の画面の「送り手の設定」の中にも出す(スマホから GitHub を見なくて済むように)。
 
 ## 1. 受ける記録
 
@@ -156,12 +157,12 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 
 ## 8. Edge の拡張を入れる(Windows)
 
-拡張は、リポジトリの `extensions/edge-lifelog` にある。15分ごとに、前回より後の閲覧を記録庫に送る。初めて送る時は、1日前から送る。
+拡張は、リポジトリの `public/edge-lifelog` にある。15分ごとに、前回より後の閲覧を記録庫に送る。初めて送る時は、1日前から送る。
 
-1. GitHub の hsumiyoshi/my-todo-app で「Code」→「Download ZIP」を押し、Windows に展開する
+1. Windows の Edge で my-todo の記録庫の画面を開き、「送り手の設定」→「Edge の拡張(Windows)の入れ方」の「拡張をダウンロード」を押す。届いた edge-lifelog.zip を展開する
 2. Edge のアドレス欄に `edge://extensions` と入れて開く
 3. 左の「開発者モード」をオンにする
-4. 「展開して読み込み」を押し、展開したフォルダの中の `extensions\edge-lifelog` を選ぶ
+4. 「展開して読み込み」を押し、展開した `edge-lifelog` のフォルダを選ぶ
 5. 拡張の一覧に「my-todo 記録庫(閲覧の記録)」が出たら、ツールバーの拡張のボタンから開く
 6. 記録庫の画面の「送り手の設定」から、受け口の URL と鍵を写し、「保存」を押す
 7. 「今すぐ送る」を押す。「N件を送りました」と出れば、記録庫の画面の「閲覧」に出る
@@ -171,7 +172,7 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 - Edge を閉じている間は送らない。開いた後の最初の15分の区切りで、たまった分を送る
 - 送れなかった時は、次の回にもう一度送る。送り直しは1回だけ残すので、増えない
 - iPhone の Edge の閲覧が、同期で Windows の Edge に届くかは確かめていない。届けば、画面に「別の端末」と出る
-- ZIP を展開し直した時は、`edge://extensions` で拡張の「再読み込み」を押す
+- 拡張を新しくした時は、ZIP をダウンロードして展開し直し、`edge://extensions` で拡張の「再読み込み」を押す
 
 ## 9. 守り
 

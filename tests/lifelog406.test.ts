@@ -274,3 +274,52 @@ test("Overland: 鍵は Bearer でも受け、result: ok を返す。http の送�
     delete process.env.APP_PASSWORD;
   }
 });
+
+// ---- 設定の手順と拡張のダウンロード(#406 の差し戻し「設定手順はどこに?」) ----
+
+import { GET as extensionRoute } from "../app/api/lifelog/extension/route";
+import { zipStored } from "../lib/zip";
+
+/** ZIP の中央の目録から、名前と中身を読む(圧縮しない ZIP だけ) */
+function unzipStored(buf: Buffer): Map<string, Buffer> {
+  const end = buf.length - 22;
+  assert.equal(buf.readUInt32LE(end), 0x06054b50, "末尾の目録がある");
+  const count = buf.readUInt16LE(end + 10);
+  let p = buf.readUInt32LE(end + 16);
+  const out = new Map<string, Buffer>();
+  for (let i = 0; i < count; i++) {
+    assert.equal(buf.readUInt32LE(p), 0x02014b50);
+    const size = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    const localNameLen = buf.readUInt16LE(local + 26);
+    out.set(name, buf.subarray(local + 30 + localNameLen, local + 30 + localNameLen + size));
+    p += 46 + nameLen;
+  }
+  return out;
+}
+
+test("ZIP: 名前と中身をそのまま入れる(日本語の名前も)", () => {
+  const files = unzipStored(zipStored([{ name: "a/1.txt", data: Buffer.from("いち") }, { name: "a/日本.json", data: Buffer.from("{}") }]));
+  assert.deepEqual([...files.keys()], ["a/1.txt", "a/日本.json"]);
+  assert.equal(files.get("a/1.txt")!.toString(), "いち");
+});
+
+test("拡張のダウンロード: edge-lifelog のフォルダに拡張の4つのファイルが入る。人間だけ", async () => {
+  const r = await extensionRoute(new NextRequest("http://localhost/api/lifelog/extension"));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "application/zip");
+  const files = unzipStored(Buffer.from(await r.arrayBuffer()));
+  assert.deepEqual([...files.keys()], ["edge-lifelog/background.js", "edge-lifelog/manifest.json", "edge-lifelog/options.html", "edge-lifelog/options.js"]);
+  const manifest = JSON.parse(files.get("edge-lifelog/manifest.json")!.toString()) as { manifest_version: number; permissions: string[] };
+  assert.equal(manifest.manifest_version, 3);
+  assert.ok(manifest.permissions.includes("history"));
+  process.env.API_TOKEN = "lf-406z";
+  try {
+    const ai = await extensionRoute(new NextRequest("http://localhost/api/lifelog/extension", { headers: { authorization: "Bearer lf-406z", "x-actor-id": "claude-code:private" } }));
+    assert.equal(ai.status, 403);
+  } finally {
+    delete process.env.API_TOKEN;
+  }
+});

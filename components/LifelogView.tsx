@@ -81,6 +81,29 @@ function Settings() {
       <button type="button" className="link-btn" onClick={() => void rotate()}>
         鍵を作り直す
       </button>
+      <details className="lifelog-howto">
+        <summary>Overland(iPhone)の設定</summary>
+        <ol>
+          <li>App Store で Overland(作者 Aaron Parecki)を入れる</li>
+          <li>Overland の設定の Receiver Endpoint に、上の受け口の URL を貼る(https で始まる物)</li>
+          <li>Access Token に、上の鍵を貼る</li>
+          <li>送る間隔(Send Interval)を15分にする</li>
+          <li>記録を始め、15分ほど後にこの画面の「位置」に「位置の点 N件」が出るか見る</li>
+        </ol>
+      </details>
+      <details className="lifelog-howto">
+        <summary>Edge の拡張(Windows)の入れ方</summary>
+        <ol>
+          <li>
+            Windows の Edge でこの画面を開き、<a href="/api/lifelog/extension">拡張をダウンロード</a>する。ZIP を展開する
+          </li>
+          <li>Edge のアドレス欄に edge://extensions と入れる</li>
+          <li>左の「開発者モード」をオンにする</li>
+          <li>「展開して読み込み」を押し、展開した edge-lifelog のフォルダを選ぶ</li>
+          <li>ツールバーの拡張のボタンから「記録庫に送る」を開き、上の受け口の URL と鍵を貼って「保存」を押す</li>
+          <li>「今すぐ送る」を押し、「N件を送りました」と出れば、この画面の「閲覧」に出る</li>
+        </ol>
+      </details>
     </details>
   );
 }

@@ -9692,3 +9692,20 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+.lifelog-howto {
+  margin-top: 8px;
+}
+.lifelog-howto summary {
+  cursor: pointer;
+  font-weight: 400;
+}
+.lifelog-howto ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.lifelog-howto li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
