@@ -19,8 +19,14 @@ export interface LocationData {
   lon: number;
   /** 到着・出発の時の場所名 */
   place?: string;
-  /** arrive: 到着 / leave: 出発 / hourly: 1時間ごと */
+  /** arrive: 到着 / leave: 出発 / hourly: 1時間ごと。Overland の点には付かない */
   event?: "arrive" | "leave" | "hourly";
+  /** 水平の誤差(m)。Overland が送る */
+  accuracy?: number;
+  /** 速さ(m/s)。Overland が送る */
+  speed?: number;
+  /** 動き(walking・driving など)。Overland が送る */
+  motion?: string[];
 }
 
 export interface PaymentData {

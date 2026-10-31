@@ -7,12 +7,23 @@ export const dynamic = "force-dynamic";
 /** 1回の送りの上限(バイト)。Edge の拡張が1000件まとめても足りる */
 const MAX_BODY = 2_000_000;
 
+/** 鍵は X-Lifelog-Key か、Authorization: Bearer(Overland が使う)で受ける。どちらも記録庫の受け口専用の鍵で、ほかの口には使えない */
+function keyOf(req: NextRequest): string | null {
+  const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
+  return req.headers.get("x-lifelog-key") ?? bearer?.[1] ?? null;
+}
+
 /**
- * 記録庫(#406)の受け口。iPhone のショートカットと Edge の拡張が、見出し X-Lifelog-Key に鍵を入れて送る。
- * 送り方は docs/LIFELOG.md。鍵は /lifelog の画面(人間だけ)に出す
+ * 記録庫(#406)の受け口。iPhone のショートカット・Overland・Edge の拡張が、鍵を見出しに入れて送る。
+ * 送り方は docs/LIFELOG.md。鍵は /lifelog の画面(人間だけ)に出す。
+ * 平文(http)の送りは断る。fly は http を https へ回すが、回す設定が外れても鍵と位置を平文で受けないため。
+ * fly の上(FLY_APP_NAME がある)では、前に立つ proxy が x-forwarded-proto を必ず付ける。
+ * 手元のサーバーは Next が http と付けるので、fly の上でだけ確かめる
  */
 export async function POST(req: NextRequest) {
-  if (!ingestKeyMatches(req.headers.get("x-lifelog-key"))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (process.env.FLY_APP_NAME && req.headers.get("x-forwarded-proto") !== "https")
+    return NextResponse.json({ error: "https で送ってください" }, { status: 403 });
+  if (!ingestKeyMatches(keyOf(req))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const raw = await req.text();
   if (raw.length > MAX_BODY) return NextResponse.json({ error: "too large" }, { status: 413 });
   let body: unknown;
@@ -22,7 +33,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "JSON が読めません" }, { status: 400 });
   }
   try {
-    return NextResponse.json(receive(body));
+    // Overland は result が ok の返事を受けるまで、同じ点を送り直す
+    return NextResponse.json({ result: "ok", ...receive(body) });
   } catch (e) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;

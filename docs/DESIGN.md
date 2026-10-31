@@ -450,7 +450,10 @@ iPhone のホーム画面アプリで、キーボードを閉じた後に、画�
 人間は #402 で「自分を見つめるための行動の記録」を頼み、my-todo に記録庫の受け口を足す案(A)を選んだ。データを1か所にそろえ、見返す画面も1つにする狙いである。
 
 - 受けるのは5種類: 位置・決済・アプリ利用・健康(1日1件)・閲覧。写真は取らない(人間の判断)
-- 送り手は iPhone のショートカットと Windows の Edge の拡張(extensions/edge-lifelog)。設定は受け口の URL と鍵(見出し X-Lifelog-Key)の2つだけ
+- 送り手は iPhone のショートカット・位置記録アプリ Overland・Windows の Edge の拡張(extensions/edge-lifelog)。設定は受け口の URL と鍵の2つだけ
+  - 位置は Overland に替えた(人間の判断、事業AIの追記、2026-10-31)。Overland は鍵を Authorization: Bearer で送るので、X-Lifelog-Key と両方で受ける
+  - Overland の形({ locations: [GeoJSON の点] })はそのまま受け、返事に result: ok を付ける。形の違う点はその点だけ捨てる(まとめて断ると送り直し続けるため)
+  - 受け口は https だけを受ける(x-forwarded-proto が http なら断る)。鍵は受け口専用で、ほかの口では通らない
   - 送り方と JSON の形は docs/LIFELOG.md。1件ずつでも、`{ events: [...] }` でまとめても送れる
   - 同じ記録の送り直しは1回だけ残す。健康は同じ日を送り直すと書き換える
 - 置き場所: タスクの台帳と別のファイル(lifelog.db)。聞き取り(voice.db)と同じ考え方で、私的な記録を台帳や書き出しに混ぜない

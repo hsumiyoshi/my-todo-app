@@ -37,31 +37,38 @@ const results = [
 ];
 check("one record of each kind is accepted", results.every((r) => r.status === 200), results.map((r) => r.status).join(","));
 check("a bad record is refused with a reason", (await send({ type: "app", at: at(1), app: "x" })).status === 400);
+// Overland の代わりに送る(鍵は Bearer、本文は GeoJSON の点の配列)
+const point = (minAgo) => ({ type: "Feature", geometry: { type: "Point", coordinates: [139.70, 35.66] }, properties: { timestamp: at(minAgo), horizontal_accuracy: 10, motion: ["walking"] } });
+const overland = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [point(10), point(9), point(8)] }) });
+check("Overland points are accepted with result ok", overland.status === 200 && (await overland.json()).result === "ok");
 
 await p.reload();
-await p.locator(".lifelog-item").nth(3).waitFor({ timeout: 10_000 });
+await p.locator(".lifelog-item").nth(4).waitFor({ timeout: 10_000 });
 const rows = await p.locator(".lifelog-item").allTextContents();
-check("the day lists location, payment, app and web in time order", rows.length === 4 && rows[0].includes("東京駅") && rows[1].includes("駅のカフェ") && rows[2].includes("Safari を開いた") && rows[3].includes("例のページ"), JSON.stringify(rows));
-check("the payment shows its amount and card", rows[1].includes("¥1,280") && rows[1].includes("楽天カード"));
-check("the web visit from another device is marked", rows[3].includes("別の端末"));
+check("the day lists the points, location, payment, app and web in time order", rows.length === 5 && rows[0].includes("位置の点 3件") && rows[1].includes("東京駅") && rows[2].includes("駅のカフェ") && rows[3].includes("Safari を開いた") && rows[4].includes("例のページ"), JSON.stringify(rows));
+check("the Overland points are grouped with their motion", rows[0].includes("歩き"));
+await p.locator(".kind-track").getByRole("button", { name: "開く" }).click();
+check("opening the group lists each point", (await p.locator(".lifelog-points li").count()) === 3);
+check("the payment shows its amount and card", rows[2].includes("¥1,280") && rows[2].includes("楽天カード"));
+check("the web visit from another device is marked", rows[4].includes("別の端末"));
 check("the secret in the URL is not kept", !(await p.locator(".lifelog-item.kind-web a").first().getAttribute("href")).includes("token"));
 check("the health line and payment total show above", ((await p.locator(".lifelog-health").textContent()) ?? "").includes("8,123歩") && ((await p.locator(".lifelog-spent").textContent()) ?? "").includes("¥1,280"));
 await p.screenshot({ path: `${SP}/lf406-day.png`, fullPage: true });
 
 await p.getByRole("button", { name: /^決済 1$/ }).click();
 check("the kind filter narrows the list", (await p.locator(".lifelog-item").count()) === 1);
-await p.getByRole("button", { name: /^すべて 4$/ }).click();
+await p.getByRole("button", { name: /^すべて 7$/ }).click();
 await p.getByRole("button", { name: "前の日" }).click();
 await p.locator(".empty", { hasText: "この日の記録はありません" }).waitFor({ timeout: 10_000 });
 check("the day before is empty", (await p.locator(".lifelog-item").count()) === 0);
 await p.locator(".lifelog-recent .lifelog-chip").first().click();
 await p.locator(".lifelog-item").first().waitFor({ timeout: 10_000 });
-check("a recent-day chip goes back to the day with records", (await p.locator(".lifelog-item").count()) === 4);
+check("a recent-day chip goes back to the day with records", (await p.locator(".lifelog-item").count()) === 5);
 
 p.once("dialog", (d) => d.accept());
 await p.locator(".lifelog-item.kind-app").getByRole("button", { name: "この記録を消す" }).click();
-await p.waitForFunction(() => document.querySelectorAll(".lifelog-item").length === 3, null, { timeout: 10_000 });
-check("deleting removes the record", (await p.locator(".lifelog-item").count()) === 3);
+await p.waitForFunction(() => document.querySelectorAll(".lifelog-item").length === 4, null, { timeout: 10_000 });
+check("deleting removes the record", (await p.locator(".lifelog-item").count()) === 4);
 
 const ai = await ctx.request.fetch(`${B}/api/lifelog`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:private" } });
 check("AI keys cannot read the lifelog", ai.status() === 403);
