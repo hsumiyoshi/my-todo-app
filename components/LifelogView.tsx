@@ -87,8 +87,10 @@ function Settings() {
           <li>App Store で Overland(作者 Aaron Parecki)を入れる</li>
           <li>Overland の設定の Receiver Endpoint に、上の受け口の URL を貼る(https で始まる物)</li>
           <li>Access Token に、上の鍵を貼る</li>
-          <li>送る間隔(Send Interval)を15分にする</li>
-          <li>記録を始め、15分ほど後にこの画面の「位置」に「位置の点 N件」が出るか見る</li>
+          <li>下の Tracker タブの送る間隔(Send Interval)を10分にする(15分は選べない)</li>
+          <li>位置の許可を「常に」にする(iPhone の「設定」→「Overland」→「位置情報」)</li>
+          <li>Settings タブの Logging Mode は All Data のままにする(ほかにすると記録庫が受けない形で送る)</li>
+          <li>記録を始め、10分ほど後にこの画面の「位置」に「位置の点 N件」が出るか見る</li>
         </ol>
       </details>
       <details className="lifelog-howto">
