@@ -189,7 +189,7 @@ test("口: 受け口は鍵の見出しで確かめる。読む口は人間だけ
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
   const ok = await post(key, JSON.stringify({ type: "app", at: new Date().toISOString(), app: "口", action: "open" }));
   assert.equal(ok.status, 200);
-  assert.deepEqual(await ok.json(), { added: 1, duplicates: 0, skipped: 0 });
+  assert.deepEqual(await ok.json(), { result: "ok", added: 1, duplicates: 0, skipped: 0 });
 
   const req = (url: string, headers: Record<string, string> = {}, method = "GET") => new NextRequest(`http://localhost${url}`, { method, headers });
   const day = (await (await dayRoute(req("/api/lifelog"))).json()) as { day: string; events: { id: number }[] };
@@ -212,4 +212,65 @@ test("口: 受け口は鍵の見出しで確かめる。読む口は人間だけ
   const params = { params: Promise.resolve({ id: String(day.events[0].id) }) };
   assert.equal((await deleteRoute(req(`/api/lifelog/${day.events[0].id}`, {}, "DELETE"), params)).status, 200);
   assert.equal((await deleteRoute(req(`/api/lifelog/${day.events[0].id}`, {}, "DELETE"), params)).status, 404);
+});
+
+// ---- Overland(位置記録アプリ。事業AIの追記、2026-10-31) ----
+
+const feature = (lon: unknown, lat: unknown, props: Record<string, unknown>) => ({
+  type: "Feature",
+  geometry: { type: "Point", coordinates: [lon, lat] },
+  properties: props,
+});
+
+test("Overland: locations の点を位置として受ける。旅の区切りと形の違う点は捨て、ほかは残す", () => {
+  reset();
+  const r = receive(
+    {
+      locations: [
+        feature(139.7671, 35.6812, { timestamp: "2031-03-02T08:00:00+0900", horizontal_accuracy: 12.4, speed: 1.27, motion: ["walking", "bogus"], wifi: "家のWi-Fi", device_id: "iphone" }),
+        feature(139.7672, 35.6813, { timestamp: "2031-03-02T08:05:00+0900" }),
+        feature("東", 35, { timestamp: "2031-03-02T08:06:00+0900" }),
+        feature(139.7, 35.6, { type: "trip", timestamp: "2031-03-02T08:07:00+0900", distance: 1200 }),
+        { type: "Feature", geometry: { type: "LineString", coordinates: [] }, properties: {} },
+      ],
+      current: feature(139.8, 35.7, { timestamp: "2031-03-02T08:10:00+0900" }),
+    },
+    NOW
+  );
+  assert.deepEqual(r, { added: 2, duplicates: 0, skipped: 3 }, "形の違う点で全部を断らない(断ると Overland が送り直し続ける)");
+  const pts = listDay("2031-03-02").events.map((e) => e.data as LocationData);
+  assert.deepEqual(pts[0], { lat: 35.6812, lon: 139.7671, accuracy: 12, speed: 1.3, motion: ["walking"] }, "Wi-Fi の名前や端末の ID は残さない");
+  assert.deepEqual(pts[1], { lat: 35.6813, lon: 139.7672 });
+  assert.equal(listDay("2031-03-02").events[0].at, "2031-03-01T23:00:00.000Z", "時差の書き方 +0900 を読む");
+});
+
+test("Overland: 鍵は Bearer でも受け、result: ok を返す。http の送りと、ほかの口での鍵は断る", async () => {
+  reset();
+  const key = ingestKey();
+  const body = JSON.stringify({ locations: [feature(139.7, 35.6, { timestamp: new Date().toISOString() })] });
+  const post = (headers: Record<string, string>) =>
+    inRoute(new NextRequest("http://localhost/api/lifelog/in", { method: "POST", headers: { "content-type": "application/json", ...headers }, body }));
+  const ok = await post({ authorization: `Bearer ${key}`, "x-forwarded-proto": "https" });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { result: "ok", added: 1, duplicates: 0, skipped: 0 });
+  assert.equal((await post({ authorization: "Bearer wrong" })).status, 401);
+  // fly の上では、proxy が付ける x-forwarded-proto が https の送りだけを受ける
+  process.env.FLY_APP_NAME = "sumiyoshi-todo";
+  try {
+    const plain = await post({ authorization: `Bearer ${key}`, "x-forwarded-proto": "http" });
+    assert.equal(plain.status, 403, "平文の送りは受けない");
+    assert.match(((await plain.json()) as { error: string }).error, /https/);
+    assert.equal((await post({ authorization: `Bearer ${key}` })).status, 403, "proxy を通らない送りも受けない");
+    assert.equal((await post({ authorization: `Bearer ${key}`, "x-forwarded-proto": "https" })).status, 200);
+  } finally {
+    delete process.env.FLY_APP_NAME;
+  }
+  // 記録庫の鍵は受け口専用。読む口に Bearer で出しても通らない
+  process.env.APP_PASSWORD = "pw-406";
+  try {
+    const read = await dayRoute(new NextRequest("http://localhost/api/lifelog", { headers: { authorization: `Bearer ${key}` } }));
+    assert.equal(read.status, 401);
+  } finally {
+    delete process.env.APP_PASSWORD;
+  }
 });

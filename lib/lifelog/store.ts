@@ -124,6 +124,23 @@ export function cleanUrl(raw: string): string | null {
   return u.toString().slice(0, 2000);
 }
 
+/** Overland の motion の値 */
+const MOTIONS = ["driving", "walking", "running", "cycling", "stationary"];
+
+/**
+ * Overland(位置記録アプリ)の1点(GeoJSON の Feature)を、位置の記録の形に直す。
+ * 旅の区切り(properties.type = trip)と、点でない物は捨てる。Wi-Fi の名前や端末の ID は残さない
+ */
+function fromOverland(f: unknown): Record<string, unknown> | null {
+  if (!f || typeof f !== "object") return null;
+  const { geometry, properties } = f as { geometry?: { type?: unknown; coordinates?: unknown }; properties?: Record<string, unknown> };
+  const p = properties ?? {};
+  if (p.type === "trip") return null;
+  if (geometry?.type !== "Point" || !Array.isArray(geometry.coordinates)) return null;
+  const [lon, lat] = geometry.coordinates as unknown[];
+  return { type: "location", at: p.timestamp, lat, lon, accuracy: p.horizontal_accuracy, speed: p.speed, motion: p.motion };
+}
+
 interface Parsed {
   kind: LifelogKind;
   at: string;
@@ -158,7 +175,18 @@ function parseOne(x: unknown, now: Date): Parsed | null {
     if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new ValidationError("位置の lat・lon は数で送ってください");
     const ev = String(o.event ?? "").trim();
     const event = /^(arrive|到着)$/i.test(ev) ? "arrive" : /^(leave|出発)$/i.test(ev) ? "leave" : ev ? "hourly" : undefined;
-    const data: LocationData = { lat, lon, ...(str(o.place, "場所名", 100) ? { place: str(o.place, "場所名", 100) } : {}), ...(event ? { event } : {}) };
+    const accuracy = num(o.accuracy);
+    const speed = num(o.speed);
+    const motion = Array.isArray(o.motion) ? o.motion.filter((m): m is string => typeof m === "string" && MOTIONS.includes(m)) : [];
+    const data: LocationData = {
+      lat,
+      lon,
+      ...(str(o.place, "場所名", 100) ? { place: str(o.place, "場所名", 100) } : {}),
+      ...(event ? { event } : {}),
+      ...(accuracy !== null && accuracy >= 0 ? { accuracy: Math.round(accuracy) } : {}),
+      ...(speed !== null && speed >= 0 ? { speed: Math.round(speed * 10) / 10 } : {}),
+      ...(motion.length ? { motion } : {}),
+    };
     return { kind, at, day, data, dedupe: `location:${at}:${lat.toFixed(5)}:${lon.toFixed(5)}` };
   }
   if (kind === "payment") {
@@ -196,7 +224,24 @@ function parseOne(x: unknown, now: Date): Parsed | null {
  * 形の違う記録が1件でもあれば、どれも残さずに断る(何件目かを返す)
  */
 export function receive(body: unknown, now = new Date()): { added: number; duplicates: number; skipped: number } {
-  const list = body && typeof body === "object" && Array.isArray((body as Record<string, unknown>).events) ? ((body as Record<string, unknown>).events as unknown[]) : [body];
+  const b = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  // Overland は { locations: [Feature...] } で送る。形の違う点で全部を断ると、Overland は同じ点を送り直し続けるので、その点だけ捨てる
+  if (Array.isArray(b.locations) && !Array.isArray(b.events)) {
+    if (b.locations.length > MAX_EVENTS) throw new ValidationError(`1回に送れるのは${MAX_EVENTS}件までです`);
+    return store(
+      b.locations.map((f) => {
+        const x = fromOverland(f);
+        try {
+          return x ? parseOne(x, now) : null;
+        } catch (e) {
+          if (e instanceof ValidationError) return null;
+          throw e;
+        }
+      }),
+      now
+    );
+  }
+  const list = Array.isArray(b.events) ? (b.events as unknown[]) : [body];
   if (list.length > MAX_EVENTS) throw new ValidationError(`1回に送れるのは${MAX_EVENTS}件までです`);
   const parsed: (Parsed | null)[] = list.map((x, i) => {
     try {
@@ -206,6 +251,10 @@ export function receive(body: unknown, now = new Date()): { added: number; dupli
       throw e;
     }
   });
+  return store(parsed, now);
+}
+
+function store(parsed: (Parsed | null)[], now: Date): { added: number; duplicates: number; skipped: number } {
   const db = getLifelogDb();
   const received = now.toISOString();
   let added = 0;

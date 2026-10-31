@@ -86,6 +86,63 @@ function Settings() {
 }
 
 const LOCATION_EVENTS: Record<string, string> = { arrive: "到着", leave: "出発", hourly: "現在地" };
+const MOTION_LABELS: Record<string, string> = { walking: "歩き", running: "走り", cycling: "自転車", driving: "乗り物", stationary: "止まっている" };
+
+/** 場所名も到着・出発も無い位置の点(Overland が細かく送る)。続く物は1行にまとめる */
+const isTrackPoint = (e: LifelogEvent) => e.kind === "location" && !(e.data as LocationData).place && !(e.data as LocationData).event;
+
+type Row = { kind: "one"; e: LifelogEvent } | { kind: "track"; points: LifelogEvent[] };
+
+function rowsOf(events: LifelogEvent[]): Row[] {
+  const rows: Row[] = [];
+  for (const e of events) {
+    const last = rows[rows.length - 1];
+    if (isTrackPoint(e) && last?.kind === "track") last.points.push(e);
+    else if (isTrackPoint(e)) rows.push({ kind: "track", points: [e] });
+    else rows.push({ kind: "one", e });
+  }
+  return rows;
+}
+
+/** 位置の点のまとまり。何件・いつからいつまで・主な動きを出し、開くと1点ずつ見られる */
+function Track({ points }: { points: LifelogEvent[] }) {
+  const [open, setOpen] = useState(false);
+  const last = points[points.length - 1].data as LocationData;
+  const counts = new Map<string, number>();
+  for (const p of points) for (const m of (p.data as LocationData).motion ?? []) counts.set(m, (counts.get(m) ?? 0) + 1);
+  const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return (
+    <li className="lifelog-item kind-track">
+      <span className="lifelog-time">{timeOf(points[0].at)}</span>
+      <span className="lifelog-kind">{KIND_LABELS.location}</span>
+      <span className="lifelog-body">
+        <span className="lifelog-main">
+          位置の点 {points.length}件({timeOf(points[0].at)}〜{timeOf(points[points.length - 1].at)})
+          {main ? `・${MOTION_LABELS[main] ?? main}` : ""}
+        </span>
+        <a className="lifelog-sub" href={`https://maps.apple.com/?q=${last.lat},${last.lon}`} target="_blank" rel="noopener noreferrer">
+          最後の点の地図
+        </a>
+        {open && (
+          <ol className="lifelog-points">
+            {points.map((p) => {
+              const d = p.data as LocationData;
+              return (
+                <li key={p.id}>
+                  {timeOf(p.at)} {d.lat.toFixed(4)}, {d.lon.toFixed(4)}
+                  {d.accuracy !== undefined ? ` ±${d.accuracy}m` : ""}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </span>
+      <button type="button" className="link-btn lifelog-del" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "閉じる" : "開く"}
+      </button>
+    </li>
+  );
+}
 
 function Line({ e }: { e: LifelogEvent }) {
   if (e.kind === "location") {
@@ -241,18 +298,22 @@ export default function LifelogView() {
       {events && shown.length === 0 && <p className="empty">この日の記録はありません</p>}
       {shown.length > 0 && (
         <ol className="lifelog-list">
-          {shown.map((e) => (
-            <li key={e.id} className={`lifelog-item kind-${e.kind}`}>
-              <span className="lifelog-time">{timeOf(e.at)}</span>
-              <span className="lifelog-kind">{KIND_LABELS[e.kind]}</span>
-              <span className="lifelog-body">
-                <Line e={e} />
-              </span>
-              <button type="button" className="link-btn lifelog-del" aria-label="この記録を消す" onClick={() => void remove(e)}>
-                消す
-              </button>
-            </li>
-          ))}
+          {rowsOf(shown).map((r) =>
+            r.kind === "track" ? (
+              <Track key={`t${r.points[0].id}`} points={r.points} />
+            ) : (
+              <li key={r.e.id} className={`lifelog-item kind-${r.e.kind}`}>
+                <span className="lifelog-time">{timeOf(r.e.at)}</span>
+                <span className="lifelog-kind">{KIND_LABELS[r.e.kind]}</span>
+                <span className="lifelog-body">
+                  <Line e={r.e} />
+                </span>
+                <button type="button" className="link-btn lifelog-del" aria-label="この記録を消す" onClick={() => void remove(r.e)}>
+                  消す
+                </button>
+              </li>
+            )
+          )}
         </ol>
       )}
     </>

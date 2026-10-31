@@ -9,7 +9,7 @@
 
 | 種類(type) | 送り手 | 頻度の目安 | 中身 |
 |---|---|---|---|
-| location(位置) | ショートカット | 1時間ごと+到着・出発のたび | 時刻・緯度・経度・場所名・到着か出発か |
+| location(位置) | 位置記録アプリ Overland(または ショートカット) | 15分ごとにまとめて | 時刻・緯度・経度・誤差・速さ・動き(ショートカットなら場所名・到着か出発か) |
 | payment(決済) | ショートカット「取引」 | 店でかざすたび | 時刻・店名・金額・カード名 |
 | app(アプリ利用) | ショートカット「App」 | アプリを開く・閉じるたび | 時刻・アプリ名・開いたか閉じたか |
 | health(健康) | ショートカット | 朝に1回 | 前日の日付・歩数・歩いた距離・上った階数 |
@@ -22,7 +22,10 @@
 送り手に書く設定は、次の2つだけである。どちらも記録庫の画面の「送り手の設定」から写す。
 
 - 受け口の URL: `https://sumiyoshi-todo.fly.dev/api/lifelog/in`
-- 鍵: 見出し `X-Lifelog-Key` に入れる
+- 鍵: 見出し `X-Lifelog-Key` に入れる。Overland のように `Authorization: Bearer <鍵>` でしか送れない送り手は、そちらでもよい
+
+鍵は記録庫の受け口専用である。タスクやほかの画面の操作には使えず、読む口に出しても断る。
+受け口は https だけを受ける。http で届いた送りは 403 で断る(fly も http を https へ回す)。
 
 送り方は次のとおり。
 
@@ -34,9 +37,10 @@
 
 | 状態 | 意味 | 本文 |
 |---|---|---|
-| 200 | 受けた | `{ "added": 新しく残した数, "duplicates": 送り直しで残さなかった数, "skipped": 捨てた数 }` |
+| 200 | 受けた | `{ "result": "ok", "added": 新しく残した数, "duplicates": 送り直しで残さなかった数, "skipped": 捨てた数 }` |
 | 400 | 形が違う | `{ "error": "理由" }`。まとめた送りは、1件でも違えば全部を残さない(何件目かを返す) |
 | 401 | 鍵が違う | 記録庫の画面で鍵を写し直す |
+| 403 | http で送った | 受け口の URL を https にする。鍵が平文で流れたので、鍵を作り直す |
 | 413 | 大きすぎる | 1回の本文は2MBまで |
 
 鍵が漏れたら、記録庫の画面の「鍵を作り直す」を押す。前の鍵で送られた記録は断る。送り手の鍵も書き直す。
@@ -62,6 +66,20 @@
 - `lat`・`lon` は数(文字の数字も受ける)。必須
 - `place` は場所名(100字まで)。任意
 - `event` は `arrive`(到着)・`leave`(出発)・`hourly`(1時間ごと)。「到着」「出発」とも書ける。任意
+- 場所名も `event` も無い点は、見返す画面で続く物を1行にまとめる(Overland の点が多いため)
+
+### 位置(Overland から)
+
+Overland は、自分の送り方(GeoJSON)で送る。受け口はその形をそのまま受ける。
+
+```json
+{ "locations": [{ "type": "Feature", "geometry": { "type": "Point", "coordinates": [139.7671, 35.6812] }, "properties": { "timestamp": "2026-10-31T09:15:00+0900", "horizontal_accuracy": 12, "speed": 1.2, "motion": ["walking"] } }] }
+```
+
+- 残すのは時刻・緯度・経度・誤差(horizontal_accuracy)・速さ(speed)・動き(motion)だけ。Wi-Fi の名前・端末の ID・電池などは残さない
+- 旅の区切り(properties.type が trip)と、形の違う点は捨てる(skipped に数える)。まとめて断ると、Overland が同じ点を送り直し続けるため
+- 返事に `"result": "ok"` が無いと、Overland は点を手元に溜めたまま送り直す
+- `current`(まだ送っていない最新の点)は読まない。次の回に locations で届く
 
 ### 決済(payment)
 
@@ -126,7 +144,17 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 
 返事が `{"added":1,"duplicates":0,"skipped":0}` なら、記録庫の画面の今日の欄に出る。
 
-## 7. Edge の拡張を入れる(Windows)
+## 7. Overland を設定する(iPhone)
+
+1. App Store で Overland(作者 Aaron Parecki、オープンソース)を入れる
+2. Overland の設定の「Receiver Endpoint」に `https://sumiyoshi-todo.fly.dev/api/lifelog/in` を入れる。必ず https で始める
+3. 「Access Token」に、記録庫の画面の「送り手の設定」の鍵を入れる(Overland は `Authorization: Bearer` で送る)
+4. 送る間隔(Send Interval)を15分にする。1回に送る点の数は既定の200のままでよい
+5. 記録を始め、15分ほど後に記録庫の画面の「位置」に「位置の点 N件」が出るか確かめる
+
+「Consider HTTP 2XX Successful」は入れなくてよい。受け口は `"result": "ok"` を返す。
+
+## 8. Edge の拡張を入れる(Windows)
 
 拡張は、リポジトリの `extensions/edge-lifelog` にある。15分ごとに、前回より後の閲覧を記録庫に送る。初めて送る時は、1日前から送る。
 
@@ -145,8 +173,10 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 - iPhone の Edge の閲覧が、同期で Windows の Edge に届くかは確かめていない。届けば、画面に「別の端末」と出る
 - ZIP を展開し直した時は、`edge://extensions` で拡張の「再読み込み」を押す
 
-## 8. 守り
+## 9. 守り
 
 - 読めるのは人間の画面だけ。AIの鍵では、読む口も鍵の口も 403 で断る。AIの道具(MCP)は無い
 - 記録はタスクの台帳(todo.db)と別のファイル(lifelog.db)に置く。毎日のバックアップには入らない
 - 鍵は、送り手と記録庫の画面にだけ置く。チャット・タスク・リポジトリには書かない
+- 鍵は記録庫の受け口専用。漏れたら記録庫の画面で作り直す。作り直すと前の鍵は断る
+- 受け口は https だけを受ける

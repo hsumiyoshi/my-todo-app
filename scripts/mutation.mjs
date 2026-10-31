@@ -1011,7 +1011,12 @@ const MUTANTS = [
   ["lib/lifelog/store.ts", "Math.abs(lat) > 90 || ", "", "#406 範囲の外の緯度を受ける"],
   ["lib/lifelog/model.ts", "export const PAYMENT_AMOUNT = true;", "export const PAYMENT_AMOUNT = false;", "#406 人間が選んだのに決済の金額を残さない"],
   ["lib/lifelog/http.ts", "  if (actor !== \"human\") return", "  if (false) return", "#406 AIの鍵で記録庫を読める"],
-  ["app/api/lifelog/in/route.ts", "  if (!ingestKeyMatches(req.headers.get(\"x-lifelog-key\"))) return", "  if (false) return", "#406 受け口が鍵を確かめない"],
+  ["app/api/lifelog/in/route.ts", "  if (!ingestKeyMatches(keyOf(req))) return", "  if (false) return", "#406 受け口が鍵を確かめない"],
+  ["lib/lifelog/store.ts", "  if (p.type === \"trip\") return null;\n", "", "#406 Overland の旅の区切りを位置として残す"],
+  ["lib/lifelog/store.ts", "          if (e instanceof ValidationError) return null;", "          if (false) return null;", "#406 Overland の形の違う点で、まとめて断る"],
+  ["app/api/lifelog/in/route.ts", "  if (process.env.FLY_APP_NAME && req.headers.get(\"x-forwarded-proto\") !== \"https\")\n    return", "  if (false)\n    return", "#406 fly の上で http の送りを受ける"],
+  ["app/api/lifelog/in/route.ts", " ?? bearer?.[1] ?? null;", " ?? null;", "#406 Overland の Bearer の鍵を受けない"],
+  ["app/api/lifelog/in/route.ts", "NextResponse.json({ result: \"ok\", ...receive(body) })", "NextResponse.json({ ...receive(body) })", "#406 Overland に result: ok を返さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
