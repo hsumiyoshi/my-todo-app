@@ -33,7 +33,9 @@ test("記録は1回に40件まで受け取り、新しい方から400件だけ�
 });
 
 test("測り値の API は人間の画面だけが送れる", async () => {
-  const post = (headers: Record<string, string> = {}, body = JSON.stringify({ entries: [entry(999)] })) =>
+  // 口は今の時刻で1週間より前を捨てる。固定の NOW で作ると、日がたつと落ちる(2026-10-31 に落ちた)
+  const fresh = { at: new Date().toISOString(), why: "tick", ih: 596 };
+  const post = (headers: Record<string, string> = {}, body = JSON.stringify({ entries: [fresh] })) =>
     viewportLogRoute(new NextRequest("http://localhost/api/viewport-log", { method: "POST", headers: { "content-type": "application/json", ...headers }, body }));
   // 開発モード(APP_PASSWORD 無し)は人間として通る
   const ok = await post();

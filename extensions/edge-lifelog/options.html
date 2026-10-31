@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>記録庫に送る</title>
+    <style>
+      body { font: 14px system-ui, sans-serif; margin: 16px; min-width: 320px; max-width: 480px; }
+      label { display: block; margin: 12px 0 4px; font-weight: 600; }
+      input { width: 100%; box-sizing: border-box; padding: 6px; }
+      button { margin: 12px 8px 0 0; padding: 6px 12px; }
+      p { color: #555; }
+    </style>
+  </head>
+  <body>
+    <h1>記録庫に送る</h1>
+    <p>my-todo の「記録庫」の画面の「送り手の設定」から、受け口の URL と鍵を写します。</p>
+    <label for="url">受け口の URL</label>
+    <input id="url" type="url" placeholder="https://sumiyoshi-todo.fly.dev/api/lifelog/in" />
+    <label for="key">鍵</label>
+    <input id="key" type="password" autocomplete="off" />
+    <button id="save" type="button">保存</button>
+    <button id="sync" type="button">今すぐ送る</button>
+    <p id="status" role="status"></p>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,73 @@
+import { chromium } from "playwright-core";
+// #406: 記録庫。ショートカットと Edge の拡張の代わりに送り、1日ごとの画面に出るかを確かめる。scripts/e2e/run.sh から起動する
+const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
+const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
+const SP = new URL("./out", import.meta.url).pathname;
+let fail = 0;
+const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "Asia/Tokyo" });
+await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const p = await ctx.newPage();
+const errors = [];
+p.on("pageerror", (e) => errors.push(String(e)));
+
+await p.goto(`${B}/lifelog`);
+await p.locator(".empty", { hasText: "この日の記録はありません" }).waitFor({ timeout: 10_000 });
+check("the page opens on today, empty", true);
+await p.locator(".lifelog-settings summary").click();
+const url = await p.getByLabel("受け口の URL").inputValue();
+const key = await p.getByLabel("記録庫の鍵").inputValue();
+check("the settings show the endpoint and the key", url.endsWith("/api/lifelog/in") && key.length >= 30, url);
+
+// ショートカットと Edge の拡張の代わりに送る
+const send = (body, k = key) =>
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Lifelog-Key": k }, body: JSON.stringify(body) });
+check("a wrong key is refused", (await send({ type: "app", at: new Date().toISOString(), app: "x", action: "open" }, "wrong")).status === 401);
+const now = Date.now();
+const at = (minAgo) => new Date(now - minAgo * 60_000).toISOString();
+const today = new Date(now).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+const results = [
+  await send({ type: "location", at: at(4), lat: 35.6812, lon: 139.7671, place: "東京駅", event: "arrive" }),
+  await send({ type: "payment", at: at(3), merchant: "駅のカフェ", amount: 1280, card: "楽天カード" }),
+  await send({ type: "app", at: at(2), app: "Safari", action: "open" }),
+  await send({ type: "health", date: today, steps: 8123, distance_km: 5.6, floors: 12 }),
+  await send({ events: [{ type: "web", at: now - 60_000, url: "https://example.com/page?token=secret", title: "例のページ", local: false }] }),
+];
+check("one record of each kind is accepted", results.every((r) => r.status === 200), results.map((r) => r.status).join(","));
+check("a bad record is refused with a reason", (await send({ type: "app", at: at(1), app: "x" })).status === 400);
+
+await p.reload();
+await p.locator(".lifelog-item").nth(3).waitFor({ timeout: 10_000 });
+const rows = await p.locator(".lifelog-item").allTextContents();
+check("the day lists location, payment, app and web in time order", rows.length === 4 && rows[0].includes("東京駅") && rows[1].includes("駅のカフェ") && rows[2].includes("Safari を開いた") && rows[3].includes("例のページ"), JSON.stringify(rows));
+check("the payment shows its amount and card", rows[1].includes("¥1,280") && rows[1].includes("楽天カード"));
+check("the web visit from another device is marked", rows[3].includes("別の端末"));
+check("the secret in the URL is not kept", !(await p.locator(".lifelog-item.kind-web a").first().getAttribute("href")).includes("token"));
+check("the health line and payment total show above", ((await p.locator(".lifelog-health").textContent()) ?? "").includes("8,123歩") && ((await p.locator(".lifelog-spent").textContent()) ?? "").includes("¥1,280"));
+await p.screenshot({ path: `${SP}/lf406-day.png`, fullPage: true });
+
+await p.getByRole("button", { name: /^決済 1$/ }).click();
+check("the kind filter narrows the list", (await p.locator(".lifelog-item").count()) === 1);
+await p.getByRole("button", { name: /^すべて 4$/ }).click();
+await p.getByRole("button", { name: "前の日" }).click();
+await p.locator(".empty", { hasText: "この日の記録はありません" }).waitFor({ timeout: 10_000 });
+check("the day before is empty", (await p.locator(".lifelog-item").count()) === 0);
+await p.locator(".lifelog-recent .lifelog-chip").first().click();
+await p.locator(".lifelog-item").first().waitFor({ timeout: 10_000 });
+check("a recent-day chip goes back to the day with records", (await p.locator(".lifelog-item").count()) === 4);
+
+p.once("dialog", (d) => d.accept());
+await p.locator(".lifelog-item.kind-app").getByRole("button", { name: "この記録を消す" }).click();
+await p.waitForFunction(() => document.querySelectorAll(".lifelog-item").length === 3, null, { timeout: 10_000 });
+check("deleting removes the record", (await p.locator(".lifelog-item").count()) === 3);
+
+const ai = await ctx.request.fetch(`${B}/api/lifelog`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:private" } });
+check("AI keys cannot read the lifelog", ai.status() === 403);
+check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+check("no page errors", errors.length === 0, errors.join(" | "));
+
+await browser.close();
+console.log(fail ? `FAILED ${fail}` : "ALL PASS");
+process.exit(fail ? 1 : 0);

@@ -997,6 +997,21 @@ const MUTANTS = [
   ["lib/voice/store.ts", "  for (const s of c.segments ?? []) {\n", "  for (const s of [] as VoiceSegment[]) {\n", "#398 全文の中で当たった所を返さない"],
   ["app/api/backup/route.ts", "      kept = String(copyKeptInto(tmp));", "      kept = \"0\";", "#398 残す会話をバックアップに入れない"],
   ["app/api/voice/[id]/route.ts", "if (typeof body?.keep !== \"boolean\") return", "if (false) return", "#398 残す印に真偽でない値を受ける"],
+  ["lib/lifelog/store.ts", "  return !!row && safeEqual(given, row.value);", "  return !!row;", "#406 違う鍵でも記録を受ける"],
+  ["lib/lifelog/store.ts", ":${local[4] ?? \"00\"}+09:00`", ":${local[4] ?? \"00\"}Z`", "#406 時差の無い時刻を日本時間でなく UTC とみなす"],
+  ["lib/lifelog/store.ts", "ms > now.getTime() + 86_400_000) throw", "ms > now.getTime() + 400 * 86_400_000) throw", "#406 先すぎる時刻を受ける"],
+  ["lib/lifelog/store.ts", "ON CONFLICT(dedupe_key) DO UPDATE SET data = excluded.data, received_at = excluded.received_at", "ON CONFLICT(dedupe_key) DO NOTHING", "#406 健康を送り直しても書き換えない"],
+  ["lib/lifelog/store.ts", "  for (const name of [...u.searchParams.keys()]) if (SECRET_PARAM.test(name)) u.searchParams.delete(name);\n", "", "#406 URL の鍵らしい値を残す"],
+  ["lib/lifelog/store.ts", "  u.hash = \"\";\n", "", "#406 URL の # 以降を残す"],
+  ["lib/lifelog/store.ts", "  if (u.protocol !== \"http:\" && u.protocol !== \"https:\") return null;\n", "", "#406 http(s) でない URL を残す"],
+  ["lib/lifelog/store.ts", "s.replace(/\\d[\\d\\s-]{6,}\\d/g, (m) => `****${m.replace(/\\D/g, \"\").slice(-4)}`)", "s", "#406 カードの番号を伏せずに残す"],
+  ["lib/lifelog/store.ts", "throw new ValidationError(`${i + 1}件目: ${e.message}`);", "throw e;", "#406 まとめた送りで何件目が違うかを返さない"],
+  ["lib/lifelog/store.ts", "  if (list.length > MAX_EVENTS) throw", "  if (false) throw", "#406 1回に何件でも受ける"],
+  ["lib/lifelog/store.ts", "export const jstDay = (iso: string) => new Date(iso).toLocaleDateString(\"sv-SE\", { timeZone: \"Asia/Tokyo\" });", "export const jstDay = (iso: string) => new Date(iso).toLocaleDateString(\"sv-SE\", { timeZone: \"UTC\" });", "#406 日を日本時間でなく UTC で区切る"],
+  ["lib/lifelog/store.ts", "Math.abs(lat) > 90 || ", "", "#406 範囲の外の緯度を受ける"],
+  ["lib/lifelog/model.ts", "export const PAYMENT_AMOUNT = true;", "export const PAYMENT_AMOUNT = false;", "#406 人間が選んだのに決済の金額を残さない"],
+  ["lib/lifelog/http.ts", "  if (actor !== \"human\") return", "  if (false) return", "#406 AIの鍵で記録庫を読める"],
+  ["app/api/lifelog/in/route.ts", "  if (!ingestKeyMatches(req.headers.get(\"x-lifelog-key\"))) return", "  if (false) return", "#406 受け口が鍵を確かめない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -1,0 +1,256 @@
+import crypto from "node:crypto";
+import { sql } from "drizzle-orm";
+import { safeEqual } from "../auth";
+import { ValidationError } from "../tasks";
+import { getLifelogDb } from "./db";
+import {
+  KINDS,
+  MAX_EVENTS,
+  PAYMENT_AMOUNT,
+  type AppData,
+  type HealthData,
+  type LifelogData,
+  type LifelogEvent,
+  type LifelogKind,
+  type LocationData,
+  type PaymentData,
+  type WebData,
+} from "./model";
+
+export * from "./model";
+
+/**
+ * 記録庫(#406): iPhone のショートカットと Edge の拡張が送る行動の記録を受け、日ごとに見返す。
+ * 送り手は「受け口の URL」と「鍵」(X-Lifelog-Key)だけを持つ。読むのは人間の画面だけ(AIの道具は無い)
+ */
+
+interface Row {
+  id: number;
+  kind: LifelogKind;
+  at: string;
+  day: string;
+  data: string;
+}
+
+const toEvent = (r: Row): LifelogEvent => ({ id: r.id, kind: r.kind, at: r.at, day: r.day, data: JSON.parse(r.data) as LifelogData });
+
+// ---- 鍵 ----
+
+/** 送り手(ショートカット・Edge の拡張)に書く鍵。無ければ作る。画面(人間だけ)に出す */
+export function ingestKey(): string {
+  const row = getLifelogDb().get<{ value: string }>(sql`SELECT value FROM lifelog_meta WHERE key = 'ingest_key'`);
+  return row ? row.value : rotateIngestKey();
+}
+
+/** 鍵を作り直す(前の鍵は使えなくなる) */
+export function rotateIngestKey(): string {
+  const key = crypto.randomBytes(24).toString("base64url");
+  getLifelogDb().run(sql`INSERT INTO lifelog_meta (key, value) VALUES ('ingest_key', ${key}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+  return key;
+}
+
+export function ingestKeyMatches(given: unknown): boolean {
+  if (typeof given !== "string" || !given) return false;
+  const row = getLifelogDb().get<{ value: string }>(sql`SELECT value FROM lifelog_meta WHERE key = 'ingest_key'`);
+  return !!row && safeEqual(given, row.value);
+}
+
+// ---- 形を確かめる ----
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** ISO の時刻 → 日本時間の日付 */
+export const jstDay = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+
+function isDay(v: unknown): v is string {
+  return typeof v === "string" && DAY.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+}
+
+/**
+ * 時刻を ISO(UTC)にそろえる。時差の付いた ISO、時差の無い「YYYY-MM-DD HH:mm(:ss)」(日本時間とみなす)、
+ * ミリ秒の数(Edge の拡張)を受ける。2000年より前と、今より1日以上先は断る
+ */
+export function parseAt(v: unknown, now = new Date()): string {
+  let ms = NaN;
+  if (typeof v === "number" && Number.isFinite(v)) ms = v;
+  else if (typeof v === "string") {
+    const s = v.trim().replace(/\//g, "-");
+    const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+    if (local) ms = Date.parse(`${local[1]}T${local[2].padStart(2, "0")}:${local[3]}:${local[4] ?? "00"}+09:00`);
+    else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(s)) ms = Date.parse(s);
+  }
+  if (!Number.isFinite(ms)) throw new ValidationError("at は時刻(ISO 8601)で送ってください");
+  if (ms < Date.UTC(2000, 0, 1) || ms > now.getTime() + 86_400_000) throw new ValidationError("at の時刻が範囲の外です");
+  return new Date(ms).toISOString();
+}
+
+const num = (v: unknown): number | null => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v.replace(/[,，¥円\s]/g, ""));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+
+function str(v: unknown, name: string, max: number, required: true): string;
+function str(v: unknown, name: string, max: number, required?: false): string | undefined;
+function str(v: unknown, name: string, max: number, required = false): string | undefined {
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) {
+    if (required) throw new ValidationError(`${name}を書いてください`);
+    return undefined;
+  }
+  if (typeof v !== "string") throw new ValidationError(`${name}は文字で送ってください`);
+  return v.trim().slice(0, max);
+}
+
+/** カードの番号は残さない。8桁以上の数字は、下4桁だけ残して伏せる */
+export const maskDigits = (s: string) => s.replace(/\d[\d\s-]{6,}\d/g, (m) => `****${m.replace(/\D/g, "").slice(-4)}`);
+
+/** URL の中の鍵や合言葉らしい値は残さない(リセットの URL や、ログインの戻り先に入る) */
+const SECRET_PARAM = /^(token|access_token|id_token|refresh_token|key|api_?key|code|password|passwd|pass|pwd|secret|auth|session|sid|sig|signature|state|otp|ticket)$/i;
+export function cleanUrl(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+  u.username = "";
+  u.password = "";
+  u.hash = "";
+  for (const name of [...u.searchParams.keys()]) if (SECRET_PARAM.test(name)) u.searchParams.delete(name);
+  return u.toString().slice(0, 2000);
+}
+
+interface Parsed {
+  kind: LifelogKind;
+  at: string;
+  day: string;
+  data: LifelogData;
+  dedupe: string;
+}
+
+function parseOne(x: unknown, now: Date): Parsed | null {
+  if (!x || typeof x !== "object") throw new ValidationError("記録は JSON のオブジェクトで送ってください");
+  const o = x as Record<string, unknown>;
+  const kind = o.type;
+  if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) throw new ValidationError(`type は ${KINDS.join("・")} のどれかで送ってください`);
+  if (kind === "health") {
+    if (!isDay(o.date)) throw new ValidationError("健康の date は YYYY-MM-DD で送ってください");
+    const at = new Date(`${o.date}T00:00:00+09:00`).toISOString();
+    if (Date.parse(at) > now.getTime() + 86_400_000) throw new ValidationError("健康の date が先の日です");
+    const data: HealthData = {};
+    const steps = num(o.steps);
+    const km = num(o.distance_km);
+    const floors = num(o.floors);
+    if (steps !== null && steps >= 0) data.steps = Math.round(steps);
+    if (km !== null && km >= 0) data.distanceKm = Math.round(km * 100) / 100;
+    if (floors !== null && floors >= 0) data.floors = Math.round(floors);
+    return { kind, at, day: o.date, data, dedupe: `health:${o.date}` };
+  }
+  const at = parseAt(o.at, now);
+  const day = jstDay(at);
+  if (kind === "location") {
+    const lat = num(o.lat);
+    const lon = num(o.lon);
+    if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new ValidationError("位置の lat・lon は数で送ってください");
+    const ev = String(o.event ?? "").trim();
+    const event = /^(arrive|到着)$/i.test(ev) ? "arrive" : /^(leave|出発)$/i.test(ev) ? "leave" : ev ? "hourly" : undefined;
+    const data: LocationData = { lat, lon, ...(str(o.place, "場所名", 100) ? { place: str(o.place, "場所名", 100) } : {}), ...(event ? { event } : {}) };
+    return { kind, at, day, data, dedupe: `location:${at}:${lat.toFixed(5)}:${lon.toFixed(5)}` };
+  }
+  if (kind === "payment") {
+    const merchant = maskDigits(str(o.merchant, "店名", 100, true));
+    const amount = num(o.amount);
+    const card = str(o.card, "カード名", 40);
+    const data: PaymentData = {
+      merchant,
+      ...(PAYMENT_AMOUNT && amount !== null && amount >= 0 && amount <= 10_000_000 ? { amount: Math.round(amount) } : {}),
+      ...(card ? { card: maskDigits(card) } : {}),
+    };
+    return { kind, at, day, data, dedupe: `payment:${at}:${merchant}:${data.amount ?? ""}` };
+  }
+  if (kind === "app") {
+    const app = str(o.app, "アプリ名", 100, true);
+    const a = String(o.action ?? "").trim();
+    const action = /^(open|opened|開く|開いた)$/i.test(a) ? "open" : /^(close|closed|閉じる|閉じた)$/i.test(a) ? "close" : null;
+    if (!action) throw new ValidationError("アプリの action は open か close で送ってください");
+    const data: AppData = { app, action };
+    return { kind, at, day, data, dedupe: `app:${at}:${app}:${action}` };
+  }
+  // web: http(s) でない物(edge:// など)は黙って捨てる
+  const url = typeof o.url === "string" ? cleanUrl(o.url) : null;
+  if (!url) return null;
+  const title = str(o.title, "題名", 300);
+  const data: WebData = { url, ...(title ? { title } : {}), ...(typeof o.local === "boolean" ? { local: o.local } : {}) };
+  return { kind: "web", at, day, data, dedupe: `web:${at}:${url}` };
+}
+
+// ---- 受ける ----
+
+/**
+ * 記録を受ける。1件のオブジェクト({ type, ... })か、{ events: [...] } でまとめて送る。
+ * 同じ記録の送り直しは1回だけ残す。健康は同じ日を送り直すと書き換える。
+ * 形の違う記録が1件でもあれば、どれも残さずに断る(何件目かを返す)
+ */
+export function receive(body: unknown, now = new Date()): { added: number; duplicates: number; skipped: number } {
+  const list = body && typeof body === "object" && Array.isArray((body as Record<string, unknown>).events) ? ((body as Record<string, unknown>).events as unknown[]) : [body];
+  if (list.length > MAX_EVENTS) throw new ValidationError(`1回に送れるのは${MAX_EVENTS}件までです`);
+  const parsed: (Parsed | null)[] = list.map((x, i) => {
+    try {
+      return parseOne(x, now);
+    } catch (e) {
+      if (e instanceof ValidationError && list.length > 1) throw new ValidationError(`${i + 1}件目: ${e.message}`);
+      throw e;
+    }
+  });
+  const db = getLifelogDb();
+  const received = now.toISOString();
+  let added = 0;
+  let duplicates = 0;
+  db.transaction((tx) => {
+    for (const p of parsed) {
+      if (!p) continue;
+      const data = JSON.stringify(p.data);
+      const r =
+        p.kind === "health"
+          ? tx.run(sql`INSERT INTO lifelog_events (kind, at, day, data, dedupe_key, received_at) VALUES (${p.kind}, ${p.at}, ${p.day}, ${data}, ${p.dedupe}, ${received})
+              ON CONFLICT(dedupe_key) DO UPDATE SET data = excluded.data, received_at = excluded.received_at`)
+          : tx.run(sql`INSERT OR IGNORE INTO lifelog_events (kind, at, day, data, dedupe_key, received_at) VALUES (${p.kind}, ${p.at}, ${p.day}, ${data}, ${p.dedupe}, ${received})`);
+      if (r.changes > 0) added++;
+      else duplicates++;
+    }
+  });
+  return { added, duplicates, skipped: parsed.filter((p) => !p).length };
+}
+
+// ---- 読む・消す(人間の画面だけ) ----
+
+/** 1日分。健康は上に分け、ほかは時刻順 */
+export function listDay(day: unknown): { day: string; events: LifelogEvent[]; health: HealthData | null } {
+  if (!isDay(day)) throw new ValidationError("day は YYYY-MM-DD で送ってください");
+  const rows = getLifelogDb().all<Row>(sql`SELECT id, kind, at, day, data FROM lifelog_events WHERE day = ${day} ORDER BY at, id`).map(toEvent);
+  const health = rows.find((e) => e.kind === "health");
+  return { day, events: rows.filter((e) => e.kind !== "health"), health: health ? (health.data as HealthData) : null };
+}
+
+/** 記録のある日(新しい順)と、種類ごとの件数 */
+export function recentDays(limit = 31): { day: string; counts: Partial<Record<LifelogKind, number>> }[] {
+  const days = getLifelogDb().all<{ day: string }>(
+    sql`SELECT DISTINCT day FROM lifelog_events ORDER BY day DESC LIMIT ${Math.min(Math.max(limit, 1), 366)}`
+  );
+  if (days.length === 0) return [];
+  const rows = getLifelogDb().all<{ day: string; kind: LifelogKind; n: number }>(
+    sql`SELECT day, kind, COUNT(*) AS n FROM lifelog_events WHERE day >= ${days[days.length - 1].day} GROUP BY day, kind`
+  );
+  return days.map(({ day }) => ({
+    day,
+    counts: Object.fromEntries(rows.filter((r) => r.day === day).map((r) => [r.kind, r.n])) as Partial<Record<LifelogKind, number>>,
+  }));
+}
+
+export function deleteEvent(id: number): boolean {
+  return getLifelogDb().run(sql`DELETE FROM lifelog_events WHERE id = ${id}`).changes > 0;
+}
