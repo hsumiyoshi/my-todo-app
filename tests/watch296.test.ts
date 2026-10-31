@@ -120,7 +120,9 @@ function watchOnce(url: string): Promise<{ code: number; state: string }> {
           TODO_ACTOR: ME,
           STATE,
           LOG: path.join(dir, "log"),
-          LIMIT_SEC: "1",
+          // 秒の境目のすぐ前に始まると、1秒の上限では1回も確かめずに終わる(date +%s は秒で数える。CI で落ちた)。
+          // 2秒なら最初の1回は必ず確かめる
+          LIMIT_SEC: "2",
           INTERVAL_SEC: "1",
         },
       },
