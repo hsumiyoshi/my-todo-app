@@ -20,6 +20,7 @@ await p.locator(".lifelog-settings > summary").click();
 const url = await p.getByLabel("受け口の URL").inputValue();
 const key = await p.getByLabel("記録庫の鍵").inputValue();
 check("the settings show the endpoint and the key", url.endsWith("/api/lifelog/in") && key.length >= 30, url);
+check("the intake panel says nothing has arrived yet", ((await p.locator(".lifelog-intake").textContent()) ?? "").includes("まだ受けていない"));
 // 設定の手順は画面の中に出す(差し戻し「設定手順はどこに?」)。拡張は ZIP でダウンロードできる
 await p.getByText("Overland(iPhone)の設定").click();
 check("the Overland steps are on the page", ((await p.locator(".lifelog-howto").first().textContent()) ?? "").includes("Receiver Endpoint"));
@@ -52,6 +53,11 @@ check("a bad record is refused with a reason", (await send({ type: "app", at: at
 const point = (minAgo) => ({ type: "Feature", geometry: { type: "Point", coordinates: [139.70, 35.66] }, properties: { timestamp: at(minAgo), horizontal_accuracy: 10, motion: ["walking"] } });
 const overland = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [point(10), point(9), point(8)] }) });
 check("Overland points are accepted with result ok", overland.status === 200 && (await overland.json()).result === "ok");
+// 受け口の様子: 最後に受けた送りと、最後に断った送り(理由つき)が設定の中に出る(差し戻し「2通目以降が来ない」)
+await p.getByRole("button", { name: "様子を読み直す" }).click();
+await p.locator(".lifelog-intake", { hasText: "新しく3件" }).waitFor({ timeout: 10_000 });
+const intake = (await p.locator(".lifelog-intake").textContent()) ?? "";
+check("the intake panel shows the last batch and the last refusal", intake.includes("新しく3件(送り直し0件・捨てた0件)") && intake.includes("(400)"), intake);
 
 await p.reload();
 await p.locator(".lifelog-item").nth(4).waitFor({ timeout: 10_000 });

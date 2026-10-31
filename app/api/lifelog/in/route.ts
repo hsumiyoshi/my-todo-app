@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ValidationError } from "@/lib/tasks";
-import { ingestKeyMatches, receive } from "@/lib/lifelog/store";
+import { ingestKeyMatches, noteIntakeOk, noteIntakeRefused, receiveWithReason } from "@/lib/lifelog/store";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,12 @@ function keyOf(req: NextRequest): string | null {
   return req.headers.get("x-lifelog-key") ?? bearer?.[1] ?? null;
 }
 
+/** 断る。最後に断った時刻と理由を、送り手の設定に出す(断った送りはログに残らないため) */
+function refuse(status: number, reason: string, error = reason) {
+  noteIntakeRefused(status, reason);
+  return NextResponse.json({ error }, { status });
+}
+
 /**
  * 記録庫(#406)の受け口。iPhone のショートカット・Overland・Edge の拡張が、鍵を見出しに入れて送る。
  * 送り方は docs/LIFELOG.md。鍵は /lifelog の画面(人間だけ)に出す。
@@ -21,22 +27,24 @@ function keyOf(req: NextRequest): string | null {
  * 手元のサーバーは Next が http と付けるので、fly の上でだけ確かめる
  */
 export async function POST(req: NextRequest) {
-  if (process.env.FLY_APP_NAME && req.headers.get("x-forwarded-proto") !== "https")
-    return NextResponse.json({ error: "https で送ってください" }, { status: 403 });
-  if (!ingestKeyMatches(keyOf(req))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (process.env.FLY_APP_NAME && req.headers.get("x-forwarded-proto") !== "https") return refuse(403, "http で届いた", "https で送ってください");
+  if (!ingestKeyMatches(keyOf(req))) return refuse(401, "鍵が違う", "unauthorized");
   const raw = await req.text();
-  if (raw.length > MAX_BODY) return NextResponse.json({ error: "too large" }, { status: 413 });
+  if (raw.length > MAX_BODY) return refuse(413, "大きすぎる(2MBまで)", "too large");
   let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {
-    return NextResponse.json({ error: "JSON が読めません" }, { status: 400 });
+    return refuse(400, "JSON が読めない", "JSON が読めません");
   }
   try {
+    const { result: r, skipReason } = receiveWithReason(body);
+    noteIntakeOk({ ...r, ...(skipReason ? { skipReason } : {}) });
     // Overland は result が ok の返事を受けるまで、同じ点を送り直す
-    return NextResponse.json({ result: "ok", ...receive(body) });
+    return NextResponse.json({ result: "ok", ...r });
   } catch (e) {
-    if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof ValidationError) return refuse(400, e.message);
+    noteIntakeRefused(500, "受け口の失敗");
     throw e;
   }
 }

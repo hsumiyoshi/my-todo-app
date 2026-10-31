@@ -8,6 +8,7 @@ import {
   KIND_LABELS,
   type AppData,
   type HealthData,
+  type IntakeStatus,
   type LifelogEvent,
   type LifelogKind,
   type LocationData,
@@ -37,14 +38,43 @@ const hostOf = (url: string) => {
 /** 見返す時に絞れる種類(健康は1日1件なので上にまとめて出す) */
 const FILTERS: LifelogKind[] = ["location", "payment", "app", "web"];
 
+/** 受け口の時刻は日本時間の「10/31 14:41」で出す */
+const intakeTime = (iso: string) =>
+  new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/** 受け口の様子。送りが届いているか、断られているか(理由つき)を、記録を開かずに見分ける */
+function Intake({ intake, onReload }: { intake: IntakeStatus | null; onReload: () => void }) {
+  const ok = intake?.lastOk ?? null;
+  const ng = intake?.lastRefused ?? null;
+  return (
+    <div className="lifelog-intake">
+      <p>
+        最後に受けた送り:{" "}
+        {ok
+          ? `${intakeTime(ok.at)} 新しく${ok.added}件(送り直し${ok.duplicates}件・捨てた${ok.skipped}件${ok.skipReason ? `: ${ok.skipReason}` : ""})`
+          : "まだ受けていない"}
+      </p>
+      <p>最後に断った送り: {ng ? `${intakeTime(ng.at)} ${ng.reason}(${ng.status})` : "無い"}</p>
+      <button type="button" className="link-btn" onClick={onReload}>
+        様子を読み直す
+      </button>
+    </div>
+  );
+}
+
 function Settings() {
   const [key, setKey] = useState<string | null>(null);
-  useEffect(() => {
+  const [intake, setIntake] = useState<IntakeStatus | null>(null);
+  const load = useCallback(() => {
     void fetch("/api/lifelog/settings")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setKey(d?.key ?? null))
+      .then((d: { key?: string; intake?: IntakeStatus } | null) => {
+        setKey(d?.key ?? null);
+        setIntake(d?.intake ?? null);
+      })
       .catch(() => {});
   }, []);
+  useEffect(() => load(), [load]);
   const url = typeof window === "undefined" ? "" : `${window.location.origin}/api/lifelog/in`;
   const copy = async (text: string, what: string) => {
     try {
@@ -78,6 +108,7 @@ function Settings() {
         </button>
       </div>
       <p className="lifelog-note">鍵はチャットやメモに貼らないでください。漏れたら作り直します。</p>
+      <Intake intake={intake} onReload={load} />
       <button type="button" className="link-btn" onClick={() => void rotate()}>
         鍵を作り直す
       </button>
@@ -92,6 +123,7 @@ function Settings() {
           <li>Settings タブの Logging Mode は All Data のままにする(ほかにすると記録庫が受けない形で送る)</li>
           <li>点を減らしたい時は、Settings タブの Min Time Between Points(点と点の最短の間隔)を5分にする(最長が5分)</li>
           <li>止まっている間は点が増えず、送りも減る。すぐ送りたい時は Tracker タブの Send Now を押す</li>
+          <li>届いたかは、上の「受け口の様子」で見る(Overland の Last Sent は、送れなかった時も進む)</li>
           <li>記録を始め、10分ほど後にこの画面の「位置」に「位置の点 N件」が出るか見る</li>
         </ol>
       </details>
