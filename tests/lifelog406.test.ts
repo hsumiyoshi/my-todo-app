@@ -326,7 +326,7 @@ test("拡張のダウンロード: edge-lifelog のフォルダに拡張の4つ�
 
 // ---- 受け口の様子(#406 の差し戻し「2通目以降が来ない」) ----
 
-import { intakeStatus } from "../lib/lifelog/store";
+import { intakeStatus, receiveWithReason } from "../lib/lifelog/store";
 
 test("受け口の様子: 受けた送りは時刻と数、断った送りは時刻と理由だけを残し、設定の口で人間にだけ返す", async () => {
   reset();
@@ -340,6 +340,7 @@ test("受け口の様子: 受けた送りは時刻と数、断った送りは時
   assert.equal((await post({ authorization: `Bearer ${key}` }, points)).status, 200);
   const ok = intakeStatus().lastOk!;
   assert.deepEqual({ added: ok.added, duplicates: ok.duplicates, skipped: ok.skipped }, { added: 1, duplicates: 0, skipped: 2 });
+  assert.match(ok.skipReason!, /lat・lon/, "捨てた理由は、旅の区切りより形の違いを先に出す");
   assert.ok(Date.now() - Date.parse(ok.at) < 60_000);
   assert.equal(intakeStatus().lastRefused, null, "受けただけでは断った記録は付かない");
 
@@ -374,4 +375,21 @@ test("受け口の様子: 受けた送りは時刻と数、断った送りは時
   } finally {
     delete process.env.API_TOKEN;
   }
+});
+
+test("捨てた理由: 旅の区切りだけなら旅の区切り、http(s) でない閲覧はその旨。捨てなければ理由は無い", () => {
+  reset();
+  const at = "2031-03-02T08:00:00Z";
+  assert.deepEqual(receiveWithReason({ locations: [feature(139.7, 35.6, { type: "trip", timestamp: at })] }, NOW), { result: { added: 0, duplicates: 0, skipped: 1 }, skipReason: "旅の区切り" });
+  assert.equal(receiveWithReason({ locations: [{ type: "Feature", geometry: { type: "LineString" }, properties: {} }] }, NOW).skipReason, "点の形が違う");
+  assert.equal(
+    receiveWithReason({ locations: [feature(139.7, 35.6, { type: "trip", timestamp: at }), feature("x", 35.6, { timestamp: at })] }, NOW).skipReason,
+    "位置の lat・lon は数で送ってください",
+    "旅の区切りが先に来ても、形の違いを隠さない"
+  );
+  assert.equal(receiveWithReason({ locations: [feature(139.7, 35.6, { timestamp: "2099-01-01T00:00:00Z" })] }, NOW).skipReason, "at の時刻が範囲の外です");
+  assert.equal(receiveWithReason({ events: [{ type: "web", at, url: "edge://settings" }] }, NOW).skipReason, "http(s) でない URL");
+  assert.deepEqual(receiveWithReason({ locations: [feature(139.7, 35.6, { timestamp: at })] }, NOW), { result: { added: 1, duplicates: 0, skipped: 0 }, skipReason: null });
+  // Overland の時刻は strftime の %Y-%m-%dT%H:%M:%SZ(UTC)。この形を受ける
+  assert.equal(receive({ locations: [feature(139.71, 35.61, { timestamp: "2031-03-02T05:41:12Z" })] }, NOW).added, 1);
 });

@@ -50,7 +50,9 @@ function Intake({ intake, onReload }: { intake: IntakeStatus | null; onReload: (
     <div className="lifelog-intake">
       <p>
         最後に受けた送り:{" "}
-        {ok ? `${intakeTime(ok.at)} 新しく${ok.added}件(送り直し${ok.duplicates}件・捨てた${ok.skipped}件)` : "まだ受けていない"}
+        {ok
+          ? `${intakeTime(ok.at)} 新しく${ok.added}件(送り直し${ok.duplicates}件・捨てた${ok.skipped}件${ok.skipReason ? `: ${ok.skipReason}` : ""})`
+          : "まだ受けていない"}
       </p>
       <p>最後に断った送り: {ng ? `${intakeTime(ng.at)} ${ng.reason}(${ng.status})` : "無い"}</p>
       <button type="button" className="link-btn" onClick={onReload}>
@@ -121,6 +123,7 @@ function Settings() {
           <li>Settings タブの Logging Mode は All Data のままにする(ほかにすると記録庫が受けない形で送る)</li>
           <li>点を減らしたい時は、Settings タブの Min Time Between Points(点と点の最短の間隔)を5分にする(最長が5分)</li>
           <li>止まっている間は点が増えず、送りも減る。すぐ送りたい時は Tracker タブの Send Now を押す</li>
+          <li>届いたかは、上の「受け口の様子」で見る(Overland の Last Sent は、送れなかった時も進む)</li>
           <li>記録を始め、10分ほど後にこの画面の「位置」に「位置の点 N件」が出るか見る</li>
         </ol>
       </details>

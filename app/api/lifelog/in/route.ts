@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ValidationError } from "@/lib/tasks";
-import { ingestKeyMatches, noteIntakeOk, noteIntakeRefused, receive } from "@/lib/lifelog/store";
+import { ingestKeyMatches, noteIntakeOk, noteIntakeRefused, receiveWithReason } from "@/lib/lifelog/store";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +38,8 @@ export async function POST(req: NextRequest) {
     return refuse(400, "JSON が読めない", "JSON が読めません");
   }
   try {
-    const r = receive(body);
-    noteIntakeOk(r);
+    const { result: r, skipReason } = receiveWithReason(body);
+    noteIntakeOk({ ...r, ...(skipReason ? { skipReason } : {}) });
     // Overland は result が ok の返事を受けるまで、同じ点を送り直す
     return NextResponse.json({ result: "ok", ...r });
   } catch (e) {

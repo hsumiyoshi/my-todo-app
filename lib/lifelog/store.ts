@@ -75,7 +75,13 @@ function getMeta<T>(key: string): T | null {
 
 /** 送りを受けた。送り手の設定で「届いているか」を、記録を読まずに切り分けるため(#406) */
 export function noteIntakeOk(r: Omit<IntakeOk, "at">, now = new Date()): void {
-  putMeta("last_ok", { at: now.toISOString(), added: r.added, duplicates: r.duplicates, skipped: r.skipped } satisfies IntakeOk);
+  putMeta("last_ok", {
+    at: now.toISOString(),
+    added: r.added,
+    duplicates: r.duplicates,
+    skipped: r.skipped,
+    ...(r.skipped > 0 && r.skipReason ? { skipReason: r.skipReason.slice(0, 200) } : {}),
+  } satisfies IntakeOk);
 }
 
 /** 送りを断った。鍵違い・http・形違いを、送り手の設定で見分けるため */
@@ -256,34 +262,51 @@ function parseOne(x: unknown, now: Date): Parsed | null {
  * 形の違う記録が1件でもあれば、どれも残さずに断る(何件目かを返す)
  */
 export function receive(body: unknown, now = new Date()): { added: number; duplicates: number; skipped: number } {
+  return receiveWithReason(body, now).result;
+}
+
+/** Overland の旅の区切り。点ではないので捨てるが、捨てた理由としては後回しにする(ほかの理由を隠さないため) */
+const TRIP = "旅の区切り";
+
+/**
+ * 受けて、捨てた点の理由も返す。理由は受け口の決まった文だけで、送りの中身は入れない。
+ * 受け口の様子に出し、「送れているのに出ない」を切り分ける(#406)
+ */
+export function receiveWithReason(body: unknown, now = new Date()): { result: { added: number; duplicates: number; skipped: number }; skipReason: string | null } {
   const b = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const reasons: string[] = [];
+  const skip = (why: string) => {
+    reasons.push(why);
+    return null;
+  };
+  const reason = () => reasons.find((r) => r !== TRIP) ?? reasons[0] ?? null;
   // Overland は { locations: [Feature...] } で送る。形の違う点で全部を断ると、Overland は同じ点を送り直し続けるので、その点だけ捨てる
   if (Array.isArray(b.locations) && !Array.isArray(b.events)) {
     if (b.locations.length > MAX_EVENTS) throw new ValidationError(`1回に送れるのは${MAX_EVENTS}件までです`);
-    return store(
-      b.locations.map((f) => {
-        const x = fromOverland(f);
-        try {
-          return x ? parseOne(x, now) : null;
-        } catch (e) {
-          if (e instanceof ValidationError) return null;
-          throw e;
-        }
-      }),
-      now
-    );
+    const parsed = b.locations.map((f) => {
+      const x = fromOverland(f);
+      if (!x) return skip((f as { properties?: { type?: unknown } } | null)?.properties?.type === "trip" ? TRIP : "点の形が違う");
+      try {
+        return parseOne(x, now);
+      } catch (e) {
+        if (e instanceof ValidationError) return skip(e.message);
+        throw e;
+      }
+    });
+    return { result: store(parsed, now), skipReason: reason() };
   }
   const list = Array.isArray(b.events) ? (b.events as unknown[]) : [body];
   if (list.length > MAX_EVENTS) throw new ValidationError(`1回に送れるのは${MAX_EVENTS}件までです`);
   const parsed: (Parsed | null)[] = list.map((x, i) => {
     try {
-      return parseOne(x, now);
+      // 黙って捨てるのは、http(s) でない閲覧(edge:// など)だけ
+      return parseOne(x, now) ?? skip("http(s) でない URL");
     } catch (e) {
       if (e instanceof ValidationError && list.length > 1) throw new ValidationError(`${i + 1}件目: ${e.message}`);
       throw e;
     }
   });
-  return store(parsed, now);
+  return { result: store(parsed, now), skipReason: reason() };
 }
 
 function store(parsed: (Parsed | null)[], now: Date): { added: number; duplicates: number; skipped: number } {

@@ -83,6 +83,8 @@ export interface IntakeOk {
   added: number;
   duplicates: number;
   skipped: number;
+  /** 捨てた点の理由(最初の物)。受け口の決まった文だけ */
+  skipReason?: string;
 }
 
 /** 最後に断った送り。理由は受け口の決まった文だけで、送りの中身は入れない */
