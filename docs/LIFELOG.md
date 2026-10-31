@@ -10,7 +10,7 @@ Overland と Edge の拡張の設定の手順は、記録庫の画面の「送�
 
 | 種類(type) | 送り手 | 頻度の目安 | 中身 |
 |---|---|---|---|
-| location(位置) | 位置記録アプリ Overland(または ショートカット) | 15分ごとにまとめて | 時刻・緯度・経度・誤差・速さ・動き(ショートカットなら場所名・到着か出発か) |
+| location(位置) | 位置記録アプリ Overland(または ショートカット) | 10分ごとにまとめて | 時刻・緯度・経度・誤差・速さ・動き(ショートカットなら場所名・到着か出発か) |
 | payment(決済) | ショートカット「取引」 | 店でかざすたび | 時刻・店名・金額・カード名 |
 | app(アプリ利用) | ショートカット「App」 | アプリを開く・閉じるたび | 時刻・アプリ名・開いたか閉じたか |
 | health(健康) | ショートカット | 朝に1回 | 前日の日付・歩数・歩いた距離・上った階数 |
@@ -150,8 +150,10 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 1. App Store で Overland(作者 Aaron Parecki、オープンソース)を入れる
 2. Overland の設定の「Receiver Endpoint」に `https://sumiyoshi-todo.fly.dev/api/lifelog/in` を入れる。必ず https で始める
 3. 「Access Token」に、記録庫の画面の「送り手の設定」の鍵を入れる(Overland は `Authorization: Bearer` で送る)
-4. 送る間隔(Send Interval)を15分にする。1回に送る点の数は既定の200のままでよい
-5. 記録を始め、15分ほど後に記録庫の画面の「位置」に「位置の点 N件」が出るか確かめる
+4. Tracker タブの送る間隔(Send Interval)を10分にする。Overland の目盛りは 10分の次が30分で、15分は選べない。1回に送る点の数は既定の200のままでよい
+5. 位置の許可を「常に」にする(iPhone の「設定」→「Overland」→「位置情報」)。「常に」でないと、Overland を閉じた後に記録が止まる
+6. Settings タブの Logging Mode は All Data のままにする。Only Latest や Owntracks にすると、記録庫が受けない形で送る
+7. 記録を始め、10分ほど後に記録庫の画面の「位置」に「位置の点 N件」が出るか確かめる
 
 「Consider HTTP 2XX Successful」は入れなくてよい。受け口は `"result": "ok"` を返す。
 
