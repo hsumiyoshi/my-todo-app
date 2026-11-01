@@ -15,7 +15,7 @@ import {
   type PaymentData,
   type WebData,
 } from "@/lib/lifelog/model";
-import { findJumps, fitTrack, routeUrl, type TrackGap } from "@/lib/lifelog/trackMap";
+import { findJumps, fitTrack, mainMotion, routeUrl, sameTrip, type TrackGap } from "@/lib/lifelog/trackMap";
 
 /**
  * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに新しい順で見返す。
@@ -163,17 +163,20 @@ const isTrackPoint = (e: LifelogEvent) => e.kind === "location" && !(e.data as L
 
 type Row = { kind: "one"; e: LifelogEvent } | { kind: "track"; points: LifelogEvent[] };
 
-/** 新しい順に並べた記録から、続く位置の点を1行にまとめる */
+/** 新しい順に並べた記録から、続く位置の点を1行にまとめる。30分以上空いたら別の外出として分ける(#425) */
 function rowsOf(events: LifelogEvent[]): Row[] {
   const rows: Row[] = [];
   for (const e of events) {
     const last = rows[rows.length - 1];
-    if (isTrackPoint(e) && last?.kind === "track") last.points.push(e);
+    if (isTrackPoint(e) && last?.kind === "track" && sameTrip(last.points[last.points.length - 1].at, e.at)) last.points.push(e);
     else if (isTrackPoint(e)) rows.push({ kind: "track", points: [e] });
     else rows.push({ kind: "one", e });
   }
   return rows;
 }
+
+/** 開いた時に出す明細の数。10秒ごとの点では1時間で数百件になり、画面が何千 px にも伸びた(28回目) */
+const POINTS_SHOWN = 30;
 
 /** 地図の枠の大きさ(px)。画面では幅いっぱいに伸ばし、縦横の比を保つ */
 const MAP_W = 320;
@@ -218,9 +221,9 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
   const newest = points[0];
   const oldest = points[points.length - 1];
   const last = newest.data as LocationData;
-  const counts = new Map<string, number>();
-  for (const p of points) for (const m of (p.data as LocationData).motion ?? []) counts.set(m, (counts.get(m) ?? 0) + 1);
-  const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const [all, setAll] = useState(false);
+  // 主な動きは、印の付いた点の過半数がそろった時だけ出す(1点だけの「乗り物」で、自転車の道順が車になった。#425)
+  const main = mainMotion(points.map((p) => (p.data as LocationData).motion));
   // 線は計測した時刻の古い順に結ぶ。位置ずれの点は線に入れず、明細に印を付ける(#423)
   const ordered = [...points].reverse().map((p) => ({ ...(p.data as LocationData), at: p.at }));
   const jumps = open ? findJumps(ordered) : new Map<number, TrackGap>();
@@ -247,7 +250,7 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
               </a>
             )}
             <ol className="lifelog-points">
-              {points.map((p, j) => {
+              {(all ? points : points.slice(0, POINTS_SHOWN)).map((p, j) => {
                 const d = p.data as LocationData;
                 const jump = jumps.get(points.length - 1 - j);
                 return (
@@ -263,6 +266,11 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
                 );
               })}
             </ol>
+            {!all && points.length > POINTS_SHOWN && (
+              <button type="button" className="link-btn lifelog-more" onClick={() => setAll(true)}>
+                残り {points.length - POINTS_SHOWN}件の点を出す
+              </button>
+            )}
           </>
         )}
       </span>

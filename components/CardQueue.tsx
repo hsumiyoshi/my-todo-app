@@ -6,9 +6,12 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import StatusIcon from "./StatusIcon";
 import { STATUS_LABELS, type ApiTask } from "./types";
 import {
+  confirmDefer,
+  defersDoing,
   dueFollows,
   fetchWithTimeout,
   getJson,
+  heldByAi,
   isModalOpen,
   flushQueue,
   hasQueued,
@@ -216,6 +219,16 @@ export function CardQueue({
         setNotice(`#${current.seq} は予定・締切が変わっていました。新しい値で見直してください`);
         return;
       }
+      // 作業中を先の日へ動かすと、台帳は作業中を解いて Todo に戻し、占有も外す(#275)。一覧の移動と同じく、
+      // AIの作業中は押す前に確かめ、人間の作業中は知らせて「取り消す」で作業中にも戻す(28回目。カードの道だけ黙って解いていた)
+      const live = check.task as ApiTask;
+      const newDate = typeof patch.scheduledDate === "string" ? patch.scheduledDate : null;
+      if (!confirmDefer(live, newDate)) {
+        setNotice(`#${current.seq} は動かしませんでした`);
+        return;
+      }
+      const undoes = defersDoing(live, newDate);
+      const byAi = undoes && heldByAi(live);
       let ok = true;
       if (Object.keys(patch).length > 0) {
         const res = await fetchWithTimeout(`/api/tasks/${current.id}`, {
@@ -253,9 +266,10 @@ export function CardQueue({
                 : typeof patch.scheduledDate === "string"
                   ? `やる日を ${md(patch.scheduledDate)} にしました${"dueDate" in patch ? "(締切も揃えた)" : ""}`
                   : `「${action.label}」と記録しました`;
+        const undid = undoes ? (byAi ? "。作業中を解き、AIの占有も外しました" : "。作業中を解いて Todo にしました") : "";
         showToast({
           id: origin.toastId,
-          text: `#${done.seq} の${what}`,
+          text: `#${done.seq} の${what}${undid}`,
           ...(changed.length > 0
             ? {
                 action: {
@@ -263,6 +277,8 @@ export function CardQueue({
                   run: () => {
                     const back: Record<string, unknown> = {};
                     for (const k of changed) back[k] = (done as unknown as Record<string, unknown>)[k] ?? null;
+                    // 人間の作業中は作業中にも戻す。AIの占有は人間の操作では戻せないので、状態は戻さない
+                    if (undoes && !byAi) back.status = "doing";
                     // 取り消しの記録は戻す更新に同梱する(送信待ちに回っても記録だけ欠けない。鍵で再送の重複も防ぐ)
                     void patchTask(done.id, {
                       ...back,

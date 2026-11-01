@@ -3,6 +3,8 @@ import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { parseQuickInput } from "@/lib/quickparse";
 import { getAiAliases } from "@/lib/aliases";
 import { withBlockedBy } from "@/lib/deps";
+import { addAttachments, attachmentNote, typedImages } from "@/lib/attachments";
+import { readPhotoForm } from "@/lib/photoForm";
 import {
   createTask,
   findTaskByClientId,
@@ -50,7 +52,13 @@ export async function POST(req: NextRequest) {
   const anonymous = anonymousWriteError(actor);
   if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
 
-  const body = await req.json().catch(() => null);
+  // 頼む欄に写真を添えた時は multipart で届く(#427)。本文の欄は task に JSON で入る
+  const photoForm = await readPhotoForm(req).catch(() => undefined);
+  if (photoForm === undefined) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });
+  const images = photoForm?.images ?? [];
+  // 写真を添えるのは人間だけ(写真の取り込みと同じ。AIが作ると、人間が撮っていない物が並ぶ)
+  if (images.length > 0 && actor !== "human") return NextResponse.json({ error: "写真は人間が添えます" }, { status: 403 });
+  const body = photoForm ? (() => { try { return JSON.parse(String(photoForm.form.get("task") ?? "")); } catch { return null; } })() : await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "invalid json body" }, { status: 400 });
 
   try {
@@ -60,6 +68,15 @@ export async function POST(req: NextRequest) {
       const prior = findTaskByClientId(clientId);
       if (prior) return NextResponse.json({ task: prior }, { status: 200 });
     }
+    if (images.length > 0) {
+      // 写真を先に確かめる(作った後に断ると、写真の無い依頼だけが残る)。AIへは説明の末尾で知らせる
+      typedImages(images);
+      body.description = [typeof body.description === "string" ? body.description : "", attachmentNote(images.length, 1)].filter(Boolean).join("\n\n");
+    }
+    const withPhotos = (task: { id: string }) => {
+      if (images.length > 0) addAttachments(task.id, images, actor);
+      return task;
+    };
     // { quick: "買い物 #home due:tomorrow" } 形式は簡易記法として解釈する
     if (typeof body.quick === "string") {
       const parsed = parseQuickInput(body.quick, todayStr(), getAiAliases());
@@ -100,12 +117,12 @@ export async function POST(req: NextRequest) {
         actor,
         { clientId }
       );
-      return NextResponse.json({ task }, { status: 201 });
+      return NextResponse.json({ task: withPhotos(task) }, { status: 201 });
     }
     const { clientId: _clientId, ...input } = body;
     void _clientId;
     const task = createTask(input, actor, { clientId });
-    return NextResponse.json({ task }, { status: 201 });
+    return NextResponse.json({ task: withPhotos(task) }, { status: 201 });
   } catch (err) {
     if (err instanceof ValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
