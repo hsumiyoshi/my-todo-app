@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { BlankImageError, prepareImage, type PreparedImage } from "./captureImage";
+
+/**
+ * 頼む欄・返信に添える写真(#427)。写真の取り込み(#239)と同じく、送る前に縮めて区切る。
+ * 送りは multipart で、本文と一緒に1回で送る(写真だけ届いて本文が届かない、を作らない)
+ */
+
+/** 1回に添えられる写真の数(区切った分を含む。台帳の MAX_CAPTURE_IMAGES と同じ) */
+export const MAX_PICKS = 8;
+/** 写真を送る時の打ち切り。縮めても数百KB×枚数あるので、ふつうの更新(8秒)より長く待つ */
+const PHOTO_TIMEOUT_MS = 60_000;
+
+type Pick = PreparedImage & { key: string; group: string };
+
+export interface PhotoPicks {
+  items: Pick[];
+  /** 元の写真の数(区切った分は1枚に数える) */
+  count: number;
+  over: boolean;
+  busy: boolean;
+  error: string;
+  add: (files: File[]) => Promise<void>;
+  remove: (group: string) => void;
+  clear: () => void;
+  /** 写真を form に足す(images と sizes) */
+  appendTo: (form: FormData) => void;
+}
+
+export function usePhotoPicks(): PhotoPicks {
+  const [items, setItems] = useState<Pick[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // 画面を離れたら、縮めた写真の URL を返す
+  useEffect(() => () => itemsRef.current.forEach((it) => URL.revokeObjectURL(it.url)), []);
+
+  const add = async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith("image/") || f.type === "");
+    if (!images.length) return;
+    setBusy(true);
+    setError("");
+    const added: Pick[] = [];
+    const bad: string[] = [];
+    for (const f of images) {
+      try {
+        const group = `${Date.now()}-${Math.random()}`;
+        for (const p of await prepareImage(f, f.name || "写真")) added.push({ ...p, key: `${group}-${p.part}`, group });
+      } catch (e) {
+        // 縮めると1色だけになった写真(#348)・読めない写真は、並べずに知らせる
+        bad.push(e instanceof BlankImageError ? `${f.name || "写真"}(真っ白)` : f.name || "写真");
+      }
+    }
+    setBusy(false);
+    setItems((prev) => [...prev, ...added]);
+    if (bad.length) setError(`添えられない写真がありました: ${bad.join("・")}。撮り直すか、スクショにしてください`);
+  };
+  const remove = (group: string) =>
+    setItems((prev) => {
+      for (const it of prev) if (it.group === group) URL.revokeObjectURL(it.url);
+      return prev.filter((p) => p.group !== group);
+    });
+  const clear = () =>
+    setItems((prev) => {
+      for (const it of prev) URL.revokeObjectURL(it.url);
+      setError("");
+      return [];
+    });
+  const appendTo = (form: FormData) =>
+    items.forEach((it, i) => {
+      form.append("images", it.blob, `photo-${i + 1}.jpg`);
+      form.append("sizes", `${it.width}x${it.height}`);
+    });
+  return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy, error, add, remove, clear, appendTo };
+}
+
+/** 写真を添えた送り。応答の本文(JSON)を返し、断られたら台帳の言葉で投げる */
+export async function postPhotos(url: string, form: FormData): Promise<Record<string, unknown>> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PHOTO_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { method: "POST", body: form, signal: ctrl.signal });
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok) throw new Error(typeof data?.error === "string" ? data.error : String(res.status));
+    return data ?? {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 貼り付けた写真を拾う(PC で、スクショをそのまま貼る)。写真が無ければ何もしない */
+export function pastePhotos(e: React.ClipboardEvent, picks: PhotoPicks) {
+  const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+  if (!files.length) return;
+  e.preventDefault();
+  void picks.add(files);
+}
+
+/** 「写真」ボタン。押すと写真を選ぶ(スマホではその場で撮るも選べる) */
+export function PhotoButton({ picks, label }: { picks: PhotoPicks; label: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="btn small photo-pick-btn"
+        // 押した瞬間に本文の欄からフォーカスが外れ、欄が縮んで押した所がずれないようにする
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => input.current?.click()}
+        disabled={picks.busy}
+        aria-label={label}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+          <circle cx="12" cy="13" r="3.5" />
+        </svg>
+        {picks.busy ? "縮めています…" : "写真"}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          void picks.add([...(e.target.files ?? [])]);
+          e.target.value = "";
+        }}
+      />
+    </>
+  );
+}
+
+/** 添える写真の並び。× で外す */
+export function PhotoThumbs({ picks }: { picks: PhotoPicks }) {
+  const groups = picks.items.filter((it) => it.part === 1);
+  if (!groups.length && !picks.error) return null;
+  return (
+    <div className="photo-picks">
+      {groups.length > 0 && (
+        <ul className="capture-thumbs photo-picks-thumbs" aria-label="添える写真">
+          {groups.map((it) => (
+            <li key={it.group} className="capture-thumb">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={it.url} alt={it.name} />
+              {it.parts > 1 && <span className="capture-part">{it.parts}枚に分ける</span>}
+              <button type="button" className="capture-remove" onClick={() => picks.remove(it.group)} aria-label={`「${it.name}」を外す`}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {picks.over && <p className="photo-picks-error">分けた分を含めて、1回に{MAX_PICKS}枚までです。いくつか外してください</p>}
+      {picks.error && <p className="photo-picks-error">{picks.error}</p>}
+    </div>
+  );
+}

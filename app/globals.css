@@ -8078,6 +8078,26 @@ div.ai-col-active {
   flex-direction: column;
   gap: 4px;
 }
+/* 頼む欄・返信に添える写真(#427)。取り込みの画面より小さく並べる */
+.photo-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.photo-picks-thumbs {
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  max-width: 280px;
+}
+.photo-picks-error {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--danger-strong);
+}
+.photo-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .ai-reply-btns {
   display: flex;
   justify-content: flex-end;
