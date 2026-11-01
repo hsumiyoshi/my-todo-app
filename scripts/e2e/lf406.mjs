@@ -121,6 +121,15 @@ check("the map says one point was left out", ((await p.locator(".lifelog-map fig
 check("the route skips the jumped point too", (new URL((await p.locator(".kind-track .lifelog-route").getAttribute("href")) ?? "about:blank").searchParams.get("waypoints") ?? "").split("|").length === 2);
 await p.screenshot({ path: `${SP}/lf406-jump.png`, fullPage: true });
 
+// 30分より空いた点は、別の外出として別の行にする(#425: 1日の外出が1本の線になり、道順が行き先の手前で終わった)
+const earlier = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [{ type: "Feature", geometry: { type: "Point", coordinates: [139.69, 35.65] }, properties: { timestamp: at(60), horizontal_accuracy: 10 } }] }) });
+check("an earlier point is accepted", earlier.status === 200);
+await p.reload();
+await p.getByRole("button", { name: /^位置 7$/ }).click();
+await p.locator(".kind-track").nth(1).waitFor({ timeout: 10_000 }).catch(() => {});
+const trips = await p.locator(".kind-track .lifelog-main").allTextContents();
+check("a gap of more than 30 minutes starts another trip row", trips.length === 2 && trips[0].includes("位置の点 5件") && trips[1].includes("位置の点 1件") && trips[1].includes(`${hm(60)}〜${hm(60)}`), JSON.stringify(trips));
+
 const ai = await ctx.request.fetch(`${B}/api/lifelog`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:private" } });
 check("AI keys cannot read the lifelog", ai.status() === 403);
 check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);

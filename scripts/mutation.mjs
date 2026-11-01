@@ -1060,7 +1060,7 @@ const MUTANTS = [
   ["app/api/lifelog/in/route.ts", "req.headers.get(\"x-forwarded-proto\") !== \"https\"", "req.headers.get(\"x-forwarded-proto\") === \"http\"", "R28-Q15 #406 fly の上で、x-forwarded-proto の無い送りを https とみなす"],
   ["app/api/lifelog/in/route.ts", "  if (raw.length > MAX_BODY) return refuse(", "  if (false) return refuse(", "R28-Q16 #406 記録庫の受け口が大きすぎる送りを断らない"],
   ["lib/lifelog/trackMap.ts", "  if (points.length < 3) return jumps;", "  if (points.length < 2) return jumps;", "R28-Q17 #423 2点だけの線で、次の点の無い比べをして落ちる"],
-  ["lib/lifelog/trackMap.ts", "mid[Math.round((k * (mid.length + 1)) / 4) - 1]", "mid[k - 1]", "R28-Q18 #423 寄る3点を、先頭の3点に寄せる"],
+  ["lib/lifelog/trackMap.ts", "picked.push(rest[Math.round((k * (rest.length + 1)) / (need + 1)) - 1]);", "picked.push(rest[k - 1]);", "R28-Q18 #423 寄る3点を、先頭の3点に寄せる(#425 で等間隔は足りない分の補いになった)"],
   ["lib/okaeshi/store.ts", "  if (next.direction === \"given\") {", "  if (false) {", "R28-Q19 #382 こちらからしたに直しても、お返しの欄を残す"],
   ["lib/okaeshi/mcp.ts", "updateRecord(id, defined(toInput(args as Args)), { book })", "updateRecord(id, defined(toInput(args as Args)), {})", "R28-Q20 #382 MCP で、ほかの冊の記録を直せる"],
   ["lib/okaeshi/mcp.ts", "people: listPeople(book) }", "people: listPeople() }", "R28-Q21 #382 MCP の人の一覧に、ほかの冊の人を出す"],
@@ -1071,6 +1071,13 @@ const MUTANTS = [
   ["lib/merge.ts", "const links = [...new Set(rows.flatMap((r) => parseList(r.links)))];", "const links = parseList(keep.links);", "R28-Q26 #397 統合した物のリンクを写さない"],
   ["lib/merge.ts", "const wanted = [...new Set([...mine, ...others.flatMap((o) => prerequisitesOf(o.id).map((p) => p.id))])]", "const wanted = [...new Set([...mine])]", "R28-Q27 #397 統合した物の前提を、残す1件に写さない"],
   ["lib/pageLog.ts", "at > now.getTime() + 5 * 60_000", "at > now.getTime() + 5 * 86400_000", "R28-Q28 #359 先の時刻の記録を5日先まで受ける"],
+  // #425 道順の寄る点・外出の区切り・主な動き(trackmap422.test.ts で塞ぐ。行の区切りは e2e lf406 が見る)
+  ["lib/lifelog/trackMap.ts", "        if (d > best.d) best = { d, i, s };", "        if (best.i < 0) best = { d, i, s };", "#425 線の形を変える点でなく、最初の途中の点を選ぶ(行き先を飛ばす)"],
+  ["lib/lifelog/trackMap.ts", "const STOP_MIN_M = 30;", "const STOP_MIN_M = 0;", "#425 線から少し揺れただけの点を、形を変える点として選ぶ"],
+  ["lib/lifelog/trackMap.ts", "  const stops = pickStops(points, 3).map(", "  const stops = pickStops(points, 9).map(", "#425 途中の点を3つより多く渡す(スマホで開けない)"],
+  ["lib/lifelog/trackMap.ts", "n >= 2 && n * 2 > tagged ? top : undefined", "n >= 1 ? top : undefined", "#425 1点だけの「乗り物」で、自転車の道順を車にする"],
+  ["lib/lifelog/trackMap.ts", "(m ?? []).filter((x) => x !== \"stationary\")", "(m ?? []).filter(() => true)", "#425 止まっているを主な動きにする"],
+  ["lib/lifelog/trackMap.ts", "Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS", "Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS * 100", "#425 何時間空いても1つの外出にする"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

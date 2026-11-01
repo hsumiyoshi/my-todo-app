@@ -1,7 +1,7 @@
-/** #422・#423 記録庫: 位置の点を地図の上で線に結ぶ。縮尺・地図の画像・線の位置、位置ずれの点の見分け、道順の URL を確かめる */
+/** #422・#423・#425 記録庫: 位置の点を地図の上で線に結ぶ。縮尺・地図の画像・線の位置、位置ずれの点の見分け、道順の URL と寄る点、外出の区切りを確かめる */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distanceM, findJumps, fitTrack, project, routeUrl } from "../lib/lifelog/trackMap";
+import { distanceM, findJumps, fitTrack, mainMotion, pickStops, project, routeUrl, sameTrip, TRIP_GAP_MS } from "../lib/lifelog/trackMap";
 
 const W = 320;
 const H = 200;
@@ -162,4 +162,51 @@ test("routeUrl: opens Google Maps directions from the first to the last point, w
   // 動きが分からない時は、移動手段を Google マップに任せる
   assert.equal(new URL(routeUrl(seven) ?? "").searchParams.get("travelmode"), null);
   assert.equal(new URL(routeUrl(seven, "stationary") ?? "").searchParams.get("travelmode"), null);
+});
+
+// #425 道順が行き先を飛ばした・1日の外出が1本になった・自転車が車になった
+test("pickStops: keeps the turnaround of an out-and-back trip, which even spacing skipped", () => {
+  // 東へ行き、南へ折れて行き先(南端)で止まり、北へ戻る(作った値)。点は古い順
+  const path = [
+    pt(0, 0, 0), pt(300, 0, 60), pt(600, 0, 120), pt(900, 0, 180), pt(1200, 0, 240),
+    pt(1200, -400, 300), pt(1200, -800, 360), pt(1200, -1200, 420),
+    pt(1100, -800, 3600), pt(1000, -400, 3660), pt(900, 0, 3720), pt(800, 400, 3780),
+  ];
+  const far = 7;
+  const picked = pickStops(path, 3);
+  assert.ok(picked.includes(far), `stops ${picked.join(",")}`);
+  assert.deepEqual(picked, [...picked].sort((a, b) => a - b));
+  assert.equal(picked.length, 3);
+  const u = new URL(routeUrl(path) ?? "");
+  const at = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  assert.ok((u.searchParams.get("waypoints") ?? "").split("|").includes(at(path[far])), u.href);
+  assert.equal(u.searchParams.get("destination"), at(path[path.length - 1]));
+  // 以前の等間隔の選び方(10点の途中から 3・5・8 番目)では、南端を飛ばしていた
+  assert.ok(![3, 6, 8].includes(far));
+});
+
+test("pickStops: few points are all kept, and a straight road falls back to even spacing", () => {
+  assert.deepEqual(pickStops([pt(0, 0, 0), pt(100, 0, 60), pt(200, 0, 120)], 3), [1]);
+  assert.deepEqual(pickStops([pt(0, 0, 0), pt(100, 0, 60)], 3), []);
+  const line = Array.from({ length: 11 }, (_, i) => pt(i * 100, 0, i * 60));
+  assert.deepEqual(pickStops(line, 3), [3, 5, 8]);
+  // 線から少しだけ(30m 以下)外れた点では、形を変える点とみなさない
+  const wobble = line.map((p, i) => (i === 2 ? pt(200, 20, 120) : p));
+  assert.deepEqual(pickStops(wobble, 3), [3, 5, 8]);
+});
+
+test("mainMotion: names the motion only when most tagged points agree", () => {
+  assert.equal(mainMotion([["cycling"], ["walking"], ["driving"]]), undefined);
+  assert.equal(mainMotion([["driving"]]), undefined);
+  assert.equal(mainMotion([["cycling"], ["cycling"], ["driving"], undefined, []]), "cycling");
+  assert.equal(mainMotion([["stationary"], ["stationary"], ["stationary"]]), undefined);
+  assert.equal(mainMotion([["cycling", "stationary"], ["cycling"], ["stationary"]]), "cycling");
+  assert.equal(mainMotion([["walking"], ["walking"], ["driving"], ["driving"]]), undefined);
+});
+
+test("sameTrip: points 30 minutes apart are one trip, a longer gap starts another", () => {
+  const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+  assert.equal(sameTrip(at(0), at(30)), true);
+  assert.equal(sameTrip(at(31), at(0)), false);
+  assert.equal(TRIP_GAP_MS, 30 * 60_000);
 });
