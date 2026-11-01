@@ -95,28 +95,36 @@ export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon
   return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** 飛んだとみなす速さの下限(m/s)。時速108km。電車の速さは超えうるので、Overland が送る速さの3倍まで上げる */
+/** 位置ずれとみなす速さの下限(m/s)。時速108km。電車の速さは超えうるので、Overland が送る速さの3倍まで上げる */
 const JUMP_SPEED = 30;
 const seconds = (a: TrackPoint, b: TrackPoint) => Math.max(1, Math.abs(Date.parse(b.at) - Date.parse(a.at)) / 1000);
 /** a から b へ動くのに要る速さ(m/s)。両方の誤差の分は動かなくてよいとみなす */
 const needSpeed = (a: TrackPoint, b: TrackPoint) => Math.max(0, distanceM(a, b) - (a.accuracy ?? 0) - (b.accuracy ?? 0)) / seconds(a, b);
 const tooFast = (a: TrackPoint, b: TrackPoint) => needSpeed(a, b) > Math.max(JUMP_SPEED, 3 * Math.max(a.speed ?? 0, b.speed ?? 0, 0));
-/** 見せる時速(km)。誤差を引かない、ふつうの距離÷時間 */
-const kmh = (a: TrackPoint, b: TrackPoint) => Math.round((distanceM(a, b) / seconds(a, b)) * 3.6);
+/** 位置ずれの点の、前の点からの間(秒・m)。画面に「30秒で2.2km」のように出す */
+export interface TrackGap {
+  seconds: number;
+  meters: number;
+}
+const gap = (a: TrackPoint, b: TrackPoint): TrackGap => ({
+  seconds: Math.round(Math.abs(Date.parse(b.at) - Date.parse(a.at)) / 1000),
+  meters: Math.round(distanceM(a, b)),
+});
 
 /**
- * 1点だけ飛んだ点を見つける(#423)。iPhone は、記録を再開した直後などに、離れた場所の点を1つだけ渡すことがある。
- * 前の点からその点へは速すぎて行けず、その点を飛ばせば次の点へふつうに行ける時、その点を「飛んだ点」とする。
- * どちらが飛んだか決められない時(次の点も遠い・最後の点)は、線に残す。2点以上続けて飛んだ時も残す。
- * points は古い順。返すのは、飛んだ点の番号(points の中の位置)と、その点へ行くのに要った時速(km)
+ * 位置ずれの点を見つける(#423)。iPhone は、記録を再開した直後などに、実際と離れた場所の点を1つだけ渡すことがある。
+ * 時刻は計測した時刻(Overland の timestamp)で、受けた時刻ではない。
+ * 前の点からその点へは速すぎて行けず、その点を飛ばせば次の点へふつうに行ける時、その点を「位置ずれの点」とする。
+ * どちらがずれたか決められない時(次の点も遠い・最後の点)は、線に残す。2点以上続けてずれた時も残す。
+ * points は古い順。返すのは、位置ずれの点の番号(points の中の位置)と、前の点からの間
  */
-export function findJumps(points: TrackPoint[]): Map<number, number> {
-  const jumps = new Map<number, number>();
+export function findJumps(points: TrackPoint[]): Map<number, TrackGap> {
+  const jumps = new Map<number, TrackGap>();
   if (points.length < 3) return jumps;
   let start = 0;
-  // 最初の点だけが離れている時は、最初の点を飛んだ点とする
+  // 最初の点だけが離れている時は、最初の点を位置ずれの点とする(間は次の点との間を出す)
   if (tooFast(points[0], points[1]) && !tooFast(points[1], points[2]) && tooFast(points[0], points[2])) {
-    jumps.set(0, kmh(points[0], points[1]));
+    jumps.set(0, gap(points[0], points[1]));
     start = 1;
   }
   let prev = points[start];
@@ -124,7 +132,7 @@ export function findJumps(points: TrackPoint[]): Map<number, number> {
     const p = points[i];
     const next = points[i + 1];
     if (next && tooFast(prev, p) && !tooFast(prev, next)) {
-      jumps.set(i, kmh(prev, p));
+      jumps.set(i, gap(prev, p));
       continue;
     }
     prev = p;

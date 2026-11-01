@@ -106,7 +106,7 @@ await p.locator(".lifelog-item.kind-app").getByRole("button", { name: "この記
 await p.waitForFunction(() => document.querySelectorAll(".lifelog-item").length === 4, null, { timeout: 10_000 });
 check("deleting removes the record", (await p.locator(".lifelog-item").count()) === 4);
 
-// 1点だけ飛んだ点は線に入れず、明細に印を付ける(#423)。30秒で 2km 西へ飛んだ点と、その後のふつうの点を足す
+// 位置ずれの点は線に入れず、明細に印を付ける(#423)。30秒で 2km 西へずれた点と、その後のふつうの点を足す
 const jumped = { type: "Feature", geometry: { type: "Point", coordinates: [139.70 + 3 * 0.004 - 0.025, 35.66 + 3 * 0.003] }, properties: { timestamp: at(7.5), horizontal_accuracy: 29 } };
 const more = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [jumped, point(7, 3)] }) });
 check("two more Overland points are accepted", more.status === 200);
@@ -114,10 +114,10 @@ await p.reload();
 await p.getByRole("button", { name: /^位置 6$/ }).click();
 await p.locator(".lifelog-points li").nth(4).waitFor({ timeout: 10_000 });
 const marked = await p.locator(".lifelog-points .lifelog-jump").allTextContents();
-check("the jumped point is marked and left out of the line", marked.length === 1 && marked[0].includes("飛んだ点(前の点から時速") && marked[0].includes(hm(7.5).slice(0, 5)), JSON.stringify(marked));
+check("the jumped point is marked and left out of the line", marked.length === 1 && /位置ずれ\(前の点から30秒で\d\.\dkm\)/.test(marked[0]) && marked[0].includes(hm(7.5).slice(0, 5)), JSON.stringify(marked));
 check("the jumped point is the second newest in the list", ((await p.locator(".lifelog-points li").nth(1).getAttribute("class")) ?? "").includes("lifelog-jump"));
 check("the line joins only the 4 points that did not jump", ((await p.locator(".kind-track .lifelog-map-line").getAttribute("points")) ?? "").split(" ").length === 4);
-check("the map says one point was left out", ((await p.locator(".lifelog-map figcaption").textContent()) ?? "").includes("飛んだ点1件"));
+check("the map says one point was left out", ((await p.locator(".lifelog-map figcaption").textContent()) ?? "").includes("位置ずれの点1件"));
 check("the route skips the jumped point too", (new URL((await p.locator(".kind-track .lifelog-route").getAttribute("href")) ?? "about:blank").searchParams.get("waypoints") ?? "").split("|").length === 2);
 await p.screenshot({ path: `${SP}/lf406-jump.png`, fullPage: true });
 

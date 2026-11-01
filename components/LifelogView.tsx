@@ -15,7 +15,7 @@ import {
   type PaymentData,
   type WebData,
 } from "@/lib/lifelog/model";
-import { findJumps, fitTrack, routeUrl } from "@/lib/lifelog/trackMap";
+import { findJumps, fitTrack, routeUrl, type TrackGap } from "@/lib/lifelog/trackMap";
 
 /**
  * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに新しい順で見返す。
@@ -26,10 +26,11 @@ const TZ = "Asia/Tokyo";
 const todayJst = () => new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
 const shiftDay = (d: string, n: number) => new Date(new Date(`${d}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
-/** 秒まで出す時刻。同じ分に届いた点の前後を見分ける(#423) */
+/** 秒まで出す時刻(計測した時刻)。同じ分の点の前後を見分ける(#423) */
 const secondsOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: TZ });
 const dayLabel = (d: string) => new Date(`${d}T00:00:00+09:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", timeZone: TZ });
 const yen = (n: number) => `¥${n.toLocaleString("ja-JP")}`;
+const distanceText = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
 const hostOf = (url: string) => {
   try {
     return new URL(url).host;
@@ -199,7 +200,7 @@ function TrackMap({ points, skipped }: { points: LocationData[]; skipped: number
         </svg>
       </div>
       <figcaption>
-        白い丸が最初、色の丸が最後の点。{skipped > 0 ? `飛んだ点${skipped}件は線に入れていない。` : ""}地図 ©{" "}
+        白い丸が最初、色の丸が最後の点。{skipped > 0 ? `位置ずれの点${skipped}件は線に入れていない。` : ""}地図 ©{" "}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           OpenStreetMap
         </a>
@@ -217,9 +218,9 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
   const counts = new Map<string, number>();
   for (const p of points) for (const m of (p.data as LocationData).motion ?? []) counts.set(m, (counts.get(m) ?? 0) + 1);
   const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-  // 線は古い順に結ぶ。1点だけ飛んだ点は線に入れず、明細に印を付ける(#423)
+  // 線は計測した時刻の古い順に結ぶ。位置ずれの点は線に入れず、明細に印を付ける(#423)
   const ordered = [...points].reverse().map((p) => ({ ...(p.data as LocationData), at: p.at }));
-  const jumps = open ? findJumps(ordered) : new Map<number, number>();
+  const jumps = open ? findJumps(ordered) : new Map<number, TrackGap>();
   const kept = ordered.filter((_, i) => !jumps.has(i));
   const route = open ? routeUrl(kept, main) : null;
   return (
@@ -254,7 +255,7 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
                     <a href={`https://maps.apple.com/?q=${d.lat},${d.lon}`} target="_blank" rel="noopener noreferrer">
                       {d.lat.toFixed(4)}, {d.lon.toFixed(4)}
                     </a>
-                    {jump !== undefined && ` 飛んだ点(前の点から時速${jump.toLocaleString("ja-JP")}km)。線に入れていない`}
+                    {jump !== undefined && ` 位置ずれ(前の点から${jump.seconds}秒で${distanceText(jump.meters)})。線に入れていない`}
                   </li>
                 );
               })}
