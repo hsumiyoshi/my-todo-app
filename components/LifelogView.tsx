@@ -125,7 +125,10 @@ function Settings() {
           <li>下の Tracker タブの送る間隔(Send Interval)を10分にする(15分は選べない)</li>
           <li>位置の許可を「常に」にする(iPhone の「設定」→「Overland」→「位置情報」)</li>
           <li>Settings タブの Logging Mode は All Data のままにする(ほかにすると記録庫が受けない形で送る)</li>
-          <li>点を減らしたい時は、Settings タブの Min Time Between Points(点と点の最短の間隔)を5分にする(最長が5分)</li>
+          <li>
+            Settings タブの Min Time Between Points(点と点の最短の間隔)を30秒にする。地図の線が細かくなる。電池はほとんど変わらない(Overland
+            の説明による)。点を減らしたい時は1分か5分にする
+          </li>
           <li>止まっている間は点が増えず、送りも減る。すぐ送りたい時は Tracker タブの Send Now を押す</li>
           <li>
             止まって10分ほどで、iPhone は記録を休ませる。Settings タブの Resume with Geofence を100mにすると、家から100mほど出れば記録が戻る。Min
