@@ -99,14 +99,17 @@ export function pastePhotos(e: React.ClipboardEvent, picks: PhotoPicks) {
   void picks.add(files);
 }
 
-/** 「写真」ボタン。押すと写真を選ぶ(スマホではその場で撮るも選べる) */
-export function PhotoButton({ picks, label }: { picks: PhotoPicks; label: string }) {
+/**
+ * 「写真」ボタン。押すと写真を選ぶ(スマホではその場で撮るも選べる)。
+ * compact は絵だけの小さいボタン(たたんだ頼む欄の横に、書く前から出す。#428)
+ */
+export function PhotoButton({ picks, label, compact = false }: { picks: PhotoPicks; label: string; compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <button
         type="button"
-        className="btn small photo-pick-btn"
+        className={`btn small photo-pick-btn${compact ? " compact" : ""}`}
         // 押した瞬間に本文の欄からフォーカスが外れ、欄が縮んで押した所がずれないようにする
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => input.current?.click()}
@@ -117,7 +120,7 @@ export function PhotoButton({ picks, label }: { picks: PhotoPicks; label: string
           <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
           <circle cx="12" cy="13" r="3.5" />
         </svg>
-        {picks.busy ? "縮めています…" : "写真"}
+        {compact ? null : picks.busy ? "縮めています…" : "写真"}
       </button>
       <input
         ref={input}

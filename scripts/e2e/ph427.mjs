@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-// AI画面の頼む欄・返信に写真を添える(#427)。scripts/e2e/run.sh から起動する
+// AI画面の頼む欄・返信に写真を添える(#427・#428)。scripts/e2e/run.sh から起動する
 // - 頼む欄で写真を選ぶと縮めて並べ、依頼と一緒に送る。依頼に写真が付き、説明の末尾で AI に知らせる
 // - 返信でも写真を添えられる。本文が空でも、写真だけで返信できる
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -53,11 +53,16 @@ await col.waitFor({ timeout: 10_000 }).catch(() => {});
 await p.screenshot({ path: `${SP}/ph427-start.png`, fullPage: true });
 check("the column is shown", (await col.count()) === 1);
 
-// 頼む欄: 本文を書き、写真を選ぶと縮めて並べる
+// 頼む欄: 書く前から、たたんだ欄の横に写真のボタンが出る(#428)。写真から始めると欄が開く
 const ask = col.locator(".ai-ask").first();
-await ask.locator("textarea").fill("PH 写真つきの依頼\nこの画面の下のずれを見て");
+const compact = ask.locator(".photo-pick-btn.compact");
+check("the photo button shows before typing", (await compact.count()) === 1 && (await compact.isVisible()), String(await compact.count()));
+const cbox = await compact.boundingBox();
+check("the collapsed photo button is big enough to tap", !!cbox && cbox.width >= 40 && cbox.height >= 40, JSON.stringify(cbox));
 await ask.locator('input[type="file"]').setInputFiles([await photo("ask")]);
 await ask.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
+check("picking a photo first opens the ask box", (await col.locator(".ai-ask.open").count()) === 1 && (await compact.count()) === 0);
+await ask.locator("textarea").fill("PH 写真つきの依頼\nこの画面の下のずれを見て");
 check("the picked photo shows as a thumbnail in the ask box", (await ask.locator(".capture-thumb").count()) === 1);
 check("the ask box has a photo button", (await ask.getByRole("button", { name: /依頼に写真を添える/ }).count()) === 1);
 await p.screenshot({ path: `${SP}/ph427-ask.png`, fullPage: true });
