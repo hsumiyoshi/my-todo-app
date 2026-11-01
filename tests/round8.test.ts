@@ -127,7 +127,11 @@ test("A5: 毎月の繰り返しは、締切も月単位で進める(10/31 → 11
   updateTask(t.id, { status: "done" }, "human");
   const next = nextOf(t.id)[0];
   const [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1];
-  assert.equal(next.dueDate, last(ny, nm));
+  // 締切は翌月に収まる(12/1 にずれない)。日は最初の回の日に合わせる(addMonthsAnchored)ので、
+  // 31日なら翌月の月末、30日(11月など)なら翌月の30日になる。今月が30日までの月でも通るように、翌月の末日では決め打ちしない
+  const dueDay = Number(last(y, m).slice(8, 10));
+  const nextLast = Number(last(ny, nm).slice(8, 10));
+  assert.equal(next.dueDate, `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(dueDay, nextLast)).padStart(2, "0")}`);
 });
 
 test("A6: 先送り中の Backlog・Inbox で質問しても、回答後は元の置き場へ戻る", () => {

@@ -50,8 +50,9 @@ const results = [
 check("one record of each kind is accepted", results.every((r) => r.status === 200), results.map((r) => r.status).join(","));
 check("a bad record is refused with a reason", (await send({ type: "app", at: at(1), app: "x" })).status === 400);
 // Overland の代わりに送る(鍵は Bearer、本文は GeoJSON の点の配列)
-const point = (minAgo) => ({ type: "Feature", geometry: { type: "Point", coordinates: [139.70, 35.66] }, properties: { timestamp: at(minAgo), horizontal_accuracy: 10, motion: ["walking"] } });
-const overland = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [point(10), point(9), point(8)] }) });
+// 点は南西から北東へ少しずつ動く(#422 の線を確かめるため)
+const point = (minAgo, step) => ({ type: "Feature", geometry: { type: "Point", coordinates: [139.70 + step * 0.004, 35.66 + step * 0.003] }, properties: { timestamp: at(minAgo), horizontal_accuracy: 10, motion: ["walking"] } });
+const overland = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [point(10, 0), point(9, 1), point(8, 2)] }) });
 check("Overland points are accepted with result ok", overland.status === 200 && (await overland.json()).result === "ok");
 // 受け口の様子: 最後に受けた送りと、最後に断った送り(理由つき)が設定の中に出る(差し戻し「2通目以降が来ない」)
 await p.getByRole("button", { name: "様子を読み直す" }).click();
@@ -68,6 +69,12 @@ const hm = (minAgo) => new Date(now - minAgo * 60_000).toLocaleTimeString("ja-JP
 check("the Overland points are grouped with their motion, oldest to newest", rows[4].includes("歩き") && rows[4].includes(`${hm(10)}〜${hm(8)}`), rows[4]);
 await p.locator(".kind-track").getByRole("button", { name: "開く" }).click();
 check("opening the group lists each point", (await p.locator(".lifelog-points li").count()) === 3);
+// 開くと、点を古い順に結んだ線が地図に出る(#422)。最初の点は南西(左下)、最後の点は北東(右上)
+const line = ((await p.locator(".kind-track .lifelog-map-line").getAttribute("points")) ?? "").split(" ").map((xy) => xy.split(",").map(Number));
+check("opening the group draws a line through the points, oldest first", line.length === 3 && line[0][0] < line[2][0] && line[0][1] > line[2][1], JSON.stringify(line));
+const tile = p.locator(".kind-track .lifelog-map-frame img").first();
+check("the map tiles come from OpenStreetMap and send only the site, not the page path", ((await tile.getAttribute("src")) ?? "").startsWith("https://tile.openstreetmap.org/") && (await tile.getAttribute("referrerpolicy")) === "strict-origin");
+check("the map credits OpenStreetMap", ((await p.locator(".lifelog-map figcaption").textContent()) ?? "").includes("OpenStreetMap"));
 check("the payment shows its amount and card", rows[2].includes("¥1,280") && rows[2].includes("楽天カード"));
 check("the web visit from another device is marked", rows[0].includes("別の端末"));
 check("the secret in the URL is not kept", !(await p.locator(".lifelog-item.kind-web a").first().getAttribute("href")).includes("token"));
@@ -76,7 +83,13 @@ await p.screenshot({ path: `${SP}/lf406-day.png`, fullPage: true });
 
 await p.getByRole("button", { name: /^決済 1$/ }).click();
 check("the kind filter narrows the list", (await p.locator(".lifelog-item").count()) === 1);
+// 「位置」で絞ると、まとまりは開いた状態で出る(#422「位置3になってるが明細が一件しか出ていない」)
+await p.getByRole("button", { name: /^位置 4$/ }).click();
+await p.locator(".lifelog-points li").first().waitFor({ timeout: 10_000 });
+check("filtering to 位置 opens the group and lists each point without pressing 開く", (await p.locator(".lifelog-points li").count()) === 3 && (await p.locator(".kind-track").getByRole("button", { name: "閉じる" }).count()) === 1);
+await p.screenshot({ path: `${SP}/lf406-track.png`, fullPage: true });
 await p.getByRole("button", { name: /^すべて 7$/ }).click();
+check("going back to すべて folds the group again", (await p.locator(".lifelog-points li").count()) === 0);
 await p.getByRole("button", { name: "前の日" }).click();
 await p.locator(".empty", { hasText: "この日の記録はありません" }).waitFor({ timeout: 10_000 });
 check("the day before is empty", (await p.locator(".lifelog-item").count()) === 0);
