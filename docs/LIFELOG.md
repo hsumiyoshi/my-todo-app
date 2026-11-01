@@ -168,7 +168,8 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
    - 選べる値は 1秒・5秒・10秒・30秒・1分・5分
    - Overland の README によると、この設定は電池にほとんど効かない。iOS が位置を渡した後に、Overland が捨てるだけのため
    - 点を減らしたい時は1分か5分にする。5分だと点は1時間に12個までで、自転車の線が粗くなる
-8. 記録を始め、10分ほど後に記録庫の画面の「位置」に「位置の点 N件」が出るか確かめる
+8. Settings タブの Continuous Tracking Mode を Standard に、Desired Accuracy を 10m にする(#431)。値と理由は下の表にある
+9. 記録を始め、10分ほど後に記録庫の画面の「位置」に「位置の点 N件」が出るか確かめる
 
 続けて届いた点は「位置の点 N件」の1行にまとめて出す。「開く」を押すと、点を古い順に結んだ線の地図と、1点ずつの明細が出る(#422)。「位置」で絞った時は、初めから開いて出す。
 
@@ -199,15 +200,21 @@ Apple のマップの「地図」のリンクは、1点だけを開く。Apple �
 
 止まっている間は、iPhone が新しい点をほとんど渡さないので、送りも減る(Tracker タブの Queued が少ないまま)。すぐ送りたい時は、Tracker タブの Send Now を押す。
 
-どれだけ動けば点が増えるかは、Settings タブの3つの設定で決まる(値は Overland の README による)。
+点の細かさと、どれだけ動けば点が増えるかは、Settings タブの次の設定で決まる(働きは Overland の README による)。
 
 | 設定 | 勧める値 | 働き |
 |---|---|---|
+| Continuous Tracking Mode | Standard | 動いている間、位置を続けて受ける。README は「細かい道筋を描くならこれ」と書く。Significant は大きく動いた時だけ受けるので、点がずっと少なく粗い。電池はほとんど減らない(#431) |
+| Desired Accuracy | 10m | iOS に頼む精度。100m だと、点が道から外れやすい。Best は一番正確だが、電池を一番使う |
+| Pause Updates Automatically | Yes | 止まって10分ほどで記録を休ませ、電池を守る。動き出してすぐには戻らないことがあるので、下の Resume with Geofence と組む |
 | Resume with Geofence | 100m | 止まって10分ほどで iPhone が記録を休ませた後、この距離だけ出ると記録を戻す。off だと、すぐには戻らないことがある |
 | Min Distance Between Points | off か 10m | 前の点からこれより近い点を捨てる。100m 以上にすると、近所の動きが残らない |
 | Min Time Between Points | 30s | 点と点の最短の間隔。5m だと、自転車で7分走って点が2つしか残らないことがある(#423) |
 
 この値なら、家から100mほど出れば点が増え始める。増えた点は、次の送り(10分ごと)か Send Now で届く。
+
+#431 では、Continuous Tracking Mode が Significant、Desired Accuracy が 100m のままだった。点が少なく粗いため、Google マップの道順が実際の道とずれた。
+細かくしても、Google マップの道順は途中の点3つから道を引き直すので、記録の線そのものではない。記録どおりの線は「線の地図」で見る。
 
 届いたかは、記録庫の「送り手の設定」の「受け口の様子」で見る。Overland の Last Sent は、送る点が無い時や送りに失敗した時も今の時刻に進むので、届いた証拠にならない(Overland のソースで確かめた)。Send Now の後に Queued が 0 になれば、受け口が result: ok を返している。
 
