@@ -15,7 +15,7 @@ import {
   type PaymentData,
   type WebData,
 } from "@/lib/lifelog/model";
-import { fitTrack } from "@/lib/lifelog/trackMap";
+import { findJumps, fitTrack, routeUrl } from "@/lib/lifelog/trackMap";
 
 /**
  * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに新しい順で見返す。
@@ -26,6 +26,8 @@ const TZ = "Asia/Tokyo";
 const todayJst = () => new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
 const shiftDay = (d: string, n: number) => new Date(new Date(`${d}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+/** 秒まで出す時刻。同じ分に届いた点の前後を見分ける(#423) */
+const secondsOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: TZ });
 const dayLabel = (d: string) => new Date(`${d}T00:00:00+09:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", timeZone: TZ });
 const yen = (n: number) => `¥${n.toLocaleString("ja-JP")}`;
 const hostOf = (url: string) => {
@@ -178,7 +180,7 @@ const pct = (n: number, of: number) => `${(n / of) * 100}%`;
  * 位置の点を古い順に結んだ線を、OpenStreetMap の地図の上に描く(#422)。
  * 地図の画像は、まとまりを開いた時だけ読む。OpenStreetMap には、見ている辺りの画像の番号と、このアプリの所在(パスを除く)だけが届く
  */
-function TrackMap({ points }: { points: LocationData[] }) {
+function TrackMap({ points, skipped }: { points: LocationData[]; skipped: number }) {
   const v = fitTrack(points, MAP_W, MAP_H);
   const first = v.line[0];
   const last = v.line[v.line.length - 1];
@@ -197,7 +199,7 @@ function TrackMap({ points }: { points: LocationData[] }) {
         </svg>
       </div>
       <figcaption>
-        白い丸が最初、色の丸が最後の点。地図 ©{" "}
+        白い丸が最初、色の丸が最後の点。{skipped > 0 ? `飛んだ点${skipped}件は線に入れていない。` : ""}地図 ©{" "}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           OpenStreetMap
         </a>
@@ -215,6 +217,11 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
   const counts = new Map<string, number>();
   for (const p of points) for (const m of (p.data as LocationData).motion ?? []) counts.set(m, (counts.get(m) ?? 0) + 1);
   const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  // 線は古い順に結ぶ。1点だけ飛んだ点は線に入れず、明細に印を付ける(#423)
+  const ordered = [...points].reverse().map((p) => ({ ...(p.data as LocationData), at: p.at }));
+  const jumps = open ? findJumps(ordered) : new Map<number, number>();
+  const kept = ordered.filter((_, i) => !jumps.has(i));
+  const route = open ? routeUrl(kept, main) : null;
   return (
     <li className="lifelog-item kind-track">
       <span className="lifelog-time">{timeOf(newest.at)}</span>
@@ -229,19 +236,25 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
         </a>
         {open && (
           <>
-            {/* 線は古い順に結ぶ */}
-            <TrackMap points={[...points].reverse().map((p) => p.data as LocationData)} />
+            <TrackMap points={kept} skipped={jumps.size} />
+            {route && (
+              <a className="lifelog-sub lifelog-route" href={route} target="_blank" rel="noopener noreferrer">
+                Google マップで道順を開く(道に沿って引き直す)
+              </a>
+            )}
             <ol className="lifelog-points">
-              {points.map((p) => {
+              {points.map((p, j) => {
                 const d = p.data as LocationData;
+                const jump = jumps.get(points.length - 1 - j);
                 return (
-                  <li key={p.id}>
-                    {timeOf(p.at)}
+                  <li key={p.id} className={jump !== undefined ? "lifelog-jump" : undefined}>
+                    {secondsOf(p.at)}
                     {d.motion?.[0] ? ` ${MOTION_LABELS[d.motion[0]] ?? d.motion[0]}` : ""}
                     {d.accuracy !== undefined ? ` ±${d.accuracy}m` : ""}{" "}
                     <a href={`https://maps.apple.com/?q=${d.lat},${d.lon}`} target="_blank" rel="noopener noreferrer">
                       {d.lat.toFixed(4)}, {d.lon.toFixed(4)}
                     </a>
+                    {jump !== undefined && ` 飛んだ点(前の点から時速${jump.toLocaleString("ja-JP")}km)。線に入れていない`}
                   </li>
                 );
               })}
