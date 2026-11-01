@@ -140,19 +140,84 @@ export function findJumps(points: TrackPoint[]): Map<number, TrackGap> {
   return jumps;
 }
 
+/** 主な動き。止まっているは数えない。印の付いた点の過半数で、2点以上ある時だけ返す(#425: 自転車の帰り道の1点だけが「乗り物」と出て、道順が車になった) */
+export function mainMotion(motions: (string[] | undefined)[]): string | undefined {
+  const counts = new Map<string, number>();
+  let tagged = 0;
+  for (const m of motions) {
+    const moving = (m ?? []).filter((x) => x !== "stationary");
+    if (moving.length === 0) continue;
+    tagged++;
+    for (const x of new Set(moving)) counts.set(x, (counts.get(x) ?? 0) + 1);
+  }
+  const [top, n] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? [];
+  return top && n !== undefined && n >= 2 && n * 2 > tagged ? top : undefined;
+}
+
+/** 1つの外出とみなす点の間(ミリ秒)。これより空いたら、別のまとまりにする(#425: 1日の外出が1本の線になり、道順が途中で終わった) */
+export const TRIP_GAP_MS = 30 * 60_000;
+
+/** 続く2点(時刻)が同じ外出か */
+export const sameTrip = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS;
+
+/** 平面に直した位置(m)。数十 km の範囲なら、経度を緯度の余弦で縮めるだけで足りる */
+const flat = (p: { lat: number; lon: number }, lat0: number): [number, number] => [p.lon * Math.cos((lat0 * Math.PI) / 180) * 111_320, p.lat * 110_574];
+
+/** 点 p から線分 ab までの距離(m) */
+function toSegment(p: [number, number], a: [number, number], b: [number, number]): number {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+/** 形を決める点とみなす、線からの最小の離れ(m) */
+const STOP_MIN_M = 30;
+
+/**
+ * 途中に寄る点を max 個まで選ぶ(#425)。線の形を一番変える点(結んだ線から一番離れた点)から順に選ぶ。
+ * 行って戻る外出なら、折り返しの点(行き先)を必ず選ぶ。以前は点の並びから等間隔に選び、行き先を飛ばした。
+ * 形を変える点が足りない時(まっすぐな道)は、残りを等間隔で足す。points は古い順、返すのは位置(古い順)
+ */
+export function pickStops(points: { lat: number; lon: number }[], max: number): number[] {
+  const inner = points.length - 2;
+  if (inner <= max) return Array.from({ length: Math.max(0, inner) }, (_, i) => i + 1);
+  const lat0 = points[0].lat;
+  const xy = points.map((p) => flat(p, lat0));
+  const picked: number[] = [];
+  const spans: [number, number][] = [[0, points.length - 1]];
+  while (picked.length < max) {
+    let best = { d: STOP_MIN_M, i: -1, s: -1 };
+    spans.forEach(([a, b], s) => {
+      for (let i = a + 1; i < b; i++) {
+        const d = toSegment(xy[i], xy[a], xy[b]);
+        if (d > best.d) best = { d, i, s };
+      }
+    });
+    if (best.i < 0) break;
+    const [a, b] = spans[best.s];
+    spans.splice(best.s, 1, [a, best.i], [best.i, b]);
+    picked.push(best.i);
+  }
+  // 足りない分は、選んでいない途中の点から等間隔に足す
+  const rest = Array.from({ length: inner }, (_, i) => i + 1).filter((i) => !picked.includes(i));
+  const need = max - picked.length;
+  for (let k = 1; k <= need; k++) picked.push(rest[Math.round((k * (rest.length + 1)) / (need + 1)) - 1]);
+  return [...new Set(picked)].sort((x, y) => x - y);
+}
+
 /** Google マップの道順の移動手段。Overland の動きから選ぶ */
 const TRAVEL_MODES: Record<string, string> = { cycling: "bicycling", walking: "walking", running: "walking", driving: "driving" };
 
 /**
  * 点を通る道順を Google マップで開く URL(#423)。Google マップは道に沿って引き直すので、記録の線そのものではない。
- * 途中に寄れる点は、スマホのブラウザでは3つまでなので、途中の点から3つを間を空けて選ぶ。
+ * 途中に寄れる点は、スマホのブラウザでは3つまでなので、線の形を一番変える3点を選ぶ(pickStops)。
  * points は古い順。2点未満なら null
  */
 export function routeUrl(points: { lat: number; lon: number }[], motion?: string): string | null {
   if (points.length < 2) return null;
   const at = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-  const mid = points.slice(1, -1);
-  const stops = mid.length <= 3 ? mid : [1, 2, 3].map((k) => mid[Math.round((k * (mid.length + 1)) / 4) - 1]);
+  const stops = pickStops(points, 3).map((i) => points[i]);
   const q = new URLSearchParams({ api: "1", origin: at(points[0]), destination: at(points[points.length - 1]) });
   if (stops.length > 0) q.set("waypoints", stops.map(at).join("|"));
   const mode = motion ? TRAVEL_MODES[motion] : undefined;

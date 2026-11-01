@@ -9753,6 +9753,11 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lifelog-route {
   margin-top: 4px;
 }
+.lifelog-more {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+}
 .lifelog-points .lifelog-jump {
   color: var(--text-3);
 }
