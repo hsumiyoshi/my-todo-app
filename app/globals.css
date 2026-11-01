@@ -9702,6 +9702,59 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+/* 位置の点を結んだ線の地図(#422)。画像と線は枠の比(320:200)に合わせて伸び縮みする */
+.lifelog-map {
+  margin: 8px 0 0;
+}
+.lifelog-map-frame {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 480px;
+  aspect-ratio: 320 / 200;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.lifelog-map-frame img {
+  position: absolute;
+  max-width: none;
+}
+.lifelog-map-frame svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.lifelog-map-halo,
+.lifelog-map-line {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.lifelog-map-halo {
+  stroke: #ffffff;
+  stroke-width: 6;
+}
+.lifelog-map-line {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.lifelog-map-start {
+  fill: #ffffff;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.lifelog-map-end {
+  fill: var(--accent);
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+.lifelog-map figcaption {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
 .lifelog-howto {
   margin-top: 8px;
 }

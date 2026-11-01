@@ -167,6 +167,8 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 7. 点を減らしたい時は、Settings タブの Min Time Between Points(点と点の最短の間隔)を5分にする。選べるのは最長5分で、15分は選べない。5分なら、点は1時間に12個まで
 8. 記録を始め、10分ほど後に記録庫の画面の「位置」に「位置の点 N件」が出るか確かめる
 
+続けて届いた点は「位置の点 N件」の1行にまとめて出す。「開く」を押すと、点を古い順に結んだ線の地図と、1点ずつの明細が出る(#422)。「位置」で絞った時は、初めから開いて出す。
+
 止まっている間は、iPhone が新しい点をほとんど渡さないので、送りも減る(Tracker タブの Queued が少ないまま)。すぐ送りたい時は、Tracker タブの Send Now を押す。
 
 どれだけ動けば点が増えるかは、Settings タブの3つの設定で決まる(値は Overland の README による)。
@@ -209,3 +211,4 @@ curl -sS -X POST https://sumiyoshi-todo.fly.dev/api/lifelog/in -H "Content-Type:
 - 鍵は、送り手と記録庫の画面にだけ置く。チャット・タスク・リポジトリには書かない
 - 鍵は記録庫の受け口専用。漏れたら記録庫の画面で作り直す。作り直すと前の鍵は断る
 - 受け口は https だけを受ける
+- 線の地図は、OpenStreetMap の地図の画像を並べて描く。画像は「開く」を押した時(または「位置」で絞った時)だけ読む。OpenStreetMap に届くのは、見ている辺りの画像の番号と、このアプリの所在(`https://sumiyoshi-todo.fly.dev/`。画面のパスは送らない)である。点の時刻や緯度・経度そのものは送らない

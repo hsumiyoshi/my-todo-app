@@ -1024,6 +1024,14 @@ const MUTANTS = [
   ["app/api/lifelog/in/route.ts", "  noteIntakeRefused(status, reason);\n  return NextResponse", "  return NextResponse", "#406 断った送りを受け口の様子に残さない"],
   ["app/api/lifelog/settings/route.ts", "key: ingestKey(), intake: intakeStatus() }", "key: ingestKey() }", "#406 受け口の様子を設定の口で返さない"],
   ["lib/lifelog/store.ts", "  if (!row) return null;\n  try {\n    return JSON.parse(row.value) as T;", "  if (!row) return null;\n  try {\n    return null as T;", "#406 受け口の様子を読めない"],
+  // #422 位置の点を地図の上で線に結ぶ(trackmap422.test.ts で塞ぐ。画面の側は e2e lf406 が見る)
+  ["lib/lifelog/trackMap.ts", "      if (s.maxX - s.minX <= w - 2 * pad && s.maxY - s.minY <= h - 2 * pad) {", "      if (s.maxX - s.minX <= w && s.maxY - s.minY <= h) {", "#422 余白を残さずに縮尺を選ぶ(端の点が枠に掛かる)"],
+  ["lib/lifelog/trackMap.ts", "    for (let z = MAX_ZOOM; z >= MIN_ZOOM; z--) {", "    for (let z = MIN_ZOOM; z <= MAX_ZOOM; z++) {", "#422 いちばん引いた縮尺を選ぶ(線が点のように小さい)"],
+  ["lib/lifelog/trackMap.ts", "  if (flat.maxX - flat.minX < 1 && flat.maxY - flat.minY < 1) zoom = SINGLE_ZOOM;\n  else {", "  {", "#422 点が1つの時に、いちばん寄った縮尺になる"],
+  ["lib/lifelog/trackMap.ts", "      const x = ((tx % n) + n) % n;", "      const x = tx;", "#422 日付変更線をまたぐ画像の番号を折り返さない"],
+  ["lib/lifelog/trackMap.ts", "    if (ty < 0 || ty >= n) continue;\n", "", "#422 世界の上下の外の画像を読みにいく"],
+  ["lib/lifelog/trackMap.ts", "  const ox = Math.round((s.minX + s.maxX) / 2 - w / 2);", "  const ox = Math.round(s.minX);", "#422 線が枠の真ん中に来ない"],
+  ["lib/lifelog/trackMap.ts", "  const phi = (Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180;", "  const phi = (lat * Math.PI) / 180;", "#422 極に近い緯度で位置が飛ぶ"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

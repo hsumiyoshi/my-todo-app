@@ -15,6 +15,7 @@ import {
   type PaymentData,
   type WebData,
 } from "@/lib/lifelog/model";
+import { fitTrack } from "@/lib/lifelog/trackMap";
 
 /**
  * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに新しい順で見返す。
@@ -168,9 +169,46 @@ function rowsOf(events: LifelogEvent[]): Row[] {
   return rows;
 }
 
-/** 位置の点のまとまり(新しい順)。何件・いつからいつまで・主な動きを出し、開くと1点ずつ見られる */
-function Track({ points }: { points: LifelogEvent[] }) {
-  const [open, setOpen] = useState(false);
+/** 地図の枠の大きさ(px)。画面では幅いっぱいに伸ばし、縦横の比を保つ */
+const MAP_W = 320;
+const MAP_H = 200;
+const pct = (n: number, of: number) => `${(n / of) * 100}%`;
+
+/**
+ * 位置の点を古い順に結んだ線を、OpenStreetMap の地図の上に描く(#422)。
+ * 地図の画像は、まとまりを開いた時だけ読む。OpenStreetMap には、見ている辺りの画像の番号と、このアプリの所在(パスを除く)だけが届く
+ */
+function TrackMap({ points }: { points: LocationData[] }) {
+  const v = fitTrack(points, MAP_W, MAP_H);
+  const first = v.line[0];
+  const last = v.line[v.line.length - 1];
+  return (
+    <figure className="lifelog-map">
+      <div className="lifelog-map-frame">
+        {v.tiles.map((t) => (
+          // eslint-disable-next-line @next/next/no-img-element -- 地図の画像は変換しない(画像の変換の入口は閉じている)
+          <img key={`${t.left},${t.top}`} src={t.url} alt="" loading="lazy" referrerPolicy="strict-origin" style={{ left: pct(t.left, MAP_W), top: pct(t.top, MAP_H), width: pct(256, MAP_W), height: pct(256, MAP_H) }} />
+        ))}
+        <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} role="img" aria-label={`${points.length}点を古い順に結んだ線`}>
+          {v.line.length > 1 && <polyline className="lifelog-map-halo" points={v.line.map((p) => p.join(",")).join(" ")} />}
+          {v.line.length > 1 && <polyline className="lifelog-map-line" points={v.line.map((p) => p.join(",")).join(" ")} />}
+          {first && v.line.length > 1 && <circle className="lifelog-map-start" cx={first[0]} cy={first[1]} r={5} />}
+          {last && <circle className="lifelog-map-end" cx={last[0]} cy={last[1]} r={6} />}
+        </svg>
+      </div>
+      <figcaption>
+        白い丸が最初、色の丸が最後の点。地図 ©{" "}
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+          OpenStreetMap
+        </a>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** 位置の点のまとまり(新しい順)。何件・いつからいつまで・主な動きを出し、開くと線の地図と1点ずつの明細が出る */
+function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const newest = points[0];
   const oldest = points[points.length - 1];
   const last = newest.data as LocationData;
@@ -190,17 +228,25 @@ function Track({ points }: { points: LifelogEvent[] }) {
           最後の点の地図
         </a>
         {open && (
-          <ol className="lifelog-points">
-            {points.map((p) => {
-              const d = p.data as LocationData;
-              return (
-                <li key={p.id}>
-                  {timeOf(p.at)} {d.lat.toFixed(4)}, {d.lon.toFixed(4)}
-                  {d.accuracy !== undefined ? ` ±${d.accuracy}m` : ""}
-                </li>
-              );
-            })}
-          </ol>
+          <>
+            {/* 線は古い順に結ぶ */}
+            <TrackMap points={[...points].reverse().map((p) => p.data as LocationData)} />
+            <ol className="lifelog-points">
+              {points.map((p) => {
+                const d = p.data as LocationData;
+                return (
+                  <li key={p.id}>
+                    {timeOf(p.at)}
+                    {d.motion?.[0] ? ` ${MOTION_LABELS[d.motion[0]] ?? d.motion[0]}` : ""}
+                    {d.accuracy !== undefined ? ` ±${d.accuracy}m` : ""}{" "}
+                    <a href={`https://maps.apple.com/?q=${d.lat},${d.lon}`} target="_blank" rel="noopener noreferrer">
+                      {d.lat.toFixed(4)}, {d.lon.toFixed(4)}
+                    </a>
+                  </li>
+                );
+              })}
+            </ol>
+          </>
         )}
       </span>
       <button type="button" className="link-btn lifelog-del" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -367,7 +413,8 @@ export default function LifelogView() {
         <ol className="lifelog-list">
           {rowsOf(shown).map((r) =>
             r.kind === "track" ? (
-              <Track key={`t${r.points[r.points.length - 1].id}`} points={r.points} />
+              // 「位置」で絞った時は、まとまりを開いて1点ずつ出す(#422)
+              <Track key={`t${only ?? ""}${r.points[r.points.length - 1].id}`} points={r.points} startOpen={only === "location"} />
             ) : (
               <li key={r.e.id} className={`lifelog-item kind-${r.e.kind}`}>
                 <span className="lifelog-time">{timeOf(r.e.at)}</span>
