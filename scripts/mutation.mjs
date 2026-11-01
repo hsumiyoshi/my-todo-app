@@ -1077,7 +1077,14 @@ const MUTANTS = [
   ["lib/lifelog/trackMap.ts", "  const stops = pickStops(points, 3).map(", "  const stops = pickStops(points, 9).map(", "#425 途中の点を3つより多く渡す(スマホで開けない)"],
   ["lib/lifelog/trackMap.ts", "n >= 2 && n * 2 > tagged ? top : undefined", "n >= 1 ? top : undefined", "#425 1点だけの「乗り物」で、自転車の道順を車にする"],
   ["lib/lifelog/trackMap.ts", "(m ?? []).filter((x) => x !== \"stationary\")", "(m ?? []).filter(() => true)", "#425 止まっているを主な動きにする"],
-  ["lib/lifelog/trackMap.ts", "Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS", "Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS * 100", "#425 何時間空いても1つの外出にする"],
+  // #429 長くいた所に印を付け、道順はそこを先に通る(trackmap422.test.ts で塞ぐ。地図の印と一覧は e2e lf406 が見る)
+  ["lib/lifelog/trackMap.ts", "export const STAY_MIN_MS = 15 * 60_000;", "export const STAY_MIN_MS = 60 * 60_000;", "#429 1時間に満たない滞在を見落とす"],
+  ["lib/lifelog/trackMap.ts", "export const STAY_RADIUS_M = 150;", "export const STAY_RADIUS_M = 1500;", "#429 離れた所までを1か所にまとめる"],
+  ["lib/lifelog/trackMap.ts", "Math.min(p.accuracy ?? 0, STAY_ACCURACY_CAP_M)", "(p.accuracy ?? 0)", "#429 誤差の大きい点で、遠い所まで1か所にまとめる"],
+  ["lib/lifelog/trackMap.ts", "      i = j + 1;\n    } else i++;", "      i++;\n    } else i++;", "#429 1つの滞在の途中から、もう1つ滞在を数える"],
+  ["lib/lifelog/trackMap.ts", "    .filter((s) => s.from > 0 && s.to < last)", "    .filter(() => true)", "#429 出発・着きと同じ所の滞在を、寄る点にする"],
+  ["lib/lifelog/trackMap.ts", "    .sort((a, b) => b.minutes - a.minutes)", "    .sort((a, b) => a.minutes - b.minutes)", "#429 短い滞在から寄る点に選ぶ"],
+  ["lib/lifelog/trackMap.ts", "  for (const i of pickStops(points, 3)) if (chosen.length < 3 && !chosen.includes(i)) chosen.push(i);", "  if (chosen.length === 0) for (const i of pickStops(points, 3)) chosen.push(i);", "#429 滞在が3つに満たない時、残りを形の点で埋めない"],
   // #427 頼む欄・返信に写真を添える(photos427.test.ts で塞ぐ。画面は e2e ph427 が見る)
   ["lib/attachments.ts", "        position: last + i + 1,", "        position: i + 1,", "#427 返信の写真の番号を1から振り、前の写真と重なる"],
   ["lib/attachments.ts", "count > 0 ? `📎 写真 ${count}枚を添えました(get_attachments で from=${from} から読む)` : \"\"", "count > 0 ? `📎 写真 ${count}枚を添えました` : \"\"", "#427 AIに、写真を読む from を知らせない"],

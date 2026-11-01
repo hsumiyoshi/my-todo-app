@@ -154,11 +154,41 @@ export function mainMotion(motions: (string[] | undefined)[]): string | undefine
   return top && n !== undefined && n >= 2 && n * 2 > tagged ? top : undefined;
 }
 
-/** 1つの外出とみなす点の間(ミリ秒)。これより空いたら、別のまとまりにする(#425: 1日の外出が1本の線になり、道順が途中で終わった) */
-export const TRIP_GAP_MS = 30 * 60_000;
+/** 長くいた所とみなす範囲(m)と、いた長さの下限(ミリ秒) */
+export const STAY_RADIUS_M = 150;
+export const STAY_MIN_MS = 15 * 60_000;
+/** 範囲に足す誤差の上限(m)。誤差の大きい点(±数百m)で、離れた所まで1か所にまとめない */
+const STAY_ACCURACY_CAP_M = 200;
 
-/** 続く2点(時刻)が同じ外出か */
-export const sameTrip = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS;
+/** 長くいた所。from・to は points の中の位置(古い順)で、from の点に印を付ける */
+export interface Stay {
+  from: number;
+  to: number;
+  minutes: number;
+}
+
+/**
+ * 長くいた所を見つける(#429)。1日を外出ごとに分けず、長くいた所に印を付けて見せる(#425 の区切りはやめた)。
+ * 最初の点から 150m(両方の誤差の分は広げる)の内に続く点を1か所とし、最初と最後の点が15分以上離れていれば、長くいた所とする。
+ * 止まっている間は iPhone が記録を休ませ、点が来ない。点の間が何時間空いても、前後の点が近ければ、いた所として数える。
+ * points は古い順(位置ずれの点は除いておく)
+ */
+export function findStays(points: TrackPoint[]): Stay[] {
+  const stays: Stay[] = [];
+  const slack = (p: TrackPoint) => Math.min(p.accuracy ?? 0, STAY_ACCURACY_CAP_M);
+  const near = (a: TrackPoint, b: TrackPoint) => distanceM(a, b) - slack(a) - slack(b) <= STAY_RADIUS_M;
+  let i = 0;
+  while (i < points.length) {
+    let j = i;
+    while (j + 1 < points.length && near(points[i], points[j + 1])) j++;
+    const ms = Date.parse(points[j].at) - Date.parse(points[i].at);
+    if (j > i && ms >= STAY_MIN_MS) {
+      stays.push({ from: i, to: j, minutes: Math.round(ms / 60_000) });
+      i = j + 1;
+    } else i++;
+  }
+  return stays;
+}
 
 /** 平面に直した位置(m)。数十 km の範囲なら、経度を緯度の余弦で縮めるだけで足りる */
 const flat = (p: { lat: number; lon: number }, lat0: number): [number, number] => [p.lon * Math.cos((lat0 * Math.PI) / 180) * 111_320, p.lat * 110_574];
@@ -211,13 +241,21 @@ const TRAVEL_MODES: Record<string, string> = { cycling: "bicycling", walking: "w
 
 /**
  * 点を通る道順を Google マップで開く URL(#423)。Google マップは道に沿って引き直すので、記録の線そのものではない。
- * 途中に寄れる点は、スマホのブラウザでは3つまでなので、線の形を一番変える3点を選ぶ(pickStops)。
+ * 途中に寄れる点は、スマホのブラウザでは3つまでなので、長くいた所(stays。長い順)を先に選び(#429)、
+ * 足りない分を線の形を一番変える点(pickStops)で埋める。出発・着きと同じ所にいた分は寄る点にしない。
  * points は古い順。2点未満なら null
  */
-export function routeUrl(points: { lat: number; lon: number }[], motion?: string): string | null {
+export function routeUrl(points: { lat: number; lon: number }[], motion?: string, stays: Stay[] = []): string | null {
   if (points.length < 2) return null;
   const at = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-  const stops = pickStops(points, 3).map((i) => points[i]);
+  const last = points.length - 1;
+  const chosen = [...stays]
+    .filter((s) => s.from > 0 && s.to < last)
+    .sort((a, b) => b.minutes - a.minutes)
+    .slice(0, 3)
+    .map((s) => s.from);
+  for (const i of pickStops(points, 3)) if (chosen.length < 3 && !chosen.includes(i)) chosen.push(i);
+  const stops = chosen.sort((a, b) => a - b).map((i) => points[i]);
   const q = new URLSearchParams({ api: "1", origin: at(points[0]), destination: at(points[points.length - 1]) });
   if (stops.length > 0) q.set("waypoints", stops.map(at).join("|"));
   const mode = motion ? TRAVEL_MODES[motion] : undefined;

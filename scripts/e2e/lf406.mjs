@@ -121,14 +121,19 @@ check("the map says one point was left out", ((await p.locator(".lifelog-map fig
 check("the route skips the jumped point too", (new URL((await p.locator(".kind-track .lifelog-route").getAttribute("href")) ?? "about:blank").searchParams.get("waypoints") ?? "").split("|").length === 2);
 await p.screenshot({ path: `${SP}/lf406-jump.png`, fullPage: true });
 
-// 30分より空いた点は、別の外出として別の行にする(#425: 1日の外出が1本の線になり、道順が行き先の手前で終わった)
-const earlier = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [{ type: "Feature", geometry: { type: "Point", coordinates: [139.69, 35.65] }, properties: { timestamp: at(60), horizontal_accuracy: 10 } }] }) });
-check("an earlier point is accepted", earlier.status === 200);
+// 時間が空いても1行のまま。同じ所に15分以上いた所に番号の印を付ける(#429。#425 の30分の区切りはやめた)
+const stay = (minAgo) => ({ type: "Feature", geometry: { type: "Point", coordinates: [139.69, 35.65] }, properties: { timestamp: at(minAgo), horizontal_accuracy: 10 } });
+const earlier = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ locations: [stay(60), stay(40)] }) });
+check("two earlier points at one place are accepted", earlier.status === 200);
 await p.reload();
-await p.getByRole("button", { name: /^位置 7$/ }).click();
-await p.locator(".kind-track").nth(1).waitFor({ timeout: 10_000 }).catch(() => {});
+await p.getByRole("button", { name: /^位置 8$/ }).click();
+await p.locator(".lifelog-stays li").first().waitFor({ timeout: 10_000 }).catch(() => {});
 const trips = await p.locator(".kind-track .lifelog-main").allTextContents();
-check("a gap of more than 30 minutes starts another trip row", trips.length === 2 && trips[0].includes("位置の点 5件") && trips[1].includes("位置の点 1件") && trips[1].includes(`${hm(60)}〜${hm(60)}`), JSON.stringify(trips));
+check("a gap does not split the day into another row", trips.length === 1 && trips[0].includes("位置の点 7件") && trips[0].includes(`${hm(60)}〜${hm(7)}`), JSON.stringify(trips));
+const stays = await p.locator(".lifelog-stays li").allTextContents();
+check("the place kept for 20 minutes is listed as a stay", stays.length === 1 && stays[0].includes(`${hm(60)}〜${hm(40)}`) && stays[0].includes("(20分)"), JSON.stringify(stays));
+check("the stay has a numbered marker on the map", (await p.locator(".kind-track .lifelog-map-stay").count()) === 1 && ((await p.locator(".kind-track .lifelog-map-stay text").textContent()) ?? "") === "1");
+await p.screenshot({ path: `${SP}/lf406-stay.png`, fullPage: true });
 
 const ai = await ctx.request.fetch(`${B}/api/lifelog`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:private" } });
 check("AI keys cannot read the lifelog", ai.status() === 403);

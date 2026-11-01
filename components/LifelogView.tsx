@@ -15,7 +15,7 @@ import {
   type PaymentData,
   type WebData,
 } from "@/lib/lifelog/model";
-import { findJumps, fitTrack, mainMotion, routeUrl, sameTrip, type TrackGap } from "@/lib/lifelog/trackMap";
+import { findJumps, findStays, fitTrack, mainMotion, routeUrl, type Stay, type TrackGap } from "@/lib/lifelog/trackMap";
 
 /**
  * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに新しい順で見返す。
@@ -31,6 +31,8 @@ const secondsOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { h
 const dayLabel = (d: string) => new Date(`${d}T00:00:00+09:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", timeZone: TZ });
 const yen = (n: number) => `¥${n.toLocaleString("ja-JP")}`;
 const distanceText = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`);
+/** いた長さ(#429)。「4時間9分」「20分」 */
+const stayText = (min: number) => (min >= 60 ? `${Math.floor(min / 60)}時間${min % 60 ? `${min % 60}分` : ""}` : `${min}分`);
 const hostOf = (url: string) => {
   try {
     return new URL(url).host;
@@ -163,12 +165,12 @@ const isTrackPoint = (e: LifelogEvent) => e.kind === "location" && !(e.data as L
 
 type Row = { kind: "one"; e: LifelogEvent } | { kind: "track"; points: LifelogEvent[] };
 
-/** 新しい順に並べた記録から、続く位置の点を1行にまとめる。30分以上空いたら別の外出として分ける(#425) */
+/** 新しい順に並べた記録から、続く位置の点を1行にまとめる。時間が空いても分けず、長くいた所に印を付ける(#429。#425 の30分の区切りはやめた) */
 function rowsOf(events: LifelogEvent[]): Row[] {
   const rows: Row[] = [];
   for (const e of events) {
     const last = rows[rows.length - 1];
-    if (isTrackPoint(e) && last?.kind === "track" && sameTrip(last.points[last.points.length - 1].at, e.at)) last.points.push(e);
+    if (isTrackPoint(e) && last?.kind === "track") last.points.push(e);
     else if (isTrackPoint(e)) rows.push({ kind: "track", points: [e] });
     else rows.push({ kind: "one", e });
   }
@@ -187,7 +189,7 @@ const pct = (n: number, of: number) => `${(n / of) * 100}%`;
  * 位置の点を古い順に結んだ線を、OpenStreetMap の地図の上に描く(#422)。
  * 地図の画像は、まとまりを開いた時だけ読む。OpenStreetMap には、見ている辺りの画像の番号と、このアプリの所在(パスを除く)だけが届く
  */
-function TrackMap({ points, skipped }: { points: LocationData[]; skipped: number }) {
+function TrackMap({ points, skipped, stays }: { points: LocationData[]; skipped: number; stays: Stay[] }) {
   const v = fitTrack(points, MAP_W, MAP_H);
   const first = v.line[0];
   const last = v.line[v.line.length - 1];
@@ -203,10 +205,22 @@ function TrackMap({ points, skipped }: { points: LocationData[]; skipped: number
           {v.line.length > 1 && <polyline className="lifelog-map-line" points={v.line.map((p) => p.join(",")).join(" ")} />}
           {first && v.line.length > 1 && <circle className="lifelog-map-start" cx={first[0]} cy={first[1]} r={5} />}
           {last && <circle className="lifelog-map-end" cx={last[0]} cy={last[1]} r={6} />}
+          {/* 長くいた所の印(#429)。番号は下の「長くいた所」の番号と同じ */}
+          {stays.map((s, k) => {
+            const at = v.line[s.from];
+            return at ? (
+              <g key={s.from} className="lifelog-map-stay">
+                <circle cx={at[0]} cy={at[1]} r={9} />
+                <text x={at[0]} y={at[1]} textAnchor="middle" dominantBaseline="central">
+                  {k + 1}
+                </text>
+              </g>
+            ) : null;
+          })}
         </svg>
       </div>
       <figcaption>
-        白い丸が最初、色の丸が最後の点。{skipped > 0 ? `位置ずれの点${skipped}件は線に入れていない。` : ""}地図 ©{" "}
+        白い丸が最初、色の丸が最後の点。{stays.length > 0 ? "番号は長くいた所。" : ""}{skipped > 0 ? `位置ずれの点${skipped}件は線に入れていない。` : ""}地図 ©{" "}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           OpenStreetMap
         </a>
@@ -228,7 +242,9 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
   const ordered = [...points].reverse().map((p) => ({ ...(p.data as LocationData), at: p.at }));
   const jumps = open ? findJumps(ordered) : new Map<number, TrackGap>();
   const kept = ordered.filter((_, i) => !jumps.has(i));
-  const route = open ? routeUrl(kept, main) : null;
+  // 長くいた所(#429)。地図に番号の印を付け、道順はここを先に通る
+  const stays = open ? findStays(kept) : [];
+  const route = open ? routeUrl(kept, main, stays) : null;
   return (
     <li className="lifelog-item kind-track">
       <span className="lifelog-time">{timeOf(newest.at)}</span>
@@ -243,7 +259,22 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
         </a>
         {open && (
           <>
-            <TrackMap points={kept} skipped={jumps.size} />
+            <TrackMap points={kept} skipped={jumps.size} stays={stays} />
+            {stays.length > 0 && (
+              <ol className="lifelog-stays" aria-label="長くいた所">
+                {stays.map((s, k) => {
+                  const p = kept[s.from];
+                  return (
+                    <li key={s.from}>
+                      <span className="lifelog-stay-no">{k + 1}</span> {timeOf(p.at)}〜{timeOf(kept[s.to].at)}({stayText(s.minutes)}){" "}
+                      <a href={`https://maps.apple.com/?q=${p.lat},${p.lon}`} target="_blank" rel="noopener noreferrer">
+                        地図
+                      </a>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
             {route && (
               <a className="lifelog-sub lifelog-route" href={route} target="_blank" rel="noopener noreferrer">
                 Google マップで道順を開く(道に沿って引き直す)

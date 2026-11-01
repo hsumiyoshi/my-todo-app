@@ -9790,6 +9790,36 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lifelog-route {
   margin-top: 4px;
 }
+/* 長くいた所(#429)。地図の番号の印と、下の一覧 */
+.lifelog-map-stay circle {
+  fill: #ffffff;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.lifelog-map-stay text {
+  fill: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.lifelog-stays {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.lifelog-stay-no {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 11px;
+}
 .lifelog-more {
   align-self: flex-start;
   margin-top: 4px;

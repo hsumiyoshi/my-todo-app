@@ -1,7 +1,7 @@
-/** #422・#423・#425 記録庫: 位置の点を地図の上で線に結ぶ。縮尺・地図の画像・線の位置、位置ずれの点の見分け、道順の URL と寄る点、外出の区切りを確かめる */
+/** #422・#423・#425・#429 記録庫: 位置の点を地図の上で線に結ぶ。縮尺・地図の画像・線の位置、位置ずれの点の見分け、道順の URL と寄る点、長くいた所を確かめる */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distanceM, findJumps, fitTrack, mainMotion, pickStops, project, routeUrl, sameTrip, TRIP_GAP_MS } from "../lib/lifelog/trackMap";
+import { distanceM, findJumps, findStays, fitTrack, mainMotion, pickStops, project, routeUrl } from "../lib/lifelog/trackMap";
 
 const W = 320;
 const H = 200;
@@ -204,9 +204,51 @@ test("mainMotion: names the motion only when most tagged points agree", () => {
   assert.equal(mainMotion([["walking"], ["walking"], ["driving"], ["driving"]]), undefined);
 });
 
-test("sameTrip: points 30 minutes apart are one trip, a longer gap starts another", () => {
-  const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
-  assert.equal(sameTrip(at(0), at(30)), true);
-  assert.equal(sameTrip(at(31), at(0)), false);
-  assert.equal(TRIP_GAP_MS, 30 * 60_000);
+// #429 1日を分けず、長くいた所に印を付ける。道順は長くいた所を先に通る
+test("findStays: a place kept for 15 minutes or more is a stay, even when iOS sent no points in between", () => {
+  // 東へ動き、行き先で4時間(点は着いた時と出た時の2つだけ)、また動く(作った値)
+  const day = [pt(0, 0, 0), pt(500, 0, 120), pt(1000, 0, 240), pt(1040, 30, 300, { accuracy: 14 }), pt(1050, 20, 300 + 4 * 3600, { accuracy: 70 }), pt(1500, 0, 300 + 4 * 3600 + 300)];
+  assert.deepEqual(findStays(day), [{ from: 2, to: 4, minutes: 241 }]);
+  // 動いている間・15分に満たない立ち寄りは、長くいた所にしない
+  assert.deepEqual(findStays([pt(0, 0, 0), pt(300, 0, 60), pt(600, 0, 120)]), []);
+  assert.deepEqual(findStays([pt(0, 0, 0), pt(20, 0, 14 * 60), pt(800, 0, 15 * 60)]), []);
+  assert.deepEqual(findStays([pt(0, 0, 0), pt(20, 0, 15 * 60)]), [{ from: 0, to: 1, minutes: 15 }]);
+});
+
+test("findStays: the accuracy widens the circle, but only up to 200m per point", () => {
+  // 300m 離れて見えても、誤差が ±224m なら同じ所にいたとみなす
+  assert.equal(findStays([pt(0, 0, 0, { accuracy: 20 }), pt(300, 0, 30 * 60, { accuracy: 224 })]).length, 1);
+  // 誤差が ±2000m でも、広げるのは 200m まで(遠い所までまとめない)
+  assert.equal(findStays([pt(0, 0, 0, { accuracy: 2000 }), pt(900, 0, 30 * 60, { accuracy: 2000 })]).length, 0);
+  // 2か所に分かれていれば、2つの印にする
+  const two = findStays([pt(0, 0, 0), pt(10, 0, 20 * 60), pt(3000, 0, 40 * 60), pt(3010, 0, 70 * 60), pt(6000, 0, 80 * 60)]);
+  assert.deepEqual(two.map((s) => [s.from, s.to, s.minutes]), [[0, 1, 20], [2, 3, 30]]);
+});
+
+test("routeUrl: goes through the longest stays first, but not the ones at the start or the end", () => {
+  const at = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  // 家(出発) → 店A(20分) → 店B(4時間) → 店C(16分) → 店D(30分) → 家(着き)。点は古い順
+  const pts = [
+    pt(0, 0, 0), pt(0, 0, 40 * 60),
+    pt(1000, 0, 50 * 60), pt(1010, 0, 70 * 60),
+    pt(2000, 0, 80 * 60), pt(2010, 0, 80 * 60 + 4 * 3600),
+    pt(3000, 0, 5 * 3600 + 30 * 60), pt(3010, 0, 5 * 3600 + 46 * 60),
+    pt(4000, 0, 6 * 3600), pt(4010, 0, 6 * 3600 + 30 * 60),
+    pt(10, 0, 7 * 3600), pt(0, 0, 8 * 3600),
+  ];
+  const stays = findStays(pts);
+  assert.deepEqual(stays.map((s) => s.minutes), [40, 20, 240, 16, 30, 60]);
+  const u = new URL(routeUrl(pts, "cycling", stays) ?? "");
+  // 出発と着き(家)にいた分は寄る点にせず、長い順に3つ(B・D・A)を古い順に並べる
+  assert.deepEqual((u.searchParams.get("waypoints") ?? "").split("|"), [at(pts[2]), at(pts[4]), at(pts[8])]);
+  assert.equal(u.searchParams.get("origin"), at(pts[0]));
+  assert.equal(u.searchParams.get("destination"), at(pts[11]));
+  // 長くいた所が無ければ、線の形を一番変える点で選ぶ(#425 と同じ)
+  const line = Array.from({ length: 11 }, (_, i) => pt(i * 100, 0, i * 60));
+  assert.equal(new URL(routeUrl(line) ?? "").searchParams.get("waypoints"), [3, 5, 8].map((i) => at(line[i])).join("|"));
+  // 長くいた所が1つなら、残りの2つを形の点で埋める
+  const one = [pt(0, 0, 0), pt(500, 0, 60), pt(1000, 0, 120), pt(1010, 0, 120 + 30 * 60), pt(1500, 0, 2000), pt(2000, 0, 2100), pt(2500, 0, 2200)];
+  const oneStops = (new URL(routeUrl(one, undefined, findStays(one)) ?? "").searchParams.get("waypoints") ?? "").split("|");
+  assert.equal(oneStops.length, 3);
+  assert.ok(oneStops.includes(at(one[2])), oneStops.join(" "));
 });
