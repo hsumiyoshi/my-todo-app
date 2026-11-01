@@ -54,7 +54,7 @@ test("頼む欄: 写真を添えて頼むと、依頼に写真が付き、説明
   assert.equal(listAttachments(made.id).length, 2);
   // 指示書は、起票の決まりでなく「依頼の資料」として読ませる
   const brief = buildBriefing(made.id)?.markdown ?? "";
-  assert.match(brief, /## 写真\(2枚。get_attachments で読む\)\n人間が頼む欄・返信に添えた写真/);
+  assert.match(brief, /## 写真\(2枚。get_attachments で読む\)\n人間が頼む欄・返信・続けて依頼に添えた写真/);
   assert.ok(!brief.includes(CAPTURE_RULES), "取り込みの起票の決まりを出さない");
 });
 
