@@ -1,7 +1,7 @@
-/** #422 記録庫: 位置の点を地図の上で線に結ぶ。点が収まる縮尺・並べる地図の画像・線の位置を確かめる */
+/** #422・#423 記録庫: 位置の点を地図の上で線に結ぶ。縮尺・地図の画像・線の位置、飛んだ点の見分け、道順の URL を確かめる */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitTrack, project } from "../lib/lifelog/trackMap";
+import { distanceM, findJumps, fitTrack, project, routeUrl } from "../lib/lifelog/trackMap";
 
 const W = 320;
 const H = 200;
@@ -87,4 +87,78 @@ test("fitTrack: near the pole, no tile is asked for above the top of the world",
   const n = 2 ** v.zoom;
   const ys = v.tiles.map((t) => Number(t.url.split("/")[5].replace(".png", "")));
   assert.ok(ys.length > 0 && ys.every((y) => y >= 0 && y < n), ys.join(","));
+});
+
+// #423 1点だけ飛んだ点を線から外す・Google マップの道順を開く
+const T0 = Date.parse("2026-11-01T01:00:00Z");
+/** 作った点: 基準の場所から東へ dx m・北へ dy m、T0 から s 秒後 */
+const pt = (dx: number, dy: number, s: number, extra: { accuracy?: number; speed?: number } = {}) => ({
+  lat: 35.66 + dy / 111_320,
+  lon: 139.7 + dx / (111_320 * Math.cos((35.66 * Math.PI) / 180)),
+  at: new Date(T0 + s * 1000).toISOString(),
+  ...extra,
+});
+
+test("distanceM: measures about 1 km for a 1 km step", () => {
+  const d = distanceM(pt(0, 0, 0), pt(1000, 0, 0));
+  assert.ok(Math.abs(d - 1000) < 5, `${d}`);
+});
+
+test("findJumps: a single point far away in the same minute is a jump, and the line goes around it", () => {
+  // 自転車で東へ。2点目だけ 2km 西に飛んだ(同じ分の中)
+  const pts = [pt(0, 0, 0, { accuracy: 40, speed: 5 }), pt(-2200, 0, 30, { accuracy: 29 }), pt(300, 0, 420, { accuracy: 40 })];
+  const j = findJumps(pts);
+  assert.deepEqual([...j.keys()], [1]);
+  assert.ok((j.get(1) ?? 0) > 200, `km/h ${j.get(1)}`);
+  // 飛んだ点の次は、飛ぶ前の点と比べる(飛んだ点と比べると、ふつうの点まで飛びに見える)
+  const back = findJumps([...pts, pt(-2200, 0, 450, { accuracy: 29 })]);
+  assert.deepEqual([...back.keys()], [1]);
+});
+
+test("findJumps: an ordinary ride, a fast train and a lone far last point are left as they are", () => {
+  const ride = [0, 1, 2, 3, 4].map((k) => pt(k * 300, 0, k * 60, { accuracy: 10, speed: 5 }));
+  assert.equal(findJumps(ride).size, 0);
+  // 時速120km の電車。速さが届いていなくても、続けて速いなら飛びにしない
+  const train = [0, 1, 2, 3].map((k) => pt(k * 2000, 0, k * 60));
+  assert.equal(findJumps(train).size, 0);
+  // 最後の点だけ遠い: 次の点が無く、どちらが飛んだか決められないので残す
+  assert.equal(findJumps([pt(0, 0, 0), pt(100, 0, 60), pt(5000, 0, 70)]).size, 0);
+  // 2点続けて飛んだ時も、決められないので残す
+  assert.equal(findJumps([pt(0, 0, 0), pt(100, 0, 60), pt(-3000, 0, 80), pt(-3050, 0, 100), pt(300, 0, 460)]).size, 0);
+});
+
+test("findJumps: a far first point is the jump when the rest agree", () => {
+  const j = findJumps([pt(-2500, 0, 0), pt(0, 0, 20), pt(150, 0, 60)]);
+  assert.deepEqual([...j.keys()], [0]);
+});
+
+test("findJumps: the accuracy of both points is allowed for, and the reported speed raises the limit", () => {
+  // 1秒で100m 動いたように見えても、誤差がそれぞれ60mなら動いていなくてよい
+  assert.equal(findJumps([pt(0, 0, 0, { accuracy: 60 }), pt(100, 0, 1, { accuracy: 60 }), pt(0, 0, 60, { accuracy: 60 })]).size, 0);
+  // 秒速40m の電車が速さを送っていれば、1分で2.4km 進み、次の駅で止まっても飛びにしない
+  const train = [pt(0, 0, 0, { speed: 40 }), pt(2400, 0, 60, { speed: 40 }), pt(2600, 0, 300, { speed: 0 })];
+  assert.equal(findJumps(train).size, 0);
+  // 同じ動きでも、速さが届いていなければ、2点目は前後とつながらない
+  assert.deepEqual([...findJumps(train.map(({ speed: _s, ...p }) => p)).keys()], [1]);
+});
+
+test("routeUrl: opens Google Maps directions from the first to the last point, with up to 3 stops", () => {
+  assert.equal(routeUrl([pt(0, 0, 0)]), null);
+  const two = new URL(routeUrl([pt(0, 0, 0), pt(500, 0, 60)], "cycling") ?? "");
+  assert.equal(two.origin + two.pathname, "https://www.google.com/maps/dir/");
+  assert.equal(two.searchParams.get("api"), "1");
+  assert.equal(two.searchParams.get("travelmode"), "bicycling");
+  assert.equal(two.searchParams.get("waypoints"), null);
+  assert.match(two.searchParams.get("origin") ?? "", /^35\.66000,139\.70000$/);
+  // 途中の点が5つなら、間を空けて3つ選ぶ(古い順のまま)
+  const seven = [0, 1, 2, 3, 4, 5, 6].map((k) => pt(k * 100, 0, k * 60));
+  const u = new URL(routeUrl(seven, "walking") ?? "");
+  const stops = (u.searchParams.get("waypoints") ?? "").split("|");
+  assert.equal(stops.length, 3);
+  const lons = stops.map((s) => Number(s.split(",")[1]));
+  assert.ok(lons[0] < lons[1] && lons[1] < lons[2], stops.join(" "));
+  assert.equal(u.searchParams.get("travelmode"), "walking");
+  // 動きが分からない時は、移動手段を Google マップに任せる
+  assert.equal(new URL(routeUrl(seven) ?? "").searchParams.get("travelmode"), null);
+  assert.equal(new URL(routeUrl(seven, "stationary") ?? "").searchParams.get("travelmode"), null);
 });

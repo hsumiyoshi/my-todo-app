@@ -1032,6 +1032,16 @@ const MUTANTS = [
   ["lib/lifelog/trackMap.ts", "    if (ty < 0 || ty >= n) continue;\n", "", "#422 世界の上下の外の画像を読みにいく"],
   ["lib/lifelog/trackMap.ts", "  const ox = Math.round((s.minX + s.maxX) / 2 - w / 2);", "  const ox = Math.round(s.minX);", "#422 線が枠の真ん中に来ない"],
   ["lib/lifelog/trackMap.ts", "  const phi = (Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180;", "  const phi = (lat * Math.PI) / 180;", "#422 極に近い緯度で位置が飛ぶ"],
+  // #423 1点だけ飛んだ点を線から外す・Google マップの道順(trackmap422.test.ts で塞ぐ)
+  ["lib/lifelog/trackMap.ts", "    if (next && tooFast(prev, p) && !tooFast(prev, next)) {", "    if (next && tooFast(prev, p)) {", "#423 次の点も遠い時(電車など)まで飛んだ点にする"],
+  ["lib/lifelog/trackMap.ts", "      jumps.set(i, kmh(prev, p));\n      continue;", "      jumps.set(i, kmh(prev, p));", "#423 飛んだ点を、次の点の比べ先にしてしまう"],
+  ["lib/lifelog/trackMap.ts", "Math.max(0, distanceM(a, b) - (a.accuracy ?? 0) - (b.accuracy ?? 0))", "distanceM(a, b)", "#423 誤差の分を差し引かず、止まっていても飛んだ点にする"],
+  ["lib/lifelog/trackMap.ts", "Math.max(JUMP_SPEED, 3 * Math.max(a.speed ?? 0, b.speed ?? 0, 0))", "JUMP_SPEED", "#423 送られた速さを見ず、新幹線の点を飛んだ点にする"],
+  ["lib/lifelog/trackMap.ts", "  if (tooFast(points[0], points[1]) && !tooFast(points[1], points[2]) && tooFast(points[0], points[2])) {", "  if (false) {", "#423 最初の点だけ飛んだ時に、線に残す"],
+  ["lib/lifelog/trackMap.ts", "const JUMP_SPEED = 30;", "const JUMP_SPEED = 300;", "#423 飛んだ点を見逃す(下限が高すぎる)"],
+  ["lib/lifelog/trackMap.ts", "  const stops = mid.length <= 3 ? mid : [1, 2, 3].map(", "  const stops = mid.length <= 99 ? mid : [1, 2, 3].map(", "#423 途中の点を3つより多く渡す(スマホで開けない)"],
+  ["lib/lifelog/trackMap.ts", "  if (mode) q.set(\"travelmode\", mode);\n", "", "#423 道順の移動手段を渡さない"],
+  ["lib/lifelog/trackMap.ts", "  return 2 * 6_371_008.8 * Math.asin(", "  return 2 * 6_371.0088 * Math.asin(", "#423 距離の単位を間違える(km を m とみなす)"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -9750,6 +9750,12 @@ body:has(.ai-page textarea:focus) .capture-fab {
   stroke: #ffffff;
   stroke-width: 2;
 }
+.lifelog-route {
+  margin-top: 4px;
+}
+.lifelog-points .lifelog-jump {
+  color: var(--text-3);
+}
 .lifelog-map figcaption {
   margin-top: 2px;
   font-size: var(--fs-xs);

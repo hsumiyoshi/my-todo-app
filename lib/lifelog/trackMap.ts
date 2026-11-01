@@ -76,3 +76,78 @@ export function fitTrack(points: { lat: number; lon: number }[], w: number, h: n
   const line = s.xy.map(([x, y]) => [Math.round((x - ox) * 10) / 10, Math.round((y - oy) * 10) / 10] as [number, number]);
   return { zoom, tiles, line };
 }
+
+/** 線を引く1点。時刻(ISO)と、Overland が送る誤差(m)・速さ(m/s)を持つ */
+export interface TrackPoint {
+  lat: number;
+  lon: number;
+  at: string;
+  accuracy?: number;
+  speed?: number;
+}
+
+/** 2点の間の距離(m)。地球を球とみなす(数 km の線では十分な精度) */
+export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** 飛んだとみなす速さの下限(m/s)。時速108km。電車の速さは超えうるので、Overland が送る速さの3倍まで上げる */
+const JUMP_SPEED = 30;
+const seconds = (a: TrackPoint, b: TrackPoint) => Math.max(1, Math.abs(Date.parse(b.at) - Date.parse(a.at)) / 1000);
+/** a から b へ動くのに要る速さ(m/s)。両方の誤差の分は動かなくてよいとみなす */
+const needSpeed = (a: TrackPoint, b: TrackPoint) => Math.max(0, distanceM(a, b) - (a.accuracy ?? 0) - (b.accuracy ?? 0)) / seconds(a, b);
+const tooFast = (a: TrackPoint, b: TrackPoint) => needSpeed(a, b) > Math.max(JUMP_SPEED, 3 * Math.max(a.speed ?? 0, b.speed ?? 0, 0));
+/** 見せる時速(km)。誤差を引かない、ふつうの距離÷時間 */
+const kmh = (a: TrackPoint, b: TrackPoint) => Math.round((distanceM(a, b) / seconds(a, b)) * 3.6);
+
+/**
+ * 1点だけ飛んだ点を見つける(#423)。iPhone は、記録を再開した直後などに、離れた場所の点を1つだけ渡すことがある。
+ * 前の点からその点へは速すぎて行けず、その点を飛ばせば次の点へふつうに行ける時、その点を「飛んだ点」とする。
+ * どちらが飛んだか決められない時(次の点も遠い・最後の点)は、線に残す。2点以上続けて飛んだ時も残す。
+ * points は古い順。返すのは、飛んだ点の番号(points の中の位置)と、その点へ行くのに要った時速(km)
+ */
+export function findJumps(points: TrackPoint[]): Map<number, number> {
+  const jumps = new Map<number, number>();
+  if (points.length < 3) return jumps;
+  let start = 0;
+  // 最初の点だけが離れている時は、最初の点を飛んだ点とする
+  if (tooFast(points[0], points[1]) && !tooFast(points[1], points[2]) && tooFast(points[0], points[2])) {
+    jumps.set(0, kmh(points[0], points[1]));
+    start = 1;
+  }
+  let prev = points[start];
+  for (let i = start + 1; i < points.length; i++) {
+    const p = points[i];
+    const next = points[i + 1];
+    if (next && tooFast(prev, p) && !tooFast(prev, next)) {
+      jumps.set(i, kmh(prev, p));
+      continue;
+    }
+    prev = p;
+  }
+  return jumps;
+}
+
+/** Google マップの道順の移動手段。Overland の動きから選ぶ */
+const TRAVEL_MODES: Record<string, string> = { cycling: "bicycling", walking: "walking", running: "walking", driving: "driving" };
+
+/**
+ * 点を通る道順を Google マップで開く URL(#423)。Google マップは道に沿って引き直すので、記録の線そのものではない。
+ * 途中に寄れる点は、スマホのブラウザでは3つまでなので、途中の点から3つを間を空けて選ぶ。
+ * points は古い順。2点未満なら null
+ */
+export function routeUrl(points: { lat: number; lon: number }[], motion?: string): string | null {
+  if (points.length < 2) return null;
+  const at = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  const mid = points.slice(1, -1);
+  const stops = mid.length <= 3 ? mid : [1, 2, 3].map((k) => mid[Math.round((k * (mid.length + 1)) / 4) - 1]);
+  const q = new URLSearchParams({ api: "1", origin: at(points[0]), destination: at(points[points.length - 1]) });
+  if (stops.length > 0) q.set("waypoints", stops.map(at).join("|"));
+  const mode = motion ? TRAVEL_MODES[motion] : undefined;
+  if (mode) q.set("travelmode", mode);
+  return `https://www.google.com/maps/dir/?${q}`;
+}
