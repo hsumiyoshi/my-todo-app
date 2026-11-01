@@ -1,7 +1,10 @@
 import { chromium } from "playwright-core";
-// AI画面の頼む欄・返信に写真を添える(#427・#428)。scripts/e2e/run.sh から起動する
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+// AI画面の頼む欄・返信・続けて依頼に写真を添える(#427・#428・#430)。scripts/e2e/run.sh から起動する
 // - 頼む欄で写真を選ぶと縮めて並べ、依頼と一緒に送る。依頼に写真が付き、説明の末尾で AI に知らせる
 // - 返信でも写真を添えられる。本文が空でも、写真だけで返信できる
+// - 報告への「続けて依頼する」でも写真を添えられる。続けて頼む文の末尾で AI に知らせる
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
@@ -15,6 +18,14 @@ const req = async (m, p, b, ai) => { const r = await fetch(B + p, { method: m, h
 
 const AI = "claude-code:app-dev";
 const work = (await req("POST", "/api/tasks", { title: "PH 作業中の依頼", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
+// 報告まで済んだ依頼(続けて依頼する欄を開くため)。報告は MCP の complete_task で出す
+const done = (await req("POST", "/api/tasks", { title: "PH 報告の届いた依頼", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
+const mcp = new Client({ name: "ph", version: "1" });
+await mcp.connect(new StreamableHTTPClientTransport(new URL(`${B}/api/mcp`), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": AI } } }));
+await mcp.callTool({ name: "claim_task", arguments: { task_id: done.id } });
+await mcp.callTool({ name: "update_task", arguments: { id: done.id, status: "doing" } });
+await mcp.callTool({ name: "complete_task", arguments: { id: done.id, report: "直しました" } });
+await mcp.close();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -95,7 +106,30 @@ const workPhotos = (await req("GET", `/api/tasks/${work.id}/capture`)).json?.att
 check("the task has the reply's photo", workPhotos.length === 1 && workPhotos[0].position === 1);
 const briefing = (await req("GET", `/api/tasks/${work.id}/briefing`, undefined, AI)).json;
 const md = briefing?.markdown ?? JSON.stringify(briefing);
-check("the AI's briefing points at the photo as material, not as an intake", md.includes("人間が頼む欄・返信に添えた写真") && md.includes("📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), md.slice(0, 300));
+check("the AI's briefing points at the photo as material, not as an intake", md.includes("人間が頼む欄・返信・続けて依頼に添えた写真") && md.includes("📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), md.slice(0, 300));
+
+// 続けて依頼する(#430): 報告への続けて頼む欄にも写真のボタンが出て、文と写真を一緒に送る
+const doneThread = p.locator(`#ai-thread-${done.id}`);
+await doneThread.getByRole("button", { name: "続けて依頼する" }).click();
+const rejectBox = doneThread.locator(".ai-reply");
+await rejectBox.waitFor({ timeout: 5000 }).catch(() => {});
+check("the follow-up box has a photo button", (await rejectBox.getByRole("button", { name: "続けて頼むことに写真を添える" }).count()) === 1);
+await rejectBox.locator('input[type="file"]').setInputFiles([await photo("again")]);
+await rejectBox.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
+await rejectBox.locator("textarea").fill("まだ下がずれている");
+await p.screenshot({ path: `${SP}/ph430-reject.png`, fullPage: true });
+// 欄の下端は、下に浮かぶボタンに重なる。押す前に真ん中へ寄せる(人も、送る前に送るボタンが見える所まで動かす)
+await rejectBox.evaluate((el) => el.scrollIntoView({ block: "center" }));
+await rejectBox.locator("button.danger").click();
+const again = p.locator(".app-toast", { hasText: "を続けて依頼しました" });
+await again.waitFor({ timeout: 15_000 }).catch(() => {});
+check("the toast says the photo went with the follow-up", ((await again.textContent({ timeout: 1000 }).catch(() => "")) ?? "").includes("写真 1枚を添えた"));
+const donePhotos = (await req("GET", `/api/tasks/${done.id}/capture`)).json?.attachments ?? [];
+check("the reported task has the follow-up's photo", donePhotos.length === 1 && donePhotos[0].position === 1, JSON.stringify(donePhotos.map((a) => a.position)));
+const doneTask = (await req("GET", `/api/tasks/${done.id}`)).json?.task;
+check("the follow-up sent the task back to the AI", doneTask?.status === "todo", doneTask?.status);
+const doneMd = (await req("GET", `/api/tasks/${done.id}/briefing`, undefined, AI)).json?.markdown ?? "";
+check("the AI's briefing has the follow-up text with the photo note", doneMd.includes("まだ下がずれている\n\n📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), doneMd.slice(0, 400));
 check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 check("no page errors", errors.length === 0, errors.join(" | "));
 

@@ -131,6 +131,9 @@ function Settings() {
             Settings タブの Min Time Between Points(点と点の最短の間隔)を30秒にする。地図の線が細かくなる。電池はほとんど変わらない(Overland
             の説明による)。点を減らしたい時は1分か5分にする
           </li>
+          <li>
+            Settings タブの Continuous Tracking Mode を Standard に、Desired Accuracy を10mにする。Significant や100mのままだと点が少なく粗く、道からずれる(#431)
+          </li>
           <li>止まっている間は点が増えず、送りも減る。すぐ送りたい時は Tracker タブの Send Now を押す</li>
           <li>
             止まって10分ほどで、iPhone は記録を休ませる。Settings タブの Resume with Geofence を100mにすると、家から100mほど出れば記録が戻る。Min

@@ -792,6 +792,15 @@ function openSuccessor(id: string): TaskRow | undefined {
 }
 
 /**
+ * 「続けて依頼する」でやり直すタスク。日課は開いている次の回へ引き継ぐので、そちらを返す(reviewTask の引き継ぎと同じ)。
+ * 続けて頼む時に添えた写真を、やり直す回に付ける(#430。前の回に付けると、AIの指示書に出ない)
+ */
+export function rejectTarget(id: string): string {
+  const row = getDb().select().from(tasks).where(eq(tasks.id, id)).get();
+  return (row?.recur && openSuccessor(id)?.id) || id;
+}
+
+/**
  * 繰り返しタスクの完了を取り消した時、作られた次回分がまだ誰にも触られていなければ消す
  * (取り消し→再完了で次回分が二重に見える・取り消したのに次回分が残る、を防ぐ)
  */

@@ -1095,6 +1095,12 @@ const MUTANTS = [
   ["app/api/tasks/[id]/comments/route.ts", "    removeAttachments(added);\n    if (err instanceof ValidationError) {", "    if (err instanceof ValidationError) {", "#427 返信が断られても、足した写真を残す"],
   ["app/api/tasks/[id]/comments/route.ts", "      body.text = [body.text.trim(), attachmentNote(images.length, from)].filter(Boolean).join(\"\\n\\n\");", "      void from;", "#427 返信で、AIに写真を知らせない"],
   ["lib/briefing.ts", "    md += task.tags.includes(CAPTURE_TAG)", "    md += true", "#427 添えた写真にも、取り込みの起票の決まりを出す"],
+  // #430 続けて依頼するにも写真を添える(photos430.test.ts で塞ぐ。画面は e2e ph427 が見る)
+  ["lib/tasks.ts", "  return (row?.recur && openSuccessor(id)?.id) || id;", "  return id;", "#430 日課の写真を、やり直す次の回でなく前の回に付ける"],
+  ["app/api/review/[id]/route.ts", "  if (images.length > 0 && actor !== \"human\") return", "  if (false) return", "#430 AIの鍵でも続けて依頼に写真を添えられる"],
+  ["app/api/review/[id]/route.ts", "  if (images.length > 0 && body.action !== \"reject\") return", "  if (false) return", "#430 完了にする等にも写真を添えられる"],
+  ["app/api/review/[id]/route.ts", "    removeAttachments(added);\n    if (err instanceof ValidationError) {", "    if (err instanceof ValidationError) {", "#430 判断が断られても、足した写真を残す"],
+  ["app/api/review/[id]/route.ts", "      body.reason = [String(body.reason ?? \"\").trim(), attachmentNote(images.length, from)].filter(Boolean).join(\"\\n\\n\");", "      void from;", "#430 続けて頼む文で、AIに写真を知らせない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

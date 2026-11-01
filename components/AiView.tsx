@@ -889,7 +889,17 @@ function Thread({
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
   const reject = async () => {
-    if (!draft.trim()) return;
+    const photos = picks.items.length;
+    if ((!draft.trim() && !photos) || picks.busy || picks.over) return;
+    if (photos > 0) {
+      // 続けて頼む時も写真を添えられる(#430)。返信と同じく、文と写真を multipart で1回に送る
+      const form = new FormData();
+      form.append("action", "reject");
+      form.append("reason", draft.trim());
+      picks.appendTo(form);
+      done(await run(() => postPhotos(`/api/review/${task.id}`, form), `#${task.seq} を続けて依頼しました(写真 ${picks.count}枚を添えた)。次のAIセッションに渡ります`));
+      return;
+    }
     done(
       await run(
         () => call(`/api/review/${task.id}`, "POST", { action: "reject", reason: draft.trim() }),
@@ -912,8 +922,8 @@ function Thread({
   const hidden = t.messages.length - msgs.length;
   const autoDone = t.phase === "done" && task.reviewedBy === AUTO_REVIEWER;
 
-  const replyBox = (label: string, placeholder: string, onSend: () => void, danger = false, photos?: PhotoPicks) => (
-    <ReplyBox value={draft} onChange={setDraft} placeholder={placeholder} busy={busy} label={label} danger={danger} onSend={onSend} onCancel={closeBox} photos={photos} />
+  const replyBox = (label: string, placeholder: string, onSend: () => void, danger = false, photos?: PhotoPicks, photoLabel?: string) => (
+    <ReplyBox value={draft} onChange={setDraft} placeholder={placeholder} busy={busy} label={label} danger={danger} onSend={onSend} onCancel={closeBox} photos={photos} photoLabel={photoLabel} />
   );
 
   return (
@@ -991,7 +1001,7 @@ function Thread({
       ) : t.phase === "review" || (autoDone && box === "reject") ? (
         <div className="ai-act">
           {box === "reject" ? (
-            replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true)
+            replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true, picks, "続けて頼むことに写真を添える")
           ) : (
             // 報告の選択肢は同じ並びで出す(#268)。人の分が残る時の「自分で続ける」は日課に出さない(#279。次の回が開いている)
             <div className="ai-options">
@@ -1084,6 +1094,7 @@ function ReplyBox({
   onSend,
   onCancel,
   photos,
+  photoLabel = "返信に写真を添える",
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -1093,8 +1104,9 @@ function ReplyBox({
   danger?: boolean;
   onSend: () => void;
   onCancel: () => void;
-  /** 写真を添えられる欄(返信だけ。#427) */
+  /** 写真を添えられる欄(返信・続けて依頼する。#427・#430) */
   photos?: PhotoPicks;
+  photoLabel?: string;
 }) {
   const hasPhotos = !!photos && photos.items.length > 0;
   return (
@@ -1117,7 +1129,7 @@ function ReplyBox({
       />
       {photos && <PhotoThumbs picks={photos} />}
       <div className="ai-reply-btns">
-        {photos && <PhotoButton picks={photos} label="返信に写真を添える" />}
+        {photos && <PhotoButton picks={photos} label={photoLabel} />}
         <button type="button" className="btn small" onClick={onCancel}>
           やめる
         </button>
