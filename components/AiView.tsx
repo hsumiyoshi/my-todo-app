@@ -662,21 +662,25 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
   };
   return (
     <div className={`ai-ask${followUp ? " follow" : ""}${expanded ? " open" : ""}`}>
-      <AutoTextarea
-        value={text}
-        autoFocus={!!followUp}
-        onChange={(e) => setText(e.target.value)}
-        onPaste={(e) => pastePhotos(e, picks)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            void send();
-          }
-        }}
-        placeholder={followUp ? "続けて頼むこと(1行目が題名)" : `${col.label}に頼む`}
-        aria-label={followUp ? `#${followUp.seq} の続きを${col.label}に頼む` : `${col.label}に頼む`}
-        minHeight={expanded ? 64 : 40}
-      />
+      {/* たたんだ欄の横にも写真のボタンを出す。書く前に写真から始められる(#428)。フォーカスでは開かない(外を押すと縮み、押した所がずれた) */}
+      <div className="ai-ask-row">
+        <AutoTextarea
+          value={text}
+          autoFocus={!!followUp}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => pastePhotos(e, picks)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={followUp ? "続けて頼むこと(1行目が題名)" : `${col.label}に頼む`}
+          aria-label={followUp ? `#${followUp.seq} の続きを${col.label}に頼む` : `${col.label}に頼む`}
+          minHeight={expanded ? 64 : 40}
+        />
+        {!expanded && <PhotoButton picks={picks} label={`${col.label}への依頼に写真を添える`} compact />}
+      </div>
       {expanded && <PhotoThumbs picks={picks} />}
       {expanded && (
         <div className="ai-ask-foot">

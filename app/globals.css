@@ -8098,6 +8098,23 @@ div.ai-col-active {
   align-items: center;
   gap: 4px;
 }
+/* たたんだ頼む欄の横の、絵だけの写真ボタン(#428) */
+.ai-ask-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ai-ask-row > textarea {
+  flex: 1;
+  min-width: 0;
+}
+.photo-pick-btn.compact {
+  flex: none;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+}
 .ai-reply-btns {
   display: flex;
   justify-content: flex-end;
