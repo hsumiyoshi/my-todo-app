@@ -1059,14 +1059,14 @@ export function defersDoing(task: ApiTask, date: string | null | undefined): boo
 }
 
 /** AIが占有して作業しているか(占有は24時間で切れる。lib/transitions.ts の claimActive と同じ) */
-const heldByAi = (task: ApiTask) =>
+export const heldByAi = (task: ApiTask) =>
   !!task.claimedBy?.startsWith("ai:") && !!task.claimedAt && Date.now() - new Date(task.claimedAt).getTime() < 24 * 60 * 60 * 1000;
 
 /**
  * 作業中を解く前に確かめる。AIが作業している物は、動かすと占有が外れ、ほかのAIが拾えるようになるため、押す前に聞く。
  * 動かしてよければ true。人間の作業中は聞かず、トーストで知らせる
  */
-function confirmDefer(task: ApiTask, date: string | null | undefined): boolean {
+export function confirmDefer(task: ApiTask, date: string | null | undefined): boolean {
   if (!defersDoing(task, date) || !heldByAi(task)) return true;
   return confirm(`「${task.title}」はAIが作業中です。先へ動かすと作業中を解き、AIの占有も外れます。動かしますか?`);
 }
