@@ -111,7 +111,7 @@ test("findJumps: a single point far away in the same minute is a jump, and the l
   assert.deepEqual([...j.keys()], [1]);
   assert.ok((j.get(1) ?? 0) > 200, `km/h ${j.get(1)}`);
   // 飛んだ点の次は、飛ぶ前の点と比べる(飛んだ点と比べると、ふつうの点まで飛びに見える)
-  const back = findJumps([...pts, pt(-2200, 0, 450, { accuracy: 29 })]);
+  const back = findJumps([pt(0, 0, 0, { accuracy: 40 }), pt(-2200, 0, 30, { accuracy: 29 }), pt(300, 0, 60, { accuracy: 40 }), pt(-2200, 0, 90, { accuracy: 29 })]);
   assert.deepEqual([...back.keys()], [1]);
 });
 
