@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
-import { addComment, addNote, archiveByFollowUp, ValidationError } from "@/lib/tasks";
+import { addComment, addNote, archiveByFollowUp, getTask, ValidationError } from "@/lib/tasks";
+import { addAttachments, attachmentNote, nextPosition, removeAttachments, typedImages } from "@/lib/attachments";
+import { readPhotoForm } from "@/lib/photoForm";
 import { answerViaCommentWithTask, questionsForTask } from "@/lib/questions";
 
 const listOpenCount = (id: string) => questionsForTask(id).filter((q) => !q.answeredAt).length;
@@ -14,12 +16,27 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
 
   const { id } = await params;
-  const body = await req.json().catch(() => null);
+  // 返信に写真を添えた時は multipart で届く(#427)。text と images・sizes
+  const photoForm = await readPhotoForm(req).catch(() => undefined);
+  if (photoForm === undefined) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });
+  const body = photoForm ? { text: String(photoForm.form.get("text") ?? "") } : await req.json().catch(() => null);
   if (!body || typeof body.text !== "string") {
     return NextResponse.json({ error: "text is required" }, { status: 400 });
   }
+  const images = photoForm?.images ?? [];
+  if (images.length > 0 && actor !== "human") return NextResponse.json({ error: "写真は人間が添えます" }, { status: 403 });
+  // 足した写真の番号。コメントが断られたら、写真も消す(写真だけが残ると、AIが読む手がかりが無い)
+  let added: string[] = [];
 
   try {
+    if (images.length > 0) {
+      if (!getTask(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
+      typedImages(images);
+      const from = nextPosition(id);
+      added = addAttachments(id, images, actor).map((m) => m.id);
+      // AIへは、返信の末尾で知らせる(本文が空なら、写真の知らせだけを返信にする)
+      body.text = [body.text.trim(), attachmentNote(images.length, from)].filter(Boolean).join("\n\n");
+    }
     // 画面の定型ボタン(週次の「このまま」・催促・締切変更)は kind=note で記録する。
     // 会話のコメントと区別し、AIへの返信待ち(needsResponse)や停滞の判定に混ぜない
     // 判断待ちのタスクへの人間のコメントは、未回答の質問への回答にする(AIに届かず止まるのを防ぐ)
@@ -37,10 +54,12 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     const ok = body.kind === "note" ? addNote(id, body.text, actor) : addComment(id, body.text, actor);
     if (!ok) {
+      removeAttachments(added);
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true }, { status: 201 });
+    return NextResponse.json({ ok: true, ...(added.length ? { photos: added.length } : {}) }, { status: 201 });
   } catch (err) {
+    removeAttachments(added);
     if (err instanceof ValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
