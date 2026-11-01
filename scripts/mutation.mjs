@@ -1078,6 +1078,16 @@ const MUTANTS = [
   ["lib/lifelog/trackMap.ts", "n >= 2 && n * 2 > tagged ? top : undefined", "n >= 1 ? top : undefined", "#425 1点だけの「乗り物」で、自転車の道順を車にする"],
   ["lib/lifelog/trackMap.ts", "(m ?? []).filter((x) => x !== \"stationary\")", "(m ?? []).filter(() => true)", "#425 止まっているを主な動きにする"],
   ["lib/lifelog/trackMap.ts", "Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS", "Math.abs(Date.parse(a) - Date.parse(b)) <= TRIP_GAP_MS * 100", "#425 何時間空いても1つの外出にする"],
+  // #427 頼む欄・返信に写真を添える(photos427.test.ts で塞ぐ。画面は e2e ph427 が見る)
+  ["lib/attachments.ts", "        position: last + i + 1,", "        position: i + 1,", "#427 返信の写真の番号を1から振り、前の写真と重なる"],
+  ["lib/attachments.ts", "count > 0 ? `📎 写真 ${count}枚を添えました(get_attachments で from=${from} から読む)` : \"\"", "count > 0 ? `📎 写真 ${count}枚を添えました` : \"\"", "#427 AIに、写真を読む from を知らせない"],
+  ["app/api/tasks/route.ts", "  if (images.length > 0 && actor !== \"human\") return", "  if (false) return", "#427 AIの鍵でも依頼に写真を添えられる"],
+  ["app/api/tasks/route.ts", "      typedImages(images);\n", "", "#427 画像でない物を、依頼を作った後に断る(写真の無い依頼が残る)"],
+  ["app/api/tasks/route.ts", "      if (images.length > 0) addAttachments(task.id, images, actor);", "      void addAttachments;", "#427 依頼に写真を付けない"],
+  ["app/api/tasks/[id]/comments/route.ts", "  if (images.length > 0 && actor !== \"human\") return", "  if (false) return", "#427 AIの鍵でも返信に写真を添えられる"],
+  ["app/api/tasks/[id]/comments/route.ts", "    removeAttachments(added);\n    if (err instanceof ValidationError) {", "    if (err instanceof ValidationError) {", "#427 返信が断られても、足した写真を残す"],
+  ["app/api/tasks/[id]/comments/route.ts", "      body.text = [body.text.trim(), attachmentNote(images.length, from)].filter(Boolean).join(\"\\n\\n\");", "      void from;", "#427 返信で、AIに写真を知らせない"],
+  ["lib/briefing.ts", "    md += task.tags.includes(CAPTURE_TAG)", "    md += true", "#427 添えた写真にも、取り込みの起票の決まりを出す"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
