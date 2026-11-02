@@ -1152,6 +1152,13 @@ const MUTANTS = [
   ["lib/lifelog/store.ts", "    if (unread.length) data.unread = unread;", "    data.unread = unread;", "#445 読めなかった値が無くても空の欄を残す"],
   ["lib/lifelog/store.ts", "(f === \"steps\" ? h.steps : f === \"distance_km\" ? h.distanceKm : h.floors)", "(f === \"steps\" ? h.steps : h.distanceKm)", "#445 読めた値の名前を取り違える"],
   ["lib/lifelog/store.ts", "unread: (h.unread ?? []).map((u) => u.field) };", "unread: [] };", "#445 読めなかった値の名前を返さない"],
+  // #446 続いた「閉じた」を出さない(lifelog446.test.ts で塞ぐ。画面は e2e ap446 が見る)
+  ["lib/lifelog/store.ts", "    if (action === \"close\" && last.get(app) === \"close\") return false;", "    if (action === \"close\" && last.get(app) !== \"open\") return false;", "#446 その日の最初の閉じたも出さない"],
+  ["lib/lifelog/store.ts", "    if (action === \"close\" && last.get(app) === \"close\") return false;", "    if (action === \"close\" && last.get(app) !== undefined) return false;", "#446 開いた後の閉じたも出さない"],
+  ["lib/lifelog/store.ts", "    last.set(app, action);\n", "    last.set(app, \"open\");\n", "#446 閉じたを覚えない"],
+  ["lib/lifelog/store.ts", "if (action === \"close\" && last.get(app) === \"close\") return false;\n    last.set(app, action);", "if (action === \"close\" && last.get(\"\") === \"close\") return false;\n    last.set(\"\", action);", "#446 アプリを分けずに見る"],
+  ["lib/lifelog/store.ts", "  return { events: kept, hidden: events.length - kept.length };", "  return { events: kept, hidden: 0 };", "#446 除いた数を返さない"],
+  ["lib/lifelog/store.ts", "    if (e.kind !== \"app\") return true;\n    const { app, action }", "    if (e.kind !== \"app\") return false;\n    const { app, action }", "#446 アプリ以外の記録を出さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
