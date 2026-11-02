@@ -23,16 +23,25 @@ function openPrep(parentId: string): Task | null {
   return getChildren(parentId).find((c) => c.tags.includes(PREP_TAG) && !CLOSED.includes(c.status)) ?? null;
 }
 
+/**
+ * aiId: 頼む AI(押す時に選ぶ)。空文字は名指しなし(共有プール)。
+ * 渡さなければ、名指しの AI に頼んでいた物は同じ AI に、それ以外は名指しなしにする
+ */
 export function requestPrep(
   parentId: string,
   note: string | undefined,
   actor: Actor,
+  aiId?: string,
 ): { parent: Task; child: Task; created: boolean } | null {
   const parent = getTask(parentId);
   if (!parent) return null;
   if (CLOSED.includes(parent.status)) throw new ValidationError("終わったタスクには下調べを頼めません");
   const ask = note?.trim() ?? "";
   if (ask.length > 2000) throw new ValidationError("頼みたいことは2000文字まで");
+  const chosen = aiId?.trim();
+  if (chosen !== undefined && (chosen.length > 200 || /^ai:|\s/.test(chosen)))
+    throw new ValidationError("頼む AI の名前が正しくありません");
+  const assigneeId = chosen !== undefined ? chosen : parent.assigneeType === "ai" ? (parent.assigneeId ?? "") : "";
   const existing = openPrep(parent.id);
   if (existing) return { parent, child: existing, created: false };
 
@@ -52,8 +61,8 @@ export function requestPrep(
         description: lines.join("\n"),
         status: "todo",
         assigneeType: "ai",
-        // 名指しの AI に頼んでいた物は、同じ AI に下調べを頼む。名指しが無ければ共有プールに出す
-        ...(parent.assigneeType === "ai" && parent.assigneeId ? { assigneeId: parent.assigneeId } : {}),
+        // 選んだ AI に頼む。名指しが無ければ共有プールに出す
+        ...(assigneeId ? { assigneeId } : {}),
         parentId: parent.id,
         tags: [PREP_TAG],
         // 下調べの締切は、人間の作業日

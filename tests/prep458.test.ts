@@ -88,6 +88,34 @@ test("人間の担当のタスク: 担当は変えず、下調べは名指しな
   assert.equal(prepReports(parent.id).length, 1);
 });
 
+test("頼む AI を選べる。空文字は名指しなし。選ばなければ元の名指しに合わせる", () => {
+  const named = createTask(
+    { title: "名指しの依頼", status: "todo", assigneeType: "ai", assigneeId: "claude-code:app-dev", scheduledDate: later(2) },
+    "human",
+  );
+  assert.equal(
+    requestPrep(named.id, undefined, "human", "claude-code:private")!.child.assigneeId,
+    "claude-code:private",
+    "別の AI を選べる",
+  );
+  const pool = createTask(
+    { title: "どれでも", status: "todo", assigneeType: "ai", assigneeId: "claude-code:app-dev", scheduledDate: later(2) },
+    "human",
+  );
+  assert.equal(requestPrep(pool.id, undefined, "human", "")!.child.assigneeId, null, "空文字は名指しなし");
+  const mine = createTask({ title: "自分の物", status: "todo", scheduledDate: later(2) }, "human");
+  assert.equal(
+    requestPrep(mine.id, undefined, "human", "  claude-code:haruki  ")!.child.assigneeId,
+    "claude-code:haruki",
+    "前後の空白は外す",
+  );
+  const bad = createTask({ title: "名前が変", status: "todo", scheduledDate: later(2) }, "human");
+  assert.throws(() => requestPrep(bad.id, undefined, "human", "ai:claude-code:private"), ValidationError, "ai: は付けない");
+  assert.throws(() => requestPrep(bad.id, undefined, "human", "claude code"), ValidationError);
+  assert.throws(() => requestPrep(bad.id, undefined, "human", "x".repeat(201)), ValidationError);
+  assert.equal(getTask(bad.id)!.assigneeType, "human", "断った時は何も変えない");
+});
+
 test("終わったタスクには頼めない。無いタスクは null", () => {
   const t = createTask({ title: "済んだ物", status: "todo" }, "human");
   updateTask(t.id, { status: "done" }, "human");
@@ -104,7 +132,7 @@ test("API: 人間だけが頼める。詳細の応答に下調べが載る", asy
     new NextRequest(`http://localhost/api/tasks/${parent.id}/prep`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ note: "相場を調べて" }),
+      body: JSON.stringify({ note: "相場を調べて", assigneeId: "claude-code:private" }),
     });
   const params = { params: Promise.resolve({ id: parent.id }) };
   process.env.API_TOKEN = "prep-458";
@@ -116,8 +144,9 @@ test("API: 人間だけが頼める。詳細の応答に下調べが載る", asy
   }
   const first = await prepRoute(req(), params);
   assert.equal(first.status, 201);
-  const body = (await first.json()) as { child: { seq: number; description: string } };
+  const body = (await first.json()) as { child: { seq: number; description: string; assigneeId: string | null } };
   assert.match(body.child.description, /頼みたいこと: 相場を調べて/);
+  assert.equal(body.child.assigneeId, "claude-code:private", "選んだ AI に頼む");
   assert.equal((await prepRoute(req(), params)).status, 200, "2度目は同じ下調べを返す");
   const missing = await prepRoute(req(), { params: Promise.resolve({ id: "no-such" }) });
   assert.equal(missing.status, 404);

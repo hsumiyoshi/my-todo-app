@@ -8,6 +8,7 @@ import CommentBody from "./CommentBody";
 import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
+import PrepForm from "./PrepForm";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { useSettleGuard } from "./useSettleGuard";
 import { actorInfo, type ApiTask } from "./types";
@@ -771,7 +772,7 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
   );
 }
 
-type Box = null | "reply" | "answer" | "reject" | "follow";
+type Box = null | "reply" | "answer" | "reject" | "follow" | "prep";
 
 function Thread({
   col,
@@ -927,10 +928,7 @@ function Thread({
       () => call(`/api/tasks/${task.id}`, "PATCH", { revert: true, from: status })
     );
   const askAgain = () => run(() => call(`/api/tasks/${task.id}`, "PATCH", { assigneeType: "ai", assigneeId: col.id }), `#${task.seq} を${col.label}にもう一度頼みました`);
-  // 先に下調べを頼む(#458)。下調べだけを AI 担当・予定日なしの子タスクにして、すぐ着手させる。
-  // このタスクは自分の担当に移り、予定日は自分の作業日として残る
-  const askPrep = () =>
-    run(() => call(`/api/tasks/${task.id}/prep`, "POST", {}), `#${task.seq} の下調べを AI に頼みました。#${task.seq} は自分の担当に移しました`);
+
 
   const openQ = t.openQuestionId != null ? t.messages.find((m) => m.question?.id === t.openQuestionId) : undefined;
   const consult = task.tags.filter((tag) => KIND_TAGS.includes(tag));
@@ -1068,6 +1066,18 @@ function Thread({
         <div className="ai-act">
           {box === "reply" ? (
             replyBox("返信", `${col.label}に返信`, () => void sendReply(), false, picks)
+          ) : box === "prep" ? (
+            // 先に下調べを頼む(#458)。頼む AI を選べる(最初はこの列の AI)。このタスクは自分の担当に移り、予定日は残る
+            <PrepForm
+              taskId={task.id}
+              defaultAi={col.id}
+              movesToMe={task.assigneeType === "ai"}
+              onDone={() => {
+                closeBox();
+                onDone();
+              }}
+              onCancel={closeBox}
+            />
           ) : (
             <div className="ai-options">
               {t.phase === "released" && (
@@ -1081,7 +1091,7 @@ function Thread({
                   className="btn small primary"
                   disabled={busy}
                   title="下調べだけを今すぐ AI に頼み、予定日は自分の作業日にする"
-                  onClick={() => settled() && void askPrep()}
+                  onClick={() => settled() && setBox("prep")}
                 >
                   先に下調べを頼む
                 </button>
