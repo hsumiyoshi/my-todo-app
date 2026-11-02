@@ -619,6 +619,27 @@ textarea {
   font-size: var(--fs-sm);
 }
 
+/* 相談用にコピー(#435)。番号の横に、押せる大きさの文字のボタンで置く */
+.consult-copy {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.consult-copy:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+@media (pointer: coarse) {
+  .consult-copy {
+    padding: 6px 12px;
+  }
+}
+
 .save-state {
   margin-left: auto;
   font-size: var(--fs-xs);
