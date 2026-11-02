@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import { showToast } from "./taskActions";
 import {
+  HEALTH_FIELD_LABELS,
   KIND_LABELS,
   type AppData,
   type HealthData,
@@ -44,6 +45,29 @@ const hostOf = (url: string) => {
 
 /** 見返す時に絞れる種類(健康は1日1件なので上にまとめて出す) */
 const FILTERS: LifelogKind[] = ["location", "payment", "app", "web"];
+
+/**
+ * その日の健康の1行。値が1つも読めなかった時は、黙って空にせず「値が読めなかった」と出す(#445)。
+ * 読めなかった値は、送られた文字を添える(送り手の形を、人間が見て直せるように)
+ */
+function HealthLine({ health }: { health: HealthData }) {
+  const parts = [
+    health.steps !== undefined ? `${health.steps.toLocaleString("ja-JP")}歩` : "",
+    health.distanceKm !== undefined ? `${health.distanceKm}km` : "",
+    health.floors !== undefined ? `${health.floors}階` : "",
+  ].filter(Boolean);
+  const unread = health.unread ?? [];
+  return (
+    <>
+      <p className={`lifelog-health${parts.length ? "" : " lifelog-health-unread"}`}>{parts.length ? parts.join("・") : "健康: 値が読めなかった"}</p>
+      {unread.length > 0 && (
+        <p className="lifelog-health-unread">
+          読めなかった値: {unread.map((u) => `${HEALTH_FIELD_LABELS[u.field]}「${u.raw}」`).join("・")}
+        </p>
+      )}
+    </>
+  );
+}
 
 /** 受け口の時刻は日本時間の「10/31 14:41」で出す */
 const intakeTime = (iso: string) =>
@@ -454,17 +478,7 @@ export default function LifelogView() {
       {events && (
         <section className="lifelog-summary" aria-label={`${dayLabel(day)}のまとめ`}>
           <h2>{dayLabel(day)}</h2>
-          {health && (
-            <p className="lifelog-health">
-              {[
-                health.steps !== undefined ? `${health.steps.toLocaleString("ja-JP")}歩` : "",
-                health.distanceKm !== undefined ? `${health.distanceKm}km` : "",
-                health.floors !== undefined ? `${health.floors}階` : "",
-              ]
-                .filter(Boolean)
-                .join("・")}
-            </p>
-          )}
+          {health && <HealthLine health={health} />}
           <div className="lifelog-filters">
             <button type="button" className={`lifelog-chip ${only === null ? "active" : ""}`} onClick={() => setOnly(null)}>
               すべて {events.length}

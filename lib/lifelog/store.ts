@@ -4,11 +4,13 @@ import { safeEqual } from "../auth";
 import { ValidationError } from "../tasks";
 import { getLifelogDb } from "./db";
 import {
+  HEALTH_FIELDS,
   KINDS,
   MAX_EVENTS,
   PAYMENT_AMOUNT,
   type AppData,
   type HealthData,
+  type HealthField,
   type IntakeOk,
   type IntakeRefused,
   type IntakeStatus,
@@ -98,12 +100,12 @@ export const INTAKE_HEALTH_DAYS = 14;
 
 /**
  * AIにも見せる受け口の様子(#443)。記録が届いたかを、中身を読まずに確かめるため。人間が「どのAIでも読めてよい」と選んだ。
- * 返すのは、種類ごとの最後に受けた時刻と、その送りの件数・24時間に受けた件数、健康を受けた日付(14日分)、最後に断った時刻と理由だけ。
+ * 返すのは、種類ごとの最後に受けた時刻と、その送りの件数・24時間に受けた件数、健康を受けた日付(14日分。読めた値と読めなかった値の名前つき。#445)、最後に断った時刻と理由だけ。
  * 歩数・位置・店・URL などの中身は返さない
  */
 export function intakeSummary(now = new Date()): {
   kinds: { kind: LifelogKind; lastReceivedAt: string | null; lastBatch: number; last24h: number }[];
-  healthDays: { day: string; receivedAt: string }[];
+  healthDays: { day: string; receivedAt: string; read: HealthField[]; unread: HealthField[] }[];
   lastRefused: IntakeRefused | null;
 } {
   const db = getLifelogDb();
@@ -116,9 +118,16 @@ export function intakeSummary(now = new Date()): {
     return { kind, lastReceivedAt: last, lastBatch, last24h };
   });
   const from = jstDay(new Date(now.getTime() - (INTAKE_HEALTH_DAYS - 1) * 86_400_000).toISOString());
-  const healthDays = db.all<{ day: string; receivedAt: string }>(
-    sql`SELECT day, received_at AS receivedAt FROM lifelog_events WHERE kind = 'health' AND day >= ${from} ORDER BY day DESC`
-  );
+  // 健康は、読めた値と読めなかった値の名前だけを返す(#445)。数と送られた文字は返さない
+  const healthDays = db
+    .all<{ day: string; receivedAt: string; data: string }>(
+      sql`SELECT day, received_at AS receivedAt, data FROM lifelog_events WHERE kind = 'health' AND day >= ${from} ORDER BY day DESC`
+    )
+    .map(({ day, receivedAt, data }) => {
+      const h = JSON.parse(data) as HealthData;
+      const read = HEALTH_FIELDS.filter((f) => (f === "steps" ? h.steps : f === "distance_km" ? h.distanceKm : h.floors) !== undefined);
+      return { day, receivedAt, read, unread: (h.unread ?? []).map((u) => u.field) };
+    });
   return { kinds, healthDays, lastRefused: getMeta<IntakeRefused>("last_refused") };
 }
 
@@ -159,6 +168,26 @@ const num = (v: unknown): number | null => {
   }
   return null;
 };
+
+/**
+ * 健康の値に付いてくる単位と、送る名前の単位(歩・km・階)に直す倍率(#445)。
+ * ショートカットの「統計を計算」の結果は、文字に入れると「8,123 歩」「5.62 km」のように単位が付く。単位なしは、送る名前の単位とみなす
+ */
+const HEALTH_UNITS: Record<HealthField, Record<string, number>> = {
+  steps: { "": 1, 歩: 1, step: 1, steps: 1, count: 1 },
+  distance_km: { "": 1, km: 1, キロ: 1, キロメートル: 1, m: 0.001, メートル: 0.001, mi: 1.609344, マイル: 1.609344 },
+  floors: { "": 1, 階: 1, floor: 1, floors: 1, flight: 1, flights: 1 },
+};
+
+/** 健康の値を数に直す。0以上の数と、知っている単位だけを読む。読めなければ null */
+function healthNum(v: unknown, units: Record<string, number>): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+  if (typeof v !== "string") return null;
+  // 全角の数字・「ｋｍ」・「㎞」も読む
+  const m = /^(\d+(?:\.\d+)?)([^\d.]*)$/.exec(v.normalize("NFKC").replace(/[,\s]/g, "").toLowerCase());
+  const rate = m ? units[m[2]] : undefined;
+  return m && rate !== undefined ? Number(m[1]) * rate : null;
+}
 
 function str(v: unknown, name: string, max: number, required: true): string;
 function str(v: unknown, name: string, max: number, required?: false): string | undefined;
@@ -226,12 +255,21 @@ function parseOne(x: unknown, now: Date): Parsed | null {
     const at = new Date(`${o.date}T00:00:00+09:00`).toISOString();
     if (Date.parse(at) > now.getTime() + 86_400_000) throw new ValidationError("健康の date が先の日です");
     const data: HealthData = {};
-    const steps = num(o.steps);
-    const km = num(o.distance_km);
-    const floors = num(o.floors);
-    if (steps !== null && steps >= 0) data.steps = Math.round(steps);
-    if (km !== null && km >= 0) data.distanceKm = Math.round(km * 100) / 100;
-    if (floors !== null && floors >= 0) data.floors = Math.round(floors);
+    const unread: NonNullable<HealthData["unread"]> = [];
+    const read = (field: HealthField): number | null => {
+      const v = o[field];
+      if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return null;
+      const n = healthNum(v, HEALTH_UNITS[field]);
+      if (n === null) unread.push({ field, raw: maskDigits((typeof v === "string" ? v.trim() : JSON.stringify(v) ?? String(v)).slice(0, 40)) });
+      return n;
+    };
+    const steps = read("steps");
+    const km = read("distance_km");
+    const floors = read("floors");
+    if (steps !== null) data.steps = Math.round(steps);
+    if (km !== null) data.distanceKm = Math.round(km * 100) / 100;
+    if (floors !== null) data.floors = Math.round(floors);
+    if (unread.length) data.unread = unread;
     return { kind, at, day: o.date, data, dedupe: `health:${o.date}` };
   }
   const at = parseAt(o.at, now);

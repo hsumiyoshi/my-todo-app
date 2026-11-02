@@ -907,7 +907,7 @@ const handler = createMcpHandler(
       "lifelog_intake",
       {
         description:
-          "記録庫(#406)の受け口の様子を読む(読むだけ。#443)。ショートカットや Overland の送りが届いたかを、人間が画面を開かずに確かめる時に使う。返すのは次の3つだけで、歩数・位置・店・URL などの中身は返さない: kinds(種類ごとの、最後に受けた時刻・その送りの件数・24時間に受けた件数。種類は location・payment・app・health・web)、healthDays(健康を受けた日付と受けた時刻。14日分。前の日の分が届いたかを見る)、lastRefused(最後に断った時刻・状態の番号・理由)。時刻は UTC の ISO。人間が「どのAIでも読めてよい」と選んだ",
+          "記録庫(#406)の受け口の様子を読む(読むだけ。#443)。ショートカットや Overland の送りが届いたかを、人間が画面を開かずに確かめる時に使う。返すのは次の3つだけで、歩数・位置・店・URL などの中身は返さない: kinds(種類ごとの、最後に受けた時刻・その送りの件数・24時間に受けた件数。種類は location・payment・app・health・web)、healthDays(健康を受けた日付と受けた時刻。14日分。前の日の分が届いたかを見る。read は読めた値の名前、unread は送られたが数として読めなかった値の名前で、どちらも steps・distance_km・floors。read が空なら画面に数は出ていない。#445)、lastRefused(最後に断った時刻・状態の番号・理由)。時刻は UTC の ISO。人間が「どのAIでも読めてよい」と選んだ",
         inputSchema: {},
       },
       async () => ok(intakeSummary())
