@@ -1,10 +1,11 @@
 import { chromium } from "playwright-core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-// AI画面の頼む欄・返信・続けて依頼に写真を添える(#427・#428・#430)。scripts/e2e/run.sh から起動する
+// AI画面の頼む欄・返信・続けて依頼・ほかの答えに写真を添える(#427・#428・#430・#440)。scripts/e2e/run.sh から起動する
 // - 頼む欄で写真を選ぶと縮めて並べ、依頼と一緒に送る。依頼に写真が付き、説明の末尾で AI に知らせる
 // - 返信でも写真を添えられる。本文が空でも、写真だけで返信できる
 // - 報告への「続けて依頼する」でも写真を添えられる。続けて頼む文の末尾で AI に知らせる
+// - 質問の「ほかの答えを書く」でも写真を添えられる。答えの文の末尾で AI に知らせる(#440)
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
@@ -25,6 +26,11 @@ await mcp.connect(new StreamableHTTPClientTransport(new URL(`${B}/api/mcp`), { r
 await mcp.callTool({ name: "claim_task", arguments: { task_id: done.id } });
 await mcp.callTool({ name: "update_task", arguments: { id: done.id, status: "doing" } });
 await mcp.callTool({ name: "complete_task", arguments: { id: done.id, report: "直しました" } });
+// 質問の出た依頼(#440: ほかの答えを書く欄に写真を添えるため)。質問は MCP の ask_human で出す
+const quizzed = (await req("POST", "/api/tasks", { title: "PH 質問の出た依頼", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
+await mcp.callTool({ name: "claim_task", arguments: { task_id: quizzed.id } });
+await mcp.callTool({ name: "update_task", arguments: { id: quizzed.id, status: "doing" } });
+await mcp.callTool({ name: "ask_human", arguments: { task_id: quizzed.id, question: "どちらの色にしますか", options: ["青", "赤"] } });
 await mcp.close();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
@@ -106,7 +112,7 @@ const workPhotos = (await req("GET", `/api/tasks/${work.id}/capture`)).json?.att
 check("the task has the reply's photo", workPhotos.length === 1 && workPhotos[0].position === 1);
 const briefing = (await req("GET", `/api/tasks/${work.id}/briefing`, undefined, AI)).json;
 const md = briefing?.markdown ?? JSON.stringify(briefing);
-check("the AI's briefing points at the photo as material, not as an intake", md.includes("人間が頼む欄・返信・続けて依頼に添えた写真") && md.includes("📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), md.slice(0, 300));
+check("the AI's briefing points at the photo as material, not as an intake", md.includes("人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真") && md.includes("📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), md.slice(0, 300));
 
 // 続けて依頼する(#430): 報告への続けて頼む欄にも写真のボタンが出て、文と写真を一緒に送る
 const doneThread = p.locator(`#ai-thread-${done.id}`);
@@ -130,6 +136,26 @@ const doneTask = (await req("GET", `/api/tasks/${done.id}`)).json?.task;
 check("the follow-up sent the task back to the AI", doneTask?.status === "todo", doneTask?.status);
 const doneMd = (await req("GET", `/api/tasks/${done.id}/briefing`, undefined, AI)).json?.markdown ?? "";
 check("the AI's briefing has the follow-up text with the photo note", doneMd.includes("まだ下がずれている\n\n📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), doneMd.slice(0, 400));
+
+// ほかの答えを書く(#440): 質問の答えの欄にも写真のボタンが出て、文と写真を一緒に送る
+const quizThread = p.locator(`#ai-thread-${quizzed.id}`);
+await quizThread.getByRole("button", { name: "ほかの答えを書く" }).click();
+const answerBox = quizThread.locator(".ai-reply");
+await answerBox.waitFor({ timeout: 5000 }).catch(() => {});
+check("the other-answer box has a photo button", (await answerBox.getByRole("button", { name: "答えに写真を添える" }).count()) === 1);
+await answerBox.locator('input[type="file"]').setInputFiles([await photo("answer")]);
+await answerBox.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
+await answerBox.locator("textarea").fill("この写真の色にしたい");
+await p.screenshot({ path: `${SP}/ph440-answer.png`, fullPage: true });
+await answerBox.evaluate((el) => el.scrollIntoView({ block: "center" }));
+await answerBox.locator("button.primary").click();
+const answered = p.locator(".app-toast", { hasText: "に答えました" });
+await answered.waitFor({ timeout: 15_000 }).catch(() => {});
+check("the toast says the photo went with the answer", ((await answered.textContent({ timeout: 1000 }).catch(() => "")) ?? "").includes("写真 1枚を添えた"));
+const quizPhotos = (await req("GET", `/api/tasks/${quizzed.id}/capture`)).json?.attachments ?? [];
+check("the quizzed task has the answer's photo", quizPhotos.length === 1 && quizPhotos[0].position === 1, JSON.stringify(quizPhotos.map((a) => a.position)));
+const quizMd = (await req("GET", `/api/tasks/${quizzed.id}/briefing`, undefined, AI)).json?.markdown ?? "";
+check("the AI's briefing has the answer with the photo note", quizMd.includes("この写真の色にしたい\n\n📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), quizMd.slice(0, 400));
 check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 check("no page errors", errors.length === 0, errors.join(" | "));
 

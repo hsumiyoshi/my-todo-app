@@ -1119,6 +1119,12 @@ const MUTANTS = [
   ["lib/lifelog/trackMap.ts", "> Math.max(DETOUR_MIN_M, direct / 2);", "> direct / 2;", "#438 回り道の下限 500m を見ない"],
   ["lib/lifelog/trackMap.ts", "const DETOUR_MIN_M = 500;", "const DETOUR_MIN_M = 1000;", "#438 回り道の下限を 1km にする"],
   ["lib/lifelog/trackMap.ts", "distanceM(prev, p) + distanceM(p, next) - direct >", "distanceM(prev, p) + distanceM(p, next) >", "#438 回り道からまっすぐの距離を引かない"],
+  // #440 ほかの答えにも写真を添える(photos440.test.ts で塞ぐ。画面は e2e ph427 が見る)
+  ["app/api/questions/[id]/answer/route.ts", "  if (images.length > 0 && actor !== \"human\") return", "  if (false) return", "#440 AIの鍵でも答えに写真を添えられる"],
+  ["app/api/questions/[id]/answer/route.ts", "  if (!body?.answer && images.length === 0) {", "  if (!body?.answer) {", "#440 写真だけの答えを断る"],
+  ["app/api/questions/[id]/answer/route.ts", "    removeAttachments(added);\n    if (err instanceof ValidationError) {", "    if (err instanceof ValidationError) {", "#440 回答が断られても、足した写真を残す"],
+  ["app/api/questions/[id]/answer/route.ts", "      body.answer = [String(body.answer ?? \"\").trim(), attachmentNote(images.length, from)].filter(Boolean).join(\"\\n\\n\");", "      void from;", "#440 答えの文で、AIに写真を知らせない"],
+  ["app/api/questions/[id]/answer/route.ts", "      if (!taskId) return NextResponse.json({ error: \"not found\" }, { status: 404 });", "      if (false) return NextResponse.json({ error: \"not found\" }, { status: 404 });", "#440 無い質問の写真を 404 で断らない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

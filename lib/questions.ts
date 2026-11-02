@@ -207,6 +207,11 @@ export function listOpenQuestions(): ApiQuestion[] {
 export const CLOSED_TASK_STATUSES: string[] = ["done", "archived"];
 
 /** タスクに紐づく質問(新しい順)。get_taskとブリーフィングで使う */
+/** 質問の付いたタスクの番号。質問が無ければ null(#440: 答えに添えた写真を、そのタスクに付ける) */
+export function questionTaskId(questionId: number): string | null {
+  return getDb().select({ taskId: questions.taskId }).from(questions).where(eq(questions.id, questionId)).get()?.taskId ?? null;
+}
+
 export function questionsForTask(taskId: string): ApiQuestion[] {
   return getDb()
     .select()

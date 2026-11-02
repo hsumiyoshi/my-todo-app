@@ -65,7 +65,7 @@ test("続けて依頼する: 写真を添えると、写真の続きの番号で
   // AIの指示書は、続けて頼んだ文と写真の欄の両方で写真を知らせる
   const brief = buildBriefing(t.id)?.markdown ?? "";
   assert.ok(brief.includes("📎 写真 2枚を添えました(get_attachments で from=2 から読む)"), brief);
-  assert.match(brief, /## 写真\(3枚。get_attachments で読む\)\n人間が頼む欄・返信・続けて依頼に添えた写真/);
+  assert.match(brief, /## 写真\(3枚。get_attachments で読む\)\n人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真/);
 });
 
 test("続けて依頼する: 文が空でも、写真だけで続けて頼める", async () => {
