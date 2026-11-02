@@ -3,6 +3,7 @@ import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { addNote, assertText, completeTask, deleteTask, getChildren, getTask, getTaskActivity, revertStatus, updateTask, ValidationError, type TaskInput } from "@/lib/tasks";
 
 import { dependentsOf, prerequisitesOf } from "@/lib/deps";
+import { prepReports } from "@/lib/prep";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -18,6 +19,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     activity: getTaskActivity(id),
     children: getChildren(id),
     deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
+    // 先に頼んだ下調べと、その報告(#458)
+    prep: prepReports(id),
   });
 }
 

@@ -1212,6 +1212,23 @@ const MUTANTS = [
   ["lib/lifelog/db.ts", "CREATE INDEX IF NOT EXISTS idx_lifelog_kind ON lifelog_events(kind, at);\n", "", "#457 生活ログの種類の索引を作らない"],
   ["lib/lifelog/db.ts", 'sqlite.pragma("cache_size = -1000");', 'sqlite.pragma("cache_size = -2000");', "#457 生活ログの読み込み置き場を変える"],
   ["lib/voice/db.ts", '    sqlite.pragma("journal_size_limit = 1048576");\n', "", "#457 音声の WAL を縮めない"],
+  // #458 先に下調べを頼む(prep458.test.ts で塞ぐ。画面の出し方は e2e pr458 が見る)
+  ["lib/prep.ts", '  if (CLOSED.includes(parent.status)) throw new ValidationError("終わったタスクには下調べを頼めません");\n', "", "#458 終わったタスクにも頼める"],
+  ["lib/prep.ts", "  if (existing) return { parent, child: existing, created: false };\n", "", "#458 2度押すと下調べが増える"],
+  ["lib/prep.ts", '...(parent.assigneeType === "ai" && parent.assigneeId ? { assigneeId: parent.assigneeId } : {}),', "", "#458 名指しの AI に頼まない"],
+  ["lib/prep.ts", "...(workDate ? { dueDate: workDate } : {}),", "", "#458 下調べに締切を付けない"],
+  ["lib/prep.ts", 'parent.assigneeType === "ai" ? updateTask(parent.id, { assigneeType: "human", assigneeId: "" }, actor) : parent', "parent", "#458 元のタスクを AI 担当のまま残す"],
+  ["lib/prep.ts", '    "元のタスクの作業そのものは、しないでください。",\n', "", "#458 元の作業をしないよう伝えない"],
+  ["lib/prep.ts", "    .filter((c) => c.tags.includes(PREP_TAG))\n", "", "#458 ふつうの子タスクも下調べとして出す"],
+  ["lib/prep.ts", 'if (d.kind === "report") return', 'if (d.kind === "note") return', "#458 報告でなく定型記録を出す"],
+  ["app/api/tasks/[id]/prep/route.ts", '  if (actor !== "human") return NextResponse.json({ error: "下調べを頼むのは人間です" }, { status: 403 });\n', "", "#458 AI も頼める"],
+  // #457 続き: 完了・Archive の一覧の件数と、データベースの詰め直し(load457.test.ts で塞ぐ。画面は e2e ld457 が見る)
+  ["lib/tasks.ts", "  if (limited) orderBy = [desc(sql`coalesce(${tasks.completedAt}, ${tasks.updatedAt})`), desc(tasks.createdAt)];\n", "", "#457 閉じた一覧を、閉じた順でなく作った順に並べる"],
+  ["lib/tasks.ts", "const rows = limited ? query.limit(filters.limit!).all() : query.all();", "const rows = query.all();", "#457 閉じた一覧を絞らない"],
+  ["lib/tasks.ts", " && filters.statuses.every((st) => CLOSED_LIST.includes(st))", "", "#457 開いている一覧も絞る"],
+  ["lib/db.ts", "  if (before.free < minFree || before.ratio < minRatio) return null;\n", "", "#457 空きが少なくても詰める"],
+  ["lib/db.ts", "  db.run(sql`VACUUM`);\n", "", "#457 詰めない"],
+  ["lib/reminderJob.ts", ", ...(compacted ? { compacted } : {})", "", "#457 詰めたことを毎時の作業の結果に出さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

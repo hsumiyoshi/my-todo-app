@@ -85,6 +85,37 @@ check(
   qu.some((u) => u.startsWith("/api/counts") && !u.includes("stale=0")),
   JSON.stringify(qu.filter((u) => u.startsWith("/api/counts"))),
 );
+// 完了の一覧は、新しく閉じた順に20件。「もっと見る」で20件ずつ増やす
+const closed = [];
+for (let i = 0; i < 24; i++)
+  closed.push((await api("POST", "/api/tasks", { title: `LD457 閉じた物 ${i}`, status: "todo", assigneeType: "human" })).task);
+for (const t of closed) await patch(t.id, { status: "done" });
+const lastClosed = closed[0];
+await new Promise((r) => setTimeout(r, 20));
+await patch(lastClosed.id, { status: "todo" });
+await patch(lastClosed.id, { status: "done" });
+qu.length = 0;
+await q.goto(`${B}/done`);
+await q.locator(".row", { hasText: "LD457 閉じた物" }).first().waitFor({ timeout: 10_000 });
+const doneRows = q.locator(".task-group > .row-wrap");
+check("the done list shows 20 rows", (await doneRows.count()) === 20, String(await doneRows.count()));
+check(
+  "the done list asks the server for 21 rows, not all",
+  qu.some((u) => u.startsWith("/api/tasks?") && u.includes("status=done") && u.includes("limit=21")),
+  JSON.stringify(qu.filter((u) => u.startsWith("/api/tasks?"))),
+);
+check(
+  "the last closed task comes first",
+  (await doneRows.first().textContent()).includes("LD457 閉じた物 0"),
+  await doneRows.first().textContent(),
+);
+const more = q.getByRole("button", { name: /もっと見る/ });
+check("a more button is shown", (await more.count()) === 1);
+await more.click();
+await q.waitForFunction(() => document.querySelectorAll(".task-group > .row-wrap").length > 20, null, { timeout: 10_000 });
+const after = await doneRows.count();
+check("more shows up to 20 more", after > 20 && after <= 40, String(after));
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");

@@ -41,6 +41,8 @@ export async function GET(req: NextRequest) {
     project: params.get("project") ?? undefined,
     assigneeType: params.get("assignee_type") ?? undefined,
     q: params.get("q") ?? undefined,
+    // 完了・Archive の一覧の件数(#457)。数でなければ全件
+    limit: listLimit(params.get("limit")),
   };
   // 終わっていない前提がある物には、その番号を添える(一覧の「前提待ち #22」)
   return NextResponse.json({ tasks: withBlockedBy(listTasks(filters)) });
@@ -137,4 +139,10 @@ function calendarRange(from: string | null, to: string | null): { from?: string;
   if (!ok(from) || !ok(to) || from > to) return {};
   const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
   return days <= 62 ? { from, to } : {};
+}
+
+/** 1〜1000 の件数。それ以外は絞らない */
+function listLimit(v: string | null): number | undefined {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : undefined;
 }

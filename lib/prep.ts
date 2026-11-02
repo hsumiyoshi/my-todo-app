@@ -1,0 +1,95 @@
+/**
+ * 先回りの下調べ(#458)。予定日が先のタスクのうち、下調べだけを AI 担当の子タスクに分け、すぐ着手させる。
+ * 元のタスクは人間の担当に移し、予定日を人間の作業日として残す。
+ * AI 担当の予定日は「AI が着手する日」のまま(台帳の決まりは変えない)。下調べは予定日の無い子タスクなので、すぐ AI に届く
+ */
+import { and, desc, eq } from "drizzle-orm";
+import type { Actor } from "./auth";
+import { getDb } from "./db";
+import { activityLog } from "./schema";
+import { addComment, createTask, getChildren, getTask, updateTask, ValidationError, type Task } from "./tasks";
+
+/** 下調べの子タスクの印 */
+export const PREP_TAG = "下調べ";
+
+const CLOSED = ["done", "archived"];
+/** 子タスクの説明に写す、元のタスクの説明の長さ */
+const PARENT_TEXT_MAX = 3000;
+
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+/** 開いている下調べの子タスク。2度押しても増やさない */
+function openPrep(parentId: string): Task | null {
+  return getChildren(parentId).find((c) => c.tags.includes(PREP_TAG) && !CLOSED.includes(c.status)) ?? null;
+}
+
+export function requestPrep(
+  parentId: string,
+  note: string | undefined,
+  actor: Actor,
+): { parent: Task; child: Task; created: boolean } | null {
+  const parent = getTask(parentId);
+  if (!parent) return null;
+  if (CLOSED.includes(parent.status)) throw new ValidationError("終わったタスクには下調べを頼めません");
+  const ask = note?.trim() ?? "";
+  if (ask.length > 2000) throw new ValidationError("頼みたいことは2000文字まで");
+  const existing = openPrep(parent.id);
+  if (existing) return { parent, child: existing, created: false };
+
+  const workDate = parent.scheduledDate ?? parent.dueDate;
+  const lines = [
+    `#${parent.seq}「${parent.title}」の下調べです。` +
+      (workDate ? `元のタスクは ${md(workDate)} に人間が作業します。その前に、` : "") +
+      "調べたこと・考えたことを、結論から報告に書いてください。",
+    "元のタスクの作業そのものは、しないでください。",
+    ...(ask ? ["", `頼みたいこと: ${ask}`] : []),
+    ...(parent.description ? ["", "元のタスクの説明:", parent.description.slice(0, PARENT_TEXT_MAX)] : []),
+  ];
+  return getDb().transaction(() => {
+    const child = createTask(
+      {
+        title: `下調べ: ${parent.title}`.slice(0, 500),
+        description: lines.join("\n"),
+        status: "todo",
+        assigneeType: "ai",
+        // 名指しの AI に頼んでいた物は、同じ AI に下調べを頼む。名指しが無ければ共有プールに出す
+        ...(parent.assigneeType === "ai" && parent.assigneeId ? { assigneeId: parent.assigneeId } : {}),
+        parentId: parent.id,
+        tags: [PREP_TAG],
+        // 下調べの締切は、人間の作業日
+        ...(workDate ? { dueDate: workDate } : {}),
+        ...(parent.project ? { project: parent.project } : {}),
+      },
+      actor,
+    );
+    // 元のタスクは人間の作業にする。予定日は人間の作業日として残す
+    const moved = parent.assigneeType === "ai" ? updateTask(parent.id, { assigneeType: "human", assigneeId: "" }, actor) : parent;
+    addComment(parent.id, `下調べを #${child.seq} として AI に頼んだ。この予定日は自分の作業日`, actor, "note");
+    return { parent: moved ?? parent, child, created: true };
+  });
+}
+
+/** 下調べの子タスクと、その最新の報告。元のタスクの詳細に出す */
+export function prepReports(
+  parentId: string,
+): { id: string; seq: number | null; status: string; report: string | null; at: string | null }[] {
+  return getChildren(parentId)
+    .filter((c) => c.tags.includes(PREP_TAG))
+    .map((c) => {
+      const rows = getDb()
+        .select({ detail: activityLog.detail, at: activityLog.createdAt })
+        .from(activityLog)
+        .where(and(eq(activityLog.taskId, c.id), eq(activityLog.action, "comment")))
+        .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+        .all();
+      for (const r of rows) {
+        try {
+          const d = JSON.parse(r.detail ?? "{}") as { text?: string; kind?: string };
+          if (d.kind === "report") return { id: c.id, seq: c.seq, status: c.status, report: String(d.text ?? ""), at: r.at };
+        } catch {
+          // 壊れた記録は飛ばす
+        }
+      }
+      return { id: c.id, seq: c.seq, status: c.status, report: null, at: null };
+    });
+}

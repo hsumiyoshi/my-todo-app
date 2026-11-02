@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, like, notInArray, sql } from "drizzle-orm";
-import { getDb } from "./db";
+import { compactIfSparse, getDb } from "./db";
 import { activityLog, notificationLog, tasks } from "./schema";
 import { listUnreviewed, promoteScheduled, releaseStaleAssignments, STALE_BUNDLE, staleTasks, todayStr, toApi, type Task } from "./tasks";
 import { listOpenQuestions } from "./questions";
@@ -100,6 +100,8 @@ export interface ReminderJobResult {
   /** AIのおすすめ(#401)を知らせたか */
   suggestSent: boolean;
   pushDelivered: number;
+  /** 空きを詰めた時の前後の大きさ(バイト。#457) */
+  compacted?: { before: number; after: number };
 }
 
 /**
@@ -114,6 +116,8 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   releaseStaleAssignments();
   // 取り込みと作ったタスクが片付いて30日たった写真を消す(#239)
   purgeCapturePhotos();
+  // 消した写真などの空きが溜まっていれば、ファイルを詰める(#457)
+  const compacted = compactIfSparse();
 
   const today = todayStr();
   const hour = new Date().getHours();
@@ -191,5 +195,5 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     }
   }
 
-  return { promoted: promoted.length, digestSent, suggestSent, pushDelivered };
+  return { promoted: promoted.length, digestSent, suggestSent, pushDelivered, ...(compacted ? { compacted } : {}) };
 }

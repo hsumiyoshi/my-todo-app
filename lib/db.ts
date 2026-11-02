@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { sql } from "drizzle-orm";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
 import { takesBackWithOptions } from "./answerTarget";
@@ -376,6 +377,28 @@ function createDb(): DB {
   }
 
   return drizzle(sqlite, { schema });
+}
+
+/**
+ * データベースの空きが多ければ詰める(#457)。写真などを消しても、空いた頁はファイルの中に残り、ファイルは縮まない。
+ * 空きが2割以上かつ 2MB 以上の時だけ VACUUM する(中身は変えない)。毎時の作業(lib/reminderJob.ts)から呼ぶ。
+ * 詰めた時は前後の大きさ(バイト)を返す
+ */
+export function compactIfSparse(minFree = 2 * 1024 * 1024, minRatio = 0.2): { before: number; after: number } | null {
+  const db = getDb();
+  const pragma = (name: string) => Object.values(db.get<Record<string, number>>(sql.raw(`PRAGMA ${name}`)) ?? {})[0] ?? 0;
+  const size = () => {
+    const pages = pragma("page_count");
+    const free = pragma("freelist_count");
+    const pageSize = pragma("page_size");
+    return { bytes: pages * pageSize, free: free * pageSize, ratio: pages ? free / pages : 0 };
+  };
+  const before = size();
+  if (before.free < minFree || before.ratio < minRatio) return null;
+  db.run(sql`VACUUM`);
+  // VACUUM は全頁を WAL に書くので、書き戻して WAL も縮める
+  db.run(sql`PRAGMA wal_checkpoint(TRUNCATE)`);
+  return { before: before.bytes, after: size().bytes };
 }
 
 export function getDb(): DB {

@@ -927,6 +927,10 @@ function Thread({
       () => call(`/api/tasks/${task.id}`, "PATCH", { revert: true, from: status })
     );
   const askAgain = () => run(() => call(`/api/tasks/${task.id}`, "PATCH", { assigneeType: "ai", assigneeId: col.id }), `#${task.seq} を${col.label}にもう一度頼みました`);
+  // 先に下調べを頼む(#458)。下調べだけを AI 担当・予定日なしの子タスクにして、すぐ着手させる。
+  // このタスクは自分の担当に移り、予定日は自分の作業日として残る
+  const askPrep = () =>
+    run(() => call(`/api/tasks/${task.id}/prep`, "POST", {}), `#${task.seq} の下調べを AI に頼みました。#${task.seq} は自分の担当に移しました`);
 
   const openQ = t.openQuestionId != null ? t.messages.find((m) => m.question?.id === t.openQuestionId) : undefined;
   const consult = task.tags.filter((tag) => KIND_TAGS.includes(tag));
@@ -1069,6 +1073,17 @@ function Thread({
               {t.phase === "released" && (
                 <button type="button" className="btn small primary" disabled={busy} onClick={() => settled() && void askAgain()}>
                   もう一度頼む
+                </button>
+              )}
+              {t.phase === "later" && task.assigneeType === "ai" && (
+                <button
+                  type="button"
+                  className="btn small primary"
+                  disabled={busy}
+                  title="下調べだけを今すぐ AI に頼み、予定日は自分の作業日にする"
+                  onClick={() => settled() && void askPrep()}
+                >
+                  先に下調べを頼む
                 </button>
               )}
               {t.canReply && (

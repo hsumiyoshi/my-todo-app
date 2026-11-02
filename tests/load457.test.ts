@@ -28,6 +28,11 @@ import { GET as countsRoute } from "../app/api/counts/route";
 import { GET as activityRoute } from "../app/api/activity/route";
 import { getLifelogDb } from "../lib/lifelog/db";
 import { getVoiceDb } from "../lib/voice/db";
+import { compactIfSparse } from "../lib/db";
+import { listTasks } from "../lib/tasks";
+import { GET as listRoute } from "../app/api/tasks/route";
+import { runReminderJob } from "../lib/reminderJob";
+import { attachments } from "../lib/schema";
 
 const AI = "ai:claude-code:app-dev" as const;
 const jpeg = (n: number) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, n, 0xff, 0xd9]);
@@ -172,4 +177,53 @@ test("生活ログと音声の DB も、読み込み置き場と WAL の上限�
     .map((r) => r.detail)
     .join(" | ");
   assert.match(plan, /idx_lifelog_kind/);
+});
+
+test("完了・Archive の一覧は、新しく閉じた順に件数を絞れる。開いている一覧と画面の種類には効かない", async () => {
+  const stamp = (id: string, at: string) => getDb().run(sql`UPDATE tasks SET completed_at = ${at}, updated_at = ${at} WHERE id = ${id}`);
+  const made: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const t = createTask({ title: `閉じた ${i}`, status: "todo" }, "human");
+    updateTask(t.id, { status: "done" }, "human");
+    made.push(t.id);
+  }
+  // 古く作った物を最後に閉じる(作った順でなく、閉じた順に並ぶこと)
+  stamp(made[0], "2099-01-05T00:00:00.000Z");
+  stamp(made[1], "2099-01-01T00:00:00.000Z");
+  stamp(made[2], "2099-01-04T00:00:00.000Z");
+  stamp(made[3], "2099-01-02T00:00:00.000Z");
+  stamp(made[4], "2099-01-03T00:00:00.000Z");
+  const top = listTasks({ statuses: ["done"], limit: 3 }).map((t) => t.id);
+  assert.deepEqual(top, [made[0], made[2], made[4]]);
+  const all = listTasks({ statuses: ["done"] });
+  assert.ok(all.length >= 5, "件数を渡さなければ全件");
+  const open = createTask({ title: "開いている", status: "todo" }, "human");
+  assert.ok(listTasks({ statuses: ["todo"], limit: 1 }).length >= 1);
+  assert.equal(listTasks({ statuses: ["todo"], limit: 1 }).length, listTasks({ statuses: ["todo"] }).length, "開いている一覧は絞らない");
+  assert.ok(listTasks({ statuses: ["todo"] }).some((t) => t.id === open.id));
+  const res = (await (await listRoute(new NextRequest("http://localhost/api/tasks?status=done&limit=2"))).json()) as {
+    tasks: { id: string }[];
+  };
+  assert.deepEqual(
+    res.tasks.map((t) => t.id),
+    [made[0], made[2]],
+  );
+  const bad = (await (await listRoute(new NextRequest("http://localhost/api/tasks?status=done&limit=0"))).json()) as { tasks: unknown[] };
+  assert.equal(bad.tasks.length, all.length, "1〜1000 でなければ絞らない");
+});
+
+test("空きが溜まったデータベースは、毎時の作業で詰める。空きが少なければ何もしない", async () => {
+  assert.equal(compactIfSparse(), null, "まだ空きは無い");
+  const t = createTask({ title: "大きな写真", status: "todo" }, "human");
+  // JPEG の頭と終わりを付けた 2MB の写真を4枚(1枚 3MB まで)
+  const photo = (i: number) =>
+    Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2 * 1024 * 1024, 7), Buffer.from([i, 0xff, 0xd9])]);
+  for (let i = 0; i < 4; i++) addAttachments(t.id, [{ data: photo(i) }], "human");
+  getDb().delete(attachments).run();
+  assert.equal(compactIfSparse(64 * 1024 * 1024), null, "決めた空きに届かなければ詰めない");
+  const job = await runReminderJob();
+  assert.ok(job.compacted, "毎時の作業が詰める");
+  assert.ok(job.compacted!.after < job.compacted!.before - 4 * 1024 * 1024, JSON.stringify(job.compacted));
+  assert.equal(compactIfSparse(), null, "詰めた後は空きが無い");
+  assert.equal("compacted" in (await runReminderJob()), false);
 });

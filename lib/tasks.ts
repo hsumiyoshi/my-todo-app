@@ -406,7 +406,15 @@ export interface TaskFilters {
   project?: string;
   assigneeType?: string;
   q?: string;
+  /**
+   * 完了・Archive の一覧だけ、新しく閉じた順にこの件数まで返す(#457)。
+   * 画面が15秒ごとに全件(約60万バイト)を取り直していた。ほかの一覧では使わない(開いている物は全部出す)
+   */
+  limit?: number;
 }
+
+/** 件数を絞れる一覧(閉じた物だけ) */
+const CLOSED_LIST = ["done", "archived"];
 
 export function listTasks(filters: TaskFilters): Task[] {
   maybePromoteScheduled();
@@ -504,12 +512,15 @@ export function listTasks(filters: TaskFilters): Task[] {
     }
   }
 
-  const rows = db
+  const limited =
+    !!filters.limit && !filters.view && !!filters.statuses?.length && filters.statuses.every((st) => CLOSED_LIST.includes(st));
+  if (limited) orderBy = [desc(sql`coalesce(${tasks.completedAt}, ${tasks.updatedAt})`), desc(tasks.createdAt)];
+  const query = db
     .select()
     .from(tasks)
     .where(conditions.length ? and(...conditions) : undefined)
-    .orderBy(...orderBy)
-    .all();
+    .orderBy(...orderBy);
+  const rows = limited ? query.limit(filters.limit!).all() : query.all();
   const result = rows.map(toApi);
 
   // サブタスク進捗(n/m)と、子タスク行の「↳ 親」表示用の情報を付与
