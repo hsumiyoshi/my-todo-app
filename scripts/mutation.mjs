@@ -1233,6 +1233,8 @@ const MUTANTS = [
   ["lib/prep.ts", '  if (chosen !== undefined && (chosen.length > 200 || /^ai:|\\s/.test(chosen))) throw new ValidationError("頼む AI の名前が正しくありません");\n', "", "#458 おかしな AI の名前も通す"],
   ["lib/prep.ts", "const assigneeId = chosen !== undefined ? chosen : ", "const assigneeId = ", "#458 選んだ AI を使わない"],
   ["app/api/tasks/[id]/prep/route.ts", 'typeof body.assigneeId === "string" ? body.assigneeId : undefined', "undefined", "#458 窓口で選んだ AI を渡さない"],
+  // #464 支払いの書類の金額は書き写す(capture464.test.ts で塞ぐ)
+  ["lib/attachments.ts", '"5. 支払いの書類(納付書・請求書など)の金額は、起票するタスクの説明に書き写す(例: 金額 12,345円)。それ以外の金額と、カード番号・口座番号・パスワードは書き写さない"', '"5. カード番号・口座番号・パスワード・金額は書き写さない"', "#464 金額を書き写さない前の決まりに戻す"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
