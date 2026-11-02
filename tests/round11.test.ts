@@ -75,13 +75,14 @@ test("他者待ち: AIが置く時は待ち相手が要る", () => {
   assert.equal(placeOf(updateTask(own.id, { status: "waiting_ext", waitingFor: "CI の完了" }, AI1)!), "waiting_ext");
 });
 
-test("完了: 他のセッションの未検収の完了は戻せない(本人は戻せる)", () => {
+test("報告待ち: 他のセッションも、報告した本人も戻せない(人間が選ぶまで。#459)", () => {
   const t = createTask({ title: "Aの完了", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
-  throwsWith(() => updateTask(t.id, { status: "todo" }, AI2), /検収待ち/);
-  assert.equal(getTask(t.id)?.completedBy, AI1);
-  assert.equal(updateTask(t.id, { status: "todo" }, AI1)?.status, "todo");
+  throwsWith(() => updateTask(t.id, { status: "todo" }, AI2), /報告済み/);
+  assert.equal(getTask(t.id)?.reportedBy, AI1);
+  throwsWith(() => updateTask(t.id, { status: "todo" }, AI1), /報告済み/);
+  assert.equal(getTask(t.id)?.status, "doing");
 });
 
 test("拒否の案内: 自分の質問中は取り下げ方、完了済みは戻し方、人間の置き場は add_comment を案内する", () => {
@@ -92,7 +93,7 @@ test("拒否の案内: 自分の質問中は取り下げ方、完了済みは戻
   const d = createTask({ title: "完了後にまた着手", status: "todo", assigneeType: "ai" }, "human");
   updateTask(d.id, { status: "doing" }, AI1);
   completeTask(d.id, "やった", AI1);
-  throwsWith(() => updateTask(d.id, { status: "doing" }, AI1), /status=todo に戻して/);
+  throwsWith(() => updateTask(d.id, { status: "doing" }, AI1), /add_comment/);
   const b = createTask({ title: "人間が Backlog へ", status: "todo", assigneeType: "ai" }, "human");
   updateTask(b.id, { status: "doing" }, AI1);
   updateTask(b.id, { status: "backlog" }, "human");
@@ -155,6 +156,13 @@ test("🔓 の行: 戻した後に完了した物は数えない。先送り中�
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
   assert.ok(!releasedRecently().some((r) => r.id === t.id));
+  // 戻した後に人間が自分で完了した物も数えない
+  const h = createTask({ title: "戻した後に人間が完了", status: "todo", assigneeType: "ai", assigneeId: "ghost" }, "human");
+  backdate(h.id, { updatedAt: ago(30), createdAt: ago(30) });
+  releaseStaleAssignments();
+  assert.ok(releasedRecently().some((r) => r.id === h.id));
+  updateTask(h.id, { status: "done" }, "human");
+  assert.ok(!releasedRecently().some((r) => r.id === h.id));
 
   const s = createTask({ title: "先送りの名指し", status: "todo", assigneeType: "ai", assigneeId: "ghost", scheduledDate: day(7), dueDate: day(-1) }, "human");
   backdate(s.id, { updatedAt: ago(30), createdAt: ago(30) });

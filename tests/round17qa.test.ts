@@ -3,6 +3,7 @@
  * 16回目に足した判定(回答で Archive・引き取り・差し戻しの欄に添える指摘・発言の区切り・名指しの記録)を固定する
  */
 import "./setup";
+import { reportAndApprove } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -110,7 +111,7 @@ test("R17-M14 名指しを引き継いだ次回分には「名指しを外した
   releaseLog(first.id, "claude-code:alpha");
   updateTask(first.id, { assigneeId: "" }, "system");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "遅れたがやった", AI1);
+  reportAndApprove(first.id, AI1, "遅れたがやった");
   const second = getDb().select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
   assert.equal(second.assigneeId, "claude-code:alpha");
   assert.ok(!notesOf(second.id).some((t) => t.includes("名指しを外して")), `引き継いだのに外したと記録した: ${notesOf(second.id).join(" / ")}`);
@@ -121,7 +122,7 @@ test("R17-M15 前の回に名指しが遅れて来ていたら、戻しの記録
   releaseLog(first.id, "claude-code:alpha");
   updateTask(first.id, { assigneeId: "" }, "system");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "遅れたがやった", AI1);
+  reportAndApprove(first.id, AI1, "遅れたがやった");
   const second = getDb().select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
   // 2回目は今日の分として Todo に出し、24時間以上触られていない状態にする
   updateTask(second.id, { status: "todo" }, "human");
@@ -141,14 +142,14 @@ test("R17-M35 別のAIが代わりに完了しても、名指しのAIが「来�
   releaseLog(first.id, "claude-code:alpha");
   updateTask(first.id, { assigneeId: "" }, "system");
   updateTask(first.id, { status: "doing" }, AI2);
-  completeTask(first.id, "代わりにやった", AI2);
+  reportAndApprove(first.id, AI2, "代わりにやった");
   const second = getDb().select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
   assert.equal(second.assigneeId, "claude-code:alpha", "1回目の戻しでは名指しを引き継ぐ");
   updateTask(second.id, { status: "todo" }, "human");
   releaseLog(second.id, "claude-code:alpha");
   updateTask(second.id, { assigneeId: "" }, "system");
   updateTask(second.id, { status: "doing" }, AI2);
-  completeTask(second.id, "また代わりにやった", AI2);
+  reportAndApprove(second.id, AI2, "また代わりにやった");
   const third = getDb().select().from(tasks).where(eq(tasks.recurFrom, second.id)).get()!;
   assert.equal(third.assigneeId, null, "2回続けて来なかったのに名指しが残った");
   assert.ok(notesOf(third.id).some((x) => x.includes("2回続けて来なかった")), notesOf(third.id).join(" / "));
@@ -164,7 +165,8 @@ test("R17-M17 差し戻しで Todo へ戻した移動には「完了を取り消
   assert.equal(silentHumanTurn(t.id).completionReverted, undefined);
   // 本当に取り消した時だけ付く
   updateTask(t.id, { status: "doing" }, AI1);
-  completeTask(t.id, "直した", AI1);
-  revertStatus(t.id, "human", "done");
+  reportAndApprove(t.id, AI1, "直した");
+  // 完了を手で開き直す(取り消しのトーストは報告待ちへ戻すので、状態を選んで戻す。#459)
+  updateTask(t.id, { status: "todo" }, "human");
   assert.equal(silentHumanTurn(t.id).completionReverted, true);
 });

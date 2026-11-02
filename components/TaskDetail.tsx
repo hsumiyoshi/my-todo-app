@@ -1,6 +1,7 @@
 "use client";
 
 import { isWaitingOn } from "@/lib/place";
+import { isReportPending } from "@/lib/transitions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { pickAnswerTarget } from "@/lib/answerTarget";
@@ -1012,7 +1013,8 @@ export default function TaskDetail({
           </div>
         )}
       {/* AIの報告は、質問と同じ形でその場で選ぶ(#268。AIの画面と同じ3つ) */}
-      {task.status === "done" && task.completedBy?.startsWith("ai:") && (
+      {/* 報告待ち(作業中のまま。#459)と、AIの報告を完了にした物 */}
+      {(isReportPending(task) || (task.status === "done" && task.completedBy?.startsWith("ai:") && task.reviewedAt)) && (
         <ReportPanel task={task} report={latestReport(activity)} lastReview={latestReview(activity)} onChanged={() => load(true)} />
       )}
       {pendingMove && (
@@ -1370,7 +1372,10 @@ export default function TaskDetail({
                 <button type="button" className="subtask-open" title="下調べのタスクを開く" onClick={() => openTask(p.id)}>
                   #{p.seq}
                 </button>
-                <span className="prep-state">{p.report ? "AIの報告" : CLOSED_PREP.includes(p.status) ? "報告なしで閉じた" : "AIが下調べ中"}</span>
+                {/* 報告しても作業中のまま、下調べの番号から「完了にする」を選ぶ(#459) */}
+                <span className="prep-state">
+                  {p.report ? (CLOSED_PREP.includes(p.status) ? "AIの報告" : "報告待ち") : CLOSED_PREP.includes(p.status) ? "報告なしで閉じた" : "AIが下調べ中"}
+                </span>
               </div>
               {p.report && <div className="prep-report">{p.report.replace(/^✅ 完了報告\n/, "")}</div>}
             </div>
@@ -1894,7 +1899,9 @@ function ReportPanel({
   return (
     <div className="detail-questions">
       <div className="detail-question report">
-        <div className="detail-question-head">📦 {actorInfo(task.completedBy ?? "").label} からの報告。完了にするか選んでください</div>
+        <div className="detail-question-head">
+          📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)
+        </div>
         {preview && <div className="question-text">{preview}</div>}
         <div className="question-options">
           <button className="question-option" disabled={busy} onClick={() => decide("approve", `#${task.seq} を完了にしました`)}>
@@ -1903,12 +1910,10 @@ function ReportPanel({
           <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy} onClick={() => setFixing(!fixing)}>
             続けて依頼する
           </button>
-          {/* 人の分が残る時は、開いたまま自分の Todo にする(#279)。日課は次の回が開いているので出さない */}
-          {!task.recur && (
-            <button className="question-option" disabled={busy} onClick={() => decide("takeover", `#${task.seq} を自分の Todo に戻しました`)}>
-              自分で続ける
-            </button>
-          )}
+          {/* 人の分が残る時は、開いたまま自分の Todo にする(#279)。日課の次の回は完了にした時にできるので、日課にも出す(#459) */}
+          <button className="question-option" disabled={busy} onClick={() => decide("takeover", `#${task.seq} を自分の Todo に戻しました`)}>
+            自分で続ける
+          </button>
           <button className="question-option" disabled={busy} onClick={() => decide("withdraw", `#${task.seq} を取り下げました`)}>
             取り下げる
           </button>

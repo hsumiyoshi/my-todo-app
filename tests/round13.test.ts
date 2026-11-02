@@ -3,6 +3,7 @@
  * 12回目の判定は台帳の中では効いていた。AIに届く形(届け先・再開の印)と、差し戻しの扱いの抜けを固定する
  */
 import "./setup";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -120,7 +121,7 @@ test("削除: 自作タスクに人間が質問の回答をしただけなら、
 test("繰り返し: 前回分を削除しても、次回分の題名・受け入れ条件・繰り返しは人間の物のまま", () => {
   const first = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK" }, "human");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "やった", AI1);
+  reportAndApprove(first.id, AI1, "やった");
   const next = getDb().select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
   assert.ok(next, "次回分ができる");
   deleteTask(first.id, "human");
@@ -155,12 +156,18 @@ test("担当をAIへ切り替えつつ名指しを空にしたら、共有プー
   assert.equal(updateTask(u.id, { assigneeType: "ai" }, "human")?.assigneeId, "claude-code:alpha");
 });
 
-test("人間担当の日課をAIが完了して差し戻すと、次回分へ引き継いだ差し戻しが完了したAIに届く", () => {
+test("人間担当の日課をAIが報告して差し戻すと、差し戻しが報告したAIに届く(次の回が開いていれば、次の回で)", () => {
   const t = createTask({ title: "人間の日課", status: "todo", recur: "day" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
   reviewTask(t.id, "reject", "やり直し", "human");
-  const next = getDb().select().from(tasks).where(eq(tasks.recurFrom, t.id)).get()!;
+  assert.ok(sessionView(AI1).buckets.rejected.some((i) => i.id === t.id), "この回でやり直す(#459)");
+
+  const u = createTask({ title: "人間の日課 次の回あり", status: "todo", recur: "day" }, "human");
+  updateTask(u.id, { status: "doing" }, AI1);
+  reportWithOpenNext(u.id, AI1, "やった");
+  reviewTask(u.id, "reject", "やり直し", "human");
+  const next = getDb().select().from(tasks).where(eq(tasks.recurFrom, u.id)).get()!;
   assert.ok(sessionView(AI1).buckets.rejected.some((i) => i.id === next.id));
 });
 

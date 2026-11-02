@@ -33,7 +33,8 @@ function tasksDueOn(cmp: "<" | "=", date: string): Task[] {
   return getDb()
     .select()
     .from(tasks)
-    .where(and(notInArray(tasks.status, ["done", "archived"]), cond))
+    // 報告待ち(#459)は「選ぶ報告」の行に出すので、締切の行には重ねない(開いた置き場で報告の印があるのは報告待ちだけ)
+    .where(and(notInArray(tasks.status, ["done", "archived"]), isNull(tasks.reportedAt), cond))
     .orderBy(asc(tasks.dueDate), asc(tasks.createdAt))
     .all()
     .map(toApi);
@@ -61,8 +62,10 @@ export function releasedRecently(now = Date.now()): Task[] {
   return db
     .select()
     .from(tasks)
-    // 戻した後に誰かが拾って完了した物は数えない
-    .where(and(inArray(tasks.id, ids), eq(tasks.assigneeType, "ai"), notInArray(tasks.status, ["done", "archived"])))
+    // 戻した後に誰かが拾って完了・報告した物は数えない(報告待ち。#459)
+    .where(
+      and(inArray(tasks.id, ids), eq(tasks.assigneeType, "ai"), notInArray(tasks.status, ["done", "archived"]), isNull(tasks.reportedAt))
+    )
     .all()
     .map(toApi);
 }

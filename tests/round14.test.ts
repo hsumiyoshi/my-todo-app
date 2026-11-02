@@ -110,16 +110,19 @@ test("人間担当の日課をAIが手伝って完了しても、AI委任の日�
   assert.equal(completeTask(a.id, "やった", AI1)?.task.reviewedAt, null);
 });
 
-test("検収前に Archive へ片付けた完了への人間のコメントも、完了したAIに届く", () => {
-  const t = createTask({ title: "片付けた完了", status: "todo" }, "human");
+test("人間担当の報告待ちへの人間のコメントは、報告したAIにだけ届く(返信だけ。取り下げた後は届かない)", () => {
+  const t = createTask({ title: "報告待ちへの確認", status: "todo" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
-  updateTask(t.id, { status: "archived" }, "human");
   addComment(t.id, "これで足りてる?", "human");
   const item = sessionView(AI1).buckets.needsResponse.find((i) => i.id === t.id);
   assert.ok(item);
   assert.equal(item.detail?.awaitingReview, true);
+  assert.equal(item.detail?.canStart, false);
   assert.ok(!sessionView(AI2).buckets.needsResponse.some((i) => i.id === t.id));
+  updateTask(t.id, { status: "archived" }, "human");
+  addComment(t.id, "やっぱり要らない", "human");
+  assert.ok(!sessionView(AI1).buckets.needsResponse.some((i) => i.id === t.id));
 });
 
 test("占有中のタスクへの他のセッションの要約は、コメント用の文言で断る(ふつうのコメントは申し送りとして書ける。#275)", () => {

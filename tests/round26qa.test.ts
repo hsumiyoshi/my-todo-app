@@ -58,31 +58,31 @@ test("r26qa 数え方: 取り下げも判断までの時間に数え、「その
   assert.equal(computeStats().kpis.reviewPassRate30d, 1, "完了にする1・続けて依頼する0。取り下げは分母に入れない");
 });
 
-test("r26qa 取り消し: 取り下げていない報告への取り消しは、Archive のまま変えない", () => {
-  // 完了にした後で Archive へ片付けた物の取り消しは、完了にした判断だけを外す(状態は Archive のまま)
+test("r26qa 取り消し: 完了にした後で片付けた報告は取り消せない。報告待ちを片付けた物は「取り下げる」として取り消せる(#459)", () => {
+  // 完了にした後で Archive へ片付けた物は、選んだ後に動かした物なので取り消さない(状態は Archive のまま)
   const a = reported("r26 完了にして片付けた報告");
   reviewTask(a.id, "approve", undefined, "human");
   updateTask(a.id, { status: "archived" }, "human");
-  const u = reviewTask(a.id, "undo", undefined, "human")!;
-  assert.equal(u.status, "archived");
-  assert.equal(u.reviewedAt, null);
-  assert.ok(listUnreviewed().some((x) => x.id === a.id), "選ぶ前の報告に戻る");
-  // 選ぶ前に片付けただけの報告には、取り消せる判断が無い
+  throwsWith(() => reviewTask(a.id, "undo", undefined, "human"), /取り消せる承認/);
+  assert.equal(getTask(a.id)?.status, "archived");
+  // 報告待ちを片付けた物は「取り下げる」。取り消すと報告待ちへ戻り、取り下げの数も戻る
   const k0 = computeStats().kpis.reviewWithdrawn30d;
   const b = reported("r26 片付けただけの報告");
   updateTask(b.id, { status: "archived" }, "human");
-  throwsWith(() => reviewTask(b.id, "undo", undefined, "human"), /取り消せる/);
-  assert.equal(getTask(b.id)?.status, "archived");
-  assert.equal(computeStats().kpis.reviewWithdrawn30d, k0, "取り下げていないので、取り下げの数を引かない");
+  assert.equal(computeStats().kpis.reviewWithdrawn30d, k0 + 1);
+  assert.equal(reviewTask(b.id, "undo", undefined, "human")?.status, "doing");
+  assert.ok(listUnreviewed().some((x) => x.id === b.id), "選ぶ前の報告に戻る");
+  assert.equal(computeStats().kpis.reviewWithdrawn30d, k0);
 });
 
-test("r26qa 取り下げる: 前の自動承認(policy:auto)の記録には、続けて依頼するだけを受ける", () => {
+test("r26qa 前の自動承認(policy:auto)の完了は、どれも選び済み(#459。選べるのは報告待ちだけ)", () => {
   const t = reported("r26 前の自動承認");
+  reviewTask(t.id, "approve", undefined, "human");
   getDb().update(T).set({ reviewedAt: new Date().toISOString(), reviewedBy: AUTO_REVIEWER }).where(eq(T.id, t.id)).run();
   throwsWith(() => reviewTask(t.id, "withdraw", undefined, "human"), /選び済み/);
   throwsWith(() => reviewTask(t.id, "approve", undefined, "human"), /選び済み/);
+  throwsWith(() => reviewTask(t.id, "reject", "やり直して", "human"), /選び済み/);
   assert.equal(getTask(t.id)?.status, "done");
-  assert.equal(reviewTask(t.id, "reject", "やり直して", "human")?.status, "todo");
 });
 
 test("r26qa AI画面: 人間が自分で完了した物は、報告として人間の番に出さない", () => {

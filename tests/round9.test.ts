@@ -6,6 +6,7 @@
  */
 import { placeOf } from "../lib/place";
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
@@ -151,10 +152,10 @@ test("取り消し: 完了・Archive からだけ。直前の置き場へ戻し�
   updateTask(t.id, { status: "done" }, "human");
   updateTask(t.id, { status: "archived" }, "human");
   assert.equal(revertStatus(t.id, "human", "archived")?.status, "done");
-  // AIは Archive の取り消しで報告なしの完了を作れない
+  // AIは Archive の取り消しで報告なしの完了を作れない(報告待ちを Archive にした物は「取り下げる」の判断済み。#459)
   const a = aiDone("AIの完了を Archive");
   updateTask(a.id, { status: "archived" }, "human");
-  throwsWith(() => revertStatus(a.id, AI1, "archived"), /complete_task/);
+  throwsWith(() => revertStatus(a.id, AI1, "archived"), /complete_task|戻せません/);
   assert.equal(getTask(a.id)?.status, "archived");
 });
 
@@ -178,7 +179,7 @@ test("完了報告: 報告は必須。完了済みには出せない。着手後
   addComment(t.id, "やっぱり英語版も作って", "human");
   const res = completeTask(t.id, "日本語版を作った", AI1);
   assert.equal(res?.unreadHumanComment, "やっぱり英語版も作って");
-  throwsWith(() => completeTask(t.id, "もう一度", AI1), /既に完了済み/);
+  throwsWith(() => completeTask(t.id, "もう一度", AI1), /報告済み/);
 
   // 着手前のコメントは指示の一部として読んだ前提(知らせない)
   const u = createTask({ title: "着手前の補足", status: "todo", assigneeType: "ai" }, "human");
@@ -385,7 +386,7 @@ test("検収: 人間が承認した物は差し戻せない。承認は人間の
 test("検収: 差し戻しを引き継いだ記録の承認は取り消せない。他者待ちの次回分は置き場を変えない", () => {
   const t = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today() }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  completeTask(t.id, "やった", AI1);
+  reportWithOpenNext(t.id, AI1, "やった");
   const next = nextOf(t.id)[0];
   updateTask(next.id, { status: "waiting_ext", waitingFor: "取引先" }, "human");
   reviewTask(t.id, "reject", "数が違う", "human");
@@ -398,7 +399,7 @@ test("検収: 差し戻しを引き継いだ記録の承認は取り消せない
 test("検収: 先送り中の次回分へ差し戻しを引き継ぐと、今日へ寄せて見えるようにする", () => {
   const t = createTask({ title: "週課", status: "todo", assigneeType: "ai", recur: "week", acceptance: "OK", scheduledDate: today() }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  completeTask(t.id, "やった", AI1);
+  reportWithOpenNext(t.id, AI1, "やった");
   const next = nextOf(t.id)[0];
   assert.equal(next.status, "backlog");
   reviewTask(t.id, "reject", "やり直し", "human");

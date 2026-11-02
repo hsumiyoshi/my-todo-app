@@ -4,6 +4,7 @@
  * 「Archive する」の行き止まり、名指しの日課の「来た」の数え方を固定する
  */
 import "./setup";
+import { reportAndApprove } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq, isNull } from "drizzle-orm";
@@ -70,7 +71,7 @@ test("名指しの日課で、戻した後に名指しのセッションが来�
   release(first.id);
   updateTask(first.id, { assigneeId: "" }, "system");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "遅れたがやった", AI1);
+  reportAndApprove(first.id, AI1, "遅れたがやった");
   const second = db.select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
   release(second.id);
   updateTask(second.id, { assigneeId: "" }, "system");

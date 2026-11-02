@@ -78,7 +78,11 @@ test("古い形式の DB を開くと、列・状態・コメントの種類が�
     ["t-old-1", "t-old-2", "t-old-3"].map((id) => getTask(id)!.seq),
     [1, 2, 3]
   );
-  assert.equal(getTask("t-old-2")!.completedBy, "ai:claude-code:x");
+  // 選ぶ前のAIの完了(検収の記録なし)は、報告待ち(作業中 + 報告の印)に移す(#459)
+  assert.equal(getTask("t-old-2")!.status, "doing");
+  assert.equal(getTask("t-old-2")!.reportedBy, "ai:claude-code:x");
+  assert.equal(getTask("t-old-2")!.completedBy, null);
+  assert.equal(getTask("t-old-2")!.claimedBy, null);
   assert.equal(getTask("t-old-2")!.assigneeId, "claude-code:haruki");
   // 番号の払い出しは既存の続きから
   assert.equal(createTask({ title: "移行後の新規" }, "human").seq, 4);

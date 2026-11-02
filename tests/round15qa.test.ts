@@ -3,6 +3,7 @@
  * 14回目に足した判定(読み落とし・引き継ぎ先・付け直し・占有の戻し)の境界と、履歴の走査の上限を固定する
  */
 import "./setup";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -56,15 +57,15 @@ test("R15-2 読み落とし: 占有が切れた後に他のAIが書いた補足�
 test("R15-3 付け直し: 途中の回を消したら、完了済みの次回分も前の回へ付け直す(その先の回の起票者が人間のまま)", () => {
   const a = createTask({ title: "人間の日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "ok" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "1", AI1);
+  reportAndApprove(a.id, AI1, "1");
   const [b] = successors(a.id);
   updateTask(b.id, { status: "todo" }, "human");
   updateTask(b.id, { status: "doing" }, AI1);
-  completeTask(b.id, "2", AI1);
+  reportAndApprove(b.id, AI1, "2");
   const [c] = successors(b.id);
   updateTask(c.id, { status: "todo" }, "human");
   updateTask(c.id, { status: "doing" }, AI1);
-  completeTask(c.id, "3", AI1);
+  reportAndApprove(c.id, AI1, "3");
   const [d] = successors(c.id);
   // 2回目(B)を消す。3回目(C、完了済み)も A へ付け直し、4回目(D)は人間の日課のまま
   deleteTask(b.id, "human");
@@ -79,15 +80,16 @@ test("R15-3 付け直し: 途中の回を消したら、完了済みの次回分
 test("R15-4 次回分の二重生成: 次回分が完了済みでも、前の回を取り消して完了し直した時に次回分をもう1本作らない", () => {
   const a = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "1", AI1);
+  reportAndApprove(a.id, AI1, "1");
   const [b] = successors(a.id);
   updateTask(b.id, { status: "todo" }, "human");
   updateTask(b.id, { status: "doing" }, AI1);
-  completeTask(b.id, "2", AI1);
+  reportAndApprove(b.id, AI1, "2");
   // A の完了を取り消す(B は触られているので残る)
-  revertStatus(a.id, "human", "done");
+  // 完了を手で開き直す(取り消しのトーストは報告待ちへ戻すので、状態を選んで戻す。#459)
+  updateTask(a.id, { status: "todo" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "1をやり直し", AI1);
+  reportAndApprove(a.id, AI1, "1をやり直し");
   assert.equal(successors(a.id).length, 1);
   assert.equal(successors(a.id)[0].id, b.id);
 });
@@ -95,7 +97,7 @@ test("R15-4 次回分の二重生成: 次回分が完了済みでも、前の回
 test("R15-5 引き継いだ差し戻し: 先送り中の作業中の次回分も今日に寄せる(欄に出ないまま残さない)", () => {
   const a = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "1", AI1);
+  reportWithOpenNext(a.id, AI1, "1");
   const [b] = successors(a.id);
   assert.ok(b.scheduledDate && b.scheduledDate > new Date().toLocaleDateString("sv-SE"));
   updateTask(b.id, { status: "doing" }, "human"); // 予定日は未来のまま作業中へ

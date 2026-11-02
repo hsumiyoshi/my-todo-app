@@ -61,7 +61,7 @@ test("AIは 相談・調査 のタグを自分で付けられない(付けると
   const work = createTask({ title: "画面を直す(タグなし)", status: "todo", assigneeType: "ai", assigneeId: DEV }, "human");
   updateTask(work.id, { status: "doing" }, `ai:${DEV}`);
   assert.throws(() => updateTask(work.id, { tags: ["相談"] }, `ai:${DEV}`), /人間が付けます/);
-  assert.throws(() => updateTask(work.id, { status: "done", tags: ["調査"] }, `ai:${DEV}`), /人間が付けます/);
+  assert.throws(() => completeTask(work.id, "やった", `ai:${DEV}`, { fields: { tags: ["調査"] } }), /人間が付けます/);
   // ほかのタグは今までどおり付けられる。人間が付けた相談のタグを残したままの更新も通る
   updateTask(work.id, { tags: ["UI"] }, `ai:${DEV}`);
   const ask = createTask({ title: "相談(人間がタグ)", status: "todo", assigneeType: "ai", assigneeId: BIZ, tags: ["相談"] }, "human");
@@ -145,15 +145,14 @@ test("AIの列: 人間が関わっていない物(AIが自分で起こして書�
   assert.ok(aiFeedColumn(BIZ, "事業AI").threads.some((x) => x.task.id === own.id));
 });
 
-test("AIの列: AIが自分で起こした作業でも、選ぶ前の報告は出す。Archive へ片付けた報告も選ぶまで出す(#268)", () => {
+test("AIの列: AIが自分で起こした作業でも、選ぶ前の報告は出す。Archive へ片付ける(取り下げる)と出さない(#268・#459)", () => {
   const own = createTask({ title: "AIが自分で起こした作業", status: "todo", assigneeType: "ai", assigneeId: BIZ }, `ai:${BIZ}`);
   updateTask(own.id, { status: "doing" }, `ai:${BIZ}`);
   completeTask(own.id, "やった", `ai:${BIZ}`);
   const th = () => aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === own.id);
   assert.equal(th()?.phase, "review");
+  assert.equal(th()?.canReply, false, "選ぶ前の報告への返事は「続けて依頼する」で出す");
   updateTask(own.id, { status: "archived" }, "human");
-  assert.equal(th()?.phase, "review", "片付けても、選ぶまで人間の番");
-  reviewTask(own.id, "withdraw", undefined, "human");
   assert.equal(th(), undefined, "取り下げたら出さない");
 });
 

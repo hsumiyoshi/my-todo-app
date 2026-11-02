@@ -4,6 +4,7 @@
  */
 import { placeOf } from "../lib/place";
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
@@ -72,6 +73,9 @@ test("許す操作: 完了済みに同じ状態と説明を送る・質問者が
   const d = createTask({ title: "完了後の追記", status: "todo", assigneeType: "ai" }, "human");
   updateTask(d.id, { status: "doing" }, AI1);
   completeTask(d.id, "やった", AI1);
+  // 報告待ちの間は動かせない(#459)。完了にした後は、同じ状態と説明を送れる
+  assert.throws(() => updateTask(d.id, { description: "追記" }, AI1), /報告済み/);
+  reviewTask(d.id, "approve", undefined, "human");
   assert.equal(updateTask(d.id, { status: "done", description: "追記" }, AI1)?.description, "追記");
 
   // 人間の置き場は動かせないので、AIの起票で確かめる(11回目から)
@@ -126,7 +130,7 @@ test("繰り返し: 次回分は優先度・説明・タグを引き継ぐ。先
     "human"
   );
   updateTask(t.id, { status: "doing" }, AI1);
-  completeTask(t.id, "やった", AI1);
+  reportWithOpenNext(t.id, AI1, "やった");
   const n = nextOf(t.id)[0];
   assert.equal(n.priority, 1);
   assert.equal(n.description, "手順");

@@ -16,6 +16,8 @@ export interface StartTask {
   scheduledDate: string | null;
   priority: number | null;
   createdAt: string;
+  /** AIの報告(#459)。作業中でこの欄があれば報告待ち */
+  reportedAt?: string | null;
 }
 
 const addDays = (date: string, days: number) => {
@@ -24,8 +26,11 @@ const addDays = (date: string, days: number) => {
   return d.toLocaleDateString("sv-SE");
 };
 
-/** 自分が動く物(AI委任と他者待ちは、停滞レーダーと AI画面・週次レビューの催促で扱う) */
-const mine = (t: StartTask) => t.assigneeType !== "ai" && !isWaitingOn(t);
+/**
+ * 自分が動く物(AI委任と他者待ちは、停滞レーダーと AI画面・週次レビューの催促で扱う)。
+ * 報告待ち(#459)は AI画面の「あなたの番」で選ぶので、作業中の候補に重ねない
+ */
+const mine = (t: StartTask) => t.assigneeType !== "ai" && !isWaitingOn(t) && !(t.status === "doing" && t.reportedAt);
 
 /**
  * 締切超過・持ち越し(やる日を過ぎた Todo・作業中)。週次レビューの手順2と同じ顔ぶれ

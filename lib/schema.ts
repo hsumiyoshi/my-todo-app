@@ -33,6 +33,9 @@ export const tasks = sqliteTable("tasks", {
   /** 検収(人間によるAI完了の承認)の記録 */
   reviewedAt: text("reviewed_at"),
   reviewedBy: text("reviewed_by"),
+  /** AIの報告(#459)。報告しても作業中のままにし、人間が「完了にする」を選ぶと完了になる。報告待ち = 作業中 + この欄あり */
+  reportedAt: text("reported_at"),
+  reportedBy: text("reported_by"),
   /** AIセッションの作業占有(二重着手防止)。24hで自動失効 */
   claimedBy: text("claimed_by"),
   claimedAt: text("claimed_at"),

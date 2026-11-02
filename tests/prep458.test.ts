@@ -6,7 +6,7 @@ import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { activityFeed, addComment, completeTask, createTask, getTask, todayStr, updateTask, ValidationError } from "../lib/tasks";
+import { activityFeed, addComment, completeTask, createTask, getTask, reviewTask, todayStr, updateTask, ValidationError } from "../lib/tasks";
 import { sessionView } from "../lib/aiView";
 import { PREP_TAG, prepReports, requestPrep } from "../lib/prep";
 import { POST as prepRoute } from "../app/api/tasks/[id]/prep/route";
@@ -69,9 +69,12 @@ test("AI に頼んだ予定日の先のタスク: 下調べの子タスクはす
   assert.deepEqual(prepReports(parent.id), [{ id: child.id, seq: child.seq, status: "todo", report: null, at: null }]);
   completeTask(child.id, "京都は片道2時間15分、金沢は2時間30分", AI);
   const [r] = prepReports(parent.id);
-  assert.equal(r.status, "done");
+  assert.equal(r.status, "doing", "報告待ち(#459)");
   assert.match(r.report ?? "", /京都は片道2時間15分/);
-  // 閉じた後は、もう一度頼める
+  // 報告待ちの間は、同じ下調べを返す。完了にした後は、もう一度頼める
+  assert.equal(requestPrep(parent.id, undefined, "human")!.created, false);
+  reviewTask(child.id, "approve", undefined, "human");
+  assert.equal(prepReports(parent.id)[0].status, "done");
   assert.equal(requestPrep(parent.id, undefined, "human")!.created, true);
 });
 

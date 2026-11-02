@@ -1,6 +1,7 @@
 "use client";
 
 import { isWaitingOn } from "@/lib/place";
+import { isReportPending } from "@/lib/transitions";
 import type { ApiTask } from "./types";
 
 /** 行の「判断待ち」表示から質問箱の該当質問を開くためのイベント(detail: { taskId }) */
@@ -10,6 +11,14 @@ const CLAIM_TTL_MS = 24 * 3600_000;
 
 /** 作業中(claim が有効)なら「作業中: セッション名」。一覧で誰が手を付けているかを見せる */
 export function ClaimChip({ task }: { task: ApiTask }) {
+  // AIが報告し、あなたが選ぶのを待っている(#459)。作業中のまま、AIは動かない
+  if (isReportPending(task)) {
+    return (
+      <span className="chip chip-unreviewed" title="AIが報告しました。完了にするか選んでください(選ぶまで作業中のまま)">
+        報告待ち
+      </span>
+    );
+  }
   const active =
     !!task.claimedBy && !!task.claimedAt && Date.now() - new Date(task.claimedAt).getTime() < CLAIM_TTL_MS;
   // 作業中なのにAIが占有していない(人間が作業中にした等)。AIの順番待ちなので、ホームの件数と同じ「AI待ち」と呼ぶ
@@ -74,7 +83,7 @@ export function RecurChip({ task }: { task: ApiTask }) {
   if (!task.recur || task.status === "done" || task.status === "archived") return null;
   const label = RECUR_SHORT[task.recur] ?? task.recur.replace(/d$/, "日ごと").replace(/w$/, "週ごと").replace(/m$/, "か月ごと");
   return (
-    <span className="chip chip-recur" title="完了すると次回分が予定日付きで作られる">
+    <span className="chip chip-recur" title="完了すると次回分が予定日付きで作られる(AIの報告は、完了にした時)">
       ↻ {label}
     </span>
   );

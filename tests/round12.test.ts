@@ -139,7 +139,7 @@ test("案内: 自作タスクの claim 拒否は自分で Todo へ出す方法�
   const d = createTask({ title: "完了後", status: "todo", assigneeType: "ai" }, "human");
   updateTask(d.id, { status: "doing" }, AI1);
   completeTask(d.id, "やった", AI1);
-  throwsWith(() => askQuestion(d.id, "?", undefined, AI1), /完了/);
+  throwsWith(() => askQuestion(d.id, "?", undefined, AI1), /報告済み/);
 });
 
 test("返信待ち: 他者待ちのAI委任へのコメントは、着手できない印を付ける", () => {

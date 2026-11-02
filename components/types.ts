@@ -30,6 +30,9 @@ export interface ApiTask {
   completedBy: string | null;
   reviewedAt: string | null;
   reviewedBy: string | null;
+  /** AIの報告(#459)。作業中でこの欄があれば報告待ち(人間が選ぶまで作業中のまま) */
+  reportedAt?: string | null;
+  reportedBy?: string | null;
   claimedBy: string | null;
   claimedAt: string | null;
   recur?: string | null;

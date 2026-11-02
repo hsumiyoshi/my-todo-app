@@ -3,6 +3,7 @@
  * 繰り返しの差し戻しの引き継ぎ先・起票の recurFrom・取り下げた質問・付け直した回・時刻の境界・回答の応答の占有
  */
 import "./setup";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -27,11 +28,11 @@ const openInstances = (title: string) =>
 test("B1 繰り返しの差し戻し: 直接の次回分が完了済みでも、開いている次々回分へ引き継ぐ(同じ日課を2本開かない)", () => {
   const first = createTask({ title: "B1日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK" }, "human");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "月", AI1);
+  reportWithOpenNext(first.id, AI1, "月");
   const second = nextOf(first.id);
   updateTask(second.id, { status: "todo", scheduledDate: day(0) }, "human");
   updateTask(second.id, { status: "doing" }, AI1);
-  completeTask(second.id, "火", AI1);
+  reportAndApprove(second.id, AI1, "火");
   const third = nextOf(second.id);
   reviewTask(first.id, "reject", "月曜の分が違う", "human");
   const open = openInstances("B1日課");

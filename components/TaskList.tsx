@@ -337,11 +337,8 @@ export default function TaskList({ status, query, tag }: Props) {
                   {task.subtaskDone}/{task.subtaskTotal}
                 </span>
               )}
-              {task.status === "done" && task.completedBy?.startsWith("ai:") && (
-                <span className={`chip ${task.reviewedAt ? "chip-reviewed" : "chip-unreviewed"}`}>
-                  {task.reviewedAt ? "完了済" : "報告あり"}
-                </span>
-              )}
+              {/* AIの報告を完了にした物。選ぶ前の報告は作業中のまま「報告待ち」と出す(ClaimChip。#459) */}
+              {task.status === "done" && task.completedBy?.startsWith("ai:") && task.reviewedAt && <span className="chip chip-reviewed">完了済</span>}
               <ClaimChip task={task} />
               <RecurChip task={task} />
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}

@@ -4,7 +4,7 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { completeTask, createTask, listTasks, updateTask } from "../lib/tasks";
+import { completeTask, createTask, listTasks, reviewTask, updateTask } from "../lib/tasks";
 import { planLabel, runningPlans } from "../lib/plans";
 import { setPrerequisites } from "../lib/deps";
 
@@ -56,6 +56,9 @@ test("走っている計画: 次の段がAIの名指しなら、担当のAIを�
   updateTask(kids[0].id, { assigneeType: "ai", assigneeId: "claude-code:app-dev" }, "human");
   assert.deepEqual([find(p.id)!.next?.assigneeType, find(p.id)!.next?.assigneeId], ["ai", "claude-code:app-dev"]);
   completeTask(kids[0].id, "調べた", "ai:claude-code:app-dev");
+  // 報告待ちの段は、人間が完了にするまで済みに数えない(#459)
+  assert.deepEqual([find(p.id)!.done, find(p.id)!.next?.title], [0, "調べる"]);
+  reviewTask(kids[0].id, "approve", undefined, "human");
   assert.deepEqual([find(p.id)!.done, find(p.id)!.next?.title], [1, "書く"]);
 });
 

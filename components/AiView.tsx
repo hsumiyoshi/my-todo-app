@@ -149,7 +149,7 @@ function shortTurn(t: FeedThread): string {
     case "ask":
       return "質問";
     case "review":
-      return "報告";
+      return "報告待ち";
     case "released":
       return "名指しなし";
     case "ai":
@@ -169,7 +169,8 @@ function turnLabel(t: FeedThread): string {
     case "ask":
       return "質問に答えてください";
     case "review":
-      return "報告が届きました。完了にするか選んでください";
+      // 選ぶまで作業中のまま(#459)。前提の解除と日課の次の回は「完了にする」の時
+      return "報告が届きました。完了にするか選んでください(選ぶまで作業中)";
     case "released":
       return "名指しが外れ、誰も拾っていません";
     case "ai":
@@ -935,7 +936,6 @@ function Thread({
   // AIの番・完了は、あなたの最後の発言の後のAIの発言だけを出す(無ければ最後の1件。人間の番だけを読み込ませる)
   const msgs = compact && !showAll ? compactMessages(t.messages, t.lastHumanAt) : t.messages;
   const hidden = t.messages.length - msgs.length;
-  const autoDone = t.phase === "done" && task.reviewedBy === AUTO_REVIEWER;
 
   const replyBox = (label: string, placeholder: string, onSend: () => void, danger = false, photos?: PhotoPicks, photoLabel?: string) => (
     <ReplyBox value={draft} onChange={setDraft} placeholder={placeholder} busy={busy} label={label} danger={danger} onSend={onSend} onCancel={closeBox} photos={photos} photoLabel={photoLabel} />
@@ -1011,12 +1011,12 @@ function Thread({
             </div>
           )}
         </div>
-      ) : t.phase === "review" || (autoDone && box === "reject") ? (
+      ) : t.phase === "review" ? (
         <div className="ai-act">
           {box === "reject" ? (
             replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true, picks, "続けて頼むことに写真を添える")
           ) : (
-            // 報告の選択肢は同じ並びで出す(#268)。人の分が残る時の「自分で続ける」は日課に出さない(#279。次の回が開いている)
+            // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
             <div className="ai-options">
               <button type="button" className="btn small approve" disabled={busy} onClick={() => settled() && void approve()}>
                 完了にする
@@ -1024,16 +1024,12 @@ function Thread({
               <button type="button" className="btn small" disabled={busy} onClick={() => setBox("reject")}>
                 続けて依頼する
               </button>
-              {!autoDone && !task.recur && (
-                <button type="button" className="btn small" disabled={busy} onClick={() => settled() && void takeover()}>
-                  自分で続ける
-                </button>
-              )}
-              {!autoDone && (
-                <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void withdraw()}>
-                  取り下げる
-                </button>
-              )}
+              <button type="button" className="btn small" disabled={busy} onClick={() => settled() && void takeover()}>
+                自分で続ける
+              </button>
+              <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void withdraw()}>
+                取り下げる
+              </button>
             </div>
           )}
         </div>
@@ -1054,11 +1050,6 @@ function Thread({
               <button type="button" className="btn small" onClick={() => setBox("follow")}>
                 ＋ 続けて頼む
               </button>
-              {autoDone && (
-                <button type="button" className="btn small" onClick={() => setBox("reject")}>
-                  続けて依頼する
-                </button>
-              )}
             </div>
           )}
         </div>

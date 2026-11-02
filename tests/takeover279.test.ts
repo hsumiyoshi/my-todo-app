@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { addComment, completeTask, createTask, getTask, listUnreviewed, reviewTask, updateTask, ValidationError } from "../lib/tasks";
 import { sessionView } from "../lib/aiView";
 import { computeStats } from "../lib/stats";
+import { reportWithOpenNext } from "./reports";
 
 const PRIV = "claude-code:private";
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE");
@@ -42,15 +43,16 @@ test("自分で続けると、開いたまま自分の Todo に戻り、AIの名
   assert.ok(!listUnreviewed().some((x) => x.id === t.id));
 });
 
-test("取り消すと、人間が選ぶ前の報告へ戻る。完了したAIと名指しも戻る", () => {
+test("取り消すと、人間が選ぶ前の報告(報告待ち)へ戻る。報告したAIと名指しも戻る", () => {
   const before = computeStats().kpis.reviewTakenOver30d;
   const t = reported("R279 取り消す");
   const done = getTask(t.id)!;
   reviewTask(t.id, "takeover", undefined, "human");
   const back = reviewTask(t.id, "undo", undefined, "human")!;
-  assert.equal(back.status, "done");
-  assert.equal(back.completedBy, `ai:${PRIV}`);
-  assert.equal(back.completedAt, done.completedAt);
+  assert.equal(back.status, "doing");
+  assert.equal(back.reportedBy, `ai:${PRIV}`);
+  assert.equal(back.reportedAt, done.reportedAt);
+  assert.equal(back.completedAt, null);
   assert.equal(back.assigneeType, "ai");
   assert.equal(back.assigneeId, PRIV);
   assert.equal(back.reviewedAt, null);
@@ -68,8 +70,11 @@ test("引き取った後に状態を動かした物は、取り消せない(人�
   assert.equal(getTask(t.id)?.status, "doing");
 });
 
-test("日課・Archive の報告・選び済みの報告・AIからは、自分で続けるを選べない", () => {
-  const daily = reported("R279 日課", { recur: "day", scheduledDate: day(0) });
+test("次の回が開いた日課・Archive の報告・選び済みの報告・AIからは、自分で続けるを選べない", () => {
+  // 次の回が開いたままの日課の報告(報告で完了にしていた頃の形)は、この回を開くと同じ日課が2本開く
+  const daily = createTask({ title: "R279 日課", status: "todo", assigneeType: "ai", assigneeId: PRIV, recur: "day", scheduledDate: day(0) }, "human");
+  updateTask(daily.id, { status: "doing" }, `ai:${PRIV}`);
+  reportWithOpenNext(daily.id, `ai:${PRIV}`);
   assert.throws(() => reviewTask(daily.id, "takeover", undefined, "human"), /日課/);
 
   const archived = reported("R279 片付けた報告");
@@ -82,6 +87,13 @@ test("日課・Archive の報告・選び済みの報告・AIからは、自分�
 
   const own = reported("R279 AIの自己判断");
   assert.throws(() => reviewTask(own.id, "takeover", undefined, `ai:${PRIV}`), ValidationError);
+});
+
+test("日課の報告も、次の回ができる前なら自分で続けられる(#459。次の回は自分で完了にした時にできる)", () => {
+  const t = reported("R279 日課を引き取る", { recur: "day", scheduledDate: day(0) });
+  const u = reviewTask(t.id, "takeover", undefined, "human")!;
+  assert.equal(u.status, "todo");
+  assert.equal(updateTask(t.id, { status: "done" }, "human")?.completedBy, "human");
 });
 
 test("人間担当のタスクをAIが報告した時も、自分で続けられる", () => {

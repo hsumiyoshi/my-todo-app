@@ -2,7 +2,7 @@ import { and, desc, eq, gte, inArray, isNull, like, ne, or, sql } from "drizzle-
 import { getDb } from "./db";
 import { activityLog, questions, tasks } from "./schema";
 import { aiDisplayName, DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
-import { claimActive, lastScheduleChangeAt, SYSTEM_ACTOR, toApi, type Task } from "./tasks";
+import { claimActive, isReportPending, lastScheduleChangeAt, reportPendingWhere, SYSTEM_ACTOR, toApi, type Task } from "./tasks";
 import { echoedReportIds } from "./reportEcho";
 import { notDeferred } from "./aiView";
 
@@ -152,9 +152,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
         and(
           eq(tasks.assigneeType, "ai"),
           eq(tasks.assigneeId, aiId),
-          isNull(tasks.reviewedAt),
-          like(tasks.completedBy, "ai:%"),
-          inArray(tasks.status, ["done", "archived"])
+          reportPendingWhere()
         )
       )
       .all()
@@ -162,8 +160,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   // このAIが占有している物・完了した物(共有プールから拾った依頼)
   add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.claimedBy, actor), ne(tasks.status, "archived"))).all());
   add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.completedBy, actor), gte(tasks.completedAt, since))).all());
-  // 人間が選ぶ前の報告は窓に関係なく出す(Archive へ片付けた物も、選ぶまで人間の番に残る)
-  add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.completedBy, actor), isNull(tasks.reviewedAt), inArray(tasks.status, ["done", "archived"]))).all());
+  // 人間が選ぶ前の報告(報告待ち。#459)は窓に関係なく出す
+  add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.reportedBy, actor), reportPendingWhere())).all());
   // このAIが書いた・聞いた物
   add(
     db
@@ -192,10 +190,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     .select()
     .from(tasks)
     .where(
-      and(
-        inArray(tasks.id, idList),
-        or(ne(tasks.status, "archived"), and(isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%")))
-      )
+      and(inArray(tasks.id, idList), ne(tasks.status, "archived"))
     )
     .all();
   const comments = db
@@ -219,7 +214,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     const tq = questionsOf.get(row.id) ?? [];
     const humanAsked = row.createdBy === "human" && row.assigneeType === "ai";
     const humanWrote = cs.some((c) => c.actor === "human");
-    const needsReview = ["done", "archived"].includes(row.status) && !!row.completedBy?.startsWith("ai:") && !row.reviewedAt;
+    const needsReview = isReportPending(row);
     // 人間が関わっていない物(AIが自分で起こした作業の途中経過だけ)は出さない。報告は人間が選ぶので出す
     if (!humanAsked && !humanWrote && tq.length === 0 && !needsReview) continue;
     const released = releasedIds.has(row.id) && !row.assigneeId && OPEN(row.status) && !row.claimedBy;
@@ -227,6 +222,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       row.assigneeId === aiId ||
       row.claimedBy === actor ||
       row.completedBy === actor ||
+      row.reportedBy === actor ||
       released ||
       tq.some((q) => q.askedBy === actor) ||
       cs.some((c) => c.actor === actor);
@@ -302,7 +298,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       openQuestionId: openQuestion?.question?.id ?? null,
       needsReview,
       phase,
-      canReply: row.assigneeType === "ai" && (!row.assigneeId || row.assigneeId === aiId) && OPEN(row.status),
+      // 報告待ちは人間が選ぶ番。返信は「続けて依頼する」で届ける
+      canReply: row.assigneeType === "ai" && (!row.assigneeId || row.assigneeId === aiId) && OPEN(row.status) && !needsReview,
       // 状態が作業中なだけでは受け取りに数えない。人間が作業中にした物や、作業中のまま置かれた物があった(#275)
       started: !!row.claimedBy?.startsWith("ai:") || (!!lastAiAt && lastAiAt > humanLast),
       working: row.claimedBy === actor && claimActive(row),
@@ -379,11 +376,11 @@ function pendingAis(): string[] {
   const ownerOf = (row: { assigneeType: string | null; assigneeId: string | null }, actor: string) =>
     row.assigneeType === "ai" && row.assigneeId ? row.assigneeId : actor.slice(3);
   const reports = db
-    .select({ assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, completedBy: tasks.completedBy })
+    .select({ assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, reportedBy: tasks.reportedBy })
     .from(tasks)
-    .where(and(isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%"), inArray(tasks.status, ["done", "archived"])))
+    .where(and(reportPendingWhere(), like(tasks.reportedBy, "ai:%")))
     .all();
-  for (const r of reports) ids.add(ownerOf(r, r.completedBy!));
+  for (const r of reports) ids.add(ownerOf(r, r.reportedBy!));
   const asks = db
     .select({ assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, askedBy: questions.askedBy })
     .from(questions)

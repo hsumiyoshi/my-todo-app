@@ -19,6 +19,12 @@
  * | 判断待ち以外になる   | 待ち相手の「質問: …」を消す                                            |
  * | 待ち → 着手できる置き場 | 待ち相手を消す(完了・Archive では残す)                             |
  * | 担当が人間へ         | 占有を外す                                                             |
+ * | 報告待ち → done      | 「完了にする」: 報告したAIを完了者に残し、人間の選んだ記録を付ける(#459)|
+ * | 報告待ち → archived  | 「取り下げる」: 完了にせず、人間の選んだ記録を付ける                   |
+ * | 報告待ち → 他の置き場 | 報告の印を外す(差し戻し・自分で続ける・手で戻した)                  |
+ * | done/archived → 他   | 報告の印も消す(Archive の取り消しで、古い報告が報告待ちに戻らないように)|
+ *
+ * 報告待ち = 作業中 + 報告の印(reportedAt)。AIの報告では完了にせず、人間が選ぶまで作業中のまま持つ(#459)
  */
 
 export type ActorKind = "human" | "ai" | "system";
@@ -46,6 +52,8 @@ export interface TransitionInput {
     waitingFor: string | null;
     assigneeType: string;
     completedAt?: string | null;
+    reportedAt?: string | null;
+    reportedBy?: string | null;
   };
   /**
    * 今回の更新で決まった列(status と waitingFor・assigneeType だけを見る)。
@@ -71,7 +79,14 @@ export interface TransitionPlan {
     reopened: boolean;
     /** 未回答の質問を取り下げる */
     withdrawQuestions: boolean;
+    /** 報告待ちを人間が閉じた(完了にする・取り下げる)。検収の記録を残す */
+    reportClosed: "approve" | "withdraw" | null;
   };
+}
+
+/** 選ぶ前のAIの報告(#459)。作業中のまま、報告の印だけ付いている */
+export function isReportPending(row: { status: string; reportedAt?: string | null }): boolean {
+  return row.status === "doing" && !!row.reportedAt;
 }
 
 export function planTransition({ existing, next, actor, now }: TransitionInput): TransitionPlan {
@@ -83,10 +98,17 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
   let autoClaimed = false;
 
   const closed = (st: string) => st === "done" || st === "archived";
+  const pending = isReportPending(existing);
   // Archive から完了に戻すだけなら、完了の記録はそのまま(次回分を作り直さない)
   const completing = statusChanged && to === "done" && !(existing.status === "archived" && !!existing.completedAt);
   if (statusChanged) {
-    if (completing) {
+    if (completing && pending) {
+      // 報告待ちを完了にする = 人間が「完了にする」を選んだ。完了者は報告したAIのまま残す(AIの分担の数え方・報告の表示)
+      changes.completedAt = now;
+      changes.completedBy = existing.reportedBy ?? actor;
+      changes.reviewedAt = now;
+      changes.reviewedBy = actor;
+    } else if (completing) {
       changes.completedAt = now;
       changes.completedBy = actor;
       // 再完了は改めて検収対象にする(過去の検収を引き継がない)
@@ -97,6 +119,16 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
       changes.completedBy = null;
       changes.reviewedAt = null;
       changes.reviewedBy = null;
+    }
+    if (pending && to === "archived") {
+      // 報告待ちを Archive にする = 「取り下げる」。完了にはしない。報告の印は取り消しのために残す
+      changes.reviewedAt = now;
+      changes.reviewedBy = actor;
+    }
+    // 開いた置き場へ移ったら、報告の印を外す。報告待ちは作業中の時だけの意味
+    if (!closed(to!) && (pending || existing.reportedAt)) {
+      changes.reportedAt = null;
+      changes.reportedBy = null;
     }
     if (to !== "doing") {
       // 占有は「AIが今触っている」の表明。doing 以外へ移ったら外す(明示の解放を故障点にしない)
@@ -158,6 +190,7 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
       // 判断待ちを抜けた時は誰が動かしても取り下げる。人間が完了にした時も残った質問は意味を失う。
       // (AIの完了は未回答の質問があると拒否するので、ここには来ない)
       withdrawQuestions: statusChanged && (existing.status === "waiting" || (to === "done" && who === "human")),
+      reportClosed: statusChanged && pending ? (to === "done" ? "approve" : to === "archived" ? "withdraw" : null) : null,
     },
   };
 }

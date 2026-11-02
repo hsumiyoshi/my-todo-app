@@ -3,6 +3,7 @@
  * 17回目に足した判定(回答で Archive・返していない指示・取り下げの占有・名指しの「来た」・日課の指摘の引き継ぎ)を固定する
  */
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -201,7 +202,7 @@ test("R18-M21 人間の Todo を claim したAIも、status=todo で占有を外
 test("R18-M18/M19 日課の差し戻しで引き継ぐ指摘は、人間の会話のコメントだけ(定型の記録・AIの返事は入れない)", () => {
   const t = createTask({ title: "引き継ぐ指摘の範囲", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  completeTask(t.id, "やった", AI1);
+  reportWithOpenNext(t.id, AI1, "やった");
   addNote(t.id, "📅 予定に合わせて締切を変更", "human");
   addComment(t.id, "ログの添付が無い", "human");
   addComment(t.id, "AIの返事: 添付します", AI1);

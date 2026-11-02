@@ -3,6 +3,7 @@
  * 取り下げで戻した作業中の記録・取り下げの記録と読み落とし・差し戻しの引き継ぎ先・タイムブロックの境界
  */
 import "./setup";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -62,12 +63,13 @@ test("B15-2 読み落とし: 質問を取り下げても、質問前の人間の
 test("B15-3 差し戻しの引き継ぎ: Archive した次回分を飛ばし、作り直した開いている次回分へ引き継ぐ", () => {
   const a = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "1回目", AI1);
+  reportAndApprove(a.id, AI1, "1回目");
   const [b] = successors(a.id);
   updateTask(b.id, { status: "archived" }, "human"); // 次回分を片付けた
-  revertStatus(a.id, "human", "done");
+  // 完了を手で開き直す(取り消しのトーストは報告待ちへ戻すので、状態を選んで戻す。#459)
+  updateTask(a.id, { status: "todo" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "2回目", AI1);
+  reportWithOpenNext(a.id, AI1, "2回目");
   const b2 = successors(a.id).find((s) => s.status === "backlog")!;
   assert.ok(b2);
   reviewTask(a.id, "reject", "やり直し", "human");

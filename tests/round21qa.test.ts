@@ -103,7 +103,7 @@ test("R21-M8 聞き直して「続ける」と答えたら、前の判断待ち�
 test("R21-M10 完了の記録が無いタスクは承認もできない", () => {
   const t = createTask({ title: "M10", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "archived" }, "human");
-  assert.throws(() => reviewTask(t.id, "approve", undefined, "human"), /完了していない/);
+  assert.throws(() => reviewTask(t.id, "approve", undefined, "human"), /選べる報告がありません/);
   assert.equal(getTask(t.id)?.reviewedAt, null);
 });
 

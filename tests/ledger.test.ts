@@ -13,6 +13,7 @@ import { activityLog, questions, tasks } from "../lib/schema";
 import {
   addComment,
   claimTask,
+  completeTask,
   createTask,
   getTask,
   isAutoNote,
@@ -155,7 +156,7 @@ test("A7: 1つのタスクはAIの開始情報の1つの欄にだけ出る", () 
   const q = askQuestion(t.id, "仕様は?", ["X", "Y"], AI);
   answerQuestion(q.id, "X", "human");
   updateTask(t.id, { status: "doing" }, AI);
-  updateTask(t.id, { status: "done" }, AI);
+  completeTask(t.id, "報告", AI);
   reviewTask(t.id, "reject", "やり直し", "human");
   // AIが起票したタスクは起票したAIの担当になる。そのセッションから見る
   assert.deepEqual(bucketOf(t.id, AI), ["rejected"]);
@@ -163,7 +164,7 @@ test("A7: 1つのタスクはAIの開始情報の1つの欄にだけ出る", () 
 
 test("A9: 先送り中(予定日が未来)の差し戻しは出さない", () => {
   const t = createTask({ title: "A9 先送り", status: "doing", assigneeType: "ai" }, AI);
-  updateTask(t.id, { status: "done" }, AI);
+  completeTask(t.id, "報告", AI);
   reviewTask(t.id, "reject", "あとで", "human");
   const future = new Date(Date.now() + 20 * 86400_000).toLocaleDateString("sv-SE");
   updateTask(t.id, { scheduledDate: future }, "human");
@@ -195,26 +196,31 @@ test("不変条件: 着手できる未完了のAI担当は、担当のセッシ�
 test("取り決め: AIは未回答の質問を残したまま完了できず、Todo に戻すと取り下げられる", () => {
   const t = createTask({ title: "取り下げ", status: "doing", assigneeType: "ai" }, AI);
   askQuestion(t.id, "確認?", undefined, AI);
-  assert.throws(() => updateTask(t.id, { status: "done" }, AI));
+  assert.throws(() => completeTask(t.id, "報告", AI), /未回答の質問/);
   updateTask(t.id, { status: "todo" }, AI);
   assert.equal(openQuestionCount(t.id), 0);
 });
 
-test("取り決め: 日課も自動承認しない・差し戻しの引き継ぎ・引き継いだ判断は取り消せない", () => {
+test("取り決め: 日課も自動承認しない。報告では次の回を作らず、差し戻しはこの回でやり直す。完了にすると次の回ができる(#459)", () => {
   const t = createTask(
     { title: "日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "ログを確認", scheduledDate: todayStr() },
     "human"
   );
+  const nextOf = () => getDb().select().from(tasks).all().filter((x) => x.recurFrom === t.id);
   updateTask(t.id, { status: "doing" }, AI);
-  const done = updateTask(t.id, { status: "done" }, AI)!;
+  const done = completeTask(t.id, "報告", AI)!.task;
   assert.equal(done.reviewedBy, null, "日課の報告も、人間が完了にするか選ぶ(#268)");
+  assert.equal(done.status, "doing", "報告待ちは作業中のまま");
+  assert.equal(nextOf().length, 0, "次の回は完了にするまで作らない");
   reviewTask(t.id, "reject", "ログ未確認", "human");
-  const next = getDb().select().from(tasks).all().find((x) => x.recurFrom === t.id)!;
-  assert.equal(next.status, "todo");
+  assert.equal(getTask(t.id)!.status, "todo", "この回でやり直す");
   assert.throws(() => reviewTask(t.id, "undo", undefined, "human"));
-  updateTask(next.id, { status: "doing" }, AI);
-  const redo = updateTask(next.id, { status: "done" }, AI)!;
-  assert.equal(redo.reviewedBy, null, "差し戻し後のやり直しは人間が検収する");
+  updateTask(t.id, { status: "doing" }, AI);
+  const redo = completeTask(t.id, "やり直した", AI)!.task;
+  assert.equal(redo.reviewedBy, null, "差し戻し後のやり直しも人間が選ぶ");
+  reviewTask(t.id, "approve", undefined, "human");
+  assert.equal(getTask(t.id)!.completedBy, AI, "完了者は報告したAI");
+  assert.equal(nextOf().length, 1, "完了にすると次の回ができる");
 });
 
 test("取り決め: 他セッションの占有中は AI の書き込みを拒否する", () => {

@@ -219,7 +219,8 @@ check("takeover: open and mine", taken?.status === "todo" && taken?.assigneeType
 await d.locator(".app-toast .ghost-btn", { hasText: "取り消す" }).click();
 await d.waitForTimeout(1500);
 const back = (await req("GET", `/api/tasks/${tk.id}`)).json.task;
-check("takeover: undo returns the report", back?.status === "done" && back?.assigneeId === ai && back?.reviewedAt === null, JSON.stringify([back?.status, back?.assigneeId]));
+// 報告待ち(作業中のまま。#459)へ戻る
+check("takeover: undo returns the report", back?.status === "doing" && !!back?.reportedAt && back?.assigneeId === ai && back?.reviewedAt === null, JSON.stringify([back?.status, back?.assigneeId]));
 // offline: cached page, no list cache → message; queued undo
 await m.goto(`${B}/doing`);
 await m.evaluate(async () => { await navigator.serviceWorker.ready; });
