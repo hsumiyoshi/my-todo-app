@@ -1053,7 +1053,7 @@ const MUTANTS = [
   ["lib/voice/store.ts", "  if (t.length > max) throw new ValidationError(`${name}は${max}字までです`);", "  if (t.length >= max) throw new ValidationError(`${name}は${max}字までです`);", "R28-Q8 #398 上限ちょうどの題名・要約を断る"],
   ["lib/voice/store.ts", "  if (segs.length === 0) return { added: 0, conversationId: null };\n", "", "R28-Q9 #398 空の文しか無い送りで、空の会話を作る"],
   ["app/api/voice/omi/route.ts", "  if (raw.length > MAX_BODY) return", "  if (false) return", "R28-Q10 #398 Omi の受け口が大きすぎる送りを断らない"],
-  ["lib/lifelog/store.ts", "dedupe: `payment:${at}:${merchant}:${data.amount ?? \"\"}`", "dedupe: `payment:${at}:${merchant}`", "R28-Q11 #406 同じ時刻・店の、金額の違う決済を送り直しとみなして捨てる"],
+  ["lib/lifelog/store.ts", "dedupe: `payment:${at}:${merchant ?? \"\"}:${data.amount ?? \"\"}`", "dedupe: `payment:${at}:${merchant ?? \"\"}`", "R28-Q11 #406 同じ時刻・店の、金額の違う決済を送り直しとみなして捨てる"],
   ["lib/lifelog/store.ts", "amount !== null && amount >= 0 && amount <= 10_000_000 ?", "amount !== null && amount >= 0 ?", "R28-Q12 #406 1000万円を超える金額も残す"],
   ["lib/lifelog/store.ts", "    if (Date.parse(at) > now.getTime() + 86_400_000) throw new ValidationError(\"健康の date が先の日です\");\n", "", "R28-Q13 #406 先の日の健康を受ける"],
   ["lib/lifelog/store.ts", "WHERE day = ${day} ORDER BY at, id", "WHERE day = ${day} ORDER BY id", "R28-Q14 #406 1日の並びを受けた順にする(時刻の順でない)"],
@@ -1109,6 +1109,10 @@ const MUTANTS = [
   ["components/consultText.ts", "if (children.length) {", "if (true) {", "#435 サブタスクが無くても見出しを出す"],
   ["components/consultText.ts", "children.filter((c) => c.status === \"done\").length", "children.filter((c) => c.status !== \"done\").length", "#435 サブタスクの済んだ数を逆に数える"],
   ["components/consultText.ts", "c.status === \"done\" ? \"x\" : \" \"", "c.status !== \"todo\" ? \"x\" : \" \"", "#435 作業中のサブタスクにも済みの印を付ける"],
+  // #439 店名が空の決済も受ける(lifelog439.test.ts で塞ぐ。画面の「店名なし」は e2e lf439 が見る)
+  ["lib/lifelog/store.ts", "const name = str(o.merchant, \"店名\", 100);", "const name = str(o.merchant, \"店名\", 100, true);", "#439 店名が空の決済を断る"],
+  ["lib/lifelog/store.ts", "...(merchant ? { merchant } : {}),", "merchant: merchant ?? \"\",", "#439 空の店名を空の文字で持つ"],
+  ["lib/lifelog/store.ts", "dedupe: `payment:${at}:${merchant ?? \"\"}:", "dedupe: `payment:${at}::", "#439 送り直しの見分けで店名を見ない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

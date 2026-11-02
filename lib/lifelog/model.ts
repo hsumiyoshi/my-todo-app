@@ -30,7 +30,8 @@ export interface LocationData {
 }
 
 export interface PaymentData {
-  merchant: string;
+  /** 店名。空で届いた決済は持たない(#439: ウォレットの取引の作動で、店名が空のまま届くことがある) */
+  merchant?: string;
   /** 円 */
   amount?: number;
   /** カードの名前(番号は入れない。長い数字は伏せる) */

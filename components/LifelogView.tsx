@@ -335,7 +335,8 @@ function Line({ e }: { e: LifelogEvent }) {
     return (
       <>
         <span className="lifelog-main">
-          {d.merchant}
+          {/* 店名が空で届いた決済(#439)。空だったことが分かるように出す */}
+          {d.merchant ?? <span className="lifelog-no-merchant">店名なし</span>}
           {d.amount !== undefined && <span className="lifelog-amount"> {yen(d.amount)}</span>}
         </span>
         {d.card && <span className="lifelog-sub">{d.card}</span>}

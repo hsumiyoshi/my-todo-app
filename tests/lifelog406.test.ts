@@ -141,7 +141,8 @@ test("受けない物: 種類が無い・位置が数でない・アプリの開
   assert.throws(() => receive({ type: "location", at: "2031-03-02T10:00:00Z", lat: "北", lon: 1 }, NOW), /lat/);
   assert.throws(() => receive({ type: "location", at: "2031-03-02T10:00:00Z", lat: 91, lon: 1 }, NOW), /lat/);
   assert.throws(() => receive({ type: "app", at: "2031-03-02T10:00:00Z", app: "X", action: "swipe" }, NOW), /action/);
-  assert.throws(() => receive({ type: "payment", at: "2031-03-02T10:00:00Z", merchant: " " }, NOW), /店名/);
+  // 店名が空の決済は受ける(#439)。文字でない店名は断る
+  assert.throws(() => receive({ type: "payment", at: "2031-03-02T10:00:00Z", merchant: 7 }, NOW), /店名/);
   assert.throws(() => receive({ type: "health", date: "2031-02-30" }, NOW), /date/);
   assert.throws(
     () =>

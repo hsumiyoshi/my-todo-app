@@ -9761,6 +9761,11 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+/* 店名が空で届いた決済(#439)。店名の代わりに薄く出す */
+.lifelog-no-merchant {
+  color: var(--text-3);
+  font-style: normal;
+}
 .lifelog-del {
   font-size: var(--fs-xs);
   color: var(--text-3);
