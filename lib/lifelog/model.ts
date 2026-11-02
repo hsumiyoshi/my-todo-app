@@ -43,11 +43,18 @@ export interface AppData {
   action: "open" | "close";
 }
 
+/** 健康の値の名前(送り手が送る名前) */
+export const HEALTH_FIELDS = ["steps", "distance_km", "floors"] as const;
+export type HealthField = (typeof HEALTH_FIELDS)[number];
+export const HEALTH_FIELD_LABELS: Record<HealthField, string> = { steps: "歩数", distance_km: "距離", floors: "階数" };
+
 export interface HealthData {
   steps?: number;
   /** km */
   distanceKm?: number;
   floors?: number;
+  /** 送られたが数として読めなかった値と、送られた文字(40字まで)。人間が画面で送り手の形を確かめる(#445) */
+  unread?: { field: HealthField; raw: string }[];
 }
 
 export interface WebData {

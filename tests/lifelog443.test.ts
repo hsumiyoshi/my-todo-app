@@ -62,8 +62,8 @@ test("健康は、受けた日付と受けた時刻を新しい日から返す�
   const s = intakeSummary(now);
   assert.equal(INTAKE_HEALTH_DAYS, 14);
   assert.deepEqual(s.healthDays, [
-    { day: "2031-07-19", receivedAt: now.toISOString() },
-    { day: "2031-07-07", receivedAt: now.toISOString() },
+    { day: "2031-07-19", receivedAt: now.toISOString(), read: ["steps"], unread: [] },
+    { day: "2031-07-07", receivedAt: now.toISOString(), read: ["steps"], unread: [] },
   ]);
 });
 

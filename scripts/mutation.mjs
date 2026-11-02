@@ -1138,6 +1138,20 @@ const MUTANTS = [
   ["lib/lifelog/store.ts", "(INTAKE_HEALTH_DAYS - 1) * 86_400_000", "INTAKE_HEALTH_DAYS * 86_400_000", "#443 健康の日付を15日分返す"],
   ["lib/lifelog/store.ts", "WHERE kind = 'health' AND day >= ${from} ORDER BY day DESC", "WHERE kind = 'health' AND day >= ${from} ORDER BY day", "#443 健康の日付を古い順に返す"],
   ["lib/lifelog/store.ts", "  return { kinds, healthDays, lastRefused: getMeta<IntakeRefused>(\"last_refused\") };", "  return { kinds, healthDays, lastRefused: null };", "#443 最後に断った時刻と理由を返さない"],
+  // #445 健康の値の単位と、読めなかった値(lifelog445.test.ts で塞ぐ。画面は e2e hl445 が見る)
+  ["lib/lifelog/store.ts", "  return m && rate !== undefined ? Number(m[1]) * rate : null;", "  return m && rate !== undefined ? Number(m[1]) : null;", "#445 m を km に直さない"],
+  ["lib/lifelog/store.ts", "v.normalize(\"NFKC\").replace(/[,\\s]/g, \"\").toLowerCase()", "v.normalize(\"NFKC\").replace(/[\\s]/g, \"\").toLowerCase()", "#445 カンマを外さない"],
+  ["lib/lifelog/store.ts", "v.normalize(\"NFKC\").replace(/[,\\s]/g, \"\").toLowerCase()", "v.replace(/[,\\s]/g, \"\").toLowerCase()", "#445 全角の数字を読まない"],
+  ["lib/lifelog/store.ts", "v.normalize(\"NFKC\").replace(/[,\\s]/g, \"\").toLowerCase()", "v.normalize(\"NFKC\").replace(/[,\\s]/g, \"\")", "#445 大文字の単位を読まない"],
+  ["lib/lifelog/store.ts", "/^(\\d+(?:\\.\\d+)?)([^\\d.]*)$/", "/^(\\d+)([^\\d.]*)$/", "#445 小数を読まない"],
+  ["lib/lifelog/store.ts", "  if (typeof v === \"number\") return Number.isFinite(v) && v >= 0 ? v : null;\n  if (typeof v !== \"string\") return null;\n  // 全角", "  if (typeof v === \"number\") return Number.isFinite(v) ? v : null;\n  if (typeof v !== \"string\") return null;\n  // 全角", "#445 負の数を読む"],
+  ["lib/lifelog/store.ts", "      if (v === undefined || v === null || (typeof v === \"string\" && v.trim() === \"\")) return null;\n      const n = healthNum", "      if (v === undefined || v === null) return null;\n      const n = healthNum", "#445 空の値を読めなかった値にする"],
+  ["lib/lifelog/store.ts", "      if (n === null) unread.push(", "      if (n === -1) unread.push(", "#445 読めなかった値を残さない"],
+  ["lib/lifelog/store.ts", ".slice(0, 40)) });", ".slice(0, 400)) });", "#445 送られた文字を40字で切らない"],
+  ["lib/lifelog/store.ts", "raw: maskDigits((typeof v", "raw: ((typeof v", "#445 送られた文字の長い数字を伏せない"],
+  ["lib/lifelog/store.ts", "    if (unread.length) data.unread = unread;", "    data.unread = unread;", "#445 読めなかった値が無くても空の欄を残す"],
+  ["lib/lifelog/store.ts", "(f === \"steps\" ? h.steps : f === \"distance_km\" ? h.distanceKm : h.floors)", "(f === \"steps\" ? h.steps : h.distanceKm)", "#445 読めた値の名前を取り違える"],
+  ["lib/lifelog/store.ts", "unread: (h.unread ?? []).map((u) => u.field) };", "unread: [] };", "#445 読めなかった値の名前を返さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

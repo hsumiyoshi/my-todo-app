@@ -9715,6 +9715,11 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+.lifelog-health-unread {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--warning-text);
+}
 .lifelog-error {
   color: var(--danger);
   font-size: var(--fs-sm);
