@@ -22,6 +22,8 @@ primary_region = "nrt"
   auto_start_machines = true
   min_machines_running = 0
 
+# メモリは 512MB(#456)。256MB ではアプリだけで約130MB使い、空きが尽きると
+# アプリとデータベースのファイルをディスクから読み直し続け、全画面が数十秒止まった
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"
+  memory = "512mb"
