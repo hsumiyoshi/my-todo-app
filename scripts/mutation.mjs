@@ -1125,6 +1125,13 @@ const MUTANTS = [
   ["app/api/questions/[id]/answer/route.ts", "    removeAttachments(added);\n    if (err instanceof ValidationError) {", "    if (err instanceof ValidationError) {", "#440 回答が断られても、足した写真を残す"],
   ["app/api/questions/[id]/answer/route.ts", "      body.answer = [String(body.answer ?? \"\").trim(), attachmentNote(images.length, from)].filter(Boolean).join(\"\\n\\n\");", "      void from;", "#440 答えの文で、AIに写真を知らせない"],
   ["app/api/questions/[id]/answer/route.ts", "      if (!taskId) return NextResponse.json({ error: \"not found\" }, { status: 404 });", "      if (false) return NextResponse.json({ error: \"not found\" }, { status: 404 });", "#440 無い質問の写真を 404 で断らない"],
+  // #442 乗った・降りた点を道順の寄る点にする(trackmap442.test.ts で塞ぐ)
+  ["lib/lifelog/trackMap.ts", "  for (const i of ends) if (chosen.length < 3 && !chosen.includes(i)) chosen.push(i);", "  void ends;", "#442 乗った・降りた点を寄る点にしない"],
+  ["lib/lifelog/trackMap.ts", "[...rides.map((r) => r.alight), ...rides.map((r) => r.board)]", "[...rides.map((r) => r.board), ...rides.map((r) => r.alight)]", "#442 降りた点より乗った点を先に選ぶ"],
+  ["lib/lifelog/trackMap.ts", ".filter((i) => i > 0 && i < last);", ".filter((i) => i > 0);", "#442 着いた点も寄る点にする"],
+  ["lib/lifelog/trackMap.ts", "    if (count >= 2) rides.push({ board, alight });", "    if (count >= 1) rides.push({ board, alight });", "#442 乗り物の点1つだけでも区間にする"],
+  ["lib/lifelog/trackMap.ts", "    } else if (m.some((x) => OFF_BOARD.includes(x))) close();", "    } else close();", "#442 停車・動きの無い点で区間を切る"],
+  ["lib/lifelog/trackMap.ts", "const OFF_BOARD = [\"walking\", \"running\", \"cycling\"];", "const OFF_BOARD = [\"walking\"];", "#442 走る・自転車で区間を切らない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

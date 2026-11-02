@@ -248,16 +248,47 @@ export function pickStops(points: { lat: number; lon: number }[], max: number): 
   return [...new Set(picked)].sort((x, y) => x - y);
 }
 
+/** 乗り物の区間を切る動き。止まっている(駅での停車)と、動きの無い点では切らない */
+const OFF_BOARD = ["walking", "running", "cycling"];
+
+/**
+ * 乗り物(Overland の driving)の区間の、最初と最後の点(#442)。電車に乗った・降りた駅の辺りになる。
+ * 乗り物の点が2つ以上ある区間だけを返す(1点だけの「乗り物」は、自転車などの読み違いのことがある。#425)。
+ * points は古い順。返すのは points の中の位置
+ */
+export function rideEnds(points: { motion?: string[] }[]): { board: number; alight: number }[] {
+  const rides: { board: number; alight: number }[] = [];
+  let board = -1;
+  let alight = -1;
+  let count = 0;
+  const close = () => {
+    if (count >= 2) rides.push({ board, alight });
+    board = alight = -1;
+    count = 0;
+  };
+  points.forEach((p, i) => {
+    const m = p.motion ?? [];
+    if (m.includes("driving")) {
+      if (board < 0) board = i;
+      alight = i;
+      count++;
+    } else if (m.some((x) => OFF_BOARD.includes(x))) close();
+  });
+  close();
+  return rides;
+}
+
 /** Google マップの道順の移動手段。Overland の動きから選ぶ */
 const TRAVEL_MODES: Record<string, string> = { cycling: "bicycling", walking: "walking", running: "walking", driving: "driving" };
 
 /**
  * 点を通る道順を Google マップで開く URL(#423)。Google マップは道に沿って引き直すので、記録の線そのものではない。
  * 途中に寄れる点は、スマホのブラウザでは3つまでなので、長くいた所(stays。長い順)を先に選び(#429)、
- * 足りない分を線の形を一番変える点(pickStops)で埋める。出発・着きと同じ所にいた分は寄る点にしない。
+ * 次に乗り物を降りた点・乗った点(#442: 電車で降りた四ツ谷駅を、道順が通らなかった)、
+ * 足りない分を線の形を一番変える点(pickStops)で埋める。出発・着きと同じ所の点は寄る点にしない。
  * points は古い順。2点未満なら null
  */
-export function routeUrl(points: { lat: number; lon: number }[], motion?: string, stays: Stay[] = []): string | null {
+export function routeUrl(points: { lat: number; lon: number; motion?: string[] }[], motion?: string, stays: Stay[] = []): string | null {
   if (points.length < 2) return null;
   const at = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
   const last = points.length - 1;
@@ -266,6 +297,9 @@ export function routeUrl(points: { lat: number; lon: number }[], motion?: string
     .sort((a, b) => b.minutes - a.minutes)
     .slice(0, 3)
     .map((s) => s.from);
+  const rides = rideEnds(points);
+  const ends = [...rides.map((r) => r.alight), ...rides.map((r) => r.board)].filter((i) => i > 0 && i < last);
+  for (const i of ends) if (chosen.length < 3 && !chosen.includes(i)) chosen.push(i);
   for (const i of pickStops(points, 3)) if (chosen.length < 3 && !chosen.includes(i)) chosen.push(i);
   const stops = chosen.sort((a, b) => a - b).map((i) => points[i]);
   const q = new URLSearchParams({ api: "1", origin: at(points[0]), destination: at(points[points.length - 1]) });
