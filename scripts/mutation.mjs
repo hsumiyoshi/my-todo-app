@@ -1102,18 +1102,13 @@ const MUTANTS = [
   ["app/api/review/[id]/route.ts", "    removeAttachments(added);\n    if (err instanceof ValidationError) {", "    if (err instanceof ValidationError) {", "#430 判断が断られても、足した写真を残す"],
   ["app/api/review/[id]/route.ts", "      body.reason = [String(body.reason ?? \"\").trim(), attachmentNote(images.length, from)].filter(Boolean).join(\"\\n\\n\");", "      void from;", "#430 続けて頼む文で、AIに写真を知らせない"],
   // #435 相談用にコピー(consult435.test.ts で塞ぐ。ボタンは e2e cp435 が見る)
-  ["components/consultText.ts", "const indent = (text: string) => text.trim().replace(/\\n/g, \"\\n  \");", "const indent = (text: string) => text.trim();", "#435 複数行のコメントを字下げしない"],
-  ["components/consultText.ts", "task.seq !== null ? ` #${task.seq}` : \"\"", "task.seq ? ` #${task.seq}` : \"x\"", "#435 番号の無いタスクに印を付ける"],
-  ["components/consultText.ts", "(task.assigneeId ? actorInfo(`ai:${task.assigneeId}`).label : \"AI(だれでも)\")", "\"AI(だれでも)\"", "#435 名指しのAIの名前を書かない"],
-  ["components/consultText.ts", "task.priority !== null ? `P${task.priority}` : null", "task.priority ? `P${task.priority}` : null", "#435 優先度P0を書かない"],
-  ["components/consultText.ts", "task.estimateMin ? `${task.estimateMin}分` : null", "task.estimateMin !== null ? `${task.estimateMin}分` : null", "#435 見積り0分を書く"],
-  ["components/consultText.ts", "...facts.filter(([, v]) => v).map(", "...facts.map(", "#435 空の欄も書く"],
+  ["components/consultText.ts", "const lines = [`タスク: ${task.title.trim()}`];", "const lines = [`タスク: ${task.title}`];", "#435 題名の前後の空白を残す"],
   ["components/consultText.ts", "if (body?.trim()) lines.push(\"\", `【${label}】`, body.trim());", "if (body) lines.push(\"\", `【${label}】`, body);", "#435 文の欄の前後の空白を残し、空白だけの欄に見出しを出す"],
+  ["components/consultText.ts", "section(\"説明\", task.description);", "section(\"説明\", task.aiDigest);", "#435 説明の代わりにAIの要約を入れる"],
+  ["components/consultText.ts", "section(\"受け入れ条件\", task.acceptance);", "void section;", "#435 受け入れ条件を入れない"],
+  ["components/consultText.ts", "if (children.length) {", "if (true) {", "#435 サブタスクが無くても見出しを出す"],
   ["components/consultText.ts", "children.filter((c) => c.status === \"done\").length", "children.filter((c) => c.status !== \"done\").length", "#435 サブタスクの済んだ数を逆に数える"],
-  ["components/consultText.ts", ".filter((x) => x.text.trim())", ".filter((x) => x.text)", "#435 空白だけのコメントも入れる"],
-  ["components/consultText.ts", ".sort((a, b) => a.c.createdAt.localeCompare(b.c.createdAt));", ".sort((a, b) => b.c.createdAt.localeCompare(a.c.createdAt));", "#435 やりとりを新しい順に並べる"],
-  ["components/consultText.ts", "said.slice(-CONSULT_COMMENTS)", "said.slice(0, CONSULT_COMMENTS)", "#435 やりとりの古い物から入れる"],
-  ["components/consultText.ts", "`【やりとり(${left ? `新しい", "`【やりとり(${false ? `新しい", "#435 省いた数を書かない"],
+  ["components/consultText.ts", "c.status === \"done\" ? \"x\" : \" \"", "c.status !== \"todo\" ? \"x\" : \" \"", "#435 作業中のサブタスクにも済みの印を付ける"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
