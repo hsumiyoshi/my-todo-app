@@ -1113,6 +1113,12 @@ const MUTANTS = [
   ["lib/lifelog/store.ts", "const name = str(o.merchant, \"店名\", 100);", "const name = str(o.merchant, \"店名\", 100, true);", "#439 店名が空の決済を断る"],
   ["lib/lifelog/store.ts", "...(merchant ? { merchant } : {}),", "merchant: merchant ?? \"\",", "#439 空の店名を空の文字で持つ"],
   ["lib/lifelog/store.ts", "dedupe: `payment:${at}:${merchant ?? \"\"}:", "dedupe: `payment:${at}::", "#439 送り直しの見分けで店名を見ない"],
+  // #438 道の途中の点は位置ずれにしない(trackmap422.test.ts で塞ぐ)
+  ["lib/lifelog/trackMap.ts", "if (next && tooFast(prev, p) && !tooFast(prev, next) && detour(prev, p, next)) {", "if (next && tooFast(prev, p) && !tooFast(prev, next)) {", "#438 道の途中の点も位置ずれにする"],
+  ["lib/lifelog/trackMap.ts", "> Math.max(DETOUR_MIN_M, direct / 2);", "> DETOUR_MIN_M;", "#438 回り道の下限を前後の距離で広げない"],
+  ["lib/lifelog/trackMap.ts", "> Math.max(DETOUR_MIN_M, direct / 2);", "> direct / 2;", "#438 回り道の下限 500m を見ない"],
+  ["lib/lifelog/trackMap.ts", "const DETOUR_MIN_M = 500;", "const DETOUR_MIN_M = 1000;", "#438 回り道の下限を 1km にする"],
+  ["lib/lifelog/trackMap.ts", "distanceM(prev, p) + distanceM(p, next) - direct >", "distanceM(prev, p) + distanceM(p, next) >", "#438 回り道からまっすぐの距離を引かない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

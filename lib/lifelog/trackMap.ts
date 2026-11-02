@@ -101,6 +101,17 @@ const seconds = (a: TrackPoint, b: TrackPoint) => Math.max(1, Math.abs(Date.pars
 /** a から b へ動くのに要る速さ(m/s)。両方の誤差の分は動かなくてよいとみなす */
 const needSpeed = (a: TrackPoint, b: TrackPoint) => Math.max(0, distanceM(a, b) - (a.accuracy ?? 0) - (b.accuracy ?? 0)) / seconds(a, b);
 const tooFast = (a: TrackPoint, b: TrackPoint) => needSpeed(a, b) > Math.max(JUMP_SPEED, 3 * Math.max(a.speed ?? 0, b.speed ?? 0, 0));
+/** 回り道とみなす長さの下限(m)。前の点から次の点へ、その点を通ると、まっすぐ行くより何m長くなるか */
+const DETOUR_MIN_M = 500;
+/**
+ * その点を通ると、前の点から次の点へ大きな回り道になるか(#438)。
+ * 道の途中にある点(電車で着いた駅など)は、時刻の間隔のせいで速く見えても、位置ずれにしない。
+ * 回り道の長さが 500m と、前の点から次の点までの半分の、大きい方を超えた時だけ、回り道とみなす
+ */
+const detour = (prev: TrackPoint, p: TrackPoint, next: TrackPoint) => {
+  const direct = distanceM(prev, next);
+  return distanceM(prev, p) + distanceM(p, next) - direct > Math.max(DETOUR_MIN_M, direct / 2);
+};
 /** 位置ずれの点の、前の点からの間(秒・m)。画面に「30秒で2.2km」のように出す */
 export interface TrackGap {
   seconds: number;
@@ -114,7 +125,8 @@ const gap = (a: TrackPoint, b: TrackPoint): TrackGap => ({
 /**
  * 位置ずれの点を見つける(#423)。iPhone は、記録を再開した直後などに、実際と離れた場所の点を1つだけ渡すことがある。
  * 時刻は計測した時刻(Overland の timestamp)で、受けた時刻ではない。
- * 前の点からその点へは速すぎて行けず、その点を飛ばせば次の点へふつうに行ける時、その点を「位置ずれの点」とする。
+ * 前の点からその点へは速すぎて行けず、その点を飛ばせば次の点へふつうに行け、その点が大きな回り道になる時、その点を「位置ずれの点」とする。
+ * 回り道を見るのは #438 から。電車で着いた駅の点が、速さが届かないため位置ずれと見られ、駅が線から消えた
  * どちらがずれたか決められない時(次の点も遠い・最後の点)は、線に残す。2点以上続けてずれた時も残す。
  * points は古い順。返すのは、位置ずれの点の番号(points の中の位置)と、前の点からの間
  */
@@ -131,7 +143,7 @@ export function findJumps(points: TrackPoint[]): Map<number, TrackGap> {
   for (let i = start + 1; i < points.length; i++) {
     const p = points[i];
     const next = points[i + 1];
-    if (next && tooFast(prev, p) && !tooFast(prev, next)) {
+    if (next && tooFast(prev, p) && !tooFast(prev, next) && detour(prev, p, next)) {
       jumps.set(i, gap(prev, p));
       continue;
     }
