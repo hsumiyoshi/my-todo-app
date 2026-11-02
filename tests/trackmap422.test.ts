@@ -139,8 +139,21 @@ test("findJumps: the accuracy of both points is allowed for, and the reported sp
   // 秒速40m の電車が速さを送っていれば、1分で2.4km 進み、次の駅で止まっても位置ずれにしない
   const train = [pt(0, 0, 0, { speed: 40 }), pt(2400, 0, 60, { speed: 40 }), pt(2600, 0, 300, { speed: 0 })];
   assert.equal(findJumps(train).size, 0);
-  // 同じ動きでも、速さが届いていなければ、2点目は前後とつながらない
-  assert.deepEqual([...findJumps(train.map(({ speed: _s, ...p }) => p)).keys()], [1]);
+  // 速さが届いていなくても、2点目は前後の点の道の途中にあるので残す(#438。前は位置ずれにして、着いた駅が線から消えた)
+  assert.equal(findJumps(train.map(({ speed: _s, ...p }) => p)).size, 0);
+});
+
+test("findJumps: a point on the way between its neighbours is kept however fast it looks; only a big detour is a jump (#438)", () => {
+  // 前の点と次の点の真ん中から、横へ y m ずれた点。前の点から5秒で着いたように見える(速すぎる)
+  const side = (direct: number, y: number, s: number, last: number) => [pt(0, 0, 0), pt(direct / 2, y, s), pt(direct, 0, last)];
+  // 前後が 600m の時は、回り道 500m までは残す(回り道は約450m と約600m)
+  assert.equal(findJumps(side(600, 430, 5, 120)).size, 0);
+  assert.deepEqual([...findJumps(side(600, 520, 5, 120)).keys()], [1]);
+  // 前後が 2km の時は、その半分の 1km までは残す(回り道は約800m と約1200m)
+  assert.equal(findJumps(side(2000, 980, 10, 300)).size, 0);
+  assert.deepEqual([...findJumps(side(2000, 1250, 10, 300)).keys()], [1]);
+  // 次の点を通り越して戻る点は、道の途中ではないので位置ずれにする
+  assert.deepEqual([...findJumps([pt(0, 0, 0), pt(3000, 0, 20), pt(1000, 0, 300)]).keys()], [1]);
 });
 
 test("routeUrl: opens Google Maps directions from the first to the last point, with up to 3 stops", () => {
