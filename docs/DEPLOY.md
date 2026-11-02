@@ -36,6 +36,18 @@ fly deploy
 注意: ボリュームは1つ=マシン1台構成にすること(`fly scale count 1`)。
 SQLite なので複数台に増やしてはいけない。
 
+メモリは 512MB にする(`fly.toml` の `[[vm]]`。#456)。256MB では次のように詰まった。
+
+- 【状況】2026-11-02 の夜、全画面が重くなり、1回の表示に最大54秒かかった。機械は落ちていない
+- 【原因】アプリだけで約130MBを使い、空きメモリが尽きた。追い出したアプリとデータベースのファイルを、ディスクから読み直し続けた
+- 【根拠】Fly のメトリクスで、22時から次の3つが同時に増えた(どれも累計)。CPU の制限(`fly_instance_cpu_throttle`)は0のままだった
+  - メモリ待ちで全処理が止まった時間(`fly_instance_memory_pressure_full`): 22時までは0、その後に約8千万まで増えた(マイクロ秒なら約80秒)
+  - ディスクの読み込み(`fly_instance_disk_sectors_read`): 約800万セクタ(約4GB)
+  - ディスクの読み込みが速度制限にかかった回数(`fly_instance_block_rate_limiter_throttled_events`): 約3万8千回
+- 【費用】Fly の料金表(米国の地域)では、256MB が月 $2.19、512MB が月 $3.69
+
+`fly deploy` は `fly.toml` の大きさを機械に当てる。`fly.toml` を 256MB に戻すと、次の反映で機械も 256MB に戻る。
+
 ### AIセッションからの反映(sumiyoshi-todo)
 
 開発AIは、反映を `scripts/deploy-fly.sh` の1本で行う。
