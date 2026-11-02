@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import { showToast } from "./taskActions";
@@ -180,6 +181,9 @@ function rowsOf(events: LifelogEvent[]): Row[] {
   return rows;
 }
 
+/** 線の地図を画面いっぱいに開く(#442)。地図の部品(Leaflet)は、開いた時だけ読む */
+const TrackMapLarge = dynamic(() => import("./TrackMapLarge"), { ssr: false });
+
 /** 開いた時に出す明細の数。10秒ごとの点では1時間で数百件になり、画面が何千 px にも伸びた(28回目) */
 const POINTS_SHOWN = 30;
 
@@ -196,9 +200,12 @@ function TrackMap({ points, skipped, stays }: { points: LocationData[]; skipped:
   const v = fitTrack(points, MAP_W, MAP_H);
   const first = v.line[0];
   const last = v.line[v.line.length - 1];
+  // 押すと、ずらす・拡大縮小できる大きな地図で開く(#442)
+  const [big, setBig] = useState(false);
   return (
     <figure className="lifelog-map">
-      <div className="lifelog-map-frame">
+      {big && <TrackMapLarge points={points} stays={stays} onClose={() => setBig(false)} />}
+      <div className="lifelog-map-frame" role="button" tabIndex={0} aria-label="線の地図を大きく開く" onClick={() => setBig(true)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setBig(true)}>
         {v.tiles.map((t) => (
           // eslint-disable-next-line @next/next/no-img-element -- 地図の画像は変換しない(画像の変換の入口は閉じている)
           <img key={`${t.left},${t.top}`} src={t.url} alt="" loading="lazy" referrerPolicy="strict-origin" style={{ left: pct(t.left, MAP_W), top: pct(t.top, MAP_H), width: pct(256, MAP_W), height: pct(256, MAP_H) }} />
@@ -223,6 +230,9 @@ function TrackMap({ points, skipped, stays }: { points: LocationData[]; skipped:
         </svg>
       </div>
       <figcaption>
+        <button type="button" className="link-btn lifelog-map-open" onClick={() => setBig(true)}>
+          地図を大きく開く
+        </button>{" "}
         白い丸が最初、色の丸が最後の点。{stays.length > 0 ? "番号は長くいた所。" : ""}{skipped > 0 ? `位置ずれの点${skipped}件は線に入れていない。` : ""}地図 ©{" "}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           OpenStreetMap
