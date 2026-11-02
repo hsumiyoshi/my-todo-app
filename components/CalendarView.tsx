@@ -35,6 +35,7 @@ import {
   toLocalDatetime,
   todayLocal,
 } from "./TimelinePane";
+import { datedOn } from "@/lib/datedItems";
 
 export type CalendarMode = "week" | "month";
 
@@ -85,13 +86,12 @@ interface DayItem {
 
 function itemsOn(tasks: ApiTask[], day: string): DayItem[] {
   const blocks: DayItem[] = [];
-  const dated: DayItem[] = [];
   for (const t of tasks) {
     if (t.timeBlockStart?.startsWith(day)) blocks.push({ task: t, kind: "block", startMin: minutesOf(t.timeBlockStart) });
-    else if (t.scheduledDate === day) dated.push({ task: t, kind: "scheduled" });
-    // 締切は、予定日やタイムブロックと別の日なら締切の日にも出す
-    if (t.dueDate === day && !t.timeBlockStart?.startsWith(day) && t.scheduledDate !== day) dated.push({ task: t, kind: "due" });
   }
+  // 時刻の無い物(予定日・締切)は、日のタイムラインの終日の行と同じ決まりで選ぶ(lib/datedItems.ts)。
+  // 締切は、予定日やタイムブロックと別の日なら締切の日にも出す
+  const dated: DayItem[] = datedOn(tasks, day);
   blocks.sort((a, b) => a.startMin! - b.startMin!);
   // 済んだ物は後ろへ回す(終日の行・月のマスが完了で埋まり、残りが見えなかった)
   const all = [...blocks, ...dated];

@@ -1182,6 +1182,10 @@ const MUTANTS = [
   ["lib/lifelog/week.ts", "points: [...(carry ? [carry] : []), ...rows", "points: [...rows", "#448 週の前の最後の点を使わない"],
   ["lib/lifelog/week.ts", "if (!getWeeklySettings().aiRead) throw", "if (false) throw", "#448 人間が止めても AI に返す"],
   ["lib/lifelog/model.ts", "return addDays(day, -((dow + 6) % 7));", "return addDays(day, -dow);", "#448 週を日曜から数える"],
+  // #451 時刻の無い予定(datedItems451.test.ts で塞ぐ。日の画面と週の画面は e2e tl451 が見る)
+  ["lib/datedItems.ts", "    if (t.timeBlockStart?.startsWith(day)) continue;\n", "", "#451 その日に時間枠がある物も終日に出す"],
+  ["lib/datedItems.ts", "    else if (t.dueDate === day)", "    if (t.dueDate === day)", "#451 予定日がその日の物を、締切でも重ねて出す"],
+  ["lib/datedItems.ts", "out.push({ task: t, kind: \"due\" })", "out.push({ task: t, kind: \"scheduled\" })", "#451 締切を予定として出す"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
