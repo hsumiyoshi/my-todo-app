@@ -1229,6 +1229,10 @@ const MUTANTS = [
   ["lib/db.ts", "  if (before.free < minFree || before.ratio < minRatio) return null;\n", "", "#457 空きが少なくても詰める"],
   ["lib/db.ts", "  db.run(sql`VACUUM`);\n", "", "#457 詰めない"],
   ["lib/reminderJob.ts", ", ...(compacted ? { compacted } : {})", "", "#457 詰めたことを毎時の作業の結果に出さない"],
+  // #458 続き: 頼む AI を選ぶ(prep458.test.ts で塞ぐ。選ぶ欄は e2e pr458 が見る)
+  ["lib/prep.ts", '  if (chosen !== undefined && (chosen.length > 200 || /^ai:|\\s/.test(chosen))) throw new ValidationError("頼む AI の名前が正しくありません");\n', "", "#458 おかしな AI の名前も通す"],
+  ["lib/prep.ts", "const assigneeId = chosen !== undefined ? chosen : ", "const assigneeId = ", "#458 選んだ AI を使わない"],
+  ["app/api/tasks/[id]/prep/route.ts", 'typeof body.assigneeId === "string" ? body.assigneeId : undefined', "undefined", "#458 窓口で選んだ AI を渡さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

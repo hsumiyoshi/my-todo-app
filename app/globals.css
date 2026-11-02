@@ -1556,6 +1556,10 @@ textarea.title-input {
   white-space: pre-wrap;
   font-size: var(--fs-sm);
 }
+.prep-ask select {
+  margin-bottom: 4px;
+  max-width: 100%;
+}
 .prep-ask textarea {
   width: 100%;
   font: inherit;

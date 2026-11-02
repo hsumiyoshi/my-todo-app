@@ -11,9 +11,15 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (actor !== "human") return NextResponse.json({ error: "下調べを頼むのは人間です" }, { status: 403 });
   const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as { note?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { note?: unknown; assigneeId?: unknown };
   try {
-    const res = requestPrep(id, typeof body.note === "string" ? body.note : undefined, actor);
+    // assigneeId: 頼む AI。空文字は名指しなし。無ければ元のタスクの名指しに合わせる
+    const res = requestPrep(
+      id,
+      typeof body.note === "string" ? body.note : undefined,
+      actor,
+      typeof body.assigneeId === "string" ? body.assigneeId : undefined,
+    );
     if (!res) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json(res, { status: res.created ? 201 : 200 });
   } catch (e) {

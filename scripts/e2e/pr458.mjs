@@ -58,7 +58,12 @@ const row = p.locator(`#ai-thread-${aiTask.id}`);
 await row.waitFor({ timeout: 10_000 });
 check("the waiting row offers prep", (await row.getByRole("button", { name: "先に下調べを頼む" }).count()) === 1);
 await row.getByRole("button", { name: "先に下調べを頼む" }).click();
-await p.locator(".app-toast", { hasText: "の下調べを AI に頼みました" }).waitFor({ timeout: 10_000 });
+// 頼む AI を選べる。最初はこの列の AI
+const pick = row.getByLabel("下調べを頼む AI");
+check("the AI picker starts on this column's AI", (await pick.inputValue()) === AI, await pick.inputValue());
+await pick.selectOption("claude-code:private");
+await row.getByRole("button", { name: "AI に頼む" }).click();
+await p.locator(".app-toast", { hasText: "として" }).waitFor({ timeout: 10_000 });
 const parent = (await req("GET", `/api/tasks/${aiTask.id}`)).json;
 check(
   "the original task moves to me and keeps its date",
@@ -68,9 +73,9 @@ check(
 check("one prep task was made", parent.prep.length === 1, JSON.stringify(parent.prep));
 const child = (await req("GET", `/api/tasks/${parent.prep[0].id}`)).json.task;
 check(
-  "the prep task goes to the same AI now, due on my work day",
+  "the prep task goes to the chosen AI now, due on my work day",
   child.assigneeType === "ai" &&
-    child.assigneeId === AI &&
+    child.assigneeId === "claude-code:private" &&
     child.scheduledDate === null &&
     child.dueDate === day(6) &&
     child.tags.includes("下調べ"),
@@ -79,6 +84,8 @@ check(
 await p.reload();
 await p.waitForTimeout(1500);
 if (await tab.count()) await tab.first().click();
+const priv = p.locator('[role="tab"]', { hasText: "プライベートAI" });
+if (await priv.count()) await priv.first().click();
 await p.locator(`#ai-thread-${child.id}`).waitFor({ timeout: 10_000 });
 check("the prep task shows in the AI's turn", (await p.locator(`#ai-thread-${child.id}`).count()) === 1);
 await p.screenshot({ path: `${SP}/pr458-ai.png` });
@@ -87,7 +94,7 @@ await p.screenshot({ path: `${SP}/pr458-ai.png` });
 const mcp = new Client({ name: "pr458", version: "1" });
 await mcp.connect(
   new StreamableHTTPClientTransport(new URL(`${B}/api/mcp`), {
-    requestInit: { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": AI } },
+    requestInit: { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:private" } },
   }),
 );
 await mcp.callTool({ name: "claim_task", arguments: { task_id: child.id } });
@@ -115,18 +122,20 @@ check(
   "the form explains that the date stays mine",
   (await ask.locator(".prep-hint").textContent()).includes("予定日は自分の作業日として残ります"),
 );
+check("on my own task the picker starts on any AI", (await ask.getByLabel("下調べを頼む AI").inputValue()) === "");
+await ask.getByLabel("下調べを頼む AI").selectOption(AI);
 await ask.getByLabel("下調べで頼みたいこと").fill("相場を3社分");
 await ask.getByRole("button", { name: "AI に頼む" }).click();
-await q.locator(".app-toast", { hasText: "として AI に頼みました" }).waitFor({ timeout: 10_000 });
+await q.locator(".app-toast", { hasText: "として" }).waitFor({ timeout: 10_000 });
 await ask.locator(".prep-item").first().waitFor({ timeout: 10_000 });
 check("the detail shows the prep in progress", (await ask.locator(".prep-state").first().textContent()) === "AIが下調べ中");
 check("no second ask while one is open", (await ask.getByRole("button", { name: "先に下調べを頼む" }).count()) === 0);
 const minePrep = (await req("GET", `/api/tasks/${mine.id}`)).json;
 const mineChild = (await req("GET", `/api/tasks/${minePrep.prep[0].id}`)).json.task;
 check(
-  "my note reaches the AI",
-  mineChild.description.includes("頼みたいこと: 相場を3社分") && mineChild.assigneeId === null,
-  mineChild.description,
+  "my note reaches the chosen AI",
+  mineChild.description.includes("頼みたいこと: 相場を3社分") && mineChild.assigneeId === AI,
+  JSON.stringify(mineChild),
 );
 check("my task stays mine", minePrep.task.assigneeType === "human" && minePrep.task.scheduledDate === day(4));
 const w = await q.evaluate(() => document.documentElement.scrollWidth);
