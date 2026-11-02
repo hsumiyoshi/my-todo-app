@@ -93,6 +93,35 @@ export function intakeStatus(): IntakeStatus {
   return { lastOk: getMeta<IntakeOk>("last_ok"), lastRefused: getMeta<IntakeRefused>("last_refused") };
 }
 
+/** AIに見せる受け口の様子で、健康の日付をさかのぼる日数 */
+export const INTAKE_HEALTH_DAYS = 14;
+
+/**
+ * AIにも見せる受け口の様子(#443)。記録が届いたかを、中身を読まずに確かめるため。人間が「どのAIでも読めてよい」と選んだ。
+ * 返すのは、種類ごとの最後に受けた時刻と、その送りの件数・24時間に受けた件数、健康を受けた日付(14日分)、最後に断った時刻と理由だけ。
+ * 歩数・位置・店・URL などの中身は返さない
+ */
+export function intakeSummary(now = new Date()): {
+  kinds: { kind: LifelogKind; lastReceivedAt: string | null; lastBatch: number; last24h: number }[];
+  healthDays: { day: string; receivedAt: string }[];
+  lastRefused: IntakeRefused | null;
+} {
+  const db = getLifelogDb();
+  const since = new Date(now.getTime() - 86_400_000).toISOString();
+  const kinds = KINDS.map((kind) => {
+    const last = db.get<{ at: string | null }>(sql`SELECT MAX(received_at) AS at FROM lifelog_events WHERE kind = ${kind}`)?.at ?? null;
+    // 1回の送りは同じ受けた時刻で書くので、その時刻の件数がその送りの件数になる
+    const lastBatch = last ? db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM lifelog_events WHERE kind = ${kind} AND received_at = ${last}`)!.n : 0;
+    const last24h = db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM lifelog_events WHERE kind = ${kind} AND received_at >= ${since}`)!.n;
+    return { kind, lastReceivedAt: last, lastBatch, last24h };
+  });
+  const from = jstDay(new Date(now.getTime() - (INTAKE_HEALTH_DAYS - 1) * 86_400_000).toISOString());
+  const healthDays = db.all<{ day: string; receivedAt: string }>(
+    sql`SELECT day, received_at AS receivedAt FROM lifelog_events WHERE kind = 'health' AND day >= ${from} ORDER BY day DESC`
+  );
+  return { kinds, healthDays, lastRefused: getMeta<IntakeRefused>("last_refused") };
+}
+
 // ---- 形を確かめる ----
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

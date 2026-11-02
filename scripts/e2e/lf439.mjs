@@ -1,8 +1,9 @@
 import { chromium } from "playwright-core";
-// #439: 記録庫。店名が空の決済も受けて残し、画面に「店名なし」と出す。scripts/e2e/run.sh から起動する
+// #439・#443: 記録庫。店名が空の決済も受けて残し、画面に「店名なし」と出す。受け口の様子は AI も MCP で読める。scripts/e2e/run.sh から起動する
 // ウォレットの取引の作動の代わりに送る(店名が空・金額だけ・どちらも無い)
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
 const SP = new URL("./out", import.meta.url).pathname;
 let fail = 0;
 const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
@@ -38,6 +39,24 @@ check("each one says 店名なし", rows.length === 2, JSON.stringify(rows));
 check("the amount and card stay when they came", rows.some((r) => r.includes("¥480") && r.includes("テストカード")), JSON.stringify(rows));
 check("the day total counts the amount", (await yenOf()) === spentBefore + 480, `${spentBefore} -> ${await yenOf()}`);
 await p.screenshot({ path: `${SP}/lf439-day.png`, fullPage: true });
+
+// 受け口の様子(#443): AIの鍵でも MCP の lifelog_intake で読める。中身(店・金額・カード)は返さない
+const mcp = async (actor, name, args) => {
+  const text = await fetch(`${B}/api/mcp`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": actor, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  }).then((r) => r.text());
+  const line = text.split("\n").find((l) => l.startsWith("data:"));
+  const res = JSON.parse(line.slice(5)).result;
+  return { raw: res.content[0].text, json: res.isError ? null : JSON.parse(res.content[0].text) };
+};
+const intake = await mcp("claude-code:haruki", "lifelog_intake", {});
+const pay = intake.json?.kinds?.find((k) => k.kind === "payment");
+check("an AI reads when payments last arrived through MCP", !!pay && pay.lastBatch === 1 && pay.last24h >= 2 && !!pay.lastReceivedAt, intake.raw.slice(0, 300));
+check("the intake summary carries no contents", !intake.raw.includes("テストカード") && !intake.raw.includes("480"), intake.raw.slice(0, 300));
+const aiRead = await fetch(`${B}/api/lifelog?day=${new Date(now).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })}`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:haruki" } });
+check("the day's records still refuse AI keys", aiRead.status === 403, String(aiRead.status));
 
 check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 check("no page errors", errors.length === 0, errors.join(" | "));
