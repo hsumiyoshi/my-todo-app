@@ -949,15 +949,15 @@ export default function TaskDetail({
             <span className="task-id">#{task.seq}</span>
           </>
         )}
-        {/* チャットで相談するために、中身をまとめてコピーする(#435)。説明・サブタスク・やりとりまで入れる */}
+        {/* チャットで相談するために、中身をまとめてコピーする(#435)。題名・説明・受け入れ条件・サブタスクだけを入れる */}
         <button
           type="button"
           className="consult-copy"
-          title="説明・サブタスク・やりとりまで、チャットに貼れる文でコピーします"
+          title="題名・説明・受け入れ条件・サブタスクを、チャットに貼れる文でコピーします"
           onClick={async () => {
             // 文の欄は、保存前の書きかけも入れる(書いてすぐ相談したい時に、古い文が出ないように)
             const typed = { ...task, title: form.title, description: form.description || null, acceptance: form.acceptance || null };
-            const text = consultText({ task: typed, children, comments: comments ?? [] });
+            const text = consultText({ task: typed, children });
             if (await copyText(text)) showToast({ text: `${task.seq !== null ? `#${task.seq} の` : ""}中身をコピーしました。チャットに貼って相談できます` });
             else showToast({ text: "コピーできませんでした", tone: "error" });
           }}

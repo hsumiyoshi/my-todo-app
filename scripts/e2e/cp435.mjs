@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-// #435: タスクの詳細の「相談用にコピー」。説明・サブタスク・やりとりまで、チャットに貼れる文で1回でコピーする。
+// #435: タスクの詳細の「相談用にコピー」。題名・説明・受け入れ条件・サブタスクを、チャットに貼れる文で1回でコピーする。
 // scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -39,8 +39,8 @@ p.on("pageerror", (e) => errors.push(String(e)));
 await p.goto(`${B}/tasks/${task.id}`);
 const button = p.locator(".modal-head .consult-copy");
 await button.waitFor({ timeout: 10_000 });
-// やりとりを読み込んでから押す(読み込み前に押すと、やりとりの無い文になる)
-await p.locator(".comment-card", { hasText: "C社はやめておく" }).waitFor({ timeout: 10_000 });
+// サブタスクを読み込んでから押す(読み込み前に押すと、サブタスクの無い文になる)
+await p.locator(".subtask-row", { hasText: "CP435 B社に電話" }).waitFor({ timeout: 10_000 });
 check("the button sits next to the task number", (await p.locator(".modal-head .task-id").count()) === 1 && ((await button.textContent()) ?? "").includes("相談用にコピー"));
 await p.screenshot({ path: `${SP}/cp435-detail.png` });
 await button.click();
@@ -48,12 +48,24 @@ await p.locator(".app-toast", { hasText: "中身をコピーしました" }).wai
 check("a toast says it was copied", (await p.locator(".app-toast", { hasText: `#${task.seq} の中身をコピーしました` }).count()) === 1);
 const text = await p.evaluate(() => navigator.clipboard.readText());
 (await import("node:fs")).writeFileSync(`${SP}/cp435-text.txt`, text);
-check("the text starts with the number and title", text.startsWith(`タスク #${task.seq}: CP435 引っ越しの見積りを取る\n`), text.slice(0, 80));
-check("the text names each filled field", ["- 状態: Todo", "- 担当: 自分", "- 優先度: P1", "- 締切: 2026-12-10"].every((l) => text.includes(l)), text);
-check("the text carries the description and acceptance", text.includes("【説明】\n3社に頼む\n平日の昼に電話する") && text.includes("【受け入れ条件】\n見積りが3通そろう"));
-check("the text lists the subtasks with marks", text.includes("【サブタスク(1/2 済み)】") && text.includes("- [ ] ") && text.includes("CP435 A社に電話") && text.includes(`- [x] #${second.seq} CP435 B社に電話`), text);
-// AIは呼び名(開発AI など)で出るので、名前に AI が入っていることだけを見る
-check("the text carries the conversation in order", /【やりとり\(2件\)】\n- \d+\/\d+ \d\d:\d\d [^:\n]*AI[^:\n]*: 候補を3社に絞りました\n {2}A社・B社・C社\n- \d+\/\d+ \d\d:\d\d 自分: C社はやめておく\n$/.test(text), text);
+// 相談に要る所だけ: 題名・説明・受け入れ条件・サブタスク(人間が選んだ)
+const expected = [
+  "タスク: CP435 引っ越しの見積りを取る",
+  "",
+  "【説明】",
+  "3社に頼む",
+  "平日の昼に電話する",
+  "",
+  "【受け入れ条件】",
+  "見積りが3通そろう",
+  "",
+  "【サブタスク(1/2 済み)】",
+  "- [ ] CP435 A社に電話",
+  "- [x] CP435 B社に電話",
+  "",
+].join("\n");
+check("the text holds only the title, description, acceptance and subtasks", text === expected, text);
+check("the text leaves out status, dates and the conversation", !text.includes("状態") && !text.includes("締切") && !text.includes("C社はやめておく"));
 
 // 書きかけの説明も入れる(書いてすぐ相談したい時に、古い文が出ないように)
 await p.locator(".desc-render").click();
