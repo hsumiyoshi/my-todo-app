@@ -9796,6 +9796,9 @@ body:has(.ai-page textarea:focus) .capture-fab {
   position: absolute;
   max-width: none;
 }
+.lifelog-map-frame[role="button"] {
+  cursor: zoom-in;
+}
 .lifelog-map-frame svg {
   position: absolute;
   inset: 0;
@@ -9825,6 +9828,49 @@ body:has(.ai-page textarea:focus) .capture-fab {
   fill: var(--accent);
   stroke: #ffffff;
   stroke-width: 2;
+}
+.lifelog-map-open {
+  font-size: var(--fs-xs);
+}
+/* 線の地図を画面いっぱいに開く(#442)。ずらす・拡大縮小は Leaflet が受け持つ */
+.lifelog-big {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.lifelog-big-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.lifelog-big-map {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.lifelog-big .lifelog-map-halo {
+  stroke-width: 8;
+}
+.lifelog-big .lifelog-map-line {
+  stroke-width: 4;
+}
+.lifelog-big-stay {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
 }
 .lifelog-route {
   margin-top: 4px;

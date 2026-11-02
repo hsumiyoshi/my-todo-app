@@ -75,6 +75,24 @@ check("opening the group draws a line through the points, oldest first", line.le
 const tile = p.locator(".kind-track .lifelog-map-frame img").first();
 check("the map tiles come from OpenStreetMap and send only the site, not the page path", ((await tile.getAttribute("src")) ?? "").startsWith("https://tile.openstreetmap.org/") && (await tile.getAttribute("referrerpolicy")) === "strict-origin");
 check("the map credits OpenStreetMap", ((await p.locator(".lifelog-map figcaption").textContent()) ?? "").includes("OpenStreetMap"));
+// 地図を大きく開く(#442): ずらす・拡大縮小できる地図で、同じ線を描く
+await p.locator(".kind-track").getByRole("button", { name: "地図を大きく開く", exact: true }).click();
+const big = p.locator(".lifelog-big");
+await big.locator(".leaflet-container").waitFor({ timeout: 10_000 });
+await big.locator("path.lifelog-map-line").waitFor({ timeout: 10_000 }).catch(() => {});
+check("the big map opens over the page with the same line", (await big.locator("path.lifelog-map-line").count()) === 1 && (await big.locator("path.lifelog-map-start, path.lifelog-map-end").count()) === 2);
+const zoomOf = async () => Math.max(...(await big.locator("img.leaflet-tile").evaluateAll((imgs) => imgs.map((i) => Number(new URL(i.src).pathname.split("/")[1])))));
+const bigTile = big.locator("img.leaflet-tile").first();
+await bigTile.waitFor({ state: "attached", timeout: 10_000 });
+check("the big map's tiles come from OpenStreetMap and send only the site", ((await bigTile.getAttribute("src")) ?? "").startsWith("https://tile.openstreetmap.org/") && (await bigTile.getAttribute("referrerpolicy")) === "strict-origin", (await bigTile.evaluate((i) => i.outerHTML)).slice(0, 120));
+const z0 = await zoomOf();
+await big.locator(".leaflet-control-zoom-in").click();
+await p.waitForTimeout(600);
+check("the zoom button zooms in", (await zoomOf()) > z0, `${z0} -> ${await zoomOf()}`);
+check("the big map credits OpenStreetMap", ((await big.locator(".leaflet-control-attribution").textContent()) ?? "").includes("OpenStreetMap"));
+await p.screenshot({ path: `${SP}/lf442-big.png` });
+await big.getByRole("button", { name: "閉じる" }).click();
+check("closing returns to the page", (await p.locator(".lifelog-big").count()) === 0);
 // 明細は秒まで出し、Google マップの道順で開ける(#423)。歩きの点なので、道順も歩き
 check("each point shows its time to the second", (await p.locator(".lifelog-points li").allTextContents()).every((t) => /^\d{2}:\d{2}:\d{2} /.test(t)));
 const route = new URL((await p.locator(".kind-track .lifelog-route").getAttribute("href")) ?? "about:blank");
