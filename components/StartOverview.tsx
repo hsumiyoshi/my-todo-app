@@ -6,6 +6,7 @@ import { STATUS_LABELS, type ApiTask } from "./types";
 import { openTask } from "./taskActions";
 import { fmtShort } from "./dates";
 import { MergeBar, PickBox, PickToggle, usePick } from "./MergeTools";
+import { SuggestPanel } from "./SuggestView";
 
 /**
  * 今日の始めの2つ目の手順(#380)。登録済みの未完了を、計画・プロジェクトごとに短く並べて見渡す。
@@ -39,6 +40,8 @@ export default function StartOverview({
       <p className="start-overview-total">
         自分の未完了は <b>{total}件</b> です。抜けている物や、もうやらない物が無いかを見ます。
       </p>
+      {/* AIのおすすめ(#434)。AIが選んだ、気にかけたい物と、まだ無いことの提案。答えたら登録済みを読み直す */}
+      <SuggestPanel onAnswered={onChanged} />
       <div className="merge-head">
         <PickToggle picking={pick.picking} onStart={pick.start} onStop={pick.stop} />
       </div>

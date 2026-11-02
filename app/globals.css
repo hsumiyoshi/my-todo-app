@@ -9396,16 +9396,29 @@ body:has(.ai-page textarea:focus) .capture-fab {
   gap: 6px;
   margin-top: 8px;
 }
-.suggest-link {
-  display: block;
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--accent);
+/* ホライズンと全体を見渡すに出すおすすめ(#434) */
+.suggest-panel {
+  margin: 0 0 14px;
+}
+.suggest-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.suggest-panel .suggest-section {
+  margin-bottom: 10px;
+}
+.suggest-panel .suggest-head {
   font-size: var(--fs-sm);
-  text-decoration: none;
+  font-weight: 500;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+.suggest-panel-more {
+  font-size: var(--fs-sm);
 }
 
 /* 聞き取り(#398) */

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QueuedAdds from "./QueuedAdds";
 import StartCard from "./StartCard";
-import { SuggestLink } from "./SuggestView";
+import { SuggestPanel } from "./SuggestView";
 import PlansStrip, { type RunningPlan } from "./PlansStrip";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
@@ -294,8 +294,8 @@ export default function HorizonView() {
       <QuickAdd />
       {/* 締切超過・今日の候補・Inbox をその場で片付けさせる(#359)。今日済ませたら出さない */}
       <StartCard />
-      {/* AIのおすすめ(#401)。答え待ちがある時だけ1行出す */}
-      <SuggestLink />
+      {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}
+      <SuggestPanel shown={3} />
       {/* 19時を過ぎたら、一日を終える時の型を出す(場面8) */}
       {evening && <ReferenceHint scene={8} lead="一日を終える前に(場面8)" />}
       {/* 朝は、その日を組み立てる時の型を出す(場面9の【日】と【共通】) */}
