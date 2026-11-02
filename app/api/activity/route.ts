@@ -6,5 +6,7 @@ export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const limit = Math.min(Number(req.nextUrl.searchParams.get("limit")) || 100, 200);
-  return NextResponse.json({ activity: activityFeed(limit) });
+  // after=番号: その番号より後の行だけ(ベルの15秒ごとの取得。#457)
+  const after = Math.max(0, Math.floor(Number(req.nextUrl.searchParams.get("after")) || 0));
+  return NextResponse.json({ activity: activityFeed(limit, after) });
 }

@@ -81,6 +81,9 @@ export function getVoiceDb(): VoiceDb {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const sqlite = new Database(p);
     sqlite.pragma("journal_mode = WAL");
+    // 読み込み置き場は 1MB、WAL は 1MB まで縮める(lib/db.ts と同じ理由。#457)
+    sqlite.pragma("cache_size = -1000");
+    sqlite.pragma("journal_size_limit = 1048576");
     sqlite.exec(VOICE_SQL);
     addColumns(sqlite);
     g.__voiceDb = drizzle(sqlite);

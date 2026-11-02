@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { questions, tasks, type QuestionRow } from "./schema";
 import {
@@ -197,10 +197,24 @@ export function listOpenQuestions(): ApiQuestion[] {
     .select({ q: questions, seq: tasks.seq, title: tasks.title })
     .from(questions)
     .innerJoin(tasks, eq(questions.taskId, tasks.id))
-    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, CLOSED_TASK_STATUSES)))
+    .where(openQuestionWhere())
     .orderBy(asc(questions.createdAt))
     .all();
   return rows.map((r) => toApiQuestion(r.q, { seq: r.seq, title: r.title }));
+}
+
+const openQuestionWhere = () => and(isNull(questions.answeredAt), notInArray(tasks.status, CLOSED_TASK_STATUSES));
+
+/** 判断待ちの質問の件数だけ(サイドバーの数。行を読み込まずに数える。#457) */
+export function countOpenQuestions(): number {
+  return (
+    getDb()
+      .select({ n: sql<number>`count(*)` })
+      .from(questions)
+      .innerJoin(tasks, eq(questions.taskId, tasks.id))
+      .where(openQuestionWhere())
+      .get()?.n ?? 0
+  );
 }
 
 /** 質問が「判断待ち」として意味を持たなくなるタスク状態 */

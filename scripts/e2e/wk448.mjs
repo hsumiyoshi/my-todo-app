@@ -21,8 +21,11 @@ p.on("pageerror", (e) => errors.push(String(e)));
 
 await p.goto(`${B}/lifelog`);
 await p.locator(".lifelog-settings > summary").first().click();
+// 鍵は設定を開いた後に読み込んで入る。入る前に読むと空の鍵で送り、401 になっていた(#457 で見つけた揺れ)
+const keyBox = p.getByLabel("記録庫の鍵");
+for (let i = 0; i < 100 && !(await keyBox.inputValue()); i++) await p.waitForTimeout(100);
 const url = await p.getByLabel("受け口の URL").inputValue();
-const key = await p.getByLabel("記録庫の鍵").inputValue();
+const key = await keyBox.inputValue();
 const send = (body) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Lifelog-Key": key }, body: JSON.stringify(body) });
 
@@ -51,7 +54,7 @@ const health = [
 // 副業の候補(28日分)に出るよう、今日の閲覧を1件送る
 const now = new Date();
 await send({ events: [{ type: "web", at: now.toISOString(), url: "https://github.com/today", title: "今日" }] });
-check("the week's records are accepted", res.status === 200 && health.every((r) => r.status === 200));
+check("the week's records are accepted", res.status === 200 && health.every((r) => r.status === 200), JSON.stringify({ key: key.length, url, status: [res.status, ...health.map((r) => r.status)] }));
 
 // 週の集計に切り替え、集計の設定を開く
 await p.getByRole("button", { name: "週の集計" }).click();

@@ -137,7 +137,8 @@ export default function HorizonView() {
       const [tRes, rRes, cRes, pRes] = await Promise.all([
         fetchTasksCached(`/api/tasks?${params}`),
         fetch("/api/radar").catch(() => null),
-        fetch("/api/counts").catch(() => null),
+        // 使うのは質問と検収の数だけ。滞留はレーダーから取るので、サーバーに数えさせない(#457)
+        fetch("/api/counts?stale=0").catch(() => null),
         fetch("/api/plans").catch(() => null),
       ]);
       if (mySeq !== loadSeq.current) return;

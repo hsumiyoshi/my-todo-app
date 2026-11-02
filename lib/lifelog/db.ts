@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS lifelog_events (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_lifelog_dedupe ON lifelog_events(dedupe_key);
 CREATE INDEX IF NOT EXISTS idx_lifelog_day ON lifelog_events(day, at);
+-- 週の集計は種類と時刻で引く(#457。日の索引では引けず、表を全部読んでいた)
+CREATE INDEX IF NOT EXISTS idx_lifelog_kind ON lifelog_events(kind, at);
 CREATE TABLE IF NOT EXISTS lifelog_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -43,6 +45,9 @@ export function getLifelogDb(): LifelogDb {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const sqlite = new Database(p);
     sqlite.pragma("journal_mode = WAL");
+    // 読み込み置き場は 1MB、WAL は 1MB まで縮める(lib/db.ts と同じ理由。#457)
+    sqlite.pragma("cache_size = -1000");
+    sqlite.pragma("journal_size_limit = 1048576");
     sqlite.exec(LIFELOG_SQL);
     g.__lifelogDb = drizzle(sqlite);
   }

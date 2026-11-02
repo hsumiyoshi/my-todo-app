@@ -86,10 +86,19 @@ export default function ActivityBell({ embedded = false, visible = false, onClos
   const [viewing, setViewing] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
+  // 15秒ごとの取得は、持っている最新より後の行だけにする(毎回100行・約50KBを取り直していた。#457)。
+  // 開いた時・自分で書き換えた時は、題名の変更なども拾うよう100行を取り直す
+  const feedRef = useRef<FeedItem[]>([]);
+  const load = useCallback(async (full = true) => {
     try {
-      const res = await fetch("/api/activity?limit=100");
-      if (res.ok) setFeed((await res.json()).activity);
+      const top = full ? 0 : Math.max(0, ...feedRef.current.map((a) => a.id));
+      const res = await fetch(top ? `/api/activity?limit=100&after=${top}` : "/api/activity?limit=100");
+      if (!res.ok) return;
+      const rows = (await res.json()).activity as FeedItem[];
+      if (top && rows.length === 0) return;
+      const next = top ? [...rows, ...feedRef.current].slice(0, 100) : rows;
+      feedRef.current = next;
+      setFeed(next);
     } catch {
       // ベルはベストエフォート
     }
@@ -98,16 +107,18 @@ export default function ActivityBell({ embedded = false, visible = false, onClos
   useEffect(() => {
     setReadAt(getReadAt());
     load();
-    window.addEventListener(REFRESH_EVENT, load);
-    return () => window.removeEventListener(REFRESH_EVENT, load);
+    const onRefresh = () => load();
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
   }, [load]);
 
-  usePolling(load);
+  usePolling(() => load(false));
 
   useEffect(() => {
     if (!open) {
       return;
     }
+    load();
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };

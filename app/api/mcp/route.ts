@@ -334,7 +334,7 @@ const handler = createMcpHandler(
           const before = getTask(id);
           // 自分の質問への回答がまだ受け取られていなければ、応答に添える(手放しで受け取り済みに見え、回答が消えた)
           // 状態を変えない更新(タグだけなど)でも受け取り済みになるので、いつも添える
-          const pending = listAnswered().find((a) => a.task.id === id && a.askedBy === writer());
+          const pending = listAnswered(id).find((a) => a.task.id === id && a.askedBy === writer());
           const task = updateTask(id, fields as Partial<TaskInput>, writer());
           if (!task) return fail(new Error("not found"));
           const unread = pending ? { unreadAnswer: { answer: pending.answer, answeredAt: pending.answeredAt } } : {};
