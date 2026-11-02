@@ -5457,6 +5457,48 @@ button.horizon-head {
   max-height: 96px;
   overflow-y: auto;
 }
+/* 日のタイムラインの終日の行(#451)。時刻の無いこの日の予定日・締切を、格子の上に並べる */
+.timeline-allday {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-height: 96px;
+  overflow-y: auto;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.timeline-allday-label {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  padding-right: 4px;
+}
+.timeline-allday .cal-chip {
+  width: auto;
+  max-width: 100%;
+}
+/* 日のタイムラインの終日の行(#451)。時刻の無いこの日の予定日・締切を、格子の上に並べる */
+.timeline-allday {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-height: 96px;
+  overflow-y: auto;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.timeline-allday-label {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  padding-right: 4px;
+}
+.timeline-allday .cal-chip {
+  width: auto;
+  max-width: 100%;
+}
 .cal-allday-label {
   font-size: var(--fs-xs);
   color: var(--text-3);
@@ -5748,6 +5790,13 @@ button.horizon-head {
   /* 狭いマスでは「締切」の文字を出さず、赤い線で示して題を見せる */
   .cal-chip-due {
     display: none;
+  }
+  /* 日のタイムラインの終日の行は幅があるので、アイコンと「締切」を出す(#451) */
+  .timeline-allday .cal-chip .cal-st {
+    display: inline-flex;
+  }
+  .timeline-allday .cal-chip-due {
+    display: inline;
   }
   .cal-chip {
     font-size: var(--fs-xs);

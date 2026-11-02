@@ -122,6 +122,7 @@ import { addDays, fmtLong } from "./dates";
 import ReferenceHint from "./ReferenceHint";
 import { applyQueued, changeBlock, fetchTasksCached, placeBlocks, QUEUE_EVENT } from "./taskActions";
 import { busyOf, fillable, fillOrder, planFill } from "@/lib/fillGaps";
+import { datedOn } from "@/lib/datedItems";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import { useWeather, WeatherLine } from "./Weather";
 import {
@@ -605,6 +606,8 @@ export default function TimelinePane({
     .sort((a, b) => a.rank - b.rank || (a.t.priority ?? 9) - (b.t.priority ?? 9))
     .map(({ t }) => t);
   const blocks = layoutBlocks(blocked);
+  // 時刻の無い物(この日の予定日・締切)。格子の上の「終日」の行に出す(週の画面の終日の行と同じ決まり。#451)
+  const allDay = datedOn(shown, date).filter((it) => it.task.status !== "done" && it.task.status !== "archived");
   // 「空きに詰める」の下書き。置いてある予定は避け、締切の近い物 → その日の予定 → 優先度の順に並べる(lib/fillGaps.ts)
   const today = todayLocal();
   const draft = fill
@@ -732,6 +735,30 @@ export default function TimelinePane({
         {loadingNote && <div className="empty timeline-loading">{loadingNote}</div>}
         {placing && !ghost && <PlaceBanner placing={placing} onCancel={cancelPlacing} />}
         {ghost && <DragGhost ghost={ghost} />}
+        {allDay.length > 0 && (
+          <div className="timeline-allday" role="group" aria-label="この日の時刻なしの予定">
+            <span className="timeline-allday-label">終日</span>
+            {allDay.map(({ task, kind }) => {
+              const place = placeOf(task);
+              return (
+                <button
+                  key={`${task.id}-${kind}`}
+                  type="button"
+                  className={`cal-chip cal-kind-${kind} st-${place}`}
+                  style={kind === "due" ? undefined : { borderLeftColor: (STATUS_DOT[place] ?? STATUS_DOT.todo).color }}
+                  title={task.title}
+                  onClick={() => onEdit(task)}
+                >
+                  <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
+                    <StatusIcon status={place} size={10} />
+                  </span>
+                  {kind === "due" && <span className="cal-chip-due">締切</span>}
+                  <span className="cal-chip-title">{task.title}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="timeline-scroll" ref={scrollRef}>
         <div
           key={swipe.slideKey}
