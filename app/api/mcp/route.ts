@@ -260,7 +260,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_attachments",
       {
-        description: `タスクに付いた写真を読む。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。\n写真は2種類ある。人間が頼む欄・返信・続けて依頼に添えた写真(#427・#430。依頼・返信・続けて頼んだ文に「📎 写真 N枚を添えました(from=M)」と出る)は、依頼の資料として読む。写真の取り込み(#取り込み のタスク。#239)は、次の決まりで起票する。\n${CAPTURE_RULES}`,
+        description: `タスクに付いた写真を読む。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。\n写真は2種類ある。人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真(#427・#430・#440。依頼・返信・続けて頼んだ文・答えに「📎 写真 N枚を添えました(from=M)」と出る)は、依頼の資料として読む。写真の取り込み(#取り込み のタスク。#239)は、次の決まりで起票する。\n${CAPTURE_RULES}`,
         inputSchema: {
           task_id: z.string(),
           from: z.number().int().min(1).optional().describe("何枚目から読むか(既定 1)"),

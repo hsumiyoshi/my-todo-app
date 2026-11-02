@@ -855,6 +855,19 @@ function Thread({
   };
 
   const answer = async (text: string) => done(await run(() => call(`/api/questions/${t.openQuestionId}/answer`, "POST", { answer: text }), `#${task.seq} に答えました`));
+  // 「ほかの答えを書く」は写真も添えられる(#440)。返信と同じく、文と写真を multipart で1回に送る
+  const sendAnswer = async () => {
+    const photos = picks.items.length;
+    if ((!draft.trim() && !photos) || picks.busy || picks.over) return;
+    if (photos > 0) {
+      const form = new FormData();
+      form.append("answer", draft.trim());
+      picks.appendTo(form);
+      done(await run(() => postPhotos(`/api/questions/${t.openQuestionId}/answer`, form), `#${task.seq} に答えました(写真 ${picks.count}枚を添えた)`));
+      return;
+    }
+    await answer(draft.trim());
+  };
   const sendReply = async () => {
     const photos = picks.items.length;
     if ((!draft.trim() && !photos) || picks.busy || picks.over) return;
@@ -967,9 +980,7 @@ function Thread({
       {t.phase === "ask" && openQ?.question ? (
         <div className="ai-act">
           {box === "answer" ? (
-            replyBox("答える", "ほかの答えを書く", () => {
-              if (draft.trim()) void answer(draft.trim());
-            })
+            replyBox("答える", "ほかの答えを書く", () => void sendAnswer(), false, picks, "答えに写真を添える")
           ) : pick ? (
             // 選択肢は押し間違えると取り消せないので、選んでから送る
             <div className="ai-confirm">
@@ -1104,7 +1115,7 @@ function ReplyBox({
   danger?: boolean;
   onSend: () => void;
   onCancel: () => void;
-  /** 写真を添えられる欄(返信・続けて依頼する。#427・#430) */
+  /** 写真を添えられる欄(返信・続けて依頼する・ほかの答えを書く。#427・#430・#440) */
   photos?: PhotoPicks;
   photoLabel?: string;
 }) {

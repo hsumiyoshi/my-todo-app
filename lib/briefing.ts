@@ -41,10 +41,10 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   // 写真の取り込み(#239)。写真は get_attachments で読む
   const capture = captureInfo(id);
   if (capture.attachments.length) {
-    // 写真の取り込みなら起票の決まり、頼む欄・返信・続けて依頼に添えた写真(#427・#430)なら依頼の資料として読む
+    // 写真の取り込みなら起票の決まり、頼む欄・返信・続けて依頼・質問の答えに添えた写真(#427・#430・#440)なら依頼の資料として読む
     md += task.tags.includes(CAPTURE_TAG)
       ? `\n## 写真(${capture.attachments.length}枚。get_attachments で読む)\n${CAPTURE_RULES}\n`
-      : `\n## 写真(${capture.attachments.length}枚。get_attachments で読む)\n人間が頼む欄・返信・続けて依頼に添えた写真。依頼や返信の資料として読む(写真から起票はしない)。どの依頼・返信に添えたかは「📎 写真」の行に書いてある\n`;
+      : `\n## 写真(${capture.attachments.length}枚。get_attachments で読む)\n人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真。依頼や返信の資料として読む(写真から起票はしない)。どれに添えたかは「📎 写真」の行に書いてある\n`;
   }
   if (capture.derived.length) {
     md += `\n## この取り込みから作ったタスク\n${capture.derived
