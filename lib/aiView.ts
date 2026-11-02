@@ -159,7 +159,8 @@ export function sessionView(me: Actor): SessionView {
   // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)
   const latest = latestCommentByTask();
   // AIの最後の発言より後の人間の発言。連投・重ねた質問の回答を最新1件に絞らずに添える
-  const { threads, omitted } = humanThreadByTask();
+  const thread = humanThreadByTask();
+  const { threads, omitted } = thread;
   const rejectedById = latestRejectionByTask();
   const humanNote = (t: Task, after?: string | null, withRejection = false): Record<string, unknown> => {
     const thread = (threads.get(t.id) ?? []).filter((c) => !after || c.at >= after);
@@ -275,7 +276,7 @@ export function sessionView(me: Actor): SessionView {
     });
 
   // 検収待ちの完了への確認は、完了したセッションにだけ届ける(作業していないセッションが返事をしないように)
-  const needsResponse = listNeedsResponse()
+  const needsResponse = listNeedsResponse({ latest, thread })
     .filter((n) =>
       ["done", "archived"].includes(n.task.status)
         ? n.task.completedBy === me && take(n.task)

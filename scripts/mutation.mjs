@@ -1195,6 +1195,23 @@ const MUTANTS = [
   ["lib/datedItems.ts", "    if (!task.dueDate) return null;\n", "", "#454 締切の無い予定の札にも締切を添える"],
   ["lib/datedItems.ts", "if (!plan) return null;", "if (!plan) return { text: \"予定 なし\", late: false };", "#454 予定の無い締切の札に「予定 なし」を添える"],
   ["lib/datedItems.ts", "{ kind: \"scheduled\", label: \"予定\", name: \"この日が予定日の物\" },\n  { kind: \"due\", label: \"締切\", name: \"この日が締切の物\" },", "{ kind: \"due\", label: \"締切\", name: \"この日が締切の物\" },\n  { kind: \"scheduled\", label: \"予定\", name: \"この日が予定日の物\" },", "#454 締切の行を予定の行より上に出す"],
+  // #457 サーバーの無駄な処理を減らす(load457.test.ts で塞ぐ。画面の取得の減らし方は e2e ld457 が見る)
+  ["app/api/counts/route.ts", 'get("stale") !== "0"', 'get("stale") === "0"', "#457 stale=0 でも滞留を数え、無い時に数えない"],
+  ["lib/tasks.ts", ".from(tasks).where(unreviewedWhere()).get()?.n", ".from(tasks).get()?.n", "#457 未検収の数で、検収済み・人の完了も数える"],
+  ["lib/questions.ts", "      .where(openQuestionWhere())\n      .get()?.n", "      .get()?.n", "#457 判断待ちの数で、答えた質問・閉じたタスクの質問も数える"],
+  ["lib/tasks.ts", "status NOT IN ('done', 'archived'))`", "status NOT IN ('done', 'archived', 'backlog'))`", "#457 滞留の判定で、開いている Backlog のコメントを数えない"],
+  ["lib/tasks.ts", ".where(after ? gt(activityLog.id, after) : undefined)", ".where(undefined)", "#457 通知の after を無視して全件返す"],
+  ["lib/tasks.ts", "onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : undefined", "onlyTaskId ? eq(activityLog.taskId, \"x\") : undefined", "#457 1件の回答の確かめで、別のタスクを見る"],
+  ["lib/aiView.ts", "listNeedsResponse({ latest, thread })", "listNeedsResponse({ latest: new Map(), thread })", "#457 start_session に空の表を渡す"],
+  ["lib/attachments.ts", "  bytes: attachments.bytes,\n};", "  bytes: attachments.bytes,\n  createdBy: attachments.createdBy,\n};", "#457 写真の一覧で、本体の後ろの項目を読む"],
+  ["lib/db.ts", 'sqlite.pragma("cache_size = -4000");', 'sqlite.pragma("cache_size = -16000");', "#457 読み込み置き場を 16MB のままにする"],
+  ["lib/db.ts", '  sqlite.pragma("journal_size_limit = 1048576");\n', "", "#457 WAL を縮めない"],
+  ["lib/db.ts", "CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at, id);\n", "", "#457 通知の一覧の索引を作らない"],
+  ["lib/db.ts", "CREATE INDEX IF NOT EXISTS idx_activity_action ON activity_log(action, actor, task_id, created_at);\n", "", "#457 コメントの索引を作らない"],
+  ["lib/db.ts", "CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id);\n", "", "#457 子タスクの索引を作らない"],
+  ["lib/lifelog/db.ts", "CREATE INDEX IF NOT EXISTS idx_lifelog_kind ON lifelog_events(kind, at);\n", "", "#457 生活ログの種類の索引を作らない"],
+  ["lib/lifelog/db.ts", 'sqlite.pragma("cache_size = -1000");', 'sqlite.pragma("cache_size = -2000");', "#457 生活ログの読み込み置き場を変える"],
+  ["lib/voice/db.ts", '    sqlite.pragma("journal_size_limit = 1048576");\n', "", "#457 音声の WAL を縮めない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
 CREATE INDEX IF NOT EXISTS idx_tasks_scheduled ON tasks(scheduled_date);
+-- 子タスクの数と並び(一覧・計画)を、表を全部読まずに引く(#457)
+CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id);
 
 CREATE TABLE IF NOT EXISTS activity_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,6 +49,10 @@ CREATE TABLE IF NOT EXISTS activity_log (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_activity_task ON activity_log(task_id);
+-- 通知の一覧(新しい順)と、人間の最後のコメント(滞留の判定)を、表を全部読まずに引く(#457)。
+-- created_at は長い detail の後ろにあるので、索引が無いと並べ替えのたびに全行を読んでいた
+CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at, id);
+CREATE INDEX IF NOT EXISTS idx_activity_action ON activity_log(action, actor, task_id, created_at);
 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -209,6 +215,10 @@ function createDb(): DB {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
+  // SQLite 自身の読み込み置き場は 4MB にする(#457)。better-sqlite3 の既定は1接続 16MB で、同じ頁を OS も持つ。
+  // WAL は書き戻した後 1MB まで縮める(既定では一度伸びたまま残る)
+  sqlite.pragma("cache_size = -4000");
+  sqlite.pragma("journal_size_limit = 1048576");
   sqlite.exec(BOOTSTRAP_SQL);
   // 区画(プラグイン)の表。区画が自分の表を持つ(お返し帳 #382・AIのおすすめ #401)
   setupOkaeshi(sqlite);

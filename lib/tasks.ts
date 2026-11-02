@@ -2105,7 +2105,8 @@ export function addNote(id: string, text: string, actor: Actor, key?: string): b
 }
 
 /** 更新履歴ベル用: 全タスク横断の履歴フィード(タスク情報付き・新しい順) */
-export function activityFeed(limit = 100) {
+/** 通知の一覧(新しい順)。after を渡すと、その番号より後の行だけ */
+export function activityFeed(limit = 100, after = 0) {
   return getDb()
     .select({
       id: activityLog.id,
@@ -2119,6 +2120,7 @@ export function activityFeed(limit = 100) {
     })
     .from(activityLog)
     .leftJoin(tasks, eq(activityLog.taskId, tasks.id))
+    .where(after ? gt(activityLog.id, after) : undefined)
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(limit)
     .all();
@@ -2178,21 +2180,17 @@ export function listAutoApproved(days = 7): Task[] {
     .map(toApi);
 }
 
+/** 未検収の AI の完了。未検収のまま Archive に片付けた物も検収に残す(片付けで検収を飛ばせないように) */
+const unreviewedWhere = () =>
+  and(inArray(tasks.status, ["done", "archived"]), like(tasks.completedBy, "ai:%"), sql`${tasks.reviewedAt} IS NULL`);
+
 export function listUnreviewed(): Task[] {
-  return getDb()
-    .select()
-    .from(tasks)
-    .where(
-      and(
-        // 未検収のまま Archive に片付けた物も検収に残す(片付けで検収を飛ばせないように)
-        inArray(tasks.status, ["done", "archived"]),
-        like(tasks.completedBy, "ai:%"),
-        sql`${tasks.reviewedAt} IS NULL`
-      )
-    )
-    .orderBy(asc(tasks.completedAt))
-    .all()
-    .map(toApi);
+  return getDb().select().from(tasks).where(unreviewedWhere()).orderBy(asc(tasks.completedAt)).all().map(toApi);
+}
+
+/** 未検収の件数だけ(サイドバーの数。行を読み込まずに数える。#457) */
+export function countUnreviewed(): number {
+  return getDb().select({ n: sql<number>`count(*)` }).from(tasks).where(unreviewedWhere()).get()?.n ?? 0;
 }
 
 /**
@@ -2562,7 +2560,14 @@ export function staleTasks(): StaleItem[] {
     db
       .select({ taskId: activityLog.taskId, at: sql<string>`max(${activityLog.createdAt})` })
       .from(activityLog)
-      .where(and(eq(activityLog.action, "comment"), eq(activityLog.actor, "human")))
+      // 引くのは開いているタスクの分だけ(閉じた物の履歴まで毎回数えていた。#457)
+      .where(
+        and(
+          eq(activityLog.action, "comment"),
+          eq(activityLog.actor, "human"),
+          sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived'))`
+        )
+      )
       .groupBy(activityLog.taskId)
       .all()
       .map((r) => [r.taskId, r.at] as const)
@@ -3020,7 +3025,7 @@ export function humanThreadByTask(): {
  * 人間の回答を受け取ったまま、AIがまだ再開していないAI担当タスク。
  * 回答で判断待ちから todo に戻ったタスクは、delegatedTodo に埋もれると回答が読まれない
  */
-export function listAnswered(): {
+export function listAnswered(onlyTaskId?: string): {
   task: Task;
   answer: string;
   answeredAt: string;
@@ -3029,13 +3034,20 @@ export function listAnswered(): {
   archiveRequested?: true;
 }[] {
   const db = getDb();
+  // onlyTaskId: 1件だけ確かめる時(update_task)。全タスクの人間のコメントを読まずに済ませる(#457)
   // 各タスクの最新の回答。回答の後に人間が補足を書いても、回答は回答として届ける(補足は followUp に添える)。
   // 回答の後に質問したAI自身がコメントしていれば受け取り済み(別のAIのコメントや人間のメモでは決めない)
   const answers = new Map<string, { actor: string; text: string; at: string; followUp?: string }>();
   const humanComments = db
     .select()
     .from(activityLog)
-    .where(and(eq(activityLog.action, "comment"), eq(activityLog.actor, "human")))
+    .where(
+      and(
+        eq(activityLog.action, "comment"),
+        eq(activityLog.actor, "human"),
+        onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : undefined
+      )
+    )
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
   const followUps = new Map<string, { text: string; at: string }[]>();
@@ -3162,7 +3174,10 @@ export function listAnswered(): {
  * 人間の最新コメントにAIがまだ応答していない未完了タスク。
  * 「人間→AIへの確認」の往復をアプリ側の判定で閉じる(AI側の自前判定を不要にする)
  */
-export function listNeedsResponse(): {
+export function listNeedsResponse(
+  /** start_session が作り済みの表。同じ全履歴を2度読まない(#457) */
+  pre?: { latest: ReturnType<typeof latestCommentByTask>; thread: ReturnType<typeof humanThreadByTask> }
+): {
   task: Task;
   comment: string;
   commentAt: string;
@@ -3170,7 +3185,7 @@ export function listNeedsResponse(): {
   omittedComments?: number;
 }[] {
   const db = getDb();
-  const latestByTask = latestCommentByTask();
+  const latestByTask = pre?.latest ?? latestCommentByTask();
   // 差し戻しは rejected、質問の回答・取り下げは質問ループが専用経路なので二重掲載しない。
   // 定型記録(kind=note)は latestCommentByTask の時点で除いてある
   const humanLatest = [...latestByTask.entries()].filter(
@@ -3200,7 +3215,7 @@ export function listNeedsResponse(): {
     )
     .all();
   const infoMap = new Map(humanLatest);
-  const { threads, omitted } = humanThreadByTask();
+  const { threads, omitted } = pre?.thread ?? humanThreadByTask();
   return rows.map((row) => {
     const info = infoMap.get(row.id)!;
     // 連投された指示はすべて渡す(最新1件だけだと、前の指示が検収で初めて見つかった)

@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
+import { DESKTOP_MQ } from "./phone";
 import StatusIcon from "./StatusIcon";
 import { NAV_STATUSES, STATUS_LABELS } from "./types";
 
@@ -27,6 +28,8 @@ export default function Sidebar() {
   const [assignee, setAssignee] = useState("all");
 
   const load = async () => {
+    // スマホでは非表示(右下のメニューに置き換え)。見えない件数・タグを取りに行かない(#457)
+    if (!window.matchMedia(DESKTOP_MQ).matches) return;
     try {
       // 件数もリストと同じ担当者フィルターで数える
       let filter = "all";

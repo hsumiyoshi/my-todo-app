@@ -16,8 +16,11 @@ p.on("pageerror", (e) => errors.push(String(e)));
 
 await p.goto(`${B}/lifelog`);
 await p.locator(".lifelog-settings > summary").click();
+// 鍵は設定を開いた後に読み込んで入る。入る前に読むと空の鍵で送り、401 になる(#457 で見つけた揺れ)
+const keyBox = p.getByLabel("記録庫の鍵");
+for (let i = 0; i < 100 && !(await keyBox.inputValue()); i++) await p.waitForTimeout(100);
 const url = await p.getByLabel("受け口の URL").inputValue();
-const key = await p.getByLabel("記録庫の鍵").inputValue();
+const key = await keyBox.inputValue();
 const send = (body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Lifelog-Key": key }, body: JSON.stringify(body) });
 // 同じサーバーで先に動いた E2E(lf406)の決済が、今日の分に残っていることがある。前後の差で確かめる
 const yenOf = async () => Number((((await p.locator(".lifelog-spent").textContent().catch(() => "")) ?? "").match(/¥([\d,]+)/)?.[1] ?? "0").replace(/,/g, ""));

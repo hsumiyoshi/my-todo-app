@@ -61,10 +61,12 @@ export interface AttachmentMeta {
   width: number | null;
   height: number | null;
   bytes: number;
-  createdAt: string;
-  createdBy: string;
 }
 
+/**
+ * 一覧で読む項目。添えた日時と人(created_at・created_by)は読まない。表では写真の本体の後ろにあり、
+ * 読むと本体の続き(1枚で百頁ほど)まで読むため(#457。画面も AI も使っていない)
+ */
 const META = {
   id: attachments.id,
   taskId: attachments.taskId,
@@ -73,8 +75,6 @@ const META = {
   width: attachments.width,
   height: attachments.height,
   bytes: attachments.bytes,
-  createdAt: attachments.createdAt,
-  createdBy: attachments.createdBy,
 };
 
 /**

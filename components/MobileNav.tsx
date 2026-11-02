@@ -63,7 +63,8 @@ export default function MobileNav() {
       } catch {
         // ストレージ不可なら全部
       }
-      const params = filter !== "all" ? `?assignee_type=${filter}` : "";
+      // 滞留の数は使わないので、サーバーに数えさせない(#457)
+      const params = filter !== "all" ? `?assignee_type=${filter}&stale=0` : "?stale=0";
       const res = await fetch(`/api/counts${params}`);
       if (res.ok) {
         const data = await res.json();

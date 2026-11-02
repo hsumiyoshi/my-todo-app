@@ -104,7 +104,12 @@ export default function TaskList({ status, query, tag }: Props) {
         if (!res) return; // 圏外なら前の姿のまま
         if (res.status === 404) return void rows.delete(id);
         const data = res.ok ? await res.json().catch(() => null) : null;
-        if (data?.task) rows.set(id, data.task as ApiTask);
+        // 終わった物・Archive した物は画面に残さないので、持つのもやめる
+        // (持ったままだと、画面を離れるまで15秒ごとに1件ずつ読み直し続けていた。#457)
+        if (data?.task) {
+          if (OPEN_PLACES.includes((data.task as ApiTask).status)) rows.set(id, data.task as ApiTask);
+          else rows.delete(id);
+        }
       })
     );
     if (mySeq === loadSeq.current) setSeenVersion((v) => v + 1);

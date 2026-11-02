@@ -6,12 +6,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { getDb } from "../lib/db";
-import { activityLog, tasks as tasksT } from "../lib/schema";
+import { activityLog, attachments, tasks as tasksT } from "../lib/schema";
 import { createTask, getTask } from "../lib/tasks";
 import { addAttachments, attachmentNote, CAPTURE_RULES, createCapture, listAttachments, nextPosition } from "../lib/attachments";
 import { buildBriefing } from "../lib/briefing";
 import { POST as createRoute } from "../app/api/tasks/route";
 import { POST as commentRoute } from "../app/api/tasks/[id]/comments/route";
+import { asc, eq } from "drizzle-orm";
+
+// 誰が添えたか。一覧(listAttachments)では読まないので、表から直に引く(#457)
+const authors = (taskId: string) =>
+  getDb()
+    .select({ position: attachments.position, createdBy: attachments.createdBy })
+    .from(attachments)
+    .where(eq(attachments.taskId, taskId))
+    .orderBy(asc(attachments.position))
+    .all()
+    .map((a) => [a.position, a.createdBy]);
 
 process.env.API_TOKEN = "photo-test-token";
 const jpeg = (n = 1) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16 + n, n)]);
@@ -42,9 +53,13 @@ test("頼む欄: 写真を添えて頼むと、依頼に写真が付き、説明
   const res = await createRoute(post("/api/tasks", photoForm({ task: JSON.stringify(task) }, [jpeg(1), jpeg(2)])));
   assert.equal(res.status, 201);
   const made = ((await res.json()) as { task: { id: string; description: string } }).task;
-  assert.deepEqual(listAttachments(made.id).map((a) => [a.position, a.mime, a.width, a.createdBy]), [
-    [1, "image/jpeg", 1280, "human"],
-    [2, "image/jpeg", 1280, "human"],
+  assert.deepEqual(listAttachments(made.id).map((a) => [a.position, a.mime, a.width]), [
+    [1, "image/jpeg", 1280],
+    [2, "image/jpeg", 1280],
+  ]);
+  assert.deepEqual(authors(made.id), [
+    [1, "human"],
+    [2, "human"],
   ]);
   assert.equal(made.description, "スクショの下の方\n\n📎 写真 2枚を添えました(get_attachments で from=1 から読む)");
   // 応答が切れて押し直しても、依頼も写真も増やさない

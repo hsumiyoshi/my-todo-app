@@ -15,8 +15,11 @@ p.on("pageerror", (e) => errors.push(String(e)));
 
 await p.goto(`${B}/lifelog`);
 await p.locator(".lifelog-settings > summary").click();
+// 鍵は設定を開いた後に読み込んで入る。入る前に読むと空の鍵で送り、401 になる(#457 で見つけた揺れ)
+const keyBox = p.getByLabel("記録庫の鍵");
+for (let i = 0; i < 100 && !(await keyBox.inputValue()); i++) await p.waitForTimeout(100);
 const url = await p.getByLabel("受け口の URL").inputValue();
-const key = await p.getByLabel("記録庫の鍵").inputValue();
+const key = await keyBox.inputValue();
 // 今日・前の日は、ほかの E2E が使う。ずっと前の日に送る
 const DAY = "2025-01-06";
 const app = (hhmm, action) => ({ type: "app", at: `${DAY}T${hhmm}:00+09:00`, app: "LINE", action });

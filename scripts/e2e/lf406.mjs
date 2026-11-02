@@ -17,8 +17,11 @@ await p.goto(`${B}/lifelog`);
 await p.locator(".empty", { hasText: "この日の記録はありません" }).waitFor({ timeout: 10_000 });
 check("the page opens on today, empty", true);
 await p.locator(".lifelog-settings > summary").click();
+// 鍵は設定を開いた後に読み込んで入る。入る前に読むと空の鍵で送り、401 になる(#457 で見つけた揺れ)
+const keyBox = p.getByLabel("記録庫の鍵");
+for (let i = 0; i < 100 && !(await keyBox.inputValue()); i++) await p.waitForTimeout(100);
 const url = await p.getByLabel("受け口の URL").inputValue();
-const key = await p.getByLabel("記録庫の鍵").inputValue();
+const key = await keyBox.inputValue();
 check("the settings show the endpoint and the key", url.endsWith("/api/lifelog/in") && key.length >= 30, url);
 check("the intake panel says nothing has arrived yet", ((await p.locator(".lifelog-intake").textContent()) ?? "").includes("まだ受けていない"));
 // 設定の手順は画面の中に出す(差し戻し「設定手順はどこに?」)。拡張は ZIP でダウンロードできる

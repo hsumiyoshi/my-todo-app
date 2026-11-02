@@ -10,6 +10,19 @@ import { addAttachments, listAttachments } from "../lib/attachments";
 import { askQuestion, questionsForTask, questionTaskId } from "../lib/questions";
 import { buildBriefing } from "../lib/briefing";
 import { POST as answerRoute } from "../app/api/questions/[id]/answer/route";
+import { getDb } from "../lib/db";
+import { attachments } from "../lib/schema";
+import { asc, eq } from "drizzle-orm";
+// 誰が添えたか。一覧(listAttachments)では読まないので、表から直に引く(#457)
+const authors = (taskId: string) =>
+  getDb()
+    .select({ position: attachments.position, createdBy: attachments.createdBy })
+    .from(attachments)
+    .where(eq(attachments.taskId, taskId))
+    .orderBy(asc(attachments.position))
+    .all()
+    .map((a) => [a.position, a.createdBy]);
+
 
 process.env.API_TOKEN = "photo440-test-token";
 const AI = "claude-code:app-dev";
@@ -47,7 +60,7 @@ test("ほかの答え: 写真を添えると、質問のタスクに続きの番
   const body = (await res.json()) as { photos: number; question: { answer: string } };
   assert.equal(body.photos, 2);
   assert.equal(body.question.answer, "この画面の色にしたい\n\n📎 写真 2枚を添えました(get_attachments で from=2 から読む)");
-  assert.deepEqual(listAttachments(t.id).map((a) => [a.position, a.createdBy]), [
+  assert.deepEqual(authors(t.id), [
     [1, "human"],
     [2, "human"],
     [3, "human"],

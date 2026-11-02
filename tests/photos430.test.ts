@@ -6,12 +6,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { getDb } from "../lib/db";
-import { activityLog, tasks as tasksT } from "../lib/schema";
+import { activityLog, attachments, tasks as tasksT } from "../lib/schema";
 import { completeTask, createTask, getTask, rejectTarget, updateTask } from "../lib/tasks";
 import { addAttachments, listAttachments } from "../lib/attachments";
 import { buildBriefing } from "../lib/briefing";
 import { POST as reviewRoute } from "../app/api/review/[id]/route";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
+// 誰が添えたか。一覧(listAttachments)では読まないので、表から直に引く(#457)
+const authors = (taskId: string) =>
+  getDb()
+    .select({ position: attachments.position, createdBy: attachments.createdBy })
+    .from(attachments)
+    .where(eq(attachments.taskId, taskId))
+    .orderBy(asc(attachments.position))
+    .all()
+    .map((a) => [a.position, a.createdBy]);
+
 
 process.env.API_TOKEN = "photo430-test-token";
 const AI = "claude-code:app-dev";
@@ -56,7 +66,7 @@ test("続けて依頼する: 写真を添えると、写真の続きの番号で
   const body = (await res.json()) as { task: { status: string }; photos: number };
   assert.equal(body.photos, 2);
   assert.equal(body.task.status, "todo");
-  assert.deepEqual(listAttachments(t.id).map((a) => [a.position, a.createdBy]), [
+  assert.deepEqual(authors(t.id), [
     [1, "human"],
     [2, "human"],
     [3, "human"],
