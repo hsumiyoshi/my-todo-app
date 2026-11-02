@@ -6,16 +6,18 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTask, reviewTask, updateTask } from "../lib/tasks";
+import { completeTask, createTask, reviewTask, updateTask } from "../lib/tasks";
 import { setPrerequisites } from "../lib/deps";
 import { getDb } from "../lib/db";
 import { tasks } from "../lib/schema";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 
 const AI = "ai:claude-code:r25";
 const nextOf = (id: string) => getDb().select().from(tasks).all().find((x) => x.recurFrom === id)!;
+/** AIが報告し、人間が完了にする(#459。完了にした時に次の回ができる) */
 const finish = (id: string) => {
   updateTask(id, { status: "doing" }, AI);
-  updateTask(id, { status: "done" }, AI);
+  reportAndApprove(id, AI);
 };
 
 for (const [recur, expected] of [
@@ -27,7 +29,9 @@ for (const [recur, expected] of [
       { title: `R25 ${recur}`, status: "todo", assigneeType: "ai", recur, acceptance: "提出した", scheduledDate: "2099-10-30", dueDate: "2099-10-30" },
       "human"
     );
-    finish(t.id);
+    // 次の回が開いたままの報告(報告で完了にしていた頃の形)。差し戻しは次の回へ引き継ぐ
+    updateTask(t.id, { status: "doing" }, AI);
+    reportWithOpenNext(t.id, AI);
     const nov = nextOf(t.id);
     assert.equal(nov.scheduledDate, "2099-11-30");
     assert.equal(nov.dueDate, "2099-11-30");
@@ -40,6 +44,23 @@ for (const [recur, expected] of [
     const dec = nextOf(nov.id);
     assert.equal(dec.scheduledDate, expected, "10月分を二重に開かない");
     assert.equal(dec.dueDate, expected, "締切を2か月先へ飛ばさない");
+  });
+
+  test(`繰り返し(${recur}): 報告待ちの10月分を差し戻しで前倒しして完了しても、次の回は11月分(#459)`, () => {
+    const t = createTask(
+      { title: `R25b ${recur}`, status: "todo", assigneeType: "ai", recur, acceptance: "提出した", scheduledDate: "2099-10-30", dueDate: "2099-10-30" },
+      "human"
+    );
+    updateTask(t.id, { status: "doing" }, AI);
+    completeTask(t.id, "提出した", AI);
+    reviewTask(t.id, "reject", "添付が無い", "human");
+    const pulled = getDb().select().from(tasks).all().find((x) => x.id === t.id)!;
+    assert.equal(pulled.status, "todo");
+    assert.equal(pulled.dueDate, "2099-10-30", "締切はそのまま");
+    finish(t.id);
+    const nov = nextOf(t.id);
+    assert.equal(nov.scheduledDate, "2099-11-30", "今日へ寄せる前の予定日から数える");
+    assert.equal(nov.dueDate, "2099-11-30");
   });
 }
 

@@ -16,6 +16,7 @@ import {
   claimActive,
   archiveRequestPending,
   humanTookOver,
+  isReportPending,
   priorSessionInstructions,
   latestCommentByTask,
   humanThreadByTask,
@@ -275,12 +276,10 @@ export function sessionView(me: Actor): SessionView {
       });
     });
 
-  // 検収待ちの完了への確認は、完了したセッションにだけ届ける(作業していないセッションが返事をしないように)
+  // 報告待ち(#459)への確認は、報告したセッションにだけ届ける(作業していないセッションが返事をしないように)
   const needsResponse = listNeedsResponse({ latest, thread })
     .filter((n) =>
-      ["done", "archived"].includes(n.task.status)
-        ? n.task.completedBy === me && take(n.task)
-        : respondable(n.task, n.commentAt) && take(n.task)
+      isReportPending(n.task) ? n.task.reportedBy === me && take(n.task) : respondable(n.task, n.commentAt) && take(n.task)
     )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
     .map((n) =>
@@ -290,9 +289,9 @@ export function sessionView(me: Actor): SessionView {
         ...(n.comments ? { comments: n.comments } : {}),
         ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
         // 先送り中は返事だけ。着手は予定日から(deferredUntil)
-        canStart: ["todo", "doing"].includes(placeOf(n.task)) && notDeferred(n.task),
+        canStart: ["todo", "doing"].includes(placeOf(n.task)) && notDeferred(n.task) && !isReportPending(n.task),
         ...deferral(n.task),
-        ...(["done", "archived"].includes(n.task.status) ? { awaitingReview: true } : {}),
+        ...(isReportPending(n.task) ? { awaitingReview: true } : {}),
       })
     );
 
@@ -300,7 +299,8 @@ export function sessionView(me: Actor): SessionView {
   // 優先度 → 古い順に並べ、上から取れば古い委任が後回しにならない
   const candidates = listTasks({ assigneeType: "ai", statuses: ["todo", "doing"] }).filter(
     // 待ち相手のある Todo は他者待ち(lib/place.ts)。着手できる委任に数えない
-    (t) => (t.status === "todo" || !claimActive(t)) && !isWaitingOn(t) && actionable(t)
+    // 報告待ち(#459)は人間が選ぶ番。占有が無くても拾わない(拾うと、選ぶ前の報告をやり直していた)
+    (t) => (t.status === "todo" || !claimActive(t)) && !isWaitingOn(t) && actionable(t) && !isReportPending(t)
   );
   // 締切超過・3日以内の物を先頭に置く(優先度と起票順だけだと、締切の迫った委任が下に沈む)
   const soon = addDaysStr(todayStr(), AI_UNSTARTED_DUE_WINDOW_DAYS);

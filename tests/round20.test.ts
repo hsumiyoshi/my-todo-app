@@ -3,6 +3,7 @@
  * 人間が引き取った後の占有・片付けを望んだらしい回答の守り・コメント欄の回答の宛先・取り下げの印・紛らわしい選択肢を固定する
  */
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -120,7 +121,7 @@ test("日課の差し戻しを次回分へ引き継ぐ時、作業中に返し�
   addComment(t.id, "列名は日本語にして", "human");
   // 同じミリ秒の記録で前後が決まらないよう、時刻を離す
   spreadLogs(t.id);
-  completeTask(t.id, "やった", AI1);
+  reportWithOpenNext(t.id, AI1, "やった");
   reviewTask(t.id, "reject", "コメント参照", "human");
   const carried = db.select().from(activityLog).all().filter((l) => l.action === "review" && (l.detail ?? "").includes(`"carriedFrom":"${t.id}"`));
   assert.equal(carried.length, 1);
@@ -130,7 +131,7 @@ test("日課の差し戻しを次回分へ引き継ぐ時、作業中に返し�
 test("完了の記録が無い Archive は検収できない", () => {
   const t = createTask({ title: "手で片付け", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "archived" }, "human");
-  assert.throws(() => reviewTask(t.id, "reject", "違う", "human"), /完了していない/);
+  assert.throws(() => reviewTask(t.id, "reject", "違う", "human"), /選べる報告がありません/);
 });
 
 test("回答を受け取って claim した後に手を引いても、同じ回答を回答済みに出し直さない", () => {

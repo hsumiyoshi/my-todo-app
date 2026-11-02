@@ -6,6 +6,7 @@
  * - 写真の取り込みは、同じ clientId の押し直しを1件にまとめる
  */
 import "./setup";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addComment, completeTask, createTask, reviewTask, updateTask } from "../lib/tasks";
@@ -21,13 +22,27 @@ const DEV = "claude-code:app-dev";
 const BIZ = "claude-code:haruki";
 const nextOf = (id: string) => getDb().select().from(tasks).all().find((x) => x.recurFrom === id)!;
 
-test("日課の「続けて依頼する」: 次の回を名指しのAIの列に出し、元の回は差し戻しの発言で閉じる", () => {
+test("日課の「続けて依頼する」: この回を名指しのAIの列に戻し、最後の発言は差し戻し(#459)", () => {
+  const t = createTask(
+    { title: "R26 日課の差し戻し(この回)", status: "todo", assigneeType: "ai", assigneeId: DEV, recur: "day", acceptance: "ログに成功" },
+    "human"
+  );
+  updateTask(t.id, { status: "doing" }, `ai:${DEV}`);
+  completeTask(t.id, "確かめた", `ai:${DEV}`);
+  reviewTask(t.id, "reject", "ログが古い", "human");
+  const redo = aiFeedColumn(DEV, "開発AI").threads.find((x) => x.task.id === t.id);
+  assert.ok(redo, "この回が列に出る");
+  assert.equal(redo.phase, "ai");
+  assert.equal(redo.messages[redo.messages.length - 1].kind, "reject");
+});
+
+test("日課の「続けて依頼する」: 次の回が開いていれば、次の回を名指しのAIの列に出し、元の回は差し戻しの発言で閉じる", () => {
   const t = createTask(
     { title: "R26 日課の差し戻し", status: "todo", assigneeType: "ai", assigneeId: DEV, recur: "day", acceptance: "ログに成功" },
     "human"
   );
   updateTask(t.id, { status: "doing" }, `ai:${DEV}`);
-  completeTask(t.id, "確かめた", `ai:${DEV}`);
+  reportWithOpenNext(t.id, `ai:${DEV}`, "確かめた");
   const next = nextOf(t.id);
   reviewTask(t.id, "reject", "ログが古い", "human");
   const col = aiFeedColumn(DEV, "開発AI");
@@ -46,7 +61,7 @@ test("日課の次の回(system の起票)は、人間が何も書いていな�
     "human"
   );
   updateTask(t.id, { status: "doing" }, `ai:${DEV}`);
-  completeTask(t.id, "やった", `ai:${DEV}`);
+  reportAndApprove(t.id, `ai:${DEV}`, "やった");
   const next = nextOf(t.id);
   assert.ok(!aiFeedColumn(DEV, "開発AI").threads.some((x) => x.task.id === next.id));
 });

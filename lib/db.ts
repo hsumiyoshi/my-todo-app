@@ -236,7 +236,8 @@ function createDb(): DB {
   // 繰り返し(v57)
   // AIの要約・現状(v88)
   // 写真の取り込み元(#239)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id"]) {
+  // AIの報告(#459)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }
@@ -294,6 +295,16 @@ function createDb(): DB {
       "UPDATE tasks SET claimed_by = NULL, claimed_at = NULL WHERE claimed_by IS NOT NULL AND (assignee_type = 'human' OR status NOT IN ('doing'))"
     );
     markDone("fix_release_stale_claims_v42");
+  }
+  // 移行(一度きり): 選ぶ前のAIの報告は、完了ではなく作業中で持つ(#459)。
+  // 以前は報告で完了にし、人間が選ぶまで「未確認の完了」として扱っていた(完了の一覧・前提の解け方で完了に見えた)
+  if (!done("pending_report_v459")) {
+    sqlite.exec(`
+      UPDATE tasks SET status = 'doing', reported_at = completed_at, reported_by = completed_by,
+        completed_at = NULL, completed_by = NULL, claimed_by = NULL, claimed_at = NULL
+      WHERE status IN ('done', 'archived') AND completed_by LIKE 'ai:%' AND reviewed_at IS NULL
+    `);
+    markDone("pending_report_v459");
   }
 
   // 日の注記を期間で持つ(旅行・出張など)。end_date が無ければ1日だけ、numbered=1 なら「n日目」を付ける

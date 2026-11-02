@@ -3,6 +3,7 @@
  * 「許す側」と境界(今日・空文字・空白)、途中で失敗した時に何も書かないことを固定する
  */
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
@@ -78,11 +79,15 @@ test("質問と claim はAIセッションだけ。人間が出すと誰も触�
   assert.equal(getTask(t.id)?.status, "todo");
 });
 
-test("取り消し: AIは作業中から完了した自分の未検収の完了を、Todo へ戻せる", () => {
+test("取り消し: AIは自分の報告(報告待ち)を取り消せない。人間が選ぶまで待つ(#459)", () => {
   const t = aiTodo("作業中から完了");
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
-  assert.equal(revertStatus(t.id, AI1, "done")?.status, "todo");
+  // 完了ではないので、完了の取り消しは何も変えない
+  assert.equal(revertStatus(t.id, AI1, "done")?.status, "doing");
+  assert.throws(() => updateTask(t.id, { status: "todo" }, AI1), /報告済み/);
+  assert.equal(getTask(t.id)?.status, "doing");
+  assert.ok(getTask(t.id)?.reportedAt);
   // 人間が「完了にする」を選んだ完了は戻せない
   const d = aiTodo("日課", { recur: "day", acceptance: "OK", scheduledDate: today() });
   updateTask(d.id, { status: "doing" }, AI1);
@@ -170,7 +175,7 @@ test("差し戻しの引き継ぎ: 先送り中の Todo と Inbox の次回分�
   for (const place of ["todo", "inbox"] as const) {
     const t = aiTodo(`日課 ${place}`, { recur: "week", acceptance: "OK", scheduledDate: today() });
     updateTask(t.id, { status: "doing" }, AI1);
-    completeTask(t.id, "やった", AI1);
+    reportWithOpenNext(t.id, AI1, "やった");
     const n = nextOf(t.id)[0];
     updateTask(n.id, { status: place, scheduledDate: day(7) }, "human");
     reviewTask(t.id, "reject", "違う", "human");
@@ -225,7 +230,7 @@ test("待ち行列: 他のセッションが占有中の委任は数えない", 
 test("上限ちょうどの完了報告と回答は通す(接頭辞と引用の分で断らない)", () => {
   const t = aiTodo("上限ちょうど");
   updateTask(t.id, { status: "doing" }, AI1);
-  assert.equal(completeTask(t.id, "x".repeat(20_000), AI1)?.task.status, "done");
+  assert.ok(completeTask(t.id, "x".repeat(20_000), AI1)?.task.reportedAt);
   const u = aiTodo("上限ちょうどの回答");
   const q = askQuestion(u.id, "あ".repeat(5_000), undefined, AI1);
   assert.ok(answerQuestion(q.id, "い".repeat(20_000), "human").question.answeredAt);

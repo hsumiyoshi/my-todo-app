@@ -21,11 +21,11 @@ import {
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
-import { CLAIM_TTL_MS, claimActive, planTransition } from "./transitions";
+import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition } from "./transitions";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 
-export { CLAIM_TTL_MS, claimActive };
+export { CLAIM_TTL_MS, claimActive, isReportPending };
 
 /** サーバーのローカルタイムゾーンでの今日 (YYYY-MM-DD) */
 export function todayStr(): string {
@@ -763,6 +763,9 @@ export function latestReviewResult(id: string): string | null {
   }
 }
 
+/** 報告待ちにAIが触ろうとした時の案内(#459) */
+export const REPORT_PENDING_MESSAGE = "報告済みで、人間が選ぶのを待っています。人間が選ぶまで、状態も欄も動かせません。補足は add_comment で書いてください";
+
 /** 自動承認の記録者。#268 で自動承認をやめたので、前の記録にだけ残る。判断済みでも差し戻せる */
 export const AUTO_REVIEWER = "policy:auto";
 
@@ -912,7 +915,7 @@ function plannedDateBeforeReject(id: string): string | null {
   return null;
 }
 
-function spawnNextRecurrence(row: TaskRow) {
+export function spawnNextRecurrence(row: TaskRow) {
   if (!row.recur) return;
   const db = getDb();
   const already = db
@@ -941,7 +944,11 @@ function spawnNextRecurrence(row: TaskRow) {
     }
     // 最初の回に予定日が無い(締切だけの)繰り返しは、予定日も最初の回の締切の日に合わせる。
     // 今の回の日を使うと、2月を越えた後ずっと28日になり、締切と2日ずれ続けた
-    const d = cur?.[field] ?? (field === "scheduledDate" ? cur?.dueDate : null) ?? row[field];
+    // 差し戻しで今日へ寄せた回は、寄せる前の予定日の「日」を使う。報告待ちの差し戻しは同じ回を寄せるので(#459)、
+    // 最初の回を寄せると、その先の回がずっと寄せた日に揃った
+    const own = cur?.[field];
+    const pulled = field === "scheduledDate" && cur ? plannedDateBeforeReject(cur.id) : null;
+    const d = (pulled && (!own || pulled > own) ? pulled : own) ?? (field === "scheduledDate" ? cur?.dueDate : null) ?? row[field];
     return d ? Number(d.slice(8, 10)) : null;
   };
   const step = (d: string, anchor: number | null) =>
@@ -1176,6 +1183,8 @@ export function createTask(
     completedBy: (plan.changes.completedBy as string | undefined) ?? null,
     reviewedAt: null,
     reviewedBy: null,
+    reportedAt: null,
+    reportedBy: null,
     claimedBy: (plan.changes.claimedBy as string | undefined) ?? null,
     claimedAt: (plan.changes.claimedAt as string | undefined) ?? null,
     recur: input.recur || null,
@@ -1301,6 +1310,10 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     if (patch.waitingFor !== undefined && (patch.status === undefined || patch.status === "waiting")) {
       throw new ValidationError("判断待ちの間は待ち相手を変えられません(質問は ask_human で出す)");
     }
+  }
+  // 報告待ち(#459)は人間が選ぶまで、AIは状態も欄も動かさない(報告と違う中身を人間が選ぶことになる)
+  if (isReportPending(existing) && Object.keys(patch).length > 0) {
+    throw new ValidationError(REPORT_PENDING_MESSAGE);
   }
   // 検収済み(人間の承認・自動承認・差し戻しの引き継ぎ)の完了を、AIは戻さない。戻すと承認の記録が消える
   if (
@@ -1453,7 +1466,7 @@ export function updateTask(
   rawPatch: Partial<TaskInput>,
   actor: Actor,
   // reason: 回答・差し戻しによる自動の移動の印。人間が置き場を決めた記録(humanOwns)と区別する
-  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" | "takeover" } = {}
+  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" | "takeover" | "undo" } = {}
 ): Task | null {
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -1473,9 +1486,11 @@ export function updateTask(
   // 作業中は「いま手を動かしている」だけを表す。予定日を今日より先へ動かしたら作業中を解き、Todo に戻す(#275)。
   // #108 は作業中のまま予定日だけ延ばされ、止まった作業の知らせにも出ずに10日残った。
   // 同じ更新で status を指定した時は、その指定に従う
+  // 報告待ち(#459)は人間が選ぶまで作業中のまま。予定日を動かしても報告は消さない
   const deferring =
     patch.status === undefined &&
     existing.status === "doing" &&
+    !isReportPending(existing) &&
     !!patch.scheduledDate &&
     patch.scheduledDate !== existing.scheduledDate &&
     patch.scheduledDate > todayStr();
@@ -1500,6 +1515,11 @@ export function updateTask(
   // AIは Archive にしない。報告も検収も無いまま仕事を片付けられてしまう(完了は complete_task だけ)
   if (actor.startsWith("ai:") && patch.status === "archived" && existing.status !== "archived") {
     throw new ValidationError("AIはタスクを Archive にできません。不要と思う時は ask_human で options に「Archive する」「続ける」を入れて聞いてください(人間が「Archive する」を選ぶと台帳が片付けます)(add_comment は人間に通知されず、他のセッションにも出続けます)");
+  }
+  // AIの完了は complete_task(報告つき)だけ。報告では作業中のまま人間を待つ(#459)。
+  // ここで完了にすると、報告も人間の判断も無い完了になる
+  if (actor.startsWith("ai:") && patch.status === "done" && existing.status !== "done") {
+    throw new ValidationError("完了は complete_task(report必須)を使ってください");
   }
   if (actor.startsWith("ai:")) assertAiMayUpdate(existing, patch, actor, opts);
   let restoreHumanDoing = false;
@@ -1709,7 +1729,13 @@ export function updateTask(
     // 取り下げで人間の作業中へ戻した記録には理由を付ける。付けないと「AIが作業中にした」記録に見え、
     // 占有切れで人間の作業中が Todo に落ちた(回答で戻した時と同じ扱いにする)
     const reason = opts.reason ?? (restoreHumanDoing ? "withdraw" : deferring ? "defer" : undefined);
-    logActivity(id, actor, "status_change", { from: existing.status, to: patch.status, ...(reason ? { reason } : {}) });
+    // 報告待ちを閉じた移動には、報告したAIを残す(人間が完了にしても、AIの作業の完了として読めるように。#459)
+    logActivity(id, actor, "status_change", {
+      from: existing.status,
+      to: patch.status,
+      ...(reason ? { reason } : {}),
+      ...(plan.after.reportClosed && existing.reportedBy ? { reportedBy: existing.reportedBy } : {}),
+    });
   }
   if (autoClaimed) {
     // 誰が占有したかを履歴で追えるようにする(claim_task と同じ記録)
@@ -1742,9 +1768,14 @@ export function updateTask(
   if (updated && ["done", "archived"].includes(updated.status) && !["done", "archived"].includes(existing.status)) {
     dispatchDependents(id, actor);
   }
-  if (updated && plan.after.completed) {
-    // AIの完了は、日課・相談・調査・取り込みも自動承認しない。人間が報告を見て「完了にする」を選ぶまで、
-    // 人間の番に残す(#268。勝手に完了にしない)
+  // 報告待ちを人間が閉じた(完了にする・取り下げる)。どの操作(検収の欄・チェック・置き場の選択)からでも同じ記録を残す(#459)
+  // 繰り返しの差し戻しの引き継ぎで閉じた回は、差し戻しとして記録する(reviewTask が残す)
+  if (updated && plan.after.reportClosed && opts.reason !== "reject") {
+    logActivity(id, actor, "review", { result: plan.after.reportClosed });
+  }
+  // 日課の次の回は、完了した時に作る。AIの報告では作らず、人間が「完了にする」を選んだ時に作る(#459)。
+  // 報告を「取り下げる」時も作る(この回を取り下げても、日課は続ける)
+  if (updated && (plan.after.completed || plan.after.reportClosed === "withdraw")) {
     spawnNextRecurrence(updated);
   }
   if (updated && plan.after.reopened) {
@@ -1846,6 +1877,16 @@ export function revertStatus(id: string, actor: Actor, from?: string): Task | nu
   if (carriedRejection(id)) {
     throw new ValidationError("差し戻しを次回分へ引き継いだ完了は取り消せません。やり直しは次回分で行ってください");
   }
+  // 報告待ちを閉じた直後の取り消し(行のチェック・置き場の選択のトースト)は、報告待ちへ戻す(#459)。
+  // ふつうに戻すと報告の印が外れ、選ぶ前の報告がAIの委任に戻った。「完了にする」の取り消しと同じにする
+  const last = latestReviewResult(id);
+  if (
+    actor === "human" &&
+    existing.reportedAt &&
+    ((existing.status === "done" && last === "approve") || (existing.status === "archived" && last === "withdraw"))
+  ) {
+    return reviewTask(id, "undo", undefined, actor);
+  }
   const logs = db
     .select()
     .from(activityLog)
@@ -1904,7 +1945,14 @@ export function deleteTask(id: string, actor: Actor): boolean {
         .from(tasks)
         .where(and(eq(tasks.parentId, id), eq(tasks.createdBy, "human")))
         .get();
-    if (existing.createdBy !== actor || existing.completedAt || ["done", "archived"].includes(existing.status) || humanTouched) {
+    if (
+      existing.createdBy !== actor ||
+      existing.completedAt ||
+      ["done", "archived"].includes(existing.status) ||
+      // 報告待ち(#459)は人間が報告を見る前に消さない
+      isReportPending(existing) ||
+      humanTouched
+    ) {
       throw new ValidationError(
         "AIが削除できるのは、自分が起票して人間の手が入っていないタスクだけです。不要と思う時は ask_human で options に「Archive する」「続ける」を入れて聞いてください(人間が「Archive する」を選ぶと台帳が片付けます)(add_comment は人間に通知されず、他のセッションにも出続けます)"
       );
@@ -2191,23 +2239,24 @@ export function listAutoApproved(days = 7): Task[] {
     .map(toApi);
 }
 
-/** 未検収の AI の完了。未検収のまま Archive に片付けた物も検収に残す(片付けで検収を飛ばせないように) */
-const unreviewedWhere = () =>
-  and(inArray(tasks.status, ["done", "archived"]), like(tasks.completedBy, "ai:%"), sql`${tasks.reviewedAt} IS NULL`);
+/** 報告待ち(#459): AIが報告し、作業中のまま人間が選ぶのを待っている物 */
+export const reportPendingWhere = () => and(eq(tasks.status, "doing"), isNotNull(tasks.reportedAt));
 
+/** 報告待ち(待たせている順=古い順) */
 export function listUnreviewed(): Task[] {
-  return getDb().select().from(tasks).where(unreviewedWhere()).orderBy(asc(tasks.completedAt)).all().map(toApi);
+  return getDb().select().from(tasks).where(reportPendingWhere()).orderBy(asc(tasks.reportedAt)).all().map(toApi);
 }
 
 /** 未検収の件数だけ(サイドバーの数。行を読み込まずに数える。#457) */
 export function countUnreviewed(): number {
-  return getDb().select({ n: sql<number>`count(*)` }).from(tasks).where(unreviewedWhere()).get()?.n ?? 0;
+  return getDb().select({ n: sql<number>`count(*)` }).from(tasks).where(reportPendingWhere()).get()?.n ?? 0;
 }
 
 /**
  * AIの報告への人間の判断(#268)。approve=完了にする(記録のみ) / reject=続けて依頼する(todoへ戻し、依頼の文をコメント) /
  * withdraw=取り下げる(完了にせず Archive へ片付ける) / takeover=自分で続ける(開いたまま自分の Todo へ。#279) /
- * undo=直前の「完了にする」「取り下げる」「自分で続ける」の取り消し
+ * undo=直前の「完了にする」「取り下げる」「自分で続ける」の取り消し。
+ * AIの報告は作業中のまま待つ(報告待ち。#459)。どれを選んでも報告の印は外れる
  */
 export function reviewTask(
   id: string,
@@ -2223,159 +2272,96 @@ export function reviewTask(
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
-  // 自分で続けるの取り消し(#279): 開いたタスクを、人間が選ぶ前の報告へ戻す。引き取った後に動かしていない物だけ戻す
-  if (action === "undo" && existing.status !== "done" && existing.status !== "archived" && latestReviewResult(id) === "takeover") {
-    const prev = latestReviewDetail(id);
-    if (existing.status !== "todo" || latestStatusReason(id) !== "takeover" || !prev?.completedAt) {
-      throw new ValidationError("取り消せる「自分で続ける」がありません(引き取った後に動かしています)");
-    }
-    db.update(tasks)
-      .set({
-        status: "done",
-        completedAt: String(prev.completedAt),
-        completedBy: typeof prev.completedBy === "string" ? prev.completedBy : null,
-        assigneeType: prev.assigneeType === "ai" ? "ai" : "human",
-        assigneeId: typeof prev.assigneeId === "string" ? prev.assigneeId : null,
-        reviewedAt: null,
-        reviewedBy: null,
-        updatedAt: nowIso(),
-        updatedBy: actor,
-      })
-      .where(eq(tasks.id, id))
-      .run();
-    logActivity(id, actor, "status_change", { from: "todo", to: "done", reason: "undo" });
-    logActivity(id, actor, "review", { result: "undo", of: "takeover" });
-    return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+  if (action === "undo") return undoReview(existing, actor);
+  // 選べるのは報告待ち(AIが報告し、作業中のまま人間を待っている物。#459)だけ。
+  // ほかの状態へ通すと、報告の無い完了や二重の判断が記録に残った
+  if (!isReportPending(existing)) {
+    throw new ValidationError(
+      (existing.status === "done" || existing.status === "archived") && existing.reviewedAt
+        ? "この報告は選び済みです"
+        : "選べる報告がありません(AIが報告して、あなたが選ぶのを待っているタスクだけ選べます)"
+    );
   }
-  // 検収対象(AI完了・未検収のdone)以外への検収操作は拒否する。
-  // これを通すと未来の検収が黙ってスキップされる
-  if (existing.status !== "done" && existing.status !== "archived") {
-    throw new ValidationError("完了していないタスクの報告は選べません");
-  }
-  // 完了の記録が無い物(回答や手で Archive しただけの物)は検収しない(完了していないのに差し戻し・承認が付いた)
-  if (!existing.completedAt && action !== "undo") {
-    throw new ValidationError("完了していないタスク(完了の記録が無い)の報告は選べません");
-  }
-  // 取り下げの取り消し: Archive から報告(人間が選ぶ前の完了)へ戻す。完了の記録は Archive の間も残っている
-  if (action === "undo" && existing.status === "archived" && latestReviewResult(id) === "withdraw") {
-    updateTask(id, { status: "done" }, actor);
-    db.update(tasks).set({ reviewedAt: null, reviewedBy: null }).where(eq(tasks.id, id)).run();
-    logActivity(id, actor, "review", { result: "undo", of: "withdraw" });
-    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-    return updated ? toApi(updated) : null;
-  }
-  // 承認の取り消し(誤承認を戻す)。自動承認・差し戻しは対象外
-  if (action === "undo") {
-    // 繰り返しの差し戻しを次回分へ引き継いだ記録も reviewedBy=human になるので、直近の判断で見分ける
-    if (!existing.reviewedAt || existing.reviewedBy !== "human" || latestReviewResult(id) !== "approve") {
-      throw new ValidationError("取り消せる承認がありません");
-    }
-    db.update(tasks).set({ reviewedAt: null, reviewedBy: null }).where(eq(tasks.id, id)).run();
-    logActivity(id, actor, "review", { result: "undo" });
-    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-    return updated ? toApi(updated) : null;
-  }
-  // 自動承認済みは差し戻しだけ受け付ける(承認は不要)
-  if (existing.reviewedAt && !(existing.reviewedBy === AUTO_REVIEWER && action === "reject")) {
-    throw new ValidationError("この報告は選び済みです");
-  }
-  // 取り下げる: 完了にせず片付ける。報告は人間の番から外す(判断済みにする)。Archive の間も完了の記録は残る
-  if (action === "withdraw") {
-    // 未確認のまま Archive に片付けてあった報告は、判断の記録だけ付ける
-    if (existing.status === "done") updateTask(id, { status: "archived" }, actor);
-    db.update(tasks).set({ reviewedAt: nowIso(), reviewedBy: actor }).where(eq(tasks.id, id)).run();
-    logActivity(id, actor, "review", { result: "withdraw" });
-    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-    return updated ? toApi(updated) : null;
-  }
+  // 完了にする・取り下げる: 置き場を変えるだけ。完了者(報告したAI)と判断の記録は lib/transitions.ts が付ける
+  if (action === "approve") return updateTask(id, { status: "done" }, actor);
+  if (action === "withdraw") return updateTask(id, { status: "archived" }, actor);
   // 自分で続ける(#279): AIの分の報告を受け取り、人の分を自分の Todo として続ける。完了にせず開いたまま、AIの名指しを外す。
   // 例: AIが書類の要否を調べ、住民票は人が取る(#155)。完了にする・続けて依頼する・取り下げるの、どれも合わなかった
   if (action === "takeover") {
-    if (existing.status !== "done") throw new ValidationError("Archive に片付けた報告は「自分で続ける」を選べません");
-    // 日課は完了した時点で次の回が開いている。この回を開き直すと、同じ日課が2本開く
-    if (existing.recur) throw new ValidationError("日課の報告は「自分で続ける」を選べません(次の回が開いています)");
-    // 取り消しで戻すため、報告の時の完了と名指しを残す
+    // 報告で完了にしていた頃の日課は、次の回が開いている。この回を開いたまま残すと、同じ日課が2本開く
+    if (existing.recur && openSuccessor(id)) throw new ValidationError("日課の報告は「自分で続ける」を選べません(次の回が開いています)");
+    // 取り消しで戻すため、報告と名指しを残す
     logActivity(id, actor, "review", {
       result: "takeover",
-      completedBy: existing.completedBy,
-      completedAt: existing.completedAt,
+      reportedBy: existing.reportedBy,
+      reportedAt: existing.reportedAt,
       assigneeType: existing.assigneeType,
       assigneeId: existing.assigneeId,
     });
     return updateTask(id, { status: "todo", assigneeType: "human" }, actor, { reason: "takeover" });
   }
-  if (action === "approve") {
-    db.update(tasks)
-      .set({ reviewedAt: nowIso(), reviewedBy: actor })
-      .where(eq(tasks.id, id))
-      .run();
-    logActivity(id, actor, "review", { result: "approve" });
-    const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
-    return updated ? toApi(updated) : null;
-  }
-  // 繰り返しタスクの差し戻しは、開いている次回分に引き継ぐ(同じ日課が2本開くのを防ぐ)。
-  // 元タスクは完了のまま判断済みにし、寝かせてある次回分(Backlog・Inbox)は今日のやり直しとしてTodoへ浮上させる。
+  // 報告で完了にしていた頃の日課は、報告の時点で次の回が開いている。差し戻しはその次の回に引き継ぐ(同じ日課が2本開くのを防ぐ)。
+  // この回は完了のまま判断済みにし、寝かせてある次回分(Backlog・Inbox)は今日のやり直しとしてTodoへ浮上させる。
   // 判断待ち・他者待ちの次回分は置き場を変えず、理由だけ引き継ぐ(質問や待ち相手を消さない)
-  if (existing.recur) {
-    const next = openSuccessor(id);
-    if (next) {
-      // 完了報告の後に人間が書いた指摘も、引き継ぐ理由に添える(「コメント参照」と差し戻すと、次回分に指摘が届かなかった)
-      const reportAt = latestReportAt(id);
-      const notes = reportAt
-        ? db
-            .select()
-            .from(activityLog)
-            .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), eq(activityLog.actor, "human"), gt(activityLog.createdAt, reportAt)))
-            .orderBy(asc(activityLog.createdAt), asc(activityLog.id))
-            .all()
-            .flatMap((c) => {
-              try {
-                const d = JSON.parse(c.detail ?? "{}");
-                return d.kind ? [] : [String(d.text ?? "")];
-              } catch {
-                return [];
-              }
-            })
-        : [];
-      // 作業中に書かれて返していない指示も添える(単発のタスクでは差し戻しの欄に出るが、次回分では届かなかった)
-      const unreplied = unrepliedInstructions(id, startedAt(id, reportAt), reportAt).filter((t) => !notes.includes(t));
-      if (unreplied.length) notes.unshift(...unreplied.map((t) => `(作業中の指示)${t}`));
-      if (notes.length) reason = `${reason?.trim() || "受け入れ条件を満たしていない"}\n(前回分への指摘)\n${notes.join("\n")}`;
-      const text = `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`;
-      db.update(tasks).set({ reviewedAt: nowIso(), reviewedBy: actor }).where(eq(tasks.id, id)).run();
-      logActivity(id, actor, "comment", { kind: "reject", text: `${text}\n(やり直しは次回分 #${next.seq} に引き継いだ)` });
-      logActivity(id, actor, "review", { result: "reject", reason: reason ?? null, carriedTo: next.id });
-      logActivity(next.id, actor, "comment", { kind: "reject", text: `${text}\n(前回分 #${existing.seq} の差し戻しを引き継ぎ)` });
-      // 人間担当の日課をAIが完了した時も、引き継いだ差し戻しをそのAIへ届ける(前回分と同じ印を載せる)
-      logActivity(next.id, actor, "review", {
-        result: "reject",
-        reason: reason ?? null,
-        carriedFrom: id,
-        completedBy: existing.completedBy,
-        humanAssigned: next.assigneeType !== "ai",
-        // 今日へ寄せる前の予定日。次の回をこの日から数える(plannedDateBeforeReject)
-        plannedDate: next.scheduledDate ?? null,
-      });
-      if (next.status === "backlog" || next.status === "inbox") {
-        updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor, { reason: "reject" });
-      } else if (["todo", "doing"].includes(next.status) && next.scheduledDate && next.scheduledDate > todayStr()) {
-        // 先送り中の Todo・作業中も今日に寄せる(先送りのままだとAIの欄に出ず、差し戻しが届かない)
-        updateTask(next.id, { scheduledDate: todayStr() }, actor);
-      }
-      return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+  const next = existing.recur ? openSuccessor(id) : undefined;
+  if (next) {
+    // 完了報告の後に人間が書いた指摘も、引き継ぐ理由に添える(「コメント参照」と差し戻すと、次回分に指摘が届かなかった)
+    const reportAt = latestReportAt(id);
+    const notes = reportAt
+      ? db
+          .select()
+          .from(activityLog)
+          .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), eq(activityLog.actor, "human"), gt(activityLog.createdAt, reportAt)))
+          .orderBy(asc(activityLog.createdAt), asc(activityLog.id))
+          .all()
+          .flatMap((c) => {
+            try {
+              const d = JSON.parse(c.detail ?? "{}");
+              return d.kind ? [] : [String(d.text ?? "")];
+            } catch {
+              return [];
+            }
+          })
+      : [];
+    // 作業中に書かれて返していない指示も添える(単発のタスクでは差し戻しの欄に出るが、次回分では届かなかった)
+    const unreplied = unrepliedInstructions(id, startedAt(id, reportAt), reportAt).filter((t) => !notes.includes(t));
+    if (unreplied.length) notes.unshift(...unreplied.map((t) => `(作業中の指示)${t}`));
+    if (notes.length) reason = `${reason?.trim() || "受け入れ条件を満たしていない"}\n(前回分への指摘)\n${notes.join("\n")}`;
+    const text = `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`;
+    // この回は閉じる(完了者は報告したAI)。判断は下の差し戻しの記録で残す
+    updateTask(id, { status: "done" }, actor, { reason: "reject" });
+    logActivity(id, actor, "comment", { kind: "reject", text: `${text}\n(やり直しは次回分 #${next.seq} に引き継いだ)` });
+    logActivity(id, actor, "review", { result: "reject", reason: reason ?? null, carriedTo: next.id });
+    logActivity(next.id, actor, "comment", { kind: "reject", text: `${text}\n(前回分 #${existing.seq} の差し戻しを引き継ぎ)` });
+    // 人間担当の日課をAIが報告した時も、引き継いだ差し戻しをそのAIへ届ける(前回分と同じ印を載せる)
+    logActivity(next.id, actor, "review", {
+      result: "reject",
+      reason: reason ?? null,
+      carriedFrom: id,
+      completedBy: existing.reportedBy,
+      humanAssigned: next.assigneeType !== "ai",
+      // 今日へ寄せる前の予定日。次の回をこの日から数える(plannedDateBeforeReject)
+      plannedDate: next.scheduledDate ?? null,
+    });
+    if (next.status === "backlog" || next.status === "inbox") {
+      updateTask(next.id, { status: "todo", scheduledDate: todayStr() }, actor, { reason: "reject" });
+    } else if (["todo", "doing"].includes(next.status) && next.scheduledDate && next.scheduledDate > todayStr()) {
+      // 先送り中の Todo・作業中も今日に寄せる(先送りのままだとAIの欄に出ず、差し戻しが届かない)
+      updateTask(next.id, { scheduledDate: todayStr() }, actor);
     }
+    return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
   }
-  // 差し戻し: 理由をコメントに残してtodoへ(completedBy等はupdateTaskがクリアする)
+  // 差し戻し: 理由をコメントに残してtodoへ(報告の印は lib/transitions.ts が外す)
   logActivity(id, actor, "comment", {
     kind: "reject",
     text: `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`,
   });
-  // 完了したセッションを残す(人間担当のタスクをAIが完了した時も、差し戻しをそのAIへ届ける)
+  // 報告したセッションを残す(人間担当のタスクをAIが報告した時も、差し戻しをそのAIへ届ける)
   logActivity(id, actor, "review", {
     result: "reject",
     reason: reason ?? null,
-    completedBy: existing.completedBy,
-    // 差し戻した時点で人間担当だった物だけ、完了したAIへ届ける(後から人間が引き取った物と区別する)
+    completedBy: existing.reportedBy,
+    // 差し戻した時点で人間担当だった物だけ、報告したAIへ届ける(後から人間が引き取った物と区別する)
     humanAssigned: existing.assigneeType !== "ai",
     // 繰り返しの回を今日へ寄せる時は、寄せる前の予定日を残す(次の回をこの日から数える)
     ...(existing.recur && existing.scheduledDate && existing.scheduledDate > todayStr() ? { plannedDate: existing.scheduledDate } : {}),
@@ -2383,6 +2369,61 @@ export function reviewTask(
   // 先送り中(予定日が未来)なら今日に寄せる。寄せないと予定日までどの欄にも出なかった(日課の引き継ぎと同じ)
   const deferred = !!existing.scheduledDate && existing.scheduledDate > todayStr();
   return updateTask(id, { status: "todo", ...(deferred ? { scheduledDate: todayStr() } : {}) }, actor, { reason: "reject" });
+}
+
+/**
+ * 直前の「完了にする」「取り下げる」「自分で続ける」の取り消し。報告待ち(作業中 + 報告の印)へ戻す。
+ * 報告で完了にしていた頃(#459 より前)の判断は、完了の記録を報告として戻す
+ */
+function undoReview(existing: TaskRow, actor: Actor): Task | null {
+  const db = getDb();
+  const id = existing.id;
+  const last = latestReviewResult(id);
+  // 戻す報告。報告の印が無い前の記録は、完了の記録(報告で完了にしていた頃)を使う
+  const restore = (prev: { reportedAt?: unknown; reportedBy?: unknown; completedAt?: unknown; completedBy?: unknown }) => {
+    const at = typeof prev.reportedAt === "string" ? prev.reportedAt : typeof prev.completedAt === "string" ? prev.completedAt : null;
+    const by = typeof prev.reportedBy === "string" ? prev.reportedBy : typeof prev.completedBy === "string" ? prev.completedBy : null;
+    return at && by?.startsWith("ai:") ? { reportedAt: at, reportedBy: by } : null;
+  };
+  // 自分で続けるの取り消し(#279): 開いたタスクを、人間が選ぶ前の報告へ戻す。引き取った後に動かしていない物だけ戻す
+  if (existing.status !== "done" && existing.status !== "archived" && last === "takeover") {
+    const prev = latestReviewDetail(id);
+    const report = prev ? restore(prev) : null;
+    if (existing.status !== "todo" || latestStatusReason(id) !== "takeover" || !report) {
+      throw new ValidationError("取り消せる「自分で続ける」がありません(引き取った後に動かしています)");
+    }
+    db.update(tasks)
+      .set({
+        status: "doing",
+        ...report,
+        assigneeType: prev!.assigneeType === "ai" ? "ai" : "human",
+        assigneeId: typeof prev!.assigneeId === "string" ? prev!.assigneeId : null,
+        claimedBy: null,
+        claimedAt: null,
+        updatedAt: nowIso(),
+        updatedBy: actor,
+      })
+      .where(eq(tasks.id, id))
+      .run();
+    logActivity(id, actor, "status_change", { from: "todo", to: "doing", reason: "undo" });
+    logActivity(id, actor, "review", { result: "undo", of: "takeover" });
+    return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+  }
+  // 完了にする・取り下げるの取り消し。自動承認・差し戻し・繰り返しの差し戻しの引き継ぎは対象外
+  const undoable =
+    (existing.status === "done" && last === "approve" && existing.reviewedBy === "human") ||
+    (existing.status === "archived" && last === "withdraw");
+  const report = restore(existing);
+  if (!undoable || !report) {
+    // 完了にした後で片付けた物も取り消さない(選んだ後に人間が動かした。「自分で続ける」の取り消しと同じ)
+    throw new ValidationError(existing.status === "archived" && last !== "approve" ? "取り消せる「取り下げる」がありません" : "取り消せる承認がありません");
+  }
+  // 作業中へ戻す(次の回の後始末などは updateTask が行う)。報告の印は開いた置き場へ移ると外れるので、付け直す
+  updateTask(id, { status: "doing" }, actor, { reason: "undo" });
+  db.update(tasks).set({ ...report, reviewedAt: null, reviewedBy: null, claimedBy: null, claimedAt: null }).where(eq(tasks.id, id)).run();
+  logActivity(id, actor, "review", { result: "undo", ...(last === "withdraw" ? { of: "withdraw" } : {}) });
+  const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  return updated ? toApi(updated) : null;
 }
 
 /* ===== claim: AIセッションの作業占有(二重着手防止) ===== */
@@ -2402,6 +2443,10 @@ export function claimTask(
   }
   if (["done", "archived"].includes(existing.status)) {
     throw new ValidationError("完了/アーカイブ済みのタスクはclaimできません");
+  }
+  // 報告待ち(#459)は人間が選ぶまで誰も取らない。取ると、選ぶ前の報告に別の作業が重なった
+  if (isReportPending(existing)) {
+    throw new ValidationError(REPORT_PENDING_MESSAGE);
   }
   if (claimActive(existing) && existing.claimedBy !== actor) {
     return { ok: false, heldBy: existing.claimedBy!, task: toApi(existing) };
@@ -2614,8 +2659,9 @@ export function staleTasks(): StaleItem[] {
     } else if (
       !deferred &&
       ((row.claimedAt && row.claimedAt < h24 && ["todo", "doing"].includes(row.status)) ||
-        // 占有の無いAIの作業中(人間が作業中にした・占有が外れた)も、24時間触られなければ同じ扱い
-        (row.assigneeType === "ai" && row.status === "doing" && !claimActive(row) && since < h24))
+        // 占有の無いAIの作業中(人間が作業中にした・占有が外れた)も、24時間触られなければ同じ扱い。
+        // 報告待ち(#459)は人間の番なので、止まった作業に数えない(Todo へ戻すと報告が消えた)
+        (row.assigneeType === "ai" && row.status === "doing" && !claimActive(row) && since < h24 && !isReportPending(row)))
     ) {
       push("claim_expired", row);
     } else if (
@@ -2655,7 +2701,7 @@ export function staleTasks(): StaleItem[] {
   }
   // 検収待ちの放置(AIのスループットは人間の検収に律速される)
   for (const t of listUnreviewed()) {
-    if (t.completedAt && t.completedAt < h48 && !seen.has(t.id)) {
+    if (t.reportedAt && t.reportedAt < h48 && !seen.has(t.id)) {
       seen.add(t.id);
       items.push({ kind: "review_stale", task: t });
     }
@@ -2717,6 +2763,8 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
     // ただし人間担当でもAIが完了した物は、完了したAIへ差し戻しを届ける
     .filter((row) => {
       const info = latest.get(row.id)!;
+      // やり直して報告し直した物は、人間が選ぶ番(報告待ち。#459)
+      if (isReportPending(row)) return false;
       if (row.assigneeType === "ai") return true;
       if (!info.humanAssigned || !(info.completedBy ?? "").startsWith("ai:")) return false;
       // 差し戻しの後に人間が自分で状態を動かした(作業中にした等)人間担当は、人間が引き取った物として外す
@@ -2769,11 +2817,10 @@ export function relaysSince(taskId: string, me: Actor, since: string | null): { 
 
 /** タスクごとの最新コメント(actor・本文・時刻) */
 /**
- * start_session が読む履歴を、まだ動く物(開いているタスクと、人間が選ぶ前のAIの報告)に絞る(#457)。
+ * start_session が読む履歴を、まだ動く物(開いているタスク)に絞る(#457)。人間が選ぶ前のAIの報告も、作業中なので入る(#459)。
  * 閉じたタスクの履歴まで毎回読み、履歴が増えるほど重くなっていた(25,000行で1回約1秒・50〜70MB)
  */
-const liveTaskLogs = () =>
-  sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived') OR (completed_by LIKE 'ai:%' AND reviewed_at IS NULL))`;
+const liveTaskLogs = () => sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived'))`;
 
 export function latestCommentByTask(): Map<string, { actor: string; text: string; at: string; kind?: string }> {
   const comments = getDb()
@@ -3221,15 +3268,11 @@ export function listNeedsResponse(
           humanLatest.map(([id]) => id)
         ),
         // 判断待ちは「回答まで触らない」。質問中のコメントは回答の経路(質問箱)で扱う。
-        // 未検収のAIの完了への人間の確認は、検収の前の会話なので返信を求める
-        or(
-          notInArray(tasks.status, ["done", "archived", "waiting"]),
-          // 検収前に Archive へ片付けた完了も、検収キューには残るので同じく届ける
-          and(inArray(tasks.status, ["done", "archived"]), isNull(tasks.reviewedAt), like(tasks.completedBy, "ai:%"))
-        ),
+        // 報告待ち(#459)への人間の確認は、選ぶ前の会話なので返信を求める(報告待ちは作業中なので、この条件に入る)
+        notInArray(tasks.status, ["done", "archived", "waiting"]),
         // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ。
-        // ただしAIが完了した検収待ちへの確認は、人間担当でも完了したAIへ届ける
-        or(eq(tasks.assigneeType, "ai"), and(inArray(tasks.status, ["done", "archived"]), like(tasks.completedBy, "ai:%")))
+        // ただしAIが報告した報告待ちへの確認は、人間担当でも報告したAIへ届ける
+        or(eq(tasks.assigneeType, "ai"), and(reportPendingWhere(), like(tasks.reportedBy, "ai:%")))
       )
     )
     .all();
@@ -3364,7 +3407,8 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
           )
         )
         .get();
-    // 取り下げの後にどのAIでも完了していれば、その作業で済んだ(別のセッションの差し戻しに、古い印が出続けた)
+    // 取り下げの後にどのAIでも完了・報告していれば、その作業で済んだ(別のセッションの差し戻しに、古い印が出続けた)。
+    // AIの報告は完了にしないので(#459)、報告の記録で見る
     const completedAfter =
       withdrawMove &&
       db
@@ -3374,8 +3418,10 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
           and(
             eq(activityLog.taskId, id),
             like(activityLog.actor, "ai:%"),
-            eq(activityLog.action, "status_change"),
-            like(activityLog.detail, '%"to":"done"%'),
+            or(
+              and(eq(activityLog.action, "status_change"), like(activityLog.detail, '%"to":"done"%')),
+              and(eq(activityLog.action, "comment"), like(activityLog.detail, '%"kind":"report"%'))
+            ),
             gt(activityLog.id, withdrawMove.id)
           )
         )
@@ -3421,7 +3467,15 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
         )
         .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
         .get();
-      if (completion?.actor.startsWith("ai:")) out.completionReverted = true;
+      // 人間が「完了にする」を選んだAIの報告も、AIの完了に数える(移動の記録に報告したAIが残る。#459)
+      const by = (() => {
+        try {
+          return String(JSON.parse(completion?.detail ?? "{}").reportedBy ?? "");
+        } catch {
+          return "";
+        }
+      })();
+      if (completion?.actor.startsWith("ai:") || by.startsWith("ai:")) out.completionReverted = true;
     }
   } catch {
     // 壊れた記録は飛ばす
@@ -3467,7 +3521,8 @@ function lastReleaseAt(id: string, after: string | null, before: string | null):
       if (l.action !== "status_change") return true;
       try {
         const d = JSON.parse(l.detail ?? "{}");
-        return d.from === "doing" && ["todo", "backlog", "inbox"].includes(d.to);
+        // 報告への人間の判断(差し戻し・自分で続ける)は、AIが手放したのではない(#459 で作業中から戻すようになった)
+        return d.from === "doing" && ["todo", "backlog", "inbox"].includes(d.to) && d.reason !== "reject" && d.reason !== "takeover";
       } catch {
         return false;
       }
@@ -3632,6 +3687,15 @@ export function completeTask(
   if (existing.status === "done" || existing.status === "archived") {
     throw new ValidationError("既に完了済みです。報告の追記は add_comment を使ってください");
   }
+  if (isReportPending(existing)) {
+    throw new ValidationError("報告済みで、人間が選ぶのを待っています。報告の追記は add_comment を使ってください");
+  }
+  // 未回答の質問を残したまま報告すると、人間の🔔に答えようのない質問が残る
+  if (actor.startsWith("ai:") && countOpenQuestions(id) > 0) {
+    throw new ValidationError(
+      "未回答の質問があります。回答を待つか、update_task で status=todo に戻して質問を取り下げてから完了してください"
+    );
+  }
   // 着手の時刻は記録(claim・作業中への移動)から取る。claimedAt は自分の更新のたびに延びるので基準にならない
   const since = startedAt(id) ?? existing.claimedAt ?? existing.updatedAt;
   // 着手より前の指示も見る(前のセッションが手放した・落ちた回や、着手前に今日の回へ書いた指示が、読まれないまま完了した)。
@@ -3668,15 +3732,22 @@ export function completeTask(
   if (pending.length > 0) unread = pending.join("\n");
   // 着手の後に人間が受け入れ条件・説明などを書き換えていたら知らせる(古い条件のまま完了し、差し戻しで1往復増えた)
   const changed = humanChangesSince(id, since);
-  // 完了と報告は1つのトランザクションで書く(どちらかが失敗したら両方とも書かない)
+  // AIの報告では完了にしない(#459)。作業中のまま報告の印を付け、人間が「完了にする」を選んだ時に完了になる。
+  // 前提が解けるのも、日課の次の回を作るのも、その時。報告と印は1つのトランザクションで書く
   const task = db.transaction(() => {
-    const done = updateTask(
+    const doing = updateTask(
       id,
-      { ...(extra.fields ?? {}), status: "done", ...(extra.actualMin !== undefined ? { actualMin: extra.actualMin } : {}) },
+      { ...(extra.fields ?? {}), status: "doing", ...(extra.actualMin !== undefined ? { actualMin: extra.actualMin } : {}) },
       actor
     );
-    if (done) addComment(id, body, actor, "report");
-    return done;
+    if (!doing) return null;
+    addComment(id, body, actor, "report");
+    // 占有は外す(報告したAIは手を離した。残すと24時間後に「止まった作業」として Todo へ戻された)
+    db.update(tasks)
+      .set({ reportedAt: nowIso(), reportedBy: actor, claimedBy: null, claimedAt: null })
+      .where(eq(tasks.id, id))
+      .run();
+    return doing;
   });
   if (!task) return null;
   const done = getTask(id) ?? task;

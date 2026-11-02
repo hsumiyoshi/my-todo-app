@@ -29,6 +29,8 @@ import {
 } from "../lib/tasks";
 import { answerQuestion, askQuestion, listOpenQuestions } from "../lib/questions";
 import { sessionView } from "../lib/aiView";
+import { completeTask } from "../lib/tasks";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 
 const AI1 = "ai:claude-code:alpha";
 const AI2 = "ai:claude-code:beta";
@@ -36,7 +38,7 @@ const today = () => new Date().toLocaleDateString("sv-SE");
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toLocaleDateString("sv-SE");
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
-function backdate(id: string, fields: Partial<{ updatedAt: string; claimedAt: string; createdAt: string; completedAt: string }>) {
+function backdate(id: string, fields: Partial<{ updatedAt: string; claimedAt: string; createdAt: string; completedAt: string; reportedAt: string }>) {
   getDb().update(tasks).set(fields).where(eq(tasks.id, id)).run();
 }
 const nextOf = (id: string) => getDb().select().from(tasks).all().filter((x) => x.recurFrom === id);
@@ -47,11 +49,11 @@ function bucketsOf(id: string, me: string) {
     .filter(([, list]) => list.some((t) => t.id === id))
     .map(([k]) => k);
 }
-/** AIが日課を完了する(次回分ができる) */
+/** AIが日課を報告し、次の回が開いている(差し戻しは次の回へ引き継ぐ形。tests/reports.ts) */
 function aiDaily(title: string, extra: Record<string, unknown> = {}) {
   const t = createTask({ title, status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today(), ...extra }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { status: "done" }, AI1);
+  reportWithOpenNext(t.id, AI1);
   return t;
 }
 
@@ -65,10 +67,12 @@ test("A1: AIは取り消しで報告なしの完了に戻せない", () => {
   assert.equal(getTask(t.id)!.status, "todo");
   // 9回目以降: 取り消しは完了・Archive からだけ(人間でも Todo からは戻さない)
   assert.throws(() => revertStatus(t.id, "human"));
-  // AIの完了は、人間の取り消しで戻せる
+  // AIの報告を完了にした物は、人間の取り消しで戻せる。報告待ちは完了ではないので取り消しの対象にしない(#459)
   const a = createTask({ title: "A1 AIの完了", status: "todo", assigneeType: "ai" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  updateTask(a.id, { status: "done" }, AI1);
+  completeTask(a.id, "報告", AI1);
+  assert.throws(() => revertStatus(a.id, "human"));
+  reviewTask(a.id, "approve", undefined, "human");
   assert.equal(revertStatus(a.id, "human")!.status, "doing");
 });
 
@@ -101,11 +105,15 @@ test("A3: AIは Archive にできない(更新でも起票でも)", () => {
   assert.throws(() => createTask({ title: "A3 起票", status: "archived", assigneeType: "ai" }, AI1));
 });
 
-test("A3: 未検収のAIの完了を人間が Archive しても、検収に残り、承認できる", () => {
+test("A3: 報告待ちを人間が Archive にすると「取り下げる」になる。取り消すと報告待ちへ戻り、承認できる(#459)", () => {
   const t = createTask({ title: "A3 片付け", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { status: "done" }, AI1);
+  completeTask(t.id, "報告", AI1);
   updateTask(t.id, { status: "archived" }, "human");
+  assert.ok(!listUnreviewed().some((x) => x.id === t.id), "選び済み");
+  assert.equal(getTask(t.id)!.reviewedBy, "human");
+  assert.equal(getTask(t.id)!.completedAt, null, "完了にはしない");
+  reviewTask(t.id, "undo", undefined, "human");
   assert.ok(listUnreviewed().some((x) => x.id === t.id));
   assert.equal(reviewTask(t.id, "approve", undefined, "human")!.reviewedBy, "human");
 });
@@ -242,7 +250,9 @@ test("A11: 入力の型と範囲を確かめる(REST・MCP・画面で同じ)", 
 test("検収: AIは検収できない。未完了は検収できない。人間の完了は検収キューに出ない", () => {
   const t = createTask({ title: "検収 AI", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { status: "done" }, AI1);
+  // AIは完了にできない。報告は complete_task だけ(#459)
+  assert.throws(() => updateTask(t.id, { status: "done" }, AI1), /complete_task/);
+  completeTask(t.id, "報告", AI1);
   assert.throws(() => reviewTask(t.id, "approve", undefined, AI1));
   const open = createTask({ title: "検収 未完了", status: "todo" }, "human");
   assert.throws(() => reviewTask(open.id, "approve", undefined, "human"));
@@ -254,18 +264,19 @@ test("検収: AIは検収できない。未完了は検収できない。人間�
 test("検収: 検収待ちの停滞は48時間から(24時間では出さない)", () => {
   const t = createTask({ title: "検収待ち", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { status: "done" }, AI1);
-  backdate(t.id, { completedAt: ago(30) });
+  completeTask(t.id, "報告", AI1);
+  backdate(t.id, { reportedAt: ago(30), updatedAt: ago(30) });
   assert.ok(!staleTasks().some((s) => s.task.id === t.id));
-  backdate(t.id, { completedAt: ago(50) });
+  backdate(t.id, { reportedAt: ago(50), updatedAt: ago(50) });
   assert.ok(staleTasks().some((s) => s.task.id === t.id && s.kind === "review_stale"));
 });
 
 test("自動承認: 受け入れ条件なしの日課・人間が完了した日課は自動承認しない", () => {
   const noAc = createTask({ title: "条件なし日課", status: "todo", assigneeType: "ai", recur: "day", scheduledDate: today() }, "human");
   updateTask(noAc.id, { status: "doing" }, AI1);
-  updateTask(noAc.id, { status: "done" }, AI1);
+  completeTask(noAc.id, "報告", AI1);
   assert.equal(getTask(noAc.id)!.reviewedAt, null);
+  assert.equal(getTask(noAc.id)!.status, "doing", "報告待ち");
   const human = createTask({ title: "人間の日課", status: "doing", recur: "day", acceptance: "OK", scheduledDate: today() }, "human");
   updateTask(human.id, { status: "done" }, "human");
   assert.equal(getTask(human.id)!.reviewedBy, null);

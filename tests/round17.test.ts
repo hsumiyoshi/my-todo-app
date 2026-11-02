@@ -3,6 +3,7 @@
  * 占有の手放し・名指しの「来た」の数え方・引き継いだ差し戻しの指摘・片付けの取り消し・回答の表記ゆれを固定する
  */
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -49,7 +50,7 @@ test("名指しのセッションが claim だけして止まった回は「来�
 test("日課の差し戻しを次回分へ引き継ぐ時、完了報告の後の指摘も理由に添える", () => {
   const t = createTask({ title: "引き継ぐ指摘", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  completeTask(t.id, "やった", AI1);
+  reportWithOpenNext(t.id, AI1, "やった");
   addComment(t.id, "ログの添付が無い", "human");
   spreadLogs(t.id);
   reviewTask(t.id, "reject", "コメント参照", "human");

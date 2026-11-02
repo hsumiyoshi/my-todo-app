@@ -3,6 +3,7 @@
  * 回答で片付ける条件(選択肢)・片付けを望んだらしい回答・手伝いの占有・手を引いた記録・差し戻しの欄の重複を固定する
  */
 import "./setup";
+import { reportAndApprove } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
@@ -125,7 +126,7 @@ test("前の回で名指しが来なかった日課でも、今回遅れて来�
   updateTask(second.id, { assigneeId: "" }, "system");
   // 今回は遅れて来て、着手して完了した
   updateTask(second.id, { status: "doing" }, AI1);
-  completeTask(second.id, "やった", AI1);
+  reportAndApprove(second.id, AI1, "やった");
   const third = db.select().from(tasks).where(eq(tasks.recurFrom, second.id)).get()!;
   assert.equal(third.assigneeId, "claude-code:r18a");
 });

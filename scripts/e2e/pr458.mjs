@@ -112,6 +112,12 @@ const prep = q.locator(".prep");
 await prep.waitFor({ timeout: 10_000 });
 check("the original task shows the prep report", (await prep.locator(".prep-report").textContent()).includes("京都は片道2時間15分"));
 check("the report starts without the report header", !(await prep.locator(".prep-report").textContent()).startsWith("✅"));
+// 報告は作業中のまま待つ(#459)。完了にするまで、同じ下調べを重ねて頼まない
+check("a reported prep waits for my choice", (await prep.locator(".prep-state").first().textContent()) === "報告待ち");
+check("a reported prep is not asked again", (await prep.getByRole("button", { name: "先に下調べを頼む" }).count()) === 0);
+await req("POST", `/api/review/${child.id}`, { action: "approve" });
+await q.reload();
+await prep.waitFor({ timeout: 10_000 });
 check("a closed prep can be asked again", (await prep.getByRole("button", { name: "先に下調べを頼む" }).count()) === 1);
 
 await q.goto(`${B}/tasks/${mine.id}`);

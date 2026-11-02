@@ -4,6 +4,7 @@
  * 「許す側」と「境界」を固定する
  */
 import "./setup";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
@@ -40,7 +41,7 @@ test("R14-1 繰り返しの付け直し: Todo に出した次回分も、最初�
 test("R14-2 繰り返しの付け直し: AIの日課の最初の回を人間が消しても、次回分はAIの起票のまま(題名を直せる)", () => {
   const first = createTask({ title: "自分の日課", status: "todo", assigneeType: "ai", recur: "day" }, AI1);
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "やった", AI1);
+  reportAndApprove(first.id, AI1, "やった");
   const second = nextOf(first.id);
   deleteTask(first.id, "human");
   assert.equal(getTask(second.id)?.createdBy, AI1);
@@ -60,7 +61,7 @@ test("R14-4 担当の既定: 名前の無いAIの起票をAIへ切り替えて�
 test("R14-5 引き継いだ差し戻し: 引き継ぎ先が人間担当に変わっていても、完了したAIに届く(他のAIには届かない)", () => {
   const first = createTask({ title: "AIの日課", status: "todo", assigneeType: "ai", recur: "day" }, "human");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "やった", AI1);
+  reportWithOpenNext(first.id, AI1, "やった");
   const second = nextOf(first.id);
   updateTask(second.id, { assigneeType: "human" }, "human");
   reviewTask(first.id, "reject", "やり直し", "human");
@@ -72,7 +73,7 @@ test("R14-5 引き継いだ差し戻し: 引き継ぎ先が人間担当に変わ
 test("R14-6 引き継いだ差し戻し: 人間の判断として数え、AIの日課の次回分を Backlog へ逃がせない", () => {
   const first = createTask({ title: "AI起票の日課", status: "todo", assigneeType: "ai", recur: "day" }, AI1);
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "やった", AI1);
+  reportWithOpenNext(first.id, AI1, "やった");
   const second = nextOf(first.id);
   reviewTask(first.id, "reject", "違う", "human");
   assert.equal(getTask(second.id)?.status, "todo");
@@ -82,7 +83,7 @@ test("R14-6 引き継いだ差し戻し: 人間の判断として数え、AIの�
 test("R14-7 引き継いだ差し戻し: 今日に寄せた予定日は、人間の更新として記録に残る", () => {
   const first = createTask({ title: "日課(予定付き)", status: "todo", assigneeType: "ai", recur: "day", scheduledDate: day(0) }, "human");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "やった", AI1);
+  reportWithOpenNext(first.id, AI1, "やった");
   const second = nextOf(first.id);
   assert.ok(second.scheduledDate! > day(0));
   reviewTask(first.id, "reject", "やり直し", "human");

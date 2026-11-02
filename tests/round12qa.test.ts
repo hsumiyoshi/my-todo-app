@@ -46,16 +46,17 @@ test("S4 他者待ち: 既にある待ち相手は数える", () => {
   assert.equal(updateTask(t.id, { status: "waiting_ext" }, AI1)?.waitingFor, "CI");
 });
 
-test("S5 完了: Archive された他のセッションの未検収の完了も戻せない", () => {
+test("S5 完了: 人間が Archive にした(取り下げた)他のセッションの報告も戻せない", () => {
   const t = createTask({ title: "x", status: "doing", assigneeType: "ai" }, AI1);
   completeTask(t.id, "ok", AI1);
   updateTask(t.id, { status: "archived" }, "human");
-  throwsWith(() => updateTask(t.id, { status: "todo" }, AI2), /検収待ち/);
+  throwsWith(() => updateTask(t.id, { status: "todo" }, AI2), /戻せません/);
 });
 
 test("S6 完了: 他のセッションの完了に同じ状態を送り直しても拒否しない", () => {
   const t = createTask({ title: "x", status: "doing", assigneeType: "ai" }, AI1);
   completeTask(t.id, "ok", AI1);
+  reviewTask(t.id, "approve", undefined, "human");
   assert.equal(updateTask(t.id, { status: "done", description: "memo" }, AI2)?.status, "done");
 });
 

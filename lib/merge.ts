@@ -2,7 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { tasks, type TaskRow } from "./schema";
 import type { Actor } from "./auth";
-import { addComment, createTask, getChildren, toApi, updateTask, ValidationError, type Task } from "./tasks";
+import { addComment, createTask, getChildren, isReportPending, toApi, updateTask, ValidationError, type Task } from "./tasks";
 import { dependentsOf, prerequisitesOf, setPrerequisites } from "./deps";
 
 /**
@@ -32,6 +32,8 @@ function load(ids: string[]): TaskRow[] {
 function assertMovable(r: TaskRow) {
   const ref = `#${r.seq}`;
   if (LOCKED[r.status]) throw new ValidationError(`${ref} は${LOCKED[r.status]}なので、まとめられません`);
+  // 報告待ち(#459)は、まとめると選ぶ前の報告が消える。先に報告を選ぶ
+  if (isReportPending(r)) throw new ValidationError(`${ref} は報告待ちなので、まとめられません(先に報告を選んでください)`);
   if (r.assigneeType === "ai") throw new ValidationError(`${ref} はAI担当なので、まとめられません`);
 }
 

@@ -4,6 +4,7 @@
  * 名指しの日課の引き継ぎ、作業中の欄の書き換え、人間の Todo を手伝うAIの占有を固定する
  */
 import "./setup";
+import { reportAndApprove } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
@@ -97,8 +98,10 @@ test("人間が答えずに取り下げた質問・AIの完了を取り消した
   assert.equal(w?.detail?.withdrawnQuestion, "AかBか?");
   const r = createTask({ title: "完了の取り消し", status: "todo", assigneeType: "ai" }, "human");
   updateTask(r.id, { status: "doing" }, AI1);
-  completeTask(r.id, "やった", AI1);
-  revertStatus(r.id, "human", "done");
+  // AIの報告を完了にしてから、取り消した(完了者は報告したAI。#459)
+  reportAndApprove(r.id, AI1, "やった");
+  // 完了を手で開き直す(取り消しのトーストは報告待ちへ戻すので、状態を選んで戻す。#459)
+  updateTask(r.id, { status: "todo" }, "human");
   spreadLogs(r.id);
   const v = sessionView(AI1).buckets.delegatedTodo.find((i) => i.id === r.id);
   assert.equal(v?.detail?.completionReverted, true, JSON.stringify(getTask(r.id)));

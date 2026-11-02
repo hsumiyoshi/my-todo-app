@@ -26,7 +26,7 @@ const mcp = new Client({ name: "t", version: "1" });
 await mcp.connect(tr);
 const call = async (name, args) => { const r = await mcp.callTool({ name, arguments: args }); return { err: r.isError, text: r.content[0].text, json: (() => { try { return JSON.parse(r.content[0].text); } catch { return null; } })() }; };
 
-// A1 + A2: 日課も自動承認しない(#268)。差し戻しは次回分へ引き継ぎ、やり直しも報告として届く
+// A1 + A2: 日課も自動承認しない(#268)。報告は作業中のまま待つので、差し戻しはこの回でやり直し、やり直しも報告として届く(#459)
 const t1 = (await req("POST", "/api/tasks", { title: "R3 日次確認", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today })).json.task;
 await req("PATCH", `/api/tasks/${t1.id}`, { status: "doing" }, AI);
 let c = await call("complete_task", { id: t1.id, report: "確認した" });
@@ -34,17 +34,18 @@ check("note: daily report message", c.text.includes("完了にする") && !c.tex
 const t2 = (await req("POST", "/api/tasks", { title: "R3 単発", status: "doing", assigneeType: "ai", acceptance: "OK" }, AI)).json.task;
 c = await call("complete_task", { id: t2.id, report: "やった" });
 check("note: one-off report message", c.text.includes("完了にする") && !c.text.includes("自動承認"));
-// reject t1 → carries to next instance
+// reject t1 → this occurrence goes back to Todo (the next one is made only when the report is approved)
+check("report: daily stays doing with no next", (await all()).find((x) => x.id === t1.id).status === "doing" && !(await all()).some((x) => x.recurFrom === t1.id));
 let r = await req("POST", `/api/review/${t1.id}`, { action: "reject", reason: "ログ未確認" });
 let tasks = await all();
-const next1 = tasks.find((x) => x.recurFrom === t1.id);
-check("carry: original stays done", tasks.find((x) => x.id === t1.id).status === "done");
-check("carry: next becomes todo today", next1 && next1.status === "todo" && next1.scheduledDate === today, JSON.stringify(next1 && [next1.status, next1.scheduledDate]));
-check("carry: only one open instance", tasks.filter((x) => x.title === "R3 日次確認" && x.status !== "done").length === 1);
+const next1 = tasks.find((x) => x.id === t1.id);
+check("redo: this occurrence goes back to todo today", next1 && next1.status === "todo" && next1.scheduledDate === today, JSON.stringify(next1 && [next1.status, next1.scheduledDate]));
+check("redo: only one open instance", tasks.filter((x) => x.title === "R3 日次確認" && x.status !== "done").length === 1);
 // 7回目以降: AIの帰り道(差し戻し・未応答)は start_session だけが返す(/api/radar からは外した)
 const ss1 = (await call("start_session")).json;
-check("carry: rejected list shows next, not original", ss1.rejected.some((x) => x.task.id === next1.id) && !ss1.rejected.some((x) => x.task.id === t1.id));
-// re-complete next after reject → not auto
+check("redo: rejected list shows the occurrence", ss1.rejected.some((x) => x.task.id === t1.id));
+// re-complete after reject → not auto
+await req("PATCH", `/api/tasks/${t1.id}`, { status: "doing" }, AI);
 c = await call("complete_task", { id: next1.id, report: "ログ確認した" });
 const rv = (await req("GET", "/api/review")).json;
 check("A1: redo after reject goes to manual review", rv.tasks.some((x) => x.id === next1.id) && !c.text.includes("自動承認"), c.text.slice(0, 60));

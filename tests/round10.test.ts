@@ -5,6 +5,7 @@
  */
 import { placeOf } from "../lib/place";
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
@@ -59,16 +60,19 @@ test("自動承認しない: AIの日課も人間の日課も、報告として�
   completeTask(own.id, "やった", AI1);
   assert.ok(listUnreviewed().some((t) => t.id === own.id));
 
-  // 人間が出した日課も、次回分(system が作る)も、人間が「完了にする」を選ぶまで残る。次回分は完了の時に作る
+  // 人間が出した日課も、次回分(system が作る)も、人間が「完了にする」を選ぶまで残る。次回分は完了にした時に作る(#459)
   const human = createTask({ title: "人間の日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today() }, "human");
   updateTask(human.id, { status: "doing" }, AI1);
   assert.equal(completeTask(human.id, "やった", AI1)?.task.reviewedAt, null);
   assert.ok(listUnreviewed().some((t) => t.id === human.id));
+  assert.equal(nextOf(human.id).length, 0, "報告では次回分を作らない");
+  reviewTask(human.id, "approve", undefined, "human");
   const next = nextOf(human.id)[0];
-  assert.ok(next, "報告を選ぶ前でも次回分はできている");
+  assert.ok(next, "完了にすると次回分ができる");
   updateTask(next.id, { status: "todo", scheduledDate: today() }, "human");
   updateTask(next.id, { status: "doing" }, AI1);
   assert.equal(completeTask(next.id, "やった", AI1)?.task.reviewedAt, null);
+  reviewTask(next.id, "approve", undefined, "human");
   // 次回分の繰り返し・受け入れ条件もAIは変えられない
   throwsWith(() => updateTask(nextOf(next.id)[0].id, { acceptance: "緩めた" }, AI1), /受け入れ条件は人間が決めます/);
 });
@@ -203,7 +207,7 @@ test("定型記録の鍵: 同じ鍵の記録は、1分以上経った再送で�
 test("取り消し: 差し戻しを次回分へ引き継いだ完了は取り消せない(日課が2本開かない)", () => {
   const t = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today() }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
-  completeTask(t.id, "やった", AI1);
+  reportWithOpenNext(t.id, AI1, "やった");
   reviewTask(t.id, "reject", "違う", "human");
   throwsWith(() => revertStatus(t.id, "human", "done"), /引き継いだ完了/);
   assert.equal(getTask(t.id)?.status, "done");
@@ -217,12 +221,13 @@ test("完了報告: 他の欄も完了と1回で書く。完了が拒否され�
   const t = createTask({ title: "欄つきの完了", status: "todo", assigneeType: "ai" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   const res = completeTask(t.id, "やった", AI1, { actualMin: 25, fields: { description: "手順を書いた" } })!;
-  assert.equal(res.task.status, "done");
+  assert.equal(res.task.status, "doing", "報告待ち(#459)");
+  assert.ok(res.task.reportedAt);
   assert.equal(res.task.description, "手順を書いた");
   assert.equal(res.task.actualMin, 25);
 });
 
-test("検収済みの完了: AIは戻せない(承認の記録を消さない)。未検収の自分の完了は戻せる", () => {
+test("検収済みの完了: AIは戻せない(承認の記録を消さない)。報告待ちの自分の報告も動かせない(#459)", () => {
   const t = createTask({ title: "承認済み", status: "todo", assigneeType: "ai", acceptance: "OK" }, "human");
   updateTask(t.id, { status: "doing" }, AI1);
   completeTask(t.id, "やった", AI1);
@@ -232,7 +237,8 @@ test("検収済みの完了: AIは戻せない(承認の記録を消さない)�
   const u = createTask({ title: "未検収", status: "todo", assigneeType: "ai" }, "human");
   updateTask(u.id, { status: "doing" }, AI1);
   completeTask(u.id, "やった", AI1);
-  assert.equal(updateTask(u.id, { status: "todo" }, AI1)?.status, "todo");
+  throwsWith(() => updateTask(u.id, { status: "todo" }, AI1), /報告済み/);
+  assert.equal(getTask(u.id)?.status, "doing");
 });
 
 test("判断待ち: 質問者以外のAIは、名指し・予定日など状態以外の欄も変えられない", () => {

@@ -48,8 +48,8 @@ const a2 = (await req("POST", "/api/tasks", { title: "AI 単発", status: "doing
 await req("PATCH", `/api/tasks/${a2.id}`, { status: "done", report: "done" }, ai);
 check("report: one-off in report queue", (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
 let r = await req("POST", `/api/review/${a1.id}`, { action: "reject", reason: "ログが古い" });
-// 繰り返しの差し戻しは次回分へ引き継ぐ(3回目以降の仕様)。元タスクは完了のまま判断済みになる
-check("report: reject daily carries to next", r.status === 200 && r.json.task.status === "done" && r.json.task.reviewedBy === "human", JSON.stringify(r.json).slice(0, 80));
+// AIの報告は作業中のまま待つので、日課の次の回はまだ無い。差し戻しはこの回でやり直す(#459)
+check("report: reject daily redoes this occurrence", r.status === 200 && r.json.task.status === "todo" && !r.json.task.reportedAt, JSON.stringify(r.json).slice(0, 80));
 r = await req("POST", `/api/review/${a2.id}`, { action: "approve" });
 r = await req("POST", `/api/review/${a2.id}`, { action: "undo" });
 check("review: undo approve returns to queue", r.status === 200 && (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
@@ -60,7 +60,7 @@ r = await req("POST", `/api/review/${a2.id}`, { action: "withdraw" });
 check("report: withdraw archives", r.status === 200 && r.json.task.status === "archived", JSON.stringify(r.json).slice(0, 80));
 check("report: withdrawn leaves queue", !(await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
 r = await req("POST", `/api/review/${a2.id}`, { action: "undo" });
-check("report: undo withdraw returns to queue", r.status === 200 && r.json.task.status === "done" && (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
+check("report: undo withdraw returns to queue", r.status === 200 && r.json.task.status === "doing" && (await req("GET", "/api/review")).json.tasks.some((t) => t.id === a2.id));
 r = await req("POST", `/api/review/${a2.id}`, { action: "withdraw" }, ai);
 check("report: AI cannot withdraw", r.status === 400 || r.status === 403, String(r.status));
 await req("POST", `/api/review/${a2.id}`, { action: "withdraw" });
@@ -89,7 +89,8 @@ const d20 = new Date(Date.now() - 20 * 86400000).toISOString();
 const h72 = new Date(Date.now() - 72 * 3600000).toISOString();
 db.prepare("UPDATE tasks SET created_at=?, updated_at=? WHERE id=?").run(d10, d10, old.id);
 db.prepare("UPDATE tasks SET updated_at=? WHERE id=?").run(d20, todoOld.id);
-db.prepare("UPDATE tasks SET completed_at=? WHERE id=?").run(h72, rvOld.id);
+// 報告待ちの放置は、報告の時刻から数える(#459)
+db.prepare("UPDATE tasks SET reported_at=?, updated_at=? WHERE id=?").run(h72, h72, rvOld.id);
 db.close();
 const radar = (await req("GET", "/api/radar")).json.stale;
 const kinds = radar.map((s) => s.kind);

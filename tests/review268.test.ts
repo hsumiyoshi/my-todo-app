@@ -15,7 +15,7 @@ const AI = "ai:claude-code:r268";
 const throwsWith = (fn: () => unknown, re: RegExp) =>
   assert.throws(fn, (e: unknown) => e instanceof ValidationError && re.test(e.message));
 
-/** AIが完了して報告を出した、人間が選ぶ前のタスク */
+/** AIが報告を出した、人間が選ぶ前のタスク(報告待ち。作業中のまま。#459) */
 const reported = (title: string, extra: Record<string, unknown> = {}) => {
   const t = createTask({ title, status: "todo", assigneeType: "ai", ...extra }, "human");
   updateTask(t.id, { status: "doing" }, AI);
@@ -30,13 +30,15 @@ const reviewResults = (id: string) =>
     .all()
     .map((l) => JSON.parse(l.detail ?? "{}").result);
 
-test("取り下げる: 完了にせず Archive へ片付け、人間の番から外す。完了の記録は残す", () => {
+test("取り下げる: 完了にせず Archive へ片付け、人間の番から外す", () => {
   const t = reported("取り下げる報告");
   const before = getTask(t.id)!;
+  assert.equal(before.status, "doing");
   const w = reviewTask(t.id, "withdraw", undefined, "human")!;
   assert.equal(w.status, "archived");
   assert.equal(w.reviewedBy, "human");
-  assert.equal(w.completedAt, before.completedAt);
+  assert.equal(w.completedAt, null, "完了にはしない");
+  assert.equal(w.reportedAt, before.reportedAt, "取り消しで戻すため、報告の印は残す");
   assert.ok(!listUnreviewed().some((x) => x.id === t.id));
   assert.deepEqual(reviewResults(t.id), ["withdraw"]);
   // もう一度は選べない
@@ -44,11 +46,14 @@ test("取り下げる: 完了にせず Archive へ片付け、人間の番から
   throwsWith(() => reviewTask(t.id, "reject", "やっぱり", "human"), /選び済み/);
 });
 
-test("取り下げるの取り消し: 報告(人間が選ぶ前の完了)に戻す", () => {
+test("取り下げるの取り消し: 報告待ち(作業中のまま人間が選ぶ前)に戻す", () => {
   const t = reported("取り下げを取り消す");
+  const before = getTask(t.id)!;
   reviewTask(t.id, "withdraw", undefined, "human");
   const u = reviewTask(t.id, "undo", undefined, "human")!;
-  assert.equal(u.status, "done");
+  assert.equal(u.status, "doing");
+  assert.equal(u.reportedAt, before.reportedAt);
+  assert.equal(u.claimedBy, null);
   assert.equal(u.reviewedAt, null);
   assert.equal(u.reviewedBy, null);
   assert.ok(listUnreviewed().some((x) => x.id === t.id));
@@ -59,25 +64,27 @@ test("取り下げるの取り消し: 報告(人間が選ぶ前の完了)に戻�
 test("取り下げる: AIは選べない", () => {
   const t = reported("AIは取り下げない");
   throwsWith(() => reviewTask(t.id, "withdraw", undefined, AI), /人間のみ/);
-  assert.equal(getTask(t.id)?.status, "done");
+  assert.equal(getTask(t.id)?.status, "doing");
 });
 
-test("取り下げる: 選ぶ前に Archive へ片付けてあった報告は、Archive のまま判断の記録だけ付ける", () => {
-  const t = reported("片付けてあった報告");
-  updateTask(t.id, { status: "archived" }, "human");
-  assert.ok(listUnreviewed().some((x) => x.id === t.id), "片付けても報告は人間の番に残る");
-  const w = reviewTask(t.id, "withdraw", undefined, "human")!;
+test("取り下げる: 報告待ちを手で Archive に片付けても「取り下げる」になる(片付けで報告を宙に浮かせない。#459)", () => {
+  const t = reported("片付けた報告");
+  const w = updateTask(t.id, { status: "archived" }, "human")!;
   assert.equal(w.status, "archived");
   assert.ok(w.reviewedAt);
   assert.ok(!listUnreviewed().some((x) => x.id === t.id));
+  assert.deepEqual(reviewResults(t.id), ["withdraw"]);
+  throwsWith(() => reviewTask(t.id, "withdraw", undefined, "human"), /選び済み/);
 });
 
-test("取り下げる: 日課の報告を取り下げても、完了の時に作った次回分は残す", () => {
+test("取り下げる: 日課の報告を取り下げても、日課は続く(次の回を作る。取り消すと、触っていない次の回は消す)", () => {
   const t = reported("取り下げる日課", { recur: "day", acceptance: "出力がある" });
   const next = () => getDb().select().from(tasks).all().filter((x) => x.recurFrom === t.id);
-  assert.equal(next().length, 1, "完了の時に次回分ができる");
+  assert.equal(next().length, 0, "報告では次の回を作らない(#459)");
   reviewTask(t.id, "withdraw", undefined, "human");
   assert.equal(next().length, 1);
+  reviewTask(t.id, "undo", undefined, "human");
+  assert.equal(next().length, 0);
 });
 
 test("数え方: 取り下げは取り下げの数に入れ、取り消しで引く。完了にした割合には入れない", () => {

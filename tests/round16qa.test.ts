@@ -3,6 +3,7 @@
  * 15回目に足した判定(連投・重ねた回答・回答で Archive・黙って動かした印・書き換えた欄・差し戻しの引き継ぎ先・入力)を固定する
  */
 import "./setup";
+import { reportAndApprove, reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq, like } from "drizzle-orm";
@@ -126,7 +127,7 @@ test("R16-M9 返信待ちの連投(comments)に回答の記録を混ぜない", 
 test("R16-M7 最新が差し戻しでも、その前に連投された指示は作業中の項目に添える", () => {
   const first = createTask({ title: "日課", status: "todo", assigneeType: "ai", recur: "day", scheduledDate: "2026-10-01", acceptance: "ok" }, "human");
   updateTask(first.id, { status: "doing" }, AI1);
-  completeTask(first.id, "did", AI1);
+  reportWithOpenNext(first.id, AI1, "did");
   const second = getDb().select().from(tasks).where(eq(tasks.recurFrom, first.id)).get()!;
   updateTask(second.id, { status: "todo" }, "human");
   updateTask(second.id, { status: "doing" }, AI1);
@@ -252,16 +253,17 @@ test("R16-M20 前の回で戻されたのが別の名指しなら、今回の名
 test("R16-M21 次回分が Archive 済みと完了済みの2本ある時は、完了済みの連なりの先の開いている回へ差し戻しを引き継ぐ", () => {
   const a = createTask({ title: "作り直した日課", status: "todo", assigneeType: "ai", recur: "day", scheduledDate: "2026-10-01", acceptance: "ok" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "1回目", AI1);
+  reportAndApprove(a.id, AI1, "1回目");
   const b = getDb().select().from(tasks).where(eq(tasks.recurFrom, a.id)).get()!;
   updateTask(b.id, { status: "archived" }, "human");
-  revertStatus(a.id, "human", "done");
+  // 完了を手で開き直す(取り消しのトーストは報告待ちへ戻すので、状態を選んで戻す。#459)
+  updateTask(a.id, { status: "todo" }, "human");
   updateTask(a.id, { status: "doing" }, AI1);
-  completeTask(a.id, "やり直し", AI1);
+  reportWithOpenNext(a.id, AI1, "やり直し");
   const c = getDb().select().from(tasks).where(and(eq(tasks.recurFrom, a.id), eq(tasks.status, "backlog"))).get()!;
   updateTask(c.id, { status: "todo" }, "human");
   updateTask(c.id, { status: "doing" }, AI1);
-  completeTask(c.id, "2回目", AI1);
+  reportAndApprove(c.id, AI1, "2回目");
   const d = getDb().select().from(tasks).where(eq(tasks.recurFrom, c.id)).get()!;
   reviewTask(a.id, "reject", "最初の回のやり直し", "human");
   assert.equal(getTask(a.id)?.status, "done", "引き継いだので元の回は完了のまま");

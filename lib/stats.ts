@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, like, notInArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, OPEN_STATUSES, questions, tasks } from "./schema";
 import { listUnreviewed, todayStr } from "./tasks";
@@ -138,23 +138,25 @@ export function computeStats(): Stats {
   let reviewAuto30d = 0;
   let reviewWithdrawn30d = 0;
   let reviewTakenOver30d = 0;
-  // 完了→検収の待ち時間。差し戻し後の再完了で completedAt は上書きされるので、検収より前の完了だけ数える
+  // 報告→判断の待ち時間。判断の直前の報告(完了報告のコメント)から測る。
+  // AIの報告は完了にしないので(#459)、完了の時刻では測れない。差し戻しのやり直しの報告も、その時の判断と組にする
   const reviewWaitHours: number[] = [];
-  const completedAtById = new Map(
-    db
-      .select({ id: tasks.id, completedAt: tasks.completedAt })
-      .from(tasks)
-      .where(isNotNull(tasks.completedAt))
-      .all()
-      .map((r) => [r.id, r.completedAt!])
-  );
+  const reviewedIds = [...new Set(reviewLogs.map((l) => l.taskId))];
+  const reportsById = new Map<string, string[]>();
+  if (reviewedIds.length) {
+    for (const r of db
+      .select({ taskId: activityLog.taskId, at: activityLog.createdAt })
+      .from(activityLog)
+      .where(and(eq(activityLog.action, "comment"), inArray(activityLog.taskId, reviewedIds), like(activityLog.detail, '%"kind":"report"%')))
+      .all()) {
+      reportsById.set(r.taskId, [...(reportsById.get(r.taskId) ?? []), r.at]);
+    }
+  }
   for (const log of reviewLogs) {
     // 待ち時間は人間の判断(完了にする・続けて依頼する・取り下げる)だけで測る
     if (!/"result":"(approve|reject|withdraw|takeover)"/.test(log.detail ?? "")) continue;
-    const doneAt = completedAtById.get(log.taskId);
-    if (doneAt && doneAt <= log.createdAt) {
-      reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(doneAt).getTime()) / 3600000);
-    }
+    const reportAt = (reportsById.get(log.taskId) ?? []).filter((at) => at <= log.createdAt).sort().pop();
+    if (reportAt) reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(reportAt).getTime()) / 3600000);
   }
   for (const log of reviewLogs) {
     try {

@@ -2,6 +2,7 @@
  * #430: AI画面の「続けて依頼する」にも写真を添える。写真はやり直すタスクに足し、AIには続けて頼む文の末尾で知らせる
  */
 import "./setup";
+import { reportWithOpenNext } from "./reports";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
@@ -85,8 +86,18 @@ test("続けて依頼する: 文が空でも、写真だけで続けて頼める
   assert.equal(latestRejection(t.id), "📎 写真 1枚を添えました(get_attachments で from=1 から読む)");
 });
 
-test("続けて依頼する: 日課は次の回でやり直すので、写真も次の回に付ける", async () => {
-  const t = reported("写真つきの日課", { recur: "day" });
+test("続けて依頼する: 日課はこの回でやり直すので、写真もこの回に付ける(#459)", async () => {
+  const t = reported("写真つきの日課(この回)", { recur: "day" });
+  assert.equal(rejectTarget(t.id), t.id);
+  const res = await review(t.id, photoForm({ action: "reject", reason: "この形で" }, [jpeg(4)]));
+  assert.equal(res.status, 200);
+  assert.deepEqual(listAttachments(t.id).map((a) => a.position), [1]);
+});
+
+test("続けて依頼する: 次の回が開いている日課は次の回でやり直すので、写真も次の回に付ける", async () => {
+  const t = createTask({ title: "写真つきの日課", status: "todo", assigneeType: "ai", assigneeId: AI, recur: "day" }, "human");
+  updateTask(t.id, { status: "doing" }, `ai:${AI}`);
+  reportWithOpenNext(t.id, `ai:${AI}`, "やった");
   const next = getDb().select().from(tasksT).where(eq(tasksT.recurFrom, t.id)).get();
   assert.ok(next, "次の回が開いている");
   assert.equal(rejectTarget(t.id), next!.id);
@@ -113,7 +124,7 @@ test("続けて依頼する: AIの写真・続けて依頼する以外の写真�
   assert.equal(notDone.status, 400);
   assert.equal(listAttachments(open.id).length, 0);
   assert.equal(listAttachments(t.id).length, 0);
-  assert.equal(getTask(t.id)?.status, "done");
+  assert.equal(getTask(t.id)?.status, "doing", "報告待ちのまま(#459)");
 });
 
 test("続けて依頼する: 写真の無い判断は今までどおり JSON で受ける", async () => {

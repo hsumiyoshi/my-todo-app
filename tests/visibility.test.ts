@@ -26,6 +26,8 @@ import {
   staleTasks,
   updateTask,
 } from "../lib/tasks";
+import { completeTask } from "../lib/tasks";
+import { reportAndApprove } from "./reports";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { sessionView } from "../lib/aiView";
 
@@ -110,7 +112,7 @@ test("返信待ち: 差し戻しや定型記録が最新のタスクは出さな
   addComment(t.id, "📝 週次レビューで「このまま」と判断", "human", "note");
   assert.ok(!listNeedsResponse().some((n) => n.task.id === t.id), "定型記録は会話ではない");
   updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { status: "done" }, AI1);
+  completeTask(t.id, "報告", AI1);
   reviewTask(t.id, "reject", "やり直し", "human");
   assert.ok(!listNeedsResponse().some((n) => n.task.id === t.id), "差し戻しは rejected の経路");
 });
@@ -128,7 +130,7 @@ test("回答済み: 回答の後でAIが触ったら受け取り済み", () => {
 test("差し戻し: 人間が引き取った物は出さない", () => {
   const t = pooled("V 引き取り");
   updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { status: "done" }, AI1);
+  completeTask(t.id, "報告", AI1);
   reviewTask(t.id, "reject", "違う", "human");
   assert.ok(listRejectedOpen().some((r) => r.task.id === t.id));
   updateTask(t.id, { assigneeType: "human" }, "human");
@@ -176,7 +178,7 @@ test("A5: 作業中のタスクに人間がコメントしたら、占有者の 
 test("A5: 差し戻し中のタスクに付いた回答も rejected の項目に添える", () => {
   const t = pooled("A5 差し戻し+回答");
   updateTask(t.id, { status: "doing" }, AI1);
-  updateTask(t.id, { status: "done" }, AI1);
+  completeTask(t.id, "報告", AI1);
   reviewTask(t.id, "reject", "やり直し", "human");
   updateTask(t.id, { status: "doing" }, AI1);
   const q = askQuestion(t.id, "どこまで?", ["全部", "一部"], AI1);
@@ -213,7 +215,7 @@ test("A6/D2: 名指しの日課を共有プールへ戻しても、次回分は�
   releaseStaleAssignments();
   assert.equal(getTask(t.id)!.assigneeId, null, "今回分は共有プール");
   updateTask(t.id, { status: "doing" }, AI2);
-  updateTask(t.id, { status: "done" }, AI2);
+  reportAndApprove(t.id, AI2);
   const next = getDb().select().from(tasks).all().find((x) => x.recurFrom === t.id)!;
   assert.equal(next.assigneeId, "claude-code:alpha");
 });

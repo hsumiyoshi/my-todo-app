@@ -25,6 +25,7 @@ import { pickAnswerTarget } from "./answerTarget";
 import { aiDisplayName, getAiAliases } from "./aliases";
 import type { Actor } from "./auth";
 import { placeOf } from "./place";
+import { isReportPending } from "./transitions";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
 export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
@@ -97,6 +98,10 @@ export function askQuestion(
     throw new ValidationError(
       "完了/アーカイブ済みのタスクには質問できません。補足は add_comment を使ってください"
     );
+  }
+  // 報告待ち(#459)に質問すると、人間が選ぶ前の報告が判断待ちに変わり、報告が人間の番から消えた
+  if (isReportPending(task)) {
+    throw new ValidationError("報告済みで、人間が選ぶのを待っています。質問は出せません。補足は add_comment を使ってください");
   }
 
   // 名指しの委任は、名指しのセッションに任せる(他のセッションが質問すると回答が名指し側に届き、質問者は待ち続けた)
