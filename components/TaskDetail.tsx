@@ -7,7 +7,8 @@ import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import ExternalLink from "./ExternalLink";
-import CopyButton from "./CopyButton";
+import CopyButton, { copyText } from "./CopyButton";
+import { consultText } from "./consultText";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
@@ -948,6 +949,21 @@ export default function TaskDetail({
             <span className="task-id">#{task.seq}</span>
           </>
         )}
+        {/* チャットで相談するために、中身をまとめてコピーする(#435)。説明・サブタスク・やりとりまで入れる */}
+        <button
+          type="button"
+          className="consult-copy"
+          title="説明・サブタスク・やりとりまで、チャットに貼れる文でコピーします"
+          onClick={async () => {
+            // 文の欄は、保存前の書きかけも入れる(書いてすぐ相談したい時に、古い文が出ないように)
+            const typed = { ...task, title: form.title, description: form.description || null, acceptance: form.acceptance || null };
+            const text = consultText({ task: typed, children, comments: comments ?? [] });
+            if (await copyText(text)) showToast({ text: `${task.seq !== null ? `#${task.seq} の` : ""}中身をコピーしました。チャットに貼って相談できます` });
+            else showToast({ text: "コピーできませんでした", tone: "error" });
+          }}
+        >
+          相談用にコピー
+        </button>
         {saveState !== "idle" && (
           <span
             className={`save-state ${saveState}`}
