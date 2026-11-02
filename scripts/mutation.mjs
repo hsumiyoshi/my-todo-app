@@ -774,7 +774,7 @@ const MUTANTS = [
   ["lib/aiFeed.ts", "  add(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.reportedBy, actor), reportPendingWhere())).all());\n", "", "R26-M8 21日より前の、選ぶ前の報告を出さない"],
   ["lib/aiFeed.ts","    .filter((id) => !known.has(id))\n","","R26-M9 呼び名のあるAIの列を二重に出す"],
   ["lib/aiFeed.ts","    .where(and(isNull(questions.answeredAt), like(questions.askedBy, \"ai:%\")))","    .where(like(questions.askedBy, \"ai:%\"))","R26-M10 答え終えた質問しか無いAIにも列を出す"],
-  ["lib/aiFeed.ts","  const pinned = threads.filter((t) => t.phase === \"ask\" || t.phase === \"review\" || t.phase === \"released\");","  const pinned = threads.filter((t) => t.phase === \"ask\" || t.phase === \"released\");","R26-M11 選ぶ前の報告を25件の枠で押し出す"],
+  ["lib/aiFeed.ts", "  const pinned = threads.filter((t) => t.phase === \"ask\" || t.phase === \"review\" || t.phase === \"released\" || t.phase === \"waiting\");", "  const pinned = threads.filter((t) => t.phase === \"ask\" || t.phase === \"released\" || t.phase === \"waiting\");", "R26-M11 選ぶ前の報告を25件の枠で押し出す"],
   ["lib/aiFeed.ts","    const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;","    const lastHumanAt = [...humanMsgs.map((m) => m.at)].sort().pop() ?? null;","R26-M12 回答を人間の最後の発言に数えない"],
   ["lib/stats.ts","/\"result\":\"(approve|reject|withdraw)\"/","/\"result\":\"(approve|reject)\"/","R26-M13 取り下げまでの時間を、判断までの時間に数えない"],
   ["lib/stats.ts","  const reviewDecisions = reviewApproved30d + reviewRejected30d;","  const reviewDecisions = reviewApproved30d + reviewRejected30d + reviewWithdrawn30d;","R26-M14 取り下げを「そのまま完了にした割合」の分母に入れる"],
@@ -1264,6 +1264,18 @@ const MUTANTS = [
   ["lib/tasks.ts", "    if (existing.recur && openSuccessor(id)) throw new ValidationError", "    if (existing.recur) throw new ValidationError", "#459 次の回が開いていない日課も「自分で続ける」を断る"],
   ["lib/stats.ts", "    if (reportAt) reviewWaitHours.push(", "    if (false) reviewWaitHours.push(", "#459 判断までの時間を測らない"],
   ["lib/tasks.ts", "    return reviewTask(id, \"undo\", undefined, actor);\n  }\n  const logs = db", "    void 0;\n  }\n  const logs = db", "#459 チェックで閉じた報告の取り消しで、報告の印を外す(AIの委任に戻る)"],
+  // #460 手続きを待つ物を「待っている」にたたむ(wait460.test.ts で塞ぐ。画面は e2e wa460 が見る)
+  ["lib/waitOn.ts", "  if (actor !== \"human\") throw new ValidationError(\"待ちにするのは人間だけです\");", "", "#460 AIも待ちにできる"],
+  ["lib/waitOn.ts", "    if (said) spoke.add(id);", "    void said;", "#460 待っている間に AI が書いても、あなたの番に戻さない"],
+  ["lib/waitOn.ts", "    if (!p || CLOSED.includes(p.status) || p.seq === null) continue;", "    if (!p || p.seq === null) continue;", "#460 手続きが終わっても待ち続ける"],
+  ["lib/aiFeed.ts", "    const phase: FeedPhase = wait ? \"waiting\" : turn;", "    const phase: FeedPhase = turn;", "#460 待っている物も、あなたの番に出す"],
+  ["lib/aiFeed.ts", "[\"ask\", \"review\", \"released\"].includes(turn)", "[\"review\", \"released\"].includes(turn)", "#460 質問は待ちにできない"],
+  ["lib/waitOn.ts", "    review: reports.filter((id) => !waiting.has(id)).length,", "    review: reports.length,", "#460 待っている報告も、あなたの番の数に入れる"],
+  ["lib/waitOn.ts", "    questions: asked.filter((id) => !waiting.has(id)).length,", "    questions: asked.length,", "#460 待っている質問も、あなたの番の数に入れる"],
+  ["app/api/tasks/[id]/wait/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"待ちにするのは人間です\" }, { status: 403 });\n", "", "#460 窓口で AI の鍵を断らない"],
+  ["lib/waitOn.ts", "      if (CLOSED.includes(found.status)) throw", "      if (false) throw", "#460 終わったタスクを待つ物にできる"],
+  ["lib/waitOn.ts", "          assigneeType: \"human\",", "          assigneeType: \"ai\",", "#460 待つ手続きを AI の担当で作る"],
+  ["lib/waitOn.ts", "pre.filter((p) => p.resolved).map((p) => p.id)", "[]", "#460 待つのをやめると、終わった前提の記録まで消す"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -1577,6 +1577,46 @@ textarea.title-input {
 .prep-open {
   align-self: flex-start;
 }
+/* 待ちにする(#460)。待っている手続きを書く欄と、待っている物の帯 */
+.wait-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wait-ask input[type="text"] {
+  width: 100%;
+  font: inherit;
+}
+.wait-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.wait-dates label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.wait-ask-actions {
+  display: flex;
+  gap: 6px;
+}
+.wait-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.ai-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
 .subtasks {
   margin: 0 0 14px;
   display: flex;
