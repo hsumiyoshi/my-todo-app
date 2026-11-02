@@ -220,6 +220,7 @@ test("設定: 名札は名前を重ねず、「外」「不明」は使えない
     apps: ["Claude", "my-todo"],
   });
   assert.throws(() => saveWeeklySettings({ places: [{ name: "外", ...HOME }] }), /名札にできません/);
+  assert.throws(() => saveWeeklySettings({ places: [{ name: "不明", ...HOME }] }), /名札にできません/);
   assert.throws(
     () =>
       saveWeeklySettings({
