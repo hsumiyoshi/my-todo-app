@@ -15,6 +15,7 @@ import { computeStats } from "@/lib/stats";
 import { viewportLogAround } from "@/lib/viewportLog";
 import { recentPageEvents, usageSummary } from "@/lib/pageLog";
 import { intakeSummary } from "@/lib/lifelog/store";
+import { aiWeekSummary } from "@/lib/lifelog/week";
 import {
   addComment,
   claimActive,
@@ -911,6 +912,22 @@ const handler = createMcpHandler(
         inputSchema: {},
       },
       async () => ok(intakeSummary())
+    );
+
+    server.registerTool(
+      "lifelog_week",
+      {
+        description:
+          "記録庫(#406)の週の集計の数を読む(読むだけ。#448)。人間が毎週、記録を見る前に予想した数と比べるために使う。人間が #447 で「集計の数だけ AI にも渡す」(B)を選んだ。人間が記録庫の画面で止めていれば Error になる。week は週の始まりの日付(YYYY-MM-DD。月曜でなければ、その日を含む週の月曜にする。無ければ今週・日本時間)。返す物: days(日ごとの placeMin=名札ごとの分(人間が付けた名札の名前・外・不明)、sideJobMin=副業の分、appOpens=アプリ別の開いた回数、steps・distanceKm・floors=歩数・距離・階数(無い日は null)、future=今日より後の日)、total(週の合計)、average(1日の平均。averageOver の日数で割る)、method(数え方)。緯度経度・URL・題名・場所名・名札の位置・決済は返さない",
+        inputSchema: { week: z.string().optional() },
+      },
+      async ({ week }) => {
+        try {
+          return ok(aiWeekSummary(week));
+        } catch (e) {
+          return fail(e);
+        }
+      }
     );
 
     // 区画(プラグイン)の道具。お返し帳は、プライベートAIと事業AIだけが自分の冊を使う(#382)
