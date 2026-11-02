@@ -1132,6 +1132,12 @@ const MUTANTS = [
   ["lib/lifelog/trackMap.ts", "    if (count >= 2) rides.push({ board, alight });", "    if (count >= 1) rides.push({ board, alight });", "#442 乗り物の点1つだけでも区間にする"],
   ["lib/lifelog/trackMap.ts", "    } else if (m.some((x) => OFF_BOARD.includes(x))) close();", "    } else close();", "#442 停車・動きの無い点で区間を切る"],
   ["lib/lifelog/trackMap.ts", "const OFF_BOARD = [\"walking\", \"running\", \"cycling\"];", "const OFF_BOARD = [\"walking\"];", "#442 走る・自転車で区間を切らない"],
+  // #443 受け口の様子を AI にも見せる(lifelog443.test.ts で塞ぐ。MCP の口は e2e lf439 が見る)
+  ["lib/lifelog/store.ts", "    const lastBatch = last ? db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM lifelog_events WHERE kind = ${kind} AND received_at = ${last}`)!.n : 0;", "    const lastBatch = last ? db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM lifelog_events WHERE kind = ${kind}`)!.n : 0;", "#443 その送りの件数に、前の送りも数える"],
+  ["lib/lifelog/store.ts", "sql`SELECT COUNT(*) AS n FROM lifelog_events WHERE kind = ${kind} AND received_at >= ${since}`", "sql`SELECT COUNT(*) AS n FROM lifelog_events WHERE kind = ${kind}`", "#443 24時間より前に受けた分も数える"],
+  ["lib/lifelog/store.ts", "(INTAKE_HEALTH_DAYS - 1) * 86_400_000", "INTAKE_HEALTH_DAYS * 86_400_000", "#443 健康の日付を15日分返す"],
+  ["lib/lifelog/store.ts", "WHERE kind = 'health' AND day >= ${from} ORDER BY day DESC", "WHERE kind = 'health' AND day >= ${from} ORDER BY day", "#443 健康の日付を古い順に返す"],
+  ["lib/lifelog/store.ts", "  return { kinds, healthDays, lastRefused: getMeta<IntakeRefused>(\"last_refused\") };", "  return { kinds, healthDays, lastRefused: null };", "#443 最後に断った時刻と理由を返さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
