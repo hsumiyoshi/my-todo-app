@@ -2678,7 +2678,8 @@ export function listRejectedOpen(): { task: Task; reason: string | null; rejecte
   const logs = db
     .select()
     .from(activityLog)
-    .where(eq(activityLog.action, "review"))
+    // 差し戻しの欄に出すのは開いているタスクだけ。閉じたタスクの判断の記録まで毎回読まない(#457)
+    .where(and(eq(activityLog.action, "review"), liveTaskLogs()))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
   const latest = new Map<string, { result: string; reason: string | null; at: string; completedBy: string | null; humanAssigned: boolean }>();
@@ -2767,11 +2768,18 @@ export function relaysSince(taskId: string, me: Actor, since: string | null): { 
 }
 
 /** タスクごとの最新コメント(actor・本文・時刻) */
+/**
+ * start_session が読む履歴を、まだ動く物(開いているタスクと、人間が選ぶ前のAIの報告)に絞る(#457)。
+ * 閉じたタスクの履歴まで毎回読み、履歴が増えるほど重くなっていた(25,000行で1回約1秒・50〜70MB)
+ */
+const liveTaskLogs = () =>
+  sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived') OR (completed_by LIKE 'ai:%' AND reviewed_at IS NULL))`;
+
 export function latestCommentByTask(): Map<string, { actor: string; text: string; at: string; kind?: string }> {
   const comments = getDb()
     .select()
     .from(activityLog)
-    .where(eq(activityLog.action, "comment"))
+    .where(and(eq(activityLog.action, "comment"), liveTaskLogs()))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
   const latestByTask = new Map<string, { actor: string; text: string; at: string; kind?: string }>();
@@ -2971,7 +2979,7 @@ export function latestRejectionByTask(): Map<string, { text: string; at: string 
   const rows = getDb()
     .select()
     .from(activityLog)
-    .where(and(eq(activityLog.action, "comment"), like(activityLog.detail, '%"kind":"reject"%')))
+    .where(and(eq(activityLog.action, "comment"), like(activityLog.detail, '%"kind":"reject"%'), liveTaskLogs()))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
   const map = new Map<string, { text: string; at: string }>();
@@ -3000,7 +3008,7 @@ export function humanThreadByTask(): {
     .select()
     .from(activityLog)
     // 他のセッションの claim は区切りにしない(取って止まっただけのセッションが、前の指示を「読んだ」ことになっていた)
-    .where(inArray(activityLog.action, ["comment", "status_change"]))
+    .where(and(inArray(activityLog.action, ["comment", "status_change"]), liveTaskLogs()))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
   const threads = new Map<string, { text: string; at: string; kind?: string }[]>();
@@ -3056,7 +3064,7 @@ export function listAnswered(onlyTaskId?: string): {
       and(
         eq(activityLog.action, "comment"),
         eq(activityLog.actor, "human"),
-        onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : undefined
+        onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : liveTaskLogs()
       )
     )
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))

@@ -227,3 +227,24 @@ test("空きが溜まったデータベースは、毎時の作業で詰める�
   assert.equal(compactIfSparse(), null, "詰めた後は空きが無い");
   assert.equal("compacted" in (await runReminderJob()), false);
 });
+
+test("start_session の履歴は、開いているタスクと選ぶ前の報告の分だけ読む(閉じたタスクの履歴を毎回読まない)", () => {
+  const AI = "ai:claude-code:load457b";
+  const open = createTask({ title: "開いている依頼", status: "todo", assigneeType: "ai" }, "human");
+  addComment(open.id, "開いている物への指示", "human");
+  const reported = createTask({ title: "選ぶ前の報告", status: "doing", assigneeType: "ai" }, "human");
+  completeTask(reported.id, "報告", AI);
+  addComment(reported.id, "報告への確認", "human");
+  const closed = createTask({ title: "閉じた依頼", status: "todo", assigneeType: "ai" }, "human");
+  addComment(closed.id, "閉じる前の指示", "human");
+  updateTask(closed.id, { status: "done" }, "human");
+  const latest = latestCommentByTask();
+  const { threads } = humanThreadByTask();
+  assert.equal(latest.get(open.id)?.text, "開いている物への指示");
+  assert.equal(latest.get(reported.id)?.text, "報告への確認", "選ぶ前の報告への確認は返信待ちに要る");
+  assert.ok(!latest.has(closed.id), "閉じたタスクは読まない");
+  assert.ok(threads.has(open.id) && threads.has(reported.id) && !threads.has(closed.id));
+  // 返信待ちの結果は前と同じ(開いている物と、選ぶ前の報告への確認が出る)
+  const ids = listNeedsResponse().map((n) => n.task.id);
+  assert.ok(ids.includes(open.id) && ids.includes(reported.id) && !ids.includes(closed.id));
+});

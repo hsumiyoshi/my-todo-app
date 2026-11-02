@@ -573,7 +573,7 @@ const MUTANTS = [
   ["lib/tasks.ts","    plan.changes.claimedAt = plan.changes.claimedAt ?? nowIso();\n","    plan.changes.claimedAt = existing.claimedAt;\n","R18-M17 取り下げで戻す占有に時刻を付けない(占有が効かない)"],
   ["lib/tasks.ts","                return d.kind ? [] : [String(d.text ?? \"\")];","                return [String(d.text ?? \"\")];","R18-M18 定型記録・回答も日課の差し戻しの指摘として引き継ぐ"],
   ["lib/tasks.ts","eq(activityLog.action, \"comment\"), eq(activityLog.actor, \"human\"), gt(activityLog.createdAt, reportAt)","eq(activityLog.action, \"comment\"), gt(activityLog.createdAt, reportAt)","R18-M19 AIのコメントも日課の差し戻しの指摘として引き継ぐ"],
-  ["lib/tasks.ts","    .where(inArray(activityLog.action, [\"comment\", \"status_change\"]))\n","    .where(inArray(activityLog.action, [\"comment\", \"status_change\", \"claim\"]))\n","R18-M20 他のセッションの claim を発言の区切りにする"],
+  ["lib/tasks.ts", "    .where(and(inArray(activityLog.action, [\"comment\", \"status_change\"]), liveTaskLogs()))\n", "    .where(and(inArray(activityLog.action, [\"comment\", \"status_change\", \"claim\"]), liveTaskLogs()))\n", "R18-M20 他のセッションの claim を発言の区切りにする"],
   ["lib/tasks.ts","    (actor.startsWith(\"ai:\") && patch.status === \"todo\" && existing.status === \"todo\" && existing.claimedBy === actor);","    (actor.startsWith(\"ai:\") && patch.status === \"todo\" && existing.status === \"todo\" && existing.claimedBy === actor && existing.assigneeType === \"ai\");","R18-M21 人間の Todo を手伝う占有は status=todo で外さない"],
   ["lib/questions.ts", "    .orderBy(asc(questions.createdAt), asc(questions.id))\n    .all();\n  if (others.length > 0) {", "    .orderBy(asc(questions.createdAt), asc(questions.id))\n    .limit(1)\n    .all();\n  if (others.length > 0) {", "R18-M22 取り下げた質問の数を1件までしか数えない"],
   // 18回目に除いた(16回目の壊し方): 「差し戻しより前の人間の指示も連投に数える」は、AIの完了(状態の移動と報告)が発言の区切りなので
@@ -1201,7 +1201,7 @@ const MUTANTS = [
   ["lib/questions.ts", "      .where(openQuestionWhere())\n      .get()?.n", "      .get()?.n", "#457 判断待ちの数で、答えた質問・閉じたタスクの質問も数える"],
   ["lib/tasks.ts", "status NOT IN ('done', 'archived'))`", "status NOT IN ('done', 'archived', 'backlog'))`", "#457 滞留の判定で、開いている Backlog のコメントを数えない"],
   ["lib/tasks.ts", ".where(after ? gt(activityLog.id, after) : undefined)", ".where(undefined)", "#457 通知の after を無視して全件返す"],
-  ["lib/tasks.ts", "onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : undefined", "onlyTaskId ? eq(activityLog.taskId, \"x\") : undefined", "#457 1件の回答の確かめで、別のタスクを見る"],
+  ["lib/tasks.ts", "onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : liveTaskLogs()", "onlyTaskId ? eq(activityLog.taskId, \"x\") : liveTaskLogs()", "#457 1件の回答の確かめで、別のタスクを見る"],
   ["lib/aiView.ts", "listNeedsResponse({ latest, thread })", "listNeedsResponse({ latest: new Map(), thread })", "#457 start_session に空の表を渡す"],
   ["lib/attachments.ts", "  bytes: attachments.bytes,\n};", "  bytes: attachments.bytes,\n  createdBy: attachments.createdBy,\n};", "#457 写真の一覧で、本体の後ろの項目を読む"],
   ["lib/db.ts", 'sqlite.pragma("cache_size = -4000");', 'sqlite.pragma("cache_size = -16000");', "#457 読み込み置き場を 16MB のままにする"],
@@ -1235,6 +1235,9 @@ const MUTANTS = [
   ["app/api/tasks/[id]/prep/route.ts", 'typeof body.assigneeId === "string" ? body.assigneeId : undefined', "undefined", "#458 窓口で選んだ AI を渡さない"],
   // #464 支払いの書類の金額は書き写す(capture464.test.ts で塞ぐ)
   ["lib/attachments.ts", '"5. 支払いの書類(納付書・請求書など)の金額は、起票するタスクの説明に書き写す(例: 金額 12,345円)。それ以外の金額と、カード番号・口座番号・パスワードは書き写さない"', '"5. カード番号・口座番号・パスワード・金額は書き写さない"', "#464 金額を書き写さない前の決まりに戻す"],
+  // #457 の3: start_session が読む履歴を、まだ動く物に絞る(load457.test.ts で塞ぐ)
+  ["lib/tasks.ts", "  sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived') OR (completed_by LIKE 'ai:%' AND reviewed_at IS NULL))`;", "  sql`1 = 1`;", "#457 閉じたタスクの履歴も毎回読む"],
+  ["lib/tasks.ts", " OR (completed_by LIKE 'ai:%' AND reviewed_at IS NULL))`;", ")`;", "#457 選ぶ前の報告の履歴を読まない(報告への確認が届かない)"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
