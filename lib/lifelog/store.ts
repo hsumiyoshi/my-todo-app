@@ -228,15 +228,17 @@ function parseOne(x: unknown, now: Date): Parsed | null {
     return { kind, at, day, data, dedupe: `location:${at}:${lat.toFixed(5)}:${lon.toFixed(5)}` };
   }
   if (kind === "payment") {
-    const merchant = maskDigits(str(o.merchant, "店名", 100, true));
+    // 店名が空でも受けて、時刻と金額を残す(#439)。断ると、その決済は記録庫に何も残らない
+    const name = str(o.merchant, "店名", 100);
+    const merchant = name ? maskDigits(name) : undefined;
     const amount = num(o.amount);
     const card = str(o.card, "カード名", 40);
     const data: PaymentData = {
-      merchant,
+      ...(merchant ? { merchant } : {}),
       ...(PAYMENT_AMOUNT && amount !== null && amount >= 0 && amount <= 10_000_000 ? { amount: Math.round(amount) } : {}),
       ...(card ? { card: maskDigits(card) } : {}),
     };
-    return { kind, at, day, data, dedupe: `payment:${at}:${merchant}:${data.amount ?? ""}` };
+    return { kind, at, day, data, dedupe: `payment:${at}:${merchant ?? ""}:${data.amount ?? ""}` };
   }
   if (kind === "app") {
     const app = str(o.app, "アプリ名", 100, true);
