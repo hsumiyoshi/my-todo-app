@@ -122,7 +122,7 @@ import { addDays, fmtLong } from "./dates";
 import ReferenceHint from "./ReferenceHint";
 import { applyQueued, changeBlock, fetchTasksCached, placeBlocks, QUEUE_EVENT } from "./taskActions";
 import { busyOf, fillable, fillOrder, planFill } from "@/lib/fillGaps";
-import { datedOn } from "@/lib/datedItems";
+import { ALLDAY_ROWS, datedOn, pairOf } from "@/lib/datedItems";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import { useWeather, WeatherLine } from "./Weather";
 import {
@@ -737,24 +737,34 @@ export default function TimelinePane({
         {ghost && <DragGhost ghost={ghost} />}
         {allDay.length > 0 && (
           <div className="timeline-allday" role="group" aria-label="この日の時刻なしの予定">
-            <span className="timeline-allday-label">終日</span>
-            {allDay.map(({ task, kind }) => {
-              const place = placeOf(task);
+            {/* 予定日の行と締切の行に分け、札には相手の日付を添える(同じ件が別の日の終日に2回出て、どちらが本体か分からなかった。#454) */}
+            {ALLDAY_ROWS.map(({ kind, label, name }) => {
+              const items = allDay.filter((it) => it.kind === kind);
+              if (items.length === 0) return null;
               return (
-                <button
-                  key={`${task.id}-${kind}`}
-                  type="button"
-                  className={`cal-chip cal-kind-${kind} st-${place}`}
-                  style={kind === "due" ? undefined : { borderLeftColor: (STATUS_DOT[place] ?? STATUS_DOT.todo).color }}
-                  title={task.title}
-                  onClick={() => onEdit(task)}
-                >
-                  <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
-                    <StatusIcon status={place} size={10} />
-                  </span>
-                  {kind === "due" && <span className="cal-chip-due">締切</span>}
-                  <span className="cal-chip-title">{task.title}</span>
-                </button>
+                <div key={kind} className={`timeline-allday-row cal-row-${kind}`} role="group" aria-label={name}>
+                  <span className="timeline-allday-label">{label}</span>
+                  {items.map(({ task }) => {
+                    const place = placeOf(task);
+                    const pair = pairOf(task, kind, date);
+                    return (
+                      <button
+                        key={task.id}
+                        type="button"
+                        className={`cal-chip cal-kind-${kind} st-${place}`}
+                        style={kind === "due" ? undefined : { borderLeftColor: (STATUS_DOT[place] ?? STATUS_DOT.todo).color }}
+                        title={pair ? `${task.title}(${pair.text})` : task.title}
+                        onClick={() => onEdit(task)}
+                      >
+                        <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
+                          <StatusIcon status={place} size={10} />
+                        </span>
+                        <span className="cal-chip-title">{task.title}</span>
+                        {pair && <span className={`cal-chip-pair ${pair.late ? "late" : ""}`}>{pair.text}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
           </div>
