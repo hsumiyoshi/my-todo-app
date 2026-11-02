@@ -9,6 +9,7 @@ import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import PrepForm from "./PrepForm";
+import WaitForm from "./WaitForm";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { useSettleGuard } from "./useSettleGuard";
 import { actorInfo, type ApiTask } from "./types";
@@ -26,7 +27,7 @@ interface FeedMessage {
   at: string;
   question?: { id: number; options: string[]; answer: string | null };
 }
-type Phase = "ask" | "review" | "released" | "ai" | "later" | "done" | "yours";
+type Phase = "ask" | "review" | "released" | "waiting" | "ai" | "later" | "done" | "yours";
 interface FeedThread {
   task: ApiTask;
   messages: FeedMessage[];
@@ -42,6 +43,9 @@ interface FeedThread {
   working: boolean;
   /** やりとりの数(省いた古い物も含む)と、続けて依頼した数・質問の数(#338) */
   counts?: { total: number; rejects: number; questions: number };
+  /** 手続きを待っている物(#460)。待っている前提の番号と、元の番(質問・報告・名指し外れ) */
+  waitingOn?: number[];
+  heldPhase?: Phase;
 }
 interface FeedColumn {
   id: string;
@@ -152,6 +156,8 @@ function shortTurn(t: FeedThread): string {
       return "報告待ち";
     case "released":
       return "名指しなし";
+    case "waiting":
+      return "待っている";
     case "ai":
       return t.working ? "作業中" : t.started ? "受け取り済み" : "受け取り待ち";
     case "yours":
@@ -173,6 +179,8 @@ function turnLabel(t: FeedThread): string {
       return "報告が届きました。完了にするか選んでください(選ぶまで作業中)";
     case "released":
       return "名指しが外れ、誰も拾っていません";
+    case "waiting":
+      return `${(t.waitingOn ?? []).map((n) => `#${n}`).join("・")} を待っています(終わると、あなたの番に戻る)`;
     case "ai":
       // 「作業中」は占有している時だけ。占有が無く、AIが返した物は受け取り済み(#275)
       return t.working ? "AIが作業中" : t.started ? "AIが受け取り済み" : "AIの受け取り待ち";
@@ -437,6 +445,7 @@ function Column({
   const [showDone, setShowDone] = useState(false);
   const [showLater, setShowLater] = useState(false);
   const [showYours, setShowYours] = useState(false);
+  const [showWaiting, setShowWaiting] = useState(false);
   const byNew = (a: FeedThread, b: FeedThread) => b.lastAt.localeCompare(a.lastAt);
   const mineList = col.threads.filter(isMine).sort((a, b) => (MINE_ORDER[a.phase] ?? 9) - (MINE_ORDER[b.phase] ?? 9) || byNew(a, b));
   const aiList = col.threads.filter((t) => t.phase === "ai").sort(byNew);
@@ -447,13 +456,16 @@ function Column({
   const doneList = col.threads.filter((t) => t.phase === "done").sort(byNew);
   // 自分で続ける物(人間の担当で開いている)。AIの番に出ていた(#306)
   const yoursList = col.threads.filter((t) => t.phase === "yours").sort(byNew);
+  // 手続きを待っている物(#460)。あなたの番から外してたたむ。手続きが終わるか、AIが書くと戻る
+  const waitingList = col.threads.filter((t) => t.phase === "waiting").sort(byNew);
   // 通知から開いた完了済み・予定日待ちのやりとりは、たたんだ中に隠さない
   const doneOpen = showDone || doneList.some((t) => t.task.id === flash);
   const laterOpen = showLater || laterList.some((t) => t.task.id === flash);
   const yoursOpen = showYours || yoursList.some((t) => t.task.id === flash);
+  const waitingOpen = showWaiting || waitingList.some((t) => t.task.id === flash);
   // 列の並び。選んだ報告が消えて次が上がった直後や、読み直しで並びが替わった直後の押下を捨てる(26回目)
   const settled = useSettleGuard(
-    [...mineList, ...aiList, ...(laterOpen ? laterList : []), ...(yoursOpen ? yoursList : []), ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(",")
+    [...mineList, ...(waitingOpen ? waitingList : []), ...aiList, ...(laterOpen ? laterList : []), ...(yoursOpen ? yoursList : []), ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(",")
   );
   // 上に残す欄の高さ。状況の一覧から飛んだ時、見出しがこの欄の下に隠れないようにする
   const topRef = useRef<HTMLDivElement>(null);
@@ -468,6 +480,7 @@ function Column({
   const secId = (key: string) => `ai-sec-${col.id.replace(/[^\w-]/g, "_")}-${key}`;
   const sections = [
     { key: "mine", label: "あなたの番", list: mineList },
+    { key: "waiting", label: "待っている", list: waitingList },
     { key: "ai", label: "AIの番", list: aiList },
     { key: "later", label: "予定日待ち", list: laterList },
     { key: "yours", label: "自分で続ける", list: yoursList },
@@ -480,6 +493,7 @@ function Column({
   /** 一覧の1行から、そのやりとりへ飛ぶ。たたんだ欄は開いてから飛ぶ。一覧を閉じて上の欄が縮んでから動かす */
   const jump = (key: string, id: string) => {
     if (key === "later") setShowLater(true);
+    if (key === "waiting") setShowWaiting(true);
     if (key === "yours") setShowYours(true);
     if (key === "done") setShowDone(true);
     setOpenKey(null);
@@ -559,6 +573,15 @@ function Column({
             あなたの番 <span className="ai-section-n">{mineList.length}</span>
           </h3>
           {mineList.length === 0 ? <div className="ai-empty">いま答える物はありません</div> : mineList.map((t) => thread(t, false))}
+          {waitingList.length > 0 && (
+            <>
+              <button id={secId("waiting")} type="button" className="ai-section ai-section-toggle" aria-expanded={waitingOpen} onClick={() => setShowWaiting((v) => !v)}>
+                待っている <span className="ai-section-n">{waitingList.length}</span>
+                <span className="ai-section-hint">{waitingOpen ? "たたむ" : "開く"}</span>
+              </button>
+              {waitingOpen && waitingList.map((t) => thread(t, false))}
+            </>
+          )}
           {aiList.length > 0 && (
             <>
               <h3 id={secId("ai")} className="ai-section">
@@ -773,7 +796,7 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
   );
 }
 
-type Box = null | "reply" | "answer" | "reject" | "follow" | "prep";
+type Box = null | "reply" | "answer" | "reject" | "follow" | "prep" | "wait";
 
 function Thread({
   col,
@@ -804,7 +827,7 @@ function Thread({
   // 返信に添える写真(#427)
   const picks = usePhotoPicks();
 
-  const call = async (url: string, method: "POST" | "PATCH", body: unknown) => {
+  const call = async (url: string, method: "POST" | "PATCH" | "DELETE", body: unknown) => {
     const res = await fetchWithTimeout(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.error ?? String(res.status));
@@ -931,6 +954,15 @@ function Thread({
   const askAgain = () => run(() => call(`/api/tasks/${task.id}`, "PATCH", { assigneeType: "ai", assigneeId: col.id }), `#${task.seq} を${col.label}にもう一度頼みました`);
 
 
+  // 待っている物(#460)も、元の番の操作をそのまま出す
+  const ph = t.phase === "waiting" ? (t.heldPhase ?? "ai") : t.phase;
+  // 待ちにする(#460)。手続きなどを待つ物は、待つ物を書いて「待っている」にたたむ
+  const waitBtn = t.phase !== "waiting" && (
+    <button type="button" className="btn small ghost" disabled={busy} title="待っている手続きを書き、「待っている」の欄にたたむ" onClick={() => settled() && setBox("wait")}>
+      待ちにする
+    </button>
+  );
+  const stopWaiting = () => run(() => call(`/api/tasks/${task.id}/wait`, "DELETE", {}), `#${task.seq} をあなたの番に戻しました`);
   const openQ = t.openQuestionId != null ? t.messages.find((m) => m.question?.id === t.openQuestionId) : undefined;
   const consult = task.tags.filter((tag) => KIND_TAGS.includes(tag));
   // AIの番・完了は、あなたの最後の発言の後のAIの発言だけを出す(無ければ最後の1件。人間の番だけを読み込ませる)
@@ -979,7 +1011,27 @@ function Thread({
         </div>
       )}
 
-      {t.phase === "ask" && openQ?.question ? (
+      {t.phase === "waiting" && (
+        <div className="ai-waiting" role="note">
+          <span>⏳ {(t.waitingOn ?? []).map((n) => `#${n}`).join("・")} を待っています。終わると、あなたの番に戻ります</span>
+          <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void stopWaiting()}>
+            待つのをやめる
+          </button>
+        </div>
+      )}
+      {box === "wait" ? (
+        <div className="ai-act">
+          <WaitForm
+            taskId={task.id}
+            seq={task.seq}
+            onDone={() => {
+              closeBox();
+              onDone();
+            }}
+            onCancel={closeBox}
+          />
+        </div>
+      ) : ph === "ask" && openQ?.question ? (
         <div className="ai-act">
           {box === "answer" ? (
             replyBox("答える", "ほかの答えを書く", () => void sendAnswer(), false, picks, "答えに写真を添える")
@@ -1008,10 +1060,11 @@ function Thread({
               <button type="button" className="btn small ghost" onClick={() => setBox("answer")}>
                 {openQ.question.options.length > 0 ? "ほかの答えを書く" : "答えを書く"}
               </button>
+              {waitBtn}
             </div>
           )}
         </div>
-      ) : t.phase === "review" ? (
+      ) : ph === "review" ? (
         <div className="ai-act">
           {box === "reject" ? (
             replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true, picks, "続けて頼むことに写真を添える")
@@ -1030,10 +1083,11 @@ function Thread({
               <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void withdraw()}>
                 取り下げる
               </button>
+              {waitBtn}
             </div>
           )}
         </div>
-      ) : t.phase === "done" || t.phase === "yours" ? (
+      ) : ph === "done" || ph === "yours" ? (
         <div className="ai-act">
           {box === "follow" ? (
             <AskBox
@@ -1071,12 +1125,13 @@ function Thread({
             />
           ) : (
             <div className="ai-options">
-              {t.phase === "released" && (
+              {ph === "released" && (
                 <button type="button" className="btn small primary" disabled={busy} onClick={() => settled() && void askAgain()}>
                   もう一度頼む
                 </button>
               )}
-              {t.phase === "later" && task.assigneeType === "ai" && (
+              {ph === "released" && waitBtn}
+              {ph === "later" && task.assigneeType === "ai" && (
                 <button
                   type="button"
                   className="btn small primary"

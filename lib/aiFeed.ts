@@ -5,6 +5,7 @@ import { aiDisplayName, DEFAULT_AI_ALIASES, getAiAliases } from "./aliases";
 import { claimActive, isReportPending, lastScheduleChangeAt, reportPendingWhere, SYSTEM_ACTOR, toApi, type Task } from "./tasks";
 import { echoedReportIds } from "./reportEcho";
 import { notDeferred } from "./aiView";
+import { waitingItems } from "./waitOn";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -32,7 +33,7 @@ export interface FeedMessage {
  * ai=AIの番(返事待ち・作業中) later=予定日まで誰も動かない(#274) done=終わった(完了にした物と、#268 より前の自動承認)
  * yours=人間の担当で開いている(「自分で続ける」で引き取った物など。AIは動かない。#306)
  */
-export type FeedPhase = "ask" | "review" | "released" | "ai" | "later" | "done" | "yours";
+export type FeedPhase = "ask" | "review" | "released" | "waiting" | "ai" | "later" | "done" | "yours";
 
 export interface FeedThread {
   task: Task;
@@ -57,6 +58,12 @@ export interface FeedThread {
   working: boolean;
   /** やりとりの数(省いた古い物も含む)。続けて依頼した数・質問の数も添える(#338) */
   counts: { total: number; rejects: number; questions: number };
+  /**
+   * 待っている物(#460)。あなたの番の項目が、終わっていない前提(手続き)を待っている時の、前提の番号。
+   * phase は "waiting" になり、heldPhase に元の番(質問・報告・名指し外れ)を残す
+   */
+  waitingOn?: number[];
+  heldPhase?: FeedPhase;
 }
 
 export interface FeedColumn {
@@ -209,6 +216,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   const questionsOf = byTask(qs);
 
   const threads: FeedThread[] = [];
+  // あなたの番の項目のうち、手続きを待っている物(#460)。前提が終わるか、待ち始めた後に AI が書くと戻る
+  const waits = waitingItems(rows.map((r) => r.id));
   for (const row of rows) {
     const cs = commentsOf.get(row.id) ?? [];
     const tq = questionsOf.get(row.id) ?? [];
@@ -270,7 +279,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     const answeredAt = tq.filter((q) => q.answeredAt && q.answeredBy === "human").map((q) => q.answeredAt!);
     const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;
     const lastAiAt = aiMsgs.length ? aiMsgs[aiMsgs.length - 1].at : null;
-    const phase: FeedPhase = needsReview
+    const turn: FeedPhase = needsReview
       ? "review"
       : row.status === "done"
         ? "done"
@@ -283,6 +292,9 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
               : waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), lastAiAt)
                 ? "later"
                 : "ai";
+    // あなたの番(質問・報告・名指し外れ)のうち、手続きを待っている物は「待っている」へ(#460)
+    const wait = ["ask", "review", "released"].includes(turn) ? waits.get(row.id) : undefined;
+    const phase: FeedPhase = wait ? "waiting" : turn;
     // 最後の4件に、未回答の質問を必ず含める(後ろのコメントに押し出されて、選択肢が消えていた)
     let shown = msgs.slice(-MAX_MESSAGES);
     if (openQuestion && !shown.includes(openQuestion)) shown = [openQuestion, ...shown.slice(1)];
@@ -304,11 +316,12 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       started: !!row.claimedBy?.startsWith("ai:") || (!!lastAiAt && lastAiAt > humanLast),
       working: row.claimedBy === actor && claimActive(row),
       counts: { total: msgs.length, rejects: msgs.filter((m) => m.kind === "reject").length, questions: tq.length },
+      ...(wait ? { waitingOn: wait.on, heldPhase: turn } : {}),
     });
   }
 
   // 人間の番(質問・検収・名指し外れ)は上限と窓に関係なく出す。残りは新しい順に上限まで
-  const pinned = threads.filter((t) => t.phase === "ask" || t.phase === "review" || t.phase === "released");
+  const pinned = threads.filter((t) => t.phase === "ask" || t.phase === "review" || t.phase === "released" || t.phase === "waiting");
   const rest = threads
     .filter((t) => !pinned.includes(t))
     .filter((t) => t.lastAt >= since || ((t.phase === "ai" || t.phase === "later") && OPEN(t.task.status)))
