@@ -9710,7 +9710,8 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-size: var(--fs-md);
 }
 .lifelog-health,
-.lifelog-spent {
+.lifelog-spent,
+.lifelog-hidden-closes {
   margin: 0 0 8px;
   font-size: var(--fs-sm);
   color: var(--text-2);

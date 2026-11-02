@@ -404,6 +404,7 @@ export default function LifelogView() {
   const [day, setDay] = useState(todayJst);
   const [events, setEvents] = useState<LifelogEvent[] | null>(null);
   const [health, setHealth] = useState<HealthData | null>(null);
+  const [hiddenCloses, setHiddenCloses] = useState(0);
   const [recent, setRecent] = useState<{ day: string; counts: Partial<Record<LifelogKind, number>> }[]>([]);
   const [only, setOnly] = useState<LifelogKind | null>(null);
   const [failed, setFailed] = useState(false);
@@ -413,9 +414,10 @@ export default function LifelogView() {
     if (res?.status === 401) return router.push("/login");
     if (!res?.ok) return setFailed(true);
     setFailed(false);
-    const d = (await res.json()) as { events: LifelogEvent[]; health: HealthData | null };
+    const d = (await res.json()) as { events: LifelogEvent[]; health: HealthData | null; hiddenCloses: number };
     setEvents(d.events);
     setHealth(d.health);
+    setHiddenCloses(d.hiddenCloses ?? 0);
   }, [day, router]);
 
   useEffect(() => {
@@ -490,6 +492,8 @@ export default function LifelogView() {
             ))}
           </div>
           {count("payment") > 0 && <p className="lifelog-spent">決済の合計 {yen(spent)}</p>}
+          {/* アプリで絞った時だけ、除いた「閉じた」の数を出す(#446) */}
+          {only === "app" && hiddenCloses > 0 && <p className="lifelog-hidden-closes">続けて届いた「閉じた」{hiddenCloses}件は出していません</p>}
         </section>
       )}
       {events && shown.length === 0 && <p className="empty">この日の記録はありません</p>}

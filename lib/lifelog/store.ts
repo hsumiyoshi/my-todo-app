@@ -401,12 +401,30 @@ function store(parsed: (Parsed | null)[], now: Date): { added: number; duplicate
 
 // ---- 読む・消す(人間の画面だけ) ----
 
-/** 1日分。健康は上に分け、ほかは時刻順 */
-export function listDay(day: unknown): { day: string; events: LifelogEvent[]; health: HealthData | null } {
+/**
+ * 同じアプリの「閉じた」が、開かないまま続いたら、2つ目から出さない(#446)。最初の「閉じた」(使い終えた時)を残す。
+ * iPhone のショートカットの「閉じた時」は、ほかのアプリへ移って裏に行った時と、アプリの一覧から払って消した時の両方で動く。
+ * 開いた1回に「閉じた」が2回届き、閉じた数が多く見えた。記録は消さず、見せる時に除く。events は古い順
+ */
+export function dropRepeatedCloses(events: LifelogEvent[]): { events: LifelogEvent[]; hidden: number } {
+  const last = new Map<string, AppData["action"]>();
+  const kept = events.filter((e) => {
+    if (e.kind !== "app") return true;
+    const { app, action } = e.data as AppData;
+    if (action === "close" && last.get(app) === "close") return false;
+    last.set(app, action);
+    return true;
+  });
+  return { events: kept, hidden: events.length - kept.length };
+}
+
+/** 1日分。健康は上に分け、ほかは時刻順。続いた「閉じた」は除き、除いた数を hiddenCloses で返す(#446) */
+export function listDay(day: unknown): { day: string; events: LifelogEvent[]; health: HealthData | null; hiddenCloses: number } {
   if (!isDay(day)) throw new ValidationError("day は YYYY-MM-DD で送ってください");
   const rows = getLifelogDb().all<Row>(sql`SELECT id, kind, at, day, data FROM lifelog_events WHERE day = ${day} ORDER BY at, id`).map(toEvent);
   const health = rows.find((e) => e.kind === "health");
-  return { day, events: rows.filter((e) => e.kind !== "health"), health: health ? (health.data as HealthData) : null };
+  const { events, hidden } = dropRepeatedCloses(rows.filter((e) => e.kind !== "health"));
+  return { day, events, health: health ? (health.data as HealthData) : null, hiddenCloses: hidden };
 }
 
 /** 記録のある日(新しい順)と、種類ごとの件数 */
