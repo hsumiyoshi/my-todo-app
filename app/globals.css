@@ -1523,6 +1523,56 @@ textarea.title-input {
 
 /* ---- サブタスク ---- */
 
+/* 完了・Archive の一覧の続き(#457) */
+.list-more {
+  display: block;
+  margin: 10px auto;
+}
+/* 先に頼んだ下調べ(#458)。AI の報告を、元のタスクの詳細でそのまま読む */
+.prep {
+  margin: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.prep-item {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.prep-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.prep-state {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.prep-report {
+  margin-top: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: var(--fs-sm);
+}
+.prep-ask textarea {
+  width: 100%;
+  font: inherit;
+}
+.prep-ask-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.prep-hint {
+  margin: 4px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.prep-open {
+  align-self: flex-start;
+}
 .subtasks {
   margin: 0 0 14px;
   display: flex;

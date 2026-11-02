@@ -1,0 +1,138 @@
+import { chromium } from "playwright-core";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+// #458: 先に下調べを頼む。AI 画面の予定日待ちの行とタスクの詳細から頼み、下調べは AI 担当・予定日なしの子タスクとしてすぐ AI に届く。
+// 元のタスクは自分の担当に移り、予定日は残る。下調べの報告は元のタスクの詳細に出る。scripts/e2e/run.sh から起動する
+const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
+const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
+const SP = new URL("./out", import.meta.url).pathname;
+let fail = 0;
+const check = (n, ok, info = "") => {
+  if (!ok) fail++;
+  console.log(ok ? "PASS" : "FAIL", n, info);
+};
+const login = await fetch(B + "/api/login", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ password: PASSWORD }),
+});
+const COOKIE = login.headers.get("set-cookie").split(";")[0];
+const req = async (m, p, b) => {
+  const r = await fetch(B + p, {
+    method: m,
+    headers: { Cookie: COOKIE, "content-type": "application/json" },
+    body: b ? JSON.stringify(b) : undefined,
+  });
+  return { status: r.status, json: await r.json().catch(() => null) };
+};
+const day = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+const AI = "claude-code:app-dev";
+const aiTask = (
+  await req("POST", "/api/tasks", {
+    title: "PR458 旅程を決める",
+    status: "todo",
+    assigneeType: "ai",
+    assigneeId: AI,
+    scheduledDate: day(6),
+  })
+).json.task;
+const mine = (await req("POST", "/api/tasks", { title: "PR458 見積りを出す", status: "todo", scheduledDate: day(4) })).json.task;
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+const errors = [];
+
+// AI 画面: 予定日待ちの行から頼む
+const desk = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Asia/Tokyo" });
+await desk.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const p = await desk.newPage();
+p.on("pageerror", (e) => errors.push(String(e)));
+await p.goto(`${B}/ai`);
+await p.waitForTimeout(1500);
+const tab = p.locator('[role="tab"]', { hasText: "開発AI" });
+if (await tab.count()) await tab.first().click();
+const later = p.locator("button.ai-section-toggle", { hasText: "予定日待ち" }).first();
+await later.waitFor({ timeout: 10_000 });
+if ((await later.getAttribute("aria-expanded")) !== "true") await later.click();
+const row = p.locator(`#ai-thread-${aiTask.id}`);
+await row.waitFor({ timeout: 10_000 });
+check("the waiting row offers prep", (await row.getByRole("button", { name: "先に下調べを頼む" }).count()) === 1);
+await row.getByRole("button", { name: "先に下調べを頼む" }).click();
+await p.locator(".app-toast", { hasText: "の下調べを AI に頼みました" }).waitFor({ timeout: 10_000 });
+const parent = (await req("GET", `/api/tasks/${aiTask.id}`)).json;
+check(
+  "the original task moves to me and keeps its date",
+  parent.task.assigneeType === "human" && parent.task.scheduledDate === day(6),
+  JSON.stringify(parent.task),
+);
+check("one prep task was made", parent.prep.length === 1, JSON.stringify(parent.prep));
+const child = (await req("GET", `/api/tasks/${parent.prep[0].id}`)).json.task;
+check(
+  "the prep task goes to the same AI now, due on my work day",
+  child.assigneeType === "ai" &&
+    child.assigneeId === AI &&
+    child.scheduledDate === null &&
+    child.dueDate === day(6) &&
+    child.tags.includes("下調べ"),
+  JSON.stringify(child),
+);
+await p.reload();
+await p.waitForTimeout(1500);
+if (await tab.count()) await tab.first().click();
+await p.locator(`#ai-thread-${child.id}`).waitFor({ timeout: 10_000 });
+check("the prep task shows in the AI's turn", (await p.locator(`#ai-thread-${child.id}`).count()) === 1);
+await p.screenshot({ path: `${SP}/pr458-ai.png` });
+
+// AI が報告で閉じると、元のタスクの詳細に報告が出る
+const mcp = new Client({ name: "pr458", version: "1" });
+await mcp.connect(
+  new StreamableHTTPClientTransport(new URL(`${B}/api/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": AI } },
+  }),
+);
+await mcp.callTool({ name: "claim_task", arguments: { task_id: child.id } });
+await mcp.callTool({ name: "update_task", arguments: { id: child.id, status: "doing" } });
+await mcp.callTool({ name: "complete_task", arguments: { id: child.id, report: "京都は片道2時間15分、金沢は2時間30分" } });
+await mcp.close();
+
+// タスクの詳細(スマホ): 報告を読み、別のタスクから頼む
+const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "Asia/Tokyo" });
+await phone.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const q = await phone.newPage();
+q.on("pageerror", (e) => errors.push(String(e)));
+await q.goto(`${B}/tasks/${aiTask.id}`);
+const prep = q.locator(".prep");
+await prep.waitFor({ timeout: 10_000 });
+check("the original task shows the prep report", (await prep.locator(".prep-report").textContent()).includes("京都は片道2時間15分"));
+check("the report starts without the report header", !(await prep.locator(".prep-report").textContent()).startsWith("✅"));
+check("a closed prep can be asked again", (await prep.getByRole("button", { name: "先に下調べを頼む" }).count()) === 1);
+
+await q.goto(`${B}/tasks/${mine.id}`);
+const ask = q.locator(".prep");
+await ask.waitFor({ timeout: 10_000 });
+await ask.getByRole("button", { name: "先に下調べを頼む" }).click();
+check(
+  "the form explains that the date stays mine",
+  (await ask.locator(".prep-hint").textContent()).includes("予定日は自分の作業日として残ります"),
+);
+await ask.getByLabel("下調べで頼みたいこと").fill("相場を3社分");
+await ask.getByRole("button", { name: "AI に頼む" }).click();
+await q.locator(".app-toast", { hasText: "として AI に頼みました" }).waitFor({ timeout: 10_000 });
+await ask.locator(".prep-item").first().waitFor({ timeout: 10_000 });
+check("the detail shows the prep in progress", (await ask.locator(".prep-state").first().textContent()) === "AIが下調べ中");
+check("no second ask while one is open", (await ask.getByRole("button", { name: "先に下調べを頼む" }).count()) === 0);
+const minePrep = (await req("GET", `/api/tasks/${mine.id}`)).json;
+const mineChild = (await req("GET", `/api/tasks/${minePrep.prep[0].id}`)).json.task;
+check(
+  "my note reaches the AI",
+  mineChild.description.includes("頼みたいこと: 相場を3社分") && mineChild.assigneeId === null,
+  mineChild.description,
+);
+check("my task stays mine", minePrep.task.assigneeType === "human" && minePrep.task.scheduledDate === day(4));
+const w = await q.evaluate(() => document.documentElement.scrollWidth);
+check("no horizontal overflow on a phone", w <= 390, String(w));
+await q.screenshot({ path: `${SP}/pr458-detail.png`, fullPage: true });
+check("no page errors", errors.length === 0, errors.join(" | "));
+await browser.close();
+console.log(fail ? `FAILED ${fail}` : "ALL PASS");
+process.exit(fail ? 1 : 0);

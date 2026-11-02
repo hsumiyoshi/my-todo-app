@@ -191,6 +191,25 @@ const EMPTY_FORM = {
   blockEnd: "",
 };
 
+/** 下調べの子タスクと最新の報告(GET /api/tasks/:id の prep。#458) */
+interface PrepItem {
+  id: string;
+  seq: number | null;
+  status: string;
+  report: string | null;
+  at: string | null;
+}
+
+const CLOSED_PREP = ["done", "archived"];
+
+/** 先に下調べを頼めるか。開いていて、予定日か締切が先の物。開いている下調べがあれば重ねて頼まない */
+function canAskPrep(task: ApiTask, prep: PrepItem[]): boolean {
+  if (CLOSED_PREP.includes(task.status)) return false;
+  const today = todayLocal();
+  const ahead = (!!task.scheduledDate && task.scheduledDate > today) || (!!task.dueDate && task.dueDate > today);
+  return ahead && !prep.some((p) => !CLOSED_PREP.includes(p.status));
+}
+
 export default function TaskDetail({
   id,
   initial,
@@ -386,6 +405,7 @@ export default function TaskDetail({
       setTask(t);
       setActivity(data.activity);
       setChildren(data.children ?? []);
+      setPrep(data.prep ?? []);
       if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
@@ -623,6 +643,12 @@ export default function TaskDetail({
   // 開き直した時に打ち切ったサブタスクの追加があれば、子の一覧と照合する。届いていれば記録を消し、
   // 届いていなければ題名を入力欄に戻して押し直しを促す(題名が消えて知らせも無かった)
   const [subtaskNotice, setSubtaskNotice] = useState("");
+  // 先に頼んだ下調べ(#458)。予定日が先のタスクの下調べだけを、AI 担当の子タスクにして今すぐ頼む
+  const [prep, setPrep] = useState<PrepItem[]>([]);
+  const [prepOpen, setPrepOpen] = useState(false);
+  const [prepNote, setPrepNote] = useState("");
+  const [prepBusy, setPrepBusy] = useState(false);
+  const [prepNotice, setPrepNotice] = useState("");
   // 照合は開いた時に1回だけ。題名を欄に戻すのも1回だけ(空にしても読み直しのたびに埋め直していた)
   const subtaskChecked = useRef(false);
   const hasTask = !!task;
@@ -729,6 +755,33 @@ export default function TaskDetail({
         // 打ち切りは失敗と決まっていないので、置き換えの「追加しました」と同じ段に出す(上と下で入れ替わっていた)
         tone: err instanceof DOMException && err.name === "AbortError" ? undefined : "error",
       });
+    }
+  };
+
+  const askPrep = async () => {
+    if (prepBusy) return;
+    setPrepBusy(true);
+    setPrepNotice("");
+    try {
+      const res = await fetchWithTimeout(`/api/tasks/${id}/prep`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: prepNote }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPrepNotice(jaError(data.error ?? `HTTP ${res.status}`));
+        return;
+      }
+      setPrepOpen(false);
+      setPrepNote("");
+      showToast({ id: "prep", text: `下調べを #${data.child.seq} として AI に頼みました` });
+      window.dispatchEvent(new Event(REFRESH_EVENT));
+      load(false);
+    } catch {
+      setPrepNotice("送れませんでした。電波の良い所でもう一度押してください");
+    } finally {
+      setPrepBusy(false);
     }
   };
 
@@ -1337,6 +1390,54 @@ export default function TaskDetail({
           }}
         />
       </div>
+      {task && (prep.length > 0 || canAskPrep(task, prep)) && (
+        <div className="prep">
+          <div className="section-heading">下調べ</div>
+          {prep.map((p) => (
+            <div key={p.id} className="prep-item">
+              <div className="prep-head">
+                <button type="button" className="subtask-open" title="下調べのタスクを開く" onClick={() => openTask(p.id)}>
+                  #{p.seq}
+                </button>
+                <span className="prep-state">{p.report ? "AIの報告" : CLOSED_PREP.includes(p.status) ? "報告なしで閉じた" : "AIが下調べ中"}</span>
+              </div>
+              {p.report && <div className="prep-report">{p.report.replace(/^✅ 完了報告\n/, "")}</div>}
+            </div>
+          ))}
+          {canAskPrep(task, prep) &&
+            (prepOpen ? (
+              <div className="prep-ask">
+                <textarea
+                  value={prepNote}
+                  onChange={(e) => setPrepNote(e.target.value)}
+                  placeholder="何を調べてほしいか(空でもよい)"
+                  rows={2}
+                  aria-label="下調べで頼みたいこと"
+                />
+                <div className="prep-ask-actions">
+                  <button type="button" className="btn primary" disabled={prepBusy} onClick={askPrep}>
+                    AI に頼む
+                  </button>
+                  <button type="button" className="btn" onClick={() => setPrepOpen(false)}>
+                    やめる
+                  </button>
+                </div>
+                <p className="prep-hint">
+                  AI 担当・予定日なしの子タスクを作ります。{task.assigneeType === "ai" ? "このタスクは自分の担当に移し、" : ""}予定日は自分の作業日として残ります
+                </p>
+              </div>
+            ) : (
+              <button type="button" className="btn prep-open" onClick={() => setPrepOpen(true)}>
+                先に下調べを頼む
+              </button>
+            ))}
+          {prepNotice && (
+            <div className="question-notice" role="status">
+              {prepNotice}
+            </div>
+          )}
+        </div>
+      )}
       <div className="subtasks">
         <div className="section-heading">サブタスク({children.length})</div>
         {applyQueued(children).map((child) => (

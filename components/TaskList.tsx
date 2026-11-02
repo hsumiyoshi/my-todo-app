@@ -28,6 +28,12 @@ interface Props {
 }
 
 
+/** 完了・Archive の一覧は、新しく閉じた順にこの件数ずつ出す(#457。全件を15秒ごとに取り直していた。人はほとんど見ない) */
+const CLOSED_PAGE = 20;
+const CLOSED_VIEWS = ["done", "archived"];
+/** 閉じた時刻(完了日時。無ければ更新日時) */
+const closedAt = (t: ApiTask) => t.completedAt ?? t.updatedAt;
+
 /** 置き場を変えても一覧に残す、まだ開いている置き場(判断待ちを含む) */
 const OPEN_PLACES = ["inbox", "backlog", "todo", "doing", "waiting"];
 
@@ -62,6 +68,12 @@ export default function TaskList({ status, query, tag }: Props) {
   if (seen.current.key !== `${status}|${placeMode}`) seen.current = { key: `${status}|${placeMode}`, rows: new Map() };
   const [, setSeenVersion] = useState(0);
 
+  // 完了・Archive の一覧は件数を絞る。「もっと見る」で増やす
+  const closedView = placeMode && CLOSED_VIEWS.includes(status);
+  const [closedLimit, setClosedLimit] = useState(CLOSED_PAGE);
+  const [closedMore, setClosedMore] = useState(false);
+  useEffect(() => setClosedLimit(CLOSED_PAGE), [status]);
+
   // 取得の連番。後から投げた取得の応答だけを使う(遅れて届いた古い応答が、取り消した行をまた消していた)
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
@@ -74,6 +86,8 @@ export default function TaskList({ status, query, tag }: Props) {
       params.set("status", "inbox,backlog,todo,doing,waiting,waiting_ext");
     } else {
       params.set("status", viewStatuses(status));
+      // 1件多く取り、まだ続きがあるかを知る
+      if (closedView) params.set("limit", String(closedLimit + 1));
     }
     const assignee = assigneeFilter();
     if (assignee !== "all") params.set("assignee_type", assignee);
@@ -84,6 +98,10 @@ export default function TaskList({ status, query, tag }: Props) {
       return;
     }
     if (result.tasks) {
+      if (closedView) {
+        setClosedMore(result.tasks.length > closedLimit);
+        result.tasks = result.tasks.slice(0, closedLimit);
+      }
       setTasks(result.tasks);
       setOfflineEmpty(false);
       // 置き場の一覧から抜けた行は、1件ずつ今の姿を読み直す(他の端末やAIが動かした後の姿にそろえる)
@@ -91,7 +109,7 @@ export default function TaskList({ status, query, tag }: Props) {
     } else if (result.offline) {
       setOfflineEmpty(true);
     }
-  }, [status, query, searching, tag, router, placeMode]);
+  }, [status, query, searching, tag, router, placeMode, closedView, closedLimit]);
 
   /** 一覧から抜けた行を読み直す。消えた物・終わった物は残さない */
   async function refreshLeft(list: ApiTask[], mySeq: number) {
@@ -223,12 +241,14 @@ export default function TaskList({ status, query, tag }: Props) {
     for (const t of shownAll) if (rows.has(t.id)) rows.set(t.id, t);
     const moved = [...rows.values()].filter((t) => !inPlaceView(status, t) && OPEN_PLACES.includes(t.status) && !inPlace.some((x) => x.id === t.id));
     for (const t of moved) movedIds.add(t.id);
-    // 一覧の並び(台帳と同じ: 並び順の指定 → 作った日時の新しい順)
+    // 一覧の並び(台帳と同じ: 並び順の指定 → 作った日時の新しい順)。完了・Archive は新しく閉じた順
     shown = [...inPlace, ...moved].sort(
-      (a, b) =>
-        Number(a.sortOrder === null) - Number(b.sortOrder === null) ||
-        (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
-        b.createdAt.localeCompare(a.createdAt)
+      closedView
+        ? (a, b) => closedAt(b).localeCompare(closedAt(a)) || b.createdAt.localeCompare(a.createdAt)
+        : (a, b) =>
+            Number(a.sortOrder === null) - Number(b.sortOrder === null) ||
+            (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+            b.createdAt.localeCompare(a.createdAt)
     );
   }
   if (shown.length === 0) {
@@ -367,6 +387,11 @@ export default function TaskList({ status, query, tag }: Props) {
         </button>
       )}
       {snoozeOpen && snoozed.map((task, i) => renderRow(task, active.length + i))}
+      {closedView && closedMore && (
+        <button type="button" className="btn list-more" onClick={() => setClosedLimit((n) => n + CLOSED_PAGE)}>
+          もっと見る(新しく閉じた順に {closedLimit}件を表示中)
+        </button>
+      )}
       {modalTask && (
         <TaskModal
           id={modalTask.id}
