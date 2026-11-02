@@ -1186,6 +1186,15 @@ const MUTANTS = [
   ["lib/datedItems.ts", "    if (t.timeBlockStart?.startsWith(day)) continue;\n", "", "#451 その日に時間枠がある物も終日に出す"],
   ["lib/datedItems.ts", "    else if (t.dueDate === day)", "    if (t.dueDate === day)", "#451 予定日がその日の物を、締切でも重ねて出す"],
   ["lib/datedItems.ts", "out.push({ task: t, kind: \"due\" })", "out.push({ task: t, kind: \"scheduled\" })", "#451 締切を予定として出す"],
+  // #454 終日の欄の2行と相手の日付(datedItems454.test.ts で塞ぐ。行の分け方とマウスの印は e2e tl454 が見る)
+  ["lib/datedItems.ts", "late: task.dueDate < day }", "late: task.dueDate <= day }", "#454 当日の締切を、間に合わない置き方として赤くする"],
+  ["lib/datedItems.ts", "task.dueDate === day ? \"当日\"", "false ? \"当日\"", "#454 同じ日の締切を「当日」と書かない"],
+  ["lib/datedItems.ts", "task.scheduledDate ?? task.timeBlockStart?.slice(0, 10)", "task.timeBlockStart?.slice(0, 10) ?? task.scheduledDate", "#454 締切の札に、予定日より時間枠の日を添える"],
+  ["lib/datedItems.ts", "late: plan > day }", "late: false }", "#454 締切より後の予定を赤くしない"],
+  ["lib/datedItems.ts", "return y === day.slice(0, 4) ? md : `${y}/${md}`;", "return md;", "#454 年の違う日付に年を付けない"],
+  ["lib/datedItems.ts", "    if (!task.dueDate) return null;\n", "", "#454 締切の無い予定の札にも締切を添える"],
+  ["lib/datedItems.ts", "if (!plan) return null;", "if (!plan) return { text: \"予定 なし\", late: false };", "#454 予定の無い締切の札に「予定 なし」を添える"],
+  ["lib/datedItems.ts", "{ kind: \"scheduled\", label: \"予定\", name: \"この日が予定日の物\" },\n  { kind: \"due\", label: \"締切\", name: \"この日が締切の物\" },", "{ kind: \"due\", label: \"締切\", name: \"この日が締切の物\" },\n  { kind: \"scheduled\", label: \"予定\", name: \"この日が予定日の物\" },", "#454 締切の行を予定の行より上に出す"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

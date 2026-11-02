@@ -35,7 +35,7 @@ import {
   toLocalDatetime,
   todayLocal,
 } from "./TimelinePane";
-import { datedOn } from "@/lib/datedItems";
+import { ALLDAY_ROWS, datedOn, pairOf, type DatedPair } from "@/lib/datedItems";
 
 export type CalendarMode = "week" | "month";
 
@@ -89,7 +89,7 @@ function itemsOn(tasks: ApiTask[], day: string): DayItem[] {
   for (const t of tasks) {
     if (t.timeBlockStart?.startsWith(day)) blocks.push({ task: t, kind: "block", startMin: minutesOf(t.timeBlockStart) });
   }
-  // 時刻の無い物(予定日・締切)は、日のタイムラインの終日の行と同じ決まりで選ぶ(lib/datedItems.ts)。
+  // 時刻の無い物(予定日・締切)は、日のタイムラインの終日の欄と同じ決まりで選ぶ(lib/datedItems.ts)。
   // 締切は、予定日やタイムブロックと別の日なら締切の日にも出す
   const dated: DayItem[] = datedOn(tasks, day);
   blocks.sort((a, b) => a.startMin! - b.startMin!);
@@ -228,21 +228,29 @@ function ItemChip({
   item,
   onEdit,
   drag,
+  row,
 }: {
   item: DayItem;
   onEdit: (task: ApiTask) => void;
   /** 週表示の終日の行では、掴んで時間の格子に落とすと時間枠になる */
   drag?: { onStart: () => void; onEnd: () => void; suppressed: () => boolean; onLongPress: () => void; hold: () => void; fine: boolean; selected: boolean; finger: FingerDrag };
+  /** 週の終日の「予定」「締切」の行(#454)。行の見出しが種類を示すので「締切」の文字は出さず、相手の日付を添える。
+   *  paired は、マウスを載せた札と同じ件(もう一方の行にある札)の印 */
+  row?: { pair: DatedPair | null; paired: boolean; onHover: (id: string | null) => void };
 }) {
   const { task, kind } = item;
   const place = placeOf(task);
   const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
+  const pair = row?.pair;
+  const name = pair ? `${task.title}(${pair.text})` : task.title;
   return (
     <button
       type="button"
-      className={`cal-chip cal-kind-${kind} st-${place} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""}`}
+      className={`cal-chip cal-kind-${kind} st-${place} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""} ${row?.paired ? "paired" : ""}`}
       style={kind === "due" ? undefined : { borderLeftColor: color }}
-      title={drag ? `${task.title}(時間の格子へドラッグすると時間枠に置く)` : task.title}
+      title={drag ? `${name}(時間の格子へドラッグすると時間枠に置く)` : name}
+      onPointerEnter={row && ((e) => e.pointerType === "mouse" && row.onHover(task.id))}
+      onPointerLeave={row && (() => row.onHover(null))}
       draggable={!!drag && drag.fine}
       {...(drag ? longPressHandlers(drag.onLongPress, drag.hold, drag.finger) : {})}
       onDragStart={
@@ -262,8 +270,9 @@ function ItemChip({
         <StatusIcon status={place} size={10} />
       </span>
       {kind === "block" && <span className="cal-chip-time">{formatTime(item.startMin!)}</span>}
-      {kind === "due" && <span className="cal-chip-due">締切</span>}
+      {kind === "due" && !row && <span className="cal-chip-due">締切</span>}
       <span className="cal-chip-title">{task.title}</span>
+      {pair && <span className={`cal-chip-pair ${pair.late ? "late" : ""}`}>{pair.text}</span>}
     </button>
   );
 }
@@ -294,6 +303,8 @@ function WeekGrid({
   const [placing, setPlacing] = useState<Placing | null>(null);
   // 終日の行の完了は、ふだんは数だけ出してしまう(押すと週の全日で出す)
   const [showDone, setShowDone] = useState(false);
+  // マウスを載せた終日の札の件。もう一方の行にある同じ件の札にも印を付ける(#454)
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const cancelPlacing = useCallback(() => setPlacing(null), []);
   // 長押しの後の click 1回(指を離した時の物)だけを抑える
   const hold = () => {
@@ -453,24 +464,33 @@ function WeekGrid({
           </button>
         ))}
       </div>
-      {/* 時刻の無い物(予定日・締切)は、格子の上の終日の行に出す。格子へドラッグすると時間枠になる */}
-      <div className="cal-allday">
-        <div className="cal-gutter cal-allday-label">終日</div>
-        {days.map((day) => {
-          const items = itemsOn(tasks, day).filter((it) => it.kind !== "block");
-          const done = items.filter((it) => struckOf(it.task)).length;
-          return (
-            <div key={day} className="cal-allday-cell">
-              {items
-                .filter((it) => showDone || !struckOf(it.task))
-                .map((it) => (
-                  <ItemChip key={`${it.task.id}-${it.kind}`} item={it} onEdit={onEdit} drag={allDayDrag(it.task)} />
-                ))}
-              <DoneToggle count={done} open={showDone} onToggle={() => setShowDone((v) => !v)} />
-            </div>
-          );
-        })}
-      </div>
+      {/* 時刻の無い物は、格子の上の終日の欄に出す。格子へドラッグすると時間枠になる。
+          予定日の行と締切の行に分け、札に相手の日付を添える(同じ件が2つ並び、どちらが本体か分からなかった。#454) */}
+      {ALLDAY_ROWS.map(({ kind, label, name }) => (
+        <div key={kind} className={`cal-allday cal-row-${kind}`} role="group" aria-label={name}>
+          <div className="cal-gutter cal-allday-label">{label}</div>
+          {days.map((day) => {
+            const items = itemsOn(tasks, day).filter((it) => it.kind === kind);
+            const done = items.filter((it) => struckOf(it.task)).length;
+            return (
+              <div key={day} className="cal-allday-cell">
+                {items
+                  .filter((it) => showDone || !struckOf(it.task))
+                  .map((it) => (
+                    <ItemChip
+                      key={it.task.id}
+                      item={it}
+                      onEdit={onEdit}
+                      drag={allDayDrag(it.task)}
+                      row={{ pair: pairOf(it.task, kind, day), paired: hoverId === it.task.id, onHover: setHoverId }}
+                    />
+                  ))}
+                <DoneToggle count={done} open={showDone} onToggle={() => setShowDone((v) => !v)} />
+              </div>
+            );
+          })}
+        </div>
+      ))}
       <div className="cal-week-scroll" ref={scrollRef}>
         <div className="cal-week-body" style={{ height: 24 * 60 * PX_PER_MIN }}>
           <div className="cal-gutter cal-hours">

@@ -5454,50 +5454,60 @@ button.horizon-head {
 }
 .cal-allday {
   border-bottom: 1px solid var(--border);
-  max-height: 96px;
+  max-height: 72px;
   overflow-y: auto;
 }
-/* 日のタイムラインの終日の行(#451)。時刻の無いこの日の予定日・締切を、格子の上に並べる */
+/* 予定と締切の2行は、間を薄い線で分ける(#454) */
+.cal-allday.cal-row-scheduled {
+  border-bottom-style: dashed;
+}
+/* 日のタイムラインの終日の欄(#451)。時刻の無いこの日の物を、予定日の行と締切の行に分けて格子の上に並べる(#454) */
 .timeline-allday {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  max-height: 96px;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 120px;
   overflow-y: auto;
   padding: 4px 0;
   border-bottom: 1px solid var(--border);
 }
+.timeline-allday-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
 .timeline-allday-label {
   flex: none;
+  width: 2.4em;
   font-size: var(--fs-xs);
   color: var(--text-3);
-  padding-right: 4px;
 }
 .timeline-allday .cal-chip {
   width: auto;
   max-width: 100%;
 }
-/* 日のタイムラインの終日の行(#451)。時刻の無いこの日の予定日・締切を、格子の上に並べる */
-.timeline-allday {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  max-height: 96px;
-  overflow-y: auto;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
+/* 終日の「締切」の行の見出しは、締切の札の赤い線と同じ色にする */
+.cal-row-due .timeline-allday-label,
+.cal-row-due .cal-allday-label {
+  color: var(--danger);
 }
-.timeline-allday-label {
+/* 札に添える相手の日付(#454)。題が長くても欠けないよう、題の方を縮める */
+.cal-chip-pair {
   flex: none;
   font-size: var(--fs-xs);
   color: var(--text-3);
-  padding-right: 4px;
+  font-variant-numeric: tabular-nums;
 }
-.timeline-allday .cal-chip {
-  width: auto;
-  max-width: 100%;
+/* 予定が締切より後 */
+.cal-chip-pair.late {
+  color: var(--danger);
+  font-weight: 600;
+}
+/* 週の終日で、マウスを載せた札と同じ件の札 */
+.cal-chip.paired {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .cal-allday-label {
   font-size: var(--fs-xs);
@@ -5791,12 +5801,13 @@ button.horizon-head {
   .cal-chip-due {
     display: none;
   }
-  /* 日のタイムラインの終日の行は幅があるので、アイコンと「締切」を出す(#451) */
+  /* 日のタイムラインの終日の欄は幅があるので、アイコンを出す(#451) */
   .timeline-allday .cal-chip .cal-st {
     display: inline-flex;
   }
-  .timeline-allday .cal-chip-due {
-    display: inline;
+  /* 週の終日の札は2〜3文字しか入らないので、相手の日付は出さず題を見せる(押すと開く編集画面に両方の日付がある) */
+  .cal-allday .cal-chip-pair {
+    display: none;
   }
   .cal-chip {
     font-size: var(--fs-xs);

@@ -34,9 +34,10 @@ const row = p.getByRole("group", { name: "この日の時刻なしの予定" });
 await row.locator(".cal-chip", { hasText: "TL451" }).first().waitFor({ timeout: 10_000 });
 const chips = (await row.locator(".cal-chip").allTextContents()).filter((t) => t.includes("TL451"));
 check("the all-day row shows the day's tasks without a time", chips.some((t) => t.includes("時刻なしの予定")), JSON.stringify(chips));
+// 締切の札は「締切」の行に出す(#454。札の「締切」の文字は、行の見出しに替えた)
 check(
-  "a task due today but scheduled another day shows 締切 even on a phone",
-  await row.locator(".cal-chip", { hasText: "締切だけ今日" }).locator(".cal-chip-due").isVisible(),
+  "a task due today but scheduled another day shows in the 締切 row even on a phone",
+  await row.getByRole("group", { name: "この日が締切の物" }).locator(".cal-chip", { hasText: "締切だけ今日" }).isVisible(),
   JSON.stringify(chips)
 );
 check("a task with a time today stays in the hours, not the all-day row", !chips.some((t) => t.includes("時刻のある予定")) && (await p.locator(".time-block", { hasText: "TL451 時刻のある予定" }).count()) === 1);
