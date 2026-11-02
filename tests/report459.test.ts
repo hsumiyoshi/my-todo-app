@@ -111,9 +111,9 @@ test("報告待ち: AIは状態も欄も変えられず、質問・削除・二�
   completeTask(t.id, "やった", AI);
   throwsWith(() => updateTask(t.id, { status: "todo" }, AI), /報告済み/);
   throwsWith(() => updateTask(t.id, { description: "追記" }, AI), /報告済み/);
-  throwsWith(() => askQuestion(t.id, "どうしますか?", undefined, AI), /報告済み/);
+  throwsWith(() => askQuestion(t.id, "どうしますか?", undefined, AI), /質問は出せません/);
   throwsWith(() => deleteTask(t.id, AI), /削除できる/);
-  throwsWith(() => completeTask(t.id, "もう一度", AI), /報告済み/);
+  throwsWith(() => completeTask(t.id, "もう一度", AI), /報告の追記は add_comment/);
   // AIは完了にできない(報告は complete_task だけ)
   throwsWith(() => updateTask(t.id, { status: "done" }, AI), /complete_task/);
   assert.ok(addComment(t.id, "補足: 手順も書きました", AI));
@@ -178,6 +178,17 @@ test("取り消し: 「完了にする」の取り消しは報告待ちへ戻し
   assert.equal(u.completedAt, null);
   assert.equal(u.reviewedAt, null);
   assert.equal(nextOf(t.id).length, 0);
+});
+
+test("取り消し: AIの報告の記録が無い完了は、承認の記録が付いていても報告待ちにしない", () => {
+  const t = createTask({ title: "R459 人の完了", status: "doing" }, "human");
+  updateTask(t.id, { status: "done" }, "human");
+  // 人の完了に、判断の記録だけが付いている(前の版の記録の残り)
+  getDb().update(tasks).set({ reviewedAt: new Date().toISOString(), reviewedBy: "human" }).where(eq(tasks.id, t.id)).run();
+  getDb().insert(activityLog).values({ taskId: t.id, actor: "human", action: "review", detail: JSON.stringify({ result: "approve" }), createdAt: new Date().toISOString() }).run();
+  throwsWith(() => reviewTask(t.id, "undo", undefined, "human"), /取り消せる承認/);
+  assert.equal(getTask(t.id)!.status, "done");
+  assert.equal(getTask(t.id)!.reportedAt, null);
 });
 
 test("報告待ちへの人間の確認は、報告したAIに返信だけを求める(着手させない)", () => {
