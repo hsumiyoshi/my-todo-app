@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
+import LifelogWeek from "./LifelogWeek";
 import { showToast } from "./taskActions";
 import {
   HEALTH_FIELD_LABELS,
@@ -407,6 +408,8 @@ export default function LifelogView() {
   const [hiddenCloses, setHiddenCloses] = useState(0);
   const [recent, setRecent] = useState<{ day: string; counts: Partial<Record<LifelogKind, number>> }[]>([]);
   const [only, setOnly] = useState<LifelogKind | null>(null);
+  // 1日の記録か、週の集計か(#448)
+  const [mode, setMode] = useState<"day" | "week">("day");
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
@@ -454,69 +457,83 @@ export default function LifelogView() {
         </div>
       </div>
       <Settings />
-      <nav className="lifelog-days" aria-label="日付">
-        <button type="button" className="btn small" onClick={() => setDay(shiftDay(day, -1))}>
-          前の日
+      <div className="lifelog-modes" role="group" aria-label="見方">
+        <button type="button" className={`lifelog-chip ${mode === "day" ? "active" : ""}`} aria-pressed={mode === "day"} onClick={() => setMode("day")}>
+          1日
         </button>
-        <input type="date" value={day} max={today} aria-label="見る日" onChange={(e) => e.target.value && setDay(e.target.value)} />
-        <button type="button" className="btn small" disabled={day >= today} onClick={() => setDay(shiftDay(day, 1))}>
-          次の日
+        <button type="button" className={`lifelog-chip ${mode === "week" ? "active" : ""}`} aria-pressed={mode === "week"} onClick={() => setMode("week")}>
+          週の集計
         </button>
-      </nav>
-      {recent.length > 0 && (
-        <div className="lifelog-recent" aria-label="記録のある日">
-          {recent.slice(0, 10).map((r) => (
-            <button key={r.day} type="button" className={`lifelog-chip ${r.day === day ? "active" : ""}`} onClick={() => setDay(r.day)}>
-              {dayLabel(r.day)}
+      </div>
+      {mode === "week" ? (
+        <LifelogWeek />
+      ) : (
+        <>
+          <nav className="lifelog-days" aria-label="日付">
+            <button type="button" className="btn small" onClick={() => setDay(shiftDay(day, -1))}>
+              前の日
             </button>
-          ))}
-        </div>
-      )}
-      {failed && (
-        <p className="lifelog-error" role="alert">
-          読み込めませんでした。電波を確かめてください
-        </p>
-      )}
-      {events && (
-        <section className="lifelog-summary" aria-label={`${dayLabel(day)}のまとめ`}>
-          <h2>{dayLabel(day)}</h2>
-          {health && <HealthLine health={health} />}
-          <div className="lifelog-filters">
-            <button type="button" className={`lifelog-chip ${only === null ? "active" : ""}`} onClick={() => setOnly(null)}>
-              すべて {events.length}
+            <input type="date" value={day} max={today} aria-label="見る日" onChange={(e) => e.target.value && setDay(e.target.value)} />
+            <button type="button" className="btn small" disabled={day >= today} onClick={() => setDay(shiftDay(day, 1))}>
+              次の日
             </button>
-            {FILTERS.map((k) => (
-              <button key={k} type="button" className={`lifelog-chip ${only === k ? "active" : ""}`} onClick={() => setOnly(only === k ? null : k)}>
-                {KIND_LABELS[k]} {count(k)}
-              </button>
-            ))}
-          </div>
-          {count("payment") > 0 && <p className="lifelog-spent">決済の合計 {yen(spent)}</p>}
-          {/* アプリで絞った時だけ、除いた「閉じた」の数を出す(#446) */}
-          {only === "app" && hiddenCloses > 0 && <p className="lifelog-hidden-closes">続けて届いた「閉じた」{hiddenCloses}件は出していません</p>}
-        </section>
-      )}
-      {events && shown.length === 0 && <p className="empty">この日の記録はありません</p>}
-      {shown.length > 0 && (
-        <ol className="lifelog-list">
-          {rowsOf(shown).map((r) =>
-            r.kind === "track" ? (
-              // 「位置」で絞った時は、まとまりを開いて1点ずつ出す(#422)
-              <Track key={`t${only ?? ""}${r.points[r.points.length - 1].id}`} points={r.points} startOpen={only === "location"} />
-            ) : (
-              <li key={r.e.id} className={`lifelog-item kind-${r.e.kind}`}>
-                <span className="lifelog-time">{timeOf(r.e.at)}</span>
-                <span className="lifelog-kind">{KIND_LABELS[r.e.kind]}</span>
-                <span className="lifelog-body">
-                  <Line e={r.e} />
-                </span>
-                <button type="button" className="link-btn lifelog-del" aria-label="この記録を消す" onClick={() => void remove(r.e)}>
-                  消す
+          </nav>
+          {recent.length > 0 && (
+            <div className="lifelog-recent" aria-label="記録のある日">
+              {recent.slice(0, 10).map((r) => (
+                <button key={r.day} type="button" className={`lifelog-chip ${r.day === day ? "active" : ""}`} onClick={() => setDay(r.day)}>
+                  {dayLabel(r.day)}
                 </button>
-              </li>
-            )
+              ))}
+            </div>
           )}
-        </ol>
+          {failed && (
+            <p className="lifelog-error" role="alert">
+              読み込めませんでした。電波を確かめてください
+            </p>
+          )}
+          {events && (
+            <section className="lifelog-summary" aria-label={`${dayLabel(day)}のまとめ`}>
+              <h2>{dayLabel(day)}</h2>
+              {health && <HealthLine health={health} />}
+              <div className="lifelog-filters">
+                <button type="button" className={`lifelog-chip ${only === null ? "active" : ""}`} onClick={() => setOnly(null)}>
+                  すべて {events.length}
+                </button>
+                {FILTERS.map((k) => (
+                  <button key={k} type="button" className={`lifelog-chip ${only === k ? "active" : ""}`} onClick={() => setOnly(only === k ? null : k)}>
+                    {KIND_LABELS[k]} {count(k)}
+                  </button>
+                ))}
+              </div>
+              {count("payment") > 0 && <p className="lifelog-spent">決済の合計 {yen(spent)}</p>}
+              {/* アプリで絞った時だけ、除いた「閉じた」の数を出す(#446) */}
+              {only === "app" && hiddenCloses > 0 && <p className="lifelog-hidden-closes">続けて届いた「閉じた」{hiddenCloses}件は出していません</p>}
+            </section>
+          )}
+          {events && shown.length === 0 && <p className="empty">この日の記録はありません</p>}
+          {shown.length > 0 && (
+            <ol className="lifelog-list">
+              {rowsOf(shown).map((r) =>
+                r.kind === "track" ? (
+                  // 「位置」で絞った時は、まとまりを開いて1点ずつ出す(#422)
+                  <Track key={`t${only ?? ""}${r.points[r.points.length - 1].id}`} points={r.points} startOpen={only === "location"} />
+                ) : (
+                  <li key={r.e.id} className={`lifelog-item kind-${r.e.kind}`}>
+                    <span className="lifelog-time">{timeOf(r.e.at)}</span>
+                    <span className="lifelog-kind">{KIND_LABELS[r.e.kind]}</span>
+                    <span className="lifelog-body">
+                      <Line e={r.e} />
+                    </span>
+                    <button type="button" className="link-btn lifelog-del" aria-label="この記録を消す" onClick={() => void remove(r.e)}>
+                      消す
+                    </button>
+                  </li>
+                )
+              )}
+            </ol>
+          )}
+        </>
       )}
     </>
   );

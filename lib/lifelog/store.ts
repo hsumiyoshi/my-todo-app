@@ -62,10 +62,10 @@ export function ingestKeyMatches(given: unknown): boolean {
 
 // ---- 受け口の様子 ----
 
-const putMeta = (key: string, value: unknown) =>
+export const putMeta = (key: string, value: unknown) =>
   getLifelogDb().run(sql`INSERT INTO lifelog_meta (key, value) VALUES (${key}, ${JSON.stringify(value)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
 
-function getMeta<T>(key: string): T | null {
+export function getMeta<T>(key: string): T | null {
   const row = getLifelogDb().get<{ value: string }>(sql`SELECT value FROM lifelog_meta WHERE key = ${key}`);
   if (!row) return null;
   try {

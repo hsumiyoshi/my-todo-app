@@ -9881,6 +9881,123 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lifelog-route {
   margin-top: 4px;
 }
+/* 週の集計(#448)。1日と週の切り替え・表・集計の設定・名札を地図で付ける画面 */
+.lifelog-modes {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.lifelog-week h3 {
+  margin: 14px 0 6px;
+  font-size: var(--fs-sm);
+}
+.lifelog-week-range {
+  margin: 4px 0 6px;
+  font-size: var(--fs-md);
+}
+.lifelog-week-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.lifelog-week-table {
+  border-collapse: collapse;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lifelog-week-table th,
+.lifelog-week-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+.lifelog-week-table th:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+.lifelog-week-table thead th {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.lifelog-week-table tr.future {
+  color: var(--text-3);
+}
+.lifelog-week-table tfoot td,
+.lifelog-week-table tfoot th {
+  font-weight: 600;
+  background: var(--surface-2);
+}
+.lifelog-tally {
+  margin-top: 16px;
+}
+.lifelog-tally h4 {
+  margin: 12px 0 4px;
+  font-size: var(--fs-sm);
+}
+.lifelog-places {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.lifelog-places li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.lifelog-tally-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.lifelog-marks {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.lifelog-marks legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.lifelog-marks label,
+.lifelog-ai-read {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.lifelog-marks-n {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.lifelog-big-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+}
+.lifelog-big-foot input {
+  flex: 1;
+  min-width: 8em;
+}
+.lifelog-place-circle {
+  stroke: var(--accent);
+  stroke-width: 2;
+  fill: var(--accent);
+  fill-opacity: 0.12;
+}
+.lifelog-place-pick {
+  stroke: var(--warning);
+  stroke-width: 3;
+  fill: var(--warning);
+  fill-opacity: 0.2;
+}
 /* 長くいた所(#429)。地図の番号の印と、下の一覧 */
 .lifelog-map-stay circle {
   fill: #ffffff;
