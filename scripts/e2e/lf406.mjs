@@ -78,6 +78,7 @@ check("opening the group draws a line through the points, oldest first", line.le
 const tile = p.locator(".kind-track .lifelog-map-frame img").first();
 check("the map tiles come from OpenStreetMap and send only the site, not the page path", ((await tile.getAttribute("src")) ?? "").startsWith("https://tile.openstreetmap.org/") && (await tile.getAttribute("referrerpolicy")) === "strict-origin");
 check("the map credits OpenStreetMap", ((await p.locator(".lifelog-map figcaption").textContent()) ?? "").includes("OpenStreetMap"));
+check("points a minute apart are joined by a solid line only", (await p.locator(".kind-track .lifelog-map-gap").count()) === 0 && (await p.locator(".lifelog-points .lifelog-gap").count()) === 0);
 // 地図を大きく開く(#442): ずらす・拡大縮小できる地図で、同じ線を描く
 await p.locator(".kind-track").getByRole("button", { name: "地図を大きく開く", exact: true }).click();
 const big = p.locator(".lifelog-big");
@@ -154,6 +155,15 @@ check("a gap does not split the day into another row", trips.length === 1 && tri
 const stays = await p.locator(".lifelog-stays li").allTextContents();
 check("the place kept for 20 minutes is listed as a stay", stays.length === 1 && stays[0].includes(`${hm(60)}〜${hm(40)}`) && stays[0].includes("(20分)"), JSON.stringify(stays));
 check("the stay has a numbered marker on the map", (await p.locator(".kind-track .lifelog-map-stay").count()) === 1 && ((await p.locator(".kind-track .lifelog-map-stay text").textContent()) ?? "") === "1");
+// 点の無い間(#470): 長くいた所から30分後に 1.4km 先の点が来た。そこだけ点線で結び、明細と地図の下に書く
+check("the 30-minute gap after the stay is drawn dashed, the rest solid", (await p.locator(".kind-track .lifelog-map-gap").count()) === 1 && (await p.locator(".kind-track .lifelog-map-line").count()) === 2);
+const holes = await p.locator(".lifelog-points .lifelog-gap").allTextContents();
+check("the point after the gap says how long and how far there were no points", holes.length === 1 && holes[0].startsWith(hm(10)) && /点の無い間\(前の点から30分で1\.\dkm\)。点線で結んだ/.test(holes[0]), JSON.stringify(holes));
+check("the caption explains the dashed line", ((await p.locator(".kind-track .lifelog-map figcaption").textContent()) ?? "").includes("点線は点の無い間(1か所)"));
+await p.locator(".kind-track").getByRole("button", { name: "地図を大きく開く", exact: true }).click();
+await p.locator(".lifelog-big path.lifelog-map-gap").waitFor({ timeout: 10_000 }).catch(() => {});
+check("the big map draws the same gap dashed", (await p.locator(".lifelog-big path.lifelog-map-gap").count()) === 1 && (await p.locator(".lifelog-big path.lifelog-map-line").count()) === 2);
+await p.locator(".lifelog-big").getByRole("button", { name: "閉じる" }).click();
 await p.screenshot({ path: `${SP}/lf406-stay.png`, fullPage: true });
 
 const ai = await ctx.request.fetch(`${B}/api/lifelog`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:private" } });

@@ -9966,7 +9966,8 @@ body:has(.ai-page textarea:focus) .capture-fab {
   height: 100%;
 }
 .lifelog-map-halo,
-.lifelog-map-line {
+.lifelog-map-line,
+.lifelog-map-gap {
   fill: none;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -9978,6 +9979,13 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lifelog-map-line {
   stroke: var(--accent);
   stroke-width: 3;
+}
+/* 点の無い間(#470)。前後の点をまっすぐ結んだだけなので、点線で見分ける */
+.lifelog-map-gap {
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: butt;
+  stroke-dasharray: 6 5;
 }
 .lifelog-map-start {
   fill: #ffffff;
@@ -10019,8 +10027,12 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lifelog-big .lifelog-map-halo {
   stroke-width: 8;
 }
-.lifelog-big .lifelog-map-line {
+.lifelog-big .lifelog-map-line,
+.lifelog-big .lifelog-map-gap {
   stroke-width: 4;
+}
+.lifelog-big .lifelog-map-gap {
+  stroke-dasharray: 8 7;
 }
 .lifelog-big-stay {
   display: grid;

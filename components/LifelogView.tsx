@@ -18,7 +18,7 @@ import {
   type PaymentData,
   type WebData,
 } from "@/lib/lifelog/model";
-import { findJumps, findStays, fitTrack, mainMotion, routeUrl, type Stay, type TrackGap } from "@/lib/lifelog/trackMap";
+import { findGaps, findJumps, findStays, fitTrack, mainMotion, routeUrl, splitLine, toOriginal, type Stay, type TrackGap } from "@/lib/lifelog/trackMap";
 
 /**
  * 記録庫(#406)。iPhone のショートカットと Edge の拡張が送った行動の記録を、1日ごとに新しい順で見返す。
@@ -221,15 +221,18 @@ const pct = (n: number, of: number) => `${(n / of) * 100}%`;
  * 位置の点を古い順に結んだ線を、OpenStreetMap の地図の上に描く(#422)。
  * 地図の画像は、まとまりを開いた時だけ読む。OpenStreetMap には、見ている辺りの画像の番号と、このアプリの所在(パスを除く)だけが届く
  */
-function TrackMap({ points, skipped, stays }: { points: LocationData[]; skipped: number; stays: Stay[] }) {
+function TrackMap({ points, skipped, stays, gaps }: { points: LocationData[]; skipped: number; stays: Stay[]; gaps: Set<number> }) {
   const v = fitTrack(points, MAP_W, MAP_H);
+  // 点の無い間(#470)は点線で結び、ほかは実線で結ぶ。白い縁取りは全体に引く
+  const parts = splitLine(v.line.length, gaps);
+  const xy = (from: number, to: number) => v.line.slice(from, to + 1).map((p) => p.join(",")).join(" ");
   const first = v.line[0];
   const last = v.line[v.line.length - 1];
   // 押すと、ずらす・拡大縮小できる大きな地図で開く(#442)
   const [big, setBig] = useState(false);
   return (
     <figure className="lifelog-map">
-      {big && <TrackMapLarge points={points} stays={stays} onClose={() => setBig(false)} />}
+      {big && <TrackMapLarge points={points} stays={stays} gaps={gaps} onClose={() => setBig(false)} />}
       <div className="lifelog-map-frame" role="button" tabIndex={0} aria-label="線の地図を大きく開く" onClick={() => setBig(true)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setBig(true)}>
         {v.tiles.map((t) => (
           // eslint-disable-next-line @next/next/no-img-element -- 地図の画像は変換しない(画像の変換の入口は閉じている)
@@ -237,7 +240,12 @@ function TrackMap({ points, skipped, stays }: { points: LocationData[]; skipped:
         ))}
         <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} role="img" aria-label={`${points.length}点を古い順に結んだ線`}>
           {v.line.length > 1 && <polyline className="lifelog-map-halo" points={v.line.map((p) => p.join(",")).join(" ")} />}
-          {v.line.length > 1 && <polyline className="lifelog-map-line" points={v.line.map((p) => p.join(",")).join(" ")} />}
+          {parts.solid.map(([a, b]) => (
+            <polyline key={a} className="lifelog-map-line" points={xy(a, b)} />
+          ))}
+          {parts.dashed.map(([a, b]) => (
+            <polyline key={a} className="lifelog-map-gap" points={xy(a, b)} />
+          ))}
           {first && v.line.length > 1 && <circle className="lifelog-map-start" cx={first[0]} cy={first[1]} r={5} />}
           {last && <circle className="lifelog-map-end" cx={last[0]} cy={last[1]} r={6} />}
           {/* 長くいた所の印(#429)。番号は下の「長くいた所」の番号と同じ */}
@@ -258,7 +266,8 @@ function TrackMap({ points, skipped, stays }: { points: LocationData[]; skipped:
         <button type="button" className="link-btn lifelog-map-open" onClick={() => setBig(true)}>
           地図を大きく開く
         </button>{" "}
-        白い丸が最初、色の丸が最後の点。{stays.length > 0 ? "番号は長くいた所。" : ""}{skipped > 0 ? `位置ずれの点${skipped}件は線に入れていない。` : ""}地図 ©{" "}
+        白い丸が最初、色の丸が最後の点。{stays.length > 0 ? "番号は長くいた所。" : ""}{skipped > 0 ? `位置ずれの点${skipped}件は線に入れていない。` : ""}
+        {gaps.size > 0 ? `点線は点の無い間(${gaps.size}か所)で、まっすぐ結んだだけ。` : ""}地図 ©{" "}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           OpenStreetMap
         </a>
@@ -280,6 +289,9 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
   const ordered = [...points].reverse().map((p) => ({ ...(p.data as LocationData), at: p.at }));
   const jumps = open ? findJumps(ordered) : new Map<number, TrackGap>();
   const kept = ordered.filter((_, i) => !jumps.has(i));
+  // 点の無い間(#470)。動き出しで記録が戻るのが遅れた所などは、線を点線にし、明細に印を付ける
+  const gaps = open ? findGaps(kept) : new Map<number, TrackGap>();
+  const gapAt = toOriginal(gaps, ordered.length, jumps);
   // 長くいた所(#429)。地図に番号の印を付け、道順はここを先に通る
   const stays = open ? findStays(kept) : [];
   const route = open ? routeUrl(kept, main, stays) : null;
@@ -297,7 +309,7 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
         </a>
         {open && (
           <>
-            <TrackMap points={kept} skipped={jumps.size} stays={stays} />
+            <TrackMap points={kept} skipped={jumps.size} stays={stays} gaps={new Set(gaps.keys())} />
             {stays.length > 0 && (
               <ol className="lifelog-stays" aria-label="長くいた所">
                 {stays.map((s, k) => {
@@ -322,8 +334,9 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
               {(all ? points : points.slice(0, POINTS_SHOWN)).map((p, j) => {
                 const d = p.data as LocationData;
                 const jump = jumps.get(points.length - 1 - j);
+                const hole = gapAt.get(points.length - 1 - j);
                 return (
-                  <li key={p.id} className={jump !== undefined ? "lifelog-jump" : undefined}>
+                  <li key={p.id} className={jump !== undefined ? "lifelog-jump" : hole !== undefined ? "lifelog-gap" : undefined}>
                     {secondsOf(p.at)}
                     {d.motion?.[0] ? ` ${MOTION_LABELS[d.motion[0]] ?? d.motion[0]}` : ""}
                     {d.accuracy !== undefined ? ` ±${d.accuracy}m` : ""}{" "}
@@ -331,6 +344,7 @@ function Track({ points, startOpen }: { points: LifelogEvent[]; startOpen: boole
                       {d.lat.toFixed(4)}, {d.lon.toFixed(4)}
                     </a>
                     {jump !== undefined && ` 位置ずれ(前の点から${jump.seconds}秒で${distanceText(jump.meters)})。線に入れていない`}
+                    {hole !== undefined && ` 点の無い間(前の点から${stayText(Math.round(hole.seconds / 60))}で${distanceText(hole.meters)})。点線で結んだ`}
                   </li>
                 );
               })}
