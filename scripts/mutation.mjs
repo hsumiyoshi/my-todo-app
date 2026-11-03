@@ -1287,6 +1287,18 @@ const MUTANTS = [
   ["lib/lifelog/trackMap.ts", "    if (i < count) dashed.push([i - 1, i]);", "    dashed.push([i - 1, i]);", "#470 線の終わりの先まで点線を引く"],
   ["lib/lifelog/trackMap.ts", "    if (i < count && !gaps.has(i)) continue;", "    if (i < count) continue;", "#470 点の無い間も実線で結ぶ"],
   ["lib/lifelog/trackMap.ts", ".filter((i) => !skipped.has(i));\n  return new Map(", ";\n  return new Map(", "#470 位置ずれの点を数えたまま番号を直し、明細の別の点に印を付ける"],
+  // #473 曜日指定・第N◯曜日(recur473.test.ts で塞ぐ)
+  ["lib/recur.ts", "    if (days.includes(String(d.getDay()))) break;", "    break;", "#473 曜日指定で、選んでいない曜日にも回を作る"],
+  ["lib/recur.ts", "    while (d.getDay() !== dow) d.setDate(d.getDate() - 1);", "    while (d.getDay() !== dow) d.setDate(d.getDate() + 1);", "#473 最終◯曜日を翌月へはみ出させる"],
+  ["lib/recur.ts", "  d.setDate(d.getDate() + 7 * (Number(n) - 1));", "  d.setDate(d.getDate() + 7 * Number(n));", "#473 第N◯曜日を1週ずらす"],
+  ["lib/recur.ts", "  if (here > date) return here;", "  if (here >= date) return here;", "#473 第N◯曜日の当日を次の回にする(同じ日に2回)"],
+  ["lib/recur.ts", "  return day > 28 ? \"L\" : String(Math.ceil(day / 7));", "  return String(Math.ceil(day / 7));", "#473 29日以降を第5にする(第5の無い月がある)"],
+  ["lib/recur.ts", ".sort().map((c) => WEEKDAY_NAMES[Number(c)])", ".map((c) => WEEKDAY_NAMES[Number(c)])", "#473 曜日の名前を書いた順に出す"],
+  ["lib/recur.ts", "|dow:[0-6]{1,7}|nth:[1-4L][0-6])$/;", "|dow:[0-7]{1,8}|nth:[1-5L][0-6])$/;", "#473 無い曜日・第5を受ける"],
+  ["lib/tasks.ts", "  if (calendar) return calendar;\n", "", "#473 曜日指定・第N◯曜日で日が進まない"],
+  ["lib/tasks.ts", "  if (calendar && sched && nextSched && row.dueDate) {", "  if (false) {", "#473 曜日指定の締切を回の数で進め、予定日との差が変わる"],
+  ["lib/tasks.ts", "months || monthEnd || calendar ? plannedDateBeforeReject(row.id) : null", "months || monthEnd ? plannedDateBeforeReject(row.id) : null", "#473 今日へ寄せた第N◯曜日の回から次を数え、同じ月を二重に開く"],
+  ["lib/quickparse.ts", "    if (every && RECUR_PATTERN.test(every[1])) {", "    if (every) {", "#473 クイック入力で受けない書き方を繰り返しにする(起票で 400)"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
