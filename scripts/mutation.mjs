@@ -1299,6 +1299,15 @@ const MUTANTS = [
   ["lib/tasks.ts", "  if (calendar && sched && nextSched && row.dueDate) {", "  if (false) {", "#473 曜日指定の締切を回の数で進め、予定日との差が変わる"],
   ["lib/tasks.ts", "months || monthEnd || calendar ? plannedDateBeforeReject(row.id) : null", "months || monthEnd ? plannedDateBeforeReject(row.id) : null", "#473 今日へ寄せた第N◯曜日の回から次を数え、同じ月を二重に開く"],
   ["lib/quickparse.ts", "    if (every && RECUR_PATTERN.test(every[1])) {", "    if (every) {", "#473 クイック入力で受けない書き方を繰り返しにする(起票で 400)"],
+  // #473 の続き: 繰り返しの先の回を点線で出す(recur473.test.ts で塞ぐ)
+  ["lib/tasks.ts", "    if (!recur || superseded.has(row.id)) continue;", "    if (!recur) continue;", "#473 新しい回が開いているのに、古い回からも先の回を数え、二重に出す"],
+  ["lib/tasks.ts", "    for (let i = 0; i < 1000 && before(d) <= today; i++) d = step(d);\n", "", "#473 過ぎた回から、今日より前の先の回まで出す"],
+  ["lib/tasks.ts", "      if (before(d) >= from) dates.push(before(d));", "      dates.push(before(d));", "#473 見ている範囲より前の先の回まで返す"],
+  ["lib/tasks.ts", "    for (let i = 0; i < 400 && before(d) <= to; i++) {", "    for (let i = 0; i < 400 && before(d) < to; i++) {", "#473 範囲の最後の日の先の回を出さない"],
+  ["lib/tasks.ts", "      (recur === \"monthend\" || recur === \"lastbizday\") && row.scheduledDate && row.dueDate && row.scheduledDate < row.dueDate", "      false", "#473 準備日つきの最終営業日を、予定日から数えて月を間違える"],
+  ["lib/tasks.ts", "    const step = (d: string) => (months ? addMonthsAnchored(d, months, anchor) : shiftDate(d, recur));", "    const step = (d: string) => shiftDate(d, recur);", "#473 毎月の先の回を、前の回の日で数え、30日が月末へずれる"],
+  ["components/projected.ts", "dueDate: task.dueDate ? (task.scheduledDate ? addDays(date, dayDiff(task.scheduledDate, task.dueDate)) : date) : null,", "dueDate: task.dueDate ? date : null,", "#473 先の回の締切を予定日と同じ日にし、差を失う"],
+  ["components/projected.ts", "timeBlockStart: timed ? `${date}${task.timeBlockStart!.slice(10)}` : null,", "timeBlockStart: null,", "#473 時刻のある回の先の回を、終日の札にする"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

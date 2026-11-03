@@ -4,6 +4,7 @@ import { parseQuickInput } from "@/lib/quickparse";
 import { isWaitingOn } from "@/lib/place";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { STATUS_LABELS, type ApiTask } from "./types";
+import type { ProjectedRecurrence } from "./projected";
 
 /**
  * 一覧からのタスク更新を一か所にまとめる。
@@ -827,7 +828,7 @@ export function applyQueued(tasks: ApiTask[], opts: { restore?: boolean } = {}):
  */
 export async function fetchTasksCached(
   url: string
-): Promise<{ status: number; tasks: ApiTask[] | null; offline: boolean }> {
+): Promise<{ status: number; tasks: ApiTask[] | null; offline: boolean; projected?: ProjectedRecurrence[] }> {
   try {
     const res = await fetch(url);
     if (!res.ok) return { status: res.status, tasks: null, offline: false };
@@ -837,7 +838,8 @@ export async function fetchTasksCached(
     } catch {
       // 容量超過などは無視(キャッシュはおまけ)
     }
-    return { status: res.status, tasks: data.tasks, offline: false };
+    // 繰り返しの先の回(#473)は、つながっている時だけ出す(保存しない。点線の目安なので)
+    return { status: res.status, tasks: data.tasks, offline: false, projected: data.projected };
   } catch {
     try {
       const raw = localStorage.getItem(CACHE_PREFIX + url);

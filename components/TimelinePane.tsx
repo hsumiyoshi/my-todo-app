@@ -123,6 +123,8 @@ import ReferenceHint from "./ReferenceHint";
 import { applyQueued, changeBlock, fetchTasksCached, placeBlocks, QUEUE_EVENT } from "./taskActions";
 import { busyOf, fillable, fillOrder, planFill } from "@/lib/fillGaps";
 import { ALLDAY_ROWS, datedOn, pairOf } from "@/lib/datedItems";
+import { recurLabel } from "@/lib/recur";
+import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import { useWeather, WeatherLine } from "./Weather";
 import {
@@ -330,6 +332,8 @@ export default function TimelinePane({
     };
   };
 
+  // 繰り返しの先の回(#473)。この日に来る、まだ作られていない回を点線で出す
+  const [projected, setProjected] = useState<ProjectedRecurrence[]>([]);
   // 圏外では保存済みの結果を出す。保存が無ければ「未取得」と出す
   // (以前は fetch の失敗を受けず、圏外で開くと「読み込み中…」のまま固まった)
   const [offlineEmpty, setOfflineEmpty] = useState(false);
@@ -344,6 +348,7 @@ export default function TimelinePane({
     }
     if (result.tasks) {
       setTasks(result.tasks);
+      setProjected(result.projected ?? []);
       setOfflineEmpty(false);
     } else if (result.offline) {
       setOfflineEmpty(true);
@@ -586,7 +591,9 @@ export default function TimelinePane({
 
   // 送信待ちの更新も重ねて見せる(圏外で動かした予定が、送るまで元の位置に戻って見えていた)
   const shown = applyQueued(tasks ?? []);
-  const blocked = shown.filter((t) => t.timeBlockStart?.startsWith(date));
+  // 繰り返しの先の回は、時刻があれば格子に、無ければ終日の行に点線で出す。候補・空きに詰めるには入れない
+  const ghosts = projectedTasks(projected);
+  const blocked = [...shown, ...ghosts.tasks].filter((t) => t.timeBlockStart?.startsWith(date));
   // 別の日に時刻がある物も候補に出す(予定日だけ動いて時刻が元の日に残ると、どこにも出なかった)
   // 候補は「締切超過 → この日の物 → 作業中 → そのほか」の順に並べ、サイドバーの担当の絞り込みも効かせる
   // (起票順で、今日やる物が25件中23番目に埋もれていた)
@@ -607,7 +614,7 @@ export default function TimelinePane({
     .map(({ t }) => t);
   const blocks = layoutBlocks(blocked);
   // 時刻の無い物(この日の予定日・締切)。格子の上の「終日」の行に出す(週の画面の終日の行と同じ決まり。#451)
-  const allDay = datedOn(shown, date).filter((it) => it.task.status !== "done" && it.task.status !== "archived");
+  const allDay = datedOn([...shown, ...ghosts.tasks], date).filter((it) => it.task.status !== "done" && it.task.status !== "archived");
   // 「空きに詰める」の下書き。置いてある予定は避け、締切の近い物 → その日の予定 → 優先度の順に並べる(lib/fillGaps.ts)
   const today = todayLocal();
   const draft = fill
@@ -745,6 +752,21 @@ export default function TimelinePane({
                 <div key={kind} className={`timeline-allday-row cal-row-${kind}`} role="group" aria-label={name}>
                   <span className="timeline-allday-label">{label}</span>
                   {items.map(({ task }) => {
+                    // 繰り返しの先の回(#473)。点線の札で出し、運べない。押すと今開いている回を開く
+                    if (isProjected(task)) {
+                      const src = ghosts.source.get(task.id) ?? task;
+                      return (
+                        <button
+                          key={task.id}
+                          type="button"
+                          className={`cal-chip cal-kind-${kind} projected`}
+                          title={`${task.title}(繰り返しの先の回。${task.recur ? recurLabel(task.recur) : ""}。今の回を完了にすると作られる)`}
+                          onClick={() => onEdit(src)}
+                        >
+                          <span className="cal-chip-title">↻ {task.title}</span>
+                        </button>
+                      );
+                    }
                     const place = placeOf(task);
                     const pair = pairOf(task, kind, date);
                     // 掴んで時間の格子に落とすと、この日の時間枠になる(#472。週の画面の終日の札と同じ)。
@@ -891,6 +913,40 @@ export default function TimelinePane({
             </div>
           ))}
           {blocks.map(({ task, startMin, endMin, lane, lanes }) => {
+            // 繰り返しの先の回(#473)。点線の枠で出し、運べない。押すと今開いている回を開く
+            if (isProjected(task)) {
+              const src = ghosts.source.get(task.id) ?? task;
+              return (
+                <div
+                  key={task.id}
+                  className="time-block projected"
+                  title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}(繰り返しの先の回。今の回を完了にすると作られる)`}
+                  style={{
+                    top: (startMin - DAY_START_HOUR * 60) * PX_PER_MIN,
+                    height: Math.max((endMin - startMin) * PX_PER_MIN, 20),
+                    left: `calc(46px + (100% - 52px) * ${lane / lanes})`,
+                    width: `calc((100% - 52px) * ${1 / lanes} - 4px)`,
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`繰り返しの先の回 ${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEdit(src);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") onEdit(src);
+                  }}
+                >
+                  <div className="block-row">
+                    <div className="block-title">
+                      ↻ {task.title}
+                    </div>
+                    {startMin % 60 !== 0 && <span className="block-at">{formatTime(startMin)}</span>}
+                  </div>
+                </div>
+              );
+            }
             const effEnd = preview?.id === task.id ? preview.endMin : endMin;
             const top = (startMin - DAY_START_HOUR * 60) * PX_PER_MIN;
             const height = Math.max((effEnd - startMin) * PX_PER_MIN, 20);

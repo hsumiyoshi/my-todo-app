@@ -100,3 +100,74 @@ test("第N◯曜日: 報告待ちの回を差し戻しで今日へ寄せて完�
   const next = nextOf("R473 寄せた回", t.id);
   assert.deepEqual([next?.scheduledDate, next?.dueDate], ["2099-12-08", "2099-12-08"]);
 });
+
+// #473 の続き: 繰り返しの先の回を、タイムラインに点線で出すために数える
+import { projectRecurrences } from "../lib/tasks";
+import { projectedTasks, isProjected } from "../components/projected";
+import { getDb } from "../lib/db";
+import { tasks as taskTable } from "../lib/schema";
+import { eq } from "drizzle-orm";
+
+const projOf = (title: string, from: string, to: string, today: string) =>
+  projectRecurrences(from, to, today).find((p) => p.task.title === title)?.dates ?? [];
+
+test("先の回: 毎週の回は、今の回の後の同じ曜日を、見ている範囲の分だけ数える(両端を含む)", () => {
+  // 2099-11-02 は月曜
+  createTask({ title: "P473 毎週", status: "todo", recur: "week", scheduledDate: "2099-11-02" }, "human");
+  assert.deepEqual(projOf("P473 毎週", "2099-11-01", "2099-11-30", "2026-11-03"), ["2099-11-09", "2099-11-16", "2099-11-23", "2099-11-30"]);
+  assert.deepEqual(projOf("P473 毎週", "2099-11-10", "2099-11-16", "2026-11-03"), ["2099-11-16"]);
+  // 今の回そのもの(11/2)は数えない(本物が出る)
+  assert.deepEqual(projOf("P473 毎週", "2099-11-02", "2099-11-02", "2026-11-03"), []);
+});
+
+test("先の回: 今の回が過ぎていれば、完了の時と同じく今日より後の最初の日から数える", () => {
+  // 2026-10-05 は月曜。今日 11/3 に完了すると次は 11/9
+  createTask({ title: "P473 過ぎた毎週", status: "todo", recur: "week", scheduledDate: "2026-10-05" }, "human");
+  assert.deepEqual(projOf("P473 過ぎた毎週", "2026-11-01", "2026-11-15", "2026-11-03"), ["2026-11-09"]);
+});
+
+test("先の回: 曜日指定・第N◯曜日・準備日つきの最終営業日も、次回分と同じ決まりで数える", () => {
+  createTask({ title: "P473 月金", status: "todo", recur: "dow:15", scheduledDate: "2099-11-02" }, "human");
+  assert.deepEqual(projOf("P473 月金", "2099-11-03", "2099-11-13", "2026-11-03"), ["2099-11-06", "2099-11-09", "2099-11-13"]);
+  createTask({ title: "P473 第2火曜", status: "todo", recur: "nth:22", scheduledDate: "2099-11-10" }, "human");
+  assert.deepEqual(projOf("P473 第2火曜", "2099-11-01", "2100-01-31", "2026-11-03"), ["2099-12-08", "2100-01-12"]);
+  // 毎月の 1/30 は、2月は月末(2/28)、3月は30日に戻る(今の回の日に合わせる)
+  createTask({ title: "P473 毎月30日", status: "todo", recur: "month", scheduledDate: "2099-01-30" }, "human");
+  assert.deepEqual(projOf("P473 毎月30日", "2099-02-01", "2099-03-31", "2026-11-03"), ["2099-02-28", "2099-03-30"]);
+  // 予定 10/26・締切 10/30 の最終営業日: 次は締切 11/30(月)の4日前、その次は締切 12/31(木)の4日前
+  createTask({ title: "P473 準備日つき", status: "todo", recur: "lastbizday", scheduledDate: "2099-10-26", dueDate: "2099-10-30" }, "human");
+  assert.deepEqual(projOf("P473 準備日つき", "2099-11-01", "2099-12-31", "2026-11-03"), ["2099-11-26", "2099-12-27"]);
+});
+
+test("先の回: 済んだ回・繰り返しの無い回は数えない。新しい回が開いていれば、古い回からは数えない", () => {
+  const done = createTask({ title: "P473 済んだ", status: "todo", recur: "week", scheduledDate: "2099-11-02" }, "human");
+  updateTask(done.id, { status: "done" }, "human");
+  // 完了で作った次の回(11/9)から数え、済んだ回からは数えない(二重に出さない)
+  assert.deepEqual(projOf("P473 済んだ", "2099-11-01", "2099-11-20", "2026-11-03"), ["2099-11-16"]);
+  assert.equal(projectRecurrences("2099-11-01", "2099-11-20", "2026-11-03").filter((p) => p.task.title === "P473 済んだ").length, 1);
+  createTask({ title: "P473 単発", status: "todo", scheduledDate: "2099-11-02" }, "human");
+  assert.deepEqual(projOf("P473 単発", "2099-11-01", "2099-11-30", "2026-11-03"), []);
+  // 差し戻しなどで古い回と新しい回が両方開いている時は、新しい回からだけ数える
+  const old = createTask({ title: "P473 二つ開く", status: "todo", recur: "week", scheduledDate: "2099-11-02" }, "human");
+  const newer = createTask({ title: "P473 二つ開く", status: "backlog", recur: "week", scheduledDate: "2099-11-09" }, "human");
+  getDb().update(taskTable).set({ recurFrom: old.id }).where(eq(taskTable.id, newer.id)).run();
+  const both = projectRecurrences("2099-11-01", "2099-11-30", "2026-11-03").filter((p) => p.task.title === "P473 二つ開く");
+  assert.deepEqual(both.map((p) => [p.task.id, p.dates]), [[newer.id, ["2099-11-16", "2099-11-23", "2099-11-30"]]]);
+});
+
+test("先の回の仮のタスク: 予定日は数えた日、締切は差を保ち、時間枠は同じ時刻に置く", () => {
+  const t = createTask(
+    { title: "P473 仮", status: "todo", recur: "week", scheduledDate: "2099-11-02", dueDate: "2099-11-04", timeBlockStart: "2099-11-02T10:00:00", timeBlockEnd: "2099-11-02T11:30:00" },
+    "human"
+  );
+  const { tasks: ghosts, source } = projectedTasks([{ task: t as never, dates: ["2099-11-09"] }]);
+  assert.equal(ghosts.length, 1);
+  const g = ghosts[0];
+  assert.ok(isProjected(g) && !isProjected(t));
+  assert.deepEqual([g.scheduledDate, g.dueDate, g.timeBlockStart, g.timeBlockEnd, g.status], ["2099-11-09", "2099-11-11", "2099-11-09T10:00:00", "2099-11-09T11:30:00", "backlog"]);
+  assert.equal(source.get(g.id)?.id, t.id);
+  // 締切だけの回は、締切を数えた日にし、予定日と時刻は付けない
+  const d = createTask({ title: "P473 締切だけ", status: "todo", recur: "week", dueDate: "2099-11-04" }, "human");
+  const [dg] = projectedTasks([{ task: d as never, dates: ["2099-11-11"] }]).tasks;
+  assert.deepEqual([dg.scheduledDate, dg.dueDate, dg.timeBlockStart], [null, "2099-11-11", null]);
+});

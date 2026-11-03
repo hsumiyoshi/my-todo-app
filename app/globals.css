@@ -2170,6 +2170,16 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-size: var(--fs-sm);
 }
 
+/* 繰り返しの先の回(#473)。まだ作られていない回なので、点線の枠で薄く出す。運べず、押すと今の回を開く */
+.time-block.projected,
+.cal-block.projected,
+.cal-chip.projected {
+  border: 1.5px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
 .time-block.done {
   border-left-color: var(--text-3);
   color: var(--text-3);
