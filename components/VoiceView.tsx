@@ -112,7 +112,10 @@ function Settings() {
   );
 }
 
-function Conversation({ c, terms, onChanged }: { c: VoiceConversation; terms: string[]; onChanged: () => void }) {
+/** 会話に付いたタスクの番号と題名(#474) */
+type TaskRef = { id: string; seq: number | null; title: string; status: string };
+
+function Conversation({ c, terms, refs, onChanged }: { c: VoiceConversation; terms: string[]; refs: Record<string, TaskRef>; onChanged: () => void }) {
   const [segments, setSegments] = useState<VoiceSegment[] | null>(null);
   const [keep, setKeep] = useState(c.keep);
   useEffect(() => setKeep(c.keep), [c.keep]);
@@ -144,8 +147,11 @@ function Conversation({ c, terms, onChanged }: { c: VoiceConversation; terms: st
       onChanged();
     }
   };
+  // タスクは件数でなく番号で出す(#474)。2つの会話に同じタスクが付くと、件数の合計が実際より多く見えた
+  const linked = c.taskIds.map((id) => refs[id]).filter((t): t is TaskRef => !!t);
+  const gone = c.taskIds.length - linked.length;
   const made = [
-    c.taskIds.length > 0 ? `起票したタスク ${c.taskIds.length}件` : "",
+    gone > 0 ? `消したタスク ${gone}件` : "",
     c.noteIds.length > 0 ? `日付の注記 ${c.noteIds.length}件` : "",
   ].filter(Boolean);
   return (
@@ -170,6 +176,19 @@ function Conversation({ c, terms, onChanged }: { c: VoiceConversation; terms: st
         </ul>
       )}
       {c.state !== "processed" && <p className="voice-wait">{WAIT_NOTES[c.state]}</p>}
+      {linked.length > 0 && (
+        <p className="voice-tasks voice-task-refs">
+          タスク{" "}
+          {linked.map((t, i) => (
+            <Fragment key={t.id}>
+              {i > 0 && "・"}
+              <a href={`/tasks/${t.id}`} title={t.title} className={t.status === "done" || t.status === "archived" ? "struck" : undefined}>
+                {t.seq !== null ? `#${t.seq}` : t.title}
+              </a>
+            </Fragment>
+          ))}
+        </p>
+      )}
       {made.length > 0 && <p className="voice-tasks">{made.join("・")}</p>}
       <div className="voice-actions">
         <button type="button" className="link-btn" onClick={() => void toggle()}>
@@ -208,6 +227,7 @@ const POLL_MS = 15_000;
 export default function VoiceView() {
   const router = useRouter();
   const [items, setItems] = useState<VoiceConversation[] | null>(null);
+  const [refs, setRefs] = useState<Record<string, TaskRef>>({});
   const [failed, setFailed] = useState(false);
   // 言葉で探す(#398 の D)。入力中の言葉と、探している言葉を分ける(打つたびに探さない)
   const [draft, setDraft] = useState("");
@@ -225,7 +245,9 @@ export default function VoiceView() {
     if (res?.status === 401) return router.push("/login");
     if (!res?.ok) return setFailed(true);
     setFailed(false);
-    setItems(((await res.json()) as { conversations: VoiceConversation[] }).conversations);
+    const data = (await res.json()) as { conversations: VoiceConversation[]; tasks?: Record<string, TaskRef> };
+    setRefs(data.tasks ?? {});
+    setItems(data.conversations);
     setItemsQuery(query);
   }, [router, query, keptOnly]);
 
@@ -318,7 +340,7 @@ export default function VoiceView() {
       {items && items.length > 0 && (
         <ul className="voice-list">
           {items.map((c) => (
-            <Conversation key={c.id} c={c} terms={terms} onChanged={() => void load()} />
+            <Conversation key={c.id} c={c} terms={terms} refs={refs} onChanged={() => void load()} />
           ))}
         </ul>
       )}

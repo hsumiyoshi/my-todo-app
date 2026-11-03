@@ -414,3 +414,17 @@ test("口: 画面で言葉で探す・残す印・まとめは人間だけ", asy
     delete process.env.API_TOKEN;
   }
 });
+
+test("#474 会話に付いたタスクを番号と題名で引く。重なった番号は1回だけ、消したタスクは返さない", async () => {
+  const { createTask, deleteTask, taskRefs } = await import("../lib/tasks");
+  const a = createTask({ title: "R474 予約する", status: "inbox" }, "human");
+  const b = createTask({ title: "R474 回答する", status: "inbox" }, "human");
+  const gone = createTask({ title: "R474 消す", status: "inbox" }, "human");
+  deleteTask(gone.id, "human");
+  const refs = taskRefs([a.id, b.id, a.id, gone.id, "no-such-id"]);
+  assert.deepEqual(
+    refs.map((r) => [r.seq, r.title]).sort(),
+    [[a.seq, "R474 予約する"], [b.seq, "R474 回答する"]].sort()
+  );
+  assert.deepEqual(taskRefs([]), []);
+});

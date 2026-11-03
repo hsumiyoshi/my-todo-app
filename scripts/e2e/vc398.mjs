@@ -73,7 +73,14 @@ check("a summary cannot be left twice", (await mcp("claude-code:voice", "voice_d
 // 開いたままの画面が、読み直さなくても要約を出す(#398 の差し戻し: 要約が出ていないと見えた)
 await p.locator(".voice-item", { hasText: "区役所の書類と柿のお礼" }).waitFor({ timeout: 25_000 });
 const shown = (await p.locator(".voice-item").first().textContent()) ?? "";
-check("the open page shows the title, summary and the task count without a reload", shown.includes("要約済み") && shown.includes("週末にお礼") && shown.includes("起票したタスク 1件"));
+check("the open page shows the title and summary without a reload", shown.includes("要約済み") && shown.includes("週末にお礼"), shown);
+// 付いたタスクは件数でなく番号で出し、押すとそのタスクを開く(#474: 2つの会話に同じタスクが付くと、件数の合計が多く見えた)
+const ref = p.locator(".voice-item").first().locator(".voice-task-refs a");
+check(
+  "the page lists the task by its number with a link",
+  (await ref.count()) === 1 && (await ref.textContent()) === `#${task.task?.seq}` && (await ref.getAttribute("href")) === `/tasks/${task.task?.id}` && !shown.includes("起票したタスク"),
+  shown
+);
 check("the page counts the day notes the listener AI added", shown.includes("日付の注記 1件"), shown);
 check("the waiting note goes away once summarized", (await p.locator(".voice-item .voice-wait").count()) === 0);
 
