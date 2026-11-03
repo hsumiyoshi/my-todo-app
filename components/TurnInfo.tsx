@@ -2,6 +2,7 @@
 
 import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
+import { recurLabel } from "@/lib/recur";
 import type { ApiTask } from "./types";
 
 /** 行の「判断待ち」表示から質問箱の該当質問を開くためのイベント(detail: { taskId }) */
@@ -68,20 +69,12 @@ export function WaitingLine({ task }: { task: ApiTask }) {
   return null;
 }
 
-const RECUR_SHORT: Record<string, string> = {
-  day: "毎日",
-  weekday: "平日",
-  week: "毎週",
-  month: "毎月",
-  monthend: "毎月末日",
-  lastbizday: "毎月の最終営業日",
-};
-
 /** 繰り返しタスクの印(↻ 毎週 など) */
 export function RecurChip({ task }: { task: ApiTask }) {
   // 完了済みの元タスクには出さない(続きは次回分が引き継ぐ)
   if (!task.recur || task.status === "done" || task.status === "archived") return null;
-  const label = RECUR_SHORT[task.recur] ?? task.recur.replace(/d$/, "日ごと").replace(/w$/, "週ごと").replace(/m$/, "か月ごと");
+  // 曜日指定・第N◯曜日も「毎週 月・水・金」「毎月 第2火曜」と出す(#473)
+  const label = recurLabel(task.recur);
   return (
     <span className="chip chip-recur" title="完了すると次回分が予定日付きで作られる(AIの報告は、完了にした時)">
       ↻ {label}

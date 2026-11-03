@@ -46,6 +46,7 @@ SETS=(
   "e2e:tl451"
   "e2e:tl454"
   "e2e:tl472"
+  "e2e:rc473"
   "e2e:ld457"
   "e2e:pr458"
   "e2e:wa460"

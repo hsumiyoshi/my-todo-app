@@ -155,7 +155,7 @@ const taskFieldShapes = {
   recur: z
     .string()
     .optional()
-    .describe("繰り返し: day / weekday / week / month / monthend(毎月末日) / lastbizday(毎月の最終営業日。土日・祝日を除く) / 3d / 2w / 1m(空文字で解除)。完了すると次回分がBacklog+予定日で作られる(AIの報告では作らず、人間が「完了にする」を選んだ時に作る)"),
+    .describe("繰り返し: day / weekday / week / month / monthend(毎月末日) / lastbizday(毎月の最終営業日。土日・祝日を除く) / 3d / 2w / 1m / 12m(毎年) / dow:135(毎週 月・水・金。0=日〜6=土) / nth:22(毎月 第2火曜。nth:L5 は最終金曜)(空文字で解除)。完了すると次回分がBacklog+予定日で作られる(AIの報告では作らず、人間が「完了にする」を選んだ時に作る)"),
 };
 
 const handler = createMcpHandler(

@@ -16,6 +16,7 @@ import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
 import StatusPicker from "./StatusPicker";
+import RecurPicker from "./RecurPicker";
 import ReferenceHint from "./ReferenceHint";
 import { usePolling } from "./usePolling";
 import {
@@ -100,16 +101,6 @@ function commentText(item: ApiActivity): string {
     return "";
   }
 }
-
-export const RECUR_LABELS: Record<string, string> = {
-  day: "毎日",
-  weekday: "平日",
-  week: "毎週",
-  "2w": "2週ごと",
-  month: "毎月",
-  monthend: "毎月末日",
-  lastbizday: "毎月の最終営業日",
-};
 
 /** 担当の選択肢の「ほかのAIを入力…」 */
 const OTHER_AI = "__other_ai__";
@@ -1300,17 +1291,8 @@ export default function TaskDetail({
           <label>見積り(分)</label>
           <input type="number" value={form.estimateMin} onChange={set("estimateMin")} />
           <label>繰り返し</label>
-          <select value={form.recur} onChange={set("recur")} title="完了すると次回分がBacklog+予定日で作られ、日が来るとTodoに浮上する">
-            <option value="">なし</option>
-            <option value="day">毎日</option>
-            <option value="weekday">平日</option>
-            <option value="week">毎週</option>
-            <option value="2w">2週ごと</option>
-            <option value="month">毎月</option>
-            <option value="monthend">毎月末日</option>
-            <option value="lastbizday">毎月の最終営業日</option>
-            {form.recur && !RECUR_LABELS[form.recur] && <option value={form.recur}>{form.recur}</option>}
-          </select>
+          {/* 曜日指定・第N◯曜日・間隔も選べる(#473) */}
+          <RecurPicker value={form.recur} onChange={(v) => setField("recur", v)} baseDate={form.scheduledDate || form.dueDate || todayLocal()} />
           {/* 判断待ちの「質問: …」は質問から決まるので編集させない(上の質問カードで答える) */}
           {task.status === "todo" && isWaitingOn(task) && (
             <>

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { holidayName } from "./holidays";
+import { DOW_RECUR, NTH_RECUR, nextCalendarDay, RECUR_PATTERN } from "./recur";
 import { and, asc, desc, eq, gt, inArray, lt, lte, isNotNull, isNull, like, ne, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
@@ -300,7 +301,7 @@ const TASK_FIELDS = z.object({
   assigneeId: opt(z.string().max(100)),
   waitingFor: opt(z.string().max(500)),
   sortOrder: opt(z.number().finite()),
-  recur: opt(z.string().max(10)),
+  recur: opt(z.string().max(16)),
   // recurFrom(繰り返しの前の回)は入力で受けない。台帳が次回分を作る時だけ内部で付ける
   // (受けると、偽の次回分で人間の日課の連なりに割り込めた)
 });
@@ -611,22 +612,25 @@ export interface TaskInput {
   assigneeId?: string;
   waitingFor?: string;
   sortOrder?: number;
-  /** 繰り返し(day / weekday / week / month / <N>d / <N>w / <N>m)。空文字で解除 */
+  /** 繰り返し(day / weekday / week / month / <N>d / <N>w / <N>m / dow:135 / nth:22。lib/recur.ts)。空文字で解除 */
   recur?: string;
 }
 
 // monthend = 毎月末日、lastbizday = 毎月の最終営業日(土日・祝日を除いた月の最後の日)
-const RECUR_PATTERN = /^(day|weekday|week|month|monthend|lastbizday|[1-9]\d?[dwm])$/;
+// dow:135 = 毎週 月・水・金、nth:22 = 毎月 第2火曜(#473)。書き方は lib/recur.ts の RECUR_PATTERN
 
 function assertRecur(recur: string | undefined) {
   if (recur && !RECUR_PATTERN.test(recur)) {
     throw new ValidationError(
-      `invalid recur: ${recur}(day / weekday / week / month / monthend / lastbizday / 3d / 2w / 1m の形式)`
+      `invalid recur: ${recur}(day / weekday / week / month / monthend / lastbizday / 3d / 2w / 1m / dow:135(月水金。0=日〜6=土) / nth:22(第2火曜。L は最終) の形式)`
     );
   }
 }
 
 function shiftDate(date: string, recur: string): string {
+  // 曜日指定・第N◯曜日(#473)
+  const calendar = nextCalendarDay(date, recur);
+  if (calendar) return calendar;
   const d = new Date(`${date}T00:00:00`);
   const step = recur.match(/^(\d+)([dwm])$/);
   if (recur === "day") d.setDate(d.getDate() + 1);
@@ -930,9 +934,11 @@ export function spawnNextRecurrence(row: TaskRow) {
   // 3/30 → 4/30(4月の月末)→ 5/31 と、30日が月末へ変わってしまう
   const months = recur === "month" ? 1 : /^\d+m$/.test(recur) ? Number(recur.slice(0, -1)) : 0;
   const monthEnd = recur === "monthend" || recur === "lastbizday";
+  // 曜日指定・第N◯曜日(#473)。暦の上の決まった日に来るので、締切は予定日との差(日数)を保つ
+  const calendar = DOW_RECUR.test(recur) || NTH_RECUR.test(recur);
   // 月単位の繰り返しは、差し戻しで今日へ寄せる前の予定日を起点にする。寄せた日を起点にすると、
   // 11月分を10月にやり直して完了した時に次の回が10月末に戻り、締切は12月末へ2か月飛んだ
-  const planned = months || monthEnd ? plannedDateBeforeReject(row.id) : null;
+  const planned = months || monthEnd || calendar ? plannedDateBeforeReject(row.id) : null;
   const sched = planned && (!row.scheduledDate || planned > row.scheduledDate) ? planned : row.scheduledDate;
   const base = sched ?? row.dueDate ?? today;
   const firstDay = (field: "scheduledDate" | "dueDate") => {
@@ -977,6 +983,12 @@ export function spawnNextRecurrence(row: TaskRow) {
     for (let i = 0; i < 1000 && before(due) <= today; i++) due = nextMonthEnd(due, recur === "lastbizday");
     nextDue = due;
     nextSched = before(due);
+  }
+  // 曜日指定・第N◯曜日は回の間が一定でないので、回の数で締切を進めると予定日との差が変わる
+  // (月・金の繰り返しで、予定が月・締切が水の回の次が、予定も締切も金になる)
+  if (calendar && sched && nextSched && row.dueDate) {
+    const lead = Math.round((Date.parse(`${row.dueDate}T00:00:00Z`) - Date.parse(`${sched}T00:00:00Z`)) / 86400000);
+    nextDue = new Date(Date.parse(`${nextSched}T00:00:00Z`) + lead * 86400000).toISOString().slice(0, 10);
   }
   const inherited = row.assigneeId ? null : inheritedAssignee(row);
   const created = createTask(

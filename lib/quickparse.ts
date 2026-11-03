@@ -5,6 +5,8 @@
  * (`proj:` と `status:` は廃止。置き場は追加UIの選択か、@ai・日付で決める)
  * 時刻: `15:00` / `明日15:00` / `10/9 15:00` / `15:00-16:30` で時間枠に置く。時刻と一緒の `30分`・`1.5h` は長さ(見積り)
  */
+import { RECUR_PATTERN } from "./recur";
+
 export interface QuickParsed {
   title: string;
   tags: string[];
@@ -143,8 +145,9 @@ export function parseQuickInput(input: string, today: string, aiAliases: Record<
       }
     }
     // 台帳の RECUR_PATTERN と同じ範囲(2桁まで)。3桁は解釈しても起票で 400 になっていた
-    const every = word.match(/^every:(day|weekday|week|month|monthend|lastbizday|[1-9]\d?[dwm])$/);
-    if (every) {
+    // 曜日指定 every:dow:135・第N◯曜日 every:nth:22 も受ける(#473)
+    const every = word.match(/^every:(.+)$/);
+    if (every && RECUR_PATTERN.test(every[1])) {
       recur = every[1];
       return true;
     }
