@@ -747,14 +747,35 @@ export default function TimelinePane({
                   {items.map(({ task }) => {
                     const place = placeOf(task);
                     const pair = pairOf(task, kind, date);
+                    // 掴んで時間の格子に落とすと、この日の時間枠になる(#472。週の画面の終日の札と同じ)。
+                    // マウスはドラッグ、指は長押しで運ぶか、長押しの後に時刻を押す
+                    const duration = Math.min(task.estimateMin || DEFAULT_DURATION_MIN, DAY_END_HOUR * 60);
+                    const name = pair ? `${task.title}(${pair.text})` : task.title;
                     return (
                       <button
                         key={task.id}
                         type="button"
-                        className={`cal-chip cal-kind-${kind} st-${place}`}
+                        className={`cal-chip cal-kind-${kind} st-${place} ${placing?.taskId === task.id ? "placing-src" : ""}`}
                         style={kind === "due" ? undefined : { borderLeftColor: (STATUS_DOT[place] ?? STATUS_DOT.todo).color }}
-                        title={pair ? `${task.title}(${pair.text})` : task.title}
-                        onClick={() => onEdit(task)}
+                        title={`${name}(時間の格子へドラッグすると時間枠に置く)`}
+                        draggable={finePointer}
+                        {...longPressHandlers(
+                          () => setPlacing({ taskId: task.id, title: task.title, duration }),
+                          holdSuppressClick,
+                          fingerDrag(task.id, task.title, duration)
+                        )}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData("taskId", task.id);
+                          dragDurationRef.current = duration;
+                          dragOffsetRef.current = 0;
+                        }}
+                        onDragEnd={() => {
+                          dragDurationRef.current = null;
+                          armSuppressClick();
+                        }}
+                        onClick={() => {
+                          if (!takeSuppressedClick()) onEdit(task);
+                        }}
                       >
                         <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
                           <StatusIcon status={place} size={10} />
