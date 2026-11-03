@@ -153,6 +153,53 @@ export function findJumps(points: TrackPoint[]): Map<number, TrackGap> {
   return jumps;
 }
 
+/** 点の無い間とみなす、点の間の時間(ミリ秒)と、誤差の分を除いて動いた距離(m)の下限(#470) */
+const GAP_MIN_MS = 3 * 60_000;
+const GAP_MIN_M = 200;
+
+/**
+ * 点の無い間を見つける(#470)。iPhone は、止まって10分ほどで記録を休ませ、動き出してもすぐには戻さないことがある。
+ * 戻るまでに動いた分は点が無く、線は前の点からまっすぐ結ぶだけになる。地下鉄など、位置が取れない所も同じ。
+ * 前の点から3分以上空き、両方の誤差の分を除いても 200m 以上離れた点を、点の無い間の後の点とする。
+ * 止まっていた間は、何時間空いても前後の点が近いので、点の無い間にしない。
+ * points は古い順(位置ずれの点は除いておく)。返すのは、点の無い間の後の点の番号と、前の点からの間
+ */
+export function findGaps(points: TrackPoint[]): Map<number, TrackGap> {
+  const gaps = new Map<number, TrackGap>();
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const moved = distanceM(a, b) - (a.accuracy ?? 0) - (b.accuracy ?? 0);
+    if (Date.parse(b.at) - Date.parse(a.at) >= GAP_MIN_MS && moved >= GAP_MIN_M) gaps.set(i, gap(a, b));
+  }
+  return gaps;
+}
+
+/**
+ * 線に入れた点の番号を、位置ずれの点も含めた、もとの点の番号に直す(#470)。
+ * findGaps は位置ずれの点を除いた点で数えるので、明細(もとの点の並び)に印を付ける前に直す。count はもとの点の数
+ */
+export function toOriginal<T>(marks: Map<number, T>, count: number, skipped: { has(i: number): boolean }): Map<number, T> {
+  const at = Array.from({ length: count }, (_, i) => i).filter((i) => !skipped.has(i));
+  return new Map([...marks].map(([k, v]) => [at[k], v]));
+}
+
+/**
+ * 線を、実線で結ぶ区間と、点線で結ぶ点の無い間に分ける(#470)。gaps は点の無い間の後の点の番号。
+ * solid は続けて結ぶ点の番号の範囲 [最初, 最後](2点以上の物だけ)、dashed は点線で結ぶ2点の番号
+ */
+export function splitLine(count: number, gaps: { has(i: number): boolean }): { solid: [number, number][]; dashed: [number, number][] } {
+  const solid: [number, number][] = [];
+  const dashed: [number, number][] = [];
+  let from = 0;
+  for (let i = 1; i <= count; i++) {
+    if (i < count && !gaps.has(i)) continue;
+    if (i - 1 > from) solid.push([from, i - 1]);
+    if (i < count) dashed.push([i - 1, i]);
+    from = i;
+  }
+  return { solid, dashed };
+}
+
 /** 主な動き。止まっているは数えない。印の付いた点の過半数で、2点以上ある時だけ返す(#425: 自転車の帰り道の1点だけが「乗り物」と出て、道順が車になった) */
 export function mainMotion(motions: (string[] | undefined)[]): string | undefined {
   const counts = new Map<string, number>();

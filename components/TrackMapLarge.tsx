@@ -2,13 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
-import type { Stay } from "@/lib/lifelog/trackMap";
+import { splitLine, type Stay } from "@/lib/lifelog/trackMap";
 
 /**
  * 記録庫の線の地図を、画面いっぱいに開く(#442)。指でずらし、つまんで拡大・縮小でき、近づくと駅や店の名前が読める。
  * 人間は「地図をスクロールしたり拡大縮小したり、施設名をみたりしたい」と頼んだ。小さな地図は今までどおり画像を並べて描き、
  * ずらす・縮尺を変える仕組みは Leaflet に任せる。Leaflet はこの地図を開いた時だけ読む
- * 線は小さな地図と同じ点(位置ずれの点を除き、計測した時刻の古い順)を結ぶ
+ * 線は小さな地図と同じ点(位置ずれの点を除き、計測した時刻の古い順)を結ぶ。点の無い間(#470)は点線にする
  */
 
 /** 拡大の上限。OpenStreetMap の地図画像は 19 まで */
@@ -17,15 +17,18 @@ const MAX_ZOOM = 19;
 export default function TrackMapLarge({
   points,
   stays,
+  gaps,
   onClose,
 }: {
   points: { lat: number; lon: number }[];
   stays: Stay[];
+  /** 点の無い間の後の点の番号(#470) */
+  gaps: Set<number>;
   onClose: () => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   // 開いた時の点で1回だけ地図を作る(親が描き直すたびに地図を作り直すと、ずらした位置と縮尺が戻る)
-  const data = useRef({ points, stays });
+  const data = useRef({ points, stays, gaps });
 
   const close = useRef(onClose);
   close.current = onClose;
@@ -59,7 +62,9 @@ export default function TrackMapLarge({
       const line = data.current.points.map((p) => [p.lat, p.lon] as [number, number]);
       if (line.length > 1) {
         L.polyline(line, { className: "lifelog-map-halo", interactive: false }).addTo(map);
-        L.polyline(line, { className: "lifelog-map-line", interactive: false }).addTo(map);
+        const parts = splitLine(line.length, data.current.gaps);
+        for (const [a, b] of parts.solid) L.polyline(line.slice(a, b + 1), { className: "lifelog-map-line", interactive: false }).addTo(map);
+        for (const [a, b] of parts.dashed) L.polyline(line.slice(a, b + 1), { className: "lifelog-map-gap", interactive: false }).addTo(map);
       }
       const first = line[0];
       const last = line[line.length - 1];
