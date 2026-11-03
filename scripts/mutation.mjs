@@ -1042,17 +1042,6 @@ const MUTANTS = [
   ["lib/lifelog/trackMap.ts", "  const stops = mid.length <= 3 ? mid : [1, 2, 3].map(", "  const stops = mid.length <= 99 ? mid : [1, 2, 3].map(", "#423 途中の点を3つより多く渡す(スマホで開けない)"],
   ["lib/lifelog/trackMap.ts", "  if (mode) q.set(\"travelmode\", mode);\n", "", "#423 道順の移動手段を渡さない"],
   ["lib/lifelog/trackMap.ts", "  return 2 * 6_371_008.8 * Math.asin(", "  return 2 * 6_371.0088 * Math.asin(", "#423 距離の単位を間違える(km を m とみなす)"],
-  // #470 点の無い間を点線にする(trackgap470.test.ts で塞ぐ)
-  ["lib/lifelog/trackMap.ts", "    if (Date.parse(b.at) - Date.parse(a.at) >= GAP_MIN_MS && moved >= GAP_MIN_M)", "    if (moved >= GAP_MIN_M)", "#470 点が続く電車の線まで点線にする"],
-  ["lib/lifelog/trackMap.ts", "Date.parse(b.at) - Date.parse(a.at) >= GAP_MIN_MS", "Date.parse(b.at) - Date.parse(a.at) > GAP_MIN_MS", "#470 3分ちょうど空いた所を点線にしない"],
-  ["lib/lifelog/trackMap.ts", "const GAP_MIN_MS = 3 * 60_000;", "const GAP_MIN_MS = 10 * 60_000;", "#470 数分の点の無い間を見逃す"],
-  ["lib/lifelog/trackMap.ts", "const GAP_MIN_M = 200;", "const GAP_MIN_M = 300;", "#470 200m を超えて動いた点の無い間を見逃す"],
-  ["lib/lifelog/trackMap.ts", "const GAP_MIN_M = 200;", "const GAP_MIN_M = 100;", "#470 近くで止まっていた間まで点線にする"],
-  ["lib/lifelog/trackMap.ts", "    const moved = distanceM(a, b) - (a.accuracy ?? 0) - (b.accuracy ?? 0);", "    const moved = distanceM(a, b);", "#470 誤差の分を差し引かず、ぶれただけの所を点線にする"],
-  ["lib/lifelog/trackMap.ts", "    if (i - 1 > from) solid.push([from, i - 1]);", "    if (i - 1 >= from) solid.push([from, i - 1]);", "#470 1点だけの実線を作る"],
-  ["lib/lifelog/trackMap.ts", "    if (i < count) dashed.push([i - 1, i]);", "    dashed.push([i - 1, i]);", "#470 線の終わりの先まで点線を引く"],
-  ["lib/lifelog/trackMap.ts", "    if (i < count && !gaps.has(i)) continue;", "    if (i < count) continue;", "#470 点の無い間も実線で結ぶ"],
-  ["lib/lifelog/trackMap.ts", ".filter((i) => !skipped.has(i));\n  return new Map(", ";\n  return new Map(", "#470 位置ずれの点を数えたまま番号を直し、明細の別の点に印を付ける"],
   // 28回目のQAの壊し方(round28qa.test.ts で塞ぐ)
   ["lib/voice/store.ts", "    if (added > 0) tx.run(", "    if (true) tx.run(", "R28-Q1 #398 送り直しだけの送りでも会話の最後の時刻を進め、Omi が送り直す間は区切れない"],
   ["lib/voice/store.ts", "      isUser: x.is_user === true,", "      isUser: !!x.is_user,", "R28-Q2 #398 文字の \"false\" や 1 を本人の声とみなす"],
@@ -1287,6 +1276,17 @@ const MUTANTS = [
   ["lib/waitOn.ts", "      if (CLOSED.includes(found.status)) throw", "      if (false) throw", "#460 終わったタスクを待つ物にできる"],
   ["lib/waitOn.ts", "          assigneeType: \"human\",", "          assigneeType: \"ai\",", "#460 待つ手続きを AI の担当で作る"],
   ["lib/waitOn.ts", "pre.filter((p) => p.resolved).map((p) => p.id)", "[]", "#460 待つのをやめると、終わった前提の記録まで消す"],
+  // #470 点の無い間を点線にする(trackgap470.test.ts で塞ぐ)
+  ["lib/lifelog/trackMap.ts", "    if (Date.parse(b.at) - Date.parse(a.at) >= GAP_MIN_MS && moved >= GAP_MIN_M)", "    if (moved >= GAP_MIN_M)", "#470 点が続く電車の線まで点線にする"],
+  ["lib/lifelog/trackMap.ts", "Date.parse(b.at) - Date.parse(a.at) >= GAP_MIN_MS", "Date.parse(b.at) - Date.parse(a.at) > GAP_MIN_MS", "#470 3分ちょうど空いた所を点線にしない"],
+  ["lib/lifelog/trackMap.ts", "const GAP_MIN_MS = 3 * 60_000;", "const GAP_MIN_MS = 10 * 60_000;", "#470 数分の点の無い間を見逃す"],
+  ["lib/lifelog/trackMap.ts", "const GAP_MIN_M = 200;", "const GAP_MIN_M = 300;", "#470 200m を超えて動いた点の無い間を見逃す"],
+  ["lib/lifelog/trackMap.ts", "const GAP_MIN_M = 200;", "const GAP_MIN_M = 100;", "#470 近くで止まっていた間まで点線にする"],
+  ["lib/lifelog/trackMap.ts", "    const moved = distanceM(a, b) - (a.accuracy ?? 0) - (b.accuracy ?? 0);", "    const moved = distanceM(a, b);", "#470 誤差の分を差し引かず、ぶれただけの所を点線にする"],
+  ["lib/lifelog/trackMap.ts", "    if (i - 1 > from) solid.push([from, i - 1]);", "    if (i - 1 >= from) solid.push([from, i - 1]);", "#470 1点だけの実線を作る"],
+  ["lib/lifelog/trackMap.ts", "    if (i < count) dashed.push([i - 1, i]);", "    dashed.push([i - 1, i]);", "#470 線の終わりの先まで点線を引く"],
+  ["lib/lifelog/trackMap.ts", "    if (i < count && !gaps.has(i)) continue;", "    if (i < count) continue;", "#470 点の無い間も実線で結ぶ"],
+  ["lib/lifelog/trackMap.ts", ".filter((i) => !skipped.has(i));\n  return new Map(", ";\n  return new Map(", "#470 位置ずれの点を数えたまま番号を直し、明細の別の点に印を付ける"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
