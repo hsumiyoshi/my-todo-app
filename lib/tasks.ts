@@ -1023,6 +1023,54 @@ export function spawnNextRecurrence(row: TaskRow) {
   }
 }
 
+/** 繰り返しの先の回(#473)。task は今開いている回、dates はまだ作られていない回の予定日(古い順) */
+export interface ProjectedRecurrence {
+  task: Task;
+  dates: string[];
+}
+
+/**
+ * 繰り返しの先の回を、タイムラインに点線で出すために数える(#473)。データベースには何も作らない。
+ * 次の回は今の回を完了にした時に作るので、それより先の回は、今の回の繰り返しの設定から数えるしかない。
+ * - 数えるのは、済んでいない・片付けていない繰り返しのタスク。より新しい回が開いていれば、古い方は数えない
+ * - 起点は今の回の予定日(無ければ締切・時間枠の日)。次の回は完了の時と同じく、今日より後の最初の日
+ * - 月単位は今の回の日に合わせる。月末日・最終営業日で締切の前に予定日がある回は、締切で月を決め、予定日は差を保つ
+ * from〜to(両端を含む)に入る日だけを返す
+ */
+export function projectRecurrences(from: string, to: string, today = todayStr()): ProjectedRecurrence[] {
+  const open = getDb()
+    .select()
+    .from(tasks)
+    .where(and(isNotNull(tasks.recur), notInArray(tasks.status, ["done", "archived"])))
+    .all();
+  const superseded = new Set(open.map((r) => r.recurFrom).filter((id): id is string => !!id));
+  const out: ProjectedRecurrence[] = [];
+  for (const row of open) {
+    const recur = row.recur;
+    if (!recur || superseded.has(row.id)) continue;
+    const base = row.scheduledDate ?? row.dueDate ?? row.timeBlockStart?.slice(0, 10);
+    if (!base) continue;
+    const months = recur === "month" ? 1 : /^\d+m$/.test(recur) ? Number(recur.slice(0, -1)) : 0;
+    const anchor = Number(base.slice(8, 10));
+    // 月末日・最終営業日で準備の予定日がある回は、締切の日で数え、予定日は締切との差だけ前にする(spawnNextRecurrence と同じ)
+    const leadDays =
+      (recur === "monthend" || recur === "lastbizday") && row.scheduledDate && row.dueDate && row.scheduledDate < row.dueDate
+        ? Math.round((Date.parse(`${row.dueDate}T00:00:00Z`) - Date.parse(`${row.scheduledDate}T00:00:00Z`)) / 86400000)
+        : 0;
+    const before = (d: string) => (leadDays ? addDays(d, -leadDays) : d);
+    const step = (d: string) => (months ? addMonthsAnchored(d, months, anchor) : shiftDate(d, recur));
+    let d = step(leadDays ? row.dueDate! : base);
+    for (let i = 0; i < 1000 && before(d) <= today; i++) d = step(d);
+    const dates: string[] = [];
+    for (let i = 0; i < 400 && before(d) <= to; i++) {
+      if (before(d) >= from) dates.push(before(d));
+      d = step(d);
+    }
+    if (dates.length > 0) out.push({ task: toApi(row), dates });
+  }
+  return out;
+}
+
 function assertStatus(status: string): asserts status is TaskStatus {
   if (!(TASK_STATUSES as readonly string[]).includes(status)) {
     throw new ValidationError(`invalid status: ${status}`);

@@ -36,6 +36,7 @@ import {
   todayLocal,
 } from "./TimelinePane";
 import { ALLDAY_ROWS, datedOn, pairOf, type DatedPair } from "@/lib/datedItems";
+import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 
 export type CalendarMode = "week" | "month";
 
@@ -149,6 +150,8 @@ export default function CalendarView({
   const labels = useDayLabels(from, to);
 
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
+  // 繰り返しの先の回(#473)。まだ作られていない回を点線で出す
+  const [projected, setProjected] = useState<ProjectedRecurrence[]>([]);
   const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     try {
@@ -159,6 +162,7 @@ export default function CalendarView({
       }
       const data = await res.json();
       setTasks(data.tasks);
+      setProjected(data.projected ?? []);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -179,6 +183,10 @@ export default function CalendarView({
     };
   }, [load]);
   usePolling(load);
+
+  // 先の回を押した時は、今開いている回(元のタスク)を開く
+  const ghosts = projectedTasks(projected);
+  const openTask = (t: ApiTask) => onEdit(ghosts.source.get(t.id) ?? t);
 
   const step = (dir: -1 | 1) => onDateChange(mode === "week" ? shiftDate(date, dir * 7) : shiftMonth(date, dir));
   // 横のスワイプで前後の週・月へめくる(予定を運んでいる間・置き先を待っている間はめくらない)
@@ -214,9 +222,9 @@ export default function CalendarView({
       ) : (
         <div key={swipe.slideKey} className={swipe.slideClass}>
           {mode === "week" ? (
-            <WeekGrid days={days} today={today} tasks={applyQueued(tasks)} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+            <WeekGrid days={days} today={today} tasks={[...applyQueued(tasks), ...ghosts.tasks]} labels={labels} onOpenDay={onOpenDay} onEdit={openTask} />
           ) : (
-            <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={tasks} labels={labels} onOpenDay={onOpenDay} onEdit={onEdit} />
+            <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={[...tasks, ...ghosts.tasks]} labels={labels} onOpenDay={onOpenDay} onEdit={openTask} />
           )}
         </div>
       )}
@@ -246,9 +254,9 @@ function ItemChip({
   return (
     <button
       type="button"
-      className={`cal-chip cal-kind-${kind} st-${place} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""} ${row?.paired ? "paired" : ""}`}
-      style={kind === "due" ? undefined : { borderLeftColor: color }}
-      title={drag ? `${name}(時間の格子へドラッグすると時間枠に置く)` : name}
+      className={`cal-chip cal-kind-${kind} st-${place} ${struckOf(task) ? "struck" : ""} ${drag?.selected ? "placing-src" : ""} ${row?.paired ? "paired" : ""} ${isProjected(task) ? "projected" : ""}`}
+      style={kind === "due" || isProjected(task) ? undefined : { borderLeftColor: color }}
+      title={isProjected(task) ? `${task.title}(繰り返しの先の回。今の回を完了にすると作られる)` : drag ? `${name}(時間の格子へドラッグすると時間枠に置く)` : name}
       onPointerEnter={row && ((e) => e.pointerType === "mouse" && row.onHover(task.id))}
       onPointerLeave={row && (() => row.onHover(null))}
       draggable={!!drag && drag.fine}
@@ -271,7 +279,7 @@ function ItemChip({
       </span>
       {kind === "block" && <span className="cal-chip-time">{formatTime(item.startMin!)}</span>}
       {kind === "due" && !row && <span className="cal-chip-due">締切</span>}
-      <span className="cal-chip-title">{task.title}</span>
+      <span className="cal-chip-title">{isProjected(task) ? `↻ ${task.title}` : task.title}</span>
       {pair && <span className={`cal-chip-pair ${pair.late ? "late" : ""}`}>{pair.text}</span>}
     </button>
   );
@@ -422,7 +430,7 @@ function WeekGrid({
   };
   // 終日の物は見積り(無ければ1時間)の長さで置く。完了・アーカイブ済みは置かない
   const allDayDrag = (task: ApiTask) =>
-    struckOf(task)
+    struckOf(task) || isProjected(task)
       ? undefined
       : {
           onStart: () => {
@@ -580,6 +588,33 @@ function WeekGrid({
                 )}
                 {layoutBlocks(blocked).map(({ task, startMin, endMin, lane, lanes }) => {
                   const effEnd = Math.max(endMin, startMin + 15);
+                  // 繰り返しの先の回(#473)。点線の枠で出し、運べない。押すと今開いている回を開く
+                  if (isProjected(task))
+                    return (
+                      <div
+                        key={task.id}
+                        className="cal-block projected"
+                        title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}(繰り返しの先の回。今の回を完了にすると作られる)`}
+                        style={{
+                          top: startMin * PX_PER_MIN,
+                          height: (effEnd - startMin) * PX_PER_MIN - 2,
+                          left: `calc(${(lane * 100) / lanes}% + 1px)`,
+                          width: `calc(${100 / lanes}% - 3px)`,
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEdit(task);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") onEdit(task);
+                        }}
+                      >
+                        {startMin % 60 !== 0 && <span className="cal-block-time">{formatTime(startMin)}</span>}
+                        <span className="cal-block-title">↻ {task.title}</span>
+                      </div>
+                    );
                   const place = placeOf(task);
                   const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
                   return (

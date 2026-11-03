@@ -9,6 +9,7 @@ import {
   createTask,
   findTaskByClientId,
   listTasks,
+  projectRecurrences,
   todayStr,
   ValidationError,
   type TaskFilters,
@@ -45,7 +46,16 @@ export async function GET(req: NextRequest) {
     limit: listLimit(params.get("limit")),
   };
   // 終わっていない前提がある物には、その番号を添える(一覧の「前提待ち #22」)
-  return NextResponse.json({ tasks: withBlockedBy(listTasks(filters)) });
+  const list = withBlockedBy(listTasks(filters));
+  // タイムラインの日・週・月には、繰り返しのまだ作られていない先の回も添える(#473。点線で出す)
+  const span =
+    filters.view === "calendar" && filters.from && filters.to
+      ? { from: filters.from, to: filters.to }
+      : filters.view === "timeline"
+        ? { from: filters.date ?? todayStr(), to: filters.date ?? todayStr() }
+        : null;
+  if (span) return NextResponse.json({ tasks: list, projected: projectRecurrences(span.from, span.to) });
+  return NextResponse.json({ tasks: list });
 }
 
 export async function POST(req: NextRequest) {
