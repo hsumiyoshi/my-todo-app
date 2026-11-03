@@ -17,6 +17,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
 import StatusPicker from "./StatusPicker";
 import RecurPicker from "./RecurPicker";
+import { formatLink, parseLink } from "@/lib/linkLabel";
 import ReferenceHint from "./ReferenceHint";
 import { usePolling } from "./usePolling";
 import {
@@ -229,6 +230,9 @@ export default function TaskDetail({
   const [deps, setDeps] = useState<TaskDeps>({ prerequisites: [], dependents: [] });
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [newLink, setNewLink] = useState("");
+  // 関連資料の説明(#480)。足す時の説明と、付け直している行の番号・下書き
+  const [newLinkLabel, setNewLinkLabel] = useState("");
+  const [labeling, setLabeling] = useState<{ index: number; text: string } | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [comment, setCommentRaw] = useState("");
   // コメントの下書きは端末に退避する(閉じる・別アプリからのコピーで PWA が再読込される、で消えないように)
@@ -918,6 +922,15 @@ export default function TaskDetail({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  // 関連資料を足す。説明があれば「[説明](パス/URL)」の1行にする(#480)
+  const addLink = () => {
+    const v = newLink.trim();
+    if (!v) return;
+    setField("links", [...linkLines, formatLink(newLinkLabel, v)].join("\n"));
+    setNewLink("");
+    setNewLinkLabel("");
+  };
+
   const assigneeName = (a: { type: "human" | "ai"; id: string }) => (a.type === "human" ? "自分" : a.id ? actorInfo(`ai:${a.id}`).label : "AI(どれでも)");
   /** 確かめた担当の付け替えを残し、誰にしたかを知らせる(#384) */
   const confirmAssignee = () => {
@@ -1308,42 +1321,86 @@ export default function TaskDetail({
       </details>
       <div className="links-list">
         <div className="section-heading">関連資料({linkLines.length})</div>
-        {linkLines.map((link, li) => (
-          <div key={`${link}-${li}`} className="link-item">
-            <CopyButton text={link} title="パス/URLをコピー" />
-            {/^https?:\/\//.test(link) ? (
-              <ExternalLink href={link} className="link-text" copy={false}>
-                {link}
-              </ExternalLink>
-            ) : (
-              <span className="link-text">{link}</span>
-            )}
-            <button
-              className="link-remove"
-              title="この資料を外す"
-              onClick={() =>
-                setField("links", linkLines.filter((_, i) => i !== li).join("\n"))
-              }
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        <input
-          className="link-add"
-          value={newLink}
-          onChange={(e) => setNewLink(e.target.value)}
-          placeholder="+ パス/URLを追加(Enter)"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-              const v = newLink.trim();
-              if (v) {
-                setField("links", [...linkLines, v].join("\n"));
-                setNewLink("");
-              }
-            }
-          }}
-        />
+        {linkLines.map((link, li) => {
+          // 説明を付けた行は「[説明](パス/URL)」で持つ。説明を上に、パス/URL を下に出す(#480)
+          const { label, target } = parseLink(link);
+          const saveLabel = (text: string) => {
+            setLabeling(null);
+            const next = formatLink(text, target);
+            if (next !== link) setField("links", linkLines.map((l, i) => (i === li ? next : l)).join("\n"));
+          };
+          return (
+            <div key={`${link}-${li}`} className="link-item">
+              <CopyButton text={target} title="パス/URLをコピー" />
+              <div className="link-body">
+                {labeling?.index === li ? (
+                  <input
+                    className="link-label-input"
+                    value={labeling.text}
+                    autoFocus
+                    aria-label="資料の説明"
+                    placeholder="何の資料か(例: 見積書の控え)"
+                    onChange={(e) => setLabeling({ index: li, text: e.target.value })}
+                    onBlur={() => saveLabel(labeling.text)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) saveLabel(labeling.text);
+                      if (e.key === "Escape") setLabeling(null);
+                    }}
+                  />
+                ) : (
+                  label && <span className="link-label">{label}</span>
+                )}
+                {/^https?:\/\//.test(target) ? (
+                  <ExternalLink href={target} className="link-text" copy={false}>
+                    {target}
+                  </ExternalLink>
+                ) : (
+                  <span className="link-text">{target}</span>
+                )}
+              </div>
+              <button
+                className="link-edit"
+                title={label ? "説明を直す" : "説明を付ける"}
+                aria-label={label ? "説明を直す" : "説明を付ける"}
+                onClick={() => setLabeling({ index: li, text: label ?? "" })}
+              >
+                ✎
+              </button>
+              <button
+                className="link-remove"
+                title="この資料を外す"
+                onClick={() =>
+                  setField("links", linkLines.filter((_, i) => i !== li).join("\n"))
+                }
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
+        {/* 足す時に説明も書ける(任意)。どちらの欄で Enter を押しても足す */}
+        <div className="link-add-row">
+          <input
+            className="link-add"
+            value={newLink}
+            onChange={(e) => setNewLink(e.target.value)}
+            placeholder="+ パス/URLを追加(Enter)"
+            aria-label="足す資料のパス/URL"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) addLink();
+            }}
+          />
+          <input
+            className="link-add-label"
+            value={newLinkLabel}
+            onChange={(e) => setNewLinkLabel(e.target.value)}
+            placeholder="説明(任意)"
+            aria-label="足す資料の説明"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) addLink();
+            }}
+          />
+        </div>
       </div>
       {task && (prep.length > 0 || canAskPrep(task, prep)) && (
         <div className="prep">

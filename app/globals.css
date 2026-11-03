@@ -664,6 +664,55 @@ textarea {
   gap: 6px;
   min-width: 0;
 }
+/* 関連資料の説明(#480)。説明を上に、パス/URL を下に小さく出す */
+.link-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.link-label {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.link-label + .link-text {
+  font-size: var(--fs-xs);
+}
+.link-label-input,
+.link-add-label {
+  border: none;
+  border-bottom: 1px solid var(--border);
+  outline: none;
+  background: none;
+  font-size: var(--fs-sm);
+  padding: 3px 0;
+  color: var(--text);
+  min-width: 0;
+}
+.link-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.link-add-row .link-add {
+  flex: 3;
+  min-width: 0;
+}
+.link-add-label {
+  flex: 2;
+}
+.link-edit {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  padding: 0 4px;
+  line-height: 1;
+  opacity: 0.6;
+}
+.link-edit:hover {
+  color: var(--accent);
+  opacity: 1;
+}
 
 .link-add {
   border: none;

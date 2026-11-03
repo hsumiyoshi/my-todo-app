@@ -1308,6 +1308,14 @@ const MUTANTS = [
   ["lib/tasks.ts", "    const step = (d: string) => (months ? addMonthsAnchored(d, months, anchor) : shiftDate(d, recur));", "    const step = (d: string) => shiftDate(d, recur);", "#473 毎月の先の回を、前の回の日で数え、30日が月末へずれる"],
   ["components/projected.ts", "dueDate: task.dueDate ? (task.scheduledDate ? addDays(date, dayDiff(task.scheduledDate, task.dueDate)) : date) : null,", "dueDate: task.dueDate ? date : null,", "#473 先の回の締切を予定日と同じ日にし、差を失う"],
   ["components/projected.ts", "timeBlockStart: timed ? `${date}${task.timeBlockStart!.slice(10)}` : null,", "timeBlockStart: null,", "#473 時刻のある回の先の回を、終日の札にする"],
+  ["lib/linkLabel.ts", "  if (!m || !m[2].trim()) return { label: null, target: s };", "  if (!m) return { label: null, target: s };", "#480 行き先が空白だけの行を、行き先の無い資料にする"],
+  ["lib/linkLabel.ts", "const LABELED = /^\\[([^\\]\\n]+)\\]\\((.+)\\)$/;", "const LABELED = /^\\[(.+)\\]\\((.+)\\)$/;", "#480 説明に「]」を含む崩れた行を、説明つきとして読む"],
+  ["lib/linkLabel.ts", "  return { label: m[1].trim(), target: m[2].trim() };", "  return { label: m[1], target: m[2].trim() };", "#480 説明の前後の空白を残す"],
+  ["lib/linkLabel.ts", "  return { label: m[1].trim(), target: m[2].trim() };", "  return { label: m[1].trim(), target: m[2] };", "#480 行き先の前後の空白を残す"],
+  ["lib/linkLabel.ts", "  const l = label.replace(/[[\\]\\n\\r]/g, \" \").replace(/\\s+/g, \" \").trim();", "  const l = label.replace(/[\\n\\r]/g, \" \").replace(/\\s+/g, \" \").trim();", "#480 説明の [ ] を残し、形を壊す"],
+  ["lib/linkLabel.ts", "  const l = label.replace(/[[\\]\\n\\r]/g, \" \").replace(/\\s+/g, \" \").trim();", "  const l = label.replace(/[[\\]\\n\\r]/g, \" \").trim();", "#480 説明の中の続いた空白をまとめない"],
+  ["lib/linkLabel.ts", "  const t = target.trim();", "  const t = target;", "#480 足す行き先の前後の空白を残す"],
+  ["lib/linkLabel.ts", "  return l ? `[${l}](${t})` : t;", "  return `[${l}](${t})`;", "#480 説明が空でも「[](URL)」の形にする"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -137,7 +137,7 @@ const taskFieldShapes = {
   tags: z.array(z.string()).optional(),
   priority: z.number().int().min(0).max(3).optional().describe("P0=緊急 〜 P3=低"),
   acceptance: z.string().optional().describe("受け入れ条件(AI委任タスクの完了定義)"),
-  links: z.array(z.string()).optional().describe("関連URL"),
+  links: z.array(z.string()).optional().describe("関連資料のパス/URL。説明を付ける時は「[説明](URL)」と書く(人間の画面で、説明が URL の上に出る)"),
   assigneeType: z.enum(["human", "ai"]).optional().describe("処理する想定の主体"),
   assigneeId: z
     .string()
