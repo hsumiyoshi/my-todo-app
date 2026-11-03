@@ -1222,6 +1222,24 @@ export function createTask(
   return api;
 }
 
+/** 番号と題名だけの、タスクへの参照(#474: 聞き取りの会話に付いたタスクを番号で出す)。消したタスクは返さない */
+export interface TaskRef {
+  id: string;
+  seq: number | null;
+  title: string;
+  status: string;
+}
+
+export function taskRefs(ids: string[]): TaskRef[] {
+  const unique = [...new Set(ids)].slice(0, 500);
+  if (unique.length === 0) return [];
+  return getDb()
+    .select({ id: tasks.id, seq: tasks.seq, title: tasks.title, status: tasks.status })
+    .from(tasks)
+    .where(inArray(tasks.id, unique))
+    .all();
+}
+
 export function getTask(id: string): Task | null {
   const row = getDb().select().from(tasks).where(eq(tasks.id, id)).get();
   return row ? toApi(row) : null;

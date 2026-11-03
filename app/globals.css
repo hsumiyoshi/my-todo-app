@@ -9716,6 +9716,11 @@ body:has(.ai-page textarea:focus) .capture-fab {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* 会話に付いたタスクの番号(#474)。済んだ・片付けたタスクは線で消す */
+.voice-task-refs a.struck {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
 /* #398 の利活用: まとめ・言葉で探す・残す */
 .voice-digests {
   margin: 0 0 14px;

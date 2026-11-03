@@ -499,6 +499,7 @@ iPhone のホーム画面アプリで、キーボードを閉じた後に、画�
   - voice.db は丸ごとはバックアップに入れない。人間が「残す」にした会話だけを入れる(下の F)
 - 読む人: 全文を読めるのは、聞き取りAI(claude-code:voice)とプライベートAI(claude-code:private)だけ(lib/voice/access.ts)
   - AIは MCP の `voice_pending` で区切れた会話を古い順に読み、`voice_done` で題名・要約・起票したタスクの番号を残す
+  - 人間の画面は、会話に付いたタスクを件数でなく番号(#467 など)で出し、押すとそのタスクを開く(#474)。前の会話で起票したタスクを後の会話で書き直すと、両方に同じ番号が付く。件数だと合計が実際より多く見えた
   - やることは `create_task` で起票する。もらった物・してもらったことは要約に書く。お返し帳には書かない(書けるのはプライベートAI・事業AI)
   - セッションの MCP の名前は開発AIのまま変えられない。聞き取りAIは道具を scripts/voice-mcp.mjs で呼び、scripts/voice-watch.sh で1分ごとに見張る(手順は AI-PROMPT の §D)
   - 見張り(queue-watch)は /api/voice/pending で数だけを読む。全文は読まない

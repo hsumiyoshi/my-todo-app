@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ValidationError } from "@/lib/tasks";
+import { taskRefs, ValidationError } from "@/lib/tasks";
 import { humanOnly } from "@/lib/voice/http";
 import { searchConversations } from "@/lib/voice/store";
 
@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 /**
  * 聞き取り(#398)の会話の一覧(新しい順)。人間の画面だけ。
  * q(言葉)・from・to(日本時間の日付)・kept=1(残す会話だけ)で絞れる(#398 の D・F)
+ * 会話に付いたタスクの番号と題名も返す(#474)。件数だけでは、2つの会話に同じタスクが付いた時に多く見えた
  */
 export async function GET(req: NextRequest) {
   const denied = humanOnly(req);
@@ -21,7 +22,8 @@ export async function GET(req: NextRequest) {
       kept: p.get("kept") === "1",
       limit: 100,
     });
-    return NextResponse.json({ conversations });
+    const tasks = Object.fromEntries(taskRefs(conversations.flatMap((c) => c.taskIds)).map((t) => [t.id, t]));
+    return NextResponse.json({ conversations, tasks });
   } catch (e) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
