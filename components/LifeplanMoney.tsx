@@ -21,12 +21,18 @@ export default function LifeplanMoney({
   thisYear,
   onSaved,
   onRows,
+  incomeRate,
+  planName,
 }: {
   people: LifePerson[];
   saved: MoneySettings | null;
   thisYear: number;
   onSaved: (m: MoneySettings) => void;
   onRows: (rows: MoneyRow[]) => void;
+  /** 年表に重ねる働き方の案(#496)の、その年の手取りの割合 */
+  incomeRate?: (year: number) => number;
+  /** 年表に重ねる案の名前(今のままなら出さない) */
+  planName?: string;
 }) {
   const [form, setForm] = useState<MoneyForm>(() => formOf(saved, people));
   const [dirty, setDirty] = useState(false);
@@ -42,7 +48,7 @@ export default function LifeplanMoney({
   }, [saved, peopleKey]);
 
   const { settings, errors } = useMemo(() => settingsOf(form), [form]);
-  const rows = useMemo(() => projectMoney(people, settings, thisYear), [people, settings, thisYear]);
+  const rows = useMemo(() => projectMoney(people, settings, thisYear, incomeRate), [people, settings, thisYear, incomeRate]);
   // 金額を入れる前(残した設定も書きかけも無い)は、年表に「お金」を出さない。教育費の既定額だけで残高がマイナスに見えるため
   const active = !!saved || dirty;
   useEffect(() => onRows(active ? rows : []), [rows, onRows, active]);
@@ -245,6 +251,7 @@ export default function LifeplanMoney({
 
       {low && active && (
         <div className="lp-money-sum" aria-label="見通しのまとめ">
+          {planName && <p className="small lp-plan-note">年表とこのまとめは、働き方の案「{planName}」で出しています。</p>}
           <p>
             残高が一番少ないのは <b>{low.year}年</b>
             {anchor ? `(${anchor.name} ${low.year - birthYearOf(anchor)}歳)` : ""}の <b>{manLabel(low.balance)}</b>です。

@@ -24,6 +24,9 @@ import { lowestYear, type MoneyRow, type MoneySettings } from "@/lib/lifeplan/mo
 import { manLabel } from "@/lib/lifeplan/moneyForm";
 import LifeplanMoney from "./LifeplanMoney";
 import LifeplanReview from "./LifeplanReview";
+import LifeplanPlans from "./LifeplanPlans";
+import { BASE_PLAN, incomeRateOf, type WorkPlan } from "@/lib/lifeplan/plans";
+import type { PlanChoice } from "@/lib/lifeplan/planStore";
 
 /**
  * ライフプラン(#493): 本人と家族の生年月から、年ごとの年齢・学年・節目と、その年の世の中を並べる。
@@ -135,6 +138,10 @@ export default function LifeplanView() {
   const [created, setCreated] = useState<Record<string, { id: string; seq: number }>>({});
   const [money, setMoney] = useState<MoneySettings | null>(null);
   const [moneyRows, setMoneyRows] = useState<MoneyRow[]>([]);
+  const [plans, setPlans] = useState<WorkPlan[]>([]);
+  const [choices, setChoices] = useState<PlanChoice[]>([]);
+  // 年表に重ねる案(#496)。選ばれていなければ、今年に選んだ案(無ければ今のまま)
+  const [roadmapPlanId, setRoadmapPlanId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const { ok, data } = await send("/api/lifeplan", "GET");
@@ -142,6 +149,8 @@ export default function LifeplanView() {
       setPeople(data.people as LifePerson[]);
       setNotes(data.notes as Record<number, string>);
       setMoney((data.money as MoneySettings | null) ?? null);
+      setPlans((data.plans as WorkPlan[] | undefined) ?? []);
+      setChoices((data.choices as PlanChoice[] | undefined) ?? []);
       setToday(String(data.today));
     }
     setLoaded(true);
@@ -154,6 +163,9 @@ export default function LifeplanView() {
   const decades = useMemo(() => buildRoadmap(people, thisYear), [people, thisYear]);
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const anchor = anchorOf(people);
+  const shownPlanId = roadmapPlanId ?? choices.find((c) => c.year === thisYear)?.planId ?? BASE_PLAN.id;
+  const roadmapPlan = [BASE_PLAN, ...plans].find((p) => p.id === shownPlanId) ?? BASE_PLAN;
+  const incomeRate = useCallback((y: number) => incomeRateOf(roadmapPlan, y), [roadmapPlan]);
   // お金の見通し(#495)。金額を入れる前は LifeplanMoney が空で渡すので、年表に「お金」を出さない
   const moneyByYear = useMemo(() => new Map(moneyRows.map((r) => [r.year, r])), [moneyRows]);
   const lowYear = lowestYear(moneyRows)?.year;
@@ -273,7 +285,31 @@ export default function LifeplanView() {
 
       {anchor && <LifeplanReview people={people} thisYear={thisYear} />}
 
-      {anchor && <LifeplanMoney people={people} saved={money} thisYear={thisYear} onSaved={setMoney} onRows={setMoneyRows} />}
+      {anchor && (
+        <LifeplanMoney
+          people={people}
+          saved={money}
+          thisYear={thisYear}
+          onSaved={setMoney}
+          onRows={setMoneyRows}
+          incomeRate={incomeRate}
+          planName={roadmapPlan.id === BASE_PLAN.id ? undefined : roadmapPlan.name}
+        />
+      )}
+
+      {anchor && (
+        <LifeplanPlans
+          people={people}
+          money={money}
+          plans={plans}
+          choices={choices}
+          thisYear={thisYear}
+          roadmapPlanId={roadmapPlan.id}
+          onPlans={setPlans}
+          onChoices={setChoices}
+          onRoadmap={(p) => setRoadmapPlanId(p.id)}
+        />
+      )}
 
       {anchor && (
         <section className="lp-roadmap" aria-label="年表">
