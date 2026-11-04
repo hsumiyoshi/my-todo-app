@@ -37,6 +37,7 @@ test("見通しに割合を当てる: 手取りだけを変え、年金と生活
   assert.equal(at(2027).living, 5_000_000);
   assert.equal(at(2055).income, 0, "65歳の年からは手取りなし");
   assert.equal(projectMoney([me], money, 2026, () => 1 / 3).find((r) => r.year === 2026)!.income, 2_000_000, "円に丸める");
+  assert.equal(projectMoney([me], { ...money, income: 1_234_567 }, 2026, () => 0.8).find((r) => r.year === 2026)!.income, 987_654, "端数は四捨五入する(987,653.6円)");
   assert.deepEqual(projectMoney([me], money, 2026), projectMoney([me], money, 2026, () => 1), "割合を渡さなければ今のまま");
 });
 
