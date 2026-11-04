@@ -45,6 +45,7 @@ const NAV_ITEMS: NavItem[] = [
   { kind: "nav", label: "依存図", path: "/deps" },
   { kind: "nav", label: "リファレンス", path: "/reference" },
   { kind: "nav", label: "お返し帳(もらった物・してもらったこと)", path: "/okaeshi" },
+  { kind: "nav", label: "ライフプラン(家族の年齢・節目と世の中の年表)", path: "/lifeplan" },
   { kind: "nav", label: "AIのおすすめ(リマインドと提案)", path: "/suggest" },
   { kind: "nav", label: "聞き取り(Omi から届いた会話)", path: "/voice" },
   { kind: "nav", label: "記録庫(位置・決済・アプリ・健康・閲覧)", path: "/lifelog" },
