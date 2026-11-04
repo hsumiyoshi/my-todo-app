@@ -203,6 +203,15 @@ export default function Sidebar() {
           <span className="nav-label">お返し帳</span>
         </Link>
         <Link
+          href="/lifeplan"
+          className={`nav-item ${pathname === "/lifeplan" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M1.5 8h13M4 5.5v5M8 4v8M12 5.5v5" />
+          </svg>
+          <span className="nav-label">ライフプラン</span>
+        </Link>
+        <Link
           href="/suggest"
           className={`nav-item ${pathname === "/suggest" ? "active" : ""}`}
         >

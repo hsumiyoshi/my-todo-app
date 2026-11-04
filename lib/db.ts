@@ -6,6 +6,7 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 import * as schema from "./schema";
 import { takesBackWithOptions } from "./answerTarget";
 import { setupOkaeshi } from "./okaeshi/schema";
+import { setupLifeplan } from "./lifeplan/schema";
 import { setupSuggest } from "./suggest/schema";
 
 const BOOTSTRAP_SQL = `
@@ -221,9 +222,11 @@ function createDb(): DB {
   sqlite.pragma("cache_size = -4000");
   sqlite.pragma("journal_size_limit = 1048576");
   sqlite.exec(BOOTSTRAP_SQL);
-  // 区画(プラグイン)の表。区画が自分の表を持つ(お返し帳 #382・AIのおすすめ #401)
+  // 区画(プラグイン)の表。区画が自分の表を持つ(お返し帳 #382・AIのおすすめ #401・ライフプラン #493)
   setupOkaeshi(sqlite);
   setupSuggest(sqlite);
+  // ライフプラン(#493)。家族の生年月と10年ごとのメモ。人間の画面だけが読む
+  setupLifeplan(sqlite);
 
   // seq(表示用の短いID T-<n>)の追加マイグレーション。既存行は挿入順で採番
   const columns = sqlite.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
