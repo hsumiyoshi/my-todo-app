@@ -32,7 +32,10 @@ check("the app records are accepted", res.status === 200 && (await res.json()).a
 
 await p.getByLabel("見る日").fill(DAY);
 await p.getByRole("button", { name: /^アプリ \d+$/ }).waitFor({ timeout: 10_000 });
-check("the app count leaves out the repeated closes", (await p.getByRole("button", { name: /^アプリ \d+$/ }).textContent()) === "アプリ 4");
+// 日を選んだ直後は、前に開いていた日(今日)の数がまだ出ている。選んだ日の数に変わるのを待ってから読む
+await p.getByRole("button", { name: "アプリ 4" }).waitFor({ timeout: 10_000 }).catch(() => {});
+const appCount = await p.getByRole("button", { name: /^アプリ \d+$/ }).textContent();
+check("the app count leaves out the repeated closes", appCount === "アプリ 4", appCount ?? "");
 check("the note stays hidden until the app filter is on", (await p.locator(".lifelog-hidden-closes").count()) === 0);
 await p.getByRole("button", { name: /^アプリ \d+$/ }).click();
 const rows = await p.locator(".lifelog-item").allTextContents();
