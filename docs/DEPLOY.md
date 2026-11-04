@@ -177,3 +177,16 @@ iPhone でプッシュ通知を受けるには: Safari でサイトを開く →
 ```bash
 fly secrets set -a sumiyoshi-todo DISPATCH_WEBHOOK_URL=https://... DISPATCH_WEBHOOK_SECRET=...
 ```
+
+## 家計アプリからの下書き(ライフプランのお金の見通し、#495)
+
+ライフプランの「家計アプリから下書きを読む」は、サーバーが家計アプリ(sumiyoshi-kakei)の `/api/lifeplan` に聞く。
+次の2つが無い時は、画面に「まだ設定されていません」と出る。ほかの機能は動く。
+
+| 変数 | 置く所 | 用途 |
+|---|---|---|
+| `KAKEI_URL` | sumiyoshi-todo | 家計アプリの行き先(`https://sumiyoshi-kakei.fly.dev`) |
+| `KAKEI_LIFEPLAN_TOKEN` | sumiyoshi-todo と sumiyoshi-kakei の両方 | 同じ値を置く。家計アプリの MCP の鍵とは別にする |
+
+鍵は `openssl rand -hex 32` で作る。チャットやコミットに値を書かない。
+秘密の設定は本番を変えるので、人間のチャットでの承認の後に行う。

@@ -10531,3 +10531,145 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lp-source {
   margin: 10px 0 0;
 }
+
+/* ---- ライフプランのお金の見通し(#495) ---- */
+.lp-h3 {
+  margin: 14px 0 0;
+  font-size: var(--fs-md);
+}
+.lp-yen {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.lp-yen input {
+  width: 7em;
+  text-align: right;
+}
+.lp-narrow .lp-yen input {
+  width: 3.5em;
+}
+.lp-pension {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.lp-school {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.lp-school th,
+.lp-school td {
+  padding: 4px 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+.lp-school select {
+  font-size: var(--fs-sm);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+.lp-draft-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.lp-money-sum {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.lp-money-sum p {
+  margin: 0 0 4px;
+}
+.lp-money {
+  margin-top: 2px;
+}
+.lp-money.is-low {
+  font-weight: 600;
+}
+.lp-money.is-minus {
+  color: var(--danger);
+}
+
+/* ---- ライフプランの棚卸し(#494) ---- */
+.lp-year-pick {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.lp-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.lp-qa {
+  margin: 8px 0 0;
+  padding-left: 0;
+  list-style: none;
+}
+.lp-qa li {
+  margin-bottom: 12px;
+}
+.lp-q {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.lp-prev {
+  margin: 4px 0 0;
+  padding-left: 8px;
+  border-left: 3px solid var(--border);
+  white-space: pre-wrap;
+}
+.lp-retired ul {
+  margin: 6px 0 0;
+  padding-left: 1.2em;
+}
+.lp-retired p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+.lp-qedit-list {
+  margin: 8px 0;
+  padding-left: 1.6em;
+}
+.lp-qedit-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+.lp-qedit-list input {
+  flex: 1 1 16em;
+  font-size: var(--fs-md);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+.lp-qedit-tools {
+  display: inline-flex;
+  gap: 10px;
+}
+.lp-time .lp-field input {
+  width: 4.5em;
+  text-align: right;
+}
+.lp-warn {
+  color: var(--danger);
+}
