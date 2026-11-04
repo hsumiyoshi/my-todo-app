@@ -34,6 +34,7 @@ const SETTINGS: WeeklySettings = {
   places: [{ name: "家", ...HOME, radiusM: 150 }],
   sideJob: { hosts: ["claude.ai", "github.com"], apps: ["Claude"] },
   aiRead: true,
+  weather: false,
 };
 const input = (over: Partial<WeekInput>): WeekInput => ({
   weekStart: "2031-07-07",
@@ -77,6 +78,9 @@ test("場所: 点から次の点までを前の点の名札で数え、最後の
     steps: null,
     distanceKm: null,
     floors: null,
+    sleep: null,
+    mood: null,
+    weather: null,
   });
   assert.deepEqual(w.total.placeMin, { 家: 1560, 外: 600, 不明: 0 });
   assert.deepEqual(w.average.placeMin, { 家: 780, 外: 300, 不明: 0 }, "今日までの2日で割る");
@@ -196,6 +200,8 @@ test("アプリの回数と健康: 週の合計は多い順。平均は、アプ
     steps: 2,
     distanceKm: 2,
     floors: 1,
+    sleep: 0,
+    mood: 0,
   });
   assert.equal(buildWeek(input({})).average.steps, null, "健康の無い週の平均は null");
 });
@@ -204,7 +210,7 @@ test("設定: 名札は名前を重ねず、「外」「不明」は使えない
   reset();
   assert.deepEqual(
     getWeeklySettings(),
-    { places: [], sideJob: { hosts: [], apps: [] }, aiRead: true },
+    { places: [], sideJob: { hosts: [], apps: [] }, aiRead: true, weather: true },
     "AI の口は、人間が止めるまで開いている",
   );
   const s = saveWeeklySettings({

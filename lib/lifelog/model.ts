@@ -2,8 +2,8 @@
  * 記録庫(#406)の型と決まり。画面からも読むので、データベースに触らない
  */
 
-/** location: 位置 / payment: 決済 / app: アプリ利用 / health: 健康(1日1件) / web: 閲覧 */
-export const KINDS = ["location", "payment", "app", "health", "web"] as const;
+/** location: 位置 / payment: 決済 / app: アプリ利用 / health: 健康(1日1件) / web: 閲覧 / mood: 気分(1日1件。#497) */
+export const KINDS = ["location", "payment", "app", "health", "web", "mood"] as const;
 export type LifelogKind = (typeof KINDS)[number];
 
 export const KIND_LABELS: Record<LifelogKind, string> = {
@@ -12,6 +12,7 @@ export const KIND_LABELS: Record<LifelogKind, string> = {
   app: "アプリ",
   health: "健康",
   web: "閲覧",
+  mood: "気分",
 };
 
 export interface LocationData {
@@ -64,7 +65,51 @@ export interface WebData {
   local?: boolean;
 }
 
-export type LifelogData = LocationData | PaymentData | AppData | HealthData | WebData;
+/** 気分(#497)。1日1回、5段階を1つ押す。押さなかった日は比べる対象から外す */
+export interface MoodData {
+  /** 1(とても悪い)〜5(とても良い) */
+  score: number;
+}
+export const MOOD_SCORES = [1, 2, 3, 4, 5] as const;
+export const MOOD_LABELS: Record<number, string> = { 1: "とても悪い", 2: "悪い", 3: "ふつう", 4: "良い", 5: "とても良い" };
+export const MOOD_FACES: Record<number, string> = { 1: "😣", 2: "🙁", 3: "😐", 4: "🙂", 5: "😄" };
+
+/** 睡眠の目安(#497)。夜に最後に触った時刻から、朝に最初に触った時刻まで。時刻は日本時間の HH:MM */
+export interface SleepEstimate {
+  bed: string;
+  wake: string;
+  min: number;
+}
+
+/** その日の天気(#497)。Open-Meteo の日ごとの値 */
+export interface WeatherDay {
+  /** WMO の天気の番号 */
+  code: number;
+  label: string;
+  /** 最高・最低気温(℃) */
+  tmax: number | null;
+  tmin: number | null;
+  /** 降水量(mm) */
+  precipMm: number | null;
+}
+
+/** WMO の天気の番号 → 日本語 */
+export function weatherLabel(code: number): string {
+  if (code === 0) return "快晴";
+  if (code === 1) return "晴れ";
+  if (code === 2) return "晴れ時々曇り";
+  if (code === 3) return "曇り";
+  if (code === 45 || code === 48) return "霧";
+  if (code >= 51 && code <= 57) return "霧雨";
+  if (code >= 61 && code <= 67) return "雨";
+  if (code >= 71 && code <= 77) return "雪";
+  if (code >= 80 && code <= 82) return "にわか雨";
+  if (code === 85 || code === 86) return "にわか雪";
+  if (code >= 95 && code <= 99) return "雷雨";
+  return "不明";
+}
+
+export type LifelogData = LocationData | PaymentData | AppData | HealthData | WebData | MoodData;
 
 export interface LifelogEvent {
   id: number;
@@ -87,11 +132,13 @@ export interface LifelogPlace {
   radiusM: number;
 }
 
-/** 集計の設定。名札・副業の印(閲覧のサイトとアプリ)・AIに週の集計の数を見せるか */
+/** 集計の設定。名札・副業の印(閲覧のサイトとアプリ)・AIに週の集計の数を見せるか・天気を聞くか */
 export interface WeeklySettings {
   places: LifelogPlace[];
   sideJob: { hosts: string[]; apps: string[] };
   aiRead: boolean;
+  /** その日いた場所を約10kmに丸めて、天気のサービス(Open-Meteo)に聞く(#497) */
+  weather: boolean;
 }
 
 /** どの名札の範囲にも入らない点 */
@@ -121,6 +168,12 @@ export interface WeekDay {
   steps: number | null;
   distanceKm: number | null;
   floors: number | null;
+  /** 睡眠の目安(#497)。この日の朝に起きた分。分からなければ null */
+  sleep: SleepEstimate | null;
+  /** 気分(#497)。押さなかった日は null。AIの読む口には出さない */
+  mood: number | null;
+  /** 天気(#497)。聞けなかった日は null */
+  weather: WeatherDay | null;
 }
 
 /**
@@ -136,9 +189,18 @@ export interface WeekSummary {
   placeNames: string[];
   days: WeekDay[];
   total: { placeMin: Record<string, number>; sideJobMin: number; appOpens: Record<string, number>; steps: number; distanceKm: number; floors: number };
-  /** 1日の平均。時間とアプリは今日までの日数、健康は値のある日数で割る(averageOver) */
-  average: { placeMin: Record<string, number>; sideJobMin: number; appOpens: Record<string, number>; steps: number | null; distanceKm: number | null; floors: number | null };
-  averageOver: { time: number; steps: number; distanceKm: number; floors: number };
+  /** 1日の平均。時間とアプリは今日までの日数、健康・睡眠・気分は値のある日数で割る(averageOver) */
+  average: {
+    placeMin: Record<string, number>;
+    sideJobMin: number;
+    appOpens: Record<string, number>;
+    steps: number | null;
+    distanceKm: number | null;
+    floors: number | null;
+    sleepMin: number | null;
+    mood: number | null;
+  };
+  averageOver: { time: number; steps: number; distanceKm: number; floors: number; sleep: number; mood: number };
 }
 
 /** 1回に受ける件数の上限(Edge の拡張がまとめて送る) */

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { showToast } from "./taskActions";
-import { addDays, weekStartOf, type LifelogPlace, type WeekSummary, type WeeklySettings } from "@/lib/lifelog/model";
+import { addDays, MOOD_FACES, MOOD_LABELS, weekStartOf, type LifelogPlace, type WeekSummary, type WeeklySettings } from "@/lib/lifelog/model";
 
 /**
  * 記録庫の週の集計(#448)。人間は毎週、記録を見る前に数を予想し、この表と比べる。
@@ -116,6 +116,47 @@ function WeekTables({ week }: { week: WeekSummary }) {
           </tfoot>
         </table>
       </div>
+
+      <h3>睡眠・気分・天気</h3>
+      <div className="lifelog-week-scroll">
+        <table className="lifelog-week-table" aria-label="睡眠・気分・天気">
+          <thead>
+            <tr>
+              <th>日</th>
+              <th>睡眠</th>
+              <th>寝た〜起きた</th>
+              <th>気分</th>
+              <th>天気</th>
+              <th>気温</th>
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((d) => (
+              <tr key={d.day} className={d.future ? "future" : undefined}>
+                <th>{dayLabel(d.day)}</th>
+                <td>{d.sleep ? hm(d.sleep.min) : d.future ? "" : "—"}</td>
+                <td>{d.sleep ? `${d.sleep.bed}〜${d.sleep.wake}` : ""}</td>
+                <td title={d.mood !== null ? MOOD_LABELS[d.mood] : undefined}>{d.mood !== null ? `${MOOD_FACES[d.mood]} ${d.mood}` : d.future ? "" : "—"}</td>
+                <td>{d.weather ? `${d.weather.label}${d.weather.precipMm ? ` ${d.weather.precipMm}mm` : ""}` : d.future ? "" : "—"}</td>
+                <td>{d.weather && d.weather.tmax !== null && d.weather.tmin !== null ? `${Math.round(d.weather.tmax)}/${Math.round(d.weather.tmin)}℃` : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th>平均</th>
+              <td>{week.average.sleepMin !== null ? `${hm(week.average.sleepMin)}(${week.averageOver.sleep}日)` : "—"}</td>
+              <td></td>
+              <td>{week.average.mood !== null ? `${week.average.mood}(${week.averageOver.mood}日)` : "—"}</td>
+              <td></td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="lifelog-note">
+        睡眠は、夜に最後にスマホやPCを触った時刻から、朝に最初に触った時刻までの目安です。記録するアプリが少ないと粗くなります。気分を押していない日は、平均に入れません。
+      </p>
 
       <h3>アプリを開いた回数</h3>
       {apps.length === 0 ? (
@@ -333,7 +374,16 @@ function TallySettings({ onChanged }: { onChanged: () => void }) {
         AIに週の集計の数を見せる(MCP の lifelog_week)
       </label>
       <p className="lifelog-note">
-        見せるのは上の表の数と、名札の名前・アプリ名だけです。位置・URL・題名・場所名・決済は見せません。外すと、AIが読もうとしても断ります。
+        見せるのは上の表の数と、名札の名前・アプリ名だけです。位置・URL・題名・場所名・決済・気分は見せません。外すと、AIが読もうとしても断ります。
+      </p>
+
+      <h4>天気</h4>
+      <label className="lifelog-ai-read">
+        <input type="checkbox" checked={settings.weather} onChange={(e) => void save({ weather: e.target.checked })} />
+        その日の天気を残す(Open-Meteo に聞く)
+      </label>
+      <p className="lifelog-note">
+        その日いた場所を約10kmの粗さに丸めて、天気のサービスに聞きます。細かい位置は送りません。外すと、新しく聞くのを止めます。
       </p>
 
       {picking && (

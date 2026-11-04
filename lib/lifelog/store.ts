@@ -18,6 +18,7 @@ import {
   type LifelogEvent,
   type LifelogKind,
   type LocationData,
+  type MoodData,
   type PaymentData,
   type WebData,
 } from "./model";
@@ -237,6 +238,13 @@ function fromOverland(f: unknown): Record<string, unknown> | null {
   return { type: "location", at: p.timestamp, lat, lon, accuracy: p.horizontal_accuracy, speed: p.speed, motion: p.motion };
 }
 
+/** 気分の数を確かめる。ショートカットのメニューは「4」のように文字で送る */
+function moodScore(v: unknown): number {
+  const n = typeof v === "string" ? Number(v.normalize("NFKC").trim()) : Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw new ValidationError("気分の score は 1〜5 で送ってください");
+  return n;
+}
+
 interface Parsed {
   kind: LifelogKind;
   at: string;
@@ -271,6 +279,12 @@ function parseOne(x: unknown, now: Date): Parsed | null {
     if (floors !== null) data.floors = Math.round(floors);
     if (unread.length) data.unread = unread;
     return { kind, at, day: o.date, data, dedupe: `health:${o.date}` };
+  }
+  if (kind === "mood") {
+    // 気分(#497)は1日1件。同じ日に送り直すと書き換える。時刻が無ければ受けた時刻にする
+    const at = o.at === undefined || o.at === null || o.at === "" ? now.toISOString() : parseAt(o.at, now);
+    const day = jstDay(at);
+    return { kind, at, day, data: { score: moodScore(o.score) }, dedupe: `mood:${day}` };
   }
   const at = parseAt(o.at, now);
   const day = jstDay(at);
@@ -327,7 +341,7 @@ function parseOne(x: unknown, now: Date): Parsed | null {
 
 /**
  * 記録を受ける。1件のオブジェクト({ type, ... })か、{ events: [...] } でまとめて送る。
- * 同じ記録の送り直しは1回だけ残す。健康は同じ日を送り直すと書き換える。
+ * 同じ記録の送り直しは1回だけ残す。健康と気分は同じ日を送り直すと書き換える。
  * 形の違う記録が1件でもあれば、どれも残さずに断る(何件目かを返す)
  */
 export function receive(body: unknown, now = new Date()): { added: number; duplicates: number; skipped: number } {
@@ -388,9 +402,9 @@ function store(parsed: (Parsed | null)[], now: Date): { added: number; duplicate
       if (!p) continue;
       const data = JSON.stringify(p.data);
       const r =
-        p.kind === "health"
+        p.kind === "health" || p.kind === "mood"
           ? tx.run(sql`INSERT INTO lifelog_events (kind, at, day, data, dedupe_key, received_at) VALUES (${p.kind}, ${p.at}, ${p.day}, ${data}, ${p.dedupe}, ${received})
-              ON CONFLICT(dedupe_key) DO UPDATE SET data = excluded.data, received_at = excluded.received_at`)
+              ON CONFLICT(dedupe_key) DO UPDATE SET data = excluded.data, at = excluded.at, received_at = excluded.received_at`)
           : tx.run(sql`INSERT OR IGNORE INTO lifelog_events (kind, at, day, data, dedupe_key, received_at) VALUES (${p.kind}, ${p.at}, ${p.day}, ${data}, ${p.dedupe}, ${received})`);
       if (r.changes > 0) added++;
       else duplicates++;
@@ -418,13 +432,32 @@ export function dropRepeatedCloses(events: LifelogEvent[]): { events: LifelogEve
   return { events: kept, hidden: events.length - kept.length };
 }
 
-/** 1日分。健康は上に分け、ほかは時刻順。続いた「閉じた」は除き、除いた数を hiddenCloses で返す(#446) */
-export function listDay(day: unknown): { day: string; events: LifelogEvent[]; health: HealthData | null; hiddenCloses: number } {
+/** 1日分。健康と気分は上に分け、ほかは時刻順。続いた「閉じた」は除き、除いた数を hiddenCloses で返す(#446) */
+export function listDay(day: unknown): { day: string; events: LifelogEvent[]; health: HealthData | null; mood: number | null; hiddenCloses: number } {
   if (!isDay(day)) throw new ValidationError("day は YYYY-MM-DD で送ってください");
   const rows = getLifelogDb().all<Row>(sql`SELECT id, kind, at, day, data FROM lifelog_events WHERE day = ${day} ORDER BY at, id`).map(toEvent);
   const health = rows.find((e) => e.kind === "health");
-  const { events, hidden } = dropRepeatedCloses(rows.filter((e) => e.kind !== "health"));
-  return { day, events, health: health ? (health.data as HealthData) : null, hiddenCloses: hidden };
+  const mood = rows.find((e) => e.kind === "mood");
+  const { events, hidden } = dropRepeatedCloses(rows.filter((e) => e.kind !== "health" && e.kind !== "mood"));
+  return { day, events, health: health ? (health.data as HealthData) : null, mood: mood ? (mood.data as MoodData).score : null, hiddenCloses: hidden };
+}
+
+/**
+ * 画面から気分を押す(#497)。null で消す。今日より先の日には付けない。
+ * 今日の分は押した時刻、前の日の分はその日の21時の記録にする
+ */
+export function setMood(day: unknown, score: unknown, now = new Date()): number | null {
+  if (!isDay(day)) throw new ValidationError("day は YYYY-MM-DD で送ってください");
+  const today = jstDay(now.toISOString());
+  if (day > today) throw new ValidationError("先の日の気分は付けられません");
+  if (score === null) {
+    getLifelogDb().run(sql`DELETE FROM lifelog_events WHERE kind = 'mood' AND day = ${day}`);
+    return null;
+  }
+  const at = day === today ? now.toISOString() : new Date(`${day}T21:00:00+09:00`).toISOString();
+  const n = moodScore(score);
+  store([{ kind: "mood", at, day, data: { score: n }, dedupe: `mood:${day}` }], now);
+  return n;
 }
 
 /** 記録のある日(新しい順)と、種類ごとの件数 */

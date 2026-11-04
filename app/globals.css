@@ -10673,3 +10673,36 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lp-warn {
   color: var(--danger);
 }
+
+/* ---- 記録庫の気分(#497) ---- */
+.lifelog-mood {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.lifelog-mood-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.lifelog-mood-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.lifelog-mood-btn.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+}
+.lifelog-mood-none {
+  flex-basis: 100%;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
