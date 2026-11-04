@@ -17,7 +17,7 @@ async function put(url: string, body: unknown): Promise<{ ok: boolean; data: Rec
 }
 
 /** 問いを直す欄。並び替え・外す・まとめて貼る */
-function QuestionEditor({ initial, onSaved, onCancel }: { initial: ReviewQuestion[]; onSaved: () => void; onCancel?: () => void }) {
+function QuestionEditor({ initial, onSaved, onCancel }: { initial: ReviewQuestion[]; onSaved: () => Promise<void>; onCancel?: () => void }) {
   const [items, setItems] = useState(initial.filter((q) => !q.retired).map((q) => ({ id: q.id as number | null, text: q.text })));
   const [paste, setPaste] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +46,7 @@ function QuestionEditor({ initial, onSaved, onCancel }: { initial: ReviewQuestio
     setError(null);
     setPaste("");
     showToast({ text: "問いを残しました" });
-    onSaved();
+    await onSaved();
   };
   return (
     <div className="lp-qedit">
@@ -116,11 +116,13 @@ export default function LifeplanReview({ people, thisYear }: { people: LifePerso
     void load();
   }, [load]);
 
+  // 年を替えた直後は、前に開いた年の中身が残っている。開いた年の中身が届くまで出さない(古い答えの欄に書くと、別の年に残るため)
+  const view = data && data.year === year ? data : null;
   const key = who === null ? "" : String(who);
-  const mine = data?.answers[key] ?? {};
-  const before = data?.prev[key] ?? {};
-  const savedTime = useMemo(() => data?.time[key] ?? {}, [data, key]);
-  const prevTime: TimeUse = data?.prevTime[key] ?? {};
+  const mine = view?.answers[key] ?? {};
+  const before = view?.prev[key] ?? {};
+  const savedTime = useMemo(() => view?.time[key] ?? {}, [view, key]);
+  const prevTime: TimeUse = view?.prevTime[key] ?? {};
   useEffect(() => {
     setHours(Object.fromEntries(TIME_KEYS.map((k) => [k, savedTime[k] === undefined ? "" : String(savedTime[k])])) as Record<TimeKey, string>);
   }, [savedTime]);
@@ -149,8 +151,8 @@ export default function LifeplanReview({ people, thisYear }: { people: LifePerso
 
   if (answerers.length === 0) return null;
   const person = answerers.find((p) => p.id === who) ?? answerers[0];
-  const active = (data?.questions ?? []).filter((q) => !q.retired);
-  const retired = (data?.questions ?? []).filter((q) => q.retired);
+  const active = (view?.questions ?? []).filter((q) => !q.retired);
+  const retired = (view?.questions ?? []).filter((q) => q.retired);
 
   return (
     <section className="lp-card" aria-label="棚卸し">
@@ -178,96 +180,101 @@ export default function LifeplanReview({ people, thisYear }: { people: LifePerso
       )}
       {person.relation === "配偶者" && <p className="small muted">{person.name}の答えは、あなたが代わりに入れます。</p>}
 
-      {data && (active.length === 0 || editingQ) ? (
+      {!view ? (
+        <p className="small muted">読み込んでいます</p>
+      ) : active.length === 0 || editingQ ? (
         <>
           <h3 className="lp-h3">{active.length === 0 ? "まず問いを貼ってください" : "問いを直す"}</h3>
           <QuestionEditor
             initial={active}
-            onSaved={() => {
+            onSaved={async () => {
+              // 読み直してから閉じる(閉じてから読むと、直す前の並びが一瞬出る)
+              await load();
               setEditingQ(false);
-              void load();
             }}
             onCancel={active.length > 0 ? () => setEditingQ(false) : undefined}
           />
         </>
       ) : (
-        data && (
-          <>
-            <div className="lp-roadmap-head">
-              <h3 className="lp-h3">
-                {person.name}の{year}年({active.length}問)
-              </h3>
-              <button className="lp-link small" onClick={() => setEditingQ(true)}>
-                問いを直す
-              </button>
-            </div>
-            <ol className="lp-qa">
-              {active.map((q, i) => (
-                <li key={q.id}>
-                  <label className="lp-q" htmlFor={`lp-a-${q.id}`}>
-                    Q{i + 1}. {q.text}
-                  </label>
-                  <textarea
-                    id={`lp-a-${q.id}`}
-                    className="lp-note"
-                    rows={2}
-                    defaultValue={mine[String(q.id)] ?? ""}
-                    key={`${year}:${key}:${q.id}:${mine[String(q.id)] ?? ""}`}
-                    onBlur={(e) => saveAnswer(q.id, e.target.value)}
-                    placeholder="離れると残ります"
-                  />
-                  <p className="lp-prev small">
-                    <span className="muted">{year - 1}年:</span> {before[String(q.id)] ?? <span className="muted">まだ答えていません</span>}
-                  </p>
-                </li>
-              ))}
-            </ol>
-            {retired.length > 0 && (
-              <details className="lp-retired">
-                <summary className="small">外した問いの答え({retired.length}問)</summary>
-                <ul>
-                  {retired.map((q) => (
-                    <li key={q.id} className="small">
-                      <b>{q.text}</b>
-                      {mine[String(q.id)] && (
-                        <p>
-                          <span className="muted">{year}年:</span> {mine[String(q.id)]}
-                        </p>
-                      )}
-                      {before[String(q.id)] && (
-                        <p>
-                          <span className="muted">{year - 1}年:</span> {before[String(q.id)]}
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </>
-        )
+        <>
+          <div className="lp-roadmap-head">
+            <h3 className="lp-h3">
+              {person.name}の{year}年({active.length}問)
+            </h3>
+            <button className="lp-link small" onClick={() => setEditingQ(true)}>
+              問いを直す
+            </button>
+          </div>
+          <ol className="lp-qa">
+            {active.map((q, i) => (
+              <li key={q.id}>
+                <label className="lp-q" htmlFor={`lp-a-${q.id}`}>
+                  Q{i + 1}. {q.text}
+                </label>
+                <textarea
+                  id={`lp-a-${q.id}`}
+                  className="lp-note"
+                  rows={2}
+                  defaultValue={mine[String(q.id)] ?? ""}
+                  key={`${year}:${key}:${q.id}:${mine[String(q.id)] ?? ""}`}
+                  onBlur={(e) => saveAnswer(q.id, e.target.value)}
+                  placeholder="離れると残ります"
+                />
+                <p className="lp-prev small">
+                  <span className="muted">{year - 1}年:</span> {before[String(q.id)] ?? <span className="muted">まだ答えていません</span>}
+                </p>
+              </li>
+            ))}
+          </ol>
+          {retired.length > 0 && (
+            <details className="lp-retired">
+              <summary className="small">外した問いの答え({retired.length}問)</summary>
+              <ul>
+                {retired.map((q) => (
+                  <li key={q.id} className="small">
+                    <b>{q.text}</b>
+                    {mine[String(q.id)] && (
+                      <p>
+                        <span className="muted">{year}年:</span> {mine[String(q.id)]}
+                      </p>
+                    )}
+                    {before[String(q.id)] && (
+                      <p>
+                        <span className="muted">{year - 1}年:</span> {before[String(q.id)]}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
       )}
 
-      <h3 className="lp-h3">1週間の時間の使い方(時間/週)</h3>
-      <div className="lp-form lp-time">
-        {TIME_KEYS.map((k) => (
-          <label key={k} className="lp-field lp-narrow">
-            {TIME_LABEL[k]}
-            <input
-              inputMode="decimal"
-              value={hours[k]}
-              onChange={(e) => setHours({ ...hours, [k]: e.target.value.replace(/[^\d.]/g, "") })}
-              onBlur={saveTime}
-              aria-label={`${TIME_LABEL[k]}の時間`}
-            />
-            <span className="small muted">{prevTime[k] !== undefined ? `${year - 1}年 ${prevTime[k]}` : `${year - 1}年 —`}</span>
-          </label>
-        ))}
-      </div>
-      <p className={`small ${diff !== 0 && total > 0 ? "lp-warn" : "muted"}`} aria-label="時間の合計">
-        合計 {total}時間
-        {total > 0 && (diff === 0 ? `(1週間の${WEEK_HOURS}時間ちょうど)` : diff < 0 ? `(1週間の${WEEK_HOURS}時間より${-diff}時間少ない)` : `(1週間の${WEEK_HOURS}時間より${diff}時間多い)`)}
-      </p>
+      {view && (
+        <>
+          <h3 className="lp-h3">1週間の時間の使い方(時間/週)</h3>
+          <div className="lp-form lp-time">
+            {TIME_KEYS.map((k) => (
+              <label key={k} className="lp-field lp-narrow">
+                {TIME_LABEL[k]}
+                <input
+                  inputMode="decimal"
+                  value={hours[k]}
+                  onChange={(e) => setHours({ ...hours, [k]: e.target.value.replace(/[^\d.]/g, "") })}
+                  onBlur={saveTime}
+                  aria-label={`${TIME_LABEL[k]}の時間`}
+                />
+                <span className="small muted">{prevTime[k] !== undefined ? `${year - 1}年 ${prevTime[k]}` : `${year - 1}年 —`}</span>
+              </label>
+            ))}
+          </div>
+          <p className={`small ${diff !== 0 && total > 0 ? "lp-warn" : "muted"}`} aria-label="時間の合計">
+            合計 {total}時間
+            {total > 0 && (diff === 0 ? `(1週間の${WEEK_HOURS}時間ちょうど)` : diff < 0 ? `(1週間の${WEEK_HOURS}時間より${-diff}時間少ない)` : `(1週間の${WEEK_HOURS}時間より${diff}時間多い)`)}
+          </p>
+        </>
+      )}
     </section>
   );
 }
