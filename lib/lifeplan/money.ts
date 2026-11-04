@@ -97,9 +97,10 @@ export interface MoneyRow {
 
 /**
  * 今年から、軸の人が100歳の手前になる年までの見通し。今年も1年分として数える。
- * 始まりの残高は 現金・預金 + 積立 + 運用 − 借入
+ * 始まりの残高は 現金・預金 + 積立 + 運用 − 借入。
+ * incomeRate は働き方の案(#496)の、その年の手取りの割合(1 = 今のまま)
  */
-export function projectMoney(people: LifePerson[], settings: MoneySettings, thisYear: number): MoneyRow[] {
+export function projectMoney(people: LifePerson[], settings: MoneySettings, thisYear: number, incomeRate: (year: number) => number = () => 1): MoneyRow[] {
   const anchor = anchorOf(people);
   if (!anchor) return [];
   const start = birthYearOf(anchor);
@@ -107,7 +108,7 @@ export function projectMoney(people: LifePerson[], settings: MoneySettings, this
   let balance = b.cash + b.reserves + b.investments - b.loans;
   const rows: MoneyRow[] = [];
   for (let year = Math.max(thisYear, start); year < start + SPAN_YEARS; year++) {
-    const income = year - start < settings.retireAge ? settings.income : 0;
+    const income = year - start < settings.retireAge ? Math.round(settings.income * incomeRate(year)) : 0;
     let pension = 0;
     let education = 0;
     for (const p of people) {

@@ -51,6 +51,10 @@
   --viz-surface: #ffffff;
   --viz-series-1: #2a78d6;
   --viz-series-2: #eb6834;
+  /* 3〜5 は働き方の案(#496)の線。白地で3:1に届かないので、凡例と比べる表を必ず添える(検証の道具で確かめた) */
+  --viz-series-3: #1baf7a;
+  --viz-series-4: #eda100;
+  --viz-series-5: #e87ba4;
   --viz-grid: #ececea;
   --viz-axis: #d9d9d6;
   --viz-muted: #9b9ea5;
@@ -90,6 +94,9 @@
     --viz-surface: #191a1e;
     --viz-series-1: #3987e5;
     --viz-series-2: #d95926;
+    --viz-series-3: #199e70;
+    --viz-series-4: #c98500;
+    --viz-series-5: #d55181;
     --viz-grid: #24262a;
     --viz-axis: #32353b;
     --viz-muted: #7c8087;
@@ -10704,5 +10711,166 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lifelog-mood-none {
   flex-basis: 100%;
   font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+/* ---- ライフプランの働き方の案(#496) ---- */
+.lp-plan {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.lp-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lp-plan-head input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+.lp-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 6px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.lp-period input {
+  width: 4.2em;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: right;
+}
+.lp-presets {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 10px;
+}
+.lp-plan-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.lp-plan-table {
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.lp-plan-table th,
+.lp-plan-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: normal;
+}
+.lp-plan-table thead th {
+  color: var(--text-2);
+}
+.lp-plan-table tbody th {
+  font-weight: 600;
+}
+.lp-plan-table tr.is-chosen {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.lp-minus {
+  color: var(--danger);
+}
+.lp-chart-key {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.lp-chart {
+  margin-top: 12px;
+}
+.lp-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.lp-chart-box {
+  position: relative;
+}
+.lp-chart-box svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--viz-surface);
+  touch-action: pan-y;
+}
+.lp-chart-box svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lp-chart-grid {
+  stroke: var(--viz-grid);
+  stroke-width: 1;
+}
+.lp-chart-zero {
+  stroke: var(--viz-axis);
+  stroke-width: 1;
+}
+.lp-chart-tick {
+  fill: var(--text-3);
+  font-size: 11px;
+}
+.lp-chart-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.lp-chart-cross {
+  stroke: var(--viz-muted);
+  stroke-width: 1;
+}
+.lp-chart-dot {
+  stroke: var(--viz-surface);
+  stroke-width: 2;
+}
+.lp-chart-tip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.lp-choices {
+  margin: 6px 0 0;
+  padding-left: 1.2em;
+  font-size: var(--fs-sm);
+}
+.lp-plan-note {
+  margin: 0 0 4px;
   color: var(--text-2);
 }

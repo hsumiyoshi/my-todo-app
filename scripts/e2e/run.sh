@@ -13,6 +13,10 @@ PORT="${E2E_PORT:-4024}"
 export E2E_BASE="http://127.0.0.1:${PORT}"
 export E2E_PASSWORD="testpass"
 export E2E_TOKEN="testtoken"
+# サーバー・種まき・テストの台本を、本番(fly.toml の TZ)と同じ日本時間で動かす。
+# UTC のままだと、日本時間の0〜9時にサーバーと画面で「今日」がずれ、画面の組み立てで文字が食い違う(React のエラー #418)。
+# サーバーだけ日本時間にすると、台本が UTC で数えた「明日」とずれる(r2ui が落ちた)
+export TZ=Asia/Tokyo
 mkdir -p "$ROOT/scripts/e2e/out"
 FAILED=0
 
@@ -52,6 +56,7 @@ SETS=(
   "e2e:lp493"
   "e2e:lp494"
   "e2e:lp495"
+  "e2e:lp496"
   "e2e:ld457"
   "e2e:pr458"
   "e2e:wa460"
