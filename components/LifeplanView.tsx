@@ -20,6 +20,9 @@ import {
   type Sex,
 } from "@/lib/lifeplan/model";
 import { BIRTHS_SOURCE, LIFE_TABLE_SOURCE } from "@/lib/lifeplan/stats";
+import { lowestYear, type MoneyRow, type MoneySettings } from "@/lib/lifeplan/money";
+import { manLabel } from "@/lib/lifeplan/moneyForm";
+import LifeplanMoney from "./LifeplanMoney";
 
 /**
  * ライフプラン(#493): 本人と家族の生年月から、年ごとの年齢・学年・節目と、その年の世の中を並べる。
@@ -129,12 +132,15 @@ export default function LifeplanView() {
   const [editing, setEditing] = useState<number | null>(null);
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const [created, setCreated] = useState<Record<string, { id: string; seq: number }>>({});
+  const [money, setMoney] = useState<MoneySettings | null>(null);
+  const [moneyRows, setMoneyRows] = useState<MoneyRow[]>([]);
 
   const load = useCallback(async () => {
     const { ok, data } = await send("/api/lifeplan", "GET");
     if (ok) {
       setPeople(data.people as LifePerson[]);
       setNotes(data.notes as Record<number, string>);
+      setMoney((data.money as MoneySettings | null) ?? null);
       setToday(String(data.today));
     }
     setLoaded(true);
@@ -147,6 +153,9 @@ export default function LifeplanView() {
   const decades = useMemo(() => buildRoadmap(people, thisYear), [people, thisYear]);
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const anchor = anchorOf(people);
+  // お金の見通し(#495)。金額を入れる前は LifeplanMoney が空で渡すので、年表に「お金」を出さない
+  const moneyByYear = useMemo(() => new Map(moneyRows.map((r) => [r.year, r])), [moneyRows]);
+  const lowYear = lowestYear(moneyRows)?.year;
 
   const body = (d: Draft) => ({ name: d.name, relation: d.relation, birthYm: d.birthYm, birthDay: d.birthDay || null, sex: d.sex || null });
   const add = async (d: Draft) => {
@@ -261,6 +270,8 @@ export default function LifeplanView() {
         </details>
       </section>
 
+      {anchor && <LifeplanMoney people={people} saved={money} thisYear={thisYear} onSaved={setMoney} onRows={setMoneyRows} />}
+
       {anchor && (
         <section className="lp-roadmap" aria-label="年表">
           <div className="lp-roadmap-head">
@@ -357,6 +368,14 @@ export default function LifeplanView() {
                             );
                           })}
                         </ul>
+                      )}
+                      {moneyByYear.has(row.year) && (
+                        <div className={`lp-money small ${row.year === lowYear ? "is-low" : ""} ${moneyByYear.get(row.year)!.balance < 0 ? "is-minus" : ""}`}>
+                          お金: 残高 {manLabel(moneyByYear.get(row.year)!.balance)}
+                          {moneyByYear.get(row.year)!.education > 0 && `・教育費 ${manLabel(moneyByYear.get(row.year)!.education)}`}
+                          {moneyByYear.get(row.year)!.pension > 0 && `・年金 ${manLabel(moneyByYear.get(row.year)!.pension)}`}
+                          {row.year === lowYear && "(一番少ない年)"}
+                        </div>
                       )}
                       {(row.births || row.events.length > 0 || row.periods.length > 0) && (
                         <div className="lp-world small muted">

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { RELATIONS, SPAN_YEARS, type LifePerson, type Relation, type Sex } from "./model";
+import { DEFAULT_MONEY, SCHOOL_KINDS, STAGES, type MoneySettings, type SchoolKind, type Stage } from "./money";
 
 /** ライフプラン(#493)の家族と、10年ごとのメモの読み書き。人間の画面の口(app/api/lifeplan)だけが使う */
 
@@ -125,4 +126,76 @@ export function setNote(decade: unknown, note: unknown, now: string): void {
   if (text.length > NOTE_MAX) throw new LifeplanInputError(`メモは${NOTE_MAX}文字までにしてください`);
   if (!text) getDb().run(sql`DELETE FROM life_notes WHERE decade = ${d}`);
   else getDb().run(sql`INSERT INTO life_notes (decade, note, updated_at) VALUES (${d}, ${text}, ${now}) ON CONFLICT(decade) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`);
+}
+
+/** 金額の上限(1000億円)。打ち間違いで桁が飛んだ値を断る */
+const YEN_MAX = 100_000_000_000;
+
+function yen(v: unknown, name: string): number {
+  const n = typeof v === "string" ? Number(v.replace(/[,\s円]/g, "")) : Number(v);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > YEN_MAX) throw new LifeplanInputError(`${name}は0以上の円の整数で書いてください`);
+  return n;
+}
+
+function age(v: unknown, name: string, min: number, max: number): number {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new LifeplanInputError(`${name}は${min}〜${max}歳で書いてください`);
+  return n;
+}
+
+const PERSON_KEY = /^\d{1,12}$/;
+
+/** お金の見通しの設定を確かめる。書いていない欄は既定(0円・65歳・公立)にする */
+export function cleanMoney(raw: unknown): MoneySettings {
+  if (!raw || typeof raw !== "object") throw new LifeplanInputError("中身が読めません");
+  const r = raw as Record<string, unknown>;
+  const b = (r.balances ?? {}) as Record<string, unknown>;
+  const out: MoneySettings = {
+    balances: {
+      cash: yen(b.cash ?? 0, "現金・預金"),
+      reserves: yen(b.reserves ?? 0, "積立"),
+      investments: yen(b.investments ?? 0, "運用"),
+      loans: yen(b.loans ?? 0, "借入"),
+    },
+    income: yen(r.income ?? 0, "年間の手取り"),
+    living: yen(r.living ?? 0, "年間の生活費"),
+    retireAge: age(r.retireAge ?? DEFAULT_MONEY.retireAge, "手取りが止まる年齢", 40, 90),
+    pensions: {},
+    schools: {},
+  };
+  const pensions = (r.pensions ?? {}) as Record<string, unknown>;
+  for (const [k, v] of Object.entries(pensions)) {
+    if (!PERSON_KEY.test(k) || !v || typeof v !== "object") throw new LifeplanInputError("年金の人の指定が読めません");
+    const pv = v as Record<string, unknown>;
+    out.pensions[k] = { annual: yen(pv.annual ?? 0, "年金の年額"), startAge: age(pv.startAge ?? 65, "年金を受け取り始める年齢", 60, 75) };
+  }
+  const schools = (r.schools ?? {}) as Record<string, unknown>;
+  for (const [k, v] of Object.entries(schools)) {
+    if (!PERSON_KEY.test(k) || !v || typeof v !== "object") throw new LifeplanInputError("学校の人の指定が読めません");
+    const sv: Partial<Record<Stage, SchoolKind>> = {};
+    for (const [stage, kind] of Object.entries(v as Record<string, unknown>)) {
+      if (!(STAGES as readonly string[]).includes(stage) || !(SCHOOL_KINDS as readonly unknown[]).includes(kind)) throw new LifeplanInputError("学校の段は 公立・私立・行かない から選んでください");
+      sv[stage as Stage] = kind as SchoolKind;
+    }
+    out.schools[k] = sv;
+  }
+  return out;
+}
+
+/** お金の見通しの設定。まだ無ければ null(画面は「まだ入れていない」と出す) */
+export function getMoney(): MoneySettings | null {
+  const r = getDb().get<{ value: string }>(sql`SELECT value FROM life_money WHERE key = 'settings'`);
+  if (!r) return null;
+  try {
+    return cleanMoney(JSON.parse(r.value));
+  } catch {
+    return null;
+  }
+}
+
+export function setMoney(raw: unknown, now: string): MoneySettings {
+  const v = cleanMoney(raw);
+  getDb().run(sql`INSERT INTO life_money (key, value, updated_at) VALUES ('settings', ${JSON.stringify(v)}, ${now})
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`);
+  return v;
 }

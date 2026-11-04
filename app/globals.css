@@ -10531,3 +10531,73 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lp-source {
   margin: 10px 0 0;
 }
+
+/* ---- ライフプランのお金の見通し(#495) ---- */
+.lp-h3 {
+  margin: 14px 0 0;
+  font-size: var(--fs-md);
+}
+.lp-yen {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.lp-yen input {
+  width: 7em;
+  text-align: right;
+}
+.lp-narrow .lp-yen input {
+  width: 3.5em;
+}
+.lp-pension {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.lp-school {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.lp-school th,
+.lp-school td {
+  padding: 4px 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+.lp-school select {
+  font-size: var(--fs-sm);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+.lp-draft-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.lp-money-sum {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.lp-money-sum p {
+  margin: 0 0 4px;
+}
+.lp-money {
+  margin-top: 2px;
+}
+.lp-money.is-low {
+  font-weight: 600;
+}
+.lp-money.is-minus {
+  color: var(--danger);
+}
