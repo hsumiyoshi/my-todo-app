@@ -57,12 +57,13 @@ test("答えと時間: 年×人で残し、前の年と並べて返す。外し�
   const [qa, qb] = listQuestions().map((q) => q.id);
   setAnswer({ year: 2025, personId: me, questionId: qa, answer: "去年の答え" }, NOW);
   setAnswer({ year: 2026, personId: me, questionId: qa, answer: " 今年の答え " }, NOW);
+  assert.equal(getReview(2026).answers[String(me)]?.[String(qa)], "今年の答え", "前後の空白を落とす");
   setAnswer({ year: 2026, personId: wife, questionId: qa, answer: "配偶者の答え" }, NOW);
   setAnswer({ year: 2026, personId: me, questionId: qb, answer: "あとで消す" }, NOW);
-  setAnswer({ year: 2026, personId: me, questionId: qb, answer: "" }, NOW);
+  setAnswer({ year: 2026, personId: me, questionId: qb, answer: "  \n " }, NOW);
   setAnswer({ year: 2026, personId: me, questionId: qa, answer: "今年の答え(直した)" }, NOW);
   const r = getReview(2026);
-  assert.deepEqual(r.answers[String(me)], { [String(qa)]: "今年の答え(直した)" }, "空にすると消し、書き直すと置き換える");
+  assert.deepEqual(r.answers[String(me)], { [String(qa)]: "今年の答え(直した)" }, "空白だけにすると消し、書き直すと置き換える");
   assert.deepEqual(r.answers[String(wife)], { [String(qa)]: "配偶者の答え" });
   assert.deepEqual(r.prev[String(me)], { [String(qa)]: "去年の答え" });
   assert.equal(getReview("2026").year, 2026);
