@@ -10601,3 +10601,75 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .lp-money.is-minus {
   color: var(--danger);
 }
+
+/* ---- ライフプランの棚卸し(#494) ---- */
+.lp-year-pick {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.lp-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.lp-qa {
+  margin: 8px 0 0;
+  padding-left: 0;
+  list-style: none;
+}
+.lp-qa li {
+  margin-bottom: 12px;
+}
+.lp-q {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.lp-prev {
+  margin: 4px 0 0;
+  padding-left: 8px;
+  border-left: 3px solid var(--border);
+  white-space: pre-wrap;
+}
+.lp-retired ul {
+  margin: 6px 0 0;
+  padding-left: 1.2em;
+}
+.lp-retired p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+.lp-qedit-list {
+  margin: 8px 0;
+  padding-left: 1.6em;
+}
+.lp-qedit-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+.lp-qedit-list input {
+  flex: 1 1 16em;
+  font-size: var(--fs-md);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+.lp-qedit-tools {
+  display: inline-flex;
+  gap: 10px;
+}
+.lp-time .lp-field input {
+  width: 4.5em;
+  text-align: right;
+}
+.lp-warn {
+  color: var(--danger);
+}

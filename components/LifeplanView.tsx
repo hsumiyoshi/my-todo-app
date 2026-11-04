@@ -23,6 +23,7 @@ import { BIRTHS_SOURCE, LIFE_TABLE_SOURCE } from "@/lib/lifeplan/stats";
 import { lowestYear, type MoneyRow, type MoneySettings } from "@/lib/lifeplan/money";
 import { manLabel } from "@/lib/lifeplan/moneyForm";
 import LifeplanMoney from "./LifeplanMoney";
+import LifeplanReview from "./LifeplanReview";
 
 /**
  * ライフプラン(#493): 本人と家族の生年月から、年ごとの年齢・学年・節目と、その年の世の中を並べる。
@@ -269,6 +270,8 @@ export default function LifeplanView() {
           <PersonForm key={people.length} initial={emptyDraft(people.length === 0 ? "本人" : "子")} submitLabel="足す" onSubmit={add} />
         </details>
       </section>
+
+      {anchor && <LifeplanReview people={people} thisYear={thisYear} />}
 
       {anchor && <LifeplanMoney people={people} saved={money} thisYear={thisYear} onSaved={setMoney} onRows={setMoneyRows} />}
 
