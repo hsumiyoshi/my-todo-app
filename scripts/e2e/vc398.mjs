@@ -114,6 +114,8 @@ await p.goto(`${B}/voice#voice-${conv.id}`);
 await p.reload();
 await p.locator(".voice-digest", { hasText: "柿のお礼の話をした" }).waitFor({ timeout: 10_000 });
 check("the digest shows above the conversations", ((await p.locator(".voice-digest h2").first().textContent()) ?? "").includes("1日のまとめ"));
+// 会話の一覧は、まとめとは別に読み込む。重い時はまとめが先に出るので、一覧が出るのを待ってから数える
+await p.locator(`#voice-${conv.id}`).waitFor({ timeout: 10_000 }).catch(() => {});
 check("a conversation can be opened by its anchor", (await p.locator(`#voice-${conv.id}`).count()) === 1);
 await p.screenshot({ path: `${SP}/vc398-list.png`, fullPage: true });
 
