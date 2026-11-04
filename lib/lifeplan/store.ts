@@ -106,8 +106,14 @@ export function updatePerson(id: number, raw: unknown, now: string, thisYear: nu
   return getPerson(id);
 }
 
+/** 家族を外す。棚卸し(#494)のその人の答えと時間も消す */
 export function deletePerson(id: number): boolean {
-  return getDb().run(sql`DELETE FROM life_people WHERE id = ${id}`).changes > 0;
+  const db = getDb();
+  return db.transaction(() => {
+    db.run(sql`DELETE FROM life_review_answers WHERE person_id = ${id}`);
+    db.run(sql`DELETE FROM life_time_use WHERE person_id = ${id}`);
+    return db.run(sql`DELETE FROM life_people WHERE id = ${id}`).changes > 0;
+  });
 }
 
 /** 10年ごとのメモ(軸の人の年齢の区切り 0・10・20… → 文) */

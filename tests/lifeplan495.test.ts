@@ -41,6 +41,9 @@ test("教育費: 書いていない段は公立。私立・行かないを選べ
   assert.equal(educationCost(kid, 2027, chosen), SCHOOL_COST.elementary.private);
   assert.equal(educationCost(kid, 2033, chosen), SCHOOL_COST.junior.public, "選んでいない段は公立のまま");
   assert.equal(educationCost(kid, 2039, chosen), 0, "大学に行かない");
+  const noKinder = settings({ schools: { "2": { kinder: "none", junior: "none" } } });
+  assert.equal(educationCost(kid, 2025, noKinder), 0, "幼稚園に行かない");
+  assert.equal(educationCost(kid, 2033, noKinder), 0, "中学校で「行かない」を選んだ年");
   const priv = settings({ schools: { "2": { university: "private" } } });
   assert.equal(educationCost(kid, 2039, priv), UNIVERSITY_COST.private.yearly + UNIVERSITY_COST.private.entry);
   assert.equal(educationCost(kid, 2042, priv), UNIVERSITY_COST.private.yearly);

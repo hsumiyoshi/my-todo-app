@@ -150,9 +150,3 @@ export function getReview(rawYear: unknown): ReviewYear {
     .map(qRow);
   return { year, questions: [...listQuestions(), ...retired], answers, prev, time: timeOf(year), prevTime: timeOf(year - 1) };
 }
-
-/** 家族を外した時に、その人の答えと時間も消す */
-export function deleteReviewOf(personId: number): void {
-  getDb().run(sql`DELETE FROM life_review_answers WHERE person_id = ${personId}`);
-  getDb().run(sql`DELETE FROM life_time_use WHERE person_id = ${personId}`);
-}
