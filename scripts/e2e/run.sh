@@ -13,11 +13,13 @@ PORT="${E2E_PORT:-4024}"
 export E2E_BASE="http://127.0.0.1:${PORT}"
 export E2E_PASSWORD="testpass"
 export E2E_TOKEN="testtoken"
+# サーバー・種まき・テストの台本を、本番(fly.toml の TZ)と同じ日本時間で動かす。
+# UTC のままだと、日本時間の0〜9時にサーバーと画面で「今日」がずれ、画面の組み立てで文字が食い違う(React のエラー #418)。
+# サーバーだけ日本時間にすると、台本が UTC で数えた「明日」とずれる(r2ui が落ちた)
+export TZ=Asia/Tokyo
 mkdir -p "$ROOT/scripts/e2e/out"
 FAILED=0
 
-# サーバーは本番(fly.toml の TZ)と同じ日本時間で動かす。UTC のままだと、日本時間の0〜9時に
-# サーバーと画面で「今日」がずれ、画面の組み立てで文字が食い違う(React のエラー #418)
 # 組: "台帳の種類:テスト..."。e2e = scripts/e2e/seed.mjs、ui = scripts/ui-check/seed.mjs
 SETS=(
   "e2e:r4api r3api r2api r3ui r3fix fab b23 vv322 vv333 vv342"
@@ -101,7 +103,7 @@ for group in "${SETS[@]}"; do
   dir="$(mktemp -d)"
   export E2E_DB="$dir/e2e.db"
   (cd "$ROOT/.next/standalone" && PORT="$PORT" HOSTNAME=127.0.0.1 DATABASE_PATH="$E2E_DB" \
-    APP_PASSWORD="$E2E_PASSWORD" API_TOKEN="$E2E_TOKEN" SESSION_SECRET="e2e-secret-e2e-secret-e2e-secret-12" VOICE_GAP_SEC=3 LIFELOG_WEATHER=off TZ=Asia/Tokyo \
+    APP_PASSWORD="$E2E_PASSWORD" API_TOKEN="$E2E_TOKEN" SESSION_SECRET="e2e-secret-e2e-secret-e2e-secret-12" VOICE_GAP_SEC=3 LIFELOG_WEATHER=off \
     exec node server.js > "$dir/server.log" 2>&1) &
   pid=$!
   for _ in $(seq 1 30); do
