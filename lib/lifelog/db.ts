@@ -26,6 +26,18 @@ CREATE TABLE IF NOT EXISTS lifelog_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- 日ごとの天気(#497)。lat・lon は約10kmに丸めた、天気のサービスに聞いた位置。final = 1 は聞き直さない
+CREATE TABLE IF NOT EXISTS lifelog_weather (
+  day TEXT PRIMARY KEY,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL,
+  code INTEGER NOT NULL,
+  tmax REAL,
+  tmin REAL,
+  precip REAL,
+  final INTEGER NOT NULL DEFAULT 0,
+  fetched_at TEXT NOT NULL
+);
 `;
 
 type LifelogDb = BetterSQLite3Database<Record<string, never>>;

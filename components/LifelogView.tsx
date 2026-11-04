@@ -9,6 +9,9 @@ import { showToast } from "./taskActions";
 import {
   HEALTH_FIELD_LABELS,
   KIND_LABELS,
+  MOOD_FACES,
+  MOOD_LABELS,
+  MOOD_SCORES,
   type AppData,
   type HealthData,
   type IntakeStatus,
@@ -414,11 +417,50 @@ function Line({ e }: { e: LifelogEvent }) {
   );
 }
 
+/** 気分を1つ押す(#497)。押した顔をもう一度押すと消す。先の日には出さない */
+function MoodLine({ day, mood, onChange }: { day: string; mood: number | null; onChange: (m: number | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const press = async (score: number) => {
+    const next = mood === score ? null : score;
+    setBusy(true);
+    const res = await fetch("/api/lifelog/mood", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ day, score: next }) }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) {
+      showToast({ text: "気分を残せませんでした。電波を確かめてください", tone: "error" });
+      return;
+    }
+    onChange(next);
+  };
+  return (
+    <div className="lifelog-mood" role="group" aria-label="この日の気分">
+      <span className="lifelog-mood-label">気分</span>
+      {MOOD_SCORES.map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={`lifelog-mood-btn ${mood === n ? "active" : ""}`}
+          aria-pressed={mood === n}
+          aria-label={`気分 ${n} ${MOOD_LABELS[n]}`}
+          title={MOOD_LABELS[n]}
+          disabled={busy}
+          onClick={() => press(n)}
+        >
+          {MOOD_FACES[n]}
+        </button>
+      ))}
+      {mood === null && <span className="lifelog-mood-none">押していない日は、比べる対象から外します</span>}
+    </div>
+  );
+}
+
 export default function LifelogView() {
   const router = useRouter();
   const [day, setDay] = useState(todayJst);
   const [events, setEvents] = useState<LifelogEvent[] | null>(null);
   const [health, setHealth] = useState<HealthData | null>(null);
+  const [mood, setMood] = useState<number | null>(null);
+  // 気分を読んだ日。日を替えた直後は前の日の気分が残っているので、読み終えるまで気分の行を出さない
+  const [moodDay, setMoodDay] = useState<string | null>(null);
   const [hiddenCloses, setHiddenCloses] = useState(0);
   const [recent, setRecent] = useState<{ day: string; counts: Partial<Record<LifelogKind, number>> }[]>([]);
   const [only, setOnly] = useState<LifelogKind | null>(null);
@@ -431,9 +473,11 @@ export default function LifelogView() {
     if (res?.status === 401) return router.push("/login");
     if (!res?.ok) return setFailed(true);
     setFailed(false);
-    const d = (await res.json()) as { events: LifelogEvent[]; health: HealthData | null; hiddenCloses: number };
+    const d = (await res.json()) as { day: string; events: LifelogEvent[]; health: HealthData | null; mood?: number | null; hiddenCloses: number };
     setEvents(d.events);
     setHealth(d.health);
+    setMood(d.mood ?? null);
+    setMoodDay(d.day);
     setHiddenCloses(d.hiddenCloses ?? 0);
   }, [day, router]);
 
@@ -510,6 +554,7 @@ export default function LifelogView() {
             <section className="lifelog-summary" aria-label={`${dayLabel(day)}のまとめ`}>
               <h2>{dayLabel(day)}</h2>
               {health && <HealthLine health={health} />}
+              {day <= today && moodDay === day && <MoodLine key={day} day={day} mood={mood} onChange={setMood} />}
               <div className="lifelog-filters">
                 <button type="button" className={`lifelog-chip ${only === null ? "active" : ""}`} onClick={() => setOnly(null)}>
                   すべて {events.length}

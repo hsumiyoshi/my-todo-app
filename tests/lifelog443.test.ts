@@ -32,6 +32,7 @@ test("受けた物が無い時は、種類ごとに時刻なし・0件を返す"
       ["app", null, 0, 0],
       ["health", null, 0, 0],
       ["web", null, 0, 0],
+      ["mood", null, 0, 0],
     ]
   );
   assert.deepEqual(s.healthDays, []);

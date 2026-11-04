@@ -10,6 +10,9 @@ import {
   type HealthData,
   type LifelogPlace,
   type LocationData,
+  type MoodData,
+  type SleepEstimate,
+  type WeatherDay,
   type WebData,
   type WeekDay,
   type WeekSummary,
@@ -17,6 +20,7 @@ import {
 } from "./model";
 import { getMeta, jstDay, putMeta } from "./store";
 import { distanceM } from "./trackMap";
+import { readWeather } from "./weather";
 
 /**
  * 記録庫の週の集計(#448)。人間は毎週、記録を見る前に数を予想し、記録と比べる。比べる表は事業AIが書く。
@@ -35,8 +39,14 @@ export const WEB_MAX_MIN = 10;
 /** アプリの「開いた」から「閉じた」までに数える時間の上限。「閉じた」が届かない時は WEB_MAX_MIN まで */
 export const APP_MAX_MIN = 3 * 60;
 
+/** 睡眠を探す窓。前の日の18時から、その日の14時まで(日本時間)。空きは3〜16時間だけを睡眠とみなす(#497) */
+export const SLEEP_FROM_HOUR = -6;
+export const SLEEP_TO_HOUR = 14;
+export const SLEEP_MIN_GAP_MIN = 3 * 60;
+export const SLEEP_MAX_GAP_MIN = 16 * 60;
+
 export const WEEK_METHOD =
-  "数え方: 場所は点から次の点までを前の点の名札で数え(24時間を超える空きは不明)、副業は閲覧を次の閲覧まで(10分まで)とアプリの開いた〜閉じたを足す(重なりは1回)";
+  "数え方: 場所は点から次の点までを前の点の名札で数え(24時間を超える空きは不明)、副業は閲覧を次の閲覧まで(10分まで)とアプリの開いた〜閉じたを足す(重なりは1回)。睡眠は、前の日の18時〜その日の14時のアプリと閲覧の記録の、一番長い空き(3〜16時間)";
 
 // ---- 設定 ----
 
@@ -45,6 +55,8 @@ const DEFAULT_SETTINGS: WeeklySettings = {
   places: [],
   sideJob: { hosts: [], apps: [] },
   aiRead: true,
+  // 人間が #497 で「天気。…いれといて」と頼んだので、既定で聞く
+  weather: true,
 };
 /** 名札の半径(m)の範囲 */
 export const PLACE_RADIUS = { min: 30, max: 2000, default: 150 };
@@ -57,6 +69,7 @@ export function getWeeklySettings(): WeeklySettings {
     places: s?.places ?? DEFAULT_SETTINGS.places,
     sideJob: { hosts: s?.sideJob?.hosts ?? [], apps: s?.sideJob?.apps ?? [] },
     aiRead: s?.aiRead ?? DEFAULT_SETTINGS.aiRead,
+    weather: s?.weather ?? DEFAULT_SETTINGS.weather,
   };
 }
 
@@ -124,6 +137,10 @@ export function saveWeeklySettings(input: unknown): WeeklySettings {
   if (o.aiRead !== undefined) {
     if (typeof o.aiRead !== "boolean") throw new ValidationError("aiRead は true か false で送ってください");
     next.aiRead = o.aiRead;
+  }
+  if (o.weather !== undefined) {
+    if (typeof o.weather !== "boolean") throw new ValidationError("weather は true か false で送ってください");
+    next.weather = o.weather;
   }
   putMeta(SETTINGS_KEY, next);
   return next;
@@ -215,6 +232,29 @@ const sumInto = (a: Record<string, number>, b: Record<string, number>) => {
 };
 const mapValues = (o: Record<string, number>, f: (v: number) => number) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 
+/** 時刻(ミリ秒) → 日本時間の HH:MM */
+const hmJst = (t: number) => {
+  const d = new Date(t + 9 * 60 * MIN);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+};
+
+/**
+ * 睡眠の目安(#497)。その日の朝に起きた分を、触った記録(アプリの開け閉めと閲覧)の一番長い空きから出す。
+ * 空きは、前の日の18時〜その日の14時の中で、3〜16時間の物だけ。両端とも触った記録が要る(窓の外へはみ出す空きは数えない)
+ */
+export function sleepOf(touches: number[], day: string): SleepEstimate | null {
+  const from = dayStart(day) + SLEEP_FROM_HOUR * 60 * MIN;
+  const to = dayStart(day) + SLEEP_TO_HOUR * 60 * MIN;
+  const ts = touches.filter((t) => t >= from && t <= to).sort((a, b) => a - b);
+  let best: [number, number] | null = null;
+  for (let i = 0; i + 1 < ts.length; i++) {
+    const gap = ts[i + 1] - ts[i];
+    if (gap >= SLEEP_MIN_GAP_MIN * MIN && gap <= SLEEP_MAX_GAP_MIN * MIN && (!best || gap > best[1] - best[0])) best = [ts[i], ts[i + 1]];
+  }
+  if (!best) return null;
+  return { bed: hmJst(best[0]), wake: hmJst(best[1]), min: Math.round((best[1] - best[0]) / MIN) };
+}
+
 export interface WeekInput {
   weekStart: string;
   now: number;
@@ -224,6 +264,11 @@ export interface WeekInput {
   web: { t: number; host: string; local?: boolean }[];
   apps: { t: number; day: string; app: string; action: "open" | "close" }[];
   health: Record<string, HealthData>;
+  /** 触った記録の時刻(アプリの開け閉めと閲覧)。週の始まりの前の日の18時から(#497) */
+  touches?: number[];
+  /** 日ごとの気分(1〜5) */
+  moods?: Record<string, number>;
+  weather?: Record<string, WeatherDay>;
 }
 
 /** 週の集計を組み立てる。データベースに触らないので、テストから直接呼べる */
@@ -252,6 +297,7 @@ export function buildWeek(input: WeekInput): WeekSummary {
     const appOpens: Record<string, number> = {};
     for (const a of input.apps) if (a.day === day && a.action === "open") appOpens[a.app] = (appOpens[a.app] ?? 0) + 1;
     const h = input.health[day];
+    const mood = input.moods?.[day];
     return {
       day,
       future,
@@ -261,6 +307,9 @@ export function buildWeek(input: WeekInput): WeekSummary {
       steps: h?.steps ?? null,
       distanceKm: h?.distanceKm ?? null,
       floors: h?.floors ?? null,
+      sleep: future ? null : sleepOf(input.touches ?? [], day),
+      mood: future || mood === undefined ? null : mood,
+      weather: future ? null : (input.weather?.[day] ?? null),
     };
   });
 
@@ -286,6 +335,8 @@ export function buildWeek(input: WeekInput): WeekSummary {
   );
   total.floors = has("floors").reduce((s, d) => s + d.floors!, 0);
   const n = Math.max(1, counted.length);
+  const slept = out.filter((d) => d.sleep !== null);
+  const moods = out.filter((d) => d.mood !== null);
   const avg = (k: "steps" | "distanceKm" | "floors", digits: number) => (has(k).length ? round(total[k] / has(k).length, digits) : null);
   // アプリは開いた回数の多い順に並べる
   total.appOpens = Object.fromEntries(Object.entries(total.appOpens).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
@@ -303,12 +354,16 @@ export function buildWeek(input: WeekInput): WeekSummary {
       steps: avg("steps", 0),
       distanceKm: avg("distanceKm", 2),
       floors: avg("floors", 1),
+      sleepMin: slept.length ? Math.round(slept.reduce((s, d) => s + d.sleep!.min, 0) / slept.length) : null,
+      mood: moods.length ? round(moods.reduce((s, d) => s + d.mood!, 0) / moods.length, 1) : null,
     },
     averageOver: {
       time: counted.length,
       steps: has("steps").length,
       distanceKm: has("distanceKm").length,
       floors: has("floors").length,
+      sleep: slept.length,
+      mood: moods.length,
     },
   };
 }
@@ -355,6 +410,15 @@ export function weekSummary(week?: unknown, now = new Date()): WeekSummary {
     };
   };
   const carry = before.map(toPoint).find((p) => p.accuracy === undefined || p.accuracy <= PLACE_MAX_ACCURACY_M);
+  // 睡眠の目安は、週の始まりの前の日の18時からの触った記録で見る
+  const earlier = db.all<{ at: string }>(
+    sql`SELECT at FROM lifelog_events WHERE kind IN ('app', 'web') AND at >= ${new Date(dayStart(weekStart) + SLEEP_FROM_HOUR * 60 * MIN).toISOString()} AND at < ${from}`,
+  );
+  const moods = Object.fromEntries(
+    db
+      .all<{ day: string; data: string }>(sql`SELECT day, data FROM lifelog_events WHERE kind = 'mood' AND day >= ${weekStart} AND day <= ${addDays(weekStart, 6)}`)
+      .map((r) => [r.day, (JSON.parse(r.data) as MoodData).score]),
+  );
   const health = Object.fromEntries(
     db
       .all<{
@@ -386,6 +450,9 @@ export function weekSummary(week?: unknown, now = new Date()): WeekSummary {
         };
       }),
     health,
+    touches: [...earlier, ...rows.filter((r) => r.kind === "app" || r.kind === "web")].map((r) => Date.parse(r.at)),
+    moods,
+    weather: readWeather(Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))),
   });
 }
 
@@ -427,8 +494,23 @@ export function lastPoint(): { lat: number; lon: number } | null {
   return { lat: d.lat, lon: d.lon };
 }
 
-/** AIの読む口(MCP の lifelog_week)。人間が画面で止めていれば断る */
-export function aiWeekSummary(week?: unknown, now = new Date()): WeekSummary {
+/** AIに渡す週の集計。気分は人間の画面だけに出す(#497。AIに見せるかは、人間にまだ聞いていない) */
+export type AiWeekSummary = Omit<WeekSummary, "days" | "average" | "averageOver"> & {
+  days: Omit<WeekDay, "mood">[];
+  average: Omit<WeekSummary["average"], "mood">;
+  averageOver: Omit<WeekSummary["averageOver"], "mood">;
+};
+
+export function forAi(s: WeekSummary): AiWeekSummary {
+  const { mood: _a, ...average } = s.average;
+  const { mood: _b, ...averageOver } = s.averageOver;
+  void _a;
+  void _b;
+  return { ...s, days: s.days.map(({ mood: _m, ...d }) => (void _m, d)), average, averageOver };
+}
+
+/** AIの読む口(MCP の lifelog_week)。人間が画面で止めていれば断る。気分は渡さない */
+export function aiWeekSummary(week?: unknown, now = new Date()): AiWeekSummary {
   if (!getWeeklySettings().aiRead) throw new ValidationError("人間が、記録庫の画面で AI の読む口を止めています(集計の設定)");
-  return weekSummary(week, now);
+  return forAi(weekSummary(week, now));
 }
