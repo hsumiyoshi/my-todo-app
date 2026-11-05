@@ -96,6 +96,7 @@ check("the repeated line was sorted once", tasks.filter((t) => t.title.startsWit
 const note = (await p.locator(".start-overview-note").textContent()) ?? "";
 check("the overview tells how the lines were sorted", note.includes("タスク 2件(今日 1件)・いつか 1件・登録済みと同じ 1件・書いて済んだ 1件"), note);
 check("the draft is empty after sorting everything", await p.evaluate(() => localStorage.getItem("start:dump-draft") === null));
+check("with everything sorted, there is no way back to sorting", (await p.locator(".start-overview-resume").count()) === 0);
 
 // 仕分ける物が無い日は、仕分ける手順を飛ばす
 await p.goto(`${B}/start`);

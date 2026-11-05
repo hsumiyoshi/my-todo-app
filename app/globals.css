@@ -9239,8 +9239,10 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-size: var(--fs-sm);
 }
 .start-sort-later {
-  display: inline-block;
-  margin: 12px 0 8px;
+  margin-left: 12px;
+}
+.start-overview-resume {
+  margin: 0 0 10px;
 }
 .start-overview-note {
   margin: 0 0 10px;
