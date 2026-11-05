@@ -92,13 +92,20 @@ try {
     if (!fromHuman && Number.isFinite(at) && now - at < recentMin * 60_000) skipped.push({ bucket: "inProgress", seq: t.seq, title: t.title });
     else push("inProgress", t);
   }
-  for (const v of view.rejected ?? []) push("rejected", v.task, v);
+  // 前提待ち(blockedBy)の差し戻しは、前提が終わるまでやり直さないので数えない。
+  // 前提が終わると blockedBy が消えて組が変わり、その時に起きる。差し戻しの後に人間が書いた時は数える(#519)
+  for (const v of view.rejected ?? []) {
+    if (v.blockedBy?.length && !v.humanCommentAt) skipped.push({ bucket: "rejected", seq: v.task?.seq, title: v.task?.title, reason: "blocked" });
+    else push("rejected", v.task, v);
+  }
   for (const v of view.answered ?? []) push("answered", v.task, v);
   for (const v of view.needsResponse ?? []) push("needsResponse", v.task, v);
   // 委任は、自分の名指しの物と、名指しの無いこのプロジェクトの物だけ数える
   for (const t of view.delegatedTodo ?? []) {
-    if (t.assigneeId === actor || (!t.assigneeId && t.project === project)) push("delegatedTodo", t);
-    else skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });
+    if (!(t.assigneeId === actor || (!t.assigneeId && t.project === project))) skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });
+    // 前提待ちの委任は着手しないので数えない(#519)
+    else if (t.blockedBy?.length) skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "blocked" });
+    else push("delegatedTodo", t);
   }
 
   // 見張り(queue-watch.sh)が前回と比べる組。欄・番号に、人間の最新の発言の時刻を足す

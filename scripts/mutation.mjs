@@ -1458,6 +1458,23 @@ const MUTANTS = [
   ["app/api/lifeplan/plans/route.ts", "if (denied) return denied;\n  const body", "const body", "#496 AIの鍵でも案を書く"],
   ["app/api/lifeplan/plans/choice/route.ts", "if (denied) return denied;\n  const body", "const body", "#496 AIの鍵でも案の印を付ける"],
   ["app/api/lifeplan/plans/choice/route.ts", "Number(todayStr().slice(0, 4))", "Number(todayStr().slice(0, 4)) + 1", "#496 来年にも案の印を付けさせる"],
+  ["lib/bookmarks/model.ts", "if (!/^https?:\\/\\//i.test(t) || /[", "if (/[", "#518 javascript: などの URL を受ける"],
+  ["lib/bookmarks/model.ts", "/[\\s\\u0000-\\u001f\\u007f]/u.test(t)", "/[\\u0000-\\u001f\\u007f]/u.test(t)", "#518 途中に空白のある URL を受ける"],
+  ["lib/bookmarks/model.ts", "else if (out.url) out.title = hostOf(out.url);", "else if (out.url) out.title = out.url;", "#518 題名が空の時に URL をそのまま題名にする"],
+  ["lib/bookmarks/store.ts", "if (found) return { bookmark: found, existing: true };", "", "#518 同じ URL を2行にしようとする"],
+  ["lib/bookmarks/store.ts", "const cur = getBookmark(id, opts.createdBy);", "const cur = getBookmark(id);", "#518 AIがほかの人の足した物を直せる"],
+  ["lib/bookmarks/store.ts", "(${f.createdBy ?? null} IS NULL OR created_by = ${f.createdBy ?? null})", "1 = 1", "#518 AIにほかの人の足した物まで返す"],
+  ["lib/bookmarks/store.ts", ": input.title || hostOf(url);", ": input.title;", "#518 直す時に題名を空にできる"],
+  ["lib/bookmarks/store.ts", "if (other && other.id !== id) throw", "if (false) throw", "#518 ほかの行と同じ URL に直すと分かりにくい失敗になる"],
+  ["lib/bookmarks/store.ts", "ORDER BY created_at DESC, id DESC", "ORDER BY created_at, id", "#518 古い順に並べる"],
+  ["lib/bookmarks/mcp.ts", "return r.bookmark.createdBy === actor", "return true", "#518 ほかの人の足した物の題名をAIに見せる"],
+  ["lib/bookmarks/mcp.ts", "listBookmarks({ createdBy: ctx.actor() })", "listBookmarks()", "#518 AIの一覧に全部を返す"],
+  ["lib/bookmarks/mcp.ts", "updateBookmark(id, defined({ title, url, note }), actor, { createdBy: actor })", "updateBookmark(id, defined({ title, url, note }), actor)", "#518 AIがほかの人の足した物を直せる(道具)"],
+  ["lib/bookmarks/http.ts", "if (actor !== \"human\") return", "if (false) return", "#518 AIの鍵で画面の口を使える"],
+  ["app/api/bookmarks/route.ts", "if (r.existing) return", "if (false) return", "#518 画面で同じリンクを足しても知らせない"],
+  ["scripts/queue-check.mjs", "if (v.blockedBy?.length && !v.humanCommentAt) skipped.push", "if (false) skipped.push", "#519 見張りが前提待ちの差し戻しを数える"],
+  ["scripts/queue-check.mjs", "if (v.blockedBy?.length && !v.humanCommentAt) skipped.push", "if (v.blockedBy?.length) skipped.push", "#519 前提待ちの差し戻しへ人間が書いても数えない"],
+  ["scripts/queue-check.mjs", "else if (t.blockedBy?.length) skipped.push", "else if (false) skipped.push", "#519 見張りが前提待ちの委任を数える"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -83,6 +83,31 @@ REST・MCP は `status=waiting_ext` も受け付け、保存の形に読み替�
 時間枠だけを置く・動かすと、予定日をその日にする。両方を送った時は送ったとおりにする(`alignBlockWithSchedule`)。
 片方だけ動くと、移した先の日のタイムラインに出なかった。
 
+### ブックマーク(#518)
+
+資料のリンクを、タスクが終わった後もいつでも開ける場所である。
+事業AIが作った図鑑のリンクは、完了報告の中にしか無かった。
+人間は「TODOにブックマークページ用意してもらって張り付けておいていつでも見られるように」と頼んだ(#484 の差し戻し)。
+
+- お返し帳と同じく区画として作る。表(bookmarks)・画面(/bookmarks)・口(/api/bookmarks)を持つ
+  - 区画の物は lib/bookmarks・app/bookmarks・app/api/bookmarks にまとめる
+- 1件は、題名・URL・一言の説明・足した人を持つ
+  - URL は http・https だけを受ける。javascript: などは、押すと画面の中で動くので断る
+  - 題名が空なら、URL の場所(例: claude.ai)を題名にする
+  - 同じ URL は2行にしない。足す時に既にあれば、足さずにその1件を返す
+- 入口は、ホーム(ホライズン)の見出しの右に置く。受け入れ条件が「ホームから迷わず開ける」だったため
+  - サイドバー・スマホのメニュー・コマンドパレットにも置く
+- 読み書きできる人
+  - 人間: 画面で全部を見る。足す・直す・消すができる。AIが足した物も直せる
+  - AI: MCP の bookmark_list・bookmark_add・bookmark_update を使う。どのAIも足せる
+  - AIが読む・直すのは、自分が足した物だけである。人間やほかのAIが足した物の題名・説明は返さない
+    - 私用の資料の題名を、ほかのAIに見せないため。同じ URL を足そうとしたAIには、あることと番号だけを返す
+  - 消すのは人間だけ。AIの道具には消す物を置かない
+  - 画面の口(/api/bookmarks)は人間だけ。書き出し(/api/export)にも入れない
+- 不採用:
+  - 事業AIだけに足させる案。開発AIやプライベートAIが作った資料も、同じ所に置けるようにした
+  - 完了報告の中の URL を集めて並べる案。報告の URL には題名が無く、残したい資料とそれ以外を分けられない
+
 ### そのほかのテーブル
 
 | テーブル | 役割 |
@@ -957,7 +982,7 @@ AIが報告を出すと、タスクを作業中のまま「報告待ち」にす
 アプリ自体が `/api/mcp`(Streamable HTTP)を提供する。実装は `app/api/mcp/route.ts` で、`lib/` を直接呼ぶ。
 接続は Bearer トークンと `X-Actor-Id` ヘッダーで行う。手順は [AI-PROMPT.md](AI-PROMPT.md) を参照。
 
-ツールは36種ある。
+ツールは39種ある。
 
 | 分類 | ツール |
 |---|---|
@@ -968,6 +993,7 @@ AIが報告を出すと、タスクを作業中のまま「報告待ち」にす
 | 日付・型 | `list_days` / `add_day_note` / `delete_day_note` / `get_reference` / `set_reference` |
 | 不具合・使われ方の調べ | `get_viewport_log`(画面下のボタンのずれの測り値を読むだけ。#342) / `get_usage_log`(画面の行き来の記録を読むだけ。#359) |
 | お返し帳(#382) | `okaeshi_list` / `okaeshi_add` / `okaeshi_update`(プライベートAI・事業AIだけ。冊は名前で決まる) |
+| ブックマーク(#518) | `bookmark_list` / `bookmark_add` / `bookmark_update`(どのAIも足せる。読む・直すのは自分が足した物だけ。消すのは人間だけ) |
 | AIのおすすめ(#401) | `get_suggestion_context` / `add_suggestions`(出すだけ。答えるのは人間の画面) |
 | 聞き取り(#398) | `voice_pending` / `voice_done` / `voice_search` / `voice_get` / `voice_digest_context` / `voice_add_digest`(聞き取りAI・プライベートAIだけ) |
 | 記録庫(#443・#448) | `lifelog_intake`(受け口の様子を読むだけ。中身は返さない) / `lifelog_week`(週の集計の数を読むだけ。人間が画面で止められる) |

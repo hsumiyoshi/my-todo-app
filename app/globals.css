@@ -10876,3 +10876,131 @@ body:has(.ai-page textarea:focus) .capture-fab {
   margin: 0 0 4px;
   color: var(--text-2);
 }
+
+/* ===== ブックマーク(#518) ===== */
+/* ホームの見出しの右に置く「ブックマーク」。ベルと並べ、押す所を指で押せる大きさにする */
+.header-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.header-link:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.bm-wrap {
+  max-width: 640px;
+  margin: 0 auto 24px;
+}
+.bm-lead {
+  margin: 4px 0 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.bm-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bm-search {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: var(--fs-lg);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+.bm-card {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.bm-form {
+  display: grid;
+  gap: 10px;
+}
+.bm-field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.bm-field input {
+  font-size: var(--fs-lg);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+.bm-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.bm-form-actions {
+  display: flex;
+  gap: 8px;
+}
+.bm-notice {
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.bm-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.bm-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.bm-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.bm-note {
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.bm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.bm-host {
+  overflow-wrap: anywhere;
+}
+.bm-actions {
+  display: inline-flex;
+  gap: 14px;
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}

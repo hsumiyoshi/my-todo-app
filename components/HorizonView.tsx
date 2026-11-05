@@ -289,6 +289,13 @@ export default function HorizonView() {
       <div className="page-header">
         <h1 className="view-title">ホライズン</h1>
         <div className="header-tools">
+          {/* 資料のリンク(#518)。タスクが終わった後も、ホームから1回で開ける */}
+          <Link href="/bookmarks" className="header-link" title="資料のリンク">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 1.5h8v13L8 11.5l-4 3z" />
+            </svg>
+            ブックマーク
+          </Link>
           <AttentionBell />
         </div>
       </div>
