@@ -40,6 +40,7 @@ export default function MobileNav() {
     gantt: "ガント",
     deps: "依存図",
     okaeshi: "お返し帳",
+    bookmarks: "ブックマーク",
     lifeplan: "ライフプラン",
     suggest: "AIのおすすめ",
     voice: "聞き取り",
@@ -334,6 +335,16 @@ export default function MobileNav() {
                 <path d="M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z" /><path d="M3 11.5a2 2 0 0 1 2-2h7.5M6 5.5h4" />
               </svg>
               <span className="sheet-label">リファレンス</span>
+            </Link>
+            <Link
+              href="/bookmarks"
+              className={`sheet-item ${current === "bookmarks" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 1.5h8v13L8 11.5l-4 3z" />
+              </svg>
+              <span className="sheet-label">ブックマーク</span>
             </Link>
             <Link
               href="/okaeshi"

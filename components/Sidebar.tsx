@@ -194,6 +194,15 @@ export default function Sidebar() {
           <span className="nav-label">リファレンス</span>
         </Link>
         <Link
+          href="/bookmarks"
+          className={`nav-item ${pathname === "/bookmarks" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 1.5h8v13L8 11.5l-4 3z" />
+          </svg>
+          <span className="nav-label">ブックマーク</span>
+        </Link>
+        <Link
           href="/okaeshi"
           className={`nav-item ${pathname === "/okaeshi" ? "active" : ""}`}
         >

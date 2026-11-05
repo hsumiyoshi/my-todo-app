@@ -54,6 +54,7 @@ import { dependentsOf, openPrerequisiteMap, prerequisitesOf, resolveTaskRef, set
 import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
+import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 
@@ -542,6 +543,8 @@ const handler = createMcpHandler(
           withdrawnQuestion: v.detail?.withdrawnQuestion,
           // 差し戻しの後の質問に、片付けを望んだらしい言い回しで答えた。着手せず、聞き直す
           archiveRequested: v.detail?.archiveRequested,
+          // 終わっていない前提の番号。前提が終わるまでやり直さない(lib/aiView.ts は付けていたが、ここで落としていた。#519)
+          blockedBy: v.detail?.blockedBy,
         }));
         // resume: 回答を受けて着手してよいか。Backlog・Inbox・他者待ちへ戻った物や人間担当は、受け取りのコメントだけ返す
         const answered = an.map((v) => ({
@@ -554,9 +557,13 @@ const handler = createMcpHandler(
           withdrawnQuestion: v.detail?.withdrawnQuestion,
           // 「Archive する」を出した質問に、片付けにならない言い回しで答えた。着手せず、聞き直す
           archiveRequested: v.detail?.archiveRequested,
+          // 終わっていない前提の番号。回答は読むが、前提が終わるまで再開しない(#519)
+          blockedBy: v.detail?.blockedBy,
           // 人間担当は、質問した自分が占有している物(作業中にしていた・claim して手伝っていた物)だけ再開する。
           // claim 前に質問した人間の Todo を再開させると、AIが人間の予定(歯医者の予約など)を作業中にした
-          resume: canResume(v, me),
+          // 終わっていない前提がある物は、回答を受け取っても前提が終わるまで再開しない(#519)。
+          // canResume は next_ai_tasks も使い、そちらは前提待ちを blocked に分けるので、ここでだけ外す
+          resume: canResume(v, me) && !v.detail?.blockedBy,
           // 聞き直す印がある時は、着手を促す案内を並べない(「着手せず聞き直す」と「claim して doing に」が並んでいた)
           ...(() => {
             const step = helpStep(v, me);
@@ -570,14 +577,19 @@ const handler = createMcpHandler(
           comments: v.detail?.comments,
           omittedComments: v.detail?.omittedComments,
           commentAt: v.detail?.commentAt,
-          canStart: v.detail?.canStart,
+          // 前提待ちは返信だけ。着手は前提が終わってから(#519)
+          canStart: v.detail?.canStart && !v.detail?.blockedBy,
           awaitingReview: v.detail?.awaitingReview,
           archiveRequested: v.detail?.archiveRequested,
           deferredUntil: v.detail?.deferredUntil,
+          // 終わっていない前提の番号。返信はするが、着手は前提が終わってから(#519)
+          blockedBy: v.detail?.blockedBy,
           // 着手できない物は、人間に Todo へ出してもらう必要があると返信で伝える。先送り中は予定日を待つ
-          ...(v.detail?.canStart || v.detail?.awaitingReview
+          ...(v.detail?.awaitingReview || (v.detail?.canStart && !v.detail?.blockedBy)
             ? {}
-            : v.detail?.deferredUntil
+            : v.detail?.blockedBy
+              ? { hint: `前提(${(v.detail.blockedBy as number[]).map((n) => `#${n}`).join("・")})が終わるまで着手しません。返信だけしてください` }
+              : v.detail?.deferredUntil
               ? { hint: `予定日 ${v.detail.deferredUntil} まで着手しません。返信だけしてください(今やるべきなら、返信でそう確かめる)` }
               : { hint: "着手には人間が Todo へ出す必要があります。返信でそう伝えてください(自分の起票なら update_task で todo にできます)" }),
         }));
@@ -938,6 +950,8 @@ const handler = createMcpHandler(
     registerSuggestTools(server, { actor: currentActor, today: todayStr });
     // 聞き取り(#398)。会話の全文は、名指しのAIだけが読む
     registerVoiceTools(server, { actor: currentActor });
+    // ブックマーク(#518)。どのAIも資料のリンクを足せる。読む・直すのは自分が足した物だけ
+    registerBookmarkTools(server, { actor: currentActor });
   },
   { serverInfo: { name: "my-todo", version: "0.3.0" } }
 );

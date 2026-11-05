@@ -6,6 +6,7 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 import * as schema from "./schema";
 import { takesBackWithOptions } from "./answerTarget";
 import { setupOkaeshi } from "./okaeshi/schema";
+import { setupBookmarks } from "./bookmarks/schema";
 import { setupLifeplan } from "./lifeplan/schema";
 import { setupSuggest } from "./suggest/schema";
 
@@ -227,6 +228,8 @@ function createDb(): DB {
   setupSuggest(sqlite);
   // ライフプラン(#493)。家族の生年月と10年ごとのメモ。人間の画面だけが読む
   setupLifeplan(sqlite);
+  // ブックマーク(#518)。資料のリンクを、タスクが終わった後もいつでも開ける所に置く
+  setupBookmarks(sqlite);
 
   // seq(表示用の短いID T-<n>)の追加マイグレーション。既存行は挿入順で採番
   const columns = sqlite.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
