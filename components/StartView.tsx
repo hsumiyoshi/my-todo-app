@@ -229,7 +229,14 @@ export default function StartView() {
       ) : step.id === "sort" ? (
         <StartSort draft={draft} onChange={setDraft} tasks={data.all} onMade={() => void reloadAll()} onDone={sorted} />
       ) : step.id === "overview" ? (
-        <StartOverview tasks={data.all} note={dumpNote} onNext={next} onChanged={() => void reloadAll()} />
+        <StartOverview
+          tasks={data.all}
+          note={dumpNote}
+          left={sortCount}
+          onResume={() => setStepIdx(STEPS.findIndex((s) => s.id === "sort"))}
+          onNext={next}
+          onChanged={() => void reloadAll()}
+        />
       ) : step.id === "inbox" ? (
         <div className="weekly-card">
           {data.inbox > 0 ? (

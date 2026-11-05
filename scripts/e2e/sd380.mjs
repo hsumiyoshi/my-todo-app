@@ -40,12 +40,26 @@ await p.screenshot({ path: `${SP}/sd380-dump.png` });
 // 仕分けへ進み、仕分けずに後へ回すと、書いた物は端末に残り、見渡す手順へ進む(タスクは作らない)
 await p.getByRole("button", { name: "仕分けへ(2件)" }).click();
 await p.locator(".start-sort").waitFor({ timeout: 10_000 });
-await p.getByRole("button", { name: "残りは後で仕分ける" }).click();
+// 後へ回すボタンは、画面下の判断ボタンから離して頭に置く(下にあると、親指で押し間違えた。#506)
+const later = p.locator(".start-sort-left").getByRole("button", { name: "残りは後で仕分ける" });
+const laterBox = await later.boundingBox();
+const barBox = await p.locator(".start-sort .weekly-actions").boundingBox();
+check("putting off sits at the top, away from the decision buttons", !!laterBox && !!barBox && laterBox.y + laterBox.height + 200 < barBox.y, JSON.stringify([laterBox, barBox]));
+await p.screenshot({ path: `${SP}/sd380-sort.png` });
+await later.click();
 await p.locator(".start-overview").waitFor({ timeout: 10_000 });
 const made = ((await api("GET", "/api/tasks?status=inbox,backlog,todo,doing")).tasks ?? []).filter((t) => t.title === "SD380 歯医者の予約" || t.title === "SD380 実家に電話する");
 check("the written lines are not tasks yet", made.length === 0, JSON.stringify(made.map((t) => t.title)));
 check("the overview says the lines are kept", ((await p.locator(".start-overview-note").textContent()) ?? "").includes("残りの 2件は書きかけに残しました"));
 check("the draft is kept for later", (await p.evaluate(() => localStorage.getItem("start:dump-draft") ?? "")).includes("SD380 実家に電話する"));
+// 押し間違えても、見渡す手順からすぐ仕分けに戻れる(#506)
+const resume = p.getByRole("button", { name: "仕分けに戻る(残り 2件)" });
+check("the overview offers going back to sorting", (await resume.count()) === 1);
+await resume.click();
+await p.locator(".start-sort").waitFor({ timeout: 10_000 });
+check("going back resumes with the first line left", (await p.locator("#start-sort-title").inputValue()) === "SD380 歯医者の予約" && (await current()).includes("仕分ける"), await current());
+await p.locator(".start-sort-left").getByRole("button", { name: "残りは後で仕分ける" }).click();
+await p.locator(".start-overview").waitFor({ timeout: 10_000 });
 
 // 見渡す: 計画・プロジェクトごとにまとめ、AI担当は数だけ
 const groupOf = async (title) => {

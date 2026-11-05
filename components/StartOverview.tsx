@@ -19,11 +19,17 @@ const SHOWN = 5;
 export default function StartOverview({
   tasks,
   note,
+  left = 0,
+  onResume,
   onNext,
   onChanged,
 }: {
   tasks: ApiTask[];
   note?: string;
+  /** 書き出して、まだ仕分けていない行の数(#506) */
+  left?: number;
+  /** 仕分けに戻る。「残りは後で仕分ける」を押し間違えた時に、すぐ戻れるようにする(#506) */
+  onResume?: () => void;
   onNext: () => void;
   /** まとめた後に、登録済みを読み直す(#397) */
   onChanged?: () => void;
@@ -37,6 +43,11 @@ export default function StartOverview({
   return (
     <div className="weekly-card start-overview">
       {note && <p className="start-overview-note">{note}</p>}
+      {left > 0 && onResume && (
+        <button className="btn start-overview-resume" onClick={onResume}>
+          仕分けに戻る(残り {left}件)
+        </button>
+      )}
       <p className="start-overview-total">
         自分の未完了は <b>{total}件</b> です。抜けている物や、もうやらない物が無いかを見ます。
       </p>

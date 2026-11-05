@@ -149,8 +149,12 @@ export default function StartSort({
           {notice}
         </p>
       )}
+      {/* 後回しは、画面下の判断ボタンから離して頭に置く(下にあると、親指で押し間違えた。#506) */}
       <p className="start-sort-left">
         あと <b>{lines.length}件</b>
+        <button className="link-btn start-sort-later" disabled={busy} onClick={() => onDone(summary(counts.current, lines.length))}>
+          残りは後で仕分ける
+        </button>
       </p>
       <p className="start-sort-line">{line}</p>
 
@@ -252,9 +256,6 @@ export default function StartSort({
           {error}
         </p>
       )}
-      <button className="link-btn start-sort-later" disabled={busy} onClick={() => onDone(summary(counts.current, lines.length))}>
-        残りは後で仕分ける
-      </button>
       <div className="weekly-actions" role="group" aria-label="仕分け">
         <button className="btn primary" disabled={busy} onClick={() => void make("todo", "today")}>
           今日やる
