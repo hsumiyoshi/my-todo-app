@@ -42,7 +42,8 @@ await req("PATCH", `/api/tasks/${ans.id}`, { status: "doing" }, AI);
 const asked = await mcp("ask_human", { task_id: ans.id, question: "どっち?", options: ["X", "Y"] });
 await req("POST", `/api/questions/${asked.question.id}/answer`, { answer: "X" });
 const del = await task("BB519 委任");
-for (const t of [rej, ans, del]) {
+const nr = await task("BB519 返信待ち");
+for (const t of [rej, ans, del, nr]) {
   const r = await mcp("set_dependencies", { task_id: t.id, depends_on: [String(pre.seq)] });
   check(`#${t.seq} waits for the prerequisite`, r.ok === true, JSON.stringify(r));
 }
@@ -56,11 +57,10 @@ const d1 = ss.delegatedTodo.find((v) => v.id === del.id);
 check("start_session: the delegated item carries blockedBy", JSON.stringify(d1?.blockedBy) === JSON.stringify([pre.seq]), JSON.stringify(d1));
 
 // 返信待ち: 前提待ちは返信だけ。着手できると言わない
-await req("PATCH", `/api/tasks/${ans.id}`, { status: "todo" }, AI);
-await req("POST", `/api/tasks/${ans.id}/comments`, { text: "BB519 進み具合は?" });
-const n1 = (await mcp("start_session", {})).needsResponse.find((v) => v.task.id === ans.id);
+await req("POST", `/api/tasks/${nr.id}/comments`, { text: "BB519 進み具合は?" });
+const n1 = (await mcp("start_session", {})).needsResponse.find((v) => v.task.id === nr.id);
 check("start_session: a blocked comment is reply-only", n1 && n1.canStart === false && JSON.stringify(n1.blockedBy) === JSON.stringify([pre.seq]) && n1.hint.includes(`#${pre.seq}`), JSON.stringify(n1));
-await req("POST", `/api/tasks/${ans.id}/comments`, { text: "前提待ちです" }, AI);
+await req("POST", `/api/tasks/${nr.id}/comments`, { text: "前提待ちです" }, AI);
 
 // 見張りは、前提待ちの差し戻しと委任を数えない
 const item = (q, t) => q.items.find((i) => i.seq === t.seq);
