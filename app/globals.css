@@ -8365,9 +8365,27 @@ div.ai-col-active {
   flex-direction: column;
   gap: 4px;
 }
-.photo-picks-thumbs {
-  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+/* .capture-thumbs(96px・縦長)が後ろにあるので、2つの組で上書きする。打ち消されると札が約140×190pxになり、
+   上に貼り付く頼む欄が写真3〜6枚で「頼む」を画面の下へ押し出した(29回目) */
+.capture-thumbs.photo-picks-thumbs {
+  grid-template-columns: repeat(auto-fill, 56px);
+  gap: 6px;
   max-width: 280px;
+}
+.photo-picks-thumbs .capture-thumb {
+  width: 56px;
+  height: 56px;
+  aspect-ratio: auto;
+}
+.photo-picks-thumbs .capture-part {
+  left: 2px;
+  bottom: 2px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.photo-picks-thumbs .capture-remove {
+  top: 2px;
+  right: 2px;
 }
 .photo-picks-error {
   margin: 0;

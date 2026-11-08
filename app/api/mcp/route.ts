@@ -660,17 +660,18 @@ const handler = createMcpHandler(
       "set_dependencies",
       {
         description:
-          "タスクの前提(このタスクより先に終わっている必要があるタスク)をそろえる。depends_on に前提の番号(\"#22\" か \"22\")か ID を並べる。渡した並びに置き換わり、空の並びで全部外す。前提が Done か Archive になると待ちは解ける。人間は依存図で詰まりを見るので、起票や整理で「Aが終わらないとBに着手できない」と分かったら必ず登録する(説明文や「何を待っているか」に書くだけでは図に出ない)。輪になる組み合わせは断る",
+          "タスクの前提(このタスクより先に終わっている必要があるタスク)をそろえる。depends_on に前提の番号(\"#22\" か \"22\")か ID を並べる。渡した並びに置き換わる。前提を足すだけの時は、今の前提(get_task の prerequisites)も並びに入れる。並びから抜けて前提が減る時は断る(人間が付けた前提が黙って外れるため)。外すつもりの時だけ replace_all: true を付ける(空の並びと replace_all: true で全部外す)。前提が Done か Archive になると待ちは解ける。人間は依存図で詰まりを見るので、起票や整理で「Aが終わらないとBに着手できない」と分かったら必ず登録する(説明文や「何を待っているか」に書くだけでは図に出ない)。輪になる組み合わせは断る",
         inputSchema: {
           task_id: z.string().describe("前提を待つ側のタスク(番号か ID)"),
-          depends_on: z.array(z.string()).describe("前提のタスクの並び(番号か ID)"),
+          depends_on: z.array(z.string()).describe("前提のタスクの並び(番号か ID)。今の前提も含めて渡す"),
+          replace_all: z.boolean().optional().describe("true の時だけ、並びに無い今の前提を外す"),
         },
       },
-      async ({ task_id, depends_on }) => {
+      async ({ task_id, depends_on, replace_all }) => {
         try {
           const me = resolveTaskRef(task_id);
           if (!me) return fail(new Error("not found"));
-          const r = setPrerequisites(me.id, depends_on, writer());
+          const r = setPrerequisites(me.id, depends_on, writer(), { replaceAll: replace_all === true });
           return ok({ ok: true, ...r });
         } catch (err) {
           return fail(err);

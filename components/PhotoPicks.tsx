@@ -149,7 +149,12 @@ export function PhotoThumbs({ picks }: { picks: PhotoPicks }) {
             <li key={it.group} className="capture-thumb">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={it.url} alt={it.name} />
-              {it.parts > 1 && <span className="capture-part">{it.parts}枚に分ける</span>}
+              {/* 56px の札に収まるよう、数だけ出す。分けることは title と読み上げで伝える */}
+              {it.parts > 1 && (
+                <span className="capture-part" title={`${it.parts}枚に分けて送る`} aria-label={`${it.parts}枚に分けて送る`}>
+                  {it.parts}枚
+                </span>
+              )}
               <button type="button" className="capture-remove" onClick={() => picks.remove(it.group)} aria-label={`「${it.name}」を外す`}>
                 ×
               </button>

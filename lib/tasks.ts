@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { holidayName } from "./holidays";
-import { DOW_RECUR, NTH_RECUR, nextCalendarDay, RECUR_PATTERN } from "./recur";
+import { DOW_RECUR, NTH_RECUR, nextCalendarDay, onCalendarDay, RECUR_PATTERN } from "./recur";
 import { and, asc, desc, eq, gt, inArray, lt, lte, isNotNull, isNull, like, ne, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "./db";
@@ -984,9 +984,26 @@ export function spawnNextRecurrence(row: TaskRow) {
     nextDue = due;
     nextSched = before(due);
   }
-  // 曜日指定・第N◯曜日は回の間が一定でないので、回の数で締切を進めると予定日との差が変わる
-  // (月・金の繰り返しで、予定が月・締切が水の回の次が、予定も締切も金になる)
-  if (calendar && sched && nextSched && row.dueDate) {
+  // 曜日指定・第N◯曜日で、型の曜日に無い準備の予定日がある回(予定11/6(金)・締切11/10(第2火曜))は、
+  // 締切で回を決め、予定日は締切との差を保つ。予定日から数えると、同じ月の回が11/10にもう1本でき、
+  // 締切は会議の後の土曜になった(29回目。月末日の準備日と同じ形)
+  if (
+    calendar &&
+    sched &&
+    row.dueDate &&
+    sched < row.dueDate &&
+    onCalendarDay(sched, recur) === false &&
+    onCalendarDay(row.dueDate, recur) === true
+  ) {
+    const lead = Math.round((Date.parse(`${row.dueDate}T00:00:00Z`) - Date.parse(`${sched}T00:00:00Z`)) / 86400000);
+    const before = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - lead * 86400000).toISOString().slice(0, 10);
+    let due = nextCalendarDay(row.dueDate, recur)!;
+    for (let i = 0; i < 1000 && before(due) <= today; i++) due = nextCalendarDay(due, recur)!;
+    nextDue = due;
+    nextSched = before(due);
+  } else if (calendar && sched && nextSched && row.dueDate) {
+    // 曜日指定・第N◯曜日は回の間が一定でないので、回の数で締切を進めると予定日との差が変わる
+    // (月・金の繰り返しで、予定が月・締切が水の回の次が、予定も締切も金になる)
     const lead = Math.round((Date.parse(`${row.dueDate}T00:00:00Z`) - Date.parse(`${sched}T00:00:00Z`)) / 86400000);
     nextDue = new Date(Date.parse(`${nextSched}T00:00:00Z`) + lead * 86400000).toISOString().slice(0, 10);
   }
@@ -1052,9 +1069,16 @@ export function projectRecurrences(from: string, to: string, today = todayStr())
     if (!base) continue;
     const months = recur === "month" ? 1 : /^\d+m$/.test(recur) ? Number(recur.slice(0, -1)) : 0;
     const anchor = Number(base.slice(8, 10));
-    // 月末日・最終営業日で準備の予定日がある回は、締切の日で数え、予定日は締切との差だけ前にする(spawnNextRecurrence と同じ)
+    // 月末日・最終営業日で準備の予定日がある回は、締切の日で数え、予定日は締切との差だけ前にする(spawnNextRecurrence と同じ)。
+    // 曜日指定・第N◯曜日で、予定日が型の曜日に無く締切が型の曜日にある回も同じ(29回目)
+    const prepared = !!row.scheduledDate && !!row.dueDate && row.scheduledDate < row.dueDate;
+    const calendarPrep =
+      prepared &&
+      (DOW_RECUR.test(recur) || NTH_RECUR.test(recur)) &&
+      onCalendarDay(row.scheduledDate!, recur) === false &&
+      onCalendarDay(row.dueDate!, recur) === true;
     const leadDays =
-      (recur === "monthend" || recur === "lastbizday") && row.scheduledDate && row.dueDate && row.scheduledDate < row.dueDate
+      prepared && (recur === "monthend" || recur === "lastbizday" || calendarPrep)
         ? Math.round((Date.parse(`${row.dueDate}T00:00:00Z`) - Date.parse(`${row.scheduledDate}T00:00:00Z`)) / 86400000)
         : 0;
     const before = (d: string) => (leadDays ? addDays(d, -leadDays) : d);
@@ -1600,6 +1624,21 @@ export function updateTask(
     throw new ValidationError("完了は complete_task(report必須)を使ってください");
   }
   if (actor.startsWith("ai:")) assertAiMayUpdate(existing, patch, actor, opts);
+  // 報告待ち(#459)を状態の選択で開いた置き場(Inbox・Backlog・Todo・他者待ち)へ動かさない(29回目)。
+  // 動かすと報告の印が黙って消え、判断の記録も残らなかった。AIには理由も印も無いふつうの依頼として届き、作業をやり直した。
+  // 選ぶのは報告の4択(完了にする・続けて依頼する・自分で続ける・取り下げる)で、それぞれ reason を付けて通る。
+  // 完了・Archive は「完了にする」「取り下げる」と同じ扱いで、lib/transitions.ts が判断を記録する
+  if (
+    actor === "human" &&
+    !opts.reason &&
+    isReportPending(existing) &&
+    patch.status !== undefined &&
+    ["inbox", "backlog", "todo"].includes(patch.status)
+  ) {
+    throw new ValidationError(
+      "AIの報告が選ばれるのを待っています。状態を変える前に、報告で「完了にする・続けて依頼する・自分で続ける・取り下げる」から選んでください(AI画面か詳細の報告の欄)"
+    );
+  }
   let restoreHumanDoing = false;
   // 取り下げる質問者が、質問した時に占有していたか
   let withdrawerHeldClaim = false;
@@ -2122,6 +2161,60 @@ export function addComment(id: string, text: string, actor: Actor, kind?: Commen
   return true;
 }
 
+/**
+ * 「待っている」(#460)で足した前提のうち、まだ終わっていない物を外す。人間が質問に答えた時と、報告で
+ * 「続けて依頼する」「自分で続ける」を選んだ時に呼ぶ(29回目)。待つのは、人間が答える・選ぶまでの間である。
+ * 答えた後も前提に残すと、AIは前提待ちとして手を止め、人間の AI画面は「AIの番」と出して待ちの印も消えた。
+ * 手続きのタスクは残す(完了は人間が決める)。待ちで足した前提は、lib/waitOn.ts が残す「⏳ #N「…」を待つ」の
+ * コメントで見分ける。依存図や set_dependencies で付けた前提は外さない。外した番号を返す
+ */
+export function endWaitOnPrereqs(taskId: string, actor: Actor, why: string): number[] {
+  const db = getDb();
+  const marked = new Set<number>();
+  const notes = db
+    .select({ detail: activityLog.detail })
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.taskId, taskId),
+        eq(activityLog.action, "comment"),
+        eq(activityLog.actor, "human"),
+        like(activityLog.detail, "%⏳ #%")
+      )
+    )
+    .all();
+  for (const c of notes) {
+    try {
+      const d = JSON.parse(c.detail ?? "{}") as { text?: unknown; kind?: unknown };
+      const m = d.kind === "note" && typeof d.text === "string" ? d.text.match(/^⏳ #(\d+)「/) : null;
+      if (m) marked.add(Number(m[1]));
+    } catch {
+      // 壊れた記録は飛ばす
+    }
+  }
+  if (marked.size === 0) return [];
+  const edges = db.select({ dependsOn: taskDeps.dependsOn }).from(taskDeps).where(eq(taskDeps.taskId, taskId)).all();
+  if (edges.length === 0) return [];
+  const open = db
+    .select({ id: tasks.id, seq: tasks.seq, status: tasks.status })
+    .from(tasks)
+    .where(inArray(tasks.id, edges.map((e) => e.dependsOn)))
+    .all()
+    .filter((p) => p.seq !== null && marked.has(p.seq) && p.status !== "done" && p.status !== "archived");
+  if (open.length === 0) return [];
+  db.delete(taskDeps)
+    .where(and(eq(taskDeps.taskId, taskId), inArray(taskDeps.dependsOn, open.map((p) => p.id))))
+    .run();
+  const seqs = open.map((p) => p.seq!).sort((a, b) => a - b);
+  const refs = seqs.map((s) => `#${s}`).join("・");
+  logActivity(taskId, actor, "deps", {
+    text: `🔗 前提から ${refs} を外した(${why}。手続きの ${refs} は残る)`,
+    added: [],
+    removed: open.map((p) => p.id),
+  });
+  return seqs;
+}
+
 export const AI_DIGEST_MAX_LINES = 3;
 export const AI_DIGEST_MAX_LINE = 100;
 
@@ -2368,6 +2461,8 @@ export function reviewTask(
   if (action === "takeover") {
     // 報告で完了にしていた頃の日課は、次の回が開いている。この回を開いたまま残すと、同じ日課が2本開く
     if (existing.recur && openSuccessor(id)) throw new ValidationError("日課の報告は「自分で続ける」を選べません(次の回が開いています)");
+    // 待っている(#460)で足した前提は、選んだ時点で待ち終わり(29回目)
+    endWaitOnPrereqs(id, actor, "報告で「自分で続ける」を選んだため");
     // 取り消しで戻すため、報告と名指しを残す
     logActivity(id, actor, "review", {
       result: "takeover",
@@ -2429,6 +2524,8 @@ export function reviewTask(
     }
     return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
   }
+  // 待っている(#460)で足した前提は、選んだ時点で待ち終わり。残すと、AIは前提待ちとして手を止めた(29回目)
+  endWaitOnPrereqs(id, actor, "報告で「続けて依頼する」を選んだため");
   // 差し戻し: 理由をコメントに残してtodoへ(報告の印は lib/transitions.ts が外す)
   logActivity(id, actor, "comment", {
     kind: "reject",

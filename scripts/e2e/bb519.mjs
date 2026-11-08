@@ -47,6 +47,14 @@ for (const t of [rej, ans, del, nr]) {
   const r = await mcp("set_dependencies", { task_id: t.id, depends_on: [String(pre.seq)] });
   check(`#${t.seq} waits for the prerequisite`, r.ok === true, JSON.stringify(r));
 }
+// 29回目: 1件足すつもりで新しい前提だけを渡すと、今の前提が黙って外れた。台帳は断り、replace_all の時だけ外す
+const extra = await task("BB519 足す前提", { assigneeType: "human", assigneeId: "" });
+const swap = await mcp("set_dependencies", { task_id: del.id, depends_on: [String(extra.seq)] });
+check("set_dependencies refuses to drop a prerequisite silently", !!swap.error && swap.error.includes(`#${pre.seq}`), JSON.stringify(swap));
+const both = await mcp("set_dependencies", { task_id: del.id, depends_on: [String(pre.seq), String(extra.seq)] });
+check("set_dependencies adds when the current prerequisites are kept", both.ok === true && both.prerequisites?.length === 2, JSON.stringify(both));
+const back = await mcp("set_dependencies", { task_id: del.id, depends_on: [String(pre.seq)], replace_all: true });
+check("set_dependencies removes with replace_all", back.ok === true && back.removed?.length === 1 && back.removed[0].seq === extra.seq, JSON.stringify(back));
 
 const ss = await mcp("start_session", {});
 const r1 = ss.rejected.find((v) => v.task.id === rej.id);

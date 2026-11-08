@@ -94,6 +94,18 @@ check("the request has the photo", askedPhotos.length === 1 && askedPhotos[0].mi
 check("the description tells the AI where the photo is", (asked?.description ?? "").endsWith("📎 写真 1枚を添えました(get_attachments で from=1 から読む)"), asked?.description);
 check("the ask box is cleared", (await ask.locator(".capture-thumb").count()) === 0 && (await ask.locator("textarea").inputValue()) === "");
 
+// 写真を6枚選んでも、札は小さいまま並び、「頼む」が画面に残る(29回目。.capture-thumbs の 96px が打ち消し、
+// 札が約140×190pxの2列になって、上に貼り付く頼む欄が「頼む」を画面の下へ押し出した)
+await ask.locator('input[type="file"]').setInputFiles(await Promise.all([1, 2, 3, 4, 5, 6].map((i) => photo(`many${i}`))));
+await ask.locator(".capture-thumb").nth(5).waitFor({ timeout: 10_000 }).catch(() => {});
+const tb = await ask.locator(".capture-thumb").first().boundingBox();
+check("photo thumbnails in the ask box stay small", !!tb && tb.width <= 60 && tb.height <= 60, JSON.stringify(tb));
+const sendBox = await ask.getByRole("button", { name: "頼む" }).boundingBox();
+check("the ask button stays on screen with six photos", !!sendBox && sendBox.y >= 0 && sendBox.y + sendBox.height <= 844, JSON.stringify(sendBox));
+await p.screenshot({ path: `${SP}/ph427-six.png` });
+for (let i = 0; i < 6 && (await ask.locator(".capture-remove").count()); i++) await ask.locator(".capture-remove").first().click();
+check("the six photos can be removed again", (await ask.locator(".capture-thumb").count()) === 0);
+
 // 返信: 写真だけでも返信できる
 const thread = p.locator(`#ai-thread-${work.id}`);
 await thread.getByRole("button", { name: "返信" }).click();
