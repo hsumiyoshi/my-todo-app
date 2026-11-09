@@ -7,6 +7,7 @@ import {
   archivesTask,
   ambiguousArchiveOption,
   ambiguousTakeBackOption,
+  endWaitOnPrereqs,
   ARCHIVE_OPTION,
   ARCHIVE_WITHDRAWN,
   TAKE_BACK_OPTION,
@@ -349,6 +350,10 @@ function answerInTransaction(
       task = updateTask(row.taskId, { assigneeType: "human", assigneeId: "", ...(toTodo ? { status: "todo" } : {}) }, actor, { reason: "answer" }) ?? task;
     }
   }
+
+  // 待っている(#460)で足した前提は、答えた時点で待ち終わり。残すと、AIは前提待ちとして手を止め、
+  // 人間の AI画面は「AIの番」と出した(29回目)。片付けた物は外さない(閉じたタスクの前提は誰も見ない)
+  if (actor === "human" && !archivesTask(row.options, answer)) endWaitOnPrereqs(row.taskId, actor, "質問に答えたため");
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
   return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}) };

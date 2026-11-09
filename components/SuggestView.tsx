@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
+import { useMarkSeen } from "./navNews";
 import { KIND_LABELS, KINDS, type Suggestion } from "@/lib/suggest/model";
 
 /**
@@ -137,6 +138,8 @@ function SuggestCards({
 export default function SuggestView() {
   const router = useRouter();
   const { items, status, busy, answer } = useSuggestions();
+  // 開いたら、メニューの新着を0にする(#566)
+  useMarkSeen("suggest");
 
   useEffect(() => {
     if (status === "login") router.push("/login");

@@ -13,8 +13,12 @@ import AttentionBell, { OPEN_ATTENTION_EVENT } from "./AttentionBell";
 import { usePolling } from "./usePolling";
 import { NAV_STATUSES, STATUS_LABELS } from "./types";
 import { DESKTOP_MQ } from "./phone";
+import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 
-/** モバイル専用: 右下のメニューボタン+下から出るステータス一覧シート(外側タップ・下スワイプで閉じる) */
+/**
+ * モバイル専用: 画面下のタブ(ホライズン・AI・記録庫・タイムライン・メニュー)+下から出るメニューのシート(外側タップ・下スワイプで閉じる)。
+ * よく使う4画面の間の移りは、14日で少なくとも484回あった。メニューを開いて選ぶ2手を、タブの1手にした(#566)
+ */
 export default function MobileNav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -29,30 +33,10 @@ export default function MobileNav() {
   const isWeekly = current === "weekly";
   // AIの報告(完了にするか選ぶ前)の数。質問と合わせて「あなたの番」として出す(#268)
   const [reportCount, setReportCount] = useState(0);
-  // 画面の見出しと同じ名前にする(ボタンの名前と見出しが違うと、今どこにいるか迷う)
-  const PAGE_LABELS: Record<string, string> = {
-    stats: "統計",
-    weekly: "週次レビュー",
-    start: "今日の始め",
-    ai: "AI",
-    process: "Inbox整理",
-    timeline: "タイムライン",
-    gantt: "ガント",
-    deps: "依存図",
-    okaeshi: "お返し帳",
-    bookmarks: "ブックマーク",
-    lifeplan: "ライフプラン",
-    suggest: "AIのおすすめ",
-    voice: "聞き取り",
-    lifelog: "記録庫",
-  };
-  const fabLabel = isHorizon
-    ? "ホライズン"
-    : PAGE_LABELS[current] ??
-      (pathname.startsWith("/tags/")
-        ? `#${decodeURIComponent(pathname.slice(6))}`
-        : // タスク詳細などビュー以外のページでは、パスをそのまま出さず汎用名にする
-          STATUS_LABELS[current] ?? "メニュー");
+  // 4つのタブのどれでもない画面では、メニューのタブを今いる場所として光らせる
+  const inTab = isHorizon || current === "ai" || current === "lifelog" || current === "timeline";
+  // おすすめ・聞き取りの新着(#566)
+  const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
 
   const load = async () => {
     // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない
@@ -72,6 +56,7 @@ export default function MobileNav() {
         const data = await res.json();
         setCounts(data.counts);
         setReportCount(data.review ?? 0);
+        if (data.news) setNews(data.news);
       }
     } catch {
       // 件数はベストエフォート
@@ -85,8 +70,18 @@ export default function MobileNav() {
       // 保存不可環境では常に全部
     }
     load();
+    // 開いた印を付けたら、その画面の数をすぐ消してから取り直す
+    const onSeen = (e: Event) => {
+      const screen = (e as CustomEvent<NewsScreen>).detail;
+      setNews((n) => ({ ...n, [screen]: 0 }));
+      load();
+    };
     window.addEventListener(REFRESH_EVENT, load);
-    return () => window.removeEventListener(REFRESH_EVENT, load);
+    window.addEventListener(NEWS_EVENT, onSeen);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, load);
+      window.removeEventListener(NEWS_EVENT, onSeen);
+    };
   }, []);
 
   const changeAssignee = (value: string) => {
@@ -151,31 +146,59 @@ export default function MobileNav() {
   return (
     <>
       <AttentionBell inMenu onCounts={setAttention} />
-      <button
-        className="status-fab"
-        onClick={() => setOpen(true)}
-        aria-label={`ビューを切り替え${turnCount > 0 ? `(あなたの番 ${turnCount}件)` : ""}`}
-      >
-        {/* あなたの番(AIの質問と報告)があれば、メニューのボタンに件数を出す(右上のベルの代わり) */}
-        {turnCount > 0 && <span className="fab-alert">{turnCount > 99 ? "99+" : turnCount}</span>}
-        {STATUS_LABELS[current] ? (
-          <StatusIcon status={current} size={16} />
-        ) : (
-          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+      <nav className="tabbar" aria-label="よく使う画面">
+        <Link href="/" className={`tabbar-item ${isHorizon ? "active" : ""}`} aria-current={isHorizon ? "page" : undefined}>
+          <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
             <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
             <path d="M2 13.5h12" />
           </svg>
-        )}
-        <span>{fabLabel}</span>
-        {STATUS_LABELS[current] && counts[current] !== undefined && counts[current] > 0 && (
-          <span className="nav-count">{counts[current]}</span>
-        )}
-        {assignee !== "all" && (
-          <span className="fab-filter">
-            {ASSIGNEE_OPTIONS.find((o) => o.value === assignee)?.label}
-          </span>
-        )}
-      </button>
+          <span className="tabbar-label">ホライズン</span>
+        </Link>
+        <Link
+          href="/ai"
+          className={`tabbar-item ${current === "ai" ? "active" : ""}`}
+          aria-current={current === "ai" ? "page" : undefined}
+          aria-label={`AI${turnCount > 0 ? `(あなたの番 ${turnCount}件)` : ""}`}
+        >
+          {/* あなたの番(AIの質問と報告)の数。押すとその番を片付けるAI画面へ行く(右上のベルの代わり。#206) */}
+          {turnCount > 0 && <span className="fab-alert">{turnCount > 99 ? "99+" : turnCount}</span>}
+          <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
+            <path d="M5.5 7h.01M8 7h.01M10.5 7h.01" />
+          </svg>
+          <span className="tabbar-label">AI</span>
+        </Link>
+        <Link href="/lifelog" className={`tabbar-item ${current === "lifelog" ? "active" : ""}`} aria-current={current === "lifelog" ? "page" : undefined}>
+          <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 6h12M5.5 1.5v2M10.5 1.5v2M5 9h2M9 9h2M5 11.5h2" />
+          </svg>
+          <span className="tabbar-label">記録庫</span>
+        </Link>
+        <Link href="/timeline" className={`tabbar-item ${current === "timeline" ? "active" : ""}`} aria-current={current === "timeline" ? "page" : undefined}>
+          <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="6" />
+            <path d="M8 4.5V8l2.5 1.5" />
+          </svg>
+          <span className="tabbar-label">タイムライン</span>
+        </Link>
+        {/* ほかの画面・担当の絞り・通知の設定は、メニューのシートから開く */}
+        <button
+          className={`tabbar-item status-fab ${inTab ? "" : "active"}`}
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`メニュー${assignee !== "all" ? `(担当: ${ASSIGNEE_OPTIONS.find((o) => o.value === assignee)?.label})` : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+            <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+          </svg>
+          <span className="tabbar-label">メニュー</span>
+          {assignee !== "all" && (
+            <span className="fab-filter">
+              {ASSIGNEE_OPTIONS.find((o) => o.value === assignee)?.label}
+            </span>
+          )}
+        </button>
+      </nav>
 
       {open && (
         <div className="sheet-overlay" onClick={() => setOpen(false)}>
@@ -239,17 +262,6 @@ export default function MobileNav() {
               <span className="sheet-label">検索</span>
             </button>
             <Link
-              href="/"
-              className={`sheet-item ${isHorizon ? "active" : ""}`}
-              onClick={() => setOpen(false)}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                <path d="M2 11.5c2-4.5 4-7 6-7s4 2.5 6 7" />
-                <path d="M2 13.5h12" />
-              </svg>
-              <span className="sheet-label">ホライズン</span>
-            </Link>
-            <Link
               href="/start"
               className={`sheet-item ${current === "start" ? "active" : ""}`}
               onClick={() => setOpen(false)}
@@ -259,18 +271,6 @@ export default function MobileNav() {
                 <path d="M8 2.5v1.5M3 9H1.8M14.2 9H13M4.4 5.4l-.9-.9M11.6 5.4l.9-.9M2 13.5h12" />
               </svg>
               <span className="sheet-label">今日の始め</span>
-            </Link>
-            <Link
-              href="/ai"
-              className={`sheet-item ${current === "ai" ? "active" : ""}`}
-              onClick={() => setOpen(false)}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
-                <path d="M5.5 7h.01M8 7h.01M10.5 7h.01" />
-              </svg>
-              <span className="sheet-label">AI</span>
-              {turnCount > 0 && <span className="nav-count review">{turnCount}</span>}
             </Link>
             <Link
               href="/weekly"
@@ -292,17 +292,6 @@ export default function MobileNav() {
                 <path d="M2.5 13.5v-4M6.5 13.5v-8M10.5 13.5v-5.5M14 13.5V2.5" strokeLinecap="round" />
               </svg>
               <span className="sheet-label">統計</span>
-            </Link>
-            <Link
-              href="/timeline"
-              className={`sheet-item ${current === "timeline" ? "active" : ""}`}
-              onClick={() => setOpen(false)}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                <circle cx="8" cy="8" r="6" />
-                <path d="M8 4.5V8l2.5 1.5" />
-              </svg>
-              <span className="sheet-label">タイムライン</span>
             </Link>
             <Link
               href="/gantt"
@@ -375,6 +364,9 @@ export default function MobileNav() {
                 <path d="M8 1.5a4.5 4.5 0 0 0-2.5 8.2V11.5h5V9.7A4.5 4.5 0 0 0 8 1.5zM6 13.5h4" />
               </svg>
               <span className="sheet-label">AIのおすすめ</span>
+              {news.suggest > 0 && current !== "suggest" && (
+                <span className="nav-count news" aria-label={`新着 ${news.suggest}件`}>{newsLabel(news.suggest)}</span>
+              )}
             </Link>
             <Link
               href="/voice"
@@ -385,16 +377,9 @@ export default function MobileNav() {
                 <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" />
               </svg>
               <span className="sheet-label">聞き取り</span>
-            </Link>
-            <Link
-              href="/lifelog"
-              className={`sheet-item ${current === "lifelog" ? "active" : ""}`}
-              onClick={() => setOpen(false)}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 6h12M5.5 1.5v2M10.5 1.5v2M5 9h2M9 9h2M5 11.5h2" />
-              </svg>
-              <span className="sheet-label">記録庫</span>
+              {news.voice > 0 && current !== "voice" && (
+                <span className="nav-count news" aria-label={`新着 ${news.voice}件`}>{newsLabel(news.voice)}</span>
+              )}
             </Link>
             <Link
               href="/security"

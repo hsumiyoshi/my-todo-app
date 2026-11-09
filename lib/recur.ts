@@ -58,6 +58,19 @@ export function nextCalendarDay(date: string, recur: string): string | null {
   return null;
 }
 
+/** その日が、曜日指定・第N◯曜日の型に合う日か。ほかの書き方なら null */
+export function onCalendarDay(date: string, recur: string): boolean | null {
+  const day = new Date(`${date}T00:00:00`).getDay();
+  const dow = recur.match(DOW_RECUR);
+  if (dow) return dow[1].includes(String(day));
+  const nth = recur.match(NTH_RECUR);
+  if (nth) {
+    const [y, m] = date.split("-").map(Number);
+    return nthWeekdayOf(y, m, nth[1], Number(nth[2])) === date;
+  }
+  return null;
+}
+
 /** その日が月の第何週の曜日か。29日以降は「最終」とする(第5は無い月があるため) */
 export function nthOfDate(date: string): string {
   const day = Number(date.slice(8, 10));

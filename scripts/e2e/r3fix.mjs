@@ -48,7 +48,9 @@ await m.touchscreen.tap(195, 100);
 await m.goto(`${B}/process`);
 await m.waitForSelector(".process-card");
 const bar = await m.locator(".process-actions").boundingBox();
-check("mobile: process bar at bottom (above FAB)", bar.y + bar.height <= 844 - 70 && bar.y + bar.height >= 844 - 110, JSON.stringify(bar));
+// 画面下のタブ(#566。高さ52px)の分だけ上に置く
+const TAB = 52;
+check("mobile: process bar at bottom (above FAB)", bar.y + bar.height <= 844 - TAB - 70 && bar.y + bar.height >= 844 - TAB - 110, JSON.stringify(bar));
 // 8回目以降: 受け入れ条件の欄は「AIへ」を押した時だけ出る
 await m.locator(".process-actions .btn", { hasText: "AIへ" }).tap();
 await m.waitForTimeout(300);
@@ -58,7 +60,7 @@ await m.screenshot({ path: `${SP}/r3-process.png` });
 await m.goto(`${B}/weekly?step=4`);
 await m.waitForTimeout(1500);
 const wbar = await m.locator(".weekly-card .weekly-actions").boundingBox();
-check("mobile: weekly bar at bottom", wbar && wbar.y + wbar.height >= 844 - 110, JSON.stringify(wbar));
+check("mobile: weekly bar at bottom", wbar && wbar.y + wbar.height >= 844 - TAB - 110 && wbar.y + wbar.height <= 844 - TAB, JSON.stringify(wbar));
 await m.screenshot({ path: `${SP}/r3-weekly.png` });
 const sw = await m.evaluate(() => document.documentElement.scrollWidth);
 check("no horizontal overflow", sw <= 390, String(sw));

@@ -5,7 +5,7 @@ import { getTask, ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** 前提をそろえる。{ dependsOn: ["#22", "36", "<uuid>"] }。空の並びで全部外す */
+/** 前提をそろえる。{ dependsOn: ["#22", "36", "<uuid>"] }。空の並びで全部外す。AIが前提を減らす時は replaceAll: true が要る */
 export async function PUT(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -20,7 +20,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "dependsOn は番号か ID の配列で渡してください" }, { status: 400 });
   }
   try {
-    return NextResponse.json(setPrerequisites(id, refs.map(String), actor));
+    return NextResponse.json(setPrerequisites(id, refs.map(String), actor, { replaceAll: body?.replaceAll === true }));
   } catch (err) {
     if (err instanceof ValidationError) return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;

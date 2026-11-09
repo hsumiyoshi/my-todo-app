@@ -94,6 +94,10 @@ await m.waitForSelector(".process-card");
 await m.screenshot({ path: `${SP}/b4-mobile.png`, fullPage: true });
 const btns = await m.locator(".process-actions .btn").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
 check("mobile buttons ≥44px", btns.every((h) => h >= 44), JSON.stringify(btns));
-check("mobile FAB label", (await m.locator(".status-fab").textContent()).includes("Inbox整理"));
+// 画面下のタブ(#566): 4つのタブに無い画面では、メニューのタブを今いる場所として光らせる。判断のボタンはタブより上に置く
+check("mobile menu tab is lit", (await m.locator(".tabbar .status-fab.active").count()) === 1);
+const tabTop = (await m.locator(".tabbar").boundingBox()).y;
+const actions = await m.locator(".process-actions").boundingBox();
+check("mobile decision buttons sit above the tab bar", actions.y + actions.height <= tabTop, JSON.stringify({ actions, tabTop }));
 await browser.close();
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");

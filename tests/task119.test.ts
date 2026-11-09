@@ -30,13 +30,14 @@ test("#119 前提はそろえる操作。外した物は履歴に残り、同じ
   const b = mk("B");
   const c = mk("C");
   setPrerequisites(c.id, [a.id, b.id], AI);
-  const r = setPrerequisites(c.id, [b.id], AI);
+  // AIが前提を減らすのは replaceAll の時だけ(29回目)
+  const r = setPrerequisites(c.id, [b.id], AI, { replaceAll: true });
   assert.deepEqual(r.removed.map((t) => t.id), [a.id]);
   assert.deepEqual(prerequisitesOf(c.id).map((t) => t.id), [b.id]);
   const before = getTaskActivity(c.id).filter((x) => x.action === "deps").length;
   setPrerequisites(c.id, [b.id], AI);
   assert.equal(getTaskActivity(c.id).filter((x) => x.action === "deps").length, before);
-  setPrerequisites(c.id, [], AI);
+  setPrerequisites(c.id, [], AI, { replaceAll: true });
   assert.equal(prerequisitesOf(c.id).length, 0);
 });
 

@@ -70,9 +70,12 @@ await m.waitForTimeout(600);
 await m.fill("#capture-note", "提出物と締切だけ拾って");
 check("private AI reads by default", (await m.locator(".capture-readers .chip-btn.on").textContent()) === "プライベートAI");
 check("send button counts picked photos", (await m.locator(".capture-send").textContent()).includes("(2枚)"));
+// 書き終えて欄を離れると、画面下のタブ(#566)が戻る。送るボタンはその上に浮かべる
+await m.locator("#capture-note").blur();
+await m.waitForTimeout(300);
 const send = await m.locator(".capture-send").boundingBox();
-const menu = await m.locator(".status-fab").boundingBox();
-check("send button stays above the menu", send.y + send.height <= menu.y, JSON.stringify({ send, menu }));
+const menu = await m.locator(".tabbar").boundingBox();
+check("send button stays above the tab bar", send.y + send.height <= menu.y, JSON.stringify({ send, menu }));
 await m.locator(".capture-send").tap();
 await m.waitForSelector(".capture-sent");
 const seq = (await m.locator(".capture-sent").textContent()).match(/#(\d+)/)?.[1];

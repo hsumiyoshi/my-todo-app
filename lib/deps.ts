@@ -93,9 +93,16 @@ const refOf = (t: Pick<TaskRow, "seq" | "title">) => (t.seq !== null ? `#${t.seq
 
 /**
  * id の前提を、refs(「#22」・番号・UUID)の並びにそろえる。足した物と外した物を履歴に1行で残す。
- * 自分自身・存在しないタスク・輪になる組み合わせは断る
+ * 自分自身・存在しないタスク・輪になる組み合わせは断る。
+ * AIの呼び出しで前提が減る時は、replaceAll の時だけ通す(29回目)。1件足すつもりで新しい前提だけを渡すと、
+ * 人間が付けた前提が黙って外れ、前提が終わる前に後続がAIへ渡った(25回目の set_reference と同じ形)
  */
-export function setPrerequisites(id: string, refs: string[], actor: Actor): { added: DepTask[]; removed: DepTask[]; prerequisites: DepTask[] } {
+export function setPrerequisites(
+  id: string,
+  refs: string[],
+  actor: Actor,
+  opts: { replaceAll?: boolean } = {}
+): { added: DepTask[]; removed: DepTask[]; prerequisites: DepTask[] } {
   const db = getDb();
   const me = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!me) throw new ValidationError(`task not found: ${id}`);
@@ -112,6 +119,12 @@ export function setPrerequisites(id: string, refs: string[], actor: Actor): { ad
   const current = db.select({ dependsOn: taskDeps.dependsOn }).from(taskDeps).where(eq(taskDeps.taskId, id)).all().map((r) => r.dependsOn);
   const toAdd = [...wanted.keys()].filter((d) => !current.includes(d));
   const toRemove = current.filter((d) => !wanted.has(d));
+  if (actor.startsWith("ai:") && toRemove.length && !opts.replaceAll) {
+    const gone = db.select().from(tasks).where(inArray(tasks.id, toRemove)).all().map(toDep).sort(bySeq).map(refOf).join("・");
+    throw new ValidationError(
+      `この並びでは、前提から ${gone} が外れます。前提を足すだけなら、今の前提も並びに入れてください。外すつもりなら replace_all: true を付けてください`
+    );
+  }
 
   // 輪の判定は、外す物を外した後の形で行う(付け替えを1回で済ませられるように)
   const remaining = db
