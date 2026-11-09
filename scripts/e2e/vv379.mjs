@@ -37,7 +37,8 @@ await m.setViewportSize({ width: 430, height: 873 });
 await m.reload();
 await settle();
 check("no shift in the status-bar mode", (await shift()) === "0px", await shift());
-check("+ stays on screen (bottom 857)", (await fabBottom()) === 857, String(await fabBottom()));
+// ＋は画面下のタブ(#566。52px)の上に置く: 873 - 16 - 52
+check("+ stays on screen (bottom 805)", (await fabBottom()) === 805, String(await fabBottom()));
 check("the stored height follows the mode", (await stored()) === 873, String(await stored()));
 await m.screenshot({ path: `${SP}/vv379-873.png` });
 

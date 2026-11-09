@@ -32,7 +32,8 @@ await m.reload();
 await settle();
 check("shift after reload while stuck", (await shift()) === "336px", await shift());
 const fab = await m.locator(".add-fab").boundingBox();
-check("+ button is sent down by the stuck amount", Math.round(fab.y + fab.height) === 620 - 16 + 336, JSON.stringify(fab));
+// ＋は画面下のタブ(#566。52px)の上に置く
+check("+ button is sent down by the stuck amount", Math.round(fab.y + fab.height) === 620 - 16 - 52 + 336, JSON.stringify(fab));
 await m.screenshot({ path: `${SP}/vv322-stuck.png` });
 
 // 欄を選んでいる間(キーボード表示中)は送らない

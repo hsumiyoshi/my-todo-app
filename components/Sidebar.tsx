@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
+import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 import { DESKTOP_MQ } from "./phone";
 import StatusIcon from "./StatusIcon";
 import { NAV_STATUSES, STATUS_LABELS } from "./types";
@@ -26,6 +27,8 @@ export default function Sidebar() {
   const [staleCount, setStaleCount] = useState(0);
   const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
   const [assignee, setAssignee] = useState("all");
+  // おすすめ・聞き取りの新着(#566)
+  const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
 
   const load = async () => {
     // スマホでは非表示(右下のメニューに置き換え)。見えない件数・タグを取りに行かない(#457)
@@ -45,6 +48,7 @@ export default function Sidebar() {
         setCounts(data.counts);
         setTurnCount((data.review ?? 0) + (data.questions ?? 0));
         setStaleCount(data.stale ?? 0);
+        if (data.news) setNews(data.news);
       }
       const tagRes = await fetch("/api/tags");
       if (tagRes.ok) setTags((await tagRes.json()).tags.slice(0, 6));
@@ -60,8 +64,18 @@ export default function Sidebar() {
       // 保存不可環境では常に全部
     }
     load();
+    // 開いた印を付けたら、その画面の数をすぐ消してから取り直す
+    const onSeen = (e: Event) => {
+      const screen = (e as CustomEvent<NewsScreen>).detail;
+      setNews((n) => ({ ...n, [screen]: 0 }));
+      load();
+    };
     window.addEventListener(REFRESH_EVENT, load);
-    return () => window.removeEventListener(REFRESH_EVENT, load);
+    window.addEventListener(NEWS_EVENT, onSeen);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, load);
+      window.removeEventListener(NEWS_EVENT, onSeen);
+    };
   }, []);
 
   usePolling(load);
@@ -228,6 +242,9 @@ export default function Sidebar() {
             <path d="M8 1.5a4.5 4.5 0 0 0-2.5 8.2V11.5h5V9.7A4.5 4.5 0 0 0 8 1.5zM6 13.5h4" />
           </svg>
           <span className="nav-label">AIのおすすめ</span>
+          {news.suggest > 0 && pathname !== "/suggest" && (
+            <span className="nav-count news" title={`前に開いた後に来た物 ${news.suggest}件`}>{newsLabel(news.suggest)}</span>
+          )}
         </Link>
         <Link
           href="/voice"
@@ -237,6 +254,9 @@ export default function Sidebar() {
             <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" />
           </svg>
           <span className="nav-label">聞き取り</span>
+          {news.voice > 0 && pathname !== "/voice" && (
+            <span className="nav-count news" title={`前に開いた後に来た物 ${news.voice}件`}>{newsLabel(news.voice)}</span>
+          )}
         </Link>
         <Link
           href="/lifelog"

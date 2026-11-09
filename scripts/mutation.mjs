@@ -1517,6 +1517,15 @@ const MUTANTS = [
   ["lib/recur.ts", "    return nthWeekdayOf(y, m, nth[1], Number(nth[2])) === date;", "    return true;", "29回目: どの日も第N◯曜日とみなす"],
   ["lib/deps.ts", "if (actor.startsWith(\"ai:\") && toRemove.length && !opts.replaceAll) {", "if (false) {", "29回目: AIが1件足すつもりの呼び出しで、人間の付けた前提を黙って外す"],
   ["app/api/tasks/[id]/deps/route.ts", "{ replaceAll: body?.replaceAll === true }", "{ replaceAll: true }", "29回目: REST で、AIが replaceAll なしに前提を外せる"],
+  ["lib/navNews.ts", "listOpenSuggestions().filter((s) => s.createdAt > suggestAfter).length", "listOpenSuggestions().length", "#566: 前に開いた前のおすすめまで新着に数える"],
+  ["lib/navNews.ts", "FROM voice_conversations WHERE started_at > ${after}", "FROM voice_conversations WHERE 1 = 1", "#566: 前に開いた前の会話まで新着に数える"],
+  ["lib/navNews.ts", "FROM voice_digests WHERE created_at > ${after}", "FROM voice_digests WHERE 1 = 1", "#566: 前に開いた前のまとめまで新着に数える"],
+  ["lib/navNews.ts", "  return conversations + digests;", "  return conversations;", "#566: 聞き取りのまとめを新着に数えない"],
+  ["lib/navNews.ts", "const FIRST_LOOKBACK_MS = 24 * 3_600_000;", "const FIRST_LOOKBACK_MS = 72 * 3_600_000;", "#566: 一度も開いていない時に、3日前の物まで数える"],
+  ["lib/navNews.ts", "seenAt(screen) ?? new Date(", "null ?? new Date(", "#566: 開いた印を見ずに、いつも直近24時間で数える"],
+  ["app/api/counts/route.ts", "...(actor === \"human\" ? { news: navNews() } : {}),", "...{ news: navNews() },", "#566: AIの鍵にも聞き取りの新着の数を返す"],
+  ["app/api/seen/route.ts", "  if (actor !== \"human\") return", "  if (false) return", "#566: AIの鍵でも開いた印を付けられる"],
+  ["app/api/seen/route.ts", "if (!isNewsScreen(body?.screen))", "if (!body?.screen)", "#566: 知らない画面の名前でも印を付ける"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

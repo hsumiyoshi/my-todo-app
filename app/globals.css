@@ -2879,39 +2879,86 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 
 
-/* ---- モバイル: 右下のビュー切替ボタンとボトムシート(左下は＋追加ボタン。#205 で左右を入れ替えた) ---- */
-.status-fab {
+/* ---- モバイル: 画面下のタブとボトムシート(#566)。左下の＋とカメラは、タブの上に浮かべる ---- */
+.tabbar {
   display: none;
 }
 
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
-  .status-fab {
-    display: flex;
+  /* タブの高さ。下に固定する部品(＋・カメラ・トースト・判断バーなど)は、この分だけ上に置く。
+     書いている間はタブを隠すので 0 にする(キーボードの上にタブが残ると、送るボタンに重なる) */
+  body {
+    --tab-lift: 52px;
+  }
+  body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), [contenteditable="true"]):focus) {
+    --tab-lift: 0px;
+  }
+  .tabbar {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
     position: fixed;
-    right: 16px;
-    bottom: calc(18px + env(safe-area-inset-bottom));
-    height: 52px;
-    padding: 0 18px 0 14px;
-    border-radius: 999px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(var(--tab-lift) + env(safe-area-inset-bottom));
+    padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
     background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
-    align-items: center;
-    gap: 8px;
-    font-size: var(--fs-xl);
-    font-weight: 600;
-    color: var(--text);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
     z-index: 59;
     /* iOS がキーボードを閉じた後も表示領域を戻さない時に、ずれた分だけ下へ送る(components/ViewportHeal.tsx) */
     translate: 0 var(--vv-shift, 0px);
   }
-  .status-fab:active {
-    transform: scale(0.97);
+  body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), [contenteditable="true"]):focus) .tabbar {
+    display: none;
   }
-  .status-fab .nav-count {
-    font-size: var(--fs-sm);
-    line-height: 20px;
-    padding: 0 8px;
+  .tabbar-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px 0 2px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tabbar-item.active {
+    color: var(--accent);
+  }
+  .tabbar-item:active {
+    background: var(--surface-2);
+  }
+  .tabbar-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .tabbar-item.active .tabbar-label {
+    color: var(--accent);
+  }
+  /* あなたの番の数は、AIの絵の右上に出す */
+  .tabbar-item .fab-alert {
+    top: 2px;
+    left: calc(50% + 4px);
+  }
+  /* 担当の絞りは、メニューの絵の右上に小さく出す */
+  .tabbar-item .fab-filter {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 6px);
+    margin: 0;
   }
 }
 
@@ -8435,8 +8482,7 @@ div.ai-col-active {
   }
 }
 /* AI画面で書いている間は、下の＋とメニューを隠す(キーボードの上で送るボタンに重なった) */
-body:has(.ai-page textarea:focus) .add-fab,
-body:has(.ai-page textarea:focus) .status-fab {
+body:has(.ai-page textarea:focus) .add-fab {
   display: none;
 }
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
@@ -11021,4 +11067,63 @@ body:has(.ai-page textarea:focus) .capture-fab {
   gap: 14px;
   margin-left: auto;
   font-size: var(--fs-sm);
+}
+
+/* ===== #566: 画面下のタブの上に、下に固定する部品を置く ===== */
+/* タブの高さ(--tab-lift。書いている間は0)だけ上げる。数はタブを置く前の値に足しただけ */
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .content-inner {
+    padding-bottom: calc(112px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+  .add-fab {
+    bottom: calc(16px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+  .capture-fab {
+    bottom: calc(16px + 56px + 12px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+  .app-toasts {
+    bottom: calc(84px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+  .process-actions,
+  .weekly-card .weekly-actions {
+    bottom: max(calc(78px + var(--tab-lift, 0px) + env(safe-area-inset-bottom)), calc(var(--kb-inset, 0px) + 8px));
+  }
+  .content-inner:has(.process-actions),
+  .content-inner:has(.weekly-card .weekly-actions) {
+    padding-bottom: calc(
+      max(var(--bar-h, 240px), 218px) + var(--kb-inset, 0px) + 100px + var(--tab-lift, 0px) + env(safe-area-inset-bottom)
+    );
+  }
+  .place-banner {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px + var(--tab-lift, 0px));
+  }
+  .page-header .seg-control.timeline-modes {
+    bottom: calc(22px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+  .capture-send {
+    bottom: calc(84px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+  .content-inner:has(.merge-bar) {
+    padding-bottom: calc(160px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+  /* 画面の高さに合わせた枠は、タブの分だけ低くする(枠の下端がタブの裏に入る) */
+  .timeline-scroll {
+    height: calc(100dvh - var(--tl-top, 280px) - 72px - var(--tab-lift, 0px));
+  }
+  .deps-canvas-scroll {
+    height: calc(100dvh - 190px - var(--tab-lift, 0px));
+  }
+}
+@media (max-width: 700px) {
+  .merge-bar {
+    bottom: calc(78px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
+  }
+}
+
+/* #566: おすすめ・聞き取りの新着。答える番(.review)と同じ色で、文字で「新着」と書いて数と区別する */
+.nav-count.news {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
 }

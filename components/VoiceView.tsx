@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useState, type ReactNode } from "reac
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import { showToast } from "./taskActions";
+import { useMarkSeen } from "./navNews";
 import { DIGEST_LABELS, STATE_LABELS, type VoiceConversation, type VoiceDigest, type VoiceSegment } from "@/lib/voice/model";
 
 /**
@@ -226,6 +227,8 @@ const POLL_MS = 15_000;
 
 export default function VoiceView() {
   const router = useRouter();
+  // 開いたら、メニューの新着を0にする(#566)
+  useMarkSeen("voice");
   const [items, setItems] = useState<VoiceConversation[] | null>(null);
   const [refs, setRefs] = useState<Record<string, TaskRef>>({});
   const [failed, setFailed] = useState(false);
