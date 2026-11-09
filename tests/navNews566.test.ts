@@ -50,9 +50,10 @@ test("開いた後に来た物だけを数え、開くと0に戻る。画面ご�
   reset();
   suggest([3]);
   receiveSegments({ segments: [seg("a")] }, ago(3));
+  addDigest({ kind: "day", period_start: "2031-05-08", text: "開く前のまとめ" }, "ai:claude-code:voice", ago(3));
   markSeen("suggest", ago(2));
   markSeen("voice", ago(2));
-  assert.deepEqual(navNews(NOW), { suggest: 0, voice: 0 }, "開く前に来た物は新着にしない");
+  assert.deepEqual(navNews(NOW), { suggest: 0, voice: 0 }, "開く前に来たおすすめ・会話・まとめは新着にしない");
   const later = suggest([1, 0.5]);
   receiveSegments({ segments: [seg("b")] }, ago(1));
   assert.deepEqual(navNews(NOW), { suggest: 2, voice: 1 });

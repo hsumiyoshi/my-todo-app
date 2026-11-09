@@ -33,7 +33,9 @@ const measure = () =>
 
 const before = await measure();
 check("the page itself does not scroll", before.pageOverflow <= 1, JSON.stringify(before));
-check("the hours box ends above the floating buttons", before.boxBottom <= before.innerH - 66 && before.boxBottom >= before.innerH - 80, JSON.stringify(before));
+// 画面下のタブ(#566。52px)の分だけ、枠を低くする
+const TAB = 52;
+check("the hours box ends above the floating buttons", before.boxBottom <= before.innerH - TAB - 66 && before.boxBottom >= before.innerH - TAB - 80, JSON.stringify(before));
 check("the start banner is shown (the case that pushed the page)", before.banner);
 
 // 時刻の枠を動かしても、上の行は動かない

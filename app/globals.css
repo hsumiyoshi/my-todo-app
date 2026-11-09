@@ -2886,12 +2886,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   /* タブの高さ。下に固定する部品(＋・カメラ・トースト・判断バーなど)は、この分だけ上に置く。
-     書いている間はタブを隠すので 0 にする(キーボードの上にタブが残ると、送るボタンに重なる) */
+     書いている間も変えない。欄を離れた瞬間に部品や余白が動くと、押したボタンの位置がずれて別の物を押す */
   body {
     --tab-lift: 52px;
-  }
-  body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), [contenteditable="true"]):focus) {
-    --tab-lift: 0px;
   }
   .tabbar {
     display: grid;
@@ -2908,9 +2905,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     z-index: 59;
     /* iOS がキーボードを閉じた後も表示領域を戻さない時に、ずれた分だけ下へ送る(components/ViewportHeal.tsx) */
     translate: 0 var(--vv-shift, 0px);
+    /* 欄を離れてから少し待って出す。欄の外のボタンを押した指の下に、タブが出てきて押し間違えない */
+    transition: visibility 0s linear 0.3s;
   }
+  /* 書いている間はタブを隠す(キーボードの上にタブが残ると、送るボタンに重なる) */
   body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), [contenteditable="true"]):focus) .tabbar {
-    display: none;
+    visibility: hidden;
+    transition: none;
   }
   .tabbar-item {
     position: relative;
@@ -11070,7 +11071,7 @@ body:has(.ai-page textarea:focus) .capture-fab {
 }
 
 /* ===== #566: 画面下のタブの上に、下に固定する部品を置く ===== */
-/* タブの高さ(--tab-lift。書いている間は0)だけ上げる。数はタブを置く前の値に足しただけ */
+/* タブの高さ(--tab-lift)だけ上げる。数はタブを置く前の値に足しただけ */
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .content-inner {
     padding-bottom: calc(112px + var(--tab-lift, 0px) + env(safe-area-inset-bottom));
