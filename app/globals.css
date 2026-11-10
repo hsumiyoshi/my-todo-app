@@ -169,6 +169,10 @@ textarea {
 .app {
   display: flex;
   min-height: 100vh;
+  /* viewport-fit=cover にすると、iPhone のホーム画面アプリでは 100vh がステータスバーの分も含む高さになる
+     (v209 の測り値: 見えている高さ 873 に対して 100lvh が 932)。そのままだと、短い画面でも 59px だけ送れてしまう。
+     見えている高さ(100dvh)に合わせる(#576) */
+  min-height: 100dvh;
 }
 
 .sidebar {
