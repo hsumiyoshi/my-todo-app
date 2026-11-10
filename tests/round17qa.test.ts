@@ -4,7 +4,7 @@
  */
 import "./setup";
 import { reportAndApprove } from "./reports";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db";
@@ -169,4 +169,17 @@ test("R17-M17 差し戻しで Todo へ戻した移動には「完了を取り消
   // 完了を手で開き直す(取り消しのトーストは報告待ちへ戻すので、状態を選んで戻す。#459)
   updateTask(t.id, { status: "todo" }, "human");
   assert.equal(silentHumanTurn(t.id).completionReverted, true);
+});
+
+test("R17-M17 完了と取り消しが同じミリ秒でも、取り消した印を付ける(CI で落ちた)", () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2031-01-01T00:00:00.000Z") });
+  try {
+    const t = createTask({ title: "同じ時刻の取り消し", status: "todo", assigneeType: "ai" }, "human");
+    updateTask(t.id, { status: "doing" }, AI1);
+    reportAndApprove(t.id, AI1, "やった");
+    updateTask(t.id, { status: "todo" }, "human");
+    assert.equal(silentHumanTurn(t.id).completionReverted, true);
+  } finally {
+    mock.timers.reset();
+  }
 });
