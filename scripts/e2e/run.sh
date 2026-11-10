@@ -19,6 +19,15 @@ export E2E_TOKEN="testtoken"
 export TZ=Asia/Tokyo
 mkdir -p "$ROOT/scripts/e2e/out"
 FAILED=0
+# 途中で止めても(Ctrl-C・ポートが使用中で抜けた時)、組のサーバーと DB のフォルダを残さない
+pid=""
+dir=""
+cleanup() {
+  if [ -n "$pid" ]; then kill "$pid" 2>/dev/null; fi
+  if [ -n "$dir" ]; then rm -rf "$dir"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # 組: "台帳の種類:テスト..."。e2e = scripts/e2e/seed.mjs、ui = scripts/ui-check/seed.mjs
 SETS=(
@@ -136,6 +145,8 @@ for group in "${SETS[@]}"; do
     sleep 0.5
   done
   rm -rf "$dir"
+  pid=""
+  dir=""
 done
 
 if [ "$FAILED" -gt 0 ]; then
