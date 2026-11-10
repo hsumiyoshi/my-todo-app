@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { TEXT_SIZE_BOOT } from "@/lib/textSize";
+import { VIEWPORT } from "@/lib/viewport";
 import { Noto_Sans_JP } from "next/font/google";
 import PageLog from "@/components/PageLog";
 import LaunchHome from "@/components/LaunchHome";
@@ -26,16 +27,8 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  // iOSの入力フォーカス自動ズームを抑止(ユーザーのピンチ拡大はiOS側仕様で引き続き可能)
-  maximumScale: 1,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#191a1e" },
-  ],
-};
+// 中身は lib/viewport.ts(ホームバーの帯を受け取る viewportFit: "cover" の理由もそこに書いた。#576)
+export const viewport: Viewport = VIEWPORT;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

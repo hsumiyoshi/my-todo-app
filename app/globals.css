@@ -189,7 +189,6 @@ textarea {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
-  padding-left: max(8px, env(safe-area-inset-left));
 }
 
 .sidebar-brand {
@@ -11127,4 +11126,49 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--accent);
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* ===== #576: 横向きの切り欠き(ノッチ)を避ける ===== */
+/* viewport-fit=cover(lib/viewport.ts)にしたので、横向きでは中身が左右の切り欠きの下まで広がる。
+   切り欠きの幅(--safe-l / --safe-r)だけ内側へ寄せる。縦向きと PC では 0 で、何も変わらない */
+:root {
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+}
+/* 流れる中身は、外側の箱ごと寄せる */
+body {
+  padding-left: var(--safe-l);
+  padding-right: var(--safe-r);
+}
+/* 画面いっぱいの幕は、色を端まで塗ったまま中身だけ寄せる(透明な枠線の下にも背景は塗られる) */
+.modal-overlay,
+.sheet-overlay,
+.palette-overlay,
+.mqa-overlay,
+.qad-overlay,
+.photo-lightbox,
+.lifelog-big {
+  border-left: var(--safe-l) solid transparent;
+  border-right: var(--safe-r) solid transparent;
+}
+/* 画面に固定した部品は、left / right の数を変えずに、外側の余白で寄せる */
+.tray-sheet,
+.merge-bar,
+.vv-log {
+  margin-left: var(--safe-l);
+  margin-right: var(--safe-r);
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .add-fab,
+  .capture-fab,
+  .bell-panel,
+  .popover.status-sheet,
+  .process-actions,
+  .weekly-card .weekly-actions,
+  .attention-tabs,
+  .attention-pop,
+  .page-header .seg-control.timeline-modes {
+    margin-left: var(--safe-l);
+    margin-right: var(--safe-r);
+  }
 }
