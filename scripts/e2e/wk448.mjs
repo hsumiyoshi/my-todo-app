@@ -76,6 +76,9 @@ const pick = async (name, radius) => {
 };
 const picker = await pick();
 await p.locator(".lifelog-places li", { hasText: "家" }).waitFor({ timeout: 10_000 });
+// 名札が一覧に出てから、地図の画面が閉じるまでに一拍ある(保存 → 一覧の更新 → 閉じる の順)。閉じ切るのを待ってから確かめる。
+// 待たないと、全部の組を流している時に1回落ちた(#576 の確認中。単独では8回とも通った)
+await picker.waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
 check(
   "the home label is placed on the map, named 家 by default",
   (await p.locator(".lifelog-places li").first().textContent()).includes("家(半径 150m)") && (await picker.count()) === 0,
