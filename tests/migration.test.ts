@@ -5,12 +5,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { tempDir } from "./tmpdir";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-migration-"));
+const dir = tempDir("todo-migration-");
 const dbPath = path.join(dir, "old.db");
 process.env.DATABASE_PATH = dbPath;
 

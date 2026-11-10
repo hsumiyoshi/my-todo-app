@@ -1,5 +1,6 @@
 /** #398 聞き取り: Omi の文字起こしを受け、会話ごとに区切って残す。聞き取りAIが要約を残す。全文はタスクの台帳と別のファイル */
 import "./setup";
+import { tempDir } from "./tmpdir";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,7 +8,6 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { getDb } from "../lib/db";
 import { getVoiceDb, voiceDbPath } from "../lib/voice/db";
-import os from "node:os";
 import Database from "better-sqlite3";
 import { Decrypter, generateIdentity, identityToRecipient } from "age-encryption";
 import {
@@ -281,7 +281,7 @@ test("F: 残す印を付けた会話だけを探せ、バックアップの写�
   assert.ok(setKeep(a, true)!.keep);
   assert.equal(setKeep(99999, true), null);
   assert.deepEqual(searchConversations({ kept: true }, later(9000)).map((x) => x.id), [a]);
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "voice-kept-")), "copy.db");
+  const file = path.join(tempDir("voice-kept-"), "copy.db");
   new Database(file).close();
   assert.equal(copyKeptInto(file), 1);
   const out = new Database(file, { readonly: true });
@@ -314,7 +314,7 @@ test("F: バックアップには残す会話が入り、動いている台帳�
     const d = new Decrypter();
     d.addIdentity(identity);
     const plain = await d.decrypt(new Uint8Array(await r.arrayBuffer()));
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "voice-backup-")), "b.db");
+    const file = path.join(tempDir("voice-backup-"), "b.db");
     fs.writeFileSync(file, plain);
     const out = new Database(file, { readonly: true });
     try {

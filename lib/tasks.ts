@@ -3637,7 +3637,11 @@ export function silentHumanTurn(id: string): { withdrawnQuestion?: string; compl
             eq(activityLog.taskId, id),
             eq(activityLog.action, "status_change"),
             like(activityLog.detail, '%"to":"done"%'),
-            lt(activityLog.createdAt, lastMove.createdAt)
+            // 同じミリ秒の記録は、書いた順(id)で前後を決める(完了と取り消しが同じ時刻だと印が出ず、CI で落ちた)
+            or(
+              lt(activityLog.createdAt, lastMove.createdAt),
+              and(eq(activityLog.createdAt, lastMove.createdAt), lt(activityLog.id, lastMove.id))
+            )
           )
         )
         .orderBy(desc(activityLog.createdAt), desc(activityLog.id))

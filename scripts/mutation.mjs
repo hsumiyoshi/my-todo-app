@@ -1526,6 +1526,8 @@ const MUTANTS = [
   ["app/api/counts/route.ts", "...(actor === \"human\" ? { news: navNews() } : {}),", "...{ news: navNews() },", "#566: AIの鍵にも聞き取りの新着の数を返す"],
   ["app/api/seen/route.ts", "  if (actor !== \"human\") return", "  if (false) return", "#566: AIの鍵でも開いた印を付けられる"],
   ["app/api/seen/route.ts", "if (!isNewsScreen(body?.screen))", "if (!body?.screen)", "#566: 知らない画面の名前でも印を付ける"],
+  ["tests/tmpdir.ts", "  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });\n", "", "11/9: テストの使い捨てフォルダを消さずに残す"],
+  ["lib/tasks.ts", "lt(activityLog.id, lastMove.id)", "lt(activityLog.id, 0)", "11/10: 同じミリ秒の完了を、取り消しより前の記録に数えない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

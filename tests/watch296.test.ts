@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
+import { tempDir } from "./tmpdir";
 import { addComment, completeTask, createTask, reviewTask, updateTask } from "../lib/tasks";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { sessionView } from "../lib/aiView";
@@ -102,7 +102,7 @@ async function fakeServer() {
   };
 }
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "watch296-"));
+const dir = tempDir("watch296-");
 const STATE = path.join(dir, "last");
 
 /** 見張りを1周だけ回し、終了コードと控えを返す(起きなければ 0) */
