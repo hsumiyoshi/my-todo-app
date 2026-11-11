@@ -278,7 +278,15 @@ export interface PlanGroup {
  * 連なりの図が置き場を問わず計画ごと出すのに合わせ、Inbox・Backlog の段も出す。
  * 並びは、人間の番の段がある枠を先に、その中は新しい計画を先にする
  */
-function planGroups(opts: { project?: string; includeDone?: boolean }): PlanGroup[] {
+interface PlanBucket {
+  kind: "parent" | "label";
+  title: string;
+  parent: TaskRow | null;
+  rows: TaskRow[];
+}
+
+/** 矢印の無いタスクを、計画(親子・【名前】)ごとに束ねる。枠(planGroups)と、連なりの領域(chainRegions)の材料 */
+function planBuckets(opts: { project?: string }): Map<string, PlanBucket> {
   const db = getDb();
   const linked = linkedIds();
   const rows = db
@@ -302,7 +310,7 @@ function planGroups(opts: { project?: string; includeDone?: boolean }): PlanGrou
       .filter((p) => !RESOLVED.includes(p.status))
       .map((p) => [p.id, p])
   );
-  const byKey = new Map<string, { kind: "parent" | "label"; title: string; parent: TaskRow | null; rows: TaskRow[] }>();
+  const byKey = new Map<string, PlanBucket>();
   for (const r of rows) {
     const parent = r.parentId ? parents.get(r.parentId) ?? null : null;
     const label = parent ? null : planLabel(r.title);
@@ -312,6 +320,11 @@ function planGroups(opts: { project?: string; includeDone?: boolean }): PlanGrou
     g.rows.push(r);
     byKey.set(key, g);
   }
+  return byKey;
+}
+
+/** 束ねた物のうち、枠にする物(2件以上で、終わっていない段がある)。連なりの領域が取り込んだ束は、byKey から抜いてある */
+function planGroups(byKey: Map<string, PlanBucket>, opts: { includeDone?: boolean }): PlanGroup[] {
   const groups: PlanGroup[] = [];
   for (const [key, g] of byKey) {
     const open = g.rows.filter((r) => r.status !== "done");
@@ -329,6 +342,77 @@ function planGroups(opts: { project?: string; includeDone?: boolean }): PlanGrou
   }
   const newest = (g: PlanGroup) => Math.max(...g.nodes.map((n) => n.seq ?? 0));
   return groups.sort((a, b) => Number(b.nodes.some((n) => n.mine)) - Number(a.nodes.some((n) => n.mine)) || newest(b) - newest(a));
+}
+
+/** 矢印でつながった連なりの領域(#638 の続き)。連なり1つを、計画の名前を付けた1つの領域として見せる */
+export interface ChainRegion {
+  /** 画面のキー。"chain:<連なりの、いちばん小さい番号>" */
+  key: string;
+  /** 計画名。段の【名前】のうち、いちばん多い物。【名前】が無ければ、最後に来る段の題名 */
+  title: string;
+  /** 名前が【名前】から来たか。false は、最後に来る段の題名 */
+  labeled: boolean;
+  /** 連なりのカード(番号の小さい順) */
+  nodeIds: string[];
+  /** 同じ【名前】で、矢印の無い段。領域の下の段に出す。済んだ段は includeDone の時だけ入れる */
+  rest: GraphNode[];
+  /** 領域の段の数(連なり + 矢印の無い段。Archive した矢印の無い段は数えない)と、そのうち片付いた数 */
+  total: number;
+  done: number;
+}
+
+/**
+ * 連なりごとの領域を作る(#638 の続き。利用者:「依存関係のあるタスクも、領域を切ると見やすい」)。
+ * 連なりは余白で分かれるだけで、どの計画かは、カードの【名前】を読まないと分からなかった。
+ * - 名前: 段の【名前】のうち、いちばん多い物(同じ数なら、番号の小さい段の物)。
+ *   【名前】が1つも無ければ、ほかの段の前提になっていない段(最後に来る段)の題名。ホームの「走っている計画」と同じ決め方
+ * - 同じ【名前】で、矢印の無い段は、その領域に取り込む(1件でも)。同じ計画が、連なりと枠の2か所に分かれないようにする。
+ *   同じ名前の領域が2つある時は、段の多い方に入れる。取り込んだ束は、buckets から抜く(枠と単発に重ねて出さない)
+ */
+function chainRegions(nodes: GraphNode[], edges: GraphEdge[], rows: Map<string, TaskRow>, buckets: Map<string, PlanBucket>, includeDone: boolean): ChainRegion[] {
+  const root = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (root.has(r) && root.get(r) !== r) r = root.get(r)!;
+    root.set(x, r);
+    return r;
+  };
+  for (const e of edges) root.set(find(e.to), find(e.from));
+  const comps = new Map<string, GraphNode[]>();
+  for (const n of nodes) comps.set(find(n.id), [...(comps.get(find(n.id)) ?? []), n]);
+  const isPrereq = new Set(edges.map((e) => e.from));
+  const regions: ChainRegion[] = [...comps.values()].map((members) => {
+    const sorted = [...members].sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity));
+    const counts = new Map<string, number>();
+    for (const n of sorted) {
+      const label = planLabel(n.title);
+      if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    // Map は入れた順(番号の小さい段の【名前】が先)に並ぶ。同じ数なら、先の物が残る
+    const top = [...counts].sort((a, b) => b[1] - a[1])[0];
+    const byCreated = [...members].sort((a, b) => (rows.get(a.id)?.createdAt ?? "").localeCompare(rows.get(b.id)?.createdAt ?? "") || (a.seq ?? 0) - (b.seq ?? 0));
+    const goal = byCreated.filter((n) => !isPrereq.has(n.id)).at(-1) ?? byCreated.at(-1)!;
+    return {
+      key: `chain:${sorted[0].seq ?? sorted[0].id}`,
+      title: top ? top[0] : goal.title,
+      labeled: !!top,
+      nodeIds: sorted.map((n) => n.id),
+      rest: [],
+      total: members.length,
+      done: members.filter((n) => RESOLVED.includes(n.status)).length,
+    };
+  });
+  for (const [key, b] of [...buckets]) {
+    if (b.kind !== "label") continue;
+    const home = regions.filter((r) => r.labeled && r.title === b.title).sort((x, y) => y.nodeIds.length - x.nodeIds.length || x.key.localeCompare(y.key))[0];
+    if (!home) continue;
+    const open = b.rows.filter((r) => r.status !== "done");
+    home.rest = (includeDone ? b.rows : open).map((t) => toNode(t, false, 0));
+    home.total += b.rows.length;
+    home.done += b.rows.length - open.length;
+    buckets.delete(key);
+  }
+  return regions;
 }
 
 /**
@@ -368,17 +452,27 @@ export function dependencyGraph(opts: { project?: string; includeDone?: boolean;
   edges: GraphEdge[];
   singles?: GraphNode[];
   groups?: PlanGroup[];
+  chains?: ChainRegion[];
 } {
   const db = getDb();
-  const groups = opts.groups ? planGroups(opts) : null;
-  // 枠に入れた段は、単発の並びから外す。済んだ段は、枠に出していなくても単発ではない(置き場で外れる)
-  const grouped = new Set((groups ?? []).flatMap((g) => g.nodes.map((n) => n.id)));
-  const singles = {
-    ...(opts.singles ? { singles: singleTasks(opts.project, grouped) } : {}),
-    ...(groups ? { groups } : {}),
+  const buckets = opts.groups ? planBuckets(opts) : null;
+  /** 枠(groups)・連なりの領域(chains)・単発(singles)を添えて返す。groups と chains は、groups を頼んだ時だけ付ける */
+  const finish = (nodes: GraphNode[], edges: GraphEdge[], rows: Map<string, TaskRow>) => {
+    // 領域が先に、同じ【名前】の矢印の無い段を取り込む。残りを枠にする
+    const chains = buckets ? chainRegions(nodes, edges, rows, buckets, !!opts.includeDone) : null;
+    const groups = buckets ? planGroups(buckets, opts) : null;
+    // 枠と領域に入れた段は、単発の並びから外す。済んだ段は、出していなくても単発ではない(置き場で外れる)
+    const grouped = new Set([...(groups ?? []).flatMap((g) => g.nodes.map((n) => n.id)), ...(chains ?? []).flatMap((c) => c.rest.map((n) => n.id))]);
+    return {
+      nodes,
+      edges,
+      ...(opts.singles ? { singles: singleTasks(opts.project, grouped) } : {}),
+      ...(groups ? { groups } : {}),
+      ...(chains ? { chains } : {}),
+    };
   };
   const all = db.select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all();
-  if (all.length === 0) return { nodes: [], edges: [], ...singles };
+  if (all.length === 0) return finish([], [], new Map());
   const ids = [...new Set(all.flatMap((e) => [e.taskId, e.dependsOn]))];
   const rows = new Map(db.select().from(tasks).where(inArray(tasks.id, ids)).all().map((r) => [r.id, r]));
   const inScope = all.filter((e) => {
@@ -422,7 +516,7 @@ export function dependencyGraph(opts: { project?: string; includeDone?: boolean;
     const waiting = open ? [...seen].filter((d) => !RESOLVED.includes(rows.get(d)?.status ?? "done")).length : 0;
     return toNode(t, blocked, waiting);
   });
-  return { nodes, edges: edges.map((e) => ({ from: e.dependsOn, to: e.taskId })), ...singles };
+  return finish(nodes, edges.map((e) => ({ from: e.dependsOn, to: e.taskId })), rows);
 }
 
 /** 依存関係のどこかに id が出てくるか(削除の後始末の確認用) */
