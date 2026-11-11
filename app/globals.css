@@ -11476,3 +11476,348 @@ body {
 .modal-back {
   margin-right: 6px;
 }
+
+/* ===== #637: 依存図の横の一覧(あなたの番を、やる順に)・探す・図の中の場所へ動く ===== */
+/* 狭い画面は、一覧を図の上に置く。広い画面(下の @media)は、一覧を図の左に並べる */
+.deps-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.deps-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.deps-search {
+  position: relative;
+  display: flex;
+}
+.deps-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 30px 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.deps-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.deps-search-clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 30px;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-lg);
+  cursor: pointer;
+}
+.deps-turns-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 2px 2px 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+.deps-turns-note {
+  font-weight: 400;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.deps-turns-empty {
+  margin: 4px 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+/* 中ぐらいの幅(横に並べられない): 一覧は画面の高さの4割までにし、その中で送る */
+.deps-turns-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 40dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.deps-tier {
+  padding: 6px 4px 2px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-3);
+}
+.deps-tier.now {
+  color: var(--danger-strong);
+}
+.deps-tier.blocking {
+  color: var(--warning-text);
+}
+.deps-turn-row {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+.deps-turn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.deps-turn:hover,
+.deps-turn-locate:hover,
+.deps-turns-more:hover {
+  background: var(--surface-2);
+}
+/* やる順の番号。カードの札(あなたの番 3)と同じ番号 */
+.deps-turn-no {
+  flex: none;
+  min-width: 24px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.8;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.deps-turn-row.now .deps-turn-no {
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  color: var(--danger-strong);
+}
+.deps-turn-row.blocking .deps-turn-no {
+  background: color-mix(in srgb, var(--warning) 16%, var(--surface));
+  color: var(--warning-text);
+}
+.deps-turn-row.other .deps-turn-no {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.deps-turn-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.deps-turn-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+.deps-turn-why {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.deps-turn-why:empty {
+  display: none;
+}
+/* 順の根拠の札(締切・予定・待たせている件数・優先度) */
+.deps-why {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.deps-why.late {
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  color: var(--danger-strong);
+  font-weight: 600;
+}
+.deps-why.today,
+.deps-why.block {
+  background: color-mix(in srgb, var(--warning) 16%, var(--surface));
+  color: var(--warning-text);
+}
+.deps-why.today {
+  font-weight: 600;
+}
+.deps-why.pri {
+  background: color-mix(in srgb, var(--prio-0) 14%, var(--surface));
+  color: var(--prio-0);
+  font-weight: 600;
+}
+.deps-turn-locate {
+  flex: none;
+  width: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-lg);
+  cursor: pointer;
+}
+.deps-turns-more {
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+/* 図のカード: やる順の番号・優先度・過ぎた締切 */
+.dep-mine {
+  white-space: nowrap;
+}
+.dep-mine-no {
+  font-variant-numeric: tabular-nums;
+}
+.dep-mine.now {
+  background: var(--danger-strong);
+  color: var(--bg);
+}
+.dep-pri {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--prio-2);
+}
+.dep-pri.p0 {
+  color: var(--prio-0);
+}
+.dep-pri.p1 {
+  color: var(--prio-1);
+}
+.dep-pri.p3 {
+  color: var(--prio-3);
+}
+.dep-due.late {
+  color: var(--danger-strong);
+  font-weight: 600;
+}
+.dep-due.today {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+/* 一覧の ◎ で動いた先のカード。少しの間、枠を光らせる */
+.dep-node.located {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-pop);
+  opacity: 1;
+}
+@media (min-width: 1100px) and (pointer: fine) {
+  .deps-body {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  /* 一覧は図の枠と同じ高さにし、行だけを送る(探す欄は動かさない) */
+  .deps-turns {
+    height: calc(100dvh - 190px);
+    min-height: 320px;
+  }
+  .deps-turns-list {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  /* スマホ: 一覧は畳んで出す(先頭の数行)。開いた時は、画面ごと送る */
+  .deps-turns-list {
+    max-height: none;
+    overflow: visible;
+  }
+  /* 16px 未満の欄は、iOS が開いた時に画面を拡大する */
+  .deps-search input {
+    font-size: 16px;
+    padding: 9px 40px 9px 12px;
+  }
+  .deps-search-clear {
+    width: 44px;
+  }
+  .deps-turn {
+    padding: 9px 4px;
+  }
+  .deps-turn-locate {
+    width: 44px;
+  }
+  .deps-turns-more {
+    min-height: 44px;
+  }
+}
+
+/* ===== #638: 矢印の無い、同じ計画のタスクを1つの枠で囲む ===== */
+.deps-group {
+  margin: 14px 6px 0;
+  padding: 10px 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+/* 図のすぐ下の枠は、線で区切らず、間を空けるだけにする(枠そのものが区切りになる) */
+.deps-canvas + .deps-group {
+  margin-top: 22px;
+  border-top: 1px solid var(--border-strong);
+}
+.deps-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--text);
+}
+.deps-group-name {
+  font-weight: 700;
+}
+.deps-group-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.deps-group-open:hover {
+  text-decoration: underline;
+}
+.deps-group-count {
+  font-weight: 400;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+/* 枠の後に続く単発の並びは、点線で区切る */
+.deps-group + .deps-single-set {
+  margin-top: 20px;
+  border-top: 1px dashed var(--border-strong);
+}

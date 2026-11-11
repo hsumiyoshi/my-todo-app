@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, ne, or } from "drizzle-orm";
 import { getDb } from "./db";
 import { taskDeps, tasks, type TaskRow } from "./schema";
 import type { Actor } from "./auth";
 import { isReportPending, logActivity, ValidationError } from "./tasks";
 import { isWaitingOn } from "./place";
+import { planLabel } from "./planLabel";
 
 /**
  * タスクの依存関係(「#5 は #22 が終わるまで着手できない」)。
@@ -188,6 +189,9 @@ export interface GraphNode {
   assigneeType: string;
   assigneeId: string | null;
   dueDate: string | null;
+  /** 予定日と優先度(#637)。あなたの番の一覧を、やる順に並べるために添える(lib/turnRank.ts) */
+  scheduledDate: string | null;
+  priority: number | null;
   /** 終わっていない前提がある */
   blocked: boolean;
   /** 前提は終わっていて、もう手を付けている(Doing・判断待ち) */
@@ -229,6 +233,8 @@ function toNode(t: TaskRow, blocked: boolean, waiting: number): GraphNode {
     assigneeType: t.assigneeType,
     assigneeId: t.assigneeId,
     dueDate: t.dueDate,
+    scheduledDate: t.scheduledDate,
+    priority: t.priority,
     blocked,
     doing: open && !blocked && IN_HAND.includes(t.status),
     held: open && !blocked && isWaitingOn(t),
@@ -238,21 +244,109 @@ function toNode(t: TaskRow, blocked: boolean, waiting: number): GraphNode {
   };
 }
 
+/** 矢印のどちらかの端にあるタスク */
+function linkedIds(): Set<string> {
+  return new Set(
+    getDb().select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all().flatMap((e) => [e.taskId, e.dependsOn])
+  );
+}
+
+/** 矢印の無い、同じ計画のタスクの枠(#638) */
+export interface PlanGroup {
+  /** 画面のキー。親子は "parent:<親のID>"、題名の【名前】は "label:<名前>" */
+  key: string;
+  kind: "parent" | "label";
+  /** 計画名。親子は親の題名、【名前】はその名前 */
+  title: string;
+  /** 親子の時の親タスク(枠の題名を押すと開く) */
+  parentId: string | null;
+  parentSeq: number | null;
+  /** 矢印の無い段の数(Archive を除く)と、そのうち済んだ数 */
+  total: number;
+  done: number;
+  /** 枠に出すカード(作った順)。済んだ段は includeDone の時だけ入れる */
+  nodes: GraphNode[];
+}
+
+/**
+ * 矢印の無いタスクを、計画ごとの枠にまとめる(#638)。
+ * 順序の無い計画(例: 練習の5件)は前提を持たないので、図に出なかった。単発の並びに出しても、ほかのタスクに混ざった。
+ * 計画の見分け方は、ホームの「走っている計画」(lib/plans.ts)と同じにする。
+ * - 親子: 終わっていない親タスクの子
+ * - 題名の頭の【名前】: 同じ【名前】で始まるタスク(親子に入らない物)
+ * 繰り返しのタスクと Archive は数えない。矢印の無い段が2件以上あり、終わっていない段が1件以上ある計画だけを枠にする。
+ * 連なりの図が置き場を問わず計画ごと出すのに合わせ、Inbox・Backlog の段も出す。
+ * 並びは、人間の番の段がある枠を先に、その中は新しい計画を先にする
+ */
+function planGroups(opts: { project?: string; includeDone?: boolean }): PlanGroup[] {
+  const db = getDb();
+  const linked = linkedIds();
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        ne(tasks.status, "archived"),
+        isNull(tasks.recur),
+        isNull(tasks.recurFrom),
+        or(isNotNull(tasks.parentId), like(tasks.title, "【%")),
+        opts.project ? eq(tasks.project, opts.project) : undefined
+      )
+    )
+    .orderBy(asc(tasks.createdAt), asc(tasks.seq))
+    .all()
+    .filter((t) => !linked.has(t.id));
+  const parentIds = [...new Set(rows.map((r) => r.parentId).filter((id): id is string => !!id))];
+  const parents = new Map(
+    (parentIds.length ? db.select().from(tasks).where(inArray(tasks.id, parentIds)).all() : [])
+      .filter((p) => !RESOLVED.includes(p.status))
+      .map((p) => [p.id, p])
+  );
+  const byKey = new Map<string, { kind: "parent" | "label"; title: string; parent: TaskRow | null; rows: TaskRow[] }>();
+  for (const r of rows) {
+    const parent = r.parentId ? parents.get(r.parentId) ?? null : null;
+    const label = parent ? null : planLabel(r.title);
+    if (!parent && !label) continue;
+    const key = parent ? `parent:${parent.id}` : `label:${label}`;
+    const g = byKey.get(key) ?? { kind: parent ? ("parent" as const) : ("label" as const), title: parent ? parent.title : label!, parent, rows: [] };
+    g.rows.push(r);
+    byKey.set(key, g);
+  }
+  const groups: PlanGroup[] = [];
+  for (const [key, g] of byKey) {
+    const open = g.rows.filter((r) => r.status !== "done");
+    if (g.rows.length < 2 || open.length === 0) continue;
+    groups.push({
+      key,
+      kind: g.kind,
+      title: g.title,
+      parentId: g.parent?.id ?? null,
+      parentSeq: g.parent?.seq ?? null,
+      total: g.rows.length,
+      done: g.rows.length - open.length,
+      nodes: (opts.includeDone ? g.rows : open).map((t) => toNode(t, false, 0)),
+    });
+  }
+  const newest = (g: PlanGroup) => Math.max(...g.nodes.map((n) => n.seq ?? 0));
+  return groups.sort((a, b) => Number(b.nodes.some((n) => n.mine)) - Number(a.nodes.some((n) => n.mine)) || newest(b) - newest(a));
+}
+
 /**
  * 単発のタスク(#632): 手を付ける置き場にあり、矢印がどちら向きにも付いていないタスク。
  * 依存図の画面で、連なりのタスクと同じ手順(開く→読む→書く→AIに渡す)で進められるようにする。
  * 人間の番の物を先に、その中は新しい順に並べる
  */
-function singleTasks(project?: string): GraphNode[] {
+function singleTasks(project?: string, grouped: Set<string> = new Set()): GraphNode[] {
   const db = getDb();
-  const linked = new Set(db.select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all().flatMap((e) => [e.taskId, e.dependsOn]));
+  const linked = linkedIds();
   const rows = db
     .select()
     .from(tasks)
     .where(project ? and(inArray(tasks.status, SINGLE_STATUSES), eq(tasks.project, project)) : inArray(tasks.status, SINGLE_STATUSES))
     .orderBy(desc(tasks.seq))
     .all()
-    .filter((t) => !linked.has(t.id));
+    // 計画の枠に入れた物は、単発の並びに重ねて出さない(#638)
+    .filter((t) => !linked.has(t.id) && !grouped.has(t.id));
   const nodes = rows.map((t) => toNode(t, false, 0));
   return [...nodes.filter((n) => n.mine), ...nodes.filter((n) => !n.mine)].slice(0, MAX_SINGLES);
 }
@@ -269,13 +363,20 @@ export interface GraphEdge {
  * 塊がまるごと片付いたら図から外す(#286。矢印ごとに外していたので、動いている計画から終わった段が抜けた)。
  * project を渡すと、その project のタスクが端にある矢印だけにする
  */
-export function dependencyGraph(opts: { project?: string; includeDone?: boolean; singles?: boolean } = {}): {
+export function dependencyGraph(opts: { project?: string; includeDone?: boolean; singles?: boolean; groups?: boolean } = {}): {
   nodes: GraphNode[];
   edges: GraphEdge[];
   singles?: GraphNode[];
+  groups?: PlanGroup[];
 } {
   const db = getDb();
-  const singles = opts.singles ? { singles: singleTasks(opts.project) } : {};
+  const groups = opts.groups ? planGroups(opts) : null;
+  // 枠に入れた段は、単発の並びから外す。済んだ段は、枠に出していなくても単発ではない(置き場で外れる)
+  const grouped = new Set((groups ?? []).flatMap((g) => g.nodes.map((n) => n.id)));
+  const singles = {
+    ...(opts.singles ? { singles: singleTasks(opts.project, grouped) } : {}),
+    ...(groups ? { groups } : {}),
+  };
   const all = db.select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all();
   if (all.length === 0) return { nodes: [], edges: [], ...singles };
   const ids = [...new Set(all.flatMap((e) => [e.taskId, e.dependsOn]))];
