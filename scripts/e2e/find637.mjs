@@ -1,0 +1,322 @@
+import { chromium } from "playwright-core";
+// #637: 依存図でタスクを探しやすくし、どれから手を付けるかを見せる(やる順の一覧・カードの番号・探す・図の中の場所へ動く)
+// #638: 矢印の無い、同じ計画のタスクを1つの枠にまとめる
+// scripts/e2e/run.sh から起動する
+const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
+const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
+const SP = new URL("./out", import.meta.url).pathname;
+let fail = 0;
+const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+const BIZ = "claude-code:haruki";
+const api = (method, path, data, actor) =>
+  fetch(`${B}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${TOKEN}`, ...(actor ? { "X-Actor-Id": actor } : {}), "Content-Type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+const mk = async (title, extra = {}) =>
+  (await (await api("POST", "/api/tasks", { title, status: "todo", project: "u637", assigneeType: "human", ...extra }, BIZ)).json()).task;
+const deps = (t, on) => api("PUT", `/api/tasks/${t.id}/deps`, { dependsOn: on.map((x) => x.id) }, BIZ);
+const ai = { assigneeType: "ai", assigneeId: BIZ };
+
+// --- PC ---
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const p = await ctx.newPage();
+const errors = [];
+p.on("pageerror", (e) => errors.push(String(e)));
+const settle = (page = p, ms = 600) => page.waitForTimeout(ms);
+const human = (page, method, path, data) =>
+  page.evaluate(async ([method, path, data]) => {
+    const r = await fetch(path, { method, headers: data ? { "content-type": "application/json" } : {}, body: data ? JSON.stringify(data) : undefined });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  }, [method, path, data]);
+await p.goto(`${B}/deps`);
+// 画面が「今日」と見る日(ブラウザの時計)から、日付を作る
+const today = await p.evaluate(() => {
+  const d = new Date();
+  const z = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+});
+const day = (n) => {
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+
+// --- 作り物のタスク(作った順に番号が付く) ---
+// 連なり1: A → B(AI) → C。A は2件を待たせている
+const A = await mk("【渡り】1 行き先を決める");
+const Bt = await mk("【渡り】2 経路を調べる", ai);
+const C = await mk("【渡り】3 まとめる");
+await deps(Bt, [A]);
+await deps(C, [Bt]);
+// 連なり2: D → E。D は1件を待たせている
+const D = await mk("棚を選ぶ");
+const E = await mk("棚を組む");
+await deps(E, [D]);
+// 矢印の無い計画(題名の【名前】)
+const R = await mk("【練習】右手の音階", { scheduledDate: day(1) });
+const L = await mk("【練習】左手の音階", { status: "backlog" });
+const T = await mk("【練習】録音を聞く", ai);
+const G = await mk("【練習】楽譜を買う");
+// 矢印の無い計画(親子)
+const PARENT = await mk("旅の準備");
+const H = await mk("宿を取る", { parentId: PARENT.id, dueDate: day(-1) });
+const K = await mk("切符を買う", { parentId: PARENT.id });
+// 単発
+const X = await mk("歯医者に行く", { priority: 0 });
+const Y = await mk("下書きを見直す");
+// 同じ【名前】で、別のプロジェクトの段
+const Z = await mk("【練習】よその段", { project: "v637" });
+const all = [A, Bt, C, D, E, R, L, T, G, PARENT, H, K, X, Y, Z];
+check("the seed is filed", all.every((t) => t?.id), JSON.stringify(all.map((t) => t?.seq)));
+const gDone = await human(p, "PATCH", `/api/tasks/${G.id}`, { status: "done" });
+check("the human finishes one step of the plan", gDone.status === 200, JSON.stringify(gDone.status));
+
+const openDeps = async (page = p, project = "u637") => {
+  await page.goto(`${B}/deps`);
+  await page.locator(".deps-toolbar").waitFor();
+  await page.locator(".deps-toolbar select").selectOption(project);
+  await page.locator(".dep-node").first().waitFor();
+  await settle(page);
+};
+const card = (page, t) => page.locator(".dep-node", { hasText: t.title.replace(/^【[^】]*】/, "") });
+const row = (page, t) => page.locator(".deps-turn-row", { hasText: t.title });
+const rowTitles = async (page = p) => (await page.locator(".deps-turn-row .deps-turn-title").allTextContents()).map((s) => s.replace(/^#\d+\s*/, "").trim());
+const rowNos = async (page = p) => (await page.locator(".deps-turn-row .deps-turn-no").allTextContents()).map((s) => s.trim());
+const title = (page = p) => page.locator(".task-modal .title-input").inputValue();
+const navAt = (page = p) => page.locator(".modal-nav-at").textContent();
+const closeModal = async (page = p) => {
+  await page.locator(".modal-close").click();
+  await page.locator(".task-modal").waitFor({ state: "detached" });
+};
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+await openDeps();
+
+// --- #638: 計画の枠 ---
+const groups = p.locator(".deps-group");
+check("pc: plans without arrows are framed without the singles toggle", (await groups.count()) === 2, String(await groups.count()));
+const practice = p.locator('.deps-group[data-plan="label:練習"]');
+const trip = p.locator(`.deps-group[data-plan="parent:${PARENT.id}"]`);
+check("pc: the label frame is named after the plan", ((await practice.locator(".deps-group-name").textContent()) ?? "").trim() === "【練習】", await practice.locator(".deps-group-name").textContent());
+// 「済み」は計画の全体で数える(別のプロジェクトの段も入る)。「矢印なし」は、今この枠に出している段の数
+check("pc: the label frame counts shown steps, and finished steps of the whole plan", ((await practice.locator(".deps-group-count").textContent()) ?? "").replace(/\s+/g, " ").trim() === "矢印なし 3件 · 済み 1/5", await practice.locator(".deps-group-count").textContent());
+check(
+  "pc: the label frame holds its open steps in filing order, backlog included",
+  same((await practice.locator(".dep-node-title").allTextContents()).map((s) => s.trim()), ["右手の音階", "左手の音階", "録音を聞く"]),
+  JSON.stringify(await practice.locator(".dep-node-title").allTextContents())
+);
+check("pc: a finished step is left out of the frame", (await practice.locator(".dep-node", { hasText: "楽譜を買う" }).count()) === 0);
+check("pc: a step of another project is filtered out of the frame", (await p.locator(".dep-node", { hasText: "よその段" }).count()) === 0);
+check("pc: the AI's step in a frame carries no turn mark", (await practice.locator(".dep-node", { hasText: "録音を聞く" }).locator(".dep-mine").count()) === 0);
+check("pc: the parent frame is named after the parent task", ((await trip.locator(".deps-group-open").textContent()) ?? "").replace(/\s+/g, " ").trim() === `#${PARENT.seq} 旅の準備`, await trip.locator(".deps-group-open").textContent());
+check("pc: the parent frame holds the children", same((await trip.locator(".dep-node-title").allTextContents()).map((s) => s.trim()), ["宿を取る", "切符を買う"]));
+check("pc: chained tasks stay in the graph, not in a frame", (await p.locator(".deps-canvas .dep-node").count()) === 5 && (await groups.locator(".dep-node", { hasText: "行き先を決める" }).count()) === 0);
+check("pc: single tasks are still hidden at first", (await p.locator(".deps-single-set").count()) === 0 && (await p.locator(".dep-node", { hasText: X.title }).count()) === 0);
+await trip.locator(".deps-group-open").click();
+await p.locator(".task-modal").waitFor();
+await settle();
+check("pc: the parent frame's name opens the parent task", (await title()) === PARENT.title, await title());
+await closeModal();
+
+// --- #637: やる順の一覧(単発なし) ---
+const pcList = await p.locator(".deps-turns").boundingBox();
+const pcFrame = await p.locator(".deps-canvas-scroll").boundingBox();
+check("pc: the list sits left of the graph, at the same height", pcList.x + pcList.width <= pcFrame.x + 1 && Math.abs(pcList.y - pcFrame.y) < 2 && Math.abs(pcList.height - pcFrame.height) < 2, JSON.stringify({ pcList, pcFrame }));
+check("pc: the list ranks the human's turns", same(await rowTitles(), [H, A, D, R, L, K].map((t) => t.title)), JSON.stringify(await rowTitles()));
+check("pc: the rows are numbered from one", same(await rowNos(), ["1", "2", "3", "4", "5", "6"]), JSON.stringify(await rowNos()));
+check("pc: the heading counts the turns", ((await p.locator(".deps-turns-title").textContent()) ?? "").includes("あなたの番 6件"), await p.locator(".deps-turns-title").textContent());
+check(
+  "pc: the list is split into tiers with counts",
+  same((await p.locator(".deps-tier").allTextContents()).map((s) => s.trim()), ["今日まで・優先 1件", "ほかを待たせている 2件", "7日以内 1件", "その他 2件"]),
+  JSON.stringify(await p.locator(".deps-tier").allTextContents())
+);
+check("pc: the summary agrees with the list", ((await p.locator(".deps-key.mine").textContent()) ?? "").trim() === "● あなたの番 6", await p.locator(".deps-key.mine").textContent());
+const whys = async (t) => (await row(p, t).locator(".deps-why").allTextContents()).map((s) => s.trim());
+check("pc: an overdue row says so", same(await whys(H), [`締切 ${md(day(-1))} 超過`]) && (await row(p, H).locator(".deps-why.late").count()) === 1, JSON.stringify(await whys(H)));
+check("pc: a blocking row says how many wait", same(await whys(A), ["2件が待つ"]) && same(await whys(D), ["1件が待つ"]), JSON.stringify([await whys(A), await whys(D)]));
+check("pc: a planned row shows its date", same(await whys(R), [`予定 ${md(day(1))}`]), JSON.stringify(await whys(R)));
+check("pc: a row without a reason shows no chip", same(await whys(K), []), JSON.stringify(await whys(K)));
+// カードの札の番号は、一覧の番号と同じ
+const mineText = async (t) => ((await card(p, t).locator(".dep-mine").textContent()) ?? "").replace(/\s+/g, " ").trim();
+check("pc: the card's turn mark carries the same number as the list", (await mineText(H)) === "あなたの番 1" && (await mineText(A)) === "あなたの番 2" && (await mineText(K)) === "あなたの番 6", JSON.stringify([await mineText(H), await mineText(A), await mineText(K)]));
+check("pc: only the due card's mark is tinted as urgent", (await card(p, H).locator(".dep-mine.now").count()) === 1 && (await card(p, A).locator(".dep-mine.now").count()) === 0);
+check("pc: the overdue date on the card is marked", (await card(p, H).locator(".dep-due.late").count()) === 1 && ((await card(p, H).locator(".dep-due").textContent()) ?? "").trim() === `締切 ${md(day(-1))}`);
+await p.screenshot({ path: `${SP}/find637-pc.png` });
+
+// 一覧の行から開く。前へ/次へは、やる順で進む
+await row(p, A).locator(".deps-turn").click();
+await p.locator(".task-modal").waitFor();
+await settle();
+check("pc: a row opens its task at its place in the order", (await title()) === A.title && (await navAt()) === "2 / 6", `${await title()} ${await navAt()}`);
+await p.getByLabel("次のタスクへ").click();
+await settle();
+check("pc: next follows the ranked order", (await title()) === D.title && (await navAt()) === "3 / 6", `${await title()} ${await navAt()}`);
+await p.getByLabel("前のタスクへ").click();
+await settle();
+await p.getByLabel("前のタスクへ").click();
+await settle();
+check("pc: previous reaches the first in the order", (await title()) === H.title && (await navAt()) === "1 / 6", `${await title()} ${await navAt()}`);
+await closeModal();
+await card(p, R).click();
+await p.locator(".task-modal").waitFor();
+await settle();
+check("pc: a card opens at the number on its mark", (await title()) === R.title && (await navAt()) === "4 / 6", `${await title()} ${await navAt()}`);
+await closeModal();
+
+// --- 単発も出す: 優先度の高い物が先頭に来る。枠の段は、単発の並びに重ねて出さない ---
+await p.getByLabel("単発のタスクも出す").check();
+await p.locator(".deps-single-set .dep-node").first().waitFor();
+await settle();
+check(
+  "pc: single tasks list what is in no frame",
+  same((await p.locator(".deps-single-set .dep-node-title").allTextContents()).map((s) => s.trim()).sort(), [X.title, Y.title, PARENT.title].sort()),
+  JSON.stringify(await p.locator(".deps-single-set .dep-node-title").allTextContents())
+);
+check("pc: framed steps are not repeated as single tasks", (await p.locator(".dep-node", { hasText: "右手の音階" }).count()) === 1 && (await p.locator(".dep-node", { hasText: "宿を取る" }).count()) === 1);
+check("pc: a high priority task leads the list", same(await rowTitles(), [X, H, A, D, R, L, PARENT, K, Y].map((t) => t.title)), JSON.stringify(await rowTitles()));
+check("pc: the priority shows on the row and on the card", same(await whys(X), ["P0"]) && (await row(p, X).locator(".deps-why.pri").count()) === 1 && ((await card(p, X).locator(".dep-pri.p0").textContent()) ?? "").trim() === "P0", JSON.stringify(await whys(X)));
+check("pc: cards without a priority show no priority chip", (await p.locator(".dep-pri").count()) === 1, String(await p.locator(".dep-pri").count()));
+check("pc: the numbers shift with the list", (await mineText(H)) === "あなたの番 2" && (await mineText(X)) === "あなたの番 1", JSON.stringify([await mineText(H), await mineText(X)]));
+
+// 片付いた物も出す: 済んだ段が枠に入る
+await p.getByLabel("片付いた連なりも出す").check();
+await practice.locator(".dep-node", { hasText: "楽譜を買う" }).waitFor({ timeout: 10_000 }).catch(() => {});
+check("pc: finished steps join the frame when asked", (await practice.locator(".dep-node").count()) === 4 && (await practice.locator(".dep-node.resolved", { hasText: "楽譜を買う" }).count()) === 1, String(await practice.locator(".dep-node").count()));
+check("pc: a finished step is nobody's turn", (await practice.locator(".dep-node", { hasText: "楽譜を買う" }).locator(".dep-mine").count()) === 0 && (await p.locator(".deps-turn-row").count()) === 9);
+await p.getByLabel("片付いた連なりも出す").uncheck();
+await practice.locator(".dep-node", { hasText: "楽譜を買う" }).waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+await settle();
+
+// --- 探す ---
+const total = await p.locator(".dep-node").count();
+const search = p.locator(".deps-search input");
+await search.fill("練習");
+await settle(p, 300);
+check("pc: searching lists every match, turns first in order", same(await rowTitles(), [R, L, T].map((t) => t.title)), JSON.stringify(await rowTitles()));
+check("pc: the heading counts the matches", ((await p.locator(".deps-turns-title").textContent()) ?? "").trim() === "探した結果 3件", await p.locator(".deps-turns-title").textContent());
+check("pc: matches that are turns keep their numbers, others have none", same(await rowNos(), ["5", "6", "–"]), JSON.stringify(await rowNos()));
+check("pc: a match that is not a turn shows its state and owner", same(await whys(T), ["▶ 着手可 · 事業AI"]) || same(await whys(T), ["▶ 着手可 · AI"]) || /▶ 着手可 · /.test((await whys(T))[0] ?? ""), JSON.stringify(await whys(T)));
+check("pc: search results carry no tier headings", (await p.locator(".deps-tier").count()) === 0);
+check("pc: cards that do not match are dimmed", (await p.locator(".dep-node.dim").count()) === total - 3 && (await practice.locator(".dep-node.dim").count()) === 0, `${await p.locator(".dep-node.dim").count()} of ${total}`);
+await p.screenshot({ path: `${SP}/find637-pc-search.png` });
+await row(p, T).locator(".deps-turn").click();
+await p.locator(".task-modal").waitFor();
+await settle();
+check("pc: a match that is not a turn opens too", (await title()) === T.title, await title());
+await closeModal();
+await search.fill("渡り　調べる");
+await settle(p, 300);
+check("pc: every word must match (full-width space)", same(await rowTitles(), [Bt.title]), JSON.stringify(await rowTitles()));
+check("pc: a blocked match says it waits", /🔒 前提待ち/.test((await whys(Bt))[0] ?? ""), JSON.stringify(await whys(Bt)));
+// 親子の計画は、段の題名に計画名が無い。計画名で探すと、枠の段も当たる
+await search.fill("旅の準備");
+await settle(p, 300);
+check("pc: a plan's name finds the steps in its frame", same(await rowTitles(), [H, PARENT, K].map((t) => t.title)), JSON.stringify(await rowTitles()));
+await search.fill(`＃${Y.seq}`);
+await settle(p, 300);
+check("pc: a number finds its task (full-width sign)", same(await rowTitles(), [Y.title]), JSON.stringify(await rowTitles()));
+await search.fill("TABI no junbi");
+await settle(p, 300);
+check("pc: no match says so and dims every card", ((await p.locator(".deps-turns-empty").textContent()) ?? "").trim() === "当たるタスクがありません。" && (await p.locator(".dep-node.dim").count()) === total, await p.locator(".deps-turns-empty").textContent());
+await p.locator(".deps-search-clear").click();
+await settle(p, 300);
+check("pc: clearing the search restores the ranked list", (await search.inputValue()) === "" && (await p.locator(".deps-turn-row").count()) === 9 && (await p.locator(".dep-node.dim").count()) === 0 && (await p.locator(".deps-tier").count()) === 4);
+
+// プロジェクトで絞ると、枠の段も絞られる
+await p.locator(".deps-toolbar select").selectOption("v637");
+await settle();
+check("pc: the project filter narrows a frame to its steps", (await p.locator(".deps-group").count()) === 1 && same((await p.locator(".deps-group .dep-node-title").allTextContents()).map((s) => s.trim()), ["よその段"]), JSON.stringify(await p.locator(".deps-group .dep-node-title").allTextContents()));
+check("pc: the list follows the project filter", same(await rowTitles(), [Z.title]), JSON.stringify(await rowTitles()));
+
+// --- 図の中の場所へ動く(枠の中だけが動く) ---
+await p.setViewportSize({ width: 1440, height: 560 });
+await openDeps();
+const frame = p.locator(".deps-canvas-scroll");
+const inFrame = async (page, t) => {
+  const f = await page.locator(".deps-canvas-scroll").boundingBox();
+  const c = await card(page, t).boundingBox();
+  return !!c && c.y >= f.y - 1 && c.y + c.height <= f.y + f.height + 1 && c.x >= f.x - 1 && c.x + c.width <= f.x + f.width + 1;
+};
+await frame.evaluate((el) => el.scrollTo(0, 0));
+await row(p, K).scrollIntoViewIfNeeded();
+check("pc: the far card starts outside the frame", !(await inFrame(p, K)));
+const toolbarY = async () => (await p.locator(".deps-toolbar").boundingBox()).y;
+const y0 = await toolbarY();
+await row(p, K).locator(".deps-turn-locate").click();
+await settle(p, 1300);
+check("pc: locating scrolls the card into the frame", await inFrame(p, K));
+check("pc: the located card is marked", await card(p, K).evaluate((el) => el.classList.contains("located")));
+check("pc: locating moves the frame only, not the page", Math.abs((await toolbarY()) - y0) < 1, `${y0} -> ${await toolbarY()}`);
+await settle(p, 2800);
+check("pc: the mark fades after a while", !(await card(p, K).evaluate((el) => el.classList.contains("located"))));
+// 横に長い連なりの右端のカードへも動く
+await p.setViewportSize({ width: 1180, height: 560 });
+await settle();
+await frame.evaluate((el) => el.scrollTo(0, 0));
+const farRight = !(await inFrame(p, C));
+await row(p, A).scrollIntoViewIfNeeded();
+await p.locator(".deps-search input").fill("まとめる");
+await settle(p, 300);
+await row(p, C).locator(".deps-turn-locate").click();
+await settle(p, 1300);
+check("pc: locating reaches a card past the right edge", farRight ? await inFrame(p, C) : true, `far right: ${farRight}`);
+await p.locator(".deps-search-clear").click();
+await p.setViewportSize({ width: 1440, height: 900 });
+check("pc: no page errors", errors.length === 0, JSON.stringify(errors));
+
+// --- スマホ ---
+const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+await mctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const m = await mctx.newPage();
+const merrors = [];
+m.on("pageerror", (e) => merrors.push(String(e)));
+await openDeps(m);
+const scrollW = () => m.evaluate(() => document.documentElement.scrollWidth);
+check("phone: the page is not widened", (await scrollW()) <= 390, String(await scrollW()));
+const listBox = await m.locator(".deps-turns").boundingBox();
+const frameBox = await m.locator(".deps-canvas-scroll").boundingBox();
+check("phone: the list sits above the graph", listBox.y + listBox.height <= frameBox.y + 1, JSON.stringify({ listBox, frameBox }));
+check("phone: the list starts folded to five rows", (await m.locator(".deps-turn-row").count()) === 5 && ((await m.locator(".deps-turns-more").textContent()) ?? "").trim() === "残り 1件を出す", await m.locator(".deps-turns-more").textContent());
+check("phone: the heading still counts every turn", ((await m.locator(".deps-turns-title").textContent()) ?? "").includes("あなたの番 6件"));
+await m.locator(".deps-turns-more").tap();
+await settle(m, 300);
+check("phone: unfolding shows every row", (await m.locator(".deps-turn-row").count()) === 6 && ((await m.locator(".deps-turns-more").textContent()) ?? "").trim() === "先頭の 5件だけにする", await m.locator(".deps-turns-more").textContent());
+const locBox = await row(m, H).locator(".deps-turn-locate").boundingBox();
+const rowBox = await row(m, H).locator(".deps-turn").boundingBox();
+check("phone: the row and its locate button are at least 44px", locBox.width >= 44 && locBox.height >= 44 && rowBox.height >= 44, JSON.stringify({ locBox, rowBox }));
+const fontPx = await m.locator(".deps-search input").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+check("phone: the search box does not make iOS zoom", fontPx >= 16, String(fontPx));
+// 図の中の場所へ: 一覧が上にあるので、画面ごと動く
+await row(m, K).locator(".deps-turn-locate").tap();
+await settle(m, 1500);
+const kb = await card(m, K).boundingBox();
+check("phone: locating brings the card onto the screen", !!kb && kb.y >= 0 && kb.y + kb.height <= 844 && (await card(m, K).evaluate((el) => el.classList.contains("located"))), JSON.stringify(kb));
+await m.screenshot({ path: `${SP}/find637-phone-locate.png` });
+await m.locator(".deps-turns-more").scrollIntoViewIfNeeded();
+await m.locator(".deps-turns-more").tap();
+await settle(m, 300);
+check("phone: folding again returns to five rows", (await m.locator(".deps-turn-row").count()) === 5);
+// 探している時は畳まない
+await m.locator(".deps-search input").fill("u637");
+await settle(m, 300);
+const found = await m.locator(".deps-turn-row").count();
+check("phone: search results are not folded (the project name matches every card)", found === 10 && (await m.locator(".deps-turns-more").count()) === 0, String(found));
+await m.locator(".deps-search-clear").tap();
+await settle(m, 300);
+await row(m, H).locator(".deps-turn").tap();
+await m.locator(".task-modal").waitFor();
+await settle(m);
+check("phone: a row opens its task in the order", (await title(m)) === H.title && (await navAt(m)) === "1 / 6", `${await title(m)} ${await navAt(m)}`);
+check("phone: the modal is not widened", (await scrollW()) <= 390, String(await scrollW()));
+await m.screenshot({ path: `${SP}/find637-phone.png` });
+check("phone: no page errors", merrors.length === 0, JSON.stringify(merrors));
+
+await browser.close();
+console.log(fail === 0 ? "ALL PASS" : `${fail} FAILED`);
+process.exit(fail === 0 ? 0 : 1);

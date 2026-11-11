@@ -9,6 +9,12 @@ import { usePolling } from "./usePolling";
 import { openTask } from "./taskActions";
 import { actorInfo, STATUS_LABELS } from "./types";
 import { PHONE_MQ } from "./phone";
+import { todayLocal } from "./dates";
+import DepsTurns, { type TurnRow } from "./DepsTurns";
+import { matchesTokens, searchTokens } from "@/lib/graphSearch";
+import { rankTurns, TIER_LABELS, turnReasons, type TurnTier } from "@/lib/turnRank";
+
+const RESOLVED = ["done", "archived"];
 
 interface GraphNode {
   id: string;
@@ -19,6 +25,8 @@ interface GraphNode {
   assigneeType: string;
   assigneeId: string | null;
   dueDate: string | null;
+  scheduledDate: string | null;
+  priority: number | null;
   blocked: boolean;
   doing: boolean;
   held: boolean;
@@ -31,8 +39,40 @@ interface GraphEdge {
   from: string;
   to: string;
 }
+/** 矢印の無い、同じ計画のタスクの枠(#638) */
+interface PlanGroup {
+  key: string;
+  kind: "parent" | "label";
+  title: string;
+  parentId: string | null;
+  parentSeq: number | null;
+  total: number;
+  done: number;
+  nodes: GraphNode[];
+}
+type Graph = { nodes: GraphNode[]; edges: GraphEdge[]; singles?: GraphNode[]; groups?: PlanGroup[] };
 
-const RESOLVED = ["done", "archived"];
+type CardState = "resolved" | "blocked" | "doing" | "held" | "ready" | "open";
+const stateOf = (n: GraphNode): CardState =>
+  RESOLVED.includes(n.status) ? "resolved" : n.blocked ? "blocked" : n.doing ? "doing" : n.held ? "held" : n.ready ? "ready" : "open";
+const stateLabel = (n: GraphNode): string => {
+  const state = stateOf(n);
+  return state === "blocked"
+    ? "🔒 前提待ち"
+    : state === "doing"
+      ? "◐ 着手中"
+      : state === "held"
+        ? "⏳ 待ち"
+        : state === "ready"
+          ? "▶ 着手可"
+          : state === "resolved"
+            ? STATUS_LABELS[n.status]
+            : "";
+};
+const whoOf = (n: GraphNode) => (n.assigneeType === "ai" ? (n.assigneeId ? actorInfo(`ai:${n.assigneeId}`).label : "AI") : "自分");
+/** 計画の枠の中では、題名の頭の【計画名】を外す(枠の題名と重なる) */
+const stripLabel = (title: string) => title.replace(/^\s*【[^】]*】\s*/, "") || title;
+
 const NO_PROJECT = "__none__";
 /** 「単発のタスクも出す」を端末に覚える鍵(#632) */
 const SINGLES_KEY = "todo:deps-singles";
@@ -134,7 +174,7 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], dir: "h" | "v", S: Size)
 /** 依存図。業務AIが登録した「AはBが終わるまで着手できない」を、前提→後続の矢印で見せる */
 export default function DepsView() {
   const router = useRouter();
-  const [graph, setGraph] = useState<{ nodes: GraphNode[]; edges: GraphEdge[]; singles?: GraphNode[] } | null>(null);
+  const [graph, setGraph] = useState<Graph | null>(null);
   const [failed, setFailed] = useState(false);
   const [project, setProject] = useState<string>("");
   const [showDone, setShowDone] = useState(false);
@@ -160,6 +200,14 @@ export default function DepsView() {
     }
   };
   const [focus, setFocus] = useState<string | null>(null);
+  // 探す語(#637)。入れている間、一覧は探した結果になり、図は当たらないカードを薄くする
+  const [query, setQuery] = useState("");
+  // スマホでは、一覧は先頭の数行だけを出す(図が下へ押し出されないように)。「残りを出す」で開く
+  const [folded, setFolded] = useState(true);
+  // 一覧の ◎ で動いた先のカード。少しの間、枠を光らせる
+  const [located, setLocated] = useState<string | null>(null);
+  const locatedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (locatedTimer.current && clearTimeout(locatedTimer.current)), []);
   const [narrow, setNarrow] = useState(false);
   // 図を掴んで動かす(見える範囲)。動かした直後の click を抑える印
   const panRef = useRef<HTMLDivElement>(null);
@@ -188,8 +236,9 @@ export default function DepsView() {
     if (!singlesRead) return;
     const my = ++loadSeq.current;
     try {
-      const query = [showDone ? "all=1" : "", showSingles ? "singles=1" : ""].filter(Boolean).join("&");
-      const res = await fetch(`/api/deps${query ? `?${query}` : ""}`);
+      // 矢印の無い計画の枠(#638)は、いつも頼む
+      const params = ["groups=1", showDone ? "all=1" : "", showSingles ? "singles=1" : ""].filter(Boolean).join("&");
+      const res = await fetch(`/api/deps?${params}`);
       if (res.status === 401) {
         router.push("/login");
         return;
@@ -211,7 +260,8 @@ export default function DepsView() {
   usePolling(load);
 
   const projects = useMemo(() => {
-    const set = new Set([...(graph?.nodes ?? []), ...(graph?.singles ?? [])].map((n) => n.project ?? NO_PROJECT));
+    const all = [...(graph?.nodes ?? []), ...(graph?.groups ?? []).flatMap((g) => g.nodes), ...(graph?.singles ?? [])];
+    const set = new Set(all.map((n) => n.project ?? NO_PROJECT));
     return [...set].sort((a, b) => (a === NO_PROJECT ? 1 : b === NO_PROJECT ? -1 : a.localeCompare(b)));
   }, [graph]);
 
@@ -224,7 +274,9 @@ export default function DepsView() {
     const used = new Set(edges.flatMap((e) => [e.from, e.to]));
     // 単発のタスクは、切り替えを外した直後の読み直しを待たずに消す
     const singles = showSingles ? (graph.singles ?? []).filter((n) => match(n)) : [];
-    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges, singles };
+    // 計画の枠(#638)。プロジェクトで絞った時は、当たる段だけを残し、段の無くなった枠は出さない
+    const groups = (graph.groups ?? []).map((g) => ({ ...g, nodes: g.nodes.filter((n) => match(n)) })).filter((g) => g.nodes.length > 0);
+    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges, singles, groups };
   }, [graph, project, showSingles]);
 
   const dir = narrow ? "v" : "h";
@@ -260,28 +312,89 @@ export default function DepsView() {
       doing: ns.filter((n) => n.doing).length,
       held: ns.filter((n) => n.held).length,
       ready: ns.filter((n) => n.ready).length,
-      mine: [...ns, ...(view?.singles ?? [])].filter((n) => n.mine).length,
+      mine: [...ns, ...(view?.groups ?? []).flatMap((g) => g.nodes), ...(view?.singles ?? [])].filter((n) => n.mine).length,
     };
   }, [view]);
 
   const S = size;
   const pos = new Map((laid?.placed ?? []).map((p) => [p.id, p]));
-  // 続けて進める並び(#632): あなたの番のカードを、図の並び(前提が先)→ 単発、の順に
-  const queue = useMemo(
-    () => [...(laid?.placed ?? []), ...(view?.singles ?? [])].filter((n) => n.mine).map((n) => n.id),
+  // 画面に出ているカードのすべて(図 → 計画の枠 → 単発)
+  const allNodes = useMemo<GraphNode[]>(
+    () => [...(laid?.placed ?? []), ...(view?.groups ?? []).flatMap((g) => g.nodes), ...(view?.singles ?? [])],
     [laid, view]
   );
-  const shown = (view?.nodes.length ?? 0) + (view?.singles.length ?? 0);
+  // あなたの番を、やる順に並べる(#637)。カードの札の番号・一覧・詳細の「前へ」「次へ」が、同じ順になる
+  const today = todayLocal();
+  const ranked = useMemo(() => rankTurns(allNodes.filter((n) => n.mine), today), [allNodes, today]);
+  const turnOf = useMemo(() => new Map(ranked.map((r, i) => [r.node.id, { no: i + 1, tier: r.tier }])), [ranked]);
+  const queue = useMemo(() => ranked.map((r) => r.node.id), [ranked]);
+  // 探す(#637): 題名・番号・プロジェクト・担当・計画名に、語がすべて入るカード
+  const tokens = useMemo(() => searchTokens(query), [query]);
+  const searching = tokens.length > 0;
+  const hits = useMemo(() => {
+    if (!searching) return new Set<string>();
+    const planOf = new Map((view?.groups ?? []).flatMap((g) => g.nodes.map((n) => [n.id, g.title] as const)));
+    const text = (n: GraphNode) => `${n.title} #${n.seq ?? ""} ${n.project ?? ""} ${whoOf(n)} ${planOf.get(n.id) ?? ""}`;
+    return new Set(allNodes.filter((n) => matchesTokens(text(n), tokens)).map((n) => n.id));
+  }, [allNodes, view, tokens, searching]);
+  const rows = useMemo<TurnRow[]>(() => {
+    const row = (n: GraphNode): TurnRow => {
+      const turn = turnOf.get(n.id);
+      return {
+        id: n.id,
+        seq: n.seq,
+        title: n.title,
+        no: turn?.no ?? null,
+        tier: turn?.tier ?? null,
+        reasons: RESOLVED.includes(n.status) ? [] : turnReasons(n, today),
+        state: stateLabel(n),
+        who: whoOf(n),
+      };
+    };
+    if (!searching) return ranked.map((r) => row(r.node));
+    // 探した結果は、あなたの番(やる順)を先に、ほかは画面の並びのまま
+    const found = allNodes.filter((n) => hits.has(n.id));
+    return [...ranked.map((r) => r.node).filter((n) => hits.has(n.id)), ...found.filter((n) => !turnOf.has(n.id))].map(row);
+  }, [allNodes, ranked, turnOf, hits, searching, today]);
+  const shown = allNodes.length;
+
+  /** 一覧の ◎: 図の中のカードが見える所まで動かし、少しの間、枠を光らせる */
+  const locate = (id: string) => {
+    const pan = panRef.current;
+    const el = pan?.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
+    if (!pan || !el) return;
+    const frame = pan.getBoundingClientRect();
+    const at = el.getBoundingClientRect();
+    const visible = Math.min(frame.bottom, window.innerHeight) - Math.max(frame.top, 0);
+    if (visible < frame.height * 0.6) {
+      // 図の枠が画面の外にある(スマホで、一覧が図の上にある)時は、画面ごと動かす
+      el.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    } else {
+      // 枠が見えている時は、枠の中だけを動かす(画面ごと動かすと、見出しや一覧がずれる)
+      pan.scrollTo({
+        left: pan.scrollLeft + (at.left - frame.left) - (pan.clientWidth - at.width) / 2,
+        top: pan.scrollTop + (at.top - frame.top) - (pan.clientHeight - at.height) / 2,
+        behavior: "smooth",
+      });
+    }
+    setLocated(id);
+    if (locatedTimer.current) clearTimeout(locatedTimer.current);
+    locatedTimer.current = setTimeout(() => setLocated(null), 2600);
+  };
 
   /** カード1枚。図の中(場所を指定)と、単発の並び(場所は流し込み)の両方で使う */
-  const card = (n: GraphNode, style?: React.CSSProperties) => {
+  const card = (n: GraphNode, style?: React.CSSProperties, title: string = n.title) => {
     const resolved = RESOLVED.includes(n.status);
-    const state = resolved ? "resolved" : n.blocked ? "blocked" : n.doing ? "doing" : n.held ? "held" : n.ready ? "ready" : "open";
+    const state = stateOf(n);
+    const turn = turnOf.get(n.id);
+    // 薄くする: 指したカードの連なりの外(図の中だけ)と、探した語に当たらないカード
+    const dim = (lit && style && !lit.has(n.id)) || (searching && !hits.has(n.id));
     return (
       <button
         key={n.id}
         type="button"
-        className={`dep-node ${state} ${n.mine ? "mine" : ""} ${style ? "" : "single"} ${lit && style && !lit.has(n.id) ? "dim" : ""} ${focus === n.id ? "focus" : ""}`}
+        data-node-id={n.id}
+        className={`dep-node ${state} ${n.mine ? "mine" : ""} ${style ? "" : "single"} ${dim ? "dim" : ""} ${focus === n.id ? "focus" : ""} ${located === n.id ? "located" : ""}`}
         style={style}
         title={n.title}
         onMouseEnter={style ? () => setFocus(n.id) : undefined}
@@ -296,34 +409,37 @@ export default function DepsView() {
         <span className="dep-node-top">
           <StatusIcon status={n.status} size={12} />
           {n.seq !== null && <span className="task-id">#{n.seq}</span>}
-          <span className={`dep-state ${state}`}>
-            {state === "blocked"
-              ? "🔒 前提待ち"
-              : state === "doing"
-                ? "◐ 着手中"
-                : state === "held"
-                  ? "⏳ 待ち"
-                  : state === "ready"
-                    ? "▶ 着手可"
-                    : state === "resolved"
-                      ? STATUS_LABELS[n.status]
-                      : ""}
-          </span>
+          <span className={`dep-state ${state}`}>{stateLabel(n)}</span>
+          {/* 優先度は、入っている時だけ出す(#637。ほとんどのタスクには入っていない) */}
+          {n.priority !== null && !resolved && <span className={`dep-pri p${n.priority}`}>P{n.priority}</span>}
           {n.waiting > 0 && (
             <span className="dep-waiting" title="これが終わるのを待っているタスクの数(間接も含む)">
               {n.waiting}件が待つ
             </span>
           )}
         </span>
-        <span className="dep-node-title">{n.title}</span>
+        <span className="dep-node-title">{title}</span>
         <span className="dep-node-foot">
           <span className="dep-node-who">
-            {n.assigneeType === "ai" ? (n.assigneeId ? actorInfo(`ai:${n.assigneeId}`).label : "AI") : "自分"}
+            {whoOf(n)}
             {n.project && project === "" ? ` · ${n.project}` : ""}
-            {n.dueDate && !resolved ? ` · 締切 ${Number(n.dueDate.slice(5, 7))}/${Number(n.dueDate.slice(8, 10))}` : ""}
+            {n.dueDate && !resolved && (
+              <>
+                {" · "}
+                {/* 過ぎた締切と今日の締切は、色で分かるようにする(#637) */}
+                <span className={n.dueDate.slice(0, 10) < today ? "dep-due late" : n.dueDate.slice(0, 10) === today ? "dep-due today" : "dep-due"}>
+                  締切 {Number(n.dueDate.slice(5, 7))}/{Number(n.dueDate.slice(8, 10))}
+                </span>
+              </>
+            )}
           </span>
-          {/* 開く前に、自分が動く番のカードが分かるようにする(#632。番かどうかを確かめるために、カードを次々に開いていた) */}
-          {n.mine && <span className="dep-mine">あなたの番</span>}
+          {/* 開く前に、自分が動く番のカードが分かるようにする(#632。番かどうかを確かめるために、カードを次々に開いていた)。
+              番号は、やる順(#637)。横の一覧の番号と同じ */}
+          {n.mine && turn && (
+            <span className={`dep-mine ${turn.tier}`} title={`やる順の${turn.no}番目(${TIER_LABELS[turn.tier as TurnTier]})`}>
+              あなたの番 <span className="dep-mine-no">{turn.no}</span>
+            </span>
+          )}
         </span>
       </button>
     );
@@ -383,6 +499,18 @@ export default function DepsView() {
           {!showSingles && <p>矢印の無いタスクは、上の「単発のタスクも出す」で出せます。</p>}
         </div>
       ) : (
+        <div className="deps-body">
+        <DepsTurns
+          rows={rows}
+          query={query}
+          onQuery={setQuery}
+          searching={searching}
+          foldable={narrow}
+          folded={folded}
+          onFold={setFolded}
+          onOpen={(id) => openTask(id, undefined, queue)}
+          onLocate={locate}
+        />
         <div
           className="deps-canvas-scroll"
           ref={panRef}
@@ -448,15 +576,35 @@ export default function DepsView() {
                     ? `M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}`
                     : `M${x1},${y1} C${x1},${y1 + mid} ${x2},${y2 - mid} ${x2},${y2}`;
                 const done = RESOLVED.includes(a.status);
-                const dim = lit && !(lit.has(e.from) && lit.has(e.to));
+                const dim = (lit && !(lit.has(e.from) && lit.has(e.to))) || (searching && !(hits.has(e.from) && hits.has(e.to)));
                 return <path key={`${e.from}-${e.to}`} d={d} className={`dep-edge ${done ? "done" : "open"} ${dim ? "dim" : ""}`} markerEnd={`url(#dep-head-${done ? "done" : "open"})`} />;
               })}
             </svg>
             {laid.placed.map((n) => card(n, { left: n.x, top: n.y, width: S.w, height: S.h }))}
           </div>
           )}
+          {/* 矢印の無い計画(#638): 同じ計画のタスクを、1つの枠で囲む。題名を押すと、親タスクを開く(親子の時) */}
+          {view!.groups.map((g) => (
+            <section key={g.key} className={`deps-singles deps-group ${size === SIZE_WIDE ? "wide" : ""}`} aria-label={`計画 ${g.title}`} data-plan={g.key}>
+              <h2 className="deps-singles-title deps-group-title">
+                {g.parentId ? (
+                  <button type="button" className="deps-group-open" onClick={() => openTask(g.parentId!)} title="親タスクを開く">
+                    {g.parentSeq !== null && <span className="task-id">#{g.parentSeq}</span>} {g.title}
+                  </button>
+                ) : (
+                  <span className="deps-group-name">【{g.title}】</span>
+                )}
+                <span className="deps-group-count">
+                  矢印なし {g.nodes.length}件 · 済み {g.done}/{g.total}
+                </span>
+              </h2>
+              <div className="deps-singles-grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${S.w}px, 1fr))` }}>
+                {g.nodes.map((n) => card(n, undefined, g.kind === "label" ? stripLabel(n.title) : n.title))}
+              </div>
+            </section>
+          ))}
           {view!.singles.length > 0 && (
-            <section className={`deps-singles ${size === SIZE_WIDE ? "wide" : ""}`} aria-label="単発のタスク">
+            <section className={`deps-singles deps-single-set ${size === SIZE_WIDE ? "wide" : ""}`} aria-label="単発のタスク">
               <h2 className="deps-singles-title">
                 単発のタスク(矢印なし) {view!.singles.length}件
                 {graph.singles && graph.singles.length >= 200 ? "(新しい方から200件まで)" : ""}
@@ -466,6 +614,7 @@ export default function DepsView() {
               </div>
             </section>
           )}
+        </div>
         </div>
       )}
     </>
