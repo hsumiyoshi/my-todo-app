@@ -8,6 +8,7 @@ import { hasLoggedInFrom, track } from "./security";
 
 export { ipKey };
 import { findToken, hasTokens, scopeAllows } from "./tokens";
+import { markHumanSeen } from "./humanSeen";
 
 export const SESSION_COOKIE = "todo_session";
 
@@ -208,7 +209,10 @@ export function authenticateApi(req: NextRequest): Actor | null {
 
   if (devOpen()) return "human"; // 開発モード
   if (foreignOrigin(req)) return null;
-  return isSessionValid(req.cookies.get(SESSION_COOKIE)?.value) ? "human" : null;
+  if (!isSessionValid(req.cookies.get(SESSION_COOKIE)?.value)) return null;
+  // 画面から読みに来た時刻を覚える(#646。画面を見ている最中の通知を止めるため)
+  markHumanSeen();
+  return "human";
 }
 
 /** X-Actor-Id を付けずに接続したAIセッション */

@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { activityLog, OPEN_STATUSES, questions, tasks } from "./schema";
 import { listUnreviewed, todayStr } from "./tasks";
 import { CLOSED_TASK_STATUSES } from "./questions";
+import { pushCounts, type PushCounts } from "./pushQueue";
 
 /** ISO datetime(UTC) をサーバーローカルの YYYY-MM-DD に変換 */
 function localDate(iso: string): string {
@@ -53,6 +54,8 @@ export interface Stats {
     openQuestions: number;
     /** 直近30日に回答された質問の平均応答時間(時間)。ゼロ件なら null */
     questionAvgResponseHours: number | null;
+    /** 直近7日の通知の数(#646)。質問・報告・返信の出来事と、端末へ送った数・止めた数。中身は入らない */
+    push7d: PushCounts;
   };
   daily: DailyCompletion[]; // 直近28日
   tags: { tag: string; count: number }[]; // 直近30日の完了数
@@ -238,6 +241,7 @@ export function computeStats(): Stats {
         responseHours.length > 0
           ? responseHours.reduce((a, b) => a + b, 0) / responseHours.length
           : null,
+      push7d: pushCounts(7),
     },
     daily: [...dailyMap.values()],
     tags: [...tagCounts.entries()]

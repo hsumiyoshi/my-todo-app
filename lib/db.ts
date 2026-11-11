@@ -100,6 +100,27 @@ CREATE TABLE IF NOT EXISTS notification_log (
 );
 CREATE INDEX IF NOT EXISTS idx_notification_sent ON notification_log(kind, sent_on);
 
+-- 持っている通知(#646)。夜の間・画面を見ている間・まとめを待つ間の、質問・報告・返信。送るか捨てたら消す
+CREATE TABLE IF NOT EXISTS push_pending (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  hold TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  url TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+-- 通知の数の記録(#646)。種類と、どうなったかだけを残す(中身は入れない)。見直しが効いたかを数える
+CREATE TABLE IF NOT EXISTS push_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  outcome TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_log_at ON push_log(at);
+
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id TEXT NOT NULL,
