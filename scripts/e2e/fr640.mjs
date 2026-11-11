@@ -116,8 +116,12 @@ check("pc: and back up", same(await catNames(), ["トレード", "ロボット",
 // カテゴリを足す・消す
 await p.getByRole("button", { name: "カテゴリを足す" }).click();
 check("pc: a category can be added", (await catNames()).length === 5 && (await catNames())[4] === "カテゴリ5", JSON.stringify(await catNames()));
+// 消すカテゴリに枠があれば、その枠も一緒に消える(持ち主の無い枠を、画面に残さない)
+await p.getByRole("button", { name: "枠を足す" }).click();
+await p.getByLabel("枠1のカテゴリ").selectOption({ label: "カテゴリ5" });
+check("pc: a frame can belong to the new category", (await p.locator(".frames-slot").count()) === 1);
 await p.getByLabel("カテゴリ5を消す").click();
-check("pc: and removed", (await catNames()).length === 4);
+check("pc: and removed, together with its frame", (await catNames()).length === 4 && (await p.locator(".frames-slot").count()) === 0, `${(await catNames()).length} / ${await p.locator(".frames-slot").count()}`);
 // 枠を足す。曜日を入れずに保存すると、どこが違うかを言って断る
 await p.getByRole("button", { name: "枠を足す" }).click();
 await p.getByLabel("枠1のカテゴリ").selectOption({ label: "ロボット" });

@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
-import { REFRESH_EVENT } from "./QuickAdd";
 import { showToast } from "./taskActions";
 import { FRAME_COLORS } from "./FrameCard";
 import {
@@ -148,8 +147,7 @@ export default function FramesView() {
       setData({ ...data, settings: body.settings });
       setDraft(body.settings);
       showToast({ id: "frames-saved", text: "枠の設定を保存しました" });
-      // ホームの「いまの枠」と件数を、取り直させる
-      window.dispatchEvent(new Event(REFRESH_EVENT));
+      // 件数とルールの材料を取り直す(ホームの「いまの枠」は、ホームを開いた時に読む)
       void load();
     } catch {
       setError("保存できませんでした。電波の良い所で、もう一度押してください");
