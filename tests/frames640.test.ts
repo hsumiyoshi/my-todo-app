@@ -206,6 +206,9 @@ test("設定の保存: 無ければ最初の形。保存した物が返る。壊
   assert.deepEqual(getFrameSettings(), S, "断った設定は保存しない");
   getDb().run(sql`UPDATE meta SET value = '{broken' WHERE key = 'frames.settings'`);
   assert.deepEqual(getFrameSettings(), DEFAULT_FRAME_SETTINGS);
+  // JSON としては読めても、設定の形でない記録は使わない(カテゴリの無い設定で、画面が崩れないようにする)
+  getDb().run(sql`UPDATE meta SET value = '{"categories":[],"rules":[]}' WHERE key = 'frames.settings'`);
+  assert.deepEqual(getFrameSettings(), DEFAULT_FRAME_SETTINGS);
 });
 
 test("枠の列の元: あなたの番で、Todo・Doing・判断待ちの物。カテゴリと、待たせている件数を添える", () => {
