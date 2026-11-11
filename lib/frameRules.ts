@@ -217,6 +217,36 @@ export function nextSlot(s: FrameSettings, day: number, minutes: number): NextSl
   return best;
 }
 
+/** タイムラインに出す、1日ぶんの枠の帯(#640 の段2) */
+export interface DayBand {
+  slotId: string;
+  categoryId: string;
+  /** カテゴリの名前 */
+  name: string;
+  /** カテゴリの並び順(色を決める) */
+  order: number;
+  /** 0時からの分 */
+  startMin: number;
+  endMin: number;
+}
+
+/**
+ * その曜日に掛かる枠を、帯として返す(#640 の段2)。タイムラインの日と週で、予定の後ろに敷く。
+ * 始まりの早い順(同じなら、短い枠を後にして上に重ねる)。消したカテゴリの枠は出さない
+ */
+export function bandsOn(s: FrameSettings, day: number): DayBand[] {
+  const bands: DayBand[] = [];
+  for (const slot of s.slots) {
+    const order = s.categories.findIndex((c) => c.id === slot.categoryId);
+    if (order < 0 || !slot.days.includes(day)) continue;
+    const startMin = minutesOf(slot.start);
+    const endMin = minutesOf(slot.end);
+    if (startMin === null || endMin === null || endMin <= startMin) continue;
+    bands.push({ slotId: slot.id, categoryId: slot.categoryId, name: s.categories[order].name, order, startMin, endMin });
+  }
+  return bands.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+}
+
 /** 「1時間20分」「45分」「2日」のように、長さを短く言う */
 export function spanLabel(min: number): string {
   if (min >= 2880) return `${Math.floor(min / 1440)}日`;

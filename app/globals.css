@@ -12215,3 +12215,48 @@ body {
   font-size: var(--fs-md);
   -webkit-line-clamp: 3;
 }
+
+/* ===== #640 の段2: タイムラインに、カテゴリの枠を帯で出す ===== */
+/* 帯は目安。予定の後ろに敷き、押せない(下の欄の「押して足す」「掴んで置く」を邪魔しない)。
+   目盛りの線と予定より先に描くので、重なりの指定(z-index)は要らない */
+.frame-band {
+  position: absolute;
+  left: 46px;
+  right: 6px;
+  box-sizing: border-box;
+  border-left: 3px solid var(--frame-c, var(--border-strong));
+  border-radius: 4px;
+  /* 予定(塗りつぶし)と見分けるために、斜めの縞にする */
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--frame-c, var(--border-strong)) 13%, transparent) 0 6px,
+    color-mix(in srgb, var(--frame-c, var(--border-strong)) 4%, transparent) 6px 12px
+  );
+  pointer-events: none;
+  overflow: hidden;
+}
+/* 名前は、帯の右上に小さく出す(左は時刻の目盛りと予定の題名が来る) */
+.frame-band-name {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--frame-c, var(--text-3));
+}
+/* 週の画面は、1日の列が狭い。列の幅いっぱいに敷き、名前は上の端に寄せる */
+.cal-day-col .frame-band {
+  left: 0;
+  right: 0;
+  border-left-width: 2px;
+  border-radius: 0;
+}
+.cal-day-col .frame-band-name {
+  right: 2px;
+  max-width: calc(100% - 6px);
+}

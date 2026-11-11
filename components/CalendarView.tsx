@@ -37,6 +37,7 @@ import {
 } from "./TimelinePane";
 import { ALLDAY_ROWS, datedOn, pairOf, type DatedPair } from "@/lib/datedItems";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
+import FrameBands, { useFrameSettings } from "./FrameBands";
 
 export type CalendarMode = "week" | "month";
 
@@ -300,6 +301,8 @@ function WeekGrid({
   onOpenDay: (date: string) => void;
   onEdit: (task: ApiTask) => void;
 }) {
+  // カテゴリの枠(#640 の段2)。曜日ごとの枠を、その日の列に帯で敷く
+  const frameSettings = useFrameSettings();
   // 天気(今日から7日先まで。#330)
   const weather = useWeather();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -542,6 +545,7 @@ function WeekGrid({
                   void move(d.id, day, snapAt(e, d.duration, d.offsetMin), d.duration);
                 }}
               >
+                <FrameBands settings={frameSettings} date={day} pxPerMin={PX_PER_MIN} />
                 {hours.map((h) => (
                   <div key={h} className="cal-hour-line" style={{ top: h * 60 * PX_PER_MIN }} />
                 ))}

@@ -127,6 +127,7 @@ import { recurLabel } from "@/lib/recur";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import { useWeather, WeatherLine } from "./Weather";
+import FrameBands, { useFrameSettings } from "./FrameBands";
 import {
   DragGhost,
   PlaceBanner,
@@ -240,6 +241,8 @@ export default function TimelinePane({
   onDateChange?: (date: string) => void;
 }) {
   const router = useRouter();
+  // カテゴリの枠(#640 の段2)。その曜日の枠を、予定の後ろに帯で敷く
+  const frameSettings = useFrameSettings();
   const [date, setDateState] = useState(initialDate ?? todayLocal());
   const setDate = (d: string) => {
     setDateState(d);
@@ -845,6 +848,7 @@ export default function TimelinePane({
           onDragLeave={() => setDropPreview(null)}
           onDrop={onDrop}
         >
+          <FrameBands settings={frameSettings} date={date} pxPerMin={PX_PER_MIN} startHour={DAY_START_HOUR} />
           {/* 今の時刻の線(今日だけ) */}
           {date === todayLocal() && <NowLine />}
           {hours.map((hour) => (

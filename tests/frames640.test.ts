@@ -26,6 +26,7 @@ import {
   slotLabel,
   spanLabel,
   validateFrameSettings,
+  bandsOn,
   type FrameSettings,
 } from "../lib/frameRules";
 import { frameFacets, frameTasks, getFrameSettings, saveFrameSettings } from "../lib/frames";
@@ -141,6 +142,44 @@ test("次の枠: 今より後に始まる、いちばん近い枠。今日の済
   assert.deepEqual([nextSlot(one, 6, 12 * 60)!.daysAhead, nextSlot(one, 6, 12 * 60)!.inMin], [7, 7 * 1440 - 180]);
   assert.equal(nextSlot({ ...S, slots: [] }, 2, 0), null);
   assert.equal(nextSlot({ ...S, categories: [] }, 2, 0), null, "カテゴリの無い枠は数えない");
+});
+
+test("タイムラインの帯: その曜日に掛かる枠を、始まりの早い順に返す。消したカテゴリの枠は出さない", () => {
+  // 土曜: 家のこと 9:00〜11:00 と、その中のトレード 10:00〜10:30
+  assert.deepEqual(bandsOn(S, 6), [
+    { slotId: "b", categoryId: "home", name: "家のこと", order: 2, startMin: 540, endMin: 660 },
+    { slotId: "c", categoryId: "trade", name: "トレード", order: 0, startMin: 600, endMin: 630 },
+  ]);
+  // 火曜と木曜: ロボット。枠の無い曜日は空
+  assert.deepEqual(bandsOn(S, 2).map((b) => [b.slotId, b.name, b.order, b.startMin, b.endMin]), [["a", "ロボット", 1, 1260, 1380]]);
+  assert.deepEqual(bandsOn(S, 4).map((b) => b.slotId), ["a"]);
+  assert.deepEqual(bandsOn(S, 3), []);
+  // 並び: 始まりの早い順。同じ時刻に始まる時は、長い枠を先にする(短い枠が上に重なる)
+  const mixed: FrameSettings = {
+    ...S,
+    slots: [
+      { id: "late", categoryId: "trade", days: [1], start: "20:00", end: "21:00" },
+      { id: "short", categoryId: "robot", days: [1], start: "09:00", end: "09:30" },
+      { id: "long", categoryId: "home", days: [1], start: "09:00", end: "12:00" },
+      { id: "early", categoryId: "other", days: [1], start: "06:15", end: "07:00" },
+    ],
+  };
+  assert.deepEqual(bandsOn(mixed, 1).map((b) => b.slotId), ["early", "long", "short", "late"]);
+  assert.deepEqual(bandsOn(mixed, 1).map((b) => b.order), [3, 2, 1, 0], "色は、カテゴリの並び順で決まる");
+  // 消したカテゴリの枠と、時刻の読めない枠・長さの無い枠は出さない(保存の時に断るが、古い記録に備える)
+  const broken: FrameSettings = {
+    ...S,
+    slots: [
+      { id: "gone", categoryId: "deleted", days: [1], start: "09:00", end: "10:00" },
+      { id: "bad", categoryId: "robot", days: [1], start: "9時", end: "10:00" },
+      { id: "zero", categoryId: "robot", days: [1], start: "10:00", end: "10:00" },
+      { id: "back", categoryId: "robot", days: [1], start: "11:00", end: "10:00" },
+      { id: "ok", categoryId: "robot", days: [1], start: "13:00", end: "13:15" },
+    ],
+  };
+  assert.deepEqual(bandsOn(broken, 1).map((b) => [b.slotId, b.startMin, b.endMin]), [["ok", 780, 795]]);
+  // 枠の無い最初の形では、帯は出ない
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].flatMap((d) => bandsOn(DEFAULT_FRAME_SETTINGS, d)), []);
 });
 
 test("設定の確かめ: おかしい所を、どこが違うかと一緒に断る", () => {
@@ -282,6 +321,14 @@ test("受け口: 読むのは鍵があればよい。設定を変えられるの
     assert.deepEqual(got.body.settings, DEFAULT_FRAME_SETTINGS);
     assert.deepEqual(got.body.tasks!.map((x) => [x.id, x.categoryId]), [[task.id, "robot"]]);
     assert.deepEqual(Object.keys(got.body.facets!).sort(), ["plan", "project", "tag"]);
+    // タイムラインの帯は、設定だけを読む(タスクとルールの材料は返さない。段2)
+    const only = async (query: string, headers: Record<string, string> = { authorization: "Bearer frames-640-route" }) => {
+      const res = await framesGet(new NextRequest(`http://localhost/api/frames${query}`, { headers }));
+      return { status: res.status, keys: Object.keys((await res.json()) as object).sort() };
+    };
+    assert.deepEqual(await only("?only=settings"), { status: 200, keys: ["settings"] });
+    assert.deepEqual(await only("?only=tasks"), { status: 200, keys: ["facets", "settings", "tasks"] }, "知らない値は、全部を返す");
+    assert.deepEqual((await only("?only=settings", {})).status, 401);
     assert.equal((await call("GET", undefined, {})).status, 401);
     assert.equal((await call("PUT", S, {})).status, 401);
     // AIの名前の付いた鍵では変えられない
