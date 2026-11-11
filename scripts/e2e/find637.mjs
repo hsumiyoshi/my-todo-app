@@ -125,6 +125,9 @@ check("pc: the parent frame's name opens the parent task", (await title()) === P
 await closeModal();
 
 // --- #637: やる順の一覧(単発なし) ---
+const pcList = await p.locator(".deps-turns").boundingBox();
+const pcFrame = await p.locator(".deps-canvas-scroll").boundingBox();
+check("pc: the list sits left of the graph, at the same height", pcList.x + pcList.width <= pcFrame.x + 1 && Math.abs(pcList.y - pcFrame.y) < 2 && Math.abs(pcList.height - pcFrame.height) < 2, JSON.stringify({ pcList, pcFrame }));
 check("pc: the list ranks the human's turns", same(await rowTitles(), [H, A, D, R, L, K].map((t) => t.title)), JSON.stringify(await rowTitles()));
 check("pc: the rows are numbered from one", same(await rowNos(), ["1", "2", "3", "4", "5", "6"]), JSON.stringify(await rowNos()));
 check("pc: the heading counts the turns", ((await p.locator(".deps-turns-title").textContent()) ?? "").includes("あなたの番 6件"), await p.locator(".deps-turns-title").textContent());
@@ -211,6 +214,10 @@ await search.fill("渡り　調べる");
 await settle(p, 300);
 check("pc: every word must match (full-width space)", same(await rowTitles(), [Bt.title]), JSON.stringify(await rowTitles()));
 check("pc: a blocked match says it waits", /🔒 前提待ち/.test((await whys(Bt))[0] ?? ""), JSON.stringify(await whys(Bt)));
+// 親子の計画は、段の題名に計画名が無い。計画名で探すと、枠の段も当たる
+await search.fill("旅の準備");
+await settle(p, 300);
+check("pc: a plan's name finds the steps in its frame", same(await rowTitles(), [H, PARENT, K].map((t) => t.title)), JSON.stringify(await rowTitles()));
 await search.fill(`＃${Y.seq}`);
 await settle(p, 300);
 check("pc: a number finds its task (full-width sign)", same(await rowTitles(), [Y.title]), JSON.stringify(await rowTitles()));
