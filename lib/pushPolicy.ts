@@ -24,8 +24,29 @@ export const NIGHT_FALLBACK_HOUR = 9;
 export const BUNDLE_MIN = 30;
 /** 人間が画面を見ている、とみなす長さ(秒)。画面は15秒ごとに読み直すので、その数回ぶん */
 export const ACTIVE_WINDOW_SEC = 90;
+/** 最後に画面で何かをしてから、この長さ(分)を過ぎたら、読み直しが続いていても「見ていない」とする(開いたまま席を離れた時) */
+export const IDLE_MIN = 10;
 /** 画面を見ている間の出来事を、見たかどうか確かめるまで待つ長さ(分) */
 export const ACTIVE_RECHECK_MIN = 3;
+
+/**
+ * 今、人間が画面を見ているとみなせるか。
+ * 読み直しが続いていて(直前 ACTIVE_WINDOW_SEC 秒)、最後に画面で何かをしてから IDLE_MIN 分以内
+ */
+export function isWatching(nowMs: number, pollMs: number | null, actMs: number | null): boolean {
+  if (pollMs === null || actMs === null) return false;
+  return nowMs - pollMs <= ACTIVE_WINDOW_SEC * 1000 && nowMs - actMs <= IDLE_MIN * 60_000;
+}
+
+/**
+ * 出来事の後に、人間が画面で見たとみなせるか。
+ * - 出来事の後に、画面で何かをした(移動・書き込み)
+ * - または、出来事の後も読み直しが続き、その時点で、最後に何かをしてから IDLE_MIN 分以内だった
+ */
+export function sawAfter(createdMs: number, pollMs: number | null, actMs: number | null): boolean {
+  if (actMs !== null && actMs > createdMs) return true;
+  return pollMs !== null && actMs !== null && pollMs > createdMs && pollMs - actMs <= IDLE_MIN * 60_000;
+}
 
 export function isQuiet(hour: number): boolean {
   return hour >= QUIET_START_HOUR || hour < QUIET_END_HOUR;
@@ -39,8 +60,8 @@ export interface PolicyState {
   /** 今の時(0〜23。サーバーの時刻) */
   hour: number;
   nowMs: number;
-  /** 人間が最後に画面から読みに来た時刻(分からなければ null) */
-  lastHumanMs: number | null;
+  /** 今、人間が画面を見ているとみなせるか(isWatching) */
+  watching: boolean;
   /** 報告・返信の通知を、最後に送った時刻(まだなら null) */
   lastBundleMs: number | null;
   /** 持っている報告・返信があるか(夜の分は数えない) */
@@ -57,7 +78,7 @@ export interface PolicyState {
  */
 export function decide(kind: PushKind, s: PolicyState): Decision {
   if (isQuiet(s.hour)) return "hold-night";
-  if (s.lastHumanMs !== null && s.nowMs - s.lastHumanMs <= ACTIVE_WINDOW_SEC * 1000) return "hold-active";
+  if (s.watching) return "hold-active";
   if (kind === "question") return "send";
   if (s.pendingBundle) return "hold-bundle";
   if (s.lastBundleMs !== null && s.nowMs - s.lastBundleMs < BUNDLE_MIN * 60_000) return "hold-bundle";

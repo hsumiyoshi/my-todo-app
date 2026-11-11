@@ -210,8 +210,9 @@ export function authenticateApi(req: NextRequest): Actor | null {
   if (devOpen()) return "human"; // 開発モード
   if (foreignOrigin(req)) return null;
   if (!isSessionValid(req.cookies.get(SESSION_COOKIE)?.value)) return null;
-  // 画面から読みに来た時刻を覚える(#646。画面を見ている最中の通知を止めるため)
-  markHumanSeen();
+  // 画面から読みに来た時刻を覚える(#646。画面を見ている最中の通知を止めるため)。
+  // 読むだけ(GET)は「読み直し」、それ以外は「画面で何かをした」として覚える
+  markHumanSeen(Date.now(), req.method !== "GET");
   return "human";
 }
 

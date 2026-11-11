@@ -1,15 +1,17 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { lastHumanSeenMs } from "./humanSeen";
+import { humanSeenState } from "./humanSeen";
 import { pushEnabled, sendPushToAll, type PushPayload } from "./push";
 import {
   bundleText,
   decide,
   dueAtFor,
+  isWatching,
   nextCheckMs,
   nightLine,
   planFlush,
   PUSH_KINDS,
+  sawAfter,
   type Decision,
   type Hold,
   type PendingPush,
@@ -88,10 +90,10 @@ function remove(items: PendingPush[]): void {
   for (const i of items) getDb().run(sql`DELETE FROM push_pending WHERE id = ${i.id}`);
 }
 
-/** その時刻より後に、人間がアプリを開いたか。サーバーの覚え(読み直し)と、画面の行き来の記録の両方で見る */
+/** その時刻より後に、人間がアプリで見たか。サーバーの覚え(読み直しと操作)と、画面の行き来の記録の両方で見る */
 function seenAfter(createdMs: number): boolean {
-  const human = lastHumanSeenMs();
-  if (human !== null && human > createdMs) return true;
+  const human = humanSeenState();
+  if (sawAfter(createdMs, human.pollMs, human.actMs)) return true;
   const row = getDb().get<{ n: number } | undefined>(sql`SELECT 1 AS n FROM page_views WHERE at > ${new Date(createdMs).toISOString()} LIMIT 1`);
   return !!row;
 }
@@ -119,10 +121,11 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
   // 先に、時刻の来た物を片付ける(まとめを送った時刻が変わると、今回の扱いも変わる)
   await flushDuePushes(now);
   const last = lastBundleMs();
+  const human = humanSeenState();
   const decision = decide(kind, {
     hour: now.getHours(),
     nowMs: now.getTime(),
-    lastHumanMs: lastHumanSeenMs(),
+    watching: isWatching(now.getTime(), human.pollMs, human.actMs),
     lastBundleMs: last,
     pendingBundle: pendingPushes().some((p) => p.kind !== "question" && p.hold !== "night"),
   });

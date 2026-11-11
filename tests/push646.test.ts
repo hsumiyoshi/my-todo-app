@@ -11,7 +11,7 @@ import { addComment, completeTask, createTask } from "../lib/tasks";
 import { askQuestion } from "../lib/questions";
 import { NextRequest } from "next/server";
 import { authenticateApi, issueSession, SESSION_COOKIE } from "../lib/auth";
-import { lastHumanSeenMs, markHumanSeen, resetHumanSeen } from "../lib/humanSeen";
+import { humanSeenState, markHumanSeen, resetHumanSeen } from "../lib/humanSeen";
 import type { PushPayload } from "../lib/push";
 import {
   ACTIVE_RECHECK_MIN,
@@ -22,10 +22,13 @@ import {
   countsLabel,
   decide,
   dueAtFor,
+  IDLE_MIN,
   isQuiet,
+  isWatching,
   nextCheckMs,
   nightLine,
   planFlush,
+  sawAfter,
   type PendingPush,
   type PolicyState,
 } from "../lib/pushPolicy";
@@ -44,22 +47,49 @@ test("夜の時間: 23時から、7時の手前まで", () => {
 
 test("出来事が起きた時: 夜は持つ → 画面を見ている最中は持つ → 質問はすぐ → 報告と返信は30分に1通", () => {
   const now = at(14).getTime();
-  const base: PolicyState = { hour: 14, nowMs: now, lastHumanMs: null, lastBundleMs: null, pendingBundle: false };
+  const base: PolicyState = { hour: 14, nowMs: now, watching: false, lastBundleMs: null, pendingBundle: false };
   // 昼。質問も、初めの報告・返信も、すぐ送る
   assert.deepEqual((["question", "report", "reply"] as const).map((k) => decide(k, base)), ["send", "send", "send"]);
   // 夜は、どれも持つ(画面を見ていても、夜の扱いが先)
-  for (const hour of [23, 0, 6]) assert.deepEqual((["question", "report", "reply"] as const).map((k) => decide(k, { ...base, hour, lastHumanMs: now })), ["hold-night", "hold-night", "hold-night"]);
+  for (const hour of [23, 0, 6]) assert.deepEqual((["question", "report", "reply"] as const).map((k) => decide(k, { ...base, hour, watching: true })), ["hold-night", "hold-night", "hold-night"]);
   assert.equal(decide("report", { ...base, hour: 7 }), "send");
-  // 人間が画面を見ている最中(直前90秒に読みに来た)は、質問も持つ
-  const active = { ...base, lastHumanMs: now - ACTIVE_WINDOW_SEC * 1000 };
+  // 人間が画面を見ている最中は、質問も持つ
+  const active = { ...base, watching: true };
   assert.deepEqual((["question", "report"] as const).map((k) => decide(k, active)), ["hold-active", "hold-active"]);
-  assert.equal(decide("question", { ...base, lastHumanMs: now - ACTIVE_WINDOW_SEC * 1000 - 1 }), "send");
   // 報告と返信は、直前30分に送っていれば持つ。質問は、その間もすぐ送る
   const justSent = { ...base, lastBundleMs: now - (BUNDLE_MIN * MIN - 1) };
   assert.deepEqual((["question", "report", "reply"] as const).map((k) => decide(k, justSent)), ["send", "hold-bundle", "hold-bundle"]);
   assert.equal(decide("report", { ...base, lastBundleMs: now - BUNDLE_MIN * MIN }), "send", "ちょうど30分たてば送る");
   // 先に持っている物があれば、後から来た物も持つ(順を入れ替えない)。質問は関係しない
   assert.deepEqual((["question", "report"] as const).map((k) => decide(k, { ...base, pendingBundle: true })), ["send", "hold-bundle"]);
+});
+
+test("画面を見ているか: 読み直しが続いていて、最後の操作から10分以内。開いたまま離れた画面は、見ていないとする", () => {
+  const now = at(14).getTime();
+  const SEC = 1000;
+  // 直前90秒に読みに来ていて、最後の操作が10分以内なら、見ている
+  assert.equal(isWatching(now, now - ACTIVE_WINDOW_SEC * SEC, now - IDLE_MIN * MIN), true);
+  assert.equal(isWatching(now, now - 5 * SEC, now - 5 * SEC), true);
+  // 読み直しが止まった(画面を閉じた・裏に回した)
+  assert.equal(isWatching(now, now - ACTIVE_WINDOW_SEC * SEC - 1, now - MIN), false);
+  // 読み直しは続いているが、最後の操作から10分を過ぎた(PC で開いたまま席を離れた)
+  assert.equal(isWatching(now, now - 5 * SEC, now - IDLE_MIN * MIN - 1), false);
+  // 覚えが無い(サーバーを作り直した直後)。見ていないとして、送る側に倒す
+  assert.deepEqual([isWatching(now, null, null), isWatching(now, now, null), isWatching(now, null, now)], [false, false, false]);
+
+  // 出来事の後に見たか。出来事の後に操作していれば、見た
+  const created = now - 20 * MIN;
+  assert.equal(sawAfter(created, created + MIN, created + MIN), true);
+  assert.equal(sawAfter(created, null, created + 1), true);
+  // 操作は出来事の前でも、その後も読み直しが続き、操作から10分以内なら、見た(画面を開いたまま読んでいた)
+  assert.equal(sawAfter(created, created + 2 * MIN, created - MIN), true);
+  assert.equal(sawAfter(created, created + 5 * MIN, created - 5 * MIN), true, "ちょうど10分は、見た");
+  // 読み直しだけが続いていても、操作から10分を過ぎていれば、見ていない
+  assert.equal(sawAfter(created, now, created - MIN), false);
+  // 出来事の後に、読み直しも操作も無い
+  assert.equal(sawAfter(created, created, created - MIN), false);
+  assert.equal(sawAfter(created, created - 1, created - 1), false);
+  assert.deepEqual([sawAfter(created, null, null), sawAfter(created, now, null)], [false, false]);
 });
 
 test("持つ物を次に確かめる時刻: 画面を見ていた物は3分後、まとめ待ちは前の通知の30分後", () => {
@@ -226,11 +256,11 @@ test("夜: 何も送らず、朝のリマインドに件数だけを足す。見
   // アプリで見た物は、朝の件数に入れない
   await notifyHuman("report", text(4), at(23, 30, 16));
   await notifyHuman("question", text(5, "質問"), at(0, 30, 17));
-  markHumanSeen(at(0, 10, 17).getTime());
+  markHumanSeen(at(0, 10, 17).getTime(), true);
   assert.equal(takeNightLine(at(7, 37, 17)), "🌙 夜の間のAI: 質問1件");
   // 夜の分が全部見えていれば、行を足さない
   await notifyHuman("report", text(6), at(2, 0, 18));
-  markHumanSeen(at(2, 30, 18).getTime());
+  markHumanSeen(at(2, 30, 18).getTime(), true);
   assert.equal(takeNightLine(at(7, 37, 18)), null);
   assert.deepEqual(pendingPushes(), []);
   // 夜の分を持っていても、朝7時を過ぎた報告は、すぐ送る(夜の分は、まとめ待ちに数えない)
@@ -259,25 +289,25 @@ test("夜の分は、朝のリマインドが出なかった日は、9時から�
 
 test("画面を見ている最中: すぐ送らず、3分後に確かめる。見ていれば捨て、見ていなければ送る", async () => {
   clear();
-  // 30秒前に、画面から読みに来ている
-  markHumanSeen(at(10, 0).getTime() - 30_000);
+  // 30秒前に、画面で操作している
+  markHumanSeen(at(10, 0).getTime() - 30_000, true);
   assert.equal(await notifyHuman("question", text(1, "質問"), at(10, 0)), "hold-active");
   assert.equal(await notifyHuman("report", text(2), at(10, 0)), "hold-active");
   assert.deepEqual(sent, []);
-  // その後も画面を見ていた(読み直しが続いた)。3分後に確かめると、どちらも捨てる
+  // その後も画面を見ていた(操作はせず、読み直しだけが続いた)。確かめると、どちらも捨てる
   markHumanSeen(at(10, 1).getTime());
   assert.equal(await flushDuePushes(at(10, 2)), 0, "3分たつ前は、見た物を捨てるだけ");
   assert.deepEqual(pendingPushes(), []);
   assert.deepEqual(sent, []);
   // 出来事の直前に画面を閉じた(その後は読みに来ない)。3分後に送る
-  markHumanSeen(at(11, 0).getTime() - 60_000);
+  markHumanSeen(at(11, 0).getTime() - 60_000, true);
   await notifyHuman("question", text(3, "質問"), at(11, 0));
   await notifyHuman("report", text(4), at(11, 0));
   assert.equal(await flushDuePushes(at(11, 2)), 0);
   assert.equal(await flushDuePushes(at(11, 3)), 2);
   assert.deepEqual(sent, [text(3, "質問"), text(4)]);
   // 持っている質問は、報告の「先に持っている物」に数えない(質問を待つ間も、初めの報告はすぐ送る)
-  markHumanSeen(at(11, 4).getTime());
+  markHumanSeen(at(11, 4).getTime(), true);
   assert.equal(await notifyHuman("question", text(41, "質問"), at(11, 5)), "hold-active");
   resetHumanSeen();
   getDb().run(sql`DELETE FROM meta WHERE key = 'push.lastBundleAt'`);
@@ -300,6 +330,24 @@ test("画面を見ている最中: すぐ送らず、3分後に確かめる。�
   assert.deepEqual(sent.slice(2), [text(6), text(7)]);
 });
 
+test("PC で画面を開いたまま離れた時: 読み直しだけが続いても、通知は止めない", async () => {
+  clear();
+  // 9:00 に操作した後、画面を開いたまま。15秒ごとの読み直しだけが続く
+  markHumanSeen(at(9, 0).getTime(), true);
+  markHumanSeen(at(9, 20).getTime() - 10_000);
+  // 9:20 の報告は、すぐ送る(最後の操作から10分を過ぎている)
+  assert.equal(await notifyHuman("report", text(1), at(9, 20)), "send");
+  // 続く報告は持つ。その後も読み直しだけが続くが、見たことにはしない。30分後にまとめて送る
+  assert.equal(await notifyHuman("report", text(2), at(9, 25)), "hold-bundle");
+  assert.equal(await notifyHuman("report", text(3), at(9, 30)), "hold-bundle");
+  markHumanSeen(at(9, 49).getTime());
+  assert.equal(await flushDuePushes(at(9, 50)), 1);
+  assert.equal(sent[1].title, "AIから 報告2件");
+  // 戻ってきて操作すると、その後の出来事は、また「見ている」扱いになる
+  markHumanSeen(at(10, 30).getTime(), true);
+  assert.equal(await notifyHuman("report", text(4), at(10, 30, )), "hold-active");
+});
+
 test("数の記録: 出来事・送った通知・朝に回した数・見て捨てた数。中身は残さない", async () => {
   clear();
   const day = (h: number, m = 0) => at(h, m, 20);
@@ -310,7 +358,7 @@ test("数の記録: 出来事・送った通知・朝に回した数・見て捨
   await flushDuePushes(day(10, 30)); // まとめ1通
   await notifyHuman("report", text(5), day(23, 10)); // 夜
   await notifyHuman("report", text(6), day(23, 20)); // 夜。この後に見る
-  markHumanSeen(day(23, 30).getTime());
+  markHumanSeen(day(23, 30).getTime(), true);
   takeNightLine(at(7, 37, 21));
   assert.deepEqual(pushCounts(7, at(8, 0, 21)), { events: 6, pushes: 3, digest: 0, seen: 2, bundled: 2 });
   // 夜の分を見なかった時は、朝に回した数に入る
@@ -382,7 +430,7 @@ test("送り口: AIの質問・報告・返信は、どれもこの仕組みを�
   setPushTransport(null);
 });
 
-test("画面から読みに来た時刻: 人間のログインで読んだ時だけ覚える(AIの鍵では覚えない)", () => {
+test("画面から読みに来た時刻: 人間のログインで読んだ時だけ覚える(AIの鍵では覚えない)。読むだけと操作を分ける", () => {
   process.env.APP_PASSWORD = "pw-646";
   process.env.API_TOKEN = "token-646";
   try {
@@ -392,11 +440,16 @@ test("画面から読みに来た時刻: 人間のログインで読んだ時だ
     assert.equal(authenticateApi(req({ authorization: "Bearer token-646", "x-actor-id": "claude-code:haruki" })), "ai:claude-code:haruki");
     assert.equal(authenticateApi(req({})), null);
     assert.equal(authenticateApi(req({ cookie: `${SESSION_COOKIE}=1.0.bad` })), null);
-    assert.equal(lastHumanSeenMs(), null);
-    // 人間のログインで読むと、その時刻を覚える
+    assert.deepEqual(humanSeenState(), { pollMs: null, actMs: null });
+    // 人間のログインで読む(GET)と、読みに来た時刻だけを覚える。15秒ごとの読み直しが、これに当たる
     const before = Date.now();
-    assert.equal(authenticateApi(req({ cookie: `${SESSION_COOKIE}=${issueSession()}` })), "human");
-    assert.equal((lastHumanSeenMs() ?? 0) >= before, true);
+    const cookie = `${SESSION_COOKIE}=${issueSession()}`;
+    assert.equal(authenticateApi(req({ cookie })), "human");
+    assert.equal((humanSeenState().pollMs ?? 0) >= before, true);
+    assert.equal(humanSeenState().actMs, null);
+    // 書き込み(GET でない呼び出し)は、画面で何かをした時刻としても覚える
+    assert.equal(authenticateApi(new NextRequest("http://localhost/api/tasks", { method: "POST", headers: { origin: "http://localhost", cookie } })), "human");
+    assert.equal((humanSeenState().actMs ?? 0) >= before, true);
   } finally {
     delete process.env.APP_PASSWORD;
     delete process.env.API_TOKEN;
