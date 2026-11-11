@@ -96,7 +96,28 @@ check("pc: chained tasks are not repeated as single tasks", (await p.locator(".d
 check("pc: the summary counts single tasks too", ((await p.locator(".deps-key.mine").textContent()) ?? "").trim() === "● あなたの番 3", await p.locator(".deps-key.mine").textContent());
 await p.screenshot({ path: `${SP}/ux632-pc-deps.png` });
 await openDeps();
+await p.locator(".deps-singles .dep-node").first().waitFor({ timeout: 10_000 }).catch(() => {});
 check("pc: the toggle is remembered after a reload", (await p.getByLabel("単発のタスクも出す").isChecked()) && (await p.locator(".deps-singles .dep-node").count()) >= 1);
+// 読み込みが前後しても、単発のタスクが消えない。単発なしの読み込みを遅らせ、後から返るようにして確かめる
+// (覚えを読む前の読み込みが後から返り、単発のタスクが消えることがあった)
+let plainLoads = 0;
+await p.route(/\/api\/deps(\?all=1)?$/, async (route) => {
+  plainLoads++;
+  await new Promise((r) => setTimeout(r, 900));
+  await route.continue();
+});
+await openDeps();
+await p.locator(".deps-singles .dep-node").first().waitFor({ timeout: 10_000 }).catch(() => {});
+await settle(p, 1600);
+check("pc: a slow earlier load does not wipe the single tasks", (await p.locator(".deps-singles .dep-node").count()) >= 1, `plain loads: ${plainLoads}`);
+check("pc: the page does not load the graph before it knows the toggle", plainLoads === 0, String(plainLoads));
+// 切り替えを外して、すぐ入れ直す。遅れて返る「単発なし」の結果で、入れ直した後の単発が消えない
+await p.getByLabel("単発のタスクも出す").uncheck();
+await p.getByLabel("単発のタスクも出す").check();
+await p.locator(".deps-singles .dep-node").first().waitFor({ timeout: 10_000 }).catch(() => {});
+await settle(p, 1600);
+check("pc: toggling off and on quickly keeps the single tasks", (await p.locator(".deps-singles .dep-node").count()) >= 1 && plainLoads >= 1, `plain loads: ${plainLoads}`);
+await p.unroute(/\/api\/deps(\?all=1)?$/);
 
 // --- 2列の詳細と、前へ/次へ ---
 await card(p, a).click();

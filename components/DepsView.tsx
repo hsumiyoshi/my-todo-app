@@ -140,12 +140,16 @@ export default function DepsView() {
   const [showDone, setShowDone] = useState(false);
   // 矢印の無いタスクも、同じ画面で同じ手順(開く→読む→書く→AIに渡す)で進める(#632)。選んだかどうかは端末に覚える
   const [showSingles, setShowSingles] = useState(false);
+  // 端末の覚えを読むまでは、図を読み込まない。読む前に1回、読んだ後にもう1回と読み込むと、
+  // 先の読み込み(単発なし)が後から返り、単発のタスクが消えることがあった(E2E を重ねて流した時に出た)
+  const [singlesRead, setSinglesRead] = useState(false);
   useEffect(() => {
     try {
       setShowSingles(localStorage.getItem(SINGLES_KEY) === "1");
     } catch {
       // 覚えを読めない時は、出さない
     }
+    setSinglesRead(true);
   }, []);
   const toggleSingles = (on: boolean) => {
     setShowSingles(on);
@@ -178,7 +182,11 @@ export default function DepsView() {
     };
   }, []);
 
+  // 読み込みの連番。切り替えの直後は、前の読み込みが後から返ることがある。最後に出した読み込みの結果だけを使う
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    if (!singlesRead) return;
+    const my = ++loadSeq.current;
     try {
       const query = [showDone ? "all=1" : "", showSingles ? "singles=1" : ""].filter(Boolean).join("&");
       const res = await fetch(`/api/deps${query ? `?${query}` : ""}`);
@@ -186,12 +194,14 @@ export default function DepsView() {
         router.push("/login");
         return;
       }
-      setGraph(await res.json());
+      const data = await res.json();
+      if (my !== loadSeq.current) return;
+      setGraph(data);
       setFailed(false);
     } catch {
-      setFailed(true);
+      if (my === loadSeq.current) setFailed(true);
     }
-  }, [router, showDone, showSingles]);
+  }, [router, showDone, showSingles, singlesRead]);
   useEffect(() => {
     void load();
     const on = () => void load();
