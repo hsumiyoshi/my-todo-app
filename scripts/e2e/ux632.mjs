@@ -74,9 +74,7 @@ const openDeps = async (page = p) => {
   await page.locator(".deps-toolbar select").selectOption("u632");
   await settle(page);
 };
-// 領域の中のカードは、見出しと同じ【名前】を外して出す(#638 の続き)
-const bare = (t) => t.title.replace(/^【[^】]*】/, "");
-const card = (page, t) => page.locator(".dep-node", { hasText: bare(t) });
+const card = (page, t) => page.locator(".dep-node", { hasText: t.title });
 const title = (page = p) => page.locator(".task-modal .title-input").inputValue();
 const navAt = (page = p) => page.locator(".modal-nav-at").textContent();
 
@@ -94,7 +92,7 @@ await p.getByLabel("単発のタスクも出す").check();
 await p.locator(".deps-singles .dep-node").first().waitFor();
 check("pc: the toggle lists tasks without arrows", (await p.locator(".deps-singles .dep-node", { hasText: s1.title }).count()) === 1);
 check("pc: inbox tasks are not listed as single tasks", (await p.locator(".dep-node", { hasText: s2.title }).count()) === 0);
-check("pc: chained tasks are not repeated as single tasks", (await p.locator(".deps-singles .dep-node", { hasText: bare(a) }).count()) === 0 && (await card(p, a).count()) === 1);
+check("pc: chained tasks are not repeated as single tasks", (await p.locator(".deps-singles .dep-node", { hasText: a.title }).count()) === 0);
 check("pc: the summary counts single tasks too", ((await p.locator(".deps-key.mine").textContent()) ?? "").trim() === "● あなたの番 3", await p.locator(".deps-key.mine").textContent());
 await p.screenshot({ path: `${SP}/ux632-pc-deps.png` });
 await openDeps();

@@ -12,8 +12,6 @@ import { PHONE_MQ } from "./phone";
 import { todayLocal } from "./dates";
 import DepsTurns, { type TurnRow } from "./DepsTurns";
 import { matchesTokens, searchTokens } from "@/lib/graphSearch";
-import { withoutPlanLabel } from "@/lib/planLabel";
-import { matchRegions } from "@/lib/graphRegions";
 import { rankTurns, TIER_LABELS, turnReasons, type TurnTier } from "@/lib/turnRank";
 
 const RESOLVED = ["done", "archived"];
@@ -52,17 +50,7 @@ interface PlanGroup {
   done: number;
   nodes: GraphNode[];
 }
-/** 矢印でつながった連なりの領域(#638 の続き)。名前・済みの数・同じ【名前】の矢印の無い段 */
-interface ChainRegion {
-  key: string;
-  title: string;
-  labeled: boolean;
-  nodeIds: string[];
-  rest: GraphNode[];
-  total: number;
-  done: number;
-}
-type Graph = { nodes: GraphNode[]; edges: GraphEdge[]; singles?: GraphNode[]; groups?: PlanGroup[]; chains?: ChainRegion[] };
+type Graph = { nodes: GraphNode[]; edges: GraphEdge[]; singles?: GraphNode[]; groups?: PlanGroup[] };
 
 type CardState = "resolved" | "blocked" | "doing" | "held" | "ready" | "open";
 const stateOf = (n: GraphNode): CardState =>
@@ -91,22 +79,16 @@ const SINGLES_KEY = "todo:deps-singles";
 
 /** 図の寸法。横向き(PC)は前提を左、縦向き(スマホ)は前提を上に置く */
 const SIZE = {
-  h: { w: 210, h: 80, layerGap: 56, siblingGap: 14 },
-  v: { w: 160, h: 84, layerGap: 40, siblingGap: 10 },
+  h: { w: 210, h: 80, layerGap: 56, siblingGap: 14, groupGap: 30 },
+  v: { w: 160, h: 84, layerGap: 40, siblingGap: 10, groupGap: 36 },
 };
 /** 広い画面(1280px 以上)の横向き。カードを大きくし、題名を3行まで見せる(210x80px のままだった) */
-const SIZE_WIDE = { w: 260, h: 96, layerGap: 64, siblingGap: 16 };
+const SIZE_WIDE = { w: 260, h: 96, layerGap: 64, siblingGap: 16, groupGap: 34 };
 type Size = (typeof SIZE)["h"];
 
 interface Placed extends GraphNode {
   x: number;
   y: number;
-}
-/** 連なり1つ分の置き方。カードの場所は、この連なりの左上から測る(連なりごとに、領域で囲んで描くため。#638 の続き) */
-interface LaidGroup {
-  placed: Placed[];
-  width: number;
-  height: number;
 }
 
 /**
@@ -149,12 +131,13 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], dir: "h" | "v", S: Size)
     return l;
   };
 
-  // 塊ごとに置く(横向きは段が横に伸び、縦向きは段が下に伸びる)。塊は、画面で縦に積む
-  const laid: LaidGroup[] = [];
+  // 塊は縦に積む(横向きは段が横に伸び、縦向きは段が下に伸びる。どちらも次の塊はその下)
+  const placed: Placed[] = [];
   const unitAlong = (dir === "h" ? S.w : S.h) + S.layerGap;
   const unitAcross = (dir === "h" ? S.h : S.w) + S.siblingGap;
+  let top = 0;
+  let maxW = 0;
   for (const g of groups) {
-    const placed: Placed[] = [];
     const layers: GraphNode[][] = [];
     for (const n of g) (layers[layerOf(n.id)] ??= []).push(n);
     const order = new Map<string, number>();
@@ -177,14 +160,15 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], dir: "h" | "v", S: Size)
       layer.forEach((n, i) => {
         const along = li * unitAlong;
         const across = (i + shift) * unitAcross;
-        placed.push({ ...n, x: dir === "h" ? along : across, y: dir === "h" ? across : along });
+        placed.push({ ...n, x: dir === "h" ? along : across, y: top + (dir === "h" ? across : along) });
       });
     });
     const gw = dir === "h" ? layers.length * unitAlong - S.layerGap : breadth * unitAcross - S.siblingGap;
     const gh = dir === "h" ? breadth * unitAcross - S.siblingGap : layers.length * unitAlong - S.layerGap;
-    laid.push({ placed, width: gw, height: gh });
+    maxW = Math.max(maxW, gw);
+    top += gh + S.groupGap;
   }
-  return laid;
+  return { placed, width: maxW, height: Math.max(0, top - S.groupGap) };
 }
 
 /** 依存図。業務AIが登録した「AはBが終わるまで着手できない」を、前提→後続の矢印で見せる */
@@ -294,16 +278,12 @@ export default function DepsView() {
     const singles = showSingles ? (graph.singles ?? []).filter((n) => match(n)) : [];
     // 計画の枠(#638)。プロジェクトで絞った時は、当たる段だけを残し、段の無くなった枠は出さない
     const groups = (graph.groups ?? []).map((g) => ({ ...g, nodes: g.nodes.filter((n) => match(n)) })).filter((g) => g.nodes.length > 0);
-    // 連なりの領域(#638 の続き)。取り込んだ矢印の無い段も、プロジェクトで絞る
-    const chains = (graph.chains ?? []).map((c) => ({ ...c, rest: c.rest.filter((n) => match(n)) }));
-    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges, singles, groups, chains };
+    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges, singles, groups };
   }, [graph, project, showSingles]);
 
   const dir = narrow ? "v" : "h";
   const size: Size = dir === "h" && wide ? SIZE_WIDE : SIZE[dir];
   const laid = useMemo(() => (view ? layout(view.nodes, view.edges, dir, size) : null), [view, dir, size]);
-  /** 連なりごとの領域(#638 の続き)。置いた連なりに、サーバーが決めた名前・済みの数・矢印の無い段を合わせる(lib/graphRegions.ts) */
-  const regions = useMemo(() => matchRegions<Placed, ChainRegion>(laid ?? [], view?.chains ?? []), [laid, view]);
 
   // 指した(触れた)タスクの前提と後続の連なりだけを濃く見せる
   const lit = useMemo(() => {
@@ -334,14 +314,16 @@ export default function DepsView() {
       doing: ns.filter((n) => n.doing).length,
       held: ns.filter((n) => n.held).length,
       ready: ns.filter((n) => n.ready).length,
+      mine: [...ns, ...(view?.groups ?? []).flatMap((g) => g.nodes), ...(view?.singles ?? [])].filter((n) => n.mine).length,
     };
   }, [view]);
 
   const S = size;
+  const pos = new Map((laid?.placed ?? []).map((p) => [p.id, p]));
   // 画面に出ているカードのすべて(図 → 計画の枠 → 単発)
   const allNodes = useMemo<GraphNode[]>(
-    () => [...regions.flatMap((r) => [...r.placed, ...r.rest]), ...(view?.groups ?? []).flatMap((g) => g.nodes), ...(view?.singles ?? [])],
-    [regions, view]
+    () => [...(laid?.placed ?? []), ...(view?.groups ?? []).flatMap((g) => g.nodes), ...(view?.singles ?? [])],
+    [laid, view]
   );
   // あなたの番を、やる順に並べる(#637)。カードの札の番号・一覧・詳細の「前へ」「次へ」が、同じ順になる
   const today = todayLocal();
@@ -533,7 +515,7 @@ export default function DepsView() {
                 <span className="deps-key ready">▶ 着手可 {counts.ready}</span>
               </>
             )}
-            <span className="deps-key mine">● あなたの番 {ranked.length}</span>
+            <span className="deps-key mine">● あなたの番 {counts.mine}</span>
           </span>
         )}
       </div>
@@ -605,65 +587,37 @@ export default function DepsView() {
             window.addEventListener("pointerup", up);
           }}
         >
-          {/* 矢印の先。線と同じ色にする(終わった前提からの矢印は薄く)。領域ごとの図が、同じ印を使う */}
-          <svg className="deps-defs" width="0" height="0" aria-hidden>
-            <defs>
-              <marker id="dep-head-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0 0 L10 5 L0 10 z" className="dep-head open" />
-              </marker>
-              <marker id="dep-head-done" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0 0 L10 5 L0 10 z" className="dep-head done" />
-              </marker>
-            </defs>
-          </svg>
-          {/* 連なりごとの領域(#638 の続き)。見出しに、計画名・済みの数・あなたの番の数を出す。
-              同じ【名前】の、矢印の無い段は、同じ領域の下の段に入れる(同じ計画を、2か所に分けない) */}
-          {regions.map((r) => {
-            const pos = new Map(r.placed.map((n) => [n.id, n]));
-            const name = r.chain ? (r.chain.labeled ? `【${r.chain.title}】` : r.chain.title) : "連なり";
-            // 見出しと同じ【名前】は、カードから外す(見出しが言っている事を、段ごとに繰り返さない)
-            const shown = (n: GraphNode) => (r.chain?.labeled ? withoutPlanLabel(n.title, r.chain.title) : n.title);
-            return (
-              <section key={r.placed[0]?.id ?? r.chain?.key} className={`deps-region ${size === SIZE_WIDE ? "wide" : ""}`} aria-label={`計画 ${name}`} data-chain={r.chain?.key}>
-                <h2 className="deps-region-title">
-                  <span className="deps-region-name">{name}</span>
-                  <span className="deps-region-count">
-                    {r.chain ? `済み ${r.chain.done}/${r.chain.total} · ` : ""}あなたの番 {r.mine}件
-                  </span>
-                </h2>
-                {r.placed.length > 0 && (
-                  <div className={`deps-canvas ${size === SIZE_WIDE ? "wide" : ""}`} style={{ width: r.width, height: r.height }}>
-                    <svg className="deps-arrows" width={r.width} height={r.height} aria-hidden>
-                      {view!.edges.map((e) => {
-                        const a = pos.get(e.from);
-                        const b = pos.get(e.to);
-                        if (!a || !b) return null;
-                        const [x1, y1, x2, y2] =
-                          dir === "h" ? [a.x + S.w, a.y + S.h / 2, b.x - 2, b.y + S.h / 2] : [a.x + S.w / 2, a.y + S.h, b.x + S.w / 2, b.y - 2];
-                        const mid = dir === "h" ? (x2 - x1) / 2 : (y2 - y1) / 2;
-                        const d =
-                          dir === "h"
-                            ? `M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}`
-                            : `M${x1},${y1} C${x1},${y1 + mid} ${x2},${y2 - mid} ${x2},${y2}`;
-                        const done = RESOLVED.includes(a.status);
-                        const dim = (lit && !(lit.has(e.from) && lit.has(e.to))) || (searching && !(hits.has(e.from) && hits.has(e.to)));
-                        return <path key={`${e.from}-${e.to}`} d={d} className={`dep-edge ${done ? "done" : "open"} ${dim ? "dim" : ""}`} markerEnd={`url(#dep-head-${done ? "done" : "open"})`} />;
-                      })}
-                    </svg>
-                    {r.placed.map((n) => card(n, { left: n.x, top: n.y, width: S.w, height: S.h }, shown(n)))}
-                  </div>
-                )}
-                {r.rest.length > 0 && (
-                  <div className="deps-region-rest" aria-label={`${name} の、矢印の無い段`}>
-                    <div className="deps-region-rest-title">矢印なし {r.rest.length}件</div>
-                    <div className="deps-singles-grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${S.w}px, 1fr))` }}>
-                      {r.rest.map((n) => card(n, undefined, shown(n)))}
-                    </div>
-                  </div>
-                )}
-              </section>
-            );
-          })}
+          {view!.nodes.length > 0 && (
+          <div className={`deps-canvas ${size === SIZE_WIDE ? "wide" : ""}`} style={{ width: laid.width, height: laid.height }}>
+            <svg className="deps-arrows" width={laid.width} height={laid.height} aria-hidden>
+              <defs>
+                {/* 矢印の先は、線と同じ色にする(終わった前提からの矢印は薄く) */}
+                <marker id="dep-head-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0 0 L10 5 L0 10 z" className="dep-head open" />
+                </marker>
+                <marker id="dep-head-done" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0 0 L10 5 L0 10 z" className="dep-head done" />
+                </marker>
+              </defs>
+              {view!.edges.map((e) => {
+                const a = pos.get(e.from);
+                const b = pos.get(e.to);
+                if (!a || !b) return null;
+                const [x1, y1, x2, y2] =
+                  dir === "h" ? [a.x + S.w, a.y + S.h / 2, b.x - 2, b.y + S.h / 2] : [a.x + S.w / 2, a.y + S.h, b.x + S.w / 2, b.y - 2];
+                const mid = dir === "h" ? (x2 - x1) / 2 : (y2 - y1) / 2;
+                const d =
+                  dir === "h"
+                    ? `M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}`
+                    : `M${x1},${y1} C${x1},${y1 + mid} ${x2},${y2 - mid} ${x2},${y2}`;
+                const done = RESOLVED.includes(a.status);
+                const dim = (lit && !(lit.has(e.from) && lit.has(e.to))) || (searching && !(hits.has(e.from) && hits.has(e.to)));
+                return <path key={`${e.from}-${e.to}`} d={d} className={`dep-edge ${done ? "done" : "open"} ${dim ? "dim" : ""}`} markerEnd={`url(#dep-head-${done ? "done" : "open"})`} />;
+              })}
+            </svg>
+            {laid.placed.map((n) => card(n, { left: n.x, top: n.y, width: S.w, height: S.h }))}
+          </div>
+          )}
           {/* 矢印の無い計画(#638): 同じ計画のタスクを、1つの枠で囲む。題名を押すと、親タスクを開く(親子の時) */}
           {view!.groups.map((g) => (
             <section key={g.key} className={`deps-singles deps-group ${size === SIZE_WIDE ? "wide" : ""}`} aria-label={`計画 ${g.title}`} data-plan={g.key}>

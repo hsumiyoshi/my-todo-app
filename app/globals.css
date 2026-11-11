@@ -11258,7 +11258,7 @@ body {
   left: 0;
   padding: 12px 8px 4px;
 }
-.deps-region + .deps-single-set {
+.deps-canvas + .deps-singles {
   margin-top: 20px;
   border-top: 1px dashed var(--border-strong);
 }
@@ -11782,6 +11782,11 @@ body {
   border-radius: 10px;
   background: var(--surface);
 }
+/* 図のすぐ下の枠は、線で区切らず、間を空けるだけにする(枠そのものが区切りになる) */
+.deps-canvas + .deps-group {
+  margin-top: 22px;
+  border-top: 1px solid var(--border-strong);
+}
 .deps-group-title {
   display: flex;
   flex-wrap: wrap;
@@ -12141,77 +12146,4 @@ body {
   .frame-actions .btn {
     min-height: 44px;
   }
-}
-
-/* ===== #638 の続き: 矢印のある連なりにも、計画ごとの領域を切る ===== */
-/* 図の枠の幅を、中の部品が使えるようにする(横に長い領域の中で、矢印の無い段を見える幅に収めるため) */
-.deps-canvas-scroll {
-  container-type: inline-size;
-}
-.deps-defs {
-  position: absolute;
-}
-/* 領域は、横に長い連なりも囲む(幅は中身に合わせる。短い時は、図の枠の幅まで広げる) */
-.deps-region {
-  width: max-content;
-  min-width: calc(100% - 12px);
-  margin: 8px 6px 12px;
-  padding: 8px 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--surface);
-}
-/* 見出しは、図を横に送っても左に留める */
-.deps-region-title {
-  position: sticky;
-  left: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  width: max-content;
-  max-width: calc(100cqw - 44px);
-  margin: 0 0 10px;
-  font-size: var(--fs-sm);
-  color: var(--text);
-}
-.deps-region-name {
-  font-weight: 700;
-}
-.deps-region-count {
-  font-size: var(--fs-xs);
-  font-weight: 400;
-  color: var(--text-3);
-}
-.deps-region .deps-canvas {
-  min-width: 0;
-}
-/* 同じ計画の、矢印の無い段。連なりの下に、点線で区切って置く。図を横に送っても、見える幅に留める */
-.deps-region-rest {
-  position: sticky;
-  left: 10px;
-  width: calc(100cqw - 44px);
-  max-width: 100%;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border-strong);
-}
-.deps-region .deps-canvas + .deps-region-rest {
-  margin-top: 14px;
-}
-.deps-region-rest:first-of-type {
-  margin-top: 0;
-}
-.deps-region-rest-title {
-  margin: 0 0 8px;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-2);
-}
-.deps-region.wide .dep-node.single {
-  height: 96px;
-}
-.deps-region.wide .deps-region-rest .dep-node-title {
-  font-size: var(--fs-md);
-  -webkit-line-clamp: 3;
 }
