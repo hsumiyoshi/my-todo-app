@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import AutoTextarea from "./AutoTextarea";
+import { JobRunsChip, JobRunsPanel, useJobRuns } from "./JobRuns";
 import CommentBody from "./CommentBody";
 import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -335,6 +336,10 @@ export default function AiView() {
 
   const shown = columns ? (phone ? columns.filter((c) => c.id === active) : columns) : [];
 
+  // 定期の仕事の記録(#596)。上の欄に最後の時刻を出し、押すと一覧を開く
+  const jobRuns = useJobRuns();
+  const [jobRunsOpen, setJobRunsOpen] = useState(false);
+
   // スマホでは、列の上の欄(状況と頼む欄)をタブのすぐ下に残す。タブは折り返すので高さを測る(#338)
   const tabsRef = useRef<HTMLDivElement>(null);
   const [tabsH, setTabsH] = useState(0);
@@ -354,9 +359,12 @@ export default function AiView() {
       <div className="page-header">
         <h1 className="view-title">AI</h1>
         <div className="header-tools">
+          <JobRunsChip runs={jobRuns} open={jobRunsOpen} onToggle={() => setJobRunsOpen((v) => !v)} />
           <AttentionBell />
         </div>
       </div>
+      {/* 定期の仕事の記録(#596)。開いた時だけ、やりとりの上に出す */}
+      {jobRunsOpen && jobRuns.length > 0 && <JobRunsPanel runs={jobRuns} />}
       {phone && columns && columns.length > 1 && (
         <div ref={tabsRef} className="seg-control ai-tabs" role="tablist" aria-label="頼む相手">
           {columns.map((c) => {

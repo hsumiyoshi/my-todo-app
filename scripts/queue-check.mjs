@@ -92,14 +92,27 @@ try {
     if (!fromHuman && Number.isFinite(at) && now - at < recentMin * 60_000) skipped.push({ bucket: "inProgress", seq: t.seq, title: t.title });
     else push("inProgress", t);
   }
+  // 名指しの無いAI委任で、別のプロジェクトの物は、そのプロジェクトのAIが続けるので数えない(#596)。
+  // メール由来の Todo が共有プールを通るようになり、別のAIが報告した物の続きでも起きていた。
+  // 差し戻しは、自分が前に報告した物なら数える。project を返さない古いサーバーでは、前と同じに全部数える
+  const others = (t, v) =>
+    !!t && t.assigneeType === "ai" && !t.assigneeId && typeof t.project === "string" && t.project !== project && v?.reportedBy !== `ai:${actor}`;
+  const skipOther = (bucket, v) => skipped.push({ bucket, seq: v.task?.seq, title: v.task?.title, reason: "other" });
   // 前提待ち(blockedBy)の差し戻しは、前提が終わるまでやり直さないので数えない。
   // 前提が終わると blockedBy が消えて組が変わり、その時に起きる。差し戻しの後に人間が書いた時は数える(#519)
   for (const v of view.rejected ?? []) {
-    if (v.blockedBy?.length && !v.humanCommentAt) skipped.push({ bucket: "rejected", seq: v.task?.seq, title: v.task?.title, reason: "blocked" });
+    if (others(v.task, v)) skipOther("rejected", v);
+    else if (v.blockedBy?.length && !v.humanCommentAt) skipped.push({ bucket: "rejected", seq: v.task?.seq, title: v.task?.title, reason: "blocked" });
     else push("rejected", v.task, v);
   }
-  for (const v of view.answered ?? []) push("answered", v.task, v);
-  for (const v of view.needsResponse ?? []) push("needsResponse", v.task, v);
+  for (const v of view.answered ?? []) {
+    if (others(v.task)) skipOther("answered", v);
+    else push("answered", v.task, v);
+  }
+  for (const v of view.needsResponse ?? []) {
+    if (others(v.task)) skipOther("needsResponse", v);
+    else push("needsResponse", v.task, v);
+  }
   // 委任は、自分の名指しの物と、名指しの無いこのプロジェクトの物だけ数える
   for (const t of view.delegatedTodo ?? []) {
     if (!(t.assigneeId === actor || (!t.assigneeId && t.project === project))) skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });

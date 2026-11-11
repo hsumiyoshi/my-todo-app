@@ -187,6 +187,17 @@ CREATE TABLE IF NOT EXISTS page_views (
 );
 CREATE INDEX IF NOT EXISTS idx_page_views_at ON page_views(at);
 
+-- 定期の仕事の記録(#596)。回ごとに、動いた時刻と1行の結果だけを残す(lib/jobRuns.ts)
+CREATE TABLE IF NOT EXISTS job_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  job TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  ok INTEGER NOT NULL DEFAULT 1,
+  summary TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_job_runs_at ON job_runs(at);
+
 -- 週次レビューの最初に、自分の言葉で書いた答え(#380)。週ごとに1件で、人間の画面だけが読み書きする(lib/reflections.ts)
 CREATE TABLE IF NOT EXISTS reflections (
   week TEXT PRIMARY KEY,

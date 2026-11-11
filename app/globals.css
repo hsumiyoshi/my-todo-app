@@ -11176,3 +11176,77 @@ body {
     margin-right: var(--safe-r);
   }
 }
+
+/* ===== #596: 定期の仕事の記録(AI 画面の上の欄と、開いた時の一覧) ===== */
+.job-chip {
+  gap: 6px;
+  white-space: nowrap;
+}
+.job-chip-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+/* 最後の回が止まった仕事がある時は、時刻を赤くする */
+.job-chip.bad .job-chip-time {
+  color: var(--danger);
+  font-weight: 600;
+}
+.job-runs {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.job-runs-list {
+  display: grid;
+  gap: 4px;
+  max-height: 40dvh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.job-run {
+  display: grid;
+  grid-template-columns: 6.5em 11em minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--fs-sm);
+}
+.job-run-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.job-run-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-run-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.job-run.bad .job-run-summary {
+  color: var(--danger);
+}
+.job-runs-hint {
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  /* スマホは、時刻と名前を1行目に、結果を2行目に置く。回の切れ目が分かるよう、間を広げる */
+  .job-runs-list {
+    gap: 10px;
+  }
+  .job-run {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 8px;
+  }
+  .job-run-summary {
+    grid-column: 1 / -1;
+  }
+}
