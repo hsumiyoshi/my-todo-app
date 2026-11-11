@@ -73,7 +73,12 @@ async function open(options) {
   check("a long press on the chip waits for a time, with the estimate as its length", banner.includes("TL472 指で置く") && banner.includes("45分"), banner);
   check("the long press does not open the task", (await p.locator(".modal-panel").count()) === 0);
   const scroller = await p.locator(".timeline-scroll").boundingBox();
-  await p.touchscreen.tap(scroller.x + scroller.width / 2, scroller.y + scroller.height / 2);
+  // 押す時刻は、もう置いてある枠(マウスの端末で置いた物)を避けて選ぶ。枠の上を押すと、置かずにその枠を押してしまう
+  // (16時台に流すと、見えている格子の真ん中に先の枠が来て、この項目が落ちた)。45分の枠が入る空きを、真ん中に近い順に探す
+  const taken = await p.locator(".time-block").evaluateAll((els) => els.map((e) => [e.getBoundingClientRect().top, e.getBoundingClientRect().bottom]));
+  const mid = scroller.y + scroller.height / 2;
+  const tapY = [0, -70, 70, -120, 120, -170].map((d) => mid + d).find((y) => !taken.some(([top, bottom]) => y + 44 >= top && y - 8 <= bottom)) ?? mid;
+  await p.touchscreen.tap(scroller.x + scroller.width / 2, tapY);
   await p.locator(".time-block", { hasText: "TL472 指で置く" }).waitFor({ timeout: 10_000 }).catch(() => {});
   check("tapping a time places the chip there", (await p.locator(".time-block", { hasText: "TL472 指で置く" }).count()) === 1);
   await p.waitForTimeout(1500);
