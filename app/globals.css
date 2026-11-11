@@ -11756,9 +11756,8 @@ body {
     max-height: none;
     overflow: visible;
   }
-  /* 16px 未満の欄は、iOS が開いた時に画面を拡大する */
+  /* 文字の大きさ(16px)は、タッチ端末の入力欄すべてに掛かる決まりが受け持つ(上の「タッチ端末の操作サイズ」) */
   .deps-search input {
-    font-size: 16px;
     padding: 9px 40px 9px 12px;
   }
   .deps-search-clear {
