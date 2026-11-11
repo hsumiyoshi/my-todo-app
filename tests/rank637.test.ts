@@ -16,6 +16,8 @@ import { dependencyGraph, setPrerequisites } from "../lib/deps";
 import { GET as depsGet } from "../app/api/deps/route";
 import { doDate, rankTurns, SOON_DAYS, TIER_LABELS, TIER_ORDER, turnReasons, turnTier, type Rankable } from "../lib/turnRank";
 import { matchesTokens, searchTokens } from "../lib/graphSearch";
+import { withoutPlanLabel } from "../lib/planLabel";
+import { matchRegions } from "../lib/graphRegions";
 
 const AI = "ai:claude-code:haruki";
 const TODAY = "2026-11-11";
@@ -152,9 +154,9 @@ test("計画の枠: 矢印の無い、同じ【名前】のタスクを1つに�
   updateTask(kArchived.id, { status: "archived" }, "human");
   const kDaily = mk("【くすのき】毎日の指ならし", { recur: "day" });
   const kAi = mk("【くすのき】4 録音を聞いて直す所を挙げる", { assigneeType: "ai", assigneeId: "claude-code:haruki" });
-  // 矢印のある段は、図の側に出る(枠には入れない)
-  const linkedA = mk("【くすのき】5 発表の場所を決める");
-  const linkedB = mk("【くすのき】6 発表する");
+  // 矢印のある段は、図の側に出る(枠には入れない)。同じ【名前】の連なりがある時は、下の領域のテストで確かめる
+  const linkedA = mk("【発表】1 場所を決める");
+  const linkedB = mk("【発表】2 発表する");
   setPrerequisites(linkedB.id, [linkedA.id], AI);
   // 1件だけの【名前】は枠にしない
   const lone = mk("【相談】来月の予定");
@@ -186,6 +188,10 @@ test("計画の枠: 矢印の無い、同じ【名前】のタスクを1つに�
   const without = dependencyGraph({ project: "u637", singles: true });
   assert.equal("groups" in without, false);
   assert.equal(without.singles!.some((n) => n.id === k1.id), true);
+
+  // 頼んだ時は、連なりの領域も付く(ここでは、取り込む段が無い)
+  assert.deepEqual(g.chains!.map((c) => [c.title, c.labeled, c.nodeIds, c.rest, c.total, c.done]), [["発表", true, [linkedA.id, linkedB.id], [], 2, 0]]);
+  assert.equal("chains" in without, false);
 
   // すべて済んだ計画は、枠にしない
   for (const t of [k1, k2, k3, kAi]) updateTask(t.id, { status: "done" }, "human");
@@ -266,4 +272,196 @@ test("受け口: ?groups=1 の時だけ、計画の枠を添える", async () =>
     delete process.env.API_TOKEN;
     delete process.env.APP_PASSWORD;
   }
+});
+
+test("連なりの領域: 名前は、段の【名前】のうち、いちばん多い物。無ければ、最後に来る段の題名", () => {
+  clear();
+  // 【店】が2段、【宣伝】が1段の連なり
+  const a = mk("【店】1 売る物を決める");
+  const b = mk("【宣伝】チラシを作る");
+  const c = mk("【店】2 店を開く");
+  setPrerequisites(b.id, [a.id], AI);
+  setPrerequisites(c.id, [b.id], AI);
+  // 【名前】の無い連なり。最後に来る段(ほかの段の前提になっていない段)の題名にする
+  const d = mk("棚を選ぶ");
+  const e = mk("棚を組む");
+  const f = mk("金具を買う");
+  setPrerequisites(e.id, [d.id, f.id], AI);
+  // 【名前】が同じ数の連なり。番号の小さい段の【名前】にする
+  const x = mk("【旅】宿を取る");
+  const y = mk("【出張】切符を買う");
+  setPrerequisites(y.id, [x.id], AI);
+  updateTask(a.id, { status: "done" }, "human");
+
+  const g = dependencyGraph({ project: "u637", groups: true });
+  const by = new Map(g.chains!.map((r) => [r.title, r]));
+  assert.deepEqual([...by.keys()].sort(), ["店", "旅", "棚を組む"].sort());
+  const shop = by.get("店")!;
+  assert.deepEqual([shop.key, shop.labeled, shop.nodeIds, shop.total, shop.done, shop.rest], [`chain:${a.seq}`, true, [a.id, b.id, c.id], 3, 1, []], "番号の小さい順。済んだ段も数える");
+  const shelf = by.get("棚を組む")!;
+  assert.deepEqual([shelf.key, shelf.labeled, shelf.nodeIds, shelf.total, shelf.done], [`chain:${d.seq}`, false, [d.id, e.id, f.id], 3, 0]);
+  assert.equal(by.get("旅")!.labeled, true);
+  // 頼まなければ付けない
+  assert.equal("chains" in dependencyGraph({ project: "u637" }), false);
+  // 終わりの段(ほかの段の前提になっていない段)が2つある連なりは、後から作った段の題名にする
+  const s0 = mk("土台を作る");
+  const s1 = mk("壁を塗る");
+  const s2 = mk("床を張る");
+  setPrerequisites(s1.id, [s0.id], AI);
+  setPrerequisites(s2.id, [s0.id], AI);
+  const two = dependencyGraph({ project: "u637", groups: true }).chains!.find((r) => r.nodeIds.includes(s0.id))!;
+  assert.deepEqual([two.title, two.labeled], ["床を張る", false]);
+  assert.equal("chains" in dependencyGraph({ project: "u637", singles: true }), false);
+  // 矢印が1本も無ければ、領域は空
+  clear();
+  mk("【枠】1");
+  mk("【枠】2");
+  const none = dependencyGraph({ groups: true });
+  assert.deepEqual(none.chains, []);
+  assert.equal(none.groups!.length, 1);
+});
+
+test("連なりの領域: 同じ【名前】の、矢印の無い段を取り込む(1件でも)。枠と単発には重ねて出さない", () => {
+  clear();
+  const a = mk("【店】1 売る物を決める");
+  const b = mk("【店】2 店を開く");
+  setPrerequisites(b.id, [a.id], AI);
+  // 矢印の無い、同じ【名前】の段
+  const loose = mk("【店】看板の案を考える");
+  const looseBacklog = mk("【店】いつか通販もやる", { status: "backlog" });
+  const looseDone = mk("【店】屋号を決める");
+  updateTask(looseDone.id, { status: "done" }, "human");
+  const looseArchived = mk("【店】やめた案");
+  updateTask(looseArchived.id, { status: "archived" }, "human");
+  // 別の【名前】の矢印の無い段は、今までどおり枠になる
+  const p1 = mk("【練習】右手");
+  const p2 = mk("【練習】左手");
+  // 親子の束は、領域に取り込まない(親の名前で枠にする)
+  const parent = mk("【店】開店の準備");
+  const c1 = mk("レジを借りる", { parentId: parent.id });
+  const c2 = mk("釣り銭を用意する", { parentId: parent.id });
+
+  const g = dependencyGraph({ project: "u637", groups: true, singles: true });
+  assert.equal(g.chains!.length, 1);
+  const shop = g.chains![0];
+  assert.deepEqual([shop.title, shop.nodeIds], ["店", [a.id, b.id]]);
+  assert.deepEqual(shop.rest.map((n) => n.id), [loose.id, looseBacklog.id, parent.id], "作った順。Backlog の段も入る。済んだ段と Archive は出さない");
+  assert.deepEqual([shop.total, shop.done], [2 + 4, 1], "矢印の無い段(済んだ段を含む。Archive は除く)も数える");
+  assert.deepEqual(shop.rest.map((n) => [n.blocked, n.waiting, n.mine]), [[false, 0, true], [false, 0, true], [false, 0, true]]);
+  // 取り込んだ段は、枠にも単発にも出さない
+  assert.deepEqual(g.groups!.map((x) => x.key).sort(), ["label:練習", `parent:${parent.id}`].sort());
+  assert.deepEqual(g.groups!.find((x) => x.kind === "parent")!.nodes.map((n) => n.id), [c1.id, c2.id]);
+  assert.deepEqual(g.singles!.map((n) => n.id), [], "領域に入った【店】の段は、単発に出ない");
+  assert.deepEqual(new Set(g.groups!.find((x) => x.key === "label:練習")!.nodes.map((n) => n.id)), new Set([p1.id, p2.id]));
+  // 片付いた物も出す時は、済んだ段も領域の下の段に出す
+  const all = dependencyGraph({ project: "u637", groups: true, includeDone: true }).chains![0];
+  assert.deepEqual(all.rest.map((n) => n.id), [loose.id, looseBacklog.id, looseDone.id, parent.id]);
+  assert.deepEqual([all.total, all.done], [6, 1]);
+  // 親の題名が領域の名前と同じでも、親子の束は取り込まない(親子の枠は、題名から親タスクを開ける)
+  clear();
+  const k1 = mk("【祭】屋台を借りる");
+  const k2 = mk("【祭】屋台を組む");
+  setPrerequisites(k2.id, [k1.id], AI);
+  const festival = mk("祭");
+  const f1 = mk("のぼりを作る", { parentId: festival.id });
+  const f2 = mk("景品を買う", { parentId: festival.id });
+  const fg = dependencyGraph({ project: "u637", groups: true });
+  assert.deepEqual([fg.chains![0].title, fg.chains![0].rest, fg.chains![0].total], ["祭", [], 2]);
+  assert.deepEqual(fg.groups!.map((x) => [x.key, x.nodes.map((n) => n.id)]), [[`parent:${festival.id}`, [f1.id, f2.id]]]);
+  // 1件だけでも取り込む(枠は2件以上が要るが、領域は、同じ計画を2か所に分けないための物)
+  clear();
+  const s1 = mk("【旅】宿を取る");
+  const s2 = mk("【旅】切符を買う");
+  setPrerequisites(s2.id, [s1.id], AI);
+  const only = mk("【旅】持ち物を書き出す");
+  const one = dependencyGraph({ project: "u637", groups: true, singles: true });
+  assert.deepEqual(one.chains![0].rest.map((n) => n.id), [only.id]);
+  assert.deepEqual([one.groups, one.singles], [[], []]);
+  // 頼まない時は、今までどおり単発に出る
+  assert.deepEqual(dependencyGraph({ project: "u637", singles: true }).singles!.map((n) => n.id), [only.id]);
+});
+
+test("連なりの領域: 同じ名前の領域が2つある時は、段の多い方に取り込む。名前が題名の領域には取り込まない", () => {
+  clear();
+  const a1 = mk("【店】仕入れ1");
+  const a2 = mk("【店】仕入れ2");
+  setPrerequisites(a2.id, [a1.id], AI);
+  const b1 = mk("【店】宣伝1");
+  const b2 = mk("【店】宣伝2");
+  const b3 = mk("【店】宣伝3");
+  setPrerequisites(b2.id, [b1.id], AI);
+  setPrerequisites(b3.id, [b2.id], AI);
+  const loose = mk("【店】看板の案");
+  // 題名が「店」の段で終わる、【名前】の無い連なり。名前は同じ「店」でも、取り込まない
+  const t1 = mk("下見をする");
+  const t2 = mk("店");
+  setPrerequisites(t2.id, [t1.id], AI);
+
+  const g = dependencyGraph({ project: "u637", groups: true });
+  const small = g.chains!.find((r) => r.nodeIds.includes(a1.id))!;
+  const big = g.chains!.find((r) => r.nodeIds.includes(b1.id))!;
+  const plain = g.chains!.find((r) => r.nodeIds.includes(t1.id))!;
+  assert.deepEqual([small.title, big.title, plain.title, plain.labeled], ["店", "店", "店", false]);
+  assert.deepEqual(big.rest.map((n) => n.id), [loose.id]);
+  assert.deepEqual([small.rest, plain.rest], [[], []]);
+  assert.deepEqual([big.total, small.total, plain.total], [4, 2, 2]);
+  // 同じ名前の領域が、題名から名前を付けた領域だけの時は、どこにも取り込まず、今までどおり枠にする
+  const u1 = mk("荷物を詰める");
+  const u2 = mk("駅へ行く");
+  const u3 = mk("旅");
+  setPrerequisites(u2.id, [u1.id], AI);
+  setPrerequisites(u3.id, [u2.id], AI);
+  const w1 = mk("【旅】宿を調べる");
+  const w2 = mk("【旅】切符を調べる");
+  const g2 = dependencyGraph({ project: "u637", groups: true });
+  const trip = g2.chains!.find((r) => r.nodeIds.includes(u1.id))!;
+  assert.deepEqual([trip.title, trip.labeled, trip.rest, trip.total], ["旅", false, [], 3]);
+  assert.deepEqual(g2.groups!.map((x) => [x.key, x.nodes.map((n) => n.id)]), [["label:旅", [w1.id, w2.id]]]);
+  // プロジェクトで絞ると、その中の連なりだけが領域になる
+  mk("【よそ】1", { project: "other637" });
+  assert.equal(dependencyGraph({ project: "other637", groups: true }).chains!.length, 0);
+  assert.equal(dependencyGraph({ groups: true }).chains!.length, 4);
+});
+
+test("連なりの領域のカード: 見出しと同じ【名前】だけを外す。別の計画の【名前】は残す", () => {
+  assert.equal(withoutPlanLabel("【発表】1 題を決める", "発表"), "1 題を決める");
+  assert.equal(withoutPlanLabel("  【発表】  題を決める", "発表"), "題を決める");
+  // 別の計画の名前は、見分ける手掛かりなので残す
+  assert.equal(withoutPlanLabel("【旅】宿を取る", "発表"), "【旅】宿を取る");
+  assert.equal(withoutPlanLabel("【発表会】会場を取る", "発表"), "【発表会】会場を取る");
+  // 【名前】の無い題名と、頭に無い【名前】は、そのまま
+  assert.equal(withoutPlanLabel("題を決める", "発表"), "題を決める");
+  assert.equal(withoutPlanLabel("題を決める【発表】", "発表"), "題を決める【発表】");
+  // 外すと空になる題名は、そのまま(カードの題名を空にしない)
+  assert.equal(withoutPlanLabel("【発表】", "発表"), "【発表】");
+  // 2つ目の【名前】は、題名の一部として残す
+  assert.equal(withoutPlanLabel("【発表】【判断】題を決める", "発表"), "【判断】題を決める");
+});
+
+test("領域の組み立て: 置いた連なりに、領域の名前と矢印の無い段を合わせる。あなたの番を数える", () => {
+  const n = (id: string, mine = false) => ({ id, mine });
+  const laidA = { placed: [n("a1", true), n("a2")], width: 300, height: 80 };
+  const laidB = { placed: [n("b1"), n("b2", true)], width: 200, height: 80 };
+  const chainA = { key: "chain:1", nodeIds: ["a1", "a2"], rest: [n("ar1", true), n("ar2")] };
+  const chainB = { key: "chain:5", nodeIds: ["b1", "b2"], rest: [] as { id: string; mine: boolean }[] };
+  const out = matchRegions([laidA, laidB], [chainB, chainA]);
+  assert.deepEqual(out.map((r) => [r.chain?.key, r.placed.map((p) => p.id), r.rest.map((p) => p.id), r.mine, r.width]), [
+    ["chain:1", ["a1", "a2"], ["ar1", "ar2"], 2, 300],
+    ["chain:5", ["b1", "b2"], [], 1, 200],
+  ]);
+  // サーバーが領域を返さない時(古い応答)は、名前なしで、置いた連なりだけを返す
+  assert.deepEqual(matchRegions([laidA], []).map((r) => [r.chain, r.rest, r.mine]), [[null, [], 1]]);
+  // プロジェクトで絞って1つの連なりが2つに分かれた時は、矢印の無い段を初めの方にだけ付ける
+  const half1 = { placed: [n("a1", true)], width: 100, height: 80 };
+  const half2 = { placed: [n("a2")], width: 100, height: 80 };
+  const split = matchRegions([half1, half2], [chainA]);
+  assert.deepEqual(split.map((r) => [r.chain?.key, r.rest.map((p) => p.id), r.mine]), [["chain:1", ["ar1", "ar2"], 2], ["chain:1", [], 0]]);
+  // 連なりのカードが1枚も残らない領域は、矢印の無い段が残っている時だけ出す
+  const gone = matchRegions([laidB], [chainA, chainB]);
+  assert.deepEqual(gone.map((r) => [r.chain?.key, r.placed.length, r.rest.map((p) => p.id), r.mine, r.width, r.height]), [
+    ["chain:5", 2, [], 1, 200, 80],
+    ["chain:1", 0, ["ar1", "ar2"], 1, 0, 0],
+  ]);
+  assert.deepEqual(matchRegions([], [chainB]), [], "カードも矢印の無い段も無い領域は出さない");
+  assert.deepEqual(matchRegions([laidA], [chainA]).length, 1, "置いた連なりに付けた領域を、残りとして重ねて出さない");
 });
