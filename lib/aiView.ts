@@ -238,6 +238,9 @@ export function sessionView(me: Actor): SessionView {
       item(r.task, {
         reason: r.reason,
         rejectedAt: r.rejectedAt,
+        // 前に報告したAI(#596)。名指しの無い委任の差し戻しは、どのAIの欄にも出る。
+        // メール由来の Todo が共有プールを通るようになり、報告していないAIまで続きを書くおそれが出た
+        ...(r.completedBy ? { reportedBy: r.completedBy } : {}),
         ...deferral(r.task),
         ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt),
         // 作業中に書かれて返事の無い指示も添える(報告で発言の区切りが切れ、届かなかった)
