@@ -4,7 +4,7 @@ import { activityLog, notificationLog, tasks } from "./schema";
 import { listUnreviewed, promoteScheduled, releaseStaleAssignments, STALE_BUNDLE, staleTasks, todayStr, toApi, type Task } from "./tasks";
 import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
-import { flushDuePushes, prunePushLog, takeNightLine } from "./pushQueue";
+import { flushDuePushes, prunePushLog } from "./pushQueue";
 import { purgeCapturePhotos } from "./attachments";
 import { markNotified } from "./suggest/store";
 import { suggestionNotice } from "./suggest/timing";
@@ -171,10 +171,6 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
 
     const isMonday = new Date(`${today}T00:00:00`).getDay() === 1;
     if (isMonday) lines.push("📋 月曜: 週次レビューで棚卸しを");
-
-    // 夜の間に持っておいた質問・報告・返信(#646)。件数だけを足す。アプリで見た物は数えない
-    const night = takeNightLine();
-    if (night) lines.push(night);
 
     if (lines.length > 0) {
       pushDelivered = await sendPushToAll({

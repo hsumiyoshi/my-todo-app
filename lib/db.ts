@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS notification_log (
 );
 CREATE INDEX IF NOT EXISTS idx_notification_sent ON notification_log(kind, sent_on);
 
--- 持っている通知(#646)。夜の間・画面を見ている間・まとめを待つ間の、質問・報告・返信。送るか捨てたら消す
+-- 持っている通知(#646)。画面を見ている間・まとめを待つ間の、質問・報告・返信。送るか捨てたら消す
 CREATE TABLE IF NOT EXISTS push_pending (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,

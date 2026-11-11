@@ -8,7 +8,6 @@ import {
   dueAtFor,
   isWatching,
   nextCheckMs,
-  nightLine,
   planFlush,
   PUSH_KINDS,
   sawAfter,
@@ -23,7 +22,7 @@ import {
  * 通知の出し方(#646)。質問・報告・返信の通知は、ここを通す。決まりは lib/pushPolicy.ts。
  * - すぐ送る物は、そのまま送る
  * - 持つ物は push_pending に置き、時刻が来たら確かめる(見ていれば捨て、見ていなければ送る)
- * - 夜の分は、朝のリマインド(lib/reminderJob.ts)が件数だけを拾う
+ * - 夜も、昼と同じに扱う(時刻で分けない。理由は lib/pushPolicy.ts の頭)
  * 確かめるのは、次の出来事が来た時・サーバーの中のタイマー・毎時の処理の3つ。
  * サーバーは使われていない間は眠るので、タイマーだけには頼らない
  */
@@ -53,8 +52,8 @@ function setLastBundle(now: Date): void {
   getDb().run(sql`INSERT INTO meta (key, value) VALUES (${META_LAST_BUNDLE}, ${now.toISOString()}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
 }
 
-/** 記録に残す結果。sent = すぐ送った / held_* = 持った / seen = 見たので捨てた / late = 後から1通で送った / bundled = まとめに入れた / digest = 朝のリマインドに入れた */
-export type PushOutcome = "sent" | "held_night" | "held_active" | "held_bundle" | "seen" | "late" | "bundled" | "digest" | "push";
+/** 記録に残す結果。sent = すぐ送った / held_* = 持った / seen = 見たので捨てた / late = 後から1通で送った / bundled = まとめに入れた / push = まとめの通知そのもの */
+export type PushOutcome = "sent" | "held_active" | "held_bundle" | "seen" | "late" | "bundled" | "push";
 function log(kind: PushKind | "bundle", outcome: PushOutcome, now: Date): void {
   getDb().run(sql`INSERT INTO push_log (at, kind, outcome) VALUES (${now.toISOString()}, ${kind}, ${outcome})`);
 }
@@ -98,16 +97,14 @@ function seenAfter(createdMs: number): boolean {
   return !!row;
 }
 
-const startOfDay = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** 次に確かめる時刻に、タイマーを掛け直す(サーバーが起きている間だけ効く) */
 function schedule(now: Date): void {
   if (timer) clearTimeout(timer);
   timer = null;
-  const at = nextCheckMs(pendingPushes(), { hour: now.getHours(), nowMs: now.getTime(), lastBundleMs: lastBundleMs(), startOfDayMs: startOfDay(now) });
+  const at = nextCheckMs(pendingPushes(), { nowMs: now.getTime(), lastBundleMs: lastBundleMs() });
   if (at === null) return;
-  // setTimeout の上限(約24日)を超えない。夜をまたいでも、1日より先には掛けない
+  // setTimeout の上限(約24日)を超えない。1日より先には掛けない
   timer = setTimeout(() => void flushDuePushes().catch(() => {}), Math.min(at - now.getTime(), 86_400_000));
   timer.unref?.();
 }
@@ -123,11 +120,10 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
   const last = lastBundleMs();
   const human = humanSeenState();
   const decision = decide(kind, {
-    hour: now.getHours(),
     nowMs: now.getTime(),
     watching: isWatching(now.getTime(), human.pollMs, human.actMs),
     lastBundleMs: last,
-    pendingBundle: pendingPushes().some((p) => p.kind !== "question" && p.hold !== "night"),
+    pendingBundle: pendingPushes().some((p) => p.kind !== "question"),
   });
   if (decision === "send") {
     log(kind, "sent", now);
@@ -156,7 +152,7 @@ export async function flushDuePushes(now: Date = new Date()): Promise<number> {
   try {
     const items = pendingPushes();
     if (items.length === 0) return 0;
-    const plan = planFlush(items, { hour: now.getHours(), nowMs: now.getTime(), lastBundleMs: lastBundleMs(), seenAfter });
+    const plan = planFlush(items, { nowMs: now.getTime(), lastBundleMs: lastBundleMs(), seenAfter });
     // 先に台帳から外す(送っている間に、次の確かめが同じ物を拾わないように)
     remove([...plan.seen, ...plan.singles, ...plan.bundle]);
     for (const i of plan.seen) log(i.kind, "seen", now);
@@ -179,22 +175,6 @@ export async function flushDuePushes(now: Date = new Date()): Promise<number> {
   }
 }
 
-/**
- * 朝のリマインドに足す1行(夜の間に持った分)。拾った物は、台帳から外す。
- * 見た物は数えない。昼に持っている物(まとめ待ち)は、そのまま残す
- */
-export function takeNightLine(now: Date = new Date()): string | null {
-  if (!transport.enabled()) return null;
-  const night = pendingPushes().filter((p) => p.hold === "night");
-  if (night.length === 0) return null;
-  const seen = night.filter((p) => seenAfter(p.createdMs));
-  const rest = night.filter((p) => !seen.includes(p));
-  remove(night);
-  for (const i of seen) log(i.kind, "seen", now);
-  for (const i of rest) log(i.kind, "digest", now);
-  return nightLine(rest);
-}
-
 /** 古い数の記録を消す(毎時の処理から呼ぶ) */
 export function prunePushLog(now: Date = new Date()): void {
   const cutoff = new Date(now.getTime() - PUSH_LOG_KEEP_DAYS * 86_400_000).toISOString();
@@ -206,8 +186,6 @@ export interface PushCounts {
   events: number;
   /** 端末へ送った通知の数(すぐ送った物 + 後から1通で送った物 + まとめの通知) */
   pushes: number;
-  /** 朝のリマインドに回した数 */
-  digest: number;
   /** アプリで見たので、送らなかった数 */
   seen: number;
   /** まとめの通知に入れた数 */
@@ -223,7 +201,6 @@ export function pushCounts(days = 7, now: Date = new Date()): PushCounts {
   return {
     events: sum((r) => isEvent(r) && (r.outcome === "sent" || r.outcome.startsWith("held_"))),
     pushes: sum((r) => r.outcome === "sent" || r.outcome === "late" || r.outcome === "push"),
-    digest: sum((r) => r.outcome === "digest"),
     seen: sum((r) => r.outcome === "seen"),
     bundled: sum((r) => r.outcome === "bundled"),
   };
