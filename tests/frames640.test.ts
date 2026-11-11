@@ -29,6 +29,7 @@ import {
   type FrameSettings,
 } from "../lib/frameRules";
 import { frameFacets, frameTasks, getFrameSettings, saveFrameSettings } from "../lib/frames";
+import { blocksIn, clockLabel, clockOf, dayAheadLabel, frameQueue, frameState, inQueue, type Clock, type QueueTask } from "../lib/frameNow";
 import { GET as framesGet, PUT as framesPut } from "../app/api/frames/route";
 
 const AI = "ai:claude-code:haruki";
@@ -285,4 +286,110 @@ test("受け口: 読むのは鍵があればよい。設定を変えられるの
     delete process.env.API_TOKEN;
     delete process.env.APP_PASSWORD;
   }
+});
+
+// ---- いまの枠(見ている人の時計で決める) ----
+
+// 火曜 21:40
+const NOW: Clock = { date: "2026-11-10", day: 2, minutes: 21 * 60 + 40 };
+const q = (seq: number, categoryId: string | null, extra: Partial<QueueTask> = {}): QueueTask => ({
+  id: `t${seq}`,
+  seq,
+  title: `タスク${seq}`,
+  categoryId,
+  dueDate: null,
+  scheduledDate: null,
+  priority: null,
+  waiting: 0,
+  timeBlockStart: null,
+  timeBlockEnd: null,
+  ...extra,
+});
+
+test("時計: 端末の日時から、日付・曜日・0時からの分を取る", () => {
+  assert.deepEqual(clockOf(new Date(2026, 10, 10, 21, 40, 30)), { date: "2026-11-10", day: 2, minutes: 1300 });
+  assert.deepEqual(clockOf(new Date(2026, 0, 4, 0, 5)), { date: "2026-01-04", day: 0, minutes: 5 });
+  assert.equal(clockLabel(1300), "21:40");
+  assert.equal(clockLabel(545), "09:05");
+  assert.equal(dayAheadLabel(0, 2), "今日");
+  assert.equal(dayAheadLabel(1, 2), "明日");
+  assert.equal(dayAheadLabel(2, 2), "木曜");
+  assert.equal(dayAheadLabel(5, 4), "火曜", "週をまたぐ");
+  assert.equal(dayAheadLabel(7, 6), "土曜", "来週の同じ曜日");
+});
+
+test("列に入れるか: 時刻の決まった予定は、その時刻が過ぎるまで入れない。過ぎても済んでいなければ戻す", () => {
+  assert.equal(inQueue(q(1, "robot"), NOW), true, "時間枠の無い物");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-10T22:30:00", timeBlockEnd: "2026-11-10T23:00:00" }), NOW), false, "今日の、これからの予定");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-10T21:30:00", timeBlockEnd: "2026-11-10T22:00:00" }), NOW), false, "いま、やっている予定");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-10T21:00:00", timeBlockEnd: "2026-11-10T21:40:00" }), NOW), true, "終わりの時刻ちょうどで戻す");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-10T10:00:00", timeBlockEnd: "2026-11-10T11:00:00" }), NOW), true, "今日の、過ぎた予定(やり残し)");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-14T10:00:00", timeBlockEnd: "2026-11-14T11:00:00" }), NOW), false, "先の日の予定");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-09T10:00:00", timeBlockEnd: "2026-11-09T11:00:00" }), NOW), true, "前の日の予定");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-10T22:30:00" }), NOW), false, "終わりの無い時間枠は、始まりで見る");
+  assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-10T21:40:00" }), NOW), true);
+});
+
+test("カテゴリの列: そのカテゴリの物だけを、やる順に並べる。先の時刻の予定は入れない", () => {
+  const tasks = [
+    q(1, "robot"),
+    q(2, "robot", { waiting: 3 }),
+    q(3, "home", { dueDate: "2026-11-01" }),
+    q(4, "robot", { dueDate: "2026-11-10" }),
+    q(5, "robot", { scheduledDate: "2026-11-12" }),
+    q(6, "robot", { timeBlockStart: "2026-11-10T22:30:00", timeBlockEnd: "2026-11-10T23:00:00", priority: 0 }),
+    q(7, null, { priority: 0 }),
+  ];
+  const robot = frameQueue(tasks, "robot", NOW);
+  assert.deepEqual(robot.map((x) => x.node.seq), [4, 2, 5, 1]);
+  assert.deepEqual(robot.map((x) => x.tier), ["now", "blocking", "soon", "later"]);
+  assert.deepEqual(frameQueue(tasks, "home", NOW).map((x) => x.node.seq), [3]);
+  assert.deepEqual(frameQueue(tasks, "trade", NOW), []);
+  // 予定の時刻が過ぎれば、列に戻る(P0 なので先頭)
+  assert.deepEqual(frameQueue(tasks, "robot", { ...NOW, minutes: 23 * 60 }).map((x) => x.node.seq), [6, 4, 2, 5, 1]);
+  // 「今日」が変わると、段も変わる(予定日 11/12 が今日になる)
+  assert.equal(frameQueue(tasks, "robot", { date: "2026-11-12", day: 4, minutes: 600 }).find((x) => x.node.seq === 5)!.tier, "now");
+});
+
+test("枠に重なる予定: 今日の、これからの(いまの)予定で、枠の時間に掛かる物。カテゴリは問わない", () => {
+  const b = (seq: number, start: string, end: string | null, categoryId: string | null = "home") =>
+    q(seq, categoryId, { timeBlockStart: `2026-11-10T${start}:00`, timeBlockEnd: end ? `2026-11-10T${end}:00` : null });
+  const tasks = [
+    b(1, "22:30", "23:00"), // 枠の中
+    b(2, "21:30", "22:00"), // いま、やっている
+    b(3, "20:00", "21:00"), // もう終わった
+    b(4, "23:00", "23:30"), // 枠の終わりから始まる(重ならない)
+    b(5, "22:45", "23:30", null), // 枠の終わりをまたぐ。カテゴリなし
+    b(6, "22:00", null), // 終わりの無い時間枠
+    q(7, "robot", { timeBlockStart: "2026-11-11T22:00:00", timeBlockEnd: "2026-11-11T22:30:00" }), // 明日
+    q(8, "robot"), // 時間枠なし
+  ];
+  // ロボットの枠 21:00〜23:00
+  const got = blocksIn(tasks, NOW, 21 * 60, 23 * 60);
+  assert.deepEqual(got.map((x) => x.seq), [2, 6, 1, 5]);
+  assert.deepEqual([got[0].startMin, got[0].endMin, got[0].title, got[0].id], [1290, 1320, "タスク2", "t2"]);
+  assert.deepEqual([got[1].startMin, got[1].endMin], [1320, 1320], "終わりが無ければ、始まりと同じ");
+  // 手で始めた時は、今から今日の終わりまでを見る
+  assert.deepEqual(blocksIn(tasks, NOW, NOW.minutes, 1440).map((x) => x.seq), [2, 6, 1, 5, 4]);
+  // 枠より前に終わる予定は出さない
+  assert.deepEqual(blocksIn([b(9, "21:45", "21:50")], NOW, 22 * 60, 23 * 60), []);
+  assert.deepEqual(blocksIn([], NOW, 0, 1440), []);
+});
+
+test("画面の様子: 枠の中・手で始めた・次の枠・枠なし", () => {
+  assert.deepEqual(frameState(S, NOW, null), { kind: "now", categoryId: "robot", startMin: 1260, endMin: 1380, leftMin: 80 });
+  // 手で始めたカテゴリは、枠の中でも外でも優先する
+  assert.deepEqual(frameState(S, NOW, "home"), { kind: "manual", categoryId: "home" });
+  assert.deepEqual(frameState(S, { ...NOW, minutes: 600 }, "trade"), { kind: "manual", categoryId: "trade" });
+  // 無いカテゴリを覚えていたら、手で始めていない物として扱う
+  assert.equal(frameState(S, NOW, "gone").kind, "now");
+  // 枠の外
+  const out = frameState(S, { ...NOW, minutes: 18 * 60 + 10 }, null);
+  assert.equal(out.kind, "next");
+  assert.deepEqual(out.kind === "next" && [out.next.slot.categoryId, out.next.daysAhead, out.next.inMin, out.next.startMin], ["robot", 0, 170, 1260]);
+  // 枠が終わった直後は、次の枠
+  assert.equal(frameState(S, { ...NOW, minutes: 23 * 60 }, null).kind, "next");
+  assert.deepEqual(frameState({ ...S, slots: [] }, NOW, null), { kind: "none" });
+  assert.deepEqual(frameState(DEFAULT_FRAME_SETTINGS, NOW, null), { kind: "none" }, "最初の形は、枠が無い");
+  assert.deepEqual(frameState(DEFAULT_FRAME_SETTINGS, NOW, "robot"), { kind: "manual", categoryId: "robot" }, "枠が無くても、手で始められる");
 });
