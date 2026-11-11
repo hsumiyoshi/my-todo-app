@@ -6,7 +6,7 @@ import AttentionBell from "./AttentionBell";
 import StatusIcon from "./StatusIcon";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
-import { openTask } from "./taskActions";
+import { OPEN_TASK_EVENT, openTask } from "./taskActions";
 import { actorInfo, STATUS_LABELS } from "./types";
 import { PHONE_MQ } from "./phone";
 import { todayLocal } from "./dates";
@@ -204,10 +204,12 @@ export default function DepsView() {
   const [query, setQuery] = useState("");
   // スマホでは、一覧は先頭の数行だけを出す(図が下へ押し出されないように)。「残りを出す」で開く
   const [folded, setFolded] = useState(true);
-  // 一覧の ◎ で動いた先のカード。少しの間、枠を光らせる
+  // 枠を光らせるカード。一覧の ◎ で動いた先は少しの間だけ、詳細を開いたタスクは次に動くまで光らせる
   const [located, setLocated] = useState<string | null>(null);
   const locatedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (locatedTimer.current && clearTimeout(locatedTimer.current)), []);
+  // カードを直に押して開いた時の印(押した場所がずれないよう、図は動かさない)
+  const clickedCard = useRef<string | null>(null);
   const [narrow, setNarrow] = useState(false);
   // 図を掴んで動かす(見える範囲)。動かした直後の click を抑える印
   const panRef = useRef<HTMLDivElement>(null);
@@ -358,6 +360,36 @@ export default function DepsView() {
   }, [allNodes, ranked, turnOf, hits, searching, today]);
   const shown = allNodes.length;
 
+  /**
+   * 詳細を開いたタスクを、図の中でも見える所へ動かし、枠を光らせたままにする(#637 の続き。利用者:
+   * 「一覧から開いた時に、図の方もそのタスクの位置まで動いて、フォーカスが当たっていてほしい」)。
+   * 一覧の行から開いた時と、詳細の「前へ」「次へ」で移った時に動く。動かすのは枠の中だけ(画面ごとは動かさない。
+   * スマホでは、一覧の場所を見失う)。カードを直に押した時は、枠を光らせるだけにする
+   */
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      const pan = panRef.current;
+      const el = id ? pan?.querySelector<HTMLElement>(`[data-node-id="${id}"]`) : null;
+      if (!id || !pan || !el) return;
+      if (locatedTimer.current) clearTimeout(locatedTimer.current);
+      setLocated(id);
+      if (clickedCard.current === id) {
+        clickedCard.current = null;
+        return;
+      }
+      const frame = pan.getBoundingClientRect();
+      const at = el.getBoundingClientRect();
+      pan.scrollTo({
+        left: pan.scrollLeft + (at.left - frame.left) - (pan.clientWidth - at.width) / 2,
+        top: pan.scrollTop + (at.top - frame.top) - (pan.clientHeight - at.height) / 2,
+        behavior: "smooth",
+      });
+    };
+    window.addEventListener(OPEN_TASK_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_TASK_EVENT, onOpen);
+  }, []);
+
   /** 一覧の ◎: 図の中のカードが見える所まで動かし、少しの間、枠を光らせる */
   const locate = (id: string) => {
     const pan = panRef.current;
@@ -403,6 +435,7 @@ export default function DepsView() {
           e.stopPropagation();
           // 図を掴んで動かした後の離した指(マウス)では、カードを選ばない
           if (panned.current) return;
+          clickedCard.current = n.id;
           openTask(n.id, undefined, queue);
         }}
       >
@@ -522,6 +555,8 @@ export default function DepsView() {
               return;
             }
             setFocus(null);
+            // 図の空いた所を押すと、光らせた枠も外す
+            setLocated(null);
           }}
           onPointerDown={(e) => {
             // マウスで掴んで、見える範囲を動かす(指はそのままスクロールできる)

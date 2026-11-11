@@ -11756,9 +11756,8 @@ body {
     max-height: none;
     overflow: visible;
   }
-  /* 16px 未満の欄は、iOS が開いた時に画面を拡大する */
+  /* 文字の大きさ(16px)は、タッチ端末の入力欄すべてに掛かる決まりが受け持つ(上の「タッチ端末の操作サイズ」) */
   .deps-search input {
-    font-size: 16px;
     padding: 9px 40px 9px 12px;
   }
   .deps-search-clear {
@@ -11820,4 +11819,331 @@ body {
 .deps-group + .deps-single-set {
   margin-top: 20px;
   border-top: 1px dashed var(--border-strong);
+}
+
+/* ===== #640: カテゴリの枠(ホームの「いまの枠」と、設定の画面) ===== */
+/* カテゴリの色。並び順に割り当てる(色は選ばせない。決める事を減らす) */
+.frame-c0 {
+  --frame-c: var(--accent);
+}
+.frame-c1 {
+  --frame-c: var(--me-text);
+}
+.frame-c2 {
+  --frame-c: var(--warning-text);
+}
+.frame-c3 {
+  --frame-c: var(--ai-text);
+}
+.frame-c4 {
+  --frame-c: var(--prio-0);
+}
+.frame-c5 {
+  --frame-c: var(--text-2);
+}
+.frame-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--frame-c, var(--border-strong));
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: var(--fs-md);
+}
+.frame-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.frame-title {
+  min-width: 0;
+  font-weight: 700;
+}
+.frame-name {
+  color: var(--frame-c, var(--text));
+}
+.frame-settings {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}
+.frame-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+/* 時刻の決まった予定。列より先に、濃い札で出す */
+.frame-fixed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.frame-fixed-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.frame-fixed-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.frame-fixed-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.frame-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.frame-empty {
+  margin: 2px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.frame-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.frame-stop {
+  font-size: var(--fs-sm);
+}
+
+/* 設定の画面 */
+.frames-lead {
+  max-width: 46em;
+  margin: 0 0 14px;
+  font-size: var(--fs-md);
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.frames-section {
+  margin: 0 0 18px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.frames-title {
+  margin: 0 0 4px;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.frames-subtitle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+.frames-hint {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.frames-note {
+  max-width: 52em;
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.frames-cats,
+.frames-rule-list,
+.frames-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.frames-cat,
+.frames-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--frame-c, var(--border-strong));
+  border-radius: 8px;
+}
+.frames-cat-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--frame-c);
+}
+.frames-cat-name {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+.frames-cat-count {
+  flex: none;
+  min-width: 3.5em;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.frames-rest {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.frames-cat-tools {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.frames-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.frames-unsorted {
+  font-size: var(--fs-sm);
+  color: var(--warning-text);
+}
+.frames-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px 18px;
+}
+.frames-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-left: 3px solid var(--frame-c, transparent);
+  border-radius: 4px;
+}
+.frames-rule-value {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.frames-rule-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.frames-rule select,
+.frames-slot select,
+.frames-times input {
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.frames-rule select {
+  max-width: 9.5em;
+}
+.frames-days {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.frames-day {
+  min-width: 34px;
+  padding: 2px 0;
+  text-align: center;
+}
+.frames-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.frames-slot > .btn {
+  margin-left: auto;
+}
+/* 保存の行。広い画面では、下へ送っても画面の下に留める */
+.frames-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+@media (min-width: 701px) and (pointer: fine) {
+  .frames-save {
+    position: sticky;
+    bottom: 0;
+  }
+}
+.frames-state {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.frames-state.error {
+  font-weight: 600;
+  color: var(--danger-strong);
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  /* スマホ: 押す所を 44px にする */
+  .frames-day {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .frames-cat-tools .btn,
+  .frames-slot > .btn,
+  .frames-row-actions .btn,
+  .frames-save .btn {
+    min-height: 44px;
+  }
+  .frames-rule select,
+  .frames-slot select,
+  .frames-times input,
+  .frames-cat-name {
+    min-height: 40px;
+  }
+  .frame-actions .btn {
+    min-height: 44px;
+  }
 }

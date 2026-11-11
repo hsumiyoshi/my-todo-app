@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QueuedAdds from "./QueuedAdds";
 import StartCard from "./StartCard";
+import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
 import PlansStrip, { type RunningPlan } from "./PlansStrip";
 import { useRouter } from "next/navigation";
@@ -302,6 +303,8 @@ export default function HorizonView() {
       <QuickAdd />
       {/* 締切超過・今日の候補・Inbox をその場で片付けさせる(#359)。今日済ませたら出さない */}
       <StartCard />
+      {/* カテゴリの枠(#640)。枠の時間に、そのカテゴリのタスクを、やる順に出す */}
+      <FrameCard />
       {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}
       <SuggestPanel shown={3} />
       {/* 19時を過ぎたら、一日を終える時の型を出す(場面8) */}
