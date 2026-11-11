@@ -255,6 +255,51 @@ check("pc: the located card is marked", await card(p, K).evaluate((el) => el.cla
 check("pc: locating moves the frame only, not the page", Math.abs((await toolbarY()) - y0) < 1, `${y0} -> ${await toolbarY()}`);
 await settle(p, 2800);
 check("pc: the mark fades after a while", !(await card(p, K).evaluate((el) => el.classList.contains("located"))));
+// 一覧の行から開くと、図もそのカードの所まで動き、枠を光らせたままにする(詳細を閉じた後も分かる)
+await frame.evaluate((el) => el.scrollTo(0, 0));
+const HEAD_TITLE = (await rowTitles())[0];
+await row(p, K).scrollIntoViewIfNeeded();
+const y1 = await toolbarY();
+await row(p, K).locator(".deps-turn").click();
+await p.locator(".task-modal").waitFor();
+await settle(p, 1300);
+await closeModal();
+check("pc: opening from a row scrolls the graph to that card", await inFrame(p, K));
+check("pc: opening from a row moves the frame only, not the page", Math.abs((await toolbarY()) - y1) < 1, `${y1} -> ${await toolbarY()}`);
+await settle(p, 2800);
+check("pc: the opened card stays marked", await card(p, K).evaluate((el) => el.classList.contains("located")));
+// 詳細の「前へ」で移ると、図も移った先のカードを追う
+await row(p, K).locator(".deps-turn").click();
+await p.locator(".task-modal").waitFor();
+await settle();
+// 並びの先頭まで戻る(単発も出しているので、先頭は優先度の高い「歯医者に行く」)
+const head = [X, H, A, D, R, L, PARENT, K, Y].find((t) => t.title === HEAD_TITLE);
+for (let i = 0; i < 12 && !(await p.getByLabel("前のタスクへ").isDisabled()); i++) {
+  await p.getByLabel("前のタスクへ").click();
+  await settle(p, 400);
+}
+check("pc: previous reaches the head of the order", !!head && (await title()) === head.title, await title());
+await settle(p, 1000);
+await closeModal();
+check("pc: the graph follows previous/next to the shown task", (await inFrame(p, head)) && (await card(p, head).evaluate((el) => el.classList.contains("located"))) && !(await card(p, K).evaluate((el) => el.classList.contains("located"))));
+// カードを直に押した時は、図を動かさず、枠だけ光らせる
+// (押す前に、テストの道具がカードを見える所へ動かす。その後の位置と比べる)
+await card(p, H).scrollIntoViewIfNeeded();
+await settle(p, 400);
+const scrollBefore = await frame.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+await card(p, H).click();
+await p.locator(".task-modal").waitFor();
+await settle(p, 1000);
+await closeModal();
+const scrollAfter = await frame.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+check("pc: clicking a card marks it without moving the graph", same(scrollBefore, scrollAfter) && (await card(p, H).evaluate((el) => el.classList.contains("located"))), JSON.stringify([scrollBefore, scrollAfter]));
+// 図の空いた所を押すと、印が外れる
+// (1段目と2段目のカードの間の、何も無い所を押す。広い画面のカードは幅260px、間は64px)
+await frame.evaluate((el) => el.scrollTo(0, 0));
+await frame.click({ position: { x: 294, y: 30 } });
+await settle(p, 300);
+check("pc: the empty spot opened nothing", (await p.locator(".task-modal").count()) === 0);
+check("pc: clicking the empty graph clears the mark", (await p.locator(".dep-node.located").count()) === 0);
 // 横に長い連なりの右端のカードへも動く
 await p.setViewportSize({ width: 1180, height: 560 });
 await settle();
