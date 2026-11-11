@@ -259,7 +259,8 @@ export default function TaskModal({
                   ‹ 前へ
                 </button>
                 <span className="modal-nav-at" aria-live="polite">
-                  {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `番の物 ${nav.total}件`}
+                  {/* 並びに無いタスク(番号から開いた物など)を見ている時は、並びの数だけを出す。並びは、依存図のあなたの番のカード */}
+                  {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `あなたの番 ${nav.total}件`}
                 </span>
                 <button type="button" className="btn small" onClick={nav.next ?? undefined} disabled={!nav.next} aria-label="次のタスクへ">
                   次へ ›
