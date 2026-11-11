@@ -245,7 +245,8 @@ check("pc: the band does not take clicks", (await dayBands.first().evaluate((el)
 check("pc: appointments are drawn over the band", await p.evaluate(() => {
   const band = document.querySelector(".timeline-body .frame-band");
   const block = document.querySelector(".timeline-body .time-block");
-  return !!band && !!block && !!(band.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // 帯は予定より先に描き、重なりの指定を持たない(後から描く予定が、上に来る)
+  return !!band && !!block && !!(band.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(band).zIndex === "auto";
 }));
 // 次の日(水曜)はトレードの枠。その次の日(木曜)は、枠が無い
 await p.getByRole("button", { name: "次の日" }).click();

@@ -1704,6 +1704,17 @@ const MUTANTS = [
   ["lib/graphRegions.ts", "placed.filter((n) => n.mine).length + rest.filter((n) => n.mine).length;", "placed.filter((n) => n.mine).length;", "#638続き: 矢印の無い段のあなたの番を、領域の件数に入れない"],
   ["lib/graphRegions.ts", "placed.filter((n) => n.mine).length + rest.filter((n) => n.mine).length;", "placed.length + rest.filter((n) => n.mine).length;", "#638続き: あなたの番でないカードも、領域の件数に入れる"],
   ["lib/graphRegions.ts", "    const chain = chains.find((c) => c.nodeIds.some((id) => ids.has(id))) ?? null;", "    const chain = chains[0] ?? null;", "#638続き: どの連なりにも、初めの領域の名前を付ける"],
+  ["lib/frameRules.ts", "    if (order < 0 || !slot.days.includes(day)) continue;\n    const startMin = minutesOf(slot.start);\n    const endMin = minutesOf(slot.end);\n    if (startMin === null || endMin === null || endMin <= startMin) continue;", "    if (order < 0) continue;\n    const startMin = minutesOf(slot.start);\n    const endMin = minutesOf(slot.end);\n    if (startMin === null || endMin === null || endMin <= startMin) continue;", "#640段2: ほかの曜日の枠も、帯に出す"],
+  ["lib/frameRules.ts", "    if (startMin === null || endMin === null || endMin <= startMin) continue;\n    bands.push(", "    if (startMin === null || endMin === null || endMin < startMin) continue;\n    bands.push(", "#640段2: 長さの無い枠も、帯に出す"],
+  ["lib/frameRules.ts", "    if (startMin === null || endMin === null || endMin <= startMin) continue;\n    bands.push(", "    if (startMin === null || endMin === null) continue;\n    bands.push(", "#640段2: 終わりが始まりより前の枠も、帯に出す"],
+  ["lib/frameRules.ts", "  return bands.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);", "  return bands.sort((a, b) => b.startMin - a.startMin || b.endMin - a.endMin);", "#640段2: 帯を、始まりの遅い順に並べる"],
+  ["lib/frameRules.ts", "  return bands.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);", "  return bands.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);", "#640段2: 同じ時刻に始まる帯を、短い方から並べる"],
+  ["lib/frameRules.ts", "  return bands.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);", "  return bands;", "#640段2: 帯を、設定に入れた順のまま返す"],
+  ["lib/frameRules.ts", "name: s.categories[order].name, order, startMin, endMin });", "name: slot.categoryId, order, startMin, endMin });", "#640段2: 帯の名前に、カテゴリのIDを出す"],
+  ["lib/frameRules.ts", "name: s.categories[order].name, order, startMin, endMin });", "name: s.categories[order].name, order: 0, startMin, endMin });", "#640段2: どの帯も、初めのカテゴリの色にする"],
+  ["lib/frameRules.ts", "    const order = s.categories.findIndex((c) => c.id === slot.categoryId);\n    if (order < 0 || !slot.days.includes(day)) continue;", "    const order = Math.max(0, s.categories.findIndex((c) => c.id === slot.categoryId));\n    if (!slot.days.includes(day)) continue;", "#640段2: 消したカテゴリの枠を、初めのカテゴリの帯として出す"],
+  ["app/api/frames/route.ts", "  if (req.nextUrl.searchParams.get(\"only\") === \"settings\") return NextResponse.json({ settings });\n", "", "#640段2: 設定だけを頼まれても、タスクとルールの材料まで返す"],
+  ["app/api/frames/route.ts", "  if (req.nextUrl.searchParams.get(\"only\") === \"settings\") return NextResponse.json({ settings });", "  if (req.nextUrl.searchParams.get(\"only\") !== null) return NextResponse.json({ settings });", "#640段2: only に知らない値が来ても、設定だけを返す"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
