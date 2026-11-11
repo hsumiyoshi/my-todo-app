@@ -375,10 +375,14 @@ test("数の記録: 出来事・送った通知・朝に回した数・見て捨
   // 古い記録は消す
   const columns = getDb().all<{ name: string }>(sql`SELECT name FROM pragma_table_info('push_log')`).map((c) => c.name);
   assert.deepEqual(columns, ["id", "at", "kind", "outcome"], "題名や本文は残さない");
-  prunePushLog(at(8, 0, 22));
-  assert.equal(getDb().get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM push_log`)!.n > 0, true);
-  prunePushLog(new Date(at(8, 0, 22).getTime() + 181 * 86_400_000));
-  assert.equal(getDb().get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM push_log`)!.n, 0);
+  const logged = () => getDb().get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM push_log`)!.n;
+  const kept = logged();
+  assert.equal(kept > 0, true);
+  // 残す日数の内の記録は、1件も消さない(今より前の記録を、すぐ消さない)
+  prunePushLog(at(12, 0, 22));
+  assert.equal(logged(), kept);
+  prunePushLog(new Date(at(12, 0, 22).getTime() + 181 * 86_400_000));
+  assert.equal(logged(), 0);
 });
 
 test("通知が使えない時は、何も持たない", async () => {
