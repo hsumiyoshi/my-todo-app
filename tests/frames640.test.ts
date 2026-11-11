@@ -226,10 +226,14 @@ test("枠の列の元: あなたの番で、Todo・Doing・判断待ちの物。
   const held = mk("返事を待つ", { waitingFor: "店の返事" });
   const done = mk("終わった");
   updateTask(done.id, { status: "done" }, "human");
+  // 矢印のある Backlog は、依存図では「あなたの番」になる。枠の列には出さない
+  const backlogFirst = mk("Backlog の前提", { status: "backlog" });
+  const backlogNext = mk("Backlog の後続", { status: "backlog" });
+  setPrerequisites(backlogNext.id, [backlogFirst.id], AI);
 
   const by = new Map(frameTasks().map((x) => [x.id, x]));
   assert.deepEqual(new Set(by.keys()), new Set([robot.id, chore.id, rest.id, asked.id]));
-  for (const hidden of [after, backlog, inbox, aiTask, held, done]) assert.equal(by.has(hidden.id), false, hidden.title);
+  for (const hidden of [after, backlog, inbox, aiTask, held, done, backlogFirst, backlogNext]) assert.equal(by.has(hidden.id), false, hidden.title);
   assert.deepEqual(
     [by.get(robot.id)!.categoryId, by.get(robot.id)!.waiting, by.get(robot.id)!.dueDate, by.get(robot.id)!.priority],
     ["robot", 1, "2026-11-20", 1]
@@ -373,6 +377,8 @@ test("枠に重なる予定: 今日の、これからの(いまの)予定で、�
   assert.deepEqual(blocksIn(tasks, NOW, NOW.minutes, 1440).map((x) => x.seq), [2, 6, 1, 5, 4]);
   // 枠より前に終わる予定は出さない
   assert.deepEqual(blocksIn([b(9, "21:45", "21:50")], NOW, 22 * 60, 23 * 60), []);
+  // 枠の中で、もう終わった予定は出さない(列に戻っている)
+  assert.deepEqual(blocksIn([b(10, "21:00", "21:30"), b(11, "21:50", "22:10")], NOW, 21 * 60, 23 * 60).map((x) => x.seq), [11]);
   assert.deepEqual(blocksIn([], NOW, 0, 1440), []);
 });
 
