@@ -1,8 +1,8 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { getDb } from "./db";
 import { taskDeps, tasks, type TaskRow } from "./schema";
 import type { Actor } from "./auth";
-import { logActivity, ValidationError } from "./tasks";
+import { isReportPending, logActivity, ValidationError } from "./tasks";
 import { isWaitingOn } from "./place";
 
 /**
@@ -198,6 +198,63 @@ export interface GraphNode {
   ready: boolean;
   /** これが終わるのを(間接も含めて)待っている、終わっていないタスクの数。詰まりの大きさ */
   waiting: number;
+  /** 人間の番(#632)。図を開いた人間が、どのカードを開けばよいかを、開く前に分かるようにする */
+  mine: boolean;
+}
+
+/** 単発のタスク(矢印の無いタスク)として図の下に出す置き場。Inbox・Backlog は、まだ手を付けると決めていないので出さない */
+const SINGLE_STATUSES = ["todo", "doing", "waiting"];
+/** 単発のタスクを出す数の上限(画面を埋めない) */
+export const MAX_SINGLES = 200;
+
+/**
+ * 人間の番か(#632)。終わっていないタスクで、次のどれかの時。
+ * - AIの質問に答える番(判断待ち)か、AIの報告を選ぶ番(報告待ち)。前提が終わっていなくても、答えるのは人間
+ * - 担当が人間で、前提が終わっていて、誰か(何か)を待っていない
+ */
+function humanTurn(t: TaskRow, blocked: boolean): boolean {
+  if (RESOLVED.includes(t.status)) return false;
+  if (t.status === "waiting" || isReportPending(t)) return true;
+  return !blocked && t.assigneeType === "human" && !isWaitingOn(t);
+}
+
+function toNode(t: TaskRow, blocked: boolean, waiting: number): GraphNode {
+  const open = !RESOLVED.includes(t.status);
+  return {
+    id: t.id,
+    seq: t.seq,
+    title: t.title,
+    status: t.status,
+    project: t.project,
+    assigneeType: t.assigneeType,
+    assigneeId: t.assigneeId,
+    dueDate: t.dueDate,
+    blocked,
+    doing: open && !blocked && IN_HAND.includes(t.status),
+    held: open && !blocked && isWaitingOn(t),
+    ready: open && !blocked && !IN_HAND.includes(t.status) && !isWaitingOn(t),
+    waiting,
+    mine: humanTurn(t, blocked),
+  };
+}
+
+/**
+ * 単発のタスク(#632): 手を付ける置き場にあり、矢印がどちら向きにも付いていないタスク。
+ * 依存図の画面で、連なりのタスクと同じ手順(開く→読む→書く→AIに渡す)で進められるようにする。
+ * 人間の番の物を先に、その中は新しい順に並べる
+ */
+function singleTasks(project?: string): GraphNode[] {
+  const db = getDb();
+  const linked = new Set(db.select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all().flatMap((e) => [e.taskId, e.dependsOn]));
+  const rows = db
+    .select()
+    .from(tasks)
+    .where(project ? and(inArray(tasks.status, SINGLE_STATUSES), eq(tasks.project, project)) : inArray(tasks.status, SINGLE_STATUSES))
+    .orderBy(desc(tasks.seq))
+    .all()
+    .filter((t) => !linked.has(t.id));
+  const nodes = rows.map((t) => toNode(t, false, 0));
+  return [...nodes.filter((n) => n.mine), ...nodes.filter((n) => !n.mine)].slice(0, MAX_SINGLES);
 }
 
 export interface GraphEdge {
@@ -212,10 +269,15 @@ export interface GraphEdge {
  * 塊がまるごと片付いたら図から外す(#286。矢印ごとに外していたので、動いている計画から終わった段が抜けた)。
  * project を渡すと、その project のタスクが端にある矢印だけにする
  */
-export function dependencyGraph(opts: { project?: string; includeDone?: boolean } = {}): { nodes: GraphNode[]; edges: GraphEdge[] } {
+export function dependencyGraph(opts: { project?: string; includeDone?: boolean; singles?: boolean } = {}): {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  singles?: GraphNode[];
+} {
   const db = getDb();
+  const singles = opts.singles ? { singles: singleTasks(opts.project) } : {};
   const all = db.select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all();
-  if (all.length === 0) return { nodes: [], edges: [] };
+  if (all.length === 0) return { nodes: [], edges: [], ...singles };
   const ids = [...new Set(all.flatMap((e) => [e.taskId, e.dependsOn]))];
   const rows = new Map(db.select().from(tasks).where(inArray(tasks.id, ids)).all().map((r) => [r.id, r]));
   const inScope = all.filter((e) => {
@@ -257,23 +319,9 @@ export function dependencyGraph(opts: { project?: string; includeDone?: boolean 
       }
     }
     const waiting = open ? [...seen].filter((d) => !RESOLVED.includes(rows.get(d)?.status ?? "done")).length : 0;
-    return {
-      id,
-      seq: t.seq,
-      title: t.title,
-      status: t.status,
-      project: t.project,
-      assigneeType: t.assigneeType,
-      assigneeId: t.assigneeId,
-      dueDate: t.dueDate,
-      blocked,
-      doing: open && !blocked && IN_HAND.includes(t.status),
-      held: open && !blocked && isWaitingOn(t),
-      ready: open && !blocked && !IN_HAND.includes(t.status) && !isWaitingOn(t),
-      waiting,
-    };
+    return toNode(t, blocked, waiting);
   });
-  return { nodes, edges: edges.map((e) => ({ from: e.dependsOn, to: e.taskId })) };
+  return { nodes, edges: edges.map((e) => ({ from: e.dependsOn, to: e.taskId })), ...singles };
 }
 
 /** 依存関係のどこかに id が出てくるか(削除の後始末の確認用) */

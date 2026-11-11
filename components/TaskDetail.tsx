@@ -6,13 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
-import CommentBody from "./CommentBody";
+import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import { consultText } from "./consultText";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
+import { canHandOver, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
 import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
 import StatusPicker from "./StatusPicker";
@@ -325,6 +326,23 @@ export default function TaskDetail({
   // 担当の付け替えは、確かめてから残す(#384)。確かめる前の選び先
   const [assigneeAsk, setAssigneeAsk] = useState<{ type: "human" | "ai"; id: string } | null>(null);
   const { sessions: aiSessions, others: otherAiSessions, reload: reloadAiSessions } = useAiSessions();
+  // 「送って AI に渡す」の渡す先(#632)。選び直した先は端末に覚え、次に開いたタスクの初期値にする
+  const [handPick, setHandPick] = useState<string | null>(null);
+  const [handRemembered] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(HAND_TO_KEY);
+    } catch {
+      return null;
+    }
+  });
+  // 閉じた後に押された「取り消す」は、欄ではなく台帳へ直接送る
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
     !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
@@ -802,9 +820,10 @@ export default function TaskDetail({
       setPostError("前回の送信は応答がありませんでした。もう一度押すと、届いたかを確かめてから送ります");
     }
   }, [commentTimedOut, activity]);
-  const postComment = async () => {
+  /** 書いた文を送る。送れた(届いていた)時だけ true を返す(#632: 送れなかった時は、担当を替えない) */
+  const postComment = async (): Promise<boolean> => {
     const text = comment.trim();
-    if (!text || posting) return;
+    if (!text || posting) return false;
     setPosting(true);
     setPostError("");
     // 送る前に見えていた最新の記録の時刻(打ち切った時に、これより後に届いたかを確かめる)
@@ -819,7 +838,7 @@ export default function TaskDetail({
         // 確かめられなければ送らない(届いていたら2件付く)
         if (!recent) {
           setPostError("前回の送信が届いたか確かめられませんでした。電波の良い所でもう一度押してください");
-          return;
+          return false;
         }
         // 同じ本文の古いコメント(別の日の「OK」など)を、届いた物と取り違えない
         const arrived = (recent?.activity ?? []).some((a: { action: string; actor: string; detail: string | null; createdAt: string }) => {
@@ -841,7 +860,7 @@ export default function TaskDetail({
           if (edited) {
             showToast({ text: "先ほどの文は届いていました。直した文も送るなら、もう一度押してください" });
             load(false);
-            return;
+            return false;
           }
           // まったく別の文は、そのまま送る(届いていた前の文と取り違えて、書いた文を送らずに消していた)
           showToast({ text: "先ほどの文も届いていました" });
@@ -851,7 +870,7 @@ export default function TaskDetail({
           setComment("");
           showToast({ text: "先ほどのコメントが届いていました" });
           load(false);
-          return;
+          return true;
         }
       }
       const res = await fetchWithTimeout(`/api/tasks/${id}/comments`, {
@@ -867,7 +886,7 @@ export default function TaskDetail({
         if ((posted?.answeredQuestion || posted?.archivedByComment) && posted?.task?.status === "archived") {
           // コメント欄で「Archive する」と答えて片付いた: 質問カードで答えた時と同じく知らせて閉じる
           handleArchived(posted.withdrawnOthers ?? 0);
-          return;
+          return false;
         }
         if (posted?.answeredQuestion) {
           setCommentAnswered((c) => ({ id: Number(posted.answeredQuestion), n: (c?.n ?? 0) + 1 }));
@@ -883,6 +902,7 @@ export default function TaskDetail({
           window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         }
         load(false);
+        return true;
       } else {
         setPostError("コメントを送信できませんでした(本文は保持しています)");
       }
@@ -900,6 +920,7 @@ export default function TaskDetail({
     } finally {
       setPosting(false);
     }
+    return false;
   };
 
   if (notFound) return <div className="empty">タスクが見つかりません</div>;
@@ -941,6 +962,38 @@ export default function TaskDetail({
     setAssigneeAsk(null);
   };
 
+  // 渡す先。選び直していなければ、タスクを作ったAI → 前に選び直したAI → AI(どれでも)
+  const handTo = handPick ?? defaultHandTo(task.createdBy, handRemembered, aiSessions);
+  /** 書いた文を送り、担当をAIに替える(#632)。確かめる小窓は出さず、数秒だけ取り消せるようにする */
+  const sendAndHandOver = async () => {
+    if (posting) return;
+    if (comment.trim() && !(await postComment())) return;
+    const before = { type: form.assigneeType, id: form.assigneeId, status: form.status };
+    const moved = movesToTodo(before.status);
+    setAssigneeAsk(null);
+    setField("assigneeType", "ai");
+    setField("assigneeId", handTo);
+    if (moved) setField("status", "todo");
+    showToast({
+      id: `hand-${id}`,
+      text: `担当を「${assigneeName({ type: "ai", id: handTo })}」に変えました${moved ? "(Todo に移しました)" : ""}`,
+      action: {
+        label: "取り消す",
+        run: () => {
+          if (mountedRef.current) {
+            setField("assigneeType", before.type);
+            setField("assigneeId", before.id);
+            if (moved) setField("status", before.status);
+            return;
+          }
+          void patchTask(id, { assigneeType: before.type, assigneeId: before.id, ...(moved ? { status: before.status } : {}) }, { label: `#${task.seq ?? ""} の担当の取り消し` }).then(() =>
+            window.dispatchEvent(new CustomEvent(REFRESH_EVENT))
+          );
+        },
+      },
+    });
+  };
+
   // 開始を動かしたら、終わりも同じだけ動かす(長さを保つ)。初めて置く時は、その時点の予定日の日に置く
   const setBlockStart = (value: string) => {
     const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
@@ -969,8 +1022,10 @@ export default function TaskDetail({
     return null;
   })();
 
+  // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
   return (
-    <>
+    <div className="detail-cols">
+      <div className="detail-main">
       <div className="modal-head">
         {task?.seq != null && (
           <>
@@ -1498,6 +1553,8 @@ export default function TaskDetail({
       </div>
       <DepsSection taskId={id} deps={deps} onChanged={() => void load(false)} />
       {task && <PhotoSection task={task} />}
+      </div>
+      <div className="detail-side">
       <div className="activity">
         <div className="section-heading">
           コメント({comments === null ? "…" : comments.length})
@@ -1541,9 +1598,47 @@ export default function TaskDetail({
           )}
           <div className="comment-actions">
             <span className="comment-hint">Ctrl+Enterで送信</span>
-            <button className="btn" onClick={postComment} disabled={posting || !comment.trim()}>
+            <button className="btn" onClick={() => void postComment()} disabled={posting || !comment.trim()}>
               {posting ? "送信中…" : "コメント"}
             </button>
+            {/* 読む→書く→AIに渡す、を1回で済ませる(#632。送った後に上へ戻り、担当を選んで確かめていた) */}
+            {canHandOver(form) && (
+              <span className="hand-over">
+                <button
+                  type="button"
+                  className="btn hand-over-btn"
+                  onClick={() => void sendAndHandOver()}
+                  disabled={posting}
+                  title="書いた文を送り、担当をAIに変えます(数秒は取り消せます)"
+                >
+                  {comment.trim() ? "送って" : ""}「{assigneeName({ type: "ai", id: handTo })}」に渡す
+                </button>
+                {/* 渡す先を変える小さな選択。名前はボタンに出ているので、ここは印だけを見せる(選択の文字が切れて見えた) */}
+                <span className="hand-over-pick" title="渡す先のAIを変える">
+                  <span aria-hidden>▾</span>
+                <select
+                  className="hand-over-to"
+                  aria-label="渡す先のAIを変える"
+                  value={handTo}
+                  onChange={(e) => {
+                    setHandPick(e.target.value);
+                    try {
+                      localStorage.setItem(HAND_TO_KEY, e.target.value);
+                    } catch {
+                      // 覚えられなくても、このタスクでは効く
+                    }
+                  }}
+                >
+                  <option value="">AI(どれでも)</option>
+                  {aiChoices(aiSessions, handTo).map((sid) => (
+                    <option key={sid} value={sid}>
+                      {aiOptionLabel(sid)}
+                    </option>
+                  ))}
+                </select>
+                </span>
+              </span>
+            )}
           </div>
         </div>
         {comments === null ? (
@@ -1601,12 +1696,13 @@ export default function TaskDetail({
           )}
         </details>
       </div>
+      </div>
       <div className="danger-zone">
         <button className="btn danger" onClick={remove}>
           このタスクを削除
         </button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -1776,7 +1872,9 @@ function QuestionCards({
           <div className="detail-question-head">
             ❓ {actorInfo(q.askedBy).label} からの質問
           </div>
-          <div className="question-text">{q.text}</div>
+          <div className="question-text">
+            <TextWithTaskRefs text={q.text} />
+          </div>
           {q.options.length > 0 && (
             <div className="question-options">
               {q.options.map((opt, i) => {
@@ -1941,7 +2039,11 @@ function ReportPanel({
         <div className="detail-question-head">
           📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)
         </div>
-        {preview && <div className="question-text">{preview}</div>}
+        {preview && (
+          <div className="question-text">
+            <TextWithTaskRefs text={preview} />
+          </div>
+        )}
         <div className="question-options">
           <button className="question-option" disabled={busy} onClick={() => decide("approve", `#${task.seq} を完了にしました`)}>
             完了にする
