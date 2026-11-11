@@ -72,7 +72,10 @@ const X = await mk("歯医者に行く", { priority: 0 });
 const Y = await mk("下書きを見直す");
 // 同じ【名前】で、別のプロジェクトの段
 const Z = await mk("【練習】よその段", { project: "v637" });
-const all = [A, Bt, C, D, E, R, L, T, G, PARENT, H, K, X, Y, Z];
+// 連なり【渡り】と同じ【名前】の、矢印の無い段(AIの担当)。連なりの領域に入る。V は別のプロジェクト
+const W = await mk("【渡り】荷物を量る", ai);
+const V = await mk("【渡り】よその荷物", { project: "v637", ...ai });
+const all = [A, Bt, C, D, E, R, L, T, G, PARENT, H, K, X, Y, Z, W, V];
 check("the seed is filed", all.every((t) => t?.id), JSON.stringify(all.map((t) => t?.seq)));
 const gDone = await human(p, "PATCH", `/api/tasks/${G.id}`, { status: "done" });
 check("the human finishes one step of the plan", gDone.status === 200, JSON.stringify(gDone.status));
@@ -118,6 +121,36 @@ check("pc: the parent frame is named after the parent task", ((await trip.locato
 check("pc: the parent frame holds the children", same((await trip.locator(".dep-node-title").allTextContents()).map((s) => s.trim()), ["宿を取る", "切符を買う"]));
 check("pc: chained tasks stay in the graph, not in a frame", (await p.locator(".deps-canvas .dep-node").count()) === 5 && (await groups.locator(".dep-node", { hasText: "行き先を決める" }).count()) === 0);
 check("pc: single tasks are still hidden at first", (await p.locator(".deps-single-set").count()) === 0 && (await p.locator(".dep-node", { hasText: X.title }).count()) === 0);
+// --- #638 の続き: 矢印のある連なりにも、計画ごとの領域を切る ---
+const regions = p.locator(".deps-region");
+const regionText = async (loc) => ((await loc.textContent()) ?? "").replace(/\s+/g, " ").trim();
+const wataru = regions.filter({ has: p.locator(".deps-region-name", { hasText: "【渡り】" }) });
+const shelf = regions.filter({ has: p.locator(".deps-region-name", { hasText: "棚を組む" }) });
+check("pc: each chain is drawn as a region", (await regions.count()) === 2, String(await regions.count()));
+check("pc: a region is named after the plan most of its steps carry", (await regionText(wataru.locator(".deps-region-name"))) === "【渡り】", await regionText(wataru.locator(".deps-region-name")));
+check("pc: the region heading counts finished steps and the human's turns", (await regionText(wataru.locator(".deps-region-count"))) === "済み 0/5 · あなたの番 1件", await regionText(wataru.locator(".deps-region-count")));
+check("pc: a chain without a plan name is named after its last step", (await regionText(shelf.locator(".deps-region-name"))) === "棚を組む" && (await regionText(shelf.locator(".deps-region-count"))) === "済み 0/2 · あなたの番 1件", await regionText(shelf.locator(".deps-region-title")));
+check("pc: each region holds its own chain", (await wataru.locator(".deps-canvas .dep-node").count()) === 3 && (await shelf.locator(".deps-canvas .dep-node").count()) === 2 && (await wataru.locator(".dep-edge").count()) === 2 && (await shelf.locator(".dep-edge").count()) === 1);
+check("pc: cards in a region drop the plan name the heading already says", same((await wataru.locator(".deps-canvas .dep-node-title").allTextContents()).map((s) => s.trim()), ["1 行き先を決める", "2 経路を調べる", "3 まとめる"]) && (await card(p, A).getAttribute("title")) === A.title, JSON.stringify(await wataru.locator(".deps-canvas .dep-node-title").allTextContents()));
+check("pc: a step of the same plan without arrows joins the region", same((await wataru.locator(".deps-region-rest .dep-node-title").allTextContents()).map((s) => s.trim()), ["荷物を量る"]) && (await regionText(wataru.locator(".deps-region-rest-title"))) === "矢印なし 1件", JSON.stringify(await wataru.locator(".deps-region-rest .dep-node-title").allTextContents()));
+check("pc: the joined step is not repeated in a frame", (await groups.locator(".dep-node", { hasText: "荷物を量る" }).count()) === 0 && (await p.locator(".dep-node", { hasText: "荷物を量る" }).count()) === 1);
+check("pc: a region without such steps has no lower part", (await shelf.locator(".deps-region-rest").count()) === 0);
+const regionBox = await wataru.boundingBox();
+const lastCard = await card(p, C).boundingBox();
+check("pc: the region's border wraps its whole chain", lastCard.x + lastCard.width <= regionBox.x + regionBox.width && lastCard.y + lastCard.height <= regionBox.y + regionBox.height && lastCard.y >= regionBox.y, JSON.stringify({ regionBox, lastCard }));
+// 横に長い連なりを横に送っても、領域の見出しと矢印の無い段は、見える幅に留まる
+const frameEl = p.locator(".deps-canvas-scroll");
+const sideRoom = await frameEl.evaluate((el) => { el.scrollLeft = el.scrollWidth; return el.scrollLeft; });
+await settle(p, 300);
+const paneBox = await frameEl.boundingBox();
+const regionHeadBox = await wataru.locator(".deps-region-title").boundingBox();
+const regionRestBox = await wataru.locator(".deps-region-rest").boundingBox();
+const inPane = (b) => b.x >= paneBox.x && b.x + b.width <= paneBox.x + paneBox.width + 1;
+check("pc: a chain wider than the frame scrolls sideways", sideRoom > 20, String(sideRoom));
+check("pc: the region heading stays in view when the chain is scrolled sideways", inPane(regionHeadBox), JSON.stringify({ paneBox, regionHeadBox }));
+check("pc: the steps without arrows stay in view when the chain is scrolled sideways", inPane(regionRestBox), JSON.stringify({ paneBox, regionRestBox }));
+await frameEl.evaluate((el) => { el.scrollLeft = 0; });
+await settle(p, 200);
 await trip.locator(".deps-group-open").click();
 await p.locator(".task-modal").waitFor();
 await settle();
@@ -233,6 +266,8 @@ await p.locator(".deps-toolbar select").selectOption("v637");
 await settle();
 check("pc: the project filter narrows a frame to its steps", (await p.locator(".deps-group").count()) === 1 && same((await p.locator(".deps-group .dep-node-title").allTextContents()).map((s) => s.trim()), ["よその段"]), JSON.stringify(await p.locator(".deps-group .dep-node-title").allTextContents()));
 check("pc: the list follows the project filter", same(await rowTitles(), [Z.title]), JSON.stringify(await rowTitles()));
+// 連なりのカードが絞りで消えても、領域に入った矢印の無い段は出す(絞ると消える、を防ぐ)
+check("pc: a joined step survives a filter that hides its chain", (await p.locator(".deps-region").count()) === 1 && (await p.locator(".deps-region .deps-canvas").count()) === 0 && same((await p.locator(".deps-region-rest .dep-node-title").allTextContents()).map((s) => s.trim()), ["よその荷物"]), JSON.stringify(await p.locator(".deps-region-rest .dep-node-title").allTextContents()));
 
 // --- 図の中の場所へ動く(枠の中だけが動く) ---
 await p.setViewportSize({ width: 1440, height: 560 });
@@ -351,7 +386,7 @@ check("phone: folding again returns to five rows", (await m.locator(".deps-turn-
 await m.locator(".deps-search input").fill("u637");
 await settle(m, 300);
 const found = await m.locator(".deps-turn-row").count();
-check("phone: search results are not folded (the project name matches every card)", found === 10 && (await m.locator(".deps-turns-more").count()) === 0, String(found));
+check("phone: search results are not folded (the project name matches every card)", found === 11 && (await m.locator(".deps-turns-more").count()) === 0, String(found));
 await m.locator(".deps-search-clear").tap();
 await settle(m, 300);
 await row(m, H).locator(".deps-turn").tap();
