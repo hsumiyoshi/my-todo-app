@@ -164,7 +164,7 @@ export default function FrameCard() {
             {clockLabel(state.startMin)}〜{clockLabel(state.endMin)} ・ 残り {spanLabel(state.leftMin)} ・ 列に {queue.length}件
           </>
         ) : (
-          <>枠の外で、手で始めた ・ 列に {queue.length}件</>
+          <>手で始めた ・ 列に {queue.length}件</>
         )}
       </div>
       {fixed.length > 0 && (

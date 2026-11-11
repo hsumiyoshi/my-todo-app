@@ -71,7 +71,7 @@ export function blocksIn(tasks: QueueTask[], now: Clock, startMin: number, endMi
 export type FrameState =
   /** 枠の時間の中 */
   | { kind: "now"; categoryId: string; startMin: number; endMin: number; leftMin: number }
-  /** 枠の外で、手で始めた */
+  /** 手で始めた(枠の中でも外でも) */
   | { kind: "manual"; categoryId: string }
   /** 枠の外。次の枠がある */
   | { kind: "next"; next: NextSlot }

@@ -196,7 +196,7 @@ const opts = await pickOptions();
 check("pc: the picker offers the other categories with queue sizes", opts[0] === "ほかのカテゴリ…" && opts.includes("トレード(2件)") && opts.includes("家のこと(1件)") && !opts.some((o) => o.startsWith("ロボット")), JSON.stringify(opts));
 await cardOf().locator(".frame-pick select").selectOption({ label: "家のこと(1件)" });
 await settle();
-check("pc: a picked category is started by hand", (await text(cardOf().locator(".frame-title"))) === "家のこと を始めています" && (await text(cardOf().locator(".frame-sub"))) === "枠の外で、手で始めた ・ 列に 1件", `${await text(cardOf().locator(".frame-title"))} / ${await text(cardOf().locator(".frame-sub"))}`);
+check("pc: a picked category is started by hand", (await text(cardOf().locator(".frame-title"))) === "家のこと を始めています" && (await text(cardOf().locator(".frame-sub"))) === "手で始めた ・ 列に 1件", `${await text(cardOf().locator(".frame-title"))} / ${await text(cardOf().locator(".frame-sub"))}`);
 check("pc: its queue holds its task, with the priority shown", same(await rowTitles(), [H1.title]) && same(await whys(H1), ["P1"]), JSON.stringify([await rowTitles(), await whys(H1)]));
 check("pc: the appointment still waits for its time, outside the queue", (await text(cardOf().locator(".frame-fixed-title"))) === "予定: 取引先と電話640");
 await p.reload();
