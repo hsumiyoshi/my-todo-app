@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { pickAnswerTarget } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
-import CommentBody from "./CommentBody";
+import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import { consultText } from "./consultText";
@@ -1613,10 +1613,12 @@ export default function TaskDetail({
                 >
                   {comment.trim() ? "送って" : ""}「{assigneeName({ type: "ai", id: handTo })}」に渡す
                 </button>
+                {/* 渡す先を変える小さな選択。名前はボタンに出ているので、ここは印だけを見せる(選択の文字が切れて見えた) */}
+                <span className="hand-over-pick" title="渡す先のAIを変える">
+                  <span aria-hidden>▾</span>
                 <select
                   className="hand-over-to"
                   aria-label="渡す先のAIを変える"
-                  title="渡す先のAIを変える"
                   value={handTo}
                   onChange={(e) => {
                     setHandPick(e.target.value);
@@ -1634,6 +1636,7 @@ export default function TaskDetail({
                     </option>
                   ))}
                 </select>
+                </span>
               </span>
             )}
           </div>
@@ -1869,7 +1872,9 @@ function QuestionCards({
           <div className="detail-question-head">
             ❓ {actorInfo(q.askedBy).label} からの質問
           </div>
-          <div className="question-text">{q.text}</div>
+          <div className="question-text">
+            <TextWithTaskRefs text={q.text} />
+          </div>
           {q.options.length > 0 && (
             <div className="question-options">
               {q.options.map((opt, i) => {
@@ -2034,7 +2039,11 @@ function ReportPanel({
         <div className="detail-question-head">
           📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)
         </div>
-        {preview && <div className="question-text">{preview}</div>}
+        {preview && (
+          <div className="question-text">
+            <TextWithTaskRefs text={preview} />
+          </div>
+        )}
         <div className="question-options">
           <button className="question-option" disabled={busy} onClick={() => decide("approve", `#${task.seq} を完了にしました`)}>
             完了にする

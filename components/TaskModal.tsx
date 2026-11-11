@@ -18,11 +18,14 @@ export default function TaskModal({
   initial,
   onClose,
   nav,
+  onBack,
 }: {
   id: string;
   initial?: ApiTask;
   onClose: () => void;
   nav?: ModalNav;
+  /** 文の中の番号から開いた時に、元のタスクへ帰る(#633) */
+  onBack?: () => void;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -242,17 +245,27 @@ export default function TaskModal({
       <div className="modal-panel task-modal" ref={panelRef}>
         <div className="modal-grip" />
         {/* 閉じずに、並びの前後のタスクへ移る(#632。依存図のカードを、閉じる→探す→開く、と繰り返していた) */}
-        {nav && (
-          <div className="modal-nav" role="group" aria-label="続けて進める">
-            <button type="button" className="btn small" onClick={nav.prev ?? undefined} disabled={!nav.prev} aria-label="前のタスクへ">
-              ‹ 前へ
-            </button>
-            <span className="modal-nav-at" aria-live="polite">
-              {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `番の物 ${nav.total}件`}
-            </span>
-            <button type="button" className="btn small" onClick={nav.next ?? undefined} disabled={!nav.next} aria-label="次のタスクへ">
-              次へ ›
-            </button>
+        {(nav || onBack) && (
+          <div className="modal-nav" role="group" aria-label="タスクを移る">
+            {/* 番号から開いたタスクから、元のタスクへ帰る(#633) */}
+            {onBack && (
+              <button type="button" className="btn small modal-back" onClick={onBack} aria-label="元のタスクへ戻る">
+                ← 戻る
+              </button>
+            )}
+            {nav && (
+              <>
+                <button type="button" className="btn small" onClick={nav.prev ?? undefined} disabled={!nav.prev} aria-label="前のタスクへ">
+                  ‹ 前へ
+                </button>
+                <span className="modal-nav-at" aria-live="polite">
+                  {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `番の物 ${nav.total}件`}
+                </span>
+                <button type="button" className="btn small" onClick={nav.next ?? undefined} disabled={!nav.next} aria-label="次のタスクへ">
+                  次へ ›
+                </button>
+              </>
+            )}
           </div>
         )}
         <button className="modal-close" aria-label="閉じる" onClick={onClose}>

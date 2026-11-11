@@ -56,10 +56,11 @@ export const modalLayer = {
 
 /**
  * initial: 手元にある値(サブタスクの一覧など)。渡すと読み込みを待たずに描く(白紙の「読み込み中…」が出ていた)。
- * queue: 続けて進めるタスクの並び(#632)。渡すと、詳細に「前へ」「次へ」が出て、閉じずに次のタスクへ移れる
+ * queue: 続けて進めるタスクの並び(#632)。渡すと、詳細に「前へ」「次へ」が出て、閉じずに次のタスクへ移れる。
+ * opts.stack: 開いている詳細の上に重ねて開く(#633。文の中の番号から開いた時)。元のタスクへ「戻る」で帰れる
  */
-export function openTask(id: string, initial?: ApiTask, queue?: string[]) {
-  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial, queue } }));
+export function openTask(id: string, initial?: ApiTask, queue?: string[], opts?: { stack?: boolean }) {
+  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial, queue, stack: opts?.stack } }));
 }
 
 /**
@@ -71,6 +72,34 @@ export function queueNeighbors(queue: string[], id: string): { prev: string | nu
   const at = list.indexOf(id);
   if (at < 0) return { prev: null, next: list[0] ?? null, at: -1, total: list.length };
   return { prev: at > 0 ? list[at - 1] : null, next: list[at + 1] ?? null, at, total: list.length };
+}
+
+/** 開いている詳細の状態。trail は、番号から開く前に見ていたタスク(古い順)。「戻る」で1つずつ帰る(#633) */
+export interface ModalState {
+  id: string | null;
+  queue: string[];
+  trail: string[];
+}
+/** 戻れる深さの上限(番号を行き来し続けても、覚えを増やし続けない) */
+export const MODAL_TRAIL_MAX = 20;
+
+/**
+ * 詳細を開く時の、次の状態。
+ * - 重ねて開く(stack)時は、今のタスクを trail に積み、並び(queue)は保つ。同じタスクなら何も変えない
+ * - ふつうに開く時は、trail を空にし、並びは渡された物に替える(渡されなければ外す)
+ */
+export function openModalState(s: ModalState, open: { id: string; queue?: string[]; stack?: boolean }): ModalState {
+  if (open.stack && s.id) {
+    if (open.id === s.id) return s;
+    return { id: open.id, queue: s.queue, trail: [...s.trail, s.id].slice(-MODAL_TRAIL_MAX) };
+  }
+  return { id: open.id, queue: open.queue ?? [], trail: [] };
+}
+
+/** 「戻る」: trail の最後のタスクへ帰る。帰る先が無ければ、そのまま */
+export function backModalState(s: ModalState): ModalState {
+  if (s.trail.length === 0) return s;
+  return { id: s.trail[s.trail.length - 1], queue: s.queue, trail: s.trail.slice(0, -1) };
 }
 
 // 1タップ完了の直後は、次の行が同じ位置に繰り上がる。二度打ちで次の行まで完了しないよう少し待つ

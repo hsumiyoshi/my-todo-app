@@ -208,14 +208,14 @@ const SINGLE_STATUSES = ["todo", "doing", "waiting"];
 export const MAX_SINGLES = 200;
 
 /**
- * 人間の番か(#632)。前提が終わっていて、次のどれかの時。
- * - 担当が人間で、誰か(何か)を待っていない
- * - 担当がAIで、AIの質問に答える番(判断待ち)か、AIの報告を選ぶ番(報告待ち)
+ * 人間の番か(#632)。終わっていないタスクで、次のどれかの時。
+ * - AIの質問に答える番(判断待ち)か、AIの報告を選ぶ番(報告待ち)。前提が終わっていなくても、答えるのは人間
+ * - 担当が人間で、前提が終わっていて、誰か(何か)を待っていない
  */
 function humanTurn(t: TaskRow, blocked: boolean): boolean {
-  if (RESOLVED.includes(t.status) || blocked) return false;
-  if (t.assigneeType === "human") return !isWaitingOn(t);
-  return t.status === "waiting" || isReportPending(t);
+  if (RESOLVED.includes(t.status)) return false;
+  if (t.status === "waiting" || isReportPending(t)) return true;
+  return !blocked && t.assigneeType === "human" && !isWaitingOn(t);
 }
 
 function toNode(t: TaskRow, blocked: boolean, waiting: number): GraphNode {

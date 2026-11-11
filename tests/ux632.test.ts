@@ -37,9 +37,12 @@ test("あなたの番: 前提が終わっていて、人間が動く番のカー
   const aiTodo = mkAi("1-3 AIが調べる");
   const aiAsked = mkAi("1-4 AIが質問した");
   const aiReported = mkAi("1-5 AIが報告した");
+  const blockedAsked = mkAi("1-6 前提待ちのまま、AIが質問した");
   const done = mk("0-0 終わった");
   const last = mk("9-9 最後");
   setPrerequisites(blocked.id, [root.id], AI);
+  setPrerequisites(blockedAsked.id, [root.id], AI);
+  askQuestion(blockedAsked.id, "先に決めておくことはありますか", ["ある", "ない"], AI);
   setPrerequisites(last.id, [mineReady.id, held.id, aiTodo.id, aiAsked.id, aiReported.id, done.id, blocked.id], AI);
   updateTask(done.id, { status: "done" }, "human");
   updateTask(aiAsked.id, { status: "doing" }, AI);
@@ -56,6 +59,7 @@ test("あなたの番: 前提が終わっていて、人間が動く番のカー
   assert.equal(by.get(aiAsked.id)!.status, "waiting");
   assert.equal(by.get(aiAsked.id)!.mine, true, "AIの質問に答える番");
   assert.equal(by.get(aiReported.id)!.mine, true, "AIの報告を選ぶ番");
+  assert.deepEqual([by.get(blockedAsked.id)!.blocked, by.get(blockedAsked.id)!.mine], [true, true], "前提が終わっていなくても、質問に答えるのは人間");
   assert.equal(by.get(done.id)!.mine, false, "終わった物");
   assert.equal(by.get(last.id)!.mine, false);
 });

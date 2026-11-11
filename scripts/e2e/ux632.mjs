@@ -1,0 +1,274 @@
+import { chromium } from "playwright-core";
+// #632: 依存図からタスクを続けて進める(あなたの番・単発のタスク・前へ/次へ・読む欄と書く欄の2列・送って AI に渡す)
+// #633: 文の中のタスクの番号(#616)から、そのタスクを開く(元のタスクへ戻れる)
+// scripts/e2e/run.sh から起動する
+const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
+const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
+const SP = new URL("./out", import.meta.url).pathname;
+let fail = 0;
+const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+const BIZ = "claude-code:haruki";
+const api = (method, path, data, actor) =>
+  fetch(`${B}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${TOKEN}`, ...(actor ? { "X-Actor-Id": actor } : {}), "Content-Type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+const mcp = async (actor, name, args) => {
+  const text = await fetch(`${B}/api/mcp`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": actor, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  }).then((r) => r.text());
+  const line = text.split("\n").find((l) => l.startsWith("data:"));
+  const res = JSON.parse(line.slice(5)).result;
+  return res.isError ? { error: res.content[0].text } : JSON.parse(res.content[0].text);
+};
+const mk = async (title, extra = {}, actor = BIZ) =>
+  (await (await api("POST", "/api/tasks", { title, status: "todo", project: "u632", assigneeType: "human", ...extra }, actor)).json()).task;
+const getTask = async (id) => (await api("GET", `/api/tasks/${id}`)).json();
+const deps = (t, on) => api("PUT", `/api/tasks/${t.id}/deps`, { dependsOn: on.map((x) => x.id) }, BIZ);
+
+// --- 作り物の計画(事業AIが作った形)と、単発のタスク ---
+// 図は、同じ段の中を番号の若い順に並べる。続けて進める並びも、その順(a → b → 単発)になる
+const a = await mk("【店】0-1 売る物を決める");
+const b = await mk("【店】0-2 値段を決める", { description: "## 決めること\n\n値段の決まり" });
+const described = await api(
+  "PATCH",
+  `/api/tasks/${a.id}`,
+  {
+    description: `## 決めること\n\n1. 売る物\n2. 道具\n\n次の段は **タスク#${b.seq}** です。無い番号は #99999 です。PR #${b.seq} は番号にしません。\n\n${"背景の説明が続きます。".repeat(40)}`,
+  },
+  BIZ
+);
+check("the business AI writes the description", described.status === 200, String(described.status));
+const c = await mk("【店】1-1 仕入れ先を調べる", { assigneeType: "ai", assigneeId: BIZ });
+const d = await mk("【店】1-2 見本を取り寄せる");
+await deps(c, [a]);
+await deps(d, [c, b]);
+
+// --- PC ---
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const p = await ctx.newPage();
+const errors = [];
+p.on("pageerror", (e) => errors.push(String(e)));
+const settle = (page = p, ms = 600) => page.waitForTimeout(ms);
+const human = (page, method, path, data) =>
+  page.evaluate(async ([method, path, data]) => {
+    const r = await fetch(path, { method, headers: data ? { "content-type": "application/json" } : {}, body: data ? JSON.stringify(data) : undefined });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  }, [method, path, data]);
+// 単発のタスクは、人間が画面から作った形にする(名前の無い鍵では書けない)
+await p.goto(`${B}/deps`);
+const mkHuman = async (title, extra = {}) => (await human(p, "POST", "/api/tasks", { title, status: "todo", project: "u632", ...extra })).body?.task;
+const s1 = await mkHuman("単発: 書類を集める");
+const s2 = await mkHuman("単発: Inbox の物", { status: "inbox" });
+check("the seed is filed", [a, b, c, d, s1, s2].every((t) => t?.id), JSON.stringify([a, b, c, d, s1, s2].map((t) => t?.seq)));
+check("the single tasks are the human's", s1?.createdBy === "human" && s1?.assigneeType === "human" && s2?.status === "inbox", JSON.stringify([s1?.createdBy, s1?.assigneeType, s2?.status]));
+const openDeps = async (page = p) => {
+  await page.goto(`${B}/deps`);
+  await page.locator(".deps-toolbar").waitFor();
+  await page.locator(".deps-toolbar select").selectOption("u632");
+  await settle(page);
+};
+const card = (page, t) => page.locator(".dep-node", { hasText: t.title });
+const title = (page = p) => page.locator(".task-modal .title-input").inputValue();
+const navAt = (page = p) => page.locator(".modal-nav-at").textContent();
+
+await openDeps();
+const alias = await human(p, "PUT", "/api/ai-sessions", { id: BIZ, alias: "事業AI" });
+check("the human names the business AI", alias.status === 200, JSON.stringify(alias));
+check("pc: the chain shows four cards", (await p.locator(".deps-canvas .dep-node").count()) === 4);
+check("pc: the human's ready cards carry the turn mark", (await card(p, a).locator(".dep-mine").count()) === 1 && (await card(p, b).locator(".dep-mine").count()) === 1);
+check("pc: the AI's card carries no turn mark", (await card(p, c).locator(".dep-mine").count()) === 0);
+check("pc: a blocked card carries no turn mark", (await card(p, d).locator(".dep-mine").count()) === 0);
+check("pc: the summary counts the turn marks", ((await p.locator(".deps-key.mine").textContent()) ?? "").trim() === "● あなたの番 2", await p.locator(".deps-key.mine").textContent());
+check("pc: single tasks are hidden at first", (await p.locator(".deps-singles").count()) === 0);
+
+await p.getByLabel("単発のタスクも出す").check();
+await p.locator(".deps-singles .dep-node").first().waitFor();
+check("pc: the toggle lists tasks without arrows", (await p.locator(".deps-singles .dep-node", { hasText: s1.title }).count()) === 1);
+check("pc: inbox tasks are not listed as single tasks", (await p.locator(".dep-node", { hasText: s2.title }).count()) === 0);
+check("pc: chained tasks are not repeated as single tasks", (await p.locator(".deps-singles .dep-node", { hasText: a.title }).count()) === 0);
+check("pc: the summary counts single tasks too", ((await p.locator(".deps-key.mine").textContent()) ?? "").trim() === "● あなたの番 3", await p.locator(".deps-key.mine").textContent());
+await p.screenshot({ path: `${SP}/ux632-pc-deps.png` });
+await openDeps();
+check("pc: the toggle is remembered after a reload", (await p.getByLabel("単発のタスクも出す").isChecked()) && (await p.locator(".deps-singles .dep-node").count()) >= 1);
+
+// --- 2列の詳細と、前へ/次へ ---
+await card(p, a).click();
+await p.locator(".task-modal .detail-side").waitFor();
+await settle();
+const mainBox = await p.locator(".task-modal .detail-main").boundingBox();
+const sideBox = await p.locator(".task-modal .detail-side").boundingBox();
+check("pc: the comments sit right of the description", sideBox.x >= mainBox.x + mainBox.width - 2 && Math.abs(sideBox.y - mainBox.y) < 80, JSON.stringify({ mainBox, sideBox }));
+const boxOf = (sel) => p.locator(sel).first().boundingBox();
+const commentBox = await boxOf(".task-modal .comment-box textarea");
+check("pc: the comment box is on screen without scrolling", commentBox.y > 0 && commentBox.y + commentBox.height < 900, JSON.stringify(commentBox));
+check("pc: the description is long enough to scroll", mainBox.height > 0 && (await p.locator(".task-modal .desc-render").count()) === 1);
+await p.locator(".modal-overlay").evaluate((el) => el.scrollTo({ top: 400 }));
+await settle(p, 300);
+const stuck = await boxOf(".task-modal .comment-box textarea");
+check("pc: the comment box stays on screen while the description scrolls", stuck.y >= 0 && stuck.y + stuck.height < 900, JSON.stringify(stuck));
+await p.locator(".modal-overlay").evaluate((el) => el.scrollTo({ top: 0 }));
+check("pc: the modal shows the place in the queue", (await navAt()) === "1 / 3", await navAt());
+check("pc: there is no previous task at the head", await p.getByLabel("前のタスクへ").isDisabled());
+await p.getByLabel("次のタスクへ").click();
+await settle();
+check("pc: next moves to the next card in turn", (await title()) === b.title && (await navAt()) === "2 / 3", await title());
+await p.getByLabel("次のタスクへ").click();
+await settle();
+check("pc: next reaches the single task", (await title()) === s1.title && (await navAt()) === "3 / 3", await title());
+check("pc: there is no next task at the tail", await p.getByLabel("次のタスクへ").isDisabled());
+await p.getByLabel("前のタスクへ").click();
+await settle();
+await p.getByLabel("前のタスクへ").click();
+await settle();
+check("pc: previous goes back to the head", (await title()) === a.title && (await navAt()) === "1 / 3", await title());
+
+// --- #633: 文の中の番号から開く ---
+const refs = p.locator(".task-modal .desc-render .task-ref");
+check("pc: task numbers in the description become links, PR numbers do not", JSON.stringify(await refs.allTextContents()) === JSON.stringify([`#${b.seq}`, "#99999"]), JSON.stringify(await refs.allTextContents()));
+check("pc: a number inside bold text is a link too", (await p.locator(".task-modal .desc-render strong .task-ref").count()) === 1);
+await refs.first().click();
+await settle();
+check("pc: clicking a number opens that task", (await title()) === b.title, await title());
+check("pc: the opened task offers a way back", (await p.locator(".modal-back").count()) === 1);
+await p.screenshot({ path: `${SP}/ux632-pc-ref.png` });
+await p.locator(".modal-back").click();
+await settle();
+check("pc: back returns to the task that held the number", (await title()) === a.title && (await p.locator(".modal-back").count()) === 0, await title());
+check("pc: clicking a number did not start editing the description", (await p.locator(".task-modal .desc-input").count()) === 0 && (await p.locator(".task-modal .desc-render").count()) === 1);
+check("pc: the queue survives the detour", (await navAt()) === "1 / 3", await navAt());
+await refs.nth(1).click();
+await p.locator(".app-toast", { hasText: "見つかりません" }).waitFor({ timeout: 5000 }).catch(() => {});
+check("pc: an unknown number says so and stays", (await p.locator(".app-toast", { hasText: "#99999 のタスクは見つかりません" }).count()) === 1 && (await title()) === a.title);
+
+// --- 送って AI に渡す ---
+const handBtn = p.locator(".task-modal .hand-over-btn");
+check("pc: a task made by a named AI is handed back to that AI", (await handBtn.textContent()) === "「事業AI」に渡す", await handBtn.textContent());
+await p.locator(".task-modal .comment-box textarea").fill("売る物は、革の小物にします");
+check("pc: the button says it sends the text too", (await handBtn.textContent()) === "送って「事業AI」に渡す", await handBtn.textContent());
+await p.screenshot({ path: `${SP}/ux632-pc-modal.png` });
+await handBtn.click();
+await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).waitFor();
+await settle(p, 1500);
+let ta = await getTask(a.id);
+const commentsOf = (t) => (t.activity ?? []).filter((x) => x.action === "comment").map((x) => JSON.parse(x.detail ?? "{}").text);
+check("pc: the text is posted as a comment", commentsOf(ta).includes("売る物は、革の小物にします"), JSON.stringify(commentsOf(ta)));
+check("pc: the task is handed to the business AI", ta.task.assigneeType === "ai" && ta.task.assigneeId === BIZ && ta.task.status === "todo", JSON.stringify([ta.task.assigneeType, ta.task.assigneeId, ta.task.status]));
+check("pc: the hand-over button leaves once the AI has the task", (await p.locator(".task-modal .hand-over").count()) === 0);
+check("pc: the comment box is emptied", (await p.locator(".task-modal .comment-box textarea").inputValue()) === "");
+await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).getByRole("button", { name: "取り消す" }).click();
+await settle(p, 1500);
+ta = await getTask(a.id);
+check("pc: undo gives the task back to the human", ta.task.assigneeType === "human" && (await p.locator(".task-modal .hand-over").count()) === 1, JSON.stringify([ta.task.assigneeType, ta.task.assigneeId]));
+check("pc: undo keeps the comment", commentsOf(ta).includes("売る物は、革の小物にします"));
+
+// 人間が作った単発: 渡す先は AI(どれでも)。選び直すと覚える
+await p.getByLabel("次のタスクへ").click();
+await settle();
+await p.getByLabel("次のタスクへ").click();
+await settle();
+check("pc: the queue reaches the single task again", (await title()) === s1.title, await title());
+check("pc: a task made by the human goes to any AI at first", (await handBtn.textContent()) === "「AI(どれでも)」に渡す", await handBtn.textContent());
+await p.locator(".task-modal .hand-over-to").selectOption(BIZ);
+check("pc: picking another AI renames the button", (await handBtn.textContent()) === "「事業AI」に渡す", await handBtn.textContent());
+check("pc: the pick is remembered on this device", (await p.evaluate(() => localStorage.getItem("todo:hand-to"))) === BIZ);
+await handBtn.click();
+await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).waitFor();
+await settle(p, 1500);
+const ts1 = await getTask(s1.id);
+check("pc: handing over without text only changes the assignee", ts1.task.assigneeType === "ai" && ts1.task.assigneeId === BIZ && commentsOf(ts1).length === 0, JSON.stringify([ts1.task.assigneeType, commentsOf(ts1)]));
+await p.locator(".modal-close").click();
+await settle(p, 300);
+
+// Inbox の物は、渡すと Todo へ移る。並びを渡さずに開いた詳細には、前へ/次へが出ない
+const openById = (page, id) => page.evaluate((id) => window.dispatchEvent(new CustomEvent("todo:open-task", { detail: { id } })), id);
+await openById(p, s2.id);
+await p.locator(".task-modal .hand-over-btn").waitFor();
+await settle();
+check("pc: a task opened without a queue has no previous/next", (await p.locator(".modal-nav").count()) === 0);
+check("pc: the remembered AI is offered for the next task", (await handBtn.textContent()) === "「事業AI」に渡す", await handBtn.textContent());
+await handBtn.click();
+await p.locator(".app-toast", { hasText: "Todo に移しました" }).waitFor();
+await settle(p, 1500);
+const ts2 = await getTask(s2.id);
+check("pc: an inbox task moves to Todo when handed over", ts2.task.status === "todo" && ts2.task.assigneeType === "ai", JSON.stringify([ts2.task.status, ts2.task.assigneeType]));
+await p.locator(".modal-close").click();
+await settle(p, 300);
+
+// AI の担当の物には、渡すボタンを出さない。質問の文の番号もリンクになる
+const asked = await mcp(BIZ, "ask_human", { task_id: c.id, question: `タスク#${a.seq} を先に決めてください。どちらにしますか`, options: ["A", "B"] });
+check("the business AI asks a question that names another task", !asked.error, JSON.stringify(asked).slice(0, 200));
+await openById(p, c.id);
+await p.locator(".task-modal .question-text").first().waitFor();
+await settle();
+check("pc: a task the AI holds has no hand-over button", (await p.locator(".task-modal .hand-over").count()) === 0);
+check("pc: task numbers in a question are links", JSON.stringify(await p.locator(".task-modal .question-text .task-ref").allTextContents()) === JSON.stringify([`#${a.seq}`]));
+await p.locator(".task-modal .question-text .task-ref").click();
+await settle();
+check("pc: a number in a question opens that task, with a way back", (await title()) === a.title && (await p.locator(".modal-back").count()) === 1, await title());
+await p.locator(".modal-close").click();
+await settle(p, 300);
+await openById(p, a.id);
+await p.locator(".task-modal .detail-side").waitFor();
+check("pc: closing forgets the way back", (await p.locator(".modal-back").count()) === 0);
+await p.locator(".modal-close").click();
+
+// 図に戻ると、質問の付いた AI のカードが「あなたの番」になっている
+await openDeps();
+check("pc: a card whose AI asked a question becomes the human's turn", (await card(p, c).locator(".dep-mine").count()) === 1);
+
+// 中くらいの幅では、今までどおり縦に並ぶ
+await p.setViewportSize({ width: 1000, height: 800 });
+await openById(p, b.id);
+await p.locator(".task-modal .detail-side").waitFor();
+await settle();
+const mm = await p.locator(".task-modal .detail-main").boundingBox();
+const ms = await p.locator(".task-modal .detail-side").boundingBox();
+check("medium width: the detail stays in one column", ms.y >= mm.y + mm.height - 2 && Math.abs(ms.x - mm.x) < 4, JSON.stringify({ mm, ms }));
+await p.locator(".modal-close").click();
+check("pc: no page errors", errors.length === 0, JSON.stringify(errors));
+
+// --- スマホ ---
+const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+await mctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const m = await mctx.newPage();
+const merrors = [];
+m.on("pageerror", (e) => merrors.push(String(e)));
+await openDeps(m);
+await m.getByLabel("単発のタスクも出す").check();
+await m.locator(".deps-singles").waitFor().catch(() => {});
+await settle(m);
+const scrollW = () => m.evaluate(() => document.documentElement.scrollWidth);
+check("phone: the page is not widened", (await scrollW()) <= 390, String(await scrollW()));
+await card(m, b).scrollIntoViewIfNeeded();
+await card(m, b).tap();
+await m.locator(".task-modal .detail-side").waitFor();
+await settle(m);
+const pm = await m.locator(".task-modal .detail-main").boundingBox();
+const ps = await m.locator(".task-modal .detail-side").boundingBox();
+check("phone: the detail stays in one column", ps.y >= pm.y + pm.height - 2, JSON.stringify({ pm, ps }));
+const navBox = await m.locator(".modal-nav").boundingBox();
+const headBox = await m.locator(".task-modal .modal-head").boundingBox();
+const closeBox = await m.locator(".task-modal .modal-close").boundingBox();
+check("phone: previous/next sits above the heading row without overlap", navBox.y + navBox.height <= headBox.y + 1, JSON.stringify({ navBox, headBox }));
+check("phone: previous/next does not cover the close button", navBox.x + navBox.width <= closeBox.x + 1, JSON.stringify({ navBox, closeBox }));
+const nextBox = await m.getByLabel("次のタスクへ").boundingBox();
+check("phone: the next button is at least 44px tall", nextBox.height >= 44, JSON.stringify(nextBox));
+await m.locator(".task-modal .hand-over-btn").scrollIntoViewIfNeeded();
+const hb = await m.locator(".task-modal .hand-over-btn").boundingBox();
+const pick = await m.locator(".task-modal .hand-over-pick").boundingBox();
+check("phone: the hand-over button and its picker are at least 44px", hb.height >= 44 && pick.width >= 44 && pick.height >= 44, JSON.stringify({ hb, pick }));
+check("phone: the hand-over row stays inside the screen", hb.x >= 0 && pick.x + pick.width <= 390, JSON.stringify({ hb, pick }));
+check("phone: the modal is not widened", (await scrollW()) <= 390, String(await scrollW()));
+await m.screenshot({ path: `${SP}/ux632-phone-modal.png` });
+check("phone: no page errors", merrors.length === 0, JSON.stringify(merrors));
+
+await browser.close();
+console.log(fail === 0 ? "ALL PASS" : `${fail} FAILED`);
+process.exit(fail === 0 ? 0 : 1);

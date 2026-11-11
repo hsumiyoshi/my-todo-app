@@ -2,29 +2,47 @@
 
 import React from "react";
 import ExternalLink from "./ExternalLink";
+import TaskRefLink from "./TaskRefLink";
+import { isTaskRefAt, splitTaskRefs } from "@/lib/taskRefs";
 
 /**
  * コメント本文の軽量レンダラー。外部ライブラリなしで
- * ```コードブロック``` / `インラインコード` / **太字** / URL自動リンク / 「- 」箇条書き / 「| 」の表
+ * ```コードブロック``` / `インラインコード` / **太字** / URL自動リンク / 「- 」箇条書き / 「| 」の表 / タスクの番号(#616。#633)
  * だけを解釈する。Reactノードとして組み立てるのでXSSの心配はない。
  */
 
-const INLINE_RE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>"')\]]+)/g;
+const INLINE_RE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>"')\]]+|#\d{1,5}(?![\w]))/g;
+
+/** 飾りの無い文(質問の文・報告の頭)の中の、タスクの番号だけをリンクにする(#633) */
+export function TextWithTaskRefs({ text }: { text: string }) {
+  return (
+    <>
+      {splitTaskRefs(text).map((part, i) =>
+        part.seq === null ? <React.Fragment key={i}>{part.text}</React.Fragment> : <TaskRefLink key={i} seq={part.seq} />
+      )}
+    </>
+  );
+}
 
 function renderInline(text: string, keyBase: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
-  INLINE_RE.lastIndex = 0;
-  while ((m = INLINE_RE.exec(text)) !== null) {
+  // 呼び出しごとに自分の正規表現を持つ(太字の中を同じ関数で読むので、位置の覚えを共有すると外側の読みが狂う)
+  const re = new RegExp(INLINE_RE.source, "g");
+  while ((m = re.exec(text)) !== null) {
     if (m.index > last) nodes.push(text.slice(last, m.index));
     const tok = m[0];
     const key = `${keyBase}-${i++}`;
     if (tok.startsWith("`")) {
       nodes.push(<code key={key}>{tok.slice(1, -1)}</code>);
     } else if (tok.startsWith("**")) {
-      nodes.push(<strong key={key}>{tok.slice(2, -2)}</strong>);
+      // 太字の中の番号や URL もリンクにする(AIは「**タスク#616**」のように強調して書く)
+      nodes.push(<strong key={key}>{renderInline(tok.slice(2, -2), key)}</strong>);
+    } else if (tok.startsWith("#")) {
+      // 「##」・色の指定・PR の番号は、番号と見ない(文字のまま出す)
+      nodes.push(isTaskRefAt(text, m.index) ? <TaskRefLink key={key} seq={Number(tok.slice(1))} /> : tok);
     } else {
       nodes.push(
         <ExternalLink key={key} href={tok}>
