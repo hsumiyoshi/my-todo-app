@@ -30,7 +30,7 @@ import {
   type PendingPush,
   type PolicyState,
 } from "../lib/pushPolicy";
-import { flushDuePushes, notifyHuman, pendingPushes, prunePushLog, pushCounts, setPushTransport } from "../lib/pushQueue";
+import { flushDuePushes, nextTimerMs, notifyHuman, pendingPushes, prunePushLog, pushCounts, setPushTransport } from "../lib/pushQueue";
 import { computeStats } from "../lib/stats";
 
 const MIN = 60_000;
@@ -300,6 +300,26 @@ test("画面を見ている最中: すぐ送らず、3分後に確かめる。�
   assert.equal(await notifyHuman("report", text(7), at(12, 5)), "hold-bundle");
   assert.equal(await flushDuePushes(at(12, 31)), 1);
   assert.deepEqual(sent.slice(2), [text(6), text(7)]);
+});
+
+test("次に確かめるタイマー: いちばん早い物の時刻に掛ける。まとめを待つ報告は、30分の間隔まで確かめ直さない", async () => {
+  clear();
+  assert.equal(await notifyHuman("report", text(1), at(10, 0)), "send");
+  // 画面を見ている間の報告は、3分後に見たかを確かめる物として持つ。ただし、前の報告から30分は送れない
+  markHumanSeen(at(10, 5).getTime() - 30_000, true);
+  assert.equal(await notifyHuman("report", text(2), at(10, 5)), "hold-active");
+  assert.equal(nextTimerMs(), at(10, 30).getTime(), "送れる時刻(前の報告の30分後)まで、確かめ直さない");
+  // 質問は、まとめの間隔を待たない。3分後に確かめる
+  assert.equal(await notifyHuman("question", text(3, "質問"), at(10, 6)), "hold-active");
+  assert.equal(nextTimerMs(), at(10, 9).getTime());
+  // 質問を送った後は、残った報告の時刻に掛け直す(過ぎた時刻のまま、1秒ごとに確かめ続けない)
+  assert.equal(await flushDuePushes(at(10, 9)), 1);
+  assert.deepEqual(sent.at(-1), text(3, "質問"));
+  assert.equal(nextTimerMs(), at(10, 30).getTime());
+  // 持っている物が無くなれば、タイマーを外す
+  assert.equal(await flushDuePushes(at(10, 30)), 1);
+  assert.deepEqual(pendingPushes(), []);
+  assert.equal(nextTimerMs(), null);
 });
 
 test("PC で画面を開いたまま離れた時: 読み直しだけが続いても、通知は止めない", async () => {

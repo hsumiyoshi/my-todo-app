@@ -98,12 +98,19 @@ function seenAfter(createdMs: number): boolean {
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+let timerAtMs: number | null = null;
+/** テスト用: タイマーを掛けてある時刻(掛けていなければ null) */
+export function nextTimerMs(): number | null {
+  return timerAtMs;
+}
 /** 次に確かめる時刻に、タイマーを掛け直す(サーバーが起きている間だけ効く) */
 function schedule(now: Date): void {
   if (timer) clearTimeout(timer);
   timer = null;
+  timerAtMs = null;
   const at = nextCheckMs(pendingPushes(), { nowMs: now.getTime(), lastBundleMs: lastBundleMs() });
   if (at === null) return;
+  timerAtMs = at;
   // setTimeout の上限(約24日)を超えない。1日より先には掛けない
   timer = setTimeout(() => void flushDuePushes().catch(() => {}), Math.min(at - now.getTime(), 86_400_000));
   timer.unref?.();
