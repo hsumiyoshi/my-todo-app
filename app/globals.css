@@ -12186,6 +12186,11 @@ body {
 .deps-region .deps-canvas {
   min-width: 0;
 }
+/* 同じ計画の、つながっていない連なりの間(#649)。間に矢印が無い事が分かるように、領域の幅いっぱいの点線で区切る */
+.deps-region-split {
+  margin: 14px 0;
+  border-top: 1px dotted var(--border-strong);
+}
 /* 同じ計画の、矢印の無い段。連なりの下に、点線で区切って置く。図を横に送っても、見える幅に留める */
 .deps-region-rest {
   position: sticky;

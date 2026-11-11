@@ -75,7 +75,16 @@ const Z = await mk("【練習】よその段", { project: "v637" });
 // 連なり【渡り】と同じ【名前】の、矢印の無い段(AIの担当)。連なりの領域に入る。V は別のプロジェクト
 const W = await mk("【渡り】荷物を量る", ai);
 const V = await mk("【渡り】よその荷物", { project: "v637", ...ai });
-const all = [A, Bt, C, D, E, R, L, T, G, PARENT, H, K, X, Y, Z, W, V];
+// 同じ計画【組立】の、矢印でつながっていない連なりが2本(#649)。ほかの確かめに混ざらないよう、別のプロジェクトに置く
+const w649 = { project: "w649" };
+const N1 = await mk("【組立】1 部品を買う", w649);
+const N2 = await mk("【組立】2 脚を付ける", w649);
+await deps(N2, [N1]);
+const M1 = await mk("【組立】説明書を読む", { ...w649, ...ai });
+const M2 = await mk("【組立】動かしてみる", w649);
+await deps(M2, [M1]);
+const M3 = await mk("【組立】道具を借りる", w649);
+const all = [A, Bt, C, D, E, R, L, T, G, PARENT, H, K, X, Y, Z, W, V, N1, N2, M1, M2, M3];
 check("the seed is filed", all.every((t) => t?.id), JSON.stringify(all.map((t) => t?.seq)));
 const gDone = await human(p, "PATCH", `/api/tasks/${G.id}`, { status: "done" });
 check("the human finishes one step of the plan", gDone.status === 200, JSON.stringify(gDone.status));
@@ -135,6 +144,7 @@ check("pc: cards in a region drop the plan name the heading already says", same(
 check("pc: a step of the same plan without arrows joins the region", same((await wataru.locator(".deps-region-rest .dep-node-title").allTextContents()).map((s) => s.trim()), ["荷物を量る"]) && (await regionText(wataru.locator(".deps-region-rest-title"))) === "矢印なし 1件", JSON.stringify(await wataru.locator(".deps-region-rest .dep-node-title").allTextContents()));
 check("pc: the joined step is not repeated in a frame", (await groups.locator(".dep-node", { hasText: "荷物を量る" }).count()) === 0 && (await p.locator(".dep-node", { hasText: "荷物を量る" }).count()) === 1);
 check("pc: a region without such steps has no lower part", (await shelf.locator(".deps-region-rest").count()) === 0);
+check("pc: a region with a single chain has one canvas and no separator", (await wataru.locator(".deps-canvas").count()) === 1 && (await p.locator(".deps-region-split").count()) === 0);
 const regionBox = await wataru.boundingBox();
 const lastCard = await card(p, C).boundingBox();
 check("pc: the region's border wraps its whole chain", lastCard.x + lastCard.width <= regionBox.x + regionBox.width && lastCard.y + lastCard.height <= regionBox.y + regionBox.height && lastCard.y >= regionBox.y, JSON.stringify({ regionBox, lastCard }));
@@ -268,6 +278,50 @@ check("pc: the project filter narrows a frame to its steps", (await p.locator(".
 check("pc: the list follows the project filter", same(await rowTitles(), [Z.title]), JSON.stringify(await rowTitles()));
 // 連なりのカードが絞りで消えても、領域に入った矢印の無い段は出す(絞ると消える、を防ぐ)
 check("pc: a joined step survives a filter that hides its chain", (await p.locator(".deps-region").count()) === 1 && (await p.locator(".deps-region .deps-canvas").count()) === 0 && same((await p.locator(".deps-region-rest .dep-node-title").allTextContents()).map((s) => s.trim()), ["よその荷物"]), JSON.stringify(await p.locator(".deps-region-rest .dep-node-title").allTextContents()));
+
+// --- #649: 同じ計画の連なりが2本あっても、領域は1つ。見出しと矢印の無い段は1度だけ出す ---
+await p.locator(".deps-toolbar select").selectOption("w649");
+await settle();
+const kumi = p.locator(".deps-region");
+const kumiNames = (await p.locator(".deps-region-name").allTextContents()).map((s) => s.trim());
+check("pc: two unlinked chains of one plan share a single region", (await kumi.count()) === 1 && same(kumiNames, ["【組立】"]), JSON.stringify({ regions: await kumi.count(), kumiNames }));
+const kumiParts = await kumi.locator(".deps-canvas").evaluateAll((els) =>
+  els.map((el) => {
+    const b = el.getBoundingClientRect();
+    return { titles: [...el.querySelectorAll(".dep-node-title")].map((t) => t.textContent.trim()), edges: el.querySelectorAll(".dep-edge").length, top: b.top, bottom: b.bottom };
+  })
+);
+check(
+  "pc: the shared region draws each chain on its own canvas",
+  same(kumiParts.map((part) => part.titles.join("→")).sort(), ["1 部品を買う→2 脚を付ける", "説明書を読む→動かしてみる"]) && kumiParts.every((part) => part.edges === 1),
+  JSON.stringify(kumiParts)
+);
+check("pc: the chains of one region are stacked without overlap", kumiParts.length === 2 && kumiParts[0].bottom <= kumiParts[1].top, JSON.stringify(kumiParts));
+// 間に矢印が無い事が分かるように、連なりの間を点線で区切る。線は、領域の幅いっぱいに引く
+const kumiSplit = await kumi.locator(".deps-region-split").evaluateAll((els) =>
+  els.map((el) => {
+    const b = el.getBoundingClientRect();
+    const r = el.closest(".deps-region").getBoundingClientRect();
+    return { top: b.top, width: b.width, room: r.width, style: getComputedStyle(el).borderTopStyle };
+  })
+);
+check(
+  "pc: a dotted line separates the chains of one region",
+  kumiSplit.length === 1 && kumiSplit[0].style === "dotted" && kumiSplit[0].top >= kumiParts[0].bottom + 8 && kumiSplit[0].top <= kumiParts[1].top - 8 && kumiSplit[0].width >= kumiSplit[0].room - 30,
+  JSON.stringify({ kumiSplit, kumiParts })
+);
+check("pc: the shared heading counts both chains and the step without arrows", (await regionText(kumi.locator(".deps-region-count"))) === "済み 0/5 · あなたの番 2件", await regionText(kumi.locator(".deps-region-count")));
+const kumiRestTop = (await kumi.locator(".deps-region-rest").boundingBox())?.y ?? -1;
+check(
+  "pc: the step without arrows appears once, below both chains",
+  same((await kumi.locator(".deps-region-rest .dep-node-title").allTextContents()).map((s) => s.trim()), ["道具を借りる"]) && (await p.locator(".dep-node", { hasText: "道具を借りる" }).count()) === 1 && kumiParts.length === 2 && kumiRestTop >= kumiParts[1].bottom,
+  JSON.stringify({ kumiRestTop, kumiParts })
+);
+check("pc: every card of both chains can be opened from the shared region", (await kumi.locator(".deps-canvas .dep-node").count()) === 4 && (await p.locator(".deps-group").count()) === 0, String(await kumi.locator(".deps-canvas .dep-node").count()));
+await card(p, M2).click();
+await p.locator(".task-modal").waitFor();
+check("pc: a card of the second chain opens its task", (await title()) === M2.title, await title());
+await closeModal();
 
 // --- 図の中の場所へ動く(枠の中だけが動く) ---
 await p.setViewportSize({ width: 1440, height: 560 });
