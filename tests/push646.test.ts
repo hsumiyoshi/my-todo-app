@@ -9,7 +9,9 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
 import { addComment, completeTask, createTask } from "../lib/tasks";
 import { askQuestion } from "../lib/questions";
-import { markHumanSeen, resetHumanSeen } from "../lib/humanSeen";
+import { NextRequest } from "next/server";
+import { authenticateApi, issueSession, SESSION_COOKIE } from "../lib/auth";
+import { lastHumanSeenMs, markHumanSeen, resetHumanSeen } from "../lib/humanSeen";
 import type { PushPayload } from "../lib/push";
 import {
   ACTIVE_RECHECK_MIN,
@@ -231,6 +233,12 @@ test("夜: 何も送らず、朝のリマインドに件数だけを足す。見
   markHumanSeen(at(2, 30, 18).getTime());
   assert.equal(takeNightLine(at(7, 37, 18)), null);
   assert.deepEqual(pendingPushes(), []);
+  // 夜の分を持っていても、朝7時を過ぎた報告は、すぐ送る(夜の分は、まとめ待ちに数えない)
+  await notifyHuman("report", text(61), at(3, 0, 18));
+  assert.equal(await notifyHuman("report", text(62), at(7, 10, 18)), "send");
+  assert.deepEqual(sent.at(-1), text(62));
+  assert.deepEqual(pendingKinds(), [["report", "night"]]);
+  assert.equal(takeNightLine(at(7, 37, 18)), "🌙 夜の間のAI: 報告1件");
   // 昼に持った物(まとめ待ち)は、朝の行に入れない
   await notifyHuman("report", text(7), at(22, 0, 18));
   await notifyHuman("report", text(8), at(22, 10, 18));
@@ -268,9 +276,19 @@ test("画面を見ている最中: すぐ送らず、3分後に確かめる。�
   assert.equal(await flushDuePushes(at(11, 2)), 0);
   assert.equal(await flushDuePushes(at(11, 3)), 2);
   assert.deepEqual(sent, [text(3, "質問"), text(4)]);
+  // 持っている質問は、報告の「先に持っている物」に数えない(質問を待つ間も、初めの報告はすぐ送る)
+  markHumanSeen(at(11, 4).getTime());
+  assert.equal(await notifyHuman("question", text(41, "質問"), at(11, 5)), "hold-active");
+  resetHumanSeen();
+  getDb().run(sql`DELETE FROM meta WHERE key = 'push.lastBundleAt'`);
+  assert.equal(await notifyHuman("report", text(42), at(11, 6)), "send");
+  assert.deepEqual(pendingKinds(), [["question", "active"]]);
+  assert.equal(await flushDuePushes(at(11, 8)), 1);
+  assert.deepEqual(sent.slice(2), [text(42), text(41, "質問")]);
+  sent.length = 2;
   // 画面の行き来の記録でも、見たと分かる(サーバーを作り直して、覚えが消えた時)
   resetHumanSeen();
-  await notifyHuman("report", text(5), at(11, 10));
+  assert.equal(await notifyHuman("report", text(5), at(11, 10)), "hold-bundle", "11:06 に送ったので、30分は持つ");
   assert.deepEqual(pendingKinds(), [["report", "bundle"]]);
   getDb().run(sql`INSERT INTO page_views (at, kind, path, device, app, sid) VALUES (${at(11, 20).toISOString()}, 'view', '/ai', 'phone', 1, 's1')`);
   assert.equal(await flushDuePushes(at(11, 40)), 0);
@@ -299,8 +317,14 @@ test("数の記録: 出来事・送った通知・朝に回した数・見て捨
   await notifyHuman("report", text(7), at(1, 0, 22));
   takeNightLine(at(7, 37, 22));
   assert.deepEqual(pushCounts(7, at(8, 0, 22)), { events: 7, pushes: 3, digest: 1, seen: 2, bundled: 2 });
-  // 期間で絞る。古い記録は消す
+  // 期間で絞る
   assert.deepEqual(pushCounts(1, at(8, 0, 22)), { events: 1, pushes: 0, digest: 1, seen: 0, bundled: 0 });
+  // 持っていた1件を、後から1通で送った時も、通知の数に入れる(まとめには数えない)
+  await notifyHuman("report", text(8), at(10, 0, 22));
+  await notifyHuman("report", text(9), at(10, 5, 22));
+  await flushDuePushes(at(10, 35, 22));
+  assert.deepEqual(pushCounts(1, at(11, 0, 22)), { events: 3, pushes: 2, digest: 1, seen: 0, bundled: 0 });
+  // 古い記録は消す
   const columns = getDb().all<{ name: string }>(sql`SELECT name FROM pragma_table_info('push_log')`).map((c) => c.name);
   assert.deepEqual(columns, ["id", "at", "kind", "outcome"], "題名や本文は残さない");
   prunePushLog(at(8, 0, 22));
@@ -344,7 +368,10 @@ test("送り口: AIの質問・報告・返信は、どれもこの仕組みを�
   await settle();
   assert.equal(handled(), 3);
   assert.deepEqual(pushCounts(1).events, 3);
-  // 統計(get_stats と統計の画面)からも、同じ数が読める。中身は入らない
+  assert.deepEqual(getDb().all<{ kind: string }>(sql`SELECT kind FROM push_log ORDER BY id`).map((r) => r.kind), ["question", "report", "reply"], "種類を取り違えない");
+  // 統計(get_stats と統計の画面)からも、同じ数が読める。中身は入らない。数えるのは直近7日(10日前の記録は入れない)
+  getDb().run(sql`INSERT INTO push_log (at, kind, outcome) VALUES (${new Date(Date.now() - 10 * 86_400_000).toISOString()}, 'report', 'sent')`);
+  assert.equal(computeStats().kpis.push7d.events, 3);
   assert.deepEqual(computeStats().kpis.push7d, pushCounts(7));
   assert.deepEqual(Object.keys(computeStats().kpis.push7d).sort(), ["bundled", "digest", "events", "pushes", "seen"]);
   // 人間のコメントの無いタスクへの AI のコメントは、知らせない(今までどおり)
@@ -353,4 +380,26 @@ test("送り口: AIの質問・報告・返信は、どれもこの仕組みを�
   await settle();
   assert.equal(handled(), 3);
   setPushTransport(null);
+});
+
+test("画面から読みに来た時刻: 人間のログインで読んだ時だけ覚える(AIの鍵では覚えない)", () => {
+  process.env.APP_PASSWORD = "pw-646";
+  process.env.API_TOKEN = "token-646";
+  try {
+    resetHumanSeen();
+    const req = (headers: Record<string, string>) => new NextRequest("http://localhost/api/tasks", { headers: { origin: "http://localhost", ...headers } });
+    // AIの鍵と、ログインの無い呼び出しでは、覚えない
+    assert.equal(authenticateApi(req({ authorization: "Bearer token-646", "x-actor-id": "claude-code:haruki" })), "ai:claude-code:haruki");
+    assert.equal(authenticateApi(req({})), null);
+    assert.equal(authenticateApi(req({ cookie: `${SESSION_COOKIE}=1.0.bad` })), null);
+    assert.equal(lastHumanSeenMs(), null);
+    // 人間のログインで読むと、その時刻を覚える
+    const before = Date.now();
+    assert.equal(authenticateApi(req({ cookie: `${SESSION_COOKIE}=${issueSession()}` })), "human");
+    assert.equal((lastHumanSeenMs() ?? 0) >= before, true);
+  } finally {
+    delete process.env.APP_PASSWORD;
+    delete process.env.API_TOKEN;
+    resetHumanSeen();
+  }
 });
