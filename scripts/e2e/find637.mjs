@@ -80,7 +80,7 @@ const w649 = { project: "w649" };
 const N1 = await mk("【組立】1 部品を買う", w649);
 const N2 = await mk("【組立】2 脚を付ける", w649);
 await deps(N2, [N1]);
-const M1 = await mk("【組立】説明書を読む", { ...w649, ...ai });
+const M1 = await mk("【組立】説明書を読む", w649);
 const M2 = await mk("【組立】動かしてみる", w649);
 await deps(M2, [M1]);
 const M3 = await mk("【組立】道具を借りる", w649);
@@ -310,7 +310,7 @@ check(
   kumiSplit.length === 1 && kumiSplit[0].style === "dotted" && kumiSplit[0].top >= kumiParts[0].bottom + 8 && kumiSplit[0].top <= kumiParts[1].top - 8 && kumiSplit[0].width >= kumiSplit[0].room - 30,
   JSON.stringify({ kumiSplit, kumiParts })
 );
-check("pc: the shared heading counts both chains and the step without arrows", (await regionText(kumi.locator(".deps-region-count"))) === "済み 0/5 · あなたの番 2件", await regionText(kumi.locator(".deps-region-count")));
+check("pc: the shared heading counts both chains and the step without arrows", (await regionText(kumi.locator(".deps-region-count"))) === "済み 0/5 · あなたの番 3件", await regionText(kumi.locator(".deps-region-count")));
 const kumiRestTop = (await kumi.locator(".deps-region-rest").boundingBox())?.y ?? -1;
 check(
   "pc: the step without arrows appears once, below both chains",
@@ -318,6 +318,16 @@ check(
   JSON.stringify({ kumiRestTop, kumiParts })
 );
 check("pc: every card of both chains can be opened from the shared region", (await kumi.locator(".deps-canvas .dep-node").count()) === 4 && (await p.locator(".deps-group").count()) === 0, String(await kumi.locator(".deps-canvas .dep-node").count()));
+// どちらの連なりのカードも、あなたの番の一覧と、探す対象に入る
+check("pc: the turn list holds the turns of both chains", same((await rowTitles()).slice().sort(), [N1.title, M1.title, M3.title].sort()), JSON.stringify(await rowTitles()));
+for (const [word, hit] of [["脚を付ける", N2], ["動かしてみる", M2]]) {
+  await p.locator(".deps-search input").fill(word);
+  await settle(p, 400);
+  const lit = await kumi.locator(".deps-canvas .dep-node:not(.dim) .dep-node-title").allTextContents();
+  check(`pc: searching finds a card of either chain (${word})`, same(lit.map((t) => t.trim()), [hit.title.replace(/^【[^】]*】/, "")]), JSON.stringify(lit));
+}
+await p.locator(".deps-search input").fill("");
+await settle(p, 400);
 await card(p, M2).click();
 await p.locator(".task-modal").waitFor();
 check("pc: a card of the second chain opens its task", (await title()) === M2.title, await title());
