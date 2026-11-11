@@ -54,9 +54,23 @@ export const modalLayer = {
   },
 };
 
-/** initial: 手元にある値(サブタスクの一覧など)。渡すと読み込みを待たずに描く(白紙の「読み込み中…」が出ていた) */
-export function openTask(id: string, initial?: ApiTask) {
-  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial } }));
+/**
+ * initial: 手元にある値(サブタスクの一覧など)。渡すと読み込みを待たずに描く(白紙の「読み込み中…」が出ていた)。
+ * queue: 続けて進めるタスクの並び(#632)。渡すと、詳細に「前へ」「次へ」が出て、閉じずに次のタスクへ移れる
+ */
+export function openTask(id: string, initial?: ApiTask, queue?: string[]) {
+  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial, queue } }));
+}
+
+/**
+ * 並びの中の、前と次のタスク(#632)。開いているタスクが並びに無い時は、「次へ」で並びの先頭へ入る
+ * (あなたの番でないカードを開いた後も、番のカードへ進めるように)
+ */
+export function queueNeighbors(queue: string[], id: string): { prev: string | null; next: string | null; at: number; total: number } {
+  const list = queue.filter((x, i) => queue.indexOf(x) === i);
+  const at = list.indexOf(id);
+  if (at < 0) return { prev: null, next: list[0] ?? null, at: -1, total: list.length };
+  return { prev: at > 0 ? list[at - 1] : null, next: list[at + 1] ?? null, at, total: list.length };
 }
 
 // 1タップ完了の直後は、次の行が同じ位置に繰り上がる。二度打ちで次の行まで完了しないよう少し待つ

@@ -5,14 +5,24 @@ import TaskDetail from "./TaskDetail";
 import { isTopLayer, modalLayer, popLayer, pushLayer, TOAST_CLEAR_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
 
+/** 続けて進める並びの中の位置(#632)。at は 0 始まりで、並びに無いタスクを開いている時は -1 */
+export interface ModalNav {
+  prev: (() => void) | null;
+  next: (() => void) | null;
+  at: number;
+  total: number;
+}
+
 export default function TaskModal({
   id,
   initial,
   onClose,
+  nav,
 }: {
   id: string;
   initial?: ApiTask;
   onClose: () => void;
+  nav?: ModalNav;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -43,6 +53,11 @@ export default function TaskModal({
       if (modalLayer.count() === 0) document.body.style.overflow = "";
     };
   }, []);
+
+  // 前へ/次へで別のタスクに替わったら、先頭から読めるよう上へ戻す(#632)
+  useEffect(() => {
+    overlayRef.current?.scrollTo({ top: 0 });
+  }, [id]);
 
   // ソフトウェアキーボード対策: キーボードの高さ分だけ下に余白を足し、
   // フォーカスした入力欄をキーボードの上まで自動スクロールする
@@ -224,8 +239,22 @@ export default function TaskModal({
       ref={overlayRef}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="modal-panel" ref={panelRef}>
+      <div className="modal-panel task-modal" ref={panelRef}>
         <div className="modal-grip" />
+        {/* 閉じずに、並びの前後のタスクへ移る(#632。依存図のカードを、閉じる→探す→開く、と繰り返していた) */}
+        {nav && (
+          <div className="modal-nav" role="group" aria-label="続けて進める">
+            <button type="button" className="btn small" onClick={nav.prev ?? undefined} disabled={!nav.prev} aria-label="前のタスクへ">
+              ‹ 前へ
+            </button>
+            <span className="modal-nav-at" aria-live="polite">
+              {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `番の物 ${nav.total}件`}
+            </span>
+            <button type="button" className="btn small" onClick={nav.next ?? undefined} disabled={!nav.next} aria-label="次のタスクへ">
+              次へ ›
+            </button>
+          </div>
+        )}
         <button className="modal-close" aria-label="閉じる" onClick={onClose}>
           ×
         </button>

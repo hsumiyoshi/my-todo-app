@@ -24,6 +24,8 @@ interface GraphNode {
   held: boolean;
   ready: boolean;
   waiting: number;
+  /** 人間の番(#632) */
+  mine: boolean;
 }
 interface GraphEdge {
   from: string;
@@ -32,6 +34,8 @@ interface GraphEdge {
 
 const RESOLVED = ["done", "archived"];
 const NO_PROJECT = "__none__";
+/** 「単発のタスクも出す」を端末に覚える鍵(#632) */
+const SINGLES_KEY = "todo:deps-singles";
 
 /** 図の寸法。横向き(PC)は前提を左、縦向き(スマホ)は前提を上に置く */
 const SIZE = {
@@ -130,10 +134,27 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], dir: "h" | "v", S: Size)
 /** 依存図。業務AIが登録した「AはBが終わるまで着手できない」を、前提→後続の矢印で見せる */
 export default function DepsView() {
   const router = useRouter();
-  const [graph, setGraph] = useState<{ nodes: GraphNode[]; edges: GraphEdge[] } | null>(null);
+  const [graph, setGraph] = useState<{ nodes: GraphNode[]; edges: GraphEdge[]; singles?: GraphNode[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [project, setProject] = useState<string>("");
   const [showDone, setShowDone] = useState(false);
+  // 矢印の無いタスクも、同じ画面で同じ手順(開く→読む→書く→AIに渡す)で進める(#632)。選んだかどうかは端末に覚える
+  const [showSingles, setShowSingles] = useState(false);
+  useEffect(() => {
+    try {
+      setShowSingles(localStorage.getItem(SINGLES_KEY) === "1");
+    } catch {
+      // 覚えを読めない時は、出さない
+    }
+  }, []);
+  const toggleSingles = (on: boolean) => {
+    setShowSingles(on);
+    try {
+      localStorage.setItem(SINGLES_KEY, on ? "1" : "0");
+    } catch {
+      // 覚えられなくても、この画面の間は効く
+    }
+  };
   const [focus, setFocus] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
   // 図を掴んで動かす(見える範囲)。動かした直後の click を抑える印
@@ -159,7 +180,8 @@ export default function DepsView() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/deps${showDone ? "?all=1" : ""}`);
+      const query = [showDone ? "all=1" : "", showSingles ? "singles=1" : ""].filter(Boolean).join("&");
+      const res = await fetch(`/api/deps${query ? `?${query}` : ""}`);
       if (res.status === 401) {
         router.push("/login");
         return;
@@ -169,7 +191,7 @@ export default function DepsView() {
     } catch {
       setFailed(true);
     }
-  }, [router, showDone]);
+  }, [router, showDone, showSingles]);
   useEffect(() => {
     void load();
     const on = () => void load();
@@ -179,7 +201,7 @@ export default function DepsView() {
   usePolling(load);
 
   const projects = useMemo(() => {
-    const set = new Set((graph?.nodes ?? []).map((n) => n.project ?? NO_PROJECT));
+    const set = new Set([...(graph?.nodes ?? []), ...(graph?.singles ?? [])].map((n) => n.project ?? NO_PROJECT));
     return [...set].sort((a, b) => (a === NO_PROJECT ? 1 : b === NO_PROJECT ? -1 : a.localeCompare(b)));
   }, [graph]);
 
@@ -190,8 +212,10 @@ export default function DepsView() {
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
     const edges = graph.edges.filter((e) => match(byId.get(e.from)) || match(byId.get(e.to)));
     const used = new Set(edges.flatMap((e) => [e.from, e.to]));
-    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges };
-  }, [graph, project]);
+    // 単発のタスクは、切り替えを外した直後の読み直しを待たずに消す
+    const singles = showSingles ? (graph.singles ?? []).filter((n) => match(n)) : [];
+    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges, singles };
+  }, [graph, project, showSingles]);
 
   const dir = narrow ? "v" : "h";
   const size: Size = dir === "h" && wide ? SIZE_WIDE : SIZE[dir];
@@ -226,11 +250,74 @@ export default function DepsView() {
       doing: ns.filter((n) => n.doing).length,
       held: ns.filter((n) => n.held).length,
       ready: ns.filter((n) => n.ready).length,
+      mine: [...ns, ...(view?.singles ?? [])].filter((n) => n.mine).length,
     };
   }, [view]);
 
   const S = size;
   const pos = new Map((laid?.placed ?? []).map((p) => [p.id, p]));
+  // 続けて進める並び(#632): あなたの番のカードを、図の並び(前提が先)→ 単発、の順に
+  const queue = useMemo(
+    () => [...(laid?.placed ?? []), ...(view?.singles ?? [])].filter((n) => n.mine).map((n) => n.id),
+    [laid, view]
+  );
+  const shown = (view?.nodes.length ?? 0) + (view?.singles.length ?? 0);
+
+  /** カード1枚。図の中(場所を指定)と、単発の並び(場所は流し込み)の両方で使う */
+  const card = (n: GraphNode, style?: React.CSSProperties) => {
+    const resolved = RESOLVED.includes(n.status);
+    const state = resolved ? "resolved" : n.blocked ? "blocked" : n.doing ? "doing" : n.held ? "held" : n.ready ? "ready" : "open";
+    return (
+      <button
+        key={n.id}
+        type="button"
+        className={`dep-node ${state} ${n.mine ? "mine" : ""} ${style ? "" : "single"} ${lit && style && !lit.has(n.id) ? "dim" : ""} ${focus === n.id ? "focus" : ""}`}
+        style={style}
+        title={n.title}
+        onMouseEnter={style ? () => setFocus(n.id) : undefined}
+        onMouseLeave={style ? () => setFocus(null) : undefined}
+        onClick={(e) => {
+          e.stopPropagation();
+          // 図を掴んで動かした後の離した指(マウス)では、カードを選ばない
+          if (panned.current) return;
+          openTask(n.id, undefined, queue);
+        }}
+      >
+        <span className="dep-node-top">
+          <StatusIcon status={n.status} size={12} />
+          {n.seq !== null && <span className="task-id">#{n.seq}</span>}
+          <span className={`dep-state ${state}`}>
+            {state === "blocked"
+              ? "🔒 前提待ち"
+              : state === "doing"
+                ? "◐ 着手中"
+                : state === "held"
+                  ? "⏳ 待ち"
+                  : state === "ready"
+                    ? "▶ 着手可"
+                    : state === "resolved"
+                      ? STATUS_LABELS[n.status]
+                      : ""}
+          </span>
+          {n.waiting > 0 && (
+            <span className="dep-waiting" title="これが終わるのを待っているタスクの数(間接も含む)">
+              {n.waiting}件が待つ
+            </span>
+          )}
+        </span>
+        <span className="dep-node-title">{n.title}</span>
+        <span className="dep-node-foot">
+          <span className="dep-node-who">
+            {n.assigneeType === "ai" ? (n.assigneeId ? actorInfo(`ai:${n.assigneeId}`).label : "AI") : "自分"}
+            {n.project && project === "" ? ` · ${n.project}` : ""}
+            {n.dueDate && !resolved ? ` · 締切 ${Number(n.dueDate.slice(5, 7))}/${Number(n.dueDate.slice(8, 10))}` : ""}
+          </span>
+          {/* 開く前に、自分が動く番のカードが分かるようにする(#632。番かどうかを確かめるために、カードを次々に開いていた) */}
+          {n.mine && <span className="dep-mine">あなたの番</span>}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <>
@@ -255,12 +342,21 @@ export default function DepsView() {
           <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
           片付いた連なりも出す
         </label>
-        {view && view.nodes.length > 0 && (
+        <label className="deps-toggle">
+          <input type="checkbox" checked={showSingles} onChange={(e) => toggleSingles(e.target.checked)} />
+          単発のタスクも出す
+        </label>
+        {view && shown > 0 && (
           <span className="deps-summary">
-            <span className="deps-key blocked">🔒 前提待ち {counts.blocked}</span>
-            <span className="deps-key doing">◐ 着手中 {counts.doing}</span>
-            <span className="deps-key held">⏳ 待ち {counts.held}</span>
-            <span className="deps-key ready">▶ 着手可 {counts.ready}</span>
+            {view.nodes.length > 0 && (
+              <>
+                <span className="deps-key blocked">🔒 前提待ち {counts.blocked}</span>
+                <span className="deps-key doing">◐ 着手中 {counts.doing}</span>
+                <span className="deps-key held">⏳ 待ち {counts.held}</span>
+                <span className="deps-key ready">▶ 着手可 {counts.ready}</span>
+              </>
+            )}
+            <span className="deps-key mine">● あなたの番 {counts.mine}</span>
           </span>
         )}
       </div>
@@ -268,12 +364,13 @@ export default function DepsView() {
         <div className="empty">読み込めませんでした。電波の良い所で開き直してください</div>
       ) : !graph || !laid ? (
         <div className="empty">読み込み中…</div>
-      ) : view!.nodes.length === 0 ? (
+      ) : shown === 0 ? (
         <div className="empty deps-empty">
-          <p>依存関係はまだ登録されていません。</p>
+          <p>{showSingles ? "出すタスクがありません。" : "依存関係はまだ登録されていません。"}</p>
           <p>
             業務のAIが「AはBが終わるまで着手できない」と分かった時に登録します。自分で登録する時は、タスク詳細の「前提」に番号を入れてください。
           </p>
+          {!showSingles && <p>矢印の無いタスクは、上の「単発のタスクも出す」で出せます。</p>}
         </div>
       ) : (
         <div
@@ -317,6 +414,7 @@ export default function DepsView() {
             window.addEventListener("pointerup", up);
           }}
         >
+          {view!.nodes.length > 0 && (
           <div className={`deps-canvas ${size === SIZE_WIDE ? "wide" : ""}`} style={{ width: laid.width, height: laid.height }}>
             <svg className="deps-arrows" width={laid.width} height={laid.height} aria-hidden>
               <defs>
@@ -344,60 +442,20 @@ export default function DepsView() {
                 return <path key={`${e.from}-${e.to}`} d={d} className={`dep-edge ${done ? "done" : "open"} ${dim ? "dim" : ""}`} markerEnd={`url(#dep-head-${done ? "done" : "open"})`} />;
               })}
             </svg>
-            {laid.placed.map((n) => {
-              const resolved = RESOLVED.includes(n.status);
-              const state = resolved ? "resolved" : n.blocked ? "blocked" : n.doing ? "doing" : n.held ? "held" : n.ready ? "ready" : "open";
-              return (
-                <button
-                  key={n.id}
-                  type="button"
-                  className={`dep-node ${state} ${lit && !lit.has(n.id) ? "dim" : ""} ${focus === n.id ? "focus" : ""}`}
-                  style={{ left: n.x, top: n.y, width: S.w, height: S.h }}
-                  title={n.title}
-                  onMouseEnter={() => setFocus(n.id)}
-                  onMouseLeave={() => setFocus(null)}
-                  onClick={(e) => {
-                    // 図を掴んで動かした後の離した指(マウス)では、カードを選ばない
-                    if (panned.current) {
-                      e.stopPropagation();
-                      return;
-                    }
-                    e.stopPropagation();
-                    openTask(n.id);
-                  }}
-                >
-                  <span className="dep-node-top">
-                    <StatusIcon status={n.status} size={12} />
-                    {n.seq !== null && <span className="task-id">#{n.seq}</span>}
-                    <span className={`dep-state ${state}`}>
-                      {state === "blocked"
-                        ? "🔒 前提待ち"
-                        : state === "doing"
-                          ? "◐ 着手中"
-                          : state === "held"
-                            ? "⏳ 待ち"
-                            : state === "ready"
-                            ? "▶ 着手可"
-                            : state === "resolved"
-                              ? STATUS_LABELS[n.status]
-                              : ""}
-                    </span>
-                    {n.waiting > 0 && (
-                      <span className="dep-waiting" title="これが終わるのを待っているタスクの数(間接も含む)">
-                        {n.waiting}件が待つ
-                      </span>
-                    )}
-                  </span>
-                  <span className="dep-node-title">{n.title}</span>
-                  <span className="dep-node-who">
-                    {n.assigneeType === "ai" ? (n.assigneeId ? actorInfo(`ai:${n.assigneeId}`).label : "AI") : "自分"}
-                    {n.project && project === "" ? ` · ${n.project}` : ""}
-                    {n.dueDate && !resolved ? ` · 締切 ${Number(n.dueDate.slice(5, 7))}/${Number(n.dueDate.slice(8, 10))}` : ""}
-                  </span>
-                </button>
-              );
-            })}
+            {laid.placed.map((n) => card(n, { left: n.x, top: n.y, width: S.w, height: S.h }))}
           </div>
+          )}
+          {view!.singles.length > 0 && (
+            <section className={`deps-singles ${size === SIZE_WIDE ? "wide" : ""}`} aria-label="単発のタスク">
+              <h2 className="deps-singles-title">
+                単発のタスク(矢印なし) {view!.singles.length}件
+                {graph.singles && graph.singles.length >= 200 ? "(新しい方から200件まで)" : ""}
+              </h2>
+              <div className="deps-singles-grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${S.w}px, 1fr))` }}>
+                {view!.singles.map((n) => card(n))}
+              </div>
+            </section>
+          )}
         </div>
       )}
     </>
