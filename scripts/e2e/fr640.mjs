@@ -237,10 +237,16 @@ await p.locator(".timeline-body").waitFor();
 const dayBands = p.locator(".timeline-body .frame-band");
 await dayBands.first().waitFor({ timeout: 10_000 }).catch(() => {});
 check("pc: the day view lays today's frame as a band", (await dayBands.count()) === 1 && same(await bandInfo(dayBands.first()), { name: "ロボット", label: "ロボットの枠 21:00〜23:00" }), JSON.stringify(await dayBands.count()));
-const bodyBox = await p.locator(".timeline-body").boundingBox();
-const bandBox = await dayBands.first().boundingBox();
-check("pc: the band sits at the frame's time", Math.abs(bandBox.y - bodyBox.y - 21 * 60 * PX) <= 1 && Math.abs(bandBox.height - 120 * PX) <= 1, JSON.stringify({ top: bandBox.y - bodyBox.y, height: bandBox.height }));
-check("pc: the band keeps clear of the hour labels", bandBox.x - bodyBox.x >= 40 && bandBox.x + bandBox.width <= bodyBox.x + bodyBox.width, JSON.stringify({ left: bandBox.x - bodyBox.x }));
+// 帯と欄の場所は、同じ瞬間に測る(開いた直後は、今の時刻まで欄が動く。別々に測ると、その間にずれる)
+const geo = (page, bandSel, hostSel) =>
+  page.evaluate(([bandSel, hostSel]) => {
+    const band = document.querySelector(bandSel).getBoundingClientRect();
+    const host = document.querySelector(hostSel).getBoundingClientRect();
+    return { top: band.top - host.top, height: band.height, left: band.left - host.left, right: host.right - band.right, width: band.width, hostWidth: host.width };
+  }, [bandSel, hostSel]);
+const dayGeo = await geo(p, ".timeline-body .frame-band", ".timeline-body");
+check("pc: the band sits at the frame's time", Math.abs(dayGeo.top - 21 * 60 * PX) <= 1 && Math.abs(dayGeo.height - 120 * PX) <= 1, JSON.stringify(dayGeo));
+check("pc: the band keeps clear of the hour labels", dayGeo.left >= 40 && dayGeo.right >= 0, JSON.stringify(dayGeo));
 check("pc: the band does not take clicks", (await dayBands.first().evaluate((el) => getComputedStyle(el).pointerEvents)) === "none");
 check("pc: appointments are drawn over the band", await p.evaluate(() => {
   const band = document.querySelector(".timeline-body .frame-band");
@@ -251,8 +257,8 @@ check("pc: appointments are drawn over the band", await p.evaluate(() => {
 // 次の日(水曜)はトレードの枠。その次の日(木曜)は、枠が無い
 await p.getByRole("button", { name: "次の日" }).click();
 await p.locator(".timeline-body .frame-band .frame-band-name", { hasText: "トレード" }).waitFor({ timeout: 10_000 }).catch(() => {});
-const wedBox = await p.locator(".timeline-body .frame-band").first().boundingBox();
-check("pc: the next day shows that day's frame", (await p.locator(".timeline-body .frame-band").count()) === 1 && same(await bandInfo(p.locator(".timeline-body .frame-band").first()), { name: "トレード", label: "トレードの枠 21:00〜22:30" }) && Math.abs(wedBox.height - 90 * PX) <= 1, JSON.stringify(wedBox));
+const wedGeo = await geo(p, ".timeline-body .frame-band", ".timeline-body");
+check("pc: the next day shows that day's frame", (await p.locator(".timeline-body .frame-band").count()) === 1 && same(await bandInfo(p.locator(".timeline-body .frame-band").first()), { name: "トレード", label: "トレードの枠 21:00〜22:30" }) && Math.abs(wedGeo.top - 21 * 60 * PX) <= 1 && Math.abs(wedGeo.height - 90 * PX) <= 1, JSON.stringify(wedGeo));
 await p.getByRole("button", { name: "次の日" }).click();
 await settle();
 check("pc: a day without frames has no band", (await p.locator(".timeline-body .frame-band").count()) === 0 && (await p.locator(".timeline-body .hour-line").count()) > 0);
@@ -264,9 +270,8 @@ const colBands = (day) => p.locator(`.cal-day-col[data-day="${day}"] .frame-band
 const weekNames = {};
 for (const d of ["2030-01-06", "2030-01-07", "2030-01-08", "2030-01-09", "2030-01-10", "2030-01-11", "2030-01-12"]) weekNames[d] = (await colBands(d).locator(".frame-band-name").allTextContents()).map((s) => s.trim());
 check("pc: the week view lays each frame in its weekday's column", same(weekNames, { "2030-01-06": [], "2030-01-07": [], "2030-01-08": ["ロボット"], "2030-01-09": ["トレード"], "2030-01-10": [], "2030-01-11": [], "2030-01-12": ["家のこと"] }), JSON.stringify(weekNames));
-const satCol = await p.locator('.cal-day-col[data-day="2030-01-12"]').boundingBox();
-const satBand = await colBands("2030-01-12").first().boundingBox();
-check("pc: a week band sits at its time and fills the column", Math.abs(satBand.y - satCol.y - 9 * 60 * PX) <= 1 && Math.abs(satBand.height - 120 * PX) <= 1 && satBand.width >= satCol.width - 3, JSON.stringify({ top: satBand.y - satCol.y, height: satBand.height, band: satBand.width, col: satCol.width }));
+const satGeo = await geo(p, '.cal-day-col[data-day="2030-01-12"] .frame-band', '.cal-day-col[data-day="2030-01-12"]');
+check("pc: a week band sits at its time and fills the column", Math.abs(satGeo.top - 9 * 60 * PX) <= 1 && Math.abs(satGeo.height - 120 * PX) <= 1 && satGeo.width >= satGeo.hostWidth - 3, JSON.stringify(satGeo));
 check("pc: the categories keep their colours", (await colBands("2030-01-08").first().getAttribute("class")).includes("frame-c1") && (await colBands("2030-01-09").first().getAttribute("class")).includes("frame-c0") && (await colBands("2030-01-12").first().getAttribute("class")).includes("frame-c2"));
 // 月の画面には、帯を出さない(時刻の軸が無い)
 await p.goto(`${B}/timeline?mode=month`);
