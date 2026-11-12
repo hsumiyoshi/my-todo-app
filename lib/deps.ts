@@ -344,15 +344,18 @@ function planGroups(byKey: Map<string, PlanBucket>, opts: { includeDone?: boolea
   return groups.sort((a, b) => Number(b.nodes.some((n) => n.mine)) - Number(a.nodes.some((n) => n.mine)) || newest(b) - newest(a));
 }
 
-/** 矢印でつながった連なりの領域(#638 の続き)。連なり1つを、計画の名前を付けた1つの領域として見せる */
+/**
+ * 矢印でつながった連なりの領域(#638 の続き)。連なりを、計画の名前を付けた領域として見せる。
+ * 同じ【名前】の連なりは、矢印でつながっていなくても、1つの領域にまとめる(#649)
+ */
 export interface ChainRegion {
-  /** 画面のキー。"chain:<連なりの、いちばん小さい番号>" */
+  /** 画面のキー。"chain:<領域の、いちばん小さい番号>" */
   key: string;
   /** 計画名。段の【名前】のうち、いちばん多い物。【名前】が無ければ、最後に来る段の題名 */
   title: string;
   /** 名前が【名前】から来たか。false は、最後に来る段の題名 */
   labeled: boolean;
-  /** 連なりのカード(番号の小さい順) */
+  /** 領域に入る連なりのカード(番号の小さい順)。同じ【名前】の連なりが2本あれば、両方が入る */
   nodeIds: string[];
   /** 同じ【名前】で、矢印の無い段。領域の下の段に出す。済んだ段は includeDone の時だけ入れる */
   rest: GraphNode[];
@@ -366,8 +369,10 @@ export interface ChainRegion {
  * 連なりは余白で分かれるだけで、どの計画かは、カードの【名前】を読まないと分からなかった。
  * - 名前: 段の【名前】のうち、いちばん多い物(同じ数なら、番号の小さい段の物)。
  *   【名前】が1つも無ければ、ほかの段の前提になっていない段(最後に来る段)の題名。ホームの「走っている計画」と同じ決め方
+ * - 同じ【名前】の連なりは、矢印でつながっていなくても、1つの領域にまとめる(#649。利用者:「同じ計画のタスクが、領域が分かれて表示されてる」)。
+ *   どちらからでも進められる計画は、連なりが2本になる。本当の前提が無いのに、矢印を足して1本にはしない
  * - 同じ【名前】で、矢印の無い段は、その領域に取り込む(1件でも)。同じ計画が、連なりと枠の2か所に分かれないようにする。
- *   同じ名前の領域が2つある時は、段の多い方に入れる。取り込んだ束は、buckets から抜く(枠と単発に重ねて出さない)
+ *   取り込んだ束は、buckets から抜く(枠と単発に重ねて出さない)。題名から名前を付けた領域には、取り込まない
  */
 function chainRegions(nodes: GraphNode[], edges: GraphEdge[], rows: Map<string, TaskRow>, buckets: Map<string, PlanBucket>, includeDone: boolean): ChainRegion[] {
   const root = new Map<string, string>();
@@ -381,10 +386,12 @@ function chainRegions(nodes: GraphNode[], edges: GraphEdge[], rows: Map<string, 
   const comps = new Map<string, GraphNode[]>();
   for (const n of nodes) comps.set(find(n.id), [...(comps.get(find(n.id)) ?? []), n]);
   const isPrereq = new Set(edges.map((e) => e.from));
-  const regions: ChainRegion[] = [...comps.values()].map((members) => {
-    const sorted = [...members].sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity));
+  const bySeq = (a: GraphNode, b: GraphNode) => (a.seq ?? Infinity) - (b.seq ?? Infinity);
+  // 連なりを、いちばん小さい番号の順に並べる。矢印の表は作った順に読めないので、並べないと、領域の順とキーが読むたびに変わる
+  const ordered = [...comps.values()].map((members) => [...members].sort(bySeq)).sort((a, b) => bySeq(a[0], b[0]));
+  const perChain: ChainRegion[] = ordered.map((members) => {
     const counts = new Map<string, number>();
-    for (const n of sorted) {
+    for (const n of members) {
       const label = planLabel(n.title);
       if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
     }
@@ -393,18 +400,34 @@ function chainRegions(nodes: GraphNode[], edges: GraphEdge[], rows: Map<string, 
     const byCreated = [...members].sort((a, b) => (rows.get(a.id)?.createdAt ?? "").localeCompare(rows.get(b.id)?.createdAt ?? "") || (a.seq ?? 0) - (b.seq ?? 0));
     const goal = byCreated.filter((n) => !isPrereq.has(n.id)).at(-1) ?? byCreated.at(-1)!;
     return {
-      key: `chain:${sorted[0].seq ?? sorted[0].id}`,
+      key: `chain:${members[0].seq ?? members[0].id}`,
       title: top ? top[0] : goal.title,
       labeled: !!top,
-      nodeIds: sorted.map((n) => n.id),
+      nodeIds: members.map((n) => n.id),
       rest: [],
       total: members.length,
       done: members.filter((n) => RESOLVED.includes(n.status)).length,
     };
   });
+  // 同じ【名前】の連なりを、1つの領域にまとめる(#649)。題名から名前を付けた連なりは、まとめない。
+  // 番号の小さい連なりが先に来るので、まとめ先のキー(いちばん小さい番号)は、そのままでよい
+  const seqOf = new Map(nodes.map((n) => [n.id, n.seq ?? Infinity]));
+  const regions: ChainRegion[] = [];
+  const byLabel = new Map<string, ChainRegion>();
+  for (const r of perChain) {
+    const home = r.labeled ? byLabel.get(r.title) : undefined;
+    if (!home) {
+      regions.push(r);
+      if (r.labeled) byLabel.set(r.title, r);
+      continue;
+    }
+    home.nodeIds = [...home.nodeIds, ...r.nodeIds].sort((a, b) => seqOf.get(a)! - seqOf.get(b)!);
+    home.total += r.total;
+    home.done += r.done;
+  }
   for (const [key, b] of [...buckets]) {
     if (b.kind !== "label") continue;
-    const home = regions.filter((r) => r.labeled && r.title === b.title).sort((x, y) => y.nodeIds.length - x.nodeIds.length || x.key.localeCompare(y.key))[0];
+    const home = byLabel.get(b.title);
     if (!home) continue;
     const open = b.rows.filter((r) => r.status !== "done");
     home.rest = (includeDone ? b.rows : open).map((t) => toNode(t, false, 0));

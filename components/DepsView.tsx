@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import StatusIcon from "./StatusIcon";
@@ -340,7 +340,7 @@ export default function DepsView() {
   const S = size;
   // 画面に出ているカードのすべて(図 → 計画の枠 → 単発)
   const allNodes = useMemo<GraphNode[]>(
-    () => [...regions.flatMap((r) => [...r.placed, ...r.rest]), ...(view?.groups ?? []).flatMap((g) => g.nodes), ...(view?.singles ?? [])],
+    () => [...regions.flatMap((r) => [...r.parts.flatMap((part) => part.placed), ...r.rest]), ...(view?.groups ?? []).flatMap((g) => g.nodes), ...(view?.singles ?? [])],
     [regions, view]
   );
   // あなたの番を、やる順に並べる(#637)。カードの札の番号・一覧・詳細の「前へ」「次へ」が、同じ順になる
@@ -616,43 +616,49 @@ export default function DepsView() {
               </marker>
             </defs>
           </svg>
-          {/* 連なりごとの領域(#638 の続き)。見出しに、計画名・済みの数・あなたの番の数を出す。
-              同じ【名前】の、矢印の無い段は、同じ領域の下の段に入れる(同じ計画を、2か所に分けない) */}
+          {/* 計画ごとの領域(#638 の続き)。見出しに、計画名・済みの数・あなたの番の数を出す。
+              同じ【名前】の、矢印の無い段は、同じ領域の下の段に入れる(同じ計画を、2か所に分けない)。
+              同じ計画に、つながっていない連なりが2本ある時は、1つの領域の中に、点線で区切って並べる(#649) */}
           {regions.map((r) => {
-            const pos = new Map(r.placed.map((n) => [n.id, n]));
             const name = r.chain ? (r.chain.labeled ? `【${r.chain.title}】` : r.chain.title) : "連なり";
             // 見出しと同じ【名前】は、カードから外す(見出しが言っている事を、段ごとに繰り返さない)
             const shown = (n: GraphNode) => (r.chain?.labeled ? withoutPlanLabel(n.title, r.chain.title) : n.title);
             return (
-              <section key={r.placed[0]?.id ?? r.chain?.key} className={`deps-region ${size === SIZE_WIDE ? "wide" : ""}`} aria-label={`計画 ${name}`} data-chain={r.chain?.key}>
+              <section key={r.chain?.key ?? r.parts[0]?.placed[0]?.id} className={`deps-region ${size === SIZE_WIDE ? "wide" : ""}`} aria-label={`計画 ${name}`} data-chain={r.chain?.key}>
                 <h2 className="deps-region-title">
                   <span className="deps-region-name">{name}</span>
                   <span className="deps-region-count">
                     {r.chain ? `済み ${r.chain.done}/${r.chain.total} · ` : ""}あなたの番 {r.mine}件
                   </span>
                 </h2>
-                {r.placed.length > 0 && (
-                  <div className={`deps-canvas ${size === SIZE_WIDE ? "wide" : ""}`} style={{ width: r.width, height: r.height }}>
-                    <svg className="deps-arrows" width={r.width} height={r.height} aria-hidden>
-                      {view!.edges.map((e) => {
-                        const a = pos.get(e.from);
-                        const b = pos.get(e.to);
-                        if (!a || !b) return null;
-                        const [x1, y1, x2, y2] =
-                          dir === "h" ? [a.x + S.w, a.y + S.h / 2, b.x - 2, b.y + S.h / 2] : [a.x + S.w / 2, a.y + S.h, b.x + S.w / 2, b.y - 2];
-                        const mid = dir === "h" ? (x2 - x1) / 2 : (y2 - y1) / 2;
-                        const d =
-                          dir === "h"
-                            ? `M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}`
-                            : `M${x1},${y1} C${x1},${y1 + mid} ${x2},${y2 - mid} ${x2},${y2}`;
-                        const done = RESOLVED.includes(a.status);
-                        const dim = (lit && !(lit.has(e.from) && lit.has(e.to))) || (searching && !(hits.has(e.from) && hits.has(e.to)));
-                        return <path key={`${e.from}-${e.to}`} d={d} className={`dep-edge ${done ? "done" : "open"} ${dim ? "dim" : ""}`} markerEnd={`url(#dep-head-${done ? "done" : "open"})`} />;
-                      })}
-                    </svg>
-                    {r.placed.map((n) => card(n, { left: n.x, top: n.y, width: S.w, height: S.h }, shown(n)))}
-                  </div>
-                )}
+                {r.parts.map((part, at) => {
+                  const pos = new Map(part.placed.map((n) => [n.id, n]));
+                  return (
+                    <Fragment key={part.placed[0]?.id}>
+                      {at > 0 && <div className="deps-region-split" aria-hidden />}
+                      <div className={`deps-canvas ${size === SIZE_WIDE ? "wide" : ""}`} style={{ width: part.width, height: part.height }}>
+                        <svg className="deps-arrows" width={part.width} height={part.height} aria-hidden>
+                          {view!.edges.map((e) => {
+                            const a = pos.get(e.from);
+                            const b = pos.get(e.to);
+                            if (!a || !b) return null;
+                            const [x1, y1, x2, y2] =
+                              dir === "h" ? [a.x + S.w, a.y + S.h / 2, b.x - 2, b.y + S.h / 2] : [a.x + S.w / 2, a.y + S.h, b.x + S.w / 2, b.y - 2];
+                            const mid = dir === "h" ? (x2 - x1) / 2 : (y2 - y1) / 2;
+                            const d =
+                              dir === "h"
+                                ? `M${x1},${y1} C${x1 + mid},${y1} ${x2 - mid},${y2} ${x2},${y2}`
+                                : `M${x1},${y1} C${x1},${y1 + mid} ${x2},${y2 - mid} ${x2},${y2}`;
+                            const done = RESOLVED.includes(a.status);
+                            const dim = (lit && !(lit.has(e.from) && lit.has(e.to))) || (searching && !(hits.has(e.from) && hits.has(e.to)));
+                            return <path key={`${e.from}-${e.to}`} d={d} className={`dep-edge ${done ? "done" : "open"} ${dim ? "dim" : ""}`} markerEnd={`url(#dep-head-${done ? "done" : "open"})`} />;
+                          })}
+                        </svg>
+                        {part.placed.map((n) => card(n, { left: n.x, top: n.y, width: S.w, height: S.h }, shown(n)))}
+                      </div>
+                    </Fragment>
+                  );
+                })}
                 {r.rest.length > 0 && (
                   <div className="deps-region-rest" aria-label={`${name} の、矢印の無い段`}>
                     <div className="deps-region-rest-title">矢印なし {r.rest.length}件</div>

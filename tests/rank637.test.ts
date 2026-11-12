@@ -381,30 +381,70 @@ test("連なりの領域: 同じ【名前】の、矢印の無い段を取り込
   assert.deepEqual(dependencyGraph({ project: "u637", singles: true }).singles!.map((n) => n.id), [only.id]);
 });
 
-test("連なりの領域: 同じ名前の領域が2つある時は、段の多い方に取り込む。名前が題名の領域には取り込まない", () => {
+test("連なりの領域: 同じ【名前】の連なりは、矢印でつながっていなくても1つの領域にまとめる(#649)。名前が題名の領域は別のまま", () => {
   clear();
   const a1 = mk("【店】仕入れ1");
+  const b1 = mk("【店】宣伝1");
   const a2 = mk("【店】仕入れ2");
   setPrerequisites(a2.id, [a1.id], AI);
-  const b1 = mk("【店】宣伝1");
   const b2 = mk("【店】宣伝2");
   const b3 = mk("【店】宣伝3");
   setPrerequisites(b2.id, [b1.id], AI);
   setPrerequisites(b3.id, [b2.id], AI);
+  updateTask(b1.id, { status: "done" }, "human");
   const loose = mk("【店】看板の案");
-  // 題名が「店」の段で終わる、【名前】の無い連なり。名前は同じ「店」でも、取り込まない
+  // 題名が「店」の段で終わる、【名前】の無い連なり。名前は同じ「店」でも、まとめない
   const t1 = mk("下見をする");
   const t2 = mk("店");
   setPrerequisites(t2.id, [t1.id], AI);
+  // 別の【名前】の連なりは、別の領域のまま
+  const o1 = mk("【祭】屋台を借りる");
+  const o2 = mk("【祭】屋台を組む");
+  setPrerequisites(o2.id, [o1.id], AI);
 
-  const g = dependencyGraph({ project: "u637", groups: true });
-  const small = g.chains!.find((r) => r.nodeIds.includes(a1.id))!;
-  const big = g.chains!.find((r) => r.nodeIds.includes(b1.id))!;
-  const plain = g.chains!.find((r) => r.nodeIds.includes(t1.id))!;
-  assert.deepEqual([small.title, big.title, plain.title, plain.labeled], ["店", "店", "店", false]);
-  assert.deepEqual(big.rest.map((n) => n.id), [loose.id]);
-  assert.deepEqual([small.rest, plain.rest], [[], []]);
-  assert.deepEqual([big.total, small.total, plain.total], [4, 2, 2]);
+  const g = dependencyGraph({ project: "u637", groups: true, includeDone: true });
+  // 領域は、いちばん小さい番号の順に返す(矢印の表は作った順に読めないので、並べないと読むたびに変わる)
+  assert.deepEqual(g.chains!.map((r) => [r.title, r.labeled, r.key]), [["店", true, `chain:${a1.seq}`], ["店", false, `chain:${t1.seq}`], ["祭", true, `chain:${o1.seq}`]], "【店】の連なり2本が、1つの領域になる");
+  const shop = g.chains![0];
+  const plain = g.chains![1];
+  // 2本の連なりのカードを、番号の小さい順に持つ。キーは、領域のいちばん小さい番号
+  assert.deepEqual(shop.nodeIds, [a1.id, b1.id, a2.id, b2.id, b3.id]);
+  assert.equal(shop.key, `chain:${a1.seq}`);
+  // 矢印の無い【店】の段は、まとめた領域に1度だけ入る
+  assert.deepEqual(shop.rest.map((n) => n.id), [loose.id]);
+  assert.deepEqual([shop.total, shop.done], [2 + 3 + 1, 1], "段の数と済みの数は、2本の連なりを足す");
+  assert.deepEqual([plain.nodeIds, plain.rest, plain.total], [[t1.id, t2.id], [], 2]);
+  // 連なりが何本あっても、キーは、領域のいちばん小さい番号になる。領域の順も、その番号の順
+  clear();
+  const pairs = ["山", "川", "森", "島", "谷"].map((name) => {
+    const first = mk(`【${name}】下調べ`);
+    return { name, first, chains: [[first]] as (typeof first)[][] };
+  });
+  for (let round = 0; round < 2; round++) {
+    for (const pair of pairs) {
+      const x1 = round === 0 ? pair.first : mk(`【${pair.name}】支度${round}`);
+      const x2 = mk(`【${pair.name}】出かける${round}`);
+      setPrerequisites(x2.id, [x1.id], AI);
+      if (round === 0) pair.chains[0].push(x2);
+      else pair.chains.push([x1, x2]);
+    }
+  }
+  const hills = dependencyGraph({ project: "u637", groups: true }).chains!;
+  assert.deepEqual(
+    hills.map((r) => [r.title, r.key, r.nodeIds, r.total]),
+    pairs.map((pair) => [pair.name, `chain:${pair.first.seq}`, pair.chains.flat().map((t) => t.id), 4])
+  );
+  // 【名前】の数が同じ連なり(名前は、番号の小さい段の物)も、その名前の領域にまとめる
+  clear();
+  const m1 = mk("【海】浮き輪を買う");
+  const m2 = mk("【川】釣り竿を買う");
+  setPrerequisites(m2.id, [m1.id], AI);
+  const m3 = mk("【海】宿を取る");
+  const m4 = mk("【海】電車を調べる");
+  setPrerequisites(m4.id, [m3.id], AI);
+  const sea = dependencyGraph({ project: "u637", groups: true }).chains!;
+  assert.deepEqual(sea.map((r) => [r.title, r.nodeIds]), [["海", [m1.id, m2.id, m3.id, m4.id]]]);
+  clear();
   // 同じ名前の領域が、題名から名前を付けた領域だけの時は、どこにも取り込まず、今までどおり枠にする
   const u1 = mk("荷物を詰める");
   const u2 = mk("駅へ行く");
@@ -420,7 +460,7 @@ test("連なりの領域: 同じ名前の領域が2つある時は、段の多�
   // プロジェクトで絞ると、その中の連なりだけが領域になる
   mk("【よそ】1", { project: "other637" });
   assert.equal(dependencyGraph({ project: "other637", groups: true }).chains!.length, 0);
-  assert.equal(dependencyGraph({ groups: true }).chains!.length, 4);
+  assert.equal(dependencyGraph({ groups: true }).chains!.length, 1);
 });
 
 test("連なりの領域のカード: 見出しと同じ【名前】だけを外す。別の計画の【名前】は残す", () => {
@@ -438,29 +478,40 @@ test("連なりの領域のカード: 見出しと同じ【名前】だけを外
   assert.equal(withoutPlanLabel("【発表】【判断】題を決める", "発表"), "【判断】題を決める");
 });
 
-test("領域の組み立て: 置いた連なりに、領域の名前と矢印の無い段を合わせる。あなたの番を数える", () => {
-  const n = (id: string, mine = false) => ({ id, mine });
+test("領域の組み立て: 置いた連なりを、領域ごとにまとめる。同じ領域の連なりは1つの領域の中に並べる(#649)", () => {
+  type Card = { id: string; mine: boolean };
+  type Src = { key: string; nodeIds: string[]; rest: Card[] };
+  const n = (id: string, mine = false): Card => ({ id, mine });
   const laidA = { placed: [n("a1", true), n("a2")], width: 300, height: 80 };
   const laidB = { placed: [n("b1"), n("b2", true)], width: 200, height: 80 };
-  const chainA = { key: "chain:1", nodeIds: ["a1", "a2"], rest: [n("ar1", true), n("ar2")] };
-  const chainB = { key: "chain:5", nodeIds: ["b1", "b2"], rest: [] as { id: string; mine: boolean }[] };
-  const out = matchRegions([laidA, laidB], [chainB, chainA]);
-  assert.deepEqual(out.map((r) => [r.chain?.key, r.placed.map((p) => p.id), r.rest.map((p) => p.id), r.mine, r.width]), [
-    ["chain:1", ["a1", "a2"], ["ar1", "ar2"], 2, 300],
-    ["chain:5", ["b1", "b2"], [], 1, 200],
+  const chainA: Src = { key: "chain:1", nodeIds: ["a1", "a2"], rest: [n("ar1", true), n("ar2")] };
+  const chainB: Src = { key: "chain:5", nodeIds: ["b1", "b2"], rest: [] };
+  const shape = (laid: { placed: Card[]; width: number; height: number }[], chains: Src[]) =>
+    matchRegions(laid, chains).map((r) => [r.chain?.key ?? null, r.parts.map((part) => [part.placed.map((p) => p.id), part.width]), r.rest.map((p) => p.id), r.mine]);
+  assert.deepEqual(shape([laidA, laidB], [chainB, chainA]), [
+    ["chain:1", [[["a1", "a2"], 300]], ["ar1", "ar2"], 2],
+    ["chain:5", [[["b1", "b2"], 200]], [], 1],
   ]);
-  // サーバーが領域を返さない時(古い応答)は、名前なしで、置いた連なりだけを返す
-  assert.deepEqual(matchRegions([laidA], []).map((r) => [r.chain, r.rest, r.mine]), [[null, [], 1]]);
-  // プロジェクトで絞って1つの連なりが2つに分かれた時は、矢印の無い段を初めの方にだけ付ける
-  const half1 = { placed: [n("a1", true)], width: 100, height: 80 };
-  const half2 = { placed: [n("a2")], width: 100, height: 80 };
-  const split = matchRegions([half1, half2], [chainA]);
-  assert.deepEqual(split.map((r) => [r.chain?.key, r.rest.map((p) => p.id), r.mine]), [["chain:1", ["ar1", "ar2"], 2], ["chain:1", [], 0]]);
-  // 連なりのカードが1枚も残らない領域は、矢印の無い段が残っている時だけ出す
-  const gone = matchRegions([laidB], [chainA, chainB]);
-  assert.deepEqual(gone.map((r) => [r.chain?.key, r.placed.length, r.rest.map((p) => p.id), r.mine, r.width, r.height]), [
-    ["chain:5", 2, [], 1, 200, 80],
-    ["chain:1", 0, ["ar1", "ar2"], 1, 0, 0],
+  // サーバーが領域を返さない時(古い応答)は、名前なしで、置いた連なりを1つずつ返す(まとめない)
+  assert.deepEqual(shape([laidA, laidB], []), [
+    [null, [[["a1", "a2"], 300]], [], 1],
+    [null, [[["b1", "b2"], 200]], [], 1],
+  ]);
+  // 同じ領域に入る連なりが2本ある時(同じ計画の2本。絞って2つに分かれた1本も同じ)は、1つの領域の中に、置いた順で並べる。
+  // 矢印の無い段は1度だけ付け、あなたの番は、2本と矢印の無い段を足す
+  const both: Src = { key: "chain:1", nodeIds: ["a1", "a2", "b1", "b2"], rest: [n("ar1", true), n("ar2")] };
+  assert.deepEqual(shape([laidA, laidB], [both]), [["chain:1", [[["a1", "a2"], 300], [["b1", "b2"], 200]], ["ar1", "ar2"], 3]]);
+  // 間に別の領域があっても、初めの連なりの位置にまとめる
+  const laidC = { placed: [n("c1", true)], width: 120, height: 80 };
+  const chainC: Src = { key: "chain:9", nodeIds: ["c1"], rest: [] };
+  assert.deepEqual(shape([laidA, laidC, laidB], [chainC, both]), [
+    ["chain:1", [[["a1", "a2"], 300], [["b1", "b2"], 200]], ["ar1", "ar2"], 3],
+    ["chain:9", [[["c1"], 120]], [], 1],
+  ]);
+  // 連なりのカードが1枚も残らない領域は、矢印の無い段が残っている時だけ出す(連なりは空)
+  assert.deepEqual(shape([laidB], [chainA, chainB]), [
+    ["chain:5", [[["b1", "b2"], 200]], [], 1],
+    ["chain:1", [], ["ar1", "ar2"], 1],
   ]);
   assert.deepEqual(matchRegions([], [chainB]), [], "カードも矢印の無い段も無い領域は出さない");
   assert.deepEqual(matchRegions([laidA], [chainA]).length, 1, "置いた連なりに付けた領域を、残りとして重ねて出さない");

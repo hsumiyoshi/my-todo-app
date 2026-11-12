@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { notificationLog, taskDeps, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
+import { notifyHuman } from "./pushQueue";
 import type { Task } from "./tasks";
 import { aiDisplayName, getAiAliases } from "./aliases";
 
@@ -106,7 +107,8 @@ const firstLine = (text: string) => {
 
 /**
  * AIが報告を出した時に、人間へ知らせる(質問しか届かず、報告に気づけなかった)。
- * 報告は人間が「完了にする」を選ぶまで閉じないので、どれも知らせる(#268)
+ * 報告は人間が「完了にする」を選ぶまで閉じないので、どれも知らせる(#268)。
+ * 知らせ方は、まとめる(#646): 最初の1通はすぐ、続きは30分ごとに1通。夜と、画面を見ている最中は持っておく
  */
 export function notifyDelivered(
   task: { id: string; seq: number | null; title: string },
@@ -114,8 +116,8 @@ export function notifyDelivered(
   report: string,
   opts: { answered?: boolean } = {}
 ): void {
-  if (!pushEnabled()) return;
-  void sendPushToAll({
+  // 通知が使えるかは、notifyHuman が確かめる
+  void notifyHuman("report", {
     title: opts.answered ? `💬 ${aiLabel(actor)} の答え(完了にするか選ぶ)` : `📦 ${aiLabel(actor)} の報告(完了にするか選ぶ)`,
     body: `#${task.seq} ${task.title}\n${firstLine(report)}`,
     url: threadUrl(task.id, actor),
@@ -128,8 +130,7 @@ export function notifyDelivered(
  * 同じタスクの返信は端末で1通にまとまる(tag が同じ)
  */
 export function notifyReply(task: { id: string; seq: number | null; title: string }, actor: string, text: string): void {
-  if (!pushEnabled()) return;
-  void sendPushToAll({
+  void notifyHuman("reply", {
     title: `💬 ${aiLabel(actor)} からの返信`,
     body: `#${task.seq} ${task.title}\n${firstLine(text)}`,
     url: threadUrl(task.id, actor),

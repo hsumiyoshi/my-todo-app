@@ -4,6 +4,7 @@ import { activityLog, notificationLog, tasks } from "./schema";
 import { listUnreviewed, promoteScheduled, releaseStaleAssignments, STALE_BUNDLE, staleTasks, todayStr, toApi, type Task } from "./tasks";
 import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
+import { flushDuePushes, prunePushLog } from "./pushQueue";
 import { purgeCapturePhotos } from "./attachments";
 import { markNotified } from "./suggest/store";
 import { suggestionNotice } from "./suggest/timing";
@@ -183,6 +184,10 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     // 対象ゼロの日も「送信済み」にして、毎時の再計算を打ち切る
     markSent("daily_digest", today);
   }
+
+  // 持っている通知(#646)のうち、時刻の来た物を片付ける。サーバーが眠っていた間の分を、ここで拾う
+  pushDelivered += await flushDuePushes();
+  prunePushLog();
 
   // AIのおすすめ(#401): 開きそうな時刻に1日1回。おすすめが出た後に開いていれば、画面で見えたので送らない
   let suggestSent = false;
