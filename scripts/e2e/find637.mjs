@@ -509,7 +509,29 @@ await m.locator(".deps-pane-switch button").nth(1).tap();
 await settle(m, 300);
 const found = await m.locator(".deps-turn-row").count();
 check("phone: search results list every hit (the project name matches every card)", found === 11 && (await m.locator(".deps-turns-more").count()) === 0, String(found));
+// 当たりが1件だけの時は、一覧が短く、ページは動かない。図は隠れているので、指はブラウザに任せる
+await m.locator(".deps-search input").fill(H.title);
+await settle(m, 300);
+await m.locator(".deps-search input").blur();
+const short = await m.evaluate(() => ({ rows: document.querySelectorAll(".deps-turn-row").length, slack: document.documentElement.scrollHeight - window.innerHeight }));
+await kept();
+await swipe(sw.x + 20, sw.y - 6, -80);
+check("phone: with a short list (the page does not scroll), a finger is still left to the browser", short.rows === 1 && short.slack <= 1 && (await kept()).every((v) => !v), JSON.stringify(short));
 await m.locator(".deps-search-clear").tap();
+await settle(m, 300);
+// 低い画面では、図は最小の高さで止まり、ページが動く。その時は、図の外の指をブラウザに任せる(ページを送れるように)
+await m.locator(".deps-pane-switch button").nth(0).tap();
+await m.setViewportSize({ width: 390, height: 430 });
+await settle(m, 500);
+const low = await mframe();
+const lsw = await m.locator(".deps-pane-switch").boundingBox();
+await kept();
+await swipe(lsw.x + 20, lsw.y + lsw.height + 4, -60);
+check("phone: on a low screen (the page scrolls), a finger outside the graph is left to the browser", low.slack > 1 && low.height === 240 && (await kept()).every((v) => !v), JSON.stringify(low));
+await m.setViewportSize({ width: 390, height: 844 });
+await settle(m, 500);
+await m.evaluate(() => window.scrollTo(0, 0));
+await m.locator(".deps-pane-switch button").nth(1).tap();
 await settle(m, 300);
 // 一覧から詳細を開く。閉じて図へ切り替えると、そのカードが図の中に見えている
 await row(m, H).locator(".deps-turn").tap();
