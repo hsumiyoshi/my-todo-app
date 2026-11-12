@@ -531,6 +531,19 @@ check("phone: on a low screen (the page scrolls), a finger outside the graph is 
 await m.setViewportSize({ width: 390, height: 844 });
 await settle(m, 500);
 await m.evaluate(() => window.scrollTo(0, 0));
+// 図を、上か下の端まで送っておく(次の確かめで開くタスクのカードを、枠の外へ出す)
+const outOfFrame = async () => {
+  const c = await card(m, H).boundingBox();
+  const f = await mframe();
+  return !!c && (c.y + c.height < f.top || c.y > f.bottom);
+};
+await m.evaluate(() => (document.querySelector(".deps-canvas-scroll").scrollTop = 0));
+await settle(m, 300);
+if (!(await outOfFrame())) {
+  await m.evaluate(() => { const el = document.querySelector(".deps-canvas-scroll"); el.scrollTop = el.scrollHeight; });
+  await settle(m, 300);
+}
+check("phone: (setup) the card of the next task is scrolled out of the graph", await outOfFrame());
 await m.locator(".deps-pane-switch button").nth(1).tap();
 await settle(m, 300);
 // 一覧から詳細を開く。閉じて図へ切り替えると、そのカードが図の中に見えている
