@@ -57,10 +57,7 @@ await list.goto(`${B}/todo`);
 await list.waitForTimeout(1200);
 await slowFirst(list, b.id);
 const cdp = await ctx.newCDPSession(list);
-// 一覧は「やる順」に並ぶので、足したばかりの行は下の方に出る(#644)。指で押す前に、画面の中まで送る
-const moveBtn = list.locator(".row", { hasText: "R13net 移動と完了" }).locator(".status-btn");
-await moveBtn.scrollIntoViewIfNeeded();
-const btn = await moveBtn.boundingBox();
+const btn = await list.locator(".row", { hasText: "R13net 移動と完了" }).locator(".status-btn").boundingBox();
 const x = btn.x + btn.width / 2, y = btn.y + btn.height / 2;
 await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
 await list.waitForTimeout(700);

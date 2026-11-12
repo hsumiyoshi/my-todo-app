@@ -97,7 +97,7 @@ await patch(lastClosed.id, { status: "done" });
 qu.length = 0;
 await q.goto(`${B}/done`);
 await q.locator(".row", { hasText: "LD457 閉じた物" }).first().waitFor({ timeout: 10_000 });
-const doneRows = q.locator(".task-group .row-wrap");
+const doneRows = q.locator(".task-group > .row-wrap");
 check("the done list shows 20 rows", (await doneRows.count()) === 20, String(await doneRows.count()));
 check(
   "the done list asks the server for 21 rows, not all",
@@ -112,7 +112,7 @@ check(
 const more = q.getByRole("button", { name: /もっと見る/ });
 check("a more button is shown", (await more.count()) === 1);
 await more.click();
-await q.waitForFunction(() => document.querySelectorAll(".task-group .row-wrap").length > 20, null, { timeout: 10_000 });
+await q.waitForFunction(() => document.querySelectorAll(".task-group > .row-wrap").length > 20, null, { timeout: 10_000 });
 const after = await doneRows.count();
 check("more shows up to 20 more", after > 20 && after <= 40, String(after));
 

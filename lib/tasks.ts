@@ -25,7 +25,6 @@ import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from
 import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition } from "./transitions";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
-import { normText, searchTokens } from "./graphSearch";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -498,22 +497,19 @@ export function listTasks(filters: TaskFilters): Task[] {
     conditions.push(eq(tasks.assigneeType, filters.assigneeType));
   }
   if (filters.q) {
-    // "#12" や "12" は番号で探す(全角で打っても同じ)。それ以外は、題名・説明・コメントから探す。
-    // 探し方は依存図と同じ(#644。lib/graphSearch.ts): 空白で区切った語を、すべて含む物。全角と半角・大文字と小文字の違いは見ない。
-    // 語ごとに、題名・説明・コメントのどれかに入っていればよい(題名に1語、説明にもう1語でも当たる)
-    const seqMatch = normText(filters.q).trim().match(/^#?(\d+)$/);
+    // "#12" や "12" は表示ID一致、それ以外はタイトル・説明・コメント本文の部分一致
+    const seqMatch = filters.q.trim().match(/^#?(\d+)$/);
     if (seqMatch) {
       conditions.push(eq(tasks.seq, Number(seqMatch[1])));
     } else {
-      for (const token of searchTokens(filters.q)) {
-        conditions.push(
-          or(
-            sql`instr(norm_text(${tasks.title}), ${token}) > 0`,
-            sql`instr(norm_text(${tasks.description}), ${token}) > 0`,
-            sql`${tasks.id} IN (SELECT task_id FROM activity_log WHERE action = 'comment' AND instr(norm_text(detail), ${token}) > 0)`
-          )!
-        );
-      }
+      const pattern = `%${filters.q}%`;
+      conditions.push(
+        or(
+          like(tasks.title, pattern),
+          like(tasks.description, pattern),
+          sql`${tasks.id} IN (SELECT task_id FROM activity_log WHERE action = 'comment' AND detail LIKE ${pattern})`
+        )!
+      );
     }
   }
 

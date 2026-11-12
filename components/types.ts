@@ -42,8 +42,6 @@ export interface ApiTask {
   aiDigestAt?: string | null;
   /** 終わっていない前提の番号(一覧の取得で、前提がある物にだけ付く) */
   blockedBy?: number[];
-  /** これの終わりを待っている、終わっていないタスクの数(一覧の取得で、待たせている物にだけ付く。#644) */
-  waiting?: number;
   subtaskTotal?: number;
   subtaskDone?: number;
   parentSeq?: number | null;
