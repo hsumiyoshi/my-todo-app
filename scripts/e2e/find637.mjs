@@ -455,8 +455,9 @@ const swipe = async (x, y0, dy) => {
 const watchMoves = () => m.evaluate(() => { window.__tm = []; window.addEventListener("touchmove", (e) => window.__tm.push(e.defaultPrevented)); });
 await watchMoves();
 const kept = () => m.evaluate(() => { const v = window.__tm; window.__tm = []; return v; });
-// ブラウザに任せた指の動きか(動きが記録されていて、どれも渡している)
-const leftAlone = (moves) => Array.isArray(moves) && moves.length >= 6 && moves.every((v) => !v);
+// ブラウザに任せた指の動きか(動きが記録されていて、どれも渡している)。
+// ブラウザがページを送り始めると、指の動きの知らせは間引かれる(8回動かして、5回しか届かない事があった)。3回あれば、記録が生きている
+const leftAlone = (moves) => Array.isArray(moves) && moves.length >= 3 && moves.every((v) => !v);
 const sw = await m.locator(".deps-pane-switch").boundingBox();
 await m.evaluate(() => (document.querySelector(".deps-canvas-scroll").scrollTop = 0));
 // 図の中身が枠より短い時は、送れる所までしか進まない
