@@ -49,6 +49,25 @@ await p.evaluate(() => window.scrollTo(0, 300));
 await p.waitForTimeout(300);
 check("the page cannot be scrolled away", (await measure()).scrollY === 0);
 
+// --- 枠の外から縦に払った指も、枠を送る(#652 の続き。週の表示と同じ) ---
+const cdp = await ctx.newCDPSession(p);
+const swipe = async (x, y0, dy, dx = 0, steps = 8) => {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+  for (let i = 1; i <= steps; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / steps, y: y0 + (dy * i) / steps }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await p.waitForTimeout(300);
+};
+const top = () => p.evaluate(() => document.querySelector(".timeline-scroll").scrollTop);
+check("the page does not stretch as a whole", (await p.evaluate(() => [getComputedStyle(document.documentElement).overscrollBehaviorY, getComputedStyle(document.body).overscrollBehaviorY].join())) === "none,none");
+await p.evaluate(() => (document.querySelector(".timeline-scroll").scrollTop = 400));
+// 枠のすぐ上の行(「置く物を選ぶ」の行)から払う。7.5px ずつ動かしても、端数を落とさない
+const above = await p.locator(".tray-open").boundingBox();
+await swipe(above.x + above.width / 2, above.y + above.height / 2, -120);
+check("a finger swiped up from the row above the hours scrolls them", Math.abs((await top()) - 520) <= 1, String(await top()));
+await swipe(above.x + above.width / 2, above.y + above.height / 2, 60);
+check("a finger swiped down from the row above the hours scrolls them back", Math.abs((await top()) - 460) <= 1, String(await top()));
+check("the page stays put while the finger moves outside", (await measure()).scrollY === 0 && (await measure()).headTop === before.headTop);
+
 // 上の物が減ったら(「今日の始め」を後でにした)、枠を伸ばして空きを埋める
 await p.locator(".start-card-later").click();
 await p.waitForTimeout(800);

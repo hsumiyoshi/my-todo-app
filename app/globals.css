@@ -4997,6 +4997,15 @@ button.horizon-head {
   .content-inner:has(.cal-week-scroll) {
     padding-bottom: 0;
   }
+  /* 画面(ページ)が動かない日と週では、iPhone が画面全体を引き伸ばす動きも止める(#652 の続き)。
+     引き伸ばしが戻るまでの間は、枠の中を払っても枠が動かず、固まって見えた。
+     枠の外から始めた指は、components/useOutsidePan.ts が枠の送りに使う */
+  html:has(.cal-week-scroll),
+  html:has(.cal-week-scroll) body,
+  html:has(.timeline-pane .timeline-scroll),
+  html:has(.timeline-pane .timeline-scroll) body {
+    overscroll-behavior-y: none;
+  }
   .unscheduled-tray .tray-head {
     display: flex;
     align-items: center;

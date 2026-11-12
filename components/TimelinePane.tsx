@@ -1,6 +1,7 @@
 "use client";
 
 import { swipeBusy, useSwipeNav } from "./useSwipeNav";
+import { useOutsidePan } from "./useOutsidePan";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
@@ -376,6 +377,9 @@ export default function TimelinePane({
   }, [load]);
 
   usePolling(load);
+
+  // 枠の外から縦に払った指も、枠の送りに使う(#652 の続き。週の表示と同じ)
+  useOutsidePan(scrollRef);
 
   // スマホでは、時刻の枠を画面の残りの高さにぴったり合わせ、画面(ページ)を動かさない(#370)。
   // 高さを決め打ち(画面 - 280px)にしていたため、上に天気・注記・型・「今日の始め」が並ぶと画面ごと動き、
