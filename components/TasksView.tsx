@@ -129,7 +129,7 @@ export default function TasksView({ status }: { status: string }) {
                 }
               }}
               placeholder="検索"
-              title="タイトル・説明・コメントを検索。#12 でID指定"
+              title="題名・説明・コメントから探す。空白で区切ると、全部の語を含む物。#12 は番号で探す"
             />
             {query && (
               <button className="search-clear" onClick={() => setQuery("")} aria-label="クリア">

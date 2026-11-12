@@ -8581,19 +8581,29 @@ body:has(.ai-page textarea:focus) .add-fab {
 .task-order {
   flex-shrink: 0;
 }
-/* 区切りの見出し(やる順の段・日付あり/なし) */
+/* 区切りの見出し(やる順の段・日付あり/なし)。一覧の箱の中に、帯として置く */
 .list-section-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin: 14px 0 4px;
-  padding: 0 2px;
+  margin: 0;
+  padding: 7px 12px 6px;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-2);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
 }
 .list-section:first-child .list-section-head {
-  margin-top: 2px;
+  border-radius: 9px 9px 0 0;
+}
+/* 2つ目からの見出しは、上にも線を引く(前の区切りの最後の行と分ける) */
+.list-section + .list-section .list-section-head {
+  border-top: 1px solid var(--border);
+}
+/* 角を丸めるのは、一覧のいちばん下の行だけ(.row-wrap:last-child の決まりは、途中の区切りの最後にも当たる) */
+.list-section:not(:last-child) .row-wrap:last-child .row {
+  border-radius: 0;
 }
 .list-section-count {
   font-size: var(--fs-xs);
