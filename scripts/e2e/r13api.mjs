@@ -40,7 +40,7 @@ check("needsResponse: 他者待ちは canStart=false と hint", nw?.canStart ===
 // --- next_ai_tasks は差し戻し・着手できる返信待ちも返す
 const r = (await req("POST", "/api/tasks", { title: "R13 差し戻し", status: "todo", assigneeType: "ai" })).json.task;
 await call("update_task", { id: r.id, status: "doing" });
-await call("complete_task", { id: r.id, report: "やった" });
+await call("complete_task", { id: r.id, report: "何の話か: テストの報告です。やった。あなたの分は、ありません" });
 await req("POST", `/api/review/${r.id}`, { action: "reject", reason: "違う" });
 const next = (await call("next_ai_tasks", {})).json.tasks.map((x) => x.id);
 check("next_ai_tasks: 差し戻しを含む", next.includes(r.id));

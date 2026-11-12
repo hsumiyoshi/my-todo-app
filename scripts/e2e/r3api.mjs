@@ -29,10 +29,10 @@ const call = async (name, args) => { const r = await mcp.callTool({ name, argume
 // A1 + A2: 日課も自動承認しない(#268)。報告は作業中のまま待つので、差し戻しはこの回でやり直し、やり直しも報告として届く(#459)
 const t1 = (await req("POST", "/api/tasks", { title: "R3 日次確認", status: "todo", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today })).json.task;
 await req("PATCH", `/api/tasks/${t1.id}`, { status: "doing" }, AI);
-let c = await call("complete_task", { id: t1.id, report: "確認した" });
+let c = await call("complete_task", { id: t1.id, report: "何の話か: テストの報告です。確認した。あなたの分は、ありません" });
 check("note: daily report message", c.text.includes("完了にする") && !c.text.includes("自動承認"), c.text.slice(0, 80));
 const t2 = (await req("POST", "/api/tasks", { title: "R3 単発", status: "doing", assigneeType: "ai", acceptance: "OK" }, AI)).json.task;
-c = await call("complete_task", { id: t2.id, report: "やった" });
+c = await call("complete_task", { id: t2.id, report: "何の話か: テストの報告です。やった。あなたの分は、ありません" });
 check("note: one-off report message", c.text.includes("完了にする") && !c.text.includes("自動承認"));
 // reject t1 → this occurrence goes back to Todo (the next one is made only when the report is approved)
 check("report: daily stays doing with no next", (await all()).find((x) => x.id === t1.id).status === "doing" && !(await all()).some((x) => x.recurFrom === t1.id));
@@ -46,7 +46,7 @@ const ss1 = (await call("start_session")).json;
 check("redo: rejected list shows the occurrence", ss1.rejected.some((x) => x.task.id === t1.id));
 // re-complete after reject → not auto
 await req("PATCH", `/api/tasks/${t1.id}`, { status: "doing" }, AI);
-c = await call("complete_task", { id: next1.id, report: "ログ確認した" });
+c = await call("complete_task", { id: next1.id, report: "何の話か: テストの報告です。ログ確認した。あなたの分は、ありません" });
 const rv = (await req("GET", "/api/review")).json;
 check("A1: redo after reject goes to manual review", rv.tasks.some((x) => x.id === next1.id) && !c.text.includes("自動承認"), c.text.slice(0, 60));
 // A4 needsResponse

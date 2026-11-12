@@ -58,6 +58,7 @@ import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
+import { REPORT_RULES_BRIEF, reportProblems, reportRejection } from "@/lib/reportRules";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -399,17 +400,22 @@ const handler = createMcpHandler(
       "complete_task",
       {
         description:
-          "タスクの作業を報告する。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間が判断する材料になる)。報告してもタスクは作業中のまま「報告待ち」になり、占有は外れる。人間が選ぶまで、状態も欄も変えられない(補足は add_comment)。前提の解除と日課の次の回は、人間が「完了にする」を選んだ時に起きる。AIの報告は人間に届き、人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ。「自分で続ける」は、人の分が残る時に人間がタスクを開いたまま引き取る選択肢(日課には出ない)。人の分が残る依頼(例: AIが調べ、書類は人が取る)では、report の最後に「残り(あなたの分): …」と書く。日課・相談・調査・取り込みも同じで、自動承認は無い。「続けて依頼する」は差し戻しとして次の start_session の rejected に届く(理由の欄が、人間が続けて頼んだ内容)。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。答えを求める依頼(相談・調査)は、答えを report にそのまま書く(人間はAI画面で report を読む)。report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)。相談か作業かはタグでなく、依頼の中身から読む",
+          "タスクの作業を報告する。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間が判断する材料になる)。報告してもタスクは作業中のまま「報告待ち」になり、占有は外れる。人間が選ぶまで、状態も欄も変えられない(補足は add_comment)。前提の解除と日課の次の回は、人間が「完了にする」を選んだ時に起きる。AIの報告は人間に届き、人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ。「自分で続ける」は、人の分が残る時に人間がタスクを開いたまま引き取る選択肢(日課には出ない)。人の分が残る依頼(例: AIが調べ、書類は人が取る)では、report の最後に「残り(あなたの分): …」と書く。日課・相談・調査・取り込みも同じで、自動承認は無い。「続けて依頼する」は差し戻しとして次の start_session の rejected に届く(理由の欄が、人間が続けて頼んだ内容)。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。答えを求める依頼(相談・調査)は、答えを report にそのまま書く(人間はAI画面で report を読む)。" +
+          REPORT_RULES_BRIEF +
+          "report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)。相談か作業かはタグでなく、依頼の中身から読む",
         inputSchema: {
           id: z.string(),
           report: z
             .string()
-            .describe("完了報告(必須): 何をした・受け入れ条件を満たした根拠(Markdown可)"),
+            .describe("完了報告(必須): 頭に「何の話か」、どこかに「あなたの分」を書く(無いと受け付けない)。何をした・受け入れ条件を満たした根拠(Markdown可)"),
           actualMin: z.number().int().optional(),
         },
       },
       async ({ id, report, actualMin }) => {
         try {
+          // 報告の形(#653)。足りない所があれば、台帳に書かずに返す。AI は書き直して、もう一度呼ぶ
+          const problems = reportProblems(report);
+          if (problems.length > 0) return fail(new Error(reportRejection(problems)));
           const result = completeTask(id, report, writer(), { actualMin });
           if (!result) return fail(new Error("not found"));
           return ok({
@@ -429,7 +435,7 @@ const handler = createMcpHandler(
       "ask_human",
       {
         description:
-          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと",
+          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く(#653): 最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない",
         inputSchema: {
           task_id: z.string(),
           question: z.string().describe("判断してほしい内容(具体的に)"),

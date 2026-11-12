@@ -32,7 +32,7 @@ const openQ = async (id) => (await req("GET", "/api/questions")).json.questions.
 // 名指しは質問するセッション自身にする(13回目から、名指し以外のセッションは質問できない)
 const q = (await req("POST", "/api/tasks", { title: "R4 質問付き", status: "doing", assigneeType: "ai", assigneeId: AI }, AI)).json.task;
 await call("ask_human", { task_id: q.id, question: "AとBどちら?", options: ["A", "B"] });
-let c = await call("complete_task", { id: q.id, report: "やった" });
+let c = await call("complete_task", { id: q.id, report: "何の話か: テストの報告です。やった。あなたの分は、ありません" });
 // 判断待ちのAIは完了できない(9回目から「着手・完了は Todo・作業中から」の判定で止まる)
 check("done blocked with open question (MCP)", c.err && /未回答/.test(c.text), c.text.slice(0, 80));
 let r = await req("PATCH", `/api/tasks/${q.id}`, { status: "done", report: "やった" }, AI);
@@ -44,7 +44,7 @@ check("AI withdraw: update_task ok", !c.err, c.text.slice(0, 80));
 check("AI withdraw: question closed", (await openQ(q.id)) === 0);
 const act = (await req("GET", `/api/tasks/${q.id}`)).json.activity;
 check("AI withdraw: comment says AI withdrew", act.some((a) => a.action === "comment" && String(a.detail).includes("AIが状態を todo に戻し")));
-c = await call("complete_task", { id: q.id, report: "質問を取り下げて完了" });
+c = await call("complete_task", { id: q.id, report: "何の話か: テストの報告です。質問を取り下げて完了。あなたの分は、ありません" });
 check("AI can complete after withdraw", !c.err, c.text.slice(0, 60));
 // 3. 人間が完了にすると取り下げ(判断待ち以外から)
 const q2 = (await req("POST", "/api/tasks", { title: "R4 人間が完了", status: "doing", assigneeType: "ai" }, AI)).json.task;
@@ -54,13 +54,13 @@ check("human done withdraws question", (await openQ(q2.id)) === 0);
 
 // 4. 引き継いだ差し戻しは取り消せない / 通常の承認は取り消せる
 const rt = (await req("POST", "/api/tasks", { title: "R4 日課", status: "doing", assigneeType: "ai", recur: "day", acceptance: "OK", scheduledDate: today }, AI)).json.task;
-await call("complete_task", { id: rt.id, report: "確認した" });
+await call("complete_task", { id: rt.id, report: "何の話か: テストの報告です。確認した。あなたの分は、ありません" });
 r = await req("POST", `/api/review/${rt.id}`, { action: "reject", reason: "ログ未確認" });
 check("carried reject ok", r.status === 200, JSON.stringify(r.json).slice(0, 80));
 r = await req("POST", `/api/review/${rt.id}`, { action: "undo" });
 check("undo refused on carried reject", r.status === 400, JSON.stringify(r.json));
 const one = (await req("POST", "/api/tasks", { title: "R4 単発", status: "doing", assigneeType: "ai" }, AI)).json.task;
-await call("complete_task", { id: one.id, report: "やった" });
+await call("complete_task", { id: one.id, report: "何の話か: テストの報告です。やった。あなたの分は、ありません" });
 await req("POST", `/api/review/${one.id}`, { action: "approve" });
 r = await req("POST", `/api/review/${one.id}`, { action: "undo" });
 check("undo works on normal approve", r.status === 200 && r.json.task.reviewedAt === null, JSON.stringify(r.json).slice(0, 80));

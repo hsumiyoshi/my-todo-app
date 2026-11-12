@@ -39,7 +39,7 @@ await mcp.connect(
 );
 await mcp.callTool({ name: "claim_task", arguments: { task_id: item.id } });
 await mcp.callTool({ name: "update_task", arguments: { id: item.id, status: "doing" } });
-await mcp.callTool({ name: "complete_task", arguments: { id: item.id, report: "書類の要否を調べた。事前審査の結果が出たら続ける" } });
+await mcp.callTool({ name: "complete_task", arguments: { id: item.id, report: "何の話か: テストの報告です。書類の要否を調べた。事前審査の結果が出たら続ける。あなたの分は、ありません" } });
 await mcp.close();
 const before = (await req("GET", "/api/counts?stale=0")).json;
 

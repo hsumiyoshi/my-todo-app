@@ -5,6 +5,7 @@ import { archiveRequestPending, getTask, latestReviewResult, toApi, type Task } 
 import { questionsForTask } from "./questions";
 import { dependentsOf, prerequisitesOf } from "./deps";
 import { STATUS_LABEL_JA } from "./labels";
+import { reportRulesMarkdown } from "./reportRules";
 import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
 
 function line(label: string, value: string | null | undefined): string {
@@ -156,6 +157,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   md += `   - report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)\n`;
   md += `   - 未回答の質問が残っていると完了できない。不要な質問は update_task で status=todo に戻すと取り下げられる\n`;
   md += `4. 勝手に削除・archived にしない\n`;
+  md += reportRulesMarkdown();
 
   return { task, markdown: md };
 }

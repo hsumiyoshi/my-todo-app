@@ -99,7 +99,7 @@ await mcp.connect(
 );
 await mcp.callTool({ name: "claim_task", arguments: { task_id: child.id } });
 await mcp.callTool({ name: "update_task", arguments: { id: child.id, status: "doing" } });
-await mcp.callTool({ name: "complete_task", arguments: { id: child.id, report: "京都は片道2時間15分、金沢は2時間30分" } });
+await mcp.callTool({ name: "complete_task", arguments: { id: child.id, report: "何の話か: テストの報告です。京都は片道2時間15分、金沢は2時間30分。あなたの分は、ありません" } });
 await mcp.close();
 
 // タスクの詳細(スマホ): 報告を読み、別のタスクから頼む
