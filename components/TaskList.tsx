@@ -16,7 +16,8 @@ import { fmtShort, todayLocal } from "./dates";
 import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask, QUEUE_EVENT, rescheduleTask } from "./taskActions";
 import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
-import { inPlaceView, viewStatuses } from "@/lib/place";
+import { ALL_VIEW, inPlaceView, OPEN_PLACES, viewStatuses } from "@/lib/place";
+import { DEFAULT_LIST_ORDER, sectionsFor, type ListOrder, type ListSection } from "@/lib/listOrder";
 import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
 
 interface Props {
@@ -25,6 +26,8 @@ interface Props {
   query?: string;
   /** タグ絞り込み。指定時は未完了タスクをタグで横断表示する */
   tag?: string;
+  /** 並び(#644)。置き場の一覧で、開いている物を並べる時に使う。完了・Archive・検索・タグでは使わない */
+  order?: ListOrder;
 }
 
 
@@ -34,9 +37,6 @@ const CLOSED_VIEWS = ["done", "archived"];
 /** 閉じた時刻(完了日時。無ければ更新日時) */
 const closedAt = (t: ApiTask) => t.completedAt ?? t.updatedAt;
 
-/** 置き場を変えても一覧に残す、まだ開いている置き場(判断待ちを含む) */
-const OPEN_PLACES = ["inbox", "backlog", "todo", "doing", "waiting"];
-
 function assigneeFilter(): string {
   try {
     return localStorage.getItem(ASSIGNEE_KEY) ?? "all";
@@ -45,7 +45,7 @@ function assigneeFilter(): string {
   }
 }
 
-export default function TaskList({ status, query, tag }: Props) {
+export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDER }: Props) {
   const router = useRouter();
   const compact = useCompactRow();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
@@ -241,15 +241,9 @@ export default function TaskList({ status, query, tag }: Props) {
     for (const t of shownAll) if (rows.has(t.id)) rows.set(t.id, t);
     const moved = [...rows.values()].filter((t) => !inPlaceView(status, t) && OPEN_PLACES.includes(t.status) && !inPlace.some((x) => x.id === t.id));
     for (const t of moved) movedIds.add(t.id);
-    // 一覧の並び(台帳と同じ: 並び順の指定 → 作った日時の新しい順)。完了・Archive は新しく閉じた順
-    shown = [...inPlace, ...moved].sort(
-      closedView
-        ? (a, b) => closedAt(b).localeCompare(closedAt(a)) || b.createdAt.localeCompare(a.createdAt)
-        : (a, b) =>
-            Number(a.sortOrder === null) - Number(b.sortOrder === null) ||
-            (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
-            b.createdAt.localeCompare(a.createdAt)
-    );
+    // 完了・Archive は新しく閉じた順。開いている物は、下で「やる順」か「日付順」に並べる(#644)
+    shown = [...inPlace, ...moved];
+    if (closedView) shown.sort((a, b) => closedAt(b).localeCompare(closedAt(a)) || b.createdAt.localeCompare(a.createdAt));
   }
   if (shown.length === 0) {
     return (
@@ -278,12 +272,22 @@ export default function TaskList({ status, query, tag }: Props) {
     const d = snoozeDate(t);
     return d !== null && d > today;
   };
-  // タグ横断ビューでもBacklogの浮上待ちは分離する
-  const splitSnoozed = !searching && (status === "backlog" || !!tag);
+  // タグ横断ビューと「すべて」でも、Backlogの浮上待ちは分離する
+  const splitSnoozed = !searching && (status === "backlog" || status === ALL_VIEW || !!tag);
   const snoozed = splitSnoozed
     ? shown.filter(isSnoozed).sort((a, b) => (snoozeDate(a)! < snoozeDate(b)! ? -1 : 1))
     : [];
-  const active = splitSnoozed ? shown.filter((t) => !isSnoozed(t)) : shown;
+  const unsnoozed = splitSnoozed ? shown.filter((t) => !isSnoozed(t)) : shown;
+  // 置き場の一覧(開いている物)は、選んだ並びで区切って出す。検索・タグ・閉じた物は、1つの区切りにそのまま出す
+  const sections: ListSection<ApiTask>[] =
+    placeMode && !closedView
+      ? sectionsFor(
+          unsnoozed.map((t) => ({ ...t, waiting: t.waiting ?? 0 })),
+          order,
+          today
+        )
+      : [{ key: "all", label: null, rows: unsnoozed }];
+  const active = sections.flatMap((sec) => sec.rows);
   const visible = snoozeOpen ? [...active, ...snoozed] : active;
   // キーボード操作(j/k等)は表示中の行と同じ並びを対象にする
   tasksRef.current = visible;
@@ -349,6 +353,11 @@ export default function TaskList({ status, query, tag }: Props) {
                 </span>
               ))}
               <BlockedChip task={task} />
+              {!!task.waiting && (
+                <span className="chip chip-holds" title="このタスクの終わりを待っている、終わっていないタスクの数">
+                  {task.waiting}件が待つ
+                </span>
+              )}
               {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
               {task.dueDate && <DueChip date={task.dueDate} today={today} />}
             </span>
@@ -370,7 +379,20 @@ export default function TaskList({ status, query, tag }: Props) {
     </div>
     {pick.picking && <MergeBar tasks={visible} picked={pick.picked} onDone={pick.stop} />}
     <div className="task-group" ref={groupRef}>
-      {active.map((task, i) => renderRow(task, i))}
+      {sections.map((sec, at) => {
+        const offset = sections.slice(0, at).reduce((n, x) => n + x.rows.length, 0);
+        return (
+          <section key={sec.key} className="list-section" data-section={sec.key}>
+            {sec.label && (
+              <h2 className="list-section-head">
+                {sec.label}
+                <span className="list-section-count">{sec.rows.length}</span>
+              </h2>
+            )}
+            {sec.rows.map((task, i) => renderRow(task, offset + i))}
+          </section>
+        );
+      })}
       {snoozed.length > 0 && (
         <button
           className={`snooze-toggle ${snoozeOpen ? "open" : ""}`}

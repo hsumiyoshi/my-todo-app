@@ -552,6 +552,51 @@ export function hasDeps(id: string): boolean {
 }
 
 
+/**
+ * 終わっていないタスクごとに、その終わりを待っている、終わっていないタスクの数(矢印を先までたどって数える)。
+ * 依存図の「◯件が待つ」と同じ数え方。待たれていない物は入れない
+ */
+export function waitingCountMap(): Map<string, number> {
+  const db = getDb();
+  const edges = db.select().from(taskDeps).all();
+  if (edges.length === 0) return new Map();
+  const ids = [...new Set(edges.flatMap((e) => [e.taskId, e.dependsOn]))];
+  const status = new Map(
+    db
+      .select({ id: tasks.id, status: tasks.status })
+      .from(tasks)
+      .where(inArray(tasks.id, ids))
+      .all()
+      .map((r) => [r.id, r.status])
+  );
+  const open = (id: string) => status.has(id) && !RESOLVED.includes(status.get(id)!);
+  const next = new Map<string, string[]>();
+  for (const e of edges) next.set(e.dependsOn, [...(next.get(e.dependsOn) ?? []), e.taskId]);
+  const out = new Map<string, number>();
+  for (const id of next.keys()) {
+    if (!open(id)) continue;
+    const seen = new Set<string>();
+    const stack = [id];
+    while (stack.length) {
+      for (const d of next.get(stack.pop()!) ?? []) {
+        if (seen.has(d)) continue;
+        seen.add(d);
+        stack.push(d);
+      }
+    }
+    const n = [...seen].filter(open).length;
+    if (n > 0) out.set(id, n);
+  }
+  return out;
+}
+
+/** 一覧のタスクに、待たせている件数(waiting)を添える(#644。「タスク一覧」のやる順に使う)。待たせていない物には付けない */
+export function withWaiting<T extends { id: string }>(list: T[]): (T & { waiting?: number })[] {
+  const map = waitingCountMap();
+  if (map.size === 0) return list;
+  return list.map((t) => (map.has(t.id) ? { ...t, waiting: map.get(t.id) } : t));
+}
+
 /** 一覧のタスクに、終わっていない前提の番号(blockedBy)を添える。前提の無い物には付けない */
 export function withBlockedBy<T extends { id: string }>(list: T[]): (T & { blockedBy?: number[] })[] {
   const map = openPrerequisiteMap();
