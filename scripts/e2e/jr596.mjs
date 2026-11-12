@@ -127,7 +127,7 @@ check("mcp: list_job_runs filters by job", byJob.runs?.length === 1 && byJob.run
 const made = await (await asAi("POST", "/api/tasks", { clientId: "gmail-jr596e2e0001", title: "メール: 書類を返送する", status: "todo", assigneeType: "ai", assigneeId: "", project: "private", tags: ["メール"] })).json();
 check("the mail AI files a task for any AI", made.task?.assigneeType === "ai" && made.task?.assigneeId === null && made.task?.status === "todo", JSON.stringify(made.task));
 await mcp("claude-code:private", "update_task", { id: made.task.id, status: "doing" });
-await mcp("claude-code:private", "complete_task", { id: made.task.id, report: "先に読んで整理した" });
+await mcp("claude-code:private", "complete_task", { id: made.task.id, report: "何の話か: テストの報告です。先に読んで整理した。あなたの分は、ありません" });
 const human = (method, path, data) =>
   m.evaluate(async ([method, path, data]) => {
     const r = await fetch(path, { method, headers: data ? { "content-type": "application/json" } : {}, body: data ? JSON.stringify(data) : undefined });

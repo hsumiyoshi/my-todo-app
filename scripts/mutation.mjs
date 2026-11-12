@@ -1782,6 +1782,21 @@ const MUTANTS = [
   ["lib/graphRegions.ts", "      home.mine += count(g.placed);\n", "", "#649: 2本目の連なりのあなたの番を、領域の件数に入れない"],
   ["lib/graphRegions.ts", "    if (chain) byKey.set(chain.key, region);\n", "", "#649: 作った領域を覚えず、2本目の連なりを別の領域にする"],
   ["lib/graphRegions.ts", "mine: count(c.rest) }));", "mine: 0 }));", "#649: カードの残らない領域の、あなたの番を数えない"],
+  ["lib/reportRules.ts", "  if (!text.slice(0, REPORT_TOPIC_WITHIN).includes(REPORT_TOPIC_LABEL)) {", "  if (!text.includes(REPORT_TOPIC_LABEL)) {", "#653: 「何の話か」が、長い前置きの後ろに有っても通す"],
+  ["lib/reportRules.ts", "  if (!text.slice(0, REPORT_TOPIC_WITHIN).includes(REPORT_TOPIC_LABEL)) {", "  if (false) {", "#653: 報告の頭の「何の話か」を確かめない"],
+  ["lib/reportRules.ts", "  if (!text.includes(REPORT_PART_LABEL)) {", "  if (false) {", "#653: 報告の「あなたの分」を確かめない"],
+  ["lib/reportRules.ts", "  const text = report.trim();", "  const text = report;", "#653: 報告の前の空白を、頭の字数に数える"],
+  ["lib/reportRules.ts", "export const REPORT_TOPIC_WITHIN = 200;", "export const REPORT_TOPIC_WITHIN = 20000;", "#653: 報告の頭とみなす範囲を、広げる"],
+  ["lib/reportRules.ts", "text.slice(0, REPORT_TOPIC_WITHIN)", "text.slice(0, REPORT_TOPIC_WITHIN - 1)", "#653: 頭の範囲の終わりちょうどの「何の話か」を、通さない"],
+  ["lib/reportRules.ts", "    problems.map((p) => `- ${p}`).join(\"\\n\") +\n", "", "#653: 受け付けない時に、足りない所を並べない"],
+  ["lib/reportRules.ts", "タスクは作業中のままです。書き直して、もう一度 complete_task を呼んでください。", "", "#653: 受け付けない時に、書き直して呼び直す事を伝えない"],
+  ["lib/reportRules.ts", "  ` 人間の手が要る報告には、次も書く: ${REPORT_RULES_HANDS_ON.join(\" / \")}。` +\n", "", "#653: complete_task の説明に、人間の手が要る時の決まりを載せない"],
+  ["lib/reportRules.ts", "  `【報告の書き方(人間が決めた。#653)】${REPORT_RULES_ALWAYS.map((r, i) => `(${i + 1}) ${r}`).join(\" \")}` +", "  `【報告の書き方(人間が決めた。#653)】` +", "#653: complete_task の説明に、どの報告にも要る決まりを載せない"],
+  ["lib/reportRules.ts", "  REPORT_RULES_ALWAYS.forEach((r, i) => (md += `${i + 1}. ${r}\\n`));\n", "", "#653: 作業指示書に、どの報告にも要る決まりを載せない"],
+  ["lib/reportRules.ts", "  REPORT_RULES_HANDS_ON.forEach((r) => (md += `- ${r}\\n`));\n", "", "#653: 作業指示書に、人間の手が要る時の決まりを載せない"],
+  ["lib/reportRules.ts", "  md += `頭に「${REPORT_TOPIC_LABEL}」が無い報告と、「${REPORT_PART_LABEL}」が無い報告は、complete_task が受け付けない。\\n`;\n", "", "#653: 作業指示書で、受け付けない事を伝えない"],
+  ["lib/reportRules.ts", "  md += `結果を伝えるだけの報告は、「${REPORT_TOPIC_LABEL}」→ 結果 →「${REPORT_PART_LABEL}は、ありません」の短い形でよい。\\n`;\n", "", "#653: 作業指示書で、短い形でよい事を伝えない"],
+  ["lib/briefing.ts", "  md += reportRulesMarkdown();\n", "", "#653: 作業指示書に、報告の書き方を載せない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -78,7 +78,7 @@ check("A7: revert goes to todo, not waiting", (await get(t5.id)).task.status ===
 
 // A8: 人間が引き取った差し戻しはAIの rejected に出ない
 const t6 = (await req("POST", "/api/tasks", { title: "R5 差し戻し引き取り", status: "doing", assigneeType: "ai" }, AI)).json.task;
-await call("complete_task", { id: t6.id, report: "やった" });
+await call("complete_task", { id: t6.id, report: "何の話か: テストの報告です。やった。あなたの分は、ありません" });
 await req("POST", `/api/review/${t6.id}`, { action: "reject", reason: "やり直し" });
 ss = (await call("start_session")).json;
 check("A8: rejected listed while AI", ss.rejected.some((r) => r.task.id === t6.id));

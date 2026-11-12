@@ -4983,6 +4983,20 @@ button.horizon-head {
   .content-inner:has(.timeline-pane .timeline-scroll) {
     padding-bottom: 0;
   }
+  /* 週の表も、時刻の格子だけを動かし、画面(ページ)は動かさない(#652)。上端の位置は画面が測って渡す(--cal-top)。
+     72px は浮かべた日・週・月と＋の分(.cal-week の margin-bottom)、1px は .cal-week の下の枠線、
+     --tab-lift は画面下のタブの分(#566)。
+     後ろにある PC 向けの .cal-week-scroll(min-height: 320px)に勝つよう、.cal-week を付けて書く */
+  .cal-week .cal-week-scroll {
+    height: calc(100dvh - var(--cal-top, 240px) - 72px - 1px - var(--tab-lift, 0px));
+    min-height: 240px;
+    overscroll-behavior: contain;
+    /* 最後の時刻(23時)を、左下のカメラより上まで送れるようにする */
+    padding-bottom: 64px;
+  }
+  .content-inner:has(.cal-week-scroll) {
+    padding-bottom: 0;
+  }
   .unscheduled-tray .tray-head {
     display: flex;
     align-items: center;
