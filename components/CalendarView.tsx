@@ -375,6 +375,29 @@ function WeekGrid({
     if (el) el.scrollTop = INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
   }, [days[0]]);
 
+  // スマホの週では、時刻の格子を画面の残りの高さにぴったり合わせ、画面(ページ)を動かさない(#652。日の表示は #370)。
+  // 高さを決め打ち(画面 - 240px)にしていたため、ページが画面より長くなり、指で送ると曜日の行ごと上へ流れた。
+  // 格子の上端の位置を測って CSS に渡し(--cal-top)、上の行(締切・予定)が増減したら測り直す
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const fit = () => {
+      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
+      if (el.style.getPropertyValue("--cal-top") !== `${top}px`) el.style.setProperty("--cal-top", `${top}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    // 表の上の物(見出し・知らせ)が変わると、外側の高さが変わる。表の中の行(締切・予定)が増減すると、表の高さが変わる
+    const inner = el.closest(".content-inner");
+    if (inner) ro.observe(inner);
+    if (el.parentElement) ro.observe(el.parentElement);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, []);
+
   // 置いてある予定を動かす時は、掴んだ所が上端から何分下か(offsetMin)を引く。
   // 引かないと上端がマウスの位置へ飛び、15分だけ動かしたつもりが45分動いた
   const snapAt = (e: React.DragEvent<HTMLDivElement>, duration: number, offsetMin = 0) => {
