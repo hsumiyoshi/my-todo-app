@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { isUiAuthenticated } from "@/lib/auth";
 import { TASK_STATUSES } from "@/lib/schema";
 import Shell from "@/components/Shell";
-import TasksView from "@/components/TasksView";
+import StatusView from "@/components/StatusView";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,7 @@ export default async function StatusPage({ params }: { params: Promise<{ status:
   if (!(await isUiAuthenticated())) redirect("/login");
   return (
     <Shell>
-      <TasksView status={status} />
+      <StatusView status={status} />
     </Shell>
   );
 }

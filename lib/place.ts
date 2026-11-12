@@ -16,23 +16,15 @@ export function placeOf(t: { status: string; waitingFor?: string | null }): stri
   return isWaitingOn(t) ? WAITING_PLACE : t.status;
 }
 
-/** 「タスク一覧」の「すべて」(#644)。まだ開いている置き場を、まとめて出す */
-export const ALL_VIEW = "all";
-/** まだ開いている置き場(判断待ちを含む)。他者待ちは Todo に入る */
-export const OPEN_PLACES = ["inbox", "backlog", "todo", "doing", "waiting"];
-
 /**
  * 一覧の画面に出すか。「待ち」の画面(waiting_ext)には、判断待ちと他者待ちを一緒に出す
- * (ホームの「待ち」の欄と同じ顔ぶれ。待ちにしたタスクを探す先を1つにする。#237)。
- * 「すべて」には、開いている置き場の物を出す(完了と Archive は出さない)
+ * (ホームの「待ち」の欄と同じ顔ぶれ。待ちにしたタスクを探す先を1つにする。#237)
  */
 export function inPlaceView(view: string, t: { status: string; waitingFor?: string | null }): boolean {
-  if (view === ALL_VIEW) return OPEN_PLACES.includes(t.status);
   return view === WAITING_PLACE ? t.status === "waiting" || isWaitingOn(t) : t.status === view;
 }
 
-/** 一覧の画面で取得するステータス。「待ち」は判断待ちも取る。「すべて」は開いている置き場を取る */
+/** 一覧の画面で取得するステータス。「待ち」は判断待ちも取る */
 export function viewStatuses(view: string): string {
-  if (view === ALL_VIEW) return OPEN_PLACES.join(",");
   return view === WAITING_PLACE ? `waiting,${WAITING_PLACE}` : view;
 }

@@ -176,7 +176,7 @@ const handler = createMcpHandler(
           tag: z.string().optional(),
           project: z.string().optional(),
           assignee_type: z.enum(["human", "ai"]).optional(),
-          q: z.string().optional().describe("題名・説明・コメントから探す。空白で区切った語を、すべて含む物を返す(全角と半角・大文字と小文字の違いは見ない)。#12 か 12 は番号で探す"),
+          q: z.string().optional().describe("タイトル・説明の部分一致検索"),
         },
       },
       async (args) => {
