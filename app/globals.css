@@ -11902,6 +11902,49 @@ body {
   }
 }
 
+/* ===== #660: スマホの依存図は、図と一覧を切り替えて出す ===== */
+/* 一覧を図の上に置くと、図が画面の下へ押し出され、見えるのは下の2割ほどだった。
+   図の枠は中だけが動くので、図の上で指を払っても、画面は下へ進まなかった。
+   切り替えにして、図にも一覧にも、画面いっぱいを使わせる */
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .deps-pane-switch {
+    display: flex;
+  }
+  .deps-pane-switch button {
+    flex: 1;
+    min-height: 40px;
+  }
+  /* 図を出している間は、一覧の箱から、探す欄だけを残す */
+  .deps-body.pane-graph .deps-turns {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .deps-body.pane-graph .deps-turns > :not(.deps-search) {
+    display: none;
+  }
+  /* 一覧を出している間は、図を隠す(図の中の送りの位置は、画面が覚えて戻す) */
+  .deps-body.pane-turns .deps-canvas-scroll {
+    display: none;
+  }
+  /* 図は、画面の残りの高さにぴったり合わせ、画面(ページ)は動かさない。上端の位置は画面が測って渡す(--deps-top)。
+     --tab-lift は画面下のタブの分、8px はタブとの間 */
+  .deps-body.pane-graph .deps-canvas-scroll {
+    height: calc(100dvh - var(--deps-top, 320px) - var(--tab-lift, 0px) - 8px);
+    min-height: 240px;
+    /* 左下に浮かべたカメラと＋の裏に、最後のカードが残らないよう、下に送り代を取る */
+    padding-bottom: 150px;
+  }
+  .content-inner:has(.deps-body.pane-graph) {
+    padding-bottom: 0;
+  }
+  /* 画面が動かない間は、iPhone が画面全体を引き伸ばす動きも止める(タイムラインの日・週と同じ。#652 の続き) */
+  html:has(.deps-body.pane-graph),
+  html:has(.deps-body.pane-graph) body {
+    overscroll-behavior-y: none;
+  }
+}
+
 /* ===== #638: 矢印の無い、同じ計画のタスクを1つの枠で囲む ===== */
 .deps-group {
   margin: 14px 6px 0;

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import StatusIcon from "./StatusIcon";
@@ -11,6 +11,7 @@ import { actorInfo, STATUS_LABELS } from "./types";
 import { PHONE_MQ } from "./phone";
 import { todayLocal } from "./dates";
 import DepsTurns, { type TurnRow } from "./DepsTurns";
+import { useOutsidePan } from "./useOutsidePan";
 import { matchesTokens, searchTokens } from "@/lib/graphSearch";
 import { withoutPlanLabel } from "@/lib/planLabel";
 import { matchRegions } from "@/lib/graphRegions";
@@ -88,6 +89,9 @@ const stripLabel = (title: string) => title.replace(/^\s*【[^】]*】\s*/, "") 
 const NO_PROJECT = "__none__";
 /** 「単発のタスクも出す」を端末に覚える鍵(#632) */
 const SINGLES_KEY = "todo:deps-singles";
+/** スマホで出している方(図か、あなたの番の一覧か)。端末に覚える鍵 */
+const PANE_KEY = "todo:deps-pane";
+type Pane = "graph" | "turns";
 
 /** 図の寸法。横向き(PC)は前提を左、縦向き(スマホ)は前提を上に置く */
 const SIZE = {
@@ -218,8 +222,20 @@ export default function DepsView() {
   const [focus, setFocus] = useState<string | null>(null);
   // 探す語(#637)。入れている間、一覧は探した結果になり、図は当たらないカードを薄くする
   const [query, setQuery] = useState("");
-  // スマホでは、一覧は先頭の数行だけを出す(図が下へ押し出されないように)。「残りを出す」で開く
-  const [folded, setFolded] = useState(true);
+  // スマホでは、図と一覧を切り替えて出す(#660。一覧を図の上に置くと、図が画面の下へ押し出されて見えなかった)。
+  // 初めは図。選んだ方は、端末に覚える
+  const [pane, setPane] = useState<Pane>("graph");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(PANE_KEY);
+      if (saved === "graph" || saved === "turns") setPane(saved);
+    } catch {
+      // 覚えが読めなければ、図のまま
+    }
+  }, []);
+  // 図を隠す前の、図の中の送りの位置(隠すと、ブラウザが位置を捨てる)と、図を出した時に真ん中へ持って来るカード
+  const panAt = useRef<{ left: number; top: number } | null>(null);
+  const pendingCenter = useRef<string | null>(null);
   // 枠を光らせるカード。一覧の ◎ で動いた先は少しの間だけ、詳細を開いたタスクは次に動くまで光らせる
   const [located, setLocated] = useState<string | null>(null);
   const locatedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -247,6 +263,72 @@ export default function DepsView() {
       mw.removeEventListener("change", on);
     };
   }, []);
+
+  /** スマホの切り替え。図から離れる時は、図の中の送りの位置を覚える */
+  const choosePane = (next: Pane) => {
+    const pan = panRef.current;
+    if (pane === "graph" && next !== "graph" && pan) panAt.current = { left: pan.scrollLeft, top: pan.scrollTop };
+    setPane(next);
+    try {
+      localStorage.setItem(PANE_KEY, next);
+    } catch {
+      // 覚えられなくても、この画面の間は選んだ方を出す
+    }
+  };
+  /** 図の中のカードを、枠の真ん中へ持って来る(枠の中だけを動かす) */
+  const centerOn = (id: string, behavior: ScrollBehavior = "smooth") => {
+    const pan = panRef.current;
+    const el = pan?.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
+    if (!pan || !el) return;
+    const frame = pan.getBoundingClientRect();
+    const at = el.getBoundingClientRect();
+    pan.scrollTo({
+      left: pan.scrollLeft + (at.left - frame.left) - (pan.clientWidth - at.width) / 2,
+      top: pan.scrollTop + (at.top - frame.top) - (pan.clientHeight - at.height) / 2,
+      behavior,
+    });
+  };
+  const centerOnRef = useRef(centerOn);
+  centerOnRef.current = centerOn;
+  // 図を出し直した時は、送りの位置を戻す。その間に一覧で選んだカードがあれば、そこへ動く
+  useLayoutEffect(() => {
+    const pan = panRef.current;
+    if (!narrow || pane !== "graph" || !pan) return;
+    if (panAt.current) {
+      pan.scrollLeft = panAt.current.left;
+      pan.scrollTop = panAt.current.top;
+      panAt.current = null;
+    }
+    if (pendingCenter.current) {
+      const id = pendingCenter.current;
+      pendingCenter.current = null;
+      centerOn(id, "auto");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pane, narrow]);
+
+  // スマホの図は、画面の残りの高さにぴったり合わせ、画面(ページ)を動かさない(#660。タイムラインの日・週と同じ)。
+  // 枠の上端の位置を測って CSS に渡し(--deps-top)、上の物の高さが変わったら測り直す
+  useEffect(() => {
+    const el = panRef.current;
+    if (!el) return;
+    const fit = () => {
+      if (el.clientHeight === 0) return;
+      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
+      if (el.style.getPropertyValue("--deps-top") !== `${top}px`) el.style.setProperty("--deps-top", `${top}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    const inner = el.closest(".content-inner");
+    if (inner) ro.observe(inner);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [pane, narrow, graph]);
+  // 図の外から縦に払った指も、図の送りに使う(画面が動かないので、iPhone が画面全体を引き伸ばす。#652 の続きと同じ)
+  useOutsidePan(panRef);
 
   // 読み込みの連番。切り替えの直後は、前の読み込みが後から返ることがある。最後に出した読み込みの結果だけを使う
   const loadSeq = useRef(0);
@@ -396,36 +478,29 @@ export default function DepsView() {
         clickedCard.current = null;
         return;
       }
-      const frame = pan.getBoundingClientRect();
-      const at = el.getBoundingClientRect();
-      pan.scrollTo({
-        left: pan.scrollLeft + (at.left - frame.left) - (pan.clientWidth - at.width) / 2,
-        top: pan.scrollTop + (at.top - frame.top) - (pan.clientHeight - at.height) / 2,
-        behavior: "smooth",
-      });
+      // スマホで一覧を出している間は、図が隠れている。図を出した時に、このカードへ動く
+      if (pan.clientHeight === 0) {
+        pendingCenter.current = id;
+        return;
+      }
+      centerOnRef.current(id);
     };
     window.addEventListener(OPEN_TASK_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_TASK_EVENT, onOpen);
   }, []);
 
-  /** 一覧の ◎: 図の中のカードが見える所まで動かし、少しの間、枠を光らせる */
+  /** 一覧の ◎: 図の中のカードが見える所まで動かし、少しの間、枠を光らせる。スマホで一覧を出している時は、図に切り替える */
   const locate = (id: string) => {
     const pan = panRef.current;
     const el = pan?.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
     if (!pan || !el) return;
-    const frame = pan.getBoundingClientRect();
-    const at = el.getBoundingClientRect();
-    const visible = Math.min(frame.bottom, window.innerHeight) - Math.max(frame.top, 0);
-    if (visible < frame.height * 0.6) {
-      // 図の枠が画面の外にある(スマホで、一覧が図の上にある)時は、画面ごと動かす
-      el.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    if (narrow && pane !== "graph") {
+      // 図を出した後で、送りの位置を戻してから、このカードへ動く(上の useLayoutEffect)
+      pendingCenter.current = id;
+      choosePane("graph");
     } else {
-      // 枠が見えている時は、枠の中だけを動かす(画面ごと動かすと、見出しや一覧がずれる)
-      pan.scrollTo({
-        left: pan.scrollLeft + (at.left - frame.left) - (pan.clientWidth - at.width) / 2,
-        top: pan.scrollTop + (at.top - frame.top) - (pan.clientHeight - at.height) / 2,
-        behavior: "smooth",
-      });
+      // 枠の中だけを動かす(画面ごと動かすと、見出しや一覧がずれる)
+      centerOn(id);
     }
     setLocated(id);
     if (locatedTimer.current) clearTimeout(locatedTimer.current);
@@ -550,18 +625,18 @@ export default function DepsView() {
           {!showSingles && <p>矢印の無いタスクは、上の「単発のタスクも出す」で出せます。</p>}
         </div>
       ) : (
-        <div className="deps-body">
-        <DepsTurns
-          rows={rows}
-          query={query}
-          onQuery={setQuery}
-          searching={searching}
-          foldable={narrow}
-          folded={folded}
-          onFold={setFolded}
-          onOpen={(id) => openTask(id, undefined, queue)}
-          onLocate={locate}
-        />
+        <div className={`deps-body ${narrow ? `pane-${pane}` : ""}`}>
+        {narrow && (
+          <div className="seg-control deps-pane-switch" role="tablist" aria-label="図と一覧の切り替え">
+            <button type="button" role="tab" aria-selected={pane === "graph"} className={pane === "graph" ? "on" : ""} onClick={() => choosePane("graph")}>
+              図
+            </button>
+            <button type="button" role="tab" aria-selected={pane === "turns"} className={pane === "turns" ? "on" : ""} onClick={() => choosePane("turns")}>
+              {searching ? `探した結果 ${rows.length}件` : `あなたの番 ${rows.length}件`}
+            </button>
+          </div>
+        )}
+        <DepsTurns rows={rows} query={query} onQuery={setQuery} searching={searching} onOpen={(id) => openTask(id, undefined, queue)} onLocate={locate} />
         <div
           className="deps-canvas-scroll"
           ref={panRef}
