@@ -451,8 +451,12 @@ const swipe = async (x, y0, dy) => {
   await mcdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await settle(m, 300);
 };
-await m.evaluate(() => { window.__tm = []; window.addEventListener("touchmove", (e) => window.__tm.push(e.defaultPrevented)); });
+// 指の動きをブラウザに渡したかを記録する(渡さなかった動きは true)。画面を開き直すと消えるので、開き直した後にも呼ぶ
+const watchMoves = () => m.evaluate(() => { window.__tm = []; window.addEventListener("touchmove", (e) => window.__tm.push(e.defaultPrevented)); });
+await watchMoves();
 const kept = () => m.evaluate(() => { const v = window.__tm; window.__tm = []; return v; });
+// ブラウザに任せた指の動きか(動きが記録されていて、どれも渡している)
+const leftAlone = (moves) => Array.isArray(moves) && moves.length >= 6 && moves.every((v) => !v);
 const sw = await m.locator(".deps-pane-switch").boundingBox();
 await m.evaluate(() => (document.querySelector(".deps-canvas-scroll").scrollTop = 0));
 // 図の中身が枠より短い時は、送れる所までしか進まない
@@ -473,7 +477,7 @@ const rowBox = await row(m, H).locator(".deps-turn").boundingBox();
 check("phone: the row and its locate button are at least 44px", locBox.width >= 44 && locBox.height >= 44 && rowBox.height >= 44, JSON.stringify({ locBox, rowBox }));
 await kept();
 await swipe(sw.x + 20, sw.y - 6, -80);
-check("phone: while the list is shown, a finger is left to the browser", (await kept()).every((v) => !v));
+check("phone: while the list is shown, a finger is left to the browser", leftAlone(await kept()));
 // 選んだ方は、端末が覚える
 // 開き直す(プロジェクトの絞りは、開き直すと選び直しになる)。一覧を出している間は図が隠れているので、行が出るのを待つ
 await m.goto(`${B}/deps`);
@@ -481,6 +485,7 @@ await m.locator(".deps-toolbar").waitFor();
 await m.locator(".deps-toolbar select").selectOption("u637");
 await m.locator(".deps-turn-row").first().waitFor({ timeout: 10_000 });
 await settle(m);
+await watchMoves();
 check("phone: the chosen pane is remembered on this device", (await pane()) === "turns" && (await m.locator(".deps-turn-row").count()) === 6, `${await pane()} ${await m.locator(".deps-turn-row").count()}`);
 // 図へ戻ると、図の中の送りの位置が戻る
 await m.locator(".deps-pane-switch button").nth(0).tap();
@@ -516,7 +521,8 @@ await m.locator(".deps-search input").blur();
 const short = await m.evaluate(() => ({ rows: document.querySelectorAll(".deps-turn-row").length, slack: document.documentElement.scrollHeight - window.innerHeight }));
 await kept();
 await swipe(sw.x + 20, sw.y - 6, -80);
-check("phone: with a short list (the page does not scroll), a finger is still left to the browser", short.rows === 1 && short.slack <= 1 && (await kept()).every((v) => !v), JSON.stringify(short));
+const shortMoves = await kept();
+check("phone: with a short list (the page does not scroll), a finger is still left to the browser", short.rows === 1 && short.slack <= 1 && leftAlone(shortMoves), JSON.stringify({ short, shortMoves }));
 await m.locator(".deps-search-clear").tap();
 await settle(m, 300);
 // 低い画面では、図は最小の高さで止まり、ページが動く。その時は、図の外の指をブラウザに任せる(ページを送れるように)
@@ -527,7 +533,8 @@ const low = await mframe();
 const lsw = await m.locator(".deps-pane-switch").boundingBox();
 await kept();
 await swipe(lsw.x + 20, lsw.y + lsw.height + 4, -60);
-check("phone: on a low screen (the page scrolls), a finger outside the graph is left to the browser", low.slack > 1 && low.height === 240 && (await kept()).every((v) => !v), JSON.stringify(low));
+const lowMoves = await kept();
+check("phone: on a low screen (the page scrolls), a finger outside the graph is left to the browser", low.slack > 1 && low.height === 240 && leftAlone(lowMoves), JSON.stringify({ low, lowMoves }));
 await m.setViewportSize({ width: 390, height: 844 });
 await settle(m, 500);
 await m.evaluate(() => window.scrollTo(0, 0));
