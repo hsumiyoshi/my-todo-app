@@ -97,9 +97,11 @@ const last = await p.evaluate(() => {
 });
 check("phone: the last hour scrolls above the camera button", last.text === "23:00" && last.labelBottom !== null && last.camTop !== null && last.labelBottom <= last.camTop, JSON.stringify(last));
 
-// 上の行が高くなったら(同じ日に、時刻の無い予定が3件)、格子を縮めて画面に収める
+// 開いている間に上の行が高くなったら(同じ日に、時刻の無い予定が3件)、格子を縮めて画面に収める。画面は開き直さない
 for (const title of ["T652 買い物に行く", "T652 本を返す", "T652 電話をかける"]) await mk(title, { scheduledDate: "2031-05-15" });
-await open();
+await p.evaluate(() => window.dispatchEvent(new Event("todo:refresh")));
+await p.locator(".cal-chip", { hasText: "T652 電話をかける" }).first().waitFor({ timeout: 10_000 });
+await p.waitForTimeout(800);
 const after = await measure();
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 check("phone: the rows above the hours grew", sum(after.rows) > sum(before.rows) + 20, `${before.rows} -> ${after.rows}`);

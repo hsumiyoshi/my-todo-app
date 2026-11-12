@@ -387,10 +387,9 @@ function WeekGrid({
     };
     fit();
     const ro = new ResizeObserver(fit);
-    // 表の上の物(見出し・知らせ)が変わると、外側の高さが変わる。表の中の行(締切・予定)が増減すると、表の高さが変わる
+    // 表の上の物(見出し・知らせ)や、表の中の行(予定日・締切)が増減すると、外側の高さが変わる
     const inner = el.closest(".content-inner");
     if (inner) ro.observe(inner);
-    if (el.parentElement) ro.observe(el.parentElement);
     window.addEventListener("resize", fit);
     return () => {
       ro.disconnect();
