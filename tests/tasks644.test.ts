@@ -90,6 +90,15 @@ test("日付順: やる日(予定日と締切の早い方)の早い順。日付�
   // 片方しか無ければ、その区切りだけ
   assert.deepEqual(sectionsFor([memo1], "date", TODAY).map((s) => s.key), ["undated"]);
   assert.deepEqual(sectionsFor([due], "date", TODAY).map((s) => s.key), ["dated"]);
+  // 予定日だけの物も「日付あり」に入る(締切が無くても、やる日が決まっている)
+  const planned = row("予定が15日(締切なし)", { scheduledDate: "2031-06-15" });
+  assert.deepEqual(
+    sectionsFor([memo1, due, planned], "date", TODAY).map((s) => [s.key, names(s.rows)]),
+    [
+      ["dated", ["予定が15日(締切なし)", "締切が20日"]],
+      ["undated", ["古いメモ"]],
+    ]
+  );
   // 優先度や待たせている件数は、日付順では使わない
   const p0 = row("優先度が高いメモ", { priority: 0, waiting: 5 });
   assert.deepEqual(names(sectionsFor([due, p0], "date", TODAY).flatMap((s) => s.rows)), ["締切が20日", "優先度が高いメモ"]);
