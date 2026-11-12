@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { parseQuickInput } from "@/lib/quickparse";
 import { getAiAliases } from "@/lib/aliases";
-import { withBlockedBy } from "@/lib/deps";
+import { withBlockedBy, withWaiting } from "@/lib/deps";
 import { addAttachments, attachmentNote, typedImages } from "@/lib/attachments";
 import { readPhotoForm } from "@/lib/photoForm";
 import {
@@ -45,8 +45,9 @@ export async function GET(req: NextRequest) {
     // 完了・Archive の一覧の件数(#457)。数でなければ全件
     limit: listLimit(params.get("limit")),
   };
-  // 終わっていない前提がある物には、その番号を添える(一覧の「前提待ち #22」)
-  const list = withBlockedBy(listTasks(filters));
+  // 終わっていない前提がある物には、その番号を添える(一覧の「前提待ち #22」)。
+  // ほかを待たせている物には、その件数を添える(「タスク一覧」のやる順。#644)
+  const list = withWaiting(withBlockedBy(listTasks(filters)));
   // タイムラインの日・週・月には、繰り返しのまだ作られていない先の回も添える(#473。点線で出す)
   const span =
     filters.view === "calendar" && filters.from && filters.to
