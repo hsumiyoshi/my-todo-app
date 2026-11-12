@@ -8527,6 +8527,111 @@ body:has(.ai-page textarea:focus) .add-fab {
   color: var(--accent);
 }
 
+/* ===== タスク一覧(#644): 状態の絞り込み・並び・区切りの見出し ===== */
+/* 札は横に並べ、入り切らない時は札の列だけを横に送る(画面は横に動かさない) */
+.task-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  min-width: 0;
+}
+.task-filter-chips {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+.task-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+.task-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 4px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.task-filter:hover {
+  background: var(--surface-2);
+}
+.task-filter.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.task-filter-count {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+/* 探している間は、すべての状態から探す。札は効いていないので薄くする */
+.task-filters.dim .task-filter-chips {
+  opacity: 0.45;
+}
+.task-order {
+  flex-shrink: 0;
+}
+/* 区切りの見出し(やる順の段・日付あり/なし)。一覧の箱の中に、帯として置く */
+.list-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 12px 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.list-section:first-child .list-section-head {
+  border-radius: 9px 9px 0 0;
+}
+/* 2つ目からの見出しは、上にも線を引く(前の区切りの最後の行と分ける) */
+.list-section + .list-section .list-section-head {
+  border-top: 1px solid var(--border);
+}
+/* 角を丸めるのは、一覧のいちばん下の行だけ(.row-wrap:last-child の決まりは、途中の区切りの最後にも当たる) */
+.list-section:not(:last-child) .row-wrap:last-child .row {
+  border-radius: 0;
+}
+.list-section-count {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+/* ほかのタスクを待たせている(やる順の根拠) */
+.chip-holds {
+  border-color: transparent;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-weight: 600;
+}
+@media (max-width: 700px) {
+  /* スマホ: 札の列と並びを、2段に分ける(札は横に送れる) */
+  .task-filters {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .task-filter-chips {
+    flex-basis: 100%;
+  }
+  .task-order {
+    margin-left: auto;
+  }
+}
+
 /* スマホ: 右上のベルはメニューへ移した(#206)。AIの質問の件数は、メニューのボタンの角に出す */
 .fab-alert {
   position: absolute;

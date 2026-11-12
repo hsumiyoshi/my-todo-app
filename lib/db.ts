@@ -9,6 +9,7 @@ import { setupOkaeshi } from "./okaeshi/schema";
 import { setupBookmarks } from "./bookmarks/schema";
 import { setupLifeplan } from "./lifeplan/schema";
 import { setupSuggest } from "./suggest/schema";
+import { normText } from "./graphSearch";
 
 const BOOTSTRAP_SQL = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -254,6 +255,8 @@ function createDb(): DB {
   // WAL は書き戻した後 1MB まで縮める(既定では一度伸びたまま残る)
   sqlite.pragma("cache_size = -4000");
   sqlite.pragma("journal_size_limit = 1048576");
+  // 探す時の揃え方(全角と半角・大文字と小文字の違いを消す)を、SQL から呼べるようにする(#644。lib/tasks.ts の listTasks が使う)
+  sqlite.function("norm_text", { deterministic: true }, (v: unknown) => (typeof v === "string" ? normText(v) : null));
   sqlite.exec(BOOTSTRAP_SQL);
   // 区画(プラグイン)の表。区画が自分の表を持つ(お返し帳 #382・AIのおすすめ #401・ライフプラン #493)
   setupOkaeshi(sqlite);
