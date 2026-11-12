@@ -426,42 +426,148 @@ m.on("pageerror", (e) => merrors.push(String(e)));
 await openDeps(m);
 const scrollW = () => m.evaluate(() => document.documentElement.scrollWidth);
 check("phone: the page is not widened", (await scrollW()) <= 390, String(await scrollW()));
-const listBox = await m.locator(".deps-turns").boundingBox();
-const frameBox = await m.locator(".deps-canvas-scroll").boundingBox();
-check("phone: the list sits above the graph", listBox.y + listBox.height <= frameBox.y + 1, JSON.stringify({ listBox, frameBox }));
-check("phone: the list starts folded to five rows", (await m.locator(".deps-turn-row").count()) === 5 && ((await m.locator(".deps-turns-more").textContent()) ?? "").trim() === "残り 1件を出す", await m.locator(".deps-turns-more").textContent());
-check("phone: the heading still counts every turn", ((await m.locator(".deps-turns-title").textContent()) ?? "").includes("あなたの番 6件"));
-await m.locator(".deps-turns-more").tap();
+// スマホは、図と一覧を切り替えて出す(#660。一覧を図の上に置くと、図が画面の下へ押し出されて見えなかった)
+const pane = () => m.evaluate(() => (document.querySelector(".deps-body").className.match(/pane-(\w+)/) ?? [])[1] ?? null);
+const tabs = () => m.locator(".deps-pane-switch button").evaluateAll((els) => els.map((e) => [e.textContent.trim(), e.getAttribute("aria-selected")]));
+const mframe = () =>
+  m.evaluate(() => {
+    const el = document.querySelector(".deps-canvas-scroll");
+    const r = el.getBoundingClientRect();
+    return { slack: document.documentElement.scrollHeight - window.innerHeight, top: r.top, bottom: r.bottom, height: r.height, tab: document.querySelector(".tabbar").getBoundingClientRect().top, left: el.scrollLeft, scroll: el.scrollTop, stretch: getComputedStyle(document.documentElement).overscrollBehaviorY };
+  });
+check("phone: the graph is shown first, with a switch to the list", (await pane()) === "graph" && JSON.stringify(await tabs()) === JSON.stringify([["図", "true"], ["あなたの番 6件", "false"]]), JSON.stringify(await tabs()));
+const g = await mframe();
+check("phone: the graph fills the rest of the screen, down to the tab bar", g.slack <= 1 && g.bottom <= g.tab && g.bottom >= g.tab - 12 && g.height >= 240, JSON.stringify(g));
+check("phone: the page does not stretch as a whole while the graph is shown", g.stretch === "none", g.stretch);
+check("phone: only the search box of the list stays above the graph", (await m.locator(".deps-search input").isVisible()) && !(await m.locator(".deps-turns-list").isVisible()) && !(await m.locator(".deps-turns-title").isVisible()));
+const fontPx = await m.locator(".deps-search input").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+check("phone: the search box does not make iOS zoom", fontPx >= 16, String(fontPx));
+
+// 図の外(切り替えの上)から縦に払った指も、図を送る。ブラウザには渡さない(タイムラインと同じ。#652 の続き)
+const mcdp = await mctx.newCDPSession(m);
+const swipe = async (x, y0, dy) => {
+  await mcdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+  for (let i = 1; i <= 8; i++) await mcdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + (dy * i) / 8 }] });
+  await mcdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await settle(m, 300);
+};
+// 指の動きをブラウザに渡したかを記録する(渡さなかった動きは true)。画面を開き直すと消えるので、開き直した後にも呼ぶ
+const watchMoves = () => m.evaluate(() => { window.__tm = []; window.addEventListener("touchmove", (e) => window.__tm.push(e.defaultPrevented)); });
+await watchMoves();
+const kept = () => m.evaluate(() => { const v = window.__tm; window.__tm = []; return v; });
+// ブラウザに任せた指の動きか(動きが記録されていて、どれも渡している)。
+// ブラウザがページを送り始めると、指の動きの知らせは間引かれる(8回動かして、5回しか届かない事があった)。3回あれば、記録が生きている
+const leftAlone = (moves) => Array.isArray(moves) && moves.length >= 3 && moves.every((v) => !v);
+const sw = await m.locator(".deps-pane-switch").boundingBox();
+await m.evaluate(() => (document.querySelector(".deps-canvas-scroll").scrollTop = 0));
+// 図の中身が枠より短い時は、送れる所までしか進まない
+const room = await m.evaluate(() => { const el = document.querySelector(".deps-canvas-scroll"); return el.scrollHeight - el.clientHeight; });
+await swipe(sw.x + 20, sw.y - 6, -80);
+check("phone: a finger swiped up from outside the graph scrolls the graph", (await mframe()).scroll === Math.min(80, room) && (await kept()).every(Boolean), JSON.stringify({ at: (await mframe()).scroll, room }));
+
+// 一覧へ切り替える: 全部の行を出す(畳まない)。図は隠す
+await m.evaluate(() => { const el = document.querySelector(".deps-canvas-scroll"); el.scrollTop = Math.min(60, el.scrollHeight - el.clientHeight); el.scrollLeft = Math.min(30, el.scrollWidth - el.clientWidth); });
+const held = await mframe();
+await m.locator(".deps-pane-switch button").nth(1).tap();
 await settle(m, 300);
-check("phone: unfolding shows every row", (await m.locator(".deps-turn-row").count()) === 6 && ((await m.locator(".deps-turns-more").textContent()) ?? "").trim() === "先頭の 5件だけにする", await m.locator(".deps-turns-more").textContent());
+check("phone: the list pane shows every row and hides the graph", (await pane()) === "turns" && (await m.locator(".deps-turn-row").count()) === 6 && (await m.locator(".deps-turns-more").count()) === 0 && (await mframe()).height === 0, JSON.stringify(await tabs()));
+check("phone: the heading still counts every turn", ((await m.locator(".deps-turns-title").textContent()) ?? "").includes("あなたの番 6件"));
+check("phone: the page may stretch again while the list is shown", (await mframe()).stretch === "auto");
 const locBox = await row(m, H).locator(".deps-turn-locate").boundingBox();
 const rowBox = await row(m, H).locator(".deps-turn").boundingBox();
 check("phone: the row and its locate button are at least 44px", locBox.width >= 44 && locBox.height >= 44 && rowBox.height >= 44, JSON.stringify({ locBox, rowBox }));
-const fontPx = await m.locator(".deps-search input").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-check("phone: the search box does not make iOS zoom", fontPx >= 16, String(fontPx));
-// 図の中の場所へ: 一覧が上にあるので、画面ごと動く
-await row(m, K).locator(".deps-turn-locate").tap();
-await settle(m, 1500);
-const kb = await card(m, K).boundingBox();
-check("phone: locating brings the card onto the screen", !!kb && kb.y >= 0 && kb.y + kb.height <= 844 && (await card(m, K).evaluate((el) => el.classList.contains("located"))), JSON.stringify(kb));
-await m.screenshot({ path: `${SP}/find637-phone-locate.png` });
-await m.locator(".deps-turns-more").scrollIntoViewIfNeeded();
-await m.locator(".deps-turns-more").tap();
+await kept();
+await swipe(sw.x + 20, sw.y - 6, -80);
+check("phone: while the list is shown, a finger is left to the browser", leftAlone(await kept()));
+// 選んだ方は、端末が覚える
+// 開き直す(プロジェクトの絞りは、開き直すと選び直しになる)。一覧を出している間は図が隠れているので、行が出るのを待つ
+await m.goto(`${B}/deps`);
+await m.locator(".deps-toolbar").waitFor();
+await m.locator(".deps-toolbar select").selectOption("u637");
+await m.locator(".deps-turn-row").first().waitFor({ timeout: 10_000 });
+await settle(m);
+await watchMoves();
+check("phone: the chosen pane is remembered on this device", (await pane()) === "turns" && (await m.locator(".deps-turn-row").count()) === 6, `${await pane()} ${await m.locator(".deps-turn-row").count()}`);
+// 図へ戻ると、図の中の送りの位置が戻る
+await m.locator(".deps-pane-switch button").nth(0).tap();
 await settle(m, 300);
-check("phone: folding again returns to five rows", (await m.locator(".deps-turn-row").count()) === 5);
-// 探している時は畳まない
+await m.evaluate(([l, t]) => { const el = document.querySelector(".deps-canvas-scroll"); el.scrollLeft = l; el.scrollTop = t; }, [held.left, held.scroll]);
+await m.locator(".deps-pane-switch button").nth(1).tap();
+await settle(m, 300);
+await m.locator(".deps-pane-switch button").nth(0).tap();
+await settle(m, 300);
+const back = await mframe();
+check("phone: coming back to the graph keeps where it was scrolled", back.scroll === held.scroll && back.left === held.left && back.height >= 240, JSON.stringify({ held, back }));
+// 一覧の ◎: 図へ切り替わり、そのカードへ動く
+await m.locator(".deps-pane-switch button").nth(1).tap();
+await settle(m, 300);
+await row(m, K).locator(".deps-turn-locate").tap();
+await settle(m, 1200);
+const kb = await card(m, K).boundingBox();
+const fr = await mframe();
+check("phone: locating switches to the graph and brings the card into it", (await pane()) === "graph" && !!kb && kb.y >= fr.top - 1 && kb.y + kb.height <= fr.bottom + 1 && (await card(m, K).evaluate((el) => el.classList.contains("located"))), JSON.stringify({ kb, fr }));
+await m.screenshot({ path: `${SP}/find637-phone-locate.png` });
+// 探す: 探した結果は、切り替えの名前にも出る。一覧は全部を出す
 await m.locator(".deps-search input").fill("u637");
 await settle(m, 300);
+check("phone: while searching, the switch names the results", JSON.stringify((await tabs()).map((t) => t[0])) === JSON.stringify(["図", "探した結果 11件"]), JSON.stringify(await tabs()));
+await m.locator(".deps-pane-switch button").nth(1).tap();
+await settle(m, 300);
 const found = await m.locator(".deps-turn-row").count();
-check("phone: search results are not folded (the project name matches every card)", found === 11 && (await m.locator(".deps-turns-more").count()) === 0, String(found));
+check("phone: search results list every hit (the project name matches every card)", found === 11 && (await m.locator(".deps-turns-more").count()) === 0, String(found));
+// 当たりが1件だけの時は、一覧が短く、ページは動かない。図は隠れているので、指はブラウザに任せる
+await m.locator(".deps-search input").fill(H.title);
+await settle(m, 300);
+await m.locator(".deps-search input").blur();
+const short = await m.evaluate(() => ({ rows: document.querySelectorAll(".deps-turn-row").length, slack: document.documentElement.scrollHeight - window.innerHeight }));
+await kept();
+await swipe(sw.x + 20, sw.y - 6, -80);
+const shortMoves = await kept();
+check("phone: with a short list (the page does not scroll), a finger is still left to the browser", short.rows === 1 && short.slack <= 1 && leftAlone(shortMoves), JSON.stringify({ short, shortMoves }));
 await m.locator(".deps-search-clear").tap();
 await settle(m, 300);
+// 低い画面では、図は最小の高さで止まり、ページが動く。その時は、図の外の指をブラウザに任せる(ページを送れるように)
+await m.locator(".deps-pane-switch button").nth(0).tap();
+await m.setViewportSize({ width: 390, height: 430 });
+await settle(m, 500);
+const low = await mframe();
+const lsw = await m.locator(".deps-pane-switch").boundingBox();
+await kept();
+await swipe(lsw.x + 20, lsw.y + lsw.height + 4, -60);
+const lowMoves = await kept();
+check("phone: on a low screen (the page scrolls), a finger outside the graph is left to the browser", low.slack > 1 && low.height === 240 && leftAlone(lowMoves), JSON.stringify({ low, lowMoves }));
+await m.setViewportSize({ width: 390, height: 844 });
+await settle(m, 500);
+await m.evaluate(() => window.scrollTo(0, 0));
+// 図を、上か下の端まで送っておく(次の確かめで開くタスクのカードを、枠の外へ出す)
+const outOfFrame = async () => {
+  const c = await card(m, H).boundingBox();
+  const f = await mframe();
+  return !!c && (c.y + c.height < f.top || c.y > f.bottom);
+};
+await m.evaluate(() => (document.querySelector(".deps-canvas-scroll").scrollTop = 0));
+await settle(m, 300);
+if (!(await outOfFrame())) {
+  await m.evaluate(() => { const el = document.querySelector(".deps-canvas-scroll"); el.scrollTop = el.scrollHeight; });
+  await settle(m, 300);
+}
+check("phone: (setup) the card of the next task is scrolled out of the graph", await outOfFrame());
+await m.locator(".deps-pane-switch button").nth(1).tap();
+await settle(m, 300);
+// 一覧から詳細を開く。閉じて図へ切り替えると、そのカードが図の中に見えている
 await row(m, H).locator(".deps-turn").tap();
 await m.locator(".task-modal").waitFor();
 await settle(m);
 check("phone: a row opens its task in the order", (await title(m)) === H.title && (await navAt(m)) === "1 / 6", `${await title(m)} ${await navAt(m)}`);
 check("phone: the modal is not widened", (await scrollW()) <= 390, String(await scrollW()));
 await m.screenshot({ path: `${SP}/find637-phone.png` });
+await closeModal(m);
+await settle(m, 300);
+await m.locator(".deps-pane-switch button").nth(0).tap();
+await settle(m, 500);
+const hb = await card(m, H).boundingBox();
+const hf = await mframe();
+check("phone: the task opened from the list is in view when the graph comes back", !!hb && hb.y >= hf.top - 1 && hb.y + hb.height <= hf.bottom + 1 && (await card(m, H).evaluate((el) => el.classList.contains("located"))), JSON.stringify({ hb, hf }));
 check("phone: no page errors", merrors.length === 0, JSON.stringify(merrors));
 
 await browser.close();

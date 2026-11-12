@@ -78,6 +78,8 @@ await rv.getByLabel("仕事の時間").fill("45");
 await rv.getByLabel("睡眠の時間").fill("49");
 await rv.getByLabel("睡眠の時間").blur();
 await p.waitForTimeout(600);
+// 重い時は、合計の描き直しが遅れる(1つ目の欄だけの合計が見えた)。合計が揃うのを待ってから確かめる
+await rv.getByLabel("時間の合計").filter({ hasText: "合計 94時間" }).waitFor({ timeout: 5_000 }).catch(() => {});
 check("the total and the gap from 168 hours are shown", ((await rv.getByLabel("時間の合計").textContent()) ?? "").includes("合計 94時間(1週間の168時間より74時間少ない)"), (await rv.getByLabel("時間の合計").textContent()) ?? "");
 await p.reload();
 await rv.locator(".lp-qa").waitFor();

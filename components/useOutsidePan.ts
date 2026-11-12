@@ -6,6 +6,7 @@ import { isModalOpen } from "./taskActions";
 
 /**
  * スマホのタイムライン(日・週)で、時刻の枠の外から縦に払った指を、枠の送りに使う(#652 の続き)。
+ * スマホの依存図(図を出している時)も、同じ作りなので使う(#660)。
  *
  * 日と週は、時刻の枠だけが動き、画面(ページ)は動かない(#370・#652)。
  * 画面が動かないと、枠の外から縦に払った指を、iPhone は画面全体を引き伸ばす動きに使う。
@@ -14,6 +15,7 @@ import { isModalOpen } from "./taskActions";
  * 枠の外から始めた縦の指の動きは、ブラウザに渡さず、枠を同じだけ送る。画面のどこを払っても、時刻が動く。
  *
  * 触らない指
+ * - 枠が隠れている時・画面(ページ)そのものが動く時の指(ページの送りを、ブラウザに任せる)
  * - 枠の中から始めた指(ブラウザが、枠を送る)
  * - 縦に送れる別の箱の中から始めた指(その箱を、ブラウザが送る)
  * - 横に動いた指(前後の週へめくる・候補の帯を横に送る)
@@ -44,6 +46,8 @@ export function useOutsidePan(scrollRef: RefObject<HTMLElement | null>) {
       const target = e.target instanceof Element ? e.target : null;
       if (!el || !target || e.touches.length !== 1) return;
       if (!window.matchMedia(PHONE_MQ).matches || isModalOpen()) return;
+      // 枠が隠れている時と、画面(ページ)そのものが動く時は、触らない(ページの送りを、ブラウザに任せる)
+      if (el.clientHeight === 0 || document.documentElement.scrollHeight > window.innerHeight + 1) return;
       if (el.contains(target) || target.closest(SKIP) || inVerticalScroller(target)) return;
       const t = e.touches[0];
       s = { x: t.clientX, y: t.clientY, lastY: t.clientY, carry: 0, vertical: null };

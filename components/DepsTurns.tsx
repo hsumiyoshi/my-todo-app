@@ -16,23 +16,19 @@ export interface TurnRow {
   who: string;
 }
 
-/** スマホで、畳んでいる時に出す行の数 */
-export const TURNS_FOLDED = 5;
 /** 探した結果を出す数の上限 */
 export const HITS_MAX = 100;
 
 /**
  * 依存図の横の一覧(#637)。あなたの番のタスクを、やる順に並べる。上の欄に語を入れると、図の中のタスクを探せる。
- * 行を押すと詳細を開き、◎ を押すと図の中のカードの場所へ動く
+ * 行を押すと詳細を開き、◎ を押すと図の中のカードの場所へ動く。
+ * スマホでは、図と切り替えて出す(#660。components/DepsView.tsx)。一覧を出している間は、全部の行を出す
  */
 export default function DepsTurns({
   rows,
   query,
   onQuery,
   searching,
-  foldable,
-  folded,
-  onFold,
   onOpen,
   onLocate,
 }: {
@@ -41,14 +37,10 @@ export default function DepsTurns({
   onQuery: (q: string) => void;
   /** 語が入っていて、rows が探した結果の時 */
   searching: boolean;
-  /** 畳める画面か(スマホ)。畳むと先頭の数行だけを出す。探している時は畳まない */
-  foldable: boolean;
-  folded: boolean;
-  onFold: (folded: boolean) => void;
   onOpen: (id: string) => void;
   onLocate: (id: string) => void;
 }) {
-  const shown = searching ? rows.slice(0, HITS_MAX) : foldable && folded ? rows.slice(0, TURNS_FOLDED) : rows;
+  const shown = searching ? rows.slice(0, HITS_MAX) : rows;
   const rest = rows.length - shown.length;
   return (
     <aside className="deps-turns" aria-label="あなたの番の一覧">
@@ -124,19 +116,7 @@ export default function DepsTurns({
           })}
         </ol>
       )}
-      {rest > 0 &&
-        (searching ? (
-          <p className="deps-turns-empty">ほか {rest}件。語を足して絞ってください。</p>
-        ) : (
-          <button type="button" className="deps-turns-more" onClick={() => onFold(false)}>
-            残り {rest}件を出す
-          </button>
-        ))}
-      {!searching && foldable && !folded && rows.length > TURNS_FOLDED && (
-        <button type="button" className="deps-turns-more" onClick={() => onFold(true)}>
-          先頭の {TURNS_FOLDED}件だけにする
-        </button>
-      )}
+      {rest > 0 && <p className="deps-turns-empty">ほか {rest}件。語を足して絞ってください。</p>}
     </aside>
   );
 }
