@@ -86,6 +86,70 @@ await p.evaluate(() => window.scrollTo(0, 300));
 await p.waitForTimeout(300);
 check("phone: the page cannot be scrolled away", (await measure()).scrollY === 0);
 
+// --- 格子の外から縦に払った指も、格子を送る(#652 の続き) ---
+// 画面は動かないので、iPhone は、格子の外から払った指を画面全体の引き伸ばしに使い、戻るまで格子が固まって見えた。
+// 外から始めた縦の指の動きは、ブラウザに渡さず、格子を同じだけ送る
+const cdp = await ctx.newCDPSession(p);
+// hold は、指を離す前に止めておく長さ(止めてから離すと、ブラウザの惰性の送りが付かない)
+const swipe = async (x, y0, dy, dx = 0, hold = 0, steps = 8) => {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+  for (let i = 1; i <= steps; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / steps, y: y0 + (dy * i) / steps }] });
+  if (hold) {
+    await p.waitForTimeout(hold);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx, y: y0 + dy }] });
+    await p.waitForTimeout(hold);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await p.waitForTimeout(300);
+};
+const top = () => p.evaluate(() => document.querySelector(".cal-week-scroll").scrollTop);
+const weekOf = () => p.locator(".cal-day-head.today .cal-dom").count();
+// 指の動きをブラウザに渡したか(渡さなかった動きは true)。window は document の後に受けるので、画面の判断の後の値が見える
+await p.evaluate(() => { window.__tm = []; window.addEventListener("touchmove", (e) => window.__tm.push(e.defaultPrevented)); });
+const kept = async () => p.evaluate(() => { const v = window.__tm; window.__tm = []; return v; });
+check("phone: the page does not stretch as a whole", (await p.evaluate(() => [getComputedStyle(document.documentElement).overscrollBehaviorY, getComputedStyle(document.body).overscrollBehaviorY].join())) === "none,none");
+await p.evaluate(() => (document.querySelector(".cal-week-scroll").scrollTop = 400));
+const head = await p.locator(".cal-week-head").boundingBox();
+// 曜日の行から、上へ 120px 払う → 格子が 120px 先へ進む
+await kept();
+await swipe(215, head.y + head.height / 2, -120);
+const up = await top();
+check("phone: a finger swiped up from the weekday row scrolls the hours", Math.abs(up - 520) <= 2, String(up));
+const outside = await kept();
+check("phone: that finger is not handed to the browser (no whole-page stretch)", outside.length >= 6 && outside.every(Boolean), JSON.stringify(outside));
+// 下へ 80px 払う → 80px 戻る
+await swipe(215, head.y + head.height / 2, 80);
+const down = await top();
+check("phone: a finger swiped down from the weekday row scrolls the hours back", Math.abs(down - 440) <= 2, String(down));
+// 予定日・締切の行から払っても同じ
+const row = await p.locator(".cal-allday").first().boundingBox();
+await swipe(40, row.y + row.height / 2, -60);
+check("phone: the rows above the hours take the same swipe, fractions included", Math.abs((await top()) - 500) <= 1, String(await top()));
+check("phone: the page stays put while the finger moves outside", (await measure()).scrollY === 0 && (await measure()).headTop === before.headTop);
+// 横に動かした指は、格子を送らない(前後の週へめくる操作に残す。60px より短いので、週は変わらない)
+const aside = await top();
+await swipe(215, head.y + head.height / 2, 3, 40);
+check("phone: a sideways finger outside the hours leaves them alone", (await top()) === aside && (await weekOf()) === 1, String(await top()));
+// 格子の中から払った指は、ブラウザが送る(二重には送らない)
+const inside = await top();
+await kept();
+await swipe(215, before.boxTop + 200, -120, 0, 250);
+const moved = (await top()) - inside;
+check("phone: a finger inside the hours scrolls them once, not twice", moved > 60 && moved <= 125, String(moved));
+const native = await kept();
+check("phone: a finger inside the hours is left to the browser", native.every((v) => !v), JSON.stringify(native));
+// 小さな窓(置き場を選ぶシートなど)の上の指は、触らない
+await p.evaluate(() => { const d = document.createElement("div"); d.id = "t652-pop"; d.className = "popover"; d.style.cssText = "position:fixed;left:20px;top:60px;width:200px;height:80px;z-index:999"; document.body.appendChild(d); });
+const held = await top();
+await swipe(100, 100, -60);
+check("phone: a finger on an open popover does not scroll the hours", (await top()) === held, String(await top()));
+await p.evaluate(() => document.getElementById("t652-pop").remove());
+// 予定を指で運んでいる間(指の上に見出しが出ている間)は、格子を送らない(運ぶ側が、格子の端で送る)
+await p.evaluate(() => { const d = document.createElement("div"); d.id = "t652-ghost"; d.className = "drag-ghost"; d.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none"; document.body.appendChild(d); });
+await swipe(215, head.y + head.height / 2, -60);
+check("phone: while a task is being carried, the swipe does not scroll the hours", (await top()) === held, String(await top()));
+await p.evaluate(() => document.getElementById("t652-ghost").remove());
+
 // 最後の時刻(23時)は、左下のカメラより上まで送れる
 await p.evaluate(() => { const el = document.querySelector(".cal-week-scroll"); el.scrollTop = el.scrollHeight; });
 await p.waitForTimeout(300);
@@ -137,6 +201,27 @@ await d.locator(".cal-week-scroll").waitFor({ timeout: 10_000 });
 await d.waitForTimeout(800);
 const desk = await d.evaluate(() => { const cs = getComputedStyle(document.querySelector(".cal-week-scroll")); return { max: cs.maxHeight, pad: cs.paddingBottom }; });
 check("pc: the hours box keeps its own height rule", desk.max === "560px" && desk.pad === "0px", JSON.stringify(desk));
+check("pc: the page keeps the browser's own stretch", (await d.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)) === "auto");
+await pc.close();
+
+// PC の大きさで指を使う端末(横にしたタブレット)は、今までどおり。画面(ページ)が動くので、格子の外の指には触らない
+const pad = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+await pad.clock.setFixedTime(NOW);
+await pad.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const t = await pad.newPage();
+await t.goto(`${B}/timeline?mode=week`);
+await t.locator(".cal-week-scroll").waitFor({ timeout: 10_000 });
+await t.waitForTimeout(800);
+const tcdp = await pad.newCDPSession(t);
+await t.evaluate(() => { document.querySelector(".cal-week-scroll").scrollTop = 300; window.__tm = []; window.addEventListener("touchmove", (e) => window.__tm.push(e.defaultPrevented)); });
+const th = await t.locator(".cal-week-head").boundingBox();
+await tcdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: th.x + th.width / 2, y: th.y + th.height / 2 }] });
+for (let i = 1; i <= 8; i++) await tcdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: th.x + th.width / 2, y: th.y + th.height / 2 - i * 10 }] });
+await tcdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+await t.waitForTimeout(300);
+const wide = await t.evaluate(() => ({ top: document.querySelector(".cal-week-scroll").scrollTop, kept: window.__tm }));
+check("tablet: a finger outside the hours is left to the browser", wide.top === 300 && wide.kept.every((v) => !v), JSON.stringify(wide));
+await pad.close();
 
 await browser.close();
 console.log(fail ? `${fail} FAILED` : "ALL PASS");

@@ -89,6 +89,8 @@ check("another AI cannot change the business AI's link", (await mcp(SHARED, "cla
 // 消す(確かめの窓は受ける)。リンク先は消えない
 await p.locator(".bm-item", { hasText: "example.com" }).getByRole("button", { name: "消す" }).click();
 await p.locator(".bm-notice", { hasText: "を消しました" }).waitFor({ timeout: 10_000 });
+// 知らせが出た後に、一覧を描き直す。描き直しを待ってから数える(重い時に、知らせの直後はまだ2件のまま見えた)
+await p.waitForFunction(() => document.querySelectorAll(".bm-item").length === 1, null, { timeout: 5_000 }).catch(() => {});
 check("the human deletes a link", (await p.locator(".bm-item").count()) === 1);
 
 await p.goto(`${B}/`);

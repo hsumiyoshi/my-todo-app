@@ -1,6 +1,7 @@
 "use client";
 
 import { swipeBusy, useSwipeNav } from "./useSwipeNav";
+import { useOutsidePan } from "./useOutsidePan";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth, submitQuickAdd, toastAdded } from "./QuickAdd";
@@ -374,6 +375,9 @@ function WeekGrid({
     const el = scrollRef.current;
     if (el) el.scrollTop = INITIAL_SCROLL_HOUR * 60 * PX_PER_MIN - 6;
   }, [days[0]]);
+
+  // 格子の外から縦に払った指も、格子の送りに使う(画面が動かないので、iPhone が画面全体を引き伸ばし、格子が固まって見えた)
+  useOutsidePan(scrollRef);
 
   // スマホの週では、時刻の格子を画面の残りの高さにぴったり合わせ、画面(ページ)を動かさない(#652。日の表示は #370)。
   // 高さを決め打ち(画面 - 240px)にしていたため、ページが画面より長くなり、指で送ると曜日の行ごと上へ流れた。
