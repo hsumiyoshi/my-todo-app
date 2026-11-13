@@ -5663,6 +5663,32 @@ button.horizon-head {
   color: var(--ai-text);
 }
 
+/* 手順(#666): 題名のすぐ下に、人間がやる動作を番号つきで出す。説明(背景・決まり)と見分けられるよう、枠で囲む */
+.task-steps {
+  margin: 4px 0 8px;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: var(--fs-md);
+}
+.task-steps-label {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent);
+}
+.task-steps ol {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding-left: 1.6em;
+}
+.task-steps li {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 /* ===== 週・月のカレンダー(タイムラインの拡張) ===== */
 .calendar-pane {
   display: flex;

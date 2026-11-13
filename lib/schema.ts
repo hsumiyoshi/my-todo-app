@@ -48,6 +48,8 @@ export const tasks = sqliteTable("tasks", {
   aiDigestAt: text("ai_digest_at"),
   /** 写真の取り込み(#239)から作ったタスクの、元の取り込みのタスクID */
   sourceTaskId: text("source_task_id"),
+  /** 手順(#666)。人間がやる動作を、やる順に並べた JSON の配列。無い時は NULL。AI が人間に渡すタスクには必ず書く(lib/stepRules.ts) */
+  steps: text("steps"),
 });
 
 export const activityLog = sqliteTable("activity_log", {

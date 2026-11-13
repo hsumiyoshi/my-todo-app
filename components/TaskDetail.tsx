@@ -10,6 +10,7 @@ import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import { consultText } from "./consultText";
+import { STEPS_LABEL } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
@@ -1037,7 +1038,7 @@ export default function TaskDetail({
         <button
           type="button"
           className="consult-copy"
-          title="題名・説明・受け入れ条件・サブタスクを、チャットに貼れる文でコピーします"
+          title="題名・手順・説明・受け入れ条件・サブタスクを、チャットに貼れる文でコピーします"
           onClick={async () => {
             // 文の欄は、保存前の書きかけも入れる(書いてすぐ相談したい時に、古い文が出ないように)
             const typed = { ...task, title: form.title, description: form.description || null, acceptance: form.acceptance || null };
@@ -1124,6 +1125,21 @@ export default function TaskDetail({
         placeholder="タスク名"
         minHeight={0}
       />
+      {/* 手順(#666)。人間がやる動作を、題名のすぐ下に、番号つきで出す。AI が人間に渡すタスクには、必ず書かせる(lib/stepRules.ts)。
+          手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
+          直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い) */}
+      {!!task?.steps?.length && (
+        <div className="task-steps" aria-label={STEPS_LABEL}>
+          <span className="task-steps-label">{STEPS_LABEL}</span>
+          <ol>
+            {task.steps.map((step, i) => (
+              <li key={i}>
+                <TextWithTaskRefs text={step} />
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {/* AIが保つ要約・現状(人間の題名・説明とは別。AIだけが set_ai_digest で書き換える) */}
       {task?.aiDigest && (
         <div className="ai-digest" aria-label="AIの要約・現状">

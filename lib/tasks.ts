@@ -26,6 +26,7 @@ import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition } from "./tr
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 import { normText, searchTokens } from "./graphSearch";
+import { normalizeSteps } from "./stepRules";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -38,10 +39,12 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-/** API/画面向けのタスク表現(tags/links を配列に展開) */
-export interface Task extends Omit<TaskRow, "tags" | "links"> {
+/** API/画面向けのタスク表現(tags/links/steps を配列に展開) */
+export interface Task extends Omit<TaskRow, "tags" | "links" | "steps"> {
   tags: string[];
   links: string[];
+  /** 手順(#666)。無い時は空の配列 */
+  steps: string[];
   /** 一覧表示用: サブタスク数と完了数、親タスクの表示情報 */
   subtaskTotal?: number;
   subtaskDone?: number;
@@ -64,8 +67,14 @@ function parseJsonArray(value: string | null): string[] {
   }
 }
 
+/** 手順を、列に入れる形にする。整えて(頭の番号を落とす・空の行を捨てる)、無ければ NULL */
+function stepsColumn(raw: unknown): string | null {
+  const steps = normalizeSteps(raw);
+  return steps.length ? JSON.stringify(steps) : null;
+}
+
 export function toApi(row: TaskRow): Task {
-  return { ...row, tags: parseJsonArray(row.tags), links: parseJsonArray(row.links) };
+  return { ...row, tags: parseJsonArray(row.tags), links: parseJsonArray(row.links), steps: parseJsonArray(row.steps) };
 }
 
 /** 自動処理(浮上・通知)がactivity_logに記録するときのactor */
@@ -298,6 +307,8 @@ const TASK_FIELDS = z.object({
   parentId: opt(z.string().max(100)),
   acceptance: opt(z.string().max(20_000)),
   links: opt(z.array(z.string().max(2_000)).max(50)),
+  // 手順(#666)。ここは壊れた入力だけを断る。AI に求める形(7行まで・1行60字まで)は、MCP の道具が確かめる(lib/stepRules.ts)
+  steps: opt(z.array(z.string().max(500)).max(50)),
   assigneeType: opt(z.enum(["human", "ai"])),
   assigneeId: opt(z.string().max(100)),
   waitingFor: opt(z.string().max(500)),
@@ -510,6 +521,8 @@ export function listTasks(filters: TaskFilters): Task[] {
           or(
             sql`instr(norm_text(${tasks.title}), ${token}) > 0`,
             sql`instr(norm_text(${tasks.description}), ${token}) > 0`,
+            // 手順(#666)の中の語でも探せる
+            sql`instr(norm_text(${tasks.steps}), ${token}) > 0`,
             sql`${tasks.id} IN (SELECT task_id FROM activity_log WHERE action = 'comment' AND instr(norm_text(detail), ${token}) > 0)`
           )!
         );
@@ -611,6 +624,8 @@ export interface TaskInput {
   parentId?: string;
   acceptance?: string;
   links?: string[];
+  /** 手順(#666)。人間がやる動作を、やる順に。空の配列で消す */
+  steps?: string[];
   assigneeType?: string;
   /** 担当AIの識別子(例 "claude-code:haruki")。空文字で解除(=共有プール) */
   assigneeId?: string;
@@ -1026,6 +1041,8 @@ export function spawnNextRecurrence(row: TaskRow) {
       priority: row.priority ?? undefined,
       acceptance: row.acceptance ?? undefined,
       links: parseJsonArray(row.links),
+      // 手順も次の回へ写す(日課の手順を、回ごとに書き直させない。#666)
+      steps: parseJsonArray(row.steps),
       assigneeType: row.assigneeType,
       assigneeId: row.assigneeId ?? inherited ?? undefined,
       recur: row.recur,
@@ -1280,6 +1297,7 @@ export function createTask(
     aiDigest: null,
     aiDigestAt: null,
     sourceTaskId: opts.sourceTaskId ?? null,
+    steps: stepsColumn(input.steps),
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
@@ -1727,6 +1745,7 @@ export function updateTask(
   if (patch.parentId !== undefined) assign("parentId", patch.parentId || null);
   if (patch.acceptance !== undefined) assign("acceptance", patch.acceptance || null);
   if (patch.links !== undefined) assign("links", JSON.stringify(patch.links ?? []));
+  if (patch.steps !== undefined) assign("steps", stepsColumn(patch.steps));
   if (patch.waitingFor !== undefined) assign("waitingFor", patch.waitingFor || null);
   if (patch.sortOrder !== undefined) assign("sortOrder", patch.sortOrder ?? null);
   if (patch.recur !== undefined) {

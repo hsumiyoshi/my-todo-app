@@ -25,7 +25,8 @@ export const PHOTO_KEEP_DAYS = 30;
 export const CAPTURE_RULES = [
   "写真に書かれたやることを、1件ずつ create_task で起票する。",
   "1. やること1件につきタスク1件。sourceTaskId にこの取り込みのタスクID。既定は status=inbox・担当は人間(assigneeType は付けない)",
-  "2. 題名は「出欠票を出す」のように動詞で終える",
+  // 人間に渡すタスクには、手順が要る(#666)。無いと create_task が受け付けないので、先に知らせる
+  "2. 題名は「出欠票を出す」のように動詞で終える。人間の担当のタスクには、steps に手順も書く(どこで・何をするか。1つの動作で済む物は、1行でよい)",
   "3. 締切・日付は、写真に書いてある時だけ dueDate・scheduledDate に入れる",
   "4. 相手の返事を待つ物は、status=waiting_ext と waitingFor を入れる",
   // 支払いの書類の金額は書き写す。人間が決めた(#464。納付書から起票した支払いに金額が無く、書き足しを頼まれた)

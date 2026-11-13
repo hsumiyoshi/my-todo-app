@@ -59,6 +59,7 @@ import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 import { REPORT_RULES_BRIEF, reportProblems, reportRejection } from "@/lib/reportRules";
+import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -142,6 +143,7 @@ const taskFieldShapes = {
   priority: z.number().int().min(0).max(3).optional().describe("P0=緊急 〜 P3=低"),
   acceptance: z.string().optional().describe("受け入れ条件(AI委任タスクの完了定義)"),
   links: z.array(z.string()).optional().describe("関連資料のパス/URL。説明を付ける時は「[説明](URL)」と書く(人間の画面で、説明が URL の上に出る)"),
+  steps: z.array(z.string()).optional().describe(STEPS_FIELD_HINT),
   assigneeType: z.enum(["human", "ai"]).optional().describe("処理する想定の主体"),
   assigneeId: z
     .string()
@@ -201,7 +203,8 @@ const handler = createMcpHandler(
       "create_task",
       {
         description:
-          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today 明日15:00 30分 every:week @ai p1 ac:条件)を解釈する。@事業 @開発 のようにAIの呼び名を書くと、そのAIの名指しになる。時刻は時間枠になる。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)",
+          "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today 明日15:00 30分 every:week @ai p1 ac:条件)を解釈する。@事業 @開発 のようにAIの呼び名を書くと、そのAIの名指しになる。時刻は時間枠になる。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)。" +
+          STEP_RULES_BRIEF,
         inputSchema: {
           quick: z
             .string()
@@ -218,8 +221,16 @@ const handler = createMcpHandler(
         const opts = sourceTaskId ? { sourceTaskId } : {};
         try {
           let task: Task;
+          const parsedQuick = quick ? parseQuickInput(quick, todayStr(), getAiAliases()) : null;
+          // 人間に渡すタスクには、手順が要る(#666)。足りなければ、作らずに、直し方を返す
+          const stepIssues = createStepProblems({
+            actor: writer(),
+            assigneeType: parsedQuick?.assigneeType ?? (fields as Partial<TaskInput>).assigneeType,
+            steps: (fields as Partial<TaskInput>).steps,
+          });
+          if (stepIssues.length) return fail(new Error(stepsRejection(stepIssues)));
           if (quick) {
-            const parsed = parseQuickInput(quick, todayStr(), getAiAliases());
+            const parsed = parsedQuick!;
             task = createTask(
                 {
                   // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
@@ -325,7 +336,8 @@ const handler = createMcpHandler(
     server.registerTool(
       "update_task",
       {
-        description: "タスクを部分更新する(指定したフィールドのみ変更)",
+        description:
+          "タスクを部分更新する(指定したフィールドのみ変更)。AI が作って人間に渡したタスクの手順(steps)は、空にできない。手順の無い前のタスクは、説明を直す時・人間に渡す時に、steps も書く(#666。決まりは create_task の説明)",
         inputSchema: { id: z.string(), ...taskFieldShapes },
       },
       async ({ id, ...fields }) => {
@@ -336,6 +348,11 @@ const handler = createMcpHandler(
           }
           const requested = (fields as Partial<TaskInput>).status;
           const before = getTask(id);
+          // 人間に渡すタスクの手順(#666)。足りなければ、直さずに、直し方を返す
+          if (before) {
+            const stepIssues = updateStepProblems({ actor: writer(), existing: before, patch: fields as Partial<TaskInput> });
+            if (stepIssues.length) return fail(new Error(stepsRejection(stepIssues)));
+          }
           // 自分の質問への回答がまだ受け取られていなければ、応答に添える(手放しで受け取り済みに見え、回答が消えた)
           // 状態を変えない更新(タグだけなど)でも受け取り済みになるので、いつも添える
           const pending = listAnswered(id).find((a) => a.task.id === id && a.askedBy === writer());
