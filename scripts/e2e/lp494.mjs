@@ -74,16 +74,39 @@ await retired.locator("summary").click();
 check("a removed question keeps its answer readable", ((await retired.textContent()) ?? "").includes("問いB") && ((await retired.textContent()) ?? "").includes("外す前の答え"));
 
 // 1週間の時間の使い方
+// 1つ目の欄を離れると、保存と読み直しが走る。読み直しが返る前に2つ目の欄へ打った数字が、消えない事を確かめる。
+// 読み直しを遅らせて、いつも「打っている途中に返る」順にする。
+// (前は、機械が重い時だけこの順になり、2つ目の数字が消えて合計が 45 になった。描き直しの遅れと取り違えて、待つ時間を足していた)
+let heldLoads = 0;
+await p.route(/\/api\/lifeplan\/review\?year=/, async (route) => {
+  heldLoads++;
+  await new Promise((r) => setTimeout(r, 700));
+  await route.continue();
+});
 await rv.getByLabel("仕事の時間").fill("45");
 await rv.getByLabel("睡眠の時間").fill("49");
+await p.waitForTimeout(1600);
+check("a reload held back arrives while the second field is being typed", heldLoads >= 1, String(heldLoads));
+check("the reload does not wipe the field being typed", (await rv.getByLabel("睡眠の時間").inputValue()) === "49" && (await rv.getByLabel("仕事の時間").inputValue()) === "45", JSON.stringify([await rv.getByLabel("仕事の時間").inputValue(), await rv.getByLabel("睡眠の時間").inputValue()]));
+await p.unroute(/\/api\/lifeplan\/review\?year=/);
 await rv.getByLabel("睡眠の時間").blur();
 await p.waitForTimeout(600);
-// 重い時は、合計の描き直しが遅れる(1つ目の欄だけの合計が見えた)。合計が揃うのを待ってから確かめる
 await rv.getByLabel("時間の合計").filter({ hasText: "合計 94時間" }).waitFor({ timeout: 5_000 }).catch(() => {});
 check("the total and the gap from 168 hours are shown", ((await rv.getByLabel("時間の合計").textContent()) ?? "").includes("合計 94時間(1週間の168時間より74時間少ない)"), (await rv.getByLabel("時間の合計").textContent()) ?? "");
 await p.reload();
 await rv.locator(".lp-qa").waitFor();
-check("the time use is saved", (await rv.getByLabel("仕事の時間").inputValue()) === "45");
+check("the time use is saved", (await rv.getByLabel("仕事の時間").inputValue()) === "45" && (await rv.getByLabel("睡眠の時間").inputValue()) === "49", JSON.stringify([await rv.getByLabel("仕事の時間").inputValue(), await rv.getByLabel("睡眠の時間").inputValue()]));
+// 年を替えたら、欄はその年の値に写し直す。打っている途中の欄を残す直しが、別の年の欄へ数字を持ち込まない。
+// 「45.0」は、残した値(45)と数は同じで、書き方が違う。離れても保存は走らず、欄の文字だけが残した値と違う形になる
+await rv.getByLabel("仕事の時間").fill("45.0");
+await rv.getByRole("button", { name: "前の年" }).click();
+await rv.getByText(`テスト本人の${thisYear - 1}年`).waitFor();
+await p.waitForTimeout(400);
+check("switching the year shows that year's hours, not what was typed", (await rv.getByLabel("仕事の時間").inputValue()) === "" && (await rv.getByLabel("睡眠の時間").inputValue()) === "", JSON.stringify([await rv.getByLabel("仕事の時間").inputValue(), await rv.getByLabel("睡眠の時間").inputValue()]));
+await rv.getByRole("button", { name: "次の年" }).click();
+await rv.getByText(`テスト本人の${thisYear}年`).waitFor();
+await p.waitForTimeout(400);
+check("coming back shows this year's saved hours", (await rv.getByLabel("仕事の時間").inputValue()) === "45" && (await rv.getByLabel("睡眠の時間").inputValue()) === "49", JSON.stringify([await rv.getByLabel("仕事の時間").inputValue(), await rv.getByLabel("睡眠の時間").inputValue()]));
 await p.screenshot({ path: `${SP}/lp494.png`, fullPage: false });
 
 // AIの鍵では読めない

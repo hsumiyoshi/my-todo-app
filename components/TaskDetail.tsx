@@ -1641,6 +1641,9 @@ export default function TaskDetail({
             )}
           </div>
         </div>
+        {/* 読む所(コメントの並びと変更履歴)。広い画面では、ここだけを送る。
+            上の書く欄は留まり、AI の長い回答を読み進めながら書ける(#664) */}
+        <div className="activity-scroll">
         {comments === null ? (
           <div className="activity-item">{loadFailed ? "オフラインのため未取得です(接続すると読み込みます)" : "読み込み中…"}</div>
         ) : (
@@ -1695,6 +1698,7 @@ export default function TaskDetail({
             </button>
           )}
         </details>
+        </div>
       </div>
       </div>
       <div className="danger-zone">
@@ -1947,7 +1951,7 @@ function latestReview(activity: ApiActivity[] | null): string | null {
   return null;
 }
 
-/** 報告の頭に出す長さ。全文は下のコメント欄にある */
+/** 報告の頭に出す長さ。全文はコメント欄にある(狭い画面では下、広い画面では右) */
 const REPORT_PREVIEW = 400;
 
 /**
@@ -2032,7 +2036,7 @@ function ReportPanel({
     }
   };
 
-  const preview = report.length > REPORT_PREVIEW ? `${report.slice(0, REPORT_PREVIEW)}…(続きは下のコメント欄)` : report;
+  const preview = report.length > REPORT_PREVIEW ? `${report.slice(0, REPORT_PREVIEW)}…(続きはコメント欄)` : report;
   return (
     <div className="detail-questions">
       <div className="detail-question report">
