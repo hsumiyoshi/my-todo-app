@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { showToast } from "./taskActions";
 import type { LifePerson } from "@/lib/lifeplan/model";
 import { reviewPeople, TIME_KEYS, TIME_LABEL, timeTotal, WEEK_HOURS, type ReviewQuestion, type ReviewYear, type TimeKey, type TimeUse } from "@/lib/lifeplan/reviewModel";
@@ -123,9 +123,17 @@ export default function LifeplanReview({ people, thisYear }: { people: LifePerso
   const before = view?.prev[key] ?? {};
   const savedTime = useMemo(() => view?.time[key] ?? {}, [view, key]);
   const prevTime: TimeUse = view?.prevTime[key] ?? {};
+  // 残した値が届いた時に、欄へ写す。打っている途中の欄は、上書きしない。
+  // 1つ目の欄を離れると保存と読み直しが走り、その間に2つ目の欄へ打った数字が、読み直した値(空)で消えていた。
+  // 打っている途中かは、前に届いた値と欄の文字が違うかで見分ける。年か人を替えた時は、全部の欄を写し直す
+  const shownTime = useRef<{ of: string; saved: TimeUse }>({ of: "", saved: {} });
   useEffect(() => {
-    setHours(Object.fromEntries(TIME_KEYS.map((k) => [k, savedTime[k] === undefined ? "" : String(savedTime[k])])) as Record<TimeKey, string>);
-  }, [savedTime]);
+    const of = `${year}:${key}`;
+    const text = (v: number | undefined) => (v === undefined ? "" : String(v));
+    const { of: prevOf, saved: prev } = shownTime.current;
+    shownTime.current = { of, saved: savedTime };
+    setHours((typed) => Object.fromEntries(TIME_KEYS.map((k) => [k, prevOf !== of || typed[k] === text(prev[k]) ? text(savedTime[k]) : typed[k]])) as Record<TimeKey, string>);
+  }, [savedTime, year, key]);
 
   const saveAnswer = async (qid: number, answer: string) => {
     if (who === null || (mine[String(qid)] ?? "") === answer.trim()) return;
