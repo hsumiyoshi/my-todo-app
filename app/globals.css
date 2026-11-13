@@ -11516,6 +11516,12 @@ body {
 /* 広い画面のモーダル: 読む欄(題名・説明・欄)を左に、書く欄(コメント)を右に並べる。
    右は画面に留まり、左を送って読んでいる間も、書く欄が見えている */
 @media (min-width: 1180px) and (pointer: fine) {
+  /* 2列のモーダルは、窓の上の端へ寄せる(#667)。
+     ふつうのモーダルは、上に 7vh の余白を取る。右の欄が留まる位置は、この余白の下から数える。
+     左を送ると、左だけが余白の所まで上がり、右の欄の上に、余白の分の空きが残った(背の高い窓ほど広い) */
+  .modal-overlay:has(.task-modal) {
+    padding-top: 16px;
+  }
   .modal-panel.task-modal {
     max-width: 1140px;
   }
@@ -11545,8 +11551,10 @@ body {
     grid-column: 2;
     grid-row: 1 / span 2;
     position: sticky;
-    top: 16px;
-    max-height: calc(100vh - 7vh - 56px);
+    /* 留まる位置は、初めの位置と同じにする(幕の余白 16px の下から数えて、枠の線 1px と余白 18px)。
+       左を送っても、右の欄は動かない。高さは、窓の下に 16px を残す(上の 35px と合わせて 51px) */
+    top: 19px;
+    max-height: calc(100vh - 51px);
     display: flex;
     flex-direction: column;
     overflow: hidden;
