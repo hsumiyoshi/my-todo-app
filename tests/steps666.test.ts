@@ -82,7 +82,7 @@ test("手順の形: 1行以上・7行まで・1行は60字まで。足りない�
   assert.deepEqual(stepProblems([pad(60)]), []);
   const long = stepProblems(["押す", pad(61), pad(75)]);
   assert.equal(long.length, 2);
-  assert.match(long[0], /^2行目が長すぎます\(61字\)。1行は60字までです。1行に1つの動作だけを書き/);
+  assert.match(long[0], /^2行目が長すぎます\(61字\)。1行は60字までです\(リンクの URL と、囲みの記号は数えない\)。1行に1つの動作だけを書き、背景や決まりは説明に書いてください$/);
   assert.match(long[1], /^3行目が長すぎます\(75字\)/);
   // 字数は、見た目の字で数える(絵文字を2字に数えない)
   assert.deepEqual(stepProblems(["😀".repeat(60)]), []);
@@ -169,13 +169,13 @@ test("受け付けない時の文: 足りない所・作られていない事・
 
 test("決まりの載せ方: create_task の説明に、形・書き方・良い例と悪い例の全部が入る", () => {
   assert.equal(STEPS_LABEL, "手順");
-  assert.equal(STEP_RULES.length, 4);
+  assert.equal(STEP_RULES.length, 6); // 5つ目と6つ目は、リンクとコピーの書き方(#671)
   for (const rule of STEP_RULES) assert.equal(STEP_RULES_BRIEF.includes(rule), true, `説明に無い: ${rule}`);
   for (const s of [...STEP_GOOD, ...STEP_BAD]) assert.equal(STEP_RULES_BRIEF.includes(`「${s}」`), true, `例が無い: ${s}`);
   assert.match(STEP_RULES_BRIEF, /^【手順の欄\(人間が決めた。#666\)】/);
   assert.match(STEP_RULES_BRIEF, /人間の担当\(assigneeType を付けないか human\)のタスクを作る時は、steps に手順を必ず書く/);
   assert.match(STEP_RULES_BRIEF, /無いと受け付けない/);
-  assert.match(STEP_RULES_BRIEF, /1行以上・7行まで・1行は60字まで。頭の番号は付けない/);
+  assert.match(STEP_RULES_BRIEF, /1行以上・7行まで・1行は60字まで\(リンクの URL と、囲みの記号は数えない\)。頭の番号は付けない/);
   assert.match(STEP_RULES_BRIEF, /手順の無いタスクは、説明を直す時に手順も足す。AI の担当のタスクには、要らない/);
   assert.match(STEPS_FIELD_HINT, /7行まで・1行は60字まで/);
   assert.match(STEPS_FIELD_HINT, /AI が人間の担当のタスクを作る時は必ず書く\(#666\)/);

@@ -9,8 +9,9 @@ import AutoTextarea from "./AutoTextarea";
 import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
+import StepText from "./StepText";
 import { consultText } from "./consultText";
-import { STEPS_LABEL } from "@/lib/stepRules";
+import { STEPS_LABEL, stepsPlain } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
@@ -1127,14 +1128,18 @@ export default function TaskDetail({
       />
       {/* 手順(#666)。人間がやる動作を、題名のすぐ下に、番号つきで出す。AI が人間に渡すタスクには、必ず書かせる(lib/stepRules.ts)。
           手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
-          直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い) */}
+          直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い)。
+          行の中の開く先はリンクに、打つ物は押すとコピーできる形にする。見出しの横で、手順の全部もコピーできる(#671) */}
       {!!task?.steps?.length && (
         <div className="task-steps" aria-label={STEPS_LABEL}>
-          <span className="task-steps-label">{STEPS_LABEL}</span>
+          <div className="task-steps-head">
+            <span className="task-steps-label">{STEPS_LABEL}</span>
+            <CopyButton text={stepsPlain(task.steps)} title="手順をコピー" />
+          </div>
           <ol>
             {task.steps.map((step, i) => (
               <li key={i}>
-                <TextWithTaskRefs text={step} />
+                <StepText text={step} />
               </li>
             ))}
           </ol>
