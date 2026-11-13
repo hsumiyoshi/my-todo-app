@@ -9,6 +9,10 @@ let fail = 0;
 const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "Asia/Tokyo" });
+// 流す時刻で結果が変わらないよう、ブラウザの時計を今日の正午(日本時間)から始め、決済もその時刻から数えて送る(lf406 と同じ)。
+// 本当の時刻から数えると、0時0〜3分に流した時に、3分前・2分前の決済が前の日に入り、今日の画面に出ない
+const NOW = new Date(`${new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })}T12:00:00+09:00`);
+await ctx.clock.install({ time: NOW });
 await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
 const p = await ctx.newPage();
 const errors = [];
@@ -26,7 +30,7 @@ const send = (body) => fetch(url, { method: "POST", headers: { "Content-Type": "
 const yenOf = async () => Number((((await p.locator(".lifelog-spent").textContent().catch(() => "")) ?? "").match(/¥([\d,]+)/)?.[1] ?? "0").replace(/,/g, ""));
 await p.locator(".lifelog-item, .empty").first().waitFor({ timeout: 10_000 });
 const spentBefore = await yenOf();
-const now = Date.now();
+const now = NOW.getTime();
 const at = (minAgo) => new Date(now - minAgo * 60_000).toISOString();
 const results = [
   await send({ type: "payment", at: at(3), merchant: "", amount: 480, card: "テストカード" }),

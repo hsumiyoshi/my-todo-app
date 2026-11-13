@@ -12,6 +12,10 @@ const check = (n, ok, info = "") => {
 };
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "Asia/Tokyo" });
+// 流す時刻で結果が変わらないよう、ブラウザの時計を今日の正午(日本時間)から始める(lf406 と同じ)。
+// 本当の時刻のままだと、気分を押してから読み直すまでの間に0時をまたいだ時、次の日の画面が開き、押した気分が出ない
+const NOW = new Date(`${new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })}T12:00:00+09:00`);
+await ctx.clock.install({ time: NOW });
 await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
 const p = await ctx.newPage();
 const errors = [];
@@ -48,7 +52,7 @@ await mood.waitFor();
 check("the pressed mood comes back after reload", (await mood.getByRole("button", { name: "気分 5 とても良い" }).getAttribute("aria-pressed")) === "true");
 await mood.getByRole("button", { name: "気分 5 とても良い" }).click();
 await p.waitForFunction(() => document.querySelector('[aria-label="気分 5 とても良い"]')?.getAttribute("aria-pressed") === "false");
-const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+const today = NOW.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 const after = await p.evaluate(async (d) => (await fetch(`/api/lifelog?day=${d}`)).json(), today);
 check("pressing the same face again clears the mood", after.mood === null, JSON.stringify(after.mood));
 

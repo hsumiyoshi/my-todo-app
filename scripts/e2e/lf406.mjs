@@ -8,6 +8,12 @@ let fail = 0;
 const check = (n, ok, info = "") => { if (!ok) fail++; console.log(ok ? "PASS" : "FAIL", n, info); };
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "Asia/Tokyo" });
+// 流す時刻で結果が変わらないよう、ブラウザの時計を今日の正午(日本時間)から始め、記録もその時刻から数えて送る。
+// 本当の時刻から数えると、0時台に流した時に、60分前・40分前の点が前の日に入り、今日の画面の「位置 8」が出なかった。
+// サーバーは1日先までの時刻を受けるので、0時台に流しても正午の記録を断らない。
+// 時計は止めずに進める(clock.install)。止めると(setFixedTime)、大きい地図のタイルが透明のまま残る
+const NOW = new Date(`${new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })}T12:00:00+09:00`);
+await ctx.clock.install({ time: NOW });
 await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
 const p = await ctx.newPage();
 const errors = [];
@@ -40,7 +46,7 @@ check("the extension downloads as a zip", zip.status === 200 && zip.type === "ap
 const send = (body, k = key) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Lifelog-Key": k }, body: JSON.stringify(body) });
 check("a wrong key is refused", (await send({ type: "app", at: new Date().toISOString(), app: "x", action: "open" }, "wrong")).status === 401);
-const now = Date.now();
+const now = NOW.getTime();
 const at = (minAgo) => new Date(now - minAgo * 60_000).toISOString();
 const today = new Date(now).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 const results = [
