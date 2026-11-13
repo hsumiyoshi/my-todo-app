@@ -129,8 +129,9 @@ for (const [tag, viewport, extra] of [["pc", { width: 1440, height: 900 }, {}], 
   const descBox = await boxOf(p, ".task-modal .desc-render");
   check(`${tag}: the steps sit right under the title, above the description`, stepsBox.y >= titleBox.y + titleBox.height - 1 && stepsBox.y - (titleBox.y + titleBox.height) < 24 && stepsBox.y + stepsBox.height <= descBox.y + 1, JSON.stringify({ titleBox, stepsBox, descBox }));
   check(`${tag}: the steps are on the first screen`, stepsBox.y > 0 && stepsBox.y + stepsBox.height < viewport.height, JSON.stringify(stepsBox));
-  // 切れ目の無い長い行は、行の途中で折り返す。枠からはみ出さない(はみ出した分は、行の scrollWidth に出る)
-  const spill = await steps.locator("ol > li").evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
+  // 切れ目の無い長い行は、行の途中で折り返す。枠からはみ出さない
+  // 折り返さない行は、行の箱ごと枠より広くなる(並びが grid なので、行の箱が中身の幅まで伸びる)。行の右端を、枠の右端と比べる
+  const spill = await steps.evaluate((el) => [...el.querySelectorAll("ol > li")].map((li) => Math.round(Math.max(li.getBoundingClientRect().right - el.getBoundingClientRect().right, li.scrollWidth - li.clientWidth))));
   check(`${tag}: a long step wraps inside the block`, spill.every((d) => d <= 1) && stepsBox.x >= 0 && stepsBox.x + stepsBox.width <= viewport.width && (await p.evaluate(() => document.documentElement.scrollWidth)) <= viewport.width, JSON.stringify({ spill, stepsBox }));
   await p.screenshot({ path: `${SP}/st666-${tag}.png` });
   // 番号を押すと、そのタスクが開く(編集には入らない)

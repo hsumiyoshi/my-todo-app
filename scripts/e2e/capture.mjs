@@ -101,8 +101,13 @@ const mcp = async (name, args) => {
 };
 const att = await mcp("get_attachments", { task_id: intake.id });
 check("get_attachments returns 4 images", att.content.filter((c) => c.type === "image" && c.mimeType === "image/jpeg").length === 4);
-const made = JSON.parse((await mcp("create_task", { title: "出欠票を出す", status: "inbox", dueDate: "2026-10-20", sourceTaskId: intake.id })).content[0].text).task;
+// 人間に渡すタスクなので、手順も書く(#666。無いと create_task が受け付けない)
+const made = JSON.parse((await mcp("create_task", { title: "出欠票を出す", status: "inbox", dueDate: "2026-10-20", sourceTaskId: intake.id, steps: ["学校の窓口で、出欠票を出す"] })).content[0].text).task;
 check("created task points to the intake", made.sourceTaskId === intake.id);
+// 手順を書かずに作ろうとすると、断られる(写真の取り込みから作るタスクも、人間の担当)
+const bare = await mcp("create_task", { title: "集金袋を出す", status: "inbox", sourceTaskId: intake.id });
+check("a task from a photo needs steps too", bare.isError === true && bare.content[0].text.includes("手順が有りません"), bare.content[0].text.slice(0, 80));
+check("the created task carries its steps", JSON.stringify(made.steps) === JSON.stringify(["学校の窓口で、出欠票を出す"]), JSON.stringify(made.steps));
 
 // 人間: Inbox の札から元の写真を開ける
 await m.goto(`${B}/inbox`);

@@ -57,7 +57,8 @@ const conv = pending.conversations?.[0];
 check("after the silence the listener AI reads the closed conversation", pending.conversations?.length === 1 && conv.segments.length === 2, JSON.stringify(pending).slice(0, 200));
 const countRes = await fetch(`${B}/api/voice/pending`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "e2e:watch" } });
 check("the watcher sees the count only", (await countRes.json()).pending === 1);
-const task = await mcp("claude-code:voice", "create_task", { title: "区役所に書類を出す", status: "inbox", dueDate: "2031-03-12" });
+// 人間に渡すタスクなので、手順も書く(#666。無いと create_task が受け付けない)
+const task = await mcp("claude-code:voice", "create_task", { title: "区役所に書類を出す", status: "inbox", dueDate: "2031-03-12", steps: ["区役所の窓口で、書類を出す"] });
 // A: 会話に出た日を日付の注記にし、番号を会話に残す
 const note = await mcp("claude-code:voice", "add_day_note", { date: "2031-03-12", label: "区役所の締切" });
 const done = await mcp("claude-code:voice", "voice_done", {
