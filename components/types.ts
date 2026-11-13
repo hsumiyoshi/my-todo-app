@@ -40,6 +40,8 @@ export interface ApiTask {
   /** AIが保つ要約・現状(最大3行) */
   aiDigest?: string | null;
   aiDigestAt?: string | null;
+  /** 手順(#666)。人間がやる動作を、やる順に。無い時は空か、欄が無い */
+  steps?: string[];
   /** 終わっていない前提の番号(一覧の取得で、前提がある物にだけ付く) */
   blockedBy?: number[];
   /** これの終わりを待っている、終わっていないタスクの数(一覧の取得で、待たせている物にだけ付く。#644) */
@@ -134,6 +136,7 @@ export const FIELD_LABELS: Record<string, string> = {
   parentId: "親タスク",
   acceptance: "受け入れ条件",
   links: "リンク",
+  steps: "手順",
   assigneeType: "担当",
   assigneeId: "担当AI",
   waitingFor: "待ち相手",

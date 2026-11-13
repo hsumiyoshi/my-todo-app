@@ -6,6 +6,7 @@ import { questionsForTask } from "./questions";
 import { dependentsOf, prerequisitesOf } from "./deps";
 import { STATUS_LABEL_JA } from "./labels";
 import { reportRulesMarkdown } from "./reportRules";
+import { STEPS_LABEL, stepsNumbered } from "./stepRules";
 import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
 
 function line(label: string, value: string | null | undefined): string {
@@ -34,6 +35,8 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   md += line("見積り", task.estimateMin ? `${task.estimateMin}分` : null);
 
   if (task.aiDigest) md += `\n## AIの要約・現状(set_ai_digest で更新する)\n${task.aiDigest}\n`;
+  // 手順(#666)。人間がやる動作。題名のすぐ下に出る物なので、説明より先に載せる
+  if (task.steps.length) md += `\n## ${STEPS_LABEL}(人間の画面で、題名のすぐ下に出る。update_task の steps で直す)\n${stepsNumbered(task.steps)}\n`;
   if (task.description) md += `\n## 説明\n${task.description}\n`;
   if (task.acceptance) md += `\n## 受け入れ条件(これを満たしたら完了)\n${task.acceptance}\n`;
   if (task.links.length) {

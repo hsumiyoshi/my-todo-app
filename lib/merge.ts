@@ -4,6 +4,7 @@ import { tasks, type TaskRow } from "./schema";
 import type { Actor } from "./auth";
 import { addComment, createTask, getChildren, isReportPending, toApi, updateTask, ValidationError, type Task } from "./tasks";
 import { dependentsOf, prerequisitesOf, setPrerequisites } from "./deps";
+import { STEPS_LABEL, stepsNumbered } from "./stepRules";
 
 /**
  * 一覧で選んだタスクをまとめる(#397)。人間だけが使う。
@@ -71,7 +72,11 @@ export function mergeTasks(keepId: unknown, rawIds: unknown, actor: Actor): { ke
   const keep = rows.find((r) => r.id === keepId)!;
   const others = rows.filter((r) => r.id !== keepId);
 
-  const notes = others.map((o) => [`---`, `#${o.seq} から統合: ${o.title}`, o.description?.trim() ?? ""].filter(Boolean).join("\n"));
+  // 統合する物の手順(#666)は、説明の「#N から統合」の下に、番号つきで残す(残す1件の手順は、そのまま)
+  const notes = others.map((o) => {
+    const steps = parseList(o.steps);
+    return [`---`, `#${o.seq} から統合: ${o.title}`, steps.length ? `${STEPS_LABEL}:\n${stepsNumbered(steps)}` : "", o.description?.trim() ?? ""].filter(Boolean).join("\n");
+  });
   const description = [keep.description?.trim() ?? "", ...notes].filter(Boolean).join("\n\n");
   const tags = [...new Set(rows.flatMap((r) => parseList(r.tags)))];
   const links = [...new Set(rows.flatMap((r) => parseList(r.links)))];
