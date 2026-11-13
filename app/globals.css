@@ -5672,11 +5672,26 @@ button.horizon-head {
   background: var(--accent-soft);
   font-size: var(--fs-md);
 }
+.task-steps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
 .task-steps-label {
-  display: block;
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--accent);
+}
+/* 手順の全部をコピーする印と、iPhone のホーム画面アプリでリンクの横に出るコピー。指で押せる大きさにする */
+.task-steps .copy-btn {
+  width: 28px;
+  height: 28px;
+  vertical-align: middle;
+}
+.task-steps-head .copy-btn {
+  margin: -2px -6px -2px 0;
 }
 .task-steps ol {
   display: grid;
@@ -5687,6 +5702,52 @@ button.horizon-head {
 .task-steps li {
   line-height: 1.6;
   overflow-wrap: anywhere;
+}
+/* 手順の行の中のリンクと、押すとコピーできる物(#671)。文の中で、押せる所が見分けられるようにする */
+.task-steps .step-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.step-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: 1px 2px;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.45;
+  text-align: left;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.step-copy-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.step-copy svg {
+  flex: none;
+  color: var(--text-3);
+}
+.step-copy:hover {
+  border-color: var(--accent);
+}
+.step-copy.copied {
+  border-color: var(--viz-good);
+  color: var(--viz-good);
+}
+.step-copy.copied svg {
+  color: var(--viz-good);
+}
+@media (pointer: coarse) {
+  .step-copy {
+    padding: 4px 9px;
+  }
 }
 
 /* ===== 週・月のカレンダー(タイムラインの拡張) ===== */
