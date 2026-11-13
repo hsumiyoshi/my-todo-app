@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 // #632: 依存図からタスクを続けて進める(あなたの番・単発のタスク・前へ/次へ・読む欄と書く欄の2列・送って AI に渡す)
 // #633: 文の中のタスクの番号(#616)から、そのタスクを開く(元のタスクへ戻れる)
+// #664: 2列の右の欄は、書く欄を留めて、コメントの並びだけを送る(AI の長い回答を読みながら書ける)
 // scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -247,6 +248,69 @@ await p.locator(".modal-close").click();
 await openDeps();
 check("pc: a card whose AI asked a question becomes the human's turn", (await card(p, c).locator(".dep-mine").count()) === 1);
 
+// --- #664: AI の長い回答を読み進めても、書く欄が見えている ---
+// 図の並びに混ざらないよう、別のプロジェクトに作る
+const r = await mk("売り方を調べる", { project: "u664", assigneeType: "ai", assigneeId: BIZ });
+for (const text of ["古いコメント 1", "古いコメント 2"]) await api("POST", `/api/tasks/${r.id}/comments`, { text }, BIZ);
+const answer = `## 答え\n\n${Array.from({ length: 60 }, (_, i) => `${i + 1}. 調べた事の${i + 1}番目です`).join("\n")}\n\n回答の終わりです`;
+const answered = await api("POST", `/api/tasks/${r.id}/comments`, { text: answer }, BIZ);
+check("the business AI posts a long answer", answered.status === 201, String(answered.status));
+await openById(p, r.id);
+await p.locator(".task-modal .comment-card").first().waitFor();
+await settle();
+const reader = p.locator(".task-modal .activity-scroll");
+const readerAt = () => reader.evaluate((el) => ({ top: Math.round(el.scrollTop), room: el.scrollHeight - el.clientHeight }));
+const writeBox = () => boxOf(".task-modal .comment-box textarea");
+const answerEnd = p.locator(".task-modal .comment-body").getByText("回答の終わりです");
+// 読む所の枠の中に、見えているか(枠の外へ切れている物は、位置があっても見えない)
+const inReader = async (loc) => {
+  const [rb, b] = [await reader.boundingBox(), await loc.boundingBox()];
+  return !!b && b.y >= rb.y - 1 && b.y + b.height <= rb.y + rb.height + 1;
+};
+const sideAt = await p.locator(".task-modal .detail-side").boundingBox();
+const wb0 = await writeBox();
+check("pc: the long answer does not fit in the comment column", (await readerAt()).room > 300, JSON.stringify(await readerAt()));
+check("pc: the end of the answer starts out of sight", !(await inReader(answerEnd)));
+const rb = await reader.boundingBox();
+await p.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+for (let i = 0; i < 20; i++) {
+  const at = await readerAt();
+  if (at.top >= at.room - 1) break;
+  await p.mouse.wheel(0, 400);
+  await settle(p, 120);
+}
+const wb1 = await writeBox();
+check("pc: the wheel over the comments reads on to the end of the answer", await inReader(answerEnd), JSON.stringify(await readerAt()));
+check("pc: the comment box stays put while the answer scrolls", Math.abs(wb1.y - wb0.y) < 1 && wb1.y >= sideAt.y && wb1.y + wb1.height < 900, JSON.stringify({ wb0, wb1 }));
+check("pc: the comment box and the end of the answer are on screen together", wb1.y + wb1.height <= (await answerEnd.boundingBox()).y, JSON.stringify(wb1));
+const headAt = await p.locator(".task-modal .detail-side .section-heading").first().boundingBox();
+check("pc: the comment heading stays above the box", headAt.y >= sideAt.y && headAt.y + headAt.height <= wb1.y + 1, JSON.stringify(headAt));
+check("pc: reading the answer does not scroll the description", (await p.locator(".modal-overlay").evaluate((el) => el.scrollTop)) === 0);
+await p.screenshot({ path: `${SP}/ux664-pc-reading.png` });
+// 読み進めた所で書いて送る。読んでいる場所は動かず、見出しの件数が増える
+const endY0 = (await answerEnd.boundingBox()).y;
+await p.locator(".task-modal .comment-box textarea").fill("60番目を、もう少し詳しく知りたいです");
+await p.keyboard.press("Control+Enter");
+await p.locator(".task-modal .detail-side .section-heading", { hasText: "コメント(4)" }).waitFor({ timeout: 5000 }).catch(() => {});
+await settle(p, 400);
+const tr = await getTask(r.id);
+check("pc: a comment written while reading is posted", commentsOf(tr).includes("60番目を、もう少し詳しく知りたいです"), JSON.stringify(commentsOf(tr).map((x) => x.slice(0, 20))));
+check("pc: the heading counts the new comment", (await p.locator(".task-modal .detail-side .section-heading").first().textContent()).includes("コメント(4)"));
+const endY1 = (await answerEnd.boundingBox()).y;
+check("pc: posting keeps the place in the answer", (await inReader(answerEnd)) && Math.abs(endY1 - endY0) < 2, JSON.stringify({ endY0, endY1, at: await readerAt() }));
+// 長い下書きは、入力欄の中を送る。読む所を押し出さない
+const draft = Array.from({ length: 40 }, (_, i) => `下書きの${i + 1}行目`).join("\n");
+await p.locator(".task-modal .comment-box textarea").fill(draft);
+await settle(p, 300);
+const wb2 = await writeBox();
+const rb2 = await reader.boundingBox();
+const draftAt = await p.locator(".task-modal .comment-box textarea").evaluate((el) => ({ more: el.scrollHeight - el.clientHeight, flow: getComputedStyle(el).overflowY }));
+check("pc: a long draft stops growing and scrolls inside the box", wb2.height <= 322 && draftAt.more > 100 && draftAt.flow === "auto", JSON.stringify({ h: wb2.height, draftAt }));
+check("pc: a long draft leaves room to read the answer", rb2.height >= 200 && rb2.y + rb2.height <= 900, JSON.stringify(rb2));
+await p.locator(".task-modal .comment-box textarea").fill("");
+await p.locator(".modal-close").click();
+await settle(p, 300);
+
 // 中くらいの幅では、今までどおり縦に並ぶ
 await p.setViewportSize({ width: 1000, height: 800 });
 await openById(p, b.id);
@@ -255,6 +319,20 @@ await settle();
 const mm = await p.locator(".task-modal .detail-main").boundingBox();
 const ms = await p.locator(".task-modal .detail-side").boundingBox();
 check("medium width: the detail stays in one column", ms.y >= mm.y + mm.height - 2 && Math.abs(ms.x - mm.x) < 4, JSON.stringify({ mm, ms }));
+await p.locator(".modal-close").click();
+await settle(p, 300);
+// 縦に並ぶ時は、コメントの並びを枠に入れない(画面ごと送って、最後まで読める)
+const unboxed = (page) =>
+  page.locator(".task-modal .activity-scroll").evaluate((el) => ({ flow: getComputedStyle(el).overflowY, cut: el.scrollHeight - el.clientHeight }));
+await openById(p, r.id);
+await p.locator(".task-modal .comment-card").first().waitFor();
+await settle();
+const mu = await unboxed(p);
+check("medium width: the comments are not boxed in", mu.flow === "visible" && mu.cut <= 1, JSON.stringify(mu));
+await p.locator(".modal-overlay").evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+await settle(p, 300);
+const me = await answerEnd.boundingBox();
+check("medium width: the page scrolls to the end of the answer", !!me && me.y >= 0 && me.y + me.height <= 800, JSON.stringify(me));
 await p.locator(".modal-close").click();
 check("pc: no page errors", errors.length === 0, JSON.stringify(errors));
 
@@ -291,6 +369,18 @@ check("phone: the hand-over button and its picker are at least 44px", hb.height 
 check("phone: the hand-over row stays inside the screen", hb.x >= 0 && pick.x + pick.width <= 390, JSON.stringify({ hb, pick }));
 check("phone: the modal is not widened", (await scrollW()) <= 390, String(await scrollW()));
 await m.screenshot({ path: `${SP}/ux632-phone-modal.png` });
+// #664: スマホでは、書く欄を留めない(画面ごと送る)
+await m.locator(".task-modal .modal-close").tap();
+await settle(m, 400);
+await openById(m, r.id);
+await m.locator(".task-modal .comment-card").first().waitFor();
+await settle(m);
+const pu = await unboxed(m);
+const pw = await m.locator(".task-modal .comment-box textarea").boundingBox();
+const pc1 = await m.locator(".task-modal .comment-card").first().boundingBox();
+check("phone: the comments are not boxed in", pu.flow === "visible" && pu.cut <= 1, JSON.stringify(pu));
+check("phone: the comment box sits above the comments, in the flow", pw.y + pw.height <= pc1.y, JSON.stringify({ pw, pc1 }));
+check("phone: the long answer does not widen the modal", (await scrollW()) <= 390, String(await scrollW()));
 check("phone: no page errors", merrors.length === 0, JSON.stringify(merrors));
 
 await browser.close();

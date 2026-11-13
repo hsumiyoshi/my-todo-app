@@ -11539,19 +11539,45 @@ body {
     min-width: 0;
     padding-right: 26px;
   }
+  /* 右の欄は、書く欄(見出しと入力)を上に留め、読む所(コメントの並びと変更履歴)だけを送る(#664)。
+     欄の全体を送ると、AI の長い回答を読み進めた時に、書く欄が上へ消えた */
   .task-modal .detail-side {
     grid-column: 2;
     grid-row: 1 / span 2;
     position: sticky;
     top: 16px;
     max-height: calc(100vh - 7vh - 56px);
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     padding: 34px 4px 4px 24px;
   }
   .task-modal .detail-side .activity {
     border-top: 0;
     margin-top: 0;
     padding-top: 0;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .task-modal .detail-side .comment-box {
+    flex: none;
+    margin-bottom: 10px;
+  }
+  .task-modal .detail-side .activity-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    /* 並びが書く欄の下に潜る所に、細い線を引く(切れて見える所が、欄の端だと分かる) */
+    border-top: 1px solid var(--border);
+    padding: 12px 6px 0 0;
+  }
+  /* 長い下書きで、読む所を押し出さない。入力欄は高さの上限までで止め、中を送る
+     (AutoTextarea が overflow を直に付けるので、ここで上書きする) */
+  .task-modal .detail-side .comment-box textarea {
+    max-height: min(38vh, 320px);
+    overflow-y: auto !important;
   }
   /* 2列の時は、見出しの行は左の欄にあり、前へ/次へ(右の欄の上)と重ならない */
   .task-modal:has(.modal-nav) .modal-head {
