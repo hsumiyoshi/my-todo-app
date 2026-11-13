@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 // #632: 依存図からタスクを続けて進める(あなたの番・単発のタスク・前へ/次へ・読む欄と書く欄の2列・送って AI に渡す)
 // #633: 文の中のタスクの番号(#616)から、そのタスクを開く(元のタスクへ戻れる)
 // #664: 2列の右の欄は、書く欄を留めて、コメントの並びだけを送る(AI の長い回答を読みながら書ける)
+// #667: 2列のモーダルは窓の上へ寄せる。左の欄を送っても、右の欄は動かず、上に空きを作らない
 // scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -250,7 +251,8 @@ check("pc: a card whose AI asked a question becomes the human's turn", (await ca
 
 // --- #664: AI の長い回答を読み進めても、書く欄が見えている ---
 // 図の並びに混ざらないよう、別のプロジェクトに作る
-const r = await mk("売り方を調べる", { project: "u664", assigneeType: "ai", assigneeId: BIZ });
+// 説明も長くする(左の欄を送れる長さ。#667 の確かめで使う)
+const r = await mk("売り方を調べる", { project: "u664", assigneeType: "ai", assigneeId: BIZ, description: Array.from({ length: 70 }, (_, i) => `- 説明の${i + 1}行目です`).join("\n") });
 for (const text of ["古いコメント 1", "古いコメント 2"]) await api("POST", `/api/tasks/${r.id}/comments`, { text }, BIZ);
 const answer = `## 答え\n\n${Array.from({ length: 60 }, (_, i) => `${i + 1}. 調べた事の${i + 1}番目です`).join("\n")}\n\n回答の終わりです`;
 const answered = await api("POST", `/api/tasks/${r.id}/comments`, { text: answer }, BIZ);
@@ -268,6 +270,21 @@ const inReader = async (loc) => {
   return !!b && b.y >= rb.y - 1 && b.y + b.height <= rb.y + rb.height + 1;
 };
 const sideAt = await p.locator(".task-modal .detail-side").boundingBox();
+// --- #667: 左の欄(説明)を送っても、右の欄は動かない。右の欄の上に、空きを作らない ---
+const sideHead = () => p.locator(".task-modal .detail-side .section-heading").first().boundingBox();
+const head0 = await sideHead();
+check("pc: the comment column starts near the top of the window", head0.y < 90, JSON.stringify(head0));
+check("pc: the comment column reaches down to the window's bottom margin", sideAt.y + sideAt.height <= 900 - 15 && sideAt.y + sideAt.height >= 900 - 20, JSON.stringify(sideAt));
+await p.locator(".modal-overlay").evaluate((el) => el.scrollTo({ top: 600 }));
+await settle(p, 300);
+const scrolled = await p.locator(".modal-overlay").evaluate((el) => el.scrollTop);
+const head1 = await sideHead();
+const side1 = await p.locator(".task-modal .detail-side").boundingBox();
+check("pc: the description is long enough to scroll the left column", scrolled >= 500, String(scrolled));
+check("pc: the comment column stays put while the left column scrolls", Math.abs(head1.y - head0.y) <= 1 && Math.abs(side1.height - sideAt.height) <= 1, JSON.stringify({ head0, head1, h0: sideAt.height, h1: side1.height }));
+await p.screenshot({ path: `${SP}/ux667-pc-left-scrolled.png` });
+await p.locator(".modal-overlay").evaluate((el) => el.scrollTo({ top: 0 }));
+await settle(p, 300);
 const wb0 = await writeBox();
 check("pc: the long answer does not fit in the comment column", (await readerAt()).room > 300, JSON.stringify(await readerAt()));
 check("pc: the end of the answer starts out of sight", !(await inReader(answerEnd)));
