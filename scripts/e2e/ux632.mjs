@@ -176,6 +176,40 @@ check("pc: an unknown number says so and stays", (await p.locator(".app-toast", 
 // --- 送って AI に渡す ---
 const handBtn = p.locator(".task-modal .hand-over-btn");
 check("pc: a task made by a named AI is handed back to that AI", (await handBtn.textContent()) === "「事業AI」に渡す", await handBtn.textContent());
+
+// 30回目のレビュー: 渡すボタンは、いつも「コメント」の下の行に置く。文を書いても、送っても、「コメント」は動かない。
+// 同じ行に並べていた時は、「コメント」の二度押しの2回目が渡すボタンに当たり、担当が AI に替わった
+const sendBtn = p.locator(".task-modal .comment-actions > button");
+const rectOf = async (l) => {
+  const r = await l.boundingBox();
+  return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+};
+const underPoint = (x, y) => p.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("button")?.className ?? "", [x, y]);
+const sendEmpty = await rectOf(sendBtn);
+const handEmpty = await rectOf(handBtn);
+check("pc: the hand-over button sits on its own row under the comment button", handEmpty.y >= sendEmpty.y + sendEmpty.h, JSON.stringify({ sendEmpty, handEmpty }));
+for (const [gap, text] of [[null, "先に、一言だけ送ります"], [150, "急いで、もう一言送ります"]]) {
+  await p.locator(".task-modal .comment-box textarea").fill(text);
+  const sendTyped = await rectOf(sendBtn);
+  const handTyped = await rectOf(handBtn);
+  check(`pc: writing does not move the comment button (${gap ?? "slow"})`, sendTyped.x === sendEmpty.x && sendTyped.y === sendEmpty.y, JSON.stringify({ sendEmpty, sendTyped }));
+  check(`pc: the longer hand-over label stays on its own row (${gap ?? "slow"})`, (await handBtn.textContent()) === "送って「事業AI」に渡す" && handTyped.y === handEmpty.y, JSON.stringify({ handEmpty, handTyped }));
+  // 「コメント」を、同じ位置で2回押す。1つ目は送り終わるのを待ってから、2つ目は急いだ二度押し(150ms)
+  const px = sendTyped.x + sendTyped.w / 2;
+  const py = sendTyped.y + sendTyped.h / 2;
+  await p.mouse.click(px, py);
+  if (gap === null) await p.waitForFunction(() => document.querySelector(".task-modal .comment-box textarea")?.value === "");
+  else await p.waitForTimeout(gap);
+  await p.mouse.click(px, py);
+  await p.waitForFunction(() => document.querySelector(".task-modal .comment-box textarea")?.value === "");
+  await settle(p, 800);
+  const hit = await underPoint(px, py);
+  check(`pc: after sending, the pressed spot is still the comment button (${gap ?? "slow"})`, hit.split(" ").includes("btn") && !hit.includes("hand-over"), hit);
+  const twice = await getTask(a.id);
+  const posted = (twice.activity ?? []).filter((x) => x.action === "comment" && JSON.parse(x.detail ?? "{}").text === text).length;
+  check(`pc: pressing the comment button twice does not hand the task over (${gap ?? "slow"})`, twice.task.assigneeType === "human" && (await p.locator(".app-toast", { hasText: "担当を" }).count()) === 0, JSON.stringify([twice.task.assigneeType, twice.task.assigneeId]));
+  check(`pc: pressing the comment button twice posts the text once (${gap ?? "slow"})`, posted === 1, String(posted));
+}
 await p.locator(".task-modal .comment-box textarea").fill("売る物は、革の小物にします");
 check("pc: the button says it sends the text too", (await handBtn.textContent()) === "送って「事業AI」に渡す", await handBtn.textContent());
 await p.screenshot({ path: `${SP}/ux632-pc-modal.png` });
@@ -384,6 +418,8 @@ const hb = await m.locator(".task-modal .hand-over-btn").boundingBox();
 const pick = await m.locator(".task-modal .hand-over-pick").boundingBox();
 check("phone: the hand-over button and its picker are at least 44px", hb.height >= 44 && pick.width >= 44 && pick.height >= 44, JSON.stringify({ hb, pick }));
 check("phone: the hand-over row stays inside the screen", hb.x >= 0 && pick.x + pick.width <= 390, JSON.stringify({ hb, pick }));
+const sendPhone = await m.locator(".task-modal .comment-actions > button").boundingBox();
+check("phone: the hand-over button sits on its own row under the comment button", hb.y >= sendPhone.y + sendPhone.height, JSON.stringify({ sendPhone, hb }));
 check("phone: the modal is not widened", (await scrollW()) <= 390, String(await scrollW()));
 await m.screenshot({ path: `${SP}/ux632-phone-modal.png` });
 // #664: スマホでは、書く欄を留めない(画面ごと送る)

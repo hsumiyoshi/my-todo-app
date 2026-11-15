@@ -11565,6 +11565,13 @@ body {
   display: inline-flex;
   align-items: stretch;
 }
+/* 渡すボタンは、いつも「コメント」の下の行に置く(30回目のレビュー)。
+   同じ行に並べていた時は、文を書くと名前が「送って…」に伸びて折り返し、「コメント」が右へ動いた(2列の右の欄は幅が狭い)。
+   送ると元の並びへ戻り、押した位置の下に渡すボタンが来た。「コメント」の二度押しで、担当が AI に替わった */
+.comment-actions .hand-over {
+  flex: 0 0 100%;
+  justify-content: flex-end;
+}
 .hand-over .hand-over-btn {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
+import { markHumanActed } from "./humanSeen";
 import { KNOWN_PAGES, pageOf, pagePath } from "./pagePath";
 
 /**
@@ -77,7 +78,25 @@ export function appendPageLog(entries: unknown, now = new Date()): number {
     db.run(sql`INSERT INTO page_views (at, kind, path, from_path, stay_ms, src, device, app, sid)
       VALUES (${e.at}, ${e.kind}, ${e.path}, ${e.from}, ${e.stayMs}, ${e.src}, ${e.device}, ${e.app ? 1 : 0}, ${e.sid})`);
   }
+  // 画面の移動とタスクを開いた事は、画面で何かをした時刻として覚える(#646 の「見ている最中か」に使う)。
+  // アプリを離れた記録(leave)は数えない。離れた事は、見た事ではない
+  const acted = lastActedMs(fresh);
+  if (acted !== null) markHumanActed(acted, now.getTime());
   return fresh.length;
+}
+
+/** 人間が画面で何かをした、と言える記録の種類。アプリを離れた記録(leave)は入れない */
+export const ACTED_KINDS: readonly PageEventKind[] = ["view", "modal"];
+
+/** 記録の中で、人間が画面で何かをした、いちばん新しい時刻(無ければ null) */
+export function lastActedMs(events: Pick<PageEvent, "at" | "kind">[]): number | null {
+  let best: number | null = null;
+  for (const e of events) {
+    if (!ACTED_KINDS.includes(e.kind)) continue;
+    const ms = Date.parse(e.at);
+    if (best === null || ms > best) best = ms;
+  }
+  return best;
 }
 
 type DbEvent = { at: string; kind: PageEventKind; path: string; from_path: string | null; stay_ms: number | null; src: string | null; device: "phone" | "pc"; app: number; sid: string };
