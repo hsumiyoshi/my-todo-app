@@ -1972,6 +1972,18 @@ const MUTANTS = [
   ["lib/jobRuns.ts","  db.run(sql`DELETE FROM job_runs WHERE id <= ${row.id - JOB_RUN_KEEP}`);","  db.run(sql`DELETE FROM job_runs WHERE id < ${row.id - JOB_RUN_KEEP}`);","30回目QA #596: 残す件数が1件多い(401件)"],
   ["lib/deps.ts","    const waiting = open ? [...seen].filter((d) => !RESOLVED.includes(rows.get(d)?.status ?? \"done\")).length : 0;","    const waiting = [...seen].filter((d) => !RESOLVED.includes(rows.get(d)?.status ?? \"done\")).length;","30回目QA #632: 済んだ前提にも「◯件が待つ」を付ける"],
   ["lib/deps.ts","    if (g.rows.length < 2 || open.length === 0) continue;","    if (g.rows.length < 1 || open.length === 0) continue;","30回目QA #638: 段が1件だけの【名前】も、計画の枠にする"],
+  ["lib/pins.ts","  if (actor !== \"human\") throw new ValidationError(\"ピン留めは、人間だけが付け外しできます\");\n","","#705: AIがピンを付け外しできる"],
+  ["lib/pins.ts","  if (on && UNPINNED_STATUSES.includes(row.status)) {","  if (false) {","#705: 完了・Archive のタスクにもピンを付けられる"],
+  ["lib/pins.ts","const pinnedAt = on ? (row.pinnedAt ?? new Date().toISOString()) : null;","const pinnedAt = on ? new Date().toISOString() : null;","#705: 付け直すと並びが後ろへ動く"],
+  ["lib/pins.ts",".where(and(isNotNull(tasks.pinnedAt), notInArray(tasks.status, UNPINNED_STATUSES)))",".where(isNotNull(tasks.pinnedAt))","#705: 完了・Archive の物もピンの列に出す"],
+  ["lib/pins.ts",".orderBy(asc(tasks.pinnedAt), asc(tasks.seq))",".orderBy(asc(tasks.seq))","#705: ピンを付けた順でなく番号順に並べる"],
+  ["lib/pins.ts","  return !!t.pinnedAt && !UNPINNED_STATUSES.includes(t.status);","  return !!t.pinnedAt;","#705: 完了の物もピン留め中と見る"],
+  ["lib/pins.ts","  if (pinnedAt !== row.pinnedAt) db.update(tasks).set({ pinnedAt }).where(eq(tasks.id, id)).run();","  if (pinnedAt !== row.pinnedAt) db.update(tasks).set({ pinnedAt, updatedAt: new Date().toISOString() }).where(eq(tasks.id, id)).run();","#705: ピンの付け外しで更新日時を動かす"],
+  ["app/api/tasks/[id]/route.ts","      if (actor !== \"human\") return NextResponse.json({ error: \"ピン留めは、人間だけが付け外しできます\" }, { status: 403 });\n","","#705: REST でAIのピンを403で断らない"],
+  ["app/api/tasks/[id]/route.ts","      if (Object.keys(patch).length === 0) return NextResponse.json({ task: pinnedTask });\n    }","      return NextResponse.json({ task: pinnedTask });\n    }","#705: ピンと一緒に送った欄を捨てる"],
+  ["app/api/tasks/[id]/route.ts","      if (typeof pinned !== \"boolean\") return NextResponse.json({ error: \"pinned は true か false で送ってください\" }, { status: 400 });\n","","#705: pinned の形を確かめない"],
+  ["app/api/counts/route.ts","    ...(actor === \"human\" ? { pins: pinnedTasks() } : {}),","    pins: pinnedTasks(),","#705: AIの件数の取得にもピンの列を返す"],
+  ["lib/tasks.ts","    // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)\n    pinnedAt: null,","    // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)\n    pinnedAt: input.recur ? new Date().toISOString() : null,","#705: 繰り返しの回にピンを付けて起票する"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -3,6 +3,7 @@ import { authenticateApi } from "@/lib/auth";
 import { countsByStatus, staleTasks } from "@/lib/tasks";
 import { yourTurnCounts } from "@/lib/waitOn";
 import { navNews } from "@/lib/navNews";
+import { pinnedTasks } from "@/lib/pins";
 
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
@@ -20,5 +21,7 @@ export async function GET(req: NextRequest) {
     ...(withStale ? { stale: staleTasks().length } : {}),
     // メニューの新着(#566)。聞き取りの数を含むので、人間の画面だけに返す
     ...(actor === "human" ? { news: navNews() } : {}),
+    // ピン留め(#705)。担当の絞り込みに関わらず全部返す(人間が自分で置いた物なので)。人間の画面だけが使う
+    ...(actor === "human" ? { pins: pinnedTasks() } : {}),
   });
 }

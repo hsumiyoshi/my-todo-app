@@ -50,6 +50,8 @@ export const tasks = sqliteTable("tasks", {
   sourceTaskId: text("source_task_id"),
   /** 手順(#666)。人間がやる動作を、やる順に並べた JSON の配列。無い時は NULL。AI が人間に渡すタスクには必ず書く(lib/stepRules.ts) */
   steps: text("steps"),
+  /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない(開き直すと戻る)。付け外しは人間だけ(lib/pins.ts) */
+  pinnedAt: text("pinned_at"),
 });
 
 export const activityLog = sqliteTable("activity_log", {

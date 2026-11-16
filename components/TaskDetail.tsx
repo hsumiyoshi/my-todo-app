@@ -11,6 +11,7 @@ import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
 import { consultText } from "./consultText";
+import { PinIcon, togglePin } from "./PinList";
 import { STEPS_LABEL, stepsPlain } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import PhotoSection from "./PhotoSection";
@@ -1050,6 +1051,28 @@ export default function TaskDetail({
         >
           相談用にコピー
         </button>
+        {/* ピン留め(#705)。一時の作業台に置く。状態・担当・やる日は変えない。完了・Archive の間は付けられない */}
+        {!["done", "archived"].includes(task.status) && (
+          <button
+            type="button"
+            className={`pin-toggle ${task.pinnedAt ? "on" : ""}`}
+            aria-pressed={!!task.pinnedAt}
+            title={task.pinnedAt ? "ピンを外します" : "ホライズンの一番上とメニューに、このタスクを置きます"}
+            onClick={async () => {
+              const on = !task.pinnedAt;
+              const before = task.pinnedAt ?? null;
+              // 押した手応えを先に返す。送れなければ元に戻す(送信待ちなら、そのまま見せる)
+              setTask((cur) => (cur ? { ...cur, pinnedAt: on ? new Date().toISOString() : null } : cur));
+              const ok = await togglePin({ id: task.id, seq: task.seq, title: form.title || task.title }, on);
+              if (!ok && !readQueue().some((q) => q.id === task.id && "pinned" in q.patch)) {
+                setTask((cur) => (cur ? { ...cur, pinnedAt: before } : cur));
+              }
+            }}
+          >
+            <PinIcon size={12} />
+            {task.pinnedAt ? "ピン留め中" : "ピン"}
+          </button>
+        )}
         {saveState !== "idle" && (
           <span
             className={`save-state ${saveState}`}
