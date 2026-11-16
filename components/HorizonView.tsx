@@ -10,6 +10,7 @@ import StartCard from "./StartCard";
 import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
 import PlansStrip, { type RunningPlan } from "./PlansStrip";
+import { PinStrip } from "./PinList";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
@@ -28,7 +29,7 @@ import {
   rescheduleTask,
 } from "./taskActions";
 import { addDays, fmtShort, todayLocal, weekEnd as weekEndOf } from "./dates";
-import type { ApiTask } from "./types";
+import type { ApiTask, PinnedItem } from "./types";
 import { DayBadges, useDayLabels } from "./DayLabels";
 import { countGaps, DATE_GAPS, doDateChoices, GAP_HINTS, GAP_LABELS, GAP_NOTES, gapOf, type DateGap } from "./dateCheck";
 import { useSettleGuard } from "./useSettleGuard";
@@ -93,6 +94,8 @@ export default function HorizonView() {
   const compact = useCompactRow();
   const [pending, setPending] = useState({ questions: 0, review: 0 });
   const [plans, setPlans] = useState<RunningPlan[]>([]);
+  // ピン留め(#705)。担当の絞り込みに関わらず、置いた物を全部出す
+  const [pins, setPins] = useState<PinnedItem[]>([]);
   // 共有プールで順番待ちのAI委任(停滞ではない)
   const [aiQueue, setAiQueue] = useState(0);
   // まとめる物を選ぶ(#397)。選んでいる間は、行を押すと開かずに選ぶ
@@ -161,6 +164,7 @@ export default function HorizonView() {
       if (cRes?.ok) {
         const c = await cRes.json();
         setPending({ questions: c.questions ?? 0, review: c.review ?? 0 });
+        setPins(c.pins ?? []);
       }
       if (pRes?.ok) setPlans((await pRes.json()).plans ?? []);
     } catch {
@@ -300,6 +304,8 @@ export default function HorizonView() {
           <AttentionBell />
         </div>
       </div>
+      {/* ピン留め(#705)。一時の作業台に置いたタスクを、一番上に付けた順で出す */}
+      <PinStrip pins={pins} />
       <QuickAdd />
       {/* 締切超過・今日の候補・Inbox をその場で片付けさせる(#359)。今日済ませたら出さない */}
       <StartCard />

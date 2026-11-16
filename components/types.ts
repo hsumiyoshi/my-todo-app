@@ -42,6 +42,8 @@ export interface ApiTask {
   aiDigestAt?: string | null;
   /** 手順(#666)。人間がやる動作を、やる順に。無い時は空か、欄が無い */
   steps?: string[];
+  /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない */
+  pinnedAt?: string | null;
   /** 終わっていない前提の番号(一覧の取得で、前提がある物にだけ付く) */
   blockedBy?: number[];
   /** これの終わりを待っている、終わっていないタスクの数(一覧の取得で、待たせている物にだけ付く。#644) */
@@ -78,6 +80,16 @@ export const STATUS_ORDER = ["inbox", "backlog", "todo", "doing", "done", "archi
  * サイドバー・パレットで行ける一覧。置き場に「待ち」を足す(#237)。
  * 「待ち」は判断待ちと他者待ちをまとめて出す(lib/place.ts の inPlaceView)。待ちにしたタスクがホームの畳んだ欄に隠れ、探せなかった
  */
+/** ピンの列の1件(#705。/api/counts の pins) */
+export interface PinnedItem {
+  id: string;
+  seq: number | null;
+  title: string;
+  status: string;
+  assigneeType: string;
+  pinnedAt: string;
+}
+
 export const NAV_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext", "done", "archived"] as const;
 
 /** ステータスの選択で大きく並べる4つ。Inbox は今の状態の時だけ、Archive は「片付ける」として下に置く */

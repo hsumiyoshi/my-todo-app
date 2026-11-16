@@ -1298,6 +1298,8 @@ export function createTask(
     aiDigestAt: null,
     sourceTaskId: opts.sourceTaskId ?? null,
     steps: stepsColumn(input.steps),
+    // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)
+    pinnedAt: null,
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();

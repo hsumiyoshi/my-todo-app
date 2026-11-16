@@ -11,7 +11,8 @@ import { ASSIGNEE_KEY, ASSIGNEE_OPTIONS } from "./Sidebar";
 import StatusIcon from "./StatusIcon";
 import AttentionBell, { OPEN_ATTENTION_EVENT } from "./AttentionBell";
 import { usePolling } from "./usePolling";
-import { NAV_STATUSES, STATUS_LABELS } from "./types";
+import { NAV_STATUSES, STATUS_LABELS, type PinnedItem } from "./types";
+import { PinNavList } from "./PinList";
 import { DESKTOP_MQ } from "./phone";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 
@@ -23,6 +24,8 @@ export default function MobileNav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  // ピン留め(#705)。件数と同じ取得で受け取る
+  const [pins, setPins] = useState<PinnedItem[]>([]);
   const [assignee, setAssignee] = useState("all");
 
   // 要対応(AIの質問・更新履歴)の件数。スマホでは右上のベルを出さず、このメニューに置く(#206)
@@ -57,6 +60,7 @@ export default function MobileNav() {
         setCounts(data.counts);
         setReportCount(data.review ?? 0);
         if (data.news) setNews(data.news);
+        setPins(data.pins ?? []);
       }
     } catch {
       // 件数はベストエフォート
@@ -226,6 +230,15 @@ export default function MobileNav() {
                 ))}
               </div>
             </div>
+            {/* ピン留め(#705)。一時の作業台。開いた瞬間に見えるよう、いちばん上に置く */}
+            {pins.length > 0 && (
+              <>
+                <div className="sheet-heading">ピン留め</div>
+                <div className="sheet-pins">
+                  <PinNavList pins={pins} itemClass="sheet-item" labelClass="sheet-label" onOpen={() => setOpen(false)} />
+                </div>
+              </>
+            )}
             {/* よく使う画面を先頭の2列に置き、シートを開いた瞬間に全部見えるようにする */}
             <div className="sheet-grid">
             {/* 要対応(AIの質問と更新履歴)。スマホでは右上のベルの代わりにここから開く(#206) */}

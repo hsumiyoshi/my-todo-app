@@ -650,6 +650,145 @@ textarea {
   }
 }
 
+/* ピン留め(#705)。詳細の上の段のボタン。付いている間は色を付ける */
+.pin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pin-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.pin-toggle.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@media (pointer: coarse) {
+  .pin-toggle {
+    padding: 6px 12px;
+  }
+}
+
+/* ホライズンの一番上のピンの列(#705) */
+.pin-strip {
+  margin-bottom: 12px;
+  padding: 8px 10px 6px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.pin-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+}
+.pin-strip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pin-strip-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pin-strip-item + .pin-strip-item {
+  border-top: 1px solid var(--border);
+}
+.pin-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-lg);
+  text-align: left;
+  cursor: pointer;
+}
+.pin-open:hover .pin-title {
+  color: var(--accent);
+}
+.pin-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pin-status {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.pin-off {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.pin-off:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+@media (pointer: coarse) {
+  .pin-off {
+    padding: 6px 12px;
+  }
+}
+
+/* サイドバー・スマホのメニューのピン(#705)。題名が長くても1行に収める */
+.nav-pin {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-pin .pin-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.nav-pin .nav-label,
+.nav-pin .sheet-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-pins {
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px;
+}
+
 .save-state {
   margin-left: auto;
   font-size: var(--fs-xs);
@@ -11564,6 +11703,13 @@ body {
 .hand-over {
   display: inline-flex;
   align-items: stretch;
+}
+/* 渡すボタンは、いつも「コメント」の下の行に置く(30回目のレビュー)。
+   同じ行に並べていた時は、文を書くと名前が「送って…」に伸びて折り返し、「コメント」が右へ動いた(2列の右の欄は幅が狭い)。
+   送ると元の並びへ戻り、押した位置の下に渡すボタンが来た。「コメント」の二度押しで、担当が AI に替わった */
+.comment-actions .hand-over {
+  flex: 0 0 100%;
+  justify-content: flex-end;
 }
 .hand-over .hand-over-btn {
   border-top-right-radius: 0;

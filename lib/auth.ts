@@ -211,10 +211,15 @@ export function authenticateApi(req: NextRequest): Actor | null {
   if (foreignOrigin(req)) return null;
   if (!isSessionValid(req.cookies.get(SESSION_COOKIE)?.value)) return null;
   // 画面から読みに来た時刻を覚える(#646。画面を見ている最中の通知を止めるため)。
-  // 読むだけ(GET)は「読み直し」、それ以外は「画面で何かをした」として覚える
-  markHumanSeen(Date.now(), req.method !== "GET");
+  // 読むだけ(GET)は「読み直し」、それ以外は「画面で何かをした」として覚える。
+  // 画面が自分で送る記録は、どちらにも数えない(30回目のレビュー)。アプリを閉じる時にも送るので、
+  // 数えると、見ないまま閉じた質問の通知を「見た」として捨てる。画面の移動は、記録の中の時刻で覚える(lib/pageLog.ts)
+  if (!SELF_REPORT_PATHS.has(req.nextUrl?.pathname ?? "")) markHumanSeen(Date.now(), req.method !== "GET");
   return "human";
 }
+
+/** 画面が自分で送る記録の口(画面の行き来 #359・画面の測り値 #333)。人間の操作ではない */
+export const SELF_REPORT_PATHS: ReadonlySet<string> = new Set(["/api/page-log", "/api/viewport-log"]);
 
 /** X-Actor-Id を付けずに接続したAIセッション */
 export const ANONYMOUS_AI = "ai:unknown";

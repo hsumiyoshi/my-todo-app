@@ -10,7 +10,8 @@ import { usePolling } from "./usePolling";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 import { DESKTOP_MQ } from "./phone";
 import StatusIcon from "./StatusIcon";
-import { NAV_STATUSES, STATUS_LABELS } from "./types";
+import { NAV_STATUSES, STATUS_LABELS, type PinnedItem } from "./types";
+import { PinNavList } from "./PinList";
 
 export const ASSIGNEE_KEY = "todo:assignee";
 
@@ -26,6 +27,8 @@ export default function Sidebar() {
   const [turnCount, setTurnCount] = useState(0);
   const [staleCount, setStaleCount] = useState(0);
   const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
+  // ピン留め(#705)。件数と同じ取得で受け取る
+  const [pins, setPins] = useState<PinnedItem[]>([]);
   const [assignee, setAssignee] = useState("all");
   // おすすめ・聞き取りの新着(#566)
   const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
@@ -49,6 +52,7 @@ export default function Sidebar() {
         setTurnCount((data.review ?? 0) + (data.questions ?? 0));
         setStaleCount(data.stale ?? 0);
         if (data.news) setNews(data.news);
+        setPins(data.pins ?? []);
       }
       const tagRes = await fetch("/api/tags");
       if (tagRes.ok) setTags((await tagRes.json()).tags.slice(0, 6));
@@ -134,6 +138,14 @@ export default function Sidebar() {
           </svg>
           <span className="nav-label">写真から取り込む</span>
         </Link>
+        {/* ピン留め(#705)。一時の作業台。どの画面からも1回で開ける */}
+        {pins.length > 0 && (
+          <>
+            <div className="nav-sep" />
+            <div className="nav-section-label">ピン留め</div>
+            <PinNavList pins={pins} itemClass="nav-item" labelClass="nav-label" />
+          </>
+        )}
         <div className="nav-sep" />
         {NAV_STATUSES.map((status) => (
           <Link

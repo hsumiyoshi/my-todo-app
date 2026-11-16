@@ -89,11 +89,14 @@ function remove(items: PendingPush[]): void {
   for (const i of items) getDb().run(sql`DELETE FROM push_pending WHERE id = ${i.id}`);
 }
 
-/** その時刻より後に、人間がアプリで見たか。サーバーの覚え(読み直しと操作)と、画面の行き来の記録の両方で見る */
+/**
+ * その時刻より後に、人間がアプリで見たか。サーバーの覚え(読み直しと操作)と、画面の行き来の記録の両方で見る。
+ * 記録のうち、アプリを離れた記録(leave)は数えない(30回目のレビュー。見ないまま閉じた事を「見た」にしていた)
+ */
 function seenAfter(createdMs: number): boolean {
   const human = humanSeenState();
   if (sawAfter(createdMs, human.pollMs, human.actMs)) return true;
-  const row = getDb().get<{ n: number } | undefined>(sql`SELECT 1 AS n FROM page_views WHERE at > ${new Date(createdMs).toISOString()} LIMIT 1`);
+  const row = getDb().get<{ n: number } | undefined>(sql`SELECT 1 AS n FROM page_views WHERE at > ${new Date(createdMs).toISOString()} AND kind <> 'leave' LIMIT 1`);
   return !!row;
 }
 

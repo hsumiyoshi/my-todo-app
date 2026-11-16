@@ -4,6 +4,7 @@ import { addNote, assertText, completeTask, deleteTask, getChildren, getTask, ge
 
 import { dependentsOf, prerequisitesOf } from "@/lib/deps";
 import { prepReports } from "@/lib/prep";
+import { setPinned } from "@/lib/pins";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -43,7 +44,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     // note: 更新と同時に残す定型の記録(📅 予定に合わせて締切を変更 など)。
     // 画面のタイマーで後から送ると、iOS が PWA を裏で止めた時に記録が欠ける
-    const { report, note, noteKey, ...patch } = body as Record<string, unknown>;
+    const { report, note, noteKey, pinned, ...patch } = body as Record<string, unknown>;
+    // ピン留め(#705)。タスクの更新とは別に持つ(更新日時も履歴も動かさない)。付け外しは人間だけ
+    if (pinned !== undefined) {
+      if (typeof pinned !== "boolean") return NextResponse.json({ error: "pinned は true か false で送ってください" }, { status: 400 });
+      if (actor !== "human") return NextResponse.json({ error: "ピン留めは、人間だけが付け外しできます" }, { status: 403 });
+      const pinnedTask = setPinned(id, pinned, actor);
+      if (!pinnedTask) return NextResponse.json({ error: "not found" }, { status: 404 });
+      if (Object.keys(patch).length === 0) return NextResponse.json({ task: pinnedTask });
+    }
     const existing = getTask(id);
     if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });
     // AIの完了は報告必須(人間は受け入れ条件と報告を見比べて、完了にするか選ぶ)。MCP の complete_task と同じ関数を通す
