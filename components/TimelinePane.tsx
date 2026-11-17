@@ -10,23 +10,15 @@ import StatusIcon from "./StatusIcon";
 import { placeOf } from "@/lib/place";
 import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
 import { ASSIGNEE_KEY } from "./Sidebar";
+import { useNow } from "./useNow";
 
 const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
 
-/** 今の時刻の線。1分ごとに動かす */
+/** 今の時刻の線。1分ごとに動かす(週表示と同じ useNow。#711) */
 function NowLine() {
-  const [min, setMin] = useState<number | null>(null);
-  useEffect(() => {
-    const tick = () => {
-      const d = new Date();
-      setMin(d.getHours() * 60 + d.getMinutes());
-    };
-    tick();
-    const id = setInterval(tick, 60_000);
-    return () => clearInterval(id);
-  }, []);
-  if (min === null) return null;
-  return <div className="now-line" style={{ top: (min - DAY_START_HOUR * 60) * PX_PER_MIN }} aria-hidden />;
+  const now = useNow();
+  if (now === null) return null;
+  return <div className="now-line" style={{ top: (now.min - DAY_START_HOUR * 60) * PX_PER_MIN }} aria-hidden />;
 }
 
 /**

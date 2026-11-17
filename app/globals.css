@@ -4838,6 +4838,27 @@ body {
   background: var(--danger);
 }
 
+/* 週表示の今の時刻の線(#711)。日表示と同じ赤で、今日の列の幅いっぱいに引く。予定の上に重ねるが、押す邪魔はしない */
+.cal-now-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--danger);
+  z-index: 4;
+  pointer-events: none;
+}
+.cal-now-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
 /* キーボードで止まった予定・候補を見せる */
 .time-block:focus-visible,
 .tray-card:focus-visible,

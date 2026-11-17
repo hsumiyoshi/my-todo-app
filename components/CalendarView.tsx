@@ -39,6 +39,7 @@ import {
 import { ALLDAY_ROWS, datedOn, pairOf, type DatedPair } from "@/lib/datedItems";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 import FrameBands, { useFrameSettings } from "./FrameBands";
+import { useNow } from "./useNow";
 
 export type CalendarMode = "week" | "month";
 
@@ -309,6 +310,8 @@ function WeekGrid({
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ id: string; duration: number; offsetMin?: number } | null>(null);
   const [drop, setDrop] = useState<{ day: string; startMin: number; duration: number } | null>(null);
+  // 今の日付と時刻(#711)。今日の列に赤い線を引く
+  const now = useNow();
   const suppressClick = useRef(false);
   const finePointer = useFinePointer();
   // 長押しで選んだ、置き先を待っているタスク。次に時間の格子をタップした所に置く
@@ -575,6 +578,8 @@ function WeekGrid({
                 {hours.map((h) => (
                   <div key={h} className="cal-hour-line" style={{ top: h * 60 * PX_PER_MIN }} />
                 ))}
+                {/* 今の時刻の赤い線(#711)。日表示と同じく、今日の列にだけ引く */}
+                {now?.date === day && <div className="cal-now-line" style={{ top: now.min * PX_PER_MIN }} aria-hidden />}
                 {drop?.day === day && (
                   <div
                     className="cal-drop-preview"
