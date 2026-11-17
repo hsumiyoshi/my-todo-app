@@ -12,6 +12,7 @@ import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
 import { consultText } from "./consultText";
 import { PinIcon, togglePin } from "./PinList";
+import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks } from "./PhotoPicks";
 import { STEPS_LABEL, stepsPlain } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import PhotoSection from "./PhotoSection";
@@ -786,6 +787,8 @@ export default function TaskDetail({
   };
 
   const [posting, setPosting] = useState(false);
+  // コメントに添える写真(#713)。貼り付け・写真のボタンで足す。AI画面の返信と同じ部品(#427)
+  const picks = usePhotoPicks();
   const [postError, setPostError] = useState("");
   // 打ち切った(届いたか分からない)コメントの本文
   // after は送る前に見えていた最新の記録の時刻(台帳の時計)。それより後の同じ本文だけを「届いた」と見なす
@@ -824,9 +827,63 @@ export default function TaskDetail({
     }
   }, [commentTimedOut, activity]);
   /** 書いた文を送る。送れた(届いていた)時だけ true を返す(#632: 送れなかった時は、担当を替えない) */
+  /** 送れたコメントの後始末。判断待ちの回答になった時・片付いた時を知らせる。詳細を開いたままなら true */
+  const afterPosted = (posted: Record<string, unknown> | null): boolean => {
+    commentTimedOut.current = null;
+    setComment("");
+    picks.clear();
+    // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
+    const postedTask = posted?.task as { status?: string } | undefined;
+    if ((posted?.answeredQuestion || posted?.archivedByComment) && postedTask?.status === "archived") {
+      // コメント欄で「Archive する」と答えて片付いた: 質問カードで答えた時と同じく知らせて閉じる
+      handleArchived(Number(posted?.withdrawnOthers ?? 0));
+      return false;
+    }
+    if (posted?.answeredQuestion) {
+      setCommentAnswered((c) => ({ id: Number(posted.answeredQuestion), n: (c?.n ?? 0) + 1 }));
+      // どの質問への回答になったかと、残りの質問の数を出す(重ねた質問で、別の質問の回答になっても分からなかった)
+      const q = String(posted.questionText ?? "");
+      const head = q ? `「${q.length > 20 ? `${q.slice(0, 20)}…` : q}」への` : "質問への";
+      const rest = Number(posted.remainingQuestions ?? 0);
+      showToast({ text: `${head}回答として送りました${rest ? `(残りの質問 ${rest}件)` : ""}` });
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    } else if (task?.status === "waiting") {
+      // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った
+      showToast({ text: "質問は既に別の所で回答済みでした。書いた文はコメントとして残しました" });
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    }
+    if (posted?.photos) showToast({ text: `写真 ${Number(posted.photos)}枚を添えて送りました` });
+    load(false);
+    return true;
+  };
+  /**
+   * 写真を添えたコメント(#713)。本文と写真を multipart で1回に送る(写真だけ届いて本文が届かない、を作らない)。
+   * 文が空でも、写真だけで送れる。応答が切れた時は、届いたかを確かめずに知らせる(写真は送り直すと2回付くため)
+   */
+  const postWithPhotos = async (text: string): Promise<boolean> => {
+    setPosting(true);
+    setPostError("");
+    try {
+      const form = new FormData();
+      form.append("text", text);
+      picks.appendTo(form);
+      return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setPostError("応答がありません。届いているかもしれません。下のコメントに出ていないかを確かめてから、送り直してください");
+      } else {
+        setPostError(`写真を添えたコメントを送れませんでした: ${jaError(err instanceof Error ? err.message : "")}(本文と写真は残してあります)`);
+      }
+      return false;
+    } finally {
+      setPosting(false);
+    }
+  };
   const postComment = async (): Promise<boolean> => {
     const text = comment.trim();
-    if (!text || posting) return false;
+    if (posting || picks.busy || picks.over) return false;
+    if (picks.items.length > 0) return postWithPhotos(text);
+    if (!text) return false;
     setPosting(true);
     setPostError("");
     // 送る前に見えていた最新の記録の時刻(打ち切った時に、これより後に届いたかを確かめる)
@@ -882,30 +939,7 @@ export default function TaskDetail({
         body: JSON.stringify({ text }),
       });
       if (res.ok) {
-        commentTimedOut.current = null;
-        setComment("");
-        // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
-        const posted = await res.json().catch(() => null);
-        if ((posted?.answeredQuestion || posted?.archivedByComment) && posted?.task?.status === "archived") {
-          // コメント欄で「Archive する」と答えて片付いた: 質問カードで答えた時と同じく知らせて閉じる
-          handleArchived(posted.withdrawnOthers ?? 0);
-          return false;
-        }
-        if (posted?.answeredQuestion) {
-          setCommentAnswered((c) => ({ id: Number(posted.answeredQuestion), n: (c?.n ?? 0) + 1 }));
-          // どの質問への回答になったかと、残りの質問の数を出す(重ねた質問で、別の質問の回答になっても分からなかった)
-          const q = String(posted.questionText ?? "");
-          const head = q ? `「${q.length > 20 ? `${q.slice(0, 20)}…` : q}」への` : "質問への";
-          const rest = Number(posted.remainingQuestions ?? 0);
-          showToast({ text: `${head}回答として送りました${rest ? `(残りの質問 ${rest}件)` : ""}` });
-          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        } else if (task?.status === "waiting") {
-          // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った
-          showToast({ text: "質問は既に別の所で回答済みでした。書いた文はコメントとして残しました" });
-          window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        }
-        load(false);
-        return true;
+        return afterPosted(await res.json().catch(() => null));
       } else {
         setPostError("コメントを送信できませんでした(本文は保持しています)");
       }
@@ -970,7 +1004,7 @@ export default function TaskDetail({
   /** 書いた文を送り、担当をAIに替える(#632)。確かめる小窓は出さず、数秒だけ取り消せるようにする */
   const sendAndHandOver = async () => {
     if (posting) return;
-    if (comment.trim() && !(await postComment())) return;
+    if ((comment.trim() || picks.items.length > 0) && !(await postComment())) return;
     const before = { type: form.assigneeType, id: form.assigneeId, status: form.status };
     const moved = movesToTodo(before.status);
     setAssigneeAsk(null);
@@ -1609,7 +1643,9 @@ export default function TaskDetail({
           <AutoTextarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / Ctrl+Enterで送信)"
+            // 画面のコピー(スクショ)をそのまま貼ると、写真として添える(#713)
+            onPaste={(e) => pastePhotos(e, picks)}
+            placeholder="コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / 画像は貼り付けで添える / Ctrl+Enterで送信)"
             minHeight={60}
             onKeyDown={(e) => {
               // Ctrl/Cmd+Enterで送信(IME変換確定は除外)。Enter単独は改行
@@ -1619,6 +1655,7 @@ export default function TaskDetail({
               }
             }}
           />
+          <PhotoThumbs picks={picks} />
           {postError && <div className="question-notice">{postError}</div>}
           {/* 完了にした報告へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
           {task?.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
@@ -1641,8 +1678,13 @@ export default function TaskDetail({
             </div>
           )}
           <div className="comment-actions">
+            <PhotoButton picks={picks} label="コメントに写真を添える" />
             <span className="comment-hint">Ctrl+Enterで送信</span>
-            <button className="btn" onClick={() => void postComment()} disabled={posting || !comment.trim()}>
+            <button
+              className="btn"
+              onClick={() => void postComment()}
+              disabled={posting || picks.busy || picks.over || (!comment.trim() && picks.items.length === 0)}
+            >
               {posting ? "送信中…" : "コメント"}
             </button>
             {/* 読む→書く→AIに渡す、を1回で済ませる(#632。送った後に上へ戻り、担当を選んで確かめていた) */}
@@ -1655,7 +1697,7 @@ export default function TaskDetail({
                   disabled={posting}
                   title="書いた文を送り、担当をAIに変えます(数秒は取り消せます)"
                 >
-                  {comment.trim() ? "送って" : ""}「{assigneeName({ type: "ai", id: handTo })}」に渡す
+                  {comment.trim() || picks.items.length > 0 ? "送って" : ""}「{assigneeName({ type: "ai", id: handTo })}」に渡す
                 </button>
                 {/* 渡す先を変える小さな選択。名前はボタンに出ているので、ここは印だけを見せる(選択の文字が切れて見えた) */}
                 <span className="hand-over-pick" title="渡す先のAIを変える">
