@@ -9,7 +9,7 @@ import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { prerequisitesOf, resolveTaskRef, setPrerequisites } from "./deps";
 import { activityLog, questions, taskDeps, tasks } from "./schema";
-import { addComment, createTask, getTask, listUnreviewed, ValidationError, type Task } from "./tasks";
+import { addComment, awaitingAiReply, createTask, getTask, listUnreviewed, ValidationError, type Task } from "./tasks";
 
 const CLOSED = ["done", "archived"];
 
@@ -61,7 +61,7 @@ export function waitingItems(ids: string[]): Map<string, { since: string; on: nu
 
 /**
  * あなたの番の数(サイドバー・ホーム・メニュー)。待っている物は数えず、別に数える。
- * あなたの番 = 選ぶ前の報告と、未回答の質問
+ * あなたの番 = 選ぶ前の報告と、未回答の質問。報告にコメントで返し、AIの返事を待つ間の物は除く(#714)
  */
 export function yourTurnCounts(): { review: number; questions: number; waiting: number } {
   const reports = listUnreviewed().map((t) => t.id);
@@ -73,8 +73,10 @@ export function yourTurnCounts(): { review: number; questions: number; waiting: 
     .all()
     .map((r) => r.taskId);
   const waiting = waitingItems([...new Set([...reports, ...asked])]);
+  // 報告に返し、AIの返事を待っている物(#714)は、AIが返すまで あなたの番に数えない
+  const replied = awaitingAiReply(reports);
   return {
-    review: reports.filter((id) => !waiting.has(id)).length,
+    review: reports.filter((id) => !waiting.has(id) && !replied.has(id)).length,
     questions: asked.filter((id) => !waiting.has(id)).length,
     waiting: waiting.size,
   };

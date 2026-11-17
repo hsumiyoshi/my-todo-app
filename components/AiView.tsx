@@ -29,7 +29,7 @@ interface FeedMessage {
   at: string;
   question?: { id: number; options: string[]; answer: string | null };
 }
-type Phase = "ask" | "review" | "released" | "waiting" | "ai" | "later" | "done" | "yours";
+type Phase = "ask" | "review" | "replied" | "released" | "waiting" | "ai" | "later" | "done" | "yours";
 interface FeedThread {
   task: ApiTask;
   messages: FeedMessage[];
@@ -156,6 +156,8 @@ function shortTurn(t: FeedThread): string {
       return "質問";
     case "review":
       return "報告待ち";
+    case "replied":
+      return "AIの返事待ち";
     case "released":
       return "名指しなし";
     case "waiting":
@@ -179,6 +181,9 @@ function turnLabel(t: FeedThread): string {
     case "review":
       // 選ぶまで作業中のまま(#459)。前提の解除と日課の次の回は「完了にする」の時
       return "報告が届きました。完了にするか選んでください(選ぶまで作業中)";
+    case "replied":
+      // 報告に返した後(#714)。AIが返すまでは AIの番。選ぶのは今でもできる
+      return "あなたの返事をAIに届けました。AIの返事待ち(報告は、選ぶまで作業中)";
     case "released":
       return "名指しが外れ、誰も拾っていません";
     case "waiting":
@@ -457,7 +462,8 @@ function Column({
   const [showWaiting, setShowWaiting] = useState(false);
   const byNew = (a: FeedThread, b: FeedThread) => b.lastAt.localeCompare(a.lastAt);
   const mineList = col.threads.filter(isMine).sort((a, b) => (MINE_ORDER[a.phase] ?? 9) - (MINE_ORDER[b.phase] ?? 9) || byNew(a, b));
-  const aiList = col.threads.filter((t) => t.phase === "ai").sort(byNew);
+  // 報告に返した物(#714)も、AIが返すまでは AIの番に置く
+  const aiList = col.threads.filter((t) => t.phase === "ai" || t.phase === "replied").sort(byNew);
   // 予定日の近い順。予定日まで誰も動かないので、AIの番から外してたたむ(#274)
   const laterList = col.threads
     .filter((t) => t.phase === "later")
@@ -1103,7 +1109,7 @@ function Thread({
             </div>
           )}
         </div>
-      ) : ph === "review" ? (
+      ) : ph === "review" || ph === "replied" ? (
         <div className="ai-act">
           {box === "reject" ? (
             replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true, picks, "続けて頼むことに写真を添える")

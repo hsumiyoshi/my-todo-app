@@ -2449,6 +2449,48 @@ export function countUnreviewed(): number {
 }
 
 /**
+ * 報告待ち(#459)のうち、人間が報告の後にコメントで返し、AIの返事を待っている物(#714)。
+ * AIへ届ける決まり(listNeedsResponse)と同じに見る。報告したのがAIで、会話の最新が人間のふつうのコメントの時。
+ * 選ぶのは人間のままだが、AIが返すまでは「AIの番」に数える。数えないと、返した後も「あなたの番」に残った。
+ * AIがコメントで返すと、あなたの番に戻る(報告のし直しは complete_task が断り、add_comment で返す)。
+ * ids を省くと、報告待ちのすべてを見る
+ */
+export function awaitingAiReply(ids?: string[]): Set<string> {
+  const out = new Set<string>();
+  if (ids && ids.length === 0) return out;
+  const db = getDb();
+  const pending = db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(reportPendingWhere(), like(tasks.reportedBy, "ai:%"), ...(ids ? [inArray(tasks.id, ids)] : [])))
+    .all()
+    .map((r) => r.id);
+  if (pending.length === 0) return out;
+  const rows = db
+    .select({ taskId: activityLog.taskId, actor: activityLog.actor, detail: activityLog.detail })
+    .from(activityLog)
+    .where(and(inArray(activityLog.taskId, pending), eq(activityLog.action, "comment"), ne(activityLog.actor, SYSTEM_ACTOR)))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .all();
+  const seen = new Set<string>();
+  for (const c of rows) {
+    if (seen.has(c.taskId)) continue;
+    let kind: string | undefined;
+    try {
+      const d = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
+      if (isAutoNote(d)) continue;
+      kind = d.kind;
+    } catch {
+      // 壊れたコメントは飛ばす(latestCommentByTask と同じ)
+      continue;
+    }
+    seen.add(c.taskId);
+    if (c.actor === "human" && !["reject", "answer", "withdraw"].includes(kind ?? "")) out.add(c.taskId);
+  }
+  return out;
+}
+
+/**
  * AIの報告への人間の判断(#268)。approve=完了にする(記録のみ) / reject=続けて依頼する(todoへ戻し、依頼の文をコメント) /
  * withdraw=取り下げる(完了にせず Archive へ片付ける) / takeover=自分で続ける(開いたまま自分の Todo へ。#279) /
  * undo=直前の「完了にする」「取り下げる」「自分で続ける」の取り消し。

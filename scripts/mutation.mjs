@@ -1992,6 +1992,15 @@ const MUTANTS = [
   ["lib/answerTarget.ts","  return t ? `${option}\\n${t}` : option;","  return `${option}\\n${t}`;","#707: 書かなかった時も2行目を付ける"],
   ["lib/answerTarget.ts","  const t = text.trim();\n  return t","  const t = text;\n  return t","#707: 書いた文の前後の空白を落とさない"],
   ["lib/answerTarget.ts","  return t ? `${option}\\n${t}` : option;","  return t ? `${option} ${t}` : option;","#707: 書いた文を1行目に続けて書く(どの選択肢か分からなくなる)"],
+  ["lib/tasks.ts","      if (isAutoNote(d)) continue;\n      kind = d.kind;","      kind = d.kind;","#714: 台帳の注記も、人間の返事に数える"],
+  ["lib/tasks.ts","    if (seen.has(c.taskId)) continue;\n    let kind: string | undefined;","    let kind: string | undefined;","#714: 最新だけでなく、前の人間のコメントでも返事待ちにする"],
+  ["lib/tasks.ts","ne(activityLog.actor, SYSTEM_ACTOR)))\n    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))\n    .all();\n  const seen","ne(activityLog.actor, SYSTEM_ACTOR)))\n    .orderBy(activityLog.createdAt, activityLog.id)\n    .all();\n  const seen","#714: 最新ではなく最初のコメントで決める"],
+  ["lib/tasks.ts",".where(and(reportPendingWhere(), like(tasks.reportedBy, \"ai:%\"), ...(ids ? [inArray(tasks.id, ids)] : [])))",".where(and(reportPendingWhere(), like(tasks.reportedBy, \"ai:%\")))","#714: 渡したタスクに絞らない"],
+  ["lib/tasks.ts","    if (c.actor === \"human\" && ![\"reject\", \"answer\", \"withdraw\"].includes(kind ?? \"\")) out.add(c.taskId);","    if (![\"reject\", \"answer\", \"withdraw\"].includes(kind ?? \"\")) out.add(c.taskId);","#714: AIのコメントでも返事待ちにする"],
+  ["lib/aiFeed.ts","      ? replied.has(row.id)\n        ? \"replied\"\n        : \"review\"","      ? \"review\"","#714: 報告に返しても、あなたの番(報告待ち)のまま"],
+  ["lib/aiFeed.ts","(t) => t.phase === \"ask\" || t.phase === \"review\" || t.phase === \"replied\" ||","(t) => t.phase === \"ask\" || t.phase === \"review\" ||","#714: 返事待ちを、窓と上限から外さない(古い返事待ちが消える)"],
+  ["lib/waitOn.ts","review: reports.filter((id) => !waiting.has(id) && !replied.has(id)).length,","review: reports.filter((id) => !waiting.has(id)).length,","#714: 返事待ちも、あなたの番の数に入れる"],
+  ["lib/deps.ts","  if (isReportPending(t)) return !awaitingAiReply([t.id]).has(t.id);","  if (isReportPending(t)) return true;","#714: 依存図で、返事待ちもあなたの番にする"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
