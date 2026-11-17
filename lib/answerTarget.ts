@@ -65,3 +65,29 @@ export function pickAnswerTarget<Q extends { options: string[] }>(open: Q[], tex
   const byOption = open.filter((q) => q.options.some((o) => o.trim() === head));
   return archive ?? takeBack ?? (byOption.length === 1 ? byOption[0] : open[0]);
 }
+
+/**
+ * 書いて答える選択肢(#707)。「〜を書いて答える」のような選択肢は、押しても書く欄が無く、
+ * 人間は毎回「ほかの答えを書く」を使っていた。画面はこの選択肢を押すと、書く欄を開く。
+ * 書かずに送ることもできる(見分けを外した時でも、ふつうの選択肢と同じに答えられるように)
+ */
+// 「〜を書く」だけでは決めない。「報告にも金額を書く」のように、AIに書かせる選択肢がある(プライベートAIの #693 の質問)
+const WRITE_IN = /書いて(答|回答|伝|送|教|返)|(自分|コメント|ここ|欄)で書|入力|記入|を教え|教えます|自由に|^(その他|ほか|他)(\(|$)/u;
+/** 書く語を含んでも、人間が書くのではない物(AIに書かせる・書いてある物を選ぶ) */
+const NOT_WRITE_IN = /書き直|書き換|書いてあ|書いた|AIが|AIに/u;
+
+export function isWriteInOption(option: string): boolean {
+  const o = option.normalize("NFKC").trim();
+  if (o === ARCHIVE_OPTION || isTakeBackAnswer(o)) return false;
+  return WRITE_IN.test(o) && !NOT_WRITE_IN.test(o);
+}
+
+/**
+ * 書いて答える選択肢の答え。1行目に選んだ選択肢、2行目から書いた文を置く
+ * (「Archive する」「自分でやる」と同じく、先頭の行が選んだ物。AIは1行目でどの選択肢かが分かる)。
+ * 書かなかった時は、選択肢だけを返す
+ */
+export function withWrittenText(option: string, text: string): string {
+  const t = text.trim();
+  return t ? `${option}\n${t}` : option;
+}

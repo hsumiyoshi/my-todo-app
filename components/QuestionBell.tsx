@@ -11,6 +11,7 @@ import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
 import { actorInfo, STATUS_LABELS } from "./types";
+import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import { useLayer } from "./useLayer";
 
 interface Question {
@@ -167,8 +168,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       if (e instanceof DOMException && e.name === "AbortError") {
         timedOut.current.add(q.id);
         timedOutSeq.current.set(q.id, { seq: q.taskSeq, taskId: q.taskId });
-        // 選んだ選択肢を残す(選び直さないと押し直せず、2回押す必要があった)
-        const oi = q.options.indexOf(text);
+        // 選んだ選択肢を残す(選び直さないと押し直せず、2回押す必要があった)。書いて答える選択肢は、1行目で見分ける(#707)
+        const oi = q.options.findIndex((o) => text === o || text.startsWith(`${o}\n`));
         if (oi >= 0) setSelectedOpt(oi);
         setNotice("応答がありません。届いているかもしれません。もう一度押すと確かめます");
       } else {
@@ -180,6 +181,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   };
 
   const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
+  // 書いて答える選択肢を選んでいる時(#707)。下の欄に書いた文を、2行目から添えて送る
+  const writeIn = current && selectedOpt !== null && isWriteInOption(current.options[selectedOpt] ?? "") ? current.options[selectedOpt] : null;
 
   // 表示中の質問は id で追う。再取得で前の質問が消えて並びがずれても、同じ質問を出し続ける
   const shownId = useRef<number | null>(null);
@@ -232,12 +235,16 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
 
+  // 書いて答える選択肢(#707)は、押したら下の欄へ移る。欄に書いた文を、2行目から添えて送る
+  const freeRef = useRef<HTMLInputElement>(null);
+  const optionAnswer = (q: Question, i: number) => (isWriteInOption(q.options[i]) ? withWrittenText(q.options[i], freeText) : q.options[i]);
   const pickOption = (q: Question, i: number) => {
     if (selectedOpt === i) {
-      answer(q, q.options[i]);
+      answer(q, optionAnswer(q, i));
       setSelectedOpt(null);
     } else {
       setSelectedOpt(i);
+      if (isWriteInOption(q.options[i])) freeRef.current?.focus();
     }
   };
 
@@ -259,14 +266,15 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
         pickOption(current, n - 1);
       } else if (e.key === "Enter" && selectedOpt !== null) {
         e.preventDefault();
-        answer(current, current.options[selectedOpt]);
+        answer(current, optionAnswer(current, selectedOpt));
         setSelectedOpt(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, current?.id, busy, selectedOpt, answered]);
+    // freeText: 書いて答える選択肢を Enter で送る時に、書いた今の文を使う(#707)
+  }, [open, current?.id, busy, selectedOpt, answered, freeText]);
 
 
   useEffect(() => {
@@ -340,13 +348,15 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                   {current.options.map((opt, i) => (
                     <button
                       key={i}
-                      className={`question-option ${selectedOpt === i ? "selected" : ""}`}
+                      className={`question-option ${selectedOpt === i ? "selected" : ""} ${selectedOpt === i && isWriteInOption(opt) ? "writein-picked" : ""}`}
                       disabled={busy}
                       onClick={() => pickOption(current, i)}
                     >
                       <span className="keycap">{i + 1}</span> {opt}
                       {selectedOpt === i && (
-                        <span className="option-confirm">もう一度押して確定</span>
+                        <span className={`option-confirm ${isWriteInOption(opt) ? "writein" : ""}`}>
+                          {isWriteInOption(opt) ? "下の欄に書いて送る。書かずに送る時は、もう一度押す" : "もう一度押して確定"}
+                        </span>
                       )}
                     </button>
                   ))}
@@ -356,10 +366,11 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 className="question-free"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  answer(current, freeText);
+                  answer(current, writeIn ? withWrittenText(writeIn, freeText) : freeText);
                 }}
               >
                 <input
+                  ref={freeRef}
                   value={freeText}
                   onChange={(e) => setFreeText(e.target.value)}
                   onKeyDown={(e) => {
@@ -368,11 +379,11 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                   }}
                   onFocus={() => setTyping(true)}
                   onBlur={() => setTimeout(() => setTyping(false), 200)}
-                  placeholder={current.options.length ? "または自由に回答…" : "回答を入力…"}
+                  placeholder={writeIn ? `「${writeIn}」の中身を書く…` : current.options.length ? "または自由に回答…" : "回答を入力…"}
                   enterKeyHint="send"
                 />
                 {/* スマホのキーボードは Enter が「改行」に見えて送れると気づきにくい。送る操作を目に見える所に置く */}
-                <button className="btn primary" type="submit" disabled={busy || !freeText.trim()}>
+                <button className="btn primary" type="submit" disabled={busy || (!freeText.trim() && !writeIn)}>
                   送る
                 </button>
               </form>

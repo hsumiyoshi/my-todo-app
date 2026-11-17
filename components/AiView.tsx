@@ -18,6 +18,7 @@ import { PHONE_MQ } from "./phone";
 import { fmtShort } from "./dates";
 import { compactMessages } from "./feedMessages";
 import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks, type PhotoPicks } from "./PhotoPicks";
+import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
 interface FeedMessage {
@@ -1043,6 +1044,36 @@ function Thread({
         <div className="ai-act">
           {box === "answer" ? (
             replyBox("答える", "ほかの答えを書く", () => void sendAnswer(), false, picks, "答えに写真を添える")
+          ) : pick && isWriteInOption(pick) ? (
+            // 「〜を書いて答える」の選択肢は、書く欄を開く(#707)。書いた文は2行目から添える。書かずに送ることもできる
+            <div className="ai-confirm ai-writein">
+              <span>
+                「<strong>{pick}</strong>」で答えます。中身を書いてください
+              </span>
+              <AutoTextarea
+                value={draft}
+                autoFocus
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void answer(withWrittenText(pick, draft));
+                  }
+                  if (e.key === "Escape") setPick(null);
+                }}
+                placeholder="ここに書く(書かずに送ることもできます)"
+                aria-label={`「${pick}」の中身`}
+                minHeight={64}
+              />
+              <span className="ai-reply-btns">
+                <button type="button" className="btn small" onClick={() => setPick(null)}>
+                  選び直す
+                </button>
+                <button type="button" className="btn small primary" disabled={busy} onClick={() => void answer(withWrittenText(pick, draft))}>
+                  {busy ? "送っています…" : "送る"}
+                </button>
+              </span>
+            </div>
           ) : pick ? (
             // 選択肢は押し間違えると取り消せないので、選んでから送る
             <div className="ai-confirm">
