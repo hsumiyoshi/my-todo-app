@@ -846,14 +846,14 @@ export default function TaskDetail({
       const head = q ? `「${q.length > 20 ? `${q.slice(0, 20)}…` : q}」への` : "質問への";
       const rest = Number(posted.remainingQuestions ?? 0);
       showToast({ text: `${head}回答として送りました${rest ? `(残りの質問 ${rest}件)` : ""}` });
-      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     } else if (task?.status === "waiting") {
       // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った
       showToast({ text: "質問は既に別の所で回答済みでした。書いた文はコメントとして残しました" });
-      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     }
     if (posted?.photos) showToast({ text: `写真 ${Number(posted.photos)}枚を添えて送りました` });
-    load(false);
+    // 後ろの画面も読み直す(この詳細も、知らせを受けて読み直す)。報告に返すと AIの番に移るので(#714)、
+    // ふつうのコメントでも知らせる。知らせていなかったので、AI画面は次の読み直し(15秒)まで「あなたの番」のままだった
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     return true;
   };
   /**

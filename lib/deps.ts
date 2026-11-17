@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, like, ne, or } from "dr
 import { getDb } from "./db";
 import { taskDeps, tasks, type TaskRow } from "./schema";
 import type { Actor } from "./auth";
-import { isReportPending, logActivity, ValidationError } from "./tasks";
+import { awaitingAiReply, isReportPending, logActivity, ValidationError } from "./tasks";
 import { isWaitingOn } from "./place";
 import { planLabel } from "./planLabel";
 
@@ -215,10 +215,13 @@ export const MAX_SINGLES = 200;
  * 人間の番か(#632)。終わっていないタスクで、次のどれかの時。
  * - AIの質問に答える番(判断待ち)か、AIの報告を選ぶ番(報告待ち)。前提が終わっていなくても、答えるのは人間
  * - 担当が人間で、前提が終わっていて、誰か(何か)を待っていない
+ * 報告にコメントで返し、AIの返事を待っている間は、人間の番にしない(#714。AIが返すと戻る)
  */
 function humanTurn(t: TaskRow, blocked: boolean): boolean {
   if (RESOLVED.includes(t.status)) return false;
-  if (t.status === "waiting" || isReportPending(t)) return true;
+  if (t.status === "waiting") return true;
+  // 報告待ちは数件なので、1件ずつ見る
+  if (isReportPending(t)) return !awaitingAiReply([t.id]).has(t.id);
   return !blocked && t.assigneeType === "human" && !isWaitingOn(t);
 }
 
