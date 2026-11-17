@@ -1678,7 +1678,10 @@ export default function TaskDetail({
             </div>
           )}
           <div className="comment-actions">
-            <PhotoButton picks={picks} label="コメントに写真を添える" />
+            {/* 写真のボタンは包んでおく。行のすぐ下のボタンは「コメント」だけにする(#632 の並びの確かめが、それを手がかりにする) */}
+            <span className="comment-photo">
+              <PhotoButton picks={picks} label="コメントに写真を添える" />
+            </span>
             <span className="comment-hint">Ctrl+Enterで送信</span>
             <button
               className="btn"
