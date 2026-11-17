@@ -4083,6 +4083,15 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: var(--accent);
   white-space: nowrap;
 }
+/* 書いて答える選択肢の案内(#707)は長いので、選択肢の下の行に折り返して出す(横に並べると、ベルで選択肢の文が縦1列に潰れた) */
+.question-option.writein-picked {
+  flex-wrap: wrap;
+}
+.option-confirm.writein {
+  flex-basis: 100%;
+  margin-left: 0;
+  white-space: normal;
+}
 
 /* 質問の俯瞰リスト */
 .question-list {
@@ -8658,6 +8667,14 @@ div.ai-col-active {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+/* 書いて答える選択肢(#707)。選んだ選択肢・書く欄・ボタンを縦に並べる */
+.ai-confirm.ai-writein {
+  flex-direction: column;
+  align-items: stretch;
+}
+.ai-confirm.ai-writein textarea {
+  width: 100%;
 }
 /* 頼む欄・返信に添える写真(#427)。取り込みの画面より小さく並べる */
 .photo-picks {

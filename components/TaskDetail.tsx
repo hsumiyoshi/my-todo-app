@@ -4,7 +4,7 @@ import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { pickAnswerTarget } from "@/lib/answerTarget";
+import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import ExternalLink from "./ExternalLink";
@@ -1915,7 +1915,10 @@ function QuestionCards({
   if (!list || list.length === 0) return error ? <div className="question-notice">{error}</div> : null;
   return (
     <div className="detail-questions">
-      {list.map((q) => (
+      {list.map((q) => {
+        // 書いて答える選択肢を選んでいる時(#707)。下の欄に書いた文を、2行目から添えて送る
+        const writeIn = picked?.id === q.id && isWriteInOption(q.options[picked.i] ?? "") ? q.options[picked.i] : null;
+        return (
         <div key={q.id} className="detail-question">
           <div className="detail-question-head">
             ❓ {actorInfo(q.askedBy).label} からの質問
@@ -1927,15 +1930,25 @@ function QuestionCards({
             <div className="question-options">
               {q.options.map((opt, i) => {
                 const on = picked?.id === q.id && picked.i === i;
+                const write = isWriteInOption(opt);
                 return (
                   <button
                     key={i}
-                    className={`question-option ${on ? "selected" : ""}`}
+                    className={`question-option ${on ? "selected" : ""} ${on && write ? "writein-picked" : ""}`}
                     disabled={busy}
-                    onClick={() => (on ? answer(q, opt) : setPicked({ id: q.id, i }))}
+                    onClick={() => {
+                      if (on) return answer(q, write ? withWrittenText(opt, text) : opt);
+                      setPicked({ id: q.id, i });
+                      // 書いて答える選択肢は、押したら下の欄へ移る(#707)
+                      if (write) document.getElementById(`question-free-${q.id}`)?.focus();
+                    }}
                   >
                     {opt}
-                    {on && <span className="option-confirm">もう一度押して確定</span>}
+                    {on && (
+                      <span className={`option-confirm ${write ? "writein" : ""}`}>
+                        {write ? "下の欄に書いて送る。書かずに送る時は、もう一度押す" : "もう一度押して確定"}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1945,24 +1958,26 @@ function QuestionCards({
             className="question-free"
             onSubmit={(e) => {
               e.preventDefault();
-              answer(q, text);
+              answer(q, writeIn ? withWrittenText(writeIn, text) : text);
             }}
           >
             <input
+              id={`question-free-${q.id}`}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={q.options.length ? "または自由に回答…" : "回答を入力…"}
+              placeholder={writeIn ? `「${writeIn}」の中身を書く…` : q.options.length ? "または自由に回答…" : "回答を入力…"}
               enterKeyHint="send"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
               }}
             />
-            <button className="btn primary" type="submit" disabled={busy || !text.trim()}>
+            <button className="btn primary" type="submit" disabled={busy || (!text.trim() && !writeIn)}>
               送る
             </button>
           </form>
         </div>
-      ))}
+        );
+      })}
       {error && <div className="question-notice">{error}</div>}
     </div>
   );

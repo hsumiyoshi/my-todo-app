@@ -1984,6 +1984,14 @@ const MUTANTS = [
   ["app/api/tasks/[id]/route.ts","      if (typeof pinned !== \"boolean\") return NextResponse.json({ error: \"pinned は true か false で送ってください\" }, { status: 400 });\n","","#705: pinned の形を確かめない"],
   ["app/api/counts/route.ts","    ...(actor === \"human\" ? { pins: pinnedTasks() } : {}),","    pins: pinnedTasks(),","#705: AIの件数の取得にもピンの列を返す"],
   ["lib/tasks.ts","    // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)\n    pinnedAt: null,","    // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)\n    pinnedAt: input.recur ? new Date().toISOString() : null,","#705: 繰り返しの回にピンを付けて起票する"],
+  ["lib/answerTarget.ts","  return WRITE_IN.test(o) && !NOT_WRITE_IN.test(o);","  return WRITE_IN.test(o);","#707: AIに書かせる選択肢も、書いて答える選択肢と見る"],
+  ["lib/answerTarget.ts","const WRITE_IN = /書いて(答|回答|伝|送|教|返)|(自分|コメント|ここ|欄)で書|入力|記入|を教え|教えます|自由に|^(その他|ほか|他)(\\(|$)/u;","const WRITE_IN = /(自分|コメント|ここ|欄)で書|入力|記入|を教え|教えます|自由に|^(その他|ほか|他)(\\(|$)/u;","#707: 「書いて答える」を見分けない"],
+  ["lib/answerTarget.ts","const WRITE_IN = /書いて(答|回答|伝|送|教|返)|(自分|コメント|ここ|欄)で書|入力|記入|を教え|教えます|自由に|^(その他|ほか|他)(\\(|$)/u;","const WRITE_IN = /書いて(答|回答|伝|送|教|返)|(自分|コメント|ここ|欄)で書|入力|記入|を教え|教えます|自由に/u;","#707: 「その他」を書いて答える選択肢と見ない"],
+  ["lib/answerTarget.ts","const WRITE_IN = /書いて(答|回答|伝|送|教|返)|(自分|コメント|ここ|欄)で書|入力|記入|を教え|教えます|自由に|^(その他|ほか|他)(\\(|$)/u;","const WRITE_IN = /書いて|を書く|(自分|コメント|ここ|欄)で書|入力|記入|を教え|教えます|自由に|^(その他|ほか|他)(\\(|$)/u;","#707: 「〜を書く」だけで書いて答える選択肢と見る"],
+  ["lib/answerTarget.ts","  const o = option.normalize(\"NFKC\").trim();","  const o = option.trim();","#707: 全角の英字・括弧を揃えずに見分ける"],
+  ["lib/answerTarget.ts","  return t ? `${option}\\n${t}` : option;","  return `${option}\\n${t}`;","#707: 書かなかった時も2行目を付ける"],
+  ["lib/answerTarget.ts","  const t = text.trim();\n  return t","  const t = text;\n  return t","#707: 書いた文の前後の空白を落とさない"],
+  ["lib/answerTarget.ts","  return t ? `${option}\\n${t}` : option;","  return t ? `${option} ${t}` : option;","#707: 書いた文を1行目に続けて書く(どの選択肢か分からなくなる)"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
