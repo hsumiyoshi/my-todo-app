@@ -11772,12 +11772,15 @@ body {
   .modal-overlay:has(.task-modal) {
     padding-top: 16px;
   }
+  /* 広い窓では、モーダルを 1600px まで広げ、増えた幅は右の欄(コメント)に回す(#708)。
+     1140px で止めていた時は、2100px 幅の窓でも右の欄が約 400px で、AI の報告の表が1字ずつ折り返した。
+     左の欄(題名・説明・欄)は、読みやすい 680px までにする */
   .modal-panel.task-modal {
-    max-width: 1140px;
+    max-width: min(1600px, calc(100vw - 64px));
   }
   .task-modal .detail-cols {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(360px, 430px);
+    grid-template-columns: minmax(0, 680px) minmax(360px, 1fr);
     align-items: start;
   }
   /* 2つの欄の間の線。短い方の欄で途切れないよう、枠の高さいっぱいに引く */
