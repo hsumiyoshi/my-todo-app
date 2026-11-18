@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, patchTask, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
+import { PHONE_MQ } from "./phone";
 import { MOOD_FACES, MOOD_LABELS } from "@/lib/lifelog/model";
 import { dayOf, linksGoal, PICKS, weekLabel, type Goal, type Move, type ThreePick } from "@/lib/todayThree";
 import type { GoalCandidate, ThreeOverview } from "@/lib/three/overview";
@@ -461,8 +462,21 @@ function GoalsLine({ d }: { d: ThreeOverview }) {
   );
 }
 
-export default function TodayThree() {
+/** AI画面のカードを開いているかを、端末に覚える鍵(fold の時だけ使う) */
+const FOLD_KEY = "todo:three:ai-open";
+
+/**
+ * fold: AI画面で使う。スマホでは1行にたたんでおき、押すと開く(頼む欄を画面の下へ押し出さないように。
+ * e2e ph427 が見つけた)。広い画面では開いておく。開け閉めは端末に覚える
+ */
+export default function TodayThree({ fold = false }: { fold?: boolean }) {
   const { data: d, reload } = useThree();
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (!fold) return;
+    const saved = read(FOLD_KEY);
+    setOpen(saved !== null ? saved === "1" : !window.matchMedia(PHONE_MQ).matches);
+  }, [fold]);
   // 端末に覚えた「決めた・あとで」を読むまでは、今週の目標の欄を出さない(一瞬出て消えるのを避ける)
   const [hidden, setHidden] = useState(true);
   useEffect(() => {
@@ -470,10 +484,17 @@ export default function TodayThree() {
   }, [d?.weekStart, d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return null;
   const decided = !!d.plan?.decidedAt;
-  const showWeek = !d.evening && !!d.weekPrompt && !hidden;
+  const showWeek = !d.evening && !!d.weekPrompt && !hidden && open;
   const md = `${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8, 10))}`;
+  const picks = decided ? d.plan!.picks : [];
+  const summary = d.evening ? "1分・やりたい日だけ" : decided ? `${picks.filter((p) => isDone(d, p)).length} / ${picks.length} 済み` : "まだ決めていません";
+  const toggle = () =>
+    setOpen((v) => {
+      write(FOLD_KEY, v ? "0" : "1");
+      return !v;
+    });
   return (
-    <section className={`today-three ${d.evening ? "evening" : ""}`} aria-label={d.evening ? "今日をしめる" : "今日の3つ"}>
+    <section className={`today-three ${d.evening ? "evening" : ""} ${open ? "" : "folded"}`} aria-label={d.evening ? "今日をしめる" : "今日の3つ"}>
       {showWeek && (
         <WeekGoals
           d={d}
@@ -487,14 +508,20 @@ export default function TodayThree() {
       <div className="three-head">
         <h2 className="three-heading">{d.evening ? "今日をしめる" : "今日の3つ"}</h2>
         <span className="three-date">{md}</span>
-        {!d.evening && d.yesterday && (
+        {!open && <span className="three-yesterday">{summary}</span>}
+        {open && !d.evening && d.yesterday && (
           <span className="three-yesterday">
             昨日: 3つのうち {d.yesterday.done} / {d.yesterday.picked} 済み{d.yesterday.closed ? "・しめた" : ""}
           </span>
         )}
+        {fold && (
+          <button type="button" className="link-btn three-fold" aria-expanded={open} onClick={toggle}>
+            {open ? "たたむ" : "開く"}
+          </button>
+        )}
       </div>
-      {!showWeek && <GoalsLine d={d} />}
-      {d.evening ? <Close d={d} reload={reload} /> : decided ? <Day d={d} reload={reload} /> : <Decide key={d.date} d={d} reload={reload} />}
+      {open && !showWeek && <GoalsLine d={d} />}
+      {open && (d.evening ? <Close d={d} reload={reload} /> : decided ? <Day d={d} reload={reload} /> : <Decide key={d.date} d={d} reload={reload} />)}
     </section>
   );
 }

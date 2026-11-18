@@ -14017,3 +14017,10 @@ span.three-title {
 .start-dump-chips {
   margin-bottom: 6px;
 }
+.three-fold {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}
+.today-three.folded {
+  padding-block: 6px;
+}

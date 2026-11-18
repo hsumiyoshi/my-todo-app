@@ -194,6 +194,12 @@ try {
   const overflow = await q.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("phone: no sideways scroll", overflow <= 0, String(overflow));
   await q.screenshot({ path: `${SP}/tt730-phone.png` });
+  // AI画面では、スマホで1行にたたむ(頼む欄を下へ押し出さない)。押すと開く
+  await q.goto(`${B}/ai`);
+  await q.locator(".today-three").waitFor({ timeout: 10_000 });
+  check("phone ai: the card is folded to one line", (await q.locator(".today-three.folded").count()) === 1 && (await q.locator(".today-three .three-row").count()) === 0);
+  await q.locator(".three-fold").click();
+  check("phone ai: tapping opens the card", (await q.locator(".today-three .three-row").count()) > 0 && (await q.locator(".three-fold").getAttribute("aria-expanded")) === "true");
   await phone.close();
 } finally {
   for (const t of made) await human("PATCH", `/api/tasks/${t.id}`, { status: "archived" });
