@@ -361,6 +361,29 @@ export default function AiView() {
     return () => ro.disconnect();
   }, [phone, columns?.length]);
 
+  // PC の列は、画面の残りの高さに合わせ、画面(ページ)は動かさない(#750)。
+  // 上の今日の3つ(#730)・定期の仕事の一覧は高さが変わるので、列の上端の位置を測って CSS に渡す(--ai-top)。
+  // 上の物の高さが変わったら測り直す(依存図の --deps-top と同じ)
+  const colsRef = useRef<HTMLDivElement>(null);
+  const colsShown = !!columns && columns.length > 0;
+  useEffect(() => {
+    const el = colsRef.current;
+    if (!el) return;
+    const fit = () => {
+      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
+      if (el.style.getPropertyValue("--ai-top") !== `${top}px`) el.style.setProperty("--ai-top", `${top}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    const inner = el.closest(".content-inner");
+    if (inner) ro.observe(inner);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [colsShown, phone]);
+
   return (
     <div className="ai-page">
       <div className="page-header">
@@ -420,7 +443,7 @@ export default function AiView() {
       ) : columns.length === 0 ? (
         <div className="empty">呼び名のあるAIがいません。設定でAIに呼び名を付けると、ここに並びます</div>
       ) : (
-        <div className="ai-cols" style={{ "--ai-cols": shown.length } as React.CSSProperties}>
+        <div ref={colsRef} className="ai-cols" style={{ "--ai-cols": shown.length } as React.CSSProperties}>
           {shown.map((c) => (
             <Column
               key={c.id}

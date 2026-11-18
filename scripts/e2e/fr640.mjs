@@ -76,18 +76,20 @@ const closeModal = async (page = p) => {
 };
 const pickOptions = async (page = p) => (await cardOf(page).locator(".frame-pick option").allTextContents()).map((s) => s.trim());
 
-// --- 初めの形: 枠は無い。テーマは4つ ---
-await home();
+// --- 初めの形: 枠は無い。テーマは4つ。枠を決めていない間は、ホームにカードを出さない(#751 の C) ---
+await p.goto(`${B}/`);
+await p.locator(".today-three, .horizon-group").first().waitFor();
+await settle(p, 1500);
 check("pc: the clock is held at the test time", (await p.evaluate(() => new Date().getHours() * 60 + new Date().getMinutes())) === 21 * 60 + 40);
-check("pc: with no frames, the card says so", (await text(cardOf().locator(".frame-sub"))).startsWith("枠の時間が、まだ決まっていません。"), await text(cardOf().locator(".frame-sub")));
-check("pc: the card offers the four first categories", same((await pickOptions()).map((s) => s.replace(/\(\d+件\)$/, "")), ["いま始める…", "トレード", "ロボット", "家のこと", "その他"]), JSON.stringify(await pickOptions()));
-check("pc: without frames there is no queue yet", (await cardOf().locator(".frame-rows").count()) === 0);
+check("pc: with no frames, the home shows no frame card", (await cardOf().count()) === 0);
 const byAi = await api("PUT", "/api/frames", { categories: [{ id: "x", name: "AIのテーマ" }], restId: null, rules: [], slots: [] }, BIZ);
 check("an AI key cannot change the frames", byAi.status === 403, String(byAi.status));
 
-// --- 設定の画面 ---
-await cardOf().locator(".frame-settings").click();
+// --- 設定の画面(テーマの設定。#751 の A でテーマのページの上から開く) ---
+await p.goto(`${B}/themes`);
+await p.locator(".theme-settings-link").click();
 await p.waitForURL(/\/frames$/);
+check("pc: the settings page is called テーマの設定", (await text(p.locator("h1.view-title"))) === "テーマの設定", await text(p.locator("h1.view-title")));
 await p.locator(".frames-section").first().waitFor();
 await settle();
 const catNames = async () => p.locator(".frames-cat-name").evaluateAll((els) => els.map((el) => el.value));
@@ -146,7 +148,7 @@ await p.getByLabel("枠3の終わり").fill("11:00");
 await saveBtn.click();
 await p.locator(".frames-state:not(.error)", { hasText: "保存してあります" }).waitFor({ timeout: 10_000 }).catch(() => {});
 check("pc: a valid setting is saved", (await state()) === "保存してあります" && (await saveBtn.isDisabled()), await state());
-check("pc: saving is announced", (await p.locator(".app-toast", { hasText: "枠の設定を保存しました" }).count()) >= 1);
+check("pc: saving is announced", (await p.locator(".app-toast", { hasText: "テーマの設定を保存しました" }).count()) >= 1);
 await p.screenshot({ path: `${SP}/fr640-settings.png`, fullPage: true });
 await p.reload();
 await p.locator(".frames-slot").first().waitFor();
@@ -163,6 +165,7 @@ check("pc: the draft can be thrown away", (await p.locator(".frames-slot").count
 await home();
 await cardOf().locator(".frame-rows").waitFor();
 check("pc: inside a frame the card names the category", (await text(cardOf().locator(".frame-title"))) === "いまは ロボット の枠", await text(cardOf().locator(".frame-title")));
+check("pc: once frames exist the card links to テーマの設定", (await text(cardOf().locator(".frame-settings"))) === "テーマの設定" && (await cardOf().locator(".frame-settings").getAttribute("href")) === "/frames");
 check("pc: it shows the frame's time, what is left, and the queue size", (await text(cardOf().locator(".frame-sub"))) === "21:00〜23:00 ・ 残り 1時間20分 ・ 列に 6件", await text(cardOf().locator(".frame-sub")));
 check("pc: an appointment inside the frame is shown first", same((await cardOf().locator(".frame-fixed-item").allTextContents()).map((s) => s.replace(/\s+/g, " ").trim()), ["22:30予定: 取引先と電話640"]) || same(await Promise.all([text(cardOf().locator(".frame-fixed-time")), text(cardOf().locator(".frame-fixed-title"))]), ["22:30", "予定: 取引先と電話640"]), JSON.stringify(await cardOf().locator(".frame-fixed-item").allTextContents()));
 check("pc: the queue lists the first five in do-first order", same(await rowTitles(), [R1, R2, R3, R6, R7].map((t) => t.title)), JSON.stringify(await rowTitles()));

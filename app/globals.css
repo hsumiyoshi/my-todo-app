@@ -8328,7 +8328,11 @@ button.horizon-head {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  max-height: calc(100dvh - 120px);
+  /* 列の上端から画面の下まで。上端の位置は画面が測って渡す(--ai-top。上に今日の3つが入ると下がる)。
+     前は上に何も無い前提で 100dvh - 120px にしていて、今日の3つ(#730)が入ると下が画面の外へ出て、
+     画面(ページ)ごと動いた(#750)。52px は下の余白(.content-inner の 48px と、ページが動かない分の余り)。
+     240px より低い画面では、列を 240px に保ち、ページを動かす */
+  max-height: max(240px, calc(100dvh - var(--ai-top, 68px) - 52px));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 4px 24px;
@@ -13447,6 +13451,36 @@ button.rail-block:hover {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+/* テーマの今年と今週の目標(#751 の B)。一覧のカードは2行、1つのテーマのページは見出しの下に並べる */
+.theme-card-goals {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.theme-goals {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.theme-goals > div {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  gap: 8px;
+}
+.theme-goals dt {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.theme-goals dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 
 /* 作業モード(#743)。画面を左右に分けて作業する時に、1つのタスクだけを幅いっぱいに出す。
    手順・説明・コメントを上に、設定の欄を下にたたむ。並べ替えは、詳細の2つの列を display: contents でほどいて order で決める */
@@ -13924,6 +13958,27 @@ span.three-title {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+/* AI画面では、今週の目標の欄を1行にたたんでおく。押すとその場で開く(#750) */
+.three-week-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.three-week-open {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: var(--fs-sm);
 }
 .three-week-last {
   font-size: var(--fs-sm);

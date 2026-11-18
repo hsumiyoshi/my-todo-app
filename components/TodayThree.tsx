@@ -472,6 +472,9 @@ const FOLD_KEY = "todo:three:ai-open";
 export default function TodayThree({ fold = false }: { fold?: boolean }) {
   const { data: d, reload } = useThree();
   const [open, setOpen] = useState(true);
+  // AI画面(fold)では、今週の目標の欄を1行にしておき、押すとその場で開く。開いたままだと約250pxあり、
+  // 高さ680pxほどの画面では、下のAIの列が画面の外へ押し出された(#750)。ホームでは、はじめから開く
+  const [weekOpen, setWeekOpen] = useState(!fold);
   useEffect(() => {
     if (!fold) return;
     const saved = read(FOLD_KEY);
@@ -495,16 +498,23 @@ export default function TodayThree({ fold = false }: { fold?: boolean }) {
     });
   return (
     <section className={`today-three ${d.evening ? "evening" : ""} ${open ? "" : "folded"}`} aria-label={d.evening ? "今日をしめる" : "今日の3つ"}>
-      {showWeek && (
-        <WeekGoals
-          d={d}
-          reload={reload}
-          onHide={(scope) => {
-            write(scope === "week" ? WEEK_DONE_KEY(d.weekStart) : LATER_KEY(d.date), scope === "week" ? "done" : "1");
-            setHidden(true);
-          }}
-        />
-      )}
+      {showWeek &&
+        (weekOpen ? (
+          <WeekGoals
+            d={d}
+            reload={reload}
+            onHide={(scope) => {
+              write(scope === "week" ? WEEK_DONE_KEY(d.weekStart) : LATER_KEY(d.date), scope === "week" ? "done" : "1");
+              setHidden(true);
+            }}
+          />
+        ) : (
+          <button type="button" className="three-week-line" aria-expanded={false} onClick={() => setWeekOpen(true)}>
+            <strong>今週の目標を選ぶ</strong>
+            <span className="three-week-last">テーマごとに1つ押す</span>
+            <span className="three-week-open">開く</span>
+          </button>
+        ))}
       <div className="three-head">
         <h2 className="three-heading">{d.evening ? "今日をしめる" : "今日の3つ"}</h2>
         <span className="three-date">{md}</span>

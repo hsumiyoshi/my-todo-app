@@ -146,7 +146,7 @@ export default function FramesView() {
       }
       setData({ ...data, settings: body.settings });
       setDraft(body.settings);
-      showToast({ id: "frames-saved", text: "枠の設定を保存しました" });
+      showToast({ id: "frames-saved", text: "テーマの設定を保存しました" });
       // 件数とルールの材料を取り直す(ホームの「いまの枠」は、ホームを開いた時に読む)
       void load();
     } catch {
@@ -160,7 +160,7 @@ export default function FramesView() {
   return (
     <>
       <div className="page-header">
-        <h1 className="view-title">テーマの枠</h1>
+        <h1 className="view-title">テーマの設定</h1>
         <div className="header-tools">
           <Link href="/" className="header-link">
             ホームへ
@@ -169,7 +169,7 @@ export default function FramesView() {
         </div>
       </div>
       <p className="frames-lead">
-        テーマごとに、やる時間の枠を決めます。枠の時間にホームを開くと、そのテーマのタスクが、やる順に出ます。タスクを1件ずつ時刻に置く必要はありません。
+        テーマの名前と、どのタスクをどのテーマに入れるか(ルール)を決めます。テーマごとに、やる時間の枠も決められます(任意)。枠の時間にホームを開くと、そのテーマのタスクが、やる順に出ます。
       </p>
 
       <section className="frames-section" aria-label="テーマ">
