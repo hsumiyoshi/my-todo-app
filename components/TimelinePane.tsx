@@ -361,7 +361,8 @@ export default function TimelinePane({
     });
   const isGroupOpen = (g: TrayGroup) => g.kind !== "plan" || openPlans.has(g.key);
   // 「空きに詰める」(#346)。選んだ範囲(分)と、下書きから外した候補。開いている間、下書きを薄く出す
-  const [fill, setFill] = useState<{ from: number; to: number; skip: string[] } | null>(null);
+  // first は先に置く物(今日の3つの「時間に置く」から来た時。#730)
+  const [fill, setFill] = useState<{ from: number; to: number; skip: string[]; first?: string[] } | null>(null);
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
   const finePointer = useFinePointer();
   const dayLabels = useDayLabels(date, date);
@@ -726,24 +727,37 @@ export default function TimelinePane({
   const allDay = datedOn([...shown, ...ghosts.tasks], date).filter((it) => it.task.status !== "done" && it.task.status !== "archived");
   // 「空きに詰める」の下書き。置いてある予定は避け、締切の近い物 → その日の予定 → 優先度の順に並べる(lib/fillGaps.ts)
   const today = todayLocal();
+  const fillCands = fill ? fillOrder(shown.filter((t) => fillable(t, date, today) && !fill.skip.includes(t.id)), date, today) : [];
+  const fillFirst = fill?.first ?? [];
   const draft = fill
     ? planFill(
-        fillOrder(shown.filter((t) => fillable(t, date, today) && !fill.skip.includes(t.id)), date, today),
+        // 今日の3つ(#730)から来た時は、3つを先に並べる
+        [...fillFirst.map((id) => fillCands.find((t) => t.id === id)).filter((t): t is (typeof fillCands)[number] => !!t), ...fillCands.filter((t) => !fillFirst.includes(t.id))],
         busyOf(shown, date),
         fill.from,
         fill.to
       )
     : [];
-  const openFill = () => {
+  const openFill = (first: string[] = []) => {
     const now = new Date();
     const nowMin = Math.ceil((now.getHours() * 60 + now.getMinutes()) / SNAP_MIN) * SNAP_MIN;
     const from = date === today ? Math.min(nowMin, DAY_END_HOUR * 60 - SNAP_MIN) : FILL_DAY_START_MIN;
     setPlacing(null);
-    setFill({ from, to: Math.min(from + FILL_SPAN_MIN, DAY_END_HOUR * 60), skip: [] });
+    setFill({ from, to: Math.min(from + FILL_SPAN_MIN, DAY_END_HOUR * 60), skip: [], first });
     // 範囲の始まりが見える所まで送る
     const el = scrollRef.current;
     if (el) el.scrollTop = Math.max(0, (from - DAY_START_HOUR * 60) * PX_PER_MIN - 40);
   };
+  // 今日の3つの「時間に置く」(/timeline?fill=ID,ID,ID。#730)から来た時は、3つを先にして空きに詰めるを開く
+  const fillAsked = useRef(false);
+  useEffect(() => {
+    if (fillAsked.current) return;
+    const q = new URLSearchParams(window.location.search).get("fill");
+    if (q === null || date !== todayLocal()) return;
+    fillAsked.current = true;
+    openFill(q.split(",").filter(Boolean));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date]);
   const confirmFill = () => {
     const items = draft.map(({ task, startMin, endMin }) => ({
       task,
@@ -787,7 +801,7 @@ export default function TimelinePane({
           </button>
           {/* 空いている時間を選び、候補を下書きで並べる(過ぎた日は組まない。#346) */}
           {date >= today && !fill && (
-            <button type="button" className="btn small fill-open" onClick={openFill}>
+            <button type="button" className="btn small fill-open" onClick={() => openFill()}>
               空きに詰める
             </button>
           )}

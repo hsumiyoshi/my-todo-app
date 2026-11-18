@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
-// #359: ホームの「今日の始め」のカードから、締切超過・今日の候補・Inbox をその場で片付ける。scripts/e2e/run.sh から起動する
+// #359: 今日の始め(締切超過・今日の候補・Inbox をその場で片付ける)。scripts/e2e/run.sh から起動する
+// #730 で、ホームのカードと上の1行は「今日の3つ」に置き換えた。今日の始めへは、今日の3つのカードの下から行く
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 let fail = 0;
@@ -26,13 +27,13 @@ const p = await ctx.newPage();
 const errors = [];
 p.on("pageerror", (e) => errors.push(String(e)));
 
-// アプリはホームでなく前の画面(Todo など)で開くことが多い。その画面の上にも1行で出す
+// アプリはホームでなく前の画面(Todo など)で開くことが多い。その画面の上にも、今日の3つを1行で出す(#730)
 await p.goto(`${B}/todo`);
-const banner = p.locator(".start-card.compact");
+const banner = p.locator(".three-banner");
 await banner.waitFor({ timeout: 10_000 }).catch(() => {});
 const btext = (await banner.textContent().catch(() => "")) ?? "";
-check("the Todo list shows the one-line start", btext.includes("締切超過 1") && btext.includes("今日の候補 1") && btext.includes("Inbox 1"), btext);
-check("the one-line start links to the flow", (await banner.getByRole("link", { name: "始める" }).getAttribute("href")) === "/start");
+check("the Todo list shows today's three in one line", btext.includes("今日の3つ") && btext.includes("まだ決めていません"), btext);
+check("the one-line banner links home to decide", (await banner.getByRole("link", { name: "決める" }).getAttribute("href")) === "/");
 // スマホのメニューからも開ける
 await p.locator(".status-fab").tap();
 await p.waitForTimeout(300);
@@ -41,14 +42,14 @@ await p.locator(".sheet-overlay").click({ position: { x: 10, y: 10 } });
 // 判断の画面には出さない
 await p.goto(`${B}/weekly`);
 await p.waitForTimeout(1500);
-check("no one-line start on the weekly review", (await p.locator(".start-card").count()) === 0);
+check("no one-line banner on the weekly review", (await p.locator(".three-banner").count()) === 0);
 
 await p.goto(`${B}/`);
-const card = p.locator(".start-card");
+const card = p.locator(".today-three");
 await card.waitFor({ timeout: 10_000 }).catch(() => {});
-const text = (await card.textContent().catch(() => "")) ?? "";
-check("home shows the start card with the counts", text.includes("締切超過・持ち越し 1件") && text.includes("候補 1件") && text.includes("Inbox 1件"), text);
-await card.getByRole("link", { name: "始める" }).click();
+check("home shows today's three instead of the old start card", (await p.locator(".start-card").count()) === 0 && (await card.count()) === 1);
+check("home has no one-line banner (the card is there)", (await p.locator(".three-banner").count()) === 0);
+await card.getByRole("link", { name: "書き出す・仕分ける(今日の始め)" }).click();
 await p.waitForURL(/\/start/);
 // 書き出す・見渡すは毎回通る(#380)。ここでは書き出さずに進む
 await p.getByRole("button", { name: "今は無いので次へ" }).click();
@@ -83,26 +84,20 @@ const done = (await p.locator(".start-done").textContent()) ?? "";
 check("the last step counts today's tasks", done.includes("今日やる物は 2件"), done);
 check("the last step leads to the timeline", (await p.getByRole("link", { name: "空いた時間に置く" }).getAttribute("href")) === "/timeline?mode=day");
 
-// 済ませた日は、ホームにカードを出さない
+// 今日の始めを済ませても、ホームの今日の3つは出たまま(今日の始めは、やりたい時だけ使う)
 await p.getByRole("button", { name: "ホームへ" }).click();
 await p.waitForURL((u) => u.pathname === "/");
-await p.waitForTimeout(1500);
-check("the card is gone after finishing today", (await p.locator(".start-card").count()) === 0);
-await p.goto(`${B}/todo`);
-await p.waitForTimeout(1500);
-check("the one-line start is gone after finishing today", (await p.locator(".start-card").count()) === 0);
-await p.goto(`${B}/`);
+await p.locator(".today-three").waitFor({ timeout: 10_000 }).catch(() => {});
+check("today's three stays after finishing the start flow", (await p.locator(".today-three").count()) === 1);
 
-// 「後で」は隠したままにする(読み込み直しても出ない)
-await p.evaluate(() => localStorage.removeItem("start:done-on"));
-await p.reload();
-await p.locator(".start-card").waitFor({ timeout: 10_000 }).catch(() => {});
-check("the card is back on another day", (await p.locator(".start-card").count()) === 1);
-await p.locator(".start-card-later").click();
-check("later hides the card", (await p.locator(".start-card").count()) === 0);
+// 1行の「後で」は隠したままにする(読み込み直しても出ない)
+await p.goto(`${B}/todo`);
+await p.locator(".three-banner").waitFor({ timeout: 10_000 }).catch(() => {});
+await p.locator(".three-banner-later").click();
+check("later hides the one-line banner", (await p.locator(".three-banner").count()) === 0);
 await p.reload();
 await p.waitForTimeout(1500);
-check("later keeps it hidden after a reload", (await p.locator(".start-card").count()) === 0);
+check("later keeps it hidden after a reload", (await p.locator(".three-banner").count()) === 0);
 
 // 書き出す・見渡すは毎回通り、片付ける物の無い手順は飛ばす: 締切超過と候補はもう今日に決めたので、見渡した後は Inbox の手順へ
 await p.goto(`${B}/start`);

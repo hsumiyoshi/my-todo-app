@@ -9613,52 +9613,9 @@ body:has(.ai-page textarea:focus) .capture-fab {
   }
 }
 
-/* ===== #359 今日の始め(components/StartCard.tsx・StartView.tsx) ===== */
-/* ホームの先頭のカード。要対応の帯より強く出し、その場で始めさせる */
-.start-card {
-  margin-bottom: 12px;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 10px;
-  background: var(--accent-soft);
-  font-size: var(--fs-md);
-}
-
-.start-card-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.start-card-title {
-  font-weight: 700;
-  color: var(--text);
-}
-
-.start-card-away {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-
-.start-card-later {
-  margin-left: auto;
-  font-size: var(--fs-sm);
-}
-
-.start-card-items {
-  margin: 6px 0 0;
-  padding-left: 1.2em;
-  line-height: 1.6;
-}
-
-.start-card-nudge .link-btn,
+/* ===== #359 今日の始め(components/StartView.tsx)。ホームのカードと上の1行は、#730 で今日の3つに置き換えた ===== */
 .start-nudges .link-btn {
   margin-left: 6px;
-}
-
-.start-card-go {
-  margin-top: 8px;
 }
 
 .start-reasons {
@@ -9686,7 +9643,7 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
-.start-dump textarea {
+.start-dump input {
   width: 100%;
   box-sizing: border-box;
   font-size: var(--fs-lg);
@@ -9880,29 +9837,6 @@ body:has(.ai-page textarea:focus) .capture-fab {
   border-top: 1px solid var(--border);
   font-size: var(--fs-sm);
   color: var(--text-2);
-}
-
-/* ホーム以外の画面の上に出す1行(#359。アプリはホームでなく前の画面で開くことが多い) */
-.start-card.compact {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 8px 12px;
-}
-
-.start-card-counts {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-
-.start-card.compact .start-card-go {
-  margin-top: 0;
-  margin-left: auto;
-}
-
-.start-card.compact .start-card-later {
-  margin-left: 0;
 }
 
 /* ===== お返し帳(#382) ===== */
@@ -13679,4 +13613,414 @@ button.rail-block:hover {
   margin: 8px 0 0;
   font-weight: 600;
   color: var(--me-text);
+}
+
+/* 今日の3つ(#730)。ホームとAI画面の一番上のカード。夜(22時〜翌4時)は「今日をしめる」 */
+.today-three {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  min-width: 0;
+}
+.today-three.evening {
+  border-left-color: var(--ai-text);
+}
+.three-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.three-heading {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+.three-date,
+.three-yesterday,
+.three-note,
+.three-closed {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.three-closed {
+  color: var(--me-text);
+  font-weight: 600;
+}
+.three-empty {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.three-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.three-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+.three-row.first {
+  background: var(--accent-soft);
+}
+.three-row.done .three-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.three-no,
+.three-check {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.three-check {
+  cursor: pointer;
+}
+.three-row.done .three-check {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.three-body {
+  flex: 1 1 14em;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.three-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+span.three-title {
+  cursor: default;
+}
+.three-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.three-top {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.three-goal {
+  font-size: var(--fs-sm);
+  color: var(--me-text);
+  overflow-wrap: anywhere;
+}
+.three-actions {
+  display: flex;
+  gap: 8px;
+  font-size: var(--fs-sm);
+}
+.three-actions .link-btn {
+  margin-left: 0;
+}
+.three-choices {
+  flex-basis: 100%;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.three-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.three-choice:hover {
+  border-color: var(--accent);
+}
+.three-choice-title {
+  flex: 1 1 10em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.three-add summary {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  cursor: pointer;
+}
+.three-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.three-foot .link-btn {
+  margin-left: 0;
+}
+.three-all {
+  margin: 0;
+  font-weight: 600;
+  color: var(--me-text);
+}
+.three-sum {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.three-moves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.three-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.three-move .three-title {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.three-move-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.three-dump {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.three-dump-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.three-dump-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.three-dump-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.three-dump-chip button {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  cursor: pointer;
+}
+.three-dump input,
+.three-week-input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.three-mood {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.three-mood-btn {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  font-size: calc(18px * var(--fs, 1));
+  cursor: pointer;
+}
+.three-mood-btn.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.three-goals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.three-goals-theme {
+  font-weight: 600;
+  color: var(--me-text);
+}
+.three-week {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.three-week-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.three-week-last {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.three-week-theme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.three-week-name {
+  min-width: 6em;
+  font-weight: 700;
+}
+.three-week-year {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.three-week-set {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--me-text);
+  font-weight: 600;
+}
+.three-week-cands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 16em;
+  min-width: 0;
+}
+.three-week-input {
+  flex: 1 1 10em;
+}
+.year-goal-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+}
+.year-goal-name {
+  min-width: 7em;
+  font-weight: 600;
+}
+.year-goal-row input {
+  flex: 1 1 16em;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+/* 今日の3つの1行(#730)。ホームとAI画面以外の上に出す。前の「今日の始め」の1行(#359)を置き換えた */
+.three-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: var(--fs-md);
+  min-width: 0;
+}
+.three-banner-title {
+  font-weight: 700;
+}
+.three-banner-text {
+  flex: 1 1 12em;
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.three-banner .link-btn {
+  margin-left: 0;
+}
+.three-banner-next {
+  font-weight: 600;
+  text-align: left;
+}
+.start-dump-chips {
+  margin-bottom: 6px;
+}
+.three-fold {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}
+.today-three.folded {
+  padding-block: 6px;
 }

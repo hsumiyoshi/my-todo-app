@@ -25,16 +25,20 @@ const errors = [];
 p.on("pageerror", (e) => errors.push(String(e)));
 const current = async () => (await p.locator(".weekly-steps li.current").textContent()) ?? "";
 await p.goto(`${B}/start`);
-await p.locator(".start-dump textarea").waitFor({ timeout: 10_000 });
+await p.locator(".start-dump input").waitFor({ timeout: 10_000 });
 check("the start begins with writing things down", (await current()).includes("頭の中を書き出す"), await current());
 check("nothing written: only the skip button", (await p.locator(".weekly-actions .btn").allTextContents()).join("|") === "今は無いので次へ");
 
 // 書きかけは、読み込み直しても残る
-await p.locator(".start-dump textarea").fill("・SD380 歯医者の予約\nSD380 実家に電話する\n\nSD380 歯医者の予約");
+// 1行ずつ書いて Enter で札になる(#730)
+for (const line of ["・SD380 歯医者の予約", "SD380 実家に電話する", "SD380 歯医者の予約"]) {
+  await p.locator(".start-dump input").fill(line);
+  await p.locator(".start-dump input").press("Enter");
+}
 check("the lines to sort are counted (bullets and repeats dropped)", ((await p.locator(".start-dump-status").textContent()) ?? "").includes("2件を、次の手順で1件ずつ仕分けます"));
 await p.reload();
-await p.locator(".start-dump textarea").waitFor({ timeout: 10_000 });
-check("the draft survives a reload", (await p.locator(".start-dump textarea").inputValue()).includes("SD380 実家に電話する"));
+await p.locator(".start-dump input").waitFor({ timeout: 10_000 });
+check("the draft survives a reload", ((await p.locator(".start-dump .three-dump-chips").textContent()) ?? "").includes("SD380 実家に電話する"));
 await p.screenshot({ path: `${SP}/sd380-dump.png` });
 
 // 仕分けへ進み、仕分けずに後へ回すと、書いた物は端末に残り、見渡す手順へ進む(タスクは作らない)

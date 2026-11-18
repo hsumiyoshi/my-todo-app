@@ -7,6 +7,7 @@ import * as schema from "./schema";
 import { takesBackWithOptions } from "./answerTarget";
 import { setupOkaeshi } from "./okaeshi/schema";
 import { setupBookmarks } from "./bookmarks/schema";
+import { setupThree } from "./three/schema";
 import { setupLifeplan } from "./lifeplan/schema";
 import { setupSuggest } from "./suggest/schema";
 import { normText } from "./graphSearch";
@@ -276,6 +277,7 @@ function createDb(): DB {
   setupLifeplan(sqlite);
   // ブックマーク(#518)。資料のリンクを、タスクが終わった後もいつでも開ける所に置く
   setupBookmarks(sqlite);
+  setupThree(sqlite);
 
   // seq(表示用の短いID T-<n>)の追加マイグレーション。既存行は挿入順で採番
   const columns = sqlite.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];

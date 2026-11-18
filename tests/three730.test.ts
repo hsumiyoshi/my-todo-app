@@ -147,11 +147,20 @@ test("夜に書き出した行は、タスクの後に候補として入る。�
   );
 });
 
-test("3つの後は「替える」の候補。9件まで", () => {
+test("3つの後は「替える」の候補。タスクは9件まで。書き出した行は、タスクが多くても全部入れる", () => {
   const list = Array.from({ length: 20 }, (_, i) => task(`作業${i}`, { status: "doing" }));
   const r = suggest(list, { date: DAY, leftover: [], weekGoals: [], dumps: [], categoryOf: () => null });
   assert.equal(r.picks.length, 3);
   assert.equal(r.more.length, 9);
+  const withDumps = suggest(list, { date: DAY, leftover: [], weekGoals: [], dumps: ["歯医者を予約", "実家に電話"], categoryOf: () => null });
+  assert.equal(withDumps.more.length, 11);
+  assert.deepEqual(
+    withDumps.more.slice(9).map((p) => [p.title, p.taskId]),
+    [
+      ["歯医者を予約", null],
+      ["実家に電話", null],
+    ]
+  );
 });
 
 test("目標につながる物: 元にしたタスクそのものか、同じ計画の段。印とテーマを付ける", () => {
@@ -184,9 +193,7 @@ test("先週の結果: 決めた日数・3つのうち終えた数・テーマ�
     date,
     picks,
     decidedAt: decided ? `${date}T07:40:00Z` : null,
-    shownAt: null,
     closedAt: null,
-    mood: null,
     dumps: [],
   });
   const p = (taskId: string | null, category: string | null, goalLinked = false) => ({ taskId, title: taskId ?? "書き出し", reason: "", category, goal: goalLinked });

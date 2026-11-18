@@ -1,10 +1,15 @@
-# 週1回とプッシュごとに、本番で使う部品の脆弱性を照会する(#329)。
+# 週1回と、部品を変えたプッシュの時に、本番で使う部品の脆弱性を照会する(#329)。
 # 高い(high)以上が見つかったら失敗にする。失敗は GitHub からメールで届く。
 # 組み立ての時だけ使う部品(Next.js の中の PostCSS)は、本番で動かないので数えない
+# #749: プッシュは、部品の一覧(package.json・package-lock.json)を変えた時だけ動かす。
+# 新しく見つかった脆弱性は、週1回の照会と手で動かす照会(workflow_dispatch)で拾う
 name: audit
 
 on:
   push:
+    paths:
+      - package.json
+      - package-lock.json
   schedule:
     - cron: "23 22 * * 0" # 毎週月曜 7:23(日本時間)
   workflow_dispatch:

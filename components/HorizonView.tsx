@@ -7,7 +7,7 @@ import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QueuedAdds from "./QueuedAdds";
-import StartCard from "./StartCard";
+import TodayThree from "./TodayThree";
 import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
 import PlansStrip, { type RunningPlan } from "./PlansStrip";
@@ -314,7 +314,8 @@ export default function HorizonView() {
       <PinStrip pins={pins} />
       <QuickAdd />
       {/* 締切超過・今日の候補・Inbox をその場で片付けさせる(#359)。今日済ませたら出さない */}
-      <StartCard />
+      {/* 今日の3つ(#730)。前の「今日の始め」のカードを置き換えた。今日の始めの画面へは、カードの下から行ける */}
+      <TodayThree />
       {/* テーマの枠(#640)。枠の時間に、そのテーマのタスクを、やる順に出す */}
       <FrameCard />
       {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}

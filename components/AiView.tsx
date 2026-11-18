@@ -1,5 +1,6 @@
 "use client";
 
+import TodayThree from "./TodayThree";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
@@ -371,6 +372,9 @@ export default function AiView() {
       </div>
       {/* 定期の仕事の記録(#596)。開いた時だけ、やりとりの上に出す */}
       {jobRunsOpen && jobRuns.length > 0 && <JobRunsPanel runs={jobRuns} />}
+      {/* 今日の3つ(#730)。毎日開くホームとAI画面の一番上に出す(開きに行かなくてよいように)。
+          AI画面では、スマホで1行にたたむ(頼む欄を画面の下へ押し出さない) */}
+      <TodayThree fold />
       {phone && columns && columns.length > 1 && (
         <div ref={tabsRef} className="seg-control ai-tabs" role="tablist" aria-label="頼む相手">
           {columns.map((c) => {

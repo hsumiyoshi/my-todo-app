@@ -32,8 +32,12 @@ const waitLine = async (text) => {
 };
 
 await p.goto(`${B}/start`);
-await p.locator(".start-dump textarea").waitFor({ timeout: 10_000 });
-await p.locator(".start-dump textarea").fill("・ソラマメ申告\nヒバリ家に電話\nクルミ歯科の予約\nツグミ靴を直す\nモズ牛乳\nヒバリ家に電話");
+await p.locator(".start-dump input").waitFor({ timeout: 10_000 });
+// 1行ずつ書いて Enter で札になる(#730)
+for (const line of ["・ソラマメ申告", "ヒバリ家に電話", "クルミ歯科の予約", "ツグミ靴を直す", "モズ牛乳", "ヒバリ家に電話"]) {
+  await p.locator(".start-dump input").fill(line);
+  await p.locator(".start-dump input").press("Enter");
+}
 check("writing down does not make tasks yet", ((await p.locator(".start-dump-status").textContent()) ?? "").includes("5件を、次の手順で1件ずつ仕分けます"));
 await p.getByRole("button", { name: "仕分けへ(5件)" }).click();
 await p.locator(".start-sort").waitFor({ timeout: 10_000 });
