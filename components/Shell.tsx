@@ -11,6 +11,7 @@ import { StartBanner } from "./StartCard";
 import TaskModalHost from "./TaskModalHost";
 import ToastHost from "./ToastHost";
 import ViewportHeal from "./ViewportHeal";
+import { TodayRail, TodayStrip } from "./TodayRail";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -25,9 +26,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <OfflineBanner />
           {/* ホーム以外で開いた時も、今日の始めを1行で出す(#359) */}
           <StartBanner />
+          {/* 今日のタイムライン(#732)。狭い画面とスマホは本文の上の1行、広い画面は右の列 */}
+          <TodayStrip />
           {children}
         </div>
       </main>
+      <TodayRail />
       <MobileNav />
       <CaptureFab />
       <MobileQuickAdd />

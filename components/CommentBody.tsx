@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import CopyButton from "./CopyButton";
 import ExternalLink from "./ExternalLink";
 import TaskRefLink from "./TaskRefLink";
 import { isTaskRefAt, splitTaskRefs } from "@/lib/taskRefs";
@@ -158,9 +159,13 @@ export default function CommentBody({ text }: { text: string }) {
     <div className="comment-body">
       {parts.map((part, pi) =>
         pi % 2 === 1 ? (
-          <pre key={pi}>
-            <code>{part.replace(/\n$/, "")}</code>
-          </pre>
+          // コードの囲み(```)には、全体を写すコピーの印を付ける(#740。端末に打つコマンドを、選ばずに写せる)
+          <div key={pi} className="code-block">
+            <pre>
+              <code>{part.replace(/\n$/, "")}</code>
+            </pre>
+            <CopyButton text={part.replace(/\n$/, "")} title="コードをコピー" />
+          </div>
         ) : (
           <React.Fragment key={pi}>{renderTextBlock(part, `b${pi}`)}</React.Fragment>
         )

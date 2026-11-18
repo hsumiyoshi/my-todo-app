@@ -12855,3 +12855,280 @@ body {
   right: 2px;
   max-width: calc(100% - 6px);
 }
+
+/* ---- 今日のタイムライン(#732) ----
+   どの画面にも出す。広い画面(1180px 以上)は本文の右の列。狭い画面とスマホは本文の上の1行で、押すと下から開く。
+   日のタイムラインの画面では出さない。ここは見るだけで、置く・動かすは日のタイムラインでする */
+.today-rail {
+  width: 240px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.today-rail.closed {
+  width: 32px;
+  align-items: center;
+  padding-top: 8px;
+}
+.rail-reopen {
+  writing-mode: vertical-rl;
+  min-width: 28px;
+  min-height: 96px;
+  padding: 8px 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.rail-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.rail-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rail-link {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.rail-link:hover {
+  text-decoration: underline;
+}
+.rail-close {
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.rail-close:hover {
+  background: var(--surface-2);
+}
+.rail-day {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rail-allday {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--border);
+  max-height: 30%;
+  overflow-y: auto;
+}
+.rail-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rail-chip:hover {
+  border-color: var(--accent);
+}
+.rail-chip-kind {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.rail-chip.due .rail-chip-kind {
+  color: var(--danger);
+}
+.rail-empty {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rail-grid {
+  position: relative;
+  margin: 6px 0 12px;
+}
+.rail-hour {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  pointer-events: none;
+}
+.rail-hour span {
+  display: block;
+  width: 32px;
+  padding-right: 4px;
+  text-align: right;
+  transform: translateY(-50%);
+  background: var(--surface);
+  line-height: 1;
+}
+.rail-block {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  padding: 1px 6px;
+  border: 0;
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  z-index: 1;
+}
+button.rail-block:hover {
+  outline: 1px solid var(--accent);
+}
+.rail-block.live {
+  border-left-width: 4px;
+  font-weight: 600;
+}
+.rail-block.past:not(.live) {
+  opacity: 0.7;
+}
+.rail-block.done {
+  border-left-color: var(--text-3);
+  background: var(--surface-2);
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.rail-block.ghost {
+  border: 1.5px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  cursor: default;
+}
+.rail-time {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.rail-now {
+  position: absolute;
+  left: 34px;
+  right: 0;
+  height: 2px;
+  background: var(--danger);
+  z-index: 2;
+  pointer-events: none;
+}
+.rail-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.today-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.today-strip:hover {
+  border-color: var(--accent);
+}
+.today-strip-label {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--accent);
+}
+.today-strip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.today-strip-n {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.today-sheet {
+  height: 75dvh;
+}
+.today-sheet .rail-hour span {
+  background: var(--surface);
+}
+@media print {
+  .today-rail,
+  .today-strip {
+    display: none;
+  }
+}
+
+/* コードの囲みのコピーの印(#740)。囲みの右上に置く。押しても説明の編集に替わらない */
+.code-block {
+  position: relative;
+  margin: 6px 0;
+}
+.code-block pre {
+  margin: 0;
+  padding-right: 40px;
+}
+.comment-body .code-block .copy-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin: 0;
+  width: 30px;
+  height: 30px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  opacity: 0.85;
+}

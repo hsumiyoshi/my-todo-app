@@ -2017,6 +2017,22 @@ const MUTANTS = [
   ["components/trayFilter.ts","tasks: singles.sort(byPriorityThenDate) });","tasks: singles });","#729: 単発を優先度・日の順に並べない"],
   ["components/trayFilter.ts","return ds.length ? ds.sort()[0] : null;","return ds.length ? ds[0] : null;","#729: いちばん早い日でなく、締切を取る"],
   ["components/trayFilter.ts","(soonestDate(a) ?? \"9999\").localeCompare(soonestDate(b) ?? \"9999\") ||","","#729: 同じ優先度の時に日の順にしない"],
+  ["components/todayRail.ts","...tasks.filter((t) => t.status !== \"archived\").map((t) => ({ t, ghost: false })),","...tasks.map((t) => ({ t, ghost: false })),","#732: Archive の枠も出す"],
+  ["components/todayRail.ts",".filter(({ t }) => t.timeBlockStart?.startsWith(date))",".filter(({ t }) => !!t.timeBlockStart)","#732: 別の日の枠も出す"],
+  ["components/todayRail.ts","(t.timeBlockEnd.startsWith(date) ? minuteOf(t.timeBlockEnd) : DAY_MIN)","minuteOf(t.timeBlockEnd)","#732: 次の日にまたがる枠を24:00で切らない"],
+  ["components/todayRail.ts",": start + DEFAULT_MIN;",": start + 30;","#732: 終わりの無い枠を30分にする"],
+  ["components/todayRail.ts","Math.max(rawEnd, start + 15)","rawEnd","#732: 短すぎる枠を15分に広げない"],
+  ["components/todayRail.ts","done: t.status === \"done\", lane: 0","done: false, lane: 0","#732: 済んだ枠に印を付けない"],
+  ["components/todayRail.ts",".sort((a, b) => a.start - b.start || b.end - a.end);",".sort((a, b) => b.end - a.end);","#732: 始まりの順に並べない"],
+  ["components/todayRail.ts","let lane = laneEnds.findIndex((end) => end <= b.start);","let lane = laneEnds.findIndex((end) => end < b.start);","#732: ちょうど終わった列に、次の枠を入れない"],
+  ["components/todayRail.ts","if (o !== b && o.start < b.end && b.start < o.end) lanes","if (o !== b && o.start <= b.end && b.start <= o.end) lanes","#732: 接しているだけの枠も重なりと見る"],
+  ["components/todayRail.ts","return datedOn(tasks, date).filter((it) => it.task.status !== \"done\" && it.task.status !== \"archived\");","return datedOn(tasks, date);","#732: 済んだ物・Archive も時刻の無い予定に出す"],
+  ["components/todayRail.ts","const live = blocks.filter((b) => !b.done && !b.ghost);","const live = blocks;","#732: 済んだ物と先の回も、今と次に数える"],
+  ["components/todayRail.ts","const now = live.filter((b) => b.start <= nowMin && nowMin < b.end);","const now = live.filter((b) => b.start <= nowMin && nowMin <= b.end);","#732: 終わりの時刻ちょうども「今」にする"],
+  ["components/todayRail.ts","const next = live.filter((b) => b.start > nowMin)","const next = live.filter((b) => b.start >= nowMin)","#732: 今始まった枠を「次」にも出す"],
+  ["components/todayRail.ts",".sort((a, b) => a.start - b.start)[0] ?? null;","[0] ?? null;","#732: 次を一番早い物にしない"],
+  ["components/todayRail.ts","return pathname.startsWith(\"/timeline\") || pathname.startsWith(\"/login\");","return pathname.startsWith(\"/login\");","#732: 日のタイムラインの画面でも出す"],
+  ["components/todayRail.ts","`${Math.floor(min / 60)}:${String(min % 60).padStart(2, \"0\")}`","`${Math.floor(min / 60)}:${min % 60}`","#732: 分を2桁にしない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
