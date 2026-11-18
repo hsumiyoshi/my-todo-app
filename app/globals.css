@@ -13121,7 +13121,7 @@ button.rail-block:hover {
   margin: 0;
   padding-right: 40px;
 }
-.comment-body .code-block .copy-btn {
+.comment-body .code-block > .copy-btn {
   position: absolute;
   top: 4px;
   right: 4px;
@@ -13195,4 +13195,26 @@ button.rail-block:hover {
   flex-shrink: 0;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+}
+
+/* コードの囲みの行ごとのコピー(#740)。2行以上の時だけ、行の右に小さく出す */
+.comment-body .code-line .copy-btn {
+  width: 22px;
+  height: 22px;
+  margin: 0 0 0 8px;
+  vertical-align: middle;
+  opacity: 0.45;
+}
+.comment-body .code-line:hover .copy-btn,
+.comment-body .code-line .copy-btn:focus-visible {
+  opacity: 1;
+}
+/* 長い URL は、文字は全部置いたまま、見た目だけを「…」に縮める(#740。なぞって写すと全部写る) */
+.comment-body a.long-url {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
 }

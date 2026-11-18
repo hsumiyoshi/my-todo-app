@@ -46,8 +46,10 @@ function renderInline(text: string, keyBase: string): React.ReactNode[] {
       nodes.push(isTaskRefAt(text, m.index) ? <TaskRefLink key={key} seq={Number(tok.slice(1))} /> : tok);
     } else {
       nodes.push(
-        <ExternalLink key={key} href={tok}>
-          {tok.length > 60 ? `${tok.slice(0, 57)}…` : tok}
+        // 長い URL も、文字は縮めずに全部置く。見た目だけを CSS で「…」に縮める(#740。
+        // 前は 57字と「…」に縮めた文字を置いていて、なぞって写すと縮んだまま貼られ、開けなかった)
+        <ExternalLink key={key} href={tok} className={tok.length > 60 ? "long-url" : undefined}>
+          {tok}
         </ExternalLink>
       );
     }
@@ -152,6 +154,34 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
   return out;
 }
 
+/**
+ * コードの囲み(```)。右上に、全体を写すコピーの印を付ける(#740。端末に打つコマンドを、選ばずに写せる)。
+ * 2行以上ある時は、行ごとにも写せる印を付ける(人間は「コマンド1行毎にコピーできたほうがいい」と書いた)。
+ * 空の行には付けない。写すのは行の中身だけで、行末の空白と改行は付けない
+ */
+function CodeBlock({ body }: { body: string }) {
+  const lines = body.split("\n");
+  const perLine = lines.filter((l) => l.trim()).length >= 2;
+  return (
+    <div className="code-block">
+      <pre>
+        <code>
+          {perLine
+            ? lines.map((line, i) => (
+                <span key={i} className="code-line">
+                  {line}
+                  {line.trim() && <CopyButton text={line.replace(/\s+$/, "")} title="この行をコピー" />}
+                  {i < lines.length - 1 ? "\n" : ""}
+                </span>
+              ))
+            : body}
+        </code>
+      </pre>
+      <CopyButton text={body} title="コードをコピー" />
+    </div>
+  );
+}
+
 export default function CommentBody({ text }: { text: string }) {
   // ```で分割すると奇数番目がコードブロック
   const parts = text.split(/```(?:[a-z]*\n?)?/);
@@ -159,13 +189,7 @@ export default function CommentBody({ text }: { text: string }) {
     <div className="comment-body">
       {parts.map((part, pi) =>
         pi % 2 === 1 ? (
-          // コードの囲み(```)には、全体を写すコピーの印を付ける(#740。端末に打つコマンドを、選ばずに写せる)
-          <div key={pi} className="code-block">
-            <pre>
-              <code>{part.replace(/\n$/, "")}</code>
-            </pre>
-            <CopyButton text={part.replace(/\n$/, "")} title="コードをコピー" />
-          </div>
+          <CodeBlock key={pi} body={part.replace(/\n$/, "")} />
         ) : (
           <React.Fragment key={pi}>{renderTextBlock(part, `b${pi}`)}</React.Fragment>
         )
