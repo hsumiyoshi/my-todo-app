@@ -13111,3 +13111,24 @@ button.rail-block:hover {
     display: none;
   }
 }
+
+/* コードの囲みのコピーの印(#740)。囲みの右上に置く。押しても説明の編集に替わらない */
+.code-block {
+  position: relative;
+  margin: 6px 0;
+}
+.code-block pre {
+  margin: 0;
+  padding-right: 40px;
+}
+.comment-body .code-block .copy-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin: 0;
+  width: 30px;
+  height: 30px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  opacity: 0.85;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState } from "react";
 
 export async function copyText(text: string): Promise<boolean> {
   try {

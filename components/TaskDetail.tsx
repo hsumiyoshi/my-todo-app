@@ -1233,6 +1233,10 @@ export default function TaskDetail({
           onClick={(e) => {
             // リンクのクリックは編集モードに入らずそのまま開く
             if ((e.target as HTMLElement).closest("a")) return;
+            // コードの囲みは、押しても編集に替えない(#740。中の文字を選んで写せるように。編集は囲みの外を押す)
+            if ((e.target as HTMLElement).closest(".code-block")) return;
+            // 文字を選んだ時(なぞって離した時)も、編集に替えない
+            if (window.getSelection()?.toString()) return;
             setEditingDesc(true);
           }}
         >
