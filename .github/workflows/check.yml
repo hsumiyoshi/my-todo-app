@@ -1,10 +1,17 @@
 # プッシュごとに型・台帳のユニットテスト・CSS の構造・本番ビルドを確かめる。
 # 画素比較(scripts/ui-check/check.mjs)は台帳と日付に依存するのでローカルで回す
+# #749: プルリクエストのきっかけは外した。同じリポジトリの枝なので、push の確かめがプルリクエストの画面にも出る。
+# 前は同じコミットで push と pull_request の2回動いていた(11月は74回の重なり)。push は全部の枝で残す
+# (プルリクエストの無い作業用の枝も確かめる)
 name: check
 
 on:
   push:
-  pull_request:
+
+# 同じ枝に続けて push した時は、前の回を止めて新しい回だけを動かす
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
