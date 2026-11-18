@@ -103,32 +103,25 @@ export default function FrameCard() {
   );
   const settingsLink = (
     <Link href="/frames" className="link-btn frame-settings">
-      枠の設定
+      テーマの設定
     </Link>
   );
 
-  if (state.kind === "none" || state.kind === "next") {
-    const next = state.kind === "next" ? state.next : null;
+  // 週の枠を1つも決めていない間は、カードを出さない(#751 の C。「枠の時間が、まだ決まっていません」が毎日出ていた)。
+  // 枠を決めるのは「テーマの設定」の画面。テーマのページの上と下から行ける
+  if (state.kind === "none") return null;
+  if (state.kind === "next") {
+    const next = state.next;
     return (
-      <section className={`frame-card idle ${next ? colorOf(next.slot.categoryId) : ""}`} aria-label="いまの枠">
+      <section className={`frame-card idle ${colorOf(next.slot.categoryId)}`} aria-label="いまの枠">
         <div className="frame-head">
-          {next ? (
-            <span className="frame-title">
-              次の枠: <b className="frame-name">{nameOf(next.slot.categoryId)}</b> ・ {dayAheadLabel(next.daysAhead, now.day)} {clockLabel(next.startMin)}
-            </span>
-          ) : (
-            <span className="frame-title">テーマの枠</span>
-          )}
+          <span className="frame-title">
+            次の枠: <b className="frame-name">{nameOf(next.slot.categoryId)}</b> ・ {dayAheadLabel(next.daysAhead, now.day)} {clockLabel(next.startMin)}
+          </span>
           {settingsLink}
         </div>
         <div className="frame-sub">
-          {next ? (
-            <>
-              あと {spanLabel(next.inMin)} ・ 列に {counts.get(next.slot.categoryId) ?? 0}件
-            </>
-          ) : (
-            <>枠の時間が、まだ決まっていません。「枠の設定」で決めると、その時間にやる物がここに出ます。</>
-          )}
+          あと {spanLabel(next.inMin)} ・ 列に {counts.get(next.slot.categoryId) ?? 0}件
         </div>
         <div className="frame-actions">{picker("いま始める…")}</div>
       </section>

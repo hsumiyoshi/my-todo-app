@@ -8,6 +8,7 @@ import { FRAME_COLORS } from "./FrameCard";
 import { fmtShort } from "./dates";
 import type { ThemePlan, ThemeSummary, SingleTask } from "@/lib/themes";
 import { NOTE_FIELDS, NOTE_LABELS, NOTE_MAX, type NoteField } from "@/lib/planNoteFields";
+import { dayOf, weekOf } from "@/lib/todayThree";
 
 /**
  * テーマのページ(#736)。テーマごとに、走っている計画(段の並び・進み具合・次の段・メモ)と、
@@ -45,6 +46,34 @@ function useThemes() {
   return { data, failed, reload: load };
 }
 
+/** テーマごとの今年と今週の目標(#730)。テーマのページにも出す(#751 の B)。目標は人間の画面だけが読む */
+interface Goals {
+  year: Map<string, string>;
+  week: Map<string, string>;
+}
+function useGoals(): Goals | null {
+  const [goals, setGoals] = useState<Goals | null>(null);
+  useEffect(() => {
+    // 今日の3つと同じく、朝4時で日を区切る
+    const { date } = dayOf(new Date());
+    const read = async (kind: "year" | "week", period: string) => {
+      const res = await fetch(`/api/three/goals?kind=${kind}&period=${period}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const j = (await res.json()) as { goals: { category: string; text: string }[] };
+      return new Map(j.goals.map((g) => [g.category, g.text]));
+    };
+    void (async () => {
+      try {
+        const [year, week] = await Promise.all([read("year", date.slice(0, 4)), read("week", weekOf(date))]);
+        setGoals({ year, week });
+      } catch {
+        // 読めない時は、目標の行を出さない(計画とタスクは、そのまま見られる)
+      }
+    })();
+  }, []);
+  return goals;
+}
+
 function colorOf(data: Data, id: string | null): string {
   const i = data.categories.findIndex((c) => c.id === id);
   return i < 0 ? "" : `frame-c${i % FRAME_COLORS}`;
@@ -77,7 +106,7 @@ const planName = (p: ThemePlan) => (p.kind === "label" ? `【${p.title}】` : p.
 const isDone = (status: string) => status === "done" || status === "archived";
 
 /** テーマの一覧 */
-function ThemeList({ data }: { data: Data }) {
+function ThemeList({ data, goals }: { data: Data; goals: Goals | null }) {
   return (
     <div className="theme-list">
       {data.themes.map((t) => {
@@ -88,6 +117,12 @@ function ThemeList({ data }: { data: Data }) {
             <span className="theme-card-counts">
               走っている計画 {t.plans.length} ・ 計画に入っていないタスク {t.singles.length}
             </span>
+            {goals && t.id && (
+              <span className="theme-card-goals">
+                <span>今年: {goals.year.get(t.id) ?? "まだ書いていません"}</span>
+                <span>今週: {goals.week.get(t.id) ?? "まだ選んでいません"}</span>
+              </span>
+            )}
             {t.total > 0 && <Meter done={t.done} total={t.total} />}
             {next?.next && (
               <span className="theme-card-next">
@@ -242,7 +277,31 @@ function SingleRow({ t }: { t: SingleTask }) {
 /** 計画に入っていないタスクは、はじめは10件まで(多いテーマで、計画が見えなくならないように) */
 const SINGLE_SHOW = 10;
 
-function ThemePage({ data, theme, reload }: { data: Data; theme: ThemeSummary; reload: () => void }) {
+/** テーマの目標の2行。無い時は、どこで決めるかを書く */
+function GoalsBlock({ goals, id }: { goals: Goals; id: string }) {
+  const year = goals.year.get(id);
+  const week = goals.week.get(id);
+  return (
+    <dl className="theme-goals" aria-label="このテーマの目標">
+      <div>
+        <dt>今年の目標</dt>
+        <dd>
+          {year ?? (
+            <>
+              まだ書いていません。<Link href="/lifeplan">ライフプランの画面</Link>で書きます
+            </>
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>今週の目標</dt>
+        <dd>{week ?? "まだ選んでいません。月曜の朝に、ホームの上で選びます"}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function ThemePage({ data, theme, goals, reload }: { data: Data; theme: ThemeSummary; goals: Goals | null; reload: () => void }) {
   const [allSingles, setAllSingles] = useState(false);
   const singles = allSingles ? theme.singles : theme.singles.slice(0, SINGLE_SHOW);
   return (
@@ -254,6 +313,7 @@ function ThemePage({ data, theme, reload }: { data: Data; theme: ThemeSummary; r
         <h2 className="theme-page-name">{theme.name}</h2>
         {theme.total > 0 && <Meter done={theme.done} total={theme.total} />}
       </div>
+      {goals && theme.id && <GoalsBlock goals={goals} id={theme.id} />}
       <h3 className="theme-sec">走っている計画({theme.plans.length})</h3>
       {theme.plans.length === 0 && <p className="theme-empty">走っている計画はありません</p>}
       {theme.plans.map((p) => (
@@ -272,7 +332,7 @@ function ThemePage({ data, theme, reload }: { data: Data; theme: ThemeSummary; r
         </button>
       )}
       <p className="theme-foot">
-        テーマの名前と、どのタスクをどのテーマに入れるかは、<Link href="/frames">テーマの枠</Link>で変えます。
+        テーマの名前と、どのタスクをどのテーマに入れるかは、<Link href="/frames">テーマの設定</Link>で変えます。
       </p>
     </div>
   );
@@ -280,16 +340,23 @@ function ThemePage({ data, theme, reload }: { data: Data; theme: ThemeSummary; r
 
 export default function ThemesView({ theme }: { theme?: string }) {
   const { data, failed, reload } = useThemes();
+  const goals = useGoals();
   const current = data && theme ? data.themes.find((t) => slug(t) === theme) : undefined;
   return (
     <div className="themes-view">
-      <div className="view-header">
+      <div className="page-header">
         <h1 className="view-title">テーマ</h1>
+        <div className="header-tools">
+          {/* テーマの名前・ルール・週の枠を決める画面(#751 の A で「テーマの枠」から呼び直した) */}
+          <Link href="/frames" className="header-link theme-settings-link">
+            テーマの設定
+          </Link>
+        </div>
       </div>
       {!data && <p className="theme-empty">{failed ? "読み込めませんでした。接続を確かめてください" : "読み込み中…"}</p>}
-      {data && !theme && <ThemeList data={data} />}
+      {data && !theme && <ThemeList data={data} goals={goals} />}
       {data && theme && !current && <p className="theme-empty">そのテーマはありません</p>}
-      {data && current && <ThemePage data={data} theme={current} reload={reload} />}
+      {data && current && <ThemePage data={data} theme={current} goals={goals} reload={reload} />}
     </div>
   );
 }

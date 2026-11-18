@@ -13451,6 +13451,36 @@ button.rail-block:hover {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+/* テーマの今年と今週の目標(#751 の B)。一覧のカードは2行、1つのテーマのページは見出しの下に並べる */
+.theme-card-goals {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.theme-goals {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.theme-goals > div {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  gap: 8px;
+}
+.theme-goals dt {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.theme-goals dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 
 /* 作業モード(#743)。画面を左右に分けて作業する時に、1つのタスクだけを幅いっぱいに出す。
    手順・説明・コメントを上に、設定の欄を下にたたむ。並べ替えは、詳細の2つの列を display: contents でほどいて order で決める */
