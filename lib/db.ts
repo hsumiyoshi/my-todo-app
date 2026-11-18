@@ -230,6 +230,17 @@ CREATE TABLE IF NOT EXISTS reflections (
   updated_at TEXT NOT NULL
 );
 
+-- 計画のメモ(#736)。計画ごとに、目的・終わりの形・切り方の考えを1行ずつ。
+-- key は lib/plans.ts の計画のキー(親子は親のID、題名の頭の【名前】は "label:名前")
+CREATE TABLE IF NOT EXISTS plan_notes (
+  key TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL DEFAULT '',
+  finish TEXT NOT NULL DEFAULT '',
+  why TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,

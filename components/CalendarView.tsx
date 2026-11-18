@@ -340,7 +340,7 @@ function WeekGrid({
   onOpenDay: (date: string) => void;
   onEdit: (task: ApiTask) => void;
 }) {
-  // カテゴリの枠(#640 の段2)。曜日ごとの枠を、その日の列に帯で敷く
+  // テーマの枠(#640 の段2)。曜日ごとの枠を、その日の列に帯で敷く
   const frameSettings = useFrameSettings();
   // 天気(今日から7日先まで。#330)
   const weather = useWeather();

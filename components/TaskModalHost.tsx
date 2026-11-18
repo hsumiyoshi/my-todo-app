@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import TaskModal from "./TaskModal";
 import type { ApiTask } from "./types";
+import { WORK_REOPEN_KEY } from "@/lib/workMode";
 import { backModalState, OPEN_TASK_EVENT, openModalState, openTask, queueNeighbors, type ModalState } from "./taskActions";
 
 const CLOSED: ModalState = { id: null, queue: [], trail: [] };
@@ -19,6 +20,16 @@ export default function TaskModalHost() {
       setState((s) => openModalState(s, d));
     };
     window.addEventListener(OPEN_TASK_EVENT, onOpen);
+    // 作業モード(#743)の「戻る」で来た時は、作業していたタスクの窓を開き直す
+    try {
+      const reopen = sessionStorage.getItem(WORK_REOPEN_KEY);
+      if (reopen) {
+        sessionStorage.removeItem(WORK_REOPEN_KEY);
+        setState((s) => openModalState(s, { id: reopen }));
+      }
+    } catch {
+      // 読めない時は開き直さない
+    }
     return () => window.removeEventListener(OPEN_TASK_EVENT, onOpen);
   }, []);
   if (!state.id) return null;

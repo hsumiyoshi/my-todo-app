@@ -9,11 +9,11 @@ import { spanLabel, type FrameSettings } from "@/lib/frameRules";
 import { blocksIn, clockLabel, clockOf, dayAheadLabel, frameQueue, frameState, type QueueTask } from "@/lib/frameNow";
 import { turnReasons } from "@/lib/turnRank";
 
-/** 手で始めたカテゴリを、その日のうちだけ覚える鍵(タブを閉じると忘れる) */
+/** 手で始めたテーマを、その日のうちだけ覚える鍵(タブを閉じると忘れる) */
 const MANUAL_KEY = "todo:frame-manual";
 /** 列の、初めに出す行の数 */
 export const FRAME_ROWS = 5;
-/** カテゴリの色の数(並び順に割り当てる) */
+/** テーマの色の数(並び順に割り当てる) */
 export const FRAME_COLORS = 6;
 
 interface FrameData {
@@ -22,10 +22,10 @@ interface FrameData {
 }
 
 /**
- * ホームの「いまの枠」(#640)。カテゴリの枠の時間に、そのカテゴリのタスクを、やる順に出す。
+ * ホームの「いまの枠」(#640)。テーマの枠の時間に、そのテーマのタスクを、やる順に出す。
  * タスクを1件ずつカレンダーに置かなくても、枠の時間に上から片付けられるようにする。
- * - 枠の中: カテゴリ名・残り時間・重なる予定(時刻の決まった物を先に)・列
- * - 枠の外: 次の枠。「いま始める」で、好きなカテゴリの列をすぐ開ける(時刻がずれた日は、枠を直さずに始める)
+ * - 枠の中: テーマ名・残り時間・重なる予定(時刻の決まった物を先に)・列
+ * - 枠の外: 次の枠。「いま始める」で、好きなテーマの列をすぐ開ける(時刻がずれた日は、枠を直さずに始める)
  * 行を押すと詳細が開き、「次へ」で列の次のタスクへ移る(#632 と同じ動き)
  */
 export default function FrameCard() {
@@ -82,7 +82,7 @@ export default function FrameCard() {
   const nameOf = (id: string) => cats.find((c) => c.id === id)?.name ?? "";
   const colorOf = (id: string) => `frame-c${Math.max(0, cats.findIndex((c) => c.id === id)) % FRAME_COLORS}`;
 
-  /** カテゴリを選んで始める。枠の外の「いま始める」と、枠の中の「ほかのカテゴリ」で使う */
+  /** テーマを選んで始める。枠の外の「いま始める」と、枠の中の「ほかのテーマ」で使う */
   const picker = (label: string, skip?: string) => (
     <label className="meta-chip frame-pick">
       <select
@@ -117,7 +117,7 @@ export default function FrameCard() {
               次の枠: <b className="frame-name">{nameOf(next.slot.categoryId)}</b> ・ {dayAheadLabel(next.daysAhead, now.day)} {clockLabel(next.startMin)}
             </span>
           ) : (
-            <span className="frame-title">カテゴリの枠</span>
+            <span className="frame-title">テーマの枠</span>
           )}
           {settingsLink}
         </div>
@@ -180,7 +180,7 @@ export default function FrameCard() {
         </ul>
       )}
       {queue.length === 0 ? (
-        <p className="frame-empty">このカテゴリに、あなたの番のタスクはありません。</p>
+        <p className="frame-empty">このテーマに、あなたの番のタスクはありません。</p>
       ) : (
         <ol className="frame-rows">
           {shown.map((x, i) => (
@@ -220,7 +220,7 @@ export default function FrameCard() {
             先頭の {FRAME_ROWS}件だけにする
           </button>
         )}
-        {picker("ほかのカテゴリ…", categoryId)}
+        {picker("ほかのテーマ…", categoryId)}
         {state.kind === "manual" && (
           <button type="button" className="link-btn frame-stop" onClick={() => start(null)}>
             やめる

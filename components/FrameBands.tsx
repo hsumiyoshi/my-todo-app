@@ -7,7 +7,7 @@ import { clockLabel } from "@/lib/frameNow";
 import { bandsOn, type DayBand, type FrameSettings } from "@/lib/frameRules";
 
 /**
- * カテゴリの枠の設定を読む(#640 の段2)。タイムラインの帯に使う。
+ * テーマの枠の設定を読む(#640 の段2)。タイムラインの帯に使う。
  * 読めない時は null のまま(帯を出さないだけで、タイムラインは使える)
  */
 export function useFrameSettings(): FrameSettings | null {

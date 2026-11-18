@@ -59,7 +59,7 @@ test("手順の保存: REST や画面から来ても、1行500字・50行を超�
   assert.throws(() => updateTask(ok.id, { steps: ["b".repeat(501)] }, "human"), ValidationError);
 });
 
-// ---- #640 カテゴリの枠
+// ---- #640 テーマの枠
 
 const frames = (slots: FrameSettings["slots"]): FrameSettings => ({
   categories: [

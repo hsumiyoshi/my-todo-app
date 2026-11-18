@@ -320,7 +320,7 @@ export default function TimelinePane({
   onDateChange?: (date: string) => void;
 }) {
   const router = useRouter();
-  // カテゴリの枠(#640 の段2)。その曜日の枠を、予定の後ろに帯で敷く
+  // テーマの枠(#640 の段2)。その曜日の枠を、予定の後ろに帯で敷く
   const frameSettings = useFrameSettings();
   const [date, setDateState] = useState(initialDate ?? todayLocal());
   const setDate = (d: string) => {

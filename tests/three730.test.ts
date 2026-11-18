@@ -154,7 +154,7 @@ test("3つの後は「替える」の候補。9件まで", () => {
   assert.equal(r.more.length, 9);
 });
 
-test("目標につながる物: 元にしたタスクそのものか、同じ計画の段。印とカテゴリを付ける", () => {
+test("目標につながる物: 元にしたタスクそのものか、同じ計画の段。印とテーマを付ける", () => {
   const src = task("【展示会】申し込む");
   const g1 = goal("robot", { taskId: src.id, plan: null });
   const g2 = goal("home", { plan: "片付け" });
@@ -179,7 +179,7 @@ test("残った物の行き先: 明日へ・今週中(日曜)・やめる(Backlo
   assert.deepEqual(movePatch("drop", DAY), { status: "backlog", scheduledDate: null });
 });
 
-test("先週の結果: 決めた日数・3つのうち終えた数・カテゴリごと・目標につながる物を入れた日数", () => {
+test("先週の結果: 決めた日数・3つのうち終えた数・テーマごと・目標につながる物を入れた日数", () => {
   const plan = (date: string, picks: DayPlan["picks"], decided = true): DayPlan => ({
     date,
     picks,

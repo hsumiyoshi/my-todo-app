@@ -1,6 +1,6 @@
 /**
- * #640: カテゴリの枠。カテゴリごとに週の枠を決め、その時間に、そのカテゴリのタスクをやる順で出す。
- * - タスクのカテゴリは、計画名 → タグ → プロジェクトの順に、ルールで決める(タスクに欄を足さない)
+ * #640: テーマの枠。テーマごとに週の枠を決め、その時間に、そのテーマのタスクをやる順で出す。
+ * - タスクのテーマは、計画名 → タグ → プロジェクトの順に、ルールで決める(タスクに欄を足さない)
  * - 枠は「毎週の、何曜の、何時から何時」。今の枠と、次の枠を求める
  * - 列に出すのは、あなたの番で、置き場が Todo・Doing・判断待ちの物(Inbox・Backlog は出さない)
  * - 設定を変えられるのは人間だけ
@@ -66,7 +66,7 @@ const S: FrameSettings = {
 };
 const t = (title: string, tags: string[] = [], project: string | null = null) => ({ title, tags, project });
 
-test("カテゴリ: 計画名 → タグ → プロジェクトの順に見て、最初に当たった物にする", () => {
+test("テーマ: 計画名 → タグ → プロジェクトの順に見て、最初に当たった物にする", () => {
   assert.deepEqual(ruleValues(t("【ロボット】見積り", ["家事"], "company"), "plan"), ["ロボット"]);
   assert.deepEqual(ruleValues(t("見積り", ["家事", "相場"], "company"), "tag"), ["家事", "相場"]);
   assert.deepEqual(ruleValues(t("見積り"), "project"), []);
@@ -74,17 +74,17 @@ test("カテゴリ: 計画名 → タグ → プロジェクトの順に見て�
   assert.equal(categoryOf(t("【ロボット】見積り", ["家事"], "private"), S), "robot", "計画名は、タグとプロジェクトより先");
   assert.equal(categoryOf(t("洗濯機を直す", ["家事"], "company"), S), "home", "タグは、プロジェクトより先");
   assert.equal(categoryOf(t("資料を作る", [], "company"), S), "robot", "プロジェクト");
-  assert.equal(categoryOf(t("買い物", ["家事", "相場"]), S), "trade", "タグが2つ当たれば、並びが上のカテゴリ");
+  assert.equal(categoryOf(t("買い物", ["家事", "相場"]), S), "trade", "タグが2つ当たれば、並びが上のテーマ");
   assert.equal(categoryOf(t("【別の計画】段", ["メモ"], "side"), S), "other", "どれにも当たらなければ「その他」");
   assert.equal(categoryOf(t("何も無い"), S), "other");
   assert.equal(categoryOf(t("何も無い"), { ...S, restId: null }), null, "「その他」を決めていなければ、どこにも入らない");
-  // 消したカテゴリを指すルールは効かない
+  // 消したテーマを指すルールは効かない
   const gone = { ...S, categories: S.categories.filter((c) => c.id !== "robot") };
   assert.equal(categoryOf(t("【ロボット】見積り", [], "private"), gone), "home");
-  assert.equal(categoryOf(t("何も無い"), { ...S, restId: "nowhere" }), null, "無いカテゴリを「その他」にしていても入れない");
+  assert.equal(categoryOf(t("何も無い"), { ...S, restId: "nowhere" }), null, "無いテーマを「その他」にしていても入れない");
 });
 
-test("最初の形: 利用者が決めた4つのカテゴリ。枠は無い", () => {
+test("最初の形: 利用者が決めた4つのテーマ。枠は無い", () => {
   assert.deepEqual(DEFAULT_FRAME_SETTINGS.categories.map((c) => c.name), ["トレード", "ロボット", "家のこと", "その他"]);
   assert.equal(DEFAULT_FRAME_SETTINGS.restId, "other");
   assert.deepEqual(DEFAULT_FRAME_SETTINGS.slots, []);
@@ -117,7 +117,7 @@ test("今の枠: その曜日・その時刻に掛かる枠。終わりの時刻
   assert.equal(slotAt(S, 6, 9 * 60 + 30)?.slot.id, "b");
   assert.equal(slotAt(S, 6, 10 * 60 + 10)?.slot.id, "c", "広い枠の中の狭い枠");
   assert.equal(slotAt(S, 6, 10 * 60 + 40)?.slot.id, "b", "狭い枠が終われば、広い枠に戻る");
-  // 消したカテゴリの枠は、無い物として扱う
+  // 消したテーマの枠は、無い物として扱う
   assert.equal(slotAt({ ...S, categories: S.categories.filter((c) => c.id !== "robot") }, 2, 22 * 60), null);
   assert.equal(slotAt({ ...S, slots: [] }, 2, 22 * 60), null);
 });
@@ -141,10 +141,10 @@ test("次の枠: 今より後に始まる、いちばん近い枠。今日の済
   const one = { ...S, slots: [S.slots[1]] };
   assert.deepEqual([nextSlot(one, 6, 12 * 60)!.daysAhead, nextSlot(one, 6, 12 * 60)!.inMin], [7, 7 * 1440 - 180]);
   assert.equal(nextSlot({ ...S, slots: [] }, 2, 0), null);
-  assert.equal(nextSlot({ ...S, categories: [] }, 2, 0), null, "カテゴリの無い枠は数えない");
+  assert.equal(nextSlot({ ...S, categories: [] }, 2, 0), null, "テーマの無い枠は数えない");
 });
 
-test("タイムラインの帯: その曜日に掛かる枠を、始まりの早い順に返す。消したカテゴリの枠は出さない", () => {
+test("タイムラインの帯: その曜日に掛かる枠を、始まりの早い順に返す。消したテーマの枠は出さない", () => {
   // 土曜: 家のこと 9:00〜11:00 と、その中のトレード 10:00〜10:30
   assert.deepEqual(bandsOn(S, 6), [
     { slotId: "b", categoryId: "home", name: "家のこと", order: 2, startMin: 540, endMin: 660 },
@@ -165,8 +165,8 @@ test("タイムラインの帯: その曜日に掛かる枠を、始まりの早
     ],
   };
   assert.deepEqual(bandsOn(mixed, 1).map((b) => b.slotId), ["early", "long", "short", "late"]);
-  assert.deepEqual(bandsOn(mixed, 1).map((b) => b.order), [3, 2, 1, 0], "色は、カテゴリの並び順で決まる");
-  // 消したカテゴリの枠と、時刻の読めない枠・長さの無い枠は出さない(保存の時に断るが、古い記録に備える)
+  assert.deepEqual(bandsOn(mixed, 1).map((b) => b.order), [3, 2, 1, 0], "色は、テーマの並び順で決まる");
+  // 消したテーマの枠と、時刻の読めない枠・長さの無い枠は出さない(保存の時に断るが、古い記録に備える)
   const broken: FrameSettings = {
     ...S,
     slots: [
@@ -205,7 +205,7 @@ test("設定の確かめ: 形を整える(余分を捨て、重なりを除き�
     rules: [
       { kind: "plan", value: " ロボット ", categoryId: "robot" },
       { kind: "plan", value: "ロボット", categoryId: "home" }, // 同じ値の2つ目は捨てる
-      { kind: "tag", value: "家事", categoryId: "gone" }, // 無いカテゴリ
+      { kind: "tag", value: "家事", categoryId: "gone" }, // 無いテーマ
       { kind: "tag", value: "", categoryId: "home" }, // 値が空
       { kind: "color", value: "赤", categoryId: "home" }, // 知らない種類
       { kind: "project", value: "private", categoryId: "home" },
@@ -213,13 +213,13 @@ test("設定の確かめ: 形を整える(余分を捨て、重なりを除き�
     slots: [
       { id: "x", categoryId: "robot", days: [4, 2, 2, 9, -1, 1.5], start: "21:00", end: "23:00" },
       { id: "x", categoryId: "home", days: [6], start: "09:00", end: "11:00" }, // ID の重なりは付け替える
-      { categoryId: "gone", days: [1], start: "09:00", end: "10:00" }, // 無いカテゴリの枠は捨てる
+      { categoryId: "gone", days: [1], start: "09:00", end: "10:00" }, // 無いテーマの枠は捨てる
       { categoryId: "home", days: [0], start: "09:00", end: "10:30" }, // ID が無ければ付ける
     ],
     junk: true,
   });
   assert.deepEqual(out.categories, [{ id: "robot", name: "ロボット" }, { id: "home", name: "家のこと" }]);
-  assert.equal(out.restId, null, "無いカテゴリは「その他」にできない");
+  assert.equal(out.restId, null, "無いテーマは「その他」にできない");
   assert.deepEqual(out.rules, [
     { kind: "plan", value: "ロボット", categoryId: "robot" },
     { kind: "project", value: "private", categoryId: "home" },
@@ -245,12 +245,12 @@ test("設定の保存: 無ければ最初の形。保存した物が返る。壊
   assert.deepEqual(getFrameSettings(), S, "断った設定は保存しない");
   getDb().run(sql`UPDATE meta SET value = '{broken' WHERE key = 'frames.settings'`);
   assert.deepEqual(getFrameSettings(), DEFAULT_FRAME_SETTINGS);
-  // JSON としては読めても、設定の形でない記録は使わない(カテゴリの無い設定で、画面が崩れないようにする)
+  // JSON としては読めても、設定の形でない記録は使わない(テーマの無い設定で、画面が崩れないようにする)
   getDb().run(sql`UPDATE meta SET value = '{"categories":[],"rules":[]}' WHERE key = 'frames.settings'`);
   assert.deepEqual(getFrameSettings(), DEFAULT_FRAME_SETTINGS);
 });
 
-test("枠の列の元: あなたの番で、Todo・Doing・判断待ちの物。カテゴリと、待たせている件数を添える", () => {
+test("枠の列の元: あなたの番で、Todo・Doing・判断待ちの物。テーマと、待たせている件数を添える", () => {
   clear();
   saveFrameSettings(S);
   const robot = mk("【ロボット】現場を決める", { dueDate: "2026-11-20", priority: 1 });
@@ -384,7 +384,7 @@ test("列に入れるか: 時刻の決まった予定は、その時刻が過ぎ
   assert.equal(inQueue(q(1, "robot", { timeBlockStart: "2026-11-10T21:40:00" }), NOW), true);
 });
 
-test("カテゴリの列: そのカテゴリの物だけを、やる順に並べる。先の時刻の予定は入れない", () => {
+test("テーマの列: そのテーマの物だけを、やる順に並べる。先の時刻の予定は入れない", () => {
   const tasks = [
     q(1, "robot"),
     q(2, "robot", { waiting: 3 }),
@@ -405,7 +405,7 @@ test("カテゴリの列: そのカテゴリの物だけを、やる順に並べ
   assert.equal(frameQueue(tasks, "robot", { date: "2026-11-12", day: 4, minutes: 600 }).find((x) => x.node.seq === 5)!.tier, "now");
 });
 
-test("枠に重なる予定: 今日の、これからの(いまの)予定で、枠の時間に掛かる物。カテゴリは問わない", () => {
+test("枠に重なる予定: 今日の、これからの(いまの)予定で、枠の時間に掛かる物。テーマは問わない", () => {
   const b = (seq: number, start: string, end: string | null, categoryId: string | null = "home") =>
     q(seq, categoryId, { timeBlockStart: `2026-11-10T${start}:00`, timeBlockEnd: end ? `2026-11-10T${end}:00` : null });
   const tasks = [
@@ -413,7 +413,7 @@ test("枠に重なる予定: 今日の、これからの(いまの)予定で、�
     b(2, "21:30", "22:00"), // いま、やっている
     b(3, "20:00", "21:00"), // もう終わった
     b(4, "23:00", "23:30"), // 枠の終わりから始まる(重ならない)
-    b(5, "22:45", "23:30", null), // 枠の終わりをまたぐ。カテゴリなし
+    b(5, "22:45", "23:30", null), // 枠の終わりをまたぐ。テーマなし
     b(6, "22:00", null), // 終わりの無い時間枠
     q(7, "robot", { timeBlockStart: "2026-11-11T22:00:00", timeBlockEnd: "2026-11-11T22:30:00" }), // 明日
     q(8, "robot"), // 時間枠なし
@@ -434,10 +434,10 @@ test("枠に重なる予定: 今日の、これからの(いまの)予定で、�
 
 test("画面の様子: 枠の中・手で始めた・次の枠・枠なし", () => {
   assert.deepEqual(frameState(S, NOW, null), { kind: "now", categoryId: "robot", startMin: 1260, endMin: 1380, leftMin: 80 });
-  // 手で始めたカテゴリは、枠の中でも外でも優先する
+  // 手で始めたテーマは、枠の中でも外でも優先する
   assert.deepEqual(frameState(S, NOW, "home"), { kind: "manual", categoryId: "home" });
   assert.deepEqual(frameState(S, { ...NOW, minutes: 600 }, "trade"), { kind: "manual", categoryId: "trade" });
-  // 無いカテゴリを覚えていたら、手で始めていない物として扱う
+  // 無いテーマを覚えていたら、手で始めていない物として扱う
   assert.equal(frameState(S, NOW, "gone").kind, "now");
   // 枠の外
   const out = frameState(S, { ...NOW, minutes: 18 * 60 + 10 }, null);

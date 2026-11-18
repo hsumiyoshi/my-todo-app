@@ -12406,8 +12406,8 @@ body {
   border-top: 1px dashed var(--border-strong);
 }
 
-/* ===== #640: カテゴリの枠(ホームの「いまの枠」と、設定の画面) ===== */
-/* カテゴリの色。並び順に割り当てる(色は選ばせない。決める事を減らす) */
+/* ===== #640: テーマの枠(ホームの「いまの枠」と、設定の画面) ===== */
+/* テーマの色。並び順に割り当てる(色は選ばせない。決める事を減らす) */
 .frame-c0 {
   --frame-c: var(--accent);
 }
@@ -12811,7 +12811,7 @@ body {
   -webkit-line-clamp: 3;
 }
 
-/* ===== #640 の段2: タイムラインに、カテゴリの枠を帯で出す ===== */
+/* ===== #640 の段2: タイムラインに、テーマの枠を帯で出す ===== */
 /* 帯は目安。予定の後ろに敷き、押せない(下の欄の「押して足す」「掴んで置く」を邪魔しない)。
    目盛りの線と予定より先に描くので、重なりの指定(z-index)は要らない */
 .frame-band {
@@ -13217,4 +13217,466 @@ button.rail-block:hover {
   white-space: nowrap;
   text-overflow: ellipsis;
   vertical-align: bottom;
+}
+
+/* テーマのページ(#736)。テーマの色は、テーマの枠と同じ .frame-c0〜5 の --frame-c を使う */
+.plans-strip-themes {
+  margin-left: 12px;
+  font-size: var(--fs-sm);
+}
+.theme-empty {
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+.theme-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--frame-c, var(--border-strong));
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+.theme-card:hover {
+  border-color: var(--border-strong);
+  border-left-color: var(--frame-c, var(--border-strong));
+}
+.theme-card-name {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+.theme-card-counts,
+.theme-card-next {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.theme-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.theme-meter-track {
+  flex: 1;
+  max-width: 200px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.theme-meter-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--frame-c, var(--accent));
+}
+.theme-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 860px;
+}
+.theme-page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 4px solid var(--frame-c, var(--border-strong));
+}
+.theme-page-head .link-btn {
+  margin-left: 0;
+  align-self: flex-start;
+  font-size: var(--fs-sm);
+}
+.theme-page-name {
+  margin: 0;
+  font-size: calc(20px * var(--fs, 1));
+}
+.theme-sec {
+  margin: 14px 0 0;
+  font-size: var(--fs-lg);
+  color: var(--text-2);
+}
+.theme-plan {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  min-width: 0;
+}
+.theme-plan-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "name count chev"
+    "purpose purpose purpose"
+    "mini mini mini";
+  gap: 4px 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-plan-name {
+  grid-area: name;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.theme-plan-purpose {
+  grid-area: purpose;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.theme-plan-count {
+  grid-area: count;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.theme-plan-chevron {
+  grid-area: chev;
+  color: var(--text-3);
+}
+.theme-plan-mini {
+  grid-area: mini;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.theme-plan-mini span {
+  width: 14px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+}
+.theme-plan-mini span.done {
+  background: var(--frame-c, var(--accent));
+  border-color: var(--frame-c, var(--accent));
+}
+.theme-plan-mini span.next {
+  border-color: var(--frame-c, var(--accent));
+  border-width: 2px;
+}
+.theme-plan-next {
+  padding: 0 12px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.theme-plan-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+.theme-plan-parent {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.theme-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.theme-note-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: var(--fs-md);
+  min-width: 0;
+}
+.theme-note-label {
+  flex: 0 0 6.5em;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.theme-note-value {
+  flex: 1 1 12em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.theme-note-empty {
+  flex: 1 1 12em;
+  color: var(--text-3);
+}
+.theme-note-edit {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.theme-note-edit input {
+  flex: 1 1 16em;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.theme-note-error {
+  flex-basis: 100%;
+  color: var(--danger-strong);
+  font-size: var(--fs-sm);
+}
+.theme-steps,
+.theme-singles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.theme-step,
+.theme-single {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: var(--fs-md);
+}
+.theme-single {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.theme-step.next {
+  background: var(--accent-soft);
+}
+.theme-step.done .theme-step-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.theme-step-mark {
+  width: 1.6em;
+  text-align: center;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.theme-step.next .theme-step-mark {
+  color: var(--accent);
+}
+.theme-step-title {
+  flex: 1 1 10em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.theme-seq {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.theme-seq:hover {
+  border-color: var(--accent);
+}
+.theme-page > .link-btn {
+  margin-left: 0;
+  align-self: flex-start;
+}
+.theme-foot {
+  margin-top: 16px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+/* 作業モード(#743)。画面を左右に分けて作業する時に、1つのタスクだけを幅いっぱいに出す。
+   手順・説明・コメントを上に、設定の欄を下にたたむ。並べ替えは、詳細の2つの列を display: contents でほどいて order で決める */
+.work-open {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.work-open:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* スマホは今の形のまま(人間が見本で決めた) */
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .work-open {
+    display: none;
+  }
+}
+.work-app {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+}
+.work-main {
+  max-width: 900px;
+  margin: 0 auto;
+  padding-block: 0 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.work-missing {
+  padding-top: 24px;
+  color: var(--text-2);
+}
+.work-head {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.work-label {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.work-head-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.work-next-none {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.detail-work {
+  display: flex;
+  flex-direction: column;
+}
+.detail-work > .detail-main,
+.detail-work > .detail-side {
+  display: contents;
+}
+.detail-work .detail-side > * {
+  order: 1;
+}
+.detail-work .work-settings-toggle,
+.detail-work .work-settings-toggle ~ * {
+  order: 2;
+}
+.detail-work.settings-closed .work-settings-toggle ~ * {
+  display: none;
+}
+/* 削除のボタンは、いちばん下。設定と一緒にたたむ */
+.detail-work > .danger-zone {
+  order: 3;
+}
+.detail-work.settings-closed > .danger-zone {
+  display: none;
+}
+.work-settings-toggle {
+  align-self: flex-start;
+  margin-top: 16px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.work-settings-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.task-steps.work-steps ol {
+  padding-left: 0;
+  list-style: none;
+}
+.work-steps-count {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.work-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.work-step.next {
+  background: var(--surface);
+}
+.work-step-check {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.work-step.next .work-step-check {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.work-step.done .work-step-check {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.work-step-text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 3px;
+  overflow-wrap: anywhere;
+}
+.work-step.done .work-step-text {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.work-steps-done {
+  margin: 8px 0 0;
+  font-weight: 600;
+  color: var(--me-text);
 }

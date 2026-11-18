@@ -96,6 +96,7 @@ ss = (await call("start_session", {})).json;
 check("answered cleared once AI touches task", !ss.answered.some((a) => a.task.id === ans.id));
 const tools = (await mcp.listTools()).tools.map((t) => t.name);
 // #114 で set_ai_digest を足して14本。#239 で get_attachments を足して21本。#382 でお返し帳の3本を足して26本。#401 でおすすめの2本を足して28本。#398 で聞き取りの2本を足して30本。#596 で定期の仕事の記録の2本を足して41本
-check("41 tools", tools.length === 41 && tools.includes("record_job_run") && tools.includes("list_job_runs") && tools.includes("bookmark_add") && tools.includes("lifelog_intake") && tools.includes("lifelog_week") && tools.includes("voice_pending") && tools.includes("voice_search") && tools.includes("get_attachments") && tools.includes("get_viewport_log") && tools.includes("get_usage_log") && tools.includes("okaeshi_list") && tools.includes("add_suggestions"), tools.join(","));
+// #736 で計画のメモを書く set_plan_note を足した(42)
+check("42 tools", tools.length === 42 && tools.includes("set_plan_note") && tools.includes("record_job_run") && tools.includes("list_job_runs") && tools.includes("bookmark_add") && tools.includes("lifelog_intake") && tools.includes("lifelog_week") && tools.includes("voice_pending") && tools.includes("voice_search") && tools.includes("get_attachments") && tools.includes("get_viewport_log") && tools.includes("get_usage_log") && tools.includes("okaeshi_list") && tools.includes("add_suggestions"), tools.join(","));
 await mcp.close();
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");
