@@ -1,6 +1,7 @@
 "use client";
 
 import { isWaitingOn } from "@/lib/place";
+import { hasSpan, inSpan, spanLabel } from "@/lib/span";
 import { useEffect, useState } from "react";
 import CopyButton from "./CopyButton";
 import PriorityChip from "./PriorityChip";
@@ -112,7 +113,15 @@ export function ParentRef({ task }: { task: ApiTask }) {
  * 予定日(やる日)。過ぎていれば「持ち越し」として橙。
  * 全画面で同じ形・色・書式にする(赤は締切超過だけに使う)
  */
-export function SchedChip({ date, today, long }: { date: string; today: string; long?: boolean }) {
+export function SchedChip({ date, today, long, task }: { date: string; today: string; long?: boolean; task?: ApiTask }) {
+  // 期間の印(#737)のある物は、期間の間は持ち越しにせず「期間 〜M/D・残りN日」と出す
+  if (task && hasSpan(task) && inSpan(task, today)) {
+    return (
+      <span className="meta-date span-chip" title="期間(予定日から締切まで)。期間の間は持ち越しにしない">
+        {spanLabel(task, today)}
+      </span>
+    );
+  }
   const carried = date < today;
   return (
     <span

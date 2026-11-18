@@ -81,6 +81,52 @@ check("the comment's copy button copies the command", (await q.evaluate(() => na
 await q.screenshot({ path: `${SP}/cb740-phone.png` });
 await ctx2.close();
 
+// 6. 2行以上の囲みは、行ごとにも写せる(人間が「コマンド1行毎にコピーできたほうがいい」と差し戻した)
+const LINE1 = "sudo apt-get update";
+const LINE2 = "sudo apt-get install -y curl";
+const LONG = `https://example.com/releases/latest/download/${"installer-".repeat(6)}Linux-x86_64.sh`;
+const multi = (await req("POST", "/api/tasks", {
+  title: "CB740 2行のコマンド",
+  status: "todo",
+  assigneeType: "human",
+  description: `\`\`\`\n${LINE1}\n\n${LINE2}\n\`\`\`\n\nwget "${LONG}"`,
+})).task;
+const ctx3 = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await ctx3.grantPermissions(["clipboard-read", "clipboard-write"], { origin: B });
+await ctx3.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+const r = await ctx3.newPage();
+r.on("pageerror", (e) => errors.push(String(e)));
+await r.goto(`${B}/tasks/${multi.id}`);
+const mblock = r.locator(".desc-render .code-block");
+await mblock.waitFor({ timeout: 10_000 });
+const lineCopies = mblock.getByRole("button", { name: "この行をコピー" });
+check("multi-line: each non-empty line has its own copy button", (await lineCopies.count()) === 2, String(await lineCopies.count()));
+await lineCopies.nth(1).click();
+await r.waitForTimeout(300);
+check("multi-line: a line button copies only that line", (await r.evaluate(() => navigator.clipboard.readText())) === LINE2, await r.evaluate(() => navigator.clipboard.readText()));
+check("multi-line: the line button does not open the editor", (await r.locator(".desc-render").count()) === 1);
+await mblock.getByRole("button", { name: "コードをコピー" }).click();
+await r.waitForTimeout(300);
+check("multi-line: the block button still copies all lines", (await r.evaluate(() => navigator.clipboard.readText())) === `${LINE1}\n\n${LINE2}`);
+// 選んで写しても、行のコピーの印の文字は混ざらない
+const selected = await mblock.locator("pre").evaluate((el) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  return sel.toString();
+});
+check("multi-line: selecting the block gives just the commands", selected === `${LINE1}\n\n${LINE2}`, JSON.stringify(selected));
+await r.evaluate(() => window.getSelection()?.removeAllRanges());
+await r.screenshot({ path: `${SP}/cb740-multi.png` });
+
+// 7. 長い URL は、見た目は「…」で縮めても、文字は全部置く(なぞって写すと、縮んだまま貼られていた)
+const link = r.locator(".desc-render a.long-url");
+check("long URL: the link keeps the whole URL as its text", (await link.textContent()) === LONG, await link.textContent());
+check("long URL: the link is shortened only by style", (await link.evaluate((el) => getComputedStyle(el).textOverflow)) === "ellipsis");
+await ctx3.close();
+
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" / "));
 await browser.close();
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");

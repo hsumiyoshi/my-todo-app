@@ -381,7 +381,7 @@ export function CardQueue({
           </div>
         )}
         <div className="weekly-meta">
-          {current.scheduledDate && <SchedChip date={current.scheduledDate} today={today} long />}
+          {current.scheduledDate && <SchedChip date={current.scheduledDate} today={today} long task={current} />}
           {current.dueDate && <DueChip date={current.dueDate} today={today} long />}
           {current.tags.map((t) => (
             <span key={t} className="chip">

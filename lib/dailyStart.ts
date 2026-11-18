@@ -1,4 +1,5 @@
 import { isWaitingOn } from "./place";
+import { inSpan } from "./span";
 
 /**
  * 今日の始め(#359)で片付ける物を選ぶ。アプリを開いた時に、締切を過ぎた物と、今日やると良い物を
@@ -18,6 +19,8 @@ export interface StartTask {
   createdAt: string;
   /** AIの報告(#459)。作業中でこの欄があれば報告待ち */
   reportedAt?: string | null;
+  /** 期間の印(#737)。期間の間は持ち越しに数えない */
+  span?: boolean | null;
 }
 
 const addDays = (date: string, days: number) => {
@@ -41,6 +44,8 @@ export function startOverdue<T extends StartTask>(tasks: T[], today: string): T[
       (t) =>
         ["todo", "doing", "backlog"].includes(t.status) &&
         mine(t) &&
+        // 期間の印(#737)のある物は、期間の間は持ち越しにしない(終わりの日を過ぎたら締切超過に入る)
+        !inSpan(t, today) &&
         ((t.dueDate !== null && t.dueDate < today) ||
           ((t.status === "todo" || t.status === "doing") && t.scheduledDate !== null && t.scheduledDate < today))
     )

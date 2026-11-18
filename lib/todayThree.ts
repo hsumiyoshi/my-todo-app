@@ -1,5 +1,6 @@
 import { planLabel } from "./planLabel";
 import { isWaitingOn } from "./place";
+import { inSpan } from "./span";
 
 /**
  * 今日の3つ(#730)。毎朝、アプリが出す案を押して選び、「これでいく」で1日の3つを決める。
@@ -59,6 +60,8 @@ export interface ThreeTask {
   priority: number | null;
   createdAt: string;
   reportedAt?: string | null;
+  /** 期間の印(#737) */
+  span?: boolean | null;
 }
 
 /** 今週・今年の目標。カテゴリ(時間の枠の設定のカテゴリ)ごとに1つ */
@@ -105,6 +108,8 @@ export function rankOf(t: ThreeTask, date: string, leftover: Set<string>, goals:
     return { rank: 0, reason: t.dueDate < date ? `締切超過 ${md(t.dueDate)}` : t.dueDate === date ? "締切 今日" : `締切 ${md(t.dueDate)}` };
   }
   if (t.timeBlockStart?.startsWith(date)) return { rank: 1, reason: `今日 ${t.timeBlockStart.slice(11, 16).replace(/^0/, "")}` };
+  // 期間の印(#737)のある物は、期間の間は「今日の予定」にしない(毎朝の案を埋めないように)
+  if (inSpan(t, date)) return { rank: 6, reason: `期間中 〜${md(t.dueDate!)}` };
   if (t.scheduledDate && t.scheduledDate <= date) return { rank: 1, reason: t.scheduledDate === date ? "今日の予定" : `予定 ${md(t.scheduledDate)} から` };
   if (leftover.has(t.id)) return { rank: 2, reason: "昨日の残り" };
   if (linksGoal(t, goals)) return { rank: 3, reason: "今週の目標" };

@@ -358,7 +358,7 @@ export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDE
                   {task.waiting}件が待つ
                 </span>
               )}
-              {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />}
+              {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} task={task} />}
               {task.dueDate && <DueChip date={task.dueDate} today={today} />}
             </span>
           </div>

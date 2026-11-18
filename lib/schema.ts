@@ -52,6 +52,11 @@ export const tasks = sqliteTable("tasks", {
   steps: text("steps"),
   /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない(開き直すと戻る)。付け外しは人間だけ(lib/pins.ts) */
   pinnedAt: text("pinned_at"),
+  /**
+   * 期間の印(#737)。予定日を始まり、締切を終わりとする、日をまたぐタスク(2週間の取り組み・会議の期間など)。
+   * 期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す(lib/span.ts)
+   */
+  span: integer("span", { mode: "boolean" }).notNull().default(false),
 });
 
 export const activityLog = sqliteTable("activity_log", {
