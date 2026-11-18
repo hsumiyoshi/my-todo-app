@@ -2001,6 +2001,22 @@ const MUTANTS = [
   ["lib/aiFeed.ts","(t) => t.phase === \"ask\" || t.phase === \"review\" || t.phase === \"replied\" ||","(t) => t.phase === \"ask\" || t.phase === \"review\" ||","#714: 返事待ちを、窓と上限から外さない(古い返事待ちが消える)"],
   ["lib/waitOn.ts","review: reports.filter((id) => !waiting.has(id) && !replied.has(id)).length,","review: reports.filter((id) => !waiting.has(id)).length,","#714: 返事待ちも、あなたの番の数に入れる"],
   ["lib/deps.ts","  if (isReportPending(t)) return !awaitingAiReply([t.id]).has(t.id);","  if (isReportPending(t)) return true;","#714: 依存図で、返事待ちもあなたの番にする"],
+  ["components/trayFilter.ts",".filter(([, n]) => n >= CHIP_MIN)",".filter(([, n]) => n >= 1)","#729: 1件だけの計画・タグにもボタンを出す"],
+  ["components/trayFilter.ts","return [...list(plans, \"plan\"), ...list(tags, \"tag\")];","return [...list(tags, \"tag\"), ...list(plans, \"plan\")];","#729: タグを計画より先に出す"],
+  ["components/trayFilter.ts","for (const tag of new Set(t.tags))","for (const tag of t.tags)","#729: 同じタグを2回数える"],
+  ["components/trayFilter.ts","const norm = (s: string) => s.normalize(\"NFKC\").toLowerCase();","const norm = (s: string) => s.toLowerCase();","#729: 全角と半角をそろえずに探す"],
+  ["components/trayFilter.ts","if (num && task.seq !== null && String(task.seq) === num[1]) return true;","if (num && task.seq !== null && String(task.seq).startsWith(num[1])) return true;","#729: 番号の頭だけで当てる"],
+  ["components/trayFilter.ts","return words.every((w) => {","return words.some((w) => {","#729: 語のどれか1つで当てる"],
+  ["components/trayFilter.ts","if (kind === \"plan\" && planLabel(task.title) !== label) return false;","if (kind === \"plan\" && !task.title.includes(label)) return false;","#729: 題名の途中の【】も計画と見る"],
+  ["components/trayFilter.ts","const label = rest.join(\":\");","const label = rest[0];","#729: 名前の : から後を落とす"],
+  ["components/trayFilter.ts","if (r < restRank || filtering) {","if (r < restRank) {","#729: 絞っている時も計画の見出しに分ける(当たった物がたたんだ中に隠れる)"],
+  ["components/trayFilter.ts","if (list.length < PLAN_GROUP_MIN) {","if (list.length < 1) {","#729: 1件だけの計画にも見出しを作る"],
+  ["components/trayFilter.ts","tasks: [...list].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)) });","tasks: list });","#729: 計画の中を番号の順に並べない"],
+  ["components/trayFilter.ts","plans.sort((a, b) => byPriorityThenDate(head(a), head(b)) || a.label.localeCompare(b.label, \"ja\"));","","#729: 計画の並びを優先度・日で決めない"],
+  ["components/trayFilter.ts","label: plans.length ? \"単発\" : rankLabels[r]","label: \"単発\"","#729: 計画が無い時も「単発」と呼ぶ"],
+  ["components/trayFilter.ts","tasks: singles.sort(byPriorityThenDate) });","tasks: singles });","#729: 単発を優先度・日の順に並べない"],
+  ["components/trayFilter.ts","return ds.length ? ds.sort()[0] : null;","return ds.length ? ds[0] : null;","#729: いちばん早い日でなく、締切を取る"],
+  ["components/trayFilter.ts","(soonestDate(a) ?? \"9999\").localeCompare(soonestDate(b) ?? \"9999\") ||","","#729: 同じ優先度の時に日の順にしない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

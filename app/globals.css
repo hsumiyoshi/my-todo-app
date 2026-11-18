@@ -565,6 +565,117 @@ textarea {
   margin-left: auto;
 }
 
+/* 未スケジュールを探す欄・絞るボタン・計画の見出し(#729)。PC の列では、探す欄とボタンを列の上に残す */
+.tray-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.unscheduled-tray .tray-filters {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: 4px;
+  background: var(--bg);
+}
+.tray-sheet .tray-filters {
+  margin: 0 4px 6px;
+}
+.tray-sheet .tray-filters .tray-sheet-search {
+  margin: 0;
+}
+.tray-search {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.tray-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tray-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.tray-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tray-chip.more {
+  border-style: dashed;
+}
+.tray-chip-n {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.tray-chip.on .tray-chip-n {
+  color: inherit;
+}
+/* 計画の見出しは押して開く・たたむ。見出しの文字の形は、ほかの区切りと同じ */
+.tray-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tray-plan-head:hover .tray-plan-name {
+  color: var(--text);
+}
+.tray-plan-caret {
+  flex-shrink: 0;
+  width: 1em;
+}
+.tray-plan-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tray-plan-n {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.tray-sheet-group.tray-plan-head {
+  min-height: 40px;
+  border-top: 1px solid var(--border);
+}
+.tray-card-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
 .time-block.struck .block-title {
   text-decoration: line-through;
   color: var(--text-3);
