@@ -15,6 +15,8 @@ import { PinIcon, togglePin } from "./PinList";
 import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks } from "./PhotoPicks";
 import { STEPS_LABEL, stepsPlain } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
+import WorkHead, { enterWork } from "./WorkHead";
+import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { canHandOver, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
@@ -216,10 +218,13 @@ export default function TaskDetail({
   id,
   initial,
   onClose,
+  work = false,
 }: {
   id: string;
   initial?: ApiTask;
   onClose?: () => void;
+  /** 作業モード(#743)。手順・説明・コメントを上に、設定は下にたたむ(app/work) */
+  work?: boolean;
 }) {
   const router = useRouter();
   // 一覧から渡されたデータで即描画し、履歴だけ後から取得する(モーダルの体感速度対策)
@@ -350,6 +355,8 @@ export default function TaskDetail({
       mountedRef.current = false;
     };
   }, []);
+  // 作業モード(#743)の設定の欄(状態・日付・関連資料・サブタスク)。はじめは、たたむ
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // 詳細セクションは値が入っている場合に開いた状態で始める
   const [moreOpen, setMoreOpen] = useState(
     !!(initial && (initial.project || initial.tags.length || initial.estimateMin || initial.acceptance || initial.waitingFor))
@@ -1064,9 +1071,18 @@ export default function TaskDetail({
   })();
 
   // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
+  // 作業モード(#743)では、手順・説明・コメントを上に置き、設定の欄を下にたたむ(並べ替えは CSS の .detail-work)
   return (
-    <div className="detail-cols">
+    <div className={`detail-cols${work ? ` detail-work${settingsOpen ? "" : " settings-closed"}` : ""}`}>
       <div className="detail-main">
+      {work && (
+        <WorkHead
+          task={task}
+          status={form.status}
+          canComplete={!isReportPending(task) && !["archived", "waiting"].includes(form.status)}
+          onComplete={() => setField("status", "done")}
+        />
+      )}
       <div className="modal-head">
         {task?.seq != null && (
           <>
@@ -1109,6 +1125,20 @@ export default function TaskDetail({
           >
             <PinIcon size={12} />
             {task.pinnedAt ? "ピン留め中" : "ピン"}
+          </button>
+        )}
+        {/* 作業モード(#743)。画面を左右に分けて作業する時に、このタスクだけを幅いっぱいに出す。スマホは今の形のまま(CSS で隠す) */}
+        {!work && (
+          <button
+            type="button"
+            className="work-open"
+            title="このタスクだけを、画面の幅いっぱいに出します(手順に済みの印を付けられます)"
+            onClick={() => {
+              onClose?.();
+              enterWork(router, task);
+            }}
+          >
+            作業モード
           </button>
         )}
         {saveState !== "idle" && (
@@ -1191,7 +1221,8 @@ export default function TaskDetail({
           手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
           直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い)。
           行の中の開く先はリンクに、打つ物は押すとコピーできる形にする。見出しの横で、手順の全部もコピーできる(#671) */}
-      {!!task?.steps?.length && (
+      {work && !!task?.steps?.length && <WorkSteps taskId={task.id} steps={task.steps} />}
+      {!work && !!task?.steps?.length && (
         <div className="task-steps" aria-label={STEPS_LABEL}>
           <div className="task-steps-head">
             <span className="task-steps-label">{STEPS_LABEL}</span>
@@ -1246,6 +1277,12 @@ export default function TaskDetail({
         >
           <CommentBody text={form.description} />
         </div>
+      )}
+      {/* 作業モード(#743)の設定の欄。この印より後ろ(状態・日付・受け入れ条件・関連資料・サブタスク・前提・写真)を、たたむ */}
+      {work && (
+        <button type="button" className="work-settings-toggle" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((v) => !v)}>
+          {settingsOpen ? "▾" : "▸"} 設定(状態・日付・関連資料・サブタスク)
+        </button>
       )}
       <div className="meta-row">
         {/* 他者待ちは誰(何)を待っているかを常に見せる(畳んだ欄の中だと催促したい時に分からない) */}

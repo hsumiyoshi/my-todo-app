@@ -2066,6 +2066,16 @@ const MUTANTS = [
   ["lib/themes.ts","theme.plans.push({ ...p, note: notes.get(p.key) ?? null });","theme.plans.push({ ...p, note: null });","#736: 計画のメモを付けない"],
   ["app/api/plans/note/route.ts","    if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });\n","","#736: おかしいメモで400を返さない"],
   ["app/api/plans/note/route.ts","  if (!actor) return NextResponse.json({ error: \"unauthorized\" }, { status: 401 });\n","","#736: 鍵の違う物もメモを書ける"],
+  ["lib/workMode.ts","Number.isInteger(x) && x >= 0 && x < count","Number.isInteger(x) && x >= 0","#743: 手順の数より後の印も残す"],
+  ["lib/workMode.ts","for (let i = 0; i < count; i++) if (!checked.includes(i)) return i;","for (let i = count - 1; i >= 0; i--) if (!checked.includes(i)) return i;","#743: 次の手順を下から探す"],
+  ["lib/workMode.ts"," && t.assigneeType !== \"ai\" && "," && ","#743: AIの担当も今日の次に出す"],
+  ["lib/workMode.ts"," && !isWaitingOn(t) && "," && ","#743: 他者待ちも今日の次に出す"],
+  ["lib/workMode.ts"," && !(t.status === \"doing\" && t.reportedAt);",";","#743: 報告待ちも今日の次に出す"],
+  ["lib/workMode.ts","if (t.timeBlockStart?.startsWith(today)) return [0, t.timeBlockStart];","if (t.timeBlockStart?.startsWith(today)) return [2, t.timeBlockStart];","#743: 時刻のある物を後ろにする"],
+  ["lib/workMode.ts"," && !hasSpan(t)) return [1, t.scheduledDate];",") return [1, t.scheduledDate];","#743: 期間の物も予定日の段に入れる"],
+  ["lib/workMode.ts"," || (a.t.priority ?? 9) - (b.t.priority ?? 9)","","#743: 同じ段の中で優先度を見ない"],
+  ["lib/workMode.ts","    const after = ordered.slice(at + 1).find((t) => t.id !== currentId);\n    if (after) return after;\n","","#743: 今のタスクの位置を見ず、いつも先頭を開く"],
+  ["lib/workMode.ts","`/work/${t.seq ?? t.id}`","`/work/${t.id}`","#743: 番号があっても ID で開く"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

@@ -13513,3 +13513,170 @@ button.rail-block:hover {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+
+/* 作業モード(#743)。画面を左右に分けて作業する時に、1つのタスクだけを幅いっぱいに出す。
+   手順・説明・コメントを上に、設定の欄を下にたたむ。並べ替えは、詳細の2つの列を display: contents でほどいて order で決める */
+.work-open {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.work-open:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* スマホは今の形のまま(人間が見本で決めた) */
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .work-open {
+    display: none;
+  }
+}
+.work-app {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+}
+.work-main {
+  max-width: 900px;
+  margin: 0 auto;
+  padding-block: 0 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.work-missing {
+  padding-top: 24px;
+  color: var(--text-2);
+}
+.work-head {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.work-label {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.work-head-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.work-next-none {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.detail-work {
+  display: flex;
+  flex-direction: column;
+}
+.detail-work > .detail-main,
+.detail-work > .detail-side {
+  display: contents;
+}
+.detail-work .detail-side > * {
+  order: 1;
+}
+.detail-work .work-settings-toggle,
+.detail-work .work-settings-toggle ~ * {
+  order: 2;
+}
+.detail-work.settings-closed .work-settings-toggle ~ * {
+  display: none;
+}
+/* 削除のボタンは、いちばん下。設定と一緒にたたむ */
+.detail-work > .danger-zone {
+  order: 3;
+}
+.detail-work.settings-closed > .danger-zone {
+  display: none;
+}
+.work-settings-toggle {
+  align-self: flex-start;
+  margin-top: 16px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.work-settings-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.task-steps.work-steps ol {
+  padding-left: 0;
+  list-style: none;
+}
+.work-steps-count {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.work-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.work-step.next {
+  background: var(--surface);
+}
+.work-step-check {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.work-step.next .work-step-check {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.work-step.done .work-step-check {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.work-step-text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 3px;
+  overflow-wrap: anywhere;
+}
+.work-step.done .work-step-text {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.work-steps-done {
+  margin: 8px 0 0;
+  font-weight: 600;
+  color: var(--me-text);
+}
