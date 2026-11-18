@@ -74,7 +74,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
   let suggestion: ThreeOverview["suggestion"] = null;
   if (!plan?.decidedAt) {
     const rows = getDb().select().from(tasks).where(notInArray(tasks.status, ["done", "archived"])).all();
-    const info = new Map(rows.map((r) => [r.id, { title: r.title, tags: parseTags(r.tags), project: r.project }]));
+    const info = new Map(rows.map((r) => [r.id, { id: r.id, parentId: r.parentId, title: r.title, tags: parseTags(r.tags), project: r.project }]));
     const list: ThreeTask[] = rows.map((r) => ({
       id: r.id,
       seq: r.seq,

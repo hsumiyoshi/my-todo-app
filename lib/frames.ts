@@ -4,6 +4,7 @@ import { tasks } from "./schema";
 import { dependencyGraph } from "./deps";
 import { planLabel } from "./planLabel";
 import { categoryOf, DEFAULT_FRAME_SETTINGS, validateFrameSettings, type FrameSettings, type RuleKind } from "./frameRules";
+import { readThemeFixes } from "./themeFixes";
 
 /**
  * テーマの枠(#640)の、台帳の側。設定は meta に1件で持つ(タスクの表は変えない。合わなければ、設定を消すだけで元に戻る)。
@@ -12,8 +13,8 @@ import { categoryOf, DEFAULT_FRAME_SETTINGS, validateFrameSettings, type FrameSe
 
 const META_KEY = "frames.settings";
 
-/** 設定。まだ保存していなければ、最初の形(テーマ4つ・枠なし) */
-export function getFrameSettings(): FrameSettings {
+/** 保存した設定だけ(手で直した紐づけは添えない)。まだ保存していなければ、最初の形(テーマ4つ・枠なし) */
+function storedFrameSettings(): FrameSettings {
   const raw = getDb().get<{ value: string } | undefined>(sql`SELECT value FROM meta WHERE key = ${META_KEY}`)?.value;
   if (!raw) return DEFAULT_FRAME_SETTINGS;
   try {
@@ -23,11 +24,26 @@ export function getFrameSettings(): FrameSettings {
   }
 }
 
-/** 設定を確かめて保存する。おかしい所があれば FrameSettingsError を投げる */
+/** 手で直したテーマ(#752)を、設定に添える。テーマを決める所は、どれもこの形を使う。直しが無ければ添えない */
+function withFixes(settings: FrameSettings): FrameSettings {
+  const f = readThemeFixes();
+  if (Object.keys(f.tasks).length === 0 && Object.keys(f.labels).length === 0) return settings;
+  return { ...settings, fixes: { tasks: f.tasks, labels: f.labels } };
+}
+
+/** 設定(手で直したテーマを添えた形) */
+export function getFrameSettings(): FrameSettings {
+  return withFixes(storedFrameSettings());
+}
+
+/**
+ * 設定を確かめて保存する。おかしい所があれば FrameSettingsError を投げる。
+ * 手で直したテーマ(fixes)は、届いても保存しない(別に持つ。lib/themeFixes.ts)。返す時は添える
+ */
 export function saveFrameSettings(input: unknown): FrameSettings {
   const settings = validateFrameSettings(input);
   getDb().run(sql`INSERT INTO meta (key, value) VALUES (${META_KEY}, ${JSON.stringify(settings)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
-  return settings;
+  return withFixes(settings);
 }
 
 const parseTags = (raw: string | null): string[] => {
@@ -45,6 +61,8 @@ export const FRAME_STATUSES = ["todo", "doing", "waiting"];
 
 export interface FrameTask {
   id: string;
+  /** 親(手で直したテーマを、親から受け継ぐのに使う。#752) */
+  parentId: string | null;
   seq: number | null;
   title: string;
   status: string;
@@ -72,7 +90,7 @@ export function frameTasks(settings: FrameSettings = getFrameSettings()): FrameT
   if (mine.length === 0) return [];
   const rows = new Map(
     getDb()
-      .select({ id: tasks.id, tags: tasks.tags, timeBlockStart: tasks.timeBlockStart, timeBlockEnd: tasks.timeBlockEnd })
+      .select({ id: tasks.id, parentId: tasks.parentId, tags: tasks.tags, timeBlockStart: tasks.timeBlockStart, timeBlockEnd: tasks.timeBlockEnd })
       .from(tasks)
       .where(inArray(tasks.id, mine.map((n) => n.id)))
       .all()
@@ -81,8 +99,10 @@ export function frameTasks(settings: FrameSettings = getFrameSettings()): FrameT
   return mine.map((n) => {
     const row = rows.get(n.id);
     const tags = parseTags(row?.tags ?? null);
+    const parentId = row?.parentId ?? null;
     return {
       id: n.id,
+      parentId,
       seq: n.seq,
       title: n.title,
       status: n.status,
@@ -94,7 +114,7 @@ export function frameTasks(settings: FrameSettings = getFrameSettings()): FrameT
       waiting: n.waiting,
       timeBlockStart: row?.timeBlockStart ?? null,
       timeBlockEnd: row?.timeBlockEnd ?? null,
-      categoryId: categoryOf({ title: n.title, tags, project: n.project }, settings),
+      categoryId: categoryOf({ id: n.id, parentId, title: n.title, tags, project: n.project }, settings),
     };
   });
 }

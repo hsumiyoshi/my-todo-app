@@ -26,6 +26,16 @@ export interface FrameSlot {
   start: string;
   end: string;
 }
+/**
+ * 人間がテーマのページで手で直したテーマ(#752)。ルールより先に効く。
+ * 設定とは別に台帳に持ち(lib/themeFixes.ts)、読む時に設定へ添える。設定の画面の保存では消えない
+ */
+export interface ThemeFixMap {
+  /** タスクの ID → テーマ。親に付けた物は、子(親子の計画の段)にも効く */
+  tasks: Record<string, string>;
+  /** 計画名(題名の頭の【名前】)→ テーマ */
+  labels: Record<string, string>;
+}
 export interface FrameSettings {
   /** 並び順が、同じ種類のルールが重なった時の強さ(上が先) */
   categories: FrameCategory[];
@@ -33,6 +43,8 @@ export interface FrameSettings {
   restId: string | null;
   rules: FrameRule[];
   slots: FrameSlot[];
+  /** 手で直したテーマ(#752)。読む時だけ添える(保存する設定には入れない) */
+  fixes?: ThemeFixMap;
 }
 
 /** ルールの種類。細かい物から見る(計画名 → タグ → プロジェクト) */
@@ -62,6 +74,9 @@ export const DEFAULT_FRAME_SETTINGS: FrameSettings = {
 };
 
 export interface CategorizedTask {
+  /** 手で直したテーマ(#752)を引くのに使う。無ければ、ルールだけで決める */
+  id?: string;
+  parentId?: string | null;
   title: string;
   tags: string[];
   project: string | null;
@@ -81,10 +96,18 @@ export function ruleValues(t: CategorizedTask, kind: RuleKind): string[] {
  * タスクのテーマ。計画名 → タグ → プロジェクトの順にルールを見て、最初に当たったテーマにする。
  * 細かい物を先に見るのは、広いルール(プロジェクト)の中から、一部の計画だけを別のテーマへ出せるようにするため。
  * 同じ種類のルールが2つ当たった時(タグが2つ、など)は、並びが上のテーマにする。
- * どれにも当たらなければ「その他」(restId)。無ければ null
+ * どれにも当たらなければ「その他」(restId)。無ければ null。
+ * 人間が手で直したテーマ(#752)は、ルールより先に効く。順は、そのタスク → 親(親子の計画の段) → 計画名。
+ * 消したテーマを指す直しは、無い物として扱う
  */
 export function categoryOf(t: CategorizedTask, s: FrameSettings): string | null {
   const order = new Map(s.categories.map((c, i) => [c.id, i]));
+  const fixed = (c: string | undefined) => (c && order.has(c) ? c : null);
+  const byTask = (t.id ? fixed(s.fixes?.tasks[t.id]) : null) ?? (t.parentId ? fixed(s.fixes?.tasks[t.parentId]) : null);
+  if (byTask) return byTask;
+  const label = planLabel(t.title);
+  const byLabel = label ? fixed(s.fixes?.labels[label]) : null;
+  if (byLabel) return byLabel;
   for (const kind of RULE_KINDS) {
     const values = new Set(ruleValues(t, kind));
     const hit = s.rules

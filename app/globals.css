@@ -14079,3 +14079,53 @@ span.three-title {
 .today-three.folded {
   padding-block: 6px;
 }
+
+/* テーマと計画の紐づけを手で直す(#752)。テーマのページの計画・段・計画に入っていないタスクに置く */
+.theme-fix-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.theme-plan-body > .theme-fix-row {
+  display: flex;
+  margin-bottom: 8px;
+}
+.theme-fix-pick {
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.theme-fix-leave {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}
+.chip.theme-fixed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 設定の画面の「手で直した物」 */
+.frames-fixes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.frames-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.frames-fix-what {
+  flex: 1 1 16em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

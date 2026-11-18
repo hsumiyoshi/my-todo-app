@@ -43,6 +43,8 @@ export interface ThemeSummary {
 const SINGLE_STATUSES = ["todo", "doing", "waiting"];
 
 interface Classifiable {
+  id?: string;
+  parentId?: string | null;
   title: string;
   tags: string[];
   project: string | null;
@@ -86,9 +88,13 @@ export function themeOverview(settings: FrameSettings = getFrameSettings()): The
   const db = getDb();
   const info = new Map(
     (stepIds.length
-      ? db.select({ id: tasks.id, title: tasks.title, tags: tasks.tags, project: tasks.project }).from(tasks).where(inArray(tasks.id, stepIds)).all()
+      ? db
+          .select({ id: tasks.id, parentId: tasks.parentId, title: tasks.title, tags: tasks.tags, project: tasks.project })
+          .from(tasks)
+          .where(inArray(tasks.id, stepIds))
+          .all()
       : []
-    ).map((r) => [r.id, { title: r.title, tags: parseTags(r.tags), project: r.project }])
+    ).map((r) => [r.id, { id: r.id, parentId: r.parentId, title: r.title, tags: parseTags(r.tags), project: r.project }])
   );
   const notes = planNotes(plans.map((p) => p.key));
   const singlesRows = db
@@ -103,6 +109,7 @@ export function themeOverview(settings: FrameSettings = getFrameSettings()): The
       priority: tasks.priority,
       tags: tasks.tags,
       project: tasks.project,
+      parentId: tasks.parentId,
     })
     .from(tasks)
     .where(and(inArray(tasks.status, SINGLE_STATUSES), stepIds.length ? notInArray(tasks.id, stepIds) : undefined))
@@ -114,14 +121,14 @@ export function themeOverview(settings: FrameSettings = getFrameSettings()): The
   const pick = (id: string | null) => (id && byId.get(id)) || none;
 
   for (const p of plans) {
-    const steps = p.steps.map((s) => info.get(s.id)).filter((x): x is Classifiable => !!x);
+    const steps: Classifiable[] = p.steps.flatMap((s) => info.get(s.id) ?? []);
     const theme = pick(planTheme(steps, settings));
     theme.plans.push({ ...p, note: notes.get(p.key) ?? null });
     theme.done += p.done;
     theme.total += p.total;
   }
   for (const r of singlesRows) {
-    const theme = pick(categoryOf({ title: r.title, tags: parseTags(r.tags), project: r.project }, settings));
+    const theme = pick(categoryOf({ id: r.id, parentId: r.parentId, title: r.title, tags: parseTags(r.tags), project: r.project }, settings));
     theme.singles.push({
       id: r.id,
       seq: r.seq,

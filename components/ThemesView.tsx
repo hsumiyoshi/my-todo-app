@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { openTask } from "./taskActions";
+import { openTask, showToast } from "./taskActions";
 import { FRAME_COLORS } from "./FrameCard";
 import { fmtShort } from "./dates";
 import type { ThemePlan, ThemeSummary, SingleTask } from "@/lib/themes";
@@ -20,7 +20,43 @@ import { dayOf, weekOf } from "@/lib/todayThree";
 interface Data {
   themes: ThemeSummary[];
   categories: { id: string; name: string }[];
+  /** 人間が手で直した物(#752)。印を付けるのに使う */
+  fixed?: { tasks: string[]; labels: string[]; plans: string[] };
 }
+
+/**
+ * 紐づけを手で直す(#752)。テーマのページの計画・段・計画に入っていないタスクから使う。
+ * 直した物は、AIの自動の決まりより先に効き、AIは上書きしない(サーバーが守る)
+ */
+interface FixCtx {
+  data: Data;
+  /** 今開いているテーマ(「テーマなし」は null) */
+  theme: ThemeSummary;
+  run: (body: Record<string, string>, done: string) => Promise<void>;
+}
+const Fix = createContext<FixCtx | null>(null);
+
+/** 計画に入れられる計画: 同じテーマの、【名前】と親子の計画(前提のつながりは、前提の欄でつなぐ) */
+const joinable = (t: ThemeSummary) => t.plans.filter((p) => p.kind !== "deps");
+
+/** テーマを選ぶ欄。選ぶとすぐ直す(今のテーマは出さない) */
+function ThemePick({ label, onPick }: { label: string; onPick: (categoryId: string) => void }) {
+  const ctx = useContext(Fix)!;
+  return (
+    <select className="theme-fix-pick" value="" aria-label={label} onChange={(e) => e.target.value && onPick(e.target.value)}>
+      <option value="">テーマを変える…</option>
+      {ctx.data.categories
+        .filter((c) => c.id !== ctx.theme.id)
+        .map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+    </select>
+  );
+}
+
+const FixedChip = () => <span className="chip theme-fixed">手で直した</span>;
 
 /** URL に使うテーマの ID。どのテーマにも入らない物は "none" */
 const slug = (t: ThemeSummary) => t.id ?? "none";
@@ -204,6 +240,17 @@ function NoteLine({ plan, field, onSaved }: { plan: ThemePlan; field: NoteField;
 
 function PlanCard({ plan, onSaved }: { plan: ThemePlan; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
+  const ctx = useContext(Fix);
+  const fixed = ctx?.data.fixed;
+  const planFixed =
+    !!fixed &&
+    (plan.kind === "label"
+      ? fixed.labels.includes(plan.title)
+      : plan.kind === "parent"
+        ? !!plan.parentId && fixed.tasks.includes(plan.parentId)
+        : plan.steps.length > 0 && plan.steps.every((s) => fixed.tasks.includes(s.id)));
+  // 前提のつながりの計画は、段の出入りをここでは扱わない(前提の欄で直す)
+  const canLeave = plan.kind !== "deps";
   return (
     <section className={`theme-plan ${open ? "open" : ""}`} aria-label={`計画 ${planName(plan)}`}>
       <button type="button" className="theme-plan-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -217,6 +264,7 @@ function PlanCard({ plan, onSaved }: { plan: ThemePlan; onSaved: () => void }) {
         <span className="theme-plan-count">
           済み {plan.done} / {plan.total}
         </span>
+        {planFixed && <FixedChip />}
         <span className="theme-plan-chevron" aria-hidden>
           {open ? "▾" : "▸"}
         </span>
@@ -228,6 +276,14 @@ function PlanCard({ plan, onSaved }: { plan: ThemePlan; onSaved: () => void }) {
       )}
       {open && (
         <div className="theme-plan-body">
+          {ctx && (
+            <div className="theme-fix-row">
+              <ThemePick
+                label={`${planName(plan)} のテーマを変える`}
+                onPick={(c) => void ctx.run({ action: "planTheme", plan: plan.key, categoryId: c }, "計画のテーマを変えました")}
+              />
+            </div>
+          )}
           {plan.parentId && (
             <div className="theme-plan-parent">
               親のタスク <SeqLink id={plan.parentId} seq={plan.parentSeq} />
@@ -252,6 +308,17 @@ function PlanCard({ plan, onSaved }: { plan: ThemePlan; onSaved: () => void }) {
                   {s.blocked && !done && <span className="chip">前提待ち</span>}
                   <span className="chip">{s.assigneeType === "ai" ? "AI" : "あなた"}</span>
                   {s.dueDate && !done && <span className="chip">締切 {fmtShort(s.dueDate)}</span>}
+                  {ctx?.data.fixed?.plans.includes(s.id) && <FixedChip />}
+                  {ctx && canLeave && (
+                    <button
+                      type="button"
+                      className="link-btn theme-fix-leave"
+                      aria-label={`${s.seq !== null ? `#${s.seq}` : s.title} を計画から外す`}
+                      onClick={() => void ctx.run({ action: "leave", taskId: s.id, plan: plan.key }, "計画から外しました")}
+                    >
+                      計画から外す
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -263,6 +330,9 @@ function PlanCard({ plan, onSaved }: { plan: ThemePlan; onSaved: () => void }) {
 }
 
 function SingleRow({ t }: { t: SingleTask }) {
+  const ctx = useContext(Fix);
+  const plans = ctx ? joinable(ctx.theme) : [];
+  const name = t.seq !== null ? `#${t.seq}` : t.title;
   return (
     <li className="theme-single">
       <SeqLink id={t.id} seq={t.seq} />
@@ -270,6 +340,27 @@ function SingleRow({ t }: { t: SingleTask }) {
       {t.assigneeType === "ai" && <span className="chip">AI</span>}
       {t.dueDate && <span className="chip">締切 {fmtShort(t.dueDate)}</span>}
       {!t.dueDate && t.scheduledDate && <span className="chip">予定 {fmtShort(t.scheduledDate)}</span>}
+      {ctx && (ctx.data.fixed?.tasks.includes(t.id) || ctx.data.fixed?.plans.includes(t.id)) && <FixedChip />}
+      {ctx && (
+        <span className="theme-fix-row">
+          <ThemePick label={`${name} のテーマを変える`} onPick={(c) => void ctx.run({ action: "theme", taskId: t.id, categoryId: c }, "テーマを変えました")} />
+          {plans.length > 0 && (
+            <select
+              className="theme-fix-pick theme-fix-join"
+              value=""
+              aria-label={`${name} を計画に入れる`}
+              onChange={(e) => e.target.value && void ctx.run({ action: "join", taskId: t.id, plan: e.target.value }, "計画に入れました")}
+            >
+              <option value="">計画に入れる…</option>
+              {plans.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {planName(p)}
+                </option>
+              ))}
+            </select>
+          )}
+        </span>
+      )}
     </li>
   );
 }
@@ -304,7 +395,21 @@ function GoalsBlock({ goals, id }: { goals: Goals; id: string }) {
 function ThemePage({ data, theme, goals, reload }: { data: Data; theme: ThemeSummary; goals: Goals | null; reload: () => void }) {
   const [allSingles, setAllSingles] = useState(false);
   const singles = allSingles ? theme.singles : theme.singles.slice(0, SINGLE_SHOW);
+  const run = async (body: Record<string, string>, done: string) => {
+    try {
+      const res = await fetch("/api/themes/fix", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (!res.ok) {
+        showToast({ text: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "直せませんでした", tone: "error" });
+        return;
+      }
+      showToast({ text: `${done}(テーマの設定の「手で直した物」から戻せます)` });
+    } catch {
+      showToast({ text: "直せませんでした。接続を確かめてください", tone: "error" });
+    }
+    reload();
+  };
   return (
+    <Fix.Provider value={{ data, theme, run }}>
     <div className={`theme-page ${colorOf(data, theme.id)}`}>
       <div className="theme-page-head">
         <Link href="/themes" className="link-btn">
@@ -332,9 +437,10 @@ function ThemePage({ data, theme, goals, reload }: { data: Data; theme: ThemeSum
         </button>
       )}
       <p className="theme-foot">
-        テーマの名前と、どのタスクをどのテーマに入れるかは、<Link href="/frames">テーマの設定</Link>で変えます。
+        テーマの名前と、どのタスクをどのテーマに入れるかは、<Link href="/frames">テーマの設定</Link>で変えます。1件ずつ直す時は、計画やタスクの「テーマを変える」を使います。
       </p>
     </div>
+    </Fix.Provider>
   );
 }
 

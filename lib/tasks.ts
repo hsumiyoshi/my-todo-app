@@ -27,6 +27,8 @@ import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 import { normText, searchTokens } from "./graphSearch";
 import { normalizeSteps } from "./stepRules";
+import { planLabel } from "./planLabel";
+import { planPinOf } from "./themeFixes";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -1440,6 +1442,15 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     }
     if (patch.waitingFor !== undefined && (patch.status === undefined || patch.status === "waiting")) {
       throw new ValidationError("判断待ちの間は待ち相手を変えられません(質問は ask_human で出す)");
+    }
+  }
+  // 人間がテーマのページで計画に入れた・外したタスク(#752)は、AIが計画の出入り(題名の頭の【名前】と親)を書き換えない
+  if (patch.title !== undefined || patch.parentId !== undefined) {
+    const pinned = planPinOf(existing.id);
+    const labelChanged = patch.title !== undefined && planLabel(patch.title) !== planLabel(existing.title);
+    const parentChanged = patch.parentId !== undefined && (patch.parentId || null) !== (existing.parentId ?? null);
+    if (pinned && (labelChanged || parentChanged)) {
+      throw new ValidationError("このタスクの計画は、人間がテーマのページで手で直しました。題名の頭の【名前】と親は変えられません(変えたい時は ask_human で提案してください)");
     }
   }
   // 報告待ち(#459)は人間が選ぶまで、AIは状態も欄も動かさない(報告と違う中身を人間が選ぶことになる)
