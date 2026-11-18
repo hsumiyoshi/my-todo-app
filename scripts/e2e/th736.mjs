@@ -140,7 +140,9 @@ try {
   await lines.nth(2).getByRole("textbox").press("Escape");
   check("memo: Escape closes the input", (await lines.nth(2).getByRole("textbox").count()) === 0);
   await lines.nth(0).getByRole("button", { name: "目的を書き直す" }).click();
-  await lines.nth(0).getByRole("textbox").fill("あ".repeat(200));
+  // 201字を打つと、200字で止まる
+  await lines.nth(0).getByRole("textbox").fill("");
+  await lines.nth(0).getByRole("textbox").pressSequentially("あ".repeat(201), { delay: 0 });
   check("memo: the input stops at 200 characters", ((await lines.nth(0).getByRole("textbox").inputValue()) ?? "").length === 200);
   await lines.nth(0).getByRole("button", { name: "やめる" }).click();
   await p.screenshot({ path: `${SP}/th736-page.png` });
@@ -196,6 +198,9 @@ try {
   await qPlan.locator(".theme-plan-head").click();
   const overflow = await q.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("phone: the theme page does not scroll sideways", overflow <= 0, String(overflow));
+  // 長い題名は、行の中で折り返す(はみ出して切れない)
+  const clipped = await q.locator(".theme-single .theme-step-title").first().evaluate((el) => el.scrollWidth - el.clientWidth);
+  check("phone: a long title wraps inside its row", clipped <= 1, String(clipped));
   await q.screenshot({ path: `${SP}/th736-phone.png` });
   await phone.close();
 
