@@ -3,7 +3,9 @@
     "allow": [
       "mcp__my-todo__start_session",
       "mcp__github__merge_pull_request",
-      "Bash(bash scripts/deploy-fly.sh *)"
+      "Bash(bash scripts/deploy-fly.sh *)",
+      "Bash(git commit *)",
+      "Bash(git push -q -u origin claude/custom-todo-requirements-83n10p)"
     ]
   }
 }
