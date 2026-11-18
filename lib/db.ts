@@ -285,6 +285,10 @@ function createDb(): DB {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }
   }
+  // 期間の印(#737)。0/1 で持つ(drizzle の boolean)
+  if (!columns.some((c) => c.name === "span")) {
+    sqlite.exec("ALTER TABLE tasks ADD COLUMN span INTEGER NOT NULL DEFAULT 0");
+  }
   // 既存の完了済みタスクのcompleted_byを履歴(status_change→done)から復元(NULLのみ埋める冪等処理)
   sqlite.exec(`
     UPDATE tasks SET completed_by = (

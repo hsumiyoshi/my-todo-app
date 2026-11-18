@@ -13132,3 +13132,67 @@ button.rail-block:hover {
   border: 1px solid var(--border);
   opacity: 0.85;
 }
+
+/* ---- 期間の印(#737) ----
+   予定日を始まり、締切を終わりとする、日をまたぐタスク。期間の間は持ち越しにせず、ホームの「期間中」に1行だけ出す */
+.meta-date.span-chip {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.span-toggle {
+  gap: 4px;
+  cursor: pointer;
+}
+.span-toggle input {
+  margin: 0;
+}
+.span-toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.cal-span-row {
+  display: grid;
+  grid-template-columns: 40px repeat(7, minmax(0, 1fr));
+  gap: 2px 0;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border);
+}
+.cal-span-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+  margin: 0 2px;
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.cal-span-bar.cut-start {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: 0;
+}
+.cal-span-bar.cut-end {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-right: 0;
+}
+.cal-span-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cal-span-end {
+  flex-shrink: 0;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}

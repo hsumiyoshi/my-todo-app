@@ -314,6 +314,8 @@ const TASK_FIELDS = z.object({
   waitingFor: opt(z.string().max(500)),
   sortOrder: opt(z.number().finite()),
   recur: opt(z.string().max(16)),
+  // 期間の印(#737)。予定日と締切の両方がそろった時だけ効く(lib/span.ts)
+  span: opt(z.boolean()),
   // recurFrom(繰り返しの前の回)は入力で受けない。台帳が次回分を作る時だけ内部で付ける
   // (受けると、偽の次回分で人間の日課の連なりに割り込めた)
 });
@@ -633,6 +635,8 @@ export interface TaskInput {
   sortOrder?: number;
   /** 繰り返し(day / weekday / week / month / <N>d / <N>w / <N>m / dow:135 / nth:22。lib/recur.ts)。空文字で解除 */
   recur?: string;
+  /** 期間の印(#737)。予定日を始まり、締切を終わりにする。両方そろった時だけ効く */
+  span?: boolean;
 }
 
 // monthend = 毎月末日、lastbizday = 毎月の最終営業日(土日・祝日を除いた月の最後の日)
@@ -1300,6 +1304,7 @@ export function createTask(
     steps: stepsColumn(input.steps),
     // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)
     pinnedAt: null,
+    span: !!input.span,
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
@@ -1748,6 +1753,7 @@ export function updateTask(
   if (patch.acceptance !== undefined) assign("acceptance", patch.acceptance || null);
   if (patch.links !== undefined) assign("links", JSON.stringify(patch.links ?? []));
   if (patch.steps !== undefined) assign("steps", stepsColumn(patch.steps));
+  if (patch.span !== undefined) assign("span", !!patch.span);
   if (patch.waitingFor !== undefined) assign("waitingFor", patch.waitingFor || null);
   if (patch.sortOrder !== undefined) assign("sortOrder", patch.sortOrder ?? null);
   if (patch.recur !== undefined) {

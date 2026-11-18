@@ -37,6 +37,7 @@ import {
   todayLocal,
 } from "./TimelinePane";
 import { ALLDAY_ROWS, datedOn, pairOf, type DatedPair } from "@/lib/datedItems";
+import { hasSpan } from "@/lib/span";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 import FrameBands, { useFrameSettings } from "./FrameBands";
 import { useNow } from "./useNow";
@@ -103,6 +104,42 @@ function itemsOn(tasks: ApiTask[], day: string): DayItem[] {
 }
 
 const struckOf = (t: ApiTask) => t.status === "done" || t.status === "archived";
+
+/**
+ * 週の「期間」の行(#737)。期間の印のあるタスクを、始まり(予定日)から終わり(締切)まで、日の列をまたぐ帯で出す。
+ * 週の外へはみ出す所は、週の端で切る。済んだ物・Archive は出さない
+ */
+function SpanRow({ tasks, days, onEdit }: { tasks: ApiTask[]; days: string[]; onEdit: (task: ApiTask) => void }) {
+  const first = days[0];
+  const last = days[days.length - 1];
+  const spans = tasks.filter((t) => hasSpan(t) && !struckOf(t) && t.scheduledDate! <= last && t.dueDate! >= first);
+  if (spans.length === 0) return null;
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  return (
+    <div className="cal-span-row" role="group" aria-label="期間のタスク">
+      <div className="cal-gutter cal-allday-label" style={{ gridRow: `1 / span ${spans.length}` }}>
+        期間
+      </div>
+      {spans.map((t, i) => {
+        const from = days.indexOf(t.scheduledDate! < first ? first : t.scheduledDate!);
+        const to = days.indexOf(t.dueDate! > last ? last : t.dueDate!);
+        return (
+          <button
+            key={t.id}
+            type="button"
+            className={`cal-span-bar ${t.scheduledDate! < first ? "cut-start" : ""} ${t.dueDate! > last ? "cut-end" : ""}`}
+            style={{ gridColumn: `${from + 2} / ${to + 3}`, gridRow: i + 1 }}
+            title={`${t.title}(期間 ${md(t.scheduledDate!)}〜${md(t.dueDate!)})`}
+            onClick={() => onEdit(t)}
+          >
+            <span className="cal-span-title">{t.title}</span>
+            <span className="cal-span-end">〜{md(t.dueDate!)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** 済んだ物の数の札。押すと、隠した完了を出す・しまう */
 function DoneToggle({ count, open, onToggle }: { count: number; open: boolean; onToggle: () => void }) {
@@ -506,11 +543,13 @@ function WeekGrid({
       </div>
       {/* 時刻の無い物は、格子の上の終日の欄に出す。格子へドラッグすると時間枠になる。
           予定日の行と締切の行に分け、札に相手の日付を添える(同じ件が2つ並び、どちらが本体か分からなかった。#454) */}
+      {/* 期間の印(#737)のある物は、始まりから終わりまで横に伸びた帯で出す(予定・締切の行には重ねない) */}
+      <SpanRow tasks={tasks} days={days} onEdit={onEdit} />
       {ALLDAY_ROWS.map(({ kind, label, name }) => (
         <div key={kind} className={`cal-allday cal-row-${kind}`} role="group" aria-label={name}>
           <div className="cal-gutter cal-allday-label">{label}</div>
           {days.map((day) => {
-            const items = itemsOn(tasks, day).filter((it) => it.kind === kind);
+            const items = itemsOn(tasks, day).filter((it) => it.kind === kind && !hasSpan(it.task));
             const done = items.filter((it) => struckOf(it.task)).length;
             return (
               <div key={day} className="cal-allday-cell">

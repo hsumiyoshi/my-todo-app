@@ -1,6 +1,7 @@
 "use client";
 
 import ReferenceHint from "./ReferenceHint";
+import { inSpan } from "@/lib/span";
 import { isWaitingOn } from "@/lib/place";
 import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -43,11 +44,12 @@ interface StaleItem {
   task: ApiTask;
 }
 
-type GroupKey = "overdue" | "today" | "tomorrow" | "anytime" | "week" | "nextweek" | "later" | "waiting";
+type GroupKey = "overdue" | "today" | "span" | "tomorrow" | "anytime" | "week" | "nextweek" | "later" | "waiting";
 
 const GROUP_LABELS: Record<GroupKey, string> = {
   overdue: "締切超過",
   today: "今日",
+  span: "期間中",
   tomorrow: "明日",
   anytime: "日付なし",
   week: "今週",
@@ -57,7 +59,8 @@ const GROUP_LABELS: Record<GroupKey, string> = {
 };
 
 /** 「日付なし」(日付の無い次の行動と Inbox)は明日の直後に置く。今週・来週より先に目に入れる */
-const GROUP_ORDER: GroupKey[] = ["overdue", "today", "tomorrow", "anytime", "week", "nextweek", "later", "waiting"];
+// 「期間中」(#737)は今日の直後。期間の間は持ち越しにせず、ここに1行ずつ出す
+const GROUP_ORDER: GroupKey[] = ["overdue", "today", "span", "tomorrow", "anytime", "week", "nextweek", "later", "waiting"];
 
 /**
  * 最初から畳んでおくグループ(先の話は、開いた瞬間の視界を占めない)。
@@ -208,6 +211,7 @@ export default function HorizonView() {
   const groups: Record<GroupKey, ApiTask[]> = {
     overdue: [],
     today: [],
+    span: [],
     tomorrow: [],
     anytime: [],
     week: [],
@@ -235,6 +239,8 @@ export default function HorizonView() {
     // それ以外の人を待っている物は、日付に関係なく「待ち」に集める(催促を1か所で済ませる)
     if (t.status === "waiting" || isWaitingOn(t)) return "waiting";
     if (!d) return "anytime";
+    // 期間の印(#737)のある物は、期間の間は「期間中」に置く(毎日の持ち越しにしない)。終わりの日は今日に出る
+    if (inSpan(t, today)) return "span";
     if (d <= today) return "today"; // 予定日を過ぎた物も今日に持ち越す
     if (d === tomorrow) return "tomorrow";
     if (d <= weekEnd) return "week";
@@ -498,7 +504,7 @@ export default function HorizonView() {
                             {task.timeBlockEnd && `–${task.timeBlockEnd.slice(11, 16).replace(/^0/, "")}`}
                           </span>
                         ) : (
-                          task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} />
+                          task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} task={task} />
                         )}
                         {task.dueDate && <DueChip date={task.dueDate} today={today} />}
                         {/* 動かすのは予定日(やる日)。締切は過ぎている時だけやる日に揃える(締切超過に残り続けないように) */}

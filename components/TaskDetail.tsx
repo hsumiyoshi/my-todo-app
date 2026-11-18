@@ -136,6 +136,8 @@ function formFrom(t: ApiTask) {
     waitingFor: t.waitingFor ?? "",
     links: t.links.join("\n"),
     recur: t.recur ?? "",
+    // 期間の印(#737)。フォームは文字で持つ("1" か "")
+    span: t.span ? "1" : "",
     // 時間枠は時刻だけを入力させる。日付は置いてある日(無ければ予定日・締切・今日)に合わせる
     blockDate: t.timeBlockStart?.slice(0, 10) ?? "",
     blockStart: t.timeBlockStart?.slice(11, 16) ?? "",
@@ -185,6 +187,7 @@ const EMPTY_FORM = {
   waitingFor: "",
   links: "",
   recur: "",
+  span: "",
   blockDate: "",
   blockStart: "",
   blockEnd: "",
@@ -494,6 +497,7 @@ export default function TaskDetail({
         .map((l) => l.trim())
         .filter(Boolean),
       recur: f.recur,
+      span: f.span === "1",
     };
     // キー順を固定してlastSavedRefとの文字列比較を安定させる
     const out: Record<string, unknown> = {};
@@ -1340,6 +1344,16 @@ export default function TaskDetail({
           締切
           <input type="date" value={form.dueDate} onChange={set("dueDate")} />
         </label>
+        {/* 期間の印(#737)。予定日と締切の両方がある時だけ出す。期間の間は毎日の持ち越しに出さない */}
+        {form.scheduledDate && form.dueDate && form.scheduledDate < form.dueDate && (
+          <label
+            className={`meta-chip span-toggle ${form.span === "1" ? "on" : ""}`}
+            title="予定日から締切までを期間にする。期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す"
+          >
+            <input type="checkbox" checked={form.span === "1"} onChange={(e) => setField("span", e.target.checked ? "1" : "")} />
+            期間にする
+          </label>
+        )}
         <label className="meta-chip" title="優先度">
           <select value={form.priority} onChange={set("priority")}>
             <option value="">P: なし</option>

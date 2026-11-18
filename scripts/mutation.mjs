@@ -2033,6 +2033,15 @@ const MUTANTS = [
   ["components/todayRail.ts",".sort((a, b) => a.start - b.start)[0] ?? null;","[0] ?? null;","#732: 次を一番早い物にしない"],
   ["components/todayRail.ts","return pathname.startsWith(\"/timeline\") || pathname.startsWith(\"/login\");","return pathname.startsWith(\"/login\");","#732: 日のタイムラインの画面でも出す"],
   ["components/todayRail.ts","`${Math.floor(min / 60)}:${String(min % 60).padStart(2, \"0\")}`","`${Math.floor(min / 60)}:${min % 60}`","#732: 分を2桁にしない"],
+  ["lib/span.ts","return !!t.span && !!t.scheduledDate && !!t.dueDate && t.scheduledDate <= t.dueDate;","return !!t.span && !!t.scheduledDate && !!t.dueDate;","#737: 予定日が締切より後でも印を効かせる"],
+  ["lib/span.ts","return !!t.span && !!t.scheduledDate && !!t.dueDate && t.scheduledDate <= t.dueDate;","return !!t.scheduledDate && !!t.dueDate && t.scheduledDate <= t.dueDate;","#737: 印が無くても、予定日と締切があれば期間にする"],
+  ["lib/span.ts","return hasSpan(t) && t.scheduledDate! <= day && day < t.dueDate!;","return hasSpan(t) && t.scheduledDate! <= day && day <= t.dueDate!;","#737: 終わりの日も期間に入れる(締切 今日に出ない)"],
+  ["lib/span.ts","return hasSpan(t) && t.scheduledDate! <= day && day < t.dueDate!;","return hasSpan(t) && day < t.dueDate!;","#737: 始まりの前も期間に入れる"],
+  ["lib/span.ts","return Math.round(ms / 86_400_000);","return Math.round(ms / 86_400_000) + 1;","#737: 残りの日数を1つ多く数える"],
+  ["lib/dailyStart.ts","        !inSpan(t, today) &&\n","","#737: 期間の物も、決め直しに数える"],
+  ["lib/todayThree.ts","  if (inSpan(t, date)) return { rank: 6, reason: `期間中 〜${md(t.dueDate!)}` };\n","","#737: 期間の物を、今日の3つの「今日の予定」にする"],
+  ["lib/tasks.ts","  if (patch.span !== undefined) assign(\"span\", !!patch.span);\n","","#737: 更新で印を残さない"],
+  ["lib/tasks.ts","    span: !!input.span,\n","    span: false,\n","#737: 起票で印を残さない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
