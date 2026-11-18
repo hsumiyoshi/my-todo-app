@@ -2,7 +2,7 @@ import { nextSlot, slotAt, type FrameSettings, type NextSlot } from "./frameRule
 import { rankTurns, type Rankable, type TurnTier } from "./turnRank";
 
 /**
- * カテゴリの枠(#640)の「いま」: 今の枠・カテゴリの列・枠に重なる予定を、見ている人の時計から決める。
+ * テーマの枠(#640)の「いま」: 今の枠・テーマの列・枠に重なる予定を、見ている人の時計から決める。
  * 「今日」と「今の時刻」は端末で決まるので、画面で計算する。ここには、時計を受け取る決まりだけを置く(テストから時刻を渡せる)
  */
 
@@ -39,7 +39,7 @@ export function inQueue(t: Pick<QueueTask, "timeBlockStart" | "timeBlockEnd">, n
   return !end || end.slice(0, 16) <= stamp(now);
 }
 
-/** カテゴリの列: そのカテゴリの、列に入れる物を、やる順(lib/turnRank.ts。依存図と同じ)に並べる */
+/** テーマの列: そのテーマの、列に入れる物を、やる順(lib/turnRank.ts。依存図と同じ)に並べる */
 export function frameQueue<T extends QueueTask>(tasks: T[], categoryId: string, now: Clock): { node: T; tier: TurnTier }[] {
   return rankTurns(tasks.filter((t) => t.categoryId === categoryId && inQueue(t, now)), now.date);
 }
@@ -53,7 +53,7 @@ export interface FixedBlock {
 }
 
 /**
- * 枠の時間に重なる、時刻の決まった予定(今日の分。カテゴリは問わない)。予定を先に扱うので、枠の中で先に見せる。
+ * 枠の時間に重なる、時刻の決まった予定(今日の分。テーマは問わない)。予定を先に扱うので、枠の中で先に見せる。
  * もう終わった時刻の物は出さない(列に戻っている)。始まりの早い順
  */
 export function blocksIn(tasks: QueueTask[], now: Clock, startMin: number, endMin: number): FixedBlock[] {
@@ -79,8 +79,8 @@ export type FrameState =
   | { kind: "none" };
 
 /**
- * 画面に出す様子。手で始めたカテゴリ(manualId)がある間は、枠の中でも外でも、そのカテゴリを出す(時刻がずれた日のため)。
- * 無いカテゴリを指していれば、手で始めていない物として扱う
+ * 画面に出す様子。手で始めたテーマ(manualId)がある間は、枠の中でも外でも、そのテーマを出す(時刻がずれた日のため)。
+ * 無いテーマを指していれば、手で始めていない物として扱う
  */
 export function frameState(s: FrameSettings, now: Clock, manualId: string | null): FrameState {
   if (manualId && s.categories.some((c) => c.id === manualId)) return { kind: "manual", categoryId: manualId };

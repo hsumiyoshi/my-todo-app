@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-// #640: カテゴリの枠。カテゴリごとに週の枠を決め、その時間に、ホームの「いまの枠」へ、そのカテゴリのタスクをやる順で出す。
+// #640: テーマの枠。テーマごとに週の枠を決め、その時間に、ホームの「いまの枠」へ、そのテーマのタスクをやる順で出す。
 // 時刻で変わる画面なので、ブラウザの時計を止めて確かめる(2030年1月8日 火曜 21:40。ほかのテストのタスクの日付と重ならない先の日)
 // scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -76,13 +76,13 @@ const closeModal = async (page = p) => {
 };
 const pickOptions = async (page = p) => (await cardOf(page).locator(".frame-pick option").allTextContents()).map((s) => s.trim());
 
-// --- 初めの形: 枠は無い。カテゴリは4つ ---
+// --- 初めの形: 枠は無い。テーマは4つ ---
 await home();
 check("pc: the clock is held at the test time", (await p.evaluate(() => new Date().getHours() * 60 + new Date().getMinutes())) === 21 * 60 + 40);
 check("pc: with no frames, the card says so", (await text(cardOf().locator(".frame-sub"))).startsWith("枠の時間が、まだ決まっていません。"), await text(cardOf().locator(".frame-sub")));
 check("pc: the card offers the four first categories", same((await pickOptions()).map((s) => s.replace(/\(\d+件\)$/, "")), ["いま始める…", "トレード", "ロボット", "家のこと", "その他"]), JSON.stringify(await pickOptions()));
 check("pc: without frames there is no queue yet", (await cardOf().locator(".frame-rows").count()) === 0);
-const byAi = await api("PUT", "/api/frames", { categories: [{ id: "x", name: "AIのカテゴリ" }], restId: null, rules: [], slots: [] }, BIZ);
+const byAi = await api("PUT", "/api/frames", { categories: [{ id: "x", name: "AIのテーマ" }], restId: null, rules: [], slots: [] }, BIZ);
 check("an AI key cannot change the frames", byAi.status === 403, String(byAi.status));
 
 // --- 設定の画面 ---
@@ -113,18 +113,18 @@ await p.getByLabel("トレードを下へ").click();
 check("pc: a category moves down", same(await catNames(), ["ロボット", "トレード", "家のこと", "その他"]), JSON.stringify(await catNames()));
 await p.getByLabel("トレードを上へ").click();
 check("pc: and back up", same(await catNames(), ["トレード", "ロボット", "家のこと", "その他"]));
-// カテゴリを足す・消す
-await p.getByRole("button", { name: "カテゴリを足す" }).click();
-check("pc: a category can be added", (await catNames()).length === 5 && (await catNames())[4] === "カテゴリ5", JSON.stringify(await catNames()));
-// 消すカテゴリに枠があれば、その枠も一緒に消える(持ち主の無い枠を、画面に残さない)
+// テーマを足す・消す
+await p.getByRole("button", { name: "テーマを足す" }).click();
+check("pc: a category can be added", (await catNames()).length === 5 && (await catNames())[4] === "テーマ5", JSON.stringify(await catNames()));
+// 消すテーマに枠があれば、その枠も一緒に消える(持ち主の無い枠を、画面に残さない)
 await p.getByRole("button", { name: "枠を足す" }).click();
-await p.getByLabel("枠1のカテゴリ").selectOption({ label: "カテゴリ5" });
+await p.getByLabel("枠1のテーマ").selectOption({ label: "テーマ5" });
 check("pc: a frame can belong to the new category", (await p.locator(".frames-slot").count()) === 1);
-await p.getByLabel("カテゴリ5を消す").click();
+await p.getByLabel("テーマ5を消す").click();
 check("pc: and removed, together with its frame", (await catNames()).length === 4 && (await p.locator(".frames-slot").count()) === 0, `${(await catNames()).length} / ${await p.locator(".frames-slot").count()}`);
 // 枠を足す。曜日を入れずに保存すると、どこが違うかを言って断る
 await p.getByRole("button", { name: "枠を足す" }).click();
-await p.getByLabel("枠1のカテゴリ").selectOption({ label: "ロボット" });
+await p.getByLabel("枠1のテーマ").selectOption({ label: "ロボット" });
 await saveBtn.click();
 await settle();
 check("pc: a frame without a weekday is refused with the reason", (await state()) === "「ロボット」の枠に、曜日が入っていません" && (await p.locator(".frames-state.error").count()) === 1, await state());
@@ -135,11 +135,11 @@ check("pc: the weekday chip turns on", (await p.locator('[aria-label="枠1の曜
 check("pc: a new frame starts at 21:00 to 23:00", (await p.getByLabel("枠1の始まり").inputValue()) === "21:00" && (await p.getByLabel("枠1の終わり").inputValue()) === "23:00");
 // トレードは明日の 21:00〜22:30、家のことは土曜の朝
 await p.getByRole("button", { name: "枠を足す" }).click();
-await p.getByLabel("枠2のカテゴリ").selectOption({ label: "トレード" });
+await p.getByLabel("枠2のテーマ").selectOption({ label: "トレード" });
 await p.locator('[aria-label="枠2の曜日"] .frames-day', { hasText: DAY_LABELS[(DAY + 1) % 7] }).click();
 await p.getByLabel("枠2の終わり").fill("22:30");
 await p.getByRole("button", { name: "枠を足す" }).click();
-await p.getByLabel("枠3のカテゴリ").selectOption({ label: "家のこと" });
+await p.getByLabel("枠3のテーマ").selectOption({ label: "家のこと" });
 await p.locator('[aria-label="枠3の曜日"] .frames-day', { hasText: "土" }).click();
 await p.getByLabel("枠3の始まり").fill("09:00");
 await p.getByLabel("枠3の終わり").fill("11:00");
@@ -195,9 +195,9 @@ await settle();
 check("pc: the appointment opens its task", (await title()) === APPT.title, await title());
 await closeModal();
 
-// --- 手で始める(ほかのカテゴリ) ---
+// --- 手で始める(ほかのテーマ) ---
 const opts = await pickOptions();
-check("pc: the picker offers the other categories with queue sizes", opts[0] === "ほかのカテゴリ…" && opts.includes("トレード(2件)") && opts.includes("家のこと(1件)") && !opts.some((o) => o.startsWith("ロボット")), JSON.stringify(opts));
+check("pc: the picker offers the other categories with queue sizes", opts[0] === "ほかのテーマ…" && opts.includes("トレード(2件)") && opts.includes("家のこと(1件)") && !opts.some((o) => o.startsWith("ロボット")), JSON.stringify(opts));
 await cardOf().locator(".frame-pick select").selectOption({ label: "家のこと(1件)" });
 await settle();
 check("pc: a picked category is started by hand", (await text(cardOf().locator(".frame-title"))) === "家のこと を始めています" && (await text(cardOf().locator(".frame-sub"))) === "手で始めた ・ 列に 1件", `${await text(cardOf().locator(".frame-title"))} / ${await text(cardOf().locator(".frame-sub"))}`);

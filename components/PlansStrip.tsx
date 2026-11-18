@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { actorInfo } from "./types";
 import { openTask } from "./taskActions";
@@ -79,6 +80,10 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
       <button className="plans-strip-head" aria-expanded={open} onClick={toggle}>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> 走っている計画 <b>{plans.length}</b>
       </button>
+      {/* テーマごとに、計画の目的・切り方・計画に入っていないタスクを見る(#736) */}
+      <Link href="/themes" className="link-btn plans-strip-themes">
+        テーマで見る
+      </Link>
       {open && (
         <ul className="plans-list">
           {plans.map((p) => {

@@ -56,6 +56,7 @@ import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
+import { planKeyFor, setPlanNote } from "@/lib/planNotes";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 import { REPORT_RULES_BRIEF, reportProblems, reportRejection } from "@/lib/reportRules";
@@ -156,7 +157,7 @@ const taskFieldShapes = {
     .string()
     .optional()
     .describe(
-      "親タスクのID。指定するとそのタスクのサブタスクになる(空文字で外す)。段は作った順に並び、人間のホームに「走っている計画」として出る。何段かある仕事は、サブタスクにしなくても、題名の頭に同じ【計画名】を付ければ計画として出る"
+      "親タスクのID。指定するとそのタスクのサブタスクになる(空文字で外す)。段は作った順に並び、人間のホームに「走っている計画」として出る。何段かある仕事は、サブタスクにしなくても、題名の頭に同じ【計画名】を付ければ計画として出る。計画を作ったら、set_plan_note で目的・終わりの形・切り方の考えを書く(人間のテーマのページに出る。#736)"
     ),
   recur: z
     .string()
@@ -921,6 +922,28 @@ const handler = createMcpHandler(
             return { task: v.task, blockedBy: v.detail!.blockedBy, nextStep: `前提 ${pre} が終わるまで着手しないでください` };
           });
         return ok({ tasks, ...(reask.length ? { reask } : {}), ...(blocked.length ? { blocked } : {}) });
+      }
+    );
+
+    server.registerTool(
+      "set_plan_note",
+      {
+        description:
+          "計画のメモを書く(#736)。計画ごとに「目的」(何のための計画か)・「終わりの形」(どうなったら終わりか)・「切り方の考え」(なぜこの段に分けたか)を1行ずつ。人間のテーマのページで、計画の段の上に出る。何段かの計画を作った時(サブタスクを作った時・題名の頭に同じ【計画名】を付けて何件か作った時)は、必ず書く。plan は計画の呼び方: 「【展示会】」か「展示会」(題名の頭の【名前】の計画)、「#123」(サブタスクを持つ親の番号。親でなければ、そのタスクの【名前】の計画)。渡した欄だけを変える。空文字で消す。3つとも空になるとメモを消す。1欄200字まで・改行は1行にまとめる",
+        inputSchema: {
+          plan: z.string().describe("計画の呼び方。「【展示会】」「展示会」「#123」"),
+          purpose: z.string().optional().describe("目的(何のための計画か。1行)"),
+          finish: z.string().optional().describe("終わりの形(どうなったら終わりか。1行)"),
+          why: z.string().optional().describe("切り方の考え(なぜこの段に分けたか。1行)"),
+        },
+      },
+      async ({ plan, purpose, finish, why }) => {
+        try {
+          const key = planKeyFor(plan);
+          return ok({ key, note: setPlanNote(key, { purpose, finish, why }, writer()) });
+        } catch (e) {
+          return fail(e);
+        }
       }
     );
 

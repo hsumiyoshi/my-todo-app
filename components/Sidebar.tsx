@@ -211,6 +211,15 @@ export default function Sidebar() {
           <span className="nav-label">依存図</span>
         </Link>
         <Link
+          href="/themes"
+          className={`nav-item ${pathname.startsWith("/themes") ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="1.5" y="2" width="13" height="3.5" rx="1" /><rect x="1.5" y="7" width="8" height="3" rx="1" /><rect x="1.5" y="11.5" width="10.5" height="3" rx="1" />
+          </svg>
+          <span className="nav-label">テーマ</span>
+        </Link>
+        <Link
           href="/reference"
           className={`nav-item ${pathname === "/reference" ? "active" : ""}`}
         >

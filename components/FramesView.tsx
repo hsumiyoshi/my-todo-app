@@ -39,10 +39,10 @@ interface FramesData {
 const newId = (prefix: string) => `${prefix}${Math.random().toString(36).slice(2, 8)}`;
 
 /**
- * カテゴリの枠の設定(#640)。決めるのは3つ。
- * 1. カテゴリ(名前と並び)。どのルールにも当たらないタスクを入れる先(「その他」)を1つ選べる
- * 2. ルール。今あるタスクの計画名・タグ・プロジェクトを、カテゴリに割り当てる(打ち込まずに選ぶ)
- * 3. 週の枠。カテゴリごとに「何曜の、何時から何時」
+ * テーマの枠の設定(#640)。決めるのは3つ。
+ * 1. テーマ(名前と並び)。どのルールにも当たらないタスクを入れる先(「その他」)を1つ選べる
+ * 2. ルール。今あるタスクの計画名・タグ・プロジェクトを、テーマに割り当てる(打ち込まずに選ぶ)
+ * 3. 週の枠。テーマごとに「何曜の、何時から何時」
  * 「保存する」を押すまで、ホームの「いまの枠」は変わらない。件数は、書きかけの設定で数え直して出す
  */
 export default function FramesView() {
@@ -82,7 +82,7 @@ export default function FramesView() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  /** 書きかけの設定で数え直した、カテゴリごとの件数(あなたの番のタスク) */
+  /** 書きかけの設定で数え直した、テーマごとの件数(あなたの番のタスク) */
   const counts = useMemo(() => {
     const map = new Map<string | null, number>();
     if (data && draft) for (const t of data.tasks) map.set(categoryOf(t, draft), (map.get(categoryOf(t, draft)) ?? 0) + 1);
@@ -99,7 +99,7 @@ export default function FramesView() {
   const cats = draft.categories;
   const colorOf = (id: string) => `frame-c${Math.max(0, cats.findIndex((c) => c.id === id)) % FRAME_COLORS}`;
 
-  // ---- カテゴリ ----
+  // ---- テーマ ----
   const rename = (id: string, name: string) => edit({ categories: cats.map((c) => (c.id === id ? { ...c, name: name.slice(0, MAX_NAME) } : c)) });
   const move = (i: number, by: number) => {
     const next = [...cats];
@@ -107,7 +107,7 @@ export default function FramesView() {
     next.splice(i + by, 0, c);
     edit({ categories: next });
   };
-  const addCategory = () => edit({ categories: [...cats, { id: newId("c"), name: `カテゴリ${cats.length + 1}` }] });
+  const addCategory = () => edit({ categories: [...cats, { id: newId("c"), name: `テーマ${cats.length + 1}` }] });
   const removeCategory = (id: string) =>
     edit({
       categories: cats.filter((c) => c.id !== id),
@@ -160,7 +160,7 @@ export default function FramesView() {
   return (
     <>
       <div className="page-header">
-        <h1 className="view-title">カテゴリの枠</h1>
+        <h1 className="view-title">テーマの枠</h1>
         <div className="header-tools">
           <Link href="/" className="header-link">
             ホームへ
@@ -169,11 +169,11 @@ export default function FramesView() {
         </div>
       </div>
       <p className="frames-lead">
-        カテゴリごとに、やる時間の枠を決めます。枠の時間にホームを開くと、そのカテゴリのタスクが、やる順に出ます。タスクを1件ずつ時刻に置く必要はありません。
+        テーマごとに、やる時間の枠を決めます。枠の時間にホームを開くと、そのテーマのタスクが、やる順に出ます。タスクを1件ずつ時刻に置く必要はありません。
       </p>
 
-      <section className="frames-section" aria-label="カテゴリ">
-        <h2 className="frames-title">1. カテゴリ</h2>
+      <section className="frames-section" aria-label="テーマ">
+        <h2 className="frames-title">1. テーマ</h2>
         <p className="frames-note">件数は、あなたの番のタスク(Todo・Doing・判断待ち)の数です。下のルールを変えると、その場で数え直します。</p>
         <ul className="frames-cats">
           {cats.map((c, i) => (
@@ -184,10 +184,10 @@ export default function FramesView() {
                 value={c.name}
                 maxLength={MAX_NAME}
                 onChange={(e) => rename(c.id, e.target.value)}
-                aria-label={`カテゴリ${i + 1}の名前`}
+                aria-label={`テーマ${i + 1}の名前`}
               />
               <span className="frames-cat-count">{counts.get(c.id) ?? 0}件</span>
-              <label className="frames-rest" title="どのルールにも当たらないタスクを、このカテゴリに入れる">
+              <label className="frames-rest" title="どのルールにも当たらないタスクを、このテーマに入れる">
                 <input type="radio" name="frames-rest" checked={draft.restId === c.id} onChange={() => edit({ restId: c.id })} />
                 当たらない物を入れる
               </label>
@@ -207,21 +207,21 @@ export default function FramesView() {
         </ul>
         <div className="frames-row-actions">
           <button type="button" className="btn" disabled={cats.length >= MAX_CATEGORIES} onClick={addCategory}>
-            カテゴリを足す
+            テーマを足す
           </button>
           {draft.restId !== null && (
             <button type="button" className="link-btn" onClick={() => edit({ restId: null })}>
               「当たらない物を入れる」を外す
             </button>
           )}
-          {unsorted > 0 && <span className="frames-unsorted">どのカテゴリにも入らないタスク: {unsorted}件</span>}
+          {unsorted > 0 && <span className="frames-unsorted">どのテーマにも入らないタスク: {unsorted}件</span>}
         </div>
       </section>
 
       <section className="frames-section" aria-label="ルール">
         <h2 className="frames-title">2. ルール</h2>
         <p className="frames-note">
-          今あるタスクの値を、カテゴリに割り当てます。計画名 → タグ → プロジェクトの順に見て、最初に当たったカテゴリに入ります。件数は、終わっていないタスクの数です。
+          今あるタスクの値を、テーマに割り当てます。計画名 → タグ → プロジェクトの順に見て、最初に当たったテーマに入ります。件数は、終わっていないタスクの数です。
         </p>
         <div className="frames-rules">
           {RULE_KINDS.map((kind) => {
@@ -244,7 +244,7 @@ export default function FramesView() {
                             {f.value}
                           </span>
                           <span className="frames-rule-count">{f.count}件</span>
-                          <select value={to} onChange={(e) => assign(kind, f.value, e.target.value)} aria-label={`${RULE_KIND_LABELS[kind]}「${f.value}」のカテゴリ`}>
+                          <select value={to} onChange={(e) => assign(kind, f.value, e.target.value)} aria-label={`${RULE_KIND_LABELS[kind]}「${f.value}」のテーマ`}>
                             <option value="">—</option>
                             {cats.map((c) => (
                               <option key={c.id} value={c.id}>
@@ -265,14 +265,14 @@ export default function FramesView() {
 
       <section className="frames-section" aria-label="週の枠">
         <h2 className="frames-title">3. 週の枠</h2>
-        <p className="frames-note">毎週の、何曜の、何時から何時かを決めます。1つのカテゴリに、いくつでも置けます。時刻の決まった予定(時間枠つきのタスク)が重なった時は、予定を先に出します。</p>
+        <p className="frames-note">毎週の、何曜の、何時から何時かを決めます。1つのテーマに、いくつでも置けます。時刻の決まった予定(時間枠つきのタスク)が重なった時は、予定を先に出します。</p>
         {draft.slots.length === 0 ? (
           <p className="frames-note">枠は、まだありません。</p>
         ) : (
           <ul className="frames-slots">
             {draft.slots.map((s, i) => (
               <li key={s.id} className={`frames-slot ${colorOf(s.categoryId)}`} data-slot={s.id}>
-                <select value={s.categoryId} onChange={(e) => setSlot(s.id, { categoryId: e.target.value })} aria-label={`枠${i + 1}のカテゴリ`}>
+                <select value={s.categoryId} onChange={(e) => setSlot(s.id, { categoryId: e.target.value })} aria-label={`枠${i + 1}のテーマ`}>
                   {cats.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}

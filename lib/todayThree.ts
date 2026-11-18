@@ -64,7 +64,7 @@ export interface ThreeTask {
   span?: boolean | null;
 }
 
-/** 今週・今年の目標。カテゴリ(時間の枠の設定のカテゴリ)ごとに1つ */
+/** 今週・今年の目標。テーマ(時間の枠の設定のテーマ)ごとに1つ */
 export interface Goal {
   kind: "week" | "year";
   /** 週は月曜の日付、年は "2026" */
@@ -174,7 +174,7 @@ export interface DayPlan {
   dumps: string[];
 }
 
-/** 先週の結果(月曜のカードに出す)。決めた日数・3つのうち終えた数・カテゴリごとに終えた数・目標につながる物を入れた日数 */
+/** 先週の結果(月曜のカードに出す)。決めた日数・3つのうち終えた数・テーマごとに終えた数・目標につながる物を入れた日数 */
 export interface WeekResult {
   days: number;
   picked: number;

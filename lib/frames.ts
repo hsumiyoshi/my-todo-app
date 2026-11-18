@@ -6,13 +6,13 @@ import { planLabel } from "./planLabel";
 import { categoryOf, DEFAULT_FRAME_SETTINGS, validateFrameSettings, type FrameSettings, type RuleKind } from "./frameRules";
 
 /**
- * カテゴリの枠(#640)の、台帳の側。設定は meta に1件で持つ(タスクの表は変えない。合わなければ、設定を消すだけで元に戻る)。
+ * テーマの枠(#640)の、台帳の側。設定は meta に1件で持つ(タスクの表は変えない。合わなければ、設定を消すだけで元に戻る)。
  * 決まりは lib/frameRules.ts、やる順は lib/turnRank.ts にある
  */
 
 const META_KEY = "frames.settings";
 
-/** 設定。まだ保存していなければ、最初の形(カテゴリ4つ・枠なし) */
+/** 設定。まだ保存していなければ、最初の形(テーマ4つ・枠なし) */
 export function getFrameSettings(): FrameSettings {
   const raw = getDb().get<{ value: string } | undefined>(sql`SELECT value FROM meta WHERE key = ${META_KEY}`)?.value;
   if (!raw) return DEFAULT_FRAME_SETTINGS;
@@ -58,7 +58,7 @@ export interface FrameTask {
   /** 時間枠(時刻の決まった予定)。先の時刻の物は、列に入れず、その時刻に出す */
   timeBlockStart: string | null;
   timeBlockEnd: string | null;
-  /** 保存してある設定で決めたカテゴリ。画面は、書きかけの設定でも決め直せる(tags・project・title を添えてある) */
+  /** 保存してある設定で決めたテーマ。画面は、書きかけの設定でも決め直せる(tags・project・title を添えてある) */
   categoryId: string | null;
 }
 
@@ -107,7 +107,7 @@ export interface Facet {
 
 /**
  * ルールの材料: 終わっていないタスクにある、計画名・タグ・プロジェクトと、その件数。
- * 設定の画面は、この値をカテゴリに割り当てる(打ち込まずに選べるように)。多い順に並べる
+ * 設定の画面は、この値をテーマに割り当てる(打ち込まずに選べるように)。多い順に並べる
  */
 export function frameFacets(): Record<RuleKind, Facet[]> {
   const rows = getDb()
