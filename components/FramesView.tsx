@@ -73,7 +73,9 @@ export default function FramesView() {
     void load();
   }, [load]);
 
-  const dirty = !!data && !!draft && JSON.stringify(data.settings) !== JSON.stringify(draft);
+  // 手で直したテーマ(#752)は、この画面の保存とは別に持つので、書きかけかどうかの比べには入れない
+  const plain = (s: FrameSettings) => JSON.stringify({ ...s, fixes: undefined });
+  const dirty = !!data && !!draft && plain(data.settings) !== plain(draft);
   // 書きかけのまま画面を離れそうな時に、ブラウザの確かめを出す
   useEffect(() => {
     if (!dirty) return;
@@ -85,7 +87,9 @@ export default function FramesView() {
   /** 書きかけの設定で数え直した、テーマごとの件数(あなたの番のタスク) */
   const counts = useMemo(() => {
     const map = new Map<string | null, number>();
-    if (data && draft) for (const t of data.tasks) map.set(categoryOf(t, draft), (map.get(categoryOf(t, draft)) ?? 0) + 1);
+    // 手で直したテーマは、読み直した最新の物を使う(この画面の「戻す」で変わる)
+    const s = data && draft ? { ...draft, fixes: data.settings.fixes } : null;
+    if (data && s) for (const t of data.tasks) map.set(categoryOf(t, s), (map.get(categoryOf(t, s)) ?? 0) + 1);
     return map;
   }, [data, draft]);
 
@@ -305,6 +309,8 @@ export default function FramesView() {
         </div>
       </section>
 
+      <FixedList categories={cats} onChanged={() => void load()} />
+
       <div className="frames-save">
         <button type="button" className="btn primary" disabled={!dirty || saving} onClick={() => void save()}>
           {saving ? "保存しています…" : "保存する"}
@@ -319,5 +325,89 @@ export default function FramesView() {
         </span>
       </div>
     </>
+  );
+}
+
+interface FixListData {
+  tasks: { taskId: string; seq: number | null; title: string; categoryId: string }[];
+  labels: { label: string; categoryId: string }[];
+  plans: { taskId: string; seq: number | null; title: string; action: "join" | "leave"; plan: string }[];
+}
+
+/**
+ * 手で直した物(#752)。テーマのページで人間が直したテーマと、計画に入れた・外したタスク。
+ * 「戻す」で、直す前に戻す(計画の出入りは、題名と親も前の形に戻す)。戻すのは、保存を待たずにすぐ効く
+ */
+function FixedList({ categories, onChanged }: { categories: { id: string; name: string }[]; onChanged: () => void }) {
+  const [list, setList] = useState<FixListData | null>(null);
+  const read = useCallback(async () => {
+    try {
+      const res = await fetch("/api/themes/fix");
+      if (res.ok) setList((await res.json()) as FixListData);
+    } catch {
+      // 読めない時は、欄を出さない
+    }
+  }, []);
+  useEffect(() => {
+    void read();
+  }, [read]);
+  if (!list) return null;
+  const nameOf = (id: string) => categories.find((c) => c.id === id)?.name ?? "(消したテーマ)";
+  const seqOf = (seq: number | null) => (seq !== null ? `#${seq} ` : "");
+  const undo = async (kind: "task" | "label" | "plan", key: string) => {
+    const res = await fetch("/api/themes/fix", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "undo", kind, key }) });
+    if (!res.ok) {
+      showToast({ text: ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "戻せませんでした", tone: "error" });
+      return;
+    }
+    showToast({ text: "直す前に戻しました" });
+    await read();
+    onChanged();
+  };
+  const empty = list.tasks.length + list.labels.length + list.plans.length === 0;
+  return (
+    <section className="frames-section" aria-label="手で直した物">
+      <h2 className="frames-title">手で直した物</h2>
+      <p className="frames-note">テーマのページで、1件ずつ直したテーマと、計画に入れた・外したタスクです。ルールより先に効き、AIは上書きしません。「戻す」で、直す前に戻ります。</p>
+      {empty ? (
+        <p className="frames-note">手で直した物は、ありません。</p>
+      ) : (
+        <ul className="frames-fixes">
+          {list.labels.map((l) => (
+            <li key={`l:${l.label}`} className="frames-fix">
+              <span className="frames-fix-what">
+                計画【{l.label}】→ {nameOf(l.categoryId)}
+              </span>
+              <button type="button" className="btn small" onClick={() => void undo("label", l.label)} aria-label={`計画【${l.label}】のテーマの直しを戻す`}>
+                戻す
+              </button>
+            </li>
+          ))}
+          {list.tasks.map((t) => (
+            <li key={`t:${t.taskId}`} className="frames-fix">
+              <span className="frames-fix-what">
+                {seqOf(t.seq)}
+                {t.title} → {nameOf(t.categoryId)}
+              </span>
+              <button type="button" className="btn small" onClick={() => void undo("task", t.taskId)} aria-label={`${seqOf(t.seq)}${t.title} のテーマの直しを戻す`}>
+                戻す
+              </button>
+            </li>
+          ))}
+          {list.plans.map((p) => (
+            <li key={`p:${p.taskId}`} className="frames-fix">
+              <span className="frames-fix-what">
+                {seqOf(p.seq)}
+                {p.title}: {p.plan}
+                {p.action === "join" ? "に入れた" : "から外した"}
+              </span>
+              <button type="button" className="btn small" onClick={() => void undo("plan", p.taskId)} aria-label={`${seqOf(p.seq)}${p.title} の計画の出入りを戻す`}>
+                戻す
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

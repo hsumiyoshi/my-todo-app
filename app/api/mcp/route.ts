@@ -344,7 +344,7 @@ const handler = createMcpHandler(
       "update_task",
       {
         description:
-          "タスクを部分更新する(指定したフィールドのみ変更)。AI が作って人間に渡したタスクの手順(steps)は、空にできない。手順の無い前のタスクは、説明を直す時・人間に渡す時に、steps も書く(#666。決まりは create_task の説明)",
+          "タスクを部分更新する(指定したフィールドのみ変更)。AI が作って人間に渡したタスクの手順(steps)は、空にできない。手順の無い前のタスクは、説明を直す時・人間に渡す時に、steps も書く(#666。決まりは create_task の説明)。人間がテーマのページで計画に入れた・外したタスクは、題名の頭の【名前】と親(parentId)を変えられない(人間が手で直した紐づけ。#752。変えたい時は ask_human で提案する)。テーマも人間が手で直せ、AI はその直しを変えられない",
         inputSchema: { id: z.string(), ...taskFieldShapes },
       },
       async ({ id, ...fields }) => {
