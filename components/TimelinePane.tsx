@@ -2,7 +2,7 @@
 
 import { swipeBusy, useSwipeNav } from "./useSwipeNav";
 import { useOutsidePan } from "./useOutsidePan";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
 import { usePolling } from "./usePolling";
@@ -11,6 +11,8 @@ import { placeOf } from "@/lib/place";
 import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { useNow } from "./useNow";
+import { withoutPlanLabel } from "@/lib/planLabel";
+import { matchesTray, md, readOpenPlans, saveOpenPlans, trayChips, trayGroups, type TrayChip, type TrayGroup } from "./trayFilter";
 
 const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -21,75 +23,159 @@ function NowLine() {
   return <div className="now-line" style={{ top: (now.min - DAY_START_HOUR * 60) * PX_PER_MIN }} aria-hidden />;
 }
 
+/** 絞るボタンを、はじめに出す数。残りは「ほか N」で開く */
+const CHIP_SHOW = 6;
+
+/**
+ * 未スケジュールを探す欄と、計画・タグで絞るボタン(#729)。PC の列とスマホの「置く物を選ぶ」で同じ物を使う。
+ * ボタンは押すと絞り、もう一度押すと戻す。選んでいるボタンは、たたんだ中に隠さない
+ */
+function TrayFilters({
+  chips,
+  q,
+  onQ,
+  chip,
+  onChip,
+  inputClass,
+}: {
+  chips: TrayChip[];
+  q: string;
+  onQ: (v: string) => void;
+  chip: string | null;
+  onChip: (key: string | null) => void;
+  inputClass: string;
+}) {
+  const [more, setMore] = useState(false);
+  const shown = more ? chips : chips.filter((c, i) => i < CHIP_SHOW || c.key === chip);
+  return (
+    <div className="tray-filters">
+      <input
+        className={inputClass}
+        type="search"
+        value={q}
+        onChange={(e) => onQ(e.target.value)}
+        placeholder="題名・番号で探す"
+        aria-label="未スケジュールを題名・番号で探す"
+      />
+      {chips.length > 0 && (
+        <div className="tray-chips" role="group" aria-label="計画・タグで絞る">
+          {shown.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              className={`tray-chip ${c.kind}${chip === c.key ? " on" : ""}`}
+              aria-pressed={chip === c.key}
+              onClick={() => onChip(chip === c.key ? null : c.key)}
+            >
+              {c.kind === "plan" ? `【${c.label}】` : `#${c.label}`}
+              <span className="tray-chip-n">{c.count}</span>
+            </button>
+          ))}
+          {chips.length > CHIP_SHOW && (
+            <button type="button" className="tray-chip more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
+              {more ? "少なく" : `ほか ${chips.length - CHIP_SHOW}`}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 計画のまとまりの見出し。押すと開く・たたむ(はじめはたたむ。#729) */
+function PlanHead({ group, open, onToggle, className }: { group: TrayGroup; open: boolean; onToggle: () => void; className: string }) {
+  return (
+    <button type="button" className={`${className} tray-plan-head`} aria-expanded={open} onClick={onToggle}>
+      <span className="tray-plan-caret" aria-hidden>
+        {open ? "▾" : "▸"}
+      </span>
+      <span className="tray-plan-name">{group.label}</span>
+      <span className="tray-plan-n">{group.tasks.length}</span>
+    </button>
+  );
+}
+
+/** カードに出す題名。計画の見出しの下では、見出しと同じ【名前】を外す */
+const cardTitle = (t: ApiTask, plan: string | null) => (plan ? withoutPlanLabel(t.title, plan) : t.title);
+
 /**
  * スマホの候補のリスト。下から開き、区切りごとに縦に並べる。
- * 行を押すと、その予定を置く時刻を選ぶ状態になる(次にタイムラインを押した所に置く)。「開く」で詳細
+ * 行を押すと、その予定を置く時刻を選ぶ状態になる(次にタイムラインを押した所に置く)。「開く」で詳細。
+ * 探す欄・絞るボタン・計画の見出しは、PC の列と同じ物(#729)
  */
 function TraySheet({
-  tasks,
-  group,
+  total,
+  groups,
+  filters,
+  isOpen,
+  onToggle,
   onClose,
   onPick,
   onOpen,
 }: {
-  tasks: ApiTask[];
-  group: (t: ApiTask) => string;
+  total: number;
+  groups: TrayGroup[];
+  filters: ReactNode;
+  isOpen: (g: TrayGroup) => boolean;
+  onToggle: (g: TrayGroup) => void;
   onClose: () => void;
   onPick: (t: ApiTask) => void;
   onOpen: (t: ApiTask) => void;
 }) {
-  const [q, setQ] = useState("");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const needle = q.trim().toLowerCase();
-  const shown = needle ? tasks.filter((t) => t.title.toLowerCase().includes(needle)) : tasks;
-  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const hits = groups.reduce((n, g) => n + g.tasks.length, 0);
   return (
     <>
       <div className="tray-sheet-backdrop" onClick={onClose} />
       <div className="tray-sheet" role="dialog" aria-label="置く物を選ぶ">
         <div className="tray-sheet-head">
-          <span>置く物を選ぶ({tasks.length})</span>
+          <span>置く物を選ぶ({hits === total ? total : `${hits}/${total}`})</span>
           <button type="button" className="tray-sheet-x" aria-label="閉じる" onClick={onClose}>
             ×
           </button>
         </div>
-        {tasks.length > 8 && (
-          <input className="tray-sheet-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="題名で絞る" />
-        )}
+        {total > 0 && filters}
         <div className="tray-sheet-list">
-          {shown.length === 0 && <div className="hint">この日の候補はありません</div>}
-          {shown.map((t, i) => {
-            const g = group(t);
-            const head = i === 0 || group(shown[i - 1]) !== g ? g : null;
+          {total === 0 && <div className="hint">この日の候補はありません</div>}
+          {total > 0 && hits === 0 && <div className="hint">当たる物がありません</div>}
+          {groups.map((g) => {
+            const open = isOpen(g);
             return (
-              <Fragment key={t.id}>
-                {head && <div className="tray-sheet-group">{head}</div>}
-                <div className="tray-sheet-row">
-                  <button type="button" className="tray-sheet-pick" onClick={() => onPick(t)}>
-                    <span className="tray-sheet-title">
-                      {t.seq !== null && <span className="task-id">#{t.seq}</span>} {t.title}
-                    </span>
-                    <span className="tray-sheet-meta">
-                      {t.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
-                      {t.priority !== null && <span className="prio-chip">P{t.priority}</span>}
-                      {t.dueDate && <span className="meta-date due-badge">締切 {md(t.dueDate)}</span>}
-                      {t.scheduledDate && <span className="meta-date">予定 {md(t.scheduledDate)}</span>}
-                      {t.timeBlockStart && (
-                        <span className="meta-date">
-                          📅 {md(t.timeBlockStart)} {t.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+              <Fragment key={g.key}>
+                {g.kind === "plan" ? (
+                  <PlanHead group={g} open={open} onToggle={() => onToggle(g)} className="tray-sheet-group" />
+                ) : (
+                  <div className="tray-sheet-group">{g.label}</div>
+                )}
+                {open &&
+                  g.tasks.map((t) => (
+                    <div key={t.id} className="tray-sheet-row">
+                      <button type="button" className="tray-sheet-pick" onClick={() => onPick(t)}>
+                        <span className="tray-sheet-title">
+                          {t.seq !== null && <span className="task-id">#{t.seq}</span>} {cardTitle(t, g.plan)}
                         </span>
-                      )}
-                      <span className="chip-meta">{t.estimateMin ?? DEFAULT_DURATION_MIN}分</span>
-                    </span>
-                  </button>
-                  <button type="button" className="btn small ghost tray-sheet-open" onClick={() => onOpen(t)}>
-                    開く
-                  </button>
-                </div>
+                        <span className="tray-sheet-meta">
+                          {t.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
+                          {t.priority !== null && <span className="prio-chip">P{t.priority}</span>}
+                          {t.dueDate && <span className="meta-date due-badge">締切 {md(t.dueDate)}</span>}
+                          {t.scheduledDate && <span className="meta-date">予定 {md(t.scheduledDate)}</span>}
+                          {t.timeBlockStart && (
+                            <span className="meta-date">
+                              📅 {md(t.timeBlockStart)} {t.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+                            </span>
+                          )}
+                          <span className="chip-meta">{t.estimateMin ?? DEFAULT_DURATION_MIN}分</span>
+                        </span>
+                      </button>
+                      <button type="button" className="btn small ghost tray-sheet-open" onClick={() => onOpen(t)}>
+                        開く
+                      </button>
+                    </div>
+                  ))}
               </Fragment>
             );
           })}
@@ -260,6 +346,20 @@ export default function TimelinePane({
   const cancelPlacing = useCallback(() => setPlacing(null), []);
   // スマホの候補のリスト(下から開くシート)。横に流れる帯は1枚ずつしか見えず、選びにくかった
   const [trayOpen, setTrayOpen] = useState(false);
+  // 未スケジュールを探す語・絞るボタン・開いた計画の見出し(#729)。PC の列とスマホの「置く物を選ぶ」で同じ物を使う
+  const [trayQ, setTrayQ] = useState("");
+  const [trayChip, setTrayChip] = useState<string | null>(null);
+  const [openPlans, setOpenPlans] = useState<Set<string>>(() => new Set());
+  useEffect(() => setOpenPlans(readOpenPlans()), []);
+  const togglePlan = (g: TrayGroup) =>
+    setOpenPlans((prev) => {
+      const next = new Set(prev);
+      if (next.has(g.key)) next.delete(g.key);
+      else next.add(g.key);
+      saveOpenPlans(next);
+      return next;
+    });
+  const isGroupOpen = (g: TrayGroup) => g.kind !== "plan" || openPlans.has(g.key);
   // 「空きに詰める」(#346)。選んだ範囲(分)と、下書きから外した候補。開いている間、下書きを薄く出す
   const [fill, setFill] = useState<{ from: number; to: number; skip: string[] } | null>(null);
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
@@ -611,6 +711,16 @@ export default function TimelinePane({
     .map((t) => ({ t, rank: rankOf(t) }))
     .sort((a, b) => a.rank - b.rank || (a.t.priority ?? 9) - (b.t.priority ?? 9))
     .map(({ t }) => t);
+  // 探す・絞る・まとまりに分ける(#729)。絞っている間は計画の見出しを作らず、当たった物をすべて開いて出す
+  const chips = trayChips(unscheduled);
+  // 選んでいたボタンが無くなった時(置いて件数が減った等)は、絞らない
+  const activeChip = trayChip && chips.some((c) => c.key === trayChip) ? trayChip : null;
+  const filtering = !!trayQ.trim() || !!activeChip;
+  const trayHits = unscheduled.filter((t) => matchesTray(t, trayQ, activeChip));
+  const groups = trayGroups(trayHits, rankOf, TRAY_GROUPS, filtering);
+  const trayFilters = (inputClass: string) => (
+    <TrayFilters chips={chips} q={trayQ} onQ={setTrayQ} chip={activeChip} onChip={setTrayChip} inputClass={inputClass} />
+  );
   const blocks = layoutBlocks(blocked);
   // 時刻の無い物(この日の予定日・締切)。格子の上の「終日」の行に出す(週の画面の終日の行と同じ決まり。#451)
   const allDay = datedOn([...shown, ...ghosts.tasks], date).filter((it) => it.task.status !== "done" && it.task.status !== "archived");
@@ -1049,8 +1159,11 @@ export default function TimelinePane({
 
       {trayOpen && (
         <TraySheet
-          tasks={unscheduled}
-          group={(t) => TRAY_GROUPS[rankOf(t)]}
+          total={unscheduled.length}
+          groups={groups}
+          filters={trayFilters("tray-sheet-search")}
+          isOpen={isGroupOpen}
+          onToggle={togglePlan}
           onClose={() => setTrayOpen(false)}
           onPick={(task) => {
             setTrayOpen(false);
@@ -1063,75 +1176,95 @@ export default function TimelinePane({
         />
       )}
       <div className="unscheduled-tray">
-        <div className="tray-head">未スケジュール({unscheduled.length})</div>
+        <div className="tray-head">未スケジュール({filtering ? `${trayHits.length}/${unscheduled.length}` : unscheduled.length})</div>
+        {unscheduled.length > 0 && trayFilters("tray-search")}
         {unscheduled.length === 0 && <div className="hint">この日の候補はありません</div>}
-        {unscheduled.map((task, i) => {
-          const struck = task.status === "done" || task.status === "archived";
-          const rank = rankOf(task);
-          const head = i === 0 || rankOf(unscheduled[i - 1]) !== rank ? TRAY_GROUPS[rank] : null;
+        {unscheduled.length > 0 && trayHits.length === 0 && <div className="hint">当たる物がありません</div>}
+        {groups.map((g) => {
+          const open = isGroupOpen(g);
+          const plan = g.plan;
           return (
-            <Fragment key={task.id}>
-            {head && <div className="tray-group">{head}</div>}
-            <div
-              className={`tray-card ${struck ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
-              draggable={finePointer}
-              {...longPressHandlers(
-                () => setPlacing({ taskId: task.id, title: task.title, duration: task.estimateMin ?? DEFAULT_DURATION_MIN }),
-                holdSuppressClick,
-                fingerDrag(task.id, task.title, task.estimateMin ?? DEFAULT_DURATION_MIN)
+            <Fragment key={g.key}>
+              {g.kind === "plan" ? (
+                <PlanHead group={g} open={open} onToggle={() => togglePlan(g)} className="tray-group" />
+              ) : (
+                <div className="tray-group">{g.label}</div>
               )}
-              onDragStart={(e) => {
-                e.dataTransfer.setData("taskId", task.id);
-                dragDurationRef.current = task.estimateMin ?? DEFAULT_DURATION_MIN;
-                dragOffsetRef.current = 0;
-              }}
-              onDragEnd={() => {
-                dragDurationRef.current = null;
-                armSuppressClick();
-              }}
-              title="タイムラインにドラッグして時間を確保"
-              onClick={() => {
-                if (!takeSuppressedClick()) onEdit(task);
-              }}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.target === e.currentTarget && e.key === "Enter") {
-                  e.preventDefault();
-                  onEdit(task);
-                }
-              }}
-            >
-              <div className="tray-card-top">
-                <span
-                  className="drag-grip"
-                  title="ドラッグして配置"
-                  onPointerDown={(e) =>
-                    startTouchDrag(e, task, task.estimateMin ?? DEFAULT_DURATION_MIN)
-                  }
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  ⠿
-                </span>
-                <StatusIcon status={task.status} size={13} />
-                {task.priority !== null && (
-                  <span className="prio-chip" style={{ color: "var(--text-2)" }}>
-                    P{task.priority}
-                  </span>
-                )}
-                {task.seq !== null && <span className="task-id">#{task.seq}</span>}
-                {/* 自分の分が大半なので、AI担当の時だけ印を付ける */}
-                {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
-              </div>
-              <div className="tray-card-title">{task.title}</div>
-              {task.timeBlockStart && (
-                <div className="chip-meta tray-elsewhere" title="別の日に時刻があります">
-                  📅 {Number(task.timeBlockStart.slice(5, 7))}/{Number(task.timeBlockStart.slice(8, 10))}{" "}
-                  {task.timeBlockStart.slice(11, 16).replace(/^0/, "")}
-                </div>
-              )}
-              {task.estimateMin && <div className="chip-meta">{task.estimateMin}分</div>}
-            </div>
+              {open &&
+                g.tasks.map((task) => {
+                  const struck = task.status === "done" || task.status === "archived";
+                  return (
+                    <div
+                      key={task.id}
+                      className={`tray-card ${struck ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
+                      draggable={finePointer}
+                      {...longPressHandlers(
+                        () => setPlacing({ taskId: task.id, title: task.title, duration: task.estimateMin ?? DEFAULT_DURATION_MIN }),
+                        holdSuppressClick,
+                        fingerDrag(task.id, task.title, task.estimateMin ?? DEFAULT_DURATION_MIN)
+                      )}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("taskId", task.id);
+                        dragDurationRef.current = task.estimateMin ?? DEFAULT_DURATION_MIN;
+                        dragOffsetRef.current = 0;
+                      }}
+                      onDragEnd={() => {
+                        dragDurationRef.current = null;
+                        armSuppressClick();
+                      }}
+                      title="タイムラインにドラッグして時間を確保"
+                      onClick={() => {
+                        if (!takeSuppressedClick()) onEdit(task);
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && e.key === "Enter") {
+                          e.preventDefault();
+                          onEdit(task);
+                        }
+                      }}
+                    >
+                      <div className="tray-card-top">
+                        <span
+                          className="drag-grip"
+                          title="ドラッグして配置"
+                          onPointerDown={(e) =>
+                            startTouchDrag(e, task, task.estimateMin ?? DEFAULT_DURATION_MIN)
+                          }
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          ⠿
+                        </span>
+                        <StatusIcon status={task.status} size={13} />
+                        {task.priority !== null && (
+                          <span className="prio-chip" style={{ color: "var(--text-2)" }}>
+                            P{task.priority}
+                          </span>
+                        )}
+                        {task.seq !== null && <span className="task-id">#{task.seq}</span>}
+                        {/* 自分の分が大半なので、AI担当の時だけ印を付ける */}
+                        {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
+                      </div>
+                      <div className="tray-card-title">{cardTitle(task, plan)}</div>
+                      {task.timeBlockStart && (
+                        <div className="chip-meta tray-elsewhere" title="別の日に時刻があります">
+                          📅 {Number(task.timeBlockStart.slice(5, 7))}/{Number(task.timeBlockStart.slice(8, 10))}{" "}
+                          {task.timeBlockStart.slice(11, 16).replace(/^0/, "")}
+                        </div>
+                      )}
+                      {(task.dueDate || task.scheduledDate) && (
+                        <div className="tray-card-dates">
+                          {task.dueDate && (
+                            <span className={`meta-date due-badge${task.dueDate < today ? " overdue" : ""}`}>締切 {md(task.dueDate)}</span>
+                          )}
+                          {task.scheduledDate && <span className="meta-date">予定 {md(task.scheduledDate)}</span>}
+                        </div>
+                      )}
+                      {task.estimateMin && <div className="chip-meta">{task.estimateMin}分</div>}
+                    </div>
+                  );
+                })}
             </Fragment>
           );
         })}
