@@ -120,7 +120,7 @@ export function rankOf(t: ThreeTask, date: string, leftover: Set<string>, goals:
 }
 
 /**
- * 朝の案。上の3つが案で、残りは「替える」の候補。夜に書き出した行は、タスクの後に候補として足す。
+ * 朝の案。上の3つが案で、残りは「替える」の候補(タスクは9件まで)。夜に書き出した行は、タスクの後に、全部を候補として足す。
  * 同じ順位の中は、締切の近い順 → 優先度 → 古い順
  */
 export function suggest(
@@ -147,7 +147,9 @@ export function suggest(
     .filter(Boolean)
     .map((d): ThreePick => ({ taskId: null, title: d, reason: "夜に書き出した", category: null, goal: false }));
   const all = [...ranked, ...dumps];
-  return { picks: all.slice(0, PICKS), more: all.slice(PICKS, PICKS + MORE) };
+  // 書き出した行は、タスクが多くても候補から落とさない(夜に書いた物が、次の朝に見えるように)
+  const rest = all.slice(PICKS);
+  return { picks: all.slice(0, PICKS), more: [...rest.filter((p) => p.taskId).slice(0, MORE), ...rest.filter((p) => !p.taskId)] };
 }
 
 /** 夜に残った物の行き先 */
@@ -168,9 +170,8 @@ export interface DayPlan {
   date: string;
   picks: ThreePick[];
   decidedAt: string | null;
-  shownAt: string | null;
   closedAt: string | null;
-  mood: number | null;
+  /** 夜に書き出した行(次の朝の案に入る)。夜の気分は、記録庫の気分(#497)に残す */
   dumps: string[];
 }
 

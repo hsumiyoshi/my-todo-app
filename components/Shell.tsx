@@ -7,7 +7,7 @@ import MobileQuickAdd from "./MobileQuickAdd";
 import OfflineBanner from "./OfflineBanner";
 import QuickAddDialog from "./QuickAddDialog";
 import Sidebar from "./Sidebar";
-import { StartBanner } from "./StartCard";
+import { ThreeBanner } from "./TodayThree";
 import TaskModalHost from "./TaskModalHost";
 import ToastHost from "./ToastHost";
 import ViewportHeal from "./ViewportHeal";
@@ -24,8 +24,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <main className="content">
         <div className="content-inner">
           <OfflineBanner />
-          {/* ホーム以外で開いた時も、今日の始めを1行で出す(#359) */}
-          <StartBanner />
+          {/* ホームとAI画面以外で開いた時も、今日の3つを1行で出す(#730。前は今日の始めの1行。#359) */}
+          <ThreeBanner />
           {/* 今日のタイムライン(#732)。狭い画面とスマホは本文の上の1行、広い画面は右の列 */}
           <TodayStrip />
           {children}

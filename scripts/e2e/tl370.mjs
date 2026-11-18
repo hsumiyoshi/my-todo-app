@@ -26,7 +26,7 @@ const measure = () =>
       boxTop: box.top,
       boxBottom: box.bottom,
       boxHeight: box.height,
-      banner: !!document.querySelector(".start-card"),
+      banner: !!document.querySelector(".three-banner"),
       innerH: window.innerHeight,
     };
   });
@@ -68,8 +68,8 @@ await swipe(above.x + above.width / 2, above.y + above.height / 2, 60);
 check("a finger swiped down from the row above the hours scrolls them back", Math.abs((await top()) - 460) <= 1, String(await top()));
 check("the page stays put while the finger moves outside", (await measure()).scrollY === 0 && (await measure()).headTop === before.headTop);
 
-// 上の物が減ったら(「今日の始め」を後でにした)、枠を伸ばして空きを埋める
-await p.locator(".start-card-later").click();
+// 上の物が減ったら(今日の3つの1行を後でにした。#730)、枠を伸ばして空きを埋める
+await p.locator(".three-banner-later").click();
 await p.waitForTimeout(800);
 const after = await measure();
 check("the box grows when the banner goes away", !after.banner && after.boxHeight > before.boxHeight + 20, `${before.boxHeight} -> ${after.boxHeight}`);

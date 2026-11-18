@@ -107,7 +107,7 @@ await p.locator(".suggest-item").first().waitFor({ timeout: 10_000 });
 const page = (await p.locator("main").textContent()) ?? "";
 check("the page groups reminders and ideas", page.includes("今あるタスク") && page.includes("新しくやってみては"));
 check("the page shows why and the first step", page.includes("年末に毎年していました") && page.includes("次の一歩: 洗剤を買う"));
-check("the daily-start banner stays off this page", (await p.locator(".start-card.compact").count()) === 0);
+check("the one-line banner of today's three stays off this page", (await p.locator(".three-banner").count()) === 0);
 await p.screenshot({ path: `${SP}/sg401-suggest.png`, fullPage: true });
 const dismissItem = p.locator(".suggest-item", { hasText: "SG401 要らない物" });
 await dismissItem.getByRole("button", { name: "要らない", exact: true }).click();

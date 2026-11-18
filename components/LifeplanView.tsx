@@ -1,5 +1,6 @@
 "use client";
 
+import YearGoals from "./YearGoals";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AttentionBell from "./AttentionBell";
@@ -224,6 +225,9 @@ export default function LifeplanView() {
           <AttentionBell />
         </div>
       </div>
+
+      {/* 今年の目標(#730 の段3)。テーマごとに1行。今週の目標の候補の元になる */}
+      <YearGoals />
 
       <section className="lp-card" aria-label="家族">
         <h2 className="lp-h2">家族</h2>
