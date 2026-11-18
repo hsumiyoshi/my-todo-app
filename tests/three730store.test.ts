@@ -158,6 +158,16 @@ test("まとめ: 決める前は案。前の日の残りと、前の夜の書き
   assert.equal(after.plan?.picks[0].taskId, due.id);
 });
 
+test("まとめ: 決めずに終わった日(「これでいく」を押していない)の物は、昨日の残りにしない", () => {
+  reset();
+  const t = createTask({ title: "選んだだけ", status: "todo" }, "human");
+  decideDay("2026-11-17", [pick(t.id, "選んだだけ")]);
+  undecideDay("2026-11-17");
+  const o = threeOverview(DAY, false);
+  assert.equal([...o.suggestion!.picks, ...o.suggestion!.more].some((p) => p.reason === "昨日の残り"), false);
+  assert.equal(o.yesterday, null, "決めていない日の結果は出さない");
+});
+
 test("まとめ: 今週の目標の候補は、今年の目標・走っている計画の次の段・締切の近い物。夜は出さない", () => {
   reset();
   setGoal({ kind: "year", period: "2026", category: "home", text: "家を片付ける", plan: "片付け" });

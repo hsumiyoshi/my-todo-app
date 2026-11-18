@@ -90,8 +90,9 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
       reportedAt: r.reportedAt,
       span: r.span,
     }));
-    // 前の日に決めて、終わらなかった物は「昨日の残り」
-    const leftover = prev?.decidedAt ? pickIds(prev).filter((id) => status[id] && status[id] !== "done" && status[id] !== "archived") : [];
+    // 前の日に決めた3つは「昨日の残り」の候補。済んだ物と Archive は案の母集合(上の rows)に無いので、ここで外さなくてよい。
+    // 決めずに終わった日(「これでいく」を押していない)は、残りを作らない
+    const leftover = prev?.decidedAt ? pickIds(prev) : [];
     suggestion = suggest(list, {
       date,
       leftover,

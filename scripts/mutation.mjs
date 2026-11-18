@@ -2090,7 +2090,7 @@ const MUTANTS = [
   ["lib/three/store.ts","  if (!text) {\n","  if (false) {\n","#730: 空の目標で消さない"],
   ["lib/three/store.ts"," || !getFrameSettings().categories.some((c) => c.id === category)) {",") {","#730: 設定に無いテーマの目標も残す"],
   ["lib/three/store.ts","    .sort((a, b) => (order.get(a.category) ?? 99) - (order.get(b.category) ?? 99));\n","    ;\n","#730: 目標をテーマの並びにしない"],
-  ["lib/three/overview.ts","status[id] && status[id] !== \"done\" && status[id] !== \"archived\"","!!status[id]","#730: 済んだ物も昨日の残りにする"],
+  ["lib/three/overview.ts","const leftover = prev?.decidedAt ? pickIds(prev) : [];","const leftover = pickIds(prev);","#730: 決めずに終わった日の物も昨日の残りにする"],
   ["lib/three/overview.ts","dumps: prev?.dumps ?? [],","dumps: [],","#730: 夜の書き出しを次の朝の案に入れない"],
   ["lib/three/overview.ts","done: pickIds(prev).filter((id) => status[id] === \"done\").length","done: pickIds(prev).length","#730: 昨日の済んだ数を全部と数える"],
   ["lib/three/overview.ts","  if (!evening) {\n","  if (true) {\n","#730: 夜にも今週の目標の候補を出す"],
