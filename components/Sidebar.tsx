@@ -32,6 +32,8 @@ export default function Sidebar() {
   const [assignee, setAssignee] = useState("all");
   // おすすめ・聞き取りの新着(#566)
   const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
+  // 言葉の表の承認待ちの案(#766)
+  const [glossaryDrafts, setGlossaryDrafts] = useState(0);
 
   const load = async () => {
     // スマホでは非表示(右下のメニューに置き換え)。見えない件数・タグを取りに行かない(#457)
@@ -53,6 +55,7 @@ export default function Sidebar() {
         setStaleCount(data.stale ?? 0);
         if (data.news) setNews(data.news);
         setPins(data.pins ?? []);
+        setGlossaryDrafts(data.glossaryDrafts ?? 0);
       }
       const tagRes = await fetch("/api/tags");
       if (tagRes.ok) setTags((await tagRes.json()).tags.slice(0, 6));
@@ -227,6 +230,20 @@ export default function Sidebar() {
             <path d="M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z" /><path d="M3 11.5a2 2 0 0 1 2-2h7.5M6 5.5h4" />
           </svg>
           <span className="nav-label">リファレンス</span>
+        </Link>
+        <Link
+          href="/glossary"
+          className={`nav-item ${pathname === "/glossary" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2.5 3h4.5v10H2.5zM9 3h4.5v10H9z" /><path d="M4 5.5h1.5M4 8h1.5M10.5 5.5h1.5M10.5 8h1.5" />
+          </svg>
+          <span className="nav-label">言葉の表</span>
+          {glossaryDrafts > 0 && (
+            <span className="nav-count news" title={`AI が出した案のうち、承認待ち ${glossaryDrafts}件`}>
+              承認待ち {glossaryDrafts}
+            </span>
+          )}
         </Link>
         <Link
           href="/bookmarks"

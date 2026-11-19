@@ -7571,6 +7571,287 @@ button.horizon-head {
   gap: 8px;
 }
 
+/* ===== 言葉の表(#766): AI が同じ意味で使う言葉。案の承認・表ごとの一覧・探す ===== */
+.gl-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 860px;
+}
+.gl-lead,
+.gl-hint {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.gl-hint {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.gl-search {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-xl);
+}
+.gl-drafts h2,
+.gl-list-head h2 {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+.gl-count {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.gl-draft-list,
+.gl-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.gl-draft-list {
+  border-color: var(--accent);
+}
+.gl-draft,
+.gl-term {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.gl-draft {
+  flex-direction: column;
+}
+.gl-draft:last-child,
+.gl-term:last-child {
+  border-bottom: 0;
+}
+.gl-term.gl-add {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.gl-draft-head,
+.gl-term-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.gl-term-main {
+  flex: 1;
+  min-width: 0;
+}
+.gl-word {
+  font-size: var(--fs-lg, var(--fs-md));
+  font-weight: 700;
+}
+.gl-word.small {
+  font-size: var(--fs-md);
+}
+.gl-kb {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.gl-kind {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.gl-kind.new {
+  color: var(--accent);
+}
+.gl-kind.change {
+  color: var(--warning-text);
+}
+.gl-by {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gl-body {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 4px 0 0;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+.gl-body dt {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.85;
+}
+.gl-body dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.gl-body .gl-means {
+  color: var(--text);
+}
+.gl-body dd.changed,
+.gl-word.changed {
+  border-radius: 4px;
+  background: var(--accent-soft);
+}
+/* 直す案で消える欄。dl の格子に、dt と dd をそのまま並べる */
+.gl-removed-row {
+  display: contents;
+}
+.gl-body dd.gl-removed {
+  color: var(--danger-strong);
+  text-decoration: line-through;
+}
+.gl-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.gl-side {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.gl-side.proposed {
+  border-color: var(--accent);
+}
+.gl-side-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-3);
+}
+.gl-reason {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.gl-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 6px;
+}
+.gl-actions.row {
+  justify-content: flex-start;
+}
+.gl-actions .btn {
+  min-height: 36px;
+}
+.gl-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gl-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.gl-tab.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+.gl-tab-n {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gl-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.gl-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gl-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.gl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gl-field small {
+  margin-left: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.gl-field input,
+.gl-field textarea,
+.gl-field select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.gl-error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--danger-strong);
+}
+.gl-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  /* スマホでは、今と案を上下に並べ、直す・消すは下に出す */
+  .gl-compare {
+    grid-template-columns: 1fr;
+  }
+  .gl-term {
+    flex-direction: column;
+  }
+  .gl-term .gl-actions {
+    justify-content: flex-start;
+  }
+}
+
 /* ===== 期間の注記(旅行・出張など): 続く日どうしが帯のようにつながって見える ===== */
 .day-badge.span {
   border-radius: 0;

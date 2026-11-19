@@ -40,6 +40,8 @@ export default function MobileNav() {
   const inTab = isHorizon || current === "ai" || current === "lifelog" || current === "timeline";
   // おすすめ・聞き取りの新着(#566)
   const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
+  // 言葉の表の承認待ちの案(#766)
+  const [glossaryDrafts, setGlossaryDrafts] = useState(0);
 
   const load = async () => {
     // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない
@@ -61,6 +63,7 @@ export default function MobileNav() {
         setReportCount(data.review ?? 0);
         if (data.news) setNews(data.news);
         setPins(data.pins ?? []);
+        setGlossaryDrafts(data.glossaryDrafts ?? 0);
       }
     } catch {
       // 件数はベストエフォート
@@ -347,6 +350,21 @@ export default function MobileNav() {
                 <path d="M3 2.5h7.5a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2z" /><path d="M3 11.5a2 2 0 0 1 2-2h7.5M6 5.5h4" />
               </svg>
               <span className="sheet-label">リファレンス</span>
+            </Link>
+            <Link
+              href="/glossary"
+              className={`sheet-item ${current === "glossary" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2.5 3h4.5v10H2.5zM9 3h4.5v10H9z" /><path d="M4 5.5h1.5M4 8h1.5M10.5 5.5h1.5M10.5 8h1.5" />
+              </svg>
+              <span className="sheet-label">言葉の表</span>
+              {glossaryDrafts > 0 && (
+                <span className="nav-count news" aria-label={`承認待ち ${glossaryDrafts}件`}>
+                  承認待ち {glossaryDrafts}
+                </span>
+              )}
             </Link>
             <Link
               href="/bookmarks"
