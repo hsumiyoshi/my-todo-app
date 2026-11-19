@@ -56,6 +56,8 @@ import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
+import { registerGlossaryTools } from "@/lib/glossary/mcp";
+import { sessionGlossary } from "@/lib/glossary/store";
 import { planKeyFor, setPlanNote } from "@/lib/planNotes";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
@@ -526,10 +528,15 @@ const handler = createMcpHandler(
       "start_session",
       {
         description:
-          "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: 自分が着手中のタスク(inProgress) / AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 質問に回答が付いたタスク(answered) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 人間が選ぶ前の報告の内訳。この結果に従って作業を選ぶこと",
-        inputSchema: {},
+          "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: 自分が着手中のタスク(inProgress) / AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 質問に回答が付いたタスク(answered) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 人間が選ぶ前の報告の内訳 / 言葉の表(glossary — 共通の言葉と自分の持ち場の言葉。この意味で言葉を使う。#766)。この結果に従って作業を選ぶこと",
+        inputSchema: {
+          glossary_version: z
+            .string()
+            .optional()
+            .describe("前の start_session で受け取った glossary.version。変わっていなければ、言葉の表の中身を省いて返す(同じセッションで2回目からの呼び出し)"),
+        },
       },
-      async () => {
+      async ({ glossary_version }) => {
         const me = currentActor();
         // 欄の振り分けは lib/aiView.ts に一元化した(1タスク1欄。テストで不変条件を固定)
         const view = sessionView(me);
@@ -661,7 +668,10 @@ const handler = createMcpHandler(
         const stale = st.map((v) => ({ kind: v.detail?.kind, label: v.detail?.label, task: brief(v) }));
         const humanStaleCount = view.humanStaleCount;
         const unreviewedTasks = listUnreviewed();
+        // 言葉の表(#766)。表が空の間は載せない(毎回読む量を変えない)
+        const glossary = sessionGlossary(me, glossary_version);
         return ok({
+          ...(glossary ? { glossary } : {}),
           delegatedTodo: delegatedSummary,
           rejected,
           needsResponse,
@@ -1052,6 +1062,8 @@ const handler = createMcpHandler(
     registerVoiceTools(server, { actor: currentActor });
     // ブックマーク(#518)。どのAIも資料のリンクを足せる。読む・直すのは自分が足した物だけ
     registerBookmarkTools(server, { actor: currentActor });
+    // 言葉の表(#766)。どの AI も探せる。案を出すのは共通の表と自分の表だけ。承認は人間の画面だけ
+    registerGlossaryTools(server, { actor: currentActor });
   },
   { serverInfo: { name: "my-todo", version: "0.3.0" } }
 );

@@ -4,6 +4,7 @@ import { countsByStatus, staleTasks } from "@/lib/tasks";
 import { yourTurnCounts } from "@/lib/waitOn";
 import { navNews } from "@/lib/navNews";
 import { pinnedTasks } from "@/lib/pins";
+import { draftCount } from "@/lib/glossary/store";
 
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
@@ -23,5 +24,7 @@ export async function GET(req: NextRequest) {
     ...(actor === "human" ? { news: navNews() } : {}),
     // ピン留め(#705)。担当の絞り込みに関わらず全部返す(人間が自分で置いた物なので)。人間の画面だけが使う
     ...(actor === "human" ? { pins: pinnedTasks() } : {}),
+    // 言葉の表の承認待ちの案(#766)。メニューに数だけ出す(通知はしない)。人間の画面だけが使う
+    ...(actor === "human" ? { glossaryDrafts: draftCount() } : {}),
   });
 }
