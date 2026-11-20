@@ -207,12 +207,13 @@ interface PrepItem {
 
 const CLOSED_PREP = ["done", "archived"];
 
-/** 先に下調べを頼めるか。開いていて、予定日か締切が先の物。開いている下調べがあれば重ねて頼まない */
+/**
+ * 先に下調べを頼めるか。終わっていないタスクなら、日付が無くても頼める(#790)。開いている下調べがあれば重ねて頼まない。
+ * 前は、予定日か締切が先の物だけに出していた。人間は「下調べの機能って常に出てるわけじゃないの?」と書き、いつも出す案を選んだ
+ */
 function canAskPrep(task: ApiTask, prep: PrepItem[]): boolean {
   if (CLOSED_PREP.includes(task.status)) return false;
-  const today = todayLocal();
-  const ahead = (!!task.scheduledDate && task.scheduledDate > today) || (!!task.dueDate && task.dueDate > today);
-  return ahead && !prep.some((p) => !CLOSED_PREP.includes(p.status));
+  return !prep.some((p) => !CLOSED_PREP.includes(p.status));
 }
 
 export default function TaskDetail({
@@ -1645,6 +1646,7 @@ export default function TaskDetail({
                 taskId={task.id}
                 defaultAi={task.assigneeType === "ai" ? (task.assigneeId ?? "") : ""}
                 movesToMe={task.assigneeType === "ai"}
+                hasDate={!!task.scheduledDate}
                 onDone={() => {
                   setPrepOpen(false);
                   load(false);

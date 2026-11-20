@@ -13,6 +13,7 @@ export default function PrepForm({
   taskId,
   defaultAi,
   movesToMe,
+  hasDate = true,
   onDone,
   onCancel,
 }: {
@@ -21,6 +22,8 @@ export default function PrepForm({
   defaultAi: string;
   /** 元のタスクが AI 担当で、頼むと自分の担当に移るか(説明の文に使う) */
   movesToMe: boolean;
+  /** 元のタスクに予定日があるか。無い時は「予定日は作業日として残る」と書かない(#790。日付の無いタスクにも頼める) */
+  hasDate?: boolean;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -93,7 +96,12 @@ export default function PrepForm({
         </button>
       </div>
       <p className="prep-hint">
-        AI 担当・予定日なしの子タスクを作ります。{movesToMe ? "このタスクは自分の担当に移し、" : ""}予定日は自分の作業日として残ります
+        AI 担当・予定日なしの子タスクを作ります。
+        {hasDate
+          ? `${movesToMe ? "このタスクは自分の担当に移し、" : ""}予定日は自分の作業日として残ります`
+          : movesToMe
+            ? "このタスクは自分の担当に移します"
+            : ""}
       </p>
       {notice && (
         <div className="question-notice" role="status">

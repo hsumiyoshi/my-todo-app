@@ -1,5 +1,6 @@
 /**
- * 先回りの下調べ(#458)。予定日が先のタスクのうち、下調べだけを AI 担当の子タスクに分け、すぐ着手させる。
+ * 先回りの下調べ(#458)。タスクの下調べだけを AI 担当の子タスクに分け、すぐ着手させる。
+ * 初めは予定日が先のタスクだけに頼めた。今は、終わっていないタスクなら、いつでも頼める(#790)。
  * 元のタスクは人間の担当に移し、予定日を人間の作業日として残す。
  * AI 担当の予定日は「AI が着手する日」のまま(台帳の決まりは変えない)。下調べは予定日の無い子タスクなので、すぐ AI に届く
  */
@@ -7,7 +8,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { activityLog } from "./schema";
-import { addComment, createTask, getChildren, getTask, updateTask, ValidationError, type Task } from "./tasks";
+import { addComment, createTask, getChildren, getTask, todayStr, updateTask, ValidationError, type Task } from "./tasks";
 
 /** 下調べの子タスクの印 */
 export const PREP_TAG = "下調べ";
@@ -17,6 +18,16 @@ const CLOSED = ["done", "archived"];
 const PARENT_TEXT_MAX = 3000;
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+/**
+ * 人間の作業日。下調べの締切にする。予定日、無ければ締切。過ぎた日は使わない。
+ * 前は、予定日か締切が先のタスクにだけ頼めた。人間は、終わっていないタスクなら、いつでも頼める案を選んだ(#790)。
+ * 日付が無い物・過ぎた物は、締切なしで頼む(過ぎた締切を付けると、頼んだ時から締切超過で出る)
+ */
+export function prepWorkDate(t: { scheduledDate: string | null; dueDate: string | null }, today: string): string | null {
+  for (const d of [t.scheduledDate, t.dueDate]) if (d && d >= today) return d;
+  return null;
+}
 
 /** 開いている下調べの子タスク。2度押しても増やさない */
 function openPrep(parentId: string): Task | null {
@@ -45,7 +56,7 @@ export function requestPrep(
   const existing = openPrep(parent.id);
   if (existing) return { parent, child: existing, created: false };
 
-  const workDate = parent.scheduledDate ?? parent.dueDate;
+  const workDate = prepWorkDate(parent, todayStr());
   const lines = [
     `#${parent.seq}「${parent.title}」の下調べです。` +
       (workDate ? `元のタスクは ${md(workDate)} に人間が作業します。その前に、` : "") +
@@ -73,7 +84,12 @@ export function requestPrep(
     );
     // 元のタスクは人間の作業にする。予定日は人間の作業日として残す
     const moved = parent.assigneeType === "ai" ? updateTask(parent.id, { assigneeType: "human", assigneeId: "" }, actor) : parent;
-    addComment(parent.id, `下調べを #${child.seq} として AI に頼んだ。この予定日は自分の作業日`, actor, "note");
+    addComment(
+      parent.id,
+      `下調べを #${child.seq} として AI に頼んだ` + (parent.scheduledDate ? "。この予定日は自分の作業日" : ""),
+      actor,
+      "note",
+    );
     return { parent: moved ?? parent, child, created: true };
   });
 }

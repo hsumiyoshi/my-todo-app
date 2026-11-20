@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { activityFeed, addComment, completeTask, createTask, getTask, reviewTask, todayStr, updateTask, ValidationError } from "../lib/tasks";
 import { sessionView } from "../lib/aiView";
-import { PREP_TAG, prepReports, requestPrep } from "../lib/prep";
+import { PREP_TAG, prepReports, prepWorkDate, requestPrep } from "../lib/prep";
 import { POST as prepRoute } from "../app/api/tasks/[id]/prep/route";
 import { GET as taskRoute } from "../app/api/tasks/[id]/route";
 
@@ -160,4 +160,42 @@ test("API: 人間だけが頼める。詳細の応答に下調べが載る", asy
     detail.prep.map((p) => [p.seq, p.report]),
     [[body.child.seq, null]],
   );
+});
+
+// #790: 前は予定日か締切が先のタスクにだけ頼めた。人間は、終わっていないタスクなら、いつでも頼める案を選んだ
+test("作業日: 予定日、無ければ締切。過ぎた日は使わない(#790)", () => {
+  const today = "2026-11-20";
+  assert.equal(prepWorkDate({ scheduledDate: "2026-11-25", dueDate: "2026-11-30" }, today), "2026-11-25");
+  assert.equal(prepWorkDate({ scheduledDate: null, dueDate: "2026-11-30" }, today), "2026-11-30");
+  assert.equal(prepWorkDate({ scheduledDate: "2026-11-20", dueDate: null }, today), "2026-11-20", "今日はまだ過ぎていない");
+  assert.equal(prepWorkDate({ scheduledDate: "2026-11-19", dueDate: "2026-11-30" }, today), "2026-11-30", "予定日が過ぎたら締切");
+  assert.equal(prepWorkDate({ scheduledDate: "2026-11-19", dueDate: "2026-11-18" }, today), null, "両方過ぎた");
+  assert.equal(prepWorkDate({ scheduledDate: null, dueDate: null }, today), null);
+});
+
+test("日付の無いタスクにも頼める。下調べは締切なし、元のタスクに作業日の話を書かない(#790)", () => {
+  const parent = createTask({ title: "旅行の行き先を決める", status: "todo", assigneeType: "ai", assigneeId: "claude-code:app-dev" }, "human");
+  const r = requestPrep(parent.id, undefined, "human");
+  assert.ok(r?.created);
+  assert.equal(r!.child.dueDate, null, "締切なし");
+  assert.equal(r!.child.scheduledDate, null);
+  assert.ok(!r!.child.description?.includes("に人間が作業します"), r!.child.description ?? "");
+  assert.equal(r!.parent.assigneeType, "human", "AI 担当なら自分の担当に移す(前と同じ)");
+  const notes = activityFeed(50)
+    .filter((a) => a.taskId === parent.id && a.action === "comment")
+    .map((a) => JSON.parse(a.detail ?? "{}").text as string);
+  assert.ok(notes.includes(`下調べを #${r!.child.seq} として AI に頼んだ`), JSON.stringify(notes));
+});
+
+test("日付が過ぎたタスク: 下調べに過ぎた締切を付けない。先の締切があれば、それを付ける(#790)", () => {
+  const past = createTask({ title: "出し忘れの書類", status: "todo", scheduledDate: later(-3) }, "human");
+  assert.equal(requestPrep(past.id, undefined, "human")!.child.dueDate, null, "過ぎた締切だと、頼んだ時から締切超過で出る");
+  const mixed = createTask({ title: "予定は過ぎたが締切は先", status: "todo", scheduledDate: later(-1), dueDate: later(4) }, "human");
+  const r = requestPrep(mixed.id, undefined, "human")!;
+  assert.equal(r.child.dueDate, later(4));
+  assert.ok(r.child.description?.includes("に人間が作業します"));
+  const notes = activityFeed(50)
+    .filter((a) => a.taskId === mixed.id && a.action === "comment")
+    .map((a) => JSON.parse(a.detail ?? "{}").text as string);
+  assert.ok(notes.includes(`下調べを #${r.child.seq} として AI に頼んだ。この予定日は自分の作業日`), JSON.stringify(notes));
 });
