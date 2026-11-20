@@ -25,6 +25,7 @@ import PrepForm from "./PrepForm";
 import StatusPicker from "./StatusPicker";
 import RecurPicker from "./RecurPicker";
 import { formatLink, parseLink } from "@/lib/linkLabel";
+import { spanBlocked } from "@/lib/span";
 import ReferenceHint from "./ReferenceHint";
 import { usePolling } from "./usePolling";
 import {
@@ -206,12 +207,13 @@ interface PrepItem {
 
 const CLOSED_PREP = ["done", "archived"];
 
-/** 先に下調べを頼めるか。開いていて、予定日か締切が先の物。開いている下調べがあれば重ねて頼まない */
+/**
+ * 先に下調べを頼めるか。終わっていないタスクなら、日付が無くても頼める(#790)。開いている下調べがあれば重ねて頼まない。
+ * 前は、予定日か締切が先の物だけに出していた。人間は「下調べの機能って常に出てるわけじゃないの?」と書き、いつも出す案を選んだ
+ */
 function canAskPrep(task: ApiTask, prep: PrepItem[]): boolean {
   if (CLOSED_PREP.includes(task.status)) return false;
-  const today = todayLocal();
-  const ahead = (!!task.scheduledDate && task.scheduledDate > today) || (!!task.dueDate && task.dueDate > today);
-  return ahead && !prep.some((p) => !CLOSED_PREP.includes(p.status));
+  return !prep.some((p) => !CLOSED_PREP.includes(p.status));
 }
 
 export default function TaskDetail({
@@ -335,6 +337,10 @@ export default function TaskDetail({
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
+  // 押せない「期間にする」を押した時に、何を入れれば選べるかを出す(#789)
+  const [spanHint, setSpanHint] = useState(false);
+  // 日付を変えたら出し直す(言葉が変わるか、押せるようになる)
+  useEffect(() => setSpanHint(false), [form.scheduledDate, form.dueDate]);
   // 担当の付け替えは、確かめてから残す(#384)。確かめる前の選び先
   const [assigneeAsk, setAssigneeAsk] = useState<{ type: "human" | "ai"; id: string } | null>(null);
   const { sessions: aiSessions, others: otherAiSessions, reload: reloadAiSessions } = useAiSessions();
@@ -1381,16 +1387,43 @@ export default function TaskDetail({
           締切
           <input type="date" value={form.dueDate} onChange={set("dueDate")} />
         </label>
-        {/* 期間の印(#737)。予定日と締切の両方がある時だけ出す。期間の間は毎日の持ち越しに出さない */}
-        {form.scheduledDate && form.dueDate && form.scheduledDate < form.dueDate && (
-          <label
-            className={`meta-chip span-toggle ${form.span === "1" ? "on" : ""}`}
-            title="予定日から締切までを期間にする。期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す"
-          >
-            <input type="checkbox" checked={form.span === "1"} onChange={(e) => setField("span", e.target.checked ? "1" : "")} />
-            期間にする
-          </label>
-        )}
+        {/* 期間の印(#737)。期間の間は毎日の持ち越しに出さない。
+            箱はいつも出す(#789。日付が片方だけの時に箱が消え、人間は「期間の設定が消えた」と思った)。
+            予定日と締切がそろい、予定日が前の時だけ押せる。足りない時は薄く出し、押すと何を入れれば選べるかを出す */}
+        {(() => {
+          const why = spanBlocked(form.scheduledDate, form.dueDate);
+          if (!why) {
+            return (
+              <label
+                className={`meta-chip span-toggle ${form.span === "1" ? "on" : ""}`}
+                title="予定日から締切までを期間にする。期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す"
+              >
+                <input type="checkbox" checked={form.span === "1"} onChange={(e) => setField("span", e.target.checked ? "1" : "")} />
+                期間にする
+              </label>
+            );
+          }
+          return (
+            <>
+              <button
+                type="button"
+                className="meta-chip span-toggle span-unavailable"
+                aria-disabled="true"
+                aria-describedby={spanHint ? "span-hint" : undefined}
+                title={why}
+                onClick={() => setSpanHint(true)}
+              >
+                <span className="span-box" aria-hidden="true" />
+                期間にする
+              </button>
+              {spanHint && (
+                <span id="span-hint" className="span-hint" role="status">
+                  {why}
+                </span>
+              )}
+            </>
+          );
+        })()}
         <label className="meta-chip" title="優先度">
           <select value={form.priority} onChange={set("priority")}>
             <option value="">P: なし</option>
@@ -1613,6 +1646,7 @@ export default function TaskDetail({
                 taskId={task.id}
                 defaultAi={task.assigneeType === "ai" ? (task.assigneeId ?? "") : ""}
                 movesToMe={task.assigneeType === "ai"}
+                hasDate={!!task.scheduledDate}
                 onDone={() => {
                   setPrepOpen(false);
                   load(false);

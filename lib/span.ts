@@ -18,6 +18,18 @@ export function hasSpan(t: SpanTask): boolean {
 }
 
 /**
+ * 詳細の「期間にする」を押せない理由(#789)。押せる時は空。
+ * 期間は予定日を始まり、締切を終わりにする。両方がそろい、予定日が締切より前の時だけ押せる
+ * (同じ日の期間は、期間の間が無い)。人間は、日付が片方だけの時に箱が消え「期間の設定が消えた」と思い、
+ * 箱をいつも出して、足りない時は薄く出す案を選んだ
+ */
+export function spanBlocked(scheduledDate: string | null, dueDate: string | null): string {
+  if (!scheduledDate || !dueDate) return "予定と締切を入れると選べます";
+  if (scheduledDate >= dueDate) return "予定を締切より前の日にすると選べます";
+  return "";
+}
+
+/**
  * その日が期間の中か。始まり ≦ その日 < 終わり。
  * 終わりの日は入れない(ふだんの「締切 今日」で出し、やり忘れを防ぐ)
  */

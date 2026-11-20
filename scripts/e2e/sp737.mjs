@@ -63,7 +63,31 @@ check("detail: checking saves span=true", (await human("GET", `/api/tasks/${meet
 const oneDate = (await human("POST", "/api/tasks", { title: "SP737 予定日だけ", status: "todo", scheduledDate: day(1) })).task;
 await p.goto(`${B}/tasks/${oneDate.id}`);
 await p.locator(".modal-head .task-id, .task-id").first().waitFor({ timeout: 10_000 });
-check("detail: no toggle when only one date is set", (await p.getByRole("checkbox", { name: "期間にする" }).count()) === 0);
+check("detail: no checkbox when only one date is set", (await p.getByRole("checkbox", { name: "期間にする" }).count()) === 0);
+// #789: 日付が片方だけでも、箱は薄く出す(消すと「期間の設定が消えた」と思われた)。押すと、何を入れれば選べるかを出す
+const dim = p.locator("button.span-unavailable", { hasText: "期間にする" });
+check("detail: a dim 期間にする shows when only one date is set (#789)", (await dim.count()) === 1);
+check("detail: the dim box says it cannot be pressed", (await dim.getAttribute("aria-disabled")) === "true");
+check("detail: no hint before pressing", (await p.locator(".span-hint").count()) === 0);
+// aria-disabled の箱は、Playwright が「押せない」とみなして待ち続ける。人の指では押せるので force で押す
+await dim.click({ force: true });
+check("detail: pressing the dim box says what to enter", ((await p.locator(".span-hint").textContent()) ?? "") === "予定と締切を入れると選べます", await p.locator(".span-hint").textContent());
+check("detail: pressing the dim box does not set the mark", (await human("GET", `/api/tasks/${oneDate.id}`)).task?.span === false);
+const dueInput = p.locator("label.meta-chip", { hasText: "締切" }).locator('input[type="date"]');
+await dueInput.fill(day(1));
+await p.waitForTimeout(300);
+check("detail: a 締切 on the same day as 予定 keeps the box dim", (await dim.count()) === 1);
+check("detail: changing a date hides the old hint", (await p.locator(".span-hint").count()) === 0);
+await dim.click({ force: true });
+check("detail: the same-day hint asks for an earlier 予定", ((await p.locator(".span-hint").textContent()) ?? "") === "予定を締切より前の日にすると選べます", await p.locator(".span-hint").textContent());
+await dueInput.fill(day(5));
+const live = p.getByRole("checkbox", { name: "期間にする" });
+await live.waitFor({ timeout: 5_000 });
+check("detail: once 予定 is before 締切 the box can be checked", !(await live.isChecked()) && (await dim.count()) === 0);
+await live.check();
+await p.waitForTimeout(1500);
+const saved = (await human("GET", `/api/tasks/${oneDate.id}`)).task;
+check("detail: checking after entering 締切 saves the mark and the date", saved?.span === true && saved?.dueDate === day(5), JSON.stringify({ span: saved?.span, due: saved?.dueDate }));
 
 // 4. 週のカレンダー: 始まりから終わりまで、日の列をまたぐ帯
 await p.goto(`${B}/timeline?mode=week`);

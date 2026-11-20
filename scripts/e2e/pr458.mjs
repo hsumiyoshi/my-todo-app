@@ -144,6 +144,31 @@ check(
   JSON.stringify(mineChild),
 );
 check("my task stays mine", minePrep.task.assigneeType === "human" && minePrep.task.scheduledDate === day(4));
+// #790: 日付の無いタスクにも、過ぎたタスクにも頼める(前は予定日か締切が先の物だけに出した)
+const noDate = (await req("POST", "/api/tasks", { title: "PR458 日付なし", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
+await q.goto(`${B}/tasks/${noDate.id}`);
+const ndPrep = q.locator(".prep");
+await ndPrep.waitFor({ timeout: 10_000 });
+check("a task with no date offers prep (#790)", (await ndPrep.getByRole("button", { name: "先に下調べを頼む" }).count()) === 1);
+await ndPrep.getByRole("button", { name: "先に下調べを頼む" }).click();
+const ndHint = (await ndPrep.locator(".prep-hint").textContent()) ?? "";
+check("with no date the form does not talk about a work date", !ndHint.includes("予定日は自分の作業日") && ndHint.includes("このタスクは自分の担当に移します"), ndHint);
+await ndPrep.getByRole("button", { name: "AI に頼む" }).click();
+await ndPrep.locator(".prep-item").first().waitFor({ timeout: 10_000 });
+const ndView = (await req("GET", `/api/tasks/${noDate.id}`)).json;
+const ndChild = (await req("GET", `/api/tasks/${ndView.prep[0].id}`)).json.task;
+check("the prep for a dateless task has no deadline", ndChild.dueDate === null && ndChild.scheduledDate === null, JSON.stringify({ due: ndChild.dueDate }));
+check("the dateless task moves to me", ndView.task.assigneeType === "human");
+const pastDue = (await req("POST", "/api/tasks", { title: "PR458 過ぎた予定", status: "todo", scheduledDate: day(-2) })).json.task;
+await q.goto(`${B}/tasks/${pastDue.id}`);
+await q.locator(".prep").waitFor({ timeout: 10_000 });
+check("a task with a past date offers prep (#790)", (await q.locator(".prep").getByRole("button", { name: "先に下調べを頼む" }).count()) === 1);
+const doneTask = (await req("POST", "/api/tasks", { title: "PR458 済んだ物", status: "done" })).json.task;
+await q.goto(`${B}/tasks/${doneTask.id}`);
+await q.locator(".subtasks").waitFor({ timeout: 10_000 });
+check("a finished task does not offer prep", (await q.locator(".prep").count()) === 0);
+await q.goto(`${B}/tasks/${mine.id}`);
+await q.locator(".prep").waitFor({ timeout: 10_000 });
 const w = await q.evaluate(() => document.documentElement.scrollWidth);
 check("no horizontal overflow on a phone", w <= 390, String(w));
 await q.screenshot({ path: `${SP}/pr458-detail.png`, fullPage: true });

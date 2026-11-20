@@ -2155,6 +2155,14 @@ const MUTANTS = [
   ["app/api/glossary/delete/route.ts", "    if (actor === \"human\") return NextResponse.json({ deleted: deleteTerms(body.ids) });", "    return NextResponse.json({ deleted: deleteTerms(body.ids) });", "#766: AI が承認済みの言葉を消せる"],
   ["app/api/glossary/route.ts", "    if (actor === \"human\") return NextResponse.json({ term: addTerm(body, actor) }, { status: 201 });", "    if (actor) return NextResponse.json({ term: addTerm(body, actor) }, { status: 201 });", "#766: AI の POST が承認済みとして入る"],
   ["app/api/counts/route.ts", "    ...(actor === \"human\" ? { glossaryDrafts: draftCount() } : {}),", "    glossaryDrafts: draftCount(),", "#766: 承認待ちの数を AI の鍵にも返す"],
+  ["lib/span.ts", "  if (!scheduledDate || !dueDate) return \"予定と締切を入れると選べます\";", "  if (!scheduledDate && !dueDate) return \"予定と締切を入れると選べます\";", "#789: 日付が片方だけでも「期間にする」を押せる"],
+  ["lib/span.ts", "  if (scheduledDate >= dueDate) return \"予定を締切より前の日にすると選べます\";", "  if (scheduledDate > dueDate) return \"予定を締切より前の日にすると選べます\";", "#789: 予定と締切が同じ日でも押せる"],
+  ["lib/span.ts", "  if (scheduledDate >= dueDate) return \"予定を締切より前の日にすると選べます\";", "  if (scheduledDate >= dueDate) return \"予定と締切を入れると選べます\";", "#789: 同じ日の時に、日付が足りないと言う"],
+  ["lib/prep.ts", "  for (const d of [t.scheduledDate, t.dueDate]) if (d && d >= today) return d;", "  for (const d of [t.scheduledDate, t.dueDate]) if (d) return d;", "#790: 過ぎた日も下調べの締切にする"],
+  ["lib/prep.ts", "  for (const d of [t.scheduledDate, t.dueDate]) if (d && d >= today) return d;", "  for (const d of [t.scheduledDate, t.dueDate]) if (d && d > today) return d;", "#790: 今日の日付を作業日にしない"],
+  ["lib/prep.ts", "  for (const d of [t.scheduledDate, t.dueDate]) if (d && d >= today) return d;", "  for (const d of [t.dueDate, t.scheduledDate]) if (d && d >= today) return d;", "#790: 締切を予定日より先に見る"],
+  ["lib/prep.ts", "  const workDate = prepWorkDate(parent, todayStr());", "  const workDate = parent.scheduledDate ?? parent.dueDate;", "#790: 前の形(過ぎた予定日を締切にする)"],
+  ["lib/prep.ts", "      `下調べを #${child.seq} として AI に頼んだ` + (parent.scheduledDate ? \"。この予定日は自分の作業日\" : \"\"),", "      `下調べを #${child.seq} として AI に頼んだ。この予定日は自分の作業日`,", "#790: 予定日が無くても作業日と書く"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
