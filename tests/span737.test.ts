@@ -6,7 +6,7 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasSpan, inSpan, spanDaysLeft, spanLabel } from "../lib/span";
+import { hasSpan, inSpan, spanBlocked, spanDaysLeft, spanLabel } from "../lib/span";
 import { startOverdue, type StartTask } from "../lib/dailyStart";
 import { rankOf, type ThreeTask } from "../lib/todayThree";
 import { createTask, getTask, updateTask } from "../lib/tasks";
@@ -88,4 +88,16 @@ test("台帳: 起票と更新で印を残す。外すこともできる", () => 
 test("台帳: 印は真偽だけを受ける(文字は断る)", () => {
   const t = createTask({ title: "SP737 型", status: "todo" }, "human");
   assert.throws(() => updateTask(t.id, { span: "yes" as unknown as boolean }, "human"), /span/);
+});
+
+// #789: 日付が片方だけの時に箱が消え、人間は「期間の設定が消えた」と思った。
+// 箱はいつも出し、押せない時は、何を入れれば選べるかを言う
+test("詳細の「期間にする」: 予定と締切がそろい、予定が前の時だけ押せる。押せない時は理由を言う", () => {
+  assert.equal(spanBlocked("2026-11-18", "2026-11-27"), "");
+  assert.equal(spanBlocked("2026-11-26", "2026-11-27"), "", "1日違いでも押せる");
+  assert.equal(spanBlocked(null, "2026-11-27"), "予定と締切を入れると選べます");
+  assert.equal(spanBlocked("2026-11-18", null), "予定と締切を入れると選べます");
+  assert.equal(spanBlocked("", ""), "予定と締切を入れると選べます", "フォームの空の欄");
+  assert.equal(spanBlocked("2026-11-27", "2026-11-27"), "予定を締切より前の日にすると選べます", "同じ日");
+  assert.equal(spanBlocked("2026-11-28", "2026-11-27"), "予定を締切より前の日にすると選べます", "予定が後");
 });

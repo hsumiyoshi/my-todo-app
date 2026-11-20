@@ -2155,6 +2155,9 @@ const MUTANTS = [
   ["app/api/glossary/delete/route.ts", "    if (actor === \"human\") return NextResponse.json({ deleted: deleteTerms(body.ids) });", "    return NextResponse.json({ deleted: deleteTerms(body.ids) });", "#766: AI が承認済みの言葉を消せる"],
   ["app/api/glossary/route.ts", "    if (actor === \"human\") return NextResponse.json({ term: addTerm(body, actor) }, { status: 201 });", "    if (actor) return NextResponse.json({ term: addTerm(body, actor) }, { status: 201 });", "#766: AI の POST が承認済みとして入る"],
   ["app/api/counts/route.ts", "    ...(actor === \"human\" ? { glossaryDrafts: draftCount() } : {}),", "    glossaryDrafts: draftCount(),", "#766: 承認待ちの数を AI の鍵にも返す"],
+  ["lib/span.ts", "  if (!scheduledDate || !dueDate) return \"予定と締切を入れると選べます\";", "  if (!scheduledDate && !dueDate) return \"予定と締切を入れると選べます\";", "#789: 日付が片方だけでも「期間にする」を押せる"],
+  ["lib/span.ts", "  if (scheduledDate >= dueDate) return \"予定を締切より前の日にすると選べます\";", "  if (scheduledDate > dueDate) return \"予定を締切より前の日にすると選べます\";", "#789: 予定と締切が同じ日でも押せる"],
+  ["lib/span.ts", "  if (scheduledDate >= dueDate) return \"予定を締切より前の日にすると選べます\";", "  if (scheduledDate >= dueDate) return \"予定と締切を入れると選べます\";", "#789: 同じ日の時に、日付が足りないと言う"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
