@@ -478,6 +478,8 @@ export function listTasks(filters: TaskFilters): Task[] {
   } else if (filters.view === "calendar") {
     // 週・月のカレンダー: 期間内にタイムブロック・予定日・締切のどれかがあるタスク。
     // 完了も取り消し線付きで出す(何をやったかの記録として)。Archive は出さない
+    // 期間の印(#737)の物は、始まりと終わりが表示の外でも、表示の日をまたげば出す(週の帯に出す)。
+    // 31回目の e2e で、日曜に開くと、週をまるごと覆う期間の帯が出なかった(予定日も締切も週の外だった)
     const from = filters.from ?? todayStr();
     const to = filters.to ?? from;
     const toNext = addDays(to, 1);
@@ -486,7 +488,8 @@ export function listTasks(filters: TaskFilters): Task[] {
       or(
         and(sql`${tasks.timeBlockStart} >= ${from}`, sql`${tasks.timeBlockStart} < ${toNext}`),
         and(sql`${tasks.scheduledDate} >= ${from}`, sql`${tasks.scheduledDate} <= ${to}`),
-        and(sql`${tasks.dueDate} >= ${from}`, sql`${tasks.dueDate} <= ${to}`)
+        and(sql`${tasks.dueDate} >= ${from}`, sql`${tasks.dueDate} <= ${to}`),
+        and(eq(tasks.span, true), sql`${tasks.scheduledDate} < ${from}`, sql`${tasks.dueDate} > ${to}`)
       )!
     );
     orderBy = [asc(tasks.timeBlockStart), asc(tasks.createdAt)];

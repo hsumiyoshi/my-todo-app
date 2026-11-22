@@ -2194,6 +2194,9 @@ const MUTANTS = [
   ["lib/todayThree.ts", "const sameLine = (s: string) => s.replace(/\\s+/g, \" \").trim();", "const sameLine = (s: string) => s;", "31回目: 空白の違いで、同じ書き出しを別の物とみなす"],
   ["lib/todayThree.ts", "(from === yesterday ? \"夜に書き出した\" : `${md(from)} の夜に書き出した`)", "\"夜に書き出した\"", "31回目: 前の夜より前の書き出しに、書いた日を出さない"],
   ["lib/three/overview.ts", "      dumps: openDumps(dayPlans(addDays(date, -DUMP_KEEP_DAYS), date), date),", "      dumps: prev?.dumps ?? [],", "31回目: 前の形(前の夜の書き出しだけ。選ばないと次の日から消える)"],
+  // 31回目の e2e で見つけた: 週・月の表示が、週をまるごと覆う期間の物を読み込まなかった(日曜に sp737 が落ちた)
+  ["lib/tasks.ts", ",\n        and(eq(tasks.span, true), sql`${tasks.scheduledDate} < ${from}`, sql`${tasks.dueDate} > ${to}`)\n", "\n", "31回目: 前の形(週をまるごと覆う期間の物を読み込まない)"],
+  ["lib/tasks.ts", "        and(eq(tasks.span, true), sql`${tasks.scheduledDate} < ${from}`", "        and(sql`${tasks.scheduledDate} < ${from}`", "31回目: 期間の印の無い物も、週を覆えば読み込む"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

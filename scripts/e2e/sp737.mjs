@@ -90,6 +90,9 @@ const saved = (await human("GET", `/api/tasks/${oneDate.id}`)).task;
 check("detail: checking after entering 締切 saves the mark and the date", saved?.span === true && saved?.dueDate === day(5), JSON.stringify({ span: saved?.span, due: saved?.dueDate }));
 
 // 4. 週のカレンダー: 始まりから終わりまで、日の列をまたぐ帯
+// 印の無い物は、予定日か締切の日にだけ週に出る。上の「ふつうの持ち越し」は2日前と7日後なので、日曜の週にはどちらの日も入らない。
+// 曜日に頼らないよう、今日が予定日の物で確かめる(31回目。日曜に落ちていた)
+await human("POST", "/api/tasks", { title: "SP737 ふつうの予定", status: "todo", scheduledDate: today, dueDate: day(7) });
 await p.goto(`${B}/timeline?mode=week`);
 const bar = p.locator(".cal-span-bar", { hasText: "SP737 二人三脚の会議" });
 await bar.waitFor({ timeout: 10_000 });
@@ -98,7 +101,7 @@ const [from, to] = col.split("/").map((x) => Number(x.trim()));
 check("week: the band spans more than one day column", to - from >= 2, col);
 check("week: the band shows the end date", ((await bar.textContent()) ?? "").includes(`〜${md(day(7))}`));
 check("week: the span task is not repeated in the 予定 row", (await p.locator(".cal-allday .cal-chip", { hasText: "SP737 二人三脚の会議" }).count()) === 0);
-check("week: a plain task stays in the 予定 row", (await p.locator(".cal-allday .cal-chip", { hasText: "SP737 ふつうの持ち越し" }).count()) >= 1);
+check("week: a plain task stays in the 予定 row", (await p.locator(".cal-allday .cal-chip", { hasText: "SP737 ふつうの予定" }).count()) >= 1);
 await p.screenshot({ path: `${SP}/sp737-week.png` });
 await bar.click();
 await p.locator(".modal-head .task-id", { hasText: `#${meeting.seq}` }).waitFor({ timeout: 10_000 }).catch(() => {});
