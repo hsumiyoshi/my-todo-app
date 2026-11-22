@@ -884,7 +884,7 @@ const handler = createMcpHandler(
       "next_ai_tasks",
       {
         description:
-          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。終わっていない前提がある物(差し戻し・回答・返信待ち・委任)は tasks に入れず、blocked に前提の番号と一緒に返す。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
+          "AIが手を付けるべきタスク一覧(autopilot用)。start_session と同じ欄から、自分の作業中・差し戻し・再開できる回答・着手できる返信待ち・委任の順に並べる。終わっていない前提がある物(差し戻し・回答・返信待ち・委任)は tasks に入れず、blocked に前提の番号と一緒に返す。他セッションが作業占有中のタスクと、浮上日が未来のタスクは除外される。自分の報告(人間が選ぶ前)に人間がコメントで返した物は、tasks に入れず replies に返す。add_comment で返信だけし、状態は変えない(返すまで、人間の画面ではAIの返事待ちに出る。#714)。着手時は claim_task → get_briefing → update_task で doing に、完了時は complete_task(report付き)",
         inputSchema: {},
       },
       async () => {
@@ -925,13 +925,23 @@ const handler = createMcpHandler(
                   : (helpStep(v, me) ?? "回答を読み、回答に沿って続けるか手を引いてください"),
             })),
         ];
+        // 人間が選ぶ前の報告に、コメントで返した物(#714)。報告したAIの欄にだけ出る。返信だけで、状態は動かさない。
+        // start_session にしか出さなかったので、next_ai_tasks だけで回るAIは返さず、人間の画面は「AIの返事待ち」のまま止まった(31回目)
+        const replies = b.needsResponse
+          .filter((v) => v.detail?.awaitingReview && !v.detail?.archiveRequested)
+          .map((v) => ({
+            task: v.task,
+            comment: v.detail?.comment,
+            ...(v.detail?.comments ? { comments: v.detail.comments } : {}),
+            nextStep: "人間が、選ぶ前の報告にコメントで返しました。読んで add_comment で答えてください。状態は変えません(選ぶのは人間)",
+          }));
         const blocked = startable
           .filter((v) => v.detail?.blockedBy && !v.detail?.archiveRequested)
           .map((v) => {
             const pre = (v.detail!.blockedBy as number[]).map((n) => `#${n}`).join("・");
             return { task: v.task, blockedBy: v.detail!.blockedBy, nextStep: `前提 ${pre} が終わるまで着手しないでください` };
           });
-        return ok({ tasks, ...(reask.length ? { reask } : {}), ...(blocked.length ? { blocked } : {}) });
+        return ok({ tasks, ...(replies.length ? { replies } : {}), ...(reask.length ? { reask } : {}), ...(blocked.length ? { blocked } : {}) });
       }
     );
 

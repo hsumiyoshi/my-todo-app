@@ -120,12 +120,12 @@ export function rankOf(t: ThreeTask, date: string, leftover: Set<string>, goals:
 }
 
 /**
- * 朝の案。上の3つが案で、残りは「替える」の候補(タスクは9件まで)。夜に書き出した行は、タスクの後に、全部を候補として足す。
+ * 朝の案。上の3つが案で、残りは「替える」の候補(タスクは9件まで)。夜に書き出した行(まだ選んでいない物)は、タスクの後に、全部を候補として足す。
  * 同じ順位の中は、締切の近い順 → 優先度 → 古い順
  */
 export function suggest(
   tasks: ThreeTask[],
-  ctx: { date: string; leftover: string[]; weekGoals: Goal[]; dumps: string[]; categoryOf: (t: ThreeTask) => string | null }
+  ctx: { date: string; leftover: string[]; weekGoals: Goal[]; dumps: (string | OpenDump)[]; categoryOf: (t: ThreeTask) => string | null }
 ): { picks: ThreePick[]; more: ThreePick[] } {
   const leftover = new Set(ctx.leftover);
   const ranked = tasks
@@ -142,14 +142,53 @@ export function suggest(
     .map(
       ({ t, r }): ThreePick => ({ taskId: t.id, title: t.title, reason: r.reason, category: ctx.categoryOf(t), goal: !!linksGoal(t, ctx.weekGoals) })
     );
+  const yesterday = addDays(ctx.date, -1);
   const dumps = ctx.dumps
-    .map((d) => d.trim())
-    .filter(Boolean)
-    .map((d): ThreePick => ({ taskId: null, title: d, reason: "夜に書き出した", category: null, goal: false }));
+    .map((d) => (typeof d === "string" ? { title: d.trim(), from: yesterday } : { ...d, title: d.title.trim() }))
+    .filter((d) => d.title)
+    .map((d): ThreePick => ({ taskId: null, title: d.title, reason: dumpReason(d.from, yesterday), category: null, goal: false }));
   const all = [...ranked, ...dumps];
   // 書き出した行は、タスクが多くても候補から落とさない(夜に書いた物が、次の朝に見えるように)
   const rest = all.slice(PICKS);
   return { picks: all.slice(0, PICKS), more: [...rest.filter((p) => p.taskId).slice(0, MORE), ...rest.filter((p) => !p.taskId)] };
+}
+
+/** 夜の書き出しを、選ぶまで朝の案に残す日数(31回目)。前は次の朝だけで、選ばないと黙って消えていた */
+export const DUMP_KEEP_DAYS = 30;
+
+/** まだ選んでいない夜の書き出し。from は書き出した日(しめた日) */
+export interface OpenDump {
+  title: string;
+  from: string;
+}
+
+const sameLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const dumpReason = (from: string, yesterday: string) => (from === yesterday ? "夜に書き出した" : `${md(from)} の夜に書き出した`);
+
+/**
+ * 朝の案に入れる、まだ選んでいない夜の書き出し(31回目)。
+ * 前は前の夜の書き出しだけを入れていた。次の朝に選ばないと、その次の日からは二度と出ず、Inbox にも入らなかった。
+ * DUMP_KEEP_DAYS 日のうちにしめた夜の書き出しを、新しい順に集める。
+ * 書いた日より後の日(その日を含む)に、同じ文の物を3つに選んでいれば、選んだ(タスクにした)として外す。
+ * 決め直した日の3つ(タスクにした書き出し)も、ここで外す。外さないと、選び直した時に同じタスクがもう1件できた。
+ * plans は date を含む前の日々の記録で、並びは問わない
+ */
+export function openDumps(plans: DayPlan[], date: string): OpenDump[] {
+  const from = addDays(date, -DUMP_KEEP_DAYS);
+  const recent = plans.filter((p) => p.date >= from && p.date <= date).sort((a, b) => b.date.localeCompare(a.date));
+  const out: OpenDump[] = [];
+  const seen = new Set<string>();
+  for (const p of recent) {
+    if (p.date >= date || !p.closedAt) continue;
+    const picked = new Set(recent.filter((q) => q.date > p.date).flatMap((q) => q.picks.map((x) => sameLine(x.title))));
+    for (const d of p.dumps) {
+      const key = sameLine(d);
+      if (!key || seen.has(key) || picked.has(key)) continue;
+      seen.add(key);
+      out.push({ title: d, from: p.date });
+    }
+  }
+  return out;
 }
 
 /** 夜に残った物の行き先 */
@@ -171,7 +210,7 @@ export interface DayPlan {
   picks: ThreePick[];
   decidedAt: string | null;
   closedAt: string | null;
-  /** 夜に書き出した行(次の朝の案に入る)。夜の気分は、記録庫の気分(#497)に残す */
+  /** 夜に書き出した行(選ぶまで、DUMP_KEEP_DAYS 日は朝の案に入る)。夜の気分は、記録庫の気分(#497)に残す */
   dumps: string[];
 }
 

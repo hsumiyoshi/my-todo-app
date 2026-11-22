@@ -5,7 +5,7 @@ import { getFrameSettings } from "../frames";
 import { planLabel } from "../planLabel";
 import { tasks } from "../schema";
 import { themeOverview } from "../themes";
-import { addDays, suggest, weekOf, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
+import { addDays, DUMP_KEEP_DAYS, openDumps, suggest, weekOf, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
 import { dayPlans, getDayPlan, listGoals } from "./store";
 
 /**
@@ -97,7 +97,8 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
       date,
       leftover,
       weekGoals,
-      dumps: prev?.dumps ?? [],
+      // まだ選んでいない夜の書き出し(前の夜だけでなく、DUMP_KEEP_DAYS 日まで。31回目)
+      dumps: openDumps(dayPlans(addDays(date, -DUMP_KEEP_DAYS), date), date),
       categoryOf: (t) => {
         const i = info.get(t.id);
         return i ? categoryOf(i, settings) : null;
