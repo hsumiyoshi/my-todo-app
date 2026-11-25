@@ -1,5 +1,6 @@
 "use client";
 
+import CommentBody from "./CommentBody";
 import ReferenceHint from "./ReferenceHint";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
 import type { ApiTask } from "./types";
@@ -342,7 +343,9 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 </span>
                 からの質問
               </div>
-              <div className="question-text">{current.text}</div>
+              <div className="question-text">
+                <CommentBody text={current.text} />
+              </div>
               {current.options.length > 0 && (
                 <div className="question-options">
                   {current.options.map((opt, i) => (

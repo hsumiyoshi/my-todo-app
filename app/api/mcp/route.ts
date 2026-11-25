@@ -45,6 +45,7 @@ import {
   ValidationError,
 } from "@/lib/tasks";
 import { buildBriefing } from "@/lib/briefing";
+import { MD_HELP } from "@/lib/mdEdit";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
@@ -130,7 +131,7 @@ const taskFieldShapes = {
     .string()
     .optional()
     .describe("タスクのタイトル。人間の題名は変えられない。ただし「あとでよむ」系やURLだけの仮の題名は、中身を読んでから「読む: <要点>」に付け直してよい"),
-  description: z.string().optional().describe("説明(Markdown可)"),
+  description: z.string().optional().describe(`説明。${MD_HELP}`),
   status: z
     .enum(["inbox", "backlog", "todo", "doing", "done", "waiting", "waiting_ext", "archived"])
     .optional()
@@ -433,7 +434,7 @@ const handler = createMcpHandler(
           id: z.string(),
           report: z
             .string()
-            .describe("完了報告(必須): 頭に「何の話か」、どこかに「あなたの分」を書く(無いと受け付けない)。何をした・受け入れ条件を満たした根拠(Markdown可)"),
+            .describe(`完了報告(必須): 頭に「何の話か」、どこかに「あなたの分」を書く(無いと受け付けない)。何をした・受け入れ条件を満たした根拠。${MD_HELP}`),
           actualMin: z.number().int().optional(),
         },
       },
@@ -464,7 +465,7 @@ const handler = createMcpHandler(
           "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く(#653): 最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない",
         inputSchema: {
           task_id: z.string(),
-          question: z.string().describe("判断してほしい内容(具体的に)"),
+          question: z.string().describe(`判断してほしい内容(具体的に)。${MD_HELP}`),
           options: z
             .array(z.string())
             .optional()
@@ -847,7 +848,7 @@ const handler = createMcpHandler(
       {
         description:
           "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(昼も夜も同じ。#646)。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。手がかりを渡すために別のタスクを立てなくてよい",
-        inputSchema: { id: z.string(), text: z.string() },
+        inputSchema: { id: z.string(), text: z.string().describe(`コメントの文。${MD_HELP}`) },
       },
       async ({ id, text }) => {
         try {

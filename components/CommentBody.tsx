@@ -7,12 +7,22 @@ import TaskRefLink from "./TaskRefLink";
 import { isTaskRefAt, splitTaskRefs } from "@/lib/taskRefs";
 
 /**
- * コメント本文の軽量レンダラー。外部ライブラリなしで
- * ```コードブロック``` / `インラインコード` / **太字** / URL自動リンク / 「- 」箇条書き / 「| 」の表 / タスクの番号(#616。#633)
- * だけを解釈する。Reactノードとして組み立てるのでXSSの心配はない。
+ * コメント本文の軽量レンダラー。外部ライブラリなしで、Markdown のよく使う書き方だけを解釈する(#806 で広げた)。
+ * - 行の中: `インラインコード` / **太字** / *斜体* / ~~取り消し線~~ / [名前](URL) / URL自動リンク / タスクの番号(#616。#633)
+ * - 塊: ```コードブロック``` / 「- 」「1. 」の箇条書き(字下げで入れ子) / 「- [ ] 」のチェック欄 / 「> 」の引用 /
+ *   「---」の区切り線 / 「#」の見出し(大きさ3段) / 「| 」の表
+ * Reactノードとして組み立てるので、HTML は文字のまま出る(XSSの心配はない)。リンクは http(s) とアプリの中の道(/…)だけにする
  */
 
-const INLINE_RE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>"')\]]+|#\d{1,5}(?![\w]))/g;
+const INLINE_RE =
+  /(`[^`\n]+`|!\[[^\]\n]*\]\([^)\s]+\)|\[[^\]\n]+\]\([^)\s]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?![\s*])[^*\n]*?[^\s*]\*|\*[^\s*]\*|(?<![\w])_(?![\s_])[^_\n]*?[^\s_]_(?![\w])|(?<![\w])_[^\s_]_(?![\w])|https?:\/\/[^\s<>"')\]]+|#\d{1,5}(?![\w]))/g;
+
+/** リンクにしてよい先。http(s) と、アプリの中の道(/tasks/… など。// で始まる外の道は除く) */
+export function safeHref(url: string): string | null {
+  if (/^https?:\/\/\S+$/i.test(url)) return url;
+  if (/^\/(?!\/)\S*$/.test(url)) return url;
+  return null;
+}
 
 /** 飾りの無い文(質問の文・報告の頭)の中の、タスクの番号だけをリンクにする(#633) */
 export function TextWithTaskRefs({ text }: { text: string }) {
@@ -25,7 +35,11 @@ export function TextWithTaskRefs({ text }: { text: string }) {
   );
 }
 
-function renderInline(text: string, keyBase: string): React.ReactNode[] {
+/**
+ * 行の中の飾りを読む。inLink の時はリンクの名前の中なので、番号・URL・リンクは文字のまま出す
+ * (リンクの中にリンクや押す物を入れ子にすると、どちらが開くか分からず、HTML としても誤り)
+ */
+function renderInline(text: string, keyBase: string, inLink = false): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -36,11 +50,35 @@ function renderInline(text: string, keyBase: string): React.ReactNode[] {
     if (m.index > last) nodes.push(text.slice(last, m.index));
     const tok = m[0];
     const key = `${keyBase}-${i++}`;
+    const link = tok.match(/^(!?)\[([^\]\n]*)\]\(([^)\s]+)\)$/);
     if (tok.startsWith("`")) {
       nodes.push(<code key={key}>{tok.slice(1, -1)}</code>);
+    } else if (inLink && (link || tok.startsWith("#") || /^https?:/.test(tok))) {
+      nodes.push(tok);
+    } else if (link) {
+      // [名前](URL)。画像(![説明](URL))は埋め込まず、説明を付けたリンクにする(外の画像を勝手に読み込まない)
+      const href = safeHref(link[3]);
+      const label = link[1] ? `🖼 ${link[2] || "画像"}` : null;
+      if (!href) nodes.push(tok);
+      else if (href.startsWith("/"))
+        nodes.push(
+          <a key={key} href={href}>
+            {label ?? renderInline(link[2], key, true)}
+          </a>
+        );
+      else
+        nodes.push(
+          <ExternalLink key={key} href={href}>
+            {label ?? renderInline(link[2], key, true)}
+          </ExternalLink>
+        );
     } else if (tok.startsWith("**")) {
       // 太字の中の番号や URL もリンクにする(AIは「**タスク#616**」のように強調して書く)
-      nodes.push(<strong key={key}>{renderInline(tok.slice(2, -2), key)}</strong>);
+      nodes.push(<strong key={key}>{renderInline(tok.slice(2, -2), key, inLink)}</strong>);
+    } else if (tok.startsWith("~~")) {
+      nodes.push(<del key={key}>{renderInline(tok.slice(2, -2), key, inLink)}</del>);
+    } else if (tok.startsWith("*") || tok.startsWith("_")) {
+      nodes.push(<em key={key}>{renderInline(tok.slice(1, -1), key, inLink)}</em>);
     } else if (tok.startsWith("#")) {
       // 「##」・色の指定・PR の番号は、番号と見ない(文字のまま出す)
       nodes.push(isTaskRefAt(text, m.index) ? <TaskRefLink key={key} seq={Number(tok.slice(1))} /> : tok);
@@ -59,11 +97,89 @@ function renderInline(text: string, keyBase: string): React.ReactNode[] {
   return nodes;
 }
 
+/** 箇条書きの1項目。indent は字下げの幅(タブは4つの空白に数える) */
+interface ListLine {
+  indent: number;
+  ordered: boolean;
+  num: number;
+  text: string;
+  /** 項目の下に字下げして続けた行 */
+  more: string[];
+}
+interface ListNode {
+  line: ListLine;
+  kids: ListNode[];
+}
+
+/** 箇条書きの行。「・」は後ろに空白が無くても箇条書きにする(日本語では「・項目」と書く事が多い) */
+const LIST_RE = /^(\s*)(?:([-*+]|\d{1,9}[.)])\s+|(・)\s*)(.*)$/;
+const RULE_RE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const CHECK_RE = /^\[([ xX])\]\s+(.*)$/;
+
+const widthOf = (s: string) => s.replace(/\t/g, "    ").length;
+
+/** 字下げの深さで入れ子にする。前の項目より深い物は、その項目の下に入れる */
+function listTree(lines: ListLine[]): ListNode[] {
+  const root: ListNode[] = [];
+  const stack: { indent: number; list: ListNode[] }[] = [{ indent: -1, list: root }];
+  for (const line of lines) {
+    while (stack.length > 1 && line.indent <= stack[stack.length - 1].indent) stack.pop();
+    const node: ListNode = { line, kids: [] };
+    stack[stack.length - 1].list.push(node);
+    stack.push({ indent: line.indent, list: node.kids });
+  }
+  return root;
+}
+
+/** 同じ深さの項目を、番号付きと記号の続きごとに <ol> と <ul> にする */
+function renderList(nodes: ListNode[], keyBase: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < nodes.length) {
+    const ordered = nodes[i].line.ordered;
+    const run: ListNode[] = [];
+    while (i < nodes.length && nodes[i].line.ordered === ordered) run.push(nodes[i++]);
+    const key = `${keyBase}-${out.length}`;
+    const items = run.map((n, ni) => {
+      const check = n.line.text.match(CHECK_RE);
+      const body = check ? check[2] : n.line.text;
+      const k = `${key}-${ni}`;
+      return (
+        <li key={ni} className={check ? `md-task${check[1] === " " ? "" : " done"}` : undefined}>
+          {check && <input type="checkbox" className="md-check" checked={check[1] !== " "} disabled readOnly aria-label={check[1] === " " ? "まだ" : "済み"} />}
+          {renderInline(body, k)}
+          {n.line.more.map((l, li) => (
+            <React.Fragment key={li}>
+              <br />
+              {renderInline(l, `${k}-m${li}`)}
+            </React.Fragment>
+          ))}
+          {n.kids.length > 0 && renderList(n.kids, `${k}-c`)}
+        </li>
+      );
+    });
+    const start = run[0].line.num;
+    out.push(
+      ordered ? (
+        <ol key={key} start={start !== 1 ? start : undefined}>
+          {items}
+        </ol>
+      ) : (
+        <ul key={key} className={run.some((n) => CHECK_RE.test(n.line.text)) ? "md-tasks" : undefined}>
+          {items}
+        </ul>
+      )
+    );
+  }
+  return out;
+}
+
 function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   const lines = text.split("\n");
-  let bullets: string[] = [];
+  let list: ListLine[] = [];
   let rows: string[][] = [];
+  let quote: string[] = [];
   let i = 0;
 
   // AIの報告は比較を表で書く。素の「|」のまま並ぶと読めなかった(#208 のレビュー)
@@ -108,37 +224,60 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
     rows = [];
   };
 
-  const flushBullets = () => {
-    if (bullets.length === 0) return;
-    out.push(
-      <ul key={`${keyBase}-ul${i}`}>
-        {bullets.map((b, bi) => (
-          <li key={bi}>{renderInline(b, `${keyBase}-li${i}-${bi}`)}</li>
-        ))}
-      </ul>
-    );
-    bullets = [];
+  const flushList = () => {
+    if (list.length === 0) return;
+    out.push(...renderList(listTree(list), `${keyBase}-l${i}`));
+    list = [];
+  };
+
+  // 「> 」の引用は、中身を同じ読み方で読む(引用の中の箇条書きや太字も効く)
+  const flushQuote = () => {
+    if (quote.length === 0) return;
+    out.push(<blockquote key={`${keyBase}-q${i}`}>{renderTextBlock(quote.join("\n"), `${keyBase}-q${i}`)}</blockquote>);
+    quote = [];
   };
 
   for (const line of lines) {
     i += 1;
+    const q = line.match(/^\s{0,3}>\s?(.*)$/);
+    if (q) {
+      flushList();
+      flushTable();
+      quote.push(q[1]);
+      continue;
+    }
+    flushQuote();
     if (/^\s*\|.*\|\s*$/.test(line)) {
-      flushBullets();
+      flushList();
       rows.push(cells(line));
       continue;
     }
     flushTable();
-    const bullet = line.match(/^\s*[-・]\s+(.*)$/);
-    if (bullet) {
-      bullets.push(bullet[1]);
+    // 区切り線(---)。「- - -」も箇条書きより先に読む
+    if (RULE_RE.test(line)) {
+      flushList();
+      out.push(<hr key={`${keyBase}-hr${i}`} />);
       continue;
     }
-    flushBullets();
-    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    const item = line.match(LIST_RE);
+    if (item) {
+      const marker = item[2] ?? item[3];
+      const ordered = /^\d/.test(marker);
+      list.push({ indent: widthOf(item[1]), ordered, num: ordered ? Number.parseInt(marker, 10) : 1, text: item[4], more: [] });
+      continue;
+    }
+    // 箇条書きの項目の下に、字下げして続けた行は、その項目の続き
+    if (list.length > 0 && /^\s{2,}\S/.test(line)) {
+      list[list.length - 1].more.push(line.trim());
+      continue;
+    }
+    flushList();
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
+      const level = Math.min(heading[1].length, 3);
       out.push(
-        <p key={`${keyBase}-h${i}`} className="md-head">
-          {renderInline(heading[1], `${keyBase}-h${i}`)}
+        <p key={`${keyBase}-h${i}`} className={`md-head md-h${level}`}>
+          {renderInline(heading[2], `${keyBase}-h${i}`)}
         </p>
       );
     } else if (line.trim() === "") {
@@ -149,7 +288,8 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
       );
     }
   }
-  flushBullets();
+  flushQuote();
+  flushList();
   flushTable();
   return out;
 }

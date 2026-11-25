@@ -1862,7 +1862,6 @@ textarea.title-input {
   margin-top: 4px;
   max-height: 240px;
   overflow-y: auto;
-  white-space: pre-wrap;
   font-size: var(--fs-sm);
 }
 .prep-ask select {
@@ -3849,6 +3848,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   margin-bottom: 10px;
   overflow-wrap: anywhere;
 }
+/* #806: 質問の文もコメントと同じ書式で読む。文字の大きさは質問の大きさのまま */
+.question-text .comment-body {
+  font-size: inherit;
+  line-height: inherit;
+}
 
 .question-options {
   display: flex;
@@ -4118,6 +4122,55 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .comment-body .md-head {
   font-weight: 600;
   margin-top: 6px;
+}
+/* #806: 見出しの大きさを3段にする(# が一番大きい)。本文より少しだけ大きくし、カードの中で浮かせすぎない */
+.comment-body .md-h1 {
+  font-size: 1.15em;
+}
+.comment-body .md-h2 {
+  font-size: 1.07em;
+}
+/* #806: 番号付きの箇条書き・入れ子・チェック欄・引用・区切り線 */
+.comment-body ol {
+  margin: 2px 0;
+  padding-left: 22px;
+}
+.comment-body li > ul,
+.comment-body li > ol {
+  margin: 1px 0;
+}
+.comment-body ul.md-tasks {
+  list-style: none;
+  padding-left: 2px;
+}
+.comment-body li.md-task {
+  display: block;
+}
+.comment-body .md-check,
+.form-grid .comment-body input.md-check {
+  width: auto;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  margin: 0 6px 0 0;
+  vertical-align: -2px;
+}
+.comment-body li.md-task.done {
+  color: var(--text-2);
+}
+.comment-body blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--text-2);
+}
+.comment-body hr {
+  margin: 8px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+.comment-body del {
+  color: var(--text-3);
 }
 
 /* ===== v35: 4周目レビュー対応 ===== */
@@ -14492,4 +14545,61 @@ span.three-title {
   font-size: var(--fs-xs);
   color: var(--text-2);
   align-self: center;
+}
+
+/* #806 の D: 書く欄の書式ボタンと、送る前の見た目。ボタンは押しやすい高さにし、狭い画面では横に送る */
+.md-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.md-toolbar {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+.md-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.md-btn {
+  flex: 0 0 auto;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.md-btn.md-bold {
+  font-weight: 700;
+}
+.md-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.md-btn.md-preview-toggle {
+  margin-left: auto;
+}
+.md-btn.md-preview-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.md-preview {
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.md-preview-empty {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
 }
