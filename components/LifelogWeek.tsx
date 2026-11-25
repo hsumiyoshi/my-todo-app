@@ -31,6 +31,54 @@ const num = (n: number | null, unit = "") => (n === null ? "—" : `${n.toLocale
 /** 名札を地図で付ける(Leaflet は開いた時だけ読む) */
 const PlacePicker = dynamic(() => import("./PlacePicker"), { ssr: false });
 
+/**
+ * 外で長くいた所の、場所の種類ごとの時間(#822)。AI にも同じ数が渡る。
+ * 種類はサーバーの中の地図で当て、座標は外へ送らない。長くいた所が無い週は、そう書く
+ */
+function StayKinds({ week }: { week: WeekSummary }) {
+  const kinds = Object.keys(week.total.stayKindMin);
+  return (
+    <>
+      <h3>外で長くいた所(種類ごと)</h3>
+      <p className="lifelog-note">{week.stayKindMethod}</p>
+      {kinds.length === 0 ? (
+        <p className="lifelog-note">この週は、名札の外で15分以上いた所がありません</p>
+      ) : (
+        <div className="lifelog-week-scroll">
+          <table className="lifelog-week-table" aria-label="外で長くいた所の、場所の種類ごとの時間">
+            <thead>
+              <tr>
+                <th>日</th>
+                {kinds.map((k) => (
+                  <th key={k}>{k}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {week.days.map((d) => (
+                <tr key={d.day} className={d.future ? "future" : undefined}>
+                  <th>{dayLabel(d.day)}</th>
+                  {kinds.map((k) => (
+                    <td key={k}>{d.future ? "" : d.stayKindMin[k] ? hm(d.stayKindMin[k]) : "—"}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>合計</th>
+                {kinds.map((k) => (
+                  <td key={k}>{hm(week.total.stayKindMin[k])}</td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 function WeekTables({ week }: { week: WeekSummary }) {
   const days = week.days;
   const apps = Object.keys(week.total.appOpens);
@@ -78,6 +126,8 @@ function WeekTables({ week }: { week: WeekSummary }) {
           </tfoot>
         </table>
       </div>
+
+      {week.stayKindMethod && <StayKinds week={week} />}
 
       <h3>健康</h3>
       <div className="lifelog-week-scroll">

@@ -1075,7 +1075,7 @@ const handler = createMcpHandler(
       "lifelog_week",
       {
         description:
-          "記録庫(#406)の週の集計の数を読む(読むだけ。#448)。人間が毎週、記録を見る前に予想した数と比べるために使う。人間が #447 で「集計の数だけ AI にも渡す」(B)を選んだ。人間が記録庫の画面で止めていれば Error になる。week は週の始まりの日付(YYYY-MM-DD。月曜でなければ、その日を含む週の月曜にする。無ければ今週・日本時間)。返す物: days(日ごとの placeMin=名札ごとの分(人間が付けた名札の名前・外・不明)、sideJobMin=副業の分、appOpens=アプリ別の開いた回数、steps・distanceKm・floors=歩数・距離・階数(無い日は null)、sleep=睡眠の目安 { bed, wake(日本時間の HH:MM), min }(分からない日は null。#497)、weather=天気 { code, label, tmax, tmin, precipMm }(聞けなかった日は null)、future=今日より後の日)、total(週の合計)、average(1日の平均。averageOver の日数で割る。sleepMin は睡眠の平均の分)、method(数え方)。緯度経度・URL・題名・場所名・名札の位置・決済・気分は返さない",
+          "記録庫(#406)の週の集計の数を読む(読むだけ。#448)。人間が毎週、記録を見る前に予想した数と比べるために使う。人間が #447 で「集計の数だけ AI にも渡す」(B)を選んだ。人間が記録庫の画面で止めていれば Error になる。week は週の始まりの日付(YYYY-MM-DD。月曜でなければ、その日を含む週の月曜にする。無ければ今週・日本時間)。返す物: days(日ごとの placeMin=名札ごとの分(人間が付けた名札の名前・外・不明)、sideJobMin=副業の分、appOpens=アプリ別の開いた回数、steps・distanceKm・floors=歩数・距離・階数(無い日は null)、sleep=睡眠の目安 { bed, wake(日本時間の HH:MM), min }(分からない日は null。#497)、weather=天気 { code, label, tmax, tmin, precipMm }(聞けなかった日は null)、stayKindMin=名札の外で15分以上いた所の、場所の種類ごとの分(例 { 駅: 20, 飲食: 40 }。種類は 駅・飲食・店・公園・病院・学校・運動・寺社・観光・宿・公共・その他・地図の外。#822)、future=今日より後の日)、total(週の合計。stayKindMin は長い順)、average(1日の平均。averageOver の日数で割る。sleepMin は睡眠の平均の分)、method(数え方)、stayKindMethod(場所の種類の当て方と地図の出典。種類はサーバーの中の OpenStreetMap の関東の地図で当てたおおよその物で、座標は外へ送っていない。地図が無ければ null)。緯度経度・URL・題名・場所名・名札の位置・決済・気分は返さない",
         inputSchema: { week: z.string().optional() },
       },
       async ({ week }) => {
