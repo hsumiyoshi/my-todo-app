@@ -124,6 +124,28 @@ const q = p.locator(".detail-question .question-text").first();
 await q.locator("ol").waitFor({ timeout: 10_000 });
 check("A: the question text reads as a numbered list with bold", (await q.locator("ol li").count()) === 2 && (await q.locator("strong", { hasText: "窓口" }).count()) === 1);
 
+// A: 人間が「続けて依頼する」に書いた箇条書きも、詳細のコメントで読む(札「🔙 差し戻し:」と同じ行に付いて、「1. 」が素の字で出た)
+const login = await fetch(`${B}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
+const COOKIE = login.headers.get("set-cookie").split(";")[0];
+const human = async (method, path, data) =>
+  (await fetch(`${B}${path}`, { method, headers: { "content-type": "application/json", cookie: COOKIE, origin: B }, body: data ? JSON.stringify(data) : undefined })).json();
+const { task: t2 } = await human("POST", "/api/tasks", { title: "MD806 続けての依頼の書式", status: "todo", assigneeType: "ai" });
+await mcp("claim_task", { task_id: t2.id });
+await mcp("update_task", { id: t2.id, status: "doing" });
+const done = await mcp("complete_task", { id: t2.id, report: "何の話か: 試しの報告です。\n\nあなたの分は、ありません。" });
+check("the AI reported", !done.error, JSON.stringify(done).slice(0, 120));
+const rej = await human("POST", `/api/review/${t2.id}`, { action: "reject", reason: "1. test\n- [ ] test" });
+check("the human asked to continue", !rej.error, JSON.stringify(rej).slice(0, 120));
+await p.goto(`${B}/tasks/${t2.id}`);
+const rc = p.locator(".comment-card", { hasText: "差し戻し" });
+await rc.waitFor({ timeout: 10_000 });
+check(
+  "A: a list in the continue-request reads as a list under the label",
+  (await rc.locator(".comment-body > p").first().textContent()) === "🔙 差し戻し:" && (await rc.locator("ol li").count()) === 1 && (await rc.locator("input.md-check").count()) === 1,
+  await rc.locator(".comment-body").innerHTML()
+);
+await rc.screenshot({ path: `${SP}/md806-reject.png` });
+
 check("no horizontal overflow", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();

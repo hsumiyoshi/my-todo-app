@@ -322,9 +322,18 @@ function CodeBlock({ body }: { body: string }) {
   );
 }
 
+/**
+ * 頭の札(差し戻し・回答)の後に、箇条書き・引用・見出し・表が続く時は、札だけを1行目にする(#806)。
+ * 札と同じ行だと記号が行の頭に来ず、人間が続けての依頼に書いた「1. 」が素の字で出た。保存した文は変えない
+ */
+const LABEL_RE = /^(🔙 差し戻し:|💬 回答:)[ \t]+(?=(?:[-*+]|\d{1,9}[.)])\s|・|>|#{1,6}\s|\|)/;
+export function splitLabel(text: string): string {
+  return text.replace(LABEL_RE, "$1\n");
+}
+
 export default function CommentBody({ text }: { text: string }) {
   // ```で分割すると奇数番目がコードブロック
-  const parts = text.split(/```(?:[a-z]*\n?)?/);
+  const parts = splitLabel(text).split(/```(?:[a-z]*\n?)?/);
   return (
     <div className="comment-body">
       {parts.map((part, pi) =>
