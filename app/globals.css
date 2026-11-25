@@ -3567,17 +3567,25 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 }
 
-/* 説明欄のリッチ表示(クリックで編集モードへ) */
-.desc-render {
+/* 説明欄のリッチ表示(クリックで編集モードへ)。受け入れ条件(#806)も同じ形で読む */
+.desc-render,
+.acc-render {
   min-height: 24px;
   margin-bottom: 10px;
   border-radius: 6px;
   cursor: text;
 }
 
-.desc-render:hover {
+.desc-render:hover,
+.acc-render:hover {
   background: var(--surface-2);
   box-shadow: 0 0 0 4px var(--surface-2);
+}
+
+.acc-render {
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 0;
 }
 
 .desc-render .comment-body {
@@ -8602,6 +8610,18 @@ button.horizon-head {
   font-size: var(--fs-xs);
   font-weight: 400;
   color: var(--text-2);
+}
+/* #814 の D: 人間のコメントへの返事待ち。遅れが見えるように、最後の動きの隣に出す */
+.ai-col-wait {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--warning-text);
+}
+h2 .ai-col-wait {
+  margin-left: 8px;
+}
+div.ai-col-wait {
+  margin: 0 0 6px;
 }
 div.ai-col-active {
   margin: 0;

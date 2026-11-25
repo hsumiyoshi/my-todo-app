@@ -2251,6 +2251,16 @@ const MUTANTS = [
   ["lib/questions.ts", "const note = typeof hint?.patternNote === \"string\" ? hint.patternNote.trim() : \"\";", "const note = typeof hint?.patternNote === \"string\" ? hint.patternNote : \"\";", "#807: 1行の前後の空白を残す"],
   ["lib/reference.ts", "      attached: attached.get(r.id) ?? 0,", "      attached: 0,", "#807: 質問に添えた回数を数えない"],
   ["app/api/questions/route.ts", "      { patternId: body.pattern_id, patternNote: body.pattern_note }", "      undefined", "#807: REST の口で型を受けない"],
+  // #814: 返事を待つコメントを件数つきで全部渡す(B)・作業用の子のセッション(C)・返事の遅れを外から見る(D)
+  ["lib/tasks.ts", "      ...(all.length > 0 ? { comments: all } : {}),", "      ...(all.length > 1 ? { comments: all } : {}),", "#814: 1件の時に comments を付けない"],
+  ["lib/tasks.ts", "      commentCount: Math.max(all.length, 1) + (more ?? 0),", "      commentCount: 1 + (more ?? 0),", "#814: 続けて書いたコメントを1件に数える"],
+  ["lib/aiView.ts", "        commentCount: n.commentCount,\n", "", "#814: AI の欄に件数を渡さない"],
+  ["lib/aiView.ts", "      ...(many(undefined).length > 0 ? { humanCommentCount:", "      ...(many(undefined).length > 1 ? { humanCommentCount:", "#814: 作業中の指示が1件の時に件数を付けない"],
+  ["lib/aiName.ts", ".filter((k) => sessionId.startsWith(`${k}-`) && sessionId.length > k.length + 1)", ".filter((k) => sessionId.startsWith(k) && sessionId.length > k.length + 1)", "#814: 「-」で区切らない名前も子にする"],
+  ["lib/aiName.ts", " && sessionId.length > k.length + 1)", ")", "#814: 札の無い名前も子にする"],
+  ["lib/tasks.ts", "  const prefix = `${parent}-`;", "  const prefix = parent;", "#814: 親の名前で始まるだけの名前も、子に数える"],
+  ["lib/aiFeed.ts", " && m.at > (lastAiAt ?? \"\"))?.at;", ")?.at;", "#814: AI が返す前の指示も、返事待ちに数える"],
+  ["lib/aiFeed.ts", "msgs.find((m) => m.actor === \"human\" && (m.kind === \"comment\"", "msgs.findLast((m) => m.actor === \"human\" && (m.kind === \"comment\"", "#814: いちばん新しい指示の時刻から数える"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

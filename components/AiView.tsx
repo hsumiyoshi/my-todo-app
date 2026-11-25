@@ -55,6 +55,8 @@ interface FeedColumn {
   label: string;
   project: string | null;
   lastActiveAt: string | null;
+  /** 人間のコメントに、まだ返していない物(#814 の D)。since はいちばん古い物を書いた時刻 */
+  waiting?: { count: number; since: string } | null;
   threads: FeedThread[];
   more: number;
 }
@@ -567,9 +569,16 @@ function Column({
               </span>
             )}
             {col.lastActiveAt && <span className="ai-col-active">最後の動き {when(col.lastActiveAt)}</span>}
+            {col.waiting && <span className="ai-col-wait">返事待ち {col.waiting.count}件({when(col.waiting.since)}から)</span>}
           </h2>
         )}
         {phone && col.lastActiveAt && <div className="ai-col-active">{col.label}の最後の動き {when(col.lastActiveAt)}</div>}
+        {/* 返事の遅れを外から見る(#814 の D)。通知は足さず、ここに出すだけ */}
+        {phone && col.waiting && (
+          <div className="ai-col-wait">
+            あなたのコメントへの返事待ち {col.waiting.count}件({when(col.waiting.since)}から)
+          </div>
+        )}
         {col.threads.length > 0 && (
           <nav className="ai-jump" aria-label={`${col.label}の状況`} onKeyDown={(e) => e.key === "Escape" && setOpenKey(null)}>
             {sections.map((x) => (

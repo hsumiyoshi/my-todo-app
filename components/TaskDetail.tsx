@@ -1522,7 +1522,7 @@ export default function TaskDetail({
             />
           ) : (
             <div
-              className="desc-render acc-render"
+              className="acc-render"
               title="クリックで編集"
               onClick={(e) => {
                 if ((e.target as HTMLElement).closest("a")) return;

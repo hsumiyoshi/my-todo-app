@@ -80,7 +80,10 @@ try {
   const skipped = [];
   // 人間の最新の発言(コメント・回答)の時刻。同じ欄に居続けるタスクへの新しいコメントでも見張りを起こす(#296)
   const heard = (v) => [v?.humanCommentAt, v?.answeredAt, v?.commentAt].filter(Boolean).sort().pop();
-  const push = (bucket, t, v = t) => items.push({ bucket, seq: t?.seq, title: t?.title, ...(heard(v) ? { at: heard(v) } : {}) });
+  // 返事を待つ人間のコメントの件数(#814)。1件でも出し、前のコメントを読み落とさないようにする
+  const count = (v) => v?.commentCount ?? v?.humanCommentCount;
+  const push = (bucket, t, v = t) =>
+    items.push({ bucket, seq: t?.seq, title: t?.title, ...(heard(v) ? { at: heard(v) } : {}), ...(count(v) ? { comments: count(v) } : {}) });
 
   for (const t of view.inProgress ?? []) {
     const at = Date.parse(t.claimedAt ?? "");
