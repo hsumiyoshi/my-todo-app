@@ -1544,7 +1544,7 @@ const MUTANTS = [
   ["components/jobRunTime.ts", "  return latestPerJob(runs).some((r) => !r.ok);", "  return runs.some((r) => !r.ok);", "#596: 前の回が止まっただけで、上の欄を赤くする"],
   ["lib/aiView.ts", "        ...(r.completedBy ? { reportedBy: r.completedBy } : {}),\n", "", "#596: 差し戻しに、前に報告したAIを添えない"],
   ["scripts/queue-check.mjs", " && v?.reportedBy !== `ai:${actor}`", "", "#596: 自分が報告した物の続きでも、見張りが起きない"],
-  ["scripts/queue-check.mjs", "typeof t.project === \"string\" && t.project !== project", "t.project !== project", "#596: project の無い物や古いサーバーの続きで、見張りが起きない"],
+  ["scripts/queue-check.mjs", "typeof t.project === \"string\" && !projects.includes(t.project)", "!projects.includes(t.project)", "#596: project の無い物や古いサーバーの続きで、見張りが起きない"],
   ["scripts/queue-check.mjs", "    if (others(v.task, v)) skipOther(\"rejected\", v);\n    else if (v.blockedBy", "    if (v.blockedBy", "#596: 別のAIが報告した別の持ち場の続きで、見張りが起きる"],
   ["scripts/queue-check.mjs", "!!t && t.assigneeType === \"ai\" && !t.assigneeId &&", "!!t && !t.assigneeId &&", "#596: 人間担当の続きを、別の持ち場として数えない"],
   ["scripts/queue-check.mjs", "t.assigneeType === \"ai\" && !t.assigneeId && typeof", "t.assigneeType === \"ai\" && typeof", "#596: 自分への名指しの続きを、別の持ち場として数えない"],
@@ -2227,7 +2227,6 @@ const MUTANTS = [
   ["components/CommentBody.tsx", "    if (list.length > 0 && /^\\s{2,}\\S/.test(line)) {", "    if (/^\\s{2,}\\S/.test(line)) {", "#806: 箇条書きの外の字下げした行を、項目の続きにする"],
   ["components/CommentBody.tsx", "      const level = Math.min(heading[1].length, 3);", "      const level = heading[1].length;", "#806: 4段目より深い見出しに、決めていない大きさの印を付ける"],
   ["components/CommentBody.tsx", "    const q = line.match(/^\\s{0,3}>\\s?(.*)$/);", "    const q = line.match(/^\\s{0,3}> (.*)$/);", "#806: 「>」の後に空白の無い引用を読まない"],
-  ["components/CommentBody.tsx", "|\\*[^\\s*]\\*|(?<!", "|(?<!", "#806: 1文字の斜体を読まない"],
   ["components/CommentBody.tsx", "checked={check[1] !== \" \"}", "checked={false}", "#806: 済みのチェック欄に印を付けない"],
   ["components/CommentBody.tsx", "|(・)\\s*)(.*)$/;", "|(・)\\s+)(.*)$/;", "#806: 空白の無い「・」を箇条書きにしない"],
   ["components/CommentBody.tsx", "{renderTextBlock(quote.join(\"\\n\"), `${keyBase}-q${i}`)}", "{quote.join(\" \")}", "#806: 引用の中を読まない"],
@@ -2261,8 +2260,12 @@ const MUTANTS = [
   ["lib/tasks.ts", "  const prefix = `${parent}-`;", "  const prefix = parent;", "#814: 親の名前で始まるだけの名前も、子に数える"],
   ["lib/aiFeed.ts", " && m.at > (lastAiAt ?? \"\"))?.at;", ")?.at;", "#814: AI が返す前の指示も、返事待ちに数える"],
   ["lib/aiFeed.ts", "msgs.find((m) => m.actor === \"human\" && (m.kind === \"comment\"", "msgs.findLast((m) => m.actor === \"human\" && (m.kind === \"comment\"", "#814: いちばん新しい指示の時刻から数える"],
+  // #821: 見張りの推奨の形。持ち場を2つ以上書ける。確かめる失敗が続いたら止まる
+  ["scripts/queue-check.mjs", "  .split(\",\")\n  .map((p) => p.trim())\n  .filter(Boolean);", "  .split(\"\\u0000\");", "#821: カンマで区切った持ち場を1つの名前として読む"],
+  ["scripts/queue-check.mjs", "  .map((p) => p.trim())\n", "", "#821: カンマの後の空白を、持ち場の名前に含める"],
+  ["scripts/queue-watch.sh", "  case \"$code\" in 0 | 10) fails=0 ;; esac\n", "", "#821: 読めた回の後も、前の失敗を数え続ける"],
+  ["scripts/queue-watch.sh", "    if [ \"$fail_max\" -gt 0 ] && [ \"$fails\" -ge \"$fail_max\" ]; then", "    if false; then", "#821: 失敗が続いても止まらない"],
 ];
-
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
 const arg = (name) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1]);

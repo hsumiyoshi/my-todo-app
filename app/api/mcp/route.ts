@@ -47,6 +47,7 @@ import {
 } from "@/lib/tasks";
 import { buildBriefing } from "@/lib/briefing";
 import { MD_HELP } from "@/lib/mdEdit";
+import { WATCH_HELP } from "@/lib/watchHelp";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
@@ -541,7 +542,8 @@ const handler = createMcpHandler(
       "start_session",
       {
         description:
-          "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: 自分が着手中のタスク(inProgress) / AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 質問に回答が付いたタスク(answered) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 人間が選ぶ前の報告の内訳 / 言葉の表(glossary — 共通の言葉と自分の持ち場の言葉。この意味で言葉を使う。#766)。この結果に従って作業を選ぶこと",
+          "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: 自分が着手中のタスク(inProgress) / AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 質問に回答が付いたタスク(answered) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 人間が選ぶ前の報告の内訳 / 言葉の表(glossary — 共通の言葉と自分の持ち場の言葉。この意味で言葉を使う。#766)。この結果に従って作業を選ぶこと。" +
+          WATCH_HELP,
         inputSchema: {
           glossary_version: z
             .string()

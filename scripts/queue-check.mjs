@@ -9,7 +9,8 @@
 //   TODO_ACTOR      既定 claude-code:app-dev(作業役と同じ名前で見る)
 //   RECENT_MIN      既定 90。占有がこの分数以内の作業中は、別の回が作業中とみなして数えない
 //   TODO_PROJECT    既定 my-todo-app。名指しの無い委任(共有プール)は、このプロジェクトの物だけ数える
-//                   (別のプロジェクトの委任で、毎時作業役を起こしていた)
+//                   (別のプロジェクトの委任で、毎時作業役を起こしていた)。
+//                   持ち場が2つ以上なら、カンマで区切る(例 private,hobby。#821)
 //
 // 結果は1行の JSON を標準出力に出し、終了コードでも返す
 //   0  対応が要るタスクは無い(status: "empty")
@@ -21,7 +22,10 @@ const token = process.env.TODO_API_TOKEN;
 const base = (process.env.TODO_URL || "https://sumiyoshi-todo.fly.dev").replace(/\/$/, "");
 const actor = process.env.TODO_ACTOR || "claude-code:app-dev";
 const recentMin = Number(process.env.RECENT_MIN || 90);
-const project = process.env.TODO_PROJECT || "my-todo-app";
+const projects = (process.env.TODO_PROJECT || "my-todo-app")
+  .split(",")
+  .map((p) => p.trim())
+  .filter(Boolean);
 
 const done = (code, body) => {
   console.log(JSON.stringify(body));
@@ -99,7 +103,7 @@ try {
   // メール由来の Todo が共有プールを通るようになり、別のAIが報告した物の続きでも起きていた。
   // 差し戻しは、自分が前に報告した物なら数える。project を返さない古いサーバーでは、前と同じに全部数える
   const others = (t, v) =>
-    !!t && t.assigneeType === "ai" && !t.assigneeId && typeof t.project === "string" && t.project !== project && v?.reportedBy !== `ai:${actor}`;
+    !!t && t.assigneeType === "ai" && !t.assigneeId && typeof t.project === "string" && !projects.includes(t.project) && v?.reportedBy !== `ai:${actor}`;
   const skipOther = (bucket, v) => skipped.push({ bucket, seq: v.task?.seq, title: v.task?.title, reason: "other" });
   // 前提待ち(blockedBy)の差し戻しは、前提が終わるまでやり直さないので数えない。
   // 前提が終わると blockedBy が消えて組が変わり、その時に起きる。差し戻しの後に人間が書いた時は数える(#519)
@@ -118,7 +122,7 @@ try {
   }
   // 委任は、自分の名指しの物と、名指しの無いこのプロジェクトの物だけ数える
   for (const t of view.delegatedTodo ?? []) {
-    if (!(t.assigneeId === actor || (!t.assigneeId && t.project === project))) skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });
+    if (!(t.assigneeId === actor || (!t.assigneeId && projects.includes(t.project)))) skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "other" });
     // 前提待ちの委任は着手しないので数えない(#519)
     else if (t.blockedBy?.length) skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "blocked" });
     else push("delegatedTodo", t);

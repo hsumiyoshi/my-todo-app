@@ -133,6 +133,7 @@ test("D: 何行か選ぶと、全部の行に付ける。番号は1から振る�
   const v = "りんご\n\nみかん\nぶどう";
   assert.deepEqual(apply("number", v, 0, v.length), { value: "1. りんご\n\n2. みかん\n3. ぶどう", start: 0, end: 21 });
   assert.deepEqual(apply("bullet", "a\nb\n", 0, 4).value, "- a\n- b\n", "選んだ終わりが次の行の頭なら、その行は含めない");
+  assert.equal(apply("bullet", "a\nb\nc", 0, 4).value, "- a\n- b\nc", "次の行に字が有っても、選んだ終わりが行の頭なら含めない");
 });
 
 test("D: 別の箇条書きの記号は付け替える(チェック ⇔ 記号 ⇔ 番号)", () => {
@@ -161,6 +162,7 @@ test("D: コードは1行なら `、何行かなら ``` で囲む。行の途中
 test("D: 選んだ所が欄の外を指していても、壊さない", () => {
   assert.equal(apply("bold", "abc", 10, 2).value, "ab**c**");
   assert.equal(apply("bullet", "abc", -5, -5).value, "- abc");
+  assert.equal(apply("bold", "abc", -2, 1).value, "**a**bc", "始まりが欄の前を指す時は、欄の頭から");
 });
 
 test("AI への決まり: 効く書き方と、効かない書き方(HTML)を道具の説明に書く", () => {
