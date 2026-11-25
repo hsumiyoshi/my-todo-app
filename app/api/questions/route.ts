@@ -27,7 +27,9 @@ export async function POST(req: NextRequest) {
       // 文字列以外は lib で断る(String() で包むと MCP と判定がずれた)
       // 配列でない値も lib へ渡して断らせる(黙って選択肢の無い質問を作り、MCP と判定がずれた)
       body.options ?? undefined,
-      actor
+      actor,
+      // 質問に効く型(#807)。MCP の ask_human と同じ名前で受ける
+      { patternId: body.pattern_id, patternNote: body.pattern_note }
     );
     return NextResponse.json({ question }, { status: 201 });
   } catch (err) {

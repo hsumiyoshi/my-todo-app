@@ -158,3 +158,66 @@ test("見張りは、同じ差し戻しへの新しいコメントで起き、AI
     await s.close();
   }
 });
+
+// ── #821: 確かめる失敗が続いたら、見張りは止まる(鍵の誤りで2時間失敗し続けない) ──
+
+/** start_session を呼ぶたびに、fail(n) が true なら 500 を返す偽のサーバー(n は1から数える) */
+async function flakyServer(fail: (n: number) => boolean) {
+  let n = 0;
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d)).on("end", () => {
+      const msg = JSON.parse(body);
+      if (msg.method !== "initialize" && fail(++n)) {
+        res.statusCode = 500;
+        return res.end("down");
+      }
+      const view = { inProgress: [], rejected: [], answered: [], needsResponse: [], delegatedTodo: [] };
+      const result = msg.method === "initialize" ? {} : { content: [{ type: "text", text: JSON.stringify(view) }] };
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  return { url: `http://127.0.0.1:${port}`, calls: () => n, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+function watchUntil(url: string, extra: Record<string, string>): Promise<{ code: number; out: string; log: string }> {
+  const log = path.join(dir, `log821-${Math.random().toString(36).slice(2)}`);
+  return new Promise((resolve) => {
+    execFile(
+      "bash",
+      [path.join(ROOT, "scripts/queue-watch.sh")],
+      { env: { NODE_ENV: "test", PATH: process.env.PATH, TODO_URL: url, TODO_API_TOKEN: "t", TODO_ACTOR: ME, STATE, LOG: log, INTERVAL_SEC: "1", ...extra } },
+      (err: { code?: unknown } | null, stdout: string) =>
+        resolve({ code: err ? Number(err.code) : 0, out: stdout, log: fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "" })
+    );
+  });
+}
+
+test("#821: 読めない失敗が FAIL_MAX 回続くと、30 で止まる。記録に止めた事を残す", async () => {
+  const s = await flakyServer(() => true);
+  try {
+    const r = await watchUntil(s.url, { FAIL_MAX: "2", LIMIT_SEC: "20" });
+    assert.equal(r.code, 30);
+    assert.equal(s.calls(), 2, "2回目の失敗で止まる");
+    assert.match(r.log, /stop failed=2/);
+    assert.equal(JSON.parse(r.out.trim()).status, "error", "最後の失敗を出す");
+  } finally {
+    await s.close();
+  }
+});
+
+test("#821: 間に読めた回があれば、失敗の数は0に戻る(続いた失敗だけを数える)", async () => {
+  // 失敗・成功・失敗・成功…。0に戻さないと、2回目の失敗で止まる
+  const s = await flakyServer((n) => n % 2 === 1);
+  try {
+    const r = await watchUntil(s.url, { FAIL_MAX: "2", LIMIT_SEC: "4" });
+    assert.equal(r.code, 0, r.log);
+    assert.ok(s.calls() >= 3, `3回以上確かめる(${s.calls()}回)`);
+    assert.doesNotMatch(r.log, /stop/);
+  } finally {
+    await s.close();
+  }
+});

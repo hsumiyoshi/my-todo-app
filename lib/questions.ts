@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { questions, tasks, type QuestionRow } from "./schema";
+import { questions, referenceItems, tasks, type QuestionRow } from "./schema";
 import {
   addComment,
   assertText,
@@ -31,10 +31,53 @@ import { isReportPending } from "./transitions";
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
 export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
 
+/**
+ * 質問に添えた型(#807)。AI が、その質問に効くリファレンスの型を1つ選び、なぜ今効くかを1行で添える。
+ * 節目にいつも同じ型を並べる形は素通りされていた(人間が選んだ「C」)。画面は型の名前・場面へのリンク・AI の1行を出す
+ */
+export interface QuestionHint {
+  id: number;
+  scene: number;
+  sceneTitle: string;
+  pattern: string;
+  /** AI が書いた「なぜ今この型が効くか」 */
+  note: string;
+}
+
 export interface ApiQuestion extends Omit<QuestionRow, "options"> {
   options: string[];
   taskSeq?: number | null;
   taskTitle?: string | null;
+  /** 添えた型。型が後から消された時は付かない */
+  hint?: QuestionHint;
+}
+
+/** 添えた型の1行の上限(質問の札の中で1行に収める) */
+export const PATTERN_NOTE_MAX = 80;
+
+function hintOf(row: QuestionRow): QuestionHint | undefined {
+  if (row.patternId == null || !row.patternNote) return undefined;
+  const r = getDb().select().from(referenceItems).where(eq(referenceItems.id, row.patternId)).get();
+  if (!r) return undefined;
+  return { id: r.id, scene: r.scene, sceneTitle: r.sceneTitle, pattern: r.pattern, note: row.patternNote };
+}
+
+/** 添える型を確かめる。添えない時は両方 null。型の id だけ・1行だけの物は断る(片方だけでは画面に出せない) */
+function patternOf(hint: { patternId?: unknown; patternNote?: unknown } | undefined): { patternId: number | null; patternNote: string | null } {
+  const note = typeof hint?.patternNote === "string" ? hint.patternNote.trim() : "";
+  if (hint?.patternId == null && !note) return { patternId: null, patternNote: null };
+  if (!Number.isInteger(hint?.patternId)) {
+    throw new ValidationError("pattern_id は、リファレンスの型の id(get_reference の items[].id)で送ってください");
+  }
+  if (!note) throw new ValidationError("pattern_note に、なぜ今この型が効くかを1行で書いてください");
+  if (note.length > PATTERN_NOTE_MAX || /\n/.test(note)) {
+    throw new ValidationError(`pattern_note は、改行なしの${PATTERN_NOTE_MAX}字までにしてください`);
+  }
+  const id = hint!.patternId as number;
+  if (!getDb().select({ id: referenceItems.id }).from(referenceItems).where(eq(referenceItems.id, id)).get()) {
+    throw new ValidationError(`pattern_id ${id} の型はありません。get_reference で今の型を読んでください`);
+  }
+  return { patternId: id, patternNote: note };
 }
 
 function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: string }): ApiQuestion {
@@ -45,7 +88,8 @@ function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: str
   } catch {
     // 壊れた選択肢は自由記述扱い
   }
-  return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title };
+  const hint = hintOf(row);
+  return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title, ...(hint ? { hint } : {}) };
 }
 
 /** 通知に出す質問者の名前。呼び名(事業AI など)があればそれ、無ければ「AI <名前>」 */
@@ -61,7 +105,9 @@ export function askQuestion(
   taskId: string,
   text: string,
   options: string[] | undefined,
-  actor: Actor
+  actor: Actor,
+  /** 質問に効く型(#807)。pattern_id と pattern_note を一緒に送る */
+  hint?: { patternId?: unknown; patternNote?: unknown }
 ): ApiQuestion {
   assertText(text, "question text", 5_000);
   assertText(taskId, "taskId", 100);
@@ -91,6 +137,8 @@ export function askQuestion(
       `選択肢「${ambiguousTakeBack}」は頭の記号のため、選ばれても担当を人間に戻せません。担当を戻す選択肢は「${TAKE_BACK_OPTION}」と書いてください(頭に A. や 1) を付けない)`
     );
   }
+  // 判断待ちに変える前に確かめる(断った時に、判断待ちだけが残らないように)
+  const pattern = patternOf(hint);
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -175,6 +223,8 @@ export function askQuestion(
       prevStatus: prev.prevStatus,
       prevWaitingFor: prev.prevWaitingFor,
       prevClaimedBy: prev.prevClaimedBy,
+      patternId: pattern.patternId,
+      patternNote: pattern.patternNote,
     })
     .returning()
     .get();

@@ -168,6 +168,8 @@ export function sessionView(me: Actor): SessionView {
     const many = (kind: string | undefined) => thread.filter((c) => c.kind === kind).map((c) => c.text);
     const extra: Record<string, unknown> = {
       ...(many(undefined).length > 1 ? { humanComments: many(undefined) } : {}),
+      // 返事を待つ人間のコメントの件数(#814。省いた古い物を含む)。1件でも付け、読み落としに気付けるようにする
+      ...(many(undefined).length > 0 ? { humanCommentCount: many(undefined).length + (omitted.get(t.id) ?? 0) } : {}),
       // 20件を超えて省いた古い発言の件数(全文は get_briefing)
       ...(omitted.get(t.id) ? { omittedComments: omitted.get(t.id) } : {}),
       ...(many("answer").length > 1 ? { answers: many("answer") } : {}),
@@ -291,6 +293,7 @@ export function sessionView(me: Actor): SessionView {
         commentAt: n.commentAt,
         ...(n.comments ? { comments: n.comments } : {}),
         ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
+        commentCount: n.commentCount,
         // 先送り中は返事だけ。着手は予定日から(deferredUntil)
         canStart: ["todo", "doing"].includes(placeOf(n.task)) && notDeferred(n.task) && !isReportPending(n.task),
         ...deferral(n.task),

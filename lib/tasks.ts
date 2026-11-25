@@ -3511,6 +3511,8 @@ export function listNeedsResponse(
   commentAt: string;
   comments?: string[];
   omittedComments?: number;
+  /** 返事を待つ人間のコメントの件数(省いた古い物を含む。#814) */
+  commentCount: number;
 }[] {
   const db = getDb();
   const latestByTask = pre?.latest ?? latestCommentByTask();
@@ -3542,17 +3544,35 @@ export function listNeedsResponse(
   const { threads, omitted } = pre?.thread ?? humanThreadByTask();
   return rows.map((row) => {
     const info = infoMap.get(row.id)!;
-    // 連投された指示はすべて渡す(最新1件だけだと、前の指示が検収で初めて見つかった)
+    // 連投された指示はすべて渡す(最新1件だけだと、前の指示が検収で初めて見つかった)。
+    // 1件の時も comments に入れ、件数を添える(#814。comment だけを読む見張りが、前の2件を読み落とした)
     const all = (threads.get(row.id) ?? []).filter((c) => !c.kind).map((c) => c.text);
     const more = omitted.get(row.id);
     return {
       task: toApi(row),
       comment: info.text,
       commentAt: info.at,
-      ...(all.length > 1 ? { comments: all } : {}),
+      ...(all.length > 0 ? { comments: all } : {}),
       ...(more ? { omittedComments: more } : {}),
+      commentCount: Math.max(all.length, 1) + (more ?? 0),
     };
   });
+}
+
+/**
+ * 作業用の子のセッションが着手中のタスク(#814 の C)。子は「親の名前-札」と名乗る(例: claude-code:haruki-work)。
+ * 受付をする親のセッションは、長い作業を子に任せる。親が同じタスクに手を出さないよう、start_session で見せる
+ */
+export function workerClaims(parent: Actor): { seq: number | null; title: string; claimedBy: string; claimedAt: string | null }[] {
+  if (!parent.startsWith("ai:")) return [];
+  const prefix = `${parent}-`;
+  return getDb()
+    .select()
+    .from(tasks)
+    .where(and(like(tasks.claimedBy, `${prefix}%`), notInArray(tasks.status, ["done", "archived"])))
+    .all()
+    .filter((t) => t.claimedBy!.startsWith(prefix) && claimActive(t))
+    .map((t) => ({ seq: t.seq, title: t.title, claimedBy: t.claimedBy!, claimedAt: t.claimedAt }));
 }
 
 /* ===== タグ集計(サイドバーのピン留め用) ===== */

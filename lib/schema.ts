@@ -145,6 +145,9 @@ export const questions = sqliteTable("questions", {
   prevWaitingFor: text("prev_waiting_for"),
   /** 質問した時点で質問者が占有していたら、その質問者(回答・取り下げで作業中へ戻す時に占有も戻す) */
   prevClaimedBy: text("prev_claimed_by"),
+  /** 質問に添えた型(#807)。リファレンスの型(reference_items)の id と、AI が書いた「なぜ今この型が効くか」の1行 */
+  patternId: integer("pattern_id"),
+  patternNote: text("pattern_note"),
 });
 
 /** Web Push の購読(ブラウザごとに1行) */

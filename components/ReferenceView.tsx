@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AttentionBell from "./AttentionBell";
-import { reloadReference, useReference, type RefItem } from "./ReferenceHint";
+import { reloadReference, useReference, type RefItem } from "./referenceData";
 import ExternalLink from "./ExternalLink";
 import { showToast } from "./taskActions";
 
@@ -76,7 +76,8 @@ function ItemForm({ draft, onDone }: { draft: Draft; onDone: () => void }) {
 
 /**
  * 逆引きリファレンスのページ。場面の目次から飛んで型を読む。
- * 使った記録は、タスクの節目に出る型の「この型を使った」だけで残す(このページの「使った」は、どのタスクにも結び付かず使い道が薄かった。#233)。
+ * 型ごとに、AI が質問に添えた回数を出す(#807。節目に型を並べる欄は、素通りされていたので外した)。
+ * 前の「使った」の記録(節目の欄で押した回数)は、1回以上の型だけに残して出す。
  * 文字で絞ると、型・一言・出典のどれかに含む物だけを出す(パレットからもここへ来る)。
  * 「編集」で、型を足す・直す・選んで消す(#225)。消した直後は取り消せる
  */
@@ -105,7 +106,8 @@ export default function ReferenceView() {
       items: needle ? sc.items.filter((i) => match(i.pattern) || match(i.note) || match(i.source) || match(sc.title) || match(sc.when)) : sc.items,
     }))
     .filter((sc) => sc.items.length > 0);
-  const unused = (scenes ?? []).flatMap((s) => s.items).filter((i) => i.uses === 0).length;
+  // 添えられていない型。見直す(消す・言い直す)候補の数として出す
+  const unused = (scenes ?? []).flatMap((s) => s.items).filter((i) => i.attached === 0).length;
   const total = (scenes ?? []).flatMap((s) => s.items).length;
   const shownIds = shown.flatMap((sc) => sc.items.map((i) => i.id));
 
@@ -180,7 +182,7 @@ export default function ReferenceView() {
           <p className="ref-lead">
             {editing
               ? "各型の「直す」「消す」で1件ずつ、チェックで選べばまとめて消せる。消した直後は、下に出る「取り消す」で戻る。"
-              : `場面ごとの型の一覧。タスクの節目(着手・決める時など)に出る型で「この型を使った」を押すと、ここの「使った N回」が増える。まだ使っていない型は ${unused}/${total} 件。`}
+              : `場面ごとの型の一覧。AI は、あなたに決めてもらう質問に効く型を1つ選び、質問の下に添える。その回数を「質問に添えた N回」に出す。まだ添えていない型は ${unused}/${total} 件。`}
           </p>
           <input
             className="ref-search"
@@ -250,7 +252,8 @@ export default function ReferenceView() {
                           ) : (
                             it.source
                           )}
-                          <span className={`ref-uses ${it.uses === 0 ? "zero" : ""}`}>使った {it.uses}回</span>
+                          <span className={`ref-uses ${it.attached === 0 ? "zero" : ""}`}>質問に添えた {it.attached}回</span>
+                          {it.uses > 0 && <span className="ref-uses">前に使った {it.uses}回</span>}
                         </div>
                       </div>
                       {editing ? (

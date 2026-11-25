@@ -10,7 +10,6 @@ import { type ApiTask } from "./types";
 import { fetchWithTimeout, OFFLINE_LOADING } from "./taskActions";
 import { addDays, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
-import ReferenceHint from "./ReferenceHint";
 import WeeklyThink from "./WeeklyThink";
 import { CardQueue, overdueActions, type CardAction, type CardOrigin } from "./CardQueue";
 import { startOverdue } from "@/lib/dailyStart";
@@ -199,7 +198,6 @@ export default function WeeklyReview() {
       </ol>
       <p className="weekly-step-desc">{step.description}</p>
       {/* 片付けの最初に、週と長い計画の型を出す(場面9の【週】【長期】【共通】) */}
-      {step.id === "inbox" && <ReferenceHint scene={9} lead="週と先の計画を立てる時の型(場面9)" tags={["週", "長期", "共通"]} />}
       {step.id === "think" ? (
         <WeeklyThink onNext={() => next()} />
       ) : data === null ? (

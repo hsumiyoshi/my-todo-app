@@ -184,12 +184,12 @@ async function fakeServer(view: Record<string, unknown>) {
 }
 
 type Check = { status: string; items: { bucket: string; seq: number }[]; skipped: { bucket: string; seq: number; reason?: string }[] };
-function check(url: string): Promise<{ code: number; out: Check }> {
+function check(url: string, project = "my-todo-app"): Promise<{ code: number; out: Check }> {
   return new Promise((resolve) => {
     execFile(
       "node",
       [path.join(ROOT, "scripts/queue-check.mjs")],
-      { env: { NODE_ENV: "test", PATH: process.env.PATH, TODO_URL: url, TODO_API_TOKEN: "t", TODO_ACTOR: ME, TODO_PROJECT: "my-todo-app" } },
+      { env: { NODE_ENV: "test", PATH: process.env.PATH, TODO_URL: url, TODO_API_TOKEN: "t", TODO_ACTOR: ME, TODO_PROJECT: project } },
       (err: { code?: unknown } | null, stdout: string) => resolve({ code: err ? Number(err.code) : 0, out: JSON.parse(stdout) })
     );
   });
@@ -247,6 +247,35 @@ test("別のプロジェクトの続きしか無ければ、見張りは起き�
     const r = await check(s.url);
     assert.equal(r.code, 0);
     assert.equal(r.out.status, "empty");
+  } finally {
+    await s.close();
+  }
+});
+
+test("#821: 持ち場が2つ以上の AI は、TODO_PROJECT をカンマで区切る。どちらの持ち場の委任でも起きる", async () => {
+  const task = (seq: number, project: string) => ({ seq, title: `t${seq}`, assigneeType: "ai", assigneeId: null, project });
+  const s = await fakeServer({
+    inProgress: [],
+    rejected: [
+      { task: task(830, "hobby"), reportedBy: "ai:claude-code:private" },
+      { task: task(831, "company"), reportedBy: "ai:claude-code:haruki" },
+    ],
+    answered: [],
+    needsResponse: [{ task: task(832, "private") }],
+    delegatedTodo: [task(833, "private"), task(834, "hobby"), task(835, "my-todo-app")],
+  });
+  try {
+    const r = await check(s.url, "private, hobby");
+    assert.equal(r.code, 10);
+    assert.deepEqual(r.out.items.map((i) => `${i.bucket}:${i.seq}`).sort(), [
+      "delegatedTodo:833",
+      "delegatedTodo:834",
+      "needsResponse:832",
+      "rejected:830",
+    ]);
+    assert.deepEqual(r.out.skipped.map((i) => `${i.bucket}:${i.seq}`).sort(), ["delegatedTodo:835", "rejected:831"]);
+    const one = await check(s.url, "private");
+    assert.deepEqual(one.out.items.map((i) => `${i.bucket}:${i.seq}`).sort(), ["delegatedTodo:833", "needsResponse:832"], "1つだけなら前と同じ");
   } finally {
     await s.close();
   }

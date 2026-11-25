@@ -74,6 +74,11 @@ export interface FeedColumn {
   project: string | null;
   /** このAIが最後に台帳を動かした時刻 */
   lastActiveAt: string | null;
+  /**
+   * 人間のコメント・続けての依頼に、このAIがまだ返していない物(#814 の D)。since はいちばん古い物を書いた時刻。
+   * 外から返事の遅れを見るため。通知は足さない(#359・#640)。無ければ null
+   */
+  waiting: { count: number; since: string } | null;
   threads: FeedThread[];
   /** 上限で出さなかったスレッドの数 */
   more: number;
@@ -191,7 +196,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       .map((r) => r.id)
   );
   releasedIds.forEach((id) => ids.add(id));
-  if (!ids.size) return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), threads: [], more: 0 };
+  if (!ids.size) return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), waiting: null, threads: [], more: 0 };
 
   const idList = [...ids];
   const rows = db
@@ -217,6 +222,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   const questionsOf = byTask(qs);
 
   const threads: FeedThread[] = [];
+  // 返事を待たせている物の、最初に書いた時刻(#814 の D)
+  const waitingFrom: string[] = [];
   // あなたの番の項目のうち、手続きを待っている物(#460)。前提が終わるか、待ち始めた後に AI が書くと戻る
   const waits = waitingItems(rows.map((r) => r.id));
   // 報告に人間が返し、AIの返事を待っている物(#714)。AIの番に置く。報告の選択肢は出したまま
@@ -305,6 +312,11 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     if (openQuestion && !shown.includes(openQuestion)) shown = [openQuestion, ...shown.slice(1)];
     // 人間が最後に書いた(依頼・返信・差し戻し・回答)後に、AIが受け取ったか
     const humanLast = [humanAsked ? row.createdAt : "", lastHumanAt ?? ""].sort().pop()!;
+    // 返事の遅れ(#814 の D): AIの番で、AIの最後の発言より後に人間がコメントか続けての依頼を書いた物。最初に書いた時刻から数える
+    if (turn === "ai" || turn === "replied") {
+      const from = msgs.find((m) => m.actor === "human" && (m.kind === "comment" || m.kind === "reject") && m.at > (lastAiAt ?? ""))?.at;
+      if (from) waitingFrom.push(from);
+    }
     threads.push({
       task: toApi(row),
       messages: shown,
@@ -336,7 +348,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
   const room = Math.max(0, MAX_THREADS - pinned.length);
   const list = [...pinned, ...rest.slice(0, room)].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
-  return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), threads: list, more: Math.max(0, rest.length - room) };
+  const waiting = waitingFrom.length ? { count: waitingFrom.length, since: waitingFrom.sort()[0] } : null;
+  return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), waiting, threads: list, more: Math.max(0, rest.length - room) };
 }
 
 /**

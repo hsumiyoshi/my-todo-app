@@ -99,8 +99,8 @@ function Settings() {
       <summary>Omi アプリの設定(送り先)</summary>
       <ol className="voice-steps">
         <li>Omi アプリの設定で、開発者モードを入れる</li>
-        <li>Developer Settings の「Realtime transcript」(文字起こしの即時送信)に、下の送り先を貼る</li>
-        <li>同じ画面の「Memory Creation Webhook」(会話ができた時の送り)にも、同じ送り先を貼る。Omi が作った要約が届く</li>
+        <li>開発者設定の「リアルタイム文字起こし」(文字起こしの即時送信)に、下の送り先を貼る</li>
+        <li>同じ画面の「会話イベント」(会話ができた時の送り)のスイッチを入れ、同じ送り先を貼る。Omi が作った要約が届く</li>
         <li>話すと、数秒でこの画面に届く。2分黙ると、1つの会話として区切る</li>
       </ol>
       <div className="voice-url">

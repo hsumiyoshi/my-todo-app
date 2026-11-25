@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
-import CommentBody, { TextWithTaskRefs } from "./CommentBody";
+import CommentBody from "./CommentBody";
+import MdToolbar from "./MdToolbar";
+import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
@@ -26,7 +28,6 @@ import StatusPicker from "./StatusPicker";
 import RecurPicker from "./RecurPicker";
 import { formatLink, parseLink } from "@/lib/linkLabel";
 import { spanBlocked } from "@/lib/span";
-import ReferenceHint from "./ReferenceHint";
 import { usePolling } from "./usePolling";
 import {
   applyQueued,
@@ -250,6 +251,11 @@ export default function TaskDetail({
   const [labeling, setLabeling] = useState<{ index: number; text: string } | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [comment, setCommentRaw] = useState("");
+  // 書く欄の書式ボタン(#806 の D)。コメントの欄では、いつも出す。
+  // 書いた時だけ出すと、送って消えた時に下のボタンが上へずれ、「コメント」の二度押しが「渡す」に当たった(#632 の形)
+  const commentRef = useRef<HTMLTextAreaElement>(null);
+  const [commentPreview, setCommentPreview] = useState(false);
+  const descRef = useRef<HTMLTextAreaElement>(null);
   // コメントの下書きは端末に退避する(閉じる・別アプリからのコピーで PWA が再読込される、で消えないように)
   const draftKey = `todo:draft:comment:${id}`;
   const setComment = (text: string) => {
@@ -375,6 +381,8 @@ export default function TaskDetail({
   const touchedRef = useRef<Set<keyof ReturnType<typeof formFrom>>>(new Set());
   // 説明欄: 表示はリッチレンダリング、クリックで編集モード
   const [editingDesc, setEditingDesc] = useState(false);
+  // 受け入れ条件も、書いていない時は書式つきで読む(#806)
+  const [editingAcc, setEditingAcc] = useState(false);
   // コメント・履歴の表示件数(大量でもDOMを溢れさせない)
   const [commentLimit, setCommentLimit] = useState(30);
   const [historyLimit, setHistoryLimit] = useState(50);
@@ -848,6 +856,7 @@ export default function TaskDetail({
   const afterPosted = (posted: Record<string, unknown> | null): boolean => {
     commentTimedOut.current = null;
     setComment("");
+    setCommentPreview(false);
     picks.clear();
     // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
     const postedTask = posted?.task as { status?: string } | undefined;
@@ -1060,21 +1069,6 @@ export default function TaskDetail({
     setField("blockStart", value);
   };
 
-  // どの節目か。判断待ち=決める(3)、7日動いていない=行き詰まり(6)、AIへの依頼で未着手=人に届ける(5)、
-  // 自分の作業中=着手(1)。どれでもなければ出さない
-  const refScene = (() => {
-    if (!task) return null;
-    if (task.status === "waiting") return { no: 3, lead: "決める前に(場面3: 決めるとき)" };
-    if (task.status === "done" || task.status === "archived") return null;
-    if (["todo", "doing"].includes(task.status) && Date.now() - Date.parse(task.updatedAt) > 7 * 86_400_000) {
-      return { no: 6, lead: "7日動いていません(場面6: 行き詰まったとき)" };
-    }
-    if (task.assigneeType === "ai" && ["inbox", "backlog", "todo"].includes(task.status) && !task.claimedBy) {
-      return { no: 5, lead: "AIに頼む前に(場面5: 人に届けるとき)" };
-    }
-    if (task.status === "doing" && task.assigneeType !== "ai") return { no: 1, lead: "着手したら(場面1: 作業に着手するとき)" };
-    return null;
-  })();
 
   // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
   // 作業モード(#743)では、手順・説明・コメントを上に置き、設定の欄を下にたたむ(並べ替えは CSS の .detail-work)
@@ -1194,7 +1188,6 @@ export default function TaskDetail({
         />
       )}
       {/* 仕事の節目に、逆引きリファレンスのその場面の型を出す(使ったら履歴に1行残る) */}
-      {refScene && <ReferenceHint scene={refScene.no} taskId={task.id} lead={refScene.lead} />}
       {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
       {archivedHere && task.status === "archived" && (
         <div className="question-notice" role="status">
@@ -1255,18 +1248,25 @@ export default function TaskDetail({
         </div>
       )}
       {editingDesc || !form.description.trim() ? (
-        <AutoTextarea
-          className="desc-input"
-          value={form.description}
-          onChange={set("description")}
-          placeholder="説明を追加…(**太字** `code` ```ブロック``` - 箇条書き)"
-          minHeight={44}
-          autoFocus={editingDesc}
-          // フォーカス中は編集モードを固定する。これが無いと空欄への1文字目で
-          // 条件が反転してtextareaがアンマウントされ、以降の入力が消える
+        // フォーカスが書式のボタンへ移っても、編集のままにする(外へ出た時だけ読む表示に戻す)
+        <div
+          className="md-edit"
           onFocus={() => setEditingDesc(true)}
-          onBlur={() => setEditingDesc(false)}
-        />
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEditingDesc(false);
+          }}
+        >
+          <AutoTextarea
+            ref={descRef}
+            className="desc-input"
+            value={form.description}
+            onChange={set("description")}
+            placeholder="説明を追加…(**太字** `code` ```ブロック``` - 箇条書き)"
+            minHeight={44}
+            autoFocus={editingDesc}
+          />
+          {editingDesc && <MdToolbar target={descRef} value={form.description} onChange={(v) => setField("description", v)} />}
+        </div>
       ) : (
         <div
           className="desc-render"
@@ -1509,12 +1509,31 @@ export default function TaskDetail({
       {(form.assigneeType === "ai" || form.acceptance.trim()) && (
         <div className="form-grid ai-fields">
           <label>受け入れ条件</label>
-          <AutoTextarea
-            value={form.acceptance}
-            onChange={set("acceptance")}
-            placeholder="AI がこのタスクを完了と判断できる条件"
-            minHeight={56}
-          />
+          {/* 書いていない時は、説明と同じ書式で読む(#806。AIは条件を箇条書きやチェック欄で書く)。押すと書く欄に戻る */}
+          {editingAcc || !form.acceptance.trim() ? (
+            <AutoTextarea
+              value={form.acceptance}
+              onChange={set("acceptance")}
+              placeholder="AI がこのタスクを完了と判断できる条件"
+              minHeight={56}
+              autoFocus={editingAcc}
+              onFocus={() => setEditingAcc(true)}
+              onBlur={() => setEditingAcc(false)}
+            />
+          ) : (
+            <div
+              className="acc-render"
+              title="クリックで編集"
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest("a")) return;
+                if ((e.target as HTMLElement).closest(".code-block")) return;
+                if (window.getSelection()?.toString()) return;
+                setEditingAcc(true);
+              }}
+            >
+              <CommentBody text={form.acceptance} />
+            </div>
+          )}
         </div>
       )}
       <details className="more-fields" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
@@ -1637,7 +1656,11 @@ export default function TaskDetail({
                   {p.report ? (CLOSED_PREP.includes(p.status) ? "AIの報告" : "報告待ち") : CLOSED_PREP.includes(p.status) ? "報告なしで閉じた" : "AIが下調べ中"}
                 </span>
               </div>
-              {p.report && <div className="prep-report">{p.report.replace(/^✅ 完了報告\n/, "")}</div>}
+              {p.report && (
+                <div className="prep-report">
+                  <CommentBody text={p.report.replace(/^✅ 完了報告\n/, "")} />
+                </div>
+              )}
             </div>
           ))}
           {canAskPrep(task, prep) &&
@@ -1729,7 +1752,15 @@ export default function TaskDetail({
         {/* 入力中も流れの中に置き、フォーカス時にキーボードの上へスクロールする(TaskModal)。
             画面下に固定すると、iOS ではキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れる */}
         <div className="comment-box">
+          <div className="md-edit">
+          {commentPreview ? (
+            // 送る前の見た目(#806 の D)。送るのは書いた文のまま
+            <div className="md-preview" aria-label="送る前の見た目">
+              {comment.trim() ? <CommentBody text={comment} /> : <p className="md-preview-empty">まだ何も書いていません</p>}
+            </div>
+          ) : (
           <AutoTextarea
+            ref={commentRef}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             // 画面のコピー(スクショ)をそのまま貼ると、写真として添える(#713)
@@ -1744,6 +1775,19 @@ export default function TaskDetail({
               }
             }}
           />
+          )}
+          <MdToolbar
+            target={commentRef}
+            value={comment}
+            onChange={setComment}
+            preview={commentPreview}
+            onPreview={(on) => {
+              setCommentPreview(on);
+              // 「書く」に戻したら、続けて打てるように書く欄へ戻す
+              if (!on) requestAnimationFrame(() => commentRef.current?.focus());
+            }}
+          />
+          </div>
           <PhotoThumbs picks={picks} />
           {postError && <div className="question-notice">{postError}</div>}
           {/* 完了にした報告へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
@@ -1919,6 +1963,8 @@ interface OpenQuestion {
   askedBy: string;
   text: string;
   options: string[];
+  /** AI が添えた型(#807) */
+  hint?: QuestionHintData;
 }
 
 /** タスク詳細の中で答える質問カード。選択肢は2回押しで確定(質問箱と同じ。回答は取り消せない) */
@@ -2058,8 +2104,10 @@ function QuestionCards({
             ❓ {actorInfo(q.askedBy).label} からの質問
           </div>
           <div className="question-text">
-            <TextWithTaskRefs text={q.text} />
+            {/* 質問の文も、コメントと同じ書式で読む(#806。AIは手順や比べる物を箇条書きや表で書く) */}
+            <CommentBody text={q.text} />
           </div>
+          <QuestionHint hint={q.hint} />
           {q.options.length > 0 && (
             <div className="question-options">
               {q.options.map((opt, i) => {
@@ -2238,7 +2286,7 @@ function ReportPanel({
         </div>
         {preview && (
           <div className="question-text">
-            <TextWithTaskRefs text={preview} />
+            <CommentBody text={preview} />
           </div>
         )}
         <div className="question-options">
