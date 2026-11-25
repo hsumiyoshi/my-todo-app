@@ -6,6 +6,7 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 /**
  * 聞き取り(#398)のデータベース。会話の全文を、タスクの台帳(todo.db)とは別のファイル(voice.db)に置く。
  * 全文には金額や番号も入りうる。タスクの台帳に金額を置かない決まりを守るため、ファイルごと分けた(人間が「専用のDBまたはテーブル」と選んだ)
+ * Omi が作った要約(#813)も、会話の中身なので同じファイルに置く
  */
 
 export const VOICE_SQL = `
@@ -49,6 +50,22 @@ CREATE TABLE IF NOT EXISTS voice_digests (
   created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_digest_period ON voice_digests(kind, period_start);
+CREATE TABLE IF NOT EXISTS voice_omi_summaries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  omi_id TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  title TEXT,
+  overview TEXT,
+  emoji TEXT,
+  category TEXT,
+  action_items TEXT,
+  events TEXT,
+  apps TEXT,
+  received_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_omi_id ON voice_omi_summaries(omi_id);
+CREATE INDEX IF NOT EXISTS idx_voice_omi_time ON voice_omi_summaries(started_at, finished_at);
 `;
 
 /** 後から足した列(#398 の利活用)。作り済みの voice.db にも足す */

@@ -33,7 +33,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_pending",
     {
       description:
-        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)、相手がすると言ったことは他者待ち(status=waiting_ext と waitingFor)で起票する。行事や約束の日は add_day_note で日付に残す。もらった物・してもらったことは要約に書き、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない",
+        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)、相手がすると言ったことは他者待ち(status=waiting_ext と waitingFor)で起票する。行事や約束の日は add_day_note で日付に残す。もらった物・してもらったことは要約に書き、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない。omi は時刻の重なる、Omi が作った要約(#813。届くのは会話の終わりなので、まだ空の事もある)。読み違いを確かめる手がかりにしてよいが、やる事・約束・行事の日は全文(segments)から拾う",
       inputSchema: { limit: z.number().int().min(1).max(20).optional() },
     },
     async ({ limit }) => {
@@ -94,7 +94,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
   server.registerTool(
     "voice_get",
     {
-      description: "聞き取りの会話1件を、全文(segments)ごと読む。id は voice_search や voice_pending の結果にある",
+      description: "聞き取りの会話1件を、全文(segments)ごと読む。id は voice_search や voice_pending の結果にある。omi は時刻の重なる、Omi が作った要約(#813)",
       inputSchema: { id: z.number().int() },
     },
     async ({ id }) => {

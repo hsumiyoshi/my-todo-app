@@ -3,14 +3,17 @@
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
+import CommentBody from "./CommentBody";
 import { showToast } from "./taskActions";
 import { useMarkSeen } from "./navNews";
-import { DIGEST_LABELS, STATE_LABELS, type VoiceConversation, type VoiceDigest, type VoiceSegment } from "@/lib/voice/model";
+import { DIGEST_LABELS, STATE_LABELS, type OmiSummary, type VoiceConversation, type VoiceDigest, type VoiceSegment } from "@/lib/voice/model";
 
 /**
  * 聞き取り(#398)。Omi アプリから届いた会話を、新しい順に見る。聞き取りAIが付けた要約と、全文を読める。
  * 上の欄に、Omi アプリへ貼る送り先(鍵入りの URL)を出す。
  * 利活用(#398 の D・E・F): 言葉で探す、1日・1週のまとめを読む、残す会話に印を付ける(バックアップに入る)
+ * Omi が作った要約(#813)が届いた会話は、Omi の要約を先に出し、聞き取りAIの要約はたたむ。
+ * 人間は「Omi の要約のほうが精度がいいと思うので、そっちに寄せて」と頼んだ。聞き取りAIの要約は、やる事を拾うために残す
  */
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
@@ -97,6 +100,7 @@ function Settings() {
       <ol className="voice-steps">
         <li>Omi アプリの設定で、開発者モードを入れる</li>
         <li>Developer Settings の「Realtime transcript」(文字起こしの即時送信)に、下の送り先を貼る</li>
+        <li>同じ画面の「Memory Creation Webhook」(会話ができた時の送り)にも、同じ送り先を貼る。Omi が作った要約が届く</li>
         <li>話すと、数秒でこの画面に届く。2分黙ると、1つの会話として区切る</li>
       </ol>
       <div className="voice-url">
@@ -112,6 +116,57 @@ function Settings() {
     </details>
   );
 }
+
+const omiRange = (o: OmiSummary) => `${timeOf(o.startedAt)}〜${timeOf(o.finishedAt)}`;
+
+/** 予定の日時。Omi が時刻を書いていなければ、題名だけ */
+const eventWhen = (e: OmiSummary["events"][number]) =>
+  e.start ? `${dayOf(e.start)} ${timeOf(e.start)}${e.duration ? `(${e.duration}分)` : ""}` : null;
+
+/**
+ * Omi が作った要約(#813)。要約の文は Omi が Markdown で書く事があるので、コメントと同じ読み方で出す。
+ * 前後の会話をまとめて1つにした要約は、こちらの会話と時刻がずれるので、Omi の区切りの時刻も出す
+ */
+function OmiBlock({ o, showRange }: { o: OmiSummary; showRange: boolean }) {
+  return (
+    <section className="voice-omi" aria-label="Omi の要約">
+      <p className="voice-omi-head">
+        <span className="voice-omi-label">Omi の要約</span>
+        {showRange && <span className="voice-omi-range">{omiRange(o)}</span>}
+        {o.category && <span className="voice-omi-cat">{o.category}</span>}
+      </p>
+      {o.overview && <CommentBody text={o.overview} />}
+      {o.actionItems.length > 0 && (
+        <ul className="voice-omi-items" aria-label="Omi が拾ったやる事">
+          {o.actionItems.map((a, i) => (
+            <li key={i} className={a.completed ? "done" : undefined}>
+              <span aria-hidden>{a.completed ? "☑" : "☐"}</span> {a.description}
+            </li>
+          ))}
+        </ul>
+      )}
+      {o.events.length > 0 && (
+        <ul className="voice-omi-events" aria-label="Omi が拾った予定">
+          {o.events.map((e, i) => (
+            <li key={i}>
+              📅 {eventWhen(e) && <span className="voice-omi-when">{eventWhen(e)}</span>} {e.title}
+              {e.description && <span className="voice-omi-desc">{e.description}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {o.apps.map((a, i) => (
+        <details key={i} className="voice-omi-app">
+          <summary>Omi のアプリの結果{a.app ? `(${a.app})` : ""}</summary>
+          <CommentBody text={a.content} />
+        </details>
+      ))}
+    </section>
+  );
+}
+
+/** Omi の題名(絵文字つき) */
+const omiTitle = (o: OmiSummary | undefined) => (o?.title ? `${o.emoji ? `${o.emoji} ` : ""}${o.title}` : null);
 
 /** 会話に付いたタスクの番号と題名(#474) */
 type TaskRef = { id: string; seq: number | null; title: string; status: string };
@@ -165,8 +220,20 @@ function Conversation({ c, terms, refs, onChanged }: { c: VoiceConversation; ter
         <span className="voice-chars">{c.chars}字</span>
         {keep && <span className="voice-kept">残す</span>}
       </div>
-      <div className="voice-title">{marked(c.title ?? c.preview, terms)}</div>
-      {c.summary && <p className="voice-summary">{marked(c.summary, terms)}</p>}
+      <div className="voice-title">{marked(omiTitle(c.omi[0]) ?? c.title ?? c.preview, terms)}</div>
+      {c.omi.map((o) => (
+        // 会話の時刻より Omi の区切りが広い・狭い時は、Omi の時刻も出す(分単位で違う時だけ)
+        <OmiBlock key={o.id} o={o} showRange={omiRange(o) !== `${timeOf(c.startedAt)}〜${timeOf(c.lastAt)}`} />
+      ))}
+      {c.summary &&
+        (c.omi.length > 0 ? (
+          <details className="voice-ai-summary">
+            <summary>聞き取りAIの要約(やる事を拾う用){c.title ? `: ${c.title}` : ""}</summary>
+            <p className="voice-summary">{marked(c.summary, terms)}</p>
+          </details>
+        ) : (
+          <p className="voice-summary">{marked(c.summary, terms)}</p>
+        ))}
       {c.hits && c.hits.some((h) => h.field === "segment") && (
         <ul className="voice-hits" aria-label="当たった所">
           {c.hits
@@ -216,6 +283,46 @@ function Conversation({ c, terms, refs, onChanged }: { c: VoiceConversation; ter
   );
 }
 
+/**
+ * Omi の要約だけが届いた会話(#813)。文字起こしの即時送信が動いていなかった時の会話で、全文はこちらに無い。
+ * 聞き取りAIは読まない(やる事は拾われない)ので、そう書いておく
+ */
+function OmiOnlyItem({ o, onChanged }: { o: OmiSummary; onChanged: () => void }) {
+  const remove = async () => {
+    if (!window.confirm("この Omi の要約を消しますか。元には戻せません")) return;
+    const r = await fetch(`/api/voice/summaries/${o.id}`, { method: "DELETE" }).catch(() => null);
+    if (r?.ok) {
+      showToast({ text: "要約を消しました" });
+      onChanged();
+    }
+  };
+  return (
+    <li className="voice-item omi-only" id={`voice-omi-${o.id}`}>
+      <div className="voice-head">
+        <span className="voice-time">
+          {dayOf(o.startedAt)} {omiRange(o)}
+        </span>
+        <span className="voice-state omi-only">Omi の要約だけ</span>
+      </div>
+      <div className="voice-title">{omiTitle(o) ?? "(題名なし)"}</div>
+      <OmiBlock o={o} showRange={false} />
+      <p className="voice-wait">全文は届いていません。Omi の文字起こしの即時送信が止まっていた時の会話です。やる事は拾っていません</p>
+      <div className="voice-actions">
+        <button type="button" className="link-btn danger" onClick={() => void remove()}>
+          消す
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** 会話と、Omi の要約だけの会話を、始まりの新しい順に並べる */
+type ListItem = { kind: "conv"; at: string; c: VoiceConversation } | { kind: "omi"; at: string; o: OmiSummary };
+function mergeByTime(convs: VoiceConversation[], omi: OmiSummary[]): ListItem[] {
+  const all: ListItem[] = [...convs.map((c) => ({ kind: "conv" as const, at: c.startedAt, c })), ...omi.map((o) => ({ kind: "omi" as const, at: o.startedAt, o }))];
+  return all.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+}
+
 /** 要約を待つ間の一言。区切りと要約にかかる時間の目安を出す(#398 の差し戻し: 要約が出ていないと見えた) */
 const WAIT_NOTES: Record<"open" | "closed", string> = {
   open: "話し終えて2分たつと会話を区切り、聞き取りAIが要約します",
@@ -230,6 +337,7 @@ export default function VoiceView() {
   // 開いたら、メニューの新着を0にする(#566)
   useMarkSeen("voice");
   const [items, setItems] = useState<VoiceConversation[] | null>(null);
+  const [omiOnly, setOmiOnly] = useState<OmiSummary[]>([]);
   const [refs, setRefs] = useState<Record<string, TaskRef>>({});
   const [failed, setFailed] = useState(false);
   // 言葉で探す(#398 の D)。入力中の言葉と、探している言葉を分ける(打つたびに探さない)
@@ -248,8 +356,9 @@ export default function VoiceView() {
     if (res?.status === 401) return router.push("/login");
     if (!res?.ok) return setFailed(true);
     setFailed(false);
-    const data = (await res.json()) as { conversations: VoiceConversation[]; tasks?: Record<string, TaskRef> };
+    const data = (await res.json()) as { conversations: VoiceConversation[]; omiOnly?: OmiSummary[]; tasks?: Record<string, TaskRef> };
     setRefs(data.tasks ?? {});
+    setOmiOnly(data.omiOnly ?? []);
     setItems(data.conversations);
     setItemsQuery(query);
   }, [router, query, keptOnly]);
@@ -318,7 +427,7 @@ export default function VoiceView() {
       </form>
       {query && items && itemsQuery === query && (
         <p className="voice-search-note">
-          「{query}」の会話 {items.length}件{" "}
+          「{query}」の会話 {items.length + omiOnly.length}件{" "}
           <button
             type="button"
             className="link-btn"
@@ -336,15 +445,19 @@ export default function VoiceView() {
           読み込めませんでした。電波を確かめてください
         </p>
       )}
-      {items && items.length === 0 && !query && !keptOnly && (
+      {items && items.length + omiOnly.length === 0 && !query && !keptOnly && (
         <p className="empty">まだ会話がありません。Omi アプリに送り先を入れると、話すそばから届きます</p>
       )}
-      {items && items.length === 0 && (query || keptOnly) && <p className="empty">当てはまる会話がありません</p>}
-      {items && items.length > 0 && (
+      {items && items.length + omiOnly.length === 0 && (query || keptOnly) && <p className="empty">当てはまる会話がありません</p>}
+      {items && items.length + omiOnly.length > 0 && (
         <ul className="voice-list">
-          {items.map((c) => (
-            <Conversation key={c.id} c={c} terms={terms} refs={refs} onChanged={() => void load()} />
-          ))}
+          {mergeByTime(items, omiOnly).map((it) =>
+            it.kind === "conv" ? (
+              <Conversation key={`c${it.c.id}`} c={it.c} terms={terms} refs={refs} onChanged={() => void load()} />
+            ) : (
+              <OmiOnlyItem key={`o${it.o.id}`} o={it.o} onChanged={() => void load()} />
+            )
+          )}
         </ul>
       )}
     </>

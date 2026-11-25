@@ -51,6 +51,29 @@ export interface VoiceSegment {
   receivedAt: string;
 }
 
+/** Omi が作った要約の上限(#813)。Omi の文は切って残す(断ると、要約ごと失う) */
+export const OMI_LIMITS = { title: 200, overview: 8000, emoji: 16, category: 60, items: 30, item: 500, events: 20, apps: 5, app: 8000 } as const;
+
+/** Omi が会話の終わりに送る要約(#813。Memory Creation Webhook の structured)。全文は持たない(即時送信の全文がある) */
+export interface OmiSummary {
+  id: number;
+  /** Omi の会話の id。同じ会話が送り直されたら書き直す */
+  omiId: string;
+  /** Omi が区切った会話の始まりと終わり */
+  startedAt: string;
+  finishedAt: string;
+  title: string | null;
+  overview: string | null;
+  emoji: string | null;
+  category: string | null;
+  actionItems: { description: string; completed: boolean }[];
+  /** 会話に出た予定。start は Omi が書いた時刻(ISO)、duration は分 */
+  events: { title: string; start: string | null; duration: number | null; description: string | null }[];
+  /** Omi のアプリ(要約の追加の型など)が書いた結果 */
+  apps: { app: string | null; content: string }[];
+  receivedAt: string;
+}
+
 export interface VoiceConversation {
   id: number;
   state: VoiceState;
@@ -68,6 +91,8 @@ export interface VoiceConversation {
   processedAt: string | null;
   /** 一覧で見せる書き出し */
   preview: string;
+  /** 時刻が重なる、Omi が作った要約(#813)。Omi は自分の決まりで区切るので、1つの要約が前後の会話にまたがる事もある */
+  omi: OmiSummary[];
   segments?: VoiceSegment[];
   /** 言葉で探した時だけ付く */
   hits?: VoiceHit[];

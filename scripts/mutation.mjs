@@ -2197,6 +2197,24 @@ const MUTANTS = [
   // 31回目の e2e で見つけた: 週・月の表示が、週をまるごと覆う期間の物を読み込まなかった(日曜に sp737 が落ちた)
   ["lib/tasks.ts", ",\n        and(eq(tasks.span, true), sql`${tasks.scheduledDate} < ${from}`, sql`${tasks.dueDate} > ${to}`)\n", "\n", "31回目: 前の形(週をまるごと覆う期間の物を読み込まない)"],
   ["lib/tasks.ts", "        and(eq(tasks.span, true), sql`${tasks.scheduledDate} < ${from}`", "        and(sql`${tasks.scheduledDate} < ${from}`", "31回目: 期間の印の無い物も、週を覆えば読み込む"],
+  // #813: Omi が会話の終わりに送る要約を受け、時刻の重なる会話に付ける
+  ["lib/voice/store.ts", "  if (b.discarded === true) {", "  if (false) {", "#813: Omi が捨てた会話も残す"],
+  ["lib/voice/store.ts", "  if (!title && !overview && actionItems.length === 0 && events.length === 0 && apps.length === 0) return { stored: false, id: null };\n", "", "#813: 中身の無い送りも残す"],
+  ["lib/voice/store.ts", "finished_at = excluded.finished_at, title = excluded.title,", "finished_at = excluded.finished_at,", "#813: 作り直した要約の題名を書き直さない"],
+  ["lib/voice/store.ts", "export const OMI_MARGIN_SEC = 60;", "export const OMI_MARGIN_SEC = 180;", "#813: 幅を区切りの間より広くし、隣の会話の要約まで拾う"],
+  ["lib/voice/store.ts", "  return { from: shift(r.started_at, -OMI_MARGIN_SEC), to: shift(r.last_at, OMI_MARGIN_SEC) };", "  return { from: r.started_at, to: r.last_at };", "#813: 届いた時刻のずれの幅を持たせない"],
+  ["lib/voice/store.ts", "WHERE started_at <= ${to} AND finished_at >= ${from} ORDER BY started_at, id", "WHERE started_at >= ${from} AND finished_at <= ${to} ORDER BY started_at, id", "#813: 会話の中に収まる要約しか結ばない"],
+  ["lib/voice/store.ts", "(\"structured\" in body || \"transcript_segments\" in body)", "\"structured\" in body", "#813: structured の無い会話の送りを、即時送信として読む"],
+  ["lib/voice/store.ts", "      tx.run(sql`DELETE FROM voice_omi_summaries WHERE started_at <= ${span.to} AND finished_at >= ${span.from}`);\n", "", "#813: 会話を消しても、重なる Omi の要約を残す"],
+  ["lib/voice/store.ts", "    .filter((o) => !hasConversation(o))\n", "", "#813: 会話に付いた要約も、要約だけの会話として出す"],
+  ["lib/voice/store.ts", "  if (input.kept === true) return [];\n", "", "#813: 残す印の絞りに、要約だけの会話を出す"],
+  ["lib/voice/store.ts", "\n      OR EXISTS (SELECT 1 FROM voice_omi_summaries o WHERE", "\n      OR 0 AND EXISTS (SELECT 1 FROM voice_omi_summaries o WHERE", "#813: 重なる Omi の要約の言葉で、会話を探さない"],
+  ["lib/voice/store.ts", "          addOmi.run(o.id, o.started_at", "          void addOmi; void (o.id, o.started_at", "#813: 残す会話のバックアップに、Omi の要約を入れない"],
+  ["lib/voice/store.ts", ".map((x) => (typeof x === \"string\" ? { description: x } : isObj(x) ? x : {}))", ".map((x) => (isObj(x) ? x : {}))", "#813: 文字だけのやる事を捨てる"],
+  ["lib/voice/store.ts", "  const [startedAt, finishedAt] = a <= z ? [a, z] : [z, a];", "  const [startedAt, finishedAt] = [a, z];", "#813: 終わりが始まりより前の時刻を、そのまま残す"],
+  ["lib/voice/store.ts", "  const a = iso(b.started_at) ?? iso(b.created_at) ?? now.toISOString();", "  const a = iso(b.started_at) ?? now.toISOString();", "#813: 始まりが読めない時に、作った時刻を使わない"],
+  ["lib/voice/store.ts", "[...arr(b.apps_response, OMI_LIMITS.apps), ...arr(b.apps_results, OMI_LIMITS.apps)]", "arr(b.apps_response, OMI_LIMITS.apps)", "#813: apps_results を読まない"],
+  ["app/api/voice/omi/route.ts", "  if (!conversation && raw.length > MAX_BODY) return tooLarge;\n", "", "#813: 即時送信の上限を、会話の送りと同じに広げる"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
