@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import {
   addDays,
   dayOf,
+  DUMP_KEEP_DAYS,
+  openDumps,
   linksGoal,
   movePatch,
   rankOf,
@@ -209,4 +211,65 @@ test("先週の結果: 決めた日数・3つのうち終えた数・テーマ�
     goalDays: 1,
     byCategory: { robot: 2, home: 1 },
   });
+});
+
+/** 31回目: 夜の書き出しは、選ぶまで朝の案に残す(前は次の朝だけで、選ばないと黙って消えた) */
+const plan = (date: string, o: Partial<DayPlan> = {}): DayPlan => ({ date, picks: [], decidedAt: null, closedAt: `${date}T13:00:00.000Z`, dumps: [], ...o });
+const dumpPick = (title: string, taskId: string | null = "t1") => ({ taskId, title, reason: "", category: null, goal: false });
+
+test("31回目: 選んでいない夜の書き出しは、次の朝を過ぎても案に残る。新しい順で、同じ文は1つにする", () => {
+  const plans = [
+    plan("2026-11-14", { dumps: ["傘を返す", "実家に 電話"] }),
+    plan("2026-11-16", { dumps: ["歯医者を予約", "実家に  電話"] }),
+    plan("2026-11-17", { dumps: [] }),
+  ];
+  assert.deepEqual(openDumps(plans, DAY), [
+    { title: "歯医者を予約", from: "2026-11-16" },
+    { title: "実家に  電話", from: "2026-11-16" },
+    { title: "傘を返す", from: "2026-11-14" },
+  ]);
+});
+
+test("31回目: 後の日に3つへ選んだ書き出しは外す。決め直した今日の3つ(タスクにした物)も外す", () => {
+  const plans = [
+    plan("2026-11-15", { dumps: ["傘を返す", "歯医者を予約"] }),
+    plan("2026-11-16", { decidedAt: "x", picks: [dumpPick("傘を返す")] }),
+    // 決め直した今日: 3つは残り、決めた時刻だけが消える
+    plan(DAY, { closedAt: null, picks: [dumpPick("歯医者を予約")] }),
+  ];
+  assert.deepEqual(openDumps(plans, DAY), []);
+  // 選んだ日より後に、同じ文をもう一度書き出したら、それは残す(書いた日の朝に選んだ物は、夜の書き出しを消さない)
+  const again = [...plans, plan("2026-11-17", { decidedAt: "x", picks: [dumpPick("傘を返す")], dumps: ["傘を返す"] })];
+  assert.deepEqual(openDumps(again, DAY), [{ title: "傘を返す", from: "2026-11-17" }]);
+});
+
+test("31回目: しめていない日・今日・残す日数より前の書き出しは入れない", () => {
+  const old = addDays(DAY, -DUMP_KEEP_DAYS - 1);
+  const plans = [
+    plan(old, { dumps: ["古い"] }),
+    plan(addDays(DAY, -DUMP_KEEP_DAYS), { dumps: ["ぎりぎり"] }),
+    plan("2026-11-16", { closedAt: null, dumps: ["しめていない"] }),
+    plan(DAY, { dumps: ["今日"] }),
+  ];
+  assert.deepEqual(openDumps(plans, DAY).map((d) => d.title), ["ぎりぎり"]);
+});
+
+test("31回目: 前の夜より前の書き出しは、書いた日を理由に出す", () => {
+  const r = suggest([], {
+    date: DAY,
+    leftover: [],
+    weekGoals: [],
+    dumps: [
+      { title: "歯医者を予約", from: "2026-11-17" },
+      { title: "傘を返す", from: "2026-11-09" },
+    ],
+    categoryOf: () => null,
+  });
+  assert.deepEqual(
+    r.picks.map((p) => [p.title, p.reason]),
+    [
+      ["歯医者を予約", "夜に書き出した"],
+      ["傘を返す", "11/9 の夜に書き出した"],
+    ]
+  );
 });

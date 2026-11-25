@@ -7,7 +7,9 @@ import { getVoiceDb } from "./db";
 import {
   GAP_SEC,
   MAX_LEN,
+  OMI_LIMITS,
   type DigestKind,
+  type OmiSummary,
   type VoiceConversation,
   type VoiceDigest,
   type VoiceHit,
@@ -79,6 +81,7 @@ function jsonList<T>(raw: string | null, keep: (x: unknown) => x is T): T[] {
 
 function toConversation(r: ConvRow, withSegments: boolean): VoiceConversation {
   const segs = segmentsOf(r.id);
+  const span = spanOf(r);
   return {
     id: r.id,
     state: r.state,
@@ -93,6 +96,7 @@ function toConversation(r: ConvRow, withSegments: boolean): VoiceConversation {
     processedBy: r.processed_by,
     processedAt: r.processed_at,
     preview: segs.map((s) => s.text).join(" ").slice(0, 80),
+    omi: omiBetween(span.from, span.to),
     ...(withSegments ? { segments: segs } : {}),
   };
 }
@@ -180,6 +184,157 @@ export function receiveSegments(body: unknown, now = new Date()): { added: numbe
   });
 }
 
+// ---- Omi が作った要約(#813) ----
+
+/**
+ * Omi の会話と、こちらの会話を、時刻の重なりで結ぶ。こちらの時刻は文が届いた時刻なので、前後に少し幅を持たせる(秒)。
+ * 区切りの間(2分)より短くし、隣の会話の要約まで拾わないようにする
+ */
+export const OMI_MARGIN_SEC = 60;
+
+interface OmiRow {
+  id: number;
+  omi_id: string;
+  started_at: string;
+  finished_at: string;
+  title: string | null;
+  overview: string | null;
+  emoji: string | null;
+  category: string | null;
+  action_items: string | null;
+  events: string | null;
+  apps: string | null;
+  received_at: string;
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+
+const toOmi = (r: OmiRow): OmiSummary => ({
+  id: r.id,
+  omiId: r.omi_id,
+  startedAt: r.started_at,
+  finishedAt: r.finished_at,
+  title: r.title,
+  overview: r.overview,
+  emoji: r.emoji,
+  category: r.category,
+  actionItems: jsonList(r.action_items, (x): x is OmiSummary["actionItems"][number] => isObj(x) && typeof x.description === "string"),
+  events: jsonList(r.events, (x): x is OmiSummary["events"][number] => isObj(x) && typeof x.title === "string"),
+  apps: jsonList(r.apps, (x): x is OmiSummary["apps"][number] => isObj(x) && typeof x.content === "string"),
+  receivedAt: r.received_at,
+});
+
+const shift = (iso: string, sec: number) => new Date(Date.parse(iso) + sec * 1000).toISOString();
+
+/** こちらの会話が、Omi の要約を探す時刻の幅 */
+function spanOf(r: { started_at: string; last_at: string }): { from: string; to: string } {
+  return { from: shift(r.started_at, -OMI_MARGIN_SEC), to: shift(r.last_at, OMI_MARGIN_SEC) };
+}
+
+/** from〜to と時刻が重なる Omi の要約(始まりの順) */
+function omiBetween(from: string, to: string): OmiSummary[] {
+  return getVoiceDb()
+    .all<OmiRow>(sql`SELECT * FROM voice_omi_summaries WHERE started_at <= ${to} AND finished_at >= ${from} ORDER BY started_at, id`)
+    .map(toOmi);
+}
+
+/** 即時送信の { segments } ではなく、会話ができた時の送り(Memory Creation Webhook)か。同じ送り先で受けるので、形で見分ける */
+export function isOmiConversation(body: unknown): boolean {
+  return isObj(body) && ("structured" in body || "transcript_segments" in body);
+}
+
+const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+const iso = (v: unknown): string | null => {
+  if (typeof v !== "string" || !v) return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+};
+const arr = (v: unknown, max: number): unknown[] => (Array.isArray(v) ? v.slice(0, max) : []);
+
+/**
+ * Omi が会話の終わりに送る、会話の丸ごと({ id, started_at, finished_at, transcript_segments, structured, discarded, ... })を受ける。
+ * 残すのは structured(題名・要約・やる事・予定)と、Omi のアプリの結果だけ。全文(transcript_segments)は残さない。
+ * 全文は即時送信で届いているので、同じ中身を2つ持たないため
+ * 同じ id の会話は書き直す(Omi は作り直した要約や、試しの送りを同じ id で送る)。Omi が捨てた会話(discarded)は消す
+ */
+export function receiveOmiConversation(body: unknown, now = new Date()): { stored: boolean; id: number | null } {
+  if (!isOmiConversation(body)) throw new ValidationError("Omi の会話(structured)ではありません");
+  const b = body as Record<string, unknown>;
+  const omiId = str(b.id, 100);
+  if (!omiId) throw new ValidationError("会話の id がありません");
+  const db = getVoiceDb();
+  if (b.discarded === true) {
+    db.run(sql`DELETE FROM voice_omi_summaries WHERE omi_id = ${omiId}`);
+    return { stored: false, id: null };
+  }
+  const s = isObj(b.structured) ? b.structured : {};
+  const title = str(s.title, OMI_LIMITS.title);
+  const overview = str(s.overview, OMI_LIMITS.overview);
+  const actionItems = arr(s.action_items, OMI_LIMITS.items)
+    .map((x) => (typeof x === "string" ? { description: x } : isObj(x) ? x : {}))
+    .map((x) => ({ description: str(x.description, OMI_LIMITS.item), completed: x.completed === true }))
+    .filter((x): x is OmiSummary["actionItems"][number] => !!x.description);
+  const events = arr(s.events, OMI_LIMITS.events)
+    .filter(isObj)
+    .map((x) => ({ title: str(x.title, OMI_LIMITS.item), start: iso(x.start), duration: num(x.duration), description: str(x.description, OMI_LIMITS.item) }))
+    .filter((x): x is OmiSummary["events"][number] => !!x.title);
+  // 見本は apps_response。Omi の中では apps_results とも書くので、両方を読む
+  const apps = [...arr(b.apps_response, OMI_LIMITS.apps), ...arr(b.apps_results, OMI_LIMITS.apps)]
+    .map((x) => (typeof x === "string" ? { content: x } : isObj(x) ? x : {}))
+    .map((x) => ({ app: str(x.app_id ?? x.app, 100), content: str(x.content, OMI_LIMITS.app) }))
+    .filter((x): x is OmiSummary["apps"][number] => !!x.content)
+    .slice(0, OMI_LIMITS.apps);
+  if (!title && !overview && actionItems.length === 0 && events.length === 0 && apps.length === 0) return { stored: false, id: null };
+  const a = iso(b.started_at) ?? iso(b.created_at) ?? now.toISOString();
+  const z = iso(b.finished_at) ?? a;
+  const [startedAt, finishedAt] = a <= z ? [a, z] : [z, a];
+  db.run(sql`INSERT INTO voice_omi_summaries (omi_id, started_at, finished_at, title, overview, emoji, category, action_items, events, apps, received_at)
+    VALUES (${omiId}, ${startedAt}, ${finishedAt}, ${title}, ${overview}, ${str(s.emoji, OMI_LIMITS.emoji)}, ${str(s.category, OMI_LIMITS.category)},
+      ${JSON.stringify(actionItems)}, ${JSON.stringify(events)}, ${JSON.stringify(apps)}, ${now.toISOString()})
+    ON CONFLICT(omi_id) DO UPDATE SET started_at = excluded.started_at, finished_at = excluded.finished_at, title = excluded.title,
+      overview = excluded.overview, emoji = excluded.emoji, category = excluded.category, action_items = excluded.action_items,
+      events = excluded.events, apps = excluded.apps, received_at = excluded.received_at`);
+  const row = db.get<{ id: number }>(sql`SELECT id FROM voice_omi_summaries WHERE omi_id = ${omiId}`)!;
+  return { stored: true, id: row.id };
+}
+
+/** こちらに全文の無い、Omi の要約だけの会話か(即時送信が動いていなかった時の会話) */
+function hasConversation(o: OmiRow): boolean {
+  const from = shift(o.started_at, -OMI_MARGIN_SEC);
+  const to = shift(o.finished_at, OMI_MARGIN_SEC);
+  return !!getVoiceDb().get(sql`SELECT 1 FROM voice_conversations WHERE started_at <= ${to} AND last_at >= ${from} LIMIT 1`);
+}
+
+/**
+ * Omi の要約だけが届いた会話(新しい順)。人間の画面の一覧に、こちらの会話と並べて出す。
+ * q は題名と要約に、全部の言葉が入る物。from〜to は始まりの日(日本時間)。残す印は付けられないので、kept の時は返さない
+ */
+export function omiOnlySummaries(input: SearchInput): OmiSummary[] {
+  if (input.kept === true) return [];
+  const q = typeof input.q === "string" ? input.q.trim().slice(0, 100) : "";
+  const terms = q ? q.split(/\s+/).slice(0, 5) : [];
+  const from = day(input.from, "from");
+  const to = day(input.to, "to");
+  const conds: SQL[] = [sql`1 = 1`];
+  for (const t of terms) {
+    const p = like(t);
+    conds.push(sql`(title LIKE ${p} ESCAPE '\\' OR overview LIKE ${p} ESCAPE '\\')`);
+  }
+  if (from) conds.push(sql`started_at >= ${dayStart(from)}`);
+  if (to) conds.push(sql`started_at < ${dayStart(addDays(to, 1))}`);
+  const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
+  return getVoiceDb()
+    .all<OmiRow>(sql`SELECT * FROM voice_omi_summaries WHERE ${sql.join(conds, sql` AND `)} ORDER BY started_at DESC, id DESC LIMIT ${limit * 2}`)
+    .filter((o) => !hasConversation(o))
+    .slice(0, limit)
+    .map(toOmi);
+}
+
+/** Omi の要約を1件消す。人間の画面だけ(要約だけの会話を消す時) */
+export function deleteOmiSummary(id: number): boolean {
+  return getVoiceDb().run(sql`DELETE FROM voice_omi_summaries WHERE id = ${id}`).changes > 0;
+}
+
 // ---- 読む ----
 
 /** 新しい会話から。人間の画面の一覧 */
@@ -244,10 +399,18 @@ export function markProcessed(
   return getConversation(id, now)!;
 }
 
-/** 会話を消す(全文ごと)。人間の画面だけ */
+/**
+ * 会話を消す(全文ごと)。人間の画面だけ。
+ * 時刻の重なる Omi の要約も消す(要約も会話の中身なので、全文を消して要約だけ残ると、消したつもりの話が残る。#813)
+ */
 export function deleteConversation(id: number): boolean {
   const db = getVoiceDb();
   return db.transaction((tx) => {
+    const r = tx.get<ConvRow>(sql`SELECT * FROM voice_conversations WHERE id = ${id}`);
+    if (r) {
+      const span = spanOf(r);
+      tx.run(sql`DELETE FROM voice_omi_summaries WHERE started_at <= ${span.to} AND finished_at >= ${span.from}`);
+    }
     tx.run(sql`DELETE FROM voice_segments WHERE conversation_id = ${id}`);
     return tx.run(sql`DELETE FROM voice_conversations WHERE id = ${id}`).changes > 0;
   });
@@ -273,7 +436,12 @@ export function copyKeptInto(file: string): number {
     out.exec(`
       CREATE TABLE IF NOT EXISTS voice_kept_conversations (id INTEGER PRIMARY KEY, started_at TEXT, last_at TEXT, title TEXT, summary TEXT, task_ids TEXT, note_ids TEXT);
       CREATE TABLE IF NOT EXISTS voice_kept_segments (id INTEGER PRIMARY KEY, conversation_id INTEGER, text TEXT, speaker TEXT, is_user INTEGER, start_sec REAL, end_sec REAL);
+      CREATE TABLE IF NOT EXISTS voice_kept_omi (id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, title TEXT, overview TEXT, emoji TEXT, category TEXT, action_items TEXT, events TEXT, apps TEXT);
     `);
+    // 残す会話と時刻の重なる Omi の要約も入れる(#813)。2つの会話にまたがる要約は1回だけ
+    const addOmi = out.prepare(
+      "INSERT OR IGNORE INTO voice_kept_omi (id, started_at, finished_at, title, overview, emoji, category, action_items, events, apps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
     const addConv = out.prepare(
       "INSERT INTO voice_kept_conversations (id, started_at, last_at, title, summary, task_ids, note_ids) VALUES (?, ?, ?, ?, ?, ?, ?)"
     );
@@ -285,6 +453,9 @@ export function copyKeptInto(file: string): number {
         addConv.run(c.id, c.started_at, c.last_at, c.title, c.summary, c.task_ids, c.note_ids);
         for (const s of db.all<SegRow>(sql`SELECT * FROM voice_segments WHERE conversation_id = ${c.id} ORDER BY id`))
           addSeg.run(s.id, s.conversation_id, s.text, s.speaker, s.is_user, s.start_sec, s.end_sec);
+        const span = spanOf(c);
+        for (const o of db.all<OmiRow>(sql`SELECT * FROM voice_omi_summaries WHERE started_at <= ${span.to} AND finished_at >= ${span.from}`))
+          addOmi.run(o.id, o.started_at, o.finished_at, o.title, o.overview, o.emoji, o.category, o.action_items, o.events, o.apps);
       }
     })();
   } finally {
@@ -366,8 +537,12 @@ export function searchConversations(input: SearchInput, now = new Date()): Voice
   const conds: SQL[] = [sql`1 = 1`];
   for (const t of terms) {
     const p = like(t);
+    // Omi の要約(#813)も、時刻の重なる会話の中身として探す。幅は spanOf と同じ(SQLite の strftime で同じ形の時刻にする)
     conds.push(sql`(c.title LIKE ${p} ESCAPE '\\' OR c.summary LIKE ${p} ESCAPE '\\'
-      OR EXISTS (SELECT 1 FROM voice_segments s WHERE s.conversation_id = c.id AND s.text LIKE ${p} ESCAPE '\\'))`);
+      OR EXISTS (SELECT 1 FROM voice_segments s WHERE s.conversation_id = c.id AND s.text LIKE ${p} ESCAPE '\\')
+      OR EXISTS (SELECT 1 FROM voice_omi_summaries o WHERE (o.title LIKE ${p} ESCAPE '\\' OR o.overview LIKE ${p} ESCAPE '\\')
+        AND o.started_at <= strftime('%Y-%m-%dT%H:%M:%fZ', c.last_at, ${`+${OMI_MARGIN_SEC} seconds`})
+        AND o.finished_at >= strftime('%Y-%m-%dT%H:%M:%fZ', c.started_at, ${`-${OMI_MARGIN_SEC} seconds`})))`);
   }
   if (from) conds.push(sql`c.started_at >= ${dayStart(from)}`);
   if (to) conds.push(sql`c.started_at < ${dayStart(addDays(to, 1))}`);

@@ -1,4 +1,6 @@
 import { chromium } from "playwright-core";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 // #714: AIの報告にコメントで返すと、AIが返すまでは「AIの番」に移る(返しても「あなたの番」に残っていた)。
 // 報告の選択肢(完了にする…)は出したまま。AIがコメントで返すと、あなたの番に戻る。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -80,12 +82,28 @@ check("the jump list shows it under the AI's turn", rows.some((r) => r.includes(
 await col.locator(".ai-jump-item", { hasText: "AIの番" }).click();
 await p.screenshot({ path: `${SP}/rp714-replied.png` });
 
+// 2b. 自動で回るAIの口(next_ai_tasks)にも、報告したAIにだけ replies として出る(31回目。start_session にしか出ず、止まっていた)
+const nextFor = async (actor) => {
+  const mcp = new Client({ name: "t", version: "1" });
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(`${B}/api/mcp`), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": actor } } }));
+  const r = await mcp.callTool({ name: "next_ai_tasks", arguments: {} });
+  await mcp.close();
+  return JSON.parse(r.content[0].text);
+};
+const mine = await nextFor(AI);
+const rep = (mine.replies ?? []).find((x) => x.task.id === t.id);
+check("next_ai_tasks: the reporter gets the reply in replies", !!rep && rep.comment === "見出しは、もう少し短くできますか" && /add_comment/.test(rep.nextStep ?? ""), JSON.stringify(rep ?? null));
+check("next_ai_tasks: the reply is not a task to start", !mine.tasks.some((x) => x.id === t.id));
+const other = await nextFor("claude-code:rp714-other");
+check("next_ai_tasks: another AI does not get it", ![...(other.replies ?? []), ...other.tasks.map((task) => ({ task }))].some((x) => x.task.id === t.id));
+
 // 3. AIがコメントで返すと、あなたの番へ戻る
 await req("POST", `/api/tasks/${t.id}/comments`, { text: "12字に縮めました" }, AI);
 await p.reload();
 await th.waitFor({ timeout: 10_000 });
 check("after the AI answers, it is your turn again", (await sectionOf()) === "あなたの番" && (await turnText()).startsWith("報告が届きました"), `${await sectionOf()} / ${await turnText()}`);
 check("the count comes back", (await reviewCount()) === before, String(await reviewCount()));
+check("next_ai_tasks: after the AI answers, the reply is gone", !((await nextFor(AI)).replies ?? []).some((x) => x.task.id === t.id));
 
 // 4. もう一度返した後でも、AI画面で「完了にする」を選べる
 await req("POST", `/api/tasks/${t.id}/comments`, { text: "ありがとう、これで良いです" });

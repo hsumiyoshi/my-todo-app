@@ -325,7 +325,7 @@ function Close({ d, reload }: { d: ThreeOverview; reload: () => void }) {
       )}
       <div className="three-dump">
         <label className="three-dump-label" htmlFor="three-dump-input">
-          気になる事を書き出す(1行書いて Enter。次の朝の案に入る)
+          気になる事を書き出す(1行書いて Enter。選ぶまで、朝の案に残る)
         </label>
         <div className="three-dump-chips">
           {dumps.map((t, i) => (

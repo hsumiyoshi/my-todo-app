@@ -223,3 +223,24 @@ test("口: 人間の画面だけ。日付の形と、おかしい物は400", asy
     delete process.env.API_TOKEN;
   }
 });
+
+test("31回目: 夜の書き出しは、次の朝に選ばなくても、その次の朝の案に残る。選んだら消え、決め直しても二重にならない", () => {
+  reset();
+  closeDay("2026-11-16", { dumps: ["傘を返す", "歯医者を予約"] });
+  // 11/17 は開かなかった(決めていない・しめていない)
+  const dumps = (o: ReturnType<typeof threeOverview>) => [...o.suggestion!.picks, ...o.suggestion!.more].filter((p) => !p.taskId).map((p) => [p.title, p.reason]);
+  assert.deepEqual(dumps(threeOverview(DAY, false)), [
+    ["傘を返す", "11/16 の夜に書き出した"],
+    ["歯医者を予約", "11/16 の夜に書き出した"],
+  ]);
+  // 今日、書き出しを1つ選んで決める → タスクになる。決め直すと、案にはその書き出しが出ない
+  const decided = decideDay(DAY, [pick(null, "傘を返す")]);
+  undecideDay(DAY);
+  assert.deepEqual(dumps(threeOverview(DAY, false)), [["歯医者を予約", "11/16 の夜に書き出した"]]);
+  // 選び直しても、同じ題名のタスクは1件のまま
+  decideDay(DAY, [pick(decided.picks[0].taskId, "傘を返す")]);
+  const umbrellas = getDb().all<{ n: number }>(sql`SELECT COUNT(*) AS n FROM tasks WHERE title = '傘を返す'`)[0].n;
+  assert.equal(umbrellas, 1);
+  // 次の朝: 選んだ「傘を返す」は消え、選んでいない「歯医者を予約」は残る
+  assert.deepEqual(dumps(threeOverview("2026-11-19", false)), [["歯医者を予約", "11/16 の夜に書き出した"]]);
+});

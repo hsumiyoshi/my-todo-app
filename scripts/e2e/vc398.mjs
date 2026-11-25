@@ -85,6 +85,46 @@ check(
 check("the page counts the day notes the listener AI added", shown.includes("日付の注記 1件"), shown);
 check("the waiting note goes away once summarized", (await p.locator(".voice-item .voice-wait").count()) === 0);
 
+// #813: Omi が会話の終わりに送る要約も、同じ送り先で受ける。Omi の要約を先に出し、聞き取りAIの要約はたたむ
+const memRes = await send({
+  id: "e2e-omi-1",
+  created_at: conv.lastAt,
+  started_at: conv.startedAt,
+  finished_at: conv.lastAt,
+  transcript_segments: [{ text: "来週の水曜までに区役所に書類を出す", speaker: "SPEAKER_00", speakerId: 0, is_user: true, start: 0, end: 3 }],
+  structured: {
+    title: "区役所と柿のお礼",
+    overview: "**区役所**に書類を出す話と、柿のお礼の話",
+    emoji: "🏛",
+    category: "family",
+    action_items: [{ description: "区役所に書類を出す", completed: false }],
+    events: [{ title: "区役所の締切", start: "2031-03-12T00:00:00Z", duration: 30, description: "窓口は17時まで" }],
+  },
+  apps_response: [],
+  discarded: false,
+});
+check("the webhook takes Omi's conversation on the same URL with an empty answer", memRes.status === 200 && JSON.stringify(await memRes.json()) === "{}");
+// 即時送信が止まっていた時の会話は、Omi の要約だけが届く
+const daysAgo = (d, min = 0) => new Date(Date.now() - d * 86_400_000 + min * 60_000).toISOString();
+await send({ id: "e2e-omi-only", started_at: daysAgo(3), finished_at: daysAgo(3, 20), structured: { title: "要約だけの会話", overview: "全文の無い会話" }, discarded: false });
+await p.reload();
+const withOmi = p.locator(".voice-item", { hasText: "区役所と柿のお礼" });
+await withOmi.locator(".voice-omi").waitFor({ timeout: 10_000 });
+check("the conversation shows Omi's title with its emoji", ((await withOmi.locator(".voice-title").textContent()) ?? "") === "🏛 区役所と柿のお礼");
+check("Omi's overview reads Markdown", (await withOmi.locator(".voice-omi strong", { hasText: "区役所" }).count()) === 1);
+check("Omi's action items and events show", ((await withOmi.locator(".voice-omi-items").textContent()) ?? "").includes("区役所に書類を出す") && ((await withOmi.locator(".voice-omi-events").textContent()) ?? "").includes("窓口は17時まで"));
+const aiSummary = withOmi.locator("details.voice-ai-summary");
+check("the listener AI's summary folds under Omi's", (await aiSummary.count()) === 1 && !(await aiSummary.evaluate((d) => d.open)) && ((await aiSummary.locator("summary").textContent()) ?? "").includes("区役所の書類と柿のお礼"));
+await aiSummary.locator("summary").click();
+check("the folded summary opens", await aiSummary.locator(".voice-summary", { hasText: "週末にお礼" }).isVisible());
+const only = p.locator(".voice-item.omi-only");
+check("a summary without the full text shows on its own, below the newer conversation", (await only.count()) === 1 && ((await only.textContent()) ?? "").includes("全文は届いていません") && (await p.locator(".voice-item").last().evaluate((el) => el.classList.contains("omi-only"))));
+await p.screenshot({ path: `${SP}/vc398-omi.png`, fullPage: true });
+p.once("dialog", (d) => d.accept());
+await only.getByRole("button", { name: "消す" }).click();
+await only.waitFor({ state: "detached", timeout: 10_000 });
+check("the summary-only item can be deleted", (await p.locator(".voice-item.omi-only").count()) === 0);
+
 // D: 言葉で探す。全文に当たった所に印が付く
 await p.getByLabel("会話を言葉で探す").fill("柿 お礼");
 await p.getByRole("button", { name: "探す", exact: true }).click();

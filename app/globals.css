@@ -10667,6 +10667,70 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .voice-actions .danger {
   color: var(--danger);
 }
+/* #813: Omi が作った要約。聞き取りAIの要約(たたむ)より先に、枠で囲んで出す */
+.voice-omi {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+.voice-omi-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 0 0 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.voice-omi-label {
+  font-weight: 600;
+  color: var(--accent);
+}
+.voice-omi-items,
+.voice-omi-events {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: var(--fs-sm);
+  display: grid;
+  gap: 2px;
+}
+.voice-omi-items li,
+.voice-omi-events li {
+  overflow-wrap: anywhere;
+}
+.voice-omi-items li.done {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.voice-omi-when {
+  color: var(--text-2);
+}
+.voice-omi-desc {
+  display: block;
+  padding-left: 1.4em;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.voice-omi-app,
+.voice-ai-summary {
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+}
+.voice-omi-app summary,
+.voice-ai-summary summary {
+  color: var(--text-2);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.voice-item.omi-only {
+  border-style: dashed;
+}
+.voice-state.omi-only {
+  color: var(--text-2);
+}
 .voice-segments {
   list-style: none;
   margin: 8px 0 0;
