@@ -89,7 +89,7 @@ const box = p.locator(".comment-box textarea");
 await box.tap();
 const bar = p.locator(".comment-box .md-toolbar");
 await bar.waitFor({ timeout: 5_000 });
-check("D: the comment box shows the buttons on focus", (await bar.getByRole("button").count()) === 8);
+check("D: the comment box always shows the buttons (the send button does not move)", (await bar.getByRole("button").count()) === 8);
 await box.fill("りんご\nみかん");
 await box.evaluate((el) => el.setSelectionRange(0, el.value.length));
 await bar.getByRole("button", { name: "番号付き" }).tap();

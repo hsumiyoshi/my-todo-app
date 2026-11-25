@@ -21,10 +21,14 @@ const mcp = async (actor, name, args) => {
   return res.isError ? { error: res.content[0].text } : JSON.parse(res.content[0].text);
 };
 
+// 人間として送る(画面と同じクッキーで。AI の鍵で送ると、AI の起票になる)
+const login = await fetch(B + "/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
+const COOKIE = login.headers.get("set-cookie").split(";")[0];
+const human = async (method, path, data) =>
+  (await fetch(B + path, { method, headers: { "content-type": "application/json", cookie: COOKIE, origin: B }, body: data ? JSON.stringify(data) : undefined })).json();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
-const human = async (method, path, data) => (await ctx.request.fetch(`${B}${path}`, { method, data })).json();
 
 // 人間が開発AI に頼み、開発AI が受け取った後に、人間が2件続けて書く
 const { task } = await human("POST", "/api/tasks", { title: "AI814 返事を待つ依頼", status: "todo", assigneeType: "ai", assigneeId: DEV });

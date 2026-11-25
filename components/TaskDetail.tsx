@@ -251,9 +251,9 @@ export default function TaskDetail({
   const [labeling, setLabeling] = useState<{ index: number; text: string } | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [comment, setCommentRaw] = useState("");
-  // 書く欄の書式ボタン(#806 の D)。ボタンは書く欄にフォーカスがある間か、書きかけがある間だけ出す
+  // 書く欄の書式ボタン(#806 の D)。コメントの欄では、いつも出す。
+  // 書いた時だけ出すと、送って消えた時に下のボタンが上へずれ、「コメント」の二度押しが「渡す」に当たった(#632 の形)
   const commentRef = useRef<HTMLTextAreaElement>(null);
-  const [commentFocus, setCommentFocus] = useState(false);
   const [commentPreview, setCommentPreview] = useState(false);
   const descRef = useRef<HTMLTextAreaElement>(null);
   // コメントの下書きは端末に退避する(閉じる・別アプリからのコピーで PWA が再読込される、で消えないように)
@@ -1752,13 +1752,7 @@ export default function TaskDetail({
         {/* 入力中も流れの中に置き、フォーカス時にキーボードの上へスクロールする(TaskModal)。
             画面下に固定すると、iOS ではキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れる */}
         <div className="comment-box">
-          <div
-            className="md-edit"
-            onFocus={() => setCommentFocus(true)}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setCommentFocus(false);
-            }}
-          >
+          <div className="md-edit">
           {commentPreview ? (
             // 送る前の見た目(#806 の D)。送るのは書いた文のまま
             <div className="md-preview" aria-label="送る前の見た目">
@@ -1782,19 +1776,17 @@ export default function TaskDetail({
             }}
           />
           )}
-          {(commentFocus || comment.trim() !== "" || commentPreview) && (
-            <MdToolbar
-              target={commentRef}
-              value={comment}
-              onChange={setComment}
-              preview={commentPreview}
-              onPreview={(on) => {
-                setCommentPreview(on);
-                // 「書く」に戻したら、続けて打てるように書く欄へ戻す
-                if (!on) requestAnimationFrame(() => commentRef.current?.focus());
-              }}
-            />
-          )}
+          <MdToolbar
+            target={commentRef}
+            value={comment}
+            onChange={setComment}
+            preview={commentPreview}
+            onPreview={(on) => {
+              setCommentPreview(on);
+              // 「書く」に戻したら、続けて打てるように書く欄へ戻す
+              if (!on) requestAnimationFrame(() => commentRef.current?.focus());
+            }}
+          />
           </div>
           <PhotoThumbs picks={picks} />
           {postError && <div className="question-notice">{postError}</div>}
