@@ -19,7 +19,8 @@ import {
   type WeeklySettings,
 } from "./model";
 import { getMeta, jstDay, putMeta } from "./store";
-import { distanceM } from "./trackMap";
+import { distanceM, findStays } from "./trackMap";
+import { placeIndex } from "./places";
 import { readWeather } from "./weather";
 
 /**
@@ -227,6 +228,8 @@ function addByDay(acc: Map<string, Record<string, number>>, s: number, e: number
 }
 
 const round = (n: number, digits = 0) => Math.round(n * 10 ** digits) / 10 ** digits;
+/** 0分の物を落とす(1分に満たない端) */
+const positive = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v > 0));
 const sumInto = (a: Record<string, number>, b: Record<string, number>) => {
   for (const [k, v] of Object.entries(b)) a[k] = (a[k] ?? 0) + v;
 };
@@ -269,6 +272,32 @@ export interface WeekInput {
   /** 日ごとの気分(1〜5) */
   moods?: Record<string, number>;
   weather?: Record<string, WeatherDay>;
+  /** 長くいた所の種類を当てる(#822)。無ければ、種類の分を出さない */
+  stayKind?: { classify: (lat: number, lon: number) => string; source: string };
+}
+
+/** 名札の外で長くいた所の数え方(#822)。AI と人間の画面に、出典と一緒に出す */
+export const STAY_KIND_METHOD =
+  "外で長くいた所: 名札の外の、150mの中に15分以上いた所を、サーバーの中の地図で種類に分けた(1か所の真ん中が、公園・駅・学校などの中ならその種類、40m以内に店や飲食があればいちばん多い種類、200m以内に駅があれば駅、どれでもなければその他)。座標は外へ送っていない";
+
+/**
+ * 名札の外で長くいた所の区間と種類(#822)。滞在の真ん中が名札の中なら数えない(名札の時間に入っている)。
+ * points は古い順で、誤差の大きい点を除いた物
+ */
+export function staySpans(
+  points: { t: number; lat: number; lon: number; accuracy?: number }[],
+  places: LifelogPlace[],
+  classify: (lat: number, lon: number) => string,
+): Span[] {
+  const track = points.map((p) => ({ lat: p.lat, lon: p.lon, at: new Date(p.t).toISOString(), accuracy: p.accuracy }));
+  const spans: Span[] = [];
+  for (const s of findStays(track)) {
+    const seg = points.slice(s.from, s.to + 1);
+    const c = { lat: seg.reduce((a, p) => a + p.lat, 0) / seg.length, lon: seg.reduce((a, p) => a + p.lon, 0) / seg.length };
+    if (placeOf(c, places) !== OUTSIDE) continue;
+    spans.push([points[s.from].t, points[s.to].t, classify(c.lat, c.lon)]);
+  }
+  return spans;
 }
 
 /** 週の集計を組み立てる。データベースに触らないので、テストから直接呼べる */
@@ -285,6 +314,10 @@ export function buildWeek(input: WeekInput): WeekSummary {
   for (const [s, e, label] of placeSpans(points, settings.places, from, to)) addByDay(placeAcc, s, e, label);
   const sideAcc = new Map(days.map((d) => [d, {} as Record<string, number>]));
   for (const [s, e] of sideJobSpans(input.web, input.apps, settings.sideJob, to)) addByDay(sideAcc, Math.max(s, from), e, "min");
+  const stayAcc = new Map(days.map((d) => [d, {} as Record<string, number>]));
+  if (input.stayKind) {
+    for (const [s, e, kind] of staySpans(points, settings.places, input.stayKind.classify)) addByDay(stayAcc, Math.max(s, from), e, kind);
+  }
 
   const today = jstDay(new Date(now).toISOString());
   const out: WeekDay[] = days.map((day) => {
@@ -310,6 +343,7 @@ export function buildWeek(input: WeekInput): WeekSummary {
       sleep: future ? null : sleepOf(input.touches ?? [], day),
       mood: future || mood === undefined ? null : mood,
       weather: future ? null : (input.weather?.[day] ?? null),
+      stayKindMin: future ? {} : positive(mapValues(stayAcc.get(day)!, (v) => round(v))),
     };
   });
 
@@ -321,8 +355,10 @@ export function buildWeek(input: WeekInput): WeekSummary {
     steps: 0,
     distanceKm: 0,
     floors: 0,
+    stayKindMin: {} as Record<string, number>,
   };
   for (const d of counted) {
+    sumInto(total.stayKindMin, d.stayKindMin);
     sumInto(total.placeMin, d.placeMin);
     total.sideJobMin += d.sideJobMin;
     sumInto(total.appOpens, d.appOpens);
@@ -340,10 +376,13 @@ export function buildWeek(input: WeekInput): WeekSummary {
   const avg = (k: "steps" | "distanceKm" | "floors", digits: number) => (has(k).length ? round(total[k] / has(k).length, digits) : null);
   // アプリは開いた回数の多い順に並べる
   total.appOpens = Object.fromEntries(Object.entries(total.appOpens).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  // 場所の種類は、長い順に並べる
+  total.stayKindMin = Object.fromEntries(Object.entries(total.stayKindMin).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
   return {
     weekStart,
     weekEnd: days[6],
     method: WEEK_METHOD,
+    stayKindMethod: input.stayKind ? `${STAY_KIND_METHOD}。地図のデータ: ${input.stayKind.source}。© OpenStreetMap contributors(ODbL)` : null,
     placeNames,
     days: out,
     total,
@@ -453,7 +492,14 @@ export function weekSummary(week?: unknown, now = new Date()): WeekSummary {
     touches: [...earlier, ...rows.filter((r) => r.kind === "app" || r.kind === "web")].map((r) => Date.parse(r.at)),
     moods,
     weather: readWeather(Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))),
+    stayKind: stayKindOf(),
   });
+}
+
+/** サーバーの中の地図で種類を当てる(#822)。地図の置き場が無ければ、種類を出さない */
+function stayKindOf(): WeekInput["stayKind"] {
+  const index = placeIndex();
+  return index ? { classify: (lat, lon) => index.classify(lat, lon), source: index.file.source } : undefined;
 }
 
 /** 副業の印の候補。28日分の閲覧のサイトとアプリを、多い順に。人間の画面だけに出す */

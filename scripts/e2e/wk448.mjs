@@ -36,6 +36,9 @@ const res = await send({
   events: [
     loc("05", "22:00", HOME), // 週の前の最後の点(家)
     loc("06", "08:00", AWAY),
+    // 外で1時間いた所(#822)。種類はサーバーの中の地図で当てる
+    loc("06", "08:30", AWAY),
+    loc("06", "09:00", AWAY),
     loc("06", "18:00", { ...HOME, place: "秘密の場所名" }),
     { type: "web", at: at("06", "09:00"), url: "https://claude.ai/chat/secret", title: "秘密の題名" },
     { type: "web", at: at("06", "09:04"), url: "https://news.example.com/a", title: "ニュース" },
@@ -142,6 +145,8 @@ const appTable = p.getByRole("table", { name: "アプリ別の開いた回数" }
 const appRows = await appTable.locator("tbody tr").allTextContents();
 check("apps are listed by how often they were opened", appRows.length === 3 && appRows[0].startsWith("LINE2"), JSON.stringify(appRows));
 check("the counting method is written in one line", ((await p.locator(".lifelog-week-method").textContent()) ?? "").startsWith("数え方: "));
+const stayTable = p.getByRole("table", { name: "外で長くいた所の、場所の種類ごとの時間" });
+check("the human sees the same minutes per kind of place (#822)", (await foot(stayTable, 0)).replace(/^合計 /, "") === "1:00", await foot(stayTable, 0).catch(() => "no table"));
 await p.screenshot({ path: `${SP}/wk448-week.png`, fullPage: true });
 
 // AI の口: 集計の数だけ。緯度経度・URL・題名・場所名は返さない
@@ -173,6 +178,14 @@ check(
 );
 const leaked = ["35.6123", "139.7123", "35.6213", "claude.ai", "github", "news.example", "秘密"].filter((s) => raw.includes(s));
 check("no coordinates, URLs, titles or place names reach the AI", leaked.length === 0, leaked.join(","));
+// #822: 外で長くいた所の種類ごとの分。合計は1時間(8時〜9時)。種類の名前だけで、座標は返さない
+const kinds = ["駅", "飲食", "店", "公園", "病院", "学校", "運動", "寺社", "観光", "宿", "公共", "その他", "地図の外"];
+const stayMin = Object.entries(w?.days?.[0]?.stayKindMin ?? {});
+check(
+  "the AI gets minutes per kind of place for the long stay outside labels",
+  stayMin.reduce((s, [, v]) => s + v, 0) === 60 && stayMin.every(([k]) => kinds.includes(k)) && /OpenStreetMap/.test(w?.stayKindMethod ?? ""),
+  JSON.stringify({ stayMin, method: w?.stayKindMethod?.slice(0, 40) }),
+);
 const aiDay = await fetch(`${B}/api/lifelog/week?start=2025-01-06`, {
   headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:haruki" },
 });

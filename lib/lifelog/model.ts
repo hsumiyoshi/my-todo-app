@@ -174,6 +174,11 @@ export interface WeekDay {
   mood: number | null;
   /** 天気(#497)。聞けなかった日は null */
   weather: WeatherDay | null;
+  /**
+   * 名札の外で長くいた所(15分以上)の、場所の種類ごとの分(#822)。例: { 駅: 20, 飲食: 40 }。
+   * 種類はサーバーの中の地図で当てる。緯度経度・店の名前・住所は入れない。種類を当てる地図が無ければ空
+   */
+  stayKindMin: Record<string, number>;
 }
 
 /**
@@ -188,7 +193,18 @@ export interface WeekSummary {
   /** 場所の列の並び(名札・外・不明) */
   placeNames: string[];
   days: WeekDay[];
-  total: { placeMin: Record<string, number>; sideJobMin: number; appOpens: Record<string, number>; steps: number; distanceKm: number; floors: number };
+  total: {
+    placeMin: Record<string, number>;
+    sideJobMin: number;
+    appOpens: Record<string, number>;
+    steps: number;
+    distanceKm: number;
+    floors: number;
+    /** 名札の外で長くいた所の、場所の種類ごとの分の合計(#822) */
+    stayKindMin: Record<string, number>;
+  };
+  /** 場所の種類の数え方と、地図のデータの出典(#822)。種類を当てる地図が無ければ null */
+  stayKindMethod: string | null;
   /** 1日の平均。時間とアプリは今日までの日数、健康・睡眠・気分は値のある日数で割る(averageOver) */
   average: {
     placeMin: Record<string, number>;

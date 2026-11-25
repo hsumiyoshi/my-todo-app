@@ -23,6 +23,8 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 # PWA用の静的ファイル(manifest / Service Worker / アイコン)
 COPY --from=builder /app/public ./public
+# 長くいた所の種類を当てる地図(#822。OpenStreetMap から抜き出した、駅・店などの位置だけ)
+COPY --from=builder /app/places ./places
 
 RUN mkdir -p /data
 VOLUME /data

@@ -81,6 +81,7 @@ test("場所: 点から次の点までを前の点の名札で数え、最後の
     sleep: null,
     mood: null,
     weather: null,
+    stayKindMin: {},
   });
   assert.deepEqual(w.total.placeMin, { 家: 1560, 外: 600, 不明: 0 });
   assert.deepEqual(w.average.placeMin, { 家: 780, 外: 300, 不明: 0 }, "今日までの2日で割る");
