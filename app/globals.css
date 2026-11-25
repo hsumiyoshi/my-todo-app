@@ -12128,6 +12128,12 @@ body {
   flex: 0 0 100%;
   justify-content: flex-end;
 }
+/* 「自分の担当にする」(#823)も、渡すボタンと同じく「コメント」の下の行に置く(文を書くと「送って…」に伸びるため) */
+.comment-actions .take-back {
+  display: flex;
+  flex: 0 0 100%;
+  justify-content: flex-end;
+}
 .hand-over .hand-over-btn {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;

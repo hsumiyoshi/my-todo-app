@@ -2262,6 +2262,15 @@ const MUTANTS = [
   ["lib/aiFeed.ts", "msgs.find((m) => m.actor === \"human\" && (m.kind === \"comment\"", "msgs.findLast((m) => m.actor === \"human\" && (m.kind === \"comment\"", "#814: いちばん新しい指示の時刻から数える"],
   ["components/CommentBody.tsx", "  const parts = splitLabel(text).split(", "  const parts = text.split(", "#806: 札の後に続く箇条書きを読まない"],
   ["components/CommentBody.tsx", "(?=(?:[-*+]|\\d{1,9}[.)])\\s|・|>|", "(?=(?:[-*+])\\s|・|>|", "#806: 札の後に続く番号付きを読まない"],
+  // #823: AI に渡した物を、自分の担当に戻す
+  ["lib/tasks.ts", "return log.actor === \"human\" && answered;", "return answered;", "#823: AI が自分を名指しした物も、人間に戻す"],
+  ["lib/tasks.ts", "return log.actor === \"human\" && answered;", "return log.actor === \"human\";", "#823: 答えていなくても、人間に戻す"],
+  ["lib/tasks.ts", "if (log.action === \"comment\" && log.actor === `ai:${aiId}`) answered = true;", "if (log.action === \"comment\") answered = true;", "#823: 人間のコメントも答えに数える"],
+  ["lib/tasks.ts", "!!t.assigneeId && !t.recur && answeredAfterHumanHandOver", "!!t.assigneeId && answeredAfterHumanHandOver", "#823: 繰り返しの物も人間に戻す"],
+  ["lib/tasks.ts", "updateTask(t.id, { assigneeType: \"human\", assigneeId: \"\" }, SYSTEM_ACTOR);", "updateTask(t.id, { assigneeId: \"\" }, SYSTEM_ACTOR);", "#823: 答えた後も共有プールへ移す"],
+  ["components/handOver.ts", " && !t.claimedBy && !t.reportPending;", " && !t.reportPending;", "#823: AI が作業中の物にも戻すボタンを出す"],
+  ["components/handOver.ts", " && !t.claimedBy && !t.reportPending;", " && !t.claimedBy;", "#823: 報告待ちにも戻すボタンを出す"],
+  ["components/handOver.ts", "return t.assigneeType === \"ai\" && !NO_HAND_OVER.includes(t.status) && !t.claimedBy", "return t.assigneeType === \"ai\" && !t.claimedBy", "#823: 片付いた物にも戻すボタンを出す"],
   // #821: 見張りの推奨の形。持ち場を2つ以上書ける。確かめる失敗が続いたら止まる
   ["scripts/queue-check.mjs", "  .split(\",\")\n  .map((p) => p.trim())\n  .filter(Boolean);", "  .split(\"\\u0000\");", "#821: カンマで区切った持ち場を1つの名前として読む"],
   ["scripts/queue-check.mjs", "  .map((p) => p.trim())\n", "", "#821: カンマの後の空白を、持ち場の名前に含める"],

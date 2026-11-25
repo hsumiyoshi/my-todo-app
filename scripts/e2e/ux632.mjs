@@ -243,6 +243,22 @@ await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えまし
 await settle(p, 1500);
 const ts1 = await getTask(s1.id);
 check("pc: handing over without text only changes the assignee", ts1.task.assigneeType === "ai" && ts1.task.assigneeId === BIZ && commentsOf(ts1).length === 0, JSON.stringify([ts1.task.assigneeType, commentsOf(ts1)]));
+// #823: AI に渡した物を、同じ所の「自分の担当にする」で戻せる(前は担当の欄を選び直すしかなかった)
+const takeBtn = p.locator(".task-modal .take-back-btn");
+await takeBtn.waitFor({ timeout: 5_000 });
+check("pc: a task the AI has not started offers taking it back", (await takeBtn.textContent()) === "自分の担当にする" && (await p.locator(".task-modal .hand-over").count()) === 0, await takeBtn.textContent());
+await p.locator(".task-modal .comment-box textarea").fill("やっぱり自分で決めます");
+check("pc: the take-back button says it sends the text too", (await takeBtn.textContent()) === "送って自分の担当にする", await takeBtn.textContent());
+await takeBtn.click();
+await p.locator(".app-toast", { hasText: "担当を「自分」に戻しました" }).waitFor();
+await settle(p, 1500);
+const back = await getTask(s1.id);
+check("pc: taking back makes the task the human's and posts the text", back.task.assigneeType === "human" && commentsOf(back).includes("やっぱり自分で決めます"), JSON.stringify([back.task.assigneeType, commentsOf(back)]));
+check("pc: after taking back, the hand-over button returns", (await p.locator(".task-modal .hand-over-btn").count()) === 1 && (await takeBtn.count()) === 0);
+await p.screenshot({ path: `${SP}/ux632-take-back.png` });
+await handBtn.click();
+await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).last().waitFor();
+await settle(p, 1500);
 await p.locator(".modal-close").click();
 await settle(p, 300);
 

@@ -176,6 +176,34 @@ export function lastDoing(id: string): { actor: string; at: string } | null {
   return null;
 }
 
+/**
+ * 人間がこのAIを名指しし(「送って渡す」や担当の選び直し)、その後にこのAIが答えた(コメントした)か(#823)。
+ * 答えただけで着手しないまま24時間たった時は、共有プールへ移さず、担当を人間に戻す。
+ * 人間は質問のつもりで渡す事があり、答えの後にタスクが他のAIの拾う所へ流れて、自分の物に戻せなかった
+ */
+export function answeredAfterHumanHandOver(id: string, aiId: string): boolean {
+  let answered = false;
+  for (const log of getDb()
+    .select()
+    .from(activityLog)
+    .where(eq(activityLog.taskId, id))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(200)
+    .all()) {
+    if (log.action === "comment" && log.actor === `ai:${aiId}`) answered = true;
+    if (log.action !== "update") continue;
+    let d: Record<string, unknown> | null = null;
+    try {
+      d = JSON.parse(log.detail ?? "{}");
+    } catch {
+      continue;
+    }
+    // いちばん新しい担当の変更(今の名指しを決めた物)を、人間がしたか
+    if (d && "assigneeId" in d) return log.actor === "human" && answered;
+  }
+  return false;
+}
+
 export function releaseStaleAssignments(): Task[] {
   const db = getDb();
   const released: Task[] = [];
@@ -183,6 +211,8 @@ export function releaseStaleAssignments(): Task[] {
     if (item.kind !== "claim_expired" && !(item.kind === "ai_unstarted" && item.task.assigneeId)) continue;
     const t = item.task;
     const aiOwned = t.assigneeType === "ai";
+    // 人間が渡したAIが、答えただけで着手しない(#823)。繰り返しの物は、次の回の名指しの決まりがあるので今までどおり
+    const backToHuman = item.kind === "ai_unstarted" && aiOwned && !!t.assigneeId && !t.recur && answeredAfterHumanHandOver(t.id, t.assigneeId);
     // 状態と担当の変更は updateTask を通す(副作用の表 lib/transitions.ts を自動の戻しにも効かせる)。
     // - 占有が切れたAIの作業中(セッションが途中で落ちた): Todo に戻して共有プールへ。途中経過はコメントに残っている前提
     // - 人間担当をAIが占有したまま止まった: 占有だけ外す(状態と担当は人間の物なので触らない)
@@ -192,6 +222,8 @@ export function releaseStaleAssignments(): Task[] {
     } else if (item.kind === "claim_expired" && t.status === "doing" && t.claimedBy && lastDoingBy(t.id) === t.claimedBy) {
       // 人間担当をAIが作業中にしたまま止まった: 人間が始めていない「作業中」を残さず Todo へ戻す
       updateTask(t.id, { status: "todo" }, SYSTEM_ACTOR);
+    } else if (item.kind === "ai_unstarted" && backToHuman) {
+      updateTask(t.id, { assigneeType: "human", assigneeId: "" }, SYSTEM_ACTOR);
     } else if (item.kind === "ai_unstarted") {
       updateTask(t.id, { assigneeId: "" }, SYSTEM_ACTOR);
     }
@@ -209,12 +241,15 @@ export function releaseStaleAssignments(): Task[] {
       reason: item.kind,
       releasedAssignee: aiOwned ? t.assigneeId : null,
       releasedClaim: t.claimedBy,
+      ...(backToHuman ? { returnedTo: "human" } : {}),
     });
     if (!aiOwned) continue;
     logActivity(t.id, SYSTEM_ACTOR, "comment", {
       kind: "note",
       text:
-        item.kind === "ai_unstarted"
+        backToHuman
+          ? `🔓 担当AI ai:${t.assigneeId} は答えを返したが、24時間着手しなかったため、担当をあなたに戻した`
+          : item.kind === "ai_unstarted"
           ? t.scheduledDate && t.scheduledDate > todayStr()
             ? `🔓 締切を過ぎたため、担当AI ai:${t.assigneeId} の名指しを外して共有プールに戻した(予定日 ${t.scheduledDate} は先送りのまま)`
             : `🔓 担当AI ai:${t.assigneeId} が24時間着手しなかったため、共有プール(どのAIセッションでも可)に戻した${
@@ -232,7 +267,7 @@ export function releaseStaleAssignments(): Task[] {
     released.push(after);
     // 作業中 → Todo は updateTask が通知する。Todo のままの物だけここで通知する
     // 片付けを望んだらしい回答の委任は起こさない(ふだんの更新と同じ判定にする)
-    if (t.status === "todo" && !isWaitingOn(t) && !archiveRequestPending(t.id)) void dispatchAiTask(after, SYSTEM_ACTOR);
+    if (!backToHuman && t.status === "todo" && !isWaitingOn(t) && !archiveRequestPending(t.id)) void dispatchAiTask(after, SYSTEM_ACTOR);
   }
   return released;
 }

@@ -15,6 +15,14 @@ export function canHandOver(t: { assigneeType: string; status: string }): boolea
 }
 
 /**
+ * 「自分の担当にする」を出すか(#823)。AI の担当で、AI が着手していない(占有の無い)、まだ動いているタスクにだけ出す。
+ * 報告待ちは、報告の選択肢の「自分で続ける」で引き取る(同じ事をする所を2つにしない)
+ */
+export function canTakeBack(t: { assigneeType: string; status: string; claimedBy?: string | null; reportPending?: boolean }): boolean {
+  return t.assigneeType === "ai" && !NO_HAND_OVER.includes(t.status) && !t.claimedBy && !t.reportPending;
+}
+
+/**
  * 渡す先の初期値。呼び名のあるAI(named)の中から、タスクを作ったAI → 前に選び直したAI の順に選ぶ。
  * どちらも無ければ空(AI のどれでも)。呼び名の無い名前(メールの取り込みなど、拾う側でないAI)は選ばない
  */
