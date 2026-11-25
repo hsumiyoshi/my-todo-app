@@ -107,6 +107,19 @@ test("A: 前からの読み方は変えない(「・」の箇条書き・URL・�
   assert.equal(html("2026年は*良い年*"), "<p>2026年は<em>良い年</em></p>");
 });
 
+test("A: 差し戻し・回答の札の後に箇条書きが続く時は、札を1行目にして箇条書きを読む(人間が続けての依頼で試した形)", () => {
+  assert.equal(
+    html("🔙 差し戻し: 1. test\n- [ ] test"),
+    '<p>🔙 差し戻し:</p><ol><li>test</li></ol><ul class="md-tasks"><li class="md-task"><input type="checkbox" class="md-check" disabled="" readOnly="" aria-label="まだ"/>test</li></ul>'
+  );
+  assert.equal(html("💬 回答: - 一つ\n- 二つ\n(質問: どれ?)"), "<p>💬 回答:</p><ul><li>一つ</li><li>二つ</li></ul><p>(質問: どれ?)</p>");
+  assert.match(html("🔙 差し戻し: > 引いた文"), /^<p>🔙 差し戻し:<\/p><blockquote>/);
+  assert.match(html("🔙 差し戻し: ## 見出し"), /^<p>🔙 差し戻し:<\/p><p class="md-head md-h2">見出し/);
+  assert.equal(html("🔙 差し戻し: 単価の根拠が無い"), "<p>🔙 差し戻し: 単価の根拠が無い</p>", "ふつうの文は1行のまま");
+  assert.match(html("🔙 差し戻し: #616 を見る"), /^<p>🔙 差し戻し: <button/, "タスクの番号は見出しにしない");
+  assert.equal(html("前置き: 1. 項目"), "<p>前置き: 1. 項目</p>", "札でない行は分けない");
+});
+
 // ---- D: 書式のボタン ----
 
 const apply = (action: MdAction, value: string, start: number, end = start) => applyMd(action, value, start, end);

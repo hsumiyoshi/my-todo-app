@@ -2260,6 +2260,8 @@ const MUTANTS = [
   ["lib/tasks.ts", "  const prefix = `${parent}-`;", "  const prefix = parent;", "#814: 親の名前で始まるだけの名前も、子に数える"],
   ["lib/aiFeed.ts", " && m.at > (lastAiAt ?? \"\"))?.at;", ")?.at;", "#814: AI が返す前の指示も、返事待ちに数える"],
   ["lib/aiFeed.ts", "msgs.find((m) => m.actor === \"human\" && (m.kind === \"comment\"", "msgs.findLast((m) => m.actor === \"human\" && (m.kind === \"comment\"", "#814: いちばん新しい指示の時刻から数える"],
+  ["components/CommentBody.tsx", "  const parts = splitLabel(text).split(", "  const parts = text.split(", "#806: 札の後に続く箇条書きを読まない"],
+  ["components/CommentBody.tsx", "(?=(?:[-*+]|\\d{1,9}[.)])\\s|・|>|", "(?=(?:[-*+])\\s|・|>|", "#806: 札の後に続く番号付きを読まない"],
   // #821: 見張りの推奨の形。持ち場を2つ以上書ける。確かめる失敗が続いたら止まる
   ["scripts/queue-check.mjs", "  .split(\",\")\n  .map((p) => p.trim())\n  .filter(Boolean);", "  .split(\"\\u0000\");", "#821: カンマで区切った持ち場を1つの名前として読む"],
   ["scripts/queue-check.mjs", "  .map((p) => p.trim())\n", "", "#821: カンマの後の空白を、持ち場の名前に含める"],
