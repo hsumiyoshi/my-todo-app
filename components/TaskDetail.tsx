@@ -21,7 +21,7 @@ import WorkHead, { enterWork } from "./WorkHead";
 import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
-import { canHandOver, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
+import { canHandOver, canTakeBack, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
 import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
 import StatusPicker from "./StatusPicker";
@@ -1057,6 +1057,36 @@ export default function TaskDetail({
     });
   };
 
+  /**
+   * 「自分の担当にする」(#823)。AI が着手していない AI の担当のタスクを、書いた文があれば送ってから、自分の担当に戻す。
+   * 「送って渡す」と対にする。前は担当の欄を選び直すしかなく、人間はボタンが消えたと感じた
+   */
+  const sendAndTakeBack = async () => {
+    if (posting) return;
+    if ((comment.trim() || picks.items.length > 0) && !(await postComment())) return;
+    const before = { type: form.assigneeType, id: form.assigneeId };
+    setAssigneeAsk(null);
+    setField("assigneeType", "human");
+    setField("assigneeId", "");
+    showToast({
+      id: `take-${id}`,
+      text: "担当を「自分」に戻しました",
+      action: {
+        label: "取り消す",
+        run: () => {
+          if (mountedRef.current) {
+            setField("assigneeType", before.type);
+            setField("assigneeId", before.id);
+            return;
+          }
+          void patchTask(id, { assigneeType: before.type, assigneeId: before.id }, { label: `#${task.seq ?? ""} の担当の取り消し` }).then(() =>
+            window.dispatchEvent(new CustomEvent(REFRESH_EVENT))
+          );
+        },
+      },
+    });
+  };
+
   // 開始を動かしたら、終わりも同じだけ動かす(長さを保つ)。初めて置く時は、その時点の予定日の日に置く
   const setBlockStart = (value: string) => {
     const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
@@ -1823,6 +1853,20 @@ export default function TaskDetail({
             >
               {posting ? "送信中…" : "コメント"}
             </button>
+            {/* AI に渡した物を、自分の担当に戻す(#823)。「渡す」と同じ所に出す */}
+            {canTakeBack({ assigneeType: form.assigneeType, status: form.status, claimedBy: task.claimedBy, reportPending: isReportPending(task) }) && (
+              <span className="take-back">
+                <button
+                  type="button"
+                  className="btn take-back-btn"
+                  onClick={() => void sendAndTakeBack()}
+                  disabled={posting}
+                  title="書いた文があれば送り、担当を自分に戻します(数秒は取り消せます)"
+                >
+                  {comment.trim() || picks.items.length > 0 ? "送って" : ""}自分の担当にする
+                </button>
+              </span>
+            )}
             {/* 読む→書く→AIに渡す、を1回で済ませる(#632。送った後に上へ戻り、担当を選んで確かめていた) */}
             {canHandOver(form) && (
               <span className="hand-over">
