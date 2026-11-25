@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { tempDir } from "./tmpdir";
-import { decodePlaces, encodePlaces, kindOfTags, OTHER_KIND, OUTSIDE_MAP, type PlaceRecord } from "../lib/lifelog/placesData";
+import { decodePlaces, encodePlaces, kindOfTags, OTHER_KIND, OUTSIDE_MAP, pack, type PlaceRecord } from "../lib/lifelog/placesData";
 import { NEAR_M, PlaceIndex, placeIndex } from "../lib/lifelog/places";
 import { buildWeek, forAi, staySpans, type WeekInput } from "../lib/lifelog/week";
 import { Pb, packed, readBlock, undelta } from "../scripts/places/pbf";
@@ -22,6 +22,8 @@ const BASE = { lat: 35.6, lon: 139.6 };
 const at = (northM: number, eastM: number) => ({ lat: BASE.lat + dLat(northM), lon: BASE.lon + dLon(eastM) });
 const rec = (kind: PlaceRecord["kind"], northM: number, eastM: number, radiusM = 0): PlaceRecord => ({ ...at(northM, eastM), kind, radiusM });
 const file = (records: PlaceRecord[]) => ({ source: "試しの地図", bbox: { minLat: 35.5, minLon: 139.5, maxLat: 35.7, maxLon: 139.7 }, records });
+/** テストの地図で当てる道具(アプリと同じ、数の並びの形で持つ) */
+const indexOf = (records: PlaceRecord[]) => new PlaceIndex(pack(file(records)));
 
 // ---- 地図の札 → 種類 ----
 
@@ -73,31 +75,31 @@ test("壊れた置き場は投げる(黙って「その他」にしない)", () 
 // ---- 種類を当てる ----
 
 test("広がりのある物の中なら、いちばん狭い物の種類。公園の中の店の建物なら店", () => {
-  const idx = new PlaceIndex(file([rec("公園", 0, 0, 300), rec("店", 100, 0, 15), rec("飲食", 5, 5)]));
+  const idx = indexOf(([rec("公園", 0, 0, 300), rec("店", 100, 0, 15), rec("飲食", 5, 5)]));
   assert.equal(idx.classify(at(100, 0).lat, at(100, 0).lon), "店");
   assert.equal(idx.classify(at(-200, 0).lat, at(-200, 0).lon), "公園");
   assert.equal(idx.classify(at(0, 0).lat, at(0, 0).lon), "公園", "公園の中では、近くの点の物より公園が先");
-  const station = new PlaceIndex(file([rec("駅", 0, 0, 300), rec("店", 50, 0, 20)]));
+  const station = indexOf(([rec("駅", 0, 0, 300), rec("店", 50, 0, 20)]));
   assert.equal(station.classify(at(50, 0).lat, at(50, 0).lon), "駅", "駅の敷地の中なら、中の店より駅");
 });
 
 test("点の物は40m以内のいちばん多い種類。同じ数なら近い方", () => {
-  const idx = new PlaceIndex(file([rec("飲食", 10, 0), rec("飲食", -10, 0), rec("飲食", 0, 15), rec("店", 0, 5), rec("店", 0, 30), rec("病院", 0, -35)]));
+  const idx = indexOf(([rec("飲食", 10, 0), rec("飲食", -10, 0), rec("飲食", 0, 15), rec("店", 0, 5), rec("店", 0, 30), rec("病院", 0, -35)]));
   assert.equal(idx.classify(BASE.lat, BASE.lon), "飲食", "飲食3・店2・病院1。近い店(5m)より、多い飲食が先");
-  const tie = new PlaceIndex(file([rec("飲食", 20, 0), rec("店", 0, 8)]));
+  const tie = indexOf(([rec("飲食", 20, 0), rec("店", 0, 8)]));
   assert.equal(tie.classify(BASE.lat, BASE.lon), "店", "1つずつなら近い方");
-  const far = new PlaceIndex(file([rec("飲食", NEAR_M + 5, 0)]));
+  const far = indexOf(([rec("飲食", NEAR_M + 5, 0)]));
   assert.equal(far.classify(BASE.lat, BASE.lon), OTHER_KIND, "40mより遠い点は数えない");
 });
 
 test("近くに何も無くても、200m以内に駅の点があれば駅。地図の範囲の外は「地図の外」", () => {
-  assert.equal(new PlaceIndex(file([rec("駅", 150, 0)])).classify(BASE.lat, BASE.lon), "駅");
-  assert.equal(new PlaceIndex(file([rec("駅", 250, 0)])).classify(BASE.lat, BASE.lon), OTHER_KIND);
-  assert.equal(new PlaceIndex(file([rec("駅", 0, 0)])).classify(36.5, 140.5), OUTSIDE_MAP, "約30km四方に物が無ければ範囲の外");
-  assert.equal(new PlaceIndex(file([rec("駅", 0, 0)])).classify(BASE.lat + 0.15, BASE.lon), OTHER_KIND, "隣の約10kmの格子に物があれば範囲の中");
+  assert.equal(indexOf(([rec("駅", 150, 0)])).classify(BASE.lat, BASE.lon), "駅");
+  assert.equal(indexOf(([rec("駅", 250, 0)])).classify(BASE.lat, BASE.lon), OTHER_KIND);
+  assert.equal(indexOf(([rec("駅", 0, 0)])).classify(36.5, 140.5), OUTSIDE_MAP, "約30km四方に物が無ければ範囲の外");
+  assert.equal(indexOf(([rec("駅", 0, 0)])).classify(BASE.lat + 0.15, BASE.lon), OTHER_KIND, "隣の約10kmの格子に物があれば範囲の中");
   // 格子の境目をまたいでも見つける(格子は約1km)
   const edge = { lat: 35.60999, lon: 139.60999 };
-  assert.equal(new PlaceIndex(file([{ lat: 35.61001, lon: 139.61001, kind: "飲食", radiusM: 0 }])).classify(edge.lat, edge.lon), "飲食");
+  assert.equal(indexOf(([{ lat: 35.61001, lon: 139.61001, kind: "飲食", radiusM: 0 }])).classify(edge.lat, edge.lon), "飲食");
 });
 
 test("置き場は1回だけ読む。無い時と壊れた時は null(集計は種類なしで続ける)", () => {

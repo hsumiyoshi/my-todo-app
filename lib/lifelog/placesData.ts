@@ -81,8 +81,22 @@ export function encodePlaces(f: PlacesFile): Buffer {
   return gzipSync(Buffer.concat([head, body]), { level: 9 });
 }
 
-/** 置き場から読む。形が違えば投げる(壊れた置き場で、黙って「その他」にしない) */
-export function decodePlaces(gz: Buffer): PlacesFile {
+/**
+ * 数の並びで持つ形。アプリの中ではこちらを使う(1件ずつの物にすると、35万件で約45MB増え、本番の512MBの機械に重い)。
+ * kind は PLACE_KINDS の番号
+ */
+export interface PackedPlaces {
+  source: string;
+  bbox: PlacesFile["bbox"];
+  length: number;
+  lat: Float64Array;
+  lon: Float64Array;
+  kind: Uint8Array;
+  radius: Uint16Array;
+}
+
+/** 置き場から、数の並びで読む。形が違えば投げる(壊れた置き場で、黙って「その他」にしない) */
+export function decodePacked(gz: Buffer): PackedPlaces {
   const buf = gunzipSync(gz);
   if (buf.toString("ascii", 0, 4) !== MAGIC) throw new Error("場所の置き場の形が違います");
   const n = buf.readUInt32LE(4);
@@ -92,12 +106,37 @@ export function decodePlaces(gz: Buffer): PlacesFile {
   const [minLat, minLon, maxLat, maxLon] = [0, 1, 2, 3].map((i) => buf.readDoubleLE(o + i * 8));
   o += 32;
   if (buf.length !== o + n * RECORD_BYTES) throw new Error("場所の置き場の長さが合いません");
-  const records: PlaceRecord[] = [];
+  const p: PackedPlaces = {
+    source,
+    bbox: { minLat, minLon, maxLat, maxLon },
+    length: n,
+    lat: new Float64Array(n),
+    lon: new Float64Array(n),
+    kind: new Uint8Array(n),
+    radius: new Uint16Array(n),
+  };
   for (let i = 0; i < n; i++) {
     const b = o + i * RECORD_BYTES;
-    const kind = PLACE_KINDS[buf.readUInt8(b + 8)];
-    if (!kind) throw new Error("場所の置き場に、知らない種類があります");
-    records.push({ lat: buf.readInt32LE(b) / 1e6, lon: buf.readInt32LE(b + 4) / 1e6, kind, radiusM: buf.readUInt16LE(b + 10) });
+    const k = buf.readUInt8(b + 8);
+    if (k >= PLACE_KINDS.length) throw new Error("場所の置き場に、知らない種類があります");
+    p.lat[i] = buf.readInt32LE(b) / 1e6;
+    p.lon[i] = buf.readInt32LE(b + 4) / 1e6;
+    p.kind[i] = k;
+    p.radius[i] = buf.readUInt16LE(b + 10);
   }
-  return { source, bbox: { minLat, minLon, maxLat, maxLon }, records };
+  return p;
 }
+
+/** 1件ずつの物の並びにする(テストと、置き場を作る道具の確かめ用) */
+export function unpack(p: PackedPlaces): PlacesFile {
+  const records: PlaceRecord[] = [];
+  for (let i = 0; i < p.length; i++) records.push({ lat: p.lat[i], lon: p.lon[i], kind: PLACE_KINDS[p.kind[i]], radiusM: p.radius[i] });
+  return { source: p.source, bbox: p.bbox, records };
+}
+
+/** 1件ずつの物を、数の並びにする(テスト用) */
+export function pack(f: PlacesFile): PackedPlaces {
+  return decodePacked(encodePlaces(f));
+}
+
+export const decodePlaces = (gz: Buffer): PlacesFile => unpack(decodePacked(gz));
