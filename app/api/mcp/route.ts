@@ -48,7 +48,7 @@ import { buildBriefing } from "@/lib/briefing";
 import { MD_HELP } from "@/lib/mdEdit";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { sessionView, type ViewItem } from "@/lib/aiView";
-import { askQuestion, listOpenQuestions, questionsForTask } from "@/lib/questions";
+import { askQuestion, listOpenQuestions, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
 import { parseQuickInput } from "@/lib/quickparse";
 import { getAiAliases } from "@/lib/aliases";
 import { addDayNote, deleteDayNote, listDays } from "@/lib/days";
@@ -472,12 +472,23 @@ const handler = createMcpHandler(
             .describe(
               "選択肢(あれば)。人間は1キーで回答できる。人間はいつでも「ほかの答えを書く」で自由に書けるので、「その他(書いて答える)」の選択肢は要らない。書いてほしい選択肢(例「別の置き場所を書いて答える」)を置くと、押した時に画面が書く欄を開き、回答は1行目に選択肢・2行目から書いた文で届く(書かずに送られる事もある。#707)"
             ),
+          pattern_id: z
+            .number()
+            .int()
+            .optional()
+            .describe(
+              "この判断に効くリファレンスの型の id(#807。任意)。get_reference(scene=3「決めるとき」など、判断の場面)で型を読み、この質問に本当に効く物を1つだけ選ぶ。合う型が無ければ付けない(無理に付けない)。人間の画面は、質問の下に型の名前と場面へのリンクを出す"
+            ),
+          pattern_note: z
+            .string()
+            .optional()
+            .describe(`pattern_id を付ける時に必ず書く。なぜ今この型が効くかを、この質問の中身に当てて1行で(${PATTERN_NOTE_MAX}字まで)。例「この選択は後から戻せるので、速く決めてよいです」`),
         },
       },
-      async ({ task_id, question, options }) => {
+      async ({ task_id, question, options, pattern_id, pattern_note }) => {
         try {
           return ok({
-            question: askQuestion(task_id, question, options, writer()),
+            question: askQuestion(task_id, question, options, writer(), { patternId: pattern_id, patternNote: pattern_note }),
             note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
           });
         } catch (err) {
@@ -776,7 +787,7 @@ const handler = createMcpHandler(
       "set_reference",
       {
         description:
-          "逆引きリファレンス(仕事の節目で使う型)を書き込む。正はこのアプリのデータベースで、別のファイルに写しを持たない(読むのは get_reference)。merge=true なら渡した型だけを足す・直し、他の場面・型は残す。1件だけ足す・直す時はこちらを使う。merge を付けないと丸ごと入れ替え、渡さなかった場面・型は消える。すでにある型が減る入れ替えは replace_all=true の時だけ通す(応答の removed が消した件数)。人間も画面から型を足す・直す・消すので、丸ごと入れ替える前に get_reference で今の型を読み、人間が消した型を戻さない。人間の画面では、着手・決める・AIへの依頼・行き詰まり・夜・計画の節目にその場面の型が出る。場面9(計画)は型の頭の【日】【週】【長期】【共通】で出す画面を分ける(朝のホームとタイムラインは【日】【共通】、週次レビューは【週】【長期】【共通】)。型の文言が同じなら、使った回数は引き継ぐ",
+          "逆引きリファレンス(仕事の節目で使う型)を書き込む。正はこのアプリのデータベースで、別のファイルに写しを持たない(読むのは get_reference)。merge=true なら渡した型だけを足す・直し、他の場面・型は残す。1件だけ足す・直す時はこちらを使う。merge を付けないと丸ごと入れ替え、渡さなかった場面・型は消える。すでにある型が減る入れ替えは replace_all=true の時だけ通す(応答の removed が消した件数)。人間も画面から型を足す・直す・消すので、丸ごと入れ替える前に get_reference で今の型を読み、人間が消した型を戻さない。人間の画面の節目には、型を並べない(素通りされていたので #807 で外した)。AI が ask_human の pattern_id で質問に添えた型だけが、質問の下に出る。人間はリファレンスのページと検索で型を引き、型ごとの「質問に添えた回数」を見る。型の文言が同じなら、前に使った回数は引き継ぐ",
         inputSchema: {
           scenes: z
             .array(
@@ -817,7 +828,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_reference",
       {
-        description: "逆引きリファレンスを読む(場面ごとの型・一言・出典・使った回数)。scene を渡すとその場面だけ返す",
+        description: "逆引きリファレンスを読む(場面ごとの型・一言・出典・前に使った回数 uses・質問に添えた回数 attached)。scene を渡すとその場面だけ返す。人間に決めてもらう質問(ask_human)の前に、判断の場面(scene=3「決めるとき」など)を読み、効く型があれば pattern_id で添える(#807)",
         inputSchema: { scene: z.number().int().optional() },
       },
       async ({ scene }) => {

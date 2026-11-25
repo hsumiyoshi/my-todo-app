@@ -198,7 +198,6 @@ function readAssignee(): string {
   }
 }
 import { addDays, fmtLong } from "./dates";
-import ReferenceHint from "./ReferenceHint";
 import { applyQueued, changeBlock, fetchTasksCached, placeBlocks, QUEUE_EVENT } from "./taskActions";
 import { busyOf, fillable, fillOrder, planFill } from "@/lib/fillGaps";
 import { ALLDAY_ROWS, datedOn, pairOf } from "@/lib/datedItems";
@@ -810,10 +809,6 @@ export default function TimelinePane({
           {/* その日がどういう日か(祝日と、幼稚園の振替休日などの注記) */}
           <DayNotesEditor date={date} labels={dayLabels.get(date)} />
         </div>
-        {/* 今日と明日の時間枠を組む時は、計画の型を出す(場面9の【日】と【共通】) */}
-        {(date === todayLocal() || date === addDays(todayLocal(), 1)) && (
-          <ReferenceHint scene={9} lead="一日を組み立てる時の型(場面9)" tags={["日", "共通"]} />
-        )}
 
         {fill && (
           <div className="fill-bar" role="group" aria-label="空きに詰める">

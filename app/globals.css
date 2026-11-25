@@ -7362,95 +7362,7 @@ button.horizon-head {
   flex-basis: 100%;
 }
 
-/* ===== 逆引きリファレンス(節目に出す型・照会のページ) ===== */
-.ref-hint {
-  margin: 8px 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.ref-hint.folded {
-  padding-block: 4px;
-}
-.ref-hint-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 32px;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.ref-hint-title {
-  flex: 1;
-  min-width: 0;
-}
-.ref-hint-chev {
-  color: var(--text-3);
-}
-.ref-hint-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-.ref-chip {
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-sm);
-  text-align: left;
-  cursor: pointer;
-}
-.ref-chip.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.ref-chip.applied::before {
-  content: "✓ ";
-  color: var(--accent);
-}
-.ref-hint-note {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--surface-2);
-  font-size: var(--fs-md);
-  line-height: 1.6;
-}
-.ref-hint-note p {
-  margin: 0;
-}
-.ref-hint-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  margin-top: 6px;
-}
-.ref-hint-source {
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-.ref-hint-more {
-  display: inline-block;
-  margin-top: 6px;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
+/* ===== 逆引きリファレンス(照会のページ。節目に出す型の欄は #807 で外した) ===== */
 .ref-page {
   display: flex;
   flex-direction: column;
@@ -14602,4 +14514,26 @@ span.three-title {
   margin: 0;
   font-size: var(--fs-sm);
   color: var(--text-3);
+}
+
+/* #807: AI が質問に添えた型。質問の文の下に1行で出す(押すとリファレンスのその場面) */
+.question-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin: -4px 0 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.question-hint a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.question-hint-note {
+  color: var(--text-2);
 }

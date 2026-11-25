@@ -1,7 +1,7 @@
 "use client";
 
 import CommentBody from "./CommentBody";
-import ReferenceHint from "./ReferenceHint";
+import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
 import type { ApiTask } from "./types";
 
@@ -24,6 +24,8 @@ interface Question {
   createdAt: string;
   taskSeq?: number | null;
   taskTitle?: string | null;
+  /** AI が添えた型(#807) */
+  hint?: QuestionHintData;
 }
 
 /** ❓質問箱: AIからの判断要求に1キー/1クリックで回答する */
@@ -346,6 +348,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
               <div className="question-text">
                 <CommentBody text={current.text} />
               </div>
+              <QuestionHint hint={current.hint} />
               {current.options.length > 0 && (
                 <div className="question-options">
                   {current.options.map((opt, i) => (
@@ -424,8 +427,6 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                   </div>
                 </>
               )}
-              {/* 決める前に、場面3の型を引ける(使ったら質問のタスクの履歴に1行残る) */}
-              <ReferenceHint scene={3} taskId={current.taskId} lead="決める前に(場面3: 決めるとき)" />
             </div>
           )}
         </div>

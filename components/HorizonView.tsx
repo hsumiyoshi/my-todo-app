@@ -1,6 +1,5 @@
 "use client";
 
-import ReferenceHint from "./ReferenceHint";
 import { inSpan } from "@/lib/span";
 import { isWaitingOn } from "@/lib/place";
 import AttentionBell from "./AttentionBell";
@@ -194,14 +193,6 @@ export default function HorizonView() {
   const today = todayLocal();
   const tomorrow = addDays(today, 1);
   const dayLabels = useDayLabels(today, tomorrow);
-  // 夜(19時〜朝4時)か、朝(4時〜11時)か。サーバーの描画と時刻がずれないよう、描画の後に決める
-  const [evening, setEvening] = useState(false);
-  const [morning, setMorning] = useState(false);
-  useEffect(() => {
-    const h = new Date().getHours();
-    setEvening(h >= 19 || h < 4);
-    setMorning(h >= 4 && h < 11);
-  }, []);
   // 「今週」はローリング7日ではなく今度の日曜まで(週次レビューの「今週中」と同じ)
   const weekEnd = weekEndOf(today);
 
@@ -320,10 +311,7 @@ export default function HorizonView() {
       <FrameCard />
       {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}
       <SuggestPanel shown={3} />
-      {/* 19時を過ぎたら、一日を終える時の型を出す(場面8) */}
-      {evening && <ReferenceHint scene={8} lead="一日を終える前に(場面8)" />}
-      {/* 朝は、その日を組み立てる時の型を出す(場面9の【日】と【共通】) */}
-      {morning && <ReferenceHint scene={9} lead="今日を組み立てる前に(場面9)" tags={["日", "共通"]} />}
+      {/* 朝と夜に出していたリファレンスの型は、素通りされていたので外した(#807。型は AI が質問に添える) */}
 
       {/* 圏外で追加して送信待ちの物。一覧に出ないと同じ思いつきをもう一度追加しやすい */}
       <QueuedAdds />

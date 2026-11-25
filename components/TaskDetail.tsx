@@ -8,6 +8,7 @@ import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answer
 import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import MdToolbar from "./MdToolbar";
+import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
@@ -27,7 +28,6 @@ import StatusPicker from "./StatusPicker";
 import RecurPicker from "./RecurPicker";
 import { formatLink, parseLink } from "@/lib/linkLabel";
 import { spanBlocked } from "@/lib/span";
-import ReferenceHint from "./ReferenceHint";
 import { usePolling } from "./usePolling";
 import {
   applyQueued,
@@ -1069,21 +1069,6 @@ export default function TaskDetail({
     setField("blockStart", value);
   };
 
-  // どの節目か。判断待ち=決める(3)、7日動いていない=行き詰まり(6)、AIへの依頼で未着手=人に届ける(5)、
-  // 自分の作業中=着手(1)。どれでもなければ出さない
-  const refScene = (() => {
-    if (!task) return null;
-    if (task.status === "waiting") return { no: 3, lead: "決める前に(場面3: 決めるとき)" };
-    if (task.status === "done" || task.status === "archived") return null;
-    if (["todo", "doing"].includes(task.status) && Date.now() - Date.parse(task.updatedAt) > 7 * 86_400_000) {
-      return { no: 6, lead: "7日動いていません(場面6: 行き詰まったとき)" };
-    }
-    if (task.assigneeType === "ai" && ["inbox", "backlog", "todo"].includes(task.status) && !task.claimedBy) {
-      return { no: 5, lead: "AIに頼む前に(場面5: 人に届けるとき)" };
-    }
-    if (task.status === "doing" && task.assigneeType !== "ai") return { no: 1, lead: "着手したら(場面1: 作業に着手するとき)" };
-    return null;
-  })();
 
   // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
   // 作業モード(#743)では、手順・説明・コメントを上に置き、設定の欄を下にたたむ(並べ替えは CSS の .detail-work)
@@ -1203,7 +1188,6 @@ export default function TaskDetail({
         />
       )}
       {/* 仕事の節目に、逆引きリファレンスのその場面の型を出す(使ったら履歴に1行残る) */}
-      {refScene && <ReferenceHint scene={refScene.no} taskId={task.id} lead={refScene.lead} />}
       {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
       {archivedHere && task.status === "archived" && (
         <div className="question-notice" role="status">
@@ -1987,6 +1971,8 @@ interface OpenQuestion {
   askedBy: string;
   text: string;
   options: string[];
+  /** AI が添えた型(#807) */
+  hint?: QuestionHintData;
 }
 
 /** タスク詳細の中で答える質問カード。選択肢は2回押しで確定(質問箱と同じ。回答は取り消せない) */
@@ -2129,6 +2115,7 @@ function QuestionCards({
             {/* 質問の文も、コメントと同じ書式で読む(#806。AIは手順や比べる物を箇条書きや表で書く) */}
             <CommentBody text={q.text} />
           </div>
+          <QuestionHint hint={q.hint} />
           {q.options.length > 0 && (
             <div className="question-options">
               {q.options.map((opt, i) => {

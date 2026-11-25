@@ -2240,6 +2240,17 @@ const MUTANTS = [
   ["lib/mdEdit.ts", "    if (!sel.includes(\"\\n\")) return wrap(value, s, e, \"`\");", "    return wrap(value, s, e, \"`\");", "#806: 何行かのコードも ` で挟む"],
   ["lib/mdEdit.ts", "    const before = s > 0 && value[s - 1] !== \"\\n\" ? \"\\n\" : \"\";", "    const before = \"\";", "#806: 行の途中から囲みを始める"],
   ["lib/mdEdit.ts", "  const s = Math.max(0, Math.min(start, end, value.length));", "  const s = Math.min(start, end, value.length);", "#806: 欄の外を指す選び方で壊れる"],
+  // #807: AI が質問に型を添える(C)。節目に型を並べる欄を外す(D)
+  ["lib/questions.ts", "  if (hint?.patternId == null && !note) return { patternId: null, patternNote: null };", "  if (hint?.patternId == null) return { patternId: null, patternNote: null };", "#807: 型の id の無い1行を、黙って捨てる"],
+  ["lib/questions.ts", "  if (!note) throw new ValidationError(\"pattern_note に、", "  if (false) throw new ValidationError(\"pattern_note に、", "#807: 1行の無い型を受ける"],
+  ["lib/questions.ts", "note.length > PATTERN_NOTE_MAX || /\\n/.test(note)", "note.length > PATTERN_NOTE_MAX", "#807: 改行のある1行を受ける"],
+  ["lib/questions.ts", "note.length > PATTERN_NOTE_MAX ||", "note.length >= PATTERN_NOTE_MAX ||", "#807: ちょうど80字の1行を断る"],
+  ["lib/questions.ts", "  if (!getDb().select({ id: referenceItems.id }).from(referenceItems).where(eq(referenceItems.id, id)).get()) {", "  if (false) {", "#807: 無い型の id を受ける"],
+  ["lib/questions.ts", "  if (!r) return undefined;\n  return { id: r.id, scene: r.scene", "  return { id: r!.id, scene: r!.scene", "#807: 消された型の印で壊れる"],
+  ["lib/questions.ts", "      patternId: pattern.patternId,", "      patternId: null,", "#807: 添えた型を残さない"],
+  ["lib/questions.ts", "const note = typeof hint?.patternNote === \"string\" ? hint.patternNote.trim() : \"\";", "const note = typeof hint?.patternNote === \"string\" ? hint.patternNote : \"\";", "#807: 1行の前後の空白を残す"],
+  ["lib/reference.ts", "      attached: attached.get(r.id) ?? 0,", "      attached: 0,", "#807: 質問に添えた回数を数えない"],
+  ["app/api/questions/route.ts", "      { patternId: body.pattern_id, patternNote: body.pattern_note }", "      undefined", "#807: REST の口で型を受けない"],
 ];
 
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);

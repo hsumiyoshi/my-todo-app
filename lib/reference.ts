@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { referenceItems, referenceUses } from "./schema";
+import { questions, referenceItems, referenceUses } from "./schema";
 import type { Actor } from "./auth";
 import { getTask, logActivity, ValidationError } from "./tasks";
 
@@ -19,8 +19,10 @@ export interface ReferenceItem {
   note: string;
   source?: string;
   url?: string;
-  /** 使った回数(画面の「使った」を押した回数) */
+  /** 使った回数(画面の「使った」を押した回数。節目の欄を外した #807 より前の記録) */
   uses: number;
+  /** AI が質問に添えた回数(#807)。型の見直しの手がかりにする */
+  attached: number;
 }
 export interface ReferenceScene {
   no: number;
@@ -57,6 +59,15 @@ export function getReference(): { scenes: ReferenceScene[]; updatedAt: string | 
       .all()
       .map((r) => [r.pattern, Number(r.n)])
   );
+  const attached = new Map(
+    db
+      .select({ id: questions.patternId, n: sql<number>`count(*)` })
+      .from(questions)
+      .where(sql`${questions.patternId} IS NOT NULL`)
+      .groupBy(questions.patternId)
+      .all()
+      .map((r) => [r.id, Number(r.n)])
+  );
   const scenes: ReferenceScene[] = [];
   for (const r of rows) {
     let sc = scenes.find((s) => s.no === r.scene);
@@ -71,6 +82,7 @@ export function getReference(): { scenes: ReferenceScene[]; updatedAt: string | 
       ...(r.source ? { source: r.source } : {}),
       ...(r.sourceUrl ? { url: r.sourceUrl } : {}),
       uses: counts.get(r.pattern) ?? 0,
+      attached: attached.get(r.id) ?? 0,
     });
   }
   const meta = db.get<{ value: string } | undefined>(sql`SELECT value FROM meta WHERE key = ${META_KEY}`);
@@ -262,7 +274,7 @@ export function addReferenceItem(scene: number, input: ReferenceItemInput, actor
     id = Number(tx.insert(referenceItems).values(row).run().lastInsertRowid);
     tx.run(stampBy(actor));
   });
-  return { id, pattern, note: row.note, ...(row.source ? { source: row.source } : {}), ...(row.sourceUrl ? { url: row.sourceUrl } : {}), uses: 0 };
+  return { id, pattern, note: row.note, ...(row.source ? { source: row.source } : {}), ...(row.sourceUrl ? { url: row.sourceUrl } : {}), uses: 0, attached: 0 };
 }
 
 /**
