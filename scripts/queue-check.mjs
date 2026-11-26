@@ -102,8 +102,10 @@ try {
   // 名指しの無いAI委任で、別のプロジェクトの物は、そのプロジェクトのAIが続けるので数えない(#596)。
   // メール由来の Todo が共有プールを通るようになり、別のAIが報告した物の続きでも起きていた。
   // 差し戻しは、自分が前に報告した物なら数える。project を返さない古いサーバーでは、前と同じに全部数える
+  // 自分の作業用の子(「自分の名前-札」。#814 の C)が報告した物も、自分の物に数える(#872)
+  const mine = (by) => typeof by === "string" && (by === `ai:${actor}` || by.startsWith(`ai:${actor}-`));
   const others = (t, v) =>
-    !!t && t.assigneeType === "ai" && !t.assigneeId && typeof t.project === "string" && !projects.includes(t.project) && v?.reportedBy !== `ai:${actor}`;
+    !!t && t.assigneeType === "ai" && !t.assigneeId && typeof t.project === "string" && !projects.includes(t.project) && !mine(v?.reportedBy);
   const skipOther = (bucket, v) => skipped.push({ bucket, seq: v.task?.seq, title: v.task?.title, reason: "other" });
   // 前提待ち(blockedBy)の差し戻しは、前提が終わるまでやり直さないので数えない。
   // 前提が終わると blockedBy が消えて組が変わり、その時に起きる。差し戻しの後に人間が書いた時は数える(#519)
@@ -116,8 +118,9 @@ try {
     if (others(v.task)) skipOther("answered", v);
     else push("answered", v.task, v);
   }
+  // 報告待ちへの確認(awaitingReview)は、報告した自分か子の物だけをサーバーが返すので、持ち場で外さない(#872)
   for (const v of view.needsResponse ?? []) {
-    if (others(v.task)) skipOther("needsResponse", v);
+    if (!v.awaitingReview && others(v.task)) skipOther("needsResponse", v);
     else push("needsResponse", v.task, v);
   }
   // 委任は、自分の名指しの物と、名指しの無いこのプロジェクトの物だけ数える

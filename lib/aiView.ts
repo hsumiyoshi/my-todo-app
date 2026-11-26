@@ -60,6 +60,15 @@ export function notDeferred(task: { scheduledDate: string | null; dueDate?: stri
 }
 
 /** 他のセッションが作業占有中か */
+/**
+ * 報告したのが自分か、自分の作業用の子のセッション(#814 の C。「親の名前-札」と名乗る)か(#872)。
+ * 子は報告すると終わる事が多い。報告への人間のコメントが子にだけ届き、受付の親が24分返せなかった(#831)
+ */
+export function reportedByMine(reporter: string | null | undefined, me: Actor): boolean {
+  if (!reporter) return false;
+  return reporter === me || (me.startsWith("ai:") && reporter.startsWith(`${me}-`) && reporter.length > me.length + 1);
+}
+
 export function heldByOther(task: { claimedBy: string | null; claimedAt: string | null }, me: Actor): boolean {
   return !!task.claimedBy && task.claimedBy !== me && claimActive(task);
 }
@@ -232,9 +241,9 @@ export function sessionView(me: Actor): SessionView {
       });
     });
 
-  // 人間担当の差し戻しは、完了したセッションにだけ届ける
+  // 人間担当の差し戻しは、完了したセッション(と、その子に任せた親。#872)にだけ届ける
   const rejected = listRejectedOpen()
-    .filter((r) => respondable(r.task, r.rejectedAt) && (r.task.assigneeType === "ai" || r.completedBy === me) && take(r.task))
+    .filter((r) => respondable(r.task, r.rejectedAt) && (r.task.assigneeType === "ai" || reportedByMine(r.completedBy, me)) && take(r.task))
     // 差し戻しの直前(完了報告の後)に書いた指摘も添える(理由に「コメント参照」と書かれると、指摘が届かなかった)
     .map((r) =>
       item(r.task, {
@@ -281,10 +290,11 @@ export function sessionView(me: Actor): SessionView {
       });
     });
 
-  // 報告待ち(#459)への確認は、報告したセッションにだけ届ける(作業していないセッションが返事をしないように)
+  // 報告待ち(#459)への確認は、報告したセッションにだけ届ける(作業していないセッションが返事をしないように)。
+  // 作業用の子が報告した物は、受付の親にも届ける(#872。子は報告すると終わる事が多い。先に返した方で欄から消える)
   const needsResponse = listNeedsResponse({ latest, thread })
     .filter((n) =>
-      isReportPending(n.task) ? n.task.reportedBy === me && take(n.task) : respondable(n.task, n.commentAt) && take(n.task)
+      isReportPending(n.task) ? reportedByMine(n.task.reportedBy, me) && take(n.task) : respondable(n.task, n.commentAt) && take(n.task)
     )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
     .map((n) =>
