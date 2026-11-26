@@ -2295,6 +2295,7 @@ const MUTANTS = [
   ["scripts/queue-check.mjs", "  .map((p) => p.trim())\n", "", "#821: カンマの後の空白を、持ち場の名前に含める"],
   ["scripts/queue-watch.sh", "  case \"$code\" in 0 | 10) fails=0 ;; esac\n", "", "#821: 読めた回の後も、前の失敗を数え続ける"],
   ["scripts/queue-watch.sh", "    if [ \"$fail_max\" -gt 0 ] && [ \"$fails\" -ge \"$fail_max\" ]; then", "    if false; then", "#821: 失敗が続いても止まらない"],
+  ["lib/aiFeed.ts", "releasedIds.has(row.id) && row.assigneeType === \"ai\" && !row.assigneeId", "releasedIds.has(row.id) && !row.assigneeId", "#832: 人間が担当にした名指し外れを、あなたの番に残す"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
