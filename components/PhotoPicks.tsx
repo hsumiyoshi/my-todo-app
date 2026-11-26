@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BlankImageError, prepareImage, type PreparedImage } from "./captureImage";
+import { clipboardImages, pasteNotice } from "./clipboardImages";
 
 /**
  * 頼む欄・返信に添える写真(#427)。写真の取り込み(#239)と同じく、送る前に縮めて区切る。
@@ -27,6 +28,8 @@ export interface PhotoPicks {
   clear: () => void;
   /** 写真を form に足す(images と sizes) */
   appendTo: (form: FormData) => void;
+  /** 欄の下に知らせを出す(貼り付けで画像を拾えなかった時。#871)。次に写真を足すと消える */
+  warn: (message: string) => void;
 }
 
 export function usePhotoPicks(): PhotoPicks {
@@ -74,7 +77,7 @@ export function usePhotoPicks(): PhotoPicks {
       form.append("images", it.blob, `photo-${i + 1}.jpg`);
       form.append("sizes", `${it.width}x${it.height}`);
     });
-  return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy, error, add, remove, clear, appendTo };
+  return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy, error, add, remove, clear, appendTo, warn: setError };
 }
 
 /** 写真を添えた送り。応答の本文(JSON)を返し、断られたら台帳の言葉で投げる */
@@ -91,12 +94,19 @@ export async function postPhotos(url: string, form: FormData): Promise<Record<st
   }
 }
 
-/** 貼り付けた写真を拾う(PC で、スクショをそのまま貼る)。写真が無ければ何もしない */
+/**
+ * 貼り付けた写真を拾う(PC で、スクショをそのまま貼る)。文だけの貼り付けは、そのまま欄に入れる。
+ * 画像を拾えなかった時は、届いた形を欄の下に出す(#871)
+ */
 export function pastePhotos(e: React.ClipboardEvent, picks: PhotoPicks) {
-  const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
-  if (!files.length) return;
-  e.preventDefault();
-  void picks.add(files);
+  const files = clipboardImages(e.clipboardData);
+  if (files.length) {
+    e.preventDefault();
+    void picks.add(files);
+    return;
+  }
+  const notice = pasteNotice(e.clipboardData);
+  if (notice) picks.warn(notice);
 }
 
 /**
