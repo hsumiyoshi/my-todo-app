@@ -245,6 +245,36 @@ test("AIの列: 名指しが外れた依頼と、共有プールから拾った�
   assert.equal(p.canReply, true);
 });
 
+test("AIの列: 名指しが外れた依頼を人間が自分の担当にしたら、あなたの番から外す(#832)", () => {
+  const t = createTask({ title: "部品を注文する(#832)", status: "todo", assigneeType: "ai", assigneeId: BIZ }, "human");
+  addComment(t.id, "どうつなぐの?", "human");
+  addComment(t.id, "線でつなぎます", `ai:${BIZ}`);
+  updateTask(t.id, { assigneeId: "" }, SYSTEM_ACTOR);
+  logActivity(t.id, SYSTEM_ACTOR, "release", { reason: "ai_unstarted", releasedAssignee: BIZ, releasedClaim: null });
+  assert.equal(aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === t.id)?.phase, "released", "外れた直後は、あなたの番");
+
+  updateTask(t.id, { assigneeType: "human" }, "human");
+  const th = aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === t.id);
+  assert.ok(th, "やりとりは事業AIの列に残る");
+  assert.equal(th.phase, "yours", "自分で続けている物として出す");
+
+  // 共有プールのまま(AIの担当で名指しが無い)なら、あなたの番に残る
+  updateTask(t.id, { assigneeType: "ai" }, "human");
+  assert.equal(aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === t.id)?.phase, "released");
+});
+
+test("AIの列: 答えただけで担当が人間に戻った依頼は、名指し外れにしない(#823・#832)", () => {
+  const t = createTask({ title: "質問のつもりで渡した(#832)", status: "todo", assigneeType: "ai", assigneeId: BIZ }, "human");
+  addComment(t.id, "これはどういう意味?", "human");
+  addComment(t.id, "答えます", `ai:${BIZ}`);
+  // releaseStaleAssignments の戻し(#823)と同じ形
+  updateTask(t.id, { assigneeType: "human", assigneeId: "" }, SYSTEM_ACTOR);
+  logActivity(t.id, SYSTEM_ACTOR, "release", { reason: "ai_unstarted", releasedAssignee: BIZ, releasedClaim: null, returnedTo: "human" });
+  const th = aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === t.id);
+  assert.ok(th, "事業AIの列に残る");
+  assert.equal(th.phase, "yours");
+});
+
 test("AIの列: 名指しを別のAIへ替えた物は、新しい担当の列にだけ出す(#210)", () => {
   const t = createTask({ title: "家計チェック", status: "todo", assigneeType: "ai", assigneeId: DEV }, "human");
   addComment(t.id, "開発AIとしてやることはありません", `ai:${DEV}`);

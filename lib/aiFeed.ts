@@ -236,7 +236,9 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     const needsReview = isReportPending(row);
     // 人間が関わっていない物(AIが自分で起こした作業の途中経過だけ)は出さない。報告は人間が選ぶので出す
     if (!humanAsked && !humanWrote && tq.length === 0 && !needsReview) continue;
-    const released = releasedIds.has(row.id) && !row.assigneeId && OPEN(row.status) && !row.claimedBy;
+    // 名指しが外れて共有プールにいる物だけ。人間が自分の担当にした物と、答えただけで担当が人間に戻った物(#823)は外す。
+    // 人間が担当にしても「名指しが外れ、誰も拾っていません」と出し、あなたの番に数えていた(#832)
+    const released = releasedIds.has(row.id) && row.assigneeType === "ai" && !row.assigneeId && OPEN(row.status) && !row.claimedBy;
     const mine =
       row.assigneeId === aiId ||
       row.claimedBy === actor ||
