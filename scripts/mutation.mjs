@@ -2301,6 +2301,13 @@ const MUTANTS = [
   ["components/clipboardImages.ts", "  if (text) return null;\n", "", "#871: ふつうの文の貼り付けにも知らせを出す"],
   ["components/clipboardImages.ts", "if (text && !text.includes(\"\\n\") && IMAGE_NAME.test(text))", "if (text && IMAGE_NAME.test(text))", "#871: 何行かの文をファイル名と取る"],
   ["components/clipboardImages.ts", "types.length ? types.join(\"・\") : \"なし\"", "\"なし\"", "#871: 届いた形を知らせに書かない"],
+  ["lib/aiView.ts", "isReportPending(n.task) ? reportedByMine(n.task.reportedBy, me)", "isReportPending(n.task) ? n.task.reportedBy === me", "#872: 子が報告した物への人間のコメントを、受付の親に届けない"],
+  ["lib/aiView.ts", "(r.task.assigneeType === \"ai\" || reportedByMine(r.completedBy, me))", "(r.task.assigneeType === \"ai\" || r.completedBy === me)", "#872: 子が報告した人間担当の差し戻しを、受付の親に届けない"],
+  ["lib/aiView.ts", "reporter.startsWith(`${me}-`)", "reporter.startsWith(me)", "#872: 名前が前で重なるだけの別のAIを子と取る"],
+  ["lib/aiView.ts", " && reporter.length > me.length + 1);", ");", "#872: 札の無い「親の名前-」を子と取る"],
+  ["lib/aiView.ts", "(me.startsWith(\"ai:\") && reporter.startsWith", "(reporter.startsWith", "#872: 人間の名前にも子を認める"],
+  ["scripts/queue-check.mjs", " || by.startsWith(`ai:${actor}-`)", "", "#872: 見張りが、子の報告の差し戻しを持ち場の外として外す"],
+  ["scripts/queue-check.mjs", "if (!v.awaitingReview && others(v.task))", "if (others(v.task))", "#872: 見張りが、子の報告への確認を持ち場の外として外す"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
