@@ -2296,6 +2296,11 @@ const MUTANTS = [
   ["scripts/queue-watch.sh", "  case \"$code\" in 0 | 10) fails=0 ;; esac\n", "", "#821: 読めた回の後も、前の失敗を数え続ける"],
   ["scripts/queue-watch.sh", "    if [ \"$fail_max\" -gt 0 ] && [ \"$fails\" -ge \"$fail_max\" ]; then", "    if false; then", "#821: 失敗が続いても止まらない"],
   ["lib/aiFeed.ts", "releasedIds.has(row.id) && row.assigneeType === \"ai\" && !row.assigneeId", "releasedIds.has(row.id) && !row.assigneeId", "#832: 人間が担当にした名指し外れを、あなたの番に残す"],
+  ["components/clipboardImages.ts", "  if (files.length) return files;\n  const out", "  return files;\n  const out", "#871: items にだけある貼り付けの画像を拾わない"],
+  ["components/clipboardImages.ts", "if (it.kind !== \"file\" || !it.type.startsWith(\"image/\")) continue;", "if (it.kind !== \"file\") continue;", "#871: 貼り付けの画像でないファイルも拾う"],
+  ["components/clipboardImages.ts", "  if (text) return null;\n", "", "#871: ふつうの文の貼り付けにも知らせを出す"],
+  ["components/clipboardImages.ts", "if (text && !text.includes(\"\\n\") && IMAGE_NAME.test(text))", "if (text && IMAGE_NAME.test(text))", "#871: 何行かの文をファイル名と取る"],
+  ["components/clipboardImages.ts", "types.length ? types.join(\"・\") : \"なし\"", "\"なし\"", "#871: 届いた形を知らせに書かない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
