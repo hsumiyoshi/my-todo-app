@@ -439,132 +439,139 @@ export default function ItemView({ id }: { id: number }) {
           </p>
         )}
 
-        <Plan item={it} tasks={tasks} onChange={setD} />
+        {/* 広い画面では2列にする(左: 計画とタスク・右: 中身とやったの記録)。1列だと右に余白が多かった(#893 の差し戻し) */}
+        <div className="it-cols">
+          <div className="it-col">
+            <Plan item={it} tasks={tasks} onChange={setD} />
 
-        <section className="it-section" aria-label="結び付いたタスク">
-          <h2 className="it-h2">
-            結び付いたタスク <span>{open.length}</span>
-          </h2>
-          {open.length === 0 && <p className="it-hint">開いているタスクはありません</p>}
-          <ul className="it-tasks">
-            {open.map((t) => (
-              <li key={t.id}>
-                <button type="button" className="it-task" onClick={() => openTask(t.id)}>
-                  <span className="it-task-seq">#{t.seq}</span>
-                  <span className="it-task-title">{t.title}</span>
-                  <span className="it-task-meta">
-                    {STATUS_LABEL[t.status] ?? t.status}
-                    {t.dueDate ? `・締切 ${dayWithDow(t.dueDate)}` : t.scheduledDate ? `・予定 ${dayWithDow(t.scheduledDate)}` : ""}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <form
-            className="it-step-add"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void addTask();
-            }}
-          >
-            <input value={newTask} onChange={(e) => setNewTask(e.target.value)} placeholder="この項目のタスクを起こす" maxLength={200} aria-label="この項目のタスクを起こす" />
-            <button type="submit" className="btn small" disabled={!newTask.trim()}>
-              起こす
-            </button>
-          </form>
-          {closed.length > 0 && (
-            <details className="it-closed">
-              <summary>済んだタスク {closed.length}件</summary>
+            <section className="it-section" aria-label="結び付いたタスク">
+              <h2 className="it-h2">
+                結び付いたタスク <span>{open.length}</span>
+              </h2>
+              {open.length === 0 && <p className="it-hint">開いているタスクはありません</p>}
               <ul className="it-tasks">
-                {closed.map((t) => (
+                {open.map((t) => (
                   <li key={t.id}>
-                    <button type="button" className="it-task done" onClick={() => openTask(t.id)}>
+                    <button type="button" className="it-task" onClick={() => openTask(t.id)}>
                       <span className="it-task-seq">#{t.seq}</span>
                       <span className="it-task-title">{t.title}</span>
-                      <span className="it-task-meta">{t.completedOn ? `${dayWithDow(t.completedOn)}に済んだ` : STATUS_LABEL[t.status]}</span>
+                      <span className="it-task-meta">
+                        {STATUS_LABEL[t.status] ?? t.status}
+                        {t.dueDate ? `・締切 ${dayWithDow(t.dueDate)}` : t.scheduledDate ? `・予定 ${dayWithDow(t.scheduledDate)}` : ""}
+                      </span>
                     </button>
                   </li>
                 ))}
               </ul>
-            </details>
-          )}
-        </section>
-
-        <section className="it-section" aria-label="中身">
-          <h2 className="it-h2">
-            中身
-            {!editing && (
-              <button type="button" className="link-btn it-edit-btn" onClick={() => setEditing(true)}>
-                直す
-              </button>
-            )}
-          </h2>
-          {editing ? (
-            <EditForm
-              item={it}
-              onSaved={(n) => {
-                setD(n);
-                setEditing(false);
-                setNotice("直しました");
-              }}
-              onCancel={() => setEditing(false)}
-            />
-          ) : (
-            <dl className="it-kvs">
-              <Value label="どういう物" value={it.what} />
-              <Value label="どうなりたいか" value={it.want} />
-              <Value label="今" value={it.now} />
-              <Value label="次の一手" value={it.nextMove} />
-              {it.dates.map((x, i) => (
-                <Value key={`d${i}`} label={x.label} value={/^\d{2}-\d{2}$/.test(x.date) ? `毎年 ${x.date.replace("-", "/")}` : x.date.replace(/-/g, "/")} />
-              ))}
-              {it.fields.map((x, i) => (
-                <Value key={`f${i}`} label={x.label} value={x.value} />
-              ))}
-              {it.refs.length > 0 && (
-                <div className="it-kv">
-                  <dt>資料</dt>
-                  <dd>
-                    {it.refs.map((r) =>
-                      /^https?:\/\//.test(r) ? (
-                        <ExternalLink key={r} href={r} className="it-ref">
-                          {r}
-                        </ExternalLink>
-                      ) : (
-                        <span key={r} className="it-ref">
-                          {r}
-                        </span>
-                      )
-                    )}
-                  </dd>
-                </div>
+              <form
+                className="it-step-add"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void addTask();
+                }}
+              >
+                <input value={newTask} onChange={(e) => setNewTask(e.target.value)} placeholder="この項目のタスクを起こす" maxLength={200} aria-label="この項目のタスクを起こす" />
+                <button type="submit" className="btn small" disabled={!newTask.trim()}>
+                  起こす
+                </button>
+              </form>
+              {closed.length > 0 && (
+                <details className="it-closed">
+                  <summary>済んだタスク {closed.length}件</summary>
+                  <ul className="it-tasks">
+                    {closed.map((t) => (
+                      <li key={t.id}>
+                        <button type="button" className="it-task done" onClick={() => openTask(t.id)}>
+                          <span className="it-task-seq">#{t.seq}</span>
+                          <span className="it-task-title">{t.title}</span>
+                          <span className="it-task-meta">{t.completedOn ? `${dayWithDow(t.completedOn)}に済んだ` : STATUS_LABEL[t.status]}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
-            </dl>
-          )}
-        </section>
+            </section>
 
-        <section className="it-section" aria-label="やったの記録">
-          <h2 className="it-h2">
-            やったの記録 <span>{marks.length}</span>
-          </h2>
-          {marks.length === 0 ? (
-            <p className="it-hint">タスクにしないでやった事は、上の「やった」で日付だけ残せます</p>
-          ) : (
-            <ul className="it-marks">
-              {marks.map((m) => (
-                <li key={m.id}>
-                  <span>{dayWithDow(m.onDate)}</span>
-                  <span className="it-mark-note">{m.note ?? ""}</span>
-                  <span className="it-mark-who">{actorInfo(m.createdBy).label}</span>
-                  <button type="button" className="link-btn danger" aria-label={`${m.onDate} のやったを消す`} onClick={() => void undoMark(m)}>
-                    ×
+          </div>
+          <div className="it-col">
+            <section className="it-section" aria-label="中身">
+              <h2 className="it-h2">
+                中身
+                {!editing && (
+                  <button type="button" className="link-btn it-edit-btn" onClick={() => setEditing(true)}>
+                    直す
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                )}
+              </h2>
+              {editing ? (
+                <EditForm
+                  item={it}
+                  onSaved={(n) => {
+                    setD(n);
+                    setEditing(false);
+                    setNotice("直しました");
+                  }}
+                  onCancel={() => setEditing(false)}
+                />
+              ) : (
+                <dl className="it-kvs">
+                  <Value label="どういう物" value={it.what} />
+                  <Value label="どうなりたいか" value={it.want} />
+                  <Value label="今" value={it.now} />
+                  <Value label="次の一手" value={it.nextMove} />
+                  {it.dates.map((x, i) => (
+                    <Value key={`d${i}`} label={x.label} value={/^\d{2}-\d{2}$/.test(x.date) ? `毎年 ${x.date.replace("-", "/")}` : x.date.replace(/-/g, "/")} />
+                  ))}
+                  {it.fields.map((x, i) => (
+                    <Value key={`f${i}`} label={x.label} value={x.value} />
+                  ))}
+                  {it.refs.length > 0 && (
+                    <div className="it-kv">
+                      <dt>資料</dt>
+                      <dd>
+                        {it.refs.map((r) =>
+                          /^https?:\/\//.test(r) ? (
+                            <ExternalLink key={r} href={r} className="it-ref">
+                              {r}
+                            </ExternalLink>
+                          ) : (
+                            <span key={r} className="it-ref">
+                              {r}
+                            </span>
+                          )
+                        )}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+            </section>
 
+            <section className="it-section" aria-label="やったの記録">
+              <h2 className="it-h2">
+                やったの記録 <span>{marks.length}</span>
+              </h2>
+              {marks.length === 0 ? (
+                <p className="it-hint">タスクにしないでやった事は、上の「やった」で日付だけ残せます</p>
+              ) : (
+                <ul className="it-marks">
+                  {marks.map((m) => (
+                    <li key={m.id}>
+                      <span>{dayWithDow(m.onDate)}</span>
+                      <span className="it-mark-note">{m.note ?? ""}</span>
+                      <span className="it-mark-who">{actorInfo(m.createdBy).label}</span>
+                      <button type="button" className="link-btn danger" aria-label={`${m.onDate} のやったを消す`} onClick={() => void undoMark(m)}>
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+          </div>
+        </div>
         <div className="it-foot">
           {it.state === "active" ? (
             <button type="button" className="link-btn" onClick={() => void review("drop", "外しました")}>
