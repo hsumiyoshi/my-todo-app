@@ -128,6 +128,7 @@ SETS=(
   "e2e:cx899"
   "e2e:it893"
   "e2e:ia900"
+  "e2e:tr892"
   "ui:r4ui"
 )
 # どの組にも入っていないテストは失敗にする(新しいテストを足して SETS に書き忘れると、黙って流れない)
@@ -154,6 +155,7 @@ for group in "${SETS[@]}"; do
   export E2E_DB="$dir/e2e.db"
   (cd "$ROOT/.next/standalone" && PORT="$PORT" HOSTNAME=127.0.0.1 DATABASE_PATH="$E2E_DB" \
     APP_PASSWORD="$E2E_PASSWORD" API_TOKEN="$E2E_TOKEN" SESSION_SECRET="e2e-secret-e2e-secret-e2e-secret-12" VOICE_GAP_SEC=3 LIFELOG_WEATHER=off LIFELOG_PLACES_FILE="$ROOT/places/kanto.bin.gz" \
+    DUO_VIEW_KEY="e2e-view-key" DUO_BASE_URL="http://127.0.0.1:${DUO_MOCK_PORT:-4025}" \
     exec node server.js > "$dir/server.log" 2>&1) &
   pid=$!
   for _ in $(seq 1 30); do

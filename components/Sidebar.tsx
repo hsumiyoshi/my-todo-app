@@ -264,6 +264,15 @@ export default function Sidebar() {
           <span className="nav-label">もの・こと・人</span>
         </Link>
         <Link
+          href="/trade"
+          className={`nav-item ${pathname === "/trade" ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M1.5 13.5h13M2.5 11l3.5-4 3 2.5 4.5-6" />
+          </svg>
+          <span className="nav-label">トレード</span>
+        </Link>
+        <Link
           href="/okaeshi"
           className={`nav-item ${pathname === "/okaeshi" ? "active" : ""}`}
         >

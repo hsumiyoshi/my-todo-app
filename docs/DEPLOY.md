@@ -14,6 +14,8 @@ Docker イメージ1つで動く構成(Next.js standalone + SQLite)。
 | `APP_PASSWORD` | UI ログイン用パスワード。**未設定だと認証なしで公開されるので実環境では必須** |
 | `API_TOKEN` | AI / API クライアント用トークン。`openssl rand -hex 32` などで生成 |
 | `DATABASE_PATH` | SQLite の場所。Docker イメージでは `/data/todo.db` を設定済み |
+| `DUO_VIEW_KEY` | トレードの画面(#892)が、二人三脚のサーバーを読む「見る鍵」。二人三脚のサーバーに入れた値と同じ値を、人間が `fly secrets set` で入れる。無ければ、トレードの画面はつなぎ方の案内だけを出す |
+| `DUO_BASE_URL` | 二人三脚のサーバーの場所(省略可)。既定は `https://my-trade-little-overbrook-3439.fly.dev`。https だけを受ける(試しの 127.0.0.1 を除く) |
 
 ## 案1: Fly.io(推奨)
 

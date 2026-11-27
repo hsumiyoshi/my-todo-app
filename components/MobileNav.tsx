@@ -387,6 +387,16 @@ export default function MobileNav() {
               <span className="sheet-label">もの・こと・人</span>
             </Link>
             <Link
+              href="/trade"
+              className={`sheet-item ${current === "trade" ? "active" : ""}`}
+              onClick={() => setOpen(false)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M1.5 13.5h13M2.5 11l3.5-4 3 2.5 4.5-6" />
+              </svg>
+              <span className="sheet-label">トレード</span>
+            </Link>
+            <Link
               href="/okaeshi"
               className={`sheet-item ${current === "okaeshi" ? "active" : ""}`}
               onClick={() => setOpen(false)}

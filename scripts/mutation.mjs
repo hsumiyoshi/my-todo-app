@@ -2413,6 +2413,25 @@ const MUTANTS = [
   ["components/externalHref.ts", "&& !opensInApp(url) ? `x-safari-${url}` : url;", "? `x-safari-${url}` : url;", "#900: Claude のページも Safari に切り替える"],
   ["components/externalHref.ts", "u.hostname === \"claude.ai\" || u.hostname.endsWith(\".claude.ai\")", "u.hostname.includes(\"claude.ai\")", "#900: 名前の似たほかの場所も、簡易ブラウザで開く"],
   ["components/externalHref.ts", "return u.protocol === \"https:\" && (", "return (", "#900: https でない Claude のページも、簡易ブラウザで開く"],
+  // #892: トレードの記録と振り返り。二人三脚のサーバーを、開くたびに見る鍵で読む
+  ["lib/trade/client.ts", "if (calls.length >= LIMIT_PER_MIN) {", "if (false) {", "#892: 1分に6回を越えても、サーバーを読む"],
+  ["lib/trade/client.ts", "if (hit && now - hit.at < ttlMs) return", "if (false) return", "#892: 30秒の内も、サーバーを読み直す"],
+  ["lib/trade/client.ts", "if (now - deniedAt < 60_000) throw", "if (false) throw", "#892: 鍵が合わない時に、すぐ打ち直す"],
+  ["lib/trade/client.ts", "    deniedAt = now;\n", "", "#892: 鍵が合わなかった事を覚えない"],
+  ["lib/trade/client.ts", "headers: { Authorization: `Bearer ${cfg.key}` }", "headers: {}", "#892: 見る鍵を付けずに読む"],
+  ["lib/trade/client.ts", "if (u.protocol !== \"https:\" && !(", "if (false && !(", "#892: http の場所にも鍵を送る"],
+  ["lib/trade/client.ts", "if (hit) return { text: hit.text, at: hit.at, stale: true };\n    throw new TradeError(429", "throw new TradeError(429", "#892: 上限の時に、持っている古い物も返さない"],
+  ["lib/trade/model.ts", "s.replace(/\\d{5,}/g", "s.replace(/\\d{9,}/g", "#892: 8桁の口座の番号を伏せない"],
+  ["lib/trade/model.ts", "login: maskDigits(s(a.login))", "login: s(a.login)", "#892: 口座の番号の全部を画面に返す"],
+  ["lib/trade/model.ts", "ref: maskDigits(s(x.ref))", "ref: s(x.ref)", "#892: 知らせの番号に、口座の番号が残る"],
+  ["lib/trade/model.ts", "s + d.profit + d.commission + d.swap + d.fee", "s + d.profit", "#892: 手数料とスワップを損益に入れない"],
+  ["lib/trade/model.ts", "closed: outs.length > 0 && outVol >= inVol - 1e-9", "closed: outs.length > 0", "#892: 少しだけ閉じた売買を、閉じたと数える"],
+  ["lib/trade/model.ts", ".filter((r) => r.type === \"buy\" || r.type === \"sell\")", "", "#892: 入金の行を売買に数える"],
+  ["lib/trade/model.ts", "- offsetSec * 1000", "", "#892: サーバーの時刻を、そのまま UTC とする"],
+  ["lib/trade/model.ts", "    sl: num(p.sl) || null,\n", "    sl: num(p.sl),\n", "#892: 損切りの 0 を、値として出す"],
+  ["lib/trade/model.ts", "    if (!num(t)) continue;\n", "", "#892: 0 の値の桁も、値の桁に数える"],
+  ["components/tradeFormat.ts", "? n.toFixed(digits) : \"—\"", "? String(n) : \"—\"", "#892: 1.10000 を 1.1 と見せる"],
+  ["app/api/trade/[part]/route.ts", "if (actor !== \"human\") return", "if (false) return", "#892: AI の鍵で、トレードの画面の口を使える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
