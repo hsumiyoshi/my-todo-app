@@ -11,6 +11,8 @@
 import type { Actor } from "./auth";
 import { isWaitingOn, placeOf } from "./place";
 import { openPrerequisiteMap } from "./deps";
+import { reportedByMine } from "./transitions";
+export { reportedByMine };
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
   claimActive,
@@ -60,14 +62,6 @@ export function notDeferred(task: { scheduledDate: string | null; dueDate?: stri
 }
 
 /** 他のセッションが作業占有中か */
-/**
- * 報告したのが自分か、自分の作業用の子のセッション(#814 の C。「親の名前-札」と名乗る)か(#872)。
- * 子は報告すると終わる事が多い。報告への人間のコメントが子にだけ届き、受付の親が24分返せなかった(#831)
- */
-export function reportedByMine(reporter: string | null | undefined, me: Actor): boolean {
-  if (!reporter) return false;
-  return reporter === me || (me.startsWith("ai:") && reporter.startsWith(`${me}-`) && reporter.length > me.length + 1);
-}
 
 export function heldByOther(task: { claimedBy: string | null; claimedAt: string | null }, me: Actor): boolean {
   return !!task.claimedBy && task.claimedBy !== me && claimActive(task);

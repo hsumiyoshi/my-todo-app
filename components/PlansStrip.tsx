@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { actorInfo } from "./types";
-import { openTask } from "./taskActions";
+import { openTask, showToast } from "./taskActions";
 import { DueChip } from "./RowParts";
+import { THREE_ADD_EVENT, whoOf, type ThreeAddDetail } from "./planNext";
+import { PLAN_NEXT_REASON } from "@/lib/todayThree";
 
 export interface PlanStep {
   id: string;
@@ -17,6 +18,7 @@ export interface PlanStep {
   claimedBy: string | null;
   dueDate: string | null;
   blocked: boolean;
+  openPrereqs: string[];
 }
 
 export interface RunningPlan {
@@ -29,17 +31,13 @@ export interface RunningPlan {
   total: number;
   done: number;
   next: PlanStep | null;
+  /** その次の段(#878) */
+  after: PlanStep | null;
   steps: PlanStep[];
 }
 
 const OPEN_KEY = "todo:plans-open";
 
-/** 次の段を誰がやるか。AIは呼び名、名指しの無いAIは「AI(誰でも)」、それ以外は自分 */
-function whoOf(s: PlanStep): { label: string; ai: boolean } {
-  if (s.assigneeType !== "ai") return { label: "自分", ai: false };
-  const owner = s.assigneeId ?? (s.claimedBy?.startsWith("ai:") ? s.claimedBy.slice(3) : null);
-  return { label: owner ? actorInfo(`ai:${owner}`).label : "AI(誰でも)", ai: true };
-}
 
 /** 段の題名から、計画の名前と同じ頭の【名前】を外す(一覧で同じ言葉が並ぶため) */
 function stepTitle(plan: RunningPlan, s: PlanStep): string {
@@ -47,6 +45,46 @@ function stepTitle(plan: RunningPlan, s: PlanStep): string {
 }
 
 const STATUS_MARK: Record<string, string> = { done: "✓", doing: "◐", waiting: "?", inbox: "·", backlog: "·", todo: "○" };
+
+/** はじめに出す計画の数(#878)。今日の3つのすぐ下に置くので、スマホで長くならないよう、残りはたたむ */
+export const PLANS_SHOWN = 3;
+
+/** 自分が今すぐ始められる段か(「今日に入れる」を出す) */
+const startable = (s: PlanStep) => !s.blocked && s.assigneeType !== "ai" && (s.status === "todo" || s.status === "doing");
+
+/** 次の段を、今日の3つへ入れる(#878)。今日の3つが受け取り、決める前は案に、決めた後は3つに入れる */
+function addToday(plan: RunningPlan, s: PlanStep) {
+  const detail: ThreeAddDetail = { pick: { taskId: s.id, title: s.title, reason: PLAN_NEXT_REASON, category: null, goal: false } };
+  window.dispatchEvent(new CustomEvent(THREE_ADD_EVENT, { detail }));
+  if (detail.evening) showToast({ text: "夜は今日をしめる時間です。明日の朝の案に「計画の次の段」として出ます" });
+  else if (!detail.handled) showToast({ text: `今日の3つを読み込めませんでした。少し待ってから、もう一度押してください(${plan.title})`, tone: "error" });
+}
+
+/** 1つの段の1行(次・その次)。題名を押すと開く。誰がやるか・締切 */
+function StepLine({ label, plan, s, today, add }: { label: string; plan: RunningPlan; s: PlanStep; today: string; add?: boolean }) {
+  const who = whoOf(s);
+  return (
+    <span className={`plan-next ${label === "その次" ? "after" : ""}`}>
+      {label}:{" "}
+      <button className="plan-next-title" onClick={() => openTask(s.id)}>
+        {stepTitle(plan, s)}
+      </button>
+      ・<span className={who.ai ? "plan-who-ai" : undefined}>{who.label}</span>
+      {s.blocked && <span className="plan-step-blocked">前提待ち</span>}
+      {s.dueDate && (
+        <>
+          {" "}
+          <DueChip date={s.dueDate} today={today} />
+        </>
+      )}
+      {add && (
+        <button type="button" className="link-btn plan-add-today" onClick={() => addToday(plan, s)}>
+          今日に入れる
+        </button>
+      )}
+    </span>
+  );
+}
 
 /**
  * ホームの「走っている計画」(#214 → #227)。計画は登録せず、今あるタスクから見つける
@@ -57,6 +95,7 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
   // 畳んだかどうかを端末ごとに覚える(既定は開く)
   const [open, setOpen] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   useEffect(() => {
     try {
       if (localStorage.getItem(OPEN_KEY) === "0") setOpen(false);
@@ -86,9 +125,7 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
       </Link>
       {open && (
         <ul className="plans-list">
-          {plans.map((p) => {
-            const who = p.next ? whoOf(p.next) : null;
-            const due = p.next?.dueDate ?? p.dueDate;
+          {(all ? plans : plans.slice(0, PLANS_SHOWN)).map((p) => {
             const isOpen = expanded === p.key;
             return (
               <li key={p.key} className="plan-row">
@@ -106,21 +143,8 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
                   </span>
                   {p.done}/{p.total}
                 </span>
-                {p.next && (
-                  <span className="plan-next">
-                    次:{" "}
-                    <button className="plan-next-title" onClick={() => openTask(p.next!.id)}>
-                      {stepTitle(p, p.next)}
-                    </button>
-                    ・<span className={who?.ai ? "plan-who-ai" : undefined}>{who?.label}</span>
-                    {due && (
-                      <>
-                        {" "}
-                        <DueChip date={due} today={today} />
-                      </>
-                    )}
-                  </span>
-                )}
+                {p.next && <StepLine label="次" plan={p} s={p.next} today={today} add={startable(p.next)} />}
+                {p.after && <StepLine label="その次" plan={p} s={p.after} today={today} />}
                 {isOpen && (
                   <ol className="plan-steps">
                     {p.steps.map((s) => (
@@ -147,6 +171,13 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
               </li>
             );
           })}
+          {plans.length > PLANS_SHOWN && (
+            <li className="plan-row plan-more">
+              <button type="button" className="link-btn" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                {all ? "たたむ" : `ほかの計画 ${plans.length - PLANS_SHOWN}件を見る`}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </section>

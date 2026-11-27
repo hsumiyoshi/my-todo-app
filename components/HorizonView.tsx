@@ -307,6 +307,9 @@ export default function HorizonView() {
       {/* 締切超過・今日の候補・Inbox をその場で片付けさせる(#359)。今日済ませたら出さない */}
       {/* 今日の3つ(#730)。前の「今日の始め」のカードを置き換えた。今日の始めの画面へは、カードの下から行ける */}
       <TodayThree />
+      {/* 走っている計画(#878)。今日の3つのすぐ下に置き、計画ごとに「次」と「その次」を出す。
+          次の段は「今日に入れる」で、今日の3つへ入れられる。前は日付の点検の下にあり、日々の流れから外れていた */}
+      <PlansStrip plans={plans} today={today} />
       {/* テーマの枠(#640)。枠の時間に、そのテーマのタスクを、やる順に出す */}
       <FrameCard />
       {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}
@@ -359,7 +362,6 @@ export default function HorizonView() {
       )}
       {gapFilter && <p className="date-check-note">{GAP_NOTES[gapFilter]}</p>}
 
-      <PlansStrip plans={plans} today={today} />
 
       {stale.length === 0 && aiQueue > 0 && (
         <div className="radar">

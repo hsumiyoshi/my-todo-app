@@ -123,6 +123,25 @@ CREATE TABLE IF NOT EXISTS push_log (
   outcome TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_push_log_at ON push_log(at);
+-- 急ぎの知らせ(#877)。AI が出し、人間が「見た」を押すまで、画面の一番上に赤い帯で出す
+CREATE TABLE IF NOT EXISTS urgent_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  seen_at TEXT,
+  seen_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_urgent_alerts_seen ON urgent_alerts(seen_at);
+CREATE INDEX IF NOT EXISTS idx_urgent_alerts_actor ON urgent_alerts(actor, created_at);
+-- AI がタスクの人間のコメントを読んだ時刻(#879)。読まずに別の件を書くと、人間のコメントが答えた事になって消えていた
+CREATE TABLE IF NOT EXISTS ai_reads (
+  task_id TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (task_id, actor)
+);
 
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

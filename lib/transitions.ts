@@ -89,6 +89,18 @@ export function isReportPending(row: { status: string; reportedAt?: string | nul
   return row.status === "doing" && !!row.reportedAt;
 }
 
+/**
+ * 報告したのが自分か、自分の作業用の子のセッション(#814 の C。「親の名前-札」と名乗る)か(#872)。
+ * 子は報告すると終わる事が多い。報告への人間のコメントが子にだけ届き、受付の親が24分返せなかった(#831)
+ */
+export function reportedByMine(reporter: string | null | undefined, me: string): boolean {
+  if (!reporter) return false;
+  return reporter === me || (me.startsWith("ai:") && reporter.startsWith(`${me}-`) && reporter.length > me.length + 1);
+}
+
+/** 報告待ちの間も、報告したAI(と受付の親)が直せる欄(#876)。コメントで届いた詳しい事を写すため */
+export const REPORT_PENDING_EDITABLE = ["description", "steps"] as const;
+
 export function planTransition({ existing, next, actor, now }: TransitionInput): TransitionPlan {
   const who = actorKind(actor);
   const changes: Record<string, unknown> = {};

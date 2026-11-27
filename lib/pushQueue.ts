@@ -54,7 +54,7 @@ function setLastBundle(now: Date): void {
 
 /** 記録に残す結果。sent = すぐ送った / held_* = 持った / seen = 見たので捨てた / late = 後から1通で送った / bundled = まとめに入れた / push = まとめの通知そのもの */
 export type PushOutcome = "sent" | "held_active" | "held_bundle" | "seen" | "late" | "bundled" | "push";
-function log(kind: PushKind | "bundle", outcome: PushOutcome, now: Date): void {
+function log(kind: PushKind | "bundle" | "alert", outcome: PushOutcome, now: Date): void {
   getDb().run(sql`INSERT INTO push_log (at, kind, outcome) VALUES (${now.toISOString()}, ${kind}, ${outcome})`);
 }
 
@@ -149,6 +149,17 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
   log(kind, `held_${hold}` as PushOutcome, now);
   schedule(now);
   return decision;
+}
+
+/**
+ * 急ぎの知らせ(#877)を、すぐ送る。まとめず、画面を見ている最中でも持たず、見た事にして捨てない。
+ * 数は lib/alerts.ts が絞る(AI 1つにつき、直近24時間に5件まで)。送った事は push_log に残す
+ */
+export async function sendAlertNow(payload: PushPayload, now: Date = new Date()): Promise<boolean> {
+  if (!transport.enabled()) return false;
+  log("alert", "sent", now);
+  await transport.send(payload).catch(() => 0);
+  return true;
 }
 
 let flushing = false;

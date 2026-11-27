@@ -99,11 +99,20 @@ export function linksGoal(t: Pick<ThreeTask, "id" | "title">, goals: Goal[]): Go
   return goals.find((g) => g.taskId === t.id || (g.plan !== null && plan !== null && g.plan === plan)) ?? null;
 }
 
+/** 計画の次の段の理由(#878)。走っている計画の次の段で、前提が済み、自分が今すぐ始められる物 */
+export const PLAN_NEXT_REASON = "計画の次の段";
+
 /**
  * 案に入れる理由と順位。小さいほど先。案に入れない物は null。
- * 提案の順: 締切が近い物 → 今日の予定 → 昨日の残り → 今週の目標につながる物 → 作業中 → 優先度の高い物
+ * 提案の順: 締切が近い物 → 今日の予定 → 昨日の残り → 今週の目標につながる物 → 計画の次の段(#878) → 作業中 → 優先度の高い物
  */
-export function rankOf(t: ThreeTask, date: string, leftover: Set<string>, goals: Goal[]): { rank: number; reason: string } | null {
+export function rankOf(
+  t: ThreeTask,
+  date: string,
+  leftover: Set<string>,
+  goals: Goal[],
+  planNext: Set<string> = new Set()
+): { rank: number; reason: string } | null {
   if (t.dueDate && t.dueDate <= addDays(date, 3)) {
     return { rank: 0, reason: t.dueDate < date ? `締切超過 ${md(t.dueDate)}` : t.dueDate === date ? "締切 今日" : `締切 ${md(t.dueDate)}` };
   }
@@ -113,6 +122,8 @@ export function rankOf(t: ThreeTask, date: string, leftover: Set<string>, goals:
   if (t.scheduledDate && t.scheduledDate <= date) return { rank: 1, reason: t.scheduledDate === date ? "今日の予定" : `予定 ${md(t.scheduledDate)} から` };
   if (leftover.has(t.id)) return { rank: 2, reason: "昨日の残り" };
   if (linksGoal(t, goals)) return { rank: 3, reason: "今週の目標" };
+  // 日付の無い計画の段は、ほかの理由では案に出なかった。少し先を見ながら選べるよう、候補に入れる(#878)
+  if (planNext.has(t.id)) return { rank: 3.5, reason: PLAN_NEXT_REASON };
   if (t.status === "doing") return { rank: 4, reason: "作業中" };
   if (t.priority !== null && t.priority <= 1) return { rank: 5, reason: `優先度 P${t.priority}` };
   if (t.dueDate && t.dueDate <= addDays(date, 7)) return { rank: 6, reason: `締切 ${md(t.dueDate)}` };
@@ -125,12 +136,21 @@ export function rankOf(t: ThreeTask, date: string, leftover: Set<string>, goals:
  */
 export function suggest(
   tasks: ThreeTask[],
-  ctx: { date: string; leftover: string[]; weekGoals: Goal[]; dumps: (string | OpenDump)[]; categoryOf: (t: ThreeTask) => string | null }
+  ctx: {
+    date: string;
+    leftover: string[];
+    weekGoals: Goal[];
+    dumps: (string | OpenDump)[];
+    categoryOf: (t: ThreeTask) => string | null;
+    /** 走っている計画の次の段で、自分が今すぐ始められる物(#878) */
+    planNext?: string[];
+  }
 ): { picks: ThreePick[]; more: ThreePick[] } {
   const leftover = new Set(ctx.leftover);
+  const planNext = new Set(ctx.planNext ?? []);
   const ranked = tasks
     .filter(mine)
-    .map((t) => ({ t, r: rankOf(t, ctx.date, leftover, ctx.weekGoals) }))
+    .map((t) => ({ t, r: rankOf(t, ctx.date, leftover, ctx.weekGoals, planNext) }))
     .filter((x): x is { t: ThreeTask; r: { rank: number; reason: string } } => x.r !== null)
     .sort(
       (a, b) =>

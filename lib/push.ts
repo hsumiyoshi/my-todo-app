@@ -10,6 +10,8 @@ export interface PushPayload {
   url?: string;
   /** 同じtagの通知は上書きされる */
   tag?: string;
+  /** 押すまで消えない通知にする(急ぎの知らせ。#877)。端末が対応している時だけ効く */
+  sticky?: boolean;
 }
 
 let vapidConfigured: boolean | null = null;

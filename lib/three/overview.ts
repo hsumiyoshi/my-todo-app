@@ -3,6 +3,7 @@ import { getDb } from "../db";
 import { categoryOf } from "../frameRules";
 import { getFrameSettings } from "../frames";
 import { planLabel } from "../planLabel";
+import { readyNextSteps, runningPlans, unlocksFor, type NextStep } from "../plans";
 import { tasks } from "../schema";
 import { themeOverview } from "../themes";
 import { addDays, DUMP_KEEP_DAYS, openDumps, suggest, weekOf, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
@@ -36,6 +37,11 @@ export interface ThreeOverview {
   suggestion: { picks: ThreePick[]; more: ThreePick[] } | null;
   weekGoals: Goal[];
   yearGoals: Goal[];
+  /**
+   * 3つと候補のタスクごとの、済んだら次にやる段(#878)。走っている計画の段だけ。
+   * 今日の1つが、計画のどこを進めるのかを見せる(「済むと → 次: 〇〇」)
+   */
+  unlocks: Record<string, NextStep>;
   /** 朝と日中(夜でない時)。先週の結果と、テーマごとの今週の目標の候補。出すかどうかは画面が決める(月曜か、その週に初めて開いた朝) */
   weekPrompt: { lastWeek: WeekResult; candidates: Record<string, GoalCandidate[]> } | null;
 }
@@ -71,6 +77,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
   const weekGoals = listGoals("week", weekStart);
   const yearGoals = listGoals("year", year);
 
+  const plans = runningPlans();
   let suggestion: ThreeOverview["suggestion"] = null;
   if (!plan?.decidedAt) {
     const rows = getDb().select().from(tasks).where(notInArray(tasks.status, ["done", "archived"])).all();
@@ -103,8 +110,18 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
         const i = info.get(t.id);
         return i ? categoryOf(i, settings) : null;
       },
+      planNext: readyNextSteps(plans),
     });
   }
+  // 3つ・案・候補に加え、走っている計画の次の段も(ホームの「今日に入れる」で入った時に、すぐ出せるように)
+  const unlocks = unlocksFor(
+    [
+      ...pickIds(plan),
+      ...[...(suggestion?.picks ?? []), ...(suggestion?.more ?? [])].map((p) => p.taskId).filter((x): x is string => !!x),
+      ...plans.map((p) => p.next?.id).filter((x): x is string => !!x),
+    ],
+    plans
+  );
 
   const yesterday =
     prev?.decidedAt && prev.picks.length
@@ -149,6 +166,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
     suggestion,
     weekGoals,
     yearGoals,
+    unlocks,
     weekPrompt,
   };
 }

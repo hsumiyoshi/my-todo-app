@@ -1,3 +1,4 @@
+import AlertBand from "./AlertBand";
 import AliasLoader from "./AliasLoader";
 import CaptureFab from "./CaptureFab";
 import CommandPalette from "./CommandPalette";
@@ -23,6 +24,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <main className="content">
         <div className="content-inner">
+          {/* 急ぎの知らせ(#877)。どの画面でも一番上に出し、「見た」を押すまで消さない */}
+          <AlertBand />
           <OfflineBanner />
           {/* ホームとAI画面以外で開いた時も、今日の3つを1行で出す(#730。前は今日の始めの1行。#359) */}
           <ThreeBanner />

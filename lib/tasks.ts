@@ -22,7 +22,8 @@ import {
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
-import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition } from "./transitions";
+import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition, REPORT_PENDING_EDITABLE, reportedByMine } from "./transitions";
+import { markRead, unreadHumanComments, unreadMessage } from "./aiReads";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 import { normText, searchTokens } from "./graphSearch";
@@ -831,7 +832,7 @@ export function latestReviewResult(id: string): string | null {
 }
 
 /** 報告待ちにAIが触ろうとした時の案内(#459) */
-export const REPORT_PENDING_MESSAGE = "報告済みで、人間が選ぶのを待っています。人間が選ぶまで、状態も欄も動かせません。補足は add_comment で書いてください";
+export const REPORT_PENDING_MESSAGE = "報告済みで、人間が選ぶのを待っています。人間が選ぶまで、状態も欄も動かせません。補足は add_comment で書いてください(報告したAIは、コメントで届いた詳しい事を、説明と手順の欄にだけ写せます。#876)";
 
 /** 自動承認の記録者。#268 で自動承認をやめたので、前の記録にだけ残る。判断済みでも差し戻せる */
 export const AUTO_REVIEWER = "policy:auto";
@@ -1491,9 +1492,14 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
       throw new ValidationError("このタスクの計画は、人間がテーマのページで手で直しました。題名の頭の【名前】と親は変えられません(変えたい時は ask_human で提案してください)");
     }
   }
-  // 報告待ち(#459)は人間が選ぶまで、AIは状態も欄も動かさない(報告と違う中身を人間が選ぶことになる)
+  // 報告待ち(#459)は人間が選ぶまで、AIは状態も欄も動かさない(報告と違う中身を人間が選ぶことになる)。
+  // ただし、報告したAI(と受付の親)は、説明と手順の欄だけ直せる(#876)。報告の後にコメントで届いた日時・場所を、
+  // 説明に写せなかった(#684)。人間はタスクを開くと、まず説明を読む。状態・担当・期限・受け入れ条件は動かさない
   if (isReportPending(existing) && Object.keys(patch).length > 0) {
-    throw new ValidationError(REPORT_PENDING_MESSAGE);
+    const copyOnly =
+      reportedByMine(existing.reportedBy, actor) &&
+      Object.keys(patch).every((k) => (REPORT_PENDING_EDITABLE as readonly string[]).includes(k));
+    if (!copyOnly) throw new ValidationError(REPORT_PENDING_MESSAGE);
   }
   // 検収済み(人間の承認・自動承認・差し戻しの引き継ぎ)の完了を、AIは戻さない。戻すと承認の記録が消える
   if (
@@ -2215,7 +2221,14 @@ export function assertText(value: unknown, field: string, max: number, required 
 /** 完了報告・回答の記録の上限(本文の上限 20,000 に、接頭辞と質問の引用の分を足す) */
 export const RECORD_MAX = 21_000;
 
-export function addComment(id: string, text: string, actor: Actor, kind?: CommentKind): boolean {
+export function addComment(
+  id: string,
+  text: string,
+  actor: Actor,
+  kind?: CommentKind,
+  // requireRead: 最後に読んだ後に届いた人間のコメントがあれば断る(#879。MCP の add_comment だけが渡す)
+  opts: { requireRead?: boolean } = {}
+): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -2225,6 +2238,15 @@ export function addComment(id: string, text: string, actor: Actor, kind?: Commen
   // 占有しているAIへの申し送りとして記録する(kind: note)。人間への返事にも、AIの受け取りにも数えない
   const relay = !kind && heldByOtherAi(existing, actor);
   if (!relay) assertNotHeldByOther(existing, actor, "comment");
+  // 読まずに書くと、別の件でも人間のコメントへの返事に数え、未応答の欄から消えた(#879)。
+  // 断って、届いたコメントを見せる。見せた時点で読んだとし、書き直しは通す
+  if (opts.requireRead && !relay && !kind && actor.startsWith("ai:")) {
+    const unread = unreadHumanComments(id, actor);
+    if (unread.length) {
+      markRead([id], actor);
+      throw new ValidationError(unreadMessage(unread));
+    }
+  }
   // 人間が書いた後のAIの発言は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
   const replying = !relay && actor.startsWith("ai:") && !kind && humanAwaitsReply(id);
   logActivity(

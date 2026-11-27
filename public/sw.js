@@ -75,6 +75,8 @@ self.addEventListener("push", (event) => {
     body: data.body || "",
     icon: "/icons/icon-192.png",
     tag: data.tag || undefined,
+    // 急ぎの知らせ(#877)は、押すまで消さない(対応している端末だけ)
+    requireInteraction: !!data.sticky,
     data: { url: data.url || "/" },
   };
   event.waitUntil(self.registration.showNotification(title, options));

@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "./db";
 import { notificationLog, taskDeps, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
-import { notifyHuman } from "./pushQueue";
+import { notifyHuman, sendAlertNow } from "./pushQueue";
 import type { Task } from "./tasks";
 import { aiDisplayName, getAiAliases } from "./aliases";
 
@@ -135,6 +135,20 @@ export function notifyReply(task: { id: string; seq: number | null; title: strin
     body: `#${task.seq} ${task.title}\n${firstLine(text)}`,
     url: threadUrl(task.id, actor),
     tag: `reply-${task.id}`,
+  }).catch(() => {});
+}
+
+/**
+ * 急ぎの知らせ(#877)を、人間の端末へすぐ送る。返信と違い、まとめず、見た事にして捨てない。
+ * 知らせごとに tag を分け、ほかの通知や前の知らせに上書きされないようにする
+ */
+export function notifyAlert(alertId: number, task: { id: string; seq: number | null; title: string }, actor: string, text: string): void {
+  void sendAlertNow({
+    title: `🚨 急ぎ: ${aiLabel(actor)}`,
+    body: `#${task.seq} ${task.title}\n${firstLine(text)}`,
+    url: threadUrl(task.id, actor),
+    tag: `alert-${alertId}`,
+    sticky: true,
   }).catch(() => {});
 }
 

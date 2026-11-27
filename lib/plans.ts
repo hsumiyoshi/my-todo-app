@@ -32,6 +32,8 @@ export interface PlanStep {
   scheduledDate: string | null;
   /** 済んでいない前提がある */
   blocked: boolean;
+  /** 済んでいない前提の番号(ID)。この段の前提が、どれで解けるかを見る(#878) */
+  openPrereqs: string[];
 }
 
 export interface RunningPlan {
@@ -47,6 +49,8 @@ export interface RunningPlan {
   done: number;
   /** 次にやる段: 前提が済んでいる、まだ済んでいない段のうち、締切が近い物 */
   next: PlanStep | null;
+  /** その次の段(#878): 次の段が済むと始められる段。ホームで「次」と並べ、少し先を見せる */
+  after: PlanStep | null;
   /** 段の一覧(作った順) */
   steps: PlanStep[];
 }
@@ -111,11 +115,13 @@ function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[
     claimedBy: n.claimedBy,
     dueDate: n.dueDate,
     scheduledDate: n.scheduledDate,
-    blocked: (prereq.get(n.id) ?? []).some((p) => {
+    blocked: false,
+    openPrereqs: (prereq.get(n.id) ?? []).filter((p) => {
       const st = statusOf.get(p);
       return st !== undefined && st !== "done" && st !== "archived";
     }),
   }));
+  for (const s of steps) s.blocked = s.openPrereqs.length > 0;
   const open = steps.filter((s) => !isDone(s.status));
   // 親子は作った順の最初の段。それ以外は、前提の済んだ段のうち締切が近い物(同じなら作った順)
   const ready = kind === "parent" ? open : open.filter((s) => !s.blocked);
@@ -125,7 +131,7 @@ function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[
       ? pool[0]
       : [...pool].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.step - b.step)[0];
   const dues = list.map((s) => s.dueDate).filter((d): d is string => !!d);
-  return {
+  const plan: RunningPlan = {
     key,
     kind,
     title,
@@ -135,8 +141,110 @@ function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[
     total: list.length,
     done,
     next: next ?? null,
+    after: null,
     steps,
   };
+  plan.after = plan.next ? afterStep(plan, plan.next.id) : null;
+  return plan;
+}
+
+const byDueThenStep = (a: PlanStep, b: PlanStep) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.step - b.step;
+
+/**
+ * 段 id が済んだら、次にやる段(#878)。今日の3つの「済むと → 次」と、ホームの「その次」に使う。
+ * - 親子: 作った順で、その段より後の、まだ済んでいない最初の段
+ * - それ以外: その段の前提(さかのぼって全部)は、その段より先に済むので、済んだ物として見る。その上で、
+ *   1. その段を前提に持ち、ほかの前提が全部済む段
+ *   2. その段を前提に持つが、ほかの前提も待つ段(blocked のまま返す)
+ *   3. 前提の済んだ、ほかの段
+ *   の順に、締切が近い物(同じなら作った順)。次の段の選び方(build)と同じ並べ方にする
+ */
+export function afterStep(plan: Pick<RunningPlan, "kind" | "steps">, id: string): PlanStep | null {
+  const x = plan.steps.find((s) => s.id === id);
+  if (!x) return null;
+  if (plan.kind === "parent") return plan.steps.find((s) => !isDone(s.status) && s.id !== id && s.step > x.step) ?? null;
+  const byId = new Map(plan.steps.map((s) => [s.id, s]));
+  // その段と、その段の前提(計画の中をさかのぼる)。どれも、その段が済む時には済んでいる
+  const before = new Set<string>([id]);
+  const stack = [...x.openPrereqs];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (before.has(cur)) continue;
+    before.add(cur);
+    stack.push(...(byId.get(cur)?.openPrereqs ?? []));
+  }
+  const open = plan.steps.filter((s) => !isDone(s.status) && !before.has(s.id));
+  const waitsOnX = open.filter((s) => s.openPrereqs.includes(id));
+  const freed = waitsOnX.filter((s) => s.openPrereqs.every((p) => before.has(p))).sort(byDueThenStep);
+  const ready = open.filter((s) => s.openPrereqs.every((p) => before.has(p))).sort(byDueThenStep);
+  return freed[0] ?? waitsOnX.sort(byDueThenStep)[0] ?? ready[0] ?? null;
+}
+
+/** 段 id の前提を、計画の中でさかのぼって全部(済んでいない物だけ) */
+function prereqsOf(plan: Pick<RunningPlan, "steps">, id: string): Set<string> {
+  const byId = new Map(plan.steps.map((s) => [s.id, s]));
+  const out = new Set<string>();
+  const stack = [...(byId.get(id)?.openPrereqs ?? [])];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (out.has(cur)) continue;
+    out.add(cur);
+    stack.push(...(byId.get(cur)?.openPrereqs ?? []));
+  }
+  return out;
+}
+
+/** 「済むと → 次」の1行に出す物(#878) */
+export interface NextStep {
+  id: string;
+  seq: number | null;
+  /** 段の題名(計画の頭の【名前】は外す) */
+  title: string;
+  /** 計画の名前 */
+  plan: string;
+  assigneeType: string | null;
+  assigneeId: string | null;
+  claimedBy: string | null;
+  /** ほかにも済んでいない前提がある */
+  blocked: boolean;
+}
+
+/** 段の題名から、計画の名前と同じ頭の【名前】を外す(同じ言葉が並ぶため) */
+export const stepTitleOf = (plan: Pick<RunningPlan, "kind">, title: string) => (plan.kind === "label" ? title.replace(/^\s*【[^】]*】\s*/, "") : title);
+
+/**
+ * タスクごとに、済んだら次にやる段(#878)。走っている計画の段だけ。計画に入っていないタスクと、次の段が無い物は入らない
+ */
+export function unlocksFor(ids: string[], plans: RunningPlan[] = runningPlans()): Record<string, NextStep> {
+  const want = new Set(ids);
+  const out: Record<string, NextStep> = {};
+  for (const p of plans) {
+    for (const s of p.steps) {
+      if (!want.has(s.id) || out[s.id]) continue;
+      const a = afterStep(p, s.id);
+      if (!a) continue;
+      out[s.id] = {
+        id: a.id,
+        seq: a.seq,
+        title: stepTitleOf(p, a.title),
+        plan: p.title,
+        assigneeType: a.assigneeType,
+        assigneeId: a.assigneeId,
+        claimedBy: a.claimedBy,
+        // その段のほかにも、済んでいない前提を待つ(計画の外の前提を含む)
+        blocked: a.openPrereqs.some((q) => q !== s.id && !prereqsOf(p, s.id).has(q)),
+      };
+    }
+  }
+  return out;
+}
+
+/** 計画の次の段のうち、自分が今すぐ始められる物(#878)。今日の3つの候補に「計画の次の段」として足す */
+export function readyNextSteps(plans: RunningPlan[] = runningPlans()): string[] {
+  return plans
+    .map((p) => p.next)
+    .filter((n): n is PlanStep => !!n && !n.blocked && n.assigneeType !== "ai" && (n.status === "todo" || n.status === "doing"))
+    .map((n) => n.id);
 }
 
 /** 走っている計画。並びは、次の段の締切が近い順 */

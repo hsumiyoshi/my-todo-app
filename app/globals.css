@@ -1761,6 +1761,19 @@ textarea.title-input {
   color: var(--ai-text);
 }
 
+/* その次の段(#878)。次の段の下の行に、同じ列で並べる */
+.plan-next.after {
+  grid-column: 3;
+}
+.plan-add-today {
+  margin-left: 8px;
+  font-size: var(--fs-sm, var(--fs-xs));
+}
+.plan-more > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 /* 段の一覧(題名を押すと開く) */
 .plan-steps {
   grid-column: 1 / -1;
@@ -1827,6 +1840,17 @@ textarea.title-input {
   .plan-next {
     grid-column: 1 / -1;
     margin-bottom: 6px;
+  }
+  /* その次も、スマホでは1行を使う(列を3つ目に置くと、題名の列が1文字の幅まで細った) */
+  .plan-next.after {
+    grid-column: 1 / -1;
+  }
+  /* 次とその次を詰めて読ませる */
+  .plan-next:has(+ .plan-next.after) {
+    margin-bottom: 0;
+  }
+  .plan-add-today {
+    min-height: 32px;
   }
 }
 
@@ -4550,6 +4574,72 @@ button.waiting-line.question:hover {
 .offline-banner .ghost-btn {
   margin-left: auto;
   color: var(--accent);
+}
+
+/* 急ぎの知らせ(#877)。どの画面でも一番上に出す。「見た」を押すまで消さない */
+.alert-band {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.alert-band-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-left: 4px solid var(--danger);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+}
+.alert-band-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--danger-strong);
+}
+.alert-band-time {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.alert-band-text {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.alert-band-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.alert-band-open {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.alert-band-seen {
+  margin-left: auto;
+  min-height: 36px;
+  padding: 4px 16px;
+  border: 1px solid var(--danger-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--danger-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+.alert-band-seen:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 /* 1タップ完了の丸ボタン: 長押しで文字選択やメニューが出ないようにする */
@@ -14111,6 +14201,45 @@ span.three-title {
   font-size: var(--fs-sm);
   color: var(--me-text);
   overflow-wrap: anywhere;
+}
+/* 済んだら次にやる段(#878) */
+.three-next {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.three-next-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.three-next-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.three-next-wait {
+  margin-left: 4px;
+}
+/* ほかの欄から入れる1つが、3つ埋まっていた時の問い(#878) */
+.three-incoming {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.three-swap-in {
+  font-weight: 600;
 }
 .three-actions {
   display: flex;
