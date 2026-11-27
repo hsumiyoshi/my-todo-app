@@ -15470,3 +15470,295 @@ span.three-title {
     align-items: start;
   }
 }
+
+/* ===== #892: トレードの記録と振り返り(二人三脚のサーバーを開くたびに読む) ===== */
+.tr-wrap {
+  max-width: 1100px;
+  margin: 0 auto 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tr-lead,
+.tr-note,
+.tr-empty,
+.tr-meta {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.tr-error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+.tr-card {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.tr-h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+.tr-at {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.tr-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.tr-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.tr-stats span {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.tr-stats b {
+  font-size: var(--fs-xl);
+  font-variant-numeric: tabular-nums;
+}
+.tr-stats small {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.tr-stats .line.warn {
+  box-shadow: inset 0 0 0 2px var(--warning);
+}
+.tr-stats .line.warn small {
+  color: var(--warning-text);
+  font-weight: 700;
+}
+.tr-wrap .pos {
+  color: var(--viz-good, var(--text));
+}
+.tr-wrap .neg {
+  color: var(--danger);
+}
+.tr-warn-text {
+  margin-left: 8px;
+  color: var(--warning-text);
+}
+.tr-chart {
+  margin: 0;
+}
+.tr-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+.tr-equity {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.tr-balance {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.tr-floor line {
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+}
+.tr-floor text,
+.tr-axis {
+  font-size: 11px;
+  fill: var(--text-2);
+}
+.tr-floor.danger line {
+  stroke: var(--danger);
+}
+.tr-floor.warn line {
+  stroke: var(--warning);
+}
+.tr-floor.good line {
+  stroke: var(--viz-good, var(--accent));
+}
+.tr-hover line {
+  stroke: var(--text-3);
+  stroke-width: 1;
+}
+.tr-hover circle {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.tr-chart-cap {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.tr-scroll {
+  overflow-x: auto;
+}
+.tr-now {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.tr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tr-table th,
+.tr-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.tr-table th {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.tr-table tr.order td {
+  color: var(--text-2);
+}
+.tr-trades {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tr-trade {
+  border-top: 1px solid var(--border);
+}
+.tr-trade-head {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr) 3em 3.5em 6.5em;
+  gap: 2px 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 7px 2px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.tr-trade-sym {
+  font-weight: 700;
+}
+.tr-trade-pnl {
+  text-align: right;
+}
+.tr-trade-sub {
+  grid-column: 2 / -1;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.tr-trade.open .tr-trade-pnl {
+  color: var(--text-2);
+}
+.tr-review {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.tr-review-text {
+  margin: 0;
+  font-size: var(--fs-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tr-measures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.tr-week h3 {
+  margin: 8px 0 4px;
+  font-size: var(--fs-md);
+}
+.tr-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 6px 14px;
+}
+.tr-note-sym summary {
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tr-note-sym p {
+  margin: 4px 0 0 14px;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.tr-label {
+  margin-right: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-3);
+}
+.tr-glossary {
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+}
+.tr-glossary dt {
+  font-weight: 700;
+}
+.tr-glossary dd {
+  margin: 0 0 6px;
+  color: var(--text-2);
+}
+.tr-alerts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.tr-alerts li {
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.tr-alerts span {
+  color: var(--text-3);
+}
+@media (max-width: 700px) {
+  .tr-trade-head {
+    grid-template-columns: minmax(0, 1fr) 3em 6em;
+  }
+  .tr-trade-when {
+    grid-column: 1 / -1;
+    font-size: var(--fs-xs);
+    color: var(--text-3);
+  }
+  .tr-trade-head > span:nth-child(4) {
+    display: none;
+  }
+  .tr-trade-sub {
+    grid-column: 1 / -1;
+  }
+}
