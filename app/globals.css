@@ -5819,6 +5819,9 @@ button.horizon-head {
 /* タスク詳細の中の質問カード(判断待ち) */
 .detail-questions {
   display: grid;
+  /* 列の幅を、中の一番長い物(長いリンク・表・コード)に合わせない(#886)。
+     合わせると、報告の枠がスマホの幅を越え、文と「完了にする」などの右が切れた */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 10px 0;
 }
