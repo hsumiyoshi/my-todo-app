@@ -54,7 +54,11 @@ await p.screenshot({ path: `${SP}/ai814-wait.png` });
 // C: 作業用の子のセッション(親の名前-札)が着手する。受付の start_session に出て、画面は親の呼び名に札を添える
 const claimed = await mcp(`${DEV}-work`, "claim_task", { task_id: task.id });
 check("C: a child session claims the parent's task", claimed.claimed === true, JSON.stringify(claimed).slice(0, 160));
-await mcp(`${DEV}-work`, "add_comment", { id: task.id, text: "作業用のセッションで進めます" });
+// #879: 子は人間の2件をまだ読んでいない。読まずに書くと断り、届いたコメントを見せる。見た後の書き直しは通る
+const refused = await mcp(`${DEV}-work`, "add_comment", { id: task.id, text: "作業用のセッションで進めます" });
+check("#879: an unread human comment blocks the comment and is shown", (refused.error ?? "").includes("一つ目の指示") && (refused.error ?? "").includes("二つ目の指示"), JSON.stringify(refused).slice(0, 160));
+const resent = await mcp(`${DEV}-work`, "add_comment", { id: task.id, text: "作業用のセッションで進めます" });
+check("#879: the rewrite after seeing them goes through", resent.ok === true, JSON.stringify(resent).slice(0, 160));
 const s2 = await mcp(DEV, "start_session", {});
 check("C: the parent sees the task in workers", (s2.workers ?? []).some((w) => w.seq === task.seq && w.claimedBy === `ai:${DEV}-work`), JSON.stringify(s2.workers));
 await p.goto(`${B}/tasks/${task.id}`);

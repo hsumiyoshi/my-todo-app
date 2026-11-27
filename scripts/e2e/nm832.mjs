@@ -30,6 +30,8 @@ const human = async (method, path, data) =>
 // 人間が事業AI に頼み、事業AI が答えただけで、24時間後に名指しが外れた形を作る(外す処理と同じ記録を書く)
 const { task } = await human("POST", "/api/tasks", { title: "NM832 部品を注文する", status: "todo", assigneeType: "ai", assigneeId: BIZ });
 await human("POST", `/api/tasks/${task.id}/comments`, { text: "どうつなぐの?" });
+// start_session で人間のコメントを受け取ってから答える(#879。読まずに書くと断る。start_session が返した物は読んだとする)
+await mcp(BIZ, "start_session", {});
 await mcp(BIZ, "add_comment", { id: task.id, text: "線でつなぎます" });
 {
   const db = new Database(DB);

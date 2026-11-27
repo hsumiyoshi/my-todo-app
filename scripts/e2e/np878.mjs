@@ -139,6 +139,11 @@ try {
   check("6 スマホで横にはみ出さない", wide <= 0, String(wide));
   const ml = await linesOf(m.p, "NP878 計画甲");
   check("6 スマホでも次とその次", ml.length === 2, JSON.stringify(ml));
+  // 題名の列が細らない(その次を3つ目の列に置くと、題名が1文字ずつの縦書きになった)
+  const tw = await m.p.locator(".plans-list .plan-title", { hasText: "NP878 計画甲" }).evaluate((el) => el.getBoundingClientRect().width);
+  check("6 スマホで題名の列が細らない", tw > 150, String(tw));
+  const aw = await m.p.evaluate(() => [...document.querySelectorAll(".plans-list .plan-next.after")].map((el) => el.getBoundingClientRect().left));
+  check("6 スマホでその次は行の左から", aw.every((x) => x < 40), JSON.stringify(aw.slice(0, 3)));
   await m.p.locator(".plans-strip").scrollIntoViewIfNeeded();
   await m.p.screenshot({ path: `${SP}/np878-phone.png` });
   await m.ctx.close();

@@ -113,8 +113,13 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
       planNext: readyNextSteps(plans),
     });
   }
+  // 3つ・案・候補に加え、走っている計画の次の段も(ホームの「今日に入れる」で入った時に、すぐ出せるように)
   const unlocks = unlocksFor(
-    [...pickIds(plan), ...[...(suggestion?.picks ?? []), ...(suggestion?.more ?? [])].map((p) => p.taskId).filter((x): x is string => !!x)],
+    [
+      ...pickIds(plan),
+      ...[...(suggestion?.picks ?? []), ...(suggestion?.more ?? [])].map((p) => p.taskId).filter((x): x is string => !!x),
+      ...plans.map((p) => p.next?.id).filter((x): x is string => !!x),
+    ],
     plans
   );
 

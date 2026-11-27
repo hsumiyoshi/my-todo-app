@@ -23,6 +23,7 @@ import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
 import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition, REPORT_PENDING_EDITABLE, reportedByMine } from "./transitions";
+import { markRead, unreadHumanComments, unreadMessage } from "./aiReads";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 import { normText, searchTokens } from "./graphSearch";
@@ -2220,7 +2221,14 @@ export function assertText(value: unknown, field: string, max: number, required 
 /** 完了報告・回答の記録の上限(本文の上限 20,000 に、接頭辞と質問の引用の分を足す) */
 export const RECORD_MAX = 21_000;
 
-export function addComment(id: string, text: string, actor: Actor, kind?: CommentKind): boolean {
+export function addComment(
+  id: string,
+  text: string,
+  actor: Actor,
+  kind?: CommentKind,
+  // requireRead: 最後に読んだ後に届いた人間のコメントがあれば断る(#879。MCP の add_comment だけが渡す)
+  opts: { requireRead?: boolean } = {}
+): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -2230,6 +2238,15 @@ export function addComment(id: string, text: string, actor: Actor, kind?: Commen
   // 占有しているAIへの申し送りとして記録する(kind: note)。人間への返事にも、AIの受け取りにも数えない
   const relay = !kind && heldByOtherAi(existing, actor);
   if (!relay) assertNotHeldByOther(existing, actor, "comment");
+  // 読まずに書くと、別の件でも人間のコメントへの返事に数え、未応答の欄から消えた(#879)。
+  // 断って、届いたコメントを見せる。見せた時点で読んだとし、書き直しは通す
+  if (opts.requireRead && !relay && !kind && actor.startsWith("ai:")) {
+    const unread = unreadHumanComments(id, actor);
+    if (unread.length) {
+      markRead([id], actor);
+      throw new ValidationError(unreadMessage(unread));
+    }
+  }
   // 人間が書いた後のAIの発言は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
   const replying = !relay && actor.startsWith("ai:") && !kind && humanAwaitsReply(id);
   logActivity(

@@ -2333,7 +2333,16 @@ const MUTANTS = [
   ["lib/todayThree.ts", "  if (planNext.has(t.id)) return { rank: 3.5, reason: PLAN_NEXT_REASON };\n", "", "#878: 計画の次の段を候補に入れない"],
   ["lib/todayThree.ts", "{ rank: 3.5, reason: PLAN_NEXT_REASON }", "{ rank: 4.5, reason: PLAN_NEXT_REASON }", "#878: 計画の次の段を作業中の後に並べる"],
   ["lib/three/overview.ts", "      planNext: readyNextSteps(plans),\n", "", "#878: 案に計画の次の段を渡さない"],
-  ["lib/three/overview.ts", "[...pickIds(plan), ...[", "[...[", "#878: 決めた3つに「済むと → 次」を返さない"],
+  ["lib/three/overview.ts", "      ...pickIds(plan),\n", "", "#878: 決めた3つに「済むと → 次」を返さない"],
+  ["lib/three/overview.ts", "      ...plans.map((p) => p.next?.id).filter((x): x is string => !!x),\n", "", "#878: 計画の次の段に「済むと → 次」を返さない"],
+  ["lib/tasks.ts", "  if (opts.requireRead && !relay && !kind && actor.startsWith(\"ai:\")) {", "  if (false) {", "#879: 読まずに書いても断らない"],
+  ["lib/tasks.ts", "      markRead([id], actor);\n      throw new ValidationError(unreadMessage(unread));", "      throw new ValidationError(unreadMessage(unread));", "#879: 断って見せても、読んだ事にしない(書き直しも断る)"],
+  ["lib/aiReads.ts", ".find((r) => kindOf(r.detail) !== \"note\")?.createdAt", ".find(() => true)?.createdAt", "#879: 急ぎの知らせ(記録)を、自分の返事に数える"],
+  ["lib/aiReads.ts", ".filter((r) => kindOf(r.detail) === undefined)", ".filter(() => true)", "#879: 回答・差し戻しも、読んでいないコメントに数える"],
+  ["lib/aiReads.ts", "const since = read > mine ? read : mine;", "const since = read;", "#879: 自分が後に書いた物も、読んでいないとする"],
+  ["lib/aiReads.ts", "const since = read > mine ? read : mine;", "const since = mine;", "#879: 読んだ時刻を見ない"],
+  ["lib/aiReads.ts", " WHERE excluded.at > ai_reads.at", "", "#879: 読んだ時刻を前へ戻せる"],
+  ["lib/aiReads.ts", "  if (!actor.startsWith(\"ai:\")) return;\n", "", "#879: 人間の読んだ時刻も残す"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

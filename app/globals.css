@@ -1841,6 +1841,10 @@ textarea.title-input {
     grid-column: 1 / -1;
     margin-bottom: 6px;
   }
+  /* その次も、スマホでは1行を使う(列を3つ目に置くと、題名の列が1文字の幅まで細った) */
+  .plan-next.after {
+    grid-column: 1 / -1;
+  }
   /* 次とその次を詰めて読ませる */
   .plan-next:has(+ .plan-next.after) {
     margin-bottom: 0;

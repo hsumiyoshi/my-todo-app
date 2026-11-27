@@ -144,9 +144,20 @@ test("今日の3つ(サーバー): 案に計画の次の段が入り、3つと�
   const pick = all.find((x) => x.taskId === first.id);
   assert.equal(pick?.reason, PLAN_NEXT_REASON);
   assert.equal(o.unlocks[first.id]?.id, second.id);
-  // 決めた後も、決めた3つの「済むと → 次」を返す
-  decideDay(date, [pick]);
+  // 案に入らない計画の次の段にも返す(ホームの「今日に入れる」で入った時に出すため)
+  const q = mk("N878 案に無い親");
+  const qa = mk("N878 案に無い一段目", { parentId: q.id, status: "backlog" });
+  mk("N878 案に無い二段目", { parentId: q.id });
+  assert.ok(!all.some((x) => x.taskId === qa.id));
+  assert.equal(threeOverview(date, false).unlocks[qa.id]?.title, "N878 案に無い二段目");
+  // 決めた後も、決めた3つの「済むと → 次」を返す。計画の次の段でない段(途中の段)を選んだ時も
+  const r = mk("N878 途中の親");
+  mk("N878 途中の一段目", { parentId: r.id });
+  const mid = mk("N878 途中の二段目", { parentId: r.id });
+  mk("N878 途中の三段目", { parentId: r.id });
+  decideDay(date, [pick, { taskId: mid.id, title: mid.title, reason: "", category: null, goal: false }]);
   const after = threeOverview(date, false);
   assert.equal(after.suggestion, null);
   assert.equal(after.unlocks[first.id]?.title, "N878 今日の二段目");
+  assert.equal(after.unlocks[mid.id]?.title, "N878 途中の三段目");
 });
