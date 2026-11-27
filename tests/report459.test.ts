@@ -105,12 +105,14 @@ test("報告待ち: AIは拾い直さない(委任の欄・占有・24時間の�
   assert.equal(after.assigneeId, ME, "名指しを外さない");
 });
 
-test("報告待ち: AIは状態も欄も変えられず、質問・削除・二重の報告もできない。コメントは書ける", () => {
+test("報告待ち: AIは状態も欄も変えられず(説明と手順を除く。#876)、質問・削除・二重の報告もできない。コメントは書ける", () => {
   const t = createTask({ title: "R459 自分の起票", status: "todo", assigneeType: "ai" }, AI);
   updateTask(t.id, { status: "doing" }, AI);
   completeTask(t.id, "やった", AI);
   throwsWith(() => updateTask(t.id, { status: "todo" }, AI), /報告済み/);
-  throwsWith(() => updateTask(t.id, { description: "追記" }, AI), /報告済み/);
+  throwsWith(() => updateTask(t.id, { dueDate: "2026-12-01" }, AI), /報告済み/);
+  // 説明と手順は、報告したAIが写せる(#876。コメントで届いた詳しい事を写すため)
+  assert.equal(updateTask(t.id, { description: "追記" }, AI)!.description, "追記");
   throwsWith(() => askQuestion(t.id, "どうしますか?", undefined, AI), /質問は出せません/);
   throwsWith(() => deleteTask(t.id, AI), /削除できる/);
   throwsWith(() => completeTask(t.id, "もう一度", AI), /報告の追記は add_comment/);

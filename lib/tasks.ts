@@ -22,7 +22,7 @@ import {
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
-import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition } from "./transitions";
+import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition, REPORT_PENDING_EDITABLE, reportedByMine } from "./transitions";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 import { normText, searchTokens } from "./graphSearch";
@@ -831,7 +831,7 @@ export function latestReviewResult(id: string): string | null {
 }
 
 /** 報告待ちにAIが触ろうとした時の案内(#459) */
-export const REPORT_PENDING_MESSAGE = "報告済みで、人間が選ぶのを待っています。人間が選ぶまで、状態も欄も動かせません。補足は add_comment で書いてください";
+export const REPORT_PENDING_MESSAGE = "報告済みで、人間が選ぶのを待っています。人間が選ぶまで、状態も欄も動かせません。補足は add_comment で書いてください(報告したAIは、コメントで届いた詳しい事を、説明と手順の欄にだけ写せます。#876)";
 
 /** 自動承認の記録者。#268 で自動承認をやめたので、前の記録にだけ残る。判断済みでも差し戻せる */
 export const AUTO_REVIEWER = "policy:auto";
@@ -1491,9 +1491,14 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
       throw new ValidationError("このタスクの計画は、人間がテーマのページで手で直しました。題名の頭の【名前】と親は変えられません(変えたい時は ask_human で提案してください)");
     }
   }
-  // 報告待ち(#459)は人間が選ぶまで、AIは状態も欄も動かさない(報告と違う中身を人間が選ぶことになる)
+  // 報告待ち(#459)は人間が選ぶまで、AIは状態も欄も動かさない(報告と違う中身を人間が選ぶことになる)。
+  // ただし、報告したAI(と受付の親)は、説明と手順の欄だけ直せる(#876)。報告の後にコメントで届いた日時・場所を、
+  // 説明に写せなかった(#684)。人間はタスクを開くと、まず説明を読む。状態・担当・期限・受け入れ条件は動かさない
   if (isReportPending(existing) && Object.keys(patch).length > 0) {
-    throw new ValidationError(REPORT_PENDING_MESSAGE);
+    const copyOnly =
+      reportedByMine(existing.reportedBy, actor) &&
+      Object.keys(patch).every((k) => (REPORT_PENDING_EDITABLE as readonly string[]).includes(k));
+    if (!copyOnly) throw new ValidationError(REPORT_PENDING_MESSAGE);
   }
   // 検収済み(人間の承認・自動承認・差し戻しの引き継ぎ)の完了を、AIは戻さない。戻すと承認の記録が消える
   if (

@@ -2303,11 +2303,15 @@ const MUTANTS = [
   ["components/clipboardImages.ts", "types.length ? types.join(\"・\") : \"なし\"", "\"なし\"", "#871: 届いた形を知らせに書かない"],
   ["lib/aiView.ts", "isReportPending(n.task) ? reportedByMine(n.task.reportedBy, me)", "isReportPending(n.task) ? n.task.reportedBy === me", "#872: 子が報告した物への人間のコメントを、受付の親に届けない"],
   ["lib/aiView.ts", "(r.task.assigneeType === \"ai\" || reportedByMine(r.completedBy, me))", "(r.task.assigneeType === \"ai\" || r.completedBy === me)", "#872: 子が報告した人間担当の差し戻しを、受付の親に届けない"],
-  ["lib/aiView.ts", "reporter.startsWith(`${me}-`)", "reporter.startsWith(me)", "#872: 名前が前で重なるだけの別のAIを子と取る"],
-  ["lib/aiView.ts", " && reporter.length > me.length + 1);", ");", "#872: 札の無い「親の名前-」を子と取る"],
-  ["lib/aiView.ts", "(me.startsWith(\"ai:\") && reporter.startsWith", "(reporter.startsWith", "#872: 人間の名前にも子を認める"],
+  ["lib/transitions.ts", "reporter.startsWith(`${me}-`)", "reporter.startsWith(me)", "#872: 名前が前で重なるだけの別のAIを子と取る"],
+  ["lib/transitions.ts", " && reporter.length > me.length + 1);", ");", "#872: 札の無い「親の名前-」を子と取る"],
+  ["lib/transitions.ts", "(me.startsWith(\"ai:\") && reporter.startsWith", "(reporter.startsWith", "#872: 人間の名前にも子を認める"],
   ["scripts/queue-check.mjs", " || by.startsWith(`ai:${actor}-`)", "", "#872: 見張りが、子の報告の差し戻しを持ち場の外として外す"],
   ["scripts/queue-check.mjs", "if (!v.awaitingReview && others(v.task))", "if (others(v.task))", "#872: 見張りが、子の報告への確認を持ち場の外として外す"],
+  ["lib/tasks.ts", "      reportedByMine(existing.reportedBy, actor) &&", "      true &&", "#876: 報告していないAIも、報告待ちの説明を直せる"],
+  ["lib/tasks.ts", "Object.keys(patch).every((k) => (REPORT_PENDING_EDITABLE as readonly string[]).includes(k));", "Object.keys(patch).some((k) => (REPORT_PENDING_EDITABLE as readonly string[]).includes(k));", "#876: 説明と一緒なら、報告待ちのほかの欄も直せる"],
+  ["lib/transitions.ts", "REPORT_PENDING_EDITABLE = [\"description\", \"steps\"] as const;", "REPORT_PENDING_EDITABLE = [\"description\", \"steps\", \"dueDate\"] as const;", "#876: 報告待ちに期限まで直せる"],
+  ["lib/transitions.ts", "REPORT_PENDING_EDITABLE = [\"description\", \"steps\"] as const;", "REPORT_PENDING_EDITABLE = [\"description\"] as const;", "#876: 報告待ちに手順を写せない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
