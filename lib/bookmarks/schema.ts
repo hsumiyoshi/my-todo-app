@@ -18,6 +18,22 @@ CREATE TABLE IF NOT EXISTS bookmarks (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bookmarks_url ON bookmarks(url);
 `;
 
+/**
+ * #891: ページの入口にするための欄。前の行は空のまま残る(状態は「使える」)。
+ * open_when=いつ開くか / state=いまの状態 / phase=使える・準備中・しまった / page_updated_on=ページを最後に直した日 /
+ * shelf=棚(並べる見出し) / task_id=関係するタスク
+ */
+const ADDED = [
+  ["open_when", "TEXT"],
+  ["state", "TEXT"],
+  ["phase", "TEXT NOT NULL DEFAULT 'live'"],
+  ["page_updated_on", "TEXT"],
+  ["shelf", "TEXT"],
+  ["task_id", "TEXT"],
+] as const;
+
 export function setupBookmarks(sqlite: Database.Database) {
   sqlite.exec(BOOKMARKS_SQL);
+  const cols = sqlite.prepare("PRAGMA table_info(bookmarks)").all() as { name: string }[];
+  for (const [name, type] of ADDED) if (!cols.some((c) => c.name === name)) sqlite.exec(`ALTER TABLE bookmarks ADD COLUMN ${name} ${type}`);
 }

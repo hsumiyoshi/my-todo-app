@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const denied = humanOnly(req);
   if (denied) return denied;
-  return NextResponse.json({ bookmarks: listBookmarks() });
+  return NextResponse.json({ bookmarks: listBookmarks({ withTask: true }) });
 }
 
 /** 1件足す。同じ URL が既にあれば足さず、409 でその題名を返す */

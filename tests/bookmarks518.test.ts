@@ -55,15 +55,15 @@ test("一覧は新しく足した順。createdBy を渡すと、その人が足�
   addBookmark({ title: "人間", url: "https://b.example" }, "human", new Date("2026-11-02T00:00:00Z"));
   addBookmark({ title: "新しい", url: "https://c.example" }, BIZ, new Date("2026-11-03T00:00:00Z"));
   assert.deepEqual(listBookmarks().map((b) => b.title), ["新しい", "人間", "古い"]);
-  assert.deepEqual(listBookmarks({ createdBy: BIZ }).map((b) => b.title), ["新しい", "古い"]);
-  assert.deepEqual(listBookmarks({ createdBy: "ai:claude-code:private" }), []);
+  assert.deepEqual(listBookmarks({ owner: BIZ }).map((b) => b.title), ["新しい", "古い"]);
+  assert.deepEqual(listBookmarks({ owner: "ai:claude-code:private" }), []);
 });
 
 test("直す: 送った欄だけ。題名を空にすると場所に戻す。ほかの行と同じ URL・ほかの人の物は断る", () => {
   clear();
   const a = addBookmark({ title: "図鑑", url: ZUKAN, note: "メモ" }, BIZ).bookmark;
   const b = addBookmark({ title: "別", url: "https://b.example" }, "human").bookmark;
-  const n = updateBookmark(a.id, { note: "提案の前に" }, BIZ, { createdBy: BIZ }, new Date("2026-11-05T00:00:00Z"));
+  const n = updateBookmark(a.id, { note: "提案の前に" }, BIZ, { owner: BIZ }, new Date("2026-11-05T00:00:00Z"));
   assert.equal(n.title, "図鑑");
   assert.equal(n.url, ZUKAN);
   assert.equal(n.note, "提案の前に");
@@ -76,7 +76,7 @@ test("直す: 送った欄だけ。題名を空にすると場所に戻す。ほ
   assert.equal(moved.createdBy, BIZ, "足した人は変わらない");
   assert.equal(updateBookmark(a.id, { url: "https://www.example.net/z", title: "同じ URL のまま" }, "human").title, "同じ URL のまま");
   assert.throws(() => updateBookmark(a.id, { url: b.url }, "human"), new RegExp(`既にブックマークにあります\\(${b.id}番\\)`));
-  assert.throws(() => updateBookmark(b.id, { title: "x" }, BIZ, { createdBy: BIZ }), /見つかりません/, "AIは人間が足した物を直せない");
+  assert.throws(() => updateBookmark(b.id, { title: "x" }, BIZ, { owner: BIZ }), /見つかりません/, "AIは人間が足した物を直せない");
   assert.throws(() => updateBookmark(99999, { title: "x" }, "human"), /見つかりません/);
   assert.throws(() => updateBookmark(a.id, { url: "javascript:alert(1)" }, "human"), /https:\/\//);
   assert.equal(getBookmark(b.id, BIZ), null);

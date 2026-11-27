@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { type Bookmark, BookmarkInputError, cleanBookmarkInput, hostOf } from "./model";
+import { reportedByMine } from "../transitions";
+import { type Bookmark, type BookmarkInput, type BookmarkPhase, BookmarkInputError, cleanBookmarkInput, hostOf } from "./model";
 
 export * from "./model";
 
 /**
  * ブックマーク(#518): 資料のリンク(事業AIが作った図鑑など)を、タスクの報告の中に埋もれさせず、いつでも開ける所に置く。
- * 人間は画面で全部を見て、足す・直す・消すができる。AIは MCP の bookmark_* で、自分が足した物だけを読み・直す(消すのは人間だけ)
+ * 人間は画面で全部を見て、足す・直す・消すができる。AIは MCP の bookmark_* で、自分(と自分の作業用の子)が足した物だけを読み・直す(消すのは人間だけ)。
+ * #891: AI が作ったページの入口にする。1件ごとに、いつ開くか・いまの状態・最後に直した日・棚・関係するタスクを持つ
  */
 
 type Row = {
@@ -14,26 +16,46 @@ type Row = {
   title: string;
   url: string;
   note: string | null;
+  open_when: string | null;
+  state: string | null;
+  phase: string | null;
+  page_updated_on: string | null;
+  shelf: string | null;
+  task_id: string | null;
   created_at: string;
   created_by: string;
   updated_at: string;
   updated_by: string;
 };
+type TaskRow = Row & { t_id: string | null; t_seq: number | null; t_title: string | null };
+
 const toBookmark = (r: Row): Bookmark => ({
   id: r.id,
   title: r.title,
   url: r.url,
   note: r.note,
+  openWhen: r.open_when,
+  state: r.state,
+  phase: (r.phase as BookmarkPhase | null) ?? "live",
+  pageUpdatedOn: r.page_updated_on,
+  shelf: r.shelf,
+  taskId: r.task_id,
   createdAt: r.created_at,
   createdBy: r.created_by,
   updatedAt: r.updated_at,
   updatedBy: r.updated_by,
 });
 
-/** createdBy を渡すと、その人が足した物だけを返す(AIは自分の物だけ) */
-export function getBookmark(id: number, createdBy?: string): Bookmark | null {
+/**
+ * owner が持つ物か。AI は、自分が足した物と、自分の作業用の子(自分の名前-札。#814 の C)が足した物を持つ。
+ * 子が足したページの状態も、受付の親が区切りごとに書き直せるようにする(#891)
+ */
+const owns = (createdBy: string, owner?: string) => !owner || reportedByMine(createdBy, owner);
+
+/** owner を渡すと、その人(AI なら子の分も)が足した物だけを返す */
+export function getBookmark(id: number, owner?: string): Bookmark | null {
   const r = getDb().get<Row>(sql`SELECT * FROM bookmarks WHERE id = ${id}`);
-  return r && (!createdBy || r.created_by === createdBy) ? toBookmark(r) : null;
+  return r && owns(r.created_by, owner) ? toBookmark(r) : null;
 }
 
 export function findBookmarkByUrl(url: string): Bookmark | null {
@@ -41,12 +63,32 @@ export function findBookmarkByUrl(url: string): Bookmark | null {
   return r ? toBookmark(r) : null;
 }
 
-/** 新しく足した順。上限は500件 */
-export function listBookmarks(f: { createdBy?: string; limit?: number } = {}): Bookmark[] {
+/**
+ * 新しく足した順。上限は500件。withTask で、関係するタスクの番号と題名を付ける(人間の画面。消したタスクは null)
+ */
+export function listBookmarks(f: { owner?: string; limit?: number; withTask?: boolean } = {}): Bookmark[] {
   const limit = Math.min(Math.max(1, f.limit ?? 500), 500);
-  return getDb()
-    .all<Row>(sql`SELECT * FROM bookmarks WHERE (${f.createdBy ?? null} IS NULL OR created_by = ${f.createdBy ?? null}) ORDER BY created_at DESC, id DESC LIMIT ${limit}`)
-    .map(toBookmark);
+  const rows = getDb().all<TaskRow>(sql`SELECT b.*, t.id AS t_id, t.seq AS t_seq, t.title AS t_title
+    FROM bookmarks b LEFT JOIN tasks t ON t.id = b.task_id
+    ORDER BY b.created_at DESC, b.id DESC`);
+  return rows
+    .filter((r) => owns(r.created_by, f.owner))
+    .slice(0, limit)
+    .map((r) => {
+      const b = toBookmark(r);
+      if (f.withTask && b.taskId) b.task = r.t_id ? { id: r.t_id, seq: r.t_seq, title: r.t_title ?? "" } : null;
+      return b;
+    });
+}
+
+/** 関係するタスクの番号・id を、台帳のタスクの id に読み替える(無ければ断る) */
+function taskIdOf(ref: BookmarkInput["task"]): string | null {
+  if (!ref) return null;
+  const db = getDb();
+  const found =
+    "seq" in ref ? db.get<{ id: string }>(sql`SELECT id FROM tasks WHERE seq = ${ref.seq}`) : db.get<{ id: string }>(sql`SELECT id FROM tasks WHERE id = ${ref.id}`);
+  if (!found) throw new BookmarkInputError(`関係するタスク ${"seq" in ref ? `#${ref.seq}` : ref.id} が見つかりません`);
+  return found.id;
 }
 
 /**
@@ -58,20 +100,22 @@ export function addBookmark(raw: unknown, actor: string, now = new Date()): { bo
   const url = input.url!;
   const found = findBookmarkByUrl(url);
   if (found) return { bookmark: found, existing: true };
+  const taskId = taskIdOf(input.task);
   const at = now.toISOString();
   const db = getDb();
-  db.run(sql`INSERT INTO bookmarks (title, url, note, created_at, created_by, updated_at, updated_by)
-    VALUES (${input.title!}, ${url}, ${input.note ?? null}, ${at}, ${actor}, ${at}, ${actor})`);
+  db.run(sql`INSERT INTO bookmarks (title, url, note, open_when, state, phase, page_updated_on, shelf, task_id, created_at, created_by, updated_at, updated_by)
+    VALUES (${input.title!}, ${url}, ${input.note ?? null}, ${input.openWhen ?? null}, ${input.state ?? null}, ${input.phase ?? "live"},
+      ${input.pageUpdatedOn ?? null}, ${input.shelf ?? null}, ${taskId}, ${at}, ${actor}, ${at}, ${actor})`);
   const id = db.get<{ id: number }>(sql`SELECT last_insert_rowid() AS id`)!.id;
   return { bookmark: getBookmark(id)!, existing: false };
 }
 
 /**
- * 直す(送った欄だけ)。createdBy を渡すと、その人が足した物だけを直せる。
+ * 直す(送った欄だけ)。owner を渡すと、その人(AI なら子の分も)が足した物だけを直せる。
  * URL をほかの行と同じにする直し方は断る。題名を空にすると URL の場所に戻す
  */
-export function updateBookmark(id: number, raw: unknown, actor: string, opts: { createdBy?: string } = {}, now = new Date()): Bookmark {
-  const cur = getBookmark(id, opts.createdBy);
+export function updateBookmark(id: number, raw: unknown, actor: string, opts: { owner?: string } = {}, now = new Date()): Bookmark {
+  const cur = getBookmark(id, opts.owner);
   if (!cur) throw new BookmarkInputError(`ブックマーク ${id} が見つかりません`);
   const input = cleanBookmarkInput(raw, false);
   const url = input.url ?? cur.url;
@@ -79,9 +123,12 @@ export function updateBookmark(id: number, raw: unknown, actor: string, opts: { 
     const other = findBookmarkByUrl(url);
     if (other && other.id !== id) throw new BookmarkInputError(`この URL は既にブックマークにあります(${other.id}番)`);
   }
+  const pick = <K extends keyof BookmarkInput & keyof Bookmark>(k: K) => (input[k] === undefined ? cur[k] : input[k]);
   const title = input.title === undefined ? cur.title : input.title || hostOf(url);
-  const note = input.note === undefined ? cur.note : input.note;
-  getDb().run(sql`UPDATE bookmarks SET title = ${title}, url = ${url}, note = ${note}, updated_at = ${now.toISOString()}, updated_by = ${actor} WHERE id = ${id}`);
+  const taskId = input.task === undefined ? cur.taskId : taskIdOf(input.task);
+  getDb().run(sql`UPDATE bookmarks SET title = ${title}, url = ${url}, note = ${pick("note")}, open_when = ${pick("openWhen")}, state = ${pick("state")},
+    phase = ${pick("phase")}, page_updated_on = ${pick("pageUpdatedOn")}, shelf = ${pick("shelf")}, task_id = ${taskId},
+    updated_at = ${now.toISOString()}, updated_by = ${actor} WHERE id = ${id}`);
   return getBookmark(id)!;
 }
 
