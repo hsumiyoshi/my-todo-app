@@ -11,8 +11,12 @@ import { CATEGORIES, categoryOrder, intervalLabel, isTentative, KINDS, LIMITS, S
 /**
  * もの・こと・人(#893): 暮らしで気にかけ続ける物の一覧。
  * 上に「日付が近い物」と「間が空いている物」を出し、週の見直しの選択(動かす・寝かせる・外す・準備する・今回は何もしない)をその場で選ぶ。
- * 下に分類ごとの項目を並べる。項目を押すと、計画とタスクの画面(/items/[id])が開く
+ * 下に分類ごとの項目を並べる。項目を押すと、計画とタスクの画面(/items/[id])が開く。
+ * 広い画面では、2つの見直しの欄を横に並べ、分類の箱を2〜3列に並べる(人間が「余白が多い」と言った。#893 の差し戻し)
  */
+
+/** 見直しの欄に、はじめに出す件数。残りは「ほか n件を見る」で出す(長い欄が画面の下まで続き、余白が多く見えた) */
+const REVIEW_SHOWN = 6;
 
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   const res = await fetch(url, {
@@ -109,6 +113,9 @@ export default function ItemsView() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<number | null>(null);
+  /** 見直しの欄を全部出すか(はじめは REVIEW_SHOWN 件まで) */
+  const [allSoon, setAllSoon] = useState(false);
+  const [allGaps, setAllGaps] = useState(false);
 
   const load = useCallback(async () => {
     const { ok, data } = await send("/api/items", "GET");
@@ -150,8 +157,8 @@ export default function ItemsView() {
         </div>
       </div>
       <div className="it-wrap">
-        <p className="it-lead">暮らしで気にかけ続ける物の一覧です。項目を押すと、計画と結び付いたタスクが開きます。</p>
         <div className="it-tools">
+          <p className="it-lead">暮らしで気にかけ続ける物の一覧です。項目を押すと、計画と結び付いたタスクが開きます。</p>
           {!adding && (
             <button type="button" className="btn primary" onClick={() => (setAdding(true), setNotice(""))}>
               項目を足す
@@ -177,99 +184,115 @@ export default function ItemsView() {
           <div className="empty">まだ項目がありません。「項目を足す」で足すか、プライベートAI に「一覧を移して」と頼んでください</div>
         ) : (
           <>
-            {soon.length > 0 && (
-              <section className="it-review soon" aria-label="日付が近い物">
-                <h2 className="it-h2">
-                  日付が近い物 <span>{soon.length}</span>
-                </h2>
-                <ul className="it-review-list">
-                  {soon.map((it) => (
-                    <li key={it.id} className="it-review-row">
-                      <div className="it-review-main">
-                        <span className={`it-when${it.next!.date < today ? " late" : ""}`}>
-                          {dayWithDow(it.next!.date)} <b>{untilLabel(it.next!.date, today)}</b>
-                        </span>
-                        <Link href={`/items/${it.id}`} className="it-name">
-                          {it.name}
-                        </Link>
-                        <span className="it-sub">{it.next!.label}</span>
-                      </div>
-                      <div className="it-choices">
-                        {it.next!.taskId ? (
-                          <button type="button" className="btn small" onClick={() => openTask(it.next!.taskId!)}>
-                            タスクを開く
-                          </button>
-                        ) : (
-                          <>
-                            <button type="button" className="btn small primary" disabled={busy === it.id} onClick={() => void review(it, "prepare", "")}>
-                              準備する
+            {(soon.length > 0 || gaps.length > 0) && (
+              <div className="it-reviews">
+                {soon.length > 0 && (
+                  <section className="it-review soon" aria-label="日付が近い物">
+                    <h2 className="it-h2">
+                      日付が近い物 <span>{soon.length}</span>
+                    </h2>
+                    <ul className="it-review-list">
+                      {(allSoon ? soon : soon.slice(0, REVIEW_SHOWN)).map((it) => (
+                        <li key={it.id} className="it-review-row">
+                          <div className="it-review-main">
+                            <span className={`it-when${it.next!.date < today ? " late" : ""}`}>
+                              {dayWithDow(it.next!.date)} <b>{untilLabel(it.next!.date, today)}</b>
+                            </span>
+                            <Link href={`/items/${it.id}`} className="it-name">
+                              {it.name}
+                            </Link>
+                            <span className="it-sub">{it.next!.label}</span>
+                          </div>
+                          <div className="it-choices">
+                            {it.next!.taskId ? (
+                              <button type="button" className="btn small" onClick={() => openTask(it.next!.taskId!)}>
+                                タスクを開く
+                              </button>
+                            ) : (
+                              <>
+                                <button type="button" className="btn small primary" disabled={busy === it.id} onClick={() => void review(it, "prepare", "")}>
+                                  準備する
+                                </button>
+                                <button type="button" className="btn small" disabled={busy === it.id} onClick={() => void review(it, "skip", "今回は何もしない事にしました")}>
+                                  今回は何もしない
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    {!allSoon && soon.length > REVIEW_SHOWN && (
+                      <button type="button" className="link-btn it-more" onClick={() => setAllSoon(true)}>
+                        ほか {soon.length - REVIEW_SHOWN}件を見る
+                      </button>
+                    )}
+                  </section>
+                )}
+                {gaps.length > 0 && (
+                  <section className="it-review gap" aria-label="間が空いている物">
+                    <h2 className="it-h2">
+                      間が空いている物 <span>{gaps.length}</span>
+                    </h2>
+                    <ul className="it-review-list">
+                      {(allGaps ? gaps : gaps.slice(0, REVIEW_SHOWN)).map((it) => (
+                        <li key={it.id} className="it-review-row">
+                          <div className="it-review-main">
+                            <Link href={`/items/${it.id}`} className="it-name">
+                              {it.name}
+                            </Link>
+                            <span className="it-sub">
+                              最後 {sinceLabel(it.lastTouched, today)}・{intervalLabel(it.intervalDays)}・{it.overdueDays}日越え
+                            </span>
+                            {it.nextMove && <span className="it-sub">次の一手: {it.nextMove}</span>}
+                          </div>
+                          <div className="it-choices">
+                            <button type="button" className="btn small primary" disabled={busy === it.id} onClick={() => void review(it, "move", "")}>
+                              動かす
                             </button>
-                            <button type="button" className="btn small" disabled={busy === it.id} onClick={() => void review(it, "skip", "今回は何もしない事にしました")}>
-                              今回は何もしない
+                            <button type="button" className="btn small" disabled={busy === it.id} onClick={() => void review(it, "rest", "寝かせました")}>
+                              寝かせる
                             </button>
-                          </>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+                            <button type="button" className="btn small" disabled={busy === it.id} onClick={() => void review(it, "drop", "外しました(下の「外した項目」から戻せます)")}>
+                              外す
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    {!allGaps && gaps.length > REVIEW_SHOWN && (
+                      <button type="button" className="link-btn it-more" onClick={() => setAllGaps(true)}>
+                        ほか {gaps.length - REVIEW_SHOWN}件を見る
+                      </button>
+                    )}
+                  </section>
+                )}
+              </div>
             )}
-            {gaps.length > 0 && (
-              <section className="it-review gap" aria-label="間が空いている物">
-                <h2 className="it-h2">
-                  間が空いている物 <span>{gaps.length}</span>
-                </h2>
-                <ul className="it-review-list">
-                  {gaps.map((it) => (
-                    <li key={it.id} className="it-review-row">
-                      <div className="it-review-main">
-                        <Link href={`/items/${it.id}`} className="it-name">
-                          {it.name}
+            <div className="it-groups">
+              {groups.map(([cat, list]) => (
+                <section key={cat ?? ""} className="it-group" aria-label={cat ?? "分類なし"}>
+                  <h2 className="it-h2">
+                    {cat ?? "分類なし"} <span>{list.length}</span>
+                  </h2>
+                  <ul className="it-list">
+                    {list.map((it) => (
+                      <li key={it.id} className="it-row">
+                        <Link href={`/items/${it.id}`} className="it-row-link">
+                          <span className="it-row-head">
+                            <span className="it-name">{it.name}</span>
+                            {it.kind && <span className="it-kind">{it.kind}</span>}
+                            {it.state === "resting" && <span className="it-state">{STATES.resting}</span>}
+                          </span>
+                          {it.now && <span className={`it-now${isTentative(it.now) ? " tentative" : ""}`}>{it.now}</span>}
+                          <ItemMeta it={it} today={today} />
                         </Link>
-                        <span className="it-sub">
-                          最後 {sinceLabel(it.lastTouched, today)}・{intervalLabel(it.intervalDays)}・{it.overdueDays}日越え
-                        </span>
-                        {it.nextMove && <span className="it-sub">次の一手: {it.nextMove}</span>}
-                      </div>
-                      <div className="it-choices">
-                        <button type="button" className="btn small primary" disabled={busy === it.id} onClick={() => void review(it, "move", "")}>
-                          動かす
-                        </button>
-                        <button type="button" className="btn small" disabled={busy === it.id} onClick={() => void review(it, "rest", "寝かせました")}>
-                          寝かせる
-                        </button>
-                        <button type="button" className="btn small" disabled={busy === it.id} onClick={() => void review(it, "drop", "外しました(下の「外した項目」から戻せます)")}>
-                          外す
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {groups.map(([cat, list]) => (
-              <section key={cat ?? ""} className="it-group" aria-label={cat ?? "分類なし"}>
-                <h2 className="it-h2">
-                  {cat ?? "分類なし"} <span>{list.length}</span>
-                </h2>
-                <ul className="it-list">
-                  {list.map((it) => (
-                    <li key={it.id} className="it-row">
-                      <Link href={`/items/${it.id}`} className="it-row-link">
-                        <span className="it-row-head">
-                          <span className="it-name">{it.name}</span>
-                          {it.kind && <span className="it-kind">{it.kind}</span>}
-                          {it.state === "resting" && <span className="it-state">{STATES.resting}</span>}
-                        </span>
-                        {it.now && <span className={`it-now${isTentative(it.now) ? " tentative" : ""}`}>{it.now}</span>}
-                        <ItemMeta it={it} today={today} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
             {dropped.length > 0 && (
               <details className="it-dropped">
                 <summary>外した項目 {dropped.length}件</summary>
