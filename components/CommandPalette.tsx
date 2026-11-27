@@ -46,6 +46,7 @@ const NAV_ITEMS: NavItem[] = [
   { kind: "nav", label: "リファレンス", path: "/reference" },
   { kind: "nav", label: "言葉の表(AI が同じ意味で使う言葉・案の承認)", path: "/glossary" },
   { kind: "nav", label: "ブックマーク(資料のリンク)", path: "/bookmarks" },
+  { kind: "nav", label: "もの・こと・人(暮らしの項目と計画)", path: "/items" },
   { kind: "nav", label: "お返し帳(もらった物・してもらったこと)", path: "/okaeshi" },
   { kind: "nav", label: "ライフプラン(家族の年齢・節目と世の中の年表)", path: "/lifeplan" },
   { kind: "nav", label: "AIのおすすめ(リマインドと提案)", path: "/suggest" },
