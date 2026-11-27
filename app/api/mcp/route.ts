@@ -61,6 +61,7 @@ import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
+import { registerItemTools } from "@/lib/items/mcp";
 import { registerGlossaryTools } from "@/lib/glossary/mcp";
 import { sessionGlossary } from "@/lib/glossary/store";
 import { planKeyFor, setPlanNote } from "@/lib/planNotes";
@@ -1128,6 +1129,8 @@ const handler = createMcpHandler(
     registerVoiceTools(server, { actor: currentActor });
     // ブックマーク(#518)。どのAIも資料のリンクを足せる。読む・直すのは自分が足した物だけ
     registerBookmarkTools(server, { actor: currentActor });
+    // もの・こと・人(#893)。どの AI も読み書きできる。消すのと週の見直しの選択は、人間が画面で行う
+    registerItemTools(server, { actor: currentActor, today: todayStr });
     // 言葉の表(#766)。どの AI も探せる。案を出すのは共通の表と自分の表だけ。承認は人間の画面だけ
     registerGlossaryTools(server, { actor: currentActor });
   },

@@ -255,6 +255,15 @@ export default function Sidebar() {
           <span className="nav-label">ブックマーク</span>
         </Link>
         <Link
+          href="/items"
+          className={`nav-item ${pathname.startsWith("/items") ? "active" : ""}`}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="5" cy="5" r="2.2" /><path d="M1.5 13.5c0-2.2 1.6-3.8 3.5-3.8s3.5 1.6 3.5 3.8M10 3h4.5M10 6.5h4.5M10 10h4.5" />
+          </svg>
+          <span className="nav-label">もの・こと・人</span>
+        </Link>
+        <Link
           href="/okaeshi"
           className={`nav-item ${pathname === "/okaeshi" ? "active" : ""}`}
         >

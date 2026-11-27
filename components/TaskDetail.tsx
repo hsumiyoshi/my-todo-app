@@ -47,6 +47,7 @@ import {
 import { actorInfo, describeRelease, describeUpdate, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 import { echoedReportIds } from "@/lib/reportEcho";
+import TaskItemLink from "./TaskItemLink";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -1589,6 +1590,8 @@ export default function TaskDetail({
           )}
         </div>
       </details>
+      {/* もの・こと・人(#893)。タスクを暮らしの項目に結び付ける。人間の暮らしの物だけ(仕事は対象外) */}
+      {task.project !== "company" && <TaskItemLink taskId={task.id} />}
       <div className="links-list">
         <div className="section-heading">関連資料({linkLines.length})</div>
         {linkLines.map((link, li) => {

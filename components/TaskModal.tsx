@@ -243,35 +243,38 @@ export default function TaskModal({
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="modal-panel task-modal" ref={panelRef}>
+        {/* 右上の道具(前へ/次へと ×)は、窓を送っても上に留める(#899。左の欄を送ると、× が上へ消えて閉じられなかった) */}
+        <div className="modal-tools">
+          {/* 閉じずに、並びの前後のタスクへ移る(#632。依存図のカードを、閉じる→探す→開く、と繰り返していた) */}
+          {(nav || onBack) && (
+            <div className="modal-nav" role="group" aria-label="タスクを移る">
+              {/* 番号から開いたタスクから、元のタスクへ帰る(#633) */}
+              {onBack && (
+                <button type="button" className="btn small modal-back" onClick={onBack} aria-label="元のタスクへ戻る">
+                  ← 戻る
+                </button>
+              )}
+              {nav && (
+                <>
+                  <button type="button" className="btn small" onClick={nav.prev ?? undefined} disabled={!nav.prev} aria-label="前のタスクへ">
+                    ‹ 前へ
+                  </button>
+                  <span className="modal-nav-at" aria-live="polite">
+                    {/* 並びに無いタスク(番号から開いた物など)を見ている時は、並びの数だけを出す。並びは、依存図のあなたの番のカード */}
+                    {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `あなたの番 ${nav.total}件`}
+                  </span>
+                  <button type="button" className="btn small" onClick={nav.next ?? undefined} disabled={!nav.next} aria-label="次のタスクへ">
+                    次へ ›
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          <button className="modal-close" aria-label="閉じる" onClick={onClose}>
+            ×
+          </button>
+        </div>
         <div className="modal-grip" />
-        {/* 閉じずに、並びの前後のタスクへ移る(#632。依存図のカードを、閉じる→探す→開く、と繰り返していた) */}
-        {(nav || onBack) && (
-          <div className="modal-nav" role="group" aria-label="タスクを移る">
-            {/* 番号から開いたタスクから、元のタスクへ帰る(#633) */}
-            {onBack && (
-              <button type="button" className="btn small modal-back" onClick={onBack} aria-label="元のタスクへ戻る">
-                ← 戻る
-              </button>
-            )}
-            {nav && (
-              <>
-                <button type="button" className="btn small" onClick={nav.prev ?? undefined} disabled={!nav.prev} aria-label="前のタスクへ">
-                  ‹ 前へ
-                </button>
-                <span className="modal-nav-at" aria-live="polite">
-                  {/* 並びに無いタスク(番号から開いた物など)を見ている時は、並びの数だけを出す。並びは、依存図のあなたの番のカード */}
-                  {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `あなたの番 ${nav.total}件`}
-                </span>
-                <button type="button" className="btn small" onClick={nav.next ?? undefined} disabled={!nav.next} aria-label="次のタスクへ">
-                  次へ ›
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        <button className="modal-close" aria-label="閉じる" onClick={onClose}>
-          ×
-        </button>
         {/* 開くタスクが替わったら作り直す(前のタスクの編集・触った欄が残り、開いた先に書き込まれた) */}
         <TaskDetail key={id} id={id} initial={initial} onClose={onClose} />
       </div>

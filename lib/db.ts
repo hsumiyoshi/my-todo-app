@@ -7,6 +7,7 @@ import * as schema from "./schema";
 import { takesBackWithOptions } from "./answerTarget";
 import { setupOkaeshi } from "./okaeshi/schema";
 import { setupBookmarks } from "./bookmarks/schema";
+import { setupItems } from "./items/schema";
 import { setupGlossary } from "./glossary/schema";
 import { setupThree } from "./three/schema";
 import { setupLifeplan } from "./lifeplan/schema";
@@ -297,6 +298,8 @@ function createDb(): DB {
   setupLifeplan(sqlite);
   // ブックマーク(#518)。資料のリンクを、タスクが終わった後もいつでも開ける所に置く
   setupBookmarks(sqlite);
+  // もの・こと・人(#893)。暮らしの項目と、項目とタスクの結び付き・タスクにしないでやった事
+  setupItems(sqlite);
   // 言葉の表(#766)。共通の表と AI ごとの表。AI の案は、人間が承認してから表に入る
   setupGlossary(sqlite);
   setupThree(sqlite);
