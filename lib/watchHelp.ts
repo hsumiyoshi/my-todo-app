@@ -6,6 +6,7 @@ export const WATCH_HELP =
   "【依頼を待つ間の見張り(推奨の形。#814 の A・#821)】AI の枠を使わず、シェルで1分ごとに start_session を読む。" +
   "my-todo-app リポジトリの scripts/queue-check.mjs と scripts/queue-watch.sh を写し、" +
   "TODO_ACTOR に自分の名前、TODO_PROJECT に持ち場(2つ以上はカンマで区切る。例 private,hobby)を入れ、裏で動かす(Bash の run_in_background など)。" +
+  "見張りは start_session を peek: true で呼ぶ(読んだ印を付けない。印を付けると、読まずに書くのを断る守りが1分で効かなくなる。#906)。前に写した見張りは、写し直す。" +
   "比べるのは、欄・番号・人間の最新の発言の時刻の組だけ。答えの全体を比べると、自分の報告やコメントでも起きてしまう。" +
   "終了コード: 10=新しい依頼・差し戻し・回答・人間の発言(start_session を呼んで対応し、張り直す) / 0=時間切れ(張り直す) / " +
   "20=休む時間(出した時刻に張り直す) / 30=読めない失敗が続いた(既定5回。鍵と TODO_URL を確かめてから張り直す)。" +

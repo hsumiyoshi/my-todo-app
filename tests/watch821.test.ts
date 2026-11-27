@@ -31,6 +31,8 @@ test("推奨の形には、写す物・名前と持ち場の入れ方・比べ�
     "30=",
     "期限が来ただけでは起きない",
     "控え(STATE)が無い最初の回",
+    "peek: true",
+    "写し直す",
   ])
     assert.ok(WATCH_HELP.includes(w), w);
 });
@@ -40,4 +42,11 @@ test("見張りの説明書き(scripts の頭)にも、同じ終了コードと�
   for (const w of ["FAIL_MAX", "#   30 ", "期限が来ただけでは起きない", "控え(STATE)が無い最初の回"]) assert.ok(sh.includes(w), w);
   const check = fs.readFileSync(path.join(ROOT, "scripts/queue-check.mjs"), "utf8");
   assert.ok(check.includes("カンマで区切る"));
+  // #906 の B1: 見張りは読んだ印を付けずにのぞく(付けると #879 の守りが1分で効かなくなる)
+  assert.ok(check.includes('name: "start_session", arguments: { peek: true }'), "見張りは peek で呼ぶ");
+  // サーバーは、peek の時に読んだ印を付けず、言葉の表と guide を省く(本物のサーバーでの確かめは画面のテスト pk906)
+  const route = fs.readFileSync(path.join(ROOT, "app/api/mcp/route.ts"), "utf8");
+  assert.ok(route.includes("if (!peek) markRead([...ip, ...rj, ...an, ...nr]"), "peek の時は読んだ印を付けない");
+  assert.ok(route.includes("const glossary = peek ? null : sessionGlossary("), "peek の時は言葉の表を省く");
+  assert.match(route, /\.\.\.\(peek\s*\? \{\}\s*: \{\s*guide:/, "peek の時は guide を省く");
 });

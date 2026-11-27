@@ -2,18 +2,23 @@
 # 本番(Fly の sumiyoshi-todo)へ反映し、反映後の確認まで行う。AIセッションの反映の手順を1本にまとめた物。
 # .claude/settings.json で、この1本だけを確認なしで動かせるようにしてある。反映の許可は、人間に ask_human で聞く。
 #
-#   bash scripts/deploy-fly.sh v138     # 反映して、反映後の確認まで行う
-#   bash scripts/deploy-fly.sh --check  # 反映後の確認だけ行う
+#   bash scripts/deploy-fly.sh v138              # 反映して、反映後の確認まで行う
+#   bash scripts/deploy-fly.sh --check           # 反映後の確認だけ行う
+#   bash scripts/deploy-fly.sh --rollback v137   # 前に出した版(Fly に残っている画像)へ戻し、確認まで行う
 #
 # 守り
 # - main を origin/main に揃え、変更の無い作業ツリーからだけ反映する(マージ済みの物だけを出す)
 # - 版は vNNN の形だけ受け付ける
+# - fly deploy が失敗したら、そこで止めて失敗を返す。反映の後に、動いている版が vNNN かを Fly に聞いて確かめる(#906)。
+#   前は失敗を飲み込み、前の版が動いたままでも確認が全部 OK になった。Fly の版の番号(fly releases)は、
+#   鍵を入れた時などにも増えるので、こちらの vNNN とずれる。見るのは、動いている画像の名前(タグ)
 # クラウドのセッション(/root/.ccr/ca-bundle.crt がある所)では、プロキシの証明書を入れた Dockerfile で組み立てる。
 # docker が動いていなければ自分で起こし、終わったら止める
 set -euo pipefail
 cd "$(dirname "$0")/.."
 APP=sumiyoshi-todo
-BASE="https://$APP.fly.dev"
+# DEPLOY_BASE は試験だけが使う(確かめの先を手元の作り物に向ける)
+BASE="${DEPLOY_BASE:-https://$APP.fly.dev}"
 FLY=$(command -v fly || command -v flyctl || echo "$HOME/.fly/bin/fly")
 CA=/root/.ccr/ca-bundle.crt
 
@@ -56,7 +61,61 @@ check() {
   return $fail
 }
 
+# 画像を出す。失敗したら、最後の20行を見せて止める
+deploy_image() {
+  local log
+  log=$(mktemp)
+  if ! "$FLY" deploy -a "$APP" --image "$1" >"$log" 2>&1; then
+    echo "NG fly deploy が失敗しました(最後の20行):" >&2
+    tail -20 "$log" >&2
+    rm -f "$log"
+    return 1
+  fi
+  grep -E "Visit|rror" "$log" | head -3 || true
+  rm -f "$log"
+}
+
+# 動いているマシンの画像の名前(タグ)が、すべて $1 かを確かめる
+verify_running() {
+  local want=$1 tags
+  tags=$("$FLY" status -a "$APP" --json 2>/dev/null | APP="$APP" node -e '
+    let s = "";
+    process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      let d = {};
+      try { d = JSON.parse(s || "{}"); } catch {}
+      const tags = (d.Machines || [])
+        .filter((m) => m.state === "started" && (m.image_ref || {}).repository === process.env.APP)
+        .map((m) => m.image_ref.tag || "?");
+      console.log(tags.join(" "));
+    });') || tags=""
+  if [[ -z "$tags" ]]; then
+    echo "NG 動いている版を Fly から読めませんでした" >&2
+    return 1
+  fi
+  local t
+  for t in $tags; do
+    if [[ "$t" != "$want" ]]; then
+      echo "NG 動いている版が $t です(期待 $want)。前の版のままかもしれません" >&2
+      return 1
+    fi
+  done
+  echo "OK 動いている版: $want"
+}
+
 if [[ "${1:-}" == "--check" ]]; then
+  check
+  exit $?
+fi
+
+if [[ "${1:-}" == "--rollback" ]]; then
+  V=${2:-}
+  if [[ ! "$V" =~ ^v[0-9]+$ ]]; then
+    echo "使い方: bash scripts/deploy-fly.sh --rollback vNNN" >&2
+    exit 2
+  fi
+  echo "前の版に戻す: $V"
+  deploy_image "registry.fly.io/$APP:$V" || exit 1
+  verify_running "$V" || exit 1
   check
   exit $?
 fi
@@ -105,7 +164,7 @@ fi
 IMAGE="registry.fly.io/$APP:$V"
 docker build --network=host -f "$DOCKERFILE" -t "$IMAGE" . 2>&1 | tail -1
 docker push "$IMAGE" 2>&1 | tail -1
-"$FLY" deploy -a "$APP" --image "$IMAGE" 2>&1 | grep -E "Visit|rror" | head -3 || true
-"$FLY" releases -a "$APP" 2>/dev/null | sed -n 2p
+deploy_image "$IMAGE" || exit 1
+verify_running "$V" || exit 1
 
 check

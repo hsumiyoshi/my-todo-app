@@ -66,7 +66,11 @@ const chips = await p.locator(".task-filter").evaluateAll((els) => els.map((e) =
 check("pc: the filter chips list every place, with the current one marked", same(chips.map((c) => c.slice(0, 2)), [["すべて", "/tasks"], ["Inbox", "/inbox"], ["Backlog", "/backlog"], ["Todo", "/todo"], ["Doing", "/doing"], ["待ち", "/waiting_ext"], ["Done", "/done"], ["Archived", "/archived"]]) && same(chips.filter((c) => c[2]).map((c) => [c[0], c[3]]), [["Todo", "page"]]), JSON.stringify(chips));
 const counts = (await req("GET", "/api/counts?stale=0")).json.counts;
 const chipCount = (view) => p.locator(`.task-filter[data-view="${view}"] .task-filter-count`).textContent().catch(() => null);
-check("pc: the chips carry the same counts as the sidebar", (await chipCount("todo")) === String(counts.todo) && (await chipCount("inbox")) === String(counts.inbox) && (await p.locator(".sidebar .nav-item", { hasText: "Todo" }).locator(".nav-count").textContent()) === String(counts.todo), JSON.stringify(counts));
+check("pc: the chips carry the same counts as the sidebar", (await chipCount("todo")) === String(counts.todo) && (await chipCount("inbox")) === String(counts.inbox) && (await p.locator(".sidebar .nav-item", { hasText: "Inbox" }).locator(".nav-count").textContent()) === String(counts.inbox), JSON.stringify(counts));
+// #906 の A3: サイドバーの状態の行は、Inbox と「タスク一覧」の2行だけ。Todo などは札で選ぶ
+const sideRows = await p.locator(".sidebar .nav-item .nav-label").allTextContents();
+check("pc: the sidebar keeps only Inbox and the task list for places", sideRows.includes("Inbox") && sideRows.includes("タスク一覧") && !["Backlog", "Todo", "Doing", "Done", "Archived"].some((x) => sideRows.includes(x)), JSON.stringify(sideRows));
+check("pc: the task list row is marked on a filtered place", (await p.locator(".sidebar .nav-item.active .nav-label").textContent()) === "タスク一覧");
 check("pc: the all chip counts the open places together", (await chipCount("all")) === String(counts.inbox + counts.backlog + counts.todo + counts.doing + counts.waiting));
 check("pc: the sort-out button belongs to the inbox filter only", (await p.locator(".process-start").count()) === 0);
 check("pc: closed places show no count", (await p.locator('.task-filter[data-view="done"] .task-filter-count').count()) === 0 && (await p.locator('.task-filter[data-view="archived"] .task-filter-count').count()) === 0);
@@ -139,11 +143,14 @@ await p.waitForURL(`${B}/inbox`);
 await p.locator(".row", { hasText: "T644 受けたばかり" }).first().waitFor({ timeout: 10_000 });
 check("pc: the inbox chip keeps the sort-out button", (await p.locator(".process-start").count()) === 1 && (await p.locator(".row", { hasText: "T644 古いメモ" }).count()) === 0);
 
-// --- サイドバーの行から、絞り込み済みで開く ---
-await p.locator(".sidebar .nav-item", { hasText: "Backlog" }).click();
+// --- サイドバーの「タスク一覧」から開き、札で絞る(#906 の A3。前はサイドバーの行が状態ごとにあった) ---
+await p.locator(".sidebar .nav-item", { hasText: "タスク一覧" }).click();
+await p.waitForURL(`${B}/tasks`);
+check("pc: the sidebar task list opens the all chip", (await p.locator(".task-filter.on").getAttribute("data-view")) === "all");
+await p.locator('.task-filter[data-view="backlog"]').click();
 await p.waitForURL(`${B}/backlog`);
 await p.locator(".row", { hasText: "T644 いつかやる" }).first().waitFor({ timeout: 10_000 });
-check("pc: a sidebar row opens the list filtered to that place", (await p.locator("h1.view-title").textContent()) === "タスク一覧" && (await p.locator(".task-filter.on").getAttribute("data-view")) === "backlog" && (await p.locator(".sidebar .nav-item.active .nav-label").textContent()) === "Backlog");
+check("pc: a chip opens the list filtered to that place", (await p.locator("h1.view-title").textContent()) === "タスク一覧" && (await p.locator(".task-filter.on").getAttribute("data-view")) === "backlog" && (await p.locator(".sidebar .nav-item.active .nav-label").textContent()) === "タスク一覧");
 
 // --- 探す欄: 絞り込みに関係なく、すべての状態から探す ---
 // 空白で区切った語を、すべて含む物を探す(依存図の探し方と同じ)

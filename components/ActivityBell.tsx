@@ -7,6 +7,7 @@ import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS } from "./types";
 import { useLayer } from "./useLayer";
+import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 
 interface FeedItem {
   id: number;
@@ -47,7 +48,7 @@ function describe(item: FeedItem): string {
     if (item.action === "review") {
       if (detail.result === "approve") return "完了にした";
       if (detail.result === "reject")
-        return `続けて依頼${detail.reason ? `: ${detail.reason}` : ""}`;
+        return `続けて依頼${detail.reason ? `: ${hideAttachmentHint(String(detail.reason))}` : ""}`;
       if (detail.result === "withdraw") return "取り下げた";
       if (detail.result === "takeover") return "自分で続けることにした";
       if (detail.result === "auto") return "自動で完了";

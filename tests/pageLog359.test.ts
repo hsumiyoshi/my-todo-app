@@ -2,6 +2,8 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { getDb } from "../lib/db";
@@ -34,6 +36,28 @@ test("画面の道: タスクの番号とタグの名前を伏せ、知らない
   assert.equal(pagePath("//evil.example/x"), OTHER_PAGE);
   assert.deepEqual(STATUS_PAGES, [...TASK_STATUSES], "ステータス別リストの道は TASK_STATUSES と同じ");
   assert.ok(KNOWN_PAGES.includes("/weekly") && KNOWN_PAGES.includes("/tasks/:id") && !KNOWN_PAGES.includes("/login"));
+  // #906 の A6: テーマ・言葉の表・作業の画面が、記録に出ていなかった。名前と番号は伏せる
+  assert.equal(pagePath("/glossary"), "/glossary");
+  assert.equal(pagePath("/themes"), "/themes");
+  assert.equal(pagePath("/themes/ロボット"), "/themes/:id");
+  assert.equal(pagePath("/work/12"), "/work/:id");
+});
+
+test("アプリの画面(app の page.tsx)は、ログインを除いて、すべて記録に出る(#906 の A6。足した画面を書き忘れない)", () => {
+  const app = path.join(__dirname, "../app");
+  const pages: string[] = [];
+  const walk = (dir: string, route: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory() && e.name !== "api") walk(path.join(dir, e.name), `${route}/${e.name}`);
+      else if (e.name === "page.tsx") pages.push(route || "/");
+    }
+  };
+  walk(app, "");
+  // [status] は状態の名前、ほかの [x] は番号か名前に置き換えて試す
+  const sample = (r: string) => r.replace("[status]", "todo").replace(/\[[^\]]+\]/g, "12");
+  const missing = pages.filter((r) => r !== "/login" && pagePath(sample(r)) === OTHER_PAGE);
+  assert.deepEqual(missing, [], "記録に出ない画面");
+  for (const r of pages.filter((r) => r !== "/login")) assert.ok(KNOWN_PAGES.includes(pagePath(sample(r)).split("?")[0]), `${r} を KNOWN_PAGES に`);
 });
 
 test("記録の1件: 道は伏せ直し、読めない物は捨てる", () => {

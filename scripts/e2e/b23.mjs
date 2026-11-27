@@ -82,8 +82,13 @@ check("B3: still pending after reload", (await m.locator(".offline-banner").text
 await m.screenshot({ path: `${SP}/b3-offline-reload.png` });
 check("B3: server not yet updated", (await statusOf(t.id)) === "todo");
 await ctx.setOffline(false);
+// #908: Chromium の通信を切るまね(setOffline)は、切ったまま読み込み直した画面で navigator.onLine を true と答え、
+// 戻した時に online の知らせを出さない(本物の端末は、切れている間は false で、つながると知らせる)。
+// アプリは知らせで送り直すので、本物と同じ知らせをここで出す(出さないと、15秒ごとの送り直しまで待つ)
+const onLineInPage = await m.evaluate(() => navigator.onLine);
+await m.evaluate(() => window.dispatchEvent(new Event("online")));
 await m.waitForTimeout(2500);
-check("B3: queue flushed on reconnect", (await statusOf(t.id)) === "done");
+check("B3: queue flushed on reconnect", (await statusOf(t.id)) === "done", `onLine in the reloaded page: ${onLineInPage}`);
 check("B3: banner gone", (await m.locator(".offline-banner").count()) === 0);
 // --- desktop unchanged
 const d = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();

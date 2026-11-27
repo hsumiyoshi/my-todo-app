@@ -5,6 +5,7 @@ import CopyButton from "./CopyButton";
 import ExternalLink from "./ExternalLink";
 import TaskRefLink from "./TaskRefLink";
 import { isTaskRefAt, splitTaskRefs } from "@/lib/taskRefs";
+import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 
 /**
  * コメント本文の軽量レンダラー。外部ライブラリなしで、Markdown のよく使う書き方だけを解釈する(#806 で広げた)。
@@ -28,7 +29,7 @@ export function safeHref(url: string): string | null {
 export function TextWithTaskRefs({ text }: { text: string }) {
   return (
     <>
-      {splitTaskRefs(text).map((part, i) =>
+      {splitTaskRefs(hideAttachmentHint(text)).map((part, i) =>
         part.seq === null ? <React.Fragment key={i}>{part.text}</React.Fragment> : <TaskRefLink key={i} seq={part.seq} />
       )}
     </>
@@ -333,7 +334,8 @@ export function splitLabel(text: string): string {
 
 export default function CommentBody({ text }: { text: string }) {
   // ```で分割すると奇数番目がコードブロック
-  const parts = splitLabel(text).split(/```(?:[a-z]*\n?)?/);
+  // 写真の行の、AI への読み方の案内は出さない(#906 の A4)
+  const parts = splitLabel(hideAttachmentHint(text)).split(/```(?:[a-z]*\n?)?/);
   return (
     <div className="comment-body">
       {parts.map((part, pi) =>

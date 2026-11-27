@@ -48,6 +48,7 @@ import { actorInfo, describeRelease, describeUpdate, rememberAiAliases, STATUS_L
 import { todayLocal } from "./dates";
 import { echoedReportIds } from "@/lib/reportEcho";
 import TaskItemLink from "./TaskItemLink";
+import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -79,7 +80,7 @@ function describeActivity(item: ApiActivity): string {
   if (item.action === "review") {
     if (detail.result === "approve") return "完了にした";
     if (detail.result === "reject")
-      return `続けて依頼${detail.reason ? `: ${detail.reason}` : ""}`;
+      return `続けて依頼${detail.reason ? `: ${hideAttachmentHint(String(detail.reason))}` : ""}`;
     if (detail.result === "withdraw") return "取り下げた";
     if (detail.result === "auto") return "自動で完了";
     if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";

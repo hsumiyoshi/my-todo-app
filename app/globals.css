@@ -12438,6 +12438,18 @@ body {
     top: 4px;
     right: 42px;
   }
+  /* #906 の A5: 送ると、留めた行の左や隙間から下の欄(優先度・担当など)が透けて重なった。
+     シートの幅いっぱいに地の帯を敷き、帯の下に線を引く。上は iPhone の上の帯の所まで覆う */
+  .modal-tools::before {
+    content: "";
+    position: absolute;
+    left: -14px;
+    right: -14px;
+    top: calc(-6px - env(safe-area-inset-top, 0px));
+    height: calc(58px + env(safe-area-inset-top, 0px));
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
 }
 /* 1列の時は、見出しの行(番号・相談用にコピー・保存の状態)が、前へ/次へと重ならないように下げる */
 .task-modal:has(.modal-nav) .modal-head {

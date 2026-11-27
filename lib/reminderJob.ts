@@ -8,6 +8,7 @@ import { flushDuePushes, prunePushLog } from "./pushQueue";
 import { purgeCapturePhotos } from "./attachments";
 import { markNotified } from "./suggest/store";
 import { suggestionNotice } from "./suggest/timing";
+import { backupStaleLine } from "./backupWatch";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -168,6 +169,10 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     const released = releasedRecently();
     if (released.length)
       lines.push(`🔓 AIが来ず共有プールへ戻した ${released.length}件: ${titles(released)}`);
+
+    // 暗号化したバックアップが8日以上取れていない(#906 の B3。GitHub Actions が止まっても気づけなかった)
+    const backup = backupStaleLine();
+    if (backup) lines.push(backup);
 
     const isMonday = new Date(`${today}T00:00:00`).getDay() === 1;
     if (isMonday) lines.push("📋 月曜: 週次レビューで棚卸しを");

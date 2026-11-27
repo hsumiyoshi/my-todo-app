@@ -23,6 +23,8 @@ export const ASSIGNEE_OPTIONS = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  // タスク一覧の行は、Inbox 以外の状態の画面(札で絞った一覧)でも選んだ印にする
+  const listActive = pathname === "/tasks" || NAV_STATUSES.some((st) => st !== "inbox" && pathname === `/${st}`);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [turnCount, setTurnCount] = useState(0);
   const [staleCount, setStaleCount] = useState(0);
@@ -150,19 +152,26 @@ export default function Sidebar() {
           </>
         )}
         <div className="nav-sep" />
-        {NAV_STATUSES.map((status) => (
-          <Link
-            key={status}
-            href={`/${status}`}
-            className={`nav-item ${pathname === `/${status}` ? "active" : ""}`}
-          >
-            <StatusIcon status={status} size={14} />
-            <span className="nav-label">{STATUS_LABELS[status]}</span>
-            {counts[status] !== undefined && counts[status] > 0 && (
-              <span className="nav-count">{counts[status]}</span>
-            )}
-          </Link>
-        ))}
+        {/* #906 の A3: 状態の7行(Inbox〜Archived)が上に並び、ほかの画面を下へ押していた。
+            Inbox と「タスク一覧」の2行にまとめる。状態ごとの絞り込みは、タスク一覧の上の札で選ぶ(#644) */}
+        <Link href="/inbox" className={`nav-item ${pathname === "/inbox" ? "active" : ""}`}>
+          <StatusIcon status="inbox" size={14} />
+          <span className="nav-label">{STATUS_LABELS.inbox}</span>
+          {counts.inbox !== undefined && counts.inbox > 0 && <span className="nav-count">{counts.inbox}</span>}
+        </Link>
+        <Link
+          href="/tasks"
+          className={`nav-item ${listActive ? "active" : ""}`}
+          title="Backlog・Todo・Doing・待ち・Done・Archived は、この画面の上の札で切り替える"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <path d="M5.5 4h8M5.5 8h8M5.5 12h8" />
+            <circle cx="2.5" cy="4" r=".6" fill="currentColor" />
+            <circle cx="2.5" cy="8" r=".6" fill="currentColor" />
+            <circle cx="2.5" cy="12" r=".6" fill="currentColor" />
+          </svg>
+          <span className="nav-label">タスク一覧</span>
+        </Link>
         <div className="nav-sep" />
         <Link
           href="/start"
