@@ -8,6 +8,20 @@ export interface Bookmark {
   url: string;
   /** 一言の説明 */
   note: string | null;
+  /** いつ開くか(#891) */
+  openWhen: string | null;
+  /** いまの状態(#891。足したAIが、区切りごとに書き直す) */
+  state: string | null;
+  /** 使える・準備中・しまった(#891) */
+  phase: BookmarkPhase;
+  /** ページそのものを最後に直した日 YYYY-MM-DD(#891。この行を直した日ではない) */
+  pageUpdatedOn: string | null;
+  /** 棚。入口のページで、同じ棚の物を1つの見出しの下に並べる(#891) */
+  shelf: string | null;
+  /** 関係するタスク(#891) */
+  taskId: string | null;
+  /** 関係するタスクの番号と題名(一覧で付ける。消したタスクなら null) */
+  task?: { id: string; seq: number | null; title: string } | null;
   createdAt: string;
   /** 足した人(human か ai:<名前>) */
   createdBy: string;
@@ -15,8 +29,14 @@ export interface Bookmark {
   updatedBy: string;
 }
 
+/**
+ * ページの状態(#891)。入口のページで、使える物・準備中の物を棚に並べ、しまった物は下に畳む
+ */
+export const PHASES = { live: "使える", wip: "準備中", shelved: "しまった" } as const;
+export type BookmarkPhase = keyof typeof PHASES;
+
 /** 文の長さの上限 */
-export const LIMITS = { title: 100, url: 2000, note: 300 } as const;
+export const LIMITS = { title: 100, url: 2000, note: 300, openWhen: 100, state: 140, shelf: 20 } as const;
 
 export class BookmarkInputError extends Error {}
 
@@ -24,6 +44,13 @@ export interface BookmarkInput {
   title?: string;
   url?: string;
   note?: string | null;
+  openWhen?: string | null;
+  state?: string | null;
+  phase?: BookmarkPhase;
+  pageUpdatedOn?: string | null;
+  shelf?: string | null;
+  /** 関係するタスク。番号(880・"#880")か id。null で外す。読み替えは store.ts(台帳を読む) */
+  task?: { seq: number } | { id: string } | null;
 }
 
 /**
@@ -54,12 +81,44 @@ export function hostOf(url: string): string {
   }
 }
 
-function text(field: "title" | "note", v: unknown): string | null {
+const FIELD_NAMES = { title: "題名", note: "説明", openWhen: "いつ開くか", state: "いまの状態", shelf: "棚" } as const;
+
+function text(field: keyof typeof FIELD_NAMES, v: unknown): string | null {
   if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return null;
-  if (typeof v !== "string") throw new BookmarkInputError(`${field === "title" ? "題名" : "説明"}は文字で送ってください`);
-  const t = v.trim();
-  if (t.length > LIMITS[field]) throw new BookmarkInputError(`${field === "title" ? "題名" : "説明"}は${LIMITS[field]}字までです`);
+  const name = FIELD_NAMES[field];
+  if (typeof v !== "string") throw new BookmarkInputError(`${name}は文字で送ってください`);
+  // 棚は見出しなので1行にする。ほかの欄の改行は、そのまま残す
+  const t = field === "shelf" ? v.trim().replace(/\s+/g, " ") : v.trim();
+  if (t.length > LIMITS[field]) throw new BookmarkInputError(`${name}は${LIMITS[field]}字までです`);
   return t;
+}
+
+/** ページを最後に直した日。YYYY-MM-DD の、ある日だけ(空で消す) */
+export function cleanDay(v: unknown): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) throw new BookmarkInputError("最後に直した日は YYYY-MM-DD で書いてください(例: 2026-11-27)");
+  const d = v.trim();
+  const t = new Date(`${d}T00:00:00Z`);
+  if (Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== d) throw new BookmarkInputError(`${d} という日はありません`);
+  return d;
+}
+
+export function cleanPhase(v: unknown): BookmarkPhase {
+  if (typeof v === "string" && Object.hasOwn(PHASES, v)) return v as BookmarkPhase;
+  throw new BookmarkInputError(`状態は ${Object.entries(PHASES).map(([k, l]) => `${k}(${l})`).join("・")} のどれかで送ってください`);
+}
+
+/** 関係するタスク。番号(880・"#880")か id。空か null で外す */
+export function cleanTaskRef(v: unknown): { seq: number } | { id: string } | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v === "number" && Number.isInteger(v) && v > 0) return { seq: v };
+  if (typeof v === "string") {
+    const t = v.trim();
+    const m = /^#?(\d{1,9})$/.exec(t);
+    if (m) return { seq: Number(m[1]) };
+    if (/^[\w-]{1,64}$/.test(t)) return { id: t };
+  }
+  throw new BookmarkInputError("関係するタスクは、番号(例: 880)か id で送ってください");
 }
 
 /**
@@ -78,5 +137,11 @@ export function cleanBookmarkInput(raw: unknown, adding: boolean): BookmarkInput
     else out.title = "";
   }
   if (r.note !== undefined) out.note = text("note", r.note);
+  if (r.openWhen !== undefined) out.openWhen = text("openWhen", r.openWhen);
+  if (r.state !== undefined) out.state = text("state", r.state);
+  if (r.shelf !== undefined) out.shelf = text("shelf", r.shelf);
+  if (r.phase !== undefined) out.phase = cleanPhase(r.phase);
+  if (r.pageUpdatedOn !== undefined) out.pageUpdatedOn = cleanDay(r.pageUpdatedOn);
+  if (r.task !== undefined) out.task = cleanTaskRef(r.task);
   return out;
 }

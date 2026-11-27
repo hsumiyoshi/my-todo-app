@@ -43,7 +43,7 @@ const ZUKAN = "https://claude.ai/artifact/BM518-zukan";
 const added = await mcp(SHARED, "claude-code:haruki", "bookmark_add", { title: "BM518 構成の図鑑", url: ZUKAN, note: "提案の前に見返す" });
 check("the business AI adds the zukan link", added.bookmark?.createdBy === "ai:claude-code:haruki" && added.bookmark.url === ZUKAN, JSON.stringify(added));
 await p.reload();
-const item = p.locator(".bm-item", { hasText: "BM518 構成の図鑑" });
+const item = p.locator(".bm-tile", { hasText: "BM518 構成の図鑑" });
 await item.waitFor({ timeout: 10_000 });
 const link = item.locator("a.bm-title");
 check("the link opens the zukan in a new tab", (await link.getAttribute("href")) === ZUKAN && (await link.getAttribute("target")) === "_blank");
@@ -55,9 +55,9 @@ await p.getByRole("button", { name: "リンクを足す" }).click();
 const form = p.locator(".bm-card .bm-form");
 await form.getByPlaceholder("https://").fill("https://www.example.com/bm518");
 await form.getByRole("button", { name: "足す" }).click();
-await p.locator(".bm-item", { hasText: "example.com" }).waitFor({ timeout: 10_000 });
+await p.locator(".bm-tile", { hasText: "example.com" }).waitFor({ timeout: 10_000 });
 check("a link without a title is named after its place", ((await p.locator(".bm-notice").textContent()) ?? "").includes("「example.com」を足しました"));
-check("the newest link comes first", ((await p.locator(".bm-item").first().textContent()) ?? "").includes("example.com"));
+check("the newest link comes first", ((await p.locator(".bm-tile").first().textContent()) ?? "").includes("example.com"));
 
 // 同じリンクは2行にしない。javascript: は断る
 await p.getByRole("button", { name: "リンクを足す" }).click();
@@ -72,11 +72,11 @@ await form.getByRole("button", { name: "やめる" }).click();
 
 // 直す: AIが足した物の説明を、人間が直せる
 await item.getByRole("button", { name: "直す" }).click();
-const edit = p.locator(".bm-item.editing .bm-form");
-await edit.getByPlaceholder("例: 提案の前に見返す").fill("BM518 お客様に会う前に見る");
+const edit = p.locator(".bm-tile.editing .bm-form");
+await edit.getByPlaceholder("例: 事業の型と、その事例の一覧").fill("BM518 お客様に会う前に見る");
 await edit.getByRole("button", { name: "直す" }).click();
-await p.locator(".bm-item", { hasText: "BM518 お客様に会う前に見る" }).waitFor({ timeout: 10_000 }).catch(() => {});
-check("the human edits a link the AI added", (await p.locator(".bm-item", { hasText: "BM518 お客様に会う前に見る" }).count()) === 1);
+await p.locator(".bm-tile", { hasText: "BM518 お客様に会う前に見る" }).waitFor({ timeout: 10_000 }).catch(() => {});
+check("the human edits a link the AI added", (await p.locator(".bm-tile", { hasText: "BM518 お客様に会う前に見る" }).count()) === 1);
 await p.screenshot({ path: `${SP}/bm518-list.png`, fullPage: true });
 
 // AIは自分が足した物だけを読む。ほかのAIには、あることしか見せない
@@ -87,17 +87,17 @@ check("another AI learns only that the link exists", other.existing === true && 
 check("another AI cannot change the business AI's link", (await mcp(SHARED, "claude-code:private", "bookmark_update", { id: added.bookmark.id, title: "x" })).error?.includes("見つかりません"));
 
 // 消す(確かめの窓は受ける)。リンク先は消えない
-await p.locator(".bm-item", { hasText: "example.com" }).getByRole("button", { name: "消す" }).click();
+await p.locator(".bm-tile", { hasText: "example.com" }).getByRole("button", { name: "消す" }).click();
 await p.locator(".bm-notice", { hasText: "を消しました" }).waitFor({ timeout: 10_000 });
 // 知らせが出た後に、一覧を描き直す。描き直しを待ってから数える(重い時に、知らせの直後はまだ2件のまま見えた)
-await p.waitForFunction(() => document.querySelectorAll(".bm-item").length === 1, null, { timeout: 5_000 }).catch(() => {});
-check("the human deletes a link", (await p.locator(".bm-item").count()) === 1);
+await p.waitForFunction(() => document.querySelectorAll(".bm-tile").length === 1, null, { timeout: 5_000 }).catch(() => {});
+check("the human deletes a link", (await p.locator(".bm-tile").count()) === 1);
 
 await p.goto(`${B}/`);
 await p.locator(".page-header .header-link").waitFor({ timeout: 10_000 });
 check("no horizontal overflow on home", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 await p.goto(`${B}/bookmarks`);
-await p.locator(".bm-item").first().waitFor({ timeout: 10_000 });
+await p.locator(".bm-tile").first().waitFor({ timeout: 10_000 });
 check("no horizontal overflow on the page", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 
 const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });

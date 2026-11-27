@@ -11829,8 +11829,13 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--text);
 }
 .bm-wrap {
-  max-width: 640px;
+  max-width: 1080px;
   margin: 0 auto 24px;
+}
+/* #891: 足す・直す欄と、しまったページの一覧は、読みやすい幅に留める */
+.bm-wrap > .bm-card,
+.bm-shelved {
+  max-width: 640px;
 }
 .bm-lead {
   margin: 4px 0 10px;
@@ -11935,6 +11940,202 @@ body:has(.ai-page textarea:focus) .capture-fab {
   gap: 14px;
   margin-left: auto;
   font-size: var(--fs-sm);
+}
+
+/* ===== #891: ブックマークを、AI が作ったページの入口にする(棚ごとのカード) ===== */
+.bm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.bm-summary b {
+  color: var(--text);
+  font-size: var(--fs-lg);
+}
+.bm-shelves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.bm-shelf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+.bm-shelf-chip span,
+.bm-shelf-title span {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.bm-shelf {
+  margin-top: 20px;
+  scroll-margin-top: 12px;
+}
+.bm-shelf-title {
+  margin: 0 0 8px;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+.bm-grid {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+.bm-shelf .bm-grid {
+  margin-top: 0;
+}
+.bm-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.bm-tile:hover {
+  border-color: var(--border-strong);
+}
+.bm-tile.wip {
+  border-style: dashed;
+}
+.bm-tile-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.bm-tag {
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.bm-tag.wip {
+  color: var(--warning-text);
+}
+.bm-tag.fresh {
+  color: var(--accent);
+}
+.bm-tile .bm-title {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+/* 題名の線をカード全体に広げ、どこを押しても開く */
+.bm-tile .bm-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.bm-tile .bm-title:focus-visible {
+  outline: none;
+}
+.bm-tile .bm-title:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bm-tile .copy-btn,
+.bm-foot button {
+  position: relative;
+  z-index: 1;
+}
+.bm-tile .bm-note {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.bm-when,
+.bm-state {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.bm-state {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.bm-label {
+  margin-right: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-3);
+}
+.bm-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.bm-task {
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.bm-tile.editing {
+  box-shadow: none;
+}
+.bm-field select {
+  font-size: var(--fs-lg);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+.bm-field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 10px;
+}
+.bm-shelved {
+  margin-top: 24px;
+}
+.bm-shelved summary {
+  min-height: 32px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
 }
 
 /* ===== #566: 画面下のタブの上に、下に固定する部品を置く ===== */
