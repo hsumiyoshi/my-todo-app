@@ -2312,6 +2312,17 @@ const MUTANTS = [
   ["lib/tasks.ts", "Object.keys(patch).every((k) => (REPORT_PENDING_EDITABLE as readonly string[]).includes(k));", "Object.keys(patch).some((k) => (REPORT_PENDING_EDITABLE as readonly string[]).includes(k));", "#876: 説明と一緒なら、報告待ちのほかの欄も直せる"],
   ["lib/transitions.ts", "REPORT_PENDING_EDITABLE = [\"description\", \"steps\"] as const;", "REPORT_PENDING_EDITABLE = [\"description\", \"steps\", \"dueDate\"] as const;", "#876: 報告待ちに期限まで直せる"],
   ["lib/transitions.ts", "REPORT_PENDING_EDITABLE = [\"description\", \"steps\"] as const;", "REPORT_PENDING_EDITABLE = [\"description\"] as const;", "#876: 報告待ちに手順を写せない"],
+  ["lib/urgent.ts", "  if (used >= ALERT_LIMIT) {", "  if (used > ALERT_LIMIT) {", "#877: 6件目の知らせも出せる"],
+  ["lib/urgent.ts", "  if (!actor.startsWith(\"ai:\")) throw new ValidationError(\"急ぎの知らせは AI が出します\");\n", "", "#877: 人間も知らせを出せる"],
+  ["lib/urgent.ts", "{ text: `🚨 急ぎの知らせ: ${body}`, kind: \"note\" }", "{ text: `🚨 急ぎの知らせ: ${body}` }", "#877: 知らせを人間への返事に数える"],
+  ["lib/urgent.ts", "WHERE a.seen_at IS NULL", "WHERE 1 = 1", "#877: 見た知らせも帯に残る"],
+  ["lib/urgent.ts", "  if (actor !== \"human\") throw new ValidationError(\"「見た」は人間が押します\");\n", "", "#877: AI が「見た」を押せる"],
+  ["lib/urgent.ts", "ORDER BY a.created_at DESC, a.id DESC", "ORDER BY a.created_at ASC, a.id ASC", "#877: 帯を古い順に並べる"],
+  ["lib/urgent.ts", "AND created_at >= ${since}", "", "#877: 24時間より前の知らせも数に入れる"],
+  ["lib/urgent.ts", "WHERE actor = ${actor} AND", "WHERE", "#877: ほかのAIの知らせも数に入れる"],
+  ["lib/dispatch.ts", "    sticky: true,\n", "", "#877: 押すまで消えない通知にしない"],
+  ["lib/dispatch.ts", "tag: `alert-${alertId}`,", "tag: `reply-${task.id}`,", "#877: 知らせが返信の通知に上書きされる"],
+  ["lib/pushQueue.ts", "  log(\"alert\", \"sent\", now);\n", "", "#877: 送った知らせを数の記録に残さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

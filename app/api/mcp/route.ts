@@ -51,6 +51,7 @@ import { WATCH_HELP } from "@/lib/watchHelp";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
+import { ALERT_TEXT_MAX, raiseAlert } from "@/lib/urgent";
 import { parseQuickInput } from "@/lib/quickparse";
 import { getAiAliases } from "@/lib/aliases";
 import { addDayNote, deleteDayNote, listDays } from "@/lib/days";
@@ -500,6 +501,30 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "alert_human",
+      {
+        description:
+          "急ぎの知らせを人間に出す(#877)。30分遅れると困る事だけに使う(例: 取引の損の線に近づいた・越えた、今日が期限の物が間に合わない、鍵が漏れた疑い)。端末へは、まとめず、すぐ届く。人間がアプリを開いていても届く。画面の一番上に赤い帯で出て、人間が「見た」を押すまで消えない。タスクの履歴にも「🚨 急ぎの知らせ」として残る(返事には数えない。人間のコメントへの返事は add_comment で書く)。AI 1つにつき、直近24時間に5件まで。超えると断る。約定・決済の記録、定期の報告、作業の途中経過は、急ぎでないので add_comment で書く。text の1行目が、端末の通知に出る。1行目に、何が起きたか・何をしてほしいかを短く書く(#653。読み手は前のやり取りを覚えていない)。決めてほしい事がある時は、ask_human で聞く",
+        inputSchema: {
+          task_id: z.string().describe("知らせに関わるタスクの ID。人間が帯から開く"),
+          text: z.string().describe(`知らせの本文(${ALERT_TEXT_MAX}字まで)。1行目が端末の通知に出る`),
+        },
+      },
+      async ({ task_id, text }) => {
+        try {
+          const result = raiseAlert(task_id, text, writer());
+          return ok({
+            alert: result.alert,
+            remaining: result.remaining,
+            note: `人間の端末へ送り、画面の一番上に出した。直近24時間に、あと${result.remaining}件出せる`,
+          });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+    );
+
+    server.registerTool(
       "claim_task",
       {
         description:
@@ -870,7 +895,7 @@ const handler = createMcpHandler(
       "add_comment",
       {
         description:
-          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(昼も夜も同じ。#646)。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
+          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(昼も夜も同じ。#646)。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。30分遅れると困る知らせは、add_comment でなく alert_human で出す(コメントの通知はまとめられ、アプリが開いていると届かない。#877)。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
         inputSchema: { id: z.string(), text: z.string().describe(`コメントの文。${MD_HELP}`) },
       },
       async ({ id, text }) => {
