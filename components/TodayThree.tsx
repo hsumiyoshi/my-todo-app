@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -10,6 +10,7 @@ import { PHONE_MQ } from "./phone";
 import { MOOD_FACES, MOOD_LABELS } from "@/lib/lifelog/model";
 import { dayOf, linksGoal, PICKS, weekLabel, type Goal, type Move, type ThreePick } from "@/lib/todayThree";
 import type { GoalCandidate, ThreeOverview } from "@/lib/three/overview";
+import { THREE_ADD_EVENT, whoOf, type ThreeAddDetail } from "./planNext";
 
 /**
  * 今日の3つ(#730)。ホームとAI画面の一番上に出すカード。
@@ -100,11 +101,61 @@ function PickTitle({ pick }: { pick: ThreePick }) {
   );
 }
 
+/**
+ * 3つの1つの下に出す、済んだら次にやる段(#878)。走っている計画の段だけ。
+ * 今日の1つが、計画のどこを進めるのか・次は誰の番かを、依存図へ行かずに見せる
+ */
+function NextLine({ d, pick }: { d: ThreeOverview; pick: ThreePick }) {
+  const n = pick.taskId ? d.unlocks?.[pick.taskId] : undefined;
+  if (!n) return null;
+  const who = whoOf(n);
+  return (
+    <span className="three-next">
+      済むと → 次:{" "}
+      <button type="button" className="three-next-title" onClick={() => openTask(n.id)}>
+        {n.title}
+      </button>
+      ・<span className={who.ai ? "plan-who-ai" : undefined}>{who.label}</span>
+      {n.blocked && <span className="three-next-wait">(ほかの前提も待つ)</span>}
+    </span>
+  );
+}
+
+/** ほかの欄から入れる1つが、3つ埋まっていた時の問い(#878)。行の「これと替える」で替える */
+function SwapBar({ incoming, onCancel }: { incoming: ThreePick; onCancel: () => void }) {
+  return (
+    <div className="three-incoming" role="status">
+      <span>「{incoming.title}」を、どれと替えますか</span>
+      <button type="button" className="link-btn" onClick={onCancel}>
+        やめる
+      </button>
+    </div>
+  );
+}
+
+const sameTask = (a: ThreePick, b: ThreePick) => !!a.taskId && a.taskId === b.taskId;
+
 /** 朝: 案を押して選ぶ。いちばん上が「いちばん大事な1つ」 */
-function Decide({ d, reload }: { d: ThreeOverview; reload: () => void }) {
+function Decide({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; reload: () => void; incoming: ThreePick | null; clearIncoming: () => void }) {
   const s = d.suggestion ?? { picks: [], more: [] };
   // 決め直しの時は、前に選んだ3つから始める
   const [draft, setDraft] = useState<ThreePick[]>(() => (d.plan?.picks.length ? d.plan.picks : s.picks));
+  // ほかの欄から入れる1つ(#878)。空きがあれば案の最後に足し、埋まっていれば、どれと替えるかを聞く
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  useEffect(() => {
+    if (!incoming) return;
+    const cur = draftRef.current;
+    if (cur.some((x) => sameTask(x, incoming))) {
+      showToast({ text: "もう今日の3つの案に入っています" });
+      clearIncoming();
+    } else if (cur.length < PICKS) {
+      setDraft([...cur, incoming]);
+      showToast({ text: "今日の3つの案に入れました。「これでいく」で決まります" });
+      clearIncoming();
+    }
+  }, [incoming, clearIncoming]);
+  const swapIn = incoming && draft.length >= PICKS && !draft.some((x) => sameTask(x, incoming)) ? incoming : null;
   const [swap, setSwap] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const chosen = new Set(draft.map((p) => p.taskId ?? `dump:${p.title}`));
@@ -129,6 +180,7 @@ function Decide({ d, reload }: { d: ThreeOverview; reload: () => void }) {
   return (
     <>
       {draft.length === 0 && <p className="three-empty">今日の案はありません。下の候補から選ぶか、今日の始めで書き出してください</p>}
+      {swapIn && <SwapBar incoming={swapIn} onCancel={clearIncoming} />}
       <ol className="three-list">
         {draft.map((p, i) => (
           <li key={p.taskId ?? `dump:${p.title}`} className={`three-row ${i === 0 ? "first" : ""}`}>
@@ -143,8 +195,21 @@ function Decide({ d, reload }: { d: ThreeOverview; reload: () => void }) {
                 {themeName(d, p.category) && <span className="chip">{themeName(d, p.category)}</span>}
               </span>
               <GoalLine d={d} pick={p} />
+              <NextLine d={d} pick={p} />
             </span>
             <span className="three-actions">
+              {swapIn && (
+                <button
+                  type="button"
+                  className="link-btn three-swap-in"
+                  onClick={() => {
+                    put(i, swapIn);
+                    clearIncoming();
+                  }}
+                >
+                  これと替える
+                </button>
+              )}
               {i > 0 && (
                 <button type="button" className="link-btn" onClick={() => up(i)} aria-label={`${i + 1}番目を上へ`}>
                   上へ
@@ -200,8 +265,35 @@ function Choices({ list, onPick }: { list: ThreePick[]; onPick: (p: ThreePick) =
 const isDone = (d: ThreeOverview, p: ThreePick) => !!p.taskId && d.status[p.taskId] === "done";
 
 /** 日中: 決めた3つ。終えた物に印を押す(タスクも完了になる) */
-function Day({ d, reload }: { d: ThreeOverview; reload: () => void }) {
+function Day({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; reload: () => void; incoming: ThreePick | null; clearIncoming: () => void }) {
   const picks = d.plan?.picks ?? [];
+  /** 決めた3つを入れ替えて残す(#878。ほかの欄から入れた1つ) */
+  const save = useCallback(
+    async (next: ThreePick[], text: string) => {
+      const r = await fetch("/api/three", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: d.date, picks: next }) });
+      if (!r.ok) {
+        showToast({ text: ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? "残せませんでした", tone: "error" });
+        return;
+      }
+      showToast({ text });
+      reload();
+    },
+    [d.date, reload]
+  );
+  const picksRef = useRef(picks);
+  picksRef.current = picks;
+  useEffect(() => {
+    if (!incoming) return;
+    const cur = picksRef.current;
+    if (cur.some((x) => sameTask(x, incoming))) {
+      showToast({ text: "もう今日の3つに入っています" });
+      clearIncoming();
+    } else if (cur.length < PICKS) {
+      clearIncoming();
+      void save([...cur, incoming], "今日の3つに入れました");
+    }
+  }, [incoming, clearIncoming, save]);
+  const swapIn = incoming && picks.length >= PICKS && !picks.some((x) => sameTask(x, incoming)) ? incoming : null;
   const done = picks.filter((p) => isDone(d, p)).length;
   const toggle = async (p: ThreePick) => {
     if (!p.taskId) return;
@@ -215,6 +307,7 @@ function Day({ d, reload }: { d: ThreeOverview; reload: () => void }) {
   };
   return (
     <>
+      {swapIn && <SwapBar incoming={swapIn} onCancel={clearIncoming} />}
       <ol className="three-list decided">
         {picks.map((p, i) => {
           const ok = isDone(d, p);
@@ -233,7 +326,25 @@ function Day({ d, reload }: { d: ThreeOverview; reload: () => void }) {
               <span className="three-body">
                 <PickTitle pick={p} />
                 <GoalLine d={d} pick={p} />
+                <NextLine d={d} pick={p} />
               </span>
+              {swapIn && (
+                <span className="three-actions">
+                  <button
+                    type="button"
+                    className="link-btn three-swap-in"
+                    onClick={() => {
+                      clearIncoming();
+                      void save(
+                        picks.map((x, j) => (j === i ? swapIn : x)),
+                        `「${p.title}」と替えました`
+                      );
+                    }}
+                  >
+                    これと替える
+                  </button>
+                </span>
+              )}
             </li>
           );
         })}
@@ -480,6 +591,29 @@ export default function TodayThree({ fold = false }: { fold?: boolean }) {
     const saved = read(FOLD_KEY);
     setOpen(saved !== null ? saved === "1" : !window.matchMedia(PHONE_MQ).matches);
   }, [fold]);
+  // ほかの欄(走っている計画)から入れる1つ(#878)。たたんでいれば開き、決める前は案に、決めた後は3つに入れる
+  const [incoming, setIncoming] = useState<ThreePick | null>(null);
+  const clearIncoming = useCallback(() => setIncoming(null), []);
+  const ref = useRef<HTMLElement>(null);
+  const dRef = useRef(d);
+  dRef.current = d;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const det = (e as CustomEvent<ThreeAddDetail>).detail;
+      const cur = dRef.current;
+      if (!det || !cur) return;
+      det.handled = true;
+      if (cur.evening) {
+        det.evening = true;
+        return;
+      }
+      setOpen(true);
+      setIncoming(det.pick);
+      ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    window.addEventListener(THREE_ADD_EVENT, on);
+    return () => window.removeEventListener(THREE_ADD_EVENT, on);
+  }, []);
   // 端末に覚えた「決めた・あとで」を読むまでは、今週の目標の欄を出さない(一瞬出て消えるのを避ける)
   const [hidden, setHidden] = useState(true);
   useEffect(() => {
@@ -497,7 +631,7 @@ export default function TodayThree({ fold = false }: { fold?: boolean }) {
       return !v;
     });
   return (
-    <section className={`today-three ${d.evening ? "evening" : ""} ${open ? "" : "folded"}`} aria-label={d.evening ? "今日をしめる" : "今日の3つ"}>
+    <section ref={ref} className={`today-three ${d.evening ? "evening" : ""} ${open ? "" : "folded"}`} aria-label={d.evening ? "今日をしめる" : "今日の3つ"}>
       {showWeek &&
         (weekOpen ? (
           <WeekGoals
@@ -531,7 +665,14 @@ export default function TodayThree({ fold = false }: { fold?: boolean }) {
         )}
       </div>
       {open && !showWeek && <GoalsLine d={d} />}
-      {open && (d.evening ? <Close d={d} reload={reload} /> : decided ? <Day d={d} reload={reload} /> : <Decide key={d.date} d={d} reload={reload} />)}
+      {open &&
+        (d.evening ? (
+          <Close d={d} reload={reload} />
+        ) : decided ? (
+          <Day d={d} reload={reload} incoming={incoming} clearIncoming={clearIncoming} />
+        ) : (
+          <Decide key={d.date} d={d} reload={reload} incoming={incoming} clearIncoming={clearIncoming} />
+        ))}
     </section>
   );
 }

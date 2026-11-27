@@ -2323,6 +2323,17 @@ const MUTANTS = [
   ["lib/dispatch.ts", "    sticky: true,\n", "", "#877: 押すまで消えない通知にしない"],
   ["lib/dispatch.ts", "tag: `alert-${alertId}`,", "tag: `reply-${task.id}`,", "#877: 知らせが返信の通知に上書きされる"],
   ["lib/pushQueue.ts", "  log(\"alert\", \"sent\", now);\n", "", "#877: 送った知らせを数の記録に残さない"],
+  ["lib/plans.ts", "  plan.after = plan.next ? afterStep(plan, plan.next.id) : null;", "  plan.after = null;", "#878: その次の段を出さない"],
+  ["lib/plans.ts", "s.id !== id && s.step > x.step) ?? null;", "s.id !== id && s.step !== x.step) ?? null;", "#878: 親子の計画で、前の段を「次」に出す"],
+  ["lib/plans.ts", "  return freed[0] ?? waitsOnX.sort(byDueThenStep)[0] ?? ready[0] ?? null;", "  return ready[0] ?? null;", "#878: その段を待つ段より、締切の近いほかの段を先に出す"],
+  ["lib/plans.ts", "    stack.push(...(byId.get(cur)?.openPrereqs ?? []));\n  }\n  const open", "  }\n  const open", "#878: 前提の前提を、済んだ物と見ない"],
+  ["lib/plans.ts", "blocked: a.openPrereqs.some((q) => q !== s.id && !prereqsOf(p, s.id).has(q)),", "blocked: false,", "#878: ほかの前提を待つ段を、待たないと出す"],
+  ["lib/plans.ts", "!!n && !n.blocked && n.assigneeType", "!!n && n.assigneeType", "#878: 前提待ちの段も候補に入れる"],
+  ["lib/plans.ts", "!n.blocked && n.assigneeType !== \"ai\" && (n.status", "!n.blocked && (n.status", "#878: AI の段も候補に入れる"],
+  ["lib/todayThree.ts", "  if (planNext.has(t.id)) return { rank: 3.5, reason: PLAN_NEXT_REASON };\n", "", "#878: 計画の次の段を候補に入れない"],
+  ["lib/todayThree.ts", "{ rank: 3.5, reason: PLAN_NEXT_REASON }", "{ rank: 4.5, reason: PLAN_NEXT_REASON }", "#878: 計画の次の段を作業中の後に並べる"],
+  ["lib/three/overview.ts", "      planNext: readyNextSteps(plans),\n", "", "#878: 案に計画の次の段を渡さない"],
+  ["lib/three/overview.ts", "[...pickIds(plan), ...[", "[...[", "#878: 決めた3つに「済むと → 次」を返さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
