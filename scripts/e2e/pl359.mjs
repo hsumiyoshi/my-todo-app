@@ -50,8 +50,9 @@ await page.goto(`${B}/?src=push-daily-digest`);
 await page.waitForTimeout(1500);
 check("src is removed from the address", !page.url().includes("src="), page.url());
 // 画面の中で移る(読み込み直さない)
-await page.locator('.sidebar a[href="/todo"]').first().click();
-await page.waitForURL(/\/todo$/);
+// サイドバーの「タスク一覧」(#906 の A3 で、状態ごとの行は Inbox とタスク一覧にまとめた)
+await page.locator('.sidebar a[href="/tasks"]').first().click();
+await page.waitForURL(/\/tasks$/);
 await page.waitForTimeout(800);
 // 一覧の上でタスクを開く
 await page.evaluate((id) => window.dispatchEvent(new CustomEvent("todo:open-task", { detail: { id } })), tasks[0]?.id ?? "none");
@@ -66,14 +67,14 @@ const sent = await res;
 check("leaving the app sends the log at once", sent?.status() === 200, String(sent?.status()));
 const body = posts[0] ? JSON.parse(posts[0].postData() ?? "{}") : {};
 const kinds = (body.entries ?? []).map((e) => `${e.kind}:${e.path}`);
-check("the log has the views, the task and the leave", ["view:/", "view:/todo", "modal:/tasks/:id", "leave:/weekly"].every((k) => kinds.includes(k)), kinds.join(" "));
+check("the log has the views, the task and the leave", ["view:/", "view:/tasks", "modal:/tasks/:id", "leave:/weekly"].every((k) => kinds.includes(k)), kinds.join(" "));
 check("the log has no task text or id", !JSON.stringify(body).includes(tasks[0]?.title ?? "@@") && !JSON.stringify(body).includes(tasks[0]?.id ?? "@@"));
 
 // 開発のAIが MCP で読む
 const { summary, recent } = await mcp("get_usage_log", { days: 1, recent: 10 });
 check("summary counts one visit from the push", summary.totals.visits === 1 && summary.pushOpens[0]?.src === "push-daily-digest", JSON.stringify(summary.totals) + JSON.stringify(summary.pushOpens));
-check("summary has the move from home to Todo", summary.transitions.some((t) => t.from === "/" && t.to === "/todo"), JSON.stringify(summary.transitions));
-check("summary has where the task was opened", summary.modalsFrom[0]?.path === "/todo", JSON.stringify(summary.modalsFrom));
+check("summary has the move from home to the task list", summary.transitions.some((t) => t.from === "/" && t.to === "/tasks"), JSON.stringify(summary.transitions));
+check("summary has where the task was opened", summary.modalsFrom[0]?.path === "/tasks", JSON.stringify(summary.modalsFrom));
 check("summary has the stay on the last page", summary.pages.find((p) => p.path.startsWith("/weekly"))?.avgStaySec !== null, JSON.stringify(summary.pages));
 check("raw entries come back when asked", Array.isArray(recent) && recent.length >= 4, String(recent?.length));
 

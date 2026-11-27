@@ -2432,6 +2432,26 @@ const MUTANTS = [
   ["lib/trade/model.ts", "    if (!num(t)) continue;\n", "", "#892: 0 の値の桁も、値の桁に数える"],
   ["components/tradeFormat.ts", "? n.toFixed(digits) : \"—\"", "? String(n) : \"—\"", "#892: 1.10000 を 1.1 と見せる"],
   ["app/api/trade/[part]/route.ts", "if (actor !== \"human\") return", "if (false) return", "#892: AI の鍵で、トレードの画面の口を使える"],
+  // #906 の A と B: アプリ全体の見直し(開いた時の移り方・写真の案内・画面の記録・見張りののぞき・本番に出す確かめ・バックアップの見張り)
+  ["app/api/mcp/route.ts", "if (!peek) markRead([...ip, ...rj, ...an, ...nr]", "markRead([...ip, ...rj, ...an, ...nr]", "#906 B1: 見張りののぞきでも、読んだ印を付ける"],
+  ["scripts/queue-check.mjs", "arguments: { peek: true }", "arguments: {}", "#906 B1: 見張りが peek を付けずに呼ぶ"],
+  ["lib/launch.ts", "  if (o.path === \"/ai\") return o.lastDay !== o.today;\n", "", "#906 A2: AI 画面も、30分離れるとホームへ戻す"],
+  ["lib/launch.ts", "LAUNCH_KEEP.test(o.path) || o.hasSrc || o.resumed", "LAUNCH_KEEP.test(o.path) || o.hasSrc", "#906 A1: 30分以内の開き直しでもホームへ移す"],
+  ["lib/launch.ts", "&&(path!==\"/ai\"||last!==today)", "", "#906 A1: 頭のスクリプトが、AI 画面の決まりを持たない"],
+  ["lib/launch.ts", "now-st.seen<=${NEW_VISIT_MS}", "now-st.seen<=0", "#906 A1: 頭のスクリプトが、30分以内の開き直しを数えない"],
+  ["lib/launch.ts", ";w.localStorage.setItem(\"${LAUNCH_DAY_KEY}\",today)", "", "#906 A2: 開いた日を残さない"],
+  ["lib/pagePath.ts", "  if (/^\\/themes\\/[^/]+$/.test(p)) return \"/themes/:id\";\n", "", "#906 A6: テーマの画面が記録に出ない"],
+  ["lib/pagePath.ts", "\"/glossary\", ", "", "#906 A6: 言葉の表の画面が記録に出ない"],
+  ["lib/attachmentNoteText.ts", "text.replace(HINT_RE, \"$1\")", "text", "#906 A4: 写真の行の AI への案内を、人間の画面に出す"],
+  ["components/CommentBody.tsx", "splitLabel(hideAttachmentHint(text))", "splitLabel(text)", "#906 A4: コメントの部品が、写真の案内を落とさない"],
+  ["lib/backupWatch.ts", "if (days < BACKUP_STALE_DAYS) return null;", "if (days <= BACKUP_STALE_DAYS) return null;", "#906 B3: ちょうど8日では知らせない"],
+  ["lib/backupWatch.ts", "  if (!env.BACKUP_AGE_RECIPIENT) return null;\n", "", "#906 B3: バックアップを使っていない所でも知らせる"],
+  ["lib/backupWatch.ts", "WHERE kind = 'backup'", "WHERE kind IN ('backup', 'export')", "#906 B3: 書き出しもバックアップに数える"],
+  ["lib/reminderJob.ts", "    if (backup) lines.push(backup);\n", "", "#906 B3: 朝のリマインドに、バックアップの行を足さない"],
+  [".github/workflows/backup.yml", "取れませんでした\"; exit 1; fi", "取れませんでした\"; exit 0; fi", "#906 B3: 鍵が無くても、backup が成功になる"],
+  ["scripts/deploy-fly.sh", "if ! \"$FLY\" deploy -a \"$APP\" --image \"$1\" >\"$log\" 2>&1; then", "if false; then", "#906 B2: fly deploy の失敗を飲み込む"],
+  ["scripts/deploy-fly.sh", "    if [[ \"$t\" != \"$want\" ]]; then", "    if false; then", "#906 B2: 動いている版が違っても OK にする"],
+  ["scripts/deploy-fly.sh", "m.state === \"started\" && ", "", "#906 B2: 止まっているマシンの版も数える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

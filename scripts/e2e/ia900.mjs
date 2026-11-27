@@ -30,7 +30,7 @@ const open = async (standalone) => {
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
-  // ホーム画面アプリで新しく開くと、ホーム(ホライズン)へ戻す(LaunchHome)。先にホームを開き、続きとしてブックマークへ行く
+  // ホーム画面アプリで新しく開くと、ホーム(ホライズン)へ戻す(lib/launch.ts)。先にホームを開き、続きとしてブックマークへ行く
   if (standalone) {
     await p.goto(B + "/");
     await p.waitForTimeout(1500);

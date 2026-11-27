@@ -17,7 +17,8 @@ jobs:
         env:
           TOKEN: ${{ secrets.TODO_BACKUP_TOKEN }}
         run: |
-          if [ -z "$TOKEN" ]; then echo "::warning::TODO_BACKUP_TOKEN が未設定のため、バックアップを飛ばした"; exit 0; fi
+          # 鍵が無い時は失敗にする(GitHub から失敗の知らせが届く)。前は警告だけで「成功」になり、止まっても気づけなかった(#906)
+          if [ -z "$TOKEN" ]; then echo "::error::TODO_BACKUP_TOKEN が未設定のため、バックアップを取れませんでした"; exit 1; fi
           curl -fsS --max-time 900 -H "Authorization: Bearer $TOKEN" -o todo.db.age https://sumiyoshi-todo.fly.dev/api/backup
           # 暗号になっていない物を控えない
           head -c 21 todo.db.age | grep -q "age-encryption.org/v1"

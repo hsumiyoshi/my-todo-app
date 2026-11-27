@@ -65,6 +65,16 @@ try {
     check(`2 ${name}: 送っても × は窓の中・押せる`, after.close.y >= 0 && after.close.y + after.close.h <= vp.height && after.close.hit, JSON.stringify(after.close));
     check(`2 ${name}: 送っても「次へ」は窓の中・押せる`, after.next.y >= 0 && after.next.hit, JSON.stringify(after.next));
     if (name === "PC") check("2 PC: 2列では、送っても × は動かない", Math.abs(after.close.y - before.close.y) <= 1, `${before.close.y} → ${after.close.y}`);
+    if (name === "スマホ") {
+      // #906 の A5: 送ると、留めた行の左から下の欄が透けて重なった。行の左の端(前へより左)を指す所が、地の帯になる
+      const band = await p.evaluate(() => {
+        const nav = document.querySelector(".task-modal .modal-nav").getBoundingClientRect();
+        const el = document.elementFromPoint(30, nav.y + nav.height / 2);
+        const sheet = document.querySelector(".task-modal");
+        return { inTools: !!el?.closest(".modal-tools") || el === sheet, tag: el?.tagName, cls: String(el?.className ?? "").slice(0, 60) };
+      });
+      check("2 スマホ: 送っても、留めた行の左は地の帯で、下の欄が透けない", band.inTools, JSON.stringify(band));
+    }
     await p.screenshot({ path: `${SP}/cx899-${name === "スマホ" ? "phone" : name === "PC" ? "pc" : "pc1"}.png` });
     // 送った後に「次へ」で移れ、× で閉じられる
     await p.locator('.task-modal [aria-label="次のタスクへ"]').click();

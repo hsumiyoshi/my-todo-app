@@ -75,7 +75,9 @@ try {
     capabilities: {},
     clientInfo: { name: "queue-check", version: "1" },
   });
-  const result = await rpc("tools/call", { name: "start_session", arguments: {} });
+  // peek: 読んだ印を付けずにのぞく(#906)。印を付けると、人間のコメントが届いて1分で「読んだ」になり、
+  // 読まずに書くのを断る守り(#879)が効かなくなる。古いサーバーは知らない引数を無視するので、そのまま動く
+  const result = await rpc("tools/call", { name: "start_session", arguments: { peek: true } });
   if (result?.isError) throw new Error(`start_session: ${result.content?.[0]?.text ?? "error"}`);
   const view = JSON.parse(result.content[0].text);
 

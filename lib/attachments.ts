@@ -212,6 +212,7 @@ export function removeAttachments(ids: string[]): void {
 export function attachmentNote(count: number, from: number): string {
   return count > 0 ? `📎 写真 ${count}枚を添えました(get_attachments で from=${from} から読む)` : "";
 }
+// 人間の画面で、この行の括弧(AI への読み方の案内)を落とすのは lib/attachmentNoteText.ts(#906 の A4)
 
 /** 次に足す写真の番号 */
 export const nextPosition = (taskId: string) => (listAttachments(taskId).at(-1)?.position ?? 0) + 1;
