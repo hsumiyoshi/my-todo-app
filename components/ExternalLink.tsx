@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import CopyButton from "./CopyButton";
+import { forceSafari, opensInApp, safariHref } from "./externalHref";
 
 /**
  * iPhone のホーム画面アプリ(standalone)で開いているか。
@@ -18,15 +19,10 @@ export function useIosStandalone(): boolean {
   return on;
 }
 
-/**
- * iPhone のホーム画面アプリでは、外の Safari で開く URL(iOS 17 以降の x-safari-https://)にする。
- * Safari からならユニバーサルリンクでアプリへ切り替えられる。古い iOS で開けない時のために、コピーも添える
- */
-export function safariHref(url: string, iosStandalone: boolean): string {
-  return iosStandalone && /^https?:\/\//.test(url) ? `x-safari-${url}` : url;
-}
+// 開き方の決まりは externalHref.ts(#900: Claude のページだけは、アプリの上の簡易ブラウザで開く)
+export { opensInApp, safariHref } from "./externalHref";
 
-/** 外のリンク。iPhone のホーム画面アプリでは Safari で開き、横にコピーを置く */
+/** 外のリンク。iPhone のホーム画面アプリでは Safari で開き(Claude のページはアプリの上で開く。#900)、横にコピーを置く */
 export default function ExternalLink({
   href,
   children,
@@ -47,6 +43,12 @@ export default function ExternalLink({
       <a href={safariHref(href, ios)} target="_blank" rel="noreferrer" className={className} title={title ?? href}>
         {children}
       </a>
+      {/* 簡易ブラウザで開くページ(#900)には、Safari で開き直す逃げ道を添える(ログインが残らない時など) */}
+      {ios && opensInApp(href) && (
+        <a href={forceSafari(href)} className="ext-safari" title="Safari で開く">
+          Safari
+        </a>
+      )}
       {ios && copy && <CopyButton text={href} title="リンクをコピー" />}
     </>
   );

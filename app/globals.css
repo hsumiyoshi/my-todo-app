@@ -12061,6 +12061,7 @@ body:has(.ai-page textarea:focus) .capture-fab {
   outline-offset: 2px;
 }
 .bm-tile .copy-btn,
+.bm-tile .ext-safari,
 .bm-foot button {
   position: relative;
   z-index: 1;
@@ -15377,4 +15378,20 @@ span.three-title {
 .task-item-wait {
   font-size: var(--fs-sm);
   color: var(--text-3);
+}
+
+/* #900: Claude のページは、iPhone のホーム画面アプリでアプリの上の簡易ブラウザで開く。横に Safari で開き直す逃げ道を置く */
+.ext-safari {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 4px;
+  padding: 0 6px;
+  min-height: 20px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  text-decoration: none;
+  vertical-align: middle;
+  white-space: nowrap;
 }

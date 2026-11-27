@@ -96,6 +96,8 @@ test("足す: 名前が要る。分類と型は1行。日付はその日か毎�
   ] as const)
     assert.throws(() => addItem(raw, "human"), re, JSON.stringify(raw));
   assert.equal(listItems(todayStr()).length, 1, "断った物は足さない");
+  const one = addItem({ name: "家", category: "住まい\nと物", kind: "物\t 手入れ" }, "human");
+  assert.deepEqual([one.category, one.kind], ["住まい と物", "物 手入れ"], "見出しに使う分類と型は、中の改行も1行にする");
 });
 
 test("毎年の日: 今日以降の次の回。2月29日は、無い年は2月28日", () => {

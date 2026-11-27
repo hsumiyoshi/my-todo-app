@@ -2409,6 +2409,10 @@ const MUTANTS = [
   ["lib/items/mcp.ts", "題名やタグの決まりで拾う形はやめた", "題名やタグの決まりで拾う", "#893: 道具の説明に、拾う形をやめた事が無い"],
   ["lib/items/http.ts", "if (actor !== \"human\") return", "if (false) return", "#893: AI の鍵で画面の口を使える"],
   ["app/api/items/link/route.ts", "if (Number.isNaN(itemId)) return", "if (false) return", "#893: 項目の番号が文字でも結び付けを試す"],
+  // #900: Claude のページは、iPhone のホーム画面アプリで、アプリの上の簡易ブラウザで開く
+  ["components/externalHref.ts", "&& !opensInApp(url) ? `x-safari-${url}` : url;", "? `x-safari-${url}` : url;", "#900: Claude のページも Safari に切り替える"],
+  ["components/externalHref.ts", "u.hostname === \"claude.ai\" || u.hostname.endsWith(\".claude.ai\")", "u.hostname.includes(\"claude.ai\")", "#900: 名前の似たほかの場所も、簡易ブラウザで開く"],
+  ["components/externalHref.ts", "return u.protocol === \"https:\" && (", "return (", "#900: https でない Claude のページも、簡易ブラウザで開く"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
