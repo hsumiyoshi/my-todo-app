@@ -24,6 +24,7 @@ import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer,
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
 import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition, REPORT_PENDING_EDITABLE, reportedByMine } from "./transitions";
 import { markRead, unreadHumanComments, unreadMessage } from "./aiReads";
+import { latestAlertByTask, repliesToAlert } from "./alertReply";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 import { normText, searchTokens } from "./graphSearch";
@@ -3570,6 +3571,8 @@ export function listNeedsResponse(
   omittedComments?: number;
   /** 返事を待つ人間のコメントの件数(省いた古い物を含む。#814) */
   commentCount: number;
+  /** 人間の担当のタスクで、急ぎの知らせ(#877)の後に人間が返した。知らせたAI(32回目) */
+  alertedBy?: string;
 }[] {
   const db = getDb();
   const latestByTask = pre?.latest ?? latestCommentByTask();
@@ -3579,6 +3582,9 @@ export function listNeedsResponse(
     ([, v]) => v.actor === "human" && !["reject", "answer", "withdraw"].includes(v.kind ?? "")
   );
   if (humanLatest.length === 0) return [];
+  // 急ぎの知らせの後に人間が返した物(32回目)。人間の担当でも、知らせたAIにだけ届ける(aiView の needsResponse)
+  const alerts = latestAlertByTask();
+  const alertReplied = humanLatest.filter(([id, v]) => repliesToAlert(alerts.get(id), v.at)).map(([id]) => id);
   const rows = db
     .select()
     .from(tasks)
@@ -3592,8 +3598,13 @@ export function listNeedsResponse(
         // 報告待ち(#459)への人間の確認は、選ぶ前の会話なので返信を求める(報告待ちは作業中なので、この条件に入る)
         notInArray(tasks.status, ["done", "archived", "waiting"]),
         // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ。
-        // ただしAIが報告した報告待ちへの確認は、人間担当でも報告したAIへ届ける
-        or(eq(tasks.assigneeType, "ai"), and(reportPendingWhere(), like(tasks.reportedBy, "ai:%")))
+        // ただしAIが報告した報告待ちへの確認は、人間担当でも報告したAIへ届ける。
+        // 急ぎの知らせの後の返事も、知らせたAIへ届ける(32回目)
+        or(
+          eq(tasks.assigneeType, "ai"),
+          and(reportPendingWhere(), like(tasks.reportedBy, "ai:%")),
+          alertReplied.length ? inArray(tasks.id, alertReplied) : undefined
+        )
       )
     )
     .all();
@@ -3605,6 +3616,11 @@ export function listNeedsResponse(
     // 1件の時も comments に入れ、件数を添える(#814。comment だけを読む見張りが、前の2件を読み落とした)
     const all = (threads.get(row.id) ?? []).filter((c) => !c.kind).map((c) => c.text);
     const more = omitted.get(row.id);
+    // AI担当と報告待ちは今までどおりの届け先。それ以外(人間の担当)は知らせたAIにだけ届ける
+    const alertedBy =
+      row.assigneeType !== "ai" && !isReportPending(row) && repliesToAlert(alerts.get(row.id), info.at)
+        ? alerts.get(row.id)!.actor
+        : undefined;
     return {
       task: toApi(row),
       comment: info.text,
@@ -3612,6 +3628,7 @@ export function listNeedsResponse(
       ...(all.length > 0 ? { comments: all } : {}),
       ...(more ? { omittedComments: more } : {}),
       commentCount: Math.max(all.length, 1) + (more ?? 0),
+      ...(alertedBy ? { alertedBy } : {}),
     };
   });
 }
