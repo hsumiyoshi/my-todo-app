@@ -6,6 +6,7 @@ import { awaitingAiReply, claimActive, isReportPending, lastScheduleChangeAt, re
 import { echoedReportIds } from "./reportEcho";
 import { notDeferred } from "./aiView";
 import { waitingItems } from "./waitOn";
+import { latestAlertByTask, repliesToAlert } from "./alertReply";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -228,6 +229,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
   const waits = waitingItems(rows.map((r) => r.id));
   // 報告に人間が返し、AIの返事を待っている物(#714)。AIの番に置く。報告の選択肢は出したまま
   const replied = awaitingAiReply(rows.filter((r) => isReportPending(r)).map((r) => r.id));
+  // 急ぎの知らせ(#877)の後に、人間が返した物(32回目)。人間の担当でも、知らせたAIの返事を待つ
+  const alerts = latestAlertByTask();
   for (const row of rows) {
     const cs = commentsOf.get(row.id) ?? [];
     const tq = questionsOf.get(row.id) ?? [];
@@ -291,6 +294,11 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     const answeredAt = tq.filter((q) => q.answeredAt && q.answeredBy === "human").map((q) => q.answeredAt!);
     const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;
     const lastAiAt = aiMsgs.length ? aiMsgs[aiMsgs.length - 1].at : null;
+    // このAIが急ぎの知らせを出した後に、人間がコメントで返し、AIがまだ書いていない(人間の担当でもAIの番。32回目)
+    const alert = alerts.get(row.id);
+    const lastHumanComment = humanMsgs.filter((m) => m.kind === "comment").map((m) => m.at).pop();
+    const alertAwaiting =
+      alert?.actor === actor && !!lastHumanComment && repliesToAlert(alert, lastHumanComment) && (lastAiAt ?? "") < lastHumanComment;
     const turn: FeedPhase = needsReview
       ? replied.has(row.id)
         ? "replied"
@@ -301,9 +309,9 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
           ? "ask"
           : released
             ? "released"
-            : humanOwned(row)
+            : humanOwned(row) && !alertAwaiting
               ? "yours"
-              : waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), lastAiAt)
+              : !alertAwaiting && waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), lastAiAt)
                 ? "later"
                 : "ai";
     // あなたの番(質問・報告・名指し外れ)のうち、手続きを待っている物は「待っている」へ(#460)

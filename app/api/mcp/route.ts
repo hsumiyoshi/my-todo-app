@@ -508,7 +508,7 @@ const handler = createMcpHandler(
       "alert_human",
       {
         description:
-          "急ぎの知らせを人間に出す(#877)。30分遅れると困る事だけに使う(例: 取引の損の線に近づいた・越えた、今日が期限の物が間に合わない、鍵が漏れた疑い)。端末へは、まとめず、すぐ届く。人間がアプリを開いていても届く。画面の一番上に赤い帯で出て、人間が「見た」を押すまで消えない。タスクの履歴にも「🚨 急ぎの知らせ」として残る(返事には数えない。人間のコメントへの返事は add_comment で書く)。AI 1つにつき、直近24時間に5件まで。超えると断る。約定・決済の記録、定期の報告、作業の途中経過は、急ぎでないので add_comment で書く。text の1行目が、端末の通知に出る。1行目に、何が起きたか・何をしてほしいかを短く書く(#653。読み手は前のやり取りを覚えていない)。決めてほしい事がある時は、ask_human で聞く",
+          "急ぎの知らせを人間に出す(#877)。30分遅れると困る事だけに使う(例: 取引の損の線に近づいた・越えた、今日が期限の物が間に合わない、鍵が漏れた疑い)。端末へは、まとめず、すぐ届く。人間がアプリを開いていても届く。画面の一番上に赤い帯で出て、人間が「見た」を押すまで消えない。タスクの履歴にも「🚨 急ぎの知らせ」として残る(返事には数えない。人間のコメントへの返事は add_comment で書く)。知らせの後の人間のコメントは、人間の担当のタスクでも、知らせたAIに48時間届く(start_session の needsResponse・next_ai_tasks の replies。32回目)。AI 1つにつき、直近24時間に5件まで。超えると断る。約定・決済の記録、定期の報告、作業の途中経過は、急ぎでないので add_comment で書く。text の1行目が、端末の通知に出る。1行目に、何が起きたか・何をしてほしいかを短く書く(#653。読み手は前のやり取りを覚えていない)。決めてほしい事がある時は、ask_human で聞く",
         inputSchema: {
           task_id: z.string().describe("知らせに関わるタスクの ID。人間が帯から開く"),
           text: z.string().describe(`知らせの本文(${ALERT_TEXT_MAX}字まで)。1行目が端末の通知に出る`),
@@ -520,7 +520,7 @@ const handler = createMcpHandler(
           return ok({
             alert: result.alert,
             remaining: result.remaining,
-            note: `人間の端末へ送り、画面の一番上に出した。直近24時間に、あと${result.remaining}件出せる`,
+            note: `人間の端末へ送り、画面の一番上に出した。直近24時間に、あと${result.remaining}件出せる。人間の返事は、このタスクのコメントで届く(人間の担当のタスクでも、48時間は start_session の needsResponse と next_ai_tasks の replies に出る)`,
           });
         } catch (err) {
           return fail(err);
@@ -689,6 +689,8 @@ const handler = createMcpHandler(
           // 前提待ちは返信だけ。着手は前提が終わってから(#519)
           canStart: v.detail?.canStart && !v.detail?.blockedBy,
           awaitingReview: v.detail?.awaitingReview,
+          // 急ぎの知らせ(#877)への人間の返事。人間の担当なので、返信だけ(32回目)
+          alertReply: v.detail?.alertReply,
           archiveRequested: v.detail?.archiveRequested,
           deferredUntil: v.detail?.deferredUntil,
           // 終わっていない前提の番号。返信はするが、着手は前提が終わってから(#519)
@@ -696,6 +698,8 @@ const handler = createMcpHandler(
           // 着手できない物は、人間に Todo へ出してもらう必要があると返信で伝える。先送り中は予定日を待つ
           ...(v.detail?.awaitingReview || (v.detail?.canStart && !v.detail?.blockedBy)
             ? {}
+            : v.detail?.alertReply
+              ? { hint: "あなたの急ぎの知らせに、人間がコメントで返しました。add_comment で答えてください。人間の担当なので、状態と担当は変えません" }
             : v.detail?.blockedBy
               ? { hint: `前提(${(v.detail.blockedBy as number[]).map((n) => `#${n}`).join("・")})が終わるまで着手しません。返信だけしてください` }
               : v.detail?.deferredUntil
@@ -996,13 +1000,16 @@ const handler = createMcpHandler(
         ];
         // 人間が選ぶ前の報告に、コメントで返した物(#714)。報告したAIの欄にだけ出る。返信だけで、状態は動かさない。
         // start_session にしか出さなかったので、next_ai_tasks だけで回るAIは返さず、人間の画面は「AIの返事待ち」のまま止まった(31回目)
+        // 急ぎの知らせ(#877)の後に、人間の担当のタスクへ人間が返した物も、知らせたAIにだけ返す(32回目)
         const replies = b.needsResponse
-          .filter((v) => v.detail?.awaitingReview && !v.detail?.archiveRequested)
+          .filter((v) => (v.detail?.awaitingReview || v.detail?.alertReply) && !v.detail?.archiveRequested)
           .map((v) => ({
             task: v.task,
             comment: v.detail?.comment,
             ...(v.detail?.comments ? { comments: v.detail.comments } : {}),
-            nextStep: "人間が、選ぶ前の報告にコメントで返しました。読んで add_comment で答えてください。状態は変えません(選ぶのは人間)",
+            nextStep: v.detail?.alertReply
+              ? "人間が、急ぎの知らせにコメントで返しました。読んで add_comment で答えてください。人間の担当なので、状態と担当は変えません"
+              : "人間が、選ぶ前の報告にコメントで返しました。読んで add_comment で答えてください。状態は変えません(選ぶのは人間)",
           }));
         const blocked = startable
           .filter((v) => v.detail?.blockedBy && !v.detail?.archiveRequested)

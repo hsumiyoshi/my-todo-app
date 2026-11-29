@@ -106,6 +106,7 @@ SETS=(
   "e2e:nl711"
   "e2e:cp713"
   "e2e:rp714"
+  "e2e:al32"
   "e2e:tr729"
   "e2e:rl732"
   "e2e:cb740"

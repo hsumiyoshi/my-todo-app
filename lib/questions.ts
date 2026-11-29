@@ -26,7 +26,7 @@ import { pickAnswerTarget } from "./answerTarget";
 import { aiDisplayName, getAiAliases } from "./aliases";
 import type { Actor } from "./auth";
 import { placeOf } from "./place";
-import { isReportPending } from "./transitions";
+import { isReportPending, reportedByMine } from "./transitions";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
 export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
@@ -153,8 +153,15 @@ export function askQuestion(
     throw new ValidationError("報告済みで、人間が選ぶのを待っています。質問は出せません。補足は add_comment を使ってください");
   }
 
-  // 名指しの委任は、名指しのセッションに任せる(他のセッションが質問すると回答が名指し側に届き、質問者は待ち続けた)
-  if (actor.startsWith("ai:") && task.assigneeType === "ai" && task.assigneeId && `ai:${task.assigneeId}` !== actor) {
+  // 名指しの委任は、名指しのセッションに任せる(他のセッションが質問すると回答が名指し側に届き、質問者は待ち続けた)。
+  // 名指しのAIの作業用の子(「名前-札」。#814 の C)は、名指しの本人と同じに扱う。断ると、子はコメントで聞き、
+  // 人間の画面では「AIの番」に入ったまま、子も人間も相手を待って24時間止まった(32回目)
+  if (
+    actor.startsWith("ai:") &&
+    task.assigneeType === "ai" &&
+    task.assigneeId &&
+    !reportedByMine(actor, `ai:${task.assigneeId}`)
+  ) {
     throw new ValidationError(
       `このタスクは ai:${task.assigneeId} の名指しです。補足は add_comment で残してください(名指しのセッションが占有中なら、外れるまで書けません)`
     );

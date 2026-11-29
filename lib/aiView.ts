@@ -286,9 +286,14 @@ export function sessionView(me: Actor): SessionView {
 
   // 報告待ち(#459)への確認は、報告したセッションにだけ届ける(作業していないセッションが返事をしないように)。
   // 作業用の子が報告した物は、受付の親にも届ける(#872。子は報告すると終わる事が多い。先に返した方で欄から消える)
+  // 人間の担当で、急ぎの知らせ(#877)の後に人間が返した物は、知らせたAI(と子が出した時は受付の親)にだけ届ける(32回目)
   const needsResponse = listNeedsResponse({ latest, thread })
     .filter((n) =>
-      isReportPending(n.task) ? reportedByMine(n.task.reportedBy, me) && take(n.task) : respondable(n.task, n.commentAt) && take(n.task)
+      isReportPending(n.task)
+        ? reportedByMine(n.task.reportedBy, me) && take(n.task)
+        : n.alertedBy
+          ? reportedByMine(n.alertedBy, me) && !heldByOther(n.task, me) && take(n.task)
+          : respondable(n.task, n.commentAt) && take(n.task)
     )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
     .map((n) =>
@@ -302,6 +307,8 @@ export function sessionView(me: Actor): SessionView {
         canStart: ["todo", "doing"].includes(placeOf(n.task)) && notDeferred(n.task) && !isReportPending(n.task),
         ...deferral(n.task),
         ...(isReportPending(n.task) ? { awaitingReview: true } : {}),
+        // 急ぎの知らせへの返事。人間の担当なので、返信だけで、状態と担当は変えない
+        ...(n.alertedBy ? { alertReply: true, canStart: false } : {}),
       })
     );
 
