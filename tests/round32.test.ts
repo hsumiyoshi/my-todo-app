@@ -144,6 +144,7 @@ test("AI 画面: 知らせの後に人間が返すと、知らせたAIの列の�
 test("AI 担当のタスクへの知らせの後の返事は、今までどおりの届け先(印を付けない)", () => {
   const t = createTask({ title: "R32 AI担当", status: "todo", assigneeType: "ai", assigneeId: "claude-code:r32p" }, "human");
   raiseAlert(t.id, "急ぎです", PARENT as never);
+  ageAlert(t.id, 1000);
   addComment(t.id, "了解。続けて", "human");
   const item = view(PARENT).needsResponse.find((v) => v.id === t.id);
   assert.ok(item);
