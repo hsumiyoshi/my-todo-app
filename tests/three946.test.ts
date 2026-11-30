@@ -3,7 +3,9 @@
  * 人間は「今日の三つの変える候補が少ない、他にもタスク登録されてると思うんだけど」と書いた。
  * 前は理由の付く物(締切・予定・作業中・優先度など)の9件までしか出さず、
  * 日付も優先度も無い Todo は「替える」にも「候補から足す」にも出なかった。
- * いまは「ほかの Todo」(rest)として、一覧と同じ順で全部出す。案の3つには使わない
+ * いまは「ほかのタスク」(rest)として、状況の札を付けて全部出す。案の3つには使わない。
+ * 差し戻しで人間は「先の日に予定したもの・Backlog・AIの担当・AIの報告待ち・Inbox も出してほしい。
+ * 一覧上でも状況がわかると選びやすい・思い出しやすい」と書いた
  */
 import "./setup";
 import { test } from "node:test";
@@ -35,33 +37,72 @@ const task = (title: string, extra: Partial<ThreeTask> = {}): ThreeTask => ({
 const ctx = { date: DAY, leftover: [], weekGoals: [], dumps: [], categoryOf: () => null };
 const titles = (list: { title: string }[]) => list.map((p) => p.title);
 
-test("日付も優先度も無い自分の Todo は、案の3つに入れず「ほかの Todo」に出す", () => {
+test("日付も優先度も無い自分の Todo は、案の3つに入れず「ほかのタスク」に「Todo」の札で出す", () => {
   const due = task("締切が今日", { dueDate: DAY });
   const plain = task("日付の無い Todo");
   const r = suggest([due, plain], ctx);
   assert.deepEqual(titles(r.picks), ["締切が今日"], "理由の無い物は、朝の案に入れない");
   assert.deepEqual(titles(r.more), []);
-  assert.deepEqual(titles(r.rest), ["日付の無い Todo"]);
-  assert.equal(r.rest[0].reason, "", "見出しの下に出るので、札は付けない");
-});
-
-test("ほかの Todo に入れない物: 先の日に予定した物・Backlog・Inbox・他者待ち・AI の担当・報告待ち", () => {
-  const list = [
-    task("来週から", { scheduledDate: "2026-11-25" }),
-    task("いつか", { status: "backlog" }),
-    task("未整理", { status: "inbox" }),
-    task("返事待ち", { waitingFor: "役所" }),
-    task("AIの物", { assigneeType: "ai" }),
-    task("ふつうの Todo"),
-  ];
-  assert.deepEqual(titles(suggest(list, ctx).rest), ["ふつうの Todo"]);
-});
-
-test("先の締切(8日より先)は、締切の札を付けて出す", () => {
-  const r = suggest([task("月末の締切", { dueDate: "2026-11-30" })], ctx);
   assert.deepEqual(
     r.rest.map((p) => [p.title, p.reason]),
-    [["月末の締切", "締切 11/30"]]
+    [["日付の無い Todo", "Todo"]]
+  );
+});
+
+test("差し戻し: 先の予定・Backlog・Inbox・判断待ち・AIの担当・AIの報告待ちも、状況の札を付けて出す。他者待ちと済んだ物は出さない", () => {
+  const list = [
+    task("AIの報告待ち", { status: "doing", assigneeType: "ai", reportedAt: "2026-11-17T00:00:00.000Z" }),
+    task("AIが作業中", { status: "doing", assigneeType: "ai", createdAt: "2026-11-02T00:00:00.000Z" }),
+    task("AIの担当", { assigneeType: "ai", createdAt: "2026-11-01T00:00:00.000Z" }),
+    task("判断待ち", { status: "waiting" }),
+    task("未整理", { status: "inbox" }),
+    task("いつか", { status: "backlog" }),
+    task("来週から", { scheduledDate: "2026-11-25" }),
+    task("ふつうの Todo"),
+    task("返事待ち", { waitingFor: "役所" }),
+    task("済んだ", { status: "done" }),
+    task("片付けた", { status: "archived" }),
+  ];
+  assert.deepEqual(
+    suggest(list, ctx).rest.map((p) => [p.title, p.reason]),
+    [
+      ["ふつうの Todo", "Todo"],
+      ["来週から", "予定 11/25 から"],
+      ["いつか", "Backlog"],
+      ["未整理", "Inbox"],
+      ["判断待ち", "判断待ち"],
+      ["AIが作業中", "AIが作業中"],
+      ["AIの担当", "AIの担当"],
+      ["AIの報告待ち", "AIの報告待ち"],
+    ],
+    "自分がすぐ動ける物を上に、AI の物を下に。同じ状況の中は新しい順"
+  );
+});
+
+test("人間の担当の報告待ちも「AIの報告待ち」。AIに聞かれた質問が付いた物は「判断待ち」。質問の待ちは他者待ちに数えない", () => {
+  const list = [
+    task("人間の物の報告", { status: "doing", reportedAt: "2026-11-17T00:00:00.000Z" }),
+    task("質問の待ち", { waitingFor: "質問: どちらにしますか" }),
+    task("AIが聞いた", { status: "waiting", assigneeType: "ai" }),
+  ];
+  assert.deepEqual(
+    suggest(list, ctx).rest.map((p) => [p.title, p.reason]),
+    [
+      ["質問の待ち", "Todo"],
+      ["AIが聞いた", "判断待ち"],
+      ["人間の物の報告", "AIの報告待ち"],
+    ]
+  );
+});
+
+test("先の締切は、状況の札に締切を足す", () => {
+  const r = suggest([task("月末の締切", { dueDate: "2026-11-30" }), task("Backlog の締切", { status: "backlog", dueDate: "2026-12-20" })], ctx);
+  assert.deepEqual(
+    r.rest.map((p) => [p.title, p.reason]),
+    [
+      ["月末の締切", "Todo・締切 11/30"],
+      ["Backlog の締切", "Backlog・締切 12/20"],
+    ]
   );
 });
 
@@ -73,7 +114,7 @@ test("並びは一覧と同じ: 手で並べた順 → 新しい順", () => {
   assert.deepEqual(titles(suggest([old, recent, second, first], ctx).rest), ["手で1番目", "手で2番目", "新しい", "古い"]);
 });
 
-test("理由の付く物が9件を超えた分は、落とさず「ほかの Todo」の頭に入れる", () => {
+test("理由の付く物が9件を超えた分は、落とさず「ほかのタスク」の頭に入れる", () => {
   const doing = Array.from({ length: PICKS + MORE + 2 }, (_, i) => task(`作業${i}`, { status: "doing" }));
   const plain = task("ふつうの Todo");
   const r = suggest([...doing, plain], ctx);
@@ -84,12 +125,12 @@ test("理由の付く物が9件を超えた分は、落とさず「ほかの Tod
     [
       [`作業${PICKS + MORE}`, "作業中"],
       [`作業${PICKS + MORE + 1}`, "作業中"],
-      ["ふつうの Todo", ""],
+      ["ふつうの Todo", "Todo"],
     ]
   );
 });
 
-test("案・候補・ほかの Todo に、同じタスクは1度だけ出る", () => {
+test("案・候補・ほかのタスクに、同じタスクは1度だけ出る", () => {
   const list = [
     ...Array.from({ length: 15 }, (_, i) => task(`作業${i}`, { status: "doing" })),
     ...Array.from({ length: 5 }, (_, i) => task(`Todo${i}`)),
@@ -109,7 +150,7 @@ const reset = () => {
   db.run(sql`DELETE FROM goals`);
 };
 
-test("データベースの Todo から: 日付の無い Todo が「ほかの Todo」に出る。手で並べた順も効く", () => {
+test("データベースから: 日付の無い Todo・Backlog・AI の担当が「ほかのタスク」に出る。手で並べた順も効く", () => {
   reset();
   createTask({ title: "締切が今日", status: "todo", dueDate: DAY }, "human");
   const a = createTask({ title: "日付の無い A", status: "todo" }, "human");
@@ -121,10 +162,18 @@ test("データベースの Todo から: 日付の無い Todo が「ほかの To
   updateTask(b.id, { sortOrder: 2 }, "human");
   const o = threeOverview(DAY, false);
   assert.deepEqual(titles(o.suggestion!.picks), ["締切が今日"]);
-  assert.deepEqual(titles(o.suggestion!.rest), ["日付の無い A", "日付の無い B"]);
+  assert.deepEqual(
+    o.suggestion!.rest.map((p) => [p.title, p.reason]),
+    [
+      ["日付の無い A", "Todo"],
+      ["日付の無い B", "Todo"],
+      ["Backlog の物", "Backlog"],
+      ["AI の Todo", "AIの担当"],
+    ]
+  );
 });
 
-test("決めた後は、ほかの Todo も作らない(案ごと作らない。決め直すと、また出る)", () => {
+test("決めた後は、ほかのタスクも作らない(案ごと作らない。決め直すと、また出る)", () => {
   reset();
   const t = createTask({ title: "日付の無い Todo", status: "todo" }, "human");
   decideDay(DAY, [{ taskId: t.id, title: t.title, reason: "", category: null, goal: false }]);

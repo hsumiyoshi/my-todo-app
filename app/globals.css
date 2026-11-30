@@ -14540,7 +14540,7 @@ span.three-title {
   color: var(--accent);
   cursor: pointer;
 }
-/* ほかの Todo(#946)。件数が多いので、枠の中で縦に送る */
+/* ほかのタスク(#946)。件数が多いので、枠の中で縦に送る */
 .three-rest {
   flex-basis: 100%;
   margin-top: 4px;

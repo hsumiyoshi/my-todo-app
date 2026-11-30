@@ -34,7 +34,7 @@ export interface ThreeOverview {
   /** 前の日に決めた3つの結果(次の朝のカードの頭に1行で出す) */
   yesterday: { date: string; picked: number; done: number; closed: boolean } | null;
   /** 決める前の案。決めた後は null */
-  /** rest は「替える」の下の「ほかの Todo」(#946) */
+  /** rest は「替える」の下の「ほかのタスク」(#946) */
   suggestion: { picks: ThreePick[]; more: ThreePick[]; rest: ThreePick[] } | null;
   weekGoals: Goal[];
   yearGoals: Goal[];

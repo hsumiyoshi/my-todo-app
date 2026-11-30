@@ -135,10 +135,12 @@ export function rankOf(
 /**
  * 朝の案。上の3つが案で、残りは「替える」の候補(タスクは9件まで)。夜に書き出した行(まだ選んでいない物)は、タスクの後に、全部を候補として足す。
  * 同じ順位の中は、締切の近い順 → 優先度 → 古い順。
- * rest は「ほかの Todo」(#946)。人間は「替える候補が少ない、他にもタスク登録されてると思う」と書いた。
+ * rest は「ほかのタスク」(#946)。人間は「替える候補が少ない、他にもタスク登録されてると思う」と書いた。
  * 前は理由の付く物(締切・予定・作業中・優先度など)の9件までしか出さず、日付も優先度も無い Todo は、どこにも出なかった。
- * 9件から溢れた理由の付く物と、理由の無い自分の Todo を、一覧と同じ順(手で並べた順 → 新しい順)で全部入れる。
- * 先の日に予定した物は、その日まで入れない(人間が「その日から」と決めた)。案の3つには使わない
+ * 9件から溢れた理由の付く物と、済んでいないほかのタスクを全部入れる。案の3つには使わない。
+ * 差し戻しで人間は「先の日に予定したもの・Backlog・AIの担当・AIの報告待ち・Inbox も出してほしい。
+ * 一覧上でも状況がわかると選びやすい・思い出しやすい」と書いた。そこで、どれも状況の札(stateOf)を付けて出す。
+ * 他者待ちは、書かれていないので入れない(ほかの人の返事が来るまで、今日は動けない)
  */
 export function suggest(
   tasks: ThreeTask[],
@@ -172,16 +174,18 @@ export function suggest(
         a.t.createdAt.localeCompare(b.t.createdAt)
     )
     .map(({ t, r }) => toPick(t, r.reason));
-  const others = scored
-    // 作業中の物は、いつも理由(「作業中」)が付くので、ここは Todo だけになる
-    .filter((x) => x.r === null && !(x.t.scheduledDate && x.t.scheduledDate > ctx.date))
-    .map((x) => x.t)
+  const rankedIds = new Set(ranked.map((p) => p.taskId));
+  const others = tasks
+    .filter((t) => !rankedIds.has(t.id) && !isWaitingOn(t) && t.status !== "done" && t.status !== "archived")
+    .map((t) => ({ t, s: stateOf(t, ctx.date) }))
+    // 状況ごとに固めて、自分がすぐ動ける物を上に。同じ状況の中は、タスクの一覧と同じ順(手で並べた順 → 新しい順)
     .sort(
       (a, b) =>
-        (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || b.createdAt.localeCompare(a.createdAt)
+        a.s.order - b.s.order ||
+        (a.t.sortOrder ?? Infinity) - (b.t.sortOrder ?? Infinity) ||
+        b.t.createdAt.localeCompare(a.t.createdAt)
     )
-    // 理由の札は、先の締切だけ(ほかは「ほかの Todo」の見出しの下に出るので、札を付けない)
-    .map((t) => toPick(t, t.dueDate ? `締切 ${md(t.dueDate)}` : ""));
+    .map(({ t, s }) => toPick(t, t.dueDate ? `${s.label}・締切 ${md(t.dueDate)}` : s.label));
   const yesterday = addDays(ctx.date, -1);
   const dumps = ctx.dumps
     .map((d) => (typeof d === "string" ? { title: d.trim(), from: yesterday } : { ...d, title: d.title.trim() }))
@@ -196,6 +200,21 @@ export function suggest(
     more: [...tasksAfter.slice(0, MORE), ...after.filter((p) => !p.taskId)],
     rest: [...tasksAfter.slice(MORE), ...others],
   };
+}
+
+/**
+ * 「ほかのタスク」の状況の札と並び(#946)。自分がすぐ動ける物を上に、AI の物を下に置く。
+ * 判断待ちは、AI が人間の答えを待っている物(人間の番)なので、Inbox の次に置く
+ */
+export function stateOf(t: ThreeTask, date: string): { order: number; label: string } {
+  if (t.status === "doing" && t.reportedAt) return { order: 6, label: "AIの報告待ち" };
+  if (t.status === "waiting") return { order: 4, label: "判断待ち" };
+  if (t.assigneeType === "ai") return { order: 5, label: t.status === "doing" ? "AIが作業中" : "AIの担当" };
+  if (t.status === "inbox") return { order: 3, label: "Inbox" };
+  if (t.status === "backlog") return { order: 2, label: "Backlog" };
+  if (t.scheduledDate && t.scheduledDate > date) return { order: 1, label: `予定 ${md(t.scheduledDate)} から` };
+  // 自分の作業中は、いつも理由(「作業中」)が付き、ここには来ない
+  return { order: 0, label: "Todo" };
 }
 
 /** 夜の書き出しを、選ぶまで朝の案に残す日数(31回目)。前は次の朝だけで、選ばないと黙って消えていた */

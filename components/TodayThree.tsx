@@ -160,7 +160,7 @@ function Decide({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; relo
   const [busy, setBusy] = useState(false);
   const chosen = new Set(draft.map((p) => p.taskId ?? `dump:${p.title}`));
   const others = [...s.picks, ...s.more].filter((p) => !chosen.has(p.taskId ?? `dump:${p.title}`));
-  // ほかの Todo(#946)。理由の付かない自分の Todo と、9件から溢れた物
+  // ほかのタスク(#946)。理由の付かない、済んでいないタスクと、9件から溢れた物。どれも状況の札が付く
   const rest = (s.rest ?? []).filter((p) => !chosen.has(p.taskId ?? `dump:${p.title}`));
   const put = (i: number, p: ThreePick) => {
     setDraft((cur) => (i < cur.length ? cur.map((x, j) => (j === i ? p : x)) : [...cur, p]));
@@ -264,8 +264,8 @@ function ChoiceList({ list, onPick }: { list: ThreePick[]; onPick: (p: ThreePick
 }
 
 /**
- * 「替える」「候補から足す」の候補。理由の付いた物を上に、ほかの Todo(#946)を、その下に畳んで出す。
- * 理由の付いた物が無い時は、ほかの Todo を開いて出す
+ * 「替える」「候補から足す」の候補。理由の付いた物を上に、ほかのタスク(#946)を、その下に畳んで出す。
+ * 理由の付いた物が無い時は、ほかのタスクを開いて出す
  */
 function Choices({ list, rest = [], onPick }: { list: ThreePick[]; rest?: ThreePick[]; onPick: (p: ThreePick) => void }) {
   if (!list.length && !rest.length) return <p className="three-empty">ほかの候補はありません</p>;
@@ -274,7 +274,7 @@ function Choices({ list, rest = [], onPick }: { list: ThreePick[]; rest?: ThreeP
       {list.length > 0 && <ChoiceList list={list} onPick={onPick} />}
       {rest.length > 0 && (
         <details className="three-rest" open={!list.length}>
-          <summary>ほかの Todo から選ぶ({rest.length}件)</summary>
+          <summary>ほかのタスクから選ぶ({rest.length}件)</summary>
           <ChoiceList list={rest} onPick={onPick} />
         </details>
       )}
