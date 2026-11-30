@@ -51,10 +51,10 @@ test("日付も優先度も無い自分の Todo は、案の3つに入れず「�
 
 test("差し戻し: 先の予定・Backlog・Inbox・判断待ち・AIの担当・AIの報告待ちも、状況の札を付けて出す。他者待ちと済んだ物は出さない", () => {
   const list = [
-    task("AIの報告待ち", { status: "doing", assigneeType: "ai", reportedAt: "2026-11-17T00:00:00.000Z" }),
-    task("AIが作業中", { status: "doing", assigneeType: "ai", createdAt: "2026-11-02T00:00:00.000Z" }),
+    task("AIの報告待ち", { status: "doing", assigneeType: "ai", reportedAt: "2026-11-17T00:00:00.000Z", createdAt: "2026-11-05T00:00:00.000Z" }),
+    task("AIが作業中", { status: "doing", assigneeType: "ai", createdAt: "2026-11-03T00:00:00.000Z" }),
     task("AIの担当", { assigneeType: "ai", createdAt: "2026-11-01T00:00:00.000Z" }),
-    task("判断待ち", { status: "waiting" }),
+    task("判断待ち", { status: "waiting", createdAt: "2026-11-04T00:00:00.000Z" }),
     task("未整理", { status: "inbox" }),
     task("いつか", { status: "backlog" }),
     task("来週から", { scheduledDate: "2026-11-25" }),
@@ -66,16 +66,16 @@ test("差し戻し: 先の予定・Backlog・Inbox・判断待ち・AIの担当�
   assert.deepEqual(
     suggest(list, ctx).rest.map((p) => [p.title, p.reason]),
     [
+      ["AIの報告待ち", "AIの報告待ち"],
+      ["判断待ち", "判断待ち"],
+      ["AIが作業中", "AIが作業中"],
       ["ふつうの Todo", "Todo"],
+      ["AIの担当", "AIの担当"],
       ["来週から", "予定 11/25 から"],
       ["いつか", "Backlog"],
       ["未整理", "Inbox"],
-      ["判断待ち", "判断待ち"],
-      ["AIが作業中", "AIが作業中"],
-      ["AIの担当", "AIの担当"],
-      ["AIの報告待ち", "AIの報告待ち"],
     ],
-    "自分がすぐ動ける物を上に、AI の物を下に。同じ状況の中は新しい順"
+    "2回目の差し戻しの順: 進んでいる途中の物 → Todo → AIの担当 → 先の予定 → Backlog → Inbox。進んでいる途中の3つは1つの塊で、中は新しい順"
   );
 });
 
@@ -88,9 +88,9 @@ test("人間の担当の報告待ちも「AIの報告待ち」。AIに聞かれ�
   assert.deepEqual(
     suggest(list, ctx).rest.map((p) => [p.title, p.reason]),
     [
-      ["質問の待ち", "Todo"],
       ["AIが聞いた", "判断待ち"],
       ["人間の物の報告", "AIの報告待ち"],
+      ["質問の待ち", "Todo"],
     ]
   );
 });
@@ -167,8 +167,8 @@ test("データベースから: 日付の無い Todo・Backlog・AI の担当が
     [
       ["日付の無い A", "Todo"],
       ["日付の無い B", "Todo"],
-      ["Backlog の物", "Backlog"],
       ["AI の Todo", "AIの担当"],
+      ["Backlog の物", "Backlog"],
     ]
   );
 });

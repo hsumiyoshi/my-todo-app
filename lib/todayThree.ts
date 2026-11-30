@@ -140,6 +140,7 @@ export function rankOf(
  * 9件から溢れた理由の付く物と、済んでいないほかのタスクを全部入れる。案の3つには使わない。
  * 差し戻しで人間は「先の日に予定したもの・Backlog・AIの担当・AIの報告待ち・Inbox も出してほしい。
  * 一覧上でも状況がわかると選びやすい・思い出しやすい」と書いた。そこで、どれも状況の札(stateOf)を付けて出す。
+ * 並びは2回目の差し戻しで決めた(進んでいる途中の物 → Todo → AIの担当 → 先の予定 → Backlog → Inbox)。
  * 他者待ちは、書かれていないので入れない(ほかの人の返事が来るまで、今日は動けない)
  */
 export function suggest(
@@ -178,7 +179,7 @@ export function suggest(
   const others = tasks
     .filter((t) => !rankedIds.has(t.id) && !isWaitingOn(t) && t.status !== "done" && t.status !== "archived")
     .map((t) => ({ t, s: stateOf(t, ctx.date) }))
-    // 状況ごとに固めて、自分がすぐ動ける物を上に。同じ状況の中は、タスクの一覧と同じ順(手で並べた順 → 新しい順)
+    // 状況ごとに固める(進んでいる途中の物を上に。stateOf)。同じ状況の中は、タスクの一覧と同じ順(手で並べた順 → 新しい順)
     .sort(
       (a, b) =>
         a.s.order - b.s.order ||
@@ -203,18 +204,20 @@ export function suggest(
 }
 
 /**
- * 「ほかのタスク」の状況の札と並び(#946)。自分がすぐ動ける物を上に、AI の物を下に置く。
- * 判断待ちは、AI が人間の答えを待っている物(人間の番)なので、Inbox の次に置く
+ * 「ほかのタスク」の状況の札と並び(#946)。小さい order ほど上。人間が差し戻しで決めた順:
+ * 進んでいる途中の物(AIが作業中・AIの報告待ち・判断待ち)→ Todo → AIの担当 → 先の予定 → Backlog → Inbox。
+ * 人間は「AI作業中・報告待ち・判断待ちは in progress のタスクだから、上に来ると思う」と書いた。
+ * 進んでいる途中の3つは1つの塊にする(中は、タスクの一覧と同じ順)
  */
 export function stateOf(t: ThreeTask, date: string): { order: number; label: string } {
-  if (t.status === "doing" && t.reportedAt) return { order: 6, label: "AIの報告待ち" };
-  if (t.status === "waiting") return { order: 4, label: "判断待ち" };
-  if (t.assigneeType === "ai") return { order: 5, label: t.status === "doing" ? "AIが作業中" : "AIの担当" };
-  if (t.status === "inbox") return { order: 3, label: "Inbox" };
-  if (t.status === "backlog") return { order: 2, label: "Backlog" };
-  if (t.scheduledDate && t.scheduledDate > date) return { order: 1, label: `予定 ${md(t.scheduledDate)} から` };
+  if (t.status === "doing" && t.reportedAt) return { order: 0, label: "AIの報告待ち" };
+  if (t.status === "waiting") return { order: 0, label: "判断待ち" };
+  if (t.assigneeType === "ai") return t.status === "doing" ? { order: 0, label: "AIが作業中" } : { order: 2, label: "AIの担当" };
+  if (t.status === "inbox") return { order: 5, label: "Inbox" };
+  if (t.status === "backlog") return { order: 4, label: "Backlog" };
+  if (t.scheduledDate && t.scheduledDate > date) return { order: 3, label: `予定 ${md(t.scheduledDate)} から` };
   // 自分の作業中は、いつも理由(「作業中」)が付き、ここには来ない
-  return { order: 0, label: "Todo" };
+  return { order: 1, label: "Todo" };
 }
 
 /** 夜の書き出しを、選ぶまで朝の案に残す日数(31回目)。前は次の朝だけで、選ばないと黙って消えていた */

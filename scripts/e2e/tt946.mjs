@@ -34,6 +34,7 @@ const someday = await add("TT946 いつか", { status: "backlog" });
 const later = await add("TT946 来週から", { scheduledDate: LATER.date });
 const inbox = await add("TT946 未整理", { status: "inbox" });
 const aiTask = await add("TT946 AIの担当", { assigneeType: "ai" });
+const aiDoing = await add("TT946 AIが作業中", { assigneeType: "ai", status: "doing" });
 const waiting = await add("TT946 返事待ち", { waitingFor: "役所" });
 const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
@@ -54,7 +55,13 @@ check("api: the plain Todo are not in the morning three", !overview.suggestion.p
 const reasonOf = (id) => overview.suggestion.rest.find((x) => x.taskId === id)?.reason;
 check("api: each other task carries its state", reasonOf(a.id) === "Todo" && reasonOf(later.id) === `予定 ${md(LATER.date)} から` && reasonOf(someday.id) === "Backlog" && reasonOf(inbox.id) === "Inbox" && reasonOf(aiTask.id) === "AIの担当", JSON.stringify([a, later, someday, inbox, aiTask].map((t) => reasonOf(t.id))));
 check("api: waiting-on-others is not listed", reasonOf(waiting.id) === undefined);
-check("api: the tasks I can do now come before Backlog, Inbox and AI", restIds.indexOf(a.id) < restIds.indexOf(someday.id) && restIds.indexOf(someday.id) < restIds.indexOf(inbox.id) && restIds.indexOf(inbox.id) < restIds.indexOf(aiTask.id));
+check("api: AI work in progress is labelled", reasonOf(aiDoing.id) === "AIが作業中", reasonOf(aiDoing.id));
+const pos = (t) => restIds.indexOf(t.id);
+check(
+  "api: order is in-progress → Todo → AI → scheduled → Backlog → Inbox",
+  pos(aiDoing) < pos(a) && pos(a) < pos(aiTask) && pos(aiTask) < pos(later) && pos(later) < pos(someday) && pos(someday) < pos(inbox),
+  JSON.stringify([aiDoing, a, aiTask, later, someday, inbox].map(pos))
+);
 
 // 1. 候補から足す: 2つを外して、ほかのタスクから A を足す
 const rows = card.locator(".three-list .three-row");
