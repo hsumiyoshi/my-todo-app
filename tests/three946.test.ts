@@ -116,11 +116,12 @@ test("データベースの Todo から: 日付の無い Todo が「ほかの To
   const b = createTask({ title: "日付の無い B", status: "todo" }, "human");
   createTask({ title: "Backlog の物", status: "backlog" }, "human");
   createTask({ title: "AI の Todo", status: "todo", assigneeType: "ai" }, "human");
-  updateTask(b.id, { sortOrder: 1 }, "human");
-  updateTask(a.id, { sortOrder: 2 }, "human");
+  // 新しい順なら B が先。手で A を先に並べたので、A が先に出る
+  updateTask(a.id, { sortOrder: 1 }, "human");
+  updateTask(b.id, { sortOrder: 2 }, "human");
   const o = threeOverview(DAY, false);
   assert.deepEqual(titles(o.suggestion!.picks), ["締切が今日"]);
-  assert.deepEqual(titles(o.suggestion!.rest), ["日付の無い B", "日付の無い A"]);
+  assert.deepEqual(titles(o.suggestion!.rest), ["日付の無い A", "日付の無い B"]);
 });
 
 test("決めた後は、ほかの Todo も作らない(案ごと作らない。決め直すと、また出る)", () => {
