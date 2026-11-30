@@ -2484,6 +2484,14 @@ const MUTANTS = [
   ["lib/aiView.ts", "{ alertReply: true, canStart: false }", "{ alertReply: true }", "32回目: 人間の担当のタスクへの返事を、着手できる物に数える"],
   ["lib/aiFeed.ts", "humanOwned(row) && !alertAwaiting", "humanOwned(row)", "32回目: 急ぎの知らせへの返事の後も、AI 画面で「自分で続ける」に置く"],
   ["lib/aiFeed.ts", "&& (lastAiAt ?? \"\") < lastHumanComment;", ";", "32回目: AIが返した後も、AI 画面で「AIの番」に残す"],
+  ["lib/todayThree.ts", ".filter((x) => x.r === null && !(x.t.scheduledDate && x.t.scheduledDate > ctx.date))", ".filter((x) => x.r === null)", "#946: 先の日に予定した Todo も、今日の「ほかの Todo」に出す"],
+  ["lib/todayThree.ts", "(a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || b.createdAt", "b.createdAt", "#946: ほかの Todo を、一覧で手で並べた順にしない"],
+  ["lib/todayThree.ts", "(a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity)", "(a.sortOrder ?? 0) - (b.sortOrder ?? 0)", "#946: 手で並べていない Todo を、並べた物より先に出す"],
+  ["lib/todayThree.ts", "|| b.createdAt.localeCompare(a.createdAt)", "|| a.createdAt.localeCompare(b.createdAt)", "#946: ほかの Todo を、古い順に出す(一覧と逆)"],
+  ["lib/todayThree.ts", "toPick(t, t.dueDate ? `締切 ${md(t.dueDate)}` : \"\")", "toPick(t, \"\")", "#946: 先の締切の Todo に、締切の札を付けない"],
+  ["lib/todayThree.ts", "rest: [...tasksAfter.slice(MORE), ...others],", "rest: others,", "#946: 9件から溢れた理由の付く物を、どこにも出さない"],
+  ["lib/todayThree.ts", "rest: [...tasksAfter.slice(MORE), ...others],", "rest: [...tasksAfter.slice(MORE)],", "#946: 日付も優先度も無い Todo を、候補に出さない(前の形)"],
+  ["lib/three/overview.ts", "      sortOrder: r.sortOrder,\n", "", "#946: データベースの手で並べた順を、ほかの Todo に渡さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

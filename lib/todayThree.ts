@@ -17,7 +17,7 @@ export const EVENING_FROM = 22;
 export const NIGHT_UNTIL = 4;
 /** 3つ */
 export const PICKS = 3;
-/** 「替える」で出す候補の数 */
+/** 「替える」で出す候補の数(理由の付いた物) */
 export const MORE = 9;
 
 const ymd = (d: Date) => d.toLocaleDateString("sv-SE");
@@ -62,6 +62,8 @@ export interface ThreeTask {
   reportedAt?: string | null;
   /** 期間の印(#737) */
   span?: boolean | null;
+  /** 一覧で人間が手で並べた順(#946。「ほかの Todo」を一覧と同じ順に出す) */
+  sortOrder?: number | null;
 }
 
 /** 今週・今年の目標。テーマ(時間の枠の設定のテーマ)ごとに1つ */
@@ -132,7 +134,11 @@ export function rankOf(
 
 /**
  * 朝の案。上の3つが案で、残りは「替える」の候補(タスクは9件まで)。夜に書き出した行(まだ選んでいない物)は、タスクの後に、全部を候補として足す。
- * 同じ順位の中は、締切の近い順 → 優先度 → 古い順
+ * 同じ順位の中は、締切の近い順 → 優先度 → 古い順。
+ * rest は「ほかの Todo」(#946)。人間は「替える候補が少ない、他にもタスク登録されてると思う」と書いた。
+ * 前は理由の付く物(締切・予定・作業中・優先度など)の9件までしか出さず、日付も優先度も無い Todo は、どこにも出なかった。
+ * 9件から溢れた理由の付く物と、理由の無い自分の Todo を、一覧と同じ順(手で並べた順 → 新しい順)で全部入れる。
+ * 先の日に予定した物は、その日まで入れない(人間が「その日から」と決めた)。案の3つには使わない
  */
 export function suggest(
   tasks: ThreeTask[],
@@ -145,12 +151,18 @@ export function suggest(
     /** 走っている計画の次の段で、自分が今すぐ始められる物(#878) */
     planNext?: string[];
   }
-): { picks: ThreePick[]; more: ThreePick[] } {
+): { picks: ThreePick[]; more: ThreePick[]; rest: ThreePick[] } {
   const leftover = new Set(ctx.leftover);
   const planNext = new Set(ctx.planNext ?? []);
-  const ranked = tasks
-    .filter(mine)
-    .map((t) => ({ t, r: rankOf(t, ctx.date, leftover, ctx.weekGoals, planNext) }))
+  const scored = tasks.filter(mine).map((t) => ({ t, r: rankOf(t, ctx.date, leftover, ctx.weekGoals, planNext) }));
+  const toPick = (t: ThreeTask, reason: string): ThreePick => ({
+    taskId: t.id,
+    title: t.title,
+    reason,
+    category: ctx.categoryOf(t),
+    goal: !!linksGoal(t, ctx.weekGoals),
+  });
+  const ranked = scored
     .filter((x): x is { t: ThreeTask; r: { rank: number; reason: string } } => x.r !== null)
     .sort(
       (a, b) =>
@@ -159,9 +171,17 @@ export function suggest(
         (a.t.priority ?? 9) - (b.t.priority ?? 9) ||
         a.t.createdAt.localeCompare(b.t.createdAt)
     )
-    .map(
-      ({ t, r }): ThreePick => ({ taskId: t.id, title: t.title, reason: r.reason, category: ctx.categoryOf(t), goal: !!linksGoal(t, ctx.weekGoals) })
-    );
+    .map(({ t, r }) => toPick(t, r.reason));
+  const others = scored
+    // 作業中の物は、いつも理由(「作業中」)が付くので、ここは Todo だけになる
+    .filter((x) => x.r === null && !(x.t.scheduledDate && x.t.scheduledDate > ctx.date))
+    .map((x) => x.t)
+    .sort(
+      (a, b) =>
+        (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || b.createdAt.localeCompare(a.createdAt)
+    )
+    // 理由の札は、先の締切だけ(ほかは「ほかの Todo」の見出しの下に出るので、札を付けない)
+    .map((t) => toPick(t, t.dueDate ? `締切 ${md(t.dueDate)}` : ""));
   const yesterday = addDays(ctx.date, -1);
   const dumps = ctx.dumps
     .map((d) => (typeof d === "string" ? { title: d.trim(), from: yesterday } : { ...d, title: d.title.trim() }))
@@ -169,8 +189,13 @@ export function suggest(
     .map((d): ThreePick => ({ taskId: null, title: d.title, reason: dumpReason(d.from, yesterday), category: null, goal: false }));
   const all = [...ranked, ...dumps];
   // 書き出した行は、タスクが多くても候補から落とさない(夜に書いた物が、次の朝に見えるように)
-  const rest = all.slice(PICKS);
-  return { picks: all.slice(0, PICKS), more: [...rest.filter((p) => p.taskId).slice(0, MORE), ...rest.filter((p) => !p.taskId)] };
+  const after = all.slice(PICKS);
+  const tasksAfter = after.filter((p) => p.taskId);
+  return {
+    picks: all.slice(0, PICKS),
+    more: [...tasksAfter.slice(0, MORE), ...after.filter((p) => !p.taskId)],
+    rest: [...tasksAfter.slice(MORE), ...others],
+  };
 }
 
 /** 夜の書き出しを、選ぶまで朝の案に残す日数(31回目)。前は次の朝だけで、選ばないと黙って消えていた */

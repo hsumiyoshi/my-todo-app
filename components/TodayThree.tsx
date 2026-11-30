@@ -137,7 +137,7 @@ const sameTask = (a: ThreePick, b: ThreePick) => !!a.taskId && a.taskId === b.ta
 
 /** 朝: 案を押して選ぶ。いちばん上が「いちばん大事な1つ」 */
 function Decide({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; reload: () => void; incoming: ThreePick | null; clearIncoming: () => void }) {
-  const s = d.suggestion ?? { picks: [], more: [] };
+  const s = d.suggestion ?? { picks: [], more: [], rest: [] };
   // 決め直しの時は、前に選んだ3つから始める
   const [draft, setDraft] = useState<ThreePick[]>(() => (d.plan?.picks.length ? d.plan.picks : s.picks));
   // ほかの欄から入れる1つ(#878)。空きがあれば案の最後に足し、埋まっていれば、どれと替えるかを聞く
@@ -160,6 +160,8 @@ function Decide({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; relo
   const [busy, setBusy] = useState(false);
   const chosen = new Set(draft.map((p) => p.taskId ?? `dump:${p.title}`));
   const others = [...s.picks, ...s.more].filter((p) => !chosen.has(p.taskId ?? `dump:${p.title}`));
+  // ほかの Todo(#946)。理由の付かない自分の Todo と、9件から溢れた物
+  const rest = (s.rest ?? []).filter((p) => !chosen.has(p.taskId ?? `dump:${p.title}`));
   const put = (i: number, p: ThreePick) => {
     setDraft((cur) => (i < cur.length ? cur.map((x, j) => (j === i ? p : x)) : [...cur, p]));
     setSwap(null);
@@ -223,15 +225,15 @@ function Decide({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; relo
               </button>
             </span>
             {swap === i && (
-              <Choices list={others} onPick={(x) => put(i, x)} />
+              <Choices list={others} rest={rest} onPick={(x) => put(i, x)} />
             )}
           </li>
         ))}
       </ol>
-      {draft.length < PICKS && others.length > 0 && (
+      {draft.length < PICKS && (others.length > 0 || rest.length > 0) && (
         <details className="three-add">
           <summary>候補から足す({PICKS - draft.length}つまで)</summary>
-          <Choices list={others} onPick={(x) => put(draft.length, x)} />
+          <Choices list={others} rest={rest} onPick={(x) => put(draft.length, x)} />
         </details>
       )}
       <div className="three-foot">
@@ -246,8 +248,7 @@ function Decide({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; relo
   );
 }
 
-function Choices({ list, onPick }: { list: ThreePick[]; onPick: (p: ThreePick) => void }) {
-  if (!list.length) return <p className="three-empty">ほかの候補はありません</p>;
+function ChoiceList({ list, onPick }: { list: ThreePick[]; onPick: (p: ThreePick) => void }) {
   return (
     <ul className="three-choices">
       {list.map((p) => (
@@ -259,6 +260,25 @@ function Choices({ list, onPick }: { list: ThreePick[]; onPick: (p: ThreePick) =
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * 「替える」「候補から足す」の候補。理由の付いた物を上に、ほかの Todo(#946)を、その下に畳んで出す。
+ * 理由の付いた物が無い時は、ほかの Todo を開いて出す
+ */
+function Choices({ list, rest = [], onPick }: { list: ThreePick[]; rest?: ThreePick[]; onPick: (p: ThreePick) => void }) {
+  if (!list.length && !rest.length) return <p className="three-empty">ほかの候補はありません</p>;
+  return (
+    <>
+      {list.length > 0 && <ChoiceList list={list} onPick={onPick} />}
+      {rest.length > 0 && (
+        <details className="three-rest" open={!list.length}>
+          <summary>ほかの Todo から選ぶ({rest.length}件)</summary>
+          <ChoiceList list={rest} onPick={onPick} />
+        </details>
+      )}
+    </>
   );
 }
 

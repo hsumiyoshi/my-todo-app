@@ -101,7 +101,7 @@ try {
   check("edit: 替える replaces the row with the chosen candidate", (await titles())[2] === picked, picked);
   await rows.nth(2).getByRole("button", { name: "3番目を外す" }).click();
   check("edit: 外す removes the row", (await rows.count()) === 2);
-  await card.locator(".three-add summary").click();
+  await card.locator(".three-add > summary").click();
   await card.locator(".three-add .three-choice", { hasText: made[2].title }).click();
   check("edit: 候補から足す adds a row", JSON.stringify(await titles()) === JSON.stringify(made.map((t) => t.title)));
   await p.screenshot({ path: `${SP}/tt730-morning.png` });
