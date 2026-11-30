@@ -34,7 +34,8 @@ export interface ThreeOverview {
   /** 前の日に決めた3つの結果(次の朝のカードの頭に1行で出す) */
   yesterday: { date: string; picked: number; done: number; closed: boolean } | null;
   /** 決める前の案。決めた後は null */
-  suggestion: { picks: ThreePick[]; more: ThreePick[] } | null;
+  /** rest は「替える」の下の「ほかのタスク」(#946) */
+  suggestion: { picks: ThreePick[]; more: ThreePick[]; rest: ThreePick[] } | null;
   weekGoals: Goal[];
   yearGoals: Goal[];
   /**
@@ -96,6 +97,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
       createdAt: r.createdAt,
       reportedAt: r.reportedAt,
       span: r.span,
+      sortOrder: r.sortOrder,
     }));
     // 前の日に決めた3つは「昨日の残り」の候補。済んだ物と Archive は案の母集合(上の rows)に無いので、ここで外さなくてよい。
     // 決めずに終わった日(「これでいく」を押していない)は、残りを作らない
@@ -117,7 +119,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
   const unlocks = unlocksFor(
     [
       ...pickIds(plan),
-      ...[...(suggestion?.picks ?? []), ...(suggestion?.more ?? [])].map((p) => p.taskId).filter((x): x is string => !!x),
+      ...[...(suggestion?.picks ?? []), ...(suggestion?.more ?? []), ...(suggestion?.rest ?? [])].map((p) => p.taskId).filter((x): x is string => !!x),
       ...plans.map((p) => p.next?.id).filter((x): x is string => !!x),
     ],
     plans

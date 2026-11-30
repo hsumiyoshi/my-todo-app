@@ -14540,6 +14540,22 @@ span.three-title {
   color: var(--accent);
   cursor: pointer;
 }
+/* ほかのタスク(#946)。件数が多いので、枠の中で縦に送る */
+.three-rest {
+  flex-basis: 100%;
+  margin-top: 4px;
+}
+.three-rest summary {
+  padding: 6px 0;
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  cursor: pointer;
+}
+.three-rest .three-choices {
+  max-height: 50vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .three-foot {
   display: flex;
   flex-wrap: wrap;
