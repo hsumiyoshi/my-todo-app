@@ -14,6 +14,10 @@ import { isModalOpen } from "./taskActions";
  * (利用者:「領域外スワイプすると固まって上下スワイプできなくなる」)。
  * 枠の外から始めた縦の指の動きは、ブラウザに渡さず、枠を同じだけ送る。画面のどこを払っても、時刻が動く。
  *
+ * PC の大きさの画面で指を使う端末(iPad)も、日と週では同じにする(`wide`。#992)。
+ * #992 で、PC の大きさの画面でも日と週の画面(ページ)を動かさなくしたため、iPad でも同じ固まり方が起き得る。
+ * 依存図は、PC の大きさでは今までどおり(画面が動く作りのまま)。
+ *
  * 触らない指
  * - 枠が隠れている時・画面(ページ)そのものが動く時の指(ページの送りを、ブラウザに任せる)
  * - 枠の中から始めた指(ブラウザが、枠を送る)
@@ -36,7 +40,8 @@ function inVerticalScroller(target: Element): boolean {
   return false;
 }
 
-export function useOutsidePan(scrollRef: RefObject<HTMLElement | null>) {
+export function useOutsidePan(scrollRef: RefObject<HTMLElement | null>, opts: { wide?: boolean } = {}) {
+  const wide = !!opts.wide;
   useEffect(() => {
     // carry は、まだ送っていない端数(送りの位置は整数に丸まるので、小さな動きを足し込んでから送る)
     let s: { x: number; y: number; lastY: number; carry: number; vertical: boolean | null } | null = null;
@@ -45,7 +50,7 @@ export function useOutsidePan(scrollRef: RefObject<HTMLElement | null>) {
       const el = scrollRef.current;
       const target = e.target instanceof Element ? e.target : null;
       if (!el || !target || e.touches.length !== 1) return;
-      if (!window.matchMedia(PHONE_MQ).matches || isModalOpen()) return;
+      if ((!wide && !window.matchMedia(PHONE_MQ).matches) || isModalOpen()) return;
       // 枠が隠れている時と、画面(ページ)そのものが動く時は、触らない(ページの送りを、ブラウザに任せる)
       if (el.clientHeight === 0 || document.documentElement.scrollHeight > window.innerHeight + 1) return;
       if (el.contains(target) || target.closest(SKIP) || inVerticalScroller(target)) return;
@@ -93,5 +98,5 @@ export function useOutsidePan(scrollRef: RefObject<HTMLElement | null>) {
       document.removeEventListener("touchend", end);
       document.removeEventListener("touchcancel", end);
     };
-  }, [scrollRef]);
+  }, [scrollRef, wide]);
 }

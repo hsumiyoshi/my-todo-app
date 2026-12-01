@@ -470,19 +470,26 @@ export default function TimelinePane({
 
   usePolling(load);
 
-  // 枠の外から縦に払った指も、枠の送りに使う(#652 の続き。週の表示と同じ)
-  useOutsidePan(scrollRef);
+  // 枠の外から縦に払った指も、枠の送りに使う(#652 の続き。週の表示と同じ)。iPad の大きさでも(#992)
+  useOutsidePan(scrollRef, { wide: true });
 
   // スマホでは、時刻の枠を画面の残りの高さにぴったり合わせ、画面(ページ)を動かさない(#370)。
   // 高さを決め打ち(画面 - 280px)にしていたため、上に天気・注記・型・「今日の始め」が並ぶと画面ごと動き、
   // 日付と「置く物を選ぶ」の行がスクロールで上へ流れ、時刻だけを動かせなかった。
-  // 枠の上端の位置を測って CSS に渡し(--tl-top)、上の物の高さが変わったら測り直す
+  // 枠の上端の位置を測って CSS に渡し(--tl-top)、上の物の高さが変わったら測り直す。
+  // PC と iPad でも同じ値を使う(#992)。右の未スケジュールの列も、上端を測って渡す(--tray-top)
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const put = (target: HTMLElement, name: string) => {
+      const top = `${Math.round(target.getBoundingClientRect().top + window.scrollY)}px`;
+      if (target.style.getPropertyValue(name) !== top) target.style.setProperty(name, top);
+    };
     const fit = () => {
-      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
-      if (el.style.getPropertyValue("--tl-top") !== `${top}px`) el.style.setProperty("--tl-top", `${top}px`);
+      put(el, "--tl-top");
+      // 列は読み込みの後に出るので、毎回探す
+      const tray = el.closest(".timeline-pane")?.querySelector<HTMLElement>(".unscheduled-tray");
+      if (tray) put(tray, "--tray-top");
     };
     fit();
     const ro = new ResizeObserver(fit);

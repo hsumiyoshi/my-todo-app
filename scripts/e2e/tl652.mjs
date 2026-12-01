@@ -191,7 +191,7 @@ check("small phone: the page itself does not scroll", low.pageOverflow <= 1, JSO
 check("small phone: the hours box stays above the tab bar", low.boxBottom <= low.innerH - TAB && low.boxHeight >= 240 && low.boxHeight < 320, JSON.stringify(low));
 await small.close();
 
-// PC は今までどおり(格子の高さは、画面の高さからの決め打ちのまま)
+// PC も、格子を画面の残りの高さに収め、画面(ページ)は動かさない(#992。前は画面の高さからの決め打ちだった)
 const pc = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 await pc.clock.setFixedTime(NOW);
 await pc.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
@@ -199,13 +199,14 @@ const d = await pc.newPage();
 await d.goto(`${B}/timeline?mode=week`);
 await d.locator(".cal-week-scroll").waitFor({ timeout: 10_000 });
 await d.waitForTimeout(800);
-const desk = await d.evaluate(() => { const cs = getComputedStyle(document.querySelector(".cal-week-scroll")); return { max: cs.maxHeight, pad: cs.paddingBottom }; });
-check("pc: the hours box keeps its own height rule", desk.max === "560px" && desk.pad === "0px", JSON.stringify(desk));
+const desk = await d.evaluate(() => { const el = document.querySelector(".cal-week-scroll"); const cs = getComputedStyle(el); return { pad: cs.paddingBottom, bottom: Math.round(el.getBoundingClientRect().bottom), innerH: innerHeight, pageOverflow: document.documentElement.scrollHeight - innerHeight }; });
+check("pc: the hours box fits the screen and the page does not scroll", desk.pad === "0px" && desk.bottom <= desk.innerH && desk.pageOverflow <= 1, JSON.stringify(desk));
 check("pc: the page keeps the browser's own stretch", (await d.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)) === "auto");
 await pc.close();
 
-// PC の大きさで指を使う端末(横にしたタブレット)は、今までどおり。画面(ページ)が動くので、格子の外の指には触らない
-const pad = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+// PC の大きさで指を使う端末(iPad)も、スマホと同じにする(#992)。画面(ページ)が動かなくなったので、
+// 格子の外から縦に払った指は、格子を同じだけ送り、ブラウザに渡さない。画面全体の引き伸ばしも止める
+const pad = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
 await pad.clock.setFixedTime(NOW);
 await pad.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
 const t = await pad.newPage();
@@ -220,7 +221,9 @@ for (let i = 1; i <= 8; i++) await tcdp.send("Input.dispatchTouchEvent", { type:
 await tcdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 await t.waitForTimeout(300);
 const wide = await t.evaluate(() => ({ top: document.querySelector(".cal-week-scroll").scrollTop, kept: window.__tm }));
-check("tablet: a finger outside the hours is left to the browser", wide.top === 300 && wide.kept.every((v) => !v), JSON.stringify(wide));
+check("tablet: a finger swiped up outside the hours scrolls them", Math.abs(wide.top - 380) <= 2, JSON.stringify(wide));
+check("tablet: that finger is not handed to the browser", wide.kept.length > 0 && wide.kept.some((v) => v), JSON.stringify(wide.kept));
+check("tablet: the page does not stretch as a whole", (await t.evaluate(() => [getComputedStyle(document.documentElement).overscrollBehaviorY, getComputedStyle(document.body).overscrollBehaviorY].join())) === "none,none");
 await pad.close();
 
 await browser.close();
