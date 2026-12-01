@@ -60,7 +60,13 @@ check("the full thread is not shown until the row is opened", (await repThread()
 await row.click();
 await repThread().waitFor({ timeout: 5000 });
 check("opening the row shows the note with the return time", /「あとで」にしまっています。AIが書くか、(今日|明日) 7:00 に戻ります/.test(await repThread().locator(".ai-aside-note").textContent()), await repThread().locator(".ai-aside-note").textContent());
-check("the held report keeps its choices", (await repThread().getByRole("button", { name: "完了にする" }).count()) === 1);
+// 報告の選択肢(続けて依頼する・自分で続けるは、報告の時だけ出る。AI の番の操作と見分ける)
+check(
+  "the held report keeps its choices",
+  (await repThread().getByRole("button", { name: "完了にする" }).count()) === 1 &&
+    (await repThread().getByRole("button", { name: "続けて依頼する" }).count()) === 1 &&
+    (await repThread().getByRole("button", { name: "自分で続ける" }).count()) === 1
+);
 check("a thread in the aside section has no aside button", (await repThread().locator(".ai-aside-btn").count()) === 0);
 await p.screenshot({ path: `${SP}/ad998-desktop-open.png` });
 
