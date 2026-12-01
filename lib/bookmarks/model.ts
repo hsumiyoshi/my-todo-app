@@ -12,12 +12,16 @@ export interface Bookmark {
   openWhen: string | null;
   /** いまの状態(#891。足したAIが、区切りごとに書き直す) */
   state: string | null;
+  /** いまの状態を最後に書いた時刻(#1018。同じ文で書き直しても進む。ページを直した日とは別) */
+  stateAt: string | null;
   /** 使える・準備中・しまった(#891) */
   phase: BookmarkPhase;
   /** ページそのものを最後に直した日 YYYY-MM-DD(#891。この行を直した日ではない) */
   pageUpdatedOn: string | null;
   /** 棚。入口のページで、同じ棚の物を1つの見出しの下に並べる(#891) */
   shelf: string | null;
+  /** 棚の入口(#1018)。棚の先頭に置き、「入口」の印を付ける */
+  entrance: boolean;
   /** 関係するタスク(#891) */
   taskId: string | null;
   /** 関係するタスクの番号と題名(一覧で付ける。消したタスクなら null) */
@@ -35,6 +39,9 @@ export interface Bookmark {
 export const PHASES = { live: "使える", wip: "準備中", shelved: "しまった" } as const;
 export type BookmarkPhase = keyof typeof PHASES;
 
+/** いまの状態を、この日数より長く書き直していないと、カードに「古い」の印を付ける(#1018) */
+export const STATE_STALE_DAYS = 14;
+
 /** 文の長さの上限 */
 export const LIMITS = { title: 100, url: 2000, note: 300, openWhen: 100, state: 140, shelf: 20 } as const;
 
@@ -49,6 +56,7 @@ export interface BookmarkInput {
   phase?: BookmarkPhase;
   pageUpdatedOn?: string | null;
   shelf?: string | null;
+  entrance?: boolean;
   /** 関係するタスク。番号(880・"#880")か id。null で外す。読み替えは store.ts(台帳を読む) */
   task?: { seq: number } | { id: string } | null;
 }
@@ -141,6 +149,10 @@ export function cleanBookmarkInput(raw: unknown, adding: boolean): BookmarkInput
   if (r.state !== undefined) out.state = text("state", r.state);
   if (r.shelf !== undefined) out.shelf = text("shelf", r.shelf);
   if (r.phase !== undefined) out.phase = cleanPhase(r.phase);
+  if (r.entrance !== undefined) {
+    if (typeof r.entrance !== "boolean") throw new BookmarkInputError("棚の入口は true か false で送ってください");
+    out.entrance = r.entrance;
+  }
   if (r.pageUpdatedOn !== undefined) out.pageUpdatedOn = cleanDay(r.pageUpdatedOn);
   if (r.task !== undefined) out.task = cleanTaskRef(r.task);
   return out;

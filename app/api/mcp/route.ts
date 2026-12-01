@@ -61,6 +61,7 @@ import { placeOf } from "@/lib/place";
 import { getReference, setReference } from "@/lib/reference";
 import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
+import { bookmarksForTask } from "@/lib/bookmarks/store";
 import { registerItemTools } from "@/lib/items/mcp";
 import { registerGlossaryTools } from "@/lib/glossary/mcp";
 import { sessionGlossary } from "@/lib/glossary/store";
@@ -436,7 +437,8 @@ const handler = createMcpHandler(
         description:
           "タスクの作業を報告する。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間が判断する材料になる)。報告してもタスクは作業中のまま「報告待ち」になり、占有は外れる。人間が選ぶまで、状態も欄も変えられない(補足は add_comment。説明と手順の欄だけは、報告したAIがコメントで届いた詳しい事を写せる。#876)。前提の解除と日課の次の回は、人間が「完了にする」を選んだ時に起きる。AIの報告は人間に届き、人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ。「自分で続ける」は、人の分が残る時に人間がタスクを開いたまま引き取る選択肢(日課には出ない)。人の分が残る依頼(例: AIが調べ、書類は人が取る)では、report の最後に「残り(あなたの分): …」と書く。日課・相談・調査・取り込みも同じで、自動承認は無い。「続けて依頼する」は差し戻しとして次の start_session の rejected に届く(理由の欄が、人間が続けて頼んだ内容)。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。答えを求める依頼(相談・調査)は、答えを report にそのまま書く(人間はAI画面で report を読む)。" +
           REPORT_RULES_BRIEF +
-          "report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)。相談か作業かはタグでなく、依頼の中身から読む",
+          "report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)。相談か作業かはタグでなく、依頼の中身から読む。" +
+          "このタスクに結び付いたブックマーク(自分の家族が足し、task_id がこのタスクの物。しまった物を除く)があれば、返り値の bookmarks に出る。ページや状態が変わったなら、その場で bookmark_update で state を書き直す(#1018)",
         inputSchema: {
           id: z.string(),
           report: z
@@ -450,11 +452,21 @@ const handler = createMcpHandler(
           // 報告の形(#653)。足りない所があれば、台帳に書かずに返す。AI は書き直して、もう一度呼ぶ
           const problems = reportProblems(report);
           if (problems.length > 0) return fail(new Error(reportRejection(problems)));
-          const result = completeTask(id, report, writer(), { actualMin });
+          const me = writer();
+          const result = completeTask(id, report, me, { actualMin });
           if (!result) return fail(new Error("not found"));
+          // このタスクに結び付いた、自分の家族が足したブックマーク(#1018)。その場で状態を書き直させる
+          const linked = bookmarksForTask(result.task.id, me);
           return ok({
             task: result.task,
             note: "報告として人間に届きました。タスクは作業中のまま報告待ちになります。人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選びます",
+            ...(linked.length > 0
+              ? {
+                  bookmarks: linked.map((b) => ({ id: b.id, title: b.title, state: b.state, stateAt: b.stateAt, pageUpdatedOn: b.pageUpdatedOn, phase: b.phase })),
+                  bookmarkNote:
+                    "このタスクに結び付いたブックマークです。ページを直した・作業で状態が変わったなら、bookmark_update で state(と、ページを直した日 page_updated_on)を今の物に書き直してください。今も同じなら、同じ文で書き直すと書いた日が進みます",
+                }
+              : {}),
             // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
             ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
             ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
