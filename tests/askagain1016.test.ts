@@ -13,7 +13,7 @@ import { askAgainTo, canAskAgain, canHandOver, canTakeBack } from "../components
 
 const ME = "claude-code:a1016";
 const AI = `ai:${ME}` as const;
-const where = (id: string, me = AI) => {
+const where = (id: string, me: Parameters<typeof sessionView>[0] = AI) => {
   const b = sessionView(me).buckets as unknown as Record<string, { id: string; detail?: Record<string, unknown> }[]>;
   for (const [k, v] of Object.entries(b)) {
     const hit = v.find((x) => x.id === id);
