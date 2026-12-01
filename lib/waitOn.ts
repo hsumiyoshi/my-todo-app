@@ -10,6 +10,7 @@ import { getDb } from "./db";
 import { prerequisitesOf, resolveTaskRef, setPrerequisites } from "./deps";
 import { activityLog, questions, taskDeps, tasks } from "./schema";
 import { addComment, awaitingAiReply, createTask, getTask, listUnreviewed, ValidationError, type Task } from "./tasks";
+import { asideItems } from "./aside";
 
 const CLOSED = ["done", "archived"];
 
@@ -61,9 +62,10 @@ export function waitingItems(ids: string[]): Map<string, { since: string; on: nu
 
 /**
  * あなたの番の数(サイドバー・ホーム・メニュー)。待っている物は数えず、別に数える。
- * あなたの番 = 選ぶ前の報告と、未回答の質問。報告にコメントで返し、AIの返事を待つ間の物は除く(#714)
+ * あなたの番 = 選ぶ前の報告と、未回答の質問。報告にコメントで返し、AIの返事を待つ間の物は除く(#714)。
+ * AI の画面で「あとで」にしまった物(#998)も、戻るまで数えない。しまった数は aside で別に返す
  */
-export function yourTurnCounts(): { review: number; questions: number; waiting: number } {
+export function yourTurnCounts(now = Date.now()): { review: number; questions: number; waiting: number; aside: number } {
   const reports = listUnreviewed().map((t) => t.id);
   // 未回答の質問は質問ごとに数える(重ねた質問は、その数だけ答える)
   const asked = getDb()
@@ -75,10 +77,14 @@ export function yourTurnCounts(): { review: number; questions: number; waiting: 
   const waiting = waitingItems([...new Set([...reports, ...asked])]);
   // 報告に返し、AIの返事を待っている物(#714)は、AIが返すまで あなたの番に数えない
   const replied = awaitingAiReply(reports);
+  // 「あとで」にしまった物(#998)。手続きを待っている物は「待っている」の方で数える
+  const aside = asideItems([...new Set([...reports, ...asked])], now);
+  const counted = (id: string) => !waiting.has(id) && !aside.has(id);
   return {
-    review: reports.filter((id) => !waiting.has(id) && !replied.has(id)).length,
-    questions: asked.filter((id) => !waiting.has(id)).length,
+    review: reports.filter((id) => counted(id) && !replied.has(id)).length,
+    questions: asked.filter(counted).length,
     waiting: waiting.size,
+    aside: new Set([...reports.filter((id) => !replied.has(id)), ...asked].filter((id) => aside.has(id) && !waiting.has(id))).size,
   };
 }
 
