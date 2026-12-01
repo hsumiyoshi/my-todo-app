@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { aiFamilyRoot } from "../aliases";
 import { getDb } from "../db";
 import { reportedByMine } from "../transitions";
 import { type Bookmark, type BookmarkInput, type BookmarkPhase, BookmarkInputError, cleanBookmarkInput, hostOf } from "./model";
@@ -7,7 +8,7 @@ export * from "./model";
 
 /**
  * ブックマーク(#518): 資料のリンク(事業AIが作った図鑑など)を、タスクの報告の中に埋もれさせず、いつでも開ける所に置く。
- * 人間は画面で全部を見て、足す・直す・消すができる。AIは MCP の bookmark_* で、自分(と自分の作業用の子)が足した物だけを読み・直す(消すのは人間だけ)。
+ * 人間は画面で全部を見て、足す・直す・消すができる。AIは MCP の bookmark_* で、自分の家族(受付の親と作業用の子たち)が足した物だけを読み・直す(消すのは人間だけ)。
  * #891: AI が作ったページの入口にする。1件ごとに、いつ開くか・いまの状態・最後に直した日・棚・関係するタスクを持つ
  */
 
@@ -18,9 +19,11 @@ type Row = {
   note: string | null;
   open_when: string | null;
   state: string | null;
+  state_at: string | null;
   phase: string | null;
   page_updated_on: string | null;
   shelf: string | null;
+  entrance: number | null;
   task_id: string | null;
   created_at: string;
   created_by: string;
@@ -36,9 +39,11 @@ const toBookmark = (r: Row): Bookmark => ({
   note: r.note,
   openWhen: r.open_when,
   state: r.state,
+  stateAt: r.state_at,
   phase: (r.phase as BookmarkPhase | null) ?? "live",
   pageUpdatedOn: r.page_updated_on,
   shelf: r.shelf,
+  entrance: !!r.entrance,
   taskId: r.task_id,
   createdAt: r.created_at,
   createdBy: r.created_by,
@@ -47,10 +52,13 @@ const toBookmark = (r: Row): Bookmark => ({
 });
 
 /**
- * owner が持つ物か。AI は、自分が足した物と、自分の作業用の子(自分の名前-札。#814 の C)が足した物を持つ。
- * 子が足したページの状態も、受付の親が区切りごとに書き直せるようにする(#891)
+ * owner が持つ物か。AI は、自分の家族(受付の親と、その作業用の子たち。#814 の C)が足した物を持つ。
+ * 子が足したページの状態も、受付の親が区切りごとに書き直せるようにする(#891)。
+ * 子からも、親と兄弟が足した物を読み・直せる(#1018)。作業は毎回別の子がするので、前の子や親が足したページの状態を、
+ * 今の子が書き直せなかった(子は名前を親に替えて直していた)
  */
-const owns = (createdBy: string, owner?: string) => !owner || reportedByMine(createdBy, owner);
+export const ownsBookmark = (createdBy: string, owner?: string) => !owner || reportedByMine(createdBy, aiFamilyRoot(owner));
+const owns = ownsBookmark;
 
 /** owner を渡すと、その人(AI なら子の分も)が足した物だけを返す */
 export function getBookmark(id: number, owner?: string): Bookmark | null {
@@ -103,9 +111,10 @@ export function addBookmark(raw: unknown, actor: string, now = new Date()): { bo
   const taskId = taskIdOf(input.task);
   const at = now.toISOString();
   const db = getDb();
-  db.run(sql`INSERT INTO bookmarks (title, url, note, open_when, state, phase, page_updated_on, shelf, task_id, created_at, created_by, updated_at, updated_by)
-    VALUES (${input.title!}, ${url}, ${input.note ?? null}, ${input.openWhen ?? null}, ${input.state ?? null}, ${input.phase ?? "live"},
-      ${input.pageUpdatedOn ?? null}, ${input.shelf ?? null}, ${taskId}, ${at}, ${actor}, ${at}, ${actor})`);
+  const state = input.state ?? null;
+  db.run(sql`INSERT INTO bookmarks (title, url, note, open_when, state, state_at, phase, page_updated_on, shelf, entrance, task_id, created_at, created_by, updated_at, updated_by)
+    VALUES (${input.title!}, ${url}, ${input.note ?? null}, ${input.openWhen ?? null}, ${state}, ${state === null ? null : at}, ${input.phase ?? "live"},
+      ${input.pageUpdatedOn ?? null}, ${input.shelf ?? null}, ${input.entrance ? 1 : 0}, ${taskId}, ${at}, ${actor}, ${at}, ${actor})`);
   const id = db.get<{ id: number }>(sql`SELECT last_insert_rowid() AS id`)!.id;
   return { bookmark: getBookmark(id)!, existing: false };
 }
@@ -126,10 +135,22 @@ export function updateBookmark(id: number, raw: unknown, actor: string, opts: { 
   const pick = <K extends keyof BookmarkInput & keyof Bookmark>(k: K) => (input[k] === undefined ? cur[k] : input[k]);
   const title = input.title === undefined ? cur.title : input.title || hostOf(url);
   const taskId = input.task === undefined ? cur.taskId : taskIdOf(input.task);
-  getDb().run(sql`UPDATE bookmarks SET title = ${title}, url = ${url}, note = ${pick("note")}, open_when = ${pick("openWhen")}, state = ${pick("state")},
-    phase = ${pick("phase")}, page_updated_on = ${pick("pageUpdatedOn")}, shelf = ${pick("shelf")}, task_id = ${taskId},
-    updated_at = ${now.toISOString()}, updated_by = ${actor} WHERE id = ${id}`);
+  // 状態を送った時は、同じ文でも書いた時刻を進める(確かめ直して、今も同じと書いた事になる)。空で消すと時刻も消す
+  const state = pick("state");
+  const stateAt = input.state === undefined ? cur.stateAt : state === null ? null : now.toISOString();
+  getDb().run(sql`UPDATE bookmarks SET title = ${title}, url = ${url}, note = ${pick("note")}, open_when = ${pick("openWhen")}, state = ${state},
+    state_at = ${stateAt}, phase = ${pick("phase")}, page_updated_on = ${pick("pageUpdatedOn")}, shelf = ${pick("shelf")},
+    entrance = ${pick("entrance") ? 1 : 0}, task_id = ${taskId}, updated_at = ${now.toISOString()}, updated_by = ${actor} WHERE id = ${id}`);
   return getBookmark(id)!;
+}
+
+/**
+ * そのタスクに結び付いた、owner の家族が足したブックマーク(しまった物を除く。#1018)。
+ * 報告の時に AI へ返し、その場で状態を書き直させる(出し直したページの状態が、古いまま何日も残った)
+ */
+export function bookmarksForTask(taskId: string, owner: string): Bookmark[] {
+  const rows = getDb().all<Row>(sql`SELECT * FROM bookmarks WHERE task_id = ${taskId} AND phase <> 'shelved' ORDER BY created_at DESC, id DESC`);
+  return rows.filter((r) => owns(r.created_by, owner)).map(toBookmark);
 }
 
 export function deleteBookmark(id: number): boolean {

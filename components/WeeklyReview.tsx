@@ -7,11 +7,11 @@ import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { type ApiTask } from "./types";
-import { fetchWithTimeout, OFFLINE_LOADING } from "./taskActions";
+import { dueFollows, fetchWithTimeout, OFFLINE_LOADING } from "./taskActions";
 import { addDays, todayLocal, weekEnd } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import WeeklyThink from "./WeeklyThink";
-import { CardQueue, overdueActions, type CardAction, type CardOrigin } from "./CardQueue";
+import { CardQueue, dueNote, overdueActions, type CardAction, type CardOrigin } from "./CardQueue";
 import { startOverdue } from "@/lib/dailyStart";
 
 interface Step {
@@ -43,7 +43,14 @@ const WAITING_ACTIONS: CardAction[] = [
 
 const BACKLOG_ACTIONS: CardAction[] = [
   { key: "1", label: "このまま", patch: () => ({}), comment: () => "📝 週次レビューで「このまま」と判断" },
-  { key: "2", label: "今週やる", tone: "primary", patch: () => ({ status: "todo", scheduledDate: weekEnd() }) },
+  // 締切より後の日(週末)にしたら、締切も揃えて記録する(#1021)
+  {
+    key: "2",
+    label: "今週やる",
+    tone: "primary",
+    patch: (t) => ({ status: "todo", scheduledDate: weekEnd(), ...dueFollows(t, weekEnd()) }),
+    comment: (t) => dueNote(WEEKLY, t, weekEnd()),
+  },
   {
     key: "3",
     label: "2週間寝かす",

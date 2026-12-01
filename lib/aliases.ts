@@ -31,6 +31,20 @@ export function getAiAliases(): Record<string, string> {
   return Object.fromEntries(Object.entries(merged).filter(([, v]) => v.trim() !== ""));
 }
 
+/**
+ * 作業用の子のセッション(#814 の C。「親の名前-札」と名乗る)なら、受付の親の名前を返す。子でなければ自分のまま。
+ * 親と認めるのは、呼び名の表にある名前だけ(人間が呼び名を外した物も含む)。表にある名前は、それ自体が1つの AI。
+ * 名前に - を含む AI(例 claude-code:app-dev)を、頭の名前の AI の子と取り違えないため。
+ * 孫(親-札-札)も、表にある一番長い名前へ戻す(#1018)
+ */
+export function aiFamilyRoot(actor: string): string {
+  if (!actor.startsWith("ai:")) return actor;
+  const id = actor.slice(3);
+  const known = Object.keys({ ...DEFAULT_AI_ALIASES, ...stored() });
+  const root = known.filter((k) => id === k || (id.startsWith(`${k}-`) && id.length > k.length + 1)).sort((a, b) => b.length - a.length)[0];
+  return root ? `ai:${root}` : actor;
+}
+
 /** 呼び名を付け替える。空文字で呼び名を外す(既定があっても出さない) */
 export function setAiAlias(id: string, alias: string): Record<string, string> {
   const name = alias.trim();

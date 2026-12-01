@@ -54,7 +54,7 @@ export interface CardAction {
 /** 着手中(doing)はそのまま、それ以外はTodoへ戻してやる日を決める */
 export const keepDoing = (t: ApiTask) => (t.status === "doing" ? {} : { status: "todo" });
 
-const dueNote = (origin: CardOrigin, t: ApiTask, date: string) =>
+export const dueNote = (origin: CardOrigin, t: ApiTask, date: string) =>
   t.dueDate && t.dueDate < date ? `📅 ${origin.name}で締切を ${fmtShort(date)} に変更` : "";
 
 /**

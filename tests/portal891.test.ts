@@ -2,7 +2,7 @@
  * #891: ブックマークを、AI が作ったページの入口にする。
  * 人間は「ポータル・ダッシュボード的な各Artifactを俯瞰できる入口がほしい」と言い、今の1行ずつの並びでは物足りなかった。
  * - 1件ごとに、いつ開くか・いまの状態・使える/準備中/しまった・ページを最後に直した日・棚・関係するタスクを持つ
- * - 事業AI は、自分の作業用の子が足したページも、区切りごとに書き直せる
+ * - 事業AI は、自分の作業用の子が足したページも、区切りごとに書き直せる(#1018 から、子も親の物を書き直せる)
  * - 画面は棚ごとにカードで並べ、しまった物は下に畳む
  */
 import "./setup";
@@ -80,16 +80,16 @@ test("直す: 送った欄だけ。空で消す。状態を書き直しても、
   assert.deepEqual([c.state, c.pageUpdatedOn, c.shelf, c.taskId, c.openWhen, c.phase], [null, null, null, null, null, "shelved"]);
 });
 
-test("持ち主: AI は、自分の作業用の子(自分の名前-札)が足した物も読み・直せる。子は親の物を、ほかのAIはどちらも触れない", () => {
+test("持ち主: AI は、自分の作業用の子(自分の名前-札)が足した物も読み・直せる。子も親の物を読み・直せる(#1018)。ほかのAIはどちらも触れない", () => {
   clear();
   const mine = addBookmark({ title: "親の物", url: "https://p.example" }, BIZ).bookmark;
   const kid = addBookmark({ title: "子の物", url: "https://k.example" }, CHILD).bookmark;
   addBookmark({ title: "似た名前", url: "https://s.example" }, "ai:claude-code:harukix").bookmark;
   addBookmark({ title: "人間の物", url: "https://h.example" }, "human");
   assert.deepEqual(listBookmarks({ owner: BIZ }).map((b) => b.title).sort(), ["子の物", "親の物"], "名前の頭が同じでも、-札 の無い物は別のAI");
-  assert.deepEqual(listBookmarks({ owner: CHILD }).map((b) => b.title), ["子の物"]);
+  assert.deepEqual(listBookmarks({ owner: CHILD }).map((b) => b.title).sort(), ["子の物", "親の物"], "子からも、親の物が返る(#1018)");
   assert.equal(updateBookmark(kid.id, { state: "親が書き直した" }, BIZ, { owner: BIZ }).state, "親が書き直した");
-  assert.throws(() => updateBookmark(mine.id, { state: "x" }, CHILD, { owner: CHILD }), /見つかりません/, "子は親の物を直せない");
+  assert.equal(updateBookmark(mine.id, { state: "子が書き直した" }, CHILD, { owner: CHILD }).state, "子が書き直した", "子も親の物を直せる(#1018)");
   assert.throws(() => updateBookmark(kid.id, { state: "x" }, OTHER, { owner: OTHER }), /見つかりません/);
   assert.equal(getBookmark(kid.id, "human"), null, "人間の持ち物の扱いは今までどおり(人間が足した物だけ)");
 });

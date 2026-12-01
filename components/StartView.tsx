@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import { dumpLines, startOverdue, startPicks, pickReason } from "@/lib/dailyStart";
 import type { Nudges } from "@/lib/nudges";
 import AttentionBell from "./AttentionBell";
-import { CardQueue, keepDoing, overdueActions, type CardAction, type CardOrigin } from "./CardQueue";
+import { CardQueue, dueNote, keepDoing, overdueActions, type CardAction, type CardOrigin } from "./CardQueue";
 import { QUICKADD_OPEN_EVENT } from "./QuickAddDialog";
 import { type ApiTask } from "./types";
-import { fetchWithTimeout, OFFLINE_LOADING } from "./taskActions";
+import { dueFollows, fetchWithTimeout, OFFLINE_LOADING } from "./taskActions";
 import { addDays, todayLocal } from "./dates";
 import { useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
 import { markStartDone } from "./startState";
@@ -45,10 +45,12 @@ const STEPS: Step[] = [
 
 const START: CardOrigin = { name: "今日の始め", toastId: "start" };
 const OVERDUE_ACTIONS = overdueActions(START);
+// 締切より後の日に決めたら、締切も揃えて記録する(#1021。締切超過の決め直しと同じ)
+const pickOn = (t: ApiTask, date: string) => ({ ...keepDoing(t), scheduledDate: date, ...dueFollows(t, date) });
 const PICK_ACTIONS: CardAction[] = [
-  { key: "1", label: "今日やる", tone: "primary", patch: (t) => ({ ...keepDoing(t), scheduledDate: todayLocal() }) },
-  { key: "2", label: "明日やる", patch: (t) => ({ ...keepDoing(t), scheduledDate: addDays(todayLocal(), 1) }) },
-  { key: "3", label: "日付を決める", needsDate: true, patch: (t, date) => ({ ...keepDoing(t), scheduledDate: date }) },
+  { key: "1", label: "今日やる", tone: "primary", patch: (t) => pickOn(t, todayLocal()), comment: (t) => dueNote(START, t, todayLocal()) },
+  { key: "2", label: "明日やる", patch: (t) => pickOn(t, addDays(todayLocal(), 1)), comment: (t) => dueNote(START, t, addDays(todayLocal(), 1)) },
+  { key: "3", label: "日付を決める", needsDate: true, patch: (t, date) => pickOn(t, date), comment: (t, date) => dueNote(START, t, date) },
   // 決めないで次へ。記録も残さない(毎朝出るので、記録が積もるだけになる)
   { key: "4", label: "今日はやらない", patch: () => null },
 ];

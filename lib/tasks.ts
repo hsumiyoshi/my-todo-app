@@ -440,6 +440,25 @@ export function alignBlockWithSchedule(
   }
 }
 
+/**
+ * 人間が予定日(やる日)を締切より後へ動かしたら、締切も同じ日へ動かす(#1021)。動かしたら true。
+ * 人間は「予定を締め切り以降にしたら締切日も連動して変わって欲しい」と書いた。一覧の移動(rescheduleTask)は前から揃えていたが、
+ * 詳細の日付・時刻の移動では締切が残り、締切を過ぎた赤い印が付いたままになった。
+ * AI の更新では動かさない(締切は外部との約束。AI が黙って延ばさない)。同じ更新で締切も送った時・締切が無い時は、送ったとおりにする。
+ * Backlog の予定日は、やる日でなく浮上日(寝かせて、また出す日)なので、締切を動かさない
+ */
+export function followDueToSchedule(
+  patch: { scheduledDate?: string; dueDate?: string; status?: string },
+  existing: { dueDate: string | null; status: string },
+  actor: string
+): boolean {
+  if (actor !== "human" || !patch.scheduledDate || patch.dueDate !== undefined) return false;
+  if ((patch.status ?? existing.status) === "backlog") return false;
+  if (!existing.dueDate || patch.scheduledDate <= existing.dueDate) return false;
+  patch.dueDate = patch.scheduledDate;
+  return true;
+}
+
 function assertDateField(value: string | undefined, field: string): void {
   if (!value) return;
   const valid =
@@ -1670,6 +1689,8 @@ export function updateTask(
     lastDoing(id)?.actor === "human";
   if (releaseFromHumanDoing) delete patch.status;
   alignBlockWithSchedule(patch, existing);
+  // 予定日を締切より後へ動かしたら、締切も揃える(#1021。人間の操作だけ)。揃えた事は定型の記録に残す(一覧の移動と同じ文)
+  const dueFollowed = followDueToSchedule(patch, existing, actor);
   // 作業中は「いま手を動かしている」だけを表す。予定日を今日より先へ動かしたら作業中を解き、Todo に戻す(#275)。
   // #108 は作業中のまま予定日だけ延ばされ、止まった作業の知らせにも出ずに10日残った。
   // 同じ更新で status を指定した時は、その指定に従う
@@ -1968,6 +1989,10 @@ export function updateTask(
   }
 
   let updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  // #1021: 予定に合わせて締切を動かした事を残す(一覧の移動 rescheduleTask と同じ文)
+  if (updated && dueFollowed && updated.dueDate !== existing.dueDate) {
+    addNote(id, `📅 予定を動かしたため締切を ${updated.dueDate!.slice(5).replace("-", "/")} に変更`, actor);
+  }
   // 前提が終わったら、待っていたAI委任を起こす(最後の前提が解けた物だけ。判定は dispatchAiTask)
   if (updated && ["done", "archived"].includes(updated.status) && !["done", "archived"].includes(existing.status)) {
     dispatchDependents(id, actor);

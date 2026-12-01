@@ -12108,6 +12108,14 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .bm-tag.fresh {
   color: var(--accent);
 }
+/* #1018: 棚の入口。棚の先頭に置き、枠を濃くする */
+.bm-tag.entrance {
+  color: var(--accent);
+  background: var(--surface-2);
+}
+.bm-tile.entrance {
+  border-color: var(--accent);
+}
 .bm-tile .bm-title {
   font-size: var(--fs-xl);
   font-weight: 700;
@@ -12151,6 +12159,27 @@ body:has(.ai-page textarea:focus) .capture-fab {
   padding: 6px 8px;
   border-radius: 8px;
   background: var(--surface-2);
+}
+/* #1018: 状態を書いた日。14日より古い時は「古い」の印 */
+.bm-state-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.bm-tag.stale {
+  color: var(--warning-text);
+}
+.bm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
 }
 .bm-label {
   margin-right: 6px;

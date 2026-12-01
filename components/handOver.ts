@@ -37,3 +37,17 @@ export function defaultHandTo(createdBy: string | null | undefined, remembered: 
 export function movesToTodo(status: string): boolean {
   return status === "inbox" || status === "backlog";
 }
+
+/**
+ * 「AIに頼み直す」(#1016)を出すか。完了したタスクにだけ出す。
+ * 完了したタスクへのコメントは、AI に届かない(AI は完了したタスクを読まない)。人間は担当の付け替えと状態の戻し方に迷った。
+ * 繰り返しのタスクには出さない。次の回が既に開いていて、この回を開き直すと2本になる(続きは次の回で頼む)
+ */
+export function canAskAgain(t: { status: string; recur?: string | null }): boolean {
+  return t.status === "done" && !t.recur;
+}
+
+/** 頼み直す先の初期値。AI の担当なら、そのAI(空なら AI のどれでも)。人間の担当なら、渡す先の初期値と同じ */
+export function askAgainTo(t: { assigneeType: string; assigneeId: string }, handTo: string): string {
+  return t.assigneeType === "ai" ? t.assigneeId : handTo;
+}

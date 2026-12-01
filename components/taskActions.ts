@@ -1121,6 +1121,30 @@ export const dueFollows = (t: ApiTask, date: string): { dueDate?: string } =>
   t.dueDate && t.dueDate < date ? { dueDate: date } : {};
 
 /**
+ * 予定を締切より後へ動かす時に送る、締切の欄とその記録(#1021)。揃えない時は空。
+ * 台帳も人間の更新では締切を揃えるが、呼ぶ側が送ると、取り消しで締切も戻せ、知らせに「締切も変更」と書ける
+ */
+export function dueFollowPatch(t: ApiTask, date: string | null | undefined): { dueDate?: string; note?: string; noteKey?: string } {
+  const f = date ? dueFollows(t, date) : {};
+  if (!f.dueDate) return {};
+  return {
+    dueDate: f.dueDate,
+    note: `📅 予定を動かしたため締切を ${f.dueDate.slice(5).replace("-", "/")} に変更`,
+    noteKey: `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+  };
+}
+
+/** 揃えた締切を取り消しで戻す欄(#1021。揃えていなければ空) */
+export const dueFollowBack = (t: ApiTask, follows: { dueDate?: string; noteKey?: string }): Record<string, unknown> =>
+  follows.dueDate
+    ? {
+        dueDate: t.dueDate ?? null,
+        note: `📅 締切の変更を取り消した(${t.dueDate ? t.dueDate.slice(5).replace("-", "/") : "締切なし"} に戻した)`,
+        noteKey: `${follows.noteKey}u`,
+      }
+    : {};
+
+/**
  * 一覧から予定日(やる日)を動かす。過ぎた締切もやる日に揃え、その旨をコメントに残す。
  * 行が別のグループへ移って視界から消えるので、行き先と「取り消す」をトーストで出す
  */
@@ -1175,11 +1199,13 @@ export async function changeBlock(task: ApiTask, start: string | null, end: stri
   const hm = (iso: string) => iso.slice(11, 16).replace(/^0/, "");
   const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
   const span = (s: string, e: string | null) => `${hm(s)}–${e ? hm(e) : ""}`;
-  const patch: Record<string, unknown> = start
-    ? { timeBlockStart: start, timeBlockEnd: end ?? "" }
-    : { timeBlockStart: "", timeBlockEnd: "" };
   // 時刻を先の日へ動かすと、予定日もその日にそろい、作業中を解く(#275)
   const day = start ? start.slice(0, 10) : null;
+  // 締切より後の日へ置いたら、締切も揃える(#1021)
+  const follows = dueFollowPatch(task, day);
+  const patch: Record<string, unknown> = start
+    ? { timeBlockStart: start, timeBlockEnd: end ?? "", ...follows }
+    : { timeBlockStart: "", timeBlockEnd: "" };
   if (!confirmDefer(task, day)) return;
   const undoes = defersDoing(task, day);
   const back: Record<string, unknown> = {
@@ -1188,6 +1214,7 @@ export async function changeBlock(task: ApiTask, start: string | null, end: stri
     scheduledDate: task.scheduledDate ?? "",
     ...(undoes && !heldByAi(task) ? { status: "doing" } : {}),
     ...(task.estimateMin !== null && task.estimateMin !== undefined ? { estimateMin: task.estimateMin } : {}),
+    ...dueFollowBack(task, follows),
   };
   const before = task.timeBlockStart;
   const pending = patchTask(task.id, patch, {
@@ -1203,7 +1230,7 @@ export async function changeBlock(task: ApiTask, start: string | null, end: stri
     : !before
       ? `「${name}」を ${otherDay ? `${md(start)} ` : ""}${span(start, end)} に置きました`
       : `「${name}」を ${otherDay ? `${md(start)} ` : ""}${span(start, end)} にしました(元は ${otherDay ? `${md(before)} ` : ""}${span(before, task.timeBlockEnd)})`;
-  const note = undoes ? (heldByAi(task) ? "。作業中を解き、AIの占有も外しました" : "。作業中を解いて Todo にしました") : "";
+  const note = `${follows.dueDate ? `(締切も ${md(follows.dueDate)} に変更)` : ""}${undoes ? (heldByAi(task) ? "。作業中を解き、AIの占有も外しました" : "。作業中を解いて Todo にしました") : ""}`;
   await toastUntilSettled("block", `${text}${note}`, pending, () => {
     void undoChange(task, patch, back, "block", name);
   });
@@ -1216,12 +1243,15 @@ export async function changeBlock(task: ApiTask, start: string | null, end: stri
 export async function placeBlocks(items: { task: ApiTask; start: string; end: string }[]) {
   if (items.length === 0) return;
   const runs = items.map(({ task, start, end }) => {
-    const patch: Record<string, unknown> = { timeBlockStart: start, timeBlockEnd: end };
+    // 締切より後の日に置いたら、締切も揃え、取り消しで戻す(#1021)
+    const follows = dueFollowPatch(task, start.slice(0, 10));
+    const patch: Record<string, unknown> = { timeBlockStart: start, timeBlockEnd: end, ...follows };
     const back: Record<string, unknown> = {
       timeBlockStart: task.timeBlockStart ?? "",
       timeBlockEnd: task.timeBlockEnd ?? "",
       scheduledDate: task.scheduledDate ?? "",
       ...(task.estimateMin !== null && task.estimateMin !== undefined ? { estimateMin: task.estimateMin } : {}),
+      ...dueFollowBack(task, follows),
     };
     const pending = patchTask(task.id, patch, {
       quiet: true,
