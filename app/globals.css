@@ -2420,6 +2420,21 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+/* パスワードの保存のための名前の欄(#991)。画面には出さず、場所も取らない */
+.login-card .login-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .error-text {
   color: var(--danger);
   font-size: var(--fs-sm);
