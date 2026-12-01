@@ -22,6 +22,7 @@ import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { askAgainTo, canAskAgain, canHandOver, canTakeBack, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
+import { conflictNote, mergeForm } from "./formMerge";
 import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
 import StatusPicker from "./StatusPicker";
@@ -119,6 +120,9 @@ const OTHER_AI = "__other_ai__";
 
 /** 担当の選択肢の「呼び名を付ける…」 */
 const RENAME_AI = "__rename_ai__";
+
+/** 開いている詳細を読み直す間隔(#1023) */
+const DETAIL_POLL_MS = 15_000;
 
 /** 選択肢に出すAI。今の担当が一覧に無くても(新しいセッションなど)選択中として出す */
 function aiChoices(sessions: string[], current: string): string[] {
@@ -345,6 +349,10 @@ export default function TaskDetail({
   const lastSavedRef = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState(initial ? formFrom(initial) : EMPTY_FORM);
+  // 前にサーバーから受け取った欄の値(#1023)。読み直した時に、書きかけの欄と、別の所で変わった欄を見分ける
+  const baseFormRef = useRef<ReturnType<typeof formFrom> | null>(initial ? formFrom(initial) : null);
+  // 前に読んだ中身。見張りの読み直しで、何も変わっていなければ描き直さない(#1023)
+  const lastDataRef = useRef<string | null>(null);
   // 押せない「期間にする」を押した時に、何を入れれば選べるかを出す(#789)
   const [spanHint, setSpanHint] = useState(false);
   // 日付を変えたら出し直す(言葉が変わるか、押せるようになる)
@@ -420,7 +428,7 @@ export default function TaskDetail({
     }
   };
   const load = useCallback(
-    async (refreshForm: boolean) => {
+    async (refreshForm: boolean, opts: { poll?: boolean } = {}) => {
       let res: Response;
       try {
         res = await fetch(`/api/tasks/${id}`);
@@ -446,6 +454,9 @@ export default function TaskDetail({
         return;
       }
       const data = await res.json();
+      const sig = JSON.stringify(data);
+      if (opts.poll && sig === lastDataRef.current) return;
+      lastDataRef.current = sig;
       const t: ApiTask = data.task;
       setTask(t);
       setActivity(data.activity);
@@ -454,10 +465,21 @@ export default function TaskDetail({
       if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
+      const theirs = formFrom(withQueued(t, id));
       if (refreshForm || !dirty.current) {
-        setForm(formFrom(withQueued(t, id)));
+        setForm(theirs);
         touchedRef.current.clear();
+      } else if (baseFormRef.current) {
+        // 欄を触った後も、書きかけでない欄は、別の所(AI・ほかの端末)で変わった値にする。書きかけは残す(#1023)
+        const m = mergeForm(baseFormRef.current, formRef.current, theirs);
+        if (m.taken.length > 0) {
+          // 入れた欄は、触った印を外す(自動保存が、同じ値を送り返さないように)
+          for (const k of m.taken) touchedRef.current.delete(k);
+          setForm(m.form);
+        }
+        if (m.conflicts.length > 0) showToast({ id: `merge-${id}`, text: conflictNote(m.conflicts as string[]) });
       }
+      baseFormRef.current = theirs;
     },
     [id, router]
   );
@@ -490,6 +512,27 @@ export default function TaskDetail({
       window.removeEventListener(REFRESH_EVENT, onRefresh);
     };
   }, [load]);
+  // 開いている間も、別の所(AI・ほかの端末)での変更を読み直す(#1023)。
+  // 前は、開いた時と、この端末で操作した時しか読まず、AI のコメントや状態の変化が、開き直すまで出なかった。
+  // 見えている時だけ15秒ごとに読み、画面に戻った時はすぐ読む。送信待ち・保存中は読まない(送った値を古い値で戻さない)
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState !== "visible" || (typeof navigator !== "undefined" && !navigator.onLine)) return;
+      if (hasQueued(id)) return;
+      void load(false, { poll: true });
+    };
+    const timer = setInterval(tick, DETAIL_POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+    };
+  }, [id, load]);
   // 保存済みの一覧から読めた時は、フォームにも入れる(何も無い欄で上書き保存しないように)
   useEffect(() => {
     if (task && !dirty.current && form === EMPTY_FORM) setForm(formFrom(task));
@@ -551,6 +594,8 @@ export default function TaskDetail({
     });
     const latest = mySeq === saveSeqRef.current;
     if (res.ok) {
+      // 保存した値を、サーバーの値として覚える(覚えないと、保存した欄がずっと書きかけに見え、別の所の直しを入れなかった。#1023)
+      if (res.task) baseFormRef.current = formFrom(withQueued(res.task, id));
       if (!latest) return true;
       lastSavedRef.current = payload;
       setSaveState("saved");
