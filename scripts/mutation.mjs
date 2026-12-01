@@ -2552,6 +2552,15 @@ const MUTANTS = [
   ["components/handOver.ts", "return t.status === \"done\" && !t.recur;", "return !t.recur;", "#1016: 完了でないタスクにも頼み直すを出す"],
   ["components/handOver.ts", "return t.assigneeType === \"ai\" ? t.assigneeId : handTo;", "return handTo;", "#1016: AI の担当でも、渡す先の初期値へ頼み直す"],
   ["components/handOver.ts", "return t.assigneeType === \"ai\" ? t.assigneeId : handTo;", "return t.assigneeType === \"ai\" && t.assigneeId ? t.assigneeId : handTo;", "#1016: AI のどれでも、を渡す先の初期値に替える"],
+  ["lib/tasks.ts", "if (actor !== \"human\" || !patch.scheduledDate || patch.dueDate !== undefined) return false;", "if (!patch.scheduledDate || patch.dueDate !== undefined) return false;", "#1021: AI の更新でも締切を揃える"],
+  ["lib/tasks.ts", "if (actor !== \"human\" || !patch.scheduledDate || patch.dueDate !== undefined) return false;", "if (actor !== \"human\" || !patch.scheduledDate) return false;", "#1021: 締切も送った更新を上書きする"],
+  ["lib/tasks.ts", "if (!existing.dueDate || patch.scheduledDate <= existing.dueDate) return false;", "if (!existing.dueDate || patch.scheduledDate < existing.dueDate) return false;", "#1021: 締切と同じ日でも揃えた事にする"],
+  ["lib/tasks.ts", "  if ((patch.status ?? existing.status) === \"backlog\") return false;\n", "", "#1021: Backlog の浮上日でも締切を揃える"],
+  ["lib/tasks.ts", "if ((patch.status ?? existing.status) === \"backlog\") return false;", "if (existing.status === \"backlog\") return false;", "#1021: Backlog へ移す時に締切を揃える"],
+  ["lib/tasks.ts", "if (updated && dueFollowed && updated.dueDate !== existing.dueDate) {", "if (false) {", "#1021: 締切を揃えた記録を残さない"],
+  ["components/taskActions.ts", "  if (!f.dueDate) return {};\n  return {\n    dueDate: f.dueDate,", "  return {\n    dueDate: f.dueDate,", "#1021: 揃えない時も締切の欄を送る"],
+  ["components/taskActions.ts", "  follows.dueDate\n    ? {\n        dueDate: t.dueDate ?? null,", "  true\n    ? {\n        dueDate: t.dueDate ?? null,", "#1021: 揃えていなくても取り消しで締切を送る"],
+  ["components/taskActions.ts", "t.dueDate && t.dueDate < date ? { dueDate: date } : {};", "t.dueDate && t.dueDate <= date ? { dueDate: date } : {};", "#1021: 締切と同じ日でも揃える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
