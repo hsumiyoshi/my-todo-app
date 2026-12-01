@@ -64,7 +64,9 @@ try {
   check("menu: the sidebar shows the waiting drafts", ((await p.locator(".nav-item", { hasText: "言葉の表" }).textContent()) ?? "").includes("承認待ち 3"));
   check("drafts: three drafts are listed", (await p.locator(".gl-draft").count()) === 3);
   await p.getByRole("button", { name: "「GL766報告待ち」の案を承認する" }).click();
-  await p.locator(".app-toast", { hasText: "承認しました" }).waitFor({ timeout: 10_000 });
+  // 知らせは言葉の名前まで見て待つ。「承認しました」だけだと、前の知らせ(直して承認しました・前の承認)が
+  // 残っている時に2つに当たり、待ちが失敗した(全体を流した時に1度)
+  await p.locator(".app-toast", { hasText: "承認しました: GL766報告待ち" }).waitFor({ timeout: 10_000 });
   await p.waitForTimeout(400);
   check("approve: the draft leaves the waiting list", (await p.locator(".gl-draft").count()) === 2);
   check("approve: the term is in the common table", (await p.locator(".gl-term", { hasText: "GL766報告待ち" }).count()) === 1);
@@ -88,7 +90,7 @@ try {
   check("change: marks the changed field", ((await change.locator(".gl-side.proposed dd.changed").first().textContent()) ?? "") === "人間の返事待ち");
   await p.screenshot({ path: `${SP}/gl766-drafts.png` });
   await change.getByRole("button", { name: "「GL766報告待ち」の案を承認する" }).click();
-  await p.locator(".app-toast", { hasText: "承認しました" }).waitFor({ timeout: 10_000 });
+  await p.locator(".app-toast", { hasText: "承認しました: GL766報告待ち" }).waitFor({ timeout: 10_000 });
 
   // 4. 取り下げる(取り消せる)
   await p.waitForTimeout(400);
@@ -100,7 +102,7 @@ try {
   await p.locator(".gl-draft", { hasText: "GL766二人三脚" }).waitFor({ timeout: 10_000 });
   check("withdraw: undo brings it back", (await p.locator(".gl-draft", { hasText: "GL766二人三脚" }).count()) === 1);
   await p.getByRole("button", { name: "「GL766二人三脚」の案を承認する" }).click();
-  await p.locator(".app-toast", { hasText: "承認しました" }).waitFor({ timeout: 10_000 });
+  await p.locator(".app-toast", { hasText: "承認しました: GL766二人三脚" }).waitFor({ timeout: 10_000 });
   await p.waitForTimeout(400);
   check("drafts: no waiting section once all are handled", (await p.locator(".gl-drafts").count()) === 0);
 
