@@ -59,10 +59,14 @@ try {
   const s1 = (await req("GET", `/api/tasks/${t.id}`)).json.task;
   check("1 入れた値を送り返さない(台帳は別の所の説明のまま)", s1.description === "別の所で直した説明" && s1.title === "RF1023 自分で直した題名", JSON.stringify([s1.title, s1.description]));
 
-  // 2. 画面に戻らなくても、15秒ごとに読み直す
+  // 2. 画面に戻らなくても、15秒ごとに読み直す。前に入れた欄が、もう一度変わっても入る(書きかけと取り違えない)
   await mcp(BIZ, "add_comment", { id: t.id, text: "RF1023 2つ目の返事" });
+  await req("PATCH", `/api/tasks/${t.id}`, { description: "15秒の内に、もう一度直した説明" });
   await p.locator(".task-modal .comments", { hasText: "RF1023 2つ目の返事" }).waitFor({ timeout: 20_000 }).catch(() => {});
+  await p.waitForTimeout(300);
   check("2 15秒の内に、新しいコメントが出る", ((await comments()) ?? "").includes("RF1023 2つ目の返事"));
+  check("2 前に入れた説明が、もう一度変わっても入る", ((await desc.textContent()) ?? "").includes("15秒の内に、もう一度直した説明"), (await desc.textContent()) ?? "");
+  check("2 重なりの知らせは出ない", (await p.locator(".app-toast", { hasText: "書きかけを残しています" }).count()) === 0);
   check("2 書いている途中のコメントは、まだ残る", (await draft.inputValue()) === "書いている途中のコメント");
 
   // 3. 説明を書いている途中で、別の所でも説明が変わった: 書きかけを残して知らせ、保存すると書きかけになる

@@ -594,8 +594,6 @@ export default function TaskDetail({
     });
     const latest = mySeq === saveSeqRef.current;
     if (res.ok) {
-      // 保存した値を、サーバーの値として覚える(覚えないと、保存した欄がずっと書きかけに見え、別の所の直しを入れなかった。#1023)
-      if (res.task) baseFormRef.current = formFrom(withQueued(res.task, id));
       if (!latest) return true;
       lastSavedRef.current = payload;
       setSaveState("saved");
