@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AttentionBell from "./AttentionBell";
 import ExternalLink from "./ExternalLink";
-import { dayLabel, FRESH_DAYS, groupByShelf, isFresh } from "./bookmarkShelves";
+import { dayLabel, FRESH_DAYS, groupByShelf, isFresh, isStateStale, stateDay } from "./bookmarkShelves";
 import { fmtShort, todayLocal, ymd } from "./dates";
 import { openTask } from "./taskActions";
 import { actorInfo } from "./types";
-import { type Bookmark, type BookmarkPhase, hostOf, LIMITS, PHASES } from "@/lib/bookmarks/model";
+import { type Bookmark, type BookmarkPhase, hostOf, LIMITS, PHASES, STATE_STALE_DAYS } from "@/lib/bookmarks/model";
 
 /**
  * ブックマーク(#518): 資料のリンクを並べ、いつでも開ける画面。
@@ -32,6 +32,7 @@ interface Draft {
   phase: BookmarkPhase;
   pageUpdatedOn: string;
   task: string;
+  entrance: boolean;
 }
 
 const draftOf = (b?: Bookmark): Draft => ({
@@ -44,6 +45,7 @@ const draftOf = (b?: Bookmark): Draft => ({
   phase: b?.phase ?? "live",
   pageUpdatedOn: b?.pageUpdatedOn ?? "",
   task: b?.task?.seq ? String(b.task.seq) : "",
+  entrance: b?.entrance ?? false,
 });
 
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
@@ -81,7 +83,7 @@ function BookmarkForm({
     setBusy(false);
     setError(err ?? "");
   };
-  const field = (key: keyof Draft, label: string, max: number, placeholder: string) => (
+  const field = (key: Exclude<keyof Draft, "entrance">, label: string, max: number, placeholder: string) => (
     <label className="bm-field">
       <span>{label}</span>
       <input value={d[key]} onChange={(e) => setD({ ...d, [key]: e.target.value })} placeholder={placeholder} maxLength={max} list={key === "shelf" ? "bm-shelf-names" : undefined} />
@@ -134,6 +136,11 @@ function BookmarkForm({
               <input inputMode="numeric" value={d.task} onChange={(e) => setD({ ...d, task: e.target.value })} placeholder="例: 880" maxLength={10} />
             </label>
           </div>
+          {/* 棚の入口(#1018)。棚の今と、どれを開くかを書いたカードを、棚の先頭に置く */}
+          <label className="bm-check">
+            <input type="checkbox" checked={d.entrance} onChange={(e) => setD({ ...d, entrance: e.target.checked })} />
+            棚の入口にする(棚の先頭に置く)
+          </label>
         </>
       )}
       {error && (
@@ -156,9 +163,16 @@ function BookmarkForm({
 /** 1枚のカード。題名の線がカード全体に広がり、どこを押しても開く(下の小さなボタンを除く) */
 function Tile({ b, today, onEdit, onPhase, onRemove }: { b: Bookmark; today: string; onEdit: () => void; onPhase: (p: BookmarkPhase) => void; onRemove: () => void }) {
   const fresh = isFresh(b, today);
+  const stateOn = stateDay(b);
+  const stale = isStateStale(b, today);
   return (
-    <li className={`bm-tile${b.phase === "wip" ? " wip" : ""}`}>
+    <li className={`bm-tile${b.phase === "wip" ? " wip" : ""}${b.entrance ? " entrance" : ""}`}>
       <div className="bm-tile-top">
+        {b.entrance && (
+          <span className="bm-tag entrance" title="この棚の入口。棚の今と、どれを開くかを書いたカード">
+            入口
+          </span>
+        )}
         <span className="bm-host">{hostOf(b.url)}</span>
         {b.phase === "wip" && <span className="bm-tag wip">{PHASES.wip}</span>}
         {fresh && (
@@ -178,9 +192,20 @@ function Tile({ b, today, onEdit, onPhase, onRemove }: { b: Bookmark; today: str
         </p>
       )}
       {b.state && (
-        <p className="bm-state">
+        <p className={`bm-state${stale ? " stale" : ""}`}>
           <span className="bm-label">いま</span>
           {b.state}
+          {/* 状態を書いた日(#1018)。ページを直した日とは別。古い時は印を付ける */}
+          {stateOn && (
+            <span className="bm-state-on">
+              {dayLabel(stateOn, today)}に書いた
+              {stale && (
+                <span className="bm-tag stale" title={`${STATE_STALE_DAYS}日より長く書き直していない状態です。今と違うかもしれません`}>
+                  古い
+                </span>
+              )}
+            </span>
+          )}
         </p>
       )}
       <div className="bm-foot">
@@ -244,6 +269,7 @@ export default function BookmarksView() {
       wip: all.filter((b) => b.phase === "wip").length,
       shelved: all.filter((b) => b.phase === "shelved").length,
       fresh: all.filter((b) => b.phase !== "shelved" && isFresh(b, today)).length,
+      stale: all.filter((b) => b.phase !== "shelved" && isStateStale(b, today)).length,
     };
   }, [items, today]);
 
@@ -253,7 +279,7 @@ export default function BookmarksView() {
     note: d.note,
     openWhen: d.openWhen,
     shelf: d.shelf,
-    ...(full ? { state: d.state, phase: d.phase, pageUpdatedOn: d.pageUpdatedOn, task: d.task.trim() } : {}),
+    ...(full ? { state: d.state, phase: d.phase, pageUpdatedOn: d.pageUpdatedOn, task: d.task.trim(), entrance: d.entrance } : {}),
   });
   const add = async (d: Draft): Promise<string | null> => {
     const { ok, data } = await send("/api/bookmarks", "POST", body(d, false));
@@ -264,8 +290,10 @@ export default function BookmarksView() {
     await load();
     return null;
   };
-  const patch = async (id: number, d: Draft): Promise<string | null> => {
-    const { ok, data } = await send(`/api/bookmarks/${id}`, "PATCH", body(d, true));
+  const patch = async (b: Bookmark, d: Draft): Promise<string | null> => {
+    // いまの状態は、書き換えた時だけ送る。送ると状態を書いた日が進むので、題名だけ直しても「今日書いた」になった(#1018)
+    const { state, ...rest } = body(d, true);
+    const { ok, data } = await send(`/api/bookmarks/${b.id}`, "PATCH", d.state.trim() === (b.state ?? "") ? rest : { ...rest, state });
     if (!ok) return String(data.error ?? "直せませんでした。電波を確かめてください");
     setEditing(null);
     await load();
@@ -283,7 +311,7 @@ export default function BookmarksView() {
     await load();
   };
   const editForm = (b: Bookmark) => (
-    <BookmarkForm initial={draftOf(b)} full shelves={shelfNames} submitLabel="直す" onSubmit={(d) => patch(b.id, d)} onCancel={() => setEditing(null)} />
+    <BookmarkForm initial={draftOf(b)} full shelves={shelfNames} submitLabel="直す" onSubmit={(d) => patch(b, d)} onCancel={() => setEditing(null)} />
   );
   const tiles = (list: Bookmark[]) => (
     <ul className="bm-grid">
@@ -324,6 +352,11 @@ export default function BookmarksView() {
             {counts.fresh > 0 && (
               <span>
                 この{FRESH_DAYS}日で直した <b>{counts.fresh}</b>
+              </span>
+            )}
+            {counts.stale > 0 && (
+              <span title={`いまの状態を${STATE_STALE_DAYS}日より長く書き直していないカード`}>
+                状態が古い <b>{counts.stale}</b>
               </span>
             )}
             {counts.shelved > 0 && (
