@@ -2561,6 +2561,12 @@ const MUTANTS = [
   ["components/taskActions.ts", "  if (!f.dueDate) return {};\n  return {\n    dueDate: f.dueDate,", "  return {\n    dueDate: f.dueDate,", "#1021: 揃えない時も締切の欄を送る"],
   ["components/taskActions.ts", "  follows.dueDate\n    ? {\n        dueDate: t.dueDate ?? null,", "  true\n    ? {\n        dueDate: t.dueDate ?? null,", "#1021: 揃えていなくても取り消しで締切を送る"],
   ["components/taskActions.ts", "t.dueDate && t.dueDate < date ? { dueDate: date } : {};", "t.dueDate && t.dueDate <= date ? { dueDate: date } : {};", "#1021: 締切と同じ日でも揃える"],
+  ["components/formMerge.ts", "    if (mine[k] === base[k]) {", "    if (true) {", "#1023: 書きかけの欄も、別の所の値で上書きする"],
+  ["components/formMerge.ts", "      if (theirs[k] !== mine[k]) {", "      if (true) {", "#1023: 変わっていない欄も、入れた欄に数える"],
+  ["components/formMerge.ts", "} else if (theirs[k] !== base[k] && theirs[k] !== mine[k]) {", "} else if (theirs[k] !== mine[k]) {", "#1023: 別の所で変わっていない書きかけも、重なりと知らせる"],
+  ["components/formMerge.ts", "} else if (theirs[k] !== base[k] && theirs[k] !== mine[k]) {", "} else if (theirs[k] !== base[k]) {", "#1023: 書きかけと同じ値になった欄も、重なりと知らせる"],
+  ["components/formMerge.ts", "const names = [...new Set(keys.map((k) => FIELD_LABELS[k] ?? \"ほかの欄\"))];", "const names = keys.map((k) => FIELD_LABELS[k] ?? \"ほかの欄\");", "#1023: 知らせで欄の名前を重ねて出す"],
+  ["components/formMerge.ts", "  if (names.length === 0) return \"\";\n", "", "#1023: 重なりが無くても知らせの文を作る"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
