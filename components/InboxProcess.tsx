@@ -9,6 +9,8 @@ import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
 import {
   fetchWithTimeout,
+  dueFollowBack,
+  dueFollowPatch,
   getJson,
   isModalOpen,
   readJson,
@@ -323,6 +325,12 @@ export default function InboxProcess() {
         patch.status = "archived";
         break;
     }
+    // 締切より後の日に振り分けたら、締切も揃えて記録する。取り消しでは締切も戻す(#1021)
+    const follows =
+      typeof patch.scheduledDate === "string" && patch.dueDate === undefined && patch.status !== "backlog"
+        ? dueFollowPatch(current, patch.scheduledDate)
+        : {};
+    Object.assign(patch, follows);
     setBusy(true);
     try {
       // 同じタスクの送信待ちが残っていれば先に送る(後の再送がこの振り分けを上書きしないように)
@@ -399,12 +407,13 @@ export default function InboxProcess() {
           : Object.fromEntries([
               ["status", "inbox"],
               ...Object.keys(patch)
-                .filter((k) => k !== "status" && k !== "title")
+                .filter((k) => k !== "status" && k !== "title" && k !== "note" && k !== "noteKey")
                 .map((k) => [k, (current as unknown as Record<string, unknown>)[k] ?? (k === "tags" ? [] : null)]),
+              ...Object.entries(dueFollowBack(current, follows)),
             ]);
       showToast({
         id: "process-undo",
-        text: action === "done" ? `「${name}」を完了にしました` : `「${name}」を${label}に振り分けました`,
+        text: action === "done" ? `「${name}」を完了にしました` : `「${name}」を${label}に振り分けました${follows.dueDate ? "(締切も変更)" : ""}`,
         action: {
           label: "取り消す",
           run: () => {

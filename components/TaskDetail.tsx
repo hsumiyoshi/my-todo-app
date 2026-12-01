@@ -563,6 +563,28 @@ export default function TaskDetail({
         if (now && now !== "doing") showToast({ text: `予定を先へ動かしたので、作業中を解いて ${STATUS_LABELS[now] ?? now} にしました` });
         void load(false);
       }
+      // #1021: 予定日(時刻)を締切より後へ動かすと、台帳が締切も揃える。欄に新しい締切を出し、取り消せるようにする
+      // (出さないと、欄は古い締切のまま見え、次に締切を触ると古い日で戻していた)
+      const prevDue = formRef.current.dueDate || null;
+      const nowDue = res.task?.dueDate ?? null;
+      if (res.task && !("dueDate" in sent) && ("scheduledDate" in sent || "timeBlockStart" in sent) && nowDue && nowDue !== prevDue) {
+        setForm((f) => ({ ...f, dueDate: nowDue }));
+        const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+        showToast({
+          id: `due-follow-${id}`,
+          text: `予定に合わせて、締切も ${md(nowDue)} に動かしました`,
+          action: {
+            label: "取り消す",
+            run: () => {
+              if (mountedRef.current) return setField("dueDate", prevDue ?? "");
+              // 閉じた後は、直接送る(欄はもう無い)
+              void patchTask(id, { dueDate: prevDue }, { label: `#${taskRef.current?.seq ?? ""} の締切の取り消し` }).then(() =>
+                window.dispatchEvent(new CustomEvent(REFRESH_EVENT))
+              );
+            },
+          },
+        });
+      }
       if ("status" in sent) {
         void load(false);
         if (withdrawingRef.current) {
