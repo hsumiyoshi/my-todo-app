@@ -21,7 +21,7 @@ import WorkHead, { enterWork } from "./WorkHead";
 import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
-import { canHandOver, canTakeBack, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
+import { askAgainTo, canAskAgain, canHandOver, canTakeBack, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
 import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
 import StatusPicker from "./StatusPicker";
@@ -1060,6 +1060,67 @@ export default function TaskDetail({
   };
 
   /**
+   * 「AIに頼み直す」(#1016)。完了したタスクに、書いた文を送り、Todo に戻して AI の担当にする。
+   * 完了のままでは、コメントも担当の付け替えも AI に届かなかった(AI は完了したタスクを読まない)。
+   * 頼む先は、AI の担当なら同じ AI。人間の担当なら「送って渡す」と同じ初期値で、選び直せる
+   */
+  const askTo = handPick ?? askAgainTo({ assigneeType: form.assigneeType, assigneeId: form.assigneeId }, handTo);
+  const sendAndAskAgain = async () => {
+    if (posting) return;
+    if ((comment.trim() || picks.items.length > 0) && !(await postComment())) return;
+    const before = { type: form.assigneeType, id: form.assigneeId, status: form.status };
+    setAssigneeAsk(null);
+    setField("assigneeType", "ai");
+    setField("assigneeId", askTo);
+    setField("status", "todo");
+    showToast({
+      id: `ask-again-${id}`,
+      text: `「${assigneeName({ type: "ai", id: askTo })}」に頼み直しました(Todo に戻しました)`,
+      action: {
+        label: "取り消す",
+        run: () => {
+          if (mountedRef.current) {
+            setField("assigneeType", before.type);
+            setField("assigneeId", before.id);
+            setField("status", before.status);
+            return;
+          }
+          void patchTask(id, { assigneeType: before.type, assigneeId: before.id, status: before.status }, { label: `#${task.seq ?? ""} の頼み直しの取り消し` }).then(() =>
+            window.dispatchEvent(new CustomEvent(REFRESH_EVENT))
+          );
+        },
+      },
+    });
+  };
+
+  /** 渡す先・頼み直す先の AI を選ぶ小さな選択(#632・#1016)。選び直した先は端末に覚える */
+  const aiPick = (value: string, label: string) => (
+    <span className="hand-over-pick" title={label}>
+      <span aria-hidden>▾</span>
+      <select
+        className="hand-over-to"
+        aria-label={label}
+        value={value}
+        onChange={(e) => {
+          setHandPick(e.target.value);
+          try {
+            localStorage.setItem(HAND_TO_KEY, e.target.value);
+          } catch {
+            // 覚えられなくても、このタスクでは効く
+          }
+        }}
+      >
+        <option value="">AI(どれでも)</option>
+        {aiChoices(aiSessions, value).map((sid) => (
+          <option key={sid} value={sid}>
+            {aiOptionLabel(sid)}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+
+  /**
    * 「自分の担当にする」(#823)。AI が着手していない AI の担当のタスクを、書いた文があれば送ってから、自分の担当に戻す。
    * 「送って渡す」と対にする。前は担当の欄を選び直すしかなく、人間はボタンが消えたと感じた
    */
@@ -1825,11 +1886,15 @@ export default function TaskDetail({
           <PhotoThumbs picks={picks} />
           {postError && <div className="question-notice">{postError}</div>}
           {/* 完了にした報告へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
-          {task?.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
+          {/* 頼み直した後(保存を待つ間)は出さない(#1016) */}
+          {task?.status === "done" && form.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
             <div className="comment-answer-note" role="note">
               {latestReview(activity) === "reject"
                 ? "やり直しを次の回に引き継いだため、このコメントはAIには届きません。次の回にコメントしてください"
-                : "完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください"}
+                : task.recur
+                  ? "完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください"
+                  : // 繰り返しでなければ、同じタスクのまま頼み直せる(#1016)
+                    "完了のままでは、このコメントはAIに届きません。下の「頼み直す」で送ると、Todo に戻してAIに届きます"}
             </div>
           )}
           {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
@@ -1884,29 +1949,22 @@ export default function TaskDetail({
                   {comment.trim() || picks.items.length > 0 ? "送って" : ""}「{assigneeName({ type: "ai", id: handTo })}」に渡す
                 </button>
                 {/* 渡す先を変える小さな選択。名前はボタンに出ているので、ここは印だけを見せる(選択の文字が切れて見えた) */}
-                <span className="hand-over-pick" title="渡す先のAIを変える">
-                  <span aria-hidden>▾</span>
-                <select
-                  className="hand-over-to"
-                  aria-label="渡す先のAIを変える"
-                  value={handTo}
-                  onChange={(e) => {
-                    setHandPick(e.target.value);
-                    try {
-                      localStorage.setItem(HAND_TO_KEY, e.target.value);
-                    } catch {
-                      // 覚えられなくても、このタスクでは効く
-                    }
-                  }}
+                {aiPick(handTo, "渡す先のAIを変える")}
+              </span>
+            )}
+            {/* 完了したタスクを、同じタスクのまま AI に頼み直す(#1016)。「送って渡す」と同じ所・同じ形に出す */}
+            {canAskAgain({ status: form.status, recur: task.recur }) && (
+              <span className="hand-over ask-again">
+                <button
+                  type="button"
+                  className="btn hand-over-btn ask-again-btn"
+                  onClick={() => void sendAndAskAgain()}
+                  disabled={posting}
+                  title="書いた文を送り、Todo に戻して AI に頼みます(数秒は取り消せます)"
                 >
-                  <option value="">AI(どれでも)</option>
-                  {aiChoices(aiSessions, handTo).map((sid) => (
-                    <option key={sid} value={sid}>
-                      {aiOptionLabel(sid)}
-                    </option>
-                  ))}
-                </select>
-                </span>
+                  {comment.trim() || picks.items.length > 0 ? "送って" : ""}「{assigneeName({ type: "ai", id: askTo })}」に頼み直す
+                </button>
+                {aiPick(askTo, "頼み直す先のAIを変える")}
               </span>
             )}
           </div>
