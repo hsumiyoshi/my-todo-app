@@ -3704,11 +3704,34 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   touch-action: none;
 }
 
-/* タイムラインは0-24時。デスクトップでは内部スクロールで朝に初期位置を合わせる */
+/* タイムラインは0-24時。デスクトップでは内部スクロールで朝に初期位置を合わせる。
+   枠と右の未スケジュールの列は、画面の残りの高さに収め、画面(ページ)は動かさない(#992)。
+   高さを決め打ち(画面 - 210px)にしていたため、上に「今日の3つ」や予定・締切の行が並ぶと、枠の下端が画面の外へ出た。
+   画面も枠も動くので、iPad では、枠の中を払うだけでは下端まで送れなかった。
+   上端は画面が測って渡す(--tl-top・--tray-top)。下の 16px は、下の余白(.content-inner の padding-bottom) */
 @media (min-width: 701px) and (pointer: fine), (min-width: 701px) and (min-height: 501px) {
   .timeline-scroll {
     max-height: calc(100vh - 210px);
+    max-height: calc(100dvh - var(--tl-top, 210px) - 16px);
+    min-height: 320px;
     overflow-y: auto;
+  }
+  .unscheduled-tray {
+    max-height: calc(100dvh - var(--tray-top, 96px) - 16px);
+  }
+  .content-inner:has(.timeline-pane .timeline-scroll) {
+    padding-bottom: 16px;
+  }
+}
+/* 指で使う PC の大きさの画面(iPad)でも、日と週を出している間は、画面全体の引き伸ばしを止める(#992。スマホは #652 の続き)。
+   画面(ページ)が動かなくなったので、引き伸ばしが戻るまで枠が固まって見える事が、iPad でも起き得る。
+   マウスの PC は、今までどおりブラウザに任せる */
+@media (min-width: 701px) and (pointer: coarse) and (min-height: 501px) {
+  html:has(.cal-week-scroll),
+  html:has(.cal-week-scroll) body,
+  html:has(.timeline-pane .timeline-scroll),
+  html:has(.timeline-pane .timeline-scroll) body {
+    overscroll-behavior-y: none;
   }
 }
 
@@ -6333,10 +6356,17 @@ button.horizon-head {
   min-width: 0;
   border-right: 1px solid var(--border);
 }
+/* 週の格子も、画面の残りの高さに収め、画面(ページ)は動かさない(#992。日の表示と同じ)。
+   上端は画面が測って渡す(--cal-top)。17px は、表の下の枠線(1px)と下の余白(16px)。スマホは後ろの規則で上書きする */
 .cal-week-scroll {
-  max-height: calc(100dvh - 240px);
+  max-height: calc(100dvh - var(--cal-top, 240px) - 17px);
   min-height: 320px;
   overflow-y: auto;
+}
+@media (min-width: 701px) and (pointer: fine), (min-width: 701px) and (min-height: 501px) {
+  .content-inner:has(.cal-week-scroll) {
+    padding-bottom: 16px;
+  }
 }
 .cal-week-body {
   position: relative;
