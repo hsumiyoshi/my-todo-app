@@ -136,6 +136,12 @@ CREATE TABLE IF NOT EXISTS urgent_alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_urgent_alerts_seen ON urgent_alerts(seen_at);
 CREATE INDEX IF NOT EXISTS idx_urgent_alerts_actor ON urgent_alerts(actor, created_at);
+-- AI の画面で「あとで」にしまったやり取り(#998)。しまった時刻だけを持つ。
+-- しまった後に AI か人間が書くか、次の朝(7時)になると、しまっていない扱いに戻る(行は残っても効かない。lib/aside.ts)
+CREATE TABLE IF NOT EXISTS ai_aside (
+  task_id TEXT PRIMARY KEY,
+  at TEXT NOT NULL
+);
 -- AI がタスクの人間のコメントを読んだ時刻(#879)。読まずに別の件を書くと、人間のコメントが答えた事になって消えていた
 CREATE TABLE IF NOT EXISTS ai_reads (
   task_id TEXT NOT NULL,

@@ -12,13 +12,15 @@ export async function GET(req: NextRequest) {
   const assignee = req.nextUrl.searchParams.get("assignee_type") ?? undefined;
   // 滞留の数はサイドバーだけが使う。stale=0 の呼び出し(スマホのメニュー・ホライズン)では数えない(#457)
   const withStale = req.nextUrl.searchParams.get("stale") !== "0";
-  // あなたの番(報告・質問)は、手続きを待っている物を数えない。待っている数は waiting で別に返す(#460)
+  // あなたの番(報告・質問)は、手続きを待っている物と「あとで」にしまった物を数えない。数は waiting・aside で別に返す(#460・#998)
   const turn = yourTurnCounts();
   return NextResponse.json({
     counts: countsByStatus(assignee),
     review: turn.review,
     questions: turn.questions,
     waiting: turn.waiting,
+    // AI の画面で「あとで」にしまった、あなたの番の物(#998)。review・questions には入れない
+    aside: turn.aside,
     ...(withStale ? { stale: staleTasks().length } : {}),
     // メニューの新着(#566)。聞き取りの数を含むので、人間の画面だけに返す
     ...(actor === "human" ? { news: navNews() } : {}),
