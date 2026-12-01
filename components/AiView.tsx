@@ -30,7 +30,9 @@ interface FeedMessage {
   at: string;
   question?: { id: number; options: string[]; answer: string | null };
 }
-type Phase = "ask" | "review" | "replied" | "released" | "waiting" | "ai" | "later" | "done" | "yours";
+type Phase = "ask" | "review" | "replied" | "released" | "waiting" | "ai" | "later" | "done" | "yours" | "aside";
+/** 「あとで」にしまえる番(#998。lib/aiFeed.ts の ASIDE_FROM と同じ)。ほかの欄は、元からたたんである */
+const ASIDE_FROM: readonly Phase[] = ["ask", "review", "replied", "released", "ai"];
 interface FeedThread {
   task: ApiTask;
   messages: FeedMessage[];
@@ -49,6 +51,8 @@ interface FeedThread {
   /** 手続きを待っている物(#460)。待っている前提の番号と、元の番(質問・報告・名指し外れ) */
   waitingOn?: number[];
   heldPhase?: Phase;
+  /** 「あとで」にしまった物(#998)が、次の朝に戻る時刻 */
+  asideUntil?: string;
 }
 interface FeedColumn {
   id: string;
@@ -151,6 +155,19 @@ function newClientId(): string {
   }
 }
 
+/** 「あとで」から戻る時刻(#998)。今日・明日はそう書き、それより先は日付で書く */
+function backAt(iso?: string): string {
+  if (!iso) return "次の朝";
+  const d = new Date(iso);
+  const day = (x: Date) => x.toLocaleDateString("sv-SE");
+  const today = new Date();
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (day(d) === day(today)) return `今日 ${hm} `;
+  if (day(d) === day(tomorrow)) return `明日 ${hm} `;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm} `;
+}
+
 /** 誰の番かを1つの言葉で出す(英語の状態名と印を並べていた) */
 /** 状況の一覧の1行に出す、短い状況(#345)。長い文は、やりとりの枠の turnLabel で読む */
 function shortTurn(t: FeedThread): string {
@@ -165,6 +182,8 @@ function shortTurn(t: FeedThread): string {
       return "名指しなし";
     case "waiting":
       return "待っている";
+    case "aside":
+      return "あとで";
     case "ai":
       return t.working ? "作業中" : t.started ? "受け取り済み" : "受け取り待ち";
     case "yours":
@@ -191,6 +210,8 @@ function turnLabel(t: FeedThread): string {
       return "名指しが外れ、誰も拾っていません";
     case "waiting":
       return `${(t.waitingOn ?? []).map((n) => `#${n}`).join("・")} を待っています(終わると、あなたの番に戻る)`;
+    case "aside":
+      return `あとでにしまっています(${backAt(t.asideUntil)}に戻る。AIが書くと、すぐ戻る)`;
     case "ai":
       // 「作業中」は占有している時だけ。占有が無く、AIが返した物は受け取り済み(#275)
       return t.working ? "AIが作業中" : t.started ? "AIが受け取り済み" : "AIの受け取り待ち";
@@ -489,6 +510,16 @@ function Column({
   const [showLater, setShowLater] = useState(false);
   const [showYours, setShowYours] = useState(false);
   const [showWaiting, setShowWaiting] = useState(false);
+  const [showAside, setShowAside] = useState(false);
+  // 「あとで」の行のうち、開いて全文を出している物(#998)
+  const [asideOpenIds, setAsideOpenIds] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleAside = (id: string, open?: boolean) =>
+    setAsideOpenIds((cur) => {
+      const next = new Set(cur);
+      if (open ?? !next.has(id)) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const byNew = (a: FeedThread, b: FeedThread) => b.lastAt.localeCompare(a.lastAt);
   const mineList = col.threads.filter(isMine).sort((a, b) => (MINE_ORDER[a.phase] ?? 9) - (MINE_ORDER[b.phase] ?? 9) || byNew(a, b));
   // 報告に返した物(#714)も、AIが返すまでは AIの番に置く
@@ -502,14 +533,37 @@ function Column({
   const yoursList = col.threads.filter((t) => t.phase === "yours").sort(byNew);
   // 手続きを待っている物(#460)。あなたの番から外してたたむ。手続きが終わるか、AIが書くと戻る
   const waitingList = col.threads.filter((t) => t.phase === "waiting").sort(byNew);
+  // 「あとで」にしまった物(#998)。AI か人間が書くか、次の朝に元の番へ戻る。1行ずつ並べ、押すと全文を開く
+  const asideList = col.threads.filter((t) => t.phase === "aside").sort(byNew);
+  // 「あとで」から出た物(戻した・AIが書いた・朝になった)は、開いていた印を忘れる。しまい直した時に、開いたまま出さない
+  const asideKey = asideList.map((t) => t.task.id).join(",");
+  useEffect(() => {
+    const ids = new Set(asideKey ? asideKey.split(",") : []);
+    setAsideOpenIds((cur) => {
+      const next = new Set([...cur].filter((id) => ids.has(id)));
+      return next.size === cur.size ? cur : next;
+    });
+  }, [asideKey]);
   // 通知から開いた完了済み・予定日待ちのやりとりは、たたんだ中に隠さない
   const doneOpen = showDone || doneList.some((t) => t.task.id === flash);
   const laterOpen = showLater || laterList.some((t) => t.task.id === flash);
   const yoursOpen = showYours || yoursList.some((t) => t.task.id === flash);
   const waitingOpen = showWaiting || waitingList.some((t) => t.task.id === flash);
+  const asideOpen = showAside || asideList.some((t) => t.task.id === flash);
+  const asideShown = (t: FeedThread) => asideOpenIds.has(t.task.id) || t.task.id === flash;
   // 列の並び。選んだ報告が消えて次が上がった直後や、読み直しで並びが替わった直後の押下を捨てる(26回目)
   const settled = useSettleGuard(
-    [...mineList, ...(waitingOpen ? waitingList : []), ...aiList, ...(laterOpen ? laterList : []), ...(yoursOpen ? yoursList : []), ...(doneOpen ? doneList : [])].map((t) => `${t.task.id}:${t.phase}`).join(",")
+    [
+      ...mineList,
+      ...(waitingOpen ? waitingList : []),
+      ...aiList,
+      ...(asideOpen ? asideList.filter(asideShown) : []),
+      ...(laterOpen ? laterList : []),
+      ...(yoursOpen ? yoursList : []),
+      ...(doneOpen ? doneList : []),
+    ]
+      .map((t) => `${t.task.id}:${t.phase}`)
+      .join(",")
   );
   // 上に残す欄の高さ。状況の一覧から飛んだ時、見出しがこの欄の下に隠れないようにする
   const topRef = useRef<HTMLDivElement>(null);
@@ -526,6 +580,7 @@ function Column({
     { key: "mine", label: "あなたの番", list: mineList },
     { key: "waiting", label: "待っている", list: waitingList },
     { key: "ai", label: "AIの番", list: aiList },
+    { key: "aside", label: "あとで", list: asideList },
     { key: "later", label: "予定日待ち", list: laterList },
     { key: "yours", label: "自分で続ける", list: yoursList },
     { key: "done", label: "完了", list: doneList },
@@ -538,6 +593,10 @@ function Column({
   const jump = (key: string, id: string) => {
     if (key === "later") setShowLater(true);
     if (key === "waiting") setShowWaiting(true);
+    if (key === "aside") {
+      setShowAside(true);
+      toggleAside(id, true);
+    }
     if (key === "yours") setShowYours(true);
     if (key === "done") setShowDone(true);
     setOpenKey(null);
@@ -639,6 +698,31 @@ function Column({
                 AIの番 <span className="ai-section-n">{aiList.length}</span>
               </h3>
               {aiList.map((t) => thread(t, true))}
+            </>
+          )}
+          {asideList.length > 0 && (
+            <>
+              <button id={secId("aside")} type="button" className="ai-section ai-section-toggle" aria-expanded={asideOpen} onClick={() => setShowAside((v) => !v)}>
+                あとで <span className="ai-section-n">{asideList.length}</span>
+                <span className="ai-section-hint">{asideOpen ? "たたむ" : "開く"}</span>
+              </button>
+              {asideOpen && (
+                <ul className="ai-aside-list" aria-label={`${col.label}の「あとで」`}>
+                  {asideList.map((t) => {
+                    const shown = asideShown(t);
+                    return (
+                      <li key={t.task.id} className="ai-aside-item">
+                        <button type="button" className="ai-jump-row ai-aside-row" aria-expanded={shown} onClick={() => toggleAside(t.task.id)}>
+                          <span className="ai-thread-seq">#{t.task.seq}</span>
+                          <span className="ai-jump-title">{t.task.title}</span>
+                          <span className={`ai-jump-turn turn-${t.heldPhase ?? "ai"}`}>{shortTurn({ ...t, phase: t.heldPhase ?? "ai" })}</span>
+                        </button>
+                        {shown && thread(t, false)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </>
           )}
           {laterList.length > 0 && (
@@ -1005,8 +1089,16 @@ function Thread({
   const askAgain = () => run(() => call(`/api/tasks/${task.id}`, "PATCH", { assigneeType: "ai", assigneeId: col.id }), `#${task.seq} を${col.label}にもう一度頼みました`);
 
 
-  // 待っている物(#460)も、元の番の操作をそのまま出す
-  const ph = t.phase === "waiting" ? (t.heldPhase ?? "ai") : t.phase;
+  // 待っている物(#460)と「あとで」の物(#998)も、元の番の操作をそのまま出す
+  const ph = t.phase === "waiting" || t.phase === "aside" ? (t.heldPhase ?? "ai") : t.phase;
+  // 「あとで」にしまう(#998)。待つしかない物を、欄の下に1行でしまう。AI か人間が書くか、次の朝に戻る
+  const putAside = () =>
+    run(
+      () => call(`/api/tasks/${task.id}/aside`, "POST", {}),
+      `#${task.seq} を「あとで」にしまいました。AIが書くか、次の朝に戻ります`,
+      () => call(`/api/tasks/${task.id}/aside`, "DELETE", {})
+    );
+  const takeBack = () => run(() => call(`/api/tasks/${task.id}/aside`, "DELETE", {}), `#${task.seq} を元の欄に戻しました`);
   // 待ちにする(#460)。手続きなどを待つ物は、待つ物を書いて「待っている」にたたむ
   const waitBtn = t.phase !== "waiting" && (
     <button type="button" className="btn small ghost" disabled={busy} title="待っている手続きを書き、「待っている」の欄にたたむ" onClick={() => settled() && setBox("wait")}>
@@ -1041,6 +1133,17 @@ function Thread({
           </span>
         ))}
         <time dateTime={t.lastAt}>{when(t.lastAt)}</time>
+        {ASIDE_FROM.includes(t.phase) && (
+          <button
+            type="button"
+            className="btn small ghost ai-aside-btn"
+            disabled={busy}
+            title="待つしかない時に、欄の下の「あとで」にしまいます。AIが書くか、次の朝に戻ります"
+            onClick={() => settled() && void putAside()}
+          >
+            あとで
+          </button>
+        )}
       </div>
       {(t.earlier > 0 || hidden > 0) &&
         (compact && !showAll ? (
@@ -1062,6 +1165,14 @@ function Thread({
         </div>
       )}
 
+      {t.phase === "aside" && (
+        <div className="ai-waiting ai-aside-note" role="note">
+          <span>💤 「あとで」にしまっています。AIが書くか、{backAt(t.asideUntil)}に戻ります</span>
+          <button type="button" className="btn small ghost" disabled={busy} onClick={() => settled() && void takeBack()}>
+            戻す
+          </button>
+        </div>
+      )}
       {t.phase === "waiting" && (
         <div className="ai-waiting" role="note">
           <span>⏳ {(t.waitingOn ?? []).map((n) => `#${n}`).join("・")} を待っています。終わると、あなたの番に戻ります</span>

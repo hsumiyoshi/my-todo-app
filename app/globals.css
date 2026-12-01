@@ -8962,6 +8962,31 @@ div.ai-col-active {
     background: var(--surface-2);
   }
 }
+/* 「あとで」(#998)。しまった物は1行ずつ並べ、押すと下に全文を開く */
+.ai-aside-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ai-aside-row {
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.ai-aside-row[aria-expanded="true"] {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.ai-aside-item > .ai-thread {
+  margin-top: 0;
+}
+/* 見出しの行の「あとで」は、右の端に寄せる */
+.ai-thread-meta .ai-aside-btn {
+  margin-left: auto;
+}
 .ai-jump-title {
   flex: 1;
   min-width: 0;
