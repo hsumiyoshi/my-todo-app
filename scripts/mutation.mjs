@@ -2548,6 +2548,10 @@ const MUTANTS = [
   ["components/bookmarkShelves.ts", "return !!day && day < addDays(today, -STATE_STALE_DAYS);", "return !!day && day <= addDays(today, -STATE_STALE_DAYS);", "#1018: ちょうど14日前の状態にも古い印を付ける"],
   ["components/bookmarkShelves.ts", "(b.state && b.stateAt ? ymd(new Date(b.stateAt)) : null)", "(b.stateAt ? ymd(new Date(b.stateAt)) : null)", "#1018: 状態の無いカードに、書いた日を出す"],
   ["components/bookmarkShelves.ts", "items: [...inShelf.filter((b) => b.entrance), ...inShelf.filter((b) => !b.entrance)]", "items: inShelf", "#1018: 入口を棚の先頭に置かない"],
+  ["components/handOver.ts", "return t.status === \"done\" && !t.recur;", "return t.status === \"done\";", "#1016: 繰り返しのタスクにも頼み直すを出す"],
+  ["components/handOver.ts", "return t.status === \"done\" && !t.recur;", "return !t.recur;", "#1016: 完了でないタスクにも頼み直すを出す"],
+  ["components/handOver.ts", "return t.assigneeType === \"ai\" ? t.assigneeId : handTo;", "return handTo;", "#1016: AI の担当でも、渡す先の初期値へ頼み直す"],
+  ["components/handOver.ts", "return t.assigneeType === \"ai\" ? t.assigneeId : handTo;", "return t.assigneeType === \"ai\" && t.assigneeId ? t.assigneeId : handTo;", "#1016: AI のどれでも、を渡す先の初期値に替える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
