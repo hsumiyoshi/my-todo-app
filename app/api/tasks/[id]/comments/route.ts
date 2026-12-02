@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
-import { addComment, addNote, archiveByFollowUp, getTask, ValidationError } from "@/lib/tasks";
+import { addComment, addNote, archiveByFollowUp, getTask, reviewTask, ValidationError } from "@/lib/tasks";
+import { isReportPending } from "@/lib/transitions";
 import { addAttachments, attachmentNote, nextPosition, removeAttachments, typedImages } from "@/lib/attachments";
 import { readPhotoForm } from "@/lib/photoForm";
 import { answerViaCommentWithTask, questionsForTask } from "@/lib/questions";
@@ -19,7 +20,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   // 返信に写真を添えた時は multipart で届く(#427)。text と images・sizes
   const photoForm = await readPhotoForm(req).catch(() => undefined);
   if (photoForm === undefined) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });
-  const body = photoForm ? { text: String(photoForm.form.get("text") ?? "") } : await req.json().catch(() => null);
+  const body = photoForm
+    ? { text: String(photoForm.form.get("text") ?? ""), continue: photoForm.form.get("continue") === "1" }
+    : await req.json().catch(() => null);
   if (!body || typeof body.text !== "string") {
     return NextResponse.json({ error: "text is required" }, { status: 400 });
   }
@@ -36,6 +39,17 @@ export async function POST(req: NextRequest, { params }: Params) {
       added = addAttachments(id, images, actor).map((m) => m.id);
       // AIへは、返信の末尾で知らせる(本文が空なら、写真の知らせだけを返信にする)
       body.text = [body.text.trim(), attachmentNote(images.length, from)].filter(Boolean).join("\n\n");
+    }
+    // タスクの詳細で、報告待ちのタスクに人間が書いたコメントは、「続けて依頼する」と同じにする(#1058)。
+    // 人間は「タスクを開いてコメントを打った時も、続けて依頼すると同じ動きにしてほしい」と頼んだ。
+    // 前は返事だけを求め(#714)、AI は返事をするだけで続きをしなかった。AI の画面は、報告に返信の欄を出さない(前から「続けて依頼する」で届ける)。
+    // 書いている間に別の所で選ばれていたら、ふつうのコメントとして残す(書いた文を消さない)
+    if (body.continue === true && actor === "human" && body.kind !== "note") {
+      const current = getTask(id);
+      if (current && isReportPending(current)) {
+        const task = reviewTask(id, "reject", body.text, actor);
+        return NextResponse.json({ ok: true, continued: true, task, ...(added.length ? { photos: added.length } : {}) }, { status: 201 });
+      }
     }
     // 画面の定型ボタン(週次の「このまま」・催促・締切変更)は kind=note で記録する。
     // 会話のコメントと区別し、AIへの返信待ち(needsResponse)や停滞の判定に混ぜない

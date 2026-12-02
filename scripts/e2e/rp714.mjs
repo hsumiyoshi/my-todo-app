@@ -49,12 +49,10 @@ check("a fresh report is in your turn", (await sectionOf()) === "あなたの番
 check("the label asks you to choose", (await turnText()).startsWith("報告が届きました"), await turnText());
 const before = await reviewCount();
 
-// 2. 詳細を開いてコメントで返す。後ろの AI画面は、その場で AIの番へ移る(15秒の読み直しを待たない)
-await th.locator(".ai-thread-head").click();
-const box = p.locator(".task-modal .comment-box");
-await box.locator("textarea").waitFor({ timeout: 10_000 });
-await box.locator("textarea").fill("見出しは、もう少し短くできますか");
-await box.getByRole("button", { name: "コメント", exact: true }).click();
+// 2. 報告に、返事だけを求めるコメントで返す。AI画面は、読み直すと AIの番へ移る。
+// 詳細のコメント欄は #1058 で「続けて依頼する」になったので、印を付けないコメント(台帳の口)で返す
+await req("POST", `/api/tasks/${t.id}/comments`, { text: "見出しは、もう少し短くできますか" });
+await p.evaluate(() => window.dispatchEvent(new CustomEvent("todo:refresh")));
 const moved = await p
   .waitForFunction((id) => {
     const el = document.getElementById(`ai-thread-${id}`);
@@ -66,8 +64,6 @@ const moved = await p
   .then(() => true)
   .catch(() => false);
 check("after replying, the item moves to the AI's turn right away", moved, String(await sectionOf()));
-await p.keyboard.press("Escape");
-await p.locator(".task-modal").waitFor({ state: "detached", timeout: 5_000 }).catch(() => {});
 check("the label says the AI is to answer", (await turnText()).startsWith("あなたの返事をAIに届けました"), await turnText());
 // 報告の4択(続けて依頼する・自分で続けるは、報告の時だけ出る。AIの番のふつうの欄にも「完了にする」はある)
 const choices = await th.locator(".ai-options button").allTextContents();

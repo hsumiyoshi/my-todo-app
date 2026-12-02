@@ -2575,6 +2575,12 @@ const MUTANTS = [
   ["lib/questions.ts", "    .where(openQuestionWhere())\n    .all()\n    .map((r) => r.taskId);", "    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, [\"archived\"])))\n    .all()\n    .map((r) => r.taskId);", "#1052: 完了したタスクの質問を、あなたの番に数える"],
   ["lib/questions.ts", "    .where(openQuestionWhere())\n    .all()\n    .map((r) => r.taskId);", "    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, [\"done\"])))\n    .all()\n    .map((r) => r.taskId);", "#1052: 片付けたタスクの質問を、あなたの番に数える"],
   ["lib/waitOn.ts", "const asked = openQuestionTaskIds();", "const asked = [...new Set(openQuestionTaskIds())];", "#1052: 重ねた質問を、タスクごとに1つと数える"],
+  ["app/api/tasks/[id]/comments/route.ts", "if (current && isReportPending(current)) {", "if (current) {", "#1058: 報告待ちでないタスクのコメントも、続けての依頼にする"],
+  ["app/api/tasks/[id]/comments/route.ts", "if (body.continue === true && actor === \"human\" && body.kind !== \"note\") {", "if (body.continue === true && body.kind !== \"note\") {", "#1058: AI のコメントでも、続けての依頼にする"],
+  ["app/api/tasks/[id]/comments/route.ts", "if (body.continue === true && actor === \"human\" && body.kind !== \"note\") {", "if (actor === \"human\" && body.kind !== \"note\") {", "#1058: 印の無いコメントも、続けての依頼にする"],
+  ["app/api/tasks/[id]/comments/route.ts", "continue: photoForm.form.get(\"continue\") === \"1\" }", "continue: false }", "#1058: 写真を添えた時は、続けての依頼にしない"],
+  ["components/continueReport.ts", "return !!task && isReportPending(task);", "return !!task;", "#1058: 報告待ちでなくても、続けての依頼として送る"],
+  ["components/continueReport.ts", " || body.startsWith(`🔙 差し戻し: ${text}`);", ";", "#1058: 続けての依頼として届いた文を、届いたと見ない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
