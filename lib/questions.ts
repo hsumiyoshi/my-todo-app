@@ -269,6 +269,21 @@ export function listOpenQuestions(): ApiQuestion[] {
 
 const openQuestionWhere = () => and(isNull(questions.answeredAt), notInArray(tasks.status, CLOSED_TASK_STATUSES));
 
+/**
+ * 判断待ちの質問の、タスクの id。質問ごとに1つ入る(重ねた質問は、その数だけ入る)。
+ * 質問の一覧(listOpenQuestions)と同じく、終わったタスク(done・archived)の質問は入れない。
+ * あなたの番の数(/api/counts)が、答えの無いまま終わったタスクの質問を数え、AI の画面の数より1つ多かった(#1052)
+ */
+export function openQuestionTaskIds(): string[] {
+  return getDb()
+    .select({ taskId: questions.taskId })
+    .from(questions)
+    .innerJoin(tasks, eq(questions.taskId, tasks.id))
+    .where(openQuestionWhere())
+    .all()
+    .map((r) => r.taskId);
+}
+
 /** 判断待ちの質問の件数だけ(サイドバーの数。行を読み込まずに数える。#457) */
 export function countOpenQuestions(): number {
   return (
