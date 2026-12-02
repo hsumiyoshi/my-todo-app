@@ -57,6 +57,12 @@ export const tasks = sqliteTable("tasks", {
    * 期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す(lib/span.ts)
    */
   span: integer("span", { mode: "boolean" }).notNull().default(false),
+  /**
+   * AI のモデルと effort(#1061)。人間がタスクを頼む時に決める。無い時は NULL(受けた AI の設定のまま)。
+   * 欄があるタスクを受けた AI は、作業用の子の会話をその設定で立てる(lib/aiRun.ts)
+   */
+  aiModel: text("ai_model"),
+  aiEffort: text("ai_effort"),
 });
 
 export const activityLog = sqliteTable("activity_log", {
