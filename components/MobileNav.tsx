@@ -15,6 +15,7 @@ import { NAV_STATUSES, STATUS_LABELS, type PinnedItem } from "./types";
 import { PinNavList } from "./PinList";
 import { DESKTOP_MQ } from "./phone";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
+import { yourTurnTotal } from "./yourTurn";
 
 /**
  * モバイル専用: 画面下のタブ(ホライズン・AI・記録庫・タイムライン・メニュー)+下から出るメニューのシート(外側タップ・下スワイプで閉じる)。
@@ -34,8 +35,8 @@ export default function MobileNav() {
   const isStats = current === "stats";
   const isHorizon = pathname === "/";
   const isWeekly = current === "weekly";
-  // AIの報告(完了にするか選ぶ前)の数。質問と合わせて「あなたの番」として出す(#268)
-  const [reportCount, setReportCount] = useState(0);
+  // あなたの番(AIの報告と質問)の数(#268)。サーバーの数を使う。「あとで」にしまった物と待っている物は入れない(#1052)
+  const [turnCount, setTurnCount] = useState(0);
   // 4つのタブのどれでもない画面では、メニューのタブを今いる場所として光らせる
   const inTab = isHorizon || current === "ai" || current === "lifelog" || current === "timeline";
   // おすすめ・聞き取りの新着(#566)
@@ -60,7 +61,7 @@ export default function MobileNav() {
       if (res.ok) {
         const data = await res.json();
         setCounts(data.counts);
-        setReportCount(data.review ?? 0);
+        setTurnCount(yourTurnTotal(data));
         if (data.news) setNews(data.news);
         setPins(data.pins ?? []);
         setGlossaryDrafts(data.glossaryDrafts ?? 0);
@@ -147,8 +148,6 @@ export default function MobileNav() {
   useEffect(() => {
     setOpen(false);
   }, [pathname]);
-
-  const turnCount = attention.question + reportCount;
 
   return (
     <>
