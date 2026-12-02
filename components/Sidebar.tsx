@@ -9,6 +9,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 import { DESKTOP_MQ } from "./phone";
+import { yourTurnTotal } from "./yourTurn";
 import StatusIcon from "./StatusIcon";
 import { NAV_STATUSES, STATUS_LABELS, type PinnedItem } from "./types";
 import { PinNavList } from "./PinList";
@@ -53,7 +54,7 @@ export default function Sidebar() {
       if (res.ok) {
         const data = await res.json();
         setCounts(data.counts);
-        setTurnCount((data.review ?? 0) + (data.questions ?? 0));
+        setTurnCount(yourTurnTotal(data));
         setStaleCount(data.stale ?? 0);
         if (data.news) setNews(data.news);
         setPins(data.pins ?? []);
