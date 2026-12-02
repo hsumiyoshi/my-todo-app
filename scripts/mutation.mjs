@@ -2567,6 +2567,10 @@ const MUTANTS = [
   ["components/formMerge.ts", "} else if (theirs[k] !== base[k] && theirs[k] !== mine[k]) {", "} else if (theirs[k] !== base[k]) {", "#1023: 書きかけと同じ値になった欄も、重なりと知らせる"],
   ["components/formMerge.ts", "const names = [...new Set(keys.map((k) => FIELD_LABELS[k] ?? \"ほかの欄\"))];", "const names = keys.map((k) => FIELD_LABELS[k] ?? \"ほかの欄\");", "#1023: 知らせで欄の名前を重ねて出す"],
   ["components/formMerge.ts", "  if (names.length === 0) return \"\";\n", "", "#1023: 重なりが無くても知らせの文を作る"],
+  ["components/yourTurn.ts", "return (c?.review ?? 0) + (c?.questions ?? 0);", "return c?.review ?? 0;", "#1052: あなたの番の数に、質問を入れない"],
+  ["components/yourTurn.ts", "return (c?.review ?? 0) + (c?.questions ?? 0);", "return c?.questions ?? 0;", "#1052: あなたの番の数に、報告を入れない"],
+  ["components/yourTurn.ts", "return (c?.review ?? 0) + (c?.questions ?? 0);", "return (c?.review ?? 0) + (c?.questions ?? 1);", "#1052: 質問の数が無い時に1と数える"],
+  ["components/yourTurn.ts", "return (c?.review ?? 0) + (c?.questions ?? 0);", "return (c!.review ?? 0) + (c!.questions ?? 0);", "#1052: 数が読めなかった時に落ちる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
