@@ -2,6 +2,7 @@
 
 import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
+import { continuesReport, isSentComment } from "./continueReport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
@@ -898,7 +899,7 @@ export default function TaskDetail({
       if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= rec.after) return false;
       try {
         const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
-        return body === rec.text || body.startsWith(`💬 回答: ${rec.text}`);
+        return isSentComment(body, rec.text);
       } catch {
         return false;
       }
@@ -943,6 +944,8 @@ export default function TaskDetail({
       // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った
       showToast({ text: "質問は既に別の所で回答済みでした。書いた文はコメントとして残しました" });
     }
+    // 報告待ちへのコメントは、続けての依頼になった(#1058)。報告の「続けて依頼する」と同じ知らせを出す
+    if (posted?.continued) showToast({ text: `#${task?.seq} を続けて依頼しました。次のAIセッションに渡ります` });
     if (posted?.photos) showToast({ text: `写真 ${Number(posted.photos)}枚を添えて送りました` });
     // 後ろの画面も読み直す(この詳細も、知らせを受けて読み直す)。報告に返すと AIの番に移るので(#714)、
     // ふつうのコメントでも知らせる。知らせていなかったので、AI画面は次の読み直し(15秒)まで「あなたの番」のままだった
@@ -959,6 +962,8 @@ export default function TaskDetail({
     try {
       const form = new FormData();
       form.append("text", text);
+      // 報告待ちなら、続けての依頼として送る(#1058)
+      if (continuesReport(task)) form.append("continue", "1");
       picks.appendTo(form);
       return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form));
     } catch (err) {
@@ -998,8 +1003,8 @@ export default function TaskDetail({
           if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= pendingCheck.after) return false;
           try {
             const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
-            // 判断待ちへのコメントは回答として「💬 回答: 本文」で残る
-            return body === pendingCheck.text || body.startsWith(`💬 回答: ${pendingCheck.text}`);
+            // 判断待ちへのコメントは回答、報告待ちへのコメントは続けての依頼として残る(#1058)
+            return isSentComment(body, pendingCheck.text);
           } catch {
             return false;
           }
@@ -1029,7 +1034,8 @@ export default function TaskDetail({
       const res = await fetchWithTimeout(`/api/tasks/${id}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        // 報告待ちなら、続けての依頼として送る(#1058)。台帳も報告待ちかを見直し、外れていればふつうのコメントにする
+        body: JSON.stringify(continuesReport(task) ? { text, continue: true } : { text }),
       });
       if (res.ok) {
         return afterPosted(await res.json().catch(() => null));
@@ -1960,6 +1966,12 @@ export default function TaskDetail({
                   ? "完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください"
                   : // 繰り返しでなければ、同じタスクのまま頼み直せる(#1016)
                     "完了のままでは、このコメントはAIに届きません。下の「頼み直す」で送ると、Todo に戻してAIに届きます"}
+            </div>
+          )}
+          {/* 報告待ちのコメントは、続けての依頼になる(#1058)。送る前に分かるように出す */}
+          {continuesReport(task) && (
+            <div className="comment-answer-note continue-note" role="note">
+              この報告へのコメントは「続けて依頼する」として送ります。タスクは AI の Todo に戻り、AI が続きをします
             </div>
           )}
           {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
