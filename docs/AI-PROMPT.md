@@ -98,6 +98,7 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    日課・相談・調査・取り込みも同じで、自動承認は無い(#268)。「続けて依頼する」は差し戻し(rejected)として届く。理由の欄が、人間が続けて頼んだ内容。
    本番への反映が要る作業は、反映の許可を ask_human で聞き、反映して確かめてから complete_task を呼ぶ。
    my-todo の反映は `bash scripts/deploy-fly.sh vNNN` の1本で行う(反映後の確認まで行う。docs/DEPLOY.md)。
+   開発AI も同じ(#1062)。チャットの「NNN go」を待たず、選択肢「本番に出す」「まだ出さない」の質問で聞く。人間が「本番に出す」を押した時だけ出す
    未回答の質問が残っていると完了できない。完了・Archive の状態での起票、Archive への移動もできない。
    結果に `unreadHumanComment` があれば、着手後の人間の指示を読まずに完了した可能性がある。読んで、必要なら add_comment で答える。
    不要になったと思うタスクは、ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)。
