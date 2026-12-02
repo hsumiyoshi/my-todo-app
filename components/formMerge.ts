@@ -51,6 +51,8 @@ export const FIELD_LABELS: Record<string, string> = {
   blockDate: "時間",
   blockStart: "時間",
   blockEnd: "時間",
+  aiModel: "モデル",
+  aiEffort: "effort",
 };
 
 /** 知らせの文。重なった欄が無ければ空 */

@@ -19,6 +19,7 @@ import { PHONE_MQ } from "./phone";
 import { ALL_VIEW, inPlaceView, OPEN_PLACES, viewStatuses } from "@/lib/place";
 import { DEFAULT_LIST_ORDER, sectionsFor, type ListOrder, type ListSection } from "@/lib/listOrder";
 import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
+import { aiRunLabel } from "@/lib/aiRun";
 
 interface Props {
   status: string;
@@ -346,6 +347,12 @@ export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDE
               <ClaimChip task={task} />
               <RecurChip task={task} />
               {task.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
+              {/* この依頼で使う AI のモデルと effort(#1061)。決めた物だけ出す */}
+              {task.assigneeType === "ai" && aiRunLabel(task) && (
+                <span className="chip chip-ai-run" title="この依頼で使う AI のモデルと effort">
+                  {aiRunLabel(task)}
+                </span>
+              )}
               {task.project && <span className="chip">{task.project}</span>}
               {task.tags.map((tag) => (
                 <span key={tag} className="chip">

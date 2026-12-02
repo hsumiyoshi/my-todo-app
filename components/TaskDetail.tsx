@@ -3,6 +3,7 @@
 import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
 import { continuesReport, isSentComment } from "./continueReport";
+import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
@@ -149,6 +150,9 @@ function formFrom(t: ApiTask) {
     recur: t.recur ?? "",
     // 期間の印(#737)。フォームは文字で持つ("1" か "")
     span: t.span ? "1" : "",
+    // AI のモデルと effort(#1061)。空は「指定なし」
+    aiModel: t.aiModel ?? "",
+    aiEffort: t.aiEffort ?? "",
     // 時間枠は時刻だけを入力させる。日付は置いてある日(無ければ予定日・締切・今日)に合わせる
     blockDate: t.timeBlockStart?.slice(0, 10) ?? "",
     blockStart: t.timeBlockStart?.slice(11, 16) ?? "",
@@ -199,6 +203,8 @@ const EMPTY_FORM = {
   links: "",
   recur: "",
   span: "",
+  aiModel: "",
+  aiEffort: "",
   blockDate: "",
   blockStart: "",
   blockEnd: "",
@@ -565,6 +571,8 @@ export default function TaskDetail({
         .filter(Boolean),
       recur: f.recur,
       span: f.span === "1",
+      aiModel: f.aiModel,
+      aiEffort: f.aiEffort,
     };
     // キー順を固定してlastSavedRefとの文字列比較を安定させる
     const out: Record<string, unknown> = {};
@@ -1653,6 +1661,31 @@ export default function TaskDetail({
             {form.assigneeType === "ai" && form.assigneeId && <option value={RENAME_AI}>このAIの呼び名を付ける…</option>}
           </select>
         </label>
+        {/* AI のモデルと effort(#1061)。AI の担当の時だけ出す。決めると、受けた AI がその設定で作業用の子の会話を立てる */}
+        {form.assigneeType === "ai" && (
+          <>
+            <label className="meta-chip ai-run-chip" title="この依頼で使う AI のモデル。指定なしは、受けた AI の設定のまま">
+              <select value={form.aiModel} onChange={set("aiModel")} aria-label="AI のモデル">
+                <option value="">モデル: 指定なし</option>
+                {AI_MODELS.map((m) => (
+                  <option key={m} value={m}>
+                    モデル: {AI_MODEL_LABELS[m]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="meta-chip ai-run-chip" title="この依頼で使う effort。上げると、時間も使用量も増えます">
+              <select value={form.aiEffort} onChange={set("aiEffort")} aria-label="AI の effort">
+                <option value="">effort: 指定なし</option>
+                {AI_EFFORTS.map((e) => (
+                  <option key={e} value={e}>
+                    effort: {e}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
       </div>
       {assigneeAsk && (
         <div className="assignee-confirm" role="alertdialog" aria-label="担当の付け替え">

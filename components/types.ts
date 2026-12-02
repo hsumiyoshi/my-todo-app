@@ -46,6 +46,9 @@ export interface ApiTask {
   pinnedAt?: string | null;
   /** 期間の印(#737)。予定日を始まり、締切を終わりにする */
   span?: boolean;
+  /** AI のモデルと effort(#1061。lib/aiRun.ts)。無い時は受けた AI の設定のまま */
+  aiModel?: string | null;
+  aiEffort?: string | null;
   /** 終わっていない前提の番号(一覧の取得で、前提がある物にだけ付く) */
   blockedBy?: number[];
   /** これの終わりを待っている、終わっていないタスクの数(一覧の取得で、待たせている物にだけ付く。#644) */
