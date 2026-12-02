@@ -2581,6 +2581,13 @@ const MUTANTS = [
   ["app/api/tasks/[id]/comments/route.ts", "continue: photoForm.form.get(\"continue\") === \"1\" }", "continue: false }", "#1058: 写真を添えた時は、続けての依頼にしない"],
   ["components/continueReport.ts", "return !!task && isReportPending(task);", "return !!task;", "#1058: 報告待ちでなくても、続けての依頼として送る"],
   ["components/continueReport.ts", " || body.startsWith(`🔙 差し戻し: ${text}`);", ";", "#1058: 続けての依頼として届いた文を、届いたと見ない"],
+  ["lib/aiRun.ts", "&& actor !== \"human\" && actor !== \"system\"", "&& actor === \"ai:never\"", "#1061: AI もモデルと effort を決められる"],
+  ["lib/aiRun.ts", " && actor !== \"system\"\n", "\n", "#1061: 日課の次の回へ、台帳が写せない"],
+  ["lib/aiRun.ts", "return typeof v === \"string\" && (list as readonly string[]).includes(v) ? (v as T) : undefined;", "return typeof v === \"string\" ? (v as T) : undefined;", "#1061: 決まっていない名前も通す"],
+  ["lib/aiRun.ts", "return t.aiModel || t.aiEffort ? {", "return t.aiModel ? {", "#1061: effort だけの時に AI へ添えない"],
+  ["lib/tasks.ts", "      aiModel: row.aiModel ?? undefined,\n", "", "#1061: 日課の次の回へモデルを写さない"],
+  ["lib/tasks.ts", "  if (run.aiEffort !== undefined) assign(\"aiEffort\", run.aiEffort);\n", "", "#1061: 詳細で effort を変えても残さない"],
+  ["lib/tasks.ts", "    aiModel: run.aiModel ?? null,\n", "    aiModel: null,\n", "#1061: 頼む時に決めたモデルを残さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
