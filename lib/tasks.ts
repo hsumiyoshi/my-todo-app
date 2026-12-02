@@ -31,6 +31,7 @@ import { normText, searchTokens } from "./graphSearch";
 import { normalizeSteps } from "./stepRules";
 import { planLabel } from "./planLabel";
 import { planPinOf } from "./themeFixes";
+import { aiRunActorError, parseAiRun } from "./aiRun";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -355,14 +356,26 @@ const TASK_FIELDS = z.object({
   recur: opt(z.string().max(16)),
   // 期間の印(#737)。予定日と締切の両方がそろった時だけ効く(lib/span.ts)
   span: opt(z.boolean()),
+  // AI のモデルと effort(#1061)。決まった名前かは lib/aiRun.ts が確かめる。決めるのは人間だけ
+  aiModel: opt(z.string().max(20)),
+  aiEffort: opt(z.string().max(20)),
   // recurFrom(繰り返しの前の回)は入力で受けない。台帳が次回分を作る時だけ内部で付ける
   // (受けると、偽の次回分で人間の日課の連なりに割り込めた)
 });
 
 const STRING_FIELDS = new Set([
   "description", "dueDate", "scheduledDate", "timeBlockStart", "timeBlockEnd", "project",
-  "parentId", "acceptance", "assigneeId", "waitingFor", "recur",
+  "parentId", "acceptance", "assigneeId", "waitingFor", "recur", "aiModel", "aiEffort",
 ]);
+
+/** AI のモデルと effort を確かめる(#1061)。人間(と日課を写す台帳)だけが決める。決まった名前でなければ断る */
+function checkAiRun(input: { aiModel?: unknown; aiEffort?: unknown }, actor: Actor) {
+  const who = aiRunActorError(input, actor);
+  if (who) throw new ValidationError(who);
+  const run = parseAiRun(input);
+  if (run.error) throw new ValidationError(run.error);
+  return run;
+}
 
 function parseTaskFields(raw: unknown): Partial<TaskInput> {
   const result = TASK_FIELDS.safeParse(raw ?? {});
@@ -698,6 +711,9 @@ export interface TaskInput {
   recur?: string;
   /** 期間の印(#737)。予定日を始まり、締切を終わりにする。両方そろった時だけ効く */
   span?: boolean;
+  /** AI のモデルと effort(#1061。lib/aiRun.ts)。空文字で解除。人間だけが決める */
+  aiModel?: string;
+  aiEffort?: string;
 }
 
 // monthend = 毎月末日、lastbizday = 毎月の最終営業日(土日・祝日を除いた月の最後の日)
@@ -1111,6 +1127,9 @@ export function spawnNextRecurrence(row: TaskRow) {
       assigneeType: row.assigneeType,
       assigneeId: row.assigneeId ?? inherited ?? undefined,
       recur: row.recur,
+      // 人間が決めたモデルと effort も次の回へ写す(#1061)
+      aiModel: row.aiModel ?? undefined,
+      aiEffort: row.aiEffort ?? undefined,
     },
     SYSTEM_ACTOR,
     { recurFrom: row.id }
@@ -1285,6 +1304,7 @@ export function createTask(
   if (input.assigneeType && !["human", "ai"].includes(input.assigneeType)) {
     throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
   }
+  const run = checkAiRun(input, actor);
 
   // 他者待ちで起票する時も待ち相手が要る(更新と同じ。相手の無い待ちは人間に何も伝わらない)。
   // 保存は「Todo + 待ち相手」にする(lib/place.ts)
@@ -1366,6 +1386,8 @@ export function createTask(
     // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)
     pinnedAt: null,
     span: !!input.span,
+    aiModel: run.aiModel ?? null,
+    aiEffort: run.aiEffort ?? null,
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
@@ -1678,6 +1700,8 @@ export function updateTask(
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
   const patch = parseTaskFields(rawPatch);
+  // AI のモデルと effort(#1061)。決めるのは人間だけ。書き込みの前に確かめる
+  const run = checkAiRun(patch, actor);
   // 人間が自分で作業中にしたタスクから手伝いのAIが status=todo で手を引く時は、占有だけ外す
   // (人間の作業中が Todo に落ちていた)
   const releaseFromHumanDoing =
@@ -1831,6 +1855,8 @@ export function updateTask(
   if (patch.links !== undefined) assign("links", JSON.stringify(patch.links ?? []));
   if (patch.steps !== undefined) assign("steps", stepsColumn(patch.steps));
   if (patch.span !== undefined) assign("span", !!patch.span);
+  if (run.aiModel !== undefined) assign("aiModel", run.aiModel);
+  if (run.aiEffort !== undefined) assign("aiEffort", run.aiEffort);
   if (patch.waitingFor !== undefined) assign("waitingFor", patch.waitingFor || null);
   if (patch.sortOrder !== undefined) assign("sortOrder", patch.sortOrder ?? null);
   if (patch.recur !== undefined) {

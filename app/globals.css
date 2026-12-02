@@ -2200,6 +2200,12 @@ textarea.title-input {
   background: var(--ai-bg);
   font-weight: 600;
 }
+/* この依頼で使う AI のモデルと effort(#1061)。AI の印の横に、細い枠で出す */
+.chip-ai-run {
+  color: var(--ai-text);
+  border-color: var(--ai-bg);
+  background: transparent;
+}
 
 .meta-date {
   font-size: var(--fs-xs);
@@ -8847,6 +8853,23 @@ div.ai-col-active {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+}
+/* この依頼で使うモデルと effort(#1061)。狭い画面では、2つを1行に並べて折り返す */
+.ai-run-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-run-picks select {
+  height: 28px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  background: var(--surface);
+  cursor: pointer;
 }
 .ai-hint {
   font-size: var(--fs-xs);

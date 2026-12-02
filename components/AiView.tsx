@@ -9,6 +9,7 @@ import { JobRunsChip, JobRunsPanel, useJobRuns } from "./JobRuns";
 import CommentBody from "./CommentBody";
 import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS, aiRunLabel } from "@/lib/aiRun";
 import { usePolling } from "./usePolling";
 import PrepForm from "./PrepForm";
 import WaitForm from "./WaitForm";
@@ -767,6 +768,9 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
   const picks = usePhotoPicks();
   // 書き始めたら送るボタンを出す。フォーカスの出入りでは開閉しない(外を押した瞬間に縮み、押した所がずれた)
   const expanded = !!followUp || !!text.trim() || picks.items.length > 0;
+  // この依頼で使う AI のモデルと effort(#1061)。空は「指定なし」。頼んだら空に戻す(次の依頼に黙って引き継がない)
+  const [aiModel, setAiModel] = useState("");
+  const [aiEffort, setAiEffort] = useState("");
   // 応答が無かった時の押し直しで、同じ依頼を2件作らない
   const clientId = useRef<string | null>(null);
   const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() };
@@ -788,6 +792,8 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
       assigneeId: col.id,
       clientId: clientId.current,
       ...(project ? { project } : {}),
+      ...(aiModel ? { aiModel } : {}),
+      ...(aiEffort ? { aiEffort } : {}),
     };
     const photos = picks.items.length;
     try {
@@ -810,7 +816,10 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
       clientId.current = null;
       setText("");
       picks.clear();
-      showToast({ text: `#${data?.task?.seq ?? ""} を${col.label}に頼みました${photos > 0 ? `(写真 ${picks.count}枚を添えた)` : ""}` });
+      const run = aiRunLabel({ aiModel, aiEffort });
+      setAiModel("");
+      setAiEffort("");
+      showToast({ text: `#${data?.task?.seq ?? ""} を${col.label}に頼みました${run ? `(${run})` : ""}${photos > 0 ? `(写真 ${picks.count}枚を添えた)` : ""}` });
       onSent();
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     } catch (e) {
@@ -847,6 +856,25 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
           <span className="ai-hint">
             終わったら報告が届きます。完了にするかは選んで決めます
             {!followUp && "。1行目が題名"}
+          </span>
+          {/* この依頼で使うモデルと effort(#1061)。受けた AI が、その設定で作業用の子の会話を立てる */}
+          <span className="ai-run-picks">
+            <select value={aiModel} onChange={(e) => setAiModel(e.target.value)} aria-label="この依頼で使う AI のモデル" title="指定なしは、受けた AI の設定のまま">
+              <option value="">モデル: 指定なし</option>
+              {AI_MODELS.map((m) => (
+                <option key={m} value={m}>
+                  モデル: {AI_MODEL_LABELS[m]}
+                </option>
+              ))}
+            </select>
+            <select value={aiEffort} onChange={(e) => setAiEffort(e.target.value)} aria-label="この依頼で使う effort" title="上げると、時間も使用量も増えます">
+              <option value="">effort: 指定なし</option>
+              {AI_EFFORTS.map((x) => (
+                <option key={x} value={x}>
+                  effort: {x}
+                </option>
+              ))}
+            </select>
           </span>
           <span className="ai-reply-btns">
             <PhotoButton picks={picks} label={`${col.label}への依頼に写真を添える`} />
