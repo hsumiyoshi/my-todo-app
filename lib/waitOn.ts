@@ -4,13 +4,14 @@
  * 手続きが終わる(完了か Archive)か、待ち始めた後に AI が書くと、あなたの番に戻る。
  * 日付を待つ時も、「11/15 の結果を見る」のような手続きを日付つきで作れば同じ流れになる
  */
-import { and, eq, gt, inArray, isNull, like } from "drizzle-orm";
+import { and, eq, gt, inArray, like } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { prerequisitesOf, resolveTaskRef, setPrerequisites } from "./deps";
 import { activityLog, questions, taskDeps, tasks } from "./schema";
 import { addComment, awaitingAiReply, createTask, getTask, listUnreviewed, ValidationError, type Task } from "./tasks";
 import { asideItems } from "./aside";
+import { openQuestionTaskIds } from "./questions";
 
 const CLOSED = ["done", "archived"];
 
@@ -67,13 +68,9 @@ export function waitingItems(ids: string[]): Map<string, { since: string; on: nu
  */
 export function yourTurnCounts(now = Date.now()): { review: number; questions: number; waiting: number; aside: number } {
   const reports = listUnreviewed().map((t) => t.id);
-  // 未回答の質問は質問ごとに数える(重ねた質問は、その数だけ答える)
-  const asked = getDb()
-    .select({ taskId: questions.taskId })
-    .from(questions)
-    .where(isNull(questions.answeredAt))
-    .all()
-    .map((r) => r.taskId);
+  // 未回答の質問は質問ごとに数える(重ねた質問は、その数だけ答える)。
+  // 終わったタスクの質問は数えない。質問の一覧と AI の画面に出ないのに、数だけ残っていた(#1052)
+  const asked = openQuestionTaskIds();
   const waiting = waitingItems([...new Set([...reports, ...asked])]);
   // 報告に返し、AIの返事を待っている物(#714)は、AIが返すまで あなたの番に数えない
   const replied = awaitingAiReply(reports);

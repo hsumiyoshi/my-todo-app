@@ -2571,6 +2571,10 @@ const MUTANTS = [
   ["components/yourTurn.ts", "return (c?.review ?? 0) + (c?.questions ?? 0);", "return c?.questions ?? 0;", "#1052: あなたの番の数に、報告を入れない"],
   ["components/yourTurn.ts", "return (c?.review ?? 0) + (c?.questions ?? 0);", "return (c?.review ?? 0) + (c?.questions ?? 1);", "#1052: 質問の数が無い時に1と数える"],
   ["components/yourTurn.ts", "return (c?.review ?? 0) + (c?.questions ?? 0);", "return (c!.review ?? 0) + (c!.questions ?? 0);", "#1052: 数が読めなかった時に落ちる"],
+  ["lib/questions.ts", "    .where(openQuestionWhere())\n    .all()\n    .map((r) => r.taskId);", "    .where(isNull(questions.answeredAt))\n    .all()\n    .map((r) => r.taskId);", "#1052: 終わったタスクの質問も、あなたの番に数える"],
+  ["lib/questions.ts", "    .where(openQuestionWhere())\n    .all()\n    .map((r) => r.taskId);", "    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, [\"archived\"])))\n    .all()\n    .map((r) => r.taskId);", "#1052: 完了したタスクの質問を、あなたの番に数える"],
+  ["lib/questions.ts", "    .where(openQuestionWhere())\n    .all()\n    .map((r) => r.taskId);", "    .where(and(isNull(questions.answeredAt), notInArray(tasks.status, [\"done\"])))\n    .all()\n    .map((r) => r.taskId);", "#1052: 片付けたタスクの質問を、あなたの番に数える"],
+  ["lib/waitOn.ts", "const asked = openQuestionTaskIds();", "const asked = [...new Set(openQuestionTaskIds())];", "#1052: 重ねた質問を、タスクごとに1つと数える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
