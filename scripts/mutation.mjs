@@ -2588,6 +2588,13 @@ const MUTANTS = [
   ["lib/tasks.ts", "      aiModel: row.aiModel ?? undefined,\n", "", "#1061: 日課の次の回へモデルを写さない"],
   ["lib/tasks.ts", "  if (run.aiEffort !== undefined) assign(\"aiEffort\", run.aiEffort);\n", "", "#1061: 詳細で effort を変えても残さない"],
   ["lib/tasks.ts", "    aiModel: run.aiModel ?? null,\n", "    aiModel: null,\n", "#1061: 頼む時に決めたモデルを残さない"],
+  ["lib/tasks.ts", "      timeBlockStart: block?.start,\n", "", "#1073: 日課の次の回へ時間枠を写さない"],
+  ["lib/tasks.ts", "      timeBlockEnd: block?.end,\n", "", "#1073: 時間枠の終わりを写さない"],
+  ["lib/tasks.ts", "  if (day !== own && day !== planned) return null;", "  if (day !== own) return null;", "#1073: 差し戻しで寄せる前の予定日の枠を写さない"],
+  ["lib/tasks.ts", "  if (day !== own && day !== planned) return null;", "", "#1073: 回の日に無い枠も写す"],
+  ["lib/tasks.ts", "  const own = row.scheduledDate ?? row.dueDate ?? day;", "  const own = row.scheduledDate ?? day;", "#1073: 締切だけの回の枠を写さない"],
+  ["lib/tasks.ts", "  if (!(len > 0)) return { start };", "", "#1073: 終わりが前の壊れた枠も長さで写す"],
+  ["lib/tasks.ts", "  return { start, end: new Date(Date.parse(`${start}Z`) + len).toISOString().slice(0, 19) };", "  return { start, end: `${nextDate}${row.timeBlockEnd.slice(10)}` };", "#1073: 日をまたぐ枠の終わりを同じ日にする"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
