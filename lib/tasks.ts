@@ -1019,6 +1019,26 @@ function plannedDateBeforeReject(id: string): string | null {
   return null;
 }
 
+/**
+ * 繰り返しの次の回の時間枠(#1073)。今の回の時間枠が回の日(予定日・差し戻しで寄せる前の予定日、無ければ締切)にあれば、
+ * 同じ時刻・同じ長さで次の回の予定日に置く。日をまたぐ枠(23:30〜0:30)も長さで写す。それ以外は写さない
+ */
+export function nextBlock(
+  row: Pick<TaskRow, "scheduledDate" | "dueDate" | "timeBlockStart" | "timeBlockEnd">,
+  planned: string | null,
+  nextDate: string | undefined
+): { start: string; end?: string } | null {
+  if (!row.timeBlockStart || !nextDate) return null;
+  const day = row.timeBlockStart.slice(0, 10);
+  const own = row.scheduledDate ?? row.dueDate ?? day;
+  if (day !== own && day !== planned) return null;
+  const start = `${nextDate}${row.timeBlockStart.slice(10)}`;
+  if (!row.timeBlockEnd) return { start };
+  const len = Date.parse(`${row.timeBlockEnd}Z`) - Date.parse(`${row.timeBlockStart}Z`);
+  if (!(len > 0)) return { start };
+  return { start, end: new Date(Date.parse(`${start}Z`) + len).toISOString().slice(0, 19) };
+}
+
 export function spawnNextRecurrence(row: TaskRow) {
   if (!row.recur) return;
   const db = getDb();
@@ -1107,6 +1127,10 @@ export function spawnNextRecurrence(row: TaskRow) {
     const lead = Math.round((Date.parse(`${row.dueDate}T00:00:00Z`) - Date.parse(`${sched}T00:00:00Z`)) / 86400000);
     nextDue = new Date(Date.parse(`${nextSched}T00:00:00Z`) + lead * 86400000).toISOString().slice(0, 10);
   }
+  // 時間枠も次の回へ写す(#1073)。時刻と長さはそのまま、日付は次の回の予定日にそろえる(点線の見込み projectedTasks と同じ決まり)。
+  // 前は写さず、毎晩 22:00〜22:30 の日課が、次の回から時刻の無いタスクになっていた。
+  // 時間枠が回の日(予定日、無ければ締切)に無い物は、どの日に置くか決められないので写さない
+  const block = nextBlock(row, sched, nextSched);
   const inherited = row.assigneeId ? null : inheritedAssignee(row);
   const created = createTask(
     {
@@ -1116,6 +1140,8 @@ export function spawnNextRecurrence(row: TaskRow) {
       // 予定日が無かったタスクも、次回分は予定日で浮上させる
       scheduledDate: nextSched,
       dueDate: nextDue,
+      timeBlockStart: block?.start,
+      timeBlockEnd: block?.end,
       estimateMin: row.estimateMin ?? undefined,
       project: row.project ?? undefined,
       tags: parseJsonArray(row.tags),
