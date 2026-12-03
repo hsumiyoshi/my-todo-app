@@ -127,8 +127,8 @@ export async function readEquity(days = 30, now = Date.now()) {
 
 /** 売買の記録(約定をまとめた物)と、AI の見解・週のまとめ */
 export async function readTrades(days = 90, now = Date.now()) {
-  const d = await read(`/v/deals?from=${daysAgo(days, now).replace(/-/g, ".")}`, 60_000, 10_000, now);
-  const v = await read("/v/reviews", 60_000, 10_000, now);
+  // 約定と見解は、同時に読みに行く(#1072。順に読むと、待ち時間が2本分になる)
+  const [d, v] = await Promise.all([read(`/v/deals?from=${daysAgo(days, now).replace(/-/g, ".")}`, 60_000, 10_000, now), read("/v/reviews", 60_000, 10_000, now)]);
   const reviews = reviewsFrom(json(v.text));
   return pack({ trades: tradesFrom(dealsFrom(parseCsv(d.text)), reviews), weeks: weekReviews(reviews) }, [d, v]);
 }

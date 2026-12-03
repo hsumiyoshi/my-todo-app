@@ -4,10 +4,14 @@ import type { EquityPoint, Trade } from "@/lib/trade/model";
  * トレードの記録と振り返り(#892)の画面で、数と時刻を短く出す。画面の外でも試せるように、部品から分けて置く
  */
 
+// 書式の道具は1回だけ作って使い回す(#1072)。toLocaleString は呼ぶたびに作り直すので、行が数百あると重い
+const MONEY = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const JST_SHORT = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
 /** 金額: 1,234.50(小数2桁)。無ければ「—」 */
 export function money(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return MONEY.format(n);
 }
 
 /** 損益: +12.50 / −3.20(符号を付ける) */
@@ -22,7 +26,7 @@ export function jstShort(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return JST_SHORT.format(d);
 }
 
 /** 保有の長さ: 45分・6時間・2日 */
