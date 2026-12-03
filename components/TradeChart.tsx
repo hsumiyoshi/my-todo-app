@@ -33,19 +33,33 @@ export default function TradeChart({ points, floors }: { points: EquityPoint[]; 
     return () => ro.disconnect();
   }, [drawn]);
   const range = useMemo(() => chartRange(points, floors.map((f) => f.value)), [points, floors]);
+  // 点の横の位置と線の形は、点・幅・範囲が変わった時だけ作る(#1072。指を動かすたびに作り直さない)
+  const geo = useMemo(() => {
+    if (!points.length || !range) return { xs: [] as number[], equity: "", balance: "" };
+    const t0 = Date.parse(points[0].at);
+    const span = Math.max(1, Date.parse(points[points.length - 1].at) - t0);
+    const xs = points.map((p) => PAD.l + ((Date.parse(p.at) - t0) / span) * (W - PAD.l - PAD.r));
+    const yy = (v: number) => PAD.t + (1 - (v - range.min) / (range.max - range.min)) * (H - PAD.t - PAD.b);
+    const path = (key: "equity" | "balance") => points.map((p, i) => `${i ? "L" : "M"}${xs[i].toFixed(1)},${yy(p[key]).toFixed(1)}`).join("");
+    return { xs, equity: path("equity"), balance: path("balance") };
+  }, [points, range, W]);
   if (!points.length || !range) return <p className="tr-empty">まだ線を引く記録がありません</p>;
-  const t0 = Date.parse(points[0].at);
-  const t1 = Date.parse(points[points.length - 1].at);
-  const span = Math.max(1, t1 - t0);
-  const x = (iso: string) => PAD.l + ((Date.parse(iso) - t0) / span) * (W - PAD.l - PAD.r);
   const y = (v: number) => PAD.t + (1 - (v - range.min) / (range.max - range.min)) * (H - PAD.t - PAD.b);
-  const path = (key: "equity" | "balance") => points.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p[key]).toFixed(1)}`).join("");
+  const xs = geo.xs;
   const hp = hover !== null ? points[hover] : null;
+  const hx = hover !== null ? xs[hover] : 0;
+  // 指に近い点を、2分探索で探す(点は時刻の順に並んでいる)
   const pick = (clientX: number, rect: DOMRect) => {
     const vx = ((clientX - rect.left) / rect.width) * W;
-    let best = 0;
-    for (let i = 1; i < points.length; i++) if (Math.abs(x(points[i].at) - vx) < Math.abs(x(points[best].at) - vx)) best = i;
-    setHover(best);
+    let lo = 0;
+    let hi = xs.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (xs[mid] < vx) lo = mid + 1;
+      else hi = mid;
+    }
+    const best = lo > 0 && Math.abs(xs[lo - 1] - vx) <= Math.abs(xs[lo] - vx) ? lo - 1 : lo;
+    if (best !== hover) setHover(best);
   };
   const first = points[0].at;
   const last = points[points.length - 1].at;
@@ -68,8 +82,8 @@ export default function TradeChart({ points, floors }: { points: EquityPoint[]; 
             </g>
           ) : null
         )}
-        <path className="tr-balance" d={path("balance")} />
-        <path className="tr-equity" d={path("equity")} />
+        <path className="tr-balance" d={geo.balance} />
+        <path className="tr-equity" d={geo.equity} />
         <text className="tr-axis" x={PAD.l} y={H - 6}>
           {jstShort(first)}
         </text>
@@ -78,8 +92,8 @@ export default function TradeChart({ points, floors }: { points: EquityPoint[]; 
         </text>
         {hp && (
           <g className="tr-hover">
-            <line x1={x(hp.at)} x2={x(hp.at)} y1={PAD.t} y2={H - PAD.b} />
-            <circle cx={x(hp.at)} cy={y(hp.equity)} r={4} />
+            <line x1={hx} x2={hx} y1={PAD.t} y2={H - PAD.b} />
+            <circle cx={hx} cy={y(hp.equity)} r={4} />
           </g>
         )}
       </svg>

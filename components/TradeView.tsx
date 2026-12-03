@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import AttentionBell from "./AttentionBell";
-import TradeChart from "./TradeChart";
+import TradeChart, { type Floor } from "./TradeChart";
 import { agoLabel, holdLabel, jstShort, money, orderLabel, priceText, reasonLabel, sideLabel, signed, tradeStats } from "./tradeFormat";
 import type { BoardSymbol, EquityPoint, MarketNotes, Review, Trade, TradeSummary } from "@/lib/trade/model";
 
@@ -11,6 +11,11 @@ import type { BoardSymbol, EquityPoint, MarketNotes, Review, Trade, TradeSummary
  * 上から: 口座と損の線までの残り → 有効証拠金の推移 → 持っている物・置いてある注文 → 売買の記録と AI の見解 → 週のまとめ →
  * 相場の様子(会議の情報) → 盤面の数字(押した時だけ読む) → 知らせ。
  * 買う・売るの案や合図は出さない(サーバーの決まり AD-11)。口座の番号は末尾3桁だけ
+ *
+ * 軽くする工夫(#1072):
+ * - 4つの区画を同時に読みに行き、届いた区画から出す。遅い道(有効証拠金の推移は20秒まで待つ)を、ほかの区画が待たない
+ * - つないでいるかは、ページを組み立てるサーバーが渡す(画面から聞きに行く1往復を省く)
+ * - 売買の行は、押した行と閉じる行だけを描き直す(行が数百あっても、押すたびに全部を描き直さない)
  */
 
 type Part<T> = { data: T | null; at: number | null; stale: boolean; error: string };
@@ -26,7 +31,8 @@ async function readPart<T>(part: string, query = ""): Promise<Part<T>> {
 const tone = (pct: number | null | undefined, warn: number | null | undefined) =>
   typeof pct === "number" && typeof warn === "number" && pct <= warn ? " warn" : "";
 
-function Stale({ p }: { p: Part<unknown> }) {
+function Stale({ p, loading = false }: { p: Part<unknown>; loading?: boolean }) {
+  if (loading && !p.data) return <p className="tr-note">読んでいます…</p>;
   if (p.error) return <p className="tr-error">{p.error}</p>;
   if (p.stale) return <p className="tr-note">サーバーを読む回数が上限のため、少し前に読んだ物を出しています</p>;
   return null;
@@ -60,38 +66,73 @@ function Setup() {
   );
 }
 
-export default function TradeView() {
-  const [connected, setConnected] = useState<boolean | null>(null);
+/** 売買の1行。押した行と閉じる行だけを描き直すよう、行ごとに覚える */
+const TradeRow = memo(function TradeRow({ t, open, onToggle }: { t: Trade; open: boolean; onToggle: (id: string) => void }) {
+  return (
+    <li className={`tr-trade${t.closed ? "" : " open"}`}>
+      <button type="button" className="tr-trade-head" onClick={() => onToggle(t.positionId)} aria-expanded={open}>
+        <span className="tr-trade-when">{jstShort(t.openedAt)}</span>
+        <span className="tr-trade-sym">{t.symbol}</span>
+        <span>{sideLabel(t.side)}</span>
+        <span>{t.volume}</span>
+        <span className={`tr-trade-pnl ${t.pnl < 0 ? "neg" : t.pnl > 0 ? "pos" : ""}`}>{t.closed ? signed(t.pnl) : "持っている"}</span>
+        <span className="tr-trade-sub">
+          {holdLabel(t.openedAt, t.closedAt)}
+          {t.closeReasons.length > 0 && `・${t.closeReasons.map(reasonLabel).join("・")}`}
+          {t.review && "・見解あり"}
+        </span>
+      </button>
+      {open && (t.review ? <ReviewBox r={t.review} /> : <p className="tr-note">この売買の AI の見解は、まだありません</p>)}
+    </li>
+  );
+});
+
+export default function TradeView({ connected }: { connected: boolean }) {
   const [summary, setSummary] = useState<Part<TradeSummary>>(EMPTY);
   const [equity, setEquity] = useState<Part<EquityPoint[]>>(EMPTY);
   const [trades, setTrades] = useState<Part<{ trades: Trade[]; weeks: Review[] }>>(EMPTY);
   const [notes, setNotes] = useState<Part<MarketNotes>>(EMPTY);
   const [board, setBoard] = useState<Part<{ today: string | null; symbols: BoardSymbol[] }> | null>(null);
-  const [loading, setLoading] = useState(false);
+  /** まだ返事を待っている区画の名前。空になるまで「読み直す」を押せない */
+  const [waiting, setWaiting] = useState<string[]>([]);
+  const loading = waiting.length > 0;
   const [openTrade, setOpenTrade] = useState<string | null>(null);
+  const toggleTrade = useCallback((id: string) => setOpenTrade((cur) => (cur === id ? null : id)), []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const st = await fetch("/api/trade/status").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    setConnected(!!st?.connected);
-    if (st?.connected) {
-      const [s, e, t, n] = await Promise.all([readPart<TradeSummary>("summary"), readPart<EquityPoint[]>("equity", "?days=30"), readPart<{ trades: Trade[]; weeks: Review[] }>("trades"), readPart<MarketNotes>("notes")]);
-      setSummary(s);
-      setEquity(e);
-      setTrades(t);
-      setNotes(n);
-    }
-    setLoading(false);
-  }, []);
+  const load = useCallback(() => {
+    if (!connected) return;
+    // 届いた区画から出す。読み直しの時は、新しい物が届くまで前の物を出したままにする
+    const run = <T,>(name: string, query: string, set: (v: Part<T>) => void) => {
+      setWaiting((w) => [...w, name]);
+      void readPart<T>(name, query)
+        .then(set)
+        .finally(() => setWaiting((w) => w.filter((x) => x !== name)));
+    };
+    run<TradeSummary>("summary", "", setSummary);
+    run<EquityPoint[]>("equity", "?days=30", setEquity);
+    run<{ trades: Trade[]; weeks: Review[] }>("trades", "", setTrades);
+    run<MarketNotes>("notes", "", setNotes);
+  }, [connected]);
   useEffect(() => {
-    void load();
+    load();
   }, [load]);
   const loadBoard = async () => setBoard(await readPart("board"));
 
   const s = summary.data;
   const a = s?.account ?? null;
   const l = s?.lines ?? { set: false };
-  const stats = trades.data ? tradeStats(trades.data.trades) : null;
+  const stats = useMemo(() => (trades.data ? tradeStats(trades.data.trades) : null), [trades.data]);
+  const maxLossFloor = l.maxLossFloor;
+  const dailyFloor = l.dailyFloor;
+  const target = l.target;
+  const floors = useMemo<Floor[]>(
+    () => [
+      { label: "全体の損の線", value: maxLossFloor, tone: "danger" },
+      { label: "1日の損の線", value: dailyFloor, tone: "warn" },
+      { label: "目標", value: target || null, tone: "good" },
+    ],
+    [maxLossFloor, dailyFloor, target]
+  );
 
   return (
     <>
@@ -99,7 +140,7 @@ export default function TradeView() {
         <h1 className="view-title">トレード</h1>
         <div className="header-tools">
           {connected && (
-            <button type="button" className="btn small" onClick={() => void load()} disabled={loading}>
+            <button type="button" className="btn small" onClick={load} disabled={loading}>
               {loading ? "読んでいます…" : "読み直す"}
             </button>
           )}
@@ -108,9 +149,7 @@ export default function TradeView() {
       </div>
       <div className="tr-wrap">
         <p className="tr-lead">二人三脚のサーバーを、開くたびに読んでいます。このアプリには残しません。売買の案や合図は出しません。</p>
-        {connected === null ? (
-          <div className="empty">読み込み中…</div>
-        ) : !connected ? (
+        {!connected ? (
           <Setup />
         ) : (
           <>
@@ -119,7 +158,7 @@ export default function TradeView() {
                 口座 {a?.login ?? ""}
                 {summary.at && <span className="tr-at">{jstShort(new Date(summary.at).toISOString())} に読んだ</span>}
               </h2>
-              <Stale p={summary} />
+              <Stale p={summary} loading={waiting.includes("summary")} />
               {s && !s.received && <p className="tr-note">サーバーに、口座の便りがまだ届いていません</p>}
               {a && (
                 <>
@@ -169,17 +208,8 @@ export default function TradeView() {
 
             <section className="tr-card" aria-label="有効証拠金の推移">
               <h2 className="tr-h2">有効証拠金の推移(30日)</h2>
-              <Stale p={equity} />
-              {equity.data && (
-                <TradeChart
-                  points={equity.data}
-                  floors={[
-                    { label: "全体の損の線", value: l.maxLossFloor, tone: "danger" },
-                    { label: "1日の損の線", value: l.dailyFloor, tone: "warn" },
-                    { label: "目標", value: l.target || null, tone: "good" },
-                  ]}
-                />
-              )}
+              <Stale p={equity} loading={waiting.includes("equity")} />
+              {equity.data && <TradeChart points={equity.data} floors={floors} />}
             </section>
 
             {s && (s.positions.length > 0 || s.orders.length > 0) && (
@@ -235,7 +265,7 @@ export default function TradeView() {
 
             <section className="tr-card" aria-label="売買の記録">
               <h2 className="tr-h2">売買の記録(90日)</h2>
-              <Stale p={trades} />
+              <Stale p={trades} loading={waiting.includes("trades")} />
               {stats && (
                 <p className="tr-meta">
                   閉じた売買 {stats.count}回(勝ち {stats.wins}・負け {stats.losses})・合計 <b className={stats.total < 0 ? "neg" : stats.total > 0 ? "pos" : ""}>{signed(stats.total)}</b>
@@ -245,22 +275,7 @@ export default function TradeView() {
               {trades.data && trades.data.trades.length === 0 && <p className="tr-empty">この90日の売買はありません</p>}
               <ul className="tr-trades">
                 {trades.data?.trades.map((t) => (
-                  <li key={t.positionId} className={`tr-trade${t.closed ? "" : " open"}`}>
-                    <button type="button" className="tr-trade-head" onClick={() => setOpenTrade(openTrade === t.positionId ? null : t.positionId)} aria-expanded={openTrade === t.positionId}>
-                      <span className="tr-trade-when">{jstShort(t.openedAt)}</span>
-                      <span className="tr-trade-sym">{t.symbol}</span>
-                      <span>{sideLabel(t.side)}</span>
-                      <span>{t.volume}</span>
-                      <span className={`tr-trade-pnl ${t.pnl < 0 ? "neg" : t.pnl > 0 ? "pos" : ""}`}>{t.closed ? signed(t.pnl) : "持っている"}</span>
-                      <span className="tr-trade-sub">
-                        {holdLabel(t.openedAt, t.closedAt)}
-                        {t.closeReasons.length > 0 && `・${t.closeReasons.map(reasonLabel).join("・")}`}
-                        {t.review && "・見解あり"}
-                      </span>
-                    </button>
-                    {openTrade === t.positionId &&
-                      (t.review ? <ReviewBox r={t.review} /> : <p className="tr-note">この売買の AI の見解は、まだありません</p>)}
-                  </li>
+                  <TradeRow key={t.positionId} t={t} open={openTrade === t.positionId} onToggle={toggleTrade} />
                 ))}
               </ul>
             </section>
@@ -282,7 +297,7 @@ export default function TradeView() {
                 相場の様子
                 {notes.data?.updatedAt && <span className="tr-at">{jstShort(notes.data.updatedAt)} に AI が書いた</span>}
               </h2>
-              <Stale p={notes} />
+              <Stale p={notes} loading={waiting.includes("notes")} />
               {notes.data && notes.data.symbols.length === 0 && <p className="tr-empty">会議の情報は、まだありません</p>}
               <div className="tr-notes">
                 {notes.data?.symbols.map((n) => (
