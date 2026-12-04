@@ -6449,6 +6449,47 @@ button.horizon-head {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* 下端を引いて長さを変える(#1111)。予定の下の細い帯。指では 200ms 止めてから引ける(CalendarView の startResize) */
+.cal-block-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.cal-block-resize::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 16px;
+  height: 3px;
+  margin-left: -8px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  opacity: 0;
+}
+.cal-block:hover .cal-block-resize::after,
+.cal-block.resizing .cal-block-resize::after {
+  opacity: 1;
+}
+/* 引いている間は、隣の予定より上に出し、枠を太くする */
+.cal-block.resizing {
+  z-index: 3;
+  outline: 2px solid var(--accent);
+  cursor: ns-resize;
+}
+@media (pointer: coarse) {
+  /* 指で掴める高さにする(短い予定では、下の4割まで) */
+  .cal-block-resize {
+    height: clamp(8px, 40%, 14px);
+  }
+  .cal-block-resize::after {
+    opacity: 1;
+  }
+}
 .cal-block.struck .cal-block-title,
 .cal-chip.struck .cal-chip-title {
   text-decoration: line-through;
