@@ -15193,6 +15193,8 @@ span.three-title {
   padding: 0;
   list-style: none;
   display: grid;
+  /* 列は箱の幅に収める。1行で省く文(今)があると、列がその文の長さまで広がり、カードの右が切れていた(#1092 の差し戻し) */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .it-review-row {
@@ -15250,6 +15252,7 @@ span.three-title {
 .it-row-link {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: 2px;
   padding: 7px 10px;
   color: inherit;
@@ -15281,6 +15284,10 @@ span.three-title {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 12px 14px;
   align-items: start;
+}
+/* 分類の箱も、中の長い文で列を広げない(#1092 の差し戻し) */
+.it-groups > .it-group {
+  min-width: 0;
 }
 .it-group .it-h2 {
   margin-bottom: 4px;
@@ -15377,6 +15384,14 @@ span.three-title {
   gap: 2px 10px;
   font-size: var(--fs-xs);
   color: var(--text-3);
+}
+/* 次の日付は1行で省く。長い題名のタスクだと4行に伸び、カードが重くなった(#1092 の差し戻し) */
+.it-next {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tentative {
   text-decoration: underline dotted var(--warning);
