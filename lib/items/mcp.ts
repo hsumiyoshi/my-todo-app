@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { createMcpHandler } from "mcp-handler";
-import { addItem, addMark, CATEGORIES, itemDetail, KINDS, LIMITS, linkTask, listItems, STATES, updateItem, wakeRested } from "./store";
+import { addItem, addMark, CATEGORIES, itemDetail, KINDS, LIMITS, linkTask, listItems, RELATIONS, STATES, updateItem, wakeRested } from "./store";
 
 /**
  * もの・こと・人(#893)の MCP の道具。どの AI も読み書きできる(人間が「どのAIからも読める」と決めた)。
@@ -36,6 +36,13 @@ const fields = {
   measure: z.string().max(LIMITS.measure).optional().describe("目安(届いたかを確かめられる印。例: 英語で30分話せる)"),
   now: z.string().max(LIMITS.now).optional().describe("今"),
   interval_days: z.number().int().min(0).max(LIMITS.intervalDays).optional().describe("間(どのくらいの間で関わりたいか。日数。0 で外す)。最後に関わった日から間より日が経つと、間が空いている物に出る"),
+  relation: z
+    .enum(["", ...Object.keys(RELATIONS)] as [string, ...string[]])
+    .optional()
+    .describe(
+      `関わり方(#1092)。${Object.entries(RELATIONS).map(([k, l]) => `${k}=${l}`).join(" / ")}。空文字で外す(外すと、間があれば間をあけて確かめる・日付があれば日付が来たらと読む)。` +
+        "人間のカードに印で出る。日々関わるから意識して見る物は daily、決めた間で確かめる物は interval"
+    ),
   next_move: z.string().max(LIMITS.nextMove).optional().describe("次の一手"),
   refs: z.array(z.string()).max(LIMITS.refs).optional().describe("資料(URL・パス)。送った並びに置き換える"),
   dates: z
@@ -67,6 +74,7 @@ const toInput = (a: Args) =>
       measure: a.measure,
       now: a.now,
       intervalDays: a.interval_days === 0 ? null : a.interval_days,
+      relation: a.relation,
       nextMove: a.next_move,
       refs: a.refs,
       dates: a.dates,

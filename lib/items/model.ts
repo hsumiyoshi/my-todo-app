@@ -15,6 +15,26 @@ export const KINDS = ["人", "生き物", "習慣と手入れ", "学び", "お�
 export const STATES = { active: "見ている", resting: "寝かせている", dropped: "外した" } as const;
 export type ItemState = keyof typeof STATES;
 
+/**
+ * 関わり方(#1092): 人間がその項目と、どう関わるか。カードに印で出し、「これなんだっけ」と迷った時に見分ける。
+ * 人間が「定期的に確かめる物か、日々関わるから意識して確かめる物かを見分けたい」と頼んだ。
+ * 決めていない項目は、間と日付から読む(relationOf)
+ */
+export const RELATIONS = {
+  daily: "毎日関わる",
+  interval: "間をあけて確かめる",
+  dates: "日付が来たら",
+  asNeeded: "必要な時だけ",
+} as const;
+export type ItemRelation = keyof typeof RELATIONS;
+/** 関わり方を選ぶ欄に、名前と並べて出す短い言い直し */
+export const RELATION_HINTS: Record<ItemRelation, string> = {
+  daily: "日々関わる。慣れて見落とさないよう、意識して見る",
+  interval: "決めた間で確かめる(間の欄で決める)",
+  dates: "誕生日・更新日など、決まった日に動く",
+  asNeeded: "何かあった時だけ見る",
+};
+
 /** 「日付が近い物」に出す日数(今日を含めて、この日数の内) */
 export const SOON_DAYS = 14;
 
@@ -83,6 +103,8 @@ export interface LifeItem {
   now: string | null;
   /** 間(どのくらいの間で関わりたいか。日数) */
   intervalDays: number | null;
+  /** 関わり方(#1092)。決めていない時は null(カードには間と日付から読んで出す) */
+  relation: ItemRelation | null;
   /** 次の一手 */
   nextMove: string | null;
   /** 資料(URL・パス) */
@@ -131,6 +153,7 @@ export interface ItemInput {
   measure?: string | null;
   now?: string | null;
   intervalDays?: number | null;
+  relation?: ItemRelation | null;
   nextMove?: string | null;
   refs?: string[];
   dates?: ItemDate[];
@@ -242,6 +265,26 @@ export function cleanInterval(v: unknown): number | null {
   return n;
 }
 
+/** 関わり方。空で外す(外すと、間と日付から読む) */
+export function cleanRelation(v: unknown): ItemRelation | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string" || !Object.hasOwn(RELATIONS, v))
+    throw new ItemInputError(`関わり方は ${Object.entries(RELATIONS).map(([k, l]) => `${k}(${l})`).join("・")} のどれかです`);
+  return v as ItemRelation;
+}
+
+/**
+ * カードに出す関わり方(#1092)。人間かAIが決めた物を先に出す。
+ * 決めていない時は、間があれば「間をあけて確かめる」、日付があれば「日付が来たら」と読む(auto)。どちらも無ければ出さない。
+ * 間をあけて確かめる物は、間を言葉に入れる(例: 1か月ごとに確かめる)
+ */
+export function relationOf(it: Pick<LifeItem, "relation" | "intervalDays" | "dates">): { key: ItemRelation; label: string; auto: boolean } | null {
+  const key: ItemRelation | null = it.relation ?? (it.intervalDays ? "interval" : it.dates.length > 0 ? "dates" : null);
+  if (!key) return null;
+  const label = key === "interval" && it.intervalDays ? `${intervalLabel(it.intervalDays)}に確かめる` : RELATIONS[key];
+  return { key, label, auto: !it.relation };
+}
+
 /** 渡された欄だけを確かめる。足す時は名前が要る */
 export function cleanItemInput(raw: unknown, adding: boolean): ItemInput {
   if (!raw || typeof raw !== "object") throw new ItemInputError("中身が読めません");
@@ -254,6 +297,7 @@ export function cleanItemInput(raw: unknown, adding: boolean): ItemInput {
   }
   for (const k of ["category", "kind", "what", "want", "measure", "now", "nextMove"] as const) if (r[k] !== undefined) out[k] = text(k, r[k]);
   if (r.intervalDays !== undefined) out.intervalDays = cleanInterval(r.intervalDays);
+  if (r.relation !== undefined) out.relation = cleanRelation(r.relation);
   if (r.refs !== undefined) out.refs = cleanRefs(r.refs);
   if (r.dates !== undefined) out.dates = cleanDates(r.dates);
   if (r.fields !== undefined) out.fields = cleanFields(r.fields);
