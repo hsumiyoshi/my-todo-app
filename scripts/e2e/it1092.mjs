@@ -27,6 +27,11 @@ const car = (await mcp(PRIV, "item_add", { name: "IT1092 車", category: "住ま
 const niece = (await mcp(PRIV, "item_add", { name: "IT1092 姪", category: "家族", kind: "人", what: "IT1092 妹の娘", dates: [{ label: "誕生日", date: "08-01" }] })).item;
 const tax = (await mcp(PRIV, "item_add", { name: "IT1092 税理士", category: "お金", kind: "人", what: "IT1092 確定申告で頼む人", relation: "asNeeded" })).item;
 const plant = (await mcp(PRIV, "item_add", { name: "IT1092 鉢植え", category: "住まいと物", kind: "生き物", what: "IT1092 ベランダのオリーブ" })).item;
+// 日付が近い物(毎日関わる)と、間が空いている物(間から読む)。2回目の差し戻し「日付が近い物・間が空いている物には出ないのね」
+const jst = (n) => new Date(Date.now() + 9 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
+const grandma = (await mcp(PRIV, "item_add", { name: "IT1092 祖母", category: "家族", kind: "人", what: "IT1092 母の母", relation: "daily", dates: [{ label: "誕生日", date: jst(3).slice(5) }] })).item;
+const friend = (await mcp(PRIV, "item_add", { name: "IT1092 古い友だち", category: "人づきあい", kind: "人", interval_days: 14 })).item;
+await mcp(PRIV, "item_mark", { item_id: friend.id, date: jst(-30), note: "会った" });
 // 長い「今」と、長い題名のタスクの次の日付(差し戻し「見切れているカードが散見される」の再現)
 const LONG = "IT1092 " + "週末に部品を買いに行き、組み立ての続きをして、写真を撮って記録に残す。".repeat(4);
 const robot = (await mcp(PRIV, "item_add", { name: "IT1092 長い物", category: "自分", kind: "計画と決め事", what: LONG, now: LONG, interval_days: 91 })).item;
@@ -62,6 +67,12 @@ try {
   check("1 間は様子の行で繰り返さない", carText.split("1か月ごと").length === 2, carText);
   check("1 日付だけの物は「日付が来たら」", (await card(p, "IT1092 姪").locator(".it-rel.rel-dates").textContent()) === "日付が来たら");
   check("1 必要な時だけ", (await card(p, "IT1092 税理士").locator(".it-rel.rel-as-needed").textContent()) === "必要な時だけ");
+  const soonRow = p.locator(".it-review.soon .it-review-row").filter({ hasText: "IT1092 祖母" });
+  check("1 日付が近い物の行にも、関わり方の印が出る", (await soonRow.locator(".it-rel.rel-daily").textContent()) === "毎日関わる", grandma?.id);
+  const gapRow = p.locator(".it-review.gap .it-review-row").filter({ hasText: "IT1092 古い友だち" });
+  const gapSub = (await gapRow.locator(".it-sub").first().textContent()) ?? "";
+  check("1 間が空いている物の行にも、関わり方の印が出る", (await gapRow.locator(".it-rel.rel-interval").textContent()) === "2週ごとに確かめる");
+  check("1 間は印に出ているので、下の行で繰り返さない", gapSub.includes("30日前") && gapSub.includes("16日越え") && !gapSub.includes("2週ごと"), gapSub);
   check("1 どれも無い物は、印を出さない", (await card(p, "IT1092 鉢植え").locator(".it-rel").count()) === 0);
   check("1 カードに、どういう物が出る", (await card(p, "IT1092 車").locator(".it-what").textContent()) === "IT1092 週末に乗る軽自動車");
   check("1 印に、言い直しが付く", (await card(p, "IT1092 母").locator(".it-rel").getAttribute("title"))?.includes("意識して見る"));
