@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS life_items (
   measure TEXT,
   now TEXT,
   interval_days INTEGER,
+  relation TEXT,
   next_move TEXT,
   refs TEXT NOT NULL DEFAULT '[]',
   dates TEXT NOT NULL DEFAULT '[]',
@@ -49,4 +50,7 @@ CREATE INDEX IF NOT EXISTS idx_item_marks_item ON item_marks(item_id, on_date);
 
 export function setupItems(sqlite: Database.Database) {
   sqlite.exec(ITEMS_SQL);
+  // 関わり方(#1092)は後から足した欄。前からある表には足す
+  const cols = sqlite.prepare("PRAGMA table_info(life_items)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "relation")) sqlite.exec("ALTER TABLE life_items ADD COLUMN relation TEXT");
 }

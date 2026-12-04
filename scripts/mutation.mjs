@@ -2595,6 +2595,19 @@ const MUTANTS = [
   ["lib/tasks.ts", "  const own = row.scheduledDate ?? row.dueDate ?? day;", "  const own = row.scheduledDate ?? day;", "#1073: 締切だけの回の枠を写さない"],
   ["lib/tasks.ts", "  if (!(len > 0)) return { start };", "", "#1073: 終わりが前の壊れた枠も長さで写す"],
   ["lib/tasks.ts", "  return { start, end: new Date(Date.parse(`${start}Z`) + len).toISOString().slice(0, 19) };", "  return { start, end: `${nextDate}${row.timeBlockEnd.slice(10)}` };", "#1073: 日をまたぐ枠の終わりを同じ日にする"],
+  ["lib/items/model.ts", "it.relation ?? (it.intervalDays ? \"interval\" : it.dates.length > 0 ? \"dates\" : null)", "(it.intervalDays ? \"interval\" : it.dates.length > 0 ? \"dates\" : null)", "#1092: 決めた関わり方より間を先に出す"],
+  ["lib/items/model.ts", "it.relation ?? (it.intervalDays ? \"interval\" : it.dates.length > 0 ? \"dates\" : null)", "it.relation ?? (it.dates.length > 0 ? \"dates\" : it.intervalDays ? \"interval\" : null)", "#1092: 間より日付を先に読む"],
+  ["lib/items/model.ts", "it.relation ?? (it.intervalDays ? \"interval\" : it.dates.length > 0 ? \"dates\" : null)", "it.relation ?? (it.intervalDays ? \"interval\" : null)", "#1092: 日付から読まない"],
+  ["lib/items/model.ts", "key === \"interval\" && it.intervalDays ? `${intervalLabel(it.intervalDays)}に確かめる` : RELATIONS[key]", "RELATIONS[key]", "#1092: 間を印の言葉に入れない"],
+  ["lib/items/model.ts", "key === \"interval\" && it.intervalDays ? `${intervalLabel(it.intervalDays)}に確かめる` : RELATIONS[key]", "it.intervalDays ? `${intervalLabel(it.intervalDays)}に確かめる` : RELATIONS[key]", "#1092: 毎日関わる物にも間の言葉を出す"],
+  ["lib/items/model.ts", "auto: !it.relation }", "auto: false }", "#1092: 読んだ印と決めた印を分けない"],
+  ["lib/items/model.ts", "!Object.hasOwn(RELATIONS, v))", "!(v in RELATIONS))", "#1092: toString なども関わり方として受ける"],
+  ["lib/items/model.ts", "  if (v === undefined || v === null || v === \"\") return null;\n  if (typeof v !== \"string\" || !Object.hasOwn(RELATIONS, v))", "  if (v === undefined || v === null) return null;\n  if (typeof v !== \"string\" || !Object.hasOwn(RELATIONS, v))", "#1092: 空文字で関わり方を外せない"],
+  ["lib/items/model.ts", "  if (r.relation !== undefined) out.relation = cleanRelation(r.relation);\n", "", "#1092: 送った関わり方を受けない"],
+  ["lib/items/store.ts", "r.relation && Object.hasOwn(RELATIONS, r.relation) ? (r.relation as LifeItem[\"relation\"]) : null", "(r.relation as LifeItem[\"relation\"])", "#1092: 知らない関わり方もそのまま読む"],
+  ["lib/items/store.ts", "relation = ${it.relation}, ", "", "#1092: 関わり方を保存しない"],
+  ["lib/items/schema.ts", "  if (!cols.some((c) => c.name === \"relation\")) sqlite.exec(\"ALTER TABLE life_items ADD COLUMN relation TEXT\");\n", "", "#1092: 前からある表に関わり方の欄を足さない"],
+  ["lib/items/mcp.ts", "      relation: a.relation,\n", "", "#1092: AI が送った関わり方を受けない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

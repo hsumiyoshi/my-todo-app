@@ -590,28 +590,11 @@ function Column({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = sections.find((x) => x.key === openKey) ?? null;
   const listId = `ai-jump-list-${col.id.replace(/[^\w-]/g, "_")}`;
-  /** 一覧の1行から、そのやりとりへ飛ぶ。たたんだ欄は開いてから飛ぶ。一覧を閉じて上の欄が縮んでから動かす */
-  const jump = (key: string, id: string) => {
-    if (key === "later") setShowLater(true);
-    if (key === "waiting") setShowWaiting(true);
-    if (key === "aside") {
-      setShowAside(true);
-      toggleAside(id, true);
-    }
-    if (key === "yours") setShowYours(true);
-    if (key === "done") setShowDone(true);
-    setOpenKey(null);
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const el = document.getElementById(`ai-thread-${id}`);
-        if (!el) return;
-        el.scrollIntoView({ block: "start", behavior: "smooth" });
-        // 飛んだ先を、少しの間だけ枠で示す
-        el.classList.add("jumped");
-        window.setTimeout(() => el.classList.remove("jumped"), 1600);
-      })
-    );
-  };
+  /**
+   * 一覧の1行から、そのタスクの画面(モーダル)を開く(#1094。前は下のやりとりへ飛んでいた)。
+   * 一覧の並びを渡すので、モーダルの「次へ」で同じ一覧を順に見られる。一覧は開いたまま残す(閉じた後に次の行を選べる)
+   */
+  const openRow = (list: FeedThread[], t: FeedThread) => openTask(t.task.id, t.task, list.map((x) => x.task.id));
   const thread = (t: FeedThread, compact: boolean) => (
     <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
   );
@@ -664,7 +647,7 @@ function Column({
             {open.list.length === 0 && <li className="ai-jump-empty">いま答える物はありません</li>}
             {open.list.map((t) => (
               <li key={t.task.id}>
-                <button type="button" className="ai-jump-row" onClick={() => jump(open.key, t.task.id)}>
+                <button type="button" className="ai-jump-row" onClick={() => openRow(open.list, t)}>
                   <span className="ai-thread-seq">#{t.task.seq}</span>
                   <span className="ai-jump-title">{t.task.title}</span>
                   <span className={`ai-jump-turn turn-${t.phase}`}>{shortTurn(t)}</span>

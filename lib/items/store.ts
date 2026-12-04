@@ -12,6 +12,7 @@ import {
   type LinkedTask,
   LIMITS,
   type PlanStep,
+  RELATIONS,
   viewOf,
 } from "./model";
 
@@ -33,6 +34,7 @@ type Row = {
   measure: string | null;
   now: string | null;
   interval_days: number | null;
+  relation: string | null;
   next_move: string | null;
   refs: string;
   dates: string;
@@ -66,6 +68,8 @@ const toItem = (r: Row): LifeItem => ({
   measure: r.measure,
   now: r.now,
   intervalDays: r.interval_days,
+  // 知らない値は、決めていない物として読む(画面とAIに、読めない印を出さない)
+  relation: r.relation && Object.hasOwn(RELATIONS, r.relation) ? (r.relation as LifeItem["relation"]) : null,
   nextMove: r.next_move,
   refs: json(r.refs, []),
   dates: json(r.dates, []),
@@ -170,7 +174,7 @@ export function itemDetail(id: number, today: string): { item: ItemView; tasks: 
 
 const save = (id: number, it: Omit<LifeItem, "id" | "createdAt" | "createdBy" | "updatedAt" | "updatedBy">, actor: string, now: Date) =>
   getDb().run(sql`UPDATE life_items SET name = ${it.name}, category = ${it.category}, kind = ${it.kind}, what = ${it.what}, want = ${it.want},
-    measure = ${it.measure}, now = ${it.now}, interval_days = ${it.intervalDays}, next_move = ${it.nextMove},
+    measure = ${it.measure}, now = ${it.now}, interval_days = ${it.intervalDays}, relation = ${it.relation}, next_move = ${it.nextMove},
     refs = ${JSON.stringify(it.refs)}, dates = ${JSON.stringify(it.dates)}, fields = ${JSON.stringify(it.fields)}, plan = ${JSON.stringify(it.plan)},
     state = ${it.state}, rest_until = ${it.restUntil}, skip_date = ${it.skipDate},
     updated_at = ${now.toISOString()}, updated_by = ${actor} WHERE id = ${id}`);
