@@ -97,6 +97,7 @@ const base = (o: Partial<LifeItem> = {}): LifeItem => ({
   measure: null,
   now: null,
   intervalDays: null,
+  relation: null,
   nextMove: null,
   refs: [],
   dates: [],
