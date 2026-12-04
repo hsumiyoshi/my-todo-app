@@ -28,7 +28,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ part
   try {
     return NextResponse.json(await reader(req.nextUrl.searchParams), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    if (e instanceof TradeError) return NextResponse.json({ error: e.message }, { status: e.status });
+    if (e instanceof TradeError) {
+      // 上限の時は、読み直せるまでの秒数も返す(#1100。画面がその頃に自動で読み直す)
+      if (e.retryAfter) return NextResponse.json({ error: e.message, retryAfter: e.retryAfter }, { status: e.status, headers: { "Retry-After": String(e.retryAfter) } });
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
     throw e;
   }
 }
