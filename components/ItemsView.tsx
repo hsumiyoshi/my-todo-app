@@ -6,7 +6,18 @@ import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
 import { openTask } from "./taskActions";
 import { dayWithDow, gapItems, sinceLabel, soonItems, untilLabel } from "./itemLabels";
-import { CATEGORIES, categoryOrder, intervalLabel, isTentative, KINDS, LIMITS, STATES, type ItemView } from "@/lib/items/model";
+import { RelationBadge, RelationSelect } from "./ItemRelation";
+import {
+  CATEGORIES,
+  categoryOrder,
+  intervalLabel,
+  isTentative,
+  KINDS,
+  LIMITS,
+  relationOf,
+  STATES,
+  type ItemView,
+} from "@/lib/items/model";
 
 /**
  * もの・こと・人(#893): 暮らしで気にかけ続ける物の一覧。
@@ -28,8 +39,9 @@ async function send(url: string, method: string, body?: unknown): Promise<{ ok: 
   return { ok: !!res?.ok, data };
 }
 
-/** 項目の1行の下に出す短い様子: 次 12/01(火)・最後 12日前・2週ごと */
+/** 項目の1行の下に出す短い様子: 次 12/01(火)・最後 12日前・2週ごと。間は、関わり方の印に出ている時は繰り返さない */
 function ItemMeta({ it, today }: { it: ItemView; today: string }) {
+  const intervalShown = relationOf(it)?.key === "interval";
   return (
     <span className="it-meta">
       {it.next && (
@@ -38,7 +50,7 @@ function ItemMeta({ it, today }: { it: ItemView; today: string }) {
         </span>
       )}
       <span>最後 {sinceLabel(it.lastTouched, today)}</span>
-      {it.intervalDays && <span>{intervalLabel(it.intervalDays)}</span>}
+      {it.intervalDays && !intervalShown && <span>{intervalLabel(it.intervalDays)}</span>}
       {it.openTasks > 0 && <span>タスク {it.openTasks}</span>}
     </span>
   );
@@ -48,11 +60,12 @@ function AddForm({ onDone, onCancel }: { onDone: (id: number) => void; onCancel:
   const [name, setName] = useState("");
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
   const [kind, setKind] = useState("");
+  const [relation, setRelation] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
-    const { ok, data } = await send("/api/items", "POST", { name, category, kind });
+    const { ok, data } = await send("/api/items", "POST", { name, category, kind, relation: relation || null });
     setBusy(false);
     if (!ok) return setError(String(data.error ?? "足せませんでした。電波を確かめてください"));
     onDone((data.item as { id: number }).id);
@@ -88,6 +101,7 @@ function AddForm({ onDone, onCancel }: { onDone: (id: number) => void; onCancel:
           <option key={k} value={k} />
         ))}
       </datalist>
+      <RelationSelect value={relation} onChange={setRelation} />
       {error && (
         <p className="it-error" role="alert">
           {error}
@@ -281,9 +295,11 @@ export default function ItemsView() {
                         <Link href={`/items/${it.id}`} className="it-row-link">
                           <span className="it-row-head">
                             <span className="it-name">{it.name}</span>
+                            <RelationBadge it={it} />
                             {it.kind && <span className="it-kind">{it.kind}</span>}
                             {it.state === "resting" && <span className="it-state">{STATES.resting}</span>}
                           </span>
+                          {it.what && <span className={`it-what${isTentative(it.what) ? " tentative" : ""}`}>{it.what}</span>}
                           {it.now && <span className={`it-now${isTentative(it.now) ? " tentative" : ""}`}>{it.now}</span>}
                           <ItemMeta it={it} today={today} />
                         </Link>

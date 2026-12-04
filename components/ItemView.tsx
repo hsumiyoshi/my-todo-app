@@ -8,6 +8,7 @@ import ExternalLink from "./ExternalLink";
 import { openTask } from "./taskActions";
 import { dayWithDow, sinceLabel, untilLabel } from "./itemLabels";
 import { actorInfo } from "./types";
+import { RelationSelect } from "./ItemRelation";
 import {
   CATEGORIES,
   INTERVALS,
@@ -16,6 +17,8 @@ import {
   isTentative,
   KINDS,
   LIMITS,
+  RELATION_HINTS,
+  relationOf,
   STATES,
   type ItemDate,
   type ItemField,
@@ -78,6 +81,7 @@ interface Draft {
   measure: string;
   now: string;
   intervalDays: string;
+  relation: string;
   nextMove: string;
   dates: ItemDate[];
   fields: ItemField[];
@@ -92,6 +96,7 @@ const draftOf = (it: Item): Draft => ({
   measure: it.measure ?? "",
   now: it.now ?? "",
   intervalDays: it.intervalDays ? String(it.intervalDays) : "",
+  relation: it.relation ?? "",
   nextMove: it.nextMove ?? "",
   dates: it.dates,
   fields: it.fields,
@@ -109,6 +114,7 @@ function EditForm({ item, onSaved, onCancel }: { item: Item; onSaved: (d: Detail
     const { ok, data } = await send(`/api/items/${item.id}`, "PATCH", {
       ...d,
       intervalDays: d.intervalDays || null,
+      relation: d.relation || null,
       dates: d.dates.filter((x) => x.label.trim() || x.date.trim()),
       fields: d.fields.filter((x) => x.label.trim() || x.value.trim()),
       refs: d.refs.map((r) => r.trim()).filter(Boolean),
@@ -162,6 +168,7 @@ function EditForm({ item, onSaved, onCancel }: { item: Item; onSaved: (d: Detail
       {text("measure", "目安(届いたかを確かめられる印)", LIMITS.measure, "例: 英語で30分話せる")}
       {text("now", "今", LIMITS.now, "", true)}
       {text("nextMove", "次の一手", LIMITS.nextMove)}
+      <RelationSelect value={d.relation} onChange={(v) => setD({ ...d, relation: v })} />
       <label className="it-field">
         <span>間(どのくらいの間で関わりたいか)</span>
         <select value={presets ? d.intervalDays : "custom"} onChange={(e) => setD({ ...d, intervalDays: e.target.value === "custom" ? d.intervalDays || "21" : e.target.value })}>
@@ -381,6 +388,7 @@ export default function ItemView({ id }: { id: number }) {
   };
   const open = tasks.filter(isOpenTask);
   const closed = tasks.filter((t) => !isOpenTask(t));
+  const rel = relationOf(it);
 
   return (
     <>
@@ -412,6 +420,13 @@ export default function ItemView({ id }: { id: number }) {
           <div>
             <dt>次の日付</dt>
             <dd>{it.next ? `${dayWithDow(it.next.date)}・${untilLabel(it.next.date, today)}(${it.next.label})` : "無い"}</dd>
+          </div>
+          <div>
+            <dt>関わり方</dt>
+            <dd>
+              {rel ? rel.label : "決めていない"}
+              {rel && <span className="it-glance-note">{rel.auto ? "間と日付から読みました。「直す」で決められます" : RELATION_HINTS[rel.key]}</span>}
+            </dd>
           </div>
           <div>
             <dt>間</dt>

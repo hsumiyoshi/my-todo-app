@@ -15326,6 +15326,45 @@ span.three-title {
   color: var(--warning-text);
   border-color: currentColor;
 }
+/* 関わり方の印(#1092)。毎日関わる物は塗りで目立たせ、ほかは線の印で色を分ける。必要な時だけの物は型の印と同じ淡さ */
+.it-rel {
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.it-rel.rel-daily {
+  color: var(--me-text);
+  background: var(--me-bg);
+  font-weight: 600;
+}
+.it-rel.rel-interval {
+  color: var(--prio-2);
+}
+.it-rel.rel-dates {
+  color: var(--warning-text);
+}
+.it-rel.rel-as-needed {
+  color: var(--text-2);
+  border-color: var(--border);
+}
+/* どういう物(#1092)。「これなんだっけ」に答える1文。2行で切る */
+.it-what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.it-glance-note {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
 .it-now {
   font-size: var(--fs-sm);
   color: var(--text);
