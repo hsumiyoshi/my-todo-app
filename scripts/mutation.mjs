@@ -2617,6 +2617,10 @@ const MUTANTS = [
   ["lib/trade/client.ts", "  notes: 300_000,", "  notes: 60_000,", "#1100: 会議の情報を1分で古くする"],
   ["lib/trade/client.ts", "const wait = Math.max(1, Math.ceil((Math.min(...calls) + 60_000 - now) / 1000));", "const wait = 60;", "#1100: 読み直せるまでを、いつも60秒と言う"],
   ["app/api/trade/[part]/route.ts", "{ error: e.message, retryAfter: e.retryAfter }", "{ error: e.message }", "#1100: 読み直せるまでの秒数を、本文で返さない"],
+  ["lib/blockResize.ts", "const snapped = Math.round((o.origEnd + o.dy / o.pxPerMin) / snap) * snap;", "const snapped = Math.floor((o.origEnd + o.dy / o.pxPerMin) / snap) * snap;", "#1111: 引いた長さを、いつも切り捨てる"],
+  ["lib/blockResize.ts", "const snapped = Math.round((o.origEnd + o.dy / o.pxPerMin) / snap) * snap;", "const snapped = Math.round((o.origEnd + o.dy) / snap) * snap;", "#1111: 引いた量を、px のまま分に足す"],
+  ["lib/blockResize.ts", "return Math.min(dayEnd, Math.max(o.startMin + snap, snapped));", "return Math.min(dayEnd, Math.max(o.startMin, snapped));", "#1111: 始まりまで縮められる(長さ0)"],
+  ["lib/blockResize.ts", "return Math.min(dayEnd, Math.max(o.startMin + snap, snapped));", "return Math.max(o.startMin + snap, Math.min(dayEnd, snapped));", "#1111: 23:50 始まりで、24:00 を越える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

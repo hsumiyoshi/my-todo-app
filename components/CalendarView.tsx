@@ -41,12 +41,15 @@ import { hasSpan } from "@/lib/span";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 import FrameBands, { BAND_NAME_GAP, hasBandsOn, useFrameSettings } from "./FrameBands";
 import { useNow } from "./useNow";
+import { resizedEnd } from "@/lib/blockResize";
 
 export type CalendarMode = "week" | "month";
 
 // 日曜始まり(#285)
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 const isWeekend = (i: number) => i === 0 || i === 6;
+/** 指で下端を引く時、引き始めるまで止める長さ(#1111。日の表示と同じ) */
+const RESIZE_HOLD_MS = 200;
 /** 月表示で1日に出す件数(少なくとも)。超えた分は「+n件」にまとめ、押すとその日を開く */
 const MONTH_CELL_MAX = 3;
 
@@ -458,6 +461,59 @@ function WeekGrid({
     await changeBlock(task, start, end);
   };
 
+  // 下端を引いて長さを変える(#1111。日の表示と同じ決まり。週には引く所が無く、長さを変えられなかった)。
+  // マウスはすぐ引ける。指は 200ms 止めてから引ける(格子を送るつもりで下端に触れた指で、長さが変わらないように)
+  const [resizing, setResizing] = useState<{ id: string; endMin: number } | null>(null);
+  const startResize = (e: React.PointerEvent, task: ApiTask, day: string, startMin: number, origEnd: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let armed = e.pointerType === "mouse";
+    let alive = true;
+    const endAt = (y: number) => resizedEnd({ startMin, origEnd, dy: y - y0, pxPerMin: PX_PER_MIN });
+    const finish = () => {
+      alive = false;
+      if (holdTimer) clearTimeout(holdTimer);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", finish);
+      setResizing(null);
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (!alive) return;
+      if (!armed) {
+        // 止める前に動いた指は、引く操作にしない
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) finish();
+        return;
+      }
+      const endMin = endAt(ev.clientY);
+      setResizing((p) => (p?.id === task.id && p.endMin === endMin ? p : { id: task.id, endMin }));
+    };
+    const onUp = (ev: PointerEvent) => {
+      const done = alive && armed;
+      finish();
+      if (!done) return;
+      // 離した所の click を食べる(列の上で離すと、新しいタスクを書く欄が開いた)
+      suppressClick.current = true;
+      setTimeout(() => (suppressClick.current = false), 200);
+      const endMin = endAt(ev.clientY);
+      if (endMin !== origEnd) void changeBlock(task, toLocalDatetime(day, startMin), toLocalDatetime(day, endMin));
+    };
+    const holdTimer = armed
+      ? null
+      : setTimeout(() => {
+          if (!alive) return;
+          armed = true;
+          navigator.vibrate?.(10);
+          setResizing({ id: task.id, endMin: origEnd });
+        }, RESIZE_HOLD_MS);
+    if (armed) setResizing({ id: task.id, endMin: origEnd });
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", finish);
+  };
+
   // 空いた時間を押すと、その時刻から1時間の枠で新しいタスクを書ける(Googleカレンダーと同じ)
   const [draft, setDraft] = useState<{ day: string; startMin: number } | null>(null);
   const [draftText, setDraftText] = useState("");
@@ -693,14 +749,17 @@ function WeekGrid({
                     );
                   const place = placeOf(task);
                   const color = (STATUS_DOT[place] ?? STATUS_DOT.todo).color;
+                  // 下端を引いている間は、引いた先の長さで描く(#1111)
+                  const sized = resizing?.id === task.id ? resizing.endMin : null;
+                  const shownEnd = sized ?? effEnd;
                   return (
                     <div
                       key={task.id}
-                      className={`cal-block st-${place} ${struckOf(task) ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""}`}
+                      className={`cal-block st-${place} ${struckOf(task) ? "struck" : ""} ${placing?.taskId === task.id ? "placing-src" : ""} ${sized !== null ? "resizing" : ""}`}
                       title={`${formatTime(startMin)}–${formatTime(endMin)} ${task.title}`}
                       style={{
                         top: startMin * PX_PER_MIN,
-                        height: (effEnd - startMin) * PX_PER_MIN - 2,
+                        height: (shownEnd - startMin) * PX_PER_MIN - 2,
                         left: `calc(${area} * ${lane / lanes} + 1px)`,
                         width: `calc(${area} * ${1 / lanes} - 3px)`,
                         borderLeftColor: color,
@@ -739,14 +798,28 @@ function WeekGrid({
                         }
                       }}
                     >
-                      {/* 時刻は格子の位置で分かるので、正時でない始まり(17:15 など)だけ出す */}
-                      {startMin % 60 !== 0 && <span className="cal-block-time">{formatTime(startMin)}</span>}
+                      {/* 時刻は格子の位置で分かるので、正時でない始まり(17:15 など)だけ出す。長さを変えている間は、始まりと終わりを出す */}
+                      {sized !== null ? (
+                        <span className="cal-block-time">
+                          {formatTime(startMin)}–{formatTime(sized)}
+                        </span>
+                      ) : (
+                        startMin % 60 !== 0 && <span className="cal-block-time">{formatTime(startMin)}</span>
+                      )}
                       <span className="cal-block-title">
                         <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
                           <StatusIcon status={place} size={10} />
                         </span>
                         {task.title}
                       </span>
+                      <div
+                        className="cal-block-resize"
+                        title="下端を引いて、長さを変える"
+                        aria-hidden
+                        onPointerDown={(e) => startResize(e, task, day, startMin, effEnd)}
+                        onClick={(e) => e.stopPropagation()}
+                        onContextMenu={(e) => e.preventDefault()}
+                      />
                     </div>
                   );
                 })}

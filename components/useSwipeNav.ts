@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * - 横に流れる帯(候補のトレイ)・入力欄・つかみ・つまみから始めた指(ボタンの上は対象。月のマスは札で埋まっている)
  * 横に動いたと分かった指は、ブラウザに渡さない(右へ払うと「戻る」に取られ、前の画面へ戻った)
  */
-const SKIP = ".unscheduled-tray, input, textarea, select, .drag-grip, .block-resize, .mini-tl, .place-banner";
+const SKIP = ".unscheduled-tray, input, textarea, select, .drag-grip, .block-resize, .cal-block-resize, .mini-tl, .place-banner";
 
 /** 指で予定を運んでいる・置き先を待っている間か(画面に出ている印で見る。週・月は部品の中に状態がある) */
 export function swipeBusy(): boolean {

@@ -8,6 +8,7 @@ import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { placeOf } from "@/lib/place";
+import { resizedEnd } from "@/lib/blockResize";
 import { STATUS_DOT, STATUS_LABELS, type ApiTask } from "./types";
 import { ASSIGNEE_KEY } from "./Sidebar";
 import { useNow } from "./useNow";
@@ -226,7 +227,6 @@ export const INITIAL_SCROLL_HOUR = 6;
 export const PX_PER_MIN = 0.8; // 48px / 時間
 /** 置く・動かす時刻の刻み(長さを変える刻みと同じ15分) */
 export const SNAP_MIN = 15;
-const RESIZE_SNAP_MIN = 15;
 export const DEFAULT_DURATION_MIN = 60;
 
 export function todayLocal(): string {
@@ -561,10 +561,7 @@ export default function TimelinePane({
         }
         return;
       }
-      const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
-      const raw = r.origEnd + deltaMin;
-      const snapped = Math.round(raw / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
-      const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
+      const endMinNew = resizedEnd({ startMin: r.startMin, origEnd: r.origEnd, dy: ev.clientY - r.y0, pxPerMin: PX_PER_MIN, dayEnd: DAY_END_HOUR * 60 });
       setPreview({ id: r.id, endMin: endMinNew });
     };
     const onUp = (ev: PointerEvent) => {
@@ -576,9 +573,7 @@ export default function TimelinePane({
       resizeRef.current = null;
       armSuppressClick();
       if (!r || !armed) return;
-      const deltaMin = (ev.clientY - r.y0) / PX_PER_MIN;
-      const snapped = Math.round((r.origEnd + deltaMin) / RESIZE_SNAP_MIN) * RESIZE_SNAP_MIN;
-      const endMinNew = Math.max(r.startMin + RESIZE_SNAP_MIN, Math.min(snapped, DAY_END_HOUR * 60));
+      const endMinNew = resizedEnd({ startMin: r.startMin, origEnd: r.origEnd, dy: ev.clientY - r.y0, pxPerMin: PX_PER_MIN, dayEnd: DAY_END_HOUR * 60 });
       setPreview(null);
       if (endMinNew !== r.origEnd) {
         patchBlock(r.id, r.startMin, endMinNew - r.startMin);
