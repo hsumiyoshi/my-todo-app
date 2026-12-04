@@ -39,7 +39,7 @@ import {
 import { ALLDAY_ROWS, datedOn, pairOf, type DatedPair } from "@/lib/datedItems";
 import { hasSpan } from "@/lib/span";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
-import FrameBands, { useFrameSettings } from "./FrameBands";
+import FrameBands, { BAND_NAME_GAP, hasBandsOn, useFrameSettings } from "./FrameBands";
 import { useNow } from "./useNow";
 
 export type CalendarMode = "week" | "month";
@@ -581,6 +581,8 @@ function WeekGrid({
           </div>
           {days.map((day) => {
             const blocked = tasks.filter((t) => t.timeBlockStart?.startsWith(day));
+            // 帯がある日は、帯の名前の列(右の細い列)を空け、予定をその手前までにする(#1095)
+            const area = hasBandsOn(frameSettings, day) ? `(100% - ${BAND_NAME_GAP})` : "100%";
             return (
               <div
                 key={day}
@@ -672,8 +674,8 @@ function WeekGrid({
                         style={{
                           top: startMin * PX_PER_MIN,
                           height: (effEnd - startMin) * PX_PER_MIN - 2,
-                          left: `calc(${(lane * 100) / lanes}% + 1px)`,
-                          width: `calc(${100 / lanes}% - 3px)`,
+                          left: `calc(${area} * ${lane / lanes} + 1px)`,
+                          width: `calc(${area} * ${1 / lanes} - 3px)`,
                         }}
                         role="button"
                         tabIndex={0}
@@ -699,8 +701,8 @@ function WeekGrid({
                       style={{
                         top: startMin * PX_PER_MIN,
                         height: (effEnd - startMin) * PX_PER_MIN - 2,
-                        left: `calc(${(lane * 100) / lanes}% + 1px)`,
-                        width: `calc(${100 / lanes}% - 3px)`,
+                        left: `calc(${area} * ${lane / lanes} + 1px)`,
+                        width: `calc(${area} * ${1 / lanes} - 3px)`,
                         borderLeftColor: color,
                         background: `color-mix(in srgb, ${color} ${place === "doing" ? 30 : 15}%, var(--surface))`,
                       }}

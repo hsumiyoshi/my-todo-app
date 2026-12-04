@@ -45,7 +45,7 @@ function ItemMeta({ it, today }: { it: ItemView; today: string }) {
   return (
     <span className="it-meta">
       {it.next && (
-        <span>
+        <span className="it-next" title={`次 ${dayWithDow(it.next.date)} ${it.next.label}`}>
           次 {dayWithDow(it.next.date)} {it.next.label}
         </span>
       )}

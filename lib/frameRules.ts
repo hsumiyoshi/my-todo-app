@@ -270,6 +270,16 @@ export function bandsOn(s: FrameSettings, day: number): DayBand[] {
   return bands.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
 }
 
+/**
+ * タイムラインで、帯の名前を伸ばしてよい長さ(分。#1095)。名前は帯の右の細い列に縦書きで出すので、30分の帯には2字ほどしか入らない。
+ * 名前の列には予定が来ないので、次の帯の始まり(無ければ日の終わり)まで伸ばす。帯が重なる時は、次の帯の名前とぶつからないよう、次の帯の始まりで切る
+ */
+export function bandNameRoom(bands: Pick<DayBand, "startMin">[], i: number): number {
+  const start = bands[i].startMin;
+  const next = bands.find((x) => x.startMin > start);
+  return (next?.startMin ?? 24 * 60) - start;
+}
+
 /** 「1時間20分」「45分」「2日」のように、長さを短く言う */
 export function spanLabel(min: number): string {
   if (min >= 2880) return `${Math.floor(min / 1440)}日`;

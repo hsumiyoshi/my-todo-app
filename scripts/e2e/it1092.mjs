@@ -27,6 +27,16 @@ const car = (await mcp(PRIV, "item_add", { name: "IT1092 車", category: "住ま
 const niece = (await mcp(PRIV, "item_add", { name: "IT1092 姪", category: "家族", kind: "人", what: "IT1092 妹の娘", dates: [{ label: "誕生日", date: "08-01" }] })).item;
 const tax = (await mcp(PRIV, "item_add", { name: "IT1092 税理士", category: "お金", kind: "人", what: "IT1092 確定申告で頼む人", relation: "asNeeded" })).item;
 const plant = (await mcp(PRIV, "item_add", { name: "IT1092 鉢植え", category: "住まいと物", kind: "生き物", what: "IT1092 ベランダのオリーブ" })).item;
+// 長い「今」と、長い題名のタスクの次の日付(差し戻し「見切れているカードが散見される」の再現)
+const LONG = "IT1092 " + "週末に部品を買いに行き、組み立ての続きをして、写真を撮って記録に残す。".repeat(4);
+const robot = (await mcp(PRIV, "item_add", { name: "IT1092 長い物", category: "自分", kind: "計画と決め事", what: LONG, now: LONG, interval_days: 91 })).item;
+const COOKIE = (await fetch(B + "/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) })).headers.get("set-cookie").split(";")[0];
+const longTask = await fetch(`${B}/api/tasks`, {
+  method: "POST",
+  headers: { Cookie: COOKIE, "content-type": "application/json", origin: B },
+  body: JSON.stringify({ title: LONG.slice(0, 120), status: "todo", dueDate: "2099-01-01" }),
+}).then((r) => r.json());
+await mcp(PRIV, "item_link", { task_id: longTask.task.id, item_id: robot.id });
 check("0 道具で関わり方を決めて足せる", mother?.relation === "daily" && tax?.relation === "asNeeded" && car?.relation === null, JSON.stringify([mother?.relation, tax?.relation, car?.relation]));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
@@ -55,6 +65,19 @@ try {
   check("1 どれも無い物は、印を出さない", (await card(p, "IT1092 鉢植え").locator(".it-rel").count()) === 0);
   check("1 カードに、どういう物が出る", (await card(p, "IT1092 車").locator(".it-what").textContent()) === "IT1092 週末に乗る軽自動車");
   check("1 印に、言い直しが付く", (await card(p, "IT1092 母").locator(".it-rel").getAttribute("title"))?.includes("意識して見る"));
+  // カードの中身が、カードの右からはみ出さない(はみ出た所は箱に切られて見えなくなる)
+  const cut = async (page) =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".it-group .it-list")].flatMap((ul) => {
+        const box = ul.getBoundingClientRect();
+        return [...ul.querySelectorAll(".it-row-link, .it-row-link > *, .it-meta > span")]
+          .filter((el) => el.getBoundingClientRect().right > box.right + 1 || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow !== "ellipsis")
+          .map((el) => `${el.className}: ${(el.textContent ?? "").slice(0, 20)}`);
+      })
+    );
+  const pcCut = await cut(p);
+  check("1 カードの中身が、カードの右からはみ出さない", pcCut.length === 0, pcCut.slice(0, 4).join(" | "));
+  check("1 長い「今」は1行で省いて出す", (await card(p, "IT1092 長い物").locator(".it-now").evaluate((el) => getComputedStyle(el).textOverflow)) === "ellipsis");
   await p.screenshot({ path: `${SP}/it1092-list-pc.png`, fullPage: true });
 
   // 2. 項目の画面: 関わり方を見て、直すで決める
@@ -91,6 +114,8 @@ try {
   check("4 スマホで印が画面の中", !!badge && badge.x >= 0 && badge.x + badge.width <= 390, JSON.stringify(badge));
   const what = await card(m.p, "IT1092 車").locator(".it-what").boundingBox();
   check("4 スマホで、どういう物が出る", !!what && what.height > 0 && what.x + what.width <= 390, JSON.stringify(what));
+  const phoneCut = await cut(m.p);
+  check("4 スマホでも、カードの中身がはみ出さない", phoneCut.length === 0, phoneCut.slice(0, 4).join(" | "));
   await m.p.screenshot({ path: `${SP}/it1092-list-phone.png`, fullPage: true });
   await m.p.goto(`${B}/items/${car.id}`);
   await m.p.locator(".it-glance").waitFor({ timeout: 10_000 });

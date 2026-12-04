@@ -205,7 +205,7 @@ import { recurLabel } from "@/lib/recur";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
 import { useWeather, WeatherLine } from "./Weather";
-import FrameBands, { useFrameSettings } from "./FrameBands";
+import FrameBands, { BAND_NAME_GAP, hasBandsOn, useFrameSettings } from "./FrameBands";
 import {
   DragGhost,
   PlaceBanner,
@@ -322,6 +322,9 @@ export default function TimelinePane({
   // テーマの枠(#640 の段2)。その曜日の枠を、予定の後ろに帯で敷く
   const frameSettings = useFrameSettings();
   const [date, setDateState] = useState(initialDate ?? todayLocal());
+  // 帯がある日は、帯の名前の列(右の細い列)を空け、予定をその手前までにする(#1095)
+  const bandGap = hasBandsOn(frameSettings, date) ? ` - ${BAND_NAME_GAP}` : "";
+  const lanesArea = `(100% - 52px${bandGap})`;
   const setDate = (d: string) => {
     setDateState(d);
     onDateChange?.(d);
@@ -1011,7 +1014,7 @@ export default function TimelinePane({
                 top: (startMin - DAY_START_HOUR * 60) * PX_PER_MIN,
                 height: Math.max((endMin - startMin) * PX_PER_MIN, 20),
                 left: "46px",
-                width: "calc(100% - 56px)",
+                width: `calc(100% - 56px${bandGap})`,
               }}
               role="button"
               tabIndex={0}
@@ -1050,8 +1053,8 @@ export default function TimelinePane({
                   style={{
                     top: (startMin - DAY_START_HOUR * 60) * PX_PER_MIN,
                     height: Math.max((endMin - startMin) * PX_PER_MIN, 20),
-                    left: `calc(46px + (100% - 52px) * ${lane / lanes})`,
-                    width: `calc((100% - 52px) * ${1 / lanes} - 4px)`,
+                    left: `calc(46px + ${lanesArea} * ${lane / lanes})`,
+                    width: `calc(${lanesArea} * ${1 / lanes} - 4px)`,
                   }}
                   role="button"
                   tabIndex={0}
@@ -1092,8 +1095,8 @@ export default function TimelinePane({
                 style={{
                   top,
                   height,
-                  left: `calc(46px + (100% - 52px) * ${(lane * width) / 100})`,
-                  width: `calc((100% - 52px) * ${width / 100} - 4px)`,
+                  left: `calc(46px + ${lanesArea} * ${(lane * width) / 100})`,
+                  width: `calc(${lanesArea} * ${width / 100} - 4px)`,
                   borderLeftColor: color,
                   background: `color-mix(in srgb, ${color} ${place === "doing" ? 28 : 13}%, var(--surface))`,
                 }}

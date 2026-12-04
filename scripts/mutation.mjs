@@ -2608,6 +2608,9 @@ const MUTANTS = [
   ["lib/items/store.ts", "relation = ${it.relation}, ", "", "#1092: 関わり方を保存しない"],
   ["lib/items/schema.ts", "  if (!cols.some((c) => c.name === \"relation\")) sqlite.exec(\"ALTER TABLE life_items ADD COLUMN relation TEXT\");\n", "", "#1092: 前からある表に関わり方の欄を足さない"],
   ["lib/items/mcp.ts", "      relation: a.relation,\n", "", "#1092: AI が送った関わり方を受けない"],
+  ["lib/frameRules.ts", "const next = bands.find((x) => x.startMin > start);", "const next = bands.find((x) => x.startMin > start + 60);", "#1095: 帯の名前を、次の帯の始まりを越えて伸ばす"],
+  ["lib/frameRules.ts", "return (next?.startMin ?? 24 * 60) - start;", "return (next?.startMin ?? 23 * 60) - start;", "#1095: 帯の名前を、日の終わりより前で切る"],
+  ["lib/frameRules.ts", "const next = bands.find((x) => x.startMin > start);", "const next = bands.find((x) => x.startMin >= start);", "#1095: 同じ時刻に始まる帯で、名前の長さを0にする"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
