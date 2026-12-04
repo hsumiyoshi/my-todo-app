@@ -3178,6 +3178,17 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 
 
+/* ---- タイムラインを広げる(#1096) ----
+   見出しの「広げる」で、左の一覧と今日の3つをしまい、タイムラインに画面を使う。スマホは下のタブと浮かぶボタンもしまう。
+   印(html.tl-max)はタイムラインの画面にいる間だけ付く。急ぎの知らせ(AlertBand)はしまわない */
+html.tl-max .sidebar,
+html.tl-max .three-banner {
+  display: none;
+}
+.tl-max-btn {
+  white-space: nowrap;
+}
+
 /* ---- モバイル: 画面下のタブとボトムシート(#566)。左下の＋とカメラは、タブの上に浮かべる ---- */
 .tabbar {
   display: none;
@@ -3188,6 +3199,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
      書いている間も変えない。欄を離れた瞬間に部品や余白が動くと、押したボタンの位置がずれて別の物を押す */
   body {
     --tab-lift: 52px;
+  }
+  html.tl-max .tabbar,
+  html.tl-max .capture-fab,
+  html.tl-max .add-fab {
+    display: none;
+  }
+  html.tl-max body {
+    --tab-lift: 0px;
   }
   .tabbar {
     display: grid;

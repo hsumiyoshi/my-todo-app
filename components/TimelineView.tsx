@@ -15,6 +15,10 @@ const MODES: { id: Mode; label: string }[] = [
   { id: "month", label: "月" },
 ];
 const MODE_KEY = "todo:timeline:mode";
+/** 広げた形を端末に覚える(#1096)。開き直しても広げたまま開く */
+const MAX_KEY = "todo:timeline:max";
+/** 広げた時に <html> に付ける印。左の一覧・今日の3つ・スマホの下のタブと浮かぶボタンを、CSS でしまう */
+export const MAX_CLASS = "tl-max";
 const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
@@ -41,6 +45,28 @@ export default function TimelineView() {
   const [editing, setEditing] = useState<ApiTask | null>(null);
   const [mode, setModeState] = useState<Mode>("day");
   const [date, setDate] = useState(todayLocal());
+  // タイムラインを画面いっぱいに広げる(#1096)。この画面にいる間だけ効き、ほかの画面へ移ると外れる
+  const [maxed, setMaxed] = useState(false);
+  useEffect(() => {
+    try {
+      setMaxed(localStorage.getItem(MAX_KEY) === "1");
+    } catch {
+      // 覚えられない端末では、毎回ふつうの大きさで開く
+    }
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle(MAX_CLASS, maxed);
+    return () => document.documentElement.classList.remove(MAX_CLASS);
+  }, [maxed]);
+  const toggleMax = () => {
+    const next = !maxed;
+    setMaxed(next);
+    try {
+      localStorage.setItem(MAX_KEY, next ? "1" : "0");
+    } catch {
+      // 覚えられなくても、今は広げられる
+    }
+  };
 
   // 表示の切り替えは URL(?mode=)と端末に覚える(開き直しても同じ表示で開く)
   useEffect(() => {
@@ -102,6 +128,15 @@ export default function TimelineView() {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="btn small tl-max-btn"
+            aria-pressed={maxed}
+            title={maxed ? "元の大きさに戻す" : "左の一覧と上の帯をしまい、タイムラインを画面いっぱいに広げる"}
+            onClick={toggleMax}
+          >
+            <span aria-hidden="true">{maxed ? "⤡" : "⤢"}</span> {maxed ? "戻す" : "広げる"}
+          </button>
           <AttentionBell />
         </div>
       </div>
