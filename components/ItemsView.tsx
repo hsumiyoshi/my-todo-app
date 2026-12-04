@@ -212,9 +212,12 @@ export default function ItemsView() {
                             <span className={`it-when${it.next!.date < today ? " late" : ""}`}>
                               {dayWithDow(it.next!.date)} <b>{untilLabel(it.next!.date, today)}</b>
                             </span>
-                            <Link href={`/items/${it.id}`} className="it-name">
-                              {it.name}
-                            </Link>
+                            <span className="it-row-head">
+                              <Link href={`/items/${it.id}`} className="it-name">
+                                {it.name}
+                              </Link>
+                              <RelationBadge it={it} />
+                            </span>
                             <span className="it-sub">{it.next!.label}</span>
                           </div>
                           <div className="it-choices">
@@ -252,11 +255,16 @@ export default function ItemsView() {
                       {(allGaps ? gaps : gaps.slice(0, REVIEW_SHOWN)).map((it) => (
                         <li key={it.id} className="it-review-row">
                           <div className="it-review-main">
-                            <Link href={`/items/${it.id}`} className="it-name">
-                              {it.name}
-                            </Link>
+                            <span className="it-row-head">
+                              <Link href={`/items/${it.id}`} className="it-name">
+                                {it.name}
+                              </Link>
+                              <RelationBadge it={it} />
+                            </span>
                             <span className="it-sub">
-                              最後 {sinceLabel(it.lastTouched, today)}・{intervalLabel(it.intervalDays)}・{it.overdueDays}日越え
+                              {/* 間は、関わり方の印に出ている時は繰り返さない */}
+                              最後 {sinceLabel(it.lastTouched, today)}・{relationOf(it)?.key === "interval" ? "" : `${intervalLabel(it.intervalDays)}・`}
+                              {it.overdueDays}日越え
                             </span>
                             {it.nextMove && <span className="it-sub">次の一手: {it.nextMove}</span>}
                           </div>
