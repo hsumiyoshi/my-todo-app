@@ -77,7 +77,14 @@ check("after: it is under 自分で続ける", (await yours.count()) === 1 && Nu
 await yours.click();
 const row = p.locator(".ai-jump-list, [id^=ai-jump-list-]").getByText("NM832 部品を注文する");
 check("after: the 自分で続ける list names the task", (await row.count()) >= 1);
+// 一覧の行は、タスクの画面(モーダル)を開く(#1094)。閉じてから、たたんだ「自分で続ける」の欄を開いて見る
 await row.first().click();
+const modal = p.locator(".task-modal");
+await modal.waitFor({ timeout: 10_000 });
+check("after: the row opens the task modal", (await modal.textContent()).includes("NM832 部品を注文する"));
+await modal.locator(".modal-close").click();
+await modal.waitFor({ state: "detached", timeout: 5_000 });
+await col.locator("button.ai-section-toggle", { hasText: "自分で続ける" }).click();
 const moved = col.locator(`#ai-thread-${task.id}`);
 await moved.waitFor();
 check("after: the thread is still in the 事業AI column, marked as yours", (await moved.getAttribute("class")).includes("phase-yours"), await moved.getAttribute("class"));

@@ -100,9 +100,15 @@ const jumpBtn = col().locator(".ai-jump-item.aside");
 check("the status buttons include あとで", (await jumpBtn.count()) === 1 && /あとで\s*1/.test(await jumpBtn.textContent()), await jumpBtn.textContent().catch(() => ""));
 await jumpBtn.click();
 await p.waitForTimeout(300);
+// 一覧の行は、タスクの画面(モーダル)を開く(#1094。前は、あとでの欄を開いて、その行へ飛んでいた)
 await col().locator(".ai-jump-row", { hasText: "AD998 次のデータ" }).first().click();
-await workThread().waitFor({ timeout: 5000 });
-check("jumping opens the section and the row", (await workThread().isVisible()) && (await col().locator(".ai-aside-row", { hasText: "AD998 次のデータ" }).getAttribute("aria-expanded")) === "true");
+const modal = p.locator(".task-modal");
+await modal.waitFor({ timeout: 10_000 });
+check("a row in the あとで list opens the task modal", (await modal.textContent()).includes("AD998 次のデータ"));
+await modal.locator(".modal-close").click();
+await modal.waitFor({ state: "detached", timeout: 5000 });
+await col().locator(".ai-section-toggle", { hasText: "あとで" }).click();
+await p.waitForTimeout(300);
 check("the AI-turn row says the held turn", /受け取り|作業中/.test(await col().locator(".ai-aside-row", { hasText: "AD998 次のデータ" }).locator(".ai-jump-turn").textContent()));
 await ctx.close();
 

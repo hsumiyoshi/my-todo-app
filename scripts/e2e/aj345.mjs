@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 // AIの画面の上の分類ボタン(#338)を押すと、その分類のタスクを1行ずつ開く(#345)。
-// 1行は番号・題名・短い状況・やり取りの回数。押すと一覧を閉じ、そのやりとりへ飛ぶ。scripts/e2e/run.sh から起動する
+// 1行は番号・題名・短い状況・やり取りの回数。押すと、そのタスクの画面(モーダル)が開く(#1094)。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
@@ -82,27 +82,35 @@ for (const [name, vp] of [["desktop", { width: 1280, height: 800 }], ["phone", {
   const mine = await col.locator(".ai-jump-list .ai-jump-row").allTextContents();
   check(`${name}: あなたの番 lists the report`, mine.length === 1 && mine[0].includes(`#${rep.seq}`) && mine[0].includes("報告"), mine.join(" | "));
 
-  // 行を押すと、一覧を閉じて、そのやりとりへ飛ぶ。上に残した欄の下に隠れない
+  // 行を押すと、そのタスクの画面(モーダル)が開く(#1094。前は下のやりとりへ飛んでいた)。一覧は開いたまま
+  const modal = p.locator(".task-modal");
   await col.locator(".ai-jump-row", { hasText: `#${rep.seq}` }).click();
-  await p.waitForTimeout(1200);
-  check(`${name}: row closes the list`, (await col.locator(".ai-jump-list").count()) === 0);
-  const pos = await p.evaluate((id) => {
-    const el = document.getElementById(`ai-thread-${id}`);
-    const top = el.closest(".ai-col").querySelector(".ai-col-top").getBoundingClientRect().bottom;
-    return { t: Math.round(el.getBoundingClientRect().top), top: Math.round(top), jumped: el.classList.contains("jumped") };
-  }, rep.id);
-  check(`${name}: jumped thread is below the sticky top`, pos.t >= pos.top - 1 && pos.t < vp.height, JSON.stringify(pos));
-  check(`${name}: jumped thread is marked`, pos.jumped, JSON.stringify(pos));
+  await modal.waitFor({ timeout: 10_000 });
+  check(`${name}: row opens the task modal`, (await modal.textContent()).includes("AJ 報告が届いたタスク"));
+  check(`${name}: a one-row list shows no 前へ・次へ`, (await modal.locator(".modal-nav-at").count()) === 0);
+  await modal.locator(".modal-close").click();
+  await modal.waitFor({ state: "detached", timeout: 5_000 });
+  check(`${name}: the list stays open after closing the modal`, (await col.locator(".ai-jump-list").count()) === 1);
 
-  // たたんだ「完了」の行を押すと、欄を開いてから飛ぶ
+  // AIの番の2行目を押すと、その行が開き、前へ・次へで同じ一覧の行へ移れる
+  await btn("AIの番").click();
+  await p.waitForTimeout(300);
+  const aiRows = await col.locator(".ai-jump-list .ai-jump-row").allTextContents();
+  await col.locator(".ai-jump-list .ai-jump-row").nth(1).click();
+  await modal.waitFor({ timeout: 10_000 });
+  check(`${name}: the second row opens at 2 / 2`, (await modal.locator(".modal-nav-at").textContent()) === "2 / 2", aiRows.join(" | "));
+  await modal.getByRole("button", { name: "前のタスクへ" }).click();
+  await p.waitForTimeout(800);
+  check(`${name}: 前へ moves to the first row of the same list`, (await modal.locator(".modal-nav-at").textContent()) === "1 / 2");
+  await modal.locator(".modal-close").click();
+  await modal.waitFor({ state: "detached", timeout: 5_000 });
+
+  // たたんだ「完了」の行も、モーダルで開く
   await btn("完了").click();
   await p.waitForTimeout(300);
   await col.locator(".ai-jump-row", { hasText: `#${fin.seq}` }).click();
-  await p.waitForTimeout(1200);
-  const done = p.locator(`#ai-thread-${fin.id}`);
-  check(`${name}: done section opened and thread shown`, (await done.count()) === 1 && (await done.isVisible()));
-  const dt = await done.evaluate((el) => Math.round(el.getBoundingClientRect().top));
-  check(`${name}: done thread scrolled into view`, dt >= 0 && dt < vp.height, String(dt));
+  await modal.waitFor({ timeout: 10_000 });
+  check(`${name}: a done row opens the task modal`, (await modal.textContent()).includes("AJ 完了したタスク"));
   await p.screenshot({ path: `${SP}/aj345-${name}-jump.png` });
   await ctx.close();
 }
