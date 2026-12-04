@@ -9040,12 +9040,9 @@ div.ai-col-active {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
-/* 一覧から飛んだ先のやりとり。見出しが上に残した欄の下に隠れないようにし、少しの間だけ枠で示す */
+/* 番号から開いて、やりとりへ動かす時に、見出しが上に残した欄の下に隠れないようにする(一覧の行はモーダルを開く。#1094) */
 .ai-thread {
   scroll-margin-top: calc(var(--ai-top-h, 0px) + 8px);
-}
-.ai-thread.jumped {
-  box-shadow: 0 0 0 3px var(--accent);
 }
 .ai-count {
   font-variant-numeric: tabular-nums;
