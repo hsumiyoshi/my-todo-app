@@ -29,7 +29,7 @@ const tax = (await mcp(PRIV, "item_add", { name: "IT1092 税理士", category: "
 const plant = (await mcp(PRIV, "item_add", { name: "IT1092 鉢植え", category: "住まいと物", kind: "生き物", what: "IT1092 ベランダのオリーブ" })).item;
 // 日付が近い物(毎日関わる)と、間が空いている物(間から読む)。2回目の差し戻し「日付が近い物・間が空いている物には出ないのね」
 const jst = (n) => new Date(Date.now() + 9 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
-const grandma = (await mcp(PRIV, "item_add", { name: "IT1092 祖母", category: "家族", kind: "人", what: "IT1092 母の母", relation: "daily", dates: [{ label: "誕生日", date: jst(3).slice(5) }] })).item;
+const grandma = (await mcp(PRIV, "item_add", { name: "IT1092 おばあちゃん", category: "家族", kind: "人", what: "IT1092 父方の祖母", relation: "daily", dates: [{ label: "誕生日", date: jst(3).slice(5) }] })).item;
 const friend = (await mcp(PRIV, "item_add", { name: "IT1092 古い友だち", category: "人づきあい", kind: "人", interval_days: 14 })).item;
 await mcp(PRIV, "item_mark", { item_id: friend.id, date: jst(-30), note: "会った" });
 // 長い「今」と、長い題名のタスクの次の日付(差し戻し「見切れているカードが散見される」の再現)
@@ -67,7 +67,7 @@ try {
   check("1 間は様子の行で繰り返さない", carText.split("1か月ごと").length === 2, carText);
   check("1 日付だけの物は「日付が来たら」", (await card(p, "IT1092 姪").locator(".it-rel.rel-dates").textContent()) === "日付が来たら");
   check("1 必要な時だけ", (await card(p, "IT1092 税理士").locator(".it-rel.rel-as-needed").textContent()) === "必要な時だけ");
-  const soonRow = p.locator(".it-review.soon .it-review-row").filter({ hasText: "IT1092 祖母" });
+  const soonRow = p.locator(".it-review.soon .it-review-row").filter({ hasText: "IT1092 おばあちゃん" });
   check("1 日付が近い物の行にも、関わり方の印が出る", (await soonRow.locator(".it-rel.rel-daily").textContent()) === "毎日関わる", grandma?.id);
   const gapRow = p.locator(".it-review.gap .it-review-row").filter({ hasText: "IT1092 古い友だち" });
   const gapSub = (await gapRow.locator(".it-sub").first().textContent()) ?? "";
