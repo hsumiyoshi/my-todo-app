@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AttentionBell from "./AttentionBell";
 import TradeChart, { type Floor } from "./TradeChart";
 import { agoLabel, holdLabel, jstShort, money, orderLabel, priceText, reasonLabel, sideLabel, signed, tradeStats } from "./tradeFormat";
@@ -18,13 +18,17 @@ import type { BoardSymbol, EquityPoint, MarketNotes, Review, Trade, TradeSummary
  * - 売買の行は、押した行と閉じる行だけを描き直す(行が数百あっても、押すたびに全部を描き直さない)
  */
 
-type Part<T> = { data: T | null; at: number | null; stale: boolean; error: string };
+/** retryIn: サーバーを読む回数の上限で、自動で読み直すまでの秒数(#1100) */
+type Part<T> = { data: T | null; at: number | null; stale: boolean; error: string; retryIn?: number };
 const EMPTY = { data: null, at: null, stale: false, error: "" };
+/** 上限に当たった区画を、自動で読み直す回数(#1100) */
+export const AUTO_RETRIES = 2;
 
-async function readPart<T>(part: string, query = ""): Promise<Part<T>> {
+async function readPart<T>(part: string, query = ""): Promise<Part<T> & { retryAfter?: number }> {
   const res = await fetch(`/api/trade/${part}${query}`).catch(() => null);
-  const body = (await res?.json().catch(() => null)) as { data?: T; at?: number; stale?: boolean; error?: string } | null;
-  if (!res?.ok || !body || body.data === undefined) return { ...EMPTY, error: body?.error ?? "読めませんでした。電波を確かめてください" };
+  const body = (await res?.json().catch(() => null)) as { data?: T; at?: number; stale?: boolean; error?: string; retryAfter?: number } | null;
+  if (!res?.ok || !body || body.data === undefined)
+    return { ...EMPTY, error: body?.error ?? "読めませんでした。電波を確かめてください", retryAfter: typeof body?.retryAfter === "number" ? body.retryAfter : undefined };
   return { data: body.data, at: body.at ?? null, stale: !!body.stale, error: "" };
 }
 
@@ -32,6 +36,7 @@ const tone = (pct: number | null | undefined, warn: number | null | undefined) =
   typeof pct === "number" && typeof warn === "number" && pct <= warn ? " warn" : "";
 
 function Stale({ p, loading = false }: { p: Part<unknown>; loading?: boolean }) {
+  if (p.retryIn) return <p className="tr-note tr-retry">サーバーを読む回数が上限です(1分に6回まで)。{p.retryIn}秒ほどで、自動で読み直します</p>;
   if (loading && !p.data) return <p className="tr-note">読んでいます…</p>;
   if (p.error) return <p className="tr-error">{p.error}</p>;
   if (p.stale) return <p className="tr-note">サーバーを読む回数が上限のため、少し前に読んだ物を出しています</p>;
@@ -99,14 +104,26 @@ export default function TradeView({ connected }: { connected: boolean }) {
   const [openTrade, setOpenTrade] = useState<string | null>(null);
   const toggleTrade = useCallback((id: string) => setOpenTrade((cur) => (cur === id ? null : id)), []);
 
+  // 自動の読み直しの時計。ページを離れたら止める
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+
   const load = useCallback(() => {
     if (!connected) return;
-    // 届いた区画から出す。読み直しの時は、新しい物が届くまで前の物を出したままにする
-    const run = <T,>(name: string, query: string, set: (v: Part<T>) => void) => {
-      setWaiting((w) => [...w, name]);
-      void readPart<T>(name, query)
-        .then(set)
-        .finally(() => setWaiting((w) => w.filter((x) => x !== name)));
+    // 届いた区画から出す。読み直しの時は、新しい物が届くまで前の物を出したままにする。
+    // 読めなかった時も、前に出していた物は消さない(#1100)
+    // サーバーを読む回数の上限に当たった区画は、空きが出る頃に自動で読み直す(#1100。前は「1分ほど待って読み直して」と出すだけだった)
+    const run = <T,>(name: string, query: string, set: React.Dispatch<React.SetStateAction<Part<T>>>, attempt = 0) => {
+      if (attempt === 0) setWaiting((w) => [...w, name]);
+      void readPart<T>(name, query).then(({ retryAfter, ...p }) => {
+        if (retryAfter && attempt < AUTO_RETRIES) {
+          set((prev) => ({ ...prev, error: "", retryIn: retryAfter }));
+          timers.current.push(window.setTimeout(() => run(name, query, set, attempt + 1), retryAfter * 1000 + 500));
+          return;
+        }
+        set((prev) => (p.error && prev.data ? { ...prev, error: p.error, retryIn: undefined } : p));
+        setWaiting((w) => w.filter((x) => x !== name));
+      });
     };
     run<TradeSummary>("summary", "", setSummary);
     run<EquityPoint[]>("equity", "?days=30", setEquity);
