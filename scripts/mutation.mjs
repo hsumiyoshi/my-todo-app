@@ -2611,6 +2611,12 @@ const MUTANTS = [
   ["lib/frameRules.ts", "const next = bands.find((x) => x.startMin > start);", "const next = bands.find((x) => x.startMin > start + 60);", "#1095: 帯の名前を、次の帯の始まりを越えて伸ばす"],
   ["lib/frameRules.ts", "return (next?.startMin ?? 24 * 60) - start;", "return (next?.startMin ?? 23 * 60) - start;", "#1095: 帯の名前を、日の終わりより前で切る"],
   ["lib/frameRules.ts", "const next = bands.find((x) => x.startMin > start);", "const next = bands.find((x) => x.startMin >= start);", "#1095: 同じ時刻に始まる帯で、名前の長さを0にする"],
+  ["lib/trade/client.ts", "  deals: 120_000,", "  deals: 60_000,", "#1100: 約定を1分で古くする"],
+  ["lib/trade/client.ts", "  equity: 300_000,", "  equity: 60_000,", "#1100: 有効証拠金の推移を1分で古くする"],
+  ["lib/trade/client.ts", "  reviews: 300_000,", "  reviews: 60_000,", "#1100: AI の見解を1分で古くする"],
+  ["lib/trade/client.ts", "  notes: 300_000,", "  notes: 60_000,", "#1100: 会議の情報を1分で古くする"],
+  ["lib/trade/client.ts", "const wait = Math.max(1, Math.ceil((Math.min(...calls) + 60_000 - now) / 1000));", "const wait = 60;", "#1100: 読み直せるまでを、いつも60秒と言う"],
+  ["app/api/trade/[part]/route.ts", "{ error: e.message, retryAfter: e.retryAfter }", "{ error: e.message }", "#1100: 読み直せるまでの秒数を、本文で返さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
