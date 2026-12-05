@@ -67,7 +67,7 @@ export interface WelcomeCard {
   /** 済んでいない、あなたの締切(過ぎた物と、今日から3日以内) */
   due: (WelcomeTask & { dueDate: string })[];
   /** 前の利用で、最後に触っていたタスク(済んだ物を除く。新しい順に3件) */
-  touched: (WelcomeTask & { status: string; digest: string | null; touchedAt: string })[];
+  touched: (WelcomeTask & { status: string; digest: string | null; note: string | null; touchedAt: string })[];
 }
 
 /** 日付に日数を足す(YYYY-MM-DD) */
@@ -111,8 +111,8 @@ export function welcomeCard(now: Date = new Date(), today: string = now.toLocale
   );
   // 前の利用で触ったタスク: 人間の記録の新しい順。離れた時刻より前で、14日以内
   const touchedFrom = new Date(Date.parse(gap.since) - 14 * 86_400_000).toISOString();
-  const touched = db.all<{ id: string; seq: number | null; title: string; status: string; ai_digest: string | null; at: string }>(
-    sql`SELECT t.id, t.seq, t.title, t.status, t.ai_digest, a.at FROM
+  const touched = db.all<{ id: string; seq: number | null; title: string; status: string; ai_digest: string | null; resume_note: string | null; at: string }>(
+    sql`SELECT t.id, t.seq, t.title, t.status, t.ai_digest, t.resume_note, a.at FROM
           (SELECT task_id, MAX(created_at) AS at FROM activity_log
             WHERE actor = 'human' AND created_at <= ${gap.since} AND created_at >= ${touchedFrom}
             GROUP BY task_id) a
@@ -132,6 +132,8 @@ export function welcomeCard(now: Date = new Date(), today: string = now.toLocale
       title: r.title,
       status: r.status,
       digest: r.ai_digest?.split("\n")[0]?.trim() || null,
+      // タスクのしおり(#1122 の B)。あれば、AI の要約より先に出す
+      note: r.resume_note,
       touchedAt: r.at,
     })),
   };

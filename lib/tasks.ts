@@ -1407,6 +1407,9 @@ export function createTask(
     recurFrom: opts.recurFrom ?? null,
     aiDigest: null,
     aiDigestAt: null,
+    resumeNote: null,
+    resumeNoteAt: null,
+    resumeNoteBy: null,
     sourceTaskId: opts.sourceTaskId ?? null,
     steps: stepsColumn(input.steps),
     // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)
