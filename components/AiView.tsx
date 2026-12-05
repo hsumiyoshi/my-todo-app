@@ -9,6 +9,7 @@ import { JobRunsChip, JobRunsPanel, useJobRuns } from "./JobRuns";
 import CommentBody from "./CommentBody";
 import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { backAtLabel } from "@/lib/asideRule";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS, aiRunLabel } from "@/lib/aiRun";
 import { usePolling } from "./usePolling";
 import PrepForm from "./PrepForm";
@@ -156,18 +157,8 @@ function newClientId(): string {
   }
 }
 
-/** 「あとで」から戻る時刻(#998)。今日・明日はそう書き、それより先は日付で書く */
-function backAt(iso?: string): string {
-  if (!iso) return "次の朝";
-  const d = new Date(iso);
-  const day = (x: Date) => x.toLocaleDateString("sv-SE");
-  const today = new Date();
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
-  if (day(d) === day(today)) return `今日 ${hm} `;
-  if (day(d) === day(tomorrow)) return `明日 ${hm} `;
-  return `${d.getMonth() + 1}/${d.getDate()} ${hm} `;
-}
+/** 「あとで」から戻る時刻(#998)。タスクの窓でも使う(#1138。lib/asideRule.ts) */
+const backAt = (iso?: string) => backAtLabel(iso);
 
 /** 誰の番かを1つの言葉で出す(英語の状態名と印を並べていた) */
 /** 状況の一覧の1行に出す、短い状況(#345)。長い文は、やりとりの枠の turnLabel で読む */

@@ -733,13 +733,35 @@ textarea {
 
 .modal-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 6px 7px;
   margin-bottom: 12px;
 }
 
 .modal-head .task-id {
   font-size: var(--fs-sm);
+}
+/* 窓の「あとで」(#1138)。上の操作の並び(ピン・作業モード)に置く。しまっている間は、戻る時刻と「戻す」を出す */
+.modal-aside {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.modal-aside.on {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.modal-aside .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.modal-aside-note {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 /* 相談用にコピー(#435)。番号の横に、押せる大きさの文字のボタンで置く */
@@ -13062,6 +13084,11 @@ body {
   }
   .task-modal:has(.modal-nav) .modal-head {
     margin-top: 54px;
+  }
+  /* 前へ/次へが無い時も、見出しの行(番号・ピン・あとで)を上の帯(#906 の A5)の下に出す。
+     帯が行を覆い、ピンも押せなかった(#1138 で「あとで」を足した時に見つけた) */
+  .task-modal:not(:has(.modal-nav)) .modal-head {
+    margin-top: 48px;
   }
   .hand-over .hand-over-btn {
     min-height: 44px;
