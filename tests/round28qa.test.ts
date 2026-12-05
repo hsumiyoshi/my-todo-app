@@ -16,7 +16,6 @@ import {
   listDigests,
   markProcessed,
   MAX_LEN,
-  pendingCount,
   receiveSegments,
   getConversation,
   searchConversations,
@@ -56,7 +55,8 @@ test("R28-Q 聞き取り: 送り直しだけの送りでは、会話の最後の
   assert.equal(b.added, 0);
   assert.equal(b.conversationId, a.conversationId);
   assert.equal(getConversation(a.conversationId!, later(101))!.lastAt, T0.toISOString(), "送り直しで last_at を進めない");
-  assert.equal(pendingCount(later(GAP_SEC + 1)), 1, "最初の文から2分で区切れる");
+  // #1131 から、区切れた下書きは Omi の会話を待ってから聞き取りAIに回す。区切れる時刻は今のまま
+  assert.equal(getConversation(a.conversationId!, later(GAP_SEC + 1))!.state, "closed", "最初の文から2分で区切れる");
 });
 
 test("R28-Q 聞き取り: is_user は true の時だけ本人の声にする(文字の \"false\" や 1 は本人にしない)", () => {

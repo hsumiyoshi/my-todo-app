@@ -15,6 +15,7 @@ import {
   closeIdle,
   copyKeptInto,
   deleteConversation,
+  DRAFT_WAIT_SEC,
   digestContext,
   getConversation,
   GAP_SEC,
@@ -103,12 +104,15 @@ test("区切る: 2分黙ると会話を閉じ、次の文は新しい会話に�
   reset();
   const a = receiveSegments({ segments: [seg("g1", "一つ目の会話")] }, T0);
   assert.equal(pendingCount(later(GAP_SEC - 1)), 0, "2分たつまでは処理待ちにしない");
-  assert.equal(pendingCount(later(GAP_SEC + 1)), 1);
+  // #1131: 区切れた下書きは、Omi の会話が届くのを待つ。届かないまま DRAFT_WAIT_SEC たてば、聞き取りAIに回す
+  assert.equal(getConversation(a.conversationId!, later(GAP_SEC + 1))!.state, "closed");
+  assert.equal(pendingCount(later(GAP_SEC + 1)), 0, "Omi の会話を待つ");
+  assert.equal(pendingCount(later(DRAFT_WAIT_SEC + 1)), 1);
   const b = receiveSegments({ segments: [seg("g2", "二つ目の会話")] }, later(GAP_SEC + 5));
   assert.notEqual(b.conversationId, a.conversationId);
   assert.equal(getConversation(a.conversationId!, later(GAP_SEC + 6))!.state, "closed");
   assert.equal(getConversation(b.conversationId!, later(GAP_SEC + 6))!.state, "open");
-  assert.deepEqual(pendingConversations(5, later(GAP_SEC + 6)).map((c) => c.id), [a.conversationId]);
+  assert.deepEqual(pendingConversations(5, later(DRAFT_WAIT_SEC + 1)).map((c) => c.id), [a.conversationId]);
   assert.deepEqual(listConversations(10, later(GAP_SEC + 6)).map((c) => c.id), [b.conversationId, a.conversationId], "一覧は新しい順");
   // 誰も読まないまま、受け口だけが続けて受けても区切る
   reset();
@@ -166,7 +170,8 @@ test("全文を読めるのは、聞き取りAIとプライベートAIだけ", (
 
 test("MCP: 聞き取りAIだけが区切れた会話を読み、要約を残せる", async () => {
   reset();
-  const { conversationId } = receiveSegments({ segments: [seg("m1", "MCPで読む会話")] }, new Date(Date.now() - (GAP_SEC + 10) * 1000));
+  // Omi の会話が届かないまま、待つ時間(#1131)も過ぎた下書き
+  const { conversationId } = receiveSegments({ segments: [seg("m1", "MCPで読む会話")] }, new Date(Date.now() - (DRAFT_WAIT_SEC + GAP_SEC + 10) * 1000));
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>>();
   const server = { registerTool: (name: string, _meta: unknown, fn: never) => tools.set(name, fn) };
   const call = (actor: string, name: string, args: Record<string, unknown> = {}) => {

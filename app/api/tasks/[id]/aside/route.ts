@@ -1,9 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { clearAside, setAside } from "@/lib/aside";
+import { asideItems, clearAside, setAside } from "@/lib/aside";
 import { ValidationError } from "@/lib/tasks";
 
 type Params = { params: Promise<{ id: string }> };
+
+/**
+ * しまっているか(#1138)。タスクの窓が「あとで」と「戻す」のどちらを出すかに使う。
+ * しまった後に誰かが書いた・次の朝になった物は、しまっていない(null)。人間の画面だけ
+ */
+export async function GET(req: NextRequest, { params }: Params) {
+  const actor = authenticateApi(req);
+  if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (actor !== "human") return NextResponse.json({ error: "「あとで」は人間の画面だけが読みます" }, { status: 403 });
+  const { id } = await params;
+  return NextResponse.json({ aside: asideItems([id]).get(id) ?? null });
+}
 
 /**
  * AI の画面の「あとで」にしまう(#998)。AI か人間が書くか、次の朝(7時)になると戻る。

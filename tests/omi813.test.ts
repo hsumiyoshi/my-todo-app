@@ -1,6 +1,7 @@
 /**
  * #813 聞き取り: Omi が会話の終わりに送る要約(Memory Creation Webhook)も受け、聞き取りの画面に出す。
  * 人間は「Omi の要約のほうが精度がいいと思うので、そっちに寄せて」と頼んだ。聞き取りAIがやる事を拾う働きは残す。
+ * #1131 で、送りの全文も残し、Omi の会話1つを聞き取りの1件にした(時刻の重なりで結ぶのはやめた。下書きの取り込みは tests/voice1131.test.ts)。
  * 会話の中身は、試しに作った物だけを使う
  */
 import "./setup";
@@ -15,26 +16,22 @@ import { getVoiceDb } from "../lib/voice/db";
 import {
   copyKeptInto,
   deleteConversation,
-  deleteOmiSummary,
-  GAP_SEC,
   getConversation,
   isOmiConversation,
   listConversations,
   markProcessed,
   OMI_LIMITS,
-  OMI_MARGIN_SEC,
-  omiOnlySummaries,
   pendingConversations,
   receiveOmiConversation,
   receiveSegments,
   searchConversations,
   setKeep,
   webhookKey,
+  type VoiceConversation,
 } from "../lib/voice/store";
 import { registerVoiceTools } from "../lib/voice/mcp";
 import { POST as omiRoute } from "../app/api/voice/omi/route";
 import { GET as listRoute } from "../app/api/voice/route";
-import { DELETE as summaryDeleteRoute } from "../app/api/voice/summaries/[id]/route";
 
 const T0 = new Date("2031-05-01T09:00:00Z");
 const at = (sec: number) => new Date(T0.getTime() + sec * 1000);
@@ -52,7 +49,10 @@ const memory = (id: string, fromSec: number, toSec: number, structured: Record<s
   created_at: iso(toSec + 5),
   started_at: iso(fromSec),
   finished_at: iso(toSec),
-  transcript_segments: [{ text: "全文は残さない", speaker: "SPEAKER_00", speakerId: 0, is_user: true, start: 0, end: 1 }],
+  transcript_segments: [
+    { text: "水筒を出しておいて", speaker: "SPEAKER_00", speakerId: 0, is_user: true, start: 0, end: 2 },
+    { text: "雨具もいるね", speaker: "SPEAKER_01", speakerId: 1, speaker_name: "Speaker 1", is_user: false, start: 3, end: 5 },
+  ],
   structured: {
     title: "遠足の持ち物",
     overview: "金曜の遠足に、水筒と雨具を持たせる話をした",
@@ -66,12 +66,12 @@ const memory = (id: string, fromSec: number, toSec: number, structured: Record<s
   discarded: false,
   ...extra,
 });
-/** こちらの会話を1つ作る(sec の時刻に1文ずつ届く) */
-const conversation = (prefix: string, secs: number[]) => {
-  let id: number | null = null;
-  for (const s of secs) id = receiveSegments({ segments: [seg(`${prefix}-${s}`, `${prefix} の ${s} 秒の文`)] }, at(s)).conversationId;
-  return id!;
+/** Omi の会話の1件(全文つき) */
+const row = (omiId: string, now = at(100_000)): VoiceConversation | null => {
+  const r = getVoiceDb().get<{ id: number }>(sql`SELECT id FROM voice_conversations WHERE omi_id = ${omiId}`);
+  return r ? getConversation(r.id, now) : null;
 };
+const omiOf = (omiId: string) => row(omiId)!.omi[0];
 
 test("見分ける: 会話ができた時の送りと、即時送信の送り", () => {
   assert.ok(isOmiConversation(memory("m", 0, 60)));
@@ -81,11 +81,27 @@ test("見分ける: 会話ができた時の送りと、即時送信の送り", 
   assert.ok(!isOmiConversation(null));
 });
 
-test("受ける: 要約・やる事・予定を残し、全文は残さない。同じ id は書き直す", () => {
+test("受ける: 要約・やる事・予定と全文を、Omi の会話の1件に残す。時刻は録った時刻。同じ id は書き直す", () => {
   reset();
-  const r = receiveOmiConversation(memory("omi-1", 0, 300), at(400));
+  const r = receiveOmiConversation(memory("omi-1", 0, 300), at(4000));
   assert.ok(r.stored && r.id);
-  const [o] = omiOnlySummaries({});
+  const c = row("omi-1")!;
+  assert.equal(c.id, r.id);
+  assert.equal(c.source, "omi");
+  assert.equal(c.state, "closed", "聞き取りAIの要約を待つ");
+  assert.deepEqual([c.startedAt, c.lastAt], [iso(0), iso(300)], "届いた時刻(4000秒)でなく、録った時刻");
+  assert.ok(c.omiText);
+  assert.deepEqual(
+    c.segments!.map((s) => [s.text, s.speaker, s.isUser, s.receivedAt]),
+    [
+      ["水筒を出しておいて", "SPEAKER_00", true, iso(0)],
+      ["雨具もいるね", "Speaker 1", false, iso(3)],
+    ],
+    "全文も残す(#1131)。名前があれば名前、文の時刻は会話の始まりからの秒"
+  );
+  assert.equal(c.chars, "水筒を出しておいて".length + "雨具もいるね".length);
+  const o = c.omi[0];
+  assert.equal(c.omi.length, 1);
   assert.equal(o.omiId, "omi-1");
   assert.equal(o.title, "遠足の持ち物");
   assert.equal(o.emoji, "🎒");
@@ -94,32 +110,43 @@ test("受ける: 要約・やる事・予定を残し、全文は残さない。
   assert.deepEqual(o.events, [{ title: "遠足", start: "2031-05-09T00:00:00.000Z", duration: 360, description: "雨なら延期" }]);
   assert.equal(o.startedAt, iso(0));
   assert.equal(o.finishedAt, iso(300));
-  const cols = getVoiceDb().all<{ name: string }>(sql`SELECT name FROM pragma_table_info('voice_omi_summaries')`).map((c) => c.name);
-  assert.ok(!cols.some((c) => /transcript|segment/.test(c)), "全文の列を持たない");
-  const raw = JSON.stringify(getVoiceDb().all(sql`SELECT * FROM voice_omi_summaries`));
-  assert.ok(!raw.includes("全文は残さない"), "全文の文が、どの列にも入らない");
 
-  // 作り直した要約は、同じ id で届く
-  const again = receiveOmiConversation(memory("omi-1", 0, 300, { title: "遠足の持ち物(直し)", action_items: [] }), at(500));
+  // 作り直した会話は、同じ id で届く。要約も全文も書き直す
+  const again = receiveOmiConversation(
+    memory("omi-1", 0, 300, { title: "遠足の持ち物(直し)", action_items: [] }, { transcript_segments: [{ text: "直した全文", is_user: true, start: 1, end: 2 }] }),
+    at(5000)
+  );
   assert.equal(again.id, r.id, "同じ行を書き直す");
-  const list = omiOnlySummaries({});
-  assert.equal(list.length, 1);
-  assert.equal(list[0].title, "遠足の持ち物(直し)");
-  assert.deepEqual(list[0].actionItems, []);
-  assert.equal(list[0].receivedAt, at(500).toISOString());
+  const c2 = row("omi-1")!;
+  assert.equal(listConversations(50, at(6000)).length, 1);
+  assert.equal(c2.omi[0].title, "遠足の持ち物(直し)");
+  assert.deepEqual(c2.omi[0].actionItems, []);
+  assert.equal(c2.omi[0].receivedAt, at(5000).toISOString());
+  assert.deepEqual(c2.segments!.map((s) => s.text), ["直した全文"]);
+  // 要約の無い送り(料金の枠を使い切って、要約が後回しの時)では、前の要約を消さない
+  receiveOmiConversation({ id: "omi-1", started_at: iso(0), finished_at: iso(300), transcript_segments: [{ text: "後回しの全文", start: 0, end: 1 }] }, at(6000));
+  assert.equal(omiOf("omi-1").title, "遠足の持ち物(直し)");
+  assert.deepEqual(row("omi-1")!.segments!.map((s) => s.text), ["後回しの全文"]);
 });
 
-test("受ける: Omi が捨てた会話は消す。中身の無い送りは残さない。id の無い送りは断る", () => {
+test("受ける: Omi が捨てた会話は、手の付いていない物なら消す。中身の無い送りは残さない。id の無い送りは断る", () => {
   reset();
   receiveOmiConversation(memory("omi-d", 0, 60), at(100));
-  assert.equal(omiOnlySummaries({}).length, 1);
-  assert.deepEqual(receiveOmiConversation(memory("omi-d", 0, 60, {}, { discarded: true }), at(200)), { stored: false, id: null });
-  assert.equal(omiOnlySummaries({}).length, 0, "前に残した要約も消す");
+  assert.ok(row("omi-d"));
+  assert.deepEqual(receiveOmiConversation(memory("omi-d", 0, 60, {}, { discarded: true }), at(200)), { stored: false, id: null, reason: "discarded" });
+  assert.equal(row("omi-d"), null, "前に残した会話も消す");
+  assert.equal(getVoiceDb().all(sql`SELECT * FROM voice_omi_summaries`).length, 0);
+  // 聞き取りAIが要約した会話は、Omi が捨てても会話を残す(タスクが付いている)。Omi の要約だけ消す
+  const kept = receiveOmiConversation(memory("omi-done", 1000, 1060), at(1100)).id!;
+  markProcessed(kept, { title: "要約", summary: "要約した", task_ids: ["t-1"] }, "ai:claude-code:voice", at(1200));
+  assert.equal(receiveOmiConversation(memory("omi-done", 1000, 1060, {}, { discarded: true }), at(1300)).id, kept);
+  assert.equal(row("omi-done")!.omi.length, 0);
+  assert.equal(row("omi-done")!.summary, "要約した");
   assert.deepEqual(
     receiveOmiConversation({ id: "omi-empty", started_at: iso(0), finished_at: iso(10), structured: { title: "", overview: "  ", action_items: [], events: [] } }, at(20)),
-    { stored: false, id: null }
+    { stored: false, id: null, reason: "empty" }
   );
-  assert.equal(omiOnlySummaries({}).length, 0);
+  assert.equal(row("omi-empty"), null);
   assert.throws(() => receiveOmiConversation({ structured: { title: "id が無い" } }), /id/);
   assert.throws(() => receiveOmiConversation({ segments: [] }), /structured/);
 });
@@ -136,7 +163,7 @@ test("受ける: 長い文は切って残す。数が多い物は上限まで。
     }, { started_at: "壊れた時刻", created_at: iso(5), finished_at: null }),
     at(100)
   );
-  const [o] = omiOnlySummaries({});
+  const o = omiOf("omi-long");
   assert.equal(o.title!.length, OMI_LIMITS.title);
   assert.equal(o.overview!.length, OMI_LIMITS.overview);
   assert.equal(o.actionItems.length, OMI_LIMITS.items - 1, "上限で切ってから、題の無い物を捨てる");
@@ -151,6 +178,7 @@ test("受ける: 長い文は切って残す。数が多い物は上限まで。
   );
   assert.equal(o.startedAt, iso(5), "始まりが読めなければ、作った時刻を使う");
   assert.equal(o.finishedAt, iso(5), "終わりが無ければ、始まりと同じ");
+  assert.equal(row("omi-long")!.startedAt, iso(5));
 });
 
 test("受ける: Omi のアプリの結果も残す(apps_response と apps_results の両方を読む)", () => {
@@ -159,122 +187,66 @@ test("受ける: Omi のアプリの結果も残す(apps_response と apps_resul
     memory("omi-app", 0, 60, {}, { apps_response: [{ app_id: "notes", content: "## 見出し\n- 細かいまとめ" }, { app_id: "empty", content: "" }], apps_results: ["文字だけの結果"] }),
     at(100)
   );
-  const [o] = omiOnlySummaries({});
-  assert.deepEqual(o.apps, [
+  assert.deepEqual(omiOf("omi-app").apps, [
     { app: "notes", content: "## 見出し\n- 細かいまとめ" },
     { app: null, content: "文字だけの結果" },
   ]);
 });
 
-test("結ぶ: 時刻の重なる会話に、Omi の要約が付く。重ならない会話には付かない", () => {
+test("探す: 全文に無い言葉でも、その会話の Omi の要約にあれば見つかる。ほかの会話の要約では拾わない", () => {
   reset();
-  const a = conversation("a", [0, 30, 60]); // 0〜60秒
-  const b = conversation("b", [600, 630]); // 10分後に区切れた次の会話
-  receiveOmiConversation(memory("omi-a", 5, 70), at(200));
-  receiveOmiConversation(memory("omi-b", 600, 640, { title: "買い物" }), at(700));
-  const ca = getConversation(a, at(800))!;
-  const cb = getConversation(b, at(800))!;
-  assert.deepEqual(ca.omi.map((o) => o.omiId), ["omi-a"]);
-  assert.deepEqual(cb.omi.map((o) => o.omiId), ["omi-b"]);
-  assert.deepEqual(listConversations(50, at(800)).map((c) => [c.id, c.omi.map((o) => o.omiId)]), [
-    [b, ["omi-b"]],
-    [a, ["omi-a"]],
-  ]);
-  assert.deepEqual(omiOnlySummaries({}), [], "会話に付いた要約は、要約だけの会話に出さない");
-});
-
-test("結ぶ: こちらの時刻は届いた時刻なので、前後に少し幅を持たせる。幅は区切りの間より短い", () => {
-  assert.ok(OMI_MARGIN_SEC < GAP_SEC, "隣の会話の要約まで拾わない");
-  reset();
-  const a = conversation("m", [100, 160]);
-  // Omi の終わりが、こちらの始まりの少し前(届くのが遅れた分)
-  receiveOmiConversation(memory("omi-before", 0, 100 - OMI_MARGIN_SEC), at(300));
-  // 幅を1秒こえて前
-  receiveOmiConversation(memory("omi-too-early", 0, 100 - OMI_MARGIN_SEC - 1), at(300));
-  // こちらの終わりの少し後に始まる
-  receiveOmiConversation(memory("omi-after", 160 + OMI_MARGIN_SEC, 400), at(500));
-  receiveOmiConversation(memory("omi-too-late", 160 + OMI_MARGIN_SEC + 1, 400), at(500));
-  assert.deepEqual(getConversation(a, at(600))!.omi.map((o) => o.omiId).sort(), ["omi-after", "omi-before"]);
-  assert.deepEqual(omiOnlySummaries({}).map((o) => o.omiId).sort(), ["omi-too-early", "omi-too-late"]);
-});
-
-test("結ぶ: Omi が2つの会話をまとめた要約は、両方の会話に付く", () => {
-  reset();
-  const a = conversation("p", [0, 30]);
-  const b = conversation("q", [300, 330]);
-  receiveOmiConversation(memory("omi-both", 0, 330), at(400));
-  assert.deepEqual(getConversation(a, at(500))!.omi.map((o) => o.omiId), ["omi-both"]);
-  assert.deepEqual(getConversation(b, at(500))!.omi.map((o) => o.omiId), ["omi-both"]);
-});
-
-test("要約だけの会話: 言葉と日付で絞れる。残す印の絞りでは出さない", () => {
-  reset();
-  receiveOmiConversation(memory("omi-x", 0, 60, { title: "歯医者の予約", overview: "来週の火曜に歯医者" }), at(100));
-  receiveOmiConversation(memory("omi-y", 86_400 * 3, 86_400 * 3 + 60, { title: "車の点検", overview: "オイル交換の話" }), at(86_400 * 3 + 100));
-  assert.deepEqual(omiOnlySummaries({ q: "歯医者" }).map((o) => o.omiId), ["omi-x"]);
-  assert.deepEqual(omiOnlySummaries({ q: "オイル 交換" }).map((o) => o.omiId), ["omi-y"], "要約の中の言葉も探す。全部の言葉が入る物");
-  assert.deepEqual(omiOnlySummaries({ q: "歯医者 オイル" }), []);
-  assert.deepEqual(omiOnlySummaries({ q: "100%" }), [], "% はただの文字");
-  assert.deepEqual(omiOnlySummaries({ from: "2031-05-04" }).map((o) => o.omiId), ["omi-y"]);
-  assert.deepEqual(omiOnlySummaries({ to: "2031-05-01" }).map((o) => o.omiId), ["omi-x"]);
-  assert.deepEqual(omiOnlySummaries({}).map((o) => o.omiId), ["omi-y", "omi-x"], "新しい順");
-  assert.deepEqual(omiOnlySummaries({ kept: true }), []);
-  assert.throws(() => omiOnlySummaries({ from: "5/1" }), /from/);
-});
-
-test("探す: 会話の全文に無い言葉でも、重なる Omi の要約にあれば見つかる", () => {
-  reset();
-  const a = conversation("s", [0, 30]);
-  const b = conversation("t", [600, 630]);
-  receiveOmiConversation(memory("omi-s", 0, 30, { title: "町内会", overview: "回覧板を隣に回す" }), at(100));
-  receiveOmiConversation(memory("omi-far", 2000, 2100, { overview: "回覧板の別の話" }), at(2200));
-  assert.deepEqual(searchConversations({ q: "回覧板" }, at(3000)).map((c) => c.id), [a], "重ならない要約の言葉では、会話を拾わない");
+  const a = receiveOmiConversation(memory("omi-s", 0, 30, { title: "町内会", overview: "回覧板を隣に回す" }), at(100)).id;
+  const b = receiveOmiConversation(memory("omi-far", 2000, 2100, { title: "別の話", overview: "回覧板の別の話" }, { transcript_segments: [{ text: "買い物の話", start: 0, end: 1 }] }), at(2200)).id;
+  assert.deepEqual(searchConversations({ q: "回覧板" }, at(3000)).map((c) => c.id), [b, a], "録った時刻の新しい順");
   assert.deepEqual(searchConversations({ q: "町内会" }, at(3000)).map((c) => c.id), [a], "題名でも見つかる");
-  assert.deepEqual(searchConversations({ q: "t の 600" }, at(3000)).map((c) => c.id), [b], "全文で探すのは今のまま");
-  assert.deepEqual(omiOnlySummaries({ q: "回覧板" }).map((o) => o.omiId), ["omi-far"]);
+  assert.deepEqual(searchConversations({ q: "町内会 買い物" }, at(3000)), [], "全部の言葉が、同じ会話に入る物");
+  assert.deepEqual(searchConversations({ q: "買い物" }, at(3000)).map((c) => c.id), [b], "全文で探すのは今のまま");
+  const hit = searchConversations({ q: "回覧板" }, at(3000)).find((c) => c.id === a)!;
+  assert.deepEqual(
+    hit.hits?.map((h) => h.field),
+    ["summary"],
+    "Omi の要約に当たった所を返す"
+  );
+  assert.deepEqual(searchConversations({ q: "回覧板", kept: true }, at(3000)), []);
 });
 
-test("消す: 会話を消すと、重なる Omi の要約も消える。要約だけの会話は1件ずつ消せる", () => {
+test("消す: Omi の会話を消すと、要約も消え、送り直されても作り直さない", () => {
   reset();
-  const a = conversation("d", [0, 30]);
-  receiveOmiConversation(memory("omi-del", 0, 30), at(100));
+  const a = receiveOmiConversation(memory("omi-del", 0, 30), at(100)).id!;
   receiveOmiConversation(memory("omi-keep", 5000, 5060), at(5100));
   assert.ok(deleteConversation(a));
   const left = getVoiceDb().all<{ omi_id: string }>(sql`SELECT omi_id FROM voice_omi_summaries`).map((r) => r.omi_id);
   assert.deepEqual(left, ["omi-keep"], "消したつもりの話を、要約に残さない");
-  const [only] = omiOnlySummaries({});
-  assert.ok(deleteOmiSummary(only.id));
-  assert.ok(!deleteOmiSummary(only.id));
-  assert.deepEqual(omiOnlySummaries({}), []);
+  assert.equal(getVoiceDb().all(sql`SELECT * FROM voice_segments WHERE conversation_id = ${a}`).length, 0);
+  assert.deepEqual(receiveOmiConversation(memory("omi-del", 0, 30), at(200)), { stored: false, id: null, reason: "deleted" });
+  assert.equal(row("omi-del"), null);
+  assert.ok(!deleteConversation(a), "2回は消せない");
 });
 
-test("残す: 残す会話のバックアップの写しに、重なる Omi の要約も入れる。2つの会話にまたがる要約は1回", () => {
+test("残す: 残す会話のバックアップの写しに、その会話の Omi の要約も入れる", () => {
   reset();
-  const a = conversation("k", [0, 30]);
-  const b = conversation("l", [300, 330]);
-  conversation("n", [5000, 5030]);
-  receiveOmiConversation(memory("omi-span", 0, 330, { title: "またがる要約" }), at(400));
+  const a = receiveOmiConversation(memory("omi-span", 0, 330, { title: "残す要約" }), at(400)).id!;
   receiveOmiConversation(memory("omi-other", 5000, 5030, { title: "残さない要約" }), at(5100));
   setKeep(a, true);
-  setKeep(b, true);
   const file = path.join(tempDir("voice-omi-kept-"), "copy.db");
   new Database(file).close();
-  assert.equal(copyKeptInto(file), 2);
+  assert.equal(copyKeptInto(file), 1);
   const out = new Database(file, { readonly: true });
   try {
-    assert.deepEqual(out.prepare("SELECT title FROM voice_kept_omi").all(), [{ title: "またがる要約" }]);
+    assert.deepEqual(out.prepare("SELECT title FROM voice_kept_omi").all(), [{ title: "残す要約" }]);
+    assert.deepEqual(
+      (out.prepare("SELECT text FROM voice_kept_segments ORDER BY id").all() as { text: string }[]).map((r) => r.text),
+      ["水筒を出しておいて", "雨具もいるね"],
+      "Omi の全文も残す"
+    );
   } finally {
     out.close();
   }
 });
 
-test("MCP: 聞き取りAIは、読む会話に付いた Omi の要約も読める。ほかのAIは今のまま読めない", async () => {
+test("MCP: 聞き取りAIは、Omi の会話を全文と要約つきで読める。ほかのAIは今のまま読めない", async () => {
   reset();
-  const now = Date.now();
-  const id = receiveSegments({ segments: [seg("mcp-1", "MCP で読む会話")] }, new Date(now - (GAP_SEC + 30) * 1000)).conversationId!;
-  receiveOmiConversation(
-    memory("omi-mcp", 0, 0, { title: "MCP の要約" }, { started_at: new Date(now - (GAP_SEC + 40) * 1000).toISOString(), finished_at: new Date(now - (GAP_SEC + 20) * 1000).toISOString() })
-  );
+  const id = receiveOmiConversation(memory("omi-mcp", 0, 60, { title: "MCP の要約" }), at(100)).id!;
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>>();
   const server = { registerTool: (name: string, _meta: unknown, fn: never) => tools.set(name, fn) };
   const call = (actor: string, name: string, args: Record<string, unknown> = {}) => {
@@ -282,8 +254,14 @@ test("MCP: 聞き取りAIは、読む会話に付いた Omi の要約も読め�
     registerVoiceTools(server as never, { actor: () => actor });
     return tools.get(name)!(args);
   };
-  const pending = JSON.parse((await call("ai:claude-code:voice", "voice_pending")).content[0].text) as { conversations: { id: number; omi: { title: string }[] }[] };
-  assert.deepEqual(pending.conversations.map((c) => [c.id, c.omi.map((o) => o.title)]), [[id, ["MCP の要約"]]]);
+  const pending = JSON.parse((await call("ai:claude-code:voice", "voice_pending")).content[0].text) as {
+    conversations: { id: number; source: string; omi: { title: string }[]; segments: { text: string }[] }[];
+  };
+  assert.deepEqual(
+    pending.conversations.map((c) => [c.id, c.source, c.omi.map((o) => o.title), c.segments.length]),
+    [[id, "omi", ["MCP の要約"], 2]],
+    "Omi の会話は、届いたらすぐ聞き取りAIに回す"
+  );
   const got = JSON.parse((await call("ai:claude-code:private", "voice_get", { id })).content[0].text) as { conversation: { omi: unknown[] } };
   assert.equal(got.conversation.omi.length, 1);
   for (const actor of ["ai:claude-code:app-dev", "ai:claude-code:haruki"]) {
@@ -296,7 +274,7 @@ test("MCP: 聞き取りAIは、読む会話に付いた Omi の要約も読め�
   assert.deepEqual(pendingConversations(), []);
 });
 
-test("口: 同じ送り先で2つの送りを受け、空の返事を返す。鍵が違えば断る。画面の口は人間だけ", async () => {
+test("口: 同じ送り先で2つの送りを受け、空の返事を返す。鍵が違えば断る。一覧に Omi の会話も並ぶ", async () => {
   reset();
   const key = webhookKey();
   const post = (k: string, body: unknown) =>
@@ -310,29 +288,24 @@ test("口: 同じ送り先で2つの送りを受け、空の返事を返す。�
   assert.equal((await post("wrong", memory("omi-r0", 0, 10))).status, 401);
   const live = await post(key, { segments: [seg("rt-1", "即時送信の文")], session_id: "u1" });
   assert.equal(live.status, 200);
-  const mem = await post(key, memory("omi-r1", -3600, -3500, { title: "口から届いた要約" }));
+  // 1時間前に録った会話(本体に録りためた物)が、今届いた
+  const hourAgo = (sec: number) => new Date(Date.now() - sec * 1000).toISOString();
+  const mem = await post(key, memory("omi-r1", 0, 0, { title: "口から届いた要約" }, { started_at: hourAgo(3600), finished_at: hourAgo(3500) }));
   assert.equal(mem.status, 200);
   assert.deepEqual(await mem.json(), {}, "message を返すと Omi が通知にするので、空で返す");
   assert.equal((await post(key, { id: "", structured: { title: "x" } })).status, 400);
 
-  const req = (url: string, headers: Record<string, string> = {}, method = "GET") => new NextRequest(`http://localhost${url}`, { method, headers });
-  const list = (await (await listRoute(req("/api/voice"))).json()) as { conversations: { preview: string }[]; omiOnly: { id: number; title: string }[] };
-  assert.equal(list.conversations[0].preview, "即時送信の文");
-  assert.deepEqual(list.omiOnly.map((o) => o.title), ["口から届いた要約"], "要約だけの会話は omiOnly に返す");
-  const sid = list.omiOnly[0].id;
-  const params = (id: string) => ({ params: Promise.resolve({ id }) });
-  process.env.API_TOKEN = "vc-813";
-  try {
-    const ai = { authorization: "Bearer vc-813", "x-actor-id": "claude-code:voice" };
-    assert.equal((await summaryDeleteRoute(req(`/api/voice/summaries/${sid}`, ai, "DELETE"), params(String(sid)))).status, 403, "AIは消せない");
-  } finally {
-    delete process.env.API_TOKEN;
-  }
-  assert.equal((await summaryDeleteRoute(req("/api/voice/summaries/abc", {}, "DELETE"), params("abc"))).status, 404);
-  assert.equal((await summaryDeleteRoute(req(`/api/voice/summaries/${sid}`, {}, "DELETE"), params(String(sid)))).status, 200);
-  assert.equal((await summaryDeleteRoute(req(`/api/voice/summaries/${sid}`, {}, "DELETE"), params(String(sid)))).status, 404);
-  const kept = (await (await listRoute(req("/api/voice?kept=1"))).json()) as { omiOnly: unknown[] };
-  assert.deepEqual(kept.omiOnly, []);
+  const req = (url: string) => new NextRequest(`http://localhost${url}`);
+  const list = (await (await listRoute(req("/api/voice"))).json()) as { conversations: { preview: string; source: string; omi: { title: string }[] }[]; omiOnly?: unknown };
+  assert.deepEqual(
+    list.conversations.map((c) => [c.source, c.omi[0]?.title ?? c.preview]),
+    [
+      ["live", "即時送信の文"],
+      ["omi", "口から届いた要約"],
+    ],
+    "録った時刻の新しい順。Omi の会話も同じ一覧に入る"
+  );
+  assert.equal(list.omiOnly, undefined, "前の omiOnly は無くした");
 });
 
 test("口: 会話ができた時の送りは全文を付けてくるので、即時送信より大きくても受ける。上限を超えれば断る", async () => {
@@ -340,12 +313,12 @@ test("口: 会話ができた時の送りは全文を付けてくるので、即
   const key = webhookKey();
   const post = (body: string) =>
     omiRoute(new NextRequest(`http://localhost/api/voice/omi?key=${encodeURIComponent(key)}`, { method: "POST", headers: { "content-type": "application/json" }, body }));
-  const long = memory("omi-big", 0, 7200, {}, { transcript_segments: [{ text: "あ".repeat(1_500_000), is_user: true, start: 0, end: 7200 }] });
+  const long = memory("omi-big", 0, 7200, {}, { transcript_segments: Array.from({ length: 400 }, (_, i) => ({ text: "あ".repeat(4000), is_user: true, start: i * 18, end: i * 18 + 18 })) });
   assert.equal((await post(JSON.stringify(long))).status, 200, "1MB を超えても、会話の送りなら受ける");
-  assert.equal(omiOnlySummaries({}).length, 1);
+  assert.equal(row("omi-big")!.chars, 400 * 4000, "2時間の会話の全文を残す");
   const huge = memory("omi-huge", 0, 7200, {}, { transcript_segments: [{ text: "あ".repeat(3_000_001), is_user: true, start: 0, end: 7200 }] });
   assert.equal((await post(JSON.stringify(huge))).status, 413);
-  assert.equal(omiOnlySummaries({}).length, 1, "断った送りは残さない");
+  assert.equal(row("omi-huge"), null, "断った送りは残さない");
   const bigLive = JSON.stringify({ segments: [seg("big", "x".repeat(1_000_001))] });
   assert.equal((await post(bigLive)).status, 413, "即時送信の上限は今のまま");
 });
@@ -353,6 +326,7 @@ test("口: 会話ができた時の送りは全文を付けてくるので、即
 test("受ける: 終わりが始まりより前に書かれていても、前後を入れ替えて残す", () => {
   reset();
   receiveOmiConversation(memory("omi-swap", 300, 0), at(400));
-  const [o] = omiOnlySummaries({});
+  const o = omiOf("omi-swap");
   assert.deepEqual([o.startedAt, o.finishedAt], [iso(0), iso(300)]);
+  assert.deepEqual([row("omi-swap")!.startedAt, row("omi-swap")!.lastAt], [iso(0), iso(300)]);
 });

@@ -39,7 +39,10 @@ const since = (screen: NewsScreen, now: Date) => seenAt(screen) ?? new Date(now.
 
 function voiceNews(after: string): number {
   const db = getVoiceDb();
-  const conversations = db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM voice_conversations WHERE started_at > ${after}`)!.n;
+  // 届いた時刻で数える(#1131。本体に録りためた会話は、録った時刻が前でも、届いた時が新着)。取り込んだ下書きは数えない
+  const conversations = db.get<{ n: number }>(
+    sql`SELECT COUNT(*) AS n FROM voice_conversations WHERE COALESCE(created_at, started_at) > ${after} AND state != 'merged'`
+  )!.n;
   const digests = db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM voice_digests WHERE created_at > ${after}`)!.n;
   return conversations + digests;
 }
