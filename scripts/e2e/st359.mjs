@@ -24,6 +24,9 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
 const p = await ctx.newPage();
+// 今日の3つは、夜(22時〜翌4時)に「今日をしめる」へ変わる(画面の時計で決める。lib/todayThree.ts の dayOf)。
+// 夜に流すと朝の札が無く落ちていたので、画面の時計を今日の昼(UTC 10時 = 日本 19時)に留める
+await p.clock.setFixedTime(new Date(`${today}T10:00:00Z`));
 const errors = [];
 p.on("pageerror", (e) => errors.push(String(e)));
 
