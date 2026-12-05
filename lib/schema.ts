@@ -46,6 +46,10 @@ export const tasks = sqliteTable("tasks", {
   /** AIが保つ要約・現状(最大3行)。人間の題名・説明とは別に持ち、一覧には1行目を出す */
   aiDigest: text("ai_digest"),
   aiDigestAt: text("ai_digest_at"),
+  /** タスクのしおり(#1122 の B): 「次にやる事」の1行と、書いた時刻・書いた人(human か ai:…) */
+  resumeNote: text("resume_note"),
+  resumeNoteAt: text("resume_note_at"),
+  resumeNoteBy: text("resume_note_by"),
   /** 写真の取り込み(#239)から作ったタスクの、元の取り込みのタスクID */
   sourceTaskId: text("source_task_id"),
   /** 手順(#666)。人間がやる動作を、やる順に並べた JSON の配列。無い時は NULL。AI が人間に渡すタスクには必ず書く(lib/stepRules.ts) */

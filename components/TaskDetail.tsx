@@ -2,6 +2,7 @@
 
 import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
+import ResumeNote from "./ResumeNote";
 import { continuesReport, isSentComment } from "./continueReport";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -235,10 +236,13 @@ export default function TaskDetail({
   initial,
   onClose,
   work = false,
+  onTaskChange,
 }: {
   id: string;
   initial?: ApiTask;
   onClose?: () => void;
+  /** 開いているタスクが替わった・読み直した時に知らせる(窓を閉じる時に、しおりを聞くかを決める。#1122 の B) */
+  onTaskChange?: (task: ApiTask | null) => void;
   /** 作業モード(#743)。手順・説明・コメントを上に、設定は下にたたむ(app/work) */
   work?: boolean;
 }) {
@@ -247,6 +251,11 @@ export default function TaskDetail({
   const [task, setTask] = useState<ApiTask | null>(initial ?? null);
   const taskRef = useRef(task);
   taskRef.current = task;
+  const onTaskChangeRef = useRef(onTaskChange);
+  onTaskChangeRef.current = onTaskChange;
+  useEffect(() => {
+    onTaskChangeRef.current?.(task);
+  }, [task]);
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
   const comments = useMemo(() => {
@@ -1388,6 +1397,14 @@ export default function TaskDetail({
         placeholder="タスク名"
         minHeight={0}
       />
+      {/* タスクのしおり(#1122 の B)。「次にやる事」の1行を、題名のすぐ下に出す。間が空いて開いた時に、まず読めるように */}
+      {task && !work && (
+        <ResumeNote
+          task={task}
+          // しおりの欄だけを替える(書きかけの題名や説明を、読み直した値で消さない)
+          onSaved={(t) => setTask((cur) => (cur ? { ...cur, resumeNote: t.resumeNote, resumeNoteAt: t.resumeNoteAt, resumeNoteBy: t.resumeNoteBy } : cur))}
+        />
+      )}
       {/* 手順(#666)。人間がやる動作を、題名のすぐ下に、番号つきで出す。AI が人間に渡すタスクには、必ず書かせる(lib/stepRules.ts)。
           手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
           直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い)。

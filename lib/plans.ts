@@ -15,8 +15,37 @@ import { taskDeps, tasks, type TaskRow } from "./schema";
 
 type Row = Pick<
   TaskRow,
-  "id" | "seq" | "title" | "status" | "parentId" | "assigneeType" | "assigneeId" | "claimedBy" | "dueDate" | "scheduledDate" | "createdAt" | "recur" | "recurFrom"
+  | "id"
+  | "seq"
+  | "title"
+  | "status"
+  | "parentId"
+  | "assigneeType"
+  | "assigneeId"
+  | "claimedBy"
+  | "dueDate"
+  | "scheduledDate"
+  | "createdAt"
+  | "recur"
+  | "recurFrom"
+  | "reportedAt"
+  | "waitingFor"
+  | "updatedAt"
 >;
+
+/**
+ * 段が、誰の何を待って止まっているか(#1122 の C「計画の現在地」)。
+ * report = AI が報告し、人間が選ぶのを待っている / question = AI の質問に、人間が答えるのを待っている(判断待ち) /
+ * other = ほかの人や会社の返事を待っている(他者待ち)。止まっていなければ null
+ */
+export type WaitingOn = "report" | "question" | "other";
+export function waitingOnOf(r: Pick<Row, "status" | "reportedAt" | "waitingFor">): WaitingOn | null {
+  if (r.status === "done" || r.status === "archived") return null;
+  if (r.status === "doing" && r.reportedAt) return "report";
+  if (r.status === "waiting") return "question";
+  if (r.waitingFor) return "other";
+  return null;
+}
 
 export interface PlanStep {
   id: string;
@@ -34,6 +63,10 @@ export interface PlanStep {
   blocked: boolean;
   /** 済んでいない前提の番号(ID)。この段の前提が、どれで解けるかを見る(#878) */
   openPrereqs: string[];
+  /** 誰の何を待って止まっているか(#1122 の C)。止まっていなければ null */
+  waitingOn: WaitingOn | null;
+  /** 他者待ちの時の、待っている相手 */
+  waitingFor: string | null;
 }
 
 export interface RunningPlan {
@@ -53,6 +86,12 @@ export interface RunningPlan {
   after: PlanStep | null;
   /** 段の一覧(作った順) */
   steps: PlanStep[];
+  /**
+   * 計画の現在地(#1122 の C)。止まっている段(あなたの番 → 他者待ちの順)と、計画のどれかが最後に動いた時刻。
+   * 間が空いても、どこで止まっていて、どれだけ動いていないかが分かるように
+   */
+  stuck: PlanStep[];
+  lastMovedAt: string | null;
 }
 
 const columns = {
@@ -69,6 +108,9 @@ const columns = {
   createdAt: tasks.createdAt,
   recur: tasks.recur,
   recurFrom: tasks.recurFrom,
+  reportedAt: tasks.reportedAt,
+  waitingFor: tasks.waitingFor,
+  updatedAt: tasks.updatedAt,
 };
 
 const isDone = (s: string) => s === "done";
@@ -100,6 +142,12 @@ export function stepPositions(parentIds: string[]): Map<string, { step: number; 
 }
 
 /** 段の並びから計画を組み立てる。走っていない(全部済み・1件だけ)なら null */
+/** 止まっている段。あなたの番(報告・質問)を先に、他者待ちを後に。同じ中は段の順 */
+export function stuckSteps(steps: PlanStep[]): PlanStep[] {
+  const rank: Record<WaitingOn, number> = { report: 0, question: 0, other: 1 };
+  return steps.filter((s) => s.waitingOn !== null).sort((a, b) => rank[a.waitingOn!] - rank[b.waitingOn!] || a.step - b.step);
+}
+
 function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[], prereq: Map<string, string[]>, statusOf: Map<string, string>, parent?: Row): RunningPlan | null {
   if (list.length < 2 && kind !== "parent") return null;
   const done = list.filter((s) => isDone(s.status)).length;
@@ -120,6 +168,8 @@ function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[
       const st = statusOf.get(p);
       return st !== undefined && st !== "done" && st !== "archived";
     }),
+    waitingOn: waitingOnOf(n),
+    waitingFor: waitingOnOf(n) === "other" ? n.waitingFor : null,
   }));
   for (const s of steps) s.blocked = s.openPrereqs.length > 0;
   const open = steps.filter((s) => !isDone(s.status));
@@ -143,6 +193,8 @@ function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[
     next: next ?? null,
     after: null,
     steps,
+    stuck: stuckSteps(steps),
+    lastMovedAt: [...list, ...(parent ? [parent] : [])].reduce<string | null>((m, r) => (r.updatedAt && (!m || r.updatedAt > m) ? r.updatedAt : m), null),
   };
   plan.after = plan.next ? afterStep(plan, plan.next.id) : null;
   return plan;

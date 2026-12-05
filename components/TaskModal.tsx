@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import TaskDetail from "./TaskDetail";
+import { saveResumeNote } from "./ResumeNote";
+import { RESUME_NOTE_MAX, shouldPromptNote } from "@/lib/resumeNoteRules";
 import { isTopLayer, modalLayer, popLayer, pushLayer, TOAST_CLEAR_EVENT } from "./taskActions";
 import type { ApiTask } from "./types";
 
@@ -32,6 +34,66 @@ export default function TaskModal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  // しおり(#1122 の B): 作業中のタスクを閉じる時に、「次にやる事」を1行だけ聞く(飛ばせる)
+  const taskRef = useRef<ApiTask | null>(initial ?? null);
+  const openedAtRef = useRef(Date.now());
+  const [notePrompt, setNotePrompt] = useState(false);
+  const [noteText, setNoteText] = useState("");
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const today = () => new Date().toLocaleDateString("sv-SE");
+  const skipKey = (taskId: string) => `resume-skip:${taskId}`;
+  const wouldPrompt = (): boolean => {
+    const t = taskRef.current;
+    if (!t) return false;
+    let skippedToday = false;
+    try {
+      skippedToday = localStorage.getItem(skipKey(t.id)) === today();
+    } catch {
+      // 覚えられない端末では、毎回聞く
+    }
+    return shouldPromptNote({ status: t.status, assigneeType: t.assigneeType, openedAtMs: openedAtRef.current, nowMs: Date.now(), noteAt: t.resumeNoteAt, skippedToday });
+  };
+  /** 閉じる。しおりを聞く時は、閉じずに聞く。聞いている最中にもう一度閉じたら、飛ばして閉じる */
+  const requestClose = () => {
+    if (!notePromptRef.current && wouldPrompt()) {
+      setNoteText(taskRef.current?.resumeNote ?? "");
+      setNoteError(null);
+      setNotePrompt(true);
+      return;
+    }
+    onCloseRef.current();
+  };
+  const notePromptRef = useRef(notePrompt);
+  notePromptRef.current = notePrompt;
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+  const wouldPromptRef = useRef(wouldPrompt);
+  wouldPromptRef.current = wouldPrompt;
+  const skipNote = () => {
+    const t = taskRef.current;
+    try {
+      if (t) localStorage.setItem(skipKey(t.id), today());
+    } catch {
+      // 覚えられなくても閉じる
+    }
+    onCloseRef.current();
+  };
+  const keepNote = async () => {
+    const t = taskRef.current;
+    if (!t || !noteText.trim()) return;
+    setNoteBusy(true);
+    const r = await saveResumeNote(t.id, noteText);
+    setNoteBusy(false);
+    if ("error" in r) return setNoteError(r.error);
+    onCloseRef.current();
+  };
+  // 前へ/次へで別のタスクに替わったら、開いた時刻を数え直す
+  useEffect(() => {
+    openedAtRef.current = Date.now();
+    setNotePrompt(false);
+  }, [id]);
+
   // 開いた時点で前の画面のトーストを消す(モーダルの中身の上に残って読む邪魔になる)
   useEffect(() => {
     window.dispatchEvent(new CustomEvent(TOAST_CLEAR_EVENT));
@@ -45,7 +107,7 @@ export default function TaskModal({
     // Escape は一番上の層だけで受ける(重ねて開いた2枚・小窓とモーダルがどちらも閉じていた)。
     // 日本語の変換中の Escape では閉じない(変換中の文字が消えた)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229 && isTopLayer(layer)) onCloseRef.current();
+      if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229 && isTopLayer(layer)) requestCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -209,10 +271,12 @@ export default function TaskModal({
       // (110px → 70px → 50px と短くしてきた。続けて次のタスクへ移る時に重かった)
       const avg = e.timeStamp > startT ? dy / (e.timeStamp - startT) : 0;
       const speed = Math.max(velocity, avg);
-      if (atTop && (dy > CLOSE_DISTANCE || (dy > FLICK_DISTANCE && speed > FLICK_VELOCITY))) {
+      if (atTop && (dy > CLOSE_DISTANCE || (dy > FLICK_DISTANCE && speed > FLICK_VELOCITY)) && !wouldPromptRef.current()) {
         panel.style.transform = "translateY(100%)";
         setTimeout(() => onCloseRef.current(), 120);
       } else {
+        // しおりを聞く時は、窓を戻してから聞く(払って下へ送った窓の上には出せない)
+        if (atTop && (dy > CLOSE_DISTANCE || (dy > FLICK_DISTANCE && speed > FLICK_VELOCITY))) requestCloseRef.current();
         panel.style.transform = "translateY(0)";
         // アニメーション完了後にtransformを完全に外す。残しておくと(単位行列でも)
         // パネルがfixed要素のcontaining blockになり、iOSでキーボード上の
@@ -240,7 +304,7 @@ export default function TaskModal({
     <div
       className="modal-overlay"
       ref={overlayRef}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
     >
       <div className="modal-panel task-modal" ref={panelRef}>
         {/* 右上の道具(前へ/次へと ×)は、窓を送っても上に留める(#899。左の欄を送ると、× が上へ消えて閉じられなかった) */}
@@ -270,13 +334,40 @@ export default function TaskModal({
               )}
             </div>
           )}
-          <button className="modal-close" aria-label="閉じる" onClick={onClose}>
+          <button className="modal-close" aria-label="閉じる" onClick={requestClose}>
             ×
           </button>
         </div>
         <div className="modal-grip" />
         {/* 開くタスクが替わったら作り直す(前のタスクの編集・触った欄が残り、開いた先に書き込まれた) */}
-        <TaskDetail key={id} id={id} initial={initial} onClose={onClose} />
+        <TaskDetail key={id} id={id} initial={initial} onClose={onClose} onTaskChange={(t) => (taskRef.current = t)} />
+        {/* しおりを聞く(#1122 の B)。作業中のタスクを20秒以上開いて閉じる時だけ。飛ばすと、今日はこのタスクで聞かない */}
+        {notePrompt && (
+          <div className="note-prompt" role="dialog" aria-label="しおりを残す">
+            <p className="note-prompt-q">次にやる事を、1行残しますか?</p>
+            <p className="note-prompt-hint">次に開いた時、窓の一番上に出ます</p>
+            <input
+              className="resume-note-input"
+              value={noteText}
+              maxLength={RESUME_NOTE_MAX}
+              autoFocus
+              placeholder="例: 見積りは2社まで集めた。次は3社目に電話する"
+              onChange={(e) => setNoteText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) void keepNote();
+              }}
+            />
+            {noteError && <p className="resume-note-error">{noteError}</p>}
+            <div className="note-prompt-actions">
+              <button type="button" className="btn primary" disabled={noteBusy || !noteText.trim()} onClick={keepNote}>
+                残して閉じる
+              </button>
+              <button type="button" className="btn" disabled={noteBusy} onClick={skipNote}>
+                飛ばす
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

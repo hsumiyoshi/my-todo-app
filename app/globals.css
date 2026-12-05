@@ -1664,6 +1664,77 @@ textarea.title-input {
 }
 
 /* ホームの「走っている計画」(#214) */
+/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、ホームの一番上に出す */
+.welcome-back {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.welcome-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.welcome-title {
+  font-weight: 700;
+}
+.welcome-since {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.welcome-close {
+  margin-left: auto;
+}
+.welcome-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+}
+.welcome-list dt {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.welcome-list dd {
+  margin: 0;
+  min-width: 0;
+}
+.welcome-list ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+.welcome-list li {
+  overflow-wrap: anywhere;
+}
+.welcome-task {
+  text-align: left;
+}
+.welcome-meta {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.welcome-digest {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+@media (max-width: 480px) {
+  .welcome-list {
+    grid-template-columns: 1fr;
+  }
+  .welcome-list dd {
+    margin-bottom: 4px;
+  }
+}
+
 .plans-strip {
   margin-bottom: 12px;
   padding: 8px 12px;
@@ -1673,6 +1744,33 @@ textarea.title-input {
   background: var(--surface);
 }
 
+/* 計画の現在地(#1122 の C): 止まっている段と、最後に動いた日 */
+.plan-now {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: -4px 0 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.plan-stuck {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.plan-stuck-item.yours {
+  color: var(--accent);
+  font-weight: 600;
+}
+.plan-stuck-more {
+  color: var(--text-3);
+}
+.plan-moved.idle {
+  color: var(--danger);
+  font-weight: 600;
+}
 .plans-strip-head {
   display: inline-flex;
   align-items: center;
@@ -6152,6 +6250,89 @@ button.horizon-head {
   color: var(--ai-text);
 }
 /* 詳細: 題の下に全行を出す */
+/* タスクのしおり(#1122 の B)。「次にやる事」の1行を、題名のすぐ下に出す */
+.resume-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+}
+.resume-note-label {
+  font-weight: 700;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+}
+.resume-note-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resume-note-meta {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.resume-note.editing {
+  flex-direction: column;
+  align-items: stretch;
+}
+.resume-note-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+.resume-note-actions,
+.note-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.resume-note-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+.resume-note-add {
+  display: inline-block;
+  margin: 2px 0 8px;
+  font-size: var(--fs-sm);
+}
+/* 閉じる時に聞く欄。窓の下に重ねて出す */
+.note-prompt {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px -4px 0;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+}
+.note-prompt-q {
+  margin: 0;
+  font-weight: 700;
+}
+.note-prompt-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
 .ai-digest {
   display: flex;
   flex-direction: column;
