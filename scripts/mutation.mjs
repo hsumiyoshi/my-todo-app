@@ -2645,6 +2645,16 @@ const MUTANTS = [
   ["lib/plans.ts", "  const rank: Record<WaitingOn, number> = { report: 0, question: 0, other: 1 };", "  const rank: Record<WaitingOn, number> = { report: 0, question: 0, other: 0 };", "#1122C: 他者待ちを、あなたの番より先に並べる事がある"],
   ["lib/plans.ts", "(r.updatedAt && (!m || r.updatedAt > m) ? r.updatedAt : m)", "(r.updatedAt && (!m || r.updatedAt < m) ? r.updatedAt : m)", "#1122C: 最後に動いた時刻に、いちばん古い時刻を出す"],
   ["lib/planNow.ts", "  return Math.max(0, Math.round((b - a) / 86_400_000));", "  return Math.round((b - a) / 86_400_000);", "#1122C: 先の日付で、動いていない日数が負になる"],
+  ["lib/resumeNoteRules.ts", "  if (o.status !== \"doing\" || o.assigneeType !== \"human\") return false;", "  if (o.assigneeType !== \"human\") return false;", "#1122B: 作業中でないタスクでも聞く"],
+  ["lib/resumeNoteRules.ts", "  if (o.nowMs - o.openedAtMs < PROMPT_AFTER_MS) return false;", "", "#1122B: ちらっと見ただけでも聞く"],
+  ["lib/resumeNoteRules.ts", "  if (o.noteAt && Date.parse(o.noteAt) >= o.openedAtMs) return false;", "  if (o.noteAt) return false;", "#1122B: 前に書いたしおりがあると、二度と聞かない"],
+  ["lib/resumeNoteRules.ts", "  return !o.skippedToday;", "  return true;", "#1122B: 飛ばしても、また聞く"],
+  ["lib/resumeNoteRules.ts", "  if (/[\\r\\n]/.test(t)) return { error: \"しおりは1行で書いてください\" };\n", "", "#1122B: 2行以上のしおりを受ける"],
+  ["lib/resumeNote.ts", "  if (actor !== \"human\" && existing.resumeNoteBy === \"human\" && existing.resumeNote) {", "  if (false) {", "#1122B: 人間のしおりを AI が書き換える"],
+  ["lib/resumeNote.ts", "  AND t.updated_at <= ${since}\n", "", "#1122B: 最近触ったタスクにも AI が書く"],
+  ["lib/resumeNote.ts", "  AND EXISTS (SELECT 1 FROM activity_log a WHERE a.task_id = t.id AND a.action = 'comment')", "", "#1122B: コメントの無いタスクにも AI が書く"],
+  ["lib/resumeNote.ts", "(t.resume_note IS NULL OR (t.resume_note_by != 'human' AND t.resume_note_at < t.updated_at))", "(t.resume_note IS NULL OR t.resume_note_by != 'human')", "#1122B: 新しい AI のしおりを、何度も書き直させる"],
+  ["app/api/tasks/[id]/resume-note/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"AI は set_resume_note で書いてください\" }, { status: 403 });\n", "", "#1122B: AI も画面の口から書ける"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

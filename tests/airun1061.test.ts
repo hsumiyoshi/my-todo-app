@@ -108,7 +108,8 @@ test("AI への決まりを、start_session の guide・委任の欄・claim_tas
   assert.ok(near('"next_ai_tasks",', 1200).includes("${AI_RUN_RULE}"), "next_ai_tasks の説明");
   assert.ok(near("const delegatedSummary = dt.map", 2000).includes("...aiRunOf(v.task)"), "委任の欄に添える");
   assert.ok(near("const brief = (v: ViewItem) => ({", 600).includes("...aiRunOf(v.task)"), "差し戻し・回答の欄にも添える");
-  assert.ok(route.includes("手を出さない 9) ${AI_RUN_RULE}`"), "guide の9番目");
+  // 10番目(タスクのしおり。#1122 の B)が続く
+  assert.ok(route.includes("手を出さない 9) ${AI_RUN_RULE} 10) "), "guide の9番目");
   for (const w of ["create_session", "model・effort", "作業用の子", "claim_task", "実際に動いたモデルと effort", "ask_human", "無い方を指定しない"]) {
     assert.ok(AI_RUN_RULE.includes(w), w);
   }
