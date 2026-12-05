@@ -2633,6 +2633,14 @@ const MUTANTS = [
   ["lib/push.ts", "  if (had) {", "  if (false) {", "#1122: 送り直しのたびに足し直す(足した日が変わる)"],
   ["app/api/push/subscribe/route.ts", "subscriptionError(endpoint, known ? subs.length - 1 : subs.length)", "subscriptionError(endpoint, subs.length)", "#1122: 上限いっぱいの時、送り直しを断る"],
   ["app/api/push/test/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"forbidden\" }, { status: 403 });", "", "#1122: AI も試しに通知を鳴らせる"],
+  ["lib/welcomeBack.ts", "    if (back - t >= awayMs) return", "    if (back - t > awayMs) return", "#1122A: ちょうど12時間あけた時に出さない"],
+  ["lib/welcomeBack.ts", "    back = t;\n", "", "#1122A: 今の利用の記録をたどらず、短い間も「あけた」とする"],
+  ["lib/welcomeBack.ts", "  if (now.getTime() - Date.parse(gap.back) > SHOW_MS) return false;", "", "#1122A: 戻ってから何時間たっても出し続ける"],
+  ["lib/welcomeBack.ts", "  if (dismissedAt && dismissedAt >= gap.back) return false;", "", "#1122A: 閉じても出し続ける"],
+  ["lib/welcomeBack.ts", "AND status NOT IN ('done', 'archived') AND assignee_type = 'human'", "AND status NOT IN ('done', 'archived')", "#1122A: AI の締切も、あなたの締切に入れる"],
+  ["lib/welcomeBack.ts", "        WHERE t.status NOT IN ('done', 'archived')\n", "", "#1122A: 済んだタスクも「最後に触っていた」に入れる"],
+  ["lib/welcomeBack.ts", "WHERE actor = 'human' AND created_at <= ${gap.since}", "WHERE actor = 'human'", "#1122A: 戻った後に触ったタスクも「前の利用」に入れる"],
+  ["app/api/welcome-back/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"forbidden\" }, { status: 403 });\n  return NextResponse.json({ card: welcomeCard() });", "  return NextResponse.json({ card: welcomeCard() });", "#1122A: AI もまとめを読める"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
