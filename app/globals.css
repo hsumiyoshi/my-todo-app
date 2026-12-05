@@ -1744,6 +1744,33 @@ textarea.title-input {
   background: var(--surface);
 }
 
+/* 計画の現在地(#1122 の C): 止まっている段と、最後に動いた日 */
+.plan-now {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: -4px 0 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.plan-stuck {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.plan-stuck-item.yours {
+  color: var(--accent);
+  font-weight: 600;
+}
+.plan-stuck-more {
+  color: var(--text-3);
+}
+.plan-moved.idle {
+  color: var(--danger);
+  font-weight: 600;
+}
 .plans-strip-head {
   display: inline-flex;
   align-items: center;

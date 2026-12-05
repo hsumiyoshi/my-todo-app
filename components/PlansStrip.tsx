@@ -6,6 +6,7 @@ import { openTask, showToast } from "./taskActions";
 import { DueChip } from "./RowParts";
 import { THREE_ADD_EVENT, whoOf, type ThreeAddDetail } from "./planNext";
 import { PLAN_NEXT_REASON } from "@/lib/todayThree";
+import { IDLE_WARN_DAYS, idleDays, idleLabel } from "@/lib/planNow";
 
 export interface PlanStep {
   id: string;
@@ -19,6 +20,9 @@ export interface PlanStep {
   dueDate: string | null;
   blocked: boolean;
   openPrereqs: string[];
+  /** 誰の何を待って止まっているか(#1122 の C) */
+  waitingOn?: "report" | "question" | "other" | null;
+  waitingFor?: string | null;
 }
 
 export interface RunningPlan {
@@ -34,6 +38,49 @@ export interface RunningPlan {
   /** その次の段(#878) */
   after: PlanStep | null;
   steps: PlanStep[];
+  /** 計画の現在地(#1122 の C): 止まっている段と、最後に動いた時刻 */
+  stuck?: PlanStep[];
+  lastMovedAt?: string | null;
+}
+
+/** 止まっている訳(誰の何を待っているか) */
+function waitLabel(s: PlanStep): string {
+  if (s.waitingOn === "report") return "あなたの番: 報告";
+  if (s.waitingOn === "question") return "あなたの番: 質問";
+  return `${s.waitingFor ?? "ほかの人"}の返事待ち`;
+}
+
+/**
+ * 計画の現在地(#1122 の C)。止まっている段(あなたの番を先に、2つまで)と、最後に動いた日。
+ * 人間は「間が開くと状況忘れちゃう」と書いた。「次」だけでは、どこで止まっていて、どれだけ動いていないかが分からなかった
+ */
+function PlanNow({ plan }: { plan: RunningPlan }) {
+  const stuck = plan.stuck ?? [];
+  if (!stuck.length && !plan.lastMovedAt) return null;
+  const days = plan.lastMovedAt ? idleDays(plan.lastMovedAt) : null;
+  return (
+    <span className="plan-now">
+      {stuck.length > 0 && (
+        <span className="plan-stuck">
+          止まっている所:
+          {stuck.slice(0, 2).map((s) => (
+            <span key={s.id} className={`plan-stuck-item ${s.waitingOn === "other" ? "other" : "yours"}`}>
+              <button type="button" className="plan-next-title" onClick={() => openTask(s.id)}>
+                {stepTitle(plan, s)}
+              </button>
+              ({waitLabel(s)})
+            </span>
+          ))}
+          {stuck.length > 2 && <span className="plan-stuck-more">ほか {stuck.length - 2}</span>}
+        </span>
+      )}
+      {days !== null && (
+        <span className={`plan-moved ${days >= IDLE_WARN_DAYS ? "idle" : ""}`} title={plan.lastMovedAt ?? undefined}>
+          最後に動いた: {idleLabel(days)}
+        </span>
+      )}
+    </span>
+  );
 }
 
 const OPEN_KEY = "todo:plans-open";
@@ -145,6 +192,7 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
                 </span>
                 {p.next && <StepLine label="次" plan={p} s={p.next} today={today} add={startable(p.next)} />}
                 {p.after && <StepLine label="その次" plan={p} s={p.after} today={today} />}
+                <PlanNow plan={p} />
                 {isOpen && (
                   <ol className="plan-steps">
                     {p.steps.map((s) => (
