@@ -14,10 +14,13 @@ export async function POST(req: NextRequest) {
   if (typeof endpoint !== "string" || typeof p256dh !== "string" || typeof auth !== "string") {
     return NextResponse.json({ error: "invalid subscription" }, { status: 400 });
   }
-  const invalid = subscriptionError(endpoint, listSubscriptions().length);
+  // 端末が自分の届け先を送り直す時(#1122)は、上限の数に自分を数えない(10か所ある時に、送り直しを断っていた)
+  const subs = listSubscriptions();
+  const known = subs.some((s) => s.endpoint === endpoint);
+  const invalid = subscriptionError(endpoint, known ? subs.length - 1 : subs.length);
   if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
-  saveSubscription(endpoint, p256dh, auth);
-  return NextResponse.json({ ok: true });
+  const result = saveSubscription(endpoint, p256dh, auth);
+  return NextResponse.json({ ok: true, result });
 }
 
 export async function DELETE(req: NextRequest) {

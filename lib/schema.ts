@@ -163,6 +163,10 @@ export const pushSubscriptions = sqliteTable("push_subscriptions", {
   p256dh: text("p256dh").notNull(),
   auth: text("auth").notNull(),
   createdAt: text("created_at").notNull(),
+  /** 最後に届けられた時刻・最後に断られた時刻と、その理由(#1122。届いているかを「守り」の画面で見る) */
+  lastOkAt: text("last_ok_at"),
+  lastFailAt: text("last_fail_at"),
+  lastError: text("last_error"),
 });
 
 /** 通知の送信記録(同じ通知を1日に何度も送らないための台帳) */

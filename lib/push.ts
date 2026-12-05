@@ -1,5 +1,5 @@
 import webpush from "web-push";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { pushSubscriptions, type PushSubscriptionRow } from "./schema";
 
@@ -60,12 +60,21 @@ export function subscriptionError(endpoint: string, count: number): string | nul
   return null;
 }
 
-export function saveSubscription(endpoint: string, p256dh: string, auth: string): void {
+/**
+ * 届け先を足す。同じ届け先が来たら、鍵だけ新しくし、足した日と届いた記録は残す(#1122)。
+ * アプリを開くたびに、端末が自分の届け先を送り直す(サーバーから消えた届け先を戻すため)。毎回足し直すと「〜から」が毎日変わる
+ */
+export function saveSubscription(endpoint: string, p256dh: string, auth: string): "added" | "kept" {
   const db = getDb();
-  db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).run();
+  const had = db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).get();
+  if (had) {
+    db.update(pushSubscriptions).set({ p256dh, auth }).where(eq(pushSubscriptions.endpoint, endpoint)).run();
+    return "kept";
+  }
   db.insert(pushSubscriptions)
     .values({ endpoint, p256dh, auth, createdAt: new Date().toISOString() })
     .run();
+  return "added";
 }
 
 export function deleteSubscription(endpoint: string): void {
@@ -96,16 +105,73 @@ export function withPushSource(url: string, tag: string | undefined): string {
   return hash === undefined ? joined : `${joined}#${hash}`;
 }
 
+/** 届け先の URL の、送り先の名前(web.push.apple.com など)。URL の後ろの鍵は出さない */
+export function pushHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "(読めない届け先)";
+  }
+}
+
+/** 最後に外した届け先(#1122)。届け先が無効になったと言われて外した時に残す。外した後は表に無いので、ここで見る */
+export const META_LAST_REMOVED = "push.lastRemoved";
+export interface RemovedPush {
+  at: string;
+  host: string;
+  status: number;
+}
+export function lastRemovedPush(): RemovedPush | null {
+  const raw = getDb().get<{ value: string } | undefined>(sql`SELECT value FROM meta WHERE key = ${META_LAST_REMOVED}`)?.value;
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as RemovedPush;
+  } catch {
+    return null;
+  }
+}
+
+/** 送れなかった理由を、ふつうの言葉にする(「守り」の画面と、試しに送った時に出す) */
+export function deliveryErrorText(code: string | number | null | undefined): string {
+  switch (String(code ?? "")) {
+    case "403":
+      return "送る側の鍵を、届け先が受け付けませんでした(403)";
+    case "404":
+    case "410":
+      return `届け先が無効になっていました(${code})。端末で通知を入れ直してください`;
+    case "413":
+      return "通知の中身が大きすぎました(413)";
+    case "429":
+      return "送りすぎで、届け先が一時的に断りました(429)";
+    case "network":
+      return "届け先につながりませんでした";
+    default:
+      return code ? `届け先が断りました(${code})` : "";
+  }
+}
+
+export interface PushResult {
+  id: number;
+  host: string;
+  ok: boolean;
+  /** 断られた時の番号。つながらなかった時は null */
+  status: number | null;
+  /** 無効になったので、届け先を外した */
+  removed: boolean;
+}
+
 /**
- * 全購読ブラウザへプッシュ送信。失効した購読(404/410)は削除する。
- * 戻り値は送信成功数。
+ * 全部の届け先へ送り、届け先ごとの結果を返す(#1122)。
+ * 届いた・断られた時刻と理由を、届け先ごとに残す(前は送った数だけを返し、どこにも残らなかった)。
+ * 無効になった届け先(404/410)は外し、外した事を META_LAST_REMOVED に残す
  */
-export async function sendPushToAll(payload: PushPayload): Promise<number> {
-  if (!pushEnabled()) return 0;
+export async function sendPushDetailed(payload: PushPayload, now: () => Date = () => new Date()): Promise<PushResult[]> {
+  if (!pushEnabled()) return [];
   payload = { ...payload, url: withPushSource(payload.url ?? "/", payload.tag) };
-  const subs = listSubscriptions();
-  let sent = 0;
-  for (const sub of subs) {
+  const db = getDb();
+  const results: PushResult[] = [];
+  for (const sub of listSubscriptions()) {
+    const host = pushHost(sub.endpoint);
     try {
       // 遅い届け先で、ほかの通知と毎時の処理を止めない(#329)
       await webpush.sendNotification(
@@ -113,14 +179,30 @@ export async function sendPushToAll(payload: PushPayload): Promise<number> {
         JSON.stringify(payload),
         { timeout: 10_000 }
       );
-      sent += 1;
+      db.update(pushSubscriptions).set({ lastOkAt: now().toISOString() }).where(eq(pushSubscriptions.id, sub.id)).run();
+      results.push({ id: sub.id, host, ok: true, status: null, removed: false });
     } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
-      if (status === 404 || status === 410) {
+      const status = (err as { statusCode?: number }).statusCode ?? null;
+      const removed = status === 404 || status === 410;
+      if (removed) {
         deleteSubscription(sub.endpoint);
+        const note: RemovedPush = { at: now().toISOString(), host, status: status! };
+        db.run(sql`INSERT INTO meta (key, value) VALUES (${META_LAST_REMOVED}, ${JSON.stringify(note)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+      } else {
+        db.update(pushSubscriptions)
+          .set({ lastFailAt: now().toISOString(), lastError: status === null ? "network" : String(status) })
+          .where(eq(pushSubscriptions.id, sub.id))
+          .run();
       }
-      // それ以外の失敗は握りつぶす(通知はベストエフォート)
+      results.push({ id: sub.id, host, ok: false, status, removed });
     }
   }
-  return sent;
+  return results;
+}
+
+/**
+ * 全購読ブラウザへプッシュ送信。戻り値は、届けられた数(0 なら、どこにも届いていない)
+ */
+export async function sendPushToAll(payload: PushPayload): Promise<number> {
+  return (await sendPushDetailed(payload)).filter((r) => r.ok).length;
 }
