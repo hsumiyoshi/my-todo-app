@@ -100,15 +100,18 @@ test("取り込む: Omi の全文が届いたら、同じ時刻の下書きの�
 test("取り込む: 時刻の幅は、前は短く後ろは長い(文は話してから数秒あとに届く)", () => {
   assert.ok(ABSORB_BEFORE_SEC < ABSORB_AFTER_SEC);
   assert.ok(ABSORB_AFTER_SEC < GAP_SEC, "隣の会話の文まで取らない");
+  assert.equal(ABSORB_BEFORE_SEC, 15, "Omi とこちらの時計のずれの分");
   reset();
-  // 1000秒に始まる Omi の会話。下書きの文は、前の幅の内と外・後ろの幅の内と外
-  const before = draft("b", [1000 - ABSORB_BEFORE_SEC - 1]);
-  const d = draft("c", [1000 - ABSORB_BEFORE_SEC, 1100, 1200 + ABSORB_AFTER_SEC]);
-  const after = draft("e", [1200 + ABSORB_AFTER_SEC + GAP_SEC + 1]);
+  // 1000〜1200秒の Omi の会話。下書き a は 984・990・1100秒の文(984秒は前の幅の外、990秒は内)
+  const a = draft("c", [1000 - ABSORB_BEFORE_SEC - 1, 1000 - 10, 1100]);
+  // 後ろの幅のちょうど端に届いた文(区切りの後なので、別の下書き)
+  const tail = draft("e", [1200 + ABSORB_AFTER_SEC]);
+  // 後ろの幅の外(次の会話)
+  const next = draft("f", [1200 + ABSORB_AFTER_SEC + GAP_SEC + 1]);
   const r = receiveOmiConversation(omi("o-b", 1000, 1200, { text: ["全文"] }), at(2000));
-  assert.equal(conv(d).state, "merged");
-  assert.equal(conv(before).chars > 0 && conv(before).state, "closed", "幅の外の文は残す");
-  assert.equal(conv(after).chars > 0, true);
+  assert.deepEqual(texts(conv(a)), ["c00984"], "前の幅の外の文だけ、下書きに残る");
+  assert.equal(conv(tail).state, "merged", "後ろの幅の端の文は取り込む");
+  assert.deepEqual(texts(conv(next)), ["f01381"], "後ろの幅の外の文は残す");
   assert.deepEqual(texts(conv(r.id!)), ["全文"]);
 });
 
