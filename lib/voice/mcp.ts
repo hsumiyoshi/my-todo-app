@@ -33,7 +33,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_pending",
     {
       description:
-        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)、相手がすると言ったことは他者待ち(status=waiting_ext と waitingFor)で起票する。行事や約束の日は add_day_note で日付に残す。もらった物・してもらったことは要約に書き、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない。omi は時刻の重なる、Omi が作った要約(#813。届くのは会話の終わりなので、まだ空の事もある)。読み違いを確かめる手がかりにしてよいが、やる事・約束・行事の日は全文(segments)から拾う",
+        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)、相手がすると言ったことは他者待ち(status=waiting_ext と waitingFor)で起票する。行事や約束の日は add_day_note で日付に残す。もらった物・してもらったことは要約に書き、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない。source=omi は Omi の会話(#1131。始まりと終わりは録った時刻。本体に録りためて後で届いた会話は、録った日が今日より前の事がある。録った日が数日前なら、その日を基準に読み、過ぎた日の約束は起票しない)。source=live は、Omi の会話が届かなかった下書き。omi は、この会話の Omi の要約(0件か1件。料金の枠を使い切ると後回しになり、空の事もある)。読み違いを確かめる手がかりにしてよいが、やる事・約束・行事の日は全文(segments)から拾う",
       inputSchema: { limit: z.number().int().min(1).max(20).optional() },
     },
     async ({ limit }) => {
@@ -94,7 +94,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
   server.registerTool(
     "voice_get",
     {
-      description: "聞き取りの会話1件を、全文(segments)ごと読む。id は voice_search や voice_pending の結果にある。omi は時刻の重なる、Omi が作った要約(#813)",
+      description: "聞き取りの会話1件を、全文(segments)ごと読む。id は voice_search や voice_pending の結果にある。omi は、この会話の Omi の要約(#813。0件か1件)。mergedInto があれば、Omi の会話に取り込んだ下書きなので、その id を読む(#1131)",
       inputSchema: { id: z.number().int() },
     },
     async ({ id }) => {
@@ -113,7 +113,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_digest_context",
     {
       description:
-        "1日のまとめ(kind=day、period_start はその日)か1週の振り返り(kind=week、period_start は月曜)を書く材料を読む。期間に始まった会話の題名・要約と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ",
+        "1日のまとめ(kind=day、period_start はその日)か1週の振り返り(kind=week、period_start は月曜)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある",
       inputSchema: { kind: z.enum(["day", "week"]), period_start: z.string() },
     },
     async ({ kind, period_start }) => {

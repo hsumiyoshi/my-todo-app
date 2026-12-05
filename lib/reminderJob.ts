@@ -9,6 +9,7 @@ import { purgeCapturePhotos } from "./attachments";
 import { markNotified } from "./suggest/store";
 import { suggestionNotice } from "./suggest/timing";
 import { backupStaleLine } from "./backupWatch";
+import { omiSyncStaleLine, syncOmi, type SyncResult } from "./voice/omiApi";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -101,6 +102,8 @@ function titles(list: Task[], max = 4): string {
 
 export interface ReminderJobResult {
   promoted: number;
+  /** Omi の開発者API からの取り込み(#1131 の B)。鍵が無ければ skipped: "nokey" */
+  omi?: SyncResult;
   digestSent: boolean;
   /** AIのおすすめ(#401)を知らせたか */
   suggestSent: boolean;
@@ -123,6 +126,8 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   purgeCapturePhotos();
   // 消した写真などの空きが溜まっていれば、ファイルを詰める(#457)
   const compacted = compactIfSparse();
+  // Omi の開発者API から、届いていない会話と全文を取り込む(#1131 の B)。失敗しても、ほかの仕事は続ける
+  const omi = await syncOmi().catch(() => undefined);
 
   const today = todayStr();
   const hour = new Date().getHours();
@@ -173,6 +178,9 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     // 暗号化したバックアップが8日以上取れていない(#906 の B3。GitHub Actions が止まっても気づけなかった)
     const backup = backupStaleLine();
     if (backup) lines.push(backup);
+    // Omi からの会話の取り込みが止まっている(#1131 の B。止まったら知らせると約束した)
+    const omiStale = omiSyncStaleLine();
+    if (omiStale) lines.push(omiStale);
 
     const isMonday = new Date(`${today}T00:00:00`).getDay() === 1;
     if (isMonday) lines.push("📋 月曜: 週次レビューで棚卸しを");
@@ -208,5 +216,5 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     }
   }
 
-  return { promoted: promoted.length, digestSent, suggestSent, pushDelivered, ...(compacted ? { compacted } : {}) };
+  return { promoted: promoted.length, digestSent, suggestSent, pushDelivered, ...(compacted ? { compacted } : {}), ...(omi ? { omi } : {}) };
 }

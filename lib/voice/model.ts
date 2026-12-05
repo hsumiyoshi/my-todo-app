@@ -5,13 +5,43 @@
 /** これ以上の間、新しい文が来なければ、会話を区切る(秒) */
 export const GAP_SEC = 120;
 
-/** open: 話している途中 / closed: 区切れて処理待ち / processed: 聞き取りAIが要約した */
-export type VoiceState = "open" | "closed" | "processed";
+/**
+ * Omi の会話が届かない下書きを、聞き取りAIに回すまでの秒(#1131)。
+ * Omi は会話が終わると数分で会話の丸ごとを送る。届けば下書きを取り込むので、その間は待つ
+ */
+export const DRAFT_WAIT_SEC = 15 * 60;
+
+/**
+ * open: 話している途中 / closed: 区切れて処理待ち / processed: 聞き取りAIが要約した /
+ * merged: Omi の会話に取り込んだ下書き(#1131。画面に出さない)
+ */
+export type VoiceState = "open" | "closed" | "processed" | "merged";
 
 export const STATE_LABELS: Record<VoiceState, string> = {
   open: "話している途中",
   closed: "処理待ち",
   processed: "要約済み",
+  merged: "Omi の会話に取り込み済み",
+};
+
+/**
+ * 画面と聞き取りAIに見せる段階(#1131)。state より細かい
+ * - live: 話している途中(下書き)
+ * - waitingOmi: 区切れた下書きで、Omi の会話を待っている
+ * - pending: 聞き取りAIの要約を待っている
+ * - noText: 全文がまだ無い(Omi の要約だけ。開発者API で全文を取りに行く)
+ * - processed: 要約済み(聞き取りAIか、前の作りで回さないと決めた会話)
+ * - merged: Omi の会話に取り込んだ下書き
+ */
+export type VoiceStage = "live" | "waitingOmi" | "pending" | "noText" | "processed" | "merged";
+
+export const STAGE_LABELS: Record<VoiceStage, string> = {
+  live: "話している途中",
+  waitingOmi: "Omi の会話を待っています",
+  pending: "要約待ち",
+  noText: "全文なし",
+  processed: "要約済み",
+  merged: "取り込み済み",
 };
 
 /** 要約・まとめの長さの上限 */
@@ -54,7 +84,7 @@ export interface VoiceSegment {
 /** Omi が作った要約の上限(#813)。Omi の文は切って残す(断ると、要約ごと失う) */
 export const OMI_LIMITS = { title: 200, overview: 8000, emoji: 16, category: 60, items: 30, item: 500, events: 20, apps: 5, app: 8000 } as const;
 
-/** Omi が会話の終わりに送る要約(#813。Memory Creation Webhook の structured)。全文は持たない(即時送信の全文がある) */
+/** Omi が会話の終わりに送る要約(#813。Memory Creation Webhook の structured)。#1131 から、Omi の会話1件に1つ(omiId で結ぶ) */
 export interface OmiSummary {
   id: number;
   /** Omi の会話の id。同じ会話が送り直されたら書き直す */
@@ -91,7 +121,16 @@ export interface VoiceConversation {
   processedAt: string | null;
   /** 一覧で見せる書き出し */
   preview: string;
-  /** 時刻が重なる、Omi が作った要約(#813)。Omi は自分の決まりで区切るので、1つの要約が前後の会話にまたがる事もある */
+  /** live: 話すそばの文字起こしで作った下書き / omi: Omi の会話(#1131) */
+  source: "live" | "omi";
+  /** Omi の会話の id(下書きは null) */
+  omiId: string | null;
+  /** 全文が Omi の物か(false は、まだ無いか、下書きから移した文) */
+  omiText: boolean;
+  stage: VoiceStage;
+  /** 取り込んだ先の Omi の会話(取り込んだ下書きだけ) */
+  mergedInto: number | null;
+  /** この会話の Omi の要約(#813)。#1131 から0件か1件(Omi の会話の id で結ぶ。要約が後回しの時は0件) */
   omi: OmiSummary[];
   segments?: VoiceSegment[];
   /** 言葉で探した時だけ付く */

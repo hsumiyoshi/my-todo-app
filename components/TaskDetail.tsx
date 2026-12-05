@@ -2,6 +2,7 @@
 
 import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
+import AsideControl from "./AsideControl";
 import ResumeNote from "./ResumeNote";
 import { continuesReport, isSentComment } from "./continueReport";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
@@ -1308,6 +1309,8 @@ export default function TaskDetail({
             {task.pinnedAt ? "ピン留め中" : "ピン"}
           </button>
         )}
+        {/* あとで(#1138)。AI の画面の「あとで」にしまう。しまえる物(AI の番・質問・報告)を開いた時だけ出す */}
+        <AsideControl task={task} />
         {/* 作業モード(#743)。画面を左右に分けて作業する時に、このタスクだけを幅いっぱいに出す。スマホは今の形のまま(CSS で隠す) */}
         {!work && (
           <button
