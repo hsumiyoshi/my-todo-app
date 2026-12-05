@@ -2625,6 +2625,14 @@ const MUTANTS = [
   ["lib/blockResize.ts", "const snapped = Math.round((o.pointerMin - o.grabMin) / snap) * snap;", "const snapped = Math.round(o.pointerMin / snap) * snap;", "#1123: 掴んだ所を引かず、上端が指の位置へ飛ぶ"],
   ["lib/blockResize.ts", "const latest = dayEnd - o.duration;", "const latest = dayEnd;", "#1123: 長さを見ず、終わりが 24:00 を越える"],
   ["lib/blockResize.ts", "return Math.max(0, Math.min(snapped, latest));", "return Math.min(snapped, latest);", "#1123: 0:00 より前へ置ける"],
+  ["lib/pushQueue.ts", "  if (n === 0) log(kind, \"nobody\", now);", "  if (n < 0) log(kind, \"nobody\", now);", "#1122: どこにも届かなかった通知を数えない"],
+  ["lib/push.ts", "      const removed = status === 404 || status === 410;", "      const removed = status === 404;", "#1122: 410(無効)の届け先を外さない"],
+  ["lib/push.ts", ".set({ lastOkAt: now().toISOString() })", ".set({ lastFailAt: now().toISOString() })", "#1122: 届いた時に、断られた時刻を書く"],
+  ["lib/push.ts", "lastError: status === null ? \"network\" : String(status)", "lastError: String(status)", "#1122: つながらなかった時の理由が null になる"],
+  ["lib/push.ts", "  return (await sendPushDetailed(payload)).filter((r) => r.ok).length;", "  return (await sendPushDetailed(payload)).length;", "#1122: 届かなかった届け先も、届いた数に入れる"],
+  ["lib/push.ts", "  if (had) {", "  if (false) {", "#1122: 送り直しのたびに足し直す(足した日が変わる)"],
+  ["app/api/push/subscribe/route.ts", "subscriptionError(endpoint, known ? subs.length - 1 : subs.length)", "subscriptionError(endpoint, subs.length)", "#1122: 上限いっぱいの時、送り直しを断る"],
+  ["app/api/push/test/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"forbidden\" }, { status: 403 });", "", "#1122: AI も試しに通知を鳴らせる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
