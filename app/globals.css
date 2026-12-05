@@ -1664,6 +1664,77 @@ textarea.title-input {
 }
 
 /* ホームの「走っている計画」(#214) */
+/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、ホームの一番上に出す */
+.welcome-back {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.welcome-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.welcome-title {
+  font-weight: 700;
+}
+.welcome-since {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.welcome-close {
+  margin-left: auto;
+}
+.welcome-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+}
+.welcome-list dt {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.welcome-list dd {
+  margin: 0;
+  min-width: 0;
+}
+.welcome-list ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+.welcome-list li {
+  overflow-wrap: anywhere;
+}
+.welcome-task {
+  text-align: left;
+}
+.welcome-meta {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.welcome-digest {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+@media (max-width: 480px) {
+  .welcome-list {
+    grid-template-columns: 1fr;
+  }
+  .welcome-list dd {
+    margin-bottom: 4px;
+  }
+}
+
 .plans-strip {
   margin-bottom: 12px;
   padding: 8px 12px;

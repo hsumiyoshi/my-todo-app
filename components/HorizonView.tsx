@@ -10,6 +10,7 @@ import TodayThree from "./TodayThree";
 import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
 import PlansStrip, { type RunningPlan } from "./PlansStrip";
+import WelcomeBack from "./WelcomeBack";
 import { PinStrip } from "./PinList";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
@@ -301,6 +302,8 @@ export default function HorizonView() {
           <AttentionBell />
         </div>
       </div>
+      {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、一番上に1枚出す */}
+      <WelcomeBack today={today} />
       {/* ピン留め(#705)。一時の作業台に置いたタスクを、一番上に付けた順で出す */}
       <PinStrip pins={pins} />
       <QuickAdd />
