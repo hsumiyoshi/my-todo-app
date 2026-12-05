@@ -2641,6 +2641,10 @@ const MUTANTS = [
   ["lib/welcomeBack.ts", "        WHERE t.status NOT IN ('done', 'archived')\n", "", "#1122A: 済んだタスクも「最後に触っていた」に入れる"],
   ["lib/welcomeBack.ts", "WHERE actor = 'human' AND created_at <= ${gap.since}", "WHERE actor = 'human'", "#1122A: 戻った後に触ったタスクも「前の利用」に入れる"],
   ["app/api/welcome-back/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"forbidden\" }, { status: 403 });\n  return NextResponse.json({ card: welcomeCard() });", "  return NextResponse.json({ card: welcomeCard() });", "#1122A: AI もまとめを読める"],
+  ["lib/plans.ts", "  if (r.status === \"done\" || r.status === \"archived\") return null;\n", "", "#1122C: 済んだ段も止まっているとする"],
+  ["lib/plans.ts", "  const rank: Record<WaitingOn, number> = { report: 0, question: 0, other: 1 };", "  const rank: Record<WaitingOn, number> = { report: 0, question: 0, other: 0 };", "#1122C: 他者待ちを、あなたの番より先に並べる事がある"],
+  ["lib/plans.ts", "(r.updatedAt && (!m || r.updatedAt > m) ? r.updatedAt : m)", "(r.updatedAt && (!m || r.updatedAt < m) ? r.updatedAt : m)", "#1122C: 最後に動いた時刻に、いちばん古い時刻を出す"],
+  ["lib/planNow.ts", "  return Math.max(0, Math.round((b - a) / 86_400_000));", "  return Math.round((b - a) / 86_400_000);", "#1122C: 先の日付で、動いていない日数が負になる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
