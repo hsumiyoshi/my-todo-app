@@ -121,7 +121,11 @@ export default function WelcomeBack({ today }: { today: string }) {
                       {t.title}
                     </button>
                     <span className="welcome-meta">({STATUS_LABEL[t.status] ?? t.status})</span>
-                    {t.digest && <span className="welcome-digest">{t.digest}</span>}
+                    {t.note ? (
+                      <span className="welcome-digest">しおり: {t.note}</span>
+                    ) : (
+                      t.digest && <span className="welcome-digest">{t.digest}</span>
+                    )}
                   </li>
                 ))}
               </ul>

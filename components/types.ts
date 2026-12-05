@@ -40,6 +40,10 @@ export interface ApiTask {
   /** AIが保つ要約・現状(最大3行) */
   aiDigest?: string | null;
   aiDigestAt?: string | null;
+  /** タスクのしおり(#1122 の B) */
+  resumeNote?: string | null;
+  resumeNoteAt?: string | null;
+  resumeNoteBy?: string | null;
   /** 手順(#666)。人間がやる動作を、やる順に。無い時は空か、欄が無い */
   steps?: string[];
   /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない */

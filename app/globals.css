@@ -6250,6 +6250,89 @@ button.horizon-head {
   color: var(--ai-text);
 }
 /* 詳細: 題の下に全行を出す */
+/* タスクのしおり(#1122 の B)。「次にやる事」の1行を、題名のすぐ下に出す */
+.resume-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+}
+.resume-note-label {
+  font-weight: 700;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+}
+.resume-note-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resume-note-meta {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.resume-note.editing {
+  flex-direction: column;
+  align-items: stretch;
+}
+.resume-note-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+.resume-note-actions,
+.note-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.resume-note-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+.resume-note-add {
+  display: inline-block;
+  margin: 2px 0 8px;
+  font-size: var(--fs-sm);
+}
+/* 閉じる時に聞く欄。窓の下に重ねて出す */
+.note-prompt {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px -4px 0;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+}
+.note-prompt-q {
+  margin: 0;
+  font-weight: 700;
+}
+.note-prompt-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
 .ai-digest {
   display: flex;
   flex-direction: column;
