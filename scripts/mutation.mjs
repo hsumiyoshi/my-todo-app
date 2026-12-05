@@ -2707,6 +2707,12 @@ const MUTANTS = [
   ["app/api/voice/sync/route.ts", "  const denied = humanOnly(req);\n  if (denied) return denied;\n  const result", "  const result", "#1131: AI も Omi からの取り込みを押せる"],
   ["app/api/voice/search/route.ts", "  const denied = humanOnly(req);\n  if (denied) return denied;\n  try {", "  try {", "#1131: AI も意味で探せる"],
   ["app/api/voice/search/route.ts", "    if (e instanceof OmiApiError) return NextResponse.json({ error: e.message }, { status: 502 });\n", "", "#1131: Omi の失敗で、画面の口が落ちる"],
+  // #1138: タスクの窓にも「あとで」。窓に出すかの決まりと、しまっているかを読む口
+  ["lib/asideRule.ts", "  if (t.status === \"done\" || t.status === \"archived\") return false;\n", "", "#1138: 終わったタスクにも「あとで」を出す"],
+  ["lib/asideRule.ts", "  return t.assigneeType === \"ai\" || t.status === \"waiting\" || !!t.reportedAt;", "  return t.assigneeType === \"ai\";", "#1138: AI の質問に答える番(人間の担当)に「あとで」を出さない"],
+  ["lib/asideRule.ts", " || t.status === \"waiting\" || !!t.reportedAt;", " || t.status === \"waiting\";", "#1138: 人間の担当への AI の報告に「あとで」を出さない"],
+  ["lib/asideRule.ts", "  if (day(d) === day(tomorrow)) return `明日 ${hm} `;\n", "", "#1138: 明日戻る物を、日付で書く"],
+  ["app/api/tasks/[id]/aside/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"「あとで」は人間の画面だけが読みます\" }, { status: 403 });\n", "", "#1138: AI も、しまっているかを読める"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
