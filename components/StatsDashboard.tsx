@@ -23,7 +23,7 @@ interface Stats {
     reviewAvgHours30d: number | null;
     openQuestions: number;
     questionAvgResponseHours: number | null;
-    push7d?: { events: number; pushes: number; seen: number; bundled: number };
+    push7d?: { events: number; pushes: number; seen: number; bundled: number; undelivered?: number };
   };
   daily: { date: string; human: number; ai: number }[];
   tags: { tag: string; count: number }[];
@@ -342,6 +342,8 @@ export default function StatsDashboard() {
             <div className="kpi-value">{kpis.push7d.pushes}通</div>
             <div className="kpi-delta">
               出来事 {kpis.push7d.events}件 / まとめた {kpis.push7d.bundled} / 見たので送らない {kpis.push7d.seen}
+              {/* どの届け先にも届かなかった通知(#1122)。0 でない時だけ出す */}
+              {!!kpis.push7d.undelivered && <span className="kpi-warn"> / 届かなかった {kpis.push7d.undelivered}</span>}
             </div>
           </div>
         )}

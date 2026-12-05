@@ -52,10 +52,19 @@ function setLastBundle(now: Date): void {
   getDb().run(sql`INSERT INTO meta (key, value) VALUES (${META_LAST_BUNDLE}, ${now.toISOString()}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
 }
 
-/** 記録に残す結果。sent = すぐ送った / held_* = 持った / seen = 見たので捨てた / late = 後から1通で送った / bundled = まとめに入れた / push = まとめの通知そのもの */
-export type PushOutcome = "sent" | "held_active" | "held_bundle" | "seen" | "late" | "bundled" | "push";
+/**
+ * 記録に残す結果。sent = すぐ送った / held_* = 持った / seen = 見たので捨てた / late = 後から1通で送った / bundled = まとめに入れた / push = まとめの通知そのもの
+ * nobody = 送ったが、どの届け先にも届かなかった(#1122。前は送った事だけを数え、届いていない事に気付けなかった)
+ */
+export type PushOutcome = "sent" | "held_active" | "held_bundle" | "seen" | "late" | "bundled" | "push" | "nobody";
 function log(kind: PushKind | "bundle" | "alert", outcome: PushOutcome, now: Date): void {
   getDb().run(sql`INSERT INTO push_log (at, kind, outcome) VALUES (${now.toISOString()}, ${kind}, ${outcome})`);
+}
+/** 送って、どこにも届かなかった時は nobody を残す。戻り値は届いた数 */
+async function deliver(kind: PushKind | "bundle" | "alert", payload: PushPayload, now: Date): Promise<number> {
+  const n = await transport.send(payload).catch(() => 0);
+  if (n === 0) log(kind, "nobody", now);
+  return n;
 }
 
 interface PendingRow {
@@ -138,7 +147,7 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
   if (decision === "send") {
     log(kind, "sent", now);
     if (kind !== "question") setLastBundle(now);
-    await transport.send(payload).catch(() => 0);
+    await deliver(kind, payload, now);
     return decision;
   }
   const hold = decision.slice("hold-".length) as Hold;
@@ -158,7 +167,7 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
 export async function sendAlertNow(payload: PushPayload, now: Date = new Date()): Promise<boolean> {
   if (!transport.enabled()) return false;
   log("alert", "sent", now);
-  await transport.send(payload).catch(() => 0);
+  await deliver("alert", payload, now);
   return true;
 }
 
@@ -177,18 +186,18 @@ export async function flushDuePushes(now: Date = new Date()): Promise<number> {
     // 先に台帳から外す(送っている間に、次の確かめが同じ物を拾わないように)
     remove([...plan.seen, ...plan.singles, ...plan.bundle]);
     for (const i of plan.seen) log(i.kind, "seen", now);
-    const out: PushText[] = [];
+    const out: { kind: PushKind | "bundle"; payload: PushText }[] = [];
     for (const q of plan.singles) {
       log(q.kind, "late", now);
-      out.push({ title: q.title, body: q.body, url: q.url, tag: q.tag });
+      out.push({ kind: q.kind, payload: { title: q.title, body: q.body, url: q.url, tag: q.tag } });
     }
     if (plan.bundle.length > 0) {
       for (const i of plan.bundle) log(i.kind, plan.bundle.length === 1 ? "late" : "bundled", now);
       if (plan.bundle.length > 1) log("bundle", "push", now);
       setLastBundle(now);
-      out.push(bundleText(plan.bundle));
+      out.push({ kind: plan.bundle.length > 1 ? "bundle" : plan.bundle[0].kind, payload: bundleText(plan.bundle) });
     }
-    for (const payload of out) await transport.send(payload).catch(() => 0);
+    for (const o of out) await deliver(o.kind, o.payload, now);
     schedule(now);
     return out.length;
   } finally {
@@ -211,6 +220,8 @@ export interface PushCounts {
   seen: number;
   /** まとめの通知に入れた数 */
   bundled: number;
+  /** 送ったが、どの届け先にも届かなかった通知の数(#1122) */
+  undelivered: number;
 }
 
 /** 直近 days 日の、通知の数(中身は読まない)。見直しが効いたかを見る */
@@ -224,5 +235,6 @@ export function pushCounts(days = 7, now: Date = new Date()): PushCounts {
     pushes: sum((r) => r.outcome === "sent" || r.outcome === "late" || r.outcome === "push"),
     seen: sum((r) => r.outcome === "seen"),
     bundled: sum((r) => r.outcome === "bundled"),
+    undelivered: sum((r) => r.outcome === "nobody"),
   };
 }

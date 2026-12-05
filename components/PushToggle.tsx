@@ -23,6 +23,8 @@ type PushState =
  */
 export default function PushToggle({ className = "ghost-btn" }: { className?: string }) {
   const [pushState, setPushState] = useState<PushState>("checking");
+  // 届け先をサーバーが断った時の理由(#1122。前は断られても「通知: オン」と出していた)
+  const [error, setError] = useState<string | null>(null);
   const [isIphoneBrowser, setIsIphoneBrowser] = useState(false);
 
   useEffect(() => {
@@ -79,11 +81,19 @@ export default function PushToggle({ className = "ghost-btn" }: { className?: st
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(key) as BufferSource,
         });
-        await fetch("/api/push/subscribe", {
+        const res = await fetch("/api/push/subscribe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(sub.toJSON()),
         });
+        if (!res.ok) {
+          // サーバーが届け先を断った。端末の側も外して、オフに戻す(オンと出したまま届かない事が無いように)
+          setError((await res.json().catch(() => null))?.error ?? "届け先を登録できませんでした");
+          await sub.unsubscribe().catch(() => {});
+          setPushState("off");
+          return;
+        }
+        setError(null);
         setPushState("on");
       } else {
         const sub = await reg.pushManager.getSubscription();
@@ -106,9 +116,12 @@ export default function PushToggle({ className = "ghost-btn" }: { className?: st
   if (pushState === "checking") return <span className="push-hint" aria-hidden />;
   if (pushState === "on" || pushState === "off" || pushState === "busy") {
     return (
-      <button className={className} onClick={togglePush} disabled={pushState === "busy"}>
-        {pushState === "busy" ? "設定中…" : pushState === "on" ? "🔔 通知: オン" : "🔕 通知: オフ"}
-      </button>
+      <>
+        <button className={className} onClick={togglePush} disabled={pushState === "busy"}>
+          {pushState === "busy" ? "設定中…" : pushState === "on" ? "🔔 通知: オン" : "🔕 通知: オフ"}
+        </button>
+        {error && <span className="push-hint push-error">{error}</span>}
+      </>
     );
   }
   return (

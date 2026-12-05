@@ -353,16 +353,16 @@ test("数の記録: 出来事・送った通知・まとめた数・見て捨て
   await notifyHuman("report", text(6), day(23, 20));
   markHumanSeen(day(23, 30).getTime(), true);
   assert.equal(await flushDuePushes(day(23, 40)), 0);
-  assert.deepEqual(pushCounts(7, at(8, 0, 21)), { events: 6, pushes: 4, seen: 1, bundled: 2 });
+  assert.deepEqual(pushCounts(7, at(8, 0, 21)), { events: 6, pushes: 4, seen: 1, bundled: 2, undelivered: 0 });
   // 期間で絞る
   await notifyHuman("report", text(7), at(1, 0, 22));
-  assert.deepEqual(pushCounts(7, at(8, 0, 22)), { events: 7, pushes: 5, seen: 1, bundled: 2 });
-  assert.deepEqual(pushCounts(1, at(8, 0, 22)), { events: 1, pushes: 1, seen: 0, bundled: 0 });
+  assert.deepEqual(pushCounts(7, at(8, 0, 22)), { events: 7, pushes: 5, seen: 1, bundled: 2, undelivered: 0 });
+  assert.deepEqual(pushCounts(1, at(8, 0, 22)), { events: 1, pushes: 1, seen: 0, bundled: 0, undelivered: 0 });
   // 持っていた1件を、後から1通で送った時も、通知の数に入れる(まとめには数えない)
   await notifyHuman("report", text(8), at(10, 0, 22));
   await notifyHuman("report", text(9), at(10, 5, 22));
   await flushDuePushes(at(10, 35, 22));
-  assert.deepEqual(pushCounts(1, at(11, 0, 22)), { events: 3, pushes: 3, seen: 0, bundled: 0 });
+  assert.deepEqual(pushCounts(1, at(11, 0, 22)), { events: 3, pushes: 3, seen: 0, bundled: 0, undelivered: 0 });
   // 古い記録は消す
   const columns = getDb().all<{ name: string }>(sql`SELECT name FROM pragma_table_info('push_log')`).map((c) => c.name);
   assert.deepEqual(columns, ["id", "at", "kind", "outcome"], "題名や本文は残さない");
@@ -415,7 +415,7 @@ test("送り口: AIの質問・報告・返信は、どれもこの仕組みを�
   getDb().run(sql`INSERT INTO push_log (at, kind, outcome) VALUES (${new Date(Date.now() - 10 * 86_400_000).toISOString()}, 'report', 'sent')`);
   assert.equal(computeStats().kpis.push7d.events, 3);
   assert.deepEqual(computeStats().kpis.push7d, pushCounts(7));
-  assert.deepEqual(Object.keys(computeStats().kpis.push7d).sort(), ["bundled", "events", "pushes", "seen"]);
+  assert.deepEqual(Object.keys(computeStats().kpis.push7d).sort(), ["bundled", "events", "pushes", "seen", "undelivered"]);
   // 人間のコメントの無いタスクへの AI のコメントは、知らせない(今までどおり)
   const d = createTask({ title: "メモ", status: "todo", assigneeType: "ai" }, "human");
   addComment(d.id, "途中の覚え書き", AI);

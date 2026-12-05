@@ -6,6 +6,7 @@ import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
 import MobileQuickAdd from "./MobileQuickAdd";
 import OfflineBanner from "./OfflineBanner";
+import PushResync from "./PushResync";
 import QuickAddDialog from "./QuickAddDialog";
 import Sidebar from "./Sidebar";
 import { ThreeBanner } from "./TodayThree";
@@ -41,6 +42,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <QuickAddDialog />
       <ToastHost />
       <TaskModalHost />
+      {/* この端末の通知の届け先を、サーバーへ送り直す(#1122。画面には出さない) */}
+      <PushResync />
     </div>
   );
 }

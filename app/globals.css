@@ -2676,6 +2676,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: var(--danger);
 }
 
+/* 届かなかった通知の数(#1122) */
+.kpi-warn {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .chart-card {
   background: var(--viz-surface);
   border: 1px solid var(--border);
@@ -9915,6 +9921,34 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--text-2);
   font-size: var(--fs-md);
 }
+/* 通知の届け先が届いているか・試しに送る(#1122) */
+.push-dest-state {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.push-error {
+  color: var(--danger);
+}
+.push-test {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+}
+.push-test-results {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+}
+.push-test-results .ok {
+  color: var(--text);
+}
+.push-test-results .ng,
+.push-test-error {
+  color: var(--danger);
+}
 .security-list {
   list-style: none;
   margin: 0;
@@ -13656,7 +13690,7 @@ body {
 
 /* ---- 今日のタイムライン(#732) ----
    どの画面にも出す。広い画面(1180px 以上)は本文の右の列。狭い画面とスマホは本文の上の1行で、押すと下から開く。
-   日のタイムラインの画面では出さない。ここは見るだけで、置く・動かすは日のタイムラインでする */
+   日のタイムラインの画面では出さない。右の列は、マウスで運ぶ・下端を引く・札を格子へ運べる(#1123)。下からの欄は見るだけ */
 .today-rail {
   width: 240px;
   flex-shrink: 0;
@@ -13841,6 +13875,53 @@ button.rail-block:hover {
 .rail-time {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+}
+/* 右の列で運ぶ・引く(#1123)。下端の帯を引くと長さが変わる。帯は載せた時だけ見せる */
+.rail-block-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+.rail-block-resize::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 16px;
+  height: 3px;
+  margin-left: -8px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+}
+.rail-block:hover .rail-block-resize::after,
+.rail-block.moving .rail-block-resize::after {
+  opacity: 0.8;
+}
+.rail-block.moving {
+  z-index: 3;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.rail-day.dragging,
+.rail-day.dragging .rail-block,
+.rail-day.dragging .rail-chip {
+  cursor: grabbing;
+  user-select: none;
+}
+.rail-block.rail-drop {
+  z-index: 3;
+  border: 1.5px dashed var(--accent);
+  border-left-width: 2px;
+  background: var(--surface);
+  pointer-events: none;
+}
+.rail-chip.lifted {
+  opacity: 0.5;
+  border-style: dashed;
 }
 .rail-now {
   position: absolute;

@@ -399,6 +399,11 @@ function createDb(): DB {
     markDone("pending_report_v459");
   }
 
+  // 通知の届け先ごとに、最後に届いた・断られた時刻と理由を持つ(#1122。送ったつもりで届いていない事に気付けなかった)
+  const pcols = sqlite.prepare("PRAGMA table_info(push_subscriptions)").all() as { name: string }[];
+  for (const col of ["last_ok_at", "last_fail_at", "last_error"]) {
+    if (!pcols.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE push_subscriptions ADD COLUMN ${col} TEXT`);
+  }
   // 日の注記を期間で持つ(旅行・出張など)。end_date が無ければ1日だけ、numbered=1 なら「n日目」を付ける
   const dcols = sqlite.prepare("PRAGMA table_info(day_notes)").all() as { name: string }[];
   if (!dcols.some((c) => c.name === "end_date")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN end_date TEXT");
