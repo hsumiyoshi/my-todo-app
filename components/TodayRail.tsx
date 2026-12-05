@@ -3,21 +3,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { movedStart, resizedEnd } from "@/lib/blockResize";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { applyQueued, fetchTasksCached, openTask, QUEUE_EVENT } from "./taskActions";
+import { applyQueued, changeBlock, fetchTasksCached, openTask, QUEUE_EVENT } from "./taskActions";
 import { projectedTasks } from "./projected";
+import { startEdgeScroll } from "./placeMode";
+import { toLocalDatetime } from "./TimelinePane";
 import { usePolling } from "./usePolling";
 import { useNow } from "./useNow";
 import { PHONE_MQ } from "./phone";
-import { hm, nowAndNext, railAllDay, railBlocks, railHidden, RAIL_OPEN_KEY, type RailBlock } from "./todayRail";
+import { DEFAULT_MIN, hm, nowAndNext, railAllDay, railBlocks, railHidden, RAIL_OPEN_KEY, type RailBlock } from "./todayRail";
 import type { ApiTask } from "./types";
 
 /**
  * どの画面にも出す「今日のタイムライン」(#732)。
  * 広い画面(1180px 以上のPC)は右の列。たためる(たたんだ事は端末に覚える)。
  * それより狭い画面とスマホは、本文の上の1行(今と次の予定)。押すと、下から今日のタイムラインが開く。
- * 日のタイムラインの画面では出さない(同じ物が大きく出ている)。ここでは見るだけで、置く・動かすは日のタイムラインでする
+ * 日のタイムラインの画面では出さない(同じ物が大きく出ている)。
+ * 右の列では、マウスで日のタイムラインと同じに動かせる(#1123): 予定を運ぶ・下端を引いて長さを変える・
+ * 時刻の無い札を格子へ運んで時刻を付ける。下からの欄(スマホ)は、これまでどおり見るだけ
  */
+
+/** マウスがこれだけ動いたら、押すのではなく運ぶ操作にする(px) */
+const DRAG_PX = 4;
 
 /** 1分の高さ(日のタイムラインの 1時間 = 48px と同じ) */
 const PX = 0.8;
@@ -78,10 +86,19 @@ function dayTitle(date: string): string {
   return `今日 ${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`;
 }
 
-/** 今日のタイムラインの本体。右の列とスマホの下からの欄で同じ物を出す */
-function RailDay({ t, onPicked }: { t: ReturnType<typeof useToday>; onPicked?: () => void }) {
+/** 運んでいる・引いている間の見え方。place は時刻の無い札を格子へ運んでいる時(inside は格子の上にいるか) */
+type RailDrag =
+  | { kind: "move" | "resize"; id: string; start: number; end: number }
+  | { kind: "place"; id: string; title: string; start: number; end: number; inside: boolean };
+
+/** 今日のタイムラインの本体。右の列とスマホの下からの欄で同じ物を出す。editable は右の列だけ(マウスで動かせる) */
+function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useToday>; onPicked?: () => void; editable?: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
+  const [drag, setDrag] = useState<RailDrag | null>(null);
+  // 運んで離した後に来る click を1回だけ食べる(離した所の予定が開いていた)
+  const suppress = useRef(false);
   // 初めて出た時は、今の1時間前が上に来るように送る
   useEffect(() => {
     if (scrolled.current || t.nowMin === null || !scrollRef.current || !t.ready) return;
@@ -89,15 +106,144 @@ function RailDay({ t, onPicked }: { t: ReturnType<typeof useToday>; onPicked?: (
     scrolled.current = true;
   }, [t.nowMin, t.ready]);
   const pick = (task: ApiTask) => {
+    if (suppress.current) return;
     openTask(task.id, task);
     onPicked?.();
   };
+  /** 画面の縦の位置を、格子の 0時からの分にする(格子は送られると動くので、毎回測る) */
+  const minAt = (y: number) => (y - (gridRef.current?.getBoundingClientRect().top ?? 0)) / PX;
+  /** 格子の見えている所の上にいるか(札を運んでいる時、離して置けるか) */
+  const overGrid = (x: number, y: number) => {
+    const r = scrollRef.current?.getBoundingClientRect();
+    return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
+
+  /**
+   * マウスで運ぶ・引く。DRAG_PX 動くまでは押しただけとし、離すと今までどおり開く。
+   * 動いたら運ぶ操作にして、離した所で drop を呼ぶ。格子の上下の端に寄せている間は、格子を送る。
+   * 指は対象にしない(右の列はPCの広い画面だけで、指の操作は日のタイムラインでする)
+   */
+  const track = (
+    e: React.PointerEvent,
+    h: { startInside: boolean; preview: (x: number, y: number) => void; drop: (x: number, y: number) => void }
+  ) => {
+    if (!editable || !t.date || e.pointerType === "touch" || e.button !== 0) return;
+    // 運ぶ間に、文字を選ばない
+    e.preventDefault();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let lastX = x0;
+    let lastY = y0;
+    let armed = false;
+    const stopScroll = startEdgeScroll(
+      () => scrollRef.current,
+      () => (armed ? lastY : null),
+      () => h.preview(lastX, lastY),
+      { startInside: h.startInside }
+    );
+    const finish = () => {
+      stopScroll();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", finish);
+      setDrag(null);
+    };
+    const onMove = (ev: PointerEvent) => {
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      if (!armed && Math.hypot(lastX - x0, lastY - y0) < DRAG_PX) return;
+      armed = true;
+      h.preview(lastX, lastY);
+    };
+    const onUp = (ev: PointerEvent) => {
+      const done = armed;
+      finish();
+      if (!done) return;
+      suppress.current = true;
+      setTimeout(() => (suppress.current = false), 200);
+      h.drop(ev.clientX, ev.clientY);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", finish);
+  };
+  const save = (task: ApiTask, start: number, end: number) => {
+    if (!t.date) return;
+    const s = toLocalDatetime(t.date, start);
+    const en = toLocalDatetime(t.date, end);
+    if (s === task.timeBlockStart && en === task.timeBlockEnd) return;
+    void changeBlock(task, s, en);
+  };
+  /** 置いてある予定を運ぶ。長さを保ち、掴んだ所を指の下に保つ */
+  const startMove = (e: React.PointerEvent, b: RailBlock) => {
+    const duration = b.end - b.start;
+    const grabMin = minAt(e.clientY) - b.start;
+    const at = (y: number) => movedStart({ pointerMin: minAt(y), grabMin, duration });
+    track(e, {
+      startInside: true,
+      preview: (_x, y) => {
+        const start = at(y);
+        setDrag((p) => (p?.kind === "move" && p.id === b.task.id && p.start === start ? p : { kind: "move", id: b.task.id, start, end: start + duration }));
+      },
+      drop: (_x, y) => {
+        const start = at(y);
+        if (start !== b.start) save(b.task, start, start + duration);
+      },
+    });
+  };
+  /** 下端を引いて長さを変える(日と週と同じ決まり。lib/blockResize.ts) */
+  const startResize = (e: React.PointerEvent, b: RailBlock) => {
+    e.stopPropagation();
+    const grid0 = minAt(e.clientY);
+    const endAt = (y: number) => resizedEnd({ startMin: b.start, origEnd: b.end, dy: (minAt(y) - grid0) * PX, pxPerMin: PX });
+    track(e, {
+      startInside: true,
+      preview: (_x, y) => {
+        const end = endAt(y);
+        setDrag((p) => (p?.kind === "resize" && p.id === b.task.id && p.end === end ? p : { kind: "resize", id: b.task.id, start: b.start, end }));
+      },
+      drop: (_x, y) => {
+        const end = endAt(y);
+        if (end !== b.end) save(b.task, b.start, end);
+      },
+    });
+  };
+  /** 時刻の無い札(予定日・締切)を格子へ運び、時刻を付ける。長さは見積もり(無ければ60分) */
+  const startPlace = (e: React.PointerEvent, task: ApiTask) => {
+    const duration = Math.min(task.estimateMin || DEFAULT_MIN, 24 * 60);
+    const at = (y: number) => movedStart({ pointerMin: minAt(y), grabMin: 0, duration });
+    track(e, {
+      startInside: false,
+      preview: (x, y) => {
+        const start = at(y);
+        const inside = overGrid(x, y);
+        setDrag((p) =>
+          p?.kind === "place" && p.id === task.id && p.start === start && p.inside === inside
+            ? p
+            : { kind: "place", id: task.id, title: task.title, start, end: start + duration, inside }
+        );
+      },
+      drop: (x, y) => {
+        // 格子の外で離したら、何も変えない
+        if (!overGrid(x, y)) return;
+        const start = at(y);
+        save(task, start, start + duration);
+      },
+    });
+  };
   return (
-    <div className="rail-day">
+    <div className={`rail-day${drag ? " dragging" : ""}`}>
       {t.allDay.length > 0 && (
         <div className="rail-allday" role="group" aria-label="今日の時刻の無い予定">
           {t.allDay.map((it) => (
-            <button key={`${it.kind}:${it.task.id}`} type="button" className={`rail-chip ${it.kind}`} onClick={() => pick(it.task)}>
+            <button
+              key={`${it.kind}:${it.task.id}`}
+              type="button"
+              className={`rail-chip ${it.kind}${drag?.kind === "place" && drag.id === it.task.id ? " lifted" : ""}`}
+              title={editable ? `${it.task.title}(格子へ運ぶと、時刻を付けられる)` : undefined}
+              onPointerDown={(e) => startPlace(e, it.task)}
+              onClick={() => pick(it.task)}
+            >
               <span className="rail-chip-kind">{it.kind === "due" ? "締切" : "予定"}</span>
               {it.task.title}
             </button>
@@ -106,33 +252,62 @@ function RailDay({ t, onPicked }: { t: ReturnType<typeof useToday>; onPicked?: (
       )}
       {t.ready && t.blocks.length === 0 && <p className="rail-empty">今日の時間の予定はありません</p>}
       <div className="rail-scroll" ref={scrollRef}>
-        <div className="rail-grid" style={{ height: 24 * 60 * PX }}>
+        <div className="rail-grid" ref={gridRef} style={{ height: 24 * 60 * PX }}>
           {Array.from({ length: 24 }, (_, h) => (
             <div key={h} className="rail-hour" style={{ top: h * 60 * PX }}>
               <span>{h}:00</span>
             </div>
           ))}
           {t.blocks.map((b: RailBlock) => {
+            const moving = drag && drag.kind !== "place" && drag.id === b.task.id ? drag : null;
+            const start = moving ? moving.start : b.start;
+            const end = moving ? moving.end : b.end;
             const live = t.nowMin !== null && !b.done && !b.ghost && b.start <= t.nowMin && t.nowMin < b.end;
             const past = t.nowMin !== null && b.end <= t.nowMin;
-            const cls = `rail-block${b.done ? " done" : ""}${b.ghost ? " ghost" : ""}${live ? " live" : ""}${past ? " past" : ""}`;
+            const cls = `rail-block${b.done ? " done" : ""}${b.ghost ? " ghost" : ""}${live ? " live" : ""}${past ? " past" : ""}${moving ? " moving" : ""}`;
             const style = {
-              top: b.start * PX,
-              height: Math.max((b.end - b.start) * PX - 2, 16),
+              top: start * PX,
+              height: Math.max((end - start) * PX - 2, 16),
               left: `calc(36px + (100% - 38px) * ${b.lane / b.lanes})`,
               width: `calc((100% - 38px) / ${b.lanes} - 2px)`,
             };
             const label = `${hm(b.start)}–${hm(b.end)} ${b.task.title}`;
+            // 次の日へまたがる予定は、ここでは動かさない(その日の 24:00 で切って描いているため、終わりが縮んでしまう)
+            const canEdit = editable && !(b.task.timeBlockEnd && t.date && !b.task.timeBlockEnd.startsWith(t.date));
             return b.ghost ? (
               <div key={b.task.id} className={cls} style={style} title={`${label}(繰り返しの先の回)`}>
                 <span className="rail-time">{hm(b.start)}</span> {b.task.title}
               </div>
             ) : (
-              <button key={b.task.id} type="button" className={cls} style={style} title={label} onClick={() => pick(b.task)}>
-                <span className="rail-time">{hm(b.start)}</span> {b.task.title}
+              <button
+                key={b.task.id}
+                type="button"
+                className={cls}
+                style={style}
+                title={canEdit ? `${label}(運ぶと時刻を、下端を引くと長さを変えられる)` : label}
+                onPointerDown={canEdit ? (e) => startMove(e, b) : undefined}
+                onClick={() => pick(b.task)}
+              >
+                <span className="rail-time">{moving ? `${hm(start)}–${hm(end)}` : hm(start)}</span> {b.task.title}
+                {canEdit && (
+                  <span
+                    className="rail-block-resize"
+                    aria-hidden
+                    onPointerDown={(e) => startResize(e, b)}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                )}
               </button>
             );
           })}
+          {drag?.kind === "place" && drag.inside && (
+            <div className="rail-block rail-drop" style={{ top: drag.start * PX, height: Math.max((drag.end - drag.start) * PX - 2, 16), left: 36, right: 2 }} aria-hidden>
+              <span className="rail-time">
+                {hm(drag.start)}–{hm(drag.end)}
+              </span>{" "}
+              {drag.title}
+            </div>
+          )}
           {t.nowMin !== null && <div className="rail-now" style={{ top: t.nowMin * PX }} aria-hidden />}
         </div>
       </div>
@@ -179,7 +354,7 @@ function Rail() {
           ›
         </button>
       </div>
-      <RailDay t={t} />
+      <RailDay t={t} editable />
     </aside>
   );
 }
