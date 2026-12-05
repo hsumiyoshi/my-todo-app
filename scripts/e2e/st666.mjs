@@ -127,7 +127,16 @@ for (const [tag, viewport, extra] of [["pc", { width: 1440, height: 900 }, {}], 
   const titleBox = await boxOf(p, ".task-modal .title-input");
   const stepsBox = await steps.boundingBox();
   const descBox = await boxOf(p, ".task-modal .desc-render");
-  check(`${tag}: the steps sit right under the title, above the description`, stepsBox.y >= titleBox.y + titleBox.height - 1 && stepsBox.y - (titleBox.y + titleBox.height) < 24 && stepsBox.y + stepsBox.height <= descBox.y + 1, JSON.stringify({ titleBox, stepsBox, descBox }));
+  // タスクのしおり(#1122 の B。人間が「窓の一番上」を選んだ)は、題名と手順の間に入る。手順は、しおりのすぐ下
+  // しおりの無いタスクでは「しおりを書く」の小さなボタン(.resume-note-add)が、書いたタスクでは .resume-note が入る
+  const noteSel = ".task-modal .resume-note, .task-modal .resume-note-add";
+  const noteBox = (await p.locator(noteSel).count()) ? await boxOf(p, noteSel) : null;
+  const above = noteBox ?? titleBox;
+  check(
+    `${tag}: the steps sit right under the title (and its bookmark note), above the description`,
+    stepsBox.y >= above.y + above.height - 1 && stepsBox.y - (above.y + above.height) < 24 && (!noteBox || noteBox.y >= titleBox.y + titleBox.height - 1) && stepsBox.y + stepsBox.height <= descBox.y + 1,
+    JSON.stringify({ titleBox, noteBox, stepsBox, descBox })
+  );
   check(`${tag}: the steps are on the first screen`, stepsBox.y > 0 && stepsBox.y + stepsBox.height < viewport.height, JSON.stringify(stepsBox));
   // 切れ目の無い長い行は、行の途中で折り返す。枠からはみ出さない
   // 折り返さない行は、行の箱ごと枠より広くなる(並びが grid なので、行の箱が中身の幅まで伸びる)。行の右端を、枠の右端と比べる
