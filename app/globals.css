@@ -2676,6 +2676,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: var(--danger);
 }
 
+/* 届かなかった通知の数(#1122) */
+.kpi-warn {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .chart-card {
   background: var(--viz-surface);
   border: 1px solid var(--border);
@@ -9914,6 +9920,34 @@ body:has(.ai-page textarea:focus) .capture-fab {
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-md);
+}
+/* 通知の届け先が届いているか・試しに送る(#1122) */
+.push-dest-state {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.push-error {
+  color: var(--danger);
+}
+.push-test {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+}
+.push-test-results {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+}
+.push-test-results .ok {
+  color: var(--text);
+}
+.push-test-results .ng,
+.push-test-error {
+  color: var(--danger);
 }
 .security-list {
   list-style: none;

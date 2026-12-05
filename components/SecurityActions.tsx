@@ -81,3 +81,44 @@ export function RemoveSubscriptionButton({ endpoint }: { endpoint: string }) {
     </button>
   );
 }
+
+/**
+ * 試しに通知を送る(#1122)。届け先ごとに、届け先が受け取ったか・断った理由を出す。
+ * 「受け取った」は届け先(Apple や Google)までの話。端末の通知の設定で止まっていると、画面には出ない
+ */
+export function PushTestButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ error?: string; results?: { host: string; ok: boolean; removed: boolean; text: string }[] } | null>(null);
+  return (
+    <div className="push-test">
+      <button
+        className="btn"
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          const res = await fetch("/api/push/test", { method: "POST" }).catch(() => null);
+          const body = res ? await res.json().catch(() => null) : null;
+          setOut(res?.ok ? body : { error: body?.error ?? "送れませんでした" });
+          setBusy(false);
+          router.refresh();
+        }}
+      >
+        {busy ? "送っています…" : "試しに通知を送る"}
+      </button>
+      {out?.error && <p className="security-note push-test-error">{out.error}</p>}
+      {out?.results && (
+        <ul className="push-test-results">
+          {out.results.length === 0 && <li>届け先がありません。通知を受けたい端末で「通知: オン」にしてください</li>}
+          {out.results.map((r, i) => (
+            <li key={i} className={r.ok ? "ok" : "ng"}>
+              {r.host}: {r.text}
+              {r.removed ? "。この届け先は外しました" : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

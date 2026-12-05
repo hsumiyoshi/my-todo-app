@@ -82,6 +82,32 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+// 届け先が替わった時(ブラウザが鍵を入れ替えた時など)に、新しい届け先をサーバーへ送る(#1122)。
+// 送らないと、端末は「通知: オン」のまま、サーバーは古い届け先へ送り続け、届かなくなっていた
+function keyBytes(base64) {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const res = await fetch("/api/push/key");
+      const key = res.ok ? (await res.json()).key : null;
+      if (!key) return;
+      const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+      await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(sub.toJSON()),
+      });
+    })().catch(() => {
+      // 送れなくても、次にアプリを開いた時に送り直す(components/PushResync.tsx)
+    })
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || "/";

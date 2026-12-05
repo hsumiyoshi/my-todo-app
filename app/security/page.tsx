@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import Shell from "@/components/Shell";
-import { LogoutAllButton, RemoveSubscriptionButton } from "@/components/SecurityActions";
+import { LogoutAllButton, PushTestButton, RemoveSubscriptionButton } from "@/components/SecurityActions";
 import TokenManager from "@/components/TokenManager";
 import { isUiAuthenticated } from "@/lib/auth";
-import { listSubscriptions } from "@/lib/push";
+import { deliveryErrorText, lastRemovedPush, listSubscriptions } from "@/lib/push";
 import { listEvents, shortUa, type SecurityKind } from "@/lib/security";
 import { listTokens } from "@/lib/tokens";
 
@@ -28,6 +28,7 @@ export default async function SecurityPage() {
   if (!(await isUiAuthenticated())) redirect("/login");
   const events = listEvents(100);
   const subs = listSubscriptions();
+  const removed = lastRemovedPush();
   return (
     <Shell>
       <div className="page-header">
@@ -45,6 +46,7 @@ export default async function SecurityPage() {
       </section>
       <section className="security-block">
         <h2 className="section-heading">通知の届け先({subs.length})</h2>
+        <p className="security-note">web.push.apple.com は iPhone・Mac の Safari、fcm.googleapis.com は Chrome と Android です。</p>
         {subs.length === 0 ? (
           <p className="security-note">届け先はありません。</p>
         ) : (
@@ -53,12 +55,23 @@ export default async function SecurityPage() {
               <li key={s.id}>
                 <span>
                   {new URL(s.endpoint).host}・{when(s.createdAt)}から
+                  {/* 届いているか(#1122)。最後に届いた時刻と、それより後に断られていればその理由 */}
+                  <span className="push-dest-state">
+                    {s.lastOkAt ? `最後に届けた: ${when(s.lastOkAt)}` : "まだ届けていない"}
+                    {s.lastFailAt && (!s.lastOkAt || s.lastFailAt > s.lastOkAt) && ` / ${when(s.lastFailAt)}に失敗: ${deliveryErrorText(s.lastError)}`}
+                  </span>
                 </span>
                 <RemoveSubscriptionButton endpoint={s.endpoint} />
               </li>
             ))}
           </ul>
         )}
+        {removed && (
+          <p className="security-note">
+            最後に外れた届け先: {removed.host}・{when(removed.at)}({deliveryErrorText(removed.status)})
+          </p>
+        )}
+        <PushTestButton />
       </section>
       <section className="security-block">
         <h2 className="section-heading">記録(新しい順に100件。180日分を残す)</h2>
