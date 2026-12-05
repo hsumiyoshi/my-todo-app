@@ -2621,6 +2621,10 @@ const MUTANTS = [
   ["lib/blockResize.ts", "const snapped = Math.round((o.origEnd + o.dy / o.pxPerMin) / snap) * snap;", "const snapped = Math.round((o.origEnd + o.dy) / snap) * snap;", "#1111: 引いた量を、px のまま分に足す"],
   ["lib/blockResize.ts", "return Math.min(dayEnd, Math.max(o.startMin + snap, snapped));", "return Math.min(dayEnd, Math.max(o.startMin, snapped));", "#1111: 始まりまで縮められる(長さ0)"],
   ["lib/blockResize.ts", "return Math.min(dayEnd, Math.max(o.startMin + snap, snapped));", "return Math.max(o.startMin + snap, Math.min(dayEnd, snapped));", "#1111: 23:50 始まりで、24:00 を越える"],
+  ["lib/blockResize.ts", "const snapped = Math.round((o.pointerMin - o.grabMin) / snap) * snap;", "const snapped = Math.floor((o.pointerMin - o.grabMin) / snap) * snap;", "#1123: 運んだ先を、いつも切り捨てる"],
+  ["lib/blockResize.ts", "const snapped = Math.round((o.pointerMin - o.grabMin) / snap) * snap;", "const snapped = Math.round(o.pointerMin / snap) * snap;", "#1123: 掴んだ所を引かず、上端が指の位置へ飛ぶ"],
+  ["lib/blockResize.ts", "const latest = dayEnd - o.duration;", "const latest = dayEnd;", "#1123: 長さを見ず、終わりが 24:00 を越える"],
+  ["lib/blockResize.ts", "return Math.max(0, Math.min(snapped, latest));", "return Math.min(snapped, latest);", "#1123: 0:00 より前へ置ける"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
