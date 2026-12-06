@@ -225,7 +225,7 @@ export async function syncOmi(opts: { now?: Date; manual?: boolean } = {}): Prom
     const needText: string[] = [];
     for (const item of items) {
       const c = parseOmiConversation(item, now);
-      if ("error" in c || c.discarded || isDeletedOmi(db, c.omiId)) continue;
+      if ("error" in c || c.discarded || isDeletedOmi(db, c)) continue;
       const row = db.get<{ omi_text: number }>(sql`SELECT omi_text FROM voice_conversations WHERE omi_id = ${c.omiId}`);
       // 一覧の要約で書き直す(後回しだった要約が出来た時など)。一覧に全文は付けない(全文は1件ずつ取る)
       if (row || c.summary) db.transaction((tx) => storeOmiConversation(tx, { ...c, segments: [] }, now));
@@ -310,7 +310,7 @@ export async function searchOmi(q: unknown, now = new Date()): Promise<{ results
   const results: OmiSearchResult[] = [];
   for (const item of items) {
     const c = parseOmiConversation(item, now);
-    if ("error" in c || isDeletedOmi(db, c.omiId) || results.some((r) => r.omiId === c.omiId)) continue;
+    if ("error" in c || isDeletedOmi(db, c) || results.some((r) => r.omiId === c.omiId)) continue;
     const row = db.get<{ id: number }>(sql`SELECT id FROM voice_conversations WHERE omi_id = ${c.omiId} AND state != 'merged'`);
     const local = row ? getConversation(row.id, now) : null;
     if (local) {

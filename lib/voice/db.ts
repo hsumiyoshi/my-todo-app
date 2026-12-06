@@ -71,6 +71,12 @@ CREATE TABLE IF NOT EXISTS voice_omi_deleted (
   omi_id TEXT PRIMARY KEY,
   deleted_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS voice_deleted_spans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  deleted_at TEXT NOT NULL
+);
 `;
 
 /**

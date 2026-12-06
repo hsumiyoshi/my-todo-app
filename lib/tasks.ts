@@ -1245,6 +1245,23 @@ export function logActivity(taskId: string, actor: Actor, action: string, detail
       createdAt: nowIso(),
     })
     .run();
+  if (actor === "human" && MOVES_PAST_AI_NOTE.has(action)) dropAiResumeNote(taskId);
+}
+
+/**
+ * 人間がコメント(回答も含む)・状態の変更でタスクを進めたら、AI が書いたしおり(#1122 の B)を外す(33回目)。
+ * 報告への選択(完了にする・続けて依頼する・自分で続ける・取り下げる)は、どれも状態を変えるので、状態の変更で外れる。
+ * AI のしおりは「止まった時点の次の一手」なので、人間が先へ進めると古くなる。
+ * コメントではタスクの更新の時刻が動かず、古いしおりが窓の一番上とおかえりのまとめに出続け、済んだ一手を「次は」と示した。
+ * 人間が書いたしおりは、人間の言葉なので外さない。題名などの書き換えでは外さない
+ */
+const MOVES_PAST_AI_NOTE = new Set(["comment", "status_change"]);
+function dropAiResumeNote(taskId: string) {
+  getDb()
+    .update(tasks)
+    .set({ resumeNote: null, resumeNoteAt: null, resumeNoteBy: null })
+    .where(and(eq(tasks.id, taskId), isNotNull(tasks.resumeNote), ne(tasks.resumeNoteBy, "human")))
+    .run();
 }
 
 /**

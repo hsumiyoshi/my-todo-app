@@ -352,6 +352,9 @@ export function markProcessed(
 /**
  * 会話を消す(全文ごと)。人間の画面だけ。Omi の要約も消す(要約も会話の中身。#813)。
  * Omi の会話は、消した印を残す(#1131。Omi が送り直しても、開発者API で読んでも、作り直さない)。
+ * 下書き(話すそばの文字起こし)には Omi の id が無いので、時刻の幅を残す(33回目)。
+ * 同じ時刻の Omi の会話が後で届いても、作らない(lib/voice/omiConversation.ts の isDeletedOmi)。
+ * 印が無いと、消した話が Omi の会話の全文ごと戻り、聞き取りAIにも回った。
  * 取り込んだ下書き(文の無い殻)も一緒に消す
  */
 export function deleteConversation(id: number, now = new Date()): boolean {
@@ -362,6 +365,8 @@ export function deleteConversation(id: number, now = new Date()): boolean {
     if (r.omi_id) {
       tx.run(sql`DELETE FROM voice_omi_summaries WHERE omi_id = ${r.omi_id}`);
       tx.run(sql`INSERT INTO voice_omi_deleted (omi_id, deleted_at) VALUES (${r.omi_id}, ${now.toISOString()}) ON CONFLICT(omi_id) DO NOTHING`);
+    } else {
+      tx.run(sql`INSERT INTO voice_deleted_spans (started_at, last_at, deleted_at) VALUES (${r.started_at}, ${r.last_at}, ${now.toISOString()})`);
     }
     tx.run(sql`DELETE FROM voice_segments WHERE conversation_id IN (SELECT id FROM voice_conversations WHERE id = ${id} OR merged_into = ${id})`);
     tx.run(sql`DELETE FROM voice_conversations WHERE merged_into = ${id}`);

@@ -6,6 +6,7 @@ import AttentionBell from "./AttentionBell";
 import CommentBody from "./CommentBody";
 import { showToast } from "./taskActions";
 import { useMarkSeen } from "./navNews";
+import { aiSummaryFirst, categoryLabel, headline, noUserVoice, speakerLabel } from "./voiceLabels";
 import { DIGEST_LABELS, STAGE_LABELS, type OmiSummary, type VoiceConversation, type VoiceDigest, type VoiceSegment, type VoiceStage } from "@/lib/voice/model";
 
 /**
@@ -38,20 +39,13 @@ const periodLabel = (d: VoiceDigest) => {
   return d.kind === "day" ? `${f(d.periodStart)}の${DIGEST_LABELS.day}` : `${f(d.periodStart)}〜${f(d.periodEnd)}の${DIGEST_LABELS.week}`;
 };
 
-/** 話し手。Omi が名前を付けた人は名前で、番号だけの人(SPEAKER_01・Speaker 1)は「相手(番号)」で出す */
-function speakerLabel(s: VoiceSegment): string {
-  if (s.isUser) return "自分";
-  if (!s.speaker) return "相手";
-  const n = /^(?:SPEAKER_0*|Speaker\s*)(\d+)$/i.exec(s.speaker);
-  return n ? `相手(${n[1]})` : s.speaker;
-}
-
 /** 会話の長さ(分)。1分に満たなくても1分と出す */
 const minutesOf = (c: VoiceConversation) => `${Math.max(1, Math.round((Date.parse(c.lastAt) - Date.parse(c.startedAt)) / 60_000))}分`;
 
 /** Omi の題名(絵文字つき) */
 const omiTitle = (o: Pick<OmiSummary, "title" | "emoji"> | undefined) => (o?.title ? `${o.emoji ? `${o.emoji} ` : ""}${o.title}` : null);
-const titleOf = (c: VoiceConversation) => omiTitle(c.omi[0]) ?? c.title ?? (c.preview || "(題名なし)");
+/** 1行の見出し。Omi の題名が英語の時は、聞き取りAIの日本語の題名を先に出す(components/voiceLabels.ts) */
+const titleOf = (c: VoiceConversation) => headline(c.omi[0], c.title, c.preview);
 
 /** 予定の日時。Omi が時刻を書いていなければ、題名だけ */
 const eventWhen = (e: OmiSummary["events"][number]) => (e.start ? `${stamp(e.start)}${e.duration ? `(${e.duration}分)` : ""}` : null);
@@ -71,7 +65,7 @@ type TaskRef = { id: string; seq: number | null; title: string; status: string }
 function OmiDetails({ o }: { o: OmiSummary }) {
   return (
     <section className="voice-omi" aria-label="Omi の要約">
-      {o.category && <p className="voice-omi-head">{o.category}</p>}
+      {categoryLabel(o.category) && <p className="voice-omi-head">{categoryLabel(o.category)}</p>}
       {o.overview && <CommentBody text={o.overview} />}
       {o.actionItems.length > 0 && (
         <ul className="voice-omi-items" aria-label="Omi が拾ったやる事">
@@ -179,12 +173,25 @@ function ConversationRow({
       )}
       {open && (
         <div className="voice-body">
-          {o ? <OmiDetails o={o} /> : c.summary && <p className="voice-summary">{marked(c.summary, terms)}</p>}
-          {o && c.summary && (
-            <details className="voice-ai-summary">
-              <summary>聞き取りAIの要約(やる事を拾う用){c.title ? `: ${c.title}` : ""}</summary>
-              <p className="voice-summary">{marked(c.summary, terms)}</p>
-            </details>
+          {o && aiSummaryFirst(o.overview, c.summary) ? (
+            // Omi の要約が英語の時は、聞き取りAIの日本語の要約を先に出し、Omi の要約はたたむ
+            <>
+              <p className="voice-summary">{marked(c.summary!, terms)}</p>
+              <details className="voice-ai-summary">
+                <summary>Omi の要約(英語)</summary>
+                <OmiDetails o={o} />
+              </details>
+            </>
+          ) : (
+            <>
+              {o ? <OmiDetails o={o} /> : c.summary && <p className="voice-summary">{marked(c.summary, terms)}</p>}
+              {o && c.summary && (
+                <details className="voice-ai-summary">
+                  <summary>聞き取りAIの要約(やる事を拾う用){c.title ? `: ${c.title}` : ""}</summary>
+                  <p className="voice-summary">{marked(c.summary, terms)}</p>
+                </details>
+              )}
+            </>
           )}
           {STAGE_NOTES[c.stage] && <p className="voice-wait">{STAGE_NOTES[c.stage]}</p>}
           {(linked.length > 0 || extra) && (
@@ -212,11 +219,14 @@ function ConversationRow({
               消す
             </button>
           </div>
+          {segments && noUserVoice(segments) && (
+            <p className="voice-wait voice-no-user">自分の声の印がありません。Omi アプリで自分の声を登録すると、自分の発言に「自分」と出ます</p>
+          )}
           {segments && (
             <ol className="voice-segments">
               {segments.map((s) => (
                 <li key={s.id} className={s.isUser ? "me" : "other"}>
-                  <span className="voice-speaker">{speakerLabel(s)}</span>
+                  <span className="voice-speaker">{speakerLabel(s, !noUserVoice(segments))}</span>
                   <span className="voice-text">{marked(s.text, terms)}</span>
                 </li>
               ))}

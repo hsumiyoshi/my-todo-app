@@ -79,6 +79,26 @@ try {
     await p.locator(".task-modal .modal-close").click();
     check(`${label}: after skipping, it does not ask again today`, await modalGone());
     check(`${label}: skipping keeps the note`, (await human("GET", `/api/tasks/${task.id}`)).task?.resumeNote === NOTE);
+
+    // 4. AI が書いたしおりは、人間が窓からコメントで先へ進めると消える(33回目。済んだ一手を「次は」と出し続けた)
+    const aiTitle = `RS1122 AI のしおり ${label}`;
+    const aiTask = (await human("POST", "/api/tasks", { title: aiTitle, status: "todo", assigneeType: "human", scheduledDate: today })).task;
+    const mcpText = await fetch(`${B}/api/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:rs1122", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "set_resume_note", arguments: { task_id: aiTask.id, text: "次は2社目に電話する" } } }),
+    }).then((r) => r.text());
+    check(`${label}: setup: the AI wrote a note`, mcpText.includes("次は2社目に電話する"), mcpText.slice(0, 120));
+    await p.reload();
+    await p.locator(".view-title").waitFor({ timeout: 10_000 });
+    await p.locator(".task-title, .row-title, button, a", { hasText: aiTitle }).first().click();
+    await p.locator(".task-modal").waitFor({ timeout: 5_000 });
+    const aiNote = p.locator(".task-modal .resume-note-text");
+    check(`${label}: the AI note shows at the top`, ((await aiNote.textContent().catch(() => "")) ?? "") === "次は2社目に電話する");
+    await p.locator(".task-modal .comment-box textarea").fill("2社目にも電話した。次は見積りが来たら比べる");
+    await p.locator(".task-modal .comment-actions").getByRole("button", { name: "コメント", exact: true }).click();
+    check(`${label}: after your comment, the old AI note is gone`, await aiNote.waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false));
+    check(`${label}: it is gone from the task too`, (await human("GET", `/api/tasks/${aiTask.id}`)).task?.resumeNote === null);
     await ctx.close();
   }
 } finally {

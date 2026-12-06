@@ -143,9 +143,18 @@ export function parseOmiConversation(body: unknown, now: Date): OmiConversationI
   return { omiId, startedAt, finishedAt, discarded: body.discarded === true, segments, summary: hasSummary ? summary : null };
 }
 
-/** 人間が消した Omi の会話か。消した会話は、送り直されても、開発者API で読んでも、作り直さない */
-export function isDeletedOmi(tx: Tx, omiId: string): boolean {
-  return !!tx.get(sql`SELECT 1 FROM voice_omi_deleted WHERE omi_id = ${omiId}`);
+/**
+ * 人間が消した Omi の会話か。消した会話は、送り直されても、開発者API で読んでも、作り直さない。
+ * まだ聞き取りに無い会話は、人間が消した下書きと時刻が重なる時も、消した物とみなす(33回目)。
+ * 重なりは、下書きを取り込む時と同じ幅(前15秒・後60秒)で見る。一部だけ重なる時も作らない(消した話が入っているため)。
+ * 聞き取りに残っている会話は、隣の下書きを消しても、そのまま書き直す
+ */
+export function isDeletedOmi(tx: Tx, c: { omiId: string; startedAt: string; finishedAt: string }): boolean {
+  if (tx.get(sql`SELECT 1 FROM voice_omi_deleted WHERE omi_id = ${c.omiId}`)) return true;
+  if (tx.get(sql`SELECT 1 FROM voice_conversations WHERE omi_id = ${c.omiId}`)) return false;
+  const from = shift(c.startedAt, -ABSORB_BEFORE_SEC);
+  const to = shift(c.finishedAt, ABSORB_AFTER_SEC);
+  return !!tx.get(sql`SELECT 1 FROM voice_deleted_spans WHERE started_at <= ${to} AND last_at >= ${from}`);
 }
 
 const ids = <T>(raw: string | null, keep: (x: unknown) => x is T): T[] => {
@@ -263,7 +272,7 @@ function upsertSummary(tx: Tx, c: OmiConversationIn, s: OmiSummaryIn, now: Date)
  * legacy は、前の作りの要約から会話を作る時(migrateLegacyOmi)。下書きを取り込まなかった会話は、聞き取りAIに回さない
  */
 export function storeOmiConversation(tx: Tx, c: OmiConversationIn, now: Date, opts: { legacy?: boolean } = {}): StoreResult {
-  if (isDeletedOmi(tx, c.omiId)) return { stored: false, id: null, reason: "deleted" };
+  if (isDeletedOmi(tx, c)) return { stored: false, id: null, reason: "deleted" };
   const existing = tx.get<RowLite>(sql`SELECT * FROM voice_conversations WHERE omi_id = ${c.omiId}`);
   if (c.discarded) {
     tx.run(sql`DELETE FROM voice_omi_summaries WHERE omi_id = ${c.omiId}`);
