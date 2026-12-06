@@ -28,6 +28,8 @@ const errors = [];
 
 // ---- 偽の Claude API ----
 const requests = [];
+// 直す札(#1161)で直すタスクの番号。画面のテストの中で作ってから入れる
+const target = { seq: 0 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lastUserText = (body) => {
   const last = body.messages.at(-1);
@@ -106,6 +108,13 @@ const mock = http.createServer(async (req, res) => {
         ],
         stop: "tool_use",
       });
+    if (said.includes("ずらして"))
+      return sse(res, {
+        blocks: [{ type: "thinking" }, { type: "tool_use", id: "toolu_change", name: "propose_change", input: { seq: target.seq, scheduled_date: "2031-08-03" } }],
+        stop: "tool_use",
+      });
+    if (said.includes("予定を教えて"))
+      return sse(res, { blocks: [{ type: "tool_use", id: "toolu_day", name: "get_day", input: { date: "2031-08-03" } }], stop: "tool_use" });
     if (said.includes("ゆっくり")) return sse(res, { blocks: [{ type: "text", parts: ["ゆっくり", "書いて", "います。"] }], stop: "end_turn", delay: 700 });
     return sse(res, { blocks: [{ type: "thinking" }, { type: "text", parts: ["はい、", "了解です。"] }], stop: "end_turn", delay: 150 });
   }
@@ -203,6 +212,35 @@ try {
   await mine.locator(".ai-link", { hasText: /^#\d+ にしました$/ }).waitFor({ timeout: 8000 });
   const dentist = (await apiTasks("CH1156 歯医者"))[0];
   check("6. 自分の発言を押すと、記法どおりの日時でタスクになる", dentist?.status === "todo" && dentist?.timeBlockStart?.slice(11, 16) === "10:00", JSON.stringify([dentist?.status, dentist?.timeBlockStart]));
+
+  // 6b. 直す札(#1161): 受付が出した札を押すと、人間の操作として直る
+  const made = await (
+    await fetch(`${B}/api/tasks`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:e2e", "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "CH1161 資料を送る", status: "todo", scheduledDate: "2031-08-01" }),
+    })
+  ).json();
+  target.seq = made.task.seq;
+  await box.fill("CH1161 資料の予定を3日にずらして");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  const change = chat.locator(".ai-chat-card.change", { hasText: "CH1161 資料を送る" });
+  await change.waitFor({ timeout: 10000 });
+  check("6b. 直す札に、変わる所が「前 → 後」で出る", ((await change.locator(".ai-chat-change li").first().textContent()) ?? "").replace(/\s+/g, " ").trim() === "予定日 8/1 → 8/3");
+  check("6b. 札を出しただけでは直らない", (await apiTasks("CH1161 資料"))[0]?.scheduledDate === "2031-08-01");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  await change.locator("button", { hasText: "直す" }).click();
+  await change.locator(".ai-link", { hasText: `#${target.seq} を直しました` }).waitFor({ timeout: 8000 });
+  const moved = (await apiTasks("CH1161 資料"))[0];
+  check("6b. 押すと直り、人間の操作として残る", moved?.scheduledDate === "2031-08-03" && moved?.updatedBy === "human", JSON.stringify([moved?.scheduledDate, moved?.updatedBy]));
+
+  // 6c. その日の予定を読む(#1160): 受付の道具が、サーバーでタスクを読んで返す
+  await box.fill("CH1160 8/3の予定を教えて");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-msg.me", { hasText: "CH1160 8/3の予定を教えて" }).waitFor({ timeout: 8000 });
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  const dayResult = requests.map((r) => r.body.messages.at(-1).content.find((c) => c.type === "tool_result" && c.tool_use_id === "toolu_day")).find(Boolean);
+  check("6c. その日の予定の道具が、直したタスクを読んで返す", /CH1161 資料を送る/.test(String(dayResult?.content ?? "")), String(dayResult?.content ?? "").slice(0, 120));
 
   // 7. 送った形: 前の発言を書き換えない(考えた跡とキャッシュのため)
   const bodies = requests.map((r) => r.body);
