@@ -69,7 +69,12 @@ export const KakeiInput = z.object({
 
 const DATE_PROP = (description: string) => ({ type: "string", format: "date", description });
 
-/** API に渡す道具の定義(名前の順)。strict で、決めた形の入力だけを受ける */
+/**
+ * API に渡す道具の定義(名前の順)。strict で、決めた形の入力だけを受ける。
+ * strict の道具には、API の上限がある(#1163)。省ける欄は全部の道具で合わせて24まで、道具は20まで。
+ * 超えると、話しかけのたびに 400 で断られる(v278 で get_kakei に8欄を足して27になり、受付が止まった)。
+ * get_kakei は欄が多いので strict にせず、入力はここ(KakeiInput)で確かめる
+ */
 export const CHAT_TOOLS = [
   {
     name: "get_day",
@@ -87,7 +92,6 @@ export const CHAT_TOOLS = [
     name: "get_kakei",
     description:
       "家計(家計アプリ)を読む。part: summary=直近12か月の収入・支出の合計と残高、transactions=口座の入出金(新しい順。from・to・q・category で絞る)、card_lines=カードの明細の行(card・pay_month・from・to・category で絞る)、categories=分類ごとの月の合計(from・to は月)、month=1か月の報告(収支・分類・カード・純資産。month)、daily=毎日の支出(month、または day でその日の明細も)。金額は円で、出金はマイナス。日付や分類で絞って、要る分だけ読む。",
-    strict: true,
     input_schema: {
       type: "object" as const,
       properties: {
