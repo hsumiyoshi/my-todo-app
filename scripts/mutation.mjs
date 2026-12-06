@@ -2833,6 +2833,7 @@ const MUTANTS = [
   ["lib/chat/tools.ts", "const YM = /^\\d{4}-(0[1-9]|1[0-2])$/;", "const YM = /^\\d{4}-\\d{2}$/;", "#1162: 13月のような月を家計アプリに送る"],
   ["lib/chat/tools.ts", "const WORD = z.string().trim().min(1).max(60).optional();", "const WORD = z.string().trim().min(1).max(6000).optional();", "#1162: 長すぎる言葉を家計アプリに送る"],
   ["lib/lifeplan/kakei.ts", "if (!body || typeof body !== \"object\") return", "if (false) return", "#1162: 読めない返事を、そのまま渡す"],
+  ["lib/chat/tools.ts", "name: \"get_kakei\",\n    description:", "name: \"get_kakei\",\n    strict: true,\n    description:", "#1163: 欄の多い get_kakei を strict に戻し、API の上限(省ける欄24)を超える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
