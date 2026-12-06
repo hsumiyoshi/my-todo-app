@@ -116,9 +116,16 @@ try {
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(`${B}/ai`);
+  const bizCol = p.locator('section.ai-col[aria-label="事業AI"]');
+  await bizCol.waitFor({ timeout: 15000 });
   const chat = p.locator("section.ai-chat");
-  await chat.waitFor({ timeout: 15000 });
-  check("1. PC: AI の画面の左に受付の列が出る", (await p.locator(".ai-cols.with-chat > section").first().getAttribute("aria-label")) === "受付");
+  check("1. PC: 受付の窓は、はじめは閉じている", (await chat.count()) === 0);
+  const widthBefore = (await bizCol.boundingBox()).width;
+  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await chat.waitFor({ timeout: 8000 });
+  check("1. PC: 上の「受付」で、右側に受付の窓が開く", (await chat.getAttribute("class")).includes("drawer"));
+  const widthAfter = (await bizCol.boundingBox()).width;
+  check("1. 窓を開いても、AI の列の幅は変えない", Math.abs(widthAfter - widthBefore) < 1, `${widthBefore} -> ${widthAfter}`);
   const keyBox = chat.locator(".ai-chat-key");
   await keyBox.waitFor({ timeout: 8000 }).catch(() => {});
   check("1. 鍵が無い時は、鍵の入れ方と欄を出し、書く欄は閉じる", (await keyBox.isVisible()) && (await chat.locator(".ai-chat-compose textarea").isDisabled()));
@@ -212,11 +219,16 @@ try {
   check("9. 新しい話では、前の話を送らない", requests.at(-1).body.messages.length === 1, String(requests.at(-1).body.messages.length));
   await p.screenshot({ path: `${SP}/ch1156-pc.png` });
 
-  // 10. 列をしまえる
+  // 10. 窓を閉じる・開いたままを覚える
+  await p.reload();
+  await chat.waitFor({ timeout: 8000 });
+  check("10. 開いた窓は、開き直しても開いたまま(端末に覚える)", (await chat.count()) === 1);
+  await chat.locator(".ai-chat-head button[aria-label='受付を閉じる']").click();
+  check("10. ×で窓を閉じる", (await p.locator("section.ai-chat").count()) === 0);
   await p.locator(".header-tools button", { hasText: "受付" }).click();
-  check("10. 上の「受付」で、受付の列をしまえる", (await p.locator("section.ai-chat").count()) === 0);
-  await p.locator(".header-tools button", { hasText: "受付" }).click();
-  await p.locator("section.ai-chat").waitFor();
+  await chat.waitFor();
+  await chat.locator(".ai-chat-compose textarea").press("Escape");
+  check("10. Esc でも閉じる", (await p.locator("section.ai-chat").count()) === 0);
   await ctx.close();
 
   // ---- スマホ ----
