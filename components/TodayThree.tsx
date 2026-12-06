@@ -15,7 +15,7 @@ import { THREE_ADD_EVENT, whoOf, type ThreeAddDetail } from "./planNext";
 /**
  * 今日の3つ(#730)。ホームとAI画面の一番上に出すカード。
  * 朝はアプリが出す案を押して選び「これでいく」。日中は終えた物に印。夜(22時〜翌4時)は「今日をしめる」。
- * 月曜(か、その週に初めて開いた朝)は、先週の結果と今週の目標の候補を上に出す。
+ * 週の始め(日曜。夜も出す)から「決めた」を押すまで、先週の結果と今週の目標の候補を上に出す。週は日曜〜土曜(#1164)。
  * 人間は「今日のはじめ・週次レビューが機能していない」と書き、押して試せる見本を見て「全部をまとめて作る」を選んだ
  */
 
@@ -502,7 +502,7 @@ function Close({ d, reload }: { d: ThreeOverview; reload: () => void }) {
   );
 }
 
-/** 月曜(か、その週に初めて開いた朝): 先週の結果と、テーマごとに今週の目標を1つ押す */
+/** 週の始め(日曜。夜も)から「決めた」まで: 先週の結果と、テーマごとに今週の目標を1つ押す */
 function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void; onHide: (scope: "week" | "today") => void }) {
   const wp = d.weekPrompt!;
   const [writing, setWriting] = useState<Record<string, string>>({});
@@ -524,6 +524,7 @@ function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void
     <section className="three-week" aria-label="今週の目標を選ぶ">
       <div className="three-week-head">
         <strong>今週の目標を選ぶ</strong>
+        <span className="three-week-last">週は日曜〜土曜。日曜は夜も選べます</span>
         <span className="three-week-last">
           先週: 決めた日 {lw.days}日・3つのうち終えた {lw.done} / {lw.picked}・目標につながる物を入れた日 {lw.goalDays}日
         </span>
@@ -641,7 +642,8 @@ export default function TodayThree({ fold = false }: { fold?: boolean }) {
   }, [d?.weekStart, d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return null;
   const decided = !!d.plan?.decidedAt;
-  const showWeek = !d.evening && !!d.weekPrompt && !hidden && open;
+  // 夜に出すかはサーバーが決める(日曜の夜だけ候補を返す。#1164)
+  const showWeek = !!d.weekPrompt && !hidden && open;
   const md = `${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8, 10))}`;
   const picks = decided ? d.plan!.picks : [];
   const summary = d.evening ? "1分・やりたい日だけ" : decided ? `${picks.filter((p) => isDone(d, p)).length} / ${picks.length} 済み` : "まだ決めていません";

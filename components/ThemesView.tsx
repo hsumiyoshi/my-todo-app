@@ -8,7 +8,7 @@ import { FRAME_COLORS } from "./FrameCard";
 import { fmtShort } from "./dates";
 import type { ThemePlan, ThemeSummary, SingleTask } from "@/lib/themes";
 import { NOTE_FIELDS, NOTE_LABELS, NOTE_MAX, type NoteField } from "@/lib/planNoteFields";
-import { dayOf, weekOf } from "@/lib/todayThree";
+import { dayOf, goalWeekOf } from "@/lib/todayThree";
 
 /**
  * テーマのページ(#736)。テーマごとに、走っている計画(段の並び・進み具合・次の段・メモ)と、
@@ -100,7 +100,7 @@ function useGoals(): Goals | null {
     };
     void (async () => {
       try {
-        const [year, week] = await Promise.all([read("year", date.slice(0, 4)), read("week", weekOf(date))]);
+        const [year, week] = await Promise.all([read("year", date.slice(0, 4)), read("week", goalWeekOf(date))]);
         setGoals({ year, week });
       } catch {
         // 読めない時は、目標の行を出さない(計画とタスクは、そのまま見られる)
@@ -386,7 +386,7 @@ function GoalsBlock({ goals, id }: { goals: Goals; id: string }) {
       </div>
       <div>
         <dt>今週の目標</dt>
-        <dd>{week ?? "まだ選んでいません。月曜の朝に、ホームの上で選びます"}</dd>
+        <dd>{week ?? "まだ選んでいません。週は日曜〜土曜で、日曜の夜(かその週の朝)にホームの上で選びます"}</dd>
       </div>
     </dl>
   );
