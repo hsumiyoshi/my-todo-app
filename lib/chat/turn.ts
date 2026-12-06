@@ -114,6 +114,14 @@ export function echoable(content: unknown[]): unknown[] {
   return content.filter((b, i) => i >= last || typeOf(b) === "text");
 }
 
+/**
+ * ワークスペースを選ばずに作った鍵(組織全体の鍵)は、モデルの情報は読めるが、話しかけを 400 で断られる(12/6 の本番で起きた)。
+ * Claude Console で、ワークスペースを選んで作り直してもらう
+ */
+export const WORKSPACE_KEY = /not scoped to a workspace|anthropic-workspace-id/i;
+export const WORKSPACE_KEY_HELP =
+  "この鍵は、ワークスペースを選ばずに作った鍵です。Claude Console で鍵を作る時に、Workspace で「Default」などを選んで作り直し、貼り直してください";
+
 /** 断られた時などに、人間へ出す文。鍵の文字は入れない */
 export function friendlyError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError) return "API の鍵が使えませんでした。受付の設定で、鍵を入れ直してください";
@@ -121,6 +129,7 @@ export function friendlyError(err: unknown): string {
   if (err instanceof Anthropic.RateLimitError) return "Claude が混んでいます。1分ほど待ってから送ってください";
   if (err instanceof Anthropic.BadRequestError) {
     const m = String(err.message ?? "");
+    if (WORKSPACE_KEY.test(m)) return WORKSPACE_KEY_HELP;
     if (/credit balance/i.test(m)) return "API のクレジットが足りません。Claude Console の支払いの画面で確かめてください";
     if (/data retention/i.test(m)) return "この組織の設定では Opus 5.5 を使えません(データの保存の設定)。Claude Console で確かめてください";
     return "送り方の誤りで断られました。開発AI に伝えてください";
