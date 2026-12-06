@@ -154,6 +154,7 @@ SETS=(
   "e2e:pn1122"
   "e2e:rs1122"
   "e2e:vc1131"
+  "e2e:vh1131"
   "e2e:as1138"
   "ui:r4ui"
 )
