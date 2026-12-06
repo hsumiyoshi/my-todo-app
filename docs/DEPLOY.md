@@ -16,6 +16,9 @@ Docker イメージ1つで動く構成(Next.js standalone + SQLite)。
 | `DATABASE_PATH` | SQLite の場所。Docker イメージでは `/data/todo.db` を設定済み |
 | `DUO_VIEW_KEY` | トレードの画面(#892)が、二人三脚のサーバーを読む「見る鍵」。二人三脚のサーバーに入れた値と同じ値を、人間が `fly secrets set` で入れる。無ければ、トレードの画面はつなぎ方の案内だけを出す |
 | `DUO_BASE_URL` | 二人三脚のサーバーの場所(省略可)。既定は `https://my-trade-little-overbrook-3439.fly.dev`。https だけを受ける(試しの 127.0.0.1 を除く) |
+| `ANTHROPIC_API_KEY` | 受付のチャット(#1156)の Claude API の鍵(省略可)。ふつうは人間が AI の画面の受付の列に貼る(画面の鍵はデータベースに入り、バックアップの写しからは消す)。この変数があれば、画面の鍵より先に使う |
+| `CHAT_MONTHLY_CAP_USD` | 受付のチャットの月の上限(ドル。省略可)。既定は 200。月の合計に1回分の見込み(2ドル)を足して越えるなら、話しかけを断る |
+| `CHAT_API_BASE` | 受付のチャットの送り先(省略可)。既定は `https://api.anthropic.com`。e2e だけが偽の API へ向ける |
 
 ## 案1: Fly.io(推奨)
 
