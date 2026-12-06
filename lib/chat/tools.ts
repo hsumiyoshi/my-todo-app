@@ -2,10 +2,12 @@
  * 受付のチャット(#1156)で、受付の AI が使える道具。
  *
  * - propose_task: タスクの札を出す。作るのは人間が押した時だけ(受付は作らない)
- * - search_tasks・get_task: タスクを読むだけ。書き換えない
+ * - propose_change: タスクを直す札を出す(#1161)。直すのは人間が押した時だけ
+ * - search_tasks・get_task・get_day: タスクとその日の予定を読むだけ。書き換えない
+ * - search_voice・get_voice・get_lifelog・get_kakei・get_trade: タスクの外の物を読むだけ(#1160。lib/chat/reads.ts)
  *
- * 見せるのはタスクだけにする。聞き取り・ライフログ・家計・トレードの中身は読ませない。
- * 道具の一覧は、話の途中で変えない(変えると、前の考えた跡とキャッシュが消える)。並びも名前の順で決める
+ * 道具の一覧は、話の途中で変えない(変えると、前の考えた跡とキャッシュが消える)。並びも名前の順で決める。
+ * 一覧を変えた時は、次の話しかけで新しい話にする(lib/chat/turn.ts の promptHash)
  */
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -13,7 +15,8 @@ import { getDb } from "../db";
 import { getAiAliases } from "../aliases";
 import { STATUS_LABEL_JA } from "../labels";
 import { listTasks, type Task } from "../tasks";
-import { addProposal, ASSIGNEE_KEYS, assigneeLabel, type Assignee } from "./store";
+import { ASSIGNEE_KEYS, assigneeLabel, buildChange, CHANGE_STATUSES, type Assignee, type ChangeProposal, type ChangeStatus, type ProposalInput } from "./store";
+import { getDay, getKakei, getLifelog, getTrade, getVoice, searchVoice } from "./reads";
 import { nowLabel } from "./time";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,9 +36,58 @@ export const SearchInput = z.object({
 });
 
 export const GetInput = z.object({ seq: z.number().int().positive() });
+export const DayInput = z.object({ date: z.string().regex(DATE) });
+export const ChangeInput = z.object({
+  seq: z.number().int().positive(),
+  title: z.string().trim().min(1).max(200).optional(),
+  status: z.enum(CHANGE_STATUSES as unknown as [ChangeStatus, ...ChangeStatus[]]).optional(),
+  scheduled_date: z.string().regex(DATE).optional(),
+  due_date: z.string().regex(DATE).optional(),
+  assignee: z.enum(ASSIGNEE_KEYS as [Assignee, ...Assignee[]]).optional(),
+  comment: z.string().trim().min(1).max(2000).optional(),
+});
+export const VoiceSearchInput = z.object({ query: z.string().max(100).optional(), from: z.string().regex(DATE).optional(), to: z.string().regex(DATE).optional() });
+export const VoiceGetInput = z.object({ id: z.number().int().positive(), from_char: z.number().int().min(0).optional() });
+export const LifelogInput = z
+  .object({ day: z.string().regex(DATE).optional(), week: z.string().regex(DATE).optional() })
+  .refine((v) => !!v.day !== !!v.week, "day か week のどちらか1つ");
+export const TradeInput = z.object({ part: z.enum(["summary", "trades", "equity", "notes"]), days: z.number().int().min(1).max(365).optional() });
+
+const DATE_PROP = (description: string) => ({ type: "string", format: "date", description });
 
 /** API に渡す道具の定義(名前の順)。strict で、決めた形の入力だけを受ける */
 export const CHAT_TOOLS = [
+  {
+    name: "get_day",
+    description:
+      "その日の予定を読む。タスク(時間枠があれば時刻つき。予定日か期限がその日の物)・祝日と日の注記(旅行など)・繰り返しの先の回を返す。「明日の予定は?」「来週の月曜は空いてる?」に使う。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: { date: DATE_PROP("読む日(YYYY-MM-DD)") },
+      required: ["date"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_kakei",
+    description:
+      "家計(家計アプリ)の、直近12か月の収入・支出の合計と残高を読む。1件ずつの支払いの明細は読めない。「今年の支出は?」「残高は?」に使う。",
+    strict: true,
+    input_schema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    name: "get_lifelog",
+    description:
+      "ライフログ(記録庫)を読む。day を渡すとその日の記録(位置・決済・アプリ・閲覧・健康・気分)、week を渡すとその週の集計(場所ごとの時間・睡眠の見込みなど)。どちらか1つを渡す。人間が記録庫の画面で AI の読む口を止めている時は読めない。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: { day: DATE_PROP("その日の記録を読む(YYYY-MM-DD)"), week: DATE_PROP("その日を含む週の集計を読む(YYYY-MM-DD)") },
+      required: [],
+      additionalProperties: false,
+    },
+  },
   {
     name: "get_task",
     description:
@@ -44,6 +96,60 @@ export const CHAT_TOOLS = [
     input_schema: {
       type: "object" as const,
       properties: { seq: { type: "integer", description: "タスクの番号(例: 1155)" } },
+      required: ["seq"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_trade",
+    description:
+      "トレード(二人三脚のサーバー)を読む。part: summary=口座の様子・持っている物・注文、trades=売買の記録と AI の見解(days 日分)、equity=有効証拠金の推移(days 日分)、notes=会議の情報(銘柄の動きと見方)。1分に読める回数に上限があるので、要る part だけ読む。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        part: { type: "string", enum: ["summary", "trades", "equity", "notes"], description: "読む物" },
+        days: { type: "integer", description: "trades と equity の日数(既定30、最大365)" },
+      },
+      required: ["part"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_voice",
+    description:
+      "聞き取り(録音の文字起こし)の会話1件を、全文(話し手つき)と要約ごと読む。id は search_voice の結果にある。長い全文は2万字ずつ返すので、続きは from_char で読む。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        id: { type: "integer", description: "会話の id" },
+        from_char: { type: "integer", description: "全文の何字目から読むか(既定0)" },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_change",
+    description:
+      "既にあるタスクを直す札を1枚、画面に出す。人間が札を押した時だけ直る(この道具では直さない)。題名・状態・予定日・期限・担当を変え、コメントを足せる。変える欄だけを渡す。先に search_tasks か get_task で番号と今の値を確かめる。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        seq: { type: "integer", description: "直すタスクの番号(例: 1155)" },
+        title: { type: "string", description: "新しい題名" },
+        status: {
+          type: "string",
+          enum: ["inbox", "backlog", "todo", "doing", "done"],
+          description: "新しい状態。inbox=未整理、backlog=いつか、todo=やる、doing=作業中、done=完了",
+        },
+        scheduled_date: DATE_PROP("新しい予定日(YYYY-MM-DD)"),
+        due_date: DATE_PROP("新しい期限(YYYY-MM-DD)"),
+        assignee: { type: "string", enum: ["human", "business", "private", "dev"], description: "新しい担当" },
+        comment: { type: "string", description: "タスクに足すコメント(人間のコメントとして残る)" },
+      },
       required: ["seq"],
       additionalProperties: false,
     },
@@ -89,19 +195,31 @@ export const CHAT_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "search_voice",
+    description:
+      "聞き取り(録音の文字起こし)の会話を探す。query は空白で区切った言葉が全部入る物(題名・要約・全文のどこか)。from・to は日付(両端を含む)。新しい順に最大20件、id・日時・題名・要約を返す。「先週Aさんと何を話した?」に使う。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        query: { type: "string", description: "探す言葉" },
+        from: DATE_PROP("この日から(YYYY-MM-DD)"),
+        to: DATE_PROP("この日まで(YYYY-MM-DD)"),
+      },
+      required: [],
+      additionalProperties: false,
+    },
+  },
 ];
-
-export interface ToolContext {
-  conversationId: number;
-  messageId: number;
-  now: Date;
-}
 
 export interface ToolOutcome {
   content: string;
   isError: boolean;
-  /** propose_task で出した札の番号 */
-  proposalId?: number;
+  /** propose_task で出す札(残すのは、受付の返事を残す時。lib/chat/turn.ts) */
+  proposal?: ProposalInput;
+  /** propose_change で出す直す札(同じく、受付の返事と一緒に残す) */
+  change?: ChangeProposal;
 }
 
 const OPEN = ["inbox", "backlog", "todo", "doing", "waiting", "waiting_ext"];
@@ -162,15 +280,55 @@ function getTaskBySeq(seq: number): string {
   return out.join("\n");
 }
 
+const bad = (what: string) => ({ content: `${what}入力が決まりと違います。`, isError: true });
+
 /**
- * 道具を1つ動かす。入力が決めた形でない時は、受付が直せるように訳を返す(is_error)
+ * 道具を1つ動かす。入力が決めた形でない時は、受付が直せるように訳を返す(is_error)。
+ * 札は、ここでは残さず proposal で返す(受付の返事と一緒に残す)
  */
-export function runChatTool(name: string, input: unknown, ctx: ToolContext): ToolOutcome {
+export async function runChatTool(name: string, input: unknown): Promise<ToolOutcome> {
+  try {
+    return await runOne(name, input);
+  } catch (e) {
+    return { content: e instanceof Error ? e.message : "読めませんでした。", isError: true };
+  }
+}
+
+async function runOne(name: string, input: unknown): Promise<ToolOutcome> {
   if (name === "propose_task") {
     const p = ProposeInput.safeParse(input);
     if (!p.success) return { content: `札を出せませんでした。入力が決まりと違います: ${p.error.issues.map((i) => i.path.join(".")).join(", ")}`, isError: true };
-    const id = addProposal(ctx.conversationId, ctx.messageId, p.data, ctx.now);
-    return { content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)})。人間が押すとタスクになります。まだタスクではありません。`, isError: false, proposalId: id };
+    return { content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)})。人間が押すとタスクになります。まだタスクではありません。`, isError: false, proposal: p.data };
+  }
+  if (name === "propose_change") {
+    const p = ChangeInput.safeParse(input);
+    if (!p.success) return { content: `直す札を出せませんでした。入力が決まりと違います: ${p.error.issues.map((i) => i.path.join(".")).join(", ")}`, isError: true };
+    const task = listTasks({ q: `#${p.data.seq}` }).find((x) => x.seq === p.data.seq);
+    if (!task) return { content: `#${p.data.seq} のタスクは見つかりませんでした。`, isError: true };
+    const change = buildChange(task, p.data);
+    const what = [...change.lines.map((l) => `${l.label}: ${l.fromText} → ${l.toText}`), change.comment ? "コメントを足す" : null].filter(Boolean).join("、");
+    return { content: `#${task.seq} を直す札を出しました(${what})。人間が押すと直ります。まだ直していません。`, isError: false, change };
+  }
+  if (name === "get_day") {
+    const p = DayInput.safeParse(input);
+    return p.success ? { content: getDay(p.data), isError: false } : bad("予定を読めませんでした。");
+  }
+  if (name === "search_voice") {
+    const p = VoiceSearchInput.safeParse(input ?? {});
+    return p.success ? { content: searchVoice(p.data), isError: false } : bad("聞き取りを探せませんでした。");
+  }
+  if (name === "get_voice") {
+    const p = VoiceGetInput.safeParse(input);
+    return p.success ? { content: getVoice(p.data), isError: false } : bad("聞き取りを読めませんでした。");
+  }
+  if (name === "get_lifelog") {
+    const p = LifelogInput.safeParse(input ?? {});
+    return p.success ? { content: getLifelog(p.data), isError: false } : bad("ライフログを読めませんでした。day か week のどちらか1つを渡してください。");
+  }
+  if (name === "get_kakei") return { content: await getKakei(), isError: false };
+  if (name === "get_trade") {
+    const p = TradeInput.safeParse(input);
+    return p.success ? { content: await getTrade(p.data), isError: false } : bad("トレードを読めませんでした。");
   }
   if (name === "search_tasks") {
     const p = SearchInput.safeParse(input ?? {});

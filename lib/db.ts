@@ -461,6 +461,15 @@ function createDb(): DB {
   for (const col of ["last_ok_at", "last_fail_at", "last_error"]) {
     if (!pcols.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE push_subscriptions ADD COLUMN ${col} TEXT`);
   }
+  // 受付のチャットの話に、始めた時の決まり文と道具の一覧の印を持つ(#1160。変わったら新しい話にする)
+  const ccols = sqlite.prepare("PRAGMA table_info(chat_conversations)").all() as { name: string }[];
+  if (!ccols.some((c) => c.name === "prompt_hash")) sqlite.exec("ALTER TABLE chat_conversations ADD COLUMN prompt_hash TEXT");
+  // 受付の札に「直す札」(#1161)。kind=update の札は、target_task_id のタスクを changes のとおりに直す。押した時刻は applied_at
+  const pcols2 = sqlite.prepare("PRAGMA table_info(chat_proposals)").all() as { name: string }[];
+  if (!pcols2.some((c) => c.name === "kind")) sqlite.exec("ALTER TABLE chat_proposals ADD COLUMN kind TEXT NOT NULL DEFAULT 'create'");
+  for (const col of ["target_task_id", "changes", "applied_at"]) {
+    if (!pcols2.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE chat_proposals ADD COLUMN ${col} TEXT`);
+  }
   // 日の注記を期間で持つ(旅行・出張など)。end_date が無ければ1日だけ、numbered=1 なら「n日目」を付ける
   const dcols = sqlite.prepare("PRAGMA table_info(day_notes)").all() as { name: string }[];
   if (!dcols.some((c) => c.name === "end_date")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN end_date TEXT");

@@ -5,6 +5,7 @@
  *   Claude API は、前の発言・決まり文(system)・道具の一覧が1文字でも変わると、考えた跡(thinking)とキャッシュを捨てる
  * - 6時間あけて話しかけたら、新しい話にする(前の話を毎回読み直すと費用が増える)。話が長くなった時も新しい話にする
  * - 受付の札(タスクにしたい物)は chat_proposals。人間が押すとタスクを作り、外すと消える。
+ *   直す札(#1161。kind=update)は、押すと人間の操作としてタスクを直す
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
  */
 import { sql } from "drizzle-orm";
@@ -12,7 +13,8 @@ import { getDb } from "../db";
 import { getAiAliases } from "../aliases";
 import { homeProject } from "../aiFeed";
 import { parseQuickInput } from "../quickparse";
-import { createTask, getTask, todayStr, ValidationError, type Task } from "../tasks";
+import { STATUS_LABEL_JA } from "../labels";
+import { addComment, createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
@@ -42,6 +44,8 @@ interface ConvRow {
   started_at: string;
   last_at: string;
   closed_at: string | null;
+  /** 話を始めた時の、決まり文と道具の一覧の印(#1160) */
+  prompt_hash: string | null;
 }
 interface MsgRow {
   id: number;
@@ -66,6 +70,10 @@ interface PropRow {
   dismissed_at: string | null;
   told_at: string | null;
   created_at: string;
+  kind: "create" | "update";
+  target_task_id: string | null;
+  changes: string | null;
+  applied_at: string | null;
 }
 
 // ---- 話 ----
@@ -96,23 +104,25 @@ export function closeConversation(now = new Date()): void {
 }
 
 /**
- * 話しかける先の話。開いている話が無いか、6時間あいたか、長くなりすぎた時は、新しい話を作る。
- * rolled は、新しくした訳(画面に1行で出す)
+ * 話しかける先の話。開いている話が無いか、6時間あいたか、長くなりすぎたか、
+ * 決まり文と道具の一覧が変わった時(promptHash が違う)は、新しい話を作る。rolled は、新しくした訳(画面に1行で出す)
  */
-export function conversationForTurn(now = new Date()): { id: number; rolled: "idle" | "long" | null } {
+export function conversationForTurn(now = new Date(), promptHash: string | null = null): { id: number; rolled: "idle" | "long" | "rules" | null } {
   const db = getDb();
   const open = openConversation();
-  let rolled: "idle" | "long" | null = null;
+  let rolled: "idle" | "long" | "rules" | null = null;
   if (open && hasMessages(open.id)) {
     if (now.getTime() - new Date(open.last_at).getTime() > IDLE_HOURS * 3_600_000) rolled = "idle";
     else if (lastContextTokens(open.id) > MAX_CONTEXT_TOKENS) rolled = "long";
+    else if (promptHash && open.prompt_hash !== promptHash) rolled = "rules";
     if (!rolled) return { id: open.id, rolled: null };
     db.run(sql`UPDATE chat_conversations SET closed_at = ${now.toISOString()} WHERE id = ${open.id}`);
   } else if (open) {
+    if (promptHash && open.prompt_hash !== promptHash) db.run(sql`UPDATE chat_conversations SET prompt_hash = ${promptHash} WHERE id = ${open.id}`);
     return { id: open.id, rolled: null };
   }
   const at = now.toISOString();
-  const r = db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at) VALUES (${at}, ${at}) RETURNING id`);
+  const r = db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at, prompt_hash) VALUES (${at}, ${at}, ${promptHash}) RETURNING id`);
   return { id: r!.id, rolled };
 }
 
@@ -167,6 +177,109 @@ export function addProposal(convId: number, messageId: number, p: ProposalInput,
   return r!.id;
 }
 
+// ---- 直す札(#1161) ----
+
+/** 直す札で変えられる欄。状態は、人間が置ける物のうち、質問や待ち相手の要らない物だけ */
+export const CHANGE_STATUSES = ["inbox", "backlog", "todo", "doing", "done"] as const;
+export type ChangeStatus = (typeof CHANGE_STATUSES)[number];
+
+export interface ChangeRequest {
+  seq: number;
+  title?: string;
+  status?: ChangeStatus;
+  scheduled_date?: string;
+  due_date?: string;
+  assignee?: Assignee;
+  comment?: string;
+}
+
+/** 札に出す変更の1行。from は札を出した時の値(押す前に人間が見比べる) */
+export interface ChangeLine {
+  field: "title" | "status" | "scheduled_date" | "due_date" | "assignee";
+  label: string;
+  from: string | null;
+  to: string;
+  fromText: string;
+  toText: string;
+}
+
+export interface ChangeProposal {
+  taskId: string;
+  seq: number;
+  title: string;
+  lines: ChangeLine[];
+  comment: string | null;
+}
+
+const assigneeOf = (t: Task): Assignee => {
+  if (t.assigneeType !== "ai") return "human";
+  const hit = (Object.entries(ASSIGNEES) as [Assignee, string | null][]).find(([, id]) => id && id === t.assigneeId);
+  return hit ? hit[0] : ("business" as Assignee);
+};
+const statusText = (s: string | null) => (s ? (STATUS_LABEL_JA[s] ?? s) : "なし");
+const dateText = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "なし");
+
+/**
+ * 直す札の中身を作る(まだ残さない)。今の値と同じ欄は外す。変わる所が無ければ断る。
+ * 担当が AI の名指しで、受付の札の担当の4つに無い時は、担当の欄だけ「その他の AI」と見る
+ */
+export function buildChange(task: Task, req: ChangeRequest): ChangeProposal {
+  const lines: ChangeLine[] = [];
+  const push = (field: ChangeLine["field"], label: string, from: string | null, to: string | undefined, text: (v: string | null) => string) => {
+    if (to === undefined || to === from) return;
+    lines.push({ field, label, from, to, fromText: text(from), toText: text(to) });
+  };
+  push("title", "題名", task.title, req.title?.trim() || undefined, (v) => v ?? "なし");
+  push("status", "状態", task.status, req.status, statusText);
+  push("scheduled_date", "予定日", task.scheduledDate, req.scheduled_date, dateText);
+  push("due_date", "期限", task.dueDate, req.due_date, dateText);
+  const cur = task.assigneeType === "ai" && !Object.values(ASSIGNEES).includes(task.assigneeId as never) ? null : assigneeOf(task);
+  push("assignee", "担当", cur, req.assignee, (v) => (v ? assigneeLabel(v) : "その他の AI"));
+  const comment = req.comment?.trim() || null;
+  if (lines.length === 0 && !comment) throw new ValidationError(`#${task.seq} で変わる所がありません`);
+  return { taskId: task.id, seq: task.seq ?? 0, title: task.title, lines, comment };
+}
+
+export function addChangeProposal(convId: number, messageId: number, c: ChangeProposal, now = new Date()): number {
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, target_task_id, changes, created_at)
+    VALUES (${convId}, ${messageId}, ${c.title}, ${c.comment}, ${"human"}, ${"update"}, ${c.taskId}, ${JSON.stringify({ seq: c.seq, lines: c.lines })}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+/**
+ * 直す札を押した(人間の操作として直す)。押し直しても、もう一度は直さない。
+ * 札を出した後にタスクが変わっていても、札の「後」の値にする(人間は札を見て押す)
+ */
+export function applyChange(id: number, now = new Date()): Task {
+  const db = getDb();
+  return db.transaction(() => {
+    const p = proposalRow(id);
+    if (!p || p.kind !== "update" || !p.target_task_id) throw new ValidationError("直す札が見つかりません");
+    const current = getTask(p.target_task_id);
+    if (!current) throw new ValidationError("直す先のタスクが見つかりません");
+    if (p.applied_at) return current;
+    if (p.dismissed_at) throw new ValidationError("外した直す札です");
+    const { lines } = JSON.parse(p.changes ?? "{}") as { lines: ChangeLine[] };
+    const patch: Record<string, unknown> = {};
+    for (const l of lines ?? []) {
+      if (l.field === "title") patch.title = l.to;
+      if (l.field === "status") patch.status = l.to;
+      if (l.field === "scheduled_date") patch.scheduledDate = l.to;
+      if (l.field === "due_date") patch.dueDate = l.to;
+      if (l.field === "assignee") {
+        const aiId = ASSIGNEES[l.to as Assignee] ?? null;
+        patch.assigneeType = aiId ? "ai" : "human";
+        patch.assigneeId = aiId ?? "";
+      }
+    }
+    let task = current;
+    if (Object.keys(patch).length) task = updateTask(current.id, patch, "human") ?? current;
+    if (p.description) addComment(current.id, p.description, "human");
+    db.run(sql`UPDATE chat_proposals SET applied_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
+    return getTask(current.id) ?? task;
+  });
+}
+
 function proposalRow(id: number): PropRow | null {
   return getDb().get<PropRow>(sql`SELECT * FROM chat_proposals WHERE id = ${id}`) ?? null;
 }
@@ -182,6 +295,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
   return db.transaction(() => {
     const p = proposalRow(id);
     if (!p) throw new ValidationError("札が見つかりません");
+    if (p.kind === "update") throw new ValidationError("直す札です。直すには apply を送ってください");
     if (p.task_id) {
       const t = getTask(p.task_id);
       if (t) return t;
@@ -212,6 +326,7 @@ export function dismissProposal(id: number, now = new Date()): void {
   const p = proposalRow(id);
   if (!p) throw new ValidationError("札が見つかりません");
   if (p.task_id) throw new ValidationError("もうタスクにした札です");
+  if (p.applied_at) throw new ValidationError("もう直した札です");
   if (!p.dismissed_at) getDb().run(sql`UPDATE chat_proposals SET dismissed_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
 }
 
@@ -267,12 +382,17 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
   const out: string[] = [];
   const at = now.toISOString();
   const props = db.all<PropRow>(
-    sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} AND told_at IS NULL AND (task_id IS NOT NULL OR dismissed_at IS NOT NULL) ORDER BY id`
+    sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} AND told_at IS NULL AND (task_id IS NOT NULL OR dismissed_at IS NOT NULL OR applied_at IS NOT NULL) ORDER BY id`
   );
   for (const p of props) {
+    db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
+    if (p.kind === "update") {
+      const seq = (JSON.parse(p.changes ?? "{}") as { seq?: number }).seq;
+      out.push(p.applied_at ? `#${seq} を直す札は、人間が押して直しました。` : `#${seq} を直す札は、人間が外しました(直さない)。`);
+      continue;
+    }
     const t = p.task_id ? getTask(p.task_id) : null;
     out.push(t ? `札「${p.title}」は、人間が押してタスク #${t.seq} になりました。` : `札「${p.title}」は、人間が外しました(タスクにしない)。`);
-    db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
   }
   const lines = db.all<MsgRow>(
     sql`SELECT * FROM chat_messages WHERE conversation_id = ${convId} AND role = 'user' AND task_id IS NOT NULL AND told_at IS NULL ORDER BY id`
@@ -308,6 +428,18 @@ export type ChatItem =
       task: TaskRef | null;
       dismissed: boolean;
       at: string;
+    }
+  | {
+      kind: "change";
+      id: number;
+      task: TaskRef | null;
+      seq: number | null;
+      title: string;
+      lines: ChangeLine[];
+      comment: string | null;
+      applied: boolean;
+      dismissed: boolean;
+      at: string;
     };
 
 const ref = (id: string | null): TaskRef | null => {
@@ -339,7 +471,23 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
       const text = assistantText(JSON.parse(m.content) as unknown[]);
       if (text) items.push({ kind: "ai", id: m.id, text, at: m.created_at });
     }
-    for (const p of byMsg.get(m.id) ?? [])
+    for (const p of byMsg.get(m.id) ?? []) {
+      if (p.kind === "update") {
+        const c = JSON.parse(p.changes ?? "{}") as { seq?: number; lines?: ChangeLine[] };
+        items.push({
+          kind: "change",
+          id: p.id,
+          task: ref(p.target_task_id),
+          seq: c.seq ?? null,
+          title: p.title,
+          lines: c.lines ?? [],
+          comment: p.description,
+          applied: !!p.applied_at,
+          dismissed: !!p.dismissed_at,
+          at: p.created_at,
+        });
+        continue;
+      }
       items.push({
         kind: "proposal",
         id: p.id,
@@ -353,6 +501,7 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
         dismissed: !!p.dismissed_at,
         at: p.created_at,
       });
+    }
   }
   return items.slice(-limit);
 }
