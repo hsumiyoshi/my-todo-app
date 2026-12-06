@@ -13,10 +13,16 @@ import Database from "better-sqlite3";
 import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
 import { addComment, createTask, getTask } from "../lib/tasks";
+import { addDayNote } from "../lib/days";
+import { receive } from "../lib/lifelog/store";
+import { saveWeeklySettings } from "../lib/lifelog/week";
+import { resetTradeCache, setTradeFetch } from "../lib/trade/client";
+import { closeIdle, markProcessed, receiveSegments } from "../lib/voice/store";
 import { costOf, monthSpend, priceOf, recordUsage, TURN_RESERVE_USD } from "../lib/chat/cost";
 import { chatApiKey, chatKeyInfo, checkChatKey, clearChatKey, scrubChatSecrets, setChatKey } from "../lib/chat/settings";
 import {
   apiMessages,
+  applyChange,
   chatView,
   closeConversation,
   conversationForTurn,
@@ -26,6 +32,7 @@ import {
   openConversation,
   taskFromLine,
   taskFromProposal,
+  type ChatItem as ChatItemT,
 } from "../lib/chat/store";
 import { CHAT_TOOLS, runChatTool } from "../lib/chat/tools";
 import { CHAT_SYSTEM } from "../lib/chat/prompt";
@@ -39,6 +46,7 @@ import {
   liveTurn,
   MAX_CALLS,
   nowLabel,
+  PROMPT_HASH,
   runChatTurn,
   setChatModelForTest,
   type ChatEvent,
@@ -208,7 +216,7 @@ test("話しかけ: 人間の発言の頭に【アプリ】の今の日時を付
   assert.equal("tool_choice" in p, false, "Opus 5.5 は道具の強制を断る(auto のまま)");
   assert.deepEqual(
     p.tools.map((t) => t.name),
-    ["get_task", "propose_task", "search_tasks"],
+    ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "propose_change", "propose_task", "search_tasks", "search_voice"],
     "名前の順(毎回同じ並び)"
   );
   assert.equal(p.messages.length, 1);
@@ -494,25 +502,24 @@ test("代わりのモデルへ移った返事: 最後の印より前の、考え
   assert.deepEqual(echoable([thinking, text("a")]), [thinking, text("a")], "印が無ければそのまま");
 });
 
-test("タスクを探す・読む: 番号・題名・状態・担当・日付を1行で返す。読むだけで書き換えない", () => {
+test("タスクを探す・読む: 番号・題名・状態・担当・日付を1行で返す。読むだけで書き換えない", async () => {
   reset();
   const t = createTask({ title: "受付テストの企画書", status: "todo", scheduledDate: "2026-12-09", description: "企画書を書く" }, "human");
   const closed = createTask({ title: "受付テストの済んだ物", status: "done" }, "human");
   addComment(t.id, "表紙は青にする", "human");
-  const ctx = { conversationId: 0, messageId: 0, now: new Date() };
-  const found = runChatTool("search_tasks", { query: "受付テスト" }, ctx);
+  const found = (await runChatTool("search_tasks", { query: "受付テスト" }));
   assert.equal(found.isError, false);
   assert.match(found.content, new RegExp(`#${t.seq} 受付テストの企画書 / \\[Todo\\] / 担当: 人間 / 予定日 2026-12-09`));
   assert.doesNotMatch(found.content, /済んだ物/, "既定は終わっていない物だけ");
-  assert.match(runChatTool("search_tasks", { query: "受付テスト", scope: "done" }, ctx).content, new RegExp(`^#${closed.seq} 受付テストの済んだ物 / \\[Done\\]`));
-  assert.match(runChatTool("search_tasks", { query: "受付テスト", scope: "all" }, ctx).content, /企画書[\s\S]*済んだ物|済んだ物[\s\S]*企画書/);
-  assert.match(runChatTool("search_tasks", { date: "2026-12-09" }, ctx).content, /受付テストの企画書/);
-  const one = runChatTool("get_task", { seq: t.seq }, ctx);
+  assert.match((await runChatTool("search_tasks", { query: "受付テスト", scope: "done" })).content, new RegExp(`^#${closed.seq} 受付テストの済んだ物 / \\[Done\\]`));
+  assert.match((await runChatTool("search_tasks", { query: "受付テスト", scope: "all" })).content, /企画書[\s\S]*済んだ物|済んだ物[\s\S]*企画書/);
+  assert.match((await runChatTool("search_tasks", { date: "2026-12-09" })).content, /受付テストの企画書/);
+  const one = (await runChatTool("get_task", { seq: t.seq }));
   assert.match(one.content, /説明:\n企画書を書く/);
   assert.match(one.content, /新しいコメント\(新しい順\):\n- \d{4}-\d{2}-\d{2}\(.\) \d{2}:\d{2} 人間: 表紙は青にする/);
-  assert.match(runChatTool("get_task", { seq: 999999 }, ctx).content, /見つかりませんでした/);
-  assert.equal(runChatTool("get_task", { seq: "x" }, ctx).isError, true);
-  assert.equal(runChatTool("delete_task", {}, ctx).isError, true, "無い道具は断る");
+  assert.match((await runChatTool("get_task", { seq: 999999 })).content, /見つかりませんでした/);
+  assert.equal((await runChatTool("get_task", { seq: "x" })).isError, true);
+  assert.equal((await runChatTool("delete_task", {})).isError, true, "無い道具は断る");
   assert.equal(getTask(t.id)!.title, t.title);
 });
 
@@ -527,4 +534,196 @@ test("断られた訳: ワークスペースを選ばずに作った鍵は、作
   assert.match(friendlyError(bad("Your credit balance is too low to access the Anthropic API.")), /クレジットが足りません/);
   assert.match(friendlyError(bad("messages.0: something else")), /開発AI に伝えて/);
   assert.match(friendlyError(new Error("x")), /受け取れませんでした/);
+});
+
+// ---- #1160: タスクの外の物を読む(人間は「全文・明細まで」と「カレンダーは my-todo の予定」を選んだ。質問567・568) ----
+
+test("#1160 その日の予定: 時間枠のある物は時刻順、祝日と日の注記、期限・予定日の印を返す", async () => {
+  reset();
+  const day = "2031-05-12";
+  createTask({ title: "R1160 午後の打ち合わせ", status: "todo", timeBlockStart: `${day}T14:00:00`, timeBlockEnd: `${day}T15:00:00` }, "human");
+  createTask({ title: "R1160 朝の電話", status: "todo", timeBlockStart: `${day}T09:00:00` }, "human");
+  createTask({ title: "R1160 書類の期限", status: "todo", dueDate: day }, "human");
+  addDayNote(day, "R1160 出張", "human");
+  const r = await runChatTool("get_day", { date: day });
+  assert.equal(r.isError, false);
+  const lines = r.content.split("\n");
+  assert.equal(lines[0], `${day} の予定`);
+  assert.ok(lines.includes("注記: R1160 出張"));
+  const order = lines.filter((l) => l.includes("R1160") && !l.startsWith("注記"));
+  assert.match(order[0], /^09:00 #\d+ R1160 朝の電話 \[todo\] 担当: 人間 \(予定日\)$/);
+  assert.match(order[1], /^14:00〜15:00 #\d+ R1160 午後の打ち合わせ/);
+  assert.match(order[2], /^終日 #\d+ R1160 書類の期限 .*\(期限\)$/);
+  assert.equal((await runChatTool("get_day", { date: "2031-05-13" })).content, "2031-05-13 の予定はありません。");
+  assert.equal((await runChatTool("get_day", { date: "5/12" })).isError, true);
+});
+
+test("#1160 聞き取り: 言葉で探すと id・日時・題名・要約を返す。1件の全文は話し手つきで、長い物は続きを from_char で読む", async () => {
+  const at = (s: number) => new Date(Date.parse("2031-04-01T01:00:00Z") + s * 1000);
+  let id: number | null = null;
+  for (let i = 0; i < 3; i++)
+    id = receiveSegments({ segments: [{ id: `r1160-${i}`, text: i === 1 ? "R1160 見積もりの話です" : `R1160 あいさつ${i}`, is_user: i !== 1, speaker: i === 1 ? "SPEAKER_01" : "SPEAKER_00" }] }, at(i)).conversationId;
+  assert.ok(id);
+  closeIdle(at(3600));
+  markProcessed(id!, { title: "R1160 見積もりの相談", summary: "R1160 来週までに見積もりを出す", task_ids: [], note_ids: [] }, "ai:claude-code:voice");
+  const found = await runChatTool("search_voice", { query: "R1160 見積もり" });
+  assert.match(found.content, new RegExp(`^\\[id ${id}\\] 2031-04-01\\(火\\) 10:00 R1160 見積もりの相談\\n  要約: R1160 来週までに見積もりを出す`));
+  assert.equal((await runChatTool("search_voice", { query: "R1160 無い言葉" })).content, "見つかりませんでした。");
+  const full = await runChatTool("get_voice", { id });
+  assert.match(full.content, /聞き取りAIの要約: R1160 来週までに見積もりを出す/);
+  assert.match(full.content, /自分: R1160 あいさつ0\n相手\(1\): R1160 見積もりの話です\n自分: R1160 あいさつ2/);
+  assert.doesNotMatch(full.content, /続きは/);
+  const tail = await runChatTool("get_voice", { id, from_char: 10 });
+  assert.match(tail.content, /全文\(\d+字のうち 10〜\d+字\):\nあいさつ0\n相手\(1\): R1160 見積もりの話です/, "10字目から返す");
+  assert.doesNotMatch(tail.content, /自分: R1160 あいさつ0/, "頭からは返さない");
+  assert.match((await runChatTool("get_voice", { id: 999999 })).content, /見つかりませんでした/);
+});
+
+test("#1160 ライフログ: 1日の記録(気分・健康も)と週の集計を読む。記録庫の画面で AI の読む口を止めていれば読まない", async () => {
+  const day = "2031-06-02";
+  receive({ type: "location", at: `${day}T09:00:00+09:00`, lat: 35.6812, lon: 139.7671, place: "R1160 東京駅", event: "arrive" }, new Date("2031-06-02T12:00:00Z"));
+  receive({ type: "payment", at: `${day}T09:10:00+09:00`, merchant: "R1160 カフェ", amount: 480, card: "カード" }, new Date("2031-06-02T12:00:00Z"));
+  receive({ type: "mood", at: `${day}T21:00:00+09:00`, score: 4 }, new Date("2031-06-02T13:00:00Z"));
+  const d = await runChatTool("get_lifelog", { day });
+  assert.match(d.content, new RegExp(`^${day} の記録 2件\n気分: 4`), "気分も渡す(全文・明細までと決めた)");
+  assert.match(d.content, /09:00 location .*R1160 東京駅/);
+  assert.match(d.content, /09:10 payment .*R1160 カフェ.*480/);
+  const w = await runChatTool("get_lifelog", { week: day });
+  assert.equal(w.isError, false);
+  assert.doesNotThrow(() => JSON.parse(w.content), "週の集計は JSON で返す");
+  assert.equal((await runChatTool("get_lifelog", {})).isError, true, "day か week のどちらか1つ");
+  assert.equal((await runChatTool("get_lifelog", { day, week: day })).isError, true);
+  saveWeeklySettings({ aiRead: false });
+  try {
+    assert.match((await runChatTool("get_lifelog", { day })).content, /止めています/);
+    assert.match((await runChatTool("get_lifelog", { week: day })).content, /止めています/);
+  } finally {
+    saveWeeklySettings({ aiRead: true });
+  }
+});
+
+test("#1160 家計とトレード: つなぎ先が無い時はそう答える。トレードは画面と同じ道(上限つき)で読み、要る物だけ返す", async () => {
+  const prev = { url: process.env.KAKEI_URL, tok: process.env.KAKEI_LIFEPLAN_TOKEN, duo: process.env.DUO_VIEW_KEY };
+  delete process.env.KAKEI_URL;
+  delete process.env.KAKEI_LIFEPLAN_TOKEN;
+  delete process.env.DUO_VIEW_KEY;
+  try {
+    assert.match((await runChatTool("get_kakei", {})).content, /家計アプリを読めませんでした: .*設定されていません/);
+    assert.match((await runChatTool("get_trade", { part: "summary" })).content, /トレードのつなぎ先が、まだ設定されていません/);
+    process.env.DUO_VIEW_KEY = "k";
+    resetTradeCache();
+    const urls: string[] = [];
+    setTradeFetch(async (url) => {
+      urls.push(String(url));
+      return Response.json({ received: true, age_sec: 5, account: { balance: "10000.00", equity: "10010.00", currency: "USD" }, positions: [], orders: [] });
+    });
+    const r = await runChatTool("get_trade", { part: "summary" });
+    assert.equal(r.isError, false);
+    assert.match(r.content, /10000|10010/);
+    assert.deepEqual(urls.map((u) => new URL(u).pathname), ["/v/state"], "要る物だけ読む");
+    assert.equal((await runChatTool("get_trade", { part: "all" })).isError, true);
+  } finally {
+    setTradeFetch(null);
+    resetTradeCache();
+    for (const [k, v] of [["KAKEI_URL", prev.url], ["KAKEI_LIFEPLAN_TOKEN", prev.tok], ["DUO_VIEW_KEY", prev.duo]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test("#1160 決まり文か道具の一覧が変わったら、次の話しかけで新しい話にする(前の考えた跡とキャッシュが使えないため)", async () => {
+  reset();
+  setChatModelForTest(script([reply([text("はい")])]).call);
+  const e1 = await turn("最初");
+  const first = (e1[0] as Extract<ChatEvent, { type: "start" }>).conversationId;
+  assert.equal(conversationForTurn(new Date(), PROMPT_HASH).id, first, "同じ印なら同じ話");
+  const r = conversationForTurn(new Date(), "old-hash-0000000");
+  assert.equal(r.rolled, "rules");
+  assert.notEqual(r.id, first);
+  // 前の版の話(印が無い)も、新しい印の話しかけで新しい話になる
+  getDb().run(sql`UPDATE chat_conversations SET prompt_hash = NULL WHERE id = ${r.id}`);
+  getDb().run(sql`INSERT INTO chat_messages (conversation_id, role, content, text, created_at) VALUES (${r.id}, 'user', '[]', 'x', ${new Date().toISOString()})`);
+  const e2 = await turn("次");
+  assert.equal((e2[0] as Extract<ChatEvent, { type: "start" }>).rolled, "rules");
+  assert.ok(e2.some((e) => e.type === "notice" && /決まりと道具が変わった/.test(e.text)));
+});
+
+// ---- #1161: 受付から既にあるタスクを直す(直す札。押すと人間の操作として直る) ----
+
+test("#1161 直す札: 変わる所を「前 → 後」で出し、押すと人間の操作として直る。押し直しても二度は直さない", async () => {
+  reset();
+  const t = createTask({ title: "R1161 見積もりを出す", status: "todo", scheduledDate: "2031-07-01" }, "human");
+  const s = script([
+    reply(
+      [
+        use("c1", "propose_change", { seq: t.seq, scheduled_date: "2031-07-03", assignee: "business", comment: "R1161 金額は先方に確かめる" }),
+        use("c2", "propose_change", { seq: t.seq, status: "done" }),
+      ],
+      "tool_use"
+    ),
+    reply([text("札を2枚出しました")]),
+  ]);
+  setChatModelForTest(s.call);
+  await turn("見積もりは3日にずらして、事業AIに頼んで");
+  const tr = (s.sent[1] as { messages: { content: Record<string, unknown>[] }[] }).messages[2].content;
+  assert.match(String(tr[0].content), new RegExp(`^#${t.seq} を直す札を出しました\\(予定日: 7/1 → 7/3、担当: あなた → 事業AI、コメントを足す\\)。人間が押すと直ります。まだ直していません。$`));
+  assert.equal(getTask(t.id)!.scheduledDate, "2031-07-01", "札を出しただけでは直らない");
+  const cards = chatView().conversation!.items.filter((i) => i.kind === "change");
+  assert.equal(cards.length, 2);
+  const [move, finish] = cards as Extract<(typeof cards)[number], { kind: "change" }>[];
+  assert.deepEqual(
+    move.lines.map((l) => [l.label, l.fromText, l.toText]),
+    [
+      ["予定日", "7/1", "7/3"],
+      ["担当", "あなた", "事業AI"],
+    ]
+  );
+  assert.equal(move.comment, "R1161 金額は先方に確かめる");
+  const after = applyChange(move.id);
+  assert.equal(after.scheduledDate, "2031-07-03");
+  assert.equal(after.assigneeType, "ai");
+  assert.equal(after.assigneeId, "claude-code:haruki");
+  assert.equal(after.updatedBy, "human", "人間の操作として直す");
+  const comments = getDb().all<{ actor: string; detail: string }>(sql`SELECT actor, detail FROM activity_log WHERE task_id = ${t.id} AND action = 'comment'`);
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].actor, "human");
+  assert.match(comments[0].detail, /R1161 金額は先方に確かめる/);
+  applyChange(move.id);
+  assert.equal(getDb().all(sql`SELECT 1 FROM activity_log WHERE task_id = ${t.id} AND action = 'comment'`).length, 1, "押し直しても、コメントを二度足さない");
+  assert.throws(() => dismissProposal(move.id), /もう直した札/);
+  dismissProposal(finish.id);
+  assert.throws(() => applyChange(finish.id), /外した直す札/);
+  assert.equal(getTask(t.id)!.status, "todo", "外した札は直さない");
+  assert.throws(() => taskFromProposal(move.id), /直す札です/, "直す札でタスクを作らない");
+  // 次の話しかけで、どうしたかを受付に伝える
+  const s2 = script([reply([text("了解")])]);
+  setChatModelForTest(s2.call);
+  await turn("ありがとう");
+  const head = ((s2.sent[0] as { messages: { content: { text?: string }[] }[] }).messages.at(-1)!.content[0].text ?? "");
+  assert.match(head, new RegExp(`#${t.seq} を直す札は、人間が押して直しました。`));
+  assert.match(head, new RegExp(`#${t.seq} を直す札は、人間が外しました`));
+  const view = chatView().conversation!.items.filter((i) => i.kind === "change") as Extract<ChatItemT, { kind: "change" }>[];
+  assert.deepEqual(
+    view.map((c) => [c.applied, c.dismissed]),
+    [
+      [true, false],
+      [false, true],
+    ]
+  );
+});
+
+test("#1161 直す札: 今と同じ値は外す。変わる所が無い・無いタスク・決まりと違う入力は断る", async () => {
+  reset();
+  const t = createTask({ title: "R1161 同じ物", status: "todo", dueDate: "2031-07-10" }, "human");
+  const same = await runChatTool("propose_change", { seq: t.seq, due_date: "2031-07-10", status: "todo" });
+  assert.equal(same.isError, true);
+  assert.match(same.content, /変わる所がありません/);
+  const one = await runChatTool("propose_change", { seq: t.seq, due_date: "2031-07-10", title: "R1161 新しい題名" });
+  assert.equal(one.isError, false);
+  assert.deepEqual(one.change!.lines.map((l) => l.field), ["title"], "同じ値の期限は外す");
+  assert.match((await runChatTool("propose_change", { seq: 999999, status: "done" })).content, /見つかりませんでした/);
+  assert.equal((await runChatTool("propose_change", { seq: t.seq, status: "archived" })).isError, true, "片付ける(Archive)はできない");
+  assert.equal((await runChatTool("propose_change", { seq: t.seq, title: "  " })).isError, true);
+  assert.equal(getTask(t.id)!.title, "R1161 同じ物", "道具では直さない");
 });

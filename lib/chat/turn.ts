@@ -10,6 +10,7 @@
  * - 発言は足すだけ(lib/chat/store.ts)。前の発言を変えてしまった時に備え、考えた跡は断らずに捨てる設定にする(drop_block)
  * - 人間が画面を閉じても、返事は最後まで受け取って残す
  */
+import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
@@ -17,7 +18,7 @@ import { costOf, monthSpend, recordUsage, type UsageLike } from "./cost";
 import { CHAT_SYSTEM } from "./prompt";
 import { nowLabel } from "./time";
 import { chatApiBase, chatApiKey } from "./settings";
-import { addMessage, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
+import { addChangeProposal, addMessage, addProposal, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
 import { CHAT_TOOLS, runChatTool } from "./tools";
 
 export { nowLabel };
@@ -31,7 +32,7 @@ export const MAX_TEXT = 4000;
 const BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"];
 
 export type ChatEvent =
-  | { type: "start"; conversationId: number; humanId: number; rolled: "idle" | "long" | null }
+  | { type: "start"; conversationId: number; humanId: number; rolled: "idle" | "long" | "rules" | null }
   | { type: "delta"; text: string }
   | { type: "tool"; name: string }
   | { type: "proposal"; id: number }
@@ -85,6 +86,12 @@ export function liveTurn(): Live | null {
 
 export class ChatBusyError extends Error {}
 export class ChatStoppedError extends Error {}
+
+/**
+ * 決まり文と道具の一覧の印。話はこの印と一緒に始め、印が変わったら次の話しかけで新しい話にする
+ * (途中で変えると、前の考えた跡とキャッシュが使えないため)
+ */
+export const PROMPT_HASH = createHash("sha256").update(CHAT_SYSTEM).update(JSON.stringify(CHAT_TOOLS)).digest("hex").slice(0, 16);
 
 /** 送る形の決まり(同じ話の中で変えない物) */
 export function requestParams(messages: ApiMessage[]): Record<string, unknown> {
@@ -166,7 +173,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
     }
   };
   try {
-    const { id: convId, rolled } = conversationForTurn(now);
+    const { id: convId, rolled } = conversationForTurn(now, PROMPT_HASH);
     live.conversationId = convId;
     const notes = takeDecisions(convId, now);
     const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes].join("\n");
@@ -174,6 +181,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
     safeEmit({ type: "start", conversationId: convId, humanId, rolled });
     if (rolled === "idle") safeEmit({ type: "notice", text: "6時間あいたので、新しい話にしました" });
     if (rolled === "long") safeEmit({ type: "notice", text: "話が長くなったので、新しい話にしました" });
+    if (rolled === "rules") safeEmit({ type: "notice", text: "受付の決まりと道具が変わったので、新しい話にしました" });
 
     for (let calls = 0; ; calls++) {
       if (calls >= MAX_CALLS) {
@@ -219,13 +227,16 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
         addMessage(convId, "assistant", content, null, at);
         break;
       }
-      // 返事・札・道具の結果は、まとめて残す(結果の無い道具の呼び出しを残さない)
+      // 道具を先に動かし(読む物は待つ事がある)、返事・札・道具の結果は、まとめて残す(結果の無い道具の呼び出しを残さない)
+      const outcomes: Awaited<ReturnType<typeof runChatTool>>[] = [];
+      for (const u of uses) outcomes.push(await runChatTool(u.name, u.input));
       const proposals: number[] = [];
       getDb().transaction(() => {
         const msgId = addMessage(convId, "assistant", content, null, at);
-        const results = uses.map((u) => {
-          const r = runChatTool(u.name, u.input, { conversationId: convId, messageId: msgId, now: at });
-          if (r.proposalId) proposals.push(r.proposalId);
+        const results = uses.map((u, i) => {
+          const r = outcomes[i];
+          if (r.proposal) proposals.push(addProposal(convId, msgId, r.proposal, at));
+          if (r.change) proposals.push(addChangeProposal(convId, msgId, r.change, at));
           return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
         });
         addMessage(convId, "user", results, null, at);
