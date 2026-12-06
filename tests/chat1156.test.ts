@@ -12,7 +12,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { addComment, createTask, getTask } from "../lib/tasks";
+import { addComment, createTask, getTask, updateTask } from "../lib/tasks";
 import { addDayNote } from "../lib/days";
 import { receive } from "../lib/lifelog/store";
 import { saveWeeklySettings } from "../lib/lifelog/week";
@@ -281,7 +281,7 @@ test("今の日時は日本時間で書く(サーバーの時刻帯によらな�
 test("道具: 札を出す → 道具の結果を返す → 続きの返事。札は返事の後に並び、発言は足すだけ", async () => {
   reset();
   const s = script([
-    reply([thinking, text("札を出します。"), use("tu_1", "propose_task", { title: "歯医者を予約する", assignee: "human", scheduled_date: "2026-12-08" })], "tool_use"),
+    reply([thinking, text("札を出します。"), use("tu_1", "propose_task", { title: "歯医者を予約する", description: "定期の検診。午前に行ける日", assignee: "human", scheduled_date: "2026-12-08" })], "tool_use"),
     reply([text("押すとタスクになります。")]),
   ]);
   setChatModelForTest(s.call);
@@ -336,10 +336,10 @@ test("札をタスクにする: 人間の分は Inbox(日付があれば Todo)�
   const s = script([
     reply(
       [
-        use("a", "propose_task", { title: "牛乳を買う", assignee: "human" }),
+        use("a", "propose_task", { title: "牛乳を買う", description: "帰りにスーパーで1本", assignee: "human" }),
         use("b", "propose_task", { title: "競合を調べる", description: "3社を比べる", assignee: "business", due_date: "2026-12-20" }),
-        use("c", "propose_task", { title: "要らない札", assignee: "dev" }),
-        use("d", "propose_task", { title: "役所に行く", assignee: "human", scheduled_date: "2026-12-09" }),
+        use("c", "propose_task", { title: "要らない札", description: "人間が外す札", assignee: "dev" }),
+        use("d", "propose_task", { title: "役所に行く", description: "住民票を1通取る", assignee: "human", scheduled_date: "2026-12-09" }),
       ],
       "tool_use"
     ),
@@ -389,6 +389,111 @@ test("札をタスクにする: 人間の分は Inbox(日付があれば Todo)�
   assert.match(first, /札「要らない札」は、人間が外しました/);
   await turn("もう一つ");
   assert.doesNotMatch(head(s2.sent[1]), /札「/);
+});
+
+test("#1165 札の説明は必ず書く。題名の繰り返しも断る", async () => {
+  reset();
+  const no = await runChatTool("propose_task", { title: "R1165 説明なし", assignee: "dev" });
+  assert.equal(no.isError, true);
+  assert.match(no.content, /description/);
+  assert.equal((await runChatTool("propose_task", { title: "R1165 空白だけ", description: "   ", assignee: "dev" })).isError, true);
+  const echo = await runChatTool("propose_task", { title: "R1165 題名と同じ", description: " R1165 題名と同じ。", assignee: "dev" });
+  assert.equal(echo.isError, true);
+  assert.match(echo.content, /説明が題名と同じ/);
+  const ok = await runChatTool("propose_task", { title: "R1165 説明あり", description: "何をどこまで", assignee: "dev" });
+  assert.equal(ok.isError, false);
+  assert.ok((CHAT_TOOLS.find((t) => t.name === "propose_task")!.input_schema.required as string[]).includes("description"), "API にも、説明は必ずと伝える");
+});
+
+test("#1165 同じ題名の札を重ねて出さない: 同じ返事の中・この話のまだ押されていない札・終わっていないタスク", async () => {
+  reset();
+  const s = script([
+    reply(
+      [
+        use("a", "propose_task", { title: "R1165 薬局に行く", description: "処方箋を出す", assignee: "human" }),
+        use("b", "propose_task", { title: "R1165　薬局に 行く。", description: "同じ用事の2枚目", assignee: "human" }),
+      ],
+      "tool_use"
+    ),
+    reply([text("札を出しました")]),
+    reply([use("c", "propose_task", { title: "ｒ1165 薬局に行く", description: "次の話しかけで、もう1枚", assignee: "human" })], "tool_use"),
+    reply([text("もう出しています")]),
+  ]);
+  setChatModelForTest(s.call);
+  await turn("薬局に行かないと");
+  const first = (s.sent[1] as { messages: { content: Record<string, unknown>[] }[] }).messages.at(-1)!.content;
+  assert.deepEqual(
+    first.map((r) => [r.tool_use_id, r.is_error ?? false]),
+    [
+      ["a", false],
+      ["b", true],
+    ],
+    "同じ返事の2枚目は断る(全角・空白・句点の違いは見ない)"
+  );
+  assert.match(String(first[1].content), /この返事でもう出しています/);
+  await turn("やっぱり薬局");
+  const second = (s.sent[3] as { messages: { content: Record<string, unknown>[] }[] }).messages.at(-1)!.content;
+  assert.equal(second[0].is_error, true);
+  assert.match(String(second[0].content), /この話でもう出しています/);
+  const cards = chatView().conversation!.items.filter((i) => i.kind === "proposal");
+  assert.equal(cards.length, 1, "残る札は1枚だけ");
+
+  // 押してタスクにした後は、終わっていないタスクとして断る。タスクが終われば、また出せる
+  const t = taskFromProposal(cards[0].id);
+  const ctx = { conversationId: chatView().conversation!.id };
+  const again = await runChatTool("propose_task", { title: "R1165 薬局に行く", description: "3枚目", assignee: "human" }, ctx);
+  assert.equal(again.isError, true);
+  assert.match(again.content, new RegExp(`#${t.seq}「R1165 薬局に行く」が、終わっていないタスクにあります`));
+  updateTask(t.id, { status: "done" }, "human");
+  assert.equal((await runChatTool("propose_task", { title: "R1165 薬局に行く", description: "次の分", assignee: "human" }, ctx)).isError, false);
+
+  // 外した札は、比べない(人間が頼めば出し直せる)
+  const s2 = script([reply([use("d", "propose_task", { title: "R1165 外す札", description: "外される", assignee: "human" })], "tool_use"), reply([text("出しました")])]);
+  setChatModelForTest(s2.call);
+  await turn("外す札を出して");
+  const dropped = chatView().conversation!.items.filter((i) => i.kind === "proposal").at(-1)!;
+  dismissProposal(dropped.id);
+  assert.equal((await runChatTool("propose_task", { title: "R1165 外す札", description: "頼まれて出し直す", assignee: "human" }, ctx)).isError, false);
+
+  // ほかの話の札とは比べない(タスクになっていなければ)
+  assert.equal((await runChatTool("propose_task", { title: "R1165 外す札", description: "別の話", assignee: "human" }, { conversationId: -1 })).isError, false);
+});
+
+test("#1165 同じ中身の直す札を重ねて出さない。中身が違えば出せる", async () => {
+  reset();
+  const t = createTask({ title: "R1165 直す先", status: "todo" }, "human");
+  const s = script([
+    reply(
+      [
+        use("c1", "propose_change", { seq: t.seq, due_date: "2031-08-01" }),
+        use("c2", "propose_change", { seq: t.seq, due_date: "2031-08-01" }),
+        use("c3", "propose_change", { seq: t.seq, due_date: "2031-08-02" }),
+      ],
+      "tool_use"
+    ),
+    reply([text("出しました")]),
+    reply([use("c4", "propose_change", { seq: t.seq, due_date: "2031-08-01" })], "tool_use"),
+    reply([text("もう出しています")]),
+  ]);
+  setChatModelForTest(s.call);
+  await turn("期限を8/1に");
+  const rs = (s.sent[1] as { messages: { content: Record<string, unknown>[] }[] }).messages.at(-1)!.content;
+  assert.deepEqual(
+    rs.map((r) => [r.tool_use_id, r.is_error ?? false]),
+    [
+      ["c1", false],
+      ["c2", true],
+      ["c3", false],
+    ]
+  );
+  await turn("もう一度");
+  const again = (s.sent[3] as { messages: { content: Record<string, unknown>[] }[] }).messages.at(-1)!.content;
+  assert.equal(again[0].is_error, true, "まだ押されていない同じ直す札があれば断る");
+  // 外した直す札とは比べない(人間が頼めば出し直せる)
+  const changes = chatView().conversation!.items.filter((i) => i.kind === "change");
+  assert.equal(changes.length, 2);
+  dismissProposal(changes[1].id);
+  assert.equal((await runChatTool("propose_change", { seq: t.seq, due_date: "2031-08-02" }, { conversationId: chatView().conversation!.id })).isError, false);
 });
 
 test("人間の発言を1回押してタスクにする: 1行目は追加の欄と同じ記法(日時は Todo)。2行目からは説明。押し直しても同じ", async () => {
