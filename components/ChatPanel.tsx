@@ -459,7 +459,7 @@ function KeyBox({ onDone, hasKey }: { onDone: () => void; hasKey: boolean }) {
       {!hasKey && (
         <ol>
           <li>パソコンかスマホで、Claude Console(console.anthropic.com)を開く</li>
-          <li>API Keys で鍵を1本作り、出た鍵(sk-ant- で始まる)をコピーする</li>
+          <li>API Keys で鍵を1本作る。Workspace は「Default」など1つを選ぶ。出た鍵(sk-ant- で始まる)をコピーする</li>
           <li>下の欄に貼って「入れる」を押す。鍵が使えるかを、その場で確かめます</li>
         </ol>
       )}

@@ -29,10 +29,13 @@ import {
 } from "../lib/chat/store";
 import { CHAT_TOOLS, runChatTool } from "../lib/chat/tools";
 import { CHAT_SYSTEM } from "../lib/chat/prompt";
+import Anthropic from "@anthropic-ai/sdk";
 import {
   ChatBusyError,
   ChatStoppedError,
   echoable,
+  friendlyError,
+  WORKSPACE_KEY_HELP,
   liveTurn,
   MAX_CALLS,
   nowLabel,
@@ -511,4 +514,17 @@ test("タスクを探す・読む: 番号・題名・状態・担当・日付を
   assert.equal(runChatTool("get_task", { seq: "x" }, ctx).isError, true);
   assert.equal(runChatTool("delete_task", {}, ctx).isError, true, "無い道具は断る");
   assert.equal(getTask(t.id)!.title, t.title);
+});
+
+test("断られた訳: ワークスペースを選ばずに作った鍵は、作り直しを案内する(12/6 の本番で起きた)。ほかの 400 は開発AI へ", () => {
+  // SDK が API の返事から作るのと同じ形で作る
+  const bad = (message: string) =>
+    Anthropic.APIError.generate(400, { type: "error", error: { type: "invalid_request_error", message } }, undefined, new Headers());
+  const org =
+    "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use. Add the header, or use an API key that is scoped to a workspace.";
+  assert.equal(friendlyError(bad(org)), WORKSPACE_KEY_HELP);
+  assert.match(WORKSPACE_KEY_HELP, /Workspace/);
+  assert.match(friendlyError(bad("Your credit balance is too low to access the Anthropic API.")), /クレジットが足りません/);
+  assert.match(friendlyError(bad("messages.0: something else")), /開発AI に伝えて/);
+  assert.match(friendlyError(new Error("x")), /受け取れませんでした/);
 });
