@@ -244,6 +244,36 @@ test("決まり文に、持ち主の名前と、名前の入った AI のセッ�
   assert.ok(!/haruki|ハルキ/i.test(JSON.stringify(CHAT_TOOLS)));
 });
 
+test("#1163 strict の道具は API の上限に収まる(超えると、話しかけのたびに 400 で断られる)", () => {
+  type Schema = { type?: unknown; anyOf?: unknown[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema };
+  // 省ける欄(required に無い欄)と、型を2つ以上持つ欄を、入れ子の中まで数える
+  const count = (s: Schema): { optional: number; unions: number } => {
+    let optional = 0;
+    let unions = 0;
+    for (const [name, p] of Object.entries(s.properties ?? {})) {
+      if (!(s.required ?? []).includes(name)) optional++;
+      if (Array.isArray(p.type) || p.anyOf) unions++;
+      const inner = count(p);
+      optional += inner.optional;
+      unions += inner.unions;
+    }
+    if (s.items) {
+      const inner = count(s.items);
+      optional += inner.optional;
+      unions += inner.unions;
+    }
+    return { optional, unions };
+  };
+  const strict = CHAT_TOOLS.filter((t) => (t as { strict?: boolean }).strict === true);
+  const total = strict.map((t) => count(t.input_schema as unknown as Schema)).reduce((a, b) => ({ optional: a.optional + b.optional, unions: a.unions + b.unions }), { optional: 0, unions: 0 });
+  assert.ok(strict.length <= 20, `strict の道具は20まで(今 ${strict.length})`);
+  assert.ok(total.optional <= 24, `strict の道具の省ける欄は、合わせて24まで(今 ${total.optional})`);
+  assert.ok(total.unions <= 16, `strict の道具の、型を2つ持つ欄は16まで(今 ${total.unions})`);
+  // 欄の多い get_kakei は strict にせず、入力はアプリで確かめる(誤った形は家計アプリへ送らない。#1162 の試しで確かめる)
+  const kakei = CHAT_TOOLS.find((t) => t.name === "get_kakei") as { strict?: boolean } | undefined;
+  assert.ok(kakei && kakei.strict !== true);
+});
+
 test("今の日時は日本時間で書く(サーバーの時刻帯によらない)", () => {
   assert.equal(nowLabel(new Date("2026-12-06T15:05:00Z")), "2026-12-07(月) 00:05");
 });
