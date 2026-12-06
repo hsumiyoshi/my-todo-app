@@ -1,6 +1,7 @@
 "use client";
 
 import TodayThree from "./TodayThree";
+import ChatPanel from "./ChatPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AttentionBell from "./AttentionBell";
@@ -79,6 +80,10 @@ const isMine = (t: FeedThread) => t.phase in MINE_ORDER;
 
 const SEEN_KEY = "todo:ai-seen";
 const TAB_KEY = "todo:ai-tab";
+/** スマホのタブの「受付」(#1156)。AI の列の id と重ならない名前 */
+const CHAT_TAB = "#chat";
+/** PC で受付の列を出すか(#1156)。既定は出す */
+const CHAT_KEY = "todo:ai-chat";
 const DRAFT_PREFIX = "todo:ai-draft:";
 const AUTO_REVIEWER = "policy:auto";
 
@@ -232,6 +237,8 @@ export default function AiView() {
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
+  // PC の受付の列(#1156)。閉じたら覚える
+  const [chatOn, setChatOn] = useState(true);
   // 列ごとに、その列を初めて見た時点の「前に読んだ時刻」。見ている間は未読の印を消さない
   const [seenAtOpen, setSeenAtOpen] = useState<Record<string, string>>({});
   // いま端末に覚えている「読んだ時刻」(見ていないタブの印に使う)
@@ -249,6 +256,7 @@ export default function AiView() {
     mq.addEventListener("change", on);
     try {
       setTab(localStorage.getItem(TAB_KEY));
+      setChatOn(localStorage.getItem(CHAT_KEY) !== "off");
     } catch {
       // 覚えた列が読めなければ先頭
     }
@@ -284,8 +292,14 @@ export default function AiView() {
   // 返事を待ちながら書くので、書いている間も取り直す(下書きは端末に残している)
   usePolling(load, 15000, { whileEditing: true });
 
+  // スマホで「受付」のタブを開いている時は、AI の列を出さない(#1156)
+  const chatTab = phone && tab === CHAT_TAB;
+  const chatShown = phone ? chatTab : chatOn;
   const active = columns?.find((c) => c.id === tab)?.id ?? columns?.[0]?.id ?? null;
-  const visibleIds = useMemo(() => (columns ? (phone ? (active ? [active] : []) : columns.map((c) => c.id)) : []), [columns, phone, active]);
+  const visibleIds = useMemo(
+    () => (columns ? (phone ? (active && !chatTab ? [active] : []) : columns.map((c) => c.id)) : []),
+    [columns, phone, active, chatTab]
+  );
 
   // 見えている列は今読んだことにする。印は、その列を初めて見た時点の値で付ける
   useEffect(() => {
@@ -315,7 +329,7 @@ export default function AiView() {
   // 新着: AIの最後の発言が、読んだ時刻とあなたの最後の発言より後
   const newer = (t: FeedThread, base: string) => !!t.lastAiAt && t.lastAiAt > base && t.lastAiAt > (t.lastHumanAt ?? "");
   const isUnread = (c: FeedColumn, t: FeedThread) => newer(t, seenAtOpen[c.id] ?? seenNow[c.id] ?? dayAgo);
-  const tabHasNew = (c: FeedColumn) => c.id !== active && c.threads.some((t) => newer(t, seenNow[c.id] ?? dayAgo));
+  const tabHasNew = (c: FeedColumn) => (c.id !== active || chatTab) && c.threads.some((t) => newer(t, seenNow[c.id] ?? dayAgo));
   const mineCount = (c: FeedColumn) => c.threads.filter(isMine).length;
 
   const pickTab = (id: string) => {
@@ -356,7 +370,16 @@ export default function AiView() {
     return m;
   }, [columns]);
 
-  const shown = columns ? (phone ? columns.filter((c) => c.id === active) : columns) : [];
+  const shown = columns ? (phone ? (chatTab ? [] : columns.filter((c) => c.id === active)) : columns) : [];
+  const toggleChat = () => {
+    const next = !chatOn;
+    setChatOn(next);
+    try {
+      localStorage.setItem(CHAT_KEY, next ? "on" : "off");
+    } catch {
+      // 覚えられなくても切り替えはできる
+    }
+  };
 
   // 定期の仕事の記録(#596)。上の欄に最後の時刻を出し、押すと一覧を開く
   const jobRuns = useJobRuns();
@@ -404,6 +427,11 @@ export default function AiView() {
       <div className="page-header">
         <h1 className="view-title">AI</h1>
         <div className="header-tools">
+          {!phone && (
+            <button type="button" className="btn small" aria-pressed={chatOn} onClick={toggleChat} title="受付の AI と話す列を出す・しまう">
+              受付
+            </button>
+          )}
           <JobRunsChip runs={jobRuns} open={jobRunsOpen} onToggle={() => setJobRunsOpen((v) => !v)} />
           <AttentionBell />
         </div>
@@ -413,8 +441,17 @@ export default function AiView() {
       {/* 今日の3つ(#730)。毎日開くホームとAI画面の一番上に出す(開きに行かなくてよいように)。
           AI画面では、スマホで1行にたたむ(頼む欄を画面の下へ押し出さない) */}
       <TodayThree fold />
-      {phone && columns && columns.length > 1 && (
+      {phone && columns && columns.length > 0 && (
         <div ref={tabsRef} className="seg-control ai-tabs" role="tablist" aria-label="頼む相手">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chatTab}
+            className={chatTab ? "on" : ""}
+            onClick={() => pickTab(CHAT_TAB)}
+          >
+            受付
+          </button>
           {columns.map((c) => {
             const n = mineCount(c);
             const dot = tabHasNew(c);
@@ -423,9 +460,9 @@ export default function AiView() {
                 key={c.id}
                 type="button"
                 role="tab"
-                aria-selected={c.id === active}
+                aria-selected={c.id === active && !chatTab}
                 aria-label={`${c.label}${n > 0 ? ` あなたの番 ${n}件` : ""}${dot ? " 新着あり" : ""}`}
-                className={c.id === active ? "on" : ""}
+                className={c.id === active && !chatTab ? "on" : ""}
                 onClick={() => pickTab(c.id)}
               >
                 {c.label}
@@ -458,7 +495,12 @@ export default function AiView() {
       ) : columns.length === 0 ? (
         <div className="empty">呼び名のあるAIがいません。設定でAIに呼び名を付けると、ここに並びます</div>
       ) : (
-        <div ref={colsRef} className="ai-cols" style={{ "--ai-cols": shown.length } as React.CSSProperties}>
+        <div
+          ref={colsRef}
+          className={`ai-cols${chatShown && !phone ? " with-chat" : ""}`}
+          style={{ "--ai-cols": phone ? 1 : shown.length } as React.CSSProperties}
+        >
+          {chatShown && <ChatPanel phone={phone} />}
           {shown.map((c) => (
             <Column
               key={c.id}
