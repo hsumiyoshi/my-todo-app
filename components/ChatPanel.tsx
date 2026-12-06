@@ -8,6 +8,7 @@
  * - 受付はタスクにしたい事を札で出す。札を押すとタスクになる。要らない札は外す
  * - 返事は書くそばから出る(Server-Sent Events)。画面を閉じても、受付は最後まで書いて残す
  * - 今月の費用と上限を、上に小さく出す。上限に近いと送れない
+ * - PC は AI の列の右側に重ねる窓(onClose で閉じる。Esc でも閉じる)、スマホは「受付」のタブ
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -113,7 +114,7 @@ async function readEvents(res: Response, on: (type: string, data: Record<string,
   }
 }
 
-export default function ChatPanel({ phone }: { phone: boolean }) {
+export default function ChatPanel({ phone, onClose }: { phone: boolean; onClose?: () => void }) {
   const [state, setState] = useState<ChatState | null>(null);
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
@@ -245,7 +246,13 @@ export default function ChatPanel({ phone }: { phone: boolean }) {
   const writing = sending || elsewhere;
 
   return (
-    <section className={`ai-col ai-chat${phone ? " phone" : ""}`} aria-label="受付">
+    <section
+      className={`ai-col ai-chat ${phone ? "phone" : "drawer"}`}
+      aria-label="受付"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && onClose) onClose();
+      }}
+    >
       <div className="ai-chat-head">
         <h2 className="ai-col-title">受付</h2>
         {state && (
@@ -259,6 +266,11 @@ export default function ChatPanel({ phone }: { phone: boolean }) {
         {state?.key.set && state.key.source === "screen" && (
           <button type="button" className="btn small" aria-expanded={showKey} onClick={() => setShowKey((v) => !v)}>
             鍵
+          </button>
+        )}
+        {onClose && (
+          <button type="button" className="btn small" aria-label="受付を閉じる" onClick={onClose}>
+            ×
           </button>
         )}
       </div>

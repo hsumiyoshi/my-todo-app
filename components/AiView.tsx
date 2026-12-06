@@ -82,7 +82,7 @@ const SEEN_KEY = "todo:ai-seen";
 const TAB_KEY = "todo:ai-tab";
 /** スマホのタブの「受付」(#1156)。AI の列の id と重ならない名前 */
 const CHAT_TAB = "#chat";
-/** PC で受付の列を出すか(#1156)。既定は出す */
+/** PC で受付の窓を開いているか(#1156)。既定は閉じる(開くと AI の列の右側に重なる) */
 const CHAT_KEY = "todo:ai-chat";
 const DRAFT_PREFIX = "todo:ai-draft:";
 const AUTO_REVIEWER = "policy:auto";
@@ -237,8 +237,8 @@ export default function AiView() {
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
-  // PC の受付の列(#1156)。閉じたら覚える
-  const [chatOn, setChatOn] = useState(true);
+  // PC の受付の窓(#1156)。開いたか閉じたかを覚える
+  const [chatOn, setChatOn] = useState(false);
   // 列ごとに、その列を初めて見た時点の「前に読んだ時刻」。見ている間は未読の印を消さない
   const [seenAtOpen, setSeenAtOpen] = useState<Record<string, string>>({});
   // いま端末に覚えている「読んだ時刻」(見ていないタブの印に使う)
@@ -256,7 +256,7 @@ export default function AiView() {
     mq.addEventListener("change", on);
     try {
       setTab(localStorage.getItem(TAB_KEY));
-      setChatOn(localStorage.getItem(CHAT_KEY) !== "off");
+      setChatOn(localStorage.getItem(CHAT_KEY) === "on");
     } catch {
       // 覚えた列が読めなければ先頭
     }
@@ -294,7 +294,6 @@ export default function AiView() {
 
   // スマホで「受付」のタブを開いている時は、AI の列を出さない(#1156)
   const chatTab = phone && tab === CHAT_TAB;
-  const chatShown = phone ? chatTab : chatOn;
   const active = columns?.find((c) => c.id === tab)?.id ?? columns?.[0]?.id ?? null;
   const visibleIds = useMemo(
     () => (columns ? (phone ? (active && !chatTab ? [active] : []) : columns.map((c) => c.id)) : []),
@@ -428,7 +427,7 @@ export default function AiView() {
         <h1 className="view-title">AI</h1>
         <div className="header-tools">
           {!phone && (
-            <button type="button" className="btn small" aria-pressed={chatOn} onClick={toggleChat} title="受付の AI と話す列を出す・しまう">
+            <button type="button" className="btn small" aria-pressed={chatOn} onClick={toggleChat} title="受付の AI と話す窓を開く・閉じる">
               受付
             </button>
           )}
@@ -495,12 +494,8 @@ export default function AiView() {
       ) : columns.length === 0 ? (
         <div className="empty">呼び名のあるAIがいません。設定でAIに呼び名を付けると、ここに並びます</div>
       ) : (
-        <div
-          ref={colsRef}
-          className={`ai-cols${chatShown && !phone ? " with-chat" : ""}`}
-          style={{ "--ai-cols": phone ? 1 : shown.length } as React.CSSProperties}
-        >
-          {chatShown && <ChatPanel phone={phone} />}
+        <div ref={colsRef} className="ai-cols" style={{ "--ai-cols": phone ? 1 : shown.length } as React.CSSProperties}>
+          {chatTab && <ChatPanel phone />}
           {shown.map((c) => (
             <Column
               key={c.id}
@@ -516,6 +511,8 @@ export default function AiView() {
           ))}
         </div>
       )}
+      {/* PC の受付は、AI の列の幅を変えないよう、右側に重ねる窓にする(列に足すと、1280px で AI の列が約150px になり題名が消えた) */}
+      {!phone && chatOn && <ChatPanel phone={false} onClose={toggleChat} />}
     </div>
   );
 }
