@@ -16,6 +16,7 @@ import { addComment, createTask, getTask } from "../lib/tasks";
 import { addDayNote } from "../lib/days";
 import { receive } from "../lib/lifelog/store";
 import { saveWeeklySettings } from "../lib/lifelog/week";
+import { setKakeiFetch } from "../lib/lifeplan/kakei";
 import { resetTradeCache, setTradeFetch } from "../lib/trade/client";
 import { closeIdle, markProcessed, receiveSegments } from "../lib/voice/store";
 import { costOf, monthSpend, priceOf, recordUsage, TURN_RESERVE_USD } from "../lib/chat/cost";
@@ -608,7 +609,8 @@ test("#1160 家計とトレード: つなぎ先が無い時はそう答える。
   delete process.env.KAKEI_LIFEPLAN_TOKEN;
   delete process.env.DUO_VIEW_KEY;
   try {
-    assert.match((await runChatTool("get_kakei", {})).content, /家計アプリを読めませんでした: .*設定されていません/);
+    assert.match((await runChatTool("get_kakei", { part: "summary" })).content, /家計アプリを読めませんでした: .*設定されていません/);
+    assert.match((await runChatTool("get_kakei", { part: "transactions" })).content, /家計アプリを読めませんでした: .*設定されていません/);
     assert.match((await runChatTool("get_trade", { part: "summary" })).content, /トレードのつなぎ先が、まだ設定されていません/);
     process.env.DUO_VIEW_KEY = "k";
     resetTradeCache();
@@ -626,6 +628,50 @@ test("#1160 家計とトレード: つなぎ先が無い時はそう答える。
     setTradeFetch(null);
     resetTradeCache();
     for (const [k, v] of [["KAKEI_URL", prev.url], ["KAKEI_LIFEPLAN_TOKEN", prev.tok], ["DUO_VIEW_KEY", prev.duo]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test("#1162 家計の明細: 家計アプリの明細の口を、ライフプランの鍵で、頼まれた種類と絞り方だけで読む", async () => {
+  const prev = { url: process.env.KAKEI_URL, tok: process.env.KAKEI_LIFEPLAN_TOKEN };
+  process.env.KAKEI_URL = "https://kakei.example/";
+  process.env.KAKEI_LIFEPLAN_TOKEN = "lp-key";
+  const seen: { url: string; auth: string | null; redirect: RequestRedirect | undefined }[] = [];
+  let answer: () => Response = () => Response.json({ kind: "card_lines", lines: [{ merchant: "作り物の店", payAmount: 1234 }] });
+  setKakeiFetch(async (url, init) => {
+    seen.push({ url: String(url), auth: new Headers(init?.headers).get("authorization"), redirect: init?.redirect });
+    return answer();
+  });
+  try {
+    const r = await runChatTool("get_kakei", { part: "card_lines", card: "VISA", pay_month: "2026-11" });
+    assert.equal(r.isError, false);
+    assert.match(r.content, /作り物の店/);
+    const u = new URL(seen[0].url);
+    assert.equal(u.origin + u.pathname, "https://kakei.example/api/chat-read");
+    assert.deepEqual(Object.fromEntries(u.searchParams), { kind: "card_lines", card: "VISA", pay_month: "2026-11" }, "頼まれた種類と絞り方だけを送る");
+    assert.equal(seen[0].auth, "Bearer lp-key");
+    assert.equal(seen[0].redirect, "manual", "ログインの画面へ送られても追わない");
+    // 家計アプリを出し直す前(口が無く、ログインの画面へ送る)
+    answer = () => new Response(null, { status: 307, headers: { location: "/login" } });
+    assert.match((await runChatTool("get_kakei", { part: "transactions" })).content, /明細を読む口がまだありません/);
+    answer = () => new Response("not found", { status: 404 });
+    assert.match((await runChatTool("get_kakei", { part: "transactions" })).content, /明細を読む口がまだありません/);
+    // 鍵を断られた・誤った問い・壊れた返事
+    answer = () => Response.json({ error: "unauthorized" }, { status: 401 });
+    assert.match((await runChatTool("get_kakei", { part: "month" })).content, /鍵を断りました/);
+    answer = () => Response.json({ error: "from は to より前の月にしてください" }, { status: 400 });
+    assert.match((await runChatTool("get_kakei", { part: "categories", from: "2026-11", to: "2026-10" })).content, /家計アプリを読めませんでした: from は to より前の月にしてください/);
+    answer = () => new Response("<html>", { status: 200 });
+    assert.match((await runChatTool("get_kakei", { part: "daily" })).content, /返事の形が読めません/);
+    // 形の違う入力は、家計アプリに送らずに断る
+    const before = seen.length;
+    for (const bad of [{}, { part: "all" }, { part: "month", month: "2026-13" }, { part: "daily", day: "2026-11" }, { part: "transactions", from: "11月" }, { part: "transactions", q: "あ".repeat(61) }]) assert.equal((await runChatTool("get_kakei", bad)).isError, true, JSON.stringify(bad));
+    assert.equal(seen.length, before);
+  } finally {
+    setKakeiFetch(null);
+    for (const [k, v] of [["KAKEI_URL", prev.url], ["KAKEI_LIFEPLAN_TOKEN", prev.tok]] as const) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
