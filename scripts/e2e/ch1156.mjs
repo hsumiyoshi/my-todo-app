@@ -1,0 +1,254 @@
+import http from "node:http";
+import { chromium } from "playwright-core";
+// #1156: 受付のチャット。AI の画面で受付の AI と話し、札とあなたの発言から1回でタスクを作る。
+// Claude API は偽の物(CHAT_API_BASE。scripts/e2e/run.sh が向ける)で受け、本物の SDK の流れ(SSE)で返す。
+// 確かめる事: 鍵の確かめ・書くそばから出る返事・道具の往復・札からタスク・発言からタスク・
+// 前の発言を書き換えずに送る事・同時に2つ受けない事・AI の鍵を断る事・スマホのタブと書く欄の位置
+const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
+const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
+const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
+const MOCK_PORT = Number(process.env.CLAUDE_MOCK_PORT ?? 4027);
+const GOOD_KEY = "sk-ant-api03-e2e-good-key-000000000000";
+const SP = new URL("./out", import.meta.url).pathname;
+let fail = 0;
+const check = (n, ok, info = "") => {
+  if (!ok) fail++;
+  console.log(ok ? "PASS" : "FAIL", n, info);
+};
+const errors = [];
+
+// ---- 偽の Claude API ----
+const requests = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lastUserText = (body) => {
+  const last = body.messages.at(-1);
+  if (last.role !== "user") return "";
+  return last.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+};
+const hasToolResult = (body) => body.messages.at(-1).content.some((b) => b.type === "tool_result");
+
+async function sse(res, { blocks, stop, delay = 0 }) {
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+  const ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+  ev("message_start", {
+    message: {
+      id: `msg_${requests.length}`,
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 40, output_tokens: 1, cache_read_input_tokens: 900, cache_creation_input_tokens: 0 },
+    },
+  });
+  for (const [i, b] of blocks.entries()) {
+    if (b.type === "thinking") {
+      ev("content_block_start", { index: i, content_block: { type: "thinking", thinking: "", signature: "" } });
+      ev("content_block_delta", { index: i, delta: { type: "signature_delta", signature: `sig-${requests.length}` } });
+    } else if (b.type === "text") {
+      ev("content_block_start", { index: i, content_block: { type: "text", text: "" } });
+      for (const part of b.parts) {
+        if (delay) await sleep(delay);
+        ev("content_block_delta", { index: i, delta: { type: "text_delta", text: part } });
+      }
+    } else if (b.type === "tool_use") {
+      ev("content_block_start", { index: i, content_block: { type: "tool_use", id: b.id, name: b.name, input: {} } });
+      ev("content_block_delta", { index: i, delta: { type: "input_json_delta", partial_json: JSON.stringify(b.input) } });
+    }
+    ev("content_block_stop", { index: i });
+  }
+  ev("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 30 } });
+  ev("message_stop", {});
+  res.end();
+}
+
+const mock = http.createServer(async (req, res) => {
+  const u = new URL(req.url, "http://x");
+  let raw = "";
+  for await (const c of req) raw += c;
+  // SDK 1.x は鍵を Authorization: Bearer で送る(前の版は x-api-key)
+  const key = req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer /, "");
+  if (key !== GOOD_KEY) {
+    return res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }));
+  }
+  if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-5") {
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-11-01T00:00:00Z" }));
+  }
+  if (req.method === "POST" && u.pathname === "/v1/messages") {
+    const body = JSON.parse(raw);
+    requests.push({ body, beta: String(req.headers["anthropic-beta"] ?? "") });
+    const said = lastUserText(body);
+    if (hasToolResult(body)) return sse(res, { blocks: [{ type: "thinking" }, { type: "text", parts: ["札を出しました。", "押すとタスクになります。"] }], stop: "end_turn" });
+    if (said.includes("牛乳"))
+      return sse(res, {
+        blocks: [
+          { type: "thinking" },
+          { type: "text", parts: ["札を出します。"] },
+          { type: "tool_use", id: "toolu_milk", name: "propose_task", input: { title: "CH1156 牛乳を買う", assignee: "human", description: "帰りにスーパーで" } },
+        ],
+        stop: "tool_use",
+      });
+    if (said.includes("ゆっくり")) return sse(res, { blocks: [{ type: "text", parts: ["ゆっくり", "書いて", "います。"] }], stop: "end_turn", delay: 700 });
+    return sse(res, { blocks: [{ type: "thinking" }, { type: "text", parts: ["はい、", "了解です。"] }], stop: "end_turn", delay: 150 });
+  }
+  res.writeHead(404).end("no");
+});
+await new Promise((ok) => mock.listen(MOCK_PORT, "127.0.0.1", ok));
+
+// 人間の画面と同じ道(ログインのクッキー)で読む。テストの要求の道では、http のクッキーが付かない
+const pageJson = (page, url, init) =>
+  page.evaluate(
+    async ([u, i]) => {
+      const r = await fetch(u, i ?? undefined);
+      return { status: r.status, ...(await r.json().catch(() => ({}))) };
+    },
+    [url, init ?? null]
+  );
+const apiTasks = async (q) =>
+  (await (await fetch(`${B}/api/tasks?q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${TOKEN}` } })).json()).tasks ?? [];
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+try {
+  // ---- PC ----
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 }, timezoneId: "Asia/Tokyo" });
+  await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push(String(e)));
+  await p.goto(`${B}/ai`);
+  const chat = p.locator("section.ai-chat");
+  await chat.waitFor({ timeout: 15000 });
+  check("1. PC: AI の画面の左に受付の列が出る", (await p.locator(".ai-cols.with-chat > section").first().getAttribute("aria-label")) === "受付");
+  const keyBox = chat.locator(".ai-chat-key");
+  await keyBox.waitFor({ timeout: 8000 }).catch(() => {});
+  check("1. 鍵が無い時は、鍵の入れ方と欄を出し、書く欄は閉じる", (await keyBox.isVisible()) && (await chat.locator(".ai-chat-compose textarea").isDisabled()));
+
+  // AI の鍵では使えない
+  const asAi = await ctx.request.get(`${B}/api/chat`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "claude-code:e2e" } });
+  check("2. AI の鍵では読めない(人間の画面だけ)", asAi.status() === 403, String(asAi.status()));
+
+  // 2. 違う鍵は断る
+  await keyBox.locator("input").fill("sk-ant-api03-e2e-wrong-key-99999999999");
+  await keyBox.locator("button", { hasText: "入れる" }).click();
+  await p.locator(".app-toast", { hasText: "この鍵は使えませんでした" }).waitFor({ timeout: 8000 }).then(
+    () => check("2. 使えない鍵は、確かめて断る", true),
+    () => check("2. 使えない鍵は、確かめて断る", false)
+  );
+  await keyBox.locator("input").fill(GOOD_KEY);
+  await keyBox.locator("button", { hasText: "入れる" }).click();
+  await keyBox.waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
+  const box0 = chat.locator(".ai-chat-compose textarea");
+  const state1 = await pageJson(p, "/api/chat");
+  check("3. 使える鍵を入れると、書く欄が開く。鍵の文字は返さない", state1.key?.set && state1.key?.source === "screen" && !JSON.stringify(state1).includes(GOOD_KEY) && !(await box0.isDisabled()));
+
+  // 4. 話しかけ: 書くそばから出る
+  const box = chat.locator(".ai-chat-compose textarea");
+  await box.fill("こんにちは");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-msg.ai", { hasText: "はい、了解です。" }).waitFor({ timeout: 10000 });
+  check("4. 送ると、受付の返事が出る", true);
+  check("4. 送った文は欄から消える", (await box.inputValue()) === "");
+
+  // 5. 札: 道具の往復 → 札 → 押すとタスク
+  await box.fill("牛乳を買うのをタスクにして");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  const card = chat.locator(".ai-chat-card", { hasText: "CH1156 牛乳を買う" });
+  await card.waitFor({ timeout: 10000 });
+  await chat.locator(".ai-chat-msg.ai", { hasText: "押すとタスクになります。" }).waitFor({ timeout: 10000 });
+  check("5. 受付が出した札が、担当と一緒に出る", (await card.locator(".ai-chat-card-who").textContent()) === "あなた");
+  await card.locator("button", { hasText: "タスクにする" }).click();
+  await card.locator(".ai-link", { hasText: /^#\d+ にしました$/ }).waitFor({ timeout: 8000 });
+  const milk = (await apiTasks("CH1156 牛乳"))[0];
+  check("5. 札を押すと、人間のタスクが Inbox にできる", milk?.status === "inbox" && milk?.assigneeType === "human" && /帰りにスーパーで/.test(milk?.description ?? ""), JSON.stringify(milk?.status));
+
+  // 6. 自分の発言を1回でタスクに
+  await box.fill("CH1156 歯医者に電話 明日10:00");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  const mine = chat.locator(".ai-chat-msg.me", { hasText: "CH1156 歯医者に電話" });
+  await mine.waitFor({ timeout: 8000 });
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  await mine.locator("button", { hasText: "タスクにする" }).click();
+  await mine.locator(".ai-link", { hasText: /^#\d+ にしました$/ }).waitFor({ timeout: 8000 });
+  const dentist = (await apiTasks("CH1156 歯医者"))[0];
+  check("6. 自分の発言を押すと、記法どおりの日時でタスクになる", dentist?.status === "todo" && dentist?.timeBlockStart?.slice(11, 16) === "10:00", JSON.stringify([dentist?.status, dentist?.timeBlockStart]));
+
+  // 7. 送った形: 前の発言を書き換えない(考えた跡とキャッシュのため)
+  const bodies = requests.map((r) => r.body);
+  let prefixOk = true;
+  for (let i = 1; i < bodies.length; i++) {
+    const prev = bodies[i - 1].messages;
+    const cur = bodies[i].messages;
+    for (let j = 0; j < prev.length - 1; j++) if (JSON.stringify(prev[j]) !== JSON.stringify(cur[j])) prefixOk = false;
+    if (JSON.stringify(bodies[i].system) !== JSON.stringify(bodies[0].system) || JSON.stringify(bodies[i].tools) !== JSON.stringify(bodies[0].tools)) prefixOk = false;
+  }
+  check("7. 呼ぶたびに、前の発言・決まり文・道具を同じまま送る", prefixOk && bodies.length >= 4, `呼び出し ${bodies.length}回`);
+  const b0 = bodies[0];
+  check(
+    "7. モデルは Opus 5.5。考える量・代わりのモデル・キャッシュを付け、流す形で受ける",
+    b0.model === "claude-opus-5-5" && b0.output_config?.effort === "medium" && b0.fallbacks === "default" && b0.cache_control?.type === "ephemeral" && b0.stream === true,
+    JSON.stringify({ model: b0.model, effort: b0.output_config, fb: b0.fallbacks })
+  );
+  check("7. 代わりのモデルと考えた跡の扱いの beta を付ける", /server-side-fallback-2026-07-01/.test(requests[0].beta) && /thinking-binding-controls-2026-08-01/.test(requests[0].beta), requests[0].beta);
+  const toolTurn = bodies.find((b) => b.messages.at(-1).content.some((c) => c.type === "tool_result"));
+  const thought = toolTurn?.messages.at(-2).content.find((c) => c.type === "thinking");
+  check("7. 道具の結果と一緒に、考えた跡をそのまま送り返す", toolTurn?.messages.at(-1).content[0].tool_use_id === "toolu_milk" && !!thought?.signature, JSON.stringify(thought));
+
+  // 8. 同時に2つ受けない
+  await box.fill("ゆっくり書いて");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-msg.live").waitFor({ timeout: 5000 });
+  const second = await pageJson(p, "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "割り込み" }) });
+  check("8. 返事を書いている間の次の発言は断る(409)", second.status === 409, String(second.status));
+  check("8. 書いている間は、送るボタンを止める", await chat.locator(".ai-chat-send button").isDisabled());
+  await chat.locator(".ai-chat-msg.ai", { hasText: "ゆっくり書いています。" }).waitFor({ timeout: 10000 });
+
+  // 9. 新しい話
+  await chat.locator(".ai-chat-head button", { hasText: "新しい話" }).click();
+  await chat.locator(".ai-chat-divider", { hasText: "前の話" }).waitFor({ timeout: 8000 });
+  await box.fill("こんにちは2");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-msg.me", { hasText: "こんにちは2" }).waitFor({ timeout: 8000 });
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  check("9. 新しい話では、前の話を送らない", requests.at(-1).body.messages.length === 1, String(requests.at(-1).body.messages.length));
+  await p.screenshot({ path: `${SP}/ch1156-pc.png` });
+
+  // 10. 列をしまえる
+  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  check("10. 上の「受付」で、受付の列をしまえる", (await p.locator("section.ai-chat").count()) === 0);
+  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator("section.ai-chat").waitFor();
+  await ctx.close();
+
+  // ---- スマホ ----
+  const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo", isMobile: true, hasTouch: true });
+  await pctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+  const m = await pctx.newPage();
+  m.on("pageerror", (e) => errors.push(String(e)));
+  await m.goto(`${B}/ai`);
+  const tabs = m.locator(".ai-tabs [role=tab]");
+  await tabs.first().waitFor({ timeout: 15000 });
+  check("11. スマホ: タブの先頭に「受付」", (await tabs.first().textContent())?.trim() === "受付");
+  await tabs.first().tap();
+  const mchat = m.locator("section.ai-chat.phone");
+  await mchat.waitFor({ timeout: 8000 });
+  check("11. 「受付」のタブでは、AI の列を出さない", (await m.locator("section.ai-col:not(.ai-chat)").count()) === 0);
+  const send = await mchat.locator(".ai-chat-send button").boundingBox();
+  const tabbar = await m.locator(".tabbar").boundingBox();
+  check("11. 送るボタンは画面の中で、下のタブより上", !!send && !!tabbar && send.y + send.height <= tabbar.y && send.y > 0, JSON.stringify({ send, tabbar }));
+  check("11. ＋のボタンが送るボタンに重ならない(受付のタブでは隠す)", !(await m.locator(".add-fab").isVisible().catch(() => false)));
+  const wide = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check("11. 横に動かない", wide <= 0, String(wide));
+  check("11. 前の話の続き(札と発言)が出る", (await mchat.locator(".ai-chat-msg").count()) > 0);
+  await m.screenshot({ path: `${SP}/ch1156-phone.png` });
+  await pctx.close();
+
+  check("画面のエラーが無い", errors.length === 0, errors.join(" | "));
+} catch (e) {
+  fail++;
+  console.log("FAIL 例外", e?.message ?? e);
+} finally {
+  await browser.close();
+  mock.close();
+}
+console.log(fail ? `FAILED ${fail}` : "ALL PASS");
+process.exit(fail ? 1 : 0);
