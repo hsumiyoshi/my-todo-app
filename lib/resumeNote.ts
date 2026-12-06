@@ -39,9 +39,12 @@ export function setResumeNote(id: string, text: unknown, actor: Actor, now: Date
   return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
 }
 
+// 「触られていない」は、更新の時刻とコメントの時刻の両方で見る(33回目。コメントでは更新の時刻が動かず、
+// 人間がコメントした翌日でも「3日触られていない」として候補に出た)
 const candidateWhere = (since: string) => sql`
   t.assignee_type = 'human' AND t.status IN ('todo', 'doing', 'waiting', 'backlog')
   AND t.updated_at <= ${since}
+  AND NOT EXISTS (SELECT 1 FROM activity_log c WHERE c.task_id = t.id AND c.action = 'comment' AND c.created_at > ${since})
   AND (t.resume_note IS NULL OR (t.resume_note_by != 'human' AND t.resume_note_at < t.updated_at))
   AND EXISTS (SELECT 1 FROM activity_log a WHERE a.task_id = t.id AND a.action = 'comment')`;
 
