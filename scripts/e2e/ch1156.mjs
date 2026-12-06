@@ -9,6 +9,15 @@ const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
 const MOCK_PORT = Number(process.env.CLAUDE_MOCK_PORT ?? 4027);
 const GOOD_KEY = "sk-ant-api03-e2e-good-key-000000000000";
+// ワークスペースを選ばずに作った鍵: モデルの情報は読めるが、数える・話しかけるは 400(12/6 の本番で起きた)
+const ORG_KEY = "sk-ant-api03-e2e-org-wide-key-0000000000";
+const WORKSPACE_400 = {
+  type: "error",
+  error: {
+    type: "invalid_request_error",
+    message: "This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use.",
+  },
+};
 const SP = new URL("./out", import.meta.url).pathname;
 let fail = 0;
 const check = (n, ok, info = "") => {
@@ -69,11 +78,19 @@ const mock = http.createServer(async (req, res) => {
   for await (const c of req) raw += c;
   // SDK 1.x は鍵を Authorization: Bearer で送る(前の版は x-api-key)
   const key = req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer /, "");
+  if (key === ORG_KEY) {
+    if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-5")
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-11-01T00:00:00Z" }));
+    return res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify(WORKSPACE_400));
+  }
   if (key !== GOOD_KEY) {
     return res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }));
   }
   if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-5") {
     return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-11-01T00:00:00Z" }));
+  }
+  if (req.method === "POST" && u.pathname === "/v1/messages/count_tokens") {
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 12 }));
   }
   if (req.method === "POST" && u.pathname === "/v1/messages") {
     const body = JSON.parse(raw);
@@ -141,6 +158,14 @@ try {
     () => check("2. 使えない鍵は、確かめて断る", true),
     () => check("2. 使えない鍵は、確かめて断る", false)
   );
+  // ワークスペースを選ばずに作った鍵は、貼った時に断り、作り直しを案内する
+  await keyBox.locator("input").fill(ORG_KEY);
+  await keyBox.locator("button", { hasText: "入れる" }).click();
+  await p.locator(".app-toast", { hasText: "ワークスペースを選ばずに作った鍵" }).waitFor({ timeout: 8000 }).then(
+    () => check("2. ワークスペースを選ばずに作った鍵は、貼った時に断り、作り直しを案内する", true),
+    () => check("2. ワークスペースを選ばずに作った鍵は、貼った時に断り、作り直しを案内する", false)
+  );
+  check("2. 断った鍵は入れない", (await pageJson(p, "/api/chat")).key?.set === false);
   await keyBox.locator("input").fill(GOOD_KEY);
   await keyBox.locator("button", { hasText: "入れる" }).click();
   await keyBox.waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
