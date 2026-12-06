@@ -2744,9 +2744,8 @@ const MUTANTS = [
   ["lib/aside.ts","if (CLOSED.includes(task.status)) throw","if (task.status === \"done\") throw","#1138: Archive のタスクを「あとで」にしまえる"],
   // 33回目: 高の直し(しおりを人間の動きで外す・消した下書きの時刻の幅)
   ["lib/tasks.ts","  if (actor === \"human\" && MOVES_PAST_AI_NOTE.has(action)) dropAiResumeNote(taskId);\n","","33回目: 人間がコメントしても、AI の古いしおりを外さない"],
-  ["lib/tasks.ts","new Set([\"comment\", \"status_change\", \"review\"])","new Set([\"comment\", \"status_change\"])","33回目: 報告への選択では、AI のしおりを外さない"],
-  ["lib/tasks.ts","new Set([\"comment\", \"status_change\", \"review\"])","new Set([\"comment\", \"review\"])","33回目: 状態の変更では、AI のしおりを外さない"],
-  ["lib/tasks.ts","new Set([\"comment\", \"status_change\", \"review\"])","new Set([\"comment\", \"status_change\", \"review\", \"update\"])","33回目: 題名の書き換えでも、AI のしおりを外す"],
+  ["lib/tasks.ts","new Set([\"comment\", \"status_change\"])","new Set([\"comment\"])","33回目: 状態の変更(報告への選択も)では、AI のしおりを外さない"],
+  ["lib/tasks.ts","new Set([\"comment\", \"status_change\"])","new Set([\"comment\", \"status_change\", \"update\"])","33回目: 題名の書き換えでも、AI のしおりを外す"],
   ["lib/tasks.ts","isNotNull(tasks.resumeNote), ne(tasks.resumeNoteBy, \"human\")","isNotNull(tasks.resumeNote)","33回目: 人間が書いたしおりも、コメントで外す"],
   ["lib/tasks.ts","  if (actor === \"human\" && MOVES_PAST_AI_NOTE.has(action))","  if (MOVES_PAST_AI_NOTE.has(action))","33回目: AI のコメントでも、AI のしおりを外す"],
   ["lib/resumeNote.ts","  AND NOT EXISTS (SELECT 1 FROM activity_log c WHERE c.task_id = t.id AND c.action = 'comment' AND c.created_at > ${since})\n","","33回目: 人間がコメントした翌日でも、3日触られていない候補にする"],
