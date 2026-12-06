@@ -2851,6 +2851,12 @@ const MUTANTS = [
   ["lib/chat/tools.ts", "AND applied_at IS NULL AND dismissed_at IS NULL`", "AND applied_at IS NULL`", "#1165: 外した直す札とも比べ、頼まれた出し直しを断る"],
   ["lib/chat/tools.ts", " && (comment ?? null) === change.comment;", ";", "#1165: 一言の違う直す札を、同じ中身として断る"],
   ["lib/chat/tools.ts", "    const dup = duplicateOfChange(change, ctx);\n    if (dup) return { content: dup, isError: true };\n", "", "#1165: 直す札の重なりを見ない"],
+  ["lib/todayThree.ts", "  return addDays(date, -dow(date));", "  return addDays(date, -((dow(date) + 6) % 7));", "#1164: 今週の目標の週を月曜始まりに戻す"],
+  ["lib/todayThree.ts", "  const sunday = addDays(date, (7 - dow(date)) % 7);", "  const sunday = addDays(goalWeekOf(date), 6);", "#1164: 「今週中」を、目標の週に合わせて土曜にしてしまう"],
+  ["lib/three/overview.ts", "  if (!evening || weekStart === date) {", "  if (!evening) {", "#1164: 日曜の夜に、今週の目標を出さない"],
+  ["lib/three/overview.ts", "  if (!evening || weekStart === date) {", "  if (true) {", "#1164: 日曜でない夜にも、今週の目標を出す"],
+  ["lib/three/store.ts", "goalWeekOf(period) !== period)) {", "false)) {", "#1164: 日曜でない日付の目標も受ける"],
+  ["lib/three/schema.ts", "WHERE kind = 'week' AND strftime('%w', period) = '1'", "WHERE kind = 'week' AND strftime('%w', period) = '9'", "#1164: 月曜の日付で残した目標を、日曜へ移さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
