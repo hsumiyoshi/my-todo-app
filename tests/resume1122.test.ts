@@ -78,8 +78,13 @@ test("AI が書く候補: 人間の担当・済んでいない・3日以上触�
   setResumeNote(humanNote.id, "自分で書いた", "human");
   setResumeNote(staleAi.id, "前の要約", "ai:claude-code:rn", new Date(now.getTime() - 9 * 86_400_000));
   setResumeNote(freshAi.id, "新しい要約", "ai:claude-code:rn", new Date(now.getTime() - 2 * 86_400_000));
-  for (const t of [ok, noComment, done, aiTask, humanNote, staleAi, freshAi, other]) getDb().run(sql`UPDATE tasks SET updated_at = ${old} WHERE id = ${t.id}`);
+  // コメントも「触った」に数える(33回目)。古いタスクは、コメントの時刻も古くする
+  for (const t of [ok, noComment, done, aiTask, humanNote, staleAi, freshAi, other]) {
+    getDb().run(sql`UPDATE tasks SET updated_at = ${old} WHERE id = ${t.id}`);
+    getDb().run(sql`UPDATE activity_log SET created_at = ${old} WHERE task_id = ${t.id}`);
+  }
   getDb().run(sql`UPDATE tasks SET updated_at = ${recent} WHERE id = ${fresh.id}`);
+  getDb().run(sql`UPDATE activity_log SET created_at = ${old} WHERE task_id = ${fresh.id}`);
 
   const titles = resumeNoteCandidates("rn-proj", now).map((c) => c.title).sort();
   assert.deepEqual(titles, ["RN 候補", "RN 古い AI のしおり"].sort());
