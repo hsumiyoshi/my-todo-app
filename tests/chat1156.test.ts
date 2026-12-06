@@ -574,7 +574,8 @@ test("#1160 聞き取り: 言葉で探すと id・日時・題名・要約を返
   assert.match(full.content, /自分: R1160 あいさつ0\n相手\(1\): R1160 見積もりの話です\n自分: R1160 あいさつ2/);
   assert.doesNotMatch(full.content, /続きは/);
   const tail = await runChatTool("get_voice", { id, from_char: 10 });
-  assert.match(tail.content, /全文\(\d+字のうち 10〜\d+字\):/);
+  assert.match(tail.content, /全文\(\d+字のうち 10〜\d+字\):\nあいさつ0\n相手\(1\): R1160 見積もりの話です/, "10字目から返す");
+  assert.doesNotMatch(tail.content, /自分: R1160 あいさつ0/, "頭からは返さない");
   assert.match((await runChatTool("get_voice", { id: 999999 })).content, /見つかりませんでした/);
 });
 
