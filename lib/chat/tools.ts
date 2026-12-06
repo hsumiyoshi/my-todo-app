@@ -1,7 +1,8 @@
 /**
  * 受付のチャット(#1156)で、受付の AI が使える道具。
  *
- * - propose_task: タスクの札を出す。作るのは人間が押した時だけ(受付は作らない)
+ * - propose_task: タスクの札を出す。作るのは人間が押した時だけ(受付は作らない)。
+ *   説明は必ず書く。同じ題名の札(この話の中)と、終わっていない同じ題名のタスクがあれば断る(#1165)
  * - propose_change: タスクを直す札を出す(#1161)。直すのは人間が押した時だけ
  * - search_tasks・get_task・get_day: タスクとその日の予定を読むだけ。書き換えない
  * - search_voice・get_voice・get_lifelog・get_kakei・get_trade: タスクの外の物を読むだけ(#1160。lib/chat/reads.ts)
@@ -23,7 +24,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const ProposeInput = z.object({
   title: z.string().trim().min(1).max(200),
-  description: z.string().max(4000).optional(),
+  // 説明の無い札は、担当の AI が何をすればよいか分からない(#1165。#1160・#1161・#1164 が題名だけで届いた)
+  description: z.string().trim().min(1).max(4000),
   assignee: z.enum(ASSIGNEE_KEYS as [Assignee, ...Assignee[]]),
   scheduled_date: z.string().regex(DATE).optional(),
   due_date: z.string().regex(DATE).optional(),
@@ -190,7 +192,7 @@ export const CHAT_TOOLS = [
   {
     name: "propose_task",
     description:
-      "タスクの札を1枚、画面に出す。人間が札を押した時だけタスクになる(この道具ではタスクを作らない)。1つの用事に1枚。複数の用事なら、この道具を何回か呼ぶ。",
+      "タスクの札を1枚、画面に出す。人間が札を押した時だけタスクになる(この道具ではタスクを作らない)。1つの用事に1枚。複数の用事なら、この道具を何回か呼ぶ。説明は必ず書く。同じ題名の札をこの話で出していたり、終わっていない同じ題名のタスクがあったりすると、断られる。",
     strict: true,
     input_schema: {
       type: "object" as const,
@@ -198,7 +200,7 @@ export const CHAT_TOOLS = [
         title: { type: "string", description: "タスクの題名。何をするかが1行で分かる短い文(40字くらいまで)" },
         description: {
           type: "string",
-          description: "説明。何を・どこまでやれば終わりか、話の中で決まった条件や期限の訳。担当が AI の時は、AI が読んで作業を始められる詳しさで書く",
+          description: "説明(必ず書く。題名の繰り返しは不可)。何を・どこまでやれば終わりか、話の中で決まった条件や期限の訳。担当が AI の時は、AI が読んで作業を始められる詳しさで書く",
         },
         assignee: {
           type: "string",
@@ -208,7 +210,7 @@ export const CHAT_TOOLS = [
         scheduled_date: { type: "string", format: "date", description: "やる日(YYYY-MM-DD)。決まっている時だけ" },
         due_date: { type: "string", format: "date", description: "期限(YYYY-MM-DD)。決まっている時だけ" },
       },
-      required: ["title", "assignee"],
+      required: ["title", "description", "assignee"],
       additionalProperties: false,
     },
   },
@@ -245,6 +247,58 @@ export const CHAT_TOOLS = [
     },
   },
 ];
+
+/** 道具を動かす時の、いまの話の様子(#1165。同じ札を重ねて出さないため) */
+export interface ToolContext {
+  /** いまの話。この話で出した札と比べる */
+  conversationId?: number;
+  /** 同じ返事の中で、先に動かした道具の結果。札は返事を残す時にまとめて残すので、まだ台帳に無い */
+  earlier?: ToolOutcome[];
+}
+
+/** 題名を比べる形。全角と半角・大文字と小文字・空白と句読点の違いは見ない */
+export const titleKey = (s: string) =>
+  s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s。、.,!?「」]/g, "");
+
+/**
+ * 新しい札が、出してある札か終わっていないタスクと重なるか。重なれば、受付に返す断りの文(#1165)。
+ * 比べるのは、この返事で先に出した札・この話のまだ押されていない札・終わっていないタスク(押してタスクにした札も入る)
+ */
+function duplicateOfTask(title: string, ctx: ToolContext): string | null {
+  const key = titleKey(title);
+  if (ctx.earlier?.some((o) => o.proposal && titleKey(o.proposal.title) === key)) {
+    return "札を出せませんでした。同じ題名の札を、この返事でもう出しています。1つの用事に1枚にしてください。";
+  }
+  if (ctx.conversationId !== undefined) {
+    const cards = getDb().all<{ title: string }>(
+      sql`SELECT title FROM chat_proposals WHERE conversation_id = ${ctx.conversationId} AND kind = 'create' AND task_id IS NULL AND dismissed_at IS NULL`
+    );
+    if (cards.some((c) => titleKey(c.title) === key)) {
+      return "札を出せませんでした。同じ題名の札を、この話でもう出しています(まだ押されていません)。出し直さず、人間が押すのを待ってください。";
+    }
+  }
+  const open = getDb().all<{ seq: number; title: string; status: string }>(sql`SELECT seq, title, status FROM tasks WHERE status NOT IN ('done', 'archived')`);
+  const same = open.find((t) => titleKey(t.title) === key);
+  if (same) {
+    return `札を出せませんでした。#${same.seq}「${same.title}」が、終わっていないタスクにあります(${STATUS_LABEL_JA[same.status] ?? same.status})。同じ札は出さず、番号を人間に伝えてください。直すなら propose_change を使います。`;
+  }
+  return null;
+}
+
+/** 直す札が、まだ押されていない同じ中身の直す札と重なるか(#1165) */
+function duplicateOfChange(change: ChangeProposal, ctx: ToolContext): string | null {
+  const same = (lines: unknown, comment: string | null) => JSON.stringify(lines) === JSON.stringify(change.lines) && (comment ?? null) === change.comment;
+  const msg = `直す札を出せませんでした。#${change.seq} を同じ中身で直す札を、もう出しています(まだ押されていません)。出し直さず、人間が押すのを待ってください。`;
+  if (ctx.earlier?.some((o) => o.change && o.change.taskId === change.taskId && same(o.change.lines, o.change.comment))) return msg;
+  if (ctx.conversationId === undefined) return null;
+  const cards = getDb().all<{ changes: string | null; description: string | null }>(
+    sql`SELECT changes, description FROM chat_proposals WHERE conversation_id = ${ctx.conversationId} AND kind = 'update' AND target_task_id = ${change.taskId} AND applied_at IS NULL AND dismissed_at IS NULL`
+  );
+  return cards.some((c) => same((JSON.parse(c.changes ?? "{}") as { lines?: unknown }).lines, c.description)) ? msg : null;
+}
 
 export interface ToolOutcome {
   content: string;
@@ -319,18 +373,23 @@ const bad = (what: string) => ({ content: `${what}入力が決まりと違いま
  * 道具を1つ動かす。入力が決めた形でない時は、受付が直せるように訳を返す(is_error)。
  * 札は、ここでは残さず proposal で返す(受付の返事と一緒に残す)
  */
-export async function runChatTool(name: string, input: unknown): Promise<ToolOutcome> {
+export async function runChatTool(name: string, input: unknown, ctx: ToolContext = {}): Promise<ToolOutcome> {
   try {
-    return await runOne(name, input);
+    return await runOne(name, input, ctx);
   } catch (e) {
     return { content: e instanceof Error ? e.message : "読めませんでした。", isError: true };
   }
 }
 
-async function runOne(name: string, input: unknown): Promise<ToolOutcome> {
+async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   if (name === "propose_task") {
     const p = ProposeInput.safeParse(input);
     if (!p.success) return { content: `札を出せませんでした。入力が決まりと違います: ${p.error.issues.map((i) => i.path.join(".")).join(", ")}`, isError: true };
+    if (titleKey(p.data.description) === titleKey(p.data.title)) {
+      return { content: "札を出せませんでした。説明が題名と同じです。何を・どこまでやれば終わりかを、説明に書いてください。", isError: true };
+    }
+    const dup = duplicateOfTask(p.data.title, ctx);
+    if (dup) return { content: dup, isError: true };
     return { content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)})。人間が押すとタスクになります。まだタスクではありません。`, isError: false, proposal: p.data };
   }
   if (name === "propose_change") {
@@ -339,6 +398,8 @@ async function runOne(name: string, input: unknown): Promise<ToolOutcome> {
     const task = listTasks({ q: `#${p.data.seq}` }).find((x) => x.seq === p.data.seq);
     if (!task) return { content: `#${p.data.seq} のタスクは見つかりませんでした。`, isError: true };
     const change = buildChange(task, p.data);
+    const dup = duplicateOfChange(change, ctx);
+    if (dup) return { content: dup, isError: true };
     const what = [...change.lines.map((l) => `${l.label}: ${l.fromText} → ${l.toText}`), change.comment ? "コメントを足す" : null].filter(Boolean).join("、");
     return { content: `#${task.seq} を直す札を出しました(${what})。人間が押すと直ります。まだ直していません。`, isError: false, change };
   }
