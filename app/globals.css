@@ -9626,6 +9626,238 @@ body:has(.ai-page textarea:focus) .add-fab {
   }
 }
 
+/* ===== 受付のチャット(#1156)。PC は右側に重ねる窓、スマホは「受付」のタブ ===== */
+/* 高さを決め、話の欄だけを送る(書く欄はいつも下に見える) */
+.ai-col.ai-chat {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+/* PC: AI の列の幅を変えないよう、列に足さずに右側へ重ねる(列に足すと、1280px で AI の列が約150px になり題名が消えた)。
+   モーダル(100)とトーストより下に置く */
+.ai-col.ai-chat.drawer {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(420px, calc(100vw - 32px));
+  max-height: none;
+  padding: 4px 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+}
+.ai-chat-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-chat-head .ai-col-title {
+  position: static;
+  margin-right: auto;
+}
+.ai-chat-spend {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.ai-chat-spend.over {
+  font-weight: 600;
+  color: var(--warning-text);
+}
+.ai-chat-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 0 8px;
+}
+.ai-chat-prev {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0.75;
+}
+.ai-chat-divider {
+  font-size: var(--fs-xs);
+  text-align: center;
+  color: var(--text-2);
+}
+.ai-chat-msg.me {
+  align-self: flex-end;
+  max-width: 92%;
+}
+.ai-chat-msg.ai {
+  align-self: flex-start;
+  max-width: 96%;
+}
+.ai-chat-msg.me .ai-msg-body {
+  white-space: pre-wrap;
+}
+.ai-chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+.ai-chat-typing {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-chat-typing:empty {
+  display: none;
+}
+.ai-chat-notice {
+  padding: 4px 8px;
+  border-left: 3px solid var(--warning);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+/* 受付の札。押すとタスクになる。済んだ札・外した札は枠を目立たせない */
+.ai-chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 96%;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.ai-chat-card.done,
+.ai-chat-card.dismissed {
+  border-color: var(--border);
+}
+.ai-chat-card.dismissed .ai-chat-card-title {
+  text-decoration: line-through;
+  color: var(--text-2);
+}
+.ai-chat-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-chat-card-tag {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.ai-chat-card-who {
+  font-weight: 600;
+  color: var(--text);
+}
+.ai-chat-card-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ai-chat-card-desc summary {
+  cursor: pointer;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-chat-card .ai-chat-actions {
+  justify-content: flex-start;
+}
+.ai-chat-compose {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.ai-chat-compose textarea {
+  width: 100%;
+  max-height: 30dvh;
+  overflow-y: auto !important;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  resize: none;
+}
+.ai-chat-send {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ai-chat-send .ai-hint {
+  min-width: 0;
+}
+.ai-chat-send .btn {
+  flex: none;
+  white-space: nowrap;
+}
+/* 上の「受付」(PC)。列を出している間は、押してある事が分かるようにする */
+.header-tools .btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ai-chat-key {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+  font-size: var(--fs-sm);
+}
+.ai-chat-key ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.ai-chat-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-chat-key-row input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  /* スマホは下のタブの上まで。書く欄を画面の下に置き、話の欄だけを送る */
+  .ai-col.ai-chat {
+    height: max(280px, calc(100dvh - var(--ai-top, 120px) - var(--tab-lift, 52px) - env(safe-area-inset-bottom) - 8px));
+    max-height: none;
+    overflow: hidden;
+    padding: 0;
+  }
+  /* 書く欄の右下の送るボタンに、＋とカメラが重ならないように */
+  body:has(.ai-chat.phone) .add-fab,
+  body:has(.ai-chat.phone) .capture-fab {
+    display: none;
+  }
+  .ai-chat-send .btn {
+    min-height: 40px;
+  }
+}
+
 /* 開いている間に置き場を変えた行(画面を離れるまで残す。#203) */
 .row.moved {
   opacity: 0.75;

@@ -78,6 +78,7 @@ SETS=(
   "e2e:th380"
   "e2e:sd380"
   "e2e:ok382"
+  "e2e:ch1156"
   "e2e:as384"
   "e2e:so390"
   "e2e:mg397"
@@ -184,6 +185,7 @@ for group in "${SETS[@]}"; do
     APP_PASSWORD="$E2E_PASSWORD" API_TOKEN="$E2E_TOKEN" SESSION_SECRET="e2e-secret-e2e-secret-e2e-secret-12" VOICE_GAP_SEC=3 LIFELOG_WEATHER=off LIFELOG_PLACES_FILE="$ROOT/places/kanto.bin.gz" \
     DUO_VIEW_KEY="e2e-view-key" DUO_BASE_URL="http://127.0.0.1:${DUO_MOCK_PORT:-4025}" \
     OMI_API_BASE="http://127.0.0.1:${OMI_MOCK_PORT:-4026}/v1/dev" VOICE_DRAFT_WAIT_SEC=5 \
+    CHAT_API_BASE="http://127.0.0.1:${CLAUDE_MOCK_PORT:-4027}" ANTHROPIC_API_KEY= \
     exec node server.js > "$dir/server.log" 2>&1) &
   pid=$!
   for _ in $(seq 1 30); do

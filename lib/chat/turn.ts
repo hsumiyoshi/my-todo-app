@@ -1,0 +1,235 @@
+/**
+ * 受付のチャット(#1156)の1回の話しかけ。人間の発言を残し、受付(Claude API)の返事を流しながら受け取る。
+ *
+ * - モデルは Opus 5.5(人間が「Opus先生におねがいしよう」と決めた。質問561)。考える量は medium
+ * - 一度に動く話しかけは1つだけ。返事を書いている間の次の発言は断る
+ * - 月の上限(既定200ドル)に近づいたら断る。呼ぶたびに費用を残す(lib/chat/cost.ts)
+ * - 道具(lib/chat/tools.ts)は、1回の話しかけで6回まで呼ぶ
+ * - Claude が安全の決まりで断った時は、決まった代わりのモデルで答え直す(fallbacks: "default")。
+ *   代わりのモデルは Opus 5.5 の考えた跡を読めないので、その回は跡なしで答える
+ * - 発言は足すだけ(lib/chat/store.ts)。前の発言を変えてしまった時に備え、考えた跡は断らずに捨てる設定にする(drop_block)
+ * - 人間が画面を閉じても、返事は最後まで受け取って残す
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { getDb } from "../db";
+import { ValidationError } from "../tasks";
+import { costOf, monthSpend, recordUsage, type UsageLike } from "./cost";
+import { CHAT_SYSTEM } from "./prompt";
+import { nowLabel } from "./time";
+import { chatApiBase, chatApiKey } from "./settings";
+import { addMessage, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
+import { CHAT_TOOLS, runChatTool } from "./tools";
+
+export { nowLabel };
+export const CHAT_MODEL = "claude-opus-5-5";
+export const CHAT_EFFORT = "medium" as const;
+/** 1回の呼び出しの出力の上限。考える分も含む */
+export const CHAT_MAX_TOKENS = 16000;
+/** 1回の話しかけで API を呼ぶ回数の上限(道具を使うたびに1回増える) */
+export const MAX_CALLS = 6;
+export const MAX_TEXT = 4000;
+const BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"];
+
+export type ChatEvent =
+  | { type: "start"; conversationId: number; humanId: number; rolled: "idle" | "long" | null }
+  | { type: "delta"; text: string }
+  | { type: "tool"; name: string }
+  | { type: "proposal"; id: number }
+  | { type: "notice"; text: string }
+  | { type: "done" }
+  | { type: "error"; message: string };
+
+/** API の返事のうち、ここで使う所 */
+export interface ModelReply {
+  content: unknown[];
+  stop_reason: string | null;
+  model: string;
+  usage: UsageLike;
+}
+
+export type ModelCall = (params: Record<string, unknown>, on: { text: (d: string) => void; tool: (name: string) => void }) => Promise<ModelReply>;
+
+/** 本物の呼び出し(SDK の流す形)。送り先は chatApiBase(e2e では偽の API) */
+function sdkCall(apiKey: string): ModelCall {
+  const client = new Anthropic({ apiKey, baseURL: chatApiBase(), timeout: 120_000, maxRetries: 2 });
+  return async (params, on) => {
+    const stream = client.beta.messages.stream(params as unknown as Parameters<typeof client.beta.messages.stream>[0]);
+    stream.on("text", (d) => on.text(d));
+    stream.on("streamEvent", (e) => {
+      if (e.type === "content_block_start" && e.content_block.type === "tool_use") on.tool(e.content_block.name);
+    });
+    const m = await stream.finalMessage();
+    return { content: m.content as unknown[], stop_reason: m.stop_reason, model: m.model, usage: m.usage as unknown as UsageLike };
+  };
+}
+
+let callForTest: ModelCall | null = null;
+/** テストだけが使う。null で本物に戻す */
+export function setChatModelForTest(f: ModelCall | null): void {
+  callForTest = f;
+}
+
+// ---- いま動いている話しかけ(1つだけ) ----
+
+interface Live {
+  conversationId: number | null;
+  since: string;
+  text: string;
+  tool: string | null;
+}
+const g = globalThis as unknown as { __chatLive?: Live | null };
+
+export function liveTurn(): Live | null {
+  return g.__chatLive ?? null;
+}
+
+export class ChatBusyError extends Error {}
+export class ChatStoppedError extends Error {}
+
+/** 送る形の決まり(同じ話の中で変えない物) */
+export function requestParams(messages: ApiMessage[]): Record<string, unknown> {
+  return {
+    model: CHAT_MODEL,
+    max_tokens: CHAT_MAX_TOKENS,
+    betas: BETAS,
+    fallbacks: "default",
+    thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
+    output_config: { effort: CHAT_EFFORT },
+    // 決まり文と道具に1つ、伸びていく話の終わりに1つ(自動)。続けて話すと、前の分を1割以下の費用で読む
+    cache_control: { type: "ephemeral" },
+    system: [{ type: "text", text: CHAT_SYSTEM, cache_control: { type: "ephemeral" } }],
+    tools: CHAT_TOOLS,
+    messages,
+  };
+}
+
+/**
+ * 代わりのモデルへ移った返事を、次に送り返せる形にする。
+ * 最後の切り替えの印(fallback)より前の、考えた跡と道具の呼び出しは送り返さない(API の決まり)。印は元の場所に残す
+ */
+export function echoable(content: unknown[]): unknown[] {
+  const typeOf = (b: unknown) => (b as { type?: string } | null)?.type;
+  const last = content.map(typeOf).lastIndexOf("fallback");
+  if (last < 0) return content;
+  return content.filter((b, i) => i >= last || typeOf(b) === "text");
+}
+
+/** 断られた時などに、人間へ出す文。鍵の文字は入れない */
+export function friendlyError(err: unknown): string {
+  if (err instanceof Anthropic.AuthenticationError) return "API の鍵が使えませんでした。受付の設定で、鍵を入れ直してください";
+  if (err instanceof Anthropic.PermissionDeniedError) return "この鍵では Claude を使えませんでした。Claude Console で鍵の組織と権限を確かめてください";
+  if (err instanceof Anthropic.RateLimitError) return "Claude が混んでいます。1分ほど待ってから送ってください";
+  if (err instanceof Anthropic.BadRequestError) {
+    const m = String(err.message ?? "");
+    if (/credit balance/i.test(m)) return "API のクレジットが足りません。Claude Console の支払いの画面で確かめてください";
+    if (/data retention/i.test(m)) return "この組織の設定では Opus 5.5 を使えません(データの保存の設定)。Claude Console で確かめてください";
+    return "送り方の誤りで断られました。開発AI に伝えてください";
+  }
+  if (err instanceof Anthropic.APIConnectionError) return "Claude に届きませんでした。少し待ってから送ってください";
+  if (err instanceof Anthropic.APIError) return "Claude が答えられませんでした。少し待ってから送ってください";
+  return "返事を受け取れませんでした。少し待ってから送ってください";
+}
+
+/**
+ * 人間の発言を受け付けて、受付の返事を受け取る。emit で途中の様子を流す。
+ * 受け付けられない時(空・鍵なし・上限・ほかの返事を書いている)は、何も残さずに投げる
+ */
+export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void, now = new Date()): Promise<void> {
+  const text = typeof rawText === "string" ? rawText.trim() : "";
+  if (!text) throw new ValidationError("話しかける文を書いてください");
+  if (text.length > MAX_TEXT) throw new ValidationError(`長すぎます(${MAX_TEXT}字まで)`);
+  const key = callForTest ? "test" : chatApiKey();
+  if (!key) throw new ChatStoppedError("API の鍵がまだありません。受付の設定で鍵を入れてください");
+  const spend = monthSpend(now);
+  if (spend.stopped) throw new ChatStoppedError(`今月の上限(${spend.cap}ドル)に近いので止めています。来月の1日に戻ります`);
+  if (g.__chatLive) throw new ChatBusyError("受付が前の返事を書いています。書き終えてから送ってください");
+  // 返事の時刻は、受け付けた時刻からの経過で数える(テストで時刻を決められるように)
+  const startedReal = Date.now();
+  const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
+  const live: Live = { conversationId: null, since: now.toISOString(), text: "", tool: null };
+  g.__chatLive = live;
+  const call = callForTest ?? sdkCall(key);
+  const safeEmit = (e: ChatEvent) => {
+    try {
+      emit(e);
+    } catch {
+      // 画面が閉じても、返事は最後まで受け取って残す
+    }
+  };
+  try {
+    const { id: convId, rolled } = conversationForTurn(now);
+    live.conversationId = convId;
+    const notes = takeDecisions(convId, now);
+    const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes].join("\n");
+    const humanId = addMessage(convId, "user", [{ type: "text", text: app }, { type: "text", text }], text, now);
+    safeEmit({ type: "start", conversationId: convId, humanId, rolled });
+    if (rolled === "idle") safeEmit({ type: "notice", text: "6時間あいたので、新しい話にしました" });
+    if (rolled === "long") safeEmit({ type: "notice", text: "話が長くなったので、新しい話にしました" });
+
+    for (let calls = 0; ; calls++) {
+      if (calls >= MAX_CALLS) {
+        safeEmit({ type: "notice", text: "タスクを何度も調べたので、ここで止めました。続けるなら、もう一度送ってください" });
+        break;
+      }
+      let reply: ModelReply;
+      try {
+        reply = await call(requestParams(apiMessages(convId)), {
+          text: (d) => {
+            live.text += d;
+            live.tool = null;
+            safeEmit({ type: "delta", text: d });
+          },
+          tool: (name) => {
+            live.tool = name;
+            safeEmit({ type: "tool", name });
+          },
+        });
+      } catch (err) {
+        console.error("chat: call failed", err instanceof Error ? err.message : err);
+        safeEmit({ type: "error", message: friendlyError(err) });
+        return;
+      }
+      const at = clock();
+      const { usd, tokens } = costOf(reply.usage, CHAT_MODEL, reply.model);
+      recordUsage({ at: at.toISOString(), conversationId: convId, model: reply.model || CHAT_MODEL, tokens, usd });
+
+      if (reply.stop_reason === "refusal") {
+        // 断った返事は残さない。同じ話で続けて断られないよう、断った事だけを受付の返事として残す
+        addMessage(convId, "assistant", [{ type: "text", text: "(この話には答えられませんでした)" }], null, at);
+        safeEmit({ type: "notice", text: "Claude がこの話に答えませんでした。続けて断られる時は「新しい話」を押してください" });
+        break;
+      }
+      const content = echoable(reply.content);
+      const uses = content.filter((b): b is { type: "tool_use"; id: string; name: string; input: unknown } => (b as { type?: string })?.type === "tool_use");
+      if (reply.stop_reason === "max_tokens" && uses.length > 0) {
+        // 途中で切れた道具の入力は動かさない。残すと、結果の無い呼び出しが話に残る
+        safeEmit({ type: "notice", text: "返事が長くなりすぎて切れました。もう一度送ってください" });
+        break;
+      }
+      if (uses.length === 0) {
+        addMessage(convId, "assistant", content, null, at);
+        break;
+      }
+      // 返事・札・道具の結果は、まとめて残す(結果の無い道具の呼び出しを残さない)
+      const proposals: number[] = [];
+      getDb().transaction(() => {
+        const msgId = addMessage(convId, "assistant", content, null, at);
+        const results = uses.map((u) => {
+          const r = runChatTool(u.name, u.input, { conversationId: convId, messageId: msgId, now: at });
+          if (r.proposalId) proposals.push(r.proposalId);
+          return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
+        });
+        addMessage(convId, "user", results, null, at);
+      });
+      for (const id of proposals) safeEmit({ type: "proposal", id });
+      // 道具の後の返事は、前の文と分けて出す
+      if (live.text) {
+        live.text += "\n\n";
+        safeEmit({ type: "delta", text: "\n\n" });
+      }
+    }
+    safeEmit({ type: "done" });
+  } finally {
+    g.__chatLive = null;
+  }
+}

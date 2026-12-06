@@ -1,0 +1,376 @@
+/**
+ * 受付のチャット(#1156)の話と発言の置き場。
+ *
+ * - 1つの話(chat_conversations)に、発言(chat_messages)を足していく。足した発言は書き換えない。
+ *   Claude API は、前の発言・決まり文(system)・道具の一覧が1文字でも変わると、考えた跡(thinking)とキャッシュを捨てる
+ * - 6時間あけて話しかけたら、新しい話にする(前の話を毎回読み直すと費用が増える)。話が長くなった時も新しい話にする
+ * - 受付の札(タスクにしたい物)は chat_proposals。人間が押すとタスクを作り、外すと消える。
+ *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
+ */
+import { sql } from "drizzle-orm";
+import { getDb } from "../db";
+import { getAiAliases } from "../aliases";
+import { homeProject } from "../aiFeed";
+import { parseQuickInput } from "../quickparse";
+import { createTask, getTask, todayStr, ValidationError, type Task } from "../tasks";
+
+/** この時間あけて話しかけたら、新しい話にする */
+export const IDLE_HOURS = 6;
+/** 1回の呼び出しで読む量がこれを越えたら、次は新しい話にする(トークン) */
+export const MAX_CONTEXT_TOKENS = 120_000;
+/** 画面に出す発言の数(1つの話の新しい方から) */
+export const SHOW_ITEMS = 80;
+
+/** 札の担当。受付には名前でなく、この短い札で選ばせる(セッション名に人の名前が入るため、API へ送らない) */
+export const ASSIGNEES = {
+  human: null,
+  business: "claude-code:haruki",
+  private: "claude-code:private",
+  dev: "claude-code:app-dev",
+} as const;
+export type Assignee = keyof typeof ASSIGNEES;
+export const ASSIGNEE_KEYS = Object.keys(ASSIGNEES) as Assignee[];
+
+export function assigneeLabel(a: string): string {
+  if (a === "human") return "あなた";
+  const id = ASSIGNEES[a as Assignee];
+  return (id && getAiAliases()[id]) || a;
+}
+
+interface ConvRow {
+  id: number;
+  started_at: string;
+  last_at: string;
+  closed_at: string | null;
+}
+interface MsgRow {
+  id: number;
+  conversation_id: number;
+  role: string;
+  content: string;
+  text: string | null;
+  task_id: string | null;
+  told_at: string | null;
+  created_at: string;
+}
+interface PropRow {
+  id: number;
+  conversation_id: number;
+  message_id: number;
+  title: string;
+  description: string | null;
+  assignee: string;
+  scheduled_date: string | null;
+  due_date: string | null;
+  task_id: string | null;
+  dismissed_at: string | null;
+  told_at: string | null;
+  created_at: string;
+}
+
+// ---- 話 ----
+
+export function openConversation(): ConvRow | null {
+  return getDb().get<ConvRow>(sql`SELECT * FROM chat_conversations WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1`) ?? null;
+}
+
+function lastClosed(): ConvRow | null {
+  return getDb().get<ConvRow>(sql`SELECT * FROM chat_conversations WHERE closed_at IS NOT NULL ORDER BY id DESC LIMIT 1`) ?? null;
+}
+
+function hasMessages(convId: number): boolean {
+  return !!getDb().get(sql`SELECT 1 FROM chat_messages WHERE conversation_id = ${convId} LIMIT 1`);
+}
+
+/** 直近の呼び出しで読んだ量(入力・キャッシュ・出力の合計)。まだ呼んでいなければ 0 */
+export function lastContextTokens(convId: number): number {
+  const r = getDb().get<{ n: number }>(
+    sql`SELECT input_tokens + cache_read_tokens + cache_write_tokens + output_tokens AS n FROM chat_usage WHERE conversation_id = ${convId} ORDER BY id DESC LIMIT 1`
+  );
+  return r?.n ?? 0;
+}
+
+export function closeConversation(now = new Date()): void {
+  const open = openConversation();
+  if (open && hasMessages(open.id)) getDb().run(sql`UPDATE chat_conversations SET closed_at = ${now.toISOString()} WHERE id = ${open.id}`);
+}
+
+/**
+ * 話しかける先の話。開いている話が無いか、6時間あいたか、長くなりすぎた時は、新しい話を作る。
+ * rolled は、新しくした訳(画面に1行で出す)
+ */
+export function conversationForTurn(now = new Date()): { id: number; rolled: "idle" | "long" | null } {
+  const db = getDb();
+  const open = openConversation();
+  let rolled: "idle" | "long" | null = null;
+  if (open && hasMessages(open.id)) {
+    if (now.getTime() - new Date(open.last_at).getTime() > IDLE_HOURS * 3_600_000) rolled = "idle";
+    else if (lastContextTokens(open.id) > MAX_CONTEXT_TOKENS) rolled = "long";
+    if (!rolled) return { id: open.id, rolled: null };
+    db.run(sql`UPDATE chat_conversations SET closed_at = ${now.toISOString()} WHERE id = ${open.id}`);
+  } else if (open) {
+    return { id: open.id, rolled: null };
+  }
+  const at = now.toISOString();
+  const r = db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at) VALUES (${at}, ${at}) RETURNING id`);
+  return { id: r!.id, rolled };
+}
+
+// ---- 発言 ----
+
+export function addMessage(convId: number, role: "user" | "assistant", content: unknown[], text: string | null, now = new Date()): number {
+  const at = now.toISOString();
+  const db = getDb();
+  const r = db.get<{ id: number }>(
+    sql`INSERT INTO chat_messages (conversation_id, role, content, text, created_at) VALUES (${convId}, ${role}, ${JSON.stringify(content)}, ${text}, ${at}) RETURNING id`
+  );
+  db.run(sql`UPDATE chat_conversations SET last_at = ${at} WHERE id = ${convId}`);
+  return r!.id;
+}
+
+export interface ApiMessage {
+  role: "user" | "assistant";
+  content: unknown[];
+}
+
+/**
+ * API に送る発言の並び。足した順のまま、続いた同じ役の発言は1つにまとめる
+ * (話しかけの途中で止まった時、道具の結果の後に人間の次の発言が続くため)
+ */
+export function apiMessages(convId: number): ApiMessage[] {
+  const rows = getDb().all<{ role: "user" | "assistant"; content: string }>(
+    sql`SELECT role, content FROM chat_messages WHERE conversation_id = ${convId} ORDER BY id`
+  );
+  const out: ApiMessage[] = [];
+  for (const r of rows) {
+    const content = JSON.parse(r.content) as unknown[];
+    const last = out[out.length - 1];
+    if (last && last.role === r.role) last.content = [...last.content, ...content];
+    else out.push({ role: r.role, content });
+  }
+  return out;
+}
+
+// ---- 札 ----
+
+export interface ProposalInput {
+  title: string;
+  description?: string | null;
+  assignee: Assignee;
+  scheduled_date?: string | null;
+  due_date?: string | null;
+}
+
+export function addProposal(convId: number, messageId: number, p: ProposalInput, now = new Date()): number {
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, scheduled_date, due_date, created_at)
+    VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+function proposalRow(id: number): PropRow | null {
+  return getDb().get<PropRow>(sql`SELECT * FROM chat_proposals WHERE id = ${id}`) ?? null;
+}
+
+const FROM_CHAT = "(受付のチャットから)";
+
+/**
+ * 札からタスクを作る(人間が押した時)。作った後に押し直しても、同じタスクを返す。
+ * 人間の分は Inbox(日付があれば Todo)。AI の分は、その AI への依頼(Todo・名指し・その AI のいつものプロジェクト)
+ */
+export function taskFromProposal(id: number, now = new Date()): Task {
+  const db = getDb();
+  return db.transaction(() => {
+    const p = proposalRow(id);
+    if (!p) throw new ValidationError("札が見つかりません");
+    if (p.task_id) {
+      const t = getTask(p.task_id);
+      if (t) return t;
+    }
+    if (p.dismissed_at) throw new ValidationError("外した札です");
+    const aiId = ASSIGNEES[p.assignee as Assignee] ?? null;
+    const dated = !!(p.scheduled_date || p.due_date);
+    const task = createTask(
+      {
+        title: p.title,
+        description: [p.description, FROM_CHAT].filter(Boolean).join("\n\n"),
+        status: aiId || dated ? "todo" : "inbox",
+        assigneeType: aiId ? "ai" : "human",
+        ...(aiId ? { assigneeId: aiId } : {}),
+        ...(aiId ? { project: homeProject(aiId, now.getTime()) ?? undefined } : {}),
+        ...(p.scheduled_date ? { scheduledDate: p.scheduled_date } : {}),
+        ...(p.due_date ? { dueDate: p.due_date } : {}),
+      },
+      "human"
+    );
+    db.run(sql`UPDATE chat_proposals SET task_id = ${task.id}, told_at = NULL WHERE id = ${id}`);
+    return task;
+  });
+}
+
+/** 札を外す(タスクにしない)。作った後の札は外せない */
+export function dismissProposal(id: number, now = new Date()): void {
+  const p = proposalRow(id);
+  if (!p) throw new ValidationError("札が見つかりません");
+  if (p.task_id) throw new ValidationError("もうタスクにした札です");
+  if (!p.dismissed_at) getDb().run(sql`UPDATE chat_proposals SET dismissed_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
+}
+
+/**
+ * 人間の発言を、1回押してタスクにする(受付を待たない)。1行目は追加の欄と同じ記法で読む(日付・@AI など)。
+ * 2行目からは説明。押し直しても、同じタスクを返す
+ */
+export function taskFromLine(messageId: number): Task {
+  const db = getDb();
+  return db.transaction(() => {
+    const m = db.get<MsgRow>(sql`SELECT * FROM chat_messages WHERE id = ${messageId}`);
+    if (!m || m.role !== "user" || !m.text) throw new ValidationError("あなたの発言が見つかりません");
+    if (m.task_id) {
+      const t = getTask(m.task_id);
+      if (t) return t;
+    }
+    const [first, ...rest] = m.text.trim().split("\n");
+    const parsed = parseQuickInput(first, todayStr(), getAiAliases());
+    if (!parsed.title.trim()) throw new ValidationError("題名にする文がありません");
+    const description = [rest.join("\n").trim(), FROM_CHAT].filter(Boolean).join("\n\n");
+    const task = createTask(
+      {
+        title: parsed.title,
+        description,
+        tags: parsed.tags,
+        dueDate: parsed.dueDate,
+        scheduledDate: parsed.scheduledDate,
+        status: parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : "inbox",
+        assigneeType: parsed.assigneeType,
+        assigneeId: parsed.assigneeId,
+        priority: parsed.priority,
+        acceptance: parsed.acceptance,
+        recur: parsed.recur,
+        timeBlockStart: parsed.timeBlockStart,
+        timeBlockEnd: parsed.timeBlockEnd,
+        estimateMin: parsed.estimateMin,
+        ...(parsed.project ? { project: parsed.project } : {}),
+      },
+      "human"
+    );
+    db.run(sql`UPDATE chat_messages SET task_id = ${task.id}, told_at = NULL WHERE id = ${messageId}`);
+    return task;
+  });
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+/**
+ * 前に話しかけた後、人間が札やタスクをどうしたか。受付にまだ伝えていない物を文にし、伝えた印を付ける
+ */
+export function takeDecisions(convId: number, now = new Date()): string[] {
+  const db = getDb();
+  const out: string[] = [];
+  const at = now.toISOString();
+  const props = db.all<PropRow>(
+    sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} AND told_at IS NULL AND (task_id IS NOT NULL OR dismissed_at IS NOT NULL) ORDER BY id`
+  );
+  for (const p of props) {
+    const t = p.task_id ? getTask(p.task_id) : null;
+    out.push(t ? `札「${p.title}」は、人間が押してタスク #${t.seq} になりました。` : `札「${p.title}」は、人間が外しました(タスクにしない)。`);
+    db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
+  }
+  const lines = db.all<MsgRow>(
+    sql`SELECT * FROM chat_messages WHERE conversation_id = ${convId} AND role = 'user' AND task_id IS NOT NULL AND told_at IS NULL ORDER BY id`
+  );
+  for (const m of lines) {
+    const t = getTask(m.task_id!);
+    if (t) out.push(`人間は自分の発言「${clip((m.text ?? "").split("\n")[0], 40)}」を、タスク #${t.seq} にしました。`);
+    db.run(sql`UPDATE chat_messages SET told_at = ${at} WHERE id = ${m.id}`);
+  }
+  return out;
+}
+
+// ---- 画面 ----
+
+export interface TaskRef {
+  id: string;
+  seq: number | null;
+  title: string;
+}
+
+export type ChatItem =
+  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null }
+  | { kind: "ai"; id: number; text: string; at: string }
+  | {
+      kind: "proposal";
+      id: number;
+      title: string;
+      description: string | null;
+      assignee: string;
+      assigneeLabel: string;
+      scheduledDate: string | null;
+      dueDate: string | null;
+      task: TaskRef | null;
+      dismissed: boolean;
+      at: string;
+    };
+
+const ref = (id: string | null): TaskRef | null => {
+  const t = id ? getTask(id) : null;
+  return t ? { id: t.id, seq: t.seq, title: t.title } : null;
+};
+
+/** 受付の返事の、画面に出す文(text の部分だけ。考えた跡と道具の呼び出しは出さない) */
+export function assistantText(content: unknown[]): string {
+  return content
+    .filter((b): b is { type: "text"; text: string } => !!b && (b as { type?: string }).type === "text" && typeof (b as { text?: unknown }).text === "string")
+    .map((b) => b.text)
+    .join("\n\n")
+    .trim();
+}
+
+export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[] {
+  const db = getDb();
+  const msgs = db.all<MsgRow>(sql`SELECT * FROM chat_messages WHERE conversation_id = ${convId} ORDER BY id`);
+  const props = db.all<PropRow>(sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} ORDER BY id`);
+  const byMsg = new Map<number, PropRow[]>();
+  for (const p of props) byMsg.set(p.message_id, [...(byMsg.get(p.message_id) ?? []), p]);
+  const items: ChatItem[] = [];
+  for (const m of msgs) {
+    if (m.role === "user") {
+      // 道具の結果だけの発言(text が null)は出さない
+      if (m.text != null) items.push({ kind: "human", id: m.id, text: m.text, at: m.created_at, task: ref(m.task_id) });
+    } else {
+      const text = assistantText(JSON.parse(m.content) as unknown[]);
+      if (text) items.push({ kind: "ai", id: m.id, text, at: m.created_at });
+    }
+    for (const p of byMsg.get(m.id) ?? [])
+      items.push({
+        kind: "proposal",
+        id: p.id,
+        title: p.title,
+        description: p.description,
+        assignee: p.assignee,
+        assigneeLabel: assigneeLabel(p.assignee),
+        scheduledDate: p.scheduled_date,
+        dueDate: p.due_date,
+        task: ref(p.task_id),
+        dismissed: !!p.dismissed_at,
+        at: p.created_at,
+      });
+  }
+  return items.slice(-limit);
+}
+
+export interface ChatView {
+  conversation: { id: number; startedAt: string; items: ChatItem[] } | null;
+  /** 今の話がまだ空の時だけ、前の話の終わりの方を出す(続きを思い出せるように) */
+  previous: { id: number; startedAt: string; items: ChatItem[] } | null;
+}
+
+export function chatView(): ChatView {
+  const open = openConversation();
+  const items = open ? conversationItems(open.id) : [];
+  const conversation = open && items.length > 0 ? { id: open.id, startedAt: open.started_at, items } : null;
+  let previous: ChatView["previous"] = null;
+  if (!conversation) {
+    const prev = lastClosed();
+    if (prev) previous = { id: prev.id, startedAt: prev.started_at, items: conversationItems(prev.id, 20) };
+  }
+  return { conversation, previous };
+}
