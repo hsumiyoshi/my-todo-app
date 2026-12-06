@@ -9770,6 +9770,16 @@ body:has(.ai-page textarea:focus) .add-fab {
 .ai-chat-card .ai-chat-actions {
   justify-content: flex-start;
 }
+/* 直す札(#1161)。変わる所を「前 → 後」で1行ずつ */
+.ai-chat-change {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.ai-chat-change-label {
+  color: var(--text-2);
+}
 .ai-chat-compose {
   flex: none;
   display: flex;

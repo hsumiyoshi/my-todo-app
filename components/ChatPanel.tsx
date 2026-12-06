@@ -6,6 +6,7 @@
  *
  * - 自分の発言は「タスクにする」を1回押すとタスクになる(受付を待たない)
  * - 受付はタスクにしたい事を札で出す。札を押すとタスクになる。要らない札は外す
+ * - 受付は、既にあるタスクを直す札も出す(#1161)。押すと人間の操作として直る
  * - 返事は書くそばから出る(Server-Sent Events)。画面を閉じても、受付は最後まで書いて残す
  * - 今月の費用と上限を、上に小さく出す。上限に近いと送れない
  * - PC は AI の列の右側に重ねる窓(onClose で閉じる。Esc でも閉じる)、スマホは「受付」のタブ
@@ -35,6 +36,18 @@ type ChatItem =
       scheduledDate: string | null;
       dueDate: string | null;
       task: TaskRef | null;
+      dismissed: boolean;
+      at: string;
+    }
+  | {
+      kind: "change";
+      id: number;
+      task: TaskRef | null;
+      seq: number | null;
+      title: string;
+      lines: { field: string; label: string; fromText: string; toText: string }[];
+      comment: string | null;
+      applied: boolean;
       dismissed: boolean;
       at: string;
     };
@@ -235,6 +248,11 @@ export default function ChatPanel({ phone, onClose }: { phone: boolean; onClose?
   };
   const lineToTask = (id: number) => act(`line-${id}`, `/api/chat/lines/${id}`, {}, seqMsg);
   const cardToTask = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "task" }, seqMsg);
+  const applyCard = (id: number) =>
+    act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "apply" }, (data) => {
+      const t = data.task as { seq?: number } | undefined;
+      return t?.seq ? `#${t.seq} を直しました` : "直しました";
+    });
   const dismiss = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "dismiss" }, () => null);
   const newTalk = () => act("new", "/api/chat/new", {}, () => "新しい話にしました");
 
@@ -281,7 +299,7 @@ export default function ChatPanel({ phone, onClose }: { phone: boolean; onClose?
           <div className="ai-chat-prev">
             <div className="ai-chat-divider">前の話({when(state.previous.startedAt)}〜)</div>
             {state.previous.items.map((it) => (
-              <Item key={`p-${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onDismiss={dismiss} />
+              <Item key={`p-${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onDismiss={dismiss} />
             ))}
             <div className="ai-chat-divider">ここから新しい話</div>
           </div>
@@ -292,7 +310,7 @@ export default function ChatPanel({ phone, onClose }: { phone: boolean; onClose?
           </div>
         )}
         {items.map((it) => (
-          <Item key={`${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onDismiss={dismiss} />
+          <Item key={`${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onDismiss={dismiss} />
         ))}
         {pendingText && (
           <div className="ai-msg me ai-chat-msg">
@@ -355,12 +373,14 @@ function Item({
   busy,
   onLine,
   onCard,
+  onApply,
   onDismiss,
 }: {
   it: ChatItem;
   busy: Set<string>;
   onLine: (id: number) => void;
   onCard: (id: number) => void;
+  onApply: (id: number) => void;
   onDismiss: (id: number) => void;
 }) {
   if (it.kind === "human")
@@ -396,6 +416,55 @@ function Item({
         </div>
       </div>
     );
+  if (it.kind === "change") {
+    const key = `card-${it.id}`;
+    return (
+      <div className={`ai-chat-card change${it.applied ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
+        <div className="ai-chat-card-head">
+          <span className="ai-chat-card-tag">直す札</span>
+          <span className="ai-chat-card-who">#{it.seq}</span>
+        </div>
+        <div className="ai-chat-card-title">{it.title}</div>
+        {it.lines.length > 0 && (
+          <ul className="ai-chat-change" aria-label="変わる所">
+            {it.lines.map((l) => (
+              <li key={l.field}>
+                <span className="ai-chat-change-label">{l.label}</span> {l.fromText} → <b>{l.toText}</b>
+              </li>
+            ))}
+          </ul>
+        )}
+        {it.comment && (
+          <details className="ai-chat-card-desc">
+            <summary>足すコメント</summary>
+            <CommentBody text={it.comment} />
+          </details>
+        )}
+        <div className="ai-chat-actions">
+          {it.applied ? (
+            it.task ? (
+              <button type="button" className="ai-link" onClick={() => openTask(it.task!.id)}>
+                #{it.seq} を直しました
+              </button>
+            ) : (
+              <span className="ai-hint">直しました</span>
+            )
+          ) : it.dismissed ? (
+            <span className="ai-hint">外しました</span>
+          ) : (
+            <>
+              <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onApply(it.id)}>
+                直す
+              </button>
+              <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
+                外す
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
   const dates = [it.scheduledDate && `${md(it.scheduledDate)} にやる`, it.dueDate && `${md(it.dueDate)} まで`].filter(Boolean).join("・");
   const key = `card-${it.id}`;
   return (
