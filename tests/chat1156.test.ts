@@ -489,6 +489,8 @@ test("#1165 同じ中身の直す札を重ねて出さない。中身が違え�
   await turn("もう一度");
   const again = (s.sent[3] as { messages: { content: Record<string, unknown>[] }[] }).messages.at(-1)!.content;
   assert.equal(again[0].is_error, true, "まだ押されていない同じ直す札があれば断る");
+  const ctx = { conversationId: chatView().conversation!.id };
+  assert.equal((await runChatTool("propose_change", { seq: t.seq, due_date: "2031-08-01", comment: "R1165 一言を足す" }, ctx)).isError, false, "一言が違えば、別の中身");
   // 外した直す札とは比べない(人間が頼めば出し直せる)
   const changes = chatView().conversation!.items.filter((i) => i.kind === "change");
   assert.equal(changes.length, 2);
