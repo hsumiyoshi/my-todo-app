@@ -7,7 +7,7 @@ import type { Goal } from "@/lib/todayThree";
 
 /**
  * 今年の目標(#730 の段3)。テーマごとに1行。年に1回(1月など)書き、年の途中で書き直してよい。
- * 今週の目標の候補の元になる(月曜のカードに出る)。ライフプランの画面に置く
+ * 今週の目標の候補の元になる(週の始めの日曜からカードに出る。#1164)。ライフプランの画面に置く
  */
 export default function YearGoals() {
   const year = String(new Date().getFullYear());
@@ -45,7 +45,7 @@ export default function YearGoals() {
   return (
     <section className="lp-card year-goals" aria-label={`${year}年の目標`}>
       <h2 className="lp-h2">{year}年の目標</h2>
-      <p className="lp-hint">テーマごとに1行。月曜の朝の「今週の目標」の候補に出ます。テーマは<Link href="/frames">テーマの設定</Link>で変えます。</p>
+      <p className="lp-hint">テーマごとに1行。日曜の夜(週の始め)の「今週の目標」の候補に出ます。テーマは<Link href="/frames">テーマの設定</Link>で変えます。</p>
       {themes.map((t) => (
         <label key={t.id} className="year-goal-row">
           <span className="year-goal-name">{t.name}</span>

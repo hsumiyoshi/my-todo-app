@@ -63,9 +63,10 @@ try {
   const inbox = (await human("POST", "/api/tasks", { title: "TH736 Inboxの物", status: "inbox", tags: ["th736r"] })).task;
   // テーマの目標(#751 の B)。家には今年の目標、ロボには今週の目標だけを置く。日は朝4時で区切る(今日の3つと同じ)
   const today = new Date(Date.now() - 4 * 3600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-  const mon = new Date(`${today}T00:00:00Z`);
-  mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7));
-  GOALS.push({ kind: "year", period: today.slice(0, 4), category: "th-home" }, { kind: "week", period: mon.toISOString().slice(0, 10), category: "th-robot" });
+  // 今週の目標の週は日曜〜土曜(#1164)。目標は、その週の日曜の日付で残す
+  const sun = new Date(`${today}T00:00:00Z`);
+  sun.setUTCDate(sun.getUTCDate() - sun.getUTCDay());
+  GOALS.push({ kind: "year", period: today.slice(0, 4), category: "th-home" }, { kind: "week", period: sun.toISOString().slice(0, 10), category: "th-robot" });
   await human("PUT", "/api/three/goals", { ...GOALS[0], text: "TH736 家を片付ける" });
   await human("PUT", "/api/three/goals", { ...GOALS[1], text: "TH736 部品を決める" });
 

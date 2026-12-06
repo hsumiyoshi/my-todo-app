@@ -6,12 +6,12 @@ import { planLabel } from "../planLabel";
 import { readyNextSteps, runningPlans, unlocksFor, type NextStep } from "../plans";
 import { tasks } from "../schema";
 import { themeOverview } from "../themes";
-import { addDays, DUMP_KEEP_DAYS, openDumps, suggest, weekOf, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
+import { addDays, DUMP_KEEP_DAYS, goalWeekOf, openDumps, suggest, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
 import { dayPlans, getDayPlan, listGoals } from "./store";
 
 /**
  * 今日の3つ(#730)のカードに出す物を、1回で集める(app/api/three の GET)。
- * 朝は案、日中は決めた3つと印、夜は「今日をしめる」、月曜は先週の結果と今週の目標の候補
+ * 朝は案、日中は決めた3つと印、夜は「今日をしめる」、週の始め(日曜。夜も)は先週の結果と今週の目標の候補
  */
 
 /** 今週の目標の候補。今年の目標・走っている計画の次の段・締切の近い物から作る */
@@ -43,7 +43,7 @@ export interface ThreeOverview {
    * 今日の1つが、計画のどこを進めるのかを見せる(「済むと → 次: 〇〇」)
    */
   unlocks: Record<string, NextStep>;
-  /** 朝と日中(夜でない時)。先週の結果と、テーマごとの今週の目標の候補。出すかどうかは画面が決める(月曜か、その週に初めて開いた朝) */
+  /** 朝と日中と、日曜の夜(#1164)。先週の結果と、テーマごとの今週の目標の候補。「決めた」「あとで」で隠すかは画面が決める */
   weekPrompt: { lastWeek: WeekResult; candidates: Record<string, GoalCandidate[]> } | null;
 }
 
@@ -70,7 +70,7 @@ const pickIds = (...plans: (DayPlan | null)[]) => plans.flatMap((p) => (p?.picks
 
 export function threeOverview(date: string, evening: boolean): ThreeOverview {
   const settings = getFrameSettings();
-  const weekStart = weekOf(date);
+  const weekStart = goalWeekOf(date);
   const year = date.slice(0, 4);
   const plan = getDayPlan(date);
   const prev = getDayPlan(addDays(date, -1));
@@ -131,7 +131,8 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
       : null;
 
   let weekPrompt: ThreeOverview["weekPrompt"] = null;
-  if (!evening) {
+  // 日曜の夜は、週の始めの夜。人間はここで今週の目標を書く(#1164)。ほかの夜は「今日をしめる」だけにする
+  if (!evening || weekStart === date) {
     const lastStart = addDays(weekStart, -7);
     const last = dayPlans(lastStart, addDays(lastStart, 6));
     const lastStatus = statuses(pickIds(...last));

@@ -190,10 +190,11 @@ test("#730 案の境目: 締切は3日後までが「締切が近い」。優先
   assert.equal(rankOf({ ...base, priority: 2 }, d, new Set(), []), null);
 });
 
-test("#730 今週の目標は、月曜の日付でだけ書ける", () => {
+test("#730 今週の目標は、日曜の日付でだけ書ける(#1164 で月曜から日曜に変えた)", () => {
   saveFrameSettings(S);
   assert.throws(() => setGoal({ kind: "week", period: "2026-11-24", category: "robot", text: "展示会の申し込み" }), ValidationError);
-  assert.equal(setGoal({ kind: "week", period: "2026-11-23", category: "robot", text: "展示会の申し込み" })?.period, "2026-11-23");
+  assert.throws(() => setGoal({ kind: "week", period: "2026-11-23", category: "robot", text: "展示会の申し込み" }), ValidationError, "月曜");
+  assert.equal(setGoal({ kind: "week", period: "2026-11-22", category: "robot", text: "展示会の申し込み" })?.period, "2026-11-22");
 });
 
 test("#730 しめる: その日の3つでないタスクの行き先は変えられない", () => {
