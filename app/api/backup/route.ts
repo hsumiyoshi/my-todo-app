@@ -10,6 +10,7 @@ import { authenticateApi } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { track } from "@/lib/security";
 import { copyKeptInto } from "@/lib/voice/store";
+import { scrubChatSecrets } from "@/lib/chat/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,8 @@ export async function GET(req: NextRequest) {
   try {
     // VACUUM INTO は、書き込み中でも整った写しを作る(パスはこちらで作るので、外の文字は入らない)
     getDb().run(sql.raw(`VACUUM INTO '${tmp}'`));
+    // 受付のチャットの鍵(#1156)は写さない。消せなければ、写しを送らずに止める
+    scrubChatSecrets(tmp);
     // 残す会話が足せなくても、タスクの台帳のバックアップは止めない(足せたかは見出しで返す)
     try {
       kept = String(copyKeptInto(tmp));

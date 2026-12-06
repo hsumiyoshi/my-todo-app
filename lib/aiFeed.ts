@@ -126,7 +126,7 @@ function parseOptions(raw: string | null): string[] {
 }
 
 /** このAIへの名指しで一番多いプロジェクト(直近90日)。無ければ null */
-function homeProject(aiId: string, now: number): string | null {
+export function homeProject(aiId: string, now = Date.now()): string | null {
   const since = new Date(now - 90 * 86_400_000).toISOString();
   const row = getDb()
     .select({ project: tasks.project, n: sql<number>`count(*)` })

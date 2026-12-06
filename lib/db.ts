@@ -149,6 +149,62 @@ CREATE TABLE IF NOT EXISTS ai_reads (
   at TEXT NOT NULL,
   PRIMARY KEY (task_id, actor)
 );
+-- 受付のチャット(#1156)。AI の画面で、受付の AI(Claude API)と話す。lib/chat/ が使う。
+-- 1つの話 = chat_conversations の1行。話の中の発言は chat_messages に足すだけで、書き換えない
+-- (Claude API は、前の発言が1文字でも変わると、考えた跡とキャッシュを捨てる)
+CREATE TABLE IF NOT EXISTS chat_conversations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  closed_at TEXT
+);
+-- content は API に送る形(JSON の配列)。text は画面に出す文(人間の発言・受付の返事。道具の結果は null)。
+-- task_id は、人間の発言から1回押して作ったタスク。told_at は、それを受付に伝えた時刻
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  text TEXT,
+  task_id TEXT,
+  told_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_conv ON chat_messages(conversation_id, id);
+-- 受付が出したタスクの札。人間が押すと task_id が付き、外すと dismissed_at が付く
+CREATE TABLE IF NOT EXISTS chat_proposals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id INTEGER NOT NULL,
+  message_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  assignee TEXT NOT NULL,
+  scheduled_date TEXT,
+  due_date TEXT,
+  task_id TEXT,
+  dismissed_at TEXT,
+  told_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_proposals_conv ON chat_proposals(conversation_id, id);
+-- Claude API を1回呼ぶごとの使った量と費用(ドル)。月の合計で止める(lib/chat/cost.ts)
+CREATE TABLE IF NOT EXISTS chat_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  conversation_id INTEGER,
+  model TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  cache_read_tokens INTEGER NOT NULL,
+  cache_write_tokens INTEGER NOT NULL,
+  cost_usd REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_usage_at ON chat_usage(at);
+-- 受付の設定(画面で入れた API の鍵など)。バックアップの写しからは消す(app/api/backup)
+CREATE TABLE IF NOT EXISTS chat_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
