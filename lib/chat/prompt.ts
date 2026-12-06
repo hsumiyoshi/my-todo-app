@@ -39,7 +39,7 @@ export const CHAT_SYSTEM = `あなたは、TODO アプリ「my-todo」の受付�
 - タスク: search_tasks で探し、get_task で1件を読む。その日の予定は get_day
 - 聞き取り(録音の文字起こし): search_voice で探し、get_voice で全文を読む
 - ライフログ(記録庫の位置・決済・アプリ・健康など): get_lifelog。人間が止めている時は読めない
-- 家計: get_kakei。直近12か月の収入・支出の合計と残高だけ。1件ずつの明細は読めない
+- 家計: get_kakei。合計と残高は part=summary。1件ずつの明細は transactions(口座)と card_lines(カード)で、日付や分類で絞って読む
 - トレード: get_trade。1分に読める回数に上限があるので、要る物だけ読む
 - 番号・数字・中身は、必ず道具で調べてから答える。覚えや推測で言わない
 - 読むのは、聞かれた事に答えるのに要る範囲だけ。日付で絞れる物は絞る

@@ -49,6 +49,47 @@ export function kakeiDraft(raw: unknown): KakeiDraft | null {
 
 export type KakeiResult = { ok: true; draft: KakeiDraft } | { ok: false; status: number; error: string };
 
+/** テストだけが、家計アプリへの問い合わせを差し替える */
+let kakeiFetch: typeof fetch | null = null;
+export function setKakeiFetch(f: typeof fetch | null) {
+  kakeiFetch = f;
+}
+
+export type KakeiDetailResult = { ok: true; data: unknown } | { ok: false; error: string };
+
+/**
+ * 受付のチャット(#1162)が、家計アプリの /api/chat-read から明細を読む。読むだけ。
+ * 鍵と行き先はライフプランと同じ。家計アプリを出し直す前は口が無く、ログインの画面へ送られるので、
+ * 送り先を追わずに「口がまだ無い」と答える
+ */
+export async function fetchKakeiDetail(params: Record<string, string | undefined>, env: Record<string, string | undefined> = process.env): Promise<KakeiDetailResult> {
+  const base = env.KAKEI_URL?.trim().replace(/\/+$/, "");
+  const token = env.KAKEI_LIFEPLAN_TOKEN?.trim();
+  if (!base || !token) return { ok: false, error: "家計アプリへのつなぎ先が、まだ設定されていません" };
+  if (!/^https?:\/\//.test(base)) return { ok: false, error: "家計アプリのつなぎ先が読めません" };
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, v);
+  let res: Response;
+  try {
+    res = await (kakeiFetch ?? fetch)(`${base}/api/chat-read?${q}`, {
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    return { ok: false, error: "家計アプリに届きませんでした。少し待って、もう一度読んでください" };
+  }
+  if (res.status === 404 || (res.status >= 300 && res.status < 400)) return { ok: false, error: "家計アプリに、明細を読む口がまだありません(家計アプリを出し直すと読めます)" };
+  if (res.status === 401 || res.status === 403) return { ok: false, error: "家計アプリが鍵を断りました。鍵の設定を確かめてください" };
+  if (res.status === 429) return { ok: false, error: "家計アプリが待つように言っています。しばらくしてから読んでください" };
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  if (res.status === 400) return { ok: false, error: typeof body?.error === "string" ? body.error : "問いの形が違います" };
+  if (!res.ok) return { ok: false, error: `家計アプリが答えませんでした(${res.status})` };
+  if (!body || typeof body !== "object") return { ok: false, error: "家計アプリの返事の形が読めません" };
+  return { ok: true, data: body };
+}
+
 /** 家計アプリに聞く。8秒で諦める。鍵や行き先が無ければ 503 */
 export async function fetchKakeiDraft(env: Record<string, string | undefined> = process.env, fetchFn: typeof fetch = fetch): Promise<KakeiResult> {
   const base = env.KAKEI_URL?.trim().replace(/\/+$/, "");

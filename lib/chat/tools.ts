@@ -52,6 +52,20 @@ export const LifelogInput = z
   .object({ day: z.string().regex(DATE).optional(), week: z.string().regex(DATE).optional() })
   .refine((v) => !!v.day !== !!v.week, "day か week のどちらか1つ");
 export const TradeInput = z.object({ part: z.enum(["summary", "trades", "equity", "notes"]), days: z.number().int().min(1).max(365).optional() });
+const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DAY_OR_YM = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
+const WORD = z.string().trim().min(1).max(60).optional();
+export const KakeiInput = z.object({
+  part: z.enum(["summary", "transactions", "card_lines", "categories", "month", "daily"]),
+  from: z.string().regex(DAY_OR_YM).optional(),
+  to: z.string().regex(DAY_OR_YM).optional(),
+  q: WORD,
+  category: WORD,
+  card: WORD,
+  pay_month: z.string().regex(YM).optional(),
+  month: z.string().regex(YM).optional(),
+  day: z.string().regex(DATE).optional(),
+});
 
 const DATE_PROP = (description: string) => ({ type: "string", format: "date", description });
 
@@ -72,9 +86,24 @@ export const CHAT_TOOLS = [
   {
     name: "get_kakei",
     description:
-      "家計(家計アプリ)の、直近12か月の収入・支出の合計と残高を読む。1件ずつの支払いの明細は読めない。「今年の支出は?」「残高は?」に使う。",
+      "家計(家計アプリ)を読む。part: summary=直近12か月の収入・支出の合計と残高、transactions=口座の入出金(新しい順。from・to・q・category で絞る)、card_lines=カードの明細の行(card・pay_month・from・to・category で絞る)、categories=分類ごとの月の合計(from・to は月)、month=1か月の報告(収支・分類・カード・純資産。month)、daily=毎日の支出(month、または day でその日の明細も)。金額は円で、出金はマイナス。日付や分類で絞って、要る分だけ読む。",
     strict: true,
-    input_schema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        part: { type: "string", enum: ["summary", "transactions", "card_lines", "categories", "month", "daily"], description: "読む物" },
+        from: { type: "string", description: "期間の始め(YYYY-MM か YYYY-MM-DD)" },
+        to: { type: "string", description: "期間の終わり(YYYY-MM か YYYY-MM-DD)" },
+        q: { type: "string", description: "transactions: 摘要・メモの言葉" },
+        category: { type: "string", description: "分類名の言葉(例: 食料品)" },
+        card: { type: "string", description: "card_lines: カード名の言葉" },
+        pay_month: { type: "string", description: "card_lines: 支払月(YYYY-MM)" },
+        month: { type: "string", description: "month・daily: 月(YYYY-MM)" },
+        day: DATE_PROP("daily: その日の明細も読む(YYYY-MM-DD)"),
+      },
+      required: ["part"],
+      additionalProperties: false,
+    },
   },
   {
     name: "get_lifelog",
@@ -325,7 +354,10 @@ async function runOne(name: string, input: unknown): Promise<ToolOutcome> {
     const p = LifelogInput.safeParse(input ?? {});
     return p.success ? { content: getLifelog(p.data), isError: false } : bad("ライフログを読めませんでした。day か week のどちらか1つを渡してください。");
   }
-  if (name === "get_kakei") return { content: await getKakei(), isError: false };
+  if (name === "get_kakei") {
+    const p = KakeiInput.safeParse(input);
+    return p.success ? { content: await getKakei(p.data), isError: false } : bad("家計を読めませんでした。part と、月(YYYY-MM)・日(YYYY-MM-DD)の形を確かめてください。");
+  }
   if (name === "get_trade") {
     const p = TradeInput.safeParse(input);
     return p.success ? { content: await getTrade(p.data), isError: false } : bad("トレードを読めませんでした。");

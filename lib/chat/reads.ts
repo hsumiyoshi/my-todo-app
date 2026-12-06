@@ -4,7 +4,8 @@
  *
  * - 聞き取り: 会話を探す・1件の全文(話し手つき)を読む
  * - ライフログ: 1日の記録・1週の集計。人間が記録庫の画面で AI の読む口を止めていれば読まない
- * - 家計: 直近12か月の収入・支出の合計と残高(家計アプリが my-todo に出している物だけ。明細は出ていない)
+ * - 家計: 直近12か月の収入・支出の合計と残高。入出金・カードの明細・分類ごとの合計・月の報告・毎日の支出
+ *   (明細は家計アプリの /api/chat-read を読む。人間が質問570 で選んだ。#1162)
  * - トレード: 口座の様子・売買の記録・有効証拠金の推移・会議の情報(二人三脚のサーバーを、画面と同じ道で読む)
  * - その日の予定: タスク(時間枠つき)・日の注記と祝日・繰り返しの先の回
  *
@@ -16,7 +17,7 @@ import { getAiAliases } from "../aliases";
 import { listDays } from "../days";
 import { listDay } from "../lifelog/store";
 import { getWeeklySettings, weekSummary } from "../lifelog/week";
-import { fetchKakeiDraft } from "../lifeplan/kakei";
+import { fetchKakeiDetail, fetchKakeiDraft } from "../lifeplan/kakei";
 import { listTasks, projectRecurrences, ValidationError, type Task } from "../tasks";
 import { readEquity, readNotes, readSummary, readTrades, tradeConfig } from "../trade/client";
 import { getConversation, searchConversations } from "../voice/store";
@@ -84,10 +85,20 @@ export function getLifelog(input: { day?: string; week?: string }): string {
 
 // ---- 家計 ----
 
-export async function getKakei(): Promise<string> {
-  const r = await fetchKakeiDraft();
+export type KakeiPart = "summary" | "transactions" | "card_lines" | "categories" | "month" | "daily";
+export type KakeiRead = { part: KakeiPart; from?: string; to?: string; q?: string; category?: string; card?: string; pay_month?: string; month?: string; day?: string };
+
+/** summary は直近12か月の合計と残高(#495 の口)。ほかは家計アプリの明細の口(#1162)を読む */
+export async function getKakei(input: KakeiRead): Promise<string> {
+  if (input.part === "summary") {
+    const r = await fetchKakeiDraft();
+    if (!r.ok) return `家計アプリを読めませんでした: ${r.error}`;
+    return `${json(r.draft)}\n(直近12か月の収入・支出の合計と残高です。1件ずつの明細は part=transactions・card_lines で読めます)`;
+  }
+  const { part, ...rest } = input;
+  const r = await fetchKakeiDetail({ kind: part, ...rest });
   if (!r.ok) return `家計アプリを読めませんでした: ${r.error}`;
-  return `${json(r.draft)}\n(家計アプリが my-todo に出しているのは、直近12か月の収入・支出の合計と残高だけです。1件ずつの明細は読めません)`;
+  return json(r.data);
 }
 
 // ---- トレード ----
