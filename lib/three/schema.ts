@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS day_plans (
   dumps TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
 );
--- 今週・今年の目標。テーマごとに1つ。週は月曜の日付、年は "2026"
+-- 今週・今年の目標。テーマごとに1つ。週は日曜の日付(#1164。前は月曜)、年は "2026"
 CREATE TABLE IF NOT EXISTS goals (
   kind TEXT NOT NULL,
   period TEXT NOT NULL,
@@ -30,4 +30,7 @@ CREATE TABLE IF NOT EXISTS goals (
 
 export function setupThree(sqlite: Database.Database) {
   sqlite.exec(THREE_SQL);
+  // #1164: 今週の目標の週を、月曜始まりから日曜始まりに変えた。月曜の日付で残した目標を、その前の日曜へ移す
+  // (月曜〜日曜の週の目標は、ほぼ重なる日曜〜土曜の週の目標になる)。日曜の物は動かないので、何度動かしても同じ
+  sqlite.exec(`UPDATE OR IGNORE goals SET period = date(period, '-1 day') WHERE kind = 'week' AND strftime('%w', period) = '1'`);
 }

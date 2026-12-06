@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { getFrameSettings } from "../frames";
 import { createTask, updateTask, ValidationError } from "../tasks";
-import { movePatch, PICKS, weekOf, type DayPlan, type Goal, type Move, type ThreePick } from "../todayThree";
+import { goalWeekOf, movePatch, PICKS, type DayPlan, type Goal, type Move, type ThreePick } from "../todayThree";
 
 /**
  * 今日の3つ(#730)の読み書き。1日の記録(決めた3つ・夜の書き出し)と、今週・今年の目標。
@@ -162,14 +162,14 @@ export function listGoals(kind: Goal["kind"], period: string): Goal[] {
 
 /**
  * 目標を書く。テーマごとに1つで、書き直すと置き換わる。空の文で消す。
- * 週は月曜の日付、年は "2026" の形。テーマはテーマの枠の設定にある物だけ
+ * 週は日曜の日付(#1164)、年は "2026" の形。テーマはテーマの枠の設定にある物だけ
  */
 export function setGoal(input: Record<string, unknown>, now = new Date()): Goal | null {
   const kind = input.kind;
   if (kind !== "week" && kind !== "year") throw new ValidationError("kind は week か year です");
   const period = input.period;
-  if (kind === "week" && (typeof period !== "string" || !DAY_RE.test(period) || weekOf(period) !== period)) {
-    throw new ValidationError("今週の目標の period は、その週の月曜の日付です");
+  if (kind === "week" && (typeof period !== "string" || !DAY_RE.test(period) || goalWeekOf(period) !== period)) {
+    throw new ValidationError("今週の目標の period は、その週の日曜の日付です");
   }
   if (kind === "year" && (typeof period !== "string" || !/^\d{4}$/.test(period))) throw new ValidationError("今年の目標の period は 2026 の形です");
   const category = input.category;

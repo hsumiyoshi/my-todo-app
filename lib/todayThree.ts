@@ -7,7 +7,7 @@ import { inSpan } from "./span";
  * 人間は「今日のはじめ・週次レビューが機能していない」と書いた。開く習慣が無い・書く欄が書きにくい・
  * 「これでいく」という気持ちにならない・長い目標と日々がつながらない、の4つ。
  * 決める場所を、いつも開くホームとAI画面の一番上に移し、書かずに押すだけにする。
- * 夜(22時〜翌4時)は「今日をしめる」に変わる。月曜は「今週の目標」、年に1回「今年の目標」を決める。
+ * 夜(22時〜翌4時)は「今日をしめる」に変わる。週の始め(日曜。夜も出す)に「今週の目標」、年に1回「今年の目標」を決める。
  * ここは DB を読まない(画面とサーバーの両方で使う)
  */
 
@@ -35,14 +35,21 @@ export function dayOf(now: Date): { date: string; evening: boolean } {
   return { date: ymd(now), evening: h >= EVENING_FROM };
 }
 
-/** その日を含む週の月曜(今週の目標の区切り。月曜の朝に決めるため、月曜始まり) */
-export function weekOf(date: string): string {
-  return addDays(date, -((dow(date) + 6) % 7));
+/**
+ * その日を含む、今週の目標の週の始め(日曜)。週は日曜〜土曜(#1164)。
+ * 初めは月曜始まりで、月曜の朝に決める作りだった。人間は「月曜朝は時間なくて週の目標の設定をやってる暇がない。
+ * 日曜〜土曜にして、日曜の夜に週の目標を書く運用に変えたい」と書いた
+ */
+export function goalWeekOf(date: string): string {
+  return addDays(date, -dow(date));
 }
 
-/** 「今週中」に送る日。その週の日曜。日曜の夜は、次の週の日曜(「来週中」) */
+/**
+ * 「今週中」に送る日。その週の日曜。日曜の夜は、次の週の日曜(「来週中」)。
+ * 仕分け・見渡しの「今週」と同じく、日曜で区切る(今週の目標の週とは別。#1164 で目標の週だけを日曜始まりにした)
+ */
 export function weekEndFor(date: string): string {
-  const sunday = addDays(weekOf(date), 6);
+  const sunday = addDays(date, (7 - dow(date)) % 7);
   return sunday === date ? addDays(date, 7) : sunday;
 }
 
@@ -69,7 +76,7 @@ export interface ThreeTask {
 /** 今週・今年の目標。テーマ(時間の枠の設定のテーマ)ごとに1つ */
 export interface Goal {
   kind: "week" | "year";
-  /** 週は月曜の日付、年は "2026" */
+  /** 週は日曜の日付(#1164)、年は "2026" */
   period: string;
   category: string;
   text: string;
@@ -281,7 +288,7 @@ export interface DayPlan {
   dumps: string[];
 }
 
-/** 先週の結果(月曜のカードに出す)。決めた日数・3つのうち終えた数・テーマごとに終えた数・目標につながる物を入れた日数 */
+/** 先週の結果(週の始めのカードに出す)。決めた日数・3つのうち終えた数・テーマごとに終えた数・目標につながる物を入れた日数 */
 export interface WeekResult {
   days: number;
   picked: number;
