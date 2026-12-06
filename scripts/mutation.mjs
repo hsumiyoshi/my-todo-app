@@ -2825,6 +2825,14 @@ const MUTANTS = [
   ["lib/chat/store.ts", "    if (p.kind === \"update\") throw new ValidationError(\"直す札です。", "    if (false) throw new ValidationError(\"直す札です。", "#1161: 直す札でタスクを作る"],
   ["lib/chat/tools.ts", "  status: z.enum(CHANGE_STATUSES as unknown as [ChangeStatus, ...ChangeStatus[]]).optional(),", "  status: z.string().optional(),", "#1161: 直す札で、片付ける(Archive)など決めた外の状態を受ける"],
   ["lib/chat/tools.ts", "    if (!task) return { content: `#${p.data.seq} のタスクは見つかりませんでした。`, isError: true };", "    if (!task) throw new Error(\"x\");", "#1161: 無いタスクの直す札で、見つからないと言わない"],
+  ["lib/lifeplan/kakei.ts", "      redirect: \"manual\",\n", "", "#1162: 家計アプリにログインの画面へ送られたら、その画面を追う"],
+  ["lib/lifeplan/kakei.ts", "if (res.status === 404 || (res.status >= 300 && res.status < 400)) return", "if (res.status === 404) return", "#1162: 口が無くログインの画面へ送られた時に、口が無いと言わない"],
+  ["lib/lifeplan/kakei.ts", "error: typeof body?.error === \"string\" ? body.error : \"問いの形が違います\" }", "error: \"問いの形が違います\" }", "#1162: 家計アプリの、何を直すかの文を渡さない"],
+  ["lib/chat/reads.ts", "fetchKakeiDetail({ kind: part, ...rest })", "fetchKakeiDetail({ ...rest })", "#1162: 明細の種類を家計アプリに送らない"],
+  ["lib/chat/reads.ts", "  if (input.part === \"summary\") {", "  if (input.part !== \"summary\") {", "#1162: 明細を頼まれて合計を読む"],
+  ["lib/chat/tools.ts", "const YM = /^\\d{4}-(0[1-9]|1[0-2])$/;", "const YM = /^\\d{4}-\\d{2}$/;", "#1162: 13月のような月を家計アプリに送る"],
+  ["lib/chat/tools.ts", "const WORD = z.string().trim().min(1).max(60).optional();", "const WORD = z.string().trim().min(1).max(6000).optional();", "#1162: 長すぎる言葉を家計アプリに送る"],
+  ["lib/lifeplan/kakei.ts", "if (!body || typeof body !== \"object\") return", "if (false) return", "#1162: 読めない返事を、そのまま渡す"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
