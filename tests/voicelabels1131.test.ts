@@ -39,6 +39,8 @@ test("分類: 知っている英語の分類は日本語にする。大文字で
   assert.equal(categoryLabel("other"), "その他");
   assert.equal(categoryLabel("unknown-thing"), null);
   assert.equal(categoryLabel("toString"), null, "決まりの表の外の名前は受けない");
+  // 小文字に直してから引くので、小文字のままの名前で、表の元の働き(constructor)を突く
+  assert.equal(categoryLabel("constructor"), null, "表の元の働きの名前も受けない");
   assert.equal(categoryLabel("家族"), "家族");
   assert.equal(categoryLabel(null), null);
   assert.equal(categoryLabel(""), null);
