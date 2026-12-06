@@ -2756,6 +2756,15 @@ const MUTANTS = [
   ["lib/voice/omiConversation.ts","  const to = shift(c.finishedAt, ABSORB_AFTER_SEC);\n  return !!tx.get(sql`SELECT 1 FROM voice_deleted_spans","  const to = c.finishedAt;\n  return !!tx.get(sql`SELECT 1 FROM voice_deleted_spans","33回目: 消した下書きとの重なりを、後60秒の幅なしで見る"],
   ["lib/voice/omiConversation.ts","voice_deleted_spans WHERE started_at <= ${to}","voice_deleted_spans WHERE started_at < ${to}","33回目: 幅の後ろの端ちょうどの下書きを、重なりに数えない"],
   ["lib/voice/omiConversation.ts","AND last_at >= ${from}`);","AND last_at > ${from}`);","33回目: 幅の前の端ちょうどの下書きを、重なりに数えない"],
+  // #1131 の続き(12/6): 聞き取りの見出しと話し手の札
+  ["components/voiceLabels.ts","/[\\u3040-\\u30ff\\u3400-\\u9fff]/","/[\\u3040-\\u309f]/","#1131 の続き: ひらがなだけを日本語とみなす(カタカナ・漢字の題名を英語と見る)"],
+  ["components/voiceLabels.ts","if (omi?.title && hasJapanese(omi.title)) return","if (omi?.title) return","#1131 の続き: 英語の Omi の題名を、聞き取りAIの日本語の題名より先に出す"],
+  ["components/voiceLabels.ts","if (aiTitle) return `${emoji}${aiTitle}`;","if (aiTitle) return aiTitle;","#1131 の続き: 聞き取りAIの題名に、Omi の絵文字を付けない"],
+  ["components/voiceLabels.ts","!!aiSummary && !hasJapanese(omiOverview)","!!aiSummary","#1131 の続き: Omi の要約が日本語でも、聞き取りAIの要約を先に出す"],
+  ["components/voiceLabels.ts","Object.hasOwn(CATEGORY_JA, category.toLowerCase())","category.toLowerCase() in CATEGORY_JA","#1131 の続き: 分類に toString などを受ける"],
+  ["components/voiceLabels.ts","CATEGORY_JA[category.toLowerCase()] : null;","CATEGORY_JA[category.toLowerCase()] : category;","#1131 の続き: 知らない英語の分類を、そのまま出す"],
+  ["components/voiceLabels.ts","segments.length > 0 && !segments.some","!segments.some","#1131 の続き: 全文が無い会話にも、自分の声の登録を案内する"],
+  ["components/voiceLabels.ts","conversationHasUser ? \"相手\" : \"話し手\"","\"相手\"","#1131 の続き: 本人の印が無い会話でも、全員を「相手」と呼ぶ"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
