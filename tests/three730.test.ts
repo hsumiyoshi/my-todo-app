@@ -15,7 +15,7 @@ import {
   suggest,
   weekEndFor,
   weekLabel,
-  weekOf,
+  goalWeekOf,
   weekResult,
   type DayPlan,
   type Goal,
@@ -59,11 +59,13 @@ test("日付と夜: 22時から夜。0時を過ぎても4時までは前の日�
   assert.deepEqual(dayOf(local("04:00", "2026-11-19")), { date: "2026-11-19", evening: false });
 });
 
-test("週は月曜から。「今週中」はその週の日曜で、日曜の夜は次の週の日曜", () => {
-  assert.equal(weekOf(DAY), "2026-11-16");
-  assert.equal(weekOf("2026-11-16"), "2026-11-16");
-  assert.equal(weekOf("2026-11-22"), "2026-11-16");
-  assert.equal(weekOf("2026-11-23"), "2026-11-23");
+test("今週の目標の週は日曜から土曜(#1164)。「今週中」は今まで通りその週の日曜で、日曜の夜は次の週の日曜", () => {
+  assert.equal(goalWeekOf(DAY), "2026-11-15");
+  assert.equal(goalWeekOf("2026-11-15"), "2026-11-15", "日曜が週の始め");
+  assert.equal(goalWeekOf("2026-11-16"), "2026-11-15");
+  assert.equal(goalWeekOf("2026-11-21"), "2026-11-15", "土曜が週の終わり");
+  assert.equal(goalWeekOf("2026-11-22"), "2026-11-22");
+  assert.equal(goalWeekOf("2027-01-02"), "2026-12-27", "年をまたぐ");
   assert.equal(weekEndFor(DAY), "2026-11-22");
   assert.equal(weekEndFor("2026-11-21"), "2026-11-22");
   assert.equal(weekEndFor("2026-11-22"), "2026-11-29");

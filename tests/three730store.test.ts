@@ -6,18 +6,20 @@ import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
+import Database from "better-sqlite3";
 import { NextRequest } from "next/server";
 import { getDb } from "../lib/db";
 import { createTask, getTask, updateTask } from "../lib/tasks";
 import { saveFrameSettings } from "../lib/frames";
 import { closeDay, decideDay, DUMP_MAX, getDayPlan, listGoals, setGoal, undecideDay } from "../lib/three/store";
 import { threeOverview } from "../lib/three/overview";
+import { setupThree } from "../lib/three/schema";
 import { GET as threeGet, PATCH as threePatch, PUT as threePut } from "../app/api/three/route";
 import { POST as closePost } from "../app/api/three/close/route";
 import { PUT as goalsPut } from "../app/api/three/goals/route";
 
 const DAY = "2026-11-18"; // 水曜
-const MON = "2026-11-16";
+const SUN = "2026-11-15"; // 今週の目標の週の始め(#1164)
 const S = {
   categories: [
     { id: "robot", name: "ロボット" },
@@ -108,24 +110,25 @@ test("しめる: 書き出しの上限。決めていない日でも、書き出
   assert.deepEqual([p.decidedAt, p.dumps], [null, ["気になる事"]]);
 });
 
-test("目標: テーマごとに1つ。書き直すと置き換わり、空で消える。週は月曜、年は4桁、テーマは設定にある物", () => {
+test("目標: テーマごとに1つ。書き直すと置き換わり、空で消える。週は日曜、年は4桁、テーマは設定にある物", () => {
   reset();
-  setGoal({ kind: "week", period: MON, category: "home", text: "床を空ける", plan: "片付け" });
-  setGoal({ kind: "week", period: MON, category: "robot", text: "腕を動かす", taskId: "t1" });
-  setGoal({ kind: "week", period: MON, category: "home", text: "棚を組む" });
+  setGoal({ kind: "week", period: SUN, category: "home", text: "床を空ける", plan: "片付け" });
+  setGoal({ kind: "week", period: SUN, category: "robot", text: "腕を動かす", taskId: "t1" });
+  setGoal({ kind: "week", period: SUN, category: "home", text: "棚を組む" });
   assert.deepEqual(
-    listGoals("week", MON).map((g) => [g.category, g.text, g.plan]),
+    listGoals("week", SUN).map((g) => [g.category, g.text, g.plan]),
     [
       ["robot", "腕を動かす", null],
       ["home", "棚を組む", null],
     ],
     "設定の並び(ロボット → 家のこと)"
   );
-  assert.equal(setGoal({ kind: "week", period: MON, category: "home", text: " " }), null);
-  assert.deepEqual(listGoals("week", MON).map((g) => g.category), ["robot"]);
-  assert.throws(() => setGoal({ kind: "week", period: DAY, category: "home", text: "x" }), /月曜の日付/);
+  assert.equal(setGoal({ kind: "week", period: SUN, category: "home", text: " " }), null);
+  assert.deepEqual(listGoals("week", SUN).map((g) => g.category), ["robot"]);
+  assert.throws(() => setGoal({ kind: "week", period: DAY, category: "home", text: "x" }), /日曜の日付/);
   assert.throws(() => setGoal({ kind: "year", period: "26", category: "home", text: "x" }), /2026 の形/);
-  assert.throws(() => setGoal({ kind: "month", period: MON, category: "home", text: "x" }), /week か year/);
+  assert.throws(() => setGoal({ kind: "month", period: SUN, category: "home", text: "x" }), /week か year/);
+  assert.throws(() => setGoal({ kind: "week", period: "2026-11-16", category: "home", text: "x" }), /日曜の日付/, "月曜の日付は、もう受けない(#1164)");
   assert.throws(() => setGoal({ kind: "year", period: "2026", category: "nope", text: "x" }), /テーマが見つかりません/);
   assert.throws(() => setGoal({ kind: "year", period: "2026", category: "home", text: "あ".repeat(101) }), /100字まで/);
   assert.equal(setGoal({ kind: "year", period: "2026", category: "home", text: "家を\n片付ける" })!.text, "家を 片付ける");
@@ -150,7 +153,7 @@ test("まとめ: 決める前は案。前の日の残りと、前の夜の書き
   );
   assert.deepEqual(o.yesterday, { date: "2026-11-17", picked: 2, done: 1, closed: true });
   assert.equal(o.status[done.id], "done");
-  assert.equal(o.weekStart, MON);
+  assert.equal(o.weekStart, SUN);
   assert.deepEqual(o.themes.map((t) => t.id), ["robot", "home"]);
   decideDay(DAY, [pick(due.id, "締切が近い")]);
   const after = threeOverview(DAY, false);
@@ -168,7 +171,7 @@ test("まとめ: 決めずに終わった日(「これでいく」を押して�
   assert.equal(o.yesterday, null, "決めていない日の結果は出さない");
 });
 
-test("まとめ: 今週の目標の候補は、今年の目標・走っている計画の次の段・締切の近い物。夜は出さない", () => {
+test("まとめ: 今週の目標の候補は、今年の目標・走っている計画の次の段・締切の近い物。夜は日曜(週の始め)だけ出す", () => {
   reset();
   setGoal({ kind: "year", period: "2026", category: "home", text: "家を片付ける", plan: "片付け" });
   createTask({ title: "【片付け】捨てる物を決める", status: "todo" }, "human");
@@ -194,7 +197,10 @@ test("まとめ: 今週の目標の候補は、今年の目標・走っている
     "遠い締切は入れない"
   );
   assert.deepEqual(o.yearGoals.map((g) => g.text), ["家を片付ける"]);
-  assert.equal(threeOverview(DAY, true).weekPrompt, null);
+  assert.equal(threeOverview(DAY, true).weekPrompt, null, "日曜でない夜は出さない");
+  const sundayNight = threeOverview("2026-11-22", true);
+  assert.equal(sundayNight.weekStart, "2026-11-22");
+  assert.ok(sundayNight.weekPrompt, "日曜の夜は、その週の目標を選べる(#1164)");
 });
 
 test("口: 人間の画面だけ。日付の形と、おかしい物は400", async () => {
@@ -210,7 +216,7 @@ test("口: 人間の画面だけ。日付の形と、おかしい物は400", asy
   assert.equal(put.status, 200);
   assert.equal((await threePatch(req("PATCH", "/api/three", { date: DAY }))).status, 200);
   assert.equal((await closePost(req("POST", "/api/three/close", { date: DAY, dumps: ["x"] }))).status, 200);
-  assert.equal((await goalsPut(req("PUT", "/api/three/goals", { kind: "week", period: MON, category: "robot", text: "腕" }))).status, 200);
+  assert.equal((await goalsPut(req("PUT", "/api/three/goals", { kind: "week", period: SUN, category: "robot", text: "腕" }))).status, 200);
   assert.equal((await goalsPut(req("PUT", "/api/three/goals", { kind: "week", period: DAY, category: "robot", text: "腕" }))).status, 400);
   process.env.API_TOKEN = "three-730";
   try {
@@ -243,4 +249,21 @@ test("31回目: 夜の書き出しは、次の朝に選ばなくても、その�
   assert.equal(umbrellas, 1);
   // 次の朝: 選んだ「傘を返す」は消え、選んでいない「歯医者を予約」は残る
   assert.deepEqual(dumps(threeOverview("2026-11-19", false)), [["歯医者を予約", "11/16 の夜に書き出した"]]);
+});
+
+test("#1164 前に月曜の日付で残した今週の目標は、その前の日曜の週へ移す。何度動かしても同じ", () => {
+  const mem = new Database(":memory:");
+  setupThree(mem);
+  const put = mem.prepare("INSERT INTO goals (kind, period, category, text, updated_at) VALUES (?, ?, ?, ?, 'x')");
+  put.run("week", "2026-12-07", "home", "月曜の週の目標");
+  put.run("week", "2026-11-29", "robot", "日曜の週の目標");
+  put.run("year", "2026", "home", "今年の目標");
+  setupThree(mem);
+  setupThree(mem);
+  assert.deepEqual(mem.prepare("SELECT kind, period, category, text FROM goals ORDER BY kind, category").all(), [
+    { kind: "week", period: "2026-12-06", category: "home", text: "月曜の週の目標" },
+    { kind: "week", period: "2026-11-29", category: "robot", text: "日曜の週の目標" },
+    { kind: "year", period: "2026", category: "home", text: "今年の目標" },
+  ]);
+  mem.close();
 });
