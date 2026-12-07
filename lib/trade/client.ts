@@ -7,7 +7,11 @@ import { boardFrom, dealsFrom, equityFrom, notesFrom, parseCsv, reviewsFrom, sum
  *   ページを1回開くと5回読む(口座・推移・約定・見解・会議)。上限が1分に6回なので、ゆっくり変わる物は長めに持つ
  *   (口座 30秒・約定 2分・推移と見解と会議 5分・盤面 2分)。前は口座のほかを60秒にしていて、1〜2分の内に開き直すと上限に当たった
  * - サーバーは1台で小さいので、全部の道を合わせて1分に6回までにする(事業AI の勧め。#894)
- * - 遅い時は諦める(口座の様子・約定・見解・会議の情報は10秒、盤面と有効証拠金は20秒)
+ * - 遅い時は諦める(口座の様子は30秒、ほかは20秒。#1176)
+ * - 二人三脚のサーバーは、使わない間は休んでいて、起きるまで10〜40秒かかる(#1176。12/7 に鍵なしで測った。
+ *   休んでいた時は11秒と38秒、起きた後は0.2〜0.6秒)。前は10秒で諦めていたので、開いた時に売買の記録と相場の様子が
+ *   「10秒で答えませんでした」になった。休んでいた事が分かる失敗(起きる途中の 503・時間切れ)には waking を付け、
+ *   画面が少し待って1回だけ読み直す
  */
 
 export const DEFAULT_BASE = "https://my-trade-little-overbrook-3439.fly.dev";
@@ -34,7 +38,9 @@ export class TradeError extends Error {
     public status: number,
     message: string,
     /** 上限の時に、読み直せるまでの秒数(#1100。画面が、この後に自動で読み直す) */
-    public retryAfter?: number
+    public retryAfter?: number,
+    /** 休んでいたサーバーが起きる途中だった見込み(#1176。画面が、少し待って1回だけ読み直す) */
+    public waking = false
   ) {
     super(message);
   }
@@ -96,7 +102,7 @@ async function read(path: string, ttlMs: number, timeoutMs: number, now = Date.n
     res = await fetcher(`${cfg.base}${path}`, { headers: { Authorization: `Bearer ${cfg.key}` }, signal: ctl.signal, cache: "no-store" });
   } catch {
     if (hit) return { text: hit.text, at: hit.at, stale: true };
-    throw new TradeError(504, `サーバーが${timeoutMs / 1000}秒で答えませんでした。少し待って読み直してください`);
+    throw new TradeError(504, `サーバーが${timeoutMs / 1000}秒で答えませんでした。休んでいたサーバーが起きる途中かもしれません`, undefined, true);
   } finally {
     clearTimeout(timer);
   }
@@ -105,6 +111,8 @@ async function read(path: string, ttlMs: number, timeoutMs: number, now = Date.n
     throw new TradeError(502, "見る鍵が合いませんでした。設定の鍵を確かめてください");
   }
   if (res.status === 404) throw new TradeError(502, "サーバーに見る道がまだ有りません(サーバーの出し直しを待っています)");
+  // 休んでいたサーバーが起ききる前に、つなぎの所が 503 を返す(#1176)
+  if (res.status === 503 && !hit) throw new TradeError(503, "サーバーが起きる途中でした(使わない間は休んでいます)", undefined, true);
   if (!res.ok) {
     if (hit) return { text: hit.text, at: hit.at, stale: true };
     throw new TradeError(502, `サーバーが失敗を返しました(${res.status})`);
@@ -136,7 +144,8 @@ const pack = <T>(data: T, parts: { at: number; stale: boolean }[]): Read<T> => (
 
 /** 口座の様子・持っている物・置いてある注文・損の線までの残り・知らせ */
 export async function readSummary(now = Date.now()) {
-  const r = await read("/v/state", TTL.state, 10_000, now);
+  // ページを開くと最初に読む道。休んでいたサーバーを起こすので、長めに待つ(#1176)
+  const r = await read("/v/state", TTL.state, 30_000, now);
   return pack(summaryFrom(json(r.text)), [r]);
 }
 
@@ -149,14 +158,14 @@ export async function readEquity(days = 30, now = Date.now()) {
 /** 売買の記録(約定をまとめた物)と、AI の見解・週のまとめ */
 export async function readTrades(days = 90, now = Date.now()) {
   // 約定と見解は、同時に読みに行く(#1072。順に読むと、待ち時間が2本分になる)
-  const [d, v] = await Promise.all([read(`/v/deals?from=${daysAgo(days, now).replace(/-/g, ".")}`, TTL.deals, 10_000, now), read("/v/reviews", TTL.reviews, 10_000, now)]);
+  const [d, v] = await Promise.all([read(`/v/deals?from=${daysAgo(days, now).replace(/-/g, ".")}`, TTL.deals, 20_000, now), read("/v/reviews", TTL.reviews, 20_000, now)]);
   const reviews = reviewsFrom(json(v.text));
   return pack({ trades: tradesFrom(dealsFrom(parseCsv(d.text)), reviews), weeks: weekReviews(reviews) }, [d, v]);
 }
 
 /** 会議の情報(18銘柄の直近の動きと理由・これからの材料・上と下の見方) */
 export async function readNotes(now = Date.now()) {
-  const r = await read("/v/notes", TTL.notes, 10_000, now);
+  const r = await read("/v/notes", TTL.notes, 20_000, now);
   return pack(notesFrom(json(r.text)), [r]);
 }
 
