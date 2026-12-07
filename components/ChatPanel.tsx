@@ -9,11 +9,13 @@
  * - 受付は、既にあるタスクを直す札も出す(#1161)。押すと人間の操作として直る
  * - 返事は書くそばから出る(Server-Sent Events)。画面を閉じても、受付は最後まで書いて残す
  * - 今月の費用と上限を、上に小さく出す。上限に近いと送れない
- * - PC は AI の列の右側に重ねる窓(onClose で閉じる。Esc でも閉じる)、スマホは「受付」のタブ
- * - どの画面からも開く窓(#1170。components/ChatDock.tsx)は overlay。PC は右側に、スマホは画面いっぱいに重ねる
+ * - スマホの AI 画面では「受付」のタブ(place = tab)
+ * - どの画面からも開く窓(#1170。components/ChatDock.tsx)は onClose で閉じる(Esc でも閉じる)。
+ *   PC は本文の右の列(pane。#1178)か、狭い PC は右側に重ねる窓(drawer)。スマホは画面いっぱいに重ねる(sheet)
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
+import type { ChatPlace } from "./chatPlace";
 import CommentBody from "./CommentBody";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
@@ -128,7 +130,10 @@ async function readEvents(res: Response, on: (type: string, data: Record<string,
   }
 }
 
-export default function ChatPanel({ phone, overlay = false, onClose }: { phone: boolean; overlay?: boolean; onClose?: () => void }) {
+/** 置き場所ごとの見た目の印(app/globals.css)。sheet は重ねる窓の決まりを使い、画面いっぱいに広げる */
+const PLACE_CLASS: Record<ChatPlace | "tab", string> = { tab: "phone", pane: "pane", drawer: "drawer", sheet: "drawer sheet" };
+
+export default function ChatPanel({ phone, place = "tab", onClose }: { phone: boolean; place?: ChatPlace | "tab"; onClose?: () => void }) {
   const [state, setState] = useState<ChatState | null>(null);
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
@@ -266,7 +271,7 @@ export default function ChatPanel({ phone, overlay = false, onClose }: { phone: 
 
   return (
     <section
-      className={`ai-col ai-chat ${overlay ? "drawer" : "phone"}${overlay && phone ? " sheet" : ""}`}
+      className={`ai-col ai-chat ${PLACE_CLASS[place]}`}
       aria-label="受付"
       onKeyDown={(e) => {
         if (e.key === "Escape" && onClose) onClose();
