@@ -597,16 +597,28 @@ function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void
   );
 }
 
+/**
+ * 今年と今週の目標を、テーマごとに並べる(#1171)。「決めた」の後も、ホームとAI画面の今日の3つの下に残す。
+ * 人間は「今年の目標・今週の目標は、決めた後もホライズンとか普段使うページで見えるようにしておいてほしい」と書き、
+ * 「今日の3つの下に今年と今週を並べ、ほかの画面の上の1行にも今週を出す」を選んだ(質問575)
+ */
 function GoalsLine({ d }: { d: ThreeOverview }) {
-  if (!d.weekGoals.length) return null;
+  const rows = d.themes
+    .map((t) => ({ theme: t, year: d.yearGoals.find((g) => g.category === t.id), week: d.weekGoals.find((g: Goal) => g.category === t.id) }))
+    .filter((r) => r.year || r.week);
+  if (!rows.length) return null;
   return (
-    <ul className="three-goals" aria-label="今週の目標">
-      {d.weekGoals.map((g: Goal) => (
-        <li key={g.category}>
-          <span className="three-goals-theme">{themeName(d, g.category) ?? g.category}</span> {g.text}
-        </li>
+    <dl className="three-goals" aria-label="今年と今週の目標">
+      {rows.map(({ theme, year, week }) => (
+        <div key={theme.id} className="three-goals-row">
+          <dt className="three-goals-theme">{theme.name}</dt>
+          <dd className="three-goals-texts">
+            {year && <span className="three-goals-year">今年: {year.text}</span>}
+            <span className="three-goals-week">今週: {week ? week.text : "まだ選んでいません"}</span>
+          </dd>
+        </div>
       ))}
-    </ul>
+    </dl>
   );
 }
 
@@ -733,8 +745,11 @@ export function ThreeBanner() {
   if (off || later || !d) return null;
   const picks = d.plan?.decidedAt ? d.plan.picks : [];
   const done = picks.filter((p) => isDone(d, p)).length;
-  if (!d.evening && picks.length > 0 && done === picks.length) return null;
+  // 3つを終えた日は、出さない。今週の目標がある時だけは、目標を見せるために出す(#1171)
+  if (!d.evening && picks.length > 0 && done === picks.length && !d.weekGoals.length) return null;
   const next = picks.find((p) => !isDone(d, p));
+  // 今週の目標(#1171)。ほかの画面でも目標が見えるよう、短く1つにつなげて出す
+  const weekText = d.weekGoals.map((g) => g.text).join(" ・ ");
   const hide = () => {
     write(BANNER_LATER_KEY, String(Date.now() + 3 * 3600_000));
     setLater(true);
@@ -761,6 +776,11 @@ export function ThreeBanner() {
           </>
         )}
       </span>
+      {weekText && (
+        <span className="three-banner-goals" title={`今週の目標: ${weekText}`}>
+          今週: {weekText}
+        </span>
+      )}
       {(d.evening || picks.length === 0) && (
         <Link href="/" className="btn small primary">
           {d.evening ? "しめる" : "決める"}
