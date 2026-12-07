@@ -200,6 +200,20 @@ CREATE TABLE IF NOT EXISTS chat_usage (
   cost_usd REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_usage_at ON chat_usage(at);
+-- 受付のチャットに添えた写真(#1177)。message_id の人間の発言に付く。data は画面が縮めた後の画像。
+-- 発言の content には {"type":"chat_image","id":...} だけを置き、API に送る時に画像へ広げる(lib/chat/images.ts)
+CREATE TABLE IF NOT EXISTS chat_images (
+  id TEXT PRIMARY KEY,
+  message_id INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  mime TEXT NOT NULL,
+  width INTEGER,
+  height INTEGER,
+  bytes INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_images_msg ON chat_images(message_id, position);
 -- 受付の設定(画面で入れた API の鍵など)。バックアップの写しからは消す(app/api/backup)
 CREATE TABLE IF NOT EXISTS chat_settings (
   key TEXT PRIMARY KEY,
@@ -470,6 +484,8 @@ function createDb(): DB {
   for (const col of ["target_task_id", "changes", "applied_at"]) {
     if (!pcols2.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE chat_proposals ADD COLUMN ${col} TEXT`);
   }
+  // 札から作るタスクに付ける写真(#1177)。人間が写真を添えた発言の id。受付が「写真から読んだ用事」と印を付けた札だけに入る
+  if (!pcols2.some((c) => c.name === "photo_message_id")) sqlite.exec("ALTER TABLE chat_proposals ADD COLUMN photo_message_id INTEGER");
   // 日の注記を期間で持つ(旅行・出張など)。end_date が無ければ1日だけ、numbered=1 なら「n日目」を付ける
   const dcols = sqlite.prepare("PRAGMA table_info(day_notes)").all() as { name: string }[];
   if (!dcols.some((c) => c.name === "end_date")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN end_date TEXT");

@@ -191,14 +191,14 @@ try {
   // 4. 話しかけ: 書くそばから出る
   const box = chat.locator(".ai-chat-compose textarea");
   await box.fill("こんにちは");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   await chat.locator(".ai-chat-msg.ai", { hasText: "はい、了解です。" }).waitFor({ timeout: 10000 });
   check("4. 送ると、受付の返事が出る", true);
   check("4. 送った文は欄から消える", (await box.inputValue()) === "");
 
   // 5. 札: 道具の往復 → 札 → 押すとタスク
   await box.fill("牛乳を買うのをタスクにして");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   const card = chat.locator(".ai-chat-card", { hasText: "CH1156 牛乳を買う" });
   await card.waitFor({ timeout: 10000 });
   await chat.locator(".ai-chat-msg.ai", { hasText: "押すとタスクになります。" }).waitFor({ timeout: 10000 });
@@ -210,10 +210,10 @@ try {
 
   // 6. 自分の発言を1回でタスクに
   await box.fill("CH1156 歯医者に電話 明日10:00");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   const mine = chat.locator(".ai-chat-msg.me", { hasText: "CH1156 歯医者に電話" });
   await mine.waitFor({ timeout: 8000 });
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).waitFor({ timeout: 10000 });
   await mine.locator("button", { hasText: "タスクにする" }).click();
   await mine.locator(".ai-link", { hasText: /^#\d+ にしました$/ }).waitFor({ timeout: 8000 });
   const dentist = (await apiTasks("CH1156 歯医者"))[0];
@@ -229,12 +229,12 @@ try {
   ).json();
   target.seq = made.task.seq;
   await box.fill("CH1161 資料の予定を3日にずらして");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   const change = chat.locator(".ai-chat-card.change", { hasText: "CH1161 資料を送る" });
   await change.waitFor({ timeout: 10000 });
   check("6b. 直す札に、変わる所が「前 → 後」で出る", ((await change.locator(".ai-chat-change li").first().textContent()) ?? "").replace(/\s+/g, " ").trim() === "予定日 8/1 → 8/3");
   check("6b. 札を出しただけでは直らない", (await apiTasks("CH1161 資料"))[0]?.scheduledDate === "2031-08-01");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).waitFor({ timeout: 10000 });
   await change.locator("button", { hasText: "直す" }).click();
   await change.locator(".ai-link", { hasText: `#${target.seq} を直しました` }).waitFor({ timeout: 8000 });
   const moved = (await apiTasks("CH1161 資料"))[0];
@@ -242,9 +242,9 @@ try {
 
   // 6c. その日の予定を読む(#1160): 受付の道具が、サーバーでタスクを読んで返す
   await box.fill("CH1160 8/3の予定を教えて");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   await chat.locator(".ai-chat-msg.me", { hasText: "CH1160 8/3の予定を教えて" }).waitFor({ timeout: 8000 });
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).waitFor({ timeout: 10000 });
   const dayResult = requests.map((r) => r.body.messages.at(-1).content.find((c) => c.type === "tool_result" && c.tool_use_id === "toolu_day")).find(Boolean);
   check("6c. その日の予定の道具が、直したタスクを読んで返す", /CH1161 資料を送る/.test(String(dayResult?.content ?? "")), String(dayResult?.content ?? "").slice(0, 120));
 
@@ -271,20 +271,20 @@ try {
 
   // 8. 同時に2つ受けない
   await box.fill("ゆっくり書いて");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   await chat.locator(".ai-chat-msg.live").waitFor({ timeout: 5000 });
   const second = await pageJson(p, "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "割り込み" }) });
   check("8. 返事を書いている間の次の発言は断る(409)", second.status === 409, String(second.status));
-  check("8. 書いている間は、送るボタンを止める", await chat.locator(".ai-chat-send button").isDisabled());
+  check("8. 書いている間は、送るボタンを止める", await chat.locator(".ai-chat-send .btn.primary").isDisabled());
   await chat.locator(".ai-chat-msg.ai", { hasText: "ゆっくり書いています。" }).waitFor({ timeout: 10000 });
 
   // 9. 新しい話
   await chat.locator(".ai-chat-head button", { hasText: "新しい話" }).click();
   await chat.locator(".ai-chat-divider", { hasText: "前の話" }).waitFor({ timeout: 8000 });
   await box.fill("こんにちは2");
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).click();
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   await chat.locator(".ai-chat-msg.me", { hasText: "こんにちは2" }).waitFor({ timeout: 8000 });
-  await chat.locator(".ai-chat-send button", { hasText: "送る" }).waitFor({ timeout: 10000 });
+  await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).waitFor({ timeout: 10000 });
   check("9. 新しい話では、前の話を送らない", requests.at(-1).body.messages.length === 1, String(requests.at(-1).body.messages.length));
   await p.screenshot({ path: `${SP}/ch1156-pc.png` });
 
@@ -381,7 +381,7 @@ try {
   const mchat = m.locator("section.ai-chat.phone");
   await mchat.waitFor({ timeout: 8000 });
   check("11. 「受付」のタブでは、AI の列を出さない", (await m.locator("section.ai-col:not(.ai-chat)").count()) === 0);
-  const send = await mchat.locator(".ai-chat-send button").boundingBox();
+  const send = await mchat.locator(".ai-chat-send .btn.primary").boundingBox();
   const tabbar = await m.locator(".tabbar").boundingBox();
   check("11. 送るボタンは画面の中で、下のタブより上", !!send && !!tabbar && send.y + send.height <= tabbar.y && send.y > 0, JSON.stringify({ send, tabbar }));
   check("11. ＋のボタンが送るボタンに重ならない(受付のタブでは隠す)", !(await m.locator(".add-fab").isVisible().catch(() => false)));
@@ -405,7 +405,7 @@ try {
   await sheet.locator(".ai-chat-msg").first().waitFor({ timeout: 8000 });
   const sheetBox = await sheet.boundingBox();
   check("12. 画面いっぱいの窓で開き、前の話の続きが出る", !!sheetBox && sheetBox.width >= 370 && sheetBox.height >= 780, JSON.stringify(sheetBox));
-  const send2 = await sheet.locator(".ai-chat-send button").boundingBox();
+  const send2 = await sheet.locator(".ai-chat-send .btn.primary").boundingBox();
   check("12. 送るボタンは、画面の中に見える", !!send2 && send2.y > 0 && send2.y + send2.height <= 844, JSON.stringify(send2));
   const onTop = await m.evaluate(() => {
     const el = document.elementFromPoint(195, 830);

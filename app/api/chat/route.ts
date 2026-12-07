@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
+import { readPhotoForm } from "@/lib/photoForm";
 import { ValidationError } from "@/lib/tasks";
 import { chatState } from "@/lib/chat/state";
 import { ChatBusyError, ChatStoppedError, runChatTurn, type ChatEvent } from "@/lib/chat/turn";
@@ -21,7 +22,8 @@ export async function GET(req: NextRequest) {
 const PING_MS = 10_000;
 
 /**
- * POST { text }: 話しかける。受け付けたら、返事を Server-Sent Events で流す
+ * POST { text }: 話しかける。写真を添える時(#1177)は multipart/form-data で text・images・sizes を送る
+ * (頼む欄の写真と同じ形。lib/photoForm.ts)。受け付けたら、返事を Server-Sent Events で流す
  * (start → delta・tool・proposal・notice → done か error)。
  * 受け付けられない時(空・鍵なし・上限・前の返事を書いている)は、JSON の誤りで返す
  */
@@ -29,7 +31,11 @@ export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (actor !== "human") return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
+  const photo = await readPhotoForm(req).catch(() => undefined);
+  if (photo === undefined) return NextResponse.json({ error: "写真を読めませんでした。送り直してください" }, { status: 400 });
+  const body = photo
+    ? { text: String(photo.form.get("text") ?? "") }
+    : ((await req.json().catch(() => null)) as { text?: unknown } | null);
   if (!body) return NextResponse.json({ error: "invalid json body" }, { status: 400 });
 
   const encoder = new TextEncoder();
@@ -63,10 +69,15 @@ export async function POST(req: NextRequest) {
 
   let onStart!: () => void;
   const started = new Promise<"started">((r) => (onStart = () => r("started")));
-  const turn = runChatTurn(body.text, (e) => {
-    send(e);
-    if (e.type === "start") onStart();
-  });
+  const turn = runChatTurn(
+    body.text,
+    (e) => {
+      send(e);
+      if (e.type === "start") onStart();
+    },
+    new Date(),
+    photo?.images ?? []
+  );
   const first = await Promise.race([started, turn.then(() => "finished" as const, (err: unknown) => err)]);
   if (first !== "started" && first !== "finished") {
     const err = first;

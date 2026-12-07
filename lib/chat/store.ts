@@ -7,6 +7,7 @@
  * - 受付の札(タスクにしたい物)は chat_proposals。人間が押すとタスクを作り、外すと消える。
  *   直す札(#1161。kind=update)は、押すと人間の操作としてタスクを直す
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
+ * - 人間の発言に添えた写真(#1177)は chat_images。決まりは lib/chat/images.ts
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
@@ -15,6 +16,7 @@ import { homeProject } from "../aiFeed";
 import { parseQuickInput } from "../quickparse";
 import { STATUS_LABEL_JA } from "../labels";
 import { addComment, createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
+import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
@@ -74,6 +76,8 @@ interface PropRow {
   target_task_id: string | null;
   changes: string | null;
   applied_at: string | null;
+  /** 札から作るタスクに写す写真の、人間の発言(#1177) */
+  photo_message_id: number | null;
 }
 
 // ---- 話 ----
@@ -153,7 +157,8 @@ export function apiMessages(convId: number): ApiMessage[] {
   );
   const out: ApiMessage[] = [];
   for (const r of rows) {
-    const content = JSON.parse(r.content) as unknown[];
+    // 写真の印は、ここで画像に広げる(#1177)
+    const content = expandImages(JSON.parse(r.content) as unknown[]);
     const last = out[out.length - 1];
     if (last && last.role === r.role) last.content = [...last.content, ...content];
     else out.push({ role: r.role, content });
@@ -171,9 +176,10 @@ export interface ProposalInput {
   due_date?: string | null;
 }
 
-export function addProposal(convId: number, messageId: number, p: ProposalInput, now = new Date()): number {
-  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, scheduled_date, due_date, created_at)
-    VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${now.toISOString()}) RETURNING id`);
+/** photoMessageId は、札から作るタスクに写す写真の、人間の発言(#1177。受付が with_photos を付けた札だけ) */
+export function addProposal(convId: number, messageId: number, p: ProposalInput, now = new Date(), photoMessageId: number | null = null): number {
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, scheduled_date, due_date, photo_message_id, created_at)
+    VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${photoMessageId}, ${now.toISOString()}) RETURNING id`);
   return r!.id;
 }
 
@@ -288,7 +294,8 @@ const FROM_CHAT = "(受付のチャットから)";
 
 /**
  * 札からタスクを作る(人間が押した時)。作った後に押し直しても、同じタスクを返す。
- * 人間の分は Inbox(日付があれば Todo)。AI の分は、その AI への依頼(Todo・名指し・その AI のいつものプロジェクト)
+ * 人間の分は Inbox(日付があれば Todo)。AI の分は、その AI への依頼(Todo・名指し・その AI のいつものプロジェクト)。
+ * 写真から読んだ札(#1177)は、元の写真をタスクに写し、説明に写真の1行を足す(AI は get_attachments で読む)
  */
 export function taskFromProposal(id: number, now = new Date()): Task {
   const db = getDb();
@@ -306,7 +313,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     const task = createTask(
       {
         title: p.title,
-        description: [p.description, FROM_CHAT].filter(Boolean).join("\n\n"),
+        description: [p.description, photoNote(p.photo_message_id), FROM_CHAT].filter(Boolean).join("\n\n"),
         status: aiId || dated ? "todo" : "inbox",
         assigneeType: aiId ? "ai" : "human",
         ...(aiId ? { assigneeId: aiId } : {}),
@@ -316,6 +323,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
       },
       "human"
     );
+    copyChatImagesToTask(p.photo_message_id, task.id);
     db.run(sql`UPDATE chat_proposals SET task_id = ${task.id}, told_at = NULL WHERE id = ${id}`);
     return task;
   });
@@ -332,13 +340,15 @@ export function dismissProposal(id: number, now = new Date()): void {
 
 /**
  * 人間の発言を、1回押してタスクにする(受付を待たない)。1行目は追加の欄と同じ記法で読む(日付・@AI など)。
- * 2行目からは説明。押し直しても、同じタスクを返す
+ * 2行目からは説明。押し直しても、同じタスクを返す。写真を添えた発言は、写真もタスクに写す(#1177)
  */
 export function taskFromLine(messageId: number): Task {
   const db = getDb();
   return db.transaction(() => {
     const m = db.get<MsgRow>(sql`SELECT * FROM chat_messages WHERE id = ${messageId}`);
-    if (!m || m.role !== "user" || !m.text) throw new ValidationError("あなたの発言が見つかりません");
+    if (!m || m.role !== "user" || m.text == null) throw new ValidationError("あなたの発言が見つかりません");
+    // 写真だけの発言(#1177)は、題名にする文が無い
+    if (!m.text.trim()) throw new ValidationError("写真だけの発言は、題名にする文がありません。受付に札を出してもらってください");
     if (m.task_id) {
       const t = getTask(m.task_id);
       if (t) return t;
@@ -346,7 +356,7 @@ export function taskFromLine(messageId: number): Task {
     const [first, ...rest] = m.text.trim().split("\n");
     const parsed = parseQuickInput(first, todayStr(), getAiAliases());
     if (!parsed.title.trim()) throw new ValidationError("題名にする文がありません");
-    const description = [rest.join("\n").trim(), FROM_CHAT].filter(Boolean).join("\n\n");
+    const description = [rest.join("\n").trim(), photoNote(messageId), FROM_CHAT].filter(Boolean).join("\n\n");
     const task = createTask(
       {
         title: parsed.title,
@@ -367,6 +377,7 @@ export function taskFromLine(messageId: number): Task {
       },
       "human"
     );
+    copyChatImagesToTask(messageId, task.id);
     db.run(sql`UPDATE chat_messages SET task_id = ${task.id}, told_at = NULL WHERE id = ${messageId}`);
     return task;
   });
@@ -414,7 +425,7 @@ export interface TaskRef {
 }
 
 export type ChatItem =
-  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null }
+  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null; images: ChatImageMeta[] }
   | { kind: "ai"; id: number; text: string; at: string }
   | {
       kind: "proposal";
@@ -427,6 +438,8 @@ export type ChatItem =
       dueDate: string | null;
       task: TaskRef | null;
       dismissed: boolean;
+      /** 押すとタスクに写す写真の数(#1177) */
+      photos: number;
       at: string;
     }
   | {
@@ -462,11 +475,12 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
   const props = db.all<PropRow>(sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} ORDER BY id`);
   const byMsg = new Map<number, PropRow[]>();
   for (const p of props) byMsg.set(p.message_id, [...(byMsg.get(p.message_id) ?? []), p]);
+  const images = chatImagesOf(msgs.filter((m) => m.role === "user" && m.text != null).map((m) => m.id));
   const items: ChatItem[] = [];
   for (const m of msgs) {
     if (m.role === "user") {
       // 道具の結果だけの発言(text が null)は出さない
-      if (m.text != null) items.push({ kind: "human", id: m.id, text: m.text, at: m.created_at, task: ref(m.task_id) });
+      if (m.text != null) items.push({ kind: "human", id: m.id, text: m.text, at: m.created_at, task: ref(m.task_id), images: images.get(m.id) ?? [] });
     } else {
       const text = assistantText(JSON.parse(m.content) as unknown[]);
       if (text) items.push({ kind: "ai", id: m.id, text, at: m.created_at });
@@ -499,6 +513,7 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
         dueDate: p.due_date,
         task: ref(p.task_id),
         dismissed: !!p.dismissed_at,
+        photos: photoCount(p.photo_message_id),
         at: p.created_at,
       });
     }

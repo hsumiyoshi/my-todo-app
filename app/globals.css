@@ -9841,7 +9841,31 @@ body:has(.ai-page textarea:focus) .add-fab {
   gap: 8px;
 }
 .ai-chat-send .ai-hint {
+  flex: 1;
   min-width: 0;
+}
+/* 受付の発言に添えた写真(#1177)。自分の発言の右寄せに合わせる。押すと大きく開く */
+.ai-chat-photos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.ai-chat-photos img {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.ai-chat-card-photos {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
 }
 .ai-chat-send .btn {
   flex: none;

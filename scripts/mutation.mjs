@@ -2871,6 +2871,23 @@ const MUTANTS = [
   ["components/chatPlace.ts", "  return chatOpen && !both;", "  return !both;", "#1178: 受付が閉じていても、今日の予定をたたむ"],
   ["components/chatPlace.ts", "export const PANE_MQ = \"(min-width: 1180px)\";", "export const PANE_MQ = \"(min-width: 1000px)\";", "#1178: 今日の予定が列にならない幅でも、受付を列にする"],
   ["app/globals.css", "  width: clamp(320px, 30vw, 420px);", "  width: clamp(320px, 45vw, 420px);", "#1178: 受付の列を広げ、本文を狭めすぎる"],
+  ["lib/chat/images.ts", "    if (!r) return { type: \"text\", text: GONE_PHOTO };", "    if (!r) return b;", "#1177: 消した写真の印を、そのまま API に送る"],
+  ["lib/chat/images.ts", "data: Buffer.from(r.data).toString(\"base64\")", "data: Buffer.from(r.data).toString(\"hex\")", "#1177: 画像を base64 でない形で送る"],
+  ["lib/chat/images.ts", "AND EXISTS (SELECT 1 FROM chat_images i WHERE i.message_id = m.id) ORDER BY m.id DESC LIMIT 1", "AND EXISTS (SELECT 1 FROM chat_images i WHERE i.message_id = m.id) ORDER BY m.id LIMIT 1", "#1177: 札に、いちばん古い写真を付ける"],
+  ["lib/chat/images.ts", "      WHERE c.closed_at IS NOT NULL AND c.closed_at < ${before})`", "      WHERE c.closed_at IS NOT NULL)`", "#1177: 閉じたばかりの話の写真も消す"],
+  ["lib/chat/images.ts", "  return typedImages(images).map(", "  return images.map((i) => ({ ...i, mime: \"image/jpeg\" })).map(", "#1177: 画像でない物と多すぎる写真を確かめない"],
+  ["lib/chat/turn.ts", "  if (!text && !images.length) throw new ValidationError(\"話しかける文を書いてください\");", "  if (!text) throw new ValidationError(\"話しかける文を書いてください\");", "#1177: 写真だけの発言を断る"],
+  ["lib/chat/turn.ts", "  const photoLine = images.length ? [`人間は写真を${images.length}枚添えました。`] : [];", "  const photoLine: string[] = [];", "#1177: 写真の枚数を受付に伝えない"],
+  ["lib/chat/turn.ts", "...imageBlocks(images), ...(text ? [{ type: \"text\", text }] : [])]", "...(text ? [{ type: \"text\", text }] : []), ...imageBlocks(images)]", "#1177: 写真を文の後に置く"],
+  ["lib/chat/turn.ts", "...imageBlocks(images), ...(text ? [{ type: \"text\", text }] : [])]", "...imageBlocks(images), { type: \"text\", text }]", "#1177: 写真だけの時に空の文を送る"],
+  ["lib/chat/turn.ts", "      saveChatImages(id, images, now);\n", "", "#1177: 写真を残さない"],
+  ["lib/chat/tools.ts", "const photoMessageId = p.data.with_photos ? (ctx.photoMessageId ?? null) : null;", "const photoMessageId = ctx.photoMessageId ?? null;", "#1177: 印の無い札にも写真を付ける"],
+  ["lib/chat/store.ts", "    copyChatImagesToTask(p.photo_message_id, task.id);\n", "", "#1177: 札から作ったタスクに写真を写さない"],
+  ["lib/chat/store.ts", "    copyChatImagesToTask(messageId, task.id);\n", "", "#1177: 発言から作ったタスクに写真を写さない"],
+  ["lib/chat/store.ts", "[p.description, photoNote(p.photo_message_id), FROM_CHAT]", "[p.description, FROM_CHAT]", "#1177: 札から作ったタスクの説明に、写真の1行を足さない"],
+  ["lib/chat/store.ts", "    if (!m.text.trim()) throw new ValidationError(\"写真だけの発言は、題名にする文がありません。受付に札を出してもらってください\");\n", "", "#1177: 写真だけの発言で、訳の分からない断り方をする"],
+  ["lib/chat/store.ts", "        photos: photoCount(p.photo_message_id),", "        photos: 0,", "#1177: 札に、付ける写真の数を出さない"],
+  ["lib/chat/store.ts", "    const content = expandImages(JSON.parse(r.content) as unknown[]);", "    const content = JSON.parse(r.content) as unknown[];", "#1177: 写真の印を画像に広げずに送る"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

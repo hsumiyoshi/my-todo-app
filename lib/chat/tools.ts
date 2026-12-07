@@ -3,6 +3,7 @@
  *
  * - propose_task: タスクの札を出す。作るのは人間が押した時だけ(受付は作らない)。
  *   説明は必ず書く。同じ題名の札(この話の中)と、終わっていない同じ題名のタスクがあれば断る(#1165)
+ *   写真から読んだ用事は with_photos を付け、押した時に写真をタスクに写す(#1177)
  * - propose_change: タスクを直す札を出す(#1161)。直すのは人間が押した時だけ
  * - search_tasks・get_task・get_day: タスクとその日の予定を読むだけ。書き換えない
  * - search_voice・get_voice・get_lifelog・get_kakei・get_trade: タスクの外の物を読むだけ(#1160。lib/chat/reads.ts)
@@ -29,6 +30,7 @@ export const ProposeInput = z.object({
   assignee: z.enum(ASSIGNEE_KEYS as [Assignee, ...Assignee[]]),
   scheduled_date: z.string().regex(DATE).optional(),
   due_date: z.string().regex(DATE).optional(),
+  with_photos: z.boolean().optional(),
 });
 
 export const SearchInput = z.object({
@@ -209,6 +211,10 @@ export const CHAT_TOOLS = [
         },
         scheduled_date: { type: "string", format: "date", description: "やる日(YYYY-MM-DD)。決まっている時だけ" },
         due_date: { type: "string", format: "date", description: "期限(YYYY-MM-DD)。決まっている時だけ" },
+        with_photos: {
+          type: "boolean",
+          description: "人間が添えた写真から読んだ用事なら true。押した時に、その写真(この話でいちばん新しい写真)をタスクに付ける",
+        },
       },
       required: ["title", "description", "assignee"],
       additionalProperties: false,
@@ -254,6 +260,8 @@ export interface ToolContext {
   conversationId?: number;
   /** 同じ返事の中で、先に動かした道具の結果。札は返事を残す時にまとめて残すので、まだ台帳に無い */
   earlier?: ToolOutcome[];
+  /** この話でいちばん新しい、写真を添えた人間の発言(#1177。with_photos の札に写真を付ける元) */
+  photoMessageId?: number | null;
 }
 
 /** 題名を比べる形。全角と半角・大文字と小文字・空白と句読点の違いは見ない */
@@ -307,6 +315,8 @@ export interface ToolOutcome {
   proposal?: ProposalInput;
   /** propose_change で出す直す札(同じく、受付の返事と一緒に残す) */
   change?: ChangeProposal;
+  /** 札から作るタスクに写す写真の、人間の発言(#1177) */
+  photoMessageId?: number | null;
 }
 
 const OPEN = ["inbox", "backlog", "todo", "doing", "waiting", "waiting_ext"];
@@ -390,7 +400,14 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
     }
     const dup = duplicateOfTask(p.data.title, ctx);
     if (dup) return { content: dup, isError: true };
-    return { content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)})。人間が押すとタスクになります。まだタスクではありません。`, isError: false, proposal: p.data };
+    const photoMessageId = p.data.with_photos ? (ctx.photoMessageId ?? null) : null;
+    const photoLine = p.data.with_photos ? (photoMessageId ? "押すと、写真もタスクに付きます。" : "この話に写真が無いので、写真は付けません。") : "";
+    return {
+      content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)})。人間が押すとタスクになります。まだタスクではありません。${photoLine}`,
+      isError: false,
+      proposal: p.data,
+      photoMessageId,
+    };
   }
   if (name === "propose_change") {
     const p = ChangeInput.safeParse(input);

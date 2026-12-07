@@ -9,6 +9,7 @@
  *   代わりのモデルは Opus 5.5 の考えた跡を読めないので、その回は跡なしで答える
  * - 発言は足すだけ(lib/chat/store.ts)。前の発言を変えてしまった時に備え、考えた跡は断らずに捨てる設定にする(drop_block)
  * - 人間が画面を閉じても、返事は最後まで受け取って残す
+ * - 人間は発言に写真を添えられる(#1177)。写真は画像として受付に送る(lib/chat/images.ts)
  */
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
@@ -20,6 +21,8 @@ import { nowLabel } from "./time";
 import { chatApiBase, chatApiKey } from "./settings";
 import { addChangeProposal, addMessage, addProposal, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
 import { CHAT_TOOLS, runChatTool } from "./tools";
+import { checkChatImages, imageBlocks, latestPhotoMessage, saveChatImages } from "./images";
+import type { CaptureImage } from "../attachments";
 
 export { nowLabel };
 export const CHAT_MODEL = "claude-opus-5-5";
@@ -148,11 +151,13 @@ export function friendlyError(err: unknown): string {
 
 /**
  * 人間の発言を受け付けて、受付の返事を受け取る。emit で途中の様子を流す。
- * 受け付けられない時(空・鍵なし・上限・ほかの返事を書いている)は、何も残さずに投げる
+ * 受け付けられない時(空・鍵なし・上限・ほかの返事を書いている・画像でない写真)は、何も残さずに投げる。
+ * 写真(#1177)を添えた時は、文が空でもよい
  */
-export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void, now = new Date()): Promise<void> {
+export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void, now = new Date(), rawImages: CaptureImage[] = []): Promise<void> {
   const text = typeof rawText === "string" ? rawText.trim() : "";
-  if (!text) throw new ValidationError("話しかける文を書いてください");
+  const images = rawImages.length ? checkChatImages(rawImages) : [];
+  if (!text && !images.length) throw new ValidationError("話しかける文を書いてください");
   if (text.length > MAX_TEXT) throw new ValidationError(`長すぎます(${MAX_TEXT}字まで)`);
   const key = callForTest ? "test" : chatApiKey();
   if (!key) throw new ChatStoppedError("API の鍵がまだありません。受付の設定で鍵を入れてください");
@@ -176,8 +181,16 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
     const { id: convId, rolled } = conversationForTurn(now, PROMPT_HASH);
     live.conversationId = convId;
     const notes = takeDecisions(convId, now);
-    const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes].join("\n");
-    const humanId = addMessage(convId, "user", [{ type: "text", text: app }, { type: "text", text }], text, now);
+    const photoLine = images.length ? [`人間は写真を${images.length}枚添えました。`] : [];
+    const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes, ...photoLine].join("\n");
+    // 写真は文の前に置く(画像を先に読ませる)。文が無い時は、空の文を送らない(API が断る)
+    const content = [{ type: "text", text: app }, ...imageBlocks(images), ...(text ? [{ type: "text", text }] : [])];
+    const humanId = getDb().transaction(() => {
+      const id = addMessage(convId, "user", content, text, now);
+      saveChatImages(id, images, now);
+      return id;
+    });
+    const photoMessageId = latestPhotoMessage(convId);
     safeEmit({ type: "start", conversationId: convId, humanId, rolled });
     if (rolled === "idle") safeEmit({ type: "notice", text: "6時間あいたので、新しい話にしました" });
     if (rolled === "long") safeEmit({ type: "notice", text: "話が長くなったので、新しい話にしました" });
@@ -229,13 +242,13 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
       }
       // 道具を先に動かし(読む物は待つ事がある)、返事・札・道具の結果は、まとめて残す(結果の無い道具の呼び出しを残さない)
       const outcomes: Awaited<ReturnType<typeof runChatTool>>[] = [];
-      for (const u of uses) outcomes.push(await runChatTool(u.name, u.input, { conversationId: convId, earlier: outcomes }));
+      for (const u of uses) outcomes.push(await runChatTool(u.name, u.input, { conversationId: convId, earlier: outcomes, photoMessageId }));
       const proposals: number[] = [];
       getDb().transaction(() => {
         const msgId = addMessage(convId, "assistant", content, null, at);
         const results = uses.map((u, i) => {
           const r = outcomes[i];
-          if (r.proposal) proposals.push(addProposal(convId, msgId, r.proposal, at));
+          if (r.proposal) proposals.push(addProposal(convId, msgId, r.proposal, at, r.photoMessageId ?? null));
           if (r.change) proposals.push(addChangeProposal(convId, msgId, r.change, at));
           return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
         });
