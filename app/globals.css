@@ -14316,9 +14316,64 @@ body {
 .today-rail.closed {
   width: 32px;
   align-items: center;
+  gap: 8px;
   padding-top: 8px;
 }
-.rail-reopen {
+/* 受付を開くボタン(#1179)。右の列の上(横長)・たたんだ列(縦書き)・狭い PC の上の1行の右。開いている間は塗る */
+.rail-chat-row {
+  padding: 8px 8px 0;
+}
+.rail-chat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rail-chat-top {
+  width: 100%;
+}
+.rail-chat-strip {
+  flex: none;
+  margin: 0 0 10px;
+}
+.rail-chat:hover,
+.rail-chat-side:hover {
+  background: var(--accent-soft);
+}
+.rail-chat[aria-pressed="true"],
+.rail-chat-side[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.rail-chat-side {
+  min-height: 56px;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.today-strip-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.today-strip-row .today-strip {
+  flex: 1;
+  min-width: 0;
+}
+.rail-reopen,
+.rail-chat-side {
   writing-mode: vertical-rl;
   min-width: 28px;
   min-height: 96px;
