@@ -149,9 +149,15 @@ try {
   const widthBefore = (await bizCol.boundingBox()).width;
   await p.locator(".header-tools button", { hasText: "受付" }).click();
   await chat.waitFor({ timeout: 8000 });
-  check("1. PC: 上の「受付」で、右側に受付の窓が開く", (await chat.getAttribute("class")).includes("drawer"));
+  // #1178: PC は、今日の予定と同じ右の列に置く(前は右側に重ねていて、開発 AI の列が隠れた)
+  check("1. PC: 上の「受付」で、本文の右の列に受付が開く(#1178)", (await chat.getAttribute("class")).includes("pane"));
+  const colsBox = await p.locator(".ai-cols").boundingBox();
+  const chatBox = await chat.boundingBox();
   const widthAfter = (await bizCol.boundingBox()).width;
-  check("1. 窓を開いても、AI の列の幅は変えない", Math.abs(widthAfter - widthBefore) < 1, `${widthBefore} -> ${widthAfter}`);
+  check("1. 受付は、AI の列に重ならない(#1178)", colsBox.x + colsBox.width <= chatBox.x + 1, JSON.stringify({ colsBox, chatBox }));
+  check("1. 今日の予定の列は、受付に場所を譲って細くたたむ(#1178)", (await p.locator(".today-rail.closed").count()) === 1);
+  // 1366px で AI の列は 1つ 200px 以上残る(前の重ねる窓は、幅を変えずに上に重なっていた)
+  check("1. AI の列は、題名が読める幅のまま(#1178)", widthAfter >= 200, `${widthBefore} -> ${widthAfter}`);
   const keyBox = chat.locator(".ai-chat-key");
   await keyBox.waitFor({ timeout: 8000 }).catch(() => {});
   check("1. 鍵が無い時は、鍵の入れ方と欄を出し、書く欄は閉じる", (await keyBox.isVisible()) && (await chat.locator(".ai-chat-compose textarea").isDisabled()));
@@ -298,7 +304,7 @@ try {
   await p.locator(".sidebar .nav-button", { hasText: "受付と話す" }).click();
   await chat.waitFor({ timeout: 8000 });
   await chat.locator(".ai-chat-msg").first().waitFor({ timeout: 8000 });
-  check("10b. ホームでも、サイドバーの「受付と話す」で受付の窓が開き、前の話が出る", (await chat.getAttribute("class")).includes("drawer"));
+  check("10b. ホームでも、サイドバーの「受付と話す」で受付の窓が開き、前の話が出る", (await chat.getAttribute("class")).includes("pane"));
   check("10b. サイドバーの「受付と話す」は、開いている印になる", (await p.locator(".sidebar .nav-button", { hasText: "受付と話す" }).getAttribute("aria-pressed")) === "true");
   await p.locator(".sidebar a[href='/ai']").click();
   await p.waitForURL(`${B}/ai`);
@@ -313,6 +319,53 @@ try {
   check("10b. AI 画面の「受付」も、開いている印になる", pressed);
   await p.locator(".header-tools button", { hasText: "受付" }).click();
   check("10b. AI 画面の「受付」で、同じ窓を閉じる", (await p.locator("section.ai-chat").count()) === 0);
+  const railOpen = await p
+    .locator(".today-rail:not(.closed)")
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check("10b. 受付を閉じると、今日の予定の列が元に戻る(#1178)", railOpen);
+
+  // 13. PC の置き場所(#1178): 右の列は今日の予定と場所を分け合う。広い画面は両方並べ、狭い PC は重ねる
+  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await chat.waitFor({ timeout: 8000 });
+  const reopen = p.locator(".today-rail.closed .rail-reopen");
+  check("13. たたんだ今日の予定は、押すと受付を閉じる印を持つ", (await reopen.getAttribute("aria-label")) === "受付を閉じて、今日のタイムラインを開く");
+  await reopen.click();
+  const railBack = await p
+    .locator(".today-rail:not(.closed)")
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check("13. たたんだ「今日の予定」を押すと、受付を閉じて今日の予定を出す", railBack && (await p.locator("section.ai-chat").count()) === 0);
+  const scrollX = async () => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  await p.setViewportSize({ width: 1700, height: 900 });
+  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await chat.waitFor({ timeout: 8000 });
+  const rail = p.locator(".today-rail:not(.closed)");
+  const railBox = await rail.boundingBox().catch(() => null);
+  const paneBox = await chat.boundingBox();
+  check("13. 幅 1700px は、受付と今日の予定を両方並べる(受付が左、今日の予定が右)", !!railBox && paneBox.x + paneBox.width <= railBox.x + 1, JSON.stringify({ paneBox, railBox }));
+  check("13. 幅 1700px でも、横に動かない", (await scrollX()) <= 0, String(await scrollX()));
+  // 幅 1180px(今日の予定が右の列になる、いちばん狭い幅)。画面の幅を変えた後、今日の予定がたたむのを待ってから測る
+  await p.setViewportSize({ width: 1180, height: 800 });
+  await p.locator(".today-rail.closed").waitFor({ timeout: 5000 }).catch(() => {});
+  const narrowPane = await chat.boundingBox();
+  const content = await p.locator("main.content").boundingBox();
+  check("13. 幅 1180px も右の列。本文と重ならない", (await chat.getAttribute("class")).includes("pane") && content.x + content.width <= narrowPane.x + 1, JSON.stringify({ content, narrowPane }));
+  check("13. 幅 1180px でも、横に動かない", (await scrollX()) <= 0, String(await scrollX()));
+  const narrowCol = (await bizCol.boundingBox()).width;
+  check("13. 幅 1180px でも、AI の列は1つ 160px 以上", narrowCol >= 160, String(narrowCol));
+  await p.setViewportSize({ width: 1100, height: 800 });
+  await p.locator("section.ai-chat.drawer").waitFor({ timeout: 5000 }).then(
+    () => check("13. 幅 1100px の PC は、これまでどおり右側に重ねる窓", true),
+    async () => check("13. 幅 1100px の PC は、これまでどおり右側に重ねる窓", false, await chat.getAttribute("class"))
+  );
+  // 送る欄が、右の列の下に見える(列の中で話の欄だけを送る)
+  await p.setViewportSize({ width: 1366, height: 860 });
+  await chat.waitFor();
+  const sendBox = await chat.locator(".ai-chat-compose").boundingBox();
+  check("13. 右の列の書く欄は、画面の下に見える", !!sendBox && sendBox.y + sendBox.height <= 860 && sendBox.y > 600, JSON.stringify(sendBox));
   await ctx.close();
 
   // ---- スマホ ----
