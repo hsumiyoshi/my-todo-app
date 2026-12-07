@@ -292,6 +292,27 @@ try {
   await chat.waitFor();
   await chat.locator(".ai-chat-compose textarea").press("Escape");
   check("10. Esc でも閉じる", (await p.locator("section.ai-chat").count()) === 0);
+
+  // 10b. どの画面からでも開く(#1170): ホームのサイドバーの「受付と話す」で、同じ窓が開く。画面を移っても開いたまま
+  await p.goto(`${B}/`);
+  await p.locator(".sidebar .nav-button", { hasText: "受付と話す" }).click();
+  await chat.waitFor({ timeout: 8000 });
+  await chat.locator(".ai-chat-msg").first().waitFor({ timeout: 8000 });
+  check("10b. ホームでも、サイドバーの「受付と話す」で受付の窓が開き、前の話が出る", (await chat.getAttribute("class")).includes("drawer"));
+  check("10b. サイドバーの「受付と話す」は、開いている印になる", (await p.locator(".sidebar .nav-button", { hasText: "受付と話す" }).getAttribute("aria-pressed")) === "true");
+  await p.locator(".sidebar a[href='/ai']").click();
+  await p.waitForURL(`${B}/ai`);
+  await p.locator(".header-tools button", { hasText: "受付" }).waitFor({ timeout: 8000 });
+  check("10b. 画面を移っても、窓は開いたまま(窓は1つだけ)", (await p.locator("section.ai-chat").count()) === 1);
+  // 印は、画面を描いた後に窓の様子を読んで付ける(読み込みの直後は、まだ付いていない事がある)
+  const pressed = await p
+    .locator(".header-tools button[aria-pressed='true']", { hasText: "受付" })
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check("10b. AI 画面の「受付」も、開いている印になる", pressed);
+  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  check("10b. AI 画面の「受付」で、同じ窓を閉じる", (await p.locator("section.ai-chat").count()) === 0);
   await ctx.close();
 
   // ---- スマホ ----
@@ -315,6 +336,35 @@ try {
   check("11. 横に動かない", wide <= 0, String(wide));
   check("11. 前の話の続き(札と発言)が出る", (await mchat.locator(".ai-chat-msg").count()) > 0);
   await m.screenshot({ path: `${SP}/ch1156-phone.png` });
+
+  // 12. どの画面からでも開く(#1170): スマホは右下の丸いボタンで、画面いっぱいの窓。AI 画面にはタブがあるので出さない
+  check("12. スマホ: AI 画面には、右下の受付のボタンを出さない", (await m.locator(".chat-fab").count()) === 0);
+  await m.goto(`${B}/`);
+  const fab = m.locator(".chat-fab");
+  await fab.waitFor({ timeout: 8000 });
+  const fabBox = await fab.boundingBox();
+  const tabbar2 = await m.locator(".tabbar").boundingBox();
+  const plus = await m.locator(".add-fab").boundingBox();
+  check("12. スマホ: ホームの右下に受付のボタン。下のタブより上で、＋と重ならない", !!fabBox && !!tabbar2 && !!plus && fabBox.y + fabBox.height <= tabbar2.y && fabBox.x > plus.x + plus.width, JSON.stringify({ fabBox, tabbar2, plus }));
+  await fab.tap();
+  const sheet = m.locator("section.ai-chat.sheet");
+  await sheet.waitFor({ timeout: 8000 });
+  await sheet.locator(".ai-chat-msg").first().waitFor({ timeout: 8000 });
+  const sheetBox = await sheet.boundingBox();
+  check("12. 画面いっぱいの窓で開き、前の話の続きが出る", !!sheetBox && sheetBox.width >= 370 && sheetBox.height >= 780, JSON.stringify(sheetBox));
+  const send2 = await sheet.locator(".ai-chat-send button").boundingBox();
+  check("12. 送るボタンは、画面の中に見える", !!send2 && send2.y > 0 && send2.y + send2.height <= 844, JSON.stringify(send2));
+  const onTop = await m.evaluate(() => {
+    const el = document.elementFromPoint(195, 830);
+    return !!el?.closest("section.ai-chat.sheet");
+  });
+  check("12. 窓は、下のタブの上に重なる", onTop);
+  const wide2 = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check("12. 横に動かない", wide2 <= 0, String(wide2));
+  await m.screenshot({ path: `${SP}/ch1170-phone.png` });
+  await sheet.locator("button[aria-label='受付を閉じる']").tap();
+  await fab.waitFor({ timeout: 8000 });
+  check("12. ×で閉じ、右下のボタンに戻る", (await m.locator("section.ai-chat").count()) === 0);
   await pctx.close();
 
   check("画面のエラーが無い", errors.length === 0, errors.join(" | "));

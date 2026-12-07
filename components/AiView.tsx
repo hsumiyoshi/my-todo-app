@@ -1,6 +1,7 @@
 "use client";
 
 import TodayThree from "./TodayThree";
+import { toggleChat, useChatOpen } from "./ChatDock";
 import ChatPanel from "./ChatPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -82,8 +83,6 @@ const SEEN_KEY = "todo:ai-seen";
 const TAB_KEY = "todo:ai-tab";
 /** スマホのタブの「受付」(#1156)。AI の列の id と重ならない名前 */
 const CHAT_TAB = "#chat";
-/** PC で受付の窓を開いているか(#1156)。既定は閉じる(開くと AI の列の右側に重なる) */
-const CHAT_KEY = "todo:ai-chat";
 const DRAFT_PREFIX = "todo:ai-draft:";
 const AUTO_REVIEWER = "policy:auto";
 
@@ -237,8 +236,8 @@ export default function AiView() {
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
-  // PC の受付の窓(#1156)。開いたか閉じたかを覚える
-  const [chatOn, setChatOn] = useState(false);
+  // PC の受付の窓(#1156)。どの画面からも開く窓(#1170。components/ChatDock.tsx)と同じ物を開け閉めする
+  const chatOn = useChatOpen();
   // 列ごとに、その列を初めて見た時点の「前に読んだ時刻」。見ている間は未読の印を消さない
   const [seenAtOpen, setSeenAtOpen] = useState<Record<string, string>>({});
   // いま端末に覚えている「読んだ時刻」(見ていないタブの印に使う)
@@ -256,7 +255,6 @@ export default function AiView() {
     mq.addEventListener("change", on);
     try {
       setTab(localStorage.getItem(TAB_KEY));
-      setChatOn(localStorage.getItem(CHAT_KEY) === "on");
     } catch {
       // 覚えた列が読めなければ先頭
     }
@@ -370,15 +368,6 @@ export default function AiView() {
   }, [columns]);
 
   const shown = columns ? (phone ? (chatTab ? [] : columns.filter((c) => c.id === active)) : columns) : [];
-  const toggleChat = () => {
-    const next = !chatOn;
-    setChatOn(next);
-    try {
-      localStorage.setItem(CHAT_KEY, next ? "on" : "off");
-    } catch {
-      // 覚えられなくても切り替えはできる
-    }
-  };
 
   // 定期の仕事の記録(#596)。上の欄に最後の時刻を出し、押すと一覧を開く
   const jobRuns = useJobRuns();
@@ -427,7 +416,7 @@ export default function AiView() {
         <h1 className="view-title">AI</h1>
         <div className="header-tools">
           {!phone && (
-            <button type="button" className="btn small" aria-pressed={chatOn} onClick={toggleChat} title="受付の AI と話す窓を開く・閉じる">
+            <button type="button" className="btn small" aria-pressed={chatOn} onClick={() => toggleChat()} title="受付の AI と話す窓を開く・閉じる">
               受付
             </button>
           )}
@@ -511,8 +500,8 @@ export default function AiView() {
           ))}
         </div>
       )}
-      {/* PC の受付は、AI の列の幅を変えないよう、右側に重ねる窓にする(列に足すと、1280px で AI の列が約150px になり題名が消えた) */}
-      {!phone && chatOn && <ChatPanel phone={false} onClose={toggleChat} />}
+      {/* PC の受付は、AI の列の幅を変えないよう、右側に重ねる窓にする(列に足すと、1280px で AI の列が約150px になり題名が消えた)。
+          窓は、どの画面からも開けるよう、外側(components/ChatDock.tsx)に1つだけ置く(#1170) */}
     </div>
   );
 }
