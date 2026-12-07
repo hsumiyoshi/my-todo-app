@@ -12,11 +12,13 @@
  * - スマホの AI 画面では「受付」のタブ(place = tab)
  * - どの画面からも開く窓(#1170。components/ChatDock.tsx)は onClose で閉じる(Esc でも閉じる)。
  *   PC は本文の右の列(pane。#1178)か、狭い PC は右側に重ねる窓(drawer)。スマホは画面いっぱいに重ねる(sheet)
+ * - 発言に写真を添えられる(#1177)。頼む欄の写真(#427)と同じく、縮めてから本文と一緒に1回で送る。PC は貼り付けでも添えられる
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
 import type { ChatPlace } from "./chatPlace";
 import CommentBody from "./CommentBody";
+import { PhotoButton, PhotoThumbs, pastePhotos, usePhotoPicks } from "./PhotoPicks";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
 
@@ -27,7 +29,7 @@ interface TaskRef {
   title: string;
 }
 type ChatItem =
-  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null }
+  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null; images?: { id: string; width: number | null; height: number | null }[] }
   | { kind: "ai"; id: number; text: string; at: string }
   | {
       kind: "proposal";
@@ -40,6 +42,8 @@ type ChatItem =
       dueDate: string | null;
       task: TaskRef | null;
       dismissed: boolean;
+      /** 押すとタスクに写す写真の数(#1177) */
+      photos?: number;
       at: string;
     }
   | {
@@ -145,6 +149,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const [notices, setNotices] = useState<string[]>([]);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [showKey, setShowKey] = useState(false);
+  const picks = usePhotoPicks();
   const logRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -188,22 +193,33 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
 
   const send = async () => {
     const t = text.trim();
-    if (!t || sending) return;
+    const photos = picks.items.length;
+    if ((!t && !photos) || sending || picks.busy || picks.over) return;
     setSending(true);
-    setPendingText(t);
+    setPendingText([t, photos ? `(写真 ${picks.count}枚)` : ""].filter(Boolean).join("\n"));
     setLiveText("");
     setTool(null);
     setNotices([]);
     stick.current = true;
     let accepted = false;
     try {
-      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t }) });
+      let res: Response;
+      if (photos) {
+        // 写真は本文と一緒に1回で送る(#1177。写真だけ届いて本文が届かない、を作らない)
+        const form = new FormData();
+        form.append("text", t);
+        picks.appendTo(form);
+        res = await fetch("/api/chat", { method: "POST", body: form });
+      } else {
+        res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t }) });
+      }
       if (!(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error ?? `送れませんでした(${res.status})`);
       }
       accepted = true;
       changeText("");
+      picks.clear();
       await readEvents(res, (type, d) => {
         if (type === "delta") {
           setLiveText((s) => s + String(d.text ?? ""));
@@ -264,7 +280,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
 
   const keyMissing = state && !state.key.set;
   const stopped = !!state?.spend.stopped;
-  const canSend = !!text.trim() && !sending && !elsewhere && !keyMissing && !stopped;
+  const canSend = (!!text.trim() || picks.items.length > 0) && !picks.busy && !picks.over && !sending && !elsewhere && !keyMissing && !stopped;
   const live = sending ? liveText : (state?.live?.text ?? "");
   const liveTool = sending ? tool : (state?.live?.tool ?? null);
   const writing = sending || elsewhere;
@@ -349,9 +365,11 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       </div>
       <div className="ai-chat-compose">
         {stopped && <div className="ai-chat-notice">今月の上限({state?.spend.cap}ドル)に近いので止めています。来月の1日に戻ります。自分の発言をタスクにする事はできます</div>}
+        <PhotoThumbs picks={picks} />
         <AutoTextarea
           value={text}
           onChange={(e) => changeText(e.target.value)}
+          onPaste={(e) => pastePhotos(e, picks)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
@@ -364,6 +382,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           minHeight={phone ? 44 : 56}
         />
         <div className="ai-chat-send">
+          {!keyMissing && !stopped && <PhotoButton picks={picks} label="受付への発言に写真を添える" />}
           <span className="ai-hint">{phone ? "札を押すとタスクになります" : "⌘/Ctrl+Enter で送る。札を押すとタスクになります"}</span>
           <button type="button" className="btn small primary" disabled={!canSend} onClick={() => void send()} onPointerDown={(e) => e.preventDefault()}>
             {sending ? "返事を待っています…" : "送る"}
@@ -396,17 +415,18 @@ function Item({
           <span className="ai-msg-who">あなた</span>
           <time dateTime={it.at}>{when(it.at)}</time>
         </div>
-        <div className="ai-msg-body">{it.text}</div>
+        {it.images && it.images.length > 0 && <ChatPhotos images={it.images} />}
+        {it.text && <div className="ai-msg-body">{it.text}</div>}
         <div className="ai-chat-actions">
           {it.task ? (
             <button type="button" className="ai-link" onClick={() => openTask(it.task!.id)}>
               #{it.task.seq} にしました
             </button>
-          ) : (
+          ) : it.text.trim() ? (
             <button type="button" className="btn small" disabled={busy.has(`line-${it.id}`)} onClick={() => onLine(it.id)}>
               タスクにする
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     );
@@ -487,6 +507,7 @@ function Item({
           <CommentBody text={it.description} />
         </details>
       )}
+      {!!it.photos && !it.dismissed && <div className="ai-chat-card-photos">{it.task ? `写真 ${it.photos}枚を付けました` : `押すと、写真 ${it.photos}枚も付けます`}</div>}
       <div className="ai-chat-actions">
         {it.task ? (
           <button type="button" className="ai-link" onClick={() => openTask(it.task!.id)}>
@@ -506,6 +527,22 @@ function Item({
         )}
       </div>
     </div>
+  );
+}
+
+/** 発言に添えた写真(#1177)。押すと、大きく開く */
+function ChatPhotos({ images }: { images: { id: string; width: number | null; height: number | null }[] }) {
+  return (
+    <ul className="ai-chat-photos" aria-label={`添えた写真 ${images.length}枚`}>
+      {images.map((img, i) => (
+        <li key={img.id}>
+          <a href={`/api/chat/images/${img.id}`} target="_blank" rel="noopener">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/api/chat/images/${img.id}`} alt={`添えた写真 ${i + 1}`} loading="lazy" width={img.width ?? undefined} height={img.height ?? undefined} />
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
