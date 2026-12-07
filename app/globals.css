@@ -13014,6 +13014,7 @@ body {
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .add-fab,
   .capture-fab,
+  .chat-fab,
   .bell-panel,
   .popover.status-sheet,
   .process-actions,
