@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { toggleChat, useChatOpen } from "./ChatDock";
 import { usePolling } from "./usePolling";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 import { DESKTOP_MQ } from "./phone";
@@ -33,6 +34,7 @@ export default function Sidebar() {
   // ピン留め(#705)。件数と同じ取得で受け取る
   const [pins, setPins] = useState<PinnedItem[]>([]);
   const [assignee, setAssignee] = useState("all");
+  const chatOpen = useChatOpen();
   // おすすめ・聞き取りの新着(#566)
   const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
   // 言葉の表の承認待ちの案(#766)
@@ -136,6 +138,14 @@ export default function Sidebar() {
             </span>
           )}
         </Link>
+        {/* 受付のチャット(#1170)。どの画面からも、右側に重ねる窓で開く。スマホは右下の丸いボタンから */}
+        <button type="button" className="nav-item nav-button" aria-pressed={chatOpen} onClick={() => toggleChat()}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2.5 3h11v7.5h-6.5l-3 2.5v-2.5h-1.5z" />
+            <path d="M6 6.5h4M6 8.5h2.5" />
+          </svg>
+          <span className="nav-label">受付と話す</span>
+        </button>
         {/* 写真から取り込む(#239)。スマホは左下の＋の上のボタンから入る */}
         <Link href="/capture" className={`nav-item ${pathname === "/capture" ? "active" : ""}`}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">

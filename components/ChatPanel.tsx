@@ -10,6 +10,7 @@
  * - 返事は書くそばから出る(Server-Sent Events)。画面を閉じても、受付は最後まで書いて残す
  * - 今月の費用と上限を、上に小さく出す。上限に近いと送れない
  * - PC は AI の列の右側に重ねる窓(onClose で閉じる。Esc でも閉じる)、スマホは「受付」のタブ
+ * - どの画面からも開く窓(#1170。components/ChatDock.tsx)は overlay。PC は右側に、スマホは画面いっぱいに重ねる
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -127,7 +128,7 @@ async function readEvents(res: Response, on: (type: string, data: Record<string,
   }
 }
 
-export default function ChatPanel({ phone, onClose }: { phone: boolean; onClose?: () => void }) {
+export default function ChatPanel({ phone, overlay = false, onClose }: { phone: boolean; overlay?: boolean; onClose?: () => void }) {
   const [state, setState] = useState<ChatState | null>(null);
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
@@ -265,7 +266,7 @@ export default function ChatPanel({ phone, onClose }: { phone: boolean; onClose?
 
   return (
     <section
-      className={`ai-col ai-chat ${phone ? "phone" : "drawer"}`}
+      className={`ai-col ai-chat ${overlay ? "drawer" : "phone"}${overlay && phone ? " sheet" : ""}`}
       aria-label="受付"
       onKeyDown={(e) => {
         if (e.key === "Escape" && onClose) onClose();

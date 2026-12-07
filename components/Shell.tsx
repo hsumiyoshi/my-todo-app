@@ -1,6 +1,7 @@
 import AlertBand from "./AlertBand";
 import AliasLoader from "./AliasLoader";
 import CaptureFab from "./CaptureFab";
+import ChatDock from "./ChatDock";
 import CommandPalette from "./CommandPalette";
 import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
@@ -38,6 +39,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <TodayRail />
       <MobileNav />
       <CaptureFab />
+      {/* 受付のチャット(#1170)。どの画面からも開く。PC はサイドバー、スマホは右下のボタンから */}
+      <ChatDock />
       <MobileQuickAdd />
       <QuickAddDialog />
       <ToastHost />
