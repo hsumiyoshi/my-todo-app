@@ -366,6 +366,43 @@ try {
   await chat.waitFor();
   const sendBox = await chat.locator(".ai-chat-compose").boundingBox();
   check("13. 右の列の書く欄は、画面の下に見える", !!sendBox && sendBox.y + sendBox.height <= 860 && sendBox.y > 600, JSON.stringify(sendBox));
+
+  // 14. 受付を開くボタンを、右の列の上に置く(#1179。人間は「右の列の上」を選んだ。質問581)
+  const sideBtn = p.locator(".today-rail.closed .rail-chat-side");
+  check("14. 受付を開いている間、たたんだ列の「受付」は押した印", (await sideBtn.getAttribute("aria-pressed")) === "true");
+  await sideBtn.click();
+  const topBtn = p.locator(".today-rail:not(.closed) .rail-chat-top");
+  await topBtn.waitFor({ timeout: 5000 });
+  check("14. たたんだ列の「受付」で受付を閉じ、今日の予定の列に戻る", (await p.locator("section.ai-chat").count()) === 0);
+  check("14. 右の列の上に「受付と話す」", (await topBtn.textContent())?.trim() === "受付と話す" && (await topBtn.getAttribute("aria-pressed")) === "false");
+  const topBox = await topBtn.boundingBox();
+  const headBox = await p.locator(".today-rail .rail-head").boundingBox();
+  check("14. ボタンは、今日の予定の見出しより上", !!topBox && !!headBox && topBox.y + topBox.height <= headBox.y + 1, JSON.stringify({ topBox, headBox }));
+  await p.goto(`${B}/inbox`);
+  await topBtn.waitFor({ timeout: 8000 });
+  await topBtn.click();
+  await chat.waitFor({ timeout: 8000 });
+  check("14. AI 画面でなくても、右の列の上のボタンで受付が開く", (await chat.getAttribute("class")).includes("pane"));
+  await sideBtn.click();
+  check("14. もう一度押すと閉じる", (await p.locator("section.ai-chat").count()) === 0);
+  // 狭い PC(右の列が無い幅)は、上の「今日」の1行の右に置く
+  await p.setViewportSize({ width: 1100, height: 800 });
+  const stripBtn = p.locator(".today-strip-row .rail-chat-strip");
+  await stripBtn.waitFor({ timeout: 5000 });
+  await stripBtn.click();
+  await p.locator("section.ai-chat.drawer").waitFor({ timeout: 5000 }).then(
+    () => check("14. 狭い PC は、上の1行の右の「受付」で開く", true),
+    () => check("14. 狭い PC は、上の1行の右の「受付」で開く", false)
+  );
+  // 印は、窓が開いた知らせを受けてから付く(開いた直後は、まだ付いていない事がある)
+  const stripPressed = await p
+    .locator(".today-strip-row .rail-chat-strip[aria-pressed='true']")
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check("14. 開いている間は、押した印", stripPressed);
+  const wide3 = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check("14. 狭い PC でも、横に動かない", wide3 <= 0, String(wide3));
   await ctx.close();
 
   // ---- スマホ ----
@@ -395,6 +432,8 @@ try {
   await m.goto(`${B}/`);
   const fab = m.locator(".chat-fab");
   await fab.waitFor({ timeout: 8000 });
+  await m.locator(".today-strip").waitFor({ timeout: 8000 });
+  check("14. スマホの上の1行には、受付のボタンを足さない(右下の丸いボタンがある)", (await m.locator(".rail-chat-strip").count()) === 0);
   const fabBox = await fab.boundingBox();
   const tabbar2 = await m.locator(".tabbar").boundingBox();
   const plus = await m.locator(".add-fab").boundingBox();

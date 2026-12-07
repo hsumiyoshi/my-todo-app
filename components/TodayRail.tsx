@@ -25,7 +25,9 @@ import type { ApiTask } from "./types";
  * 右の列では、マウスで日のタイムラインと同じに動かせる(#1123): 予定を運ぶ・下端を引いて長さを変える・
  * 時刻の無い札を格子へ運んで時刻を付ける。下からの欄(スマホ)は、これまでどおり見るだけ。
  * 右の列は、受付(#1178)と場所を分け合う。受付を開いている間は細くたたみ、押すと受付を閉じて開く
- * (幅 1600px 以上は両方並べる。決まりは components/chatPlace.ts)
+ * (幅 1600px 以上は両方並べる。決まりは components/chatPlace.ts)。
+ * 受付を開くボタン(#1179)は、右の列の上・たたんだ列・狭い PC の上の1行に置く。人間は「受付ボタンが AI 画面にしかない」と書き、
+ * 置き場は「右の列の上」を選んだ(質問581。左のメニューの「受付と話す」は目に入りにくかった)
  */
 
 /** マウスがこれだけ動いたら、押すのではなく運ぶ操作にする(px) */
@@ -319,6 +321,31 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
   );
 }
 
+/**
+ * 受付を開け閉めするボタン(#1179)。開いている間は押した印を付け、押すと閉じる。
+ * place: top = 右の列の上(横長)・side = たたんだ列(縦書き)・strip = 狭い PC の上の1行の右
+ */
+function ChatButton({ place }: { place: "top" | "side" | "strip" }) {
+  const open = useChatOpen();
+  return (
+    <button
+      type="button"
+      className={place === "side" ? "rail-chat-side" : `rail-chat rail-chat-${place}`}
+      aria-label="受付と話す"
+      aria-pressed={open}
+      title={open ? "受付を閉じる" : "受付と話す"}
+      onClick={() => toggleChat()}
+    >
+      {place !== "side" && (
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 5h16v11h-9l-4 3.5V16H4z" />
+        </svg>
+      )}
+      {place === "top" ? "受付と話す" : "受付"}
+    </button>
+  );
+}
+
 /** 広い画面の右の列 */
 function Rail() {
   const t = useToday(true);
@@ -345,6 +372,7 @@ function Rail() {
   if (!open || yields) {
     return (
       <aside className="today-rail closed" aria-label="今日のタイムライン(たたんである)">
+        <ChatButton place="side" />
         <button
           type="button"
           className="rail-reopen"
@@ -362,6 +390,9 @@ function Rail() {
   }
   return (
     <aside className="today-rail" aria-label="今日のタイムライン">
+      <div className="rail-chat-row">
+        <ChatButton place="top" />
+      </div>
       <div className="rail-head">
         <span className="rail-title">{t.date ? dayTitle(t.date) : "今日"}</span>
         <Link href="/timeline?mode=day" className="rail-link">
@@ -376,8 +407,8 @@ function Rail() {
   );
 }
 
-/** 狭い画面とスマホの1行。押すと、下から今日のタイムラインが開く */
-function Strip() {
+/** 狭い画面とスマホの1行。押すと、下から今日のタイムラインが開く。PC は右に受付のボタンを置く(スマホは右下の丸いボタン) */
+function Strip({ phone }: { phone: boolean }) {
   const t = useToday(true);
   const [sheet, setSheet] = useState(false);
   useEffect(() => {
@@ -393,11 +424,14 @@ function Strip() {
   const text = !t.ready ? "今日の予定" : parts.length ? parts.join(" ・ ") : t.blocks.length ? "今日の時間の予定は、もうありません" : "今日の時間の予定はありません";
   return (
     <>
-      <button type="button" className="today-strip" onClick={() => setSheet(true)} aria-haspopup="dialog">
-        <span className="today-strip-label">今日</span>
-        <span className="today-strip-text">{text}</span>
-        {t.allDay.length > 0 && <span className="today-strip-n">終日 {t.allDay.length}</span>}
-      </button>
+      <div className="today-strip-row">
+        <button type="button" className="today-strip" onClick={() => setSheet(true)} aria-haspopup="dialog">
+          <span className="today-strip-label">今日</span>
+          <span className="today-strip-text">{text}</span>
+          {t.allDay.length > 0 && <span className="today-strip-n">終日 {t.allDay.length}</span>}
+        </button>
+        {!phone && <ChatButton place="strip" />}
+      </div>
       {sheet && (
         <>
           <div className="tray-sheet-backdrop" onClick={() => setSheet(false)} />
@@ -434,5 +468,5 @@ export function TodayStrip() {
   const wide = useMedia(WIDE_MQ);
   const phone = useMedia(PHONE_MQ);
   if (railHidden(pathname) || wide === null || (wide && !phone)) return null;
-  return <Strip />;
+  return <Strip phone={!!phone} />;
 }
