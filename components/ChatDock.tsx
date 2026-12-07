@@ -4,13 +4,16 @@
  * 受付のチャット(#1156)を、どの画面からでも開く(#1170)。人間は「受付チャットをアプリのどこからでも使えるようにしてほしい」と書いた。
  *
  * - 窓は1つだけ置く(画面ごとに置くと、同じ話を2つの窓が読み書きする)。AI 画面の PC の「受付」も、この窓を開く
- * - PC: サイドバーの「受付と話す」で、右側に重ねる窓を開く。開いたままにすると、画面を移っても・読み直しても開いたまま
+ * - PC: サイドバーの「受付と話す」で開く。開いたままにすると、画面を移っても・読み直しても開いたまま
+ * - PC の置き場所(#1178。決まりは components/chatPlace.ts): 幅 1180px 以上は、本文の右の列(今日の予定と同じ所)。
+ *   それより狭い PC は、右側に重ねる窓
  * - スマホ: 右下の丸いボタンで、画面いっぱいの窓を開く(× で閉じる)。画面を覆うので、読み直した時は閉じておく
  * - スマホの AI 画面には「受付」のタブがあるので、右下のボタンは出さない
  */
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import ChatPanel from "./ChatPanel";
+import { chatPlace, PANE_MQ } from "./chatPlace";
 import { PHONE_MQ } from "./phone";
 import { KeyboardInset } from "./useKeyboardInset";
 
@@ -44,19 +47,28 @@ const isPhone = () => window.matchMedia(PHONE_MQ).matches;
 export default function ChatDock() {
   const pathname = usePathname();
   const [phone, setPhone] = useState(false);
+  const [roomy, setRoomy] = useState(false);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia(PHONE_MQ);
-    const sync = () => setPhone(mq.matches);
+    const pane = window.matchMedia(PANE_MQ);
+    const sync = () => {
+      setPhone(mq.matches);
+      setRoomy(pane.matches);
+    };
     sync();
     mq.addEventListener("change", sync);
+    pane.addEventListener("change", sync);
     try {
       if (!mq.matches && localStorage.getItem(OPEN_KEY) === "on") setOpen(true);
     } catch {
       // 覚えていなくても、押せば開く
     }
-    return () => mq.removeEventListener("change", sync);
+    return () => {
+      mq.removeEventListener("change", sync);
+      pane.removeEventListener("change", sync);
+    };
   }, []);
 
   useEffect(() => {
@@ -99,7 +111,7 @@ export default function ChatDock() {
         <>
           {/* スマホはキーボードの高さだけ窓を縮める(書く欄がキーボードに隠れないように) */}
           {phone && <KeyboardInset />}
-          <ChatPanel phone={phone} overlay onClose={() => toggleChat(false)} />
+          <ChatPanel phone={phone} place={chatPlace(phone, roomy)} onClose={() => toggleChat(false)} />
         </>
       )}
     </>

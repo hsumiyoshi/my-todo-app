@@ -7,11 +7,11 @@
  * 見本の数字と口座の番号は作り物
  */
 import "./setup";
-import { test, afterEach } from "node:test";
+import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { boardFrom, dealsFrom, decimalsOf, equityFrom, maskDigits, notesFrom, parseCsv, reviewsFrom, serverTimeToUtc, summaryFrom, tradesFrom } from "../lib/trade/model";
-import { LIMIT_PER_MIN, readSummary, readTrades, resetTradeCache, setTradeFetch, tradeConfig, TradeError } from "../lib/trade/client";
+import { LIMIT_PER_MIN, readNotes, readSummary, readTrades, resetTradeCache, setTradeFetch, tradeConfig, TradeError } from "../lib/trade/client";
 import { chartRange, holdLabel, orderLabel, priceText, signed, tradeStats } from "../components/tradeFormat";
 import { GET as tradeRoute } from "../app/api/trade/[part]/route";
 
@@ -166,7 +166,59 @@ test("鍵が合わない時は、1分たつまで打ち直さない。道が無�
   await assert.rejects(readSummary(t), /見る道がまだ有りません/);
   resetTradeCache();
   setTradeFetch((_url, init) => new Promise((_ok, ng) => init.signal?.addEventListener("abort", () => ng(new Error("aborted")))));
-  await assert.rejects(readSummary(t), (e: TradeError) => e.status === 504 && /10秒で答えませんでした/.test(e.message));
+  // 休んでいたサーバーは、起きるまで10〜40秒かかる(#1176)。口座は30秒、ほかは20秒まで待ち、休んでいた印を付ける
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let done: TradeError | null = null;
+    const summary = readSummary(t).catch((e: TradeError) => (done = e));
+    mock.timers.tick(29_999);
+    await Promise.resolve();
+    assert.equal(done, null, "30秒までは待つ");
+    mock.timers.tick(1);
+    await summary;
+    assert.ok(done && (done as TradeError).status === 504 && (done as TradeError).waking && /30秒で答えませんでした/.test((done as TradeError).message));
+    resetTradeCache();
+    const notes = readNotes(t).catch((e: TradeError) => e);
+    mock.timers.tick(20_000);
+    const e2 = (await notes) as TradeError;
+    assert.ok(e2.status === 504 && e2.waking && /20秒で答えませんでした/.test(e2.message), "相場の様子は20秒");
+    resetTradeCache();
+    const trades = readTrades(90, t).catch((e: TradeError) => e);
+    mock.timers.tick(20_000);
+    const e3 = (await trades) as TradeError;
+    assert.ok(e3.status === 504 && /20秒で答えませんでした/.test(e3.message), "売買の記録(約定と見解)も20秒");
+  } finally {
+    mock.timers.reset();
+  }
+  // 起ききる前は、つなぎの所が 503 を返す。休んでいた印を付ける。前に読んだ物があれば、それを返す
+  resetTradeCache();
+  mockServer(() => new Response("starting", { status: 503 }));
+  await assert.rejects(readSummary(t), (e: TradeError) => e.status === 503 && e.waking && /起きる途中/.test(e.message));
+  // 前に読んだ物があれば、起きる途中の 503 の時は、それを返す(画面は前の物を出したまま)
+  resetTradeCache();
+  mockServer(() => Response.json({ received: true, account: { login: "10000123" } }));
+  await readSummary(t);
+  mockServer(() => new Response("starting", { status: 503 }));
+  const old = await readSummary(t + 31_000);
+  assert.equal(old.stale, true);
+  // ほかの失敗(500 など)には、休んでいた印を付けない
+  resetTradeCache();
+  mockServer(() => new Response("boom", { status: 500 }));
+  await assert.rejects(readSummary(t), (e: TradeError) => e.status === 502 && !e.waking);
+});
+
+test("#1176 画面の口: 休んでいたサーバーが起きる途中の時は、waking を返す(画面が少し待って読み直す)", async () => {
+  const req = (path: string) => new NextRequest(`http://localhost${path}`);
+  const ctx = (part: string) => ({ params: Promise.resolve({ part }) });
+  process.env.DUO_VIEW_KEY = "k";
+  mockServer(() => new Response("starting", { status: 503 }));
+  const r = await tradeRoute(req("/api/trade/summary"), ctx("summary"));
+  assert.equal(r.status, 503);
+  assert.deepEqual(await r.json(), { error: "サーバーが起きる途中でした(使わない間は休んでいます)", waking: true });
+  resetTradeCache();
+  mockServer(() => new Response("boom", { status: 500 }));
+  const r2 = await tradeRoute(req("/api/trade/summary"), ctx("summary"));
+  assert.equal(((await r2.json()) as { waking?: boolean }).waking, undefined, "ほかの失敗には付けない");
 });
 
 test("画面の口: 人間だけ。つないでいるかを返す。知らない部分は404。読んだ物を返す", async () => {

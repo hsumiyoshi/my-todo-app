@@ -2857,6 +2857,20 @@ const MUTANTS = [
   ["lib/three/overview.ts", "  if (!evening || weekStart === date) {", "  if (true) {", "#1164: 日曜でない夜にも、今週の目標を出す"],
   ["lib/three/store.ts", "goalWeekOf(period) !== period)) {", "false)) {", "#1164: 日曜でない日付の目標も受ける"],
   ["lib/three/schema.ts", "WHERE kind = 'week' AND strftime('%w', period) = '1'", "WHERE kind = 'week' AND strftime('%w', period) = '9'", "#1164: 月曜の日付で残した目標を、日曜へ移さない"],
+  ["lib/trade/client.ts", "const r = await read(\"/v/state\", TTL.state, 30_000, now);", "const r = await read(\"/v/state\", TTL.state, 10_000, now);", "#1176: 口座を10秒で諦め、休んでいたサーバーが起きる前に失敗にする"],
+  ["lib/trade/client.ts", "const r = await read(\"/v/notes\", TTL.notes, 20_000, now);", "const r = await read(\"/v/notes\", TTL.notes, 10_000, now);", "#1176: 相場の様子を10秒で諦める"],
+  ["lib/trade/client.ts", "TTL.deals, 20_000, now), read(\"/v/reviews\", TTL.reviews, 20_000, now)", "TTL.deals, 10_000, now), read(\"/v/reviews\", TTL.reviews, 10_000, now)", "#1176: 売買の記録を10秒で諦める"],
+  ["lib/trade/client.ts", "休んでいたサーバーが起きる途中かもしれません`, undefined, true);", "休んでいたサーバーが起きる途中かもしれません`, undefined, false);", "#1176: 時間切れに、休んでいた印を付けない"],
+  ["lib/trade/client.ts", "  if (res.status === 503 && !hit) throw", "  if (false) throw", "#1176: 起きる途中の 503 を、ほかの失敗と同じに扱う"],
+  ["lib/trade/client.ts", "  if (res.status === 503 && !hit) throw", "  if (res.status === 503) throw", "#1176: 前に読んだ物があっても、起きる途中の 503 で失敗にする"],
+  ["app/api/trade/[part]/route.ts", "...(e.waking ? { waking: true } : {})", "...({})", "#1176: 画面の口が、休んでいた印を返さない"],
+  ["components/chatPlace.ts", "  if (phone) return \"sheet\";", "  if (false) return \"sheet\";", "#1178: スマホでも、幅が広いと右の列に置く"],
+  ["components/chatPlace.ts", "  return roomy ? \"pane\" : \"drawer\";", "  return \"pane\";", "#1178: 狭い PC も右の列にする"],
+  ["components/chatPlace.ts", "  return roomy ? \"pane\" : \"drawer\";", "  return \"drawer\";", "#1178: 広い PC でも、前のとおり重ねる"],
+  ["components/chatPlace.ts", "  return chatOpen && !both;", "  return chatOpen;", "#1178: 広い画面でも、今日の予定をたたむ"],
+  ["components/chatPlace.ts", "  return chatOpen && !both;", "  return !both;", "#1178: 受付が閉じていても、今日の予定をたたむ"],
+  ["components/chatPlace.ts", "export const PANE_MQ = \"(min-width: 1180px)\";", "export const PANE_MQ = \"(min-width: 1000px)\";", "#1178: 今日の予定が列にならない幅でも、受付を列にする"],
+  ["app/globals.css", "  width: clamp(320px, 30vw, 420px);", "  width: clamp(320px, 45vw, 420px);", "#1178: 受付の列を広げ、本文を狭めすぎる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

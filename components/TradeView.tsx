@@ -13,32 +13,54 @@ import type { BoardSymbol, EquityPoint, MarketNotes, Review, Trade, TradeSummary
  * 買う・売るの案や合図は出さない(サーバーの決まり AD-11)。口座の番号は末尾3桁だけ
  *
  * 軽くする工夫(#1072):
- * - 4つの区画を同時に読みに行き、届いた区画から出す。遅い道(有効証拠金の推移は20秒まで待つ)を、ほかの区画が待たない
+ * - 区画ごとに読み、届いた区画から出す。区画ごとに「読み直す」がある(#1176)
+ * - 口座を先に読み、それから残りの3つを同時に読む(#1176)。二人三脚のサーバーは使わない間は休んでいて、
+ *   起きるまで10〜40秒かかる。前は4つを同時に読みに行き、起きる前に10秒で諦めた区画が「答えませんでした」になった
+ * - 休んでいたサーバーが起きる途中で読めなかった区画は、少し待って1回だけ自動で読み直す(#1176)
  * - つないでいるかは、ページを組み立てるサーバーが渡す(画面から聞きに行く1往復を省く)
  * - 売買の行は、押した行と閉じる行だけを描き直す(行が数百あっても、押すたびに全部を描き直さない)
  */
 
 /** retryIn: サーバーを読む回数の上限で、自動で読み直すまでの秒数(#1100) */
-type Part<T> = { data: T | null; at: number | null; stale: boolean; error: string; retryIn?: number };
+type Part<T> = { data: T | null; at: number | null; stale: boolean; error: string; retryIn?: number; waking?: boolean };
 const EMPTY = { data: null, at: null, stale: false, error: "" };
 /** 上限に当たった区画を、自動で読み直す回数(#1100) */
 export const AUTO_RETRIES = 2;
+/** 休んでいたサーバーが起きる途中で読めなかった時、読み直すまでの待ち(#1176) */
+const WAKE_RETRY_MS = 3000;
 
-async function readPart<T>(part: string, query = ""): Promise<Part<T> & { retryAfter?: number }> {
+async function readPart<T>(part: string, query = ""): Promise<Part<T> & { retryAfter?: number; wakingFail?: boolean }> {
   const res = await fetch(`/api/trade/${part}${query}`).catch(() => null);
-  const body = (await res?.json().catch(() => null)) as { data?: T; at?: number; stale?: boolean; error?: string; retryAfter?: number } | null;
+  const body = (await res?.json().catch(() => null)) as { data?: T; at?: number; stale?: boolean; error?: string; retryAfter?: number; waking?: boolean } | null;
   if (!res?.ok || !body || body.data === undefined)
-    return { ...EMPTY, error: body?.error ?? "読めませんでした。電波を確かめてください", retryAfter: typeof body?.retryAfter === "number" ? body.retryAfter : undefined };
+    return {
+      ...EMPTY,
+      error: body?.error ?? "読めませんでした。電波を確かめてください",
+      retryAfter: typeof body?.retryAfter === "number" ? body.retryAfter : undefined,
+      wakingFail: body?.waking === true,
+    };
   return { data: body.data, at: body.at ?? null, stale: !!body.stale, error: "" };
 }
 
 const tone = (pct: number | null | undefined, warn: number | null | undefined) =>
   typeof pct === "number" && typeof warn === "number" && pct <= warn ? " warn" : "";
 
-function Stale({ p, loading = false }: { p: Part<unknown>; loading?: boolean }) {
+function Stale({ p, loading = false, onRetry }: { p: Part<unknown>; loading?: boolean; onRetry?: () => void }) {
   if (p.retryIn) return <p className="tr-note tr-retry">サーバーを読む回数が上限です(1分に6回まで)。{p.retryIn}秒ほどで、自動で読み直します</p>;
-  if (loading && !p.data) return <p className="tr-note">読んでいます…</p>;
-  if (p.error) return <p className="tr-error">{p.error}</p>;
+  if (p.waking) return <p className="tr-note tr-retry">サーバーが休んでいたので、起きるのを待って読み直しています…</p>;
+  if (loading && !p.data) return <p className="tr-note">読んでいます…(サーバーが休んでいた時は、起きるまで30秒ほどかかります)</p>;
+  if (p.error)
+    return (
+      <p className="tr-error">
+        {p.error}
+        {/* 区画ごとに読み直せる(#1176。前はページの上の「読み直す」で全部を読み直すだけだった) */}
+        {onRetry && !loading && (
+          <button type="button" className="link-btn tr-part-retry" onClick={onRetry}>
+            この区画を読み直す
+          </button>
+        )}
+      </p>
+    );
   if (p.stale) return <p className="tr-note">サーバーを読む回数が上限のため、少し前に読んだ物を出しています</p>;
   return null;
 }
@@ -108,28 +130,56 @@ export default function TradeView({ connected }: { connected: boolean }) {
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
+  /**
+   * 1つの区画を読む。読み終えたら(読めなくても)解ける。
+   * 上限に当たった区画は、空きが出る頃に自動で読み直す(#1100)。休んでいたサーバーが起きる途中で読めなかった区画は、
+   * 少し待って1回だけ読み直す(#1176)
+   */
+  const run = useCallback(
+    <T,>(name: string, query: string, set: React.Dispatch<React.SetStateAction<Part<T>>>, attempt = 0, woke = false): Promise<void> =>
+      new Promise((resolve) => {
+        if (attempt === 0) setWaiting((w) => (w.includes(name) ? w : [...w, name]));
+        void readPart<T>(name, query).then(({ retryAfter, wakingFail, ...p }) => {
+          if (retryAfter && attempt < AUTO_RETRIES) {
+            set((prev) => ({ ...prev, error: "", retryIn: retryAfter, waking: false }));
+            timers.current.push(window.setTimeout(() => void run(name, query, set, attempt + 1, woke).then(resolve), retryAfter * 1000 + 500));
+            return;
+          }
+          if (wakingFail && !woke) {
+            set((prev) => ({ ...prev, error: "", retryIn: undefined, waking: true }));
+            timers.current.push(window.setTimeout(() => void run(name, query, set, attempt + 1, true).then(resolve), WAKE_RETRY_MS));
+            return;
+          }
+          set((prev) => (p.error && prev.data ? { ...prev, error: p.error, retryIn: undefined, waking: false } : p));
+          setWaiting((w) => w.filter((x) => x !== name));
+          resolve();
+        });
+      }),
+    []
+  );
+  const readSection = useCallback(
+    (name: "summary" | "equity" | "trades" | "notes"): Promise<void> => {
+      if (name === "summary") return run<TradeSummary>("summary", "", setSummary);
+      if (name === "equity") return run<EquityPoint[]>("equity", "?days=30", setEquity);
+      if (name === "trades") return run<{ trades: Trade[]; weeks: Review[] }>("trades", "", setTrades);
+      return run<MarketNotes>("notes", "", setNotes);
+    },
+    [run]
+  );
+
   const load = useCallback(() => {
     if (!connected) return;
     // 届いた区画から出す。読み直しの時は、新しい物が届くまで前の物を出したままにする。
     // 読めなかった時も、前に出していた物は消さない(#1100)
     // サーバーを読む回数の上限に当たった区画は、空きが出る頃に自動で読み直す(#1100。前は「1分ほど待って読み直して」と出すだけだった)
-    const run = <T,>(name: string, query: string, set: React.Dispatch<React.SetStateAction<Part<T>>>, attempt = 0) => {
-      if (attempt === 0) setWaiting((w) => [...w, name]);
-      void readPart<T>(name, query).then(({ retryAfter, ...p }) => {
-        if (retryAfter && attempt < AUTO_RETRIES) {
-          set((prev) => ({ ...prev, error: "", retryIn: retryAfter }));
-          timers.current.push(window.setTimeout(() => run(name, query, set, attempt + 1), retryAfter * 1000 + 500));
-          return;
-        }
-        set((prev) => (p.error && prev.data ? { ...prev, error: p.error, retryIn: undefined } : p));
-        setWaiting((w) => w.filter((x) => x !== name));
-      });
-    };
-    run<TradeSummary>("summary", "", setSummary);
-    run<EquityPoint[]>("equity", "?days=30", setEquity);
-    run<{ trades: Trade[]; weeks: Review[] }>("trades", "", setTrades);
-    run<MarketNotes>("notes", "", setNotes);
-  }, [connected]);
+    // 口座を先に読み、サーバーを起こしてから、残りの3つを同時に読む(#1176)。待っている印は、はじめに4つとも付ける
+    setWaiting(["summary", "equity", "trades", "notes"]);
+    void readSection("summary").then(() => {
+      void readSection("equity");
+      void readSection("trades");
+      void readSection("notes");
+    });
+  }, [connected, readSection]);
   useEffect(() => {
     load();
   }, [load]);
@@ -175,7 +225,7 @@ export default function TradeView({ connected }: { connected: boolean }) {
                 口座 {a?.login ?? ""}
                 {summary.at && <span className="tr-at">{jstShort(new Date(summary.at).toISOString())} に読んだ</span>}
               </h2>
-              <Stale p={summary} loading={waiting.includes("summary")} />
+              <Stale p={summary} loading={waiting.includes("summary")} onRetry={() => void readSection("summary")} />
               {s && !s.received && <p className="tr-note">サーバーに、口座の便りがまだ届いていません</p>}
               {a && (
                 <>
@@ -225,7 +275,7 @@ export default function TradeView({ connected }: { connected: boolean }) {
 
             <section className="tr-card" aria-label="有効証拠金の推移">
               <h2 className="tr-h2">有効証拠金の推移(30日)</h2>
-              <Stale p={equity} loading={waiting.includes("equity")} />
+              <Stale p={equity} loading={waiting.includes("equity")} onRetry={() => void readSection("equity")} />
               {equity.data && <TradeChart points={equity.data} floors={floors} />}
             </section>
 
@@ -282,7 +332,7 @@ export default function TradeView({ connected }: { connected: boolean }) {
 
             <section className="tr-card" aria-label="売買の記録">
               <h2 className="tr-h2">売買の記録(90日)</h2>
-              <Stale p={trades} loading={waiting.includes("trades")} />
+              <Stale p={trades} loading={waiting.includes("trades")} onRetry={() => void readSection("trades")} />
               {stats && (
                 <p className="tr-meta">
                   閉じた売買 {stats.count}回(勝ち {stats.wins}・負け {stats.losses})・合計 <b className={stats.total < 0 ? "neg" : stats.total > 0 ? "pos" : ""}>{signed(stats.total)}</b>
@@ -314,7 +364,7 @@ export default function TradeView({ connected }: { connected: boolean }) {
                 相場の様子
                 {notes.data?.updatedAt && <span className="tr-at">{jstShort(notes.data.updatedAt)} に AI が書いた</span>}
               </h2>
-              <Stale p={notes} loading={waiting.includes("notes")} />
+              <Stale p={notes} loading={waiting.includes("notes")} onRetry={() => void readSection("notes")} />
               {notes.data && notes.data.symbols.length === 0 && <p className="tr-empty">会議の情報は、まだありません</p>}
               <div className="tr-notes">
                 {notes.data?.symbols.map((n) => (

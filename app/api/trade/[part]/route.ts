@@ -31,7 +31,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ part
     if (e instanceof TradeError) {
       // 上限の時は、読み直せるまでの秒数も返す(#1100。画面がその頃に自動で読み直す)
       if (e.retryAfter) return NextResponse.json({ error: e.message, retryAfter: e.retryAfter }, { status: e.status, headers: { "Retry-After": String(e.retryAfter) } });
-      return NextResponse.json({ error: e.message }, { status: e.status });
+      // 休んでいたサーバーが起きる途中の時は、その印も返す(#1176。画面が少し待って1回だけ読み直す)
+      return NextResponse.json({ error: e.message, ...(e.waking ? { waking: true } : {}) }, { status: e.status });
     }
     throw e;
   }

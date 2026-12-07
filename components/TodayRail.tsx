@@ -12,6 +12,8 @@ import { toLocalDatetime } from "./TimelinePane";
 import { usePolling } from "./usePolling";
 import { useNow } from "./useNow";
 import { PHONE_MQ } from "./phone";
+import { toggleChat, useChatOpen } from "./ChatDock";
+import { BOTH_MQ, railYields } from "./chatPlace";
 import { DEFAULT_MIN, hm, nowAndNext, railAllDay, railBlocks, railHidden, RAIL_OPEN_KEY, type RailBlock } from "./todayRail";
 import type { ApiTask } from "./types";
 
@@ -21,7 +23,9 @@ import type { ApiTask } from "./types";
  * それより狭い画面とスマホは、本文の上の1行(今と次の予定)。押すと、下から今日のタイムラインが開く。
  * 日のタイムラインの画面では出さない(同じ物が大きく出ている)。
  * 右の列では、マウスで日のタイムラインと同じに動かせる(#1123): 予定を運ぶ・下端を引いて長さを変える・
- * 時刻の無い札を格子へ運んで時刻を付ける。下からの欄(スマホ)は、これまでどおり見るだけ
+ * 時刻の無い札を格子へ運んで時刻を付ける。下からの欄(スマホ)は、これまでどおり見るだけ。
+ * 右の列は、受付(#1178)と場所を分け合う。受付を開いている間は細くたたみ、押すと受付を閉じて開く
+ * (幅 1600px 以上は両方並べる。決まりは components/chatPlace.ts)
  */
 
 /** マウスがこれだけ動いたら、押すのではなく運ぶ操作にする(px) */
@@ -319,6 +323,10 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
 function Rail() {
   const t = useToday(true);
   const [open, setOpen] = useState(true);
+  const chatOpen = useChatOpen();
+  const both = useMedia(BOTH_MQ);
+  // 受付に場所を譲っている間は、たたんだ事を端末に覚えない(受付を閉じると、元に戻る)
+  const yields = railYields(chatOpen, !!both);
   useEffect(() => {
     try {
       if (localStorage.getItem(RAIL_OPEN_KEY) === "0") setOpen(false);
@@ -334,10 +342,19 @@ function Rail() {
       // 覚えられない時は、今だけ切り替える
     }
   };
-  if (!open) {
+  if (!open || yields) {
     return (
       <aside className="today-rail closed" aria-label="今日のタイムライン(たたんである)">
-        <button type="button" className="rail-reopen" onClick={() => toggle(true)} aria-label="今日のタイムラインを開く">
+        <button
+          type="button"
+          className="rail-reopen"
+          onClick={() => {
+            if (yields) toggleChat(false);
+            toggle(true);
+          }}
+          aria-label={yields ? "受付を閉じて、今日のタイムラインを開く" : "今日のタイムラインを開く"}
+          title={yields ? "受付を閉じて、今日の予定を出す" : undefined}
+        >
           今日の予定
         </button>
       </aside>

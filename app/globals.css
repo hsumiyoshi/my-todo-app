@@ -9651,7 +9651,7 @@ body:has(.ai-page textarea:focus) .add-fab {
   overflow: hidden;
   padding-bottom: 0;
 }
-/* PC: AI の列の幅を変えないよう、列に足さずに右側へ重ねる(列に足すと、1280px で AI の列が約150px になり題名が消えた)。
+/* 幅 1180px より狭い PC: 列に足さずに右側へ重ねる(本文が狭くなりすぎる)。
    モーダル(100)とトーストより下に置く */
 .ai-col.ai-chat.drawer {
   position: fixed;
@@ -9666,6 +9666,19 @@ body:has(.ai-page textarea:focus) .add-fab {
   border-radius: 12px;
   background: var(--bg);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+}
+/* 幅 1180px 以上の PC: 本文と今日の予定の間の列に置く(#1178。components/chatPlace.ts)。重ねずに本文を狭める。
+   前は重ねていて、AI 画面で開くと開発 AI の列が隠れた。今日の予定の列と同じく上に留め、話の欄だけを送る */
+.ai-col.ai-chat.pane {
+  width: clamp(320px, 30vw, 420px);
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  max-height: none;
+  padding: 4px 12px 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
 }
 .ai-chat-head {
   display: flex;
@@ -14560,6 +14573,7 @@ button.rail-block:hover {
 }
 @media print {
   .today-rail,
+  .ai-chat.pane,
   .today-strip {
     display: none;
   }
@@ -16451,6 +16465,11 @@ span.three-title {
   margin: 0;
   font-size: var(--fs-sm);
   color: var(--danger);
+}
+/* 区画ごとの「この区画を読み直す」(#1176) */
+.tr-part-retry {
+  margin-left: 8px;
+  white-space: nowrap;
 }
 .tr-card {
   min-width: 0;

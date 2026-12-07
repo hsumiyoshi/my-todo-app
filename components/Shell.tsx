@@ -36,11 +36,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </main>
+      {/* 受付のチャット(#1170)。どの画面からも開く。PC はサイドバー、スマホは右下のボタンから。
+          PC は本文と今日の予定の間の列に置く(#1178)ので、ここに並べる */}
+      <ChatDock />
       <TodayRail />
       <MobileNav />
       <CaptureFab />
-      {/* 受付のチャット(#1170)。どの画面からも開く。PC はサイドバー、スマホは右下のボタンから */}
-      <ChatDock />
       <MobileQuickAdd />
       <QuickAddDialog />
       <ToastHost />
