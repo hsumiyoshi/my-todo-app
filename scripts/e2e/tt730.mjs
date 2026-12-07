@@ -96,6 +96,9 @@ try {
   await week.getByRole("button", { name: "決めた" }).click();
   check("week: 決めた hides the section", (await p.locator(".three-week").count()) === 0);
   check("week: the goals stay as one line under the heading", ((await card.locator(".three-goals").textContent()) ?? "").includes("TT730 家を片付ける"));
+  // 決めた後も、今年と今週の目標をテーマごとに並べて残す(#1171)
+  const homeGoals = ((await card.locator(".three-goals-row", { hasText: "TT730家" }).textContent()) ?? "").replace(/\s+/g, " ");
+  check("week: this year's and this week's goals stay side by side after 決めた", homeGoals.includes("今年: TT730 家を片付ける") && homeGoals.includes("今週: TT730 家を片付ける"), homeGoals);
 
   // 3. 並べ替え・替える・外す・足す
   await rows.nth(1).getByRole("button", { name: "2番目を上へ" }).click();
@@ -133,6 +136,10 @@ try {
   await p.locator(".time-block.draft").nth(2).waitFor({ timeout: 10_000 }).catch(() => {});
   const drafts = (await p.locator(".time-block.draft .block-title").allTextContents()).map((t) => t.trim());
   check("fill: the timeline opens the fill with the three first", made.every((t, i) => (drafts[i] ?? "").includes(t.title)), JSON.stringify(drafts.slice(0, 4)));
+  // ほかの画面の上の1行にも、今週の目標を出す(#1171)
+  const bannerGoals = p.locator(".three-banner .three-banner-goals");
+  await bannerGoals.waitFor({ timeout: 10_000 }).catch(() => {});
+  check("banner: other screens show this week's goals in the one line", ((await bannerGoals.textContent().catch(() => "")) ?? "").includes("今週: TT730 家を片付ける"));
   await p.goto(`${B}/`);
   await card.locator(".three-check").first().waitFor({ timeout: 10_000 });
   await card.getByRole("button", { name: "決め直す" }).click();
