@@ -82,6 +82,13 @@ try {
   check("week: the week goal section is shown on the first morning of the week", await week.isVisible());
   const homeRow = week.locator(".three-week-theme", { hasText: "TT730家" });
   check("week: the yearly goal is shown next to the theme", ((await homeRow.locator(".three-week-year").textContent()) ?? "").includes("TT730 家を片付ける"));
+  // 候補の元のタスクは、「中身」で窓を開いて確かめられる(#1169)。札は押さないので、目標は決まらない
+  await homeRow.getByRole("button", { name: /棚を買うの中身を見る$/ }).click();
+  await p.locator(".task-modal").waitFor({ timeout: 10_000 });
+  check("week: 中身 opens the candidate's task", (await p.locator(".task-modal .title-input").inputValue()).includes("棚を買う"));
+  await p.locator(".modal-close").first().click();
+  await p.locator(".task-modal").waitFor({ state: "detached", timeout: 10_000 });
+  check("week: opening a candidate does not choose it", (await homeRow.locator(".three-week-set").count()) === 0);
   await homeRow.getByRole("button", { name: "TT730 家を片付ける" }).click();
   await homeRow.locator(".three-week-set").waitFor({ timeout: 10_000 });
   check("week: choosing a candidate sets the goal", ((await homeRow.locator(".three-week-set").textContent()) ?? "").includes("今週: TT730 家を片付ける"));

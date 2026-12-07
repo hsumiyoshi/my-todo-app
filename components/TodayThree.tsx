@@ -502,6 +502,18 @@ function Close({ d, reload }: { d: ThreeOverview; reload: () => void }) {
   );
 }
 
+/**
+ * 候補や決めた目標の元のタスクを、タスクの窓で開く(#1169)。人間は「タスク名からだと思い出せない場合があるので、
+ * タスクモーダルを開けるようにしてほしい」と書いた。候補の札を押すと目標に決まるので、開く印は札の横に分けて置く
+ */
+function Peek({ id, text }: { id: string; text: string }) {
+  return (
+    <button type="button" className="link-btn three-week-peek" aria-label={`${text}の中身を見る`} onClick={() => openTask(id)}>
+      中身
+    </button>
+  );
+}
+
 /** 週の始め(日曜。夜も)から「決めた」まで: 先週の結果と、テーマごとに今週の目標を1つ押す */
 function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void; onHide: (scope: "week" | "today") => void }) {
   const wp = d.weekPrompt!;
@@ -540,6 +552,7 @@ function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void
             {current && (
               <span className="three-week-set">
                 今週: {current.text}
+                {current.taskId && <Peek id={current.taskId} text={current.text} />}
                 <button type="button" className="link-btn" onClick={() => void save(t.id, { text: "" })}>
                   外す
                 </button>
@@ -548,9 +561,12 @@ function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void
             {!current && (
               <span className="three-week-cands">
                 {cands.map((c) => (
-                  <button key={`${c.from}-${c.text}`} type="button" className="chip-btn" onClick={() => void save(t.id, c)}>
-                    {c.text}
-                  </button>
+                  <span key={`${c.from}-${c.text}`} className="three-week-cand">
+                    <button type="button" className="chip-btn" onClick={() => void save(t.id, c)}>
+                      {c.text}
+                    </button>
+                    {c.taskId && <Peek id={c.taskId} text={c.text} />}
+                  </span>
                 ))}
                 <input
                   type="text"

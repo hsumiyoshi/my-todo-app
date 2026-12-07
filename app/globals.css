@@ -15523,6 +15523,18 @@ span.three-title {
 .three-week-input {
   flex: 1 1 10em;
 }
+/* 候補の札と、元のタスクを開く「中身」(#1169)。折り返す時も、札と「中身」は離さない */
+.three-week-cand {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+.three-week-peek {
+  min-height: 32px;
+  margin-left: 4px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
 .year-goal-row {
   display: flex;
   flex-wrap: wrap;
