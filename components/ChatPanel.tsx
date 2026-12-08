@@ -13,6 +13,8 @@
  * - どの画面からも開く窓(#1170。components/ChatDock.tsx)は onClose で閉じる(Esc でも閉じる)。
  *   PC は本文の右の列(pane。#1178)か、狭い PC は右側に重ねる窓(drawer)。スマホは画面いっぱいに重ねる(sheet)
  * - 発言に写真を添えられる(#1177)。頼む欄の写真(#427)と同じく、縮めてから本文と一緒に1回で送る。PC は貼り付けでも添えられる
+ * - よく頼む事を「頼み」として名前と手順で残す(#1225)。上の「頼み」で足す・直す・消す。
+ *   書く欄の上のボタンを押すと、頼みの名前を送る(書きかけの文は残す)。受付が出す頼みの札は、押すと登録する
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -57,13 +59,27 @@ type ChatItem =
       applied: boolean;
       dismissed: boolean;
       at: string;
-    };
+    }
+  | { kind: "skill"; id: number; name: string; steps: string; oldSteps: string | null; applied: boolean; dismissed: boolean; at: string };
+interface SkillView {
+  id: number;
+  name: string;
+  steps: string;
+}
+interface SkillLimits {
+  name: number;
+  steps: number;
+  max: number;
+}
 interface ChatState {
   conversation: { id: number; startedAt: string; items: ChatItem[] } | null;
   previous: { id: number; startedAt: string; items: ChatItem[] } | null;
   key: { set: boolean; source: "env" | "screen" | null; setAt: string | null };
   spend: { usd: number; cap: number; stopped: boolean; calls: number };
   live: { conversationId: number | null; since: string; text: string; tool: string | null } | null;
+  /** 登録した頼み(#1225) */
+  skills?: SkillView[];
+  skillLimits?: SkillLimits;
 }
 
 const DRAFT_KEY = "todo:chat-draft";
@@ -71,7 +87,11 @@ const TOOL_LABEL: Record<string, string> = {
   search_tasks: "タスクを探しています…",
   get_task: "タスクを読んでいます…",
   propose_task: "札を書いています…",
+  get_skill: "頼みを読んでいます…",
+  propose_skill: "頼みの札を書いています…",
 };
+/** 字の数(サーバーと同じく、絵文字も1字に数える) */
+const chars = (s: string) => Array.from(s.trim()).length;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 function when(iso: string): string {
@@ -149,6 +169,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const [notices, setNotices] = useState<string[]>([]);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [showKey, setShowKey] = useState(false);
+  const [showSkills, setShowSkills] = useState(false);
   const picks = usePhotoPicks();
   const logRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -191,10 +212,11 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   };
 
-  const send = async () => {
-    const t = text.trim();
-    const photos = picks.items.length;
-    if ((!t && !photos) || sending || picks.busy || picks.over) return;
+  /** skillName を渡すと、頼みの名前だけを送る(#1225)。書きかけの文と写真は残す */
+  const send = async (skillName?: string) => {
+    const t = skillName ?? text.trim();
+    const photos = skillName ? 0 : picks.items.length;
+    if ((!t && !photos) || sending || (!skillName && (picks.busy || picks.over))) return;
     setSending(true);
     setPendingText([t, photos ? `(写真 ${picks.count}枚)` : ""].filter(Boolean).join("\n"));
     setLiveText("");
@@ -218,8 +240,10 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
         throw new Error(data.error ?? `送れませんでした(${res.status})`);
       }
       accepted = true;
-      changeText("");
-      picks.clear();
+      if (!skillName) {
+        changeText("");
+        picks.clear();
+      }
       await readEvents(res, (type, d) => {
         if (type === "delta") {
           setLiveText((s) => s + String(d.text ?? ""));
@@ -276,11 +300,18 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       return t?.seq ? `#${t.seq} を直しました` : "直しました";
     });
   const dismiss = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "dismiss" }, () => null);
+  const saveSkill = (id: number) =>
+    act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "save" }, (data) => {
+      const s = data.skill as { name?: string } | undefined;
+      return s?.name ? `頼み『${s.name}』を登録しました` : "頼みを登録しました";
+    });
   const newTalk = () => act("new", "/api/chat/new", {}, () => "新しい話にしました");
 
   const keyMissing = state && !state.key.set;
   const stopped = !!state?.spend.stopped;
-  const canSend = (!!text.trim() || picks.items.length > 0) && !picks.busy && !picks.over && !sending && !elsewhere && !keyMissing && !stopped;
+  const canTalk = !sending && !elsewhere && !keyMissing && !stopped;
+  const canSend = (!!text.trim() || picks.items.length > 0) && !picks.busy && !picks.over && canTalk;
+  const skills = state?.skills ?? [];
   const live = sending ? liveText : (state?.live?.text ?? "");
   const liveTool = sending ? tool : (state?.live?.tool ?? null);
   const writing = sending || elsewhere;
@@ -294,15 +325,23 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       }}
     >
       <div className="ai-chat-head">
-        <h2 className="ai-col-title">受付</h2>
-        {state && (
-          <span className={`ai-chat-spend${stopped ? " over" : ""}`} title={`今月 ${state.spend.calls}回`}>
-            今月 {state.spend.usd.toFixed(2)} / {state.spend.cap} ドル
-          </span>
-        )}
+        {/* 題と今月の費用は縦に重ねる(#1225 で「頼み」を足し、スマホの幅で × が2行目へ落ちたため) */}
+        <div className="ai-chat-titles">
+          <h2 className="ai-col-title">受付</h2>
+          {state && (
+            <span className={`ai-chat-spend${stopped ? " over" : ""}`} title={`今月 ${state.spend.calls}回`}>
+              今月 {state.spend.usd.toFixed(2)} / {state.spend.cap} ドル
+            </span>
+          )}
+        </div>
         <button type="button" className="btn small" onClick={() => void newTalk()} disabled={writing || busyIds.has("new") || !state?.conversation}>
           新しい話
         </button>
+        {state && (
+          <button type="button" className="btn small" aria-expanded={showSkills} onClick={() => setShowSkills((v) => !v)}>
+            頼み
+          </button>
+        )}
         {state?.key.set && state.key.source === "screen" && (
           <button type="button" className="btn small" aria-expanded={showKey} onClick={() => setShowKey((v) => !v)}>
             鍵
@@ -316,12 +355,15 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       </div>
       {failed && !state && <div className="ai-empty">読み込めませんでした。電波の良い所で開き直してください</div>}
       {(keyMissing || showKey) && <KeyBox onDone={() => (setShowKey(false), void load())} hasKey={!!state?.key.set} />}
+      {showSkills && state && (
+        <SkillBox skills={skills} limits={state.skillLimits ?? { name: 20, steps: 1000, max: 20 }} onChanged={() => void load()} onClose={() => setShowSkills(false)} />
+      )}
       <div ref={logRef} className="ai-chat-log" onScroll={onScroll} aria-live="polite">
         {state?.previous && state.previous.items.length > 0 && (
           <div className="ai-chat-prev">
             <div className="ai-chat-divider">前の話({when(state.previous.startedAt)}〜)</div>
             {state.previous.items.map((it) => (
-              <Item key={`p-${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onDismiss={dismiss} />
+              <Item key={`p-${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onSave={saveSkill} onDismiss={dismiss} />
             ))}
             <div className="ai-chat-divider">ここから新しい話</div>
           </div>
@@ -332,7 +374,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           </div>
         )}
         {items.map((it) => (
-          <Item key={`${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onDismiss={dismiss} />
+          <Item key={`${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onSave={saveSkill} onDismiss={dismiss} />
         ))}
         {pendingText && (
           <div className="ai-msg me ai-chat-msg">
@@ -365,6 +407,23 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       </div>
       <div className="ai-chat-compose">
         {stopped && <div className="ai-chat-notice">今月の上限({state?.spend.cap}ドル)に近いので止めています。来月の1日に戻ります。自分の発言をタスクにする事はできます</div>}
+        {skills.length > 0 && (
+          <div className="ai-chat-skill-chips" role="group" aria-label="登録した頼み(押すと名前を送る)">
+            {skills.map((sk) => (
+              <button
+                key={sk.id}
+                type="button"
+                className="ai-chat-skill-chip"
+                disabled={!canTalk}
+                title={sk.steps}
+                onClick={() => void send(sk.name)}
+                onPointerDown={(e) => e.preventDefault()}
+              >
+                {sk.name}
+              </button>
+            ))}
+          </div>
+        )}
         <PhotoThumbs picks={picks} />
         <AutoTextarea
           value={text}
@@ -399,6 +458,7 @@ function Item({
   onLine,
   onCard,
   onApply,
+  onSave,
   onDismiss,
 }: {
   it: ChatItem;
@@ -406,6 +466,7 @@ function Item({
   onLine: (id: number) => void;
   onCard: (id: number) => void;
   onApply: (id: number) => void;
+  onSave: (id: number) => void;
   onDismiss: (id: number) => void;
 }) {
   if (it.kind === "human")
@@ -442,6 +503,46 @@ function Item({
         </div>
       </div>
     );
+  if (it.kind === "skill") {
+    // 頼みの札(#1225)。同じ名前があれば、手順を「前 → 後」で見比べてから押す
+    const key = `card-${it.id}`;
+    const fix = it.oldSteps !== null;
+    return (
+      <div className={`ai-chat-card skill${it.applied ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
+        <div className="ai-chat-card-head">
+          <span className="ai-chat-card-tag">頼みの札</span>
+          <span className="ai-chat-card-who">『{it.name}』</span>
+        </div>
+        <div className="ai-chat-card-title">{fix ? "頼みを直しますか" : "頼みに登録しますか"}</div>
+        {fix ? (
+          <div className="ai-chat-skill-diff" aria-label="変わる手順">
+            <div className="ai-chat-change-label">前の手順</div>
+            <div className="ai-chat-skill-steps old">{it.oldSteps}</div>
+            <div className="ai-chat-change-label">新しい手順</div>
+            <div className="ai-chat-skill-steps">{it.steps}</div>
+          </div>
+        ) : (
+          <div className="ai-chat-skill-steps">{it.steps}</div>
+        )}
+        <div className="ai-chat-actions">
+          {it.applied ? (
+            <span className="ai-hint">{fix ? "直しました" : "登録しました"}</span>
+          ) : it.dismissed ? (
+            <span className="ai-hint">外しました</span>
+          ) : (
+            <>
+              <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onSave(it.id)}>
+                {fix ? "直す" : "登録する"}
+              </button>
+              <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
+                外す
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
   if (it.kind === "change") {
     const key = `card-${it.id}`;
     return (
@@ -594,6 +695,174 @@ function KeyBox({ onDone, hasKey }: { onDone: () => void; hasKey: boolean }) {
         )}
       </div>
       <div className="ai-hint">鍵の文字は、ここに二度と出しません。チャットやタスクにも書かないでください</div>
+    </div>
+  );
+}
+
+/** 名前と手順の欄(足す・直すで同じ形)。字の数と上限を出し、越えたら目立たせる */
+function SkillFields({
+  name,
+  steps,
+  limits,
+  onName,
+  onSteps,
+  idPrefix,
+}: {
+  name: string;
+  steps: string;
+  limits: SkillLimits;
+  onName: (v: string) => void;
+  onSteps: (v: string) => void;
+  idPrefix: string;
+}) {
+  const n = chars(name);
+  const st = chars(steps);
+  return (
+    <>
+      <label className="ai-chat-skill-field" htmlFor={`${idPrefix}-name`}>
+        <span>名前(送る言葉)</span>
+        <span className={`ai-chat-skill-count${n > limits.name ? " over" : ""}`}>
+          {n}/{limits.name}
+        </span>
+      </label>
+      <input id={`${idPrefix}-name`} type="text" value={name} onChange={(e) => onName(e.target.value)} placeholder="例: 夜の部" autoComplete="off" />
+      <label className="ai-chat-skill-field" htmlFor={`${idPrefix}-steps`}>
+        <span>手順(受付がこのとおりに動く)</span>
+        <span className={`ai-chat-skill-count${st > limits.steps ? " over" : ""}`}>
+          {st}/{limits.steps}
+        </span>
+      </label>
+      <AutoTextarea
+        id={`${idPrefix}-steps`}
+        value={steps}
+        onChange={(e) => onSteps(e.target.value)}
+        placeholder="例: 今日と明日の予定と期限を読む。期限が近い物か、すぐ終わる物を3〜4個選ぶ。重い物は後の日へ動かす案を出す"
+        minHeight={72}
+      />
+    </>
+  );
+}
+
+const fits = (name: string, steps: string, limits: SkillLimits) => chars(name) > 0 && chars(name) <= limits.name && chars(steps) > 0 && chars(steps) <= limits.steps;
+
+/**
+ * 頼みの欄(#1225)。登録した頼みの一覧(直す・消す)と、足す欄。
+ * 消す時は、この欄の中で確かめる(このアプリでは window.confirm が出ない)
+ */
+function SkillBox({ skills, limits, onChanged, onClose }: { skills: SkillView[]; limits: SkillLimits; onChanged: () => void; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [steps, setSteps] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editSteps, setEditSteps] = useState("");
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const call = async (url: string, method: string, body: unknown, done: string): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `できませんでした(${res.status})`);
+      showToast({ text: done });
+      onChanged();
+      return true;
+    } catch (e) {
+      showToast({ text: e instanceof Error ? e.message : "できませんでした", tone: "error" });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const add = async () => {
+    if (await call("/api/chat/skills", "POST", { name, steps }, `頼み『${name.trim()}』を足しました`)) {
+      setName("");
+      setSteps("");
+    }
+  };
+  const startEdit = (s: SkillView) => {
+    setConfirming(null);
+    setEditing(s.id);
+    setEditName(s.name);
+    setEditSteps(s.steps);
+  };
+  const saveEdit = async (id: number) => {
+    if (await call(`/api/chat/skills/${id}`, "PATCH", { name: editName, steps: editSteps }, `頼み『${editName.trim()}』を直しました`)) setEditing(null);
+  };
+  const remove = async (s: SkillView) => {
+    if (await call(`/api/chat/skills/${s.id}`, "DELETE", undefined, `頼み『${s.name}』を消しました`)) setConfirming(null);
+  };
+  const full = skills.length >= limits.max;
+  return (
+    <div className="ai-chat-skills" role="region" aria-label="頼み">
+      <div className="ai-chat-skills-head">
+        <span className="ai-hint">よく頼む事を、名前と手順で残します。名前を送るか、書く欄の上のボタンを押すと、受付が手順どおりに動きます。言い換えでも通じます</span>
+        <button type="button" className="btn small" onClick={onClose}>
+          閉じる
+        </button>
+      </div>
+      {skills.length > 0 && (
+        <ul className="ai-chat-skill-list">
+          {skills.map((s) => (
+            <li key={s.id} className="ai-chat-skill-item">
+              {editing === s.id ? (
+                <div className="ai-chat-skill-form">
+                  <SkillFields name={editName} steps={editSteps} limits={limits} onName={setEditName} onSteps={setEditSteps} idPrefix={`skill-${s.id}`} />
+                  <div className="ai-chat-skill-btns">
+                    <button type="button" className="btn small primary" disabled={busy || !fits(editName, editSteps, limits)} onClick={() => void saveEdit(s.id)}>
+                      直す
+                    </button>
+                    <button type="button" className="btn small" disabled={busy} onClick={() => setEditing(null)}>
+                      やめる
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="ai-chat-skill-name">{s.name}</div>
+                  <div className="ai-chat-skill-steps">{s.steps}</div>
+                  {confirming === s.id ? (
+                    <div className="ai-confirm" role="group" aria-label={`『${s.name}』を消すかの確かめ`}>
+                      <span>『{s.name}』を消しますか。元には戻せません</span>
+                      <span className="ai-chat-skill-btns">
+                        <button type="button" className="btn small danger" disabled={busy} onClick={() => void remove(s)}>
+                          消す
+                        </button>
+                        <button type="button" className="btn small" disabled={busy} onClick={() => setConfirming(null)}>
+                          やめる
+                        </button>
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="ai-chat-skill-btns">
+                      <button type="button" className="btn small" disabled={busy} onClick={() => startEdit(s)}>
+                        直す
+                      </button>
+                      <button type="button" className="btn small" disabled={busy} onClick={() => (setEditing(null), setConfirming(s.id))}>
+                        消す
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {full ? (
+        <div className="ai-hint">頼みは{limits.max}個まで登録できます。足すには、使わない頼みを消してください</div>
+      ) : (
+        <div className="ai-chat-skill-form add">
+          <SkillFields name={name} steps={steps} limits={limits} onName={setName} onSteps={setSteps} idPrefix="skill-new" />
+          <div className="ai-chat-skill-btns">
+            <span className="ai-hint">
+              {skills.length}/{limits.max}個
+            </span>
+            <button type="button" className="btn small primary" disabled={busy || !fits(name, steps, limits)} onClick={() => void add()}>
+              足す
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
