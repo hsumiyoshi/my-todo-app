@@ -217,7 +217,7 @@ test("話しかけ: 人間の発言の頭に【アプリ】の今の日時を付
   assert.equal("tool_choice" in p, false, "Opus 5.5 は道具の強制を断る(auto のまま)");
   assert.deepEqual(
     p.tools.map((t) => t.name),
-    ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "propose_change", "propose_task", "search_tasks", "search_voice"],
+    ["get_day", "get_kakei", "get_lifelog", "get_skill", "get_task", "get_trade", "get_voice", "propose_change", "propose_skill", "propose_task", "search_tasks", "search_voice"],
     "名前の順(毎回同じ並び)"
   );
   assert.equal(p.messages.length, 1);
