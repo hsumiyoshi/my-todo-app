@@ -44,13 +44,58 @@ export const STAGE_LABELS: Record<VoiceStage, string> = {
   merged: "取り込み済み",
 };
 
-/** 要約・まとめの長さの上限 */
-export const MAX_LEN = { title: 80, summary: 2000, digest: 4000 } as const;
+/** 要約・まとめの長さの上限。share(記録庫に渡す週の要点)は3〜6行なので短くする(#1203) */
+export const MAX_LEN = { title: 80, summary: 2000, digest: 4000, share: 1000 } as const;
 
-/** まとめの種類。day: 1日のまとめ / week: 1週の振り返り(月曜〜日曜) */
-export type DigestKind = "day" | "week";
+/**
+ * まとめの種類。day: 1日のまとめ / week: 1週の振り返り(月曜〜日曜) /
+ * share: 記録庫に渡す週の要点(#1203。月曜〜日曜)。週の集計に載り、どの AI も読む。
+ * 人の名前・取引先の名前・金額・番号・家族の言葉を書かない(人間が案 C を選んだ)
+ */
+export type DigestKind = "day" | "week" | "share";
 
-export const DIGEST_LABELS: Record<DigestKind, string> = { day: "1日のまとめ", week: "1週の振り返り" };
+export const DIGEST_LABELS: Record<DigestKind, string> = { day: "1日のまとめ", week: "1週の振り返り", share: "記録庫に渡す週の要点" };
+
+/**
+ * 持ち場ごとの短い引き継ぎ(#1202 の「その2」)。聞き取りAIが毎朝、1日のまとめと一緒に書く。
+ * business は事業AI、dev は開発AI(と、それぞれの作業用の子)だけが、自分宛ての分を読める
+ */
+export type HandoffArea = "business" | "dev";
+
+export const HANDOFF_LABELS: Record<HandoffArea, string> = { business: "事業AIへ", dev: "開発AIへ" };
+
+/** 1日・1つの持ち場あたり。0〜3行(書く事が無い日は書かない) */
+export const HANDOFF_MAX = { lines: 3, chars: 400 } as const;
+
+export interface VoiceHandoff {
+  /** 会話の日(日本時間の YYYY-MM-DD) */
+  day: string;
+  area: HandoffArea;
+  text: string;
+  createdAt: string;
+  /** 宛先の AI が読んだ時刻。書き直すと消える */
+  readAt: string | null;
+}
+
+/** 日ごと・週の合計の、聞き取りの数(#1203) */
+export interface VoiceWeekCounts {
+  conversations: number;
+  /** 録った時間(分) */
+  minutes: number;
+  /** 聞き取りAIが会話から作ったタスク(番号の順)。消したタスクは入れない */
+  tasks: { id: string; seq: number }[];
+  /** Omi の分類(日本語の名前)ごとの会話の数。多い順 */
+  kinds: Record<string, number>;
+}
+
+/** 記録庫の週の集計に添える、聞き取りの数と要点(#1203)。全文・題名・要約・話し手は入れない */
+export interface VoiceWeek {
+  days: (VoiceWeekCounts & { day: string })[];
+  total: VoiceWeekCounts;
+  /** 聞き取りAIが書いた「記録庫に渡す週の要点」。まだ無ければ null */
+  points: { text: string; createdAt: string } | null;
+  method: string;
+}
 
 export interface VoiceDigest {
   id: number;

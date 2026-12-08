@@ -127,7 +127,7 @@ test("置き場は1回だけ読む。無い時と壊れた時は null(集計は�
 const MIN = 60_000;
 const START = Date.parse("2031-03-03T00:00:00+09:00"); // 月曜
 const home = { name: "家", ...at(0, 0), radiusM: 150 };
-const settings = { places: [home], sideJob: { hosts: [], apps: [] }, aiRead: true, weather: false };
+const settings = { places: [home], sideJob: { hosts: [], apps: [] }, aiRead: true, weather: false, voiceShare: true };
 /** from 分から to 分まで、5分ごとに同じ所にいる点 */
 const stay = (fromMin: number, toMin: number, northM: number) => {
   const out = [];
@@ -171,7 +171,7 @@ test("滞在の区間は、真ん中が名札の外の物だけ。区間の端�
 });
 
 test("AI に渡す形にも入る。緯度経度・名前は入らない", () => {
-  const w = forAi(week(stay(120, 150, 2000), { classify: () => "駅", source: "試しの地図" }));
+  const w = forAi(week(stay(120, 150, 2000), { classify: () => "駅", source: "試しの地図" }), true);
   assert.deepEqual(w.days[0].stayKindMin, { 駅: 30 });
   const text = JSON.stringify(w);
   assert.ok(!text.includes(String(BASE.lat).slice(0, 5)) && !text.includes("139.6"), "座標は入らない");

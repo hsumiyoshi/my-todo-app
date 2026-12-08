@@ -35,6 +35,7 @@ const SETTINGS: WeeklySettings = {
   sideJob: { hosts: ["claude.ai", "github.com"], apps: ["Claude"] },
   aiRead: true,
   weather: false,
+  voiceShare: true,
 };
 const input = (over: Partial<WeekInput>): WeekInput => ({
   weekStart: "2031-07-07",
@@ -211,7 +212,7 @@ test("設定: 名札は名前を重ねず、「外」「不明」は使えない
   reset();
   assert.deepEqual(
     getWeeklySettings(),
-    { places: [], sideJob: { hosts: [], apps: [] }, aiRead: true, weather: true },
+    { places: [], sideJob: { hosts: [], apps: [] }, aiRead: true, weather: true, voiceShare: true },
     "AI の口は、人間が止めるまで開いている",
   );
   const s = saveWeeklySettings({

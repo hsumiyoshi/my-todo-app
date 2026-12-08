@@ -79,6 +79,86 @@ function StayKinds({ week }: { week: WeekSummary }) {
   );
 }
 
+/** 分類を「仕事 3・家族 2」の形に */
+const kindsText = (k: Record<string, number>) =>
+  Object.entries(k)
+    .map(([name, n]) => `${name} ${n}`)
+    .join("・");
+
+/**
+ * その週の聞き取り(#1203)。人間が案 C(数と、記録庫に渡す週の要点)を選んだ。
+ * AI に渡すのと同じ物を出す。要点は聞き取りAIの言葉なので、たたんで出す(AI の言葉を先に読まない。#380)
+ */
+function VoiceWeekSection({ week }: { week: WeekSummary }) {
+  const v = week.voice;
+  if (!v) return null;
+  return (
+    <>
+      <h3>聞き取り</h3>
+      <p className="lifelog-note">{v.method}</p>
+      {v.total.conversations === 0 ? (
+        <p className="lifelog-note">この週の聞き取りはありません</p>
+      ) : (
+        <div className="lifelog-week-scroll">
+          <table className="lifelog-week-table lifelog-voice-table" aria-label="聞き取りの会話の数・録った時間・分類・作ったタスク">
+            <thead>
+              <tr>
+                <th>日</th>
+                <th>会話</th>
+                <th>録った時間</th>
+                <th>分類(Omi)</th>
+                <th>作ったタスク</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.days.map((d, i) => {
+                const future = week.days[i]?.future;
+                return (
+                  <tr key={d.day} className={future ? "future" : undefined}>
+                    <th>{dayLabel(d.day)}</th>
+                    <td>{future ? "" : d.conversations}</td>
+                    <td>{future ? "" : hm(d.minutes)}</td>
+                    <td className="lifelog-voice-kinds">{future ? "" : kindsText(d.kinds) || "—"}</td>
+                    <td className="lifelog-voice-taskcell">
+                      {future ? "" : d.tasks.length === 0 ? "—" : (
+                        <span className="lifelog-voice-tasks">
+                          {d.tasks.map((t) => (
+                            <a key={t.id} href={`/tasks/${t.id}`}>
+                              #{t.seq}
+                            </a>
+                          ))}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>合計</th>
+                <td>{v.total.conversations}</td>
+                <td>{hm(v.total.minutes)}</td>
+                <td className="lifelog-voice-kinds">{kindsText(v.total.kinds)}</td>
+                <td>{v.total.tasks.length}件</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <details className="lifelog-voice-points">
+        <summary>記録庫に渡す週の要点(聞き取りAI が書いた)</summary>
+        {v.points ? (
+          <p className="lifelog-voice-points-text">{v.points.text}</p>
+        ) : (
+          <p className="lifelog-note">まだありません。聞き取りAI が、週が明けた月曜の朝に書きます。</p>
+        )}
+        <p className="lifelog-note">人の名前・取引先の名前・金額・番号・家族の言葉は書かない決まりです。聞き違いもあるので、決まった事と言い切りません。</p>
+      </details>
+    </>
+  );
+}
+
 function WeekTables({ week }: { week: WeekSummary }) {
   const days = week.days;
   const apps = Object.keys(week.total.appOpens);
@@ -239,6 +319,8 @@ function WeekTables({ week }: { week: WeekSummary }) {
           </table>
         </div>
       )}
+
+      <VoiceWeekSection week={week} />
     </>
   );
 }
@@ -425,6 +507,13 @@ function TallySettings({ onChanged }: { onChanged: () => void }) {
       </label>
       <p className="lifelog-note">
         見せるのは上の表の数と、名札の名前・アプリ名だけです。位置・URL・題名・場所名・決済・気分は見せません。外すと、AIが読もうとしても断ります。
+      </p>
+      <label className="lifelog-ai-read">
+        <input type="checkbox" checked={settings.voiceShare} onChange={(e) => void save({ voiceShare: e.target.checked })} />
+        聞き取りの数と、記録庫に渡す週の要点も見せる
+      </label>
+      <p className="lifelog-note">
+        見せるのは「聞き取り」の表と、たたんだ要点だけです。会話の全文・題名・要約・話し手は見せません。外すと、AIには聞き取りの分だけ渡しません。
       </p>
 
       <h4>天気</h4>

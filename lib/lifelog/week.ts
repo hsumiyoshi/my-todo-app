@@ -22,6 +22,8 @@ import { getMeta, jstDay, putMeta } from "./store";
 import { distanceM, findStays } from "./trackMap";
 import { placeIndex } from "./places";
 import { readWeather } from "./weather";
+import type { VoiceWeek } from "../voice/model";
+import { voiceWeek } from "../voice/week";
 
 /**
  * 記録庫の週の集計(#448)。人間は毎週、記録を見る前に数を予想し、記録と比べる。比べる表は事業AIが書く。
@@ -58,6 +60,8 @@ const DEFAULT_SETTINGS: WeeklySettings = {
   aiRead: true,
   // 人間が #497 で「天気。…いれといて」と頼んだので、既定で聞く
   weather: true,
+  // 人間が #1203 で案 C(数と、記録庫に渡す週の要点)を選んだので、既定で渡す
+  voiceShare: true,
 };
 /** 名札の半径(m)の範囲 */
 export const PLACE_RADIUS = { min: 30, max: 2000, default: 150 };
@@ -71,6 +75,7 @@ export function getWeeklySettings(): WeeklySettings {
     sideJob: { hosts: s?.sideJob?.hosts ?? [], apps: s?.sideJob?.apps ?? [] },
     aiRead: s?.aiRead ?? DEFAULT_SETTINGS.aiRead,
     weather: s?.weather ?? DEFAULT_SETTINGS.weather,
+    voiceShare: s?.voiceShare ?? DEFAULT_SETTINGS.voiceShare,
   };
 }
 
@@ -142,6 +147,10 @@ export function saveWeeklySettings(input: unknown): WeeklySettings {
   if (o.weather !== undefined) {
     if (typeof o.weather !== "boolean") throw new ValidationError("weather は true か false で送ってください");
     next.weather = o.weather;
+  }
+  if (o.voiceShare !== undefined) {
+    if (typeof o.voiceShare !== "boolean") throw new ValidationError("voiceShare は true か false で送ってください");
+    next.voiceShare = o.voiceShare;
   }
   putMeta(SETTINGS_KEY, next);
   return next;
@@ -274,6 +283,8 @@ export interface WeekInput {
   weather?: Record<string, WeatherDay>;
   /** 長くいた所の種類を当てる(#822)。無ければ、種類の分を出さない */
   stayKind?: { classify: (lat: number, lon: number) => string; source: string };
+  /** その週の聞き取りの数と要点(#1203)。voice.db を読むので、weekSummary が入れる */
+  voice?: VoiceWeek | null;
 }
 
 /** 名札の外で長くいた所の数え方(#822)。AI と人間の画面に、出典と一緒に出す */
@@ -383,6 +394,7 @@ export function buildWeek(input: WeekInput): WeekSummary {
     weekEnd: days[6],
     method: WEEK_METHOD,
     stayKindMethod: input.stayKind ? `${STAY_KIND_METHOD}。地図のデータ: ${input.stayKind.source}。© OpenStreetMap contributors(ODbL)` : null,
+    voice: input.voice ?? null,
     placeNames,
     days: out,
     total,
@@ -493,6 +505,7 @@ export function weekSummary(week?: unknown, now = new Date()): WeekSummary {
     moods,
     weather: readWeather(Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))),
     stayKind: stayKindOf(),
+    voice: voiceWeek(weekStart),
   });
 }
 
@@ -547,16 +560,18 @@ export type AiWeekSummary = Omit<WeekSummary, "days" | "average" | "averageOver"
   averageOver: Omit<WeekSummary["averageOver"], "mood">;
 };
 
-export function forAi(s: WeekSummary): AiWeekSummary {
+/** 聞き取り(#1203)は、人間が「聞き取りを AI に渡す」を止めていれば null にする */
+export function forAi(s: WeekSummary, voiceShare: boolean): AiWeekSummary {
   const { mood: _a, ...average } = s.average;
   const { mood: _b, ...averageOver } = s.averageOver;
   void _a;
   void _b;
-  return { ...s, days: s.days.map(({ mood: _m, ...d }) => (void _m, d)), average, averageOver };
+  return { ...s, days: s.days.map(({ mood: _m, ...d }) => (void _m, d)), average, averageOver, voice: voiceShare ? s.voice : null };
 }
 
 /** AIの読む口(MCP の lifelog_week)。人間が画面で止めていれば断る。気分は渡さない */
 export function aiWeekSummary(week?: unknown, now = new Date()): AiWeekSummary {
-  if (!getWeeklySettings().aiRead) throw new ValidationError("人間が、記録庫の画面で AI の読む口を止めています(集計の設定)");
-  return forAi(weekSummary(week, now));
+  const settings = getWeeklySettings();
+  if (!settings.aiRead) throw new ValidationError("人間が、記録庫の画面で AI の読む口を止めています(集計の設定)");
+  return forAi(weekSummary(week, now), settings.voiceShare);
 }
