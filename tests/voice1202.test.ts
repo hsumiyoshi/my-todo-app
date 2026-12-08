@@ -6,7 +6,7 @@
  * - 見張り(queue-check)は、まだ読んでいない引き継ぎがあれば起こす。読んだ印は付けない
  */
 import "./setup";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import path from "node:path";
@@ -140,6 +140,14 @@ test("MCP: 書くのは聞き取りAI とプライベートAI だけ。読むの
 
 // ── 見張り(queue-check)が、まだ読んでいない引き継ぎで起きる ──
 
+const servers: http.Server[] = [];
+after(() => {
+  for (const s of servers) {
+    s.closeAllConnections();
+    s.close();
+  }
+});
+
 async function fakeServer(handoffs: unknown) {
   const calls: { name?: string; args?: Record<string, unknown> }[] = [];
   const server = http.createServer((req, res) => {
@@ -161,7 +169,9 @@ async function fakeServer(handoffs: unknown) {
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, calls, close: () => new Promise<void>((r) => server.close(() => r())) };
+  // 確かめが途中で失敗しても、サーバーを閉じる(開いたままだと、テストが終わらない)
+  servers.push(server);
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, calls };
 }
 
 function check(url: string, extra: Record<string, string> = {}): Promise<{ code: number; out: { status: string; items: { bucket: string; title: string; at?: string }[] } }> {
@@ -169,7 +179,7 @@ function check(url: string, extra: Record<string, string> = {}): Promise<{ code:
     execFile(
       "node",
       [path.resolve(__dirname, "../scripts/queue-check.mjs")],
-      { env: { NODE_ENV: "test", PATH: process.env.PATH, TODO_URL: url, TODO_API_TOKEN: "t", TODO_ACTOR: "claude-code:app-dev", ...extra } },
+      { timeout: 30_000, env: { NODE_ENV: "test", PATH: process.env.PATH, TODO_URL: url, TODO_API_TOKEN: "t", TODO_ACTOR: "claude-code:app-dev", ...extra } },
       (err: { code?: unknown } | null, stdout: string) => resolve({ code: err ? Number(err.code) : 0, out: JSON.parse(stdout) }),
     );
   });
@@ -190,15 +200,12 @@ test("見張り: まだ読んでいない引き継ぎがあれば起こす。読
   const asked = unread.calls.find((c) => c.name === "voice_handoff");
   assert.deepEqual(asked?.args, { peek: true, days: 3 }, "読んだ印を付けずにのぞく");
   assert.equal((await check(unread.url, { TODO_HANDOFF: "0" })).code, 0, "TODO_HANDOFF=0 なら見ない");
-  await unread.close();
 
   const read = await fakeServer([{ day: "2031-07-09", text: "x", createdAt: "2031-07-09T20:00:00.000Z", unread: false }]);
   assert.equal((await check(read.url)).code, 0, "読んだ物だけなら起こさない");
-  await read.close();
 
   const refused = await fakeServer("error");
   const r = await check(refused.url);
   assert.equal(r.code, 0, "宛先の無い AI(断られた時)は、黙って数えない");
   assert.equal(r.out.status, "empty");
-  await refused.close();
 });
