@@ -42,6 +42,8 @@ import { isProjected, projectedTasks, type ProjectedRecurrence } from "./project
 import FrameBands, { BAND_NAME_GAP, hasBandsOn, useFrameSettings } from "./FrameBands";
 import { useNow } from "./useNow";
 import { resizedEnd } from "@/lib/blockResize";
+import { taskById, tasksSig, useMonthPlan } from "./planDrafts";
+import { whyLabel, type MonthPlanDraft } from "@/lib/monthPlan";
 
 export type CalendarMode = "week" | "month";
 
@@ -196,6 +198,8 @@ export default function CalendarView({
   // 繰り返しの先の回(#473)。まだ作られていない回を点線で出す
   const [projected, setProjected] = useState<ProjectedRecurrence[]>([]);
   const [failed, setFailed] = useState(false);
+  // 1か月の下書き(#1228)。週の格子にだけ点線で出す(月のマスには時刻の軸が無い)
+  const { plan, refresh: refreshPlan } = useMonthPlan();
   const load = useCallback(async () => {
     try {
       const res = await fetch(`/api/tasks?view=calendar&from=${from}&to=${to}`);
@@ -207,10 +211,11 @@ export default function CalendarView({
       setTasks(data.tasks);
       setProjected(data.projected ?? []);
       setFailed(false);
+      if (mode === "week") refreshPlan(tasksSig(data.tasks));
     } catch {
       setFailed(true);
     }
-  }, [from, to, router]);
+  }, [from, to, router, mode, refreshPlan]);
 
   // 送信待ちの更新が増減したら表示に重ね直す
   const [, setQueueVersion] = useState(0);
@@ -230,6 +235,13 @@ export default function CalendarView({
   // 先の回を押した時は、今開いている回(元のタスク)を開く
   const ghosts = projectedTasks(projected);
   const openTask = (t: ApiTask) => onEdit(ghosts.source.get(t.id) ?? t);
+  // 今日から先に時刻のある物(確定して送信待ちの物を含む)の下書きは出さない(置いた予定と重ねない。#1228)
+  const placed = new Set(applyQueued(tasks ?? []).filter((t) => (t.timeBlockStart?.slice(0, 10) ?? "") >= today).map((t) => t.id));
+  // 下書きのタスクは、この週の一覧に無い事がある(日付の無いタスク)。無ければ1件読む
+  const openById = async (id: string) => {
+    const task = await taskById(tasks ?? [], id);
+    if (task) onEdit(task);
+  };
 
   const step = (dir: -1 | 1) => onDateChange(mode === "week" ? shiftDate(date, dir * 7) : shiftMonth(date, dir));
   // 横のスワイプで前後の週・月へめくる(予定を運んでいる間・置き先を待っている間はめくらない)
@@ -265,7 +277,16 @@ export default function CalendarView({
       ) : (
         <div key={swipe.slideKey} className={swipe.slideClass}>
           {mode === "week" ? (
-            <WeekGrid days={days} today={today} tasks={[...applyQueued(tasks), ...ghosts.tasks]} labels={labels} onOpenDay={onOpenDay} onEdit={openTask} />
+            <WeekGrid
+              days={days}
+              today={today}
+              tasks={[...applyQueued(tasks), ...ghosts.tasks]}
+              drafts={(plan?.drafts ?? []).filter((d) => d.date >= today && !placed.has(d.taskId))}
+              labels={labels}
+              onOpenDay={onOpenDay}
+              onEdit={openTask}
+              onOpenDraft={(id) => void openById(id)}
+            />
           ) : (
             <MonthGrid days={days} month={date.slice(0, 7)} today={today} tasks={[...tasks, ...ghosts.tasks]} labels={labels} onOpenDay={onOpenDay} onEdit={openTask} />
           )}
@@ -332,16 +353,21 @@ function WeekGrid({
   days,
   today,
   tasks,
+  drafts,
   labels,
   onOpenDay,
   onEdit,
+  onOpenDraft,
 }: {
   days: string[];
   today: string;
   tasks: ApiTask[];
+  /** 1か月の下書き(#1228)。読むだけ(運べない)。押すとタスクを開く */
+  drafts: MonthPlanDraft[];
   labels: Map<string, DayLabel[]>;
   onOpenDay: (date: string) => void;
   onEdit: (task: ApiTask) => void;
+  onOpenDraft: (id: string) => void;
 }) {
   // テーマの枠(#640 の段2)。曜日ごとの枠を、その日の列に帯で敷く
   const frameSettings = useFrameSettings();
@@ -718,6 +744,35 @@ function WeekGrid({
                     {draftError && <span className="cal-draft-error">{draftError}</span>}
                   </form>
                 )}
+                {/* 1か月の下書き(#1228)。点線で薄く出す。置いてある予定とは重ならないので、列の幅いっぱいに出す */}
+                {drafts
+                  .filter((d) => d.date === day)
+                  .map((d) => (
+                    <div
+                      key={`plan-${d.taskId}`}
+                      className="cal-block plan-draft"
+                      title={`${formatTime(d.startMin)}–${formatTime(d.endMin)} ${d.title}(下書き・${whyLabel(d.why, d)}。確定は日の画面で)`}
+                      style={{
+                        top: d.startMin * PX_PER_MIN,
+                        height: (d.endMin - d.startMin) * PX_PER_MIN - 2,
+                        left: "1px",
+                        width: `calc(${area} - 3px)`,
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`下書き ${formatTime(d.startMin)}–${formatTime(d.endMin)} ${d.title}(${whyLabel(d.why, d)})`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDraft(d.taskId);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") onOpenDraft(d.taskId);
+                      }}
+                    >
+                      {d.startMin % 60 !== 0 && <span className="cal-block-time">{formatTime(d.startMin)}</span>}
+                      <span className="cal-block-title">{d.title}</span>
+                    </div>
+                  ))}
                 {layoutBlocks(blocked).map(({ task, startMin, endMin, lane, lanes }) => {
                   const effEnd = Math.max(endMin, startMin + 15);
                   // 繰り返しの先の回(#473)。点線の枠で出し、運べない。押すと今開いている回を開く

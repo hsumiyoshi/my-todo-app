@@ -108,20 +108,25 @@ function TraySheet({
   total,
   groups,
   filters,
+  misses,
   isOpen,
   onToggle,
   onClose,
   onPick,
   onOpen,
+  onOpenMiss,
 }: {
   total: number;
   groups: TrayGroup[];
   filters: ReactNode;
+  /** 1か月の下書きに入らない物(#1228) */
+  misses: MonthPlanUnplaced[];
   isOpen: (g: TrayGroup) => boolean;
   onToggle: (g: TrayGroup) => void;
   onClose: () => void;
   onPick: (t: ApiTask) => void;
   onOpen: (t: ApiTask) => void;
+  onOpenMiss: (id: string) => void;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -141,6 +146,7 @@ function TraySheet({
         </div>
         {total > 0 && filters}
         <div className="tray-sheet-list">
+          <PlanMisses items={misses} onOpen={onOpenMiss} />
           {total === 0 && <div className="hint">この日の候補はありません</div>}
           {total > 0 && hits === 0 && <div className="hint">当たる物がありません</div>}
           {groups.map((g) => {
@@ -205,6 +211,8 @@ import { ALLDAY_ROWS, datedOn, pairOf } from "@/lib/datedItems";
 import { recurLabel } from "@/lib/recur";
 import { isProjected, projectedTasks, type ProjectedRecurrence } from "./projected";
 import { DayNotesEditor, isHoliday, useDayLabels } from "./DayLabels";
+import { PlanMisses, taskById, tasksSig, useMonthPlan } from "./planDrafts";
+import { whyLabel, type MonthPlanUnplaced } from "@/lib/monthPlan";
 import { useWeather, WeatherLine } from "./Weather";
 import FrameBands, { BAND_NAME_GAP, hasBandsOn, useFrameSettings } from "./FrameBands";
 import {
@@ -433,6 +441,8 @@ export default function TimelinePane({
 
   // 繰り返しの先の回(#473)。この日に来る、まだ作られていない回を点線で出す
   const [projected, setProjected] = useState<ProjectedRecurrence[]>([]);
+  // 1か月の下書き(#1228)。タスクを読み直すたびに、変わっていれば組み直す
+  const { plan, refresh: refreshPlan, drop: dropPlan } = useMonthPlan();
   // 圏外では保存済みの結果を出す。保存が無ければ「未取得」と出す
   // (以前は fetch の失敗を受けず、圏外で開くと「読み込み中…」のまま固まった)
   const [offlineEmpty, setOfflineEmpty] = useState(false);
@@ -449,10 +459,11 @@ export default function TimelinePane({
       setTasks(result.tasks);
       setProjected(result.projected ?? []);
       setOfflineEmpty(false);
+      if (!result.offline) refreshPlan(tasksSig(result.tasks));
     } else if (result.offline) {
       setOfflineEmpty(true);
     }
-  }, [date, router]);
+  }, [date, router, refreshPlan]);
 
   // 送信待ちの更新が増減したら表示に重ね直す(動かした予定がその場で動いて見えるように)
   const [, setQueueVersion] = useState(0);
@@ -771,6 +782,25 @@ export default function TimelinePane({
     setFill(null);
     void placeBlocks(items);
   };
+  // 1か月の下書き(#1228)。「空きに詰める」を開いている間は出さない(2つの下書きが重なる)。過ぎた日には出さない。
+  // 今日から先に時刻のある物(確定して送信待ちの物を含む)の下書きは出さない(台帳へ届く前に組み直すと、置いた予定と重なった)
+  const placed = new Set(shown.filter((t) => (t.timeBlockStart?.slice(0, 10) ?? "") >= today).map((t) => t.id));
+  const planDrafts = !fill && date >= today ? (plan?.drafts ?? []).filter((d) => d.date === date && !placed.has(d.taskId)) : [];
+  const openById = async (id: string) => {
+    const task = await taskById(shown, id);
+    if (task) onEdit(task);
+  };
+  // その日の下書きを、まとめて時刻に置く。置き方と「取り消す」は「空きに詰める」と同じ(placeBlocks)
+  const confirmPlan = async () => {
+    const list = planDrafts;
+    const found = await Promise.all(list.map((d) => taskById(shown, d.taskId)));
+    const items = list.flatMap((d, i) => {
+      const task = found[i];
+      return task ? [{ task, start: toLocalDatetime(date, d.startMin), end: toLocalDatetime(date, Math.min(d.endMin, DAY_END_HOUR * 60)) }] : [];
+    });
+    dropPlan(date, items.map((it) => it.task.id));
+    void placeBlocks(items);
+  };
   const totalHeight = (DAY_END_HOUR - DAY_START_HOUR) * 60 * PX_PER_MIN;
   const hours = Array.from(
     { length: DAY_END_HOUR - DAY_START_HOUR },
@@ -803,6 +833,12 @@ export default function TimelinePane({
             📥 置く物を選ぶ
             <span className="nav-count">{unscheduled.length}</span>
           </button>
+          {/* 1か月の下書き(#1228)。その日の分を、まとめて時刻に置く */}
+          {planDrafts.length > 0 && (
+            <button type="button" className="btn small plan-confirm" onClick={() => void confirmPlan()}>
+              下書きを確定({planDrafts.length}件)
+            </button>
+          )}
           {/* 空いている時間を選び、候補を下書きで並べる(過ぎた日は組まない。#346) */}
           {date >= today && !fill && (
             <button type="button" className="btn small fill-open" onClick={() => openFill()}>
@@ -1036,6 +1072,41 @@ export default function TimelinePane({
               </div>
             </div>
           ))}
+          {/* 1か月の下書き(#1228)。点線で薄く出す。押すとタスクを開く。置いてある予定とは重ならないので、幅いっぱいに出す */}
+          {planDrafts.map((d) => (
+            <div
+              key={`plan-${d.taskId}`}
+              className={`time-block plan-draft ${d.endMin - d.startMin < (finePointer ? 45 : 75) ? "compact" : ""}`}
+              style={{
+                top: (d.startMin - DAY_START_HOUR * 60) * PX_PER_MIN,
+                height: Math.max((d.endMin - d.startMin) * PX_PER_MIN, 20),
+                left: "46px",
+                width: `calc(100% - 56px${bandGap})`,
+              }}
+              title={`${formatTime(d.startMin)}–${formatTime(d.endMin)} ${d.title}(下書き。確定するまで、タスクは変わりません)`}
+              role="button"
+              tabIndex={0}
+              aria-label={`下書き ${formatTime(d.startMin)}–${formatTime(d.endMin)} ${d.title}(${whyLabel(d.why, d)})`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void openById(d.taskId);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void openById(d.taskId);
+                }
+              }}
+            >
+              <div className="block-row">
+                <div className="block-title">
+                  {d.seq !== null && <span className="task-id">#{d.seq}</span>} {d.title}
+                </div>
+                {d.startMin % 60 !== 0 && <span className="block-at">{formatTime(d.startMin)}</span>}
+                <span className="plan-draft-tag">下書き・{whyLabel(d.why, d)}</span>
+              </div>
+            </div>
+          ))}
           {blocks.map(({ task, startMin, endMin, lane, lanes }) => {
             // 繰り返しの先の回(#473)。点線の枠で出し、運べない。押すと今開いている回を開く
             if (isProjected(task)) {
@@ -1176,6 +1247,7 @@ export default function TimelinePane({
           total={unscheduled.length}
           groups={groups}
           filters={trayFilters("tray-sheet-search")}
+          misses={plan?.unplaced ?? []}
           isOpen={isGroupOpen}
           onToggle={togglePlan}
           onClose={() => setTrayOpen(false)}
@@ -1187,9 +1259,14 @@ export default function TimelinePane({
             setTrayOpen(false);
             onEdit(task);
           }}
+          onOpenMiss={(id) => {
+            setTrayOpen(false);
+            void openById(id);
+          }}
         />
       )}
       <div className="unscheduled-tray">
+        <PlanMisses items={plan?.unplaced ?? []} onOpen={(id) => void openById(id)} />
         <div className="tray-head">未スケジュール({filtering ? `${trayHits.length}/${unscheduled.length}` : unscheduled.length})</div>
         {unscheduled.length > 0 && trayFilters("tray-search")}
         {unscheduled.length === 0 && <div className="hint">この日の候補はありません</div>}
