@@ -242,7 +242,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
       }
       // 道具を先に動かし(読む物は待つ事がある)、返事・札・道具の結果は、まとめて残す(結果の無い道具の呼び出しを残さない)
       const outcomes: Awaited<ReturnType<typeof runChatTool>>[] = [];
-      for (const u of uses) outcomes.push(await runChatTool(u.name, u.input, { conversationId: convId, earlier: outcomes, photoMessageId }));
+      for (const u of uses) outcomes.push(await runChatTool(u.name, u.input, { conversationId: convId, earlier: outcomes, photoMessageId, now: clock().getTime() }));
       const proposals: number[] = [];
       getDb().transaction(() => {
         const msgId = addMessage(convId, "assistant", content, null, at);

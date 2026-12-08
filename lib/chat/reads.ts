@@ -19,6 +19,7 @@ import { listDay } from "../lifelog/store";
 import { getWeeklySettings, weekSummary } from "../lifelog/week";
 import { fetchKakeiDetail, fetchKakeiDraft } from "../lifeplan/kakei";
 import { listTasks, projectRecurrences, ValidationError, type Task } from "../tasks";
+import { asideItems } from "../aside";
 import { readEquity, readNotes, readSummary, readTrades, tradeConfig } from "../trade/client";
 import { getConversation, searchConversations } from "../voice/store";
 import { nowLabel } from "./time";
@@ -133,7 +134,7 @@ function who(t: Task, aliases: Record<string, string>): string {
   return t.assigneeId ? (aliases[t.assigneeId] ?? "AI") : "AI";
 }
 
-export function getDay(input: { date: string }): string {
+export function getDay(input: { date: string }, now = Date.now()): string {
   if (!DATE.test(input.date)) throw new ValidationError("date は YYYY-MM-DD で送ってください");
   const aliases = getAiAliases();
   // タイムラインの画面は、前の日から持ち越した物も出す。ここでは、その日に日付がある物だけにする
@@ -145,8 +146,13 @@ export function getDay(input: { date: string }): string {
   // 時間枠のある物を時刻順に先へ、終日の物は後ろへ(文字の順で比べる。localeCompare は記号を数字より前に置く)
   const key = (t: Task) => t.timeBlockStart ?? "\uffff";
   const sorted = [...tasks].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  // 人間が「あとで」にしまった物(#998)に印を付ける(#1226)
+  const asides = asideItems(
+    sorted.filter((t) => t.status !== "done" && t.status !== "archived").map((t) => t.id),
+    now
+  );
   const lines = sorted.map((t) => {
-    const marks = [t.dueDate === input.date ? "期限" : null, t.scheduledDate === input.date ? "予定日" : null].filter(Boolean).join("・");
+    const marks = [t.dueDate === input.date ? "期限" : null, t.scheduledDate === input.date ? "予定日" : null, asides.has(t.id) ? "あとで" : null].filter(Boolean).join("・");
     return `${time(t)} #${t.seq} ${t.title} [${t.status}] 担当: ${who(t, aliases)}${marks ? ` (${marks})` : ""}`;
   });
   const labels = listDays(input.date, input.date).map((d) => `${d.kind === "holiday" ? "祝日" : "注記"}: ${d.label}`);
