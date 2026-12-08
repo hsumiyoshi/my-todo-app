@@ -219,6 +219,15 @@ CREATE TABLE IF NOT EXISTS chat_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- 受付の「頼み」(#1225)。人間がよく頼む事を、短い名前と手順で残す。名前で呼ぶと、受付に手順を渡す(lib/chat/skills.ts)。
+-- name は NFKC にそろえて前後の空白を除いた形。大文字と小文字の違いでは重ねない(NFKC で全角の英字も半角になる)
+CREATE TABLE IF NOT EXISTS chat_skills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  steps TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -344,6 +353,37 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- AI が変えた物(#1227)。AI が人間の物(人間の担当のタスク・日の注記)を足した・変えた・消した記録。
+-- kind は task_add / task_change / task_delete / note_add / note_delete。
+-- before・after は、変えた欄だけの JSON(変える前と後)。title はその時の題名(注記なら注記の文)
+CREATE TABLE IF NOT EXISTS ai_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  task_id TEXT,
+  seq INTEGER,
+  title TEXT,
+  note_id INTEGER,
+  date TEXT,
+  before TEXT,
+  after TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ai_changes_at ON ai_changes(at);
+-- 人間が見た印と、AI への一言(#1227)。key は ai_changes の行(c:番号)か、記録の前の履歴(a:履歴の番号・n:注記の番号)。
+-- target は一言を読む AI(作業用の子は受付の親に寄せる)。what は一言を書いた時の、何の件かの短い文
+CREATE TABLE IF NOT EXISTS ai_change_reviews (
+  key TEXT PRIMARY KEY,
+  seen_at TEXT,
+  note TEXT,
+  note_at TEXT,
+  target TEXT,
+  what TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ai_change_reviews_target ON ai_change_reviews(target, note_at);
+-- 記録を始めた時刻。これより前の分は、履歴(activity_log・day_notes)から読む(変える前の値は無い)
+INSERT OR IGNORE INTO meta (key, value) VALUES ('ai_changes_since', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';

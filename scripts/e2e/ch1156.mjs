@@ -369,7 +369,15 @@ try {
 
   // 14. 受付を開くボタンを、右の列の上に置く(#1179。人間は「右の列の上」を選んだ。質問581)
   const sideBtn = p.locator(".today-rail.closed .rail-chat-side");
-  check("14. 受付を開いている間、たたんだ列の「受付」は押した印", (await sideBtn.getAttribute("aria-pressed")) === "true");
+  // 幅を変えた直後は、たたんだ列を描き直している。押した印が付くのを待ってから確かめる(すぐ読むと、まれに印の前を読む)
+  const sidePressed = await p
+    .locator('.today-rail.closed .rail-chat-side[aria-pressed="true"]')
+    .waitFor({ timeout: 5000 })
+    .then(
+      () => true,
+      () => false
+    );
+  check("14. 受付を開いている間、たたんだ列の「受付」は押した印", sidePressed, String(await sideBtn.getAttribute("aria-pressed", { timeout: 1000 }).catch(() => "ボタンが無い")));
   await sideBtn.click();
   const topBtn = p.locator(".today-rail:not(.closed) .rail-chat-top");
   await topBtn.waitFor({ timeout: 5000 });

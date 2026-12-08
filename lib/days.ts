@@ -4,6 +4,7 @@ import { dayNotes } from "./schema";
 import type { Actor } from "./auth";
 import { holidayName } from "./holidays";
 import { ValidationError } from "./tasks";
+import { recordAiChange } from "./aiChangeLog";
 
 /**
  * その日がどういう日か(祝日と、人間・AIが付けた注記)。
@@ -136,6 +137,15 @@ export function addDayNote(
     })
     .returning()
     .get();
+  // AI が日の注記を足した記録(#1227)。同じ注記の二重の付け直し(上で返した物)は残さない
+  recordAiChange({
+    kind: "note_add",
+    actor,
+    noteId: row.id,
+    date,
+    title: row.label,
+    after: { label: row.label, ...(endDate ? { endDate } : {}), ...(row.yearly ? { yearly: true } : {}) },
+  });
   return {
     date,
     label: row.label,
@@ -146,9 +156,24 @@ export function addDayNote(
   };
 }
 
-/** 注記を消す。無ければ false */
-export function deleteDayNote(id: number): boolean {
-  const res = getDb().delete(dayNotes).where(eq(dayNotes.id, id)).run();
+/**
+ * 注記を消す。無ければ false。
+ * actor は記録のためだけに受ける(#1227)。AI が消した時は、日付と注記の文を残す(注記はもう無い)
+ */
+export function deleteDayNote(id: number, actor?: Actor): boolean {
+  const db = getDb();
+  const row = actor?.startsWith("ai:") ? db.select().from(dayNotes).where(eq(dayNotes.id, id)).get() : undefined;
+  const res = db.delete(dayNotes).where(eq(dayNotes.id, id)).run();
+  if (res.changes > 0 && row && actor) {
+    recordAiChange({
+      kind: "note_delete",
+      actor,
+      noteId: id,
+      date: row.date,
+      title: row.label,
+      before: { label: row.label, ...(row.endDate ? { endDate: row.endDate } : {}), ...(row.yearly ? { yearly: true } : {}) },
+    });
+  }
   return res.changes > 0;
 }
 

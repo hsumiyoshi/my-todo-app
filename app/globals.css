@@ -9755,6 +9755,13 @@ body:has(.ai-page textarea:focus) .add-fab {
 }
 .ai-chat-head .ai-col-title {
   position: static;
+  padding-bottom: 0;
+}
+/* 題と今月の費用は縦に重ねる。ボタン(新しい話・頼み・鍵・×)をスマホの幅でも1行に収める(#1225) */
+.ai-chat-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   margin-right: auto;
 }
 .ai-chat-spend {
@@ -9879,6 +9886,43 @@ body:has(.ai-page textarea:focus) .add-fab {
 .ai-chat-change-label {
   color: var(--text-2);
 }
+/* 見積もりの札(#1245)。1行に1件。押す前は、行のどこを押しても選び直せる(指で押しやすい高さ) */
+.ai-chat-est {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-sm);
+}
+.ai-chat-est-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.ai-chat-est-row input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.ai-chat-est-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-chat-est-note {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-chat-est-row.unchecked .ai-chat-est-text,
+.ai-chat-est-row.estimated .ai-chat-est-text,
+.ai-chat-est-row.missing .ai-chat-est-text {
+  color: var(--text-2);
+}
 .ai-chat-compose {
   flex: none;
   display: flex;
@@ -9973,6 +10017,133 @@ body:has(.ai-page textarea:focus) .add-fab {
   color: var(--text);
   font: inherit;
 }
+/* 頼み(#1225)。書く欄の上のボタン。折り返して並べ、多い時はボタンの列だけを縦に送る(書く欄を押し出さない) */
+.ai-chat-skill-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+  min-width: 0;
+}
+.ai-chat-skill-chip {
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ai-chat-skill-chip:disabled {
+  border-color: var(--border);
+  color: var(--text-2);
+  cursor: default;
+}
+/* 頼みの欄。上の「頼み」で開く。長くなったら欄の中だけを送り、話の欄と書く欄を残す */
+.ai-chat-skills {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+  font-size: var(--fs-sm);
+}
+.ai-chat-skills-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ai-chat-skills-head .ai-hint {
+  flex: 1;
+  min-width: 0;
+}
+.ai-chat-skill-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-chat-skill-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.ai-chat-skill-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* 手順は書いたとおりの改行で出す */
+.ai-chat-skill-steps {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+}
+.ai-chat-skill-steps.old {
+  color: var(--text-2);
+}
+.ai-chat-skill-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ai-chat-skill-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.ai-chat-skill-btns .ai-hint {
+  margin-right: auto;
+}
+.ai-chat-skill-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ai-chat-skill-form input,
+.ai-chat-skill-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.ai-chat-skill-field {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-2);
+}
+.ai-chat-skill-count {
+  font-variant-numeric: tabular-nums;
+}
+.ai-chat-skill-count.over {
+  font-weight: 600;
+  color: var(--danger, #c0392b);
+}
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   /* スマホは下のタブの上まで。書く欄を画面の下に置き、話の欄だけを送る */
   .ai-col.ai-chat {
@@ -9988,6 +10159,10 @@ body:has(.ai-page textarea:focus) .add-fab {
   }
   .ai-chat-send .btn {
     min-height: 40px;
+  }
+  /* 頼みのボタン(#1225)は指で押すので、高さを足す */
+  .ai-chat-skill-chip {
+    min-height: 36px;
   }
 }
 
@@ -16934,4 +17109,128 @@ span.three-title {
   .tr-trade-sub {
     grid-column: 1 / -1;
   }
+}
+
+/* ---- AI が変えた物(#1227) ---- */
+.ai-changes-link {
+  white-space: nowrap;
+  text-decoration: none;
+}
+.aic-page {
+  max-width: 760px;
+}
+.aic-lead {
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.aic-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.aic-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aic-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.aic-row.seen {
+  opacity: 0.75;
+}
+.aic-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.aic-who {
+  color: var(--ai-text);
+  font-weight: 600;
+}
+.aic-seen {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.aic-text {
+  font-size: var(--fs-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.aic-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.aic-source {
+  color: var(--accent);
+}
+.aic-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--ai-bg);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.aic-note .link-btn {
+  margin-left: 0;
+}
+.aic-note-label {
+  color: var(--ai-text);
+  font-weight: 600;
+}
+.aic-note-text {
+  min-width: 0;
+  flex: 1 1 12em;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.aic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.aic-confirm {
+  font-size: var(--fs-sm);
+  color: var(--danger-strong);
+}
+.aic-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aic-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  resize: vertical;
+}
+.aic-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }

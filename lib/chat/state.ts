@@ -3,6 +3,7 @@
  */
 import { monthSpend } from "./cost";
 import { chatKeyInfo } from "./settings";
+import { listSkills, SKILL_MAX, SKILL_NAME_MAX, SKILL_STEPS_MAX } from "./skills";
 import { chatView } from "./store";
 import { CHAT_MODEL, liveTurn } from "./turn";
 
@@ -13,6 +14,9 @@ export function chatState() {
     key: chatKeyInfo(),
     spend: monthSpend(),
     model: CHAT_MODEL,
+    /** 登録した頼み(#1225)。書く欄の上のボタンと「頼み」の欄に出す */
+    skills: listSkills().map((s) => ({ id: s.id, name: s.name, steps: s.steps })),
+    skillLimits: { name: SKILL_NAME_MAX, steps: SKILL_STEPS_MAX, max: SKILL_MAX },
     /** 返事を書いている最中なら、そこまでの文と、使っている道具 */
     live: live ? { conversationId: live.conversationId, since: live.since, text: live.text, tool: live.tool } : null,
   };

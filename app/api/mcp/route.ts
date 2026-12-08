@@ -72,6 +72,7 @@ import { REPORT_RULES_BRIEF, reportProblems, reportRejection } from "@/lib/repor
 import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
+import { lessonsFor } from "@/lib/aiChanges";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -588,6 +589,7 @@ const handler = createMcpHandler(
       {
         description:
           "セッション開始時に必ず最初に呼ぶ状況同期ツール。返すもの: 自分が着手中のタスク(inProgress) / AI委任の未着手タスク(delegatedTodo) / 差し戻されたタスク+理由(rejected — 最優先で対応) / 質問に回答が付いたタスク(answered) / 人間コメントに未応答のタスク(needsResponse — add_commentで返信) / 未回答の質問 / 停滞 / 人間が選ぶ前の報告の内訳 / 言葉の表(glossary — 共通の言葉と自分の持ち場の言葉。この意味で言葉を使う。#766)。この結果に従って作業を選ぶこと。" +
+          "lessons は、あなたが変えた物に人間が書いた一言(覚え書き。#1227)なので、作業の前に読んで従う。" +
           WATCH_HELP,
         inputSchema: {
           glossary_version: z
@@ -750,7 +752,10 @@ const handler = createMcpHandler(
         const unreviewedTasks = listUnreviewed();
         // 言葉の表(#766)。表が空の間は載せない(毎回読む量を変えない)
         const glossary = peek ? null : sessionGlossary(me, glossary_version);
+        // 覚え書き(#1227)。人間が「AI が変えた物」で、この AI(作業用の子は受付の親)に書いた一言。新しい順に20件。のぞきでは省く
+        const lessons = peek ? [] : lessonsFor(me);
         return ok({
+          ...(lessons.length ? { lessons } : {}),
           ...(glossary ? { glossary } : {}),
           delegatedTodo: delegatedSummary,
           rejected,
@@ -963,8 +968,7 @@ const handler = createMcpHandler(
       },
       async ({ id }) => {
         try {
-          writer();
-          if (!deleteDayNote(id)) return fail(new Error("not found"));
+          if (!deleteDayNote(id, writer())) return fail(new Error("not found"));
           return ok({ ok: true });
         } catch (err) {
           return fail(err);

@@ -5,6 +5,7 @@ import { toggleChat, useChatOpen } from "./ChatDock";
 import ChatPanel from "./ChatPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import AttentionBell from "./AttentionBell";
 import AutoTextarea from "./AutoTextarea";
 import { JobRunsChip, JobRunsPanel, useJobRuns } from "./JobRuns";
@@ -234,6 +235,8 @@ export default function AiView() {
   const router = useRouter();
   const [columns, setColumns] = useState<FeedColumn[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // AI が変えた物(#1227)のうち、まだ見ていない数。上の「AI が変えた物(N)」に出す
+  const [changesUnseen, setChangesUnseen] = useState<number | null>(null);
   const [tab, setTab] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
   // PC の受付の窓(#1156)。どの画面からも開く窓(#1170。components/ChatDock.tsx)と同じ物を開け閉めする
@@ -266,6 +269,13 @@ export default function AiView() {
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
     const my = ++loadSeq.current;
+    // 数は一覧と別に読む(読めなくても、やりとりは出す)
+    void fetchWithTimeout("/api/ai-changes/count")
+      .then((r) => (r.ok ? (r.json() as Promise<{ unseen: number }>) : null))
+      .then((d) => {
+        if (d && my === loadSeq.current) setChangesUnseen(d.unseen);
+      })
+      .catch(() => {});
     try {
       const res = await fetchWithTimeout("/api/ai-feed");
       if (my !== loadSeq.current) return;
@@ -420,6 +430,9 @@ export default function AiView() {
               受付
             </button>
           )}
+          <Link href="/ai/changes" className="btn small ai-changes-link" title="AI があなたのタスクと日の注記に、足した・変えた・消した物">
+            AI が変えた物{changesUnseen !== null ? `(${changesUnseen})` : ""}
+          </Link>
           <JobRunsChip runs={jobRuns} open={jobRunsOpen} onToggle={() => setJobRunsOpen((v) => !v)} />
           <AttentionBell />
         </div>

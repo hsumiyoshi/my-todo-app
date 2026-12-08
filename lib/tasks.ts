@@ -32,6 +32,7 @@ import { normalizeSteps } from "./stepRules";
 import { planLabel } from "./planLabel";
 import { planPinOf } from "./themeFixes";
 import { aiRunActorError, parseAiRun } from "./aiRun";
+import { recordAiChange, taskAddFields, taskChangeDiff } from "./aiChangeLog";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -1438,6 +1439,8 @@ export function createTask(
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
   logActivity(row.id, actor, "create", opts.clientId ? { title: row.title, clientId: opts.clientId } : { title: row.title });
+  // AI が人間の担当のタスクを足した記録(#1227)。AI の担当は AI 自身の仕事なので残さない
+  if (row.assigneeType !== "ai") recordAiChange({ kind: "task_add", actor, taskId: row.id, seq: row.seq, title: row.title, after: taskAddFields(row) });
   if (plan.autoClaimed) {
     // 作業中での起票も「AIが作業中にした」記録を残す。無いと占有が切れた時に Todo へ戻せず、
     // 人間担当なら人間が始めていない作業中が残った
@@ -2021,6 +2024,16 @@ export function updateTask(
     changes["updatedAt"] = nowIso();
   }
   db.update(tasks).set(changes).where(eq(tasks.id, id)).run();
+  // AI が人間の担当のタスクを変えた記録(#1227)。変えた欄だけ、前と後を書く時に残す。
+  // 質問・回答・差し戻しで台帳が動かした物(opts)と、AI の作業の出入り(作業中にした・自分の作業から手を引いた)の状態は載せない
+  if (actor.startsWith("ai:") && existing.assigneeType !== "ai" && !opts.reason && !opts.allowWaiting) {
+    const claimMove = changes.status === "doing" || (existing.status === "doing" && existing.claimedBy === actor);
+    const aiDiff = taskChangeDiff(existing as Record<string, unknown>, changes, claimMove);
+    if (aiDiff) {
+      const title = typeof changes.title === "string" ? changes.title : existing.title;
+      recordAiChange({ kind: "task_change", actor, taskId: id, seq: existing.seq, title, ...aiDiff });
+    }
+  }
 
   if (statusChanged) {
     // 取り下げで人間の作業中へ戻した記録には理由を付ける。付けないと「AIが作業中にした」記録に見え、
@@ -2289,6 +2302,8 @@ export function deleteTask(id: string, actor: Actor): boolean {
   // 消したタスクに付いた依存関係も消す(図に行き先の無い矢印を残さない)
   db.delete(taskDeps).where(or(eq(taskDeps.taskId, id), eq(taskDeps.dependsOn, id))).run();
   logActivity(id, actor, "delete", { title: existing.title });
+  // AI が人間の担当のタスクを消した記録(#1227)。題名を残す(タスクはもう無い)
+  if (existing.assigneeType !== "ai") recordAiChange({ kind: "task_delete", actor, taskId: id, seq: existing.seq, title: existing.title });
   // 子タスクは親を外して残す(消えた親を指したままだと、その下に子を作れない)
   const orphans = db.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentId, id)).all();
   if (orphans.length > 0) {
