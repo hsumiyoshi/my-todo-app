@@ -10,6 +10,7 @@
  * - 発言は足すだけ(lib/chat/store.ts)。前の発言を変えてしまった時に備え、考えた跡は断らずに捨てる設定にする(drop_block)
  * - 人間が画面を閉じても、返事は最後まで受け取って残す
  * - 人間は発言に写真を添えられる(#1177)。写真は画像として受付に送る(lib/chat/images.ts)
+ * - 登録した頼み(#1225。lib/chat/skills.ts)の名前を、【アプリ】の文で毎回伝える。名前で呼んだ時は、その手順も渡す
  */
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
@@ -19,7 +20,8 @@ import { costOf, monthSpend, recordUsage, type UsageLike } from "./cost";
 import { CHAT_SYSTEM } from "./prompt";
 import { nowLabel } from "./time";
 import { chatApiBase, chatApiKey } from "./settings";
-import { addChangeProposal, addMessage, addProposal, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
+import { addChangeProposal, addMessage, addProposal, addSkillProposal, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
+import { skillLines } from "./skills";
 import { CHAT_TOOLS, runChatTool } from "./tools";
 import { checkChatImages, imageBlocks, latestPhotoMessage, saveChatImages } from "./images";
 import type { CaptureImage } from "../attachments";
@@ -182,7 +184,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
     live.conversationId = convId;
     const notes = takeDecisions(convId, now);
     const photoLine = images.length ? [`人間は写真を${images.length}枚添えました。`] : [];
-    const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes, ...photoLine].join("\n");
+    const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes, ...photoLine, ...skillLines(text)].join("\n");
     // 写真は文の前に置く(画像を先に読ませる)。文が無い時は、空の文を送らない(API が断る)
     const content = [{ type: "text", text: app }, ...imageBlocks(images), ...(text ? [{ type: "text", text }] : [])];
     const humanId = getDb().transaction(() => {
@@ -250,6 +252,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
           const r = outcomes[i];
           if (r.proposal) proposals.push(addProposal(convId, msgId, r.proposal, at, r.photoMessageId ?? null));
           if (r.change) proposals.push(addChangeProposal(convId, msgId, r.change, at));
+          if (r.skill) proposals.push(addSkillProposal(convId, msgId, r.skill, at));
           return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
         });
         addMessage(convId, "user", results, null, at);

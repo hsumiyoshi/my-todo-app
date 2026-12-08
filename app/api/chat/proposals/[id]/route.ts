@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
 import { ValidationError } from "@/lib/tasks";
-import { applyChange, dismissProposal, taskFromProposal } from "@/lib/chat/store";
+import { applyChange, dismissProposal, saveSkillFromProposal, taskFromProposal } from "@/lib/chat/store";
 
 /**
- * 受付の札(#1156)を、タスクにする({ action: "task" })・直す札(#1161)を当てる({ action: "apply" })・外す({ action: "dismiss" })。人間だけ。
- * タスクにした札・直した札を押し直しても、同じタスクを返す(二度は作らない・直さない)
+ * 受付の札(#1156)を、タスクにする({ action: "task" })・直す札(#1161)を当てる({ action: "apply" })・
+ * 頼みの札(#1225)で頼みを登録する({ action: "save" })・外す({ action: "dismiss" })。人間だけ。
+ * タスクにした札・直した札・登録した札を押し直しても、同じ物を返す(二度は作らない・直さない)
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const actor = authenticateApi(req);
@@ -17,11 +18,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     if (body?.action === "task") return NextResponse.json({ task: taskFromProposal(id) });
     if (body?.action === "apply") return NextResponse.json({ task: applyChange(id) });
+    if (body?.action === "save") return NextResponse.json({ skill: saveSkillFromProposal(id) });
     if (body?.action === "dismiss") {
       dismissProposal(id);
       return NextResponse.json({ ok: true });
     }
-    return NextResponse.json({ error: "action は task・apply・dismiss のどれかです" }, { status: 400 });
+    return NextResponse.json({ error: "action は task・apply・save・dismiss のどれかです" }, { status: 400 });
   } catch (e) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;

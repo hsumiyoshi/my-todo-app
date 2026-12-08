@@ -8,6 +8,8 @@
  * - search_tasks・get_task・get_day: タスクとその日の予定を読むだけ。書き換えない
  *   人間が AI の画面で「あとで」にしまった物(#998)は、印を付けて返す。scope=aside で、しまった物だけを読む(#1226)
  * - search_voice・get_voice・get_lifelog・get_kakei・get_trade: タスクの外の物を読むだけ(#1160。lib/chat/reads.ts)
+ * - get_skill: 人間が登録した頼み(#1225。lib/chat/skills.ts)の手順を、名前で読む。言い換えで頼まれた時に使う
+ * - propose_skill: 頼みの札を出す(#1225)。登録するのは人間が押した時だけ。既にある名前なら、手順を直す札になる
  *
  * 道具の一覧は、話の途中で変えない(変えると、前の考えた跡とキャッシュが消える)。並びも名前の順で決める。
  * 一覧を変えた時は、次の話しかけで新しい話にする(lib/chat/turn.ts の promptHash)
@@ -20,7 +22,8 @@ import { STATUS_LABEL_JA } from "../labels";
 import { listTasks, type Task } from "../tasks";
 import { asideItems } from "../aside";
 import { isReportPending } from "../transitions";
-import { ASSIGNEE_KEYS, assigneeLabel, buildChange, CHANGE_STATUSES, type Assignee, type ChangeProposal, type ChangeStatus, type ProposalInput } from "./store";
+import { ASSIGNEE_KEYS, assigneeLabel, buildChange, CHANGE_STATUSES, type Assignee, type ChangeProposal, type ChangeStatus, type ProposalInput, type SkillProposal } from "./store";
+import { checkSkillName, checkSkillSteps, findSkill, listSkills, SKILL_MAX, skillForTool, skillKey } from "./skills";
 import { getDay, getKakei, getLifelog, getTrade, getVoice, searchVoice } from "./reads";
 import { nowLabel } from "./time";
 
@@ -43,6 +46,8 @@ export const SearchInput = z.object({
 });
 
 export const GetInput = z.object({ seq: z.number().int().positive() });
+export const SkillGetInput = z.object({ name: z.string().max(200) });
+export const SkillProposeInput = z.object({ name: z.string(), steps: z.string() });
 export const DayInput = z.object({ date: z.string().regex(DATE) });
 export const ChangeInput = z.object({
   seq: z.number().int().positive(),
@@ -129,6 +134,18 @@ export const CHAT_TOOLS = [
     },
   },
   {
+    name: "get_skill",
+    description:
+      "人間が登録した頼み(よく頼む事の手順)を、名前で1つ読む。名前は【アプリ】の「登録した頼み」に並ぶ。発言が登録した頼みの言い換えに見えた時に使い、返った手順どおりに動く。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: { name: { type: "string", description: "頼みの名前(例: 夜の部)" } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "get_task",
     description:
       "番号(#の後の数)で、タスク1件の中身を読む。題名・状態・担当・日付・説明と、新しいコメント5件を返す。人間がタスクの番号を出した時や、検索で見つけたタスクの続きを聞かれた時に使う。",
@@ -191,6 +208,24 @@ export const CHAT_TOOLS = [
         comment: { type: "string", description: "タスクに足すコメント(人間のコメントとして残る)" },
       },
       required: ["seq"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_skill",
+    description:
+      "頼みの札を1枚、画面に出す。人間が札を押した時だけ、頼み(名前で呼べる、よく頼む事の手順)として登録する(この道具では登録しない)。同じ頼みが話に2回以上出た時と、人間が覚えてと頼んだ時に使う。既にある名前なら、手順を直す札になる。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        name: { type: "string", description: "頼みの名前。人間が呼ぶ短い言葉(20字まで。例: 夜の部)" },
+        steps: {
+          type: "string",
+          description: "手順(1000字まで)。次に名前だけで呼ばれても同じ動きができる詳しさで、読む物・選び方・返事の形を書く",
+        },
+      },
+      required: ["name", "steps"],
       additionalProperties: false,
     },
   },
@@ -317,6 +352,22 @@ function duplicateOfChange(change: ChangeProposal, ctx: ToolContext): string | n
   return cards.some((c) => same((JSON.parse(c.changes ?? "{}") as { lines?: unknown }).lines, c.description)) ? msg : null;
 }
 
+/** 頼みの札が、同じ返事の同じ名前の札か、この話のまだ押されていない同じ中身の札と重なるか(#1225) */
+function duplicateOfSkill(name: string, steps: string, ctx: ToolContext): string | null {
+  const key = skillKey(name);
+  if (ctx.earlier?.some((o) => o.skill && skillKey(o.skill.name) === key)) {
+    return "頼みの札を出せませんでした。同じ名前の頼みの札を、この返事でもう出しています。1つの名前に1枚にしてください。";
+  }
+  if (ctx.conversationId === undefined) return null;
+  const cards = getDb().all<{ title: string; description: string | null }>(
+    sql`SELECT title, description FROM chat_proposals WHERE conversation_id = ${ctx.conversationId} AND kind = 'skill' AND applied_at IS NULL AND dismissed_at IS NULL`
+  );
+  if (cards.some((c) => skillKey(c.title) === key && c.description === steps)) {
+    return "頼みの札を出せませんでした。同じ名前と手順の札を、この話でもう出しています(まだ押されていません)。出し直さず、人間が押すのを待ってください。";
+  }
+  return null;
+}
+
 export interface ToolOutcome {
   content: string;
   isError: boolean;
@@ -324,6 +375,8 @@ export interface ToolOutcome {
   proposal?: ProposalInput;
   /** propose_change で出す直す札(同じく、受付の返事と一緒に残す) */
   change?: ChangeProposal;
+  /** propose_skill で出す頼みの札(#1225。同じく、受付の返事と一緒に残す) */
+  skill?: SkillProposal;
   /** 札から作るタスクに写す写真の、人間の発言(#1177) */
   photoMessageId?: number | null;
 }
@@ -466,6 +519,37 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
     if (dup) return { content: dup, isError: true };
     const what = [...change.lines.map((l) => `${l.label}: ${l.fromText} → ${l.toText}`), change.comment ? "コメントを足す" : null].filter(Boolean).join("、");
     return { content: `#${task.seq} を直す札を出しました(${what})。人間が押すと直ります。まだ直していません。`, isError: false, change };
+  }
+  if (name === "propose_skill") {
+    const p = SkillProposeInput.safeParse(input);
+    if (!p.success) return { content: `頼みの札を出せませんでした。入力が決まりと違います: ${p.error.issues.map((i) => i.path.join(".")).join(", ")}`, isError: true };
+    let skillName: string;
+    let steps: string;
+    try {
+      skillName = checkSkillName(p.data.name);
+      steps = checkSkillSteps(p.data.steps);
+    } catch (e) {
+      return { content: `頼みの札を出せませんでした。${e instanceof Error ? e.message : ""}`, isError: true };
+    }
+    const dup = duplicateOfSkill(skillName, steps, ctx);
+    if (dup) return { content: dup, isError: true };
+    const cur = findSkill(skillName);
+    if (cur && cur.steps === steps) return { content: `頼みの札を出せませんでした。『${cur.name}』は、もう同じ手順で登録してあります。`, isError: true };
+    if (!cur && listSkills().length >= SKILL_MAX) {
+      return { content: `頼みの札を出せませんでした。頼みは${SKILL_MAX}個まで登録でき、もう${SKILL_MAX}個あります。使わない頼みを、人間に「頼み」の欄で消してもらってください。`, isError: true };
+    }
+    if (cur) {
+      return {
+        content: `頼み『${cur.name}』の手順を直す札を出しました。人間が押すと直ります。まだ直していません。`,
+        isError: false,
+        skill: { name: cur.name, steps, oldSteps: cur.steps },
+      };
+    }
+    return { content: `頼み『${skillName}』の札を出しました。人間が押すと登録します。まだ登録していません。`, isError: false, skill: { name: skillName, steps, oldSteps: null } };
+  }
+  if (name === "get_skill") {
+    const p = SkillGetInput.safeParse(input);
+    return p.success ? { content: skillForTool(p.data.name), isError: false } : bad("頼みを読めませんでした。");
   }
   if (name === "get_day") {
     const p = DayInput.safeParse(input);

@@ -6,6 +6,7 @@
  * - 6時間あけて話しかけたら、新しい話にする(前の話を毎回読み直すと費用が増える)。話が長くなった時も新しい話にする
  * - 受付の札(タスクにしたい物)は chat_proposals。人間が押すとタスクを作り、外すと消える。
  *   直す札(#1161。kind=update)は、押すと人間の操作としてタスクを直す
+ *   頼みの札(#1225。kind=skill)は、押すと頼み(lib/chat/skills.ts)を名前で登録するか、手順を直す
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
  * - 人間の発言に添えた写真(#1177)は chat_images。決まりは lib/chat/images.ts
  */
@@ -17,6 +18,7 @@ import { parseQuickInput } from "../quickparse";
 import { STATUS_LABEL_JA } from "../labels";
 import { addComment, createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
 import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
+import { findSkill, saveSkillByName, type Skill } from "./skills";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
@@ -72,7 +74,7 @@ interface PropRow {
   dismissed_at: string | null;
   told_at: string | null;
   created_at: string;
-  kind: "create" | "update";
+  kind: "create" | "update" | "skill";
   target_task_id: string | null;
   changes: string | null;
   applied_at: string | null;
@@ -286,6 +288,43 @@ export function applyChange(id: number, now = new Date()): Task {
   });
 }
 
+// ---- 頼みの札(#1225) ----
+
+/** 頼みの札の中身。oldSteps は、札を出した時に同じ名前の頼みにあった手順(無ければ新しく足す札) */
+export interface SkillProposal {
+  name: string;
+  steps: string;
+  oldSteps: string | null;
+}
+
+/** 頼みの札を残す。名前は title、新しい手順は description、前の手順は changes に置く */
+export function addSkillProposal(convId: number, messageId: number, p: SkillProposal, now = new Date()): number {
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, changes, created_at)
+    VALUES (${convId}, ${messageId}, ${p.name}, ${p.steps}, ${"human"}, ${"skill"}, ${JSON.stringify({ oldSteps: p.oldSteps })}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+/**
+ * 頼みの札を押した(人間が登録する)。同じ名前があれば手順を直し、無ければ足す。押し直しても、二度は直さない。
+ * 札を出した後に人間が頼みを直していても、札の手順にする(人間は札を見て押す)
+ */
+export function saveSkillFromProposal(id: number, now = new Date()): Skill {
+  const db = getDb();
+  return db.transaction(() => {
+    const p = proposalRow(id);
+    if (!p || p.kind !== "skill") throw new ValidationError("頼みの札が見つかりません");
+    if (p.dismissed_at) throw new ValidationError("外した札です");
+    if (p.applied_at) {
+      const saved = findSkill(p.title);
+      if (saved) return saved;
+      throw new ValidationError("この札の頼みは、登録した後に消してあります");
+    }
+    const skill = saveSkillByName(p.title, p.description ?? "", now);
+    db.run(sql`UPDATE chat_proposals SET applied_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
+    return skill;
+  });
+}
+
 function proposalRow(id: number): PropRow | null {
   return getDb().get<PropRow>(sql`SELECT * FROM chat_proposals WHERE id = ${id}`) ?? null;
 }
@@ -303,6 +342,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     const p = proposalRow(id);
     if (!p) throw new ValidationError("札が見つかりません");
     if (p.kind === "update") throw new ValidationError("直す札です。直すには apply を送ってください");
+    if (p.kind === "skill") throw new ValidationError("頼みの札です。登録するには save を送ってください");
     if (p.task_id) {
       const t = getTask(p.task_id);
       if (t) return t;
@@ -334,7 +374,7 @@ export function dismissProposal(id: number, now = new Date()): void {
   const p = proposalRow(id);
   if (!p) throw new ValidationError("札が見つかりません");
   if (p.task_id) throw new ValidationError("もうタスクにした札です");
-  if (p.applied_at) throw new ValidationError("もう直した札です");
+  if (p.applied_at) throw new ValidationError(p.kind === "skill" ? "もう登録した札です" : "もう直した札です");
   if (!p.dismissed_at) getDb().run(sql`UPDATE chat_proposals SET dismissed_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
 }
 
@@ -402,6 +442,10 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
       out.push(p.applied_at ? `#${seq} を直す札は、人間が押して直しました。` : `#${seq} を直す札は、人間が外しました(直さない)。`);
       continue;
     }
+    if (p.kind === "skill") {
+      out.push(p.applied_at ? `頼み『${p.title}』の札は、人間が押して登録しました。` : `頼み『${p.title}』の札は、人間が外しました(登録しない)。`);
+      continue;
+    }
     const t = p.task_id ? getTask(p.task_id) : null;
     out.push(t ? `札「${p.title}」は、人間が押してタスク #${t.seq} になりました。` : `札「${p.title}」は、人間が外しました(タスクにしない)。`);
   }
@@ -453,6 +497,17 @@ export type ChatItem =
       applied: boolean;
       dismissed: boolean;
       at: string;
+    }
+  | {
+      /** 頼みの札(#1225)。oldSteps があれば、手順を直す札 */
+      kind: "skill";
+      id: number;
+      name: string;
+      steps: string;
+      oldSteps: string | null;
+      applied: boolean;
+      dismissed: boolean;
+      at: string;
     };
 
 const ref = (id: string | null): TaskRef | null => {
@@ -486,6 +541,20 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
       if (text) items.push({ kind: "ai", id: m.id, text, at: m.created_at });
     }
     for (const p of byMsg.get(m.id) ?? []) {
+      if (p.kind === "skill") {
+        const c = JSON.parse(p.changes ?? "{}") as { oldSteps?: string | null };
+        items.push({
+          kind: "skill",
+          id: p.id,
+          name: p.title,
+          steps: p.description ?? "",
+          oldSteps: c.oldSteps ?? null,
+          applied: !!p.applied_at,
+          dismissed: !!p.dismissed_at,
+          at: p.created_at,
+        });
+        continue;
+      }
       if (p.kind === "update") {
         const c = JSON.parse(p.changes ?? "{}") as { seq?: number; lines?: ChangeLine[] };
         items.push({

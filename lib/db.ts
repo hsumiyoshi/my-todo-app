@@ -219,6 +219,15 @@ CREATE TABLE IF NOT EXISTS chat_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- 受付の「頼み」(#1225)。人間がよく頼む事を、短い名前と手順で残す。名前で呼ぶと、受付に手順を渡す(lib/chat/skills.ts)。
+-- name は NFKC にそろえて前後の空白を除いた形。大文字と小文字の違いでは重ねない(NFKC で全角の英字も半角になる)
+CREATE TABLE IF NOT EXISTS chat_skills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  steps TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
