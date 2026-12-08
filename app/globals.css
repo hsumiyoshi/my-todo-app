@@ -9886,6 +9886,43 @@ body:has(.ai-page textarea:focus) .add-fab {
 .ai-chat-change-label {
   color: var(--text-2);
 }
+/* 見積もりの札(#1245)。1行に1件。押す前は、行のどこを押しても選び直せる(指で押しやすい高さ) */
+.ai-chat-est {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-sm);
+}
+.ai-chat-est-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.ai-chat-est-row input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.ai-chat-est-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-chat-est-note {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ai-chat-est-row.unchecked .ai-chat-est-text,
+.ai-chat-est-row.estimated .ai-chat-est-text,
+.ai-chat-est-row.missing .ai-chat-est-text {
+  color: var(--text-2);
+}
 .ai-chat-compose {
   flex: none;
   display: flex;

@@ -15,6 +15,8 @@
  * - 発言に写真を添えられる(#1177)。頼む欄の写真(#427)と同じく、縮めてから本文と一緒に1回で送る。PC は貼り付けでも添えられる
  * - よく頼む事を「頼み」として名前と手順で残す(#1225)。上の「頼み」で足す・直す・消す。
  *   書く欄の上のボタンを押すと、頼みの名前を送る(書きかけの文は残す)。受付が出す頼みの札は、押すと登録する
+ * - 受付は、見積もり(分)をまとめて付ける札を出す(#1245)。行ごとに選び、「選んだ物に付ける」で選んだ行だけに付く。
+ *   タスクの札と直す札にも、見積もりが1つ載る事がある
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -46,6 +48,8 @@ type ChatItem =
       dismissed: boolean;
       /** 押すとタスクに写す写真の数(#1177) */
       photos?: number;
+      /** 押すとタスクに付ける見積もり(分。#1245) */
+      estimateMin?: number | null;
       at: string;
     }
   | {
@@ -60,7 +64,17 @@ type ChatItem =
       dismissed: boolean;
       at: string;
     }
-  | { kind: "skill"; id: number; name: string; steps: string; oldSteps: string | null; applied: boolean; dismissed: boolean; at: string };
+  | { kind: "skill"; id: number; name: string; steps: string; oldSteps: string | null; applied: boolean; dismissed: boolean; at: string }
+  | { kind: "estimates"; id: number; rows: EstimateRowView[]; applied: boolean; dismissed: boolean; at: string };
+/** 見積もりの札(#1245)の1行。result は押した後だけ入る */
+interface EstimateRowView {
+  seq: number;
+  title: string;
+  minutes: number;
+  task: TaskRef | null;
+  result: "set" | "unchecked" | "estimated" | "missing" | null;
+  had: number | null;
+}
 interface SkillView {
   id: number;
   name: string;
@@ -89,6 +103,7 @@ const TOOL_LABEL: Record<string, string> = {
   propose_task: "札を書いています…",
   get_skill: "頼みを読んでいます…",
   propose_skill: "頼みの札を書いています…",
+  propose_estimates: "見積もりの札を書いています…",
 };
 /** 字の数(サーバーと同じく、絵文字も1字に数える) */
 const chars = (s: string) => Array.from(s.trim()).length;
@@ -305,6 +320,13 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       const s = data.skill as { name?: string } | undefined;
       return s?.name ? `頼み『${s.name}』を登録しました` : "頼みを登録しました";
     });
+  const fillEstimates = (id: number, seqs: number[]) =>
+    act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "estimates", seqs }, (data) => {
+      const rows = (data.estimates as { result?: string }[] | undefined) ?? [];
+      const set = rows.filter((r) => r.result === "set").length;
+      const skipped = rows.filter((r) => r.result === "estimated" || r.result === "missing").length;
+      return `見積もりを${set}件に付けました${skipped ? `。${skipped}件は飛ばしました` : ""}`;
+    });
   const newTalk = () => act("new", "/api/chat/new", {}, () => "新しい話にしました");
 
   const keyMissing = state && !state.key.set;
@@ -363,7 +385,17 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           <div className="ai-chat-prev">
             <div className="ai-chat-divider">前の話({when(state.previous.startedAt)}〜)</div>
             {state.previous.items.map((it) => (
-              <Item key={`p-${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onSave={saveSkill} onDismiss={dismiss} />
+              <Item
+                key={`p-${it.kind}-${it.id}`}
+                it={it}
+                busy={busyIds}
+                onLine={lineToTask}
+                onCard={cardToTask}
+                onApply={applyCard}
+                onSave={saveSkill}
+                onEstimates={fillEstimates}
+                onDismiss={dismiss}
+              />
             ))}
             <div className="ai-chat-divider">ここから新しい話</div>
           </div>
@@ -374,7 +406,17 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           </div>
         )}
         {items.map((it) => (
-          <Item key={`${it.kind}-${it.id}`} it={it} busy={busyIds} onLine={lineToTask} onCard={cardToTask} onApply={applyCard} onSave={saveSkill} onDismiss={dismiss} />
+          <Item
+            key={`${it.kind}-${it.id}`}
+            it={it}
+            busy={busyIds}
+            onLine={lineToTask}
+            onCard={cardToTask}
+            onApply={applyCard}
+            onSave={saveSkill}
+            onEstimates={fillEstimates}
+            onDismiss={dismiss}
+          />
         ))}
         {pendingText && (
           <div className="ai-msg me ai-chat-msg">
@@ -459,6 +501,7 @@ function Item({
   onCard,
   onApply,
   onSave,
+  onEstimates,
   onDismiss,
 }: {
   it: ChatItem;
@@ -467,6 +510,7 @@ function Item({
   onCard: (id: number) => void;
   onApply: (id: number) => void;
   onSave: (id: number) => void;
+  onEstimates: (id: number, seqs: number[]) => void;
   onDismiss: (id: number) => void;
 }) {
   if (it.kind === "human")
@@ -503,6 +547,7 @@ function Item({
         </div>
       </div>
     );
+  if (it.kind === "estimates") return <EstimatesCard it={it} busy={busy} onApply={onEstimates} onDismiss={onDismiss} />;
   if (it.kind === "skill") {
     // 頼みの札(#1225)。同じ名前があれば、手順を「前 → 後」で見比べてから押す
     const key = `card-${it.id}`;
@@ -592,7 +637,9 @@ function Item({
       </div>
     );
   }
-  const dates = [it.scheduledDate && `${md(it.scheduledDate)} にやる`, it.dueDate && `${md(it.dueDate)} まで`].filter(Boolean).join("・");
+  const dates = [it.scheduledDate && `${md(it.scheduledDate)} にやる`, it.dueDate && `${md(it.dueDate)} まで`, it.estimateMin && `見積もり ${it.estimateMin}分`]
+    .filter(Boolean)
+    .join("・");
   const key = `card-${it.id}`;
   return (
     <div className={`ai-chat-card${it.task ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
@@ -620,6 +667,93 @@ function Item({
           <>
             <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onCard(it.id)}>
               タスクにする
+            </button>
+            <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
+              外す
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 見積もりの札(#1245)の行の、押した後の結果 */
+function estimateNote(r: EstimateRowView): string {
+  if (r.result === "set") return "付けました";
+  if (r.result === "unchecked") return "選ばなかったので、付けていません";
+  if (r.result === "estimated") return `もう ${r.had}分 があったので、そのままです`;
+  if (r.result === "missing") return "タスクが見つからず、飛ばしました";
+  return "";
+}
+
+/**
+ * 見積もりの札(#1245)。行ごとに選べる(はじめは全部を選んである)。「選んだ物に付ける」で、選んだ行だけに付く。
+ * 押した後は、行ごとにどうなったかを出す
+ */
+function EstimatesCard({
+  it,
+  busy,
+  onApply,
+  onDismiss,
+}: {
+  it: Extract<ChatItem, { kind: "estimates" }>;
+  busy: Set<string>;
+  onApply: (id: number, seqs: number[]) => void;
+  onDismiss: (id: number) => void;
+}) {
+  const [off, setOff] = useState<Set<number>>(new Set());
+  const key = `card-${it.id}`;
+  const open = !it.applied && !it.dismissed;
+  const picked = it.rows.filter((r) => !off.has(r.seq)).map((r) => r.seq);
+  const toggle = (seq: number) =>
+    setOff((s) => {
+      const n = new Set(s);
+      if (n.has(seq)) n.delete(seq);
+      else n.add(seq);
+      return n;
+    });
+  const set = it.rows.filter((r) => r.result === "set").length;
+  return (
+    <div className={`ai-chat-card estimates${it.applied ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
+      <div className="ai-chat-card-head">
+        <span className="ai-chat-card-tag">見積もりの札</span>
+        <span className="ai-chat-card-who">{it.rows.length}件</span>
+      </div>
+      <div className="ai-chat-card-title">見積もりをまとめて付けますか</div>
+      <ul className="ai-chat-est" aria-label="付ける見積もり">
+        {it.rows.map((r) => {
+          const body = (
+            <span className="ai-chat-est-text">
+              #{r.seq} {r.title}: <b>{r.minutes}分</b>
+            </span>
+          );
+          return (
+            <li key={r.seq} className={r.result ? `ai-chat-est-row ${r.result}` : "ai-chat-est-row"}>
+              {open ? (
+                <label>
+                  <input type="checkbox" checked={!off.has(r.seq)} disabled={busy.has(key)} onChange={() => toggle(r.seq)} />
+                  {body}
+                </label>
+              ) : (
+                <>
+                  {body}
+                  {r.result && <span className="ai-chat-est-note">{estimateNote(r)}</span>}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="ai-chat-actions">
+        {it.applied ? (
+          <span className="ai-hint">{set}件に付けました</span>
+        ) : it.dismissed ? (
+          <span className="ai-hint">外しました</span>
+        ) : (
+          <>
+            <button type="button" className="btn small primary" disabled={busy.has(key) || picked.length === 0} onClick={() => onApply(it.id, picked)}>
+              選んだ物に付ける
             </button>
             <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
               外す
