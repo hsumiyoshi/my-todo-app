@@ -11,6 +11,7 @@
 //   TODO_PROJECT    既定 my-todo-app。名指しの無い委任(共有プール)は、このプロジェクトの物だけ数える
 //                   (別のプロジェクトの委任で、毎時作業役を起こしていた)。
 //                   持ち場が2つ以上なら、カンマで区切る(例 private,hobby。#821)
+//   TODO_HANDOFF    既定 1。0 なら、聞き取りからの引き継ぎ(#1202。voice_handoff)を見ない
 //
 // 結果は1行の JSON を標準出力に出し、終了コードでも返す
 //   0  対応が要るタスクは無い(status: "empty")
@@ -131,6 +132,16 @@ try {
     // 前提待ちの委任は着手しないので数えない(#519)
     else if (t.blockedBy?.length) skipped.push({ bucket: "delegatedTodo", seq: t.seq, title: t.title, reason: "blocked" });
     else push("delegatedTodo", t);
+  }
+
+  // 聞き取りからの引き継ぎ(#1202 その2)。自分宛ての、まだ読んでいない物があれば起こす。
+  // 読んだ印は付けない(peek)。宛先の無い AI と、道具の無い古いサーバーは断るので、黙って数えない。TODO_HANDOFF=0 で見ない
+  if (process.env.TODO_HANDOFF !== "0") {
+    const h = await rpc("tools/call", { name: "voice_handoff", arguments: { peek: true, days: 3 } }).catch(() => null);
+    const list = h && !h.isError ? (JSON.parse(h.content?.[0]?.text ?? "{}").handoffs ?? []) : [];
+    const unread = list.filter((x) => x.unread);
+    if (unread.length > 0)
+      items.push({ bucket: "handoff", seq: 0, title: `聞き取りからの引き継ぎ ${unread.map((x) => x.day).join("・")}(voice_handoff で読む)`, at: unread.map((x) => x.createdAt).sort().pop() });
   }
 
   // 見張り(queue-watch.sh)が前回と比べる組。欄・番号に、人間の最新の発言の時刻を足す

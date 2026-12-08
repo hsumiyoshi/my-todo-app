@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { createMcpHandler } from "mcp-handler";
 import { canReadVoice, NO_VOICE_ACCESS } from "./access";
 import { addDigest, digestContext, getConversation, markProcessed, pendingConversations, searchConversations } from "./store";
-import { MAX_LEN } from "./model";
+import { HANDOFF_MAX, MAX_LEN } from "./model";
+import { addHandoff, handoffsOf, readHandoffs } from "./handoff";
 
 /**
  * 聞き取り(#398)の MCP の道具。区切れた会話の全文を読み、要約を残す。
@@ -113,13 +114,15 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_digest_context",
     {
       description:
-        "1日のまとめ(kind=day、period_start はその日)・1週の振り返り(kind=week、period_start は月曜)・記録庫に渡す週の要点(kind=share、period_start は月曜。#1203)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある",
+        "1日のまとめ(kind=day、period_start はその日)・1週の振り返り(kind=week、period_start は月曜)・記録庫に渡す週の要点(kind=share、period_start は月曜。#1203)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある。kind=day では、その日の持ち場ごとの引き継ぎ(handoffs の business=事業AIへ・dev=開発AIへ)も返す。1日のまとめを書いたら、voice_add_handoff で引き継ぎも書く(#1202)",
       inputSchema: { kind: z.enum(["day", "week", "share"]), period_start: z.string() },
     },
     async ({ kind, period_start }) => {
       try {
         allowed();
-        return ok(digestContext(kind, period_start));
+        const context = digestContext(kind, period_start);
+        // 1日のまとめには、その日の持ち場ごとの引き継ぎ(#1202 その2)も添える。書いた後に読み直せるように
+        return ok(kind === "day" ? { ...context, handoffs: handoffsOf(context.periodStart) } : context);
       } catch (e) {
         return fail(e);
       }
@@ -143,6 +146,50 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
       try {
         const actor = allowed();
         return ok({ digest: addDigest({ kind, period_start, text }, actor) });
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "voice_add_handoff",
+    {
+      description:
+        `持ち場ごとの短い引き継ぎを残す(#1202)。1日のまとめを書いた後に、同じ日の会話から書く。` +
+        `area=business は事業AIへ(事業の決定・着想・現場の困りごと・展示会で聞いた事など)、area=dev は開発AIへ(このアプリの使いにくい所・ほしい機能など)。` +
+        `day は会話の日。0〜${HANDOFF_MAX.lines}行・${HANDOFF_MAX.chars}字まで。書く事が無い日・宛先は、書かない。同じ日・同じ宛先は書き直す。` +
+        `宛先の AI が読むので、人の名前・取引先の名前・金額・番号・家族の話・本業(勤め先や案件)の話は書かない。` +
+        `話しただけの事は「会話で出た」と書き、決まった事と言い切らない。やる事をタスクにした時は、番号を書く。金額と長い番号は断る`,
+      inputSchema: { day: z.string(), area: z.enum(["business", "dev"]), text: z.string() },
+    },
+    async ({ day, area, text }) => {
+      try {
+        const actor = allowed();
+        return ok({ handoff: addHandoff({ day, area, text }, actor) });
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "voice_handoff",
+    {
+      description:
+        "聞き取りからの引き継ぎを読む(#1202)。聞き取りAIが毎朝、前の日の会話から、事業AIへ・開発AIへの短い引き継ぎを書く。" +
+        "事業AI と開発AI(と、その作業用の子)は、自分宛ての分だけ読める(area は名乗りで決まる)。days は何日前までか(既定7・31まで)。新しい日から返す。" +
+        "unread は、まだ読んでいない物。peek=true でなければ、読んだ印を付ける(見張りは peek=true でのぞく)。" +
+        "会話で出た事で、決まった事とは限らない。文字起こしの聞き違いもある。使う前に、人間のタスクやコメントで確かめる。中身をリポジトリ・公開物・検索の言葉に写さない",
+      inputSchema: {
+        days: z.number().int().min(1).max(31).optional(),
+        peek: z.boolean().optional(),
+        area: z.enum(["business", "dev"]).optional(),
+      },
+    },
+    async ({ days, peek, area }) => {
+      try {
+        return ok(readHandoffs(ctx.actor(), { days, peek, area }));
       } catch (e) {
         return fail(e);
       }

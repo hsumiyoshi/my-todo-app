@@ -56,6 +56,27 @@ export type DigestKind = "day" | "week" | "share";
 
 export const DIGEST_LABELS: Record<DigestKind, string> = { day: "1日のまとめ", week: "1週の振り返り", share: "記録庫に渡す週の要点" };
 
+/**
+ * 持ち場ごとの短い引き継ぎ(#1202 の「その2」)。聞き取りAIが毎朝、1日のまとめと一緒に書く。
+ * business は事業AI、dev は開発AI(と、それぞれの作業用の子)だけが、自分宛ての分を読める
+ */
+export type HandoffArea = "business" | "dev";
+
+export const HANDOFF_LABELS: Record<HandoffArea, string> = { business: "事業AIへ", dev: "開発AIへ" };
+
+/** 1日・1つの持ち場あたり。0〜3行(書く事が無い日は書かない) */
+export const HANDOFF_MAX = { lines: 3, chars: 400 } as const;
+
+export interface VoiceHandoff {
+  /** 会話の日(日本時間の YYYY-MM-DD) */
+  day: string;
+  area: HandoffArea;
+  text: string;
+  createdAt: string;
+  /** 宛先の AI が読んだ時刻。書き直すと消える */
+  readAt: string | null;
+}
+
 /** 日ごと・週の合計の、聞き取りの数(#1203) */
 export interface VoiceWeekCounts {
   conversations: number;

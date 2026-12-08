@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS voice_omi_deleted (
   omi_id TEXT PRIMARY KEY,
   deleted_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS voice_handoffs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  day TEXT NOT NULL,
+  area TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  read_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_handoff_day ON voice_handoffs(day, area);
 CREATE TABLE IF NOT EXISTS voice_deleted_spans (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   started_at TEXT NOT NULL,
