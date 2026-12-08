@@ -22,7 +22,7 @@ const reset = () => {
   db.run(sql`DELETE FROM lifelog_weather`);
 };
 const jst = (s: string) => Date.parse(`${s}+09:00`);
-const SETTINGS: WeeklySettings = { places: [], sideJob: { hosts: [], apps: [] }, aiRead: true, weather: false };
+const SETTINGS: WeeklySettings = { places: [], sideJob: { hosts: [], apps: [] }, aiRead: true, weather: false, voiceShare: true };
 const input = (over: Partial<WeekInput>): WeekInput => ({
   weekStart: "2031-07-07",
   now: jst("2031-07-09T12:00:00"),

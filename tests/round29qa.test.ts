@@ -150,7 +150,7 @@ test("AIの読む口(forAi): 日ごと・平均・日数のどこにも気分を
     average: { mood: 4, sleepMin: null },
     averageOver: { mood: 1, sleep: 0 },
   } as unknown as WeekSummary;
-  const out = forAi(s) as unknown as { days: Record<string, unknown>[]; average: Record<string, unknown>; averageOver: Record<string, unknown> };
+  const out = forAi(s, true) as unknown as { days: Record<string, unknown>[]; average: Record<string, unknown>; averageOver: Record<string, unknown> };
   assert.ok(!("mood" in out.days[0]));
   assert.ok(!("mood" in out.average));
   assert.ok(!("mood" in out.averageOver));
