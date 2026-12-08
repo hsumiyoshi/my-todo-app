@@ -1,0 +1,99 @@
+import { and, gte, inArray, lt, notInArray } from "drizzle-orm";
+import { getDb } from "./db";
+import { tasks } from "./schema";
+import { frameTasks, getFrameSettings } from "./frames";
+import { projectRecurrences } from "./tasks";
+import { listGoals } from "./three/store";
+import { goalWeekOf, linksGoal } from "./todayThree";
+import { FILL_DEFAULT_MIN } from "./fillGaps";
+import { PLAN_DAYS, planAddDays, planMonth, type MonthPlan, type PlanBusy, type PlanTask, type PlanTaskInfo } from "./monthPlan";
+
+/**
+ * 1か月の下書き(#1228)の、台帳の側。候補・埋まっている時間・目標を集め、lib/monthPlan.ts の planMonth で組む。
+ * 読むだけで、タスクは変えない。「今日」と「今の時刻」は、見ている人の時計で決まるので、呼ぶ側が渡す
+ */
+
+const minutesOf = (local: string) => Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
+
+/**
+ * 埋まっている時間。組む日に時刻のある、済んでいない・片付けていないタスク(担当を問わない)と、
+ * 時刻のある繰り返しの先の回(#473。components/projected.ts と同じ決まりで時刻を写す)。
+ * 終わりの無い物・終わりが別の日の物は、60分と数える(#346 の busyOf と同じ)
+ */
+function busyBetween(today: string, last: string): PlanBusy[] {
+  const rows = getDb()
+    .select({ timeBlockStart: tasks.timeBlockStart, timeBlockEnd: tasks.timeBlockEnd })
+    .from(tasks)
+    .where(and(notInArray(tasks.status, ["done", "archived"]), gte(tasks.timeBlockStart, today), lt(tasks.timeBlockStart, planAddDays(last, 1)))!)
+    .all();
+  const span = (start: string, end: string | null): PlanBusy => {
+    const date = start.slice(0, 10);
+    const s = minutesOf(start);
+    const e = end?.startsWith(date) ? minutesOf(end) : s + FILL_DEFAULT_MIN;
+    return { date, startMin: s, endMin: Math.max(e, s) };
+  };
+  const out = rows.map((r) => span(r.timeBlockStart!, r.timeBlockEnd));
+  for (const { task, dates } of projectRecurrences(today, last, today)) {
+    const base = task.scheduledDate ?? task.dueDate ?? task.timeBlockStart?.slice(0, 10) ?? null;
+    if (!base || !task.timeBlockStart || task.timeBlockStart.slice(0, 10) !== base) continue;
+    const endSameDay = !!task.timeBlockEnd && task.timeBlockEnd.slice(0, 10) === base;
+    for (const date of dates) {
+      out.push(span(`${date}${task.timeBlockStart.slice(10)}`, endSameDay ? `${date}${task.timeBlockEnd!.slice(10)}` : null));
+    }
+  }
+  return out;
+}
+
+/**
+ * 1か月の下書き。today は YYYY-MM-DD、nowMin は今の時刻(0時からの分)。
+ * 候補は、テーマの枠の列と同じ「あなたの番」のタスク(frameTasks)のうち、Todo と作業中の物。次の物は入れない。
+ * - 他者待ち(待ち相手のある物)と AI の担当(報告を選ぶ番の物)。人間が手を動かす時間ではない
+ * - 今日か先の日に時刻のある物。決まった予定なので動かさない(埋まっている時間に数える)
+ * 過ぎた日に時刻があって、まだ済んでいない物(やり残し)は候補にする
+ */
+export function monthPlan(today: string, nowMin: number, days = PLAN_DAYS): MonthPlan {
+  const settings = getFrameSettings();
+  const last = planAddDays(today, days - 1);
+  const open = frameTasks(settings).filter((t) => t.status === "todo" || t.status === "doing");
+  const extra = new Map(
+    open.length === 0
+      ? []
+      : getDb()
+          .select({ id: tasks.id, waitingFor: tasks.waitingFor, estimateMin: tasks.estimateMin, assigneeType: tasks.assigneeType })
+          .from(tasks)
+          .where(inArray(tasks.id, open.map((t) => t.id)))
+          .all()
+          .map((r) => [r.id, r])
+  );
+  const weekGoals = listGoals("week", goalWeekOf(today));
+  const yearGoals = listGoals("year", today.slice(0, 4));
+  const info = new Map<string, PlanTaskInfo>();
+  const candidates: PlanTask[] = [];
+  for (const t of open) {
+    const row = extra.get(t.id);
+    if (!row || row.waitingFor?.trim() || row.assigneeType === "ai") continue;
+    if (t.timeBlockStart && t.timeBlockStart.slice(0, 10) >= today) continue;
+    const goal = linksGoal(t, weekGoals) ? "week" : linksGoal(t, yearGoals) ? "year" : null;
+    info.set(t.id, { seq: t.seq, title: t.title, categoryId: t.categoryId, dueDate: t.dueDate, scheduledDate: t.scheduledDate, goal });
+    candidates.push({
+      id: t.id,
+      seq: t.seq,
+      title: t.title,
+      status: t.status as "todo" | "doing",
+      dueDate: t.dueDate,
+      scheduledDate: t.scheduledDate,
+      priority: t.priority,
+      waiting: t.waiting,
+      estimateMin: row.estimateMin,
+      categoryId: t.categoryId,
+      goal,
+    });
+  }
+  const { drafts, unplaced } = planMonth({ tasks: candidates, busy: busyBetween(today, last), settings, today, nowMin, days });
+  return {
+    today,
+    days,
+    drafts: drafts.map((d) => ({ ...d, ...info.get(d.taskId)! })),
+    unplaced: unplaced.map((u) => ({ ...u, ...info.get(u.taskId)! })),
+  };
+}

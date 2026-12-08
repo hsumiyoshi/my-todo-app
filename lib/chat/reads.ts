@@ -7,7 +7,7 @@
  * - 家計: 直近12か月の収入・支出の合計と残高。入出金・カードの明細・分類ごとの合計・月の報告・毎日の支出
  *   (明細は家計アプリの /api/chat-read を読む。人間が質問570 で選んだ。#1162)
  * - トレード: 口座の様子・売買の記録・有効証拠金の推移・会議の情報(二人三脚のサーバーを、画面と同じ道で読む)
- * - その日の予定: タスク(時間枠つき)・日の注記と祝日・繰り返しの先の回
+ * - その日の予定: タスク(時間枠つき)・日の注記と祝日・繰り返しの先の回・1か月の下書き(#1228)
  *
  * 読んだ物は Claude API へ送られ、受付の話の記録にも残る(人間はそれを知って選んだ)。
  * 1回に返す文は長さを切る。長い全文は from_char で続きを読む
@@ -20,6 +20,8 @@ import { getWeeklySettings, weekSummary } from "../lifelog/week";
 import { fetchKakeiDetail, fetchKakeiDraft } from "../lifeplan/kakei";
 import { listTasks, projectRecurrences, ValidationError, type Task } from "../tasks";
 import { asideItems } from "../aside";
+import { PLAN_DAYS, planAddDays, whyLabel } from "../monthPlan";
+import { monthPlan } from "../monthPlanData";
 import { readEquity, readNotes, readSummary, readTrades, tradeConfig } from "../trade/client";
 import { getConversation, searchConversations } from "../voice/store";
 import { nowLabel } from "./time";
@@ -134,6 +136,29 @@ function who(t: Task, aliases: Record<string, string>): string {
   return t.assigneeId ? (aliases[t.assigneeId] ?? "AI") : "AI";
 }
 
+/** 日本時間の今日と、今の時刻(0時からの分)。受付は日本時間で話す(nowLabel と同じ) */
+function tokyoNow(now: number): { date: string; min: number } {
+  const label = nowLabel(new Date(now));
+  return { date: label.slice(0, 10), min: Number(label.slice(-5, -3)) * 60 + Number(label.slice(-2)) };
+}
+
+const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+
+/**
+ * その日の、1か月の下書き(#1228)。今日から PLAN_DAYS 日の中の日だけ。
+ * 下書きはアプリが組んだ案で、人間が確定するまでタスクは変わらない。受付が予定と取り違えないよう、1行で断る
+ */
+function draftLines(date: string, now: number): string[] {
+  const t = tokyoNow(now);
+  if (date < t.date || date > planAddDays(t.date, PLAN_DAYS - 1)) return [];
+  const drafts = monthPlan(t.date, t.min).drafts.filter((d) => d.date === date);
+  if (drafts.length === 0) return [];
+  return [
+    "下書き(アプリが組んだ案。人間が確定するまで、タスクは変わりません):",
+    ...drafts.map((d) => `下書き ${hhmm(d.startMin)}〜${hhmm(d.endMin)} #${d.seq} ${d.title}(${whyLabel(d.why, d)})`),
+  ];
+}
+
 export function getDay(input: { date: string }, now = Date.now()): string {
   if (!DATE.test(input.date)) throw new ValidationError("date は YYYY-MM-DD で送ってください");
   const aliases = getAiAliases();
@@ -159,6 +184,6 @@ export function getDay(input: { date: string }, now = Date.now()): string {
   const recur = projectRecurrences(input.date, input.date)
     .filter((p) => p.dates.includes(input.date))
     .map((p) => `繰り返しの先の回: #${p.task.seq} ${p.task.title}`);
-  const all = [...labels, ...lines, ...recur];
+  const all = [...labels, ...lines, ...draftLines(input.date, now), ...recur];
   return all.length ? clip(`${input.date} の予定\n${all.join("\n")}`, READ_LIMIT) : `${input.date} の予定はありません。`;
 }
