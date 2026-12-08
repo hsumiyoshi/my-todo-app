@@ -6,6 +6,7 @@
  *   写真から読んだ用事は with_photos を付け、押した時に写真をタスクに写す(#1177)
  * - propose_change: タスクを直す札を出す(#1161)。直すのは人間が押した時だけ
  * - search_tasks・get_task・get_day: タスクとその日の予定を読むだけ。書き換えない
+ *   人間が AI の画面で「あとで」にしまった物(#998)は、印を付けて返す。scope=aside で、しまった物だけを読む(#1226)
  * - search_voice・get_voice・get_lifelog・get_kakei・get_trade: タスクの外の物を読むだけ(#1160。lib/chat/reads.ts)
  *
  * 道具の一覧は、話の途中で変えない(変えると、前の考えた跡とキャッシュが消える)。並びも名前の順で決める。
@@ -17,6 +18,8 @@ import { getDb } from "../db";
 import { getAiAliases } from "../aliases";
 import { STATUS_LABEL_JA } from "../labels";
 import { listTasks, type Task } from "../tasks";
+import { asideItems } from "../aside";
+import { isReportPending } from "../transitions";
 import { ASSIGNEE_KEYS, assigneeLabel, buildChange, CHANGE_STATUSES, type Assignee, type ChangeProposal, type ChangeStatus, type ProposalInput } from "./store";
 import { getDay, getKakei, getLifelog, getTrade, getVoice, searchVoice } from "./reads";
 import { nowLabel } from "./time";
@@ -35,7 +38,7 @@ export const ProposeInput = z.object({
 
 export const SearchInput = z.object({
   query: z.string().max(200).optional(),
-  scope: z.enum(["open", "done", "all"]).optional(),
+  scope: z.enum(["open", "done", "all", "aside"]).optional(),
   date: z.string().regex(DATE).optional(),
 });
 
@@ -223,13 +226,17 @@ export const CHAT_TOOLS = [
   {
     name: "search_tasks",
     description:
-      "タスクを探す(読むだけ)。言葉で探すか、日付でその日の予定と期限を探す。最大20件を、番号・題名・状態・担当・日付の1行ずつで返す。既にあるタスクを聞かれた時と、同じ札を二重に出さないための確かめに使う。",
+      "タスクを探す(読むだけ)。言葉で探すか、日付でその日の予定と期限を探す。最大20件を、番号・題名・状態・担当・日付の1行ずつで返す。既にあるタスクを聞かれた時と、同じ札を二重に出さないための確かめに使う。人間が「あとで」にしまった物には「あとで」の印が付く。scope=aside で、しまっている物だけを、しまった時刻と戻る時刻つきで読む。",
     strict: true,
     input_schema: {
       type: "object" as const,
       properties: {
         query: { type: "string", description: "探す言葉(空白で区切ると全部を含む物)。番号なら #1155 の形" },
-        scope: { type: "string", enum: ["open", "done", "all"], description: "open=終わっていない物(既定)、done=終わった物、all=全部" },
+        scope: {
+          type: "string",
+          enum: ["open", "done", "all", "aside"],
+          description: "open=終わっていない物(既定)、done=終わった物、all=全部、aside=人間が「あとで」にしまっている物",
+        },
         date: { type: "string", format: "date", description: "この日(YYYY-MM-DD)に予定か期限がある物を探す" },
       },
       required: [],
@@ -262,6 +269,8 @@ export interface ToolContext {
   earlier?: ToolOutcome[];
   /** この話でいちばん新しい、写真を添えた人間の発言(#1177。with_photos の札に写真を付ける元) */
   photoMessageId?: number | null;
+  /** 今の時刻(ミリ秒)。「あとで」が戻ったかを決める(#1226)。無ければ今 */
+  now?: number;
 }
 
 /** 題名を比べる形。全角と半角・大文字と小文字・空白と句読点の違いは見ない */
@@ -328,34 +337,72 @@ function who(t: Task, aliases: Record<string, string>): string {
   return t.assigneeId ? (aliases[t.assigneeId] ?? "AI") : "AI(名指しなし)";
 }
 
-function line(t: Task, aliases: Record<string, string>): string {
-  const parts = [`#${t.seq} ${t.title}`, `[${STATUS_LABEL_JA[t.status] ?? t.status}]`, `担当: ${who(t, aliases)}`];
+/** 状態の名前。AI が報告して人間が選ぶ前の物は「報告待ち」と書く(状態は作業中のままのため。#1226) */
+const statusLabel = (t: Task) => (isReportPending(t) ? "報告待ち" : (STATUS_LABEL_JA[t.status] ?? t.status));
+
+/** 「あとで」の印。戻る時刻だけを短く書く */
+export const asideMark = (a: { until: string }) => `あとで(戻る ${nowLabel(new Date(a.until))})`;
+
+function line(t: Task, aliases: Record<string, string>, aside?: { until: string }): string {
+  const parts = [`#${t.seq} ${t.title}`, `[${statusLabel(t)}]`, `担当: ${who(t, aliases)}`];
   if (t.waitingFor) parts.push(`待ち: ${clip(t.waitingFor, 40)}`);
   if (t.scheduledDate) parts.push(`予定日 ${t.scheduledDate}`);
   if (t.dueDate) parts.push(`期限 ${t.dueDate}`);
+  if (aside) parts.push(asideMark(aside));
   return parts.join(" / ");
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-function searchTasks(input: z.infer<typeof SearchInput>): string {
+/**
+ * 「あとで」にしまっている物(#1226)。戻った物(次の朝の7時を過ぎた・しまった後に誰かが書いた)は入れない。
+ * しまった時刻の新しい順
+ */
+function asideTasks(q: string | undefined, now: number): string {
+  const ids = getDb()
+    .all<{ task_id: string }>(sql`SELECT task_id FROM ai_aside`)
+    .map((r) => r.task_id);
+  const marks = asideItems(ids, now);
+  const list = listTasks({ statuses: OPEN, q })
+    .filter((t) => marks.has(t.id))
+    .sort((a, b) => (marks.get(b.id)!.at < marks.get(a.id)!.at ? -1 : 1));
+  if (list.length === 0) return q ? "「あとで」にしまっている物に、合う物は見つかりませんでした。" : "「あとで」にしまっている物はありません。";
   const aliases = getAiAliases();
+  const shown = list.slice(0, MAX_LIST).map((t) => {
+    const m = marks.get(t.id)!;
+    return `${line(t, aliases)} / あとで: しまった ${nowLabel(new Date(m.at))}・戻る ${nowLabel(new Date(m.until))}`;
+  });
+  const more = list.length > MAX_LIST ? `\n(ほかに ${list.length - MAX_LIST}件。言葉を足して絞ってください)` : "";
+  return `「あとで」にしまっている物(${list.length}件)\n${shown.join("\n")}${more}`;
+}
+
+function searchTasks(input: z.infer<typeof SearchInput>, now: number): string {
   const scope = input.scope ?? "open";
-  const statuses = scope === "open" ? OPEN : scope === "done" ? CLOSED : [...OPEN, ...CLOSED];
   const q = input.query?.trim() || undefined;
+  if (scope === "aside") return asideTasks(q, now);
+  const aliases = getAiAliases();
+  const statuses = scope === "open" ? OPEN : scope === "done" ? CLOSED : [...OPEN, ...CLOSED];
   let list = input.date ? listTasks({ view: "timeline", date: input.date, q }) : listTasks({ statuses, q, limit: scope === "done" ? MAX_LIST : undefined });
   if (input.date) list = list.filter((t) => statuses.includes(t.status));
   if (list.length === 0) return "見つかりませんでした。";
-  const shown = list.slice(0, MAX_LIST).map((t) => line(t, aliases));
+  const page = list.slice(0, MAX_LIST);
+  const marks = asideItems(
+    page.map((t) => t.id),
+    now
+  );
+  // 終わった物には付けない(しまった後に人間が完了にしても、次の朝まで印の行が残るため)
+  const shown = page.map((t) => line(t, aliases, OPEN.includes(t.status) ? marks.get(t.id) : undefined));
   const more = list.length > MAX_LIST ? `\n(ほかに ${list.length - MAX_LIST}件。言葉を足して絞ってください)` : "";
   return `${shown.join("\n")}${more}`;
 }
 
-function getTaskBySeq(seq: number): string {
+function getTaskBySeq(seq: number, now: number): string {
   const t = listTasks({ q: `#${seq}` }).find((x) => x.seq === seq);
   if (!t) return `#${seq} のタスクは見つかりませんでした。`;
   const aliases = getAiAliases();
-  const out = [line(t, aliases)];
+  const aside = OPEN.includes(t.status) ? asideItems([t.id], now).get(t.id) : undefined;
+  const out = [line(t, aliases, aside)];
+  if (aside) out.push(`人間が「あとで」にしまっています(しまった ${nowLabel(new Date(aside.at))})。`);
   if (t.description) out.push(`説明:\n${clip(t.description, 1500)}`);
   if (t.acceptance) out.push(`終わりの条件: ${clip(t.acceptance, 300)}`);
   const comments = getDb().all<{ actor: string; detail: string | null; created_at: string }>(
@@ -422,7 +469,7 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
   }
   if (name === "get_day") {
     const p = DayInput.safeParse(input);
-    return p.success ? { content: getDay(p.data), isError: false } : bad("予定を読めませんでした。");
+    return p.success ? { content: getDay(p.data, ctx.now ?? Date.now()), isError: false } : bad("予定を読めませんでした。");
   }
   if (name === "search_voice") {
     const p = VoiceSearchInput.safeParse(input ?? {});
@@ -447,12 +494,12 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
   if (name === "search_tasks") {
     const p = SearchInput.safeParse(input ?? {});
     if (!p.success) return { content: "探せませんでした。入力が決まりと違います。", isError: true };
-    return { content: searchTasks(p.data), isError: false };
+    return { content: searchTasks(p.data, ctx.now ?? Date.now()), isError: false };
   }
   if (name === "get_task") {
     const p = GetInput.safeParse(input);
     if (!p.success) return { content: "読めませんでした。seq に番号(数)を入れてください。", isError: true };
-    return { content: getTaskBySeq(p.data.seq), isError: false };
+    return { content: getTaskBySeq(p.data.seq, ctx.now ?? Date.now()), isError: false };
   }
   return { content: `${name} という道具はありません。`, isError: true };
 }
