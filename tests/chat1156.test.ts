@@ -217,7 +217,7 @@ test("話しかけ: 人間の発言の頭に【アプリ】の今の日時を付
   assert.equal("tool_choice" in p, false, "Opus 5.5 は道具の強制を断る(auto のまま)");
   assert.deepEqual(
     p.tools.map((t) => t.name),
-    ["get_day", "get_kakei", "get_lifelog", "get_skill", "get_task", "get_trade", "get_voice", "propose_change", "propose_skill", "propose_task", "search_tasks", "search_voice"],
+    ["get_day", "get_kakei", "get_lifelog", "get_skill", "get_task", "get_trade", "get_voice", "propose_change", "propose_estimates", "propose_skill", "propose_task", "search_tasks", "search_voice"],
     "名前の順(毎回同じ並び)"
   );
   assert.equal(p.messages.length, 1);
@@ -268,6 +268,8 @@ test("#1163 strict の道具は API の上限に収まる(超えると、話し�
   const total = strict.map((t) => count(t.input_schema as unknown as Schema)).reduce((a, b) => ({ optional: a.optional + b.optional, unions: a.unions + b.unions }), { optional: 0, unions: 0 });
   assert.ok(strict.length <= 20, `strict の道具は20まで(今 ${strict.length})`);
   assert.ok(total.optional <= 24, `strict の道具の省ける欄は、合わせて24まで(今 ${total.optional})`);
+  // 今は21(#1245 で propose_task と propose_change に estimate_min を1つずつ足した)。増やす時は、ここと docs/DESIGN.md を直す
+  assert.equal(total.optional, 21);
   assert.ok(total.unions <= 16, `strict の道具の、型を2つ持つ欄は16まで(今 ${total.unions})`);
   // 欄の多い get_kakei は strict にせず、入力はアプリで確かめる(誤った形は家計アプリへ送らない。#1162 の試しで確かめる)
   const kakei = CHAT_TOOLS.find((t) => t.name === "get_kakei") as { strict?: boolean } | undefined;

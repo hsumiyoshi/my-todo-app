@@ -481,15 +481,15 @@ test("札の口: save で登録する。AI の鍵は断る", async () => {
 
 // ---- 道具の形と決まり文 ----
 
-test("道具: get_skill と propose_skill は strict で、欄は全部必ず書く。省ける欄の数は19のまま。名前の順", () => {
+test("道具: get_skill と propose_skill は strict で、欄は全部必ず書く。省ける欄の数は21(#1245 で2つ足した)。名前の順", () => {
   type Schema = { type?: unknown; anyOf?: unknown[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; additionalProperties?: boolean };
   const optional = (s: Schema): number =>
     Object.entries(s.properties ?? {}).reduce((n, [name, p]) => n + ((s.required ?? []).includes(name) ? 0 : 1) + optional(p), 0) + (s.items ? optional(s.items) : 0);
   const strict = CHAT_TOOLS.filter((t) => (t as { strict?: boolean }).strict === true);
   assert.equal(
     strict.reduce((n, t) => n + optional(t.input_schema as unknown as Schema), 0),
-    19,
-    "strict の道具の省ける欄は19のまま(上限24。#1163)"
+    21,
+    "strict の道具の省ける欄は21(#1225 では19。#1245 で estimate_min を2つ足した。上限24。#1163)"
   );
   assert.ok(strict.length <= 20);
   const get = CHAT_TOOLS.find((t) => t.name === "get_skill") as { strict?: boolean; input_schema: Schema } | undefined;
