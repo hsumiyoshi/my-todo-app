@@ -70,7 +70,15 @@ export default function TimelineView() {
 
   // 表示の切り替えは URL(?mode=)と端末に覚える(開き直しても同じ表示で開く)
   useEffect(() => {
-    const fromUrl = new URLSearchParams(window.location.search).get("mode");
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("mode");
+    // その日を開く(?date=YYYY-MM-DD。AI が変えた物 #1227 の注記の「直す」から来る)。日の表示で開く
+    const day = params.get("date");
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      setDate(day);
+      setModeState("day");
+      return;
+    }
     let saved: string | null = null;
     try {
       saved = localStorage.getItem(MODE_KEY);

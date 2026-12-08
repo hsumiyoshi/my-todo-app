@@ -16935,3 +16935,127 @@ span.three-title {
     grid-column: 1 / -1;
   }
 }
+
+/* ---- AI が変えた物(#1227) ---- */
+.ai-changes-link {
+  white-space: nowrap;
+  text-decoration: none;
+}
+.aic-page {
+  max-width: 760px;
+}
+.aic-lead {
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.aic-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.aic-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aic-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.aic-row.seen {
+  opacity: 0.75;
+}
+.aic-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.aic-who {
+  color: var(--ai-text);
+  font-weight: 600;
+}
+.aic-seen {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.aic-text {
+  font-size: var(--fs-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.aic-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.aic-source {
+  color: var(--accent);
+}
+.aic-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--ai-bg);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.aic-note .link-btn {
+  margin-left: 0;
+}
+.aic-note-label {
+  color: var(--ai-text);
+  font-weight: 600;
+}
+.aic-note-text {
+  min-width: 0;
+  flex: 1 1 12em;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.aic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.aic-confirm {
+  font-size: var(--fs-sm);
+  color: var(--danger-strong);
+}
+.aic-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aic-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  resize: vertical;
+}
+.aic-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
