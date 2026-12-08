@@ -5,8 +5,11 @@
  *   説明は必ず書く。同じ題名の札(この話の中)と、終わっていない同じ題名のタスクがあれば断る(#1165)
  *   写真から読んだ用事は with_photos を付け、押した時に写真をタスクに写す(#1177)
  * - propose_change: タスクを直す札を出す(#1161)。直すのは人間が押した時だけ
+ * - propose_estimates: 見積もりをまとめて付ける札を出す(#1245)。付くのは、人間が選んで押した行だけ。
+ *   propose_task・propose_change にも見積もり(estimate_min)を1つ添えられる
  * - search_tasks・get_task・get_day: タスクとその日の予定を読むだけ。書き換えない
  *   人間が AI の画面で「あとで」にしまった物(#998)は、印を付けて返す。scope=aside で、しまった物だけを読む(#1226)
+ *   見積もりのある物は、行に「見積もり N分」と書く。scope=no_estimate で、見積もりの無い人間の分を読む(#1245)
  * - search_voice・get_voice・get_lifelog・get_kakei・get_trade: タスクの外の物を読むだけ(#1160。lib/chat/reads.ts)
  * - get_skill: 人間が登録した頼み(#1225。lib/chat/skills.ts)の手順を、名前で読む。言い換えで頼まれた時に使う
  * - propose_skill: 頼みの札を出す(#1225)。登録するのは人間が押した時だけ。既にある名前なら、手順を直す札になる
@@ -22,12 +25,30 @@ import { STATUS_LABEL_JA } from "../labels";
 import { listTasks, type Task } from "../tasks";
 import { asideItems } from "../aside";
 import { isReportPending } from "../transitions";
-import { ASSIGNEE_KEYS, assigneeLabel, buildChange, CHANGE_STATUSES, type Assignee, type ChangeProposal, type ChangeStatus, type ProposalInput, type SkillProposal } from "./store";
+import {
+  ASSIGNEE_KEYS,
+  assigneeLabel,
+  buildChange,
+  CHANGE_STATUSES,
+  ESTIMATE_MAX,
+  ESTIMATE_MIN,
+  ESTIMATE_STEP,
+  ESTIMATES_MAX,
+  hasEstimate,
+  type Assignee,
+  type ChangeProposal,
+  type ChangeStatus,
+  type EstimateItem,
+  type ProposalInput,
+  type SkillProposal,
+} from "./store";
 import { checkSkillName, checkSkillSteps, findSkill, listSkills, SKILL_MAX, skillForTool, skillKey } from "./skills";
 import { getDay, getKakei, getLifelog, getTrade, getVoice, searchVoice } from "./reads";
 import { nowLabel } from "./time";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** 見積もり(分。#1245)。5分刻みで、5分から8時間まで */
+const MINUTES = z.number().int().min(ESTIMATE_MIN).max(ESTIMATE_MAX).multipleOf(ESTIMATE_STEP);
 
 export const ProposeInput = z.object({
   title: z.string().trim().min(1).max(200),
@@ -37,11 +58,12 @@ export const ProposeInput = z.object({
   scheduled_date: z.string().regex(DATE).optional(),
   due_date: z.string().regex(DATE).optional(),
   with_photos: z.boolean().optional(),
+  estimate_min: MINUTES.optional(),
 });
 
 export const SearchInput = z.object({
   query: z.string().max(200).optional(),
-  scope: z.enum(["open", "done", "all", "aside"]).optional(),
+  scope: z.enum(["open", "done", "all", "aside", "no_estimate"]).optional(),
   date: z.string().regex(DATE).optional(),
 });
 
@@ -56,7 +78,14 @@ export const ChangeInput = z.object({
   scheduled_date: z.string().regex(DATE).optional(),
   due_date: z.string().regex(DATE).optional(),
   assignee: z.enum(ASSIGNEE_KEYS as [Assignee, ...Assignee[]]).optional(),
+  estimate_min: MINUTES.optional(),
   comment: z.string().trim().min(1).max(2000).optional(),
+});
+export const EstimatesInput = z.object({
+  items: z
+    .array(z.object({ seq: z.number().int().positive(), minutes: MINUTES }))
+    .min(1)
+    .max(ESTIMATES_MAX),
 });
 export const VoiceSearchInput = z.object({ query: z.string().max(100).optional(), from: z.string().regex(DATE).optional(), to: z.string().regex(DATE).optional() });
 export const VoiceGetInput = z.object({ id: z.number().int().positive(), from_char: z.number().int().min(0).optional() });
@@ -190,7 +219,7 @@ export const CHAT_TOOLS = [
   {
     name: "propose_change",
     description:
-      "既にあるタスクを直す札を1枚、画面に出す。人間が札を押した時だけ直る(この道具では直さない)。題名・状態・予定日・期限・担当を変え、コメントを足せる。変える欄だけを渡す。先に search_tasks か get_task で番号と今の値を確かめる。",
+      "既にあるタスクを直す札を1枚、画面に出す。人間が札を押した時だけ直る(この道具では直さない)。題名・状態・予定日・期限・担当・見積もりを変え、コメントを足せる。変える欄だけを渡す。先に search_tasks か get_task で番号と今の値を確かめる。",
     strict: true,
     input_schema: {
       type: "object" as const,
@@ -205,9 +234,36 @@ export const CHAT_TOOLS = [
         scheduled_date: DATE_PROP("新しい予定日(YYYY-MM-DD)"),
         due_date: DATE_PROP("新しい期限(YYYY-MM-DD)"),
         assignee: { type: "string", enum: ["human", "business", "private", "dev"], description: "新しい担当" },
+        estimate_min: { type: "integer", description: "新しい見積もり(終えるのに要る分)。5〜480 の5刻み(例: 30)" },
         comment: { type: "string", description: "タスクに足すコメント(人間のコメントとして残る)" },
       },
       required: ["seq"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_estimates",
+    description:
+      "見積もり(タスクを終えるのに要る分)をまとめて付ける札を1枚、画面に出す。人間が行を選んで押した時だけ付く(この道具では付けない)。1枚に20件まで。見積もりの無い物は search_tasks の scope=no_estimate で読む。もう見積もりのあるタスクは入れない(変えるなら propose_change)。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        items: {
+          type: "array",
+          description: "付ける見積もり。1〜20件。同じ番号を2回入れない",
+          items: {
+            type: "object",
+            properties: {
+              seq: { type: "integer", description: "タスクの番号(例: 1155)" },
+              minutes: { type: "integer", description: "見積もりの分。5〜480 の5刻み(例: 30)" },
+            },
+            required: ["seq", "minutes"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["items"],
       additionalProperties: false,
     },
   },
@@ -253,6 +309,10 @@ export const CHAT_TOOLS = [
           type: "boolean",
           description: "人間が添えた写真から読んだ用事なら true。押した時に、その写真(この話でいちばん新しい写真)をタスクに付ける",
         },
+        estimate_min: {
+          type: "integer",
+          description: "見積もり(終えるのに要る分)。5〜480 の5刻み。人間が長さを言った時か、見積もりを頼まれた時だけ",
+        },
       },
       required: ["title", "description", "assignee"],
       additionalProperties: false,
@@ -261,7 +321,7 @@ export const CHAT_TOOLS = [
   {
     name: "search_tasks",
     description:
-      "タスクを探す(読むだけ)。言葉で探すか、日付でその日の予定と期限を探す。最大20件を、番号・題名・状態・担当・日付の1行ずつで返す。既にあるタスクを聞かれた時と、同じ札を二重に出さないための確かめに使う。人間が「あとで」にしまった物には「あとで」の印が付く。scope=aside で、しまっている物だけを、しまった時刻と戻る時刻つきで読む。",
+      "タスクを探す(読むだけ)。言葉で探すか、日付でその日の予定と期限を探す。最大20件を、番号・題名・状態・担当・日付・見積もりの1行ずつで返す。既にあるタスクを聞かれた時と、同じ札を二重に出さないための確かめに使う。人間が「あとで」にしまった物には「あとで」の印が付く。scope=aside で、しまっている物だけを、しまった時刻と戻る時刻つきで読む。scope=no_estimate で、人間本人が担当の Todo と作業中のうち、見積もりの無い物を読む。",
     strict: true,
     input_schema: {
       type: "object" as const,
@@ -269,8 +329,9 @@ export const CHAT_TOOLS = [
         query: { type: "string", description: "探す言葉(空白で区切ると全部を含む物)。番号なら #1155 の形" },
         scope: {
           type: "string",
-          enum: ["open", "done", "all", "aside"],
-          description: "open=終わっていない物(既定)、done=終わった物、all=全部、aside=人間が「あとで」にしまっている物",
+          enum: ["open", "done", "all", "aside", "no_estimate"],
+          description:
+            "open=終わっていない物(既定)、done=終わった物、all=全部、aside=人間が「あとで」にしまっている物、no_estimate=人間本人が担当の Todo と作業中で、見積もりの無い物",
         },
         date: { type: "string", format: "date", description: "この日(YYYY-MM-DD)に予定か期限がある物を探す" },
       },
@@ -352,6 +413,19 @@ function duplicateOfChange(change: ChangeProposal, ctx: ToolContext): string | n
   return cards.some((c) => same((JSON.parse(c.changes ?? "{}") as { lines?: unknown }).lines, c.description)) ? msg : null;
 }
 
+/** 見積もりの札が、同じ返事の札か、この話のまだ押されていない札と、同じ中身(番号と分の組)か(#1245) */
+function duplicateOfEstimates(items: EstimateItem[], ctx: ToolContext): string | null {
+  const key = (list: { seq: number; minutes: number }[]) => JSON.stringify(list.map((i) => [i.seq, i.minutes]).sort((a, b) => a[0] - b[0]));
+  const mine = key(items);
+  const msg = "見積もりの札を出せませんでした。同じ中身の見積もりの札を、もう出しています(まだ押されていません)。出し直さず、人間が押すのを待ってください。";
+  if (ctx.earlier?.some((o) => o.estimates && key(o.estimates) === mine)) return msg;
+  if (ctx.conversationId === undefined) return null;
+  const cards = getDb().all<{ changes: string | null }>(
+    sql`SELECT changes FROM chat_proposals WHERE conversation_id = ${ctx.conversationId} AND kind = 'estimates' AND applied_at IS NULL AND dismissed_at IS NULL`
+  );
+  return cards.some((c) => key((JSON.parse(c.changes ?? "{}") as { items?: EstimateItem[] }).items ?? []) === mine) ? msg : null;
+}
+
 /** 頼みの札が、同じ返事の同じ名前の札か、この話のまだ押されていない同じ中身の札と重なるか(#1225) */
 function duplicateOfSkill(name: string, steps: string, ctx: ToolContext): string | null {
   const key = skillKey(name);
@@ -377,12 +451,16 @@ export interface ToolOutcome {
   change?: ChangeProposal;
   /** propose_skill で出す頼みの札(#1225。同じく、受付の返事と一緒に残す) */
   skill?: SkillProposal;
+  /** propose_estimates で出す見積もりの札の行(#1245。同じく、受付の返事と一緒に残す) */
+  estimates?: EstimateItem[];
   /** 札から作るタスクに写す写真の、人間の発言(#1177) */
   photoMessageId?: number | null;
 }
 
 const OPEN = ["inbox", "backlog", "todo", "doing", "waiting", "waiting_ext"];
 const CLOSED = ["done", "archived"];
+/** 見積もりを付けたい状態(#1245)。1か月の下書き(#1228)が置くのと同じ、Todo と作業中 */
+const NEEDS_ESTIMATE = ["todo", "doing"];
 const MAX_LIST = 20;
 
 function who(t: Task, aliases: Record<string, string>): string {
@@ -401,6 +479,7 @@ function line(t: Task, aliases: Record<string, string>, aside?: { until: string 
   if (t.waitingFor) parts.push(`待ち: ${clip(t.waitingFor, 40)}`);
   if (t.scheduledDate) parts.push(`予定日 ${t.scheduledDate}`);
   if (t.dueDate) parts.push(`期限 ${t.dueDate}`);
+  if (hasEstimate(t)) parts.push(`見積もり ${t.estimateMin}分`);
   if (aside) parts.push(asideMark(aside));
   return parts.join(" / ");
 }
@@ -429,10 +508,28 @@ function asideTasks(q: string | undefined, now: number): string {
   return `「あとで」にしまっている物(${list.length}件)\n${shown.join("\n")}${more}`;
 }
 
+/**
+ * 見積もりの無い物(#1245)。人間本人が担当の Todo と作業中だけ(1か月の下書きに入る物)。
+ * 受付は、ここから見積もりの札を出す。札を押して付けた物は、次に読むと外れる
+ */
+function noEstimateTasks(q: string | undefined, now: number): string {
+  const list = listTasks({ statuses: NEEDS_ESTIMATE, q }).filter((t) => t.assigneeType !== "ai" && !hasEstimate(t));
+  if (list.length === 0) return q ? "見積もりの無い物に、合う物は見つかりませんでした。" : "見積もりの無い物はありません(人間本人が担当の Todo と作業中)。";
+  const aliases = getAiAliases();
+  const page = list.slice(0, MAX_LIST);
+  const marks = asideItems(
+    page.map((t) => t.id),
+    now
+  );
+  const more = list.length > MAX_LIST ? `\n(ほかに ${list.length - MAX_LIST}件。札を押して付けた後に読み直すと、続きが出ます)` : "";
+  return `見積もりの無い物(人間本人が担当の Todo と作業中。${list.length}件)\n${page.map((t) => line(t, aliases, marks.get(t.id))).join("\n")}${more}`;
+}
+
 function searchTasks(input: z.infer<typeof SearchInput>, now: number): string {
   const scope = input.scope ?? "open";
   const q = input.query?.trim() || undefined;
   if (scope === "aside") return asideTasks(q, now);
+  if (scope === "no_estimate") return noEstimateTasks(q, now);
   const aliases = getAiAliases();
   const statuses = scope === "open" ? OPEN : scope === "done" ? CLOSED : [...OPEN, ...CLOSED];
   let list = input.date ? listTasks({ view: "timeline", date: input.date, q }) : listTasks({ statuses, q, limit: scope === "done" ? MAX_LIST : undefined });
@@ -480,6 +577,46 @@ function getTaskBySeq(seq: number, now: number): string {
 const bad = (what: string) => ({ content: `${what}入力が決まりと違います。`, isError: true });
 
 /**
+ * 見積もりの札(#1245)。番号の重なり・無い番号・もう見積もりのあるタスク・同じ中身の札を断る。
+ * 断る時は、どの番号かを書く(受付が直して出し直せるように)
+ */
+function proposeEstimates(input: unknown, ctx: ToolContext): ToolOutcome {
+  const no = (why: string): ToolOutcome => ({ content: `見積もりの札を出せませんでした。${why}`, isError: true });
+  const p = EstimatesInput.safeParse(input);
+  if (!p.success) {
+    const where = p.error.issues.map((i) => i.path.join(".")).join(", ");
+    return no(`入力が決まりと違います: ${where}。items は1〜${ESTIMATES_MAX}件、minutes は${ESTIMATE_MIN}〜${ESTIMATE_MAX}の${ESTIMATE_STEP}刻みです。`);
+  }
+  const seqs = p.data.items.map((i) => i.seq);
+  const twice = [...new Set(seqs.filter((seq, i) => seqs.indexOf(seq) !== i))];
+  if (twice.length) return no(`同じ番号が2回あります: ${twice.map((seq) => `#${seq}`).join("・")}。1つの番号に1行にしてください。`);
+  const found = new Map(
+    getDb()
+      .all<{ id: string; seq: number; title: string; estimate_min: number | null }>(
+        sql`SELECT id, seq, title, estimate_min FROM tasks WHERE seq IN (${sql.join(
+          seqs.map((seq) => sql`${seq}`),
+          sql`, `
+        )})`
+      )
+      .map((t) => [t.seq, t])
+  );
+  const missing = seqs.filter((seq) => !found.has(seq));
+  if (missing.length) return no(`見つからない番号があります: ${missing.map((seq) => `#${seq}`).join("・")}。search_tasks で番号を確かめてください。`);
+  const had = seqs.map((seq) => found.get(seq)!).filter((t) => hasEstimate({ estimateMin: t.estimate_min }));
+  if (had.length) {
+    const list = had.map((t) => `#${t.seq}(${t.estimate_min}分)`).join("・");
+    return no(`もう見積もりのあるタスクがあります: ${list}。外して出し直してください。変えるなら propose_change の estimate_min を使います。`);
+  }
+  const items: EstimateItem[] = p.data.items.map((i) => {
+    const t = found.get(i.seq)!;
+    return { taskId: t.id, seq: t.seq, title: t.title, minutes: i.minutes };
+  });
+  const dup = duplicateOfEstimates(items, ctx);
+  if (dup) return { content: dup, isError: true };
+  return { content: `見積もりの札を出しました(${items.length}件)。人間が行を選んで押した物だけに付きます。まだ付けていません。`, isError: false, estimates: items };
+}
+
+/**
  * 道具を1つ動かす。入力が決めた形でない時は、受付が直せるように訳を返す(is_error)。
  * 札は、ここでは残さず proposal で返す(受付の返事と一緒に残す)
  */
@@ -502,8 +639,9 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
     if (dup) return { content: dup, isError: true };
     const photoMessageId = p.data.with_photos ? (ctx.photoMessageId ?? null) : null;
     const photoLine = p.data.with_photos ? (photoMessageId ? "押すと、写真もタスクに付きます。" : "この話に写真が無いので、写真は付けません。") : "";
+    const est = p.data.estimate_min ? `・見積もり ${p.data.estimate_min}分` : "";
     return {
-      content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)})。人間が押すとタスクになります。まだタスクではありません。${photoLine}`,
+      content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)}${est})。人間が押すとタスクになります。まだタスクではありません。${photoLine}`,
       isError: false,
       proposal: p.data,
       photoMessageId,
@@ -520,6 +658,7 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
     const what = [...change.lines.map((l) => `${l.label}: ${l.fromText} → ${l.toText}`), change.comment ? "コメントを足す" : null].filter(Boolean).join("、");
     return { content: `#${task.seq} を直す札を出しました(${what})。人間が押すと直ります。まだ直していません。`, isError: false, change };
   }
+  if (name === "propose_estimates") return proposeEstimates(input, ctx);
   if (name === "propose_skill") {
     const p = SkillProposeInput.safeParse(input);
     if (!p.success) return { content: `頼みの札を出せませんでした。入力が決まりと違います: ${p.error.issues.map((i) => i.path.join(".")).join(", ")}`, isError: true };

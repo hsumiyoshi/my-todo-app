@@ -20,7 +20,7 @@ import { costOf, monthSpend, recordUsage, type UsageLike } from "./cost";
 import { CHAT_SYSTEM } from "./prompt";
 import { nowLabel } from "./time";
 import { chatApiBase, chatApiKey } from "./settings";
-import { addChangeProposal, addMessage, addProposal, addSkillProposal, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
+import { addChangeProposal, addEstimatesProposal, addMessage, addProposal, addSkillProposal, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
 import { skillLines } from "./skills";
 import { CHAT_TOOLS, runChatTool } from "./tools";
 import { checkChatImages, imageBlocks, latestPhotoMessage, saveChatImages } from "./images";
@@ -253,6 +253,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
           if (r.proposal) proposals.push(addProposal(convId, msgId, r.proposal, at, r.photoMessageId ?? null));
           if (r.change) proposals.push(addChangeProposal(convId, msgId, r.change, at));
           if (r.skill) proposals.push(addSkillProposal(convId, msgId, r.skill, at));
+          if (r.estimates) proposals.push(addEstimatesProposal(convId, msgId, r.estimates, at));
           return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
         });
         addMessage(convId, "user", results, null, at);

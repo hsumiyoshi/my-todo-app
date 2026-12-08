@@ -7,6 +7,8 @@
  * - 受付の札(タスクにしたい物)は chat_proposals。人間が押すとタスクを作り、外すと消える。
  *   直す札(#1161。kind=update)は、押すと人間の操作としてタスクを直す
  *   頼みの札(#1225。kind=skill)は、押すと頼み(lib/chat/skills.ts)を名前で登録するか、手順を直す
+ *   見積もりの札(#1245。kind=estimates)は、人間が選んだ行のタスクにだけ、見積もり(分)を付ける
+ *   タスクの札と直す札にも、見積もりを1つ添えられる(#1245。estimate_min)
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
  * - 人間の発言に添えた写真(#1177)は chat_images。決まりは lib/chat/images.ts
  */
@@ -74,7 +76,7 @@ interface PropRow {
   dismissed_at: string | null;
   told_at: string | null;
   created_at: string;
-  kind: "create" | "update" | "skill";
+  kind: "create" | "update" | "skill" | "estimates";
   target_task_id: string | null;
   changes: string | null;
   applied_at: string | null;
@@ -176,13 +178,26 @@ export interface ProposalInput {
   assignee: Assignee;
   scheduled_date?: string | null;
   due_date?: string | null;
+  /** 見積もり(分。#1245)。人間が長さを言った時か、見積もりを頼まれた時だけ */
+  estimate_min?: number | null;
 }
 
-/** photoMessageId は、札から作るタスクに写す写真の、人間の発言(#1177。受付が with_photos を付けた札だけ) */
+/**
+ * photoMessageId は、札から作るタスクに写す写真の、人間の発言(#1177。受付が with_photos を付けた札だけ)。
+ * 見積もり(#1245)は changes に置く(タスクの札では使っていない欄のため)
+ */
 export function addProposal(convId: number, messageId: number, p: ProposalInput, now = new Date(), photoMessageId: number | null = null): number {
-  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, scheduled_date, due_date, photo_message_id, created_at)
-    VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${photoMessageId}, ${now.toISOString()}) RETURNING id`);
+  const extra = p.estimate_min ? JSON.stringify({ estimateMin: p.estimate_min }) : null;
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, scheduled_date, due_date, photo_message_id, changes, created_at)
+    VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${photoMessageId}, ${extra}, ${now.toISOString()}) RETURNING id`);
   return r!.id;
+}
+
+/** タスクの札に添えた見積もり(分。#1245)。無ければ null */
+function cardEstimate(p: PropRow): number | null {
+  if (p.kind !== "create" || !p.changes) return null;
+  const v = (JSON.parse(p.changes) as { estimateMin?: unknown }).estimateMin;
+  return typeof v === "number" && v > 0 ? v : null;
 }
 
 // ---- 直す札(#1161) ----
@@ -198,12 +213,14 @@ export interface ChangeRequest {
   scheduled_date?: string;
   due_date?: string;
   assignee?: Assignee;
+  /** 見積もり(分。#1245) */
+  estimate_min?: number;
   comment?: string;
 }
 
 /** 札に出す変更の1行。from は札を出した時の値(押す前に人間が見比べる) */
 export interface ChangeLine {
-  field: "title" | "status" | "scheduled_date" | "due_date" | "assignee";
+  field: "title" | "status" | "scheduled_date" | "due_date" | "assignee" | "estimate_min";
   label: string;
   from: string | null;
   to: string;
@@ -226,6 +243,7 @@ const assigneeOf = (t: Task): Assignee => {
 };
 const statusText = (s: string | null) => (s ? (STATUS_LABEL_JA[s] ?? s) : "なし");
 const dateText = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "なし");
+const minText = (v: string | null) => (v ? `${v}分` : "なし");
 
 /**
  * 直す札の中身を作る(まだ残さない)。今の値と同じ欄は外す。変わる所が無ければ断る。
@@ -243,6 +261,7 @@ export function buildChange(task: Task, req: ChangeRequest): ChangeProposal {
   push("due_date", "期限", task.dueDate, req.due_date, dateText);
   const cur = task.assigneeType === "ai" && !Object.values(ASSIGNEES).includes(task.assigneeId as never) ? null : assigneeOf(task);
   push("assignee", "担当", cur, req.assignee, (v) => (v ? assigneeLabel(v) : "その他の AI"));
+  push("estimate_min", "見積もり", hasEstimate(task) ? String(task.estimateMin) : null, req.estimate_min === undefined ? undefined : String(req.estimate_min), minText);
   const comment = req.comment?.trim() || null;
   if (lines.length === 0 && !comment) throw new ValidationError(`#${task.seq} で変わる所がありません`);
   return { taskId: task.id, seq: task.seq ?? 0, title: task.title, lines, comment };
@@ -274,6 +293,7 @@ export function applyChange(id: number, now = new Date()): Task {
       if (l.field === "status") patch.status = l.to;
       if (l.field === "scheduled_date") patch.scheduledDate = l.to;
       if (l.field === "due_date") patch.dueDate = l.to;
+      if (l.field === "estimate_min") patch.estimateMin = Number(l.to);
       if (l.field === "assignee") {
         const aiId = ASSIGNEES[l.to as Assignee] ?? null;
         patch.assigneeType = aiId ? "ai" : "human";
@@ -325,6 +345,73 @@ export function saveSkillFromProposal(id: number, now = new Date()): Skill {
   });
 }
 
+// ---- 見積もりの札(#1245) ----
+
+/** 見積もりの分の決まり。5分刻みで、5分から8時間まで */
+export const ESTIMATE_MIN = 5;
+export const ESTIMATE_MAX = 480;
+export const ESTIMATE_STEP = 5;
+/** 見積もりの札1枚に載せる行の上限 */
+export const ESTIMATES_MAX = 20;
+
+/** 見積もりがあるか。0分は無いと見る(1か月の下書きも、0分は60分で置く) */
+export const hasEstimate = (t: { estimateMin?: number | null }) => !!t.estimateMin && t.estimateMin > 0;
+
+/** 見積もりの札の1行。札を出した時の題名を残す(押す前に人間が見る) */
+export interface EstimateItem {
+  taskId: string;
+  seq: number;
+  title: string;
+  minutes: number;
+}
+
+/** 押した後の、行ごとの結果。set=付けた、unchecked=人間が外した、estimated=もう見積もりがあった、missing=タスクが無い */
+export type EstimateResult = "set" | "unchecked" | "estimated" | "missing";
+export interface EstimateRow extends EstimateItem {
+  result?: EstimateResult;
+  /** estimated の時、押した時にあった見積もり */
+  had?: number | null;
+}
+
+/** 見積もりの札を残す。行は changes に置く */
+export function addEstimatesProposal(convId: number, messageId: number, items: EstimateItem[], now = new Date()): number {
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, assignee, kind, changes, created_at)
+    VALUES (${convId}, ${messageId}, ${`見積もり ${items.length}件`}, ${"human"}, ${"estimates"}, ${JSON.stringify({ items })}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+const estimateRows = (p: PropRow): EstimateRow[] => (JSON.parse(p.changes ?? "{}") as { items?: EstimateRow[] }).items ?? [];
+
+/**
+ * 見積もりの札を押した(人間の操作として付ける)。seqs は、人間が選んだ行の番号。
+ * 押す前に見積もりが付いた行と、タスクが無くなった行は飛ばす。押し直しても、二度は付けない
+ */
+export function applyEstimates(id: number, seqs: unknown, now = new Date()): EstimateRow[] {
+  const db = getDb();
+  return db.transaction(() => {
+    const p = proposalRow(id);
+    if (!p || p.kind !== "estimates") throw new ValidationError("見積もりの札が見つかりません");
+    const rows = estimateRows(p);
+    if (p.applied_at) return rows;
+    if (p.dismissed_at) throw new ValidationError("外した札です");
+    if (!Array.isArray(seqs) || !seqs.every((v) => Number.isInteger(v))) throw new ValidationError("選んだ行の番号(seqs)を、数の並びで送ってください");
+    const picked = new Set(seqs as number[]);
+    if (picked.size === 0) throw new ValidationError("付ける行を1つ以上選んでください。要らなければ、札を外してください");
+    const stray = [...picked].filter((seq) => !rows.some((r) => r.seq === seq));
+    if (stray.length) throw new ValidationError(`札に無い番号です: ${stray.map((seq) => `#${seq}`).join("・")}`);
+    const out = rows.map((r): EstimateRow => {
+      if (!picked.has(r.seq)) return { ...r, result: "unchecked" };
+      const t = getTask(r.taskId);
+      if (!t) return { ...r, result: "missing" };
+      if (hasEstimate(t)) return { ...r, result: "estimated", had: t.estimateMin };
+      updateTask(t.id, { estimateMin: r.minutes }, "human");
+      return { ...r, result: "set" };
+    });
+    db.run(sql`UPDATE chat_proposals SET changes = ${JSON.stringify({ items: out })}, applied_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
+    return out;
+  });
+}
+
 function proposalRow(id: number): PropRow | null {
   return getDb().get<PropRow>(sql`SELECT * FROM chat_proposals WHERE id = ${id}`) ?? null;
 }
@@ -343,6 +430,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     if (!p) throw new ValidationError("札が見つかりません");
     if (p.kind === "update") throw new ValidationError("直す札です。直すには apply を送ってください");
     if (p.kind === "skill") throw new ValidationError("頼みの札です。登録するには save を送ってください");
+    if (p.kind === "estimates") throw new ValidationError("見積もりの札です。付けるには estimates を送ってください");
     if (p.task_id) {
       const t = getTask(p.task_id);
       if (t) return t;
@@ -350,6 +438,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     if (p.dismissed_at) throw new ValidationError("外した札です");
     const aiId = ASSIGNEES[p.assignee as Assignee] ?? null;
     const dated = !!(p.scheduled_date || p.due_date);
+    const estimate = cardEstimate(p);
     const task = createTask(
       {
         title: p.title,
@@ -360,6 +449,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
         ...(aiId ? { project: homeProject(aiId, now.getTime()) ?? undefined } : {}),
         ...(p.scheduled_date ? { scheduledDate: p.scheduled_date } : {}),
         ...(p.due_date ? { dueDate: p.due_date } : {}),
+        ...(estimate ? { estimateMin: estimate } : {}),
       },
       "human"
     );
@@ -374,7 +464,7 @@ export function dismissProposal(id: number, now = new Date()): void {
   const p = proposalRow(id);
   if (!p) throw new ValidationError("札が見つかりません");
   if (p.task_id) throw new ValidationError("もうタスクにした札です");
-  if (p.applied_at) throw new ValidationError(p.kind === "skill" ? "もう登録した札です" : "もう直した札です");
+  if (p.applied_at) throw new ValidationError(p.kind === "skill" ? "もう登録した札です" : p.kind === "estimates" ? "もう見積もりを付けた札です" : "もう直した札です");
   if (!p.dismissed_at) getDb().run(sql`UPDATE chat_proposals SET dismissed_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
 }
 
@@ -425,6 +515,21 @@ export function taskFromLine(messageId: number): Task {
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
+/** 見積もりの札(#1245)を人間がどうしたか。付けた行・外した行・飛ばした行を、番号で伝える */
+function estimatesDecision(rows: EstimateRow[], applied: boolean): string {
+  if (!applied) return `見積もりの札(${rows.length}件)は、人間が外しました(付けない)。`;
+  const pick = (r: EstimateResult) => rows.filter((x) => x.result === r);
+  const set = pick("set").map((x) => `#${x.seq} ${x.minutes}分`);
+  const parts = [`見積もりの札は、人間が押して${set.length}件に付けました${set.length ? `(${set.join("・")})` : ""}。`];
+  const off = pick("unchecked").map((x) => `#${x.seq}`);
+  if (off.length) parts.push(`人間が外した行: ${off.join("・")}(付けていません)。`);
+  const had = pick("estimated").map((x) => `#${x.seq}(${x.had}分)`);
+  if (had.length) parts.push(`もう見積もりがあった行は、そのままです: ${had.join("・")}。`);
+  const gone = pick("missing").map((x) => `#${x.seq}`);
+  if (gone.length) parts.push(`タスクが見つからず飛ばした行: ${gone.join("・")}。`);
+  return parts.join("");
+}
+
 /**
  * 前に話しかけた後、人間が札やタスクをどうしたか。受付にまだ伝えていない物を文にし、伝えた印を付ける
  */
@@ -444,6 +549,10 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
     }
     if (p.kind === "skill") {
       out.push(p.applied_at ? `頼み『${p.title}』の札は、人間が押して登録しました。` : `頼み『${p.title}』の札は、人間が外しました(登録しない)。`);
+      continue;
+    }
+    if (p.kind === "estimates") {
+      out.push(estimatesDecision(estimateRows(p), !!p.applied_at));
       continue;
     }
     const t = p.task_id ? getTask(p.task_id) : null;
@@ -484,6 +593,8 @@ export type ChatItem =
       dismissed: boolean;
       /** 押すとタスクに写す写真の数(#1177) */
       photos: number;
+      /** 押すとタスクに付ける見積もり(分。#1245) */
+      estimateMin: number | null;
       at: string;
     }
   | {
@@ -505,6 +616,15 @@ export type ChatItem =
       name: string;
       steps: string;
       oldSteps: string | null;
+      applied: boolean;
+      dismissed: boolean;
+      at: string;
+    }
+  | {
+      /** 見積もりの札(#1245)。押す前は行ごとに選べる。押した後は、行ごとの結果(result)を出す */
+      kind: "estimates";
+      id: number;
+      rows: { seq: number; title: string; minutes: number; task: TaskRef | null; result: EstimateResult | null; had: number | null }[];
       applied: boolean;
       dismissed: boolean;
       at: string;
@@ -555,6 +675,17 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
         });
         continue;
       }
+      if (p.kind === "estimates") {
+        items.push({
+          kind: "estimates",
+          id: p.id,
+          rows: estimateRows(p).map((r) => ({ seq: r.seq, title: r.title, minutes: r.minutes, task: ref(r.taskId), result: r.result ?? null, had: r.had ?? null })),
+          applied: !!p.applied_at,
+          dismissed: !!p.dismissed_at,
+          at: p.created_at,
+        });
+        continue;
+      }
       if (p.kind === "update") {
         const c = JSON.parse(p.changes ?? "{}") as { seq?: number; lines?: ChangeLine[] };
         items.push({
@@ -583,6 +714,7 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
         task: ref(p.task_id),
         dismissed: !!p.dismissed_at,
         photos: photoCount(p.photo_message_id),
+        estimateMin: cardEstimate(p),
         at: p.created_at,
       });
     }
