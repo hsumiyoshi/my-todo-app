@@ -6,6 +6,7 @@ import { ValidationError } from "../tasks";
 import { getVoiceDb } from "./db";
 import { parseOmiConversation, storeOmiConversation, type StoreResult } from "./omiConversation";
 import {
+  DIGEST_LABELS,
   DRAFT_WAIT_SEC,
   GAP_SEC,
   MAX_LEN,
@@ -540,11 +541,22 @@ const toDigest = (r: DigestRow): VoiceDigest => ({
 
 /** まとめの期間。week は月曜から日曜 */
 function periodOf(kind: unknown, start: unknown): { kind: DigestKind; start: string; end: string } {
-  if (kind !== "day" && kind !== "week") throw new ValidationError("kind は day か week で送ってください");
+  if (kind !== "day" && kind !== "week" && kind !== "share") throw new ValidationError("kind は day・week・share のどれかで送ってください");
   const s = day(start, "period_start");
   if (!s) throw new ValidationError("period_start を書いてください");
-  if (kind === "week" && new Date(`${s}T00:00:00Z`).getUTCDay() !== 1) throw new ValidationError("1週の振り返りは、月曜の日付から始めてください");
+  if (kind !== "day" && new Date(`${s}T00:00:00Z`).getUTCDay() !== 1) throw new ValidationError(`${DIGEST_LABELS[kind]}は、月曜の日付から始めてください`);
   return { kind, start: s, end: kind === "day" ? s : addDays(s, 6) };
+}
+
+/**
+ * 記録庫に渡す週の要点(#1203)は、どの AI も読む。金額と長い番号(電話・口座など)は、機械でも断る。
+ * 人の名前は機械では見分けられないので、聞き取りAIの書き方の決まりで守る(人間が案 C を選んだ時に了承した)
+ */
+export function shareProblem(text: string): string | null {
+  const t = text.normalize("NFKC");
+  if (/[0-9][0-9,.]*\s*(円|万円|億円|ドル|USD|JPY|EUR)|[$¥€]\s*[0-9]/i.test(t)) return "金額";
+  if (/[0-9]{7,}|[0-9]{2,4}-[0-9]{2,4}-[0-9]{3,4}/.test(t)) return "番号";
+  return null;
 }
 
 /**
@@ -567,8 +579,9 @@ export function digestContext(kind: unknown, start: unknown, now = new Date()) {
     tasks: c.taskIds.length,
     notes: c.noteIds.length,
   }));
+  // 週の振り返りと記録庫に渡す週の要点は、その週の1日のまとめも材料にする
   const days =
-    p.kind === "week"
+    p.kind !== "day"
       ? getVoiceDb()
           .all<DigestRow>(sql`SELECT * FROM voice_digests WHERE kind = 'day' AND period_start >= ${p.start} AND period_start <= ${p.end} ORDER BY period_start`)
           .map(toDigest)
@@ -580,16 +593,18 @@ export function digestContext(kind: unknown, start: unknown, now = new Date()) {
 /** まとめを残す。同じ期間のまとめは書き直す */
 export function addDigest(input: { kind?: unknown; period_start?: unknown; text?: unknown }, actor: string, now = new Date()): VoiceDigest {
   const p = periodOf(input.kind, input.period_start);
-  const body = text(input.text, "まとめ", MAX_LEN.digest);
+  const body = text(input.text, "まとめ", p.kind === "share" ? MAX_LEN.share : MAX_LEN.digest);
+  const problem = p.kind === "share" ? shareProblem(body) : null;
+  if (problem) throw new ValidationError(`${DIGEST_LABELS.share}は、どの AI も読みます。${problem}を書かずに、書き直してください`);
   getVoiceDb().run(sql`INSERT INTO voice_digests (kind, period_start, period_end, text, created_by, created_at)
     VALUES (${p.kind}, ${p.start}, ${p.end}, ${body}, ${actor}, ${now.toISOString()})
     ON CONFLICT(kind, period_start) DO UPDATE SET text = excluded.text, created_by = excluded.created_by, created_at = excluded.created_at, period_end = excluded.period_end`);
   return toDigest(getVoiceDb().get<DigestRow>(sql`SELECT * FROM voice_digests WHERE kind = ${p.kind} AND period_start = ${p.start}`)!);
 }
 
-/** 新しい期間から。人間の画面に出す */
+/** 新しい期間から。人間の聞き取りの画面に出す。記録庫に渡す週の要点は、記録庫の週の集計に出すので入れない(#1203) */
 export function listDigests(limit = 14): VoiceDigest[] {
   return getVoiceDb()
-    .all<DigestRow>(sql`SELECT * FROM voice_digests ORDER BY period_start DESC, kind DESC LIMIT ${Math.min(Math.max(limit, 1), 60)}`)
+    .all<DigestRow>(sql`SELECT * FROM voice_digests WHERE kind != 'share' ORDER BY period_start DESC, kind DESC LIMIT ${Math.min(Math.max(limit, 1), 60)}`)
     .map(toDigest);
 }

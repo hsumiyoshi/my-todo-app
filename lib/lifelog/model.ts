@@ -1,6 +1,7 @@
 /**
  * 記録庫(#406)の型と決まり。画面からも読むので、データベースに触らない
  */
+import type { VoiceWeek } from "../voice/model";
 
 /** location: 位置 / payment: 決済 / app: アプリ利用 / health: 健康(1日1件) / web: 閲覧 / mood: 気分(1日1件。#497) */
 export const KINDS = ["location", "payment", "app", "health", "web", "mood"] as const;
@@ -139,6 +140,8 @@ export interface WeeklySettings {
   aiRead: boolean;
   /** その日いた場所を約10kmに丸めて、天気のサービス(Open-Meteo)に聞く(#497) */
   weather: boolean;
+  /** 聞き取りの数と「記録庫に渡す週の要点」を、AI の読む口にも渡す(#1203)。人間の画面には、いつも出す */
+  voiceShare: boolean;
 }
 
 /** どの名札の範囲にも入らない点 */
@@ -205,6 +208,8 @@ export interface WeekSummary {
   };
   /** 場所の種類の数え方と、地図のデータの出典(#822)。種類を当てる地図が無ければ null */
   stayKindMethod: string | null;
+  /** その週の聞き取りの数と、記録庫に渡す週の要点(#1203)。AI の読む口では、人間が止めていれば null */
+  voice: VoiceWeek | null;
   /** 1日の平均。時間とアプリは今日までの日数、健康・睡眠・気分は値のある日数で割る(averageOver) */
   average: {
     placeMin: Record<string, number>;

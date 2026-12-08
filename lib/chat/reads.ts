@@ -80,7 +80,10 @@ export function getLifelog(input: { day?: string; week?: string }): string {
     const head = [`${d.day} の記録 ${d.events.length}件`, d.health ? `健康: ${JSON.stringify(d.health)}` : null, d.mood != null ? `気分: ${d.mood}` : null].filter(Boolean);
     return clip(`${head.join("\n")}\n${lines.join("\n")}`, READ_LIMIT);
   }
-  return json(weekSummary(input.week));
+  // 聞き取りの数と要点(#1203)は、人間が「聞き取りを AI に渡す」を止めていれば渡さない。
+  // 気分は、受付には前から渡している(#1160)ので、forAi は使わない
+  const week = weekSummary(input.week);
+  return json(getWeeklySettings().voiceShare ? week : { ...week, voice: null });
 }
 
 // ---- 家計 ----

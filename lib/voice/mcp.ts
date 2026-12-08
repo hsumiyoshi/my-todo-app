@@ -113,8 +113,8 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_digest_context",
     {
       description:
-        "1日のまとめ(kind=day、period_start はその日)か1週の振り返り(kind=week、period_start は月曜)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある",
-      inputSchema: { kind: z.enum(["day", "week"]), period_start: z.string() },
+        "1日のまとめ(kind=day、period_start はその日)・1週の振り返り(kind=week、period_start は月曜)・記録庫に渡す週の要点(kind=share、period_start は月曜。#1203)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある",
+      inputSchema: { kind: z.enum(["day", "week", "share"]), period_start: z.string() },
     },
     async ({ kind, period_start }) => {
       try {
@@ -129,8 +129,15 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
   server.registerTool(
     "voice_add_digest",
     {
-      description: `1日のまとめか1週の振り返りを残す(${MAX_LEN.digest}字まで)。同じ期間のまとめは書き直す。人間は聞き取りの画面の上で読む。金額・番号・パスワードは書き写さない`,
-      inputSchema: { kind: z.enum(["day", "week"]), period_start: z.string(), text: z.string() },
+      description:
+        `1日のまとめ・1週の振り返り・記録庫に渡す週の要点を残す。同じ期間のまとめは書き直す。` +
+        `day と week は${MAX_LEN.digest}字まで。人間は聞き取りの画面の上で読む。金額・番号・パスワードは書き写さない。` +
+        `share(記録庫に渡す週の要点。#1203)は、月曜に1週の振り返りと一緒に書く。3〜6行・${MAX_LEN.share}字まで。` +
+        `よく出た話題・決まった事・出てきたやる事(タスクの番号)を書く。記録庫の週の集計に載り、どの AI も読む。` +
+        `そのため、人の名前・取引先の名前・金額・番号・家族の言葉・本業(勤め先や案件)の話は書かない。` +
+        `人の聞き分けと文字起こしには誤りが多いので、人は「家族」「仕事の相手」のように書き、話しただけの事は「会話で出た」と書く。` +
+        `金額と長い番号(7桁以上・電話の形)は断る`,
+      inputSchema: { kind: z.enum(["day", "week", "share"]), period_start: z.string(), text: z.string() },
     },
     async ({ kind, period_start, text }) => {
       try {
