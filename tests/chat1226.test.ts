@@ -36,7 +36,7 @@ const search = async (input: unknown, now = BEFORE_BACK) => (await runChatTool("
 
 test("道具の形: search_tasks の scope に aside がある。決まり文に使い方がある", () => {
   const tool = CHAT_TOOLS.find((t) => t.name === "search_tasks")!;
-  const scope = (tool.input_schema.properties as Record<string, { enum?: string[] }>).scope;
+  const scope = (tool.input_schema.properties as unknown as Record<string, { enum?: string[] }>).scope;
   assert.deepEqual(scope.enum, ["open", "done", "all", "aside"]);
   assert.ok(SearchInput.safeParse({ scope: "aside" }).success);
   assert.ok(CHAT_SYSTEM.includes("scope=aside"));
