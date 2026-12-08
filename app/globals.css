@@ -479,6 +479,73 @@ textarea {
   line-height: 1.6;
 }
 
+/* 1か月の下書き(#1228)。「空きに詰める」の下書きより薄く、点線にする(置いた予定でも、選んでいる下書きでもない) */
+.time-block.plan-draft,
+.cal-block.plan-draft {
+  border: 1.5px dotted color-mix(in srgb, var(--accent) 60%, var(--border-strong));
+  background: color-mix(in srgb, var(--accent) 3%, transparent);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.plan-draft-tag {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.plan-confirm {
+  min-height: 40px;
+  white-space: nowrap;
+}
+/* 1か月に入らない物(#1228)。未スケジュールの列とスマホの「置く物を選ぶ」の上 */
+.plan-miss {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+}
+.plan-miss-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+}
+.plan-miss-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.plan-miss-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.plan-miss-why {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
 /* ドロップ先プレビュー */
 .drop-preview {
   position: absolute;
