@@ -4,6 +4,7 @@ import { canReadVoice, NO_VOICE_ACCESS } from "./access";
 import { addDigest, digestContext, getConversation, markProcessed, pendingConversations, searchConversations } from "./store";
 import { HANDOFF_MAX, MAX_LEN } from "./model";
 import { addHandoff, handoffsOf, readHandoffs } from "./handoff";
+import { lessonsFor } from "../aiChanges";
 
 /**
  * 聞き取り(#398)の MCP の道具。区切れた会話の全文を読み、要約を残す。
@@ -34,13 +35,15 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_pending",
     {
       description:
-        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)、相手がすると言ったことは他者待ち(status=waiting_ext と waitingFor)で起票する。行事や約束の日は add_day_note で日付に残す。もらった物・してもらったことは要約に書き、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない。source=omi は Omi の会話(#1131。始まりと終わりは録った時刻。本体に録りためて後で届いた会話は、録った日が今日より前の事がある。録った日が数日前なら、その日を基準に読み、過ぎた日の約束は起票しない)。source=live は、Omi の会話が届かなかった下書き。omi は、この会話の Omi の要約(0件か1件。料金の枠を使い切ると後回しになり、空の事もある)。読み違いを確かめる手がかりにしてよいが、やる事・約束・行事の日は全文(segments)から拾う",
+        "聞き取り(#398)で、区切れてまだ要約していない会話を古い順に読む。segments は話した順の文で、is_user=true が人間本人の声。読んだら、やることは create_task(既定は Inbox・担当は人間)、相手がすると言ったことは他者待ち(status=waiting_ext と waitingFor)で起票する。行事や約束の日は add_day_note で日付に残す。もらった物・してもらったことは要約に書き、最後に voice_done で要約を残す。金額・番号・パスワードはタスクに書き写さない。source=omi は Omi の会話(#1131。始まりと終わりは録った時刻。本体に録りためて後で届いた会話は、録った日が今日より前の事がある。録った日が数日前なら、その日を基準に読み、過ぎた日の約束は起票しない)。source=live は、Omi の会話が届かなかった下書き。omi は、この会話の Omi の要約(0件か1件。料金の枠を使い切ると後回しになり、空の事もある)。読み違いを確かめる手がかりにしてよいが、やる事・約束・行事の日は全文(segments)から拾う。lessons は、あなたが足した物に人間が書いた一言(覚え書き。#1227)なので、起票の前に読んで従う",
       inputSchema: { limit: z.number().int().min(1).max(20).optional() },
     },
     async ({ limit }) => {
       try {
-        allowed();
-        return ok({ conversations: pendingConversations(limit ?? 5) });
+        const actor = allowed();
+        // 覚え書き(#1227)。人間が「AI が変えた物」で、この AI に書いた一言。新しい順に20件
+        const lessons = lessonsFor(actor);
+        return ok({ conversations: pendingConversations(limit ?? 5), ...(lessons.length ? { lessons } : {}) });
       } catch (e) {
         return fail(e);
       }

@@ -12,6 +12,6 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
   const { id } = await params;
   const n = Number(id);
-  if (!Number.isInteger(n) || !deleteDayNote(n)) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (!Number.isInteger(n) || !deleteDayNote(n, actor)) return NextResponse.json({ error: "not found" }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
