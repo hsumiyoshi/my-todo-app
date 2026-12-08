@@ -7,7 +7,17 @@ import CommentBody from "./CommentBody";
 import { showToast } from "./taskActions";
 import { useMarkSeen } from "./navNews";
 import { aiSummaryFirst, categoryLabel, headline, noUserVoice, speakerLabel } from "./voiceLabels";
-import { DIGEST_LABELS, STAGE_LABELS, type OmiSummary, type VoiceConversation, type VoiceDigest, type VoiceSegment, type VoiceStage } from "@/lib/voice/model";
+import {
+  DIGEST_LABELS,
+  HANDOFF_LABELS,
+  STAGE_LABELS,
+  type OmiSummary,
+  type VoiceConversation,
+  type VoiceDigest,
+  type VoiceHandoff,
+  type VoiceSegment,
+  type VoiceStage,
+} from "@/lib/voice/model";
 
 /**
  * 聞き取り(#398)。Omi から届いた会話を、録った日ごとに1件1行で並べる(#1131 で作り直した)。
@@ -405,6 +415,8 @@ export default function VoiceView() {
   const [refs, setRefs] = useState<Record<string, TaskRef>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [digests, setDigests] = useState<VoiceDigest[]>([]);
+  // 持ち場ごとの引き継ぎ(#1202)。1日のまとめと一緒に、たたんで出す
+  const [handoffs, setHandoffs] = useState<VoiceHandoff[]>([]);
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [openIds, setOpenIds] = useState<Set<number>>(new Set());
   // 探す(#398 の D・#1131)。入力中の言葉と、探している言葉を分ける(打つたびに探さない)
@@ -450,7 +462,10 @@ export default function VoiceView() {
   useEffect(() => {
     void fetch("/api/voice/digests")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setDigests((d?.digests as VoiceDigest[] | undefined) ?? []))
+      .then((d) => {
+        setDigests((d?.digests as VoiceDigest[] | undefined) ?? []);
+        setHandoffs((d?.handoffs as VoiceHandoff[] | undefined) ?? []);
+      })
       .catch(() => {});
     void fetch("/api/voice/settings")
       .then((r) => (r.ok ? r.json() : null))
@@ -514,6 +529,7 @@ export default function VoiceView() {
   const syncError = keySet ? settings?.omi.sync.error : null;
   const weekDigest = digests.find((d) => d.kind === "week");
   const dayDigest = (day: string) => digests.find((d) => d.kind === "day" && d.periodStart === day);
+  const dayHandoffs = (day: string) => handoffs.filter((h) => h.day === day);
   const shown = items && itemsFor === searchKey ? items : null;
   const row = (c: VoiceConversation) => (
     <ConversationRow key={c.id} c={c} terms={terms} refs={refs} open={openIds.has(c.id)} onToggle={() => toggle(c.id)} onChanged={() => void load()} />
@@ -610,16 +626,30 @@ export default function VoiceView() {
       {mode === "word" &&
         days.map((d) => {
           const digest = dayDigest(d.day);
+          const passed = dayHandoffs(d.day);
           return (
             <section key={d.day} className="voice-day" aria-label={dayLabel(d.day)}>
               <h2 className="voice-day-head">
                 {dayLabel(d.day)}
                 <span className="voice-day-count">{d.convs.length}件</span>
               </h2>
-              {digest && !query && (
+              {(digest || passed.length > 0) && !query && (
                 <details className="voice-digest day">
-                  <summary>{DIGEST_LABELS.day}</summary>
-                  <p>{digest.text}</p>
+                  <summary>{digest ? DIGEST_LABELS.day : "AI への引き継ぎ"}</summary>
+                  {digest && <p>{digest.text}</p>}
+                  {passed.length > 0 && (
+                    <dl className="voice-handoffs" aria-label="AI への引き継ぎ">
+                      {passed.map((h) => (
+                        <div key={h.area} className="voice-handoff">
+                          <dt>
+                            {HANDOFF_LABELS[h.area]}
+                            <span className="voice-handoff-read">{h.readAt ? "読んだ" : "まだ読んでいない"}</span>
+                          </dt>
+                          <dd>{h.text}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
                 </details>
               )}
               <ul className="voice-list">{d.convs.map(row)}</ul>

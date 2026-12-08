@@ -11480,6 +11480,29 @@ body:has(.ai-page textarea:focus) .capture-fab {
   background: var(--accent-soft);
   font-size: var(--fs-sm);
 }
+/* 持ち場ごとの引き継ぎ(#1202)。1日のまとめの下に、宛先と読んだかを並べる */
+.voice-handoffs {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.voice-handoff dt {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.voice-handoff-read {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.voice-handoff dd {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .voice-digest summary {
   cursor: pointer;
   font-weight: 600;
