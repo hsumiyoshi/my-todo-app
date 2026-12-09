@@ -386,7 +386,8 @@ CREATE INDEX IF NOT EXISTS idx_ai_change_reviews_target ON ai_change_reviews(tar
 INSERT OR IGNORE INTO meta (key, value) VALUES ('ai_changes_since', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 -- クローン(#1261)の段1。人間のやりたい事の表を、クローン(Claude API)が案にし、人間が決める。lib/clone/ が使う。
--- クローンが書くのは、この3つの表と chat_usage(source = 'clone')だけ。タスク・コメント・質問には書かない。
+-- 段1でクローンが書くのは、この3つの表と chat_usage(source = 'clone')だけ。タスク・コメント・質問には書かない。
+-- 段3で人間が任せた種類の質問だけは、人間の答えと同じ道で答える(answered_by = 'clone'。下の clone_answers)。
 -- やりたい事の案。original_text・original_weight は、クローンが最初に出した形(人間の直しから学ぶ)。
 -- edited は、人間が文か重みを変えて決めた印。replaces_id は、決めたやりたい事の言い直しの案(決めると、元を外す)
 CREATE TABLE IF NOT EXISTS clone_wants (
@@ -433,6 +434,51 @@ CREATE TABLE IF NOT EXISTS clone_runs (
   stats TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clone_runs_started ON clone_runs(started_at);
+-- クローン(#1261)の段2: AI の質問と報告への答えの下書き。lib/clone/drafts.ts と lib/clone/outcome.ts が使う。
+-- target_kind は question / report。target_id は、質問なら質問の番号、報告なら報告の時刻(tasks.reported_at)。
+-- ai は聞いた・報告した AI(作業用の子は受付の親)。draft は答えの中身(JSON)。
+-- status は pending(人間が選ぶ前)/ used(そのまま)/ edited(直して送った)/ other(ほかの答え)/ expired(ほかの形で閉じた)/
+-- answered(段3でクローンが答えた)。human_choice は人間が選んだ物。held は、クローンが自分では答えなかった訳
+CREATE TABLE IF NOT EXISTS clone_drafts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_kind TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  ai TEXT NOT NULL,
+  draft TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  human_choice TEXT,
+  held TEXT,
+  run_id INTEGER,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clone_drafts_target ON clone_drafts(target_kind, task_id, target_id);
+CREATE INDEX IF NOT EXISTS idx_clone_drafts_kind ON clone_drafts(ai, target_kind, status, resolved_at);
+-- クローン(#1261)の段3で、人間が任せた種類。kind は「AI の名前|question」。人間が1つずつ入れ・切る。アプリが自分で入れる事は無い。
+-- offered_at は「任せますか」を出した時刻。declined_at は人間が「まだ」を押した時刻(その後の10件で、また数える)
+CREATE TABLE IF NOT EXISTS clone_kinds (
+  kind TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  enabled_at TEXT,
+  disabled_at TEXT,
+  offered_at TEXT,
+  declined_at TEXT
+);
+-- クローン(#1261)が段3で答えた質問。人間の答えとは分けて残す(questions.answered_by = 'clone' と同じ物)。取り消さない
+CREATE TABLE IF NOT EXISTS clone_answers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  question_id INTEGER NOT NULL,
+  task_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  option TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  draft_id INTEGER,
+  run_id INTEGER,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_clone_answers_at ON clone_answers(at);
 
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';

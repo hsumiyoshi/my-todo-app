@@ -23,10 +23,12 @@ import {
 } from "./tasks";
 import { notifyHuman } from "./pushQueue";
 import { pickAnswerTarget } from "./answerTarget";
-import { aiDisplayName, getAiAliases } from "./aliases";
+import { aiDisplayName, aiFamilyRoot, getAiAliases } from "./aliases";
 import type { Actor } from "./auth";
 import { placeOf } from "./place";
 import { isReportPending, reportedByMine } from "./transitions";
+import { CLONE_ACTOR, kindEnabled, kindKey, resolveQuestionDraft } from "./clone/outcome";
+import { cloneAnswerRefusal } from "./clone/guard";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
 export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
@@ -322,7 +324,9 @@ export function questionsForTask(taskId: string): ApiQuestion[] {
 export function answerQuestion(
   questionId: number,
   answer: string,
-  actor: Actor
+  actor: Actor,
+  /** クローンの下書き(#1261)の「この答えで送る」「直して送る」から送った時の、下書きの番号。直したかを数えるため */
+  opts: { fromDraft?: number | null } = {}
 ): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
   assertText(answer, "answer", 20_000);
   // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
@@ -339,7 +343,7 @@ export function answerQuestion(
   const body = `💬 回答: ${answer.trim()}\n(質問: ${quoted})`;
   assertText(body, "answer", RECORD_MAX);
 
-  return db.transaction(() => answerInTransaction(row, answer, body, actor));
+  return db.transaction(() => answerInTransaction(row, answer, body, actor, opts.fromDraft ?? null));
 }
 
 /** 回答の書き込み(質問・履歴・タスクの状態)。途中で失敗したら全部書かない */
@@ -347,7 +351,8 @@ function answerInTransaction(
   row: QuestionRow,
   answer: string,
   body: string,
-  actor: Actor
+  actor: Actor,
+  fromDraft: number | null
 ): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
   const db = getDb();
   const questionId = row.id;
@@ -356,6 +361,8 @@ function answerInTransaction(
     .set({ answer: answer.trim(), answeredBy: actor, answeredAt })
     .where(eq(questions.id, questionId))
     .run();
+  // クローンの下書き(#1261)を閉じる(そのまま・直した・ほかの答え・クローンが答えた)。どの道で答えても、ここを通る
+  resolveQuestionDraft(questionId, answer, actor, fromDraft, answeredAt);
 
   // 履歴にも回答を残す(コメントとして)
   addComment(row.taskId, body, actor, "answer");
@@ -430,6 +437,40 @@ function answerInTransaction(
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
   return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}) };
+}
+
+/**
+ * クローン(#1261 の段3)の答え。人間が任せた種類の質問に、選択肢を1つ選んで答える。
+ * 人間の答えと同じ道(answerInTransaction)を、actor = clone で通る(答えた人の欄・履歴・タスクの戻し方は同じ)。
+ * 人間の答えと見分けるため、答えた人は clone、履歴の文は「💬 回答(クローン)」で始める。
+ * 最後の確かめもここでする(任せた種類か・選択肢があるか・断る言葉が無いか。lib/clone/guard.ts)。
+ * within は、同じ書き込みの中で動かす(クローンの記録を、答えと一緒に残す)
+ */
+export function answerQuestionAsClone<T>(
+  questionId: number,
+  option: string,
+  reason: string,
+  within: (result: { question: ApiQuestion; task: Task | null }, row: QuestionRow) => T
+): { question: ApiQuestion; task: Task | null; record: T } {
+  const db = getDb();
+  return db.transaction(() => {
+    const row = db.select().from(questions).where(eq(questions.id, questionId)).get();
+    if (!row) throw new ValidationError(`question not found: ${questionId}`);
+    if (row.answeredAt) throw new ValidationError("この質問は別の場所で回答済みです");
+    const task = db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, row.taskId)).get();
+    if (!task || CLOSED_TASK_STATUSES.includes(task.status)) throw new ValidationError("終わったタスクの質問です");
+    if (!row.askedBy.startsWith("ai:")) throw new ValidationError("AI の質問ではありません");
+    if (!kindEnabled(kindKey(aiFamilyRoot(row.askedBy), "question"))) throw new ValidationError("人間が任せていない種類の質問です");
+    const refusal = cloneAnswerRefusal({ text: row.text, options: parseJsonOptions(row.options).map(String) }, option);
+    if (refusal) throw new ValidationError(refusal);
+    const why = reason.replace(/\s+/g, " ").trim();
+    const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
+    const body = `💬 回答(クローン): ${option}\n訳: ${why}\n(質問: ${quoted})\n(人間のクローンが、人間の代わりに選びました。人間の答えではありません)`;
+    assertText(body, "answer", RECORD_MAX);
+    const result = answerInTransaction(row, option, body, CLONE_ACTOR, null);
+    const record = within(result, row);
+    return { question: result.question, task: result.task, record };
+  });
 }
 
 /**

@@ -1,15 +1,21 @@
 /**
  * クローン(#1261)の画面に返す形。GET /api/clone と、人間の操作の後の返事が使う
  */
-import { monthSpend, monthStart, spendSince } from "../chat/cost";
+import { cloneMonthlyCap, monthSpend, monthStart, spendSince } from "../chat/cost";
 import { chatKeyInfo } from "../chat/settings";
 import { CLONE_RESERVE_USD, weeklyDue } from "./run";
 import { lastReview, listNotes, listRuns, listWants, pendingCount, WANT_TEXT_MAX } from "./store";
+import { DRAFT_TEXT_MAX, expireDrafts, kindStats, listCloneAnswers, OFFER_USED, OFFER_WINDOW, REJECT_TEXT_MAX } from "./drafts";
 
 export function cloneState(now = new Date()) {
   const review = lastReview();
   const due = weeklyDue(now);
   const spend = monthSpend(now);
+  // ほかの形で閉じた物の下書きを、先に閉じる(数を正しくする)
+  expireDrafts(now);
+  const kinds = kindStats(now);
+  const cloneUsd = spendSince("clone", monthStart(now).toISOString());
+  const cloneCap = cloneMonthlyCap();
   return {
     wants: { proposed: listWants("proposed"), decided: listWants("decided"), dropped: listWants("dropped") },
     notes: { proposed: listNotes("proposed"), adopted: listNotes("adopted", 1000) },
@@ -18,13 +24,28 @@ export function cloneState(now = new Date()) {
     runs: listRuns(),
     running: due.busy,
     nextWeeklyAt: due.nextAt,
-    /** 人間がまだ見ていない案の数(やりたい事と決まり) */
-    pending: pendingCount(),
+    /** 人間がまだ見ていない案の数(やりたい事と決まり)と、「任せますか」の数 */
+    pending: pendingCount() + kinds.filter((k) => k.offer).length,
+    /** 段2・段3: 種類ごとの数・任せているか・「任せますか」 */
+    kinds,
+    offers: kinds.filter((k) => k.offer),
+    /** 人間が選ぶ前の下書きの数 */
+    pendingDrafts: kinds.reduce((n, k) => n + k.pending, 0),
+    /** クローンが答えた物(新しい順) */
+    answers: listCloneAnswers(),
     /** 鍵が入っているか(文字は返さない) */
     keySet: chatKeyInfo().set,
-    /** 今月の費用(受付と合わせた額と、そのうちクローンの額)と上限 */
-    spend: { usd: spend.usd, cloneUsd: spendSince("clone", monthStart(now).toISOString()), cap: spend.cap, reserve: CLONE_RESERVE_USD },
-    limits: { text: WANT_TEXT_MAX },
+    /** 今月の費用(受付と合わせた額と、そのうちクローンの額)と上限。cloneCap はクローンだけの上限 */
+    spend: {
+      usd: spend.usd,
+      cloneUsd,
+      cap: spend.cap,
+      reserve: CLONE_RESERVE_USD,
+      cloneCap,
+      /** どちらかの上限に近く、回(下書きと答えも)を止めている */
+      stopped: spend.usd + CLONE_RESERVE_USD > spend.cap || cloneUsd + CLONE_RESERVE_USD > cloneCap,
+    },
+    limits: { text: WANT_TEXT_MAX, draftText: DRAFT_TEXT_MAX, rejectText: REJECT_TEXT_MAX, offerWindow: OFFER_WINDOW, offerUsed: OFFER_USED },
   };
 }
 export type CloneState = ReturnType<typeof cloneState>;

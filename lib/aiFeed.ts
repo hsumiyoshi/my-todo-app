@@ -8,6 +8,7 @@ import { notDeferred } from "./aiView";
 import { waitingItems } from "./waitOn";
 import { asideItems } from "./aside";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
+import { CLONE_ACTOR } from "./clone/outcome";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -26,8 +27,8 @@ export interface FeedMessage {
   kind: FeedKind;
   text: string;
   at: string;
-  /** kind=question の時だけ */
-  question?: { id: number; options: string[]; answer: string | null };
+  /** kind=question の時だけ。answeredBy は答えた人("human" か、クローンの段3の "clone")。答えが無ければ null */
+  question?: { id: number; options: string[]; answer: string | null; answeredBy?: string | null };
 }
 
 /**
@@ -291,7 +292,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
         kind: "question",
         text: q.text,
         at: q.createdAt,
-        question: { id: q.id, options: parseOptions(q.options), answer: q.answeredAt ? q.answer : null },
+        question: { id: q.id, options: parseOptions(q.options), answer: q.answeredAt ? q.answer : null, answeredBy: q.answeredAt ? q.answeredBy : null },
       };
       if (!q.answeredAt) openQuestion = m;
       msgs.push(m);
@@ -301,8 +302,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     const lastAt = msgs.length ? msgs[msgs.length - 1].at : row.updatedAt;
     const aiMsgs = msgs.filter((m) => m.actor.startsWith("ai:"));
     const humanMsgs = msgs.filter((m) => m.actor === "human");
-    // 回答も人間の発言として数える(答えた後に、質問を未読として出さない)
-    const answeredAt = tq.filter((q) => q.answeredAt && q.answeredBy === "human").map((q) => q.answeredAt!);
+    // 回答も人間の発言として数える(答えた後に、質問を未読として出さない)。クローンの答え(#1261 の段3)も、人間の側の答えとして数える
+    const answeredAt = tq.filter((q) => q.answeredAt && (q.answeredBy === "human" || q.answeredBy === CLONE_ACTOR)).map((q) => q.answeredAt!);
     const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;
     const lastAiAt = aiMsgs.length ? aiMsgs[aiMsgs.length - 1].at : null;
     // このAIが急ぎの知らせを出した後に、人間がコメントで返し、AIがまだ書いていない(人間の担当でもAIの番。32回目)

@@ -1,21 +1,42 @@
 /**
- * クローン(#1261)の回を動かす。段1では、やりたい事の表の案を作る(wants)と、週のふり返り(review)の2つ。
+ * クローン(#1261)の回を動かす。段1の、やりたい事の表の案を作る(wants)と、週のふり返り(review)。
+ * 段2・段3の、AI の質問と報告への答えの下書きを作り、人間が任せた種類の質問に答える(drafts)。
  *
  * - 受付(#1156)と同じく、my-todo のサーバーが Claude API を呼ぶ。モデルは受付と同じ(CHAT_MODEL)。考える量は high
- * - 費用は受付と同じ chat_usage に source = 'clone' で残す。月の上限(既定200ドル)は受付と合わせて数える
+ * - 費用は受付と同じ chat_usage に source = 'clone' で残す。月の上限(既定200ドル)は受付と合わせて数える。
+ *   クローンだけの月の上限(既定50ドル)もある。どちらかに近ければ、動かさない
  * - 一度に動く回は1つだけ(lib/clone/store.ts の claimRun)。鍵が無い時と、上限に近い時は動かさずに残す(skipped)
  * - 週に1回: ふり返り → 表を見直す。毎時の仕事(lib/reminderJob.ts)・サーバーの中の1時間ごとのタイマー・
  *   画面を開いた時(GET /api/clone)の3つで、時が来たかを確かめる。テストの中では自分からは動かない
  * - 人間が「表を見直す」を押した時は、表を見直す回だけを動かす
- * - クローンが書くのは、案(clone_wants・clone_notes)と記録(clone_runs・chat_usage)だけ。タスク・コメント・質問には書かない
+ * - 毎時: 下書きの無い AI の質問・報告があれば、下書きの回を動かす(毎時の仕事とタイマー。kickHourly)
+ * - クローンが書くのは、案(clone_wants・clone_notes・clone_drafts)と記録(clone_runs・chat_usage)だけ。
+ *   段3で人間が任せた種類の質問だけは、人間の答えと同じ道で答える(lib/clone/drafts.ts の answerEnabled)
  */
 import { chatApiKey } from "../chat/settings";
-import { costOf, monthSpend, recordUsage, spendSince } from "../chat/cost";
+import { cloneMonthlyCap, costOf, monthSpend, monthStart, recordUsage, spendSince } from "../chat/cost";
 import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, sdkCall, type ModelCall, type ModelReply } from "../chat/turn";
 import { nowLabel } from "../chat/time";
 import type { ApiMessage } from "../chat/store";
-import { CLONE_REVIEW_SYSTEM, CLONE_WANTS_SYSTEM } from "./prompt";
-import { PROPOSE_NOTES, PROPOSE_WANTS, READ_TOOL_NAMES, REVIEW_TOOLS, runCloneRead, WANTS_TOOLS } from "./tools";
+import { getAiAliases } from "../aliases";
+import { aiDisplayName } from "../aiName";
+import { CLONE_DRAFTS_SYSTEM, CLONE_REVIEW_SYSTEM, CLONE_WANTS_SYSTEM } from "./prompt";
+import { DRAFTS_TOOLS, PROPOSE_DRAFTS, PROPOSE_NOTES, PROPOSE_WANTS, READ_TOOL_NAMES, REVIEW_TOOLS, runCloneRead, WANTS_TOOLS } from "./tools";
+import {
+  answerEnabled,
+  cloneLessons,
+  clipText,
+  draftTargets,
+  DRAFTS_PER_RUN,
+  expireDrafts,
+  proposeDrafts,
+  recentHumanAnswers,
+  recentOutcomes,
+  recentReportChoices,
+  type DraftsOutcome,
+  type DraftTargetItem,
+} from "./drafts";
+import { REPORT_ACTION_LABEL, type QuestionDraftBody, type ReportDraftBody } from "./outcome";
 import {
   ADOPTED_NOTES_READ,
   addRunCost,
@@ -64,6 +85,10 @@ export const WEEK_MS = 7 * 86_400_000;
 export const RETRY_MS = 24 * 3_600_000;
 /** 時が来たかを確かめる、サーバーの中のタイマーの間隔 */
 export const TIMER_MS = 3_600_000;
+/** 毎時の下書きの回が失敗した後に、試し直すまでの時間(同じ物で失敗し続けて、費用を重ねない) */
+export const DRAFTS_RETRY_MS = 6 * 3_600_000;
+/** 下書きの回に渡す、質問と報告の文の長さ(字) */
+export const TARGET_TEXT_READ = 1500;
 
 export class CloneBusyError extends Error {}
 /** 回の途中で、続けられなくなった(断られた・案が来ない・切れた) */
@@ -80,7 +105,15 @@ export function skipReason(now = new Date()): string | null {
   if (!callForTest && !chatApiKey()) return "API の鍵がありません。受付の設定で鍵を入れると動きます";
   const s = monthSpend(now);
   if (s.usd + CLONE_RESERVE_USD > s.cap) return `今月の上限(${s.cap}ドル)に近いので止めました。来月の1日に戻ります`;
+  // クローンだけの上限(#1261 の段2で、人間が決めた)。下書きと答えも、ここで止まる
+  const cap = cloneMonthlyCap();
+  if (cloneMonthUsd(now) + CLONE_RESERVE_USD > cap) return `クローンの今月の上限(${cap}ドル)に近いので止めました。来月の1日に戻ります`;
   return null;
+}
+
+/** 今月のクローンの費用(ドル) */
+export function cloneMonthUsd(now = new Date()): number {
+  return spendSince("clone", monthStart(now).toISOString());
 }
 
 /** 送る形。決まり文と道具は回の中で変えない(キャッシュが効く)。伸びていく話の終わりにも自動でキャッシュを置く */
@@ -334,12 +367,132 @@ async function runReview(run: CloneRun, now: Date, clock: () => Date): Promise<C
   return finishRun(run.id, { status: "ok", summary: got.summary, stats: { ...stats, notes: { added: n.added.length, invalid: n.invalid, duplicate: n.duplicate } } }, clock());
 }
 
+// ---- 下書きの回(段2・段3) ----
+
+const aiLabel = (actor: string, aliases: Record<string, string>) => aiDisplayName(actor.replace(/^ai:/, ""), aliases);
+const ref = (seq: number | null, title: string) => `#${seq ?? "?"}「${clipText(title, 40)}」`;
+const oneLineClip = (s: string, n: number) => clipText(s.replace(/\s+/g, " ").trim(), n);
+
+/** 下書きの回の最初の発言。下書きを作る物・人間の前の答えと選び方・前の下書きの結果・人間の一言・やりたい事・自分の決まりを渡す */
+export function draftsContext(now: Date, trigger: CloneRun["trigger"], targets: DraftTargetItem[]): string {
+  const aliases = getAiAliases();
+  const answers = recentHumanAnswers();
+  const reports = recentReportChoices();
+  const outcomes = recentOutcomes();
+  const lessons = cloneLessons();
+  const decided = listWants("decided");
+  const notes = listNotes("adopted", ADOPTED_NOTES_READ);
+  const head = trigger === "hourly" ? "毎時の下書きの回です。" : "人間が「下書きを作る」を押した回です。";
+  const target = (t: DraftTargetItem) => {
+    const when = nowLabel(new Date(t.at));
+    if (t.target === "question") {
+      return [
+        `### [質問 q${t.id}] ${aiLabel(t.asker, aliases)} の質問(${ref(t.seq, t.title)}。${when})`,
+        clipText(t.text.trim(), TARGET_TEXT_READ),
+        t.options.length ? `選択肢(option に番号を入れる):\n${t.options.map((o, i) => `${i + 1}. ${o}`).join("\n")}` : "(選択肢はありません。text に答えを書く)",
+      ].join("\n");
+    }
+    return [
+      `### [報告 #${t.id}] ${aiLabel(t.asker, aliases)} の報告(${ref(t.seq, t.title)}。${when})`,
+      clipText(t.text.trim() || "(報告の文がありません)", TARGET_TEXT_READ),
+      "選べる物(action): approve=完了にする / reject=続けて依頼する(reject_text に頼む事) / withdraw=取り下げる",
+    ].join("\n");
+  };
+  const outcomeLine = (o: ReturnType<typeof recentOutcomes>[number]) => {
+    const d = o.draft;
+    const mine =
+      d.target === "question"
+        ? `「${oneLineClip((d.body as QuestionDraftBody).answer, 60)}」`
+        : (() => {
+            const b = d.body as ReportDraftBody;
+            return `「${REPORT_ACTION_LABEL[b.action] ?? b.action}${b.rejectText ? `: ${oneLineClip(b.rejectText, 40)}` : ""}」`;
+          })();
+    const label = d.status === "used" ? "そのまま" : d.status === "edited" ? "直した" : "ほかの答え";
+    return `${aiLabel(d.ai, aliases)} の${d.target === "question" ? "質問" : "報告"} ${ref(o.seq, o.title)}: 下書き${mine} → 人間「${oneLineClip(d.humanChoice ?? "", 60)}」(${label})`;
+  };
+  return [
+    `【アプリ】今は ${nowLabel(now)} です。${head}`,
+    "",
+    `## 下書きを作る物(${targets.length}件。古い順。1つに1件の下書きを出す)`,
+    targets.map(target).join("\n\n"),
+    "",
+    `## 人間が前に答えた質問(新しい順に${answers.length}件)`,
+    list(
+      answers.map((a) => `${aiLabel(a.asker, aliases)} ${ref(a.seq, a.title)}: 「${oneLineClip(a.question, 80)}」 → 「${oneLineClip(a.answer, 80)}」`),
+      "(ありません)"
+    ),
+    "",
+    `## 人間が前に選んだ報告(新しい順に${reports.length}件)`,
+    list(
+      reports.map((r) => `${r.asker ? aiLabel(r.asker, aliases) : "AI"} ${ref(r.seq, r.title)} → ${r.result}${r.reason ? `(「${oneLineClip(r.reason, 60)}」)` : ""}`),
+      "(ありません)"
+    ),
+    "",
+    `## あなたの下書きと、人間が選んだ物(新しい順に${outcomes.length}件)`,
+    list(outcomes.map(outcomeLine), "(ありません)"),
+    "",
+    `## 人間の一言(あなたの答えに、人間が書いた事。必ず合わせる。新しい順に${lessons.length}件)`,
+    list(
+      lessons.map((l) => `${l.what ? `「${oneLineClip(l.what, 60)}」に: ` : ""}${oneLineClip(l.note, 300)}`),
+      "(ありません)"
+    ),
+    "",
+    `## 決めたやりたい事(人間が決めた物。${decided.length}件)`,
+    list(decided.map(w), "(まだありません)"),
+    "",
+    `## 自分の決まり(人間が採った物。必ず従う。${notes.length}件)`,
+    list(
+      notes.map((n) => n.text),
+      "(ありません)"
+    ),
+  ].join("\n");
+}
+
+/** 下書きの回の記録の文。外した数と、段3で答えた数も書く */
+export function draftsSummary(o: DraftsOutcome, reads: number, s3: { answered: number; held: number }): string {
+  const parts = [`下書きを${o.added.length}件作りました。`];
+  if (o.invalid) parts.push(`形が決まりと違う下書きを${o.invalid}件外しました。`);
+  if (o.duplicate) parts.push(`同じ物への2つ目を${o.duplicate}件外しました。`);
+  if (o.closed) parts.push(`作る間に、ほかで閉じた物が${o.closed}件ありました。`);
+  if (s3.answered) parts.push(`任せた種類の質問に${s3.answered}件答えました。`);
+  if (s3.held) parts.push(`任せた種類でも、答えずに残した質問が${s3.held}件あります。`);
+  parts.push(`読む道具を${reads}回使いました。`);
+  return parts.join("");
+}
+
+async function runDrafts(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
+  expireDrafts(now);
+  const targets = draftTargets(DRAFTS_PER_RUN);
+  if (targets.length === 0) return finishRun(run.id, { status: "ok", summary: "下書きを作る物はありませんでした。" }, clock());
+  const got: { outcome: DraftsOutcome | null } = { outcome: null };
+  const { reads } = await toolLoop({
+    run,
+    system: CLONE_DRAFTS_SYSTEM,
+    tools: DRAFTS_TOOLS,
+    first: draftsContext(now, run.trigger, targets),
+    final: PROPOSE_DRAFTS.name,
+    clock,
+    onFinal: (input, at) => {
+      const items = (input as { items?: unknown } | null)?.items;
+      if (!Array.isArray(items) || items.length === 0) return { content: "items に、1件以上の下書きを入れてください。", isError: true, done: false };
+      const o = proposeDrafts(items, targets, run.id, at);
+      got.outcome = o;
+      return { content: `受け取りました。下書き ${o.added.length}件を、人間に見せます。`, isError: false, done: true };
+    },
+  });
+  const o = got.outcome!;
+  // 段3: 人間が任せた種類の質問に、下書きのとおりに答える(送るのはアプリ。守りは lib/clone/guard.ts)
+  const s3 = answerEnabled(o.added, run.id, clock());
+  return finishRun(run.id, { status: "ok", summary: draftsSummary(o, reads, s3) }, clock());
+}
+
 /** 印を付けた回を動かす。失敗しても投げずに、失敗の記録を返す */
 async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
   const startedReal = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
   setLiveRun(run.id);
   try {
+    if (run.kind === "drafts") return await runDrafts(run, now, clock);
     return run.kind === "wants" ? await runWants(run, now, clock) : await runReview(run, now, clock);
   } catch (e) {
     console.error("clone: run failed", e instanceof Error ? e.message : e);
@@ -351,18 +504,18 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
 }
 
 /**
- * 「表を見直す」(人間のボタン)。表を見直す回だけを動かす。
+ * 人間のボタン。「表を見直す」(wants)か「下書きを作る」(drafts)の回だけを動かす。
  * 動いている回があれば投げる(CloneBusyError)。鍵が無い・上限に近い時は、動かさずに残した記録を返す。
  * 回はすぐ返し、続きは後ろで動かす(done で終わりを待てる)
  */
-export function startButtonRun(now = new Date()): { run: CloneRun; done: Promise<CloneRun> } {
+export function startButtonRun(now = new Date(), kind: "wants" | "drafts" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
   if (runningRun(now)) throw new CloneBusyError("クローンが前の回を動かしています。終わってから押してください");
   const skip = skipReason(now);
   if (skip) {
-    const run = recordSkip("wants", "button", skip, now);
+    const run = recordSkip(kind, "button", skip, now);
     return { run, done: Promise.resolve(run) };
   }
-  const run = claimRun("wants", "button", now);
+  const run = claimRun(kind, "button", now);
   if (!run) throw new CloneBusyError("クローンが前の回を動かしています。終わってから押してください");
   return { run, done: execute(run, now) };
 }
@@ -420,7 +573,11 @@ export async function runWeekly(now = new Date()): Promise<CloneRun[]> {
   return out;
 }
 
-const g = globalThis as unknown as { __cloneWeekly?: Promise<CloneRun[]> | null; __cloneTimer?: ReturnType<typeof setInterval> | null };
+const g = globalThis as unknown as {
+  __cloneWeekly?: Promise<CloneRun[]> | null;
+  __cloneHourly?: Promise<CloneRun[]> | null;
+  __cloneTimer?: ReturnType<typeof setInterval> | null;
+};
 
 /** 自分からは動かない時(テストの中・CLONE_AUTO=off) */
 function autoOff(): boolean {
@@ -431,7 +588,7 @@ function autoOff(): boolean {
 function ensureTimer(): void {
   if (autoOff() || g.__cloneTimer) return;
   g.__cloneTimer = setInterval(() => {
-    kickWeekly();
+    kickHourly();
   }, TIMER_MS);
   g.__cloneTimer.unref?.();
 }
@@ -443,7 +600,7 @@ function ensureTimer(): void {
 export function kickWeekly(now = new Date(), opts: { evenInTests?: boolean } = {}): boolean {
   if (autoOff() && !opts.evenInTests) return false;
   ensureTimer();
-  if (g.__cloneWeekly) return false;
+  if (g.__cloneWeekly || g.__cloneHourly) return false;
   const due = weeklyDue(now);
   if (due.busy || (!due.review && !due.wants)) return false;
   const p = runWeekly(now);
@@ -459,4 +616,63 @@ export function kickWeekly(now = new Date(), opts: { evenInTests?: boolean } = {
 /** テストだけが使う: 後ろで動いている週の仕事を待つ */
 export async function weeklyInFlight(): Promise<void> {
   await g.__cloneWeekly?.catch(() => {});
+}
+
+// ---- 毎時(下書き) ----
+
+/**
+ * 毎時の下書きの回の時が来たか。下書きの無い AI の質問・報告があり、前の毎時の回が6時間の内に失敗していない。
+ * 「来てから1時間の内に下書きを付ける」(質問607)ため、毎時の仕事とタイマーで確かめる
+ */
+export function draftsDue(now = new Date()): boolean {
+  const last = lastRun("drafts", "hourly");
+  if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
+  return draftTargets(1).length > 0;
+}
+
+/** 毎時の下書きの回。動かさない時(鍵が無い・上限に近い)の記録は、24時間に1つだけ残す(毎時の記録で埋めない) */
+export async function runHourlyDrafts(now = new Date()): Promise<CloneRun[]> {
+  if (runningRun(now)) return [];
+  const skip = skipReason(now);
+  if (skip) {
+    const last = lastRun("drafts", "hourly");
+    if (last?.status === "skipped" && Date.parse(last.startedAt) + RETRY_MS > now.getTime()) return [];
+    return [recordSkip("drafts", "hourly", skip, now)];
+  }
+  const run = claimRun("drafts", "hourly", now);
+  if (!run) return [];
+  return [await execute(run, now)];
+}
+
+/**
+ * 毎時の確かめ: 週の回(時が来ていれば)→ 下書きの回(下書きの無い物があれば)。後ろで動かし始め、待たない。動かし始めたら true。
+ * 毎時の仕事(lib/reminderJob.ts)とタイマーから呼ぶ。最初の回の印は、返る前に付く
+ */
+export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {}): boolean {
+  if (autoOff() && !opts.evenInTests) return false;
+  ensureTimer();
+  if (g.__cloneWeekly || g.__cloneHourly) return false;
+  const due = weeklyDue(now);
+  const drafts = draftsDue(now);
+  if (due.busy || (!due.review && !due.wants && !drafts)) return false;
+  const startedReal = Date.now();
+  const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
+  const p = (async () => {
+    const out: CloneRun[] = [];
+    if (due.review || due.wants) out.push(...(await runWeekly(now)));
+    if (draftsDue(clock())) out.push(...(await runHourlyDrafts(clock())));
+    return out;
+  })();
+  g.__cloneHourly = p;
+  void p
+    .catch((e) => console.error("clone: hourly failed", e instanceof Error ? e.message : e))
+    .finally(() => {
+      g.__cloneHourly = null;
+    });
+  return true;
+}
+
+/** テストだけが使う: 後ろで動いている毎時の仕事を待つ */
+export async function hourlyInFlight(): Promise<void> {
+  await g.__cloneHourly?.catch(() => {});
 }

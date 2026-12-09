@@ -6,7 +6,8 @@ import { aiDisplayName } from "./aiName";
  * データベースに触れない(画面の部品からも読むため)
  */
 
-export type AiChangeKind = "task_add" | "task_change" | "task_delete" | "note_add" | "note_delete";
+/** clone_answer は、クローン(#1261 の段3)が人間の代わりに質問に答えた物(actor = clone) */
+export type AiChangeKind = "task_add" | "task_change" | "task_delete" | "note_add" | "note_delete" | "clone_answer";
 
 /** 記録する欄。人間が見て分かる、タスクの中身と置き場だけ(並べ替え・占有・AI の要約などは載せない) */
 export const AI_CHANGE_FIELDS = [
@@ -131,6 +132,8 @@ export function describeAiChange(item: AiChangeTextInput, aliases: Record<string
     }
     case "task_delete":
       return `${head}を消した`;
+    case "clone_answer":
+      return `${head}の質問に「${short(String(after.answer ?? ""))}」と答えた`;
     case "note_add":
     case "note_delete": {
       const end = typeof after.endDate === "string" ? after.endDate : item.before && typeof item.before.endDate === "string" ? item.before.endDate : null;

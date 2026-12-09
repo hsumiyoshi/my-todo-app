@@ -59,6 +59,8 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
     }
 
     if (actor === "human") return; // 本人の操作にはプッシュしない(webhookのみ)
+    // クローン(#1261 の段3)の答えは、人間の代わりの操作。人間の答えと同じく、プッシュしない(答えたかはクローンの画面で見る)
+    if (actor === "clone") return;
     if (!pushEnabled()) return;
     // プッシュは同じタスクにつき1日1回まで
     const db = getDb();

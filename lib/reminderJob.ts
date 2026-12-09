@@ -11,7 +11,7 @@ import { markNotified } from "./suggest/store";
 import { suggestionNotice } from "./suggest/timing";
 import { backupStaleLine } from "./backupWatch";
 import { omiSyncStaleLine, syncOmi, type SyncResult } from "./voice/omiApi";
-import { kickWeekly } from "./clone/run";
+import { kickHourly } from "./clone/run";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -205,8 +205,8 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   // 持っている通知(#646)のうち、時刻の来た物を片付ける。サーバーが眠っていた間の分を、ここで拾う
   pushDelivered += await flushDuePushes();
   prunePushLog();
-  // クローン(#1261)の週の回。時が来ていれば後ろで動かし始める(待たない)。サーバーが眠っていても、毎時ここで確かめる
-  kickWeekly();
+  // クローン(#1261)の週の回と、下書きの回(段2)。時が来ていれば後ろで動かし始める(待たない)。サーバーが眠っていても、毎時ここで確かめる
+  kickHourly();
 
   // AIのおすすめ(#401): 開きそうな時刻に1日1回。おすすめが出た後に開いていれば、画面で見えたので送らない
   let suggestSent = false;

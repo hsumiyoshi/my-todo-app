@@ -1,5 +1,5 @@
 /**
- * クローン(#1261)が使う道具。読む道具と、案を出す道具(propose_wants・propose_notes)だけ。
+ * クローン(#1261)が使う道具。読む道具と、案を出す道具(propose_wants・propose_notes・propose_drafts)だけ。
  *
  * - 受付(#1156)の読む道具を、定義も動かす所もそのまま使う(get_day・get_kakei・get_lifelog・get_task・get_trade・
  *   get_voice・search_tasks・search_voice)。受付の札の道具(propose_task など)は渡さない
@@ -18,6 +18,7 @@ import { nowLabel } from "../chat/time";
 import { runningPlans } from "../plans";
 import { planNotes } from "../planNotes";
 import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON_MAX, WANT_TEXT_MAX, WANTS_PER_RUN } from "./store";
+import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
 export const SHARED_READ_TOOLS = ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "search_tasks", "search_voice"] as const;
@@ -115,6 +116,38 @@ export const PROPOSE_NOTES = {
   },
 };
 
+/** 答えの下書きを出す道具(段2)。この回の最後に1回だけ呼ぶ。送るかは、人間とアプリが決める */
+export const PROPOSE_DRAFTS = {
+  name: "propose_drafts",
+  description: `AI の質問と報告への、答えの下書きを出す。人間が見て「この答えで送る」か、直して送る(この道具では送らない)。読み終えたら、この回の最後に1回だけ呼ぶ。items は1〜${DRAFTS_PER_RUN}件で、【アプリ】が渡した物だけ。形の違う下書きは、アプリが外す。`,
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      items: {
+        type: "array",
+        description: `下書き。1〜${DRAFTS_PER_RUN}件。1つの物に1件`,
+        items: {
+          type: "object",
+          properties: {
+            target: { type: "string", enum: ["question", "report"], description: "question=質問、report=報告" },
+            id: { type: "integer", description: "【アプリ】の見出しの番号(質問は [質問 q番号] の番号、報告は [報告 #番号] の番号)" },
+            option: { type: "integer", description: "選択肢のある質問: 選ぶ選択肢の番号(1から)。選択肢のある質問では必ず選ぶ" },
+            text: { type: "string", description: `選択肢の無い質問だけ: 答えの文(${DRAFT_TEXT_MAX}字まで)` },
+            action: { type: "string", enum: ["approve", "reject", "withdraw"], description: "報告だけ: approve=完了にする、reject=続けて依頼する、withdraw=取り下げる" },
+            reject_text: { type: "string", description: `報告で reject の時だけ: 続けて頼む事(${REJECT_TEXT_MAX}字まで)` },
+            reason: { type: "string", description: `そう選んだ訳。場所だけを書く(${DRAFT_REASON_MAX}字まで。例: 前に同じ形で決めた(#1194 の答え))` },
+          },
+          required: ["target", "id", "reason"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+};
+
 const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 /** 表を見直す回の道具(読む道具 + propose_wants。名前の順) */
@@ -124,6 +157,14 @@ export const WANTS_TOOLS = byName([
   GET_PLANS,
   GET_REFLECTIONS,
   PROPOSE_WANTS,
+]);
+/** 下書きの回の道具(読む道具 + propose_drafts。名前の順) */
+export const DRAFTS_TOOLS = byName([
+  ...CHAT_TOOLS.filter((t) => (SHARED_READ_TOOLS as readonly string[]).includes(t.name)),
+  GET_COMMENTS,
+  GET_PLANS,
+  GET_REFLECTIONS,
+  PROPOSE_DRAFTS,
 ]);
 /** 週のふり返りの回の道具(数と直しは決まり文の後の文で渡すので、読む道具は要らない) */
 export const REVIEW_TOOLS = [PROPOSE_NOTES];

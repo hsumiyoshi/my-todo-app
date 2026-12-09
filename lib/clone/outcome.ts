@@ -1,0 +1,103 @@
+/**
+ * クローン(#1261)の段2・段3。答えの下書きが、どうなったかを決める所。
+ *
+ * - 人間が質問に答えた・報告を選んだ時に、台帳(lib/questions.ts の answerInTransaction・lib/tasks.ts の reviewTask と updateTask)から呼ぶ。
+ *   AI の画面・質問箱・タスクの窓・コメント欄のどこで答えても、ここを通る
+ * - そのまま(used)・直して送った(edited)・ほかの答え(other)・クローンが答えた(answered)を決める。
+ *   ほかの形で閉じた物(取り下げ・消した・片付けた)は、lib/clone/drafts.ts の expireDrafts が expired にする
+ * - lib/questions.ts と lib/tasks.ts から読むので、データベースのほかは何も読まない(読むと輪になる)
+ */
+import { sql } from "drizzle-orm";
+import { getDb } from "../db";
+
+/** クローンの答えの actor。人間("human")とも AI("ai:…")とも違う名前にする。答えた人の欄(answered_by)と履歴に残る */
+export const CLONE_ACTOR = "clone";
+
+export type DraftTarget = "question" | "report";
+export type DraftStatus = "pending" | "used" | "edited" | "other" | "expired" | "answered";
+export const REPORT_ACTIONS = ["approve", "reject", "withdraw"] as const;
+export type ReportAction = (typeof REPORT_ACTIONS)[number];
+/** 報告の選び方の名前(画面と同じ。自分で続ける は下書きには出さないが、人間が選んだ物として残す) */
+export const REPORT_ACTION_LABEL: Record<string, string> = {
+  approve: "完了にする",
+  reject: "続けて依頼する",
+  withdraw: "取り下げる",
+  takeover: "自分で続ける",
+};
+
+/** 質問の下書き。answer は送る文(選択肢を選んだ時は選択肢の文)。option は選んだ選択肢の番号(1から。選択肢の無い質問は null) */
+export interface QuestionDraftBody {
+  answer: string;
+  option: number | null;
+}
+/** 報告の下書き。続けて依頼する時は、頼む文を rejectText に持つ */
+export interface ReportDraftBody {
+  action: ReportAction;
+  rejectText: string | null;
+}
+
+/** 種類の名前。聞いた・報告した AI(作業用の子は受付の親)× 質問か報告 */
+export const kindKey = (ai: string, target: DraftTarget) => `${ai}|${target}`;
+
+/** 人間が選んだ物を残す長さ */
+const CHOICE_MAX = 300;
+const clip = (s: string) => (s.length > CHOICE_MAX ? `${s.slice(0, CHOICE_MAX - 1)}…` : s);
+const same = (a: string, b: string) => a.trim() === b.trim();
+
+function parse<T>(raw: string): Partial<T> {
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" ? (v as Partial<T>) : {};
+  } catch {
+    return {};
+  }
+}
+
+type Row = { id: number; draft: string };
+
+/**
+ * 質問に答えが付いた時(人間の答えも、クローンの答えも)。その質問の、人間が選ぶ前の下書きを閉じる。
+ * - クローンが答えた → answered
+ * - 下書きと同じ文 → used(どのボタンから送っても)
+ * - 下書きのボタンから、直して送った(fromDraft がその下書き)→ edited
+ * - ほかの答え → other
+ */
+export function resolveQuestionDraft(questionId: number, answer: string, actor: string, fromDraft: number | null, at: string): void {
+  const db = getDb();
+  const row = db.get<Row>(sql`SELECT id, draft FROM clone_drafts WHERE target_kind = 'question' AND target_id = ${String(questionId)} AND status = 'pending'`);
+  if (!row) return;
+  const body = parse<QuestionDraftBody>(row.draft);
+  const status: DraftStatus =
+    actor === CLONE_ACTOR ? "answered" : same(answer, String(body.answer ?? "")) ? "used" : fromDraft === row.id ? "edited" : "other";
+  const choice = actor === CLONE_ACTOR ? null : clip(answer.trim());
+  db.run(sql`UPDATE clone_drafts SET status = ${status}, resolved_at = ${at}, human_choice = ${choice} WHERE id = ${row.id}`);
+}
+
+/**
+ * 人間が報告を選んだ時。その報告(タスクと報告の時刻)の、選ぶ前の下書きを閉じる。
+ * 同じ選び方(続けて依頼する は頼む文も同じ)→ used。下書きのボタンから直して送った → edited。ほか(自分で続ける を含む)→ other
+ */
+export function resolveReportDraft(taskId: string, reportedAt: string, action: string, reason: string | undefined, fromDraft: number | null, at: string): void {
+  const db = getDb();
+  const row = db.get<Row>(
+    sql`SELECT id, draft FROM clone_drafts WHERE target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status = 'pending'`
+  );
+  if (!row) return;
+  const body = parse<ReportDraftBody>(row.draft);
+  const text = (reason ?? "").trim();
+  const sameChoice = action === body.action && (action !== "reject" || same(text, String(body.rejectText ?? "")));
+  const status: DraftStatus = sameChoice ? "used" : fromDraft === row.id ? "edited" : "other";
+  const label = REPORT_ACTION_LABEL[action] ?? action;
+  db.run(sql`UPDATE clone_drafts SET status = ${status}, resolved_at = ${at}, human_choice = ${clip(text ? `${label}: ${text}` : label)} WHERE id = ${row.id}`);
+}
+
+/** 「完了にする」「取り下げる」「自分で続ける」を数秒の内に取り消した時。同じ報告に戻るので、下書きも選ぶ前に戻す */
+export function reopenReportDraft(taskId: string, reportedAt: string): void {
+  getDb().run(sql`UPDATE clone_drafts SET status = 'pending', resolved_at = NULL, human_choice = NULL
+    WHERE target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status IN ('used', 'edited', 'other')`);
+}
+
+/** 人間がその種類を任せているか(段3)。入れるのは人間だけ(lib/clone/drafts.ts の setKind) */
+export function kindEnabled(kind: string): boolean {
+  return getDb().get<{ enabled: number }>(sql`SELECT enabled FROM clone_kinds WHERE kind = ${kind}`)?.enabled === 1;
+}
