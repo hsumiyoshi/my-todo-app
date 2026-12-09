@@ -124,6 +124,24 @@ const waitFor = async (fn, ms = 10_000) => {
     await new Promise((ok) => setTimeout(ok, 200));
   }
 };
+/**
+ * AI の画面の列の並びが、1.2秒替わらなくなるまで待つ。画面は、並びが替わってから0.7秒の押下を捨てる(useSettleGuard)。
+ * 決まった秒数だけ待つと、読み直しが遅い時に、替わる前に待ち終えて押下が捨てられた
+ */
+const listSettled = async (page, ms = 15_000) => {
+  const order = () => page.evaluate(() => [...document.querySelectorAll('[id^="ai-thread-"]')].map((e) => e.id).join(","));
+  const end = Date.now() + ms;
+  let last = await order();
+  let since = Date.now();
+  while (Date.now() < end) {
+    await page.waitForTimeout(200);
+    const now = await order();
+    if (now !== last) {
+      last = now;
+      since = Date.now();
+    } else if (Date.now() - since >= 1200) return;
+  }
+};
 
 // 種まき: 質問3つと報告2つ(どれも事業AI)
 const Q1 = await quiz("CL1261B どちらで進める", "画面の並びをどちらで進めますか", ["A で進める", "B で進める"]);
@@ -187,7 +205,7 @@ try {
   check("2. 報告のカードに下書き(完了にする)", ((await d2.textContent()) ?? "").includes("「完了にする」を選ぶ"), await d2.textContent());
   check("2. 完了にするの下書きは、直さない", (await d2.getByRole("button", { name: "直して送る" }).count()) === 0);
   // 答えた後は並びが替わる。替わった直後の押下は、画面が捨てる(useSettleGuard。押し間違いの守り)
-  await p.waitForTimeout(1200);
+  await listSettled(p);
   await d2.getByRole("button", { name: "この答えで送る" }).click();
   const r1 = await waitFor(() => db.prepare("SELECT status FROM tasks WHERE id = ?").get(R1.id).status === "done");
   check("2. 報告は完了になる", r1 && draftOf(R1.id).status === "used", draftOf(R1.id).status);
