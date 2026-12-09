@@ -34,7 +34,8 @@ export const CHAT_MAX_TOKENS = 16000;
 /** 1回の話しかけで API を呼ぶ回数の上限(道具を使うたびに1回増える) */
 export const MAX_CALLS = 6;
 export const MAX_TEXT = 4000;
-const BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"];
+/** 送る時の beta の印。クローン(#1261)も同じ物を使う */
+export const CHAT_BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"];
 
 export type ChatEvent =
   | { type: "start"; conversationId: number; humanId: number; rolled: "idle" | "long" | "rules" | null }
@@ -55,9 +56,12 @@ export interface ModelReply {
 
 export type ModelCall = (params: Record<string, unknown>, on: { text: (d: string) => void; tool: (name: string) => void }) => Promise<ModelReply>;
 
-/** 本物の呼び出し(SDK の流す形)。送り先は chatApiBase(e2e では偽の API) */
-function sdkCall(apiKey: string): ModelCall {
-  const client = new Anthropic({ apiKey, baseURL: chatApiBase(), timeout: 120_000, maxRetries: 2 });
+/**
+ * 本物の呼び出し(SDK の流す形)。送り先は chatApiBase(e2e では偽の API)。
+ * timeout はミリ秒。クローン(#1261)は考える量が多いので、長くして使う
+ */
+export function sdkCall(apiKey: string, timeout = 120_000): ModelCall {
+  const client = new Anthropic({ apiKey, baseURL: chatApiBase(), timeout, maxRetries: 2 });
   return async (params, on) => {
     const stream = client.beta.messages.stream(params as unknown as Parameters<typeof client.beta.messages.stream>[0]);
     stream.on("text", (d) => on.text(d));
@@ -103,7 +107,7 @@ export function requestParams(messages: ApiMessage[]): Record<string, unknown> {
   return {
     model: CHAT_MODEL,
     max_tokens: CHAT_MAX_TOKENS,
-    betas: BETAS,
+    betas: CHAT_BETAS,
     fallbacks: "default",
     thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
     output_config: { effort: CHAT_EFFORT },

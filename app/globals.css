@@ -17234,3 +17234,213 @@ span.three-title {
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
+
+/* ---- クローン(#1261) ---- */
+.clone-link {
+  white-space: nowrap;
+  text-decoration: none;
+}
+.clone-page {
+  max-width: 760px;
+}
+.clone-lead {
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.clone-run {
+  white-space: nowrap;
+}
+.clone-status {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--ai-bg);
+  color: var(--ai-text);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.clone-sec {
+  margin: 0 0 18px;
+  min-width: 0;
+}
+.clone-h {
+  margin: 0 0 6px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+.clone-fold > summary {
+  cursor: pointer;
+}
+.clone-group-h {
+  margin: 10px 0 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.clone-empty {
+  padding: 6px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.clone-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.clone-row,
+.clone-run-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.clone-row.dropped {
+  opacity: 0.75;
+}
+.clone-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.clone-weight {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.6;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.clone-weight.high {
+  background: var(--ai-bg);
+  color: var(--ai-text);
+}
+.clone-weight.mid {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.clone-text {
+  min-width: 0;
+  font-size: var(--fs-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* 重みと並ぶ行の中だけ、横に伸ばす(縦に並ぶ決まりの行では、高さに効いてしまう) */
+.clone-row-main .clone-text {
+  flex: 1 1 12em;
+}
+.clone-tag {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.clone-sub,
+.clone-reason {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.clone-reason {
+  color: var(--text-3);
+}
+.clone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.clone-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.clone-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  resize: vertical;
+}
+.clone-weights {
+  display: inline-flex;
+  gap: 4px;
+}
+.clone-weights .btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.clone-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.clone-review {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.clone-summary {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--ai-bg);
+  color: var(--text);
+  font-size: var(--fs-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.clone-rate {
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+.clone-stats {
+  width: 100%;
+  max-width: 420px;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.clone-stats th,
+.clone-stats td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  font-weight: normal;
+}
+.clone-stats th[scope="row"],
+.clone-stats thead th:first-child {
+  text-align: left;
+  color: var(--text-2);
+}
+.clone-run-row time {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.clone-run-status {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.clone-run-row.failed .clone-run-status {
+  color: var(--danger-strong);
+}
+.clone-run-row.skipped .clone-run-status {
+  color: var(--warning-text);
+}
+.clone-cost {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
