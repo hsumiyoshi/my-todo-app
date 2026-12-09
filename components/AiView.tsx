@@ -237,6 +237,8 @@ export default function AiView() {
   const [failed, setFailed] = useState(false);
   // AI が変えた物(#1227)のうち、まだ見ていない数。上の「AI が変えた物(N)」に出す
   const [changesUnseen, setChangesUnseen] = useState<number | null>(null);
+  // クローン(#1261)の、まだ見ていない案の数。上の「クローン(N)」に出す(0の時は数を出さない)
+  const [clonePending, setClonePending] = useState(0);
   const [tab, setTab] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
   // PC の受付の窓(#1156)。どの画面からも開く窓(#1170。components/ChatDock.tsx)と同じ物を開け閉めする
@@ -274,6 +276,12 @@ export default function AiView() {
       .then((r) => (r.ok ? (r.json() as Promise<{ unseen: number }>) : null))
       .then((d) => {
         if (d && my === loadSeq.current) setChangesUnseen(d.unseen);
+      })
+      .catch(() => {});
+    void fetchWithTimeout("/api/clone/count")
+      .then((r) => (r.ok ? (r.json() as Promise<{ pending: number }>) : null))
+      .then((d) => {
+        if (d && my === loadSeq.current) setClonePending(d.pending);
       })
       .catch(() => {});
     try {
@@ -432,6 +440,9 @@ export default function AiView() {
           )}
           <Link href="/ai/changes" className="btn small ai-changes-link" title="AI があなたのタスクと日の注記に、足した・変えた・消した物">
             AI が変えた物{changesUnseen !== null ? `(${changesUnseen})` : ""}
+          </Link>
+          <Link href="/clone" className="btn small clone-link" title="あなたのやりたい事の表の案を、クローンが出します">
+            クローン{clonePending > 0 ? `(${clonePending})` : ""}
           </Link>
           <JobRunsChip runs={jobRuns} open={jobRunsOpen} onToggle={() => setJobRunsOpen((v) => !v)} />
           <AttentionBell />

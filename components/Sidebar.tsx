@@ -322,6 +322,15 @@ export default function Sidebar() {
             <span className="nav-count news" title={`前に開いた後に来た物 ${news.suggest}件`}>{newsLabel(news.suggest)}</span>
           )}
         </Link>
+        {/* クローン(#1261)。あなたのやりたい事の表の案を、クローンが出す。スマホは AI の画面の上の「クローン」から */}
+        <Link href="/clone" className={`nav-item ${pathname === "/clone" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="6" cy="5" r="2.2" />
+            <path d="M2 13c0-2.4 1.8-4 4-4s4 1.6 4 4" />
+            <path d="M10.5 3.2a2.2 2.2 0 0 1 0 3.6M12 9.4c1.2.6 2 1.8 2 3.6" strokeDasharray="1.6 1.4" />
+          </svg>
+          <span className="nav-label">クローン</span>
+        </Link>
         <Link
           href="/voice"
           className={`nav-item ${pathname === "/voice" ? "active" : ""}`}
