@@ -783,3 +783,19 @@ test("口: 表を見直す。kind は wants だけ。動いている間は 409",
   assert.equal(listRuns()[0].status, "ok");
   assert.deepEqual(wantsOf("proposed"), ["口から動かした案"]);
 });
+
+test("1回で使った額が上限(5ドル)に届いたら、次を呼ばずに止める。使った分は残る", async () => {
+  reset();
+  // 1回 = 1,000,000 × 4 + 100,000 × 20 = 600万 / 100万 = 6 ドル
+  const big = { input_tokens: 1_000_000, output_tokens: 100_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  const f = fake(() => ({ content: [use("r1", "search_tasks", { query: "ロボット" })], stop_reason: "tool_use", model: CHAT_MODEL, usage: big }));
+  setCloneModelForTest(f.call);
+  const { done } = startButtonRun(new Date());
+  const run = await done;
+  setCloneModelForTest(null);
+  assert.equal(f.sent.length, 1, "上限に届いた後は呼ばない");
+  assert.equal(run.status, "failed");
+  assert.match(run.error ?? "", new RegExp(`1回の上限\\(${CLONE_RESERVE_USD}ドル\\)`));
+  assert.ok(Math.abs(run.usd - 6) < 1e-9, "使った分は回に残る");
+  assert.ok(Math.abs(monthSpend().usd - 6) < 1e-9, "月の合計にも入る");
+});

@@ -53,7 +53,10 @@ export const CLONE_TIMEOUT_MS = 600_000;
 export const CLONE_MAX_READS = 20;
 /** 1回に API を呼ぶ数の上限(読む道具20回と、案を出す1回と、促し直しの分) */
 export const CLONE_MAX_CALLS = 24;
-/** 1回で使いうる額の見込み(ドル)。月の合計にこれを足して上限を越えるなら、動かさない */
+/**
+ * 1回で使う額の上限(ドル)。月の合計にこれを足して上限を越えるなら、動かさない。
+ * 動いている回も、使った額がこれに届いたら、次を呼ばずに止める(止めないと、上限の手前で始めた回が月の上限を越えうる)
+ */
 export const CLONE_RESERVE_USD = 5;
 /** 週に1回 */
 export const WEEK_MS = 7 * 86_400_000;
@@ -123,11 +126,14 @@ async function toolLoop(o: LoopOpts): Promise<{ reads: number }> {
   const messages: ApiMessage[] = [{ role: "user", content: [{ type: "text", text: o.first }] }];
   let reads = 0;
   let nudged = false;
+  let spent = 0;
   for (let calls = 0; calls < CLONE_MAX_CALLS; calls++) {
+    if (spent >= CLONE_RESERVE_USD) throw new CloneRunError(`1回の上限(${CLONE_RESERVE_USD}ドル)に届いたので、途中で止めました`);
     const reply: ModelReply = await call(cloneParams(o.system, o.tools, messages), { text: () => {}, tool: () => {} });
     const { usd, tokens } = costOf(reply.usage, CHAT_MODEL, reply.model);
     recordUsage({ at: o.clock().toISOString(), conversationId: null, model: reply.model || CHAT_MODEL, tokens, usd, source: "clone" });
     addRunCost(o.run.id, usd);
+    spent += usd;
     if (reply.stop_reason === "refusal") throw new CloneRunError("Claude がこの回に答えませんでした(安全の決まりで断りました)");
     const content = echoable(reply.content);
     const uses = content.filter((b): b is ToolUse => (b as { type?: string })?.type === "tool_use");
