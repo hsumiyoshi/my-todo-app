@@ -173,11 +173,30 @@ test("形の違う案は外して数える: 長さ・重み・数・お金の額
   assert.equal(o.duplicate, 0);
   // 16件目からは、形が合っていても外す(1回に15件まで)
   reset();
-  const many = Array.from({ length: WANTS_PER_RUN + 2 }, (_, i) => item(`やりたい事 その${i + 1}`));
+  // 上限は人間に見せた数(15件)そのもので確かめる。定数と比べると、定数を変えても気付かない
+  assert.equal(WANTS_PER_RUN, 15);
+  const many = Array.from({ length: 17 }, (_, i) => item(`やりたい事 その${i + 1}`));
   const m = proposeWants(many, null);
-  assert.equal(m.added.length, WANTS_PER_RUN);
+  assert.equal(m.added.length, 15);
   assert.equal(m.invalid, 2);
   assert.ok(!hasMoney("円滑に話す") && hasMoney("¥500") && hasMoney("3千円") && hasMoney("100ドル"));
+});
+
+test("決まりの案も、お金の額を書いた物は外す(#1160 の写さない決まり)", () => {
+  reset();
+  const o = proposeNotes(
+    [
+      { text: "月に5,000円までの案だけを出す", why: "外した案が高かった" },
+      { text: "高い案は出さない", why: "前の週に100ドル使った" },
+      { text: "1回の会話でだけ出た事は出さない", why: "外した3件が1回だけの話" },
+    ],
+    null,
+  );
+  assert.deepEqual(
+    o.added.map((n) => n.text),
+    ["1回の会話でだけ出た事は出さない"],
+  );
+  assert.equal(o.invalid, 2);
 });
 
 test("重なる案は外す: 案・決めた物・新しく外した物・同じ回の先の案と、文が同じ物(全角と半角・句読点の違いは見ない)", () => {
