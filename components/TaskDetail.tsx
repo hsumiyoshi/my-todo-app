@@ -13,6 +13,7 @@ import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import MdToolbar from "./MdToolbar";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
+import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
@@ -2201,6 +2202,8 @@ interface OpenQuestion {
   options: string[];
   /** AI が添えた型(#807) */
   hint?: QuestionHintData;
+  /** クローンの答えの下書き(#1261 の段2) */
+  draft?: CloneDraftData;
 }
 
 /** タスク詳細の中で答える質問カード。選択肢は2回押しで確定(質問箱と同じ。回答は取り消せない) */
@@ -2226,6 +2229,8 @@ function QuestionCards({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // クローンの下書き(#1261)の「直して送る」で書く欄に入れた時の、質問と下書きの番号(送る時に添え、直したかを数える)
+  const [cloneFrom, setCloneFrom] = useState<{ qid: number; id: number } | null>(null);
   // 表示中の質問と、ここで回答した質問。別の所(ベル・他の端末)で回答されて消えた時だけ知らせる
   const shown = useRef<Set<number>>(new Set());
   const answeredHere = useRef<Set<number>>(new Set());
@@ -2278,7 +2283,7 @@ function QuestionCards({
   // ベルや別の端末で回答されたら消す(開いた時の1回だけだと、回答済みの質問に答えられてしまう)
   usePolling(load);
 
-  const answer = async (q: OpenQuestion, value: string) => {
+  const answer = async (q: OpenQuestion, value: string, fromDraft: number | null = null) => {
     if (!value.trim() || busy) return;
     setBusy(true);
     setError("");
@@ -2286,7 +2291,7 @@ function QuestionCards({
       const res = await fetchWithTimeout(`/api/questions/${q.id}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answer: value }),
+        body: JSON.stringify({ answer: value, ...(fromDraft ? { fromDraft } : {}) }),
       });
       if (!res.ok) {
         const err = String((await res.json().catch(() => null))?.error ?? "回答できませんでした");
@@ -2306,6 +2311,7 @@ function QuestionCards({
         answeredHere.current.add(q.id);
         setText("");
         setPicked(null);
+        setCloneFrom(null);
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         // 「Archive する」と答えて片付いた時は、そう知らせて詳細を閉じる(Archive 済みの編集画面が残っていた)
         const data = await res.json().catch(() => null);
@@ -2344,6 +2350,19 @@ function QuestionCards({
             <CommentBody text={q.text} />
           </div>
           <QuestionHint hint={q.hint} />
+          {q.draft && (
+            <CloneDraft
+              draft={q.draft}
+              busy={busy}
+              onSend={() => void answer(q, q.draft!.answer ?? "", q.draft!.id)}
+              onEdit={() => {
+                setText(draftEditText(q.draft!) ?? "");
+                setCloneFrom({ qid: q.id, id: q.draft!.id });
+                setPicked(null);
+                document.getElementById(`question-free-${q.id}`)?.focus();
+              }}
+            />
+          )}
           {q.options.length > 0 && (
             <div className="question-options">
               {q.options.map((opt, i) => {
@@ -2376,7 +2395,7 @@ function QuestionCards({
             className="question-free"
             onSubmit={(e) => {
               e.preventDefault();
-              answer(q, writeIn ? withWrittenText(writeIn, text) : text);
+              answer(q, writeIn ? withWrittenText(writeIn, text) : text, !writeIn && cloneFrom?.qid === q.id ? cloneFrom.id : null);
             }}
           >
             <input
@@ -2450,6 +2469,27 @@ function ReportPanel({
   const [fixing, setFixing] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  // クローンの答えの下書き(#1261 の段2)。選ぶ前の報告の時だけ読む
+  const [cloneDraft, setCloneDraft] = useState<CloneDraftData | null>(null);
+  // 「直して送る」で書く欄に入れた時の、下書きの番号(送る時に添え、直したかを数える)
+  const [cloneFrom, setCloneFrom] = useState<number | null>(null);
+  const pending = !task.reviewedAt && isReportPending(task);
+  useEffect(() => {
+    if (!pending) {
+      setCloneDraft(null);
+      return;
+    }
+    let alive = true;
+    void fetchWithTimeout(`/api/clone/drafts?task=${encodeURIComponent(task.id)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ report: CloneDraftData | null }>) : null))
+      .then((d) => {
+        if (alive) setCloneDraft(d?.report ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [task.id, task.reportedAt, pending]);
 
   if (task.reviewedAt) {
     // 日課の「続けて依頼する」は次の回へ引き継ぎ、この回は判断済みで閉じる。「完了にしました」と出していた(26回目)
@@ -2464,7 +2504,7 @@ function ReportPanel({
     return <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>;
   }
 
-  const send = async (body: Record<string, string>) => {
+  const send = async (body: Record<string, string | number>) => {
     const res = await fetchWithTimeout(`/api/review/${task.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2476,14 +2516,19 @@ function ReportPanel({
     onChanged();
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
-  const decide = async (action: "approve" | "withdraw" | "reject" | "takeover", ok: string) => {
+  const decide = async (action: "approve" | "withdraw" | "reject" | "takeover", ok: string, from: { id: number; text?: string } | null = null) => {
     if (busy) return;
     setBusy(true);
     setError("");
+    // クローンの下書き(#1261)から選んだ時は、下書きの番号を添える(直して送った時は、書く欄から)
+    const fromDraft = from?.id ?? (action === "reject" ? cloneFrom : null);
+    const reason = (from?.text ?? text).trim();
     try {
-      await send(action === "reject" ? { action, reason: text.trim() } : { action });
+      await send({ ...(action === "reject" ? { action, reason } : { action }), ...(fromDraft ? { fromDraft } : {}) });
       setText("");
       setFixing(false);
+      setCloneFrom(null);
+      setCloneDraft(null);
       showToast({
         text: ok,
         ...(action === "reject"
@@ -2524,6 +2569,27 @@ function ReportPanel({
           <div className="question-text">
             <CommentBody text={preview} />
           </div>
+        )}
+        {cloneDraft?.kind === "report" && (
+          <CloneDraft
+            draft={cloneDraft}
+            busy={busy}
+            onSend={() => {
+              const d = cloneDraft;
+              if (d.action === "approve") void decide("approve", `#${task.seq} を完了にしました`, { id: d.id });
+              else if (d.action === "withdraw") void decide("withdraw", `#${task.seq} を取り下げました`, { id: d.id });
+              else if (d.action === "reject") void decide("reject", `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`, { id: d.id, text: d.rejectText ?? "" });
+            }}
+            onEdit={
+              cloneDraft.action === "reject"
+                ? () => {
+                    setText(draftEditText(cloneDraft) ?? "");
+                    setCloneFrom(cloneDraft.id);
+                    setFixing(true);
+                  }
+                : undefined
+            }
+          />
         )}
         <div className="question-options">
           <button className="question-option" disabled={busy} onClick={() => decide("approve", `#${task.seq} を完了にしました`)}>

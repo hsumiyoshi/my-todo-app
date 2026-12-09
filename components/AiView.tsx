@@ -25,6 +25,7 @@ import { fmtShort } from "./dates";
 import { compactMessages } from "./feedMessages";
 import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks, type PhotoPicks } from "./PhotoPicks";
 import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
+import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
 interface FeedMessage {
@@ -33,7 +34,8 @@ interface FeedMessage {
   kind: "request" | "comment" | "report" | "question" | "reject";
   text: string;
   at: string;
-  question?: { id: number; options: string[]; answer: string | null };
+  /** answeredBy は答えた人。"clone" はクローン(#1261 の段3)の答え */
+  question?: { id: number; options: string[]; answer: string | null; answeredBy?: string | null };
 }
 type Phase = "ask" | "review" | "replied" | "released" | "waiting" | "ai" | "later" | "done" | "yours" | "aside";
 /** 「あとで」にしまえる番(#998。lib/aiFeed.ts の ASIDE_FROM と同じ)。ほかの欄は、元からたたんである */
@@ -58,6 +60,8 @@ interface FeedThread {
   heldPhase?: Phase;
   /** 「あとで」にしまった物(#998)が、次の朝に戻る時刻 */
   asideUntil?: string;
+  /** クローンの答えの下書き(#1261 の段2)。未回答の質問か、選ぶ前の報告に付く */
+  draft?: CloneDraftData;
 }
 interface FeedColumn {
   id: string;
@@ -441,7 +445,7 @@ export default function AiView() {
           <Link href="/ai/changes" className="btn small ai-changes-link" title="AI があなたのタスクと日の注記に、足した・変えた・消した物">
             AI が変えた物{changesUnseen !== null ? `(${changesUnseen})` : ""}
           </Link>
-          <Link href="/clone" className="btn small clone-link" title="あなたのやりたい事の表の案を、クローンが出します">
+          <Link href="/clone" className="btn small clone-link" title="やりたい事の表の案と、AI の質問と報告への答えの下書きを、クローンが出します">
             クローン{clonePending > 0 ? `(${clonePending})` : ""}
           </Link>
           <JobRunsChip runs={jobRuns} open={jobRunsOpen} onToggle={() => setJobRunsOpen((v) => !v)} />
@@ -980,7 +984,11 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
           {open ? "たたむ ▴" : "続きを読む ▾"}
         </button>
       )}
-      {m.question?.answer != null && <div className="ai-answered">あなたの答え: {m.question.answer}</div>}
+      {m.question?.answer != null && (
+        <div className="ai-answered">
+          {m.question.answeredBy === "clone" ? "クローンの答え" : "あなたの答え"}: {m.question.answer}
+        </div>
+      )}
     </div>
   );
 }
@@ -1013,6 +1021,8 @@ function Thread({
   const [box, setBox] = useState<Box>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  // クローンの下書き(#1261)の「直して送る」で開いた時の、下書きの番号(送る時に添え、直したかを数える)
+  const [cloneFrom, setCloneFrom] = useState<number | null>(null);
   // 返信に添える写真(#427)
   const picks = usePhotoPicks();
 
@@ -1060,6 +1070,7 @@ function Thread({
   const closeBox = () => {
     setBox(null);
     setPick(null);
+    setCloneFrom(null);
     picks.clear();
   };
   const done = async (ok: boolean) => {
@@ -1068,7 +1079,8 @@ function Thread({
     closeBox();
   };
 
-  const answer = async (text: string) => done(await run(() => call(`/api/questions/${t.openQuestionId}/answer`, "POST", { answer: text }), `#${task.seq} に答えました`));
+  const answer = async (text: string, fromDraft: number | null = null) =>
+    done(await run(() => call(`/api/questions/${t.openQuestionId}/answer`, "POST", { answer: text, ...(fromDraft ? { fromDraft } : {}) }), `#${task.seq} に答えました`));
   // 「ほかの答えを書く」は写真も添えられる(#440)。返信と同じく、文と写真を multipart で1回に送る
   const sendAnswer = async () => {
     const photos = picks.items.length;
@@ -1080,7 +1092,7 @@ function Thread({
       done(await run(() => postPhotos(`/api/questions/${t.openQuestionId}/answer`, form), `#${task.seq} に答えました(写真 ${picks.count}枚を添えた)`));
       return;
     }
-    await answer(draft.trim());
+    await answer(draft.trim(), cloneFrom);
   };
   const sendReply = async () => {
     const photos = picks.items.length;
@@ -1095,10 +1107,11 @@ function Thread({
     }
     done(await run(() => call(`/api/tasks/${task.id}/comments`, "POST", { text: draft.trim() }), `#${task.seq} に返信しました`));
   };
-  // 報告への判断(#268)。完了にする・取り下げるは数秒だけ取り消せる
-  const approve = () =>
+  // 報告への判断(#268)。完了にする・取り下げるは数秒だけ取り消せる。fromDraft はクローンの下書き(#1261)から選んだ時
+  const fromDraftOf = (id: number | null | undefined) => (id ? { fromDraft: id } : {});
+  const approve = (fromDraft?: number) =>
     run(
-      () => call(`/api/review/${task.id}`, "POST", { action: "approve" }),
+      () => call(`/api/review/${task.id}`, "POST", { action: "approve", ...fromDraftOf(fromDraft) }),
       `#${task.seq} を完了にしました`,
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
@@ -1109,27 +1122,27 @@ function Thread({
       `#${task.seq} を自分の Todo に戻しました`,
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
-  const withdraw = () =>
+  const withdraw = (fromDraft?: number) =>
     run(
-      () => call(`/api/review/${task.id}`, "POST", { action: "withdraw" }),
+      () => call(`/api/review/${task.id}`, "POST", { action: "withdraw", ...fromDraftOf(fromDraft) }),
       `#${task.seq} を取り下げました`,
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
-  const reject = async () => {
+  const reject = async (text = draft, fromDraft: number | null = cloneFrom) => {
     const photos = picks.items.length;
-    if ((!draft.trim() && !photos) || picks.busy || picks.over) return;
+    if ((!text.trim() && !photos) || picks.busy || picks.over) return;
     if (photos > 0) {
       // 続けて頼む時も写真を添えられる(#430)。返信と同じく、文と写真を multipart で1回に送る
       const form = new FormData();
       form.append("action", "reject");
-      form.append("reason", draft.trim());
+      form.append("reason", text.trim());
       picks.appendTo(form);
       done(await run(() => postPhotos(`/api/review/${task.id}`, form), `#${task.seq} を続けて依頼しました(写真 ${picks.count}枚を添えた)。次のAIセッションに渡ります`));
       return;
     }
     done(
       await run(
-        () => call(`/api/review/${task.id}`, "POST", { action: "reject", reason: draft.trim() }),
+        () => call(`/api/review/${task.id}`, "POST", { action: "reject", reason: text.trim(), ...fromDraftOf(fromDraft) }),
         `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`
       )
     );
@@ -1297,6 +1310,19 @@ function Thread({
               </span>
             </div>
           ) : (
+            <>
+            {t.draft?.kind === "question" && (
+              <CloneDraft
+                draft={t.draft}
+                busy={busy}
+                onSend={() => settled() && void answer(t.draft!.answer ?? "", t.draft!.id)}
+                onEdit={() => {
+                  setDraft(draftEditText(t.draft!) ?? "");
+                  setCloneFrom(t.draft!.id);
+                  setBox("answer");
+                }}
+              />
+            )}
             <div className="ai-options">
               {openQ.question.options.map((o) => (
                 <button key={o} type="button" className="btn small" disabled={busy} onClick={() => setPick(o)}>
@@ -1308,6 +1334,7 @@ function Thread({
               </button>
               {waitBtn}
             </div>
+            </>
           )}
         </div>
       ) : ph === "review" || ph === "replied" ? (
@@ -1316,6 +1343,29 @@ function Thread({
             replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true, picks, "続けて頼むことに写真を添える")
           ) : (
             // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
+            <>
+            {t.draft?.kind === "report" && (
+              <CloneDraft
+                draft={t.draft}
+                busy={busy}
+                onSend={() => {
+                  if (!settled()) return;
+                  const d = t.draft!;
+                  if (d.action === "approve") void approve(d.id);
+                  else if (d.action === "withdraw") void withdraw(d.id);
+                  else if (d.action === "reject") void reject(d.rejectText ?? "", d.id);
+                }}
+                onEdit={
+                  t.draft.action === "reject"
+                    ? () => {
+                        setDraft(draftEditText(t.draft!) ?? "");
+                        setCloneFrom(t.draft!.id);
+                        setBox("reject");
+                      }
+                    : undefined
+                }
+              />
+            )}
             <div className="ai-options">
               <button type="button" className="btn small approve" disabled={busy} onClick={() => settled() && void approve()}>
                 完了にする
@@ -1331,6 +1381,7 @@ function Thread({
               </button>
               {waitBtn}
             </div>
+            </>
           )}
         </div>
       ) : ph === "done" || ph === "yours" ? (

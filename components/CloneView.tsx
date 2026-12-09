@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { fetchWithTimeout, jaError, showToast } from "./taskActions";
+import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 
 /** サーバーの形(lib/clone/store.ts・lib/clone/state.ts)と同じ */
 type Weight = "high" | "mid" | "low";
@@ -37,13 +37,41 @@ interface ReviewStats {
 }
 interface Run {
   id: number;
-  kind: "wants" | "review";
-  trigger: "weekly" | "button";
+  kind: "wants" | "review" | "drafts";
+  trigger: "weekly" | "button" | "hourly";
   status: "running" | "ok" | "failed" | "skipped";
   startedAt: string;
   usd: number;
   summary: string | null;
   error: string | null;
+}
+/** 段2・段3の種類ごとの数(lib/clone/drafts.ts の KindStat) */
+interface KindStat {
+  key: string;
+  aiLabel: string;
+  target: "question" | "report";
+  enabled: boolean;
+  drafts: number;
+  used: number;
+  edited: number;
+  other: number;
+  answered: number;
+  pending: number;
+  rate: number | null;
+  recent: { judged: number; used: number };
+  offer: boolean;
+}
+/** クローンが答えた物(lib/clone/drafts.ts の CloneAnswer) */
+interface CloneAnswer {
+  id: number;
+  at: string;
+  taskId: string;
+  seq: number | null;
+  title: string | null;
+  question: string | null;
+  aiLabel: string;
+  option: string;
+  reason: string;
 }
 interface State {
   wants: { proposed: Want[]; decided: Want[]; dropped: Want[] };
@@ -53,13 +81,19 @@ interface State {
   running: boolean;
   nextWeeklyAt: string;
   keySet: boolean;
-  spend: { usd: number; cloneUsd: number; cap: number };
+  kinds: KindStat[];
+  offers: KindStat[];
+  pendingDrafts: number;
+  answers: CloneAnswer[];
+  spend: { usd: number; cloneUsd: number; cap: number; cloneCap: number; stopped: boolean };
   limits: { text: number };
 }
 
 const WEIGHTS: Weight[] = ["high", "mid", "low"];
 const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
-const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り" };
+const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き" };
+const TRIGGER_LABEL: Record<Run["trigger"], string> = { weekly: "週の回", button: "ボタン", hourly: "毎時" };
+const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const STATUS_LABEL: Record<Run["status"], string> = { running: "動いています", ok: "済んだ", failed: "失敗", skipped: "止めた" };
 /** 日本時間の「12/9 21:30」 */
 function jst(iso: string): string {
@@ -77,7 +111,8 @@ const RUNNING_POLL_MS = 3000;
 
 /**
  * クローン(#1261)。人間のやりたい事を読み取り、表の案を出す AI。段1では案を出すだけで、決めるのは人間。
- * 案は「決める・直す・外す」、決めた物は「直す・外す」、外した物は「戻す」。週のふり返りの決まりの案は「採る・外す」
+ * 案は「決める・直す・外す」、決めた物は「直す・外す」、外した物は「戻す」。週のふり返りの決まりの案は「採る・外す」。
+ * 段2・段3: 下書きの数(種類ごと)・任せる種類(入れる・やめる・「任せますか」)・クローンが答えた物・クローンの月の費用
  */
 export default function CloneView() {
   const router = useRouter();
@@ -138,6 +173,24 @@ export default function CloneView() {
     const r = await send("run", "/api/clone/run", { kind: "wants" });
     if (r?.run?.status === "skipped") showToast({ text: r.run.error ?? "動かせませんでした", tone: "error" });
     else if (r?.run) showToast({ text: "クローンが表を見直しています。終わると案が出ます" });
+  };
+  const makeDrafts = async () => {
+    const r = await send("drafts", "/api/clone/run", { kind: "drafts" });
+    if (r?.run?.status === "skipped") showToast({ text: r.run.error ?? "動かせませんでした", tone: "error" });
+    else if (r?.run) showToast({ text: "クローンが下書きを作っています。終わると、質問と報告のカードに出ます" });
+  };
+  /** 種類を任せる・やめる・「まだ」と返す(段3)。入れるのは人間だけ */
+  const kind = async (k: KindStat, action: "enable" | "disable" | "decline") => {
+    const r = await send(`k${k.key}`, "/api/clone/kinds", { kind: k.key, action });
+    if (!r) return;
+    showToast({
+      text:
+        action === "enable"
+          ? `${k.aiLabel}の質問を、クローンに任せました`
+          : action === "disable"
+            ? `${k.aiLabel}の質問は、あなたが答える形に戻しました`
+            : "まだ任せません。また10件たまったら聞きます",
+    });
   };
   const want = (w: Want, action: string, extra: Record<string, unknown> = {}) => send(`w${w.id}`, `/api/clone/wants/${w.id}`, { action, ...extra });
   const note = (n: Note, action: "adopt" | "drop") => send(`n${n.id}`, `/api/clone/notes/${n.id}`, { action });
@@ -261,7 +314,7 @@ export default function CloneView() {
         </div>
       </div>
       <p className="clone-lead">
-        あなたの記録を読み、やりたい事の表の案を出す AI です。今の段では案を出すだけです。決めるのは、あなたです。
+        あなたの記録を読み、やりたい事の表の案と、AI の質問と報告への答えの下書きを出す AI です。決めるのは、あなたです。任せた種類の質問にだけ、クローンが答えます。
         <Link href="/ai" className="link-btn">
           AI の画面へ
         </Link>
@@ -276,6 +329,11 @@ export default function CloneView() {
           API の鍵がまだありません。受付の設定で鍵を入れると動きます。
         </div>
       )}
+      {state.spend.stopped && (
+        <div className="clone-status" role="status">
+          今月の上限に近いので、クローンを止めています。下書きと答えも止まります。来月の1日に戻ります。
+        </div>
+      )}
       {failed && (
         <div className="ai-stale" role="status">
           読み直せませんでした
@@ -283,6 +341,27 @@ export default function CloneView() {
             読み直す
           </button>
         </div>
+      )}
+
+      {state.offers.length > 0 && (
+        <section className="clone-sec clone-offers" aria-label="任せますか">
+          {state.offers.map((k) => (
+            <div key={k.key} className="clone-offer" data-kind={k.key}>
+              <div className="clone-offer-q">{k.aiLabel}の質問を任せますか</div>
+              <div className="clone-sub">
+                直近{k.recent.judged}件のうち{k.recent.used}件を、あなたは下書きのまま送りました。任せると、クローンが選択肢から1つ選んで答えます。
+              </div>
+              <div className="clone-actions">
+                <button type="button" className="btn small primary" disabled={busy === `k${k.key}`} onClick={() => void kind(k, "enable")}>
+                  任せる
+                </button>
+                <button type="button" className="btn small" disabled={busy === `k${k.key}`} onClick={() => void kind(k, "decline")}>
+                  まだ
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
       )}
 
       <section className="clone-sec" aria-label="案">
@@ -316,6 +395,107 @@ export default function CloneView() {
           <summary className="clone-h">外した物({dropped.length})</summary>
           {dropped.length === 0 ? <div className="clone-empty">外した物はありません。</div> : <ul className="clone-list">{dropped.map((w) => row(w, "dropped"))}</ul>}
         </details>
+      </section>
+
+      <section className="clone-sec" aria-label="下書き">
+        <div className="clone-sec-head">
+          <h2 className="clone-h">下書き</h2>
+          <button type="button" className="btn small clone-drafts-run" disabled={state.running || busy === "drafts"} onClick={() => void makeDrafts()}>
+            下書きを作る
+          </button>
+        </div>
+        <p className="clone-sub">
+          AI の質問と報告に、答えの下書きを付けます。毎時、新しい物を見ます。下書きは、質問と報告のカードに出ます(選ぶ前 {state.pendingDrafts}件)。
+        </p>
+        {state.kinds.length === 0 ? (
+          <div className="clone-empty">まだ下書きはありません。「下書きを作る」を押すと、クローンが作ります。</div>
+        ) : (
+          <table className="clone-stats clone-kind-stats">
+            <thead>
+              <tr>
+                <th scope="col">種類</th>
+                <th scope="col">下書き</th>
+                <th scope="col">そのまま</th>
+                <th scope="col">割合</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.kinds.map((k) => (
+                <tr key={k.key} data-kind={k.key}>
+                  <th scope="row">
+                    {k.aiLabel}・{k.target === "question" ? "質問" : "報告"}
+                  </th>
+                  <td>{k.drafts}</td>
+                  <td>{k.used}</td>
+                  <td>{pct(k.rate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="clone-sub">割合 = そのまま ÷(そのまま + 直した + ほかの答え)。クローンが答えた物と、ほかの形で閉じた物は数えません。</div>
+      </section>
+
+      <section className="clone-sec" aria-label="任せる種類">
+        <h2 className="clone-h">任せる種類</h2>
+        <p className="clone-sub">
+          任せた種類の質問には、クローンが選択肢から1つ選んで答えます。本番・送る・払う・予約・消す・片付け・取り下げ・「自分でやる」の話と、選択肢の無い質問には答えません。報告は、いつもあなたが選びます。
+        </p>
+        {state.kinds.filter((k) => k.target === "question").length === 0 ? (
+          <div className="clone-empty">まだ質問の下書きがありません。</div>
+        ) : (
+          <ul className="clone-list">
+            {state.kinds
+              .filter((k) => k.target === "question")
+              .map((k) => (
+                <li key={k.key} className="clone-row clone-kind" data-kind={k.key}>
+                  <div className="clone-row-main">
+                    <span className="clone-text">{k.aiLabel}の質問</span>
+                    {k.enabled && <span className="clone-tag on">任せている</span>}
+                  </div>
+                  <div className="clone-sub">
+                    直近{k.recent.judged}件のうち、そのまま{k.recent.used}件{k.answered ? `・クローンが答えた ${k.answered}件` : ""}
+                  </div>
+                  <div className="clone-actions">
+                    {k.enabled ? (
+                      <button type="button" className="btn small" disabled={busy === `k${k.key}`} onClick={() => void kind(k, "disable")}>
+                        任せるのをやめる
+                      </button>
+                    ) : (
+                      <button type="button" className="btn small" disabled={busy === `k${k.key}`} onClick={() => void kind(k, "enable")}>
+                        任せる
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="clone-sec" aria-label="クローンが答えた物">
+        <h2 className="clone-h">クローンが答えた物({state.answers.length})</h2>
+        <p className="clone-sub">クローンの答えは、取り消せません。直す時は、タスクを開いてコメントを書いてください。AI が次に読みます。</p>
+        {state.answers.length === 0 ? (
+          <div className="clone-empty">まだありません。</div>
+        ) : (
+          <ul className="clone-list">
+            {state.answers.map((a) => (
+              <li key={a.id} className="clone-row clone-answer" data-answer={a.id}>
+                <div className="clone-row-main">
+                  <time dateTime={a.at}>{jst(a.at)}</time>
+                  <span className="clone-tag">{a.aiLabel}</span>
+                </div>
+                <button type="button" className="link-btn clone-answer-task" onClick={() => openTask(a.taskId)}>
+                  #{a.seq ?? "?"} {a.title ?? "(消えたタスク)"}
+                </button>
+                {a.question && <div className="clone-sub">質問: {short(a.question.replace(/\s+/g, " "), 80)}</div>}
+                <div className="clone-text">選んだ答え: {a.option}</div>
+                <div className="clone-reason">訳: {a.reason}</div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="clone-sec" aria-label="週のふり返り">
@@ -399,8 +579,8 @@ export default function CloneView() {
 
       <section className="clone-sec" aria-label="動いた記録">
         <h2 className="clone-h">動いた記録</h2>
-        <div className="clone-sub">
-          今月の費用: クローン {usd(state.spend.cloneUsd)}(受付と合わせて {usd(state.spend.usd)} / 上限 {state.spend.cap}ドル)
+        <div className="clone-sub clone-spend">
+          今月の費用: クローン {usd(state.spend.cloneUsd)} / 上限 {state.spend.cloneCap}ドル(受付と合わせて {usd(state.spend.usd)} / 上限 {state.spend.cap}ドル)
         </div>
         {state.runs.length === 0 ? (
           <div className="clone-empty">まだ動いていません。</div>
@@ -411,11 +591,11 @@ export default function CloneView() {
                 <div className="clone-row-main">
                   <time dateTime={r.startedAt}>{jst(r.startedAt)}</time>
                   <span>{KIND_LABEL[r.kind]}</span>
-                  <span className="clone-tag">{r.trigger === "weekly" ? "週の回" : "ボタン"}</span>
+                  <span className="clone-tag">{TRIGGER_LABEL[r.trigger]}</span>
                   <span className="clone-run-status">{STATUS_LABEL[r.status]}</span>
                   <span className="clone-cost">{usd(r.usd)}</span>
                 </div>
-                {r.kind === "wants" && r.summary && <div className="clone-sub">{r.summary}</div>}
+                {(r.kind === "wants" || r.kind === "drafts") && r.summary && <div className="clone-sub">{r.summary}</div>}
                 {r.error && <div className="clone-sub">{r.error}</div>}
               </li>
             ))}

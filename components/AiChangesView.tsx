@@ -9,7 +9,8 @@ import { REFRESH_EVENT } from "./QuickAdd";
 /** サーバーの AiChangeItem と同じ形(lib/aiChanges.ts) */
 interface AiChange {
   key: string;
-  kind: "task_add" | "task_change" | "task_delete" | "note_add" | "note_delete";
+  /** clone_answer は、クローン(#1261 の段3)が人間の代わりに質問に答えた物 */
+  kind: "task_add" | "task_change" | "task_delete" | "note_add" | "note_delete" | "clone_answer";
   at: string;
   actor: string;
   actorLabel: string;
@@ -137,7 +138,8 @@ export default function AiChangesView() {
     else if (it.taskId) openTask(it.taskId);
   };
 
-  const canFix = (it: AiChange) => !it.gone && (it.kind === "task_add" || it.kind === "task_change" || it.kind === "note_add");
+  // クローンの答え(#1261)は取り消せない。「直す」でタスクを開き、コメントで直す
+  const canFix = (it: AiChange) => !it.gone && (it.kind === "task_add" || it.kind === "task_change" || it.kind === "note_add" || it.kind === "clone_answer");
   // 消せるのは AI が足した物だけ。変えただけのタスクは、あなたのタスクなので消さない(直すで戻す)
   const canDelete = (it: AiChange) => !it.gone && (it.kind === "task_add" || it.kind === "note_add");
   const unseenKeys = (items ?? []).filter((i) => !i.seenAt).map((i) => i.key);
@@ -153,7 +155,7 @@ export default function AiChangesView() {
         </div>
       </div>
       <p className="aic-lead">
-        AI があなたのタスクと日の注記に、足した・変えた・消した物です。「AI に一言」に書くと、その AI が次の作業の前に読みます。
+        AI があなたのタスクと日の注記に、足した・変えた・消した物です。クローンが代わりに答えた質問も並びます。「AI に一言」に書くと、その AI が次の作業の前に読みます。
         <Link href="/ai" className="link-btn">
           AI の画面へ
         </Link>
