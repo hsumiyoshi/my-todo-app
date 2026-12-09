@@ -10,7 +10,8 @@ type Params = { params: Promise<{ id: string }> };
  * AIの報告への判断: { action: "approve" | "reject" | "withdraw" | "takeover" | "undo", reason?: string }。
  * approve=完了にする / reject=続けて依頼する / withdraw=取り下げる / takeover=自分で続ける(#279) /
  * undo=直前の完了にする・取り下げる・自分で続けるの取り消し。
- * 続けて依頼する時に写真を添えると multipart で届く(#430)。action・reason と images・sizes
+ * 続けて依頼する時に写真を添えると multipart で届く(#430)。action・reason と images・sizes。
+ * fromDraft は、クローンの下書き(#1261)の「この答えで送る」「直して送る」から選んだ時の、下書きの番号(直したかを数える)
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
@@ -39,7 +40,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       // AIへは、続けて頼む文の末尾で知らせる(文が空なら、写真の知らせだけを頼む文にする)
       body.reason = [String(body.reason ?? "").trim(), attachmentNote(images.length, from)].filter(Boolean).join("\n\n");
     }
-    const task = reviewTask(id, body.action, body.reason, actor);
+    const fromDraft = !photoForm && Number.isInteger((body as { fromDraft?: unknown }).fromDraft) ? ((body as { fromDraft: number }).fromDraft) : null;
+    const task = reviewTask(id, body.action, body.reason, actor, { fromDraft });
     if (!task) {
       removeAttachments(added);
       return NextResponse.json({ error: "not found" }, { status: 404 });

@@ -8,8 +8,9 @@ import { readPhotoForm } from "@/lib/photoForm";
 type Params = { params: Promise<{ id: string }> };
 
 /**
- * 回答: { answer } — 回答後、未回答が残っていなければタスクは自動でTodoへ。
- * 「ほかの答えを書く」で写真を添えると multipart で届く(#440)。answer と images・sizes
+ * 回答: { answer, fromDraft? } — 回答後、未回答が残っていなければタスクは自動でTodoへ。
+ * 「ほかの答えを書く」で写真を添えると multipart で届く(#440)。answer と images・sizes。
+ * fromDraft は、クローンの下書き(#1261)の「この答えで送る」「直して送る」から送った時の、下書きの番号(直したかを数える)
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
@@ -36,7 +37,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       body.answer = [String(body.answer ?? "").trim(), attachmentNote(images.length, from)].filter(Boolean).join("\n\n");
     }
     // 型は台帳で確かめる(String() で包むと、オブジェクトが "[object Object]" として回答になっていた)
-    const result = answerQuestion(Number(id), body.answer, actor);
+    const fromDraft = !photoForm && Number.isInteger(body.fromDraft) ? (body.fromDraft as number) : null;
+    const result = answerQuestion(Number(id), body.answer, actor, { fromDraft });
     return NextResponse.json({ ...result, ...(added.length ? { photos: added.length } : {}) });
   } catch (err) {
     removeAttachments(added);
