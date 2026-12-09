@@ -780,3 +780,27 @@ test("段3を、回の外から呼んでも同じ: answerEnabled は任せた種
   // もう答えた下書きには、2回目は答えない
   assert.deepEqual(answerEnabled(o.added.map((d) => getDraft(d.id)!), null), { answered: 0, held: 0 });
 });
+
+test("壊し方で見つけた抜け: 人間の名前の質問(前の版の物)・終わったタスクの質問には、下書きも答えも付けない。取り下げ・ほかの選び方を取り消しても下書きは戻る", () => {
+  reset();
+  // 人間は質問を出せない(lib/questions.ts)。前の版に残った人間の名前の質問を、表を直して作る
+  const human = ask("人間の名前の質問", ["A する", "B する"]);
+  getDb().run(sql`UPDATE questions SET asked_by = 'human' WHERE id = ${human.q.id}`);
+  assert.ok(!draftTargets().some((t) => t.taskId === human.task.id), "人間の名前の質問には下書きを作らない");
+  setKind(BIZ_Q, "disable");
+  assert.throws(() => answerQuestionAsClone(human.q.id, "A する", WHY, () => 1), /AI の質問ではありません/);
+  // 終わったタスクの質問(状態だけが先に動いた物)。任せた種類で、守りも通る質問でも答えない
+  const closed = ask("どちらで進めますか", ["A する", "B する"]);
+  proposeDrafts([ok({ target: "question", id: closed.q.id, option: 1 })], draftTargets(), null);
+  setKind(BIZ_Q, "enable");
+  getDb().run(sql`UPDATE tasks SET status = 'done' WHERE id = ${closed.task.id}`);
+  assert.throws(() => answerQuestionAsClone(closed.q.id, "A する", WHY, () => 1), /終わったタスクの質問です/);
+  assert.equal(getDb().get<{ answered_at: string | null }>(sql`SELECT answered_at FROM questions WHERE id = ${closed.q.id}`)!.answered_at, null);
+  // 報告: 下書きと違う選び方(ほか)を取り消すと、下書きは選ぶ前に戻る
+  const r = report("直しました");
+  proposeDrafts([ok({ target: "report", id: r.seq, action: "approve" })], draftTargets(), null);
+  reviewTask(r.id, "withdraw", undefined, "human");
+  assert.equal(statusOf("report", r.id), "other");
+  reviewTask(r.id, "undo", undefined, "human");
+  assert.equal(statusOf("report", r.id), "pending");
+});
