@@ -193,3 +193,18 @@ test("断られた理由を、ふつうの言葉にする", () => {
   assert.match(deliveryErrorText(500), /500/);
   assert.equal(deliveryErrorText(null), "");
 });
+
+test("#1261: クローンの答え(actor clone)で、委任の「待機中」をプッシュしない。AI の操作では送る", async () => {
+  clear();
+  const { createTask } = await import("../lib/tasks");
+  const { dispatchAiTask } = await import("../lib/dispatch");
+  const task = createTask({ title: "PU1261 クローンの答えの後", status: "todo", assigneeType: "ai", assigneeId: "claude-code:haruki" }, "human");
+  // 作った時の呼び出し(system)が残す記録を消してから比べる
+  await new Promise((r) => setTimeout(r, 20));
+  const logged = () => getDb().all(sql`SELECT 1 AS n FROM notification_log WHERE kind = 'ai_dispatch' AND task_id = ${task.id}`).length;
+  getDb().run(sql`DELETE FROM notification_log WHERE task_id = ${task.id}`);
+  await dispatchAiTask(task, "clone");
+  assert.equal(logged(), 0);
+  await dispatchAiTask(task, "ai:claude-code:haruki");
+  assert.equal(logged(), 1);
+});

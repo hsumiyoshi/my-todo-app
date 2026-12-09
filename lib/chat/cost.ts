@@ -89,6 +89,15 @@ export function monthlyCap(): number {
   return Number.isFinite(v) && v > 0 ? v : 200;
 }
 
+/**
+ * クローン(#1261)だけの月の上限(ドル)。CLONE_MONTHLY_CAP_USD で変えられる(既定50)。
+ * 受付と合わせた月の上限(monthlyCap)の中に置く。クローンの回(表を見直す・ふり返り・下書き・答え)を合わせて数える
+ */
+export function cloneMonthlyCap(): number {
+  const v = Number(process.env.CLONE_MONTHLY_CAP_USD);
+  return Number.isFinite(v) && v > 0 ? v : 50;
+}
+
 /** 1回の話しかけで使いうる量の見込み。月の合計にこれを足して上限を越えるなら、話しかけを断る */
 export const TURN_RESERVE_USD = 2;
 

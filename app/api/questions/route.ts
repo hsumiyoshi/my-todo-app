@@ -2,12 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { askQuestion, listOpenQuestions } from "@/lib/questions";
 import { ValidationError } from "@/lib/tasks";
+import { questionDrafts } from "@/lib/clone/drafts";
 
-/** 未回答の質問一覧(待たせている順) */
+/**
+ * 未回答の質問一覧(待たせている順)。
+ * 人間の画面には、クローンの答えの下書き(#1261 の段2)を draft に添える。AI の鍵には添えない(ほかの AI の答えを、下書きで寄せない)
+ */
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  return NextResponse.json({ questions: listOpenQuestions() });
+  const list = listOpenQuestions();
+  if (actor !== "human") return NextResponse.json({ questions: list });
+  const drafts = questionDrafts(list.map((q) => q.id));
+  return NextResponse.json({ questions: list.map((q) => (drafts.has(q.id) ? { ...q, draft: drafts.get(q.id) } : q)) });
 }
 
 /** 質問を発行: { taskId, text, options? } */

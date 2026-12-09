@@ -292,10 +292,11 @@ function finish(items: Base[], withSources: boolean): AiChangeItem[] {
     const source =
       src && i.kind === "task_add" && i.taskId ? src.tasks.get(i.taskId) : src && i.kind === "note_add" && i.noteId !== undefined ? src.notes.get(i.noteId) : undefined;
     const gone =
-      alive && ((i.kind === "task_add" || i.kind === "task_change") && i.taskId ? !alive.tasks.has(i.taskId) : i.kind === "note_add" && i.noteId !== undefined ? !alive.notes.has(i.noteId) : false);
+      alive && ((i.kind === "task_add" || i.kind === "task_change" || i.kind === "clone_answer") && i.taskId ? !alive.tasks.has(i.taskId) : i.kind === "note_add" && i.noteId !== undefined ? !alive.notes.has(i.noteId) : false);
     return {
       ...i,
-      actorLabel: aiDisplayName(i.actor.replace(/^ai:/, ""), aliases),
+      // クローン(#1261 の段3)の答えは「クローン」と出す
+      actorLabel: i.actor === "clone" ? "クローン" : aiDisplayName(i.actor.replace(/^ai:/, ""), aliases),
       ...(source ? { source } : {}),
       seenAt: r?.seen_at ?? null,
       note: r?.note ?? null,

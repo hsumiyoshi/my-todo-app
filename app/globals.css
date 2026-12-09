@@ -6031,6 +6031,7 @@ button.horizon-head {
 }
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .question-body.typing .question-options,
+  .question-body.typing .clone-draft,
   .question-body.typing .question-rest,
   .question-body.typing .question-list {
     display: none;
@@ -17443,4 +17444,96 @@ span.three-title {
   margin-left: auto;
   font-size: var(--fs-sm);
   color: var(--text-3);
+}
+
+/* ---- クローンの段2・段3(#1261)。質問と報告のカードの下書きと、クローンの画面の種類・答えた物 ---- */
+.clone-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+.clone-draft-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.clone-draft-badge {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent);
+}
+.clone-draft-text {
+  flex: 1 1 12em;
+  min-width: 0;
+  font-size: var(--fs-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.clone-draft-reason,
+.clone-draft-held {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.clone-draft-held {
+  color: var(--warning-text);
+}
+.clone-draft-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.clone-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.clone-drafts-run {
+  white-space: nowrap;
+}
+.clone-offers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.clone-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ai-bg);
+}
+.clone-offer-q {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--ai-text);
+  overflow-wrap: anywhere;
+}
+.clone-tag.on {
+  color: var(--accent);
+  font-weight: 600;
+}
+.clone-kind-stats th[scope="row"] {
+  overflow-wrap: anywhere;
+}
+.clone-answer-task {
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

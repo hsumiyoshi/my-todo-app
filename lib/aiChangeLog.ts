@@ -29,6 +29,17 @@ export function recordAiChange(input: AiChangeInput): void {
       ${input.noteId ?? null}, ${input.date ?? null}, ${json(input.before)}, ${json(input.after)})`);
 }
 
+/**
+ * クローン(#1261 の段3)が、人間の代わりに質問に答えた事を残す。人間は「AI が変えた物」でも見られる。
+ * 「AI に一言」は、クローンが次の下書きの回に読む(lib/clone/drafts.ts の cloneLessons)
+ */
+export function recordCloneAnswer(input: { taskId: string; seq: number | null; title: string; question: string; answer: string }): void {
+  const before = JSON.stringify({ question: input.question.length > 120 ? `${input.question.slice(0, 119)}…` : input.question });
+  const after = JSON.stringify({ answer: input.answer });
+  getDb().run(sql`INSERT INTO ai_changes (at, actor, kind, task_id, seq, title, note_id, date, before, after)
+    VALUES (${new Date().toISOString()}, 'clone', 'clone_answer', ${input.taskId}, ${input.seq}, ${input.title}, NULL, NULL, ${before}, ${after})`);
+}
+
 /** タグは JSON の文字で持つので、記録には配列で入れる(読む時に分けなくてよいように) */
 function plain(field: string, v: unknown): unknown {
   if (field !== "tags" || typeof v !== "string") return v ?? null;

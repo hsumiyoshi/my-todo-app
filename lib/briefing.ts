@@ -80,7 +80,8 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   if (answered.length) {
     md += `\n## 過去の質問と回答\n`;
     for (const q of answered.slice(0, 5)) {
-      md += `- Q: ${q.text}\n  A: ${q.answer}\n`;
+      // クローンの答え(#1261 の段3)は、人間の答えと分けて書く(本番に出す許可には数えない)
+      md += `- Q: ${q.text}\n  A${q.answeredBy === "clone" ? "(クローンの答え。人間の答えではない)" : ""}: ${q.answer}\n`;
     }
   }
   if (open.length) {

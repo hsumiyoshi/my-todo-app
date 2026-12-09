@@ -12,6 +12,7 @@ import type { Actor } from "./auth";
 import { isWaitingOn, placeOf } from "./place";
 import { openPrerequisiteMap } from "./deps";
 import { reportedByMine } from "./transitions";
+import { CLONE_ACTOR } from "./clone/outcome";
 export { reportedByMine };
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
@@ -190,7 +191,9 @@ export function sessionView(me: Actor): SessionView {
     const soleComment = one(undefined);
     if (soleAnswer) Object.assign(extra, { answer: soleAnswer.text, answeredAt: soleAnswer.at });
     const c = latest.get(t.id);
-    if (!c || c.actor !== "human" || (after && c.at < after)) {
+    // クローンの答え(#1261 の段3)は、人間の答えと同じに届ける
+    const said = !!c && (c.actor === "human" || (c.actor === CLONE_ACTOR && c.kind === "answer"));
+    if (!c || !said || (after && c.at < after)) {
       return { ...rejection, ...extra, ...(soleComment ? { humanComment: soleComment.text, humanCommentAt: soleComment.at } : {}) };
     }
     if (c.kind === "answer") {
@@ -277,6 +280,8 @@ export function sessionView(me: Actor): SessionView {
         ...silentHumanTurn(a.task.id),
         answer: a.answer,
         answeredAt: a.answeredAt,
+        // クローンが答えた(#1261 の段3)。人間の答えではないので、本番に出す許可には数えない
+        ...(a.answeredBy ? { answeredBy: a.answeredBy } : {}),
         followUp: a.followUp,
         ...deferral(a.task),
         ...(answers.length > 1 ? { answers } : {}),

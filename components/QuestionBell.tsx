@@ -14,6 +14,7 @@ import type { EmbedProps } from "./bellTypes";
 import { actorInfo, STATUS_LABELS } from "./types";
 import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import { useLayer } from "./useLayer";
+import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 
 interface Question {
   id: number;
@@ -26,6 +27,8 @@ interface Question {
   taskTitle?: string | null;
   /** AI が添えた型(#807) */
   hint?: QuestionHintData;
+  /** クローンの答えの下書き(#1261 の段2) */
+  draft?: CloneDraftData;
 }
 
 /** ❓質問箱: AIからの判断要求に1キー/1クリックで回答する */
@@ -43,6 +46,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   };
   const [idx, setIdx] = useState(0);
   const [freeText, setFreeText] = useState("");
+  // クローンの下書き(#1261)の「直して送る」で書く欄に入れた時の、下書きの番号(送る時に添え、直したかを数える)
+  const [cloneFrom, setCloneFrom] = useState<number | null>(null);
   /** 自由回答を入力中か。狭い画面では選択肢と一覧を畳み、キーボードの上に質問文と入力欄を残す */
   const [typing, setTyping] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -128,7 +133,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     };
   }, [open]);
 
-  const answer = async (q: Question, text: string) => {
+  const answer = async (q: Question, text: string, fromDraft: number | null = null) => {
     if (!text.trim() || busy) return;
     setBusy(true);
     setNotice("");
@@ -136,11 +141,12 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       const res = await fetchWithTimeout(`/api/questions/${q.id}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answer: text }),
+        body: JSON.stringify({ answer: text, ...(fromDraft ? { fromDraft } : {}) }),
       });
       if (res.ok) {
         drafts.current.delete(q.id);
         setFreeText("");
+        setCloneFrom(null);
         // 本文も8秒で打ち切る(本文が止まると busy が戻らず、質問箱が固まった)。読めなければ台帳から読み直して ✓ を出す
         const data = (await readJson(res)) as { task?: ApiTask; withdrawnOthers?: number } | null;
         // 選んだ状態を次の質問へ持ち越さない
@@ -215,6 +221,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   const drafts = useRef(new Map<number, string>());
   useEffect(() => {
     setSelectedOpt(null);
+    setCloneFrom(null);
     const prev = shownId.current;
     if (prev !== null && prev !== current?.id) {
       if (freeText.trim()) drafts.current.set(prev, freeText);
@@ -349,6 +356,19 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 <CommentBody text={current.text} />
               </div>
               <QuestionHint hint={current.hint} />
+              {current.draft && (
+                <CloneDraft
+                  draft={current.draft}
+                  busy={busy}
+                  onSend={() => answer(current, current.draft!.answer ?? "", current.draft!.id)}
+                  onEdit={() => {
+                    setFreeText(draftEditText(current.draft!) ?? "");
+                    setCloneFrom(current.draft!.id);
+                    setSelectedOpt(null);
+                    freeRef.current?.focus();
+                  }}
+                />
+              )}
               {current.options.length > 0 && (
                 <div className="question-options">
                   {current.options.map((opt, i) => (
@@ -372,7 +392,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 className="question-free"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  answer(current, writeIn ? withWrittenText(writeIn, freeText) : freeText);
+                  answer(current, writeIn ? withWrittenText(writeIn, freeText) : freeText, writeIn ? null : cloneFrom);
                 }}
               >
                 <input

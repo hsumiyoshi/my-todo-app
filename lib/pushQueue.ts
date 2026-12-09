@@ -99,6 +99,16 @@ function remove(items: PendingPush[]): void {
 }
 
 /**
+ * 持っている通知のうち、その札(tag)の物を捨てる。戻り値は捨てた数。
+ * クローン(#1261 の段3)が答えた質問の通知を、後から人間へ送らないため(答えの済んだ質問を知らせない)
+ */
+export function dropPendingPush(tag: string): number {
+  const rows = getDb().all<{ id: number }>(sql`SELECT id FROM push_pending WHERE tag = ${tag}`);
+  for (const r of rows) getDb().run(sql`DELETE FROM push_pending WHERE id = ${r.id}`);
+  return rows.length;
+}
+
+/**
  * その時刻より後に、人間がアプリで見たか。サーバーの覚え(読み直しと操作)と、画面の行き来の記録の両方で見る。
  * 記録のうち、アプリを離れた記録(leave)は数えない(30回目のレビュー。見ないまま閉じた事を「見た」にしていた)
  */

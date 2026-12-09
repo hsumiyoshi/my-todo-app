@@ -33,6 +33,7 @@ import { planLabel } from "./planLabel";
 import { planPinOf } from "./themeFixes";
 import { aiRunActorError, parseAiRun } from "./aiRun";
 import { recordAiChange, taskAddFields, taskChangeDiff } from "./aiChangeLog";
+import { CLONE_ACTOR, reopenReportDraft, resolveReportDraft } from "./clone/outcome";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -2086,6 +2087,10 @@ export function updateTask(
   // 繰り返しの差し戻しの引き継ぎで閉じた回は、差し戻しとして記録する(reviewTask が残す)
   if (updated && plan.after.reportClosed && opts.reason !== "reject") {
     logActivity(id, actor, "review", { result: plan.after.reportClosed });
+    // クローンの下書き(#1261)を閉じる。報告の欄でも、行のチェック・置き場の選択でも同じ(reviewTask もここを通る)
+    if (actor === "human" && existing.reportedAt) {
+      resolveReportDraft(id, existing.reportedAt, plan.after.reportClosed, undefined, null, nowIso());
+    }
   }
   // 日課の次の回は、完了した時に作る。AIの報告では作らず、人間が「完了にする」を選んだ時に作る(#459)。
   // 報告を「取り下げる」時も作る(この回を取り下げても、日課は続ける)
@@ -2472,7 +2477,7 @@ export function humanAwaitsReply(id: string): boolean {
   const rows = getDb()
     .select({ actor: activityLog.actor, detail: activityLog.detail, createdAt: activityLog.createdAt })
     .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), eq(activityLog.actor, "human")))
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), inArray(activityLog.actor, ["human", CLONE_ACTOR])))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(20)
     .all();
@@ -2484,6 +2489,8 @@ export function humanAwaitsReply(id: string): boolean {
       continue;
     }
     if (kind === "note") continue;
+    // クローンの答え(#1261 の段3)は、選択肢を選んだだけの答えと同じ(受け取りの返事で、人間に通知しない)
+    if (r.actor === CLONE_ACTOR) return false;
     if (!kind) return true;
     return kind === "answer" && answeredInOwnWords(id, r.createdAt);
   }
@@ -2690,6 +2697,23 @@ export function reviewTask(
   id: string,
   action: "approve" | "reject" | "undo" | "withdraw" | "takeover",
   reason: string | undefined,
+  actor: Actor,
+  /** クローンの下書き(#1261)の「この答えで送る」「直して送る」から選んだ時の、下書きの番号。直したかを数えるため */
+  opts: { fromDraft?: number | null } = {}
+): Task | null {
+  // 選ぶ前の報告(作業中 + 報告の印)。選び終えたら、その報告の下書きを閉じる(完了にする・取り下げるは updateTask が先に閉じる)
+  const before = action === "undo" ? undefined : getDb().select({ status: tasks.status, reportedAt: tasks.reportedAt }).from(tasks).where(eq(tasks.id, id)).get();
+  const result = reviewTaskOnce(id, action, reason, actor);
+  if (result && before?.reportedAt && isReportPending(before)) {
+    resolveReportDraft(id, before.reportedAt, action, typeof reason === "string" ? reason : undefined, opts.fromDraft ?? null, nowIso());
+  }
+  return result;
+}
+
+function reviewTaskOnce(
+  id: string,
+  action: "approve" | "reject" | "undo" | "withdraw" | "takeover",
+  reason: string | undefined,
   actor: Actor
 ): Task | null {
   reason = assertText(reason, "reason", 20_000, false) || undefined;
@@ -2839,6 +2863,8 @@ function undoReview(existing: TaskRow, actor: Actor): Task | null {
       .run();
     logActivity(id, actor, "status_change", { from: "todo", to: "doing", reason: "undo" });
     logActivity(id, actor, "review", { result: "undo", of: "takeover" });
+    // 同じ報告に戻るので、クローンの下書き(#1261)も選ぶ前に戻す
+    reopenReportDraft(id, report.reportedAt);
     return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
   }
   // 完了にする・取り下げるの取り消し。自動承認・差し戻し・繰り返しの差し戻しの引き継ぎは対象外
@@ -2854,6 +2880,7 @@ function undoReview(existing: TaskRow, actor: Actor): Task | null {
   updateTask(id, { status: "doing" }, actor, { reason: "undo" });
   db.update(tasks).set({ ...report, reviewedAt: null, reviewedBy: null, claimedBy: null, claimedAt: null }).where(eq(tasks.id, id)).run();
   logActivity(id, actor, "review", { result: "undo", ...(last === "withdraw" ? { of: "withdraw" } : {}) });
+  reopenReportDraft(id, report.reportedAt);
   const updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
   return updated ? toApi(updated) : null;
 }
@@ -3506,7 +3533,8 @@ export function humanThreadByTask(): {
       continue;
     }
     if (c.actor === SYSTEM_ACTOR || isAutoNote(detail)) continue;
-    if (c.actor !== "human") {
+    // クローンの答え(#1261 の段3)は、人間の答えと同じに届ける(区切りにしない)
+    if (c.actor !== "human" && !(c.actor === CLONE_ACTOR && detail.kind === "answer")) {
       closed.add(c.taskId);
       continue;
     }
@@ -3530,19 +3558,22 @@ export function listAnswered(onlyTaskId?: string): {
   askedBy: string | null;
   followUp?: string;
   archiveRequested?: true;
+  /** 最新の答えがクローンの答え(#1261 の段3)の時だけ "clone"。人間の答えとは分けて読む(本番に出す許可には数えない) */
+  answeredBy?: "clone";
 }[] {
   const db = getDb();
   // onlyTaskId: 1件だけ確かめる時(update_task)。全タスクの人間のコメントを読まずに済ませる(#457)
   // 各タスクの最新の回答。回答の後に人間が補足を書いても、回答は回答として届ける(補足は followUp に添える)。
   // 回答の後に質問したAI自身がコメントしていれば受け取り済み(別のAIのコメントや人間のメモでは決めない)
   const answers = new Map<string, { actor: string; text: string; at: string; followUp?: string }>();
+  // クローンの答え(#1261 の段3。actor = clone)も、人間の答えと同じに届ける。どちらが答えたかは actor で分かる
   const humanComments = db
     .select()
     .from(activityLog)
     .where(
       and(
         eq(activityLog.action, "comment"),
-        eq(activityLog.actor, "human"),
+        inArray(activityLog.actor, ["human", CLONE_ACTOR]),
         onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : liveTaskLogs()
       )
     )
@@ -3550,6 +3581,7 @@ export function listAnswered(onlyTaskId?: string): {
     .all();
   const followUps = new Map<string, { text: string; at: string }[]>();
   for (const c of [...humanComments].reverse()) {
+    if (c.actor !== "human") continue;
     try {
       const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
       if (detail.kind) continue;
@@ -3568,7 +3600,7 @@ export function listAnswered(onlyTaskId?: string): {
       // 回答の後に人間が書いた補足(種類なし)を古い順にすべて添える。最後の1件だけだと前提が落ちる
       const notes = followUps.get(c.taskId)?.filter((f) => f.at > c.createdAt).map((f) => f.text) ?? [];
       const followUp = notes.length ? notes.join("\n") : undefined;
-      answers.set(c.taskId, { actor: "human", text: String(detail.text ?? ""), at: c.createdAt, followUp });
+      answers.set(c.taskId, { actor: c.actor, text: String(detail.text ?? ""), at: c.createdAt, followUp });
     } catch {
       // 壊れたコメントは無視
     }
@@ -3661,6 +3693,7 @@ export function listAnswered(onlyTaskId?: string): {
         answer: info.text,
         answeredAt: info.at,
         askedBy: askedBy.get(row.id) ?? null,
+        ...(info.actor === CLONE_ACTOR ? { answeredBy: "clone" as const } : {}),
         ...(info.followUp ? { followUp: info.followUp } : {}),
         // 「Archive する」を出した質問に、片付けにならない言い回しで答えた(片付けを望んだ可能性がある)
         ...(archiveRequestPending(row.id) ? { archiveRequested: true as const } : {}),
