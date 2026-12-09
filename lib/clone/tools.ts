@@ -1,0 +1,218 @@
+/**
+ * クローン(#1261)が使う道具。読む道具と、案を出す道具(propose_wants・propose_notes)だけ。
+ *
+ * - 受付(#1156)の読む道具を、定義も動かす所もそのまま使う(get_day・get_kakei・get_lifelog・get_task・get_trade・
+ *   get_voice・search_tasks・search_voice)。受付の札の道具(propose_task など)は渡さない
+ * - 受付に無い読む物を3つ足す: 人間のコメント(get_comments)・計画とそのメモ(get_plans)・週次レビューの答え(get_reflections)。
+ *   人間は「全部読んでいいよ」と書いた(#1261)。週次レビューの答えは、ほかの AI には読ませていない(#380)。クローンだけが読む
+ * - 案を出す道具は、ここでは残さない。中身を確かめて残すのは lib/clone/run.ts(lib/clone/store.ts)
+ *
+ * 道具は名前の順に並べ、回の途中で変えない(キャッシュが効くように)
+ */
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "../db";
+import { CHAT_TOOLS, runChatTool } from "../chat/tools";
+import { READ_LIMIT } from "../chat/reads";
+import { nowLabel } from "../chat/time";
+import { runningPlans } from "../plans";
+import { planNotes } from "../planNotes";
+import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON_MAX, WANT_TEXT_MAX, WANTS_PER_RUN } from "./store";
+
+/** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
+export const SHARED_READ_TOOLS = ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "search_tasks", "search_voice"] as const;
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+const GET_COMMENTS = {
+  name: "get_comments",
+  description:
+    "人間がタスクに書いたコメントを、新しい順に読む(最大80件)。days 日前から今まで(既定14、最大60)。行は「日時 #番号 題名: コメント」。人間が何度も言う事を探すのに使う。",
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: { days: { type: "integer", description: "何日前から読むか(既定14、最大60)" } },
+    required: [],
+    additionalProperties: false,
+  },
+};
+
+const GET_PLANS = {
+  name: "get_plans",
+  description:
+    "走っている計画(親子のタスク・題名の頭の【名前】・前提でつながったタスク)を読む。計画ごとに、済んだ段の数・次の段・止まっている段と、計画のメモ(目的・終わりの形・切り方の考え)を返す。",
+  strict: true,
+  input_schema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
+};
+
+const GET_REFLECTIONS = {
+  name: "get_reflections",
+  description:
+    "週次レビューで、人間が自分の言葉で書いた答えを、新しい週から読む。問いは3つ: 今週いちばん気になっていること・それについてどうしたいか・やめること減らすこと。weeks 週分(既定8、最大26)。",
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: { weeks: { type: "integer", description: "何週分読むか(既定8、最大26)" } },
+    required: [],
+    additionalProperties: false,
+  },
+};
+
+/** やりたい事の案を出す道具。この回の最後に1回だけ呼ぶ */
+export const PROPOSE_WANTS = {
+  name: "propose_wants",
+  description: `やりたい事の表の案を出す。人間が見て、決める・直す・外す(この道具では決めない)。読み終えたら、この回の最後に1回だけ呼ぶ。items は1〜${WANTS_PER_RUN}件。決まりと違う形の案と、前からある物と同じ案は、アプリが外す。`,
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      items: {
+        type: "array",
+        description: `案。1〜${WANTS_PER_RUN}件`,
+        items: {
+          type: "object",
+          properties: {
+            text: { type: "string", description: `やりたい事。人間が口で言う短いふつうの日本語(${WANT_TEXT_MAX}字まで)` },
+            reason: { type: "string", description: `そう思った訳。場所だけを書く(${WANT_REASON_MAX}字まで。例: #1194 のコメント・12/6 の聞き取り・計画【ロボット】)` },
+            weight: { type: "string", enum: ["high", "mid", "low"], description: "重み。high=何度も・最近も出る、mid=時々出る、low=少ないが続いている" },
+            replaces_id: { type: "integer", description: "決めたやりたい事の言い直しの時だけ、その id。人間が決めると、元の物は外れる" },
+          },
+          required: ["text", "reason", "weight"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+};
+
+/** 週のふり返りのまとめと、自分の決まりを直す案を出す道具 */
+export const PROPOSE_NOTES = {
+  name: "propose_notes",
+  description: `週のふり返りを出す。summary は人間が読むまとめ(${SUMMARY_MAX}字まで)。notes は自分の決まりを直す案(0〜${NOTES_PER_REVIEW}件)。人間が採った決まりだけが、次の回から自分の決まりになる。1回だけ呼ぶ。`,
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      summary: { type: "string", description: `人間への短いまとめ(${SUMMARY_MAX}字まで)` },
+      notes: {
+        type: "array",
+        description: `決まりの案。0〜${NOTES_PER_REVIEW}件`,
+        items: {
+          type: "object",
+          properties: {
+            text: { type: "string", description: `決まりの文(${NOTE_TEXT_MAX}字まで)。次の回の自分が読んで、そのまま従える形` },
+            why: { type: "string", description: `そう思った訳(${NOTE_WHY_MAX}字まで)` },
+          },
+          required: ["text", "why"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["summary", "notes"],
+    additionalProperties: false,
+  },
+};
+
+const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+/** 表を見直す回の道具(読む道具 + propose_wants。名前の順) */
+export const WANTS_TOOLS = byName([
+  ...CHAT_TOOLS.filter((t) => (SHARED_READ_TOOLS as readonly string[]).includes(t.name)),
+  GET_COMMENTS,
+  GET_PLANS,
+  GET_REFLECTIONS,
+  PROPOSE_WANTS,
+]);
+/** 週のふり返りの回の道具(数と直しは決まり文の後の文で渡すので、読む道具は要らない) */
+export const REVIEW_TOOLS = [PROPOSE_NOTES];
+
+/** 読む道具の名前(案を出す道具は入れない) */
+export const READ_TOOL_NAMES = new Set(WANTS_TOOLS.map((t) => t.name).filter((n) => n !== PROPOSE_WANTS.name));
+
+// ---- クローンだけの読む道具 ----
+
+const CommentsInput = z.object({ days: z.number().int().min(1).max(60).optional() });
+const ReflectionsInput = z.object({ weeks: z.number().int().min(1).max(26).optional() });
+
+/** 人間のコメント(新しい順)。消したタスクのコメントは読まない */
+export function getComments(input: { days?: number }, now = Date.now()): string {
+  const days = input.days ?? 14;
+  const since = new Date(now - days * 86_400_000).toISOString();
+  const rows = getDb().all<{ created_at: string; detail: string | null; seq: number | null; title: string }>(
+    sql`SELECT a.created_at, a.detail, t.seq, t.title FROM activity_log a JOIN tasks t ON t.id = a.task_id
+      WHERE a.action = 'comment' AND a.actor = 'human' AND a.created_at >= ${since} ORDER BY a.id DESC LIMIT 80`
+  );
+  const lines = rows
+    .map((r) => {
+      let text = "";
+      try {
+        text = String((JSON.parse(r.detail ?? "{}") as { text?: unknown }).text ?? "");
+      } catch {
+        // 読めないコメントは飛ばす
+      }
+      return text.trim() ? `${nowLabel(new Date(r.created_at))} #${r.seq ?? "?"} ${r.title}: ${clip(text.replace(/\s+/g, " ").trim(), 300)}` : null;
+    })
+    .filter((l): l is string => !!l);
+  if (lines.length === 0) return `この${days}日に、人間が書いたコメントはありません。`;
+  return clip(`人間のコメント(この${days}日。新しい順に${lines.length}件)\n${lines.join("\n")}`, READ_LIMIT);
+}
+
+/** 走っている計画と、そのメモ */
+export function getPlans(): string {
+  const plans = runningPlans();
+  if (plans.length === 0) return "走っている計画はありません。";
+  const notes = planNotes(plans.map((p) => p.key));
+  const step = (s: { seq: number | null; title: string }) => `#${s.seq ?? "?"} ${s.title}`;
+  const out = plans.slice(0, 40).map((p) => {
+    const lines = [`計画「${p.title}」(${p.done}/${p.total} 段が済み${p.dueDate ? `・締切 ${p.dueDate}` : ""})`];
+    const n = notes.get(p.key);
+    if (n?.purpose) lines.push(`  目的: ${clip(n.purpose, 200)}`);
+    if (n?.finish) lines.push(`  終わりの形: ${clip(n.finish, 200)}`);
+    if (n?.why) lines.push(`  切り方の考え: ${clip(n.why, 200)}`);
+    if (p.next) lines.push(`  次の段: ${step(p.next)}`);
+    if (p.stuck.length) lines.push(`  止まっている段: ${p.stuck.map(step).join("、")}`);
+    if (p.lastMovedAt) lines.push(`  最後に動いた: ${nowLabel(new Date(p.lastMovedAt))}`);
+    return lines.join("\n");
+  });
+  const more = plans.length > 40 ? `\n(ほかに ${plans.length - 40}件)` : "";
+  return clip(`走っている計画(${plans.length}件)\n${out.join("\n")}${more}`, READ_LIMIT);
+}
+
+/** 週次レビューの答え(新しい週から) */
+export function getReflections(input: { weeks?: number }): string {
+  const weeks = input.weeks ?? 8;
+  const rows = getDb().all<{ week: string; concern: string; wish: string; let_go: string }>(
+    sql`SELECT week, concern, wish, let_go FROM reflections ORDER BY week DESC LIMIT ${weeks}`
+  );
+  if (rows.length === 0) return "週次レビューの答えは、まだありません。";
+  const one = (s: string) => (s.trim() ? clip(s.replace(/\s+/g, " ").trim(), 400) : "(空)");
+  const out = rows.map((r) =>
+    [`${r.week} の週`, `  気になっていること: ${one(r.concern)}`, `  どうしたいか: ${one(r.wish)}`, `  やめること・減らすこと: ${one(r.let_go)}`].join("\n")
+  );
+  return clip(`週次レビューの答え(新しい週から${rows.length}週)\n${out.join("\n")}`, READ_LIMIT);
+}
+
+/**
+ * 読む道具を1つ動かす。受付の読む道具は受付の動かし方のまま(lib/chat/tools.ts)。
+ * 読む道具でない名前は断る(受付の札の道具を、クローンからは動かさない)
+ */
+export async function runCloneRead(name: string, input: unknown, now = Date.now()): Promise<{ content: string; isError: boolean }> {
+  if (!READ_TOOL_NAMES.has(name)) return { content: `${name} という読む道具はありません。`, isError: true };
+  try {
+    if (name === "get_comments") {
+      const p = CommentsInput.safeParse(input ?? {});
+      return p.success ? { content: getComments(p.data, now), isError: false } : { content: "コメントを読めませんでした。days は1〜60です。", isError: true };
+    }
+    if (name === "get_plans") return { content: getPlans(), isError: false };
+    if (name === "get_reflections") {
+      const p = ReflectionsInput.safeParse(input ?? {});
+      return p.success ? { content: getReflections(p.data), isError: false } : { content: "週次レビューの答えを読めませんでした。weeks は1〜26です。", isError: true };
+    }
+    const r = await runChatTool(name, input, { now });
+    return { content: r.content, isError: r.isError };
+  } catch (e) {
+    return { content: e instanceof Error ? e.message : "読めませんでした。", isError: true };
+  }
+}

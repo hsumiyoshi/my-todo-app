@@ -385,6 +385,55 @@ CREATE INDEX IF NOT EXISTS idx_ai_change_reviews_target ON ai_change_reviews(tar
 -- 記録を始めた時刻。これより前の分は、履歴(activity_log・day_notes)から読む(変える前の値は無い)
 INSERT OR IGNORE INTO meta (key, value) VALUES ('ai_changes_since', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
+-- クローン(#1261)の段1。人間のやりたい事の表を、クローン(Claude API)が案にし、人間が決める。lib/clone/ が使う。
+-- クローンが書くのは、この3つの表と chat_usage(source = 'clone')だけ。タスク・コメント・質問には書かない。
+-- やりたい事の案。original_text・original_weight は、クローンが最初に出した形(人間の直しから学ぶ)。
+-- edited は、人間が文か重みを変えて決めた印。replaces_id は、決めたやりたい事の言い直しの案(決めると、元を外す)
+CREATE TABLE IF NOT EXISTS clone_wants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  weight TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'proposed',
+  original_text TEXT NOT NULL,
+  original_weight TEXT NOT NULL,
+  edited INTEGER NOT NULL DEFAULT 0,
+  replaces_id INTEGER,
+  run_id INTEGER,
+  created_by TEXT NOT NULL DEFAULT 'clone',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  decided_at TEXT,
+  dropped_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_clone_wants_status ON clone_wants(status, updated_at);
+-- クローン自身の決まり(自分を直す仕組み)。週のふり返りで案にし、人間が採った物だけを、次の回から読む
+CREATE TABLE IF NOT EXISTS clone_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  why TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'proposed',
+  run_id INTEGER,
+  created_by TEXT NOT NULL DEFAULT 'clone',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+-- クローンが動いた記録。kind は wants(表を見直す)/ review(週のふり返り)。trigger は weekly / button。
+-- status は running / ok / failed / skipped。stats は、ふり返りの時にアプリが数えた数(JSON)
+CREATE TABLE IF NOT EXISTS clone_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  trigger TEXT NOT NULL,
+  status TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  usd REAL NOT NULL DEFAULT 0,
+  summary TEXT,
+  error TEXT,
+  stats TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_clone_runs_started ON clone_runs(started_at);
+
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';
 UPDATE tasks SET status = 'doing'   WHERE status = 'in_progress';
@@ -526,6 +575,9 @@ function createDb(): DB {
   }
   // 札から作るタスクに付ける写真(#1177)。人間が写真を添えた発言の id。受付が「写真から読んだ用事」と印を付けた札だけに入る
   if (!pcols2.some((c) => c.name === "photo_message_id")) sqlite.exec("ALTER TABLE chat_proposals ADD COLUMN photo_message_id INTEGER");
+  // 費用の記録に、誰が使ったかを持つ(#1261)。chat = 受付、clone = クローン。月の上限は両方を合わせて数える
+  const ucols = sqlite.prepare("PRAGMA table_info(chat_usage)").all() as { name: string }[];
+  if (!ucols.some((c) => c.name === "source")) sqlite.exec("ALTER TABLE chat_usage ADD COLUMN source TEXT NOT NULL DEFAULT 'chat'");
   // 日の注記を期間で持つ(旅行・出張など)。end_date が無ければ1日だけ、numbered=1 なら「n日目」を付ける
   const dcols = sqlite.prepare("PRAGMA table_info(day_notes)").all() as { name: string }[];
   if (!dcols.some((c) => c.name === "end_date")) sqlite.exec("ALTER TABLE day_notes ADD COLUMN end_date TEXT");
