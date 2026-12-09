@@ -35,7 +35,16 @@ function buildOldDb() {
       text TEXT NOT NULL, options TEXT, answer TEXT, answered_by TEXT, answered_at TEXT,
       created_at TEXT NOT NULL
     );
+    -- #1261 の前の、受付の費用の記録(誰が使ったかの source が無い)
+    CREATE TABLE chat_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, conversation_id INTEGER, model TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL,
+      cache_write_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL
+    );
   `);
+  old
+    .prepare("INSERT INTO chat_usage (at, conversation_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, 1, 'claude-opus-5-5', 1, 1, 0, 0, 0.5)")
+    .run("2026-12-01T00:00:00.000Z");
   const at = "2026-09-01T00:00:00.000Z";
   const task = old.prepare(
     "INSERT INTO tasks (id, title, status, assignee_type, created_by, updated_by, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -90,6 +99,10 @@ test("古い形式の DB を開くと、列・状態・コメントの種類が�
   const sqlite = (db as unknown as { $client: Database.Database }).$client;
   const qcols = (sqlite.prepare("PRAGMA table_info(questions)").all() as { name: string }[]).map((c) => c.name);
   assert.ok(qcols.includes("prev_status") && qcols.includes("prev_waiting_for"));
+
+  // 受付の費用の記録に source(#1261)。前の行は受付(chat)の物
+  const usage = sqlite.prepare("SELECT source FROM chat_usage").all() as { source: string }[];
+  assert.deepEqual(usage, [{ source: "chat" }]);
 
   // コメントの種類: 本文の接頭辞から一度だけ付ける。人間の 📅 で始まる指示は会話のまま
   const kinds = (
