@@ -11,6 +11,7 @@
  * - 人間が画面を閉じても、返事は最後まで受け取って残す
  * - 人間は発言に写真を添えられる(#1177)。写真は画像として受付に送る(lib/chat/images.ts)
  * - 登録した頼み(#1225。lib/chat/skills.ts)の名前を、【アプリ】の文で毎回伝える。名前で呼んだ時は、その手順も渡す
+ * - 受付は秘書長も兼ねる(#1336)。秘書長の道具(get_mind・propose_note・propose_judgment)は lib/chat/chief.ts が動かす
  */
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
@@ -20,9 +21,22 @@ import { costOf, monthSpend, recordUsage, type UsageLike } from "./cost";
 import { CHAT_SYSTEM } from "./prompt";
 import { nowLabel } from "./time";
 import { chatApiBase, chatApiKey } from "./settings";
-import { addChangeProposal, addEstimatesProposal, addMessage, addProposal, addSkillProposal, apiMessages, conversationForTurn, takeDecisions, type ApiMessage } from "./store";
+import {
+  addChangeProposal,
+  addEstimatesProposal,
+  addJudgmentProposal,
+  addMessage,
+  addNoteProposal,
+  addProposal,
+  addSkillProposal,
+  apiMessages,
+  conversationForTurn,
+  takeDecisions,
+  type ApiMessage,
+} from "./store";
 import { skillLines } from "./skills";
-import { CHAT_TOOLS, runChatTool } from "./tools";
+import { CHAT_TOOLS, type ToolOutcome } from "./tools";
+import { runReceptionTool } from "./chief";
 import { checkChatImages, imageBlocks, latestPhotoMessage, saveChatImages } from "./images";
 import type { CaptureImage } from "../attachments";
 
@@ -247,8 +261,8 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
         break;
       }
       // 道具を先に動かし(読む物は待つ事がある)、返事・札・道具の結果は、まとめて残す(結果の無い道具の呼び出しを残さない)
-      const outcomes: Awaited<ReturnType<typeof runChatTool>>[] = [];
-      for (const u of uses) outcomes.push(await runChatTool(u.name, u.input, { conversationId: convId, earlier: outcomes, photoMessageId, now: clock().getTime() }));
+      const outcomes: ToolOutcome[] = [];
+      for (const u of uses) outcomes.push(await runReceptionTool(u.name, u.input, { conversationId: convId, earlier: outcomes, photoMessageId, now: clock().getTime() }));
       const proposals: number[] = [];
       getDb().transaction(() => {
         const msgId = addMessage(convId, "assistant", content, null, at);
@@ -258,6 +272,8 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
           if (r.change) proposals.push(addChangeProposal(convId, msgId, r.change, at));
           if (r.skill) proposals.push(addSkillProposal(convId, msgId, r.skill, at));
           if (r.estimates) proposals.push(addEstimatesProposal(convId, msgId, r.estimates, at));
+          if (r.note) proposals.push(addNoteProposal(convId, msgId, r.note, at));
+          if (r.judgment) proposals.push(addJudgmentProposal(convId, msgId, r.judgment, at));
           return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
         });
         addMessage(convId, "user", results, null, at);

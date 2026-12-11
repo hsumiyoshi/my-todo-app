@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { titleKey } from "../chat/tools";
+import { isHumanWords, noteMark, NOTE_TEXT_MAX, NOTE_WHY_MAX, type NoteSource } from "./chiefRules";
 
 /** やりたい事の文の長さの上限(字) */
 export const WANT_TEXT_MAX = 80;
@@ -17,15 +18,16 @@ export const WANT_TEXT_MAX = 80;
 export const WANT_REASON_MAX = 120;
 /** 1回に出せる案の数 */
 export const WANTS_PER_RUN = 15;
-/** 決まりの文と訳の長さの上限(字) */
-export const NOTE_TEXT_MAX = 120;
-export const NOTE_WHY_MAX = 120;
+/** 決まりの文と訳の長さの上限(字)。受付の覚える札(#1336)と同じ数なので、lib/clone/chiefRules.ts に置く */
+export { NOTE_TEXT_MAX, NOTE_WHY_MAX };
 /** 1回のふり返りで出せる決まりの案の数 */
 export const NOTES_PER_REVIEW = 3;
 /** ふり返りのまとめの長さの上限(字) */
 export const SUMMARY_MAX = 600;
 /** 毎回読む、採った決まりの数(新しい順) */
 export const ADOPTED_NOTES_READ = 20;
+/** 毎回読む、あなたの言葉(人間が自分で言った決まり。#1336)の数(新しい順)。クローンの決まりの20件とは別に数える */
+export const HUMAN_NOTES_READ = 40;
 /** 毎回読む、外したやりたい事の数(新しい順)。画面の「外した物」も同じ数 */
 export const DROPPED_READ = 30;
 /** 毎回読む、人間の直しの数(新しい順) */
@@ -38,8 +40,8 @@ export type Weight = (typeof WEIGHTS)[number];
 export const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
 export type WantStatus = "proposed" | "decided" | "dropped";
 export type NoteStatus = "proposed" | "adopted" | "dropped";
-/** drafts は段2の下書き(と、段3の答え)。lib/clone/drafts.ts */
-export type RunKind = "wants" | "review" | "drafts";
+/** drafts は段2の下書き(と、段3の答え)。lib/clone/drafts.ts。asks は秘書長からの質問(#1336)。lib/clone/asks.ts */
+export type RunKind = "wants" | "review" | "drafts" | "asks";
 /** hourly は、下書きの毎時の回 */
 export type RunTrigger = "weekly" | "button" | "hourly";
 export type RunStatus = "running" | "ok" | "failed" | "skipped";
@@ -70,6 +72,10 @@ export interface Note {
   text: string;
   why: string;
   status: NoteStatus;
+  /** 出どころ(#1336)。clone はクローンの案。chat・answer・judgment は人間が自分で言った事(あなたの言葉) */
+  source: NoteSource;
+  /** 元の札(chat・judgment)か、秘書長の質問(answer)の番号 */
+  sourceId: number | null;
   runId: number | null;
   createdBy: string;
   createdAt: string;
@@ -328,12 +334,25 @@ export function actOnWant(id: number, body: { action?: unknown; text?: unknown; 
 
 // ---- クローン自身の決まり ----
 
-type NoteRow = { id: number; text: string; why: string; status: string; run_id: number | null; created_by: string; created_at: string; updated_at: string };
+type NoteRow = {
+  id: number;
+  text: string;
+  why: string;
+  status: string;
+  source: string;
+  source_id: number | null;
+  run_id: number | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
 const toNote = (r: NoteRow): Note => ({
   id: r.id,
   text: r.text,
   why: r.why,
   status: r.status as NoteStatus,
+  source: r.source as NoteSource,
+  sourceId: r.source_id,
   runId: r.run_id,
   createdBy: r.created_by,
   createdAt: r.created_at,
@@ -392,6 +411,54 @@ export function proposeNotes(items: unknown[], runId: number | null, now = new D
     return out;
   });
 }
+
+/**
+ * 決まり文の後の文(【アプリ】の文)と、受付の get_mind に渡す、採った決まり(#1336)。
+ * あなたの言葉(人間が自分で言った事)を先に新しい HUMAN_NOTES_READ 件、続けてクローンの決まりを新しい ADOPTED_NOTES_READ 件。
+ * あなたの言葉は1日に何件も増えるので、クローンの決まりと別に数える(合わせて数えると、クローンの決まりが押し出される)
+ */
+export function promptNotes(): Note[] {
+  const db = getDb();
+  const human = db.all<NoteRow>(
+    sql`SELECT * FROM clone_notes WHERE status = 'adopted' AND source IN ('chat', 'answer', 'judgment') ORDER BY updated_at DESC, id DESC LIMIT ${HUMAN_NOTES_READ}`
+  );
+  const clone = db.all<NoteRow>(
+    sql`SELECT * FROM clone_notes WHERE status = 'adopted' AND source NOT IN ('chat', 'answer', 'judgment') ORDER BY updated_at DESC, id DESC LIMIT ${ADOPTED_NOTES_READ}`
+  );
+  return [...human, ...clone].map(toNote);
+}
+
+/**
+ * 決まり文に書く1行。あなたの言葉には、出どころの印と訳を付ける
+ * (秘書長の判断を直した決まりは、文が「本当はどうするか」だけなので、何の判断かを訳で渡す)
+ */
+export const noteLine = (n: Pick<Note, "text" | "source" | "why">) => (isHumanWords(n.source) ? `${noteMark(n.source)}${n.text}(${n.why})` : n.text);
+
+/**
+ * 人間が自分で言った事を、採った決まりとして残す(#1336)。受付の覚える札・秘書長の質問への答え・秘書長の判断の「違う」。
+ * 人間の言葉なので、案にせず、すぐ採った決まりにする(行を作るのは人間。created_by = 'human')。
+ * 文と訳は1行にそろえ、長い分は切る。同じ文の決まりが採ってあれば、作らずにそれを返す
+ */
+export function addHumanNote(text: string, why: string, source: NoteSource, sourceId: number | null, now = new Date()): Note {
+  if (!isHumanWords(source)) throw new ValidationError("人間の言葉の出どころではありません");
+  const t = clipLine(text, NOTE_TEXT_MAX);
+  const w = clipLine(why, NOTE_WHY_MAX);
+  if (!t || !w) throw new ValidationError("覚える文と訳を書いてください");
+  const twin = listNotes("adopted", 1000).find((n) => wantKey(n.text) === wantKey(t));
+  if (twin) return twin;
+  const at = now.toISOString();
+  const id = Number(
+    getDb().get<{ id: number }>(sql`INSERT INTO clone_notes (text, why, status, source, source_id, run_id, created_by, created_at, updated_at)
+      VALUES (${t}, ${w}, 'adopted', ${source}, ${sourceId}, NULL, 'human', ${at}, ${at}) RETURNING id`)!.id
+  );
+  return getNote(id)!;
+}
+
+/** 1行にそろえて、長い分を切る(切った時は終わりに「…」) */
+export const clipLine = (s: string, max: number) => {
+  const t = oneLine(s);
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};
 
 /** 人間が決まりを採る(案だけ)・外す(案と採った物)。採った物だけを、次の回から読む */
 export function actOnNote(id: number, action: unknown, now = new Date()): Note {
@@ -526,6 +593,12 @@ export function lastRun(kind: RunKind, trigger: RunTrigger, status?: RunStatus):
   const r = status
     ? getDb().get<RunRow>(sql`SELECT * FROM clone_runs WHERE kind = ${kind} AND trigger = ${trigger} AND status = ${status} ORDER BY started_at DESC, id DESC LIMIT 1`)
     : getDb().get<RunRow>(sql`SELECT * FROM clone_runs WHERE kind = ${kind} AND trigger = ${trigger} ORDER BY started_at DESC, id DESC LIMIT 1`);
+  return r ? toRun(r) : null;
+}
+
+/** その種類の、いちばん新しい回(起こり方は問わない。止めた記録は入れない)。秘書長の質問の回(#1336)の間隔を見る */
+export function lastActiveRun(kind: RunKind): CloneRun | null {
+  const r = getDb().get<RunRow>(sql`SELECT * FROM clone_runs WHERE kind = ${kind} AND status <> 'skipped' ORDER BY started_at DESC, id DESC LIMIT 1`);
   return r ? toRun(r) : null;
 }
 

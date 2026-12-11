@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ questions: list.map((q) => (drafts.has(q.id) ? { ...q, draft: drafts.get(q.id) } : q)) });
 }
 
-/** 質問を発行: { taskId, text, options? } */
+/** 質問を発行: { taskId, text, options?, pattern_id?, pattern_note?, recommended?, recommended_reason?, human_only? } */
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -35,12 +35,13 @@ export async function POST(req: NextRequest) {
       // 配列でない値も lib へ渡して断らせる(黙って選択肢の無い質問を作り、MCP と判定がずれた)
       body.options ?? undefined,
       actor,
-      // 質問に効く型(#807)と AI の案(#1338)。MCP の ask_human と同じ名前で受ける
+      // 質問に効く型(#807)と AI の案(#1338)と本人だけ(#1336)。MCP の ask_human と同じ名前で受ける
       {
         patternId: body.pattern_id,
         patternNote: body.pattern_note,
         recommended: body.recommended,
         recommendedReason: body.recommended_reason,
+        humanOnly: body.human_only,
       }
     );
     return NextResponse.json({ question }, { status: 201 });

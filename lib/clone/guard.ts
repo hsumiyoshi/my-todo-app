@@ -36,9 +36,11 @@ export function blockedWord(text: string): { label: string; word: string } | nul
 
 /**
  * クローンがこの答えを送ってよいか。よければ null、断る時は訳(人間に見せる短い文)。
- * 見る物: 選択肢がある・選んだ物が選択肢のどれかと同じ・書いて答える選択肢でない・質問の文とすべての選択肢に断る言葉が無い
+ * 見る物: 本人だけ(#1336)でない・選択肢がある・選んだ物が選択肢のどれかと同じ・書いて答える選択肢でない・
+ * 質問の文とすべての選択肢に断る言葉が無い。本人だけの印は、断る言葉に足す物で、置き換えない(断る言葉も見続ける)
  */
-export function cloneAnswerRefusal(question: { text: string; options: string[] }, option: string): string | null {
+export function cloneAnswerRefusal(question: { text: string; options: string[]; humanOnly?: boolean }, option: string): string | null {
+  if (question.humanOnly) return "「本人だけ」の質問です。クローンと秘書長は答えません";
   if (question.options.length === 0) return "選択肢の無い質問です。クローンは選択肢から1つ選ぶ時だけ答えます";
   if (!question.options.includes(option)) return "選択肢に無い答えです";
   if (isWriteInOption(option)) return "書いて答える選択肢です。クローンは書いて答えません";

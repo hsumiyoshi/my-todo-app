@@ -101,6 +101,17 @@ function aiPickOf(
   return { aiPick: option, aiPickReason: reason };
 }
 
+/**
+ * 本人だけ(#1336)の印を確かめる。付けない時は false。真偽の値だけを受ける(文字の "true" などは断る)。
+ * 本人だけの質問には、クローンと秘書長が答えず、下書きも作らない
+ */
+function humanOnlyOf(hint: { humanOnly?: unknown } | undefined): boolean {
+  const v = hint?.humanOnly;
+  if (v === undefined || v === null) return false;
+  if (typeof v !== "boolean") throw new ValidationError("human_only は true か false で送ってください");
+  return v;
+}
+
 function hintOf(row: QuestionRow): QuestionHint | undefined {
   if (row.patternId == null || !row.patternNote) return undefined;
   const r = getDb().select().from(referenceItems).where(eq(referenceItems.id, row.patternId)).get();
@@ -154,8 +165,11 @@ export function askQuestion(
   text: string,
   options: string[] | undefined,
   actor: Actor,
-  /** 質問に効く型(#807)。pattern_id と pattern_note を一緒に送る。AI の案(#1338)は recommended と recommended_reason を一緒に送る */
-  hint?: { patternId?: unknown; patternNote?: unknown; recommended?: unknown; recommendedReason?: unknown }
+  /**
+   * 質問に効く型(#807)。pattern_id と pattern_note を一緒に送る。AI の案(#1338)は recommended と recommended_reason を一緒に送る。
+   * 本人だけ(#1336)は human_only
+   */
+  hint?: { patternId?: unknown; patternNote?: unknown; recommended?: unknown; recommendedReason?: unknown; humanOnly?: unknown }
 ): ApiQuestion {
   assertText(text, "question text", 5_000);
   assertText(taskId, "taskId", 100);
@@ -188,6 +202,7 @@ export function askQuestion(
   // 判断待ちに変える前に確かめる(断った時に、判断待ちだけが残らないように)
   const pattern = patternOf(hint);
   const pick = aiPickOf(options, hint);
+  const humanOnly = humanOnlyOf(hint);
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -283,6 +298,7 @@ export function askQuestion(
       patternNote: pattern.patternNote,
       aiPick: pick.aiPick,
       aiPickReason: pick.aiPickReason,
+      humanOnly,
     })
     .returning()
     .get();
@@ -510,7 +526,7 @@ export function answerQuestionAsClone<T>(
     if (!task || CLOSED_TASK_STATUSES.includes(task.status)) throw new ValidationError("終わったタスクの質問です");
     if (!row.askedBy.startsWith("ai:")) throw new ValidationError("AI の質問ではありません");
     if (!kindEnabled(kindKey(aiFamilyRoot(row.askedBy), "question"))) throw new ValidationError("人間が任せていない種類の質問です");
-    const refusal = cloneAnswerRefusal({ text: row.text, options: parseJsonOptions(row.options).map(String) }, option);
+    const refusal = cloneAnswerRefusal({ text: row.text, options: parseJsonOptions(row.options).map(String), humanOnly: row.humanOnly }, option);
     if (refusal) throw new ValidationError(refusal);
     const why = reason.replace(/\s+/g, " ").trim();
     const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
