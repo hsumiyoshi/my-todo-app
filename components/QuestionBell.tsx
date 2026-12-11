@@ -3,6 +3,7 @@
 import CommentBody from "./CommentBody";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
+import { HumanOnlyLine } from "./HumanOnly";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
 import type { ApiTask } from "./types";
 
@@ -31,6 +32,8 @@ interface Question {
   /** AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行 */
   aiPick?: string | null;
   aiPickReason?: string | null;
+  /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
+  humanOnly?: boolean;
   /** クローンの答えの下書き(#1261 の段2) */
   draft?: CloneDraftData;
 }
@@ -360,6 +363,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 <CommentBody text={current.text} />
               </div>
               <QuestionHint hint={current.hint} />
+              <HumanOnlyLine on={current.humanOnly} />
               <AiPickLine pick={current.aiPick} reason={current.aiPickReason} />
               {current.draft && (
                 <CloneDraft

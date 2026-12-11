@@ -9,6 +9,8 @@
  *   頼みの札(#1225。kind=skill)は、押すと頼み(lib/chat/skills.ts)を名前で登録するか、手順を直す
  *   見積もりの札(#1245。kind=estimates)は、人間が選んだ行のタスクにだけ、見積もり(分)を付ける
  *   タスクの札と直す札にも、見積もりを1つ添えられる(#1245。estimate_min)
+ *   覚える札(#1336。kind=note)は、押すと人間の言葉として、クローンの採った決まりになる(lib/chat/chief.ts)
+ *   秘書長の判断の札(#1336。kind=judgment)は、人間が「そのとおり」「違う」で答える。何も変えない(lib/chat/chief.ts)
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
  * - 人間の発言に添えた写真(#1177)は chat_images。決まりは lib/chat/images.ts
  */
@@ -76,7 +78,7 @@ interface PropRow {
   dismissed_at: string | null;
   told_at: string | null;
   created_at: string;
-  kind: "create" | "update" | "skill" | "estimates";
+  kind: "create" | "update" | "skill" | "estimates" | "note" | "judgment";
   target_task_id: string | null;
   changes: string | null;
   applied_at: string | null;
@@ -412,6 +414,54 @@ export function applyEstimates(id: number, seqs: unknown, now = new Date()): Est
   });
 }
 
+// ---- 秘書長の札(#1336) ----
+
+/** 覚える札の中身。文は title、訳は description に置く */
+export interface NoteCard {
+  text: string;
+  why: string;
+}
+
+/** 秘書長の判断の札の中身。決める事は title、選ぶ物は description、訳と答えは changes(JSON)に置く */
+export interface JudgmentCard {
+  what: string;
+  pick: string;
+  why: string;
+}
+
+/** 秘書長の判断の札の changes(JSON)。verdict は人間の答え(agreed = そのとおり、differed = 違う)。答える前は無い */
+export interface JudgmentState {
+  why: string;
+  verdict?: "agreed" | "differed";
+  /** 「違う」の時に人間が書いた「本当はどうするか」。書かなければ null */
+  answer?: string | null;
+  /** 書いた答えから作った決まり(clone_notes の番号) */
+  noteId?: number | null;
+}
+
+export function addNoteProposal(convId: number, messageId: number, n: NoteCard, now = new Date()): number {
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, created_at)
+    VALUES (${convId}, ${messageId}, ${n.text}, ${n.why}, ${"human"}, ${"note"}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+export function addJudgmentProposal(convId: number, messageId: number, j: JudgmentCard, now = new Date()): number {
+  const state: JudgmentState = { why: j.why };
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, changes, created_at)
+    VALUES (${convId}, ${messageId}, ${j.what}, ${j.pick}, ${"human"}, ${"judgment"}, ${JSON.stringify(state)}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+/** 判断の札の changes を読む(壊れていれば、答える前の形) */
+export function judgmentState(changes: string | null): JudgmentState {
+  try {
+    const v = JSON.parse(changes ?? "{}") as Partial<JudgmentState>;
+    return { why: typeof v.why === "string" ? v.why : "", verdict: v.verdict, answer: v.answer ?? null, noteId: v.noteId ?? null };
+  } catch {
+    return { why: "" };
+  }
+}
+
 function proposalRow(id: number): PropRow | null {
   return getDb().get<PropRow>(sql`SELECT * FROM chat_proposals WHERE id = ${id}`) ?? null;
 }
@@ -431,6 +481,8 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     if (p.kind === "update") throw new ValidationError("直す札です。直すには apply を送ってください");
     if (p.kind === "skill") throw new ValidationError("頼みの札です。登録するには save を送ってください");
     if (p.kind === "estimates") throw new ValidationError("見積もりの札です。付けるには estimates を送ってください");
+    if (p.kind === "note") throw new ValidationError("覚える札です。覚えるには note を送ってください");
+    if (p.kind === "judgment") throw new ValidationError("秘書長の判断の札です。agree か differ で答えてください");
     if (p.task_id) {
       const t = getTask(p.task_id);
       if (t) return t;
@@ -464,6 +516,9 @@ export function dismissProposal(id: number, now = new Date()): void {
   const p = proposalRow(id);
   if (!p) throw new ValidationError("札が見つかりません");
   if (p.task_id) throw new ValidationError("もうタスクにした札です");
+  // 秘書長の判断の札(#1336)は外さない。「そのとおり」か「違う」で答える
+  if (p.kind === "judgment") throw new ValidationError("秘書長の判断の札は外せません。「そのとおり」か「違う」で答えてください");
+  if (p.kind === "note" && p.applied_at) throw new ValidationError("もう覚えた札です");
   if (p.applied_at) throw new ValidationError(p.kind === "skill" ? "もう登録した札です" : p.kind === "estimates" ? "もう見積もりを付けた札です" : "もう直した札です");
   if (!p.dismissed_at) getDb().run(sql`UPDATE chat_proposals SET dismissed_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
 }
@@ -530,6 +585,14 @@ function estimatesDecision(rows: EstimateRow[], applied: boolean): string {
   return parts.join("");
 }
 
+/** 秘書長の判断の札(#1336)に、人間がどう答えたか */
+function judgmentDecision(p: PropRow): string {
+  const st = judgmentState(p.changes);
+  const head = `秘書長の判断「${clip(p.title, 40)}」(「${clip(p.description ?? "", 40)}」)に、人間は`;
+  if (st.verdict === "agreed") return `${head}「そのとおり」と答えました。`;
+  return st.answer ? `${head}「違う」と答えました。本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : `${head}「違う」と答えました。本当はどうするかは、書きませんでした。`;
+}
+
 /**
  * 前に話しかけた後、人間が札やタスクをどうしたか。受付にまだ伝えていない物を文にし、伝えた印を付ける
  */
@@ -553,6 +616,14 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
     }
     if (p.kind === "estimates") {
       out.push(estimatesDecision(estimateRows(p), !!p.applied_at));
+      continue;
+    }
+    if (p.kind === "note") {
+      out.push(p.applied_at ? `覚える札「${clip(p.title, 40)}」は、人間が押して覚えました。次から get_mind に出ます。` : `覚える札「${clip(p.title, 40)}」は、人間が外しました(覚えない)。`);
+      continue;
+    }
+    if (p.kind === "judgment") {
+      out.push(judgmentDecision(p));
       continue;
     }
     const t = p.task_id ? getTask(p.task_id) : null;
@@ -628,6 +699,27 @@ export type ChatItem =
       applied: boolean;
       dismissed: boolean;
       at: string;
+    }
+  | {
+      /** 覚える札(#1336)。押すと、クローンと受付が読む決まりになる */
+      kind: "note";
+      id: number;
+      text: string;
+      why: string;
+      applied: boolean;
+      dismissed: boolean;
+      at: string;
+    }
+  | {
+      /** 秘書長の判断の札(#1336)。verdict は人間の答え(答える前は null) */
+      kind: "judgment";
+      id: number;
+      what: string;
+      pick: string;
+      why: string;
+      verdict: "agreed" | "differed" | null;
+      answer: string | null;
+      at: string;
     };
 
 const ref = (id: string | null): TaskRef | null => {
@@ -661,6 +753,15 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
       if (text) items.push({ kind: "ai", id: m.id, text, at: m.created_at });
     }
     for (const p of byMsg.get(m.id) ?? []) {
+      if (p.kind === "note") {
+        items.push({ kind: "note", id: p.id, text: p.title, why: p.description ?? "", applied: !!p.applied_at, dismissed: !!p.dismissed_at, at: p.created_at });
+        continue;
+      }
+      if (p.kind === "judgment") {
+        const st = judgmentState(p.changes);
+        items.push({ kind: "judgment", id: p.id, what: p.title, pick: p.description ?? "", why: st.why, verdict: st.verdict ?? null, answer: st.answer ?? null, at: p.created_at });
+        continue;
+      }
       if (p.kind === "skill") {
         const c = JSON.parse(p.changes ?? "{}") as { oldSteps?: string | null };
         items.push({

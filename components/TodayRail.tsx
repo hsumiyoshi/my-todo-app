@@ -13,6 +13,7 @@ import { usePolling } from "./usePolling";
 import { useNow } from "./useNow";
 import { PHONE_MQ } from "./phone";
 import { toggleChat, useChatOpen } from "./ChatDock";
+import { ChiefAskCount } from "./ChiefAskCount";
 import { BOTH_MQ, railYields } from "./chatPlace";
 import { DEFAULT_MIN, hm, nowAndNext, railAllDay, railBlocks, railHidden, RAIL_OPEN_KEY, type RailBlock } from "./todayRail";
 import type { ApiTask } from "./types";
@@ -342,6 +343,7 @@ function ChatButton({ place }: { place: "top" | "side" | "strip" }) {
         </svg>
       )}
       {place === "top" ? "受付と話す" : "受付"}
+      <ChiefAskCount />
     </button>
   );
 }

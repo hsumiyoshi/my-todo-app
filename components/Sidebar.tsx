@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { toggleChat, useChatOpen } from "./ChatDock";
+import { useChiefAskCount } from "./chiefAsks";
 import { usePolling } from "./usePolling";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 import { DESKTOP_MQ } from "./phone";
@@ -35,6 +36,8 @@ export default function Sidebar() {
   const [pins, setPins] = useState<PinnedItem[]>([]);
   const [assignee, setAssignee] = useState("all");
   const chatOpen = useChatOpen();
+  // 秘書長からの質問(#1336)の、答えていない数。「受付と話す」に小さく出す
+  const askCount = useChiefAskCount();
   // おすすめ・聞き取りの新着(#566)
   const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
   // 言葉の表の承認待ちの案(#766)
@@ -145,6 +148,11 @@ export default function Sidebar() {
             <path d="M6 6.5h4M6 8.5h2.5" />
           </svg>
           <span className="nav-label">受付と話す</span>
+          {askCount > 0 && (
+            <span className="nav-count chief" title={`秘書長からの質問 ${askCount}件`}>
+              {askCount}
+            </span>
+          )}
         </button>
         {/* 写真から取り込む(#239)。スマホは左下の＋の上のボタンから入る */}
         <Link href="/capture" className={`nav-item ${pathname === "/capture" ? "active" : ""}`}>

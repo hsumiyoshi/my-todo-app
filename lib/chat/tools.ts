@@ -13,6 +13,8 @@
  * - search_voice・get_voice・get_lifelog・get_kakei・get_trade: タスクの外の物を読むだけ(#1160。lib/chat/reads.ts)
  * - get_skill: 人間が登録した頼み(#1225。lib/chat/skills.ts)の手順を、名前で読む。言い換えで頼まれた時に使う
  * - propose_skill: 頼みの札を出す(#1225)。登録するのは人間が押した時だけ。既にある名前なら、手順を直す札になる
+ * - get_mind・propose_note・propose_judgment: 秘書長(#1336)の道具。定義はここに置き(一覧は1つ)、動かすのは lib/chat/chief.ts。
+ *   クローンの表(lib/clone/store.ts)を読むため。store はここの題名の比べ方を読むので、ここから読むと輪になる
  *
  * 道具の一覧は、話の途中で変えない(変えると、前の考えた跡とキャッシュが消える)。並びも名前の順で決める。
  * 一覧を変えた時は、次の話しかけで新しい話にする(lib/chat/turn.ts の promptHash)
@@ -45,6 +47,8 @@ import {
 import { checkSkillName, checkSkillSteps, findSkill, listSkills, SKILL_MAX, skillForTool, skillKey } from "./skills";
 import { getDay, getKakei, getLifelog, getTrade, getVoice, searchVoice } from "./reads";
 import { nowLabel } from "./time";
+import type { JudgmentCard, NoteCard } from "./store";
+import { JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX } from "../clone/chiefRules";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** 見積もり(分。#1245)。5分刻みで、5分から8時間まで */
@@ -163,6 +167,13 @@ export const CHAT_TOOLS = [
     },
   },
   {
+    name: "get_mind",
+    description:
+      "秘書長の物差しを読む(#1336)。人間が決めたやりたい事(重みつき)と、覚えている事(人間が採った決まり。出どころつき)を返す。人間ならどう決めるかを言う前に、必ず読む。「あなたの言葉」の印は、人間が自分で言った事で、いちばん重い。",
+    strict: true,
+    input_schema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
+  },
+  {
     name: "get_skill",
     description:
       "人間が登録した頼み(よく頼む事の手順)を、名前で1つ読む。名前は【アプリ】の「登録した頼み」に並ぶ。発言が登録した頼みの言い換えに見えた時に使い、返った手順どおりに動く。",
@@ -264,6 +275,40 @@ export const CHAT_TOOLS = [
         },
       },
       required: ["items"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_judgment",
+    description:
+      "秘書長の判断の札を1枚、画面に出す。人間ならどう決めるかを言う時は、文で言わずに必ずこの札で言う。札には「秘書長の判断」の印が付き、人間は「そのとおり」か「違う」で答える。札は何も変えない(タスクも変えない)。先に get_mind で物差しを読む。本人だけの事(お金が動く・外に出す・家族・決まりそのもの・売買・本線の向き・健康・アカウントの安全)には出さない。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        what: { type: "string", description: `何を決めるか(${JUDGE_WHAT_MAX}字まで。1行。例: 今週の土曜の午前に何をするか)` },
+        pick: { type: "string", description: `人間ならこう決める、という物(${JUDGE_PICK_MAX}字まで。1行)` },
+        why: { type: "string", description: `訳(${JUDGE_WHY_MAX}字まで。1行)。元にした、やりたい事か覚えている事を書く` },
+      },
+      required: ["what", "pick", "why"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_note",
+    description:
+      "覚える札を1枚、画面に出す。人間が判断の決まりや好みを言った時(「こういう時は X にして」「判断として覚えて」)に使う。人間が押した時だけ、クローンと受付が次から読む決まりになる(この道具では覚えない)。よく頼む事の手順は、覚える札でなく propose_skill(頼み)にする。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        text: {
+          type: "string",
+          description: `覚える決まり(${NOTE_TEXT_MAX}字まで。1行)。次に読んだ受付とクローンが、そのまま従える形で書く。例: 平日の夜の予定は、仕事より家の用事を先にする`,
+        },
+        why: { type: "string", description: `訳(${NOTE_WHY_MAX}字まで。1行)。人間がいつ、どう言ったか。例: 12/11 の受付の話で、人間が言った` },
+      },
+      required: ["text", "why"],
       additionalProperties: false,
     },
   },
@@ -453,6 +498,10 @@ export interface ToolOutcome {
   skill?: SkillProposal;
   /** propose_estimates で出す見積もりの札の行(#1245。同じく、受付の返事と一緒に残す) */
   estimates?: EstimateItem[];
+  /** propose_note で出す覚える札(#1336。同じく、受付の返事と一緒に残す。lib/chat/chief.ts) */
+  note?: NoteCard;
+  /** propose_judgment で出す秘書長の判断の札(#1336。同じく) */
+  judgment?: JudgmentCard;
   /** 札から作るタスクに写す写真の、人間の発言(#1177) */
   photoMessageId?: number | null;
 }

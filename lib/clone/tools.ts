@@ -1,5 +1,6 @@
 /**
- * クローン(#1261)が使う道具。読む道具と、案を出す道具(propose_wants・propose_notes・propose_drafts)だけ。
+ * クローン(#1261)が使う道具。読む道具と、案を出す道具(propose_wants・propose_notes・propose_drafts)と、
+ * 秘書長(#1336)の質問を出す道具(propose_asks)だけ。
  *
  * - 受付(#1156)の読む道具を、定義も動かす所もそのまま使う(get_day・get_kakei・get_lifelog・get_task・get_trade・
  *   get_voice・search_tasks・search_voice)。受付の札の道具(propose_task など)は渡さない
@@ -19,6 +20,7 @@ import { runningPlans } from "../plans";
 import { planNotes } from "../planNotes";
 import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON_MAX, WANT_TEXT_MAX, WANTS_PER_RUN } from "./store";
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
+import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_PER_DAY } from "./asks";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
 export const SHARED_READ_TOOLS = ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "search_tasks", "search_voice"] as const;
@@ -148,6 +150,42 @@ export const PROPOSE_DRAFTS = {
   },
 };
 
+/**
+ * 秘書長(#1336)の質問を出す道具。この回の最後に1回だけ呼ぶ。人間が受付の窓で答えると、答えが決まりになる。
+ * 作る数の上限は、アプリが数える(1日に3つ・答えていない物と合わせて3つ)
+ */
+export const PROPOSE_ASKS = {
+  name: "propose_asks",
+  description: `秘書長からの質問を出す。人間の決め方で、あなたが分からない所を聞く。人間は受付の窓で答えるか「今は答えない」を押す。答えは、あなたの決まり(あなたの言葉)になる。読み終えたら、この回の最後に1回だけ呼ぶ。items は0件から【アプリ】の「今回作ってよい数」まで(多くて${ASKS_PER_DAY}件)。形の違う質問と、前と同じ質問は、アプリが外す。`,
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      items: {
+        type: "array",
+        description: "質問。聞く事が無ければ空でよい",
+        items: {
+          type: "object",
+          properties: {
+            text: { type: "string", description: `質問の文(${ASK_TEXT_MAX}字まで)。前のやり取りを覚えていない人間がスマホで読む。何の話かを先に書く` },
+            options: {
+              type: "array",
+              description: `選択肢(0〜${ASK_OPTIONS_MAX}個。1つ${ASK_OPTION_MAX}字まで)。人間はいつも書いても答えられる。選択肢が合わない時は空`,
+              items: { type: "string" },
+            },
+            why: { type: "string", description: `なぜ聞くか(${ASK_WHY_MAX}字まで)。どの下書き・判断・やりたい事で迷ったか` },
+            diff: { type: "integer", description: "「なぜ違ったか」の質問の時だけ、【アプリ】の [違い 番号] の番号。1回に1つまで" },
+          },
+          required: ["text", "options", "why"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+};
+
 const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 /** 表を見直す回の道具(読む道具 + propose_wants。名前の順) */
@@ -165,6 +203,14 @@ export const DRAFTS_TOOLS = byName([
   GET_PLANS,
   GET_REFLECTIONS,
   PROPOSE_DRAFTS,
+]);
+/** 秘書長の質問の回の道具(読む道具 + propose_asks。名前の順) */
+export const ASKS_TOOLS = byName([
+  ...CHAT_TOOLS.filter((t) => (SHARED_READ_TOOLS as readonly string[]).includes(t.name)),
+  GET_COMMENTS,
+  GET_PLANS,
+  GET_REFLECTIONS,
+  PROPOSE_ASKS,
 ]);
 /** 週のふり返りの回の道具(数と直しは決まり文の後の文で渡すので、読む道具は要らない) */
 export const REVIEW_TOOLS = [PROPOSE_NOTES];

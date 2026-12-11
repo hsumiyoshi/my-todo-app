@@ -485,7 +485,7 @@ const handler = createMcpHandler(
       "ask_human",
       {
         description:
-          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間のクローン(#1261)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。勧める選択肢があれば、選択肢の文に「(勧め)」と書かず、recommended と recommended_reason で渡す(#1338。人間の画面は、その選択肢に「AI の案」の印と訳を出す。答えが付くと aiPickHit で当たったかが分かる)。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く(#653): 最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない",
+          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間のクローン(#1261)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。勧める選択肢があれば、選択肢の文に「(勧め)」と書かず、recommended と recommended_reason で渡す(#1338。人間の画面は、その選択肢に「AI の案」の印と訳を出す。答えが付くと aiPickHit で当たったかが分かる)。人間が自分で決める種類の質問(お金が動く・外に出す・家族・決まりそのもの・売買・本線の向き・健康・アカウントの安全)には human_only: true を付ける(#1336。質問の頭に【本人だけ】と書かない。クローンと秘書長は答えず、下書きも作らない)。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く(#653): 最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない",
         inputSchema: {
           task_id: z.string(),
           question: z.string().describe(`判断してほしい内容(具体的に)。${MD_HELP}`),
@@ -516,9 +516,15 @@ const handler = createMcpHandler(
             .string()
             .optional()
             .describe(`recommended を付ける時に必ず書く。なぜその選択肢を勧めるかを1行で(${AI_PICK_REASON_MAX}字まで)。人間は、これを読んでそのまま押すかを決める`),
+          human_only: z
+            .boolean()
+            .optional()
+            .describe(
+              "本人だけ(#1336。任意)。人間が自分で決める種類の質問に true を付ける: お金が動く・外に出す(公開・送る・連絡)・家族・決まりそのもの(守る線・任せる範囲・権限)・売買・本線の向き・健康(受診・施術・薬)・アカウントの安全。クローンと秘書長は答えず、下書きも作らない。人間の画面に「本人だけ」の印が出る。質問の頭に【本人だけ】とは書かない"
+            ),
         },
       },
-      async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason }) => {
+      async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason, human_only }) => {
         try {
           return ok({
             question: askQuestion(task_id, question, options, writer(), {
@@ -526,6 +532,7 @@ const handler = createMcpHandler(
               patternNote: pattern_note,
               recommended,
               recommendedReason: recommended_reason,
+              humanOnly: human_only,
             }),
             note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
           });

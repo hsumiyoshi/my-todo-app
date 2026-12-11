@@ -161,6 +161,11 @@ export const questions = sqliteTable("questions", {
   /** AI の案(#1338)。質問した AI が勧める選択肢(選択肢の文そのまま)と、なぜ勧めるかの1行 */
   aiPick: text("ai_pick"),
   aiPickReason: text("ai_pick_reason"),
+  /**
+   * 本人だけ(#1336)。お金・外に出す・家族・決まりそのもの・売買・本線の向き・健康・アカウントの安全の質問に、聞く AI が付ける。
+   * クローンと秘書長は答えず、下書きも作らない(lib/clone/guard.ts)
+   */
+  humanOnly: integer("human_only", { mode: "boolean" }).notNull().default(false),
 });
 
 /** Web Push の購読(ブラウザごとに1行) */

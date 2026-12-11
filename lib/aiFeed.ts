@@ -36,6 +36,8 @@ export interface FeedMessage {
     /** AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行。付いていない質問は null */
     aiPick?: string | null;
     aiPickReason?: string | null;
+    /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
+    humanOnly?: boolean;
   };
 }
 
@@ -307,6 +309,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
           answeredBy: q.answeredAt ? q.answeredBy : null,
           aiPick: q.aiPick,
           aiPickReason: q.aiPickReason,
+          humanOnly: q.humanOnly,
         },
       };
       if (!q.answeredAt) openQuestion = m;

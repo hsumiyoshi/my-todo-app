@@ -6,6 +6,7 @@ import { chatKeyInfo } from "../chat/settings";
 import { CLONE_RESERVE_USD, weeklyDue } from "./run";
 import { lastReview, listNotes, listRuns, listWants, pendingCount, WANT_TEXT_MAX } from "./store";
 import { DRAFT_TEXT_MAX, expireDrafts, kindStats, listCloneAnswers, OFFER_USED, OFFER_WINDOW, REJECT_TEXT_MAX } from "./drafts";
+import { ASKS_DAY_MS, ASKS_PER_DAY, asksCreatedSince, asksRoom, openAskCount, recentAsks } from "./asks";
 
 export function cloneState(now = new Date()) {
   const review = lastReview();
@@ -31,8 +32,16 @@ export function cloneState(now = new Date()) {
     offers: kinds.filter((k) => k.offer),
     /** 人間が選ぶ前の下書きの数 */
     pendingDrafts: kinds.reduce((n, k) => n + k.pending, 0),
-    /** クローンが答えた物(新しい順) */
+    /** クローンが答えた物(新しい順)。人間が「違う」を押した物は wrongAt が付く(#1336) */
     answers: listCloneAnswers(),
+    /** 秘書長からの質問(#1336)。答えていない数・この24時間に作った数・今作れる数・新しい10件 */
+    asks: {
+      open: openAskCount(),
+      made24h: asksCreatedSince(new Date(now.getTime() - ASKS_DAY_MS).toISOString()),
+      room: asksRoom(now),
+      perDay: ASKS_PER_DAY,
+      recent: recentAsks(10),
+    },
     /** 鍵が入っているか(文字は返さない) */
     keySet: chatKeyInfo().set,
     /** 今月の費用(受付と合わせた額と、そのうちクローンの額)と上限。cloneCap はクローンだけの上限 */
