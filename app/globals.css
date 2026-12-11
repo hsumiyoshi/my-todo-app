@@ -17592,36 +17592,70 @@ span.three-title {
   flex-direction: column;
   gap: 4px;
 }
-/* 秘書長からの質問。窓の上にまとめて出す。多い時も、話の欄を押し出しすぎないよう、高さを抑えて中を動かす */
+/* 秘書長からの質問。はじめは1行にたたみ、開くと1つずつ出す(#1342)。
+   欄の中を動かす形をやめた(スマホで欄が画面の半分を取り、選択肢が途中で切れていた) */
 .ai-chat-asks {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 45%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   margin-bottom: 6px;
-  padding: 8px;
+  padding: 8px 10px;
   border: 1px solid var(--accent);
   border-radius: 10px;
   background: var(--accent-soft);
 }
-.ai-chat-asks-head {
+.ai-chat-asks.folded {
+  padding: 0;
+}
+.ai-chat-asks-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ai-chat-asks-open {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.ai-chat-asks-head {
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
 .ai-chat-asks-title {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
   font-size: var(--fs-md);
   font-weight: 700;
 }
+.ai-chat-asks-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ai-chat-asks-pos {
+  min-width: 2.5em;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
 .ai-chat-asks-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -17629,16 +17663,11 @@ span.three-title {
 .ai-chat-ask {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.ai-chat-ask:first-child {
-  padding-top: 0;
-  border-top: none;
+  gap: 6px;
 }
 .ai-chat-ask-text {
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .ai-chat-ask-why {
@@ -17648,17 +17677,22 @@ span.three-title {
 }
 .ai-chat-ask-options {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
 }
 .ai-chat-ask-options .btn {
-  max-width: 100%;
+  width: 100%;
   white-space: normal;
   text-align: left;
+  line-height: 1.5;
 }
 .ai-chat-ask-free {
   display: flex;
   gap: 6px;
+}
+.ai-chat-ask-free .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .ai-chat-ask-free input {
   flex: 1 1 auto;
