@@ -11,6 +11,7 @@
  * - 人間が「表を見直す」を押した時は、表を見直す回だけを動かす
  * - 毎時: 下書きの無い AI の質問・報告があれば、下書きの回を動かす(毎時の仕事とタイマー。kickHourly)
  * - 毎時: 秘書長からの質問(#1336)の回を、20時間に1回まで動かす。1日に3つまで・答えていない物が3つまで(lib/clone/asks.ts)
+ * - 毎時: 今の詰まりを2回つついても動かない時に、具体提案の回(#1348。propose)を動かす。1回に1つの詰まり(lib/chief/propose.ts)
  * - クローンが書くのは、案(clone_wants・clone_notes・clone_drafts)と記録(clone_runs・chat_usage)だけ。
  *   段3で人間が任せた種類の質問だけは、人間の答えと同じ道で答える(lib/clone/drafts.ts の answerEnabled)
  */
@@ -22,13 +23,16 @@ import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
 import { answerIsOption } from "../questions";
-import { CLONE_ASKS_SYSTEM, CLONE_DRAFTS_SYSTEM, CLONE_REVIEW_SYSTEM, CLONE_WANTS_SYSTEM } from "./prompt";
+import { CLONE_ASKS_SYSTEM, CLONE_DRAFTS_SYSTEM, CLONE_PROPOSE_SYSTEM, CLONE_REVIEW_SYSTEM, CLONE_WANTS_SYSTEM } from "./prompt";
+import { acceptProposal, modelTargets, proposeContext } from "../chief/propose";
 import {
   ASKS_TOOLS,
   DRAFTS_TOOLS,
   PROPOSE_ASKS,
   PROPOSE_DRAFTS,
+  PROPOSE_NEXT,
   PROPOSE_NOTES,
+  PROPOSE_TOOLS,
   PROPOSE_WANTS,
   READ_TOOL_NAMES,
   REVIEW_TOOLS,
@@ -583,6 +587,30 @@ async function runAsks(run: CloneRun, now: Date, clock: () => Date): Promise<Clo
   return finishRun(run.id, { status: "ok", summary: asksSummary(got.outcome!, reads) }, clock());
 }
 
+// ---- 今の詰まりへの具体提案の回(#1348) ----
+
+/** 提案の回。いちばん先に決めた詰まりの1つに、提案を1つ出す。家族の事は、ここでは扱わない(毎時の仕事が「家族に聞く」の札を出す) */
+async function runPropose(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
+  const target = modelTargets(now)[0];
+  // 提案する詰まりが無い時は、Claude API を呼ばない(費用を使わない)
+  if (!target) return finishRun(run.id, { status: "ok", summary: "提案する詰まりはありませんでした。" }, clock());
+  const got: { cardId: number | null } = { cardId: null };
+  const { reads } = await toolLoop({
+    run,
+    system: CLONE_PROPOSE_SYSTEM,
+    tools: PROPOSE_TOOLS,
+    first: proposeContext(now, target),
+    final: PROPOSE_NEXT.name,
+    clock,
+    onFinal: (input, at) => {
+      const r = acceptProposal(input, target, at);
+      if (r.cardId) got.cardId = r.cardId;
+      return r;
+    },
+  });
+  return finishRun(run.id, { status: "ok", summary: `#${target.task.seq} の詰まりに、提案を1つ出しました(受付の窓の札)。読む道具を${reads}回使いました。` }, clock());
+}
+
 /** 印を付けた回を動かす。失敗しても投げずに、失敗の記録を返す */
 async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
   const startedReal = Date.now();
@@ -591,6 +619,7 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
   try {
     if (run.kind === "drafts") return await runDrafts(run, now, clock);
     if (run.kind === "asks") return await runAsks(run, now, clock);
+    if (run.kind === "propose") return await runPropose(run, now, clock);
     return run.kind === "wants" ? await runWants(run, now, clock) : await runReview(run, now, clock);
   } catch (e) {
     console.error("clone: run failed", e instanceof Error ? e.message : e);
@@ -607,7 +636,7 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
  * 質問は、1日の上限か答えていない数の上限に届いていれば、動かさずに残す(費用を使わない)。
  * 回はすぐ返し、続きは後ろで動かす(done で終わりを待てる)
  */
-export function startButtonRun(now = new Date(), kind: "wants" | "drafts" | "asks" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
+export function startButtonRun(now = new Date(), kind: "wants" | "drafts" | "asks" | "propose" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
   if (runningRun(now)) throw new CloneBusyError("クローンが前の回を動かしています。終わってから押してください");
   const skip = skipReason(now) ?? (kind === "asks" ? asksFullReason(now) : null);
   if (skip) {
@@ -773,6 +802,31 @@ export async function runHourlyAsks(now = new Date()): Promise<CloneRun[]> {
   return [await execute(run, now)];
 }
 
+// ---- 毎時(今の詰まりへの具体提案。#1348) ----
+
+/**
+ * 毎時の提案の回の時が来たか。Claude API で提案する詰まりがあり、前の毎時の提案の回が6時間の内に失敗していない
+ */
+export function proposeDue(now = new Date()): boolean {
+  const last = lastRun("propose", "hourly");
+  if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
+  return modelTargets(now).length > 0;
+}
+
+/** 毎時の提案の回。動かさない時(鍵が無い・上限に近い)の記録は、24時間に1つだけ残す */
+export async function runHourlyPropose(now = new Date()): Promise<CloneRun[]> {
+  if (runningRun(now)) return [];
+  const skip = skipReason(now);
+  if (skip) {
+    const last = lastRun("propose", "hourly");
+    const skippedLately = last?.status === "skipped" && now.getTime() - Date.parse(last.startedAt) < RETRY_MS;
+    return skippedLately ? [] : [recordSkip("propose", "hourly", skip, now)];
+  }
+  const run = claimRun("propose", "hourly", now);
+  if (!run) return [];
+  return [await execute(run, now)];
+}
+
 /**
  * 毎時の確かめ: 週の回(時が来ていれば)→ 下書きの回(下書きの無い物があれば)。後ろで動かし始め、待たない。動かし始めたら true。
  * 毎時の仕事(lib/reminderJob.ts)とタイマーから呼ぶ。最初の回の印は、返る前に付く
@@ -784,7 +838,8 @@ export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {
   const due = weeklyDue(now);
   const drafts = draftsDue(now);
   const asks = asksDue(now);
-  if (due.busy || (!due.review && !due.wants && !drafts && !asks)) return false;
+  const propose = proposeDue(now);
+  if (due.busy || (!due.review && !due.wants && !drafts && !asks && !propose)) return false;
   const startedReal = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
   const p = (async () => {
@@ -793,6 +848,8 @@ export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {
     if (draftsDue(clock())) out.push(...(await runHourlyDrafts(clock())));
     // 秘書長からの質問(#1336)。下書きの後に動かす(下書きと違った物が、質問の材料になる)
     if (asksDue(clock())) out.push(...(await runHourlyAsks(clock())));
+    // 今の詰まりへの具体提案(#1348)。つつきは毎時の仕事(lib/reminderJob.ts)が先に済ませている
+    if (proposeDue(clock())) out.push(...(await runHourlyPropose(clock())));
     return out;
   })();
   g.__cloneHourly = p;

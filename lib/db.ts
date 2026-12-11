@@ -496,6 +496,34 @@ CREATE TABLE IF NOT EXISTS clone_asks (
   answered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clone_asks_status ON clone_asks(status, created_at);
+-- 秘書長の作る順の3(#1348)。計画ごとの「今の詰まり」。決める・外すのは人間だけ。アプリは、タスクが済んだかだけを見る(lib/chief/bottleneck.ts)。
+-- status は active(今の詰まり)/ resolved(タスクが済んだか片付いた)/ cleared(人間が外したか、替えた)。1つの計画に active は1つだけ。
+-- quiet_at は、人間がつつきに「違う」を押した時刻。その後は、この詰まりをつつかず、提案も出さない
+CREATE TABLE IF NOT EXISTS chief_bottlenecks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plan_key TEXT NOT NULL,
+  plan_title TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  set_at TEXT NOT NULL,
+  ended_at TEXT,
+  quiet_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chief_bottlenecks_active ON chief_bottlenecks(plan_key) WHERE status = 'active';
+-- 秘書長がつついた記録(#1348)。今の詰まりのタスクだけを、24時間に1回まで(lib/chief/nudge.ts)。
+-- owner は ai(タスクに秘書長のコメントを書いた)/ human(画面に1行を出した。通知は送らない)。line は画面に出す1行。
+-- missing は足りない物(JSON の配列。due・material・acceptance)。wrong_at は、人間が「違う」を押した時刻
+CREATE TABLE IF NOT EXISTS chief_nudges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bottleneck_id INTEGER NOT NULL,
+  task_id TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  line TEXT NOT NULL,
+  missing TEXT NOT NULL DEFAULT '[]',
+  at TEXT NOT NULL,
+  wrong_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_chief_nudges_b ON chief_nudges(bottleneck_id, at);
 
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';

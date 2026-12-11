@@ -12,6 +12,7 @@
  * - 人間は発言に写真を添えられる(#1177)。写真は画像として受付に送る(lib/chat/images.ts)
  * - 登録した頼み(#1225。lib/chat/skills.ts)の名前を、【アプリ】の文で毎回伝える。名前で呼んだ時は、その手順も渡す
  * - 受付は秘書長も兼ねる(#1336)。秘書長の道具(get_mind・propose_note・propose_judgment)は lib/chat/chief.ts が動かす
+ * - 振り分けと順番の札(#1348)は、人間が任せた種類なら、残した後に秘書長として当てる(lib/chief/cards.ts の applyChiefCard)
  */
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
@@ -27,7 +28,9 @@ import {
   addJudgmentProposal,
   addMessage,
   addNoteProposal,
+  addOrderProposal,
   addProposal,
+  addRouteProposal,
   addSkillProposal,
   apiMessages,
   conversationForTurn,
@@ -36,7 +39,7 @@ import {
 } from "./store";
 import { skillLines } from "./skills";
 import { CHAT_TOOLS, type ToolOutcome } from "./tools";
-import { runReceptionTool } from "./chief";
+import { applyDirect, runReceptionTool } from "./chief";
 import { checkChatImages, imageBlocks, latestPhotoMessage, saveChatImages } from "./images";
 import type { CaptureImage } from "../attachments";
 
@@ -274,7 +277,15 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
           if (r.estimates) proposals.push(addEstimatesProposal(convId, msgId, r.estimates, at));
           if (r.note) proposals.push(addNoteProposal(convId, msgId, r.note, at));
           if (r.judgment) proposals.push(addJudgmentProposal(convId, msgId, r.judgment, at));
-          return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
+          // 人間が任せた種類の振り分けと順番の札(#1348)は、札を残した直後に秘書長として当てる。
+          // 道具の答えは当てた結果で書く(当てられなければ、当てていない事と訳。札は人間が押せるまま残る)
+          let text = r.content;
+          if (r.route || r.order) {
+            const id = r.route ? addRouteProposal(convId, msgId, r.route, at) : addOrderProposal(convId, msgId, r.order!, at);
+            proposals.push(id);
+            if (r.direct) text = applyDirect(id, r, at);
+          }
+          return { type: "tool_result", tool_use_id: u.id, content: text, ...(r.isError ? { is_error: true } : {}) };
         });
         addMessage(convId, "user", results, null, at);
       });

@@ -6,8 +6,25 @@ import { planLabel } from "../planLabel";
 import { readyNextSteps, runningPlans, unlocksFor, type NextStep } from "../plans";
 import { tasks } from "../schema";
 import { themeOverview } from "../themes";
-import { addDays, DUMP_KEEP_DAYS, goalWeekOf, openDumps, suggest, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
+import { addDays, BOTTLENECK_REASON, DUMP_KEEP_DAYS, goalWeekOf, openDumps, suggest, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
 import { dayPlans, getDayPlan, listGoals } from "./store";
+import { activeBottlenecks, resolveFinished } from "../chief/bottleneck";
+import { humanNudgeLine } from "../chief/nudge";
+import { getTask } from "../tasks";
+
+/**
+ * 今の詰まり(#1348)のタスクと、案の理由の文。人間の番でつついた時は「今の詰まり・止まって 3日・資料が無い」。
+ * 案に入るのは、人間が今すぐ動ける物だけ(AI の担当・他者待ちは、今日の3つの決まりで外れる)
+ */
+export function bottleneckReasons(now = new Date()): Record<string, string> {
+  resolveFinished(now);
+  const out: Record<string, string> = {};
+  for (const b of activeBottlenecks()) {
+    const line = humanNudgeLine(b, getTask(b.taskId), now);
+    out[b.taskId] = line ? `${BOTTLENECK_REASON}・${line}` : BOTTLENECK_REASON;
+  }
+  return out;
+}
 
 /**
  * 今日の3つ(#730)のカードに出す物を、1回で集める(app/api/three の GET)。
@@ -113,6 +130,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
         return i ? categoryOf(i, settings) : null;
       },
       planNext: readyNextSteps(plans),
+      bottlenecks: bottleneckReasons(),
     });
   }
   // 3つ・案・候補に加え、走っている計画の次の段も(ホームの「今日に入れる」で入った時に、すぐ出せるように)

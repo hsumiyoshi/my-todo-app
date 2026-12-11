@@ -47,7 +47,7 @@ interface ReviewStats {
 }
 interface Run {
   id: number;
-  kind: "wants" | "review" | "drafts" | "asks";
+  kind: "wants" | "review" | "drafts" | "asks" | "propose";
   trigger: "weekly" | "button" | "hourly";
   status: "running" | "ok" | "failed" | "skipped";
   startedAt: string;
@@ -85,6 +85,37 @@ interface CloneAnswer {
   /** あなたが「違う」を押した時刻(#1336) */
   wrongAt?: string | null;
 }
+/** 秘書長がした事(#1348。lib/chief/cards.ts・lib/chief/log.ts) */
+interface ChiefKindStat {
+  kind: "route" | "order";
+  label: string;
+  enabled: boolean;
+  cards: number;
+  direct: number;
+  recent: { judged: number; used: number };
+  offer: boolean;
+}
+interface ChiefLogItem {
+  key: string;
+  kind: "nudge" | "propose" | "route" | "order";
+  id: number;
+  at: string;
+  task: { id: string; seq: number | null; title: string } | null;
+  text: string;
+  state: string;
+  canWrong: boolean;
+}
+interface ChiefState {
+  kinds: ChiefKindStat[];
+  offers: ChiefKindStat[];
+  nudges: { total: number; ai: number; human: number; week: number };
+  cards: { propose: number; route: number; order: number };
+  log: ChiefLogItem[];
+}
+/** 秘書長がした事の、はじめに出す数 */
+const CHIEF_LOG_SHOWN = 5;
+const CHIEF_LOG_LABEL: Record<ChiefLogItem["kind"], string> = { nudge: "つついた", propose: "提案", route: "振り分け", order: "順番" };
+
 interface State {
   wants: { proposed: Want[]; decided: Want[]; dropped: Want[] };
   notes: { proposed: Note[]; adopted: Note[] };
@@ -99,13 +130,15 @@ interface State {
   answers: CloneAnswer[];
   /** 秘書長からの質問(#1336) */
   asks?: { open: number; made24h: number; room: number; perDay: number; recent: Ask[] };
+  /** 秘書長がした事(#1348) */
+  chief?: ChiefState;
   spend: { usd: number; cloneUsd: number; cap: number; cloneCap: number; stopped: boolean };
   limits: { text: number };
 }
 
 const WEIGHTS: Weight[] = ["high", "mid", "low"];
 const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
-const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "秘書長の質問" };
+const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "秘書長の質問", propose: "秘書長の提案" };
 /** 決まりの出どころ(#1336)。あなたが自分で言った事には「あなたの言葉」を付ける */
 const SOURCE_LABEL: Record<string, string> = { chat: "受付で覚えた", answer: "秘書長の質問への答え", judgment: "秘書長の判断を直した" };
 const ASK_STATUS: Record<Ask["status"], string> = { open: "まだ答えていません", answered: "答えた", dismissed: "今は答えない" };
@@ -138,6 +171,8 @@ export default function CloneView() {
   const [busy, setBusy] = useState<string | null>(null);
   // 直している行と、その下書き
   const [editing, setEditing] = useState<number | null>(null);
+  // 秘書長がした事(#1348)は、はじめは新しい5件だけ(スマホで長くしない)
+  const [chiefAll, setChiefAll] = useState(false);
   const [draft, setDraft] = useState<{ text: string; weight: Weight }>({ text: "", weight: "mid" });
 
   const load = useCallback(async () => {
@@ -205,6 +240,32 @@ export default function CloneView() {
   const wrong = async (a: CloneAnswer) => {
     const r = await send(`a${a.id}`, `/api/clone/answers/${a.id}`, { action: "wrong" });
     if (r) showToast({ text: `${a.aiLabel}の質問を任せるのをやめ、もう一度聞くよう、タスクにコメントしました` });
+  };
+  /** 秘書長の振り分け・順番決めを任せる・やめる・「まだ」と返す(#1348)。入れるのは人間だけ */
+  const chiefKind = async (k: ChiefKindStat, action: "enable" | "disable" | "decline") => {
+    const r = await send(`ck${k.kind}`, "/api/chief/kinds", { kind: k.kind, action });
+    if (!r) return;
+    showToast({
+      text: action === "enable" ? `${k.label}を、秘書長に任せました` : action === "disable" ? `${k.label}は、札で聞く形に戻しました` : "まだ任せません。また10件たまったら聞きます",
+    });
+  };
+  /** 秘書長がした事に「違う」(#1348)。つつきは、その詰まりをもうつつかない。当てた札は元に戻し、任せるのをやめる */
+  const chiefWrong = async (it: ChiefLogItem) => {
+    const r =
+      it.kind === "nudge"
+        ? await send(`cw${it.key}`, `/api/chief/nudges/${it.id}`, { action: "wrong" })
+        : await send(`cw${it.key}`, `/api/chat/proposals/${it.id}`, { action: "differ", text: "" });
+    if (!r) return;
+    if (it.kind !== "nudge") void load();
+    // 戻せなかった時(AI が作業を始めた・状態が動いた など)は、その訳を出す。任せるのは、どちらでもやめる
+    const c = (r as { chief?: { reverted?: boolean; why?: string | null } }).chief;
+    const text =
+      it.kind === "nudge"
+        ? "この詰まりは、もうつつきません"
+        : c && !c.reverted
+          ? `任せるのをやめました。元には戻していません(${c.why ?? "その後に変わっています"})`
+          : "元に戻し、任せるのをやめました";
+    showToast({ text });
   };
   /** 種類を任せる・やめる・「まだ」と返す(段3)。入れるのは人間だけ */
   const kind = async (k: KindStat, action: "enable" | "disable" | "decline") => {
@@ -370,8 +431,24 @@ export default function CloneView() {
         </div>
       )}
 
-      {state.offers.length > 0 && (
+      {(state.offers.length > 0 || (state.chief?.offers.length ?? 0) > 0) && (
         <section className="clone-sec clone-offers" aria-label="任せますか">
+          {state.chief?.offers.map((k) => (
+            <div key={k.kind} className="clone-offer" data-chief-kind={k.kind}>
+              <div className="clone-offer-q">秘書長に{k.label}を任せますか</div>
+              <div className="clone-sub">
+                直近{k.recent.judged}件のうち{k.recent.used}件を、あなたは札のまま当てました。任せると、秘書長が札をそのまま当てます。当てた物には印が付き、「違う」で戻せます。
+              </div>
+              <div className="clone-actions">
+                <button type="button" className="btn small primary" disabled={busy === `ck${k.kind}`} onClick={() => void chiefKind(k, "enable")}>
+                  任せる
+                </button>
+                <button type="button" className="btn small" disabled={busy === `ck${k.kind}`} onClick={() => void chiefKind(k, "decline")}>
+                  まだ
+                </button>
+              </div>
+            </div>
+          ))}
           {state.offers.map((k) => (
             <div key={k.key} className="clone-offer" data-kind={k.key}>
               <div className="clone-offer-q">{k.aiLabel}の質問を任せますか</div>
@@ -568,6 +645,78 @@ export default function CloneView() {
           </ul>
         )}
       </section>
+
+      {state.chief && (
+        <section className="clone-sec" aria-label="秘書長がした事">
+          <h2 className="clone-h">秘書長がした事</h2>
+          <p className="clone-sub">
+            今の詰まりをつつく・提案する・振り分ける・順番を決める、の記録です。違う時は「違う」を押してください。つつきは止まり、任されて当てた物は元に戻します。
+          </p>
+          <div className="clone-sub clone-chief-counts">
+            つついた {state.chief.nudges.total}回(この7日 {state.chief.nudges.week})・提案 {state.chief.cards.propose}・振り分け {state.chief.cards.route}・順番{" "}
+            {state.chief.cards.order}
+          </div>
+          <ul className="clone-list">
+            {state.chief.kinds.map((k) => (
+              <li key={k.kind} className="clone-row clone-kind" data-chief-kind={k.kind}>
+                <div className="clone-row-main">
+                  <span className="clone-text">{k.label}</span>
+                  {k.enabled && <span className="clone-tag on">任せている</span>}
+                </div>
+                <div className="clone-sub">
+                  直近{k.recent.judged}件のうち、そのまま{k.recent.used}件{k.direct ? `・秘書長が当てた ${k.direct}件` : ""}
+                </div>
+                <div className="clone-actions">
+                  {k.enabled ? (
+                    <button type="button" className="btn small" disabled={busy === `ck${k.kind}`} onClick={() => void chiefKind(k, "disable")}>
+                      任せるのをやめる
+                    </button>
+                  ) : (
+                    <button type="button" className="btn small" disabled={busy === `ck${k.kind}` || k.cards === 0} onClick={() => void chiefKind(k, "enable")}>
+                      任せる
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {state.chief.log.length === 0 ? (
+            <div className="clone-empty">まだありません。ホームの計画の行で「今の詰まり」を決めると、秘書長が見始めます。</div>
+          ) : (
+            <ul className="clone-list">
+              {(chiefAll ? state.chief.log : state.chief.log.slice(0, CHIEF_LOG_SHOWN)).map((it) => (
+                <li key={it.key} className="clone-row clone-chief" data-chief={it.key}>
+                  <div className="clone-row-main">
+                    <time dateTime={it.at}>{jst(it.at)}</time>
+                    <span className="clone-tag">{CHIEF_LOG_LABEL[it.kind]}</span>
+                    {it.task && (
+                      <button type="button" className="link-btn clone-answer-task" onClick={() => openTask(it.task!.id)}>
+                        #{it.task.seq ?? "?"} {short(it.task.title, 40)}
+                      </button>
+                    )}
+                  </div>
+                  <div className="clone-text">{it.text}</div>
+                  <div className="clone-actions">
+                    <span className="clone-sub">{it.state}</span>
+                    {it.canWrong && (
+                      <button type="button" className="btn small clone-wrong" disabled={busy === `cw${it.key}`} onClick={() => void chiefWrong(it)}>
+                        違う
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+              {state.chief.log.length > CHIEF_LOG_SHOWN && (
+                <li className="clone-row">
+                  <button type="button" className="link-btn" aria-expanded={chiefAll} onClick={() => setChiefAll((v) => !v)}>
+                    {chiefAll ? "たたむ" : `ほか ${state.chief.log.length - CHIEF_LOG_SHOWN}件を見る`}
+                  </button>
+                </li>
+              )}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="clone-sec" aria-label="週のふり返り">
         <h2 className="clone-h">週のふり返り</h2>

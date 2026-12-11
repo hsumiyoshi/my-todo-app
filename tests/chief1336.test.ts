@@ -185,7 +185,8 @@ test("受付の道具: 秘書長の3つを足しても、名前の順・strict�
   const names = CHAT_TOOLS.map((t) => t.name);
   assert.deepEqual(names, [...names].sort());
   for (const nm of ["get_mind", "propose_judgment", "propose_note"]) assert.ok(names.includes(nm), nm);
-  assert.deepEqual([...CHIEF_TOOL_NAMES].sort(), ["get_mind", "propose_judgment", "propose_note"]);
+  // #1348 で振り分けと順番の札(propose_order・propose_route)を足した。省ける欄は増やしていない
+  assert.deepEqual([...CHIEF_TOOL_NAMES].sort(), ["get_mind", "propose_judgment", "propose_note", "propose_order", "propose_route"]);
   const strict = CHAT_TOOLS.filter((t) => (t as { strict?: boolean }).strict === true);
   assert.ok(strict.length <= 20);
   assert.equal(

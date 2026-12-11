@@ -7,6 +7,9 @@ import { CLONE_RESERVE_USD, weeklyDue } from "./run";
 import { lastReview, listNotes, listRuns, listWants, pendingCount, WANT_TEXT_MAX } from "./store";
 import { DRAFT_TEXT_MAX, expireDrafts, kindStats, listCloneAnswers, OFFER_USED, OFFER_WINDOW, REJECT_TEXT_MAX } from "./drafts";
 import { ASKS_DAY_MS, ASKS_PER_DAY, asksCreatedSince, asksRoom, openAskCount, recentAsks } from "./asks";
+import { chiefKindStats, CHIEF_OFFER_USED, CHIEF_OFFER_WINDOW } from "../chief/cards";
+import { nudgeCounts } from "../chief/nudge";
+import { chiefCardCounts, chiefLog } from "../chief/log";
 
 export function cloneState(now = new Date()) {
   const review = lastReview();
@@ -15,6 +18,7 @@ export function cloneState(now = new Date()) {
   // ほかの形で閉じた物の下書きを、先に閉じる(数を正しくする)
   expireDrafts(now);
   const kinds = kindStats(now);
+  const chiefKinds = chiefKindStats(now);
   const cloneUsd = spendSince("clone", monthStart(now).toISOString());
   const cloneCap = cloneMonthlyCap();
   return {
@@ -25,8 +29,8 @@ export function cloneState(now = new Date()) {
     runs: listRuns(),
     running: due.busy,
     nextWeeklyAt: due.nextAt,
-    /** 人間がまだ見ていない案の数(やりたい事と決まり)と、「任せますか」の数 */
-    pending: pendingCount() + kinds.filter((k) => k.offer).length,
+    /** 人間がまだ見ていない案の数(やりたい事と決まり)と、「任せますか」の数(秘書長の振り分け・順番決めも。#1348) */
+    pending: pendingCount() + kinds.filter((k) => k.offer).length + chiefKinds.filter((k) => k.offer).length,
     /** 段2・段3: 種類ごとの数・任せているか・「任せますか」 */
     kinds,
     offers: kinds.filter((k) => k.offer),
@@ -41,6 +45,19 @@ export function cloneState(now = new Date()) {
       room: asksRoom(now),
       perDay: ASKS_PER_DAY,
       recent: recentAsks(10),
+    },
+    /**
+     * 秘書長がした事(#1348)。任せる種類(振り分け・順番決め)と「任せますか」・つついた数・札の数・新しい20件。
+     * どれにも印を付け、つつきと秘書長が当てた札には「違う」を出す
+     */
+    chief: {
+      kinds: chiefKinds,
+      offers: chiefKinds.filter((k) => k.offer),
+      nudges: nudgeCounts(now),
+      cards: chiefCardCounts(),
+      log: chiefLog(20),
+      offerWindow: CHIEF_OFFER_WINDOW,
+      offerUsed: CHIEF_OFFER_USED,
     },
     /** 鍵が入っているか(文字は返さない) */
     keySet: chatKeyInfo().set,

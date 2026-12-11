@@ -40,8 +40,11 @@ export type Weight = (typeof WEIGHTS)[number];
 export const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
 export type WantStatus = "proposed" | "decided" | "dropped";
 export type NoteStatus = "proposed" | "adopted" | "dropped";
-/** drafts は段2の下書き(と、段3の答え)。lib/clone/drafts.ts。asks は秘書長からの質問(#1336)。lib/clone/asks.ts */
-export type RunKind = "wants" | "review" | "drafts" | "asks";
+/**
+ * drafts は段2の下書き(と、段3の答え)。lib/clone/drafts.ts。asks は秘書長からの質問(#1336)。lib/clone/asks.ts。
+ * propose は今の詰まりへの具体提案(#1348)。lib/chief/propose.ts
+ */
+export type RunKind = "wants" | "review" | "drafts" | "asks" | "propose";
 /** hourly は、下書きの毎時の回 */
 export type RunTrigger = "weekly" | "button" | "hourly";
 export type RunStatus = "running" | "ok" | "failed" | "skipped";

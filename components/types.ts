@@ -229,6 +229,8 @@ export function actorInfo(actor: string): {
   if (actor === "system") return { kind: "system", label: "自動" };
   // クローン(#1261 の段3)の答え。人間の答えと取り違えないように、名前を出す
   if (actor === "clone") return { kind: "system", label: "クローン" };
+  // 秘書長(#1348)のつつきと、任せた種類の札。人間の書き込みと取り違えないように、名前を出す
+  if (actor === "chief") return { kind: "system", label: "秘書長" };
   // actor属性が欠落した書き込みは異常として目立たせる(AI共生の記録が信用できなくなるため)
   if (actor === "ai:unknown") return { kind: "unknown", label: "⚠ ID未設定" };
   // セッション名は「claude-code:」などのクライアント名を外して短く見せる(フル名は title で出す)。

@@ -21,6 +21,7 @@ import { planNotes } from "../planNotes";
 import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON_MAX, WANT_TEXT_MAX, WANTS_PER_RUN } from "./store";
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_PER_DAY } from "./asks";
+import { JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "./chiefRules";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
 export const SHARED_READ_TOOLS = ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "search_tasks", "search_voice"] as const;
@@ -186,6 +187,25 @@ export const PROPOSE_ASKS = {
   },
 };
 
+/**
+ * 今の詰まりへの具体提案(#1348)を出す道具。この回の最後に1回だけ呼ぶ。アプリが秘書長の判断の札にして、受付の窓に出す
+ */
+export const PROPOSE_NEXT = {
+  name: "propose_next",
+  description: `今の詰まりへの具体提案を1つ出す。「A がよいと思う。次は B」の形で、A(pick)・B(next)・訳(why)を書く。人間は受付の窓の札で「そのとおり」か「違う」で答える。札は何も変えない。読み終えたら、この回の最後に1回だけ呼ぶ。`,
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      pick: { type: "string", description: `よいと思う進め方(${PROPOSE_PICK_MAX}字まで。1行)。例: 見積もりは A 社に絞る` },
+      next: { type: "string", description: `次の一手(${PROPOSE_NEXT_MAX}字まで。1行)。誰が何をするかが分かる形。例: 事業AI が A 社に問い合わせ文を下書きする` },
+      why: { type: "string", description: `訳(${JUDGE_WHY_MAX}字まで。1行)。元にしたやりたい事・決まり・コメントの場所を書く` },
+    },
+    required: ["pick", "next", "why"],
+    additionalProperties: false,
+  },
+};
+
 const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 /** 表を見直す回の道具(読む道具 + propose_wants。名前の順) */
@@ -211,6 +231,14 @@ export const ASKS_TOOLS = byName([
   GET_PLANS,
   GET_REFLECTIONS,
   PROPOSE_ASKS,
+]);
+/** 今の詰まりへの提案の回の道具(読む道具 + propose_next。名前の順。#1348) */
+export const PROPOSE_TOOLS = byName([
+  ...CHAT_TOOLS.filter((t) => (SHARED_READ_TOOLS as readonly string[]).includes(t.name)),
+  GET_COMMENTS,
+  GET_PLANS,
+  GET_REFLECTIONS,
+  PROPOSE_NEXT,
 ]);
 /** 週のふり返りの回の道具(数と直しは決まり文の後の文で渡すので、読む道具は要らない) */
 export const REVIEW_TOOLS = [PROPOSE_NOTES];

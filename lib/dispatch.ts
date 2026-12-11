@@ -61,6 +61,8 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
     if (actor === "human") return; // 本人の操作にはプッシュしない(webhookのみ)
     // クローン(#1261 の段3)の答えは、人間の代わりの操作。人間の答えと同じく、プッシュしない(答えたかはクローンの画面で見る)
     if (actor === "clone") return;
+    // 秘書長(#1348)が任せた種類の振り分けを当てた時も、プッシュしない(通知は人間が選ぶ。当てた事はクローンの画面と札で見る)
+    if (actor === "chief") return;
     if (!pushEnabled()) return;
     // プッシュは同じタスクにつき1日1回まで
     const db = getDb();
