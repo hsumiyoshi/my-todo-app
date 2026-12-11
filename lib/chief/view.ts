@@ -84,13 +84,14 @@ type Last = { plan_key: string; task_id: string; status: string; ended_at: strin
 export function plansWithChief<T extends RunningPlan>(plans: T[], now = new Date()): (T & { chief: PlanChief })[] {
   resolveFinished(now);
   const active = activeBottlenecks();
-  const lasts = new Map<string, Last>();
-  for (const r of getDb().all<Last>(sql`SELECT plan_key, task_id, status, ended_at FROM chief_bottlenecks ORDER BY id`)) lasts.set(r.plan_key, r);
+  const rows = getDb().all<Last>(sql`SELECT plan_key, task_id, status, ended_at FROM chief_bottlenecks ORDER BY id`);
+  // その計画の、いちばん新しい詰まり。キーで探し、段のタスクでも探す(前提のつながりの計画は、キーが変わる事がある)
+  const lastOf = (p: T) => rows.filter((r) => r.plan_key === p.key || p.steps.some((s) => s.id === r.task_id)).at(-1);
   const since = new Date(now.getTime() - RESOLVED_SHOWN_DAYS * 86_400_000).toISOString();
   return plans.map((p) => {
     const b = active.find((x) => x.planKey === p.key) ?? active.find((x) => p.steps.some((s) => s.id === x.taskId));
     if (b) return { ...p, chief: { bottleneck: bottleneckView(b, now), candidate: null, resolved: null } };
-    const last = lasts.get(p.key);
+    const last = lastOf(p);
     if (last?.status === "cleared") return { ...p, chief: { bottleneck: null, candidate: null, resolved: null } };
     const solved = last?.status === "resolved" && (last.ended_at ?? "") >= since ? getTask(last.task_id) : null;
     const c = bottleneckCandidate(p, last?.task_id ?? null);

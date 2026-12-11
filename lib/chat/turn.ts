@@ -39,8 +39,7 @@ import {
 } from "./store";
 import { skillLines } from "./skills";
 import { CHAT_TOOLS, type ToolOutcome } from "./tools";
-import { runReceptionTool } from "./chief";
-import { applyChiefCard, chiefKindEnabled } from "../chief/cards";
+import { applyDirect, runReceptionTool } from "./chief";
 import { checkChatImages, imageBlocks, latestPhotoMessage, saveChatImages } from "./images";
 import type { CaptureImage } from "../attachments";
 
@@ -268,8 +267,6 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
       const outcomes: ToolOutcome[] = [];
       for (const u of uses) outcomes.push(await runReceptionTool(u.name, u.input, { conversationId: convId, earlier: outcomes, photoMessageId, now: clock().getTime() }));
       const proposals: number[] = [];
-      // 人間が任せた種類の振り分けと順番の札(#1348)。残した後に、秘書長として当てる
-      const direct: number[] = [];
       getDb().transaction(() => {
         const msgId = addMessage(convId, "assistant", content, null, at);
         const results = uses.map((u, i) => {
@@ -280,28 +277,18 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
           if (r.estimates) proposals.push(addEstimatesProposal(convId, msgId, r.estimates, at));
           if (r.note) proposals.push(addNoteProposal(convId, msgId, r.note, at));
           if (r.judgment) proposals.push(addJudgmentProposal(convId, msgId, r.judgment, at));
-          if (r.route) {
-            const id = addRouteProposal(convId, msgId, r.route, at);
+          // 人間が任せた種類の振り分けと順番の札(#1348)は、札を残した直後に秘書長として当てる。
+          // 道具の答えは当てた結果で書く(当てられなければ、当てていない事と訳。札は人間が押せるまま残る)
+          let text = r.content;
+          if (r.route || r.order) {
+            const id = r.route ? addRouteProposal(convId, msgId, r.route, at) : addOrderProposal(convId, msgId, r.order!, at);
             proposals.push(id);
-            if (chiefKindEnabled("route")) direct.push(id);
+            if (r.direct) text = applyDirect(id, r, at);
           }
-          if (r.order) {
-            const id = addOrderProposal(convId, msgId, r.order, at);
-            proposals.push(id);
-            if (chiefKindEnabled("order")) direct.push(id);
-          }
-          return { type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.isError ? { is_error: true } : {}) };
+          return { type: "tool_result", tool_use_id: u.id, content: text, ...(r.isError ? { is_error: true } : {}) };
         });
         addMessage(convId, "user", results, null, at);
       });
-      for (const id of direct) {
-        try {
-          applyChiefCard(id, "chief", undefined, at);
-        } catch (e) {
-          // 当てられない時(人間がその間に担当を決めた等)は、札のまま人間に残す
-          console.error("chat: chief card not applied", e instanceof Error ? e.message : e);
-        }
-      }
       for (const id of proposals) safeEmit({ type: "proposal", id });
       // 道具の後の返事は、前の文と分けて出す
       if (live.text) {

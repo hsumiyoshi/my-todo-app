@@ -18,7 +18,7 @@ import { getDb } from "../db";
 import { getTask, ValidationError } from "../tasks";
 import { runChatTool, type ToolContext, type ToolOutcome } from "./tools";
 import { assigneeLabel, judgmentState, priorityText, type JudgmentCard, type JudgmentState, type NoteCard, type OrderItem, type RouteTo } from "./store";
-import { chiefKindEnabled, orderRefusal, routeRefusal } from "../chief/cards";
+import { applyChiefCard, chiefKindEnabled, orderRefusal, routeRefusal } from "../chief/cards";
 import {
   CHIEF_WHY_MAX,
   hasSecret,
@@ -197,7 +197,8 @@ function proposeRoute(input: unknown, ctx: ToolContext): ToolOutcome {
   if (ctx.earlier?.some((o) => o.route && o.route.taskId === t.id)) return no("同じタスクの振り分けの札を、この返事でもう出しています。");
   if (ctx.conversationId !== undefined) {
     const same = getDb().get(
-      sql`SELECT 1 AS n FROM chat_proposals WHERE conversation_id = ${ctx.conversationId} AND kind = 'route' AND target_task_id = ${t.id} AND applied_at IS NULL LIMIT 1`
+      sql`SELECT 1 AS n FROM chat_proposals WHERE conversation_id = ${ctx.conversationId} AND kind = 'route' AND target_task_id = ${t.id} AND applied_at IS NULL
+        AND (NOT json_valid(changes) OR json_extract(changes, '$.stale') IS NULL) LIMIT 1`
     );
     if (same) return no("同じタスクの振り分けの札を、この話でもう出しています(まだ答えがありません)。人間の答えを待ってください。");
   }
@@ -210,10 +211,13 @@ function proposeRoute(input: unknown, ctx: ToolContext): ToolOutcome {
     from: { assigneeType: t.assigneeType, assigneeId: t.assigneeId, status: t.status, project: t.project },
     why,
   };
-  const label = assigneeLabel(to);
-  return chiefKindEnabled("route")
-    ? { content: `振り分けは人間に任されているので、秘書長として #${route.seq} を${label}に渡します。札に「秘書長が決めた」と出ます。人間は「違う」で戻せます。`, isError: false, route }
-    : { content: `振り分けの札を出しました(#${route.seq} → ${label})。人間が「このとおりにする」を押すと渡します。まだ渡していません。`, isError: false, route };
+  // 任されている時も、ここでは「渡した」と言わない。札を残した後に当て、当てた結果で答えを書き直す(directResult)
+  return {
+    content: `振り分けの札を出しました(#${route.seq} → ${assigneeLabel(to)})。人間が「このとおりにする」を押すと渡します。まだ渡していません。`,
+    isError: false,
+    route,
+    ...(chiefKindEnabled("route") ? { direct: true } : {}),
+  };
 }
 
 /**
@@ -249,11 +253,47 @@ function proposeOrder(input: unknown, ctx: ToolContext): ToolOutcome {
       return no("同じ中身の順番の札を、この話でもう出しています(まだ答えがありません)。人間の答えを待ってください。");
     }
   }
-  const rows = items.map((i) => `#${i.seq} ${priorityText(i.from)} → ${priorityText(i.to)}`).join("・");
   const order = { items, why };
-  return chiefKindEnabled("order")
-    ? { content: `順番決めは人間に任されているので、秘書長として当てます(${rows})。札に「秘書長が決めた」と出ます。人間は「違う」で戻せます。`, isError: false, order }
-    : { content: `順番の札を出しました(${rows})。人間が「このとおりにする」を押すと変わります。まだ変えていません。`, isError: false, order };
+  return {
+    content: `順番の札を出しました(${orderRows(items)})。人間が「このとおりにする」を押すと変わります。まだ変えていません。`,
+    isError: false,
+    order,
+    ...(chiefKindEnabled("order") ? { direct: true } : {}),
+  };
+}
+
+const orderRows = (items: OrderItem[]) => items.map((i) => `#${i.seq} ${priorityText(i.from)} → ${priorityText(i.to)}`).join("・");
+
+/**
+ * 任された種類の札(direct)を、秘書長として当て、道具の答えを返す(#1348)。lib/chat/turn.ts が、札を残した直後・
+ * 道具の答えを残す前に呼ぶ。当てられなかった時は、当てていない事とその訳を答え、札は人間が押せるまま残す
+ */
+export function applyDirect(id: number, out: Pick<ToolOutcome, "route" | "order">, now: Date): string {
+  try {
+    const done = applyChiefCard(id, "chief", undefined, now);
+    return directResult(out, null, done.skipped ?? 0);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    console.error("chat: chief card not applied", why);
+    return directResult(out, why, 0);
+  }
+}
+
+/** 任された札を当てた後の、道具の答え。failed は当てられなかった訳(当てた時は null) */
+export function directResult(out: Pick<ToolOutcome, "route" | "order">, failed: string | null, skipped: number): string {
+  if (out.route) {
+    const r = out.route;
+    const label = assigneeLabel(r.to);
+    return failed === null
+      ? `振り分けは人間に任されているので、秘書長として #${r.seq} を${label}に渡しました。札に「秘書長が決めた」と出ます。人間は「違う」で戻せます。`
+      : `振り分けは人間に任されていますが、#${r.seq} を${label}に渡せませんでした(${failed})。まだ渡していません。札のまま人間に残します。人間が「このとおりにする」を押すと渡します。`;
+  }
+  const rows = orderRows(out.order?.items ?? []);
+  if (failed !== null) {
+    return `順番決めは人間に任されていますが、当てられませんでした(${failed})。まだ変えていません。札のまま人間に残します(${rows})。人間が「このとおりにする」を押すと変わります。`;
+  }
+  const skip = skipped > 0 ? `${skipped}行は、AI の担当でなくなったか終わったので飛ばしました。` : "";
+  return `順番決めは人間に任されているので、秘書長として当てました(${rows})。${skip}札に「秘書長が決めた」と出ます。人間は「違う」で戻せます。`;
 }
 
 // ---- 人間が札を押した ----

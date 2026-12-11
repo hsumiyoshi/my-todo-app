@@ -530,6 +530,10 @@ export interface RouteState extends Omit<RouteCard, "taskId" | "title"> {
   answer?: string | null;
   noteId?: number | null;
   wrongAt?: string | null;
+  /** 秘書長が当てた後の「違う」で、戻さなかった訳(AI が作業を始めた・状態が動いた など)。戻した時は null */
+  revertNote?: string | null;
+  /** 札を出した後にタスクが変わり、当てなかった訳(押した時と、秘書長が当てる時に確かめる) */
+  stale?: string | null;
 }
 
 /** 順番の札の1行。from は札を出した時の優先度(無ければ null)。result は当てた後だけ */
@@ -550,6 +554,8 @@ export interface OrderState extends OrderCard {
   answer?: string | null;
   noteId?: number | null;
   wrongAt?: string | null;
+  /** 秘書長が当てた後の「違う」で、戻さなかった訳。戻した時は null */
+  revertNote?: string | null;
 }
 
 export function routeState(changes: string | null): RouteState {
@@ -717,7 +723,10 @@ function chiefCardDecision(p: PropRow): string {
   if (p.kind === "route") {
     const st = routeState(p.changes);
     const head = `振り分けの札(#${st.seq} → ${assigneeLabel(st.to)})は、`;
-    if (st.outcome === "wrong") return `${head}秘書長が渡した後に、人間が「違う」と言って戻しました。振り分けを任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+    if (st.outcome === "wrong") {
+      const back = st.revertNote ? `元には戻していません(${st.revertNote})。` : "元に戻しました。";
+      return `${head}秘書長が渡した後に、人間が「違う」と言いました。${back}振り分けを任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+    }
     if (st.outcome === "differed") return `${head}人間が「違う」と答えました(渡していません)。${st.answer ? `本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : ""}`;
     if (st.outcome === "direct") return `${head}任されているので、秘書長として渡しました。`;
     const to = st.applied?.to ?? st.to;
@@ -726,7 +735,10 @@ function chiefCardDecision(p: PropRow): string {
   const st = orderState(p.changes);
   const rows = st.items.map((i) => `#${i.seq} ${priorityText(i.from)} → ${priorityText(i.to)}`).join("・");
   const head = `順番の札(${clip(rows, 120)})は、`;
-  if (st.outcome === "wrong") return `${head}秘書長が当てた後に、人間が「違う」と言って戻しました。順番を任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+  if (st.outcome === "wrong") {
+    const back = st.revertNote ? `元には戻していません(${st.revertNote})。` : "元に戻しました。";
+    return `${head}秘書長が当てた後に、人間が「違う」と言いました。${back}順番を任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+  }
   if (st.outcome === "differed") return `${head}人間が「違う」と答えました(変えていません)。${st.answer ? `本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : ""}`;
   const skipped = st.items.filter((i) => i.result === "skipped").map((i) => `#${i.seq}`);
   return `${head}${st.outcome === "direct" ? "任されているので、秘書長として当てました。" : "人間が押して当てました。"}${skipped.length ? `AI の担当でなくなっていた ${skipped.join("・")} は飛ばしました。` : ""}`;
@@ -897,6 +909,10 @@ export type ChatItem =
       outcome: ChiefOutcome | null;
       appliedTo: RouteTo | null;
       answer: string | null;
+      /** 「違う」で戻さなかった訳 */
+      revertNote: string | null;
+      /** 札を出した後にタスクが変わり、当てなかった訳 */
+      stale: string | null;
       at: string;
     }
   | {
@@ -907,6 +923,7 @@ export type ChatItem =
       why: string;
       outcome: ChiefOutcome | null;
       answer: string | null;
+      revertNote: string | null;
       at: string;
     };
 
@@ -949,6 +966,8 @@ function propItems(p: PropRow): ChatItem[] {
         outcome: st.outcome ?? null,
         appliedTo: st.applied?.to ?? null,
         answer: st.answer ?? null,
+        revertNote: st.revertNote ?? null,
+        stale: st.stale ?? null,
         at,
       },
     ];
@@ -963,6 +982,7 @@ function propItems(p: PropRow): ChatItem[] {
         why: p.description ?? st.why,
         outcome: st.outcome ?? null,
         answer: st.answer ?? null,
+        revertNote: st.revertNote ?? null,
         at,
       },
     ];

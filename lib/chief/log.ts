@@ -40,6 +40,14 @@ const OUTCOME_LABEL: Record<string, string> = {
   wrong: "秘書長が当てた後、人間が「違う」と言って戻した",
 };
 
+/** 札の今の様子。「違う」で戻さなかった時と、古くなって当てなかった時は、その訳も出す */
+function cardState(st: { outcome?: string | null; revertNote?: string | null; stale?: string | null }): string {
+  if (st.outcome === "wrong" && st.revertNote) return `秘書長が当てた後、人間が「違う」と言った。元には戻していない(${st.revertNote})`;
+  if (st.outcome) return OUTCOME_LABEL[st.outcome] ?? st.outcome;
+  if (st.stale) return `当てていない: ${st.stale}(札を出した後にタスクが変わった)`;
+  return "まだ答えていない(受付の窓の札)";
+}
+
 type CardRow = { id: number; kind: string; title: string; description: string | null; target_task_id: string | null; changes: string | null; created_at: string; applied_at: string | null };
 
 /** 新しい順に limit 件。つつきと、秘書長の札(振り分け・順番・アプリから出した判断) */
@@ -83,7 +91,7 @@ export function chiefLog(limit = 20): ChiefLogItem[] {
         at: c.created_at,
         task: ref(c.target_task_id),
         text: `振り分け: #${st.seq} → ${assigneeLabel(st.applied?.to ?? st.to)}`,
-        state: st.outcome ? OUTCOME_LABEL[st.outcome] : "まだ答えていない(受付の窓の札)",
+        state: cardState(st),
         canWrong: st.outcome === "direct",
       });
       continue;
@@ -96,7 +104,7 @@ export function chiefLog(limit = 20): ChiefLogItem[] {
       at: c.created_at,
       task: null,
       text: `順番: ${st.items.map((i) => `#${i.seq} ${priorityText(i.from)}→${priorityText(i.to)}`).join("・")}`,
-      state: st.outcome ? OUTCOME_LABEL[st.outcome] : "まだ答えていない(受付の窓の札)",
+      state: cardState(st),
       canWrong: st.outcome === "direct",
     });
   }

@@ -549,6 +549,8 @@ export interface ToolOutcome {
   /** propose_route・propose_order で出す秘書長の振り分けと順番の札(#1348。同じく) */
   route?: RouteCard;
   order?: OrderCard;
+  /** 振り分けか順番の札の種類を、人間が任せている(#1348)。札を残した直後に秘書長が当て、当てた結果で content を書き直す */
+  direct?: boolean;
   /** 札から作るタスクに写す写真の、人間の発言(#1177) */
   photoMessageId?: number | null;
 }

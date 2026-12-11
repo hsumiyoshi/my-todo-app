@@ -85,6 +85,24 @@ export function lastResolved(planKey: string): Bottleneck | null {
   return r ? toBottleneck(r) : null;
 }
 
+/**
+ * その計画の、今の詰まり(active)の行(決めた順)。計画のキーで探し、段のタスクでも探す。
+ * 前提のつながりの計画は、いちばん古い段を片付けるとキーが変わる。キーだけで探すと、前のキーの詰まりを見落とす。
+ * ふつうは0か1つ。キーが変わる前と後の2つがあれば、両方を返す(決め直す・外す時に、両方を外す)
+ */
+export function activeRowsOfPlan(plan: Pick<RunningPlan, "key" | "steps">): Bottleneck[] {
+  const ids = plan.steps.map((s) => s.id);
+  const byStep = ids.length
+    ? sql` OR task_id IN (${sql.join(
+        ids.map((id) => sql`${id}`),
+        sql`, `
+      )})`
+    : sql``;
+  return getDb()
+    .all<Row>(sql`SELECT * FROM chief_bottlenecks WHERE status = 'active' AND (plan_key = ${plan.key}${byStep}) ORDER BY id`)
+    .map(toBottleneck);
+}
+
 /** 計画をキーで探す。無ければ断る */
 function planOf(planKey: unknown, plans: RunningPlan[]): RunningPlan {
   if (typeof planKey !== "string" || !planKey) throw new ValidationError("計画のキー(plan)を送ってください");
@@ -95,7 +113,8 @@ function planOf(planKey: unknown, plans: RunningPlan[]): RunningPlan {
 
 /**
  * 今の詰まりを決める(人間だけ。口で確かめる)。計画の済んでいない段だけを選べる。
- * 同じ計画に今の詰まりがあれば、替える(前の物は cleared)。同じタスクなら、何も変えずに返す
+ * 同じ計画に今の詰まりがあれば、替える(前の物は cleared)。キーが変わる前の詰まりも、段のタスクで見つけて外す(1つの計画に1つ)。
+ * 同じタスクなら、外さずに返す(キーが変わっていれば、今のキーに直す)
  */
 export function setBottleneck(planKey: unknown, taskId: unknown, now = new Date(), plans: RunningPlan[] = runningPlans()): Bottleneck {
   const plan = planOf(planKey, plans);
@@ -105,10 +124,14 @@ export function setBottleneck(planKey: unknown, taskId: unknown, now = new Date(
   if (step.status === "done" || step.status === "archived") throw new ValidationError("済んだ段は、詰まりにできません");
   const db = getDb();
   return db.transaction(() => {
-    const cur = db.get<Row>(sql`SELECT * FROM chief_bottlenecks WHERE plan_key = ${plan.key} AND status = 'active'`);
-    if (cur && cur.task_id === taskId) return toBottleneck(cur);
     const at = now.toISOString();
-    if (cur) db.run(sql`UPDATE chief_bottlenecks SET status = 'cleared', ended_at = ${at} WHERE id = ${cur.id}`);
+    const rows = activeRowsOfPlan(plan);
+    const same = rows.find((r) => r.taskId === taskId);
+    for (const r of rows) if (r !== same) db.run(sql`UPDATE chief_bottlenecks SET status = 'cleared', ended_at = ${at} WHERE id = ${r.id}`);
+    if (same) {
+      if (same.planKey !== plan.key || same.planTitle !== plan.title) db.run(sql`UPDATE chief_bottlenecks SET plan_key = ${plan.key}, plan_title = ${plan.title} WHERE id = ${same.id}`);
+      return getBottleneck(same.id)!;
+    }
     const id = db.get<{ id: number }>(
       sql`INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, status, set_at) VALUES (${plan.key}, ${plan.title}, ${taskId}, 'active', ${at}) RETURNING id`
     )!.id;
@@ -116,13 +139,22 @@ export function setBottleneck(planKey: unknown, taskId: unknown, now = new Date(
   });
 }
 
-/** 今の詰まりを外す(人間だけ)。無ければ断る */
-export function clearBottleneck(planKey: unknown, now = new Date()): Bottleneck {
+/**
+ * 今の詰まりを外す(人間だけ)。無ければ断る。走っている計画なら、段のタスクでも探す(キーが変わる前の詰まりも外す)。
+ * 計画が見つからない時(済んだ・片付いた)は、キーだけで探す
+ */
+export function clearBottleneck(planKey: unknown, now = new Date(), plans: RunningPlan[] = runningPlans()): Bottleneck {
   if (typeof planKey !== "string" || !planKey) throw new ValidationError("計画のキー(plan)を送ってください");
-  const cur = getDb().get<Row>(sql`SELECT * FROM chief_bottlenecks WHERE plan_key = ${planKey} AND status = 'active'`);
-  if (!cur) throw new ValidationError("この計画には、今の詰まりがありません");
-  getDb().run(sql`UPDATE chief_bottlenecks SET status = 'cleared', ended_at = ${now.toISOString()} WHERE id = ${cur.id}`);
-  return getBottleneck(cur.id)!;
+  const plan = plans.find((p) => p.key === planKey);
+  const rows = plan
+    ? activeRowsOfPlan(plan)
+    : getDb().all<Row>(sql`SELECT * FROM chief_bottlenecks WHERE plan_key = ${planKey} AND status = 'active' ORDER BY id`).map(toBottleneck);
+  if (!rows.length) throw new ValidationError("この計画には、今の詰まりがありません");
+  const db = getDb();
+  db.transaction(() => {
+    for (const r of rows) db.run(sql`UPDATE chief_bottlenecks SET status = 'cleared', ended_at = ${now.toISOString()} WHERE id = ${r.id}`);
+  });
+  return getBottleneck(rows.at(-1)!.id)!;
 }
 
 /**

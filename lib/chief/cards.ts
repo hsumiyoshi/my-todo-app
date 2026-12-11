@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { homeProject } from "../aiFeed";
 import { getTask, updateTask, ValidationError, type Task } from "../tasks";
+import { STATUS_LABEL_JA } from "../labels";
 import { addHumanNote, oneLine, type Note } from "../clone/store";
 import { CHIEF_ACTOR, hasSecret } from "../clone/chiefRules";
 import { ASSIGNEES, assigneeLabel, orderState, routeState, ROUTE_TO, type ChiefOutcome, type OrderState, type RouteState, type RouteTo } from "../chat/store";
@@ -94,7 +95,7 @@ export interface ChiefCardResult {
 
 /**
  * 振り分けの札を当てる。by = human は人間が押した(to を変えると edited)、chief は任せた種類なので秘書長が当てた。
- * 秘書長が当てる時は、当てる前にもう一度確かめる(人間が担当を決めた物・Inbox でない物は渡さない)
+ * 当てる前の確かめ(routeRefusal)は、呼ぶ側(applyChiefCard)がする
  */
 function applyRoute(row: Row, by: "human" | "chief", to: unknown, now: Date): ChiefCardResult {
   const st = routeState(row.changes);
@@ -106,10 +107,6 @@ function applyRoute(row: Row, by: "human" | "chief", to: unknown, now: Date): Ch
   if (!ROUTE_TO.includes(target)) throw new ValidationError("渡す先は business・private・dev のどれかです");
   const task = getTask(row.target_task_id ?? "");
   if (!task || CLOSED.includes(task.status)) throw new ValidationError("タスクが見つからないか、もう終わっています");
-  if (by === "chief") {
-    const why = routeRefusal(task);
-    if (why) throw new ValidationError(`秘書長は渡しません: ${why}`);
-  }
   const aiId = ASSIGNEES[target]!;
   const patch: Record<string, unknown> = { assigneeType: "ai", assigneeId: aiId };
   if (task.status === "inbox") patch.status = "todo";
@@ -119,7 +116,8 @@ function applyRoute(row: Row, by: "human" | "chief", to: unknown, now: Date): Ch
   }
   const after = updateTask(task.id, patch, by === "chief" ? CHIEF_ACTOR : "human") ?? task;
   const outcome: ChiefOutcome = by === "chief" ? "direct" : target !== st.to ? "edited" : "used";
-  save(row.id, { ...st, outcome, applied: { to: target, assigneeId: aiId, status: after.status, project: after.project } }, now);
+  // 前に古くなって断った札でも、今は渡せるなら渡す(その時の訳は消す)
+  save(row.id, { ...st, stale: null, outcome, applied: { to: target, assigneeId: aiId, status: after.status, project: after.project } }, now);
   return { kind: "route", outcome, task: after };
 }
 
@@ -142,8 +140,12 @@ function applyOrder(row: Row, by: "human" | "chief", now: Date): ChiefCardResult
   return { kind: "order", outcome, set: items.filter((i) => i.result === "set").length, skipped: items.filter((i) => i.result === "skipped").length };
 }
 
-/** 振り分けか順番の札を当てる(人間が押した・任せた種類を秘書長が当てる)。外した札は当てない */
+/**
+ * 振り分けか順番の札を当てる(人間が押した・任せた種類を秘書長が当てる)。外した札は当てない。
+ * 振り分けの札は、当てる前にもう一度確かめる。古くなっていれば、札に訳を残して断る(refuseStaleRoute)
+ */
 export function applyChiefCard(id: number, by: "human" | "chief", to?: unknown, now = new Date()): ChiefCardResult {
+  refuseStaleRoute(id, by);
   const db = getDb();
   return db.transaction(() => {
     const row = cardRow(id);
@@ -151,6 +153,20 @@ export function applyChiefCard(id: number, by: "human" | "chief", to?: unknown, 
     if (row.dismissed_at) throw new ValidationError("外した札です");
     return row.kind === "route" ? applyRoute(row, by, to, now) : applyOrder(row, by, now);
   });
+}
+
+/**
+ * まだ当てていない振り分けの札が、古くなっていないか。札を出した後にタスクが変わった時(占有された・名指しされた・
+ * 判断待ちや報告待ちになった・人間が担当を決めた・終わった)の訳。古ければ札に訳を残し(画面に出す)、当てずに断る。
+ * 人間が押した時も、任せた種類を秘書長が当てる時も同じ(押した人の操作で、変わったタスクを上書きしない)
+ */
+function refuseStaleRoute(id: number, by: "human" | "chief"): void {
+  const row = cardRow(id);
+  if (!row || row.kind !== "route" || row.applied_at || row.dismissed_at) return;
+  const why = routeRefusal(getTask(row.target_task_id ?? ""));
+  if (!why) return;
+  getDb().run(sql`UPDATE chat_proposals SET changes = ${JSON.stringify({ ...routeState(row.changes), stale: why })} WHERE id = ${id}`);
+  throw new ValidationError(by === "chief" ? `秘書長は渡しません: ${why}` : `渡しませんでした: ${why}。札を出した後に、タスクが変わっています`);
 }
 
 /** 「本当はどうするか」の文を確かめる。秘密は断る(決まりは Claude に送るため)。お金の額は断らない */
@@ -161,19 +177,35 @@ function answerText(text: unknown): string {
   return answer;
 }
 
-/** 秘書長が当てた振り分けを、元に戻す。今も秘書長が当てた値の時だけ戻す(人間がその後に変えていたら触らない) */
-function revertRoute(st: RouteState, taskId: string): boolean {
+/** 戻した・戻さなかった訳。戻さなかった時も、「違う」の印と任せるのをやめる事は残す */
+export interface Revert {
+  reverted: boolean;
+  why: string | null;
+}
+
+const statusName = (s: string) => STATUS_LABEL_JA[s] ?? s;
+
+/**
+ * 秘書長が当てた振り分けを、元に戻す。次の時は戻さない(訳を返す):
+ * 担当がその後に変わった・AI が作業中(占有)・状態が当てた時から動いた(作業中・報告待ちなど)
+ */
+function revertRoute(st: RouteState, taskId: string): Revert {
   const t = getTask(taskId);
-  if (!t || !st.applied || t.assigneeType !== "ai" || t.assigneeId !== st.applied.assigneeId) return false;
+  if (!t || !st.applied) return { reverted: false, why: "タスクが見つかりません" };
+  if (t.assigneeType !== "ai" || t.assigneeId !== st.applied.assigneeId) return { reverted: false, why: "その後に担当が変わっています" };
+  if (t.claimedBy) return { reverted: false, why: "AI が作業を始めています" };
+  if (t.status !== st.applied.status || (t.status === "doing" && t.reportedAt)) {
+    return { reverted: false, why: `状態が変わっています(${statusName(st.applied.status)} → ${t.reportedAt ? "報告待ち" : statusName(t.status)})` };
+  }
   const patch: Record<string, unknown> = { assigneeType: st.from.assigneeType, assigneeId: st.from.assigneeId ?? "" };
-  if (t.status === st.applied.status && st.from.status !== st.applied.status) patch.status = st.from.status;
+  if (st.from.status !== st.applied.status) patch.status = st.from.status;
   if (!st.from.project && t.project === st.applied.project && st.applied.project) patch.project = "";
   updateTask(t.id, patch, "human");
-  return true;
+  return { reverted: true, why: null };
 }
 
 /** 秘書長が当てた順番を、元に戻す。今も秘書長が当てた値の行だけ */
-function revertOrder(st: OrderState): number {
+function revertOrder(st: OrderState): Revert {
   let n = 0;
   for (const i of st.items) {
     if (i.result !== "set") continue;
@@ -182,7 +214,7 @@ function revertOrder(st: OrderState): number {
     updateTask(t.id, { priority: i.from } as Record<string, unknown>, "human");
     n++;
   }
-  return n;
+  return n > 0 ? { reverted: true, why: null } : { reverted: false, why: "その後に優先度が変わっています" };
 }
 
 /**
@@ -191,7 +223,7 @@ function revertOrder(st: OrderState): number {
  * - 任せた種類で、秘書長が当てた札: 元に戻し(人間がその後に変えた所は触らない)、その種類を任せるのをやめる(wrong)
  * 答えるのは1回だけ
  */
-export function differChiefCard(id: number, text: unknown, now = new Date()): ChiefCardResult & { reverted: boolean } {
+export function differChiefCard(id: number, text: unknown, now = new Date()): ChiefCardResult & Revert {
   const db = getDb();
   return db.transaction(() => {
     const row = cardRow(id);
@@ -206,14 +238,18 @@ export function differChiefCard(id: number, text: unknown, now = new Date()): Ch
         ? `秘書長の振り分け「#${(st as RouteState).seq} → ${assigneeLabel((st as RouteState).to)}」と違った`
         : `秘書長の順番「${(st as OrderState).items.map((i) => `#${i.seq}`).join("・").slice(0, 60)}」と違った`;
     const note = answer ? addHumanNote(answer, what, "judgment", id, now) : null;
-    let reverted = false;
+    let back: Revert = { reverted: false, why: null };
     if (direct) {
-      reverted = kind === "route" ? revertRoute(st as RouteState, row.target_task_id ?? "") : revertOrder(st as OrderState) > 0;
+      back = kind === "route" ? revertRoute(st as RouteState, row.target_task_id ?? "") : revertOrder(st as OrderState);
       setChiefKind(kind, "disable", now);
     }
     const outcome: ChiefOutcome = direct ? "wrong" : "differed";
-    save(id, { ...st, outcome, answer: answer || null, noteId: note?.id ?? null, ...(direct ? { wrongAt: now.toISOString() } : {}) } as RouteState | OrderState, now);
-    return { kind, outcome, note, reverted };
+    save(
+      id,
+      { ...st, outcome, answer: answer || null, noteId: note?.id ?? null, ...(direct ? { wrongAt: now.toISOString(), revertNote: back.why } : {}) } as RouteState | OrderState,
+      now
+    );
+    return { kind, outcome, note, ...back };
   });
 }
 
@@ -245,6 +281,9 @@ export interface ChiefKindStat {
   offer: boolean;
 }
 
+/** 2つの時刻の遅い方(無い物は見ない) */
+const laterOf = (a: string | null, b: string | null): string | null => (a && b ? (a > b ? a : b) : (a ?? b));
+
 /** 直近の、人間が答えた札(そのまま・変えた・違う)。since より後に答えた物だけ */
 function recentJudged(k: ChiefKind, since: string | null): { judged: number; used: number } {
   const rows = getDb().all<{ outcome: string }>(
@@ -268,9 +307,12 @@ export function chiefKindStats(now = new Date()): ChiefKindStat[] {
     );
     const n = (o: string) => counts.get(o) ?? 0;
     const enabled = row?.enabled === 1;
-    const recent = recentJudged(k, row?.declined_at ?? null);
+    // 数え直す時刻: 「まだ」を押した時刻と、任せるのをやめた時刻(「違う(戻す)」も含む)の、遅い方。
+    // やめる前の札で数えると、やめてすぐ「任せますか」が戻る
+    const since = laterOf(row?.declined_at ?? null, row?.disabled_at ?? null);
+    const recent = recentJudged(k, since);
     const offer = !enabled && recent.judged >= CHIEF_OFFER_WINDOW && recent.used >= CHIEF_OFFER_USED;
-    if (offer && (!row?.offered_at || (row.declined_at && row.offered_at < row.declined_at))) {
+    if (offer && (!row?.offered_at || (since !== null && row.offered_at < since))) {
       db.run(sql`INSERT INTO clone_kinds (kind, enabled, offered_at) VALUES (${chiefKindKey(k)}, 0, ${now.toISOString()})
         ON CONFLICT(kind) DO UPDATE SET offered_at = excluded.offered_at`);
     }
