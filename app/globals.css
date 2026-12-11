@@ -16224,6 +16224,38 @@ span.three-title {
   color: var(--text-2);
 }
 
+/* ===== #1338: 質問の AI の案(勧める選択肢と、なぜ勧めるかの1行) ===== */
+.question-aipick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin: -4px 0 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.aipick-option {
+  font-weight: 600;
+}
+.aipick-reason {
+  color: var(--text-2);
+}
+.aipick-badge {
+  display: inline-block;
+  margin: 0 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 /* ===== #893: もの・こと・人(暮らしの項目・計画・結び付いたタスク) ===== */
 .it-wrap {
   max-width: 1200px;
