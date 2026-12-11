@@ -17569,3 +17569,155 @@ span.three-title {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* ===== #1336: 秘書長(判断の札・覚える札・秘書長からの質問・受付を開くボタンの数・本人だけ・クローンの答えの「違う」) ===== */
+/* 秘書長の判断の札。「秘書長の判断」の印は、ほかの札の印より強く出す(判断を文と見分ける) */
+.ai-chat-card.judgment {
+  border-width: 2px;
+}
+.ai-chat-card.judgment.done {
+  border-width: 1px;
+}
+.ai-chat-card-tag.chief {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.ai-chat-card-why {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.ai-chat-judge-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* 秘書長からの質問。窓の上にまとめて出す。多い時も、話の欄を押し出しすぎないよう、高さを抑えて中を動かす */
+.ai-chat-asks {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 45%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-bottom: 6px;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.ai-chat-asks-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ai-chat-asks-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+.ai-chat-asks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ai-chat-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.ai-chat-ask:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+.ai-chat-ask-text {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ai-chat-ask-why {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.ai-chat-ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-chat-ask-options .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.ai-chat-ask-free {
+  display: flex;
+  gap: 6px;
+}
+.ai-chat-ask-free input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+/* 受付を開くボタンに付ける、答えていない秘書長からの質問の数 */
+.chat-ask-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
+}
+.chat-fab .chat-ask-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  margin: 0;
+}
+.nav-count.chief {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+/* 本人だけ。クローンと秘書長が答えない質問 */
+.question-humanonly {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin: -4px 0 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.humanonly-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--warning);
+  color: var(--warning-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.clone-tag.wrong {
+  color: var(--warning-text);
+  font-weight: 600;
+}

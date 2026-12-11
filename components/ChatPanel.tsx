@@ -17,6 +17,8 @@
  *   書く欄の上のボタンを押すと、頼みの名前を送る(書きかけの文は残す)。受付が出す頼みの札は、押すと登録する
  * - 受付は、見積もり(分)をまとめて付ける札を出す(#1245)。行ごとに選び、「選んだ物に付ける」で選んだ行だけに付く。
  *   タスクの札と直す札にも、見積もりが1つ載る事がある
+ * - 受付は秘書長も兼ねる(#1336)。秘書長の判断の札は「そのとおり」「違う」で答える(「違う」は本当はどうするかを書ける)。
+ *   覚える札は、押すとクローンと受付が読む決まりになる。秘書長からの質問は、窓の上にまとめて出す(答える・今は答えない)
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -25,6 +27,7 @@ import CommentBody from "./CommentBody";
 import { PhotoButton, PhotoThumbs, pastePhotos, usePhotoPicks } from "./PhotoPicks";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
+import { setChiefAskCount } from "./chiefAsks";
 
 /** サーバーの ChatItem と同じ形(lib/chat/store.ts) */
 interface TaskRef {
@@ -65,7 +68,19 @@ type ChatItem =
       at: string;
     }
   | { kind: "skill"; id: number; name: string; steps: string; oldSteps: string | null; applied: boolean; dismissed: boolean; at: string }
-  | { kind: "estimates"; id: number; rows: EstimateRowView[]; applied: boolean; dismissed: boolean; at: string };
+  | { kind: "estimates"; id: number; rows: EstimateRowView[]; applied: boolean; dismissed: boolean; at: string }
+  /** 覚える札(#1336) */
+  | { kind: "note"; id: number; text: string; why: string; applied: boolean; dismissed: boolean; at: string }
+  /** 秘書長の判断の札(#1336)。verdict は人間の答え(答える前は null) */
+  | { kind: "judgment"; id: number; what: string; pick: string; why: string; verdict: "agreed" | "differed" | null; answer: string | null; at: string };
+/** 秘書長からの質問(#1336。lib/clone/asks.ts の Ask) */
+interface AskView {
+  id: number;
+  text: string;
+  options: string[];
+  why: string;
+  createdAt: string;
+}
 /** 見積もりの札(#1245)の1行。result は押した後だけ入る */
 interface EstimateRowView {
   seq: number;
@@ -94,6 +109,8 @@ interface ChatState {
   /** 登録した頼み(#1225) */
   skills?: SkillView[];
   skillLimits?: SkillLimits;
+  /** 秘書長(#1336): 答えていない質問と、答えの長さの上限 */
+  chief?: { asks: AskView[]; limits: { askAnswer: number; judgeAnswer: number } };
 }
 
 const DRAFT_KEY = "todo:chat-draft";
@@ -104,6 +121,9 @@ const TOOL_LABEL: Record<string, string> = {
   get_skill: "頼みを読んでいます…",
   propose_skill: "頼みの札を書いています…",
   propose_estimates: "見積もりの札を書いています…",
+  get_mind: "秘書長の物差しを読んでいます…",
+  propose_note: "覚える札を書いています…",
+  propose_judgment: "秘書長の判断の札を書いています…",
 };
 /** 字の数(サーバーと同じく、絵文字も1字に数える) */
 const chars = (s: string) => Array.from(s.trim()).length;
@@ -199,7 +219,10 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     try {
       const res = await fetch("/api/chat", { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      setState((await res.json()) as ChatState);
+      const data = (await res.json()) as ChatState;
+      setState(data);
+      // 受付を開くボタンの数も、ここで合わせる(秘書長からの質問。#1336)
+      if (data.chief) setChiefAskCount(data.chief.asks.length);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -328,6 +351,15 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       return `見積もりを${set}件に付けました${skipped ? `。${skipped}件は飛ばしました` : ""}`;
     });
   const newTalk = () => act("new", "/api/chat/new", {}, () => "新しい話にしました");
+  // 秘書長(#1336): 覚える札・判断の札・秘書長からの質問
+  const saveNote = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "note" }, () => "覚えました。クローンと受付が、次から読みます");
+  const judge = (id: number, verdict: "agree" | "differ", note?: string) =>
+    act(`card-${id}`, `/api/chat/proposals/${id}`, { action: verdict, text: note ?? "" }, (data) => {
+      const j = data.judgment as { note?: unknown } | undefined;
+      return verdict === "agree" ? "「そのとおり」と伝えました" : j?.note ? "「違う」と伝え、本当はどうするかを覚えました" : "「違う」と伝えました";
+    });
+  const answerAsk = (id: number, answer: string) => act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "answer", answer }, () => "答えました。クローンが次から読みます");
+  const dismissAsk = (id: number) => act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "dismiss" }, () => null);
 
   const keyMissing = state && !state.key.set;
   const stopped = !!state?.spend.stopped;
@@ -380,6 +412,9 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       {showSkills && state && (
         <SkillBox skills={skills} limits={state.skillLimits ?? { name: 20, steps: 1000, max: 20 }} onChanged={() => void load()} onClose={() => setShowSkills(false)} />
       )}
+      {state?.chief && state.chief.asks.length > 0 && (
+        <AsksBox asks={state.chief.asks} max={state.chief.limits.askAnswer} busy={busyIds} onAnswer={answerAsk} onDismiss={dismissAsk} />
+      )}
       <div ref={logRef} className="ai-chat-log" onScroll={onScroll} aria-live="polite">
         {state?.previous && state.previous.items.length > 0 && (
           <div className="ai-chat-prev">
@@ -395,6 +430,9 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
                 onSave={saveSkill}
                 onEstimates={fillEstimates}
                 onDismiss={dismiss}
+                onNote={saveNote}
+                onJudge={judge}
+                judgeMax={state.chief?.limits.judgeAnswer ?? 300}
               />
             ))}
             <div className="ai-chat-divider">ここから新しい話</div>
@@ -416,6 +454,9 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
             onSave={saveSkill}
             onEstimates={fillEstimates}
             onDismiss={dismiss}
+            onNote={saveNote}
+            onJudge={judge}
+            judgeMax={state?.chief?.limits.judgeAnswer ?? 300}
           />
         ))}
         {pendingText && (
@@ -503,6 +544,9 @@ function Item({
   onSave,
   onEstimates,
   onDismiss,
+  onNote,
+  onJudge,
+  judgeMax,
 }: {
   it: ChatItem;
   busy: Set<string>;
@@ -512,6 +556,9 @@ function Item({
   onSave: (id: number) => void;
   onEstimates: (id: number, seqs: number[]) => void;
   onDismiss: (id: number) => void;
+  onNote: (id: number) => void;
+  onJudge: (id: number, verdict: "agree" | "differ", note?: string) => void;
+  judgeMax: number;
 }) {
   if (it.kind === "human")
     return (
@@ -548,6 +595,36 @@ function Item({
       </div>
     );
   if (it.kind === "estimates") return <EstimatesCard it={it} busy={busy} onApply={onEstimates} onDismiss={onDismiss} />;
+  if (it.kind === "judgment") return <JudgmentCard it={it} busy={busy} max={judgeMax} onJudge={onJudge} />;
+  if (it.kind === "note") {
+    // 覚える札(#1336)。押すと、人間の言葉として、クローンと受付が読む決まりになる
+    const key = `card-${it.id}`;
+    return (
+      <div className={`ai-chat-card note${it.applied ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
+        <div className="ai-chat-card-head">
+          <span className="ai-chat-card-tag">覚える札</span>
+        </div>
+        <div className="ai-chat-card-title">{it.text}</div>
+        <div className="ai-chat-card-why">訳: {it.why}</div>
+        <div className="ai-chat-actions">
+          {it.applied ? (
+            <span className="ai-hint">覚えました。クローンの画面の「採った決まり」に出ます</span>
+          ) : it.dismissed ? (
+            <span className="ai-hint">外しました</span>
+          ) : (
+            <>
+              <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onNote(it.id)}>
+                覚える
+              </button>
+              <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
+                外す
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
   if (it.kind === "skill") {
     // 頼みの札(#1225)。同じ名前があれば、手順を「前 → 後」で見比べてから押す
     const key = `card-${it.id}`;
@@ -675,6 +752,149 @@ function Item({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * 秘書長の判断の札(#1336)。人間ならどう決めるかを、受付が秘書長として示す。札は何も変えない。
+ * 「そのとおり」で確かめる。「違う」は「本当はどうしますか」の欄を開き、書いて(書かなくても)送る。書いた文は決まりになる
+ */
+function JudgmentCard({
+  it,
+  busy,
+  max,
+  onJudge,
+}: {
+  it: Extract<ChatItem, { kind: "judgment" }>;
+  busy: Set<string>;
+  max: number;
+  onJudge: (id: number, verdict: "agree" | "differ", note?: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const key = `card-${it.id}`;
+  const over = chars(text) > max;
+  return (
+    <div className={`ai-chat-card judgment${it.verdict ? " done" : ""}`}>
+      <div className="ai-chat-card-head">
+        <span className="ai-chat-card-tag chief">秘書長の判断</span>
+        <span className="ai-chat-card-who">{it.what}</span>
+      </div>
+      <div className="ai-chat-card-title">{it.pick}</div>
+      <div className="ai-chat-card-why">訳: {it.why}</div>
+      {it.verdict ? (
+        <div className="ai-chat-actions">
+          <span className="ai-hint">
+            {it.verdict === "agreed" ? "「そのとおり」と答えました" : it.answer ? `「違う」と答えました。本当は: ${it.answer}` : "「違う」と答えました"}
+          </span>
+        </div>
+      ) : open ? (
+        <div className="ai-chat-judge-form">
+          <label className="ai-chat-skill-field" htmlFor={`judge-${it.id}`}>
+            <span>本当はどうしますか(書かなくても送れます)</span>
+            <span className={`ai-chat-skill-count${over ? " over" : ""}`}>
+              {chars(text)}/{max}
+            </span>
+          </label>
+          <AutoTextarea id={`judge-${it.id}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="例: 土曜の午前は家の用事を先にする" minHeight={44} />
+          <div className="ai-chat-actions">
+            <button type="button" className="btn small primary" disabled={busy.has(key) || over} onClick={() => onJudge(it.id, "differ", text)}>
+              「違う」と送る
+            </button>
+            <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => setOpen(false)}>
+              やめる
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="ai-chat-actions">
+          <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onJudge(it.id, "agree")}>
+            そのとおり
+          </button>
+          <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => setOpen(true)}>
+            違う
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 秘書長からの質問(#1336)。クローンが、あなたの決め方で分からない所を聞く(1日に3つまで)。窓の上にまとめて出す。
+ * 選択肢を押すか、書いて答える。答えは決まりになり、クローンと受付が次から読む。「今は答えない」で閉じる(決まりは作らない)
+ */
+function AsksBox({
+  asks,
+  max,
+  busy,
+  onAnswer,
+  onDismiss,
+}: {
+  asks: AskView[];
+  max: number;
+  busy: Set<string>;
+  onAnswer: (id: number, answer: string) => void;
+  onDismiss: (id: number) => void;
+}) {
+  const [folded, setFolded] = useState(false);
+  return (
+    <section className="ai-chat-asks" aria-label="秘書長からの質問">
+      <div className="ai-chat-asks-head">
+        <h3 className="ai-chat-asks-title">秘書長からの質問({asks.length})</h3>
+        <button type="button" className="btn small" aria-expanded={!folded} onClick={() => setFolded((v) => !v)}>
+          {folded ? "開く" : "たたむ"}
+        </button>
+      </div>
+      {!folded && (
+        <ul className="ai-chat-asks-list">
+          {asks.map((a) => (
+            <AskItem key={a.id} ask={a} max={max} busy={busy.has(`ask-${a.id}`)} onAnswer={onAnswer} onDismiss={onDismiss} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AskItem({ ask, max, busy, onAnswer, onDismiss }: { ask: AskView; max: number; busy: boolean; onAnswer: (id: number, answer: string) => void; onDismiss: (id: number) => void }) {
+  const [text, setText] = useState("");
+  const over = chars(text) > max;
+  return (
+    <li className="ai-chat-ask" data-ask={ask.id}>
+      <div className="ai-chat-ask-text">{ask.text}</div>
+      <div className="ai-chat-ask-why">聞く訳: {ask.why}</div>
+      {ask.options.length > 0 && (
+        <div className="ai-chat-ask-options" role="group" aria-label="選択肢">
+          {ask.options.map((o) => (
+            <button key={o} type="button" className="btn small" disabled={busy} onClick={() => onAnswer(ask.id, o)}>
+              {o}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="ai-chat-ask-free">
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={ask.options.length ? "ほかの答えを書く" : "答えを書く"}
+          aria-label={`「${ask.text.slice(0, 20)}」への答え`}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && text.trim() && !over) onAnswer(ask.id, text);
+          }}
+        />
+        <button type="button" className="btn small primary" disabled={busy || !text.trim() || over} onClick={() => onAnswer(ask.id, text)}>
+          答える
+        </button>
+      </div>
+      <div className="ai-chat-actions">
+        {over && <span className="ai-hint">{max}字までです</span>}
+        <button type="button" className="btn small ghost" disabled={busy} onClick={() => onDismiss(ask.id)}>
+          今は答えない
+        </button>
+      </div>
+    </li>
   );
 }
 

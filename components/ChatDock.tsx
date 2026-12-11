@@ -16,6 +16,7 @@ import ChatPanel from "./ChatPanel";
 import { chatPlace, PANE_MQ } from "./chatPlace";
 import { PHONE_MQ } from "./phone";
 import { KeyboardInset } from "./useKeyboardInset";
+import { ChiefAskCount } from "./ChiefAskCount";
 
 /** 窓を開く・閉じる知らせ。detail.open が無ければ切り替える */
 export const CHAT_TOGGLE_EVENT = "todo:chat-toggle";
@@ -105,6 +106,8 @@ export default function ChatDock() {
             <path d="M4 5h16v11h-9l-4 3.5V16H4z" />
             <path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" />
           </svg>
+          {/* 秘書長からの質問(#1336)の、答えていない数 */}
+          <ChiefAskCount />
         </button>
       )}
       {open && !(phone && onAi) && (
