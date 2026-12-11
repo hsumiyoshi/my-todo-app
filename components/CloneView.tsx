@@ -257,7 +257,15 @@ export default function CloneView() {
         : await send(`cw${it.key}`, `/api/chat/proposals/${it.id}`, { action: "differ", text: "" });
     if (!r) return;
     if (it.kind !== "nudge") void load();
-    showToast({ text: it.kind === "nudge" ? "この詰まりは、もうつつきません" : "元に戻し、任せるのをやめました" });
+    // 戻せなかった時(AI が作業を始めた・状態が動いた など)は、その訳を出す。任せるのは、どちらでもやめる
+    const c = (r as { chief?: { reverted?: boolean; why?: string | null } }).chief;
+    const text =
+      it.kind === "nudge"
+        ? "この詰まりは、もうつつきません"
+        : c && !c.reverted
+          ? `任せるのをやめました。元には戻していません(${c.why ?? "その後に変わっています"})`
+          : "元に戻し、任せるのをやめました";
+    showToast({ text });
   };
   /** 種類を任せる・やめる・「まだ」と返す(段3)。入れるのは人間だけ */
   const kind = async (k: KindStat, action: "enable" | "disable" | "decline") => {

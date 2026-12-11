@@ -87,6 +87,10 @@ type ChatItem =
       outcome: ChiefOutcome | null;
       appliedTo: string | null;
       answer: string | null;
+      /** 「違う」で戻さなかった訳 */
+      revertNote?: string | null;
+      /** 札を出した後にタスクが変わり、当てなかった訳 */
+      stale?: string | null;
       at: string;
     }
   /** 秘書長の順番の札(#1348) */
@@ -97,6 +101,7 @@ type ChatItem =
       why: string;
       outcome: ChiefOutcome | null;
       answer: string | null;
+      revertNote?: string | null;
       at: string;
     };
 /** 秘書長の振り分けと順番の札の答え(#1348)。direct は任されて秘書長が当てた、wrong はその後に人間が「違う」で戻した */
@@ -352,6 +357,8 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       await load();
     } catch (e) {
       showToast({ text: e instanceof Error ? e.message : "できませんでした", tone: "error" });
+      // 断られた札に、断った訳が残る事がある(秘書長の振り分けの札が古くなった時。#1348)。読み直して出す
+      void load();
     } finally {
       mark(key, false);
     }
@@ -391,9 +398,9 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   // 秘書長の振り分けと順番の札(#1348)。「このとおりにする」と「違う」
   const chiefCard = (id: number, action: "apply" | "differ", opts: { to?: string; text?: string } = {}) =>
     act(`card-${id}`, `/api/chat/proposals/${id}`, { action, ...opts }, (data) => {
-      const c = data.chief as { outcome?: string; reverted?: boolean; note?: unknown } | undefined;
+      const c = data.chief as { outcome?: string; reverted?: boolean; why?: string | null; note?: unknown } | undefined;
       if (action === "apply") return "このとおりにしました";
-      if (c?.outcome === "wrong") return c.reverted ? "元に戻し、任せるのをやめました" : "任せるのをやめました(その後に変えた所は、そのままです)";
+      if (c?.outcome === "wrong") return c.reverted ? "元に戻し、任せるのをやめました" : `任せるのをやめました。元には戻していません(${c.why ?? "その後に変わっています"})`;
       return c?.note ? "「違う」と伝え、本当はどうするかを覚えました" : "「違う」と伝えました";
     });
   const answerAsk = (id: number, answer: string) => act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "answer", answer }, () => "答えました。クローンが次から読みます");
@@ -896,6 +903,8 @@ function ChiefCard({
   const over = chars(text) > max;
   const pending = it.outcome === null;
   const canDiffer = pending || it.outcome === "direct";
+  // 札を出した後にタスクが変わり、押しても渡せない振り分けの札。訳を出し、「このとおりにする」は出さない
+  const stale = pending && it.kind === "route" ? it.stale : null;
   return (
     <div className={`ai-chat-card chief-card ${it.kind}${pending || it.outcome === "direct" ? "" : " done"}`}>
       <div className="ai-chat-card-head">
@@ -951,8 +960,14 @@ function ChiefCard({
         </div>
       ) : (
         <div className="ai-chat-actions">
-          {!pending && <span className="ai-hint">{CHIEF_DONE[it.outcome!]}{it.answer ? `。本当は: ${it.answer}` : ""}</span>}
-          {pending && (
+          {!pending && (
+            <span className="ai-hint">
+              {it.outcome === "wrong" && it.revertNote ? `「違う」と答え、任せるのをやめました。元には戻していません(${it.revertNote})` : CHIEF_DONE[it.outcome!]}
+              {it.answer ? `。本当は: ${it.answer}` : ""}
+            </span>
+          )}
+          {stale && <span className="ai-hint">渡せません: {stale}。札を出した後に、タスクが変わりました。閉じる時は「違う」を押します</span>}
+          {pending && !stale && (
             <button
               type="button"
               className="btn small primary"

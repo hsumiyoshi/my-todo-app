@@ -295,7 +295,7 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
                         {s.blocked && s.status !== "done" && <span className="plan-step-blocked">前提待ち</span>}
                         {s.status !== "done" && s.dueDate && <DueChip date={s.dueDate} today={today} />}
                         {/* 候補のほかの段も、今の詰まりに決められる(#1348)。人間だけ */}
-                        {s.status !== "done" && p.chief && p.chief.bottleneck?.taskId !== s.id && (
+                        {s.status !== "done" && s.status !== "archived" && p.chief && p.chief.bottleneck?.taskId !== s.id && (
                           <button
                             type="button"
                             className="link-btn plan-step-neck"
