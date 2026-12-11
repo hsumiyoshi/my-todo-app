@@ -354,6 +354,20 @@ try {
     return t.assignee_type === "human" && t;
   });
   check("6. 「違う(戻す)」で元に戻し、任せるのをやめる", back?.status === "inbox" && db.prepare("SELECT enabled FROM clone_kinds WHERE kind = 'chief|route'").get()?.enabled === 0, JSON.stringify(back));
+  // 札を出した後にタスクが変わった振り分けの札(押した時に断った札): 訳を出し、「このとおりにする」は出さない
+  db.prepare(
+    "INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, target_task_id, changes, created_at) VALUES (?, 0, 'CB1348 古い札', '訳', 'business', 'route', ?, ?, ?)"
+  ).run(conv, inbox1.id, JSON.stringify({ seq: inbox1.seq, to: "business", from: { assigneeType: "human", assigneeId: null, status: "inbox", project: null }, why: "訳", stale: "AI が作業中です" }), new Date().toISOString());
+  await p.reload();
+  await p.locator(".header-tools button", { hasText: "受付" }).waitFor({ timeout: 15_000 });
+  if (!(await chat.isVisible())) await p.locator(".header-tools button", { hasText: "受付" }).click();
+  const stale = chat.locator(".ai-chat-card.chief-card.route", { hasText: "CB1348 古い札" });
+  await stale.waitFor({ timeout: 10_000 });
+  check(
+    "6. 古くなった札は、訳を出し、「このとおりにする」を出さない",
+    ((await stale.locator(".ai-hint").textContent()) ?? "").startsWith("渡せません: AI が作業中です") && (await stale.getByRole("button", { name: "このとおりにする" }).count()) === 0,
+    await stale.textContent()
+  );
   check("PC: 受付の窓は横に動かない", (await noOverflow(p)) <= 0);
   await pc.close();
 

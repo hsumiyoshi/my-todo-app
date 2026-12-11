@@ -870,3 +870,210 @@ test("クローンの画面: 秘書長がした事(つつき・提案・振り�
   );
   assert.ok(movedSince(getBottleneck(activeBottlenecks()[0].id)!) >= activeBottlenecks()[0].setAt);
 });
+
+// ---- 見直しで直した所(#1348 のレビュー) ----
+
+test("前提のつながりの計画: いちばん古い段を片付けるとキーが変わる。詰まりは段のタスクでも探し、外す・決め直すができる。active は計画に1つ", async () => {
+  reset();
+  const a = createTask({ title: "CB つながり A", status: "todo" }, "human");
+  const b = createTask({ title: "CB つながり B", status: "todo" }, "human");
+  const c = createTask({ title: "CB つながり C", status: "todo" }, "human");
+  setPrerequisites(b.id, [a.id], "human");
+  setPrerequisites(c.id, [b.id], "human");
+  const oldKey = `deps:${a.seq}`;
+  const newKey = `deps:${b.seq}`;
+  assert.ok(runningPlans().some((p) => p.key === oldKey));
+  const first = setBottleneck(oldKey, b.id, at(0));
+  updateTask(a.id, { status: "archived" }, "human");
+  assert.ok(runningPlans().some((p) => p.key === newKey), "キーが変わった");
+  const shown = plansWithChief(runningPlans()).find((p) => p.key === newKey)!;
+  assert.equal(shown.chief.bottleneck?.taskId, b.id, "画面は段のタスクで見つける");
+  const activeRows = () => getDb().all<{ id: number; plan_key: string; task_id: string }>(sql`SELECT id, plan_key, task_id FROM chief_bottlenecks WHERE status = 'active'`);
+  // 同じ段を今のキーで決め直す: 2つ目を作らず、キーを直す
+  const same = setBottleneck(newKey, b.id, at(1));
+  assert.equal(same.id, first.id);
+  assert.deepEqual(activeRows(), [{ id: first.id, plan_key: newKey, task_id: b.id }]);
+  // キーが変わる前の詰まりが残っていても、別の段に決め直すと前の物を外す(active は1つ)
+  getDb().run(sql`UPDATE chief_bottlenecks SET plan_key = ${oldKey} WHERE id = ${first.id}`);
+  const post = (body: unknown) => bottleneckPost(req("/api/chief/bottleneck", { method: "POST", body }));
+  assert.equal((await post({ action: "set", plan: newKey, task: c.id })).status, 200);
+  const rows = activeRows();
+  assert.equal(rows.length, 1, JSON.stringify(rows));
+  assert.deepEqual([rows[0].plan_key, rows[0].task_id], [newKey, c.id]);
+  assert.equal(getBottleneck(first.id)!.status, "cleared");
+  // キーが変わる前の詰まりが残っていても、今のキーで外せる。両方を外す
+  getDb().run(sql`INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, status, set_at) VALUES (${oldKey}, 'つながり', ${b.id}, 'active', ${at(1).toISOString()})`);
+  assert.equal(activeRows().length, 2);
+  assert.equal((await post({ action: "clear", plan: newKey })).status, 200);
+  assert.equal(activeRows().length, 0);
+  assert.equal((await post({ action: "clear", plan: newKey })).status, 400);
+  // 人間が外した計画には、候補を出さない。外した詰まりがキーの変わる前の物でも、段のタスクで見つける
+  getDb().run(sql`UPDATE chief_bottlenecks SET plan_key = ${oldKey}`);
+  const cleared = plansWithChief(runningPlans()).find((p) => p.key === newKey)!.chief;
+  assert.deepEqual([cleared.bottleneck, cleared.candidate], [null, null]);
+  // キーが変わる前の詰まりだけでも、今のキーで外せる(400 にしない)
+  const only = setBottleneck(newKey, c.id, at(4));
+  getDb().run(sql`UPDATE chief_bottlenecks SET plan_key = ${oldKey} WHERE id = ${only.id}`);
+  assert.equal((await post({ action: "clear", plan: newKey })).status, 200);
+  assert.equal(activeRows().length, 0);
+  // 計画が無くなったキーは、キーだけで探す
+  const p2 = makePlan([{ title: "残り" }, { title: "次" }]);
+  setBottleneck(p2.key, p2.tasks[0].id, at(2));
+  assert.equal(clearBottleneck(p2.key, at(3), []).status, "cleared");
+});
+
+test("任せますか: 秘書長が当てた札に「違う」と言い、任せるのをやめたら、やめた後の札だけで数え直す", async () => {
+  reset();
+  const route = async (outcome: "apply" | "differ") => {
+    const t = createTask({ title: `CB 数え直し ${++n}`, status: "inbox" }, "human");
+    await turnWithTool("propose_route", { seq: t.seq, assignee: "business", why: "会社の調べ物" });
+    assert.equal((await card(lastCard("route").id, { action: outcome })).status, 200);
+  };
+  await route("differ");
+  for (let i = 0; i < 9; i++) await route("apply");
+  const stat = () => chiefKindStats().find((k) => k.kind === "route")!;
+  assert.equal(stat().offer, true);
+  const offered = () => getDb().get<{ offered_at: string | null; disabled_at: string | null }>(sql`SELECT offered_at, disabled_at FROM clone_kinds WHERE kind = 'chief|route'`)!;
+  const firstOffer = offered().offered_at!;
+  setChiefKind("route", "enable");
+  const t = createTask({ title: "CB 数え直し 任せた", status: "inbox" }, "human");
+  await turnWithTool("propose_route", { seq: t.seq, assignee: "business", why: "訳" });
+  const c = lastCard("route");
+  assert.equal(c.outcome, "direct");
+  assert.equal((await card(c.id, { action: "differ", text: "" })).status, 200);
+  assert.equal(chiefKindEnabled("route"), false);
+  const s = stat();
+  assert.deepEqual([s.recent.judged, s.offer], [0, false], "やめる前の10件では、すぐに聞き直さない");
+  assert.equal(cloneState().chief.offers.length, 0);
+  assert.equal(offered().offered_at, firstOffer, "聞いた時刻も変えない");
+  // やめた後に、また10件のうち9件がそのままなら、聞き直す(聞いた時刻を新しくする)
+  await route("differ");
+  for (let i = 0; i < 9; i++) await route("apply");
+  assert.equal(stat().offer, true);
+  const o = offered();
+  assert.ok(o.offered_at! > o.disabled_at!, `${o.offered_at} > ${o.disabled_at}`);
+});
+
+test("振り分けの札: 押した時にもう一度確かめる。札を出した後にタスクが変わっていたら、上書きせず、訳を札に出す", async () => {
+  reset();
+  const t1 = createTask({ title: "CB 古い札 1", status: "inbox" }, "human");
+  await turnWithTool("propose_route", { seq: t1.seq, assignee: "business", why: "訳" });
+  const c1 = lastCard("route");
+  // AI が先に作業を始めた(占有)
+  getDb().run(sql`UPDATE tasks SET claimed_by = ${DEV} WHERE id = ${t1.id}`);
+  const r = await card(c1.id, { action: "apply" });
+  assert.equal(r.status, 400);
+  assert.match(((await r.json()) as { error: string }).error, /渡しませんでした: AI が作業中です。札を出した後に、タスクが変わっています/);
+  const after = getTask(t1.id)!;
+  assert.deepEqual([after.assigneeType, after.status], ["human", "inbox"], "上書きしない");
+  const shown = lastCard("route");
+  assert.deepEqual([shown.outcome, shown.stale], [null, "AI が作業中です"]);
+  assert.ok(chiefLog().some((x) => x.key === `card:${c1.id}` && x.state.startsWith("当てていない: AI が作業中です")));
+  // 古くなった札は、同じタスクの札の出し直しを止めない。占有が外れれば、押して渡せる(訳は消える)
+  getDb().run(sql`UPDATE tasks SET claimed_by = NULL WHERE id = ${t1.id}`);
+  const again = await turnWithTool("propose_route", { seq: t1.seq, assignee: "private", why: "訳" });
+  assert.ok(!JSON.stringify(again.sent[1].messages.at(-1)!.content).includes("もう出しています"));
+  assert.equal((await card(c1.id, { action: "apply" })).status, 200);
+  const done1 = items().find((i): i is Extract<ChatItem, { kind: "route" }> => i.kind === "route" && i.id === c1.id)!;
+  assert.deepEqual([done1.outcome, done1.stale], ["used", null]);
+  // 人間がその後に担当を決めた・終わった
+  const t2 = createTask({ title: "CB 古い札 2", status: "inbox" }, "human");
+  await turnWithTool("propose_route", { seq: t2.seq, assignee: "business", why: "訳" });
+  const c2 = lastCard("route");
+  updateTask(t2.id, { assigneeType: "ai", assigneeId: DEV }, "human");
+  throwsWith(() => applyChiefCard(c2.id, "human"), /渡しませんでした: 担当の AI が、もう決まっています/);
+  assert.equal(getTask(t2.id)!.assigneeId, DEV);
+  const t3 = createTask({ title: "CB 古い札 3", status: "inbox" }, "human");
+  await turnWithTool("propose_route", { seq: t3.seq, assignee: "business", why: "訳" });
+  const c3 = lastCard("route");
+  updateTask(t3.id, { status: "done" }, "human");
+  throwsWith(() => applyChiefCard(c3.id, "human"), /渡しませんでした: 終わったタスクです/);
+  assert.equal(getTask(t3.id)!.assigneeType, "human");
+});
+
+test("任された札を当てられなかった時: 道具の答えは「渡せませんでした」と訳。札は人間が押せるまま残す", async () => {
+  reset();
+  const first = createTask({ title: "CB 当てられない 0", status: "inbox" }, "human");
+  await turnWithTool("propose_route", { seq: first.seq, assignee: "business", why: "訳" });
+  setChiefKind("route", "enable");
+  const t = createTask({ title: "CB 当てられない 1", status: "inbox" }, "human");
+  // 当てる時に、タスクの更新が断られるようにする(時間枠の終わりが始まりより前)
+  getDb().run(sql`UPDATE tasks SET time_block_start = '2026-12-20T10:00', time_block_end = '2026-12-20T09:00' WHERE id = ${t.id}`);
+  const f = await turnWithTool("propose_route", { seq: t.seq, assignee: "business", why: "訳" });
+  const result = JSON.stringify(f.sent[1].messages.at(-1)!.content);
+  assert.ok(result.includes("渡せませんでした(タイムブロックの終了は開始より後にしてください)"), result);
+  assert.ok(result.includes("まだ渡していません") && !result.includes("渡しました"), result);
+  const c = lastCard("route");
+  assert.equal(c.outcome, null, "札のまま");
+  assert.equal(getTask(t.id)!.assigneeType, "human");
+  // 人間が直して押せば、渡せる
+  getDb().run(sql`UPDATE tasks SET time_block_start = NULL, time_block_end = NULL WHERE id = ${t.id}`);
+  assert.equal((await card(c.id, { action: "apply" })).status, 200);
+  assert.equal(getTask(t.id)!.assigneeId, BIZ);
+  // 当てられた時は「渡しました」
+  const ok = createTask({ title: "CB 当てられない 2", status: "inbox" }, "human");
+  const g = await turnWithTool("propose_route", { seq: ok.seq, assignee: "business", why: "訳" });
+  assert.ok(JSON.stringify(g.sent[1].messages.at(-1)!.content).includes(`秘書長として #${ok.seq} を事業AIに渡しました`));
+  // 順番も同じ
+  const a = createTask({ title: "CB 当てられない 順", status: "todo", assigneeType: "ai", assigneeId: BIZ, priority: 2 }, "human");
+  await turnWithTool("propose_order", { items: [{ seq: a.seq, priority: 1 }], why: "訳" }, "順番");
+  setChiefKind("order", "enable");
+  getDb().run(sql`UPDATE tasks SET time_block_start = '2026-12-20T10:00', time_block_end = '2026-12-20T09:00' WHERE id = ${a.id}`);
+  const h = await turnWithTool("propose_order", { items: [{ seq: a.seq, priority: 0 }], why: "訳" }, "順番");
+  const res = JSON.stringify(h.sent[1].messages.at(-1)!.content);
+  assert.ok(res.includes("当てられませんでした(タイムブロックの終了は開始より後にしてください)") && res.includes("まだ変えていません"), res);
+  assert.equal(lastCard("order").outcome, null);
+  assert.equal(getTask(a.id)!.priority, 2);
+});
+
+test("「違う(戻す)」: AI が作業を始めた・状態が動いた時は戻さない(訳を出す)。「違う」の印と、任せるのをやめる事は残す", async () => {
+  reset();
+  const first = createTask({ title: "CB 戻さない 0", status: "inbox" }, "human");
+  await turnWithTool("propose_route", { seq: first.seq, assignee: "business", why: "訳" });
+  const direct = async (title: string) => {
+    setChiefKind("route", "enable");
+    const t = createTask({ title, status: "inbox" }, "human");
+    await turnWithTool("propose_route", { seq: t.seq, assignee: "business", why: "訳" });
+    const c = lastCard("route");
+    assert.equal(c.outcome, "direct");
+    return { t, c };
+  };
+  // AI が作業を始めた(占有)
+  const x = await direct("CB 戻さない 1");
+  getDb().run(sql`UPDATE tasks SET claimed_by = ${BIZ} WHERE id = ${x.t.id}`);
+  const r = await card(x.c.id, { action: "differ", text: "" });
+  assert.equal(r.status, 200);
+  const body = (await r.json()) as { chief: { outcome: string; reverted: boolean; why: string | null } };
+  assert.deepEqual([body.chief.outcome, body.chief.reverted, body.chief.why], ["wrong", false, "AI が作業を始めています"]);
+  const kept = getTask(x.t.id)!;
+  assert.deepEqual([kept.assigneeType, kept.assigneeId, kept.status], ["ai", BIZ, "todo"], "戻さない");
+  assert.equal(chiefKindEnabled("route"), false, "任せるのはやめる");
+  const shown = items().find((i): i is Extract<ChatItem, { kind: "route" }> => i.kind === "route" && i.id === x.c.id)!;
+  assert.deepEqual([shown.outcome, shown.revertNote], ["wrong", "AI が作業を始めています"]);
+  assert.ok(chiefLog().some((l) => l.key === `card:${x.c.id}` && l.state.includes("元には戻していない(AI が作業を始めています)")));
+  assert.ok(takeDecisions(chatView().conversation!.id).some((l) => l.includes("元には戻していません(AI が作業を始めています)")));
+  // 状態が動いた(作業中)
+  const y = await direct("CB 戻さない 2");
+  getDb().run(sql`UPDATE tasks SET status = 'doing' WHERE id = ${y.t.id}`);
+  const ry = differChiefCard(y.c.id, "");
+  assert.deepEqual([ry.reverted, ry.why], [false, "状態が変わっています(Todo → Doing)"]);
+  assert.equal(getTask(y.t.id)!.assigneeId, BIZ);
+  // 報告待ち
+  const z = await direct("CB 戻さない 3");
+  getDb().run(sql`UPDATE tasks SET status = 'doing', reported_at = ${new Date().toISOString()} WHERE id = ${z.t.id}`);
+  assert.deepEqual([differChiefCard(z.c.id, "").why], ["状態が変わっています(Todo → 報告待ち)"]);
+  // 動いていなければ戻す
+  const w = await direct("CB 戻さない 4");
+  const rw = differChiefCard(w.c.id, "");
+  assert.deepEqual([rw.reverted, rw.why], [true, null]);
+  assert.deepEqual([getTask(w.t.id)!.assigneeType, getTask(w.t.id)!.status], ["human", "inbox"]);
+});
+
+test("家族の言葉: 1字の言葉は使わない(分母・酵母・父兄・弟子・姉妹店に当てない)。母親・両親・妻・兄弟などで見る", () => {
+  const fam = (title: string) => familyMatter({ title, description: null });
+  for (const s of ["分母をそろえる", "酵母を買う", "父兄会の案内を読む", "弟子入りの手紙", "姉妹店の売上", "姉妹校の資料", "稲妻の写真", "責任転嫁しない", "工夫して大丈夫か確かめる", "兄弟子に聞く"])
+    assert.equal(fam(s), false, s);
+  for (const s of ["母親の誕生日", "両親と相談", "妻と旅行の宿を決める", "息子の塾", "兄弟で集まる", "姉妹で出かける", "実家の片付け", "父の日の贈り物", "お母さんに電話", "義母の通院"])
+    assert.equal(fam(s), true, s);
+  assert.equal(familyMatter({ title: "姉妹店の件", description: "妻にも聞く" }), true, "外す語の後にも家族の言葉があれば見る");
+});
