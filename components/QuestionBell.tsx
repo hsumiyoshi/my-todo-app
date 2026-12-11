@@ -2,6 +2,7 @@
 
 import CommentBody from "./CommentBody";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
+import { AiPickLine, AiPickMark } from "./AiPick";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
 import type { ApiTask } from "./types";
 
@@ -27,6 +28,9 @@ interface Question {
   taskTitle?: string | null;
   /** AI が添えた型(#807) */
   hint?: QuestionHintData;
+  /** AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行 */
+  aiPick?: string | null;
+  aiPickReason?: string | null;
   /** クローンの答えの下書き(#1261 の段2) */
   draft?: CloneDraftData;
 }
@@ -356,6 +360,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                 <CommentBody text={current.text} />
               </div>
               <QuestionHint hint={current.hint} />
+              <AiPickLine pick={current.aiPick} reason={current.aiPickReason} />
               {current.draft && (
                 <CloneDraft
                   draft={current.draft}
@@ -379,6 +384,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                       onClick={() => pickOption(current, i)}
                     >
                       <span className="keycap">{i + 1}</span> {opt}
+                      <AiPickMark on={!!current.aiPickReason && current.aiPick === opt} />
                       {selectedOpt === i && (
                         <span className={`option-confirm ${isWriteInOption(opt) ? "writein" : ""}`}>
                           {isWriteInOption(opt) ? "下の欄に書いて送る。書かずに送る時は、もう一度押す" : "もう一度押して確定"}

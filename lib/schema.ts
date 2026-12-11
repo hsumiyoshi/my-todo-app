@@ -158,6 +158,9 @@ export const questions = sqliteTable("questions", {
   /** 質問に添えた型(#807)。リファレンスの型(reference_items)の id と、AI が書いた「なぜ今この型が効くか」の1行 */
   patternId: integer("pattern_id"),
   patternNote: text("pattern_note"),
+  /** AI の案(#1338)。質問した AI が勧める選択肢(選択肢の文そのまま)と、なぜ勧めるかの1行 */
+  aiPick: text("ai_pick"),
+  aiPickReason: text("ai_pick_reason"),
 });
 
 /** Web Push の購読(ブラウザごとに1行) */

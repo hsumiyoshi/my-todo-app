@@ -28,7 +28,15 @@ export interface FeedMessage {
   text: string;
   at: string;
   /** kind=question の時だけ。answeredBy は答えた人("human" か、クローンの段3の "clone")。答えが無ければ null */
-  question?: { id: number; options: string[]; answer: string | null; answeredBy?: string | null };
+  question?: {
+    id: number;
+    options: string[];
+    answer: string | null;
+    answeredBy?: string | null;
+    /** AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行。付いていない質問は null */
+    aiPick?: string | null;
+    aiPickReason?: string | null;
+  };
 }
 
 /**
@@ -292,7 +300,14 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
         kind: "question",
         text: q.text,
         at: q.createdAt,
-        question: { id: q.id, options: parseOptions(q.options), answer: q.answeredAt ? q.answer : null, answeredBy: q.answeredAt ? q.answeredBy : null },
+        question: {
+          id: q.id,
+          options: parseOptions(q.options),
+          answer: q.answeredAt ? q.answer : null,
+          answeredBy: q.answeredAt ? q.answeredBy : null,
+          aiPick: q.aiPick,
+          aiPickReason: q.aiPickReason,
+        },
       };
       if (!q.answeredAt) openQuestion = m;
       msgs.push(m);

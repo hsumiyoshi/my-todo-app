@@ -62,6 +62,9 @@ export interface DraftTargetItem {
   /** 質問の文か、報告の文 */
   text: string;
   options: string[];
+  /** 質問した AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行。報告と、案の無い質問は付かない */
+  aiPick?: string | null;
+  aiPickReason?: string | null;
   /** 来た時刻(質問を出した・報告した) */
   at: string;
 }
@@ -213,6 +216,8 @@ export function draftTargets(limit = DRAFTS_PER_RUN): DraftTargetItem[] {
       ai: aiFamilyRoot(q.askedBy),
       text: q.text,
       options: q.options,
+      aiPick: q.aiPick,
+      aiPickReason: q.aiPickReason,
       at: q.createdAt,
     });
   }
@@ -644,10 +649,12 @@ export function answerEnabled(drafts: Draft[], runId: number | null, now = new D
 const REPORT_LABEL: Record<string, string> = { approve: "完了にする", reject: "続けて依頼する", withdraw: "取り下げる", takeover: "自分で続ける" };
 
 /** 人間が前に答えた質問(新しい順)。取り下げは入れない。クローンの答えも入れない(人間の答えから学ぶ) */
-export function recentHumanAnswers(limit = 15): { asker: string; seq: number | null; title: string; question: string; answer: string; options: string[] }[] {
+export function recentHumanAnswers(
+  limit = 15
+): { asker: string; seq: number | null; title: string; question: string; answer: string; options: string[]; aiPick: string | null }[] {
   return getDb()
-    .all<{ asked_by: string; seq: number | null; title: string; text: string; answer: string; options: string | null }>(
-      sql`SELECT q.asked_by, t.seq, t.title, q.text, q.answer, q.options FROM questions q JOIN tasks t ON t.id = q.task_id
+    .all<{ asked_by: string; seq: number | null; title: string; text: string; answer: string; options: string | null; ai_pick: string | null }>(
+      sql`SELECT q.asked_by, t.seq, t.title, q.text, q.answer, q.options, q.ai_pick FROM questions q JOIN tasks t ON t.id = q.task_id
         WHERE q.answered_by = 'human' AND q.answer IS NOT NULL AND q.answer NOT LIKE '(取り下げ%' AND q.asked_by LIKE 'ai:%'
         ORDER BY q.answered_at DESC, q.id DESC LIMIT ${limit}`
     )
@@ -659,7 +666,8 @@ export function recentHumanAnswers(limit = 15): { asker: string; seq: number | n
       } catch {
         options = [];
       }
-      return { asker: r.asked_by, seq: r.seq, title: r.title, question: r.text, answer: r.answer, options };
+      // AI の案(#1338)。人間の答えとの差を、クローンが学ぶ
+      return { asker: r.asked_by, seq: r.seq, title: r.title, question: r.text, answer: r.answer, options, aiPick: r.ai_pick };
     });
 }
 

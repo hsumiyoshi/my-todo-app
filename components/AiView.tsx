@@ -26,6 +26,7 @@ import { compactMessages } from "./feedMessages";
 import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks, type PhotoPicks } from "./PhotoPicks";
 import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
+import { AiPickLine, AiPickMark } from "./AiPick";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
 interface FeedMessage {
@@ -35,7 +36,15 @@ interface FeedMessage {
   text: string;
   at: string;
   /** answeredBy は答えた人。"clone" はクローン(#1261 の段3)の答え */
-  question?: { id: number; options: string[]; answer: string | null; answeredBy?: string | null };
+  question?: {
+    id: number;
+    options: string[];
+    answer: string | null;
+    answeredBy?: string | null;
+    /** AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行 */
+    aiPick?: string | null;
+    aiPickReason?: string | null;
+  };
 }
 type Phase = "ask" | "review" | "replied" | "released" | "waiting" | "ai" | "later" | "done" | "yours" | "aside";
 /** 「あとで」にしまえる番(#998。lib/aiFeed.ts の ASIDE_FROM と同じ)。ほかの欄は、元からたたんである */
@@ -1323,10 +1332,12 @@ function Thread({
                 }}
               />
             )}
+            <AiPickLine pick={openQ.question.aiPick} reason={openQ.question.aiPickReason} />
             <div className="ai-options">
               {openQ.question.options.map((o) => (
                 <button key={o} type="button" className="btn small" disabled={busy} onClick={() => setPick(o)}>
                   {o}
+                  <AiPickMark on={!!openQ.question!.aiPickReason && openQ.question!.aiPick === o} />
                 </button>
               ))}
               <button type="button" className="btn small ghost" onClick={() => setBox("answer")}>

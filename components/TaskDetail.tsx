@@ -13,6 +13,7 @@ import AutoTextarea from "./AutoTextarea";
 import CommentBody from "./CommentBody";
 import MdToolbar from "./MdToolbar";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
+import { AiPickLine, AiPickMark } from "./AiPick";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
@@ -2202,6 +2203,9 @@ interface OpenQuestion {
   options: string[];
   /** AI が添えた型(#807) */
   hint?: QuestionHintData;
+  /** AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行 */
+  aiPick?: string | null;
+  aiPickReason?: string | null;
   /** クローンの答えの下書き(#1261 の段2) */
   draft?: CloneDraftData;
 }
@@ -2350,6 +2354,7 @@ function QuestionCards({
             <CommentBody text={q.text} />
           </div>
           <QuestionHint hint={q.hint} />
+          <AiPickLine pick={q.aiPick} reason={q.aiPickReason} />
           {q.draft && (
             <CloneDraft
               draft={q.draft}
@@ -2381,6 +2386,7 @@ function QuestionCards({
                     }}
                   >
                     {opt}
+                    <AiPickMark on={!!q.aiPickReason && q.aiPick === opt} />
                     {on && (
                       <span className={`option-confirm ${write ? "writein" : ""}`}>
                         {write ? "下の欄に書いて送る。書かずに送る時は、もう一度押す" : "もう一度押して確定"}
