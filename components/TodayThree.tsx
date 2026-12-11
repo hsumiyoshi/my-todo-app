@@ -8,7 +8,7 @@ import { openTask, patchTask, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
 import { PHONE_MQ } from "./phone";
 import { MOOD_FACES, MOOD_LABELS } from "@/lib/lifelog/model";
-import { dayOf, linksGoal, PICKS, weekLabel, type Goal, type Move, type ThreePick } from "@/lib/todayThree";
+import { BOTTLENECK_REASON, dayOf, linksGoal, PICKS, weekLabel, type Goal, type Move, type ThreePick } from "@/lib/todayThree";
 import type { GoalCandidate, ThreeOverview } from "@/lib/three/overview";
 import { THREE_ADD_EVENT, whoOf, type ThreeAddDetail } from "./planNext";
 
@@ -193,7 +193,7 @@ function Decide({ d, reload, incoming, clearIncoming }: { d: ThreeOverview; relo
               <PickTitle pick={p} />
               <span className="three-meta">
                 {i === 0 && <span className="chip three-top">いちばん大事</span>}
-                {p.reason && <span className="chip">{p.reason}</span>}
+                {p.reason && <span className={`chip${p.reason.startsWith(BOTTLENECK_REASON) ? " chip-neck" : ""}`}>{p.reason}</span>}
                 {themeName(d, p.category) && <span className="chip">{themeName(d, p.category)}</span>}
               </span>
               <GoalLine d={d} pick={p} />
@@ -255,7 +255,7 @@ function ChoiceList({ list, onPick }: { list: ThreePick[]; onPick: (p: ThreePick
         <li key={p.taskId ?? `dump:${p.title}`}>
           <button type="button" className="three-choice" onClick={() => onPick(p)}>
             <span className="three-choice-title">{p.title}</span>
-            {p.reason && <span className="chip">{p.reason}</span>}
+            {p.reason && <span className={`chip${p.reason.startsWith(BOTTLENECK_REASON) ? " chip-neck" : ""}`}>{p.reason}</span>}
           </button>
         </li>
       ))}

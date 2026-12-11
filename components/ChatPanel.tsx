@@ -71,8 +71,36 @@ type ChatItem =
   | { kind: "estimates"; id: number; rows: EstimateRowView[]; applied: boolean; dismissed: boolean; at: string }
   /** 覚える札(#1336) */
   | { kind: "note"; id: number; text: string; why: string; applied: boolean; dismissed: boolean; at: string }
-  /** 秘書長の判断の札(#1336)。verdict は人間の答え(答える前は null) */
-  | { kind: "judgment"; id: number; what: string; pick: string; why: string; verdict: "agreed" | "differed" | null; answer: string | null; at: string };
+  /** 秘書長の判断の札(#1336)。verdict は人間の答え(答える前は null)。chief は、秘書長がアプリから出した今の詰まりへの提案(#1348)の詰まりのタスク */
+  | { kind: "judgment"; id: number; what: string; pick: string; why: string; verdict: "agreed" | "differed" | null; answer: string | null; chief?: TaskRef | null; at: string }
+  /** 秘書長の振り分けの札(#1348)。outcome は答え(答える前は null) */
+  | {
+      kind: "route";
+      id: number;
+      task: TaskRef | null;
+      seq: number;
+      title: string;
+      to: string;
+      toLabel: string;
+      choices?: { to: string; label: string }[];
+      why: string;
+      outcome: ChiefOutcome | null;
+      appliedTo: string | null;
+      answer: string | null;
+      at: string;
+    }
+  /** 秘書長の順番の札(#1348) */
+  | {
+      kind: "order";
+      id: number;
+      rows: { seq: number; title: string; from: number | null; to: number; task: TaskRef | null; result: "set" | "skipped" | null }[];
+      why: string;
+      outcome: ChiefOutcome | null;
+      answer: string | null;
+      at: string;
+    };
+/** 秘書長の振り分けと順番の札の答え(#1348)。direct は任されて秘書長が当てた、wrong はその後に人間が「違う」で戻した */
+type ChiefOutcome = "used" | "edited" | "differed" | "direct" | "wrong";
 /** 秘書長からの質問(#1336。lib/clone/asks.ts の Ask) */
 interface AskView {
   id: number;
@@ -124,6 +152,8 @@ const TOOL_LABEL: Record<string, string> = {
   get_mind: "秘書長の物差しを読んでいます…",
   propose_note: "覚える札を書いています…",
   propose_judgment: "秘書長の判断の札を書いています…",
+  propose_route: "振り分けの札を書いています…",
+  propose_order: "順番の札を書いています…",
 };
 /** 字の数(サーバーと同じく、絵文字も1字に数える) */
 const chars = (s: string) => Array.from(s.trim()).length;
@@ -358,6 +388,14 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       const j = data.judgment as { note?: unknown } | undefined;
       return verdict === "agree" ? "「そのとおり」と伝えました" : j?.note ? "「違う」と伝え、本当はどうするかを覚えました" : "「違う」と伝えました";
     });
+  // 秘書長の振り分けと順番の札(#1348)。「このとおりにする」と「違う」
+  const chiefCard = (id: number, action: "apply" | "differ", opts: { to?: string; text?: string } = {}) =>
+    act(`card-${id}`, `/api/chat/proposals/${id}`, { action, ...opts }, (data) => {
+      const c = data.chief as { outcome?: string; reverted?: boolean; note?: unknown } | undefined;
+      if (action === "apply") return "このとおりにしました";
+      if (c?.outcome === "wrong") return c.reverted ? "元に戻し、任せるのをやめました" : "任せるのをやめました(その後に変えた所は、そのままです)";
+      return c?.note ? "「違う」と伝え、本当はどうするかを覚えました" : "「違う」と伝えました";
+    });
   const answerAsk = (id: number, answer: string) => act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "answer", answer }, () => "答えました。クローンが次から読みます");
   const dismissAsk = (id: number) => act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "dismiss" }, () => null);
 
@@ -432,6 +470,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
                 onDismiss={dismiss}
                 onNote={saveNote}
                 onJudge={judge}
+                onChief={chiefCard}
                 judgeMax={state.chief?.limits.judgeAnswer ?? 300}
               />
             ))}
@@ -456,6 +495,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
             onDismiss={dismiss}
             onNote={saveNote}
             onJudge={judge}
+            onChief={chiefCard}
             judgeMax={state?.chief?.limits.judgeAnswer ?? 300}
           />
         ))}
@@ -546,6 +586,7 @@ function Item({
   onDismiss,
   onNote,
   onJudge,
+  onChief,
   judgeMax,
 }: {
   it: ChatItem;
@@ -558,8 +599,10 @@ function Item({
   onDismiss: (id: number) => void;
   onNote: (id: number) => void;
   onJudge: (id: number, verdict: "agree" | "differ", note?: string) => void;
+  onChief: (id: number, action: "apply" | "differ", opts?: { to?: string; text?: string }) => void;
   judgeMax: number;
 }) {
+  if (it.kind === "route" || it.kind === "order") return <ChiefCard it={it} busy={busy} max={judgeMax} onChief={onChief} />;
   if (it.kind === "human")
     return (
       <div className="ai-msg me ai-chat-msg">
@@ -775,9 +818,11 @@ function JudgmentCard({
   const key = `card-${it.id}`;
   const over = chars(text) > max;
   return (
-    <div className={`ai-chat-card judgment${it.verdict ? " done" : ""}`}>
+    <div className={`ai-chat-card judgment${it.verdict ? " done" : ""}${it.chief ? " from-chief" : ""}`}>
       <div className="ai-chat-card-head">
         <span className="ai-chat-card-tag chief">秘書長の判断</span>
+        {/* 秘書長がアプリから出した、今の詰まりへの提案(#1348)。2回つついても動かない時に出る */}
+        {it.chief && <span className="ai-chat-card-from">今の詰まりへの提案</span>}
         <span className="ai-chat-card-who">{it.what}</span>
       </div>
       <div className="ai-chat-card-title">{it.pick}</div>
@@ -814,6 +859,114 @@ function JudgmentCard({
           <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => setOpen(true)}>
             違う
           </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CHIEF_DONE: Record<ChiefOutcome, string> = {
+  used: "このとおりにしました",
+  edited: "変えて当てました",
+  differed: "「違う」と答えました(変えていません)",
+  direct: "任されているので、秘書長が当てました",
+  wrong: "「違う」で戻し、任せるのをやめました",
+};
+
+/**
+ * 秘書長の振り分けと順番の札(#1348)。「秘書長が決めた」の印を出す。「このとおりにする」は人間の操作。
+ * 「違う」は「本当はどうしますか」の欄を開く(書かなくても送れる。書いた文は決まりになる)。
+ * 任されて秘書長が当てた札にも「違う」を出す。押すと元に戻し、その種類を任せるのをやめる
+ */
+function ChiefCard({
+  it,
+  busy,
+  max,
+  onChief,
+}: {
+  it: Extract<ChatItem, { kind: "route" | "order" }>;
+  busy: Set<string>;
+  max: number;
+  onChief: (id: number, action: "apply" | "differ", opts?: { to?: string; text?: string }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [to, setTo] = useState(it.kind === "route" ? it.to : "");
+  const key = `card-${it.id}`;
+  const over = chars(text) > max;
+  const pending = it.outcome === null;
+  const canDiffer = pending || it.outcome === "direct";
+  return (
+    <div className={`ai-chat-card chief-card ${it.kind}${pending || it.outcome === "direct" ? "" : " done"}`}>
+      <div className="ai-chat-card-head">
+        <span className="ai-chat-card-tag chief">秘書長が決めた</span>
+        <span className="ai-chat-card-who">{it.kind === "route" ? `振り分け #${it.seq}` : "順番"}</span>
+      </div>
+      {it.kind === "route" ? (
+        <>
+          <div className="ai-chat-card-title">{it.title}</div>
+          {pending && it.choices && it.choices.length > 1 ? (
+            <label className="ai-chat-route-to">
+              渡す先
+              <select value={to} onChange={(e) => setTo(e.target.value)} disabled={busy.has(key)}>
+                {it.choices.map((c) => (
+                  <option key={c.to} value={c.to}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="ai-chat-route-to">渡す先: {it.choices?.find((c) => c.to === (it.appliedTo ?? it.to))?.label ?? it.toLabel}</div>
+          )}
+        </>
+      ) : (
+        <ul className="ai-chat-change" aria-label="変わる優先度">
+          {it.rows.map((r) => (
+            <li key={r.seq}>
+              #{r.seq} {r.title}: {r.from === null ? "なし" : `P${r.from}`} → <b>P{r.to}</b>
+              {r.result === "skipped" && <span className="ai-hint">(AI の担当でなくなったので飛ばした)</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="ai-chat-card-why">訳: {it.why}</div>
+      {open ? (
+        <div className="ai-chat-judge-form">
+          <label className="ai-chat-skill-field" htmlFor={`chief-${it.id}`}>
+            <span>本当はどうしますか(書かなくても送れます)</span>
+            <span className={`ai-chat-skill-count${over ? " over" : ""}`}>
+              {chars(text)}/{max}
+            </span>
+          </label>
+          <AutoTextarea id={`chief-${it.id}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="例: 調べ物は事業AI に渡す" minHeight={44} />
+          <div className="ai-chat-actions">
+            <button type="button" className="btn small primary" disabled={busy.has(key) || over} onClick={() => onChief(it.id, "differ", { text })}>
+              「違う」と送る
+            </button>
+            <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => setOpen(false)}>
+              やめる
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="ai-chat-actions">
+          {!pending && <span className="ai-hint">{CHIEF_DONE[it.outcome!]}{it.answer ? `。本当は: ${it.answer}` : ""}</span>}
+          {pending && (
+            <button
+              type="button"
+              className="btn small primary"
+              disabled={busy.has(key)}
+              onClick={() => onChief(it.id, "apply", it.kind === "route" && to !== it.to ? { to } : {})}
+            >
+              このとおりにする
+            </button>
+          )}
+          {canDiffer && (
+            <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => setOpen(true)}>
+              {it.outcome === "direct" ? "違う(戻す)" : "違う"}
+            </button>
+          )}
         </div>
       )}
     </div>

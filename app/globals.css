@@ -1879,6 +1879,40 @@ textarea.title-input {
   color: var(--danger);
   font-weight: 600;
 }
+/* 今の詰まり(#1348): 計画の現在地の頭に出す。詰まりは太く、候補は薄く。つつきの1行は赤 */
+.plan-neck {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.plan-neck .link-btn {
+  margin-left: 0;
+}
+.plan-neck.cand {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.plan-neck-nudge {
+  color: var(--danger);
+  font-weight: 600;
+}
+.plan-neck-solved {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.plan-step-neck {
+  font-size: var(--fs-xs);
+}
+.plan-step-neck-mark {
+  margin-left: 6px;
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  font-weight: 600;
+}
 .plans-strip-head {
   display: inline-flex;
   align-items: center;
@@ -2398,6 +2432,14 @@ textarea.title-input {
   padding: 0.5px 6px;
   white-space: nowrap;
   line-height: 1.5;
+}
+/* 今日の3つの、今の詰まり(#1348)の理由。つつきの1行が付くと長いので、折り返す */
+.chip.chip-neck {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 
 
@@ -17591,6 +17633,30 @@ span.three-title {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+/* #1348: 秘書長の振り分けと順番の札。判断の札と同じ強さで「秘書長が決めた」を出す。答えた後は細くする */
+.ai-chat-card.chief-card {
+  border-width: 2px;
+}
+.ai-chat-card.chief-card.done {
+  border-width: 1px;
+}
+.ai-chat-card-from {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent);
+}
+.ai-chat-route-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.ai-chat-route-to select {
+  min-height: 32px;
+  max-width: 100%;
+  font: inherit;
 }
 /* 秘書長からの質問。はじめは1行にたたみ、開くと1つずつ出す(#1342)。
    欄の中を動かす形をやめた(スマホで欄が画面の半分を取り、選択肢が途中で切れていた) */
