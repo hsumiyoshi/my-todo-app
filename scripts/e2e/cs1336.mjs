@@ -221,6 +221,11 @@ try {
   const asks = chat.locator("section.ai-chat-asks");
   await asks.waitFor({ timeout: 8000 });
   check("3. 窓の上に「秘書長からの質問(2)」", ((await asks.locator(".ai-chat-asks-title").textContent()) ?? "") === "秘書長からの質問(2)", await asks.locator(".ai-chat-asks-title").textContent());
+  // #1342: はじめは1行にたたむ。開くと1つずつ出す(全部を並べると、スマホで欄が画面の半分を取った)
+  check("3. はじめは1行にたたむ(質問の中身は出さない)", (await asks.locator(".ai-chat-ask").count()) === 0);
+  await asks.locator(".ai-chat-asks-bar").click();
+  await asks.locator(".ai-chat-ask").first().waitFor({ timeout: 8000 });
+  check("3. 開くと1つずつ出す(1/2)", (await asks.locator(".ai-chat-ask").count()) === 1 && ((await asks.locator(".ai-chat-asks-pos").textContent()) ?? "") === "1/2", await asks.locator(".ai-chat-asks-pos").textContent());
   const ask1 = asks.locator(".ai-chat-ask", { hasText: ASK1 });
   check("3. 聞く訳を出す", ((await ask1.locator(".ai-chat-ask-why").textContent()) ?? "").includes("家族と出かける日を増やす"));
   await p.screenshot({ path: `${SP}/cs1336-chat-asks-PC.png` });
@@ -340,6 +345,12 @@ try {
   await mc.waitFor({ timeout: 8000 });
   const mAsks = mc.locator("section.ai-chat-asks");
   await mAsks.waitFor({ timeout: 8000 });
+  const foldedH = (await mAsks.boundingBox())?.height ?? 999;
+  check("8. スマホでも、はじめは1行(高さ 60px まで)", foldedH <= 60, String(foldedH));
+  await mAsks.locator(".ai-chat-asks-bar").tap();
+  await mAsks.locator(".ai-chat-ask").first().waitFor({ timeout: 8000 });
+  const nested = await mAsks.evaluate((el) => el.scrollHeight - el.clientHeight);
+  check("8. 開いた欄の中で、さらに動かさない(選択肢が切れない)", nested <= 1, String(nested));
   const inside = await mc.evaluate((el) => {
     const W = window.innerWidth;
     return [...el.querySelectorAll(".ai-chat-asks button, .ai-chat-asks input, .ai-chat-card button")].every((e) => {
