@@ -566,68 +566,77 @@ export interface CloneAnswer {
   wrongAt: string | null;
 }
 
+type CloneAnswerRow = {
+  id: number;
+  at: string;
+  question_id: number;
+  task_id: string;
+  seq: number | null;
+  title: string | null;
+  text: string | null;
+  kind: string;
+  option: string;
+  reason: string;
+  wrong_at: string | null;
+};
+const ANSWER_COLS = sql.raw(
+  "a.id, a.at, a.question_id, a.task_id, t.seq, t.title, q.text, a.kind, a.option, a.reason, a.wrong_at FROM clone_answers a LEFT JOIN tasks t ON t.id = a.task_id LEFT JOIN questions q ON q.id = a.question_id"
+);
+const toCloneAnswer = (r: CloneAnswerRow, aliases: Record<string, string>): CloneAnswer => ({
+  id: r.id,
+  at: r.at,
+  questionId: r.question_id,
+  taskId: r.task_id,
+  seq: r.seq,
+  title: r.title,
+  question: r.text,
+  kind: r.kind,
+  aiLabel: aiDisplayName(r.kind.split("|")[0].replace(/^ai:/, ""), aliases),
+  option: r.option,
+  reason: r.reason,
+  wrongAt: r.wrong_at,
+});
+
 /** クローンが答えた物(新しい順)。画面の「クローンが答えた物」 */
 export function listCloneAnswers(limit = ANSWERS_SHOWN): CloneAnswer[] {
   const aliases = getAiAliases();
   return getDb()
-    .all<{
-      id: number;
-      at: string;
-      question_id: number;
-      task_id: string;
-      seq: number | null;
-      title: string | null;
-      text: string | null;
-      kind: string;
-      option: string;
-      reason: string;
-      wrong_at: string | null;
-    }>(
-      sql`SELECT a.id, a.at, a.question_id, a.task_id, t.seq, t.title, q.text, a.kind, a.option, a.reason, a.wrong_at FROM clone_answers a
-        LEFT JOIN tasks t ON t.id = a.task_id LEFT JOIN questions q ON q.id = a.question_id ORDER BY a.at DESC, a.id DESC LIMIT ${limit}`
-    )
-    .map((r) => ({
-      id: r.id,
-      at: r.at,
-      questionId: r.question_id,
-      taskId: r.task_id,
-      seq: r.seq,
-      title: r.title,
-      question: r.text,
-      kind: r.kind,
-      aiLabel: aiDisplayName(r.kind.split("|")[0].replace(/^ai:/, ""), aliases),
-      option: r.option,
-      reason: r.reason,
-      wrongAt: r.wrong_at,
-    }));
+    .all<CloneAnswerRow>(sql`SELECT ${ANSWER_COLS} ORDER BY a.at DESC, a.id DESC LIMIT ${limit}`)
+    .map((r) => toCloneAnswer(r, aliases));
+}
+
+/** クローンが答えた物を1件。無ければ null */
+export function getCloneAnswer(id: number): CloneAnswer | null {
+  const r = getDb().get<CloneAnswerRow>(sql`SELECT ${ANSWER_COLS} WHERE a.id = ${id}`);
+  return r ? toCloneAnswer(r, getAiAliases()) : null;
 }
 
 /**
  * クローンの答えに、人間が「違う」を押した(#1336)。人間の画面の口(app/api/clone/answers)だけが呼ぶ。
+ * - タスクに人間のコメントを書く。聞いた AI は、返事を待つコメント(needsResponse)として読み、質問し直す
  * - その答えに「違う」の印を付ける。2回目は断る
  * - その種類(AI × 質問)を任せるのをやめる(setKind の disable。入れ直すのは人間)
- * - タスクに人間のコメントを書く。聞いた AI は、返事を待つコメント(needsResponse)として読み、質問し直す
+ * コメントを書けない時(タスクが消えた)は、印も種類も変えずに断る(3つは1つの書き込みで、揃って残すか、どれも残さない)。
  * 答えそのものは取り消さない(クローンの答えは取り消さない、の決まりのまま。直し方をコメントで伝える)
  */
 export function markCloneAnswerWrong(id: number, now = new Date()): CloneAnswer {
   const db = getDb();
   return db.transaction(() => {
-    const row = db.get<{ id: number; question_id: number; task_id: string; kind: string; option: string; wrong_at: string | null }>(
-      sql`SELECT id, question_id, task_id, kind, option, wrong_at FROM clone_answers WHERE id = ${id}`
-    );
+    const row = getCloneAnswer(id);
     if (!row) throw new ValidationError("そのクローンの答えは見つかりませんでした");
-    if (row.wrong_at) throw new ValidationError("この答えには、もう「違う」を伝えてあります");
-    db.run(sql`UPDATE clone_answers SET wrong_at = ${now.toISOString()} WHERE id = ${id}`);
-    setKind(row.kind, "disable", now);
-    const q = db.get<{ text: string }>(sql`SELECT text FROM questions WHERE id = ${row.question_id}`);
-    const head = clip((q?.text ?? "").replace(/\s+/g, " ").trim(), 60);
+    if (row.wrongAt) throw new ValidationError("この答えには、もう「違う」を伝えてあります");
+    const head = clip((row.question ?? "").replace(/\s+/g, " ").trim(), 60);
     const text = [
-      `質問 q${row.question_id}「${head}」に、クローンが「${row.option}」と答えましたが、違います。`,
+      `質問 q${row.questionId}「${head}」に、クローンが「${row.option}」と答えましたが、違います。`,
       "クローンの答えで進めず、もう一度 ask_human で私に聞いてください。",
       "(クローンの画面の「違う」から書きました。この種類の質問は、クローンに任せるのをやめました)",
     ].join("\n");
-    addComment(row.task_id, text, "human");
-    return listCloneAnswers(1000).find((a) => a.id === id)!;
+    if (!addComment(row.taskId, text, "human")) {
+      throw new ValidationError("タスクが見つからないため、AI に聞き直しを頼めませんでした。「違う」の印は付けていません");
+    }
+    db.run(sql`UPDATE clone_answers SET wrong_at = ${now.toISOString()} WHERE id = ${id}`);
+    setKind(row.kind, "disable", now);
+    return getCloneAnswer(id)!;
   });
 }
 

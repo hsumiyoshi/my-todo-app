@@ -15,7 +15,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
-import { READ_LIMIT } from "./reads";
 import { runChatTool, type ToolContext, type ToolOutcome } from "./tools";
 import { judgmentState, type JudgmentCard, type JudgmentState, type NoteCard } from "./store";
 import { hasSecret, isHumanWords, JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_SOURCE_LABEL, NOTE_TEXT_MAX, NOTE_WHY_MAX } from "../clone/chiefRules";
@@ -24,8 +23,14 @@ import { addHumanNote, getNote, hasMoney, listNotes, listWants, oneLine, promptN
 /** 秘書長の道具の名前。lib/chat/tools.ts ではなく、ここで動かす */
 export const CHIEF_TOOL_NAMES: ReadonlySet<string> = new Set(["get_mind", "propose_judgment", "propose_note"]);
 
-/** 「違う」の時に人間が書く「本当はどうするか」の長さの上限(字)。決まりにする時は、決まりの長さで切る */
+/** 「違う」の時に人間が書く「本当はどうするか」の長さの上限(字)。決まりにする時も切らない(あなたの言葉は400字まで) */
 export const JUDGE_ANSWER_MAX = 300;
+
+/**
+ * get_mind の返事の長さの上限(字)。人間の言葉を切らないよう、ほかの読む道具(2万字)より大きくした。
+ * あなたの言葉40件(1件400字と訳)とクローンの決まり20件で、多くて2万5千字ほど。これは止めの網で、ふつうは届かない
+ */
+export const MIND_TEXT_MAX = 60_000;
 
 /** 受付の道具を1つ動かす。秘書長の道具はここで、ほかは lib/chat/tools.ts で動かす */
 export async function runReceptionTool(name: string, input: unknown, ctx: ToolContext = {}): Promise<ToolOutcome> {
@@ -67,7 +72,7 @@ export function mindText(): string {
     lines.push("", "物差しがまだ空です。人間ならどう決めるかを推し量らず、人間に聞いてください。");
   }
   const text = lines.join("\n");
-  return text.length > READ_LIMIT ? `${text.slice(0, READ_LIMIT)}…` : text;
+  return text.length > MIND_TEXT_MAX ? `${text.slice(0, MIND_TEXT_MAX)}…` : text;
 }
 
 // ---- 札の中身を確かめる ----
@@ -87,7 +92,7 @@ function checkLine(raw: unknown, label: string, max: number): string {
 const fields = (input: unknown) => (input && typeof input === "object" ? (input as Record<string, unknown>) : {});
 
 /**
- * 覚える札(propose_note)。同じ文の決まりが採ってある時・同じ文の札をこの返事かこの話でまだ押されずに出している時は断る。
+ * 覚える札(propose_note)。同じ文の決まりがあなたの言葉で採ってある時・同じ文の札をこの返事かこの話でまだ押されずに出している時は断る。
  * 断る時は、受付が直して出し直せるように訳を返す
  */
 function proposeNote(input: unknown, ctx: ToolContext): ToolOutcome {
@@ -107,7 +112,8 @@ function proposeNote(input: unknown, ctx: ToolContext): ToolOutcome {
     );
     if (cards.some((c) => wantKey(c.title) === key)) return no("同じ文の覚える札を、この話でもう出しています(まだ押されていません)。出し直さず、人間が押すのを待ってください。");
   }
-  const twin = listNotes("adopted", 1000).find((n) => wantKey(n.text) === key);
+  // あなたの言葉で覚えている物は断る。クローンの決まりと同じ文なら出す(押すと、人間が確かめた事として出どころを替える)
+  const twin = listNotes("adopted", 1000).find((n) => wantKey(n.text) === key && isHumanWords(n.source));
   if (twin) return no(`もう覚えています(「${clip(twin.text, 60)}」)。同じ札は出しません。`);
   return { content: "覚える札を出しました。人間が押すと覚えます。まだ覚えていません。", isError: false, note };
 }
@@ -178,7 +184,8 @@ export interface JudgmentView {
 
 /**
  * 秘書長の判断の札に答えた。agree = 「そのとおり」、differ = 「違う」(text は「本当はどうするか」。書かなくてもよい)。
- * 「違う」で書いた時は、その文を採った決まりにする(出どころ judgment。訳は「秘書長の判断「…」と違った」)。
+ * 「違う」で書いた時は、その文を切らずに採った決まりにする(出どころ judgment。訳は「秘書長の判断「…」と違った」)。
+ * 書いた文に秘密らしき物があれば断る(お金の額は断らない)。
  * 答えるのは1回だけ。札はタスクを変えない
  */
 export function answerJudgment(id: number, verdict: unknown, text: unknown, now = new Date()): JudgmentView {
@@ -196,6 +203,10 @@ export function answerJudgment(id: number, verdict: unknown, text: unknown, now 
     else {
       const answer = typeof text === "string" ? oneLine(text) : "";
       if (answer.length > JUDGE_ANSWER_MAX) throw new ValidationError(`「本当はどうするか」は${JUDGE_ANSWER_MAX}字までです`);
+      // 書いた文は決まりになり、Claude に送る。秘密は断る。お金の額は断らない(人間の決め方の言葉のため)
+      if (hasSecret(answer)) {
+        throw new ValidationError("パスワード・カード番号・口座番号・鍵らしき物があります。決まりは Claude に送るので、残せません。その所を消して、書き直してください");
+      }
       // 訳の「…」には、何の判断で何を選んだかを入れる(決まりの文だけでは、何の話か分からない事があるため)
       if (answer) note = addHumanNote(answer, `秘書長の判断「${clip(`${p.title} → ${pick}`, NOTE_WHY_MAX - 13)}」と違った`, "judgment", p.id, now);
       next = { why: st.why, verdict: "differed", answer: answer || null, noteId: note?.id ?? null };

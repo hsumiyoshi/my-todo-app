@@ -10,7 +10,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { titleKey } from "../chat/tools";
-import { isHumanWords, noteMark, NOTE_TEXT_MAX, NOTE_WHY_MAX, type NoteSource } from "./chiefRules";
+import { HUMAN_NOTE_TEXT_MAX, isHumanWords, noteMark, NOTE_TEXT_MAX, NOTE_WHY_MAX, type NoteSource } from "./chiefRules";
 
 /** やりたい事の文の長さの上限(字) */
 export const WANT_TEXT_MAX = 80;
@@ -437,16 +437,23 @@ export const noteLine = (n: Pick<Note, "text" | "source" | "why">) => (isHumanWo
 /**
  * 人間が自分で言った事を、採った決まりとして残す(#1336)。受付の覚える札・秘書長の質問への答え・秘書長の判断の「違う」。
  * 人間の言葉なので、案にせず、すぐ採った決まりにする(行を作るのは人間。created_by = 'human')。
- * 文と訳は1行にそろえ、長い分は切る。同じ文の決まりが採ってあれば、作らずにそれを返す
+ * 文は1行にそろえるが、切らない(人間の言葉の終わりを落とさない)。HUMAN_NOTE_TEXT_MAX を越える時は断る。
+ * 訳はアプリか受付が書いた物なので、訳の長さで切る。
+ * 同じ文の決まりが採ってある時は、作らない。それがクローンの決まりなら、人間が確かめた事として、出どころと訳を人間の言葉に替える
  */
 export function addHumanNote(text: string, why: string, source: NoteSource, sourceId: number | null, now = new Date()): Note {
   if (!isHumanWords(source)) throw new ValidationError("人間の言葉の出どころではありません");
-  const t = clipLine(text, NOTE_TEXT_MAX);
+  const t = oneLine(text);
   const w = clipLine(why, NOTE_WHY_MAX);
   if (!t || !w) throw new ValidationError("覚える文と訳を書いてください");
-  const twin = listNotes("adopted", 1000).find((n) => wantKey(n.text) === wantKey(t));
-  if (twin) return twin;
+  if (t.length > HUMAN_NOTE_TEXT_MAX) throw new ValidationError(`覚える文は${HUMAN_NOTE_TEXT_MAX}字までです`);
   const at = now.toISOString();
+  const twin = listNotes("adopted", 1000).find((n) => wantKey(n.text) === wantKey(t));
+  if (twin && isHumanWords(twin.source)) return twin;
+  if (twin) {
+    getDb().run(sql`UPDATE clone_notes SET source = ${source}, source_id = ${sourceId}, why = ${w}, updated_at = ${at} WHERE id = ${twin.id}`);
+    return getNote(twin.id)!;
+  }
   const id = Number(
     getDb().get<{ id: number }>(sql`INSERT INTO clone_notes (text, why, status, source, source_id, run_id, created_by, created_at, updated_at)
       VALUES (${t}, ${w}, 'adopted', ${source}, ${sourceId}, NULL, 'human', ${at}, ${at}) RETURNING id`)!.id

@@ -9,6 +9,13 @@
 export const NOTE_TEXT_MAX = 120;
 export const NOTE_WHY_MAX = 120;
 
+/**
+ * 人間が自分で言った決まり(あなたの言葉)の文の長さの上限(字)。人間の言葉は切らない(#1336 のレビュー)。
+ * 秘書長の質問への答え(300字)と問いの頭、判断の「違う」で書いた文(300字)が入る長さにした。
+ * 受付が書く覚える札の文は、クローンの決まりと同じ NOTE_TEXT_MAX のまま
+ */
+export const HUMAN_NOTE_TEXT_MAX = 400;
+
 /** 秘書長の判断の札の長さの上限(字)。決める事・選ぶ物・訳 */
 export const JUDGE_WHAT_MAX = 80;
 export const JUDGE_PICK_MAX = 120;

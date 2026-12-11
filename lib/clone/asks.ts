@@ -14,7 +14,7 @@ import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
-import { hasSecret, NOTE_TEXT_MAX } from "./chiefRules";
+import { hasSecret, HUMAN_NOTE_TEXT_MAX } from "./chiefRules";
 import { addHumanNote, clipLine, hasMoney, listNotes, listWants, oneLine, wantKey } from "./store";
 import { REPORT_ACTION_LABEL } from "./outcome";
 
@@ -169,13 +169,13 @@ function askedAbout(): Set<string> {
 
 /**
  * 人間がクローンや秘書長と違う物を選んだ物のうち、まだ聞いていない物(新しい順に ASK_DIFFS_READ 件)。
+ * 聞いた物は、数を絞る前に SQL で外す(先に絞ると、聞いた物が枠を埋め、まだ聞いていない古い物が隠れる)
  * - クローンの下書きと違う答え(直して送った・ほかの答え。lib/clone/outcome.ts)
  * - 秘書長の判断の札に「違う」と答えた物(受付の札。lib/chat/chief.ts)
  */
 export function askDiffs(now = new Date()): AskDiff[] {
   const db = getDb();
   const since = new Date(now.getTime() - ASK_DIFF_DAYS * 86_400_000).toISOString();
-  const asked = askedAbout();
   const aliases = getAiAliases();
   const drafts = db.all<{
     id: number;
@@ -192,12 +192,13 @@ export function askDiffs(now = new Date()): AskDiff[] {
     sql`SELECT d.id, d.target_kind, d.ai, d.draft, d.status, d.human_choice, d.resolved_at, t.seq, t.title, q.text AS qtext
       FROM clone_drafts d LEFT JOIN tasks t ON t.id = d.task_id
       LEFT JOIN questions q ON d.target_kind = 'question' AND q.id = CAST(d.target_id AS INTEGER)
-      WHERE d.status IN ('edited', 'other') AND d.resolved_at >= ${since} ORDER BY d.resolved_at DESC, d.id DESC LIMIT ${ASK_DIFFS_READ * 3}`
+      WHERE d.status IN ('edited', 'other') AND d.resolved_at >= ${since}
+        AND NOT EXISTS (SELECT 1 FROM clone_asks k WHERE k.about = 'draft:' || d.id)
+      ORDER BY d.resolved_at DESC, d.id DESC LIMIT ${ASK_DIFFS_READ}`
   );
   const out: Omit<AskDiff, "n">[] = [];
   for (const d of drafts) {
     const about = `draft:${d.id}`;
-    if (asked.has(about)) continue;
     let body: Record<string, unknown> = {};
     try {
       const v = JSON.parse(d.draft);
@@ -222,11 +223,11 @@ export function askDiffs(now = new Date()): AskDiff[] {
   const judgments = db.all<{ id: number; title: string; description: string | null; changes: string | null; applied_at: string }>(
     sql`SELECT id, title, description, changes, applied_at FROM chat_proposals
       WHERE kind = 'judgment' AND applied_at IS NOT NULL AND applied_at >= ${since} AND json_valid(changes) AND json_extract(changes, '$.verdict') = 'differed'
-      ORDER BY applied_at DESC, id DESC LIMIT ${ASK_DIFFS_READ * 3}`
+        AND NOT EXISTS (SELECT 1 FROM clone_asks k WHERE k.about = 'judgment:' || chat_proposals.id)
+      ORDER BY applied_at DESC, id DESC LIMIT ${ASK_DIFFS_READ}`
   );
   for (const j of judgments) {
     const about = `judgment:${j.id}`;
-    if (asked.has(about)) continue;
     let answer = "";
     try {
       answer = String((JSON.parse(j.changes ?? "{}") as { answer?: unknown }).answer ?? "");
@@ -342,15 +343,22 @@ export function proposeAsks(items: unknown[], diffs: AskDiff[], runId: number | 
 // ---- 人間が答える・今は答えない ----
 
 /**
- * 答えから作る決まりの文(「問い → 答え」)。決まりの長さ(NOTE_TEXT_MAX)に収める。
- * 答えは残し、問いを短くする(問いは ASK_NOTE_Q_MIN 字までは残す)
+ * 答えから作る決まりの文(「問い → 答え」)。人間の答えは切らずに、全部残す(#1336 のレビュー)。
+ * 切るのは問いだけ。あなたの言葉の長さ(HUMAN_NOTE_TEXT_MAX)の残りに収め、問いは ASK_NOTE_Q_MIN 字までは残す
  */
 export function askNoteText(question: string, answer: string): string {
   const a = oneLine(answer);
   const q = oneLine(question);
-  const room = NOTE_TEXT_MAX - a.length - " → ".length;
+  const room = HUMAN_NOTE_TEXT_MAX - a.length - " → ".length;
   const head = q.length <= room ? q : clipLine(q, Math.max(room, ASK_NOTE_Q_MIN));
-  return clipLine(`${head} → ${a}`, NOTE_TEXT_MAX);
+  return `${head} → ${a}`;
+}
+
+/** 人間の答えに、秘密らしき物があるか。あれば、人間に見せる断りの文。お金の額は断らない(人間の決め方の言葉のため) */
+export function secretRefusal(answer: string): string | null {
+  return hasSecret(answer)
+    ? "パスワード・カード番号・口座番号・鍵らしき物があります。決まりは Claude に送るので、残せません。その所を消して、書き直してください"
+    : null;
 }
 
 /**
@@ -367,6 +375,8 @@ export function answerAsk(id: number, raw: unknown, now = new Date()): Ask {
     const answer = typeof raw === "string" ? oneLine(raw) : "";
     if (!answer) throw new ValidationError("選択肢を押すか、答えを書いてください");
     if (answer.length > ASK_ANSWER_MAX) throw new ValidationError(`答えは${ASK_ANSWER_MAX}字までです`);
+    const secret = secretRefusal(answer);
+    if (secret) throw new ValidationError(secret);
     const note = addHumanNote(askNoteText(a.text, answer), ASK_NOTE_WHY, "answer", a.id, now);
     db.run(sql`UPDATE clone_asks SET status = 'answered', answer = ${answer}, answered_at = ${now.toISOString()}, note_id = ${note.id} WHERE id = ${id}`);
     return getAsk(id)!;
