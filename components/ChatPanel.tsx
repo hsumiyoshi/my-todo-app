@@ -820,9 +820,14 @@ function JudgmentCard({
   );
 }
 
+/** 秘書長からの質問の欄を開いたままにするか(端末に覚える。#1342) */
+const ASKS_OPEN_KEY = "chief-asks-open";
+
 /**
- * 秘書長からの質問(#1336)。クローンが、あなたの決め方で分からない所を聞く(1日に3つまで)。窓の上にまとめて出す。
- * 選択肢を押すか、書いて答える。答えは決まりになり、クローンと受付が次から読む。「今は答えない」で閉じる(決まりは作らない)
+ * 秘書長からの質問(#1336)。クローンが、あなたの決め方で分からない所を聞く(1日に3つまで)。窓の上に出す。
+ * 選択肢を押すか、書いて答える。答えは決まりになり、クローンと受付が次から読む。「今は答えない」で閉じる(決まりは作らない)。
+ * はじめは1行にたたむ。開くと、1つずつ出す(#1342)。前は全部を並べて欄の中を動かしたので、スマホでは欄が画面の半分を取り、
+ * 選択肢が途中で切れて「見づらすぎる」と言われた
  */
 function AsksBox({
   asks,
@@ -837,22 +842,60 @@ function AsksBox({
   onAnswer: (id: number, answer: string) => void;
   onDismiss: (id: number) => void;
 }) {
-  const [folded, setFolded] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    try {
+      setOpen(localStorage.getItem(ASKS_OPEN_KEY) === "1");
+    } catch {
+      // 覚えられない端末は、たたんだまま
+    }
+  }, []);
+  const toggle = (v: boolean) => {
+    setOpen(v);
+    try {
+      if (v) localStorage.setItem(ASKS_OPEN_KEY, "1");
+      else localStorage.removeItem(ASKS_OPEN_KEY);
+    } catch {
+      // 覚えられなくても、その場は開け閉めできる
+    }
+  };
+  const i = Math.min(at, asks.length - 1);
+  const ask = asks[i];
+  if (!open) {
+    return (
+      <section className="ai-chat-asks folded" aria-label="秘書長からの質問">
+        <button type="button" className="ai-chat-asks-bar" aria-expanded={false} onClick={() => toggle(true)}>
+          <span className="ai-chat-asks-title">秘書長からの質問({asks.length})</span>
+          <span className="ai-chat-asks-open">開く</span>
+        </button>
+      </section>
+    );
+  }
   return (
     <section className="ai-chat-asks" aria-label="秘書長からの質問">
       <div className="ai-chat-asks-head">
         <h3 className="ai-chat-asks-title">秘書長からの質問({asks.length})</h3>
-        <button type="button" className="btn small" aria-expanded={!folded} onClick={() => setFolded((v) => !v)}>
-          {folded ? "開く" : "たたむ"}
+        {asks.length > 1 && (
+          <span className="ai-chat-asks-pager">
+            <button type="button" className="btn small ghost" aria-label="前の質問" disabled={i === 0} onClick={() => setAt(i - 1)}>
+              ‹
+            </button>
+            <span className="ai-chat-asks-pos">
+              {i + 1}/{asks.length}
+            </span>
+            <button type="button" className="btn small ghost" aria-label="次の質問" disabled={i >= asks.length - 1} onClick={() => setAt(i + 1)}>
+              ›
+            </button>
+          </span>
+        )}
+        <button type="button" className="btn small ghost" aria-expanded onClick={() => toggle(false)}>
+          たたむ
         </button>
       </div>
-      {!folded && (
-        <ul className="ai-chat-asks-list">
-          {asks.map((a) => (
-            <AskItem key={a.id} ask={a} max={max} busy={busy.has(`ask-${a.id}`)} onAnswer={onAnswer} onDismiss={onDismiss} />
-          ))}
-        </ul>
-      )}
+      <ul className="ai-chat-asks-list">
+        <AskItem key={ask.id} ask={ask} max={max} busy={busy.has(`ask-${ask.id}`)} onAnswer={onAnswer} onDismiss={onDismiss} />
+      </ul>
     </section>
   );
 }
