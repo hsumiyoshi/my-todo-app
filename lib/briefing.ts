@@ -8,6 +8,7 @@ import { STATUS_LABEL_JA } from "./labels";
 import { reportRulesMarkdown } from "./reportRules";
 import { STEPS_LABEL, stepsNumbered } from "./stepRules";
 import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
+import { bottleneckOfTask, resolveFinished } from "./chief/bottleneck";
 
 function line(label: string, value: string | null | undefined): string {
   return value ? `- ${label}: ${value}\n` : "";
@@ -27,6 +28,10 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   if (archiveRequestPending(id)) {
     md += `> ⚠ 最新の回答は、人間が片付けを望んだ可能性があります。着手せず、ask_human で「Archive する」「続ける」を聞き直してください\n\n`;
   }
+  // 今の詰まり(#1348)。人間が計画ごとに決めた、先に解く段
+  resolveFinished();
+  const neck = bottleneckOfTask(id);
+  if (neck) md += `> このタスクは、計画「${neck.planTitle}」の今の詰まりです(人間が決めた)。計画の中で、先に進める段です\n\n`;
   md += line("ステータス", STATUS_LABEL_JA[task.status] ?? task.status);
   md += line("締切", task.dueDate);
   md += line("優先度", task.priority !== null ? `P${task.priority}` : null);
@@ -125,7 +130,8 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     md += `\n## 直近のコメント(新しい順・全文)\n`;
     for (const c of others) {
       const body = c.text.length > 600 ? `${c.text.slice(0, 600)}…` : c.text;
-      md += `### [${c.actor}]\n${body}\n`;
+      // 秘書長(#1348)のコメントは、人間の指示ではない。聞かれた事には add_comment で返す
+      md += `### [${c.actor === "chief" ? "秘書長(人間のコメントではない。聞かれた事は add_comment で返す)" : c.actor}]\n${body}\n`;
     }
   }
 

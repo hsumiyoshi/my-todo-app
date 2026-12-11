@@ -11,6 +11,8 @@
  *   タスクの札と直す札にも、見積もりを1つ添えられる(#1245。estimate_min)
  *   覚える札(#1336。kind=note)は、押すと人間の言葉として、クローンの採った決まりになる(lib/chat/chief.ts)
  *   秘書長の判断の札(#1336。kind=judgment)は、人間が「そのとおり」「違う」で答える。何も変えない(lib/chat/chief.ts)
+ *   振り分けの札(#1348。kind=route)・順番の札(kind=order)は、人間が「このとおりにする」か「違う」で答える(lib/chief/cards.ts)
+ *   秘書長がアプリから出す札(#1348。今の詰まりへの提案)は、発言に付けず message_id = 0 で残す。話が替わる時は、新しい話へ移す
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
  * - 人間の発言に添えた写真(#1177)は chat_images。決まりは lib/chat/images.ts
  */
@@ -78,7 +80,7 @@ interface PropRow {
   dismissed_at: string | null;
   told_at: string | null;
   created_at: string;
-  kind: "create" | "update" | "skill" | "estimates" | "note" | "judgment";
+  kind: "create" | "update" | "skill" | "estimates" | "note" | "judgment" | "route" | "order";
   target_task_id: string | null;
   changes: string | null;
   applied_at: string | null;
@@ -133,6 +135,8 @@ export function conversationForTurn(now = new Date(), promptHash: string | null 
   }
   const at = now.toISOString();
   const r = db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at, prompt_hash) VALUES (${at}, ${at}, ${promptHash}) RETURNING id`);
+  // 秘書長がアプリから出した札(#1348)で、まだ答えの無い物は、新しい話へ移す(閉じた話に残すと、画面から消える)
+  if (open) db.run(sql`UPDATE chat_proposals SET conversation_id = ${r!.id} WHERE conversation_id = ${open.id} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
   return { id: r!.id, rolled };
 }
 
@@ -462,6 +466,126 @@ export function judgmentState(changes: string | null): JudgmentState {
   }
 }
 
+/**
+ * 秘書長の判断の札の changes に足す、アプリから出した印(#1348)。今の詰まりへの提案の札にだけ付く
+ */
+export interface ChiefJudgmentMeta {
+  source: "chief";
+  bottleneckId: number;
+  taskId: string;
+}
+
+/**
+ * 秘書長がアプリから、判断の札を出す(#1348。今の詰まりへの提案)。受付の返事に付けず message_id = 0 で残す。
+ * 開いている話が無ければ、新しい話を作る。決まり文の印は、人間の次の話しかけで付く(lib/chat/store.ts の conversationForTurn)
+ */
+export function addChiefJudgment(j: JudgmentCard, meta: Omit<ChiefJudgmentMeta, "source">, now = new Date()): number {
+  const db = getDb();
+  return db.transaction(() => {
+    const at = now.toISOString();
+    const convId = openConversation()?.id ?? db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at) VALUES (${at}, ${at}) RETURNING id`)!.id;
+    const state: JudgmentState & ChiefJudgmentMeta = { why: j.why, source: "chief", ...meta };
+    return db.get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, target_task_id, changes, created_at)
+      VALUES (${convId}, 0, ${j.what}, ${j.pick}, ${"human"}, ${"judgment"}, ${meta.taskId}, ${JSON.stringify(state)}, ${at}) RETURNING id`)!.id;
+  });
+}
+
+/** 判断の札が、秘書長がアプリから出した物か(#1348) */
+const chiefMeta = (changes: string | null): ChiefJudgmentMeta | null => {
+  try {
+    const v = JSON.parse(changes ?? "{}") as Partial<ChiefJudgmentMeta>;
+    return v.source === "chief" && typeof v.bottleneckId === "number" && typeof v.taskId === "string" ? (v as ChiefJudgmentMeta) : null;
+  } catch {
+    return null;
+  }
+};
+
+// ---- 振り分けと順番の札(#1348) ----
+
+/** 振り分けの札で渡せる先。人間には渡さない(人間に戻すのは人間が決める) */
+export const ROUTE_TO = ["business", "private", "dev"] as const;
+export type RouteTo = (typeof ROUTE_TO)[number];
+
+/**
+ * 札の答え。used = そのまま当てた、edited = 渡す先を変えて当てた、differed = 「違う」と答えた、
+ * direct = 任せた種類なので秘書長が当てた、wrong = 秘書長が当てた後に、人間が「違う」と言って戻した
+ */
+export type ChiefOutcome = "used" | "edited" | "differed" | "direct" | "wrong";
+
+/** 振り分けの札。Inbox の物か、担当の AI が決まっていない物を、どの AI に渡すか */
+export interface RouteCard {
+  taskId: string;
+  seq: number;
+  title: string;
+  to: RouteTo;
+  /** 札を出した時の担当と状態(当てた後に「違う」で戻す時の元) */
+  from: { assigneeType: string; assigneeId: string | null; status: string; project: string | null };
+  why: string;
+}
+/** 振り分けの札の changes(JSON) */
+export interface RouteState extends Omit<RouteCard, "taskId" | "title"> {
+  outcome?: ChiefOutcome;
+  /** 当てた時の渡した先・担当の名前・状態・持ち場(戻す時に、今もこの値かを見る) */
+  applied?: { to: RouteTo; assigneeId: string; status: string; project: string | null };
+  answer?: string | null;
+  noteId?: number | null;
+  wrongAt?: string | null;
+}
+
+/** 順番の札の1行。from は札を出した時の優先度(無ければ null)。result は当てた後だけ */
+export interface OrderItem {
+  taskId: string;
+  seq: number;
+  title: string;
+  from: number | null;
+  to: number;
+  result?: "set" | "skipped";
+}
+export interface OrderCard {
+  items: OrderItem[];
+  why: string;
+}
+export interface OrderState extends OrderCard {
+  outcome?: ChiefOutcome;
+  answer?: string | null;
+  noteId?: number | null;
+  wrongAt?: string | null;
+}
+
+export function routeState(changes: string | null): RouteState {
+  try {
+    return JSON.parse(changes ?? "{}") as RouteState;
+  } catch {
+    return { seq: 0, to: "business", from: { assigneeType: "human", assigneeId: null, status: "inbox", project: null }, why: "" };
+  }
+}
+export function orderState(changes: string | null): OrderState {
+  try {
+    const v = JSON.parse(changes ?? "{}") as Partial<OrderState>;
+    return { items: Array.isArray(v.items) ? v.items : [], why: typeof v.why === "string" ? v.why : "", ...v } as OrderState;
+  } catch {
+    return { items: [], why: "" };
+  }
+}
+
+/** 振り分けの札を残す。題名は title、訳は description、渡す先は assignee、元と答えは changes */
+export function addRouteProposal(convId: number, messageId: number, c: RouteCard, now = new Date()): number {
+  const state: RouteState = { seq: c.seq, to: c.to, from: c.from, why: c.why };
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, target_task_id, changes, created_at)
+    VALUES (${convId}, ${messageId}, ${c.title}, ${c.why}, ${c.to}, ${"route"}, ${c.taskId}, ${JSON.stringify(state)}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+/** 順番の札を残す。行と答えは changes、訳は description */
+export function addOrderProposal(convId: number, messageId: number, c: OrderCard, now = new Date()): number {
+  const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, changes, created_at)
+    VALUES (${convId}, ${messageId}, ${`順番 ${c.items.length}件`}, ${c.why}, ${"human"}, ${"order"}, ${JSON.stringify(c)}, ${now.toISOString()}) RETURNING id`);
+  return r!.id;
+}
+
+/** 優先度の名前(P0 がいちばん先) */
+export const priorityText = (p: number | null) => (p === null ? "なし" : `P${p}`);
+
 function proposalRow(id: number): PropRow | null {
   return getDb().get<PropRow>(sql`SELECT * FROM chat_proposals WHERE id = ${id}`) ?? null;
 }
@@ -483,6 +607,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     if (p.kind === "estimates") throw new ValidationError("見積もりの札です。付けるには estimates を送ってください");
     if (p.kind === "note") throw new ValidationError("覚える札です。覚えるには note を送ってください");
     if (p.kind === "judgment") throw new ValidationError("秘書長の判断の札です。agree か differ で答えてください");
+    if (p.kind === "route" || p.kind === "order") throw new ValidationError("秘書長の札です。apply か differ で答えてください");
     if (p.task_id) {
       const t = getTask(p.task_id);
       if (t) return t;
@@ -518,6 +643,8 @@ export function dismissProposal(id: number, now = new Date()): void {
   if (p.task_id) throw new ValidationError("もうタスクにした札です");
   // 秘書長の判断の札(#1336)は外さない。「そのとおり」か「違う」で答える
   if (p.kind === "judgment") throw new ValidationError("秘書長の判断の札は外せません。「そのとおり」か「違う」で答えてください");
+  // 振り分けと順番の札(#1348)も外さない。「このとおりにする」か「違う」で答える(任せるかを数えるため)
+  if (p.kind === "route" || p.kind === "order") throw new ValidationError("秘書長の札は外せません。「このとおりにする」か「違う」で答えてください");
   if (p.kind === "note" && p.applied_at) throw new ValidationError("もう覚えた札です");
   if (p.applied_at) throw new ValidationError(p.kind === "skill" ? "もう登録した札です" : p.kind === "estimates" ? "もう見積もりを付けた札です" : "もう直した札です");
   if (!p.dismissed_at) getDb().run(sql`UPDATE chat_proposals SET dismissed_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
@@ -585,6 +712,26 @@ function estimatesDecision(rows: EstimateRow[], applied: boolean): string {
   return parts.join("");
 }
 
+/** 振り分けと順番の札(#1348)が、どうなったか */
+function chiefCardDecision(p: PropRow): string {
+  if (p.kind === "route") {
+    const st = routeState(p.changes);
+    const head = `振り分けの札(#${st.seq} → ${assigneeLabel(st.to)})は、`;
+    if (st.outcome === "wrong") return `${head}秘書長が渡した後に、人間が「違う」と言って戻しました。振り分けを任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+    if (st.outcome === "differed") return `${head}人間が「違う」と答えました(渡していません)。${st.answer ? `本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : ""}`;
+    if (st.outcome === "direct") return `${head}任されているので、秘書長として渡しました。`;
+    const to = st.applied?.to ?? st.to;
+    return st.outcome === "edited" ? `${head}人間が渡す先を${assigneeLabel(to)}に変えて渡しました。` : `${head}人間が押して渡しました。`;
+  }
+  const st = orderState(p.changes);
+  const rows = st.items.map((i) => `#${i.seq} ${priorityText(i.from)} → ${priorityText(i.to)}`).join("・");
+  const head = `順番の札(${clip(rows, 120)})は、`;
+  if (st.outcome === "wrong") return `${head}秘書長が当てた後に、人間が「違う」と言って戻しました。順番を任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+  if (st.outcome === "differed") return `${head}人間が「違う」と答えました(変えていません)。${st.answer ? `本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : ""}`;
+  const skipped = st.items.filter((i) => i.result === "skipped").map((i) => `#${i.seq}`);
+  return `${head}${st.outcome === "direct" ? "任されているので、秘書長として当てました。" : "人間が押して当てました。"}${skipped.length ? `AI の担当でなくなっていた ${skipped.join("・")} は飛ばしました。` : ""}`;
+}
+
 /** 秘書長の判断の札(#1336)に、人間がどう答えたか */
 function judgmentDecision(p: PropRow): string {
   const st = judgmentState(p.changes);
@@ -603,6 +750,14 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
   const props = db.all<PropRow>(
     sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} AND told_at IS NULL AND (task_id IS NOT NULL OR dismissed_at IS NOT NULL OR applied_at IS NOT NULL) ORDER BY id`
   );
+  // 秘書長がアプリから出した札(#1348)。答える前に、出した事を1回だけ伝える(人間が札の事を受付に聞いても答えられるように)
+  const fromChief = db.all<PropRow>(
+    sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} AND message_id = 0 AND told_at IS NULL AND applied_at IS NULL AND dismissed_at IS NULL ORDER BY id`
+  );
+  for (const p of fromChief) {
+    db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
+    out.push(`秘書長(アプリ)が、今の詰まりへの判断の札を出しました:「${clip(p.title, 60)}」→「${clip(p.description ?? "", 80)}」。人間が答えたら伝えます。`);
+  }
   for (const p of props) {
     db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
     if (p.kind === "update") {
@@ -624,6 +779,10 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
     }
     if (p.kind === "judgment") {
       out.push(judgmentDecision(p));
+      continue;
+    }
+    if (p.kind === "route" || p.kind === "order") {
+      out.push(chiefCardDecision(p));
       continue;
     }
     const t = p.task_id ? getTask(p.task_id) : null;
@@ -719,6 +878,35 @@ export type ChatItem =
       why: string;
       verdict: "agreed" | "differed" | null;
       answer: string | null;
+      /** 秘書長がアプリから出した、今の詰まりへの提案の札(#1348)。詰まりのタスク */
+      chief: TaskRef | null;
+      at: string;
+    }
+  | {
+      /** 振り分けの札(#1348)。秘書長が決めた印を出す。outcome は答え(答える前は null) */
+      kind: "route";
+      id: number;
+      task: TaskRef | null;
+      seq: number;
+      title: string;
+      to: RouteTo;
+      toLabel: string;
+      /** 押す前に、渡す先を選び直せる(変えて当てると edited) */
+      choices: { to: RouteTo; label: string }[];
+      why: string;
+      outcome: ChiefOutcome | null;
+      appliedTo: RouteTo | null;
+      answer: string | null;
+      at: string;
+    }
+  | {
+      /** 順番の札(#1348)。行は「#番号 題名: P3 → P1」 */
+      kind: "order";
+      id: number;
+      rows: { seq: number; title: string; from: number | null; to: number; task: TaskRef | null; result: "set" | "skipped" | null }[];
+      why: string;
+      outcome: ChiefOutcome | null;
+      answer: string | null;
       at: string;
     };
 
@@ -736,6 +924,101 @@ export function assistantText(content: unknown[]): string {
     .trim();
 }
 
+/** 札1枚を、画面の項目にする */
+function propItems(p: PropRow): ChatItem[] {
+  const at = p.created_at;
+  if (p.kind === "note") return [{ kind: "note", id: p.id, text: p.title, why: p.description ?? "", applied: !!p.applied_at, dismissed: !!p.dismissed_at, at }];
+  if (p.kind === "judgment") {
+    const st = judgmentState(p.changes);
+    const meta = chiefMeta(p.changes);
+    return [{ kind: "judgment", id: p.id, what: p.title, pick: p.description ?? "", why: st.why, verdict: st.verdict ?? null, answer: st.answer ?? null, chief: meta ? ref(meta.taskId) : null, at }];
+  }
+  if (p.kind === "route") {
+    const st = routeState(p.changes);
+    return [
+      {
+        kind: "route",
+        id: p.id,
+        task: ref(p.target_task_id),
+        seq: st.seq,
+        title: p.title,
+        to: st.to,
+        toLabel: assigneeLabel(st.to),
+        choices: ROUTE_TO.map((to) => ({ to, label: assigneeLabel(to) })),
+        why: p.description ?? st.why ?? "",
+        outcome: st.outcome ?? null,
+        appliedTo: st.applied?.to ?? null,
+        answer: st.answer ?? null,
+        at,
+      },
+    ];
+  }
+  if (p.kind === "order") {
+    const st = orderState(p.changes);
+    return [
+      {
+        kind: "order",
+        id: p.id,
+        rows: st.items.map((i) => ({ seq: i.seq, title: i.title, from: i.from, to: i.to, task: ref(i.taskId), result: i.result ?? null })),
+        why: p.description ?? st.why,
+        outcome: st.outcome ?? null,
+        answer: st.answer ?? null,
+        at,
+      },
+    ];
+  }
+  if (p.kind === "skill") {
+    const c = JSON.parse(p.changes ?? "{}") as { oldSteps?: string | null };
+    return [{ kind: "skill", id: p.id, name: p.title, steps: p.description ?? "", oldSteps: c.oldSteps ?? null, applied: !!p.applied_at, dismissed: !!p.dismissed_at, at }];
+  }
+  if (p.kind === "estimates") {
+    return [
+      {
+        kind: "estimates",
+        id: p.id,
+        rows: estimateRows(p).map((r) => ({ seq: r.seq, title: r.title, minutes: r.minutes, task: ref(r.taskId), result: r.result ?? null, had: r.had ?? null })),
+        applied: !!p.applied_at,
+        dismissed: !!p.dismissed_at,
+        at,
+      },
+    ];
+  }
+  if (p.kind === "update") {
+    const c = JSON.parse(p.changes ?? "{}") as { seq?: number; lines?: ChangeLine[] };
+    return [
+      {
+        kind: "change",
+        id: p.id,
+        task: ref(p.target_task_id),
+        seq: c.seq ?? null,
+        title: p.title,
+        lines: c.lines ?? [],
+        comment: p.description,
+        applied: !!p.applied_at,
+        dismissed: !!p.dismissed_at,
+        at,
+      },
+    ];
+  }
+  return [
+    {
+      kind: "proposal",
+      id: p.id,
+      title: p.title,
+      description: p.description,
+      assignee: p.assignee,
+      assigneeLabel: assigneeLabel(p.assignee),
+      scheduledDate: p.scheduled_date,
+      dueDate: p.due_date,
+      task: ref(p.task_id),
+      dismissed: !!p.dismissed_at,
+      photos: photoCount(p.photo_message_id),
+      estimateMin: cardEstimate(p),
+      at,
+    },
+  ];
+}
+
 export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[] {
   const db = getDb();
   const msgs = db.all<MsgRow>(sql`SELECT * FROM chat_messages WHERE conversation_id = ${convId} ORDER BY id`);
@@ -744,7 +1027,13 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
   for (const p of props) byMsg.set(p.message_id, [...(byMsg.get(p.message_id) ?? []), p]);
   const images = chatImagesOf(msgs.filter((m) => m.role === "user" && m.text != null).map((m) => m.id));
   const items: ChatItem[] = [];
+  // 秘書長がアプリから出した札(#1348。message_id = 0)は、出した時刻の所に置く
+  const loose = props.filter((p) => p.message_id === 0);
+  const placeLoose = (before: string | null) => {
+    while (loose.length && (before === null || loose[0].created_at <= before)) items.push(...propItems(loose.shift()!));
+  };
   for (const m of msgs) {
+    placeLoose(m.created_at);
     if (m.role === "user") {
       // 道具の結果だけの発言(text が null)は出さない
       if (m.text != null) items.push({ kind: "human", id: m.id, text: m.text, at: m.created_at, task: ref(m.task_id), images: images.get(m.id) ?? [] });
@@ -752,74 +1041,9 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
       const text = assistantText(JSON.parse(m.content) as unknown[]);
       if (text) items.push({ kind: "ai", id: m.id, text, at: m.created_at });
     }
-    for (const p of byMsg.get(m.id) ?? []) {
-      if (p.kind === "note") {
-        items.push({ kind: "note", id: p.id, text: p.title, why: p.description ?? "", applied: !!p.applied_at, dismissed: !!p.dismissed_at, at: p.created_at });
-        continue;
-      }
-      if (p.kind === "judgment") {
-        const st = judgmentState(p.changes);
-        items.push({ kind: "judgment", id: p.id, what: p.title, pick: p.description ?? "", why: st.why, verdict: st.verdict ?? null, answer: st.answer ?? null, at: p.created_at });
-        continue;
-      }
-      if (p.kind === "skill") {
-        const c = JSON.parse(p.changes ?? "{}") as { oldSteps?: string | null };
-        items.push({
-          kind: "skill",
-          id: p.id,
-          name: p.title,
-          steps: p.description ?? "",
-          oldSteps: c.oldSteps ?? null,
-          applied: !!p.applied_at,
-          dismissed: !!p.dismissed_at,
-          at: p.created_at,
-        });
-        continue;
-      }
-      if (p.kind === "estimates") {
-        items.push({
-          kind: "estimates",
-          id: p.id,
-          rows: estimateRows(p).map((r) => ({ seq: r.seq, title: r.title, minutes: r.minutes, task: ref(r.taskId), result: r.result ?? null, had: r.had ?? null })),
-          applied: !!p.applied_at,
-          dismissed: !!p.dismissed_at,
-          at: p.created_at,
-        });
-        continue;
-      }
-      if (p.kind === "update") {
-        const c = JSON.parse(p.changes ?? "{}") as { seq?: number; lines?: ChangeLine[] };
-        items.push({
-          kind: "change",
-          id: p.id,
-          task: ref(p.target_task_id),
-          seq: c.seq ?? null,
-          title: p.title,
-          lines: c.lines ?? [],
-          comment: p.description,
-          applied: !!p.applied_at,
-          dismissed: !!p.dismissed_at,
-          at: p.created_at,
-        });
-        continue;
-      }
-      items.push({
-        kind: "proposal",
-        id: p.id,
-        title: p.title,
-        description: p.description,
-        assignee: p.assignee,
-        assigneeLabel: assigneeLabel(p.assignee),
-        scheduledDate: p.scheduled_date,
-        dueDate: p.due_date,
-        task: ref(p.task_id),
-        dismissed: !!p.dismissed_at,
-        photos: photoCount(p.photo_message_id),
-        estimateMin: cardEstimate(p),
-        at: p.created_at,
-      });
-    }
+    items.push(...(byMsg.get(m.id) ?? []).flatMap(propItems));
   }
+  placeLoose(null);
   return items.slice(-limit);
 }
 

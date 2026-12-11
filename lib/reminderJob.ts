@@ -12,6 +12,7 @@ import { suggestionNotice } from "./suggest/timing";
 import { backupStaleLine } from "./backupWatch";
 import { omiSyncStaleLine, syncOmi, type SyncResult } from "./voice/omiApi";
 import { kickHourly } from "./clone/run";
+import { runChiefHourly } from "./chief/hourly";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -205,6 +206,12 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   // 持っている通知(#646)のうち、時刻の来た物を片付ける。サーバーが眠っていた間の分を、ここで拾う
   pushDelivered += await flushDuePushes();
   prunePushLog();
+  // 秘書長(#1348): 解けた詰まりを閉じ、今の詰まりをつつく。通知は送らない。失敗しても、ほかの仕事は続ける
+  try {
+    runChiefHourly();
+  } catch (e) {
+    console.error("chief: hourly failed", e instanceof Error ? e.message : e);
+  }
   // クローン(#1261)の週の回と、下書きの回(段2)。時が来ていれば後ろで動かし始める(待たない)。サーバーが眠っていても、毎時ここで確かめる
   kickHourly();
 

@@ -15,6 +15,7 @@
  * - propose_skill: 頼みの札を出す(#1225)。登録するのは人間が押した時だけ。既にある名前なら、手順を直す札になる
  * - get_mind・propose_note・propose_judgment: 秘書長(#1336)の道具。定義はここに置き(一覧は1つ)、動かすのは lib/chat/chief.ts。
  *   クローンの表(lib/clone/store.ts)を読むため。store はここの題名の比べ方を読むので、ここから読むと輪になる
+ * - propose_route・propose_order: 秘書長の振り分けと順番の札(#1348)。動かすのは lib/chat/chief.ts、当てるのは lib/chief/cards.ts
  *
  * 道具の一覧は、話の途中で変えない(変えると、前の考えた跡とキャッシュが消える)。並びも名前の順で決める。
  * 一覧を変えた時は、次の話しかけで新しい話にする(lib/chat/turn.ts の promptHash)
@@ -47,8 +48,9 @@ import {
 import { checkSkillName, checkSkillSteps, findSkill, listSkills, SKILL_MAX, skillForTool, skillKey } from "./skills";
 import { getDay, getKakei, getLifelog, getTrade, getVoice, searchVoice } from "./reads";
 import { nowLabel } from "./time";
-import type { JudgmentCard, NoteCard } from "./store";
-import { JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX } from "../clone/chiefRules";
+import { bottleneckOfTask } from "../chief/bottleneck";
+import type { JudgmentCard, NoteCard, OrderCard, RouteCard } from "./store";
+import { CHIEF_WHY_MAX, JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX, ORDER_ITEMS_MAX } from "../clone/chiefRules";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** 見積もり(分。#1245)。5分刻みで、5分から8時間まで */
@@ -313,6 +315,48 @@ export const CHAT_TOOLS = [
     },
   },
   {
+    name: "propose_order",
+    description: `秘書長の順番の札を1枚、画面に出す(#1348)。AI の担当のタスクの優先度(P0 がいちばん先)を、どう並べるかを示す。今の詰まりを先にする。人間が「このとおりにする」を押した時だけ変わる(人間が任せていれば、秘書長として当てる。札に印が残り、人間は「違う」で戻せる)。人間の担当のタスクは入れない。1枚に${ORDER_ITEMS_MAX}件まで。`,
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        items: {
+          type: "array",
+          description: `変える物。1〜${ORDER_ITEMS_MAX}件。同じ番号を2回入れない`,
+          items: {
+            type: "object",
+            properties: {
+              seq: { type: "integer", description: "AI の担当のタスクの番号(例: 1155)" },
+              priority: { type: "integer", description: "新しい優先度。0〜3(0 がいちばん先)" },
+            },
+            required: ["seq", "priority"],
+            additionalProperties: false,
+          },
+        },
+        why: { type: "string", description: `訳(${CHIEF_WHY_MAX}字まで。1行)。例: 今週は計画「X」の今の詰まり #583 を先にする` },
+      },
+      required: ["items", "why"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_route",
+    description:
+      "秘書長の振り分けの札を1枚、画面に出す(#1348)。Inbox の物か、担当の AI が決まっていない物を、事業AI・プライベートAI・開発AI のどれに渡すかを示す。人間が「このとおりにする」を押した時だけ渡す(人間が任せていれば、秘書長として渡す。札に印が残り、人間は「違う」で戻せる)。人間が担当を決めた物・人間の Todo は渡さない。",
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        seq: { type: "integer", description: "渡すタスクの番号(例: 1155)" },
+        assignee: { type: "string", enum: ["business", "private", "dev"], description: "渡す先。business=事業AI、private=プライベートAI、dev=開発AI" },
+        why: { type: "string", description: `訳(${CHIEF_WHY_MAX}字まで。1行)。なぜその AI か` },
+      },
+      required: ["seq", "assignee", "why"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "propose_skill",
     description:
       "頼みの札を1枚、画面に出す。人間が札を押した時だけ、頼み(名前で呼べる、よく頼む事の手順)として登録する(この道具では登録しない)。同じ頼みが話に2回以上出た時と、人間が覚えてと頼んだ時に使う。既にある名前なら、手順を直す札になる。",
@@ -502,6 +546,9 @@ export interface ToolOutcome {
   note?: NoteCard;
   /** propose_judgment で出す秘書長の判断の札(#1336。同じく) */
   judgment?: JudgmentCard;
+  /** propose_route・propose_order で出す秘書長の振り分けと順番の札(#1348。同じく) */
+  route?: RouteCard;
+  order?: OrderCard;
   /** 札から作るタスクに写す写真の、人間の発言(#1177) */
   photoMessageId?: number | null;
 }
@@ -530,6 +577,9 @@ function line(t: Task, aliases: Record<string, string>, aside?: { until: string 
   if (t.dueDate) parts.push(`期限 ${t.dueDate}`);
   if (hasEstimate(t)) parts.push(`見積もり ${t.estimateMin}分`);
   if (aside) parts.push(asideMark(aside));
+  // 今の詰まり(#1348)。人間が決めた、計画の詰まり。順番の札では先にする
+  const b = OPEN.includes(t.status) ? bottleneckOfTask(t.id) : null;
+  if (b) parts.push(`今の詰まり(計画「${clip(b.planTitle, 30)}」)`);
   return parts.join(" / ");
 }
 

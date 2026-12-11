@@ -110,18 +110,24 @@ export function linksGoal(t: Pick<ThreeTask, "id" | "title">, goals: Goal[]): Go
 
 /** 計画の次の段の理由(#878)。走っている計画の次の段で、前提が済み、自分が今すぐ始められる物 */
 export const PLAN_NEXT_REASON = "計画の次の段";
+/** 今の詰まり(#1348)の理由。人間が計画ごとに決めた、先に解く段。案のいちばん先に置く */
+export const BOTTLENECK_REASON = "今の詰まり";
 
 /**
  * 案に入れる理由と順位。小さいほど先。案に入れない物は null。
- * 提案の順: 締切が近い物 → 今日の予定 → 昨日の残り → 今週の目標につながる物 → 計画の次の段(#878) → 作業中 → 優先度の高い物
+ * 提案の順: 今の詰まり(#1348) → 締切が近い物 → 今日の予定 → 昨日の残り → 今週の目標につながる物 → 計画の次の段(#878) → 作業中 → 優先度の高い物。
+ * bottlenecks は、今の詰まりのタスクと、その理由の文(つついた時は「今の詰まり・止まって 3日・資料が無い」)
  */
 export function rankOf(
   t: ThreeTask,
   date: string,
   leftover: Set<string>,
   goals: Goal[],
-  planNext: Set<string> = new Set()
+  planNext: Set<string> = new Set(),
+  bottlenecks: Map<string, string> = new Map()
 ): { rank: number; reason: string } | null {
+  const neck = bottlenecks.get(t.id);
+  if (neck) return { rank: -1, reason: neck };
   if (t.dueDate && t.dueDate <= addDays(date, 3)) {
     return { rank: 0, reason: t.dueDate < date ? `締切超過 ${md(t.dueDate)}` : t.dueDate === date ? "締切 今日" : `締切 ${md(t.dueDate)}` };
   }
@@ -160,11 +166,14 @@ export function suggest(
     categoryOf: (t: ThreeTask) => string | null;
     /** 走っている計画の次の段で、自分が今すぐ始められる物(#878) */
     planNext?: string[];
+    /** 今の詰まり(#1348)のタスクと、理由の文。案のいちばん先に置く */
+    bottlenecks?: Record<string, string>;
   }
 ): { picks: ThreePick[]; more: ThreePick[]; rest: ThreePick[] } {
   const leftover = new Set(ctx.leftover);
   const planNext = new Set(ctx.planNext ?? []);
-  const scored = tasks.filter(mine).map((t) => ({ t, r: rankOf(t, ctx.date, leftover, ctx.weekGoals, planNext) }));
+  const necks = new Map(Object.entries(ctx.bottlenecks ?? {}));
+  const scored = tasks.filter(mine).map((t) => ({ t, r: rankOf(t, ctx.date, leftover, ctx.weekGoals, planNext, necks) }));
   const toPick = (t: ThreeTask, reason: string): ThreePick => ({
     taskId: t.id,
     title: t.title,
