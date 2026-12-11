@@ -12,7 +12,7 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { addComment, createTask, getTask, humanAwaitsReply, ValidationError, type Task } from "../lib/tasks";
+import { addComment, createTask, deleteTask, getTask, humanAwaitsReply, ValidationError, type Task } from "../lib/tasks";
 import { answerQuestion, answerQuestionAsClone, askQuestion, listOpenQuestions, questionsForTask, type ApiQuestion } from "../lib/questions";
 import { aiFeedColumn } from "../lib/aiFeed";
 import { sessionView } from "../lib/aiView";
@@ -22,7 +22,7 @@ import { runChatTurn, setChatModelForTest, type ChatEvent, type ModelCall, type 
 import { chatView, takeDecisions, taskFromProposal, dismissProposal, type ChatItem } from "../lib/chat/store";
 import { chatState } from "../lib/chat/state";
 import { answerJudgment, CHIEF_TOOL_NAMES, JUDGE_ANSWER_MAX, mindText, runReceptionTool, saveNoteFromProposal } from "../lib/chat/chief";
-import { hasSecret, isHumanWords, JUDGE_WHAT_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX } from "../lib/clone/chiefRules";
+import { hasSecret, HUMAN_NOTE_TEXT_MAX, isHumanWords, JUDGE_WHAT_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX } from "../lib/clone/chiefRules";
 import { actOnNote, actOnWant, addHumanNote, getNote, listNotes, noteLine, promptNotes, proposeNotes, proposeWants, HUMAN_NOTES_READ, ADOPTED_NOTES_READ, listRuns } from "../lib/clone/store";
 import {
   answerAsk,
@@ -42,7 +42,7 @@ import {
   openAskCount,
   proposeAsks,
 } from "../lib/clone/asks";
-import { answerEnabled, draftTargets, listCloneAnswers, markCloneAnswerWrong, proposeDrafts, setKind } from "../lib/clone/drafts";
+import { answerEnabled, draftTargets, getCloneAnswer, listCloneAnswers, markCloneAnswerWrong, proposeDrafts, setKind } from "../lib/clone/drafts";
 import { kindEnabled, kindKey } from "../lib/clone/outcome";
 import { cloneAnswerRefusal } from "../lib/clone/guard";
 import {
@@ -291,14 +291,27 @@ test("あなたの言葉は、クローンの決まりと別に数えて読む(�
   assert.equal(again.source, "answer");
   throwsWith(() => addHumanNote("文", "訳", "clone", null), /人間の言葉の出どころではありません/);
   throwsWith(() => addHumanNote("  ", "訳", "chat", null), /覚える文と訳を書いてください/);
-  const long = addHumanNote("あ".repeat(NOTE_TEXT_MAX + 10), "い".repeat(NOTE_WHY_MAX + 10), "chat", null);
-  assert.equal(long.text.length, NOTE_TEXT_MAX);
-  assert.ok(long.text.endsWith("…"));
+  // 人間の言葉は切らない(400字まで)。訳はアプリか受付が書いた物なので、訳の長さで切る
+  assert.equal(HUMAN_NOTE_TEXT_MAX, 400);
+  const long = addHumanNote("あ".repeat(HUMAN_NOTE_TEXT_MAX), "い".repeat(NOTE_WHY_MAX + 10), "chat", null);
+  assert.equal(long.text, "あ".repeat(HUMAN_NOTE_TEXT_MAX), "人間の言葉は、上限ちょうどまで切らずに残す");
   assert.equal(long.why.length, NOTE_WHY_MAX);
+  assert.ok(long.why.endsWith("…"));
   assert.equal(long.createdBy, "human");
+  throwsWith(() => addHumanNote("う".repeat(HUMAN_NOTE_TEXT_MAX + 1), "訳", "chat", null), /400字まで/);
 });
 
 // ---- 覚える札 ----
+
+test("get_mind: あなたの言葉が長くても切らない(ほかの読む道具の2万字では止めない)", async () => {
+  reset();
+  const clone = proposeNotes([{ text: "最後に読むクローンの決まり", why: "訳" }], null).added[0];
+  actOnNote(clone.id, "adopt");
+  for (let i = 0; i < HUMAN_NOTES_READ; i++) addHumanNote(`${i} ${"長".repeat(HUMAN_NOTE_TEXT_MAX - 10)}`, "い".repeat(NOTE_WHY_MAX), "answer", i + 1);
+  const r = await runReceptionTool("get_mind", {});
+  assert.ok(r.content.length > 20_000, String(r.content.length));
+  assert.ok(r.content.endsWith("最後に読むクローンの決まり"), "後ろのクローンの決まりまで、切らずに返す");
+});
 
 test("覚える札: 受付が出し、押すと人間の言葉として、すぐ採った決まりになる(出どころ chat・元の札の番号)。押し直しても1つ", async () => {
   reset();
@@ -440,8 +453,10 @@ test("判断の札: 「違う」で書いた「本当はどうするか」は、
   assert.equal(lastCard("judgment").verdict, null, "答える前の判断の札も、外さない");
   throwsWith(() => answerJudgment(c3.id, "maybe", ""), /agree\(そのとおり\)か differ\(違う\)/);
   throwsWith(() => answerJudgment(c3.id, "differ", "あ".repeat(JUDGE_ANSWER_MAX + 1)), /300字まで/);
-  const long = answerJudgment(c3.id, "differ", "あ".repeat(JUDGE_ANSWER_MAX));
-  assert.equal(long.note!.text.length, NOTE_TEXT_MAX, "決まりの文は決まりの長さで切る");
+  const said = `${"あ".repeat(JUDGE_ANSWER_MAX - 4)}の時だけ`;
+  const long = answerJudgment(c3.id, "differ", said);
+  assert.equal(long.note!.text, said, "300字の「本当はどうするか」を、切らずに決まりにする");
+  assert.ok(noteLine(long.note!).includes(said), "決まり文にも、全部渡す");
   throwsWith(() => answerJudgment(999999, "agree", ""), /秘書長の判断の札が見つかりません/);
   throwsWith(() => saveNoteFromProposal(c3.id), /覚える札が見つかりません/);
 });
@@ -593,6 +608,11 @@ test("なぜ違ったか: 下書きと違う答え・判断の「違う」を材
   );
   assert.ok(!askDiffs().some((d) => d.about === draftDiff.about), "聞いた違いは、次の材料に出さない");
   assert.equal(askDiffs().length, 1);
+  // 判断の違いも、聞いた後は材料に出さない
+  const judged = askDiffs()[0];
+  assert.ok(judged.about.startsWith("judgment:"));
+  getDb().run(sql`INSERT INTO clone_asks (text, why, status, about, created_at) VALUES ('判断の違いを聞いた', '訳', 'open', ${judged.about}, ${new Date().toISOString()})`);
+  assert.equal(askDiffs().length, 0);
 });
 
 test("答える: 「問い → 答え」の決まり(出どころ answer)になる。今は答えない: 決まりは作らない。閉じた物に答え直さない", () => {
@@ -622,12 +642,93 @@ test("答える: 「問い → 答え」の決まり(出どころ answer)にな�
   throwsWith(() => answerAsk(a2.id, "家の用事"), /今は答えない/);
   throwsWith(() => answerAsk(999999, "家の用事"), /見つかりませんでした/);
   assert.equal(openAskCount(), 0);
-  // 長い問いと答えは、決まりの長さに収める(答えは残す)
-  const t = askNoteText("い".repeat(200), "家の用事を先にする");
-  assert.ok(t.length <= NOTE_TEXT_MAX, String(t.length));
-  assert.ok(t.endsWith(" → 家の用事を先にする"));
-  assert.ok(askNoteText("い".repeat(10), "う".repeat(300)).length <= NOTE_TEXT_MAX);
-  assert.ok(askNoteText("い".repeat(10), "う".repeat(300)).startsWith("い".repeat(10)), "問いは20字までは残す");
+  // 答えは切らない。切るのは問いだけ(あなたの言葉の400字に収める)
+  const short = askNoteText("い".repeat(200), "家の用事を先にする");
+  assert.equal(short, `${"い".repeat(200)} → 家の用事を先にする`, "収まる時は、問いも切らない");
+  const answer300 = `${"う".repeat(297)}にする`;
+  assert.equal(answer300.length, 300);
+  const t = askNoteText("い".repeat(200), answer300);
+  assert.ok(t.endsWith(` → ${answer300}`), "300字の答えは全部残す");
+  assert.equal(t.length, HUMAN_NOTE_TEXT_MAX, String(t.length));
+  assert.ok(t.startsWith(`${"い".repeat(96)}…`), "問いを、残りの長さまで切る");
+  const tiny = askNoteText("い".repeat(200), "う".repeat(390));
+  assert.ok(tiny.startsWith(`${"い".repeat(19)}… → `), "問いは20字までは残す");
+});
+
+test("答え(300字): 秘書長の質問の答えを切らずに決まりにする。秘密は断り、お金の額は断らない", () => {
+  reset();
+  const now = new Date();
+  const [a1, a2, a3] = proposeAsks([q("仕事と家の用事が重なった時、どちらを先にしますか"), q("出費の決め方を教えてください"), q("ログインの決め方を教えてください")], [], null, now).added;
+  const answer300 = `${"家の用事".repeat(74)}を先に`;
+  assert.equal(answer300.length, 299);
+  const done = answerAsk(a1.id, `${answer300}。`);
+  const note = getNote(done.noteId!)!;
+  assert.equal(note.text, `仕事と家の用事が重なった時、どちらを先にしますか → ${answer300}。`, "答えを全部残す");
+  assert.equal(done.answer, `${answer300}。`);
+  // お金の額は、人間の決め方の言葉として残す
+  const money = answerAsk(a2.id, "1万円以上は聞いて");
+  assert.equal(getNote(money.noteId!)!.text, "出費の決め方を教えてください → 1万円以上は聞いて");
+  // 秘密は断り、質問は開いたまま
+  for (const bad of ["パスワードは hunter22 にする", "カード 4111 1111 1111 1111 を使う", "口座番号 1234567 に振り込む", "鍵は sk-ant-api03-abcdefghij"]) {
+    throwsWith(() => answerAsk(a3.id, bad), /パスワード・カード番号・口座番号・鍵らしき物があります/);
+  }
+  assert.equal(getAsk(a3.id)!.status, "open", "断った時は、答えた事にしない");
+  assert.equal(listNotes("adopted", 100).length, 2);
+});
+
+test("判断の「違う」で書いた文: 秘密は断り(答えた事にしない)、お金の額は断らない", async () => {
+  reset();
+  await turnWithTool("propose_judgment", { what: "買い物をどうするか", pick: "今週まとめて買う", why: "訳" });
+  const c1 = lastCard("judgment");
+  throwsWith(() => answerJudgment(c1.id, "differ", "暗証番号:1234 で払う"), /パスワード・カード番号・口座番号・鍵らしき物があります/);
+  assert.equal(lastCard("judgment").verdict, null, "断った時は、答えた事にしない");
+  assert.equal(listNotes("adopted", 100).length, 0);
+  const v = answerJudgment(c1.id, "differ", "5千円までなら、その場で買う");
+  assert.equal(v.note!.text, "5千円までなら、その場で買う");
+});
+
+test("クローンの決まりと同じ文を人間が言ったら、人間が確かめた事として、出どころと訳を人間の言葉に替える", async () => {
+  reset();
+  const proposed = proposeNotes([{ text: "朝は通知を見ない", why: "直された案が多い" }], null).added[0];
+  actOnNote(proposed.id, "adopt");
+  assert.equal(getNote(proposed.id)!.source, "clone");
+  // 覚える札は出せる(あなたの言葉ではまだ覚えていない)。押すと、同じ決まりの出どころが chat になる
+  await turnWithTool("propose_note", { text: "朝は、通知を見ない。", why: "12/11 の受付の話で、人間が言った" });
+  const c = lastCard("note");
+  const saved = saveNoteFromProposal(c.id);
+  assert.equal(saved.id, proposed.id, "2つ目は作らない");
+  assert.deepEqual([saved.source, saved.sourceId, saved.why, saved.text, saved.createdBy], ["chat", c.id, "12/11 の受付の話で、人間が言った", "朝は通知を見ない", "clone"]);
+  assert.equal(listNotes("adopted", 100).length, 1);
+  assert.ok(promptNotes()[0].source === "chat" && noteLine(promptNotes()[0]).startsWith("【あなたの言葉・受付で覚えた】"));
+  // あなたの言葉で覚えた後は、同じ札を出さない。人間の言葉どうしは替えない
+  const dup = await runReceptionTool("propose_note", { text: "朝は通知を見ない", why: "訳" });
+  assert.match(dup.content, /もう覚えています/);
+  const again = addHumanNote("朝は通知を見ない", "別の訳", "answer", 99);
+  assert.deepEqual([again.id, again.source, again.why], [proposed.id, "chat", "12/11 の受付の話で、人間が言った"]);
+});
+
+test("なぜ違ったか: 聞いた違いは、数を絞る前に外す(新しい30件を聞いた後も、古い5件が出る)", () => {
+  reset();
+  const t = createTask({ title: "CS1336 違いの数", status: "todo", assigneeType: "ai", assigneeId: BIZ }, "human");
+  const base = Date.now() - 2 * 86_400_000;
+  const ids: number[] = [];
+  for (let i = 0; i < 35; i++) {
+    const at = new Date(base + i * 60_000).toISOString();
+    const r = getDb().get<{ id: number }>(sql`INSERT INTO clone_drafts (target_kind, target_id, task_id, ai, draft, reason, status, human_choice, created_at, resolved_at)
+      VALUES ('question', ${String(900000 + i)}, ${t.id}, ${`ai:${BIZ}`}, ${JSON.stringify({ answer: "A", option: 1 })}, '訳', 'other', 'B', ${at}, ${at}) RETURNING id`)!;
+    ids.push(r.id);
+  }
+  // 新しい30件は、もう聞いた
+  for (const id of ids.slice(5)) getDb().run(sql`INSERT INTO clone_asks (text, why, status, about, created_at) VALUES (${`聞いた ${id}`}, '訳', 'dismissed', ${`draft:${id}`}, ${new Date().toISOString()})`);
+  const diffs = askDiffs();
+  assert.deepEqual(
+    diffs.map((d) => d.about),
+    ids
+      .slice(0, 5)
+      .reverse()
+      .map((id) => `draft:${id}`),
+    "まだ聞いていない古い5件が、新しい順に出る"
+  );
 });
 
 test("毎時の質問の回: 20時間に1回まで・この24時間に3つ未満・答えていない物が3つ未満・材料がある時だけ動く", async () => {
@@ -836,6 +937,20 @@ test("違う: クローンの答えに印を付け、その種類を任せるの
     sessionView(`ai:${BIZ}`).buckets.needsResponse.some((v) => v.id === b.task.id),
     "聞いた AI は needsResponse で読む"
   );
+  assert.equal(getCloneAnswer(999999), null);
+});
+
+test("違う: タスクが消えていてコメントを書けない時は断り、印も種類も変えない(揃って残すか、どれも残さない)", () => {
+  reset();
+  const a = ask("見出しの色はどちらにしますか", ["青", "赤"]);
+  const o = proposeDrafts([{ target: "question", id: a.q.id, option: 1, reason: "前に同じ形で決めた" }], draftTargets(), null);
+  setKind(BIZ_Q, "enable");
+  answerEnabled(o.added, null);
+  const ans = listCloneAnswers().find((x) => x.taskId === a.task.id)!;
+  deleteTask(a.task.id, "human");
+  throwsWith(() => markCloneAnswerWrong(ans.id), /タスクが見つからないため、AI に聞き直しを頼めませんでした/);
+  assert.equal(getCloneAnswer(ans.id)!.wrongAt, null, "印を付けない");
+  assert.equal(kindEnabled(BIZ_Q), true, "任せるのをやめない");
 });
 
 // ---- 画面の部品 ----
@@ -844,6 +959,7 @@ test("画面: 受付の窓に秘書長からの質問・判断の札・覚える
   const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
   const panel = src("components/ChatPanel.tsx");
   for (const s of ["秘書長からの質問(", "今は答えない", "秘書長の判断", "そのとおり", "本当はどうしますか", "覚える札", "setChiefAskCount("]) assert.ok(panel.includes(s), s);
+  assert.ok(panel.includes("!e.nativeEvent.isComposing && !busy && text.trim()"), "送っている間は、Enter でも送らない");
   for (const f of ["components/ChatDock.tsx", "components/AiView.tsx", "components/TodayRail.tsx"]) assert.match(src(f), /<ChiefAskCount \/>/, f);
   assert.match(src("components/Sidebar.tsx"), /useChiefAskCount\(\)/);
   const clone = src("components/CloneView.tsx");
