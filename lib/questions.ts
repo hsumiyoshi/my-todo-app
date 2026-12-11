@@ -52,10 +52,54 @@ export interface ApiQuestion extends Omit<QuestionRow, "options"> {
   taskTitle?: string | null;
   /** 添えた型。型が後から消された時は付かない */
   hint?: QuestionHint;
+  /** AI の案(#1338)が付いた質問に、答えが付いた後だけ。答えが AI の案と同じなら true */
+  aiPickHit?: boolean;
 }
 
 /** 添えた型の1行の上限(質問の札の中で1行に収める) */
 export const PATTERN_NOTE_MAX = 80;
+
+/** AI の案(#1338)の訳の上限(質問の札の中で1行に収める) */
+export const AI_PICK_REASON_MAX = 120;
+
+/**
+ * 答えが選択肢 option と同じか。書いて答える選択肢(#707)は、1行目が選択肢・2行目から書いた文なので、1行目で比べる。
+ * 答えは前後の空白を除いて残るので、選択肢も除いて比べる
+ */
+export function answerIsOption(answer: string, option: string): boolean {
+  const o = option.trim();
+  return answer === o || answer.startsWith(`${o}\n`);
+}
+
+/**
+ * AI の案(#1338)を確かめる。付けない時は両方 null。
+ * 案だけ・訳だけの物は断る(片方だけでは、人間が押す時の材料にならない)。
+ * 案は選択肢の文そのままで受け取り、番号では受けない(1から数えるか0から数えるかを、AI が取り違えないように)
+ */
+function aiPickOf(
+  options: string[] | undefined,
+  hint: { recommended?: unknown; recommendedReason?: unknown } | undefined
+): { aiPick: string | null; aiPickReason: string | null } {
+  const raw = hint?.recommended;
+  const pick = typeof raw === "string" ? raw.trim() : raw;
+  const reason = typeof hint?.recommendedReason === "string" ? hint.recommendedReason.trim() : "";
+  if ((pick === undefined || pick === null || pick === "") && !reason) return { aiPick: null, aiPickReason: null };
+  if (typeof pick !== "string" || !pick) {
+    throw new ValidationError("recommended には、勧める選択肢の文を、options の1つと同じに書いてください(番号ではなく文で)");
+  }
+  if (!options || options.length === 0) {
+    throw new ValidationError("AI の案(recommended)は、選択肢(options)のある質問にだけ付けられます");
+  }
+  const option = options.find((o) => o.trim() === pick);
+  if (option === undefined) {
+    throw new ValidationError(`recommended「${pick}」が options にありません。options の1つと同じ文で書いてください`);
+  }
+  if (!reason) throw new ValidationError("recommended_reason に、なぜその選択肢を勧めるかを1行で書いてください");
+  if (reason.length > AI_PICK_REASON_MAX || /\n/.test(reason)) {
+    throw new ValidationError(`recommended_reason は、改行なしの${AI_PICK_REASON_MAX}字までにしてください`);
+  }
+  return { aiPick: option, aiPickReason: reason };
+}
 
 function hintOf(row: QuestionRow): QuestionHint | undefined {
   if (row.patternId == null || !row.patternNote) return undefined;
@@ -91,7 +135,9 @@ function toApiQuestion(row: QuestionRow, task?: { seq: number | null; title: str
     // 壊れた選択肢は自由記述扱い
   }
   const hint = hintOf(row);
-  return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title, ...(hint ? { hint } : {}) };
+  // AI の案が当たったか(#1338)。答えが付いた後だけ出す(クローンが差を学ぶ・各AIが当たり外れを数える)
+  const pickHit = row.aiPick && row.answer != null ? { aiPickHit: answerIsOption(row.answer, row.aiPick) } : {};
+  return { ...row, options, taskSeq: task?.seq, taskTitle: task?.title, ...(hint ? { hint } : {}), ...pickHit };
 }
 
 /** 通知に出す質問者の名前。呼び名(事業AI など)があればそれ、無ければ「AI <名前>」 */
@@ -108,8 +154,8 @@ export function askQuestion(
   text: string,
   options: string[] | undefined,
   actor: Actor,
-  /** 質問に効く型(#807)。pattern_id と pattern_note を一緒に送る */
-  hint?: { patternId?: unknown; patternNote?: unknown }
+  /** 質問に効く型(#807)。pattern_id と pattern_note を一緒に送る。AI の案(#1338)は recommended と recommended_reason を一緒に送る */
+  hint?: { patternId?: unknown; patternNote?: unknown; recommended?: unknown; recommendedReason?: unknown }
 ): ApiQuestion {
   assertText(text, "question text", 5_000);
   assertText(taskId, "taskId", 100);
@@ -141,6 +187,7 @@ export function askQuestion(
   }
   // 判断待ちに変える前に確かめる(断った時に、判断待ちだけが残らないように)
   const pattern = patternOf(hint);
+  const pick = aiPickOf(options, hint);
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -234,6 +281,8 @@ export function askQuestion(
       prevClaimedBy: prev.prevClaimedBy,
       patternId: pattern.patternId,
       patternNote: pattern.patternNote,
+      aiPick: pick.aiPick,
+      aiPickReason: pick.aiPickReason,
     })
     .returning()
     .get();

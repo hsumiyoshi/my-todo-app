@@ -20,6 +20,7 @@ import { nowLabel } from "../chat/time";
 import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
+import { answerIsOption } from "../questions";
 import { CLONE_DRAFTS_SYSTEM, CLONE_REVIEW_SYSTEM, CLONE_WANTS_SYSTEM } from "./prompt";
 import { DRAFTS_TOOLS, PROPOSE_DRAFTS, PROPOSE_NOTES, PROPOSE_WANTS, READ_TOOL_NAMES, REVIEW_TOOLS, runCloneRead, WANTS_TOOLS } from "./tools";
 import {
@@ -390,6 +391,8 @@ export function draftsContext(now: Date, trigger: CloneRun["trigger"], targets: 
         `### [質問 q${t.id}] ${aiLabel(t.asker, aliases)} の質問(${ref(t.seq, t.title)}。${when})`,
         clipText(t.text.trim(), TARGET_TEXT_READ),
         t.options.length ? `選択肢(option に番号を入れる):\n${t.options.map((o, i) => `${i + 1}. ${o}`).join("\n")}` : "(選択肢はありません。text に答えを書く)",
+        // 質問した AI の案(#1338)。人間がいつも案どおりとは限らないので、前の答えと比べて選ぶ
+        ...(t.aiPick ? [`質問した AI の案: 「${t.aiPick}」(${t.aiPickReason ?? ""})`] : []),
       ].join("\n");
     }
     return [
@@ -418,7 +421,12 @@ export function draftsContext(now: Date, trigger: CloneRun["trigger"], targets: 
     "",
     `## 人間が前に答えた質問(新しい順に${answers.length}件)`,
     list(
-      answers.map((a) => `${aiLabel(a.asker, aliases)} ${ref(a.seq, a.title)}: 「${oneLineClip(a.question, 80)}」 → 「${oneLineClip(a.answer, 80)}」`),
+      answers.map(
+        (a) =>
+          `${aiLabel(a.asker, aliases)} ${ref(a.seq, a.title)}: 「${oneLineClip(a.question, 80)}」 → 「${oneLineClip(a.answer, 80)}」` +
+          // AI の案と人間の答えの差(#1338)。案どおりか、違ったか
+          (a.aiPick ? `(AI の案「${oneLineClip(a.aiPick, 40)}」${answerIsOption(a.answer, a.aiPick) ? "どおり" : "と違う"})` : "")
+      ),
       "(ありません)"
     ),
     "",

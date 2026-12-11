@@ -50,7 +50,7 @@ import { MD_HELP } from "@/lib/mdEdit";
 import { WATCH_HELP } from "@/lib/watchHelp";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { sessionView, type ViewItem } from "@/lib/aiView";
-import { askQuestion, listOpenQuestions, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
+import { askQuestion, listOpenQuestions, AI_PICK_REASON_MAX, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
 import { ALERT_TEXT_MAX, raiseAlert } from "@/lib/urgent";
 import { markRead } from "@/lib/aiReads";
 import { parseQuickInput } from "@/lib/quickparse";
@@ -485,7 +485,7 @@ const handler = createMcpHandler(
       "ask_human",
       {
         description:
-          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間のクローン(#1261)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く(#653): 最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない",
+          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間のクローン(#1261)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。勧める選択肢があれば、選択肢の文に「(勧め)」と書かず、recommended と recommended_reason で渡す(#1338。人間の画面は、その選択肢に「AI の案」の印と訳を出す。答えが付くと aiPickHit で当たったかが分かる)。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く(#653): 最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない",
         inputSchema: {
           task_id: z.string(),
           question: z.string().describe(`判断してほしい内容(具体的に)。${MD_HELP}`),
@@ -506,12 +506,27 @@ const handler = createMcpHandler(
             .string()
             .optional()
             .describe(`pattern_id を付ける時に必ず書く。なぜ今この型が効くかを、この質問の中身に当てて1行で(${PATTERN_NOTE_MAX}字まで)。例「この選択は後から戻せるので、速く決めてよいです」`),
+          recommended: z
+            .string()
+            .optional()
+            .describe(
+              "AI の案(#1338。任意)。勧める選択肢を、options の1つと同じ文で書く(番号でなく文で)。選択肢の文には「(勧め)」を付けない。人間の画面は、その選択肢に「AI の案」の印を付ける。クローン(#1261)は、案と人間の答えの差から学ぶ。勧める物が無い時は付けない"
+            ),
+          recommended_reason: z
+            .string()
+            .optional()
+            .describe(`recommended を付ける時に必ず書く。なぜその選択肢を勧めるかを1行で(${AI_PICK_REASON_MAX}字まで)。人間は、これを読んでそのまま押すかを決める`),
         },
       },
-      async ({ task_id, question, options, pattern_id, pattern_note }) => {
+      async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason }) => {
         try {
           return ok({
-            question: askQuestion(task_id, question, options, writer(), { patternId: pattern_id, patternNote: pattern_note }),
+            question: askQuestion(task_id, question, options, writer(), {
+              patternId: pattern_id,
+              patternNote: pattern_note,
+              recommended,
+              recommendedReason: recommended_reason,
+            }),
             note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
           });
         } catch (err) {

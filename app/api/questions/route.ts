@@ -35,8 +35,13 @@ export async function POST(req: NextRequest) {
       // 配列でない値も lib へ渡して断らせる(黙って選択肢の無い質問を作り、MCP と判定がずれた)
       body.options ?? undefined,
       actor,
-      // 質問に効く型(#807)。MCP の ask_human と同じ名前で受ける
-      { patternId: body.pattern_id, patternNote: body.pattern_note }
+      // 質問に効く型(#807)と AI の案(#1338)。MCP の ask_human と同じ名前で受ける
+      {
+        patternId: body.pattern_id,
+        patternNote: body.pattern_note,
+        recommended: body.recommended,
+        recommendedReason: body.recommended_reason,
+      }
     );
     return NextResponse.json({ question }, { status: 201 });
   } catch (err) {
