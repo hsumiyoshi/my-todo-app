@@ -45,7 +45,8 @@ try {
     await now.scrollIntoViewIfNeeded().catch(() => {});
     await p.screenshot({ path: `${SP}/pn1122-${label}.png` });
     // 止まっている段を押すと開く
-    await now.locator(".plan-next-title", { hasText: "管理会社に聞く" }).click();
+    // 頭に今の詰まりの候補(#1348)も同じ段で出るので、止まっている所の段を押す
+    await now.locator(".plan-stuck .plan-next-title", { hasText: "管理会社に聞く" }).click();
     check(`${label}: clicking the stuck step opens it`, await p.locator(".task-modal").waitFor({ timeout: 5_000 }).then(() => true, () => false));
     await ctx.close();
   }
