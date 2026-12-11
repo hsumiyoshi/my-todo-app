@@ -881,7 +881,7 @@ function AskItem({ ask, max, busy, onAnswer, onDismiss }: { ask: AskView; max: n
           placeholder={ask.options.length ? "ほかの答えを書く" : "答えを書く"}
           aria-label={`「${ask.text.slice(0, 20)}」への答え`}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && text.trim() && !over) onAnswer(ask.id, text);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && !busy && text.trim() && !over) onAnswer(ask.id, text);
           }}
         />
         <button type="button" className="btn small primary" disabled={busy || !text.trim() || over} onClick={() => onAnswer(ask.id, text)}>
