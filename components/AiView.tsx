@@ -29,6 +29,7 @@ import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
+import { useSecretaryName } from "./secretaryName";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
 interface FeedMessage {
@@ -254,8 +255,10 @@ export default function AiView() {
   const [failed, setFailed] = useState(false);
   // AI が変えた物(#1227)のうち、まだ見ていない数。上の「AI が変えた物(N)」に出す
   const [changesUnseen, setChangesUnseen] = useState<number | null>(null);
-  // クローン(#1261)の、まだ見ていない案の数。上の「クローン(N)」に出す(0の時は数を出さない)
+  // 秘書(#1261 のクローン。#1371 で秘書にまとめた)の、まだ見ていない案の数。上の「秘書(N)」に出す(0の時は数を出さない)
   const [clonePending, setClonePending] = useState(0);
+  // 秘書の呼び名(#1371)
+  const secretary = useSecretaryName();
   const [tab, setTab] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
   // PC の受付の窓(#1156)。どの画面からも開く窓(#1170。components/ChatDock.tsx)と同じ物を開け閉めする
@@ -451,16 +454,17 @@ export default function AiView() {
         <h1 className="view-title">AI</h1>
         <div className="header-tools">
           {!phone && (
-            <button type="button" className="btn small" aria-pressed={chatOn} onClick={() => toggleChat()} title="受付の AI と話す窓を開く・閉じる">
-              受付
+            <button type="button" className="btn small" aria-pressed={chatOn} onClick={() => toggleChat()} title={`${secretary}と話す窓を開く・閉じる`}>
+              {secretary}と話す
               <ChiefAskCount />
             </button>
           )}
           <Link href="/ai/changes" className="btn small ai-changes-link" title="AI があなたのタスクと日の注記に、足した・変えた・消した物">
             AI が変えた物{changesUnseen !== null ? `(${changesUnseen})` : ""}
           </Link>
-          <Link href="/clone" className="btn small clone-link" title="やりたい事の表の案と、AI の質問と報告への答えの下書きを、クローンが出します">
-            クローン{clonePending > 0 ? `(${clonePending})` : ""}
+          <Link href="/clone" className="btn small clone-link" title={`${secretary}の画面。育ちの記録・やりたい事の表の案・AI の質問と報告への答えの下書き`}>
+            {secretary}
+            {clonePending > 0 ? `(${clonePending})` : ""}
           </Link>
           <JobRunsChip runs={jobRuns} open={jobRunsOpen} onToggle={() => setJobRunsOpen((v) => !v)} />
           <AttentionBell />
@@ -480,7 +484,7 @@ export default function AiView() {
             className={chatTab ? "on" : ""}
             onClick={() => pickTab(CHAT_TAB)}
           >
-            受付
+            {secretary}
             <ChiefAskCount />
           </button>
           {columns.map((c) => {
@@ -948,6 +952,7 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
   const long = !full && (text.length > 280 || text.split("\n").length > 8);
   const folded = long && !open;
   const ai = actorInfo(m.actor).label;
+  const secretary = useSecretaryName();
   const who =
     m.kind === "request"
       ? "あなたの依頼"
@@ -1001,7 +1006,7 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
       )}
       {m.question?.answer != null && (
         <div className="ai-answered">
-          {m.question.answeredBy === "clone" ? "クローンの答え" : "あなたの答え"}: {m.question.answer}
+          {m.question.answeredBy === "clone" ? `${secretary}の答え` : "あなたの答え"}: {m.question.answer}
         </div>
       )}
     </div>

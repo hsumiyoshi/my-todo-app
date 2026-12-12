@@ -17,6 +17,7 @@ import { chatPlace, PANE_MQ } from "./chatPlace";
 import { PHONE_MQ } from "./phone";
 import { KeyboardInset } from "./useKeyboardInset";
 import { ChiefAskCount } from "./ChiefAskCount";
+import { useSecretaryName } from "./secretaryName";
 
 /** 窓を開く・閉じる知らせ。detail.open が無ければ切り替える */
 export const CHAT_TOGGLE_EVENT = "todo:chat-toggle";
@@ -92,8 +93,10 @@ export default function ChatDock() {
     }
   }, [open]);
 
-  // スマホの AI 画面では、タブの受付を使う(窓を重ねない)
+  // スマホの AI 画面では、タブの秘書を使う(窓を重ねない)
   const onAi = pathname === "/ai";
+  // 秘書の呼び名(#1371)
+  const secretary = useSecretaryName();
   useEffect(() => {
     if (phone && onAi) setOpen(false);
   }, [phone, onAi]);
@@ -101,12 +104,12 @@ export default function ChatDock() {
   return (
     <>
       {phone && !onAi && !open && (
-        <button type="button" className="chat-fab" aria-label="受付と話す" onClick={() => toggleChat(true)}>
+        <button type="button" className="chat-fab" aria-label={`${secretary}と話す`} onClick={() => toggleChat(true)}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 5h16v11h-9l-4 3.5V16H4z" />
             <path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" />
           </svg>
-          {/* 秘書長からの質問(#1336)の、答えていない数 */}
+          {/* 秘書からの質問(#1336)の、答えていない数 */}
           <ChiefAskCount />
         </button>
       )}

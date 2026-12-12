@@ -19,6 +19,9 @@
  *   タスクの札と直す札にも、見積もりが1つ載る事がある
  * - 受付は秘書長も兼ねる(#1336)。秘書長の判断の札は「そのとおり」「違う」で答える(「違う」は本当はどうするかを書ける)。
  *   覚える札は、押すとクローンと受付が読む決まりになる。秘書長からの質問は、窓の上にまとめて出す(答える・今は答えない)
+ * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。名前は人間が変えられる(components/secretaryName.ts)。
+ *   質問は1つずつ出し、答えると、秘書がまだ確かめたい事があれば次の質問がすぐ来る。「今日はここまで」で、その日は止まる。
+ *   育ちの1行(合った割合が上がった・新しく任された)も、話の中に出す
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -28,6 +31,7 @@ import { PhotoButton, PhotoThumbs, pastePhotos, usePhotoPicks } from "./PhotoPic
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
 import { setChiefAskCount } from "./chiefAsks";
+import { setSecretaryName, useSecretaryName } from "./secretaryName";
 
 /** サーバーの ChatItem と同じ形(lib/chat/store.ts) */
 interface TaskRef {
@@ -94,6 +98,8 @@ type ChatItem =
       at: string;
     }
   /** 秘書長の順番の札(#1348) */
+  /** 育ちの1行(#1371)。押す物は無い */
+  | { kind: "growth"; id: number; text: string; at: string }
   | {
       kind: "order";
       id: number;
@@ -142,8 +148,17 @@ interface ChatState {
   /** 登録した頼み(#1225) */
   skills?: SkillView[];
   skillLimits?: SkillLimits;
-  /** 秘書長(#1336): 答えていない質問と、答えの長さの上限 */
-  chief?: { asks: AskView[]; limits: { askAnswer: number; judgeAnswer: number } };
+  /** 秘書からの質問(#1336・#1371): 窓に出す質問・欄の様子・答えの長さの上限 */
+  chief?: { asks: AskView[]; box?: AsksBoxState; limits: { askAnswer: number; judgeAnswer: number } };
+  /** 秘書の呼び名(#1371) */
+  name?: string;
+}
+/** 質問の欄の様子(#1371。lib/clone/run.ts の asksBox) */
+interface AsksBoxState {
+  stoppedToday: boolean;
+  thinking: boolean;
+  done: boolean;
+  stop: string | null;
 }
 
 const DRAFT_KEY = "todo:chat-draft";
@@ -154,9 +169,9 @@ const TOOL_LABEL: Record<string, string> = {
   get_skill: "頼みを読んでいます…",
   propose_skill: "頼みの札を書いています…",
   propose_estimates: "見積もりの札を書いています…",
-  get_mind: "秘書長の物差しを読んでいます…",
+  get_mind: "物差しを読んでいます…",
   propose_note: "覚える札を書いています…",
-  propose_judgment: "秘書長の判断の札を書いています…",
+  propose_judgment: "判断の札を書いています…",
   propose_route: "振り分けの札を書いています…",
   propose_order: "順番の札を書いています…",
 };
@@ -241,6 +256,8 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const [showKey, setShowKey] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
   const picks = usePhotoPicks();
+  // 秘書の呼び名(#1371)。読んだ state の名前で置き換える
+  const name = useSecretaryName();
   const logRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -256,8 +273,9 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as ChatState;
       setState(data);
-      // 受付を開くボタンの数も、ここで合わせる(秘書長からの質問。#1336)
+      // 窓を開くボタンの数も、ここで合わせる(秘書からの質問。#1336)
       if (data.chief) setChiefAskCount(data.chief.asks.length);
+      if (data.name) setSecretaryName(data.name);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -268,11 +286,13 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   }, [load]);
   // ほかの端末か、閉じる前の画面で書いている途中なら、書き終えるまで読み直す
   const elsewhere = !sending && !!state?.live;
+  // 次の質問を考えている間(#1371。答えた後に続けて聞く回)も、出来るまで読み直す
+  const thinking = !!state?.chief?.box?.thinking;
   useEffect(() => {
-    if (!elsewhere) return;
+    if (!elsewhere && !thinking) return;
     const t = setInterval(() => void load(), 3000);
     return () => clearInterval(t);
-  }, [elsewhere, load]);
+  }, [elsewhere, thinking, load]);
 
   // 下にいる間は、新しい発言と書いている文に合わせて下へ送る
   const items = state?.conversation?.items ?? [];
@@ -389,7 +409,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     });
   const newTalk = () => act("new", "/api/chat/new", {}, () => "新しい話にしました");
   // 秘書長(#1336): 覚える札・判断の札・秘書長からの質問
-  const saveNote = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "note" }, () => "覚えました。クローンと受付が、次から読みます");
+  const saveNote = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "note" }, () => `覚えました。${name}が次から読みます`);
   const judge = (id: number, verdict: "agree" | "differ", note?: string) =>
     act(`card-${id}`, `/api/chat/proposals/${id}`, { action: verdict, text: note ?? "" }, (data) => {
       const j = data.judgment as { note?: unknown } | undefined;
@@ -403,8 +423,14 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       if (c?.outcome === "wrong") return c.reverted ? "元に戻し、任せるのをやめました" : `任せるのをやめました。元には戻していません(${c.why ?? "その後に変わっています"})`;
       return c?.note ? "「違う」と伝え、本当はどうするかを覚えました" : "「違う」と伝えました";
     });
-  const answerAsk = (id: number, answer: string) => act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "answer", answer }, () => "答えました。クローンが次から読みます");
+  const answerAsk = (id: number, answer: string) =>
+    act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "answer", answer }, (data) =>
+      data.thinking ? `答えました。${name}が次の質問を考えています` : `答えました。${name}が次から読みます`
+    );
   const dismissAsk = (id: number) => act(`ask-${id}`, `/api/clone/asks/${id}`, { action: "dismiss" }, () => null);
+  // 「今日はここまで」(#1371)。日本時間の次の日まで、新しい質問を作らない。押し間違えた時は「やっぱり続ける」
+  const stopAsks = (stop: boolean) =>
+    act("asks-stop", "/api/clone/asks/stop", { stop }, () => (stop ? "今日の質問は、ここまでにしました。明日また聞きます" : "質問を続けます"));
 
   const keyMissing = state && !state.key.set;
   const stopped = !!state?.spend.stopped;
@@ -418,7 +444,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   return (
     <section
       className={`ai-col ai-chat ${PLACE_CLASS[place]}`}
-      aria-label="受付"
+      aria-label={name}
       onKeyDown={(e) => {
         if (e.key === "Escape" && onClose) onClose();
       }}
@@ -426,7 +452,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       <div className="ai-chat-head">
         {/* 題と今月の費用は縦に重ねる(#1225 で「頼み」を足し、スマホの幅で × が2行目へ落ちたため) */}
         <div className="ai-chat-titles">
-          <h2 className="ai-col-title">受付</h2>
+          <h2 className="ai-col-title">{name}</h2>
           {state && (
             <span className={`ai-chat-spend${stopped ? " over" : ""}`} title={`今月 ${state.spend.calls}回`}>
               今月 {state.spend.usd.toFixed(2)} / {state.spend.cap} ドル
@@ -447,7 +473,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           </button>
         )}
         {onClose && (
-          <button type="button" className="btn small" aria-label="受付を閉じる" onClick={onClose}>
+          <button type="button" className="btn small" aria-label={`${name}の窓を閉じる`} onClick={onClose}>
             ×
           </button>
         )}
@@ -457,8 +483,16 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       {showSkills && state && (
         <SkillBox skills={skills} limits={state.skillLimits ?? { name: 20, steps: 1000, max: 20 }} onChanged={() => void load()} onClose={() => setShowSkills(false)} />
       )}
-      {state?.chief && state.chief.asks.length > 0 && (
-        <AsksBox asks={state.chief.asks} max={state.chief.limits.askAnswer} busy={busyIds} onAnswer={answerAsk} onDismiss={dismissAsk} />
+      {state?.chief && (
+        <AsksBox
+          asks={state.chief.asks}
+          box={state.chief.box && keyMissing ? { ...state.chief.box, stop: null } : state.chief.box}
+          max={state.chief.limits.askAnswer}
+          busy={busyIds}
+          onAnswer={answerAsk}
+          onDismiss={dismissAsk}
+          onStop={stopAsks}
+        />
       )}
       <div ref={logRef} className="ai-chat-log" onScroll={onScroll} aria-live="polite">
         {state?.previous && state.previous.items.length > 0 && (
@@ -486,7 +520,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
         )}
         {!state?.previous && items.length === 0 && !pendingText && state?.key.set && (
           <div className="ai-empty">
-            思いついた事を、そのまま書いてください。受付がタスクの札を出します。自分の発言も「タスクにする」で1回でタスクになります
+            思いついた事を、そのまま書いてください。{name}がタスクの札を出します。自分の発言も「タスクにする」で1回でタスクになります
           </div>
         )}
         {items.map((it) => (
@@ -517,7 +551,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
         {writing && (
           <div className="ai-msg ai ai-chat-msg live">
             <div className="ai-msg-head">
-              <span className="ai-msg-who">受付</span>
+              <span className="ai-msg-who">{name}</span>
             </div>
             {live ? (
               <div className="ai-msg-body">
@@ -565,13 +599,13 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
               void send();
             }
           }}
-          placeholder={keyMissing ? "鍵を入れると話せます" : "受付に話す(思いついた事をそのまま)"}
-          aria-label="受付に話す"
+          placeholder={keyMissing ? "鍵を入れると話せます" : `${name}に話す(思いついた事をそのまま)`}
+          aria-label={`${name}に話す`}
           disabled={!!keyMissing || stopped}
           minHeight={phone ? 44 : 56}
         />
         <div className="ai-chat-send">
-          {!keyMissing && !stopped && <PhotoButton picks={picks} label="受付への発言に写真を添える" />}
+          {!keyMissing && !stopped && <PhotoButton picks={picks} label={`${name}への発言に写真を添える`} />}
           <span className="ai-hint">{phone ? "札を押すとタスクになります" : "⌘/Ctrl+Enter で送る。札を押すとタスクになります"}</span>
           <button type="button" className="btn small primary" disabled={!canSend} onClick={() => void send()} onPointerDown={(e) => e.preventDefault()}>
             {sending ? "返事を待っています…" : "送る"}
@@ -610,6 +644,8 @@ function Item({
   judgeMax: number;
 }) {
   if (it.kind === "route" || it.kind === "order") return <ChiefCard it={it} busy={busy} max={judgeMax} onChief={onChief} />;
+  if (it.kind === "growth") return <GrowthLine it={it} />;
+  if (it.kind === "ai") return <AiItem it={it} />;
   if (it.kind === "human")
     return (
       <div className="ai-msg me ai-chat-msg">
@@ -632,49 +668,9 @@ function Item({
         </div>
       </div>
     );
-  if (it.kind === "ai")
-    return (
-      <div className="ai-msg ai ai-chat-msg">
-        <div className="ai-msg-head">
-          <span className="ai-msg-who">受付</span>
-          <time dateTime={it.at}>{when(it.at)}</time>
-        </div>
-        <div className="ai-msg-body">
-          <CommentBody text={it.text} />
-        </div>
-      </div>
-    );
   if (it.kind === "estimates") return <EstimatesCard it={it} busy={busy} onApply={onEstimates} onDismiss={onDismiss} />;
   if (it.kind === "judgment") return <JudgmentCard it={it} busy={busy} max={judgeMax} onJudge={onJudge} />;
-  if (it.kind === "note") {
-    // 覚える札(#1336)。押すと、人間の言葉として、クローンと受付が読む決まりになる
-    const key = `card-${it.id}`;
-    return (
-      <div className={`ai-chat-card note${it.applied ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
-        <div className="ai-chat-card-head">
-          <span className="ai-chat-card-tag">覚える札</span>
-        </div>
-        <div className="ai-chat-card-title">{it.text}</div>
-        <div className="ai-chat-card-why">訳: {it.why}</div>
-        <div className="ai-chat-actions">
-          {it.applied ? (
-            <span className="ai-hint">覚えました。クローンの画面の「採った決まり」に出ます</span>
-          ) : it.dismissed ? (
-            <span className="ai-hint">外しました</span>
-          ) : (
-            <>
-              <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onNote(it.id)}>
-                覚える
-              </button>
-              <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
-                外す
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  }
+  if (it.kind === "note") return <NoteCard it={it} busy={busy} onNote={onNote} onDismiss={onDismiss} />;
   if (it.kind === "skill") {
     // 頼みの札(#1225)。同じ名前があれば、手順を「前 → 後」で見比べてから押す
     const key = `card-${it.id}`;
@@ -805,8 +801,77 @@ function Item({
   );
 }
 
+/** 秘書の返事(#1371。前の受付の返事)。名前は呼び名 */
+function AiItem({ it }: { it: Extract<ChatItem, { kind: "ai" }> }) {
+  const name = useSecretaryName();
+  return (
+    <div className="ai-msg ai ai-chat-msg">
+      <div className="ai-msg-head">
+        <span className="ai-msg-who">{name}</span>
+        <time dateTime={it.at}>{when(it.at)}</time>
+      </div>
+      <div className="ai-msg-body">
+        <CommentBody text={it.text} />
+      </div>
+    </div>
+  );
+}
+
+/** 育ちの1行(#1371)。合った割合が上がった週と、新しく任された種類。押す物は無い。通知は送らない */
+function GrowthLine({ it }: { it: Extract<ChatItem, { kind: "growth" }> }) {
+  const name = useSecretaryName();
+  return (
+    <div className="ai-chat-growth" role="note" data-growth={it.id}>
+      <span className="ai-chat-growth-tag">{name}の育ち</span>
+      <span className="ai-chat-growth-text">{it.text}</span>
+      <time dateTime={it.at}>{when(it.at)}</time>
+    </div>
+  );
+}
+
+/** 覚える札(#1336)。押すと、人間の言葉として、秘書が窓でも窓の外でも読む決まりになる */
+function NoteCard({
+  it,
+  busy,
+  onNote,
+  onDismiss,
+}: {
+  it: Extract<ChatItem, { kind: "note" }>;
+  busy: Set<string>;
+  onNote: (id: number) => void;
+  onDismiss: (id: number) => void;
+}) {
+  const name = useSecretaryName();
+  const key = `card-${it.id}`;
+  return (
+    <div className={`ai-chat-card note${it.applied ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
+      <div className="ai-chat-card-head">
+        <span className="ai-chat-card-tag">覚える札</span>
+      </div>
+      <div className="ai-chat-card-title">{it.text}</div>
+      <div className="ai-chat-card-why">訳: {it.why}</div>
+      <div className="ai-chat-actions">
+        {it.applied ? (
+          <span className="ai-hint">覚えました。{name}の画面の「採った決まり」に出ます</span>
+        ) : it.dismissed ? (
+          <span className="ai-hint">外しました</span>
+        ) : (
+          <>
+            <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onNote(it.id)}>
+              覚える
+            </button>
+            <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
+              外す
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
- * 秘書長の判断の札(#1336)。人間ならどう決めるかを、受付が秘書長として示す。札は何も変えない。
+ * 秘書の判断の札(#1336)。人間ならどう決めるかを、秘書が示す。札は何も変えない。
  * 「そのとおり」で確かめる。「違う」は「本当はどうしますか」の欄を開き、書いて(書かなくても)送る。書いた文は決まりになる
  */
 function JudgmentCard({
@@ -822,13 +887,14 @@ function JudgmentCard({
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const name = useSecretaryName();
   const key = `card-${it.id}`;
   const over = chars(text) > max;
   return (
     <div className={`ai-chat-card judgment${it.verdict ? " done" : ""}${it.chief ? " from-chief" : ""}`}>
       <div className="ai-chat-card-head">
-        <span className="ai-chat-card-tag chief">秘書長の判断</span>
-        {/* 秘書長がアプリから出した、今の詰まりへの提案(#1348)。2回つついても動かない時に出る */}
+        <span className="ai-chat-card-tag chief">{name}の判断</span>
+        {/* 秘書が窓の外で出した、今の詰まりへの提案(#1348)。2回つついても動かない時に出る */}
         {it.chief && <span className="ai-chat-card-from">今の詰まりへの提案</span>}
         <span className="ai-chat-card-who">{it.what}</span>
       </div>
@@ -872,12 +938,12 @@ function JudgmentCard({
   );
 }
 
-const CHIEF_DONE: Record<ChiefOutcome, string> = {
-  used: "このとおりにしました",
-  edited: "変えて当てました",
-  differed: "「違う」と答えました(変えていません)",
-  direct: "任されているので、秘書長が当てました",
-  wrong: "「違う」で戻し、任せるのをやめました",
+const CHIEF_DONE: Record<ChiefOutcome, (name: string) => string> = {
+  used: () => "このとおりにしました",
+  edited: () => "変えて当てました",
+  differed: () => "「違う」と答えました(変えていません)",
+  direct: (name) => `任されているので、${name}が当てました`,
+  wrong: () => "「違う」で戻し、任せるのをやめました",
 };
 
 /**
@@ -899,6 +965,7 @@ function ChiefCard({
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [to, setTo] = useState(it.kind === "route" ? it.to : "");
+  const name = useSecretaryName();
   const key = `card-${it.id}`;
   const over = chars(text) > max;
   const pending = it.outcome === null;
@@ -908,7 +975,7 @@ function ChiefCard({
   return (
     <div className={`ai-chat-card chief-card ${it.kind}${pending || it.outcome === "direct" ? "" : " done"}`}>
       <div className="ai-chat-card-head">
-        <span className="ai-chat-card-tag chief">秘書長が決めた</span>
+        <span className="ai-chat-card-tag chief">{name}が決めた</span>
         <span className="ai-chat-card-who">{it.kind === "route" ? `振り分け #${it.seq}` : "順番"}</span>
       </div>
       {it.kind === "route" ? (
@@ -962,7 +1029,7 @@ function ChiefCard({
         <div className="ai-chat-actions">
           {!pending && (
             <span className="ai-hint">
-              {it.outcome === "wrong" && it.revertNote ? `「違う」と答え、任せるのをやめました。元には戻していません(${it.revertNote})` : CHIEF_DONE[it.outcome!]}
+              {it.outcome === "wrong" && it.revertNote ? `「違う」と答え、任せるのをやめました。元には戻していません(${it.revertNote})` : CHIEF_DONE[it.outcome!](name)}
               {it.answer ? `。本当は: ${it.answer}` : ""}
             </span>
           )}
@@ -988,30 +1055,39 @@ function ChiefCard({
   );
 }
 
-/** 秘書長からの質問の欄を開いたままにするか(端末に覚える。#1342) */
+/** 秘書からの質問の欄を開いたままにするか(端末に覚える。#1342) */
 const ASKS_OPEN_KEY = "chief-asks-open";
 
 /**
- * 秘書長からの質問(#1336)。クローンが、あなたの決め方で分からない所を聞く(1日に3つまで)。窓の上に出す。
- * 選択肢を押すか、書いて答える。答えは決まりになり、クローンと受付が次から読む。「今は答えない」で閉じる(決まりは作らない)。
+ * 秘書からの質問(#1336・#1371)。秘書が、あなたの決め方で分からない所を聞く。窓の上に出す。
+ * 選択肢を押すか、書いて答える。答えは決まりになり、秘書が次から読む。「今は答えない」で閉じる(決まりは作らない)。
  * はじめは1行にたたむ。開くと、1つずつ出す(#1342)。前は全部を並べて欄の中を動かしたので、スマホでは欄が画面の半分を取り、
- * 選択肢が途中で切れて「見づらすぎる」と言われた
+ * 選択肢が途中で切れて「見づらすぎる」と言われた。
+ * 1日の数は決めない(#1371)。答えると、秘書がまだ確かめたい事があれば、次の質問がすぐ来る(来るまで「考えています」)。
+ * 「今日はここまで」で、日本時間の次の日まで止まる(押し間違えた時は「やっぱり続ける」)。費用の上限で止めている時は、その事を出す
  */
 function AsksBox({
   asks,
+  box,
   max,
   busy,
   onAnswer,
   onDismiss,
+  onStop,
 }: {
   asks: AskView[];
+  box?: AsksBoxState;
   max: number;
   busy: Set<string>;
   onAnswer: (id: number, answer: string) => void;
   onDismiss: (id: number) => void;
+  onStop: (stop: boolean) => void;
 }) {
+  const name = useSecretaryName();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
+  // この窓で答えたか。続けて聞いた後の「今はこれで十分」は、答えた時だけ出す(1日じゅう出さない)
+  const [answered, setAnswered] = useState(false);
   useEffect(() => {
     try {
       setOpen(localStorage.getItem(ASKS_OPEN_KEY) === "1");
@@ -1028,22 +1104,73 @@ function AsksBox({
       // 覚えられなくても、その場は開け閉めできる
     }
   };
+  const answer = (id: number, text: string) => {
+    setAnswered(true);
+    onAnswer(id, text);
+  };
+  const title = `${name}からの質問`;
+  const stopBusy = busy.has("asks-stop");
+  if (box?.stoppedToday) {
+    return (
+      <section className="ai-chat-asks folded line" aria-label={title} data-asks="stopped">
+        <span className="ai-chat-asks-note">今日の質問は、ここまでにしました。明日また聞きます</span>
+        <button type="button" className="btn small ghost" disabled={stopBusy} onClick={() => onStop(false)}>
+          やっぱり続ける
+        </button>
+      </section>
+    );
+  }
+  if (asks.length === 0) {
+    if (box?.thinking) {
+      return (
+        <section className="ai-chat-asks folded line" aria-label={title} data-asks="thinking">
+          <span className="ai-chat-asks-note" role="status">
+            {name}が次の質問を考えています…
+          </span>
+          <button type="button" className="btn small ghost" disabled={stopBusy} onClick={() => onStop(true)}>
+            今日はここまで
+          </button>
+        </section>
+      );
+    }
+    if (box?.stop) {
+      return (
+        <section className="ai-chat-asks folded line" aria-label={title} data-asks="stop">
+          <span className="ai-chat-asks-note">{name}は質問を止めています: {box.stop}</span>
+        </section>
+      );
+    }
+    if (box?.done && answered) {
+      return (
+        <section className="ai-chat-asks folded line" aria-label={title} data-asks="done">
+          <span className="ai-chat-asks-note" role="status">
+            {name}は、今はこれで十分です。聞きたい事ができたら、また聞きます
+          </span>
+        </section>
+      );
+    }
+    return null;
+  }
   const i = Math.min(at, asks.length - 1);
   const ask = asks[i];
   if (!open) {
     return (
-      <section className="ai-chat-asks folded" aria-label="秘書長からの質問">
+      <section className="ai-chat-asks folded" aria-label={title}>
         <button type="button" className="ai-chat-asks-bar" aria-expanded={false} onClick={() => toggle(true)}>
-          <span className="ai-chat-asks-title">秘書長からの質問({asks.length})</span>
+          <span className="ai-chat-asks-title">
+            {title}({asks.length})
+          </span>
           <span className="ai-chat-asks-open">開く</span>
         </button>
       </section>
     );
   }
   return (
-    <section className="ai-chat-asks" aria-label="秘書長からの質問">
+    <section className="ai-chat-asks" aria-label={title}>
       <div className="ai-chat-asks-head">
-        <h3 className="ai-chat-asks-title">秘書長からの質問({asks.length})</h3>
+        <h3 className="ai-chat-asks-title">
+          {title}({asks.length})
+        </h3>
         {asks.length > 1 && (
           <span className="ai-chat-asks-pager">
             <button type="button" className="btn small ghost" aria-label="前の質問" disabled={i === 0} onClick={() => setAt(i - 1)}>
@@ -1062,13 +1189,28 @@ function AsksBox({
         </button>
       </div>
       <ul className="ai-chat-asks-list">
-        <AskItem key={ask.id} ask={ask} max={max} busy={busy.has(`ask-${ask.id}`)} onAnswer={onAnswer} onDismiss={onDismiss} />
+        <AskItem key={ask.id} ask={ask} max={max} busy={busy.has(`ask-${ask.id}`)} onAnswer={answer} onDismiss={onDismiss} onStop={stopBusy ? undefined : () => onStop(true)} />
       </ul>
     </section>
   );
 }
 
-function AskItem({ ask, max, busy, onAnswer, onDismiss }: { ask: AskView; max: number; busy: boolean; onAnswer: (id: number, answer: string) => void; onDismiss: (id: number) => void }) {
+function AskItem({
+  ask,
+  max,
+  busy,
+  onAnswer,
+  onDismiss,
+  onStop,
+}: {
+  ask: AskView;
+  max: number;
+  busy: boolean;
+  onAnswer: (id: number, answer: string) => void;
+  onDismiss: (id: number) => void;
+  /** 「今日はここまで」(#1371)。押している間は無い */
+  onStop?: () => void;
+}) {
   const [text, setText] = useState("");
   const over = chars(text) > max;
   return (
@@ -1103,6 +1245,9 @@ function AskItem({ ask, max, busy, onAnswer, onDismiss }: { ask: AskView; max: n
         {over && <span className="ai-hint">{max}字までです</span>}
         <button type="button" className="btn small ghost" disabled={busy} onClick={() => onDismiss(ask.id)}>
           今は答えない
+        </button>
+        <button type="button" className="btn small ghost ai-chat-asks-stop" disabled={busy || !onStop} onClick={() => onStop?.()}>
+          今日はここまで
         </button>
       </div>
     </li>
@@ -1292,7 +1437,7 @@ function SkillFields({
       </label>
       <input id={`${idPrefix}-name`} type="text" value={name} onChange={(e) => onName(e.target.value)} placeholder="例: 夜の部" autoComplete="off" />
       <label className="ai-chat-skill-field" htmlFor={`${idPrefix}-steps`}>
-        <span>手順(受付がこのとおりに動く)</span>
+        <span>手順(秘書がこのとおりに動く)</span>
         <span className={`ai-chat-skill-count${st > limits.steps ? " over" : ""}`}>
           {st}/{limits.steps}
         </span>
@@ -1360,7 +1505,7 @@ function SkillBox({ skills, limits, onChanged, onClose }: { skills: SkillView[];
   return (
     <div className="ai-chat-skills" role="region" aria-label="頼み">
       <div className="ai-chat-skills-head">
-        <span className="ai-hint">よく頼む事を、名前と手順で残します。名前を送るか、書く欄の上のボタンを押すと、受付が手順どおりに動きます。言い換えでも通じます</span>
+        <span className="ai-hint">よく頼む事を、名前と手順で残します。名前を送るか、書く欄の上のボタンを押すと、秘書が手順どおりに動きます。言い換えでも通じます</span>
         <button type="button" className="btn small" onClick={onClose}>
           閉じる
         </button>

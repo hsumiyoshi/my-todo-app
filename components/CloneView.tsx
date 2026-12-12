@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
+import { SECRETARY_DEFAULT, setSecretaryName } from "./secretaryName";
 
 /** サーバーの形(lib/clone/store.ts・lib/clone/state.ts)と同じ */
 type Weight = "high" | "mid" | "low";
@@ -21,10 +22,10 @@ interface Note {
   id: number;
   text: string;
   why: string;
-  /** 出どころ(#1336)。clone はクローンの案。chat・answer・judgment は、あなたが自分で言った事 */
+  /** 出どころ(#1336)。clone は秘書の案。chat・answer・judgment は、あなたが自分で言った事 */
   source?: "clone" | "chat" | "answer" | "judgment";
 }
-/** 秘書長からの質問(#1336。lib/clone/asks.ts の Ask) */
+/** 秘書からの質問(#1336。lib/clone/asks.ts の Ask) */
 interface Ask {
   id: number;
   text: string;
@@ -48,7 +49,7 @@ interface ReviewStats {
 interface Run {
   id: number;
   kind: "wants" | "review" | "drafts" | "asks" | "propose";
-  trigger: "weekly" | "button" | "hourly";
+  trigger: "weekly" | "button" | "hourly" | "chain";
   status: "running" | "ok" | "failed" | "skipped";
   startedAt: string;
   usd: number;
@@ -71,7 +72,7 @@ interface KindStat {
   recent: { judged: number; used: number };
   offer: boolean;
 }
-/** クローンが答えた物(lib/clone/drafts.ts の CloneAnswer) */
+/** 秘書が答えた物(lib/clone/drafts.ts の CloneAnswer) */
 interface CloneAnswer {
   id: number;
   at: string;
@@ -85,7 +86,7 @@ interface CloneAnswer {
   /** あなたが「違う」を押した時刻(#1336) */
   wrongAt?: string | null;
 }
-/** 秘書長がした事(#1348。lib/chief/cards.ts・lib/chief/log.ts) */
+/** 秘書がした事(#1348。lib/chief/cards.ts・lib/chief/log.ts) */
 interface ChiefKindStat {
   kind: "route" | "order";
   label: string;
@@ -116,7 +117,29 @@ interface ChiefState {
 const CHIEF_LOG_SHOWN = 5;
 const CHIEF_LOG_LABEL: Record<ChiefLogItem["kind"], string> = { nudge: "つついた", propose: "提案", route: "振り分け", order: "順番" };
 
+/** 合った・合わなかった数(lib/clone/growth.ts) */
+interface Tally {
+  hit: number;
+  total: number;
+}
+/** 育ちの記録の1週(#1371。lib/clone/growth.ts の GrowthWeek) */
+interface GrowthWeek {
+  from: string;
+  label: string;
+  current: boolean;
+  rules: { human: number; adopted: number };
+  agree: Tally & { rate: number | null; judgment: Tally; drafts: Tally; cards: Tally; answers: Tally };
+  delta: number | null;
+  entrusted: number;
+  learned: string[];
+}
+
 interface State {
+  /** 秘書の呼び名(#1371)と、長さの上限 */
+  name?: string;
+  nameMax?: number;
+  /** 育ちの記録(#1371)。新しい週から */
+  growth?: GrowthWeek[];
   wants: { proposed: Want[]; decided: Want[]; dropped: Want[] };
   notes: { proposed: Note[]; adopted: Note[] };
   lastReview: { at: string; summary: string | null; stats: ReviewStats | null } | null;
@@ -128,9 +151,9 @@ interface State {
   offers: KindStat[];
   pendingDrafts: number;
   answers: CloneAnswer[];
-  /** 秘書長からの質問(#1336) */
-  asks?: { open: number; made24h: number; room: number; perDay: number; recent: Ask[] };
-  /** 秘書長がした事(#1348) */
+  /** 秘書からの質問(#1336・#1371)。1日の数は決めない。答えていない物は openMax まで */
+  asks?: { open: number; made24h: number; room: number; openMax: number; stoppedToday: boolean; chain: boolean; recent: Ask[] };
+  /** 秘書がした事(#1348) */
   chief?: ChiefState;
   spend: { usd: number; cloneUsd: number; cap: number; cloneCap: number; stopped: boolean };
   limits: { text: number };
@@ -138,11 +161,11 @@ interface State {
 
 const WEIGHTS: Weight[] = ["high", "mid", "low"];
 const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
-const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "秘書長の質問", propose: "秘書長の提案" };
+const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", propose: "今の詰まりへの提案" };
 /** 決まりの出どころ(#1336)。あなたが自分で言った事には「あなたの言葉」を付ける */
-const SOURCE_LABEL: Record<string, string> = { chat: "受付で覚えた", answer: "秘書長の質問への答え", judgment: "秘書長の判断を直した" };
+const SOURCE_LABEL: Record<string, string> = { chat: "窓で覚えた", answer: "質問への答え", judgment: "判断を直した" };
 const ASK_STATUS: Record<Ask["status"], string> = { open: "まだ答えていません", answered: "答えた", dismissed: "今は答えない" };
-const TRIGGER_LABEL: Record<Run["trigger"], string> = { weekly: "週の回", button: "ボタン", hourly: "毎時" };
+const TRIGGER_LABEL: Record<Run["trigger"], string> = { weekly: "週の回", button: "ボタン", hourly: "毎時", chain: "続けて" };
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const STATUS_LABEL: Record<Run["status"], string> = { running: "動いています", ok: "済んだ", failed: "失敗", skipped: "止めた" };
 /** 日本時間の「12/9 21:30」 */
@@ -155,14 +178,17 @@ function jst(iso: string): string {
   return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
 }
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
+/** 前の週との差(ポイント)。上がった時は +、下がった時は −、無い時は — */
+const diff = (d: number | null) => (d === null ? "—" : d > 0 ? `+${d}` : d < 0 ? `−${-d}` : "±0");
 const usd = (n: number) => `${n.toFixed(2)}ドル`;
 /** 動いている間に読み直す間隔 */
 const RUNNING_POLL_MS = 3000;
 
 /**
- * クローン(#1261)。人間のやりたい事を読み取り、表の案を出す AI。段1では案を出すだけで、決めるのは人間。
+ * 秘書の画面(#1261 のクローンの画面。#1371 で受付・秘書長・クローンを1人の「秘書」にまとめた)。
+ * 一番上に育ちの記録(週ごとの、覚えた決まり・合った割合と前の週との差・任された種類・今週わかった事)。呼び名はここで変える。
  * 案は「決める・直す・外す」、決めた物は「直す・外す」、外した物は「戻す」。週のふり返りの決まりの案は「採る・外す」。
- * 段2・段3: 下書きの数(種類ごと)・任せる種類(入れる・やめる・「任せますか」)・クローンが答えた物・クローンの月の費用
+ * 下書きの数(種類ごと)・任せる種類(入れる・やめる・「任せますか」)・秘書が答えた物・秘書がした事・月の費用
  */
 export default function CloneView() {
   const router = useRouter();
@@ -171,8 +197,10 @@ export default function CloneView() {
   const [busy, setBusy] = useState<string | null>(null);
   // 直している行と、その下書き
   const [editing, setEditing] = useState<number | null>(null);
-  // 秘書長がした事(#1348)は、はじめは新しい5件だけ(スマホで長くしない)
+  // 秘書がした事(#1348)は、はじめは新しい5件だけ(スマホで長くしない)
   const [chiefAll, setChiefAll] = useState(false);
+  // 呼び名を変える欄(#1371)
+  const [naming, setNaming] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ text: string; weight: Weight }>({ text: "", weight: "mid" });
 
   const load = useCallback(async () => {
@@ -183,7 +211,9 @@ export default function CloneView() {
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
-      setState((await res.json()) as State);
+      const data = (await res.json()) as State;
+      setState(data);
+      if (data.name) setSecretaryName(data.name);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -192,6 +222,8 @@ export default function CloneView() {
   useEffect(() => {
     void load();
   }, [load]);
+  // 秘書の呼び名(#1371)
+  const nm = state?.name ?? SECRETARY_DEFAULT;
   // 動いている間は、終わるまで読み直す
   const running = !!state?.running;
   useEffect(() => {
@@ -224,32 +256,53 @@ export default function CloneView() {
   const review = async () => {
     const r = await send("run", "/api/clone/run", { kind: "wants" });
     if (r?.run?.status === "skipped") showToast({ text: r.run.error ?? "動かせませんでした", tone: "error" });
-    else if (r?.run) showToast({ text: "クローンが表を見直しています。終わると案が出ます" });
+    else if (r?.run) showToast({ text: `${nm}が表を見直しています。終わると案が出ます` });
   };
   const makeDrafts = async () => {
     const r = await send("drafts", "/api/clone/run", { kind: "drafts" });
     if (r?.run?.status === "skipped") showToast({ text: r.run.error ?? "動かせませんでした", tone: "error" });
-    else if (r?.run) showToast({ text: "クローンが下書きを作っています。終わると、質問と報告のカードに出ます" });
+    else if (r?.run) showToast({ text: `${nm}が下書きを作っています。終わると、質問と報告のカードに出ます` });
   };
   const makeAsks = async () => {
     const r = await send("asks", "/api/clone/run", { kind: "asks" });
     if (r?.run?.status === "skipped") showToast({ text: r.run.error ?? "動かせませんでした", tone: "error" });
-    else if (r?.run) showToast({ text: "クローンが質問を作っています。出来ると、受付の窓の上に出ます" });
+    else if (r?.run) showToast({ text: `${nm}が質問を作っています。出来ると、${nm}の窓の上に出ます` });
   };
-  /** クローンの答えに「違う」(#1336)。その種類を任せるのをやめ、AI にもう一度聞くよう、タスクにコメントする */
+  /** 呼び名を変える(#1371)。決まり文が変わるので、次に話す時から新しい話になる */
+  const rename = async () => {
+    if (naming === null) return;
+    setBusy("name");
+    try {
+      const res = await fetchWithTimeout("/api/chat/name", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: naming }) });
+      const data = (await res.json().catch(() => null)) as { name?: string; error?: string } | null;
+      if (!res.ok || !data?.name) {
+        showToast({ text: `変えられませんでした: ${jaError(data?.error ?? String(res.status))}`, tone: "error" });
+        return;
+      }
+      setSecretaryName(data.name);
+      setNaming(null);
+      showToast({ text: `呼び名を「${data.name}」にしました。次に話す時から、窓でも使います` });
+      await load();
+    } catch {
+      showToast({ text: "つながらないため変えられませんでした。電波の良い所でもう一度押してください", tone: "error" });
+    } finally {
+      setBusy(null);
+    }
+  };
+  /** 秘書の答えに「違う」(#1336)。その種類を任せるのをやめ、AI にもう一度聞くよう、タスクにコメントする */
   const wrong = async (a: CloneAnswer) => {
     const r = await send(`a${a.id}`, `/api/clone/answers/${a.id}`, { action: "wrong" });
     if (r) showToast({ text: `${a.aiLabel}の質問を任せるのをやめ、もう一度聞くよう、タスクにコメントしました` });
   };
-  /** 秘書長の振り分け・順番決めを任せる・やめる・「まだ」と返す(#1348)。入れるのは人間だけ */
+  /** 秘書の振り分け・順番決めを任せる・やめる・「まだ」と返す(#1348)。入れるのは人間だけ */
   const chiefKind = async (k: ChiefKindStat, action: "enable" | "disable" | "decline") => {
     const r = await send(`ck${k.kind}`, "/api/chief/kinds", { kind: k.kind, action });
     if (!r) return;
     showToast({
-      text: action === "enable" ? `${k.label}を、秘書長に任せました` : action === "disable" ? `${k.label}は、札で聞く形に戻しました` : "まだ任せません。また10件たまったら聞きます",
+      text: action === "enable" ? `${k.label}を、${nm}に任せました` : action === "disable" ? `${k.label}は、札で聞く形に戻しました` : "まだ任せません。また10件たまったら聞きます",
     });
   };
-  /** 秘書長がした事に「違う」(#1348)。つつきは、その詰まりをもうつつかない。当てた札は元に戻し、任せるのをやめる */
+  /** 秘書がした事に「違う」(#1348)。つつきは、その詰まりをもうつつかない。当てた札は元に戻し、任せるのをやめる */
   const chiefWrong = async (it: ChiefLogItem) => {
     const r =
       it.kind === "nudge"
@@ -274,7 +327,7 @@ export default function CloneView() {
     showToast({
       text:
         action === "enable"
-          ? `${k.aiLabel}の質問を、クローンに任せました`
+          ? `${k.aiLabel}の質問を、${nm}に任せました`
           : action === "disable"
             ? `${k.aiLabel}の質問は、あなたが答える形に戻しました`
             : "まだ任せません。また10件たまったら聞きます",
@@ -295,7 +348,7 @@ export default function CloneView() {
     return (
       <div className="clone-page">
         <div className="page-header">
-          <h1 className="view-title">クローン</h1>
+          <h1 className="view-title">{nm}</h1>
         </div>
         {failed ? (
           <div className="ai-stale" role="status">
@@ -391,37 +444,130 @@ export default function CloneView() {
     ["まだ見ていない", "pending"],
   ];
 
+  const growth = state.growth ?? [];
+  const thisWeek = growth[0] ?? null;
+  // 今週わかった事は、今週の物。まだ無ければ、いちばん新しい週の物
+  const learnedWeek = growth.find((w) => w.learned.length > 0) ?? null;
   return (
     <div className="clone-page">
       <div className="page-header">
-        <h1 className="view-title">クローン</h1>
+        <h1 className="view-title">{nm}</h1>
         <div className="header-tools">
+          <button type="button" className="btn small clone-name-edit" aria-expanded={naming !== null} onClick={() => setNaming((v) => (v === null ? nm : null))}>
+            名前
+          </button>
           <button type="button" className="btn small primary clone-run" disabled={state.running || busy === "run"} onClick={() => void review()}>
             {state.running ? "動いています…" : "表を見直す"}
           </button>
         </div>
       </div>
+      {naming !== null && (
+        <div className="clone-name-form" role="group" aria-label="呼び名を変える">
+          <label htmlFor="clone-name-input">呼び名(窓・画面・札に出る名前。{state.nameMax ?? 12}字まで)</label>
+          <div className="clone-actions">
+            <input
+              id="clone-name-input"
+              type="text"
+              value={naming}
+              maxLength={state.nameMax ?? 12}
+              onChange={(e) => setNaming(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && naming.trim()) void rename();
+              }}
+            />
+            <button type="button" className="btn small primary" disabled={busy === "name" || !naming.trim()} onClick={() => void rename()}>
+              変える
+            </button>
+            <button type="button" className="btn small" onClick={() => setNaming(null)}>
+              やめる
+            </button>
+          </div>
+          <div className="clone-sub">変えると、次に話す時から新しい話になります。前の話は残ります。</div>
+        </div>
+      )}
       <p className="clone-lead">
-        あなたの記録を読み、やりたい事の表の案と、AI の質問と報告への答えの下書きを出す AI です。決めるのは、あなたです。任せた種類の質問にだけ、クローンが答えます。
+        {nm}は、あなたの代わりに窓で話し、窓の外でも動く AI です。やりたい事の表の案・AI の質問と報告への答えの下書き・あなたへの質問・今の詰まりへのつつきと提案をします。決めるのは、あなたです。任せた種類にだけ、{nm}が答えます。
         <Link href="/ai" className="link-btn">
           AI の画面へ
         </Link>
       </p>
       {state.running && (
         <div className="clone-status" role="status">
-          クローンが動いています。終わると、ここに案が出ます。
+          {nm}が動いています。終わると、ここに案が出ます。
         </div>
       )}
       {!state.keySet && (
         <div className="clone-status" role="status">
-          API の鍵がまだありません。受付の設定で鍵を入れると動きます。
+          API の鍵がまだありません。{nm}の窓の上の欄で鍵を入れると動きます。
         </div>
       )}
       {state.spend.stopped && (
         <div className="clone-status" role="status">
-          今月の上限に近いので、クローンを止めています。下書きと答えも止まります。来月の1日に戻ります。
+          今月の上限に近いので、窓の外の{nm}を止めています。下書き・答え・質問も止まります。来月の1日に戻ります。
         </div>
       )}
+
+      <section className="clone-sec clone-growth" aria-label="育ちの記録">
+        <h2 className="clone-h">育ちの記録</h2>
+        {thisWeek && (
+          <div className="clone-growth-now" data-week={thisWeek.from.slice(0, 10)}>
+            <div className="clone-growth-big">
+              <span className="clone-growth-label">あなたと合った割合</span>
+              <strong className="clone-growth-rate">{pct(thisWeek.agree.rate)}</strong>
+              <span className={`clone-growth-delta${thisWeek.delta !== null && thisWeek.delta > 0 ? " up" : thisWeek.delta !== null && thisWeek.delta < 0 ? " down" : ""}`}>
+                先週から {diff(thisWeek.delta)}
+              </span>
+            </div>
+            <div className="clone-sub">
+              今週({thisWeek.label}): 覚えた決まり {thisWeek.rules.human + thisWeek.rules.adopted}(あなたの言葉 {thisWeek.rules.human}・採った案{" "}
+              {thisWeek.rules.adopted})・任された種類 {thisWeek.entrusted}
+            </div>
+          </div>
+        )}
+        <h3 className="clone-group-h">今週わかった事</h3>
+        {learnedWeek ? (
+          <>
+            {!learnedWeek.current && <div className="clone-sub">{learnedWeek.label}の週の物です。今週の分は、週の見直しの後に出ます。</div>}
+            <ul className="clone-learned">
+              {learnedWeek.learned.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <div className="clone-empty">まだありません。週に1回、表を見直す時に、{nm}が1〜3行で書きます。</div>
+        )}
+        {growth.length > 0 && (
+          <table className="clone-stats clone-growth-table">
+            <thead>
+              <tr>
+                <th scope="col">週</th>
+                <th scope="col">覚えた</th>
+                <th scope="col">合った</th>
+                <th scope="col">差</th>
+                <th scope="col">任された</th>
+              </tr>
+            </thead>
+            <tbody>
+              {growth.map((w) => (
+                <tr key={w.from} data-week={w.from.slice(0, 10)} className={w.current ? "current" : undefined}>
+                  <th scope="row">{w.current ? "今週" : w.label}</th>
+                  <td title={`あなたの言葉 ${w.rules.human}・採った案 ${w.rules.adopted}`}>
+                    {w.rules.human + w.rules.adopted}({w.rules.human}・{w.rules.adopted})
+                  </td>
+                  <td title={`${w.agree.hit}/${w.agree.total}`}>{pct(w.agree.rate)}</td>
+                  <td>{diff(w.delta)}</td>
+                  <td>{w.entrusted}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="clone-sub">
+          覚えた = あなたの言葉・採った案。合った割合 = 判断の札の「そのとおり」・下書きのまま送った・振り分けと順番の札のまま当てた(任されて当てた物も)・任された答えに「違う」が無い物 ÷
+          それぞれの全部。差は前の週とのポイント。割合が上がった週と、新しく任された時は、窓に1行を出します(通知は送りません)。
+        </div>
+      </section>
       {failed && (
         <div className="ai-stale" role="status">
           読み直せませんでした
@@ -435,9 +581,11 @@ export default function CloneView() {
         <section className="clone-sec clone-offers" aria-label="任せますか">
           {state.chief?.offers.map((k) => (
             <div key={k.kind} className="clone-offer" data-chief-kind={k.kind}>
-              <div className="clone-offer-q">秘書長に{k.label}を任せますか</div>
+              <div className="clone-offer-q">
+                {nm}に{k.label}を任せますか
+              </div>
               <div className="clone-sub">
-                直近{k.recent.judged}件のうち{k.recent.used}件を、あなたは札のまま当てました。任せると、秘書長が札をそのまま当てます。当てた物には印が付き、「違う」で戻せます。
+                直近{k.recent.judged}件のうち{k.recent.used}件を、あなたは札のまま当てました。任せると、{nm}が札をそのまま当てます。当てた物には印が付き、「違う」で戻せます。
               </div>
               <div className="clone-actions">
                 <button type="button" className="btn small primary" disabled={busy === `ck${k.kind}`} onClick={() => void chiefKind(k, "enable")}>
@@ -453,7 +601,7 @@ export default function CloneView() {
             <div key={k.key} className="clone-offer" data-kind={k.key}>
               <div className="clone-offer-q">{k.aiLabel}の質問を任せますか</div>
               <div className="clone-sub">
-                直近{k.recent.judged}件のうち{k.recent.used}件を、あなたは下書きのまま送りました。任せると、クローンが選択肢から1つ選んで答えます。
+                直近{k.recent.judged}件のうち{k.recent.used}件を、あなたは下書きのまま送りました。任せると、{nm}が選択肢から1つ選んで答えます。
               </div>
               <div className="clone-actions">
                 <button type="button" className="btn small primary" disabled={busy === `k${k.key}`} onClick={() => void kind(k, "enable")}>
@@ -471,7 +619,7 @@ export default function CloneView() {
       <section className="clone-sec" aria-label="案">
         <h2 className="clone-h">案({proposed.length})</h2>
         {proposed.length === 0 ? (
-          <div className="clone-empty">案はありません。「表を見直す」を押すと、クローンが案を出します。</div>
+          <div className="clone-empty">案はありません。「表を見直す」を押すと、{nm}が案を出します。</div>
         ) : (
           <ul className="clone-list">{proposed.map((w) => row(w, "proposed"))}</ul>
         )}
@@ -512,7 +660,7 @@ export default function CloneView() {
           AI の質問と報告に、答えの下書きを付けます。毎時、新しい物を見ます。下書きは、質問と報告のカードに出ます(選ぶ前 {state.pendingDrafts}件)。
         </p>
         {state.kinds.length === 0 ? (
-          <div className="clone-empty">まだ下書きはありません。「下書きを作る」を押すと、クローンが作ります。</div>
+          <div className="clone-empty">まだ下書きはありません。「下書きを作る」を押すと、{nm}が作ります。</div>
         ) : (
           <table className="clone-stats clone-kind-stats">
             <thead>
@@ -537,25 +685,26 @@ export default function CloneView() {
             </tbody>
           </table>
         )}
-        <div className="clone-sub">割合 = そのまま ÷(そのまま + 直した + ほかの答え)。クローンが答えた物と、ほかの形で閉じた物は数えません。</div>
+        <div className="clone-sub">割合 = そのまま ÷(そのまま + 直した + ほかの答え)。{nm}が答えた物と、ほかの形で閉じた物は数えません。</div>
       </section>
 
       {state.asks && (
-        <section className="clone-sec" aria-label="秘書長からの質問">
+        <section className="clone-sec" aria-label={`${nm}からの質問`}>
           <div className="clone-sec-head">
-            <h2 className="clone-h">秘書長からの質問</h2>
+            <h2 className="clone-h">{nm}からの質問</h2>
             <button type="button" className="btn small clone-asks-run" disabled={state.running || busy === "asks"} onClick={() => void makeAsks()}>
               質問を作る
             </button>
           </div>
           <p className="clone-sub">
-            あなたの決め方で、クローンが分からない所を聞きます。1日に{state.asks.perDay}つまでです。質問は受付の窓の上に出ます。答えは「採った決まり」に入り、クローンと受付が次から読みます。
+            あなたの決め方で、{nm}が分からない所を聞きます。1日の数は決めていません。質問は{nm}の窓の上に1つずつ出ます。答えると、{nm}がまだ確かめたい事があれば、次の質問がすぐ来ます。「今日はここまで」で、その日は止まります。答えは「採った決まり」に入り、{nm}が次から読みます。
           </p>
           <div className="clone-sub clone-asks-count">
             答えていない {state.asks.open}件・この24時間に作った {state.asks.made24h}件
+            {state.asks.stoppedToday ? "・今日はここまで(明日また聞きます)" : state.asks.chain ? "・答えると、続けて聞きます" : ""}
           </div>
           {state.asks.recent.length === 0 ? (
-            <div className="clone-empty">まだ質問はありません。「質問を作る」を押すと、クローンが作ります。</div>
+            <div className="clone-empty">まだ質問はありません。「質問を作る」を押すと、{nm}が作ります。</div>
           ) : (
             <ul className="clone-list">
               {state.asks.recent.map((a) => (
@@ -576,7 +725,7 @@ export default function CloneView() {
       <section className="clone-sec" aria-label="任せる種類">
         <h2 className="clone-h">任せる種類</h2>
         <p className="clone-sub">
-          任せた種類の質問には、クローンが選択肢から1つ選んで答えます。本番・送る・払う・予約・消す・片付け・取り下げ・「自分でやる」の話と、選択肢の無い質問には答えません。報告は、いつもあなたが選びます。
+          任せた種類の質問には、{nm}が選択肢から1つ選んで答えます。本番・送る・払う・予約・消す・片付け・取り下げ・「自分でやる」の話と、選択肢の無い質問には答えません。報告は、いつもあなたが選びます。
         </p>
         {state.kinds.filter((k) => k.target === "question").length === 0 ? (
           <div className="clone-empty">まだ質問の下書きがありません。</div>
@@ -591,7 +740,7 @@ export default function CloneView() {
                     {k.enabled && <span className="clone-tag on">任せている</span>}
                   </div>
                   <div className="clone-sub">
-                    直近{k.recent.judged}件のうち、そのまま{k.recent.used}件{k.answered ? `・クローンが答えた ${k.answered}件` : ""}
+                    直近{k.recent.judged}件のうち、そのまま{k.recent.used}件{k.answered ? `・${nm}が答えた ${k.answered}件` : ""}
                   </div>
                   <div className="clone-actions">
                     {k.enabled ? (
@@ -610,10 +759,12 @@ export default function CloneView() {
         )}
       </section>
 
-      <section className="clone-sec" aria-label="クローンが答えた物">
-        <h2 className="clone-h">クローンが答えた物({state.answers.length})</h2>
+      <section className="clone-sec" aria-label={`${nm}が答えた物`}>
+        <h2 className="clone-h">
+          {nm}が答えた物({state.answers.length})
+        </h2>
         <p className="clone-sub">
-          クローンの答えは、取り消せません。違う時は「違う」を押してください。その種類を任せるのをやめ、AI にもう一度聞くよう、タスクにコメントします。
+          {nm}の答えは、取り消せません。違う時は「違う」を押してください。その種類を任せるのをやめ、AI にもう一度聞くよう、タスクにコメントします。
         </p>
         {state.answers.length === 0 ? (
           <div className="clone-empty">まだありません。</div>
@@ -647,8 +798,8 @@ export default function CloneView() {
       </section>
 
       {state.chief && (
-        <section className="clone-sec" aria-label="秘書長がした事">
-          <h2 className="clone-h">秘書長がした事</h2>
+        <section className="clone-sec" aria-label={`${nm}がした事`}>
+          <h2 className="clone-h">{nm}がした事</h2>
           <p className="clone-sub">
             今の詰まりをつつく・提案する・振り分ける・順番を決める、の記録です。違う時は「違う」を押してください。つつきは止まり、任されて当てた物は元に戻します。
           </p>
@@ -664,7 +815,7 @@ export default function CloneView() {
                   {k.enabled && <span className="clone-tag on">任せている</span>}
                 </div>
                 <div className="clone-sub">
-                  直近{k.recent.judged}件のうち、そのまま{k.recent.used}件{k.direct ? `・秘書長が当てた ${k.direct}件` : ""}
+                  直近{k.recent.judged}件のうち、そのまま{k.recent.used}件{k.direct ? `・${nm}が当てた ${k.direct}件` : ""}
                 </div>
                 <div className="clone-actions">
                   {k.enabled ? (
@@ -681,7 +832,7 @@ export default function CloneView() {
             ))}
           </ul>
           {state.chief.log.length === 0 ? (
-            <div className="clone-empty">まだありません。ホームの計画の行で「今の詰まり」を決めると、秘書長が見始めます。</div>
+            <div className="clone-empty">まだありません。ホームの計画の行で「今の詰まり」を決めると、{nm}が見始めます。</div>
           ) : (
             <ul className="clone-list">
               {(chiefAll ? state.chief.log : state.chief.log.slice(0, CHIEF_LOG_SHOWN)).map((it) => (
@@ -747,12 +898,12 @@ export default function CloneView() {
                     ))}
                   </tbody>
                 </table>
-                <div className="clone-sub">この週のクローンの費用: {usd(stats.weekUsd)}</div>
+                <div className="clone-sub">この週の窓の外の回の費用: {usd(stats.weekUsd)}</div>
               </>
             )}
           </div>
         ) : (
-          <div className="clone-empty">まだふり返りはありません。週に1回、クローンが自分の案の出し方をふり返ります。</div>
+          <div className="clone-empty">まだふり返りはありません。週に1回、{nm}が自分の案の出し方をふり返ります。</div>
         )}
         <div className="clone-sub">次の週の回: {jst(state.nextWeeklyAt)}ごろ</div>
 
@@ -780,7 +931,7 @@ export default function CloneView() {
         <h3 className="clone-group-h">採った決まり({state.notes.adopted.length})</h3>
         {state.notes.adopted.length === 0 ? (
           <div className="clone-empty">
-            採った決まりはありません。採った決まりは、クローンが毎回読みます(新しい20件。あなたの言葉は別に新しい40件)。
+            採った決まりはありません。採った決まりは、{nm}が毎回読みます(新しい20件。あなたの言葉は別に新しい40件)。
           </div>
         ) : (
           <ul className="clone-list">
@@ -808,7 +959,7 @@ export default function CloneView() {
       <section className="clone-sec" aria-label="動いた記録">
         <h2 className="clone-h">動いた記録</h2>
         <div className="clone-sub clone-spend">
-          今月の費用: クローン {usd(state.spend.cloneUsd)} / 上限 {state.spend.cloneCap}ドル(受付と合わせて {usd(state.spend.usd)} / 上限 {state.spend.cap}ドル)
+          今月の費用: 窓の外の回 {usd(state.spend.cloneUsd)} / 上限 {state.spend.cloneCap}ドル(窓で話した分と合わせて {usd(state.spend.usd)} / 上限 {state.spend.cap}ドル)
         </div>
         {state.runs.length === 0 ? (
           <div className="clone-empty">まだ動いていません。</div>

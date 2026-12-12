@@ -14,6 +14,7 @@ import { useNow } from "./useNow";
 import { PHONE_MQ } from "./phone";
 import { toggleChat, useChatOpen } from "./ChatDock";
 import { ChiefAskCount } from "./ChiefAskCount";
+import { useSecretaryName } from "./secretaryName";
 import { BOTH_MQ, railYields } from "./chatPlace";
 import { DEFAULT_MIN, hm, nowAndNext, railAllDay, railBlocks, railHidden, RAIL_OPEN_KEY, type RailBlock } from "./todayRail";
 import type { ApiTask } from "./types";
@@ -323,18 +324,19 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
 }
 
 /**
- * 受付を開け閉めするボタン(#1179)。開いている間は押した印を付け、押すと閉じる。
+ * 秘書の窓を開け閉めするボタン(#1179。#1371 で受付を秘書にまとめた)。開いている間は押した印を付け、押すと閉じる。
  * place: top = 右の列の上(横長)・side = たたんだ列(縦書き)・strip = 狭い PC の上の1行の右
  */
 function ChatButton({ place }: { place: "top" | "side" | "strip" }) {
   const open = useChatOpen();
+  const name = useSecretaryName();
   return (
     <button
       type="button"
       className={place === "side" ? "rail-chat-side" : `rail-chat rail-chat-${place}`}
-      aria-label="受付と話す"
+      aria-label={`${name}と話す`}
       aria-pressed={open}
-      title={open ? "受付を閉じる" : "受付と話す"}
+      title={open ? `${name}の窓を閉じる` : `${name}と話す`}
       onClick={() => toggleChat()}
     >
       {place !== "side" && (
@@ -342,7 +344,7 @@ function ChatButton({ place }: { place: "top" | "side" | "strip" }) {
           <path d="M4 5h16v11h-9l-4 3.5V16H4z" />
         </svg>
       )}
-      {place === "top" ? "受付と話す" : "受付"}
+      {place === "top" ? `${name}と話す` : name}
       <ChiefAskCount />
     </button>
   );
@@ -382,8 +384,8 @@ function Rail() {
             if (yields) toggleChat(false);
             toggle(true);
           }}
-          aria-label={yields ? "受付を閉じて、今日のタイムラインを開く" : "今日のタイムラインを開く"}
-          title={yields ? "受付を閉じて、今日の予定を出す" : undefined}
+          aria-label={yields ? "秘書の窓を閉じて、今日のタイムラインを開く" : "今日のタイムラインを開く"}
+          title={yields ? "秘書の窓を閉じて、今日の予定を出す" : undefined}
         >
           今日の予定
         </button>

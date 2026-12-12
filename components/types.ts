@@ -226,16 +226,27 @@ export function rememberAiAliases(aliases: Record<string, string>) {
   }
 }
 
+/**
+ * 秘書の呼び名(#1371)。components/secretaryName.ts が端末に覚えた名前を読む(無ければ「秘書」)。
+ * ここはサーバーでも読まれるので、"use client" の部品は読み込まない
+ */
+const SECRETARY_KEY = "todo:secretary-name";
+export function clientSecretaryName(): string {
+  try {
+    return (typeof window === "undefined" ? null : localStorage.getItem(SECRETARY_KEY)) || "秘書";
+  } catch {
+    return "秘書";
+  }
+}
+
 export function actorInfo(actor: string): {
   kind: "human" | "ai" | "system" | "unknown";
   label: string;
 } {
   if (actor === "human") return { kind: "human", label: "自分" };
   if (actor === "system") return { kind: "system", label: "自動" };
-  // クローン(#1261 の段3)の答え。人間の答えと取り違えないように、名前を出す
-  if (actor === "clone") return { kind: "system", label: "クローン" };
-  // 秘書長(#1348)のつつきと、任せた種類の札。人間の書き込みと取り違えないように、名前を出す
-  if (actor === "chief") return { kind: "system", label: "秘書長" };
+  // 秘書(#1371。前のクローンの答え #1261 と、秘書長のつつき・任せた種類の札 #1348)。人間の書き込みと取り違えないように、呼び名を出す
+  if (actor === "clone" || actor === "chief") return { kind: "system", label: clientSecretaryName() };
   // actor属性が欠落した書き込みは異常として目立たせる(AI共生の記録が信用できなくなるため)
   if (actor === "ai:unknown") return { kind: "unknown", label: "⚠ ID未設定" };
   // セッション名は「claude-code:」などのクライアント名を外して短く見せる(フル名は title で出す)。
