@@ -147,7 +147,7 @@ try {
   const chat = p.locator("section.ai-chat");
   check("1. PC: 受付の窓は、はじめは閉じている", (await chat.count()) === 0);
   const widthBefore = (await bizCol.boundingBox()).width;
-  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   await chat.waitFor({ timeout: 8000 });
   // #1178: PC は、今日の予定と同じ右の列に置く(前は右側に重ねていて、開発 AI の列が隠れた)
   check("1. PC: 上の「受付」で、本文の右の列に受付が開く(#1178)", (await chat.getAttribute("class")).includes("pane"));
@@ -292,32 +292,32 @@ try {
   await p.reload();
   await chat.waitFor({ timeout: 8000 });
   check("10. 開いた窓は、開き直しても開いたまま(端末に覚える)", (await chat.count()) === 1);
-  await chat.locator(".ai-chat-head button[aria-label='受付を閉じる']").click();
+  await chat.locator(".ai-chat-head button[aria-label='秘書の窓を閉じる']").click();
   check("10. ×で窓を閉じる", (await p.locator("section.ai-chat").count()) === 0);
-  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   await chat.waitFor();
   await chat.locator(".ai-chat-compose textarea").press("Escape");
   check("10. Esc でも閉じる", (await p.locator("section.ai-chat").count()) === 0);
 
   // 10b. どの画面からでも開く(#1170): ホームのサイドバーの「受付と話す」で、同じ窓が開く。画面を移っても開いたまま
   await p.goto(`${B}/`);
-  await p.locator(".sidebar .nav-button", { hasText: "受付と話す" }).click();
+  await p.locator(".sidebar .nav-button", { hasText: "秘書と話す" }).click();
   await chat.waitFor({ timeout: 8000 });
   await chat.locator(".ai-chat-msg").first().waitFor({ timeout: 8000 });
   check("10b. ホームでも、サイドバーの「受付と話す」で受付の窓が開き、前の話が出る", (await chat.getAttribute("class")).includes("pane"));
-  check("10b. サイドバーの「受付と話す」は、開いている印になる", (await p.locator(".sidebar .nav-button", { hasText: "受付と話す" }).getAttribute("aria-pressed")) === "true");
+  check("10b. サイドバーの「受付と話す」は、開いている印になる", (await p.locator(".sidebar .nav-button", { hasText: "秘書と話す" }).getAttribute("aria-pressed")) === "true");
   await p.locator(".sidebar a[href='/ai']").click();
   await p.waitForURL(`${B}/ai`);
-  await p.locator(".header-tools button", { hasText: "受付" }).waitFor({ timeout: 8000 });
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).waitFor({ timeout: 8000 });
   check("10b. 画面を移っても、窓は開いたまま(窓は1つだけ)", (await p.locator("section.ai-chat").count()) === 1);
   // 印は、画面を描いた後に窓の様子を読んで付ける(読み込みの直後は、まだ付いていない事がある)
   const pressed = await p
-    .locator(".header-tools button[aria-pressed='true']", { hasText: "受付" })
+    .locator(".header-tools button[aria-pressed='true']", { hasText: "秘書と話す" })
     .waitFor({ timeout: 5000 })
     .then(() => true)
     .catch(() => false);
   check("10b. AI 画面の「受付」も、開いている印になる", pressed);
-  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   check("10b. AI 画面の「受付」で、同じ窓を閉じる", (await p.locator("section.ai-chat").count()) === 0);
   const railOpen = await p
     .locator(".today-rail:not(.closed)")
@@ -327,10 +327,10 @@ try {
   check("10b. 受付を閉じると、今日の予定の列が元に戻る(#1178)", railOpen);
 
   // 13. PC の置き場所(#1178): 右の列は今日の予定と場所を分け合う。広い画面は両方並べ、狭い PC は重ねる
-  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   await chat.waitFor({ timeout: 8000 });
   const reopen = p.locator(".today-rail.closed .rail-reopen");
-  check("13. たたんだ今日の予定は、押すと受付を閉じる印を持つ", (await reopen.getAttribute("aria-label")) === "受付を閉じて、今日のタイムラインを開く");
+  check("13. たたんだ今日の予定は、押すと受付を閉じる印を持つ", (await reopen.getAttribute("aria-label")) === "秘書の窓を閉じて、今日のタイムラインを開く");
   await reopen.click();
   const railBack = await p
     .locator(".today-rail:not(.closed)")
@@ -340,7 +340,7 @@ try {
   check("13. たたんだ「今日の予定」を押すと、受付を閉じて今日の予定を出す", railBack && (await p.locator("section.ai-chat").count()) === 0);
   const scrollX = async () => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   await p.setViewportSize({ width: 1700, height: 900 });
-  await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   await chat.waitFor({ timeout: 8000 });
   const rail = p.locator(".today-rail:not(.closed)");
   const railBox = await rail.boundingBox().catch(() => null);
@@ -382,7 +382,7 @@ try {
   const topBtn = p.locator(".today-rail:not(.closed) .rail-chat-top");
   await topBtn.waitFor({ timeout: 5000 });
   check("14. たたんだ列の「受付」で受付を閉じ、今日の予定の列に戻る", (await p.locator("section.ai-chat").count()) === 0);
-  check("14. 右の列の上に「受付と話す」", (await topBtn.textContent())?.trim() === "受付と話す" && (await topBtn.getAttribute("aria-pressed")) === "false");
+  check("14. 右の列の上に「秘書と話す」(#1371 で受付を秘書にまとめた)", (await topBtn.textContent())?.trim() === "秘書と話す" && (await topBtn.getAttribute("aria-pressed")) === "false");
   const topBox = await topBtn.boundingBox();
   const headBox = await p.locator(".today-rail .rail-head").boundingBox();
   check("14. ボタンは、今日の予定の見出しより上", !!topBox && !!headBox && topBox.y + topBox.height <= headBox.y + 1, JSON.stringify({ topBox, headBox }));
@@ -421,7 +421,7 @@ try {
   await m.goto(`${B}/ai`);
   const tabs = m.locator(".ai-tabs [role=tab]");
   await tabs.first().waitFor({ timeout: 15000 });
-  check("11. スマホ: タブの先頭に「受付」", (await tabs.first().textContent())?.trim() === "受付");
+  check("11. スマホ: タブの先頭に「秘書」(#1371)", (await tabs.first().textContent())?.trim() === "秘書");
   await tabs.first().tap();
   const mchat = m.locator("section.ai-chat.phone");
   await mchat.waitFor({ timeout: 8000 });
@@ -462,7 +462,7 @@ try {
   const wide2 = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("12. 横に動かない", wide2 <= 0, String(wide2));
   await m.screenshot({ path: `${SP}/ch1170-phone.png` });
-  await sheet.locator("button[aria-label='受付を閉じる']").tap();
+  await sheet.locator("button[aria-label='秘書の窓を閉じる']").tap();
   await fab.waitFor({ timeout: 8000 });
   check("12. ×で閉じ、右下のボタンに戻る", (await m.locator("section.ai-chat").count()) === 0);
   await pctx.close();

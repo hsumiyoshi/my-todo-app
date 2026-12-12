@@ -121,9 +121,9 @@ try {
   await m.goto(`${B}/ai`);
   const link = m.locator("a.clone-link");
   await link.waitFor({ timeout: 15000 });
-  check("1. AI の画面に「クローン」(案が0の時は数を出さない)", (await link.textContent()) === "クローン", await link.textContent());
+  check("1. AI の画面に「秘書」(#1371 でクローンを秘書にまとめた。案が0の時は数を出さない)", (await link.textContent()) === "秘書", await link.textContent());
   const lb = await link.boundingBox();
-  check("1. 「クローン」は画面の中", !!lb && lb.x >= 0 && lb.x + lb.width <= W, JSON.stringify(lb));
+  check("1. 「秘書」は画面の中", !!lb && lb.x >= 0 && lb.x + lb.width <= W, JSON.stringify(lb));
   check("1. AI の画面は横に動かない", await m.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   check("1. AI の画面を開いても、週の回は動かさない", runsInDb().length === 0, JSON.stringify(runsInDb()));
   await link.tap();
@@ -154,7 +154,7 @@ try {
 
   // 2. 表を見直す: 動いている間はボタンを押せない・同じ口は 409。終わると案が出る
   await runBtn.tap();
-  await m.locator(".clone-status", { hasText: "クローンが動いています" }).waitFor({ timeout: 8000 });
+  await m.locator(".clone-status", { hasText: "秘書が動いています" }).waitFor({ timeout: 8000 });
   check("2. 動いている間はボタンを押せない", (await runBtn.isDisabled()) && (await runBtn.textContent()) === "動いています…", await runBtn.textContent());
   const again = await pageJson(m, "/api/clone/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "wants" }) });
   check("2. 動いている間に押すと 409", again.status === 409, JSON.stringify(again));
@@ -211,8 +211,8 @@ try {
 
   // 4. AI の画面の数
   await m.goto(`${B}/ai`);
-  await m.waitForFunction(() => document.querySelector("a.clone-link")?.textContent === "クローン(1)", null, { timeout: 10000 });
-  check("4. AI の画面の「クローン(N)」は、まだ見ていない案の数", true);
+  await m.waitForFunction(() => document.querySelector("a.clone-link")?.textContent === "秘書(1)", null, { timeout: 10000 });
+  check("4. AI の画面の「秘書(N)」は、まだ見ていない案の数", true);
 
   // 5. 週の回: 止めた記録を消すと(24時間たった事にする)、画面を開いた時に動く(ふり返り → 表を見直す)
   db.prepare("DELETE FROM clone_runs WHERE trigger = 'weekly'").run();
@@ -231,7 +231,7 @@ try {
   check("5. ふり返りには、アプリが数えた数を渡す", reviewFirst.includes("- そのまま決めた割合: この週 33% / これまで 33%") && reviewFirst.includes("「体を動かす」(中) → 「毎朝15分歩く」(低)"), reviewFirst.slice(0, 600));
   check("5. まとめを出す(改行も残す)", (await summary.textContent()) === "そのまま決めた割合は33%でした。\n直された案は、形が大きすぎました。次は続けたい形で書きます。", await summary.textContent());
   check("5. 割合を%で出す", (await m.locator(".clone-rate").textContent()).includes("この週 33%"), await m.locator(".clone-rate").textContent());
-  const cells = await m.locator(".clone-stats tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent)));
+  const cells = await m.locator("section[aria-label='週のふり返り'] .clone-stats tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent)));
   check(
     "5. 数の表(この週・これまで)",
     JSON.stringify(cells) ===
@@ -292,7 +292,7 @@ try {
   await p.goto(`${B}/clone`);
   const nav = p.locator(".sidebar a.nav-item[href='/clone']");
   await nav.waitFor({ timeout: 15000 });
-  check("9. PC の左のメニューに「クローン」(開いている時は選んだ印)", (await nav.textContent()).includes("クローン") && (await nav.getAttribute("class")).includes("active"));
+  check("9. PC の左のメニューに「秘書」(開いている時は選んだ印)", (await nav.textContent()).includes("秘書") && (await nav.getAttribute("class")).includes("active"));
   await p.locator(".clone-row").first().waitFor({ timeout: 10000 });
   await p.screenshot({ path: `${SP}/cl1261-pc.png`, fullPage: true });
   await pc.close();

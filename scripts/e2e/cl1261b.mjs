@@ -257,20 +257,20 @@ try {
   const ans = p.locator(".clone-answer").first();
   await ans.waitFor({ timeout: 10_000 });
   const ansText = (await ans.textContent()) ?? "";
-  check("5. 「クローンが答えた物」に出る(タスク・選んだ答え・訳)", ansText.includes(`#${Q4.seq} CL1261B 並びを決める`) && ansText.includes("選んだ答え: 新しい順") && ansText.includes(`訳: ${WHY}`), ansText);
-  check("5. 取り消せない事と、直し方を書く", ((await p.locator("section[aria-label='クローンが答えた物'] .clone-sub").first().textContent()) ?? "").includes("取り消せません"));
+  check("5. 「秘書が答えた物」に出る(タスク・選んだ答え・訳)", ansText.includes(`#${Q4.seq} CL1261B 並びを決める`) && ansText.includes("選んだ答え: 新しい順") && ansText.includes(`訳: ${WHY}`), ansText);
+  check("5. 取り消せない事と、直し方を書く", ((await p.locator("section[aria-label='秘書が答えた物'] .clone-sub").first().textContent()) ?? "").includes("取り消せません"));
   const a4 = questionOf(Q4.qid);
   check("5. 答えた人は clone", a4.answer === "新しい順" && a4.answered_by === "clone", JSON.stringify(a4));
   check("5. 本番の質問には答えない(下書きのまま)", questionOf(Q5.qid).answered_at === null && /「本番」/.test(draftOf(Q5.id).held ?? ""), JSON.stringify(draftOf(Q5.id)));
   await p.goto(`${B}/ai`);
   const t4 = p.locator(`#ai-thread-${Q4.id}`);
   await t4.locator(".ai-answered").waitFor({ timeout: 15_000 });
-  check("5. AI の画面では「クローンの答え」と出す", ((await t4.locator(".ai-answered").textContent()) ?? "") === "クローンの答え: 新しい順", await t4.locator(".ai-answered").textContent());
+  check("5. AI の画面では「秘書の答え」と出す", ((await t4.locator(".ai-answered").textContent()) ?? "") === "秘書の答え: 新しい順", await t4.locator(".ai-answered").textContent());
   const d6 = p.locator(`#ai-thread-${Q5.id} .clone-draft`);
   await d6.waitFor({ timeout: 10_000 });
   check("5. 本番の質問の下書きに、答えなかった訳", ((await d6.locator(".clone-draft-held").textContent()) ?? "").includes("本番"), await d6.textContent());
   const changes = (await req("GET", "/api/ai-changes")).json.items.filter((i) => i.kind === "clone_answer");
-  check("5. AI が変えた物にも出る(クローン)", changes.length === 1 && changes[0].actorLabel === "クローン" && changes[0].text.includes("「新しい順」と答えた"), JSON.stringify(changes));
+  check("5. AI が変えた物にも出る(秘書)", changes.length === 1 && changes[0].actorLabel === "秘書" && changes[0].text.includes("「新しい順」と答えた"), JSON.stringify(changes));
 
   // 6. 「任せますか」: 開発AI の質問で、直近10件のうち9件がそのまま(記録を入れて確かめる)。「クローン(N)」に足す。「まだ」で消える
   const now = new Date().toISOString();
@@ -279,8 +279,8 @@ try {
   );
   for (let i = 0; i < 10; i++) ins.run(String(900000 + i), `cl1261b-offer-${i}`, i === 0 ? "other" : "used", now, now);
   await p.goto(`${B}/ai`);
-  await p.waitForFunction(() => /クローン\(1\)/.test(document.querySelector("a.clone-link")?.textContent ?? ""), null, { timeout: 10_000 }).catch(() => {});
-  check("6. 「クローン(N)」に「任せますか」を足す", ((await p.locator("a.clone-link").textContent()) ?? "") === "クローン(1)", await p.locator("a.clone-link").textContent());
+  await p.waitForFunction(() => /秘書\(1\)/.test(document.querySelector("a.clone-link")?.textContent ?? ""), null, { timeout: 10_000 }).catch(() => {});
+  check("6. 「秘書(N)」に「任せますか」を足す", ((await p.locator("a.clone-link").textContent()) ?? "") === "秘書(1)", await p.locator("a.clone-link").textContent());
   await p.goto(`${B}/clone`);
   const offer = p.locator(".clone-offer");
   await offer.waitFor({ timeout: 15_000 });

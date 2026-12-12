@@ -123,7 +123,7 @@ test("#1177 自分の発言をタスクにする: 写真もタスクに写し、
   const atts = listAttachments(task.id);
   assert.equal(atts.length, 1);
   assert.deepEqual([atts[0].mime, atts[0].width, atts[0].height, atts[0].position], ["image/jpeg", 640, 480, 1]);
-  assert.match(task.description ?? "", /今週中\n\n📎 写真 1枚を添えました\(get_attachments で from=1 から読む\)\n\n\(受付のチャットから\)/);
+  assert.match(task.description ?? "", /今週中\n\n📎 写真 1枚を添えました\(get_attachments で from=1 から読む\)\n\n\(秘書との話から\)/);
   // 押し直しても、写真を二重に写さない
   taskFromLine(humans()[0].id);
   assert.equal(listAttachments(task.id).length, 1);

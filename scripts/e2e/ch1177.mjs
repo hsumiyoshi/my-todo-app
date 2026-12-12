@@ -129,7 +129,7 @@ try {
   await m.locator(".chat-fab").tap();
   const chat = m.locator("section.ai-chat");
   await chat.waitFor({ timeout: 8000 });
-  const photoBtn = chat.locator("button[aria-label='受付への発言に写真を添える']");
+  const photoBtn = chat.locator("button[aria-label='秘書への発言に写真を添える']");
   check("1. スマホ: 書く欄の下に「写真」のボタン", await photoBtn.isVisible());
   await chat.locator(".ai-chat-compose input[type=file]").setInputFiles([flyer]);
   await chat.locator(".ai-chat-compose .capture-thumb").first().waitFor({ timeout: 10000 });
@@ -199,7 +199,7 @@ try {
   const p = await pctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(`${B}/`);
-  await p.locator(".sidebar .nav-button", { hasText: "受付と話す" }).click();
+  await p.locator(".sidebar .nav-button", { hasText: "秘書と話す" }).click();
   const pchat = p.locator("section.ai-chat");
   await pchat.waitFor({ timeout: 8000 });
   await pchat.locator(".ai-chat-compose textarea").evaluate(async (el) => {

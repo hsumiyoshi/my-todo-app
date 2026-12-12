@@ -217,7 +217,7 @@ try {
   const chiefComment = db.prepare("SELECT actor, detail FROM activity_log WHERE task_id = ? AND action = 'comment' ORDER BY id DESC LIMIT 1").get(estA.id);
   check(
     "2. AI の番の詰まりには、秘書長のコメント(actor chief・人間のコメントではない)",
-    chiefComment?.actor === "chief" && chiefComment.detail.includes("秘書長より(人間のコメントではありません)") && JSON.parse(chiefComment.detail).kind === "note",
+    chiefComment?.actor === "chief" && chiefComment.detail.includes("秘書より(人間のコメントではありません)") && JSON.parse(chiefComment.detail).kind === "note",
     JSON.stringify(chiefComment)
   );
   const humanComment = db.prepare("SELECT count(*) AS n FROM activity_log WHERE task_id = ? AND action = 'comment'").get(moveA.id).n;
@@ -229,7 +229,7 @@ try {
   const session = await mcp(AI, "start_session", {});
   check("2. start_session に自分の担当の詰まり(つついた回数つき)", session.includes('"bottlenecks"') && session.includes("見積もりを集める") && session.includes('"asked": 1'), session.slice(0, 200));
   const brief = await mcp(AI, "get_briefing", { task_id: estA.id });
-  check("2. get_briefing に「今の詰まり」の1行と、秘書長のコメントの印", brief.includes("今の詰まりです(人間が決めた)") && brief.includes("[秘書長(人間のコメントではない"), brief.slice(0, 300));
+  check("2. get_briefing に「今の詰まり」の1行と、秘書長のコメントの印", brief.includes("今の詰まりです(人間が決めた)") && brief.includes("[秘書(人間のコメントではない"), brief.slice(0, 300));
 
   // 3. ホーム: 人間の番の1行と、今日の3つで詰まりを先に
   await p.reload();
@@ -264,8 +264,8 @@ try {
   await p.goto(`${B}/`);
   await openPlans(p);
   await estRow.locator(".plan-neck").waitFor({ timeout: 15_000 });
-  const toProposal = estRow.getByRole("button", { name: "秘書長の提案" });
-  check("5. 計画の行に「秘書長の提案」", (await toProposal.count()) === 1);
+  const toProposal = estRow.getByRole("button", { name: "秘書の提案" });
+  check("5. 計画の行に「秘書の提案」", (await toProposal.count()) === 1);
   await toProposal.click();
   const chat = p.locator("section.ai-chat");
   await chat.waitFor({ timeout: 10_000 });
@@ -282,7 +282,7 @@ try {
   await send.click();
   const route = chat.locator(".ai-chat-card.chief-card.route", { hasText: "CB1348 会社の調べ物" });
   await route.waitFor({ timeout: 10_000 });
-  check("5. 振り分けの札に「秘書長が決めた」の印", ((await route.locator(".ai-chat-card-tag.chief").textContent()) ?? "") === "秘書長が決めた");
+  check("5. 振り分けの札に「秘書が決めた」の印", ((await route.locator(".ai-chat-card-tag.chief").textContent()) ?? "") === "秘書が決めた");
   check("5. 押すまでは渡さない", db.prepare("SELECT assignee_type FROM tasks WHERE id = ?").get(inbox1.id).assignee_type === "human");
   await route.getByRole("button", { name: "このとおりにする" }).click();
   const routed = await waitFor(() => {
@@ -314,14 +314,14 @@ try {
   await p.goto(`${B}/clone`);
   const offer = p.locator(".clone-offer[data-chief-kind='route']");
   await offer.waitFor({ timeout: 15_000 });
-  check("6. 「秘書長に振り分けを任せますか」", ((await offer.locator(".clone-offer-q").textContent()) ?? "") === "秘書長に振り分けを任せますか");
+  check("6. 「秘書に振り分けを任せますか」", ((await offer.locator(".clone-offer-q").textContent()) ?? "") === "秘書に振り分けを任せますか");
   const aiKind = await req("POST", "/api/chief/kinds", { kind: "route", action: "enable" }, AI);
   check("6. AI の鍵では任せられない", aiKind.status === 403);
   await offer.getByRole("button", { name: "任せる" }).click();
   await waitFor(() => db.prepare("SELECT enabled FROM clone_kinds WHERE kind = 'chief|route'").get()?.enabled === 1);
   check("6. 「任せる」で任せた種類になる", db.prepare("SELECT enabled FROM clone_kinds WHERE kind = 'chief|route'").get()?.enabled === 1);
   // クローンの画面の「秘書長がした事」: つつきの「違う」
-  const sec = p.locator("section[aria-label='秘書長がした事']");
+  const sec = p.locator("section[aria-label='秘書がした事']");
   await sec.waitFor({ timeout: 10_000 });
   check("6. 数の1行(つついた 6回)", ((await sec.locator(".clone-chief-counts").textContent()) ?? "").includes("つついた 6回"), await sec.locator(".clone-chief-counts").textContent());
   check("6. はじめは新しい5件だけ", (await sec.locator(".clone-chief").count()) === 5, String(await sec.locator(".clone-chief").count()));
@@ -337,8 +337,8 @@ try {
   // 任せた振り分け: 秘書長が当てる
   await p.goto(`${B}/ai`);
   // 受付の窓は、5. で開いたまま(端末に覚える)。閉じている時だけ開く
-  await p.locator(".header-tools button", { hasText: "受付" }).waitFor({ timeout: 15_000 });
-  if (!(await chat.isVisible())) await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).waitFor({ timeout: 15_000 });
+  if (!(await chat.isVisible())) await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   await chat.waitFor({ timeout: 10_000 });
   await box.fill("CB1348 振り分けて2");
   await send.click();
@@ -359,8 +359,8 @@ try {
     "INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, target_task_id, changes, created_at) VALUES (?, 0, 'CB1348 古い札', '訳', 'business', 'route', ?, ?, ?)"
   ).run(conv, inbox1.id, JSON.stringify({ seq: inbox1.seq, to: "business", from: { assigneeType: "human", assigneeId: null, status: "inbox", project: null }, why: "訳", stale: "AI が作業中です" }), new Date().toISOString());
   await p.reload();
-  await p.locator(".header-tools button", { hasText: "受付" }).waitFor({ timeout: 15_000 });
-  if (!(await chat.isVisible())) await p.locator(".header-tools button", { hasText: "受付" }).click();
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).waitFor({ timeout: 15_000 });
+  if (!(await chat.isVisible())) await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   const stale = chat.locator(".ai-chat-card.chief-card.route", { hasText: "CB1348 古い札" });
   await stale.waitFor({ timeout: 10_000 });
   check(
@@ -406,11 +406,11 @@ try {
   await mc.locator(".ai-chat-card.chief-card.order").scrollIntoViewIfNeeded();
   await m.screenshot({ path: `${SP}/cb1348-chat-phone.png` });
   await m.goto(`${B}/clone`);
-  await m.locator("section[aria-label='秘書長がした事'] .clone-chief").first().waitFor({ timeout: 15_000 });
+  await m.locator("section[aria-label='秘書がした事'] .clone-chief").first().waitFor({ timeout: 15_000 });
   check("7. スマホのクローンの画面は横に動かない", (await noOverflow(m)) <= 0);
   const btnInside = await m.locator(".clone-page button").evaluateAll((els) => els.every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5));
   check("7. クローンの画面のボタンは画面の中", btnInside);
-  await m.locator("section[aria-label='秘書長がした事']").scrollIntoViewIfNeeded();
+  await m.locator("section[aria-label='秘書がした事']").scrollIntoViewIfNeeded();
   await m.screenshot({ path: `${SP}/cb1348-clone-phone.png` });
   await phone.close();
 } catch (e) {
