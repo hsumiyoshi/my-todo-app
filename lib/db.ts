@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS chat_images (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_images_msg ON chat_images(message_id, position);
--- 受付の設定(画面で入れた API の鍵など)。バックアップの写しからは消す(app/api/backup)
+-- 窓の設定(画面で入れた API の鍵・秘書の呼び名・質問の今日はここまで)。バックアップの写しからは、鍵など秘密の行を消す(app/api/backup。残す物は lib/chat/settings.ts の BACKUP_KEEP_SETTINGS)
 CREATE TABLE IF NOT EXISTS chat_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -524,6 +524,16 @@ CREATE TABLE IF NOT EXISTS chief_nudges (
   wrong_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chief_nudges_b ON chief_nudges(bottleneck_id, at);
+-- 秘書を1人にまとめる(#1371)。育ちの記録で、窓に出した1行(一致率が上がった・新しく任された)。lib/clone/growth.ts が書く。
+-- key は同じ事を二度出さないための印(rate:週の始まり・kind:種類:任せた時刻)。通知は送らない。窓の話の中に、出した時刻の所で出す
+CREATE TABLE IF NOT EXISTS clone_growth_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL UNIQUE,
+  text TEXT NOT NULL,
+  conversation_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_clone_growth_lines_conv ON clone_growth_lines(conversation_id, created_at);
 
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';
@@ -695,6 +705,10 @@ function createDb(): DB {
   // クローンの答えに、人間が「違う」を押した時刻(#1336)。押すと、その種類を任せるのをやめる
   const acols = sqlite.prepare("PRAGMA table_info(clone_answers)").all() as { name: string }[];
   if (!acols.some((c) => c.name === "wrong_at")) sqlite.exec("ALTER TABLE clone_answers ADD COLUMN wrong_at TEXT");
+  // 秘書を1人にまとめる(#1371)。表を見直す回の「今週わかった事」(JSON の配列)と、質問の回で秘書が「今はこれで十分」と言ったか(1・0)
+  const rcols = sqlite.prepare("PRAGMA table_info(clone_runs)").all() as { name: string }[];
+  if (!rcols.some((c) => c.name === "learned")) sqlite.exec("ALTER TABLE clone_runs ADD COLUMN learned TEXT");
+  if (!rcols.some((c) => c.name === "satisfied")) sqlite.exec("ALTER TABLE clone_runs ADD COLUMN satisfied INTEGER");
   // 移行(一度きり): 定型記録のコメントに種類(kind)を付ける。
   // 以前は絵文字の接頭辞で見分けていたため、人間が 📅 で始めた指示まで定型記録と誤判定していた
   if (!done("comment_kind_v65")) {

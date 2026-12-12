@@ -20,7 +20,7 @@ import { runningPlans } from "../plans";
 import { planNotes } from "../planNotes";
 import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON_MAX, WANT_TEXT_MAX, WANTS_PER_RUN } from "./store";
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
-import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_PER_DAY } from "./asks";
+import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
 import { JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "./chiefRules";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
@@ -65,7 +65,7 @@ const GET_REFLECTIONS = {
 /** やりたい事の案を出す道具。この回の最後に1回だけ呼ぶ */
 export const PROPOSE_WANTS = {
   name: "propose_wants",
-  description: `やりたい事の表の案を出す。人間が見て、決める・直す・外す(この道具では決めない)。読み終えたら、この回の最後に1回だけ呼ぶ。items は1〜${WANTS_PER_RUN}件。決まりと違う形の案と、前からある物と同じ案は、アプリが外す。`,
+  description: `やりたい事の表の案と、今週わかった事を出す。人間が見て、決める・直す・外す(この道具では決めない)。読み終えたら、この回の最後に1回だけ呼ぶ。items は1〜${WANTS_PER_RUN}件。決まりと違う形の案と、前からある物と同じ案は、アプリが外す。learned は1〜3行で、秘書の画面の「育ちの記録」に出る。`,
   strict: true,
   input_schema: {
     type: "object" as const,
@@ -85,8 +85,13 @@ export const PROPOSE_WANTS = {
           additionalProperties: false,
         },
       },
+      learned: {
+        type: "array",
+        description: "今週わかった事(#1371)。人間について、この週の記録から新しく分かった事を1〜3行。1行60字まで。人間に話すように書く。お金の額は書かない",
+        items: { type: "string" },
+      },
     },
-    required: ["items"],
+    required: ["items", "learned"],
     additionalProperties: false,
   },
 };
@@ -152,12 +157,12 @@ export const PROPOSE_DRAFTS = {
 };
 
 /**
- * 秘書長(#1336)の質問を出す道具。この回の最後に1回だけ呼ぶ。人間が受付の窓で答えると、答えが決まりになる。
- * 作る数の上限は、アプリが数える(1日に3つ・答えていない物と合わせて3つ)
+ * 秘書の質問(#1336・#1371)を出す道具。この回の最後に1回だけ呼ぶ。人間が窓で答えると、答えが決まりになる。
+ * 作る数の上限は、アプリが数える(答えていない物と合わせて3つ)。satisfied が false なら、人間が答え終えた後に次の回を続ける
  */
 export const PROPOSE_ASKS = {
   name: "propose_asks",
-  description: `秘書長からの質問を出す。人間の決め方で、あなたが分からない所を聞く。人間は受付の窓で答えるか「今は答えない」を押す。答えは、あなたの決まり(あなたの言葉)になる。読み終えたら、この回の最後に1回だけ呼ぶ。items は0件から【アプリ】の「今回作ってよい数」まで(多くて${ASKS_PER_DAY}件)。形の違う質問と、前と同じ質問は、アプリが外す。`,
+  description: `人間への質問を出す。人間の決め方で、あなたが分からない所を聞く。人間は窓で1つずつ答えるか「今は答えない」を押す。答えは、あなたの決まり(あなたの言葉)になる。読み終えたら、この回の最後に1回だけ呼ぶ。items は0件から【アプリ】の「今回作ってよい数」まで(多くて${ASKS_OPEN_MAX}件)。形の違う質問と、前と同じ質問は、アプリが外す。satisfied は、この質問の後も確かめたい事が残るなら false(人間が答え終えると、次の回がすぐ動く)、今はこれで十分なら true。`,
   strict: true,
   input_schema: {
     type: "object" as const,
@@ -181,18 +186,22 @@ export const PROPOSE_ASKS = {
           additionalProperties: false,
         },
       },
+      satisfied: {
+        type: "boolean",
+        description: "今はこれで十分なら true。この質問の後も確かめたい事が残るなら false(人間が答え終えると、次の質問の回がすぐ動く)",
+      },
     },
-    required: ["items"],
+    required: ["items", "satisfied"],
     additionalProperties: false,
   },
 };
 
 /**
- * 今の詰まりへの具体提案(#1348)を出す道具。この回の最後に1回だけ呼ぶ。アプリが秘書長の判断の札にして、受付の窓に出す
+ * 今の詰まりへの具体提案(#1348)を出す道具。この回の最後に1回だけ呼ぶ。アプリが判断の札にして、窓に出す
  */
 export const PROPOSE_NEXT = {
   name: "propose_next",
-  description: `今の詰まりへの具体提案を1つ出す。「A がよいと思う。次は B」の形で、A(pick)・B(next)・訳(why)を書く。人間は受付の窓の札で「そのとおり」か「違う」で答える。札は何も変えない。読み終えたら、この回の最後に1回だけ呼ぶ。`,
+  description: `今の詰まりへの具体提案を1つ出す。「A がよいと思う。次は B」の形で、A(pick)・B(next)・訳(why)を書く。人間は窓の札で「そのとおり」か「違う」で答える。札は何も変えない。読み終えたら、この回の最後に1回だけ呼ぶ。`,
   strict: true,
   input_schema: {
     type: "object" as const,

@@ -149,7 +149,7 @@ export function applyChiefCard(id: number, by: "human" | "chief", to?: unknown, 
   const db = getDb();
   return db.transaction(() => {
     const row = cardRow(id);
-    if (!row || (row.kind !== "route" && row.kind !== "order")) throw new ValidationError("秘書長の札が見つかりません");
+    if (!row || (row.kind !== "route" && row.kind !== "order")) throw new ValidationError("秘書の札が見つかりません");
     if (row.dismissed_at) throw new ValidationError("外した札です");
     return row.kind === "route" ? applyRoute(row, by, to, now) : applyOrder(row, by, now);
   });
@@ -166,7 +166,7 @@ function refuseStaleRoute(id: number, by: "human" | "chief"): void {
   const why = routeRefusal(getTask(row.target_task_id ?? ""));
   if (!why) return;
   getDb().run(sql`UPDATE chat_proposals SET changes = ${JSON.stringify({ ...routeState(row.changes), stale: why })} WHERE id = ${id}`);
-  throw new ValidationError(by === "chief" ? `秘書長は渡しません: ${why}` : `渡しませんでした: ${why}。札を出した後に、タスクが変わっています`);
+  throw new ValidationError(by === "chief" ? `秘書は渡しません: ${why}` : `渡しませんでした: ${why}。札を出した後に、タスクが変わっています`);
 }
 
 /** 「本当はどうするか」の文を確かめる。秘密は断る(決まりは Claude に送るため)。お金の額は断らない */
@@ -227,7 +227,7 @@ export function differChiefCard(id: number, text: unknown, now = new Date()): Ch
   const db = getDb();
   return db.transaction(() => {
     const row = cardRow(id);
-    if (!row || (row.kind !== "route" && row.kind !== "order")) throw new ValidationError("秘書長の札が見つかりません");
+    if (!row || (row.kind !== "route" && row.kind !== "order")) throw new ValidationError("秘書の札が見つかりません");
     const kind = row.kind as ChiefKind;
     const st = kind === "route" ? routeState(row.changes) : orderState(row.changes);
     const direct = st.outcome === "direct";
@@ -235,8 +235,8 @@ export function differChiefCard(id: number, text: unknown, now = new Date()): Ch
     const answer = answerText(text);
     const what =
       kind === "route"
-        ? `秘書長の振り分け「#${(st as RouteState).seq} → ${assigneeLabel((st as RouteState).to)}」と違った`
-        : `秘書長の順番「${(st as OrderState).items.map((i) => `#${i.seq}`).join("・").slice(0, 60)}」と違った`;
+        ? `秘書の振り分け「#${(st as RouteState).seq} → ${assigneeLabel((st as RouteState).to)}」と違った`
+        : `秘書の順番「${(st as OrderState).items.map((i) => `#${i.seq}`).join("・").slice(0, 60)}」と違った`;
     const note = answer ? addHumanNote(answer, what, "judgment", id, now) : null;
     let back: Revert = { reverted: false, why: null };
     if (direct) {

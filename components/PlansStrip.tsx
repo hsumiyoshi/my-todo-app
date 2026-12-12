@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { toggleChat } from "./ChatDock";
+import { useSecretaryName } from "./secretaryName";
 import { DueChip } from "./RowParts";
 import { THREE_ADD_EVENT, whoOf, type ThreeAddDetail } from "./planNext";
 import { PLAN_NEXT_REASON } from "@/lib/todayThree";
@@ -87,6 +88,7 @@ const seqTitle = (plan: RunningPlan, s: { seq: number | null; title: string }) =
  * 詰まりが無い時は、1回押して決める候補。前の詰まりが解けた時は、その事を頭に書く
  */
 function PlanNeck({ plan, today }: { plan: RunningPlan; today: string }) {
+  const secretary = useSecretaryName();
   const c = plan.chief;
   if (!c) return null;
   const b = c.bottleneck;
@@ -101,7 +103,7 @@ function PlanNeck({ plan, today }: { plan: RunningPlan; today: string }) {
         {b.nudge && <span className="plan-neck-nudge">{b.nudge}</span>}
         {b.proposalId && (
           <button type="button" className="link-btn plan-neck-act" onClick={() => toggleChat(true)}>
-            秘書長の提案
+            {secretary}の提案
           </button>
         )}
         <button type="button" className="link-btn plan-neck-act" onClick={() => void sendNeck({ action: "clear", plan: plan.key }, "今の詰まりを外しました")}>

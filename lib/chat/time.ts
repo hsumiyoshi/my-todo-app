@@ -20,3 +20,8 @@ export function nowLabel(now: Date): string {
   return `${p.year}-${p.month}-${p.day}(${p.weekday}) ${p.hour}:${p.minute}`;
 }
 
+
+/** 日本時間の日付(YYYY-MM-DD)。秘書の質問の「今日はここまで」(#1371)は、この日が替わると戻る */
+export function tokyoDay(now: Date): string {
+  return now.toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+}

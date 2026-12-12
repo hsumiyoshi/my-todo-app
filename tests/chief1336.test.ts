@@ -33,8 +33,6 @@ import {
   ASK_OPTIONS_MAX,
   ASK_TEXT_MAX,
   ASKS_OPEN_MAX,
-  ASKS_PER_DAY,
-  ASKS_SPACING_MS,
   asksRoom,
   dismissAsk,
   getAsk,
@@ -226,11 +224,11 @@ test("決まり文: 受付は秘書長も兼ねる。判断は札だけ・家族
     "家族の事は、家族の代わりに決めない。家族の考えを推し量らず、「家族に聞く」と伝える",
     "本人だけの事には、判断の札を出さない",
     "お金が動く・外に出す(公開・送る・連絡)・家族・決まりそのもの(守る線・任せる範囲・権限)・売買・本線の向き・健康・アカウントの安全",
-    "get_mind の「あなたの言葉」は、人間が自分で言った事。クローンの決まりより重く見る",
+    "get_mind の「あなたの言葉」は、人間が自分で言った事。あなたが出して人間が採った決まりより重く見る",
   ])
     assert.ok(CHAT_SYSTEM.includes(s), s);
   assert.ok(!/haruki|ハルキ/i.test(CHAT_SYSTEM + JSON.stringify(CHAT_TOOLS) + CLONE_ASKS_SYSTEM));
-  for (const s of ["「あなたの言葉」は、クローンが出して人間が採った決まりより重く見る", "受付で覚えた・秘書長の質問への答え・秘書長の判断を直した"]) {
+  for (const s of ["「あなたの言葉」は、あなたが出して人間が採った決まりより重く見る", "窓で覚えた・質問への答え・判断を直した"]) {
     assert.ok(CLONE_WANTS_SYSTEM.includes(s), `表を見直す回: ${s}`);
     assert.ok(CLONE_DRAFTS_SYSTEM.includes(s), `下書きの回: ${s}`);
     assert.ok(CLONE_ASKS_SYSTEM.includes(s), `質問の回: ${s}`);
@@ -258,8 +256,8 @@ test("get_mind: 決めたやりたい事(重み)と、採った決まり(あな�
   const t = r.content;
   assert.ok(t.includes("- 高: 家族と出かける日を増やす"), t);
   assert.ok(!t.includes("週末に本を読む"), "案は出さない");
-  assert.ok(t.includes("【あなたの言葉・受付で覚えた】平日の夜は家の用事を先にする(12/11 の受付の話で、人間が言った)"), t);
-  assert.ok(t.includes("【クローンの決まり・人間が採った】仕事の事は家の事と分ける"), t);
+  assert.ok(t.includes("【あなたの言葉・窓で覚えた】平日の夜は家の用事を先にする(12/11 の受付の話で、人間が言った)"), t);
+  assert.ok(t.includes("【秘書が出した決まり・人間が採った】仕事の事は家の事と分ける"), t);
   assert.ok(t.indexOf("平日の夜") < t.indexOf("仕事の事は"), "あなたの言葉を先に");
   assert.ok(!t.includes("採らない決まり") && !t.includes("外した言葉"), "案と外した決まりは出さない");
   assert.equal(t, mindText());
@@ -271,13 +269,13 @@ test("あなたの言葉は、クローンの決まりと別に数えて読む(�
   reset();
   const clones = proposeNotes([{ text: "クローンの決まり", why: "訳" }], null).added;
   actOnNote(clones[0].id, "adopt");
-  for (let i = 0; i < HUMAN_NOTES_READ + 2; i++) addHumanNote(`人間の決まり ${i}`, "秘書長からの質問への答え", "answer", i + 1);
+  for (let i = 0; i < HUMAN_NOTES_READ + 2; i++) addHumanNote(`人間の決まり ${i}`, "秘書からの質問への答え", "answer", i + 1);
   const notes = promptNotes();
   assert.equal(notes.filter((x) => isHumanWords(x.source)).length, HUMAN_NOTES_READ);
   assert.equal(notes.filter((x) => x.source === "clone").length, 1, "クローンの決まりは押し出されない");
   assert.ok(ADOPTED_NOTES_READ >= 1);
   assert.equal(noteLine(notes.at(-1)!), "クローンの決まり", "クローンの決まりは前と同じ1行");
-  assert.equal(noteLine(notes[0]), `【あなたの言葉・秘書長の質問への答え】人間の決まり ${HUMAN_NOTES_READ + 1}(秘書長からの質問への答え)`);
+  assert.equal(noteLine(notes[0]), `【あなたの言葉・質問への答え】人間の決まり ${HUMAN_NOTES_READ + 1}(秘書からの質問への答え)`);
   // 4つの回の【アプリ】の文に、あなたの言葉の印が載る
   const now = new Date();
   for (const [name, ctx] of [
@@ -286,7 +284,7 @@ test("あなたの言葉は、クローンの決まりと別に数えて読む(�
     ["下書き", draftsContext(now, "button", [])],
     ["質問", asksContext(now, "button", [], 3)],
   ] as const)
-    assert.ok(ctx.includes("【あなたの言葉・秘書長の質問への答え】"), name);
+    assert.ok(ctx.includes("【あなたの言葉・質問への答え】"), name);
   // 同じ文は2つ作らない(前の物を返す)
   const again = addHumanNote(`人間の決まり 0`, "別の訳", "chat", 99);
   assert.equal(again.source, "answer");
@@ -415,8 +413,8 @@ test("判断の札: 「秘書長の判断」を札で出す。「そのとおり
     assert.equal(listNotes("adopted").length, 0, "そのとおりは、決まりを作らない");
     assert.equal((await card(c.id, { action: "differ", text: "やっぱり違う" })).status, 400, "答えるのは1回だけ");
     assert.equal((await card(c.id, { action: "dismiss" })).status, 400, "判断の札は外さない");
-    throwsWith(() => taskFromProposal(c.id), /秘書長の判断の札です/);
-    assert.deepEqual(takeDecisions(chatView().conversation!.id), ["秘書長の判断「土曜の午前に何をするか」(「家の用事を先にする」)に、人間は「そのとおり」と答えました。"]);
+    throwsWith(() => taskFromProposal(c.id), /判断の札です/);
+    assert.deepEqual(takeDecisions(chatView().conversation!.id), ["判断の札「土曜の午前に何をするか」(「家の用事を先にする」)に、人間は「そのとおり」と答えました。"]);
   });
   assert.equal(count("tasks"), tasksBefore, "判断の札はタスクを作らない");
   assert.equal(count("activity_log"), logBefore, "判断の札はタスクの履歴も変えない");
@@ -433,13 +431,13 @@ test("判断の札: 「違う」で書いた「本当はどうするか」は、
     "judgment",
     c1.id,
     "土曜の午前は 自分の勉強にあてる",
-    "秘書長の判断「土曜の午前に何をするか → 家の用事を先にする」と違った",
+    "秘書の判断「土曜の午前に何をするか → 家の用事を先にする」と違った",
   ]);
   assert.equal(lastCard("judgment").answer, "土曜の午前は 自分の勉強にあてる");
-  assert.equal(noteLine(v1.note!), "【あなたの言葉・秘書長の判断を直した】土曜の午前は 自分の勉強にあてる(秘書長の判断「土曜の午前に何をするか → 家の用事を先にする」と違った)");
-  assert.ok(mindText().includes("【あなたの言葉・秘書長の判断を直した】土曜の午前は 自分の勉強にあてる"), "get_mind でも、あなたの言葉");
+  assert.equal(noteLine(v1.note!), "【あなたの言葉・判断を直した】土曜の午前は 自分の勉強にあてる(秘書の判断「土曜の午前に何をするか → 家の用事を先にする」と違った)");
+  assert.ok(mindText().includes("【あなたの言葉・判断を直した】土曜の午前は 自分の勉強にあてる"), "get_mind でも、あなたの言葉");
   assert.deepEqual(takeDecisions(chatView().conversation!.id), [
-    "秘書長の判断「土曜の午前に何をするか」(「家の用事を先にする」)に、人間は「違う」と答えました。本当は「土曜の午前は 自分の勉強にあてる」です。覚える事に足しました。",
+    "判断の札「土曜の午前に何をするか」(「家の用事を先にする」)に、人間は「違う」と答えました。本当は「土曜の午前は 自分の勉強にあてる」です。覚える事に足しました。",
   ]);
   await turnWithTool("propose_judgment", { what: "日曜の夜に何をするか", pick: "早く寝る", why: "訳" });
   const c2 = lastCard("judgment");
@@ -450,7 +448,7 @@ test("判断の札: 「違う」で書いた「本当はどうするか」は、
   throwsWith(() => answerJudgment(c2.id, "agree", ""), /もう答えてあります/);
   await turnWithTool("propose_judgment", { what: "月曜の朝に何をするか", pick: "メールを見る前に予定を見る", why: "訳" });
   const c3 = lastCard("judgment");
-  throwsWith(() => dismissProposal(c3.id), /秘書長の判断の札は外せません/);
+  throwsWith(() => dismissProposal(c3.id), /判断の札は外せません/);
   assert.equal(lastCard("judgment").verdict, null, "答える前の判断の札も、外さない");
   throwsWith(() => answerJudgment(c3.id, "maybe", ""), /agree\(そのとおり\)か differ\(違う\)/);
   throwsWith(() => answerJudgment(c3.id, "differ", "あ".repeat(JUDGE_ANSWER_MAX + 1)), /300字まで/);
@@ -458,7 +456,7 @@ test("判断の札: 「違う」で書いた「本当はどうするか」は、
   const long = answerJudgment(c3.id, "differ", said);
   assert.equal(long.note!.text, said, "300字の「本当はどうするか」を、切らずに決まりにする");
   assert.ok(noteLine(long.note!).includes(said), "決まり文にも、全部渡す");
-  throwsWith(() => answerJudgment(999999, "agree", ""), /秘書長の判断の札が見つかりません/);
+  throwsWith(() => answerJudgment(999999, "agree", ""), /判断の札が見つかりません/);
   throwsWith(() => saveNoteFromProposal(c3.id), /覚える札が見つかりません/);
 });
 
@@ -474,7 +472,7 @@ test("判断の札の形: 長さ・1行・お金の額を断る。同じ事の�
     const r = await run(input);
     assert.equal(r.isError, true);
     assert.match(r.content, re);
-    assert.ok(r.content.startsWith("秘書長の判断の札を出せませんでした。"));
+    assert.ok(r.content.startsWith("判断の札を出せませんでした。"));
   }
   const ok1 = await run({ what: "あ".repeat(JUDGE_WHAT_MAX), pick: "選ぶ", why: "訳" });
   assert.equal(ok1.isError, false);
@@ -499,9 +497,9 @@ async function asksRun(itemsOf: (first: string) => unknown[], now = new Date()) 
 }
 const q = (t: string, options: string[] = [], extra: Record<string, unknown> = {}) => ({ text: t, options, why: "やりたい事「家族と出かける日を増やす」で迷った", ...extra });
 
-test("質問の回: 1日に3つまで(アプリが数える)。多い分は外し、2回目のボタンは動かさない。答えていない物も3つまで", async () => {
+test("質問の回: 答えていない物は3つまで(アプリが数える)。多い分は外し、2回目のボタンは動かさない。1日の数は決めない(#1371)", async () => {
   reset();
-  assert.deepEqual([ASKS_PER_DAY, ASKS_OPEN_MAX], [3, 3]);
+  assert.equal(ASKS_OPEN_MAX, 3);
   const t0 = new Date("2026-12-11T01:00:00Z");
   const { run, sent } = await asksRun(() => [q("仕事と家の用事が重なった時、どちらを先にしますか", ["仕事", "家の用事"]), q("質問2"), q("質問3"), q("質問4"), q("質問5")], t0);
   assert.equal(run.status, "ok", run.error ?? "");
@@ -512,7 +510,7 @@ test("質問の回: 1日に3つまで(アプリが数える)。多い分は外�
     ASKS_TOOLS.map((t) => t.name)
   );
   assert.match(firstText(sent[0]), /^【アプリ】今は .* です。人間が「質問を作る」を押した回です。\n今回作ってよい数: 3件/);
-  assert.equal(run.summary, "質問を3件作りました。1日の上限を越える質問を2件外しました。読む道具を0回使いました。");
+  assert.equal(run.summary, "質問を3件作りました。答えていない数の上限を越える質問を2件外しました。今はこれで十分です。読む道具を0回使いました。");
   assert.equal(openAskCount(), 3);
   assert.deepEqual(listOpenAsks()[0].options, ["仕事", "家の用事"]);
   assert.equal(asksRoom(t0), 0);
@@ -521,16 +519,15 @@ test("質問の回: 1日に3つまで(アプリが数える)。多い分は外�
   assert.equal(again.run.status, "skipped");
   assert.match(again.run.error ?? "", /答えていない質問が3つあります/);
   assert.equal(again.sent.length, 0, "費用を使わない");
-  // 答えても、24時間の内は3つまで
+  // 閉じれば、同じ日でもまた作れる(1日の数は決めない。#1371)
   for (const a of listOpenAsks()) dismissAsk(a.id);
-  assert.equal(asksRoom(new Date(t0.getTime() + 3_600_000)), 0);
+  assert.equal(asksRoom(new Date(t0.getTime() + 3_600_000)), 3);
   const third = await asksRun(() => [q("質問7")], new Date(t0.getTime() + 3_600_000));
-  assert.match(third.run.error ?? "", /この24時間に、質問を3つ作りました/);
-  // 24時間たてば、また作れる
-  assert.equal(asksRoom(new Date(t0.getTime() + 24 * 3_600_000 + 60_000)), 3);
+  assert.equal(third.run.status, "ok");
+  assert.equal(openAskCount(), 1);
   // proposeAsks 自身も上限で外す(決まり文の数を読み違えても越えない)
-  const o = proposeAsks([q("直に1"), q("直に2")], [], null, new Date(t0.getTime() + 3_600_000));
-  assert.deepEqual([o.added.length, o.capped], [0, 2]);
+  const o = proposeAsks([q("直に1"), q("直に2"), q("直に3")], [], null, new Date(t0.getTime() + 3_600_000));
+  assert.deepEqual([o.added.length, o.capped], [2, 1]);
 });
 
 test("質問の上限: 24時間より前に作った質問でも、答えていない物が3つあれば作らない。1つ閉じれば1つ作れる", async () => {
@@ -587,8 +584,8 @@ test("なぜ違ったか: 下書きと違う答え・判断の「違う」を材
   answerJudgment(lastCard("judgment").id, "differ", "外で食べる");
   const diffs = askDiffs();
   assert.equal(diffs.length, 2);
-  assert.ok(diffs.some((d) => d.about.startsWith("draft:") && d.line.includes("質問「一覧の並びはどちらにしますか」") && d.line.includes("クローンの下書き「新しい順」 → 人間「古い順」(ほかの答え)")), JSON.stringify(diffs));
-  assert.ok(diffs.some((d) => d.about.startsWith("judgment:") && d.line.includes("秘書長「家で作る」 → 人間「違う」(本当は「外で食べる」)")), JSON.stringify(diffs));
+  assert.ok(diffs.some((d) => d.about.startsWith("draft:") && d.line.includes("質問「一覧の並びはどちらにしますか」") && d.line.includes("あなたの下書き「新しい順」 → 人間「古い順」(ほかの答え)")), JSON.stringify(diffs));
+  assert.ok(diffs.some((d) => d.about.startsWith("judgment:") && d.line.includes("あなた「家で作る」 → 人間「違う」(本当は「外で食べる」)")), JSON.stringify(diffs));
   const draftDiff = diffs.find((d) => d.about.startsWith("draft:"))!;
   const { sent } = await asksRun((first) => {
     const m = /\[違い (\d+)\] [^\n]*一覧の並び/.exec(first);
@@ -700,7 +697,7 @@ test("クローンの決まりと同じ文を人間が言ったら、人間が�
   assert.equal(saved.id, proposed.id, "2つ目は作らない");
   assert.deepEqual([saved.source, saved.sourceId, saved.why, saved.text, saved.createdBy], ["chat", c.id, "12/11 の受付の話で、人間が言った", "朝は通知を見ない", "clone"]);
   assert.equal(listNotes("adopted", 100).length, 1);
-  assert.ok(promptNotes()[0].source === "chat" && noteLine(promptNotes()[0]).startsWith("【あなたの言葉・受付で覚えた】"));
+  assert.ok(promptNotes()[0].source === "chat" && noteLine(promptNotes()[0]).startsWith("【あなたの言葉・窓で覚えた】"));
   // あなたの言葉で覚えた後は、同じ札を出さない。人間の言葉どうしは替えない
   const dup = await runReceptionTool("propose_note", { text: "朝は通知を見ない", why: "訳" });
   assert.match(dup.content, /もう覚えています/);
@@ -732,7 +729,7 @@ test("なぜ違ったか: 聞いた違いは、数を絞る前に外す(新し�
   );
 });
 
-test("毎時の質問の回: 20時間に1回まで・この24時間に3つ未満・答えていない物が3つ未満・材料がある時だけ動く", async () => {
+test("毎時の質問の回: その日の初めに1回・答えていない物が無い・材料がある時だけ動く(#1371 で、20時間の間隔と1日3つをやめた)", async () => {
   reset();
   const t0 = new Date("2026-12-11T03:00:00Z");
   // 週の回は済んだ事にする(毎時の確かめで、週の回を動かさない)
@@ -751,23 +748,17 @@ test("毎時の質問の回: 20時間に1回まで・この24時間に3つ未満
   assert.deepEqual([run.kind, run.trigger, run.status], ["asks", "hourly", "ok"]);
   assert.match(firstText(f.sent[0]), /毎時の確かめで動いた、質問を作る回です/);
   assert.equal(openAskCount(), 1);
-  // 20時間の内は動かない。過ぎれば動く(時間は数で書く。定数と比べると、定数を変えても気付かない)
-  assert.equal(ASKS_SPACING_MS, 20 * 3_600_000);
-  assert.equal(asksDue(new Date(t0.getTime() + 19 * 3_600_000)), false, "19時間後は動かない");
-  assert.equal(asksDue(new Date(t0.getTime() + 20 * 3_600_000 - 60_000)), false);
-  assert.equal(asksDue(new Date(t0.getTime() + 20 * 3_600_000 + 60_000)), true);
+  // 答えていない物がある間は動かない(窓には1つずつ出す)
+  assert.equal(asksDue(new Date(t0.getTime() + 25 * 3_600_000)), false, "答えていない物がある");
   assert.equal(kickHourly(new Date(t0.getTime() + 3_600_000), { evenInTests: true }), false, "1時間後は動かない");
-  // 答えていない物が3つなら動かない
-  proposeAsks([q("足した1"), q("足した2")], [], null, t0);
-  assert.equal(openAskCount(), 3);
-  assert.equal(asksDue(new Date(t0.getTime() + 25 * 3_600_000)), false, "答えていない物が3つ");
   for (const a of listOpenAsks()) dismissAsk(a.id);
-  assert.equal(asksDue(new Date(t0.getTime() + 21 * 3_600_000)), false, "24時間の内に3つ作った");
-  assert.equal(asksDue(new Date(t0.getTime() + 25 * 3_600_000)), true);
+  // 同じ日(日本時間)には、もう動かない。日が替われば動く。t0 は日本時間の12/11 12:00
+  assert.equal(asksDue(new Date(t0.getTime() + 11 * 3_600_000)), false, "日本時間の12/11 23:00");
+  assert.equal(asksDue(new Date(t0.getTime() + 13 * 3_600_000)), true, "日本時間の12/12 01:00");
   setCloneModelForTest(null);
 });
 
-test("毎時の質問の回: 鍵が無い・上限の時は動かさず、止めた記録は24時間に1つだけ。止めた記録は20時間の間隔に数えない", async () => {
+test("毎時の質問の回: 鍵が無い・上限の時は動かさず、止めた記録は24時間に1つだけ。止めた記録は、その日の回に数えない", async () => {
   reset();
   const t0 = new Date("2026-12-12T03:00:00Z");
   const w = proposeWants([{ text: "家族と出かける日を増やす", reason: "#12", weight: "high" }], null);
@@ -781,7 +772,7 @@ test("毎時の質問の回: 鍵が無い・上限の時は動かさず、止め
   assert.deepEqual(await runHourlyAsks(new Date(t0.getTime() + 3_600_000)), [], "24時間の内は、止めた記録を足さない");
   assert.equal((await runHourlyAsks(new Date(t0.getTime() + 25 * 3_600_000))).length, 1, "24時間たてば、また1つ残す");
   assert.equal(openAskCount(), 0);
-  assert.equal(asksDue(new Date(t0.getTime() + 25 * 3_600_000 + 60_000)), true, "止めた記録は、20時間の間隔に数えない");
+  assert.equal(asksDue(new Date(t0.getTime() + 25 * 3_600_000 + 60_000)), true, "止めた記録は、その日の回に数えない");
   getDb().run(sql`DELETE FROM chat_usage`);
   setCloneModelForTest(null);
 });
@@ -795,7 +786,7 @@ test("質問の口: 人間だけ(AI の鍵は 403)。答える・今は答えな
     assert.equal((await asksCountGet(req("/api/clone/asks/count", { ai: true }))).status, 403);
     assert.equal((await askPost(req(`/api/clone/asks/${a1.id}`, { method: "POST", body: { action: "answer", answer: "はい" }, ai: true }), params(a1.id))).status, 403);
     assert.equal(getAsk(a1.id)!.status, "open");
-    assert.deepEqual(await (await asksCountGet(req("/api/clone/asks/count"))).json(), { open: 2 });
+    assert.deepEqual(await (await asksCountGet(req("/api/clone/asks/count"))).json(), { open: 2, name: "秘書" });
     const list = (await (await asksGet(req("/api/clone/asks"))).json()) as { asks: { id: number }[]; count: number };
     assert.deepEqual([list.asks.map((x) => x.id), list.count], [[a1.id, a2.id], 2]);
     const st = (await (await chatGet(req("/api/chat"))).json()) as { chief: { asks: { id: number }[]; limits: { askAnswer: number; judgeAnswer: number } } };
@@ -820,10 +811,10 @@ test("質問の口: 人間だけ(AI の鍵は 403)。答える・今は答えな
     assert.equal(r.status, 202);
     for (let i = 0; i < 50 && listRuns(1)[0].status === "running"; i++) await new Promise((ok) => setTimeout(ok, 10));
     setCloneModelForTest(null);
-    assert.deepEqual([listRuns(1)[0].kind, listRuns(1)[0].summary], ["asks", "質問を0件作りました。読む道具を0回使いました。"]);
-    // クローンの画面の数
+    assert.deepEqual([listRuns(1)[0].kind, listRuns(1)[0].summary], ["asks", "質問を0件作りました。今はこれで十分です。読む道具を0回使いました。"]);
+    // 秘書の画面の数
     const cs = cloneState();
-    assert.deepEqual([cs.asks.open, cs.asks.made24h, cs.asks.perDay], [0, 2, 3]);
+    assert.deepEqual([cs.asks.open, cs.asks.made24h, cs.asks.openMax], [0, 2, 3]);
     assert.equal(cs.asks.recent.length, 2);
   });
 });
@@ -860,7 +851,7 @@ test("本人だけ: クローンは下書きを作らず、任せた種類でも
   setKind(BIZ_Q, "enable");
   throwsWith(() => answerQuestionAsClone(only.q.id, "新しい順", "訳", () => true), /「本人だけ」の質問です/);
   assert.equal(listOpenQuestions().some((x) => x.id === only.q.id), true, "答えずに残る");
-  assert.equal(cloneAnswerRefusal({ text: "どちら", options: ["A", "B"], humanOnly: true }, "A"), "「本人だけ」の質問です。クローンと秘書長は答えません");
+  assert.equal(cloneAnswerRefusal({ text: "どちら", options: ["A", "B"], humanOnly: true }, "A"), "「本人だけ」の質問です。秘書は答えません");
   assert.equal(cloneAnswerRefusal({ text: "どちら", options: ["A", "B"], humanOnly: false }, "A"), null);
   assert.match(cloneAnswerRefusal({ text: "本番に出しますか", options: ["A", "B"], humanOnly: false }, "A") ?? "", /本番/, "断る言葉は置き換えない");
   // 回の外から、本人だけの質問の下書きに答えさせても断る(下書きは人間に残す)
@@ -920,7 +911,7 @@ test("違う: クローンの答えに印を付け、その種類を任せるの
   const c = getDb().get<{ actor: string; detail: string }>(sql`SELECT actor, detail FROM activity_log WHERE task_id = ${a.task.id} AND action = 'comment' ORDER BY id DESC LIMIT 1`)!;
   assert.equal(c.actor, "human");
   const said = (JSON.parse(c.detail) as { text: string }).text;
-  assert.ok(said.includes(`質問 q${a.q.id}「一覧の並びはどちらにしますか」に、クローンが「新しい順」と答えましたが、違います。`), said);
+  assert.ok(said.includes(`質問 q${a.q.id}「一覧の並びはどちらにしますか」に、秘書が「新しい順」と答えましたが、違います。`), said);
   assert.ok(said.includes("もう一度 ask_human で私に聞いてください"), said);
   assert.equal(humanAwaitsReply(a.task.id), true, "AI の返事を待つコメントになる");
   // 聞いた AI がクローンの答えをまだ受け取っていなければ、答えと一緒に、続きのコメント(followUp)として届く

@@ -6,6 +6,7 @@ import { aiDisplayName } from "./aiName";
 import { AI_CHANGE_FIELDS, describeAiChange, type AiChangeKind } from "./aiChangeText";
 import { getVoiceDb, voiceDbPath } from "./voice/db";
 import { ValidationError } from "./tasks";
+import { secretaryName } from "./chat/settings";
 
 export { recordAiChange } from "./aiChangeLog";
 
@@ -284,6 +285,7 @@ function existing(items: Base[]): { tasks: Set<string>; notes: Set<number> } {
 
 function finish(items: Base[], withSources: boolean): AiChangeItem[] {
   const aliases = getAiAliases();
+  const secretary = secretaryName();
   const reviews = reviewsOf(items.map((i) => i.key));
   const src = withSources ? voiceSources(items) : null;
   const alive = withSources ? existing(items) : null;
@@ -295,8 +297,8 @@ function finish(items: Base[], withSources: boolean): AiChangeItem[] {
       alive && ((i.kind === "task_add" || i.kind === "task_change" || i.kind === "clone_answer") && i.taskId ? !alive.tasks.has(i.taskId) : i.kind === "note_add" && i.noteId !== undefined ? !alive.notes.has(i.noteId) : false);
     return {
       ...i,
-      // クローン(#1261 の段3)の答えは「クローン」と出す
-      actorLabel: i.actor === "clone" ? "クローン" : aiDisplayName(i.actor.replace(/^ai:/, ""), aliases),
+      // 秘書(#1261 の段3。#1371 で秘書にまとめた)の答えは、秘書の呼び名で出す
+      actorLabel: i.actor === "clone" ? secretary : aiDisplayName(i.actor.replace(/^ai:/, ""), aliases),
       ...(source ? { source } : {}),
       seenAt: r?.seen_at ?? null,
       note: r?.note ?? null,

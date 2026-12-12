@@ -74,8 +74,8 @@ export function mindText(): string {
   const wants = listWants("decided");
   const notes = promptNotes();
   const lines = [
-    "秘書長の物差し(人間のクローンの表)。人間ならどう決めるかは、これに合わせて propose_judgment の札で示す。",
-    "「あなたの言葉」は、人間が自分で言った事。クローンの決まりより重く見る。食い違う時は「あなたの言葉」に従う。",
+    "あなたの物差し(人間のやりたい事の表と、覚えている事)。人間ならどう決めるかは、これに合わせて propose_judgment の札で示す。",
+    "「あなたの言葉」は、人間が自分で言った事。あなたが出して人間が採った決まりより重く見る。食い違う時は「あなたの言葉」に従う。",
     "",
     `## 人間が決めたやりたい事(${wants.length}件。重みの順)`,
     ...(wants.length ? wants.map((w) => `- ${WEIGHT_LABEL[w.weight]}: ${w.text}`) : ["(まだありません)"]),
@@ -137,7 +137,7 @@ function proposeNote(input: unknown, ctx: ToolContext): ToolOutcome {
  * 秘書長の判断の札(propose_judgment)。同じ事の判断の札を、この返事かこの話でまだ答えの無いまま出している時は断る
  */
 function proposeJudgment(input: unknown, ctx: ToolContext): ToolOutcome {
-  const no = (why: string): ToolOutcome => ({ content: `秘書長の判断の札を出せませんでした。${why}`, isError: true });
+  const no = (why: string): ToolOutcome => ({ content: `判断の札を出せませんでした。${why}`, isError: true });
   const f = fields(input);
   let card: JudgmentCard;
   try {
@@ -157,7 +157,7 @@ function proposeJudgment(input: unknown, ctx: ToolContext): ToolOutcome {
     );
     if (cards.some((c) => wantKey(c.title) === key)) return no("同じ事の判断の札を、この話でもう出しています(まだ答えがありません)。人間の答えを待ってください。");
   }
-  return { content: "秘書長の判断の札を出しました。人間が「そのとおり」か「違う」で答えます。札は何も変えません。", isError: false, judgment: card };
+  return { content: "判断の札を出しました。人間が「そのとおり」か「違う」で答えます。札は何も変えません。", isError: false, judgment: card };
 }
 
 // ---- 振り分けと順番の札(#1348) ----
@@ -285,7 +285,7 @@ export function directResult(out: Pick<ToolOutcome, "route" | "order">, failed: 
     const r = out.route;
     const label = assigneeLabel(r.to);
     return failed === null
-      ? `振り分けは人間に任されているので、秘書長として #${r.seq} を${label}に渡しました。札に「秘書長が決めた」と出ます。人間は「違う」で戻せます。`
+      ? `振り分けは人間に任されているので、あなたが #${r.seq} を${label}に渡しました。札に「秘書が決めた」と出ます。人間は「違う」で戻せます。`
       : `振り分けは人間に任されていますが、#${r.seq} を${label}に渡せませんでした(${failed})。まだ渡していません。札のまま人間に残します。人間が「このとおりにする」を押すと渡します。`;
   }
   const rows = orderRows(out.order?.items ?? []);
@@ -293,7 +293,7 @@ export function directResult(out: Pick<ToolOutcome, "route" | "order">, failed: 
     return `順番決めは人間に任されていますが、当てられませんでした(${failed})。まだ変えていません。札のまま人間に残します(${rows})。人間が「このとおりにする」を押すと変わります。`;
   }
   const skip = skipped > 0 ? `${skipped}行は、AI の担当でなくなったか終わったので飛ばしました。` : "";
-  return `順番決めは人間に任されているので、秘書長として当てました(${rows})。${skip}札に「秘書長が決めた」と出ます。人間は「違う」で戻せます。`;
+  return `順番決めは人間に任されているので、あなたが当てました(${rows})。${skip}札に「秘書が決めた」と出ます。人間は「違う」で戻せます。`;
 }
 
 // ---- 人間が札を押した ----
@@ -353,7 +353,7 @@ export function answerJudgment(id: number, verdict: unknown, text: unknown, now 
   const db = getDb();
   return db.transaction(() => {
     const p = row(id);
-    if (!p || p.kind !== "judgment") throw new ValidationError("秘書長の判断の札が見つかりません");
+    if (!p || p.kind !== "judgment") throw new ValidationError("判断の札が見つかりません");
     if (verdict !== "agree" && verdict !== "differ") throw new ValidationError("答えは agree(そのとおり)か differ(違う)です");
     const st = judgmentState(p.changes);
     if (st.verdict) throw new ValidationError("この判断には、もう答えてあります");
@@ -369,7 +369,7 @@ export function answerJudgment(id: number, verdict: unknown, text: unknown, now 
         throw new ValidationError("パスワード・カード番号・口座番号・鍵らしき物があります。決まりは Claude に送るので、残せません。その所を消して、書き直してください");
       }
       // 訳の「…」には、何の判断で何を選んだかを入れる(決まりの文だけでは、何の話か分からない事があるため)
-      if (answer) note = addHumanNote(answer, `秘書長の判断「${clip(`${p.title} → ${pick}`, NOTE_WHY_MAX - 13)}」と違った`, "judgment", p.id, now);
+      if (answer) note = addHumanNote(answer, `秘書の判断「${clip(`${p.title} → ${pick}`, NOTE_WHY_MAX - 11)}」と違った`, "judgment", p.id, now);
       next = { why: st.why, verdict: "differed", answer: answer || null, noteId: note?.id ?? null };
     }
     // 秘書長がアプリから出した札(#1348)の印(source・bottleneckId・taskId)は、答えた後も残す(同じ詰まりに2枚目を出さないため)

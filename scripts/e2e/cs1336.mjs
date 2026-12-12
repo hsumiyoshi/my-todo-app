@@ -191,7 +191,7 @@ try {
   await p.goto(`${B}/clone`);
   const run = p.locator("button.clone-asks-run");
   await run.waitFor({ timeout: 15_000 });
-  check("1. 質問がまだ無い時の文", ((await p.locator("section[aria-label='秘書長からの質問'] .clone-empty").textContent()) ?? "").includes("「質問を作る」を押すと"));
+  check("1. 質問がまだ無い時の文", ((await p.locator("section[aria-label='秘書からの質問'] .clone-empty").textContent()) ?? "").includes("「質問を作る」を押すと"));
   const key = await req("POST", "/api/chat/key", { key: GOOD_KEY });
   check("1. 鍵を入れる", key.status === 200, JSON.stringify(key));
   await p.reload();
@@ -203,16 +203,16 @@ try {
   check("1. 今回作ってよい数(3件)と、決めたやりたい事を渡す", firstText(asksReq).includes("今回作ってよい数: 3件") && firstText(asksReq).includes("高: 家族と出かける日を増やす"), firstText(asksReq).slice(0, 300));
   check("1. クローンの画面に、答えていない数と作った数", ((await p.locator(".clone-asks-count").textContent()) ?? "").includes("答えていない 2件・この24時間に作った 2件"), await p.locator(".clone-asks-count").textContent());
   check("1. クローンの画面に、作った質問が並ぶ", (await p.locator(".clone-ask", { hasText: ASK1 }).count()) === 1 && (await p.locator(".clone-ask", { hasText: ASK2 }).count()) === 1);
-  check("1. 「動いた記録」に「秘書長の質問」", ((await p.locator(".clone-run-row").first().textContent()) ?? "").includes("秘書長の質問"));
+  check("1. 「動いた記録」に「質問」(#1371 で秘書にまとめた)", ((await p.locator(".clone-run-row").first().textContent()) ?? "").includes("質問"));
   await p.screenshot({ path: `${SP}/cs1336-clone-asks-PC.png`, fullPage: true });
 
   // 2. 受付を開くボタンに、答えていない数
   await p.goto(`${B}/ai`);
   const navCount = p.locator("button.nav-item.nav-button .nav-count.chief");
   await navCount.waitFor({ timeout: 15_000 });
-  check("2. サイドバーの「受付と話す」に数(2)", (await navCount.textContent()) === "2", await navCount.textContent());
-  const aiChatBtn = p.locator(".header-tools button", { hasText: "受付" });
-  check("2. AI の画面の「受付」に数(2)", ((await aiChatBtn.locator(".chat-ask-count").textContent()) ?? "") === "2");
+  check("2. サイドバーの「秘書と話す」に数(2)", (await navCount.textContent()) === "2", await navCount.textContent());
+  const aiChatBtn = p.locator(".header-tools button", { hasText: "秘書と話す" });
+  check("2. AI の画面の「秘書と話す」に数(2)", ((await aiChatBtn.locator(".chat-ask-count").textContent()) ?? "") === "2");
 
   // 3. 受付の窓の上の「秘書長からの質問」: 選択肢を押す・今は答えない
   await aiChatBtn.click();
@@ -220,7 +220,7 @@ try {
   await chat.waitFor({ timeout: 8000 });
   const asks = chat.locator("section.ai-chat-asks");
   await asks.waitFor({ timeout: 8000 });
-  check("3. 窓の上に「秘書長からの質問(2)」", ((await asks.locator(".ai-chat-asks-title").textContent()) ?? "") === "秘書長からの質問(2)", await asks.locator(".ai-chat-asks-title").textContent());
+  check("3. 窓の上に「秘書からの質問(2)」", ((await asks.locator(".ai-chat-asks-title").textContent()) ?? "") === "秘書からの質問(2)", await asks.locator(".ai-chat-asks-title").textContent());
   // #1342: はじめは1行にたたむ。開くと1つずつ出す(全部を並べると、スマホで欄が画面の半分を取った)
   check("3. はじめは1行にたたむ(質問の中身は出さない)", (await asks.locator(".ai-chat-ask").count()) === 0);
   await asks.locator(".ai-chat-asks-bar").click();
@@ -238,9 +238,13 @@ try {
   check("3. 答えると、ボタンの数が減る", (await navCount.textContent()) === "1", await navCount.textContent());
   await asks.locator(".ai-chat-ask", { hasText: ASK2 }).getByRole("button", { name: "今は答えない" }).click();
   await waitFor(() => askRow(ASK2)?.status === "dismissed");
-  await asks.waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
+  await asks.locator(".ai-chat-ask").waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
   check("3. 今は答えないで閉じ、決まりは作らない", askRow(ASK2).status === "dismissed" && notesBy("answer").length === 1);
-  check("3. 答えていない質問が無ければ、窓の上の欄も数も消える", (await chat.locator("section.ai-chat-asks").count()) === 0 && (await navCount.count()) === 0);
+  // #1371: 答えた後に秘書が「今はこれで十分」なら、欄はその1行だけになる(質問は出さない)
+  check(
+    "3. 答えていない質問が無ければ、窓の上に質問も数も出さない",
+    (await chat.locator("section.ai-chat-asks .ai-chat-ask").count()) === 0 && (await navCount.count()) === 0 && (await chat.locator("section.ai-chat-asks:not([data-asks='done'])").count()) === 0
+  );
 
   // 4. 覚える札: 押すと決まりになる
   const box = chat.locator(".ai-chat-compose textarea");
@@ -264,8 +268,8 @@ try {
   await judge.waitFor({ timeout: 10_000 });
   const mindReq = requests.find((r) => resultOf(r, "toolu_mind"));
   const mindOut = String(resultOf(mindReq, "toolu_mind")?.content ?? "");
-  check("5. get_mind に、決めたやりたい事と覚えた事(あなたの言葉)が届く", mindOut.includes("高: 家族と出かける日を増やす") && mindOut.includes(`【あなたの言葉・受付で覚えた】${NOTE}`), mindOut.slice(0, 400));
-  check("5. 判断の札に「秘書長の判断」の印・選ぶ物・訳", ((await judge.locator(".ai-chat-card-tag.chief").textContent()) ?? "") === "秘書長の判断" && ((await judge.locator(".ai-chat-card-title").textContent()) ?? "") === "家の用事を先にする" && ((await judge.locator(".ai-chat-card-why").textContent()) ?? "").includes(NOTE));
+  check("5. get_mind に、決めたやりたい事と覚えた事(あなたの言葉)が届く", mindOut.includes("高: 家族と出かける日を増やす") && mindOut.includes(`【あなたの言葉・窓で覚えた】${NOTE}`), mindOut.slice(0, 400));
+  check("5. 判断の札に「秘書の判断」の印・選ぶ物・訳", ((await judge.locator(".ai-chat-card-tag.chief").textContent()) ?? "") === "秘書の判断" && ((await judge.locator(".ai-chat-card-title").textContent()) ?? "") === "家の用事を先にする" && ((await judge.locator(".ai-chat-card-why").textContent()) ?? "").includes(NOTE));
   await p.screenshot({ path: `${SP}/cs1336-chat-judgment-PC.png` });
   await judge.getByRole("button", { name: "違う" }).click();
   const area = judge.locator("textarea");
@@ -274,7 +278,7 @@ try {
   await area.fill("土曜の午前は、自分の勉強にあてる");
   await judge.getByRole("button", { name: "「違う」と送る" }).click();
   const n3 = await waitFor(() => notesBy("judgment")[0]);
-  check("5. 書いた文は、採った決まり(出どころ judgment)になる", n3 && n3.text === "土曜の午前は、自分の勉強にあてる" && n3.why.startsWith("秘書長の判断「CS1336 土曜の午前に何をするか → 家の用事を先にする」"), JSON.stringify(n3));
+  check("5. 書いた文は、採った決まり(出どころ judgment)になる", n3 && n3.text === "土曜の午前は、自分の勉強にあてる" && n3.why.startsWith("秘書の判断「CS1336 土曜の午前に何をするか → 家の用事を先にする」"), JSON.stringify(n3));
   await judge.locator(".ai-hint", { hasText: "「違う」と答えました" }).waitFor({ timeout: 8000 }).catch(() => {});
   check("5. 札は「違う」と答えた形になる", ((await judge.locator(".ai-hint").textContent()) ?? "").includes("本当は: 土曜の午前は、自分の勉強にあてる"));
   check("5. 判断の札は、タスクを作らない", db.prepare("SELECT count(*) AS n FROM tasks WHERE title LIKE '%土曜の午前%'").get().n === 0);
@@ -370,7 +374,7 @@ try {
   await mc.locator(".ai-chat-card.judgment").first().scrollIntoViewIfNeeded();
   await m.screenshot({ path: `${SP}/cs1336-chat-judgment-phone.png` });
   await m.goto(`${B}/clone`);
-  await m.locator("section[aria-label='秘書長からの質問'] .clone-ask").first().waitFor({ timeout: 15_000 });
+  await m.locator("section[aria-label='秘書からの質問'] .clone-ask").first().waitFor({ timeout: 15_000 });
   check("8. クローンの画面は横に動かない", (await noOverflow(m)) <= 0);
   const btnInside = await m.locator(".clone-page button").evaluateAll((els) => els.every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5));
   check("8. クローンの画面のボタンは画面の中", btnInside);

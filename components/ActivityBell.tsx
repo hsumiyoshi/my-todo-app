@@ -6,6 +6,7 @@ import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
 import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS } from "./types";
+import { useSecretaryName } from "./secretaryName";
 import { useLayer } from "./useLayer";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 
@@ -73,6 +74,8 @@ function getReadAt(): string {
 /** 更新履歴ベル。未読は「AIの操作」だけを数える */
 export default function ActivityBell({ embedded = false, visible = false, onClose, onRequestOpen, onCount }: EmbedProps = {}) {
   const [feed, setFeed] = useState<FeedItem[]>([]);
+  // 秘書の書き込みは、秘書の呼び名で出す(#1371)
+  const secretary = useSecretaryName();
   const [openState, setOpenState] = useState(false);
   const open = embedded ? visible : openState;
   // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
@@ -199,7 +202,7 @@ export default function ActivityBell({ embedded = false, visible = false, onClos
                 <span className="bell-body">
                   <span className="bell-line1">
                     <span className={`actor-badge ${actorInfo(item.actor).kind}`} title={item.actor}>
-                      {actorInfo(item.actor).label}
+                      {actorInfo(item.actor, secretary).label}
                     </span>{" "}
                     {ACTION_LABELS[item.action] ?? item.action}
                     {item.taskSeq !== null && <span className="task-id"> #{item.taskSeq}</span>}

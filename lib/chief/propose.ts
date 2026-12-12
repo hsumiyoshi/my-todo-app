@@ -16,6 +16,7 @@ import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
 import { runningPlans, type RunningPlan } from "../plans";
 import { nowLabel } from "../chat/time";
+import { decisionsSection } from "../clone/digest";
 import { addChiefJudgment, type JudgmentCard } from "../chat/store";
 import { checkLine } from "../chat/chief";
 import { JUDGE_WHAT_MAX, JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "../clone/chiefRules";
@@ -91,7 +92,7 @@ export function proposeWhat(t: Pick<Task, "seq" | "title">): string {
 
 /** 家族と決める事の札。Claude API を呼ばずに出す(秘書長は家族の代わりに決めない。#1339) */
 export function familyCard(t: Pick<Task, "seq" | "title">): JudgmentCard {
-  return { what: proposeWhat(t), pick: "家族に聞く", why: "家族と決める事は、秘書長が代わりに決めない(#1339)" };
+  return { what: proposeWhat(t), pick: "家族に聞く", why: "家族と決める事は、秘書が代わりに決めない(#1339)" };
 }
 
 /** 家族と決める事の詰まりに、「家族に聞く」の札を出す(毎時の仕事から。費用を使わない)。出した札の番号を返す */
@@ -123,7 +124,7 @@ const comments = (taskId: string) =>
     .filter((c) => c.text);
 
 const who = (actor: string, aliases: Record<string, string>) =>
-  actor === "human" ? "人間" : actor === "chief" ? "秘書長(つつき)" : actor === "system" ? "アプリ" : aiDisplayName(actor.replace(/^ai:/, ""), aliases);
+  actor === "human" ? "人間" : actor === "chief" ? "あなた(つつき)" : actor === "system" ? "アプリ" : aiDisplayName(actor.replace(/^ai:/, ""), aliases);
 
 /** 提案の回の最初の発言。詰まりのタスク・計画の段・つついた事・やりたい事・自分の決まりを渡す */
 export function proposeContext(now: Date, t: ProposeTarget): string {
@@ -179,6 +180,8 @@ export function proposeContext(now: Date, t: ProposeTarget): string {
     "",
     `## 自分の決まり(人間が採った物。必ず従う。${notes.length}件)`,
     list(notes.map(noteLine), "(ありません)"),
+    "",
+    decisionsSection(now),
   ].join("\n");
 }
 
@@ -197,5 +200,5 @@ export function acceptProposal(input: unknown, t: ProposeTarget, now = new Date(
     return { content: `${e instanceof Error ? e.message : "形が違います"} 直して、propose_next をもう一度呼んでください。`, isError: true, done: false };
   }
   const cardId = addChiefJudgment(card, { bottleneckId: t.b.id, taskId: t.task.id }, now);
-  return { content: "受け取りました。秘書長の判断の札として、受付の窓に出します。", isError: false, done: true, cardId };
+  return { content: "受け取りました。あなたの判断の札として、窓に出します。", isError: false, done: true, cardId };
 }

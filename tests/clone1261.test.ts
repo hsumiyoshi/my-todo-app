@@ -647,7 +647,7 @@ test("週のふり返り: 数はアプリが数えて渡す。まとめと決ま
   const first = firstText(f.sent[0]);
   assert.ok(first.includes("- そのまま決めた: この週 1件 / これまで 1件"), first);
   assert.ok(first.includes("- そのまま決めた割合: この週 33% / これまで 33%"), first);
-  assert.ok(first.includes("- この週のクローンの費用: 1.25ドル"), first);
+  assert.ok(first.includes("- この週の窓の外の回の費用: 1.25ドル"), first);
   assert.ok(first.includes("「直す」(中) → 「直した」(中)"), first);
   assert.ok(first.includes("中: 外す。訳: #100 のコメント"), first);
   // まとめは600字まで。決まりは3件まで(形の違う物は外す)

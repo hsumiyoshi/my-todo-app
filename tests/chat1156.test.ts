@@ -375,7 +375,7 @@ test("札をタスクにする: 人間の分は Inbox(日付があれば Todo)�
   assert.equal(t1.status, "inbox");
   assert.equal(t1.assigneeType, "human");
   assert.equal(t1.createdBy, "human");
-  assert.match(t1.description ?? "", /受付のチャットから/);
+  assert.match(t1.description ?? "", /秘書との話から/);
   assert.equal(taskFromProposal(milk).id, t1.id, "押し直しても同じ");
   const t2 = taskFromProposal(research);
   assert.equal(t2.status, "todo");
@@ -529,7 +529,7 @@ test("人間の発言を1回押してタスクにする: 1行目は追加の欄�
   assert.equal(a.title, "歯医者に電話");
   assert.equal(a.status, "todo");
   assert.ok(a.scheduledDate, "明日の日付が付く");
-  assert.match(a.description ?? "", /^保険証を持つ\n\n\(受付のチャットから\)$/);
+  assert.match(a.description ?? "", /^保険証を持つ\n\n\(秘書との話から\)$/);
   assert.equal(a.timeBlockStart?.slice(11, 16), "10:00");
   assert.equal(taskFromLine(humans[0].id).id, a.id);
   const b = taskFromLine(humans[1].id);

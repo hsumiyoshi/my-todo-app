@@ -135,9 +135,23 @@ export function conversationForTurn(now = new Date(), promptHash: string | null 
   }
   const at = now.toISOString();
   const r = db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at, prompt_hash) VALUES (${at}, ${at}, ${promptHash}) RETURNING id`);
-  // 秘書長がアプリから出した札(#1348)で、まだ答えの無い物は、新しい話へ移す(閉じた話に残すと、画面から消える)
-  if (open) db.run(sql`UPDATE chat_proposals SET conversation_id = ${r!.id} WHERE conversation_id = ${open.id} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
+  // 前の話は、替えた話か、人間が「新しい話」で閉じた話(開いた話が無い時は、いちばん新しく閉じた話)
+  const prev = open ?? lastClosed();
+  if (prev) carryOver(prev.id, r!.id);
   return { id: r!.id, rolled };
+}
+
+/**
+ * 話が替わる時に、前の話から新しい話へ移す物(閉じた話に残すと、画面から消える)。
+ * - 秘書長がアプリから出した札(#1348。message_id = 0)で、まだ答えの無い物
+ * - 育ちの1行(#1371)のうち、人間が前の話で最後に書いた後に出した物(まだ話していない間に出た1行)。
+ *   1行は二度出さない(clone_growth_lines の key)ので、移さないと見えなくなる
+ */
+function carryOver(fromId: number, toId: number): void {
+  const db = getDb();
+  db.run(sql`UPDATE chat_proposals SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
+  const lastSaid = db.get<{ at: string | null }>(sql`SELECT max(created_at) AS at FROM chat_messages WHERE conversation_id = ${fromId} AND role = 'user' AND text IS NOT NULL`)?.at ?? "";
+  db.run(sql`UPDATE clone_growth_lines SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND created_at > ${lastSaid}`);
 }
 
 // ---- 発言 ----
@@ -596,7 +610,7 @@ function proposalRow(id: number): PropRow | null {
   return getDb().get<PropRow>(sql`SELECT * FROM chat_proposals WHERE id = ${id}`) ?? null;
 }
 
-const FROM_CHAT = "(受付のチャットから)";
+const FROM_CHAT = "(秘書との話から)";
 
 /**
  * 札からタスクを作る(人間が押した時)。作った後に押し直しても、同じタスクを返す。
@@ -612,8 +626,8 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     if (p.kind === "skill") throw new ValidationError("頼みの札です。登録するには save を送ってください");
     if (p.kind === "estimates") throw new ValidationError("見積もりの札です。付けるには estimates を送ってください");
     if (p.kind === "note") throw new ValidationError("覚える札です。覚えるには note を送ってください");
-    if (p.kind === "judgment") throw new ValidationError("秘書長の判断の札です。agree か differ で答えてください");
-    if (p.kind === "route" || p.kind === "order") throw new ValidationError("秘書長の札です。apply か differ で答えてください");
+    if (p.kind === "judgment") throw new ValidationError("判断の札です。agree か differ で答えてください");
+    if (p.kind === "route" || p.kind === "order") throw new ValidationError("秘書の札です。apply か differ で答えてください");
     if (p.task_id) {
       const t = getTask(p.task_id);
       if (t) return t;
@@ -648,9 +662,9 @@ export function dismissProposal(id: number, now = new Date()): void {
   if (!p) throw new ValidationError("札が見つかりません");
   if (p.task_id) throw new ValidationError("もうタスクにした札です");
   // 秘書長の判断の札(#1336)は外さない。「そのとおり」か「違う」で答える
-  if (p.kind === "judgment") throw new ValidationError("秘書長の判断の札は外せません。「そのとおり」か「違う」で答えてください");
+  if (p.kind === "judgment") throw new ValidationError("判断の札は外せません。「そのとおり」か「違う」で答えてください");
   // 振り分けと順番の札(#1348)も外さない。「このとおりにする」か「違う」で答える(任せるかを数えるため)
-  if (p.kind === "route" || p.kind === "order") throw new ValidationError("秘書長の札は外せません。「このとおりにする」か「違う」で答えてください");
+  if (p.kind === "route" || p.kind === "order") throw new ValidationError("秘書の札は外せません。「このとおりにする」か「違う」で答えてください");
   if (p.kind === "note" && p.applied_at) throw new ValidationError("もう覚えた札です");
   if (p.applied_at) throw new ValidationError(p.kind === "skill" ? "もう登録した札です" : p.kind === "estimates" ? "もう見積もりを付けた札です" : "もう直した札です");
   if (!p.dismissed_at) getDb().run(sql`UPDATE chat_proposals SET dismissed_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
@@ -725,10 +739,10 @@ function chiefCardDecision(p: PropRow): string {
     const head = `振り分けの札(#${st.seq} → ${assigneeLabel(st.to)})は、`;
     if (st.outcome === "wrong") {
       const back = st.revertNote ? `元には戻していません(${st.revertNote})。` : "元に戻しました。";
-      return `${head}秘書長が渡した後に、人間が「違う」と言いました。${back}振り分けを任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+      return `${head}あなたが渡した後に、人間が「違う」と言いました。${back}振り分けを任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
     }
     if (st.outcome === "differed") return `${head}人間が「違う」と答えました(渡していません)。${st.answer ? `本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : ""}`;
-    if (st.outcome === "direct") return `${head}任されているので、秘書長として渡しました。`;
+    if (st.outcome === "direct") return `${head}任されているので、あなたが渡しました。`;
     const to = st.applied?.to ?? st.to;
     return st.outcome === "edited" ? `${head}人間が渡す先を${assigneeLabel(to)}に変えて渡しました。` : `${head}人間が押して渡しました。`;
   }
@@ -737,17 +751,17 @@ function chiefCardDecision(p: PropRow): string {
   const head = `順番の札(${clip(rows, 120)})は、`;
   if (st.outcome === "wrong") {
     const back = st.revertNote ? `元には戻していません(${st.revertNote})。` : "元に戻しました。";
-    return `${head}秘書長が当てた後に、人間が「違う」と言いました。${back}順番を任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
+    return `${head}あなたが当てた後に、人間が「違う」と言いました。${back}順番を任せるのは、やめました。${st.answer ? `本当は「${clip(st.answer, 80)}」です。` : ""}`;
   }
   if (st.outcome === "differed") return `${head}人間が「違う」と答えました(変えていません)。${st.answer ? `本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : ""}`;
   const skipped = st.items.filter((i) => i.result === "skipped").map((i) => `#${i.seq}`);
-  return `${head}${st.outcome === "direct" ? "任されているので、秘書長として当てました。" : "人間が押して当てました。"}${skipped.length ? `AI の担当でなくなっていた ${skipped.join("・")} は飛ばしました。` : ""}`;
+  return `${head}${st.outcome === "direct" ? "任されているので、あなたが当てました。" : "人間が押して当てました。"}${skipped.length ? `AI の担当でなくなっていた ${skipped.join("・")} は飛ばしました。` : ""}`;
 }
 
-/** 秘書長の判断の札(#1336)に、人間がどう答えたか */
+/** 判断の札(#1336)に、人間がどう答えたか */
 function judgmentDecision(p: PropRow): string {
   const st = judgmentState(p.changes);
-  const head = `秘書長の判断「${clip(p.title, 40)}」(「${clip(p.description ?? "", 40)}」)に、人間は`;
+  const head = `判断の札「${clip(p.title, 40)}」(「${clip(p.description ?? "", 40)}」)に、人間は`;
   if (st.verdict === "agreed") return `${head}「そのとおり」と答えました。`;
   return st.answer ? `${head}「違う」と答えました。本当は「${clip(st.answer, 80)}」です。覚える事に足しました。` : `${head}「違う」と答えました。本当はどうするかは、書きませんでした。`;
 }
@@ -768,7 +782,7 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
   );
   for (const p of fromChief) {
     db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
-    out.push(`秘書長(アプリ)が、今の詰まりへの判断の札を出しました:「${clip(p.title, 60)}」→「${clip(p.description ?? "", 80)}」。人間が答えたら伝えます。`);
+    out.push(`窓の外で、今の詰まりへの判断の札を出しました:「${clip(p.title, 60)}」→「${clip(p.description ?? "", 80)}」。人間が答えたら伝えます。`);
   }
   for (const p of props) {
     db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
@@ -916,6 +930,13 @@ export type ChatItem =
       at: string;
     }
   | {
+      /** 育ちの1行(#1371)。合った割合が上がった・新しく任された。窓に出すだけで、押す物は無い */
+      kind: "growth";
+      id: number;
+      text: string;
+      at: string;
+    }
+  | {
       /** 順番の札(#1348)。行は「#番号 題名: P3 → P1」 */
       kind: "order";
       id: number;
@@ -1047,10 +1068,16 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
   for (const p of props) byMsg.set(p.message_id, [...(byMsg.get(p.message_id) ?? []), p]);
   const images = chatImagesOf(msgs.filter((m) => m.role === "user" && m.text != null).map((m) => m.id));
   const items: ChatItem[] = [];
-  // 秘書長がアプリから出した札(#1348。message_id = 0)は、出した時刻の所に置く
-  const loose = props.filter((p) => p.message_id === 0);
+  // 秘書長がアプリから出した札(#1348。message_id = 0)と、育ちの1行(#1371)は、出した時刻の所に置く
+  const growth: ChatItem[] = db
+    .all<{ id: number; text: string; created_at: string }>(sql`SELECT id, text, created_at FROM clone_growth_lines WHERE conversation_id = ${convId} ORDER BY created_at, id`)
+    .map((g) => ({ kind: "growth", id: g.id, text: g.text, at: g.created_at }));
+  const loose: { at: string; items: () => ChatItem[] }[] = [
+    ...props.filter((p) => p.message_id === 0).map((p) => ({ at: p.created_at, items: () => propItems(p) })),
+    ...growth.map((g) => ({ at: g.at, items: () => [g] })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
   const placeLoose = (before: string | null) => {
-    while (loose.length && (before === null || loose[0].created_at <= before)) items.push(...propItems(loose.shift()!));
+    while (loose.length && (before === null || loose[0].at <= before)) items.push(...loose.shift()!.items());
   };
   for (const m of msgs) {
     placeLoose(m.created_at);

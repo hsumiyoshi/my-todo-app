@@ -3,18 +3,26 @@ import { authenticateApi } from "@/lib/auth";
 import { readPhotoForm } from "@/lib/photoForm";
 import { ValidationError } from "@/lib/tasks";
 import { chatState } from "@/lib/chat/state";
+import { postGrowthLines } from "@/lib/clone/growth";
 import { ChatBusyError, ChatStoppedError, runChatTurn, type ChatEvent } from "@/lib/chat/turn";
 
 export const dynamic = "force-dynamic";
 
 /**
- * 受付のチャット(#1156)。人間の画面だけが使う(AI の鍵は断る)。
+ * 秘書の窓(#1156 の受付のチャット。#1371 で秘書にまとめた)。人間の画面だけが使う(AI の鍵は断る)。
  * GET: 今の話・札・今月の費用・鍵の有無・書いている途中の返事
  */
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (actor !== "human") return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // 育ちの1行(#1371)。合った割合が上がった週と、新しく任された種類を、窓を開いた時に出す(まだ出していない物だけ)
+  // 出せなくても、窓は読めるようにする(毎時の仕事と同じく、記録だけ残す)
+  try {
+    postGrowthLines();
+  } catch (e) {
+    console.error("growth: post failed", e instanceof Error ? e.message : e);
+  }
   return NextResponse.json(chatState());
 }
 

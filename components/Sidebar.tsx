@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { toggleChat, useChatOpen } from "./ChatDock";
 import { useChiefAskCount } from "./chiefAsks";
+import { useSecretaryName } from "./secretaryName";
 import { usePolling } from "./usePolling";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 import { DESKTOP_MQ } from "./phone";
@@ -36,8 +37,10 @@ export default function Sidebar() {
   const [pins, setPins] = useState<PinnedItem[]>([]);
   const [assignee, setAssignee] = useState("all");
   const chatOpen = useChatOpen();
-  // 秘書長からの質問(#1336)の、答えていない数。「受付と話す」に小さく出す
+  // 秘書からの質問(#1336)の、答えていない数。「秘書と話す」に小さく出す
   const askCount = useChiefAskCount();
+  // 秘書の呼び名(#1371)。人間が秘書の画面で変えられる
+  const secretary = useSecretaryName();
   // おすすめ・聞き取りの新着(#566)
   const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
   // 言葉の表の承認待ちの案(#766)
@@ -141,15 +144,15 @@ export default function Sidebar() {
             </span>
           )}
         </Link>
-        {/* 受付のチャット(#1170)。どの画面からも、右側に重ねる窓で開く。スマホは右下の丸いボタンから */}
+        {/* 秘書の窓(#1170 の受付のチャット。#1371 で秘書にまとめた)。どの画面からも、右側に重ねる窓で開く。スマホは右下の丸いボタンから */}
         <button type="button" className="nav-item nav-button" aria-pressed={chatOpen} onClick={() => toggleChat()}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
             <path d="M2.5 3h11v7.5h-6.5l-3 2.5v-2.5h-1.5z" />
             <path d="M6 6.5h4M6 8.5h2.5" />
           </svg>
-          <span className="nav-label">受付と話す</span>
+          <span className="nav-label">{secretary}と話す</span>
           {askCount > 0 && (
-            <span className="nav-count chief" title={`秘書長からの質問 ${askCount}件`}>
+            <span className="nav-count chief" title={`${secretary}からの質問 ${askCount}件`}>
               {askCount}
             </span>
           )}
@@ -330,14 +333,14 @@ export default function Sidebar() {
             <span className="nav-count news" title={`前に開いた後に来た物 ${news.suggest}件`}>{newsLabel(news.suggest)}</span>
           )}
         </Link>
-        {/* クローン(#1261)。あなたのやりたい事の表の案を、クローンが出す。スマホは AI の画面の上の「クローン」から */}
+        {/* 秘書の画面(#1261 のクローン。#1371 で秘書にまとめた)。育ちの記録・やりたい事の表・下書き・任せる種類。スマホは AI の画面の上の「秘書」から */}
         <Link href="/clone" className={`nav-item ${pathname === "/clone" ? "active" : ""}`}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="6" cy="5" r="2.2" />
             <path d="M2 13c0-2.4 1.8-4 4-4s4 1.6 4 4" />
             <path d="M10.5 3.2a2.2 2.2 0 0 1 0 3.6M12 9.4c1.2.6 2 1.8 2 3.6" strokeDasharray="1.6 1.4" />
           </svg>
-          <span className="nav-label">クローン</span>
+          <span className="nav-label">{secretary}</span>
         </Link>
         <Link
           href="/voice"

@@ -36,16 +36,16 @@ const OUTCOME_LABEL: Record<string, string> = {
   used: "人間がそのまま当てた",
   edited: "人間が変えて当てた",
   differed: "人間が「違う」と答えた",
-  direct: "任されて、秘書長が当てた",
-  wrong: "秘書長が当てた後、人間が「違う」と言って戻した",
+  direct: "任されて、秘書が当てた",
+  wrong: "秘書が当てた後、人間が「違う」と言って戻した",
 };
 
 /** 札の今の様子。「違う」で戻さなかった時と、古くなって当てなかった時は、その訳も出す */
 function cardState(st: { outcome?: string | null; revertNote?: string | null; stale?: string | null }): string {
-  if (st.outcome === "wrong" && st.revertNote) return `秘書長が当てた後、人間が「違う」と言った。元には戻していない(${st.revertNote})`;
+  if (st.outcome === "wrong" && st.revertNote) return `秘書が当てた後、人間が「違う」と言った。元には戻していない(${st.revertNote})`;
   if (st.outcome) return OUTCOME_LABEL[st.outcome] ?? st.outcome;
   if (st.stale) return `当てていない: ${st.stale}(札を出した後にタスクが変わった)`;
-  return "まだ答えていない(受付の窓の札)";
+  return "まだ答えていない(窓の札)";
 }
 
 type CardRow = { id: number; kind: string; title: string; description: string | null; target_task_id: string | null; changes: string | null; created_at: string; applied_at: string | null };
@@ -77,7 +77,7 @@ export function chiefLog(limit = 20): ChiefLogItem[] {
         at: c.created_at,
         task: ref(c.target_task_id),
         text: `提案した: ${c.description ?? ""}`,
-        state: st.verdict === "agreed" ? "人間が「そのとおり」と答えた" : st.verdict === "differed" ? "人間が「違う」と答えた" : "まだ答えていない(受付の窓の札)",
+        state: st.verdict === "agreed" ? "人間が「そのとおり」と答えた" : st.verdict === "differed" ? "人間が「違う」と答えた" : "まだ答えていない(窓の札)",
         canWrong: false,
       });
       continue;

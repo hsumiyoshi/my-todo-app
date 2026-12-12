@@ -214,9 +214,9 @@ test("受付の道具: 振り分けと順番の札を足しても、名前の順
   for (const s of [
     "人間が担当を決めた物と、人間の Todo は渡さない",
     "人間の担当のタスクは入れない",
-    "札には「秘書長が決めた」の印が付く",
+    "札には「秘書が決めた」の印が付く",
     "決める・外すのは人間だけ",
-    "秘書長は、反映の許可・送る・払う・予約・消す・片付けをしない。報告を選ばない。人間の担当のタスクを変えない",
+    "あなたは、反映の許可・送る・払う・予約・消す・片付けをしない。報告を選ばない。人間の担当のタスクを変えない",
   ])
     assert.ok(CHAT_SYSTEM.includes(s), s);
   assert.ok(!/haruki|ハルキ/i.test(CHAT_SYSTEM + JSON.stringify(CHAT_TOOLS) + CLONE_PROPOSE_SYSTEM));
@@ -224,7 +224,7 @@ test("受付の道具: 振り分けと順番の札を足しても、名前の順
   assert.ok(PROPOSE_TOOLS.some((t) => t.name === "propose_next"));
   assert.ok(!PROPOSE_TOOLS.some((t) => t.name === "propose_task" || t.name === "propose_route"), "書く道具は渡さない");
   assert.deepEqual(PROPOSE_NEXT.input_schema.required, ["pick", "next", "why"]);
-  for (const s of ["pick は「家族に聞く」にする", "本人だけの事", "propose_next を1回だけ呼んで終わる", "本番に出す許可・送る・払う・予約・消す・片付けを、秘書長がするとは書かない"])
+  for (const s of ["pick は「家族に聞く」にする", "本人だけの事", "propose_next を1回だけ呼んで終わる", "本番に出す許可・送る・払う・予約・消す・片付けを、あなたがするとは書かない"])
     assert.ok(CLONE_PROPOSE_SYSTEM.includes(s), s);
   assert.equal(PROPOSE_PICK_MAX + "。次は ".length + PROPOSE_NEXT_MAX <= 120, true, "札の選ぶ物(120字)に収まる");
 });
@@ -339,7 +339,7 @@ test("AI が読む: get_briefing の1行・start_session の自分の担当の�
   runChiefNudges(at(25));
   assert.equal(bottlenecksForAi(`ai:${BIZ}`, aiFamilyRoot)[0].asked, 1);
   // 秘書長のコメントは、人間のコメントではないと書いて渡す
-  assert.ok(buildBriefing(p.tasks[0].id)!.markdown.includes("### [秘書長(人間のコメントではない。聞かれた事は add_comment で返す)]"));
+  assert.ok(buildBriefing(p.tasks[0].id)!.markdown.includes("### [秘書(人間のコメントではない。聞かれた事は add_comment で返す)]"));
 });
 
 // ---- つつく ----
@@ -361,7 +361,7 @@ test("つつく(AI の番): 24時間動かないと、秘書長がタスクに�
   assert.equal(c.actor, CHIEF_ACTOR);
   const d = JSON.parse(c.detail) as { text: string; kind: string; chief: boolean };
   assert.deepEqual([d.kind, d.chief], ["note", true]);
-  assert.ok(d.text.startsWith("秘書長より(人間のコメントではありません)"), d.text);
+  assert.ok(d.text.startsWith("秘書より(人間のコメントではありません)"), d.text);
   assert.ok(d.text.includes(`#${t.seq}「${t.title}」は、計画「${p.label}」の今の詰まりです`));
   assert.ok(d.text.includes("足りない物: 期限") && d.text.includes("終わりの条件が無い"));
   assert.equal(humanNudgeLine(b, getTask(t.id), at(25)), null, "AI の番では、人間の1行を出さない");
@@ -530,8 +530,8 @@ test("具体提案: 2回つついても動かない詰まりに、秘書長の�
   await turn("ありがとう");
   setChatModelForTest(null);
   const apps = f.sent.map((s) => s.messages.filter((m) => m.role === "user").at(-1)!.content[0].text ?? "");
-  assert.ok(apps[0].includes("秘書長(アプリ)が、今の詰まりへの判断の札を出しました"), apps[0]);
-  assert.ok(!apps[1].includes("秘書長(アプリ)が"), "2回目は伝えない");
+  assert.ok(apps[0].includes("窓の外で、今の詰まりへの判断の札を出しました"), apps[0]);
+  assert.ok(!apps[1].includes("窓の外で、今の詰まり"), "2回目は伝えない");
   // 人間が答えると、判断の答えとして伝える。札は何も変えない
   assert.equal((await card(c.id, { action: "agree" })).status, 200);
   assert.equal(getTask(t.id)!.assigneeId, BIZ);
@@ -610,7 +610,7 @@ test("具体提案: 家族の事は Claude API を呼ばずに「家族に聞く
   const ids = proposeFamilyCards(at(51));
   assert.equal(ids.length, 1);
   const c = lastCard("judgment");
-  assert.deepEqual([c.pick, c.why], ["家族に聞く", "家族と決める事は、秘書長が代わりに決めない(#1339)"]);
+  assert.deepEqual([c.pick, c.why], ["家族に聞く", "家族と決める事は、秘書が代わりに決めない(#1339)"]);
   assert.equal(proposeFamilyCards(at(52)).length, 0, "同じ詰まりに2枚出さない");
   // 毎時の仕事は、つつきと家族の札だけ(Claude API は使わない)
   const hourly = runChiefHourly(at(80));
@@ -681,8 +681,8 @@ test("振り分けの札: 押すと人間の操作で渡す(Inbox は Todo へ)�
     c.choices.map((x) => x.to),
     ["business", "private", "dev"]
   );
-  throwsWith(() => dismissProposal(c.id), /秘書長の札は外せません/);
-  throwsWith(() => taskFromProposal(c.id), /秘書長の札です/);
+  throwsWith(() => dismissProposal(c.id), /秘書の札は外せません/);
+  throwsWith(() => taskFromProposal(c.id), /秘書の札です/);
   await withToken(async () => {
     assert.equal((await card(c.id, { action: "apply" }, true)).status, 403, "AI の鍵は断る");
   });
@@ -791,14 +791,14 @@ test("任せた種類: 秘書長が札をそのまま当てる(actor chief・印
   const t = createTask({ title: "CB 任せた 2", status: "inbox" }, "human");
   const f = await turnWithTool("propose_route", { seq: t.seq, assignee: "business", why: "会社の調べ物" });
   const result = JSON.stringify(f.sent[1].messages.at(-1)!.content);
-  assert.ok(result.includes("任されているので、秘書長として"), result);
+  assert.ok(result.includes("任されているので、あなたが"), result);
   const c = lastCard("route");
   assert.equal(c.outcome, "direct");
   const after = getTask(t.id)!;
   assert.deepEqual([after.assigneeType, after.assigneeId, after.status], ["ai", BIZ, "todo"]);
   const log = getDb().get<{ actor: string }>(sql`SELECT actor FROM activity_log WHERE task_id = ${t.id} AND action = 'update' ORDER BY id DESC LIMIT 1`)!;
   assert.equal(log.actor, CHIEF_ACTOR, "当てたのは秘書長(人間の操作にしない)");
-  assert.ok(chiefLog().some((x) => x.key === `card:${c.id}` && x.canWrong && x.state === "任されて、秘書長が当てた"));
+  assert.ok(chiefLog().some((x) => x.key === `card:${c.id}` && x.canWrong && x.state === "任されて、秘書が当てた"));
   assert.equal(chiefKindStats().find((k) => k.kind === "route")!.direct, 1);
   // 任されていても、当てる前にもう一度確かめる(人間が担当を決めた物は渡さない)
   const u = createTask({ title: "CB 任せた 3", status: "inbox" }, "human");
@@ -807,7 +807,7 @@ test("任せた種類: 秘書長が札をそのまま当てる(actor chief・印
   // 2枚目は当て済み。人間が決めた後の札を、秘書長は当てない
   getDb().run(sql`UPDATE chat_proposals SET applied_at = NULL, changes = json_remove(changes, '$.outcome', '$.applied') WHERE id = ${c3.id}`);
   updateTask(u.id, { assigneeType: "human", assigneeId: "", status: "inbox" }, "human");
-  throwsWith(() => applyChiefCard(c3.id, "chief"), /秘書長は渡しません: 人間が担当を決めたタスクです/);
+  throwsWith(() => applyChiefCard(c3.id, "chief"), /秘書は渡しません: 人間が担当を決めたタスクです/);
   // 「違う」: 元に戻し、任せるのをやめる。2回目は断る
   const r = differChiefCard(c.id, "");
   assert.deepEqual([r.outcome, r.reverted], ["wrong", true]);
@@ -1013,7 +1013,7 @@ test("任された札を当てられなかった時: 道具の答えは「渡せ
   // 当てられた時は「渡しました」
   const ok = createTask({ title: "CB 当てられない 2", status: "inbox" }, "human");
   const g = await turnWithTool("propose_route", { seq: ok.seq, assignee: "business", why: "訳" });
-  assert.ok(JSON.stringify(g.sent[1].messages.at(-1)!.content).includes(`秘書長として #${ok.seq} を事業AIに渡しました`));
+  assert.ok(JSON.stringify(g.sent[1].messages.at(-1)!.content).includes(`あなたが #${ok.seq} を事業AIに渡しました`));
   // 順番も同じ
   const a = createTask({ title: "CB 当てられない 順", status: "todo", assigneeType: "ai", assigneeId: BIZ, priority: 2 }, "human");
   await turnWithTool("propose_order", { items: [{ seq: a.seq, priority: 1 }], why: "訳" }, "順番");

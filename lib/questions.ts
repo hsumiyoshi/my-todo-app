@@ -507,7 +507,7 @@ function answerInTransaction(
 /**
  * クローン(#1261 の段3)の答え。人間が任せた種類の質問に、選択肢を1つ選んで答える。
  * 人間の答えと同じ道(answerInTransaction)を、actor = clone で通る(答えた人の欄・履歴・タスクの戻し方は同じ)。
- * 人間の答えと見分けるため、答えた人は clone、履歴の文は「💬 回答(クローン)」で始める。
+ * 人間の答えと見分けるため、答えた人は clone、履歴の文は「💬 回答(秘書)」で始める(#1371。前の履歴は「💬 回答(クローン)」で始まる)。
  * 最後の確かめもここでする(任せた種類か・選択肢があるか・断る言葉が無いか。lib/clone/guard.ts)。
  * within は、同じ書き込みの中で動かす(クローンの記録を、答えと一緒に残す)
  */
@@ -530,7 +530,7 @@ export function answerQuestionAsClone<T>(
     if (refusal) throw new ValidationError(refusal);
     const why = reason.replace(/\s+/g, " ").trim();
     const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
-    const body = `💬 回答(クローン): ${option}\n訳: ${why}\n(質問: ${quoted})\n(人間のクローンが、人間の代わりに選びました。人間の答えではありません)`;
+    const body = `💬 回答(秘書): ${option}\n訳: ${why}\n(質問: ${quoted})\n(人間の秘書が、人間の代わりに選びました。人間の答えではありません)`;
     assertText(body, "answer", RECORD_MAX);
     const result = answerInTransaction(row, option, body, CLONE_ACTOR, null);
     const record = within(result, row);

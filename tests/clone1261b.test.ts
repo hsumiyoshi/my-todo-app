@@ -467,7 +467,7 @@ test("段3: 任せた種類の質問だけに、選択肢から1つ選んで答�
   const logs = getDb().all<{ actor: string; action: string; detail: string }>(sql`SELECT actor, action, detail FROM activity_log WHERE task_id = ${q1.task.id} ORDER BY id`);
   const comment = logs.find((l) => l.action === "comment" && l.actor === CLONE_ACTOR)!;
   assert.equal(JSON.parse(comment.detail).kind, "answer");
-  assert.match(JSON.parse(comment.detail).text, /^💬 回答\(クローン\): A する\n訳: 前に同じ形で決めた\(#12 の答え\)\n\(質問: どちらで進めますか\)\n\(人間のクローンが、人間の代わりに選びました。人間の答えではありません\)$/);
+  assert.match(JSON.parse(comment.detail).text, /^💬 回答\(秘書\): A する\n訳: 前に同じ形で決めた\(#12 の答え\)\n\(質問: どちらで進めますか\)\n\(人間の秘書が、人間の代わりに選びました。人間の答えではありません\)$/);
   assert.ok(logs.some((l) => l.action === "status_change" && l.actor === CLONE_ACTOR && JSON.parse(l.detail).reason === "answer"));
   // 書いたのは答えの道だけ(コメント1つと状態の移動1つ)。タスクと質問は増えない
   assert.equal(count("activity_log") - before.activity, 2);
@@ -481,7 +481,7 @@ test("段3: 任せた種類の質問だけに、選択肢から1つ選んで答�
     [[q1.task.id, "A する", WHY, BIZ_Q, "事業AI", "どちらで進めますか", q1.task.seq]]
   );
   const change = listAiChanges().find((c) => c.kind === "clone_answer")!;
-  assert.deepEqual([change.actor, change.actorLabel, change.taskId], [CLONE_ACTOR, "クローン", q1.task.id]);
+  assert.deepEqual([change.actor, change.actorLabel, change.taskId], [CLONE_ACTOR, "秘書", q1.task.id]);
   assert.match(change.text, /の質問に「A する」と答えた$/);
   // 持っていた通知は、答えた質問の分だけ捨てる
   assert.deepEqual(
@@ -512,14 +512,14 @@ test("段3の答えも、人間の答えを読む所に届く: start_session の
   await draftRun();
   const a = listAnswered(q.task.id)[0];
   assert.equal(a.answeredBy, "clone");
-  assert.match(a.answer, /^💬 回答\(クローン\): A する/);
+  assert.match(a.answer, /^💬 回答\(秘書\): A する/);
   const item = sessionView(`ai:${BIZ}`).buckets.answered.find((v) => v.id === q.task.id)!;
   assert.equal(item.detail?.answeredBy, "clone");
-  assert.match(String(item.detail?.answer), /^💬 回答\(クローン\)/);
+  assert.match(String(item.detail?.answer), /^💬 回答\(秘書\)/);
   const thread = aiFeedColumn(BIZ, "事業AI").threads.find((t) => t.task.id === q.task.id)!;
   const msg = thread.messages.find((m) => m.question?.id === q.q.id)!;
   assert.deepEqual([msg.question!.answer, msg.question!.answeredBy, thread.phase, thread.openQuestionId], ["A する", "clone", "ai", null]);
-  assert.match(buildBriefing(q.task.id)!.markdown, /A\(クローンの答え。人間の答えではない\): A する/);
+  assert.match(buildBriefing(q.task.id)!.markdown, /A\(秘書の答え。人間の答えではない\): A する/);
   // 前の人間のメモがあっても、クローンの答えの後の受け取りの返事では、人間に通知しない
   assert.equal(humanAwaitsReply(q.task.id), false);
   // 人間の答えには、印を付けない
@@ -618,7 +618,7 @@ test("費用: クローンだけの月の上限(50ドル)と、受付と合わ�
   recordUsage({ at, conversationId: null, model: CHAT_MODEL, tokens: zero, usd: 44.99, source: "clone" });
   assert.equal(skipReason(), null);
   recordUsage({ at, conversationId: null, model: CHAT_MODEL, tokens: zero, usd: 0.02, source: "clone" });
-  assert.match(skipReason() ?? "", /クローンの今月の上限\(50ドル\)/);
+  assert.match(skipReason() ?? "", /窓の外の回の今月の上限\(50ドル\)/);
   const { run } = startButtonRun(new Date(), "drafts");
   assert.deepEqual([run.kind, run.trigger, run.status], ["drafts", "button", "skipped"]);
   assert.equal(cloneState().spend.stopped, true);

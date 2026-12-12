@@ -513,7 +513,7 @@ export function setKind(key: unknown, action: unknown, now = new Date()): KindSt
   if (typeof key !== "string" || !parseKind(key)) throw new ValidationError("種類の名前が違います");
   const { ai, target } = parseKind(key)!;
   if (action !== "enable" && action !== "disable" && action !== "decline") throw new ValidationError("action は enable・disable・decline のどれかです");
-  if (target === "report") throw new ValidationError("報告は人間が選びます(#268)。クローンに任せられるのは質問だけです");
+  if (target === "report") throw new ValidationError("報告は人間が選びます(#268)。秘書に任せられるのは質問だけです");
   const db = getDb();
   const at = now.toISOString();
   if (action === "enable") {
@@ -623,13 +623,13 @@ export function markCloneAnswerWrong(id: number, now = new Date()): CloneAnswer 
   const db = getDb();
   return db.transaction(() => {
     const row = getCloneAnswer(id);
-    if (!row) throw new ValidationError("そのクローンの答えは見つかりませんでした");
+    if (!row) throw new ValidationError("その秘書の答えは見つかりませんでした");
     if (row.wrongAt) throw new ValidationError("この答えには、もう「違う」を伝えてあります");
     const head = clip((row.question ?? "").replace(/\s+/g, " ").trim(), 60);
     const text = [
-      `質問 q${row.questionId}「${head}」に、クローンが「${row.option}」と答えましたが、違います。`,
-      "クローンの答えで進めず、もう一度 ask_human で私に聞いてください。",
-      "(クローンの画面の「違う」から書きました。この種類の質問は、クローンに任せるのをやめました)",
+      `質問 q${row.questionId}「${head}」に、秘書が「${row.option}」と答えましたが、違います。`,
+      "秘書の答えで進めず、もう一度 ask_human で私に聞いてください。",
+      "(秘書の画面の「違う」から書きました。この種類の質問は、秘書に任せるのをやめました)",
     ].join("\n");
     if (!addComment(row.taskId, text, "human")) {
       throw new ValidationError("タスクが見つからないため、AI に聞き直しを頼めませんでした。「違う」の印は付けていません");

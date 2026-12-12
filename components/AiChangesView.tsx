@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { useSecretaryName } from "./secretaryName";
 
 /** サーバーの AiChangeItem と同じ形(lib/aiChanges.ts) */
 interface AiChange {
@@ -42,6 +43,8 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
  * 行ごとに「見た」「直す」「消す」「AI に一言」。一言は、その AI が次の作業の前に読む(覚え書き)
  */
 export default function AiChangesView() {
+  // 秘書の呼び名(#1371)。秘書が代わりに答えた質問も並ぶ
+  const secretary = useSecretaryName();
   const router = useRouter();
   const [items, setItems] = useState<AiChange[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -155,7 +158,7 @@ export default function AiChangesView() {
         </div>
       </div>
       <p className="aic-lead">
-        AI があなたのタスクと日の注記に、足した・変えた・消した物です。クローンが代わりに答えた質問も並びます。「AI に一言」に書くと、その AI が次の作業の前に読みます。
+        AI があなたのタスクと日の注記に、足した・変えた・消した物です。{secretary}が代わりに答えた質問も並びます。「AI に一言」に書くと、その AI が次の作業の前に読みます。
         <Link href="/ai" className="link-btn">
           AI の画面へ
         </Link>
