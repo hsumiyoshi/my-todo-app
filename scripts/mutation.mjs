@@ -3505,6 +3505,16 @@ const MUTANTS = [
   ["lib/clone/run.ts", "  if (autoOff() && !opts.evenInTests) return false;\n  if (!asksChainDue(now)) return false;", "  if (!asksChainDue(now)) return false;", "#1371 のレビュー: テストの中と CLONE_AUTO=off の時も、続けて聞く回を動かす"],
   ["app/api/clone/asks/route.ts", "  const asks = visibleOpenAsks();", "  const asks = visibleOpenAsks(new Date(0));", "#1371 のレビュー: 今日はここまでの日も、質問の一覧の口が答えていない質問を返す"],
   ["components/types.ts", "export function actorInfo(actor: string, secretary = \"秘書\"): {", "export function actorInfo(actor: string, secretary = \"クローン\"): {", "#1371 のレビュー: 呼び名を渡さない時に、前の名前を出す"],
+  // #1383 ホライズンの欄の中は、まず優先度の順(components/horizonOrder.ts)
+  ["components/horizonOrder.ts", "    return list.sort((a, b) => prio(a) - prio(b) || byTime(a, b, day) || aiLast(a, b) || byDoDate(a, b) || byCreated(a, b));", "    return list.sort((a, b) => byTime(a, b, day) || prio(a) - prio(b) || aiLast(a, b) || byDoDate(a, b) || byCreated(a, b));", "#1383: 今日・明日で、時刻のある物を優先度より先に出す(前の並び)"],
+  ["components/horizonOrder.ts", "  return list.sort((a, b) => prio(a) - prio(b) || aiLast(a, b) || byDoDate(a, b) || byCreated(a, b));", "  return list.sort((a, b) => aiLast(a, b) || byDoDate(a, b) || prio(a) - prio(b) || byCreated(a, b));", "#1383: ほかの欄で、AI を後ろ → やる日 → 優先度の前の並びに戻す"],
+  ["components/horizonOrder.ts", "    return list.sort((a, b) => prio(a) - prio(b) || aiLast(a, b) || inboxLast(a, b) || byCreated(a, b));", "    return list.sort((a, b) => aiLast(a, b) || inboxLast(a, b) || byCreated(a, b));", "#1383: 日付なしの欄で、優先度を見ない(前の並び)"],
+  ["components/horizonOrder.ts", "(t.priority === null || t.priority === undefined ? 9 : t.priority)", "(t.priority === null || t.priority === undefined ? -1 : t.priority)", "#1383: 優先度なしを P0 より先に出す"],
+  ["components/horizonOrder.ts", "  if (ta && tb) return ta.localeCompare(tb);\n  return Number(!ta) - Number(!tb);", "  if (ta && tb) return tb.localeCompare(ta);\n  return Number(!ta) - Number(!tb);", "#1383: 同じ優先度の時刻のある物を、遅い順に出す"],
+  ["components/horizonOrder.ts", "  return Number(!ta) - Number(!tb);\n}", "  return Number(!tb) - Number(!ta);\n}", "#1383: 同じ優先度で、時刻の無い物を時刻のある物より先に出す"],
+  ["components/horizonOrder.ts", "const timeOn = (t: ApiTask, day: string): string | null => (t.timeBlockStart?.startsWith(day) ? t.timeBlockStart : null);", "const timeOn = (t: ApiTask, day: string): string | null => t.timeBlockStart ?? null;", "#1383: ほかの日の時刻も、その日の時刻として先に出す"],
+  ["components/horizonOrder.ts", "    return list.sort((a, b) => prio(a) - prio(b) || aiLast(a, b) || inboxLast(a, b) || byCreated(a, b));", "    return list.sort((a, b) => prio(a) - prio(b) || inboxLast(a, b) || aiLast(a, b) || byCreated(a, b));", "#1383: 日付なしの欄で、Inbox を AI の行より後ろにする順を入れ替える"],
+  ["components/horizonOrder.ts", "  const list = [...tasks];", "  const list = tasks;", "#1383: 元の配列を並べ替えてしまう"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
