@@ -1398,7 +1398,14 @@ export default function TaskDetail({
       {/* AIの報告は、質問と同じ形でその場で選ぶ(#268。AIの画面と同じ3つ) */}
       {/* 報告待ち(作業中のまま。#459)と、AIの報告を完了にした物 */}
       {(isReportPending(task) || (task.status === "done" && task.completedBy?.startsWith("ai:") && task.reviewedAt)) && (
-        <ReportPanel task={task} report={latestReport(activity)} lastReview={latestReview(activity)} onChanged={() => load(true)} />
+        <ReportPanel
+          task={task}
+          report={latestReport(activity)}
+          lastReview={latestReview(activity)}
+          onChanged={() => load(true)}
+          // #1370: 報告の「完了にする」も、窓(モーダル・一覧の展開)の中なら、送れた後に閉じる
+          onApproved={onClose}
+        />
       )}
       {pendingMove && (
         <div className="question-notice" role="status">
@@ -2514,11 +2521,14 @@ function ReportPanel({
   report,
   lastReview,
   onChanged,
+  onApproved,
 }: {
   task: ApiTask;
   report: string;
   lastReview: string | null;
   onChanged: () => void;
+  /** 「完了にする」を送れた後に呼ぶ(窓を閉じる。#1370)。ページでは無い */
+  onApproved?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [fixing, setFixing] = useState(false);
@@ -2600,6 +2610,8 @@ function ReportPanel({
               },
             }),
       });
+      // 完了にした時だけ閉じる(取り下げ・続けて依頼する・自分で続けるは、今までどおり窓に残る)。失敗した時は catch に行き、閉じない
+      if (action === "approve") onApproved?.();
     } catch (e) {
       // 失敗した時も読み直す(他の端末で済んでいた時に、古い表示のまま押し直させない)
       setError(
