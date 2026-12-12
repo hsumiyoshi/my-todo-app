@@ -1,6 +1,6 @@
 "use client";
 
-import { PRIORITY_COLORS } from "./types";
+import { PRIORITY_COLORS, PRIORITY_LABELS, PRIORITY_NONE_LABEL } from "./types";
 
 interface Props {
   priority: number | null;
@@ -8,25 +8,40 @@ interface Props {
 }
 
 /**
- * 優先度チップ。実運用がP1/なしの2値に収束したため、
- * ワンタッチ操作は「P1フラグのトグル」に簡素化(P0/P2/P3は表示と詳細編集で温存)
+ * 優先度チップ(ホームと一覧の行。PC だけに出す)。押すと選択肢が開き、P0〜P3 となしから選べる(#1365)。
+ * 前は「P1 を付ける・外す」の切り替えだけで、P0・P2・P3 は詳細でしか付けられなかった。
+ * 見た目は「P1」の小さな札のままにし、上に透明の select を重ねる(選択肢は詳細と同じ名前)。
+ * 選び直すまで値は変わらないので、押し間違えても無言で外れない
  */
 export default function PriorityChip({ priority, onChange }: Props) {
   const has = priority !== null && priority in PRIORITY_COLORS;
   return (
-    <button
-      className={`prio-chip ${has ? "" : "prio-none"}`}
+    <span
+      className={`prio-chip prio-pick ${has ? "" : "prio-none"}`}
       style={has ? { color: PRIORITY_COLORS[priority!], borderColor: "currentColor" } : undefined}
-      title={has ? "クリックで優先度を外す(詳細で他段階も設定可)" : "クリックでP1を付ける"}
-      onClick={(e) => {
-        // タッチ端末では表示だけにする。○の隣(8px)なので、狙いを外すとP0/P1が無言で消えていた。
-        // 優先度は詳細で変える。タップは行と同じく詳細を開く動きに任せる
-        if (window.matchMedia("(pointer: coarse)").matches) return;
-        e.stopPropagation();
-        onChange(has ? null : 1);
-      }}
     >
       {has ? `P${priority}` : "P–"}
-    </button>
+      <select
+        aria-label="優先度"
+        title="優先度を選ぶ"
+        value={has ? String(priority) : ""}
+        // 行を押した時の動き(詳細を開く)に渡さない
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        onChange={(e) => {
+          e.stopPropagation();
+          const v = e.target.value;
+          const next = v === "" ? null : Number(v);
+          if (next !== (has ? priority : null)) onChange(next);
+        }}
+      >
+        <option value="">{PRIORITY_NONE_LABEL}</option>
+        {Object.entries(PRIORITY_LABELS).map(([v, label]) => (
+          <option key={v} value={v}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }
