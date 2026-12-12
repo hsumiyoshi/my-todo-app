@@ -129,6 +129,7 @@ SETS=(
   "e2e:rf807"
   "e2e:ap1338"
   "e2e:pr1365"
+  "e2e:dc1370"
   "e2e:ai814"
   "e2e:ai750"
   "e2e:tf752"

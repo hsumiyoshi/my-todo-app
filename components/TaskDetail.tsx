@@ -409,6 +409,9 @@ export default function TaskDetail({
   // 全フィールド送信だと、古いリストキャッシュで初期化されたフォーム値
   // (例: 変更済みのassigneeType)を黙って書き戻す事故が起きる
   const touchedRef = useRef<Set<keyof ReturnType<typeof formFrom>>>(new Set());
+  // 人間が状態の欄で「Done」を選んだ印(#1370)。保存できたら窓を閉じる。
+  // 頼み直しの取り消しなどで、アプリが完了へ戻した時は閉じない(状態を変えるたびに外す)
+  const doneByHandRef = useRef(false);
   // 説明欄: 表示はリッチレンダリング、クリックで編集モード
   const [editingDesc, setEditingDesc] = useState(false);
   // 受け入れ条件も、書いていない時は書式つきで読む(#806)
@@ -600,6 +603,36 @@ export default function TaskDetail({
    * 保存本体。失敗(オフライン等)しても編集を失わない:
    * エラー表示 + 5秒ごとの自動再試行 + localStorageへの退避
    */
+  /**
+   * 完了を保存できた後に、窓を閉じて知らせる(#1370)。一覧の ○ で完了した時と同じく、数秒は取り消せる。
+   * 判断待ちから完了した時は、未回答の質問を取り下げて戻せないので、取り消しを出さない(一覧の完了と同じ)
+   */
+  const closeDone = (from: string | undefined) => {
+    doneByHandRef.current = false;
+    const t = taskRef.current;
+    const title = formRef.current.title || t?.title || "";
+    const name = title.length > 18 ? `${title.slice(0, 18)}…` : title;
+    const seq = t?.seq ?? "";
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    if (from === "waiting") {
+      showToast({ id: "complete", text: `「${name}」を完了にしました。未回答の質問は取り下げました(戻せません)` });
+    } else {
+      showToast({
+        id: "complete",
+        text: `「${name}」を完了にしました`,
+        action: {
+          label: "取り消す",
+          run: () => {
+            void patchTask(id, { revert: true, from: "done" }, { label: `#${seq} の完了の取り消し` }).then(() =>
+              window.dispatchEvent(new CustomEvent(REFRESH_EVENT))
+            );
+          },
+        },
+      });
+    }
+    onClose?.();
+  };
+
   // 保存の連番。後から別の保存を始めていたら、表示と「保存済みの版」はそちらに任せる
   const saveSeqRef = useRef(0);
   const saveNow = async (payload: string): Promise<boolean> => {
@@ -622,7 +655,11 @@ export default function TaskDetail({
       // 状態を変えた時は読み直す(判断待ちを抜けた後に、質問カードと案内が残らないように)
       // 作業中の予定日・時刻を先へ動かした時も、台帳が Todo に戻すので読み直して知らせる(27回目。「Doing」のまま見えていた)
       const sent = JSON.parse(payload);
-      const wasDoing = taskRef.current?.status === "doing";
+      const wasStatus = taskRef.current?.status;
+      const wasDoing = wasStatus === "doing";
+      // #1370: 窓(モーダル・一覧の展開)の中で完了にしたら、保存できた後に閉じる。
+      // 保存に失敗した・送信待ちの時は閉じない(下の分かれ道で、エラーか送信待ちを出す)。ページ(/tasks・/work)は閉じる先が無いので閉じない
+      const closeAfterDone = !!onClose && sent.status === "done" && wasStatus !== "done" && doneByHandRef.current;
       if (wasDoing && !("status" in sent) && ("scheduledDate" in sent || "timeBlockStart" in sent)) {
         const now = res.task?.status;
         if (now && now !== "doing") showToast({ text: `予定を先へ動かしたので、作業中を解いて ${STATUS_LABELS[now] ?? now} にしました` });
@@ -662,6 +699,7 @@ export default function TaskDetail({
       } catch {
         // ストレージ不可でも保存自体は成功している
       }
+      if (closeAfterDone) closeDone(wasStatus);
       return true;
     }
     if (res.queued) {
@@ -1097,7 +1135,13 @@ export default function TaskDetail({
   const setField = (key: keyof typeof form, value: string) => {
     dirty.current = true;
     touchedRef.current.add(key);
+    if (key === "status") doneByHandRef.current = false;
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+  /** 人間が状態を選んだ(状態の欄・作業モードの「完了」)。Done なら、保存できた後に窓を閉じる(#1370) */
+  const pickStatus = (next: string) => {
+    setField("status", next);
+    doneByHandRef.current = next === "done";
   };
 
   // 関連資料を足す。説明があれば「[説明](パス/URL)」の1行にする(#480)
@@ -1265,7 +1309,7 @@ export default function TaskDetail({
           task={task}
           status={form.status}
           canComplete={!isReportPending(task) && !["archived", "waiting"].includes(form.status)}
-          onComplete={() => setField("status", "done")}
+          onComplete={() => pickStatus("done")}
         />
       )}
       <div className="modal-head">
@@ -1512,7 +1556,7 @@ export default function TaskDetail({
             withdrawingRef.current = true;
             return true;
           }}
-          onChange={(next) => setField("status", next)}
+          onChange={pickStatus}
           // 他者待ちは、一覧・長押しシートと同じく誰(何)を待つかを聞く
           // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
           onWaitFor={(who) => {
