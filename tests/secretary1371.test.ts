@@ -6,6 +6,10 @@
  * Claude API は偽のモデル(窓は setChatModelForTest、窓の外は setCloneModelForTest)で受ける。本物には送らない
  */
 import "./setup";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import Database from "better-sqlite3";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
@@ -16,9 +20,20 @@ import { recordCloneAnswer } from "../lib/aiChangeLog";
 import { listAiChanges } from "../lib/aiChanges";
 import { CHAT_SYSTEM, chatSystem } from "../lib/chat/prompt";
 import { promptHash, PROMPT_HASH, requestParams, runChatTurn, setChatModelForTest, type ChatEvent, type ModelCall, type ModelReply } from "../lib/chat/turn";
-import { chatView, type ChatItem } from "../lib/chat/store";
+import { chatView, closeConversation, conversationForTurn, type ChatItem } from "../lib/chat/store";
+import { actorInfo } from "../components/types";
 import { chatState } from "../lib/chat/state";
-import { checkSecretaryName, chatSetting, SECRETARY_DEFAULT, SECRETARY_NAME_MAX, secretaryName, setSecretaryName } from "../lib/chat/settings";
+import {
+  BACKUP_KEEP_SETTINGS,
+  checkSecretaryName,
+  chatSetting,
+  scrubChatSecrets,
+  SECRETARY_DEFAULT,
+  SECRETARY_NAME_MAX,
+  secretaryName,
+  setChatKey,
+  setSecretaryName,
+} from "../lib/chat/settings";
 import { tokyoDay } from "../lib/chat/time";
 import {
   addHumanNote,
@@ -94,6 +109,7 @@ import { GET as nameGet, POST as namePost } from "../app/api/chat/name/route";
 import { POST as askPost } from "../app/api/clone/asks/[id]/route";
 import { POST as stopPost } from "../app/api/clone/asks/stop/route";
 import { GET as countGet } from "../app/api/clone/asks/count/route";
+import { GET as asksGet } from "../app/api/clone/asks/route";
 import { POST as kindsPost } from "../app/api/clone/kinds/route";
 import { POST as chiefKindsPost } from "../app/api/chief/kinds/route";
 
@@ -163,6 +179,18 @@ async function turn(t: string, now?: Date): Promise<ChatEvent[]> {
   const events: ChatEvent[] = [];
   await runChatTurn(t, (e) => events.push(e), now);
   return events;
+}
+/** テストの中でも、続けて聞く回を動かす(毎時の確かめの evenInTests と同じ) */
+const ON = { evenInTests: true };
+/** テストの中の印(NODE_TEST_CONTEXT)を外して動かす。口(route)から続けて聞く回を始める時に使う */
+async function outsideTests<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_TEST_CONTEXT;
+  try {
+    return await fn();
+  } finally {
+    if (prev !== undefined) process.env.NODE_TEST_CONTEXT = prev;
+  }
 }
 const q = (t: string, options: string[] = []) => ({ text: t, options, why: "やりたい事「家族と出かける日を増やす」で迷った" });
 /** 材料(決めたやりたい事)を1つ置く */
@@ -302,8 +330,17 @@ test("質問: 1日の数は決めない。答えていない物は3つまで。�
   // 続ける回: 毎時の確かめでもボタンでもなく、続けて動く(trigger = chain)。1日の数は数えない
   const f = fake(() => reply([use("a", "propose_asks", { items: [q("三つ目")], satisfied: true })]));
   setCloneModelForTest(f.call);
-  assert.equal(kickAsksChain(t0), true);
-  assert.equal(kickAsksChain(t0), false, "動いている間は2つ目を始めない");
+  // テストの中と CLONE_AUTO=off の時は、自分からは動かない(毎時の確かめと同じ)
+  assert.equal(kickAsksChain(t0), false, "テストの中");
+  process.env.CLONE_AUTO = "off";
+  try {
+    assert.equal(await outsideTests(async () => kickAsksChain(t0)), false, "CLONE_AUTO=off");
+  } finally {
+    delete process.env.CLONE_AUTO;
+  }
+  assert.equal(listRuns(1)[0].trigger, "button", "動いていない");
+  assert.equal(kickAsksChain(t0, ON), true);
+  assert.equal(kickAsksChain(t0, ON), false, "動いている間は2つ目を始めない");
   await chainInFlight();
   setCloneModelForTest(null);
   const run = listRuns(1)[0];
@@ -314,7 +351,7 @@ test("質問: 1日の数は決めない。答えていない物は3つまで。�
   // 「今はこれで十分」なら、答え終えても続けない
   answerAsk(listOpenAsks()[0].id, "はい");
   assert.equal(asksChainDue(t0), false);
-  assert.equal(kickAsksChain(t0), false);
+  assert.equal(kickAsksChain(t0, ON), false);
   // 同じ日でも、閉じれば3つまで作れる
   assert.equal(asksRoom(t0), 3);
   assert.equal(asksFullReason(t0), null);
@@ -369,7 +406,7 @@ test("質問の口: 答えると続けて聞く回を始め、thinking を返す
     }).call
   );
   await withToken(async () => {
-    const res = await askPost(req(`/api/clone/asks/${a.id}`, { method: "POST", body: { action: "answer", answer: "はい" } }), params(a.id));
+    const res = await outsideTests(() => askPost(req(`/api/clone/asks/${a.id}`, { method: "POST", body: { action: "answer", answer: "はい" } }), params(a.id)));
     const body = (await res.json()) as { count: number; thinking: boolean };
     assert.deepEqual([res.status, body.count, body.thinking], [200, 0, true]);
     const box = asksBox();
@@ -470,12 +507,12 @@ test("費用の上限で質問を止めている時: 続ける回は動かさず
   recordUsage({ at: t0.toISOString(), conversationId: null, model: "claude-opus-5-5", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 49, source: "clone" });
   setCloneModelForTest(fake(() => reply([use("a", "propose_asks", { items: [q("動かない")], satisfied: true })])).call);
   assert.match(skipReason(t0) ?? "", /上限/);
-  assert.equal(kickAsksChain(t0), false);
+  assert.equal(kickAsksChain(t0, ON), false);
   const skip = listRuns(1)[0];
   assert.deepEqual([skip.kind, skip.trigger, skip.status], ["asks", "chain", "skipped"]);
-  kickAsksChain(new Date(t0.getTime() + 3_600_000));
+  kickAsksChain(new Date(t0.getTime() + 3_600_000), ON);
   assert.equal(listRuns(5).filter((r) => r.status === "skipped").length, 1, "24時間の内は、止めた記録を足さない");
-  kickAsksChain(new Date(t0.getTime() + 25 * 3_600_000));
+  kickAsksChain(new Date(t0.getTime() + 25 * 3_600_000), ON);
   assert.equal(listRuns(5).filter((r) => r.status === "skipped").length, 2);
   assert.match(asksBox(t0).stop ?? "", /上限/);
   getDb().run(sql`DELETE FROM chat_usage`);
@@ -850,4 +887,109 @@ test("名前の出る所: つつきのコメントは「秘書より」(残る�
   setSecretaryName("さくら");
   assert.equal(label(), "さくら");
   setSecretaryName("秘書");
+});
+
+// ---- レビューの直し(#1371) ----
+
+test("育ちの1行: 古い話に出した後で話が替わっても(6時間あいた・新しい話)、新しい話へ移して見える", async () => {
+  reset();
+  const db = getDb();
+  const f = fake(() => reply([text("はい。")], "end_turn"));
+  setChatModelForTest(f.call);
+  const t0 = new Date("2026-12-12T00:00:00Z");
+  await turn("朝のあいさつ", t0);
+  const old = chatView().conversation!.id;
+  // 人間が話した後に出した1行と、話す前に出した1行
+  db.run(sql`INSERT INTO clone_growth_lines (key, text, conversation_id, created_at) VALUES ('before', '話す前の1行', ${old}, ${new Date(t0.getTime() - 60_000).toISOString()})`);
+  db.run(sql`INSERT INTO clone_growth_lines (key, text, conversation_id, created_at) VALUES ('after', '話した後の1行', ${old}, ${new Date(t0.getTime() + 3_600_000).toISOString()})`);
+  // 7時間後に話す → 6時間あいたので新しい話。話した後の1行は、新しい話へ移る
+  await turn("夜の話", new Date(t0.getTime() + 7 * 3_600_000));
+  const now1 = chatView().conversation!;
+  assert.notEqual(now1.id, old);
+  const growthOf = (items: ChatItem[]) => items.filter((i): i is Extract<ChatItem, { kind: "growth" }> => i.kind === "growth").map((i) => i.text);
+  assert.deepEqual(growthOf(now1.items), ["話した後の1行"]);
+  assert.equal(db.get<{ c: number }>(sql`SELECT conversation_id AS c FROM clone_growth_lines WHERE key = 'before'`)!.c, old, "人間が見て話した前の1行は、前の話に残す");
+  // 「新しい話」で閉じた後に出した1行も、次の話しかけで新しい話へ移る
+  db.run(sql`INSERT INTO clone_growth_lines (key, text, conversation_id, created_at) VALUES ('later', '閉じる前の1行', ${now1.id}, ${new Date(t0.getTime() + 8 * 3_600_000).toISOString()})`);
+  closeConversation(new Date(t0.getTime() + 8 * 3_600_000 + 60_000));
+  await turn("新しい話で", new Date(t0.getTime() + 9 * 3_600_000));
+  const now2 = chatView().conversation!;
+  assert.notEqual(now2.id, now1.id);
+  assert.deepEqual(growthOf(now2.items), ["閉じる前の1行"]);
+  // 秘書長(アプリ)の答えていない札も、「新しい話」の後に移る
+  db.run(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, created_at) VALUES (${now2.id}, 0, '提案', '中身', 'human', 'judgment', ${new Date(t0.getTime() + 9 * 3_600_000 + 1000).toISOString()})`);
+  closeConversation(new Date(t0.getTime() + 10 * 3_600_000));
+  const third = conversationForTurn(new Date(t0.getTime() + 10 * 3_600_000 + 60_000));
+  assert.equal(db.get<{ c: number }>(sql`SELECT conversation_id AS c FROM chat_proposals WHERE title = '提案'`)!.c, third.id);
+  setChatModelForTest(null);
+});
+
+test("毎時の質問の回: 失敗の後は、6時間たてば同じ日でも試し直す(続けて聞く回の失敗も)", () => {
+  reset();
+  decideWant();
+  // 日本時間の12/11 09:00 に失敗
+  const failAt = new Date("2026-12-11T00:00:00Z");
+  for (const trigger of ["hourly", "chain"] as const) {
+    getDb().run(sql`DELETE FROM clone_runs`);
+    const run = claimRun("asks", trigger, failAt)!;
+    finishRun(run.id, { status: "failed", error: "x" }, failAt);
+    assert.equal(asksDue(new Date(failAt.getTime() + 3 * 3_600_000)), false, `${trigger}: 6時間の内(12:00)`);
+    assert.equal(asksDue(new Date(failAt.getTime() + 6 * 3_600_000 + 60_000)), true, `${trigger}: 6時間たった(15:01。同じ日)`);
+  }
+  // うまくいって満足した回の後は、同じ日は動かない(前と同じ)
+  getDb().run(sql`DELETE FROM clone_runs`);
+  const ok = claimRun("asks", "hourly", failAt)!;
+  finishRun(ok.id, { status: "ok", summary: "x", satisfied: true }, failAt);
+  assert.equal(asksDue(new Date(failAt.getTime() + 7 * 3_600_000)), false);
+});
+
+test("バックアップの写し: API の鍵と入れた時刻は消し、秘書の呼び名と「今日はここまで」の日は残す", () => {
+  reset();
+  setChatKey("sk-ant-api03-backupsecretbackupsecret1371");
+  setSecretaryName("さくら");
+  stopAsksToday(new Date("2026-12-11T03:00:00Z"));
+  getDb().run(sql`INSERT INTO chat_settings (key, value) VALUES ('future_secret', 'himitsu-1371')`);
+  assert.deepEqual([...BACKUP_KEEP_SETTINGS], ["secretary_name", "asks_stop_day"]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chat-scrub-1371-"));
+  const file = path.join(dir, "copy.db");
+  try {
+    getDb().run(sql.raw(`VACUUM INTO '${file}'`));
+    scrubChatSecrets(file);
+    const db = new Database(file);
+    const rows = db.prepare("SELECT key, value FROM chat_settings ORDER BY key").all() as { key: string; value: string }[];
+    db.close();
+    assert.deepEqual(rows, [
+      { key: "asks_stop_day", value: "2026-12-11" },
+      { key: "secretary_name", value: "さくら" },
+    ]);
+    const bytes = fs.readFileSync(file);
+    for (const s of ["backupsecretbackupsecret1371", "himitsu-1371"]) assert.ok(!bytes.includes(s), `消した行の跡も残らない: ${s}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(secretaryName(), "さくら", "元のデータベースは変えない");
+  setSecretaryName("秘書");
+  resumeAsks();
+});
+
+test("質問の一覧の口: 今日はここまでの日は、答えていない質問を返さない(窓と数の口と同じ)", async () => {
+  reset();
+  proposeAsks([q("一覧の質問")], [], null, new Date());
+  await withToken(async () => {
+    assert.equal((await asksGet(req("/api/clone/asks", { ai: true }))).status, 403);
+    const before = (await (await asksGet(req("/api/clone/asks"))).json()) as { asks: unknown[]; count: number };
+    assert.deepEqual([before.asks.length, before.count], [1, 1]);
+    stopAsksToday();
+    const after = (await (await asksGet(req("/api/clone/asks"))).json()) as { asks: unknown[]; count: number };
+    assert.deepEqual([after.asks.length, after.count], [0, 0]);
+    resumeAsks();
+  });
+});
+
+test("書き手の名前: 秘書(clone・chief)は、渡した呼び名で出す。渡さなければ「秘書」(描く時に端末の値を読まない)", () => {
+  assert.deepEqual(actorInfo("clone"), { kind: "system", label: "秘書" });
+  assert.deepEqual(actorInfo("chief"), { kind: "system", label: "秘書" });
+  assert.deepEqual(actorInfo("chief", "さくら"), { kind: "system", label: "さくら" });
+  assert.deepEqual(actorInfo("clone", "さくら"), { kind: "system", label: "さくら" });
+  assert.deepEqual(actorInfo("human", "さくら"), { kind: "human", label: "自分" });
 });
