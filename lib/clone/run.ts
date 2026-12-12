@@ -10,20 +10,25 @@
  *   画面を開いた時(GET /api/clone)の3つで、時が来たかを確かめる。テストの中では自分からは動かない
  * - 人間が「表を見直す」を押した時は、表を見直す回だけを動かす
  * - 毎時: 下書きの無い AI の質問・報告があれば、下書きの回を動かす(毎時の仕事とタイマー。kickHourly)
- * - 毎時: 秘書長からの質問(#1336)の回を、20時間に1回まで動かす。1日に3つまで・答えていない物が3つまで(lib/clone/asks.ts)
+ * - 毎時: 秘書からの質問(#1336)の回を、その日の初めに1回動かす。答えていない物が3つまで(lib/clone/asks.ts)
+ * - 人間が質問に答え終えた時: 秘書がまだ確かめたい事があれば、次の質問の回をすぐ動かす(#1371。kickAsksChain)。
+ *   1日の数は決めない。秘書が「今はこれで十分」と言うか、人間が「今日はここまで」を押すまで続く。費用の上限は、ほかの回と同じ
+ * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。決まり文に呼び名を入れ、最初の発言に窓で人間が決めた事を渡す
  * - 毎時: 今の詰まりを2回つついても動かない時に、具体提案の回(#1348。propose)を動かす。1回に1つの詰まり(lib/chief/propose.ts)
  * - クローンが書くのは、案(clone_wants・clone_notes・clone_drafts)と記録(clone_runs・chat_usage)だけ。
  *   段3で人間が任せた種類の質問だけは、人間の答えと同じ道で答える(lib/clone/drafts.ts の answerEnabled)
  */
-import { chatApiKey } from "../chat/settings";
+import { chatApiKey, secretaryName } from "../chat/settings";
 import { cloneMonthlyCap, costOf, monthSpend, monthStart, recordUsage, spendSince } from "../chat/cost";
 import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, sdkCall, type ModelCall, type ModelReply } from "../chat/turn";
-import { nowLabel } from "../chat/time";
+import { nowLabel, tokyoDay } from "../chat/time";
 import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
 import { answerIsOption } from "../questions";
-import { CLONE_ASKS_SYSTEM, CLONE_DRAFTS_SYSTEM, CLONE_PROPOSE_SYSTEM, CLONE_REVIEW_SYSTEM, CLONE_WANTS_SYSTEM } from "./prompt";
+import { cloneAsksSystem, cloneDraftsSystem, cloneProposeSystem, cloneReviewSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
+import { decisionsSection } from "./digest";
+import { hasSecret } from "./chiefRules";
 import { acceptProposal, modelTargets, proposeContext } from "../chief/propose";
 import {
   ASKS_TOOLS,
@@ -41,17 +46,16 @@ import {
 } from "./tools";
 import {
   askDiffs,
-  asksCreatedSince,
   asksFullReason,
   asksHaveMaterial,
   asksRoom,
-  ASKS_DAY_MS,
+  asksStoppedToday,
   ASKS_OPEN_MAX,
-  ASKS_PER_DAY,
-  ASKS_SPACING_MS,
   openAskCount,
   proposeAsks,
   recentAsks,
+  visibleOpenAsks,
+  type Ask,
   type AskDiff,
   type AsksOutcome,
 } from "./asks";
@@ -75,12 +79,14 @@ import {
   claimRun,
   EDITS_READ,
   finishRun,
+  hasMoney,
   lastActiveRun,
   lastReview,
   lastRun,
   listNotes,
   listWants,
   noteLine,
+  oneLine,
   promptNotes,
   proposeNotes,
   proposeWants,
@@ -137,12 +143,12 @@ export function setCloneModelForTest(f: ModelCall | null): void {
 
 /** 動かさない訳。動かせるなら null */
 export function skipReason(now = new Date()): string | null {
-  if (!callForTest && !chatApiKey()) return "API の鍵がありません。受付の設定で鍵を入れると動きます";
+  if (!callForTest && !chatApiKey()) return "API の鍵がありません。窓の上の欄で鍵を入れると動きます";
   const s = monthSpend(now);
   if (s.usd + CLONE_RESERVE_USD > s.cap) return `今月の上限(${s.cap}ドル)に近いので止めました。来月の1日に戻ります`;
   // クローンだけの上限(#1261 の段2で、人間が決めた)。下書きと答えも、ここで止まる
   const cap = cloneMonthlyCap();
-  if (cloneMonthUsd(now) + CLONE_RESERVE_USD > cap) return `クローンの今月の上限(${cap}ドル)に近いので止めました。来月の1日に戻ります`;
+  if (cloneMonthUsd(now) + CLONE_RESERVE_USD > cap) return `窓の外の回の今月の上限(${cap}ドル)に近いので止めました。来月の1日に戻ります`;
   return null;
 }
 
@@ -277,6 +283,8 @@ export function wantsContext(now: Date, trigger: CloneRun["trigger"]): string {
     "",
     `## 自分の決まり(人間が採った物。必ず従う。${notes.length}件)`,
     list(notes.map(noteLine), "(ありません)"),
+    "",
+    decisionsSection(now),
   ].join("\n");
 }
 
@@ -305,7 +313,7 @@ export function reviewContext(now: Date, stats: ReviewStats): string {
     ...names.map((n, i) => `- ${n}: この週 ${wk[i]}件 / これまで ${all[i]}件`),
     `- そのまま決めた割合: この週 ${pct(stats.week.asIsRate)} / これまで ${pct(stats.all.asIsRate)}`,
     `- 前のふり返りの週の割合: ${prev ? pct(prev.week.asIsRate) : "(前のふり返りはありません)"}`,
-    `- この週のクローンの費用: ${stats.weekUsd.toFixed(2)}ドル`,
+    `- この週の窓の外の回の費用: ${stats.weekUsd.toFixed(2)}ドル`,
     "- 割合 = そのまま決めた ÷(そのまま決めた + 直して決めた + 案のまま外した)",
     "",
     `## この週に人間が直した案(元の案 → 人間が決めた形。${edits.length}件)`,
@@ -328,6 +336,8 @@ export function reviewContext(now: Date, stats: ReviewStats): string {
       proposed.map((n) => n.text),
       "(ありません)"
     ),
+    "",
+    decisionsSection(now),
   ].join("\n");
 }
 
@@ -352,11 +362,27 @@ export function cleanSummary(s: string): string {
   return t.length > SUMMARY_MAX ? `${t.slice(0, SUMMARY_MAX - 1)}…` : t;
 }
 
+/**
+ * 今週わかった事(#1371)をそろえる。1行にし、長すぎる行・お金の額・秘密らしき物の行は外す。3行まで。
+ * 形が違っても回は止めない(表の案は残す)
+ */
+export function cleanLearned(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const r of raw) {
+    const t = typeof r === "string" ? oneLine(r) : "";
+    if (!t || t.length > LEARNED_LINE_MAX || hasMoney(t) || hasSecret(t) || out.includes(t)) continue;
+    out.push(t);
+    if (out.length >= LEARNED_MAX) break;
+  }
+  return out;
+}
+
 async function runWants(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
-  const got: { outcome: ProposeOutcome<Want> | null } = { outcome: null };
+  const got: { outcome: ProposeOutcome<Want> | null; learned: string[] } = { outcome: null, learned: [] };
   const { reads } = await toolLoop({
     run,
-    system: CLONE_WANTS_SYSTEM,
+    system: cloneWantsSystem(secretaryName()),
     tools: WANTS_TOOLS,
     first: wantsContext(now, run.trigger),
     final: PROPOSE_WANTS.name,
@@ -366,10 +392,11 @@ async function runWants(run: CloneRun, now: Date, clock: () => Date): Promise<Cl
       if (!Array.isArray(items) || items.length === 0) return { content: "items に、1件以上の案を入れてください。", isError: true, done: false };
       const o = proposeWants(items, run.id, at);
       got.outcome = o;
+      got.learned = cleanLearned((input as { learned?: unknown } | null)?.learned);
       return { content: `受け取りました。案 ${o.added.length}件を、人間に見せます。`, isError: false, done: true };
     },
   });
-  return finishRun(run.id, { status: "ok", summary: wantsSummary(got.outcome!, reads) }, clock());
+  return finishRun(run.id, { status: "ok", summary: wantsSummary(got.outcome!, reads), learned: got.learned.length ? got.learned : null }, clock());
 }
 
 async function runReview(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
@@ -377,7 +404,7 @@ async function runReview(run: CloneRun, now: Date, clock: () => Date): Promise<C
   const got: { summary: string; notes: ProposeOutcome<unknown> | null } = { summary: "", notes: null };
   await toolLoop({
     run,
-    system: CLONE_REVIEW_SYSTEM,
+    system: cloneReviewSystem(secretaryName()),
     tools: REVIEW_TOOLS,
     first: reviewContext(now, stats),
     final: PROPOSE_NOTES.name,
@@ -478,6 +505,8 @@ export function draftsContext(now: Date, trigger: CloneRun["trigger"], targets: 
     "",
     `## 自分の決まり(人間が採った物。必ず従う。${notes.length}件)`,
     list(notes.map(noteLine), "(ありません)"),
+    "",
+    decisionsSection(now),
   ].join("\n");
 }
 
@@ -500,7 +529,7 @@ async function runDrafts(run: CloneRun, now: Date, clock: () => Date): Promise<C
   const got: { outcome: DraftsOutcome | null } = { outcome: null };
   const { reads } = await toolLoop({
     run,
-    system: CLONE_DRAFTS_SYSTEM,
+    system: cloneDraftsSystem(secretaryName()),
     tools: DRAFTS_TOOLS,
     first: draftsContext(now, run.trigger, targets),
     final: PROPOSE_DRAFTS.name,
@@ -519,21 +548,27 @@ async function runDrafts(run: CloneRun, now: Date, clock: () => Date): Promise<C
   return finishRun(run.id, { status: "ok", summary: draftsSummary(o, reads, s3) }, clock());
 }
 
-// ---- 秘書長からの質問の回(#1336) ----
+// ---- 秘書からの質問の回(#1336・#1371) ----
 
 const ASK_STATUS_LABEL: Record<string, string> = { open: "まだ答えていない", answered: "答えた", dismissed: "今は答えない" };
+const ASK_HEAD: Record<CloneRun["trigger"], string> = {
+  hourly: "毎時の確かめで動いた、質問を作る回です(その日の初めの回)。",
+  chain: "人間が前の質問に答え終えたので、続けて動いた質問の回です。",
+  button: "人間が「質問を作る」を押した回です。",
+  weekly: "質問を作る回です。",
+};
 
-/** 質問の回の最初の発言。今回作ってよい数・違った物・前の質問・やりたい事・自分の決まりを渡す */
+/** 質問の回の最初の発言。今回作ってよい数・違った物・前の質問・やりたい事・自分の決まり・窓で決めた事を渡す */
 export function asksContext(now: Date, trigger: CloneRun["trigger"], diffs: AskDiff[], room: number): string {
   const decided = listWants("decided");
   const notes = promptNotes();
   const past = recentAsks(20);
-  const head = trigger === "hourly" ? "毎時の確かめで動いた、質問を作る回です。" : "人間が「質問を作る」を押した回です。";
+  const today = recentAsks(1000).filter((a) => tokyoDay(new Date(a.createdAt)) === tokyoDay(now)).length;
   return [
-    `【アプリ】今は ${nowLabel(now)} です。${head}`,
-    `今回作ってよい数: ${room}件(1日に${ASKS_PER_DAY}つまで。答えていない質問は今 ${openAskCount()}件)`,
+    `【アプリ】今は ${nowLabel(now)} です。${ASK_HEAD[trigger]}`,
+    `今回作ってよい数: ${room}件(答えていない質問と合わせて${ASKS_OPEN_MAX}つまで。答えていない質問は今 ${openAskCount()}件。今日作った質問は ${today}件)`,
     "",
-    `## 違った物(あなたの下書きや秘書長の判断と、人間が選んだ物が違った所。新しい順に${diffs.length}件。「なぜ違ったか」は1回に1つまで)`,
+    `## 違った物(あなたの下書きや判断と、人間が選んだ物が違った所。新しい順に${diffs.length}件。「なぜ違ったか」は1回に1つまで)`,
     list(
       diffs.map((d) => `[違い ${d.n}] ${d.line}`),
       "(ありません)"
@@ -550,41 +585,47 @@ export function asksContext(now: Date, trigger: CloneRun["trigger"], diffs: AskD
     "",
     `## 自分の決まり(人間が採った物。必ず従う。${notes.length}件)`,
     list(notes.map(noteLine), "(ありません)"),
+    "",
+    decisionsSection(now),
   ].join("\n");
 }
 
-/** 質問の回の記録の文。外した数も書く */
-export function asksSummary(o: AsksOutcome, reads: number): string {
+/** 質問の回の記録の文。外した数と、続けるか(秘書が今はこれで十分と言ったか)も書く */
+export function asksSummary(o: AsksOutcome, reads: number, satisfied: boolean | null = null): string {
   const parts = [`質問を${o.added.length}件作りました。`];
   if (o.invalid) parts.push(`形が決まりと違う質問を${o.invalid}件外しました。`);
   if (o.duplicate) parts.push(`前と同じ質問を${o.duplicate}件外しました。`);
-  if (o.capped) parts.push(`1日の上限を越える質問を${o.capped}件外しました。`);
+  if (o.capped) parts.push(`答えていない数の上限を越える質問を${o.capped}件外しました。`);
+  if (satisfied === false) parts.push("答え終えたら、続けて聞きます。");
+  if (satisfied === true) parts.push("今はこれで十分です。");
   parts.push(`読む道具を${reads}回使いました。`);
   return parts.join("");
 }
 
 async function runAsks(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
   const room = asksRoom(now);
-  // 作れる数が無い時は、Claude API を呼ばない(費用を使わない)
+  // 作れる数が無い時(答えていない物が3つ・今日はここまで)は、Claude API を呼ばない(費用を使わない)
   if (room === 0) return finishRun(run.id, { status: "ok", summary: asksFullReason(now) ?? "作れる数がありませんでした。" }, clock());
   const diffs = askDiffs(now);
-  const got: { outcome: AsksOutcome | null } = { outcome: null };
+  const got: { outcome: AsksOutcome | null; satisfied: boolean } = { outcome: null, satisfied: true };
   const { reads } = await toolLoop({
     run,
-    system: CLONE_ASKS_SYSTEM,
+    system: cloneAsksSystem(secretaryName()),
     tools: ASKS_TOOLS,
     first: asksContext(now, run.trigger, diffs, room),
     final: PROPOSE_ASKS.name,
     clock,
     onFinal: (input, at) => {
-      const items = (input as { items?: unknown } | null)?.items;
-      if (!Array.isArray(items)) return { content: "items は配列で渡してください(聞く事が無ければ空の配列)。", isError: true, done: false };
-      const o = proposeAsks(items, diffs, run.id, at);
+      const r = (input ?? {}) as { items?: unknown; satisfied?: unknown };
+      if (!Array.isArray(r.items)) return { content: "items は配列で渡してください(聞く事が無ければ空の配列)。", isError: true, done: false };
+      const o = proposeAsks(r.items, diffs, run.id, at);
       got.outcome = o;
-      return { content: `受け取りました。質問 ${o.added.length}件を、受付の窓に出します。`, isError: false, done: true };
+      // 続けるのは、秘書が「まだ確かめたい」と言い(false)、この回で質問を出せた時だけ。書いていない・出せなかった時は続けない
+      got.satisfied = !(r.satisfied === false && o.added.length > 0);
+      return { content: `受け取りました。質問 ${o.added.length}件を、窓に出します。`, isError: false, done: true };
     },
   });
-  return finishRun(run.id, { status: "ok", summary: asksSummary(got.outcome!, reads) }, clock());
+  return finishRun(run.id, { status: "ok", summary: asksSummary(got.outcome!, reads, got.satisfied), satisfied: got.satisfied }, clock());
 }
 
 // ---- 今の詰まりへの具体提案の回(#1348) ----
@@ -597,7 +638,7 @@ async function runPropose(run: CloneRun, now: Date, clock: () => Date): Promise<
   const got: { cardId: number | null } = { cardId: null };
   const { reads } = await toolLoop({
     run,
-    system: CLONE_PROPOSE_SYSTEM,
+    system: cloneProposeSystem(secretaryName()),
     tools: PROPOSE_TOOLS,
     first: proposeContext(now, target),
     final: PROPOSE_NEXT.name,
@@ -608,7 +649,7 @@ async function runPropose(run: CloneRun, now: Date, clock: () => Date): Promise<
       return r;
     },
   });
-  return finishRun(run.id, { status: "ok", summary: `#${target.task.seq} の詰まりに、提案を1つ出しました(受付の窓の札)。読む道具を${reads}回使いました。` }, clock());
+  return finishRun(run.id, { status: "ok", summary: `#${target.task.seq} の詰まりに、提案を1つ出しました(窓の札)。読む道具を${reads}回使いました。` }, clock());
 }
 
 /** 印を付けた回を動かす。失敗しても投げずに、失敗の記録を返す */
@@ -637,14 +678,14 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
  * 回はすぐ返し、続きは後ろで動かす(done で終わりを待てる)
  */
 export function startButtonRun(now = new Date(), kind: "wants" | "drafts" | "asks" | "propose" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
-  if (runningRun(now)) throw new CloneBusyError("クローンが前の回を動かしています。終わってから押してください");
+  if (runningRun(now)) throw new CloneBusyError(`${secretaryName()}が前の回を動かしています。終わってから押してください`);
   const skip = skipReason(now) ?? (kind === "asks" ? asksFullReason(now) : null);
   if (skip) {
     const run = recordSkip(kind, "button", skip, now);
     return { run, done: Promise.resolve(run) };
   }
   const run = claimRun(kind, "button", now);
-  if (!run) throw new CloneBusyError("クローンが前の回を動かしています。終わってから押してください");
+  if (!run) throw new CloneBusyError(`${secretaryName()}が前の回を動かしています。終わってから押してください`);
   return { run, done: execute(run, now) };
 }
 
@@ -704,6 +745,7 @@ export async function runWeekly(now = new Date()): Promise<CloneRun[]> {
 const g = globalThis as unknown as {
   __cloneWeekly?: Promise<CloneRun[]> | null;
   __cloneHourly?: Promise<CloneRun[]> | null;
+  __cloneChain?: Promise<CloneRun> | null;
   __cloneTimer?: ReturnType<typeof setInterval> | null;
 };
 
@@ -728,7 +770,7 @@ function ensureTimer(): void {
 export function kickWeekly(now = new Date(), opts: { evenInTests?: boolean } = {}): boolean {
   if (autoOff() && !opts.evenInTests) return false;
   ensureTimer();
-  if (g.__cloneWeekly || g.__cloneHourly) return false;
+  if (g.__cloneWeekly || g.__cloneHourly || g.__cloneChain) return false;
   const due = weeklyDue(now);
   if (due.busy || (!due.review && !due.wants)) return false;
   const p = runWeekly(now);
@@ -772,19 +814,23 @@ export async function runHourlyDrafts(now = new Date()): Promise<CloneRun[]> {
   return [await execute(run, now)];
 }
 
-// ---- 毎時(秘書長からの質問。#1336) ----
+// ---- 毎時(秘書からの質問。#1336・#1371) ----
 
 /**
- * 毎時の質問の回の時が来たか。次のどれも満たす時だけ動かす(人間が決めた「1日に3つまで」を、費用もかけずに守る)。
- * - 前の質問の回(毎時もボタンも)から20時間たった。止めた記録(鍵が無い・上限)は数えない
- * - この24時間に作った質問が3つ未満で、答えていない質問も3つ未満
+ * 毎時の質問の回の時が来たか。その日(日本時間)の初めの回として動かす。続きは、人間が答えた時に動く(kickAsksChain)。
+ * 次のどれも満たす時だけ動かす。
+ * - 人間が「今日はここまで」を押していない
+ * - 答えていない質問が無い(窓には1つずつ出す。答えるか「今は答えない」を押すまで、足さない)
+ * - 前の毎時の回が、6時間の内に失敗していない
+ * - 今日はまだ質問の回が動いていない。動いた後でも、その回より新しい違い(下書きや判断と、人間が選んだ物の違い)があれば動く
  * - 聞く材料がある(決めたやりたい事・採った決まり・聞いていない違いの、どれか)
  */
 export function asksDue(now = new Date()): boolean {
+  if (asksStoppedToday(now)) return false;
+  if (openAskCount() > 0) return false;
   const last = lastActiveRun("asks");
-  if (last && Date.parse(last.startedAt) + ASKS_SPACING_MS > now.getTime()) return false;
-  if (asksCreatedSince(new Date(now.getTime() - ASKS_DAY_MS).toISOString()) >= ASKS_PER_DAY) return false;
-  if (openAskCount() >= ASKS_OPEN_MAX) return false;
+  if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
+  if (last && tokyoDay(new Date(last.startedAt)) === tokyoDay(now) && !askDiffs(now).some((d) => d.at > last.startedAt)) return false;
   return asksHaveMaterial(now);
 }
 
@@ -800,6 +846,83 @@ export async function runHourlyAsks(now = new Date()): Promise<CloneRun[]> {
   const run = claimRun("asks", "hourly", now);
   if (!run) return [];
   return [await execute(run, now)];
+}
+
+// ---- 続けて聞く(#1371) ----
+
+/**
+ * 人間が質問に答え終えた後に、次の質問の回を続けるか。次のどれも満たす時だけ続ける。
+ * - 人間が「今日はここまで」を押していない
+ * - 答えていない質問が無い(窓には1つずつ出す。残っていれば、それが次の質問)
+ * - いちばん新しい質問の回がうまくいき、秘書が「まだ確かめたい」と言った(satisfied = false)
+ */
+export function asksChainDue(now = new Date()): boolean {
+  if (openAskCount() > 0) return false;
+  return asksContinue(now);
+}
+
+/** 秘書がまだ確かめたい事を残しているか(いちばん新しい質問の回が「まだ」と言った。今日はここまでの日は false)。秘書の画面に出す */
+export function asksContinue(now = new Date()): boolean {
+  if (asksStoppedToday(now)) return false;
+  const last = lastActiveRun("asks");
+  return last?.status === "ok" && last.satisfied === false;
+}
+
+/**
+ * 人間が質問に答えた時に呼ぶ(app/api/clone/asks/[id])。続ける時は、次の質問の回を後ろで動かし始め、true を返す(待たない)。
+ * 鍵が無い・費用の上限に近い時は動かさず、止めた記録を24時間に1つだけ残す。ほかの回が動いている時は続けない
+ * (動いている回が終わった後の、毎時の確かめにも任せない。人間が次に答えた時に、また確かめる)
+ */
+export function kickAsksChain(now = new Date()): boolean {
+  if (!asksChainDue(now)) return false;
+  if (g.__cloneWeekly || g.__cloneHourly || g.__cloneChain || runningRun(now)) return false;
+  const skip = skipReason(now);
+  if (skip) {
+    const last = lastRun("asks", "chain");
+    const skippedLately = last?.status === "skipped" && now.getTime() - Date.parse(last.startedAt) < RETRY_MS;
+    if (!skippedLately) recordSkip("asks", "chain", skip, now);
+    return false;
+  }
+  const run = claimRun("asks", "chain", now);
+  if (!run) return false;
+  const p = execute(run, now);
+  g.__cloneChain = p;
+  void p
+    .catch((e) => console.error("clone: asks chain failed", e instanceof Error ? e.message : e))
+    .finally(() => {
+      g.__cloneChain = null;
+    });
+  return true;
+}
+
+/** テストだけが使う: 後ろで動いている、続けて聞く回を待つ */
+export async function chainInFlight(): Promise<void> {
+  await g.__cloneChain?.catch(() => {});
+}
+
+/** 窓の上の「秘書からの質問」の欄に出す物(#1371) */
+export interface AsksBox {
+  /** 出す質問(答えていない物。古い順)。「今日はここまで」の日は空 */
+  asks: Ask[];
+  /** 「今日はここまで」を押した日 */
+  stoppedToday: boolean;
+  /** 次の質問を考えている(質問の回が動いている) */
+  thinking: boolean;
+  /** 秘書が「今はこれで十分」と言って、今日の質問を終えた(答えていない物は無い) */
+  done: boolean;
+  /** 費用の上限・鍵が無いので、質問を止めている訳。止めていなければ null */
+  stop: string | null;
+}
+
+/** 窓の上の欄の様子。答えていない質問・今日はここまで・考えている・今はこれで十分・費用で止めている */
+export function asksBox(now = new Date()): AsksBox {
+  const stoppedToday = asksStoppedToday(now);
+  const asks = visibleOpenAsks(now);
+  const running = runningRun(now);
+  const thinking = !stoppedToday && running?.kind === "asks";
+  const last = lastActiveRun("asks");
+  const done = !stoppedToday && !thinking && asks.length === 0 && last?.status === "ok" && last.satisfied === true && tokyoDay(new Date(last.startedAt)) === tokyoDay(now);
+  return { asks, stoppedToday, thinking, done, stop: stoppedToday ? null : skipReason(now) };
 }
 
 // ---- 毎時(今の詰まりへの具体提案。#1348) ----
@@ -834,7 +957,7 @@ export async function runHourlyPropose(now = new Date()): Promise<CloneRun[]> {
 export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {}): boolean {
   if (autoOff() && !opts.evenInTests) return false;
   ensureTimer();
-  if (g.__cloneWeekly || g.__cloneHourly) return false;
+  if (g.__cloneWeekly || g.__cloneHourly || g.__cloneChain) return false;
   const due = weeklyDue(now);
   const drafts = draftsDue(now);
   const asks = asksDue(now);

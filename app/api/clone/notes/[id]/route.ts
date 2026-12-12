@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (actor !== "human") return NextResponse.json({ error: "クローンの決まりを決めるのは、人間だけです" }, { status: 403 });
+  if (actor !== "human") return NextResponse.json({ error: "秘書の決まりを決めるのは、人間だけです" }, { status: 403 });
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "決まりの番号が違います" }, { status: 400 });
   const body = (await req.json().catch(() => null)) as { action?: unknown } | null;

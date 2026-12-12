@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (actor !== "human") return NextResponse.json({ error: "クローンの下書きは、人間だけが読みます" }, { status: 403 });
+  if (actor !== "human") return NextResponse.json({ error: "秘書の下書きは、人間だけが読みます" }, { status: 403 });
   const task = req.nextUrl.searchParams.get("task") ?? "";
   if (!task || task.length > 100) return NextResponse.json({ error: "task を渡してください" }, { status: 400 });
   return NextResponse.json(draftsForTask(task));

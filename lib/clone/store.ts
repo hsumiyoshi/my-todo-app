@@ -45,8 +45,8 @@ export type NoteStatus = "proposed" | "adopted" | "dropped";
  * propose は今の詰まりへの具体提案(#1348)。lib/chief/propose.ts
  */
 export type RunKind = "wants" | "review" | "drafts" | "asks" | "propose";
-/** hourly は、下書きの毎時の回 */
-export type RunTrigger = "weekly" | "button" | "hourly";
+/** hourly は、下書きの毎時の回。chain は、人間が質問に答えた後に続けて動く質問の回(#1371) */
+export type RunTrigger = "weekly" | "button" | "hourly" | "chain";
 export type RunStatus = "running" | "ok" | "failed" | "skipped";
 
 export interface Want {
@@ -96,6 +96,10 @@ export interface CloneRun {
   summary: string | null;
   error: string | null;
   stats: ReviewStats | null;
+  /** 表を見直す回が書いた「今週わかった事」(#1371。1〜3行)。ほかの回は null */
+  learned: string[] | null;
+  /** 質問の回で、秘書が「今はこれで十分」と言ったか(#1371)。false の時だけ、答えの後に次の質問を続ける。ほかの回は null */
+  satisfied: boolean | null;
 }
 
 /** 文を1行にそろえる(改行と続く空白を1つの空白にする) */
@@ -506,6 +510,8 @@ type RunRow = {
   summary: string | null;
   error: string | null;
   stats: string | null;
+  learned: string | null;
+  satisfied: number | null;
 };
 const toRun = (r: RunRow): CloneRun => {
   let stats: ReviewStats | null = null;
@@ -513,6 +519,13 @@ const toRun = (r: RunRow): CloneRun => {
     stats = r.stats ? (JSON.parse(r.stats) as ReviewStats) : null;
   } catch {
     stats = null;
+  }
+  let learned: string[] | null = null;
+  try {
+    const v = r.learned ? JSON.parse(r.learned) : null;
+    learned = Array.isArray(v) ? v.map(String) : null;
+  } catch {
+    learned = null;
   }
   return {
     id: r.id,
@@ -525,6 +538,8 @@ const toRun = (r: RunRow): CloneRun => {
     summary: r.summary,
     error: r.error,
     stats,
+    learned,
+    satisfied: r.satisfied === null || r.satisfied === undefined ? null : r.satisfied === 1,
   };
 };
 
@@ -592,9 +607,15 @@ export function addRunCost(id: number, usd: number): void {
   getDb().run(sql`UPDATE clone_runs SET usd = usd + ${usd} WHERE id = ${id}`);
 }
 
-export function finishRun(id: number, r: { status: "ok" | "failed"; summary?: string | null; error?: string | null; stats?: ReviewStats | null }, now = new Date()): CloneRun {
+export function finishRun(
+  id: number,
+  r: { status: "ok" | "failed"; summary?: string | null; error?: string | null; stats?: ReviewStats | null; learned?: string[] | null; satisfied?: boolean | null },
+  now = new Date()
+): CloneRun {
+  const satisfied = r.satisfied === undefined || r.satisfied === null ? null : r.satisfied ? 1 : 0;
   getDb().run(sql`UPDATE clone_runs SET status = ${r.status}, finished_at = ${now.toISOString()}, summary = ${r.summary ?? null}, error = ${r.error ?? null},
-    stats = ${r.stats ? JSON.stringify(r.stats) : null} WHERE id = ${id} AND status = 'running'`);
+    stats = ${r.stats ? JSON.stringify(r.stats) : null}, learned = ${r.learned ? JSON.stringify(r.learned) : null}, satisfied = ${satisfied}
+    WHERE id = ${id} AND status = 'running'`);
   return getRun(id)!;
 }
 

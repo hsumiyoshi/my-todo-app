@@ -13,6 +13,7 @@ import { backupStaleLine } from "./backupWatch";
 import { omiSyncStaleLine, syncOmi, type SyncResult } from "./voice/omiApi";
 import { kickHourly } from "./clone/run";
 import { runChiefHourly } from "./chief/hourly";
+import { postGrowthLines } from "./clone/growth";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -211,6 +212,12 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     runChiefHourly();
   } catch (e) {
     console.error("chief: hourly failed", e instanceof Error ? e.message : e);
+  }
+  // 秘書の育ちの1行(#1371)。合った割合が上がった週を、窓に出す。通知は送らない
+  try {
+    postGrowthLines();
+  } catch (e) {
+    console.error("growth: hourly failed", e instanceof Error ? e.message : e);
   }
   // クローン(#1261)の週の回と、下書きの回(段2)。時が来ていれば後ろで動かし始める(待たない)。サーバーが眠っていても、毎時ここで確かめる
   kickHourly();

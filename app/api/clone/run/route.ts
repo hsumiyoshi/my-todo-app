@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (actor !== "human") return NextResponse.json({ error: "クローンを動かせるのは、人間だけです" }, { status: 403 });
+  if (actor !== "human") return NextResponse.json({ error: "秘書を動かせるのは、人間だけです" }, { status: 403 });
   const body = (await req.json().catch(() => null)) as { kind?: unknown } | null;
   if (body?.kind !== "wants" && body?.kind !== "drafts" && body?.kind !== "asks" && body?.kind !== "propose") {
     return NextResponse.json({ error: "kind は wants・drafts・asks・propose のどれかです" }, { status: 400 });

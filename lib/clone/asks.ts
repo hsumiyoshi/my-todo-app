@@ -1,12 +1,14 @@
 /**
- * 秘書長(#1336)からの質問。クローンが、人間の決め方で分からない所を、人間に聞く。人間が決めた作る順の1(質問617)。
+ * 秘書(#1371。前の秘書長 #1336)からの質問。秘書が、人間の決め方で分からない所を、人間に聞く。人間が決めた作る順の1(質問617)。
  *
- * - 作るのはクローンの回(lib/clone/run.ts の asks)。毎時の確かめで、20時間に1回まで動く。クローンの画面の「質問を作る」でも動く
- * - 1日に3つまで: 作った時刻から24時間の内に作った数と、答えていない数を数え、どちらも3つまでにする。数はアプリが見る
- * - 材料: 決めたやりたい事・採った決まり・人間がクローンの下書きと違う答えを選んだ物・秘書長の判断に「違う」と答えた物。
+ * - 作るのは窓の外の回(lib/clone/run.ts の asks)。毎時の確かめで、その日の初めに1回動く。秘書の画面の「質問を作る」でも動く
+ * - 1日の数は決めない(#1371。人間は「納得するまで1日に何個でもいい」と書いた)。答えていない数だけ、3つまでにする
+ *   - 人間が答えると、秘書がまだ確かめたい事があれば、次の質問の回をすぐ動かす(続けて聞く。lib/clone/run.ts の kickAsksChain)
+ *   - 秘書が「今はこれで十分」と言ったら、続けない。人間は「今日はここまで」で、その日(日本時間)の質問を止められる
+ * - 材料: 決めたやりたい事・採った決まり・人間が秘書の下書きと違う答えを選んだ物・秘書の判断に「違う」と答えた物。
  *   違った物は「なぜ違ったか」の質問になる。1回に1つまで。同じ違いは二度聞かない
- * - 質問は受付の窓の上(「秘書長からの質問」)に出す。通知は送らない
- * - 人間が答えると、「問い → 答え」を採った決まりにする(あなたの言葉)。クローンと受付は、次から読む。
+ * - 質問は窓の上(「秘書からの質問」)に1つずつ出す。通知は送らない
+ * - 人間が答えると、「問い → 答え」を採った決まりにする(あなたの言葉)。秘書は、窓でも窓の外でも次から読む。
  *   「今は答えない」は、決まりを作らずに閉じる
  */
 import { sql } from "drizzle-orm";
@@ -14,18 +16,18 @@ import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
+import { chatSetting, putChatSetting } from "../chat/settings";
+import { tokyoDay } from "../chat/time";
 import { hasSecret, HUMAN_NOTE_TEXT_MAX } from "./chiefRules";
 import { addHumanNote, clipLine, hasMoney, listNotes, listWants, oneLine, wantKey } from "./store";
 import { REPORT_ACTION_LABEL } from "./outcome";
 
-/** 1日(作った時刻から24時間)に作る質問の数の上限 */
-export const ASKS_PER_DAY = 3;
-/** 答えていない質問の数の上限。これだけあれば、新しく作らない */
+/** 答えていない質問の数の上限。これだけあれば、新しく作らない(窓には1つずつ出す) */
 export const ASKS_OPEN_MAX = 3;
-/** 毎時の確かめで、質問の回を動かす間隔(ミリ秒)。前の回から20時間 */
-export const ASKS_SPACING_MS = 20 * 3_600_000;
-/** 1日の長さ(ミリ秒)。作った数はこの間で数える */
+/** 秘書の画面に出す「この24時間に作った数」の長さ(ミリ秒)。数えるだけで、止めには使わない */
 export const ASKS_DAY_MS = 24 * 3_600_000;
+/** 「今日はここまで」を押した日(日本時間の YYYY-MM-DD)を置く設定の名前 */
+const STOP_KEY = "asks_stop_day";
 /** 質問の文・選択肢・聞く訳・答えの長さの上限(字) */
 export const ASK_TEXT_MAX = 200;
 export const ASK_OPTION_MAX = 40;
@@ -43,7 +45,7 @@ export const ASK_REPEAT_DAYS = 60;
 /** 答えから作る決まりで、問いを残す最短の長さ(字)。答えが長い時も、何の問いかが分かるように */
 const ASK_NOTE_Q_MIN = 20;
 /** 答えから作る決まりの訳 */
-export const ASK_NOTE_WHY = "秘書長からの質問への答え";
+export const ASK_NOTE_WHY = "秘書からの質問への答え";
 
 export type AskStatus = "open" | "answered" | "dismissed";
 
@@ -128,17 +130,47 @@ export function asksCreatedSince(iso: string): number {
   return getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM clone_asks WHERE created_at >= ${iso}`)?.n ?? 0;
 }
 
-/** 今、新しく作ってよい数。24時間の内に作った数と、答えていない数の、どちらも上限までにする */
+/**
+ * 今、新しく作ってよい数。答えていない数が上限(3つ)に届くまで。1日の数は決めない(#1371)。
+ * 「今日はここまで」の日は0
+ */
 export function asksRoom(now = new Date()): number {
-  const made = asksCreatedSince(new Date(now.getTime() - ASKS_DAY_MS).toISOString());
-  return Math.max(0, Math.min(ASKS_PER_DAY - made, ASKS_OPEN_MAX - openAskCount()));
+  if (asksStoppedToday(now)) return 0;
+  return Math.max(0, ASKS_OPEN_MAX - openAskCount());
 }
 
 /** 作れない訳(人間に見せる)。作れるなら null */
 export function asksFullReason(now = new Date()): string | null {
-  if (asksRoom(now) > 0) return null;
-  if (openAskCount() >= ASKS_OPEN_MAX) return `答えていない質問が${ASKS_OPEN_MAX}つあります。受付の窓で答えるか「今は答えない」を押すと、また作れます`;
-  return `この24時間に、質問を${ASKS_PER_DAY}つ作りました。1日に${ASKS_PER_DAY}つまでです`;
+  if (asksStoppedToday(now)) return "「今日はここまで」にしています。明日(日本時間の0時から)、また聞きます";
+  if (openAskCount() >= ASKS_OPEN_MAX) return `答えていない質問が${ASKS_OPEN_MAX}つあります。窓で答えるか「今は答えない」を押すと、また作れます`;
+  return null;
+}
+
+// ---- 今日はここまで(#1371) ----
+
+/** 人間が、今日(日本時間)の質問を止めているか */
+export function asksStoppedToday(now = new Date()): boolean {
+  return chatSetting(STOP_KEY) === tokyoDay(now);
+}
+
+/** 「今日はここまで」。日本時間の次の日まで、新しい質問を作らない。答えていない質問は、明日また窓に出す */
+export function stopAsksToday(now = new Date()): void {
+  putChatSetting(STOP_KEY, tokyoDay(now));
+}
+
+/** 「今日はここまで」をやめる(押し間違えた時) */
+export function resumeAsks(): void {
+  putChatSetting(STOP_KEY, null);
+}
+
+/** 窓に出す、答えていない質問。「今日はここまで」の日は出さない(明日また出す) */
+export function visibleOpenAsks(now = new Date()): Ask[] {
+  return asksStoppedToday(now) ? [] : listOpenAsks();
+}
+
+/** 窓を開くボタンに出す数。「今日はここまで」の日は0 */
+export function visibleOpenAskCount(now = new Date()): number {
+  return asksStoppedToday(now) ? 0 : openAskCount();
 }
 
 // ---- 材料(なぜ違ったか) ----
@@ -217,7 +249,7 @@ export function askDiffs(now = new Date()): AskDiff[] {
     out.push({
       about,
       at: d.resolved_at,
-      line: `${who}の${what}(${where}): クローンの下書き「${clip(mine, 60)}」 → 人間「${clip(d.human_choice ?? "", 60)}」(${how})`,
+      line: `${who}の${what}(${where}): あなたの下書き「${clip(mine, 60)}」 → 人間「${clip(d.human_choice ?? "", 60)}」(${how})`,
     });
   }
   const judgments = db.all<{ id: number; title: string; description: string | null; changes: string | null; applied_at: string }>(
@@ -237,7 +269,7 @@ export function askDiffs(now = new Date()): AskDiff[] {
     out.push({
       about,
       at: j.applied_at,
-      line: `秘書長の判断「${clip(j.title, 60)}」: 秘書長「${clip(j.description ?? "", 60)}」 → 人間「違う」${answer.trim() ? `(本当は「${clip(answer, 60)}」)` : "(本当はどうするかは書かなかった)"}`,
+      line: `あなたの判断「${clip(j.title, 60)}」: あなた「${clip(j.description ?? "", 60)}」 → 人間「違う」${answer.trim() ? `(本当は「${clip(answer, 60)}」)` : "(本当はどうするかは書かなかった)"}`,
     });
   }
   out.sort((a, b) => b.at.localeCompare(a.at) || a.about.localeCompare(b.about));
@@ -257,7 +289,7 @@ export interface AsksOutcome {
   invalid: number;
   /** 前の質問と同じで外した数 */
   duplicate: number;
-  /** 1日の上限と、答えていない数の上限で外した数 */
+  /** 答えていない数の上限(と「今日はここまで」)で外した数 */
   capped: number;
 }
 
@@ -393,5 +425,5 @@ export function dismissAsk(id: number, now = new Date()): Ask {
   return getAsk(id)!;
 }
 
-/** 受付の窓とクローンの画面に渡す、数の決まり */
-export const ASK_LIMITS = { answer: ASK_ANSWER_MAX, perDay: ASKS_PER_DAY, openMax: ASKS_OPEN_MAX } as const;
+/** 窓と秘書の画面に渡す、数の決まり */
+export const ASK_LIMITS = { answer: ASK_ANSWER_MAX, openMax: ASKS_OPEN_MAX } as const;

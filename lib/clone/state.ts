@@ -1,12 +1,13 @@
 /**
- * クローン(#1261)の画面に返す形。GET /api/clone と、人間の操作の後の返事が使う
+ * 秘書の画面(#1261 のクローンの画面。#1371 で「秘書」にまとめた)に返す形。GET /api/clone と、人間の操作の後の返事が使う
  */
 import { cloneMonthlyCap, monthSpend, monthStart, spendSince } from "../chat/cost";
-import { chatKeyInfo } from "../chat/settings";
-import { CLONE_RESERVE_USD, weeklyDue } from "./run";
+import { chatKeyInfo, secretaryName, SECRETARY_NAME_MAX } from "../chat/settings";
+import { asksContinue, CLONE_RESERVE_USD, weeklyDue } from "./run";
+import { growthWeeks } from "./growth";
 import { lastReview, listNotes, listRuns, listWants, pendingCount, WANT_TEXT_MAX } from "./store";
 import { DRAFT_TEXT_MAX, expireDrafts, kindStats, listCloneAnswers, OFFER_USED, OFFER_WINDOW, REJECT_TEXT_MAX } from "./drafts";
-import { ASKS_DAY_MS, ASKS_PER_DAY, asksCreatedSince, asksRoom, openAskCount, recentAsks } from "./asks";
+import { ASKS_DAY_MS, ASKS_OPEN_MAX, asksCreatedSince, asksRoom, asksStoppedToday, openAskCount, recentAsks } from "./asks";
 import { chiefKindStats, CHIEF_OFFER_USED, CHIEF_OFFER_WINDOW } from "../chief/cards";
 import { nudgeCounts } from "../chief/nudge";
 import { chiefCardCounts, chiefLog } from "../chief/log";
@@ -22,6 +23,11 @@ export function cloneState(now = new Date()) {
   const cloneUsd = spendSince("clone", monthStart(now).toISOString());
   const cloneCap = cloneMonthlyCap();
   return {
+    /** 秘書の呼び名(#1371)。画面の題と名前に出す。人間が変えられる */
+    name: secretaryName(),
+    nameMax: SECRETARY_NAME_MAX,
+    /** 育ちの記録(#1371)。新しい週から。覚えた決まり・合った割合と前の週との差・任された種類・今週わかった事 */
+    growth: growthWeeks(now),
     wants: { proposed: listWants("proposed"), decided: listWants("decided"), dropped: listWants("dropped") },
     notes: { proposed: listNotes("proposed"), adopted: listNotes("adopted", 1000) },
     /** いちばん新しい、うまくいったふり返り(まとめと、その時に数えた数) */
@@ -38,12 +44,17 @@ export function cloneState(now = new Date()) {
     pendingDrafts: kinds.reduce((n, k) => n + k.pending, 0),
     /** クローンが答えた物(新しい順)。人間が「違う」を押した物は wrongAt が付く(#1336) */
     answers: listCloneAnswers(),
-    /** 秘書長からの質問(#1336)。答えていない数・この24時間に作った数・今作れる数・新しい10件 */
+    /**
+     * 秘書からの質問(#1336・#1371)。答えていない数・この24時間に作った数・今作れる数・答えていない数の上限・
+     * 今日はここまでか・答え終えた後に続けて聞くか(秘書がまだ確かめたい事を残しているか)・新しい10件。1日の数は決めない
+     */
     asks: {
       open: openAskCount(),
       made24h: asksCreatedSince(new Date(now.getTime() - ASKS_DAY_MS).toISOString()),
       room: asksRoom(now),
-      perDay: ASKS_PER_DAY,
+      openMax: ASKS_OPEN_MAX,
+      stoppedToday: asksStoppedToday(now),
+      chain: asksContinue(now),
       recent: recentAsks(10),
     },
     /**

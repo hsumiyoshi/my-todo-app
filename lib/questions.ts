@@ -530,7 +530,7 @@ export function answerQuestionAsClone<T>(
     if (refusal) throw new ValidationError(refusal);
     const why = reason.replace(/\s+/g, " ").trim();
     const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
-    const body = `💬 回答(クローン): ${option}\n訳: ${why}\n(質問: ${quoted})\n(人間のクローンが、人間の代わりに選びました。人間の答えではありません)`;
+    const body = `💬 回答(秘書): ${option}\n訳: ${why}\n(質問: ${quoted})\n(人間の秘書が、人間の代わりに選びました。人間の答えではありません)`;
     assertText(body, "answer", RECORD_MAX);
     const result = answerInTransaction(row, option, body, CLONE_ACTOR, null);
     const record = within(result, row);

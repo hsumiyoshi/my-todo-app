@@ -86,7 +86,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     md += `\n## 過去の質問と回答\n`;
     for (const q of answered.slice(0, 5)) {
       // クローンの答え(#1261 の段3)は、人間の答えと分けて書く(本番に出す許可には数えない)
-      md += `- Q: ${q.text}\n  A${q.answeredBy === "clone" ? "(クローンの答え。人間の答えではない)" : ""}: ${q.answer}\n`;
+      md += `- Q: ${q.text}\n  A${q.answeredBy === "clone" ? "(秘書の答え。人間の答えではない)" : ""}: ${q.answer}\n`;
     }
   }
   if (open.length) {
@@ -131,7 +131,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     for (const c of others) {
       const body = c.text.length > 600 ? `${c.text.slice(0, 600)}…` : c.text;
       // 秘書長(#1348)のコメントは、人間の指示ではない。聞かれた事には add_comment で返す
-      md += `### [${c.actor === "chief" ? "秘書長(人間のコメントではない。聞かれた事は add_comment で返す)" : c.actor}]\n${body}\n`;
+      md += `### [${c.actor === "chief" ? "秘書(人間のコメントではない。聞かれた事は add_comment で返す)" : c.actor}]\n${body}\n`;
     }
   }
 

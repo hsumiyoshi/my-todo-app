@@ -13,15 +13,18 @@
  * - 登録した頼み(#1225。lib/chat/skills.ts)の名前を、【アプリ】の文で毎回伝える。名前で呼んだ時は、その手順も渡す
  * - 受付は秘書長も兼ねる(#1336)。秘書長の道具(get_mind・propose_note・propose_judgment)は lib/chat/chief.ts が動かす
  * - 振り分けと順番の札(#1348)は、人間が任せた種類なら、残した後に秘書長として当てる(lib/chief/cards.ts の applyChiefCard)
+ * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。決まり文に呼び名を入れる(lib/chat/settings.ts の secretaryName)。
+ *   前に話してから窓の外でした事(下書き・質問・提案・任された答え・つつき)を、【アプリ】の文で短く伝える(lib/clone/digest.ts)
  */
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { costOf, monthSpend, recordUsage, type UsageLike } from "./cost";
-import { CHAT_SYSTEM } from "./prompt";
+import { CHAT_SYSTEM, chatSystem } from "./prompt";
 import { nowLabel } from "./time";
-import { chatApiBase, chatApiKey } from "./settings";
+import { chatApiBase, chatApiKey, secretaryName } from "./settings";
+import { backgroundDigest, lastTalkAt } from "../clone/digest";
 import {
   addChangeProposal,
   addEstimatesProposal,
@@ -115,12 +118,16 @@ export class ChatStoppedError extends Error {}
 
 /**
  * 決まり文と道具の一覧の印。話はこの印と一緒に始め、印が変わったら次の話しかけで新しい話にする
- * (途中で変えると、前の考えた跡とキャッシュが使えないため)
+ * (途中で変えると、前の考えた跡とキャッシュが使えないため)。呼び名を変えると決まり文が変わり、印も変わる(#1371)
  */
-export const PROMPT_HASH = createHash("sha256").update(CHAT_SYSTEM).update(JSON.stringify(CHAT_TOOLS)).digest("hex").slice(0, 16);
+export function promptHash(system: string): string {
+  return createHash("sha256").update(system).update(JSON.stringify(CHAT_TOOLS)).digest("hex").slice(0, 16);
+}
+/** 呼び名が「秘書」の時の印 */
+export const PROMPT_HASH = promptHash(CHAT_SYSTEM);
 
-/** 送る形の決まり(同じ話の中で変えない物) */
-export function requestParams(messages: ApiMessage[]): Record<string, unknown> {
+/** 送る形の決まり(同じ話の中で変えない物)。system は呼び名を入れた決まり文 */
+export function requestParams(messages: ApiMessage[], system: string = CHAT_SYSTEM): Record<string, unknown> {
   return {
     model: CHAT_MODEL,
     max_tokens: CHAT_MAX_TOKENS,
@@ -130,7 +137,7 @@ export function requestParams(messages: ApiMessage[]): Record<string, unknown> {
     output_config: { effort: CHAT_EFFORT },
     // 決まり文と道具に1つ、伸びていく話の終わりに1つ(自動)。続けて話すと、前の分を1割以下の費用で読む
     cache_control: { type: "ephemeral" },
-    system: [{ type: "text", text: CHAT_SYSTEM, cache_control: { type: "ephemeral" } }],
+    system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
     tools: CHAT_TOOLS,
     messages,
   };
@@ -157,7 +164,7 @@ export const WORKSPACE_KEY_HELP =
 
 /** 断られた時などに、人間へ出す文。鍵の文字は入れない */
 export function friendlyError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return "API の鍵が使えませんでした。受付の設定で、鍵を入れ直してください";
+  if (err instanceof Anthropic.AuthenticationError) return "API の鍵が使えませんでした。窓の「鍵」で、鍵を入れ直してください";
   if (err instanceof Anthropic.PermissionDeniedError) return "この鍵では Claude を使えませんでした。Claude Console で鍵の組織と権限を確かめてください";
   if (err instanceof Anthropic.RateLimitError) return "Claude が混んでいます。1分ほど待ってから送ってください";
   if (err instanceof Anthropic.BadRequestError) {
@@ -183,10 +190,10 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
   if (!text && !images.length) throw new ValidationError("話しかける文を書いてください");
   if (text.length > MAX_TEXT) throw new ValidationError(`長すぎます(${MAX_TEXT}字まで)`);
   const key = callForTest ? "test" : chatApiKey();
-  if (!key) throw new ChatStoppedError("API の鍵がまだありません。受付の設定で鍵を入れてください");
+  if (!key) throw new ChatStoppedError("API の鍵がまだありません。窓の上の欄で鍵を入れてください");
   const spend = monthSpend(now);
   if (spend.stopped) throw new ChatStoppedError(`今月の上限(${spend.cap}ドル)に近いので止めています。来月の1日に戻ります`);
-  if (g.__chatLive) throw new ChatBusyError("受付が前の返事を書いています。書き終えてから送ってください");
+  if (g.__chatLive) throw new ChatBusyError(`${secretaryName()}が前の返事を書いています。書き終えてから送ってください`);
   // 返事の時刻は、受け付けた時刻からの経過で数える(テストで時刻を決められるように)
   const startedReal = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
@@ -201,11 +208,16 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
     }
   };
   try {
-    const { id: convId, rolled } = conversationForTurn(now, PROMPT_HASH);
+    const name = secretaryName();
+    const system = chatSystem(name);
+    // 前に話した時刻は、この発言を残す前に読む(窓の外でした事を、その時刻から数える)
+    const since = lastTalkAt();
+    const { id: convId, rolled } = conversationForTurn(now, promptHash(system));
     live.conversationId = convId;
     const notes = takeDecisions(convId, now);
+    const away = backgroundDigest(since, now);
     const photoLine = images.length ? [`人間は写真を${images.length}枚添えました。`] : [];
-    const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes, ...photoLine, ...skillLines(text)].join("\n");
+    const app = [`【アプリ】今は ${nowLabel(now)} です。`, ...notes, ...away, ...photoLine, ...skillLines(text)].join("\n");
     // 写真は文の前に置く(画像を先に読ませる)。文が無い時は、空の文を送らない(API が断る)
     const content = [{ type: "text", text: app }, ...imageBlocks(images), ...(text ? [{ type: "text", text }] : [])];
     const humanId = getDb().transaction(() => {
@@ -217,7 +229,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
     safeEmit({ type: "start", conversationId: convId, humanId, rolled });
     if (rolled === "idle") safeEmit({ type: "notice", text: "6時間あいたので、新しい話にしました" });
     if (rolled === "long") safeEmit({ type: "notice", text: "話が長くなったので、新しい話にしました" });
-    if (rolled === "rules") safeEmit({ type: "notice", text: "受付の決まりと道具が変わったので、新しい話にしました" });
+    if (rolled === "rules") safeEmit({ type: "notice", text: `${name}の決まりと道具が変わったので、新しい話にしました` });
 
     for (let calls = 0; ; calls++) {
       if (calls >= MAX_CALLS) {
@@ -226,7 +238,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
       }
       let reply: ModelReply;
       try {
-        reply = await call(requestParams(apiMessages(convId)), {
+        reply = await call(requestParams(apiMessages(convId), system), {
           text: (d) => {
             live.text += d;
             live.tool = null;

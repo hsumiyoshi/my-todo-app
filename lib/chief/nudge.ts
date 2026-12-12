@@ -152,7 +152,7 @@ export function nudgeHold(b: Bottleneck, task: Task | null, planIds: string[], n
 /** AI の番の時に、秘書長がタスクに書くコメント。人間のコメントではない事を、頭に書く */
 export function nudgeComment(task: Pick<Task, "seq" | "title">, planTitle: string, days: number, missing: Missing[]): string {
   return [
-    "秘書長より(人間のコメントではありません)",
+    "秘書より(人間のコメントではありません)",
     `#${task.seq}「${task.title}」は、計画「${planTitle}」の今の詰まりです。${days}日、動きがありません。`,
     "次に何をしますか。止まっている訳があれば、それも書いてください。",
     ...(missing.length ? [`足りない物: ${missing.map((m) => m.label).join("・")}`] : []),

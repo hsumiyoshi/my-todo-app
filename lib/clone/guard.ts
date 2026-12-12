@@ -40,10 +40,10 @@ export function blockedWord(text: string): { label: string; word: string } | nul
  * 質問の文とすべての選択肢に断る言葉が無い。本人だけの印は、断る言葉に足す物で、置き換えない(断る言葉も見続ける)
  */
 export function cloneAnswerRefusal(question: { text: string; options: string[]; humanOnly?: boolean }, option: string): string | null {
-  if (question.humanOnly) return "「本人だけ」の質問です。クローンと秘書長は答えません";
-  if (question.options.length === 0) return "選択肢の無い質問です。クローンは選択肢から1つ選ぶ時だけ答えます";
+  if (question.humanOnly) return "「本人だけ」の質問です。秘書は答えません";
+  if (question.options.length === 0) return "選択肢の無い質問です。秘書は選択肢から1つ選ぶ時だけ答えます";
   if (!question.options.includes(option)) return "選択肢に無い答えです";
-  if (isWriteInOption(option)) return "書いて答える選択肢です。クローンは書いて答えません";
+  if (isWriteInOption(option)) return "書いて答える選択肢です。秘書は書いて答えません";
   for (const s of [question.text, ...question.options]) {
     const b = blockedWord(s);
     if (b) return `「${b.word}」があるため(${b.label}の話は人間が答えます)`;

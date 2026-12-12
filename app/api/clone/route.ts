@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (actor !== "human") return NextResponse.json({ error: "クローンの画面は、人間だけが読みます" }, { status: 403 });
+  if (actor !== "human") return NextResponse.json({ error: "秘書の画面は、人間だけが読みます" }, { status: 403 });
   kickWeekly();
   return NextResponse.json(cloneState());
 }

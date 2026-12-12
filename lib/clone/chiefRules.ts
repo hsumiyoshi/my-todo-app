@@ -48,10 +48,10 @@ export const isHumanWords = (source: string) => source === "chat" || source === 
 
 /** 出どころの名前(決まり文と画面で同じ) */
 export const NOTE_SOURCE_LABEL: Record<NoteSource, string> = {
-  clone: "クローンの決まり",
-  chat: "受付で覚えた",
-  answer: "秘書長の質問への答え",
-  judgment: "秘書長の判断を直した",
+  clone: "秘書が出した決まり",
+  chat: "窓で覚えた",
+  answer: "質問への答え",
+  judgment: "判断を直した",
 };
 
 /** 決まり文に書く、出どころの印。あなたの言葉にだけ付ける */
