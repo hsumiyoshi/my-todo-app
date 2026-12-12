@@ -34,6 +34,7 @@ import type { ApiTask, PinnedItem } from "./types";
 import { DayBadges, useDayLabels } from "./DayLabels";
 import { countGaps, DATE_GAPS, doDateChoices, GAP_HINTS, GAP_LABELS, GAP_NOTES, gapOf, type DateGap } from "./dateCheck";
 import { useSettleGuard } from "./useSettleGuard";
+import { sortHorizonGroup } from "./horizonOrder";
 import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
 
 interface StaleItem {
@@ -260,30 +261,12 @@ export default function HorizonView() {
     const dest = key ? `${GROUP_LABELS[key]}${collapsed.has(key) ? "(畳んでいます)" : ""}` : undefined;
     void rescheduleTask(task, date, dest);
   };
-  // AI担当は各グループの末尾へ寄せる(人間がその場で動かせる行を上に。AIの分は報告と質問で関わる)
-  const aiLast = (a: ApiTask, b: ApiTask) => Number(a.assigneeType === "ai") - Number(b.assigneeType === "ai");
+  // 欄の中は、まず優先度の順(#1383。人間は優先度を「その日の優先度」として毎日付け直す)。
+  // 同じ優先度の中は、今日・明日は時刻のある物を先に、人間の行を AI の行より先に、など(components/horizonOrder.ts)
   for (const key of GROUP_ORDER) {
-    groups[key].sort(
-      (a, b) =>
-        aiLast(a, b) ||
-        (doDate(a) ?? "9999").localeCompare(doDate(b) ?? "9999") ||
-        (a.priority ?? 9) - (b.priority ?? 9)
-    );
+    const day = key === "today" ? today : key === "tomorrow" ? tomorrow : undefined;
+    groups[key] = sortHorizonGroup(key, groups[key], day);
   }
-  // 今日・明日は、その日に時刻のある物を開始の順に先頭へ並べる(9:30 の朝会が7件中6番目にあった)
-  const timeOn = (t: ApiTask, day: string) => (t.timeBlockStart?.startsWith(day) ? t.timeBlockStart : null);
-  for (const [key, day] of [["today", today], ["tomorrow", tomorrow]] as const) {
-    groups[key].sort((a, b) => {
-      const ta = timeOn(a, day);
-      const tb = timeOn(b, day);
-      if (ta && tb) return ta.localeCompare(tb);
-      return Number(!ta) - Number(!tb);
-    });
-  }
-  // 「日付なし」は古い順。放置された物ほど上に来て、沈まないようにする。
-  // Inbox(まだ決めていない物)は、決めた物の後ろに置く(決めた次の行動が埋もれない)
-  const inboxLast = (a: ApiTask, b: ApiTask) => Number(a.status === "inbox") - Number(b.status === "inbox");
-  groups.anytime.sort((a, b) => aiLast(a, b) || inboxLast(a, b) || a.createdAt.localeCompare(b.createdAt));
   // 浮上待ち = Backlogで予定日が未来(締切だけのBacklogは浮上しないので浮上待ちと呼ばない)
   const isSnoozed = (t: ApiTask) => t.status === "backlog" && !!t.scheduledDate && t.scheduledDate > today;
 
