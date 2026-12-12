@@ -141,6 +141,11 @@ export const PRIORITY_COLORS: Record<number, string> = {
   3: "var(--prio-3)",
 };
 
+/** 優先度の選択肢の名前。詳細・ホームと一覧の行・スマホの追加で、同じ名前を出す(#1365) */
+export const PRIORITY_LABELS: Record<number, string> = { 0: "P0 緊急", 1: "P1 高", 2: "P2 中", 3: "P3 低" };
+/** 優先度を外す選択肢の名前 */
+export const PRIORITY_NONE_LABEL = "P: なし";
+
 /** 履歴の「更新」に出す項目名。英語のキー名のまま見せない */
 export const FIELD_LABELS: Record<string, string> = {
   title: "タイトル",

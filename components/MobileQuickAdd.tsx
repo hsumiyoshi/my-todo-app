@@ -9,7 +9,7 @@ import MiniTimeline, { useDayBlocks } from "./MiniTimeline";
 import { ADD_STATUSES, QUICKADD_AT_EVENT, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { formatTime, shiftDate, toLocalDatetime, todayLocal } from "./TimelinePane";
 import { openTask } from "./taskActions";
-import { STATUS_LABELS, clientAliases } from "./types";
+import { PRIORITY_LABELS, STATUS_LABELS, clientAliases } from "./types";
 import { useAiSessions, aiOptionLabel } from "./useAiSessions";
 import { useLayer } from "./useLayer";
 
@@ -57,7 +57,6 @@ const EMPTY: Picks = {
 
 type Panel = "due" | "priority" | "project" | "tags" | "place" | null;
 
-const PRIORITY_LABELS: Record<number, string> = { 0: "P0 緊急", 1: "P1 高", 2: "P2 中", 3: "P3 低" };
 const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
 
 /** 「10/9(金)」の短い日付 */

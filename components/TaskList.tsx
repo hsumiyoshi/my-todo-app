@@ -205,7 +205,7 @@ export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDE
         patchTask(current.id, { status: next }, { label: `#${current.seq} の移動` });
       } else if (key === "1") {
         e.preventDefault();
-        // 優先度はP1フラグのトグルに簡素化(P0/P2/P3は詳細画面で)
+        // キーの「1」は P1 を付ける・外すだけ。P0〜P3 となしは、行の優先度チップ(#1365)か詳細で選ぶ
         patchTask(current.id, { priority: current.priority !== null ? null : 1 }, { label: `#${current.seq} の優先度` });
       } else if (key === "e" || key === "Enter") {
         e.preventDefault();

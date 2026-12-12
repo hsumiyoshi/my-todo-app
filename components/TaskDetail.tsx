@@ -52,7 +52,7 @@ import {
   readQueue,
   showToast,
 } from "./taskActions";
-import { actorInfo, describeRelease, describeUpdate, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { actorInfo, describeRelease, describeUpdate, PRIORITY_LABELS, PRIORITY_NONE_LABEL, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { todayLocal } from "./dates";
 import { echoedReportIds } from "@/lib/reportEcho";
 import TaskItemLink from "./TaskItemLink";
@@ -1621,11 +1621,12 @@ export default function TaskDetail({
         })()}
         <label className="meta-chip" title="優先度">
           <select value={form.priority} onChange={set("priority")}>
-            <option value="">P: なし</option>
-            <option value="0">P0 緊急</option>
-            <option value="1">P1 高</option>
-            <option value="2">P2 中</option>
-            <option value="3">P3 低</option>
+            <option value="">{PRIORITY_NONE_LABEL}</option>
+            {Object.entries(PRIORITY_LABELS).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>
         {/* 担当は「自分 / AI(どれでも) / 名指しのAI」から選ぶ(セッション名を文字で打たせない) */}
