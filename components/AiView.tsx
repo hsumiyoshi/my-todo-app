@@ -951,8 +951,8 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
   const text = m.text.replace(/^✅ 完了報告\n/, "").replace(/^🔙 差し戻し:\s*/, "");
   const long = !full && (text.length > 280 || text.split("\n").length > 8);
   const folded = long && !open;
-  const ai = actorInfo(m.actor).label;
   const secretary = useSecretaryName();
+  const ai = actorInfo(m.actor, secretary).label;
   const who =
     m.kind === "request"
       ? "あなたの依頼"

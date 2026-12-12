@@ -444,6 +444,10 @@ export default function CloneView() {
     ["まだ見ていない", "pending"],
   ];
 
+  // 呼び名の字の数は、サーバーと同じく NFKC にそろえて前後の空白を除き、絵文字も1字に数える(#1371)
+  const nameMax = state.nameMax ?? 12;
+  const nameLen = naming === null ? 0 : Array.from(naming.normalize("NFKC").trim()).length;
+  const nameOver = nameLen > nameMax;
   const growth = state.growth ?? [];
   const thisWeek = growth[0] ?? null;
   // 今週わかった事は、今週の物。まだ無ければ、いちばん新しい週の物
@@ -463,19 +467,21 @@ export default function CloneView() {
       </div>
       {naming !== null && (
         <div className="clone-name-form" role="group" aria-label="呼び名を変える">
-          <label htmlFor="clone-name-input">呼び名(窓・画面・札に出る名前。{state.nameMax ?? 12}字まで)</label>
+          <label htmlFor="clone-name-input">呼び名(窓・画面・札に出る名前。{nameMax}字まで)</label>
           <div className="clone-actions">
             <input
               id="clone-name-input"
               type="text"
               value={naming}
-              maxLength={state.nameMax ?? 12}
               onChange={(e) => setNaming(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing && naming.trim()) void rename();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && naming.trim() && !nameOver) void rename();
               }}
             />
-            <button type="button" className="btn small primary" disabled={busy === "name" || !naming.trim()} onClick={() => void rename()}>
+            <span className={`clone-count${nameOver ? " over" : ""}`}>
+              {nameLen}/{nameMax}
+            </span>
+            <button type="button" className="btn small primary" disabled={busy === "name" || !naming.trim() || nameOver} onClick={() => void rename()}>
               変える
             </button>
             <button type="button" className="btn small" onClick={() => setNaming(null)}>

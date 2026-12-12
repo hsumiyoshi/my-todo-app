@@ -17558,6 +17558,11 @@ span.three-title {
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
+/* 呼び名の字の数が上限を越えた時(#1371) */
+.clone-count.over {
+  color: var(--danger-strong);
+  font-weight: 600;
+}
 .clone-review {
   display: flex;
   flex-direction: column;

@@ -56,6 +56,7 @@ import { actorInfo, describeRelease, describeUpdate, PRIORITY_LABELS, PRIORITY_N
 import { todayLocal } from "./dates";
 import { echoedReportIds } from "@/lib/reportEcho";
 import TaskItemLink from "./TaskItemLink";
+import { useSecretaryName } from "./secretaryName";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -251,6 +252,8 @@ export default function TaskDetail({
   work?: boolean;
 }) {
   const router = useRouter();
+  // 秘書の書き込みとつつきは、秘書の呼び名で出す(#1371)
+  const secretary = useSecretaryName();
   // 一覧から渡されたデータで即描画し、履歴だけ後から取得する(モーダルの体感速度対策)
   const [task, setTask] = useState<ApiTask | null>(initial ?? null);
   const taskRef = useRef(task);
@@ -2164,7 +2167,7 @@ export default function TaskDetail({
             {comments
               .slice(0, commentLimit)
               .map((item) => {
-                const who = actorInfo(item.actor);
+                const who = actorInfo(item.actor, secretary);
                 const text = commentText(item);
                 return (
                   <div key={item.id} className={`comment-card ${who.kind}`}>
@@ -2195,7 +2198,7 @@ export default function TaskDetail({
             ?.filter((a) => a.action !== "comment")
             .slice(0, historyLimit)
             .map((item) => {
-              const who = actorInfo(item.actor);
+              const who = actorInfo(item.actor, secretary);
               return (
                 <div key={item.id} className="activity-item">
                   <span className={`actor-badge ${who.kind}`}>{who.label}</span>{" "}
