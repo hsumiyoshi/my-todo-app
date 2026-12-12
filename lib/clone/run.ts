@@ -822,7 +822,9 @@ export async function runHourlyDrafts(now = new Date()): Promise<CloneRun[]> {
  * - 人間が「今日はここまで」を押していない
  * - 答えていない質問が無い(窓には1つずつ出す。答えるか「今は答えない」を押すまで、足さない)
  * - 前の毎時の回が、6時間の内に失敗していない
- * - 今日はまだ質問の回が動いていない。動いた後でも、その回より新しい違い(下書きや判断と、人間が選んだ物の違い)があれば動く
+ * - 今日はまだ質問の回が動いていない。動いた後でも、次の時は動く
+ *   - その回で秘書が「まだ」と言った(答えた時に続ける回を始められなかった時と、「今は答えない」の後を拾う)
+ *   - その回より新しい違い(下書きや判断と、人間が選んだ物の違い)がある
  * - 聞く材料がある(決めたやりたい事・採った決まり・聞いていない違いの、どれか)
  */
 export function asksDue(now = new Date()): boolean {
@@ -830,7 +832,8 @@ export function asksDue(now = new Date()): boolean {
   if (openAskCount() > 0) return false;
   const last = lastActiveRun("asks");
   if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
-  if (last && tokyoDay(new Date(last.startedAt)) === tokyoDay(now) && !askDiffs(now).some((d) => d.at > last.startedAt)) return false;
+  const more = last?.status === "ok" && last.satisfied === false;
+  if (last && !more && tokyoDay(new Date(last.startedAt)) === tokyoDay(now) && !askDiffs(now).some((d) => d.at > last.startedAt)) return false;
   return asksHaveMaterial(now);
 }
 
