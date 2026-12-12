@@ -135,9 +135,23 @@ export function conversationForTurn(now = new Date(), promptHash: string | null 
   }
   const at = now.toISOString();
   const r = db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at, prompt_hash) VALUES (${at}, ${at}, ${promptHash}) RETURNING id`);
-  // 秘書長がアプリから出した札(#1348)で、まだ答えの無い物は、新しい話へ移す(閉じた話に残すと、画面から消える)
-  if (open) db.run(sql`UPDATE chat_proposals SET conversation_id = ${r!.id} WHERE conversation_id = ${open.id} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
+  // 前の話は、替えた話か、人間が「新しい話」で閉じた話(開いた話が無い時は、いちばん新しく閉じた話)
+  const prev = open ?? lastClosed();
+  if (prev) carryOver(prev.id, r!.id);
   return { id: r!.id, rolled };
+}
+
+/**
+ * 話が替わる時に、前の話から新しい話へ移す物(閉じた話に残すと、画面から消える)。
+ * - 秘書長がアプリから出した札(#1348。message_id = 0)で、まだ答えの無い物
+ * - 育ちの1行(#1371)のうち、人間が前の話で最後に書いた後に出した物(まだ話していない間に出た1行)。
+ *   1行は二度出さない(clone_growth_lines の key)ので、移さないと見えなくなる
+ */
+function carryOver(fromId: number, toId: number): void {
+  const db = getDb();
+  db.run(sql`UPDATE chat_proposals SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
+  const lastSaid = db.get<{ at: string | null }>(sql`SELECT max(created_at) AS at FROM chat_messages WHERE conversation_id = ${fromId} AND role = 'user' AND text IS NOT NULL`)?.at ?? "";
+  db.run(sql`UPDATE clone_growth_lines SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND created_at > ${lastSaid}`);
 }
 
 // ---- 発言 ----

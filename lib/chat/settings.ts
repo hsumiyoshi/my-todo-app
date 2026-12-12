@@ -87,6 +87,13 @@ export const SECRETARY_DEFAULT = "秘書";
 /** 呼び名の長さの上限(字。絵文字も1字に数える) */
 export const SECRETARY_NAME_MAX = 12;
 const NAME = "secretary_name";
+/** 質問の「今日はここまで」を押した日(日本時間の YYYY-MM-DD。lib/clone/asks.ts が読み書きする) */
+export const ASKS_STOP_KEY = "asks_stop_day";
+/**
+ * バックアップの写しに残してよい設定(秘密ではない物)。ほかの行(API の鍵と、入れた時刻など)は消す。
+ * 残す物を名指しにする(新しい設定を足した時に、黙って写しに残らないように)
+ */
+export const BACKUP_KEEP_SETTINGS: readonly string[] = [NAME, ASKS_STOP_KEY];
 
 /** 今の呼び名。入れていなければ「秘書」 */
 export function secretaryName(): string {
@@ -114,14 +121,15 @@ export function setSecretaryName(raw: unknown): string {
 }
 
 /**
- * バックアップの写し(VACUUM INTO で作ったファイル)から、受付の設定を消す。
+ * バックアップの写し(VACUUM INTO で作ったファイル)から、窓の設定のうち秘密の物(API の鍵など)を消す。
+ * 秘書の呼び名と「今日はここまで」の日(BACKUP_KEEP_SETTINGS)は、秘密ではないので残す(#1371)。
  * 消した行の跡がファイルに残らないよう、secure_delete を付けて消す
  */
 export function scrubChatSecrets(file: string): void {
   const db = new Database(file);
   try {
     db.pragma("secure_delete = ON");
-    db.exec("DELETE FROM chat_settings");
+    db.prepare(`DELETE FROM chat_settings WHERE key NOT IN (${BACKUP_KEEP_SETTINGS.map(() => "?").join(", ")})`).run(...BACKUP_KEEP_SETTINGS);
   } finally {
     db.close();
   }

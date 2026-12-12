@@ -19,7 +19,14 @@ export async function POST(req: NextRequest) {
   try {
     const kind = setChiefKind(body?.kind, body?.action);
     // 新しく任せた種類は、窓に育ちの1行を出す(#1371。通知は送らない)
-    if (body?.action === "enable") postGrowthLines();
+    // 任せた事は残っている。1行を出せなくても、失敗とは返さない(記録だけ残す)
+    if (body?.action === "enable") {
+      try {
+        postGrowthLines();
+      } catch (e) {
+        console.error("growth: post failed", e instanceof Error ? e.message : e);
+      }
+    }
     return NextResponse.json({ kind, state: cloneState() });
   } catch (e) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });

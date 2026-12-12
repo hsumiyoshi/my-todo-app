@@ -821,9 +821,10 @@ export async function runHourlyDrafts(now = new Date()): Promise<CloneRun[]> {
  * 次のどれも満たす時だけ動かす。
  * - 人間が「今日はここまで」を押していない
  * - 答えていない質問が無い(窓には1つずつ出す。答えるか「今は答えない」を押すまで、足さない)
- * - 前の毎時の回が、6時間の内に失敗していない
+ * - 前の質問の回(毎時・続けて・ボタン)が、6時間の内に失敗していない
  * - 今日はまだ質問の回が動いていない。動いた後でも、次の時は動く
  *   - その回で秘書が「まだ」と言った(答えた時に続ける回を始められなかった時と、「今は答えない」の後を拾う)
+ *   - その回が失敗して、6時間たった(同じ日でも試し直す)
  *   - その回より新しい違い(下書きや判断と、人間が選んだ物の違い)がある
  * - 聞く材料がある(決めたやりたい事・採った決まり・聞いていない違いの、どれか)
  */
@@ -832,7 +833,8 @@ export function asksDue(now = new Date()): boolean {
   if (openAskCount() > 0) return false;
   const last = lastActiveRun("asks");
   if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
-  const more = last?.status === "ok" && last.satisfied === false;
+  // 失敗の後は、6時間たてば同じ日でも試し直す(上で6時間の内は止めた)
+  const more = (last?.status === "ok" && last.satisfied === false) || last?.status === "failed";
   if (last && !more && tokyoDay(new Date(last.startedAt)) === tokyoDay(now) && !askDiffs(now).some((d) => d.at > last.startedAt)) return false;
   return asksHaveMaterial(now);
 }
@@ -873,10 +875,12 @@ export function asksContinue(now = new Date()): boolean {
 
 /**
  * 人間が質問に答えた時に呼ぶ(app/api/clone/asks/[id])。続ける時は、次の質問の回を後ろで動かし始め、true を返す(待たない)。
+ * テストの中と CLONE_AUTO=off の時は、自分からは動かない(毎時の確かめと同じ。evenInTests で動かせる)。
  * 鍵が無い・費用の上限に近い時は動かさず、止めた記録を24時間に1つだけ残す。ほかの回が動いている時は続けない
  * (動いている回が終わった後の、毎時の確かめにも任せない。人間が次に答えた時に、また確かめる)
  */
-export function kickAsksChain(now = new Date()): boolean {
+export function kickAsksChain(now = new Date(), opts: { evenInTests?: boolean } = {}): boolean {
+  if (autoOff() && !opts.evenInTests) return false;
   if (!asksChainDue(now)) return false;
   if (g.__cloneWeekly || g.__cloneHourly || g.__cloneChain || runningRun(now)) return false;
   const skip = skipReason(now);

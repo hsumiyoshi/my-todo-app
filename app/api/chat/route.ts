@@ -17,7 +17,12 @@ export async function GET(req: NextRequest) {
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (actor !== "human") return NextResponse.json({ error: "forbidden" }, { status: 403 });
   // 育ちの1行(#1371)。合った割合が上がった週と、新しく任された種類を、窓を開いた時に出す(まだ出していない物だけ)
-  postGrowthLines();
+  // 出せなくても、窓は読めるようにする(毎時の仕事と同じく、記録だけ残す)
+  try {
+    postGrowthLines();
+  } catch (e) {
+    console.error("growth: post failed", e instanceof Error ? e.message : e);
+  }
   return NextResponse.json(chatState());
 }
 

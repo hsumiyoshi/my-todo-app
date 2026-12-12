@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS chat_images (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_images_msg ON chat_images(message_id, position);
--- 受付の設定(画面で入れた API の鍵など)。バックアップの写しからは消す(app/api/backup)
+-- 窓の設定(画面で入れた API の鍵・秘書の呼び名・質問の今日はここまで)。バックアップの写しからは、鍵など秘密の行を消す(app/api/backup。残す物は lib/chat/settings.ts の BACKUP_KEEP_SETTINGS)
 CREATE TABLE IF NOT EXISTS chat_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL

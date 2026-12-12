@@ -16,7 +16,7 @@ import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
-import { chatSetting, putChatSetting } from "../chat/settings";
+import { ASKS_STOP_KEY, chatSetting, putChatSetting } from "../chat/settings";
 import { tokyoDay } from "../chat/time";
 import { hasSecret, HUMAN_NOTE_TEXT_MAX } from "./chiefRules";
 import { addHumanNote, clipLine, hasMoney, listNotes, listWants, oneLine, wantKey } from "./store";
@@ -27,7 +27,7 @@ export const ASKS_OPEN_MAX = 3;
 /** 秘書の画面に出す「この24時間に作った数」の長さ(ミリ秒)。数えるだけで、止めには使わない */
 export const ASKS_DAY_MS = 24 * 3_600_000;
 /** 「今日はここまで」を押した日(日本時間の YYYY-MM-DD)を置く設定の名前 */
-const STOP_KEY = "asks_stop_day";
+const STOP_KEY = ASKS_STOP_KEY;
 /** 質問の文・選択肢・聞く訳・答えの長さの上限(字) */
 export const ASK_TEXT_MAX = 200;
 export const ASK_OPTION_MAX = 40;
