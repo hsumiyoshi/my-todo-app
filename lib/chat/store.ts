@@ -25,6 +25,7 @@ import { STATUS_LABEL_JA } from "../labels";
 import { addComment, createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
 import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
 import { findSkill, saveSkillByName, type Skill } from "./skills";
+import { movesToTodo } from "@/components/handOver";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
@@ -320,6 +321,10 @@ export function applyChange(id: number, now = new Date()): Task {
         patch.assigneeId = aiId ?? "";
       }
     }
+    // AI に渡す時は、Inbox と Backlog を Todo へ移す(送って AI に渡すと同じ。AI は Todo の物だけを拾う。34回目のレビュー)。
+    // 札が状態も決めている時は、札のとおりにする
+    if (patch.assigneeType === "ai" && patch.status === undefined && movesToTodo(current.status))
+      patch.status = "todo";
     let task = current;
     if (Object.keys(patch).length) task = updateTask(current.id, patch, "human") ?? current;
     if (p.description) addComment(current.id, p.description, "human");
