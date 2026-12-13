@@ -282,6 +282,9 @@ export function buildChange(task: Task, req: ChangeRequest): ChangeProposal {
   push("due_date", "期限", task.dueDate, req.due_date, dateText);
   const cur = task.assigneeType === "ai" && !Object.values(ASSIGNEES).includes(task.assigneeId as never) ? null : assigneeOf(task);
   push("assignee", "担当", cur, req.assignee, (v) => (v ? assigneeLabel(v) : "その他の AI"));
+  // AI に渡す札は、Inbox と Backlog を Todo へ移すと札に見せる(押した時の決まりは applyChange。34回目のレビュー)
+  if (req.status === undefined && req.assignee && ASSIGNEES[req.assignee] && lines.some((l) => l.field === "assignee") && movesToTodo(task.status))
+    push("status", "状態", task.status, "todo", statusText);
   push("estimate_min", "見積もり", hasEstimate(task) ? String(task.estimateMin) : null, req.estimate_min === undefined ? undefined : String(req.estimate_min), minText);
   const comment = req.comment?.trim() || null;
   if (lines.length === 0 && !comment) throw new ValidationError(`#${task.seq} で変わる所がありません`);
