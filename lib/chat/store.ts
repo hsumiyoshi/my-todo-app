@@ -25,6 +25,7 @@ import { STATUS_LABEL_JA } from "../labels";
 import { addComment, createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
 import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
 import { findSkill, saveSkillByName, type Skill } from "./skills";
+import { movesToTodo } from "@/components/handOver";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
@@ -281,6 +282,9 @@ export function buildChange(task: Task, req: ChangeRequest): ChangeProposal {
   push("due_date", "期限", task.dueDate, req.due_date, dateText);
   const cur = task.assigneeType === "ai" && !Object.values(ASSIGNEES).includes(task.assigneeId as never) ? null : assigneeOf(task);
   push("assignee", "担当", cur, req.assignee, (v) => (v ? assigneeLabel(v) : "その他の AI"));
+  // AI に渡す札は、Inbox と Backlog を Todo へ移すと札に見せる(押した時の決まりは applyChange。34回目のレビュー)
+  if (req.status === undefined && req.assignee && ASSIGNEES[req.assignee] && lines.some((l) => l.field === "assignee") && movesToTodo(task.status))
+    push("status", "状態", task.status, "todo", statusText);
   push("estimate_min", "見積もり", hasEstimate(task) ? String(task.estimateMin) : null, req.estimate_min === undefined ? undefined : String(req.estimate_min), minText);
   const comment = req.comment?.trim() || null;
   if (lines.length === 0 && !comment) throw new ValidationError(`#${task.seq} で変わる所がありません`);
@@ -320,6 +324,10 @@ export function applyChange(id: number, now = new Date()): Task {
         patch.assigneeId = aiId ?? "";
       }
     }
+    // AI に渡す時は、Inbox と Backlog を Todo へ移す(送って AI に渡すと同じ。AI は Todo の物だけを拾う。34回目のレビュー)。
+    // 札が状態も決めている時は、札のとおりにする
+    if (patch.assigneeType === "ai" && patch.status === undefined && movesToTodo(current.status))
+      patch.status = "todo";
     let task = current;
     if (Object.keys(patch).length) task = updateTask(current.id, patch, "human") ?? current;
     if (p.description) addComment(current.id, p.description, "human");

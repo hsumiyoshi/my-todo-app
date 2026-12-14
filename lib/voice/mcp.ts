@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { createMcpHandler } from "mcp-handler";
-import { canReadVoice, NO_VOICE_ACCESS } from "./access";
-import { addDigest, digestContext, getConversation, markProcessed, pendingConversations, searchConversations } from "./store";
+import { canReadVoice, isVoiceReader, NO_VOICE_ACCESS, VOICE_READ_DAYS, VOICE_READ_ONLY, voiceReadFrom, voiceTooOld } from "./access";
+import { addDigest, digestContext, getConversation, jstDay, markProcessed, pendingConversations, searchConversations } from "./store";
 import { HANDOFF_MAX, MAX_LEN } from "./model";
 import { addHandoff, handoffsOf, readHandoffs } from "./handoff";
 import { lessonsFor } from "../aiChanges";
@@ -10,6 +10,7 @@ import { lessonsFor } from "../aiChanges";
  * 聞き取り(#398)の MCP の道具。区切れた会話の全文を読み、要約を残す。
  * 読めるのは名指しのAIだけ(lib/voice/access.ts)。やることの起票は create_task、行事や約束の日は add_day_note を使う。
  * 要約した後も voice_search・voice_get で読み直せる(#398 の C)。1日・1週のまとめは voice_add_digest で残す(#398 の E)
+ * 記録庫の週の報告を書く事業AI(と作業用の子)は、voice_search・voice_get・voice_digest_context で直近の会話を読むだけ(#1422)
  */
 
 type McpServer = Parameters<Parameters<typeof createMcpHandler>[0]>[0];
@@ -25,11 +26,25 @@ const fail = (err: unknown) => ({
 });
 
 export function registerVoiceTools(server: McpServer, ctx: Context) {
+  /** 読み書きできるAI(聞き取りAI・プライベートAI)だけ。読むだけのAIには、そう断る */
   const allowed = () => {
     const actor = ctx.actor();
-    if (!canReadVoice(actor)) throw new Error(NO_VOICE_ACCESS);
+    if (!canReadVoice(actor)) throw new Error(isVoiceReader(actor) ? VOICE_READ_ONLY : NO_VOICE_ACCESS);
     return actor;
   };
+  /**
+   * 読む道具(探す・1件読む・まとめの材料)。読むだけのAI(#1422)には、読める最初の日を返す。
+   * 読み書きできるAIは undefined(日の線なし)
+   */
+  const readable = (): string | undefined => {
+    const actor = ctx.actor();
+    if (canReadVoice(actor)) return undefined;
+    if (isVoiceReader(actor)) return voiceReadFrom();
+    throw new Error(NO_VOICE_ACCESS);
+  };
+  const READER_NOTE =
+    `記録庫の週の報告を書く事業AI(と作業用の子)も、直近${VOICE_READ_DAYS}日に録った会話を読める(#1422)。` +
+    "会話の文をそのまま写さず、傾向と仮説で書く。家族やほかの人が何を言ったかまでは書かない。番号・パスワード・病名・金額は書かない。話しただけの事を決めた事として扱わない。中身をリポジトリ・検索の言葉に写さない";
 
   server.registerTool(
     "voice_pending",
@@ -76,7 +91,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_search",
     {
       description:
-        "聞き取り(#398)の会話を探す(要約した後の会話も含む)。q は空白で区切った言葉が全部入る物(題名・要約・全文のどこか)。from・to は日本時間の YYYY-MM-DD(両端を含む)。kept=true なら人間が「残す」にした会話だけ。新しい順に、題名・要約・当たった所(hits)を返す。全文は voice_get で1件ずつ読む。人間に「先週Aさんと何を話した?」と聞かれた時に使う",
+        "聞き取り(#398)の会話を探す(要約した後の会話も含む)。q は空白で区切った言葉が全部入る物(題名・要約・全文のどこか)。from・to は日本時間の YYYY-MM-DD(両端を含む)。kept=true なら人間が「残す」にした会話だけ。新しい順に、題名・要約・当たった所(hits)を返す。全文は voice_get で1件ずつ読む。人間に「先週Aさんと何を話した?」と聞かれた時に使う。readableFrom があれば、読める最初の日(読むだけのAI)。" + READER_NOTE,
       inputSchema: {
         q: z.string().max(100).optional(),
         from: z.string().optional(),
@@ -87,8 +102,9 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     },
     async ({ q, from, to, kept, limit }) => {
       try {
-        allowed();
-        return ok({ conversations: searchConversations({ q, from, to, kept, limit: limit ?? 20 }) });
+        const since = readable();
+        const conversations = searchConversations({ q, from, to, kept, limit: limit ?? 20, since });
+        return ok(since ? { conversations, readableFrom: since } : { conversations });
       } catch (e) {
         return fail(e);
       }
@@ -98,14 +114,15 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
   server.registerTool(
     "voice_get",
     {
-      description: "聞き取りの会話1件を、全文(segments)ごと読む。id は voice_search や voice_pending の結果にある。omi は、この会話の Omi の要約(#813。0件か1件)。mergedInto があれば、Omi の会話に取り込んだ下書きなので、その id を読む(#1131)",
+      description: "聞き取りの会話1件を、全文(segments)ごと読む。id は voice_search や voice_pending の結果にある。omi は、この会話の Omi の要約(#813。0件か1件)。mergedInto があれば、Omi の会話に取り込んだ下書きなので、その id を読む(#1131)。" + READER_NOTE,
       inputSchema: { id: z.number().int() },
     },
     async ({ id }) => {
       try {
-        allowed();
+        const since = readable();
         const c = getConversation(id);
         if (!c) throw new Error("会話が見つかりません");
+        if (since && jstDay(c.startedAt) < since) throw new Error(voiceTooOld(since));
         return ok({ conversation: c });
       } catch (e) {
         return fail(e);
@@ -117,15 +134,17 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_digest_context",
     {
       description:
-        "1日のまとめ(kind=day、period_start はその日)・1週の振り返り(kind=week、period_start は月曜)・記録庫に渡す週の要点(kind=share、period_start は月曜。#1203)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある。kind=day では、その日の持ち場ごとの引き継ぎ(handoffs の business=事業AIへ・dev=開発AIへ)も返す。1日のまとめを書いたら、voice_add_handoff で引き継ぎも書く(#1202)",
+        "1日のまとめ(kind=day、period_start はその日)・1週の振り返り(kind=week、period_start は月曜)・記録庫に渡す週の要点(kind=share、period_start は月曜。#1203)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある。kind=day では、その日の持ち場ごとの引き継ぎ(handoffs の business=事業AIへ・dev=開発AIへ)も返す。1日のまとめを書いたら、voice_add_handoff で引き継ぎも書く(#1202)。" +
+        `読むだけのAI(#1422)は、期間の始まりが直近${VOICE_READ_DAYS}日の中にある物だけ読める。引き継ぎは付かない(自分宛ては voice_handoff で読む)。` + READER_NOTE,
       inputSchema: { kind: z.enum(["day", "week", "share"]), period_start: z.string() },
     },
     async ({ kind, period_start }) => {
       try {
-        allowed();
-        const context = digestContext(kind, period_start);
-        // 1日のまとめには、その日の持ち場ごとの引き継ぎ(#1202 その2)も添える。書いた後に読み直せるように
-        return ok(kind === "day" ? { ...context, handoffs: handoffsOf(context.periodStart) } : context);
+        const since = readable();
+        const context = digestContext(kind, period_start, undefined, since);
+        // 1日のまとめには、その日の持ち場ごとの引き継ぎ(#1202 その2)も添える。書いた後に読み直せるように。
+        // 読むだけのAIには付けない(引き継ぎは、宛先の AI が自分宛ての分だけ読む)
+        return ok(kind === "day" && !since ? { ...context, handoffs: handoffsOf(context.periodStart) } : context);
       } catch (e) {
         return fail(e);
       }
