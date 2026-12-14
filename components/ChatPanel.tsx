@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
 import type { ChatPlace } from "./chatPlace";
-import CommentBody from "./CommentBody";
+import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import { PhotoButton, PhotoThumbs, pastePhotos, usePhotoPicks } from "./PhotoPicks";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
@@ -112,13 +112,14 @@ type ChatItem =
     };
 /** 秘書長の振り分けと順番の札の答え(#1348)。direct は任されて秘書長が当てた、wrong はその後に人間が「違う」で戻した */
 type ChiefOutcome = "used" | "edited" | "differed" | "direct" | "wrong";
-/** 秘書長からの質問(#1336。lib/clone/asks.ts の Ask) */
+/** 秘書長からの質問(#1336。lib/clone/asks.ts の Ask)。refs は文の中のタスクの番号の題名と ID(#1429) */
 interface AskView {
   id: number;
   text: string;
   options: string[];
   why: string;
   createdAt: string;
+  refs?: Record<string, { id: string; title: string }>;
 }
 /** 見積もりの札(#1245)の1行。result は押した後だけ入る */
 interface EstimateRowView {
@@ -1215,8 +1216,13 @@ function AskItem({
   const over = chars(text) > max;
   return (
     <li className="ai-chat-ask" data-ask={ask.id}>
-      <div className="ai-chat-ask-text">{ask.text}</div>
-      <div className="ai-chat-ask-why">聞く訳: {ask.why}</div>
+      {/* 文の中のタスクの番号は、押すとそのタスクが開く。横に短い題名も出す(#1429) */}
+      <div className="ai-chat-ask-text">
+        <TextWithTaskRefs text={ask.text} refs={ask.refs} />
+      </div>
+      <div className="ai-chat-ask-why">
+        聞く訳: <TextWithTaskRefs text={ask.why} refs={ask.refs} />
+      </div>
       {ask.options.length > 0 && (
         <div className="ai-chat-ask-options" role="group" aria-label="選択肢">
           {ask.options.map((o) => (

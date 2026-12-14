@@ -4,7 +4,7 @@ import React from "react";
 import CopyButton from "./CopyButton";
 import ExternalLink from "./ExternalLink";
 import TaskRefLink from "./TaskRefLink";
-import { isTaskRefAt, splitTaskRefs } from "@/lib/taskRefs";
+import { isTaskRefAt, shortRefTitle, splitTaskRefs, titleWrittenNear } from "@/lib/taskRefs";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 
 /**
@@ -25,13 +25,28 @@ export function safeHref(url: string): string | null {
   return null;
 }
 
-/** 飾りの無い文(質問の文・報告の頭)の中の、タスクの番号だけをリンクにする(#633) */
-export function TextWithTaskRefs({ text }: { text: string }) {
+/**
+ * 飾りの無い文(質問の文・報告の頭)の中の、タスクの番号だけをリンクにする(#633)。
+ * refs(番号 → 題名と ID)があれば、番号の横に短い題名も出す(#1429)。人間は番号だけでは中身を思い出せないため。
+ * 文に題名がもう書いてある所(番号のすぐ後の「…」・すぐ前の「…」)には、重ねて出さない
+ */
+export function TextWithTaskRefs({ text, refs }: { text: string; refs?: Record<string, { id: string; title: string }> }) {
+  const parts = splitTaskRefs(hideAttachmentHint(text));
   return (
     <>
-      {splitTaskRefs(hideAttachmentHint(text)).map((part, i) =>
-        part.seq === null ? <React.Fragment key={i}>{part.text}</React.Fragment> : <TaskRefLink key={i} seq={part.seq} />
-      )}
+      {parts.map((part, i) => {
+        if (part.seq === null) return <React.Fragment key={i}>{part.text}</React.Fragment>;
+        const ref = refs?.[String(part.seq)];
+        const before = i > 0 ? parts[i - 1].text : "";
+        const after = i + 1 < parts.length ? parts[i + 1].text : "";
+        if (!ref || titleWrittenNear(before, after)) return <TaskRefLink key={i} seq={part.seq} id={ref?.id} />;
+        return (
+          <TaskRefLink key={i} seq={part.seq} id={ref.id}>
+            #{part.seq}
+            <span className="task-ref-title">「{shortRefTitle(ref.title)}」</span>
+          </TaskRefLink>
+        );
+      })}
     </>
   );
 }

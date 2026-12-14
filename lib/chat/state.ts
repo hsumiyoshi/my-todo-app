@@ -9,6 +9,7 @@ import { CHAT_MODEL, liveTurn } from "./turn";
 import { JUDGE_ANSWER_MAX } from "./chief";
 import { ASK_LIMITS } from "../clone/asks";
 import { asksBox } from "../clone/run";
+import { withRefTitles } from "../taskRefTitles";
 
 export function chatState(now = new Date()) {
   const live = liveTurn();
@@ -25,10 +26,10 @@ export function chatState(now = new Date()) {
     skillLimits: { name: SKILL_NAME_MAX, steps: SKILL_STEPS_MAX, max: SKILL_MAX },
     /**
      * 秘書からの質問(#1336・#1371): 窓の上に出す質問(1つずつ)と、欄の様子(今日はここまで・考えている・今はこれで十分・費用で止めている)、
-     * 答えの長さの上限
+     * 答えの長さの上限。質問の文の中のタスクの番号には、題名と ID を添える(refs。#1429)
      */
     chief: {
-      asks: box.asks,
+      asks: withRefTitles(box.asks),
       box: { stoppedToday: box.stoppedToday, thinking: box.thinking, done: box.done, stop: box.stop },
       limits: { askAnswer: ASK_LIMITS.answer, judgeAnswer: JUDGE_ANSWER_MAX },
     },
