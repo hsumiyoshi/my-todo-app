@@ -3561,6 +3561,19 @@ const MUTANTS = [
   ["lib/voice/mcp.ts", "jstDay(c.startedAt) < since", "c.startedAt.slice(0, 10) < since", "#1422: 1件読む時の日の線を世界標準時の日付で比べる"],
   ["lib/voice/mcp.ts", "digestContext(kind, period_start, undefined, since)", "digestContext(kind, period_start)", "#1422: まとめの材料で日の線を渡さない"],
   ["lib/voice/mcp.ts", "kind === \"day\" && !since ?", "kind === \"day\" ?", "#1422: 読むだけのAIに、ほかの宛先の引き継ぎを読ませる"],
+  ["lib/taskRefs.ts", "return chars.length > max ?", "return chars.length >= max ?", "#1429: ちょうど20字の題名も切る"],
+  ["lib/taskRefs.ts", "const t = title.replace(/\\s+/g, \" \").trim();", "const t = title.trim();", "#1429: 題名の中の空白・改行をまとめない"],
+  ["lib/taskRefs.ts", "const chars = Array.from(t);", "const chars = t.split(\"\");", "#1429: 絵文字を途中で切る"],
+  ["lib/taskRefs.ts", "return /^\\s*[「『]/.test(after) || /[」』]\\s*[(（]?\\s*$/.test(before);", "return /[」』]\\s*[(（]?\\s*$/.test(before);", "#1429: 番号のすぐ後の「…」を題名と見ない"],
+  ["lib/taskRefs.ts", "/[」』]\\s*[(（]?\\s*$/.test(before)", "/[」』]\\s*$/.test(before)", "#1429: 「題名」(#番号) の形を題名と見ない"],
+  ["lib/taskRefTitles.ts", "inArray(tasks.seq, seqs.slice(0, REF_TITLES_MAX))", "inArray(tasks.seq, seqs.slice(0, 1))", "#1429: 最初の番号の題名しか引かない"],
+  ["lib/taskRefTitles.ts", "for (const p of [...splitTaskRefs(a.text), ...splitTaskRefs(a.why)]) {", "for (const p of splitTaskRefs(a.text)) {", "#1429: 聞く訳の番号に題名を添えない"],
+  ["lib/taskRefTitles.ts", "    return { ...a, refs };", "    return { ...a, refs: all };", "#1429: ほかの質問の番号の題名も添える"],
+  ["lib/chat/state.ts", "asks: withRefTitles(box.asks),", "asks: box.asks,", "#1429: 窓の口が番号の題名を添えない"],
+  ["app/api/clone/asks/route.ts", "const asks = withRefTitles(visibleOpenAsks());", "const asks = visibleOpenAsks();", "#1429: 質問の口が番号の題名を添えない"],
+  ["components/CommentBody.tsx", "if (!ref || titleWrittenNear(before, after)) return", "if (!ref) return", "#1429: 文に題名がある番号にも、題名を重ねる"],
+  ["components/CommentBody.tsx", "「{shortRefTitle(ref.title)}」", "「{ref.title}」", "#1429: 長い題名を切らずに出す"],
+  ["components/CommentBody.tsx", "const after = i + 1 < parts.length ? parts[i + 1].text : \"\";", "const after = \"\";", "#1429: 番号の後ろの文を見ない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

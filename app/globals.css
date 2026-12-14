@@ -17965,3 +17965,9 @@ span.three-title {
   color: var(--warning-text);
   font-weight: 600;
 }
+
+/* ===== #1429: 秘書からの質問の中のタスクの番号に添える、短い題名。番号と一緒に押せる ===== */
+.task-ref-title {
+  font-weight: 400;
+  color: var(--text-2);
+}

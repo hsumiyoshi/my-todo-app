@@ -14,6 +14,24 @@ const PR_BEFORE = /(?:PR|pr|Pr|pull request|pull\/|プルリク|プルリクエ�
 
 export type RefPart = { seq: null; text: string } | { seq: number; text: string };
 
+/** 番号の横に出す題名の長さ(字)。長い題名は切って「…」を付ける(#1429) */
+export const REF_TITLE_SHOW = 20;
+
+/** 番号の横に出す、短い題名 */
+export function shortRefTitle(title: string, max = REF_TITLE_SHOW): string {
+  const t = title.replace(/\s+/g, " ").trim();
+  const chars = Array.from(t);
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : t;
+}
+
+/**
+ * 番号のすぐ後ろ(か、すぐ前)に、もう題名が書いてあるか(#1429)。
+ * 「#952「チャットが繋がらない」」「「チャットが繋がらない」(#952)」の形は、題名を重ねて出さない
+ */
+export function titleWrittenNear(before: string, after: string): boolean {
+  return /^\s*[「『]/.test(after) || /[」』]\s*[(（]?\s*$/.test(before);
+}
+
 /** index の位置の「#数字」が、タスクの番号か */
 export function isTaskRefAt(text: string, index: number): boolean {
   const before = index > 0 ? text[index - 1] : "";
