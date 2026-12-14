@@ -4,6 +4,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { safeEqual } from "../auth";
 import { ValidationError } from "../tasks";
 import { getVoiceDb } from "./db";
+import { voiceTooOld } from "./access";
 import { parseOmiConversation, storeOmiConversation, type StoreResult } from "./omiConversation";
 import {
   DIGEST_LABELS,
@@ -482,11 +483,14 @@ export interface SearchInput {
   to?: unknown;
   kept?: unknown;
   limit?: number;
+  /** 読むだけのAI(#1422)が読める最初の日(日本時間)。これより前に録った会話は出さない */
+  since?: string;
 }
 
 /**
  * 会話を探す。q は空白で区切った言葉が全部入る物(題名・要約・全文のどこか)。from〜to は日本時間の日付(両端を含む)。
- * kept=true なら「残す」にした会話だけ。録った時刻の新しい順。Omi の会話に取り込んだ下書きは出さない
+ * kept=true なら「残す」にした会話だけ。録った時刻の新しい順。Omi の会話に取り込んだ下書きは出さない。
+ * since があれば、その日より前に録った会話は出さない(読むだけのAI。#1422)
  */
 export function searchConversations(input: SearchInput, now = new Date()): VoiceConversation[] {
   closeIdle(now);
@@ -505,6 +509,7 @@ export function searchConversations(input: SearchInput, now = new Date()): Voice
   if (from) conds.push(sql`c.started_at >= ${dayStart(from)}`);
   if (to) conds.push(sql`c.started_at < ${dayStart(addDays(to, 1))}`);
   if (input.kept === true) conds.push(sql`c.keep = 1`);
+  if (input.since) conds.push(sql`c.started_at >= ${dayStart(input.since)}`);
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
   const rows = getVoiceDb().all<ConvRow>(
     sql`SELECT c.* FROM voice_conversations c WHERE ${sql.join(conds, sql` AND `)} ORDER BY c.started_at DESC, c.id DESC LIMIT ${limit}`
@@ -561,10 +566,12 @@ export function shareProblem(text: string): string | null {
 
 /**
  * まとめを書く材料。期間に始まった会話の題名・要約・起票の数(全文は付けない。要る時は voice_get で読む)。
- * week なら、その週の1日のまとめも付ける。もう書いたまとめがあれば existing に入る
+ * week なら、その週の1日のまとめも付ける。もう書いたまとめがあれば existing に入る。
+ * since があれば、期間がその日から始まる物だけを読める(読むだけのAI。#1422)
  */
-export function digestContext(kind: unknown, start: unknown, now = new Date()) {
+export function digestContext(kind: unknown, start: unknown, now = new Date(), since?: string) {
   const p = periodOf(kind, start);
+  if (since && p.start < since) throw new ValidationError(voiceTooOld(since));
   const conversations = searchConversations({ from: p.start, to: p.end, limit: 200 }, now).map((c) => ({
     id: c.id,
     state: c.state,

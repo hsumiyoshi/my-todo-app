@@ -244,7 +244,7 @@ test("残す: 残す会話のバックアップの写しに、その会話の Om
   }
 });
 
-test("MCP: 聞き取りAIは、Omi の会話を全文と要約つきで読める。ほかのAIは今のまま読めない", async () => {
+test("MCP: 聞き取りAIは、Omi の会話を全文と要約つきで読める。開発AIは読めない", async () => {
   reset();
   const id = receiveOmiConversation(memory("omi-mcp", 0, 60, { title: "MCP の要約" }), at(100)).id!;
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>>();
@@ -264,9 +264,8 @@ test("MCP: 聞き取りAIは、Omi の会話を全文と要約つきで読める
   );
   const got = JSON.parse((await call("ai:claude-code:private", "voice_get", { id })).content[0].text) as { conversation: { omi: unknown[] } };
   assert.equal(got.conversation.omi.length, 1);
-  for (const actor of ["ai:claude-code:app-dev", "ai:claude-code:haruki"]) {
-    assert.ok((await call(actor, "voice_get", { id })).isError, `${actor} は読めない`);
-  }
+  // 事業AI は、記録庫の週の報告のために直近14日の会話を読むだけになった(#1422。tests/voice1422.test.ts)
+  assert.ok((await call("ai:claude-code:app-dev", "voice_get", { id })).isError, "開発AIは読めない");
   // 聞き取りAIの要約は今のまま残せる(やる事を拾う働きを残す)
   const done = markProcessed(id, { title: "AI の題名", summary: "AI の要約" }, "ai:claude-code:voice");
   assert.equal(done.summary, "AI の要約");

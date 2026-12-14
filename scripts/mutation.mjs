@@ -3546,6 +3546,21 @@ const MUTANTS = [
   ["lib/chat/settings.ts", "[\\x21-\\x7e]{20,300}", "[\\x21-\\x7e]{1,300}", "34QA: 短すぎる鍵を受ける"],
   ["components/horizonOrder.ts", "return list.sort((a, b) => prio(a) - prio(b) || aiLast(a, b) || inboxLast(a, b) || byCreated(a, b));", "return list.sort((a, b) => aiLast(a, b) || prio(a) - prio(b) || inboxLast(a, b) || byCreated(a, b));", "34QA: 日付なしの欄で AI を優先度より先に後ろへ回す"],
   ["components/horizonOrder.ts", "  return list.sort((a, b) => prio(a) - prio(b) || aiLast(a, b) || byDoDate(a, b) || byCreated(a, b));", "  return list.sort((a, b) => aiLast(a, b) || prio(a) - prio(b) || byDoDate(a, b) || byCreated(a, b));", "34QA: 週などの欄で AI を優先度より先に後ろへ回す"],
+  ["lib/voice/access.ts", "return VOICE_READERS.some((name) => actor === name || actor.startsWith(`${name}-`));", "return VOICE_READERS.some((name) => actor.startsWith(name));", "#1422: 似た名前(harukix)も読むだけのAIにする"],
+  ["lib/voice/access.ts", "- (VOICE_READ_DAYS - 1) * 86_400_000", "- VOICE_READ_DAYS * 86_400_000", "#1422: 日の線を1日広げる"],
+  ["lib/voice/access.ts", "d.toLocaleDateString(\"sv-SE\", { timeZone: \"Asia/Tokyo\" })", "d.toISOString().slice(0, 10)", "#1422: 日の線を世界標準時の日付で数える"],
+  ["lib/voice/store.ts", "  if (input.since) conds.push(sql`c.started_at >= ${dayStart(input.since)}`);\n", "", "#1422: 探す時に日の線を効かせない"],
+  ["lib/voice/store.ts", "c.started_at >= ${dayStart(input.since)}", "c.started_at > ${dayStart(input.since)}", "#1422: 読める最初の日の0時に録った会話を出さない"],
+  ["lib/voice/store.ts", "if (since && p.start < since)", "if (since && p.end < since)", "#1422: 線をまたぐ週のまとめの材料を読ませる"],
+  ["lib/voice/mcp.ts", "if (!canReadVoice(actor)) throw new Error(isVoiceReader(actor) ? VOICE_READ_ONLY : NO_VOICE_ACCESS);", "if (!canReadVoice(actor) && !isVoiceReader(actor)) throw new Error(NO_VOICE_ACCESS);", "#1422: 読むだけのAIに要約・まとめ・引き継ぎを書かせる"],
+  ["lib/voice/mcp.ts", "if (isVoiceReader(actor)) return voiceReadFrom();", "if (isVoiceReader(actor)) return undefined;", "#1422: 読むだけのAIに日の線を付けない"],
+  ["lib/voice/mcp.ts", "    if (isVoiceReader(actor)) return voiceReadFrom();\n", "", "#1422: 読むだけのAIを読む道具でも断る"],
+  ["lib/voice/mcp.ts", "return ok(since ? { conversations, readableFrom: since } : { conversations });", "return ok({ conversations });", "#1422: 読める最初の日を返さない"],
+  ["lib/voice/mcp.ts", "limit: limit ?? 20, since });", "limit: limit ?? 20 });", "#1422: 探す道具で日の線を渡さない"],
+  ["lib/voice/mcp.ts", "        if (since && jstDay(c.startedAt) < since) throw new Error(voiceTooOld(since));\n", "", "#1422: 古い会話の全文を読ませる"],
+  ["lib/voice/mcp.ts", "jstDay(c.startedAt) < since", "c.startedAt.slice(0, 10) < since", "#1422: 1件読む時の日の線を世界標準時の日付で比べる"],
+  ["lib/voice/mcp.ts", "digestContext(kind, period_start, undefined, since)", "digestContext(kind, period_start)", "#1422: まとめの材料で日の線を渡さない"],
+  ["lib/voice/mcp.ts", "kind === \"day\" && !since ?", "kind === \"day\" ?", "#1422: 読むだけのAIに、ほかの宛先の引き継ぎを読ませる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
