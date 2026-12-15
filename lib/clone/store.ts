@@ -10,7 +10,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { titleKey } from "../chat/tools";
-import { HUMAN_NOTE_TEXT_MAX, isHumanWords, noteMark, NOTE_TEXT_MAX, NOTE_WHY_MAX, type NoteSource } from "./chiefRules";
+import { HUMAN_NOTE_TEXT_MAX, HUMAN_SOURCES, isHumanWords, noteMark, NOTE_TEXT_MAX, NOTE_WHY_MAX, type NoteSource } from "./chiefRules";
 
 /** やりたい事の文の長さの上限(字) */
 export const WANT_TEXT_MAX = 80;
@@ -419,6 +419,9 @@ export function proposeNotes(items: unknown[], runId: number | null, now = new D
   });
 }
 
+/** 人間が自分で言った事の出どころ(SQL の IN に入れる形)。数える所と読む所で、同じ一覧を使う */
+export const humanSourcesSql = () => sql.join(HUMAN_SOURCES.map((s) => sql`${s}`), sql`, `);
+
 /**
  * 決まり文の後の文(【アプリ】の文)と、受付の get_mind に渡す、採った決まり(#1336)。
  * あなたの言葉(人間が自分で言った事)を先に新しい HUMAN_NOTES_READ 件、続けてクローンの決まりを新しい ADOPTED_NOTES_READ 件。
@@ -427,10 +430,10 @@ export function proposeNotes(items: unknown[], runId: number | null, now = new D
 export function promptNotes(): Note[] {
   const db = getDb();
   const human = db.all<NoteRow>(
-    sql`SELECT * FROM clone_notes WHERE status = 'adopted' AND source IN ('chat', 'answer', 'judgment') ORDER BY updated_at DESC, id DESC LIMIT ${HUMAN_NOTES_READ}`
+    sql`SELECT * FROM clone_notes WHERE status = 'adopted' AND source IN (${humanSourcesSql()}) ORDER BY updated_at DESC, id DESC LIMIT ${HUMAN_NOTES_READ}`
   );
   const clone = db.all<NoteRow>(
-    sql`SELECT * FROM clone_notes WHERE status = 'adopted' AND source NOT IN ('chat', 'answer', 'judgment') ORDER BY updated_at DESC, id DESC LIMIT ${ADOPTED_NOTES_READ}`
+    sql`SELECT * FROM clone_notes WHERE status = 'adopted' AND source NOT IN (${humanSourcesSql()}) ORDER BY updated_at DESC, id DESC LIMIT ${ADOPTED_NOTES_READ}`
   );
   return [...human, ...clone].map(toNote);
 }

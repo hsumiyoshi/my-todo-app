@@ -33,7 +33,7 @@ import { planLabel } from "./planLabel";
 import { planPinOf } from "./themeFixes";
 import { aiRunActorError, parseAiRun } from "./aiRun";
 import { recordAiChange, taskAddFields, taskChangeDiff } from "./aiChangeLog";
-import { CLONE_ACTOR, reopenReportDraft, resolveReportDraft } from "./clone/outcome";
+import { CLONE_ACTOR, differedReportDraft, reopenReportDraft, resolveReportDraft } from "./clone/outcome";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -2701,13 +2701,26 @@ export function reviewTask(
   /** クローンの下書き(#1261)の「この答えで送る」「直して送る」から選んだ時の、下書きの番号。直したかを数えるため */
   opts: { fromDraft?: number | null } = {}
 ): Task | null {
+  return reviewTaskWithDraft(id, action, reason, actor, opts).task;
+}
+
+/**
+ * reviewTask と同じ。下書きと違う選び方にした時は、その下書きの番号(differedDraft)も返す。
+ * 画面(app/api/review)が、一言の訳の欄(#1439)を出すのに使う
+ */
+export function reviewTaskWithDraft(
+  id: string,
+  action: "approve" | "reject" | "undo" | "withdraw" | "takeover",
+  reason: string | undefined,
+  actor: Actor,
+  opts: { fromDraft?: number | null } = {}
+): { task: Task | null; differedDraft: number | null } {
   // 選ぶ前の報告(作業中 + 報告の印)。選び終えたら、その報告の下書きを閉じる(完了にする・取り下げるは updateTask が先に閉じる)
   const before = action === "undo" ? undefined : getDb().select({ status: tasks.status, reportedAt: tasks.reportedAt }).from(tasks).where(eq(tasks.id, id)).get();
   const result = reviewTaskOnce(id, action, reason, actor);
-  if (result && before?.reportedAt && isReportPending(before)) {
-    resolveReportDraft(id, before.reportedAt, action, typeof reason === "string" ? reason : undefined, opts.fromDraft ?? null, nowIso());
-  }
-  return result;
+  if (!result || !before?.reportedAt || !isReportPending(before)) return { task: result, differedDraft: null };
+  resolveReportDraft(id, before.reportedAt, action, typeof reason === "string" ? reason : undefined, opts.fromDraft ?? null, nowIso());
+  return { task: result, differedDraft: differedReportDraft(id, before.reportedAt) };
 }
 
 function reviewTaskOnce(

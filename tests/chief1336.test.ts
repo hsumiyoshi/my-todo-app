@@ -579,6 +579,8 @@ test("なぜ違ったか: 下書きと違う答え・判断の「違う」を材
   const a = ask("一覧の並びはどちらにしますか", ["新しい順", "古い順"]);
   proposeDrafts([{ target: "question", id: a.q.id, option: 1, reason: "前に同じ形で決めた" }], draftTargets(), null);
   answerQuestion(a.q.id, "古い順", "human");
+  // 返事から10分たった事にする(#1439。訳を書く間は、材料にしない)
+  getDb().run(sql`UPDATE clone_drafts SET resolved_at = ${new Date(Date.now() - 20 * 60_000).toISOString()} WHERE status = 'other'`);
   // 秘書長の判断に「違う」
   await turnWithTool("propose_judgment", { what: "夕飯をどうするか", pick: "家で作る", why: "訳" });
   answerJudgment(lastCard("judgment").id, "differ", "外で食べる");

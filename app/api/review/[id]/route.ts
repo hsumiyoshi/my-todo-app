@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { getTask, rejectTarget, reviewTask, ValidationError } from "@/lib/tasks";
+import { getTask, rejectTarget, reviewTaskWithDraft, ValidationError } from "@/lib/tasks";
 import { addAttachments, attachmentNote, nextPosition, removeAttachments } from "@/lib/attachments";
 import { readPhotoForm } from "@/lib/photoForm";
 
@@ -11,7 +11,8 @@ type Params = { params: Promise<{ id: string }> };
  * approve=完了にする / reject=続けて依頼する / withdraw=取り下げる / takeover=自分で続ける(#279) /
  * undo=直前の完了にする・取り下げる・自分で続けるの取り消し。
  * 続けて依頼する時に写真を添えると multipart で届く(#430)。action・reason と images・sizes。
- * fromDraft は、クローンの下書き(#1261)の「この答えで送る」「直して送る」から選んだ時の、下書きの番号(直したかを数える)
+ * fromDraft は、クローンの下書き(#1261)の「この答えで送る」「直して送る」から選んだ時の、下書きの番号(直したかを数える)。
+ * 下書きと違う選び方にした時は、返事に differedDraft(下書きの番号)を添える(#1439。一言の訳は app/api/clone/drafts/[id]/reason)
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
@@ -41,12 +42,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       body.reason = [String(body.reason ?? "").trim(), attachmentNote(images.length, from)].filter(Boolean).join("\n\n");
     }
     const fromDraft = !photoForm && Number.isInteger((body as { fromDraft?: unknown }).fromDraft) ? ((body as { fromDraft: number }).fromDraft) : null;
-    const task = reviewTask(id, body.action, body.reason, actor, { fromDraft });
+    const { task, differedDraft } = reviewTaskWithDraft(id, body.action, body.reason, actor, { fromDraft });
     if (!task) {
       removeAttachments(added);
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    return NextResponse.json({ task, ...(added.length ? { photos: added.length } : {}) });
+    // differedDraft は、秘書の下書きと違う選び方にした時の下書きの番号。画面が一言の訳の欄を出す(#1439)
+    return NextResponse.json({ task, ...(added.length ? { photos: added.length } : {}), ...(differedDraft ? { differedDraft } : {}) });
   } catch (err) {
     removeAttachments(added);
     if (err instanceof ValidationError) {

@@ -23,7 +23,7 @@ interface Note {
   text: string;
   why: string;
   /** 出どころ(#1336)。clone は秘書の案。chat・answer・judgment は、あなたが自分で言った事 */
-  source?: "clone" | "chat" | "answer" | "judgment";
+  source?: "clone" | "chat" | "answer" | "judgment" | "reply";
 }
 /** 秘書からの質問(#1336。lib/clone/asks.ts の Ask) */
 interface Ask {
@@ -163,7 +163,7 @@ const WEIGHTS: Weight[] = ["high", "mid", "low"];
 const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
 const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", propose: "今の詰まりへの提案" };
 /** 決まりの出どころ(#1336)。あなたが自分で言った事には「あなたの言葉」を付ける */
-const SOURCE_LABEL: Record<string, string> = { chat: "窓で覚えた", answer: "質問への答え", judgment: "判断を直した" };
+const SOURCE_LABEL: Record<string, string> = { chat: "窓で覚えた", answer: "質問への答え", judgment: "判断を直した", reply: "返事に添えた訳" };
 const ASK_STATUS: Record<Ask["status"], string> = { open: "まだ答えていません", answered: "答えた", dismissed: "今は答えない" };
 const TRIGGER_LABEL: Record<Run["trigger"], string> = { weekly: "週の回", button: "ボタン", hourly: "毎時", chain: "続けて" };
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);

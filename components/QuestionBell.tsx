@@ -5,6 +5,7 @@ import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
+import { askDraftReason } from "./DraftReason";
 import type { ApiTask } from "./types";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -155,12 +156,14 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
         setFreeText("");
         setCloneFrom(null);
         // 本文も8秒で打ち切る(本文が止まると busy が戻らず、質問箱が固まった)。読めなければ台帳から読み直して ✓ を出す
-        const data = (await readJson(res)) as { task?: ApiTask; withdrawnOthers?: number } | null;
+        const data = (await readJson(res)) as { task?: ApiTask; withdrawnOthers?: number; differedDraft?: number } | null;
         // 選んだ状態を次の質問へ持ち越さない
         setSelectedOpt(null);
         if (data) {
           const task = data.task;
           setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor, others: data.withdrawnOthers });
+          // 秘書の案と違う答えなら、一言の訳を書ける欄を出す(#1439)
+          askDraftReason(data, q.taskSeq);
         } else {
           showArrived(q.taskSeq, q.taskId);
         }

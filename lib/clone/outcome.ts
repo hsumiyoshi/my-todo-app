@@ -55,22 +55,27 @@ function parse<T>(raw: string): Partial<T> {
 
 type Row = { id: number; draft: string };
 
+/** 人間が下書きと違う答えにしたか(直して送った・ほかの答え)。一言の訳の欄(#1439)を出すのは、この時だけ */
+export const differed = (status: DraftStatus) => status === "edited" || status === "other";
+
 /**
  * 質問に答えが付いた時(人間の答えも、クローンの答えも)。その質問の、人間が選ぶ前の下書きを閉じる。
  * - クローンが答えた → answered
  * - 下書きと同じ文 → used(どのボタンから送っても)
  * - 下書きのボタンから、直して送った(fromDraft がその下書き)→ edited
  * - ほかの答え → other
+ * 返すのは、下書きと違う答えにした時の下書きの番号(画面が一言の訳の欄を出す。#1439)。ほかは null
  */
-export function resolveQuestionDraft(questionId: number, answer: string, actor: string, fromDraft: number | null, at: string): void {
+export function resolveQuestionDraft(questionId: number, answer: string, actor: string, fromDraft: number | null, at: string): number | null {
   const db = getDb();
   const row = db.get<Row>(sql`SELECT id, draft FROM clone_drafts WHERE target_kind = 'question' AND target_id = ${String(questionId)} AND status = 'pending'`);
-  if (!row) return;
+  if (!row) return null;
   const body = parse<QuestionDraftBody>(row.draft);
   const status: DraftStatus =
     actor === CLONE_ACTOR ? "answered" : same(answer, String(body.answer ?? "")) ? "used" : fromDraft === row.id ? "edited" : "other";
   const choice = actor === CLONE_ACTOR ? null : clip(answer.trim());
   db.run(sql`UPDATE clone_drafts SET status = ${status}, resolved_at = ${at}, human_choice = ${choice} WHERE id = ${row.id}`);
+  return differed(status) ? row.id : null;
 }
 
 /**
@@ -91,10 +96,28 @@ export function resolveReportDraft(taskId: string, reportedAt: string, action: s
   db.run(sql`UPDATE clone_drafts SET status = ${status}, resolved_at = ${at}, human_choice = ${clip(text ? `${label}: ${text}` : label)} WHERE id = ${row.id}`);
 }
 
-/** 「完了にする」「取り下げる」「自分で続ける」を数秒の内に取り消した時。同じ報告に戻るので、下書きも選ぶ前に戻す */
+/**
+ * その報告の下書きが、人間の選び方と違ったか(直して送った・ほかの答え)。違った時は下書きの番号、ほかは null(#1439)。
+ * 「完了にする」「取り下げる」は、置き場を変える所(updateTask)が先に下書きを閉じるので、閉じた後の行を読んで決める
+ */
+export function differedReportDraft(taskId: string, reportedAt: string): number | null {
+  return (
+    getDb().get<{ id: number }>(
+      sql`SELECT id FROM clone_drafts WHERE target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status IN ('edited', 'other')`
+    )?.id ?? null
+  );
+}
+
+/**
+ * 「完了にする」「取り下げる」「自分で続ける」を数秒の内に取り消した時。同じ報告に戻るので、下書きも選ぶ前に戻す。
+ * 一言の訳(#1439)を添えていたら、訳も消し、訳から作った決まりも外す(選び直すので、その訳はもう当たらない)
+ */
 export function reopenReportDraft(taskId: string, reportedAt: string): void {
-  getDb().run(sql`UPDATE clone_drafts SET status = 'pending', resolved_at = NULL, human_choice = NULL
-    WHERE target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status IN ('used', 'edited', 'other')`);
+  const db = getDb();
+  const where = sql`target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status IN ('used', 'edited', 'other')`;
+  const notes = db.all<{ id: number }>(sql`SELECT reason_note_id AS id FROM clone_drafts WHERE ${where} AND reason_note_id IS NOT NULL`);
+  for (const n of notes) db.run(sql`UPDATE clone_notes SET status = 'dropped', updated_at = ${new Date().toISOString()} WHERE id = ${n.id} AND source = 'reply'`);
+  db.run(sql`UPDATE clone_drafts SET status = 'pending', resolved_at = NULL, human_choice = NULL, human_reason = NULL, reason_note_id = NULL WHERE ${where}`);
 }
 
 /** 人間がその種類を任せているか(段3)。入れるのは人間だけ(lib/clone/drafts.ts の setKind) */

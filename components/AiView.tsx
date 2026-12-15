@@ -19,6 +19,7 @@ import { usePolling } from "./usePolling";
 import PrepForm from "./PrepForm";
 import WaitForm from "./WaitForm";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
+import { askDraftReason } from "./DraftReason";
 import { useSettleGuard } from "./useSettleGuard";
 import { actorInfo, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
@@ -1050,6 +1051,14 @@ function Thread({
     const res = await fetchWithTimeout(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.error ?? String(res.status));
+    // 答え・報告の選び方が秘書の案と違ったら、一言の訳を書ける欄を出す(#1439。返事の口だけが differedDraft を付ける)
+    askDraftReason(data, task.seq);
+    return data;
+  };
+  /** 写真を添えた答え・続けて依頼する(#430・#440)。案と違えば、上と同じく訳の欄を出す */
+  const postWithPhotos = async (url: string, form: FormData) => {
+    const data = await postPhotos(url, form);
+    askDraftReason(data, task.seq);
     return data;
   };
   /** 送って、知らせて、読み直す。失敗した時も読み直す(他の端末で済んでいた時に、古い表示のまま押し直させない) */
@@ -1109,7 +1118,7 @@ function Thread({
       const form = new FormData();
       form.append("answer", draft.trim());
       picks.appendTo(form);
-      done(await run(() => postPhotos(`/api/questions/${t.openQuestionId}/answer`, form), `#${task.seq} に答えました(写真 ${picks.count}枚を添えた)`));
+      done(await run(() => postWithPhotos(`/api/questions/${t.openQuestionId}/answer`, form), `#${task.seq} に答えました(写真 ${picks.count}枚を添えた)`));
       return;
     }
     await answer(draft.trim(), cloneFrom);
@@ -1157,7 +1166,7 @@ function Thread({
       form.append("action", "reject");
       form.append("reason", text.trim());
       picks.appendTo(form);
-      done(await run(() => postPhotos(`/api/review/${task.id}`, form), `#${task.seq} を続けて依頼しました(写真 ${picks.count}枚を添えた)。次のAIセッションに渡ります`));
+      done(await run(() => postWithPhotos(`/api/review/${task.id}`, form), `#${task.seq} を続けて依頼しました(写真 ${picks.count}枚を添えた)。次のAIセッションに渡ります`));
       return;
     }
     done(

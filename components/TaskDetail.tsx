@@ -16,6 +16,7 @@ import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
+import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
@@ -2377,6 +2378,8 @@ function QuestionCards({
         window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
         // 「Archive する」と答えて片付いた時は、そう知らせて詳細を閉じる(Archive 済みの編集画面が残っていた)
         const data = await res.json().catch(() => null);
+        // 秘書の案と違う答えなら、一言の訳を書ける欄を出す(#1439。窓を閉じても、画面の上に残る)
+        askDraftReason(data, data?.task?.seq);
         if (data?.task?.status === "archived" && onArchived) {
           onArchived(data?.withdrawnOthers ?? 0);
           return;
@@ -2578,7 +2581,9 @@ function ReportPanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(jaError(String((await res.json().catch(() => null))?.error ?? res.status)));
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(jaError(String(data?.error ?? res.status)));
+    return data as unknown;
   };
   const refresh = () => {
     onChanged();
@@ -2592,7 +2597,9 @@ function ReportPanel({
     const fromDraft = from?.id ?? (action === "reject" ? cloneFrom : null);
     const reason = (from?.text ?? text).trim();
     try {
-      await send({ ...(action === "reject" ? { action, reason } : { action }), ...(fromDraft ? { fromDraft } : {}) });
+      const data = await send({ ...(action === "reject" ? { action, reason } : { action }), ...(fromDraft ? { fromDraft } : {}) });
+      // 秘書の案と違う選び方なら、一言の訳を書ける欄を出す(#1439。完了にして窓が閉じても、画面の上に残る)
+      askDraftReason(data, task.seq);
       setText("");
       setFixing(false);
       setCloneFrom(null);

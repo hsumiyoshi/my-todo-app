@@ -38,13 +38,17 @@ export const JUDGE_WHY_MAX = 120;
 
 /**
  * 決まりの出どころ。clone は、クローンが出して人間が採った決まり。
- * chat・answer・judgment は、人間が自分で言った事(あなたの言葉)。出すとすぐ採った決まりになる
+ * chat・answer・judgment・reply は、人間が自分で言った事(あなたの言葉)。出すとすぐ採った決まりになる。
+ * reply は、秘書の下書きと違う返事に添えた一言の訳(#1439)
  */
-export const NOTE_SOURCES = ["clone", "chat", "answer", "judgment"] as const;
+export const NOTE_SOURCES = ["clone", "chat", "answer", "judgment", "reply"] as const;
 export type NoteSource = (typeof NOTE_SOURCES)[number];
 
+/** 人間が自分で言った事の出どころ。データベースで数える所(SQL の IN)も、これを読む */
+export const HUMAN_SOURCES: readonly NoteSource[] = ["chat", "answer", "judgment", "reply"];
+
 /** 人間が自分で言った事か。決まり文では「あなたの言葉」の印を付け、クローンの決まりより重く見る */
-export const isHumanWords = (source: string) => source === "chat" || source === "answer" || source === "judgment";
+export const isHumanWords = (source: string) => (HUMAN_SOURCES as readonly string[]).includes(source);
 
 /** 出どころの名前(決まり文と画面で同じ) */
 export const NOTE_SOURCE_LABEL: Record<NoteSource, string> = {
@@ -52,6 +56,7 @@ export const NOTE_SOURCE_LABEL: Record<NoteSource, string> = {
   chat: "窓で覚えた",
   answer: "質問への答え",
   judgment: "判断を直した",
+  reply: "返事に添えた訳",
 };
 
 /** 決まり文に書く、出どころの印。あなたの言葉にだけ付ける */
