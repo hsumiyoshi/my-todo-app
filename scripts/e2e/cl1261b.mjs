@@ -228,7 +228,8 @@ try {
   await d4.waitFor({ timeout: 15_000 });
   check("3. タスクの窓の報告にも下書き(続けて依頼する)", ((await d4.textContent()) ?? "").includes("「続けて依頼する」: テストも足してください"), await d4.textContent());
   await d4.getByRole("button", { name: "この答えで送る" }).click();
-  const r2 = await waitFor(() => db.prepare("SELECT status FROM tasks WHERE id = ?").get(R2.id).status === "todo");
+  // 置き場が変わった後に、下書きを閉じる。両方を待つ(置き場だけを待つと、閉じる前に読む事があった)
+  const r2 = await waitFor(() => db.prepare("SELECT status FROM tasks WHERE id = ?").get(R2.id).status === "todo" && draftOf(R2.id).status !== "pending");
   const rejectText = db.prepare("SELECT detail FROM activity_log WHERE task_id = ? AND action = 'comment' ORDER BY id DESC LIMIT 1").get(R2.id)?.detail ?? "";
   check("3. 続けて依頼する(頼む文は下書きのまま)", r2 && rejectText.includes("テストも足してください") && draftOf(R2.id).status === "used", `${draftOf(R2.id).status} ${rejectText}`);
 

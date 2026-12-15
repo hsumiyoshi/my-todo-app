@@ -21,6 +21,8 @@ import { secretRefusal } from "./asks";
 export const DRAFT_REASON_MAX = 120;
 /** 訳から作る決まりの訳(何の決まりか) */
 export const REPLY_NOTE_WHY = "秘書の案と違う返事に添えた訳";
+/** 決まりの文で、訳の前に置く印 */
+const REASON_MARK = "。訳: ";
 
 type Row = {
   id: number;
@@ -52,9 +54,10 @@ export function replyNoteText(r: Pick<Row, "target_kind" | "ai" | "draft" | "hum
     ? String(body.answer ?? "")
     : `${REPORT_ACTION_LABEL[String(body.action)] ?? String(body.action ?? "")}${typeof body.rejectText === "string" && body.rejectText ? `: ${body.rejectText}` : ""}`;
   const what = isQuestion ? `の質問「${clipLine(r.qtext ?? "", 60)}」` : "の報告";
-  const head = `${who}${what}(#${r.seq ?? "?"}「${clipLine(r.title ?? "", 30)}」): 秘書の案「${clipLine(mine, 50)}」ではなく「${clipLine(r.human_choice ?? "", 60)}」にした。訳:`;
+  const head = `${who}${what}(#${r.seq ?? "?"}「${clipLine(r.title ?? "", 30)}」): 秘書の案「${clipLine(mine, 50)}」ではなく「${clipLine(r.human_choice ?? "", 60)}」にした`;
   const t = oneLine(reason);
-  return `${clipLine(head, Math.max(HUMAN_NOTE_TEXT_MAX - t.length - 1, 1))} ${t}`;
+  // 「訳:」の印は残し、その前の文だけを切る
+  return `${clipLine(head, Math.max(HUMAN_NOTE_TEXT_MAX - t.length - REASON_MARK.length, 1))}${REASON_MARK}${t}`;
 }
 
 /**

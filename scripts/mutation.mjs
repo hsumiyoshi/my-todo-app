@@ -3590,7 +3590,7 @@ const MUTANTS = [
   ["lib/clone/reason.ts", "const secret = secretRefusal(reason);", "const secret = null;", "#1439: 秘密らしき訳も残す"],
   ["lib/clone/reason.ts", "WHERE about = ${`draft:${r.id}`} AND status = 'open'", "WHERE status = 'open'", "#1439: 訳と関わらない質問まで閉じる"],
   ["lib/clone/reason.ts", "REPLY_NOTE_WHY, \"reply\", r.id, now)", "REPLY_NOTE_WHY, \"answer\", r.id, now)", "#1439: 訳の決まりの出どころを、質問への答えにする"],
-  ["lib/clone/reason.ts", "Math.max(HUMAN_NOTE_TEXT_MAX - t.length - 1, 1)", "HUMAN_NOTE_TEXT_MAX", "#1439: 訳が長い時に、決まりの文が400字を超える"],
+  ["lib/clone/reason.ts", "Math.max(HUMAN_NOTE_TEXT_MAX - t.length - REASON_MARK.length, 1)", "HUMAN_NOTE_TEXT_MAX", "#1439: 訳が長い時に、決まりの文が400字を超える"],
   ["lib/clone/chiefRules.ts", "export const HUMAN_SOURCES: readonly NoteSource[] = [\"chat\", \"answer\", \"judgment\", \"reply\"];", "export const HUMAN_SOURCES: readonly NoteSource[] = [\"chat\", \"answer\", \"judgment\"];", "#1439: 返事に添えた訳を、あなたの言葉に数えない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
