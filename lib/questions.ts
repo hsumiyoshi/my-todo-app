@@ -392,7 +392,7 @@ export function answerQuestion(
   actor: Actor,
   /** クローンの下書き(#1261)の「この答えで送る」「直して送る」から送った時の、下書きの番号。直したかを数えるため */
   opts: { fromDraft?: number | null } = {}
-): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number; differedDraft?: number } {
   assertText(answer, "answer", 20_000);
   // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
   if (actor !== "human") {
@@ -418,7 +418,7 @@ function answerInTransaction(
   body: string,
   actor: Actor,
   fromDraft: number | null
-): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number } {
+): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number; differedDraft?: number } {
   const db = getDb();
   const questionId = row.id;
   const answeredAt = new Date().toISOString();
@@ -426,8 +426,9 @@ function answerInTransaction(
     .set({ answer: answer.trim(), answeredBy: actor, answeredAt })
     .where(eq(questions.id, questionId))
     .run();
-  // クローンの下書き(#1261)を閉じる(そのまま・直した・ほかの答え・クローンが答えた)。どの道で答えても、ここを通る
-  resolveQuestionDraft(questionId, answer, actor, fromDraft, answeredAt);
+  // クローンの下書き(#1261)を閉じる(そのまま・直した・ほかの答え・クローンが答えた)。どの道で答えても、ここを通る。
+  // 下書きと違う答えなら、その番号を返す(画面が一言の訳の欄を出す。#1439)
+  const differedDraft = resolveQuestionDraft(questionId, answer, actor, fromDraft, answeredAt);
 
   // 履歴にも回答を残す(コメントとして)
   addComment(row.taskId, body, actor, "answer");
@@ -501,7 +502,7 @@ function answerInTransaction(
   if (actor === "human" && !archivesTask(row.options, answer)) endWaitOnPrereqs(row.taskId, actor, "質問に答えたため");
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
-  return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}) };
+  return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}), ...(differedDraft ? { differedDraft } : {}) };
 }
 
 /**

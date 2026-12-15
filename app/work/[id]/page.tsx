@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { isUiAuthenticated } from "@/lib/auth";
 import { resolveTaskRef } from "@/lib/deps";
 import AliasLoader from "@/components/AliasLoader";
+import DraftReasonHost from "@/components/DraftReason";
 import OfflineBanner from "@/components/OfflineBanner";
 import TaskDetail from "@/components/TaskDetail";
 import TaskModalHost from "@/components/TaskModalHost";
@@ -32,6 +33,7 @@ export default async function WorkPage({ params }: { params: Promise<{ id: strin
         )}
       </main>
       <ToastHost />
+      <DraftReasonHost />
       <TaskModalHost />
     </div>
   );

@@ -10,7 +10,8 @@ type Params = { params: Promise<{ id: string }> };
 /**
  * 回答: { answer, fromDraft? } — 回答後、未回答が残っていなければタスクは自動でTodoへ。
  * 「ほかの答えを書く」で写真を添えると multipart で届く(#440)。answer と images・sizes。
- * fromDraft は、クローンの下書き(#1261)の「この答えで送る」「直して送る」から送った時の、下書きの番号(直したかを数える)
+ * fromDraft は、クローンの下書き(#1261)の「この答えで送る」「直して送る」から送った時の、下書きの番号(直したかを数える)。
+ * 下書きと違う答えにした時は、返事に differedDraft(下書きの番号)が付く(#1439。一言の訳は app/api/clone/drafts/[id]/reason)
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);

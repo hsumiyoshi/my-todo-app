@@ -40,6 +40,11 @@ export const ASK_DIFFS_PER_RUN = 1;
 /** 「なぜ違ったか」の材料にする、違った物の新しさ(日)と数 */
 export const ASK_DIFF_DAYS = 30;
 export const ASK_DIFFS_READ = 10;
+/**
+ * 違った下書きを材料にするまで待つ時間(ミリ秒。#1439)。人間は返事の後に、一言の訳を書ける。
+ * 書いている間に質問ができないよう、返事から少し待つ(訳を書けば、その下書きは材料から外れる)
+ */
+export const ASK_DIFF_GRACE_MS = 10 * 60_000;
 /** 同じ質問を出し直さないために比べる、前の質問の新しさ(日) */
 export const ASK_REPEAT_DAYS = 60;
 /** 答えから作る決まりで、問いを残す最短の長さ(字)。答えが長い時も、何の問いかが分かるように */
@@ -202,12 +207,14 @@ function askedAbout(): Set<string> {
 /**
  * 人間がクローンや秘書長と違う物を選んだ物のうち、まだ聞いていない物(新しい順に ASK_DIFFS_READ 件)。
  * 聞いた物は、数を絞る前に SQL で外す(先に絞ると、聞いた物が枠を埋め、まだ聞いていない古い物が隠れる)
- * - クローンの下書きと違う答え(直して送った・ほかの答え。lib/clone/outcome.ts)
+ * - クローンの下書きと違う答え(直して送った・ほかの答え。lib/clone/outcome.ts)。
+ *   人間が一言の訳を添えた物は外す(訳が決め手の答え。#1439)。返事から ASK_DIFF_GRACE_MS の内の物も、訳を書く間は待つ
  * - 秘書長の判断の札に「違う」と答えた物(受付の札。lib/chat/chief.ts)
  */
 export function askDiffs(now = new Date()): AskDiff[] {
   const db = getDb();
   const since = new Date(now.getTime() - ASK_DIFF_DAYS * 86_400_000).toISOString();
+  const settled = new Date(now.getTime() - ASK_DIFF_GRACE_MS).toISOString();
   const aliases = getAiAliases();
   const drafts = db.all<{
     id: number;
@@ -224,7 +231,7 @@ export function askDiffs(now = new Date()): AskDiff[] {
     sql`SELECT d.id, d.target_kind, d.ai, d.draft, d.status, d.human_choice, d.resolved_at, t.seq, t.title, q.text AS qtext
       FROM clone_drafts d LEFT JOIN tasks t ON t.id = d.task_id
       LEFT JOIN questions q ON d.target_kind = 'question' AND q.id = CAST(d.target_id AS INTEGER)
-      WHERE d.status IN ('edited', 'other') AND d.resolved_at >= ${since}
+      WHERE d.status IN ('edited', 'other') AND d.resolved_at >= ${since} AND d.resolved_at <= ${settled} AND d.human_reason IS NULL
         AND NOT EXISTS (SELECT 1 FROM clone_asks k WHERE k.about = 'draft:' || d.id)
       ORDER BY d.resolved_at DESC, d.id DESC LIMIT ${ASK_DIFFS_READ}`
   );

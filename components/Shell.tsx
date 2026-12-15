@@ -3,6 +3,7 @@ import AliasLoader from "./AliasLoader";
 import CaptureFab from "./CaptureFab";
 import ChatDock from "./ChatDock";
 import CommandPalette from "./CommandPalette";
+import DraftReasonHost from "./DraftReason";
 import KeyNav from "./KeyNav";
 import MobileNav from "./MobileNav";
 import MobileQuickAdd from "./MobileQuickAdd";
@@ -45,6 +46,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <MobileQuickAdd />
       <QuickAddDialog />
       <ToastHost />
+      {/* 秘書の案と違う返事に、一言の訳を添える欄(#1439)。どの画面で返事をしても、画面の上に出す */}
+      <DraftReasonHost />
       <TaskModalHost />
       {/* この端末の通知の届け先を、サーバーへ送り直す(#1122。画面には出さない) */}
       <PushResync />

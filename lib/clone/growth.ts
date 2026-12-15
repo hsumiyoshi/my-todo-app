@@ -13,6 +13,7 @@ import { getDb } from "../db";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
 import { CHIEF_KIND_LABEL, type ChiefKind } from "../chief/cards";
+import { humanSourcesSql } from "./store";
 
 /** 育ちの記録に出す週の数(今週を入れて) */
 export const GROWTH_WEEKS = 6;
@@ -122,7 +123,7 @@ export function entrustedAt(at: string): number {
 export function rulesLearned(from: string, to: string): { human: number; adopted: number } {
   return {
     human: n(
-      sql`SELECT count(*) AS n FROM clone_notes WHERE status = 'adopted' AND source IN ('chat', 'answer', 'judgment') AND updated_at >= ${from} AND updated_at < ${to}`
+      sql`SELECT count(*) AS n FROM clone_notes WHERE status = 'adopted' AND source IN (${humanSourcesSql()}) AND updated_at >= ${from} AND updated_at < ${to}`
     ),
     adopted: n(sql`SELECT count(*) AS n FROM clone_notes WHERE status = 'adopted' AND source = 'clone' AND updated_at >= ${from} AND updated_at < ${to}`),
   };

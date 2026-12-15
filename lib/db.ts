@@ -697,8 +697,9 @@ function createDb(): DB {
   }
   // 質問の「本人だけ」(#1336)。クローンと秘書長が答えない質問。聞く AI が印を付ける
   if (!qcols.some((c) => c.name === "human_only")) sqlite.exec("ALTER TABLE questions ADD COLUMN human_only INTEGER NOT NULL DEFAULT 0");
-  // クローンの決まりの出どころ(#1336)。clone = クローンが出した案。chat・answer・judgment は人間が自分で言った事。
-  // source_id は元の札(chat・judgment は chat_proposals の番号)か、秘書長の質問(answer は clone_asks の番号)
+  // クローンの決まりの出どころ(#1336)。clone = クローンが出した案。chat・answer・judgment・reply は人間が自分で言った事。
+  // source_id は元の札(chat・judgment は chat_proposals の番号)か、秘書長の質問(answer は clone_asks の番号)か、
+  // 下書き(reply は clone_drafts の番号。#1439)
   const ncols = sqlite.prepare("PRAGMA table_info(clone_notes)").all() as { name: string }[];
   if (!ncols.some((c) => c.name === "source")) sqlite.exec("ALTER TABLE clone_notes ADD COLUMN source TEXT NOT NULL DEFAULT 'clone'");
   if (!ncols.some((c) => c.name === "source_id")) sqlite.exec("ALTER TABLE clone_notes ADD COLUMN source_id INTEGER");
@@ -709,6 +710,10 @@ function createDb(): DB {
   const rcols = sqlite.prepare("PRAGMA table_info(clone_runs)").all() as { name: string }[];
   if (!rcols.some((c) => c.name === "learned")) sqlite.exec("ALTER TABLE clone_runs ADD COLUMN learned TEXT");
   if (!rcols.some((c) => c.name === "satisfied")) sqlite.exec("ALTER TABLE clone_runs ADD COLUMN satisfied INTEGER");
+  // 下書きと違う返事に、人間が添えた一言の訳(#1439)と、その訳から作った決まり(clone_notes の番号。出どころは reply)
+  const dcols2 = sqlite.prepare("PRAGMA table_info(clone_drafts)").all() as { name: string }[];
+  if (!dcols2.some((c) => c.name === "human_reason")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN human_reason TEXT");
+  if (!dcols2.some((c) => c.name === "reason_note_id")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN reason_note_id INTEGER");
   // 移行(一度きり): 定型記録のコメントに種類(kind)を付ける。
   // 以前は絵文字の接頭辞で見分けていたため、人間が 📅 で始めた指示まで定型記録と誤判定していた
   if (!done("comment_kind_v65")) {
