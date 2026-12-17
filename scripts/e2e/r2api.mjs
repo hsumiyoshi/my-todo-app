@@ -73,7 +73,10 @@ check("quick: sched → todo", q.status === "todo");
 q = (await req("POST", "/api/tasks", { quick: "締切付き due:tomorrow" })).json.task;
 check("quick: due → todo", q.status === "todo");
 q = (await req("POST", "/api/tasks", { quick: "日付なし" })).json.task;
-check("quick: plain → inbox", q.status === "inbox");
+// 人間が書いた物は、日付が無くても Todo(#1484)。AI が書いた物は前のまま Inbox
+check("quick: plain (human) → todo", q.status === "todo");
+q = (await req("POST", "/api/tasks", { quick: "日付なし AI" }, "claude-code:app-dev")).json.task;
+check("quick: plain (AI) → inbox", q.status === "inbox");
 const inboxToday = (await req("POST", "/api/tasks", { title: "Inboxだが今日", status: "inbox", scheduledDate: today })).json.task;
 const tv = (await req("GET", "/api/tasks?view=today")).json.tasks;
 check("today view excludes inbox", !tv.some((t) => t.id === inboxToday.id) && tv.some((t) => t.title === "日付付き"));

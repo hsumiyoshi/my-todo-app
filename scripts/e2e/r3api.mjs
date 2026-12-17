@@ -74,7 +74,8 @@ await req("PATCH", `/api/tasks/${qt.id}`, { status: "todo" });
 check("A10: manual move withdraws question", !(await req("GET", "/api/questions")).json.questions.some((q) => q.taskId === qt.id));
 // C5 quick tokens removed
 const q = (await req("POST", "/api/tasks", { quick: "記法テスト proj:foo status:todo" })).json.task;
-check("C5: proj:/status: no longer parsed", q.title === "記法テスト proj:foo status:todo" && q.status === "inbox" && q.project === null, JSON.stringify([q.title, q.status, q.project]));
+// 人間が書いた物は Todo に入る(#1484)。status: は記法として読まず、題名に残す
+check("C5: proj:/status: no longer parsed", q.title === "記法テスト proj:foo status:todo" && q.status === "todo" && q.project === null, JSON.stringify([q.title, q.status, q.project]));
 // C4 bundles
 const st = (await req("GET", "/api/radar")).json.stale;
 check("C4: radar items have bundle", st.length === 0 || st.every((s) => ["ai", "me", "idle"].includes(s.bundle) && s.bundleLabel));

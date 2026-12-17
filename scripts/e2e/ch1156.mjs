@@ -206,7 +206,7 @@ try {
   await card.locator("button", { hasText: "タスクにする" }).click();
   await card.locator(".ai-link", { hasText: /^#\d+ にしました$/ }).waitFor({ timeout: 8000 });
   const milk = (await apiTasks("CH1156 牛乳"))[0];
-  check("5. 札を押すと、人間のタスクが Inbox にできる", milk?.status === "inbox" && milk?.assigneeType === "human" && /帰りにスーパーで/.test(milk?.description ?? ""), JSON.stringify(milk?.status));
+  check("5. 札を押すと、人間のタスクが Todo にできる(#1484)", milk?.status === "todo" && milk?.assigneeType === "human" && /帰りにスーパーで/.test(milk?.description ?? ""), JSON.stringify(milk?.status));
 
   // 6. 自分の発言を1回でタスクに
   await box.fill("CH1156 歯医者に電話 明日10:00");
