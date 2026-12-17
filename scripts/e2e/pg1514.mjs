@@ -68,7 +68,7 @@ try {
 
   // 1. 欄の名前と場所
   const heads = await p.evaluate(() => Array.from(document.querySelectorAll(".horizon-head")).map((b) => b.classList[1]));
-  const labels = await p.evaluate(() => Array.from(document.querySelectorAll(".horizon-head.progress")).map((b) => (b.textContent ?? "").replace(/\d+$/, "").trim()));
+  const labels = await p.evaluate(() => Array.from(document.querySelectorAll(".horizon-head.progress")).map((b) => (b.textContent ?? "").match(/^\D+/)?.[0].trim()));
   check("1. 欄の名前は「進行中」", JSON.stringify(labels) === JSON.stringify(["進行中"]), JSON.stringify(labels));
   const iProg = heads.indexOf("progress");
   check("1. 「進行中」の欄がある", iProg >= 0, JSON.stringify(heads));
