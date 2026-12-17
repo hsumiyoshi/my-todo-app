@@ -555,7 +555,7 @@ UPDATE tasks SET status = 'doing'   WHERE status = 'in_progress';
 UPDATE tasks SET status = 'backlog' WHERE status = 'someday';
 `;
 
-type DB = BetterSQLite3Database<typeof schema>;
+type DB = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 
 const globalForDb = globalThis as unknown as { __todoDb?: DB };
 
@@ -564,6 +564,10 @@ function createDb(): DB {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
+  // 「書けた」と返した物は、その場でボリュームに届ける(#1500)。better-sqlite3 は、WAL のファイルを開き直した時
+  // (本番の起動のたび)の既定を NORMAL にしてあり、書くたびには届けない(最大30秒ほど、マシンの記憶の中にだけある)。
+  // 反映でマシンが急に止まった時、その間の書き込み(人間とAIのコメント・質問)が消えた
+  sqlite.pragma("synchronous = FULL");
   // SQLite 自身の読み込み置き場は 4MB にする(#457)。better-sqlite3 の既定は1接続 16MB で、同じ頁を OS も持つ。
   // WAL は書き戻した後 1MB まで縮める(既定では一度伸びたまま残る)
   sqlite.pragma("cache_size = -4000");
@@ -828,6 +832,17 @@ export function compactIfSparse(minFree = 2 * 1024 * 1024, minRatio = 0.2): { be
   // VACUUM は全頁を WAL に書くので、書き戻して WAL も縮める
   db.run(sql`PRAGMA wal_checkpoint(TRUNCATE)`);
   return { before: before.bytes, after: size().bytes };
+}
+
+/**
+ * 止める時に、開いていれば閉じる(#1500。lib/shutdown.ts が呼ぶ)。閉じると WAL を本体へ書き戻す。
+ * 閉じた後に getDb を呼ぶと、開き直す
+ */
+export function closeDb(): void {
+  const db = globalForDb.__todoDb;
+  if (!db) return;
+  globalForDb.__todoDb = undefined;
+  db.$client.close();
 }
 
 export function getDb(): DB {

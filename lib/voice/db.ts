@@ -116,7 +116,7 @@ function addColumns(sqlite: Database.Database) {
   sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_conv_omi ON voice_conversations(omi_id) WHERE omi_id IS NOT NULL");
 }
 
-export type VoiceDb = BetterSQLite3Database<Record<string, never>>;
+export type VoiceDb = BetterSQLite3Database<Record<string, never>> & { $client: Database.Database };
 
 const g = globalThis as unknown as { __voiceDb?: VoiceDb };
 
@@ -133,6 +133,8 @@ export function getVoiceDb(): VoiceDb {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const sqlite = new Database(p);
     sqlite.pragma("journal_mode = WAL");
+    // 書けたと返した物は、その場でボリュームに届ける(#1500。理由は lib/db.ts)
+    sqlite.pragma("synchronous = FULL");
     // 読み込み置き場は 1MB、WAL は 1MB まで縮める(lib/db.ts と同じ理由。#457)
     sqlite.pragma("cache_size = -1000");
     sqlite.pragma("journal_size_limit = 1048576");
@@ -144,4 +146,12 @@ export function getVoiceDb(): VoiceDb {
     g.__voiceDb = db;
   }
   return g.__voiceDb;
+}
+
+/** 止める時に、開いていれば閉じる(#1500。lib/shutdown.ts が呼ぶ) */
+export function closeVoiceDb(): void {
+  const db = g.__voiceDb;
+  if (!db) return;
+  g.__voiceDb = undefined;
+  db.$client.close();
 }

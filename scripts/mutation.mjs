@@ -3657,6 +3657,18 @@ const MUTANTS = [
   ["lib/three/promptHide.ts", "const weekKey = (date: string) => `three.week_done.${goalWeekOf(date)}`;", "const weekKey = (date: string) => `three.week_done.${date}`;", "#1496: 決めたを、週でなくその日だけにする"],
   ["lib/three/promptHide.ts", "return has(weekKey(date)) || has(laterKey(date));", "return has(weekKey(date));", "#1496: あとでを、ほかの端末に効かせない"],
   ["lib/three/promptHide.ts", "  if (scope !== \"week\" && scope !== \"today\") throw new ValidationError(\"scope は week か today で送ってください\");\n", "", "#1496: おかしい scope を受け取る"],
+  // #1500 反映でマシンが急に止まっても、書けたと返した物を消さない
+  ["lib/db.ts", "  sqlite.pragma(\"synchronous = FULL\");\n", "", "#1500: タスクのデータベースを、開き直した時に NORMAL のままにする"],
+  ["lib/voice/db.ts", "    sqlite.pragma(\"synchronous = FULL\");\n", "", "#1500: 聞き取りのデータベースを NORMAL のままにする"],
+  ["lib/lifelog/db.ts", "    sqlite.pragma(\"synchronous = FULL\");\n", "", "#1500: 暮らしの記録のデータベースを NORMAL のままにする"],
+  ["lib/db.ts", "  globalForDb.__todoDb = undefined;\n  db.$client.close();", "  db.$client.close();", "#1500: 閉じた後も、閉じた物を返し続ける"],
+  ["lib/shutdown.ts", "export const SHUTDOWN_GRACE_MS = 2000;", "export const SHUTDOWN_GRACE_MS = 6000;", "#1500: Fly の次の合図より長く待つ"],
+  ["lib/shutdown.ts", "  proc.once(\"SIGTERM\", onSignal);\n", "", "#1500: SIGTERM では止まらない"],
+  ["lib/shutdown.ts", "    if (started) return;\n", "", "#1500: 合図が重なると、時計を2つ作る"],
+  ["lib/shutdown.ts", "  proc.once(\"exit\", close);\n", "", "#1500: Next.js が先に終わる時は閉じない"],
+  ["lib/shutdown.ts", "    if (closed) return;\n", "", "#1500: 2回閉じる"],
+  ["lib/shutdown.ts", "      close();\n      exit(0);", "      exit(0);", "#1500: 閉じずに終わる"],
+  ["lib/shutdown.ts", "    try {\n      opts.closeDb();\n    } catch (e) {\n      console.error(\"データベースを閉じられませんでした\", e);\n    }", "    opts.closeDb();", "#1500: 閉じられないと、終われない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
