@@ -12,6 +12,7 @@ import { isTodayOn } from "@/lib/todayMarkRules";
 import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
 import { type RunningPlan } from "./PlansStrip";
+import TriagePanel from "./TriagePanel";
 import WelcomeBack from "./WelcomeBack";
 import { PinStrip } from "./PinList";
 import { useRouter } from "next/navigation";
@@ -432,6 +433,8 @@ export default function HorizonView() {
               </button>
               {!isCollapsed && (
               <div className="task-group">
+                {/* 日付なしの仕分けの下書き(#1485)。秘書が朝に作り、人間は行き先ごとに「このとおり」を押す */}
+                {key === "anytime" && <TriagePanel />}
                 {list.map((task) => (
                   <div key={task.id} className="row-wrap">
                     <div

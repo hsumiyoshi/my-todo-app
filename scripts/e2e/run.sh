@@ -92,6 +92,8 @@ SETS=(
   "e2e:td1477"
   "e2e:td1478"
   "e2e:gl1483"
+  "e2e:tr1485"
+  "e2e:cp1486"
   "e2e:as384"
   "e2e:so390"
   "e2e:mg397"

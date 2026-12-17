@@ -19,6 +19,13 @@ const check = (n, ok, info = "") => {
   console.log(ok ? "PASS" : "FAIL", n, info);
 };
 const errors = [];
+/** 秘書の画面の畳んだ欄(#1486)を開く。開いていれば何もしない */
+const openFold = async (pg, id) => {
+  const d = pg.locator(`section[data-fold='${id}'] > details`);
+  await d.waitFor({ state: "attached", timeout: 15_000 });
+  if (!(await d.evaluate((el) => el.open))) await d.locator(":scope > summary").click();
+  await pg.waitForFunction((x) => document.querySelector(`section[data-fold='${x}'] > details`)?.open, id, { timeout: 5000 });
+};
 
 const login = await fetch(`${B}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
 const COOKIE = login.headers.get("set-cookie").split(";")[0];
@@ -166,6 +173,8 @@ try {
   check("1. 鍵を入れる", key.status === 200, JSON.stringify(key));
   await p.reload();
   await run.waitFor({ timeout: 15_000 });
+  // 動いた記録・任せる種類・種類ごとの下書きは「任せる種類と費用」に畳んだ(#1486)。開くと、この端末で覚える
+  await openFold(p, "kinds");
   await run.click();
   const row1 = p.locator(".clone-run-row", { hasText: "下書きを5件作りました" });
   await row1.waitFor({ timeout: 20_000 });
@@ -259,7 +268,7 @@ try {
   await ans.waitFor({ timeout: 10_000 });
   const ansText = (await ans.textContent()) ?? "";
   check("5. 「秘書が答えた物」に出る(タスク・選んだ答え・訳)", ansText.includes(`#${Q4.seq} CL1261B 並びを決める`) && ansText.includes("選んだ答え: 新しい順") && ansText.includes(`訳: ${WHY}`), ansText);
-  check("5. 取り消せない事と、直し方を書く", ((await p.locator("section[aria-label='秘書が答えた物'] .clone-sub").first().textContent()) ?? "").includes("取り消せません"));
+  check("5. 取り消せない事と、直し方を書く(「秘書がした事」の行)", ansText.includes("取り消せません") && (await p.locator("section[aria-label='秘書がした事'] .clone-answer").count()) === 1);
   const a4 = questionOf(Q4.qid);
   check("5. 答えた人は clone", a4.answer === "新しい順" && a4.answered_by === "clone", JSON.stringify(a4));
   check("5. 本番の質問には答えない(下書きのまま)", questionOf(Q5.qid).answered_at === null && /「本番」/.test(draftOf(Q5.id).held ?? ""), JSON.stringify(draftOf(Q5.id)));

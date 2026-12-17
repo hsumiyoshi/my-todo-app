@@ -321,7 +321,8 @@ try {
   // クローンの画面の「秘書長がした事」: つつきの「違う」
   const sec = p.locator("section[aria-label='秘書がした事']");
   await sec.waitFor({ timeout: 10_000 });
-  check("6. 数の1行(つついた 6回)", ((await sec.locator(".clone-chief-counts").textContent()) ?? "").includes("つついた 6回"), await sec.locator(".clone-chief-counts").textContent());
+  // これまでの数の1行は「数とふり返り」に畳んだ(#1486)。した事の並びは「秘書の今週」に残る
+  check("6. 数の1行(つついた 6回)", ((await p.locator(".clone-chief-counts").textContent()) ?? "").includes("つついた 6回"), await p.locator(".clone-chief-counts").textContent());
   check("6. はじめは新しい5件だけ", (await sec.locator(".clone-chief").count()) === 5, String(await sec.locator(".clone-chief").count()));
   await sec.getByRole("button", { name: /^ほか \d+件を見る$/ }).click();
   check("6. 「ほか N件を見る」で全部(20件まで)", (await sec.locator(".clone-chief").count()) > 5);

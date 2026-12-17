@@ -3635,6 +3635,23 @@ const MUTANTS = [
   ["app/api/today/route.ts", "const themes = getFrameSettings().categories.map((c) => ({ id: c.id, name: c.name }));", "const themes: { id: string; name: string }[] = [];", "#1483: テーマの名前を返さない"],
   ["app/api/plans/route.ts", "({ ...p, theme: themes.get(p.key) ?? null })", "({ ...p, theme: null })", "#1483: 計画にテーマを添えない(目標の欄のテーマの行に入らない)"],
   ["lib/themes.ts", "return new Map(plans.map((p) => [p.key, planTheme(p.steps.flatMap((s) => info.get(s.id) ?? []), settings)]));", "return new Map(plans.map((p) => [p.key, null]));", "#1483: 計画のテーマを決めない"],
+  ["lib/clone/triage.ts", "        isNull(tasks.scheduledDate),\n", "", "#1485: 予定日のある物まで下書きする"],
+  ["lib/clone/triage.ts", "!parents.has(t.id) && !skipped.has(t.id) && ", "!parents.has(t.id) && ", "#1485: 外した物を、すぐまた下書きする"],
+  ["lib/clone/triage.ts", "!isWaitingOn(t) && !isTodayOn(t, day) && ", "!isWaitingOn(t) && ", "#1485: 今日やるの物まで下書きする"],
+  ["lib/clone/triage.ts", "const since = new Date(now.getTime() - TRIAGE_SKIP_DAYS * DAY_MS).toISOString();", "const since = new Date(0).toISOString();", "#1485: 外した物を、2週間たっても下書きしない"],
+  ["lib/clone/triage.ts", "if (!task || !dest || seen.has(task.id)) {", "if (!task || !dest) {", "#1485: 同じタスクの2回目の下書きを受け取る"],
+  ["lib/clone/triage.ts", ".slice(0, TRIAGE_WHY_MAX)", "", "#1485: 訳を60字で切らない"],
+  ["lib/clone/triage.ts", "const day = [...load.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0][0];", "const day = days[0];", "#1485: 今週やるを、空いた日でなく今日に全部付ける"],
+  ["lib/clone/triage.ts", "else if (dest === \"later\") updateTask(it.taskId, { status: \"backlog\" }, \"human\");", "else if (dest === \"later\") updateTask(it.taskId, { status: \"todo\" }, \"human\");", "#1485: いつかで Backlog へ下げない"],
+  ["lib/clone/triage.ts", "updateTask(it.taskId, { tags: [...t.tags, DROP_TAG] }, \"human\")", "updateTask(it.taskId, { status: \"archived\" }, \"human\")", "#1485: やめる候補を、札でなく取り下げる"],
+  ["lib/clone/triage.ts", "  if (actor !== \"human\") throw new ValidationError(\"仕分けの下書きを当てるのは、人間だけです\");\n", "", "#1485: AI が仕分けを当てられる"],
+  ["lib/clone/run.ts", "  if (last?.status === \"ok\" && tokyoDay(new Date(last.startedAt)) === tokyoDay(now)) return false;\n  return triageQueue(now).length > 0;", "  return triageQueue(now).length > 0;", "#1485: 仕分けの回が1日に何度も動く"],
+  ["lib/clone/run.ts", "  if (targets.length === 0) return finishRun(run.id, { status: \"ok\", summary: \"下書きする日付なしのタスクはありませんでした。\" }, clock());\n", "", "#1485: 対象が無い日も Claude を呼ぶ"],
+  ["lib/clone/run.ts", "    tools: TRIAGE_TOOLS,\n", "    tools: ASKS_TOOLS,\n", "#1485: 仕分けの回に読む道具を渡す(費用がかさむ)"],
+  // #1486 秘書の画面の並び: 今週した事の数と、あなたの番の仕分けの数
+  ["lib/clone/week.ts", "FROM clone_drafts WHERE created_at >= ${from} AND created_at < ${to}", "FROM clone_drafts WHERE created_at >= ${from}", "#1486: 次の週に作った下書きまで今週に数える"],
+  ["lib/clone/week.ts", "FROM chat_proposals WHERE kind IN ('judgment', 'route', 'order') AND created_at", "FROM chat_proposals WHERE created_at", "#1486: タスクを作る案まで秘書の札に数える"],
+  ["lib/clone/state.ts", "triage.week + triage.later + triage.ai + triage.drop", "triage.week + triage.ai + triage.drop", "#1486: あなたの番の仕分けの数から、いつかの下書きを落とす"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

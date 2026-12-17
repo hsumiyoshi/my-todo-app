@@ -18,6 +18,13 @@ const check = (n, ok, info = "") => {
   console.log(ok ? "PASS" : "FAIL", n, info);
 };
 const errors = [];
+/** 秘書の画面の畳んだ欄(#1486)を開く。開いていれば何もしない */
+const openFold = async (pg, id) => {
+  const d = pg.locator(`section[data-fold='${id}'] > details`);
+  await d.waitFor({ state: "attached", timeout: 15_000 });
+  if (!(await d.evaluate((el) => el.open))) await d.locator(":scope > summary").click();
+  await pg.waitForFunction((x) => document.querySelector(`section[data-fold='${x}'] > details`)?.open, id, { timeout: 5000 });
+};
 
 // ---- 偽の Claude API ----
 const requests = [];
@@ -144,7 +151,8 @@ try {
     JSON.stringify(skipped)
   );
   check("1. 動いた記録に「止めた」と訳を出す", (await m.locator(".clone-run-row.skipped").count()) === 2 && (await m.locator(".clone-run-row.skipped").first().textContent()).includes("鍵がありません"));
-  check("1. 案が無い時の文", (await m.locator("section[aria-label='案'] .clone-empty").textContent())?.includes("「表を見直す」を押すと"));
+  // #1486 で、案は一番上の「あなたの番」に入れた。答える物が無い時は、あなたの番に1行
+  check("1. 案が無い時の文", (await m.locator("section[aria-label='あなたの番'] .clone-empty").textContent())?.includes("「表を見直す」を押すと"));
   const key = await pageJson(m, "/api/chat/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: GOOD_KEY }) });
   check("1. 鍵を入れる", key.status === 200, JSON.stringify(key));
   await m.reload();
@@ -180,7 +188,8 @@ try {
   check("2. 費用は source = clone で残る", db.prepare("SELECT count(*) AS n FROM chat_usage WHERE source = 'clone'").get().n === 2);
   await m.screenshot({ path: `${SP}/cl1261-phone-proposed.png`, fullPage: true });
 
-  // 3. 決める・直す・外す・戻す
+  // 3. 決める・直す・外す・戻す。決めた物と外した物は「秘書が覚えている事」に畳んだ(#1486)ので、開く
+  await openFold(m, "memory");
   const row = (t) => m.locator("section[aria-label='案'] .clone-row", { hasText: t });
   await row("家族と出かける日を増やす").getByRole("button", { name: "決める" }).tap();
   const decided = m.locator("section[aria-label='やりたい事']");
@@ -218,6 +227,8 @@ try {
   db.prepare("DELETE FROM clone_runs WHERE trigger = 'weekly'").run();
   const before = requests.length;
   await m.goto(`${B}/clone`);
+  // ふり返りは「数とふり返り」に畳んだ(#1486)
+  await openFold(m, "numbers");
   const summary = m.locator(".clone-summary");
   await summary.waitFor({ timeout: 25000 });
   await m.locator("section[aria-label='案'] .clone-row", { hasText: "2回目の案" }).waitFor({ timeout: 25000 });
@@ -249,7 +260,8 @@ try {
   await m.locator(".clone-row[data-note]", { hasText: "1回の会話でだけ出た事は出さない" }).getByRole("button", { name: "採る" }).tap();
   await m.locator("h3", { hasText: "採った決まり(1)" }).waitFor({ timeout: 8000 });
   await m.locator(".clone-row[data-note]", { hasText: "体の事は" }).getByRole("button", { name: "外す" }).tap();
-  await m.locator("h3", { hasText: "決まりの案(0)" }).waitFor({ timeout: 8000 });
+  // 決まりの案が無くなると、あなたの番から決まりの案の欄が消える
+  await m.waitForFunction(() => !document.querySelector("section[aria-label='決まりの案']"), null, { timeout: 8000 });
   check("5. 採る・外す", (await noteRows.count()) === 1);
 
   // 6. 次の回に、採った決まり・人間の直し・外した物・決めた物が渡る

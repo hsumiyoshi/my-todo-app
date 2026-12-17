@@ -115,6 +115,7 @@ function TraySheet({
   onPick,
   onOpen,
   onOpenMiss,
+  todayDay,
 }: {
   total: number;
   groups: TrayGroup[];
@@ -127,6 +128,8 @@ function TraySheet({
   onPick: (t: ApiTask) => void;
   onOpen: (t: ApiTask) => void;
   onOpenMiss: (id: string) => void;
+  /** 今日やるの番号の丸(#1477)を出す日(朝4時の区切り) */
+  todayDay: string;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -163,6 +166,7 @@ function TraySheet({
                     <div key={t.id} className="tray-sheet-row">
                       <button type="button" className="tray-sheet-pick" onClick={() => onPick(t)}>
                         <span className="tray-sheet-title">
+                          <TodayNoBadge task={t} day={todayDay} />
                           {t.seq !== null && <span className="task-id">#{t.seq}</span>} {cardTitle(t, g.plan)}
                         </span>
                         <span className="tray-sheet-meta">
@@ -1253,6 +1257,7 @@ export default function TimelinePane({
           groups={groups}
           filters={trayFilters("tray-sheet-search")}
           misses={plan?.unplaced ?? []}
+          todayDay={todayDay}
           isOpen={isGroupOpen}
           onToggle={togglePlan}
           onClose={() => setTrayOpen(false)}
@@ -1333,6 +1338,7 @@ export default function TimelinePane({
                           ⠿
                         </span>
                         <StatusIcon status={task.status} size={13} />
+                        <TodayNoBadge task={task} day={todayDay} />
                         {task.priority !== null && (
                           <span className="prio-chip" style={{ color: "var(--text-2)" }}>
                             P{task.priority}
