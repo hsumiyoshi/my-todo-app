@@ -1398,8 +1398,9 @@ export default function TaskDetail({
         )}
         {/* 今日やる(#1477)。ホームの一番上の「今日やる」に上げる。朝4時に外れる。済んだ・Archive には新しく付けない */}
         <TodayFlag task={task} label onChange={(t) => setTask((cur) => (cur ? { ...cur, todayOn: t.todayOn, todayAt: t.todayAt, todayNo: t.todayNo } : cur))} />
-        {/* あとで(#1138)。AI の画面の「あとで」にしまう。しまえる物(AI の番・質問・報告)を開いた時だけ出す */}
-        <AsideControl task={task} />
+        {/* あとで(#1138)。AI の画面の「あとで」にしまう。しまえる物(AI の番・質問・報告)を開いた時だけ出す。
+            窓の中では、しまえたら窓を閉じる(#1497)。未保存の編集は、閉じる時のアンマウントで保存される */}
+        <AsideControl task={task} onAside={onClose} />
         {/* 作業モード(#743)。画面を左右に分けて作業する時に、このタスクだけを幅いっぱいに出す。スマホは今の形のまま(CSS で隠す) */}
         {!work && (
           <button
