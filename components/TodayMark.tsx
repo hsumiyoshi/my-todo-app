@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { fetchWithTimeout, openTask, showToast } from "./taskActions";
-import { usePolling } from "./usePolling";
 import type { ApiTask, TodayPrep } from "./types";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { useThree } from "./TodayThree";
+import { useToday, useTodayKey } from "./todayData";
+
+export { useToday, useTodayKey, type TodayTheme } from "./todayData";
 import {
   blockStartOn,
   busyBlocks,
@@ -21,7 +23,6 @@ import {
   TODAY_FREE_UNTIL_HOUR,
   TODAY_NOTE_MAX,
   todayNoteOf,
-  todayKey,
   todayNoOf,
 } from "@/lib/todayMarkRules";
 
@@ -32,38 +33,20 @@ import {
  * - ほかの画面の上の1行: 「今日やる 2/5 済み ・ 次: …」(今日の3つの1行を置き換えた)
  */
 
-/** 画面の時計で、今日やるの日を決める。1分ごとに見直す(朝4時を跨いだら読み直す) */
-export function useTodayKey(): string {
-  const [day, setDay] = useState(() => todayKey());
-  useEffect(() => {
-    const id = setInterval(() => setDay((cur) => (cur === todayKey() ? cur : todayKey())), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  return day;
+/**
+ * 今日やるの番号の丸(#1477)。今日の旗と番号がある予定にだけ出す。右の列と日のタイムラインの予定に添え、
+ * 番号の順と時間枠の順が食い違うと、見て気づける。人間は「タイムラインにも順番印が出るようにして」と書いた
+ */
+export function TodayNoBadge({ task, day }: { task: ApiTask; day: string }) {
+  const no = todayNoOf(task, day);
+  if (no === null) return null;
+  return (
+    <span className="rail-today-no" aria-label={`今日やるの${no}番`}>
+      {no}
+    </span>
+  );
 }
 
-/** その日の今日やる(済んだ物を含む)。旗や番号を変えた合図(REFRESH_EVENT)で読み直す */
-export function useToday(active = true) {
-  const day = useTodayKey();
-  const [data, setData] = useState<{ date: string; tasks: ApiTask[] } | null>(null);
-  const load = useCallback(async () => {
-    if (!active) return;
-    try {
-      const r = await fetchWithTimeout("/api/today");
-      if (r.ok) setData((await r.json()) as { date: string; tasks: ApiTask[] });
-    } catch {
-      // つながらない時は、前に読んだ物のまま
-    }
-  }, [active]);
-  useEffect(() => {
-    void load();
-    window.addEventListener(REFRESH_EVENT, load);
-    return () => window.removeEventListener(REFRESH_EVENT, load);
-  }, [load, day]);
-  usePolling(load, 60_000);
-  // 日はサーバーが返した物を使う(画面の時計が朝4時を跨いだら、上の effect が読み直す)
-  return { day: data?.date ?? day, tasks: data?.tasks ?? null, reload: load };
-}
 
 async function send(url: string, init: RequestInit): Promise<ApiTask | null> {
   try {
@@ -150,7 +133,8 @@ const timeOf = (t: ApiTask, day: string) => {
  * others: ホームの一覧(ほかの予定の時間枠を、空きから引くのに使う)
  */
 export function TodayGroup({ others }: { others: ApiTask[] | null }) {
-  const { day, tasks } = useToday();
+  const { day, tasks, themes } = useToday();
+  const themeName = (id: string | null | undefined) => (id ? themes.find((x) => x.id === id)?.name ?? null : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hideDone, setHideDone] = useHideDone();
   if (tasks === null) return null;
@@ -236,6 +220,8 @@ export function TodayGroup({ others }: { others: ApiTask[] | null }) {
                   {t.title}
                 </span>
                 <span className="today-row-meta">
+                  {/* 分野の札(#1483)。目標の欄の分野と同じ名前。どの目標につながるかを見せる */}
+                  {themeName(t.todayTheme) && <span className="chip today-theme">{themeName(t.todayTheme)}</span>}
                   {time ? <span className="chip today-time">{time}〜</span> : <span className="chip">時間 未定</span>}
                   <span>{t.estimateMin ? fmtMinutes(t.estimateMin) : "見積なし"}</span>
                   {t.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}

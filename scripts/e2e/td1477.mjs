@@ -73,6 +73,16 @@ try {
   const railNos = await p.waitForFunction(() => document.querySelectorAll(".rail-today-no").length >= 2, null, { timeout: 10_000 }).then(() => true, () => false);
   check("2. 右の列の時間枠に、今日やるの番号", railNos, String(await p.locator(".rail-today-no").count()));
   await p.screenshot({ path: `${SP}/td1477-home.png`, fullPage: false });
+  // 日のタイムラインの画面(左のメニューの「タイムライン」)の時間枠にも、番号の丸が出る。
+  // 人間は「タイムラインにも順番印が出るようにして」と書いた
+  const tl = await ctx.newPage();
+  tl.on("pageerror", (e) => errors.push(String(e)));
+  await tl.goto(`${B}/timeline`);
+  const tlNos = await tl.waitForFunction(() => document.querySelectorAll(".time-block .rail-today-no").length >= 2, null, { timeout: 15_000 }).then(() => true, () => false);
+  const tlNo = async (title) => ((await tl.locator(".time-block", { hasText: title }).locator(".rail-today-no").textContent().catch(() => null)) ?? "").trim();
+  check("2. 日のタイムラインの時間枠にも、今日やるの番号", tlNos && (await tlNo(A.title)) === "1" && (await tlNo(Bt.title)) === "2", `${await tlNo(A.title)} ${await tlNo(Bt.title)}`);
+  await tl.screenshot({ path: `${SP}/td1477-timeline.png` });
+  await tl.close();
 
   // 3. 1番を外すと、2番が1番に詰まる。外した物は番号の無い物の先頭(旗を付けた順)。印も消える
   await no(A.title).click();

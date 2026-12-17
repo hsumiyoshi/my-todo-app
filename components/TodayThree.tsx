@@ -6,6 +6,9 @@ import { openTask, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
 import { PHONE_MQ } from "./phone";
 import { dayOf, type Goal } from "@/lib/todayThree";
+import { themeCounts } from "@/lib/todayMarkRules";
+import { useToday } from "./todayData";
+import type { ApiTask } from "./types";
 import type { GoalCandidate, ThreeOverview } from "@/lib/three/overview";
 
 /**
@@ -167,24 +170,41 @@ function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void
  * 人間は「今年の目標・今週の目標は、決めた後もホライズンとか普段使うページで見えるようにしておいてほしい」と書き、
  * 「今日の3つの下に今年と今週を並べ、ほかの画面の上の1行にも今週を出す」を選んだ(質問575)
  */
-function GoalsLine({ d }: { d: ThreeOverview }) {
+function GoalsLine({ d, today }: { d: ThreeOverview; today?: ApiTask[] | null }) {
   const rows = d.themes
     .map((t) => ({ theme: t, year: d.yearGoals.find((g) => g.category === t.id), week: d.weekGoals.find((g: Goal) => g.category === t.id) }))
     .filter((r) => r.year || r.week);
   if (!rows.length) return null;
+  // ホームでは、分野ごとの今日やるの数を添える(#1483)。読み込む前(null)は出さない
+  const counts = today ? themeCounts(today) : null;
   return (
     <dl className="three-goals" aria-label="今年と今週の目標">
-      {rows.map(({ theme, year, week }) => (
-        <div key={theme.id} className="three-goals-row">
-          <dt className="three-goals-theme">{theme.name}</dt>
-          <dd className="three-goals-texts">
-            {year && <span className="three-goals-year">今年: {year.text}</span>}
-            <span className="three-goals-week">今週: {week ? week.text : "まだ選んでいません"}</span>
-          </dd>
-        </div>
-      ))}
+      {rows.map(({ theme, year, week }) => {
+        const c = counts?.[theme.id];
+        return (
+          <div key={theme.id} className="three-goals-row" data-theme={theme.id}>
+            <dt className="three-goals-theme">{theme.name}</dt>
+            <dd className="three-goals-texts">
+              <span className="three-goals-week">{counts ? "" : "今週: "}{week ? week.text : "まだ選んでいません"}</span>
+              {year && <span className="three-goals-year">今年: {year.text}</span>}
+            </dd>
+            {counts && (
+              <dd className={`goals-today ${c ? "" : "zero"}`}>
+                {c ? `今日 ${c.total}件${c.done ? `(済み${c.done})` : ""}` : "今日やるに無し"}
+              </dd>
+            )}
+          </div>
+        );
+      })}
     </dl>
   );
+}
+
+/** 週の範囲の見出し(日曜〜土曜。#1164)。「12/14〜12/20」 */
+function weekRange(start: string): string {
+  const md = (d: Date) => `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+  const s = new Date(`${start}T00:00:00Z`);
+  return `${md(s)}〜${md(new Date(s.getTime() + 6 * 86_400_000))}`;
 }
 
 /** AI画面のカードを開いているかを、端末に覚える鍵(fold の時だけ使う) */
@@ -198,6 +218,9 @@ const FOLD_KEY = "todo:three:ai-open";
  */
 export default function GoalsCard({ fold = false }: { fold?: boolean }) {
   const { data: d, reload } = useThree();
+  // ホーム(fold でない)では、見出しと太い枠で目立たせ、分野ごとの今日やるの数を添える(#1483 の A)。
+  // 人間は「今週の目標に存在感が無い」と書き、見本から A を選んだ(質問652)
+  const today = useToday(!fold);
   const [open, setOpen] = useState(true);
   // AI画面(fold)では、今週の目標を選ぶ欄を1行にしておき、押すとその場で開く。開いたままだと約250pxあり、
   // 高さ680pxほどの画面では、下のAIの列が画面の外へ押し出された(#750)。ホームでは、はじめから開く
@@ -222,8 +245,15 @@ export default function GoalsCard({ fold = false }: { fold?: boolean }) {
       return !v;
     });
   const week = d.weekGoals.map((g) => g.text).join(" ・ ");
+  const strong = !fold && !showWeek;
   return (
-    <section className={`today-three goals-card ${open ? "" : "folded"}`} aria-label="目標">
+    <section className={`today-three goals-card ${open ? "" : "folded"} ${strong ? "strong" : ""}`} aria-label="目標">
+      {strong && (
+        <div className="goals-head">
+          <h2 className="goals-title">今週の目標</h2>
+          <span className="goals-range">{weekRange(d.weekStart)}</span>
+        </div>
+      )}
       {fold && (
         <div className="three-head">
           <h2 className="three-heading">目標</h2>
@@ -235,7 +265,7 @@ export default function GoalsCard({ fold = false }: { fold?: boolean }) {
       )}
       {open &&
         (!showWeek ? (
-          <GoalsLine d={d} />
+          <GoalsLine d={d} today={fold ? undefined : today.tasks} />
         ) : weekOpen ? (
           <WeekGoals
             d={d}

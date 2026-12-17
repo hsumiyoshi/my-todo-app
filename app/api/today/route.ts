@@ -3,17 +3,21 @@ import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { ValidationError } from "@/lib/tasks";
 import { clearTodayNos, requestTodayPrep, setTodayNote, todayTasks } from "@/lib/todayMark";
 import { todayKey } from "@/lib/todayMarkRules";
+import { getFrameSettings } from "@/lib/frames";
 
 /**
  * 今日やる(#1477)。ホームの「今日やる」と、ほかの画面の上の1行が読む。
- * 済んだ物も返す(何件済んだかを出すため)。人間の画面だけが使う(AI は get_task で旗と番号を読める)
+ * 済んだ物も返す(何件済んだかを出すため)。人間の画面だけが使う(AI は get_task で旗と番号を読める)。
+ * 各タスクに分野(todayTheme)を添え、分野の名前(themes)も返す(#1483)
  */
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (actor !== "human") return NextResponse.json({ error: "今日やるの一覧は、人間の画面だけが読みます" }, { status: 403 });
   const now = new Date();
-  return NextResponse.json({ date: todayKey(now), tasks: todayTasks(now) });
+  // themes: 分野の名前(#1483)。各タスクの todayTheme は、この id のどれか(分野が決まらない物は null)
+  const themes = getFrameSettings().categories.map((c) => ({ id: c.id, name: c.name }));
+  return NextResponse.json({ date: todayKey(now), tasks: todayTasks(now), themes });
 }
 
 /**

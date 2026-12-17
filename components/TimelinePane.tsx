@@ -215,6 +215,7 @@ import { PlanMisses, taskById, tasksSig, useMonthPlan } from "./planDrafts";
 import { whyLabel, type MonthPlanUnplaced } from "@/lib/monthPlan";
 import { useWeather, WeatherLine } from "./Weather";
 import FrameBands, { BAND_NAME_GAP, hasBandsOn, useFrameSettings } from "./FrameBands";
+import { TodayNoBadge, useTodayKey } from "./TodayMark";
 import {
   DragGhost,
   PlaceBanner,
@@ -327,6 +328,8 @@ export default function TimelinePane({
   onDateChange?: (date: string) => void;
 }) {
   const router = useRouter();
+  // 今日やるの番号(#1477)。今日の旗と番号がある予定に、番号の丸を添える(どの日を見ていても、今日の番号だけ)
+  const todayDay = useTodayKey();
   // テーマの枠(#640 の段2)。その曜日の枠を、予定の後ろに帯で敷く
   const frameSettings = useFrameSettings();
   const [date, setDateState] = useState(initialDate ?? todayLocal());
@@ -961,6 +964,7 @@ export default function TimelinePane({
                         <span className="cal-st" title={STATUS_LABELS[place] ?? place}>
                           <StatusIcon status={place} size={10} />
                         </span>
+                        <TodayNoBadge task={task} day={todayDay} />
                         <span className="cal-chip-title">{task.title}</span>
                         {pair && <span className={`cal-chip-pair ${pair.late ? "late" : ""}`}>{pair.text}</span>}
                       </button>
@@ -1215,6 +1219,7 @@ export default function TimelinePane({
                     <span className="block-st" title={STATUS_LABELS[place] ?? place}>
                       <StatusIcon status={place} size={12} />
                     </span>
+                    <TodayNoBadge task={task} day={todayDay} />
                     {task.seq !== null && <span className="task-id">#{task.seq}</span>} {task.title}
                   </div>
                   {startMin % 60 !== 0 && <span className="block-at">{formatTime(startMin)}</span>}

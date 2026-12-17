@@ -3625,6 +3625,14 @@ const MUTANTS = [
   ["app/api/tasks/[id]/route.ts", "      if (actor !== \"human\") return NextResponse.json({ error: \"今日やるの旗と番号は、人間だけが付け外しできます\" }, { status: 403 });\n", "", "#1477: AI の鍵で旗を付けると、403 でなく 400 になる"],
   ["app/api/tasks/[id]/route.ts", "if (Object.keys(patch).length === 0 && pinned === undefined) return NextResponse.json({ task: marked });", "return NextResponse.json({ task: marked });", "#1477: 旗と一緒に送った、ほかの欄を書かない"],
   ["lib/clone/chiefRules.ts", "export const HUMAN_SOURCES: readonly NoteSource[] = [\"chat\", \"answer\", \"judgment\", \"reply\"];", "export const HUMAN_SOURCES: readonly NoteSource[] = [\"chat\", \"answer\", \"judgment\"];", "#1439: 返事に添えた訳を、あなたの言葉に数えない"],
+  ["app/api/tasks/route.ts", "(actor === \"human\" || parsed.assigneeType === \"ai\" || parsed.scheduledDate || parsed.dueDate ? \"todo\" : undefined)", "(parsed.assigneeType === \"ai\" || parsed.scheduledDate || parsed.dueDate ? \"todo\" : undefined)", "#1484: 人間が置き場を選ばずに書いた物が、Inbox に入る"],
+  ["components/QuickAdd.tsx", "  return picked ?? \"todo\";", "  return picked ?? \"inbox\";", "#1484: 追加の欄の「自動」が Inbox のまま"],
+  ["lib/chat/store.ts", "前は日付も AI も無ければ Inbox)\n        status: \"todo\",", "前は日付も AI も無ければ Inbox)\n        status: \"inbox\",", "#1484: 受付の札で作った人間の分が、Inbox に入る"],
+  ["lib/chat/store.ts", "        status: \"todo\",\n        assigneeType: parsed.assigneeType,", "        status: \"inbox\",\n        assigneeType: parsed.assigneeType,", "#1484: 自分の発言から作った物が、Inbox に入る"],
+  ["lib/todayMarkRules.ts", "    if (!t.todayTheme) continue;\n", "", "#1483: テーマの無い物まで数える"],
+  ["lib/todayMarkRules.ts", "    if (t.status === \"done\") c.done++;", "    c.done++;", "#1483: 済んでいない物まで済みに数える"],
+  ["lib/todayMark.ts", "todayTheme: categoryOf(t, settings) }", "todayTheme: null }", "#1483: 今日やるにテーマを添えない"],
+  ["app/api/today/route.ts", "const themes = getFrameSettings().categories.map((c) => ({ id: c.id, name: c.name }));", "const themes: { id: string; name: string }[] = [];", "#1483: テーマの名前を返さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

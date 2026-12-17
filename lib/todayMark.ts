@@ -4,6 +4,8 @@ import { getDb } from "./db";
 import { tasks } from "./schema";
 import { getChildren, toApi, ValidationError, type Task } from "./tasks";
 import { PREP_TAG, requestPrep } from "./prep";
+import { categoryOf } from "./frameRules";
+import { getFrameSettings } from "./frames";
 import { prepState, sortToday, TODAY_NOTE_MAX, todayKey, type PrepState } from "./todayMarkRules";
 
 /**
@@ -124,7 +126,7 @@ export function todayPrepOf(t: Pick<Task, "id" | "todayAt">): TodayPrep | null {
 }
 
 /** その日の今日やる(Archive を除く。済んだ物は残す)を、今日やるの並びで返す。今日の準備の様子を添える */
-export function todayTasks(now = new Date()): (Task & { todayPrep: TodayPrep | null })[] {
+export function todayTasks(now = new Date()): (Task & { todayPrep: TodayPrep | null; todayTheme: string | null })[] {
   const day = todayKey(now);
   const rows = getDb()
     .select()
@@ -132,7 +134,9 @@ export function todayTasks(now = new Date()): (Task & { todayPrep: TodayPrep | n
     .where(and(eq(tasks.todayOn, day), ne(tasks.status, "archived")))
     .all()
     .map(toApi);
-  return sortToday(rows, day).map((t) => ({ ...t, todayPrep: todayPrepOf(t) }));
+  // 分野(テーマ。#640 の決まり)も添える(#1483)。目標の欄が分野ごとの今日やるの数を出し、行に分野の札を付ける
+  const settings = getFrameSettings();
+  return sortToday(rows, day).map((t) => ({ ...t, todayPrep: todayPrepOf(t), todayTheme: categoryOf(t, settings) }));
 }
 
 /** 1行にそろえる(改行・続く空白を1つの空白に) */
