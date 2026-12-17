@@ -15,7 +15,7 @@ import { addComment, createTask, getTask, humanAwaitsReply, updateTask, Validati
 import { askQuestion } from "../lib/questions";
 import { sessionView } from "../lib/aiView";
 import { setPrerequisites } from "../lib/deps";
-import { setAside } from "../lib/aside";
+import { ASIDE_MORNING_HOUR, setAside } from "../lib/aside";
 import { runningPlans, type RunningPlan } from "../lib/plans";
 import { buildBriefing } from "../lib/briefing";
 import { suggest } from "../lib/todayThree";
@@ -452,7 +452,12 @@ test("つつかない時: 趣味の計画(#1339。段の1つでも)・他者待�
   askQuestion(only.tasks[0].id, "どちらの口座から払いますか", ["A", "B"], `ai:${BIZ}`, { humanOnly: true });
   plans.push({ key: only.key, t: only.tasks[0], why: "本人だけの質問がある" });
   for (const x of plans) setBottleneck(x.key, x.t.id, at(0));
-  setAside(aside.tasks[0].id, "human", at(24.5).getTime());
+  // しまった時刻と確かめる時刻の間に、朝の切れ目(ASIDE_MORNING_HOUR)を挟まない。
+  // 前は 24.5時間後にしまっていたので、テストを UTC 6:00〜6:30 に流すと、確かめる前に朝7時で切れて落ちた
+  const morning = new Date(at(25));
+  morning.setHours(ASIDE_MORNING_HOUR, 0, 0, 0);
+  if (morning.getTime() > at(25).getTime()) morning.setDate(morning.getDate() - 1);
+  setAside(aside.tasks[0].id, "human", Math.max(at(24.5).getTime(), morning.getTime()));
   const all = runningPlans();
   for (const x of plans) {
     const b = bottleneckOfTask(x.t.id)!;

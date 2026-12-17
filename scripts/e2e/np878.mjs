@@ -125,8 +125,14 @@ try {
   // 題名の列が細らない(その次を3つ目の列に置くと、題名が1文字ずつの縦書きになった)
   const tw = await m.p.locator(".plans-list .plan-title", { hasText: "NP878 計画甲" }).evaluate((el) => el.getBoundingClientRect().width);
   check("6 スマホで題名の列が細らない", tw > 150, String(tw));
-  const aw = await m.p.evaluate(() => [...document.querySelectorAll(".plans-list .plan-next.after")].map((el) => el.getBoundingClientRect().left));
-  check("6 スマホでその次は行の左から", aw.every((x) => x < 40), JSON.stringify(aw.slice(0, 3)));
+  // その次は、同じ並びの題名と同じ左端から始まる(目標の欄の中に入ったので、画面の左端からの距離では見ない。#1483 の D)
+  const aw = await m.p.evaluate(() =>
+    [...document.querySelectorAll(".plans-list .plan-next.after")].map((el) => {
+      const title = el.closest(".plans-list")?.querySelector(".plan-title");
+      return Math.round(el.getBoundingClientRect().left - (title?.getBoundingClientRect().left ?? 0));
+    })
+  );
+  check("6 スマホでその次は行の左から", aw.length > 0 && aw.every((x) => Math.abs(x) <= 2), JSON.stringify(aw.slice(0, 3)));
   await m.p.locator(".goals-card .plans-list").first().scrollIntoViewIfNeeded();
   await m.p.screenshot({ path: `${SP}/np878-phone.png` });
   await m.ctx.close();
