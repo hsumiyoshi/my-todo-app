@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS lifelog_weather (
 );
 `;
 
-type LifelogDb = BetterSQLite3Database<Record<string, never>>;
+type LifelogDb = BetterSQLite3Database<Record<string, never>> & { $client: Database.Database };
 
 const g = globalThis as unknown as { __lifelogDb?: LifelogDb };
 
@@ -57,6 +57,8 @@ export function getLifelogDb(): LifelogDb {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const sqlite = new Database(p);
     sqlite.pragma("journal_mode = WAL");
+    // 書けたと返した物は、その場でボリュームに届ける(#1500。理由は lib/db.ts)
+    sqlite.pragma("synchronous = FULL");
     // 読み込み置き場は 1MB、WAL は 1MB まで縮める(lib/db.ts と同じ理由。#457)
     sqlite.pragma("cache_size = -1000");
     sqlite.pragma("journal_size_limit = 1048576");
@@ -64,4 +66,12 @@ export function getLifelogDb(): LifelogDb {
     g.__lifelogDb = drizzle(sqlite);
   }
   return g.__lifelogDb;
+}
+
+/** 止める時に、開いていれば閉じる(#1500。lib/shutdown.ts が呼ぶ) */
+export function closeLifelogDb(): void {
+  const db = g.__lifelogDb;
+  if (!db) return;
+  g.__lifelogDb = undefined;
+  db.$client.close();
 }
