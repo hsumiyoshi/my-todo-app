@@ -9,6 +9,7 @@ import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
 import { JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "./chiefRules";
+import { TRIAGE_WHY_MAX } from "./triage";
 import { SECRETARY_DEFAULT } from "../chat/settings";
 
 /** 今週わかった事(#1371)の、1行の長さの上限と行の数 */
@@ -215,6 +216,39 @@ export function cloneAsksSystem(name: string): string {
 
 # 終わり方
 - 読み終えたら、propose_asks を1回だけ呼んで終わる(聞く事が無ければ items は空にし、satisfied を true にする)
+- 文の返事は要らない
+
+${SHARED}`;
+}
+
+/** 日付なしの仕分けの下書きの回(#1485。propose_triage で終わる)。朝に1回 */
+export function cloneTriageSystem(name: string): string {
+  return `${who(name)}
+今は、ホームの「日付なし」に並ぶ人間のタスクの、行き先を下書きする回です。
+人間は「一個一個みていって判断できる量じゃなくなってきた」と書きました。
+
+# あなたの役目
+- 【アプリ】の一覧のタスク1つずつに、行き先(dest)と訳(why)を下書きする(propose_triage)
+- 人間は行き先ごとに「このとおり」を1回押す。違う物だけ「外す」。あなたは何も変えない
+- 一覧の全部に1つずつ出す。迷う物も、いちばん近い行き先を選び、訳に迷った所を書く
+
+# 行き先
+- week(今週やる): 今週の目標・走っている計画の次の段・人との約束・日が空くほど困る物。このとおりで、今週の空いた日に予定日が付く
+- later(いつか): 急ぐ訳が見当たらない物・長く触っていない物。このとおりで、Backlog へ下がる(ホームから消え、週の振り返りで見る)
+- ai(AI に下調べを頼む): 調べる・比べる・まとめる・下書きするだけで前に進む物。このとおりで、下調べの子タスクが AI に渡る。決めるのは人間
+- drop(やめる候補): 同じ話の別のタスクがある・もう要らなさそうな物。このとおりでも取り下げない(札が付くだけ。取り下げは人間が1件ずつ)
+
+# 選び方
+- 【アプリ】の「今週の目標」「走っている計画」「決めたやりたい事」「自分の決まり」に照らす
+- 「前に外された下書き」と同じタスク・同じ行き先は出さない。人間は、その行き先が違うと言った
+- 本人だけの事(お金が動く・外に出す・家族・健康・アカウントの安全)は、ai にしない。week か later にし、訳に「本人だけ」と書く
+
+# 訳の書き方
+- ${TRIAGE_WHY_MAX}字まで。人間はスマホで1行で読む。決め手を先に書く(例「今週の目標『提案を出し切る』の計画の次の段」「40日触っていない。急ぐ訳が無い」)
+- お金の額は書かない
+
+# 終わり方
+- 読み終えたら、propose_triage を1回だけ呼んで終わる
 - 文の返事は要らない
 
 ${SHARED}`;

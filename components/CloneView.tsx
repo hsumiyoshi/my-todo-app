@@ -48,7 +48,7 @@ interface ReviewStats {
 }
 interface Run {
   id: number;
-  kind: "wants" | "review" | "drafts" | "asks" | "propose";
+  kind: "wants" | "review" | "drafts" | "asks" | "propose" | "triage";
   trigger: "weekly" | "button" | "hourly" | "chain";
   status: "running" | "ok" | "failed" | "skipped";
   startedAt: string;
@@ -161,7 +161,7 @@ interface State {
 
 const WEIGHTS: Weight[] = ["high", "mid", "low"];
 const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
-const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", propose: "今の詰まりへの提案" };
+const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", propose: "今の詰まりへの提案", triage: "日付なしの仕分け" };
 /** 決まりの出どころ(#1336)。あなたが自分で言った事には「あなたの言葉」を付ける */
 const SOURCE_LABEL: Record<string, string> = { chat: "窓で覚えた", answer: "質問への答え", judgment: "判断を直した", reply: "返事に添えた訳" };
 const ASK_STATUS: Record<Ask["status"], string> = { open: "まだ答えていません", answered: "答えた", dismissed: "今は答えない" };

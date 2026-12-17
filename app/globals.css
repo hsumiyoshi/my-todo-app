@@ -18417,3 +18417,127 @@ span.three-title {
   color: var(--text);
   font-size: var(--fs-md);
 }
+
+/* 日付なしの仕分けの下書き(#1485)。日付なしの欄の頭。頭の1行(行き先ごとの数)を押すと開く */
+.triage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--ai-text) 35%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ai-text) 5%, var(--surface));
+  min-width: 0;
+}
+.triage-panel.empty {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: var(--fs-sm);
+}
+.triage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.triage-title {
+  font-weight: 700;
+  color: var(--ai-text);
+}
+.triage-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.triage-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.triage-chip.d-week {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.triage-chip.d-ai {
+  background: var(--ai-bg);
+  color: var(--ai-text);
+}
+.triage-chip.d-drop {
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  color: var(--warning-text);
+}
+.triage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.triage-bucket {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.triage-bucket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.triage-action,
+.triage-note {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.triage-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.triage-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.triage-item-title {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.triage-why {
+  grid-column: 1 / -1;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}

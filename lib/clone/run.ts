@@ -26,7 +26,12 @@ import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
 import { answerIsOption } from "../questions";
-import { cloneAsksSystem, cloneDraftsSystem, cloneProposeSystem, cloneReviewSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
+import { cloneAsksSystem, cloneDraftsSystem, cloneProposeSystem, cloneReviewSystem, cloneTriageSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
+import { proposeTriage, recentSkips, triageQueue, TRIAGE_LABEL, type TriageOutcome, type TriageTarget } from "./triage";
+import { listGoals } from "../three/store";
+import { goalWeekOf } from "../todayThree";
+import { runningPlans } from "../plans";
+import { getFrameSettings } from "../frames";
 import { decisionsSection } from "./digest";
 import { hasSecret } from "./chiefRules";
 import { acceptProposal, modelTargets, proposeContext } from "../chief/propose";
@@ -38,10 +43,12 @@ import {
   PROPOSE_NEXT,
   PROPOSE_NOTES,
   PROPOSE_TOOLS,
+  PROPOSE_TRIAGE,
   PROPOSE_WANTS,
   READ_TOOL_NAMES,
   REVIEW_TOOLS,
   runCloneRead,
+  TRIAGE_TOOLS,
   WANTS_TOOLS,
 } from "./tools";
 import {
@@ -652,6 +659,86 @@ async function runPropose(run: CloneRun, now: Date, clock: () => Date): Promise<
   return finishRun(run.id, { status: "ok", summary: `#${target.task.seq} の詰まりに、提案を1つ出しました(窓の札)。読む道具を${reads}回使いました。` }, clock());
 }
 
+// ---- 日付なしの仕分けの下書きの回(#1485) ----
+
+/** 仕分けの回の最初の発言。一覧(番号・題名・置き場・テーマ・計画・動いていない日数・説明の頭)と、物差しを渡す */
+export function triageContext(now: Date, targets: TriageTarget[]): string {
+  const week = goalWeekOf(tokyoDay(now));
+  const themes = new Map(getFrameSettings().categories.map((c) => [c.id, c.name]));
+  const goals = listGoals("week", week);
+  const plans = runningPlans();
+  const decided = listWants("decided");
+  const notes = promptNotes();
+  const skips = recentSkips();
+  const place = (st: string) => (st === "doing" ? "作業中" : st === "inbox" ? "Inbox" : "Todo");
+  return [
+    `【アプリ】今は ${nowLabel(now)} です。ホームの「日付なし」に並ぶ人間のタスク ${targets.length}件の、行き先を下書きしてください(propose_triage)。`,
+    "",
+    `## 日付なしのタスク(${targets.length}件。長く動いていない順)`,
+    list(
+      targets.map((t) => {
+        const head = (t.task.description ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+        return [
+          `#${t.task.seq} ${oneLineClip(t.task.title, 80)}`,
+          place(t.task.status),
+          t.theme ? `テーマ: ${t.theme}` : null,
+          t.plan ? `計画: 【${t.plan}】` : null,
+          `${t.idleDays}日動いていない`,
+          head ? `説明: ${head}` : null,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+      }),
+      "(ありません)",
+    ),
+    "",
+    `## 今週の目標(テーマごと。${goals.length}件)`,
+    list(goals.map((g) => `${themes.get(g.category) ?? g.category}: ${g.text}`), "(まだありません)"),
+    "",
+    `## 走っている計画(${plans.length}件)`,
+    list(plans.slice(0, 20).map((p) => `${oneLineClip(p.title, 60)}(${p.done}/${p.total}段)${p.next ? ` 次: #${p.next.seq} ${oneLineClip(p.next.title, 40)}` : ""}`), "(ありません)"),
+    "",
+    `## 前に外された下書き(人間が「違う」とした行き先。同じタスクに同じ行き先を出さない。${skips.length}件)`,
+    list(skips.map((x) => `#${x.seq} ${oneLineClip(x.title, 60)} → ${TRIAGE_LABEL[x.dest]}(訳: ${oneLineClip(x.why, 40)})`), "(ありません)"),
+    "",
+    `## 決めたやりたい事(人間が決めた物。${decided.length}件)`,
+    list(decided.map(w), "(まだありません)"),
+    "",
+    `## 自分の決まり(人間が採った物。必ず従う。${notes.length}件)`,
+    list(notes.map(noteLine), "(ありません)"),
+  ].join("\n");
+}
+
+/** 仕分けの回の記録の文 */
+export function triageSummary(o: TriageOutcome, total: number): string {
+  const parts = [`日付なしの${total}件のうち、${o.added}件の行き先を下書きしました。`];
+  if (o.invalid) parts.push(`形が決まりと違う下書きを${o.invalid}件外しました。`);
+  return parts.join("");
+}
+
+async function runTriage(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
+  const targets = triageQueue(now);
+  // 下書きする物が無い時は、Claude API を呼ばない(費用を使わない)
+  if (targets.length === 0) return finishRun(run.id, { status: "ok", summary: "下書きする日付なしのタスクはありませんでした。" }, clock());
+  const got: { outcome: TriageOutcome | null } = { outcome: null };
+  await toolLoop({
+    run,
+    system: cloneTriageSystem(secretaryName()),
+    tools: TRIAGE_TOOLS,
+    first: triageContext(now, targets),
+    final: PROPOSE_TRIAGE.name,
+    clock,
+    onFinal: (input, at) => {
+      const r = (input ?? {}) as { items?: unknown };
+      if (!Array.isArray(r.items)) return { content: "items は配列で渡してください。", isError: true, done: false };
+      const o = proposeTriage(r.items, targets, run.id, at);
+      got.outcome = o;
+      return { content: `受け取りました。${o.added}件の下書きを、ホームの日付なしに出します。`, isError: false, done: true };
+    },
+  });
+  return finishRun(run.id, { status: "ok", summary: triageSummary(got.outcome!, targets.length) }, clock());
+}
+
 /** 印を付けた回を動かす。失敗しても投げずに、失敗の記録を返す */
 async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
   const startedReal = Date.now();
@@ -661,6 +748,7 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
     if (run.kind === "drafts") return await runDrafts(run, now, clock);
     if (run.kind === "asks") return await runAsks(run, now, clock);
     if (run.kind === "propose") return await runPropose(run, now, clock);
+    if (run.kind === "triage") return await runTriage(run, now, clock);
     return run.kind === "wants" ? await runWants(run, now, clock) : await runReview(run, now, clock);
   } catch (e) {
     console.error("clone: run failed", e instanceof Error ? e.message : e);
@@ -677,7 +765,7 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
  * 質問は、1日の上限か答えていない数の上限に届いていれば、動かさずに残す(費用を使わない)。
  * 回はすぐ返し、続きは後ろで動かす(done で終わりを待てる)
  */
-export function startButtonRun(now = new Date(), kind: "wants" | "drafts" | "asks" | "propose" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
+export function startButtonRun(now = new Date(), kind: "wants" | "drafts" | "asks" | "propose" | "triage" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
   if (runningRun(now)) throw new CloneBusyError(`${secretaryName()}が前の回を動かしています。終わってから押してください`);
   const skip = skipReason(now) ?? (kind === "asks" ? asksFullReason(now) : null);
   if (skip) {
@@ -958,6 +1046,31 @@ export async function runHourlyPropose(now = new Date()): Promise<CloneRun[]> {
 }
 
 /**
+ * 日付なしの仕分けの回を動かすか(#1485)。1日(東京の日)に1回。うまくいった回が今日あれば動かさない。
+ * 失敗した後は6時間あける。下書きを待つ日付なしのタスクがある時だけ
+ */
+export function triageDue(now = new Date()): boolean {
+  const last = lastActiveRun("triage");
+  if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
+  if (last?.status === "ok" && tokyoDay(new Date(last.startedAt)) === tokyoDay(now)) return false;
+  return triageQueue(now).length > 0;
+}
+
+/** 毎時の仕分けの回。動かさない時(鍵が無い・上限に近い)の記録は、24時間に1つだけ残す */
+export async function runHourlyTriage(now = new Date()): Promise<CloneRun[]> {
+  if (runningRun(now)) return [];
+  const skip = skipReason(now);
+  if (skip) {
+    const last = lastRun("triage", "hourly");
+    const skippedLately = last?.status === "skipped" && now.getTime() - Date.parse(last.startedAt) < RETRY_MS;
+    return skippedLately ? [] : [recordSkip("triage", "hourly", skip, now)];
+  }
+  const run = claimRun("triage", "hourly", now);
+  if (!run) return [];
+  return [await execute(run, now)];
+}
+
+/**
  * 毎時の確かめ: 週の回(時が来ていれば)→ 下書きの回(下書きの無い物があれば)。後ろで動かし始め、待たない。動かし始めたら true。
  * 毎時の仕事(lib/reminderJob.ts)とタイマーから呼ぶ。最初の回の印は、返る前に付く
  */
@@ -969,7 +1082,8 @@ export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {
   const drafts = draftsDue(now);
   const asks = asksDue(now);
   const propose = proposeDue(now);
-  if (due.busy || (!due.review && !due.wants && !drafts && !asks && !propose)) return false;
+  const triage = triageDue(now);
+  if (due.busy || (!due.review && !due.wants && !drafts && !asks && !propose && !triage)) return false;
   const startedReal = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
   const p = (async () => {
@@ -980,6 +1094,8 @@ export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {
     if (asksDue(clock())) out.push(...(await runHourlyAsks(clock())));
     // 今の詰まりへの具体提案(#1348)。つつきは毎時の仕事(lib/reminderJob.ts)が先に済ませている
     if (proposeDue(clock())) out.push(...(await runHourlyPropose(clock())));
+    // 日付なしの仕分けの下書き(#1485)。1日に1回
+    if (triageDue(clock())) out.push(...(await runHourlyTriage(clock())));
     return out;
   })();
   g.__cloneHourly = p;

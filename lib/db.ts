@@ -456,6 +456,20 @@ CREATE TABLE IF NOT EXISTS clone_drafts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_clone_drafts_target ON clone_drafts(target_kind, task_id, target_id);
 CREATE INDEX IF NOT EXISTS idx_clone_drafts_kind ON clone_drafts(ai, target_kind, status, resolved_at);
+-- 日付なしの仕分けの下書き(#1485)。秘書が朝に1回、日付なしの人間のタスクの行き先(dest)と訳(why)を下書きする。
+-- dest は week(今週やる)/ later(いつか)/ ai(AI に下調べ)/ drop(やめる候補)。lib/clone/triage.ts が使う。
+-- status は pending(人間が選ぶ前)/ applied(このとおり)/ skipped(外す)/ expired(新しい下書きで置き換えた)
+CREATE TABLE IF NOT EXISTS triage_drafts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  dest TEXT NOT NULL,
+  why TEXT NOT NULL,
+  run_id INTEGER,
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_triage_drafts_status ON triage_drafts(status, task_id);
 -- クローン(#1261)の段3で、人間が任せた種類。kind は「AI の名前|question」。人間が1つずつ入れ・切る。アプリが自分で入れる事は無い。
 -- offered_at は「任せますか」を出した時刻。declined_at は人間が「まだ」を押した時刻(その後の10件で、また数える)
 CREATE TABLE IF NOT EXISTS clone_kinds (

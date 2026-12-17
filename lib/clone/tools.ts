@@ -22,6 +22,7 @@ import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
 import { JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "./chiefRules";
+import { TRIAGE_PER_RUN, TRIAGE_WHY_MAX } from "./triage";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
 export const SHARED_READ_TOOLS = ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "search_tasks", "search_voice"] as const;
@@ -249,6 +250,40 @@ export const PROPOSE_TOOLS = byName([
   GET_REFLECTIONS,
   PROPOSE_NEXT,
 ]);
+/** 日付なしの仕分けの下書きを出す道具(#1485)。この回の最後に1回だけ呼ぶ */
+export const PROPOSE_TRIAGE = {
+  name: "propose_triage",
+  description: `日付なしの人間のタスクの、行き先と訳を下書きする。人間は行き先ごとに「このとおり」を1回押す。違う物だけ「外す」。あなたは何も変えない。【アプリ】の一覧の全部に1つずつ(多くて${TRIAGE_PER_RUN}件)。一覧に無い番号・知らない行き先は、アプリが外す。読み終えたら、この回の最後に1回だけ呼ぶ。`,
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      items: {
+        type: "array",
+        description: "タスクごとの下書き",
+        items: {
+          type: "object",
+          properties: {
+            seq: { type: "integer", description: "【アプリ】の一覧のタスクの番号(#の後の数)" },
+            dest: {
+              type: "string",
+              enum: ["week", "later", "ai", "drop"],
+              description: "行き先。week = 今週やる / later = いつか(Backlog) / ai = AI に下調べを頼む / drop = やめる候補",
+            },
+            why: { type: "string", description: `訳(${TRIAGE_WHY_MAX}字まで)。人間がスマホで1行で読む。目標・計画・日数など、決め手を書く` },
+          },
+          required: ["seq", "dest", "why"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+};
+/** 仕分けの回の道具(一覧は最初の発言で渡すので、読む道具は要らない。費用を抑える) */
+export const TRIAGE_TOOLS = [PROPOSE_TRIAGE];
+
 /** 週のふり返りの回の道具(数と直しは決まり文の後の文で渡すので、読む道具は要らない) */
 export const REVIEW_TOOLS = [PROPOSE_NOTES];
 
