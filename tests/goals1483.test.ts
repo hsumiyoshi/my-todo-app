@@ -14,6 +14,9 @@ import { saveFrameSettings } from "../lib/frames";
 import { setToday, todayTasks } from "../lib/todayMark";
 import { themeCounts } from "../lib/todayMarkRules";
 import { GET as todayGet } from "../app/api/today/route";
+import { GET as plansGet } from "../app/api/plans/route";
+import { runningPlans } from "../lib/plans";
+import { planThemes } from "../lib/themes";
 
 const S = {
   categories: [
@@ -77,4 +80,34 @@ test("一覧の口(GET /api/today)は、分野の名前(themes)と、各タス�
   ]);
   assert.deepEqual(body.tasks.map((t) => [t.todayTheme, t.status]), [["work", "done"]]);
   assert.deepEqual(themeCounts(body.tasks), { work: { total: 1, done: 1 } });
+});
+
+test("計画のテーマ(D): 段のテーマで一番多い物。/api/plans が各計画に theme を添える", async () => {
+  reset();
+  createTask({ title: "【提案1483】資料を集める", status: "todo" }, "human");
+  createTask({ title: "【提案1483】資料を直す", status: "todo" }, "human");
+  const parent = createTask({ title: "片付けの計画1483", status: "todo", tags: ["家"] }, "human");
+  createTask({ title: "押し入れ", status: "todo", tags: ["家"], parentId: parent.id }, "human");
+  createTask({ title: "物置", status: "todo", parentId: parent.id }, "human");
+  const plans = runningPlans();
+  const byTitle = <T extends { title: string }>(list: T[], word: string) => list.find((p) => p.title.includes(word));
+  const themes = planThemes(plans);
+  assert.equal(themes.get(byTitle(plans, "提案1483")!.key), "work");
+  // 段の1つは「家」、もう1つはどの決まりにも当たらず残りのテーマ。同じ数なら、設定の並びで先のテーマ(家のこと)
+  assert.equal(themes.get(byTitle(plans, "片付けの計画1483")!.key), "home");
+  const res = await plansGet(new NextRequest("http://localhost/api/plans"));
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { plans: { key: string; title: string; theme: string | null }[] };
+  assert.equal(byTitle(body.plans, "提案1483")?.theme, "work");
+  assert.equal(byTitle(body.plans, "片付けの計画1483")?.theme, "home");
+});
+
+test("計画のテーマ(D): どのテーマにも入らない計画は null(残りのテーマが無い設定)", () => {
+  reset();
+  saveFrameSettings({ ...S, restId: null });
+  createTask({ title: "【名無し1483】一つ目", status: "todo" }, "human");
+  createTask({ title: "【名無し1483】二つ目", status: "todo" }, "human");
+  const plans = runningPlans();
+  const p = plans.find((x) => x.title.includes("名無し1483"))!;
+  assert.equal(planThemes(plans).get(p.key), null);
 });

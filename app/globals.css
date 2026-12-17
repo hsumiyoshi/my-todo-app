@@ -18315,6 +18315,26 @@ span.three-title {
   color: var(--warning-text);
   font-weight: 700;
 }
+/* 走っている計画を、テーマの行の下に入れる(#1483 の D)。計画の行は前の欄と同じ並び(.plans-list) */
+.goals-card.strong .goals-plans-cell {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 2px 0 0;
+  padding: 4px 10px 6px;
+  border: 1px solid color-mix(in srgb, var(--me-text) 25%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.goals-card.strong .goals-plans {
+  margin-top: 0;
+}
+.goals-head .plans-strip-themes {
+  margin-left: auto;
+}
+.goals-card.strong .three-goals-week.unset {
+  color: var(--text-3);
+  font-weight: 400;
+}
 /* 今日やるの行の分野の札(#1483)。目標の欄の分野の名前と同じ色 */
 .today-theme {
   color: var(--me-text);

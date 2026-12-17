@@ -196,9 +196,9 @@ try {
   await p.locator(".theme-empty", { hasText: "そのテーマはありません" }).waitFor({ timeout: 10_000 }).catch(() => {});
   check("unknown theme says it does not exist", (await p.locator(".theme-empty", { hasText: "そのテーマはありません" }).count()) === 1);
 
-  // 9. ホームの「走っている計画」から「テーマで見る」
+  // 9. ホームの目標の欄(走っている計画を入れた。#1483 の D)から「テーマで見る」
   await p.goto(`${B}/`);
-  await p.locator(".plans-strip-themes").click();
+  await p.locator(".plans-strip-themes").first().click();
   await p.waitForURL(/\/themes$/, { timeout: 10_000 }).catch(() => {});
   check("home: 'テーマで見る' opens the theme list", p.url().endsWith("/themes"), p.url());
 

@@ -9,6 +9,8 @@ import { dayOf, type Goal } from "@/lib/todayThree";
 import { themeCounts } from "@/lib/todayMarkRules";
 import { useToday } from "./todayData";
 import type { ApiTask } from "./types";
+import PlansStrip, { PlanRow, type RunningPlan } from "./PlansStrip";
+import Link from "next/link";
 import type { GoalCandidate, ThreeOverview } from "@/lib/three/overview";
 
 /**
@@ -55,13 +57,17 @@ function useDay() {
 export function useThree(active = true) {
   const day = useDay();
   const [data, setData] = useState<ThreeOverview | null>(null);
+  // 読めなかった事(#1483)。ホームでは、目標を読めない間も走っている計画は出す
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     if (!day || !active) return;
     try {
       const r = await fetch(`/api/three?date=${day.date}&evening=${day.evening ? 1 : 0}`);
       if (r.ok) setData((await r.json()) as ThreeOverview);
+      setFailed(!r.ok);
     } catch {
       // つながらない時は、前に読んだ物のまま
+      setFailed(true);
     }
   }, [day, active]);
   useEffect(() => {
@@ -71,7 +77,7 @@ export function useThree(active = true) {
   }, [load]);
   usePolling(load, 60_000);
   const fresh = data && day && data.date === day.date && data.evening === day.evening ? data : null;
-  return { data: fresh, reload: load };
+  return { data: fresh, failed, reload: load };
 }
 
 /**
@@ -170,22 +176,72 @@ function WeekGoals({ d, reload, onHide }: { d: ThreeOverview; reload: () => void
  * 人間は「今年の目標・今週の目標は、決めた後もホライズンとか普段使うページで見えるようにしておいてほしい」と書き、
  * 「今日の3つの下に今年と今週を並べ、ほかの画面の上の1行にも今週を出す」を選んだ(質問575)
  */
-function GoalsLine({ d, today }: { d: ThreeOverview; today?: ApiTask[] | null }) {
+/** テーマごとに出す計画の数(#1483 の D)。残りは「ほか n件」でその場に開く */
+const PLANS_PER_THEME = 2;
+
+/** テーマの行の下の計画(#1483 の D)。いまの「走っている計画」の欄と同じ行(PlanRow)を出す */
+function ThemePlans({ plans, today }: { plans: RunningPlan[]; today: string }) {
+  const [all, setAll] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  if (!plans.length) return null;
+  const shown = all ? plans : plans.slice(0, PLANS_PER_THEME);
+  return (
+    <ul className="plans-list goals-plans">
+      {shown.map((p) => {
+        const isOpen = expanded === p.key;
+        return <PlanRow key={p.key} p={p} today={today} isOpen={isOpen} onToggle={() => setExpanded(isOpen ? null : p.key)} />;
+      })}
+      {plans.length > PLANS_PER_THEME && (
+        <li className="plan-row plan-more">
+          <button type="button" className="link-btn" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            {all ? "たたむ" : `ほかの計画 ${plans.length - PLANS_PER_THEME}件`}
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function GoalsLine({
+  d,
+  today,
+  plans,
+  date,
+}: {
+  d: ThreeOverview;
+  today?: ApiTask[] | null;
+  /** ホームだけ: 走っている計画(テーマ付き)。テーマの行の下に入れる(#1483 の D) */
+  plans?: RunningPlan[];
+  /** 計画の締切の色分けに使う、今日の日付 */
+  date?: string;
+}) {
+  const known = new Set(d.themes.map((t) => t.id));
+  const plansOf = (id: string) => (plans ?? []).filter((p) => p.theme === id);
   const rows = d.themes
-    .map((t) => ({ theme: t, year: d.yearGoals.find((g) => g.category === t.id), week: d.weekGoals.find((g: Goal) => g.category === t.id) }))
-    .filter((r) => r.year || r.week);
-  if (!rows.length) return null;
-  // ホームでは、分野ごとの今日やるの数を添える(#1483)。読み込む前(null)は出さない
+    .map((t) => ({
+      theme: t,
+      year: d.yearGoals.find((g) => g.category === t.id),
+      week: d.weekGoals.find((g: Goal) => g.category === t.id),
+      plans: plansOf(t.id),
+    }))
+    .filter((r) => r.year || r.week || r.plans.length);
+  // どのテーマにも入らない計画は、一番下にまとめる
+  const loose = (plans ?? []).filter((p) => !p.theme || !known.has(p.theme));
+  if (!rows.length && !loose.length) return null;
+  // ホームでは、テーマごとの今日やるの数を添える(#1483)。読み込む前(null)は出さない
   const counts = today ? themeCounts(today) : null;
   return (
     <dl className="three-goals" aria-label="今年と今週の目標">
-      {rows.map(({ theme, year, week }) => {
+      {rows.map(({ theme, year, week, plans: tp }) => {
         const c = counts?.[theme.id];
         return (
           <div key={theme.id} className="three-goals-row" data-theme={theme.id}>
             <dt className="three-goals-theme">{theme.name}</dt>
             <dd className="three-goals-texts">
-              <span className="three-goals-week">{counts ? "" : "今週: "}{week ? week.text : "まだ選んでいません"}</span>
+              <span className={`three-goals-week ${week ? "" : "unset"}`}>
+                {counts ? "" : "今週: "}
+                {week ? week.text : "まだ選んでいません"}
+              </span>
               {year && <span className="three-goals-year">今年: {year.text}</span>}
             </dd>
             {counts && (
@@ -193,9 +249,22 @@ function GoalsLine({ d, today }: { d: ThreeOverview; today?: ApiTask[] | null })
                 {c ? `今日 ${c.total}件${c.done ? `(済み${c.done})` : ""}` : "今日やるに無し"}
               </dd>
             )}
+            {plans && date && tp.length > 0 && (
+              <dd className="goals-plans-cell">
+                <ThemePlans plans={tp} today={date} />
+              </dd>
+            )}
           </div>
         );
       })}
+      {plans && date && loose.length > 0 && (
+        <div className="three-goals-row loose" data-theme="">
+          <dt className="three-goals-theme">テーマなし</dt>
+          <dd className="goals-plans-cell">
+            <ThemePlans plans={loose} today={date} />
+          </dd>
+        </div>
+      )}
     </dl>
   );
 }
@@ -216,8 +285,8 @@ const FOLD_KEY = "todo:three:ai-open";
  * e2e ph427 が見つけた)。広い画面では開いておく。開け閉めは端末に覚える。
  * 目標も候補も無い時は出さない
  */
-export default function GoalsCard({ fold = false }: { fold?: boolean }) {
-  const { data: d, reload } = useThree();
+export default function GoalsCard({ fold = false, plans, date }: { fold?: boolean; plans?: RunningPlan[]; date?: string }) {
+  const { data: d, failed, reload } = useThree();
   // ホーム(fold でない)では、見出しと太い枠で目立たせ、分野ごとの今日やるの数を添える(#1483 の A)。
   // 人間は「今週の目標に存在感が無い」と書き、見本から A を選んだ(質問652)
   const today = useToday(!fold);
@@ -235,10 +304,14 @@ export default function GoalsCard({ fold = false }: { fold?: boolean }) {
   useEffect(() => {
     if (d) setHidden(read(WEEK_DONE_KEY(d.weekStart)) === "done" || read(LATER_KEY(d.date)) === "1");
   }, [d?.weekStart, d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!d) return null;
+  // ホームの走っている計画(#1483 の D)。目標を読めない時・週の始めに目標を選んでいる間は、前のとおり別の欄に出す
+  const home = !fold && plans !== undefined && date !== undefined;
+  const strip = home ? <PlansStrip plans={plans!} today={date!} /> : null;
+  if (!d) return failed ? strip : null;
   const showWeek = !!d.weekPrompt && !hidden;
   const hasGoals = d.yearGoals.length > 0 || d.weekGoals.length > 0;
-  if (!showWeek && !hasGoals) return null;
+  const hasPlans = home && plans!.length > 0;
+  if (!showWeek && !hasGoals && !hasPlans) return null;
   const toggle = () =>
     setOpen((v) => {
       write(FOLD_KEY, v ? "0" : "1");
@@ -246,12 +319,18 @@ export default function GoalsCard({ fold = false }: { fold?: boolean }) {
     });
   const week = d.weekGoals.map((g) => g.text).join(" ・ ");
   const strong = !fold && !showWeek;
-  return (
+  const card = (
     <section className={`today-three goals-card ${open ? "" : "folded"} ${strong ? "strong" : ""}`} aria-label="目標">
       {strong && (
         <div className="goals-head">
           <h2 className="goals-title">今週の目標</h2>
           <span className="goals-range">{weekRange(d.weekStart)}</span>
+          {/* テーマごとに、計画の目的・切り方・計画に入っていないタスクを見る(#736)。前は走っている計画の欄にあった */}
+          {home && (
+            <Link href="/themes" className="link-btn plans-strip-themes">
+              テーマで見る
+            </Link>
+          )}
         </div>
       )}
       {fold && (
@@ -265,7 +344,7 @@ export default function GoalsCard({ fold = false }: { fold?: boolean }) {
       )}
       {open &&
         (!showWeek ? (
-          <GoalsLine d={d} today={fold ? undefined : today.tasks} />
+          <GoalsLine d={d} today={fold ? undefined : today.tasks} plans={home ? plans : undefined} date={date} />
         ) : weekOpen ? (
           <WeekGoals
             d={d}
@@ -283,5 +362,14 @@ export default function GoalsCard({ fold = false }: { fold?: boolean }) {
           </button>
         ))}
     </section>
+  );
+  // 週の始めに目標を選んでいる間は、計画を前のとおり別の欄に出す(選ぶ欄の下に計画を混ぜない)
+  return showWeek && strip ? (
+    <>
+      {card}
+      {strip}
+    </>
+  ) : (
+    card
   );
 }

@@ -8,7 +8,7 @@ import { toggleChat } from "./ChatDock";
 import { useSecretaryName } from "./secretaryName";
 import { DueChip } from "./RowParts";
 import { whoOf } from "./planNext";
-import { markToday } from "./TodayMark";
+import { markToday } from "./todayData";
 import { IDLE_WARN_DAYS, idleDays, idleLabel } from "@/lib/planNow";
 
 export interface PlanStep {
@@ -46,6 +46,8 @@ export interface RunningPlan {
   lastMovedAt?: string | null;
   /** 今の詰まり(#1348)。lib/chief/view.ts の PlanChief */
   chief?: PlanChief;
+  /** 計画のテーマ(#1483)。/api/plans が添える。どのテーマにも入らなければ null */
+  theme?: string | null;
 }
 
 /** 今の詰まり(#1348)。決める・外すのは人間だけ。アプリは候補を出し、解けたかだけを見る */
@@ -222,6 +224,68 @@ function StepLine({ label, plan, s, today, add }: { label: string; plan: Running
 }
 
 /**
+ * 計画の1行(#878・#1122 の C・#1348)。題名を押すと段の一覧が開く。次・その次・今の詰まり・止まっている段を出す。
+ * ホームでは、目標の欄のテーマの行の下に入る(#1483 の D)。走っている計画の欄(PlansStrip)でも使う
+ */
+export function PlanRow({ p, today, isOpen, onToggle }: { p: RunningPlan; today: string; isOpen: boolean; onToggle: () => void }) {
+  return (
+    <li className="plan-row" data-plan={p.key}>
+      <button
+        className="plan-title"
+        aria-expanded={isOpen}
+        onClick={onToggle}
+        title="段の一覧を開く"
+      >
+        {p.title}
+      </button>
+      <span className="plan-progress" title={`${p.total}段のうち${p.done}段が済み`}>
+        <span className="plan-bar" aria-hidden="true">
+          <span style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} />
+        </span>
+        {p.done}/{p.total}
+      </span>
+      {p.next && <StepLine label="次" plan={p} s={p.next} today={today} add={startable(p.next)} />}
+      {p.after && <StepLine label="その次" plan={p} s={p.after} today={today} />}
+      <PlanNow plan={p} today={today} />
+      {isOpen && (
+        <ol className="plan-steps">
+          {p.steps.map((s) => (
+            <li key={s.id} className={`plan-step ${s.status === "done" ? "done" : ""} ${p.next?.id === s.id ? "next" : ""}`}>
+              <span className="plan-step-mark" aria-hidden="true">
+                {STATUS_MARK[s.status] ?? "○"}
+              </span>
+              <button className="plan-step-title" onClick={() => openTask(s.id)}>
+                {stepTitle(p, s)}
+              </button>
+              {s.blocked && s.status !== "done" && <span className="plan-step-blocked">前提待ち</span>}
+              {s.status !== "done" && s.dueDate && <DueChip date={s.dueDate} today={today} />}
+              {/* 候補のほかの段も、今の詰まりに決められる(#1348)。人間だけ */}
+              {s.status !== "done" && s.status !== "archived" && p.chief && p.chief.bottleneck?.taskId !== s.id && (
+                <button
+                  type="button"
+                  className="link-btn plan-step-neck"
+                  onClick={() => void sendNeck({ action: "set", plan: p.key, task: s.id }, "今の詰まりにしました")}
+                >
+                  詰まりにする
+                </button>
+              )}
+              {p.chief?.bottleneck?.taskId === s.id && <span className="plan-step-neck-mark">今の詰まり</span>}
+            </li>
+          ))}
+          {p.parentId && (
+            <li className="plan-step">
+              <button className="plan-step-title" onClick={() => openTask(p.parentId!)}>
+                親タスク #{p.parentSeq} を開く
+              </button>
+            </li>
+          )}
+        </ol>
+      )}
+    </li>
+  );
+}
+
+/**
  * ホームの「走っている計画」(#214 → #227)。計画は登録せず、今あるタスクから見つける
  * (親子・題名の頭の【名前】・前提のつながり。lib/plans.ts)。
  * 今いくつの計画が走っていて、それぞれ次に何を誰がやるかを見せる。題名を押すと段の一覧が開く
@@ -262,61 +326,7 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
         <ul className="plans-list">
           {(all ? plans : plans.slice(0, PLANS_SHOWN)).map((p) => {
             const isOpen = expanded === p.key;
-            return (
-              <li key={p.key} className="plan-row">
-                <button
-                  className="plan-title"
-                  aria-expanded={isOpen}
-                  onClick={() => setExpanded(isOpen ? null : p.key)}
-                  title="段の一覧を開く"
-                >
-                  {p.title}
-                </button>
-                <span className="plan-progress" title={`${p.total}段のうち${p.done}段が済み`}>
-                  <span className="plan-bar" aria-hidden="true">
-                    <span style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} />
-                  </span>
-                  {p.done}/{p.total}
-                </span>
-                {p.next && <StepLine label="次" plan={p} s={p.next} today={today} add={startable(p.next)} />}
-                {p.after && <StepLine label="その次" plan={p} s={p.after} today={today} />}
-                <PlanNow plan={p} today={today} />
-                {isOpen && (
-                  <ol className="plan-steps">
-                    {p.steps.map((s) => (
-                      <li key={s.id} className={`plan-step ${s.status === "done" ? "done" : ""} ${p.next?.id === s.id ? "next" : ""}`}>
-                        <span className="plan-step-mark" aria-hidden="true">
-                          {STATUS_MARK[s.status] ?? "○"}
-                        </span>
-                        <button className="plan-step-title" onClick={() => openTask(s.id)}>
-                          {stepTitle(p, s)}
-                        </button>
-                        {s.blocked && s.status !== "done" && <span className="plan-step-blocked">前提待ち</span>}
-                        {s.status !== "done" && s.dueDate && <DueChip date={s.dueDate} today={today} />}
-                        {/* 候補のほかの段も、今の詰まりに決められる(#1348)。人間だけ */}
-                        {s.status !== "done" && s.status !== "archived" && p.chief && p.chief.bottleneck?.taskId !== s.id && (
-                          <button
-                            type="button"
-                            className="link-btn plan-step-neck"
-                            onClick={() => void sendNeck({ action: "set", plan: p.key, task: s.id }, "今の詰まりにしました")}
-                          >
-                            詰まりにする
-                          </button>
-                        )}
-                        {p.chief?.bottleneck?.taskId === s.id && <span className="plan-step-neck-mark">今の詰まり</span>}
-                      </li>
-                    ))}
-                    {p.parentId && (
-                      <li className="plan-step">
-                        <button className="plan-step-title" onClick={() => openTask(p.parentId!)}>
-                          親タスク #{p.parentSeq} を開く
-                        </button>
-                      </li>
-                    )}
-                  </ol>
-                )}
-              </li>
-            );
+            return <PlanRow key={p.key} p={p} today={today} isOpen={isOpen} onToggle={() => setExpanded(isOpen ? null : p.key)} />;
           })}
           {plans.length > PLANS_SHOWN && (
             <li className="plan-row plan-more">

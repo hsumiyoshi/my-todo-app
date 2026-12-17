@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { fetchWithTimeout } from "./taskActions";
+import { fetchWithTimeout, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
 import type { ApiTask } from "./types";
 import { todayKey } from "@/lib/todayMarkRules";
@@ -51,3 +51,25 @@ export function useToday(active = true) {
   // 日はサーバーが返した物を使う(画面の時計が朝4時を跨いだら、上の effect が読み直す)
   return { day: data?.date ?? day, tasks: data?.tasks ?? null, themes: data?.themes ?? [], reload: load };
 }
+
+/** 今日やるの口へ送る。失敗はトーストで知らせ、成功したら一覧を読み直す合図を出す */
+export async function sendToday(url: string, init: RequestInit): Promise<ApiTask | null> {
+  try {
+    const r = await fetchWithTimeout(url, { ...init, headers: { "content-type": "application/json" } });
+    const body = (await r.json().catch(() => null)) as { task?: ApiTask; error?: string } | null;
+    if (!r.ok) {
+      showToast({ text: body?.error ?? "今日やるを変えられませんでした", tone: "error" });
+      return null;
+    }
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    return body?.task ?? null;
+  } catch {
+    showToast({ text: "つながらないため、今日やるを変えられませんでした。つながってから、もう一度押してください", tone: "error" });
+    return null;
+  }
+}
+
+/** 旗を付ける・外す */
+export const markToday = (id: string, on: boolean) => sendToday(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ today: on }) });
+/** 番号の丸を押す(無ければ次の番号、あれば外す) */
+export const pressTodayNo = (id: string) => sendToday(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ todayNo: "toggle" }) });

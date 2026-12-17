@@ -135,10 +135,11 @@ const waitFor = async (fn, ms = 10_000) => {
 };
 /** ホームの計画が多い時は、たたまれた所にある。開く */
 const openPlans = async (page) => {
-  const strip = page.locator("section.plans-strip");
+  // 計画は目標の欄のテーマの行の下(#1483 の D)。日曜に目標を選んでいる間は、前の別の欄
+  const strip = page.locator(".goals-card.strong, section.plans-strip").first();
   await strip.waitFor({ timeout: 15_000 });
-  const more = strip.locator(".plan-more button");
-  if ((await more.count()) && ((await more.textContent()) ?? "").includes("見る")) await more.click();
+  const more = strip.locator('.plan-more button[aria-expanded="false"]');
+  for (let i = await more.count(); i > 0; i--) await more.first().click();
   return strip;
 };
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

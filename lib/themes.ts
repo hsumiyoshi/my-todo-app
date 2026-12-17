@@ -82,13 +82,12 @@ const bySingle = (a: SingleTask, b: SingleTask) =>
   (a.seq ?? 0) - (b.seq ?? 0);
 
 /** 計画の並び: 次の段の締切が近い順(runningPlans の並び)を保つ */
-export function themeOverview(settings: FrameSettings = getFrameSettings()): ThemeSummary[] {
-  const plans = runningPlans();
+/** 計画の段(と親)の、テーマを決めるのに使う欄。stepIds は段と親の id */
+function stepInfo(plans: RunningPlan[]): { stepIds: string[]; info: Map<string, Classifiable> } {
   const stepIds = [...new Set(plans.flatMap((p) => [...p.steps.map((s) => s.id), ...(p.parentId ? [p.parentId] : [])]))];
-  const db = getDb();
   const info = new Map(
     (stepIds.length
-      ? db
+      ? getDb()
           .select({ id: tasks.id, parentId: tasks.parentId, title: tasks.title, tags: tasks.tags, project: tasks.project })
           .from(tasks)
           .where(inArray(tasks.id, stepIds))
@@ -96,6 +95,22 @@ export function themeOverview(settings: FrameSettings = getFrameSettings()): The
       : []
     ).map((r) => [r.id, { id: r.id, parentId: r.parentId, title: r.title, tags: parseTags(r.tags), project: r.project }])
   );
+  return { stepIds, info };
+}
+
+/**
+ * 計画ごとのテーマ(#1483 の D)。計画の key → テーマの id(どのテーマにも入らなければ null)。
+ * テーマのページと同じ決め方(planTheme)。ホームの目標の欄が、テーマの行の下に計画を入れるのに使う
+ */
+export function planThemes(plans: RunningPlan[], settings: FrameSettings = getFrameSettings()): Map<string, string | null> {
+  const { info } = stepInfo(plans);
+  return new Map(plans.map((p) => [p.key, planTheme(p.steps.flatMap((s) => info.get(s.id) ?? []), settings)]));
+}
+
+export function themeOverview(settings: FrameSettings = getFrameSettings()): ThemeSummary[] {
+  const plans = runningPlans();
+  const { stepIds, info } = stepInfo(plans);
+  const db = getDb();
   const notes = planNotes(plans.map((p) => p.key));
   const singlesRows = db
     .select({

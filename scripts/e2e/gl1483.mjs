@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 // #1483: ホームの今週の目標を目立たせる(A)。見出し「今週の目標」と週の範囲、太い枠。
 // テーマの行の右に今日やるの数(「今日 1件」)、今日やるに無いテーマは「今日やるに無し」。今日やるの行にテーマの札。
+// 走っている計画は、そのテーマの行の下に入れて1枚にする(D。前の「走っている計画」の欄は無い)。
 // AI画面の目標の欄は前のまま(見出しも数も出さない)。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -79,6 +80,23 @@ try {
   check("5. 目標の欄は今日やるの上", !!gBox && !!tBox && gBox.y < tBox.y);
   await p.screenshot({ path: `${SP}/gl1483-home.png`, fullPage: false });
 
+  // 8. 走っている計画は、そのテーマの行の下に入る(D)。前の別の欄は無い
+  const parent = (await human("POST", "/api/tasks", { title: "GL1483 計画", status: "todo" })).json.task;
+  made.push(parent);
+  for (const n of ["一", "二"]) made.push((await human("POST", "/api/tasks", { title: `GL1483 計画の${n}`, status: "todo", parentId: parent.id })).json.task);
+  const pl = ((await human("GET", "/api/plans")).json?.plans ?? []).find((x) => x.title.includes("GL1483 計画"));
+  check("8. 計画の口は、計画のテーマを添える", !!pl && "theme" in pl, JSON.stringify(pl?.theme));
+  await p.reload();
+  await card.waitFor({ timeout: 15_000 });
+  const more = card.locator('.plan-more button[aria-expanded="false"]');
+  for (let i = await more.count(); i > 0; i--) await more.first().click();
+  const where = pl?.theme ? `.three-goals-row[data-theme="${pl.theme}"]` : ".three-goals-row.loose";
+  const under = await card.locator(`${where} .plan-title`, { hasText: "GL1483 計画" }).count();
+  check("8. 計画は、そのテーマの行の下に入る", under === 1, `${where}: ${under}`);
+  check("8. 前の「走っている計画」の欄は無い", (await p.locator("section.plans-strip").count()) === 0);
+  check("8. 「テーマで見る」は目標の欄の見出しにある", (await card.locator(".goals-head .plans-strip-themes").count()) === 1);
+  await p.screenshot({ path: `${SP}/gl1483-plans.png`, fullPage: false });
+
   // 6. AI画面の目標の欄は前のまま(見出しも数も出さない)
   await p.goto(`${B}/ai`);
   await p.locator(".goals-card").first().waitFor({ timeout: 15_000 }).catch(() => null);
@@ -103,7 +121,7 @@ try {
   await m.screenshot({ path: `${SP}/gl1483-phone.png`, fullPage: false });
   await m.close();
 } finally {
-  for (const t of made) await human("DELETE", `/api/tasks/${t.id}`);
+  for (const t of made.slice().reverse()) await human("DELETE", `/api/tasks/${t.id}`);
   for (const g of goals) await human("PUT", "/api/three/goals", { kind: "week", period: g.period, category: g.category, text: "" });
 }
 check("no page errors", errors.length === 0, errors.join(" | "));

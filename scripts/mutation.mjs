@@ -3633,6 +3633,8 @@ const MUTANTS = [
   ["lib/todayMarkRules.ts", "    if (t.status === \"done\") c.done++;", "    c.done++;", "#1483: 済んでいない物まで済みに数える"],
   ["lib/todayMark.ts", "todayTheme: categoryOf(t, settings) }", "todayTheme: null }", "#1483: 今日やるにテーマを添えない"],
   ["app/api/today/route.ts", "const themes = getFrameSettings().categories.map((c) => ({ id: c.id, name: c.name }));", "const themes: { id: string; name: string }[] = [];", "#1483: テーマの名前を返さない"],
+  ["app/api/plans/route.ts", "({ ...p, theme: themes.get(p.key) ?? null })", "({ ...p, theme: null })", "#1483: 計画にテーマを添えない(目標の欄のテーマの行に入らない)"],
+  ["lib/themes.ts", "return new Map(plans.map((p) => [p.key, planTheme(p.steps.flatMap((s) => info.get(s.id) ?? []), settings)]));", "return new Map(plans.map((p) => [p.key, null]));", "#1483: 計画のテーマを決めない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

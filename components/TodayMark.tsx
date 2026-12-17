@@ -3,14 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { REFRESH_EVENT } from "./QuickAdd";
-import { fetchWithTimeout, openTask, showToast } from "./taskActions";
+import { openTask } from "./taskActions";
 import type { ApiTask, TodayPrep } from "./types";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { useThree } from "./TodayThree";
-import { useToday, useTodayKey } from "./todayData";
+import { markToday, pressTodayNo, sendToday as send, useToday, useTodayKey } from "./todayData";
 
-export { useToday, useTodayKey, type TodayTheme } from "./todayData";
+export { markToday, pressTodayNo, useToday, useTodayKey, type TodayTheme } from "./todayData";
 import {
   blockStartOn,
   busyBlocks,
@@ -48,22 +47,6 @@ export function TodayNoBadge({ task, day }: { task: ApiTask; day: string }) {
 }
 
 
-async function send(url: string, init: RequestInit): Promise<ApiTask | null> {
-  try {
-    const r = await fetchWithTimeout(url, { ...init, headers: { "content-type": "application/json" } });
-    const body = (await r.json().catch(() => null)) as { task?: ApiTask; error?: string } | null;
-    if (!r.ok) {
-      showToast({ text: body?.error ?? "今日やるを変えられませんでした", tone: "error" });
-      return null;
-    }
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-    return body?.task ?? null;
-  } catch {
-    showToast({ text: "つながらないため、今日やるを変えられませんでした。つながってから、もう一度押してください", tone: "error" });
-    return null;
-  }
-}
-
 /** 今日やるで済んだ物を隠すか。端末ごとに覚える */
 const HIDE_DONE_KEY = "todo:today:hide-done";
 function useHideDone(): [boolean, (v: boolean) => void] {
@@ -86,10 +69,6 @@ function useHideDone(): [boolean, (v: boolean) => void] {
   return [hide, set];
 }
 
-/** 旗を付ける・外す */
-export const markToday = (id: string, on: boolean) => send(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ today: on }) });
-/** 番号の丸を押す(無ければ次の番号、あれば外す) */
-export const pressTodayNo = (id: string) => send(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ todayNo: "toggle" }) });
 
 /**
  * 旗のボタン。行を押すとタスクが開くので、押下は行へ伝えない。
