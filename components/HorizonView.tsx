@@ -436,7 +436,8 @@ export default function HorizonView() {
                 {/* 日付なしの仕分けの下書き(#1485)。秘書が朝に作り、人間は行き先ごとに「このとおり」を押す */}
                 {key === "anytime" && <TriagePanel />}
                 {list.map((task) => (
-                  <div key={task.id} className="row-wrap">
+                  // 行の印(#1512)。今日やるの旗を押した後、押した所に次の行を残すのに使う(components/holdRow.ts)
+                  <div key={task.id} className="row-wrap" data-hold-row={task.id}>
                     <div
                       className={`row ${task.dueDate && task.dueDate < today ? "overdue-row" : ""} ${
                         isSnoozed(task) ? "snoozed-row" : ""

@@ -8,6 +8,7 @@ import type { ApiTask, TodayPrep } from "./types";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { useThree } from "./TodayThree";
 import { markToday, pressTodayNo, sendToday as send, useToday, useTodayKey } from "./todayData";
+import { holdRowUnderFinger } from "./holdRow";
 
 export { markToday, pressTodayNo, useToday, useTodayKey, type TodayTheme } from "./todayData";
 import {
@@ -89,9 +90,12 @@ export function TodayFlag({ task, label = false, onChange }: { task: ApiTask; la
       title={on ? "今日やるから外します(番号も外れます)" : "ホームの一番上の「今日やる」に上げます。朝4時に外れます"}
       onClick={async (e) => {
         e.stopPropagation();
+        // ホームの一覧では、押した所に次の行を残す(#1512。上の「今日やる」が伸びても、指の下がずれない)
+        const hold = holdRowUnderFinger(e.currentTarget);
         const next = !on;
         setOn(next);
         const t = await markToday(task.id, next);
+        hold?.settle();
         if (!t) setOn(!next);
         else onChange?.(t);
       }}
