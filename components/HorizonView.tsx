@@ -6,7 +6,9 @@ import AttentionBell from "./AttentionBell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QueuedAdds from "./QueuedAdds";
-import TodayThree from "./TodayThree";
+import GoalsCard from "./TodayThree";
+import { TodayFlag, TodayGroup, useTodayKey } from "./TodayMark";
+import { isTodayOn } from "@/lib/todayMarkRules";
 import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
 import PlansStrip, { type RunningPlan } from "./PlansStrip";
@@ -194,6 +196,8 @@ export default function HorizonView() {
 
   const today = todayLocal();
   const tomorrow = addDays(today, 1);
+  // 今日やるの日(朝4時で区切る。#1477)。旗の付いた物は、一番上の「今日やる」に出し、下の欄には出さない
+  const todayKey = useTodayKey();
   const dayLabels = useDayLabels(today, tomorrow);
   // 「今週」はローリング7日ではなく今度の日曜まで(週次レビューの「今週中」と同じ)
   const weekEnd = weekEndOf(today);
@@ -224,6 +228,7 @@ export default function HorizonView() {
   const classify = (t: ApiTask): GroupKey | null => {
     // オフラインで完了・アーカイブにした行はその場で外す
     if (t.status === "done" || t.status === "archived") return null;
+    if (isTodayOn(t, todayKey)) return null;
     const d = doDate(t);
     // 日付の無いBacklog(いつか/多分)はホームに出さない。日付付きの浮上待ちは該当日に薄く出す
     if (t.status === "backlog" && !d) return null;
@@ -290,11 +295,12 @@ export default function HorizonView() {
       {/* ピン留め(#705)。一時の作業台に置いたタスクを、一番上に付けた順で出す */}
       <PinStrip pins={pins} />
       <QuickAdd />
-      {/* 締切超過・今日の候補・Inbox をその場で片付けさせる(#359)。今日済ませたら出さない */}
-      {/* 今日の3つ(#730)。前の「今日の始め」のカードを置き換えた。今日の始めの画面へは、カードの下から行ける */}
-      <TodayThree />
-      {/* 走っている計画(#878)。今日の3つのすぐ下に置き、計画ごとに「次」と「その次」を出す。
-          次の段は「今日に入れる」で、今日の3つへ入れられる。前は日付の点検の下にあり、日々の流れから外れていた */}
+      {/* 今週と今年の目標(#730・#1171)。今日の3つと夜の締めは #1477 でやめ、目標だけを残した */}
+      <GoalsCard />
+      {/* 今日やる(#1477)。行の旗で上がった物を、押した順の番号で並べる。今日の3つのカードを置き換えた */}
+      <TodayGroup others={tasks} />
+      {/* 走っている計画(#878)。今日やるのすぐ下に置き、計画ごとに「次」と「その次」を出す。
+          次の段は「今日やる」で、今日やるへ上げられる。前は日付の点検の下にあり、日々の流れから外れていた */}
       <PlansStrip plans={plans} today={today} />
       {/* テーマの枠(#640)。枠の時間に、そのテーマのタスクを、やる順に出す */}
       <FrameCard />
@@ -491,6 +497,8 @@ export default function HorizonView() {
                           <button title="予定日を今日から1週間後に" onClick={() => resched(task, addDays(today, 7))}>+1w</button>
                         </span>
                       </span>
+                      {/* 今日やるの旗(#1477)。押すと一番上の「今日やる」に上がる */}
+                      <TodayFlag task={task} />
                     </div>
                   </div>
                 ))}

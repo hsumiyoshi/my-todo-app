@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 // #750: PC のAI画面の列は、画面の残りの高さに合わせ、画面(ページ)は動かさない。
-// 上に今日の3つ(#730)が入っても、列の下が画面の外へ出ない。たたむと列が伸びる。scripts/e2e/run.sh から起動する
+// 上に目標のカード(#730。今日の3つは #1477 でやめた)が入っても、列の下が画面の外へ出ない。たたむと列が伸びる。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
@@ -13,7 +13,7 @@ const COOKIE = login.headers.get("set-cookie").split(";")[0];
 const H = (ai) => (ai ? { Authorization: `Bearer ${TOKEN}`, "content-type": "application/json", "X-Actor-Id": ai } : { Cookie: COOKIE, "content-type": "application/json" });
 const req = async (m, p, b, ai) => { const r = await fetch(B + p, { method: m, headers: H(ai), body: b ? JSON.stringify(b) : undefined }); return { status: r.status, json: await r.json().catch(() => null) }; };
 
-// 朝の8時(今日の3つの案と、今週の目標の欄が出る時刻)
+// 朝の8時(今週の目標を選ぶ欄が出る時刻)
 const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 const MORNING = new Date(`${day}T08:00:00+09:00`);
 
@@ -31,10 +31,6 @@ await req("PUT", "/api/frames", {
 const made = [];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 try {
-  // 今日の3つの案に出る物(人間の担当・締切が過ぎた物)
-  for (const [title, due] of [["AI750 案の1", "2020-02-01"], ["AI750 案の2", "2020-02-02"], ["AI750 案の3", "2020-02-03"]]) {
-    made.push((await req("POST", "/api/tasks", { title, status: "todo", dueDate: due })).json.task);
-  }
   // 1つのAIの列を、画面より長くする(やりとりを14件)
   const ai = "claude-code:haruki"; // 事業AI(seed で呼び名がある。呼び名の無いAIは列に出ない)
   for (let i = 1; i <= 14; i++) {
@@ -53,7 +49,7 @@ try {
     await p.goto(`${B}/ai`);
     const col = p.locator(`section.ai-col:has(#ai-thread-${made[made.length - 1].id})`);
     await col.waitFor({ timeout: 15_000 });
-    await p.locator(".today-three .three-row").first().waitFor({ timeout: 10_000 });
+    await p.locator(".goals-card").first().waitFor({ timeout: 10_000 });
     await p.waitForTimeout(800);
     // AI画面では、今週の目標の欄は1行にたたんである(開いたままだと約250pxあり、列を押し出した)
     const weekLine = p.locator(".today-three .three-week-line");
@@ -99,7 +95,8 @@ try {
     check(`${name}: tapping the line opens the week goals`, (await p.locator(".today-three .three-week-theme").count()) >= 2 && (await weekLine.count()) === 0);
     check(`${name}: opening the week goals moves the columns down`, parseInt(m4.top) > parseInt(m1.top), `${m1.top} -> ${m4.top}`);
     if (vp.height >= 1000) check(`${name}: tall screen still fits with the week goals open`, m4.over <= 1, JSON.stringify(m4));
-    else check(`${name}: short screen keeps the column at 240px`, long4.h === 240, JSON.stringify(long4));
+    // 下限は 240px(#1477 で今週の目標の欄が1行短くなり、低い画面でも 240px より高く残る事がある)
+    else check(`${name}: short screen keeps the column at 240px or more`, long4.h >= 240, JSON.stringify(long4));
     await ctx.close();
   }
 

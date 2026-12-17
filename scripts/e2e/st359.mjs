@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 // #359: 今日の始め(締切超過・今日の候補・Inbox をその場で片付ける)。scripts/e2e/run.sh から起動する
-// #730 で、ホームのカードと上の1行は「今日の3つ」に置き換えた。今日の始めへは、今日の3つのカードの下から行く
+// #730 で、ホームのカードと上の1行は「今日の3つ」に置き換え、#1477 で「今日やる」に置き換えた。今日の始めへは、ホームの今日やるの下から行く
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 let fail = 0;
@@ -24,19 +24,18 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
 const p = await ctx.newPage();
-// 今日の3つは、夜(22時〜翌4時)に「今日をしめる」へ変わる(画面の時計で決める。lib/todayThree.ts の dayOf)。
-// 夜に流すと朝の札が無く落ちていたので、画面の時計を今日の昼(UTC 10時 = 日本 19時)に留める
+// 画面の時計を今日の夕方(UTC 10時 = 日本 19時)に留める(前は今日の3つが夜に「今日をしめる」へ変わったため。#1477 でやめた)
 await p.clock.setFixedTime(new Date(`${today}T10:00:00Z`));
 const errors = [];
 p.on("pageerror", (e) => errors.push(String(e)));
 
-// アプリはホームでなく前の画面(Todo など)で開くことが多い。その画面の上にも、今日の3つを1行で出す(#730)
+// アプリはホームでなく前の画面(Todo など)で開くことが多い。その画面の上にも、今日やるを1行で出す(#730 → #1477)
 await p.goto(`${B}/todo`);
 const banner = p.locator(".three-banner");
 await banner.waitFor({ timeout: 10_000 }).catch(() => {});
 const btext = (await banner.textContent().catch(() => "")) ?? "";
-check("the Todo list shows today's three in one line", btext.includes("今日の3つ") && btext.includes("まだ決めていません"), btext);
-check("the one-line banner links home to decide", (await banner.getByRole("link", { name: "決める" }).getAttribute("href")) === "/");
+check("the Todo list shows 今日やる in one line", btext.includes("今日やる") && btext.includes("まだありません"), btext);
+check("the one-line banner links home to choose", (await banner.getByRole("link", { name: "選ぶ" }).getAttribute("href")) === "/");
 // スマホのメニューからも開ける
 await p.locator(".status-fab").tap();
 await p.waitForTimeout(300);
@@ -48,9 +47,9 @@ await p.waitForTimeout(1500);
 check("no one-line banner on the weekly review", (await p.locator(".three-banner").count()) === 0);
 
 await p.goto(`${B}/`);
-const card = p.locator(".today-three");
+const card = p.locator(".today-group");
 await card.waitFor({ timeout: 10_000 }).catch(() => {});
-check("home shows today's three instead of the old start card", (await p.locator(".start-card").count()) === 0 && (await card.count()) === 1);
+check("home shows 今日やる instead of the old start card", (await p.locator(".start-card").count()) === 0 && (await card.count()) === 1);
 check("home has no one-line banner (the card is there)", (await p.locator(".three-banner").count()) === 0);
 await card.getByRole("link", { name: "書き出す・仕分ける(今日の始め)" }).click();
 await p.waitForURL(/\/start/);
@@ -87,11 +86,11 @@ const done = (await p.locator(".start-done").textContent()) ?? "";
 check("the last step counts today's tasks", done.includes("今日やる物は 2件"), done);
 check("the last step leads to the timeline", (await p.getByRole("link", { name: "空いた時間に置く" }).getAttribute("href")) === "/timeline?mode=day");
 
-// 今日の始めを済ませても、ホームの今日の3つは出たまま(今日の始めは、やりたい時だけ使う)
+// 今日の始めを済ませても、ホームの今日やるは出たまま(今日の始めは、やりたい時だけ使う)
 await p.getByRole("button", { name: "ホームへ" }).click();
 await p.waitForURL((u) => u.pathname === "/");
-await p.locator(".today-three").waitFor({ timeout: 10_000 }).catch(() => {});
-check("today's three stays after finishing the start flow", (await p.locator(".today-three").count()) === 1);
+await p.locator(".today-group").waitFor({ timeout: 10_000 }).catch(() => {});
+check("今日やる stays after finishing the start flow", (await p.locator(".today-group").count()) === 1);
 
 // 1行の「後で」は隠したままにする(読み込み直しても出ない)
 await p.goto(`${B}/todo`);

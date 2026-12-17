@@ -5,6 +5,7 @@ import { addNote, assertText, completeTask, deleteTask, getChildren, getTask, ge
 import { dependentsOf, prerequisitesOf } from "@/lib/deps";
 import { prepReports } from "@/lib/prep";
 import { setPinned } from "@/lib/pins";
+import { setToday, toggleTodayNo } from "@/lib/todayMark";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -44,7 +45,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     // note: 更新と同時に残す定型の記録(📅 予定に合わせて締切を変更 など)。
     // 画面のタイマーで後から送ると、iOS が PWA を裏で止めた時に記録が欠ける
-    const { report, note, noteKey, pinned, ...patch } = body as Record<string, unknown>;
+    const { report, note, noteKey, pinned, today, todayNo, ...patch } = body as Record<string, unknown>;
+    // 今日やる(#1477)。旗は { today: true|false }、番号の丸は { todayNo: "toggle" }。ピンと同じく更新に数えない。付け外しは人間だけ
+    if (today !== undefined || todayNo !== undefined) {
+      if (today !== undefined && typeof today !== "boolean") return NextResponse.json({ error: "today は true か false で送ってください" }, { status: 400 });
+      if (todayNo !== undefined && todayNo !== "toggle") return NextResponse.json({ error: "todayNo は \"toggle\" で送ってください" }, { status: 400 });
+      if (actor !== "human") return NextResponse.json({ error: "今日やるの旗と番号は、人間だけが付け外しできます" }, { status: 403 });
+      let marked = today !== undefined ? setToday(id, today as boolean, actor) : null;
+      if (todayNo !== undefined) marked = toggleTodayNo(id, actor);
+      if (!marked) return NextResponse.json({ error: "not found" }, { status: 404 });
+      if (Object.keys(patch).length === 0 && pinned === undefined) return NextResponse.json({ task: marked });
+    }
     // ピン留め(#705)。タスクの更新とは別に持つ(更新日時も履歴も動かさない)。付け外しは人間だけ
     if (pinned !== undefined) {
       if (typeof pinned !== "boolean") return NextResponse.json({ error: "pinned は true か false で送ってください" }, { status: 400 });

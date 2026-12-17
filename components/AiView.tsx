@@ -1,6 +1,6 @@
 "use client";
 
-import TodayThree from "./TodayThree";
+import GoalsCard from "./TodayThree";
 import { toggleChat, useChatOpen } from "./ChatDock";
 import { ChiefAskCount } from "./ChiefAskCount";
 import ChatPanel from "./ChatPanel";
@@ -473,9 +473,9 @@ export default function AiView() {
       </div>
       {/* 定期の仕事の記録(#596)。開いた時だけ、やりとりの上に出す */}
       {jobRunsOpen && jobRuns.length > 0 && <JobRunsPanel runs={jobRuns} />}
-      {/* 今日の3つ(#730)。毎日開くホームとAI画面の一番上に出す(開きに行かなくてよいように)。
-          AI画面では、スマホで1行にたたむ(頼む欄を画面の下へ押し出さない) */}
-      <TodayThree fold />
+      {/* 今週と今年の目標(#730・#1171)。今日の3つは #1477 でやめ、目標だけを残した。
+          AI画面では、スマホで1行にたたむ(頼む欄を画面の下へ押し出さない)。今日やるは、上の1行に出る */}
+      <GoalsCard fold />
       {phone && columns && columns.length > 0 && (
         <div ref={tabsRef} className="seg-control ai-tabs" role="tablist" aria-label="頼む相手">
           <button

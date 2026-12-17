@@ -18,6 +18,8 @@ import { useSecretaryName } from "./secretaryName";
 import { BOTH_MQ, railYields } from "./chatPlace";
 import { DEFAULT_MIN, hm, nowAndNext, railAllDay, railBlocks, railHidden, RAIL_OPEN_KEY, type RailBlock } from "./todayRail";
 import type { ApiTask } from "./types";
+import { todayNoOf } from "@/lib/todayMarkRules";
+import { useTodayKey } from "./TodayMark";
 
 /**
  * どの画面にも出す「今日のタイムライン」(#732)。
@@ -101,6 +103,7 @@ type RailDrag =
 
 /** 今日のタイムラインの本体。右の列とスマホの下からの欄で同じ物を出す。editable は右の列だけ(マウスで動かせる) */
 function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useToday>; onPicked?: () => void; editable?: boolean }) {
+  const todayDay = useTodayKey();
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
@@ -296,7 +299,14 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
                 onPointerDown={canEdit ? (e) => startMove(e, b) : undefined}
                 onClick={() => pick(b.task)}
               >
-                <span className="rail-time">{moving ? `${hm(start)}–${hm(end)}` : hm(start)}</span> {b.task.title}
+                <span className="rail-time">{moving ? `${hm(start)}–${hm(end)}` : hm(start)}</span>{" "}
+                {/* 今日やるの番号(#1477)。番号の順と時間枠の順が食い違うと、見て気づける */}
+                {todayNoOf(b.task, todayDay) !== null && (
+                  <span className="rail-today-no" aria-label={`今日やるの${todayNoOf(b.task, todayDay)}番`}>
+                    {todayNoOf(b.task, todayDay)}
+                  </span>
+                )}
+                {b.task.title}
                 {canEdit && (
                   <span
                     className="rail-block-resize"

@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 // Claude API は偽の物(CHAT_API_BASE。scripts/e2e/run.sh が向ける)で受け、本物の SDK の流れ(SSE)で返す。
 // 確かめる事: ホームの計画の行で詰まりの候補を1回押して決める・AI の鍵では決められない・
 // 毎時の仕事(/api/cron)で、AI の番の詰まりに秘書長のコメント・人間の番の詰まりに「止まって N日・資料が無い」の1行・
-// 今日の3つで詰まりを先に出す・2回つついても動かない詰まりに提案の札(「今の詰まりへの提案」)・家族の事は「家族に聞く」・
+// 2回つついても動かない詰まりに提案の札(「今の詰まりへの提案」)・家族の事は「家族に聞く」・
 // 振り分けと順番の札(「秘書長が決めた」の印・このとおりにする・違う)・10件のうち9件で「任せますか」・任せた振り分けは秘書長が当て、
 // 「違う(戻す)」で戻して任せるのをやめる・クローンの画面の「秘書長がした事」と「違う」・AI の start_session と get_briefing で読める・
 // PC と スマホ(390px)で横に動かない・ページのエラーが無い
@@ -231,15 +231,12 @@ try {
   const brief = await mcp(AI, "get_briefing", { task_id: estA.id });
   check("2. get_briefing に「今の詰まり」の1行と、秘書長のコメントの印", brief.includes("今の詰まりです(人間が決めた)") && brief.includes("[秘書(人間のコメントではない"), brief.slice(0, 300));
 
-  // 3. ホーム: 人間の番の1行と、今日の3つで詰まりを先に
+  // 3. ホーム: 人間の番の1行(今日の3つの案で詰まりを先に出すのは、#1477 で今日の3つと一緒にやめた)
   await p.reload();
   await openPlans(p);
   await neck.waitFor({ timeout: 15_000 });
   await neck.locator(".plan-neck-nudge").waitFor({ timeout: 10_000 }).catch(() => {});
   check("3. 計画の行に「止まって N日・資料が無い」", ((await neck.locator(".plan-neck-nudge").textContent()) ?? "").includes("資料が無い"), await neck.textContent());
-  const chip = p.locator(".today-three .chip.chip-neck").first();
-  await chip.waitFor({ timeout: 10_000 }).catch(() => {});
-  check("3. 今日の3つの案に、詰まりの理由(今の詰まり・止まって N日・資料が無い)", ((await chip.textContent().catch(() => "")) ?? "").startsWith("今の詰まり・止まって"), await chip.textContent().catch(() => ""));
   await p.screenshot({ path: `${SP}/cb1348-home-nudge-PC.png` });
 
   // 4. 2回目のつつき → 家族の事は「家族に聞く」の札。ほかは提案の回(Claude API)で札
@@ -387,13 +384,6 @@ try {
   check("7. 詰まりの1行とボタンは画面の中", neckInside);
   await mNeck.scrollIntoViewIfNeeded();
   await m.screenshot({ path: `${SP}/cb1348-plans-phone.png` });
-  const mChip = m.locator(".today-three .chip.chip-neck").first();
-  if (await mChip.count()) {
-    const cb = await mChip.boundingBox();
-    check("7. 今日の3つの詰まりの札は画面の中(折り返す)", !!cb && cb.x + cb.width <= W + 0.5, JSON.stringify(cb));
-    await mChip.scrollIntoViewIfNeeded();
-    await m.screenshot({ path: `${SP}/cb1348-three-phone.png` });
-  }
   const fab = m.locator(".chat-fab");
   await fab.waitFor({ timeout: 10_000 });
   await fab.tap();

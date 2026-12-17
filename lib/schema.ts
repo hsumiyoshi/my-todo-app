@@ -57,6 +57,15 @@ export const tasks = sqliteTable("tasks", {
   /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない(開き直すと戻る)。付け外しは人間だけ(lib/pins.ts) */
   pinnedAt: text("pinned_at"),
   /**
+   * 今日やる(#1477)。旗を付けた日(朝4時で区切る)・付けた時刻・その日の番号(押した順に 1, 2, 3…)。
+   * 前の日の旗は、読む時に無い物として扱う。付け外しは人間だけ(lib/todayMark.ts)
+   */
+  todayOn: text("today_on"),
+  todayAt: text("today_at"),
+  todayNo: integer("today_no"),
+  /** 今日やりたい事(#1478)。今日やるの物に人間が書く一言。旗の日だけ効く(前の日の物は読む時に無い物として扱う) */
+  todayNote: text("today_note"),
+  /**
    * 期間の印(#737)。予定日を始まり、締切を終わりとする、日をまたぐタスク(2週間の取り組み・会議の期間など)。
    * 期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す(lib/span.ts)
    */

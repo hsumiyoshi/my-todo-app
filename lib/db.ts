@@ -586,11 +586,17 @@ function createDb(): DB {
   // ピン留め(#705)
   // AI のモデルと effort(#1061)
   // タスクのしおり(#1122 の B)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by"]) {
+  // 今日やるの旗(#1477)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by", "today_on", "today_at", "today_note"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }
   }
+  // 今日やるの番号(#1477)。旗の日・時刻は上の TEXT の列
+  if (!columns.some((c) => c.name === "today_no")) {
+    sqlite.exec("ALTER TABLE tasks ADD COLUMN today_no INTEGER");
+  }
+  sqlite.exec("CREATE INDEX IF NOT EXISTS idx_tasks_today ON tasks(today_on)");
   // 期間の印(#737)。0/1 で持つ(drizzle の boolean)
   if (!columns.some((c) => c.name === "span")) {
     sqlite.exec("ALTER TABLE tasks ADD COLUMN span INTEGER NOT NULL DEFAULT 0");

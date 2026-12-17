@@ -43,6 +43,11 @@ export function requestPrep(
   note: string | undefined,
   actor: Actor,
   aiId?: string,
+  /**
+   * 今日やるの準備(#1478)から頼む時。wish: 一言を「今日やりたい事」として書く。workDate: 人間の作業日(今日)。
+   * 開いている下調べがあれば重ねて作らず、一言をその子タスクへのコメントで渡す
+   */
+  opts: { wish?: boolean; workDate?: string } = {},
 ): { parent: Task; child: Task; created: boolean } | null {
   const parent = getTask(parentId);
   if (!parent) return null;
@@ -54,21 +59,26 @@ export function requestPrep(
     throw new ValidationError("頼む AI の名前が正しくありません");
   const assigneeId = chosen !== undefined ? chosen : parent.assigneeType === "ai" ? (parent.assigneeId ?? "") : "";
   const existing = openPrep(parent.id);
-  if (existing) return { parent, child: existing, created: false };
+  if (existing) {
+    if (opts.wish && ask) addComment(existing.id, `今日やりたい事(書き直し): ${ask}`, actor);
+    return { parent, child: existing, created: false };
+  }
 
-  const workDate = prepWorkDate(parent, todayStr());
+  const workDate = opts.workDate ?? prepWorkDate(parent, todayStr());
   const lines = [
-    `#${parent.seq}「${parent.title}」の下調べです。` +
-      (workDate ? `元のタスクは ${md(workDate)} に人間が作業します。その前に、` : "") +
-      "調べたこと・考えたことを、結論から報告に書いてください。",
+    opts.wish
+      ? `#${parent.seq}「${parent.title}」の、今日の準備です。人間は今日、このタスクに手を付けます。その前に、下の「今日やりたい事」に役立つ下調べ・資料・下書きを用意し、結論から報告に書いてください。`
+      : `#${parent.seq}「${parent.title}」の下調べです。` +
+        (workDate ? `元のタスクは ${md(workDate)} に人間が作業します。その前に、` : "") +
+        "調べたこと・考えたことを、結論から報告に書いてください。",
     "元のタスクの作業そのものは、しないでください。",
-    ...(ask ? ["", `頼みたいこと: ${ask}`] : []),
+    ...(ask ? ["", `${opts.wish ? "今日やりたい事" : "頼みたいこと"}: ${ask}`] : []),
     ...(parent.description ? ["", "元のタスクの説明:", parent.description.slice(0, PARENT_TEXT_MAX)] : []),
   ];
   return getDb().transaction(() => {
     const child = createTask(
       {
-        title: `下調べ: ${parent.title}`.slice(0, 500),
+        title: `${opts.wish ? "準備" : "下調べ"}: ${parent.title}`.slice(0, 500),
         description: lines.join("\n"),
         status: "todo",
         assigneeType: "ai",
@@ -86,7 +96,9 @@ export function requestPrep(
     const moved = parent.assigneeType === "ai" ? updateTask(parent.id, { assigneeType: "human", assigneeId: "" }, actor) : parent;
     addComment(
       parent.id,
-      `下調べを #${child.seq} として AI に頼んだ` + (parent.scheduledDate ? "。この予定日は自分の作業日" : ""),
+      opts.wish
+        ? `今日の準備を #${child.seq} として AI に頼んだ(今日やりたい事: ${ask})`
+        : `下調べを #${child.seq} として AI に頼んだ` + (parent.scheduledDate ? "。この予定日は自分の作業日" : ""),
       actor,
       "note",
     );

@@ -20,6 +20,8 @@ import { ALL_VIEW, inPlaceView, OPEN_PLACES, viewStatuses } from "@/lib/place";
 import { DEFAULT_LIST_ORDER, sectionsFor, type ListOrder, type ListSection } from "@/lib/listOrder";
 import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
 import { aiRunLabel } from "@/lib/aiRun";
+import { TodayFlag, useTodayKey } from "./TodayMark";
+import { isTodayOn, sortToday } from "@/lib/todayMarkRules";
 
 interface Props {
   status: string;
@@ -49,6 +51,8 @@ function assigneeFilter(): string {
 export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDER }: Props) {
   const router = useRouter();
   const compact = useCompactRow();
+  // 今日やる(#1477)の日。旗の付いた物は、置き場の一覧の一番上の「今日やる」に上げる
+  const todayDay = useTodayKey();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [modalTask, setModalTask] = useState<ApiTask | null>(null);
@@ -280,14 +284,20 @@ export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDE
     : [];
   const unsnoozed = splitSnoozed ? shown.filter((t) => !isSnoozed(t)) : shown;
   // 置き場の一覧(開いている物)は、選んだ並びで区切って出す。検索・タグ・閉じた物は、1つの区切りにそのまま出す
-  const sections: ListSection<ApiTask>[] =
-    placeMode && !closedView
+  // 今日やる(#1477)の旗の付いた物は、置き場の一覧の一番上に、番号の順で上げる(検索・閉じた物の一覧では上げない)
+  const lift = placeMode && !closedView;
+  const todayRows = lift ? sortToday(unsnoozed.filter((t) => isTodayOn(t, todayDay)), todayDay) : [];
+  const rest = todayRows.length ? unsnoozed.filter((t) => !isTodayOn(t, todayDay)) : unsnoozed;
+  const sections: ListSection<ApiTask>[] = [
+    ...(todayRows.length ? [{ key: "today", label: "今日やる", rows: todayRows }] : []),
+    ...(placeMode && !closedView
       ? sectionsFor(
-          unsnoozed.map((t) => ({ ...t, waiting: t.waiting ?? 0 })),
+          rest.map((t) => ({ ...t, waiting: t.waiting ?? 0 })),
           order,
           today
         )
-      : [{ key: "all", label: null, rows: unsnoozed }];
+      : [{ key: "all", label: null, rows: rest }]),
+  ];
   const active = sections.flatMap((sec) => sec.rows);
   const visible = snoozeOpen ? [...active, ...snoozed] : active;
   // キーボード操作(j/k等)は表示中の行と同じ並びを対象にする
@@ -368,6 +378,8 @@ export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDE
               {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} task={task} />}
               {task.dueDate && <DueChip date={task.dueDate} today={today} />}
             </span>
+            {/* 今日やるの旗(#1477) */}
+            <TodayFlag task={task} />
           </div>
           {expanded && (
             <div className="row-detail" onClick={(e) => e.stopPropagation()}>

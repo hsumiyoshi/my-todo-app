@@ -1,5 +1,13 @@
 import { aiDisplayName } from "@/lib/aiName";
 // クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
+/** 今日の準備(#1478)。下調べ(#458)の子タスクの様子。決まりは lib/todayMarkRules.ts の prepState */
+export interface TodayPrep {
+  id: string;
+  seq: number | null;
+  state: "asked" | "working" | "asking" | "ready" | "received" | "dropped";
+  ai: string | null;
+}
+
 export interface ApiTask {
   id: string;
   seq: number | null;
@@ -48,6 +56,14 @@ export interface ApiTask {
   steps?: string[];
   /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない */
   pinnedAt?: string | null;
+  /** 今日やる(#1477)。旗の日・付けた時刻・その日の番号。前の日の旗は無い物として扱う(lib/todayMarkRules.ts) */
+  todayOn?: string | null;
+  todayAt?: string | null;
+  todayNo?: number | null;
+  /** 今日やりたい事(#1478)。旗の日だけ効く */
+  todayNote?: string | null;
+  /** 今日やるの一覧(/api/today)だけが付ける、今日の準備(下調べの子タスク)の様子 */
+  todayPrep?: TodayPrep | null;
   /** 期間の印(#737)。予定日を始まり、締切を終わりにする */
   span?: boolean;
   /** AI のモデルと effort(#1061。lib/aiRun.ts)。無い時は受けた AI の設定のまま */

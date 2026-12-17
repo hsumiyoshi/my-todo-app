@@ -78,7 +78,7 @@ const pickOptions = async (page = p) => (await cardOf(page).locator(".frame-pick
 
 // --- 初めの形: 枠は無い。テーマは4つ。枠を決めていない間は、ホームにカードを出さない(#751 の C) ---
 await p.goto(`${B}/`);
-await p.locator(".today-three, .horizon-group").first().waitFor();
+await p.locator(".today-group, .horizon-group").first().waitFor();
 await settle(p, 1500);
 check("pc: the clock is held at the test time", (await p.evaluate(() => new Date().getHours() * 60 + new Date().getMinutes())) === 21 * 60 + 40);
 check("pc: with no frames, the home shows no frame card", (await cardOf().count()) === 0);

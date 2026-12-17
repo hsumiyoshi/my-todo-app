@@ -11,7 +11,7 @@ import OfflineBanner from "./OfflineBanner";
 import PushResync from "./PushResync";
 import QuickAddDialog from "./QuickAddDialog";
 import Sidebar from "./Sidebar";
-import { ThreeBanner } from "./TodayThree";
+import { TodayBanner } from "./TodayMark";
 import TaskModalHost from "./TaskModalHost";
 import ToastHost from "./ToastHost";
 import ViewportHeal from "./ViewportHeal";
@@ -30,8 +30,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {/* 急ぎの知らせ(#877)。どの画面でも一番上に出し、「見た」を押すまで消さない */}
           <AlertBand />
           <OfflineBanner />
-          {/* ホームとAI画面以外で開いた時も、今日の3つを1行で出す(#730。前は今日の始めの1行。#359) */}
-          <ThreeBanner />
+          {/* ホーム以外で開いた時も、今日やるを1行で出す(#1477。前は今日の3つの1行。#730・#359) */}
+          <TodayBanner />
           {/* 今日のタイムライン(#732)。狭い画面とスマホは本文の上の1行、広い画面は右の列 */}
           <TodayStrip />
           {children}
