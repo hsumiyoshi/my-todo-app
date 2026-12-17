@@ -193,7 +193,7 @@ test("表の形: 今の詰まり(計画ごとに active は1つ)と、つつい�
   getDb().run(sql`INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, status, set_at) VALUES ('label:X', 'X', 't3', 'cleared', '2026-12-11')`);
 });
 
-test("受付の道具: 振り分けと順番の札を足しても、名前の順・strict・省ける欄は21のまま・道具は20まで。決まり文に秘書長の線を書いた", () => {
+test("受付の道具: 振り分けと順番の札を足しても、名前の順・strict・省ける欄は増えない(今は23。#1510 で2つ足した)・道具は20まで。決まり文に秘書長の線を書いた", () => {
   type Schema = { properties?: Record<string, Schema>; required?: string[]; items?: Schema };
   const optional = (s: Schema): number =>
     Object.entries(s.properties ?? {}).reduce((acc, [k, p]) => acc + ((s.required ?? []).includes(k) ? 0 : 1) + optional(p), 0) + (s.items ? optional(s.items) : 0);
@@ -203,7 +203,7 @@ test("受付の道具: 振り分けと順番の札を足しても、名前の順
   assert.ok(strict.length <= 20, String(strict.length));
   assert.equal(
     strict.reduce((acc, t) => acc + optional(t.input_schema as unknown as Schema), 0),
-    21
+    23
   );
   const tool = (nm: string) => CHAT_TOOLS.find((t) => t.name === nm) as unknown as { strict: boolean; description: string; input_schema: Schema };
   assert.deepEqual(tool("propose_route").input_schema.required, ["seq", "assignee", "why"]);

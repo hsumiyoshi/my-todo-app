@@ -57,6 +57,9 @@ type ChatItem =
       photos?: number;
       /** 押すとタスクに付ける見積もり(分。#1245) */
       estimateMin?: number | null;
+      /** 押すとタスクに置く時間枠(#1510。YYYY-MM-DDTHH:MM:00) */
+      timeStart?: string | null;
+      timeEnd?: string | null;
       at: string;
     }
   | {
@@ -761,7 +764,11 @@ function Item({
       </div>
     );
   }
-  const dates = [it.scheduledDate && `${md(it.scheduledDate)} にやる`, it.dueDate && `${md(it.dueDate)} まで`, it.estimateMin && `見積もり ${it.estimateMin}分`]
+  // 時刻(#1510)があれば、やる日に時刻を足して出す
+  const doDay = it.timeStart
+    ? `${md(it.timeStart.slice(0, 10))} ${it.timeStart.slice(11, 16)}〜${it.timeEnd ? it.timeEnd.slice(11, 16) : ""} にやる`
+    : it.scheduledDate && `${md(it.scheduledDate)} にやる`;
+  const dates = [doDay, it.dueDate && `${md(it.dueDate)} まで`, it.estimateMin && `見積もり ${it.estimateMin}分`]
     .filter(Boolean)
     .join("・");
   const key = `card-${it.id}`;

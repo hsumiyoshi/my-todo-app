@@ -422,15 +422,15 @@ test("札の口: estimates で選んだ行だけに付ける。AI の鍵は断�
 
 // ---- 道具の形と決まり文 ----
 
-test("道具の形: propose_estimates は strict で、欄は items だけ(必ず書く)。行の欄も必ず書く。省ける欄は21。名前の順", () => {
+test("道具の形: propose_estimates は strict で、欄は items だけ(必ず書く)。行の欄も必ず書く。省ける欄は23(#1510 で2つ足した)。名前の順", () => {
   type Schema = { type?: unknown; properties?: Record<string, Schema>; required?: string[]; items?: Schema; additionalProperties?: boolean; enum?: string[] };
   const optional = (s: Schema): number =>
     Object.entries(s.properties ?? {}).reduce((n, [name, p]) => n + ((s.required ?? []).includes(name) ? 0 : 1) + optional(p), 0) + (s.items ? optional(s.items) : 0);
   const strict = CHAT_TOOLS.filter((t) => (t as { strict?: boolean }).strict === true);
   assert.equal(
     strict.reduce((n, t) => n + optional(t.input_schema as unknown as Schema), 0),
-    21,
-    "strict の道具の省ける欄は21(上限24。#1163)"
+    23,
+    "strict の道具の省ける欄は23(上限24。#1163)"
   );
   assert.ok(strict.length <= 20);
   const tool = CHAT_TOOLS.find((t) => t.name === "propose_estimates") as { strict?: boolean; input_schema: Schema } | undefined;

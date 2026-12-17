@@ -26,6 +26,7 @@ import { addComment, createTask, getTask, todayStr, updateTask, ValidationError,
 import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
 import { findSkill, saveSkillByName, type Skill } from "./skills";
 import { movesToTodo } from "@/components/handOver";
+import { assertEstimateFits, blockText, parseSlot, SLOT_NONE, slotBlock, stretchBlock } from "./slot";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
@@ -201,14 +202,20 @@ export interface ProposalInput {
   due_date?: string | null;
   /** 見積もり(分。#1245)。人間が長さを言った時か、見積もりを頼まれた時だけ */
   estimate_min?: number | null;
+  /** 時間枠(#1510。YYYY-MM-DDTHH:MM:00)。受付の time を、道具がやる日に置いた物 */
+  block?: { start: string; end: string | null } | null;
 }
 
 /**
  * photoMessageId は、札から作るタスクに写す写真の、人間の発言(#1177。受付が with_photos を付けた札だけ)。
- * 見積もり(#1245)は changes に置く(タスクの札では使っていない欄のため)
+ * 見積もり(#1245)と時間枠(#1510)は changes に置く(タスクの札では使っていない欄のため)
  */
 export function addProposal(convId: number, messageId: number, p: ProposalInput, now = new Date(), photoMessageId: number | null = null): number {
-  const extra = p.estimate_min ? JSON.stringify({ estimateMin: p.estimate_min }) : null;
+  const more = {
+    ...(p.estimate_min ? { estimateMin: p.estimate_min } : {}),
+    ...(p.block ? { timeBlockStart: p.block.start, timeBlockEnd: p.block.end } : {}),
+  };
+  const extra = Object.keys(more).length ? JSON.stringify(more) : null;
   const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, scheduled_date, due_date, photo_message_id, changes, created_at)
     VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${photoMessageId}, ${extra}, ${now.toISOString()}) RETURNING id`);
   return r!.id;
@@ -219,6 +226,14 @@ function cardEstimate(p: PropRow): number | null {
   if (p.kind !== "create" || !p.changes) return null;
   const v = (JSON.parse(p.changes) as { estimateMin?: unknown }).estimateMin;
   return typeof v === "number" && v > 0 ? v : null;
+}
+
+/** タスクの札に添えた時間枠(#1510)。無ければ null */
+function cardBlock(p: PropRow): { start: string; end: string | null } | null {
+  if (p.kind !== "create" || !p.changes) return null;
+  const c = JSON.parse(p.changes) as { timeBlockStart?: unknown; timeBlockEnd?: unknown };
+  if (typeof c.timeBlockStart !== "string") return null;
+  return { start: c.timeBlockStart, end: typeof c.timeBlockEnd === "string" ? c.timeBlockEnd : null };
 }
 
 // ---- 直す札(#1161) ----
@@ -236,12 +251,14 @@ export interface ChangeRequest {
   assignee?: Assignee;
   /** 見積もり(分。#1245) */
   estimate_min?: number;
+  /** 時刻(#1510)。「10:00-11:00」か「10:00」。none で外す(lib/chat/slot.ts) */
+  time?: string;
   comment?: string;
 }
 
 /** 札に出す変更の1行。from は札を出した時の値(押す前に人間が見比べる) */
 export interface ChangeLine {
-  field: "title" | "status" | "scheduled_date" | "due_date" | "assignee" | "estimate_min";
+  field: "title" | "status" | "scheduled_date" | "due_date" | "assignee" | "time_block" | "estimate_min";
   label: string;
   from: string | null;
   to: string;
@@ -285,10 +302,58 @@ export function buildChange(task: Task, req: ChangeRequest): ChangeProposal {
   // AI に渡す札は、Inbox と Backlog を Todo へ移すと札に見せる(押した時の決まりは applyChange。34回目のレビュー)
   if (req.status === undefined && req.assignee && ASSIGNEES[req.assignee] && lines.some((l) => l.field === "assignee") && movesToTodo(task.status))
     push("status", "状態", task.status, "todo", statusText);
-  push("estimate_min", "見積もり", hasEstimate(task) ? String(task.estimateMin) : null, req.estimate_min === undefined ? undefined : String(req.estimate_min), minText);
+  // 時刻(#1510)。見積もりとの食い違いは、アプリの決まり(見積もりと時間枠の長さは同じ値)に揃え、札に両方を出す
+  let estimate = req.estimate_min;
+  const block = nextBlock(task, req);
+  if (block !== undefined) {
+    push("time_block", "時刻", blockKey(task.timeBlockStart, task.timeBlockEnd), (block && blockKey(block.start, block.end)) ?? "", blockLabel);
+    if (block?.end) estimate = minutesBetween(block.start, block.end);
+  }
+  push("estimate_min", "見積もり", hasEstimate(task) ? String(task.estimateMin) : null, estimate === undefined ? undefined : String(estimate), minText);
   const comment = req.comment?.trim() || null;
   if (lines.length === 0 && !comment) throw new ValidationError(`#${task.seq} で変わる所がありません`);
   return { taskId: task.id, seq: task.seq ?? 0, title: task.title, lines, comment };
+}
+
+/** 直す札の時間枠の行の値。「始まり~終わり」(終わりが無ければ「始まり~」)。外す時は空 */
+const blockKey = (start: string | null, end: string | null) => (start ? `${start}~${end ?? ""}` : null);
+const blockOf = (key: string) => {
+  const [start, end] = key.split("~");
+  return { start, end: end || null };
+};
+const blockLabel = (v: string | null) => {
+  if (!v) return "なし";
+  const b = blockOf(v);
+  return blockText(b.start, b.end);
+};
+const minutesBetween = (start: string, end: string) => (Date.parse(`${end}Z`) - Date.parse(`${start}Z`)) / 60000;
+
+/**
+ * 直す札で、時間枠をどうするか(#1510)。undefined=触らない、null=外す、それ以外=置く(置き直す)。
+ * - time があれば、その時刻をやる日に置く。やる日は、札の予定日・今の予定日・今の時間枠の日の順に探す。
+ *   始まりだけの時の長さは、札の見積もり・今の見積もり・今の時間枠の長さの順に使う
+ * - time が無く、見積もりだけを変え、時間枠があれば、終わりを「始まり + 見積もり」へ動かす(アプリが押した時に動かすのと同じ)
+ */
+function nextBlock(task: Task, req: ChangeRequest): { start: string; end: string | null } | null | undefined {
+  const time = req.time?.trim();
+  if (time) {
+    if (time.toLowerCase() === SLOT_NONE) return task.timeBlockStart ? null : undefined;
+    const slot = parseSlot(time);
+    assertEstimateFits(slot, req.estimate_min);
+    const date = req.scheduled_date ?? task.scheduledDate ?? task.timeBlockStart?.slice(0, 10) ?? null;
+    if (!date) throw new ValidationError(`#${task.seq} には予定日がありません。時刻と一緒に、やる日(scheduled_date)も入れてください`);
+    // 始まりだけの時の長さは、札の見積もり・今の見積もり・今の時間枠の長さの順(時刻だけを動かすと、長さは変えない)
+    const oldLen = task.timeBlockStart && task.timeBlockEnd ? minutesBetween(task.timeBlockStart, task.timeBlockEnd) : null;
+    const b = slotBlock(date, slot, req.estimate_min ?? (hasEstimate(task) ? task.estimateMin : oldLen));
+    return { start: b.start, end: b.end };
+  }
+  if (req.estimate_min !== undefined && task.timeBlockStart) {
+    // 予定日も動かす時は、アプリが時間枠を同じ時刻のまま新しい日へ移す(alignBlockWithSchedule)。その日で数える
+    const start = req.scheduled_date ? `${req.scheduled_date}${task.timeBlockStart.slice(10)}` : task.timeBlockStart;
+    const end = stretchBlock(start, req.estimate_min);
+    return start === task.timeBlockStart && end === task.timeBlockEnd ? undefined : { start, end };
+  }
+  return undefined;
 }
 
 export function addChangeProposal(convId: number, messageId: number, c: ChangeProposal, now = new Date()): number {
@@ -318,6 +383,11 @@ export function applyChange(id: number, now = new Date()): Task {
       if (l.field === "scheduled_date") patch.scheduledDate = l.to;
       if (l.field === "due_date") patch.dueDate = l.to;
       if (l.field === "estimate_min") patch.estimateMin = Number(l.to);
+      if (l.field === "time_block") {
+        const b = l.to ? blockOf(l.to) : { start: "", end: null };
+        patch.timeBlockStart = b.start;
+        patch.timeBlockEnd = b.end ?? "";
+      }
       if (l.field === "assignee") {
         const aiId = ASSIGNEES[l.to as Assignee] ?? null;
         patch.assigneeType = aiId ? "ai" : "human";
@@ -643,6 +713,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     if (p.dismissed_at) throw new ValidationError("外した札です");
     const aiId = ASSIGNEES[p.assignee as Assignee] ?? null;
     const estimate = cardEstimate(p);
+    const block = cardBlock(p);
     const task = createTask(
       {
         title: p.title,
@@ -655,6 +726,8 @@ export function taskFromProposal(id: number, now = new Date()): Task {
         ...(p.scheduled_date ? { scheduledDate: p.scheduled_date } : {}),
         ...(p.due_date ? { dueDate: p.due_date } : {}),
         ...(estimate ? { estimateMin: estimate } : {}),
+        // 時間枠(#1510)。予定日は、アプリが枠の日にそろえる
+        ...(block ? { timeBlockStart: block.start, ...(block.end ? { timeBlockEnd: block.end } : {}) } : {}),
       },
       "human"
     );
@@ -859,6 +932,9 @@ export type ChatItem =
       photos: number;
       /** 押すとタスクに付ける見積もり(分。#1245) */
       estimateMin: number | null;
+      /** 押すとタスクに置く時間枠(#1510。YYYY-MM-DDTHH:MM:00)。無ければ null */
+      timeStart: string | null;
+      timeEnd: string | null;
       at: string;
     }
   | {
@@ -1063,6 +1139,8 @@ function propItems(p: PropRow): ChatItem[] {
       dismissed: !!p.dismissed_at,
       photos: photoCount(p.photo_message_id),
       estimateMin: cardEstimate(p),
+      timeStart: cardBlock(p)?.start ?? null,
+      timeEnd: cardBlock(p)?.end ?? null,
       at,
     },
   ];

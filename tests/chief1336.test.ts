@@ -176,7 +176,7 @@ test("表の形: 秘書長からの質問の表・決まりの出どころ・ク
   assert.equal(o.added[0].status, "proposed");
 });
 
-test("受付の道具: 秘書長の3つを足しても、名前の順・strict・省ける欄は21のまま(上限24)・道具は20まで", () => {
+test("受付の道具: 秘書長の3つを足しても、名前の順・strict・省ける欄は増えない(今は23。#1510 で time を2つ足した。上限24)・道具は20まで", () => {
   type Schema = { properties?: Record<string, Schema>; required?: string[]; items?: Schema; additionalProperties?: boolean };
   const optional = (s: Schema): number =>
     Object.entries(s.properties ?? {}).reduce((acc, [k, p]) => acc + ((s.required ?? []).includes(k) ? 0 : 1) + optional(p), 0) + (s.items ? optional(s.items) : 0);
@@ -189,7 +189,7 @@ test("受付の道具: 秘書長の3つを足しても、名前の順・strict�
   assert.ok(strict.length <= 20);
   assert.equal(
     strict.reduce((acc, t) => acc + optional(t.input_schema as unknown as Schema), 0),
-    21
+    23
   );
   const tool = (nm: string) => CHAT_TOOLS.find((t) => t.name === nm) as unknown as { strict: boolean; description: string; input_schema: Schema };
   assert.deepEqual(tool("get_mind").input_schema.properties, {});
