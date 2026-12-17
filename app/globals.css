@@ -18038,3 +18038,280 @@ span.three-title {
     min-height: 40px;
   }
 }
+
+/* 今日やる(#1477)。一覧の旗(⚑)と、ホームの一番上の「今日やる」。番号は押した順に 1, 2, 3… */
+.today-flag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  margin-left: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.today-flag:hover {
+  color: var(--warning-text);
+  border-color: var(--warning);
+}
+.today-flag.on {
+  color: var(--warning-text);
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+}
+.today-flag.labeled {
+  height: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .today-flag {
+    min-width: 40px;
+    height: 40px;
+  }
+  .today-flag.labeled {
+    height: auto;
+    padding: 6px 12px;
+  }
+}
+.today-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--warning);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warning) 6%, var(--surface));
+  min-width: 0;
+}
+.today-group.empty {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border-style: dashed;
+  background: var(--surface);
+}
+.today-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.today-group-title {
+  font-weight: 700;
+  font-size: var(--fs-lg);
+}
+.today-group-count,
+.today-group-hint {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.today-group-clear {
+  margin-left: auto;
+}
+.today-group-sum {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: var(--fs-md);
+}
+.today-group-sum.over {
+  color: var(--warning-text);
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+}
+.today-group-note {
+  display: block;
+  font-size: var(--fs-sm);
+}
+.today-group-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.today-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.today-row.done {
+  opacity: 0.6;
+}
+.today-row.done .today-row-title {
+  text-decoration: line-through;
+}
+.today-no {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--border-strong);
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  padding: 0;
+}
+.today-no.set {
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.today-no:disabled {
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .today-no {
+    width: 40px;
+    height: 40px;
+  }
+}
+.today-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.today-row-title {
+  overflow-wrap: anywhere;
+}
+.today-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.today-time {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.today-mismatch {
+  color: var(--warning-text);
+  background: color-mix(in srgb, var(--warning) 16%, var(--surface));
+  font-weight: 600;
+}
+/* 右の列のタイムラインの枠に出す、今日やるの番号 */
+.rail-today-no {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  margin-right: 3px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+/* 目標のカード(#730 のうち目標だけを残した。#1477) */
+.goals-card .three-goals {
+  margin: 0;
+}
+.today-group-start {
+  align-self: flex-start;
+  font-size: var(--fs-sm);
+}
+/* 今日やりたい事と、今日の準備(#1478)。一言の下に、準備の様子を1行で出す */
+.today-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.today-wish,
+.today-prep {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.today-wish-text {
+  text-align: left;
+}
+.today-prep {
+  color: var(--ai-text);
+}
+.today-prep.ready {
+  color: var(--approve-bg);
+  font-weight: 600;
+}
+.today-prep.asking {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+.today-prep.received,
+.today-prep.dropped {
+  color: var(--text-3);
+}
+.today-wish-add {
+  align-self: flex-start;
+  font-size: var(--fs-sm);
+}
+.today-wish-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.today-wish-edit input,
+.today-wish-edit select {
+  width: 100%;
+  font-size: 16px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.today-wish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.today-wish-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 6%, var(--surface));
+}
+.today-wish-box .today-wish {
+  color: var(--text);
+  font-size: var(--fs-md);
+}

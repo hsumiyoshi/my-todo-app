@@ -22,6 +22,8 @@ import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
 import { consultText } from "./consultText";
 import { PinIcon, togglePin } from "./PinList";
+import { TodayFlag } from "./TodayMark";
+import { todayKey, todayNoteOf } from "@/lib/todayMarkRules";
 import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks } from "./PhotoPicks";
 import { STEPS_LABEL, stepsPlain } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
@@ -227,6 +229,39 @@ interface PrepItem {
 }
 
 const CLOSED_PREP = ["done", "archived"];
+
+/** 準備の報告を、窓の上では短く出す(全文は下の「下調べ」に出る) */
+const WISH_REPORT_MAX = 600;
+
+/**
+ * 今日やりたい事と、今日の準備(#1478)。今日の旗が付き、一言がある時だけ出す。
+ * 準備は下調べ(#458)の子タスク。開いている物、無ければいちばん新しい物を出す
+ */
+function TodayWishBox({ task, prep }: { task: ApiTask; prep: PrepItem[] }) {
+  const note = todayNoteOf(task, todayKey());
+  if (!note) return null;
+  const p = prep.find((x) => !CLOSED_PREP.includes(x.status)) ?? prep[prep.length - 1] ?? null;
+  const state = !p ? null : p.report ? (CLOSED_PREP.includes(p.status) ? "受け取った" : "準備できた") : CLOSED_PREP.includes(p.status) ? "報告なしで閉じた" : "AIが準備中";
+  const body = p?.report?.replace(/^✅ 完了報告\n/, "") ?? "";
+  return (
+    <section className="today-wish-box" aria-label="今日やりたい事">
+      <p className="today-wish">今日やりたい事: {note}</p>
+      {p && (
+        <p className="today-prep">
+          準備: {state}{" "}
+          <button type="button" className="link-btn" onClick={() => openTask(p.id)}>
+            #{p.seq} 開く
+          </button>
+        </p>
+      )}
+      {body && (
+        <div className="prep-report">
+          <CommentBody text={body.length > WISH_REPORT_MAX ? `${body.slice(0, WISH_REPORT_MAX)}…` : body} />
+        </div>
+      )}
+    </section>
+  );
+}
 
 /**
  * 先に下調べを頼めるか。終わっていないタスクなら、日付が無くても頼める(#790)。開いている下調べがあれば重ねて頼まない。
@@ -1360,6 +1395,8 @@ export default function TaskDetail({
             {task.pinnedAt ? "ピン留め中" : "ピン"}
           </button>
         )}
+        {/* 今日やる(#1477)。ホームの一番上の「今日やる」に上げる。朝4時に外れる。済んだ・Archive には新しく付けない */}
+        <TodayFlag task={task} label onChange={(t) => setTask((cur) => (cur ? { ...cur, todayOn: t.todayOn, todayAt: t.todayAt, todayNo: t.todayNo } : cur))} />
         {/* あとで(#1138)。AI の画面の「あとで」にしまう。しまえる物(AI の番・質問・報告)を開いた時だけ出す */}
         <AsideControl task={task} />
         {/* 作業モード(#743)。画面を左右に分けて作業する時に、このタスクだけを幅いっぱいに出す。スマホは今の形のまま(CSS で隠す) */}
@@ -1466,6 +1503,8 @@ export default function TaskDetail({
           onSaved={(t) => setTask((cur) => (cur ? { ...cur, resumeNote: t.resumeNote, resumeNoteAt: t.resumeNoteAt, resumeNoteBy: t.resumeNoteBy } : cur))}
         />
       )}
+      {/* 今日やりたい事と、今日の準備(#1478)。手を付ける時にすぐ見えるよう、題名のすぐ下に出す */}
+      {task && !work && <TodayWishBox task={task} prep={prep} />}
       {/* 手順(#666)。人間がやる動作を、題名のすぐ下に、番号つきで出す。AI が人間に渡すタスクには、必ず書かせる(lib/stepRules.ts)。
           手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
           直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い)。

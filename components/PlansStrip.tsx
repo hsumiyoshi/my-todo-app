@@ -7,8 +7,8 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { toggleChat } from "./ChatDock";
 import { useSecretaryName } from "./secretaryName";
 import { DueChip } from "./RowParts";
-import { THREE_ADD_EVENT, whoOf, type ThreeAddDetail } from "./planNext";
-import { PLAN_NEXT_REASON } from "@/lib/todayThree";
+import { whoOf } from "./planNext";
+import { markToday } from "./TodayMark";
 import { IDLE_WARN_DAYS, idleDays, idleLabel } from "@/lib/planNow";
 
 export interface PlanStep {
@@ -184,18 +184,15 @@ function stepTitle(plan: RunningPlan, s: { title: string }): string {
 
 const STATUS_MARK: Record<string, string> = { done: "✓", doing: "◐", waiting: "?", inbox: "·", backlog: "·", todo: "○" };
 
-/** はじめに出す計画の数(#878)。今日の3つのすぐ下に置くので、スマホで長くならないよう、残りはたたむ */
+/** はじめに出す計画の数(#878)。今日やるのすぐ下に置くので、スマホで長くならないよう、残りはたたむ */
 export const PLANS_SHOWN = 3;
 
-/** 自分が今すぐ始められる段か(「今日に入れる」を出す) */
+/** 自分が今すぐ始められる段か(「今日やる」を出す) */
 const startable = (s: PlanStep) => !s.blocked && s.assigneeType !== "ai" && (s.status === "todo" || s.status === "doing");
 
-/** 次の段を、今日の3つへ入れる(#878)。今日の3つが受け取り、決める前は案に、決めた後は3つに入れる */
-function addToday(plan: RunningPlan, s: PlanStep) {
-  const detail: ThreeAddDetail = { pick: { taskId: s.id, title: s.title, reason: PLAN_NEXT_REASON, category: null, goal: false } };
-  window.dispatchEvent(new CustomEvent(THREE_ADD_EVENT, { detail }));
-  if (detail.evening) showToast({ text: "夜は今日をしめる時間です。明日の朝の案に「計画の次の段」として出ます" });
-  else if (!detail.handled) showToast({ text: `今日の3つを読み込めませんでした。少し待ってから、もう一度押してください(${plan.title})`, tone: "error" });
+/** 次の段を、今日やるへ上げる(#878 → #1477。前は今日の3つへ入れた) */
+async function addToday(plan: RunningPlan, s: PlanStep) {
+  if (await markToday(s.id, true)) showToast({ text: `今日やるに上げました(${stepTitle(plan, s)})` });
 }
 
 /** 1つの段の1行(次・その次)。題名を押すと開く。誰がやるか・締切 */
@@ -216,8 +213,8 @@ function StepLine({ label, plan, s, today, add }: { label: string; plan: Running
         </>
       )}
       {add && (
-        <button type="button" className="link-btn plan-add-today" onClick={() => addToday(plan, s)}>
-          今日に入れる
+        <button type="button" className="link-btn plan-add-today" onClick={() => void addToday(plan, s)}>
+          ⚑ 今日やる
         </button>
       )}
     </span>

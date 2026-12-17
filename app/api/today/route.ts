@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server";
+import { anonymousWriteError, authenticateApi } from "@/lib/auth";
+import { ValidationError } from "@/lib/tasks";
+import { clearTodayNos, requestTodayPrep, setTodayNote, todayTasks } from "@/lib/todayMark";
+import { todayKey } from "@/lib/todayMarkRules";
+
+/**
+ * 今日やる(#1477)。ホームの「今日やる」と、ほかの画面の上の1行が読む。
+ * 済んだ物も返す(何件済んだかを出すため)。人間の画面だけが使う(AI は get_task で旗と番号を読める)
+ */
+export async function GET(req: NextRequest) {
+  const actor = authenticateApi(req);
+  if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (actor !== "human") return NextResponse.json({ error: "今日やるの一覧は、人間の画面だけが読みます" }, { status: 403 });
+  const now = new Date();
+  return NextResponse.json({ date: todayKey(now), tasks: todayTasks(now) });
+}
+
+/**
+ * { clearNumbers: true } で、その日の番号を全部外す(旗は残す)。
+ * { note: { id, text } } で今日やりたい事を書く(メモだけ。空で消す。#1478)。
+ * { prep: { id, text, assigneeId? } } で今日やりたい事を書き、AI に今日の準備を頼む(下調べ #458 の子タスク)
+ */
+export async function POST(req: NextRequest) {
+  const actor = authenticateApi(req);
+  if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const anonymous = anonymousWriteError(actor);
+  if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
+  if (actor !== "human") return NextResponse.json({ error: "今日やるの旗と番号は、人間だけが付け外しできます" }, { status: 403 });
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const target = (v: unknown) => (v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string" ? (v as { id: string; text?: unknown; assigneeId?: unknown }) : null);
+  try {
+    if (body?.clearNumbers === true) return NextResponse.json({ cleared: clearTodayNos(actor) });
+    const note = target(body?.note);
+    if (note) {
+      const task = setTodayNote(note.id, note.text, actor);
+      return task ? NextResponse.json({ task }) : NextResponse.json({ error: "not found" }, { status: 404 });
+    }
+    const prep = target(body?.prep);
+    if (prep) {
+      if (prep.assigneeId !== undefined && typeof prep.assigneeId !== "string") return NextResponse.json({ error: "assigneeId は文字で送ってください" }, { status: 400 });
+      const res = requestTodayPrep(prep.id, prep.text, actor, prep.assigneeId as string | undefined);
+      return res ? NextResponse.json(res, { status: res.created ? 201 : 200 }) : NextResponse.json({ error: "not found" }, { status: 404 });
+    }
+    return NextResponse.json({ error: "clearNumbers・note・prep のどれかを送ってください" }, { status: 400 });
+  } catch (e) {
+    if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
+    throw e;
+  }
+}

@@ -1433,6 +1433,11 @@ export function createTask(
     steps: stepsColumn(input.steps),
     // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)
     pinnedAt: null,
+    // 今日やる(#1477)も、起票では付けない(人間が一覧と詳細から付ける)
+    todayOn: null,
+    todayAt: null,
+    todayNo: null,
+    todayNote: null,
     span: !!input.span,
     aiModel: run.aiModel ?? null,
     aiEffort: run.aiEffort ?? null,

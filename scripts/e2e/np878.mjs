@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
-// #878: ホームの「走っている計画」を今日の3つのすぐ下に置き、計画ごとに「次」と「その次」を出す。
-// 次の段は「今日に入れる」で今日の3つへ入れられる(空きがあれば足し、埋まっていれば、どれと替えるかを聞く)。
-// 今日の3つの1つごとに「済むと → 次」を出す。スマホの幅でも横にはみ出さない。scripts/e2e/run.sh から起動する
+// #878: ホームの「走っている計画」を今日やるのすぐ下に置き、計画ごとに「次」と「その次」を出す。
+// 次の段は「⚑ 今日やる」で、今日やるへ上げられる(#1477。前は今日の3つへ入れた)。入っている物は増やさない。
+// スマホの幅でも横にはみ出さない。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const SP = new URL("./out", import.meta.url).pathname;
@@ -25,26 +25,19 @@ const plan = async (name, steps) => {
   return { p, kids };
 };
 
-// 先の日の朝10時(ほかのテストの「今日の3つ」と重ならない日)
-const DAY = "2031-04-08";
-const MORNING = new Date(`${DAY}T10:00:00+09:00`);
-
 const kou = await plan("NP878 計画甲", [["NP878 甲の一"], ["NP878 甲の二"], ["NP878 甲の三"]]);
 const otsu = await plan("NP878 計画乙", [["NP878 乙の一", { assigneeType: "ai", assigneeId: "claude-code:haruki" }], ["NP878 乙の二"]]);
 const hei = await plan("NP878 計画丙", [["NP878 丙の一"], ["NP878 丙の二"]]);
 const tei = await plan("NP878 計画丁", [["NP878 丁の一"], ["NP878 丁の二"]]);
-// 案を3つ埋める(締切の過ぎた自分の物)
-for (const t of ["NP878 案の1", "NP878 案の2", "NP878 案の3"]) await task(t, { dueDate: "2020-03-01" });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const open = async (vp) => {
   const ctx = await browser.newContext({ viewport: vp, timezoneId: "Asia/Tokyo" });
-  await ctx.clock.setFixedTime(MORNING);
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(B + "/");
-  await p.locator(".today-three .three-row").first().waitFor({ timeout: 15_000 });
+  await p.locator(".today-group").first().waitFor({ timeout: 15_000 });
   await p.locator(".plans-strip").waitFor({ timeout: 15_000 });
   return { ctx, p };
 };
@@ -68,68 +61,43 @@ const linesOf = (p, name) =>
   }, name);
 const addToday = async (p, name) => {
   await planRow(p, name);
-  const btn = p.locator(".plans-list .plan-next", { hasText: name.replace("計画", "") }).getByRole("button", { name: "今日に入れる" });
+  const btn = p.locator(".plans-list .plan-next", { hasText: name.replace("計画", "") }).getByRole("button", { name: "⚑ 今日やる" });
   return btn;
 };
-const rows = (p) => p.locator(".today-three .three-row .three-title").allTextContents();
+const rows = async (p) => (await p.locator(".today-row .today-row-title").allTextContents()).map((t) => t.trim());
 
 try {
   const { ctx, p } = await open({ width: 1280, height: 900 });
 
-  // 1. 置き場所: 今日の3つのすぐ下
-  const order = await p.evaluate(() => document.querySelector(".today-three")?.nextElementSibling?.className ?? "");
-  check("1 走っている計画は、今日の3つのすぐ下", order.includes("plans-strip"), order);
+  // 1. 置き場所: 今日やるのすぐ下
+  const order = await p.evaluate(() => document.querySelector(".today-group")?.nextElementSibling?.className ?? "");
+  check("1 走っている計画は、今日やるのすぐ下", order.includes("plans-strip"), order);
   const total = (await req("GET", "/api/plans")).json?.plans?.length ?? 0;
   const shown = await p.locator(".plans-list .plan-title").count();
   check("1 はじめは3つまで。残りは「ほかの計画」", total > 3 ? shown === 3 && (await p.locator(".plan-more button").textContent()).includes(`${total - 3}件`) : shown === total, `${shown}/${total}`);
 
-  // 2. 次とその次。AI の次の段には「今日に入れる」を出さない
+  // 2. 次とその次。AI の次の段には「今日やる」を出さない
   await planRow(p, "NP878 計画甲");
   const kl = await linesOf(p, "NP878 計画甲");
-  check("2 甲: 次とその次", kl.length === 2 && kl[0].startsWith("次: NP878 甲の一") && kl[0].includes("自分") && kl[0].includes("今日に入れる") && kl[1].startsWith("その次: NP878 甲の二"), JSON.stringify(kl));
+  check("2 甲: 次とその次", kl.length === 2 && kl[0].startsWith("次: NP878 甲の一") && kl[0].includes("自分") && kl[0].includes("今日やる") && kl[1].startsWith("その次: NP878 甲の二"), JSON.stringify(kl));
   const ol = await linesOf(p, "NP878 計画乙");
-  check("2 乙: 次は事業AI・今日に入れるは無い", ol[0]?.includes("事業AI") && !ol[0]?.includes("今日に入れる") && ol[1]?.startsWith("その次: NP878 乙の二"), JSON.stringify(ol));
+  check("2 乙: 次は事業AI・今日やるは無い", ol[0]?.includes("事業AI") && !ol[0]?.includes("今日やる") && ol[1]?.startsWith("その次: NP878 乙の二"), JSON.stringify(ol));
 
-  // 3. 決める前: 3つ埋まっていれば、どれと替えるかを聞く
-  const before = await rows(p);
-  check("3 案は3つ", before.length === 3, JSON.stringify(before));
+  // 3. 「⚑ 今日やる」で、次の段が今日やるに上がる。押した順に並ぶ
   await (await addToday(p, "NP878 計画甲")).click();
-  const bar = p.locator(".today-three .three-incoming");
-  await bar.waitFor({ timeout: 5_000 }).catch(() => {});
-  check("3 替える物を聞く", (await bar.textContent().catch(() => "")).includes("NP878 甲の一"));
-  await p.locator(".today-three .three-row").nth(2).locator(".three-swap-in").click();
-  const swapped = await rows(p);
-  check("3 3つ目と替わる・問いが消える", swapped[2] === "NP878 甲の一" && swapped[0] === before[0] && (await bar.count()) === 0, JSON.stringify(swapped));
-  const next1 = await p.locator(".today-three .three-row").nth(2).locator(".three-next").textContent().catch(() => "");
-  check("3 「済むと → 次」が出る", next1.includes("済むと → 次: NP878 甲の二") && next1.includes("自分"), next1);
-
-  // 4. 空きがあれば、案の最後に足す
-  await p.locator(".today-three .three-row").nth(1).getByRole("button", { name: /2番目を外す/ }).click();
+  await p.locator(".today-row", { hasText: "NP878 甲の一" }).waitFor({ timeout: 10_000 });
   await (await addToday(p, "NP878 計画丙")).click();
-  await p.waitForTimeout(300);
+  await p.locator(".today-row", { hasText: "NP878 丙の一" }).waitFor({ timeout: 10_000 });
   const added = await rows(p);
-  check("4 空きに足す", added.length === 3 && added[2] === "NP878 丙の一" && (await bar.count()) === 0, JSON.stringify(added));
-  await p.getByRole("button", { name: "これでいく" }).click();
-  await p.locator(".today-three .three-list.decided").waitFor({ timeout: 10_000 });
-  const decided = await rows(p);
-  check("4 これでいくで決まる", decided.join("|") === added.join("|"), JSON.stringify(decided));
-  const dayNext = await p.locator(".today-three .three-list.decided .three-next").allTextContents();
-  check("4 決めた後も「済むと → 次」が出る", dayNext.some((t) => t.includes("NP878 甲の二")) && dayNext.some((t) => t.includes("NP878 丙の二")), JSON.stringify(dayNext));
+  check("3 次の段が今日やるに上がる(押した順)", JSON.stringify(added) === JSON.stringify(["NP878 甲の一", "NP878 丙の一"]), JSON.stringify(added));
 
-  // 5. 決めた後: 埋まっていれば聞き、替えると残る
-  await (await addToday(p, "NP878 計画丁")).click();
-  await bar.waitFor({ timeout: 5_000 }).catch(() => {});
-  check("5 決めた後も替える物を聞く", (await bar.textContent().catch(() => "")).includes("NP878 丁の一"));
-  await p.locator(".today-three .three-row").nth(1).locator(".three-swap-in").click();
+  // 4. 入っている物は、もう一度押しても増やさない
+  await (await addToday(p, "NP878 計画甲")).click();
   await p.waitForTimeout(800);
-  await p.reload();
-  await p.locator(".today-three .three-list.decided").waitFor({ timeout: 10_000 });
-  const kept = await rows(p);
-  check("5 替えた3つが残る", kept[1] === "NP878 丁の一" && kept[0] === decided[0] && kept[2] === decided[2], JSON.stringify(kept));
-  // 同じ物をもう一度入れても、増えない
-  await (await addToday(p, "NP878 計画丁")).click();
-  await p.waitForTimeout(500);
-  check("5 入っている物は増やさない", (await rows(p)).length === 3 && (await bar.count()) === 0);
+  check("4 入っている物は増やさない", (await rows(p)).length === 2, JSON.stringify(await rows(p)));
+  const api = (await req("GET", "/api/today")).json;
+  check("4 今日やるの口にも2件", api?.tasks?.length === 2, JSON.stringify(api?.tasks?.map((t) => t.title)));
+  for (const t of api?.tasks ?? []) await req("PATCH", `/api/tasks/${t.id}`, { today: false });
   await ctx.close();
 
   // 6. スマホ: 横にはみ出さない。次とその次が読める
