@@ -88,12 +88,17 @@ try {
   check("4. 当て終えると、下書きの箱は消える", (await p.locator(".triage-bucket").count()) === 0);
 
   // 5. スマホ: 横にはみ出さない
-  draft(l2, "later", "急ぐ訳が無い(もう一度)");
+  // 外した物(l2)は2週間下書きしないので、新しい物で見る
+  const p2 = await mk("TR1485 スマホで見る物");
+  draft(p2, "later", "急ぐ訳が無い");
   const m = await ctx.newPage();
   m.on("pageerror", (e) => errors.push(String(e)));
   await m.setViewportSize({ width: 390, height: 844 });
   await m.goto(`${B}/`);
-  await m.locator(".triage-panel .triage-head").click({ timeout: 15_000 });
+  // 開け閉めは端末で覚える(同じブラウザの PC の画面で開いた)。閉じている時だけ開く
+  const mHead = m.locator(".triage-panel .triage-head");
+  await mHead.waitFor({ timeout: 15_000 });
+  if ((await mHead.getAttribute("aria-expanded")) !== "true") await mHead.click();
   await m.locator(".triage-body").waitFor({ timeout: 5_000 });
   const over = await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   const box = await m.locator(".triage-panel").boundingBox();
