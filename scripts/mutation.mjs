@@ -3701,6 +3701,11 @@ const MUTANTS = [
   ["components/CommentBody.tsx", "[A-Za-z0-9\\-._~:/?#@!$&*+,;=%]*", "[A-Za-z0-9\\-._~:/?#@!$&*+,;=%()]*", "#1513: かっこの閉じを URL に巻き込む"],
   ["lib/mdEdit.ts", "。リンクは [言葉](URL) の形で書く(URL をそのまま書くと、リンクになるのは半角の文字の所まで。日本語を含む URL は開けない。#1513)", "", "#1513: AI に [言葉](URL) の形を伝えない"],
   ["lib/chat/prompt.ts", "- 説明にリンクを書く時は、[言葉](URL) の形にする。URL をそのまま書くと、リンクになるのは半角の文字の所までになる\n", "", "#1513: 秘書の窓に [言葉](URL) の形を伝えない"],
+  // #1514 ホライズンの「進行中」の欄
+  ["components/horizonOrder.ts", "(t.status === \"doing\" ? \"progress\" : \"anytime\")", "(\"anytime\")", "#1514: 作業中も「日付なし」に混ぜる"],
+  ["components/horizonOrder.ts", "prio(a) - prio(b) || reportFirst(a, b) || byMovedNew(a, b) || byCreated(a, b)", "prio(a) - prio(b) || byMovedNew(a, b) || byCreated(a, b)", "#1514: 報告待ちを先にしない"],
+  ["components/horizonOrder.ts", "const byMovedNew = (a: ApiTask, b: ApiTask) => b.updatedAt.localeCompare(a.updatedAt);", "const byMovedNew = (a: ApiTask, b: ApiTask) => a.updatedAt.localeCompare(b.updatedAt);", "#1514: 動いた古い順に並べる"],
+  ["components/horizonOrder.ts", "  if (key === \"progress\") {\n    return list.sort((a, b) => prio(a) - prio(b) || reportFirst(a, b) || byMovedNew(a, b) || byCreated(a, b));\n  }\n", "", "#1514: 進行中の欄を、ほかの欄と同じ並びにする"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
