@@ -83,6 +83,31 @@ try {
   check("2. 日のタイムラインの時間枠にも、今日やるの番号", tlNos && (await tlNo(A.title)) === "1" && (await tlNo(Bt.title)) === "2", `${await tlNo(A.title)} ${await tlNo(Bt.title)}`);
   await tl.screenshot({ path: `${SP}/td1477-timeline.png` });
   await tl.close();
+  // 時間枠の無い今日やるの物は、日のタイムラインの「未スケジュール」の列(PC)と「置く物を選ぶ」(スマホ)にも番号の丸を出す。
+  // 人間は「置くものを選ぶとかにもでてる？」と書いた(差し戻し)
+  const D = await mk("TD1477 置く物の番号");
+  await human("PATCH", `/api/tasks/${D.id}`, { today: true });
+  await human("PATCH", `/api/tasks/${D.id}`, { todayNo: "toggle" });
+  const pc = await ctx.newPage();
+  pc.on("pageerror", (e) => errors.push(String(e)));
+  await pc.goto(`${B}/timeline`);
+  const card = pc.locator(".unscheduled-tray .tray-card", { hasText: D.title });
+  await card.waitFor({ timeout: 15_000 });
+  check("2b. 未スケジュールの列の行にも、今日やるの番号", ((await card.locator(".rail-today-no").textContent().catch(() => null)) ?? "").trim() === "3");
+  check("2b. 番号の無い物には丸を出さない", (await pc.locator(".unscheduled-tray .tray-card", { hasText: C.title }).locator(".rail-today-no").count()) === 0);
+  await pc.close();
+  const ps = await ctx.newPage();
+  ps.on("pageerror", (e) => errors.push(String(e)));
+  await ps.setViewportSize({ width: 390, height: 844 });
+  await ps.goto(`${B}/timeline`);
+  await ps.getByRole("button", { name: /置く物を選ぶ/ }).click();
+  const sheetRow = ps.locator(".tray-sheet-row", { hasText: D.title });
+  await sheetRow.waitFor({ timeout: 15_000 });
+  check("2b. スマホの「置く物を選ぶ」の行にも、今日やるの番号", ((await sheetRow.locator(".rail-today-no").textContent().catch(() => null)) ?? "").trim() === "3");
+  await ps.screenshot({ path: `${SP}/td1477-tray-sheet.png` });
+  await ps.close();
+  // 後の確かめ(済みの数・並び)に入れないよう、旗を外す
+  await human("PATCH", `/api/tasks/${D.id}`, { today: false });
 
   // 3. 1番を外すと、2番が1番に詰まる。外した物は番号の無い物の先頭(旗を付けた順)。印も消える
   await no(A.title).click();
