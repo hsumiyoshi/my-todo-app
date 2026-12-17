@@ -20,6 +20,13 @@ const check = (n, ok, info = "") => {
   console.log(ok ? "PASS" : "FAIL", n, info);
 };
 const errors = [];
+/** 秘書の画面の畳んだ欄(#1486)を開く。開いていれば何もしない */
+const openFold = async (pg, id) => {
+  const d = pg.locator(`section[data-fold='${id}'] > details`);
+  await d.waitFor({ state: "attached", timeout: 15_000 });
+  if (!(await d.evaluate((el) => el.open))) await d.locator(":scope > summary").click();
+  await pg.waitForFunction((x) => document.querySelector(`section[data-fold='${x}'] > details`)?.open, id, { timeout: 5000 });
+};
 
 const login = await fetch(`${B}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
 const COOKIE = login.headers.get("set-cookie").split(";")[0];
@@ -196,6 +203,9 @@ try {
   check("1. 鍵を入れる", key.status === 200, JSON.stringify(key));
   await p.reload();
   await run.waitFor({ timeout: 15_000 });
+  // 動いた記録は「任せる種類と費用」、作った質問は「秘書が覚えている事」に畳んだ(#1486)
+  await openFold(p, "kinds");
+  await openFold(p, "memory");
   await run.click();
   await p.locator(".clone-run-row", { hasText: "質問を2件作りました" }).waitFor({ timeout: 20_000 });
   const asksReq = requests.find((r) => toolNames(r).includes("propose_asks"));
@@ -374,6 +384,7 @@ try {
   await mc.locator(".ai-chat-card.judgment").first().scrollIntoViewIfNeeded();
   await m.screenshot({ path: `${SP}/cs1336-chat-judgment-phone.png` });
   await m.goto(`${B}/clone`);
+  await openFold(m, "memory");
   await m.locator("section[aria-label='秘書からの質問'] .clone-ask").first().waitFor({ timeout: 15_000 });
   check("8. クローンの画面は横に動かない", (await noOverflow(m)) <= 0);
   const btnInside = await m.locator(".clone-page button").evaluateAll((els) => els.every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5));

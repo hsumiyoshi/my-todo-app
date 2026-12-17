@@ -5,7 +5,7 @@ import CloneView from "@/components/CloneView";
 
 export const dynamic = "force-dynamic";
 
-/** クローン(#1261)。あなたのやりたい事の表の案を、クローンが出す。決めるのはあなた */
+/** 秘書の画面(#1261 のクローン。#1371 で秘書にまとめ、#1486 で上を「あなたの番」にして残りを畳んだ)。決めるのはあなた */
 export default async function ClonePage() {
   if (!(await isUiAuthenticated())) redirect("/login");
   return (

@@ -5,6 +5,8 @@ import { cloneMonthlyCap, monthSpend, monthStart, spendSince } from "../chat/cos
 import { chatKeyInfo, secretaryName, SECRETARY_NAME_MAX } from "../chat/settings";
 import { asksContinue, CLONE_RESERVE_USD, weeklyDue } from "./run";
 import { growthWeeks } from "./growth";
+import { weekDone } from "./week";
+import { triageCounts } from "./triage";
 import { lastReview, listNotes, listRuns, listWants, pendingCount, WANT_TEXT_MAX } from "./store";
 import { DRAFT_TEXT_MAX, expireDrafts, kindStats, listCloneAnswers, OFFER_USED, OFFER_WINDOW, REJECT_TEXT_MAX } from "./drafts";
 import { ASKS_DAY_MS, ASKS_OPEN_MAX, asksCreatedSince, asksRoom, asksStoppedToday, openAskCount, recentAsks } from "./asks";
@@ -22,12 +24,19 @@ export function cloneState(now = new Date()) {
   const chiefKinds = chiefKindStats(now);
   const cloneUsd = spendSince("clone", monthStart(now).toISOString());
   const cloneCap = cloneMonthlyCap();
+  // 今週はいつも先頭に出る(lib/clone/growth.ts の growthWeeks)
+  const growth = growthWeeks(now);
+  const triage = triageCounts(now);
   return {
     /** 秘書の呼び名(#1371)。画面の題と名前に出す。人間が変えられる */
     name: secretaryName(),
     nameMax: SECRETARY_NAME_MAX,
     /** 育ちの記録(#1371)。新しい週から。覚えた決まり・合った割合と前の週との差・任された種類・今週わかった事 */
-    growth: growthWeeks(now),
+    growth,
+    /** 秘書の今週(#1486)。今週(育ちの記録の先頭の週)に秘書がした事の数 */
+    week: weekDone(growth[0].from, growth[0].to),
+    /** 日付なしの仕分けの下書き(#1485)で、あなたが答えていない行の数。答えるのはホームの「日付なし」 */
+    triagePending: triage.week + triage.later + triage.ai + triage.drop,
     wants: { proposed: listWants("proposed"), decided: listWants("decided"), dropped: listWants("dropped") },
     notes: { proposed: listNotes("proposed"), adopted: listNotes("adopted", 1000) },
     /** いちばん新しい、うまくいったふり返り(まとめと、その時に数えた数) */

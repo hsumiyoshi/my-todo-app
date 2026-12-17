@@ -175,12 +175,15 @@ try {
 
   // 2. 育ちの記録: 今週の合った割合と前の週との差・今週わかった事・週ごとの表
   const growth = p.locator("section.clone-growth");
-  check("2. 育ちの記録は、秘書の画面の一番上の欄", (await p.locator("section.clone-sec").first().getAttribute("aria-label")) === "育ちの記録");
+  // #1486 で、一番上は「あなたの番」、その下が「秘書の今週」(合った割合と今週わかった事)。週ごとの表は「数とふり返り」に畳んだ
+  check("2. 一番上の欄は「あなたの番」、次が「秘書の今週」", (await p.locator("section.clone-sec").first().getAttribute("aria-label")) === "あなたの番" && (await growth.getAttribute("aria-label")) === "秘書の今週");
   check("2. 今週の合った割合は 80%", (await textOf(growth.locator(".clone-growth-rate"))) === "80%", await textOf(growth.locator(".clone-growth-rate")));
   check("2. 先週(75%)からの差 +5 を、上がった色で出す", (await textOf(growth.locator(".clone-growth-delta"))) === "先週から +5" && (await growth.locator(".clone-growth-delta.up").count()) === 1);
   const learned = await growth.locator(".clone-learned li").allTextContents();
   check("2. 今週わかった事(2行)", learned.length === 2 && learned[0] === "平日の夜は、仕事より家の用事を先にしています", JSON.stringify(learned));
-  const rows = growth.locator(".clone-growth-table tbody tr");
+  await p.locator("section[data-fold='numbers'] summary").click();
+  const rows = p.locator("section[data-fold='numbers'] .clone-growth-table tbody tr");
+  await rows.first().waitFor({ timeout: 8000 });
   check("2. 週ごとの表: 今週・先週・その前の週の3行", (await rows.count()) === 3, String(await rows.count()));
   check("2. 表の今週の行: 合った 80%・差 +5・任された 1", (await textOf(rows.nth(0))).includes("今週") && (await textOf(rows.nth(0))).includes("80%") && (await textOf(rows.nth(0))).includes("+5"), await textOf(rows.nth(0)));
   check("2. 表の先週の行: 75%・差 +25", (await textOf(rows.nth(1))).includes("75%") && (await textOf(rows.nth(1))).includes("+25"), await textOf(rows.nth(1)));
@@ -299,7 +302,7 @@ try {
   await p.waitForFunction(() => document.querySelector(".clone-page h1.view-title")?.textContent === "さくら", null, { timeout: 8000 }).catch(() => {});
   check("8. 題が「さくら」になる", (await textOf(title)) === "さくら", await textOf(title));
   check("8. サイドバーも「さくらと話す」「さくら」", (await textOf(navChat)) === "さくらと話す" && (await textOf(navPage)) === "さくら", `${await textOf(navChat)} / ${await textOf(navPage)}`);
-  check("8. 欄の名前も「さくらからの質問」", (await textOf(p.locator("section.clone-sec h2", { hasText: "からの質問" }))) === "さくらからの質問");
+  check("8. 欄の名前も「さくらからの質問」「さくらの今週」", (await textOf(p.locator(".clone-page h3", { hasText: "からの質問" }))) === "さくらからの質問" && (await growth.getAttribute("aria-label")) === "さくらの今週");
   check("8. 名前を残す", db.prepare("SELECT value FROM chat_settings WHERE key = 'secretary_name'").get()?.value === "さくら");
   const badName = await req("POST", "/api/chat/name", { name: "【だめ】" });
   check("8. 【】の入った名前は断る", badName.status === 400, JSON.stringify(badName.json));
@@ -336,7 +339,9 @@ try {
   const m = await phone.newPage();
   m.on("pageerror", (e) => errors.push(`phone: ${String(e)}`));
   await m.goto(`${B}/clone`);
-  await m.locator("section.clone-growth .clone-growth-table").waitFor({ timeout: 15_000 });
+  await m.locator("section.clone-growth").waitFor({ timeout: 15_000 });
+  await m.locator("section[data-fold='numbers'] summary").tap();
+  await m.locator(".clone-growth-table").waitFor({ timeout: 8000 });
   await m.waitForFunction(() => document.querySelector(".clone-page h1.view-title")?.textContent === "さくら", null, { timeout: 8000 }).catch(() => {});
   check("9. スマホでも題は「さくら」", (await textOf(m.locator(".clone-page h1.view-title"))) === "さくら");
   check("9. スマホの秘書の画面は横に動かない", (await noOverflow(m)) <= 0, String(await noOverflow(m)));

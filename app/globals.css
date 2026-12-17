@@ -17668,13 +17668,6 @@ span.three-title {
   flex-wrap: wrap;
   gap: 6px;
 }
-.clone-sec-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-}
 .clone-drafts-run {
   white-space: nowrap;
 }
@@ -17697,6 +17690,136 @@ span.three-title {
   font-weight: 600;
   color: var(--ai-text);
   overflow-wrap: anywhere;
+}
+/* 秘書の画面の並び(#1486)。一番上は「あなたの番」。その下に今週・動き方。残りは畳む */
+.clone-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--accent);
+  border-left-width: 5px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.clone-turn > .clone-h,
+.clone-turn > .clone-sub {
+  margin: 0;
+}
+.clone-turn-n,
+.clone-h-sub {
+  margin-left: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.clone-part {
+  min-width: 0;
+}
+.clone-turn-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ai-bg);
+  color: var(--ai-text);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.clone-turn-line > span {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+.clone-week-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.clone-week-done strong {
+  color: var(--text);
+}
+.clone-how {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.clone-how-row {
+  display: grid;
+  grid-template-columns: minmax(6.5em, 9em) minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+}
+.clone-how-when {
+  font-weight: 600;
+  color: var(--ai-text);
+}
+.clone-how-what {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.clone-how-foot {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .clone-how-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .clone-how-foot {
+    grid-column: 1;
+  }
+}
+.clone-how-not {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.clone-big {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.clone-big-fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  cursor: pointer;
+  min-height: 36px;
+}
+.clone-big-fold > summary .clone-h {
+  margin: 0;
+}
+.clone-big-count {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.clone-big-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  min-width: 0;
 }
 .clone-tag.on {
   color: var(--accent);

@@ -493,7 +493,7 @@ CREATE TABLE IF NOT EXISTS clone_answers (
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_clone_answers_at ON clone_answers(at);
--- 秘書長(#1336)からの質問。クローンが人間の決め方を学ぶために、人間に聞く(1日に3つまで)。lib/clone/asks.ts が使う。
+-- 秘書(#1336。#1371 で秘書長・クローンを秘書にまとめた)からの質問。人間の決め方を学ぶために、人間に聞く(1日の数は決めない。#1371)。lib/clone/asks.ts が使う。
 -- options は選択肢(JSON の配列。0〜4個)。status は open(まだ)/ answered(答えた)/ dismissed(今は答えない)。
 -- about は「なぜ違ったか」の質問の元(draft:下書きの番号 か judgment:札の番号)。note_id は、答えから作った決まり
 CREATE TABLE IF NOT EXISTS clone_asks (
