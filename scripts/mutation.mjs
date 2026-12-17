@@ -3652,6 +3652,11 @@ const MUTANTS = [
   ["lib/clone/week.ts", "FROM clone_drafts WHERE created_at >= ${from} AND created_at < ${to}", "FROM clone_drafts WHERE created_at >= ${from}", "#1486: 次の週に作った下書きまで今週に数える"],
   ["lib/clone/week.ts", "FROM chat_proposals WHERE kind IN ('judgment', 'route', 'order') AND created_at", "FROM chat_proposals WHERE created_at", "#1486: タスクを作る案まで秘書の札に数える"],
   ["lib/clone/state.ts", "triage.week + triage.later + triage.ai + triage.drop", "triage.week + triage.ai + triage.drop", "#1486: あなたの番の仕分けの数から、いつかの下書きを落とす"],
+  // #1496 今週の目標を選ぶ欄の「決めた」「あとで」をデータベースに残す
+  ["lib/three/overview.ts", "(!evening || weekStart === date) && !weekPromptHidden(date)", "(!evening || weekStart === date)", "#1496: 決めた後も、ほかの端末で選ぶ欄を出す"],
+  ["lib/three/promptHide.ts", "const weekKey = (date: string) => `three.week_done.${goalWeekOf(date)}`;", "const weekKey = (date: string) => `three.week_done.${date}`;", "#1496: 決めたを、週でなくその日だけにする"],
+  ["lib/three/promptHide.ts", "return has(weekKey(date)) || has(laterKey(date));", "return has(weekKey(date));", "#1496: あとでを、ほかの端末に効かせない"],
+  ["lib/three/promptHide.ts", "  if (scope !== \"week\" && scope !== \"today\") throw new ValidationError(\"scope は week か today で送ってください\");\n", "", "#1496: おかしい scope を受け取る"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

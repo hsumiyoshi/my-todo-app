@@ -8,6 +8,7 @@ import { tasks } from "../schema";
 import { themeOverview } from "../themes";
 import { addDays, BOTTLENECK_REASON, DUMP_KEEP_DAYS, goalWeekOf, openDumps, suggest, weekResult, type DayPlan, type Goal, type ThreePick, type ThreeTask, type WeekResult } from "../todayThree";
 import { dayPlans, getDayPlan, listGoals } from "./store";
+import { weekPromptHidden } from "./promptHide";
 import { activeBottlenecks, resolveFinished } from "../chief/bottleneck";
 import { humanNudgeLine } from "../chief/nudge";
 import { getTask } from "../tasks";
@@ -60,7 +61,10 @@ export interface ThreeOverview {
    * 今日の1つが、計画のどこを進めるのかを見せる(「済むと → 次: 〇〇」)
    */
   unlocks: Record<string, NextStep>;
-  /** 朝と日中と、日曜の夜(#1164)。先週の結果と、テーマごとの今週の目標の候補。「決めた」「あとで」で隠すかは画面が決める */
+  /**
+   * 朝と日中と、日曜の夜(#1164)。先週の結果と、テーマごとの今週の目標の候補。
+   * 「決めた」(その週)・「あとで」(その日)を押した後は出さない。印はデータベースに残し、どの端末でも同じにする(#1496)
+   */
   weekPrompt: { lastWeek: WeekResult; candidates: Record<string, GoalCandidate[]> } | null;
 }
 
@@ -150,7 +154,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
 
   let weekPrompt: ThreeOverview["weekPrompt"] = null;
   // 日曜の夜は、週の始めの夜。人間はここで今週の目標を書く(#1164)。ほかの夜は「今日をしめる」だけにする
-  if (!evening || weekStart === date) {
+  if ((!evening || weekStart === date) && !weekPromptHidden(date)) {
     const lastStart = addDays(weekStart, -7);
     const last = dayPlans(lastStart, addDays(lastStart, 6));
     const lastStatus = statuses(pickIds(...last));

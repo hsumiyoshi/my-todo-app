@@ -16,6 +16,7 @@ import type { GoalCandidate, ThreeOverview } from "@/lib/three/overview";
 /**
  * 今週と今年の目標のカード(#730 のうち、目標の部分)。ホームとAI画面の上に出す。
  * 週の始め(日曜。夜も出す)から「決めた」を押すまで、テーマごとに今週の目標の候補を上に出す。週は日曜〜土曜(#1164)。
+ * 「決めた」「あとで」はデータベースに残し、どの端末で押しても全部の端末で閉じる(#1496)。
  * 今日の3つと夜の「今日をしめる」は、#1477 でやめた。人間は「今日の三つと締めは使わなくなってきたので廃止でいい」と書き、
  * 一覧で「今日やる」の旗を付ける形を選んだ(components/TodayMark.tsx)。目標は残すと決めた(質問648)。
  * サーバーの口(/api/three の決める・しめる)と、これまでの記録(day_plans)は消さずに残した
@@ -276,6 +277,19 @@ function weekRange(start: string): string {
   return `${md(s)}〜${md(new Date(s.getTime() + 6 * 86_400_000))}`;
 }
 
+/**
+ * 「今週の目標を選ぶ」の欄を閉じた印を、データベースに残す(#1496)。week は「決めた」(その週)、today は「あとで」(その日)。
+ * 前は押した端末にだけ残し、押していない端末では選ぶ欄が出続けて、スマホと Web で見え方が食い違った。送れたら true
+ */
+async function hidePrompt(scope: "week" | "today", date: string): Promise<boolean> {
+  try {
+    const r = await fetch("/api/three/prompt", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scope, date }) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** AI画面のカードを開いているかを、端末に覚える鍵(fold の時だけ使う) */
 const FOLD_KEY = "todo:three:ai-open";
 
@@ -302,7 +316,16 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
   // 端末に覚えた「決めた・あとで」を読むまでは、今週の目標の欄を出さない(一瞬出て消えるのを避ける)
   const [hidden, setHidden] = useState(true);
   useEffect(() => {
-    if (d) setHidden(read(WEEK_DONE_KEY(d.weekStart)) === "done" || read(LATER_KEY(d.date)) === "1");
+    if (!d) return;
+    const weekDone = read(WEEK_DONE_KEY(d.weekStart)) === "done";
+    const later = read(LATER_KEY(d.date)) === "1";
+    setHidden(weekDone || later);
+    // 前にこの端末にだけ残した印(#1496 より前)。サーバーがまだ選ぶ欄を出すなら、印を送って、ほかの端末でも閉じる
+    if ((weekDone || later) && d.weekPrompt) {
+      void hidePrompt(weekDone ? "week" : "today", d.date).then((ok) => {
+        if (ok) void reload();
+      });
+    }
   }, [d?.weekStart, d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
   // ホームの走っている計画(#1483 の D)。目標を読めない時・週の始めに目標を選んでいる間は、前のとおり別の欄に出す
   const home = !fold && plans !== undefined && date !== undefined;
@@ -352,6 +375,10 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
             onHide={(scope) => {
               write(scope === "week" ? WEEK_DONE_KEY(d.weekStart) : LATER_KEY(d.date), scope === "week" ? "done" : "1");
               setHidden(true);
+              // データベースにも残し、ほかの端末でも閉じる(#1496)。送れない時は、この端末の印で閉じ、次に開いた時に送る
+              void hidePrompt(scope, d.date).then((ok) => {
+                if (ok) void reload();
+              });
             }}
           />
         ) : (
