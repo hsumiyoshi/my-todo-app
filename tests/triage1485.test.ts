@@ -212,7 +212,8 @@ test("秘書の回: 一覧と物差しを渡し、propose_triage の下書きを
   assert.deepEqual(triageView(NOW).buckets.map((x) => [x.dest, x.items.length]), [["week", 1], ["later", 1]]);
   assert.equal(triageDue(NOW), false, "同じ日にはもう動かない");
   assert.equal(triageDue(new Date(NOW.getTime() + 86_400_000)), false, "次の日も、下書きを待つ物が無ければ動かない");
-  mk("次の日に増えた物");
+  mk("同じ日に増えた物");
+  assert.equal(triageDue(NOW), false, "同じ日に下書きを待つ物が増えても、その日はもう動かない(1日に1回)");
   assert.equal(triageDue(new Date(NOW.getTime() + 86_400_000)), true, "次の日に下書きを待つ物があれば動く");
   // 対象が無い時は、Claude を呼ばずに終える
   reset();
