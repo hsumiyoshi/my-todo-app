@@ -622,7 +622,7 @@ const FROM_CHAT = "(秘書との話から)";
 
 /**
  * 札からタスクを作る(人間が押した時)。作った後に押し直しても、同じタスクを返す。
- * 人間の分は Inbox(日付があれば Todo)。AI の分は、その AI への依頼(Todo・名指し・その AI のいつものプロジェクト)。
+ * 人間の分は Todo(#1484。前は日付が無ければ Inbox)。AI の分は、その AI への依頼(Todo・名指し・その AI のいつものプロジェクト)。
  * 写真から読んだ札(#1177)は、元の写真をタスクに写し、説明に写真の1行を足す(AI は get_attachments で読む)
  */
 export function taskFromProposal(id: number, now = new Date()): Task {
@@ -642,13 +642,13 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     }
     if (p.dismissed_at) throw new ValidationError("外した札です");
     const aiId = ASSIGNEES[p.assignee as Assignee] ?? null;
-    const dated = !!(p.scheduled_date || p.due_date);
     const estimate = cardEstimate(p);
     const task = createTask(
       {
         title: p.title,
         description: [p.description, photoNote(p.photo_message_id), FROM_CHAT].filter(Boolean).join("\n\n"),
-        status: aiId || dated ? "todo" : "inbox",
+        // 人間が押して作る物なので、Todo から始める(#1484。前は日付も AI も無ければ Inbox)
+        status: "todo",
         assigneeType: aiId ? "ai" : "human",
         ...(aiId ? { assigneeId: aiId } : {}),
         ...(aiId ? { project: homeProject(aiId, now.getTime()) ?? undefined } : {}),
@@ -704,7 +704,7 @@ export function taskFromLine(messageId: number): Task {
         tags: parsed.tags,
         dueDate: parsed.dueDate,
         scheduledDate: parsed.scheduledDate,
-        status: parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : "inbox",
+        status: "todo",
         assigneeType: parsed.assigneeType,
         assigneeId: parsed.assigneeId,
         priority: parsed.priority,

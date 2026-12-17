@@ -64,6 +64,8 @@ export interface ApiTask {
   todayNote?: string | null;
   /** 今日やるの一覧(/api/today)だけが付ける、今日の準備(下調べの子タスク)の様子 */
   todayPrep?: TodayPrep | null;
+  /** 今日やるの一覧(/api/today)だけが付ける、分野(テーマ)の id(#1483)。決まらない物は null */
+  todayTheme?: string | null;
   /** 期間の印(#737)。予定日を始まり、締切を終わりにする */
   span?: boolean;
   /** AI のモデルと effort(#1061。lib/aiRun.ts)。無い時は受けた AI の設定のまま */

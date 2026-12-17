@@ -11,7 +11,7 @@ import { TodayFlag, TodayGroup, useTodayKey } from "./TodayMark";
 import { isTodayOn } from "@/lib/todayMarkRules";
 import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
-import PlansStrip, { type RunningPlan } from "./PlansStrip";
+import { type RunningPlan } from "./PlansStrip";
 import WelcomeBack from "./WelcomeBack";
 import { PinStrip } from "./PinList";
 import { useRouter } from "next/navigation";
@@ -295,13 +295,11 @@ export default function HorizonView() {
       {/* ピン留め(#705)。一時の作業台に置いたタスクを、一番上に付けた順で出す */}
       <PinStrip pins={pins} />
       <QuickAdd />
-      {/* 今週と今年の目標(#730・#1171)。今日の3つと夜の締めは #1477 でやめ、目標だけを残した */}
-      <GoalsCard />
+      {/* 今週と今年の目標(#730・#1171)。今日の3つと夜の締めは #1477 でやめ、目標だけを残した。
+          走っている計画(#878)も、テーマの行の下に入れて1枚にした(#1483 の D。人間が「統合できない？」と書き、D を選んだ) */}
+      <GoalsCard plans={plans} date={today} />
       {/* 今日やる(#1477)。行の旗で上がった物を、押した順の番号で並べる。今日の3つのカードを置き換えた */}
       <TodayGroup others={tasks} />
-      {/* 走っている計画(#878)。今日やるのすぐ下に置き、計画ごとに「次」と「その次」を出す。
-          次の段は「今日やる」で、今日やるへ上げられる。前は日付の点検の下にあり、日々の流れから外れていた */}
-      <PlansStrip plans={plans} today={today} />
       {/* テーマの枠(#640)。枠の時間に、そのテーマのタスクを、やる順に出す */}
       <FrameCard />
       {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}

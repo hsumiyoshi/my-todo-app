@@ -19,16 +19,11 @@ export function isPhoneWidth(): boolean {
 export const ADD_STATUSES = ["inbox", "backlog", "todo", "doing", "waiting_ext"] as const;
 
 /**
- * 実際に入る置き場。サーバーと同じ優先順で決める:
- * 追加先の選択 > @ai か日付(sched:/due:)付きなら Todo > Inbox
+ * 実際に入る置き場。サーバーと同じ優先順で決める: 追加先の選択 > Todo。
+ * 人間が追加欄で書いた物は、@ai や日付が無くても Todo から始める(#1484。前は Inbox だった)
  */
-export function effectiveAddStatus(quick: string, picked: string | null): string {
-  // 日付は置き場の判定に使わないので固定値でよい
-  const parsed = parseQuickInput(quick, "2000-01-01", clientAliases());
-  return (
-    picked ??
-    (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : "inbox")
-  );
+export function effectiveAddStatus(picked: string | null): string {
+  return picked ?? "todo";
 }
 
 /** 入力から読み取った内容を短いチップにする(長い発注文でも、何が登録されるかを送る前に見せる) */
@@ -141,7 +136,7 @@ export default function QuickAdd({ autoFocus = false }: { autoFocus?: boolean } 
   // 追加直後のフィードバック(どこに入ったか見えないと不安になるため)
   const [added, setAdded] = useState<AddedInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // 追加先。null は自動(Inbox / @ai なら Todo)。続けて同じ所へ入れられるよう追加後も保持する
+  // 追加先。null は自動(Todo。#1484)。続けて同じ所へ入れられるよう追加後も保持する
   const [picked, setPicked] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -162,7 +157,7 @@ export default function QuickAdd({ autoFocus = false }: { autoFocus?: boolean } 
   const submit = async () => {
     const quick = value.trim();
     if (!quick || saving) return;
-    const waiting = effectiveAddStatus(quick, picked) === "waiting_ext";
+    const waiting = effectiveAddStatus(picked) === "waiting_ext";
     if (waiting && !who.trim()) {
       void import("./taskActions").then(({ showToast }) =>
         showToast({ id: "quickadd-error", text: "他者待ちに入れるには、誰(何)を待つかを書いてください", tone: "error" })
@@ -223,7 +218,7 @@ export default function QuickAdd({ autoFocus = false }: { autoFocus?: boolean } 
           title="追加先"
           disabled={saving}
         >
-          <option value="">自動({STATUS_LABELS[effectiveAddStatus(value, null)]})</option>
+          <option value="">自動({STATUS_LABELS[effectiveAddStatus(null)]})</option>
           {ADD_STATUSES.map((s) => (
             <option key={s} value={s}>
               {STATUS_LABELS[s]}
@@ -231,7 +226,7 @@ export default function QuickAdd({ autoFocus = false }: { autoFocus?: boolean } 
           ))}
         </select>
       </form>
-      {effectiveAddStatus(value, picked) === "waiting_ext" && (
+      {effectiveAddStatus(picked) === "waiting_ext" && (
         <input
           className="qa-who"
           value={who}

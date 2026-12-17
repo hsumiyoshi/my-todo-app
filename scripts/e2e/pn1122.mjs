@@ -28,11 +28,12 @@ try {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(String(e)));
     await p.goto(`${B}/`);
-    const strip = p.locator("section.plans-strip");
+    // 計画は目標の欄のテーマの行の下(#1483 の D)。日曜に目標を選んでいる間は、前の別の欄
+    const strip = p.locator(".goals-card.strong, section.plans-strip").first();
     await strip.waitFor({ timeout: 10_000 });
-    // 計画が多い時は、たたまれた所にある事がある
-    const more = strip.locator(".plan-more button");
-    if (await more.count()) await more.click();
+    // 計画が多い時は、たたまれた所にある事がある(テーマごとに「ほかの計画」がある)
+    const more = strip.locator('.plan-more button[aria-expanded="false"]');
+    for (let i = await more.count(); i > 0; i--) await more.first().click();
     const title = strip.locator(".plan-title", { hasText: "PN1122 引っ越しの準備" });
     check(`${label}: the plan is listed`, await title.waitFor({ timeout: 5_000 }).then(() => true, () => false));
     // 計画の行の後ろにある、現在地の行

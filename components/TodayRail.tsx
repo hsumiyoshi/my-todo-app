@@ -18,8 +18,7 @@ import { useSecretaryName } from "./secretaryName";
 import { BOTH_MQ, railYields } from "./chatPlace";
 import { DEFAULT_MIN, hm, nowAndNext, railAllDay, railBlocks, railHidden, RAIL_OPEN_KEY, type RailBlock } from "./todayRail";
 import type { ApiTask } from "./types";
-import { todayNoOf } from "@/lib/todayMarkRules";
-import { useTodayKey } from "./TodayMark";
+import { TodayNoBadge, useTodayKey } from "./TodayMark";
 
 /**
  * どの画面にも出す「今日のタイムライン」(#732)。
@@ -301,11 +300,7 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
               >
                 <span className="rail-time">{moving ? `${hm(start)}–${hm(end)}` : hm(start)}</span>{" "}
                 {/* 今日やるの番号(#1477)。番号の順と時間枠の順が食い違うと、見て気づける */}
-                {todayNoOf(b.task, todayDay) !== null && (
-                  <span className="rail-today-no" aria-label={`今日やるの${todayNoOf(b.task, todayDay)}番`}>
-                    {todayNoOf(b.task, todayDay)}
-                  </span>
-                )}
+                <TodayNoBadge task={b.task} day={todayDay} />
                 {b.task.title}
                 {canEdit && (
                   <span

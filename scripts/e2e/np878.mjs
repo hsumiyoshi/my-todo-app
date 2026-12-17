@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
-// #878: ホームの「走っている計画」を今日やるのすぐ下に置き、計画ごとに「次」と「その次」を出す。
+// #878: ホームの「走っている計画」で、計画ごとに「次」と「その次」を出す。
+// #1483 の D で、計画は目標の欄のテーマの行の下に入った(テーマごとに2つまで。残りは「ほかの計画 n件」)。
 // 次の段は「⚑ 今日やる」で、今日やるへ上げられる(#1477。前は今日の3つへ入れた)。入っている物は増やさない。
 // スマホの幅でも横にはみ出さない。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -31,22 +32,33 @@ const hei = await plan("NP878 計画丙", [["NP878 丙の一"], ["NP878 丙の�
 const tei = await plan("NP878 計画丁", [["NP878 丁の一"], ["NP878 丁の二"]]);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+// 日曜は「今週の目標を選ぶ」が先に出て、計画は別の欄に出る。決めた事にしておく
+const weekStart = (await req("GET", `/api/three?date=${new Date(Date.now() - 4 * 3600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })}`)).json?.weekStart;
 const open = async (vp) => {
   const ctx = await browser.newContext({ viewport: vp, timezoneId: "Asia/Tokyo" });
+  await ctx.addInitScript((w) => {
+    try {
+      if (w) localStorage.setItem(`todo:three:week:${w}`, "done");
+    } catch {
+      // 覚えられない時は、そのまま
+    }
+  }, weekStart);
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(B + "/");
   await p.locator(".today-group").first().waitFor({ timeout: 15_000 });
-  await p.locator(".plans-strip").waitFor({ timeout: 15_000 });
+  // 走っている計画は、目標の欄のテーマの行の下に入った(#1483 の D)
+  await p.locator(".goals-card .plans-list").first().waitFor({ timeout: 15_000 });
   return { ctx, p };
 };
 /** 計画の行(はじめは3つだけ出すので、無ければ「ほかの計画」を開く) */
 const planRow = async (p, name) => {
   const title = p.locator(".plans-list .plan-title", { hasText: name });
   if (!(await title.count())) {
-    const more = p.locator(".plan-more button");
-    if (await more.count()) await more.click();
+    // テーマごとに「ほかの計画」がある。まだ開いていない物を全部開く
+    const more = p.locator('.plan-more button[aria-expanded="false"]');
+    for (let i = await more.count(); i > 0; i--) await more.first().click();
   }
   return title;
 };
@@ -70,12 +82,14 @@ const rows = async (p) => (await p.locator(".today-row .today-row-title").allTex
 try {
   const { ctx, p } = await open({ width: 1280, height: 900 });
 
-  // 1. 置き場所: 今日やるのすぐ下
-  const order = await p.evaluate(() => document.querySelector(".today-group")?.nextElementSibling?.className ?? "");
-  check("1 走っている計画は、今日やるのすぐ下", order.includes("plans-strip"), order);
-  const total = (await req("GET", "/api/plans")).json?.plans?.length ?? 0;
-  const shown = await p.locator(".plans-list .plan-title").count();
-  check("1 はじめは3つまで。残りは「ほかの計画」", total > 3 ? shown === 3 && (await p.locator(".plan-more button").textContent()).includes(`${total - 3}件`) : shown === total, `${shown}/${total}`);
+  // 1. 置き場所: 目標の欄の中(テーマの行の下)。前の「走っている計画」の欄は無い(#1483 の D)
+  check("1 走っている計画は、目標の欄の中。別の欄は無い", (await p.locator(".goals-card .plans-list").count()) >= 1 && (await p.locator("section.plans-strip").count()) === 0);
+  const plans = (await req("GET", "/api/plans")).json?.plans ?? [];
+  check("1 計画の口は、各計画にテーマを添える", plans.length > 0 && plans.every((x) => "theme" in x), JSON.stringify(plans.slice(0, 3).map((x) => x.theme)));
+  // テーマごとに2つまで。残りは「ほかの計画 n件」。出ている数と、たたんだ数を足すと全部
+  const shown = await p.locator(".goals-card .plans-list .plan-title").count();
+  const folded = (await p.locator(".goals-card .plan-more button").allTextContents()).reduce((n, t) => n + Number(t.match(/(\d+)件/)?.[1] ?? 0), 0);
+  check("1 テーマごとに2つまで。残りは「ほかの計画」", shown + folded === plans.length, `${shown}+${folded}/${plans.length}`);
 
   // 2. 次とその次。AI の次の段には「今日やる」を出さない
   await planRow(p, "NP878 計画甲");
@@ -111,9 +125,15 @@ try {
   // 題名の列が細らない(その次を3つ目の列に置くと、題名が1文字ずつの縦書きになった)
   const tw = await m.p.locator(".plans-list .plan-title", { hasText: "NP878 計画甲" }).evaluate((el) => el.getBoundingClientRect().width);
   check("6 スマホで題名の列が細らない", tw > 150, String(tw));
-  const aw = await m.p.evaluate(() => [...document.querySelectorAll(".plans-list .plan-next.after")].map((el) => el.getBoundingClientRect().left));
-  check("6 スマホでその次は行の左から", aw.every((x) => x < 40), JSON.stringify(aw.slice(0, 3)));
-  await m.p.locator(".plans-strip").scrollIntoViewIfNeeded();
+  // その次は、同じ並びの題名と同じ左端から始まる(目標の欄の中に入ったので、画面の左端からの距離では見ない。#1483 の D)
+  const aw = await m.p.evaluate(() =>
+    [...document.querySelectorAll(".plans-list .plan-next.after")].map((el) => {
+      const title = el.closest(".plans-list")?.querySelector(".plan-title");
+      return Math.round(el.getBoundingClientRect().left - (title?.getBoundingClientRect().left ?? 0));
+    })
+  );
+  check("6 スマホでその次は行の左から", aw.length > 0 && aw.every((x) => Math.abs(x) <= 2), JSON.stringify(aw.slice(0, 3)));
+  await m.p.locator(".goals-card .plans-list").first().scrollIntoViewIfNeeded();
   await m.p.screenshot({ path: `${SP}/np878-phone.png` });
   await m.ctx.close();
 } finally {

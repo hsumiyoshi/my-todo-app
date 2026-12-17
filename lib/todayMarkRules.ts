@@ -175,3 +175,18 @@ export const PREP_STATE_LABEL: Record<PrepState, string> = {
   received: "受け取った",
   dropped: "取り下げた",
 };
+
+/**
+ * 分野(テーマ)ごとの今日やるの数(#1483)。済んだ物も数え、済みの数を添える。分野の決まらない物は数えない。
+ * 目標の欄が「今日 2件」「今日やるに無し」を出すのに使う
+ */
+export function themeCounts(list: { todayTheme?: string | null; status: string }[]): Record<string, { total: number; done: number }> {
+  const out: Record<string, { total: number; done: number }> = {};
+  for (const t of list) {
+    if (!t.todayTheme) continue;
+    const c = (out[t.todayTheme] ??= { total: 0, done: 0 });
+    c.total++;
+    if (t.status === "done") c.done++;
+  }
+  return out;
+}

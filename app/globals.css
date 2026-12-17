@@ -18245,6 +18245,102 @@ span.three-title {
 .goals-card .three-goals {
   margin: 0;
 }
+/* ホームの今週の目標を目立たせる(#1483 の A)。見出しと、緑の太い枠と薄い色の面。
+   下の今日やる(橙の枠)に負けないように。目標の文は大きく太くし、分野ごとの今日やるの数を右に添える */
+.goals-card.strong {
+  border: 1.5px solid var(--me-text);
+  border-left-width: 5px;
+  background: color-mix(in srgb, var(--me-text) 7%, var(--surface));
+}
+.goals-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.goals-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  color: var(--me-text);
+}
+.goals-range {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.goals-card.strong .three-goals {
+  gap: 0;
+}
+.goals-card.strong .three-goals-row {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 2px 10px;
+  padding: 5px 0;
+  border-top: 1px solid color-mix(in srgb, var(--me-text) 22%, transparent);
+}
+.goals-card.strong .three-goals-theme {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.goals-card.strong .three-goals-row:first-child {
+  border-top: 0;
+}
+.goals-card.strong .three-goals-texts {
+  flex-direction: column;
+  gap: 1px;
+}
+.goals-card.strong .three-goals-week {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.goals-card.strong .three-goals-year {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.goals-today {
+  margin: 0;
+  align-self: start;
+  padding: 1px 8px;
+  border: 1px solid var(--me-text);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--me-text);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.goals-today.zero {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  color: var(--warning-text);
+  font-weight: 700;
+}
+/* 走っている計画を、テーマの行の下に入れる(#1483 の D)。計画の行は前の欄と同じ並び(.plans-list) */
+.goals-card.strong .goals-plans-cell {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 2px 0 0;
+  padding: 4px 10px 6px;
+  border: 1px solid color-mix(in srgb, var(--me-text) 25%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.goals-card.strong .goals-plans {
+  margin-top: 0;
+}
+.goals-head .plans-strip-themes {
+  margin-left: auto;
+}
+.goals-card.strong .three-goals-week.unset {
+  color: var(--text-3);
+  font-weight: 400;
+}
+/* 今日やるの行の分野の札(#1483)。目標の欄の分野の名前と同じ色 */
+.today-theme {
+  color: var(--me-text);
+  background: var(--me-bg);
+  font-weight: 600;
+}
 .today-group-start {
   align-self: flex-start;
   font-size: var(--fs-sm);
