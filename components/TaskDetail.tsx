@@ -198,7 +198,8 @@ function blockPayload(f: { blockDate: string; blockStart: string; blockEnd: stri
 const EMPTY_FORM = {
   title: "",
   description: "",
-  status: "inbox",
+  // 人間が作る物は Todo から始める(#1484)
+  status: "todo",
   dueDate: "",
   scheduledDate: "",
   project: "",

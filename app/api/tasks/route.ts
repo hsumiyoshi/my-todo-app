@@ -109,11 +109,12 @@ export async function POST(req: NextRequest) {
           tags: [...parsed.tags, ...(Array.isArray(more.tags) ? more.tags : [])],
           dueDate: parsed.dueDate ?? more.dueDate,
           scheduledDate: pick(parsed.scheduledDate, more.scheduledDate),
-          // 置き場の優先順: 追加UIでの選択(body.status) > @ai か日付付きなら Todo > Inbox
+          // 置き場の優先順: 追加UIでの選択(body.status) > 人間の起票・@ai・日付付きなら Todo > Inbox
           status:
             (typeof body.status === "string" && body.status ? body.status : undefined) ??
-            // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる
-            (parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
+            // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる。
+            // 人間が自分で書いた物も Todo から始める(#1484。人間は「デフォルトを inbox ではなく todo にして欲しい」と書いた)
+            (actor === "human" || parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
           assigneeType: parsed.assigneeType ?? more.assigneeType,
           // `@事業` などの呼び名で書いた名指しは、記法を優先する
           assigneeId: parsed.assigneeId ?? more.assigneeId,

@@ -352,7 +352,7 @@ test("道具: 決まりと違う入力は、札を出さずに訳を返す(is_er
   assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM chat_proposals`)!.n, 0);
 });
 
-test("札をタスクにする: 人間の分は Inbox(日付があれば Todo)、AI の分はその AI への Todo。押し直しても同じタスク", async () => {
+test("札をタスクにする: 人間の分も Todo(#1484。前は日付が無ければ Inbox)、AI の分はその AI への Todo。押し直しても同じタスク", async () => {
   reset();
   const s = script([
     reply(
@@ -372,7 +372,8 @@ test("札をタスクにする: 人間の分は Inbox(日付があれば Todo)�
   assert.equal(cards.length, 4);
   const [milk, research, unwanted, cityHall] = cards.map((c) => c.id);
   const t1 = taskFromProposal(milk);
-  assert.equal(t1.status, "inbox");
+  // 人間が押して作る物は、日付が無くても Todo から始める(#1484)
+  assert.equal(t1.status, "todo");
   assert.equal(t1.assigneeType, "human");
   assert.equal(t1.createdBy, "human");
   assert.match(t1.description ?? "", /秘書との話から/);
@@ -533,7 +534,8 @@ test("人間の発言を1回押してタスクにする: 1行目は追加の欄�
   assert.equal(a.timeBlockStart?.slice(11, 16), "10:00");
   assert.equal(taskFromLine(humans[0].id).id, a.id);
   const b = taskFromLine(humans[1].id);
-  assert.equal(b.status, "inbox");
+  // 日時の無い発言も Todo(#1484)
+  assert.equal(b.status, "todo");
   const refreshed = chatView().conversation!.items.filter((i) => i.kind === "human");
   assert.equal(refreshed[0].task?.seq, a.seq);
   // 受付の返事や道具の結果の行は、タスクにできない

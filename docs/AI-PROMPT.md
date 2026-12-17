@@ -40,7 +40,7 @@ MCP登録の権限や手段がないセッションでは、下の運用プロ�
 - 認証: curl に -H "Authorization: Bearer $TODO_API_TOKEN"
 - 名乗り: -H "X-Actor-Id: claude-code:<識別名>" も毎回付ける
 - 一覧: GET /api/tasks?view=today|inbox|due、AI委任分: ?assignee_type=ai&status=todo
-- 作成: POST /api/tasks {"quick":"タイトル #タグ due:tomorrow"}(@ai や日付付きはTodo、それ以外はInboxに入る)
+- 作成: POST /api/tasks {"quick":"タイトル #タグ due:tomorrow"}(AI が書いた物は、@ai や日付付きはTodo、それ以外はInboxに入る。人間が書いた物は Todo。#1484)
 - 更新: PATCH /api/tasks/:id {"status":"doing"} / 完了: {"status":"done","report":"何をした・受け入れ条件を満たした根拠","actualMin":30}(AIの完了は report 必須)
 - 報告: POST /api/tasks/:id/comments {"text":"..."}
 - start_session の needsResponse(返信すべきコメント)は、AI担当タスクへの人間のコメントだけが対象

@@ -9,7 +9,7 @@ import MiniTimeline, { useDayBlocks } from "./MiniTimeline";
 import { ADD_STATUSES, QUICKADD_AT_EVENT, parsedChips, submitQuickAdd, toastAdded } from "./QuickAdd";
 import { formatTime, shiftDate, toLocalDatetime, todayLocal } from "./TimelinePane";
 import { openTask } from "./taskActions";
-import { PRIORITY_LABELS, STATUS_LABELS, clientAliases } from "./types";
+import { PRIORITY_LABELS, STATUS_LABELS } from "./types";
 import { useAiSessions, aiOptionLabel } from "./useAiSessions";
 import { useLayer } from "./useLayer";
 
@@ -35,7 +35,7 @@ interface Picks {
   tags: string[];
   /** 詳細(説明)。あとで読むリンクやメモを、追加と同時に入れる(#281) */
   description: string;
-  /** 置き場。null は自動(日付か締切かAIなら Todo、それ以外は Inbox) */
+  /** 置き場。null は自動(Todo。#1484) */
   place: string | null;
   waitFor: string;
 }
@@ -76,14 +76,9 @@ function aiPagePick(): Partial<Picks> | undefined {
   }
 }
 
-/** 置き場の自動の決め方(記法の @ai・日付も含めてサーバーと同じ順で決める) */
-function autoPlace(p: Picks, text: string): string {
-  if (p.place) return p.place;
-  if (p.who !== "human" || p.day || p.due) return "todo";
-  // 記法を直接読む(「@事業」のチップは「事業AIへ」になり、「AIへ」との一致では受信箱へ落ちていた)
-  if (!text.trim()) return "inbox";
-  const q = parseQuickInput(text, todayLocal(), clientAliases());
-  return q.assigneeType === "ai" || q.scheduledDate || q.dueDate || q.timeBlockStart ? "todo" : "inbox";
+/** 置き場の自動の決め方。選んだ置き場が無ければ Todo(サーバーと同じ。人間が書いた物は Todo から始める。#1484) */
+function autoPlace(p: Picks): string {
+  return p.place || "todo";
 }
 
 /**
@@ -214,7 +209,7 @@ export default function MobileQuickAdd() {
     return () => window.removeEventListener(QUICKADD_AT_EVENT, onAt);
   }, [openModal]);
 
-  const place = autoPlace(picks, value);
+  const place = autoPlace(picks);
 
   // 題名に書いた日時(記法「今日 10:00 30m」)を、いつ・上のタイムラインに写す。
   // 写さないと、重なりの警告が出ず、見えている日時と保存される日時が食い違った
