@@ -727,7 +727,7 @@ export default function CloneView() {
 
       <section className="clone-sec clone-growth" aria-label={`${nm}の今週`}>
         <h2 className="clone-h">
-          {nm}の今週{thisWeek && <span className="clone-h-sub">{thisWeek.label}〜</span>}
+          {nm}の今週{thisWeek && <span className="clone-h-sub">{thisWeek.label}</span>}
         </h2>
         <p className="clone-sub">{nm}が自分でした事です。違う物は「違う」を押してください。{nm}は、その種類を任されるのをやめるか、その詰まりをつつくのをやめます。</p>
         {thisWeek && (
