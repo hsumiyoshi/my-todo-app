@@ -81,6 +81,28 @@ async function send(url: string, init: RequestInit): Promise<ApiTask | null> {
   }
 }
 
+/** 今日やるで済んだ物を隠すか。端末ごとに覚える */
+const HIDE_DONE_KEY = "todo:today:hide-done";
+function useHideDone(): [boolean, (v: boolean) => void] {
+  const [hide, setHide] = useState(false);
+  useEffect(() => {
+    try {
+      setHide(localStorage.getItem(HIDE_DONE_KEY) === "1");
+    } catch {
+      // 覚えられない時は出したまま
+    }
+  }, []);
+  const set = (v: boolean) => {
+    setHide(v);
+    try {
+      localStorage.setItem(HIDE_DONE_KEY, v ? "1" : "0");
+    } catch {
+      // 覚えられなくても、この画面の中では切り替える
+    }
+  };
+  return [hide, set];
+}
+
 /** 旗を付ける・外す */
 export const markToday = (id: string, on: boolean) => send(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ today: on }) });
 /** 番号の丸を押す(無ければ次の番号、あれば外す) */
@@ -130,6 +152,7 @@ const timeOf = (t: ApiTask, day: string) => {
 export function TodayGroup({ others }: { others: ApiTask[] | null }) {
   const { day, tasks } = useToday();
   const [busy, setBusy] = useState<string | null>(null);
+  const [hideDone, setHideDone] = useHideDone();
   if (tasks === null) return null;
   if (tasks.length === 0) {
     return (
@@ -149,6 +172,8 @@ export function TodayGroup({ others }: { others: ApiTask[] | null }) {
   const over = est.total > free;
   const bad = orderMismatch(tasks, day);
   const numbered = tasks.some((t) => todayNoOf(t, day) !== null);
+  // 済んだ物を隠す(#1477 の後の要望)。番号・見積・食い違いの数え方は変えず、行だけを隠す
+  const shown = hideDone ? open : tasks;
   const press = async (t: ApiTask) => {
     if (busy) return;
     setBusy(t.id);
@@ -162,15 +187,22 @@ export function TodayGroup({ others }: { others: ApiTask[] | null }) {
         <span className="today-group-count">
           {tasks.length}件{done > 0 && `・${done}件済み`}
         </span>
-        {numbered && (
-          <button
-            type="button"
-            className="link-btn today-group-clear"
-            onClick={() => void send("/api/today", { method: "POST", body: JSON.stringify({ clearNumbers: true }) })}
-          >
-            番号を消す
-          </button>
-        )}
+        <span className="today-group-tools">
+          {done > 0 && (
+            <button type="button" className="link-btn today-group-hide" aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)}>
+              {hideDone ? "済みを出す" : "済みを隠す"}
+            </button>
+          )}
+          {numbered && (
+            <button
+              type="button"
+              className="link-btn today-group-clear"
+              onClick={() => void send("/api/today", { method: "POST", body: JSON.stringify({ clearNumbers: true }) })}
+            >
+              番号を消す
+            </button>
+          )}
+        </span>
       </div>
       {est.open > 0 && (
         <p className={`today-group-sum ${over ? "over" : ""}`}>
@@ -179,8 +211,9 @@ export function TodayGroup({ others }: { others: ApiTask[] | null }) {
           {est.noEstimate > 0 && <span className="today-group-note">見積の無い{est.noEstimate}件は、1時間で数えた</span>}
         </p>
       )}
+      {hideDone && open.length === 0 && <p className="today-group-hint">済んだ{done}件を隠しています。全部済みました</p>}
       <ol className="today-group-rows">
-        {tasks.map((t) => {
+        {shown.map((t) => {
           const no = todayNoOf(t, day);
           const isDone = t.status === "done";
           const time = timeOf(t, day);
@@ -197,7 +230,11 @@ export function TodayGroup({ others }: { others: ApiTask[] | null }) {
               </button>
               <div className="today-row-body">
               <button type="button" className="today-row-main" onClick={() => openTask(t.id, t)}>
-                <span className="today-row-title">{t.title}</span>
+                <span className="today-row-title">
+                  {/* タスクの番号(ID)。今日やるの番号(丸)とは別の物 */}
+                  {t.seq !== null && t.seq !== undefined && <span className="task-id today-row-id">#{t.seq}</span>}
+                  {t.title}
+                </span>
                 <span className="today-row-meta">
                   {time ? <span className="chip today-time">{time}〜</span> : <span className="chip">時間 未定</span>}
                   <span>{t.estimateMin ? fmtMinutes(t.estimateMin) : "見積なし"}</span>

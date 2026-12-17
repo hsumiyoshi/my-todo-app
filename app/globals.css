@@ -18118,8 +18118,14 @@ span.three-title {
   color: var(--text-3);
   font-size: var(--fs-sm);
 }
-.today-group-clear {
+.today-group-tools {
   margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.today-row-id {
+  margin-right: 6px;
 }
 .today-group-sum {
   margin: 0;

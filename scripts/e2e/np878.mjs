@@ -64,7 +64,8 @@ const addToday = async (p, name) => {
   const btn = p.locator(".plans-list .plan-next", { hasText: name.replace("計画", "") }).getByRole("button", { name: "⚑ 今日やる" });
   return btn;
 };
-const rows = async (p) => (await p.locator(".today-row .today-row-title").allTextContents()).map((t) => t.trim());
+// 題名の頭のタスクの番号(#37 など)は外して比べる
+const rows = async (p) => (await p.locator(".today-row .today-row-title").allTextContents()).map((t) => t.trim().replace(/^#\d+\s*/, ""));
 
 try {
   const { ctx, p } = await open({ width: 1280, height: 900 });

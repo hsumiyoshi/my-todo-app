@@ -55,7 +55,8 @@ try {
     await rowOf(t.title).locator(".today-flag").click();
     await p.locator(".today-row", { hasText: t.title }).waitFor({ timeout: 10_000 });
   }
-  const titles = async () => (await p.locator(".today-row .today-row-title").allTextContents()).map((s) => s.trim());
+  // 題名の頭のタスクの番号(#37 など)は外して比べる
+  const titles = async () => (await p.locator(".today-row .today-row-title").allTextContents()).map((s) => s.trim().replace(/^#\d+\s*/, ""));
   check("1. 旗を付けた順に、今日やるに上がる", JSON.stringify(await titles()) === JSON.stringify([A.title, Bt.title, C.title]), JSON.stringify(await titles()));
   check("1. 下の欄からは消える", (await rowOf(A.title).count()) === 0 && (await rowOf(C.title).count()) === 0);
 
@@ -116,6 +117,19 @@ try {
   check("7. 外した物は今日やるから消え、下の欄に戻る", back && (await rowOf(C.title).count()) === 1);
   const doneRow = p.locator(".today-row.done", { hasText: Bt.title });
   check("7. 済んだ物は今日やるに残り、済みの印", (await doneRow.count()) === 1 && ((await p.locator(".today-group-count").textContent()) ?? "").includes("1件済み"));
+
+  // 7b. 行にタスクの番号(ID)。「済みを隠す」で済んだ行を隠し、読み直しても隠したまま(端末に覚える)。「済みを出す」で戻る
+  check("7b. 今日やるの行にタスクの番号(ID)", ((await p.locator(".today-row", { hasText: A.title }).locator(".today-row-id").textContent()) ?? "") === `#${A.seq}`);
+  await p.getByRole("button", { name: "済みを隠す" }).click();
+  await p.waitForFunction((t) => ![...document.querySelectorAll(".today-row")].some((r) => r.textContent.includes(t)), Bt.title);
+  check("7b. 済みを隠すと、済んだ行が消え、件数はそのまま", (await p.locator(".today-row").count()) === 1 && ((await p.locator(".today-group-count").textContent()) ?? "").includes("1件済み"));
+  await p.reload();
+  await p.locator(".today-row", { hasText: A.title }).waitFor({ timeout: 10_000 });
+  await p.waitForTimeout(500);
+  check("7b. 読み直しても隠したまま", (await p.locator(".today-row.done").count()) === 0 && (await p.getByRole("button", { name: "済みを出す" }).count()) === 1);
+  await p.getByRole("button", { name: "済みを出す" }).click();
+  await p.locator(".today-row.done", { hasText: Bt.title }).waitFor({ timeout: 10_000 });
+  check("7b. 済みを出すと戻る", (await p.locator(".today-row.done").count()) === 1);
 
   // 8. スマホの幅: 今日やるが横にはみ出さない。旗と丸は押せる大きさ
   const m = await ctx.newPage();
