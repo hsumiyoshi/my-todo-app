@@ -218,7 +218,8 @@ test("見積の合計と空き", () => {
     { id: "meet", status: "todo", timeBlockStart: `${day}T15:00:00`, timeBlockEnd: `${day}T16:00:00` },
     { id: "mine", status: "todo", timeBlockStart: `${day}T10:00:00`, timeBlockEnd: `${day}T11:00:00` },
     { id: "open", status: "todo", timeBlockStart: `${day}T18:00:00`, timeBlockEnd: null },
-    { id: "late", status: "todo", timeBlockStart: `${day}T23:00:00`, timeBlockEnd: "2026-12-18T01:00:00" },
+    // 次の日へまたがる予定は、その日の 24:00 まで(1時間で切らない)
+    { id: "late", status: "todo", timeBlockStart: `${day}T22:30:00`, timeBlockEnd: "2026-12-18T01:00:00" },
     { id: "gone", status: "archived", timeBlockStart: `${day}T09:00:00`, timeBlockEnd: `${day}T10:00:00` },
     { id: "fin", status: "done", timeBlockStart: `${day}T09:00:00`, timeBlockEnd: `${day}T10:00:00` },
     { id: "tmr", status: "todo", timeBlockStart: "2026-12-18T09:00:00", timeBlockEnd: "2026-12-18T10:00:00" },
@@ -226,6 +227,6 @@ test("見積の合計と空き", () => {
   assert.deepEqual(busyBlocks(list, day, new Set(["mine"])), [
     [900, 960],
     [1080, 1140],
-    [1380, 1440],
+    [1350, 1440],
   ]);
 });
