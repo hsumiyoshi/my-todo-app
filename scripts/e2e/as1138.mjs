@@ -1,6 +1,8 @@
 import { chromium } from "playwright-core";
 // #1138: タスクの窓にも「あとで」を付けた(人間が「窓にも付ける」を選んだ)。
-// AI の担当のタスクを窓で開き、「あとで」でしまう → 窓に「💤 〜に戻る」と「戻す」が出る → AI の画面のあとでの数に入る → 戻す。
+// AI の担当のタスクを窓で開き、「あとで」でしまう → 窓が閉じ、トーストで分かる(#1497) → AI の画面のあとでの数に入る
+// → 窓を開き直すと「💤 〜に戻る」と「戻す」が出る → 戻す。トーストの「取り消す」でも戻せる。
+// 一覧の中で開いた窓(PC)も閉じる。タスクのページ(/tasks/番号)は閉じる先が無いので、閉じずに「💤」を出す。
 // 人間だけのタスクには出さない。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -62,31 +64,77 @@ try {
     await btn.click();
     const toast = p.locator(".app-toast", { hasText: "「あとで」にしまいました" });
     check(`${label}: a toast says it was set aside`, await toast.waitFor({ timeout: 5_000 }).then(() => true, () => false));
-    const on = p.locator(".task-modal .modal-aside.on");
-    check(`${label}: the window shows when it comes back`, await on.waitFor({ timeout: 5_000 }).then(async () => ((await on.textContent()) ?? "").includes("に戻る") && !(await on.getByRole("button", { name: "戻す" }).evaluate((b) => b.getBoundingClientRect().height > 40)), () => false));
-    // 戻る時刻が「…」に切れず読める
-    check(`${label}: the return time is readable (not cut off)`, await on.locator(".modal-aside-note").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    // #1497: しまえたら窓を閉じ、元の一覧に戻る。トーストは閉じた後も見えて、画面の中に収まる
+    check(`${label}: the window closes after 「あとで」`, await p.locator(".task-modal").waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false));
+    check(`${label}: the list is back (the task row is visible)`, await p.locator(".task-title, .row-title, button, a", { hasText: aiTitle }).first().isVisible());
+    const tBox = await toast.boundingBox();
+    const vw = p.viewportSize();
+    check(`${label}: the toast stays readable after the window closes`, (await toast.isVisible()) && !!tBox && tBox.x >= 0 && tBox.x + tBox.width <= vw.width + 1 && tBox.y + tBox.height <= vw.height + 1, JSON.stringify(tBox));
     const after = await human("GET", `/api/tasks/${aiTask.id}/aside`);
     check(`${label}: the server holds it aside`, !!after.aside?.until, JSON.stringify(after));
     const feed = await human("GET", "/api/ai-feed");
     const thread = (feed.columns ?? feed).flatMap((c) => c.threads ?? []).find((t) => t.task?.id === aiTask.id);
     check(`${label}: the AI screen lists it under 「あとで」`, thread?.phase === "aside", JSON.stringify(thread?.phase));
+    await p.screenshot({ path: new URL(`./out/as1138-${label}-closed.png`, import.meta.url).pathname });
+
+    // 開き直すと、しまっている事と戻る時刻が出る
+    await open(aiTitle);
+    const on = p.locator(".task-modal .modal-aside.on");
+    check(`${label}: the window shows when it comes back`, await on.waitFor({ timeout: 5_000 }).then(async () => ((await on.textContent()) ?? "").includes("に戻る") && !(await on.getByRole("button", { name: "戻す" }).evaluate((b) => b.getBoundingClientRect().height > 40)), () => false));
+    // 戻る時刻が「…」に切れず読める
+    check(`${label}: the return time is readable (not cut off)`, await on.locator(".modal-aside-note").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     await p.screenshot({ path: new URL(`./out/as1138-${label}.png`, import.meta.url).pathname });
 
-    // 戻す
+    // 戻す(窓の中で戻すので、窓は開いたまま)
     await on.getByRole("button", { name: "戻す" }).click();
     check(`${label}: 「戻す」 brings it back`, await btn.waitFor({ timeout: 5_000 }).then(() => true, () => false));
     check(`${label}: the server no longer holds it`, (await human("GET", `/api/tasks/${aiTask.id}/aside`)).aside === null);
 
+    // 閉じた後のトーストの「取り消す」でも戻せる
+    await btn.click();
+    await p.locator(".task-modal").waitFor({ state: "detached", timeout: 5_000 });
+    await p.locator(".app-toast", { hasText: "「あとで」にしまいました" }).getByRole("button", { name: "取り消す" }).click();
+    check(`${label}: 「取り消す」 on the toast brings it back after the window closed`, await p.locator(".app-toast", { hasText: "元に戻しました" }).waitFor({ timeout: 5_000 }).then(() => true, () => false));
+    check(`${label}: the server no longer holds it (undo)`, (await human("GET", `/api/tasks/${aiTask.id}/aside`)).aside === null);
+
+    // しまえなかった時は窓を閉じない(エラーを窓の上で読める)
+    await open(aiTitle);
+    await p.route(`**/api/tasks/${aiTask.id}/aside`, (r) => (r.request().method() === "POST" ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "しまえませんでした(テスト)" }) }) : r.continue()));
+    await btn.click();
+    check(`${label}: a failed put-aside shows an error`, await p.locator(".app-toast.error", { hasText: "しまえませんでした" }).waitFor({ timeout: 5_000 }).then(() => true, () => false));
+    check(`${label}: a failed put-aside keeps the window open`, (await p.locator(".task-modal").count()) === 1 && (await btn.isVisible()));
+    await p.unroute(`**/api/tasks/${aiTask.id}/aside`);
+
     // AI が書くと、窓を開き直した時に「あとで」に戻っている
     await btn.click();
-    await on.waitFor({ timeout: 5_000 });
+    await p.locator(".task-modal").waitFor({ state: "detached", timeout: 5_000 });
+    check(`${label}: held aside again`, !!(await human("GET", `/api/tasks/${aiTask.id}/aside`)).aside?.until);
     await ai("POST", `/api/tasks/${aiTask.id}/comments`, { text: "DNS が行き渡りました" });
-    await p.locator(".task-modal .modal-close").click();
     await open(aiTitle);
     check(`${label}: after the AI writes, it is no longer aside`, await btn.waitFor({ timeout: 5_000 }).then(() => true, () => false));
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     check(`${label}: no sideways scroll`, overflow <= 0, String(overflow));
+    await p.locator(".task-modal .modal-close").click();
+
+    // 一覧(/tasks)で開いた窓も閉じる。PC は行の下に開き、スマホは窓で開く
+    await p.goto(`${B}/tasks`);
+    await p.locator(".row", { hasText: aiTitle }).first().click();
+    const holder = label === "pc" ? ".row-detail" : ".task-modal";
+    const listBtn = p.locator(`${holder} button.modal-aside`);
+    check(`${label}: the list's window shows 「あとで」`, await listBtn.waitFor({ timeout: 5_000 }).then(() => true, () => false));
+    await listBtn.click();
+    check(`${label}: the list's window closes after 「あとで」`, await p.locator(holder).waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false));
+    check(`${label}: the list shows a toast`, await p.locator(".app-toast", { hasText: "「あとで」にしまいました" }).waitFor({ timeout: 5_000 }).then(() => true, () => false));
+    await human("DELETE", `/api/tasks/${aiTask.id}/aside`, {});
+
+    // タスクのページは閉じる先が無いので、閉じずに「💤」を出す
+    await p.goto(`${B}/tasks/${aiTask.id}`);
+    const pageBtn = p.locator("button.modal-aside");
+    check(`${label}: the task page shows 「あとで」`, await pageBtn.waitFor({ timeout: 5_000 }).then(() => true, () => false));
+    const url = p.url();
+    await pageBtn.click();
+    check(`${label}: the task page stays open and shows 💤`, await p.locator(".modal-aside.on").waitFor({ timeout: 5_000 }).then(() => p.url() === url, () => false), p.url());
+    await human("DELETE", `/api/tasks/${aiTask.id}/aside`, {});
     await ctx.close();
   }
   check("no page errors", errors.length === 0, errors.join(" | "));

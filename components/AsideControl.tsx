@@ -10,8 +10,10 @@ import type { ApiTask } from "./types";
  * タスクの窓の「あとで」(#1138)。人間が「窓にも付ける」を選んだ。
  * しまい方・戻り方は AI の画面の「あとで」(#998)と同じ。しまった後に AI か人間が書くか、次の朝7時に戻る。
  * しまえる物(lib/asideRule.ts の canAside)を開いた時だけ出す。しまっている間は「💤 〜に戻る」と「戻す」を出す
+ * #1497: 窓(モーダル・一覧の展開)では、しまえた後に onAside で窓を閉じ、元の一覧に戻す。
+ * しまった事は、閉じた後もトースト(「取り消す」付き)で分かる。ページ(/tasks・/work)は閉じる先が無いので onAside を渡さない
  */
-export default function AsideControl({ task }: { task: ApiTask }) {
+export default function AsideControl({ task, onAside }: { task: ApiTask; onAside?: () => void }) {
   // undefined: まだ読んでいない / null: しまっていない / 文字: 戻る時刻
   const [until, setUntil] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -63,6 +65,8 @@ export default function AsideControl({ task }: { task: ApiTask }) {
           },
         },
       });
+      // しまえた時だけ閉じる(失敗した時は窓を開いたまま、エラーのトーストを出す)
+      onAside?.();
     } catch (e) {
       fail(e);
     } finally {
