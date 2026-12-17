@@ -287,8 +287,8 @@ test("#1163 strict の道具は API の上限に収まる(超えると、話し�
   const total = strict.map((t) => count(t.input_schema as unknown as Schema)).reduce((a, b) => ({ optional: a.optional + b.optional, unions: a.unions + b.unions }), { optional: 0, unions: 0 });
   assert.ok(strict.length <= 20, `strict の道具は20まで(今 ${strict.length})`);
   assert.ok(total.optional <= 24, `strict の道具の省ける欄は、合わせて24まで(今 ${total.optional})`);
-  // 今は21(#1245 で propose_task と propose_change に estimate_min を1つずつ足した)。増やす時は、ここと docs/DESIGN.md を直す
-  assert.equal(total.optional, 21);
+  // 今は23(#1245 で propose_task と propose_change に estimate_min を1つずつ、#1510 で time を1つずつ足した)。増やす時は、ここと docs/DESIGN.md を直す
+  assert.equal(total.optional, 23);
   assert.ok(total.unions <= 16, `strict の道具の、型を2つ持つ欄は16まで(今 ${total.unions})`);
   // 欄の多い get_kakei は strict にせず、入力はアプリで確かめる(誤った形は家計アプリへ送らない。#1162 の試しで確かめる)
   const kakei = CHAT_TOOLS.find((t) => t.name === "get_kakei") as { strict?: boolean } | undefined;

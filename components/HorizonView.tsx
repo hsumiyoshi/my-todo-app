@@ -37,7 +37,7 @@ import type { ApiTask, PinnedItem } from "./types";
 import { DayBadges, useDayLabels } from "./DayLabels";
 import { countGaps, DATE_GAPS, doDateChoices, GAP_HINTS, GAP_LABELS, GAP_NOTES, gapOf, type DateGap } from "./dateCheck";
 import { useSettleGuard } from "./useSettleGuard";
-import { sortHorizonGroup } from "./horizonOrder";
+import { sortHorizonGroup, undatedGroup } from "./horizonOrder";
 import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
 
 interface StaleItem {
@@ -48,13 +48,14 @@ interface StaleItem {
   task: ApiTask;
 }
 
-type GroupKey = "overdue" | "today" | "span" | "tomorrow" | "anytime" | "week" | "nextweek" | "later" | "waiting";
+type GroupKey = "overdue" | "today" | "span" | "tomorrow" | "progress" | "anytime" | "week" | "nextweek" | "later" | "waiting";
 
 const GROUP_LABELS: Record<GroupKey, string> = {
   overdue: "締切超過",
   today: "今日",
   span: "期間中",
   tomorrow: "明日",
+  progress: "進行中",
   anytime: "日付なし",
   week: "今週",
   nextweek: "来週",
@@ -64,7 +65,8 @@ const GROUP_LABELS: Record<GroupKey, string> = {
 
 /** 「日付なし」(日付の無い次の行動と Inbox)は明日の直後に置く。今週・来週より先に目に入れる */
 // 「期間中」(#737)は今日の直後。期間の間は持ち越しにせず、ここに1行ずつ出す
-const GROUP_ORDER: GroupKey[] = ["overdue", "today", "span", "tomorrow", "anytime", "week", "nextweek", "later", "waiting"];
+// 「進行中」(#1514)は「日付なし」の直前。日付の無い物のうち、作業中・報告待ちの物を、今日やるの候補として先に見せる
+const GROUP_ORDER: GroupKey[] = ["overdue", "today", "span", "tomorrow", "progress", "anytime", "week", "nextweek", "later", "waiting"];
 
 /**
  * 最初から畳んでおくグループ(先の話は、開いた瞬間の視界を占めない)。
@@ -211,6 +213,7 @@ export default function HorizonView() {
     today: [],
     span: [],
     tomorrow: [],
+    progress: [],
     anytime: [],
     week: [],
     nextweek: [],
@@ -237,7 +240,8 @@ export default function HorizonView() {
     if (t.dueDate && t.dueDate < today) return "overdue";
     // それ以外の人を待っている物は、日付に関係なく「待ち」に集める(催促を1か所で済ませる)
     if (t.status === "waiting" || isWaitingOn(t)) return "waiting";
-    if (!d) return "anytime";
+    // 日付の無い物は、作業中(報告待ちを含む)なら「進行中」、ほかは「日付なし」(#1514)
+    if (!d) return undatedGroup(t);
     // 期間の印(#737)のある物は、期間の間は「期間中」に置く(毎日の持ち越しにしない)。終わりの日は今日に出る
     if (inSpan(t, today)) return "span";
     if (d <= today) return "today"; // 予定日を過ぎた物も今日に持ち越す
@@ -436,7 +440,8 @@ export default function HorizonView() {
                 {/* 日付なしの仕分けの下書き(#1485)。秘書が朝に作り、人間は行き先ごとに「このとおり」を押す */}
                 {key === "anytime" && <TriagePanel />}
                 {list.map((task) => (
-                  <div key={task.id} className="row-wrap">
+                  // 行の印(#1512)。今日やるの旗を押した後、押した所に次の行を残すのに使う(components/holdRow.ts)
+                  <div key={task.id} className="row-wrap" data-hold-row={task.id}>
                     <div
                       className={`row ${task.dueDate && task.dueDate < today ? "overdue-row" : ""} ${
                         isSnoozed(task) ? "snoozed-row" : ""

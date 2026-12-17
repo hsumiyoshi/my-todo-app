@@ -7,6 +7,8 @@
  * - propose_change: タスクを直す札を出す(#1161)。直すのは人間が押した時だけ
  * - propose_estimates: 見積もりをまとめて付ける札を出す(#1245)。付くのは、人間が選んで押した行だけ。
  *   propose_task・propose_change にも見積もり(estimate_min)を1つ添えられる
+ * - 札の時刻(#1510): propose_task・propose_change の time に「10:00-11:00」か「10:00」。押すと時間枠が付く(lib/chat/slot.ts)。
+ *   欄は1つ(始まりと終わりを分けると、省ける欄が上限の24を超える。#1163)
  * - search_tasks・get_task・get_day: タスクとその日の予定を読むだけ。書き換えない
  *   人間が AI の画面で「あとで」にしまった物(#998)は、印を付けて返す。scope=aside で、しまった物だけを読む(#1226)
  *   見積もりのある物は、行に「見積もり N分」と書く。scope=no_estimate で、見積もりの無い人間の分を読む(#1245)
@@ -48,6 +50,7 @@ import {
 import { checkSkillName, checkSkillSteps, findSkill, listSkills, SKILL_MAX, skillForTool, skillKey } from "./skills";
 import { getDay, getKakei, getLifelog, getTrade, getVoice, searchVoice } from "./reads";
 import { nowLabel } from "./time";
+import { assertEstimateFits, blockText, parseSlot, slotBlock } from "./slot";
 import { bottleneckOfTask } from "../chief/bottleneck";
 import type { JudgmentCard, NoteCard, OrderCard, RouteCard } from "./store";
 import { CHIEF_WHY_MAX, JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX, ORDER_ITEMS_MAX } from "../clone/chiefRules";
@@ -65,6 +68,7 @@ export const ProposeInput = z.object({
   due_date: z.string().regex(DATE).optional(),
   with_photos: z.boolean().optional(),
   estimate_min: MINUTES.optional(),
+  time: z.string().trim().min(1).max(20).optional(),
 });
 
 export const SearchInput = z.object({
@@ -85,6 +89,7 @@ export const ChangeInput = z.object({
   due_date: z.string().regex(DATE).optional(),
   assignee: z.enum(ASSIGNEE_KEYS as [Assignee, ...Assignee[]]).optional(),
   estimate_min: MINUTES.optional(),
+  time: z.string().trim().min(1).max(20).optional(),
   comment: z.string().trim().min(1).max(2000).optional(),
 });
 export const EstimatesInput = z.object({
@@ -232,7 +237,7 @@ export const CHAT_TOOLS = [
   {
     name: "propose_change",
     description:
-      "既にあるタスクを直す札を1枚、画面に出す。人間が札を押した時だけ直る(この道具では直さない)。題名・状態・予定日・期限・担当・見積もりを変え、コメントを足せる。変える欄だけを渡す。先に search_tasks か get_task で番号と今の値を確かめる。",
+      "既にあるタスクを直す札を1枚、画面に出す。人間が札を押した時だけ直る(この道具では直さない)。題名・状態・予定日・期限・担当・見積もり・時刻を変え、コメントを足せる。変える欄だけを渡す。先に search_tasks か get_task で番号と今の値を確かめる。",
     strict: true,
     input_schema: {
       type: "object" as const,
@@ -248,6 +253,10 @@ export const CHAT_TOOLS = [
         due_date: DATE_PROP("新しい期限(YYYY-MM-DD)"),
         assignee: { type: "string", enum: ["human", "business", "private", "dev"], description: "新しい担当" },
         estimate_min: { type: "integer", description: "新しい見積もり(終えるのに要る分)。5〜480 の5刻み(例: 30)" },
+        time: {
+          type: "string",
+          description: "新しい時刻。「10:00-11:00」か、始まりだけの「10:00」(24時間の形)。予定日の日に置く。終わりまで書くと、見積もりは時刻の長さになる。時刻を外す時は none",
+        },
         comment: { type: "string", description: "タスクに足すコメント(人間のコメントとして残る)" },
       },
       required: ["seq"],
@@ -401,6 +410,10 @@ export const CHAT_TOOLS = [
         estimate_min: {
           type: "integer",
           description: "見積もり(終えるのに要る分)。5〜480 の5刻み。人間が長さを言った時か、見積もりを頼まれた時だけ",
+        },
+        time: {
+          type: "string",
+          description: "時刻。人間が言った時だけ。「10:00-11:00」か、始まりだけの「10:00」(24時間の形)。入れる時は scheduled_date も入れる。終わりまで書くと、見積もりは時刻の長さになる",
         },
       },
       required: ["title", "description", "assignee"],
@@ -738,13 +751,28 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
     }
     const dup = duplicateOfTask(p.data.title, ctx);
     if (dup) return { content: dup, isError: true };
+    // 時刻(#1510)。やる日に置き、見積もりを時刻の長さに揃える。合わない札は断って、受付に直させる
+    const { time, ...rest } = p.data;
+    let proposal: ProposalInput = rest;
+    if (time) {
+      if (!rest.scheduled_date) return { content: "札を出せませんでした。時刻には、やる日(scheduled_date)も入れてください。", isError: true };
+      try {
+        const slot = parseSlot(time);
+        assertEstimateFits(slot, rest.estimate_min);
+        const b = slotBlock(rest.scheduled_date, slot, rest.estimate_min ?? null);
+        proposal = { ...rest, estimate_min: b.estimate ?? undefined, block: { start: b.start, end: b.end } };
+      } catch (e) {
+        return { content: `札を出せませんでした。${e instanceof Error ? e.message : ""}`, isError: true };
+      }
+    }
     const photoMessageId = p.data.with_photos ? (ctx.photoMessageId ?? null) : null;
     const photoLine = p.data.with_photos ? (photoMessageId ? "押すと、写真もタスクに付きます。" : "この話に写真が無いので、写真は付けません。") : "";
-    const est = p.data.estimate_min ? `・見積もり ${p.data.estimate_min}分` : "";
+    const when = proposal.block ? `・時刻 ${blockText(proposal.block.start, proposal.block.end)}` : "";
+    const est = proposal.estimate_min ? `・見積もり ${proposal.estimate_min}分` : "";
     return {
-      content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)}${est})。人間が押すとタスクになります。まだタスクではありません。${photoLine}`,
+      content: `札を出しました(担当: ${assigneeLabel(p.data.assignee)}${when}${est})。人間が押すとタスクになります。まだタスクではありません。${photoLine}`,
       isError: false,
-      proposal: p.data,
+      proposal,
       photoMessageId,
     };
   }
