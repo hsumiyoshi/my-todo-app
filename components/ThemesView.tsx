@@ -7,7 +7,7 @@ import { openTask, showToast } from "./taskActions";
 import { FRAME_COLORS } from "./FrameCard";
 import { fmtShort } from "./dates";
 import type { ThemePlan, ThemeSummary, SingleTask } from "@/lib/themes";
-import { NOTE_FIELDS, NOTE_LABELS, NOTE_MAX, type NoteField } from "@/lib/planNoteFields";
+import { NOTE_FIELDS, NOTE_LABELS, noteMax, planDisplayName, type NoteField } from "@/lib/planNoteFields";
 import { dayOf, goalWeekOf } from "@/lib/todayThree";
 
 /**
@@ -138,7 +138,10 @@ function Meter({ done, total }: { done: number; total: number }) {
   );
 }
 
-const planName = (p: ThemePlan) => (p.kind === "label" ? `【${p.title}】` : p.title);
+/** 計画の名前。名前の欄(#1501)があればそれ、無ければタスクから見つけた名前 */
+const planName = (p: ThemePlan) => planDisplayName(p, p.note);
+/** 名前の欄がある時の、段の題名での呼び方(【目利き】など)。名前と段を結び付けるために、薄く添える */
+const origName = (p: ThemePlan) => (p.note?.name ? (p.kind === "label" ? `【${p.title}】` : p.title) : null);
 const isDone = (status: string) => status === "done" || status === "archived";
 
 /** テーマの一覧 */
@@ -201,7 +204,7 @@ function NoteLine({ plan, field, onSaved }: { plan: ThemePlan; field: NoteField;
           <input
             type="text"
             value={draft}
-            maxLength={NOTE_MAX}
+            maxLength={noteMax(field)}
             aria-label={`${NOTE_LABELS[field]}を書く`}
             autoFocus
             onChange={(e) => setDraft(e.target.value)}
@@ -220,7 +223,9 @@ function NoteLine({ plan, field, onSaved }: { plan: ThemePlan; field: NoteField;
         </span>
       ) : (
         <>
-          <span className={value ? "theme-note-value" : "theme-note-empty"}>{value || "まだ書いていません"}</span>
+          <span className={value ? "theme-note-value" : "theme-note-empty"}>
+            {value || (field === "name" ? "まだ付けていません(タスクから見つけた名前を出しています)" : "まだ書いていません")}
+          </span>
           <button
             type="button"
             className="link-btn"
@@ -254,7 +259,10 @@ function PlanCard({ plan, onSaved }: { plan: ThemePlan; onSaved: () => void }) {
   return (
     <section className={`theme-plan ${open ? "open" : ""}`} aria-label={`計画 ${planName(plan)}`}>
       <button type="button" className="theme-plan-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className="theme-plan-name">{planName(plan)}</span>
+        <span className="theme-plan-name">
+          {planName(plan)}
+          {origName(plan) && <span className="theme-plan-orig">{origName(plan)}</span>}
+        </span>
         <span className="theme-plan-purpose">{plan.note?.purpose ? `目的: ${plan.note.purpose}` : "目的が書かれていません"}</span>
         <span className="theme-plan-mini" aria-hidden>
           {plan.steps.map((s) => (

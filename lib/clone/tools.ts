@@ -325,8 +325,10 @@ export function getPlans(): string {
   const notes = planNotes(plans.map((p) => p.key));
   const step = (s: { seq: number | null; title: string }) => `#${s.seq ?? "?"} ${s.title}`;
   const out = plans.slice(0, 40).map((p) => {
-    const lines = [`計画「${p.title}」(${p.done}/${p.total} 段が済み${p.dueDate ? `・締切 ${p.dueDate}` : ""})`];
     const n = notes.get(p.key);
+    // 人間・AI が付けた名前(#1501)があれば、その名前で呼ぶ。段の題名での呼び方も添える(段の題名は変えないため)
+    const head = n?.name ? `計画「${n.name}」(段の題名では ${p.kind === "label" ? `【${p.title}】` : `「${p.title}」`})` : `計画「${p.title}」`;
+    const lines = [`${head}(${p.done}/${p.total} 段が済み${p.dueDate ? `・締切 ${p.dueDate}` : ""})`];
     if (n?.purpose) lines.push(`  目的: ${clip(n.purpose, 200)}`);
     if (n?.finish) lines.push(`  終わりの形: ${clip(n.finish, 200)}`);
     if (n?.why) lines.push(`  切り方の考え: ${clip(n.why, 200)}`);

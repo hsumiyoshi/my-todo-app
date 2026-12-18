@@ -10,6 +10,7 @@ import { DueChip } from "./RowParts";
 import { whoOf } from "./planNext";
 import { markToday } from "./todayData";
 import { afterOf, idleTag, moreYours, nowStep, nudgeExtra, reportLine, turnOf, waitAfter } from "./planCard";
+import { planDisplayName } from "@/lib/planNoteFields";
 
 export interface PlanStep {
   id: string;
@@ -51,6 +52,8 @@ export interface RunningPlan {
   chief?: PlanChief;
   /** 計画のテーマ(#1483)。/api/plans が添える。どのテーマにも入らなければ null */
   theme?: string | null;
+  /** 人間・AI が付けた計画の名前(#1501)。/api/plans が添える。無ければ、タスクから見つけた名前(title)を出す */
+  name?: string | null;
 }
 
 /** 今の詰まり(#1348)。決める・外すのは人間だけ。アプリは候補を出し、解けたかだけを見る */
@@ -284,9 +287,9 @@ export function PlanRow({ p, today, isOpen, onToggle }: { p: RunningPlan; today:
         className="plan-title"
         aria-expanded={isOpen}
         onClick={onToggle}
-        title="段の一覧を開く"
+        title={p.name ? `段の一覧を開く(段の題名では ${p.kind === "label" ? `【${p.title}】` : p.title})` : "段の一覧を開く"}
       >
-        {p.title}
+        {planDisplayName(p, p, false)}
       </button>
       <span className="plan-progress" title={`${p.total}段のうち${p.done}段が済み`}>
         <span className="plan-bar" aria-hidden="true">

@@ -3,11 +3,12 @@ import { authenticateApi } from "@/lib/auth";
 import { runningPlans } from "@/lib/plans";
 import { plansWithChief } from "@/lib/chief/view";
 import { planThemes } from "@/lib/themes";
+import { planNotes } from "@/lib/planNotes";
 
 /**
  * ホームの「走っている計画」(サブタスクを持ち、済んでいない段が残る親タスク)。
  * 計画ごとに、今の詰まり(#1348)・候補・解けた詰まりを chief に足す。AI の鍵でも読める(決める・外すのは人間だけ)。
- * 計画のテーマ(theme。#1483)も添える
+ * 計画のテーマ(theme。#1483)と、人間・AI が付けた計画の名前(name。#1501。無ければ null)も添える
  */
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
@@ -15,5 +16,8 @@ export async function GET(req: NextRequest) {
   const plans = runningPlans();
   // 計画のテーマ(#1483 の D)。ホームの目標の欄が、テーマの行の下に計画を入れる
   const themes = planThemes(plans);
-  return NextResponse.json({ plans: plansWithChief(plans).map((p) => ({ ...p, theme: themes.get(p.key) ?? null })) });
+  const notes = planNotes(plans.map((p) => p.key));
+  return NextResponse.json({
+    plans: plansWithChief(plans).map((p) => ({ ...p, theme: themes.get(p.key) ?? null, name: notes.get(p.key)?.name || null })),
+  });
 }
