@@ -62,6 +62,10 @@ export interface ApiTask {
   todayNo?: number | null;
   /** 今日やりたい事(#1478)。旗の日だけ効く */
   todayNote?: string | null;
+  /** 今日の現況(#1531)。今どこまで進んだかの1行と、書いた人・時刻。旗の日に、その日に書いた物だけ効く */
+  todayStatus?: string | null;
+  todayStatusAt?: string | null;
+  todayStatusBy?: string | null;
   /** 今日やるの一覧(/api/today)だけが付ける、今日の準備(下調べの子タスク)の様子 */
   todayPrep?: TodayPrep | null;
   /** 今日やるの一覧(/api/today)だけが付ける、分野(テーマ)の id(#1483)。決まらない物は null */

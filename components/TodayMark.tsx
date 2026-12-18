@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { openTask } from "./taskActions";
-import type { ApiTask, TodayPrep } from "./types";
+import { actorInfo, type ApiTask, type TodayPrep } from "./types";
+import { useSecretaryName } from "./secretaryName";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { useThree } from "./TodayThree";
 import { markToday, pressTodayNo, sendToday as send, useToday, useTodayKey } from "./todayData";
@@ -22,8 +23,10 @@ import {
   PREP_STATE_LABEL,
   TODAY_FREE_UNTIL_HOUR,
   TODAY_NOTE_MAX,
+  TODAY_STATUS_MAX,
   todayNoteOf,
   todayNoOf,
+  todayStatusOf,
 } from "@/lib/todayMarkRules";
 
 /**
@@ -330,7 +333,6 @@ function TodayWish({ task, day }: { task: ApiTask; day: string }) {
           )}
         </p>
       )}
-      {prep && <PrepLine prep={prep} />}
       {!note && !isDone && (
         <button
           type="button"
@@ -343,7 +345,104 @@ function TodayWish({ task, day }: { task: ApiTask; day: string }) {
           ✎ 今日やりたい事
         </button>
       )}
+      {/* 今日の現況(#1531)。今どこまで進んだかの1行。人間・AI・秘書の誰でも書き、上書きする。今日やりたい事の下に出す */}
+      <TodayStatusLine task={task} day={day} />
+      {prep && <PrepLine prep={prep} />}
     </>
+  );
+}
+
+/** 時刻を「14:20」の形で出す(端末の時刻) */
+const hhmm = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+/**
+ * 今日の現況(#1531)の1行。「現況」の札・書いた人の札(自分・AI の呼び名・秘書)・時刻・文。
+ * 文を押すと1行の欄が開き、打って Enter で上書きする(空で Enter なら消す)。まだ無い時は「＋ 現況」。
+ * AI は報告・コメントと一緒に書き直す(MCP の today_status)。秘書は受付の窓の現況の札から書く。
+ * 済んだタスクでは、書いてあれば出すだけ(直さない)。ホームの今日やるの行と、タスクの窓で使う
+ */
+export function TodayStatusLine({ task, day, onSaved }: { task: ApiTask; day: string; onSaved?: (t: ApiTask) => void }) {
+  const status = todayStatusOf(task, day);
+  const secretary = useSecretaryName();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const isDone = task.status === "done";
+  if (!isTodayOn(task, day)) return null;
+  const open = () => {
+    setText(status?.text ?? "");
+    setEditing(true);
+  };
+  const save = async () => {
+    if (busy) return;
+    // 何も無い所で空を送っても、変わる物が無い
+    if (!text.trim() && !status) return setEditing(false);
+    setBusy(true);
+    const t = await send("/api/today", { method: "POST", body: JSON.stringify({ status: { id: task.id, text } }) });
+    setBusy(false);
+    if (t) {
+      onSaved?.(t);
+      setEditing(false);
+    }
+  };
+  if (editing) {
+    return (
+      <div className="today-status-edit">
+        <input
+          type="text"
+          value={text}
+          maxLength={TODAY_STATUS_MAX}
+          autoFocus
+          enterKeyHint="done"
+          placeholder="今どこまで進んだか(例: 2社から届いた。残りはC社だけ)"
+          aria-label="今日の現況"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) void save();
+            if (e.key === "Escape") setEditing(false);
+          }}
+        />
+        <div className="today-wish-actions">
+          <button type="button" className="btn small primary" disabled={busy} onClick={() => void save()}>
+            {text.trim() || !status ? "残す" : "消す"}
+          </button>
+          <button type="button" className="link-btn" onClick={() => setEditing(false)}>
+            やめる
+          </button>
+          <span className="today-status-count">
+            {text.length}/{TODAY_STATUS_MAX}
+          </span>
+        </div>
+      </div>
+    );
+  }
+  if (!status) {
+    if (isDone) return null;
+    return (
+      <button type="button" className="link-btn today-status-add" onClick={open}>
+        ＋ 現況
+      </button>
+    );
+  }
+  const who = actorInfo(status.by, secretary);
+  return (
+    <p className="today-status">
+      <span className="today-status-label">現況</span>
+      <span className={`actor-badge ${who.kind}`} title={status.by}>
+        {who.label}
+      </span>
+      <span className="today-status-time">{hhmm(status.at)}</span>
+      {isDone ? (
+        <span className="today-status-text">{status.text}</span>
+      ) : (
+        <button type="button" className="link-btn today-status-text" title="書き直す" onClick={open}>
+          {status.text}
+        </button>
+      )}
+    </p>
   );
 }
 

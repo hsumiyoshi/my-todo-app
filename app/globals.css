@@ -18580,6 +18580,73 @@ span.three-title {
   color: var(--text);
   font-size: var(--fs-md);
 }
+/* 今日の現況(#1531)。今どこまで進んだかの1行。「現況」・書いた人の札・時刻・文の順。狭い時は文が次の行へ回る */
+.today-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  min-width: 0;
+}
+.today-status-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.today-status-time,
+.today-status-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.today-status-text {
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+/* 押せる現況の文も、ふつうの文の色で読ませる(長い文が青い下線で埋まらないように)。触れた時だけ下線 */
+.today-status-text.link-btn {
+  margin-left: 0;
+  color: var(--text);
+  font-weight: 400;
+  text-decoration: none;
+}
+.today-status-text.link-btn:hover,
+.today-status-text.link-btn:focus-visible {
+  text-decoration: underline;
+}
+.today-status-add {
+  align-self: flex-start;
+  font-size: var(--fs-sm);
+}
+.today-status-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.today-status-edit input {
+  width: 100%;
+  font-size: 16px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.today-status-solo {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 8px;
+}
+.today-wish-box .today-status {
+  background: var(--surface);
+}
 
 /* 日付なしの仕分けの下書き(#1485)。日付なしの欄の頭。頭の1行(行き先ごとの数)を押すと開く */
 .triage-panel {

@@ -717,10 +717,12 @@ function Item({
   }
   if (it.kind === "change") {
     const key = `card-${it.id}`;
+    // 現況の札(#1531)。直す札の形で残すが、押すと今日やるの行に1行出るだけなので、呼び名を分ける
+    const status = it.lines.length > 0 && it.lines.every((l) => l.field === "today_status");
     return (
       <div className={`ai-chat-card change${it.applied ? " done" : ""}${it.dismissed ? " dismissed" : ""}`}>
         <div className="ai-chat-card-head">
-          <span className="ai-chat-card-tag">直す札</span>
+          <span className="ai-chat-card-tag">{status ? "現況の札" : "直す札"}</span>
           <span className="ai-chat-card-who">#{it.seq}</span>
         </div>
         <div className="ai-chat-card-title">{it.title}</div>
@@ -743,17 +745,17 @@ function Item({
           {it.applied ? (
             it.task ? (
               <button type="button" className="ai-link" onClick={() => openTask(it.task!.id)}>
-                #{it.seq} を直しました
+                {status ? `#${it.seq} の現況を書きました` : `#${it.seq} を直しました`}
               </button>
             ) : (
-              <span className="ai-hint">直しました</span>
+              <span className="ai-hint">{status ? "書きました" : "直しました"}</span>
             )
           ) : it.dismissed ? (
             <span className="ai-hint">外しました</span>
           ) : (
             <>
               <button type="button" className="btn small primary" disabled={busy.has(key)} onClick={() => onApply(it.id)}>
-                直す
+                {status ? "書く" : "直す"}
               </button>
               <button type="button" className="btn small" disabled={busy.has(key)} onClick={() => onDismiss(it.id)}>
                 外す

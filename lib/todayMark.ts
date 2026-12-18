@@ -6,7 +6,7 @@ import { getChildren, toApi, ValidationError, type Task } from "./tasks";
 import { PREP_TAG, requestPrep } from "./prep";
 import { categoryOf } from "./frameRules";
 import { getFrameSettings } from "./frames";
-import { prepState, sortToday, TODAY_NOTE_MAX, todayKey, type PrepState } from "./todayMarkRules";
+import { prepState, sortToday, TODAY_NOTE_MAX, TODAY_STATUS_MAX, todayKey, type PrepState } from "./todayMarkRules";
 
 /**
  * 今日やる(#1477)の読み書き。決まりは lib/todayMarkRules.ts。
@@ -158,6 +158,50 @@ export function setTodayNote(id: string, raw: unknown, actor: Actor, now = new D
   const todayNote = text || null;
   db.update(tasks).set({ todayNote }).where(eq(tasks.id, id)).run();
   return toApi({ ...row, todayNote });
+}
+
+/**
+ * 今日の現況(#1531)を書く・消す。今どこまで進んだかの1行。書くたびに上書きする(人間が A を選んだ。質問675)。
+ * 人間・各 AI・秘書の誰でも書ける(書いた人と時刻を残し、画面で名前の札を出す)。今日の旗が付いている物だけ。
+ * 空にすると消える。タスクの更新に数えない(旗・今日やりたい事と同じ)。前の文は残さない(AI はコメントにも書くので、履歴はそちらに残る)
+ */
+export function setTodayStatus(id: string, raw: unknown, actor: Actor, now = new Date()): Task | null {
+  if (typeof raw !== "string") throw new ValidationError("現況は、文字で送ってください");
+  const text = oneLine(raw);
+  if (text.length > TODAY_STATUS_MAX) throw new ValidationError(`現況は${TODAY_STATUS_MAX}字までです(今は${text.length}字)`);
+  const db = getDb();
+  const row = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!row) return null;
+  if (row.todayOn !== todayKey(now)) throw new ValidationError("現況は、今日やるのタスクだけに書けます(先に、今日やるの旗が要ります)");
+  const fields = text
+    ? { todayStatus: text, todayStatusAt: now.toISOString(), todayStatusBy: actor }
+    : { todayStatus: null, todayStatusAt: null, todayStatusBy: null };
+  db.update(tasks).set(fields).where(eq(tasks.id, id)).run();
+  return toApi({ ...row, ...fields });
+}
+
+/** 今日やるのタスクに、AI が現況を添えずに報告・コメントを書いた時の一言(#1531) */
+export const TODAY_STATUS_NUDGE =
+  "このタスクは今日やるに入っています。報告・コメントを書く時は、today_status に現況の1行(今どこまで進んだか。60字まで)も添えてください。人間のホームの今日やるの行に出ます";
+
+/**
+ * AI の報告・コメントに添えた現況(#1531)を書く。報告・コメントは止めない。AI に返す一言を返す(無ければ null)。
+ * - 添えて書けた → null
+ * - 添えたが書けなかった(今日やるに無い・長すぎる) → 「現況は残しませんでした: 訳」
+ * - 添えていないが、今日やるのタスク → 次から添えるよう頼む一言
+ */
+export function todayStatusFromAi(id: string, raw: string | undefined, actor: Actor, now = new Date()): string | null {
+  if (raw === undefined) {
+    const row = getDb().select({ todayOn: tasks.todayOn }).from(tasks).where(eq(tasks.id, id)).get();
+    return row?.todayOn === todayKey(now) ? TODAY_STATUS_NUDGE : null;
+  }
+  try {
+    setTodayStatus(id, raw, actor, now);
+    return null;
+  } catch (e) {
+    if (e instanceof ValidationError) return `現況は残しませんでした: ${e.message}`;
+    throw e;
+  }
 }
 
 /**

@@ -9,6 +9,7 @@ import { reportRulesMarkdown } from "./reportRules";
 import { STEPS_LABEL, stepsNumbered } from "./stepRules";
 import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
 import { bottleneckOfTask, resolveFinished } from "./chief/bottleneck";
+import { todayForAi, todayKey } from "./todayMarkRules";
 
 function line(label: string, value: string | null | undefined): string {
   return value ? `- ${label}: ${value}\n` : "";
@@ -32,6 +33,13 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   resolveFinished();
   const neck = bottleneckOfTask(id);
   if (neck) md += `> このタスクは、計画「${neck.planTitle}」の今の詰まりです(人間が決めた)。計画の中で、先に進める段です\n\n`;
+  // 今日やる(#1477)と今日の現況(#1531)。人間が今日手を付けると決めたタスク
+  const today = todayForAi(task, todayKey());
+  if (today) {
+    const wish = today.note ? `今日やりたい事は「${today.note}」。` : "";
+    const now = today.status ? `今の現況は「${today.status.text}」。` : "現況はまだありません。";
+    md += `> このタスクは、人間が今日やるに入れています。${wish}${now}${today.rule}\n\n`;
+  }
   md += line("ステータス", STATUS_LABEL_JA[task.status] ?? task.status);
   md += line("締切", task.dueDate);
   md += line("優先度", task.priority !== null ? `P${task.priority}` : null);
