@@ -341,6 +341,7 @@ CREATE TABLE IF NOT EXISTS reflections (
 -- key は lib/plans.ts の計画のキー(親子は親のID、題名の頭の【名前】は "label:名前")
 CREATE TABLE IF NOT EXISTS plan_notes (
   key TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
   purpose TEXT NOT NULL DEFAULT '',
   finish TEXT NOT NULL DEFAULT '',
   why TEXT NOT NULL DEFAULT '',
@@ -738,6 +739,9 @@ function createDb(): DB {
   const dcols2 = sqlite.prepare("PRAGMA table_info(clone_drafts)").all() as { name: string }[];
   if (!dcols2.some((c) => c.name === "human_reason")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN human_reason TEXT");
   if (!dcols2.some((c) => c.name === "reason_note_id")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN reason_note_id INTEGER");
+  // 計画の名前(#1501)。計画カードとテーマのページに出す名前。段の題名の【名前】は変えない
+  const pncols = sqlite.prepare("PRAGMA table_info(plan_notes)").all() as { name: string }[];
+  if (!pncols.some((c) => c.name === "name")) sqlite.exec("ALTER TABLE plan_notes ADD COLUMN name TEXT NOT NULL DEFAULT ''");
   // 移行(一度きり): 定型記録のコメントに種類(kind)を付ける。
   // 以前は絵文字の接頭辞で見分けていたため、人間が 📅 で始めた指示まで定型記録と誤判定していた
   if (!done("comment_kind_v65")) {

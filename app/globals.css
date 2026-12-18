@@ -15271,6 +15271,13 @@ button.rail-block:hover {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
+/* 名前の欄(#1501)がある時の、段の題名での呼び方。名前と段の【名前】を結び付ける */
+.theme-plan-orig {
+  margin-left: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
 .theme-plan-purpose {
   grid-area: purpose;
   font-size: var(--fs-sm);

@@ -3732,6 +3732,23 @@ const MUTANTS = [
   ["components/planCard.ts", "  return rest.length ? rest.join(\"・\") : null;", "  return rest.join(\"・\");", "#1524: 足りない物が無い時に、空の行を出す"],
   ["lib/plans.ts", "    reportedAt: waitingOnOf(n) === \"report\" ? n.reportedAt : null,\n    reportedBy: waitingOnOf(n) === \"report\" ? n.reportedBy : null,", "    reportedAt: n.reportedAt,\n    reportedBy: null,", "#1524: 段に報告した AI を載せない"],
   ["lib/plans.ts", "    reportedAt: waitingOnOf(n) === \"report\" ? n.reportedAt : null,", "    reportedAt: null,", "#1524: 段に報告した時刻を載せない"],
+  ["lib/planNoteFields.ts", "export const NOTE_FIELDS = [\"name\", \"purpose\", \"finish\", \"why\"] as const;", "export const NOTE_FIELDS = [\"purpose\", \"finish\", \"why\"] as const;", "#1501: 名前を欄に入れない"],
+  ["lib/planNoteFields.ts", "export const noteMax = (f: NoteField) => (f === \"name\" ? NAME_MAX : NOTE_MAX);", "export const noteMax = (f: NoteField) => NOTE_MAX;", "#1501: 名前にも200字まで許す"],
+  ["lib/planNoteFields.ts", "export const NAME_MAX = 30;", "export const NAME_MAX = 31;", "#1501: 名前の上限を31字にする"],
+  ["lib/planNoteFields.ts", "  const name = note?.name?.trim();\n  if (name) return name;", "  const name = note?.name;\n  if (name) return name;", "#1501: 空白だけの名前を名前として出す"],
+  ["lib/planNoteFields.ts", "  const name = note?.name?.trim();\n  if (name) return name;\n", "", "#1501: 名前の欄を画面に出さない"],
+  ["lib/planNoteFields.ts", "  return bracket && plan.kind === \"label\" ? `【${plan.title}】` : plan.title;", "  return plan.kind === \"label\" ? `【${plan.title}】` : plan.title;", "#1501: ホームの計画カードでも【】で囲む"],
+  ["lib/planNoteFields.ts", "  return bracket && plan.kind === \"label\" ? `【${plan.title}】` : plan.title;", "  return bracket ? `【${plan.title}】` : plan.title;", "#1501: 親子の計画も【】で囲む"],
+  ["lib/planNotes.ts", "  const next: Record<NoteField, string> = { name: before?.name ?? \"\", purpose:", "  const next: Record<NoteField, string> = { name: \"\", purpose:", "#1501: ほかの欄を書くと、名前が消える"],
+  ["lib/planNotes.ts", "f === \"name\" ? `名前は${max}字までです(スマホで1行に収まる長さ。目安は16字)` : ", "", "#1501: 長すぎる名前を、名前の言葉で断らない"],
+  ["lib/planNotes.ts", "VALUES (${key}, ${next.name}, ${next.purpose},", "VALUES (${key}, ${\"\"}, ${next.purpose},", "#1501: 新しいメモに名前を残さない"],
+  ["lib/planNotes.ts", "ON CONFLICT(key) DO UPDATE SET name = excluded.name, purpose", "ON CONFLICT(key) DO UPDATE SET purpose", "#1501: 書き直しで名前を変えない"],
+  ["lib/planNotes.ts", "const toNote = (r: Row): PlanNote => ({ key: r.key, name: r.name,", "const toNote = (r: Row): PlanNote => ({ key: r.key, name: \"\",", "#1501: 読む時に名前を返さない"],
+  ["app/api/plans/note/route.ts", "{ name: body?.name, purpose: body?.purpose,", "{ purpose: body?.purpose,", "#1501: 画面の口が名前を受け取らない"],
+  ["app/api/plans/route.ts", "name: notes.get(p.key)?.name || null", "name: null", "#1501: 計画の口が名前を添えない"],
+  ["app/api/plans/route.ts", "name: notes.get(p.key)?.name || null", "name: notes.get(p.key)?.name ?? null", "#1501: 空の名前を「」で返す(null にしない)"],
+  ["lib/clone/tools.ts", "    const head = n?.name ? `計画「${n.name}」(段の題名では ${p.kind === \"label\" ? `【${p.title}】` : `「${p.title}」`})` : `計画「${p.title}」`;", "    const head = `計画「${p.title}」`;", "#1501: AI の読む一覧で、名前を使わない"],
+  ["lib/clone/tools.ts", "(段の題名では ${p.kind === \"label\" ? `【${p.title}】` : `「${p.title}」`})", "", "#1501: AI の読む一覧で、段の題名での呼び方を添えない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

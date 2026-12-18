@@ -134,8 +134,10 @@ try {
   check("open: the next step is marked next", (await rows.nth(1).getAttribute("class"))?.includes("next"));
   check("open: the parent task has its number", ((await plan.locator(".theme-plan-parent .theme-seq").textContent()) ?? "") === `#${parent.seq}`);
   const lines = plan.locator(".theme-note-line");
-  check("open: three memo lines (purpose, finish, why)", JSON.stringify(await lines.locator(".theme-note-label").allTextContents()) === JSON.stringify(["目的", "終わりの形", "切り方の考え"]));
-  check("open: an empty memo line says so", ((await lines.nth(1).locator(".theme-note-empty").textContent()) ?? "") === "まだ書いていません");
+  // 名前の行(#1501)が頭に増えた。行は名前の札で探す
+  const noteLine = (label) => lines.filter({ has: p.locator(".theme-note-label", { hasText: label }) });
+  check("open: four memo lines (name, purpose, finish, why)", JSON.stringify(await lines.locator(".theme-note-label").allTextContents()) === JSON.stringify(["名前", "目的", "終わりの形", "切り方の考え"]));
+  check("open: an empty memo line says so", ((await noteLine("終わりの形").locator(".theme-note-empty").textContent()) ?? "") === "まだ書いていません");
   await rows.nth(2).locator(".theme-seq").click();
   await p.locator(".modal-head .task-id", { hasText: `#${steps[2].seq}` }).waitFor({ timeout: 10_000 }).catch(() => {});
   check("open: a step's number opens that task", (await p.locator(".modal-head .task-id", { hasText: `#${steps[2].seq}` }).count()) === 1);
@@ -143,27 +145,27 @@ try {
   await p.locator(".modal-head").waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
 
   // 5. 人間がメモを書く。Enter で残り、ページを読み直しても出る
-  await lines.nth(1).getByRole("button", { name: "終わりの形を書く" }).click();
-  const input = lines.nth(1).getByRole("textbox", { name: "終わりの形を書く" });
+  await noteLine("終わりの形").getByRole("button", { name: "終わりの形を書く" }).click();
+  const input = noteLine("終わりの形").getByRole("textbox", { name: "終わりの形を書く" });
   await input.fill("TH736 腕が10回続けて動く");
   await input.press("Enter");
-  await lines.nth(1).locator(".theme-note-value").waitFor({ timeout: 10_000 }).catch(() => {});
-  check("memo: the written line is shown", ((await lines.nth(1).locator(".theme-note-value").textContent()) ?? "") === "TH736 腕が10回続けて動く");
+  await noteLine("終わりの形").locator(".theme-note-value").waitFor({ timeout: 10_000 }).catch(() => {});
+  check("memo: the written line is shown", ((await noteLine("終わりの形").locator(".theme-note-value").textContent()) ?? "") === "TH736 腕が10回続けて動く");
   const saved = (await human("GET", "/api/themes")).themes.find((t) => t.id === "th-robot")?.plans.find((x) => x.key === parent.id)?.note;
   check("memo: saved by the human, other lines kept", saved?.finish === "TH736 腕が10回続けて動く" && saved?.purpose === "TH736 展示会で動く腕を見せる" && saved?.updatedBy === "human", JSON.stringify(saved));
-  await lines.nth(2).getByRole("button", { name: "切り方の考えを書き直す" }).click();
-  await lines.nth(2).getByRole("textbox").fill("消すつもりの文");
-  await lines.nth(2).getByRole("button", { name: "やめる" }).click();
-  check("memo: cancel keeps the old line", ((await lines.nth(2).locator(".theme-note-value").textContent()) ?? "") === "部品・組立・試運転で切った");
-  await lines.nth(2).getByRole("button", { name: "切り方の考えを書き直す" }).click();
-  await lines.nth(2).getByRole("textbox").press("Escape");
-  check("memo: Escape closes the input", (await lines.nth(2).getByRole("textbox").count()) === 0);
-  await lines.nth(0).getByRole("button", { name: "目的を書き直す" }).click();
+  await noteLine("切り方の考え").getByRole("button", { name: "切り方の考えを書き直す" }).click();
+  await noteLine("切り方の考え").getByRole("textbox").fill("消すつもりの文");
+  await noteLine("切り方の考え").getByRole("button", { name: "やめる" }).click();
+  check("memo: cancel keeps the old line", ((await noteLine("切り方の考え").locator(".theme-note-value").textContent()) ?? "") === "部品・組立・試運転で切った");
+  await noteLine("切り方の考え").getByRole("button", { name: "切り方の考えを書き直す" }).click();
+  await noteLine("切り方の考え").getByRole("textbox").press("Escape");
+  check("memo: Escape closes the input", (await noteLine("切り方の考え").getByRole("textbox").count()) === 0);
+  await noteLine("目的").getByRole("button", { name: "目的を書き直す" }).click();
   // 201字を打つと、200字で止まる
-  await lines.nth(0).getByRole("textbox").fill("");
-  await lines.nth(0).getByRole("textbox").pressSequentially("あ".repeat(201), { delay: 0 });
-  check("memo: the input stops at 200 characters", ((await lines.nth(0).getByRole("textbox").inputValue()) ?? "").length === 200);
-  await lines.nth(0).getByRole("button", { name: "やめる" }).click();
+  await noteLine("目的").getByRole("textbox").fill("");
+  await noteLine("目的").getByRole("textbox").pressSequentially("あ".repeat(201), { delay: 0 });
+  check("memo: the input stops at 200 characters", ((await noteLine("目的").getByRole("textbox").inputValue()) ?? "").length === 200);
+  await noteLine("目的").getByRole("button", { name: "やめる" }).click();
   await p.screenshot({ path: `${SP}/th736-page.png` });
 
   // 6. 計画に入っていないタスク: 番号つき。Inbox は出さない。番号で開く
@@ -186,7 +188,7 @@ try {
   await homePlan.waitFor({ timeout: 10_000 });
   check("label plan: grouped under the theme of its plan-name rule", (await homePlan.count()) === 1);
   await homePlan.locator(".theme-plan-head").click();
-  check("label plan: the AI's finish line is shown", ((await homePlan.locator(".theme-note-line").nth(1).locator(".theme-note-value").textContent()) ?? "") === "床が見える");
+  check("label plan: the AI's finish line is shown", ((await homePlan.locator(".theme-note-line").filter({ has: p.locator(".theme-note-label", { hasText: "終わりの形" }) }).locator(".theme-note-value").textContent()) ?? "") === "床が見える");
   check("label plan: no parent row for a label plan", (await homePlan.locator(".theme-plan-parent").count()) === 0);
   check("page: link to the theme settings", ((await p.locator(".theme-foot a[href='/frames']").textContent()) ?? "") === "テーマの設定");
   check("page: the yearly goal of this theme is shown", ((await p.locator(".theme-goals").textContent()) ?? "").includes("TH736 家を片付ける") && ((await p.locator(".theme-goals").textContent()) ?? "").includes("まだ選んでいません"));
