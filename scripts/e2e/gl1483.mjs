@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 // #1483: ホームの今週の目標を目立たせる(A)。見出し「今週の目標」と週の範囲、太い枠。
-// テーマの行の右に今日やるの数(「今日 1件」)、今日やるに無いテーマは「今日やるに無し」。今日やるの行にテーマの札。
+// テーマの行の右に今日やるの数(「今日やる 1件」)、今日やるに無いテーマは「今日やる なし」(#1524 で言葉を直した)。今日やるの行にテーマの札。
 // 走っている計画は、そのテーマの行の下に入れて1枚にする(D。前の「走っている計画」の欄は無い)。
 // AI画面の目標の欄は前のまま(見出しも数も出さない)。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -62,15 +62,15 @@ try {
   const rowOf = (id) => card.locator(`.three-goals-row[data-theme="${id}"]`);
   await p.waitForFunction((id) => !!document.querySelector(`.goals-card.strong .three-goals-row[data-theme="${id}"] .goals-today`), hit.id, { timeout: 10_000 });
   const hitCount = ((await rowOf(hit.id).locator(".goals-today").textContent()) ?? "").trim();
-  check("2. 今日やるがあるテーマに「今日 1件」", hitCount === "今日 1件", hitCount);
+  check("2. 今日やるがあるテーマに「今日やる 1件」", hitCount === "今日やる 1件", hitCount);
   const otherCount = ((await rowOf(other.id).locator(".goals-today.zero").textContent()) ?? "").trim();
-  check("2. 今日やるが無いテーマに「今日やるに無し」", otherCount === "今日やるに無し", otherCount);
+  check("2. 今日やるが無いテーマに「今日やる なし」", otherCount === "今日やる なし", otherCount);
   // 3. 済むと「(済み1)」を添える
   await human("PATCH", `/api/tasks/${t.id}`, { status: "done" });
   await p.reload();
   await p.waitForFunction((id) => (document.querySelector(`.goals-card.strong .three-goals-row[data-theme="${id}"] .goals-today`)?.textContent ?? "").includes("済み1"), hit.id, { timeout: 10_000 }).catch(() => null);
   const doneCount = ((await rowOf(hit.id).locator(".goals-today").textContent()) ?? "").trim();
-  check("3. 済んだ物も数え、済みの数を添える", doneCount === "今日 1件(済み1)", doneCount);
+  check("3. 済んだ物も数え、済みの数を添える", doneCount === "今日やる 1件(済み1)", doneCount);
   // 4. 今日やるの行にテーマの札
   const chip = ((await p.locator(".today-row", { hasText: t.title }).locator(".today-theme").textContent()) ?? "").trim();
   check("4. 今日やるの行に、テーマの名前の札", chip === hit.name, `${chip} / ${hit.name}`);
