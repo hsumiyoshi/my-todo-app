@@ -35,6 +35,8 @@ const step = (n: number, waitingOn: PlanStep["waitingOn"]): PlanStep => ({
   openPrereqs: [],
   waitingOn,
   waitingFor: null,
+  reportedAt: null,
+  reportedBy: null,
 });
 
 test("止まっている段は、あなたの番(報告・質問)を先に、他者待ちを後に。同じ中は段の順", () => {
@@ -63,6 +65,11 @@ test("走っている計画に、止まっている段と、最後に動いた�
     ]
   );
   assert.equal(plan.lastMovedAt, "2031-02-03T05:00:00.000Z", "段のどれかが最後に動いた時刻");
+  // 報告待ちの段は、報告した AI と時刻を持つ(#1524。カードに「事業AI が今日報告」と出す)。ほかの段は持たない
+  const rep = plan.stuck[0];
+  assert.equal(rep.reportedBy, "ai:claude-code:pn");
+  assert.ok(rep.reportedAt && !Number.isNaN(Date.parse(rep.reportedAt)), "報告した時刻");
+  assert.deepEqual([plan.stuck[1].reportedAt, plan.stuck[1].reportedBy], [null, null], "他者待ちの段は報告の欄を持たない");
   assert.equal(plan.steps.find((s) => s.title === "PN 荷物を減らす")?.waitingOn, null);
 });
 

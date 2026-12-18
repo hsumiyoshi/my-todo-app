@@ -245,9 +245,10 @@ function GoalsLine({
               </span>
               {year && <span className="three-goals-year">今年: {year.text}</span>}
             </dd>
+            {/* テーマ全体の今日やるの数(#1524)。前の「今日 4件」「今日やるに無し」は、どの段の話か分かりにくかった */}
             {counts && (
               <dd className={`goals-today ${c ? "" : "zero"}`}>
-                {c ? `今日 ${c.total}件${c.done ? `(済み${c.done})` : ""}` : "今日やるに無し"}
+                {c ? `今日やる ${c.total}件${c.done ? `(済み${c.done})` : ""}` : "今日やる なし"}
               </dd>
             )}
             {plans && date && tp.length > 0 && (

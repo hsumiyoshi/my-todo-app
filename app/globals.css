@@ -1875,57 +1875,88 @@ textarea.title-input {
   background: var(--surface);
 }
 
-/* 計画の現在地(#1122 の C): 止まっている段と、最後に動いた日 */
-.plan-now {
-  grid-column: 1 / -1;
+/*
+ * 計画カードの今の1件(#1524)。頭の札で誰の番かを書き、題名を1行、下に締切などを薄く並べる。
+ * 赤は「N日 動きなし」(7日から)の1か所だけ。前は詰まり・止まっている所・最後に動いた日がそれぞれ赤く、どこが問題か分からなかった
+ */
+.plan-cur {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 10px;
-  margin: -4px 0 6px;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: var(--fs-sm, var(--fs-xs));
+}
+.plan-turn,
+.plan-step-turn {
+  padding: 0 8px;
+  border-radius: 999px;
   font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.plan-turn.you,
+.plan-step-turn.you {
+  background: var(--me-bg);
+  color: var(--me-text);
+}
+.plan-turn.ai,
+.plan-step-turn.ai {
+  background: var(--ai-bg);
+  color: var(--ai-text);
+}
+.plan-turn.wait,
+.plan-step-turn.wait {
+  background: var(--surface-2);
   color: var(--text-2);
 }
-.plan-stuck {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  min-width: 0;
-}
-.plan-stuck-item.yours {
-  color: var(--accent);
-  font-weight: 600;
-}
-.plan-stuck-more {
+.plan-idle {
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
-.plan-moved.idle {
+.plan-idle.warn {
   color: var(--danger);
   font-weight: 600;
 }
-/* 今の詰まり(#1348): 計画の現在地の頭に出す。詰まりは太く、候補は薄く。つつきの1行は赤 */
-.plan-neck {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
+.plan-cur-line {
+  flex-basis: 100%;
   min-width: 0;
+}
+.plan-next-title.plan-cur-title {
   color: var(--text);
   font-weight: 600;
 }
-.plan-neck .link-btn {
+/* 今の1件が、人間が決めた今の詰まり(#1348)の時の印 */
+.plan-neck-mark {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.plan-meta {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.plan-meta .link-btn {
   margin-left: 0;
 }
-.plan-neck.cand {
-  color: var(--text-2);
-  font-weight: 400;
+.plan-after-pre {
+  color: var(--text-3);
 }
-.plan-neck-nudge {
-  color: var(--danger);
-  font-weight: 600;
-}
-.plan-neck-solved {
+.plan-step-cand,
+.plan-step-note {
+  font-size: var(--fs-xs);
   color: var(--text-2);
-  font-weight: 400;
 }
 .plan-step-neck {
   font-size: var(--fs-xs);
@@ -2102,6 +2133,7 @@ textarea.title-input {
   .plan-title {
     min-height: 32px;
   }
+  .plan-cur,
   .plan-next {
     grid-column: 1 / -1;
     margin-bottom: 6px;
@@ -2110,11 +2142,12 @@ textarea.title-input {
   .plan-next.after {
     grid-column: 1 / -1;
   }
-  /* 次とその次を詰めて読ませる */
-  .plan-next:has(+ .plan-next.after) {
+  /* 今の1件とその次を詰めて読ませる */
+  .plan-cur:has(+ .plan-next.after) {
     margin-bottom: 0;
   }
-  .plan-add-today {
+  .plan-add-today,
+  .plan-meta-act {
     min-height: 32px;
   }
 }
