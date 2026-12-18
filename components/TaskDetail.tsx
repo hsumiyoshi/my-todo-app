@@ -22,8 +22,8 @@ import CopyButton, { copyText } from "./CopyButton";
 import StepText from "./StepText";
 import { consultText } from "./consultText";
 import { PinIcon, togglePin } from "./PinList";
-import { TodayFlag } from "./TodayMark";
-import { todayKey, todayNoteOf } from "@/lib/todayMarkRules";
+import { TodayFlag, TodayStatusLine } from "./TodayMark";
+import { isTodayOn, todayKey, todayNoteOf } from "@/lib/todayMarkRules";
 import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks } from "./PhotoPicks";
 import { STEPS_LABEL, stepsPlain } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
@@ -238,15 +238,25 @@ const WISH_REPORT_MAX = 600;
  * 今日やりたい事と、今日の準備(#1478)。今日の旗が付き、一言がある時だけ出す。
  * 準備は下調べ(#458)の子タスク。開いている物、無ければいちばん新しい物を出す
  */
-function TodayWishBox({ task, prep }: { task: ApiTask; prep: PrepItem[] }) {
-  const note = todayNoteOf(task, todayKey());
-  if (!note) return null;
+function TodayWishBox({ task, prep, onStatus }: { task: ApiTask; prep: PrepItem[]; onStatus: (t: ApiTask) => void }) {
+  const day = todayKey();
+  const note = todayNoteOf(task, day);
+  // 今日の現況(#1531)。今日やりたい事が無くても、今日やるのタスクなら1行(か「＋ 現況」)を出す
+  if (!note) {
+    if (!isTodayOn(task, day)) return null;
+    return (
+      <div className="today-status-solo">
+        <TodayStatusLine task={task} day={day} onSaved={onStatus} />
+      </div>
+    );
+  }
   const p = prep.find((x) => !CLOSED_PREP.includes(x.status)) ?? prep[prep.length - 1] ?? null;
   const state = !p ? null : p.report ? (CLOSED_PREP.includes(p.status) ? "受け取った" : "準備できた") : CLOSED_PREP.includes(p.status) ? "報告なしで閉じた" : "AIが準備中";
   const body = p?.report?.replace(/^✅ 完了報告\n/, "") ?? "";
   return (
     <section className="today-wish-box" aria-label="今日やりたい事">
       <p className="today-wish">今日やりたい事: {note}</p>
+      <TodayStatusLine task={task} day={day} onSaved={onStatus} />
       {p && (
         <p className="today-prep">
           準備: {state}{" "}
@@ -1506,7 +1516,13 @@ export default function TaskDetail({
         />
       )}
       {/* 今日やりたい事と、今日の準備(#1478)。手を付ける時にすぐ見えるよう、題名のすぐ下に出す */}
-      {task && !work && <TodayWishBox task={task} prep={prep} />}
+      {task && !work && (
+        <TodayWishBox
+          task={task}
+          prep={prep}
+          onStatus={(t) => setTask((cur) => (cur ? { ...cur, todayStatus: t.todayStatus, todayStatusAt: t.todayStatusAt, todayStatusBy: t.todayStatusBy } : cur))}
+        />
+      )}
       {/* 手順(#666)。人間がやる動作を、題名のすぐ下に、番号つきで出す。AI が人間に渡すタスクには、必ず書かせる(lib/stepRules.ts)。
           手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
           直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い)。

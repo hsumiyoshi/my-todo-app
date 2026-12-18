@@ -18,6 +18,7 @@
  * - get_mind・propose_note・propose_judgment: 秘書長(#1336)の道具。定義はここに置き(一覧は1つ)、動かすのは lib/chat/chief.ts。
  *   クローンの表(lib/clone/store.ts)を読むため。store はここの題名の比べ方を読むので、ここから読むと輪になる
  * - propose_route・propose_order: 秘書長の振り分けと順番の札(#1348)。動かすのは lib/chat/chief.ts、当てるのは lib/chief/cards.ts
+ * - propose_status: 今日の現況(#1531)を書く札。今日やるのタスクだけ。押すと、秘書の名で1行を上書きする(直す札の1つ。kind は update)
  *
  * 道具の一覧は、話の途中で変えない(変えると、前の考えた跡とキャッシュが消える)。並びも名前の順で決める。
  * 一覧を変えた時は、次の話しかけで新しい話にする(lib/chat/turn.ts の promptHash)
@@ -53,6 +54,7 @@ import { nowLabel } from "./time";
 import { assertEstimateFits, blockText, parseSlot, slotBlock } from "./slot";
 import { bottleneckOfTask } from "../chief/bottleneck";
 import type { JudgmentCard, NoteCard, OrderCard, RouteCard } from "./store";
+import { isTodayOn, todayKey, todayStatusOf, TODAY_STATUS_MAX } from "../todayMarkRules";
 import { CHIEF_WHY_MAX, JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX, ORDER_ITEMS_MAX } from "../clone/chiefRules";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -91,6 +93,14 @@ export const ChangeInput = z.object({
   estimate_min: MINUTES.optional(),
   time: z.string().trim().min(1).max(20).optional(),
   comment: z.string().trim().min(1).max(2000).optional(),
+});
+/** 現況の札(#1531)。1行に揃えてから長さを見る(書く時と同じ決まり。lib/todayMark.ts) */
+export const StatusInput = z.object({
+  seq: z.number().int().positive(),
+  text: z
+    .string()
+    .transform((v) => v.replace(/\s+/g, " ").trim())
+    .pipe(z.string().min(1).max(TODAY_STATUS_MAX)),
 });
 export const EstimatesInput = z.object({
   items: z
@@ -384,6 +394,20 @@ export const CHAT_TOOLS = [
     },
   },
   {
+    name: "propose_status",
+    description: `今日の現況(今どこまで進んだか・何で止まっているか)を書く札を1枚、画面に出す(#1531)。今日やるに入っているタスクだけ。人間が押すと、ホームの今日やるの行に「秘書」の名で1行出る(前の現況は上書きで消える)。人間が「〇〇まで済んだ」「△△待ち」と進み具合を言った時に使う。${TODAY_STATUS_MAX}字まで。`,
+    strict: true,
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        seq: { type: "integer", description: "今日やるのタスクの番号(例: 1155)" },
+        text: { type: "string", description: `現況(${TODAY_STATUS_MAX}字まで。1行)。例: 2社から届いた。残りはC社だけ` },
+      },
+      required: ["seq", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "propose_task",
     description:
       "タスクの札を1枚、画面に出す。人間が札を押した時だけタスクになる(この道具ではタスクを作らない)。1つの用事に1枚。複数の用事なら、この道具を何回か呼ぶ。説明は必ず書く。同じ題名の札をこの話で出していたり、終わっていない同じ題名のタスクがあったりすると、断られる。",
@@ -667,6 +691,12 @@ function getTaskBySeq(seq: number, now: number): string {
   const aside = OPEN.includes(t.status) ? asideItems([t.id], now).get(t.id) : undefined;
   const out = [line(t, aliases, aside)];
   if (aside) out.push(`人間が「あとで」にしまっています(しまった ${nowLabel(new Date(aside.at))})。`);
+  // 今日やるのタスクなら、今日やりたい事と現況(#1531)も書く。現況の札を出す前に、今の文を確かめられる
+  const day = todayKey(new Date(now));
+  if (isTodayOn(t, day)) {
+    const st = todayStatusOf(t, day);
+    out.push(`今日やるに入っています。${t.todayNote ? `今日やりたい事: ${clip(t.todayNote, 120)}。` : ""}現況: ${st ? `${st.text}(${nowLabel(new Date(st.at))})` : "まだありません"}`);
+  }
   if (t.description) out.push(`説明:\n${clip(t.description, 1500)}`);
   if (t.acceptance) out.push(`終わりの条件: ${clip(t.acceptance, 300)}`);
   const comments = getDb().all<{ actor: string; detail: string | null; created_at: string }>(
@@ -742,6 +772,35 @@ export async function runChatTool(name: string, input: unknown, ctx: ToolContext
   }
 }
 
+/**
+ * 現況の札(#1531)。今日やるのタスクだけに出す。今の現況と同じ文なら断る。
+ * 札は直す札の形(行は today_status の1つ)で残し、押した時に秘書の名で書く(lib/chat/store.ts の applyChange)
+ */
+function proposeStatus(input: unknown, ctx: ToolContext): ToolOutcome {
+  const p = StatusInput.safeParse(input);
+  if (!p.success) {
+    return { content: `現況の札を出せませんでした。現況は1〜${TODAY_STATUS_MAX}字の1行で書きます(${p.error.issues.map((i) => i.path.join(".")).join(", ")})。`, isError: true };
+  }
+  const task = listTasks({ q: `#${p.data.seq}` }).find((x) => x.seq === p.data.seq);
+  if (!task) return { content: `#${p.data.seq} のタスクは見つかりませんでした。`, isError: true };
+  const day = todayKey(new Date(ctx.now ?? Date.now()));
+  if (!isTodayOn(task, day)) {
+    return { content: `#${task.seq} は今日やるに入っていないので、現況は書けません。今日やるの旗は、人間がタスクの画面で付けます。`, isError: true };
+  }
+  const cur = todayStatusOf(task, day)?.text ?? null;
+  if (cur === p.data.text) return { content: `#${task.seq} の現況は、もう同じ文です。札は出しません。`, isError: true };
+  const change: ChangeProposal = {
+    taskId: task.id,
+    seq: task.seq ?? 0,
+    title: task.title,
+    lines: [{ field: "today_status", label: "現況", from: cur, to: p.data.text, fromText: cur ?? "なし", toText: p.data.text }],
+    comment: null,
+  };
+  const dup = duplicateOfChange(change, ctx);
+  if (dup) return { content: dup, isError: true };
+  return { content: `#${task.seq} の現況を書く札を出しました(${p.data.text})。人間が押すと、今日やるの行に出ます。まだ書いていません。`, isError: false, change };
+}
+
 async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   if (name === "propose_task") {
     const p = ProposeInput.safeParse(input);
@@ -787,6 +846,7 @@ async function runOne(name: string, input: unknown, ctx: ToolContext): Promise<T
     const what = [...change.lines.map((l) => `${l.label}: ${l.fromText} → ${l.toText}`), change.comment ? "コメントを足す" : null].filter(Boolean).join("、");
     return { content: `#${task.seq} を直す札を出しました(${what})。人間が押すと直ります。まだ直していません。`, isError: false, change };
   }
+  if (name === "propose_status") return proposeStatus(input, ctx);
   if (name === "propose_estimates") return proposeEstimates(input, ctx);
   if (name === "propose_skill") {
     const p = SkillProposeInput.safeParse(input);

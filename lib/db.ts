@@ -606,7 +606,8 @@ function createDb(): DB {
   // AI のモデルと effort(#1061)
   // タスクのしおり(#1122 の B)
   // 今日やるの旗(#1477)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by", "today_on", "today_at", "today_note"]) {
+  // 今日の現況(#1531)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by", "today_on", "today_at", "today_note", "today_status", "today_status_at", "today_status_by"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }

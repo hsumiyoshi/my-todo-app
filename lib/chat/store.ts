@@ -27,6 +27,8 @@ import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote
 import { findSkill, saveSkillByName, type Skill } from "./skills";
 import { movesToTodo } from "@/components/handOver";
 import { assertEstimateFits, blockText, parseSlot, SLOT_NONE, slotBlock, stretchBlock } from "./slot";
+import { setTodayStatus } from "../todayMark";
+import { CLONE_ACTOR } from "../clone/outcome";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
@@ -258,7 +260,8 @@ export interface ChangeRequest {
 
 /** 札に出す変更の1行。from は札を出した時の値(押す前に人間が見比べる) */
 export interface ChangeLine {
-  field: "title" | "status" | "scheduled_date" | "due_date" | "assignee" | "time_block" | "estimate_min";
+  /** today_status は、現況の札(propose_status。#1531)の行。押すと秘書の名で現況を書く */
+  field: "title" | "status" | "scheduled_date" | "due_date" | "assignee" | "time_block" | "estimate_min" | "today_status";
   label: string;
   from: string | null;
   to: string;
@@ -400,6 +403,9 @@ export function applyChange(id: number, now = new Date()): Task {
       patch.status = "todo";
     let task = current;
     if (Object.keys(patch).length) task = updateTask(current.id, patch, "human") ?? current;
+    // 現況の札(#1531)。文は秘書が書いた物なので、書いた人は秘書にする(人間の書き込みと取り違えない)。
+    // 押す前に朝4時を越えたり、今日やるから外れたりしていれば、断る
+    for (const l of lines ?? []) if (l.field === "today_status") setTodayStatus(current.id, l.to, CLONE_ACTOR, now);
     if (p.description) addComment(current.id, p.description, "human");
     db.run(sql`UPDATE chat_proposals SET applied_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
     return getTask(current.id) ?? task;

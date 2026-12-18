@@ -233,11 +233,12 @@ test("話しかけ: 人間の発言の頭に【アプリ】の今の日時を付
       "propose_order",
       "propose_route",
       "propose_skill",
+      "propose_status",
       "propose_task",
       "search_tasks",
       "search_voice",
     ],
-    "名前の順(毎回同じ並び。#1336 で秘書長の道具を3つ、#1348 で振り分けと順番の札を2つ足した)"
+    "名前の順(毎回同じ並び。#1336 で秘書長の道具を3つ、#1348 で振り分けと順番の札を2つ、#1531 で現況の札を足した)"
   );
   assert.equal(p.messages.length, 1);
   assert.equal(p.messages[0].content[0].text, "【アプリ】今は 2026-12-06(日) 21:30 です。");

@@ -149,6 +149,44 @@ export function fmtMinutes(m: number): string {
 /** 今日やりたい事(#1478)の長さ。1行で書く一言 */
 export const TODAY_NOTE_MAX = 120;
 
+/** 今日の現況(#1531)の長さ。スマホの今日やるの行で、1行か2行に収まる */
+export const TODAY_STATUS_MAX = 60;
+
+/** 今日の現況。書いた文・書いた人(actor)・時刻 */
+export interface TodayStatus {
+  text: string;
+  by: string;
+  at: string;
+}
+
+/**
+ * 今日の現況(#1531)。今日の旗が付いていて、今日(朝4時の区切りで同じ日)に書いた物だけを返す。
+ * 前の日の現況は、旗を付け直しても出さない(今日やりたい事と同じく、朝4時に消える。人間が A を選んだ。質問675)
+ */
+export function todayStatusOf(
+  t: TodayFields & { todayStatus?: string | null; todayStatusAt?: string | null; todayStatusBy?: string | null },
+  day: string
+): TodayStatus | null {
+  if (!isTodayOn(t, day) || !t.todayStatus || !t.todayStatusAt) return null;
+  if (todayKey(new Date(t.todayStatusAt)) !== day) return null;
+  return { text: t.todayStatus, by: t.todayStatusBy ?? "unknown", at: t.todayStatusAt };
+}
+
+/** AI への決まりの1文(#1531)。作業指示書と get_task に添える */
+export const TODAY_STATUS_RULE = `報告・コメントを書く時は、today_status に現況の1行(今どこまで進んだか。${TODAY_STATUS_MAX}字まで)も添える。人間のホームの今日やるの行に出る`;
+
+/**
+ * AI に見せる今日やるの様子(#1531)。今日の旗が無ければ null。
+ * AI は、これで今日やるのタスクだと知り、報告・コメントと一緒に現況を書き直す
+ */
+export function todayForAi(
+  t: TodayFields & { todayNote?: string | null; todayStatus?: string | null; todayStatusAt?: string | null; todayStatusBy?: string | null },
+  day: string
+): { note: string | null; status: TodayStatus | null; rule: string } | null {
+  if (!isTodayOn(t, day)) return null;
+  return { note: todayNoteOf(t, day), status: todayStatusOf(t, day), rule: TODAY_STATUS_RULE };
+}
+
 /** 今日やりたい事。旗の日だけ効く(前の日の一言は、無い物として扱う) */
 export function todayNoteOf(t: TodayFields & { todayNote?: string | null }, day: string): string | null {
   return isTodayOn(t, day) && t.todayNote ? t.todayNote : null;

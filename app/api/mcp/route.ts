@@ -67,6 +67,8 @@ import { registerItemTools } from "@/lib/items/mcp";
 import { registerGlossaryTools } from "@/lib/glossary/mcp";
 import { sessionGlossary } from "@/lib/glossary/store";
 import { planKeyFor, setPlanNote } from "@/lib/planNotes";
+import { todayStatusFromAi } from "@/lib/todayMark";
+import { todayForAi, todayKey } from "@/lib/todayMarkRules";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 import { REPORT_RULES_BRIEF, reportProblems, reportRejection } from "@/lib/reportRules";
@@ -74,6 +76,10 @@ import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
+
+/** 今日の現況(#1531)の欄の説明。add_comment と complete_task で同じ */
+const TODAY_STATUS_HELP =
+  "今日の現況(#1531)。このタスクが今日やるに入っている時、人間のホームの「今日やる」の行(と、タスクの窓)に出す1行。今どこまで進んだか・何で止まっているかを、60字までで書く(例「2社から届いた。残りはC社だけ」)。書くたびに前の現況を上書きする。今日やるのタスクに報告・コメントを書く時は、これも書き直す。今日やるに入っていない時は書かれない(報告・コメントはそのまま残る)。空文字で消す";
 
 const actorStore = new AsyncLocalStorage<Actor>();
 
@@ -346,8 +352,11 @@ const handler = createMcpHandler(
         if (!task) return fail(new Error("not found"));
         // コメントを全部返すので、読んだとする(#879)
         markRead([task.id], currentActor());
+        // 今日やるのタスクなら、今日やりたい事・現況・書き方を添える(#1531)
+        const today = todayForAi(task, todayKey());
         return ok({
           task,
+          ...(today ? { today } : {}),
           questions: questionsForTask(id),
           activity: getTaskActivity(id),
           deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
@@ -450,9 +459,10 @@ const handler = createMcpHandler(
             .string()
             .describe(`完了報告(必須): 頭に「何の話か」、どこかに「あなたの分」を書く(無いと受け付けない)。何をした・受け入れ条件を満たした根拠。${MD_HELP}`),
           actualMin: z.number().int().optional(),
+          today_status: z.string().optional().describe(TODAY_STATUS_HELP),
         },
       },
-      async ({ id, report, actualMin }) => {
+      async ({ id, report, actualMin, today_status }) => {
         try {
           // 報告の形(#653)。足りない所があれば、台帳に書かずに返す。AI は書き直して、もう一度呼ぶ
           const problems = reportProblems(report);
@@ -460,6 +470,8 @@ const handler = createMcpHandler(
           const me = writer();
           const result = completeTask(id, report, me, { actualMin });
           if (!result) return fail(new Error("not found"));
+          // 今日の現況(#1531)。報告と一緒に書き直す。書けなかった時は訳を、添え忘れた時は頼む一言を返す
+          const statusNote = todayStatusFromAi(result.task.id, today_status, me);
           // このタスクに結び付いた、自分の家族が足したブックマーク(#1018)。その場で状態を書き直させる
           const linked = bookmarksForTask(result.task.id, me);
           return ok({
@@ -472,6 +484,7 @@ const handler = createMcpHandler(
                     "このタスクに結び付いたブックマークです。ページを直した・作業で状態が変わったなら、bookmark_update で state(と、ページを直した日 page_updated_on)を今の物に書き直してください。今も同じなら、同じ文で書き直すと書いた日が進みます",
                 }
               : {}),
+            ...(statusNote ? { todayStatusNote: statusNote } : {}),
             // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
             ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
             ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
@@ -1009,18 +1022,25 @@ const handler = createMcpHandler(
       {
         description:
           "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(昼も夜も同じ。#646)。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。30分遅れると困る知らせは、add_comment でなく alert_human で出す(コメントの通知はまとめられ、アプリが開いていると届かない。#877)。最後に読んだ後(start_session がそのタスクの人間の発言を返した時・get_task・get_briefing)に人間のコメントが届いていると、書かずに断り、届いたコメントを返す(#879。AI のコメントは人間への返事に数えるので、読まずに別の件を書くと、人間のコメントが未応答の欄から消えていた)。読んで、答えも含めて書き直す。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
-        inputSchema: { id: z.string(), text: z.string().describe(`コメントの文。${MD_HELP}`) },
+        inputSchema: {
+          id: z.string(),
+          text: z.string().describe(`コメントの文。${MD_HELP}`),
+          today_status: z.string().optional().describe(TODAY_STATUS_HELP),
+        },
       },
-      async ({ id, text }) => {
+      async ({ id, text, today_status }) => {
         try {
           const before = getTask(id);
           // 最後に読んだ後に届いた人間のコメントがあれば、断って見せる(#879)
           if (!addComment(id, text, writer(), undefined, { requireRead: true })) return fail(new Error("not found"));
+          // 今日の現況(#1531)。書けなかった時は訳を、今日やるのタスクに添え忘れた時は頼む一言を返す(コメントは残っている)
+          const statusNote = todayStatusFromAi(id, today_status, writer());
+          const skippedNote = statusNote ? { todayStatusNote: statusNote } : {};
           // ほかのAIの占有中に書いた物は、申し送りとして記録した(#275)
           if (before?.claimedBy && before.claimedBy !== writer() && claimActive(before)) {
-            return ok({ ok: true, note: `${before.claimedBy} が作業占有中なので、申し送りとして記録しました。占有しているAIの start_session に届きます(人間への返事には数えません)` });
+            return ok({ ok: true, note: `${before.claimedBy} が作業占有中なので、申し送りとして記録しました。占有しているAIの start_session に届きます(人間への返事には数えません)`, ...skippedNote });
           }
-          return ok({ ok: true });
+          return ok({ ok: true, ...skippedNote });
         } catch (err) {
           return fail(err);
         }

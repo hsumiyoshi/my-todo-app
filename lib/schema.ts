@@ -66,6 +66,13 @@ export const tasks = sqliteTable("tasks", {
   /** 今日やりたい事(#1478)。今日やるの物に人間が書く一言。旗の日だけ効く(前の日の物は読む時に無い物として扱う) */
   todayNote: text("today_note"),
   /**
+   * 今日の現況(#1531)。今日やるの物の「今どこまで進んだか」の1行。人間・各 AI・秘書が書き、書くたびに上書きする。
+   * 書いた人(actor)と時刻を持つ。今日の旗が付いていて、今日書いた物だけが効く(朝4時に消える。lib/todayMarkRules.ts)
+   */
+  todayStatus: text("today_status"),
+  todayStatusAt: text("today_status_at"),
+  todayStatusBy: text("today_status_by"),
+  /**
    * 期間の印(#737)。予定日を始まり、締切を終わりとする、日をまたぐタスク(2週間の取り組み・会議の期間など)。
    * 期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す(lib/span.ts)
    */

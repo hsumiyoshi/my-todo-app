@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { ValidationError } from "@/lib/tasks";
-import { clearTodayNos, requestTodayPrep, setTodayNote, todayTasks } from "@/lib/todayMark";
+import { clearTodayNos, requestTodayPrep, setTodayNote, setTodayStatus, todayTasks } from "@/lib/todayMark";
 import { todayKey } from "@/lib/todayMarkRules";
 import { getFrameSettings } from "@/lib/frames";
 
@@ -23,7 +23,8 @@ export async function GET(req: NextRequest) {
 /**
  * { clearNumbers: true } で、その日の番号を全部外す(旗は残す)。
  * { note: { id, text } } で今日やりたい事を書く(メモだけ。空で消す。#1478)。
- * { prep: { id, text, assigneeId? } } で今日やりたい事を書き、AI に今日の準備を頼む(下調べ #458 の子タスク)
+ * { prep: { id, text, assigneeId? } } で今日やりたい事を書き、AI に今日の準備を頼む(下調べ #458 の子タスク)。
+ * { status: { id, text } } で今日の現況を書く(上書き。空で消す。#1531)。AI は MCP の add_comment・complete_task の today_status で書く
  */
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
@@ -40,13 +41,18 @@ export async function POST(req: NextRequest) {
       const task = setTodayNote(note.id, note.text, actor);
       return task ? NextResponse.json({ task }) : NextResponse.json({ error: "not found" }, { status: 404 });
     }
+    const status = target(body?.status);
+    if (status) {
+      const task = setTodayStatus(status.id, status.text, actor);
+      return task ? NextResponse.json({ task }) : NextResponse.json({ error: "not found" }, { status: 404 });
+    }
     const prep = target(body?.prep);
     if (prep) {
       if (prep.assigneeId !== undefined && typeof prep.assigneeId !== "string") return NextResponse.json({ error: "assigneeId は文字で送ってください" }, { status: 400 });
       const res = requestTodayPrep(prep.id, prep.text, actor, prep.assigneeId as string | undefined);
       return res ? NextResponse.json(res, { status: res.created ? 201 : 200 }) : NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    return NextResponse.json({ error: "clearNumbers・note・prep のどれかを送ってください" }, { status: 400 });
+    return NextResponse.json({ error: "clearNumbers・note・status・prep のどれかを送ってください" }, { status: 400 });
   } catch (e) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
