@@ -1,5 +1,7 @@
 import { chromium } from "playwright-core";
 // #1122 の C: 計画の現在地。ホームの「走っている計画」に、止まっている段(誰の何を待っているか)と、最後に動いた日を出す。
+// #1524 で、カードは「今の1件」と「その次」になった。止まっている段は、頭の札(「管理会社の返事待ち」)で分かる。
+// 動きなしの札は、今日動いた計画には出さない。
 // scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -36,18 +38,24 @@ try {
     for (let i = await more.count(); i > 0; i--) await more.first().click();
     const title = strip.locator(".plan-title", { hasText: "PN1122 引っ越しの準備" });
     check(`${label}: the plan is listed`, await title.waitFor({ timeout: 5_000 }).then(() => true, () => false));
-    // 計画の行の後ろにある、現在地の行
-    const now = title.locator("xpath=following-sibling::span[contains(@class,'plan-now')][1]");
+    // 計画の行の後ろにある、今の1件(#1524)
+    const now = title.locator("xpath=following-sibling::span[contains(@class,'plan-cur')][1]");
     const text = (await now.textContent().catch(() => "")) ?? "";
-    check(`${label}: it shows where the plan is stuck and on whom`, text.includes("止まっている所") && text.includes("管理会社に聞く") && text.includes("管理会社の返事待ち"), text);
-    check(`${label}: it shows when the plan last moved`, text.includes("最後に動いた: 今日"), text);
+    check(`${label}: it shows where the plan is stuck and on whom`, text.startsWith("管理会社の返事待ち") && text.includes("管理会社に聞く"), text);
+    check(`${label}: a plan that moved today shows no idle tag`, !text.includes("動きなし") && (await now.locator(".plan-idle").count()) === 0, text);
+    const after = (await title.locator("xpath=following-sibling::span[contains(@class,'plan-next')][1]").textContent().catch(() => "")) ?? "";
+    check(`${label}: the next step follows once`, after.startsWith("その次: PN1122 荷物を減らす") && !text.includes("荷物を減らす"), after);
     const fits = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     check(`${label}: no sideways scroll`, fits);
     await now.scrollIntoViewIfNeeded().catch(() => {});
     await p.screenshot({ path: `${SP}/pn1122-${label}.png` });
-    // 止まっている段を押すと開く
-    // 頭に今の詰まりの候補(#1348)も同じ段で出るので、止まっている所の段を押す
-    await now.locator(".plan-stuck .plan-next-title", { hasText: "管理会社に聞く" }).click();
+    // 段の一覧を開くと、止まっている段に誰の番かが付く(#1524)
+    await title.click();
+    const stepRow = strip.locator(".plan-steps .plan-step", { hasText: "PN1122 管理会社に聞く" });
+    check(`${label}: the step list marks the waiting step`, ((await stepRow.locator(".plan-step-turn").textContent().catch(() => "")) ?? "") === "管理会社の返事待ち");
+    await title.click();
+    // 今の1件を押すと開く
+    await now.locator(".plan-cur-title", { hasText: "管理会社に聞く" }).click();
     check(`${label}: clicking the stuck step opens it`, await p.locator(".task-modal").waitFor({ timeout: 5_000 }).then(() => true, () => false));
     await ctx.close();
   }

@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 // #878: ホームの「走っている計画」で、計画ごとに「次」と「その次」を出す。
+// #1524 で、カードは「今の1件」(頭に誰の番かの札)と「その次」の2つになった。同じタスクは1回だけ出す。
 // #1483 の D で、計画は目標の欄のテーマの行の下に入った(テーマごとに2つまで。残りは「ほかの計画 n件」)。
 // 次の段は「⚑ 今日やる」で、今日やるへ上げられる(#1477。前は今日の3つへ入れた)。入っている物は増やさない。
 // スマホの幅でも横にはみ出さない。scripts/e2e/run.sh から起動する
@@ -62,18 +63,18 @@ const planRow = async (p, name) => {
   }
   return title;
 };
-/** 計画の題名の後に続く「次」「その次」の行(grid の中で、行は兄弟として並ぶ) */
+/** 計画の題名の後に続く「今の1件」「その次」の行(grid の中で、行は兄弟として並ぶ) */
 const linesOf = (p, name) =>
   p.evaluate((n) => {
     const t = [...document.querySelectorAll(".plans-list .plan-title")].find((el) => el.textContent.includes(n));
     const out = [];
     for (let el = t?.nextElementSibling; el && !el.classList.contains("plan-title"); el = el.nextElementSibling)
-      if (el.classList.contains("plan-next")) out.push(el.textContent.replace(/\s+/g, " ").trim());
+      if (el.classList.contains("plan-cur") || el.classList.contains("plan-next")) out.push(el.textContent.replace(/\s+/g, " ").trim());
     return out;
   }, name);
 const addToday = async (p, name) => {
   await planRow(p, name);
-  const btn = p.locator(".plans-list .plan-next", { hasText: name.replace("計画", "") }).getByRole("button", { name: "⚑ 今日やる" });
+  const btn = p.locator(".plans-list .plan-cur", { hasText: name.replace("計画", "") }).getByRole("button", { name: "⚑ 今日やる" });
   return btn;
 };
 // 題名の頭のタスクの番号(#37 など)は外して比べる
@@ -91,12 +92,13 @@ try {
   const folded = (await p.locator(".goals-card .plan-more button").allTextContents()).reduce((n, t) => n + Number(t.match(/(\d+)件/)?.[1] ?? 0), 0);
   check("1 テーマごとに2つまで。残りは「ほかの計画」", shown + folded === plans.length, `${shown}+${folded}/${plans.length}`);
 
-  // 2. 次とその次。AI の次の段には「今日やる」を出さない
+  // 2. 今の1件とその次(#1524)。頭の札で誰の番か。AI の段には「今日やる」を出さない
   await planRow(p, "NP878 計画甲");
   const kl = await linesOf(p, "NP878 計画甲");
-  check("2 甲: 次とその次", kl.length === 2 && kl[0].startsWith("次: NP878 甲の一") && kl[0].includes("自分") && kl[0].includes("今日やる") && kl[1].startsWith("その次: NP878 甲の二"), JSON.stringify(kl));
+  check("2 甲: 今の1件とその次", kl.length === 2 && kl[0].startsWith("あなたがやる") && kl[0].includes("NP878 甲の一") && kl[0].includes("今日やる") && kl[1].startsWith("その次: NP878 甲の二"), JSON.stringify(kl));
+  check("2 甲: 同じタスクは1回だけ", kl.join(" ").split("甲の一").length === 2 && kl.join(" ").split("甲の二").length === 2, JSON.stringify(kl));
   const ol = await linesOf(p, "NP878 計画乙");
-  check("2 乙: 次は事業AI・今日やるは無い", ol[0]?.includes("事業AI") && !ol[0]?.includes("今日やる") && ol[1]?.startsWith("その次: NP878 乙の二"), JSON.stringify(ol));
+  check("2 乙: 頭の札は事業AI の番・今日やるは無い", ol[0]?.startsWith("事業AI の番") && ol[0]?.includes("NP878 乙の一") && !ol[0]?.includes("今日やる") && ol[1]?.startsWith("その次: NP878 乙の二"), JSON.stringify(ol));
 
   // 3. 「⚑ 今日やる」で、次の段が今日やるに上がる。押した順に並ぶ
   await (await addToday(p, "NP878 計画甲")).click();
@@ -121,7 +123,7 @@ try {
   const wide = await m.p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("6 スマホで横にはみ出さない", wide <= 0, String(wide));
   const ml = await linesOf(m.p, "NP878 計画甲");
-  check("6 スマホでも次とその次", ml.length === 2, JSON.stringify(ml));
+  check("6 スマホでも今の1件とその次", ml.length === 2, JSON.stringify(ml));
   // 題名の列が細らない(その次を3つ目の列に置くと、題名が1文字ずつの縦書きになった)
   const tw = await m.p.locator(".plans-list .plan-title", { hasText: "NP878 計画甲" }).evaluate((el) => el.getBoundingClientRect().width);
   check("6 スマホで題名の列が細らない", tw > 150, String(tw));

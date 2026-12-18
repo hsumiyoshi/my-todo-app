@@ -29,6 +29,7 @@ type Row = Pick<
   | "recur"
   | "recurFrom"
   | "reportedAt"
+  | "reportedBy"
   | "waitingFor"
   | "updatedAt"
 >;
@@ -67,6 +68,9 @@ export interface PlanStep {
   waitingOn: WaitingOn | null;
   /** 他者待ちの時の、待っている相手 */
   waitingFor: string | null;
+  /** 報告待ちの時の、報告した時刻と報告した AI(#1524。計画カードに「事業AI が今日報告」と出す)。報告待ちでなければ null */
+  reportedAt: string | null;
+  reportedBy: string | null;
 }
 
 export interface RunningPlan {
@@ -109,6 +113,7 @@ const columns = {
   recur: tasks.recur,
   recurFrom: tasks.recurFrom,
   reportedAt: tasks.reportedAt,
+  reportedBy: tasks.reportedBy,
   waitingFor: tasks.waitingFor,
   updatedAt: tasks.updatedAt,
 };
@@ -170,6 +175,8 @@ function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[
     }),
     waitingOn: waitingOnOf(n),
     waitingFor: waitingOnOf(n) === "other" ? n.waitingFor : null,
+    reportedAt: waitingOnOf(n) === "report" ? n.reportedAt : null,
+    reportedBy: waitingOnOf(n) === "report" ? n.reportedBy : null,
   }));
   for (const s of steps) s.blocked = s.openPrereqs.length > 0;
   const open = steps.filter((s) => !isDone(s.status));

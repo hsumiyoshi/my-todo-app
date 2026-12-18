@@ -190,21 +190,26 @@ try {
   const p = await pc.newPage();
   p.on("pageerror", (e) => errors.push(`PC: ${String(e)}`));
 
-  // 1. ホームの計画の行: 詰まりの候補を1回押して決める
+  // 1. ホームの計画の行: 段の一覧で、詰まりの候補を1回押して決める(#1524 で、カードから段の一覧へ移した)
   await p.goto(`${B}/`);
   const strip = await openPlans(p);
   const moveRow = strip.locator(".plan-row", { hasText: "CB1348 引っ越し" });
-  const cand = moveRow.locator(".plan-neck.cand");
-  await cand.waitFor({ timeout: 10_000 });
-  check("1. 候補の1行(詰まりの候補: #番号 題名)", ((await cand.textContent()) ?? "").includes(`詰まりの候補:#${moveA.seq} 書類を集める`), await cand.textContent());
-  await cand.getByRole("button", { name: "これが詰まり" }).click();
+  check("1. カードには候補の行もボタンも出さない", (await moveRow.locator(".plan-cur").textContent().catch(() => ""))?.includes("書類を集める") && (await moveRow.getByRole("button", { name: /これが詰まり|詰まりにする/ }).count()) === 0);
+  await moveRow.locator(".plan-title").click();
+  const candStep = moveRow.locator(".plan-steps .plan-step", { hasText: "書類を集める" });
+  await candStep.waitFor({ timeout: 10_000 });
+  check("1. 段の一覧で、候補の段に「詰まりの候補」の印", ((await candStep.locator(".plan-step-cand").textContent().catch(() => "")) ?? "") === "詰まりの候補");
+  await candStep.getByRole("button", { name: "詰まりにする" }).click();
   await waitFor(() => neckOf(moveA.id));
-  check("1. 「これが詰まり」で今の詰まりになる", !!neckOf(moveA.id));
-  const neck = moveRow.locator(".plan-neck:not(.cand)");
+  check("1. 「詰まりにする」で今の詰まりになる", !!neckOf(moveA.id));
+  const neck = moveRow.locator(".plan-cur", { has: p.locator(".plan-neck-mark") });
   await neck.waitFor({ timeout: 10_000 });
-  check("1. 行の頭に「詰まり: #番号 題名」", ((await neck.textContent()) ?? "").startsWith(`詰まり:#${moveA.seq} 書類を集める`), await neck.textContent());
+  check("1. 今の1件が詰まりの段になり、題名の横に「詰まり」の印", ((await neck.locator(".plan-cur-title").textContent()) ?? "").includes("書類を集める") && (await neck.locator(".plan-neck-mark").textContent()) === "詰まり", await neck.textContent());
+  check("1. 段の一覧に「今の詰まり」と「外す」", (await candStep.locator(".plan-step-neck-mark").textContent().catch(() => "")) === "今の詰まり" && (await candStep.getByRole("button", { name: "外す" }).count()) === 1);
+  await moveRow.locator(".plan-title").click();
   const estRow = strip.locator(".plan-row", { hasText: "CB1348 見積もり" });
-  check("1. ほかの計画の詰まりも出る", ((await estRow.locator(".plan-neck").textContent()) ?? "").includes(`#${estA.seq} 見積もりを集める`));
+  const estCur = estRow.locator(".plan-cur");
+  check("1. ほかの計画の詰まりも出る", ((await estCur.textContent()) ?? "").includes("見積もりを集める") && (await estCur.locator(".plan-neck-mark").count()) === 1);
   check("PC: ホームは横に動かない", (await noOverflow(p)) <= 0);
   await moveRow.scrollIntoViewIfNeeded();
   await p.screenshot({ path: `${SP}/cb1348-plans-PC.png` });
@@ -236,8 +241,10 @@ try {
   await p.reload();
   await openPlans(p);
   await neck.waitFor({ timeout: 15_000 });
-  await neck.locator(".plan-neck-nudge").waitFor({ timeout: 10_000 }).catch(() => {});
-  check("3. 計画の行に「止まって N日・資料が無い」", ((await neck.locator(".plan-neck-nudge").textContent()) ?? "").includes("資料が無い"), await neck.textContent());
+  await neck.locator(".plan-lack").waitFor({ timeout: 10_000 }).catch(() => {});
+  // 止まった日数は「N日 動きなし」に出るので、つつきの1行からは足りない物だけを出す(#1524)
+  check("3. 計画の行に「資料が無い」", ((await neck.locator(".plan-lack").textContent()) ?? "") === "資料が無い", await neck.textContent());
+  check("3. 赤い札は出さない(7日動いていない計画だけ赤)", (await neck.locator(".plan-idle.warn").count()) === 0, await neck.textContent());
   await p.screenshot({ path: `${SP}/cb1348-home-nudge-PC.png` });
 
   // 4. 2回目のつつき → 家族の事は「家族に聞く」の札。ほかは提案の回(Claude API)で札
@@ -261,7 +268,7 @@ try {
   // 5. 受付の窓: 提案の札(「今の詰まりへの提案」)・振り分けと順番の札
   await p.goto(`${B}/`);
   await openPlans(p);
-  await estRow.locator(".plan-neck").waitFor({ timeout: 15_000 });
+  await estRow.locator(".plan-neck-mark").waitFor({ timeout: 15_000 });
   const toProposal = estRow.getByRole("button", { name: "秘書の提案" });
   check("5. 計画の行に「秘書の提案」", (await toProposal.count()) === 1);
   await toProposal.click();
@@ -379,11 +386,11 @@ try {
   m.on("pageerror", (e) => errors.push(`phone: ${String(e)}`));
   await m.goto(`${B}/`);
   const mStrip = await openPlans(m);
-  const mNeck = mStrip.locator(".plan-row", { hasText: "CB1348 引っ越し" }).locator(".plan-neck");
+  const mNeck = mStrip.locator(".plan-row", { hasText: "CB1348 引っ越し" }).locator(".plan-cur");
   await mNeck.waitFor({ timeout: 10_000 });
   check("7. スマホのホームは横に動かない", (await noOverflow(m)) <= 0);
-  const neckInside = await mStrip.evaluate((el) => [...el.querySelectorAll(".plan-neck, .plan-neck button")].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5));
-  check("7. 詰まりの1行とボタンは画面の中", neckInside);
+  const neckInside = await mStrip.evaluate((el) => [...el.querySelectorAll(".plan-cur, .plan-cur button, .plan-cur span")].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5));
+  check("7. 今の1件とボタンは画面の中", neckInside);
   await mNeck.scrollIntoViewIfNeeded();
   await m.screenshot({ path: `${SP}/cb1348-plans-phone.png` });
   const fab = m.locator(".chat-fab");
