@@ -32,6 +32,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
 import { setChiefAskCount } from "./chiefAsks";
 import { setSecretaryName, useSecretaryName } from "./secretaryName";
+import { textWithSkill } from "@/lib/chat/skillInsert";
 
 /** サーバーの ChatItem と同じ形(lib/chat/store.ts) */
 interface TaskRef {
@@ -270,6 +271,20 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     setText(v);
     writeDraft(v);
   };
+  // 頼みのボタン(#1547)。書く欄の頭に名前を入れて止まる。続けて中身を貼って送る(lib/chat/skillInsert.ts)
+  const composeRef = useRef<HTMLTextAreaElement>(null);
+  const putSkill = (skillName: string) => {
+    const next = textWithSkill(text, skillName, (state?.skills ?? []).map((s) => s.name));
+    changeText(next);
+    // 指を書く欄に移し、文の終わりに置く(押した時の長さでなく、今の欄の終わり。押してすぐ書き始めても、文が入れ替わらない)
+    requestAnimationFrame(() => {
+      const el = composeRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    });
+  };
 
   const load = useCallback(async () => {
     try {
@@ -309,11 +324,10 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   };
 
-  /** skillName を渡すと、頼みの名前だけを送る(#1225)。書きかけの文と写真は残す */
-  const send = async (skillName?: string) => {
-    const t = skillName ?? text.trim();
-    const photos = skillName ? 0 : picks.items.length;
-    if ((!t && !photos) || sending || (!skillName && (picks.busy || picks.over))) return;
+  const send = async () => {
+    const t = text.trim();
+    const photos = picks.items.length;
+    if ((!t && !photos) || sending || picks.busy || picks.over) return;
     setSending(true);
     setPendingText([t, photos ? `(写真 ${picks.count}枚)` : ""].filter(Boolean).join("\n"));
     setLiveText("");
@@ -337,10 +351,8 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
         throw new Error(data.error ?? `送れませんでした(${res.status})`);
       }
       accepted = true;
-      if (!skillName) {
-        changeText("");
-        picks.clear();
-      }
+      changeText("");
+      picks.clear();
       await readEvents(res, (type, d) => {
         if (type === "delta") {
           setLiveText((s) => s + String(d.text ?? ""));
@@ -576,7 +588,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       <div className="ai-chat-compose">
         {stopped && <div className="ai-chat-notice">今月の上限({state?.spend.cap}ドル)に近いので止めています。来月の1日に戻ります。自分の発言をタスクにする事はできます</div>}
         {skills.length > 0 && (
-          <div className="ai-chat-skill-chips" role="group" aria-label="登録した頼み(押すと名前を送る)">
+          <div className="ai-chat-skill-chips" role="group" aria-label="登録した頼み(押すと書く欄に名前を入れる)">
             {skills.map((sk) => (
               <button
                 key={sk.id}
@@ -584,7 +596,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
                 className="ai-chat-skill-chip"
                 disabled={!canTalk}
                 title={sk.steps}
-                onClick={() => void send(sk.name)}
+                onClick={() => putSkill(sk.name)}
                 onPointerDown={(e) => e.preventDefault()}
               >
                 {sk.name}
@@ -594,6 +606,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
         )}
         <PhotoThumbs picks={picks} />
         <AutoTextarea
+          ref={composeRef}
           value={text}
           onChange={(e) => changeText(e.target.value)}
           onPaste={(e) => pastePhotos(e, picks)}
