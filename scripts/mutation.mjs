@@ -3805,6 +3805,14 @@ const MUTANTS = [
   ["lib/estimateHint.ts", "  if (task.estimateMin !== null || task.status === \"done\" || task.status === \"archived\") return null;", "  if (task.estimateMin !== null) return null;", "#1539: 終えた・片付けたタスクにも案を出す"],
   ["lib/estimateHint.ts", "  if (task.estimateMin !== null || task.status === \"done\" || task.status === \"archived\") return null;", "  if (task.status === \"done\" || task.status === \"archived\") return null;", "#1539: 見積りのあるタスクにも案を出す"],
   ["app/api/tasks/[id]/estimate-hint/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"見積りの案は、人間の画面だけが読みます\" }, { status: 403 });\n", "", "#1539: AI にも案を渡す"],
+  ["lib/chat/skillInsert.ts", "  if (!name || !text.startsWith(name)) return false;", "  if (!text.startsWith(name)) return false;", "#1547: 空の名前でも、名前で始まると見る"],
+  ["lib/chat/skillInsert.ts", "  return rest === \"\" || BOUNDARY.test(rest);", "  return true;", "#1547: 「夜の部屋」も「夜の部」で始まると見る"],
+  ["lib/chat/skillInsert.ts", "  return rest === \"\" || BOUNDARY.test(rest);", "  return BOUNDARY.test(rest);", "#1547: 名前だけの欄を、その名前で始まると見ない"],
+  ["lib/chat/skillInsert.ts", "  const body = text.replace(/^\\s+/, \"\");", "  const body = text;", "#1547: 頭の空白を残す"],
+  ["lib/chat/skillInsert.ts", "  if (startsWithSkill(body, name)) return text;\n", "", "#1547: 二度押しで名前を重ねる"],
+  ["lib/chat/skillInsert.ts", "  if (only && names.some((n) => n !== name && n === only)) return `${name}\\n`;\n", "", "#1547: 別の頼みの名前だけでも入れ替えない"],
+  ["lib/chat/skillInsert.ts", "  return body ? `${name}\\n${body}` : `${name}\\n`;", "  return body ? `${name} ${body}` : `${name}\\n`;", "#1547: 書きかけの前に、改行でなく空白を置く"],
+  ["lib/chat/skillInsert.ts", "  return body ? `${name}\\n${body}` : `${name}\\n`;", "  return body ? `${name}\\n${body}` : name;", "#1547: 空の欄に、名前の後の改行を入れない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

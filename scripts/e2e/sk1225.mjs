@@ -2,8 +2,8 @@ import http from "node:http";
 import { chromium } from "playwright-core";
 // #1225: 受付の「頼み」。人間は「夜の部」のような長い頼みを、名前1つで呼びたいと書いた。呼び方は「両方」を選んだ。
 // Claude API は偽の物(CHAT_API_BASE。scripts/e2e/run.sh が向ける)で受け、本物の SDK の流れ(SSE)で返す。
-// 確かめる事: 「頼み」の欄で足す(字の数と上限)・書く欄の上のボタン・押すと名前を送り、受付に手順が届く・
-// 書きかけの文は残る・受付の頼みの札を押すと登録する・直す札は前と後を出し、外すと変えない・欄で直す・
+// 確かめる事: 「頼み」の欄で足す(字の数と上限)・書く欄の上のボタン・押すと書く欄に名前が入り、すぐには送らない(#1547)・
+// 名前と書いた中身を1回で送ると、受付に手順が届く・受付の頼みの札を押すと登録する・直す札は前と後を出し、外すと変えない・欄で直す・
 // 欄の中で確かめてから消す・AI の鍵は断る・スマホの幅で横に動かない(ボタンは折り返す)
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -21,6 +21,8 @@ const check = (n, ok, info = "") => {
   console.log(ok ? "PASS" : "FAIL", n, info);
 };
 const errors = [];
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // ---- 偽の Claude API ----
 const requests = [];
@@ -146,18 +148,32 @@ try {
   await box.locator("button", { hasText: "閉じる" }).tap();
   await box.waitFor({ state: "detached", timeout: 8000 });
 
-  // 2. ボタンを押すと、名前を送る。受付には【アプリ】の文で手順が届く。書きかけの文は残す
+  // 2. ボタンを押すと、書く欄の頭に名前を入れて止まる(#1547。すぐには送らない)。続けて中身を書いて送ると、1回の発言で届く。
+  //    受付には【アプリ】の文で手順が届く
   const textarea = chat.locator(".ai-chat-compose textarea");
-  await textarea.fill("書きかけのメモ");
+  await textarea.fill("");
   const before = requests.length;
   await chip.tap();
+  await sleep(1200);
+  check("2. ボタンを押すと、書く欄に名前と改行が入る", (await textarea.inputValue()) === "夜の部\n", JSON.stringify(await textarea.inputValue()));
+  check("2. 押しただけでは送らない", requests.length === before && (await chat.locator(".ai-chat-msg.me", { hasText: "夜の部" }).count()) === 0);
+  check("2. 書く欄に、続けて書ける(指が欄に移る)", await textarea.evaluate((el) => document.activeElement === el && el.selectionStart === el.value.length));
+  // 二度押しても重ねない
+  await chip.tap();
+  check("2. 二度押しても、名前を重ねない", (await textarea.inputValue()) === "夜の部\n");
+  await textarea.pressSequentially("先生のコメント: よくできました");
+  await chat.locator(".ai-chat-send button", { hasText: "送る" }).tap();
   await chat.locator(".ai-chat-msg.ai", { hasText: "登録した『夜の部』で動きます。" }).waitFor({ timeout: 15000 });
   const sent = requests[before];
   const texts = sent ? userTexts(sent) : [];
-  check("2. ボタンを押すと、頼みの名前を送る", texts.at(-1) === "夜の部", JSON.stringify(texts));
+  check("2. 名前と書いた中身を1回の発言で送る", texts.at(-1) === "夜の部\n先生のコメント: よくできました", JSON.stringify(texts));
   check("2. 受付には、【アプリ】の文で頼みの名前と手順が届く", (texts[0] ?? "").includes("登録した頼み: 夜の部") && (texts[0] ?? "").includes(`この発言は、登録した頼み『夜の部』です。次の手順で動いてください:\n${NIGHT}`), texts[0]);
-  check("2. 自分の発言には、名前だけを出す", (await chat.locator(".ai-chat-msg.me").last().locator(".ai-msg-body").textContent()) === "夜の部");
-  check("2. 書きかけの文は残す", (await textarea.inputValue()) === "書きかけのメモ");
+  check("2. 送った後は、書く欄を空にする", (await textarea.inputValue()) === "");
+  // 書きかけがあれば、その前に名前を足す(先に貼ってから押しても、1回の発言になる)
+  await textarea.fill("書きかけのメモ");
+  await chip.tap();
+  check("2. 書きかけがあれば、その前に名前を足す", (await textarea.inputValue()) === "夜の部\n書きかけのメモ", JSON.stringify(await textarea.inputValue()));
+  await textarea.fill("");
 
   // 3. 受付の頼みの札を押すと、登録する
   await textarea.fill("SK1225 覚えて");

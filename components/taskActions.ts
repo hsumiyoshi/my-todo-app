@@ -4,6 +4,7 @@ import { parseQuickInput } from "@/lib/quickparse";
 import { isWaitingOn } from "@/lib/place";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { STATUS_LABELS, type ApiTask } from "./types";
+import { holdNextRow } from "./holdRow";
 import type { ProjectedRecurrence } from "./projected";
 
 /**
@@ -1150,7 +1151,13 @@ export const dueFollowBack = (t: ApiTask, follows: { dueDate?: string; noteKey?:
  * 一覧から予定日(やる日)を動かす。過ぎた締切もやる日に揃え、その旨をコメントに残す。
  * 行が別のグループへ移って視界から消えるので、行き先と「取り消す」をトーストで出す
  */
-export async function rescheduleTask(task: ApiTask, date: string, destination?: string) {
+export async function rescheduleTask(
+  task: ApiTask,
+  date: string,
+  destination?: string,
+  /** ホームの一覧から動かした時は、押した行の次の行を押した所に残す(#1549。画面が明日の欄へ飛んでいた) */
+  opts: { holdNext?: boolean } = {}
+) {
   const follows = dueFollows(task, date);
   const md = (d: string) => d.slice(5).replace("-", "/");
   // 締切を動かした理由(📅)は、更新と同じ要求で台帳に残す。取り消した時は取り消しも記録する。
@@ -1163,6 +1170,8 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
     ...(follows.dueDate ? { note: `📅 予定を動かしたため締切を ${md(follows.dueDate)} に変更`, noteKey } : {}),
   };
   if (!confirmDefer(task, date)) return;
+  // 確かめで止めた時は行が動かないので、残す働きはここから始める
+  const hold = opts.holdNext ? holdNextRow(task.id) : null;
   const undoes = defersDoing(task, date);
   const back: Record<string, unknown> = {
     scheduledDate: task.scheduledDate ?? null,
@@ -1189,6 +1198,7 @@ export async function rescheduleTask(task: ApiTask, date: string, destination?: 
     // 列に残っていれば外す(送信中・届いたかもしれない物は逆の更新に差し替わる)。送り終えていれば戻す
     void undoChange(task, patch, back, "reschedule", name);
   });
+  hold?.settle();
 }
 
 /**
