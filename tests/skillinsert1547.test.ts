@@ -31,7 +31,10 @@ test("既にその名前で始まっていれば、そのまま(二度押しで�
   assert.equal(startsWithSkill("夜の部", "夜の部"), true);
   assert.equal(startsWithSkill("夜の部!", "夜の部"), true);
   assert.equal(startsWithSkill("夜", "夜の部"), false);
+  // 名前が空なら、何にも始まらない(空の欄・空白で始まる欄でも)
   assert.equal(startsWithSkill("夜の部", ""), false);
+  assert.equal(startsWithSkill("", ""), false);
+  assert.equal(startsWithSkill(" あ", ""), false);
 });
 
 test("欄が別の頼みの名前だけなら、押した方に入れ替える。別の名前の後ろに書いてあれば、入れ替えずに前に足す", () => {
