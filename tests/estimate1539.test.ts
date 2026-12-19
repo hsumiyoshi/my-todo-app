@@ -106,6 +106,8 @@ test("近さが同じ時は、元の並び(新しい順)の先の物を使う。
   assert.equal(h.minutes, 30);
   // 2文字の組が1つも重ならない題名は似ていない
   assert.equal(pickEstimate("ゴミ出し", "x", [src({ title: "週の買い物", estimateMin: 30, project: "y" })]), null);
+  // 少し重なっても、近さが下限(0.4)に届かなければ似ていない(「の予」「予約」だけが重なり、近さは約0.31)
+  assert.equal(pickEstimate("歯医者の予約", "x", [src({ title: "病院の予約を変える", estimateMin: 30, project: "y" })]), null);
 });
 
 test("似たタスクが無ければ、同じ持ち場で長さの分かる物が5件以上ある時だけ、その真ん中を案にする", () => {
