@@ -135,6 +135,8 @@ export interface ToastSpec {
   text: string;
   tone?: "info" | "error";
   action?: { label: string; run: () => void };
+  /** 2つ目のボタン(追加の知らせの「開く」と、見積りの案の「付ける」を並べる。#1539) */
+  action2?: { label: string; run: () => void };
   /** 結果で置き換わるまで消さない(「取り消しています…」など進行中の知らせ) */
   sticky?: boolean;
 }

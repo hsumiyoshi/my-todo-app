@@ -35,6 +35,7 @@ import { askAgainTo, canAskAgain, canHandOver, canTakeBack, defaultHandTo, HAND_
 import { conflictNote, mergeForm } from "./formMerge";
 import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
+import EstimateHintChip from "./EstimateHint";
 import StatusPicker from "./StatusPicker";
 import RecurPicker from "./RecurPicker";
 import { formatLink, parseLink } from "@/lib/linkLabel";
@@ -1687,6 +1688,8 @@ export default function TaskDetail({
             </>
           )}
         </span>
+        {/* 見積りの案(#1539)。見積りの欄は「その他」に畳んであるので、案はここに出す */}
+        <EstimateHintChip task={task} estimateMin={form.estimateMin} onTake={(m) => setField("estimateMin", String(m))} />
         <label
           className={`meta-chip ${form.dueDate && form.dueDate < todayLocal() ? "due-overdue" : ""}`}
           title={form.dueDate && form.dueDate < todayLocal() ? "締切超過" : "締切(外部との約束)"}
