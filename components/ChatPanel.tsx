@@ -275,12 +275,13 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const composeRef = useRef<HTMLTextAreaElement>(null);
   const putSkill = (skillName: string) => {
     const next = textWithSkill(text, skillName, (state?.skills ?? []).map((s) => s.name));
+    // 書く欄に移るのは、押したその場で(iPhone は、押した時の中でないとキーボードを出さない)
+    composeRef.current?.focus({ preventScroll: true });
     changeText(next);
-    // 指を書く欄に移し、文の終わりに置く(押した時の長さでなく、今の欄の終わり。押してすぐ書き始めても、文が入れ替わらない)
+    // 文の終わりに置くのは、欄に文が入った後(押した時の長さでなく、今の欄の終わり。押してすぐ書き始めても、文が入れ替わらない)
     requestAnimationFrame(() => {
       const el = composeRef.current;
       if (!el) return;
-      el.focus({ preventScroll: true });
       const end = el.value.length;
       el.setSelectionRange(end, end);
     });
