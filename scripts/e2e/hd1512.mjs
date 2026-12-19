@@ -130,7 +130,9 @@ try {
   await sleep(3000);
   const kept = await scrollOf(p, order[4]);
   const fifth = await flagCenter(p, order[4]);
-  check("phone 5. 指で引いた後は、押した所へ戻さない(5行目の旗は押した所から100px より離れたまま)", !!fifth && Math.abs(fifth.y - at.y) > 100, `${before} → ${s} → ${kept} ${JSON.stringify(fifth)}`);
+  // 戻されると、5行目の旗は押した所(差 2px 以内)に来る。戻されなければ、引いた 200px から1行分を引いた所に残る。
+  // 前は 100px で分けていたが、行が 100px を超えて高くなり(103px)、戻されていないのに落ちた(#1549 で直した)
+  check("phone 5. 指で引いた後は、押した所へ戻さない(5行目の旗は押した所から50px より離れたまま)", !!fifth && Math.abs(fifth.y - at.y) > 50, `${before} → ${s} → ${kept} ${JSON.stringify(fifth)}`);
   await phone.ctx.close();
 
   // PC: マウスで同じ所を3回押す

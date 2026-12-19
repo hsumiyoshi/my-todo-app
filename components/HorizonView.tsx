@@ -269,7 +269,8 @@ export default function HorizonView() {
     if (!settled()) return;
     const key = classify({ ...task, scheduledDate: date, ...dueFollows(task, date) });
     const dest = key ? `${GROUP_LABELS[key]}${collapsed.has(key) ? "(畳んでいます)" : ""}` : undefined;
-    void rescheduleTask(task, date, dest);
+    // 押した行の次の行を、押した所に残す(#1549。続けて「明日」を押せるように)
+    void rescheduleTask(task, date, dest, { holdNext: true });
   };
   // 欄の中は、まず優先度の順(#1383。人間は優先度を「その日の優先度」として毎日付け直す)。
   // 同じ優先度の中は、今日・明日は時刻のある物を先に、人間の行を AI の行より先に、など(components/horizonOrder.ts)
