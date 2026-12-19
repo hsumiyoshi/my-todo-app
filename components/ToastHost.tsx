@@ -115,6 +115,17 @@ export default function ToastHost() {
           {spec.action.label}
         </button>
       )}
+      {spec.action2 && (
+        <button
+          className="ghost-btn"
+          onClick={() => {
+            dismiss(key);
+            spec.action2!.run();
+          }}
+        >
+          {spec.action2.label}
+        </button>
+      )}
       <button className="toast-close" aria-label="閉じる" onClick={() => dismiss(key)}>
         ×
       </button>

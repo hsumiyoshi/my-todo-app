@@ -5,6 +5,7 @@ import { parseQuickInput } from "@/lib/quickparse";
 import { todayLocal } from "./dates";
 import { actorInfo, clientAliases, STATUS_LABELS } from "./types";
 import { PHONE_MQ } from "./phone";
+import { hintBasisText, type EstimateHint } from "@/lib/estimateHintRules";
 
 export const REFRESH_EVENT = "todo:refresh";
 /** スマホでタイムラインの空いた所を押した時に、その日・時刻を入れた追加の画面を開く合図 */
@@ -109,6 +110,9 @@ export async function submitQuickAdd(
   }
 }
 
+/** 追加の知らせで、見積りの案(#1539)を待つ上限 */
+export const HINT_WAIT_MS = 1500;
+
 /** 追加できたことと置き場を知らせ、「開く」でその場で詳細へ飛べるトーストを出す */
 export function toastAdded(added: AddedInfo | null) {
   // taskActions は REFRESH_EVENT をここから読むので、循環を避けて遅延 import する
@@ -118,14 +122,34 @@ export function toastAdded(added: AddedInfo | null) {
     );
     return;
   }
-  void import("./taskActions").then(({ showToast, openTask }) =>
+  void import("./taskActions").then(async ({ showToast, openTask, getJson, patchTask }) => {
+    const text = `#${added.seq} を${STATUS_LABELS[added.status] ?? added.status}に追加しました`;
+    // 別ページに飛ぶとPWAでは戻れないので、今の画面の上にモーダルで開く
+    const open = { label: "開く", run: () => openTask(added.id) };
+    // 見積りの案(#1539)。見積りが無ければ、似たタスクの長さから案を出し、押した時だけ付ける。
+    // 案を待ってから1枚だけ出す(後から出し直すと、閉じた・「開く」を押した後に知らせが戻ってくる)。
+    // 待つのは HINT_WAIT_MS まで。届かなければ、案の無い知らせを出す
+    const hint = await Promise.race([
+      getJson(`/api/tasks/${added.id}/estimate-hint`).then((d) => (d?.hint ?? null) as EstimateHint | null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), HINT_WAIT_MS)),
+    ]);
+    if (!hint) {
+      showToast({ id: "added", text, action: open });
+      return;
+    }
     showToast({
       id: "added",
-      text: `#${added.seq} を${STATUS_LABELS[added.status] ?? added.status}に追加しました`,
-      // 別ページに飛ぶとPWAでは戻れないので、今の画面の上にモーダルで開く
-      action: { label: "開く", run: () => openTask(added.id) },
-    })
-  );
+      text: `${text}。見積りの案 ${hint.minutes}分(${hintBasisText(hint)})`,
+      action: {
+        label: `${hint.minutes}分を付ける`,
+        run: () =>
+          void patchTask(added.id, { estimateMin: hint.minutes }, { label: `#${added.seq} の見積り` }).then((r) => {
+            if (r.ok) showToast({ id: "added", text: `#${added.seq} に見積り ${hint.minutes}分を付けました`, action: open });
+          }),
+      },
+      action2: open,
+    });
+  });
 }
 
 export default function QuickAdd({ autoFocus = false }: { autoFocus?: boolean } = {}) {

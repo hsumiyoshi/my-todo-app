@@ -88,6 +88,7 @@ SETS=(
   "e2e:pc1524"
   "e2e:nm1501"
   "e2e:ts1531"
+  "e2e:es1539"
   "e2e:cl1261"
   "e2e:cl1261b"
   "e2e:cs1336"
