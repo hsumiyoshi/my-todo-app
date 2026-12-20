@@ -43,12 +43,19 @@ export const isModalOpen = () => layerStack.length > 0;
 
 /** 開いているタスクのモーダルの数(背景のスクロール止めを外す時期を決める) */
 let modalCount = 0;
+/** モーダルの数が変わった知らせ。detail.count は今の数(#1564。秘書の窓が、タスクの窓の上に出るかを決める) */
+export const MODAL_STATE_EVENT = "todo:modal-state";
+const tellModalCount = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(MODAL_STATE_EVENT, { detail: { count: modalCount } }));
+};
 export const modalLayer = {
   open() {
     modalCount += 1;
+    tellModalCount();
   },
   close() {
     modalCount = Math.max(0, modalCount - 1);
+    tellModalCount();
   },
   count(): number {
     return modalCount;

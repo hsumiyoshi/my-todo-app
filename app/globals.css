@@ -9846,6 +9846,17 @@ body:has(.ai-page textarea:focus) .add-fab {
   border-left: 1px solid var(--border);
   background: var(--bg);
 }
+/* タスクの窓(モーダル。100)を開いている間も、秘書と話す(#1564。決まりは components/chatPlace.ts の chatOverModal)。
+   秘書の窓をタスクの窓の幕の上に出す(トースト 105 と、窓の中のつまみ・小窓 105〜 より下)。
+   PC は、タスクの窓を秘書の窓の左へ寄せて並べる(--chat-cover は、右の端から秘書の窓の左の端までの幅。components/ChatDock.tsx が測る) */
+html[data-chat-over] .ai-col.ai-chat.pane,
+html[data-chat-over] .ai-col.ai-chat.drawer {
+  z-index: 102;
+}
+html[data-chat-over="pane"] .modal-overlay,
+html[data-chat-over="drawer"] .modal-overlay {
+  padding-right: calc(var(--chat-cover, 0px) + 16px);
+}
 .ai-chat-head {
   display: flex;
   align-items: center;

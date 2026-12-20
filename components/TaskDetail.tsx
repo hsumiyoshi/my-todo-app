@@ -61,6 +61,7 @@ import { todayLocal } from "./dates";
 import { echoedReportIds } from "@/lib/reportEcho";
 import TaskItemLink from "./TaskItemLink";
 import { useSecretaryName } from "./secretaryName";
+import { askAboutTask } from "./chatOpen";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -1384,6 +1385,15 @@ export default function TaskDetail({
           }}
         >
           相談用にコピー
+        </button>
+        {/* 秘書に聞く(#1564)。タスクの窓を開いたまま、秘書の窓を開く。書く欄が空なら、このタスクの番号を入れる */}
+        <button
+          type="button"
+          className="consult-copy ask-secretary"
+          title={`このタスクの窓を開いたまま、${secretary}と話します。書く欄が空なら、このタスクの番号を入れます`}
+          onClick={() => askAboutTask(task.seq)}
+        >
+          {secretary}に聞く
         </button>
         {/* ピン留め(#705)。一時の作業台に置く。状態・担当・やる日は変えない。完了・Archive の間は付けられない */}
         {!["done", "archived"].includes(task.status) && (
