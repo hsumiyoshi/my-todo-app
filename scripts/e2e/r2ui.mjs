@@ -44,7 +44,10 @@ check("home: dateless todo in 日付なし", (await groupOf("UI いつでもTodo
 check("home: dateless backlog hidden", (await groupOf("UI 日付なしBacklog")) === null);
 check("home: snoozed shown faint in 明日", (await groupOf("UI 浮上待ち明日")) === "明日" && (await m.locator(".row.snoozed-row", { hasText: "UI 浮上待ち明日" }).count()) === 1);
 const order = await m.locator(".horizon-head").evaluateAll((els) => els.map((e) => e.firstChild.textContent));
-check("home: 日付なし right after 明日", order.indexOf("日付なし") === order.indexOf("明日") + 1 || (order.indexOf("明日") === -1 && order.indexOf("日付なし") > order.indexOf("今日")), JSON.stringify(order));
+// #1514: 作業中の物は「進行中」の欄に出る。場所は「明日」の後、「日付なし」の前(docs/DESIGN.md の「進行中の欄」)
+const nextOf = (name) => order.indexOf(name) + 1;
+const datelessAfterTomorrow = order.includes("進行中") ? order.indexOf("進行中") === nextOf("明日") && order.indexOf("日付なし") === nextOf("進行中") : order.indexOf("日付なし") === nextOf("明日");
+check("home: 日付なし right after 明日(間に入るのは進行中だけ)", datelessAfterTomorrow || (order.indexOf("明日") === -1 && order.indexOf("日付なし") > order.indexOf("今日")), JSON.stringify(order));
 // #206: スマホは右上のベルを出さず、メニューの「質問と履歴」から開く
 check("home: no header bell on phone", (await m.locator(".page-header .bell-btn").count()) === 0);
 await m.locator(".status-fab").tap();
