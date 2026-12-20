@@ -107,6 +107,8 @@ export default function TaskModal({
     // Escape は一番上の層だけで受ける(重ねて開いた2枚・小窓とモーダルがどちらも閉じていた)。
     // 日本語の変換中の Escape では閉じない(変換中の文字が消えた)
     const onKey = (e: KeyboardEvent) => {
+      // 秘書の窓(タスクの窓と並べて開ける。#1564)の中の Escape は、秘書の窓だけを閉じる
+      if ((e.target as Element | null)?.closest?.(".ai-chat")) return;
       if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229 && isTopLayer(layer)) requestCloseRef.current();
     };
     window.addEventListener("keydown", onKey);

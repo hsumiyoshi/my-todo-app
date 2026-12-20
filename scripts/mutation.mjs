@@ -3848,6 +3848,15 @@ const MUTANTS = [
   ["components/triageHold.ts", ".filter((s) => s.dest === dest).sort((a, b) => a.index - b.index)", ".filter((s) => s.dest === dest)", "35回目: 外した行を、外した順に戻す(位置がずれる)"],
   ["components/triageHold.ts", "    if (!lb && skippedHere.length === 0) continue;", "    if (!lb) continue;", "35回目: 全部外した箱を消す"],
   ["components/triageHold.ts", "      if (lb && fresh.length > 0) out.push(", "      if (false) out.push(", "35回目: 当てた後に足された同じ行き先の下書きを出さない"],
+  // #1564: タスクの窓を開いたまま秘書と話す(秘書に聞くの下書き・秘書の窓をタスクの窓の上に出すか)
+  ["lib/chat/askAbout.ts", "  if (draft.trim() !== \"\") return draft;\n", "", "#1564: 書きかけを番号で上書きする"],
+  ["lib/chat/askAbout.ts", "if (draft.trim() !== \"\") return draft;", "if (draft !== \"\") return draft;", "#1564: 空白だけの欄を書きかけと見る"],
+  ["lib/chat/askAbout.ts", "if (seq === null || !Number.isInteger(seq) || seq <= 0) return draft;", "if (seq === null) return draft;", "#1564: 0・負・小数の番号も入れる"],
+  ["components/chatPlace.ts", "  if (place !== \"sheet\") return true;\n", "", "#1564: PC でも、秘書から開いたタスクの窓の下に秘書を隠す"],
+  ["components/chatPlace.ts", "  if (!modalOpen) return false;\n  if (place !== \"sheet\") return true;", "  if (place !== \"sheet\") return true;", "#1564: タスクの窓が無くても、上に出す印を付ける"],
+  ["components/chatPlace.ts", "  return openedOverModal;\n}", "  return true;\n}", "#1564: スマホで、秘書から開いたタスクの窓を秘書の下に隠す"],
+  ["components/chatPlace.ts", "  return !(phone && onAi) || over;", "  return !(phone && onAi);", "#1564: スマホの AI 画面で、タスクの窓の上に秘書を出さない"],
+  ["components/chatPlace.ts", "  if (!open) return false;\n  return !(phone && onAi) || over;", "  return !(phone && onAi) || over;", "#1564: 閉じた秘書の窓を出す"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

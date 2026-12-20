@@ -28,3 +28,26 @@ export function chatPlace(phone: boolean, roomy: boolean): ChatPlace {
 export function railYields(chatOpen: boolean, both: boolean): boolean {
   return chatOpen && !both;
 }
+
+/**
+ * タスクの窓(モーダル)を開いている間、秘書の窓をその上に出すか(#1564)。
+ * 人間は「タスクモーダル開きながらでも秘書と会話したい」と書いた。前は、タスクの窓の暗い幕が秘書の窓に重なり、
+ * 押すとタスクの窓が閉じた(スマホは、タスクの窓の下に隠れた)。
+ * - PC(右の列・右の窓): いつも上に出す。タスクの窓は、秘書の窓の左に寄せて並べる(重ならない)
+ * - スマホ(画面いっぱい): 後から開いた方を上にする。タスクの窓の「秘書に聞く」で開いた秘書は上。
+ *   秘書の中の番号から開いたタスクは上(前からの形。閉じると秘書に戻る)
+ */
+export function chatOverModal(place: ChatPlace, modalOpen: boolean, openedOverModal: boolean): boolean {
+  if (!modalOpen) return false;
+  if (place !== "sheet") return true;
+  return openedOverModal;
+}
+
+/**
+ * どの画面からも開く秘書の窓(components/ChatDock.tsx)を出すか。
+ * スマホの AI 画面はタブの秘書を使うので出さない。ただしタスクの窓の上に開いた時は出す(タブはタスクの窓の下に隠れる。#1564)
+ */
+export function showDock(open: boolean, phone: boolean, onAi: boolean, over: boolean): boolean {
+  if (!open) return false;
+  return !(phone && onAi) || over;
+}

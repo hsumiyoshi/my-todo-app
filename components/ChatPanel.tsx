@@ -33,6 +33,7 @@ import { openTask, showToast } from "./taskActions";
 import { setChiefAskCount } from "./chiefAsks";
 import { setSecretaryName, useSecretaryName } from "./secretaryName";
 import { textWithSkill } from "@/lib/chat/skillInsert";
+import { CHAT_DRAFT_EVENT, CHAT_SYNC_EVENT, readDraft, takeFocusOnOpen, writeDraft } from "./chatOpen";
 
 /** サーバーの ChatItem と同じ形(lib/chat/store.ts) */
 interface TaskRef {
@@ -166,7 +167,6 @@ interface AsksBoxState {
   stop: string | null;
 }
 
-const DRAFT_KEY = "todo:chat-draft";
 const TOOL_LABEL: Record<string, string> = {
   search_tasks: "タスクを探しています…",
   get_task: "タスクを読んでいます…",
@@ -192,21 +192,6 @@ function when(iso: string): string {
 }
 const md = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
 
-function readDraft(): string {
-  try {
-    return localStorage.getItem(DRAFT_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-function writeDraft(v: string) {
-  try {
-    if (v) localStorage.setItem(DRAFT_KEY, v);
-    else localStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // 下書きを覚えられなくても送れる
-  }
-}
 
 async function postJson(url: string, body: unknown): Promise<Record<string, unknown>> {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -266,13 +251,31 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const logRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
-  useEffect(() => setText(readDraft()), []);
   const changeText = (v: string) => {
     setText(v);
     writeDraft(v);
   };
   // 頼みのボタン(#1547)。書く欄の頭に名前を入れて止まる。続けて中身を貼って送る(lib/chat/skillInsert.ts)
   const composeRef = useRef<HTMLTextAreaElement>(null);
+  // 書く欄に移り、文の終わりに置く(タスクの窓の「秘書に聞く」で開いた時。#1564)
+  const focusCompose = () => {
+    const el = composeRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+  };
+  useEffect(() => {
+    setText(readDraft());
+    if (takeFocusOnOpen()) requestAnimationFrame(focusCompose);
+    // 外から下書きが変わったら読み直す(開いたままの窓で「秘書に聞く」を押した時。#1564)
+    const onDraft = () => {
+      setText(readDraft());
+      if (takeFocusOnOpen()) requestAnimationFrame(focusCompose);
+    };
+    window.addEventListener(CHAT_DRAFT_EVENT, onDraft);
+    return () => window.removeEventListener(CHAT_DRAFT_EVENT, onDraft);
+  }, []);
   const putSkill = (skillName: string) => {
     const next = textWithSkill(text, skillName, (state?.skills ?? []).map((s) => s.name));
     // 書く欄に移るのは、押したその場で(iPhone は、押した時の中でないとキーボードを出さない)
@@ -303,6 +306,19 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   }, []);
   useEffect(() => {
     void load();
+  }, [load]);
+  // 2つ目の窓を閉じたら、残った窓が読み直す(#1564。スマホの AI 画面のタブと、タスクの窓の上の窓)
+  useEffect(() => {
+    let alive = true;
+    const onSync = () => {
+      if (alive) void load();
+    };
+    window.addEventListener(CHAT_SYNC_EVENT, onSync);
+    return () => {
+      alive = false;
+      window.removeEventListener(CHAT_SYNC_EVENT, onSync);
+      window.dispatchEvent(new CustomEvent(CHAT_SYNC_EVENT));
+    };
   }, [load]);
   // ほかの端末か、閉じる前の画面で書いている途中なら、書き終えるまで読み直す
   const elsewhere = !sending && !!state?.live;
