@@ -148,9 +148,14 @@ export default function ChatDock() {
     measure();
     const frame = requestAnimationFrame(measure);
     window.addEventListener("resize", measure);
+    // 秘書の窓を開くと、今日の予定の列がたたまれて、秘書の窓が右へ動く(1600px より狭い画面)。
+    // 窓の大きさは変わらないので、本文と秘書の窓の大きさが変わるたびに測り直す
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    for (const el of [document.querySelector("main.content"), document.querySelector(".ai-col.ai-chat")]) if (el) ro?.observe(el);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", measure);
+      ro?.disconnect();
       delete root.dataset.chatOver;
       root.style.removeProperty("--chat-cover");
     };

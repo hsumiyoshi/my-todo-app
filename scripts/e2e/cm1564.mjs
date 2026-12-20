@@ -104,6 +104,8 @@ try {
   const panel = await rectOf(p, ".task-modal");
   const chat = await rectOf(p, ".ai-col.ai-chat");
   check("2. タスクの窓は、秘書の窓の左に寄り、重ならない", !!panel && !!chat && panel.right <= chat.left + 1, JSON.stringify({ panel, chat }));
+  // 今日の予定の列がたたまれた後の位置で測る(前は開いた時の位置で測り、タスクの窓が狭くなった)
+  check("2. タスクの窓は、秘書の窓の左の空きを使う(狭くしすぎない)", !!panel && !!chat && chat.left - panel.right <= 40, JSON.stringify({ gap: chat && panel ? chat.left - panel.right : null }));
   check("2. 秘書の書く欄を押すと、秘書の窓に当たる(幕に当たらない)", await hitInside(p, ".ai-col.ai-chat .ai-chat-compose textarea", ".ai-chat"));
   await p.screenshot({ path: `${SP}/cm1564-pc.png` });
 
