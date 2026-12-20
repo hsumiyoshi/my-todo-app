@@ -77,23 +77,35 @@ export function holdNextRow(taskId: string): Hold | null {
   return row ? holdFrom(row, rowsFrom(row).slice(1)) : null;
 }
 
+/**
+ * 押したボタンそのものを、押した高さに置き続ける(35回目。日付なしの仕分けの「このとおり」と「外す」)。
+ * 押した箱と行は消さずに押せない形で残すので、同じ物を追う。今週へ当てると上の欄に行が増え、箱ごと下へずれていた
+ */
+export function holdElementUnderFinger(el: Element): Hold {
+  return holdWith(el, () => (el.isConnected ? el : null));
+}
+
 /** row の高さに、ids の中で最初に残っている行を置き続ける */
 function holdFrom(row: Element, ids: string[]): Hold {
-  current?.stop();
-  const y0 = pointOf(row);
-  const scroller = scrollerOf(row);
-  const started = performance.now();
-  let until = started + HOLD_MAX_MS;
-  let frame = 0;
-  let stopped = false;
-
-  const find = () => {
+  return holdWith(row, () => {
     for (const id of ids) {
       const el = document.querySelector(`[${HOLD_ATTR}="${CSS.escape(id)}"]`);
       if (el) return el;
     }
     return null;
-  };
+  });
+}
+
+/** anchor の今の高さを覚え、find が返す物をその高さに置き続ける */
+function holdWith(anchor: Element, find: () => Element | null): Hold {
+  current?.stop();
+  const y0 = pointOf(anchor);
+  const scroller = scrollerOf(anchor);
+  const started = performance.now();
+  let until = started + HOLD_MAX_MS;
+  let frame = 0;
+  let stopped = false;
+
   const tick = () => {
     if (stopped) return;
     const el = find();

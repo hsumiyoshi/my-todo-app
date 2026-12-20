@@ -40,6 +40,8 @@ function reset() {
 }
 const mk = (title: string, extra: Record<string, unknown> = {}) => createTask({ title, status: "todo", ...extra }, "human");
 const seqs = (list: { task: { seq: number | null } }[]) => list.map((t) => t.task.seq);
+/** 画面が見せる下書きの番号(行き先ごと)。「このとおり」はこの番号を送る(35回目) */
+const shown = (dest: string) => (triageView(NOW).buckets.find((b) => b.dest === dest)?.items ?? []).map((it) => it.draftId);
 
 test("下書きの対象: 日付なしの人間の Todo・作業中・Inbox。日付・AI・待ち・Backlog・ピン・計画の親・今日やる・外した物は外す", () => {
   reset();
@@ -129,22 +131,23 @@ test("このとおり: 今週は空いた日へ散らす・いつかは Backlog�
   );
   assert.throws(() => applyTriage("week", AI, NOW), /人間だけ/);
   assert.throws(() => applyTriage("someday", "human", NOW), /week・later・ai・drop/);
-  assert.deepEqual(applyTriage("week", "human", NOW), { applied: 2, failed: 0 });
+  const weekIds = shown("week");
+  assert.deepEqual(applyTriage("week", "human", NOW, weekIds), { applied: 2, failed: 0, gone: 0 });
   assert.deepEqual([getTask(w1.id)!.scheduledDate, getTask(w2.id)!.scheduledDate].sort(), ["2026-12-18", "2026-12-19"]);
-  assert.deepEqual(applyTriage("later", "human", NOW), { applied: 1, failed: 0 });
+  assert.deepEqual(applyTriage("later", "human", NOW, shown("later")), { applied: 1, failed: 0, gone: 0 });
   assert.equal(getTask(later.id)!.status, "backlog");
-  assert.deepEqual(applyTriage("ai", "human", NOW), { applied: 1, failed: 0 });
+  assert.deepEqual(applyTriage("ai", "human", NOW, shown("ai")), { applied: 1, failed: 0, gone: 0 });
   const kids = getChildren(ai.id);
   assert.equal(kids.length, 1);
   assert.ok(kids[0].tags.includes("下調べ"));
   assert.match(kids[0].description ?? "", /仕分けの下書きから: 比べるだけ/);
-  assert.deepEqual(applyTriage("drop", "human", NOW), { applied: 1, failed: 0 });
+  assert.deepEqual(applyTriage("drop", "human", NOW, shown("drop")), { applied: 1, failed: 0, gone: 0 });
   const d = getTask(drop.id)!;
   assert.deepEqual(d.tags.sort(), ["家", DROP_TAG].sort());
   assert.equal(d.status, "todo", "取り下げない");
-  // 当てた物は下書きから消える。もう一度押しても何も起きない
+  // 当てた物は下書きから消える。同じ番号でもう一度押しても何も起きない
   assert.deepEqual(triageView(NOW).buckets, []);
-  assert.deepEqual(applyTriage("week", "human", NOW), { applied: 0, failed: 0 });
+  assert.deepEqual(applyTriage("week", "human", NOW, weekIds), { applied: 0, failed: 0, gone: 2 });
 });
 
 test("このとおりは、まだ日付なしの物だけに当てる(人間が手で日付を付けた物はそのまま)", () => {
@@ -160,8 +163,9 @@ test("このとおりは、まだ日付なしの物だけに当てる(人間が�
     null,
     NOW,
   );
+  const ids = shown("later");
   updateTask(a.id, { scheduledDate: "2026-12-24" }, "human");
-  assert.deepEqual(applyTriage("later", "human", NOW), { applied: 1, failed: 0 });
+  assert.deepEqual(applyTriage("later", "human", NOW, ids), { applied: 1, failed: 0, gone: 1 });
   assert.equal(getTask(a.id)!.status, "todo");
   assert.equal(getTask(b.id)!.status, "backlog");
 });
@@ -249,7 +253,12 @@ test("口(/api/triage): 人間だけ。形の違う送り物は 400、無い下�
   } finally {
     delete process.env.API_TOKEN;
   }
-  const ok = (await (await triagePost(req("POST", { apply: "later" }))).json()) as { applied: number };
+  // 画面が見せた下書きの番号(drafts)が無い・形が違う時は当てない(35回目)
+  assert.equal((await triagePost(req("POST", { apply: "later" }))).status, 400);
+  assert.equal((await triagePost(req("POST", { apply: "later", drafts: ["1"] }))).status, 400);
+  assert.equal(getTask(a.id)!.status, "todo");
+  const ids = (view.buckets[0] as unknown as { items: { draftId: number }[] }).items.map((it) => it.draftId);
+  const ok = (await (await triagePost(req("POST", { apply: "later", drafts: ids }))).json()) as { applied: number };
   assert.equal(ok.applied, 1);
   assert.equal(getTask(a.id)!.status, "backlog");
 });

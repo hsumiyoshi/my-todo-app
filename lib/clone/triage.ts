@@ -225,17 +225,34 @@ function quietDays(now: Date): string[] {
   return out;
 }
 
+/** 1回の「このとおり」で送れる下書きの番号の数(1回の下書きは多くて TRIAGE_PER_RUN 件。古い下書きも残るので余裕を見る) */
+export const TRIAGE_SHOWN_MAX = 500;
+
 /**
- * 行き先ごとの「このとおり」。開いている下書きのうち、まだ対象の物だけに当てる。
+ * 画面が見せた下書きの番号(drafts)を読む。送らない時は当てない(35回目)。
+ * 画面を開いた後に秘書の回が下書きを足すと、押した時のサーバーの下書きは画面より多い。
+ * 見ていない物に予定日を付けたり Backlog へ下げたりしないよう、画面が見せた分だけに当てる
+ */
+function shownDrafts(drafts: unknown): Set<number> {
+  if (!Array.isArray(drafts) || drafts.length === 0 || drafts.length > TRIAGE_SHOWN_MAX || !drafts.every((d) => Number.isInteger(d) && d > 0))
+    throw new ValidationError("画面が見せた下書きの番号(drafts)を送ってください。画面を読み直してから、もう一度押してください");
+  return new Set(drafts as number[]);
+}
+
+/**
+ * 行き先ごとの「このとおり」。画面が見せた下書き(drafts)のうち、まだ開いていて対象の物だけに当てる。
+ * 画面に無かった下書きには当てない。gone は、見せた後に当てられなくなった数(手で日付を付けた・外した・済ませた物)。
  * week: 今週の空いた日に予定日を付ける(1件ずつ、その時いちばん少ない日へ)。later: Backlog へ。
  * ai: 下調べの子タスクを AI に頼む(#458)。drop: 「やめる候補」の札を付ける(取り下げはしない)
  */
-export function applyTriage(dest: unknown, actor: Actor, now = new Date()): { applied: number; failed: number } {
+export function applyTriage(dest: unknown, actor: Actor, now = new Date(), drafts?: unknown): { applied: number; failed: number; gone: number } {
   humanOnly(actor);
   if (typeof dest !== "string" || !(TRIAGE_DESTS as readonly string[]).includes(dest)) throw new ValidationError("行き先は week・later・ai・drop のどれかです");
+  const shown = shownDrafts(drafts);
   const view = triageView(now);
-  const bucket = view.buckets.find((b) => b.dest === dest);
-  if (!bucket) return { applied: 0, failed: 0 };
+  const items = (view.buckets.find((b) => b.dest === dest)?.items ?? []).filter((it) => shown.has(it.draftId));
+  const gone = shown.size - items.length;
+  if (items.length === 0) return { applied: 0, failed: 0, gone };
   const db = getDb();
   const days = quietDays(now);
   const load = new Map(days.map((d) => [d, 0]));
@@ -247,7 +264,7 @@ export function applyTriage(dest: unknown, actor: Actor, now = new Date()): { ap
   }
   let applied = 0;
   let failed = 0;
-  for (const it of bucket.items) {
+  for (const it of items) {
     try {
       if (dest === "week") {
         const day = [...load.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0][0];
@@ -266,7 +283,7 @@ export function applyTriage(dest: unknown, actor: Actor, now = new Date()): { ap
       failed++;
     }
   }
-  return { applied, failed };
+  return { applied, failed, gone };
 }
 
 /** 「外す」: その下書きを当てず、日付なしに残す。秘書は次の回で、外された行き先を読む */
