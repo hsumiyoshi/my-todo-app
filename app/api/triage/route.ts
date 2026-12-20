@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 /**
  * 日付なしの仕分けの下書き(#1485)。人間の画面だけが使う。
  * GET: 行き先ごとの下書き(まだ日付なしの物だけ)と、下書きを待つ数。
- * POST { apply: "week" | "later" | "ai" | "drop" }: その行き先の「このとおり」。
+ * POST { apply: "week" | "later" | "ai" | "drop", drafts: number[] }: その行き先の「このとおり」。
+ *   drafts は画面が見せた下書きの番号。その分だけに当てる(画面を開いた後に足された下書きには当てない。35回目)。
  * POST { skip: taskId }: その下書きを「外す」(日付なしに残す。秘書は次の回で読む)。
  * POST { run: true }: 「下書きを作る」。秘書の仕分けの回を、後ろで動かし始める(動いている回があれば 409)
  */
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
   if (actor !== "human") return NextResponse.json({ error: "仕分けの下書きを当てるのは、人間だけです" }, { status: 403 });
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   try {
-    if (body?.apply !== undefined) return NextResponse.json({ ...applyTriage(body.apply, actor), view: triageView() });
+    if (body?.apply !== undefined) return NextResponse.json({ ...applyTriage(body.apply, actor, new Date(), body.drafts), view: triageView() });
     if (body?.skip !== undefined) {
       const ok = skipTriage(body.skip, actor);
       return ok ? NextResponse.json({ view: triageView() }) : NextResponse.json({ error: "その下書きは見つかりません" }, { status: 404 });

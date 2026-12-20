@@ -18771,6 +18771,14 @@ span.three-title {
   color: var(--text-3);
   overflow-wrap: anywhere;
 }
+/* 押した後に残した箱と行(35回目)。欄を閉じるまで同じ場所に、押せない形で残す */
+.triage-bucket.done,
+.triage-item.held {
+  opacity: 0.6;
+}
+.triage-item.held.applied .triage-item-title {
+  text-decoration: line-through;
+}
 
 /* 見積りの案(#1539)。窓の上の並びに出す。案の元の1行が長いので、ほかの札と違って折り返す */
 .meta-chip.estimate-hint {
