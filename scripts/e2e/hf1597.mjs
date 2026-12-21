@@ -106,7 +106,14 @@ try {
   check("1. 目標は1行のカード(高さ 64px 以下)", !!goals && goals.height <= 64, JSON.stringify(goals));
   // 計画の数は、画面と同じ口(/api/plans)で数える(種の台帳にも計画がある)
   const planN = (await human("GET", "/api/plans")).json?.plans?.length ?? -1;
-  check("1. 1行に今週の目標と、走っている計画の数", planN >= 2 && goalsText.startsWith("今週: HF1597") && goalsText.endsWith(`/ 計画 ${planN}件`), JSON.stringify({ planN, end: goalsText.slice(-24) }));
+  check("1. 1行に今週の目標", goalsText.startsWith("今週: HF1597"), goalsText.slice(0, 40));
+  const plansLabel = await textOf(m, ".goals-card.home-folded .home-fold-plans");
+  const plansFits = await m.evaluate(() => {
+    const card = document.querySelector(".goals-card.home-folded")?.getBoundingClientRect();
+    const lab = document.querySelector(".goals-card.home-folded .home-fold-plans")?.getBoundingClientRect();
+    return !!card && !!lab && lab.width > 0 && lab.right <= card.right && lab.left >= card.left;
+  });
+  check("1. 走っている計画の数は別の札で、目標が長くても切れずに見える", planN >= 2 && plansLabel === `計画 ${planN}件` && plansFits, JSON.stringify({ planN, plansLabel, plansFits }));
   check("1. 目標の文は1行に収まる(はみ出す分は …)", await m.locator(".goals-card.home-folded .three-yesterday").evaluate((el) => getComputedStyle(el).whiteSpace === "nowrap" && el.getBoundingClientRect().height <= 24));
   check("1. 目標の大きいカード(テーマの行)は出さない", (await count(m, ".goals-card.strong")) === 0 && (await count(m, ".three-goals-row")) === 0);
   const sugBox = await boxOf(m, ".suggest-panel.folded");

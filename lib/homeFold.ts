@@ -32,12 +32,18 @@ export function homeFoldNext(folded: boolean): "1" | "0" {
 
 /**
  * 1行にたたんだ目標のカードの文。
- * 週の始めに目標を選ぶ間は「今週の目標を選ぶ」。目標があれば並べ、無ければそう書く。走っている計画があれば数を足す
+ * 週の始めに目標を選ぶ間は「今週の目標を選ぶ」。目標があれば並べ、無ければそう書く。
+ * 文は画面の幅で … に切るので、計画の数は別の札(planCountLabel)にする(文の後ろに足すと、目標が長い時に切れて見えなかった)
  */
-export function goalsSummary(weekGoals: string[], plans: number, choosing: boolean): string {
+export function goalsSummary(weekGoals: string[], choosing: boolean): string {
   const texts = weekGoals.map((t) => t.trim()).filter(Boolean);
-  const head = choosing ? "今週の目標を選ぶ" : texts.length ? `今週: ${texts.join(" ・ ")}` : "今週はまだ選んでいません";
-  return plans > 0 ? `${head} / 計画 ${plans}件` : head;
+  if (choosing) return "今週の目標を選ぶ";
+  return texts.length ? `今週: ${texts.join(" ・ ")}` : "今週はまだ選んでいません";
+}
+
+/** たたんだ目標のカードに添える、走っている計画の数の札。計画が無ければ出さない(null) */
+export function planCountLabel(plans: number): string | null {
+  return Number.isInteger(plans) && plans > 0 ? `計画 ${plans}件` : null;
 }
 
 /** 日付の点検の数(たたんだ時に、要対応の行に出す)。種類ごとの数を足す(1つのタスクは1つの種類にだけ入る) */

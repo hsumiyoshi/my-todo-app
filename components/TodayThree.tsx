@@ -6,7 +6,7 @@ import { openTask, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
 import { PHONE_MQ } from "./phone";
 import { useHomeFold } from "./useHomeFold";
-import { goalsSummary } from "@/lib/homeFold";
+import { goalsSummary, planCountLabel } from "@/lib/homeFold";
 import { dayOf, type Goal } from "@/lib/todayThree";
 import { themeCounts } from "@/lib/todayMarkRules";
 import { useToday } from "./todayData";
@@ -347,18 +347,21 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
     });
   const week = d.weekGoals.map((g) => g.text).join(" ・ ");
   // スマホのホライズンで、たたんでいる時は1行だけ出す(週の始めに選ぶ欄も、走っている計画も、開いてから出す)
-  if (home && homeFold.folded)
+  if (home && homeFold.folded) {
+    const planN = planCountLabel(plans!.length);
     return (
       <section className="today-three goals-card folded home-folded" aria-label="目標">
         <div className="three-head">
           <h2 className="three-heading">目標</h2>
-          <span className="three-yesterday">{goalsSummary(d.weekGoals.map((g) => g.text), plans!.length, showWeek)}</span>
+          <span className="three-yesterday">{goalsSummary(d.weekGoals.map((g) => g.text), showWeek)}</span>
+          {planN && <span className="home-fold-plans">{planN}</span>}
           <button type="button" className="link-btn three-fold" aria-expanded={false} onClick={homeFold.toggle}>
             開く
           </button>
         </div>
       </section>
     );
+  }
   // スマホのホライズンで開いている時は、1行に戻すボタンを出す(AIのおすすめの「たたむ」と取り違えないよう、文を分ける)
   const homeFoldBtn =
     home && homeFold.phone ? (

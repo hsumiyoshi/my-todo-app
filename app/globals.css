@@ -18863,6 +18863,13 @@ span.three-title {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 計画の数は … で切らない(目標の文が長くても見える) */
+.home-fold-plans {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+}
 .goals-card.home-folded .three-fold,
 .home-fold-btn {
   flex: none;

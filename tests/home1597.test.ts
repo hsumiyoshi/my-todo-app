@@ -6,7 +6,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HOME_FOLD_KEYS, gapTotal, goalsSummary, homeFolded, homeFoldNext } from "../lib/homeFold";
+import { HOME_FOLD_KEYS, gapTotal, goalsSummary, homeFolded, homeFoldNext, planCountLabel } from "../lib/homeFold";
 
 test("スマホ: 覚えていない時はたたむ。「開く」を押した後は開く。「たたむ」を押した後はたたむ", () => {
   assert.equal(homeFolded(true, null), true);
@@ -31,16 +31,23 @@ test("覚える鍵は欄ごとに分け、AI画面の目標のカードの鍵と
   assert.ok(!keys.includes("todo:three:ai-open"));
 });
 
-test("たたんだ目標の1行: 今週の目標を並べ、走っている計画があれば数を足す", () => {
-  assert.equal(goalsSummary(["資料を仕上げる", "部屋を片付ける"], 0, false), "今週: 資料を仕上げる ・ 部屋を片付ける");
-  assert.equal(goalsSummary(["資料を仕上げる"], 2, false), "今週: 資料を仕上げる / 計画 2件");
-  assert.equal(goalsSummary([" 余白 ", ""], 0, false), "今週: 余白", "空の目標は飛ばし、前後の空白は取る");
+test("たたんだ目標の1行: 今週の目標を並べる。空の目標は飛ばす", () => {
+  assert.equal(goalsSummary(["資料を仕上げる", "部屋を片付ける"], false), "今週: 資料を仕上げる ・ 部屋を片付ける");
+  assert.equal(goalsSummary([" 余白 ", ""], false), "今週: 余白", "空の目標は飛ばし、前後の空白は取る");
 });
 
 test("たたんだ目標の1行: 目標が無い時・週の始めに選ぶ間", () => {
-  assert.equal(goalsSummary([], 0, false), "今週はまだ選んでいません");
-  assert.equal(goalsSummary([], 1, false), "今週はまだ選んでいません / 計画 1件");
-  assert.equal(goalsSummary(["前の目標"], 0, true), "今週の目標を選ぶ", "選ぶ間は、選ぶ欄を先に知らせる");
+  assert.equal(goalsSummary([], false), "今週はまだ選んでいません");
+  assert.equal(goalsSummary(["", " "], false), "今週はまだ選んでいません", "空の目標だけなら、無い時と同じ");
+  assert.equal(goalsSummary(["前の目標"], true), "今週の目標を選ぶ", "選ぶ間は、選ぶ欄を先に知らせる");
+});
+
+test("計画の数の札: 計画がある時だけ出す(目標の文と分け、… で切れないようにする)", () => {
+  assert.equal(planCountLabel(3), "計画 3件");
+  assert.equal(planCountLabel(1), "計画 1件");
+  assert.equal(planCountLabel(0), null);
+  assert.equal(planCountLabel(-1), null);
+  assert.equal(planCountLabel(1.5), null);
 });
 
 test("日付の点検の数: 種類ごとの数を足す。0・負・数でない値は足さない", () => {
