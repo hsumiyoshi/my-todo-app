@@ -15,6 +15,8 @@ import { type RunningPlan } from "./PlansStrip";
 import TriagePanel from "./TriagePanel";
 import WelcomeBack from "./WelcomeBack";
 import { PinStrip } from "./PinList";
+import { useHomeFold } from "./useHomeFold";
+import { gapTotal } from "@/lib/homeFold";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
@@ -100,6 +102,8 @@ export default function HorizonView() {
   const [radarOpen, setRadarOpen] = useState(false);
   // 日付の点検で絞っている抜け(#331)。覚えない(開き直すと、いつもの全部の表示に戻る)
   const [gapFilter, setGapFilter] = useState<DateGap | null>(null);
+  // スマホでは、日付の点検を要対応の行の数だけにたたむ(#1597 の案A。決まりは lib/homeFold.ts)
+  const dateFold = useHomeFold("dates");
   const compact = useCompactRow();
   const [pending, setPending] = useState({ questions: 0, review: 0 });
   const [plans, setPlans] = useState<RunningPlan[]>([]);
@@ -261,6 +265,8 @@ export default function HorizonView() {
   }
   const gapCounts = countGaps(shown);
   const anyGap = DATE_GAPS.some((g) => gapCounts[g] > 0);
+  // 絞っている間は開いておく(「すべて表示」で戻れるように)
+  const datesFolded = dateFold.folded && !gapFilter && tasks !== null && anyGap;
   // 行の並びが替わった直後の押下を捨てる(27回目)。日付の点検でやる日を押すと行が消え、次の行が同じ所へ上がる。
   // 続けて押すと、読んでいない次の行のやる日まで変わった(26回目の Inbox整理・週次と同じ止め方)
   const settled = useSettleGuard(GROUP_ORDER.map((k) => groups[k].map((t) => t.id).join(",")).join("|"));
@@ -309,7 +315,7 @@ export default function HorizonView() {
       {/* テーマの枠(#640)。枠の時間に、そのテーマのタスクを、やる順に出す */}
       <FrameCard />
       {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}
-      <SuggestPanel shown={3} />
+      <SuggestPanel shown={3} phoneFold />
       {/* 朝と夜に出していたリファレンスの型は、素通りされていたので外した(#807。型は AI が質問に添える) */}
 
       {/* 圏外で追加して送信待ちの物。一覧に出ないと同じ思いつきをもう一度追加しやすい */}
@@ -317,7 +323,7 @@ export default function HorizonView() {
 
       {/* 自分が判断すべきこと(あなたの番・未整理)を先頭の1行にまとめる。0件の項目は出さない。
           AIの質問と報告は1つの数にまとめ、AIの画面で同じ形で選ぶ(#268) */}
-      {pending.questions + pending.review + inboxCount > 0 && (
+      {(pending.questions + pending.review + inboxCount > 0 || datesFolded) && (
         <div className="attention-strip">
           <span className="attention-strip-label">要対応</span>
           {pending.questions + pending.review > 0 && (
@@ -330,11 +336,16 @@ export default function HorizonView() {
               Inbox <b>{inboxCount}</b>
             </Link>
           )}
+          {datesFolded && (
+            <button type="button" className="attention-strip-item date-check-open" aria-expanded={false} onClick={dateFold.toggle} title="予定日・締切の抜けを開いて見る">
+              日付の点検 <b>{gapTotal(gapCounts)}</b>
+            </button>
+          )}
         </div>
       )}
 
       {/* 日付の点検(#331)。予定日・締切の抜けを数え、押すとその抜けだけに絞る */}
-      {tasks !== null && (anyGap || gapFilter) && (
+      {tasks !== null && (anyGap || gapFilter) && !datesFolded && (
         <div className="date-check">
           <span className="date-check-label">日付の点検</span>
           {DATE_GAPS.filter((g) => gapCounts[g] > 0 || gapFilter === g).map((g) => (
@@ -352,6 +363,11 @@ export default function HorizonView() {
           {gapFilter && (
             <button type="button" className="date-check-clear" onClick={() => setGapFilter(null)}>
               すべて表示
+            </button>
+          )}
+          {dateFold.phone && !gapFilter && (
+            <button type="button" className="link-btn date-check-fold" aria-expanded={true} onClick={dateFold.toggle}>
+              1行にする
             </button>
           )}
         </div>

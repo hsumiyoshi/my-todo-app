@@ -83,7 +83,10 @@ check("「すべて表示」で戻す", (await p.locator(".date-check-item.on").
 await p.screenshot({ path: `${__E2E.out}/d331-pc.png` });
 
 // スマホ: 帯が出て、絞った時の「やる日」が指で押せる大きさ
-const m = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
+const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+// #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
+await mctx.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
+const m = await mctx.newPage();
 await m.context().request.post(`${B}/api/login`, { data: { password: __E2E.password } });
 await m.goto(`${B}/`);
 await m.waitForSelector(".date-check");

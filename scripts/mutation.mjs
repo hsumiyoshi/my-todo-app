@@ -3859,7 +3859,15 @@ const MUTANTS = [
   ["components/chatPlace.ts", "  if (!open) return false;\n  return !(phone && onAi) || over;", "  return !(phone && onAi) || over;", "#1564: 閉じた秘書の窓を出す"],  ["components/chatPlace.ts", "return place === \"tab\" && stored !== \"0\";", "return stored !== \"0\";", "#1590: PC の列・ほかの画面の窓まで、上の欄をしまう"],
   ["components/chatPlace.ts", "return place === \"tab\" && stored !== \"0\";", "return place === \"tab\";", "#1590: 「上を出す」を押しても、上の欄が戻らない"],
   ["components/chatPlace.ts", "return place === \"tab\" && stored !== \"0\";", "return place === \"tab\" && stored === \"1\";", "#1590: 初めて開いた時に広げない(覚えていない時は狭いまま)"],
-  ["components/chatPlace.ts", "export const CHAT_WIDE_KEY = \"todo:chat-wide\";", "export const CHAT_WIDE_KEY = \"todo:chat-draft\";", "#1590: 広げる形を、書きかけと同じ鍵に覚える"],
+  ["components/chatPlace.ts", "export const CHAT_WIDE_KEY = \"todo:chat-wide\";", "export const CHAT_WIDE_KEY = \"todo:chat-draft\";", "#1590: 広げる形を、書きかけと同じ鍵に覚える"],  ["lib/homeFold.ts", "return phone && stored !== \"1\";", "return stored !== \"1\";", "#1597: PC でも上の欄をたたむ"],
+  ["lib/homeFold.ts", "return phone && stored !== \"1\";", "return phone;", "#1597: 「開く」を押しても、読み直すとたたむ"],
+  ["lib/homeFold.ts", "return phone && stored !== \"1\";", "return phone && stored === \"0\";", "#1597: 初めて開いた時にたたまない(覚えていない時は前の長い形)"],
+  ["lib/homeFold.ts", "return folded ? \"1\" : \"0\";", "return folded ? \"0\" : \"1\";", "#1597: 押した時に、逆の形を覚える"],
+  ["lib/homeFold.ts", "return plans > 0 ? `${head} / 計画 ${plans}件` : head;", "return head;", "#1597: たたんだ目標の1行に、計画の数を出さない"],
+  ["lib/homeFold.ts", "const head = choosing ? \"今週の目標を選ぶ\" : ", "const head = ", "#1597: 週の始めに選ぶ間も、前の目標を出す"],
+  ["lib/homeFold.ts", "const texts = weekGoals.map((t) => t.trim()).filter(Boolean);", "const texts = weekGoals.map((t) => t.trim());", "#1597: 空の目標も並べる"],
+  ["lib/homeFold.ts", "if (Number.isFinite(n) && n > 0) sum += n;", "sum += n;", "#1597: 日付の点検の数に、0・負・数でない値も足す"],
+  ["lib/homeFold.ts", "dates: \"todo:home-fold:dates\",", "dates: \"todo:home-fold:goals\",", "#1597: 日付の点検を、目標と同じ鍵に覚える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

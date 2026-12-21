@@ -93,6 +93,8 @@ try {
     ["phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
   ]) {
     const ctx = await browser.newContext({ timezoneId: "Asia/Tokyo", ...options });
+    // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
+    await ctx.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
     await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(`${label}: ${String(e)}`));

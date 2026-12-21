@@ -6,6 +6,7 @@ import AttentionBell from "./AttentionBell";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
 import { useMarkSeen } from "./navNews";
+import { useHomeFold } from "./useHomeFold";
 import { KIND_LABELS, KINDS, type Suggestion } from "@/lib/suggest/model";
 
 /**
@@ -169,10 +170,23 @@ export default function SuggestView() {
  * ホライズンと、今日の始めの「全体を見渡す」に出すおすすめ(#434)。答え待ちがある時だけ出し、その場で答えられる。
  * shown を渡すと、その件数から先はたたんでおく(ホライズンで、今日の一覧を下へ押しやらない)
  */
-export function SuggestPanel({ shown, onAnswered }: { shown?: number; onAnswered?: () => void }) {
+export function SuggestPanel({ shown, onAnswered, phoneFold = false }: { shown?: number; onAnswered?: () => void; phoneFold?: boolean }) {
   const { items, busy, answer } = useSuggestions(onAnswered);
   const [all, setAll] = useState(false);
+  // スマホのホライズンでは、1行にたたむ(#1597 の案A。決まりは lib/homeFold.ts)。今日の始めの画面(phoneFold なし)は前のまま
+  const homeFold = useHomeFold("suggest");
   if (!items || items.length === 0) return null;
+  if (phoneFold && homeFold.folded)
+    return (
+      <section className="suggest-panel folded" aria-label="AIのおすすめ">
+        <button type="button" className="suggest-panel-fold" aria-expanded={false} onClick={homeFold.toggle}>
+          <span className="suggest-panel-title">
+            AIのおすすめ<span className="nav-count">{items.length}</span>
+          </span>
+          <span className="link-btn">見る</span>
+        </button>
+      </section>
+    );
   // 種類の順(リマインド → 提案)に並べてから、たたむ
   const ordered = KINDS.flatMap((k) => items.filter((s) => s.kind === k));
   const hidden = shown && !all ? Math.max(0, ordered.length - shown) : 0;
@@ -180,6 +194,12 @@ export function SuggestPanel({ shown, onAnswered }: { shown?: number; onAnswered
     <section className="suggest-panel" aria-label="AIのおすすめ">
       <h2 className="suggest-panel-title">
         AIのおすすめ<span className="nav-count">{items.length}</span>
+        {phoneFold && homeFold.phone && (
+          /* 「ほかN件を見る」を開いた後の「たたむ」(3件に戻す)と取り違えないよう、文を分ける */
+          <button type="button" className="link-btn suggest-panel-unfold" aria-expanded={true} onClick={homeFold.toggle}>
+            1行にする
+          </button>
+        )}
       </h2>
       <SuggestCards items={hidden ? ordered.slice(0, shown) : ordered} busy={busy} onAnswer={(s, a) => void answer(s, a)} level={3} />
       {shown !== undefined && ordered.length > shown && (

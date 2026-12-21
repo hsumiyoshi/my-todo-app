@@ -18843,3 +18843,61 @@ span.three-title {
     padding: 0 12px;
   }
 }
+
+/* ===== スマホのホライズンで、上の欄を1行にたたむ(#1597 の案A。決まりは lib/homeFold.ts) =====
+   人間は「ホライズンの上の方が長くて、毎回スクロールするのが大変」と書き、見本から案A を選んだ。
+   目標・AIのおすすめは1行のカード、日付の点検は要対応の行の数だけにする。押すと開き、開け閉めは端末に覚える */
+.goals-card.home-folded .three-head {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.goals-card.home-folded .three-heading {
+  flex: none;
+  font-size: var(--fs-lg);
+}
+/* 目標の文は1行に収め、はみ出す分は … にする(押すと全部が出る) */
+.goals-card.home-folded .three-yesterday {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-card.home-folded .three-fold,
+.home-fold-btn {
+  flex: none;
+  min-height: 36px;
+}
+.suggest-panel.folded .suggest-panel-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.suggest-panel.folded .suggest-panel-title {
+  margin: 0;
+}
+.suggest-panel-unfold {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+/* 要対応の行に入れる「日付の点検 N」はボタン(ほかの項目はリンク)。見た目をそろえる */
+button.attention-strip-item {
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.date-check-fold {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}
