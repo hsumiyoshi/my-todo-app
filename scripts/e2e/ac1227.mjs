@@ -119,6 +119,8 @@ check("the watcher's peek does not carry lessons", peek.json && !("lessons" in p
 // 直す: タスクの窓を開く
 await changeRow.getByRole("button", { name: "直す" }).click();
 await p.locator(".modal-panel").waitFor({ timeout: 10_000 });
+// 窓の枠は、タスクの中身より先に出る。題の欄に中身が入るまで待ってから読む(枠が出た瞬間に読むと、欄がまだ無かった)
+await p.waitForFunction(() => !!document.querySelector(".modal-panel .title-input")?.value, null, { timeout: 10_000 }).catch(() => null);
 const title = await p.locator(".modal-panel input, .modal-panel textarea").evaluateAll((els) => els.map((e) => e.value));
 check("fix opens the task", title.includes("AC1227 書類を出す"), JSON.stringify(title.slice(0, 3)));
 await p.keyboard.press("Escape");

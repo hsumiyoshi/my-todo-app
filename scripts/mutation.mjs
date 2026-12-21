@@ -3856,7 +3856,10 @@ const MUTANTS = [
   ["components/chatPlace.ts", "  if (!modalOpen) return false;\n  if (place !== \"sheet\") return true;", "  if (place !== \"sheet\") return true;", "#1564: タスクの窓が無くても、上に出す印を付ける"],
   ["components/chatPlace.ts", "  return openedOverModal;\n}", "  return true;\n}", "#1564: スマホで、秘書から開いたタスクの窓を秘書の下に隠す"],
   ["components/chatPlace.ts", "  return !(phone && onAi) || over;", "  return !(phone && onAi);", "#1564: スマホの AI 画面で、タスクの窓の上に秘書を出さない"],
-  ["components/chatPlace.ts", "  if (!open) return false;\n  return !(phone && onAi) || over;", "  return !(phone && onAi) || over;", "#1564: 閉じた秘書の窓を出す"],
+  ["components/chatPlace.ts", "  if (!open) return false;\n  return !(phone && onAi) || over;", "  return !(phone && onAi) || over;", "#1564: 閉じた秘書の窓を出す"],  ["components/chatPlace.ts", "return place === \"tab\" && stored !== \"0\";", "return stored !== \"0\";", "#1590: PC の列・ほかの画面の窓まで、上の欄をしまう"],
+  ["components/chatPlace.ts", "return place === \"tab\" && stored !== \"0\";", "return place === \"tab\";", "#1590: 「上を出す」を押しても、上の欄が戻らない"],
+  ["components/chatPlace.ts", "return place === \"tab\" && stored !== \"0\";", "return place === \"tab\" && stored === \"1\";", "#1590: 初めて開いた時に広げない(覚えていない時は狭いまま)"],
+  ["components/chatPlace.ts", "export const CHAT_WIDE_KEY = \"todo:chat-wide\";", "export const CHAT_WIDE_KEY = \"todo:chat-draft\";", "#1590: 広げる形を、書きかけと同じ鍵に覚える"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

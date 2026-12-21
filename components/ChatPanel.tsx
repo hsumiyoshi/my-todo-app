@@ -25,7 +25,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
-import type { ChatPlace } from "./chatPlace";
+import { CHAT_WIDE_KEY, chatWide, type ChatPlace } from "./chatPlace";
 import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import { PhotoButton, PhotoThumbs, pastePhotos, usePhotoPicks } from "./PhotoPicks";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -250,6 +250,25 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const name = useSecretaryName();
   const logRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // スマホの AI 画面の秘書のタブで、上の欄をしまって話の欄を広げる(#1590。決まりは components/chatPlace.ts の chatWide)。
+  // この窓は、スマホの幅が分かってから描くので、端末に覚えた値を最初から読める
+  const [wideStored, setWideStored] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(CHAT_WIDE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const wide = chatWide(place, wideStored);
+  const toggleWide = () => {
+    const next = wide ? "0" : "1";
+    setWideStored(next);
+    try {
+      localStorage.setItem(CHAT_WIDE_KEY, next);
+    } catch {
+      // 覚えられなくても、この画面では切り替わる
+    }
+  };
 
   const changeText = (v: string) => {
     setText(v);
@@ -340,6 +359,16 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     const el = logRef.current;
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   };
+  // 話の欄の高さが変わった時も、下にいれば下へ送る(上の欄をしまう・出す時。#1590。出すと欄が縮み、最後の返事が下に隠れた)
+  useEffect(() => {
+    const el = logRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const send = async () => {
     const t = text.trim();
@@ -476,7 +505,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
 
   return (
     <section
-      className={`ai-col ai-chat ${PLACE_CLASS[place]}`}
+      className={`ai-col ai-chat ${PLACE_CLASS[place]}${wide ? " wide" : ""}`}
       aria-label={name}
       onKeyDown={(e) => {
         if (e.key === "Escape" && onClose) onClose();
@@ -492,6 +521,16 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
             </span>
           )}
         </div>
+        {place === "tab" && (
+          <button
+            type="button"
+            className="btn small ai-chat-wide-btn"
+            onClick={toggleWide}
+            title={wide ? "今日やる・今日・目標の欄を出す" : "上の欄をしまって、話の欄を広げる"}
+          >
+            {wide ? "上を出す" : "広げる"}
+          </button>
+        )}
         <button type="button" className="btn small" onClick={() => void newTalk()} disabled={writing || busyIds.has("new") || !state?.conversation}>
           新しい話
         </button>
