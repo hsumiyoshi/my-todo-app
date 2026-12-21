@@ -18,6 +18,8 @@ const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 const NOON = new Date(`${day}T12:00:00+09:00`);
 const open = async (viewport, phone) => {
   const ctx = await browser.newContext({ viewport, timezoneId: "Asia/Tokyo", ...(phone ? { isMobile: true, hasTouch: true } : {}) });
+  // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
+  await ctx.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
   await ctx.clock.setFixedTime(NOON);
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   return ctx;

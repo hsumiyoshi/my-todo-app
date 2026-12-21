@@ -140,6 +140,8 @@ try {
   const aiName = await mcp("set_plan_note", { plan: `#${parent.seq}`, name: longName });
   check("4. AI が set_plan_note の name で名前を書ける", !aiName.error && aiName.note?.name === longName && aiName.note?.purpose === "家族で1週間使う", JSON.stringify(aiName));
   const m = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo", isMobile: true, hasTouch: true });
+  // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
+  await m.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
   await m.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   const mp = await m.newPage();
   mp.on("pageerror", (e) => errors.push(`phone: ${String(e)}`));

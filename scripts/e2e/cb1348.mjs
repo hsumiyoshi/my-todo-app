@@ -380,6 +380,8 @@ try {
   // 7. スマホの幅(390px): 計画の行・受付の窓の秘書長の札・クローンの画面
   const W = 390;
   const phone = await browser.newContext({ viewport: { width: W, height: 844 }, timezoneId: "Asia/Tokyo", isMobile: true, hasTouch: true });
+  // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
+  await phone.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
   await phone.clock.setFixedTime(morning);
   await phone.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   const m = await phone.newPage();

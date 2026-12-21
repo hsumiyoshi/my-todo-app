@@ -105,6 +105,8 @@ try {
   // 7. スマホ: 横にはみ出さない。数の札が行の中に収まる
   const m = await ctx.newPage();
   m.on("pageerror", (e) => errors.push(String(e)));
+  // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
+  await m.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
   await m.addInitScript((w) => {
     try {
       localStorage.setItem(`todo:three:week:${w}`, "done");

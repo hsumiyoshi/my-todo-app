@@ -37,6 +37,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const weekStart = (await req("GET", `/api/three?date=${new Date(Date.now() - 4 * 3600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })}`)).json?.weekStart;
 const open = async (vp) => {
   const ctx = await browser.newContext({ viewport: vp, timezoneId: "Asia/Tokyo" });
+  // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
+  await ctx.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
   await ctx.addInitScript((w) => {
     try {
       if (w) localStorage.setItem(`todo:three:week:${w}`, "done");

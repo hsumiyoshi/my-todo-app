@@ -5,6 +5,8 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
 import { PHONE_MQ } from "./phone";
+import { useHomeFold } from "./useHomeFold";
+import { goalsSummary, planCountLabel } from "@/lib/homeFold";
 import { dayOf, type Goal } from "@/lib/todayThree";
 import { themeCounts } from "@/lib/todayMarkRules";
 import { useToday } from "./todayData";
@@ -316,6 +318,8 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
   }, [fold]);
   // 端末に覚えた「決めた・あとで」を読むまでは、今週の目標の欄を出さない(一瞬出て消えるのを避ける)
   const [hidden, setHidden] = useState(true);
+  // スマホのホライズンでは、1行にたたむ(#1597 の案A。決まりは lib/homeFold.ts)。AI画面(fold)は前からの鍵で開け閉めする
+  const homeFold = useHomeFold("goals");
   useEffect(() => {
     if (!d) return;
     const weekDone = read(WEEK_DONE_KEY(d.weekStart)) === "done";
@@ -342,6 +346,29 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
       return !v;
     });
   const week = d.weekGoals.map((g) => g.text).join(" ・ ");
+  // スマホのホライズンで、たたんでいる時は1行だけ出す(週の始めに選ぶ欄も、走っている計画も、開いてから出す)
+  if (home && homeFold.folded) {
+    const planN = planCountLabel(plans!.length);
+    return (
+      <section className="today-three goals-card folded home-folded" aria-label="目標">
+        <div className="three-head">
+          <h2 className="three-heading">目標</h2>
+          <span className="three-yesterday">{goalsSummary(d.weekGoals.map((g) => g.text), showWeek)}</span>
+          {planN && <span className="home-fold-plans">{planN}</span>}
+          <button type="button" className="link-btn three-fold" aria-expanded={false} onClick={homeFold.toggle}>
+            開く
+          </button>
+        </div>
+      </section>
+    );
+  }
+  // スマホのホライズンで開いている時は、1行に戻すボタンを出す(AIのおすすめの「たたむ」と取り違えないよう、文を分ける)
+  const homeFoldBtn =
+    home && homeFold.phone ? (
+      <button type="button" className="link-btn three-fold home-fold-btn" aria-expanded={true} onClick={homeFold.toggle}>
+        1行にする
+      </button>
+    ) : null;
   const strong = !fold && !showWeek;
   const card = (
     <section className={`today-three goals-card ${open ? "" : "folded"} ${strong ? "strong" : ""}`} aria-label="目標">
@@ -355,6 +382,14 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
               テーマで見る
             </Link>
           )}
+          {homeFoldBtn}
+        </div>
+      )}
+      {/* 週の始めに目標を選んでいる間(見出しが無い時)も、スマホのホライズンではたためるようにする */}
+      {!strong && !fold && homeFoldBtn && (
+        <div className="three-head">
+          <h2 className="three-heading">目標</h2>
+          {homeFoldBtn}
         </div>
       )}
       {fold && (
