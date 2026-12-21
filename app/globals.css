@@ -10262,6 +10262,21 @@ html[data-chat-over="drawer"] .modal-overlay {
     overflow: hidden;
     padding: 0;
   }
+  /* 秘書のタブで話の欄を広げる時(#1590。決まりは components/chatPlace.ts の chatWide)。
+     上の欄(今日やる・今日・AI の札・定期の仕事の一覧・目標)をしまう。AI のタブと急ぎの知らせは残す。
+     話の欄の高さは列の上端(--ai-top。components/AiView.tsx が測る)から決まるので、しまうと下まで伸びる */
+  .content-inner:has(.ai-chat.phone.wide) > :is(.today-banner, .today-strip-row),
+  .ai-page:has(.ai-chat.phone.wide) > :is(.page-header, .job-runs, .goals-card) {
+    display: none;
+  }
+  /* 秘書のタブの見出しには、ボタンが4つ並ぶ(広げる・新しい話・頼み・鍵)。幅 390px で1行に収める(#1590)。
+     前の余白(左右 12px・間 6px)では 377px 要り、370px の幅で2行に折れて、話の欄を 50px 狭めた */
+  .ai-col.ai-chat.phone .ai-chat-head {
+    gap: 5px;
+  }
+  .ai-col.ai-chat.phone .ai-chat-head .btn.small {
+    padding-inline: 9px;
+  }
   /* 書く欄の右下の送るボタンに、＋とカメラが重ならないように */
   body:has(.ai-chat.phone) .add-fab,
   body:has(.ai-chat.phone) .capture-fab {

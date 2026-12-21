@@ -51,3 +51,19 @@ export function showDock(open: boolean, phone: boolean, onAi: boolean, over: boo
   if (!open) return false;
   return !(phone && onAi) || over;
 }
+
+/** 秘書のタブで話の欄を広げるかを、端末に覚える鍵(#1590)。「上を出す」を押すと "0"、「広げる」を押すと "1" */
+export const CHAT_WIDE_KEY = "todo:chat-wide";
+
+/**
+ * スマホの AI 画面の秘書のタブで、上の欄をしまって話の欄を広げるか(#1590)。
+ * 人間は「スマホで AI の画面を開いて秘書を開くと、狭くて読みにくい」と書いた。
+ * 上に今日やる・今日・AI の札・目標・AI のタブ・秘書の見出しが並び、話の欄は返事が1つ見える程度だった。
+ * - 広げるのは、AI 画面の秘書のタブ(tab)だけ。PC の列・窓と、ほかの画面で開く窓(sheet)は前のまま
+ * - 端末に覚えた値が "0"(「上を出す」を押した)の時だけ広げない。覚えていない時は広げる
+ * しまうのは今日やる・今日・AI の札・定期の仕事の一覧・目標(app/globals.css)。
+ * AI のタブと急ぎの知らせは残す(ほかの AI へ移れるように。急ぎを見落とさないように)
+ */
+export function chatWide(place: ChatPlace | "tab", stored: string | null): boolean {
+  return place === "tab" && stored !== "0";
+}
