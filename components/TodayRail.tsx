@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { movedStart, resizedEnd } from "@/lib/blockResize";
 import { REFRESH_EVENT } from "./QuickAdd";
+import { NewBlockDraftForm, useNewBlockDraft } from "./NewBlockDraft";
+import { NEW_BLOCK_MIN, newBlockStart } from "@/lib/newBlock";
 import { applyQueued, changeBlock, fetchTasksCached, openTask, QUEUE_EVENT } from "./taskActions";
 import { projectedTasks } from "./projected";
 import { startEdgeScroll } from "./placeMode";
@@ -107,6 +109,8 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
   const gridRef = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   const [drag, setDrag] = useState<RailDrag | null>(null);
+  // 右の列では、空いた所を押すと、その時刻から1時間の枠で新しいタスクを書ける(週・日の表示と同じ。#1624)
+  const newBlock = useNewBlockDraft();
   // 運んで離した後に来る click を1回だけ食べる(離した所の予定が開いていた)
   const suppress = useRef(false);
   // 初めて出た時は、今の1時間前が上に来るように送る
@@ -262,7 +266,16 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
       )}
       {t.ready && t.blocks.length === 0 && <p className="rail-empty">今日の時間の予定はありません</p>}
       <div className="rail-scroll" ref={scrollRef}>
-        <div className="rail-grid" ref={gridRef} style={{ height: 24 * 60 * PX }}>
+        <div
+          className="rail-grid"
+          ref={gridRef}
+          style={{ height: 24 * 60 * PX }}
+          onClick={(e) => {
+            if (!editable || !t.date || suppress.current) return;
+            if ((e.target as HTMLElement).closest(".rail-block, .cal-draft")) return;
+            newBlock.open(t.date, newBlockStart(minAt(e.clientY)));
+          }}
+        >
           {Array.from({ length: 24 }, (_, h) => (
             <div key={h} className="rail-hour" style={{ top: h * 60 * PX }}>
               <span>{h}:00</span>
@@ -322,6 +335,9 @@ function RailDay({ t, onPicked, editable = false }: { t: ReturnType<typeof useTo
             </div>
           )}
           {t.nowMin !== null && <div className="rail-now" style={{ top: t.nowMin * PX }} aria-hidden />}
+          {newBlock.at && (
+            <NewBlockDraftForm d={newBlock} className="rail-new" style={{ top: newBlock.at.startMin * PX, minHeight: NEW_BLOCK_MIN * PX }} />
+          )}
         </div>
       </div>
     </div>

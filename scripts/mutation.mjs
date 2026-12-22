@@ -3869,6 +3869,15 @@ const MUTANTS = [
   ["lib/homeFold.ts", "const texts = weekGoals.map((t) => t.trim()).filter(Boolean);", "const texts = weekGoals.map((t) => t.trim());", "#1597: 空の目標も並べる"],
   ["lib/homeFold.ts", "if (Number.isFinite(n) && n > 0) sum += n;", "sum += n;", "#1597: 日付の点検の数に、0・負・数でない値も足す"],
   ["lib/homeFold.ts", "dates: \"todo:home-fold:dates\",", "dates: \"todo:home-fold:goals\",", "#1597: 日付の点検を、目標と同じ鍵に覚える"],
+  ["lib/newBlock.ts", "return Math.max(0, Math.min(Math.floor(rawMin / NEW_BLOCK_SNAP) * NEW_BLOCK_SNAP, DAY_MIN - NEW_BLOCK_SNAP));", "return Math.max(0, Math.min(Math.round(rawMin / NEW_BLOCK_SNAP) * NEW_BLOCK_SNAP, DAY_MIN - NEW_BLOCK_SNAP));", "#1624: 押した枠の次の枠に置く(丸める)"],
+  ["lib/newBlock.ts", "return Math.max(0, Math.min(Math.floor(rawMin / NEW_BLOCK_SNAP) * NEW_BLOCK_SNAP, DAY_MIN - NEW_BLOCK_SNAP));", "return Math.max(0, Math.min(Math.floor(rawMin / NEW_BLOCK_SNAP) * NEW_BLOCK_SNAP, DAY_MIN));", "#1624: 最後の枠より後(24:00)から始める"],
+  ["lib/newBlock.ts", "return Math.max(0, Math.min(Math.floor(rawMin / NEW_BLOCK_SNAP) * NEW_BLOCK_SNAP, DAY_MIN - NEW_BLOCK_SNAP));", "return Math.min(Math.floor(rawMin / NEW_BLOCK_SNAP) * NEW_BLOCK_SNAP, DAY_MIN - NEW_BLOCK_SNAP);", "#1624: 0時より前から始める"],
+  ["lib/newBlock.ts", "return Math.min(startMin + NEW_BLOCK_MIN, DAY_MIN);", "return startMin + NEW_BLOCK_MIN;", "#1624: 枠が次の日へまたがる"],
+  ["lib/newBlock.ts", "export const NEW_BLOCK_MIN = 60;", "export const NEW_BLOCK_MIN = 30;", "#1624: 枠を30分にする(週の表示の1時間と食い違う)"],
+  ["lib/newBlock.ts", "export const NEW_BLOCK_SNAP = 15;", "export const NEW_BLOCK_SNAP = 30;", "#1624: 30分の刻みにそろえる(置く刻みの15分と食い違う)"],
+  ["lib/newBlock.ts", "return { scheduledDate: day, timeBlockStart:", "return { timeBlockStart:", "#1624: 予定日を押した日にしない"],
+  ["lib/newBlock.ts", "timeBlockEnd: at(day, newBlockEnd(startMin)) };", "timeBlockEnd: at(day, startMin + NEW_BLOCK_MIN) };", "#1624: 終わりを 24:00 で切らない"],
+  ["lib/newBlock.ts", "${String(min % 60).padStart(2, \"0\")}:00`;", "${String(min % 60)}:00`;", "#1624: 分を2桁にしない(時刻の形が崩れる)"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

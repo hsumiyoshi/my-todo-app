@@ -6932,6 +6932,17 @@ button.horizon-head {
   font-size: var(--fs-xs);
   color: var(--danger);
 }
+/* 日の表示と右の列の、新しいタスクを書く欄(#1624)。時刻の文字の右から出し、今の時刻の線より上に重ねる */
+.cal-draft.tl-draft {
+  left: 46px;
+  width: min(420px, calc(100% - 56px));
+  z-index: 4;
+}
+.cal-draft.rail-new {
+  left: 36px;
+  width: calc(100% - 38px);
+  z-index: 4;
+}
 /* 予定日・締切・時刻の付いた予定の1行 */
 .cal-chip {
   display: flex;

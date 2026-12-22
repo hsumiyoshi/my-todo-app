@@ -4,7 +4,9 @@ import { swipeBusy, useSwipeNav } from "./useSwipeNav";
 import { useOutsidePan } from "./useOutsidePan";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth, submitQuickAdd, toastAdded } from "./QuickAdd";
+import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
+import { NewBlockDraftForm, useNewBlockDraft } from "./NewBlockDraft";
+import { NEW_BLOCK_MIN, newBlockStart } from "@/lib/newBlock";
 import {
   DragGhost,
   PlaceBanner,
@@ -540,37 +542,19 @@ function WeekGrid({
     window.addEventListener("pointercancel", finish);
   };
 
-  // 空いた時間を押すと、その時刻から1時間の枠で新しいタスクを書ける(Googleカレンダーと同じ)
-  const [draft, setDraft] = useState<{ day: string; startMin: number } | null>(null);
-  const [draftText, setDraftText] = useState("");
-  const [draftError, setDraftError] = useState<string | null>(null);
+  // 空いた時間を押すと、その時刻から1時間の枠で新しいタスクを書ける(Googleカレンダーと同じ。日の表示・右の列も同じ。#1624)
+  const draft = useNewBlockDraft();
   const openDraft = (e: React.MouseEvent<HTMLDivElement>, day: string) => {
     if ((e.target as HTMLElement).closest(".cal-block, .cal-draft")) return;
     if (takeSuppressed()) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const raw = (e.clientY - rect.top) / PX_PER_MIN;
-    const startMin = Math.max(0, Math.min(Math.floor(raw / SNAP_MIN) * SNAP_MIN, 24 * 60 - SNAP_MIN));
+    const startMin = newBlockStart((e.clientY - rect.top) / PX_PER_MIN);
     // スマホは列が細いので、その日・時刻を入れた追加の画面(他の予定との重なりが見える)を開く
     if (isPhoneWidth()) {
       window.dispatchEvent(new CustomEvent(QUICKADD_AT_EVENT, { detail: { date: day, startMin } }));
       return;
     }
-    setDraft({ day, startMin });
-    setDraftText("");
-    setDraftError(null);
-  };
-  const submitDraft = async () => {
-    if (!draft || !draftText.trim()) return setDraft(null);
-    const end = Math.min(draft.startMin + DEFAULT_DURATION_MIN, 24 * 60);
-    // 記法(#タグ・@ai など)も使える。時刻を書けば、押した時刻より記法を優先する
-    const res = await submitQuickAdd(draftText, "todo", undefined, {
-      scheduledDate: draft.day,
-      timeBlockStart: toLocalDatetime(draft.day, draft.startMin),
-      timeBlockEnd: toLocalDatetime(draft.day, end),
-    });
-    if (!res.ok) return setDraftError(res.error);
-    setDraft(null);
-    toastAdded(res.added);
+    draft.open(day, startMin);
   };
 
   const endDrag = () => {
@@ -711,38 +695,13 @@ function WeekGrid({
                     {formatTime(drop.startMin)}
                   </div>
                 )}
-                {draft?.day === day && (
-                  <form
+                {draft.at?.day === day && (
+                  <NewBlockDraftForm
+                    d={draft}
                     // 右寄りの曜日では左へ広げる(画面の外へはみ出さない)
-                    className={`cal-draft ${days.indexOf(day) >= 4 ? "from-right" : ""}`}
-                    style={{ top: draft.startMin * PX_PER_MIN, minHeight: DEFAULT_DURATION_MIN * PX_PER_MIN }}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void submitDraft();
-                    }}
-                  >
-                    <span className="cal-block-time">
-                      {formatTime(draft.startMin)}–{formatTime(Math.min(draft.startMin + DEFAULT_DURATION_MIN, 24 * 60))}
-                    </span>
-                    <input
-                      autoFocus
-                      aria-label="新しいタスクの題名"
-                      placeholder="題名(Enterで追加)"
-                      value={draftText}
-                      onChange={(e) => setDraftText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          e.stopPropagation();
-                          setDraft(null);
-                        }
-                      }}
-                      onBlur={() => {
-                        // 何も書かずに離れたら閉じる(書きかけは残す)
-                        if (!draftText.trim()) setDraft(null);
-                      }}
-                    />
-                    {draftError && <span className="cal-draft-error">{draftError}</span>}
-                  </form>
+                    className={days.indexOf(day) >= 4 ? "from-right" : ""}
+                    style={{ top: draft.at.startMin * PX_PER_MIN, minHeight: NEW_BLOCK_MIN * PX_PER_MIN }}
+                  />
                 )}
                 {/* 1か月の下書き(#1228)。点線で薄く出す。置いてある予定とは重ならないので、列の幅いっぱいに出す */}
                 {drafts
