@@ -30,6 +30,7 @@ export interface DecisionSend {
 export default function DecisionPicks({
   decisions: asked,
   draft,
+  quick = false,
   busy,
   onSend,
   onHeld,
@@ -37,6 +38,8 @@ export default function DecisionPicks({
   decisions: Decision[];
   /** 秘書の下書き。決める事への選び方(picks)が無い物は、ここでは使わない */
   draft?: CloneDraftData | null;
+  /** 畳んだ下の欄(#1632)。まとめて送るボタンだけを出す。選びかけの物は残る */
+  quick?: boolean;
   busy: boolean;
   onSend: (s: DecisionSend) => void;
   /** 送る前に待っている間は true。ほかの返し方(完了にする など)を隠し、2つの返事が重ならないようにする */
@@ -141,6 +144,18 @@ export default function DecisionPicks({
   };
   const untouched = left === decisions.length;
   const ready = left === 0 ? (picks as Pick[]) : untouched ? recommended : null;
+  const sendLabel = (r: Pick[]) =>
+    `${untouched ? `${byAdvice && shortReply(byAdvice) !== shortReply(byAi ?? []) ? `${secretary}の` : ""}勧めのとおり送る` : "送る"}: ${shortReply(r)}`;
+  if (quick) {
+    if (!ready) return null;
+    return (
+      <div className="decisions quick">
+        <button type="button" className="btn primary decisions-send" disabled={busy} onClick={() => hold(ready)}>
+          {sendLabel(ready)}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="decisions" role="group" aria-label="決める事">
       {decisions.map((d, i) => (
@@ -197,7 +212,7 @@ export default function DecisionPicks({
       <div className="decisions-foot">
         {!single && (
           <button type="button" className="btn primary decisions-send" disabled={busy || !ready} onClick={() => ready && hold(ready)}>
-            {ready ? `${untouched ? `${byAdvice && shortReply(byAdvice) !== shortReply(byAi ?? []) ? `${secretary}の` : ""}勧めのとおり送る` : "送る"}: ${shortReply(ready)}` : untouched ? "1つずつ選んでください" : `あと${left}つ選んでください`}
+            {ready ? sendLabel(ready) : untouched ? "1つずつ選んでください" : `あと${left}つ選んでください`}
           </button>
         )}
         {!noteOpen && (

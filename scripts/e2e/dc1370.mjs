@@ -128,14 +128,17 @@ for (const [label, opts] of [
   await p.goto(`${B}/`);
   await p.waitForTimeout(800);
   await openIn(p, r1.id);
-  await p.locator(".task-modal .detail-question.report .question-option", { hasText: "完了にする" }).first().click();
+  // スマホの窓では、返す所は画面の下に浮く(#1632)
+  const replies = p.locator(label === "phone" ? ".modal-overlay .reply-dock" : ".task-modal .detail-question.report");
+  await replies.locator(".question-option", { hasText: "完了にする" }).first().click();
   check(`${label}: approving an AI report closes the window`, await closed(p));
   check(`${label}: the reported task is done`, (await waitStatus(r1.id, "done")) === "done");
 
   // 5. 報告の「自分で続ける」では閉じない(完了ではないため)
   const r2 = await reported(`DC1370 ${label} 報告を自分で続ける`);
   await openIn(p, r2.id);
-  await p.locator(".task-modal .detail-question.report .question-option", { hasText: "自分で続ける" }).first().click();
+  if (label === "phone") await replies.getByRole("button", { name: "ほか" }).click();
+  await replies.locator(".question-option", { hasText: "自分で続ける" }).first().click();
   check(`${label}: taking over moves the task back to me`, (await waitStatus(r2.id, "todo")) === "todo");
   await p.waitForTimeout(1000);
   check(`${label}: taking over keeps the window open`, (await p.locator(".task-modal").count()) === 1);
