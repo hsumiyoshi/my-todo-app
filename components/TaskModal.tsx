@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import TaskDetail from "./TaskDetail";
 import { saveResumeNote } from "./ResumeNote";
 import { RESUME_NOTE_MAX, shouldPromptNote } from "@/lib/resumeNoteRules";
@@ -36,6 +36,12 @@ export default function TaskModal({
 
   // しおり(#1122 の B): 作業中のタスクを閉じる時に、「次にやる事」を1行だけ聞く(飛ばせる)
   const taskRef = useRef<ApiTask | null>(initial ?? null);
+  // 上の帯に出す、見ているタスクの番号と題名(#1629)。スマホで下へ読み進めると、どのタスクか分からなかった
+  const [shown, setShown] = useState<{ id: string; seq: number | null; title: string } | null>(initial ? { id: initial.id, seq: initial.seq, title: initial.title } : null);
+  const noteTask = useCallback((t: ApiTask | null) => {
+    taskRef.current = t;
+    if (t) setShown((cur) => (cur && cur.id === t.id && cur.seq === t.seq && cur.title === t.title ? cur : { id: t.id, seq: t.seq, title: t.title }));
+  }, []);
   const openedAtRef = useRef(Date.now());
   const [notePrompt, setNotePrompt] = useState(false);
   const [noteText, setNoteText] = useState("");
@@ -311,6 +317,16 @@ export default function TaskModal({
       <div className="modal-panel task-modal" ref={panelRef}>
         {/* 右上の道具(前へ/次へと ×)は、窓を送っても上に留める(#899。左の欄を送ると、× が上へ消えて閉じられなかった) */}
         <div className="modal-tools">
+          {/* 番号と題名(#1629)。帯のあるスマホだけに出す。前へ/次へで移った直後は、新しいタスクが読めるまで前の題名を出さない。
+              同じ題名が下の見出しにもあるので、読み上げには出さない */}
+          <div className="modal-name" aria-hidden="true">
+            {shown?.id === id && (
+              <>
+                {shown.seq !== null && <span className="modal-name-id">#{shown.seq}</span>}
+                <span className="modal-name-title">{shown.title}</span>
+              </>
+            )}
+          </div>
           {/* 閉じずに、並びの前後のタスクへ移る(#632。依存図のカードを、閉じる→探す→開く、と繰り返していた) */}
           {(nav || onBack) && (
             <div className="modal-nav" role="group" aria-label="タスクを移る">
@@ -325,7 +341,7 @@ export default function TaskModal({
                   <button type="button" className="btn small" onClick={nav.prev ?? undefined} disabled={!nav.prev} aria-label="前のタスクへ">
                     ‹ 前へ
                   </button>
-                  <span className="modal-nav-at" aria-live="polite">
+                  <span className={`modal-nav-at ${nav.at < 0 ? "outside" : ""}`} aria-live="polite">
                     {/* 並びに無いタスク(番号から開いた物など)を見ている時は、並びの数だけを出す。並びは、依存図のあなたの番のカード */}
                     {nav.at >= 0 ? `${nav.at + 1} / ${nav.total}` : `あなたの番 ${nav.total}件`}
                   </span>
@@ -342,7 +358,7 @@ export default function TaskModal({
         </div>
         <div className="modal-grip" />
         {/* 開くタスクが替わったら作り直す(前のタスクの編集・触った欄が残り、開いた先に書き込まれた) */}
-        <TaskDetail key={id} id={id} initial={initial} onClose={onClose} onTaskChange={(t) => (taskRef.current = t)} />
+        <TaskDetail key={id} id={id} initial={initial} onClose={onClose} onTaskChange={noteTask} />
         {/* しおりを聞く(#1122 の B)。作業中のタスクを20秒以上開いて閉じる時だけ。飛ばすと、今日はこのタスクで聞かない */}
         {notePrompt && (
           <div className="note-prompt" role="dialog" aria-label="しおりを残す">
