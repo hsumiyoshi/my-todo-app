@@ -79,6 +79,45 @@ try {
     await form.waitFor({ timeout: 3_000 });
     await p.keyboard.press("Escape");
     check("day pc: Esc closes an empty box", await form.waitFor({ state: "detached", timeout: 3_000 }).then(() => true, () => false));
+    // 送っている間に Enter をもう一度押しても、1件だけ足す
+    await p.route("**/api/tasks", async (r) => {
+      if (r.request().method() === "POST") await new Promise((ok) => setTimeout(ok, 700));
+      await r.continue();
+    });
+    await p.mouse.click(x, bb.y + (17 * 60 + 5) * PX);
+    await form.waitFor({ timeout: 3_000 });
+    await p.keyboard.type("NB1624 続けて押す");
+    await p.keyboard.press("Enter");
+    await p.waitForTimeout(100);
+    await p.keyboard.press("Enter");
+    await form.waitFor({ state: "detached", timeout: 5_000 }).catch(() => {});
+    await p.waitForTimeout(1_200);
+    await p.unroute("**/api/tasks");
+    const twice = ((await ai("GET", `/api/tasks?view=calendar&from=${today}&to=${today}`)).tasks ?? []).filter((v) => v.title === "NB1624 続けて押す").length;
+    check("day pc: pressing Enter twice while sending adds one task", twice === 1, `${twice}`);
+    // 「空きに詰める」の範囲を決めている間は、書く欄を開かない。閉じると、また開ける
+    await p.getByRole("button", { name: "空きに詰める", exact: true }).click();
+    await p.locator(".fill-bar").waitFor({ timeout: 3_000 });
+    // 範囲の欄が開くと格子が下がるので、毎回送ってから測る。押した所が格子の空いた所だった事も確かめる
+    const clickAt = async (min) => {
+      await p.locator(".timeline-scroll").evaluate((el, top) => (el.scrollTop = top), (min - 60) * PX);
+      await p.waitForTimeout(200);
+      const b = await body.boundingBox();
+      const pt = [b.x + b.width * 0.8, b.y + min * PX];
+      const hit = await p.evaluate(([px, py]) => {
+        const el = document.elementFromPoint(px, py);
+        return !!el?.closest(".timeline-body") && !el.closest(".time-block");
+      }, pt);
+      await p.mouse.click(pt[0], pt[1]);
+      await p.waitForTimeout(300);
+      return hit;
+    };
+    const hitFill = await clickAt(19 * 60 + 5);
+    check("day pc: no box while choosing the range to fill", hitFill && (await form.count()) === 0, `hit=${hitFill}`);
+    await p.locator(".fill-bar").getByRole("button", { name: "やめる" }).click();
+    const hitAfter = await clickAt(19 * 60 + 5);
+    check("day pc: the box opens again after closing the range", hitAfter && (await form.count()) === 1, `hit=${hitAfter}`);
+    await p.keyboard.press("Escape");
     // 置いてある予定を押すと、これまでどおりタスクが開き、書く欄は開かない
     await p.locator(".time-block", { hasText: "NB1624 置いてある予定" }).click({ position: { x: 20, y: 8 } });
     check("day pc: clicking a block still opens the task", await p.locator(".task-modal").waitFor({ timeout: 5_000 }).then(() => true, () => false));
@@ -157,6 +196,19 @@ try {
     await modal.locator(".mqa-input").press("Enter");
     const t = await findTask("NB1624 スマホから足す");
     check("phone day: adding gives the task that day and 11:30–12:30", fieldsOf(t) === `todo ${today} 11:30–12:30`, fieldsOf(t));
+    // 下からの今日の欄は、見るだけのまま(空いた所を押しても、書く欄も追加の画面も開かない)
+    await m.goto(`${B}/`);
+    await m.locator("button.today-strip").click({ timeout: 10_000 });
+    const sheet = m.locator(".rail-scroll");
+    await sheet.waitFor({ timeout: 5_000 });
+    await sheet.evaluate((el) => (el.scrollTop = 17 * 60 * 0.8));
+    await m.waitForTimeout(300);
+    const sg = await m.locator(".rail-grid").boundingBox();
+    const spt = [sg.x + sg.width * 0.7, sg.y + (19 * 60 + 5) * PX];
+    const hitSheet = await m.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest(".rail-grid"), spt);
+    await m.touchscreen.tap(spt[0], spt[1]);
+    await m.waitForTimeout(500);
+    check("phone sheet: stays view-only", hitSheet && (await m.locator(".cal-draft").count()) === 0 && (await m.locator(".mqa-modal").count()) === 0);
     check("phone day: no horizontal overflow", (await m.evaluate(() => document.documentElement.scrollWidth)) <= 390);
     await ctx.close();
   }
