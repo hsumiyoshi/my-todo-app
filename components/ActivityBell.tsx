@@ -9,6 +9,7 @@ import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS } from "./typ
 import { useSecretaryName } from "./secretaryName";
 import { useLayer } from "./useLayer";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
+import { stripLegend } from "@/lib/reportDecisions";
 
 interface FeedItem {
   id: number;
@@ -39,7 +40,7 @@ const ACTION_LABELS: Record<string, string> = {
 function describe(item: FeedItem): string {
   try {
     const detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
-    if (item.action === "comment") return String(detail.text ?? "");
+    if (item.action === "comment") return stripLegend(String(detail.text ?? ""));
     if (item.action === "status_change") {
       return `${STATUS_LABELS[String(detail.from)] ?? detail.from} → ${
         STATUS_LABELS[String(detail.to)] ?? detail.to
@@ -49,7 +50,7 @@ function describe(item: FeedItem): string {
     if (item.action === "review") {
       if (detail.result === "approve") return "完了にした";
       if (detail.result === "reject")
-        return `続けて依頼${detail.reason ? `: ${hideAttachmentHint(String(detail.reason))}` : ""}`;
+        return `続けて依頼${detail.reason ? `: ${stripLegend(hideAttachmentHint(String(detail.reason)))}` : ""}`;
       if (detail.result === "withdraw") return "取り下げた";
       if (detail.result === "takeover") return "自分で続けることにした";
       if (detail.result === "auto") return "自動で完了";

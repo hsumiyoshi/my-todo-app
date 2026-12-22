@@ -33,6 +33,7 @@ import { planLabel } from "./planLabel";
 import { planPinOf } from "./themeFixes";
 import { aiRunActorError, parseAiRun } from "./aiRun";
 import { recordAiChange, taskAddFields, taskChangeDiff } from "./aiChangeLog";
+import type { Decision, Pick as DecisionPick } from "./reportDecisions";
 import { CLONE_ACTOR, differedReportDraft, reopenReportDraft, resolveReportDraft } from "./clone/outcome";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
@@ -1160,7 +1161,8 @@ export function spawnNextRecurrence(row: TaskRow) {
       aiEffort: row.aiEffort ?? undefined,
     },
     SYSTEM_ACTOR,
-    { recurFrom: row.id }
+    // 何のため(#1625)も次の回へ写す(日課の目的を、回ごとに書き直させない)
+    { recurFrom: row.id, purpose: row.purpose }
   );
   // 2回続けて来なかった名指しを外した時は、次回分にそう残す(日課が共有プールに落ちたことに気づけなかった)
   const released = row.assigneeId ? null : releasedAssignee(row.id);
@@ -1332,7 +1334,7 @@ export function findTaskByClientId(clientId: string): Task | null {
 export function createTask(
   rawInput: TaskInput,
   actor: Actor,
-  opts: { clientId?: string; recurFrom?: string; sourceTaskId?: string } = {}
+  opts: { clientId?: string; recurFrom?: string; sourceTaskId?: string; purpose?: string | null } = {}
 ): Task {
   const input = parseTaskFields(rawInput) as TaskInput;
   if (opts.sourceTaskId) assertCaptureSource(opts.sourceTaskId);
@@ -1441,6 +1443,7 @@ export function createTask(
     todayStatus: null,
     todayStatusAt: null,
     todayStatusBy: null,
+    purpose: opts.purpose ?? null,
     span: !!input.span,
     aiModel: run.aiModel ?? null,
     aiEffort: run.aiEffort ?? null,
@@ -2353,7 +2356,8 @@ export function addComment(
   actor: Actor,
   kind?: CommentKind,
   // requireRead: 最後に読んだ後に届いた人間のコメントがあれば断る(#879。MCP の add_comment だけが渡す)
-  opts: { requireRead?: boolean } = {}
+  // decisions: 報告に付ける「決める事」と選択肢(#1625。completeTask だけが渡す)。報告の記録に一緒に残す
+  opts: { requireRead?: boolean; decisions?: Decision[] } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
@@ -2379,7 +2383,7 @@ export function addComment(
     id,
     actor,
     "comment",
-    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind } : { text: text.trim() }
+    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}) } : { text: text.trim() }
   );
   if (replying) notifyReply(existing, actor, text);
   // 占有者の途中経過コメントも「触っている」証拠なので占有を延ばす
@@ -2721,11 +2725,12 @@ export function reviewTaskWithDraft(
   action: "approve" | "reject" | "undo" | "withdraw" | "takeover",
   reason: string | undefined,
   actor: Actor,
-  opts: { fromDraft?: number | null } = {}
+  /** picks は、報告の「決める事」で押した物(#1625)。reason には、そこから作った文が入っている。数えるために記録へ残す */
+  opts: { fromDraft?: number | null; picks?: DecisionPick[] } = {}
 ): { task: Task | null; differedDraft: number | null } {
   // 選ぶ前の報告(作業中 + 報告の印)。選び終えたら、その報告の下書きを閉じる(完了にする・取り下げるは updateTask が先に閉じる)
   const before = action === "undo" ? undefined : getDb().select({ status: tasks.status, reportedAt: tasks.reportedAt }).from(tasks).where(eq(tasks.id, id)).get();
-  const result = reviewTaskOnce(id, action, reason, actor);
+  const result = reviewTaskOnce(id, action, reason, actor, opts.picks);
   if (!result || !before?.reportedAt || !isReportPending(before)) return { task: result, differedDraft: null };
   resolveReportDraft(id, before.reportedAt, action, typeof reason === "string" ? reason : undefined, opts.fromDraft ?? null, nowIso());
   return { task: result, differedDraft: differedReportDraft(id, before.reportedAt) };
@@ -2735,7 +2740,8 @@ function reviewTaskOnce(
   id: string,
   action: "approve" | "reject" | "undo" | "withdraw" | "takeover",
   reason: string | undefined,
-  actor: Actor
+  actor: Actor,
+  picks?: DecisionPick[]
 ): Task | null {
   reason = assertText(reason, "reason", 20_000, false) || undefined;
   // 検収は「人間による」承認がこのアプリの背骨。AIの自己検収を許さない
@@ -2832,6 +2838,7 @@ function reviewTaskOnce(
   logActivity(id, actor, "comment", {
     kind: "reject",
     text: `🔙 差し戻し: ${reason?.trim() || "受け入れ条件を満たしていない"}`,
+    ...(picks ? { picks } : {}),
   });
   // 報告したセッションを残す(人間担当のタスクをAIが報告した時も、差し戻しをそのAIへ届ける)
   logActivity(id, actor, "review", {
@@ -4200,7 +4207,8 @@ export function completeTask(
   id: string,
   report: unknown,
   actor: Actor,
-  extra: { actualMin?: number; fields?: Partial<TaskInput> } = {}
+  /** decisions は報告の「決める事」と選択肢、purpose は何のためのタスクか(#1625。形は lib/reportDecisions.ts で確かめてから渡す) */
+  extra: { actualMin?: number; fields?: Partial<TaskInput>; decisions?: Decision[]; purpose?: string } = {}
 ): { task: Task; unreadHumanComment?: string; humanChangedFields?: string[] } | null {
   const text = assertText(report, "report", 20_000);
   // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った。
@@ -4267,7 +4275,8 @@ export function completeTask(
       actor
     );
     if (!doing) return null;
-    addComment(id, body, actor, "report");
+    addComment(id, body, actor, "report", { decisions: extra.decisions });
+    if (extra.purpose) db.update(tasks).set({ purpose: extra.purpose }).where(eq(tasks.id, id)).run();
     // 占有は外す(報告したAIは手を離した。残すと24時間後に「止まった作業」として Todo へ戻された)
     db.update(tasks)
       .set({ reportedAt: nowIso(), reportedBy: actor, claimedBy: null, claimedAt: null })

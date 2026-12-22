@@ -16,6 +16,8 @@ import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
+import DecisionPicks, { PurposeLine, type DecisionSend } from "./DecisionPicks";
+import { readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
 import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
@@ -84,7 +86,7 @@ function describeActivity(item: ApiActivity): string {
   } catch {
     return "";
   }
-  if (item.action === "comment") return String(detail.text ?? "");
+  if (item.action === "comment") return stripLegend(String(detail.text ?? ""));
   if (item.action === "status_change") {
     return `${STATUS_LABELS[String(detail.from)] ?? detail.from} → ${
       STATUS_LABELS[String(detail.to)] ?? detail.to
@@ -94,7 +96,7 @@ function describeActivity(item: ApiActivity): string {
   if (item.action === "review") {
     if (detail.result === "approve") return "完了にした";
     if (detail.result === "reject")
-      return `続けて依頼${detail.reason ? `: ${hideAttachmentHint(String(detail.reason))}` : ""}`;
+      return `続けて依頼${detail.reason ? `: ${stripLegend(hideAttachmentHint(String(detail.reason)))}` : ""}`;
     if (detail.result === "withdraw") return "取り下げた";
     if (detail.result === "auto") return "自動で完了";
     if (detail.result === "undo") return detail.of === "withdraw" ? "取り下げを取り消した" : "完了を取り消した";
@@ -122,7 +124,8 @@ function relativeTime(iso: string): string {
 function commentText(item: ApiActivity): string {
   try {
     const detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
-    return String(detail.text ?? "");
+    // 押して返した物(#1625)の「記号の意味」は、AI のための文なので出さない
+    return stripLegend(String(detail.text ?? ""));
   } catch {
     return "";
   }
@@ -313,6 +316,8 @@ export default function TaskDetail({
     onTaskChangeRef.current?.(task);
   }, [task]);
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
+  // 何のためのタスクか(#1625)の1行。報告と質問の上に出す
+  const [purpose, setPurpose] = useState<string | null>(null);
   // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
   const comments = useMemo(() => {
     if (!activity) return null;
@@ -537,6 +542,7 @@ export default function TaskDetail({
       setActivity(data.activity);
       setChildren(data.children ?? []);
       setPrep(data.prep ?? []);
+      setPurpose(data.purposeLine ?? null);
       if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
@@ -1465,6 +1471,8 @@ export default function TaskDetail({
         <ReportPanel
           task={task}
           report={latestReport(activity)}
+          decisions={latestDecisions(activity)}
+          purpose={purpose}
           lastReview={latestReview(activity)}
           onChanged={() => load(true)}
           // #1370: 報告の「完了にする」も、窓(モーダル・一覧の展開)の中なら、送れた後に閉じる
@@ -1477,6 +1485,7 @@ export default function TaskDetail({
         </div>
       )}
       {/* 判断待ちは、その場で質問に答えられるようにする(ベルを探しに行かせない) */}
+      {task.status === "waiting" && form.status === "waiting" && <PurposeLine text={purpose} />}
       {task.status === "waiting" && form.status === "waiting" && (
         <QuestionCards
           taskId={task.id}
@@ -2572,6 +2581,20 @@ function latestReport(activity: ApiActivity[] | null): string {
   return "";
 }
 
+/** 最新の報告に付いた「決める事」(#1625)。履歴は新しい順 */
+function latestDecisions(activity: ApiActivity[] | null): Decision[] {
+  for (const a of activity ?? []) {
+    if (a.action !== "comment") continue;
+    try {
+      const d = a.detail ? (JSON.parse(a.detail) as Record<string, unknown>) : {};
+      if (d.kind === "report") return readDecisions(d.decisions);
+    } catch {
+      // 読めない行は飛ばす
+    }
+  }
+  return [];
+}
+
 /** 直近の報告への判断(approve / reject / withdraw / undo …)。履歴は新しい順 */
 function latestReview(activity: ApiActivity[] | null): string | null {
   for (const a of activity ?? []) {
@@ -2595,12 +2618,17 @@ const REPORT_PREVIEW = 400;
 function ReportPanel({
   task,
   report,
+  decisions,
+  purpose,
   lastReview,
   onChanged,
   onApproved,
 }: {
   task: ApiTask;
   report: string;
+  /** 報告に付いた「決める事」(#1625)と、何のためのタスクかの1行 */
+  decisions: Decision[];
+  purpose: string | null;
   lastReview: string | null;
   onChanged: () => void;
   /** 「完了にする」を送れた後に呼ぶ(窓を閉じる。#1370)。ページでは無い */
@@ -2614,6 +2642,8 @@ function ReportPanel({
   const [cloneDraft, setCloneDraft] = useState<CloneDraftData | null>(null);
   // 「直して送る」で書く欄に入れた時の、下書きの番号(送る時に添え、直したかを数える)
   const [cloneFrom, setCloneFrom] = useState<number | null>(null);
+  // 「決める事」で押して、送る前に待っている間(#1625)
+  const [pickHeld, setPickHeld] = useState(false);
   const pending = !task.reviewedAt && isReportPending(task);
   useEffect(() => {
     if (!pending) {
@@ -2645,8 +2675,9 @@ function ReportPanel({
     return <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>;
   }
 
-  const send = async (body: Record<string, string | number>) => {
+  const send = async (body: Record<string, unknown>, keepalive = false) => {
     const res = await fetchWithTimeout(`/api/review/${task.id}`, {
+      ...(keepalive ? { keepalive } : {}),
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -2705,10 +2736,32 @@ function ReportPanel({
     }
   };
 
+  // 報告の「決める事」を押して返す(#1625)。文はサーバーが報告の選択肢から作る
+  const sendPicks = async (s: DecisionSend) => {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await send({ action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving);
+      askDraftReason(data, task.seq);
+      setCloneDraft(null);
+      showToast({ text: `#${task.seq} に「${shortReply(s.picks)}」で返しました` });
+    } catch (e) {
+      setError(
+        e instanceof DOMException && e.name === "AbortError"
+          ? "応答がありません。届いているかもしれません。表示が変わらなければもう一度押してください"
+          : `送れませんでした: ${(e as Error).message}`
+      );
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+
   const preview = report.length > REPORT_PREVIEW ? `${report.slice(0, REPORT_PREVIEW)}…(続きはコメント欄)` : report;
   return (
     <div className="detail-questions">
       <div className="detail-question report">
+        <PurposeLine text={purpose} />
         <div className="detail-question-head">
           📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)
         </div>
@@ -2717,6 +2770,9 @@ function ReportPanel({
             <CommentBody text={preview} />
           </div>
         )}
+        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} decisions={decisions} busy={busy} onSend={(s) => void sendPicks(s)} onHeld={setPickHeld} />}
+        {!pickHeld && (
+        <>
         {cloneDraft?.kind === "report" && (
           <CloneDraft
             draft={cloneDraft}
@@ -2775,6 +2831,8 @@ function ReportPanel({
               送る
             </button>
           </form>
+        )}
+        </>
         )}
         {error && <div className="question-notice">{error}</div>}
       </div>

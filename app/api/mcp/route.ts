@@ -71,11 +71,27 @@ import { todayStatusFromAi } from "@/lib/todayMark";
 import { todayForAi, todayKey } from "@/lib/todayMarkRules";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
+import {
+  ASK_MAX,
+  DECISIONS_MAX,
+  LEGEND_HEAD,
+  OPTION_MAX,
+  OPTIONS_MAX,
+  OPTIONS_MIN,
+  parseDecisions,
+  parsePurpose,
+  PURPOSE_MAX,
+  WHY_MAX,
+} from "@/lib/reportDecisions";
+import { purposeLine } from "@/lib/purpose";
 import { REPORT_RULES_BRIEF, reportProblems, reportRejection } from "@/lib/reportRules";
 import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
+
+/** 何のためのタスクか(#1625)の欄の説明。complete_task と ask_human で同じ */
+const PURPOSE_HELP = `何のためのタスクか(#1625)。1行・${PURPOSE_MAX}字まで。例「会社のページを1月に公開するため」。人間の画面は、題名の上に出す(報告を見て「これ何のタスク?」と聞き返していたため)。作業の中身でなく、終わると何に役立つかを書く。計画に「目的」が書いてあれば、画面はそちらを出す。前に書いた物でよければ省く`;
 
 /** 今日の現況(#1531)の欄の説明。add_comment と complete_task で同じ */
 const TODAY_STATUS_HELP =
@@ -460,15 +476,33 @@ const handler = createMcpHandler(
             .describe(`完了報告(必須): 頭に「何の話か」、どこかに「あなたの分」を書く(無いと受け付けない)。何をした・受け入れ条件を満たした根拠。${MD_HELP}`),
           actualMin: z.number().int().optional(),
           today_status: z.string().optional().describe(TODAY_STATUS_HELP),
+          decisions: z
+            .array(
+              z.object({
+                ask: z.string().describe(`決める事(1行・${ASK_MAX}字まで)。例「見出しは、どちらにするか」`),
+                options: z.array(z.string()).describe(`選択肢を${OPTIONS_MIN}〜${OPTIONS_MAX}個(1つ${OPTION_MAX}字まで)。頭に「ア」「A.」などの記号を付けない(画面が付ける)`),
+                recommended: z.string().optional().describe("勧める選択肢。options の1つと同じ文で書く。勧める物が無い時は付けない"),
+                recommended_reason: z.string().optional().describe(`recommended を付ける時に必ず書く。なぜ勧めるか(1行・${WHY_MAX}字まで)`),
+              })
+            )
+            .optional()
+            .describe(
+              `人間が決める事と選択肢(#1625)。「あなたの分」に決める事がある報告には、必ず付ける(${DECISIONS_MAX}つまで)。人間は、文を打たずに押して返す。返事は「1ア 2イ」の短い形で届き、下に「${LEGEND_HEAD}」が付く。「もっと分かりやすく」などの聞き返しと「あとで」は、画面がどの決める事にも付けるので、選択肢に入れない。report の文にも、選ぶのに要る違い(費用・手間・戻せるか)を書く。人間のやる事(作業)は入れない。本番に出す許可はここで聞けない(ask_human で聞く)`
+            ),
+          purpose: z.string().optional().describe(PURPOSE_HELP),
         },
       },
-      async ({ id, report, actualMin, today_status }) => {
+      async ({ id, report, actualMin, today_status, decisions, purpose }) => {
         try {
           // 報告の形(#653)。足りない所があれば、台帳に書かずに返す。AI は書き直して、もう一度呼ぶ
           const problems = reportProblems(report);
           if (problems.length > 0) return fail(new Error(reportRejection(problems)));
+          const asked = parseDecisions(decisions);
+          if ("error" in asked) return fail(new Error(`報告を受け付けませんでした。${asked.error}`));
+          const why = parsePurpose(purpose);
+          if ("error" in why) return fail(new Error(`報告を受け付けませんでした。${why.error}`));
           const me = writer();
-          const result = completeTask(id, report, me, { actualMin });
+          const result = completeTask(id, report, me, { actualMin, decisions: asked.decisions, purpose: why.purpose });
           if (!result) return fail(new Error("not found"));
           // 今日の現況(#1531)。報告と一緒に書き直す。書けなかった時は訳を、添え忘れた時は頼む一言を返す
           const statusNote = todayStatusFromAi(result.task.id, today_status, me);
@@ -485,6 +519,8 @@ const handler = createMcpHandler(
                 }
               : {}),
             ...(statusNote ? { todayStatusNote: statusNote } : {}),
+            // 何のためのタスクかが、画面に出ない時だけ頼む(#1625)
+            ...(purposeLine(result.task) ? {} : { purposeNote: "この報告には「何のため」の1行が出ていません。次に報告・質問する時は、purpose に1行で書いてください" }),
             // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
             ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
             ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
@@ -536,9 +572,10 @@ const handler = createMcpHandler(
             .describe(
               "本人だけ(#1336。任意)。人間が自分で決める種類の質問に true を付ける: お金が動く・外に出す(公開・送る・連絡)・家族・決まりそのもの(守る線・任せる範囲・権限)・売買・本線の向き・健康(受診・施術・薬)・アカウントの安全。秘書は答えず、下書きも作らない。人間の画面に「本人だけ」の印が出る。質問の頭に【本人だけ】とは書かない"
             ),
+          purpose: z.string().optional().describe(PURPOSE_HELP),
         },
       },
-      async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason, human_only }) => {
+      async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason, human_only, purpose }) => {
         try {
           return ok({
             question: askQuestion(task_id, question, options, writer(), {
@@ -547,6 +584,7 @@ const handler = createMcpHandler(
               recommended,
               recommendedReason: recommended_reason,
               humanOnly: human_only,
+              purpose,
             }),
             note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
           });

@@ -9,6 +9,8 @@ import { waitingItems } from "./waitOn";
 import { asideItems } from "./aside";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
 import { CLONE_ACTOR } from "./clone/outcome";
+import { purposeLines } from "./purpose";
+import { readDecisions, stripLegend, type Decision } from "./reportDecisions";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -39,6 +41,8 @@ export interface FeedMessage {
     /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
     humanOnly?: boolean;
   };
+  /** kind=report の時だけ。報告に付いた「決める事」と選択肢(#1625)。無い報告は付けない */
+  decisions?: Decision[];
 }
 
 /**
@@ -67,6 +71,8 @@ export interface FeedThread {
   /** 人間の最後の発言の時刻(返した後は未読にしない) */
   lastHumanAt: string | null;
   openQuestionId: number | null;
+  /** 何のためのタスクか(#1625)の1行。無ければ null */
+  purpose: string | null;
   /** AIが報告を出して、人間がまだ「完了にする」などを選んでいない */
   needsReview: boolean;
   phase: FeedPhase;
@@ -118,7 +124,7 @@ export function feedAis(): { id: string; label: string }[] {
 }
 const rank = (order: string[], id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
 
-function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null } {
+function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null; decisions?: unknown } {
   try {
     const v = JSON.parse(detail ?? "{}");
     return v && typeof v === "object" ? v : {};
@@ -292,7 +298,16 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       if (d.kind === "answer" || d.kind === "withdraw" || d.kind === "note") continue;
       if (echoed.has(c.id)) continue;
       const kind: FeedKind = d.kind === "report" ? "report" : d.kind === "reject" ? "reject" : "comment";
-      msgs.push({ key: `c${c.id}`, actor: c.actor, kind, text: String(d.text ?? ""), at: c.createdAt });
+      const decisions = kind === "report" ? readDecisions(d.decisions) : [];
+      msgs.push({
+        key: `c${c.id}`,
+        actor: c.actor,
+        kind,
+        // 記号の意味は AI のための文(#1625)。人間の画面には、短い返事だけを出す
+        text: kind === "reject" ? stripLegend(String(d.text ?? "")) : String(d.text ?? ""),
+        at: c.createdAt,
+        ...(decisions.length ? { decisions } : {}),
+      });
     }
     let openQuestion: FeedMessage | null = null;
     for (const q of tq) {
@@ -367,6 +382,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
       lastAiAt,
       lastHumanAt,
       openQuestionId: openQuestion?.question?.id ?? null,
+      purpose: null,
       needsReview,
       phase,
       // 報告待ちは人間が選ぶ番。返信は「続けて依頼する」で届ける
@@ -390,6 +406,9 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now()): Fee
     .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
   const room = Math.max(0, MAX_THREADS - pinned.length);
   const list = [...pinned, ...rest.slice(0, room)].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  // 何のため(#1625)は、出す物だけ、まとめて読む
+  const purposes = purposeLines(list.map((t) => t.task));
+  for (const t of list) t.purpose = purposes.get(t.task.id) ?? null;
   const waiting = waitingFrom.length ? { count: waitingFrom.length, since: waitingFrom.sort()[0] } : null;
   return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), waiting, threads: list, more: Math.max(0, rest.length - room) };
 }

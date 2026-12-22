@@ -6,6 +6,8 @@ import { dependentsOf, prerequisitesOf } from "@/lib/deps";
 import { prepReports } from "@/lib/prep";
 import { setPinned } from "@/lib/pins";
 import { setToday, toggleTodayNo } from "@/lib/todayMark";
+import { purposeLine } from "@/lib/purpose";
+import { parseDecisions, parsePurpose } from "@/lib/reportDecisions";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -23,6 +25,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
     // 先に頼んだ下調べと、その報告(#458)
     prep: prepReports(id),
+    // 何のためのタスクか(#1625)。計画の目的・AI が書いた1行・親の題名から選ぶ
+    purposeLine: purposeLine(task),
   });
 }
 
@@ -45,7 +49,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     // note: 更新と同時に残す定型の記録(📅 予定に合わせて締切を変更 など)。
     // 画面のタイマーで後から送ると、iOS が PWA を裏で止めた時に記録が欠ける
-    const { report, note, noteKey, pinned, today, todayNo, ...patch } = body as Record<string, unknown>;
+    // decisions・purpose は、AI の報告に付ける「決める事」と「何のため」(#1625)。MCP の complete_task と同じ形で受ける
+    const { report, note, noteKey, pinned, today, todayNo, decisions, purpose, ...patch } = body as Record<string, unknown>;
     // 今日やる(#1477)。旗は { today: true|false }、番号の丸は { todayNo: "toggle" }。ピンと同じく更新に数えない。付け外しは人間だけ
     if (today !== undefined || todayNo !== undefined) {
       if (today !== undefined && typeof today !== "boolean") return NextResponse.json({ error: "today は true か false で送ってください" }, { status: 400 });
@@ -72,10 +77,16 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       void _status;
       // 報告が無ければ何も変えずに拒否する(他の項目だけ先に書き換わらないように、先に確かめる)
       assertText(report, "report", 20_000);
+      const asked = parseDecisions(decisions);
+      if ("error" in asked) return NextResponse.json({ error: asked.error }, { status: 400 });
+      const why = parsePurpose(purpose);
+      if ("error" in why) return NextResponse.json({ error: why.error }, { status: 400 });
       // 他の欄も完了と1回の更新で書く。先に書くと、完了が拒否された時に他の欄だけ書き換わって残った
       const result = completeTask(id, report, actor, {
         actualMin: typeof actualMin === "number" ? actualMin : undefined,
         fields: rest as Partial<TaskInput>,
+        decisions: asked.decisions,
+        purpose: why.purpose,
       });
       if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
       // 完了と一緒に送った定型の記録も残す

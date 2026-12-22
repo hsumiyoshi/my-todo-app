@@ -29,6 +29,8 @@ import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks, type 
 import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
+import DecisionPicks, { PurposeLine, type DecisionSend } from "./DecisionPicks";
+import { shortReply, type Decision } from "@/lib/reportDecisions";
 import { HumanOnlyLine } from "./HumanOnly";
 import { useSecretaryName } from "./secretaryName";
 
@@ -51,6 +53,8 @@ interface FeedMessage {
     /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
     humanOnly?: boolean;
   };
+  /** 報告に付いた「決める事」と選択肢(#1625) */
+  decisions?: Decision[];
 }
 type Phase = "ask" | "review" | "replied" | "released" | "waiting" | "ai" | "later" | "done" | "yours" | "aside";
 /** 「あとで」にしまえる番(#998。lib/aiFeed.ts の ASIDE_FROM と同じ)。ほかの欄は、元からたたんである */
@@ -63,6 +67,8 @@ interface FeedThread {
   lastAiAt: string | null;
   lastHumanAt: string | null;
   openQuestionId: number | null;
+  /** 何のためのタスクか(#1625)の1行 */
+  purpose?: string | null;
   needsReview: boolean;
   phase: Phase;
   canReply: boolean;
@@ -1046,9 +1052,11 @@ function Thread({
   const [cloneFrom, setCloneFrom] = useState<number | null>(null);
   // 返信に添える写真(#427)
   const picks = usePhotoPicks();
+  // 報告の「決める事」(#1625)で押して、送る前に待っている間
+  const [pickHeld, setPickHeld] = useState(false);
 
-  const call = async (url: string, method: "POST" | "PATCH" | "DELETE", body: unknown) => {
-    const res = await fetchWithTimeout(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const call = async (url: string, method: "POST" | "PATCH" | "DELETE", body: unknown, keepalive = false) => {
+    const res = await fetchWithTimeout(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(keepalive ? { keepalive } : {}) });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.error ?? String(res.status));
     // 答え・報告の選び方が秘書の案と違ったら、一言の訳を書ける欄を出す(#1439。返事の口だけが differedDraft を付ける)
@@ -1176,6 +1184,13 @@ function Thread({
       )
     );
   };
+  // 報告の「決める事」を押して返す(#1625)。文はサーバーが報告の選択肢から作る
+  const sendPicks = (s: DecisionSend) =>
+    void run(
+      () => call(`/api/review/${task.id}`, "POST", { action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving),
+      `#${task.seq} に「${shortReply(s.picks)}」で返しました`
+    );
+  const lastReport = t.messages.filter((m) => m.kind === "report").pop();
   const setStatus = (status: "done" | "archived", ok: string) =>
     run(
       () => call(`/api/tasks/${task.id}`, "PATCH", { status }),
@@ -1214,6 +1229,7 @@ function Thread({
 
   return (
     <article id={`ai-thread-${task.id}`} className={`ai-thread phase-${t.phase}${compact ? " compact" : ""}${unread ? " unread" : ""}${flash ? " flash" : ""}`}>
+      <PurposeLine text={["ask", "review", "replied", "aside", "waiting"].includes(t.phase) ? t.purpose : null} />
       <button type="button" className="ai-thread-head" onClick={() => openTask(task.id, task)}>
         <span className="ai-thread-seq">#{task.seq}</span>
         <span className="ai-thread-title">{task.title}</span>
@@ -1376,6 +1392,9 @@ function Thread({
           ) : (
             // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
             <>
+            {lastReport?.decisions && <DecisionPicks key={lastReport.key} decisions={lastReport.decisions} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
+            {!pickHeld && (
+            <>
             {t.draft?.kind === "report" && (
               <CloneDraft
                 draft={t.draft}
@@ -1413,6 +1432,8 @@ function Thread({
               </button>
               {waitBtn}
             </div>
+            </>
+            )}
             </>
           )}
         </div>
