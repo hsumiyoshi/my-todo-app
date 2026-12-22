@@ -85,6 +85,21 @@ try {
   await card.getByRole("button", { name: /きのうの会話/ }).tap();
   check("3. 押すと開き、前に書いた一言も出る", (await card.locator(".recall-text").count()) === 1 && (await field.inputValue()) === "本棚の寸法を、頭の中で考えていた");
 
+  // PC でも同じ札が出る。スマホで見た後なので、1行から始まる
+  const pc = await open({ width: 1280, height: 900 }, {});
+  await home(pc.p);
+  const wide = pc.p.locator("section.recall");
+  check("PC: スマホで見た後は、PC でも1行から始まる", (await wide.locator(".recall-text").count()) === 0 && (await wide.boundingBox()).height <= 60, String((await wide.boundingBox())?.height));
+  await wide.getByRole("button", { name: /きのうの会話/ }).click();
+  check("PC: 開くと、まとめと一言が出る", (await wide.locator(".recall-text").innerText()).includes("本棚を作り替えたい") && (await wide.getByLabel("自分だけの日記").inputValue()).includes("本棚の寸法"));
+  const box = await wide.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [...el.querySelectorAll("button, a, textarea, p")].every((x) => x.getBoundingClientRect().right <= r.right + 0.5);
+  });
+  check("PC: 中身が枠からはみ出さない", box);
+  await pc.p.screenshot({ path: `${SP}/rc1215-pc.png` });
+  await pc.ctx.close();
+
   // 4. 書きかけのまま閉じても、残る。閉じたら、もう出ない
   await field.fill("本棚の寸法を、頭の中で考えていた。板は杉がいい");
   await card.getByRole("button", { name: "閉じる" }).tap();
