@@ -25,6 +25,10 @@ export const REPORT_RULES_ALWAYS: string[] = [
   "AI が作った呼び名や略語を、説明なしで使わない。ふつうの言葉で言い直す",
 ];
 
+/** 決める事のある報告に足す決まり(#1625)。押して返せる選択肢を、報告と一緒に渡す */
+export const REPORT_RULES_DECISIONS =
+  "決める事は、complete_task の decisions にも、選択肢を付けて渡す。人間は文を打たずに押して返す(返事は「1ア 2イ」の短い形で届く)";
+
 /** 人間の手が要る報告(作業・確認・判断を頼む時)に足す決まり */
 export const REPORT_RULES_HANDS_ON: string[] = [
   "「なぜ、あなたの手が要るのか」を書く",
@@ -38,6 +42,7 @@ export const REPORT_RULES_HANDS_ON: string[] = [
 export const REPORT_RULES_BRIEF =
   `【報告の書き方(人間が決めた。#653)】${REPORT_RULES_ALWAYS.map((r, i) => `(${i + 1}) ${r}`).join(" ")}` +
   ` 人間の手が要る報告には、次も書く: ${REPORT_RULES_HANDS_ON.join(" / ")}。` +
+  `${REPORT_RULES_DECISIONS}。` +
   `結果を伝えるだけの報告は、「${REPORT_TOPIC_LABEL}」→ 結果 →「${REPORT_PART_LABEL}は、ありません」の短い形でよい。` +
   `頭に「${REPORT_TOPIC_LABEL}」が無い報告と、「${REPORT_PART_LABEL}」が無い報告は、受け付けない(書き直して、もう一度呼ぶ)。`;
 
@@ -48,6 +53,7 @@ export function reportRulesMarkdown(): string {
   REPORT_RULES_ALWAYS.forEach((r, i) => (md += `${i + 1}. ${r}\n`));
   md += `人間の手が要る報告(作業・確認・判断を頼む時)には、次も書く。\n`;
   REPORT_RULES_HANDS_ON.forEach((r) => (md += `- ${r}\n`));
+  md += `${REPORT_RULES_DECISIONS}。\n`;
   md += `結果を伝えるだけの報告は、「${REPORT_TOPIC_LABEL}」→ 結果 →「${REPORT_PART_LABEL}は、ありません」の短い形でよい。\n`;
   md += `頭に「${REPORT_TOPIC_LABEL}」が無い報告と、「${REPORT_PART_LABEL}」が無い報告は、complete_task が受け付けない。\n`;
   md += `ask_human の質問とコメントも、1・2・5 を守り、決めてほしい事を先に、1つずつ書く。\n`;

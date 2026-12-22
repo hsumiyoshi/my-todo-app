@@ -3,6 +3,7 @@ import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { askQuestion, listOpenQuestions } from "@/lib/questions";
 import { ValidationError } from "@/lib/tasks";
 import { questionDrafts } from "@/lib/clone/drafts";
+import { purposesOf } from "@/lib/purpose";
 
 /**
  * 未回答の質問一覧(待たせている順)。
@@ -14,10 +15,18 @@ export async function GET(req: NextRequest) {
   const list = listOpenQuestions();
   if (actor !== "human") return NextResponse.json({ questions: list });
   const drafts = questionDrafts(list.map((q) => q.id));
-  return NextResponse.json({ questions: list.map((q) => (drafts.has(q.id) ? { ...q, draft: drafts.get(q.id) } : q)) });
+  // 何のためのタスクか(#1625)。題名の上に1行で出す
+  const purposes = purposesOf(list.map((q) => q.taskId));
+  return NextResponse.json({
+    questions: list.map((q) => ({
+      ...q,
+      ...(drafts.has(q.id) ? { draft: drafts.get(q.id) } : {}),
+      ...(purposes.has(q.taskId) ? { purpose: purposes.get(q.taskId) } : {}),
+    })),
+  });
 }
 
-/** 質問を発行: { taskId, text, options?, pattern_id?, pattern_note?, recommended?, recommended_reason?, human_only? } */
+/** 質問を発行: { taskId, text, options?, pattern_id?, pattern_note?, recommended?, recommended_reason?, human_only?, purpose? } */
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -42,6 +51,7 @@ export async function POST(req: NextRequest) {
         recommended: body.recommended,
         recommendedReason: body.recommended_reason,
         humanOnly: body.human_only,
+        purpose: body.purpose,
       }
     );
     return NextResponse.json({ question }, { status: 201 });

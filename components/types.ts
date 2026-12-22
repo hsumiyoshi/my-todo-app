@@ -66,6 +66,8 @@ export interface ApiTask {
   todayStatus?: string | null;
   todayStatusAt?: string | null;
   todayStatusBy?: string | null;
+  /** 何のためのタスクか(#1625)。AI が報告・質問と一緒に書く1行 */
+  purpose?: string | null;
   /** 今日やるの一覧(/api/today)だけが付ける、今日の準備(下調べの子タスク)の様子 */
   todayPrep?: TodayPrep | null;
   /** 今日やるの一覧(/api/today)だけが付ける、分野(テーマ)の id(#1483)。決まらない物は null */

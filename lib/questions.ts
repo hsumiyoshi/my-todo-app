@@ -29,6 +29,7 @@ import { placeOf } from "./place";
 import { isReportPending, reportedByMine } from "./transitions";
 import { CLONE_ACTOR, kindEnabled, kindKey, resolveQuestionDraft } from "./clone/outcome";
 import { cloneAnswerRefusal } from "./clone/guard";
+import { parsePurpose } from "./reportDecisions";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
 export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
@@ -169,7 +170,7 @@ export function askQuestion(
    * 質問に効く型(#807)。pattern_id と pattern_note を一緒に送る。AI の案(#1338)は recommended と recommended_reason を一緒に送る。
    * 本人だけ(#1336)は human_only
    */
-  hint?: { patternId?: unknown; patternNote?: unknown; recommended?: unknown; recommendedReason?: unknown; humanOnly?: unknown }
+  hint?: { patternId?: unknown; patternNote?: unknown; recommended?: unknown; recommendedReason?: unknown; humanOnly?: unknown; purpose?: unknown }
 ): ApiQuestion {
   assertText(text, "question text", 5_000);
   assertText(taskId, "taskId", 100);
@@ -203,6 +204,9 @@ export function askQuestion(
   const pattern = patternOf(hint);
   const pick = aiPickOf(options, hint);
   const humanOnly = humanOnlyOf(hint);
+  // 何のためのタスクか(#1625)。質問と一緒に書くと、タスクに残る
+  const purpose = parsePurpose(hint?.purpose);
+  if ("error" in purpose) throw new ValidationError(purpose.error);
   const db = getDb();
   const task = db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new ValidationError(`task not found: ${taskId}`);
@@ -282,6 +286,7 @@ export function askQuestion(
             prevClaimedBy: task.assigneeType !== "ai" && task.claimedBy === actor ? actor : null,
           };
   updateTask(taskId, { status: "waiting", waitingFor: `質問: ${summary}` }, actor, { allowWaiting: true });
+  if (purpose.purpose) db.update(tasks).set({ purpose: purpose.purpose }).where(eq(tasks.id, taskId)).run();
 
   const row = db
     .insert(questions)

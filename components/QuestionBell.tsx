@@ -3,6 +3,7 @@
 import CommentBody from "./CommentBody";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
+import { PurposeLine } from "./DecisionPicks";
 import { HumanOnlyLine } from "./HumanOnly";
 import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
 import { askDraftReason } from "./DraftReason";
@@ -35,6 +36,8 @@ interface Question {
   aiPickReason?: string | null;
   /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
   humanOnly?: boolean;
+  /** 何のためのタスクか(#1625)の1行 */
+  purpose?: string;
   /** クローンの答えの下書き(#1261 の段2) */
   draft?: CloneDraftData;
 }
@@ -347,6 +350,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
             <div className="empty">未回答の質問はありません</div>
           ) : (
             <div className={`question-body ${typing ? "typing" : ""}`}>
+              <PurposeLine text={current.purpose} />
               <button
                 className="question-task"
                 onClick={() => {

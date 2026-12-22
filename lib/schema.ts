@@ -72,6 +72,8 @@ export const tasks = sqliteTable("tasks", {
   todayStatus: text("today_status"),
   todayStatusAt: text("today_status_at"),
   todayStatusBy: text("today_status_by"),
+  /** 何のためのタスクか(#1625)。AI が報告・質問と一緒に書く1行。計画の「目的」があれば、画面はそちらを先に出す(lib/purpose.ts) */
+  purpose: text("purpose"),
   /**
    * 期間の印(#737)。予定日を始まり、締切を終わりとする、日をまたぐタスク(2週間の取り組み・会議の期間など)。
    * 期間の間は、毎日の持ち越しに出さず、ホームの「期間中」に1行だけ出す(lib/span.ts)
