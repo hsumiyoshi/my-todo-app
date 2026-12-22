@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ReplyDockContext } from "./ReplyDock";
 import TaskDetail from "./TaskDetail";
 import { saveResumeNote } from "./ResumeNote";
 import { RESUME_NOTE_MAX, shouldPromptNote } from "@/lib/resumeNoteRules";
@@ -38,6 +39,8 @@ export default function TaskModal({
   const taskRef = useRef<ApiTask | null>(initial ?? null);
   // 上の帯に出す、見ているタスクの番号と題名(#1629)。スマホで下へ読み進めると、どのタスクか分からなかった
   const [shown, setShown] = useState<{ id: string; seq: number | null; title: string } | null>(initial ? { id: initial.id, seq: initial.seq, title: initial.title } : null);
+  // 返事を浮かせる置き場(#1632)。送る枠の中・窓の外に置く。窓の中に置くと、払って閉じる動きと取り合い、動かした間に場所が狂う
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   const noteTask = useCallback((t: ApiTask | null) => {
     taskRef.current = t;
     if (t) setShown((cur) => (cur && cur.id === t.id && cur.seq === t.seq && cur.title === t.title ? cur : { id: t.id, seq: t.seq, title: t.title }));
@@ -154,6 +157,8 @@ export default function TaskModal({
     const onFocusIn = (e: FocusEvent) => {
       const el = e.target as HTMLElement;
       if (!["TEXTAREA", "INPUT"].includes(el.tagName)) return;
+      // 下に浮かせた返事の欄(#1632)は、自分でキーボードの上へ動く。窓は送らない
+      if (el.closest(".reply-dock")) return;
       typing = true;
       onViewportChange();
       // キーボードのアニメーション完了後にインセットを再計測する
@@ -180,7 +185,7 @@ export default function TaskModal({
     const onFocusOut = () => {
       setTimeout(() => {
         const el = document.activeElement as HTMLElement | null;
-        typing = !!el && overlay.contains(el) && ["TEXTAREA", "INPUT"].includes(el.tagName);
+        typing = !!el && overlay.contains(el) && !el.closest(".reply-dock") && ["TEXTAREA", "INPUT"].includes(el.tagName);
         onViewportChange();
       }, 250);
     };
@@ -358,7 +363,9 @@ export default function TaskModal({
         </div>
         <div className="modal-grip" />
         {/* 開くタスクが替わったら作り直す(前のタスクの編集・触った欄が残り、開いた先に書き込まれた) */}
-        <TaskDetail key={id} id={id} initial={initial} onClose={onClose} onTaskChange={noteTask} />
+        <ReplyDockContext.Provider value={dock}>
+          <TaskDetail key={id} id={id} initial={initial} onClose={onClose} onTaskChange={noteTask} />
+        </ReplyDockContext.Provider>
         {/* しおりを聞く(#1122 の B)。作業中のタスクを20秒以上開いて閉じる時だけ。飛ばすと、今日はこのタスクで聞かない */}
         {notePrompt && (
           <div className="note-prompt" role="dialog" aria-label="しおりを残す">
@@ -387,6 +394,8 @@ export default function TaskModal({
           </div>
         )}
       </div>
+      {/* しおりを聞いている間は隠す(聞く箱に重なる) */}
+      <div ref={setDock} className="reply-dock-root" hidden={notePrompt} />
     </div>
   );
 }

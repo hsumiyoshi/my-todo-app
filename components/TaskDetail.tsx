@@ -6,7 +6,7 @@ import AsideControl from "./AsideControl";
 import ResumeNote from "./ResumeNote";
 import { continuesReport, isSentComment } from "./continueReport";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
@@ -17,6 +17,7 @@ import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { PurposeLine, type DecisionSend } from "./DecisionPicks";
+import ReplyDock from "./ReplyDock";
 import { readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
 import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
@@ -2479,9 +2480,18 @@ function QuestionCards({
   };
 
   if (!list || list.length === 0) return error ? <div className="question-notice">{error}</div> : null;
+  /** 一番上の質問の答える所だけを、スマホの窓の下に浮かせる(#1632)。答えると、次の質問が一番上になる */
+  const floatingFirst = (at: number, answerPart: ReactNode) =>
+    at === 0 ? (
+      <ReplyDock openLabel={list.length > 1 ? "上の質問に答える" : "答える"} note="答えは、画面の下からいつでも選べます">
+        {({ closed }) => (closed ? null : answerPart)}
+      </ReplyDock>
+    ) : (
+      answerPart
+    );
   return (
     <div className="detail-questions">
-      {list.map((q) => {
+      {list.map((q, qi) => {
         // 書いて答える選択肢を選んでいる時(#707)。下の欄に書いた文を、2行目から添えて送る
         const writeIn = picked?.id === q.id && isWriteInOption(q.options[picked.i] ?? "") ? q.options[picked.i] : null;
         return (
@@ -2496,6 +2506,8 @@ function QuestionCards({
           <QuestionHint hint={q.hint} />
           <HumanOnlyLine on={q.humanOnly} />
           <AiPickLine pick={q.aiPick} reason={q.aiPickReason} />
+          {floatingFirst(qi, (
+          <>
           {q.draft && (
             <CloneDraft
               draft={q.draft}
@@ -2559,6 +2571,8 @@ function QuestionCards({
               送る
             </button>
           </form>
+          </>
+          ))}
         </div>
         );
       })}
@@ -2773,10 +2787,14 @@ function ReportPanel({
             <CommentBody text={preview} />
           </div>
         )}
-        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} decisions={decisions} draft={cloneDraft} busy={busy} onSend={(s) => void sendPicks(s)} onHeld={setPickHeld} />}
+        {/* 返事は、スマホの窓では下に浮かせる(#1632)。読み進めてもいつも押せる */}
+        <ReplyDock openLabel={decisions.length > 0 ? "選ぶ" : "ほか"} note="返事は、画面の下からいつでも選べます">
+          {({ closed, expand }) => (
+          <>
+        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} decisions={decisions} draft={cloneDraft} quick={closed} busy={busy} onSend={(s) => void sendPicks(s)} onHeld={setPickHeld} />}
         {!pickHeld && (
         <>
-        {cloneDraft?.kind === "report" && !cloneDraft.picks && (
+        {!closed && cloneDraft?.kind === "report" && !cloneDraft.picks && (
           <CloneDraft
             draft={cloneDraft}
             busy={busy}
@@ -2797,13 +2815,23 @@ function ReportPanel({
             }
           />
         )}
+        {/* 畳んでいる時は、よく押す2つだけを出す。決める事のある報告では、上の「送る」だけにする */}
+        {!(closed && decisions.length > 0) && (
         <div className="question-options">
           <button className="question-option" disabled={busy} onClick={() => decide("approve", `#${task.seq} を完了にしました`)}>
             完了にする
           </button>
-          <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy} onClick={() => setFixing(!fixing)}>
+          <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy}
+            onClick={() => {
+              // 畳んでいる時は、書く欄を出すために開く
+              setFixing(closed || !fixing);
+              if (closed) expand();
+            }}
+          >
             続けて依頼する
           </button>
+          {!closed && (
+          <>
           {/* 人の分が残る時は、開いたまま自分の Todo にする(#279)。日課の次の回は完了にした時にできるので、日課にも出す(#459) */}
           <button className="question-option" disabled={busy} onClick={() => decide("takeover", `#${task.seq} を自分の Todo に戻しました`)}>
             自分で続ける
@@ -2811,8 +2839,11 @@ function ReportPanel({
           <button className="question-option" disabled={busy} onClick={() => decide("withdraw", `#${task.seq} を取り下げました`)}>
             取り下げる
           </button>
+          </>
+          )}
         </div>
-        {fixing && (
+        )}
+        {!closed && fixing && (
           <form
             className="question-free"
             onSubmit={(e) => {
@@ -2838,6 +2869,9 @@ function ReportPanel({
         </>
         )}
         {error && <div className="question-notice">{error}</div>}
+          </>
+          )}
+        </ReplyDock>
       </div>
     </div>
   );
