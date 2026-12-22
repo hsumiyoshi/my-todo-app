@@ -17,7 +17,8 @@ import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { PurposeLine, type DecisionSend } from "./DecisionPicks";
-import ReplyDock from "./ReplyDock";
+import ReplyDock, { useReplyFloating } from "./ReplyDock";
+import { reportHead } from "@/lib/reportHead";
 import { readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
 import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
@@ -2622,9 +2623,6 @@ function latestReview(activity: ApiActivity[] | null): string | null {
   return null;
 }
 
-/** 報告の頭に出す長さ。全文はコメント欄にある(狭い画面では下、広い画面では右) */
-const REPORT_PREVIEW = 400;
-
 /**
  * AIの報告への判断(#268)。AIの画面と同じ選択肢から選ぶ(日課以外は「自分で続ける」も出す。#279)。
  * 完了にする・取り下げる・自分で続けるは数秒だけ取り消せる。続けて依頼するは書いた文がAIに渡る(#271)
@@ -2658,6 +2656,9 @@ function ReportPanel({
   const [cloneFrom, setCloneFrom] = useState<number | null>(null);
   // 「決める事」で押して、送る前に待っている間(#1625)
   const [pickHeld, setPickHeld] = useState(false);
+  // スマホの窓では、初めから全文を出す(#1639)。毎回コメント欄まで送り直していた。PC は右に全文が並ぶので、頭だけを出し、押すと開く
+  const floating = useReplyFloating();
+  const [full, setFull] = useState(false);
   const pending = !task.reviewedAt && isReportPending(task);
   const draftFor = pending ? `${task.id}|${task.reportedAt}` : "";
   const draftNow = useRef(draftFor);
@@ -2774,7 +2775,8 @@ function ReportPanel({
     }
   };
 
-  const preview = report.length > REPORT_PREVIEW ? `${report.slice(0, REPORT_PREVIEW)}…(続きはコメント欄)` : report;
+  const head = floating ? report : reportHead(report);
+  const cut = head.length < report.length;
   return (
     <div className="detail-questions">
       <div className="detail-question report">
@@ -2782,9 +2784,14 @@ function ReportPanel({
         <div className="detail-question-head">
           📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)
         </div>
-        {preview && (
+        {report && (
           <div className="question-text">
-            <CommentBody text={preview} />
+            <CommentBody text={full ? report : head} />
+            {cut && (
+              <button type="button" className="link-btn report-more" aria-expanded={full} onClick={() => setFull(!full)}>
+                {full ? "短くする" : `続きを読む(あと${(report.length - head.length).toLocaleString()}字)`}
+              </button>
+            )}
           </div>
         )}
         {/* 返事は、スマホの窓では下に浮かせる(#1632)。読み進めてもいつも押せる */}
