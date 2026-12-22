@@ -45,16 +45,23 @@ export default function DecisionPicks({
   const sendRef = useRef(onSend);
   sendRef.current = onSend;
   const heldRef = useRef<{ picks: Pick[]; note: string } | null>(null);
+  const heldChange = useRef(onHeld);
+  heldChange.current = onHeld;
+  /** 待つ・やめるを、親の画面と同時に切り替える(後から切り替えると、ほかの返し方が一瞬残って押せた) */
+  const show = useCallback((h: { picks: Pick[]; note: string } | null) => {
+    heldRef.current = h;
+    setHeld(h);
+    heldChange.current?.(h !== null);
+  }, []);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flush = useCallback((leaving: boolean) => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const h = heldRef.current;
     if (!h) return;
-    heldRef.current = null;
-    setHeld(null);
+    show(null);
     sendRef.current({ ...h, leaving });
-  }, []);
+  }, [show]);
   useEffect(() => {
     const away = () => flush(true);
     const hidden = () => {
@@ -69,25 +76,16 @@ export default function DecisionPicks({
     };
   }, [flush]);
 
-  const waiting = held !== null;
-  const heldChange = useRef(onHeld);
-  heldChange.current = onHeld;
-  useEffect(() => {
-    heldChange.current?.(waiting);
-  }, [waiting]);
-
   const hold = (chosen: Pick[]) => {
     if (busy || heldRef.current) return;
     const h = { picks: chosen, note: note.trim() };
-    heldRef.current = h;
-    setHeld(h);
+    show(h);
     timer.current = setTimeout(() => flush(false), HOLD_MS);
   };
   const cancel = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    heldRef.current = null;
-    setHeld(null);
+    show(null);
   };
 
   const single = decisions.length === 1 && !noteOpen;
