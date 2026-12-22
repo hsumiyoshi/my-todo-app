@@ -129,8 +129,8 @@ test("話しかけ: 道具には、話しかけの時刻を渡す(戻ったか�
     const last = msgs[msgs.length - 1].content as { type: string; content?: string }[];
     for (const b of last) if (b.type === "tool_result") results.push(String(b.content));
     return n++ === 0
-      ? { content: [{ type: "tool_use", id: "u1", name: "search_tasks", input: { scope: "aside", query: "C1226 話しかけ" } }], stop_reason: "tool_use", model: "claude-opus-5-5", usage }
-      : { content: [{ type: "text", text: "ありません", citations: null }], stop_reason: "end_turn", model: "claude-opus-5-5", usage };
+      ? { content: [{ type: "tool_use", id: "u1", name: "search_tasks", input: { scope: "aside", query: "C1226 話しかけ" } }], stop_reason: "tool_use", model: "claude-opus-5-6", usage }
+      : { content: [{ type: "text", text: "ありません", citations: null }], stop_reason: "end_turn", model: "claude-opus-5-6", usage };
   };
   setChatModelForTest(call);
   try {

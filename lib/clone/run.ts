@@ -20,7 +20,7 @@
  */
 import { chatApiKey, secretaryName } from "../chat/settings";
 import { cloneMonthlyCap, costOf, monthSpend, monthStart, recordUsage, spendSince } from "../chat/cost";
-import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, sdkCall, type ModelCall, type ModelReply } from "../chat/turn";
+import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, SCHEMA_FAILED, SCHEMA_RETRIES, sdkCall, type ModelCall, type ModelReply } from "../chat/turn";
 import { nowLabel, tokyoDay } from "../chat/time";
 import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
@@ -208,6 +208,7 @@ async function toolLoop(o: LoopOpts): Promise<{ reads: number }> {
   const messages: ApiMessage[] = [{ role: "user", content: [{ type: "text", text: o.first }] }];
   let reads = 0;
   let nudged = false;
+  let schemaFailed = 0;
   let spent = 0;
   for (let calls = 0; calls < CLONE_MAX_CALLS; calls++) {
     if (spent >= CLONE_RESERVE_USD) throw new CloneRunError(`1回の上限(${CLONE_RESERVE_USD}ドル)に届いたので、途中で止めました`);
@@ -217,6 +218,10 @@ async function toolLoop(o: LoopOpts): Promise<{ reads: number }> {
     addRunCost(o.run.id, usd);
     spent += usd;
     if (reply.stop_reason === "refusal") throw new CloneRunError("Claude がこの回に答えませんでした(安全の決まりで断りました)");
+    if (reply.stop_reason === SCHEMA_FAILED) {
+      if (schemaFailed++ < SCHEMA_RETRIES) continue;
+      throw new CloneRunError("返事の形が続けて崩れました");
+    }
     const content = echoable(reply.content);
     const uses = content.filter((b): b is ToolUse => (b as { type?: string })?.type === "tool_use");
     if (reply.stop_reason === "max_tokens" && uses.length > 0) throw new CloneRunError("返事が長くなりすぎて切れました");

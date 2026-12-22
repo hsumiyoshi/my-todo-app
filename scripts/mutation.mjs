@@ -3972,6 +3972,13 @@ const MUTANTS = [
   ["lib/aside.ts", " AND at > ${new Date(now - ASIDE_SLIP_MS).toISOString()}`", "`", "#1625 段3: 戻すと、前の「あとで」の回数まで消える"],
   ["app/api/stats/route.ts", "includePrivate: actor === \"human\"", "includePrivate: true", "#1625 段3: AI の鍵で、私用の話を読める"],
   ["lib/stats.ts", "includePrivate: opts.includePrivate === true", "includePrivate: opts.includePrivate !== false", "#1625 段3: get_stats に、私用の話が入る"],
+  ["lib/chat/cost.ts", "  \"claude-opus-5-6\": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },\n", "", "#1628: 料金の表に今のモデルが無く、高い料金で数える"],
+  ["lib/chat/turn.ts", "      if (reply.stop_reason === SCHEMA_FAILED) {", "      if (false) {", "#1628: 形の崩れた返事を残し、中の道具を動かす"],
+  ["lib/chat/turn.ts", "        if (schemaFailed++ < SCHEMA_RETRIES) continue;\n", "", "#1628: 形が崩れた時に、送り直さない"],
+  ["lib/chat/turn.ts", "export const SCHEMA_RETRIES = 1;", "export const SCHEMA_RETRIES = 3;", "#1628: 形が崩れるたびに、何度も送り直す"],
+  ["lib/clone/run.ts", "    if (reply.stop_reason === SCHEMA_FAILED) {", "    if (false) {", "#1628: 窓の外の回で、形の崩れた案を使う"],
+  ["lib/clone/run.ts", "      if (schemaFailed++ < SCHEMA_RETRIES) continue;\n", "", "#1628: 窓の外の回が、1回崩れただけで失敗する"],
+  ["lib/chat/prompt.ts", "人間が自分の手で終えるのに要る時間(分)。あなたがやった時の時間ではない", "終えるのに要る時間(分)", "#1628: 見積もりを、AI がやる時の時間で書かせる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

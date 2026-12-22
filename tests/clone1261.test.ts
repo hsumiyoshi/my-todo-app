@@ -581,6 +581,18 @@ test("道具を使わずに終えたら一度だけ促す。それでも案が�
   setCloneModelForTest(f.call);
   run = await startButtonRun().done;
   assert.deepEqual([run.status, /断りました/.test(run.error ?? "")], ["failed", true]);
+  // 返事の形が崩れた(#1628)。中の案は使わず、1回だけ送り直す
+  const broken = () => reply([use("b", "propose_wants", { items: [item("崩れた返事の案")] })], "schema_enforcement_failed");
+  f = fake((_, i) => (i === 0 ? broken() : reply([use("w", "propose_wants", { items: [item("送り直した案")] })])));
+  setCloneModelForTest(f.call);
+  run = await startButtonRun().done;
+  assert.equal(run.status, "ok");
+  assert.deepEqual(f.sent[1].messages, f.sent[0].messages);
+  assert.ok(!listWants("proposed").some((x) => x.text === "崩れた返事の案") && listWants("proposed").some((x) => x.text === "送り直した案"));
+  f = fake(broken);
+  setCloneModelForTest(f.call);
+  run = await startButtonRun().done;
+  assert.deepEqual([run.status, /形が続けて崩れました/.test(run.error ?? ""), f.sent.length], ["failed", true, 2]);
   // 呼び出しが失敗した
   setCloneModelForTest(async () => {
     throw new Error("boom");

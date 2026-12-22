@@ -1,6 +1,6 @@
 /**
  * 受付のチャット(#1156)。人間は「AI の画面でチャット形式でぼんぼんタスクを切りたい」と書き、
- * 相手は受付1人・Claude API の Opus 5.5・月200ドルまで、と決めた(質問560・561)。
+ * 相手は受付1人・Claude API の Opus・月200ドルまで、と決めた(質問560・561)。
  * Claude API は偽のモデル(setChatModelForTest)で受ける。本物には送らない
  */
 import "./setup";
@@ -41,6 +41,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import {
   ChatBusyError,
   ChatStoppedError,
+  CHAT_MODEL,
   echoable,
   friendlyError,
   WORKSPACE_KEY_HELP,
@@ -56,7 +57,7 @@ import {
 } from "../lib/chat/turn";
 
 const USAGE = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 2000, cache_creation_input_tokens: 0 };
-const reply = (content: unknown[], stop: string = "end_turn"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-5", usage: USAGE });
+const reply = (content: unknown[], stop: string = "end_turn"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-6", usage: USAGE });
 const text = (t: string) => ({ type: "text", text: t, citations: null });
 const thinking = { type: "thinking", thinking: "", signature: "sig-1" };
 const use = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
@@ -90,7 +91,9 @@ function reset() {
 
 // ---- 費用 ----
 
-test("費用: Opus 5.5 は 入力4・出力20・読む0.2・書く5 ドル/100万。日付の付いた名前も同じ料金。知らないモデルは高い方で数える", () => {
+test("費用: 秘書のモデルは 入力4・出力20・読む0.2・書く5 ドル/100万。日付の付いた名前も同じ料金。知らないモデルは高い方で数える", () => {
+  assert.deepEqual(priceOf(CHAT_MODEL), { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }, "料金の表に、今のモデルが入っている(無いと2割5分高く数える)");
+  assert.equal(priceOf(`${CHAT_MODEL}-20270101`).input, 4);
   assert.deepEqual(priceOf("claude-opus-5-5"), { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 });
   assert.equal(priceOf("claude-opus-5-5-20261201").input, 4);
   assert.equal(priceOf("claude-opus-5").input, 5, "代わりのモデル(Opus 5)");
@@ -112,18 +115,18 @@ test("費用: 代わりのモデルが動いた時は、試した回ごとに、
         { model: "claude-opus-5", input_tokens: 1_000_000, output_tokens: 0 },
       ],
     },
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-opus-5"
   );
-  assert.equal(c.usd, 9, "Opus 5.5 の 4ドル + Opus 5 の 5ドル");
+  assert.equal(c.usd, 9, "秘書のモデルの 4ドル + Opus 5 の 5ドル");
   assert.equal(c.tokens.input, 2_000_000);
 });
 
 test("月の合計: 今月の分だけ数える。上限から1回分の見込みを引いた所で止める", () => {
   reset();
   const now = new Date(2026, 11, 15, 12);
-  recordUsage({ at: new Date(2026, 10, 30, 23).toISOString(), conversationId: null, model: "claude-opus-5-5", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 150 });
-  recordUsage({ at: new Date(2026, 11, 1, 0, 1).toISOString(), conversationId: null, model: "claude-opus-5-5", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 10 });
+  recordUsage({ at: new Date(2026, 10, 30, 23).toISOString(), conversationId: null, model: "claude-opus-5-6", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 150 });
+  recordUsage({ at: new Date(2026, 11, 1, 0, 1).toISOString(), conversationId: null, model: "claude-opus-5-6", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 10 });
   let s = monthSpend(now);
   assert.equal(s.usd, 10);
   assert.equal(s.cap, 200);
@@ -206,7 +209,7 @@ test("話しかけ: 人間の発言の頭に【アプリ】の今の日時を付
     ["start", "delta", "done"]
   );
   const p = s.sent[0] as Record<string, unknown> & { messages: { role: string; content: { text: string }[] }[]; system: { text: string; cache_control: unknown }[]; tools: { name: string }[] };
-  assert.equal(p.model, "claude-opus-5-5");
+  assert.equal(p.model, "claude-opus-5-6");
   assert.equal(p.fallbacks, "default");
   assert.deepEqual(p.betas, ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"]);
   assert.deepEqual(p.thinking, { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
@@ -214,7 +217,7 @@ test("話しかけ: 人間の発言の頭に【アプリ】の今の日時を付
   assert.deepEqual(p.cache_control, { type: "ephemeral" });
   assert.equal(p.system[0].text, CHAT_SYSTEM);
   assert.deepEqual(p.system[0].cache_control, { type: "ephemeral" });
-  assert.equal("tool_choice" in p, false, "Opus 5.5 は道具の強制を断る(auto のまま)");
+  assert.equal("tool_choice" in p, false, "このモデルは道具の強制を断る(auto のまま)");
   assert.deepEqual(
     p.tools.map((t) => t.name),
     [
@@ -591,7 +594,7 @@ test("話の切り替え: 6時間あけたか、読む量が多くなりすぎ�
   assert.ok(e2.some((e) => e.type === "notice" && /6時間/.test(e.text)));
   assert.equal(apiMessages(start2.conversationId).length, 2, "前の話は送らない");
   assert.equal(chatView().previous, null, "今の話がある間は、前の話を出さない");
-  recordUsage({ at: new Date().toISOString(), conversationId: start2.conversationId, model: "claude-opus-5-5", tokens: { input: 10, output: 0, cacheRead: MAX_CONTEXT_TOKENS, cacheWrite: 0 }, usd: 0 });
+  recordUsage({ at: new Date().toISOString(), conversationId: start2.conversationId, model: "claude-opus-5-6", tokens: { input: 10, output: 0, cacheRead: MAX_CONTEXT_TOKENS, cacheWrite: 0 }, usd: 0 });
   const e3 = await turn("長くなった", new Date(t0.getTime() + (IDLE_HOURS * 3600 + 120) * 1000));
   assert.equal((e3[0] as Extract<ChatEvent, { type: "start" }>).rolled, "long");
   // 「新しい話」を押した後、空の話は1つだけ
@@ -614,6 +617,32 @@ test("Claude が断った時: 断った事だけを受付の返事として残�
   assert.deepEqual(
     items.map((i) => ("text" in i ? i.text : "")),
     ["何か", "(この話には答えられませんでした)"]
+  );
+});
+
+test("返事の形が崩れた時(#1628): 崩れた返事は残さず、道具も動かさない。1回だけ送り直し、また崩れたら案内を出す", async () => {
+  reset();
+  const broken = reply([text("途中"), { type: "tool_use", id: "x1", name: "propose_task", input: { title: "崩れた札" } }], "schema_enforcement_failed");
+  let s = script([broken, reply([text("こちらが返事です")])]);
+  setChatModelForTest(s.call);
+  let events = await turn("何か");
+  assert.equal(s.sent.length, 2);
+  assert.deepEqual(s.sent[1].messages, s.sent[0].messages, "崩れた返事を、次に送らない");
+  assert.ok(!events.some((e) => e.type === "proposal" || e.type === "notice"));
+  assert.deepEqual(
+    chatView().conversation!.items.map((i) => ("text" in i ? i.text : "")),
+    ["何か", "こちらが返事です"]
+  );
+  reset();
+  s = script([broken, broken]);
+  setChatModelForTest(s.call);
+  events = await turn("何か");
+  assert.equal(s.sent.length, 2, "送り直しは1回だけ");
+  assert.ok(events.some((e) => e.type === "notice" && /返事の形が崩れた/.test(e.text)));
+  assert.equal(events.at(-1)?.type, "done");
+  assert.deepEqual(
+    chatView().conversation!.items.map((i) => ("text" in i ? i.text : "")),
+    ["何か"]
   );
 });
 
@@ -658,7 +687,7 @@ test(`道具の呼び出しは1回の話しかけで${MAX_CALLS}回まで。止�
 });
 
 test("代わりのモデルへ移った返事: 最後の印より前の、考えた跡と道具の呼び出しは送り返さない。印と文は残す", () => {
-  const fb = { type: "fallback", from: { model: "claude-opus-5-5" }, to: { model: "claude-opus-5" } };
+  const fb = { type: "fallback", from: { model: "claude-opus-5-6" }, to: { model: "claude-opus-5" } };
   const c = [thinking, text("前半"), use("u0", "search_tasks", {}), fb, thinking, text("後半"), use("u1", "search_tasks", {})];
   assert.deepEqual(echoable(c), [text("前半"), fb, thinking, text("後半"), use("u1", "search_tasks", {})]);
   assert.deepEqual(echoable([thinking, text("a")]), [thinking, text("a")], "印が無ければそのまま");
