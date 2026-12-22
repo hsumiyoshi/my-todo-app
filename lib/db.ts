@@ -344,6 +344,16 @@ CREATE TABLE IF NOT EXISTS reflections (
   updated_at TEXT NOT NULL
 );
 
+-- きのうの会話を思い出す札と、自分だけの日記(#1215)。日ごとに1件。人間の画面だけが読み書きする(lib/recall.ts)
+CREATE TABLE IF NOT EXISTS day_recalls (
+  day TEXT PRIMARY KEY,
+  note TEXT NOT NULL DEFAULT '',
+  seen_at TEXT,
+  closed_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 -- 計画のメモ(#736)。計画ごとに、目的・終わりの形・切り方の考えを1行ずつ。
 -- key は lib/plans.ts の計画のキー(親子は親のID、題名の頭の【名前】は "label:名前")
 CREATE TABLE IF NOT EXISTS plan_notes (
