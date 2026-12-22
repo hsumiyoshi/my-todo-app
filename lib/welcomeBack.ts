@@ -96,8 +96,11 @@ export function welcomeCard(now: Date = new Date(), today: string = now.toLocale
   const times = db
     .all<{ at: string }>(sql`SELECT at FROM page_views WHERE at >= ${from} AND kind IN ('view', 'modal') ORDER BY at`)
     .map((r) => r.at);
-  const gap = awayGap(times, now);
-  if (!shouldShow(gap, now, dismissedAt())) return null;
+  // 閉じた時刻も、画面を使った記録に数える。数えないと、画面の記録が届く前に閉じて開き直した時、
+  // 戻った時刻が「今」になり、閉じた物をもう一度出していた
+  const closedAt = dismissedAt();
+  const gap = awayGap(closedAt && closedAt >= from ? [...times, closedAt].sort() : times, now);
+  if (!shouldShow(gap, now, closedAt)) return null;
 
   const reportRows = db.all<{ id: string; seq: number | null; title: string }>(
     sql`SELECT id, seq, title FROM tasks WHERE reported_at > ${gap.since} AND reported_by LIKE 'ai:%' AND status != 'archived' ORDER BY reported_at DESC`

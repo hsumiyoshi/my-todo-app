@@ -3979,6 +3979,15 @@ const MUTANTS = [
   ["lib/clone/run.ts", "    if (reply.stop_reason === SCHEMA_FAILED) {", "    if (false) {", "#1628: 窓の外の回で、形の崩れた案を使う"],
   ["lib/clone/run.ts", "      if (schemaFailed++ < SCHEMA_RETRIES) continue;\n", "", "#1628: 窓の外の回が、1回崩れただけで失敗する"],
   ["lib/chat/prompt.ts", "人間が自分の手で終えるのに要る時間(分)。あなたがやった時の時間ではない", "終えるのに要る時間(分)", "#1628: 見積もりを、AI がやる時の時間で書かせる"],
+  ["lib/welcomeBack.ts", "closedAt && closedAt >= from ? [...times, closedAt].sort() : times", "times", "#1122A: 記録が届く前に閉じて開き直すと、もう一度出す"],
+  ["lib/welcomeBack.ts", "[...times, closedAt].sort()", "[closedAt, ...times]", "#1122A: 閉じた時刻を、使った記録の順に並べない"],
+  ["lib/reportHead.ts", " || (isTable(line) && isTable(lines[i + 1]))", "", "#1639: 報告の頭を、表の途中で切る"],
+  ["lib/reportHead.ts", "    if (/^\\s*```/.test(line)) fence = !fence;\n", "", "#1639: 報告の頭を、囲みの途中で切る"],
+  ["lib/reportHead.ts", " || isHeading(line)", "", "#1639: 見出しだけを最後に残して切る"],
+  ["lib/reportHead.ts", "    if (at <= max) before = at;", "    if (at <= max) before ||= at;", "#1639: 一番前の切れ目で切り、頭が短すぎる"],
+  ["lib/reportHead.ts", "before >= max / 2 ? before : after", "before || after", "#1639: 長い表の前で切り、1行しか出ない"],
+  ["lib/reportHead.ts", "  if (text.length < max + REPORT_REST_MIN) return text;", "  if (text.length <= max + REPORT_REST_MIN) return text;", "#1639: 切る長さの端がずれる"],
+  ["lib/reportHead.ts", "  if (!cut || text.length - cut < REPORT_REST_MIN) return text;", "  if (!cut) return text;", "#1639: 数行のために「続きを読む」を出す"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

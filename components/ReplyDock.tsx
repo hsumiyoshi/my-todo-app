@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { KeyboardInset } from "./useKeyboardInset";
 
@@ -18,16 +18,21 @@ export const ReplyDockContext = createContext<HTMLElement | null>(null);
 /** スマホの窓の形(app/globals.css の1列のシートと同じ条件) */
 const PHONE = "(max-width: 700px), (pointer: coarse) and (max-height: 500px)";
 
-function usePhone(): boolean {
-  const [phone, setPhone] = useState(false);
-  useEffect(() => {
-    const m = window.matchMedia(PHONE);
-    const update = () => setPhone(m.matches);
-    update();
-    m.addEventListener("change", update);
-    return () => m.removeEventListener("change", update);
-  }, []);
-  return phone;
+function subscribePhone(update: () => void): () => void {
+  const m = window.matchMedia(PHONE);
+  m.addEventListener("change", update);
+  return () => m.removeEventListener("change", update);
+}
+
+/** スマホの窓で、返事を下に浮かせているか。報告の枠は、この時だけ初めから全文を出す(#1639) */
+export function useReplyFloating(): boolean {
+  const root = useContext(ReplyDockContext);
+  const phone = useSyncExternalStore(
+    subscribePhone,
+    () => window.matchMedia(PHONE).matches,
+    () => false
+  );
+  return !!root && phone;
 }
 
 export interface DockState {
@@ -39,9 +44,8 @@ export interface DockState {
 
 export default function ReplyDock({ openLabel, note, children }: { openLabel: string; note: string; children: (s: DockState) => ReactNode }) {
   const root = useContext(ReplyDockContext);
-  const phone = usePhone();
+  const floating = useReplyFloating();
   const [open, setOpen] = useState(false);
-  const floating = !!root && phone;
   const ref = useRef<HTMLDivElement>(null);
   // 窓の終わりが下の欄に隠れないよう、欄の高さだけ窓の下を空ける
   useEffect(() => {
@@ -58,7 +62,7 @@ export default function ReplyDock({ openLabel, note, children }: { openLabel: st
 
   const closed = floating && !open;
   const body = children({ closed, expand: () => setOpen(true) });
-  if (!floating) return <>{body}</>;
+  if (!floating || !root) return <>{body}</>;
   return (
     <>
       <p className="reply-dock-note">{note}</p>

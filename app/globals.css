@@ -19146,6 +19146,18 @@ button.attention-strip-item {
   color: var(--text-2);
 }
 
+/* 報告の頭だけを出した時の「続きを読む」(#1639) */
+.report-more {
+  display: block;
+  min-height: 32px;
+  margin-top: 4px;
+}
+@media (max-width: 768px) {
+  .report-more {
+    min-height: 44px;
+  }
+}
+
 /* ---- 返事を、スマホの窓の下に浮かせる(#1632) ---- */
 .reply-dock-note {
   margin: 0;
@@ -19194,10 +19206,18 @@ button.attention-strip-item {
   flex: 1 1 0;
   min-height: 44px;
   margin: 0;
+  justify-content: center;
   text-align: center;
 }
 .reply-dock.closed .decisions {
   margin: 0;
+}
+/* 畳んだ欄では縦並びの中に1つだけ入る。元の flex: 1 1 200px のままだと、200px が高さに効いた(#1638) */
+.reply-dock.closed .decisions-send {
+  flex: none;
+  width: 100%;
+  justify-content: center;
+  text-align: center;
 }
 .reply-dock.open .reply-dock-body {
   max-height: min(55dvh, calc(100dvh - var(--kb-inset, 0px) - 140px));

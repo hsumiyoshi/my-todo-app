@@ -54,6 +54,8 @@ const T1 = await reported("FL1632 決める事なし");
 const T2 = await reported("FL1632 2つ決める", [HEAD, PHOTO]);
 const T3 = await reported("FL1632 文で返す");
 const T4 = await reported("FL1632 勧めなし", [{ ask: "色", options: ["赤", "青"] }]);
+const T6 = await reported("FL1638 2つ決める", [HEAD, PHOTO]);
+const T5 = await reported("FL1638 5つ決める", ["色", "字の大きさ", "並び", "写真", "題名"].map((ask) => ({ ask, options: ["今のまま", "替える"], recommended: "今のまま", recommended_reason: "慣れているため" })));
 const Q = (await req("POST", "/api/tasks", { title: "FL1632 質問", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
 await req("POST", "/api/questions", { taskId: Q.id, text: `${LONG}\n\n会議はいつにしますか`, options: ["朝", "夕方"] }, true);
 
@@ -194,6 +196,46 @@ try {
   await dock.waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
   check("5. 答えた後は、下の欄が消える", (await dock.count()) === 0);
   await ctx.close();
+
+  // 7. 畳んだ欄は、どの形でも文字1行分の高さ(#1638。「勧めのとおり送る」だけ、高さが200px になっていた)
+  for (const [w, h] of [
+    [320, 568],
+    [375, 667],
+    [393, 852],
+    [430, 932],
+  ]) {
+    const { ctx: c7, p: p7 } = await open({ width: w, height: h }, { isMobile: true, hasTouch: true });
+    // iPhone の下の帯(34px)がある画面として測る
+    const cdp = await c7.newCDPSession(p7);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 59, bottom: 34, left: 0, right: 0 } });
+    const d7 = p7.locator(".reply-dock");
+    const heights = () => d7.evaluate((el) => ({ dock: Math.round(el.getBoundingClientRect().height), buttons: [...el.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().height)) }));
+    await show(p7, T6);
+    await d7.locator(".decisions-send").waitFor({ timeout: 10_000 });
+    const two = await heights();
+    check(`7. 幅${w}: 決める事が2つの報告も、ボタンは1行分の高さ`, two.buttons.every((x) => x >= 44 && x <= 48), JSON.stringify(two));
+    check(`7. 幅${w}: 畳んだ欄は、下の安全な余白を入れて100px まで`, two.dock <= 100 && two.dock >= 44 + 8 + 34, JSON.stringify(two));
+    if (w === 393) await p7.screenshot({ path: `${SP}/fl1638-closed.png` });
+    await show(p7, T5);
+    await d7.locator(".decisions-send").waitFor({ timeout: 10_000 });
+    const five = await heights();
+    check(`7. 幅${w}: 文が長い時だけ、折り返しの分だけ伸びる`, five.buttons.every((x) => x >= 44 && x <= (w === 320 ? 72 : 60)), JSON.stringify(five));
+    // 送る前に待つ4秒の間
+    await show(p7, T6);
+    await d7.locator(".decisions-send").tap();
+    await d7.locator(".decisions.held").waitFor({ timeout: 3_000 });
+    const held = await heights();
+    check(`7. 幅${w}: 取り消せる4秒の間も、低いまま`, held.dock <= 160, JSON.stringify(held));
+    if (w === 393) await p7.screenshot({ path: `${SP}/fl1638-held.png` });
+    await d7.getByRole("button", { name: "取り消す" }).tap();
+    // 開いた時
+    await d7.getByRole("button", { name: "選ぶ" }).tap();
+    await d7.locator(".decision").first().waitFor();
+    const opened = await d7.locator(".decisions-send").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    check(`7. 幅${w}: 開いた時の「送る」も、1行分の高さ`, opened >= 44 && opened <= 60, String(opened));
+    await d7.getByRole("button", { name: "たたむ" }).tap();
+    await c7.close();
+  }
 
   // 6. PC は前のとおり
   const pc = await open({ width: 1280, height: 900 }, {});

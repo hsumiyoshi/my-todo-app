@@ -102,6 +102,11 @@ test("まとめの中身: 前に開いた後の AI の報告・あなたの番�
   // 閉じると、次に12時間以上あけて開くまで出さない
   dismissWelcome(now);
   assert.equal(welcomeCard(now, today), null);
+  // 今の利用の記録がまだ届いていない間に、閉じて開き直しても出さない(戻った時刻を「今」と数え、もう一度出していた)
+  assert.equal(welcomeCard(new Date(now.getTime() + 2_000), today), null, "閉じた2秒後に開き直した");
+  assert.equal(welcomeCard(new Date(now.getTime() + 11 * H), today), null, "閉じてから12時間たっていない");
+  // 閉じた後にまた12時間以上あければ出す。前に開いたのは、閉じた時刻
+  assert.equal(welcomeCard(new Date(now.getTime() + 13 * H), today)?.since, iso(now.getTime()));
 });
 
 test("まとめを読むのは人間だけ", async () => {
