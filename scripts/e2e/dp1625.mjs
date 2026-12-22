@@ -111,7 +111,8 @@ try {
   await p.waitForTimeout(5_000);
   check("1. 取り消すと送らない。選んだ物は残る", rejectText(T1.id) === null && !!statusOf(T1.id).reported_at && (await send(T1).textContent()) === "送る: 1ア 2「違いは何?」", String(rejectText(T1.id)));
   await send(T1).click();
-  await waitFor(() => rejectText(T1.id));
+  // 文を残した少し後に、置き場が変わる
+  await waitFor(() => rejectText(T1.id) && statusOf(T1.id).status === "todo");
   const saved = rejectText(T1.id) ?? "";
   check("1. 待つと届き、AI には意味も渡る", saved.startsWith("🔙 差し戻し: 1ア 2「違いは何?」\n\n【記号の意味】\n1. 見出しは、どちらにするか → ア「小さな力で動かす」で進める") && statusOf(T1.id).status === "todo", saved);
   const mine = th(T1).locator(".ai-msg.kind-reject .ai-msg-body");
