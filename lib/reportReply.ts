@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { composeReply, readDecisions, type Decision, type Pick } from "./reportDecisions";
+import { pendingExtras } from "./clone/outcome";
+import { composeReply, readDecisions, withExtras, type Decision, type Pick } from "./reportDecisions";
 import { ValidationError } from "./tasks";
 
 /**
@@ -28,7 +29,8 @@ export function replyFromPicks(taskId: string, body: { picks?: unknown; note?: u
   if (typeof body.reportedAt !== "string" || body.reportedAt !== now?.at) {
     throw new ValidationError("報告が新しくなっています。読み直して、もう一度選んでください");
   }
-  const made = composeReply(latestDecisions(taskId), body.picks, body.note);
+  // 秘書が足した選択肢(#1625 の2つ目の段)も選べる
+  const made = composeReply(withExtras(latestDecisions(taskId), pendingExtras(taskId, body.reportedAt)), body.picks, body.note);
   if ("error" in made) throw new ValidationError(made.error);
   return { text: made.text, picks: body.picks as Pick[] };
 }

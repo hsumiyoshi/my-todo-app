@@ -1019,7 +1019,7 @@ export default function CloneView() {
               </tbody>
             </table>
           )}
-          <div className="clone-sub">割合 = そのまま ÷(そのまま + 直した + ほかの答え)。{nm}が答えた物と、ほかの形で閉じた物は数えません。</div>
+          <div className="clone-sub">割合 = そのまま ÷(そのまま + 直した + ほかの答え)。{nm}が答えた物・あなたが消した案・ほかの形で閉じた物は数えません。</div>
         </section>
         <section className="clone-part" aria-label="動いた記録">
           <h3 className="clone-group-h">動いた記録</h3>

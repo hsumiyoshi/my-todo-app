@@ -19021,6 +19021,19 @@ button.attention-strip-item {
   border-radius: 999px;
   background: transparent;
 }
+.decisions-advice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.decisions-advice-text {
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .decisions-foot {
   display: flex;
   flex-wrap: wrap;

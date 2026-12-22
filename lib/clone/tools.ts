@@ -20,6 +20,7 @@ import { runningPlans } from "../plans";
 import { planNotes } from "../planNotes";
 import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON_MAX, WANT_TEXT_MAX, WANTS_PER_RUN } from "./store";
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
+import { OPTION_MAX } from "../reportDecisions";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
 import { JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "./chiefRules";
 import { TRIAGE_PER_RUN, TRIAGE_WHY_MAX } from "./triage";
@@ -144,7 +145,18 @@ export const PROPOSE_DRAFTS = {
             option: { type: "integer", description: "選択肢のある質問: 選ぶ選択肢の番号(1から)。選択肢のある質問では必ず選ぶ" },
             text: { type: "string", description: `選択肢の無い質問だけ: 答えの文(${DRAFT_TEXT_MAX}字まで)` },
             action: { type: "string", enum: ["approve", "reject", "withdraw"], description: "報告だけ: approve=完了にする、reject=続けて依頼する、withdraw=取り下げる" },
-            reject_text: { type: "string", description: `報告で reject の時だけ: 続けて頼む事(${REJECT_TEXT_MAX}字まで)` },
+            reject_text: { type: "string", description: `報告で reject の時だけ: 続けて頼む事(${REJECT_TEXT_MAX}字まで)。決める事のある報告では書かない` },
+            picks: { type: "array", items: { type: "integer" }, description: "決める事のある報告で reject の時だけ: 決める事の順に、選ぶ選択肢の番号(1から)。全部の決める事に1つずつ。足した選択肢を選ぶ時は、元の選択肢の次の番号" },
+            extras: {
+              type: "array",
+              description: `決める事のある報告だけ: 足りない選択肢を足す(任意。決める事1つに1つまで。選択肢がもう4つある所には足せない)。${OPTION_MAX}字まで。元の選択肢の言い換えは足さない`,
+              items: {
+                type: "object",
+                properties: { decision: { type: "integer", description: "決める事の番号(1から)" }, option: { type: "string", description: "足す選択肢(1行)" } },
+                required: ["decision", "option"],
+                additionalProperties: false,
+              },
+            },
             reason: { type: "string", description: `そう選んだ訳。場所だけを書く(${DRAFT_REASON_MAX}字まで。例: 前に同じ形で決めた(#1194 の答え))` },
           },
           required: ["target", "id", "reason"],

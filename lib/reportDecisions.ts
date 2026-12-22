@@ -19,6 +19,14 @@ export interface Decision {
   pick: number | null;
   /** なぜ勧めるか(1行)。勧めが無い時は null */
   why: string | null;
+  /** 秘書が足した選択肢の番号(options の最後)。足していない時は無い */
+  added?: number;
+}
+
+/** 秘書が足す選択肢。no は決める事の番号(0から)。決める事1つに1つまで */
+export interface ExtraOption {
+  no: number;
+  option: string;
 }
 
 /** 人間が押した物。決める事1つに1つ: 選択肢の番号・聞き返す言葉の番号・あとで */
@@ -101,6 +109,42 @@ export function readDecisions(stored: unknown): Decision[] {
   }));
 }
 
+/**
+ * 秘書が足した選択肢を、最後に付ける(#1625 の2つ目の段)。前の番号は変わらないので、足す前の画面から押した物も同じ意味のまま。
+ * 選択肢がもう4つある決める事には足さない
+ */
+export function withExtras(decisions: readonly Decision[], extras: readonly ExtraOption[] | null | undefined): Decision[] {
+  return decisions.map((d, i) => {
+    const x = extras?.find((e) => e.no === i);
+    if (!x || d.options.length >= OPTIONS_MAX) return { ...d };
+    return { ...d, options: [...d.options, x.option], added: d.options.length };
+  });
+}
+
+/**
+ * 秘書の選び方を確かめる。picks は決める事の順の選択肢の番号(0から。足した選択肢も選べる)。
+ * 足す選択肢は、報告の選択肢と同じ決まり(長さ・同じ文・本番の話)で見る。合わなければ null
+ */
+export function parseSuggestion(decisions: readonly Decision[], picks: unknown, extras: unknown): { picks: number[]; extras: ExtraOption[] } | null {
+  if (decisions.length === 0 || !Array.isArray(picks) || picks.length !== decisions.length) return null;
+  const list: ExtraOption[] = [];
+  for (const e of extras === undefined || extras === null ? [] : Array.isArray(extras) ? extras : [null]) {
+    const v = e as { no?: unknown; option?: unknown } | null;
+    const d = v && Number.isInteger(v.no) ? decisions[v.no as number] : undefined;
+    const option = line(v?.option);
+    if (!d || !option || d.options.length >= OPTIONS_MAX || list.some((x) => x.no === v!.no)) return null;
+    if ("error" in parseDecisions([{ ask: d.ask, options: [...d.options, option] }])) return null;
+    list.push({ no: v!.no as number, option });
+  }
+  const full = withExtras(decisions, list);
+  if (!picks.every((p, i) => validPick(full[i], { opt: p }))) return null;
+  // 足したのに選ばなかった選択肢も残す(人間が選ぶ物を増やすのが目的)
+  return { picks: picks as number[], extras: list };
+}
+
+/** 選び方を、選択肢の文で書く。例「「A で進める」「見送る」」。記号だけだと、後で読んだ秘書に中身が分からない */
+export const pickWords = (decisions: readonly Decision[], picks: readonly number[]): string => picks.map((p, i) => `「${decisions[i].options[p]}」`).join("");
+
 /** 「何のため」の1行を確かめる。渡していない時は undefined(変えない) */
 export function parsePurpose(input: unknown): { purpose: string | undefined } | { error: string } {
   if (input === undefined || input === null) return { purpose: undefined };
@@ -154,6 +198,30 @@ export function composeReply(decisions: readonly Decision[], picks: unknown, not
   const chosen = picks as Pick[];
   const legend = decisions.map((d, i) => `${i + 1}. ${d.ask} → ${meaning(d, chosen[i])}`);
   return { text: [shortReply(chosen), ...(extra ? [extra] : []), "", LEGEND_HEAD, ...legend].join("\n") };
+}
+
+/** 押して返した文か(記号の意味が付いている) */
+export const isTapped = (text: string): boolean => text.includes(`\n${LEGEND_HEAD}\n`);
+
+/** 返事の1行目(短い返事)。秘書の案と同じ選び方かを比べるのに使う */
+export const firstLine = (text: string): string => text.trim().split("\n")[0];
+
+/**
+ * 押して返した文を、選んだ選択肢の文にする(秘書が前の答えとして読む)。打った返事は、そのまま返す。
+ * 例「1ア 2あとで」と意味の行 → 「「A で進める」 あとで決める 添えた一言」
+ */
+export function replyInWords(text: string): string {
+  if (!isTapped(text)) return text;
+  const at = text.indexOf(`\n${LEGEND_HEAD}\n`);
+  const words = text
+    .slice(at + LEGEND_HEAD.length + 2)
+    .split("\n")
+    .flatMap((l) => {
+      const m = /^\d+\. .*? → (?:[アイウエ](「.+」)で進める|(聞き返し「.+?」)|(あとで決める))/.exec(l);
+      return m ? [m[1] ?? m[2] ?? m[3]] : [];
+    });
+  const note = text.slice(0, at).trim().split("\n").slice(1).join(" ").trim();
+  return [...words, ...(note ? [note] : [])].join(" ");
 }
 
 /**

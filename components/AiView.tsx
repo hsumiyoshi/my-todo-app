@@ -1392,10 +1392,10 @@ function Thread({
           ) : (
             // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
             <>
-            {lastReport?.decisions && <DecisionPicks key={lastReport.key} decisions={lastReport.decisions} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
+            {lastReport?.decisions && <DecisionPicks key={lastReport.key} decisions={lastReport.decisions} draft={t.draft} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
             {!pickHeld && (
             <>
-            {t.draft?.kind === "report" && (
+            {t.draft?.kind === "report" && !t.draft.picks && (
               <CloneDraft
                 draft={t.draft}
                 busy={busy}

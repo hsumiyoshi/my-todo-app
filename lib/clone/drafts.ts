@@ -22,6 +22,8 @@ import { dropPendingPush } from "../pushQueue";
 import { recordCloneAnswer } from "../aiChangeLog";
 import { hasMoney, oneLine } from "./store";
 import { cloneAnswerRefusal } from "./guard";
+import { latestDecisions } from "../reportReply";
+import { parseSuggestion, pickWords, replyInWords, shortReply, withExtras, type Decision, type ExtraOption } from "../reportDecisions";
 import {
   kindEnabled,
   kindKey,
@@ -65,6 +67,8 @@ export interface DraftTargetItem {
   /** 質問した AI の案(#1338)。勧める選択肢の文と、なぜ勧めるかの1行。報告と、案の無い質問は付かない */
   aiPick?: string | null;
   aiPickReason?: string | null;
+  /** 報告に付いた「決める事」と選択肢(#1625)。無い報告と、質問は付かない */
+  decisions?: Decision[];
   /** 来た時刻(質問を出した・報告した) */
   at: string;
 }
@@ -96,6 +100,9 @@ export interface DraftView {
   /** 報告: 選び方と、続けて依頼する時の頼む文 */
   action?: ReportAction;
   rejectText?: string | null;
+  /** 報告の「決める事」への選び方と、秘書が足した選択肢(#1625) */
+  picks?: number[];
+  extras?: ExtraOption[];
   reason: string;
   /** クローンが自分では答えなかった訳(任せた種類の質問で、守りが断った時など) */
   held: string | null;
@@ -136,7 +143,13 @@ function toDraft(r: DraftRow): Draft {
     body:
       target === "question"
         ? { answer: String(body.answer ?? ""), option: typeof body.option === "number" ? body.option : null }
-        : { action: body.action as ReportAction, rejectText: typeof body.rejectText === "string" ? body.rejectText : null },
+        : {
+            action: body.action as ReportAction,
+            rejectText: typeof body.rejectText === "string" ? body.rejectText : null,
+            ...(Array.isArray(body.picks)
+              ? { picks: body.picks as number[], extras: Array.isArray(body.extras) ? (body.extras as ExtraOption[]) : [], words: String(body.words ?? "") }
+              : {}),
+          },
     reason: r.reason,
     status: r.status as DraftStatus,
     humanChoice: r.human_choice,
@@ -154,7 +167,7 @@ export function draftView(d: Draft): DraftView {
     return { ...base, answer: b.answer, option: b.option };
   }
   const b = d.body as ReportDraftBody;
-  return { ...base, action: b.action, rejectText: b.rejectText };
+  return { ...base, action: b.action, rejectText: b.rejectText, ...(b.picks ? { picks: b.picks, extras: b.extras ?? [] } : {}) };
 }
 
 export function getDraft(id: number): Draft | null {
@@ -242,7 +255,12 @@ export function draftTargets(limit = DRAFTS_PER_RUN): DraftTargetItem[] {
   }
   out.sort((a, b) => a.at.localeCompare(b.at) || a.target.localeCompare(b.target) || a.id - b.id);
   const picked = out.slice(0, limit);
-  for (const p of picked) if (p.target === "report") p.text = reportText(p.taskId);
+  for (const p of picked) {
+    if (p.target !== "report") continue;
+    p.text = reportText(p.taskId);
+    const decisions = latestDecisions(p.taskId);
+    if (decisions.length) p.decisions = decisions;
+  }
   return picked;
 }
 
@@ -285,6 +303,16 @@ function bodyOf(t: DraftTargetItem, r: Record<string, unknown>): QuestionDraftBo
     return { answer: text, option: null };
   }
   if (present(r.option) || present(r.text)) return null;
+  // 決める事のある報告(#1625): 選択肢から選ぶ。番号は1から来る。足す選択肢は、決める事1つに1つまで
+  if (present(r.picks) || present(r.extras)) {
+    if (!t.decisions || r.action !== "reject" || present(r.reject_text) || !Array.isArray(r.picks)) return null;
+    const extras = Array.isArray(r.extras) ? r.extras.map((e) => ({ no: Number((e as { decision?: unknown } | null)?.decision) - 1, option: (e as { option?: unknown } | null)?.option })) : r.extras;
+    const s = parseSuggestion(t.decisions, r.picks.map((n) => (typeof n === "number" ? n - 1 : n)), extras);
+    if (!s || s.extras.some((e) => hasMoney(e.option))) return null;
+    return { action: "reject", rejectText: shortReply(s.picks.map((opt) => ({ opt }))), ...s, words: pickWords(withExtras(t.decisions, s.extras), s.picks) };
+  }
+  // 決める事のある報告に、文だけの「続けて依頼する」は出させない(人間が押して返せない案になる)
+  if (t.decisions && r.action === "reject") return null;
   const action = r.action;
   if (typeof action !== "string" || !(REPORT_ACTIONS as readonly string[]).includes(action)) return null;
   const rejectText = str(r.reject_text);
@@ -416,6 +444,8 @@ export interface KindStat {
   edited: number;
   other: number;
   expired: number;
+  /** 人間が「案を消す」で消した数(#1625)。割合には入れない */
+  dismissed: number;
   /** クローンが答えた数(段3) */
   answered: number;
   pending: number;
@@ -488,6 +518,7 @@ export function kindStats(now = new Date()): KindStat[] {
       edited: n("edited"),
       other: n("other"),
       expired: n("expired"),
+      dismissed: n("dismissed"),
       answered: n("answered"),
       pending: n("pending"),
       rate: judged === 0 ? null : n("used") / judged,
@@ -540,6 +571,7 @@ export function setKind(key: unknown, action: unknown, now = new Date()): KindSt
     edited: 0,
     other: 0,
     expired: 0,
+    dismissed: 0,
     answered: 0,
     pending: 0,
     rate: null,
@@ -740,7 +772,7 @@ export function recentReportChoices(limit = 15): { asker: string | null; seq: nu
         const d = JSON.parse(r.detail ?? "{}") as { result?: unknown; reason?: unknown };
         const result = typeof d.result === "string" ? d.result : "";
         if (!(result in REPORT_LABEL)) return [];
-        return [{ asker: r.reported_by, seq: r.seq, title: r.title, result: REPORT_LABEL[result], reason: typeof d.reason === "string" ? d.reason : null }];
+        return [{ asker: r.reported_by, seq: r.seq, title: r.title, result: REPORT_LABEL[result], reason: typeof d.reason === "string" ? replyInWords(d.reason) : null }];
       } catch {
         return [];
       }

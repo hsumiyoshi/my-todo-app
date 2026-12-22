@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ASK_BACK, LATER_LABEL, MARKS, recommendedPicks, shortReply, type Decision, type Pick } from "@/lib/reportDecisions";
+import { ASK_BACK, LATER_LABEL, MARKS, recommendedPicks, shortReply, validPick, withExtras, type Decision, type Pick } from "@/lib/reportDecisions";
 import AutoTextarea from "./AutoTextarea";
+import { useDismissDraft, type CloneDraftData } from "./CloneDraft";
+import { useSecretaryName } from "./secretaryName";
 
 /** 押してから送るまでの間(ミリ秒)。この間は「取り消す」で戻せる */
 export const HOLD_MS = 4_000;
@@ -20,22 +22,34 @@ export interface DecisionSend {
  * - 決める事ごとに、選択肢・聞き返す・あとで のどれかを押す。下のボタンに「1ア 2イ」の短い返事が出る
  * - どれも押していない時は、勧めのとおりに1回で送れる(全部に勧めがある報告だけ)
  * - 決める事が1つだけなら、押すとそのまま送る
+ * - 秘書の案がある時は、選択肢に「秘書の勧め」を付け、秘書が足した選択肢を最後に出す。まとめて送る物も、秘書の案にする
+ *   (秘書は、人間の前の答えに合わせて選んでいる)
  * - 送った返事は、AI が読むと戻せない。そこで、押してから4秒は送らずに待ち、「取り消す」を出す。
  *   待っている間に画面を離れたら、その場で送る(押したのに届いていない、を作らない)
  */
 export default function DecisionPicks({
-  decisions,
+  decisions: asked,
+  draft,
   busy,
   onSend,
   onHeld,
 }: {
   decisions: Decision[];
+  /** 秘書の下書き。決める事への選び方(picks)が無い物は、ここでは使わない */
+  draft?: CloneDraftData | null;
   busy: boolean;
   onSend: (s: DecisionSend) => void;
   /** 送る前に待っている間は true。ほかの返し方(完了にする など)を隠し、2つの返事が重ならないようにする */
   onHeld?: (held: boolean) => void;
 }) {
-  const [picks, setPicks] = useState<(Pick | null)[]>(() => decisions.map(() => null));
+  const secretary = useSecretaryName();
+  const given = draft?.picks?.length === asked.length ? draft : null;
+  const { gone, dismissing, dismiss } = useDismissDraft(given?.id ?? null);
+  const advice = given && !gone ? given : null;
+  const decisions = withExtras(asked, advice?.extras);
+  const [tapped, setPicks] = useState<(Pick | null)[]>(() => asked.map(() => null));
+  // 案を消すと、秘書が足した選択肢も消える。それを押していた所は、押す前に戻す
+  const picks = tapped.map((p, i) => (p && validPick(decisions[i], p) ? p : null));
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
   const [held, setHeld] = useState<{ picks: Pick[]; note: string } | null>(null);
@@ -114,7 +128,17 @@ export default function DecisionPicks({
   }
 
   const left = picks.filter((p) => p === null).length;
-  const recommended = recommendedPicks(decisions);
+  const byAi = recommendedPicks(decisions);
+  const byAdvice = advice ? advice.picks!.map((opt) => ({ opt })) : null;
+  const recommended = byAdvice ?? byAi;
+  /** 勧めの札。AI と秘書が違う物を勧めた時に、どちらの勧めかが分かるようにする */
+  const badge = (d: Decision, i: number, k: number) => {
+    const ai = d.pick === k;
+    const sec = advice?.picks![i] === k;
+    if (ai && sec) return `AI と${secretary}の勧め`;
+    if (sec) return `${secretary}の勧め`;
+    return ai ? (advice ? "AI の勧め" : "勧め") : null;
+  };
   const untouched = left === decisions.length;
   const ready = left === 0 ? (picks as Pick[]) : untouched ? recommended : null;
   return (
@@ -131,8 +155,9 @@ export default function DecisionPicks({
                 <span className="decision-text">
                   {o}
                   {d.pick === k && d.why && <span className="decision-why">{d.why}</span>}
+                  {d.added === k && <span className="decision-why">{secretary}が足した選択肢</span>}
                 </span>
-                {d.pick === k && <span className="aipick-badge">勧め</span>}
+                {badge(d, i, k) && <span className="aipick-badge">{badge(d, i, k)}</span>}
               </button>
             ))}
           </div>
@@ -149,6 +174,16 @@ export default function DecisionPicks({
           </div>
         </div>
       ))}
+      {advice && (
+        <div className="decisions-advice">
+          <span className="decisions-advice-text">
+            {secretary}の訳: {advice.reason}
+          </span>
+          <button type="button" className="decisions-note" disabled={busy || dismissing} onClick={() => void dismiss()}>
+            {secretary}の案を消す
+          </button>
+        </div>
+      )}
       {noteOpen && (
         <AutoTextarea
           value={note}
@@ -162,7 +197,7 @@ export default function DecisionPicks({
       <div className="decisions-foot">
         {!single && (
           <button type="button" className="btn primary decisions-send" disabled={busy || !ready} onClick={() => ready && hold(ready)}>
-            {ready ? `${untouched ? "勧めのとおり送る" : "送る"}: ${shortReply(ready)}` : untouched ? "1つずつ選んでください" : `あと${left}つ選んでください`}
+            {ready ? `${untouched ? `${byAdvice && shortReply(byAdvice) !== shortReply(byAi ?? []) ? `${secretary}の` : ""}勧めのとおり送る` : "送る"}: ${shortReply(ready)}` : untouched ? "1つずつ選んでください" : `あと${left}つ選んでください`}
           </button>
         )}
         {!noteOpen && (
