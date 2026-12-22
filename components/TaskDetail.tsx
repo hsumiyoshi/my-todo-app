@@ -2645,22 +2645,25 @@ function ReportPanel({
   // 「決める事」で押して、送る前に待っている間(#1625)
   const [pickHeld, setPickHeld] = useState(false);
   const pending = !task.reviewedAt && isReportPending(task);
-  useEffect(() => {
-    if (!pending) {
-      setCloneDraft(null);
-      return;
-    }
-    let alive = true;
+  const draftFor = pending ? `${task.id}|${task.reportedAt}` : "";
+  const draftNow = useRef(draftFor);
+  draftNow.current = draftFor;
+  const loadDraft = useCallback(() => {
+    if (!draftFor) return;
     void fetchWithTimeout(`/api/clone/drafts?task=${encodeURIComponent(task.id)}`)
       .then((r) => (r.ok ? (r.json() as Promise<{ report: CloneDraftData | null }>) : null))
       .then((d) => {
-        if (alive) setCloneDraft(d?.report ?? null);
+        // 読めなかった時は、前の物を残す。待つ間に報告が替わっていたら、捨てる
+        if (d && draftNow.current === draftFor) setCloneDraft(d.report ?? null);
       })
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [task.id, task.reportedAt, pending]);
+  }, [task.id, draftFor]);
+  useEffect(() => {
+    setCloneDraft(null);
+    loadDraft();
+  }, [loadDraft]);
+  // 秘書の案は、報告の1〜2分後に届く(#1625)。知らせから開いてすぐの窓にも出す
+  usePolling(loadDraft);
 
   if (task.reviewedAt) {
     // 日課の「続けて依頼する」は次の回へ引き継ぎ、この回は判断済みで閉じる。「完了にしました」と出していた(26回目)
@@ -2770,10 +2773,10 @@ function ReportPanel({
             <CommentBody text={preview} />
           </div>
         )}
-        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} decisions={decisions} busy={busy} onSend={(s) => void sendPicks(s)} onHeld={setPickHeld} />}
+        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} decisions={decisions} draft={cloneDraft} busy={busy} onSend={(s) => void sendPicks(s)} onHeld={setPickHeld} />}
         {!pickHeld && (
         <>
-        {cloneDraft?.kind === "report" && (
+        {cloneDraft?.kind === "report" && !cloneDraft.picks && (
           <CloneDraft
             draft={cloneDraft}
             busy={busy}

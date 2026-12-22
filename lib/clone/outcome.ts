@@ -9,12 +9,14 @@
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { firstLine, isTapped, replyInWords, type ExtraOption } from "../reportDecisions";
 
 /** クローンの答えの actor。人間("human")とも AI("ai:…")とも違う名前にする。答えた人の欄(answered_by)と履歴に残る */
 export const CLONE_ACTOR = "clone";
 
 export type DraftTarget = "question" | "report";
-export type DraftStatus = "pending" | "used" | "edited" | "other" | "expired" | "answered";
+/** dismissed は、人間が「案を消す」を押した物(#1625)。合ったかの割合には数えない */
+export type DraftStatus = "pending" | "used" | "edited" | "other" | "expired" | "answered" | "dismissed";
 export const REPORT_ACTIONS = ["approve", "reject", "withdraw"] as const;
 export type ReportAction = (typeof REPORT_ACTIONS)[number];
 /** 報告の選び方の名前(画面と同じ。自分で続ける は下書きには出さないが、人間が選んだ物として残す) */
@@ -34,6 +36,12 @@ export interface QuestionDraftBody {
 export interface ReportDraftBody {
   action: ReportAction;
   rejectText: string | null;
+  /** 報告の「決める事」への選び方(#1625)。決める事の順の、選択肢の番号(0から)。rejectText には短い返事「1ア 2イ」が入る */
+  picks?: number[];
+  /** 秘書が足した選択肢 */
+  extras?: ExtraOption[];
+  /** 選び方を、選択肢の文で書いた物。秘書が次に読む */
+  words?: string;
 }
 
 /** 種類の名前。聞いた・報告した AI(作業用の子は受付の親)× 質問か報告 */
@@ -90,20 +98,26 @@ export function resolveReportDraft(taskId: string, reportedAt: string, action: s
   if (!row) return;
   const body = parse<ReportDraftBody>(row.draft);
   const text = (reason ?? "").trim();
-  const sameChoice = action === body.action && (action !== "reject" || same(text, String(body.rejectText ?? "")));
+  // 押して返した物(#1625)は、短い返事が同じなら案のとおり。添えた一言と記号の意味は比べない
+  const tapped = action === "reject" && isTapped(text);
+  const sameChoice = action === body.action && (action !== "reject" || same(tapped ? firstLine(text) : text, String(body.rejectText ?? "")));
   const status: DraftStatus = sameChoice ? "used" : fromDraft === row.id ? "edited" : "other";
   const label = REPORT_ACTION_LABEL[action] ?? action;
-  db.run(sql`UPDATE clone_drafts SET status = ${status}, resolved_at = ${at}, human_choice = ${clip(text ? `${label}: ${text}` : label)} WHERE id = ${row.id}`);
+  db.run(sql`UPDATE clone_drafts SET status = ${status}, resolved_at = ${at}, human_choice = ${clip(text ? `${label}: ${replyInWords(text)}` : label)} WHERE id = ${row.id}`);
+  // 押すだけで返せるようにしたのに、後から訳を聞くと手間が戻る。押して返した物には、一言の訳も「決め手」の質問も出さない
+  if (tapped) db.run(sql`UPDATE clone_drafts SET draft = json_set(draft, '$.tapped', json('true')) WHERE id = ${row.id}`);
 }
 
 /**
  * その報告の下書きが、人間の選び方と違ったか(直して送った・ほかの答え)。違った時は下書きの番号、ほかは null(#1439)。
+ * 選択肢を押して返した時(#1625)は、違っても null
  * 「完了にする」「取り下げる」は、置き場を変える所(updateTask)が先に下書きを閉じるので、閉じた後の行を読んで決める
  */
 export function differedReportDraft(taskId: string, reportedAt: string): number | null {
   return (
     getDb().get<{ id: number }>(
-      sql`SELECT id FROM clone_drafts WHERE target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status IN ('edited', 'other')`
+      sql`SELECT id FROM clone_drafts WHERE target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status IN ('edited', 'other')
+        AND json_extract(draft, '$.tapped') IS NULL`
     )?.id ?? null
   );
 }
@@ -118,6 +132,19 @@ export function reopenReportDraft(taskId: string, reportedAt: string): void {
   const notes = db.all<{ id: number }>(sql`SELECT reason_note_id AS id FROM clone_drafts WHERE ${where} AND reason_note_id IS NOT NULL`);
   for (const n of notes) db.run(sql`UPDATE clone_notes SET status = 'dropped', updated_at = ${new Date().toISOString()} WHERE id = ${n.id} AND source = 'reply'`);
   db.run(sql`UPDATE clone_drafts SET status = 'pending', resolved_at = NULL, human_choice = NULL, human_reason = NULL, reason_note_id = NULL WHERE ${where}`);
+}
+
+/** 人間が秘書の案を消した(#1625)。人間が選ぶ前の案だけ。消した案は作り直さない。消せたら true */
+export function dismissDraft(id: number, at: string): boolean {
+  return Number(getDb().run(sql`UPDATE clone_drafts SET status = 'dismissed', resolved_at = ${at} WHERE id = ${id} AND status = 'pending'`).changes ?? 0) > 0;
+}
+
+/** その報告に付いた、人間が選ぶ前の案の「足した選択肢」。返事の文を作る時に、報告の選択肢に足す */
+export function pendingExtras(taskId: string, reportedAt: string): ExtraOption[] {
+  const row = getDb().get<Row>(
+    sql`SELECT id, draft FROM clone_drafts WHERE target_kind = 'report' AND task_id = ${taskId} AND target_id = ${reportedAt} AND status = 'pending'`
+  );
+  return row ? parse<ReportDraftBody>(row.draft).extras ?? [] : [];
 }
 
 /** 人間がその種類を任せているか(段3)。入れるのは人間だけ(lib/clone/drafts.ts の setKind) */

@@ -1,11 +1,15 @@
 "use client";
 
+import { useState } from "react";
+import type { ExtraOption } from "@/lib/reportDecisions";
+import { REFRESH_EVENT } from "./QuickAdd";
 import { useSecretaryName } from "./secretaryName";
+import { fetchWithTimeout, showToast } from "./taskActions";
 
 /**
  * 秘書(#1261 の段2。#1371 で秘書にまとめた)の答えの下書き。AI の質問と報告のカードに、その場で出す。
  * 「この答えで送る」は、人間の答え(選び方)として、そのまま送る。「直して送る」は、書く欄に下書きを入れて開く。
- * 送り方は、出す所(AI の画面・質問箱・タスクの窓)がそれぞれ持つ。ここは見た目だけ
+ * 送り方は、出す所(AI の画面・質問箱・タスクの窓)がそれぞれ持つ。「案を消す」(#1625)だけは、ここで済ませる
  */
 
 /** サーバーの DraftView と同じ形(lib/clone/drafts.ts) */
@@ -16,6 +20,9 @@ export interface CloneDraftData {
   option?: number | null;
   action?: "approve" | "reject" | "withdraw";
   rejectText?: string | null;
+  /** 報告の「決める事」への選び方と、秘書が足した選択肢(#1625)。ある時は、この下書きの枠でなく選択肢の上に出す */
+  picks?: number[];
+  extras?: ExtraOption[];
   reason: string;
   held?: string | null;
 }
@@ -35,6 +42,30 @@ export function draftEditText(d: CloneDraftData): string | null {
   return d.action === "reject" ? (d.rejectText ?? "") : null;
 }
 
+/** この画面で消した案。枠が作り直されても(窓を開き直すまでの間)、また出さない */
+const dismissedHere = new Set<number>();
+
+/** 秘書の案を消す(#1625)。消した案は、ほかの端末からも消える */
+export function useDismissDraft(id: number | null) {
+  const [busy, setBusy] = useState(false);
+  const dismiss = async () => {
+    if (id === null || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetchWithTimeout(`/api/clone/drafts/${id}/dismiss`, { method: "POST" });
+      // 409 は、もう閉じた案(ほかの端末で消した・選んだ)。ここでも引っ込める
+      if (!res.ok && res.status !== 409) throw new Error(String((await res.json().catch(() => null))?.error ?? res.status));
+      dismissedHere.add(id);
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    } catch (e) {
+      showToast({ text: `案を消せませんでした: ${e instanceof Error ? e.message : e}`, tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { gone: id !== null && dismissedHere.has(id), dismissing: busy, dismiss };
+}
+
 export default function CloneDraft({
   draft,
   busy,
@@ -48,6 +79,8 @@ export default function CloneDraft({
   onEdit?: () => void;
 }) {
   const name = useSecretaryName();
+  const { gone, dismissing, dismiss } = useDismissDraft(draft.id);
+  if (gone) return null;
   return (
     <div className="clone-draft" data-draft={draft.id} role="group" aria-label={`${name}の答えの下書き`}>
       <div className="clone-draft-head">
@@ -69,6 +102,9 @@ export default function CloneDraft({
             直して送る
           </button>
         )}
+        <button type="button" className="btn small ghost clone-draft-dismiss" disabled={busy || dismissing} onClick={() => void dismiss()}>
+          案を消す
+        </button>
       </div>
     </div>
   );

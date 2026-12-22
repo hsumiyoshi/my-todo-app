@@ -18,7 +18,7 @@ import { runChatTurn, setChatModelForTest, type ChatEvent, type ModelCall, type 
 import { POST as proposalPost } from "../app/api/chat/proposals/[id]/route";
 
 const USAGE = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 2000, cache_creation_input_tokens: 0 };
-const reply = (content: unknown[], stop: string = "end_turn"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-5", usage: USAGE });
+const reply = (content: unknown[], stop: string = "end_turn"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-6", usage: USAGE });
 const text = (t: string) => ({ type: "text", text: t, citations: null });
 const use = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
 
@@ -458,7 +458,7 @@ test("道具の形: propose_estimates は strict で、欄は items だけ(必�
 });
 
 test("決まり文: 見積もりは終えるのに要る分。長さを言われた時と頼まれた時だけ。no_estimate で読み、1枚20件。押すまで付いたと言わない", () => {
-  assert.ok(CHAT_SYSTEM.includes("見積もりは、そのタスクを終えるのに要る時間(分)"));
+  assert.ok(CHAT_SYSTEM.includes("見積もりは、そのタスクを人間が自分の手で終えるのに要る時間(分)。あなたがやった時の時間ではない"));
   assert.ok(CHAT_SYSTEM.includes("付けるのは、人間が長さを言った時(「30分で済む」など)と、見積もりを頼まれた時だけ"));
   assert.ok(CHAT_SYSTEM.includes("search_tasks の scope=no_estimate で読む。propose_estimates で、1枚に20件まで出す"));
   assert.ok(CHAT_SYSTEM.includes("札を出しても「付けました」と言わない。人間が押すまで、見積もりは付かない"));

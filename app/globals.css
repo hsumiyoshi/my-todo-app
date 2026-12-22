@@ -13660,6 +13660,23 @@ body {
   height: 0;
   z-index: 3;
 }
+.modal-name {
+  display: none;
+}
+.modal-name-id {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.modal-name-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
 .modal-tools .modal-close {
   top: -6px;
   right: -6px;
@@ -13673,17 +13690,36 @@ body {
   background: var(--surface);
 }
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
-  /* スマホのシートは、枠の余白が上 10px・右 14px。留まる位置は、iPhone の上の帯の下にする */
+  /* スマホのシートは、枠の余白が上 10px・右 14px。留まる位置は、iPhone の上の帯の下にする。
+     帯の中は横に並べる: 番号と題名(余った幅)・前へ/次へ・×(#1629)。前へ/次へと × の大きさと場所は変えない */
   .modal-tools {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 8px;
     top: calc(env(safe-area-inset-top, 0px) + 6px);
   }
-  .modal-tools .modal-close {
+  .modal-tools .modal-close,
+  .modal-tools .modal-nav {
+    position: relative;
+    flex: none;
     top: 4px;
     right: 0;
   }
-  .modal-tools .modal-nav {
+  .modal-tools .modal-name {
+    position: relative;
     top: 4px;
-    right: 42px;
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 44px;
+    overflow: hidden;
+  }
+  /* 並びの外のタスクから開いた時は、「← 戻る」も並ぶ。番号の場所を空けるため、並びの数は出さない */
+  .modal-tools .modal-back ~ .modal-nav-at.outside {
+    display: none;
   }
   /* #906 の A5: 送ると、留めた行の左や隙間から下の欄(優先度・担当など)が透けて重なった。
      シートの幅いっぱいに地の帯を敷き、帯の下に線を引く。上は iPhone の上の帯の所まで覆う */
@@ -19021,6 +19057,19 @@ button.attention-strip-item {
   border-radius: 999px;
   background: transparent;
 }
+.decisions-advice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.decisions-advice-text {
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .decisions-foot {
   display: flex;
   flex-wrap: wrap;
@@ -19058,4 +19107,41 @@ button.attention-strip-item {
   .decisions.held .btn {
     min-height: 44px;
   }
+}
+
+/* ---- 統計の「AI の報告への返し方」(#1625) ---- */
+.reply-stats {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.reply-stats th,
+.reply-stats td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.reply-stats thead th {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.reply-stats tr > th:first-child {
+  text-align: left;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.reply-stats-days {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.reply-stats-note {
+  margin: 8px 0 16px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
 }

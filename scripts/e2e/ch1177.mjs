@@ -31,7 +31,7 @@ async function sse(res, { blocks, stop }) {
       id: `msg_${requests.length}`,
       type: "message",
       role: "assistant",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       content: [],
       stop_reason: null,
       stop_sequence: null,
@@ -58,8 +58,8 @@ const mock = http.createServer(async (req, res) => {
   for await (const c of req) raw += c;
   const key = req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer /, "");
   if (key !== GOOD_KEY) return res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid" } }));
-  if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-5")
-    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-11-01T00:00:00Z" }));
+  if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-6")
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-6", display_name: "Claude Opus 5.6", created_at: "2026-11-01T00:00:00Z" }));
   if (req.method === "POST" && u.pathname === "/v1/messages/count_tokens") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 12 }));
   if (req.method === "POST" && u.pathname === "/v1/messages") {
     const body = JSON.parse(raw);

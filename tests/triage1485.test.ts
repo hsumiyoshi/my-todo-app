@@ -29,7 +29,7 @@ import { GET as triageGet, POST as triagePost } from "../app/api/triage/route";
 const NOW = new Date("2026-12-17T10:00:00+09:00"); // 木曜
 const AI = "ai:claude-code:app-dev";
 const USAGE = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
-const reply = (content: unknown[]): ModelReply => ({ content, stop_reason: "tool_use", model: "claude-opus-5-5", usage: USAGE });
+const reply = (content: unknown[]): ModelReply => ({ content, stop_reason: "tool_use", model: "claude-opus-5-6", usage: USAGE });
 const use = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
 
 function reset() {

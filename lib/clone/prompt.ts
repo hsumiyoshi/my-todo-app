@@ -156,6 +156,10 @@ export function cloneDraftsSystem(name: string): string {
   - approve: 完了にする。報告が頼んだ事を満たしている時
   - reject: 続けて依頼する。足りない事がある時。reject_text に、続けて頼む事を書く(${REJECT_TEXT_MAX}字まで)
   - withdraw: 取り下げる。もう要らない時
+- 決める事のある報告(【アプリ】が「決める事」を並べた物): 人間は、選択肢を押して返す
+  - action は reject にし、picks に、決める事の順の選択肢の番号を入れる。reject_text は書かない
+  - 報告した AI の勧めは、案の1つ。人間の前の答えと合わなければ、違う物を選ぶ
+  - 人間が選びそうな物が選択肢に無い時だけ、extras で足す。決める事1つに1つまで。言い換えは足さない
 - 1つの物に1件。【アプリ】が渡していない物は出さない
 
 # 訳(reason)の書き方

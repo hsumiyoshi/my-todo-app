@@ -2,7 +2,7 @@
  * 受付のチャット(#1156)の費用。Claude API を1回呼ぶごとに、使った量から費用(ドル)を出して残す。
  * 月の合計が上限に近づいたら、新しい話しかけを断る(人間は月200ドルまで使ってよいと決めた。12/6 の質問561)。
  *
- * 料金は 2026-11 の表(1M トークンあたりのドル)。キャッシュへの書き込みは5分の物で、入力の1.25倍。
+ * 料金は 2026-12 の表(1M トークンあたりのドル)。キャッシュへの書き込みは5分の物で、入力の1.25倍。
  * 拒まれた時に代わりに答えるモデル(fallbacks)の分は、そのモデルの料金で数える。
  * 知らないモデルは、表の中で一番高い料金で数える(少なく数えて上限を越えないように)
  */
@@ -17,13 +17,14 @@ export interface Price {
 }
 
 export const PRICES: Record<string, Price> = {
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 };
 const UNKNOWN_PRICE: Price = { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 };
 
-/** モデル名の料金。日付の付いた名前(claude-opus-5-5-2026…)も、頭が一番長く合う物で引く */
+/** モデル名の料金。日付の付いた名前(後ろに -2026… が付く)も、頭が一番長く合う物で引く */
 export function priceOf(model: string | null | undefined): Price {
   const m = model ?? "";
   const key = Object.keys(PRICES)

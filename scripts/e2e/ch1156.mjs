@@ -46,7 +46,7 @@ async function sse(res, { blocks, stop, delay = 0 }) {
       id: `msg_${requests.length}`,
       type: "message",
       role: "assistant",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       content: [],
       stop_reason: null,
       stop_sequence: null,
@@ -81,15 +81,15 @@ const mock = http.createServer(async (req, res) => {
   // SDK 1.x は鍵を Authorization: Bearer で送る(前の版は x-api-key)
   const key = req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer /, "");
   if (key === ORG_KEY) {
-    if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-5")
-      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-11-01T00:00:00Z" }));
+    if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-6")
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-6", display_name: "Claude Opus 5.6", created_at: "2026-11-01T00:00:00Z" }));
     return res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify(WORKSPACE_400));
   }
   if (key !== GOOD_KEY) {
     return res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }));
   }
-  if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-5") {
-    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-11-01T00:00:00Z" }));
+  if (req.method === "GET" && u.pathname === "/v1/models/claude-opus-5-6") {
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ type: "model", id: "claude-opus-5-6", display_name: "Claude Opus 5.6", created_at: "2026-11-01T00:00:00Z" }));
   }
   if (req.method === "POST" && u.pathname === "/v1/messages/count_tokens") {
     return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 12 }));
@@ -260,8 +260,8 @@ try {
   check("7. 呼ぶたびに、前の発言・決まり文・道具を同じまま送る", prefixOk && bodies.length >= 4, `呼び出し ${bodies.length}回`);
   const b0 = bodies[0];
   check(
-    "7. モデルは Opus 5.5。考える量・代わりのモデル・キャッシュを付け、流す形で受ける",
-    b0.model === "claude-opus-5-5" && b0.output_config?.effort === "medium" && b0.fallbacks === "default" && b0.cache_control?.type === "ephemeral" && b0.stream === true,
+    "7. モデルは今の版。考える量・代わりのモデル・キャッシュを付け、流す形で受ける",
+    b0.model === "claude-opus-5-6" && b0.output_config?.effort === "medium" && b0.fallbacks === "default" && b0.cache_control?.type === "ephemeral" && b0.stream === true,
     JSON.stringify({ model: b0.model, effort: b0.output_config, fb: b0.fallbacks })
   );
   check("7. 代わりのモデルと考えた跡の扱いの beta を付ける", /server-side-fallback-2026-07-01/.test(requests[0].beta) && /thinking-binding-controls-2026-08-01/.test(requests[0].beta), requests[0].beta);

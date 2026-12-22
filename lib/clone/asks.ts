@@ -232,6 +232,7 @@ export function askDiffs(now = new Date()): AskDiff[] {
       FROM clone_drafts d LEFT JOIN tasks t ON t.id = d.task_id
       LEFT JOIN questions q ON d.target_kind = 'question' AND q.id = CAST(d.target_id AS INTEGER)
       WHERE d.status IN ('edited', 'other') AND d.resolved_at >= ${since} AND d.resolved_at <= ${settled} AND d.human_reason IS NULL
+        AND json_extract(d.draft, '$.tapped') IS NULL
         AND NOT EXISTS (SELECT 1 FROM clone_asks k WHERE k.about = 'draft:' || d.id)
       ORDER BY d.resolved_at DESC, d.id DESC LIMIT ${ASK_DIFFS_READ}`
   );
@@ -250,7 +251,7 @@ export function askDiffs(now = new Date()): AskDiff[] {
     const mine =
       d.target_kind === "question"
         ? String(body.answer ?? "")
-        : `${REPORT_ACTION_LABEL[String(body.action)] ?? String(body.action ?? "")}${typeof body.rejectText === "string" ? `: ${body.rejectText}` : ""}`;
+        : `${REPORT_ACTION_LABEL[String(body.action)] ?? String(body.action ?? "")}${typeof body.rejectText === "string" ? `: ${body.words || body.rejectText}` : ""}`;
     const what = d.target_kind === "question" ? `質問「${clip(d.qtext ?? "", 60)}」` : "報告";
     const how = d.status === "edited" ? "直して送った" : "ほかの答え";
     out.push({

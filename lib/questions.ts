@@ -28,6 +28,7 @@ import type { Actor } from "./auth";
 import { placeOf } from "./place";
 import { isReportPending, reportedByMine } from "./transitions";
 import { CLONE_ACTOR, kindEnabled, kindKey, resolveQuestionDraft } from "./clone/outcome";
+import { draftsSoon } from "./clone/soon";
 import { cloneAnswerRefusal } from "./clone/guard";
 import { parsePurpose } from "./reportDecisions";
 
@@ -318,6 +319,8 @@ export function askQuestion(
     url: `/?q=${row.id}`,
     tag: `question-${row.id}`,
   }).catch(() => {});
+  // 秘書の案は、毎時の回を待たずに作り始める(#1625)。本人だけの質問には、案を作らない
+  if (!humanOnly) draftsSoon();
 
   return toApiQuestion(row, task);
 }

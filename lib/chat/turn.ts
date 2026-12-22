@@ -1,12 +1,12 @@
 /**
  * 受付のチャット(#1156)の1回の話しかけ。人間の発言を残し、受付(Claude API)の返事を流しながら受け取る。
  *
- * - モデルは Opus 5.5(人間が「Opus先生におねがいしよう」と決めた。質問561)。考える量は medium
+ * - モデルは CHAT_MODEL(人間が「Opus先生におねがいしよう」と決めた。質問561。版を上げたのは #1628)。考える量は medium
  * - 一度に動く話しかけは1つだけ。返事を書いている間の次の発言は断る
  * - 月の上限(既定200ドル)に近づいたら断る。呼ぶたびに費用を残す(lib/chat/cost.ts)
  * - 道具(lib/chat/tools.ts)は、1回の話しかけで6回まで呼ぶ
  * - Claude が安全の決まりで断った時は、決まった代わりのモデルで答え直す(fallbacks: "default")。
- *   代わりのモデルは Opus 5.5 の考えた跡を読めないので、その回は跡なしで答える
+ *   代わりのモデルは、元のモデルの考えた跡を読めないので、その回は跡なしで答える
  * - 発言は足すだけ(lib/chat/store.ts)。前の発言を変えてしまった時に備え、考えた跡は断らずに捨てる設定にする(drop_block)
  * - 人間が画面を閉じても、返事は最後まで受け取って残す
  * - 人間は発言に写真を添えられる(#1177)。写真は画像として受付に送る(lib/chat/images.ts)
@@ -47,13 +47,25 @@ import { checkChatImages, imageBlocks, latestPhotoMessage, saveChatImages } from
 import type { CaptureImage } from "../attachments";
 
 export { nowLabel };
-export const CHAT_MODEL = "claude-opus-5-5";
+/**
+ * 秘書のモデル。窓(ここ)と窓の外の回(lib/clone/run.ts)が同じ物を使う。
+ * 版を上げる時は、ここの2行と、料金の表(lib/chat/cost.ts の PRICES)を直す
+ */
+export const CHAT_MODEL = "claude-opus-5-6";
+/** 人間に見せるモデルの名前 */
+export const CHAT_MODEL_LABEL = "Opus 5.6";
 export const CHAT_EFFORT = "medium" as const;
 /** 1回の呼び出しの出力の上限。考える分も含む */
 export const CHAT_MAX_TOKENS = 16000;
 /** 1回の話しかけで API を呼ぶ回数の上限(道具を使うたびに1回増える) */
 export const MAX_CALLS = 6;
 export const MAX_TEXT = 4000;
+/**
+ * 道具の入力が、決めた形(strict)に合わないまま終わった印。中身は使わず、送り直す(#1628)。
+ * 送り直しは SCHEMA_RETRIES 回まで。同じ話で繰り返す時は、送り直しても直りにくい
+ */
+export const SCHEMA_FAILED = "schema_enforcement_failed";
+export const SCHEMA_RETRIES = 1;
 /** 送る時の beta の印。クローン(#1261)も同じ物を使う */
 export const CHAT_BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"];
 
@@ -171,7 +183,7 @@ export function friendlyError(err: unknown): string {
     const m = String(err.message ?? "");
     if (WORKSPACE_KEY.test(m)) return WORKSPACE_KEY_HELP;
     if (/credit balance/i.test(m)) return "API のクレジットが足りません。Claude Console の支払いの画面で確かめてください";
-    if (/data retention/i.test(m)) return "この組織の設定では Opus 5.5 を使えません(データの保存の設定)。Claude Console で確かめてください";
+    if (/data retention/i.test(m)) return `この組織の設定では ${CHAT_MODEL_LABEL} を使えません(データの保存の設定)。Claude Console で確かめてください`;
     return "送り方の誤りで断られました。開発AI に伝えてください";
   }
   if (err instanceof Anthropic.APIConnectionError) return "Claude に届きませんでした。少し待ってから送ってください";
@@ -231,6 +243,7 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
     if (rolled === "long") safeEmit({ type: "notice", text: "話が長くなったので、新しい話にしました" });
     if (rolled === "rules") safeEmit({ type: "notice", text: `${name}の決まりと道具が変わったので、新しい話にしました` });
 
+    let schemaFailed = 0;
     for (let calls = 0; ; calls++) {
       if (calls >= MAX_CALLS) {
         safeEmit({ type: "notice", text: "タスクを何度も調べたので、ここで止めました。続けるなら、もう一度送ってください" });
@@ -262,6 +275,12 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
         // 断った返事は残さない。同じ話で続けて断られないよう、断った事だけを受付の返事として残す
         addMessage(convId, "assistant", [{ type: "text", text: "(この話には答えられませんでした)" }], null, at);
         safeEmit({ type: "notice", text: "Claude がこの話に答えませんでした。続けて断られる時は「新しい話」を押してください" });
+        break;
+      }
+      if (reply.stop_reason === SCHEMA_FAILED) {
+        // 形の崩れた返事は残さず、道具も動かさない。もう一度だけ送る
+        if (schemaFailed++ < SCHEMA_RETRIES) continue;
+        safeEmit({ type: "notice", text: "返事の形が崩れたので、ここで止めました。もう一度送ってください" });
         break;
       }
       const content = echoable(reply.content);

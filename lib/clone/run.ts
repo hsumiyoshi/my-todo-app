@@ -20,7 +20,7 @@
  */
 import { chatApiKey, secretaryName } from "../chat/settings";
 import { cloneMonthlyCap, costOf, monthSpend, monthStart, recordUsage, spendSince } from "../chat/cost";
-import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, sdkCall, type ModelCall, type ModelReply } from "../chat/turn";
+import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, SCHEMA_FAILED, SCHEMA_RETRIES, sdkCall, type ModelCall, type ModelReply } from "../chat/turn";
 import { nowLabel, tokyoDay } from "../chat/time";
 import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
@@ -33,6 +33,7 @@ import { goalWeekOf } from "../todayThree";
 import { runningPlans } from "../plans";
 import { getFrameSettings } from "../frames";
 import { decisionsSection } from "./digest";
+import type { Decision } from "../reportDecisions";
 import { hasSecret } from "./chiefRules";
 import { acceptProposal, modelTargets, proposeContext } from "../chief/propose";
 import {
@@ -207,6 +208,7 @@ async function toolLoop(o: LoopOpts): Promise<{ reads: number }> {
   const messages: ApiMessage[] = [{ role: "user", content: [{ type: "text", text: o.first }] }];
   let reads = 0;
   let nudged = false;
+  let schemaFailed = 0;
   let spent = 0;
   for (let calls = 0; calls < CLONE_MAX_CALLS; calls++) {
     if (spent >= CLONE_RESERVE_USD) throw new CloneRunError(`1回の上限(${CLONE_RESERVE_USD}ドル)に届いたので、途中で止めました`);
@@ -216,6 +218,10 @@ async function toolLoop(o: LoopOpts): Promise<{ reads: number }> {
     addRunCost(o.run.id, usd);
     spent += usd;
     if (reply.stop_reason === "refusal") throw new CloneRunError("Claude がこの回に答えませんでした(安全の決まりで断りました)");
+    if (reply.stop_reason === SCHEMA_FAILED) {
+      if (schemaFailed++ < SCHEMA_RETRIES) continue;
+      throw new CloneRunError("返事の形が続けて崩れました");
+    }
     const content = echoable(reply.content);
     const uses = content.filter((b): b is ToolUse => (b as { type?: string })?.type === "tool_use");
     if (reply.stop_reason === "max_tokens" && uses.length > 0) throw new CloneRunError("返事が長くなりすぎて切れました");
@@ -436,6 +442,13 @@ const aiLabel = (actor: string, aliases: Record<string, string>) => aiDisplayNam
 const ref = (seq: number | null, title: string) => `#${seq ?? "?"}「${clipText(title, 40)}」`;
 const oneLineClip = (s: string, n: number) => clipText(s.replace(/\s+/g, " ").trim(), n);
 
+/** 報告の「決める事」(#1625)を、番号つきで並べる */
+const decisionsText = (decisions: Decision[]) =>
+  [
+    "決める事(reject の時は picks に、この順で選択肢の番号を入れる):",
+    ...decisions.map((d, i) => `決める事${i + 1}. ${d.ask}\n${d.options.map((o, k) => `  ${k + 1}. ${o}${d.pick === k ? `(報告した AI の勧め: ${d.why ?? ""})` : ""}`).join("\n")}`),
+  ].join("\n");
+
 /** 下書きの回の最初の発言。下書きを作る物・人間の前の答えと選び方・前の下書きの結果・人間の一言・やりたい事・自分の決まりを渡す */
 export function draftsContext(now: Date, trigger: CloneRun["trigger"], targets: DraftTargetItem[]): string {
   const aliases = getAiAliases();
@@ -460,6 +473,7 @@ export function draftsContext(now: Date, trigger: CloneRun["trigger"], targets: 
     return [
       `### [報告 #${t.id}] ${aiLabel(t.asker, aliases)} の報告(${ref(t.seq, t.title)}。${when})`,
       clipText(t.text.trim() || "(報告の文がありません)", TARGET_TEXT_READ),
+      ...(t.decisions ? [decisionsText(t.decisions)] : []),
       "選べる物(action): approve=完了にする / reject=続けて依頼する(reject_text に頼む事) / withdraw=取り下げる",
     ].join("\n");
   };
@@ -470,7 +484,8 @@ export function draftsContext(now: Date, trigger: CloneRun["trigger"], targets: 
         ? `「${oneLineClip((d.body as QuestionDraftBody).answer, 60)}」`
         : (() => {
             const b = d.body as ReportDraftBody;
-            return `「${REPORT_ACTION_LABEL[b.action] ?? b.action}${b.rejectText ? `: ${oneLineClip(b.rejectText, 40)}` : ""}」`;
+            const what = b.words || b.rejectText;
+            return `「${REPORT_ACTION_LABEL[b.action] ?? b.action}${what ? `: ${oneLineClip(what, 40)}` : ""}」`;
           })();
     const label = d.status === "used" ? "そのまま" : d.status === "edited" ? "直した" : "ほかの答え";
     return `${aiLabel(d.ai, aliases)} の${d.target === "question" ? "質問" : "報告"} ${ref(o.seq, o.title)}: 下書き${mine} → 人間「${oneLineClip(d.humanChoice ?? "", 60)}」(${label})`;
@@ -886,6 +901,33 @@ export function draftsDue(now = new Date()): boolean {
   const last = lastRun("drafts", "hourly");
   if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
   return draftTargets(1).length > 0;
+}
+
+/**
+ * 届いてすぐの回を動かしてよいか(#1625)。今月の費用が、月の上限の今日までの日割り以内の時だけ。
+ * 早く動かすと回の数が増える。月の途中で上限に届くと、週のふり返りも質問も止まるので、先の日の分は使わない
+ */
+export function soonAllowed(now = new Date()): boolean {
+  const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return cloneMonthUsd(now) < (cloneMonthlyCap() * now.getDate()) / days;
+}
+
+/**
+ * 報告・質問が届いて少し後の、下書きの回(#1625。lib/clone/soon.ts から)。後ろで動かし、待たない。
+ * started=動かし始めた / busy=ほかの回が動いている(後で試し直す) / no=動かさない(作る物が無い・費用・止めてある)
+ */
+export function kickDrafts(now = new Date(), opts: { evenInTests?: boolean } = {}): "started" | "busy" | "no" {
+  if (autoOff() && !opts.evenInTests) return "no";
+  if (g.__cloneWeekly || g.__cloneHourly || g.__cloneChain || runningRun(now)) return "busy";
+  if (!draftsDue(now) || !soonAllowed(now) || skipReason(now)) return "no";
+  const p = runHourlyDrafts(now);
+  g.__cloneHourly = p;
+  void p
+    .catch((e) => console.error("clone: drafts failed", e instanceof Error ? e.message : e))
+    .finally(() => {
+      g.__cloneHourly = null;
+    });
+  return "started";
 }
 
 /** 毎時の下書きの回。動かさない時(鍵が無い・上限に近い)の記録は、24時間に1つだけ残す(毎時の記録で埋めない) */

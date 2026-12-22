@@ -17,7 +17,7 @@ import { CHAT_TOOLS, runChatTool } from "../lib/chat/tools";
 import { runChatTurn, setChatModelForTest, type ChatEvent, type ModelCall, type ModelReply } from "../lib/chat/turn";
 
 const USAGE = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
-const reply = (content: unknown[], stop: string = "end_turn"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-5", usage: USAGE });
+const reply = (content: unknown[], stop: string = "end_turn"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-6", usage: USAGE });
 const text = (t: string) => ({ type: "text", text: t, citations: null });
 const use = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
 

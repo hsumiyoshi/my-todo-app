@@ -72,7 +72,7 @@ import { POST as questionsPost } from "../app/api/questions/route";
 const BIZ = "claude-code:haruki";
 const BIZ_Q = kindKey(`ai:${BIZ}`, "question");
 const USAGE = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
-const reply = (content: unknown[], stop = "tool_use"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-5", usage: USAGE });
+const reply = (content: unknown[], stop = "tool_use"): ModelReply => ({ content, stop_reason: stop, model: "claude-opus-5-6", usage: USAGE });
 const text = (t: string) => ({ type: "text", text: t, citations: null });
 const use = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
 const throwsWith = (fn: () => unknown, re: RegExp) => assert.throws(fn, (e: unknown) => e instanceof ValidationError && re.test(e.message));
@@ -767,7 +767,7 @@ test("毎時の質問の回: 鍵が無い・上限の時は動かさず、止め
   actOnWant(w.added[0].id, { action: "decide" });
   // クローンの月の上限に近い(偽のモデルは置いたまま。鍵の有無ではなく、上限で止める)
   setCloneModelForTest(fake(() => reply([use("a", "propose_asks", { items: [q("動かないはず")] })])).call);
-  recordUsage({ at: t0.toISOString(), conversationId: null, model: "claude-opus-5-5", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 49, source: "clone" });
+  recordUsage({ at: t0.toISOString(), conversationId: null, model: "claude-opus-5-6", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 49, source: "clone" });
   const first = await runHourlyAsks(t0);
   assert.equal(first.length, 1);
   assert.deepEqual([first[0].kind, first[0].trigger, first[0].status], ["asks", "hourly", "skipped"]);

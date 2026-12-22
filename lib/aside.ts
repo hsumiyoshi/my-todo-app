@@ -63,14 +63,19 @@ export function setAside(taskId: string, actor: Actor, now = Date.now()): { task
   if (CLOSED.includes(task.status)) throw new ValidationError("終わったタスクは「あとで」にしまえません");
   const at = new Date(now).toISOString();
   getDb().run(sql`INSERT INTO ai_aside (task_id, at) VALUES (${taskId}, ${at}) ON CONFLICT(task_id) DO UPDATE SET at = excluded.at`);
+  getDb().run(sql`INSERT INTO aside_log (task_id, at) VALUES (${taskId}, ${at})`);
   return { task, until: asideUntil(at) };
 }
 
+/** この間に戻した物は、押し間違いとみて「あとで」の回数から外す(#1625) */
+export const ASIDE_SLIP_MS = 60_000;
+
 /** 戻す(しまうのをやめる) */
-export function clearAside(taskId: string, actor: Actor): { task: Task } | null {
+export function clearAside(taskId: string, actor: Actor, now = Date.now()): { task: Task } | null {
   if (actor !== "human") throw new ValidationError("「あとで」から戻すのは人間だけです");
   const task = getTask(taskId);
   if (!task) return null;
   getDb().run(sql`DELETE FROM ai_aside WHERE task_id = ${taskId}`);
+  getDb().run(sql`DELETE FROM aside_log WHERE task_id = ${taskId} AND at > ${new Date(now - ASIDE_SLIP_MS).toISOString()}`);
   return { task };
 }

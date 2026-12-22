@@ -39,7 +39,7 @@ async function sse(res, parts) {
       id: `msg_cw${turn}`,
       type: "message",
       role: "assistant",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       content: [],
       stop_reason: null,
       stop_sequence: null,

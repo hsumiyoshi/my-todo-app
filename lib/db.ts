@@ -142,6 +142,13 @@ CREATE TABLE IF NOT EXISTS ai_aside (
   task_id TEXT PRIMARY KEY,
   at TEXT NOT NULL
 );
+-- 「あとで」にしまった記録(#1625)。ai_aside はタスクごとに最後の1回だけなので、回数を数えるために1回ずつ残す(lib/replyStats.ts)
+CREATE TABLE IF NOT EXISTS aside_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aside_log_at ON aside_log(at);
 -- AI がタスクの人間のコメントを読んだ時刻(#879)。読まずに別の件を書くと、人間のコメントが答えた事になって消えていた
 CREATE TABLE IF NOT EXISTS ai_reads (
   task_id TEXT NOT NULL,
@@ -439,7 +446,7 @@ CREATE INDEX IF NOT EXISTS idx_clone_runs_started ON clone_runs(started_at);
 -- target_kind は question / report。target_id は、質問なら質問の番号、報告なら報告の時刻(tasks.reported_at)。
 -- ai は聞いた・報告した AI(作業用の子は受付の親)。draft は答えの中身(JSON)。
 -- status は pending(人間が選ぶ前)/ used(そのまま)/ edited(直して送った)/ other(ほかの答え)/ expired(ほかの形で閉じた)/
--- answered(段3でクローンが答えた)。human_choice は人間が選んだ物。held は、クローンが自分では答えなかった訳
+-- answered(段3でクローンが答えた)/ dismissed(人間が案を消した。#1625)。human_choice は人間が選んだ物。held は、クローンが自分では答えなかった訳
 CREATE TABLE IF NOT EXISTS clone_drafts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   target_kind TEXT NOT NULL,

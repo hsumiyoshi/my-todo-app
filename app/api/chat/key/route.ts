@@ -3,11 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
 import { ValidationError } from "@/lib/tasks";
 import { chatApiBase, chatKeyInfo, checkChatKey, clearChatKey, setChatKey } from "@/lib/chat/settings";
-import { CHAT_MODEL, WORKSPACE_KEY, WORKSPACE_KEY_HELP } from "@/lib/chat/turn";
+import { CHAT_MODEL, CHAT_MODEL_LABEL, WORKSPACE_KEY, WORKSPACE_KEY_HELP } from "@/lib/chat/turn";
 
 /**
  * 受付のチャット(#1156)の API の鍵を入れる({ key: "sk-ant-..." })・外す({ key: null })。人間だけ。
- * 入れる前に、その鍵で Opus 5.5 が使えるかを1回だけ確かめる(費用はかからない)。
+ * 入れる前に、その鍵で秘書のモデルが使えるかを1回だけ確かめる(費用はかからない)。
  * 鍵の文字は返さない
  */
 export async function POST(req: NextRequest) {
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return NextResponse.json({ error: "この鍵は使えませんでした。Claude Console で作った鍵を、もう一度貼ってください" }, { status: 400 });
     if (e instanceof Anthropic.NotFoundError || e instanceof Anthropic.PermissionDeniedError)
-      return NextResponse.json({ error: "この鍵では Opus 5.5 を使えませんでした。Claude Console で鍵の組織を確かめてください" }, { status: 400 });
+      return NextResponse.json({ error: `この鍵では ${CHAT_MODEL_LABEL} を使えませんでした。Claude Console で鍵の組織を確かめてください` }, { status: 400 });
     if (e instanceof Anthropic.BadRequestError && WORKSPACE_KEY.test(String(e.message ?? ""))) return NextResponse.json({ error: WORKSPACE_KEY_HELP }, { status: 400 });
     if (!(e instanceof Anthropic.APIConnectionError)) console.error("chat: key check failed", e instanceof Error ? e.message : e);
     warning = "鍵は入れました。ただ、使えるかを確かめられませんでした。話しかけて、返事が出るかを見てください";

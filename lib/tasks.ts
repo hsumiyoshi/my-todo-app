@@ -35,6 +35,7 @@ import { aiRunActorError, parseAiRun } from "./aiRun";
 import { recordAiChange, taskAddFields, taskChangeDiff } from "./aiChangeLog";
 import type { Decision, Pick as DecisionPick } from "./reportDecisions";
 import { CLONE_ACTOR, differedReportDraft, reopenReportDraft, resolveReportDraft } from "./clone/outcome";
+import { draftsSoon } from "./clone/soon";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -4288,6 +4289,8 @@ export function completeTask(
   const done = getTask(id) ?? task;
   // AIの報告は、どれも人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ(#268・#271・#279)。
   // 選ぶまで人間の番に残るので、必ず知らせる(質問しか届かず、報告に気づけなかった)。相談・調査は答えとして知らせる
+  // 秘書の案は、毎時の回を待たずに作り始める(#1625)
+  if (actor.startsWith("ai:")) draftsSoon();
   if (actor.startsWith("ai:")) notifyDelivered(done, actor, text, isConsultation(existing) ? { answered: true } : {});
   return {
     task: done,
