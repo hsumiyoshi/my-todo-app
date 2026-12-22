@@ -4,6 +4,7 @@ import AttentionBell from "./AttentionBell";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { STATUS_LABELS } from "./types";
+import type { ReplyStats, ReplyWindow } from "@/lib/replyStats";
 
 interface Stats {
   today: string;
@@ -25,6 +26,7 @@ interface Stats {
     questionAvgResponseHours: number | null;
     push7d?: { events: number; pushes: number; seen: number; bundled: number; undelivered?: number };
   };
+  replies?: ReplyStats;
   daily: { date: string; human: number; ai: number }[];
   tags: { tag: string; count: number }[];
   statuses: { status: string; count: number }[];
@@ -34,6 +36,87 @@ interface Tip {
   x: number;
   y: number;
   lines: string[];
+}
+
+/** 待った時間。1時間までは分、1日までは時間、それより長ければ日で書く */
+function waitText(min: number | null): string {
+  if (min === null) return "—";
+  if (min < 60) return `${Math.round(min)}分`;
+  if (min < 1440) return `${(min / 60).toFixed(1)}時間`;
+  return `${(min / 1440).toFixed(1)}日`;
+}
+const dayText = (iso: string) => new Date(iso).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
+/** 数と、報告の数に占める割合 */
+const share = (n: number, of: number) => (of === 0 ? `${n}` : `${n}(${Math.round((n / of) * 100)}%)`);
+
+/** AI の報告・質問への返し方(#1625)。選択肢を付ける前と後を並べる */
+function ReplyTable({ replies }: { replies: ReplyStats }) {
+  const { before, now, topics } = replies;
+  const rows: [string, (w: ReplyWindow) => string][] = [
+    ["AI の報告", (w) => `${w.reports}`],
+    ["押して返した", (w) => share(w.tapped, w.reports)],
+    ["文を打って返した", (w) => share(w.typed, w.reports)],
+    ["そのまま「完了にする」", (w) => share(w.closed, w.reports)],
+    ["返すまでの時間(真ん中の値)", (w) => waitText(w.medianMin)],
+    ["返すまでに1時間を越えた", (w) => share(w.long, w.reports)],
+    ["返す前に秘書の案が付いた", (w) => share(w.drafted, w.reports)],
+    ["「あとで」にした回数", (w) => (w.later === null ? "—" : `${w.later}`)],
+    ["質問を選択肢から答えた", (w) => (w.answered === 0 ? "—" : share(w.answeredByOption, w.answered))],
+  ];
+  return (
+    <>
+      <table className="reply-stats">
+        <thead>
+          <tr>
+            <th scope="col">返し方</th>
+            {before && (
+              <th scope="col">
+                前<span className="reply-stats-days">{dayText(before.from)}〜{dayText(new Date(Date.parse(before.to) - 1).toISOString())}</span>
+              </th>
+            )}
+            <th scope="col">
+              {before ? "後" : "直近14日"}
+              <span className="reply-stats-days">{dayText(now.from)}〜</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, value]) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {before && <td>{value(before)}</td>}
+              <td>{value(now)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="reply-stats-note">
+        {before ? "前は、報告に選択肢が付く前の14日です。「あとで」の回数は、前の期間では数えていません。" : "報告に選択肢が付くと、付く前の14日と並べて出します。"}
+      </p>
+      {topics.length > 0 && (
+        <table className="reply-stats" aria-label="手が止まった話">
+          <thead>
+            <tr>
+              <th scope="col">手が止まった話</th>
+              <th scope="col">打った</th>
+              <th scope="col">あとで</th>
+              <th scope="col">返すまで</th>
+            </tr>
+          </thead>
+          <tbody>
+            {topics.map((t) => (
+              <tr key={t.name}>
+                <th scope="row">{t.name}</th>
+                <td>{t.typed}</td>
+                <td>{t.later}</td>
+                <td>{waitText(t.medianMin)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
 }
 
 /** 上端のみ4px角丸・ベースライン側は直角の矩形パス */
@@ -348,6 +431,13 @@ export default function StatsDashboard() {
           </div>
         )}
       </div>
+
+      {stats.replies && (
+        <section className="chart-card" data-part="replies">
+          <h2>AI の報告への返し方</h2>
+          <ReplyTable replies={stats.replies} />
+        </section>
+      )}
 
       <section className="chart-card">
         <h2>完了数の推移(28日)</h2>

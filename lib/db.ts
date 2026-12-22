@@ -142,6 +142,13 @@ CREATE TABLE IF NOT EXISTS ai_aside (
   task_id TEXT PRIMARY KEY,
   at TEXT NOT NULL
 );
+-- 「あとで」にしまった記録(#1625)。ai_aside はタスクごとに最後の1回だけなので、回数を数えるために1回ずつ残す(lib/replyStats.ts)
+CREATE TABLE IF NOT EXISTS aside_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aside_log_at ON aside_log(at);
 -- AI がタスクの人間のコメントを読んだ時刻(#879)。読まずに別の件を書くと、人間のコメントが答えた事になって消えていた
 CREATE TABLE IF NOT EXISTS ai_reads (
   task_id TEXT NOT NULL,

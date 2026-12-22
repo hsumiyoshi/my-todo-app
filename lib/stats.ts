@@ -4,6 +4,7 @@ import { activityLog, OPEN_STATUSES, questions, tasks } from "./schema";
 import { listUnreviewed, todayStr } from "./tasks";
 import { CLOSED_TASK_STATUSES } from "./questions";
 import { pushCounts, type PushCounts } from "./pushQueue";
+import { replyStats, type ReplyStats } from "./replyStats";
 
 /** ISO datetime(UTC) をサーバーローカルの YYYY-MM-DD に変換 */
 function localDate(iso: string): string {
@@ -57,6 +58,8 @@ export interface Stats {
     /** 直近7日の通知の数(#646)。質問・報告・返信の出来事と、端末へ送った数・止めた数。中身は入らない */
     push7d: PushCounts;
   };
+  /** AI の報告・質問に、人間がどう返したか(#1625)。選択肢を付ける前と後を比べる */
+  replies: ReplyStats;
   daily: DailyCompletion[]; // 直近28日
   tags: { tag: string; count: number }[]; // 直近30日の完了数
   statuses: { status: string; count: number }[]; // 現在のオープンタスク内訳
@@ -79,7 +82,8 @@ function completionEvents(): { taskId: string; actor: string; date: string }[] {
     }));
 }
 
-export function computeStats(): Stats {
+/** includePrivate は、AI の報告への返し方(replies)に私用のタスクを入れるか。人間の画面だけが入れる */
+export function computeStats(opts: { includePrivate?: boolean } = {}): Stats {
   const db = getDb();
   const today = todayStr();
   const completions = completionEvents();
@@ -243,6 +247,7 @@ export function computeStats(): Stats {
           : null,
       push7d: pushCounts(7),
     },
+    replies: replyStats({ includePrivate: opts.includePrivate === true }),
     daily: [...dailyMap.values()],
     tags: [...tagCounts.entries()]
       .map(([tag, count]) => ({ tag, count }))

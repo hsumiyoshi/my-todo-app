@@ -19072,3 +19072,40 @@ button.attention-strip-item {
     min-height: 44px;
   }
 }
+
+/* ---- 統計の「AI の報告への返し方」(#1625) ---- */
+.reply-stats {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.reply-stats th,
+.reply-stats td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.reply-stats thead th {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.reply-stats tr > th:first-child {
+  text-align: left;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.reply-stats-days {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.reply-stats-note {
+  margin: 8px 0 16px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
