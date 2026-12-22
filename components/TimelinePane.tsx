@@ -5,6 +5,8 @@ import { useOutsidePan } from "./useOutsidePan";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { QUICKADD_AT_EVENT, REFRESH_EVENT, isPhoneWidth } from "./QuickAdd";
+import { NewBlockDraftForm, useNewBlockDraft } from "./NewBlockDraft";
+import { NEW_BLOCK_MIN, newBlockStart } from "@/lib/newBlock";
 import { usePolling } from "./usePolling";
 import StatusIcon from "./StatusIcon";
 import { placeOf } from "@/lib/place";
@@ -382,6 +384,8 @@ export default function TimelinePane({
   const [fill, setFill] = useState<{ from: number; to: number; skip: string[]; first?: string[] } | null>(null);
   // マウスの端末だけ HTML5 のドラッグを使う(指では長押しが端末のドラッグやメニューに取られる)
   const finePointer = useFinePointer();
+  // 空いた所を押すと、その時刻から1時間の枠で新しいタスクを書く(週の表示と同じ。#1624)。スマホは追加の画面を開く
+  const newBlock = useNewBlockDraft();
   const dayLabels = useDayLabels(date, date);
   const weather = useWeather();
   // 横のスワイプで前後の日へめくる(予定を運んでいる間・伸縮の間はめくらない)
@@ -999,13 +1003,20 @@ export default function TimelinePane({
             if (own) return;
             void patchBlock(p.taskId, floorToSlot(raw, SNAP_MIN, p.duration), p.duration);
           }}
-          // スマホで空いた所を押したら、その時刻を入れた追加の画面を開く
+          // 空いた所を押したら、その時刻から新しいタスクを書く(週の表示と同じ。#1624)。
+          // PC はその場に書く欄を開く。スマホは、その時刻を入れた追加の画面を開く(重なる予定が見える)
           onClick={(e) => {
-            if (!isPhoneWidth() || !bodyRef.current || (e.target as HTMLElement).closest(".time-block")) return;
+            if (!bodyRef.current || (e.target as HTMLElement).closest(".time-block, .cal-draft")) return;
             if (takeSuppressedClick()) return;
             const rect = bodyRef.current.getBoundingClientRect();
-            const raw = DAY_START_HOUR * 60 + (e.clientY - rect.top) / PX_PER_MIN;
-            window.dispatchEvent(new CustomEvent(QUICKADD_AT_EVENT, { detail: { date, startMin: floorToSlot(raw, SNAP_MIN, SNAP_MIN) } }));
+            const startMin = newBlockStart(DAY_START_HOUR * 60 + (e.clientY - rect.top) / PX_PER_MIN);
+            if (isPhoneWidth()) {
+              window.dispatchEvent(new CustomEvent(QUICKADD_AT_EVENT, { detail: { date, startMin } }));
+              return;
+            }
+            // 「空きに詰める」の範囲を決めている間は、開かない(範囲の外を押して書く欄が開くと、どちらの操作か分からない)
+            if (fill) return;
+            newBlock.open(date, startMin);
           }}
           style={{ height: totalHeight }}
           onDragOver={onDragOver}
@@ -1036,6 +1047,13 @@ export default function TimelinePane({
                 {formatTime(dropPreview.startMin)}–{formatTime(dropPreview.startMin + dropPreview.duration)}
               </span>
             </div>
+          )}
+          {newBlock.at && (
+            <NewBlockDraftForm
+              d={newBlock}
+              className="tl-draft"
+              style={{ top: (newBlock.at.startMin - DAY_START_HOUR * 60) * PX_PER_MIN, minHeight: NEW_BLOCK_MIN * PX_PER_MIN }}
+            />
           )}
           {/* 「空きに詰める」の範囲と下書き。下書きは置いてある予定と重ならないので、幅いっぱいに出す */}
           {fill && fill.to > fill.from && (
