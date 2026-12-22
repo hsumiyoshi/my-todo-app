@@ -3979,6 +3979,8 @@ const MUTANTS = [
   ["lib/clone/run.ts", "    if (reply.stop_reason === SCHEMA_FAILED) {", "    if (false) {", "#1628: 窓の外の回で、形の崩れた案を使う"],
   ["lib/clone/run.ts", "      if (schemaFailed++ < SCHEMA_RETRIES) continue;\n", "", "#1628: 窓の外の回が、1回崩れただけで失敗する"],
   ["lib/chat/prompt.ts", "人間が自分の手で終えるのに要る時間(分)。あなたがやった時の時間ではない", "終えるのに要る時間(分)", "#1628: 見積もりを、AI がやる時の時間で書かせる"],
+  ["lib/welcomeBack.ts", "closedAt && closedAt >= from ? [...times, closedAt].sort() : times", "times", "#1122A: 記録が届く前に閉じて開き直すと、もう一度出す"],
+  ["lib/welcomeBack.ts", "[...times, closedAt].sort()", "[closedAt, ...times]", "#1122A: 閉じた時刻を、使った記録の順に並べない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
