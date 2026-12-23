@@ -14,6 +14,7 @@ import { SuggestPanel } from "./SuggestView";
 import { type RunningPlan } from "./PlansStrip";
 import TriagePanel from "./TriagePanel";
 import WelcomeBack from "./WelcomeBack";
+import RecallCard from "./RecallCard";
 import { PinStrip } from "./PinList";
 import { useHomeFold } from "./useHomeFold";
 import { gapTotal } from "@/lib/homeFold";
@@ -304,6 +305,8 @@ export default function HorizonView() {
       </div>
       {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、一番上に1枚出す */}
       <WelcomeBack today={today} />
+      {/* きのうの会話(#1215)。毎日思い出すための札。1度見た後は1行にたたむ */}
+      <RecallCard today={today} />
       {/* ピン留め(#705)。一時の作業台に置いたタスクを、一番上に付けた順で出す */}
       <PinStrip pins={pins} />
       <QuickAdd />

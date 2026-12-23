@@ -609,6 +609,11 @@ export function addDigest(input: { kind?: unknown; period_start?: unknown; text?
   return toDigest(getVoiceDb().get<DigestRow>(sql`SELECT * FROM voice_digests WHERE kind = ${p.kind} AND period_start = ${p.start}`)!);
 }
 
+/** その日の「1日のまとめ」の文。無ければ null(ホームの「きのうの会話」。#1215) */
+export function dayDigestOf(day: string): string | null {
+  return getVoiceDb().get<{ text: string } | undefined>(sql`SELECT text FROM voice_digests WHERE kind = 'day' AND period_start = ${day}`)?.text ?? null;
+}
+
 /** 新しい期間から。人間の聞き取りの画面に出す。記録庫に渡す週の要点は、記録庫の週の集計に出すので入れない(#1203) */
 export function listDigests(limit = 14): VoiceDigest[] {
   return getVoiceDb()

@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import DayNoteField, { useDayNote } from "./DayNote";
 import AttentionBell from "./AttentionBell";
 import CommentBody from "./CommentBody";
 import { showToast } from "./taskActions";
@@ -403,6 +404,21 @@ interface RemoteHit {
   remote: { startedAt: string; title: string | null; emoji: string | null; overview: string | null };
 }
 
+/** その日の日記(#1215)。書いた物はそのまま出し、押すと直せる。無い日は「日記を書く」だけを出す */
+function VoiceDayNote({ day, note, onSaved }: { day: string; note: string; onSaved: (day: string, note: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const state = useDayNote(day, note, onSaved);
+  if (editing) return <DayNoteField note={state} autoFocus />;
+  return (
+    <div className="voice-day-note">
+      {note && <p>{note}</p>}
+      <button type="button" className="link-btn" onClick={() => setEditing(true)}>
+        {note ? "日記を直す" : "日記を書く"}
+      </button>
+    </div>
+  );
+}
+
 /** 要約を待つ会話がある間、画面を読み直す間隔 */
 const POLL_MS = 15_000;
 
@@ -417,6 +433,8 @@ export default function VoiceView() {
   const [digests, setDigests] = useState<VoiceDigest[]>([]);
   // 持ち場ごとの引き継ぎ(#1202)。1日のまとめと一緒に、たたんで出す
   const [handoffs, setHandoffs] = useState<VoiceHandoff[]>([]);
+  // 自分だけの日記(#1215)。日付 → 一言
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [openIds, setOpenIds] = useState<Set<number>>(new Set());
   // 探す(#398 の D・#1131)。入力中の言葉と、探している言葉を分ける(打つたびに探さない)
@@ -465,6 +483,7 @@ export default function VoiceView() {
       .then((d) => {
         setDigests((d?.digests as VoiceDigest[] | undefined) ?? []);
         setHandoffs((d?.handoffs as VoiceHandoff[] | undefined) ?? []);
+        setNotes(Object.fromEntries(((d?.notes as { day: string; note: string }[] | undefined) ?? []).map((n) => [n.day, n.note])));
       })
       .catch(() => {});
     void fetch("/api/voice/settings")
@@ -530,6 +549,10 @@ export default function VoiceView() {
   const weekDigest = digests.find((d) => d.kind === "week");
   const dayDigest = (day: string) => digests.find((d) => d.kind === "day" && d.periodStart === day);
   const dayHandoffs = (day: string) => handoffs.filter((h) => h.day === day);
+  const noteSaved = useCallback((day: string, note: string) => setNotes((cur) => ({ ...cur, [day]: note })), []);
+  const diary = Object.entries(notes)
+    .filter(([, note]) => note)
+    .sort(([a], [b]) => b.localeCompare(a));
   const shown = items && itemsFor === searchKey ? items : null;
   const row = (c: VoiceConversation) => (
     <ConversationRow key={c.id} c={c} terms={terms} refs={refs} open={openIds.has(c.id)} onToggle={() => toggle(c.id)} onChanged={() => void load()} />
@@ -619,6 +642,19 @@ export default function VoiceView() {
           <p>{weekDigest.text}</p>
         </details>
       )}
+      {!query && diary.length > 0 && (
+        <details className="voice-digest diary">
+          <summary>日記({diary.length}日分)</summary>
+          <dl className="diary-list" aria-label="自分だけの日記">
+            {diary.map(([day, note]) => (
+              <div key={day}>
+                <dt>{dayLabel(day)}</dt>
+                <dd>{note}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
       {shown && shown.length + remote.length === 0 && !query && !keptOnly && (
         <p className="empty">まだ会話がありません。下の設定の送り先を Omi アプリに入れると、話すそばから届きます</p>
       )}
@@ -652,6 +688,7 @@ export default function VoiceView() {
                   )}
                 </details>
               )}
+              {!query && <VoiceDayNote key={`${d.day}:${notes[d.day] ?? ""}`} day={d.day} note={notes[d.day] ?? ""} onSaved={noteSaved} />}
               <ul className="voice-list">{d.convs.map(row)}</ul>
             </section>
           );

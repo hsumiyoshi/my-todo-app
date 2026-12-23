@@ -3988,6 +3988,20 @@ const MUTANTS = [
   ["lib/reportHead.ts", "before >= max / 2 ? before : after", "before || after", "#1639: 長い表の前で切り、1行しか出ない"],
   ["lib/reportHead.ts", "  if (text.length < max + REPORT_REST_MIN) return text;", "  if (text.length <= max + REPORT_REST_MIN) return text;", "#1639: 切る長さの端がずれる"],
   ["lib/reportHead.ts", "  if (!cut || text.length - cut < REPORT_REST_MIN) return text;", "  if (!cut) return text;", "#1639: 数行のために「続きを読む」を出す"],
+  ["lib/recall.ts", "  const day = addDays(today, -1);\n  const text", "  const day = today;\n  const text", "#1215: きのうでなく、今日のまとめを出す"],
+  ["lib/recall.ts", "  if (row?.closed_at) return null;\n", "", "#1215: 閉じた札を、開くたびに出す"],
+  ["lib/recall.ts", "seen: !!row?.seen_at", "seen: !!row", "#1215: 一言を書いただけで、見た事にする"],
+  ["lib/recall.ts", "const closed = what === \"closed\" ? at : null;", "const closed = at;", "#1215: 見ただけで、札が閉じる"],
+  ["lib/recall.ts", "closed_at = COALESCE(closed_at, excluded.closed_at)", "closed_at = excluded.closed_at", "#1215: 見た印が後から届くと、閉じた札が戻る"],
+  ["lib/recall.ts", "seen_at = COALESCE(seen_at, excluded.seen_at)", "seen_at = excluded.seen_at", "#1215: 初めて見た時刻を、書き直す"],
+  ["lib/recall.ts", "  if (raw > today) throw", "  if (raw >= today) throw", "#1215: 今日の分の日記を断る"],
+  ["lib/recall.ts", " && addDays(raw, 0) === raw", "", "#1215: 2月30日の日記を受ける"],
+  ["lib/recall.ts", "  if (note.length > NOTE_MAX) throw", "  if (note.length >= NOTE_MAX) throw", "#1215: 1000字ちょうどの一言を断る"],
+  ["lib/recall.ts", " WHERE note != '' ORDER BY day DESC", " ORDER BY day DESC", "#1215: 書いていない日も、日記に並べる"],
+  ["lib/recall.ts", "WHERE note != '' ORDER BY day DESC", "WHERE note != '' ORDER BY updated_at", "#1215: 日記が、日の順に並ばない"],
+  ["lib/voice/store.ts", "SELECT text FROM voice_digests WHERE kind = 'day' AND period_start = ${day}", "SELECT text FROM voice_digests WHERE period_start = ${day} ORDER BY kind DESC", "#1215: 月曜に、1日のまとめでなく週のふり返りを出す"],
+  ["app/api/recall/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"日記は人間の画面だけが読み書きできます\" }, { status: 403 });\n", "", "#1215: AI の鍵で、日記を読める"],
+  ["app/api/recall/route.ts", "  if (body.what !== \"seen\" && body.what !== \"closed\") return", "  if (false) return", "#1215: 知らない印を受ける"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
