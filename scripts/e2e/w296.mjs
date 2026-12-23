@@ -52,5 +52,21 @@ await req("POST", `/api/tasks/${t.id}/comments`, { text: "受け取りました"
 const q3 = await queue();
 check("AI reply: 時刻が消える(見張りは時刻が消えただけでは起きない)", item(q3)?.bucket === "rejected" && !item(q3)?.at, JSON.stringify(item(q3)));
 
+// #1665: 作業用の子(「受付の名前-札」)が自分あてに作って報告した物を、人間が差し戻す。受付の見張りが、その場で起きる
+const CHILD = `${AI}-news`;
+const c = (await req("POST", "/api/tasks", { title: "W296 子の日報", status: "todo", assigneeType: "ai", assigneeId: CHILD, project: "company" }, CHILD)).json.task;
+await req("PATCH", `/api/tasks/${c.id}`, { status: "doing" }, CHILD);
+await req("PATCH", `/api/tasks/${c.id}`, { status: "done", report: "表にまとめた" }, CHILD);
+const childItem = (q) => q.items.find((i) => i.seq === c.seq);
+const q4 = await queue();
+check("child: 報告しただけでは、受付は起きない", !childItem(q4), JSON.stringify(childItem(q4)));
+await req("POST", `/api/review/${c.id}`, { action: "reject", reason: "表がよく分からない" });
+const q5 = await queue();
+check("child: 差し戻しが、受付の欄にその場で出る", childItem(q5)?.bucket === "rejected" && q5.sig !== q4.sig, JSON.stringify(childItem(q5)));
+await req("PATCH", `/api/tasks/${c.id}`, { status: "doing" }, AI);
+const done = await req("PATCH", `/api/tasks/${c.id}`, { status: "done", report: "文で書き直した" }, AI);
+const q6 = await queue();
+check("child: 受付が引き取って報告すると、欄から消える", done.status === 200 && !childItem(q6), `${done.status} ${JSON.stringify(childItem(q6))}`);
+
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");
 process.exit(fail ? 1 : 0);

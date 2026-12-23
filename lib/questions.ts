@@ -229,7 +229,9 @@ export function askQuestion(
     actor.startsWith("ai:") &&
     task.assigneeType === "ai" &&
     task.assigneeId &&
-    !reportedByMine(actor, `ai:${task.assigneeId}`)
+    !reportedByMine(actor, `ai:${task.assigneeId}`) &&
+    // 逆に、子の名指しの物を受付の親が引き取った時も聞ける(#1665。子は報告の後に終わる事が多い)
+    !reportedByMine(`ai:${task.assigneeId}`, actor)
   ) {
     throw new ValidationError(
       `このタスクは ai:${task.assigneeId} の名指しです。補足は add_comment で残してください(名指しのセッションが占有中なら、外れるまで書けません)`

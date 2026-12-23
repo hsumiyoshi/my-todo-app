@@ -53,6 +53,15 @@ export function forMe(task: { assigneeType: string; assigneeId: string | null },
 }
 
 /**
+ * 担当が、自分の作業用の子(#814 の C。「自分の名前-札」)のタスクか(#1665)。
+ * 子は報告すると終わる事が多く、子の名指しの物に人間が書いた事(差し戻し・コメント・回答)を読む者がいなかった。
+ * 人間が何も書いていない委任は、子がこれから始める物なので、この条件では拾わない(delegatedTodo は forMe のまま)
+ */
+export function childAssigned(task: { assigneeType: string; assigneeId: string | null }, me: Actor): boolean {
+  return task.assigneeType === "ai" && !!task.assigneeId && reportedByMine(`ai:${task.assigneeId}`, me);
+}
+
+/**
  * 浮上日が未来のタスクは「その日から着手」の意思表示なので、まだ着手対象ではない。
  * ただし締切が今日以前なら先送りより締切を優先して見せる(先送りしたまま締切を過ぎると、誰の欄にも出なかった)
  */
@@ -157,8 +166,9 @@ export function sessionView(me: Actor): SessionView {
    */
   const heardAfterDeferral = (t: Task, humanAt: string | null | undefined) =>
     !notDeferred(t) && !!humanAt && humanAt > (lastScheduleChangeAt(t.id) ?? "");
+  // 担当が作業用の子の物も、受付の親に届ける(#1665。先に返すか着手した方で、両方の欄から消える)
   const respondable = (t: Task, humanAt: string | null | undefined) =>
-    forMe(t, me) && !heldByOther(t, me) && (notDeferred(t) || heardAfterDeferral(t, humanAt));
+    (forMe(t, me) || childAssigned(t, me)) && !heldByOther(t, me) && (notDeferred(t) || heardAfterDeferral(t, humanAt));
   const deferral = (t: Task) => (notDeferred(t) ? {} : { deferredUntil: t.scheduledDate });
 
   // 欄は1つでも、作業中や差し戻し中に人間が書いた指示・回答は落とさない(本文を添える)

@@ -108,6 +108,8 @@ test("見張り: 子が報告した物への確認と差し戻しで、受付の
     rejected: [
       { task: task(900), reportedBy: CHILD },
       { task: task(901), reportedBy: OTHER },
+      // 担当が子の物(#1665)。持ち場の外でも、名指しがあるので起きる
+      { task: { ...task(902), assigneeId: "claude-code:r872-news" }, reportedBy: `${PARENT}-news` },
     ],
     answered: [],
     needsResponse: [{ task: task(910), awaitingReview: true }, { task: task(911) }],
@@ -115,7 +117,7 @@ test("見張り: 子が報告した物への確認と差し戻しで、受付の
   });
   try {
     const out = await watch(s.url);
-    assert.deepEqual(out.items.map((i) => `${i.bucket}:${i.seq}`).sort(), ["needsResponse:910", "rejected:900"]);
+    assert.deepEqual(out.items.map((i) => `${i.bucket}:${i.seq}`).sort(), ["needsResponse:910", "rejected:900", "rejected:902"]);
     assert.deepEqual(out.skipped.map((i) => `${i.bucket}:${i.seq}:${i.reason}`).sort(), ["needsResponse:911:other", "rejected:901:other"]);
   } finally {
     await s.close();

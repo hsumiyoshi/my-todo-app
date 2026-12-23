@@ -3691,6 +3691,8 @@ export function listAnswered(onlyTaskId?: string): {
       )
     )
     .all()
+    // 報告待ち(#459)は人間が選ぶ番。質問したのと別の AI(受付の親など)が引き取って報告すると、済んだ回答が出続けた(#1665)
+    .filter((row) => !isReportPending(row))
     // AI担当か、AIが質問した人間担当のタスク
     .filter((row) => row.assigneeType === "ai" || (askedBy.get(row.id) ?? "").startsWith("ai:"))
     // 「Archive する」の回答は台帳が片付けて済ませた。人間が片付けを取り消した後に、古い指示として届けない

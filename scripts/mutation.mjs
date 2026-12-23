@@ -4002,6 +4002,13 @@ const MUTANTS = [
   ["lib/voice/store.ts", "SELECT text FROM voice_digests WHERE kind = 'day' AND period_start = ${day}", "SELECT text FROM voice_digests WHERE period_start = ${day} ORDER BY kind DESC", "#1215: 月曜に、1日のまとめでなく週のふり返りを出す"],
   ["app/api/recall/route.ts", "  if (actor !== \"human\") return NextResponse.json({ error: \"日記は人間の画面だけが読み書きできます\" }, { status: 403 });\n", "", "#1215: AI の鍵で、日記を読める"],
   ["app/api/recall/route.ts", "  if (body.what !== \"seen\" && body.what !== \"closed\") return", "  if (false) return", "#1215: 知らない印を受ける"],
+  ["lib/aiView.ts", "(forMe(t, me) || childAssigned(t, me)) && !heldByOther", "forMe(t, me) && !heldByOther", "#1665: 担当が子の物への差し戻し・コメントを、受付の親に届けない(24時間見えない)"],
+  ["lib/aiView.ts", "return task.assigneeType === \"ai\" && !!task.assigneeId && reportedByMine(`ai:${task.assigneeId}`, me);", "return task.assigneeType === \"ai\" && !!task.assigneeId;", "#1665: ほかのAIの名指しの物まで届ける"],
+  ["lib/aiView.ts", "&& reportedByMine(`ai:${task.assigneeId}`, me);", "&& `ai:${task.assigneeId}`.startsWith(me);", "#1665: 名前が前で重なるだけの別のAIにも届ける"],
+  ["lib/aiView.ts", "  if (!task.assigneeId) return true;\n  return `ai:${task.assigneeId}` === me;", "  if (!task.assigneeId) return true;\n  return reportedByMine(`ai:${task.assigneeId}`, me);", "#1665: 子がこれから始める委任まで、受付の親に出す"],
+  ["lib/questions.ts", " &&\n    // 逆に、子の名指しの物を受付の親が引き取った時も聞ける(#1665。子は報告の後に終わる事が多い)\n    !reportedByMine(`ai:${task.assigneeId}`, actor)", "", "#1665: 受付の親が、子の名指しの物で質問できない"],
+  ["lib/tasks.ts", "    .filter((row) => !isReportPending(row))\n    // AI担当か、AIが質問した人間担当のタスク\n", "    // AI担当か、AIが質問した人間担当のタスク\n", "#1665: 別のAIが報告した後も、済んだ回答を出し続ける"],
+  ["scripts/queue-check.mjs", "!!t && t.assigneeType === \"ai\" && !t.assigneeId &&", "!!t && t.assigneeType === \"ai\" &&", "#1665: 担当が子の物の差し戻しで、見張りが起きない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
