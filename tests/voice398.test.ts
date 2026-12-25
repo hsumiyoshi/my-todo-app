@@ -348,18 +348,18 @@ test("E: まとめの材料は、その日(週)に始まった会話。週は月
   assert.equal(day.existing, null);
   assert.throws(() => digestContext("week", "2031-03-04", at), /月曜/);
   assert.throws(() => digestContext("month", "2031-03-03", at), /kind/);
-  addDigest({ kind: "day", period_start: "2031-03-04", text: "火曜は1件" }, "ai:claude-code:voice", at);
+  addDigest({ kind: "day", period_start: "2031-03-04", text: "火曜は1件\n(タスク無し)会話で出た: 棚を作りたい" }, "ai:claude-code:voice", at);
   const week = digestContext("week", "2031-03-03", at);
   assert.equal(week.periodEnd, "2031-03-09");
   assert.deepEqual(week.conversations.map((c) => c.id), [mon, tue], "古い順");
-  assert.deepEqual(week.dayDigests.map((d) => d.text), ["火曜は1件"]);
-  addDigest({ kind: "day", period_start: "2031-03-04", text: "火曜は1件(直した)" }, "ai:claude-code:voice", at);
+  assert.deepEqual(week.dayDigests.map((d) => d.text), ["火曜は1件\n(タスク無し)会話で出た: 棚を作りたい"]);
+  addDigest({ kind: "day", period_start: "2031-03-04", text: "火曜は1件(直した)\n(タスク無し)の行は無し" }, "ai:claude-code:voice", at);
   addDigest({ kind: "week", period_start: "2031-03-03", text: "週は2件" }, "ai:claude-code:voice", at);
   assert.deepEqual(listDigests().map((d) => [d.kind, d.periodStart, d.text]), [
     ["day", "2031-03-04", "火曜は1件(直した)"],
     ["week", "2031-03-03", "週は2件"],
   ]);
-  assert.equal(digestContext("day", "2031-03-04", at).existing?.text, "火曜は1件(直した)");
+  assert.equal(digestContext("day", "2031-03-04", at).existing?.text, "火曜は1件(直した)\n(タスク無し)の行は無し");
   assert.throws(() => addDigest({ kind: "day", period_start: "2031-03-04", text: " " }, "ai:claude-code:voice", at), /まとめを書いて/);
   assert.throws(() => addDigest({ kind: "day", period_start: "2031-03-04", text: "x".repeat(4001) }, "ai:claude-code:voice", at), /4000字まで/);
 });
@@ -390,7 +390,7 @@ test("MCP: 探す・読む・まとめるのも、聞き取りAIとプライベ�
   assert.ok((await call("ai:claude-code:voice", "voice_get", { id: 99999 })).isError);
   const ctx = JSON.parse((await call("ai:claude-code:voice", "voice_digest_context", { kind: "day", period_start: today })).content[0].text);
   assert.deepEqual(ctx.conversations.map((c: { id: number }) => c.id), [id]);
-  const added = JSON.parse((await call("ai:claude-code:voice", "voice_add_digest", { kind: "day", period_start: today, text: "今日は1件" })).content[0].text);
+  const added = JSON.parse((await call("ai:claude-code:voice", "voice_add_digest", { kind: "day", period_start: today, text: "今日は1件\n(タスク無し)の行は無し" })).content[0].text);
   assert.equal(added.digest.createdBy, "ai:claude-code:voice");
 });
 
@@ -408,7 +408,7 @@ test("口: 画面で言葉で探す・残す印・まとめは人間だけ", asy
   assert.equal(((await (await patch(JSON.stringify({ keep: true }))).json()) as { conversation: { keep: boolean } }).conversation.keep, true);
   const kept = (await (await listRoute(req("/api/voice?kept=1"))).json()) as { conversations: { id: number }[] };
   assert.deepEqual(kept.conversations.map((c) => c.id), [id]);
-  addDigest({ kind: "day", period_start: "2031-03-01", text: "口のまとめ" }, "ai:claude-code:voice");
+  addDigest({ kind: "day", period_start: "2031-03-01", text: "口のまとめ\n(タスク無し)の行は無し" }, "ai:claude-code:voice");
   assert.equal(((await (await digestsRoute(req("/api/voice/digests"))).json()) as { digests: unknown[] }).digests.length, 1);
   process.env.API_TOKEN = "vc-398";
   try {

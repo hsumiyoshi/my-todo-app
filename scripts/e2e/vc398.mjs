@@ -165,7 +165,7 @@ await p.getByLabel("残した会話だけ").uncheck();
 
 // E: 聞き取りAIが書いたまとめが、画面の上に出る
 const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-const digest = await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: today, text: "区役所の書類と、柿のお礼の話をした" });
+const digest = await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: today, text: "区役所の書類と、柿のお礼の話をした\n(タスク無し)の行は無し" });
 check("the listener AI leaves a day digest", digest.digest?.kind === "day", JSON.stringify(digest).slice(0, 200));
 check("other AIs cannot write a digest", (await mcp("claude-code:app-dev", "voice_add_digest", { kind: "day", period_start: today, text: "x" })).error?.includes("聞き取りAI"));
 await p.goto(`${B}/voice#voice-${conv.id}`);

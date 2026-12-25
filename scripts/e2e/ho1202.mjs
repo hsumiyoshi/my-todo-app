@@ -67,7 +67,7 @@ try {
   check("setup: yesterday's conversation arrived", posted.ok);
 
   // 聞き取りAIが、1日のまとめと引き継ぎを書く
-  check("setup: the day digest", !(await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: yesterday, text: "HO1202 打ち合わせが1件" })).isError);
+  check("setup: the day digest", !(await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: yesterday, text: "HO1202 打ち合わせが1件\n(タスク無し)の行は無し" })).isError);
   const money = await mcp("claude-code:voice", "voice_add_handoff", { day: yesterday, area: "business", text: "部品代は5,000円と会話で出た" });
   check("an amount in a handoff is refused", money.isError && money.text.includes("金額"), money.text.slice(0, 120));
   const biz = await mcp("claude-code:voice", "voice_add_handoff", { day: yesterday, area: "business", text: "展示会で聞いた現場の困りごとが会話で出た" });

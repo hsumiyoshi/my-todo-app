@@ -86,18 +86,18 @@ test("R28-Q 聞き取り: 無い月の日付は YYYY-MM-DD の誤りとして断
 
 test("R28-Q 聞き取り: 1週の材料に付けるのは1日のまとめだけ(前の週の振り返りを混ぜない)", () => {
   resetVoice();
-  addDigest({ kind: "day", period_start: "2031-05-06", text: "火曜" }, VOICE_AI, T0);
+  addDigest({ kind: "day", period_start: "2031-05-06", text: "火曜\n(タスク無し)の行は無し" }, VOICE_AI, T0);
   addDigest({ kind: "week", period_start: "2031-05-05", text: "この週の振り返り(書き直し前)" }, VOICE_AI, T0);
   const ctx = digestContext("week", "2031-05-05", later(10));
-  assert.deepEqual(ctx.dayDigests.map((d) => [d.kind, d.text]), [["day", "火曜"]]);
+  assert.deepEqual(ctx.dayDigests.map((d) => [d.kind, d.text]), [["day", "火曜\n(タスク無し)の行は無し"]]);
   assert.equal(ctx.existing?.text, "この週の振り返り(書き直し前)");
 });
 
 test("R28-Q 聞き取り: まとめの一覧は新しい期間から", () => {
   resetVoice();
-  addDigest({ kind: "day", period_start: "2031-05-01", text: "古い日" }, VOICE_AI, T0);
-  addDigest({ kind: "day", period_start: "2031-05-03", text: "新しい日" }, VOICE_AI, T0);
-  addDigest({ kind: "day", period_start: "2031-05-02", text: "間の日" }, VOICE_AI, T0);
+  addDigest({ kind: "day", period_start: "2031-05-01", text: "古い日\n(タスク無し)の行は無し" }, VOICE_AI, T0);
+  addDigest({ kind: "day", period_start: "2031-05-03", text: "新しい日\n(タスク無し)の行は無し" }, VOICE_AI, T0);
+  addDigest({ kind: "day", period_start: "2031-05-02", text: "間の日\n(タスク無し)の行は無し" }, VOICE_AI, T0);
   assert.deepEqual(listDigests(10).map((d) => d.text), ["新しい日", "間の日", "古い日"]);
 });
 

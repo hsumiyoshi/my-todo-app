@@ -41,7 +41,7 @@ test("一度も開いていない時は、直近24時間に来た物だけを数
   suggest([48, 2]);
   receiveSegments({ segments: [seg("old")] }, ago(48));
   receiveSegments({ segments: [seg("new")] }, ago(1));
-  addDigest({ kind: "day", period_start: "2031-05-09", text: "前の日のまとめ" }, "ai:claude-code:voice", ago(0.5));
+  addDigest({ kind: "day", period_start: "2031-05-09", text: "前の日のまとめ\n(タスク無し)の行は無し" }, "ai:claude-code:voice", ago(0.5));
   assert.equal(seenAt("suggest"), null);
   assert.deepEqual(navNews(NOW), { suggest: 1, voice: 2 }, "2日前の物は数えない。会話1つとまとめ1つで2");
 });
@@ -50,7 +50,7 @@ test("開いた後に来た物だけを数え、開くと0に戻る。画面ご�
   reset();
   suggest([3]);
   receiveSegments({ segments: [seg("a")] }, ago(3));
-  addDigest({ kind: "day", period_start: "2031-05-08", text: "開く前のまとめ" }, "ai:claude-code:voice", ago(3));
+  addDigest({ kind: "day", period_start: "2031-05-08", text: "開く前のまとめ\n(タスク無し)の行は無し" }, "ai:claude-code:voice", ago(3));
   markSeen("suggest", ago(2));
   markSeen("voice", ago(2));
   assert.deepEqual(navNews(NOW), { suggest: 0, voice: 0 }, "開く前に来たおすすめ・会話・まとめは新着にしない");

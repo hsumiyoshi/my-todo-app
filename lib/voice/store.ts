@@ -5,6 +5,7 @@ import { safeEqual } from "../auth";
 import { ValidationError } from "../tasks";
 import { getVoiceDb } from "./db";
 import { voiceTooOld } from "./access";
+import { forHuman, noTaskProblem } from "./noTask";
 import { parseOmiConversation, storeOmiConversation, type StoreResult } from "./omiConversation";
 import {
   DIGEST_LABELS,
@@ -603,20 +604,25 @@ export function addDigest(input: { kind?: unknown; period_start?: unknown; text?
   const body = text(input.text, "まとめ", p.kind === "share" ? MAX_LEN.share : MAX_LEN.digest);
   const problem = p.kind === "share" ? shareProblem(body) : null;
   if (problem) throw new ValidationError(`${DIGEST_LABELS.share}は、どの AI も読みます。${problem}を書かずに、書き直してください`);
+  // 1日のまとめは、まだタスクになっていない物の行に印を付ける(#1716)。無ければ断り、書き直し方を返す
+  const unmarked = p.kind === "day" ? noTaskProblem(body) : null;
+  if (unmarked) throw new ValidationError(unmarked);
   getVoiceDb().run(sql`INSERT INTO voice_digests (kind, period_start, period_end, text, created_by, created_at)
     VALUES (${p.kind}, ${p.start}, ${p.end}, ${body}, ${actor}, ${now.toISOString()})
     ON CONFLICT(kind, period_start) DO UPDATE SET text = excluded.text, created_by = excluded.created_by, created_at = excluded.created_at, period_end = excluded.period_end`);
   return toDigest(getVoiceDb().get<DigestRow>(sql`SELECT * FROM voice_digests WHERE kind = ${p.kind} AND period_start = ${p.start}`)!);
 }
 
-/** その日の「1日のまとめ」の文。無ければ null(ホームの「きのうの会話」。#1215) */
+/** その日の「1日のまとめ」の、人間に見せる文。無ければ null(ホームの「きのうの会話」。#1215) */
 export function dayDigestOf(day: string): string | null {
-  return getVoiceDb().get<{ text: string } | undefined>(sql`SELECT text FROM voice_digests WHERE kind = 'day' AND period_start = ${day}`)?.text ?? null;
+  const row = getVoiceDb().get<{ text: string } | undefined>(sql`SELECT text FROM voice_digests WHERE kind = 'day' AND period_start = ${day}`);
+  return row ? forHuman(row.text) : null;
 }
 
-/** 新しい期間から。人間の聞き取りの画面に出す。記録庫に渡す週の要点は、記録庫の週の集計に出すので入れない(#1203) */
+/** 新しい期間から。人間の聞き取りの画面に出す(「行は無し」の1行は除く)。記録庫に渡す週の要点は、記録庫の週の集計に出すので入れない(#1203) */
 export function listDigests(limit = 14): VoiceDigest[] {
   return getVoiceDb()
     .all<DigestRow>(sql`SELECT * FROM voice_digests WHERE kind != 'share' ORDER BY period_start DESC, kind DESC LIMIT ${Math.min(Math.max(limit, 1), 60)}`)
-    .map(toDigest);
+    .map(toDigest)
+    .map((d) => ({ ...d, text: forHuman(d.text) }));
 }

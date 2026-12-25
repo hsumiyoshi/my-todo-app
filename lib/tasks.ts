@@ -36,6 +36,7 @@ import { recordAiChange, taskAddFields, taskChangeDiff } from "./aiChangeLog";
 import type { Decision, Pick as DecisionPick } from "./reportDecisions";
 import { CLONE_ACTOR, differedReportDraft, reopenReportDraft, resolveReportDraft } from "./clone/outcome";
 import { draftsSoon } from "./clone/soon";
+import { isTaskless, tasklessError } from "./taskless";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -1332,6 +1333,19 @@ export function findTaskByClientId(clientId: string): Task | null {
   return log ? getTask(log.taskId) : null;
 }
 
+/** 担当AIの名前。頭の ai: は付けても付けなくてもよい。空は「名指しなし」 */
+const assigneeName = (v: string) => v.trim().replace(/^ai:/, "") || null;
+
+/** 起票したAIを、担当の既定にする。名乗りの無いAIと、タスクを読まないAI(#1716)は、名指しなし(共有プール) */
+const creatorAsAssignee = (createdBy: string) =>
+  createdBy.startsWith("ai:") && createdBy !== "ai:unknown" && !isTaskless(createdBy.slice(3)) ? createdBy.slice(3) : null;
+
+/** タスクを読まないAI(聞き取りAI など)の名指しを断る(#1716)。24時間誰も拾わず、頼んだ側も気づけなかった */
+function assertReadsTasks(assigneeId: string | null) {
+  const problem = tasklessError(assigneeId);
+  if (problem) throw new ValidationError(problem);
+}
+
 export function createTask(
   rawInput: TaskInput,
   actor: Actor,
@@ -1352,6 +1366,8 @@ export function createTask(
   if (input.assigneeType && !["human", "ai"].includes(input.assigneeType)) {
     throw new ValidationError(`invalid assignee_type: ${input.assigneeType}`);
   }
+  // 日課の次の回は、前の回の名指しを写すだけなので断らない(断ると、前の回を完了にできなくなる)
+  if (input.assigneeId !== undefined && actor !== SYSTEM_ACTOR) assertReadsTasks(assigneeName(input.assigneeId));
   const run = checkAiRun(input, actor);
 
   // 他者待ちで起票する時も待ち相手が要る(更新と同じ。相手の無い待ちは人間に何も伝わらない)。
@@ -1407,9 +1423,9 @@ export function createTask(
     // 空文字を明示した時は名指しなし(共有プール)。省略した時だけ既定値を使う
     assigneeId:
       input.assigneeId !== undefined
-        ? input.assigneeId.trim().replace(/^ai:/, "") || null
-        : input.assigneeType === "ai" && actor.startsWith("ai:") && actor !== "ai:unknown"
-          ? actor.slice(3)
+        ? assigneeName(input.assigneeId)
+        : input.assigneeType === "ai"
+          ? creatorAsAssignee(actor)
           : null,
     waitingFor: input.waitingFor || null,
     sortOrder: input.sortOrder ?? null,
@@ -1679,7 +1695,7 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
   }
   const assigneeChanged =
     (patch.assigneeType !== undefined && patch.assigneeType !== existing.assigneeType) ||
-    (patch.assigneeId !== undefined && (patch.assigneeId.trim().replace(/^ai:/, "") || null) !== existing.assigneeId);
+    (patch.assigneeId !== undefined && assigneeName(patch.assigneeId) !== existing.assigneeId);
   if (assigneeChanged && humanOwns(existing, "assignee")) {
     throw new ValidationError(`人間が決めた担当は変えられません。担当を変えたい時は ask_human で提案してください(人間に戻す時は options に「${TAKE_BACK_OPTION}」を入れる。人間が選ぶと台帳が担当を人間に戻します)`);
   }
@@ -1762,6 +1778,8 @@ export function updateTask(
   const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
   if (!existing) return null;
   const patch = parseTaskFields(rawPatch);
+  // 前から名指しになっている物は、ほかの欄を直せるようにそのまま通す
+  if (patch.assigneeId !== undefined && actor !== SYSTEM_ACTOR && assigneeName(patch.assigneeId) !== existing.assigneeId) assertReadsTasks(assigneeName(patch.assigneeId));
   // AI のモデルと effort(#1061)。決めるのは人間だけ。書き込みの前に確かめる
   const run = checkAiRun(patch, actor);
   // 人間が自分で作業中にしたタスクから手伝いのAIが status=todo で手を引く時は、占有だけ外す
@@ -1936,7 +1954,7 @@ export function updateTask(
     }
   }
   if (patch.assigneeId !== undefined) {
-    assign("assigneeId", patch.assigneeId.trim().replace(/^ai:/, "") || null);
+    assign("assigneeId", assigneeName(patch.assigneeId));
   }
   // 人間担当→AI担当に切り替えたとき担当AIが空なら、起票したAIを既定にする。
   // (AIが人間宛に出した日課カードを「AIに戻す」操作で共有プールへ落ちるのを防ぐ。
@@ -1947,10 +1965,9 @@ export function updateTask(
     // 空文字を明示した時は名指しなし(共有プール)。起票と同じく、省略した時だけ既定値を使う
     patch.assigneeId === undefined &&
     !existing.assigneeId &&
-    existing.createdBy.startsWith("ai:") &&
-    existing.createdBy !== "ai:unknown"
+    creatorAsAssignee(existing.createdBy)
   ) {
-    assign("assigneeId", existing.createdBy.slice(3));
+    assign("assigneeId", creatorAsAssignee(existing.createdBy));
   }
 
   // 状態遷移の副作用(完了の記録・占有・質問の後始末など)は lib/transitions.ts で一元的に決める
