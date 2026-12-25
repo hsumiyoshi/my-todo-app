@@ -115,7 +115,7 @@ test("要点: 記録庫に渡す週の要点は月曜から。金額と長い番
   assert.throws(() => addDigest({ kind: "share", period_start: WEEK, text: "あ".repeat(MAX_LEN.share + 1) }, "ai:claude-code:voice"), /1000字まで/);
   assert.ok(addDigest({ kind: "week", period_start: WEEK, text: "あ".repeat(MAX_LEN.share + 1) }, "ai:claude-code:voice"), "1週の振り返りは長く書ける");
 
-  addDigest({ kind: "day", period_start: WEEK, text: "月曜のまとめ" }, "ai:claude-code:voice");
+  addDigest({ kind: "day", period_start: WEEK, text: "月曜のまとめ\n(タスク無し)の行は無し" }, "ai:claude-code:voice");
   const body = "仕事の相手と、展示会の準備の話が多かった。\n#1203 を作った。";
   const saved = addDigest({ kind: "share", period_start: WEEK, text: body }, "ai:claude-code:voice");
   assert.equal(saved.periodEnd, "2031-07-13");
@@ -127,7 +127,7 @@ test("要点: 記録庫に渡す週の要点は月曜から。金額と長い番
   );
   const ctx = digestContext("share", WEEK);
   assert.equal(ctx.periodEnd, "2031-07-13");
-  assert.deepEqual(ctx.dayDigests.map((d) => d.text), ["月曜のまとめ"], "その週の1日のまとめも材料にする");
+  assert.deepEqual(ctx.dayDigests.map((d) => d.text), ["月曜のまとめ\n(タスク無し)の行は無し"], "その週の1日のまとめも材料にする");
   assert.equal(ctx.existing?.text, body);
 });
 

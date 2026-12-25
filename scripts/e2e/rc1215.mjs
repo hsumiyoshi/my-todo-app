@@ -57,6 +57,14 @@ try {
   });
   await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: yesterday, text: DIGEST });
 
+  // 0. 印も「行は無し」の1行も無いまとめは断る(#1716)。「行は無し」は人間の画面に出さない
+  const refused = await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: yesterday, text: "印の無いまとめ" }).then(() => "", (e) => e.message);
+  check("0. 印の無いまとめは断り、書き直し方を返す", refused.includes("行の頭に「(タスク無し)」"), refused.slice(0, 80));
+  await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: yesterday, text: "午前に段取りを話した\n(タスク無し)の行は無し" });
+  const shown = await (await fetch(`${B}/api/recall`, { headers: { Cookie: cookie } })).json();
+  check("0. 「行は無し」の1行は、きのうの会話に出さない", JSON.stringify(shown).includes("午前に段取りを話した") && !JSON.stringify(shown).includes("行は無し"), JSON.stringify(shown).slice(0, 120));
+  await mcp("claude-code:voice", "voice_add_digest", { kind: "day", period_start: yesterday, text: DIGEST });
+
   // 1. 初めて開いた時は、まとめがそのまま出る
   await home(p);
   await card.waitFor({ timeout: 10_000 });

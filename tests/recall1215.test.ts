@@ -18,7 +18,8 @@ const reset = () => {
   getDb().run(sql`DELETE FROM day_recalls`);
   getVoiceDb().run(sql`DELETE FROM voice_digests`);
 };
-const digest = (kind: "day" | "week", start: string, text: string) => addDigest({ kind, period_start: start, text }, "ai:claude-code:voice", new Date("2031-05-20T00:00:00Z"));
+// 1日のまとめには、印か「行は無し」の1行が要る(#1716)。「行は無し」は人間に見せないので、札の文は text のまま
+const digest = (kind: "day" | "week", start: string, text: string) => addDigest({ kind, period_start: start, text: kind === "day" ? `${text}\n(タスク無し)の行は無し` : text }, "ai:claude-code:voice", new Date("2031-05-20T00:00:00Z"));
 
 test("きのうのまとめがある時だけ出す。会話の無い日・まとめがまだの時は出さない", () => {
   reset();

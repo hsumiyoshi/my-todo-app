@@ -1,6 +1,7 @@
 "use client";
 
 import { isWaitingOn } from "@/lib/place";
+import { tasklessError } from "@/lib/taskless";
 import { isReportPending } from "@/lib/transitions";
 import AsideControl from "./AsideControl";
 import ResumeNote from "./ResumeNote";
@@ -1792,6 +1793,9 @@ export default function TaskDetail({
               if (v === OTHER_AI) {
                 const typed = window.prompt("担当AIのセッション名(例: claude-code:haruki)", form.assigneeId)?.trim();
                 if (!typed) return;
+                // タスクを読まない AI は、変える前に断る(#1716)。保存で断ると「変えました」の後に誤りが出る
+                const refused = tasklessError(typed.replace(/^ai:/, ""));
+                if (refused) return window.alert(refused);
                 v = `ai:${typed}`;
               }
               // すぐには残さず、確かめる(#384。スマホの選択の輪を指がかすめただけで、AIの担当に変わって保存された)

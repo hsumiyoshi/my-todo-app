@@ -185,7 +185,7 @@ const taskFieldShapes = {
     .string()
     .optional()
     .describe(
-      "担当AIの識別子(例 claude-code:haruki)。空文字で解除。未指定でAI起票なら起票者自身、人間起票ならNULL=どのAIでも拾える共有プール"
+      "担当AIの識別子(例 claude-code:haruki)。空文字で解除。未指定でAI起票なら起票者自身、人間起票ならNULL=どのAIでも拾える共有プール。聞き取りAI など、タスクを読まないAIは断る(#1716)"
     ),
   waitingFor: z.string().optional().describe("誰(何)を待っているか。todo に入れると他者待ちになる(空文字で解く)"),
   parentId: z

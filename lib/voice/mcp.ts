@@ -5,6 +5,7 @@ import { addDigest, digestContext, getConversation, jstDay, markProcessed, pendi
 import { HANDOFF_MAX, MAX_LEN } from "./model";
 import { addHandoff, handoffsOf, readHandoffs } from "./handoff";
 import { lessonsFor } from "../aiChanges";
+import { DAY_DIGEST_RULES, NO_TASK_MARK, NO_TASK_NONE } from "./noTask";
 
 /**
  * 聞き取り(#398)の MCP の道具。区切れた会話の全文を読み、要約を残す。
@@ -134,7 +135,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
     "voice_digest_context",
     {
       description:
-        "1日のまとめ(kind=day、period_start はその日)・1週の振り返り(kind=week、period_start は月曜)・記録庫に渡す週の要点(kind=share、period_start は月曜。#1203)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある。kind=day では、その日の持ち場ごとの引き継ぎ(handoffs の business=事業AIへ・dev=開発AIへ)も返す。1日のまとめを書いたら、voice_add_handoff で引き継ぎも書く(#1202)。" +
+        "1日のまとめ(kind=day、period_start はその日)・1週の振り返り(kind=week、period_start は月曜)・記録庫に渡す週の要点(kind=share、period_start は月曜。#1203)を書く材料を読む。期間に始まった(録った)会話の題名・要約・Omi の題名と要約(omiTitle・omiOverview)と、週ならその週の1日のまとめを返す。全文は付けない(要る時は voice_get)。existing は、もう書いたまとめ。本体に録りためた会話は後から届くので、前の日のまとめを書き直す事がある。kind=day では、書き方の決まり(rules。まだタスクにしていない物の行に付ける印など。#1716)も返す。" +
         `読むだけのAI(#1422)は、期間の始まりが直近${VOICE_READ_DAYS}日の中にある物だけ読める。引き継ぎは付かない(自分宛ては voice_handoff で読む)。` + READER_NOTE,
       inputSchema: { kind: z.enum(["day", "week", "share"]), period_start: z.string() },
     },
@@ -142,9 +143,12 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
       try {
         const since = readable();
         const context = digestContext(kind, period_start, undefined, since);
-        // 1日のまとめには、その日の持ち場ごとの引き継ぎ(#1202 その2)も添える。書いた後に読み直せるように。
-        // 読むだけのAIには付けない(引き継ぎは、宛先の AI が自分宛ての分だけ読む)
-        return ok(kind === "day" && !since ? { ...context, handoffs: handoffsOf(context.periodStart) } : context);
+        // 読むだけのAIには、書き方も引き継ぎも付けない(引き継ぎは、宛先の AI が自分宛ての分だけ読む)
+        if (kind !== "day" || since) return ok(context);
+        // 書く AI は道具の説明を見ないので、書き方の決まりを返事に添える(#1716)。
+        // 持ち場ごとの引き継ぎ(#1202)は止めたので、前に書いた日の分だけ添える
+        const handoffs = handoffsOf(context.periodStart);
+        return ok({ rules: DAY_DIGEST_RULES, ...context, ...(handoffs.business || handoffs.dev ? { handoffs } : {}) });
       } catch (e) {
         return fail(e);
       }
@@ -157,6 +161,7 @@ export function registerVoiceTools(server: McpServer, ctx: Context) {
       description:
         `1日のまとめ・1週の振り返り・記録庫に渡す週の要点を残す。同じ期間のまとめは書き直す。` +
         `day と week は${MAX_LEN.digest}字まで。人間は聞き取りの画面の上で読む。金額・番号・パスワードは書き写さない。` +
+        `day は、まだタスクにしていない物を1つ1行にして、行の頭に「${NO_TASK_MARK}」と付ける。1つも無い日は、最後に「${NO_TASK_NONE}」と1行書く。どちらも無いと断る(#1716)。` +
         `share(記録庫に渡す週の要点。#1203)は、月曜に1週の振り返りと一緒に書く。3〜6行・${MAX_LEN.share}字まで。` +
         `よく出た話題・決まった事・出てきたやる事(タスクの番号)を書く。記録庫の週の集計に載り、どの AI も読む。` +
         `そのため、人の名前・取引先の名前・金額・番号・家族の言葉・本業(勤め先や案件)の話は書かない。` +
