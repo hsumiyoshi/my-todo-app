@@ -51,7 +51,7 @@ test("A: 「---」「***」「- - -」は区切り線。表の区切り行(|---|
   assert.equal(html("上\n---\n下"), "<p>上</p><hr/><p>下</p>");
   assert.equal(html("***"), "<hr/>");
   assert.equal(html("- - -"), "<hr/>", "箇条書きより先に区切り線として読む");
-  assert.match(html("| a | b |\n|---|---|\n| 1 | 2 |"), /<thead><tr><th>a<\/th><th>b<\/th><\/tr><\/thead>/);
+  assert.match(html("| a | b |\n|---|---|\n| 1 | 2 |"), /<thead><tr><th[^>]*>a<\/th><th[^>]*>b<\/th><\/tr><\/thead>/);
   assert.equal(html("--"), "<p>--</p>", "2つでは区切り線にしない");
 });
 

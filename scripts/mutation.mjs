@@ -4024,6 +4024,17 @@ const MUTANTS = [
   ["lib/tasks.ts", "if (input.assigneeId !== undefined && actor !== SYSTEM_ACTOR) assertReadsTasks", "if (input.assigneeId !== undefined) assertReadsTasks", "#1716: 日課の次の回まで断り、前の回を完了にできない"],
   ["lib/tasks.ts", " && actor !== SYSTEM_ACTOR && assigneeName(patch.assigneeId) !== existing.assigneeId) assertReadsTasks", " && actor !== SYSTEM_ACTOR) assertReadsTasks", "#1716: 前から名指しの物の、ほかの欄を直せない"],
   ["lib/tasks.ts", " && !isTaskless(createdBy.slice(3)) ? createdBy.slice(3) : null;", " ? createdBy.slice(3) : null;", "#1716: 聞き取りAI が作った物を、聞き取りAI の担当にする"],
+  ["lib/mdTable.ts", "if (need <= NOWRAP_EM) return", "if (false) return", "#1741: 短い列も折り返す(スマホで1文字ずつ縦に並ぶ)"],
+  ["lib/mdTable.ts", "if (count <= 3) return", "if (false) return", "#1741: 3列までの表の下限を、列の多い表と同じにする"],
+  ["lib/mdTable.ts", "Math.min(FLOOR_WIDE_EM, ", "Math.max(0, ", "#1741: 列の多い表で、長い文の列がどこまでも広がる"],
+  ["lib/mdTable.ts", '.replace(/\\*\\*|~~|`/g, "")', "", "#1741: 太字の記号まで幅に数え、短い列を長いと見る"],
+  ["lib/mdTable.ts", '.replace(/\\[([^\\]\\n]+)\\]\\([^)\\s]+\\)/g, "$1")', "", "#1741: リンクの先の長さまで幅に数える"],
+  ["lib/mdTable.ts", "? 1 : 0.6;", "? 1 : 1;", "#1741: 半角の字を、全角の幅に数える"],
+  ["lib/mdTable.ts", "Math.max(0, ...rows.map((r) => r.length))", "rows[0]?.length ?? 0", "#1741: 1行目より欄の多い行で落ちる"],
+  ["components/CommentBody.tsx", 'const head = first && first.some((c) => c !== "") ? first : null;', "const head = first;", "#1741: 何も書いていない見出しの行を出す"],
+  ["components/CommentBody.tsx", "!isRule(r) && !(first && ri === 0)", "!isRule(r) && !(head && ri === 0)", "#1741: 空の見出しの行が、表の中身に混ざる"],
+  ["components/CommentBody.tsx", 'className: nowrap ? "md-nw" : undefined,', "className: undefined,", "#1741: 短い列に、折り返さない印を付けない"],
+  ["components/CommentBody.tsx", "style: floorEm !== null ? { minWidth: `${floorEm}em` } : undefined,", "style: undefined,", "#1741: 長い文の列に、下限の幅を付けない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

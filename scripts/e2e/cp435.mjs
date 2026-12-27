@@ -37,7 +37,7 @@ const errors = [];
 p.on("pageerror", (e) => errors.push(String(e)));
 
 await p.goto(`${B}/tasks/${task.id}`);
-const button = p.locator(".modal-head .consult-copy");
+const button = p.locator(".modal-head .consult-copy:not(.ask-secretary)");
 await button.waitFor({ timeout: 10_000 });
 // サブタスクを読み込んでから押す(読み込み前に押すと、サブタスクの無い文になる)
 await p.locator(".subtask-row", { hasText: "CP435 B社に電話" }).waitFor({ timeout: 10_000 });
