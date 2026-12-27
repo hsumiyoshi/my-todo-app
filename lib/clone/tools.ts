@@ -22,7 +22,7 @@ import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
 import { OPTION_MAX } from "../reportDecisions";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
-import { JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "./chiefRules";
+import { CONSULT_QUESTION_MAX, STALL_AI_PART_MAX, STALL_PLANS, STALL_SHOWN, STALL_STEP_MAX, STALL_WHY_MAX } from "../chief/stallRules";
 import { TRIAGE_PER_RUN, TRIAGE_WHY_MAX } from "./triage";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
@@ -210,20 +210,48 @@ export const PROPOSE_ASKS = {
 };
 
 /**
- * 今の詰まりへの具体提案(#1348)を出す道具。この回の最後に1回だけ呼ぶ。アプリが判断の札にして、窓に出す
+ * 止まったタスクの朝の報告(#1754)を出す道具。この回の最後に1回だけ呼ぶ。アプリが確かめて、ホームの頭に出す
  */
-export const PROPOSE_NEXT = {
-  name: "propose_next",
-  description: `今の詰まりへの具体提案を1つ出す。「A がよいと思う。次は B」の形で、A(pick)・B(next)・訳(why)を書く。人間は窓の札で「そのとおり」か「違う」で答える。札は何も変えない。読み終えたら、この回の最後に1回だけ呼ぶ。`,
+export const PROPOSE_STALL = {
+  name: "propose_stall",
+  description: `きょう人間に聞く物を、多くて${STALL_SHOWN}件選び、1件ずつ、訳の見立て・案・5分の一歩・AI がする事を書く。人間はホームで「この案で進める」「返事を書く」「違う」のどれかで答える。あなたは何も変えない。読み終えたら、この回の最後に1回だけ呼ぶ。`,
   strict: true,
   input_schema: {
     type: "object" as const,
     properties: {
-      pick: { type: "string", description: `よいと思う進め方(${PROPOSE_PICK_MAX}字まで。1行)。例: 見積もりは A 社に絞る` },
-      next: { type: "string", description: `次の一手(${PROPOSE_NEXT_MAX}字まで。1行)。誰が何をするかが分かる形。例: 事業AI が A 社に問い合わせ文を下書きする` },
-      why: { type: "string", description: `訳(${JUDGE_WHY_MAX}字まで。1行)。元にしたやりたい事・決まり・コメントの場所を書く` },
+      items: {
+        type: "array",
+        description: `きょう聞く物(1〜${STALL_SHOWN}件。先に聞く物から)`,
+        items: {
+          type: "object",
+          properties: {
+            seq: { type: "integer", description: "【アプリ】の一覧のタスクの番号(#の後の数)" },
+            why: { type: "string", description: `止まっている訳の見立て(${STALL_WHY_MAX}字まで。1行)。日数や回数は画面に出るので、書かない。例: 相手に何を渡すかが決まっていない` },
+            plan: { type: "string", enum: [...STALL_PLANS], description: "案。go = 進める / split = 分ける(AI の分を切り出す) / merge = ほかのタスクに合流する / rest = 寝かせる(いつかへ下げる) / drop = やめる" },
+            step: { type: "string", description: `人間が5分でできる最初の一歩(${STALL_STEP_MAX}字まで。1行)。合流する時は、合流先に残す事。寝かせる・やめる時は、それでも進めたい時の一歩。例: 渡す資料を1つ選び、番号を返す` },
+            ai_part: { type: "string", description: `AI がする事(${STALL_AI_PART_MAX}字まで。1行)。調べ物・比べる・下書きまで。無ければ空の文字。split の時は必ず書く` },
+            ai_to: { type: "string", enum: ["business", "private", "dev", "none"], description: "AI がする事を頼む相手。business = 事業AI / private = プライベートAI / dev = 開発AI / none = AI がする事が無い" },
+            merge_into: { type: "integer", description: "merge の時、合流する先のタスクの番号。ほかの案では 0" },
+          },
+          required: ["seq", "why", "plan", "step", "ai_part", "ai_to", "merge_into"],
+          additionalProperties: false,
+        },
+      },
+      ask_more: {
+        type: "array",
+        description: "担当の AI の1回目の答えで足りない物だけ、もう1回聞く。答えは、次の朝の回で読める。無ければ空の配列",
+        items: {
+          type: "object",
+          properties: {
+            seq: { type: "integer", description: "一覧のタスクの番号" },
+            question: { type: "string", description: `聞く事を1つ(${CONSULT_QUESTION_MAX}字まで)` },
+          },
+          required: ["seq", "question"],
+          additionalProperties: false,
+        },
+      },
     },
-    required: ["pick", "next", "why"],
+    required: ["items", "ask_more"],
     additionalProperties: false,
   },
 };
@@ -254,13 +282,13 @@ export const ASKS_TOOLS = byName([
   GET_REFLECTIONS,
   PROPOSE_ASKS,
 ]);
-/** 今の詰まりへの提案の回の道具(読む道具 + propose_next。名前の順。#1348) */
-export const PROPOSE_TOOLS = byName([
+/** 止まったタスクの朝の報告の回の道具(読む道具 + propose_stall。名前の順。#1754) */
+export const STALL_TOOLS = byName([
   ...CHAT_TOOLS.filter((t) => (SHARED_READ_TOOLS as readonly string[]).includes(t.name)),
   GET_COMMENTS,
   GET_PLANS,
   GET_REFLECTIONS,
-  PROPOSE_NEXT,
+  PROPOSE_STALL,
 ]);
 /** 日付なしの仕分けの下書きを出す道具(#1485)。この回の最後に1回だけ呼ぶ */
 export const PROPOSE_TRIAGE = {

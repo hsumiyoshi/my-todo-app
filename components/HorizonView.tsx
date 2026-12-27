@@ -15,6 +15,7 @@ import { type RunningPlan } from "./PlansStrip";
 import TriagePanel from "./TriagePanel";
 import NightBand from "./NightBand";
 import WelcomeBack from "./WelcomeBack";
+import StallCard from "./StallCard";
 import RecallCard from "./RecallCard";
 import { PinStrip } from "./PinList";
 import { useHomeFold } from "./useHomeFold";
@@ -306,6 +307,8 @@ export default function HorizonView() {
       </div>
       {/* 夜の0時〜朝7時は、AI の報告と質問を朝まで預かる(#1748) */}
       <NightBand />
+      {/* 秘書の朝の報告(#1754)。止まっている物から、きょうあなたに聞く事。無い日は何も出さない */}
+      <StallCard />
       {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、一番上に1枚出す */}
       <WelcomeBack today={today} />
       {/* きのうの会話(#1215)。毎日思い出すための札。1度見た後は1行にたたむ */}

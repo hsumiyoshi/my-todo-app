@@ -15,8 +15,8 @@ export interface WeekDone {
   answers: number;
   /** あなたへの質問 */
   asks: number;
-  /** 今の詰まりをつついた */
-  nudges: number;
+  /** 朝の報告(#1754)で、あなたに聞いた物 */
+  stall: number;
   /** 窓に出した札(判断・振り分け・順番) */
   cards: number;
   /** 日付なしの仕分けの下書き */
@@ -31,7 +31,7 @@ export function weekDone(from: string, to: string): WeekDone {
     drafts: count(sql`SELECT count(*) AS n FROM clone_drafts WHERE created_at >= ${from} AND created_at < ${to}`),
     answers: count(sql`SELECT count(*) AS n FROM clone_answers WHERE at >= ${from} AND at < ${to}`),
     asks: count(sql`SELECT count(*) AS n FROM clone_asks WHERE created_at >= ${from} AND created_at < ${to}`),
-    nudges: count(sql`SELECT count(*) AS n FROM chief_nudges WHERE at >= ${from} AND at < ${to}`),
+    stall: count(sql`SELECT count(*) AS n FROM stall_items i JOIN stall_reports r ON r.id = i.report_id WHERE r.created_at >= ${from} AND r.created_at < ${to}`),
     cards: count(sql`SELECT count(*) AS n FROM chat_proposals WHERE kind IN ('judgment', 'route', 'order') AND created_at >= ${from} AND created_at < ${to}`),
     triage: count(sql`SELECT count(*) AS n FROM triage_drafts WHERE created_at >= ${from} AND created_at < ${to}`),
   };

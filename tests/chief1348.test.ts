@@ -1,62 +1,38 @@
 /**
- * #1348: 秘書長の作る順の3(振り分け・順番決め・催促)と、動画の3つの考え(今の詰まり・つつく・具体提案)。
- * 人間が質問621で決めた形: 今の詰まりは計画ごとに1つ(人間が1回押して決める)・つつくのは詰まりだけで24時間に1回まで・
- * 2回つついても動かなければ具体提案(秘書長の判断の札)・振り分けと順番の札(「秘書長が決めた」の印と「違う」)・
- * 10件のうち9件がそのままなら「任せますか」。
+ * #1348: 秘書長の作る順の3(振り分け・順番決め)と、計画ごとの今の詰まり。
+ * 人間が質問621で決めた形: 振り分けと順番の札(「秘書長が決めた」の印と「違う」)・10件のうち9件がそのままなら「任せますか」。
+ * 今の詰まりは計画ごとに1つ。#1754 から、選ぶのは秘書で、人間は「違う」か、ほかの段の「詰まりにする」を押す。
+ * つつき・具体提案は #1754 でやめ、朝の報告に替えた(tests/stall1754.test.ts)。
  * Claude API は偽のモデル(受付は setChatModelForTest、クローンは setCloneModelForTest)で受ける。本物には送らない
  */
 import "./setup";
-import { mock, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { addComment, createTask, getTask, humanAwaitsReply, updateTask, ValidationError, type Task } from "../lib/tasks";
-import { askQuestion } from "../lib/questions";
-import { sessionView } from "../lib/aiView";
+import { addComment, createTask, getTask, updateTask, ValidationError } from "../lib/tasks";
 import { setPrerequisites } from "../lib/deps";
-import { ASIDE_MORNING_HOUR, setAside } from "../lib/aside";
 import { runningPlans, type RunningPlan } from "../lib/plans";
 import { buildBriefing } from "../lib/briefing";
-import { suggest } from "../lib/todayThree";
 import { CHAT_TOOLS } from "../lib/chat/tools";
 import { CHAT_SYSTEM } from "../lib/chat/prompt";
 import { runChatTurn, setChatModelForTest, type ChatEvent, type ModelCall, type ModelReply } from "../lib/chat/turn";
-import { chatView, conversationForTurn, dismissProposal, takeDecisions, taskFromProposal, type ChatItem } from "../lib/chat/store";
+import { chatView, dismissProposal, takeDecisions, taskFromProposal, type ChatItem } from "../lib/chat/store";
 import { runReceptionTool } from "../lib/chat/chief";
 import { listNotes } from "../lib/clone/store";
-import { setCloneModelForTest, startButtonRun, proposeDue } from "../lib/clone/run";
-import { CLONE_PROPOSE_SYSTEM } from "../lib/clone/prompt";
-import { PROPOSE_NEXT, PROPOSE_TOOLS } from "../lib/clone/tools";
-import { CHIEF_ACTOR, CHIEF_WHY_MAX, ORDER_ITEMS_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "../lib/clone/chiefRules";
+import { setCloneModelForTest } from "../lib/clone/run";
+import { CHIEF_ACTOR, CHIEF_WHY_MAX, ORDER_ITEMS_MAX } from "../lib/clone/chiefRules";
 import { cloneState } from "../lib/clone/state";
 import {
   activeBottlenecks,
-  bottleneckCandidate,
   bottleneckOfTask,
   clearBottleneck,
   getBottleneck,
-  movedSince,
-  ownerOf,
   resolveFinished,
   setBottleneck,
 } from "../lib/chief/bottleneck";
-import {
-  DUE_SOON_DAYS,
-  humanNudgeLine,
-  markNudgeWrong,
-  missingOf,
-  NUDGE_IDLE_MS,
-  NUDGE_MAX_UNANSWERED,
-  NUDGE_SPACING_MS,
-  nudgeCounts,
-  nudgeHold,
-  nudgesOf,
-  planTaskIds,
-  runChiefNudges,
-  unansweredNudges,
-} from "../lib/chief/nudge";
-import { familyMatter, modelTargets, PROPOSE_AFTER_NUDGES, proposeFamilyCards, proposeTargets, proposeWhat } from "../lib/chief/propose";
+import { familyMatter } from "../lib/chief/family";
 import {
   applyChiefCard,
   CHIEF_OFFER_USED,
@@ -71,15 +47,11 @@ import {
 } from "../lib/chief/cards";
 import { bottlenecksForAi, plansWithChief } from "../lib/chief/view";
 import { chiefLog } from "../lib/chief/log";
-import { runChiefHourly } from "../lib/chief/hourly";
-import { bottleneckReasons } from "../lib/three/overview";
 import { aiFamilyRoot } from "../lib/aliases";
 import { POST as proposalPost } from "../app/api/chat/proposals/[id]/route";
 import { POST as bottleneckPost } from "../app/api/chief/bottleneck/route";
 import { POST as kindsPost } from "../app/api/chief/kinds/route";
-import { POST as nudgePost } from "../app/api/chief/nudges/[id]/route";
 import { GET as plansGet } from "../app/api/plans/route";
-import { POST as runPost } from "../app/api/clone/run/route";
 
 const BIZ = "claude-code:haruki";
 const DEV = "claude-code:app-dev";
@@ -101,11 +73,10 @@ function fake(handler: (p: Sent, i: number) => ModelReply): { call: ModelCall; s
   };
   return { call, sent };
 }
-const firstText = (p: Sent) => p.messages[0].content[0].text ?? "";
 
 function reset() {
   const db = getDb();
-  for (const t of ["chat_messages", "chat_proposals", "chat_conversations", "chat_usage", "clone_runs", "clone_kinds", "clone_notes", "clone_wants", "chief_bottlenecks", "chief_nudges", "ai_aside"])
+  for (const t of ["chat_messages", "chat_proposals", "chat_conversations", "chat_usage", "clone_runs", "clone_kinds", "clone_notes", "clone_wants", "chief_bottlenecks", "stall_items", "stall_reports", "ai_aside"])
     db.run(sql.raw(`DELETE FROM ${t}`));
   db.run(sql`UPDATE tasks SET status = 'archived' WHERE status <> 'archived'`);
   setChatModelForTest(null);
@@ -146,15 +117,6 @@ const lastCard = <K extends ChatItem["kind"]>(kind: K) => items().filter((i): i 
 
 const T0 = Date.now();
 const at = (h: number) => new Date(T0 + h * 3_600_000);
-/** その時刻に起きた事にして動かす(人間と AI の書き込みの時刻を、つついた後にする) */
-function later<T>(h: number, fn: () => T): T {
-  mock.timers.enable({ apis: ["Date"], now: at(h) });
-  try {
-    return fn();
-  } finally {
-    mock.timers.reset();
-  }
-}
 let n = 0;
 
 /** 題名の頭の【名前】の計画を作る。段は作った順 */
@@ -179,15 +141,13 @@ function makePlan(steps: { title: string; ai?: string | null; status?: string; p
   const plan = () => runningPlans().find((p) => p.key === `label:${label}`)!;
   return { key: `label:${label}`, label, tasks, plan };
 }
-const count = (t: string) => getDb().get<{ n: number }>(sql.raw(`SELECT count(*) AS n FROM ${t}`))!.n;
 
 // ---- 表と道具 ----
 
-test("表の形: 今の詰まり(計画ごとに active は1つ)と、つついた記録", () => {
+test("表の形: 今の詰まり(計画ごとに active は1つ)。選んだ人と訳の欄。つつきの表は無い", () => {
   reset();
   const cols = (t: string) => getDb().all<{ name: string }>(sql.raw(`PRAGMA table_info(${t})`)).map((c) => c.name);
-  for (const c of ["id", "plan_key", "plan_title", "task_id", "status", "set_at", "ended_at", "quiet_at"]) assert.ok(cols("chief_bottlenecks").includes(c), c);
-  for (const c of ["id", "bottleneck_id", "task_id", "owner", "line", "missing", "at", "wrong_at"]) assert.ok(cols("chief_nudges").includes(c), c);
+  for (const c of ["id", "plan_key", "plan_title", "task_id", "status", "set_at", "ended_at", "set_by", "why"]) assert.ok(cols("chief_bottlenecks").includes(c), c);
   getDb().run(sql`INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, set_at) VALUES ('label:X', 'X', 't1', '2026-12-11')`);
   assert.throws(() => getDb().run(sql`INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, set_at) VALUES ('label:X', 'X', 't2', '2026-12-11')`), "同じ計画に active は2つ置けない");
   getDb().run(sql`INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, status, set_at) VALUES ('label:X', 'X', 't3', 'cleared', '2026-12-11')`);
@@ -215,42 +175,13 @@ test("受付の道具: 振り分けと順番の札を足しても、名前の順
     "人間が担当を決めた物と、人間の Todo は渡さない",
     "人間の担当のタスクは入れない",
     "札には「秘書が決めた」の印が付く",
-    "決める・外すのは人間だけ",
     "あなたは、反映の許可・送る・払う・予約・消す・片付けをしない。報告を選ばない。人間の担当のタスクを変えない",
   ])
     assert.ok(CHAT_SYSTEM.includes(s), s);
-  assert.ok(!/haruki|ハルキ/i.test(CHAT_SYSTEM + JSON.stringify(CHAT_TOOLS) + CLONE_PROPOSE_SYSTEM));
-  // 提案の回: 読む道具と propose_next(名前の順)。決まり文に、本人だけ・家族・しない事
-  assert.ok(PROPOSE_TOOLS.some((t) => t.name === "propose_next"));
-  assert.ok(!PROPOSE_TOOLS.some((t) => t.name === "propose_task" || t.name === "propose_route"), "書く道具は渡さない");
-  assert.deepEqual(PROPOSE_NEXT.input_schema.required, ["pick", "next", "why"]);
-  for (const s of ["pick は「家族に聞く」にする", "本人だけの事", "propose_next を1回だけ呼んで終わる", "本番に出す許可・送る・払う・予約・消す・片付けを、あなたがするとは書かない"])
-    assert.ok(CLONE_PROPOSE_SYSTEM.includes(s), s);
-  assert.equal(PROPOSE_PICK_MAX + "。次は ".length + PROPOSE_NEXT_MAX <= 120, true, "札の選ぶ物(120字)に収まる");
+  assert.ok(!/haruki|ハルキ/i.test(CHAT_SYSTEM + JSON.stringify(CHAT_TOOLS)));
 });
 
 // ---- 今の詰まり ----
-
-test("詰まりの候補: ほかの段が前提で待つ段(自分の前提が済んだ物を先に)。無ければ止まっている段の最初。どちらも無ければ無い", () => {
-  reset();
-  const p = makePlan([{ title: "仕様を決める" }, { title: "作る" }, { title: "出す" }]);
-  const [a, b, c] = p.tasks;
-  setPrerequisites(b.id, [a.id], "human");
-  setPrerequisites(c.id, [b.id], "human");
-  assert.equal(bottleneckCandidate(p.plan())!.id, a.id, "前提で待たれていて、自分の前提が済んだ段");
-  assert.equal(bottleneckCandidate(p.plan(), a.id)!.id, b.id, "外した段の次は、待たれている段");
-  // 前提の無い計画: 止まっている段(他者待ち)
-  const q = makePlan([{ title: "見積もりを取る" }, { title: "返事を待つ" }]);
-  updateTask(q.tasks[1].id, { waitingFor: "工務店" }, "human");
-  assert.equal(bottleneckCandidate(q.plan())!.id, q.tasks[1].id);
-  const r = makePlan([{ title: "読む" }, { title: "書く" }]);
-  assert.equal(bottleneckCandidate(r.plan()), null);
-  // 待たれている段が自分も前提を待つ時は、その前提の段(自分の前提が済んだ物)を先にする
-  const s = makePlan([{ title: "作る" }, { title: "仕様を決める" }, { title: "出す" }]);
-  setPrerequisites(s.tasks[0].id, [s.tasks[1].id], "human");
-  setPrerequisites(s.tasks[2].id, [s.tasks[0].id], "human");
-  assert.equal(bottleneckCandidate(s.plan())!.id, s.tasks[1].id, "段の順では「作る」が先でも、前提の済んだ「仕様を決める」");
-});
 
 test("詰まりを決める・外すのは人間だけ(AI の鍵は 403)。決め直すと前の物を外す。済んだ段は選べない", async () => {
   reset();
@@ -270,49 +201,39 @@ test("詰まりを決める・外すのは人間だけ(AI の鍵は 403)。決�
     await post({ action: "set", plan: p.key, task: b.id });
     assert.equal(getBottleneck(first.id)!.status, "cleared");
     assert.equal(bottleneckOfTask(b.id)!.planKey, p.key);
+    assert.equal(bottleneckOfTask(b.id)!.setBy, "human");
+    const activeId = bottleneckOfTask(b.id)!.id;
     assert.equal((await post({ action: "set", plan: p.key, task: c.id })).status, 400, "済んだ段は選べない");
     assert.equal((await post({ action: "set", plan: "label:無い計画", task: a.id })).status, 400);
-    assert.equal((await post({ action: "clear", plan: p.key }, true)).status, 403);
-    assert.equal((await post({ action: "clear", plan: p.key })).status, 200);
+    assert.equal((await post({ action: "wrong", plan: p.key }, true)).status, 403);
+    assert.equal((await post({ action: "wrong", plan: p.key })).status, 200);
+    assert.equal(getBottleneck(activeId)!.status, "wrong");
     assert.equal(activeBottlenecks().length, 0);
-    assert.equal((await post({ action: "clear", plan: p.key })).status, 400, "無い物は外せない");
+    assert.equal((await post({ action: "wrong", plan: p.key })).status, 400, "無い物は外せない");
+    assert.equal((await post({ action: "clear", plan: p.key })).status, 400, "前の言葉は受けない");
     assert.equal((await post({ action: "nope", plan: p.key })).status, 400);
   });
   throwsWith(() => setBottleneck(p.key, "無いタスク"), /計画の段ではありません/);
 });
 
-test("解けたか: 詰まりのタスクが済んだ・片付いたら resolved にし、次の候補を「解けました」と出す。人間が外した計画には候補を出さない", async () => {
+test("解けたか: 詰まりのタスクが済んだ・片付いたら resolved にし、7日の間「解けました」と出す", () => {
   reset();
-  const p = makePlan([{ title: "A" }, { title: "B" }, { title: "C" }, { title: "D" }]);
-  const [a, b, c, d] = p.tasks;
-  setPrerequisites(b.id, [a.id], "human");
-  setPrerequisites(c.id, [b.id], "human");
-  let row = plansWithChief([p.plan()]).at(0)!.chief;
-  assert.equal(row.bottleneck, null);
-  assert.equal(row.candidate!.id, a.id, "決める前は候補");
+  const p = makePlan([{ title: "A" }, { title: "B" }, { title: "C" }]);
+  const [a, b] = p.tasks;
+  assert.deepEqual(plansWithChief([p.plan()]).at(0)!.chief, { bottleneck: null, resolved: null });
   const neck = setBottleneck(p.key, a.id);
-  row = plansWithChief([p.plan()]).at(0)!.chief;
-  assert.equal(row.bottleneck!.taskId, a.id);
-  assert.equal(row.candidate, null, "決めている間は候補を出さない");
+  const shown = plansWithChief([p.plan()]).at(0)!.chief;
+  assert.deepEqual([shown.bottleneck!.taskId, shown.bottleneck!.setBy, shown.bottleneck!.why, shown.resolved], [a.id, "human", null, null]);
   updateTask(a.id, { status: "done" }, "human");
   assert.equal(resolveFinished(), 1);
   assert.equal(getBottleneck(neck.id)!.status, "resolved");
-  row = plansWithChief([p.plan()]).at(0)!.chief;
-  assert.equal(row.bottleneck, null);
-  assert.equal(row.resolved!.seq, a.seq, "前の詰まりが解けた事を出す");
-  assert.equal(row.candidate!.id, b.id, "次の候補");
+  assert.deepEqual(plansWithChief([p.plan()]).at(0)!.chief, { bottleneck: null, resolved: { seq: a.seq, title: a.title } });
+  assert.equal(plansWithChief([p.plan()], at(24 * 8)).at(0)!.chief.resolved, null, "8日たつと出さない");
   // 片付けても解ける
   setBottleneck(p.key, b.id);
   updateTask(b.id, { status: "archived" }, "human");
   resolveFinished();
   assert.equal(activeBottlenecks().length, 0);
-  // 人間が外したら、候補は出さない(段の一覧の「詰まりにする」で、また決められる)
-  setBottleneck(p.key, c.id);
-  updateTask(d.id, { waitingFor: "工務店" }, "human");
-  assert.equal(bottleneckCandidate(p.plan(), c.id)!.id, d.id, "外した後も、候補になる段はある");
-  clearBottleneck(p.key);
-  row = plansWithChief([p.plan()]).at(0)!.chief;
-  assert.deepEqual([row.bottleneck, row.candidate], [null, null]);
 });
 
 test("計画の口(GET /api/plans): 計画ごとに chief を返す。AI の鍵でも読める(決めるのは人間だけ)", async () => {
@@ -327,7 +248,7 @@ test("計画の口(GET /api/plans): 計画ごとに chief を返す。AI の鍵�
   });
 });
 
-test("AI が読む: get_briefing の1行・start_session の自分の担当の詰まり(つついた回数つき)。ほかの AI の詰まりは載せない", () => {
+test("AI が読む: get_briefing の1行・start_session の自分の担当の詰まり(秘書が選んだ物は訳つき)。ほかの AI の詰まりは載せない", () => {
   reset();
   const p = makePlan([{ title: "事業の段", ai: BIZ }, { title: "開発の段", ai: DEV }]);
   setBottleneck(p.key, p.tasks[0].id, at(0));
@@ -336,310 +257,12 @@ test("AI が読む: get_briefing の1行・start_session の自分の担当の�
   assert.deepEqual(bottlenecksForAi(`ai:${BIZ}`, aiFamilyRoot), [{ seq: p.tasks[0].seq, title: p.tasks[0].title, plan: p.label }]);
   assert.deepEqual(bottlenecksForAi(`ai:${BIZ}-work`, aiFamilyRoot).length, 1, "作業用の子は受付の親に数える");
   assert.deepEqual(bottlenecksForAi(`ai:${DEV}`, aiFamilyRoot), []);
-  runChiefNudges(at(25));
-  assert.equal(bottlenecksForAi(`ai:${BIZ}`, aiFamilyRoot)[0].asked, 1);
+  getDb().run(sql`UPDATE chief_bottlenecks SET set_by = 'chief', why = '後ろで3件が待つ' WHERE status = 'active'`);
+  assert.equal(bottlenecksForAi(`ai:${BIZ}`, aiFamilyRoot)[0].why, "後ろで3件が待つ");
+  assert.ok(buildBriefing(p.tasks[0].id)!.markdown.includes("の今の詰まりです(秘書が選んだ。後ろで3件が待つ)"));
   // 秘書長のコメントは、人間のコメントではないと書いて渡す
-  assert.ok(buildBriefing(p.tasks[0].id)!.markdown.includes("### [秘書(人間のコメントではない。聞かれた事は add_comment で返す)]"));
-});
-
-// ---- つつく ----
-
-test("つつく(AI の番): 24時間動かないと、秘書長がタスクにコメント(actor chief)。人間のコメントにも AI の返事にも数えない。24時間に1回まで", () => {
-  reset();
-  const p = makePlan([{ title: "調べる", ai: BIZ, due: at(24).toLocaleDateString("sv-SE") }, { title: "まとめる" }]);
-  const t = p.tasks[0];
-  const b = setBottleneck(p.key, t.id, at(0));
-  assert.equal(runChiefNudges(at(23)).length, 0, "決めてから24時間は、つつかない");
-  assert.equal(nudgeHold(b, getTask(t.id), [t.id], at(23)), "24時間の内に動いた");
-  // つついた時刻に書いた事にする(秘書長のコメントの時刻を、つついた時刻にそろえる)
-  const done = later(25, () => runChiefNudges(at(25)));
-  assert.equal(done.length, 1);
-  assert.equal(done[0].owner, "ai");
-  assert.deepEqual(done[0].missing, ["due", "acceptance"], "期限が2日の内・終わりの条件が無い");
-  assert.ok(done[0].line.startsWith("止まって 1日・期限"), done[0].line);
-  const c = getDb().get<{ actor: string; detail: string }>(sql`SELECT actor, detail FROM activity_log WHERE task_id = ${t.id} AND action = 'comment' ORDER BY id DESC LIMIT 1`)!;
-  assert.equal(c.actor, CHIEF_ACTOR);
-  const d = JSON.parse(c.detail) as { text: string; kind: string; chief: boolean };
-  assert.deepEqual([d.kind, d.chief], ["note", true]);
-  assert.ok(d.text.startsWith("秘書より(人間のコメントではありません)"), d.text);
-  assert.ok(d.text.includes(`#${t.seq}「${t.title}」は、計画「${p.label}」の今の詰まりです`));
-  assert.ok(d.text.includes("足りない物: 期限") && d.text.includes("終わりの条件が無い"));
-  assert.equal(humanNudgeLine(b, getTask(t.id), at(25)), null, "AI の番では、人間の1行を出さない");
-  // 人間のコメントに数えない(AI の返事待ちにも、通知の元にもしない)
-  assert.equal(humanAwaitsReply(t.id), false);
-  assert.ok(!sessionView(`ai:${BIZ}`).buckets.needsResponse.some((v) => v.id === t.id), "返信待ちの欄に出さない");
-  // 24時間に1回まで
-  assert.equal(runChiefNudges(at(30)).length, 0);
-  assert.equal(later(50, () => runChiefNudges(at(50))).length, 1, "24時間たてば、もう一度");
-  assert.equal(unansweredNudges(b).length, 2, "秘書長のコメントは、動いた事に数えない");
-  // AI が返すと(動くと)、答えの無いつつきは0に戻る
-  later(50.5, () => addComment(t.id, "明日、A 社に聞きます", `ai:${BIZ}`));
-  assert.equal(unansweredNudges(b).length, 0);
-  assert.equal(nudgeHold(b, getTask(t.id), [t.id], at(51)), "24時間の内につついた");
-  assert.equal(NUDGE_SPACING_MS, 24 * 3_600_000);
-  assert.equal(NUDGE_IDLE_MS, 24 * 3_600_000);
-  // 前から動いていないタスクでも、詰まりに決めてから24時間はつつかない(決めた時刻から数える)
-  const old = makePlan([{ title: "古い段", ai: BIZ }, { title: "次" }]);
-  const ob = setBottleneck(old.key, old.tasks[0].id, at(200));
-  assert.equal(movedSince(ob), at(200).toISOString());
-  assert.equal(nudgeHold(ob, getTask(old.tasks[0].id), [], at(210)), "24時間の内に動いた");
-  // 通知は送らない(通知の記録が増えない)
-  assert.equal(count("push_pending"), 0);
-});
-
-test("つつく(人間の番): 通知もコメントも出さず、計画の行と今日の3つに「止まって N日・資料が無い」の1行を出す", () => {
-  reset();
-  const p = makePlan([{ title: "書類を集める" }, { title: "出す" }]);
-  const t = p.tasks[0];
-  const b = setBottleneck(p.key, t.id, at(0));
-  const comments = () => getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM activity_log WHERE task_id = ${t.id} AND action = 'comment'`)!.n;
-  const before = comments();
-  assert.equal(humanNudgeLine(b, getTask(t.id), at(1)), null, "つつく前は出さない");
-  const done = runChiefNudges(at(49));
-  assert.equal(done[0].owner, "human");
-  assert.equal(comments(), before, "人間の番ではコメントを書かない");
-  assert.deepEqual(done[0].missing, ["material"]);
-  assert.equal(done[0].line, "止まって 2日・資料が無い");
-  assert.equal(humanNudgeLine(b, getTask(t.id), at(49)), "止まって 2日・資料が無い");
-  // 今日の3つ: 今の詰まりを先に、つつきの1行を理由に
-  assert.equal(bottleneckReasons(at(49))[t.id], "今の詰まり・止まって 2日・資料が無い");
-  const three = suggest(
-    [
-      { id: "x", seq: 1, title: "締切の物", status: "todo", assigneeType: "human", waitingFor: null, dueDate: "2000-01-01", scheduledDate: null, timeBlockStart: null, priority: null, createdAt: "2026-01-01" },
-      { id: t.id, seq: t.seq, title: t.title, status: "todo", assigneeType: "human", waitingFor: null, dueDate: null, scheduledDate: null, timeBlockStart: null, priority: null, createdAt: "2026-01-02" },
-    ],
-    { date: "2026-12-11", leftover: [], weekGoals: [], dumps: [], categoryOf: () => null, bottlenecks: { [t.id]: "今の詰まり" } }
-  );
-  assert.deepEqual([three.picks[0].taskId, three.picks[0].reason], [t.id, "今の詰まり"], "締切の物より先");
-  // 資料(手順・リンク)があれば、資料は足りている
-  later(49.5, () => updateTask(t.id, { steps: ["役所で住民票を取る"] }, "human"));
-  assert.deepEqual(missingOf(getTask(t.id)!).map((m) => m.key), []);
-  // 人間が動いたら、1行は消える
-  assert.equal(humanNudgeLine(b, getTask(t.id), at(50)), null);
-  // AI の質問に答えるのを待つ AI の段は、人間の番
-  assert.equal(ownerOf({ status: "waiting", assigneeType: "ai" }), "human");
-  assert.equal(ownerOf({ status: "doing", assigneeType: "ai", reportedAt: "x" }), "human");
-  assert.equal(ownerOf({ status: "todo", assigneeType: "ai" }), "ai");
-  assert.equal(ownerOf({ status: "backlog", assigneeType: "ai" }), "human", "AI へ出していない物は、人間が出す番");
-  assert.equal(ownerOf({ status: "inbox", assigneeType: "ai" }), "human");
-  assert.equal(ownerOf({ status: "doing", assigneeType: "human" }), "human");
-  assert.equal(DUE_SOON_DAYS, 2);
-  // 期限: 過ぎた・2日の内は入れる。3日先は入れない。期限が無ければ予定日で見る
-  const base = { id: "x", assigneeType: "ai", steps: [], links: [], acceptance: "済んだら報告", scheduledDate: null };
-  assert.deepEqual(missingOf({ ...base, dueDate: "2026-12-13" }, "2026-12-11").map((m) => m.label), ["期限 12/13"]);
-  assert.deepEqual(missingOf({ ...base, dueDate: "2026-12-14" }, "2026-12-11"), []);
-  assert.deepEqual(missingOf({ ...base, dueDate: "2026-12-10" }, "2026-12-11").map((m) => m.label), ["期限 12/10 を過ぎた"]);
-  assert.deepEqual(missingOf({ ...base, dueDate: null, scheduledDate: "2026-12-12" }, "2026-12-11").map((m) => m.label), ["予定日 12/12"]);
-});
-
-test("つつかない時: 趣味の計画(#1339。段の1つでも)・他者待ち・「あとで」・待ちにした・本人だけの質問・「違う」と言われた詰まり", () => {
-  reset();
-  const plans: { key: string; t: Task; why: string }[] = [];
-  const hobby = makePlan([{ title: "模型を作る", project: "hobby" }, { title: "塗る" }]);
-  plans.push({ key: hobby.key, t: hobby.tasks[0], why: "趣味の計画(#1339)" });
-  const hobbySib = makePlan([{ title: "道具を選ぶ" }, { title: "組む", project: "hobby" }]);
-  plans.push({ key: hobbySib.key, t: hobbySib.tasks[0], why: "趣味の計画(#1339)" });
-  const waiting = makePlan([{ title: "返事を待つ" }, { title: "決める" }]);
-  updateTask(waiting.tasks[0].id, { waitingFor: "管理会社" }, "human");
-  plans.push({ key: waiting.key, t: waiting.tasks[0], why: "他者待ち" });
-  const aside = makePlan([{ title: "あとで見る", ai: BIZ, status: "doing" }, { title: "次" }]);
-  plans.push({ key: aside.key, t: aside.tasks[0], why: "「あとで」にしまってある" });
-  const pre = makePlan([{ title: "前提を待つ" }, { title: "次" }]);
-  const proc = createTask({ title: "手続きが済む", status: "todo" }, "human");
-  setPrerequisites(pre.tasks[0].id, [proc.id], "human");
-  plans.push({ key: pre.key, t: pre.tasks[0], why: "待ちにしてある(前提が済んでいない)" });
-  const only = makePlan([{ title: "本人が決める", ai: BIZ }, { title: "次" }]);
-  askQuestion(only.tasks[0].id, "どちらの口座から払いますか", ["A", "B"], `ai:${BIZ}`, { humanOnly: true });
-  plans.push({ key: only.key, t: only.tasks[0], why: "本人だけの質問がある" });
-  for (const x of plans) setBottleneck(x.key, x.t.id, at(0));
-  // しまった時刻と確かめる時刻の間に、朝の切れ目(ASIDE_MORNING_HOUR)を挟まない。
-  // 前は 24.5時間後にしまっていたので、テストを UTC 6:00〜6:30 に流すと、確かめる前に朝7時で切れて落ちた
-  const morning = new Date(at(25));
-  morning.setHours(ASIDE_MORNING_HOUR, 0, 0, 0);
-  if (morning.getTime() > at(25).getTime()) morning.setDate(morning.getDate() - 1);
-  setAside(aside.tasks[0].id, "human", Math.max(at(24.5).getTime(), morning.getTime()));
-  const all = runningPlans();
-  for (const x of plans) {
-    const b = bottleneckOfTask(x.t.id)!;
-    assert.equal(nudgeHold(b, getTask(x.t.id), planTaskIds(b, all), at(25)), x.why, x.t.title);
-  }
-  assert.equal(runChiefNudges(at(25)).length, 0);
-  // 「違う」と言われた詰まりは、もうつつかない
-  const q = makePlan([{ title: "ふつうの段", ai: BIZ }, { title: "次" }]);
-  const b = setBottleneck(q.key, q.tasks[0].id, at(0));
-  const [nudge] = runChiefNudges(at(25));
-  assert.equal(nudge.bottleneckId, b.id);
-  const wrong = markNudgeWrong(nudge.id, at(26));
-  assert.ok(wrong.wrongAt);
-  assert.ok(getBottleneck(b.id)!.quietAt);
-  throwsWith(() => markNudgeWrong(nudge.id), /もう「違う」を押してあります/);
-  assert.equal(nudgeHold(getBottleneck(b.id)!, getTask(q.tasks[0].id), [], at(60)), "人間が「違う」と言った詰まり");
-  assert.ok(!runChiefNudges(at(60)).some((x) => x.bottleneckId === b.id));
-});
-
-test("つつく: 答えの無いつつきが3つたまったら、動くまでつつかない(コメントで埋めない)。つついた数を数える", () => {
-  reset();
-  const p = makePlan([{ title: "止まった段", ai: BIZ, acceptance: "報告がある" }, { title: "次" }]);
-  const b = setBottleneck(p.key, p.tasks[0].id, at(0));
-  for (const h of [25, 50, 75, 100, 125]) runChiefNudges(at(h));
-  assert.equal(NUDGE_MAX_UNANSWERED, 3);
-  assert.equal(nudgesOf(b.id).length, 3);
-  assert.equal(nudgeHold(b, getTask(p.tasks[0].id), [], at(150)), "答えの無いつつきが3つたまった");
-  assert.deepEqual(nudgeCounts(at(130)), { total: 3, ai: 3, human: 0, week: 3 });
-  // つつきの「違う」は人間だけ(AI の鍵は 403)
-  return withToken(async () => {
-    const id = nudgesOf(b.id)[0].id;
-    assert.equal((await nudgePost(req(`/api/chief/nudges/${id}`, { method: "POST", body: { action: "wrong" }, ai: true }), params(id))).status, 403);
-    assert.equal((await nudgePost(req(`/api/chief/nudges/${id}`, { method: "POST", body: { action: "nope" } }), params(id))).status, 400);
-    assert.equal((await nudgePost(req(`/api/chief/nudges/${id}`, { method: "POST", body: { action: "wrong" } }), params(id))).status, 200);
-    assert.equal((await nudgePost(req(`/api/chief/nudges/${id}`, { method: "POST", body: { action: "wrong" } }), params(id))).status, 400, "2回目は断る");
-  });
-});
-
-// ---- 具体提案 ----
-
-async function proposeRun(input: unknown, now: Date) {
-  const f = fake(() => reply([use("p1", "propose_next", input)]));
-  setCloneModelForTest(f.call);
-  const { run, done } = startButtonRun(now, "propose");
-  const out = run.status === "running" ? await done : run;
-  setCloneModelForTest(null);
-  return { run: out, sent: f.sent };
-}
-
-test("具体提案: 2回つついても動かない詰まりに、秘書長の判断の札(「A。次は B」)を受付の窓に出す。動くまで2枚目は出さない", async () => {
-  reset();
-  const p = makePlan([{ title: "見積もりを集める", ai: BIZ, description: "2社から取る" }, { title: "決める" }]);
-  const t = p.tasks[0];
-  const b = setBottleneck(p.key, t.id, at(0));
-  runChiefNudges(at(25));
-  assert.equal(proposeTargets(at(26)).length, 0, "1回では出さない");
-  runChiefNudges(at(50));
-  assert.equal(PROPOSE_AFTER_NUDGES, 2);
-  assert.equal(modelTargets(at(51)).length, 1);
-  assert.equal(proposeDue(at(51)), true);
-  const { run, sent } = await proposeRun({ pick: "A 社に絞る", next: "事業AI が A 社に問い合わせ文を下書きする", why: "#12 のコメント" }, at(51));
-  assert.equal(run.status, "ok", run.error ?? "");
-  assert.equal(run.kind, "propose");
-  const first = firstText(sent[0]);
-  for (const s of ["今の詰まりへ、具体的な提案を1つ作る回です", `計画「${p.label}」の #${t.seq}`, "答えの無いつつき: 2回", "2社から取る", "## 計画の段", "← 今の詰まり"]) assert.ok(first.includes(s), s);
-  assert.equal(sent[0].system[0].text, CLONE_PROPOSE_SYSTEM);
-  const c = lastCard("judgment");
-  assert.deepEqual([c.what, c.pick, c.why, c.chief?.id], [proposeWhat(t), "A 社に絞る。次は 事業AI が A 社に問い合わせ文を下書きする", "#12 のコメント", t.id]);
-  assert.equal(proposeTargets(at(52)).length, 0, "答える前は、2枚目を出さない");
-  assert.equal(plansWithChief([p.plan()])[0].chief.bottleneck!.proposalId, c.id, "計画の行から札へ行ける");
-  // 受付には、次の話しかけの【アプリ】の文で1回だけ伝える
-  const f = fake(() => reply([text("はい。")], "end_turn"));
-  setChatModelForTest(f.call);
-  await turn("この札は?");
-  await turn("ありがとう");
-  setChatModelForTest(null);
-  const apps = f.sent.map((s) => s.messages.filter((m) => m.role === "user").at(-1)!.content[0].text ?? "");
-  assert.ok(apps[0].includes("窓の外で、今の詰まりへの判断の札を出しました"), apps[0]);
-  assert.ok(!apps[1].includes("窓の外で、今の詰まり"), "2回目は伝えない");
-  // 人間が答えると、判断の答えとして伝える。札は何も変えない
-  assert.equal((await card(c.id, { action: "agree" })).status, 200);
-  assert.equal(getTask(t.id)!.assigneeId, BIZ);
-  assert.ok(takeDecisions(chatView().conversation!.id).some((l) => l.includes("「そのとおり」と答えました")));
-  // 答えた後も、動くまでは出さない。動いた後に2回つつくと、また出せる
-  assert.equal(proposeTargets(at(60)).length, 0);
-  assert.equal(lastCard("judgment").chief?.id, t.id, "答えた後も、秘書長の札の印は残る");
-  later(61, () => addComment(t.id, "A 社に聞きます", `ai:${BIZ}`));
-  for (const h of [100, 125]) runChiefNudges(at(h));
-  assert.equal(proposeTargets(at(126)).length, 1);
-  assert.equal(b.id, proposeTargets(at(126))[0].b.id);
-});
-
-test("具体提案: 形の違う答え(お金の額・秘密・2行・長さ)は断って出し直させる。提案する詰まりが無ければ Claude API を呼ばない", async () => {
-  reset();
-  const none = await proposeRun({ pick: "x", next: "y", why: "z" }, at(1));
-  assert.equal(none.run.status, "ok");
-  assert.equal(none.sent.length, 0, "呼ばない");
-  assert.ok((none.run.summary ?? "").includes("提案する詰まりはありませんでした"));
-  const p = makePlan([{ title: "段", ai: BIZ }, { title: "次" }]);
-  setBottleneck(p.key, p.tasks[0].id, at(0));
-  runChiefNudges(at(25));
-  runChiefNudges(at(50));
-  const answers = [
-    { pick: "3万円の方にする", next: "頼む", why: "訳" },
-    { pick: "パスワード: hunter22 を使う", next: "頼む", why: "訳" },
-    { pick: "A\nB", next: "頼む", why: "訳" },
-    { pick: "あ".repeat(PROPOSE_PICK_MAX + 1), next: "頼む", why: "訳" },
-    { pick: "A にする", next: "い".repeat(PROPOSE_NEXT_MAX + 1), why: "訳" },
-    { pick: "A にする。", next: "事業AI に頼む。", why: "訳" },
-  ];
-  const f = fake((_p, i) => reply([use(`p${i}`, "propose_next", answers[i])]));
-  setCloneModelForTest(f.call);
-  const { run, done } = startButtonRun(at(51), "propose");
-  const out = run.status === "running" ? await done : run;
-  setCloneModelForTest(null);
-  assert.equal(out.status, "ok", out.error ?? "");
-  assert.equal(f.sent.length, answers.length);
-  const results = f.sent.slice(1).map((s) => JSON.stringify(s.messages.at(-1)!.content));
-  assert.ok(results[0].includes("お金の額"), results[0]);
-  assert.ok(results[1].includes("パスワード"), results[1]);
-  assert.ok(results[2].includes("1行"), results[2]);
-  assert.ok(results[3].includes(`${PROPOSE_PICK_MAX}字まで`), results[3]);
-  assert.ok(results[4].includes(`${PROPOSE_NEXT_MAX}字まで`), results[4]);
-  assert.equal(lastCard("judgment").pick, "A にする。次は 事業AI に頼む", "終わりの句点はそろえる");
-  // 答えていない札がある間は、動いた後でも2枚目を出さない
-  later(60, () => addComment(p.tasks[0].id, "進めます", `ai:${BIZ}`));
-  runChiefNudges(at(85));
-  runChiefNudges(at(110));
-  assert.equal(unansweredNudges(activeBottlenecks()[0]).length, 2);
-  assert.equal(proposeTargets(at(111)).length, 0);
-  // 口: 人間だけ
-  await withToken(async () => {
-    assert.equal((await runPost(req("/api/clone/run", { method: "POST", body: { kind: "propose" }, ai: true }))).status, 403);
-  });
-});
-
-test("具体提案: 家族の事は Claude API を呼ばずに「家族に聞く」の札(#1339)。趣味・本人だけの詰まりには出さない", async () => {
-  reset();
-  const fam = makePlan([{ title: "妻と旅行の宿を決める", ai: BIZ }, { title: "予約" }]);
-  const hob = makePlan([{ title: "模型", ai: BIZ, project: "hobby" }, { title: "塗る" }]);
-  const only = makePlan([{ title: "口座を決める", ai: BIZ }, { title: "次" }]);
-  for (const x of [fam, hob, only]) setBottleneck(x.key, x.tasks[0].id, at(0));
-  assert.equal(familyMatter(fam.tasks[0]), true);
-  assert.equal(familyMatter({ title: "工夫して大丈夫か確かめる", description: null }), false, "「夫」1字では見ない");
-  runChiefNudges(at(25));
-  askQuestion(only.tasks[0].id, "どちらの口座にしますか", ["A", "B"], `ai:${BIZ}`, { humanOnly: true });
-  runChiefNudges(at(50));
-  const targets = proposeTargets(at(51));
-  assert.deepEqual(
-    targets.map((t) => [t.task.id, t.family]),
-    [[fam.tasks[0].id, true]],
-    "趣味と本人だけは入らない"
-  );
-  assert.equal(modelTargets(at(51)).length, 0, "家族の事は Claude API に回さない");
-  const ids = proposeFamilyCards(at(51));
-  assert.equal(ids.length, 1);
-  const c = lastCard("judgment");
-  assert.deepEqual([c.pick, c.why], ["家族に聞く", "家族と決める事は、秘書が代わりに決めない(#1339)"]);
-  assert.equal(proposeFamilyCards(at(52)).length, 0, "同じ詰まりに2枚出さない");
-  // 毎時の仕事は、つつきと家族の札だけ(Claude API は使わない)
-  const hourly = runChiefHourly(at(80));
-  assert.equal(hourly.family, 0);
-});
-
-test("秘書長の札は、話が替わっても新しい話へ移す(閉じた話に残すと消える)", async () => {
-  reset();
-  const f = fake(() => reply([text("はい。")], "end_turn"));
-  setChatModelForTest(f.call);
-  await turn("こんにちは", at(0));
-  setChatModelForTest(null);
-  const old = chatView().conversation!.id;
-  const p = makePlan([{ title: "段", ai: BIZ }, { title: "次" }]);
-  setBottleneck(p.key, p.tasks[0].id, at(0));
-  runChiefNudges(at(25));
-  runChiefNudges(at(50));
-  await proposeRun({ pick: "A", next: "B", why: "C" }, at(51));
-  const id = lastCard("judgment").id;
-  const next = conversationForTurn(at(60));
-  assert.equal(next.rolled, "idle");
-  assert.notEqual(next.id, old);
-  assert.equal(getDb().get<{ c: number }>(sql`SELECT conversation_id AS c FROM chat_proposals WHERE id = ${id}`)!.c, next.id);
-  assert.equal(lastCard("judgment").id, id, "新しい話に出る");
+  addComment(p.tasks[0].id, "確かめてください", CHIEF_ACTOR);
+  assert.ok(buildBriefing(p.tasks[0].id)!.markdown.includes("### [秘書(人間のコメントではない)]"));
 });
 
 // ---- 振り分けと順番の札 ----
@@ -859,21 +482,15 @@ test("守る線: 秘書長の札は、状態を完了・Archive にしない。�
   assert.deepEqual(statusTo, ["todo"]);
 });
 
-test("クローンの画面: 秘書長がした事(つつき・提案・振り分け・順番)を、印と「違う」つきで並べる", async () => {
+test("クローンの画面: 秘書長が当てた札の数と、任せられる種類を出す(つつきと具体提案は出さない)", () => {
   reset();
-  const p = makePlan([{ title: "段", ai: BIZ }, { title: "次" }]);
-  setBottleneck(p.key, p.tasks[0].id, at(0));
-  runChiefNudges(at(25));
   const st = cloneState();
-  assert.equal(st.chief.nudges.total, 1);
-  assert.equal(st.chief.log[0].kind, "nudge");
-  assert.equal(st.chief.log[0].canWrong, true);
-  assert.equal(st.chief.log[0].state, "AI にコメントした");
+  assert.deepEqual(st.chief.counts, { stall: 0, route: 0, order: 0 });
+  assert.deepEqual(st.chief.log, []);
   assert.deepEqual(
     st.chief.kinds.map((k) => k.kind),
     ["route", "order"]
   );
-  assert.ok(movedSince(getBottleneck(activeBottlenecks()[0].id)!) >= activeBottlenecks()[0].setAt);
 });
 
 // ---- 見直しで直した所(#1348 のレビュー) ----
@@ -909,22 +526,18 @@ test("前提のつながりの計画: いちばん古い段を片付けるとキ
   // キーが変わる前の詰まりが残っていても、今のキーで外せる。両方を外す
   getDb().run(sql`INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, status, set_at) VALUES (${oldKey}, 'つながり', ${b.id}, 'active', ${at(1).toISOString()})`);
   assert.equal(activeRows().length, 2);
-  assert.equal((await post({ action: "clear", plan: newKey })).status, 200);
+  assert.equal((await post({ action: "wrong", plan: newKey })).status, 200);
   assert.equal(activeRows().length, 0);
-  assert.equal((await post({ action: "clear", plan: newKey })).status, 400);
-  // 人間が外した計画には、候補を出さない。外した詰まりがキーの変わる前の物でも、段のタスクで見つける
-  getDb().run(sql`UPDATE chief_bottlenecks SET plan_key = ${oldKey}`);
-  const cleared = plansWithChief(runningPlans()).find((p) => p.key === newKey)!.chief;
-  assert.deepEqual([cleared.bottleneck, cleared.candidate], [null, null]);
+  assert.equal((await post({ action: "wrong", plan: newKey })).status, 400);
   // キーが変わる前の詰まりだけでも、今のキーで外せる(400 にしない)
   const only = setBottleneck(newKey, c.id, at(4));
   getDb().run(sql`UPDATE chief_bottlenecks SET plan_key = ${oldKey} WHERE id = ${only.id}`);
-  assert.equal((await post({ action: "clear", plan: newKey })).status, 200);
+  assert.equal((await post({ action: "wrong", plan: newKey })).status, 200);
   assert.equal(activeRows().length, 0);
   // 計画が無くなったキーは、キーだけで探す
   const p2 = makePlan([{ title: "残り" }, { title: "次" }]);
   setBottleneck(p2.key, p2.tasks[0].id, at(2));
-  assert.equal(clearBottleneck(p2.key, at(3), []).status, "cleared");
+  assert.equal(clearBottleneck(p2.key, at(3), []).status, "wrong");
 });
 
 test("任せますか: 秘書長が当てた札に「違う」と言い、任せるのをやめたら、やめた後の札だけで数え直す", async () => {

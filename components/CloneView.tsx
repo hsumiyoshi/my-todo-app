@@ -49,7 +49,7 @@ interface ReviewStats {
 }
 interface Run {
   id: number;
-  kind: "wants" | "review" | "drafts" | "asks" | "propose" | "triage";
+  kind: "wants" | "review" | "drafts" | "asks" | "stall" | "triage";
   trigger: "weekly" | "button" | "hourly" | "chain";
   status: "running" | "ok" | "failed" | "skipped";
   startedAt: string;
@@ -99,7 +99,7 @@ interface ChiefKindStat {
 }
 interface ChiefLogItem {
   key: string;
-  kind: "nudge" | "propose" | "route" | "order";
+  kind: "stall" | "route" | "order";
   id: number;
   at: string;
   task: { id: string; seq: number | null; title: string } | null;
@@ -110,11 +110,10 @@ interface ChiefLogItem {
 interface ChiefState {
   kinds: ChiefKindStat[];
   offers: ChiefKindStat[];
-  nudges: { total: number; ai: number; human: number; week: number };
-  cards: { propose: number; route: number; order: number };
+  counts: { stall: number; route: number; order: number };
   log: ChiefLogItem[];
 }
-/** 秘書がした事(代わりに答えた物と、つつき・提案・振り分け・順番)の、はじめに出す数(#1486) */
+/** 秘書がした事(代わりに答えた物と、朝の報告・振り分け・順番)の、はじめに出す数(#1486) */
 const DONE_SHOWN = 5;
 /** 秘書がした事の1行。どちらか1つが入る */
 interface Done {
@@ -125,7 +124,7 @@ interface Done {
 }
 /** 畳んだ欄のうち、開いた物(#1486)。この端末で覚える */
 const FOLD_KEY = "todo:clone:open";
-const CHIEF_LOG_LABEL: Record<ChiefLogItem["kind"], string> = { nudge: "つついた", propose: "提案", route: "振り分け", order: "順番" };
+const CHIEF_LOG_LABEL: Record<ChiefLogItem["kind"], string> = { stall: "朝に聞いた", route: "振り分け", order: "順番" };
 
 /** 合った・合わなかった数(lib/clone/growth.ts) */
 interface Tally {
@@ -166,7 +165,7 @@ interface State {
   /** 秘書がした事(#1348) */
   chief?: ChiefState;
   /** 秘書の今週(#1486)。今週(育ちの記録の先頭の週)に秘書がした事の数 */
-  week?: { drafts: number; answers: number; asks: number; nudges: number; cards: number; triage: number };
+  week?: { drafts: number; answers: number; asks: number; stall: number; cards: number; triage: number };
   /** 日付なしの仕分けの下書き(#1485)で、答えていない行の数 */
   triagePending?: number;
   spend: { usd: number; cloneUsd: number; cap: number; cloneCap: number; stopped: boolean };
@@ -175,7 +174,7 @@ interface State {
 
 const WEIGHTS: Weight[] = ["high", "mid", "low"];
 const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
-const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", propose: "今の詰まりへの提案", triage: "日付なしの仕分け" };
+const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", stall: "止まったタスクの朝の報告", triage: "日付なしの仕分け" };
 /** 決まりの出どころ(#1336)。あなたが自分で言った事には「あなたの言葉」を付ける */
 const SOURCE_LABEL: Record<string, string> = { chat: "窓で覚えた", answer: "質問への答え", judgment: "判断を直した", reply: "返事に添えた訳" };
 const ASK_STATUS: Record<Ask["status"], string> = { open: "まだ答えていません", answered: "答えた", dismissed: "今は答えない" };
@@ -339,23 +338,16 @@ export default function CloneView() {
       text: action === "enable" ? `${k.label}を、${nm}に任せました` : action === "disable" ? `${k.label}は、札で聞く形に戻しました` : "まだ任せません。また10件たまったら聞きます",
     });
   };
-  /** 秘書がした事に「違う」(#1348)。つつきは、その詰まりをもうつつかない。当てた札は元に戻し、任せるのをやめる */
+  /** 秘書が当てた札に「違う」(#1348)。元に戻し、任せるのをやめる */
   const chiefWrong = async (it: ChiefLogItem) => {
-    const r =
-      it.kind === "nudge"
-        ? await send(`cw${it.key}`, `/api/chief/nudges/${it.id}`, { action: "wrong" })
-        : await send(`cw${it.key}`, `/api/chat/proposals/${it.id}`, { action: "differ", text: "" });
+    const r = await send(`cw${it.key}`, `/api/chat/proposals/${it.id}`, { action: "differ", text: "" });
     if (!r) return;
-    if (it.kind !== "nudge") void load();
+    void load();
     // 戻せなかった時(AI が作業を始めた・状態が動いた など)は、その訳を出す。任せるのは、どちらでもやめる
     const c = (r as { chief?: { reverted?: boolean; why?: string | null } }).chief;
-    const text =
-      it.kind === "nudge"
-        ? "この詰まりは、もうつつきません"
-        : c && !c.reverted
-          ? `任せるのをやめました。元には戻していません(${c.why ?? "その後に変わっています"})`
-          : "元に戻し、任せるのをやめました";
-    showToast({ text });
+    showToast({
+      text: c && !c.reverted ? `任せるのをやめました。元には戻していません(${c.why ?? "その後に変わっています"})` : "元に戻し、任せるのをやめました",
+    });
   };
   /** 種類を任せる・やめる・「まだ」と返す(段3)。入れるのは人間だけ */
   const kind = async (k: KindStat, action: "enable" | "disable" | "decline") => {
@@ -516,7 +508,7 @@ export default function CloneView() {
       </div>
     </li>
   );
-  /** つつき・提案・振り分け・順番の1行(#1348) */
+  /** 朝の報告・振り分け・順番の1行(#1348・#1754) */
   const chiefRow = (it: ChiefLogItem) => (
     <li key={`c${it.key}`} className="clone-row clone-chief" data-chief={it.key}>
       <div className="clone-row-main">
@@ -546,7 +538,7 @@ export default function CloneView() {
   const askOpen = asks && !asks.stoppedToday ? asks.open : 0;
   const triagePending = state.triagePending ?? 0;
   const turnCount = offerCount + proposed.length + state.notes.proposed.length + askOpen + triagePending;
-  // 秘書がした事(#1486)。代わりに答えた物と、つつき・提案・振り分け・順番を、新しい順に1つに並べる
+  // 秘書がした事(#1486)。代わりに答えた物と、朝の報告・振り分け・順番を、新しい順に1つに並べる
   const done: Done[] = [
     ...state.answers.map((a) => ({ key: `a${a.id}`, at: a.at, answer: a })),
     ...(state.chief?.log ?? []).map((it) => ({ key: `c${it.key}`, at: it.at, chief: it })),
@@ -557,7 +549,7 @@ export default function CloneView() {
         ["下書き", week.drafts],
         ["代わりに答えた", week.answers],
         ["質問", week.asks],
-        ["つついた", week.nudges],
+        ["朝に聞いた", week.stall],
         ["札", week.cards],
         ["仕分けの下書き", week.triage],
       ]
@@ -729,7 +721,7 @@ export default function CloneView() {
         <h2 className="clone-h">
           {nm}の今週{thisWeek && <span className="clone-h-sub">{thisWeek.label}</span>}
         </h2>
-        <p className="clone-sub">{nm}が自分でした事です。違う物は「違う」を押してください。{nm}は、その種類を任されるのをやめるか、その詰まりをつつくのをやめます。</p>
+        <p className="clone-sub">{nm}が自分でした事です。違う物は「違う」を押してください。{nm}は、その種類を任されるのをやめます。</p>
         {thisWeek && (
           <div className="clone-growth-now" data-week={thisWeek.from.slice(0, 10)}>
             <div className="clone-growth-big">
@@ -768,7 +760,7 @@ export default function CloneView() {
         <section className="clone-part" aria-label={`${nm}がした事`}>
           <h3 className="clone-group-h">した事(新しい順)</h3>
           {done.length === 0 ? (
-            <div className="clone-empty">まだありません。任せた種類の質問に答えた物と、「今の詰まり」へのつつき・提案・札が、ここに並びます。</div>
+            <div className="clone-empty">まだありません。任せた種類の質問に答えた物と、朝の報告で聞いた物・振り分けと順番の札が、ここに並びます。</div>
           ) : (
             <ul className="clone-list">
               {(doneAll ? done : done.slice(0, DONE_SHOWN)).map((d) => (d.answer ? answerRow(d.answer) : chiefRow(d.chief!)))}
@@ -818,13 +810,13 @@ export default function CloneView() {
             </li>
           )}
           {state.chief && (
-            <li className="clone-how-row" data-how="nudge">
-              <div className="clone-how-when">毎時</div>
+            <li className="clone-how-row" data-how="stall">
+              <div className="clone-how-when">毎朝</div>
               <div className="clone-how-what">
-                ホームの計画の行で決めた「今の詰まり」が24時間動いていない時、AI の番ならコメントでつつきます。2回つついても動かなければ、次の一手の札を窓に出します。あなたの番なら、計画の行に止まった日数を出します。
+                止まっているタスクを見つけ、夕方に担当の AI へ訳を聞きます。朝7時に、きょうあなたに聞く事を3件まで、ホームの頭に出します。計画の「今の詰まり」も選び直します。
               </div>
               <div className="clone-how-foot">
-                <span className="clone-sub">この7日につついた {state.chief.nudges.week}回</span>
+                <span className="clone-sub">これまでに聞いた {state.chief.counts.stall}件</span>
               </div>
             </li>
           )}
@@ -852,7 +844,7 @@ export default function CloneView() {
           <li>本番・送る・払う・予約・消す・片付け・取り下げ・「自分でやる」の質問と、選択肢の無い質問・本人だけの質問には、代わりに答えません</li>
           <li>AI の報告は、代わりに選びません。報告は、いつもあなたが選びます</li>
           <li>家族と決める事は、代わりに決めません。「家族に聞く」の札だけを出します</li>
-          <li>趣味の計画の詰まりは、つつきません</li>
+          <li>趣味の物が止まっていても、聞きません</li>
           <li>日付なしの仕分けは、下書きだけです。行き先を当てるのは、あなたです</li>
           <li>あなたに通知は送りません</li>
         </ul>
@@ -1083,7 +1075,7 @@ export default function CloneView() {
           </div>
           {state.chief && (
             <div className="clone-sub clone-chief-counts">
-              これまで: つついた {state.chief.nudges.total}回・提案 {state.chief.cards.propose}・振り分け {state.chief.cards.route}・順番 {state.chief.cards.order}
+              これまで: 朝に聞いた {state.chief.counts.stall}件・振り分け {state.chief.counts.route}・順番 {state.chief.counts.order}
             </div>
           )}
         </section>

@@ -80,8 +80,8 @@ type ChatItem =
   | { kind: "estimates"; id: number; rows: EstimateRowView[]; applied: boolean; dismissed: boolean; at: string }
   /** 覚える札(#1336) */
   | { kind: "note"; id: number; text: string; why: string; applied: boolean; dismissed: boolean; at: string }
-  /** 秘書長の判断の札(#1336)。verdict は人間の答え(答える前は null)。chief は、秘書長がアプリから出した今の詰まりへの提案(#1348)の詰まりのタスク */
-  | { kind: "judgment"; id: number; what: string; pick: string; why: string; verdict: "agreed" | "differed" | null; answer: string | null; chief?: TaskRef | null; at: string }
+  /** 秘書長の判断の札(#1336)。verdict は人間の答え(答える前は null) */
+  | { kind: "judgment"; id: number; what: string; pick: string; why: string; verdict: "agreed" | "differed" | null; answer: string | null; at: string }
   /** 秘書長の振り分けの札(#1348)。outcome は答え(答える前は null) */
   | {
       kind: "route";
@@ -970,11 +970,9 @@ function JudgmentCard({
   const key = `card-${it.id}`;
   const over = chars(text) > max;
   return (
-    <div className={`ai-chat-card judgment${it.verdict ? " done" : ""}${it.chief ? " from-chief" : ""}`}>
+    <div className={`ai-chat-card judgment${it.verdict ? " done" : ""}`}>
       <div className="ai-chat-card-head">
         <span className="ai-chat-card-tag chief">{name}の判断</span>
-        {/* 秘書が窓の外で出した、今の詰まりへの提案(#1348)。2回つついても動かない時に出る */}
-        {it.chief && <span className="ai-chat-card-from">今の詰まりへの提案</span>}
         <span className="ai-chat-card-who">{it.what}</span>
       </div>
       <div className="ai-chat-card-title">{it.pick}</div>

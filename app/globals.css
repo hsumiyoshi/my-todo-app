@@ -1867,6 +1867,138 @@ textarea.title-input {
   }
 }
 
+/* 秘書の朝の報告(#1754)。止まっている物から、きょうあなたに聞く事。答えた物は1行になる */
+.stall-card {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--me-text);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.stall-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.stall-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.stall-note,
+.stall-foot {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.stall-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stall-item {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.stall-task {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.stall-seq {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.stall-facts {
+  margin: 2px 0 0;
+  color: var(--warning-text);
+  font-size: var(--fs-sm);
+}
+.stall-behind {
+  margin: 2px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.stall-body {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  font-size: var(--fs-sm);
+}
+.stall-body dt {
+  color: var(--text-2);
+}
+.stall-body dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.stall-guess {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.stall-into {
+  text-align: left;
+}
+.stall-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.stall-reply-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+.stall-reply-box textarea {
+  flex-basis: 100%;
+  width: 100%;
+}
+.stall-reply-hint {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.stall-item.answered .stall-task {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.stall-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+@media (max-width: 480px) {
+  /* 狭い画面では、名前を上・文を下に積む(名前の列に幅を取られて、文が細くなるため) */
+  .stall-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .stall-body dt {
+    margin-top: 4px;
+    font-size: var(--fs-xs);
+  }
+}
+
 /* ホームの「きのうの会話」(#1215)。1度見た後は1行にたたむ */
 .recall {
   margin-bottom: 12px;
@@ -2049,7 +2181,7 @@ textarea.title-input {
   color: var(--text);
   font-weight: 600;
 }
-/* 今の1件が、人間が決めた今の詰まり(#1348)の時の印 */
+/* 今の1件が、今の詰まり(#1348・#1754)の時の印 */
 .plan-neck-mark {
   margin-left: 6px;
   padding: 0 6px;
@@ -2076,7 +2208,6 @@ textarea.title-input {
 .plan-after-pre {
   color: var(--text-3);
 }
-.plan-step-cand,
 .plan-step-note {
   font-size: var(--fs-xs);
   color: var(--text-2);
@@ -18386,11 +18517,6 @@ span.three-title {
 }
 .ai-chat-card.chief-card.done {
   border-width: 1px;
-}
-.ai-chat-card-from {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--accent);
 }
 .ai-chat-route-to {
   display: flex;

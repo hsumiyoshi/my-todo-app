@@ -24,7 +24,7 @@ const AFTER = TO; // 次の週の始まり(含まない)
 
 function reset() {
   const db = getDb();
-  for (const t of ["clone_drafts", "clone_answers", "clone_asks", "chief_nudges", "chat_proposals", "triage_drafts", "clone_runs"]) db.run(sql.raw(`DELETE FROM ${t}`));
+  for (const t of ["clone_drafts", "clone_answers", "clone_asks", "stall_items", "stall_reports", "chat_proposals", "triage_drafts", "clone_runs"]) db.run(sql.raw(`DELETE FROM ${t}`));
   db.run(sql`DELETE FROM tasks`);
 }
 
@@ -36,7 +36,8 @@ function seed(at: string, kind = "judgment") {
   db.run(sql`INSERT INTO clone_drafts (target_kind, target_id, task_id, ai, draft, reason, created_at) VALUES ('question', ${target}, 't', 'ai', '{}', '訳', ${at})`);
   db.run(sql`INSERT INTO clone_answers (question_id, task_id, kind, option, reason, at) VALUES (1, 't', 'k', 'A', '訳', ${at})`);
   db.run(sql`INSERT INTO clone_asks (text, why, created_at) VALUES ('聞く', '訳', ${at})`);
-  db.run(sql`INSERT INTO chief_nudges (bottleneck_id, task_id, owner, line, at) VALUES (1, 't', 'ai', '1行', ${at})`);
+  const report = db.get<{ id: number }>(sql`INSERT INTO stall_reports (day, made_by, created_at) VALUES (${at.slice(0, 10)}, 'ai', ${at}) RETURNING id`)!.id;
+  db.run(sql`INSERT INTO stall_items (report_id, pos, task_id, facts) VALUES (${report}, 1, 't', '1行')`);
   db.run(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, assignee, created_at, kind) VALUES (1, 1, '札', 'human', ${at}, ${kind})`);
   db.run(sql`INSERT INTO triage_drafts (task_id, dest, why, created_at, status) VALUES ('t', 'later', '訳', ${at}, 'applied')`);
 }
@@ -46,7 +47,7 @@ test("秘書の今週: 週の中に作った物だけを数える(先週の終�
   seed(IN);
   seed(BEFORE);
   seed(AFTER);
-  assert.deepEqual(weekDone(FROM, TO), { drafts: 1, answers: 1, asks: 1, nudges: 1, cards: 1, triage: 1 });
+  assert.deepEqual(weekDone(FROM, TO), { drafts: 1, answers: 1, asks: 1, stall: 1, cards: 1, triage: 1 });
 });
 
 test("秘書の今週: 札は判断・振り分け・順番だけ。タスクを作る案(create)は秘書のした事に数えない", () => {
@@ -78,6 +79,6 @@ test("秘書の画面の state: 今週の数は育ちの記録の先頭の週。
   assert.equal(st.growth[0].from, FROM);
   assert.equal(st.growth[0].current, true);
   // 仕分けの下書きは、seed の1行と proposeTriage の3行(どれも今週に作った)
-  assert.deepEqual(st.week, { drafts: 1, answers: 1, asks: 1, nudges: 1, cards: 1, triage: 4 });
+  assert.deepEqual(st.week, { drafts: 1, answers: 1, asks: 1, stall: 1, cards: 1, triage: 4 });
   assert.equal(st.triagePending, 2);
 });

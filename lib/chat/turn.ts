@@ -14,7 +14,7 @@
  * - 受付は秘書長も兼ねる(#1336)。秘書長の道具(get_mind・propose_note・propose_judgment)は lib/chat/chief.ts が動かす
  * - 振り分けと順番の札(#1348)は、人間が任せた種類なら、残した後に秘書長として当てる(lib/chief/cards.ts の applyChiefCard)
  * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。決まり文に呼び名を入れる(lib/chat/settings.ts の secretaryName)。
- *   前に話してから窓の外でした事(下書き・質問・提案・任された答え・つつき)を、【アプリ】の文で短く伝える(lib/clone/digest.ts)
+ *   前に話してから窓の外でした事(下書き・質問・任された答え・朝の報告)を、【アプリ】の文で短く伝える(lib/clone/digest.ts)
  */
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";

@@ -14,6 +14,7 @@ import { backupStaleLine } from "./backupWatch";
 import { omiSyncStaleLine, syncOmi, type SyncResult } from "./voice/omiApi";
 import { kickHourly } from "./clone/run";
 import { runChiefHourly } from "./chief/hourly";
+import { stallDigestLine } from "./chief/stallReport";
 import { postGrowthLines } from "./clone/growth";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
@@ -157,6 +158,9 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
     const dueToday = tasksDueOn("=", today).filter((t) => !aiStaleIds.has(t.id));
     const dueTomorrow = tasksDueOn("=", tomorrow).filter((t) => !aiStaleIds.has(t.id));
     const lines: string[] = [];
+    // 秘書の朝の報告(#1754)。きょう聞く事があれば先頭に。通知の回数は増やさず、このまとめに入れる
+    const stall = stallDigestLine();
+    if (stall) lines.push(stall);
     if (overdue.length) lines.push(`⚠ 締切超過 ${overdue.length}件: ${titles(overdue)}`);
     if (dueToday.length) lines.push(`今日締切 ${dueToday.length}件: ${titles(dueToday)}`);
     if (dueTomorrow.length) lines.push(`明日締切 ${dueTomorrow.length}件: ${titles(dueTomorrow)}`);
@@ -208,7 +212,7 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   // 持っている通知(#646)のうち、時刻の来た物を片付ける。サーバーが眠っていた間の分を、ここで拾う
   pushDelivered += await flushDuePushes();
   prunePushLog();
-  // 秘書長(#1348): 解けた詰まりを閉じ、今の詰まりをつつく。通知は送らない。失敗しても、ほかの仕事は続ける
+  // 秘書(#1754): 計画の今の詰まりを選び直し、夕方は担当の AI に止まった訳を聞く。通知は送らない。失敗しても、ほかの仕事は続ける
   try {
     runChiefHourly();
   } catch (e) {

@@ -528,9 +528,10 @@ CREATE TABLE IF NOT EXISTS clone_asks (
   answered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clone_asks_status ON clone_asks(status, created_at);
--- 秘書長の作る順の3(#1348)。計画ごとの「今の詰まり」。決める・外すのは人間だけ。アプリは、タスクが済んだかだけを見る(lib/chief/bottleneck.ts)。
--- status は active(今の詰まり)/ resolved(タスクが済んだか片付いた)/ cleared(人間が外したか、替えた)。1つの計画に active は1つだけ。
--- quiet_at は、人間がつつきに「違う」を押した時刻。その後は、この詰まりをつつかず、提案も出さない
+-- 計画ごとの「今の詰まり」(#1348 → #1754)。秘書(アプリの計算)が、止まっている段から選ぶ。人間は、違う時だけ「違う」を押す(lib/chief/bottleneck.ts)。
+-- status は active(今の詰まり)/ resolved(タスクが済んだか片付いた)/ moved(また動き出したので、秘書が外した)/
+--   cleared(人間が決めた物を、人間が外したか替えた)/ wrong(人間が「違う」と言った。もう選ばない)。1つの計画に active は1つだけ。
+-- set_by は chief(秘書が選んだ)か human(人間が決めた)。why は選んだ訳の1行。quiet_at は前の形(#1348)の列で、今は使わない
 CREATE TABLE IF NOT EXISTS chief_bottlenecks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   plan_key TEXT NOT NULL,
@@ -539,23 +540,63 @@ CREATE TABLE IF NOT EXISTS chief_bottlenecks (
   status TEXT NOT NULL DEFAULT 'active',
   set_at TEXT NOT NULL,
   ended_at TEXT,
-  quiet_at TEXT
+  quiet_at TEXT,
+  set_by TEXT NOT NULL DEFAULT 'human',
+  why TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_chief_bottlenecks_active ON chief_bottlenecks(plan_key) WHERE status = 'active';
--- 秘書長がつついた記録(#1348)。今の詰まりのタスクだけを、24時間に1回まで(lib/chief/nudge.ts)。
--- owner は ai(タスクに秘書長のコメントを書いた)/ human(画面に1行を出した。通知は送らない)。line は画面に出す1行。
--- missing は足りない物(JSON の配列。due・material・acceptance)。wrong_at は、人間が「違う」を押した時刻
-CREATE TABLE IF NOT EXISTS chief_nudges (
+CREATE INDEX IF NOT EXISTS idx_chief_bottlenecks_task ON chief_bottlenecks(task_id);
+-- 止まったタスクの報告(#1754)。1日(東京の日)に1つ。朝7時に、人間の画面と朝のまとめに出す(lib/chief/stallReport.ts)。
+-- made_by は ai(Claude API の回が、見立てと案を付けた)か app(作れなかった朝。数えて分かる訳だけを出す)。note は、その訳。
+-- ai_only は AI だけで進む物、waiting は前の段が済めば動く物の数
+CREATE TABLE IF NOT EXISTS stall_reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  bottleneck_id INTEGER NOT NULL,
-  task_id TEXT NOT NULL,
-  owner TEXT NOT NULL,
-  line TEXT NOT NULL,
-  missing TEXT NOT NULL DEFAULT '[]',
-  at TEXT NOT NULL,
-  wrong_at TEXT
+  day TEXT NOT NULL UNIQUE,
+  run_id INTEGER,
+  made_by TEXT NOT NULL,
+  note TEXT,
+  ai_only INTEGER NOT NULL DEFAULT 0,
+  waiting INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_chief_nudges_b ON chief_nudges(bottleneck_id, at);
+-- 報告の1件(多くて3件)。facts は数えて分かる訳、why は見立て、plan は案(go / split / merge / rest / drop)、into_id は合流する先、
+-- step は5分の一歩、ai_part は AI がする事、ai_id は頼む AI。asked は、担当の AI に聞いて作ったか。
+-- outcome は人間の答え(used / replied / wrong。まだなら NULL)。done は何が起きたかの1行、undo は元に戻すための前の値(JSON)
+CREATE TABLE IF NOT EXISTS stall_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  report_id INTEGER NOT NULL,
+  pos INTEGER NOT NULL,
+  task_id TEXT NOT NULL,
+  facts TEXT NOT NULL,
+  why TEXT,
+  plan TEXT,
+  into_id TEXT,
+  step TEXT,
+  ai_part TEXT,
+  ai_id TEXT,
+  asked INTEGER NOT NULL DEFAULT 0,
+  outcome TEXT,
+  outcome_at TEXT,
+  reply TEXT,
+  done TEXT,
+  undo TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_stall_items_report ON stall_items(report_id, pos);
+CREATE INDEX IF NOT EXISTS idx_stall_items_task ON stall_items(task_id);
+-- 秘書が担当の AI に聞いた事と、その答え(#1754)。start_session の consults に出し、answer_secretary で答える(lib/chief/consult.ts)。
+-- タスクのコメントにはしない(人間への知らせが増え、タスクが動いた事にも見えるため)。ai_id は受付の AI。round は1か2
+CREATE TABLE IF NOT EXISTS chief_consults (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  ai_id TEXT NOT NULL,
+  round INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  asked_at TEXT NOT NULL,
+  answer TEXT,
+  answered_by TEXT,
+  answered_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_chief_consults_task ON chief_consults(task_id, asked_at);
 -- 秘書を1人にまとめる(#1371)。育ちの記録で、窓に出した1行(一致率が上がった・新しく任された)。lib/clone/growth.ts が書く。
 -- key は同じ事を二度出さないための印(rate:週の始まり・kind:種類:任せた時刻)。通知は送らない。窓の話の中に、出した時刻の所で出す
 CREATE TABLE IF NOT EXISTS clone_growth_lines (
@@ -758,6 +799,10 @@ function createDb(): DB {
   const dcols2 = sqlite.prepare("PRAGMA table_info(clone_drafts)").all() as { name: string }[];
   if (!dcols2.some((c) => c.name === "human_reason")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN human_reason TEXT");
   if (!dcols2.some((c) => c.name === "reason_note_id")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN reason_note_id INTEGER");
+  // 今の詰まりを秘書が選ぶ(#1754)。誰が決めたかと、選んだ訳の1行
+  const bcols = sqlite.prepare("PRAGMA table_info(chief_bottlenecks)").all() as { name: string }[];
+  if (!bcols.some((c) => c.name === "set_by")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN set_by TEXT NOT NULL DEFAULT 'human'");
+  if (!bcols.some((c) => c.name === "why")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN why TEXT");
   // 計画の名前(#1501)。計画カードとテーマのページに出す名前。段の題名の【名前】は変えない
   const pncols = sqlite.prepare("PRAGMA table_info(plan_notes)").all() as { name: string }[];
   if (!pncols.some((c) => c.name === "name")) sqlite.exec("ALTER TABLE plan_notes ADD COLUMN name TEXT NOT NULL DEFAULT ''");

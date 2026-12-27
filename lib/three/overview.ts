@@ -10,21 +10,14 @@ import { addDays, BOTTLENECK_REASON, DUMP_KEEP_DAYS, goalWeekOf, openDumps, sugg
 import { dayPlans, getDayPlan, listGoals } from "./store";
 import { weekPromptHidden } from "./promptHide";
 import { activeBottlenecks, resolveFinished } from "../chief/bottleneck";
-import { humanNudgeLine } from "../chief/nudge";
-import { getTask } from "../tasks";
 
 /**
- * 今の詰まり(#1348)のタスクと、案の理由の文。人間の番でつついた時は「今の詰まり・止まって 3日・資料が無い」。
+ * 今の詰まり(#1754)のタスクと、案の理由の文(「今の詰まり・後ろで8件が待つ・6日 進んでいない」)。
  * 案に入るのは、人間が今すぐ動ける物だけ(AI の担当・他者待ちは、今日の3つの決まりで外れる)
  */
 export function bottleneckReasons(now = new Date()): Record<string, string> {
   resolveFinished(now);
-  const out: Record<string, string> = {};
-  for (const b of activeBottlenecks()) {
-    const line = humanNudgeLine(b, getTask(b.taskId), now);
-    out[b.taskId] = line ? `${BOTTLENECK_REASON}・${line}` : BOTTLENECK_REASON;
-  }
-  return out;
+  return Object.fromEntries(activeBottlenecks().map((b) => [b.taskId, b.why ? `${BOTTLENECK_REASON}・${b.why}` : BOTTLENECK_REASON]));
 }
 
 /**

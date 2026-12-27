@@ -10,7 +10,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { titleKey } from "../chat/tools";
-import { HUMAN_NOTE_TEXT_MAX, HUMAN_SOURCES, isHumanWords, noteMark, NOTE_TEXT_MAX, NOTE_WHY_MAX, type NoteSource } from "./chiefRules";
+import { hasMoney, HUMAN_NOTE_TEXT_MAX, HUMAN_SOURCES, isHumanWords, noteMark, NOTE_TEXT_MAX, NOTE_WHY_MAX, type NoteSource } from "./chiefRules";
 
 /** やりたい事の文の長さの上限(字) */
 export const WANT_TEXT_MAX = 80;
@@ -42,9 +42,9 @@ export type WantStatus = "proposed" | "decided" | "dropped";
 export type NoteStatus = "proposed" | "adopted" | "dropped";
 /**
  * drafts は段2の下書き(と、段3の答え)。lib/clone/drafts.ts。asks は秘書長からの質問(#1336)。lib/clone/asks.ts。
- * propose は今の詰まりへの具体提案(#1348)。lib/chief/propose.ts
+ * stall は止まったタスクの朝の報告(#1754)。lib/chief/stallDraft.ts
  */
-export type RunKind = "wants" | "review" | "drafts" | "asks" | "propose" | "triage";
+export type RunKind = "wants" | "review" | "drafts" | "asks" | "stall" | "triage";
 /** hourly は、下書きの毎時の回。chain は、人間が質問に答えた後に続けて動く質問の回(#1371) */
 export type RunTrigger = "weekly" | "button" | "hourly" | "chain";
 export type RunStatus = "running" | "ok" | "failed" | "skipped";
@@ -105,12 +105,7 @@ export interface CloneRun {
 /** 文を1行にそろえる(改行と続く空白を1つの空白にする) */
 export const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/**
- * お金の額。家計の金額とトレードの数字を、やりたい事の文と訳に写さない(#1160 の「写す所は絞る」)。
- * 全角は NFKC で半角にそろえてから見る
- */
-const MONEY = /[¥$]\s*\d|\d[\d,.]*\s*(?:[万千億]\s*)?(?:円|ドル)/;
-export const hasMoney = (s: string) => MONEY.test(s.normalize("NFKC"));
+export { hasMoney };
 
 const isWeight = (v: unknown): v is Weight => typeof v === "string" && (WEIGHTS as readonly string[]).includes(v);
 
@@ -634,6 +629,11 @@ export function lastRun(kind: RunKind, trigger: RunTrigger, status?: RunStatus):
 export function lastActiveRun(kind: RunKind): CloneRun | null {
   const r = getDb().get<RunRow>(sql`SELECT * FROM clone_runs WHERE kind = ${kind} AND status <> 'skipped' ORDER BY started_at DESC, id DESC LIMIT 1`);
   return r ? toRun(r) : null;
+}
+
+/** その種類の、since より後に失敗した回の数 */
+export function failedRuns(kind: RunKind, since: string): number {
+  return getDb().get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM clone_runs WHERE kind = ${kind} AND status = 'failed' AND started_at >= ${since}`)!.n;
 }
 
 /** いちばん新しい、うまくいった週のふり返り */

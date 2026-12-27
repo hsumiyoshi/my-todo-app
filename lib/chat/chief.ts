@@ -92,7 +92,7 @@ export function mindText(): string {
 
 // ---- 札の中身を確かめる ----
 
-/** 1行・長さ・お金の額・秘密を確かめる。よければ前後の空白を除いた文。今の詰まりへの提案(#1348)も使う */
+/** 1行・長さ・お金の額・秘密を確かめる。よければ前後の空白を除いた文。朝の報告の案(#1754)も使う */
 export function checkLine(raw: unknown, label: string, max: number): string {
   const t = typeof raw === "string" ? raw.trim() : "";
   if (!t) throw new ValidationError(`${label}を書いてください。`);
@@ -323,16 +323,6 @@ export function saveNoteFromProposal(id: number, now = new Date()): Note {
   });
 }
 
-/** 判断の札の changes のうち、秘書長がアプリから出した印(#1348)だけ。ほかの札は空 */
-function chiefKeep(changes: string | null): Record<string, unknown> {
-  try {
-    const v = JSON.parse(changes ?? "{}") as Record<string, unknown>;
-    return v.source === "chief" ? { source: v.source, bottleneckId: v.bottleneckId, taskId: v.taskId } : {};
-  } catch {
-    return {};
-  }
-}
-
 export interface JudgmentView {
   id: number;
   what: string;
@@ -372,8 +362,7 @@ export function answerJudgment(id: number, verdict: unknown, text: unknown, now 
       if (answer) note = addHumanNote(answer, `秘書の判断「${clip(`${p.title} → ${pick}`, NOTE_WHY_MAX - 11)}」と違った`, "judgment", p.id, now);
       next = { why: st.why, verdict: "differed", answer: answer || null, noteId: note?.id ?? null };
     }
-    // 秘書長がアプリから出した札(#1348)の印(source・bottleneckId・taskId)は、答えた後も残す(同じ詰まりに2枚目を出さないため)
-    db.run(sql`UPDATE chat_proposals SET applied_at = ${now.toISOString()}, told_at = NULL, changes = ${JSON.stringify({ ...chiefKeep(p.changes), ...next })} WHERE id = ${id}`);
+    db.run(sql`UPDATE chat_proposals SET applied_at = ${now.toISOString()}, told_at = NULL, changes = ${JSON.stringify(next)} WHERE id = ${id}`);
     return { id, what: p.title, pick, why: st.why, verdict: next.verdict!, answer: next.answer ?? null, note };
   });
 }

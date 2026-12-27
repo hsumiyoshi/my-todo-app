@@ -60,3 +60,11 @@ test("前提待ちしか無ければ、対応なし(終了コード 0)", async (
   assert.equal(code, 0);
   assert.deepEqual(out.items, []);
 });
+
+test("秘書の問い(#1754)があれば起こす。問いが無ければ、何も足さない", async () => {
+  const empty = { inProgress: [], rejected: [], answered: [], needsResponse: [], delegatedTodo: [] };
+  const { code, out } = await check({ ...empty, consults: [{ id: 3, seq: 12, title: "棚を作る", question: "何で止まっていますか", askedAt: "2026-12-27T08:00:00.000Z" }] });
+  assert.equal(code, 10);
+  assert.deepEqual(out.items.map((i) => `${i.bucket}:${i.seq}`), ["consults:12"]);
+  assert.equal((await check(empty)).code, 0);
+});

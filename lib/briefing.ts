@@ -30,10 +30,10 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   if (archiveRequestPending(id)) {
     md += `> ⚠ 最新の回答は、人間が片付けを望んだ可能性があります。着手せず、ask_human で「Archive する」「続ける」を聞き直してください\n\n`;
   }
-  // 今の詰まり(#1348)。人間が計画ごとに決めた、先に解く段
+  // 今の詰まり(#1348・#1754)。秘書か人間が計画ごとに選んだ、先に解く段
   resolveFinished();
   const neck = bottleneckOfTask(id);
-  if (neck) md += `> このタスクは、計画「${neck.planTitle}」の今の詰まりです(人間が決めた)。計画の中で、先に進める段です\n\n`;
+  if (neck) md += `> このタスクは、計画「${neck.planTitle}」の今の詰まりです(${neck.setBy === "chief" ? "秘書が選んだ" : "人間が決めた"}${neck.why ? `。${neck.why}` : ""})。計画の中で、先に進める段です\n\n`;
   // 今日やる(#1477)と今日の現況(#1531)。人間が今日手を付けると決めたタスク
   const today = todayForAi(task, todayKey());
   if (today) {
@@ -140,7 +140,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     for (const c of others) {
       const body = c.text.length > 600 ? `${c.text.slice(0, 600)}…` : c.text;
       // 秘書長(#1348)のコメントは、人間の指示ではない。聞かれた事には add_comment で返す
-      md += `### [${c.actor === "chief" ? "秘書(人間のコメントではない。聞かれた事は add_comment で返す)" : c.actor}]\n${body}\n`;
+      md += `### [${c.actor === "chief" ? "秘書(人間のコメントではない)" : c.actor}]\n${body}\n`;
     }
   }
 

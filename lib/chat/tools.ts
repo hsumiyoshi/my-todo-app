@@ -141,7 +141,7 @@ export const CHAT_TOOLS = [
   {
     name: "get_day",
     description:
-      "その日の予定を読む。タスク(時間枠があれば時刻つき。予定日か期限がその日の物)・祝日と日の注記(旅行など)・繰り返しの先の回を返す。「明日の予定は?」「来週の月曜は空いてる?」に使う。",
+      "その日の予定を読む。タスク(時間枠があれば時刻つき。予定日か期限がその日の物)・祝日と日の注記(旅行など)・繰り返しの先の回を返す。今日なら、あなたが朝の報告で人間に聞いた事も返す。「明日の予定は?」「来週の月曜は空いてる?」に使う。",
     strict: true,
     input_schema: {
       type: "object" as const,
@@ -616,7 +616,7 @@ function line(t: Task, aliases: Record<string, string>, aside?: { until: string 
   if (t.dueDate) parts.push(`期限 ${t.dueDate}`);
   if (hasEstimate(t)) parts.push(`見積もり ${t.estimateMin}分`);
   if (aside) parts.push(asideMark(aside));
-  // 今の詰まり(#1348)。人間が決めた、計画の詰まり。順番の札では先にする
+  // 今の詰まり(#1348・#1754)。計画の中で後ろを待たせている段。順番の札では先にする
   const b = OPEN.includes(t.status) ? bottleneckOfTask(t.id) : null;
   if (b) parts.push(`今の詰まり(計画「${clip(b.planTitle, 30)}」)`);
   return parts.join(" / ");

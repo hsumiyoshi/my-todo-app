@@ -79,7 +79,7 @@ import {
   startButtonRun,
   wantsContext,
 } from "../lib/clone/run";
-import { cloneAsksSystem, cloneDraftsSystem, cloneProposeSystem, cloneReviewSystem, cloneWantsSystem, CLONE_ASKS_SYSTEM, LEARNED_LINE_MAX, LEARNED_MAX } from "../lib/clone/prompt";
+import { cloneAsksSystem, cloneDraftsSystem, cloneStallSystem, cloneReviewSystem, cloneWantsSystem, CLONE_ASKS_SYSTEM, LEARNED_LINE_MAX, LEARNED_MAX } from "../lib/clone/prompt";
 import { PROPOSE_ASKS, PROPOSE_WANTS } from "../lib/clone/tools";
 import {
   agreeParts,
@@ -102,8 +102,7 @@ import {
 import { backgroundDigest, chatDecisions, decisionsSection, DECISION_DAYS, DECISIONS_READ, DIGEST_DEFAULT_MS, DIGEST_MAX_MS, DIGEST_REFS, digestFrom, lastTalkAt } from "../lib/clone/digest";
 import { cloneState } from "../lib/clone/state";
 import { recordUsage } from "../lib/chat/cost";
-import { nudgeComment } from "../lib/chief/nudge";
-import { proposeContext, type ProposeTarget } from "../lib/chief/propose";
+import { stallContext } from "../lib/chief/stallDraft";
 import { GET as chatGet } from "../app/api/chat/route";
 import { GET as nameGet, POST as namePost } from "../app/api/chat/name/route";
 import { POST as askPost } from "../app/api/clone/asks/[id]/route";
@@ -151,7 +150,8 @@ function reset() {
     "clone_answers",
     "clone_asks",
     "clone_growth_lines",
-    "chief_nudges",
+    "stall_items",
+    "stall_reports",
     "chief_bottlenecks",
   ])
     db.run(sql.raw(`DELETE FROM ${t}`));
@@ -258,7 +258,7 @@ test("呼び名: 決まり文に入る(窓と窓の外の5つの回)。変える
   assert.ok(s.includes("札には「さくらが決めた」の印が付く"));
   assert.ok(!s.includes("受付です") && !s.includes("秘書長"), "前の名前は書かない");
   for (const s2 of ["# 窓の外でした事", "人間は「今日はここまで」で止められる", "あなたは、反映の許可・送る・払う・予約・消す・片付けをしない"]) assert.ok(s.includes(s2), s2);
-  for (const f of [cloneWantsSystem, cloneReviewSystem, cloneDraftsSystem, cloneAsksSystem, cloneProposeSystem]) {
+  for (const f of [cloneWantsSystem, cloneReviewSystem, cloneDraftsSystem, cloneAsksSystem, cloneStallSystem]) {
     const t = f("さくら");
     assert.ok(t.startsWith("あなたは、TODO アプリ「my-todo」の、持ち主の人間1人の秘書です。人間はあなたを「さくら」と呼びます。"), t.slice(0, 80));
     assert.ok(t.includes("窓(アプリの画面のチャット)で人間と話すのも、窓の外で動くのも、あなたです"));
@@ -783,8 +783,10 @@ test("窓の外でした事: 前に話してから(初めては24時間、長く
   getDb().run(sql`INSERT INTO clone_wants (text, reason, weight, status, original_text, original_weight, created_by, created_at, updated_at)
     VALUES ('人間が足した', 'x', 'low', 'decided', '人間が足した', 'low', 'human', ${inside}, ${inside})`);
   const t = task();
-  getDb().run(sql`INSERT INTO chief_nudges (bottleneck_id, task_id, owner, line, at) VALUES (1, ${t.id}, 'ai', 'x', ${inside})`);
-  getDb().run(sql`INSERT INTO chief_nudges (bottleneck_id, task_id, owner, line, at) VALUES (1, ${t.id}, 'human', 'x', ${inside})`);
+  const reportAt = (day: string, at: string) => getDb().get<{ id: number }>(sql`INSERT INTO stall_reports (day, made_by, created_at) VALUES (${day}, 'ai', ${at}) RETURNING id`)!.id;
+  const [oldReport, newReport] = [reportAt("2026-12-11", before), reportAt("2026-12-12", inside)];
+  getDb().run(sql`INSERT INTO stall_items (report_id, pos, task_id, facts) VALUES (${oldReport}, 1, ${t.id}, 'x')`);
+  for (let i = 1; i <= 2; i++) getDb().run(sql`INSERT INTO stall_items (report_id, pos, task_id, facts) VALUES (${newReport}, ${i}, ${t.id}, 'x')`);
   proposeWants([{ text: "表の案", reason: "#1", weight: "low" }], null, new Date(inside));
   proposeNotes([{ text: "決まりの案", why: "x" }], null, new Date(inside));
   getDb().run(sql`INSERT INTO clone_growth_lines (key, text, conversation_id, created_at) VALUES ('k', '育ちの1行', 1, ${inside})`);
@@ -793,8 +795,7 @@ test("窓の外でした事: 前に話してから(初めては24時間、長く
   assert.ok(lines.includes("- AI の質問と報告への答えの下書き: 2件(質問 1・報告 1)"), lines.join("\n"));
   assert.ok(lines.some((l) => /^- 任された質問に答えた: 4件\(#\d+「答え3」・#\d+「答え2」・#\d+「答え1」ほか\)$/.test(l)), lines.join("\n"));
   assert.ok(lines.includes("- 人間への質問: 作った 3件・答えてもらった 1件・まだ答えの無い物 1件(答えは get_mind の「あなたの言葉」)"), lines.join("\n"));
-  assert.ok(lines.includes("- 今の詰まりへの判断の札: 1枚(窓に出した)"));
-  assert.ok(lines.some((l) => /^- 今の詰まりをつついた: 2回\(#\d+\(人間の画面に1行\)・#\d+\(AI にコメント\)\)$/.test(l)), lines.join("\n"));
+  assert.ok(lines.includes(`- 朝の報告で人間に聞いた物: 2件(#${t.seq}・#${t.seq})`), lines.join("\n"));
   assert.ok(lines.includes("- やりたい事の表の案 1件・自分の決まりの案 1件(秘書の画面で人間が決める)"));
   assert.ok(lines.includes("- 窓に出した育ちの1行: 育ちの1行"));
   const all = lines.join("\n");
@@ -866,20 +867,17 @@ test("窓で決めた事: 覚えた事・判断の答え・振り分けと順番
   assert.equal(decisionsSection(now), "## 窓で人間が決めた事(この7日。新しい順に0件。決めた事だけで、話の文は入れていない)\n(ありません)");
 });
 
-test("提案の回の最初の発言にも、窓で決めた事を渡す", () => {
+test("朝の報告の回の最初の発言にも、窓で決めた事を渡す", () => {
   reset();
   const now = new Date();
   cardRow("judgment", { why: "", verdict: "agreed" }, new Date(now.getTime() - 3_600_000).toISOString(), "夕飯", "家で作る");
-  const t = task();
-  const target = { task: t, b: { id: 1, planKey: "k", planTitle: "計画", taskId: t.id, status: "active", setAt: now.toISOString(), endedAt: null, quietAt: null }, plan: null, family: false } as unknown as ProposeTarget;
-  const first = proposeContext(now, target);
+  const first = stallContext(now, []);
   assert.ok(first.includes("## 窓で人間が決めた事"), first.slice(-300));
   assert.ok(first.includes("判断「夕飯 → 家で作る」: そのとおり"));
 });
 
-test("名前の出る所: つつきのコメントは「秘書より」(残る文なので役の名前)。AI が変えた物の秘書の答えは、今の呼び名", () => {
+test("名前の出る所: AI が変えた物の秘書の答えは、今の呼び名", () => {
   reset();
-  assert.match(nudgeComment({ seq: 5, title: "見積もり" }, "計画", 3, []), /^秘書より\(人間のコメントではありません\)\n/);
   const t = task();
   recordCloneAnswer({ taskId: t.id, seq: t.seq, title: t.title, question: "どちらにしますか", answer: "A" });
   const label = () => listAiChanges({ all: true }).find((i) => i.kind === "clone_answer" && i.taskId === t.id)!.actorLabel;

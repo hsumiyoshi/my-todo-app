@@ -306,8 +306,8 @@ export function sessionView(me: Actor): SessionView {
     .filter((n) =>
       isReportPending(n.task)
         ? reportedByMine(n.task.reportedBy, me) && take(n.task)
-        : n.alertedBy
-          ? reportedByMine(n.alertedBy, me) && !heldByOther(n.task, me) && take(n.task)
+        : (n.alertedBy ?? n.sentTo)
+          ? reportedByMine((n.alertedBy ?? n.sentTo)!, me) && !heldByOther(n.task, me) && take(n.task)
           : respondable(n.task, n.commentAt) && take(n.task)
     )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
@@ -324,6 +324,8 @@ export function sessionView(me: Actor): SessionView {
         ...(isReportPending(n.task) ? { awaitingReview: true } : {}),
         // 急ぎの知らせへの返事。人間の担当なので、返信だけで、状態と担当は変えない
         ...(n.alertedBy ? { alertReply: true, canStart: false } : {}),
+        // 秘書の報告(#1754)から、人間がこの AI あてに書いた。人間の担当なので、状態と担当は変えない
+        ...(n.sentTo ? { sentByHuman: true, canStart: false } : {}),
       })
     );
 

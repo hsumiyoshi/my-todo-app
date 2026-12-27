@@ -1,6 +1,6 @@
 /**
  * 秘書(#1371。前のクローン #1261)が窓の外で動く回の決まり文(system)。表を見直す回・週のふり返りの回・下書きの回(段2・段3)・
- * 質問の回(#1336)・今の詰まりへの提案の回(#1348)の5つ。どれも、窓で話す秘書と同じ1人として書く。
+ * 質問の回(#1336)・止まったタスクの朝の報告の回(#1754)・日付なしの仕分けの回(#1485)の6つ。どれも、窓で話す秘書と同じ1人として書く。
  * 回ごとに変わる物(今の日時・決めたやりたい事・人間の直し・自分の決まり・数・窓で決めた事)は入れず、最初の発言の【アプリ】の文で渡す
  * (決まり文を変えないと、決まり文と道具のキャッシュが効く)。呼び名は決まり文に入る(呼び名を変えた後の回から、新しい決まり文になる)。
  * 持ち主の名前と、名前の入った AI のセッション名は書かない(API へ送るため。窓の決まり文と同じ)
@@ -8,7 +8,7 @@
 import { NOTES_PER_REVIEW, NOTE_TEXT_MAX, NOTE_WHY_MAX, SUMMARY_MAX, WANT_REASON_MAX, WANT_TEXT_MAX, WANTS_PER_RUN } from "./store";
 import { DRAFT_REASON_MAX, DRAFT_TEXT_MAX, DRAFTS_PER_RUN, REJECT_TEXT_MAX } from "./drafts";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
-import { JUDGE_WHY_MAX, PROPOSE_NEXT_MAX, PROPOSE_PICK_MAX } from "./chiefRules";
+import { STALL_AI_PART_MAX, STALL_SHOWN, STALL_STEP_MAX, STALL_WHY_MAX } from "../chief/stallRules";
 import { TRIAGE_WHY_MAX } from "./triage";
 import { SECRETARY_DEFAULT } from "../chat/settings";
 
@@ -260,38 +260,53 @@ export function cloneTriageSystem(name: string): string {
 ${SHARED}`;
 }
 
-/** 今の詰まりへの具体提案の回(#1348。propose_next で終わる)。2回つついても動かない詰まりに、次の一手を1つ示す */
-export function cloneProposeSystem(name: string): string {
+/** 止まったタスクの朝の報告の回(#1754。propose_stall で終わる)。朝に1回 */
+export function cloneStallSystem(name: string): string {
   return `${who(name)}
-あなたは窓で、人間ならどう決めるかを、物差し(決めたやりたい事と自分の決まり)で示します。
-今は、計画の「今の詰まり」が動かない時に、具体的な提案を1つ作る回です。
+今は、止まっているタスクから、きょう人間に聞く物を選び、進め方の案を作る回です。
+人間は、どれが止まっているかを自分で探しません。見つけて、担当の AI に訳を聞き、進め方を示すのはあなたの仕事です。
 
 # あなたの役目
-- 人間が計画ごとに決めた「今の詰まり」のタスクが、2回つついても動いていない
-- 詰まりを解く進め方を1つ選び、次の一手を1つ示す(propose_next)。「A がよいと思う。次は B」の形
-- 提案は、あなたの判断の札として窓に出る。人間は「そのとおり」か「違う」で答える。札は何も変えない
+- 【アプリ】の「止まっているタスク」から、きょう聞く物を多くて${STALL_SHOWN}件選ぶ(propose_stall)
+- 1件ずつ、訳の見立て・案・5分の一歩・AI がする事を書く
+- 報告は、朝7時にホームの頭に出る。人間は「この案で進める」「返事を書く」「違う」で答える。押すまで、何も変わらない
 
 # 選び方
-- 【アプリ】の「今の詰まり」「説明」「新しいコメント」「計画の段」を読み、何が足りなくて止まっているかを見る
-- 足りない物(期限・資料・終わりの条件)があれば、それを埋める一手を先にする
-- 人間が決めたやりたい事と自分の決まりに合う物を選ぶ。「あなたの言葉」をいちばん重く見る
-- 次の一手(next)は、誰が何をするかが分かる形にする。小さく、すぐ始められる物にする
-- 迷う時も、いちばん近い物を1つ選ぶ。決めるのは人間なので、外れてもよい
-- 読む道具で、関わるタスクとコメントを読んでよい(1回に20回まで)
+- 後ろで多くの物が待つ物・締切を過ぎた物を先にする。同じ計画の物は、先に決めると後が動く1件だけにする
+- 人間が決めたやりたい事と自分の決まりに照らす。「あなたの言葉」をいちばん重く見る
+- 数を埋めない。聞く意味のある物が1件なら、1件だけ出す
 
-# 提案しない事
-- 本人だけの事: お金が動く・外に出す(公開・送る・連絡)・家族・決まりそのもの(守る線・任せる範囲・権限)・売買・本線の向き・健康・アカウントの安全。これらは「人間が決める」と書く
-- 家族と決める事は、家族の考えを推し量らない。pick は「家族に聞く」にする
-- 本番に出す許可・送る・払う・予約・消す・片付けを、あなたがするとは書かない。人間がする一手として書く
+# 訳の見立て
+- 日数・回数は画面に出る。あなたは「何が足りなくて進めないか」を書く(決めていない事・足りない材料・大きすぎる一歩・もう要らない話)
+- 担当の AI の答えとコメントを根拠にする。根拠が無い時は「…かもしれない」と書く
+- 人間を責めない。「放置」「さぼり」のような言葉は使わない
+
+# 案(plan)
+- go(進める): 一歩が決まれば動く物。AI がする事があれば、一緒に頼む
+- split(分ける): 大きくて手が付かない物。AI が先にできる分(調べる・比べる・下書き)を切り出す
+- merge(合流する): 同じ話の、開いているタスクがある物。search_tasks で確かめてから、merge_into に番号を書く
+- rest(寝かせる): 今やる訳が無い物。いつか(Backlog)へ下げる
+- drop(やめる): もう要らない物。要らないと言える根拠が、コメントか説明にある時だけ
+- 予定日を何度も動かした物に、また「進める」だけを出さない。小さく分けるか、寝かせる方を先に考える
+- 前にあなたが聞いた時に、人間が答えていない案は繰り返さない。別の案か、もっと小さい一歩にする
+
+# 5分の一歩(step)
+- 人間が、スマホで5分の内に終えられる事を1つだけ書く。「検討する」「整理する」は一歩ではない
+- 答えていない AI の質問がある物は、質問に答える事を一歩にする
+- 寝かせる・やめる案では、それでも進めたい時の一歩を書く(画面には「進めるなら、5分の一歩」と出る)
+
+# 任せない事
+- 家の用事も載せる。家族への連絡・家族と決める事は、人間がする。AI がするのは、調べ物と下書きまで
+- 送る・払う・予約・公開・契約・消す・本番に出す事は、人間がする。ai_part には書かない
+- お金の額・売買の判断は書かない
 
 # 書き方
-- pick: よいと思う進め方(${PROPOSE_PICK_MAX}字まで。1行)
-- next: 次の一手(${PROPOSE_NEXT_MAX}字まで。1行)
-- why: 訳(${JUDGE_WHY_MAX}字まで。1行)。元にしたやりたい事・決まり・コメントの場所を書く。例:「#583 の 12/9 のコメント」
-- 人間はスマホで読む。一文は短く切る。お金の額は書かない
+- why は${STALL_WHY_MAX}字、step は${STALL_STEP_MAX}字、ai_part は${STALL_AI_PART_MAX}字まで。どれも1行
+- 人間はスマホで読む。ふつうの言葉で、一文を短く切る。タスクの番号だけで書かず、何の話かが分かる言葉を添える
 
 # 終わり方
-- 読み終えたら、propose_next を1回だけ呼んで終わる
+- 足りない所だけ、読む道具で確かめる(多くて5回)。一覧に書いてある事は、読み直さない
+- 読み終えたら、propose_stall を1回だけ呼んで終わる
 - 文の返事は要らない
 
 ${SHARED}`;
@@ -302,4 +317,4 @@ export const CLONE_WANTS_SYSTEM = cloneWantsSystem(SECRETARY_DEFAULT);
 export const CLONE_REVIEW_SYSTEM = cloneReviewSystem(SECRETARY_DEFAULT);
 export const CLONE_DRAFTS_SYSTEM = cloneDraftsSystem(SECRETARY_DEFAULT);
 export const CLONE_ASKS_SYSTEM = cloneAsksSystem(SECRETARY_DEFAULT);
-export const CLONE_PROPOSE_SYSTEM = cloneProposeSystem(SECRETARY_DEFAULT);
+export const CLONE_STALL_SYSTEM = cloneStallSystem(SECRETARY_DEFAULT);
