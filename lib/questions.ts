@@ -311,8 +311,8 @@ export function askQuestion(
     .returning()
     .get();
 
-  // 人間の判断がボトルネックなので、質問は昼はすぐ知らせる(デイリーとは別枠)。
-  // 夜と、画面を見ている最中は持っておく(#646。決まりは lib/pushPolicy.ts)
+  // 人間の判断がボトルネックなので、質問はすぐ知らせる(デイリーとは別枠)。
+  // 夜の0時〜朝7時(#1748)と、画面を見ている最中は持っておく(#646。決まりは lib/pushPolicy.ts)
   void notifyHuman("question", {
     // 画面と同じ「AI <名前>」で出す(セッションが人の名前を名乗っても、人間からの通知に見えないように)
     title: `❓ ${askerLabel(actor)} からの質問`,

@@ -14,6 +14,9 @@ import CommentBody from "./CommentBody";
 import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { backAtLabel } from "@/lib/asideRule";
+import NightBand from "./NightBand";
+import ReportTidy from "./ReportTidy";
+import type { TidyView } from "@/lib/topicRules";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS, aiRunLabel } from "@/lib/aiRun";
 import { usePolling } from "./usePolling";
 import PrepForm from "./PrepForm";
@@ -65,6 +68,10 @@ interface FeedThread {
   earlier: number;
   lastAt: string;
   lastAiAt: string | null;
+  /** 選ぶ前の報告に付いた、題名の案と、合流した元のタスク(#1743) */
+  tidy?: TidyView | null;
+  /** AIの最後の発言が届いた時刻。夜に預かった物は朝7時(#1748) */
+  newAt?: string | null;
   lastHumanAt: string | null;
   openQuestionId: number | null;
   /** 何のためのタスクか(#1625)の1行 */
@@ -368,8 +375,8 @@ export default function AiView() {
     }
   }, [active]);
 
-  // 新着: AIの最後の発言が、読んだ時刻とあなたの最後の発言より後
-  const newer = (t: FeedThread, base: string) => !!t.lastAiAt && t.lastAiAt > base && t.lastAiAt > (t.lastHumanAt ?? "");
+  // 新着: AIの最後の発言が、読んだ時刻より後に届き、あなたの最後の発言より後に書かれた
+  const newer = (t: FeedThread, base: string) => !!t.lastAiAt && (t.newAt ?? t.lastAiAt) > base && t.lastAiAt > (t.lastHumanAt ?? "");
   const isUnread = (c: FeedColumn, t: FeedThread) => newer(t, seenAtOpen[c.id] ?? seenNow[c.id] ?? dayAgo);
   const tabHasNew = (c: FeedColumn) => (c.id !== active || chatTab) && c.threads.some((t) => newer(t, seenNow[c.id] ?? dayAgo));
   const mineCount = (c: FeedColumn) => c.threads.filter(isMine).length;
@@ -477,6 +484,8 @@ export default function AiView() {
           <AttentionBell />
         </div>
       </div>
+      {/* 夜の0時〜朝7時は、AI の報告と質問を朝まで預かる(#1748)。件数と「今夜は続ける」だけを出す */}
+      <NightBand />
       {/* 定期の仕事の記録(#596)。開いた時だけ、やりとりの上に出す */}
       {jobRunsOpen && jobRuns.length > 0 && <JobRunsPanel runs={jobRuns} />}
       {/* 今週と今年の目標(#730・#1171)。今日の3つは #1477 でやめ、目標だけを残した。
@@ -1392,6 +1401,7 @@ function Thread({
           ) : (
             // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
             <>
+            {t.tidy && <ReportTidy taskId={task.id} title={task.title} tidy={t.tidy} onChanged={onDone} />}
             {lastReport?.decisions && <DecisionPicks key={lastReport.key} decisions={lastReport.decisions} draft={t.draft} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
             {!pickHeld && (
             <>

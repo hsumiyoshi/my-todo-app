@@ -6,9 +6,9 @@
  * - アプリで見た物は送らない(人間が画面を見ている間の出来事は、少し待って、見たかを確かめる)
  * - 報告と返信は、最初の1通はすぐ送り、続きは30分ごとに1通にまとめる
  * 質問は、すぐ送る(答えが無いと、AI が止まる)。
- * 夜も、昼と同じに送る。初めは、夜(23時〜7時)の分を朝のリマインドへ回す決まりも作った。
- * 利用者が外すと決めた(2026年11月12日:「夜の通知は止めなくて良い、夜間も作業進められるaiの特性が殺されてしまう」)。
- * 時刻で扱いを変える決まりを、ここへ足さない
+ * 夜の0時〜朝7時の分は、朝7時まで持ち、まとめて1通で送る(#1748。lib/night.ts)。人間が「今夜は続ける」とした夜は、昼と同じ。
+ * 11月12日には、夜も昼と同じに送ると決めていた(「夜の通知は止めなくて良い、夜間も作業進められるaiの特性が殺されてしまう」)。
+ * 12月27日に人間が替えた。夜に届くと、見て返し、また届く、が続くため。AI は夜も作業を進める
  * ここには、台帳を読まない決まりだけを置く(lib/pushQueue.ts とテストから使う)
  */
 
@@ -46,8 +46,8 @@ export function sawAfter(createdMs: number, pollMs: number | null, actMs: number
 }
 
 /** 出来事が起きた時の扱い。send = すぐ送る。hold-* = 持っておく(理由つき) */
-export type Decision = "send" | "hold-active" | "hold-bundle";
-export type Hold = "active" | "bundle";
+export type Decision = "send" | "hold-active" | "hold-bundle" | "hold-night";
+export type Hold = "active" | "bundle" | "night";
 
 export interface PolicyState {
   nowMs: number;
@@ -57,16 +57,20 @@ export interface PolicyState {
   lastBundleMs: number | null;
   /** 持っている報告・返信があるか */
   pendingBundle: boolean;
+  /** 預かっている夜(#1748)なら、その終わり(朝7時)。昼は null */
+  nightUntilMs?: number | null;
 }
 
 /**
- * 出来事が起きた時に、すぐ送るか、持っておくかを決める。上から順に見る。時刻(昼か夜か)は見ない。
- * 1. 人間が画面を見ている最中は、どれも持つ(少し待って、見ていなければ送る)
- * 2. 質問は、すぐ送る
- * 3. 報告と返信は、直前30分に送っていなければ、すぐ送る。送っていれば、次のまとめまで持つ。
+ * 出来事が起きた時に、すぐ送るか、持っておくかを決める。上から順に見る。
+ * 1. 預かっている夜(#1748)は、どれも朝まで持つ
+ * 2. 人間が画面を見ている最中は、どれも持つ(少し待って、見ていなければ送る)
+ * 3. 質問は、すぐ送る
+ * 4. 報告と返信は、直前30分に送っていなければ、すぐ送る。送っていれば、次のまとめまで持つ。
  *    先に持っている物がある時も持つ(後から来た物だけが先に届くと、順が入れ替わる)
  */
 export function decide(kind: PushKind, s: PolicyState): Decision {
+  if (s.nightUntilMs) return "hold-night";
   if (s.watching) return "hold-active";
   if (kind === "question") return "send";
   if (s.pendingBundle) return "hold-bundle";
@@ -75,7 +79,8 @@ export function decide(kind: PushKind, s: PolicyState): Decision {
 }
 
 /** 持つ物を、次に確かめる時刻 */
-export function dueAtFor(decision: Exclude<Decision, "send">, nowMs: number, lastBundleMs: number | null): number {
+export function dueAtFor(decision: Exclude<Decision, "send">, nowMs: number, lastBundleMs: number | null, nightUntilMs: number | null = null): number {
+  if (decision === "hold-night") return nightUntilMs ?? nowMs;
   const nextBundle = lastBundleMs === null ? nowMs : lastBundleMs + BUNDLE_MIN * 60_000;
   if (decision === "hold-active") return nowMs + ACTIVE_RECHECK_MIN * 60_000;
   return Math.max(nowMs, nextBundle);
@@ -98,22 +103,28 @@ export interface FlushState {
   lastBundleMs: number | null;
   /** その時刻より後に、人間がアプリを開いたか(開いていれば、画面で見えたとみなす) */
   seenAfter: (createdMs: number) => boolean;
+  /** 預かっている夜(#1748)なら、その終わり(朝7時)。昼は null */
+  nightUntilMs?: number | null;
 }
+
+/** まとめて送る物か。報告と返信と、夜に預かった物(質問も、朝の1通に入れる) */
+const inBundle = (item: PendingPush) => item.kind !== "question" || item.hold === "night";
 
 export interface FlushPlan {
   /** アプリで見たので、送らない */
   seen: PendingPush[];
-  /** 1通ずつ送る(質問) */
+  /** 1通ずつ送る(質問。夜に預かった物を除く) */
   singles: PendingPush[];
-  /** まとめて1通で送る(報告・返信。1件だけなら、元の通知のまま送る) */
+  /** まとめて1通で送る(報告・返信と、夜に預かった物。1件だけなら、元の通知のまま送る) */
   bundle: PendingPush[];
   /** まだ持っておく */
   keep: PendingPush[];
 }
 
 /**
- * 持っている通知を、今どうするかに振り分ける。時刻(昼か夜か)は見ない。
- * - アプリで見た物は、いつでも捨てる
+ * 持っている通知を、今どうするかに振り分ける。
+ * - アプリで見た物は、いつでも捨てる。夜に預かった物は、画面にも朝まで出さないので、朝より後に開いた時だけ「見た」とする
+ * - 預かっている夜の間は、0時より前に持った物も、朝まで持つ
  * - 質問は、確かめる時刻が来たら、1通ずつ送る
  * - 報告と返信は、確かめる時刻が来た物を、まとめて1通で送る。前のまとめから BUNDLE_MIN たっていなければ、まだ持つ
  */
@@ -121,24 +132,24 @@ export function planFlush(items: PendingPush[], s: FlushState): FlushPlan {
   const plan: FlushPlan = { seen: [], singles: [], bundle: [], keep: [] };
   const tooSoon = s.lastBundleMs !== null && s.nowMs - s.lastBundleMs < BUNDLE_MIN * 60_000;
   for (const item of items) {
-    if (s.seenAfter(item.createdMs)) plan.seen.push(item);
-    else if (item.dueMs > s.nowMs) plan.keep.push(item);
-    else if (item.kind === "question") plan.singles.push(item);
+    if (s.seenAfter(item.hold === "night" ? item.dueMs : item.createdMs)) plan.seen.push(item);
+    else if (item.dueMs > s.nowMs || s.nightUntilMs) plan.keep.push(item);
+    else if (!inBundle(item)) plan.singles.push(item);
     else if (tooSoon) plan.keep.push(item);
     else plan.bundle.push(item);
   }
   return plan;
 }
 
-/** 持っている物のうち、次に確かめる時刻(無ければ null)。報告と返信は、まとめの間隔も待つ */
-export function nextCheckMs(keep: PendingPush[], s: { nowMs: number; lastBundleMs: number | null }): number | null {
+/** 持っている物のうち、次に確かめる時刻(無ければ null)。まとめて送る物は、まとめの間隔も待つ。預かっている夜は、朝まで待つ */
+export function nextCheckMs(keep: PendingPush[], s: { nowMs: number; lastBundleMs: number | null; nightUntilMs?: number | null }): number | null {
   let best: number | null = null;
   for (const item of keep) {
     let at = item.dueMs;
-    if (item.kind !== "question" && s.lastBundleMs !== null) at = Math.max(at, s.lastBundleMs + BUNDLE_MIN * 60_000);
+    if (inBundle(item) && s.lastBundleMs !== null) at = Math.max(at, s.lastBundleMs + BUNDLE_MIN * 60_000);
     if (best === null || at < best) best = at;
   }
-  return best === null ? null : Math.max(best, s.nowMs + 1000);
+  return best === null ? null : Math.max(best, s.nowMs + 1000, s.nightUntilMs ?? 0);
 }
 
 export interface PushText {
@@ -163,15 +174,17 @@ export const BUNDLE_LINES = 3;
 
 /**
  * まとめの通知の文面。1件だけなら、元の通知をそのまま送る。
- * 2件以上は、件数を題名に、それぞれの1行目(#番号 題名)を本文に並べる。開く先は、全部が同じならそこ、違えば AI の画面
+ * 2件以上は、件数を題名に、それぞれの1行目(#番号 題名)を本文に並べる。開く先は、全部が同じならそこ、違えば AI の画面。
+ * 夜に預かった物(#1748)が入る時は、質問を先に並べる(答えを待っているため)
  */
 export function bundleText(items: PendingPush[]): PushText {
   if (items.length === 1) return { title: items[0].title, body: items[0].body, url: items[0].url, tag: items[0].tag };
-  const lines = items.slice(0, BUNDLE_LINES).map((i) => i.body.split("\n")[0]);
+  const ordered = [...items].sort((a, b) => Number(b.kind === "question") - Number(a.kind === "question"));
+  const lines = ordered.slice(0, BUNDLE_LINES).map((i) => i.body.split("\n")[0]);
   const rest = items.length - lines.length;
   const urls = new Set(items.map((i) => i.url));
   return {
-    title: `AIから ${countsLabel(items)}`,
+    title: `${items.every((i) => i.hold === "night") ? "夜の間に、" : ""}AIから ${countsLabel(items)}`,
     body: lines.join("\n") + (rest > 0 ? `\nほか${rest}件` : ""),
     url: urls.size === 1 ? items[0].url : "/ai",
     tag: BUNDLE_TAG,

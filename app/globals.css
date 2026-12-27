@@ -5191,6 +5191,99 @@ button.waiting-line.question:hover {
   cursor: default;
 }
 
+/* 報告に付いた、題名の案と、合流した元のタスク(#1743)。押さなくてもよい物なので、報告の下に控えめに置く */
+.report-tidy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.report-tidy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.report-tidy-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.report-tidy-label {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.report-tidy-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.report-tidy-open {
+  min-height: 32px;
+  padding-inline: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.report-tidy-btn {
+  min-height: 36px;
+}
+.report-tidy-error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--danger-strong);
+}
+
+/* 夜の届け方(#1748)。夜の0時〜朝7時に、AI の画面とホームの上に出す。急ぎではないので、地の色で静かに出す */
+.night-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.night-band-text {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.night-band-count {
+  display: inline-block;
+  color: var(--text);
+}
+.night-band-btn {
+  min-height: 36px;
+}
+.night-band-failed {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--danger-strong);
+}
+.night-switch {
+  margin-top: 12px;
+}
+.night-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: var(--fs-md);
+}
+
 /* 1タップ完了の丸ボタン: 長押しで文字選択やメニューが出ないようにする */
 .status-btn {
   -webkit-touch-callout: none;

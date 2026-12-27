@@ -10,7 +10,8 @@ import { questionDrafts, reportDrafts } from "@/lib/clone/drafts";
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const columns = aiFeed();
+  // 夜の間に AI が書いた物は、人間の画面には朝7時まで出さない(#1748)。AI には全部返す
+  const columns = aiFeed(Date.now(), { night: actor === "human" });
   if (actor !== "human") return NextResponse.json({ columns });
   const threads = columns.flatMap((c) => c.threads);
   const qd = questionDrafts(threads.map((t) => t.openQuestionId).filter((id): id is number => id !== null));

@@ -5,7 +5,7 @@ import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { PurposeLine } from "./DecisionPicks";
 import { HumanOnlyLine } from "./HumanOnly";
-import { fetchWithTimeout, modalLayer, readJson } from "./taskActions";
+import { fetchWithTimeout, modalLayer, openTask, readJson } from "./taskActions";
 import { askDraftReason } from "./DraftReason";
 import type { ApiTask } from "./types";
 
@@ -45,6 +45,8 @@ interface Question {
 /** ❓質問箱: AIからの判断要求に1キー/1クリックで回答する */
 export default function QuestionBell({ embedded = false, visible = false, onClose, onRequestOpen, onCount }: EmbedProps = {}) {
   const [questions, setQuestions] = useState<Question[]>([]);
+  // 一度でも読めたか(読む前の空と、質問が無い時の空を分ける)
+  const [loaded, setLoaded] = useState(false);
   const [openState, setOpenState] = useState(false);
   const open = embedded ? visible : openState;
   // 開いている間は画面の上の層として積む(キーと Escape は一番上の層だけが受ける)
@@ -81,7 +83,10 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/questions");
-      if (res.ok) setQuestions((await res.json()).questions);
+      if (res.ok) {
+        setQuestions((await res.json()).questions);
+        setLoaded(true);
+      }
     } catch {
       // ベストエフォート
     }
@@ -114,7 +119,14 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
 
   useEffect(() => {
     const target = pendingFocus.current;
-    if (!target || questions.length === 0) return;
+    if (!target || !loaded) return;
+    // 一覧に無い質問(夜の間に預かっている物。#1748)は、タスクを開いて、そこで答えられるようにする
+    if (target.taskId && !questions.some((q) => q.taskId === target.taskId)) {
+      pendingFocus.current = null;
+      openTask(target.taskId);
+      return;
+    }
+    if (questions.length === 0) return;
     // 質問IDもタスクIDも無い呼び出し(ホームの「要対応: 質問」)は先頭の質問を開く
     const i = questions.findIndex((q) =>
       target.questionId ? q.id === target.questionId : target.taskId ? q.taskId === target.taskId : true
@@ -125,7 +137,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       setAnswered(null);
       setOpen(true);
     }
-  }, [questions]);
+  }, [questions, loaded]);
 
   useEffect(() => {
     // 埋め込み時は親(AttentionBell)が外側クリックとEscapeを受け持つ

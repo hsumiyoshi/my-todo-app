@@ -22,6 +22,9 @@ import {
 import type { Actor } from "./auth";
 import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
+import { keepGoingTonight } from "./pushQueue";
+import { saysKeepGoing } from "./nightRule";
+import type { Tidy } from "./topicRules";
 import { CLAIM_TTL_MS, claimActive, isReportPending, planTransition, REPORT_PENDING_EDITABLE, reportedByMine } from "./transitions";
 import { markRead, unreadHumanComments, unreadMessage } from "./aiReads";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
@@ -1574,7 +1577,7 @@ function assertAiMayUpdate(existing: TaskRow, patch: Partial<TaskInput>, actor: 
     // 中身の分からない仮の題名(「あとでよむ」・URLだけ)は、AIが中身から付け直してよい(一覧で中身が分からなかった)
     !isPlaceholderTitle(existing.title)
   ) {
-    throw new ValidationError("人間が書いたタイトルは変えられません。変えたい時は ask_human で提案してください");
+    throw new ValidationError("人間が書いたタイトルは変えられません。変えたい時は、complete_task の title_idea に新しい題名の案を付けてください(人間が1回押すと直ります)");
   }
   // 受け入れ条件と繰り返しは、人間が報告を判断する基準。AIが自分で決めると、基準を緩めて報告できる
   if (patch.acceptance !== undefined && (patch.acceptance || "") !== (existing.acceptance ?? "") && humanOwns(existing, "acceptance")) {
@@ -1723,6 +1726,12 @@ function originCreator(row: TaskRow): string {
  * その欄を人間が書いたか。人間の起票(繰り返しは元の回の起票者)か、人間がその欄を更新した記録があれば人間の物。
  * AIの起票でも、人間が直したタイトル・書き足した受け入れ条件はAIに戻させない
  */
+/** AI が題名を直してよいか(#1743)。人間が書いた・人間が直した題名は、案だけを出す */
+export function aiMayRename(id: string): boolean {
+  const row = getDb().select().from(tasks).where(eq(tasks.id, id)).get();
+  return !!row && !humanOwns(row, "title");
+}
+
 function humanOwns(row: TaskRow, field: "title" | "acceptance" | "recur" | "status" | "assignee"): boolean {
   if (originCreator(row) === "human") return true;
   if (field === "status") {
@@ -2375,7 +2384,8 @@ export function addComment(
   kind?: CommentKind,
   // requireRead: 最後に読んだ後に届いた人間のコメントがあれば断る(#879。MCP の add_comment だけが渡す)
   // decisions: 報告に付ける「決める事」と選択肢(#1625。completeTask だけが渡す)。報告の記録に一緒に残す
-  opts: { requireRead?: boolean; decisions?: Decision[] } = {}
+  // tidy: 報告に付ける「題名の案」と「合流した元のタスク」(#1743。completeTask だけが渡す)
+  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
@@ -2401,9 +2411,11 @@ export function addComment(
     id,
     actor,
     "comment",
-    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}) } : { text: text.trim() }
+    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}) } : { text: text.trim() }
   );
   if (replying) notifyReply(existing, actor, text);
+  // 人間が「今夜は続ける」と書いた夜は、朝まで預からない(#1748)
+  if (actor === "human" && kind !== "note" && saysKeepGoing(text)) keepGoingTonight();
   // 占有者の途中経過コメントも「触っている」証拠なので占有を延ばす
   if (existing.claimedBy === actor) {
     db.update(tasks).set({ claimedAt: nowIso() }).where(eq(tasks.id, id)).run();
@@ -4228,7 +4240,7 @@ export function completeTask(
   report: unknown,
   actor: Actor,
   /** decisions は報告の「決める事」と選択肢、purpose は何のためのタスクか(#1625。形は lib/reportDecisions.ts で確かめてから渡す) */
-  extra: { actualMin?: number; fields?: Partial<TaskInput>; decisions?: Decision[]; purpose?: string } = {}
+  extra: { actualMin?: number; fields?: Partial<TaskInput>; decisions?: Decision[]; purpose?: string; tidy?: Tidy } = {}
 ): { task: Task; unreadHumanComment?: string; humanChangedFields?: string[] } | null {
   const text = assertText(report, "report", 20_000);
   // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った。
@@ -4295,7 +4307,7 @@ export function completeTask(
       actor
     );
     if (!doing) return null;
-    addComment(id, body, actor, "report", { decisions: extra.decisions });
+    addComment(id, body, actor, "report", { decisions: extra.decisions, tidy: extra.tidy });
     if (extra.purpose) db.update(tasks).set({ purpose: extra.purpose }).where(eq(tasks.id, id)).run();
     // 占有は外す(報告したAIは手を離した。残すと24時間後に「止まった作業」として Todo へ戻された)
     db.update(tasks)

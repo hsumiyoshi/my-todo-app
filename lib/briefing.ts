@@ -6,6 +6,7 @@ import { questionsForTask } from "./questions";
 import { dependentsOf, prerequisitesOf } from "./deps";
 import { STATUS_LABEL_JA } from "./labels";
 import { reportRulesMarkdown } from "./reportRules";
+import { topicRulesMarkdown } from "./topicRules";
 import { STEPS_LABEL, stepsNumbered } from "./stepRules";
 import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
 import { bottleneckOfTask, resolveFinished } from "./chief/bottleneck";
@@ -176,6 +177,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   md += `   - 未回答の質問が残っていると完了できない。不要な質問は update_task で status=todo に戻すと取り下げられる\n`;
   md += `4. 勝手に削除・archived にしない\n`;
   md += reportRulesMarkdown();
+  md += topicRulesMarkdown();
 
   return { task, markdown: md };
 }

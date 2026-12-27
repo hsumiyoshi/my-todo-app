@@ -21,6 +21,8 @@ import DecisionPicks, { PurposeLine, type DecisionSend } from "./DecisionPicks";
 import ReplyDock, { useReplyFloating } from "./ReplyDock";
 import { reportHead } from "@/lib/reportHead";
 import { readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
+import type { TidyView } from "@/lib/topicRules";
+import ReportTidy from "./ReportTidy";
 import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
@@ -321,6 +323,8 @@ export default function TaskDetail({
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   // 何のためのタスクか(#1625)の1行。報告と質問の上に出す
   const [purpose, setPurpose] = useState<string | null>(null);
+  // 選ぶ前の報告に付いた、題名の案と、合流した元のタスク(#1743)
+  const [tidy, setTidy] = useState<TidyView | null>(null);
   // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
   const comments = useMemo(() => {
     if (!activity) return null;
@@ -546,6 +550,7 @@ export default function TaskDetail({
       setChildren(data.children ?? []);
       setPrep(data.prep ?? []);
       setPurpose(data.purposeLine ?? null);
+      setTidy(data.tidy ?? null);
       if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
@@ -1476,6 +1481,7 @@ export default function TaskDetail({
           report={latestReport(activity)}
           decisions={latestDecisions(activity)}
           purpose={purpose}
+          tidy={tidy}
           lastReview={latestReview(activity)}
           onChanged={() => load(true)}
           // #1370: 報告の「完了にする」も、窓(モーダル・一覧の展開)の中なら、送れた後に閉じる
@@ -2387,10 +2393,9 @@ function QuestionCards({
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/questions");
+      const res = await fetch(`/api/questions?task=${encodeURIComponent(taskId)}`);
       if (!res.ok) return;
-      const all = (await res.json()).questions as OpenQuestion[];
-      const mine = all.filter((q) => q.taskId === taskId);
+      const mine = (await res.json()).questions as OpenQuestion[];
       const now = new Set(mine.map((q) => q.id));
       const goneAll = [...shown.current].filter((id) => !now.has(id) && !answeredHere.current.has(id));
       // 応答が返らなかった回答が届いていた物は「別の所」でなく、自分の回答として扱う
@@ -2636,6 +2641,7 @@ function ReportPanel({
   report,
   decisions,
   purpose,
+  tidy,
   lastReview,
   onChanged,
   onApproved,
@@ -2645,6 +2651,7 @@ function ReportPanel({
   /** 報告に付いた「決める事」(#1625)と、何のためのタスクかの1行 */
   decisions: Decision[];
   purpose: string | null;
+  tidy: TidyView | null;
   lastReview: string | null;
   onChanged: () => void;
   /** 「完了にする」を送れた後に呼ぶ(窓を閉じる。#1370)。ページでは無い */
@@ -2694,7 +2701,13 @@ function ReportPanel({
       );
     }
     const auto = task.reviewedBy === "policy:auto";
-    return <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>;
+    return (
+      <>
+        <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>
+        {/* 先に完了にしても、合流した元のタスクは、ここからまとめて閉じられる(#1743) */}
+        {tidy && <ReportTidy taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />}
+      </>
+    );
   }
 
   const send = async (body: Record<string, unknown>, keepalive = false) => {
@@ -2798,6 +2811,7 @@ function ReportPanel({
             )}
           </div>
         )}
+        {tidy && <ReportTidy taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />}
         {/* 返事は、スマホの窓では下に浮かせる(#1632)。読み進めてもいつも押せる */}
         <ReplyDock openLabel={decisions.length > 0 ? "選ぶ" : "ほか"} note="返事は、画面の下からいつでも選べます">
           {({ closed, expand }) => (

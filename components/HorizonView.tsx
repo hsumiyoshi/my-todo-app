@@ -13,6 +13,7 @@ import FrameCard from "./FrameCard";
 import { SuggestPanel } from "./SuggestView";
 import { type RunningPlan } from "./PlansStrip";
 import TriagePanel from "./TriagePanel";
+import NightBand from "./NightBand";
 import WelcomeBack from "./WelcomeBack";
 import RecallCard from "./RecallCard";
 import { PinStrip } from "./PinList";
@@ -303,6 +304,8 @@ export default function HorizonView() {
           <AttentionBell />
         </div>
       </div>
+      {/* 夜の0時〜朝7時は、AI の報告と質問を朝まで預かる(#1748) */}
+      <NightBand />
       {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、一番上に1枚出す */}
       <WelcomeBack today={today} />
       {/* きのうの会話(#1215)。毎日思い出すための札。1度見た後は1行にたたむ */}

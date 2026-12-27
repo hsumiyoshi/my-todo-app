@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import Shell from "@/components/Shell";
+import { NightSwitch } from "@/components/NightBand";
+import { nightOn } from "@/lib/night";
 import { LogoutAllButton, PushTestButton, RemoveSubscriptionButton } from "@/components/SecurityActions";
 import TokenManager from "@/components/TokenManager";
 import { isUiAuthenticated } from "@/lib/auth";
@@ -72,6 +74,7 @@ export default async function SecurityPage() {
           </p>
         )}
         <PushTestButton />
+        <NightSwitch initial={nightOn()} />
       </section>
       <section className="security-block">
         <h2 className="section-heading">記録(新しい順に100件。180日分を残す)</h2>
