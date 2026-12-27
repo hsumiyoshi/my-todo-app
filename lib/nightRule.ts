@@ -41,8 +41,11 @@ export function nextNightEnd(ms: number): number {
  * 質問への答えと、続けての依頼は、頭に印が付いて残る(💬 回答: ・🔙 差し戻し: )
  */
 export function saysKeepGoing(text: string): boolean {
-  return text.split("\n").some((line) => /^(?:💬 回答: |🔙 差し戻し: )?今夜は、?(?:まだ)?続け(?:る|ます|たい)(?:です|ね|よ|わ)?[。!!\s]*$/u.test(line.trim()));
+  return text.split("\n").some((line) => /^(?:💬 回答: |🔙 差し戻し: )?今夜は、?(?:まだ)?続け(?:る|ます|たい|て(?:ください)?)(?:です|ね|よ|わ)?[。!！\s]*$/u.test(line.trim()));
 }
+
+/** 夜に来た質問の文の代わりに、タスクの行へ出す言葉 */
+export const NIGHT_QUESTION = "質問: 朝7時に届きます";
 
 /** 画面の帯に出す、今の夜の様子 */
 export interface NightState {

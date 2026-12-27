@@ -7,7 +7,7 @@ import { echoedReportIds } from "./reportEcho";
 import { notDeferred } from "./aiView";
 import { waitingItems } from "./waitOn";
 import { asideItems } from "./aside";
-import { deliveredAt, nightHeldTasks } from "./night";
+import { deliveredAt, heldAtNight, nightView, type NightView } from "./night";
 import { tidyView } from "./tidy";
 import type { TidyView } from "./topicRules";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
@@ -169,7 +169,7 @@ const OPEN = (status: string) => status !== "done" && status !== "archived";
  * 1人のAIの列。now はテストで時刻を固定するため。
  * held は、夜の間に預かっているタスク(#1748)。人間の画面だけに渡し、列から外す(件数は画面の帯に出す)
  */
-export function aiFeedColumn(aiId: string, label: string, now = Date.now(), held: ReadonlySet<string> = new Set()): FeedColumn {
+export function aiFeedColumn(aiId: string, label: string, now = Date.now(), night?: NightView): FeedColumn {
   const db = getDb();
   const since = new Date(now - FEED_DAYS * 86_400_000).toISOString();
   const actor = `ai:${aiId}`;
@@ -307,6 +307,8 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), held
       // 回答は質問の欄に添えて出す。取り下げ・台帳の注記は、やりとりではないので出さない
       if (d.kind === "answer" || d.kind === "withdraw" || d.kind === "note") continue;
       if (echoed.has(c.id)) continue;
+      // 昼の質問・報告に、夜に AI が足した分(#1748)。昼の分だけを出す
+      if (night?.kept.has(row.id) && heldAtNight(night, row.id, c.actor, c.createdAt)) continue;
       const kind: FeedKind = d.kind === "report" ? "report" : d.kind === "reject" ? "reject" : "comment";
       const decisions = kind === "report" ? readDecisions(d.decisions) : [];
       msgs.push({
@@ -321,6 +323,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), held
     }
     let openQuestion: FeedMessage | null = null;
     for (const q of tq) {
+      if (night?.kept.has(row.id) && heldAtNight(night, row.id, q.askedBy, q.createdAt)) continue;
       const m: FeedMessage = {
         key: `q${q.id}`,
         actor: q.askedBy,
@@ -375,7 +378,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), held
     const aside = !wait && ASIDE_FROM.includes(turn) ? asides.get(row.id) : undefined;
     const phase: FeedPhase = wait ? "waiting" : aside ? "aside" : turn;
     // 夜の間に AI が書いた物は、朝7時まで出さない(#1748)
-    if (held.has(row.id) && phase !== "done") continue;
+    if (night?.held.has(row.id) && phase !== "done") continue;
     // 最後の4件に、未回答の質問を必ず含める(後ろのコメントに押し出されて、選択肢が消えていた)
     let shown = msgs.slice(-MAX_MESSAGES);
     if (openQuestion && !shown.includes(openQuestion)) shown = [openQuestion, ...shown.slice(1)];
@@ -468,7 +471,7 @@ function lastActive(actor: string): string | null {
 
 /** 全部の列。night を付けると、夜の間に預かっている物を外す(人間の画面だけ。AI には全部返す) */
 export function aiFeed(now = Date.now(), opts: { night?: boolean } = {}): FeedColumn[] {
-  const held = opts.night ? nightHeldTasks(now) : undefined;
+  const night = opts.night ? nightView(now) : undefined;
   const named = feedAis();
   const known = new Set(named.map((a) => a.id));
   // 呼び名の無いAIでも、人間の番(選ぶ前の報告・未回答の質問)があれば列を出す。
@@ -478,7 +481,7 @@ export function aiFeed(now = Date.now(), opts: { night?: boolean } = {}): FeedCo
     .filter((id) => !known.has(id))
     .sort()
     .map((id) => ({ id, label: aiDisplayName(id, aliases) }));
-  return [...named, ...extra].map(({ id, label }) => aiFeedColumn(id, label, now, held));
+  return [...named, ...extra].map(({ id, label }) => aiFeedColumn(id, label, now, night));
 }
 
 /** 人間の番がある列のAI。列は担当のAI(名指し)を優先し、無ければ完了・質問したAI(aiFeedColumn の owner と同じ) */

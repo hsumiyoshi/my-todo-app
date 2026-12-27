@@ -103,6 +103,8 @@ export interface FlushState {
   lastBundleMs: number | null;
   /** その時刻より後に、人間がアプリを開いたか(開いていれば、画面で見えたとみなす) */
   seenAfter: (createdMs: number) => boolean;
+  /** 夜に預かった物のうち、朝に届けなくてよい物か(もう画面に出た・もう済んだ)。朝になってから聞く */
+  settled?: (item: PendingPush) => boolean;
   /** 預かっている夜(#1748)なら、その終わり(朝7時)。昼は null */
   nightUntilMs?: number | null;
 }
@@ -125,6 +127,7 @@ export interface FlushPlan {
  * 持っている通知を、今どうするかに振り分ける。
  * - アプリで見た物は、いつでも捨てる。夜に預かった物は、画面にも朝まで出さないので、朝より後に開いた時だけ「見た」とする
  * - 預かっている夜の間は、0時より前に持った物も、朝まで持つ
+ * - 夜に預かった物のうち、朝までに画面に出た物と済んだ物は、送らない
  * - 質問は、確かめる時刻が来たら、1通ずつ送る
  * - 報告と返信は、確かめる時刻が来た物を、まとめて1通で送る。前のまとめから BUNDLE_MIN たっていなければ、まだ持つ
  */
@@ -134,6 +137,7 @@ export function planFlush(items: PendingPush[], s: FlushState): FlushPlan {
   for (const item of items) {
     if (s.seenAfter(item.hold === "night" ? item.dueMs : item.createdMs)) plan.seen.push(item);
     else if (item.dueMs > s.nowMs || s.nightUntilMs) plan.keep.push(item);
+    else if (item.hold === "night" && s.settled?.(item)) plan.seen.push(item);
     else if (!inBundle(item)) plan.singles.push(item);
     else if (tooSoon) plan.keep.push(item);
     else plan.bundle.push(item);

@@ -349,15 +349,17 @@ const openQuestionWhere = () => and(isNull(questions.answeredAt), notInArray(tas
 /**
  * 判断待ちの質問の、タスクの id。質問ごとに1つ入る(重ねた質問は、その数だけ入る)。
  * 質問の一覧(listOpenQuestions)と同じく、終わったタスク(done・archived)の質問は入れない。
+ * skip を付けると、当てはまる質問を除く(夜の間に預かっている質問。#1748)。
  * あなたの番の数(/api/counts)が、答えの無いまま終わったタスクの質問を数え、AI の画面の数より1つ多かった(#1052)
  */
-export function openQuestionTaskIds(): string[] {
+export function openQuestionTaskIds(skip: (taskId: string, askedBy: string, at: string) => boolean = () => false): string[] {
   return getDb()
-    .select({ taskId: questions.taskId })
+    .select({ taskId: questions.taskId, askedBy: questions.askedBy, at: questions.createdAt })
     .from(questions)
     .innerJoin(tasks, eq(questions.taskId, tasks.id))
     .where(openQuestionWhere())
     .all()
+    .filter((r) => !skip(r.taskId, r.askedBy, r.at))
     .map((r) => r.taskId);
 }
 

@@ -2600,7 +2600,8 @@ export function addNote(id: string, text: string, actor: Actor, key?: string): b
 
 /** 更新履歴ベル用: 全タスク横断の履歴フィード(タスク情報付き・新しい順) */
 /** 通知の一覧(新しい順)。after を渡すと、その番号より後の行だけ */
-export function activityFeed(limit = 100, after = 0) {
+/** 履歴(新しい順)。hideAiFrom を付けると、その時刻から後に AI が書いた行を除いてから、件数を数える(夜の間のベル。#1748) */
+export function activityFeed(limit = 100, after = 0, hideAiFrom?: string) {
   return getDb()
     .select({
       id: activityLog.id,
@@ -2614,7 +2615,7 @@ export function activityFeed(limit = 100, after = 0) {
     })
     .from(activityLog)
     .leftJoin(tasks, eq(activityLog.taskId, tasks.id))
-    .where(after ? gt(activityLog.id, after) : undefined)
+    .where(and(after ? gt(activityLog.id, after) : undefined, hideAiFrom ? sql`NOT (${activityLog.actor} LIKE 'ai:%' AND ${activityLog.createdAt} >= ${hideAiFrom})` : undefined))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(limit)
     .all();

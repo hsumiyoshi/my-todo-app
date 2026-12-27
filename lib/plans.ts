@@ -37,9 +37,9 @@ type Row = Pick<
 /**
  * 段が、誰の何を待って止まっているか(#1122 の C「計画の現在地」)。
  * report = AI が報告し、人間が選ぶのを待っている / question = AI の質問に、人間が答えるのを待っている(判断待ち) /
- * other = ほかの人や会社の返事を待っている(他者待ち)。止まっていなければ null
+ * other = ほかの人や会社の返事を待っている(他者待ち)/ morning = 夜に来たので、朝に届く(#1748。holdPlans が付ける)。止まっていなければ null
  */
-export type WaitingOn = "report" | "question" | "other";
+export type WaitingOn = "report" | "question" | "other" | "morning";
 export function waitingOnOf(r: Pick<Row, "status" | "reportedAt" | "waitingFor">): WaitingOn | null {
   if (r.status === "done" || r.status === "archived") return null;
   if (r.status === "doing" && r.reportedAt) return "report";
@@ -146,10 +146,24 @@ export function stepPositions(parentIds: string[]): Map<string, { step: number; 
   return out;
 }
 
+/**
+ * 夜の間に預かっている段(#1748)を、「あなたの番」にしない。人間の画面へ返す時だけに使う。
+ * 計画のカードの「あなたの番: 質問に答える」から、夜の質問が見えていた(36回目のレビュー)
+ */
+export function holdPlans<T extends RunningPlan>(plans: T[], held: ReadonlySet<string>): T[] {
+  if (held.size === 0) return plans;
+  const hold = (s: PlanStep): PlanStep =>
+    held.has(s.id) && (s.waitingOn === "report" || s.waitingOn === "question") ? { ...s, waitingOn: "morning", reportedAt: null, reportedBy: null } : s;
+  return plans.map((p) => {
+    const steps = p.steps.map(hold);
+    return { ...p, steps, next: p.next && hold(p.next), after: p.after && hold(p.after), stuck: stuckSteps(steps) };
+  });
+}
+
 /** 段の並びから計画を組み立てる。走っていない(全部済み・1件だけ)なら null */
 /** 止まっている段。あなたの番(報告・質問)を先に、他者待ちを後に。同じ中は段の順 */
 export function stuckSteps(steps: PlanStep[]): PlanStep[] {
-  const rank: Record<WaitingOn, number> = { report: 0, question: 0, other: 1 };
+  const rank: Record<WaitingOn, number> = { report: 0, question: 0, other: 1, morning: 2 };
   return steps.filter((s) => s.waitingOn !== null).sort((a, b) => rank[a.waitingOn!] - rank[b.waitingOn!] || a.step - b.step);
 }
 

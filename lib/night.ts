@@ -10,7 +10,7 @@
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { nextNightEnd, nightOf, type Night, type NightState } from "./nightRule";
+import { NIGHT_QUESTION, nextNightEnd, nightOf, type Night, type NightState } from "./nightRule";
 
 /** 「今夜は続ける」が効く終わり(7時の時刻)と、そう決めた時刻 */
 const META_OPEN = "night.openUntil";
@@ -35,6 +35,9 @@ export function nightHold(nowMs: number = Date.now()): Night | null {
   return night && nightOn() && !isOpen(night) ? night : null;
 }
 
+/** その夜の終わりに、預かった物がもう画面に出ているか(「今夜は続ける」のまま朝になった夜と、決まりを外している時) */
+export const shownBy = (untilMs: number): boolean => !nightOn() || isOpen({ fromMs: 0, untilMs });
+
 /** 「今夜は続ける」。昼に書いた時は、次の夜に効く。効く終わりを返す */
 export function openTonight(nowMs: number = Date.now()): string {
   const until = new Date(nextNightEnd(nowMs)).toISOString();
@@ -57,17 +60,42 @@ export function deliveredAt(at: string): string {
   return openAt > at ? openAt : at;
 }
 
+/** 夜の間の、人間の画面の見え方 */
+export interface NightView {
+  /** 夜の始まり(この時刻から後に AI が書いた物を預かる)。預かっていなければ null */
+  from: string | null;
+  /** 一覧から外すタスク。夜に AI がコメント・報告・質問を書き、その後に人間が何も書いていない物 */
+  held: Set<string>;
+  /** 昼から「あなたの番」だった物(昼の質問・昼の報告)。一覧に残し、夜に AI が書いた分だけを外す */
+  kept: Set<string>;
+  /** 夜に来た、まだ答えていない質問があるタスク。行に出る質問の文を伏せる */
+  asked: Set<string>;
+}
+
 /**
- * 今預かっているタスク。夜に AI がコメント・報告・質問を書き、その後に人間が何も書いていない物。
- * 人間が後から書いた物は、もう読んでいるので預からない(タスクを自分で開けば、夜でも全部読める)
+ * 今預かっている物。人間が後から書いたタスクは、もう読んでいるので預からない(タスクを自分で開けば、夜でも全部読める)。
+ * 昼に届いた質問と報告は、夜に AI が一言足しても、一覧から消さない(36回目のレビュー。答えられるのに、見つからなくなった)
  */
-export function nightHeldTasks(nowMs: number = Date.now()): Set<string> {
+export function nightView(nowMs: number = Date.now()): NightView {
   const night = nightHold(nowMs);
-  if (!night) return new Set();
+  const view: NightView = { from: null, held: new Set(), kept: new Set(), asked: new Set() };
+  if (!night) return view;
   const from = new Date(night.fromMs).toISOString();
-  // 注記(kind: note)は、やりとりではないので数えない(lib/aiFeed.ts と同じ)
-  const rows = getDb().all<{ id: string }>(
-    sql`SELECT s.task_id AS id FROM (
+  view.from = from;
+  // 注記(kind: note)は、やりとりではないので数えない(lib/aiFeed.ts と同じ)。
+  // 昼の報告が「あなたの番」なのは、昼の最後に話したのが AI の時だけ(人間が返していれば、AI の番)
+  const rows = getDb().all<{ id: string; asked: number; day_question: number; day_report: number }>(
+    sql`SELECT s.task_id AS id,
+          EXISTS (SELECT 1 FROM questions q WHERE q.task_id = s.task_id AND q.answered_at IS NULL AND q.asked_by LIKE 'ai:%' AND q.created_at >= ${from}) AS asked,
+          EXISTS (SELECT 1 FROM questions q WHERE q.task_id = s.task_id AND q.answered_at IS NULL AND q.created_at < ${from})
+            AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = s.task_id AND t.status = 'doing' AND t.reported_at >= ${from}) AS day_question,
+          EXISTS (SELECT 1 FROM tasks t WHERE t.id = s.task_id AND t.status = 'doing' AND t.reported_at < ${from}
+            AND NOT EXISTS (
+              SELECT 1 FROM activity_log h
+              WHERE h.task_id = t.id AND h.action = 'comment' AND h.actor = 'human' AND h.created_at > t.reported_at
+                AND h.created_at > (SELECT MAX(d.created_at) FROM activity_log d WHERE d.task_id = t.id AND d.action = 'comment' AND d.actor LIKE 'ai:%' AND d.created_at < ${from})
+            )) AS day_report
+        FROM (
           SELECT task_id, MAX(at) AS at FROM (
             SELECT task_id, created_at AS at FROM activity_log
               WHERE created_at >= ${from} AND action = 'comment' AND actor LIKE 'ai:%' AND ${notNote}
@@ -80,7 +108,23 @@ export function nightHeldTasks(nowMs: number = Date.now()): Set<string> {
           WHERE h.task_id = s.task_id AND h.action = 'comment' AND h.actor = 'human' AND h.created_at > s.at
         )`
   );
-  return new Set(rows.map((r) => r.id));
+  for (const r of rows) {
+    (r.day_question || r.day_report ? view.kept : view.held).add(r.id);
+    if (r.asked) view.asked.add(r.id);
+  }
+  return view;
+}
+/** 夜の間、人間の一覧から外すタスク */
+export const nightHeldTasks = (nowMs: number = Date.now()): Set<string> => nightView(nowMs).held;
+
+/** その質問・コメントを、朝まで出さないか */
+export const heldAtNight = (view: NightView, taskId: string, actor: string, at: string): boolean =>
+  view.held.has(taskId) || (view.kept.has(taskId) && actor.startsWith("ai:") && at >= view.from!);
+
+/** タスクの行に出る質問の文を、夜の間だけ伏せる。行と「判断待ち」の印は残す(行まで消すと、タスクが無くなったように見えるため) */
+export function maskNight<T extends { id: string; status: string; waitingFor: string | null }>(list: T[], nowMs: number = Date.now()): T[] {
+  const { asked } = nightView(nowMs);
+  return asked.size === 0 ? list : list.map((t) => (asked.has(t.id) && t.status === "waiting" ? { ...t, waitingFor: NIGHT_QUESTION } : t));
 }
 const notNote = sql.raw(`COALESCE(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.kind') END, '') NOT IN ('note', 'answer', 'withdraw')`);
 
@@ -89,7 +133,8 @@ const notNote = sql.raw(`COALESCE(CASE WHEN json_valid(detail) THEN json_extract
  * AI が自分で起こして書いているだけの物は、AI の画面にも出ないので数えない
  */
 function heldCount(nowMs: number): number {
-  const ids = [...nightHeldTasks(nowMs)];
+  const view = nightView(nowMs);
+  const ids = [...view.held, ...view.kept];
   if (ids.length === 0) return 0;
   const list = sql.join(ids.map((id) => sql`${id}`), sql`, `);
   return getDb().get<{ n: number }>(

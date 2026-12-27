@@ -1,5 +1,6 @@
 "use client";
 
+import { NIGHT_QUESTION } from "@/lib/nightRule";
 import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
 import { recurLabel } from "@/lib/recur";
@@ -58,7 +59,7 @@ export function WaitingLine({ task }: { task: ApiTask }) {
           window.dispatchEvent(new CustomEvent(OPEN_QUESTION_EVENT, { detail: { taskId: task.id } }));
         }}
       >
-        ❓ {task.waitingFor.replace(/^質問:\s*/, "")}
+        {task.waitingFor === NIGHT_QUESTION ? "🌙" : "❓"} {task.waitingFor.replace(/^質問:\s*/, "")}
       </button>
     );
   }

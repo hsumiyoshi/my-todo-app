@@ -8,14 +8,16 @@ import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { getDb } from "../lib/db";
-import { addComment, completeTask, createTask } from "../lib/tasks";
-import { askQuestion } from "../lib/questions";
+import { activityFeed, addComment, completeTask, createTask, deleteTask, getTask, updateTask } from "../lib/tasks";
+import { answerQuestion, askQuestion, listOpenQuestions } from "../lib/questions";
+import { holdPlans, runningPlans } from "../lib/plans";
+import { turnOf } from "../components/planCard";
 import { aiFeed } from "../lib/aiFeed";
 import { yourTurnCounts } from "../lib/waitOn";
 import { issueSession, SESSION_COOKIE } from "../lib/auth";
 import { markHumanSeen, resetHumanSeen } from "../lib/humanSeen";
-import { closeTonight, deliveredAt, nightHeldTasks, nightHold, nightOn, nightState, openTonight, setNightOn } from "../lib/night";
-import { nextNightEnd, nightOf, saysKeepGoing } from "../lib/nightRule";
+import { closeTonight, deliveredAt, heldAtNight, maskNight, nightHeldTasks, nightHold, nightOn, nightState, nightView, openTonight, setNightOn } from "../lib/night";
+import { nextNightEnd, NIGHT_QUESTION, nightOf, saysKeepGoing } from "../lib/nightRule";
 import { bundleText, decide, dueAtFor, nextCheckMs, planFlush, type PendingPush } from "../lib/pushPolicy";
 import { flushDuePushes, keepGoingTonight, nextTimerMs, notifyHuman, pendingPushes, pushCounts, setPushTransport, switchNight } from "../lib/pushQueue";
 import type { PushPayload } from "../lib/push";
@@ -36,7 +38,7 @@ beforeEach(() => {
   sent.length = 0;
   setPushTransport({ enabled: () => true, send: async (p) => (sent.push(p), 1) });
 });
-const text = (n: number, kind = "報告") => ({ title: `📦 事業AI の${kind}`, body: `#${n} 題名${n}\n1行目${n}`, url: `/ai?task=t${n}`, tag: `delivered-t${n}` });
+const text = (n: number, kind = "報告") => ({ title: `📦 事業AI の${kind}`, body: `#${n} 題名${n}\n1行目${n}`, url: `/ai?task=t${n}`, tag: `試し-${n}` });
 
 // ---- 時刻の決まり ----
 
@@ -55,8 +57,8 @@ test("夜は0時ちょうどから、朝7時の手前まで。7時は昼", () =>
 });
 
 test("「今夜は続ける」は、その行がそれだけの時に効く。文の途中で触れただけでは効かない", () => {
-  for (const ok of ["今夜は続ける", "今夜は続けます。", "今夜はまだ続けるよ", "1ア\n今夜は続ける", "💬 回答: 今夜は続ける", "🔙 差し戻し: 今夜は続けたい"]) assert.equal(saysKeepGoing(ok), true, ok);
-  for (const no of ["今夜は続けると書けばいい?", "今夜は続けない", "「今夜は続ける」のボタンを大きくして", "今夜は寝る", "続ける", ""]) assert.equal(saysKeepGoing(no), false, no);
+  for (const ok of ["今夜は続ける", "今夜は続けます。", "今夜はまだ続けるよ", "1ア\n今夜は続ける", "💬 回答: 今夜は続ける", "今夜は続ける！", "今夜は続けて", "今夜は続けてください。", "🔙 差し戻し: 今夜は続けたい"]) assert.equal(saysKeepGoing(ok), true, ok);
+  for (const no of ["今夜は続けると書けばいい?", "今夜は続けて良いか迷う", "今夜は続けない", "「今夜は続ける」のボタンを大きくして", "今夜は寝る", "続ける", ""]) assert.equal(saysKeepGoing(no), false, no);
 });
 
 // ---- 通知の決まり(データベースを読まない) ----
@@ -142,11 +144,14 @@ test("夜に来た質問・報告・返信は送らず、朝7時に1通で届く
   assert.equal(await notifyHuman("question", text(5, "質問"), at(7, 1)), "send");
 });
 
-test("「今夜は続ける」: 預かっていた通知を捨て、その朝までは昼と同じに送る。次の夜は、また預かる", async () => {
+test("「今夜は続ける」: 預かっていた通知は送らず、その朝までは昼と同じに送る。次の夜は、また預かる", async () => {
   await notifyHuman("report", text(1), at(1, 0));
   assert.equal(keepGoingTonight(at(1, 30)), iso(7));
-  assert.deepEqual([pendingPushes(), sent], [[], []], "画面にすぐ全部出るので、通知は送らない");
+  assert.equal(await flushDuePushes(at(1, 31)), 0, "画面にすぐ全部出るので、通知は送らない");
   assert.equal(await notifyHuman("question", text(2, "質問"), at(2, 0)), "send");
+  assert.equal(await notifyHuman("report", text(4), at(2, 1)), "send", "朝まで置いてある通知が、次の報告を待たせない");
+  assert.equal(await flushDuePushes(at(7)), 0, "続けたまま朝になったら、預かっていた通知は捨てる");
+  assert.deepEqual([pendingPushes(), sent.map((p) => p.title)], [[], [text(2, "質問").title, text(4).title]]);
   assert.equal(await notifyHuman("question", text(3, "質問"), at(2, 0, 16)), "hold-night", "次の夜には残らない");
   // 昼のうちに書いた時は、次の夜に効く
   assert.equal(keepGoingTonight(at(21, 0, 16)), iso(7, 0, 17));
@@ -160,13 +165,66 @@ test("決まりを外すと、夜も昼と同じに送る。戻すと、また�
   await notifyHuman("report", text(1), at(1, 0));
   switchNight(false, at(1, 10));
   assert.equal(nightOn(), false);
-  assert.deepEqual(pendingPushes(), []);
   assert.equal(await notifyHuman("question", text(2, "質問"), at(2, 0)), "send");
+  assert.equal(await flushDuePushes(at(7)), 0, "外したまま朝になったら、画面に出ていた物は送らない");
+  assert.deepEqual(pendingPushes(), []);
   assert.equal(nightState(at(2, 0).getTime()).holding, false);
   switchNight(true, at(2, 10));
   assert.equal(await notifyHuman("question", text(3, "質問"), at(2, 20)), "hold-night");
   switchNight(true, at(2, 30));
   assert.equal(pendingPushes().length, 1, "使うにした時は、預かっている物を捨てない");
+});
+
+test("「今夜は続ける」をすぐやめても、預かっていた通知は朝の1通に入る。決まりを外して、戻した時も同じ", async () => {
+  for (const i of [1, 2, 3]) await notifyHuman("question", text(i, "質問"), at(1, i));
+  keepGoingTonight(at(1, 10));
+  closeTonight();
+  assert.equal(nextTimerMs(), at(7).getTime());
+  assert.equal(await flushDuePushes(at(7)), 1);
+  assert.equal(sent[0].title, "夜の間に、AIから 質問3件");
+  await notifyHuman("question", text(4, "質問"), at(1, 0, 16));
+  switchNight(false, at(1, 1, 16));
+  switchNight(true, at(1, 2, 16));
+  assert.equal(await flushDuePushes(at(7, 0, 16)), 1);
+});
+
+test("朝の1通は、夜の間に済んだ物(答えた・取り下げた・閉じた・消した・返した)を数えない", async () => {
+  const at2 = at(2);
+  const push = (kind: "question" | "report" | "reply", tag: string) => notifyHuman(kind, { title: tag, body: `${tag} 題名`, url: "/ai", tag }, at2);
+  const asked = ["答えた", "取り下げた", "完了にした", "消した", "残っている"].map((title) => {
+    const id = make(title);
+    return { id, q: askQuestion(id, "どちらですか", ["A", "B"], AI).id };
+  });
+  const reported = ["報告に返した", "報告を完了にした", "報告が残っている"].map((title) => {
+    const id = make(title);
+    completeTask(id, "出来ました", AI);
+    return id;
+  });
+  const replied = ["返信に返した", "返信が残っている"].map(make);
+  await new Promise((r) => setTimeout(r, 30));
+  getDb().run(sql`DELETE FROM push_pending`);
+  sent.length = 0;
+  for (const { q } of asked) await push("question", `question-${q}`);
+  for (const id of reported) await push("report", `delivered-${id}`);
+  for (const id of replied) await push("reply", `reply-${id}`);
+  answerQuestion(asked[0].q, "A", "human");
+  updateTask(asked[1].id, { status: "todo" }, AI);
+  updateTask(asked[2].id, { status: "done" }, "human");
+  // 答えの無いまま終わったタスクの質問(#1052)も、朝には要らない
+  getDb().run(sql`UPDATE questions SET answered_at = NULL WHERE id = ${asked[2].q}`);
+  deleteTask(asked[3].id, "human");
+  say(reported[0], "human", iso(3), "直してください");
+  updateTask(reported[1], { status: "done" }, "human");
+  say(replied[0], "human", iso(3), "見ました");
+  await new Promise((r) => setTimeout(r, 30));
+  getDb().run(sql`DELETE FROM meta WHERE key = 'push.lastBundleAt'`);
+  sent.length = 0;
+  resetHumanSeen();
+  assert.equal(await flushDuePushes(at(7)), 1);
+  assert.equal(sent[0].title, "夜の間に、AIから 質問1件・報告1件・返信1件");
+  assert.equal(sent[0].body, [`question-${asked[4].q}`, `delivered-${reported[2]}`, `reply-${replied[1]}`].map((t) => `${t} 題名`).join("\n"));
+  // 送る前に外した物は、「見たので送らなかった」に数える
+  assert.equal(pushCounts(7, at(8)).seen, 7);
 });
 
 test("人間がコメントに「今夜は続ける」と書くと効く。AI が書いても、注記でも効かない", () => {
@@ -251,6 +309,87 @@ test("画面: 夜に預かった物は、人間の一覧と「あなたの番」
   // 新着の印に使う時刻: 夜の物は朝7時、昼の物は書いた時刻
   const by = new Map(threads(at(8), true).map((t) => [t.task.id, t.newAt]));
   assert.deepEqual([by.get(dayId), by.get(nightId)], [iso(20, 0, 14), iso(7)]);
+});
+
+/** 夜の質問(3時)。昼の質問は when で変える */
+const ask = (id: string, when: string, body = "どちらにしますか") => {
+  const q = askQuestion(id, body, ["A", "B"], AI);
+  getDb().run(sql`UPDATE questions SET created_at = ${when} WHERE id = ${q.id}`);
+  getDb().run(sql`UPDATE activity_log SET created_at = ${when} WHERE task_id = ${id} AND action != 'create' AND created_at > ${iso(7)}`);
+  return q.id;
+};
+const report = (id: string, when: string) => {
+  completeTask(id, "出来ました", AI);
+  stamp(id, when);
+  getDb().run(sql`UPDATE tasks SET reported_at = ${when}, updated_at = ${when} WHERE id = ${id}`);
+};
+
+test("昼の質問と報告は、夜に AI が一言足しても残る。足した分だけを、朝まで出さない", () => {
+  const askId = make("昼の質問");
+  ask(askId, iso(20, 0, 14));
+  say(askId, AI, iso(2), "夜の補足");
+  const doneId = make("昼の報告");
+  report(doneId, iso(21, 0, 14));
+  say(doneId, AI, iso(2), "夜の補足");
+  // 昼の報告に人間が返し、夜に AI が返事をした。AI の番だったので、朝まで預かる
+  const backId = make("返事を待っていた報告");
+  report(backId, iso(19, 0, 14));
+  say(backId, "human", iso(20, 0, 14), "もう少し詳しく");
+  say(backId, AI, iso(2), "夜の返事");
+  // 昼の報告を、夜に出し直した
+  const redoId = make("夜に出し直した報告");
+  report(redoId, iso(19, 0, 14));
+  say(redoId, AI, iso(2), "出し直し");
+  getDb().run(sql`UPDATE tasks SET reported_at = ${iso(2)} WHERE id = ${redoId}`);
+  const now = at(4).getTime();
+  const view = nightView(now);
+  assert.deepEqual([[...view.kept].sort(), [...view.held].sort()], [[askId, doneId].sort(), [backId, redoId].sort()]);
+  assert.equal(nightState(now).count, 4, "帯の件数には、足した分のある物も数える");
+  const threads = aiFeed(now, { night: true }).flatMap((c) => c.threads);
+  assert.deepEqual(threads.map((t) => [t.task.id, t.phase]).sort(), [[askId, "ask"], [doneId, "review"]].sort());
+  assert.ok(!threads.flatMap((t) => t.messages).some((m) => m.text.includes("夜の")), "夜に足した分は出さない");
+  const turn = yourTurnCounts(now, { night: true });
+  assert.deepEqual([turn.review, turn.questions], [1, 1]);
+  // 朝には、足した分も出る
+  assert.ok(aiFeed(at(7).getTime(), { night: true }).flatMap((c) => c.threads).flatMap((t) => t.messages).some((m) => m.text === "夜の補足"));
+});
+
+test("昼と夜の質問が1つのタスクに重なった時は、昼の質問だけを出す", () => {
+  const id = make("質問が2つ");
+  const day = ask(id, iso(20, 0, 14), "昼の質問ですか");
+  const night = ask(id, iso(3), "夜の質問ですか");
+  const now = at(4).getTime();
+  const view = nightView(now);
+  assert.deepEqual([[...view.kept], [...view.asked]], [[id], [id]]);
+  assert.deepEqual(listOpenQuestions().map((q) => [q.id, heldAtNight(view, q.taskId, q.askedBy, q.createdAt)]), [[day, false], [night, true]]);
+  assert.equal(yourTurnCounts(now, { night: true }).questions, 1);
+  assert.equal(aiFeed(now, { night: true }).flatMap((c) => c.threads)[0].openQuestionId, day);
+});
+
+test("タスクの行と計画のカード: 夜の質問の文と「あなたの番」を、朝まで出さない", () => {
+  const nightId = make("【夜の計画】色を選ぶ");
+  ask(nightId, iso(3), "どの色にしますか");
+  const dayId = make("【夜の計画】幅を測る");
+  ask(dayId, iso(20, 0, 14), "幅はどれですか");
+  const list = [nightId, dayId].map((id) => getTask(id)!);
+  const now = at(4).getTime();
+  assert.deepEqual(maskNight(list, now).map((t) => t.waitingFor), [NIGHT_QUESTION, "質問: 幅はどれですか"]);
+  assert.deepEqual(maskNight(list, at(8).getTime()).map((t) => t.waitingFor), ["質問: どの色にしますか", "質問: 幅はどれですか"]);
+  const [plan] = holdPlans(runningPlans(), nightHeldTasks(now));
+  assert.deepEqual(plan.steps.map((s) => s.waitingOn), ["morning", "question"]);
+  assert.deepEqual(plan.stuck.map((s) => s.id), [dayId, nightId], "あなたの番の物を先に並べる");
+  assert.deepEqual([plan.next?.waitingOn, turnOf(plan, plan.steps[0])], ["morning", { text: "朝7時に届く", tone: "wait" }]);
+  assert.deepEqual(holdPlans(runningPlans(), new Set())[0].steps.map((s) => s.waitingOn), ["question", "question"]);
+});
+
+test("履歴のベル: 夜に AI が何行書いても、昼の行が残る", () => {
+  const id = make("行が多い");
+  for (let i = 0; i < 12; i++) say(id, AI, iso(2, i), `夜の${i}`);
+  const all = activityFeed(10);
+  assert.equal(all.length, 10);
+  assert.ok(all.every((a) => a.createdAt >= iso(0)));
+  const day = activityFeed(10, 0, iso(0));
+  assert.deepEqual(day.map((a) => a.createdAt), [iso(12, 0, 14)]);
 });
 
 test("届いた時刻: 夜の途中で「今夜は続ける」にした時は、その時刻。決まりを外していれば、書いた時刻", () => {

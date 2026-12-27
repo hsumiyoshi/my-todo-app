@@ -4,7 +4,7 @@ import { askQuestion, listOpenQuestions } from "@/lib/questions";
 import { ValidationError } from "@/lib/tasks";
 import { questionDrafts } from "@/lib/clone/drafts";
 import { purposesOf } from "@/lib/purpose";
-import { nightHeldTasks } from "@/lib/night";
+import { heldAtNight, nightView } from "@/lib/night";
 
 /**
  * 未回答の質問一覧(待たせている順)。
@@ -18,8 +18,8 @@ export async function GET(req: NextRequest) {
   const all = listOpenQuestions().filter((q) => !task || q.taskId === task);
   if (actor !== "human") return NextResponse.json({ questions: all });
   // 夜の間に預かっている物は、朝7時まで出さない(#1748)。人間が自分で開いたタスクの質問は、夜でも出す(読めるのに答えられない、を作らない)
-  const held = task ? new Set<string>() : nightHeldTasks();
-  const list = all.filter((q) => !held.has(q.taskId));
+  const night = task ? null : nightView();
+  const list = all.filter((q) => !night || !heldAtNight(night, q.taskId, q.askedBy, q.createdAt));
   const drafts = questionDrafts(list.map((q) => q.id));
   // 何のためのタスクか(#1625)。題名の上に1行で出す
   const purposes = purposesOf(list.map((q) => q.taskId));

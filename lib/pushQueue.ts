@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { humanSeenState } from "./humanSeen";
-import { nightHold, openTonight, setNightOn } from "./night";
+import { nightHold, openTonight, setNightOn, shownBy } from "./night";
 import { pushEnabled, sendPushToAll, type PushPayload } from "./push";
 import {
   bundleText,
@@ -122,26 +122,39 @@ function seenAfter(createdMs: number): boolean {
 
 const nightUntil = (now: Date): number | null => nightHold(now.getTime())?.untilMs ?? null;
 
-/** 夜に預かった通知を捨てる。画面に全部が出て、人間がそこに居る時に呼ぶ */
-function dropNightPushes(now: Date): void {
-  const items = pendingPushes().filter((p) => p.hold === "night");
-  remove(items);
-  for (const i of items) log(i.kind, "seen", now);
-  schedule(now);
-}
 /**
- * 人間が「今夜は続ける」とした(#1748)。朝7時まで、昼と同じに届ける。
- * 預かっていた物は、画面にすぐ全部出るので、通知は送らない。効く終わりを返す
+ * 人間が「今夜は続ける」とした(#1748)。朝7時まで、昼と同じに届ける。効く終わりを返す。
+ * 預かっていた物は、画面にすぐ全部出るので、通知を送らない。ただし、朝までは持っておく。
+ * すぐ「朝にまとめる」に戻した時に、朝の1通から抜けていた(36回目のレビュー)。朝に捨てるかは flushDuePushes が決める
  */
 export function keepGoingTonight(now: Date = new Date()): string {
   const until = openTonight(now.getTime());
-  dropNightPushes(now);
+  schedule(now);
   return until;
 }
-/** 夜の決まりを使うかを切り替える。夜に止めた時は、預かっていた物が画面に出るので、通知は送らない */
+/** 夜の決まりを使うかを切り替える。夜に外した時に預かっていた物は、外したまま朝になれば捨てる(画面に出ているため) */
 export function switchNight(on: boolean, now: Date = new Date()): void {
   setNightOn(on);
-  if (!on) dropNightPushes(now);
+  schedule(now);
+}
+
+/**
+ * 朝に届ける時に、もう済んでいる物か(夜に自分で開いて答えた・AI が取り下げた・閉じた・消した物)。
+ * 朝の1通の件数に、済んだ物まで数えていた(36回目のレビュー)。何の通知かは札(tag)で見る。知らない札は、済んでいないとする
+ */
+function doneByMorning(p: PendingPush): boolean {
+  const [, kind, id] = /^(question|delivered|reply)-(.+)$/.exec(p.tag) ?? [];
+  if (!kind) return false;
+  const open = sql`t.status NOT IN ('done', 'archived')`;
+  const quiet = sql`NOT EXISTS (SELECT 1 FROM activity_log a WHERE a.task_id = t.id AND a.action = 'comment' AND a.actor = 'human' AND a.created_at > ${new Date(p.createdMs).toISOString()})`;
+  const row = getDb().get(
+    kind === "question"
+      ? sql`SELECT 1 AS n FROM questions q JOIN tasks t ON t.id = q.task_id WHERE q.id = ${id} AND q.answered_at IS NULL AND ${open}`
+      : kind === "delivered"
+        ? sql`SELECT 1 AS n FROM tasks t WHERE t.id = ${id} AND t.status = 'doing' AND t.reported_at IS NOT NULL AND ${quiet}`
+        : sql`SELECT 1 AS n FROM tasks t WHERE t.id = ${id} AND ${open} AND ${quiet}`
+  );
+  return !row;
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -178,7 +191,8 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
     nowMs: now.getTime(),
     watching: isWatching(now.getTime(), human.pollMs, human.actMs),
     lastBundleMs: last,
-    pendingBundle: pendingPushes().some((p) => p.kind !== "question"),
+    // 「今夜は続ける」の前に預かった物は、朝まで置いてあるだけなので、次の通知を待たせない
+    pendingBundle: pendingPushes().some((p) => p.kind !== "question" && p.hold !== "night"),
     nightUntilMs: night,
   });
   if (decision === "send") {
@@ -219,7 +233,7 @@ export async function flushDuePushes(now: Date = new Date()): Promise<number> {
   try {
     const items = pendingPushes();
     if (items.length === 0) return 0;
-    const plan = planFlush(items, { nowMs: now.getTime(), lastBundleMs: lastBundleMs(), seenAfter, nightUntilMs: nightUntil(now) });
+    const plan = planFlush(items, { nowMs: now.getTime(), lastBundleMs: lastBundleMs(), seenAfter, nightUntilMs: nightUntil(now), settled: (p) => shownBy(p.dueMs) || doneByMorning(p) });
     // 先に台帳から外す(送っている間に、次の確かめが同じ物を拾わないように)
     remove([...plan.seen, ...plan.singles, ...plan.bundle]);
     for (const i of plan.seen) log(i.kind, "seen", now);

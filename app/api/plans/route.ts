@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { runningPlans } from "@/lib/plans";
+import { nightHeldTasks } from "@/lib/night";
+import { holdPlans, runningPlans } from "@/lib/plans";
 import { plansWithChief } from "@/lib/chief/view";
 import { planThemes } from "@/lib/themes";
 import { planNotes } from "@/lib/planNotes";
@@ -17,7 +18,8 @@ export async function GET(req: NextRequest) {
   // 計画のテーマ(#1483 の D)。ホームの目標の欄が、テーマの行の下に計画を入れる
   const themes = planThemes(plans);
   const notes = planNotes(plans.map((p) => p.key));
+  const list = plansWithChief(plans);
   return NextResponse.json({
-    plans: plansWithChief(plans).map((p) => ({ ...p, theme: themes.get(p.key) ?? null, name: notes.get(p.key)?.name || null })),
+    plans: (actor === "human" ? holdPlans(list, nightHeldTasks()) : list).map((p) => ({ ...p, theme: themes.get(p.key) ?? null, name: notes.get(p.key)?.name || null })),
   });
 }

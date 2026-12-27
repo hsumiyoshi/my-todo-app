@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 // - 帯に件数が出る。「今夜は続ける」を押すとすぐ全部出て、「朝にまとめる」で戻る
 // - AI の start_session に、預かっている知らせが付く
 // - 「守り」で決まりを外すと、帯が消えて、全部出る
+// - 行・テーマのページ・計画のカードにも、夜の質問の文と「あなたの番」が出ない(36回目のレビュー)
 // - スマホの幅(320・390)で、帯が横にはみ出さない
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -41,7 +42,8 @@ const feedHas = (feed, id) => feed.columns.some((c) => c.threads.some((t) => t.t
 
 check("この組は、今が夜の3時台で動く", new Date().getHours() === 3, `${new Date().getHours()}時 ${process.env.TZ}`);
 const reported = await mk("NT1748 見積りを比べる");
-const asked = await mk("NT1748 色を選ぶ");
+const asked = await mk("【NT1748 夜の計画】色を選ぶ");
+await mk("【NT1748 夜の計画】店を選ぶ");
 const done = await mcp("complete_task", { id: reported.id, purpose: "夜の届け方を試すため", report: "## 何の話か\n見積りを比べる件です。\n\n## あなたの分\nあなたの分は、ありません" });
 const q = await mcp("ask_human", { task_id: asked.id, purpose: "夜の届け方を試すため", question: "どの色にしますか", options: ["青", "緑"] });
 check("夜でも、AI は報告も質問もできる", !done.error && !q.error, JSON.stringify([done.error, q.error]));
@@ -57,6 +59,12 @@ const act = (await human("GET", "/api/activity?limit=100")).json.activity;
 check("履歴のベルに、夜の AI の行が出ない", act.every((a) => !a.actor.startsWith("ai:")), `${act.length}行`);
 const sess = await mcp("start_session", { peek: true });
 check("start_session に、預かっている知らせが付く", /朝7時/.test(sess.night ?? ""), JSON.stringify(sess.night));
+const rowOf = (list) => list.tasks.find((t) => t.id === asked.id)?.waitingFor ?? "";
+const rows = [(await human("GET", "/api/tasks")).json, await ai("/api/tasks")].map(rowOf);
+check("行に出る質問の文を、人間の一覧だけ伏せる", rows[0] === "質問: 朝7時に届きます" && /どの色にしますか/.test(rows[1]), JSON.stringify(rows));
+const stepOf = (plans) => plans.flatMap((p) => p.steps).find((s) => s.id === asked.id)?.waitingOn;
+const planOf = [(await human("GET", "/api/plans")).json.plans, (await ai("/api/plans")).plans, (await human("GET", "/api/themes")).json.themes.flatMap((t) => t.plans)].map(stepOf);
+check("計画のカードとテーマのページも、人間には「あなたの番」にしない", JSON.stringify(planOf) === JSON.stringify(["morning", "question", "morning"]), JSON.stringify(planOf));
 check("AI の鍵では、夜の決まりを見られない・変えられない", (await fetch(`${B}/api/night`, { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": ME } })).status === 403);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
@@ -76,7 +84,7 @@ try {
   const bandText = async () => ((await band.textContent()) ?? "").replace(/\s+/g, " ").trim();
   check("AI の画面に帯が出て、件数を言う", /朝7時にまとめて届けます/.test(await bandText()) && new RegExp(`預かっている物: ${state.count}件`).test(await bandText()), await bandText());
   await page.getByRole("tab", { name: "開発AI" }).click();
-  check("題名は出ない", (await page.getByText("NT1748").count()) === 0);
+  check("夜に書いたタスクは出ない", (await page.locator(`#ai-thread-${reported.id}, #ai-thread-${asked.id}`).count()) === 0);
   await page.screenshot({ path: `${SP}/nt1748-hold-390.png` });
   await band.getByRole("button", { name: "今夜は続ける" }).click();
   await page.locator(`#ai-thread-${reported.id}`).waitFor({ timeout: 10000 });
@@ -89,6 +97,16 @@ try {
   await band.waitFor({ timeout: 10000 });
   check("ホームにも帯が出る", /朝7時にまとめて届けます/.test(await bandText()));
   await page.screenshot({ path: `${SP}/nt1748-home-390.png` });
+  await page.goto(`${B}/tasks`);
+  await page.getByText("朝7時に届きます").first().waitFor({ timeout: 10000 });
+  check("タスク一覧の行に、質問の文が出ない", (await page.getByText("どの色にしますか").count()) === 0);
+  await page.getByText("朝7時に届きます").first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SP}/nt1748-tasks-390.png` });
+  await page.goto(`${B}/themes`);
+  await page.locator("main").getByText("計画に入っていないタスク").first().waitFor({ timeout: 10000 });
+  check("テーマのページに、夜の質問の「あなたの番」が出ない", !/どの色にしますか/.test((await page.locator("main").textContent()) ?? "") && (await page.getByText("あなたの番: 質問に答える").count()) === 0);
+  await page.goto(`${B}/`);
+  await band.waitFor({ timeout: 10000 });
   // 一覧に無い質問(預かっている物)を、タスクの行の「質問に答える」から開いた時は、タスクが開き、そこで答えられる
   await page.evaluate((taskId) => window.dispatchEvent(new CustomEvent("todo:open-question", { detail: { taskId } })), asked.id);
   const asking = page.locator(".task-modal .detail-questions");
