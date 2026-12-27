@@ -372,6 +372,14 @@ test("夕方に聞く: 17時から、1日に3件まで。同じタスクは3日�
   assert.equal(askConsults(stalled(), jst(18, "2026-12-23")).length, 3, "3日たてば、聞き直せる");
 });
 
+test("夕方に聞く順: 答えが朝の報告に載る、人間の番の物を先に。空きがあれば、AI だけで進む物にも聞く", () => {
+  const ai = [1, 2, 3].map((n) => late(`調べる${n}`, { assigneeType: "ai", assigneeId: BIZ, dueDate: "2026-12-10" }));
+  const mine = late("机の色を決める");
+  addComment(mine.id, "材料です", `ai:${BIZ}`);
+  assert.equal(stalled()[0].task.id, ai[0].id, "聞く順の点は、締切を過ぎた AI の物が上");
+  assert.deepEqual(askConsults(stalled(), jst(17)).map((c) => c.taskId), [mine.id, ai[0].id, ai[1].id]);
+});
+
 test("答える: 聞かれた AI(と作業用の子)だけが、1回だけ答える。長すぎる答えと秘密は断る。タスクのコメントにはしない", () => {
   const t = late("宿を比べる", { assigneeType: "ai", assigneeId: BIZ });
   const [c] = askConsults(stalled(), jst(17));

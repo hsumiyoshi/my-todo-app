@@ -4248,6 +4248,7 @@ const MUTANTS = [
   ["components/planCard.ts", "(b.setBy !== \"chief\" || !yours || yours.id === b.taskId)", "true", "#1754: 秘書の選んだ詰まりを、あなたの番の段より先に出す"],
   ["components/planCard.ts", "x && !x.startsWith(\"締切\")", "x", "#1754: 締切を、札と訳の両方に出す"],
   ["lib/aiFeed.ts", "like(activityLog.detail, `%\"to\":${JSON.stringify(aiId)}%`), gte(", "sql`1 = 0`, gte(", "#1754: まだ書いた事の無い AI に頼んだ物が、その AI の画面に出ない"],
+  ["lib/chief/consult.ts", "[...stalled.filter((x) => x.turn === \"human\"), ...stalled.filter((x) => x.turn === \"ai\")]", "stalled.filter((x) => x.turn !== \"waiting\")", "#1754: 答えの載らない AI の物に、1日の問いを使い切る"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

@@ -108,7 +108,10 @@ function ask(taskId: string, aiId: string, round: number, question: string, now:
 
 const tokyoHour = (d: Date) => Number(d.toLocaleString("en-US", { timeZone: "Asia/Tokyo", hour: "2-digit", hourCycle: "h23" }));
 
-/** 夕方の1回目の問い。聞く順の高い物から、1日に3件まで。聞いた物を返す */
+/**
+ * 夕方の1回目の問い。聞く順の高い物から、1日に3件まで。聞いた物を返す。
+ * 人間の番の物を先に聞く。答えが載る朝の報告は、人間の番の物だけのため。AI だけで進む物は、空いた分で聞く(聞かれた AI が動くきっかけになる)
+ */
 export function askConsults(stalled: Stalled[], now = new Date()): Consult[] {
   if (tokyoHour(now) < CONSULT_HOUR) return [];
   const since = consultWindow(now);
@@ -116,10 +119,10 @@ export function askConsults(stalled: Stalled[], now = new Date()): Consult[] {
   const recent = getDb().all<Row>(sql`SELECT * FROM chief_consults WHERE asked_at >= ${since}`).map(toConsult);
   let left = CONSULTS_PER_DAY - recent.filter((c) => c.round === 1 && tokyoDay(new Date(c.askedAt)) === today).length;
   const out: Consult[] = [];
-  for (const s of stalled) {
+  for (const s of [...stalled.filter((x) => x.turn === "human"), ...stalled.filter((x) => x.turn === "ai")]) {
     if (left <= 0) break;
     // 人間の答え・検収を待つ物は、AI に聞いても「待っています」としか返らない
-    if (s.turn === "waiting" || s.task.status === "waiting" || s.task.reportedAt || recent.some((c) => c.taskId === s.task.id)) continue;
+    if (s.task.status === "waiting" || s.task.reportedAt || recent.some((c) => c.taskId === s.task.id)) continue;
     const ai = linkedAi(s.task);
     if (!ai) continue;
     out.push(ask(s.task.id, ai, 1, firstQuestion(s), now));
