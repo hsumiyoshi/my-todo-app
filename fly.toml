@@ -8,6 +8,9 @@ primary_region = "nrt"
   DATABASE_PATH = "/data/todo.db"
   # 予定日の浮上・期限判定・通知時刻はすべて日本時間で行う
   TZ = "Asia/Tokyo"
+  # 秘書の窓の外の仕事(下書き・質問・朝の報告など)の、月の上限(ドル)。人間が決めた(#1764)。
+  # 窓で話した分と合わせた上限(CHAT_MONTHLY_CAP_USD。既定200)は変えていない
+  CLONE_MONTHLY_CAP_USD = "100"
 
 [mounts]
   source = "todo_data"
