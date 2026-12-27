@@ -38,7 +38,7 @@ try {
   const rep = await make("PG1514 報告待ち", { assigneeType: "ai", assigneeId: BIZ });
   await mcp(BIZ, "claim_task", { task_id: rep.id });
   await mcp(BIZ, "update_task", { id: rep.id, status: "doing" });
-  const done = await mcp(BIZ, "complete_task", { id: rep.id, report: REPORT });
+  const done = await mcp(BIZ, "complete_task", { purpose: "画面の流れを試すため", id: rep.id, report: REPORT });
   check("0. AI が報告した", !done.error, JSON.stringify(done).slice(0, 120));
   await sleep(1100);
   const w2 = await doing(await make("PG1514 作業中 新しい"));

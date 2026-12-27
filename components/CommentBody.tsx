@@ -6,7 +6,7 @@ import ExternalLink from "./ExternalLink";
 import TaskRefLink from "./TaskRefLink";
 import { isTaskRefAt, shortRefTitle, splitTaskRefs, titleWrittenNear } from "@/lib/taskRefs";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
-import { mdColumns } from "@/lib/mdTable";
+import { isRuleRow, isTableLine, mdColumns, tableRow } from "@/lib/mdTable";
 
 /**
  * コメント本文の軽量レンダラー。外部ライブラリなしで、Markdown のよく使う書き方だけを解釈する(#806 で広げた)。
@@ -201,26 +201,18 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   const lines = text.split("\n");
   let list: ListLine[] = [];
+  // AIの報告は比較を表で書く。素の「|」のまま並ぶと読めなかった(#208 のレビュー)
   let rows: string[][] = [];
   let quote: string[] = [];
   let i = 0;
 
-  // AIの報告は比較を表で書く。素の「|」のまま並ぶと読めなかった(#208 のレビュー)
-  const cells = (line: string) =>
-    line
-      .trim()
-      .replace(/^\|/, "")
-      .replace(/\|$/, "")
-      .split("|")
-      .map((c) => c.trim());
-  const isRule = (row: string[]) => row.length > 0 && row.every((c) => /^:?-{2,}:?$/.test(c));
   const flushTable = () => {
     if (rows.length === 0) return;
     // 区切り行(|---|)があれば、その上を見出しにする。何も書いていない見出し(| | |)は、細い灰色の帯になるだけなので出さない(#1741)
-    const ruleAt = rows.findIndex(isRule);
+    const ruleAt = rows.findIndex(isRuleRow);
     const first = ruleAt === 1 ? rows[0] : null;
     const head = first && first.some((c) => c !== "") ? first : null;
-    const body = rows.filter((r, ri) => !isRule(r) && !(first && ri === 0));
+    const body = rows.filter((r, ri) => !isRuleRow(r) && !(first && ri === 0));
     // 短い列は折り返さず、長い文の列には下限の幅を付ける(#1741。1文字ずつ縦に並ばないように)
     const colProps = mdColumns(head ? [head, ...body] : body).map(({ nowrap, floorEm }) => ({
       className: nowrap ? "md-nw" : undefined,
@@ -280,9 +272,9 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
       continue;
     }
     flushQuote();
-    if (/^\s*\|.*\|\s*$/.test(line)) {
+    if (isTableLine(line)) {
       flushList();
-      rows.push(cells(line));
+      rows.push(tableRow(line));
       continue;
     }
     flushTable();

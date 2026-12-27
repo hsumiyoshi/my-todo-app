@@ -32,21 +32,34 @@ check("get_briefing: the work order carries the report rules after the steps", b
 
 // --- 形の足りない報告は、受け付けない ---
 await req("PATCH", `/api/tasks/${t.id}`, { status: "doing" }, AI);
-let r = await call("complete_task", { id: t.id, report: "消しました" });
+let r = await call("complete_task", { purpose: "画面の流れを試すため", id: t.id, report: "消しました" });
 check("a bare report is refused with both missing parts named", r.err && r.text.includes("報告を受け付けませんでした") && r.text.includes("頭に「何の話か」が有りません") && r.text.includes("「あなたの分」が有りません") && r.text.includes("もう一度 complete_task を呼んでください"), r.text.slice(0, 200));
 let now = await server(t.id);
 check("the refused report is not delivered (the task stays in progress, unreported)", now.task.status === "doing" && !now.task.reportedAt && !JSON.stringify(now.activity ?? []).includes("消しました"), JSON.stringify([now.task.status, now.task.reportedAt]));
 
-r = await call("complete_task", { id: t.id, report: "## 何の話か\n止めてあった見張りを消す件です。消しました。" });
+r = await call("complete_task", { purpose: "画面の流れを試すため", id: t.id, report: "## 何の話か\n止めてあった見張りを消す件です。消しました。" });
 check("a report without the human's part is refused, naming only that part", r.err && r.text.includes("「あなたの分」が有りません") && !r.text.includes("頭に「何の話か」が有りません"), r.text.slice(0, 200));
 
-r = await call("complete_task", { id: t.id, report: "消しました。あなたの分は、ありません。" });
+r = await call("complete_task", { purpose: "画面の流れを試すため", id: t.id, report: "消しました。あなたの分は、ありません。" });
 check("a report without the opening topic is refused, naming only that part", r.err && r.text.includes("頭に「何の話か」が有りません") && !r.text.includes("「あなたの分」が有りません"), r.text.slice(0, 200));
 check("still unreported after three refusals", !(await server(t.id)).task.reportedAt);
 
+// --- 答えやすくする決まり(#1742): 目的・背景・決めないとどうなるか・表の欄の長さ ---
+const FORM = "## 何の話か\n止めてあった見張りを消す件です。\n\n## あなたの分\n下から選んでください。";
+r = await call("complete_task", { id: t.id, report: FORM });
+check("a report whose purpose is nowhere is refused", r.err && r.text.includes("purpose に、終わると何に役立つか"), r.text.slice(0, 260));
+r = await call("complete_task", { id: t.id, purpose: "使わない通知を減らすため", report: FORM, decisions: [{ ask: "記録も消すか", options: ["消す", "残す"], if_undecided: "特になし" }] });
+check("a decision without its background, or that can wait, is refused", r.err && r.text.includes("背景が有りません") && r.text.includes("決めなくても進む事です"), r.text.slice(0, 400));
+r = await call("complete_task", { id: t.id, purpose: "使わない通知を減らすため", report: `${FORM}\n\n| 物 | 中身 |\n|---|---|\n| 記録 | ${"長い文を表に入れた見本。".repeat(4)} |` });
+check("a table with a long sentence in a cell is refused", r.err && r.text.includes("表の欄が長すぎます"), r.text.slice(0, 260));
+r = await call("ask_human", { task_id: t.id, question: "記録も消しますか", options: ["消す", "残す"] });
+now = await server(t.id);
+check("a question whose purpose is nowhere is refused, and the task does not wait", r.err && r.text.includes("質問を受け付けませんでした") && now.task.status === "doing", `${now.task.status} ${r.text.slice(0, 200)}`);
+check("still unreported after these refusals", !now.task.reportedAt);
+
 // --- 形の揃った報告は、短くても受け付ける ---
 const GOOD = "## 何の話か\n止めてあった見張りを消す件です。消しました。\n\nあなたの分は、ありません。";
-r = await call("complete_task", { id: t.id, report: GOOD });
+r = await call("complete_task", { purpose: "画面の流れを試すため", id: t.id, report: GOOD });
 now = await server(t.id);
 check("a short report in the agreed form is accepted and delivered", !r.err && r.text.includes("報告として人間に届きました") && !!now.task.reportedAt && JSON.stringify(now.activity ?? []).includes("止めてあった見張りを消す件です"), r.text.slice(0, 160));
 

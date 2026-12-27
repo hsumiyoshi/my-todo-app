@@ -23,7 +23,7 @@ const quiz = async (title, options) => {
   const t = (await req("POST", "/api/tasks", { title, status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
   await call("claim_task", { task_id: t.id });
   await call("update_task", { id: t.id, status: "doing" });
-  const asked = await call("ask_human", { task_id: t.id, question: `${title}: どこに置きますか`, options });
+  const asked = await call("ask_human", { purpose: "画面の流れを試すため", task_id: t.id, question: `${title}: どこに置きますか`, options });
   return { ...t, qid: asked.question.id };
 };
 const answerOf = async (t) => (await call("get_task", { id: t.id })).questions.find((q) => q.id === t.qid)?.answer ?? null;

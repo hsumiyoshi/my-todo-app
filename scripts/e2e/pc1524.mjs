@@ -36,7 +36,7 @@ const reported = async (title) => {
   const t = await add(title, { assigneeType: "ai", assigneeId: BIZ });
   await mcp(BIZ, "claim_task", { task_id: t.id });
   await mcp(BIZ, "update_task", { id: t.id, status: "doing" });
-  const r = await mcp(BIZ, "complete_task", { id: t.id, report: REPORT });
+  const r = await mcp(BIZ, "complete_task", { purpose: "画面の流れを試すため", id: t.id, report: REPORT });
   return { ...t, err: r.error };
 };
 

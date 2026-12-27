@@ -306,6 +306,9 @@ test("報告の書き方の決まりに、選択肢を付ける事が載る", ()
   assert.ok(reportRulesMarkdown().includes(REPORT_RULES_DECISIONS));
 });
 
+/** 背景と、決めないとどうなるか を付けた決める事(#1742) */
+const GROUNDED = TWO.map((d) => ({ ...d, background: "写真の色が2とおり届いた", if_undecided: "印刷の締切に間に合わない" }));
+
 /** MCP の道具を、HTTP の口から1回呼ぶ */
 async function mcp(name: string, args: Record<string, unknown>): Promise<{ isError?: boolean; text: string }> {
   const res = await mcpRoute(
@@ -320,7 +323,7 @@ async function mcp(name: string, args: Record<string, unknown>): Promise<{ isErr
   return { isError: data.result?.isError, text: data.result?.content?.[0]?.text ?? JSON.stringify(data.error) };
 }
 
-test("MCP: complete_task に選択肢と「何のため」を付けられ、形が違えば報告を受け付けない。無ければ頼む一言を返す", async () => {
+test("MCP: complete_task に選択肢と「何のため」を付けられ、形が違えば報告を受け付けない。「何のため」がどこにも無い報告と質問も、受け付けない(#1742)", async () => {
   const mk = () => {
     const t = createTask({ title: `DC1625 mcp ${++n}`, status: "todo", assigneeType: "ai", assigneeId: BIZ }, "human");
     updateTask(t.id, { status: "doing" }, `ai:${BIZ}`);
@@ -329,16 +332,34 @@ test("MCP: complete_task に選択肢と「何のため」を付けられ、形�
   const t = mk();
   const bad = await mcp("complete_task", { id: t.id, report: REPORT, decisions: [{ ask: "本番に出すか", options: ["出す", "待つ"] }] });
   assert.equal(bad.isError, true);
-  assert.match(bad.text, /報告を受け付けませんでした。.*ask_human/);
+  assert.match(bad.text, /報告を受け付けませんでした。[\s\S]*ask_human で聞いてください/);
   assert.equal((await mcp("complete_task", { id: t.id, report: REPORT, purpose: " " })).isError, true);
   assert.equal(getTask(t.id)!.reportedAt, null);
-  const good = await mcp("complete_task", { id: t.id, report: REPORT, decisions: TWO, purpose: "春に公開するため" });
+  // 背景と、決めないとどうなるかの無い決める事(#1742)
+  const groundless = await mcp("complete_task", { id: t.id, report: REPORT, decisions: TWO, purpose: "春に公開するため" });
+  assert.equal(groundless.isError, true);
+  assert.match(groundless.text, /decisions の1つ目[^\n]*背景が有りません/);
+  assert.equal(getTask(t.id)!.reportedAt, null);
+  const good = await mcp("complete_task", { id: t.id, report: REPORT, decisions: GROUNDED, purpose: "春に公開するため" });
   assert.ok(!good.isError, good.text);
-  assert.equal("purposeNote" in JSON.parse(good.text), false);
-  assert.deepEqual(latestDecisions(t.id), parsed(TWO));
+  assert.deepEqual(latestDecisions(t.id), parsed(GROUNDED));
+  assert.equal(latestDecisions(t.id)[0].background, "写真の色が2とおり届いた");
   assert.equal(getTask(t.id)!.purpose, "春に公開するため");
-  const bare = await mcp("complete_task", { id: mk().id, report: REPORT });
-  assert.match(JSON.parse(bare.text).purposeNote, /purpose に1行/);
+  // どこにも無い時は受け付けない。計画や親から出せる時と、前に書いてある時は、書かなくてよい
+  const bare = mk();
+  const refused = await mcp("complete_task", { id: bare.id, report: REPORT });
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /何のためのタスクかが、まだどこにも有りません。purpose に/);
+  assert.equal(getTask(bare.id)!.reportedAt, null);
+  const child = mk();
+  updateTask(child.id, { parentId: t.id }, "human");
+  assert.ok(!(await mcp("complete_task", { id: child.id, report: REPORT })).isError, "親の題名から出せる");
+  // 見つからないタスクは、「何のため」でなく、見つからない事を返す
+  assert.doesNotMatch((await mcp("complete_task", { id: "nope", report: REPORT })).text, /何のため/);
+  const silent = await mcp("ask_human", { task_id: bare.id, question: "どちらにしますか", options: ["A", "B"] });
+  assert.equal(silent.isError, true);
+  assert.match(silent.text, /質問を受け付けませんでした。[\s\S]*purpose に/);
+  assert.equal(getTask(bare.id)!.status, "doing", "断った質問で、判断待ちに変わらない");
   const q = mk();
   assert.ok(!(await mcp("ask_human", { task_id: q.id, question: "どちらにしますか", options: ["A", "B"], purpose: "秋の展示のため" })).isError);
   assert.equal(getTask(q.id)!.purpose, "秋の展示のため");

@@ -19170,6 +19170,29 @@ button.attention-strip-item {
 .decision-no {
   font-variant-numeric: tabular-nums;
 }
+/* 決める事の背景と、決めないとどうなるか(#1742)。選択肢を見る前に、なぜ聞かれているかを読めるようにする */
+.decision-ground {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.decision-ground > div {
+  display: flex;
+  gap: 8px;
+}
+.decision-ground dt {
+  flex: none;
+  width: 5em;
+  color: var(--text-3);
+}
+.decision-ground dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-2);
+}
 .decision-options {
   display: flex;
   flex-direction: column;

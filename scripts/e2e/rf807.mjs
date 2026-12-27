@@ -33,7 +33,7 @@ const pattern = ref.scenes?.[0]?.items?.find((i) => i.pattern.startsWith("RF807"
 check("an AI reads the pattern id", Number.isInteger(pattern?.id), JSON.stringify(ref).slice(0, 160));
 
 const { task } = await req("POST", "/api/tasks", { title: "RF807 申込の出し方を決める", status: "todo", assigneeType: "ai" });
-const half = await mcp("e2e:seed", "ask_human", { task_id: task.id, question: "窓口と郵送のどちらにしますか", options: ["窓口", "郵送"], pattern_id: pattern?.id });
+const half = await mcp("e2e:seed", "ask_human", { purpose: "画面の流れを試すため", task_id: task.id, question: "窓口と郵送のどちらにしますか", options: ["窓口", "郵送"], pattern_id: pattern?.id });
 check("a pattern without its reason is refused", (half.error ?? "").includes("pattern_note"), JSON.stringify(half).slice(0, 160));
 const asked = await mcp("e2e:seed", "ask_human", {
   task_id: task.id,

@@ -166,10 +166,10 @@ db.prepare(
 
 // 本人だけの質問(MCP の ask_human の human_only)と、ふつうの質問
 const onlyTask = await newTask("CS1336 請求の払い方");
-const only = await mcp(AI, "ask_human", { task_id: onlyTask.id, question: "この請求を、どちらで払いますか", options: ["カードで払う", "振込で払う"], human_only: true });
+const only = await mcp(AI, "ask_human", { purpose: "画面の流れを試すため", task_id: onlyTask.id, question: "この請求を、どちらで払いますか", options: ["カードで払う", "振込で払う"], human_only: true });
 check("0. MCP の ask_human は human_only を受ける", only.question?.humanOnly === true, JSON.stringify(only).slice(0, 200));
 const plainTask = await newTask("CS1336 並びを決める");
-const plain = await mcp(AI, "ask_human", { task_id: plainTask.id, question: "一覧の並びはどちらにしますか", options: ["新しい順", "古い順"] });
+const plain = await mcp(AI, "ask_human", { purpose: "画面の流れを試すため", task_id: plainTask.id, question: "一覧の並びはどちらにしますか", options: ["新しい順", "古い順"] });
 check("0. 付けなければ humanOnly は false", plain.question?.humanOnly === false, JSON.stringify(plain).slice(0, 200));
 const badOnly = await req("POST", "/api/questions", { taskId: plainTask.id, text: "質問", options: ["A", "B"], human_only: "yes" }, AI);
 check("0. REST の human_only は真偽の値だけ", badOnly.status === 400, JSON.stringify(badOnly.json));

@@ -278,7 +278,7 @@ await p.locator(".modal-close").click();
 await settle(p, 300);
 
 // AI の担当の物には、渡すボタンを出さない。質問の文の番号もリンクになる
-const asked = await mcp(BIZ, "ask_human", { task_id: c.id, question: `タスク#${a.seq} を先に決めてください。どちらにしますか`, options: ["A", "B"] });
+const asked = await mcp(BIZ, "ask_human", { purpose: "画面の流れを試すため", task_id: c.id, question: `タスク#${a.seq} を先に決めてください。どちらにしますか`, options: ["A", "B"] });
 check("the business AI asks a question that names another task", !asked.error, JSON.stringify(asked).slice(0, 200));
 await openById(p, c.id);
 await p.locator(".task-modal .question-text").first().waitFor();

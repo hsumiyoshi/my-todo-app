@@ -12,6 +12,34 @@ export const FLOOR_EM = 7;
 /** 列が4つ以上の時の、長い文の列の下限の上。どうせ横に送るので、縦に長くならない幅を取る */
 export const FLOOR_WIDE_EM = 12;
 
+/** 「| 」の表の行か */
+export const isTableLine = (line: string): boolean => /^\s*\|.*\|\s*$/.test(line);
+
+/** 表の1行を、欄に分ける */
+export const tableRow = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+
+/** 見出しと中身の間の、区切りの行(|---|)か */
+export const isRuleRow = (row: string[]): boolean => row.length > 0 && row.every((c) => /^:?-{2,}:?$/.test(c));
+
+/** 文の中の、表の欄の全部(区切りの行と、``` で囲んだ所は除く)。画面に出る文にして返す */
+export function tableCells(text: string): string[] {
+  return text
+    .split("```")
+    .filter((_, i) => i % 2 === 0)
+    .flatMap((part) => part.split("\n"))
+    .filter(isTableLine)
+    .map(tableRow)
+    .filter((row) => !isRuleRow(row))
+    .flat()
+    .map((c) => shown(c).trim());
+}
+
 /** 列の決まり。nowrap は折り返さない列、floorEm は縮めてよい下限(全角の字数)。どちらも無ければ、決めずに任せる */
 export interface MdColumn {
   nowrap: boolean;

@@ -57,8 +57,9 @@ await mcp("claim_task", { task_id: task.id });
 await mcp("update_task", { id: task.id, status: "doing" });
 const c = await mcp("add_comment", { id: task.id, text: `表の見本です\n\n${TABLES}` });
 check("the AI commented", !c.error, JSON.stringify(c).slice(0, 120));
-const r = await mcp("complete_task", { id: task.id, report: `## 何の話か\n札の件です。\n\n${TWO}\n\nあなたの分は、ありません。` });
-check("the AI reported", !r.error, JSON.stringify(r).slice(0, 120));
+// 長い文の入った表は、MCP の報告では受け付けない(#1742)。前からある報告の見え方を見るため、REST で出す
+const r = await req("PATCH", `/api/tasks/${task.id}`, { status: "done", report: `## 何の話か\n札の件です。\n\n${TWO}\n\nあなたの分は、ありません。` });
+check("the AI reported", !!r.task?.reportedAt, JSON.stringify(r).slice(0, 160));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 /** 表の1列目の、折り返した欄(行の数が2以上の物)。wraps は、表の囲みごとの、横に送れる幅 */

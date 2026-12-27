@@ -10,7 +10,9 @@ import { buildBriefing } from "../lib/briefing";
 import {
   REPORT_PART_LABEL,
   REPORT_RULES_ALWAYS,
+  REPORT_REFUSED,
   REPORT_RULES_BRIEF,
+  REPORT_RULES_DECIDING,
   REPORT_RULES_HANDS_ON,
   REPORT_TOPIC_LABEL,
   REPORT_TOPIC_WITHIN,
@@ -77,11 +79,12 @@ test("受け付けない時の文: 足りない所・書き直して呼び直す
 });
 
 test("決まりの載せ方: complete_task の説明と作業指示書に、人間が決めた決まりの全部が入る", () => {
-  // どの報告にも要る5つと、人間の手が要る時の5つ
-  assert.equal(REPORT_RULES_ALWAYS.length, 5);
+  // どの報告にも要る7つ(#1742 で、表と題名の2つを足した)・人間の手が要る時の5つ・決めてもらう時の2つ
+  assert.equal(REPORT_RULES_ALWAYS.length, 7);
+  assert.equal(REPORT_RULES_DECIDING.length, 2);
   assert.equal(REPORT_RULES_HANDS_ON.length, 5);
   const md = reportRulesMarkdown();
-  for (const rule of [...REPORT_RULES_ALWAYS, ...REPORT_RULES_HANDS_ON]) {
+  for (const rule of [...REPORT_RULES_ALWAYS, ...REPORT_RULES_HANDS_ON, ...REPORT_RULES_DECIDING, ...REPORT_REFUSED]) {
     assert.equal(REPORT_RULES_BRIEF.includes(rule), true, `説明に無い: ${rule}`);
     assert.equal(md.includes(rule), true, `作業指示書に無い: ${rule}`);
   }

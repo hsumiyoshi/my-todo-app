@@ -71,14 +71,14 @@ check("A3: 📝 note clears stale", !radar.stale.some((s) => s.task.id === t4.id
 
 // A7: 完了取り消しで質問ゼロの判断待ちを作らない
 const t5 = (await req("POST", "/api/tasks", { title: "R5 取り消し", status: "doing", assigneeType: "ai" }, AI)).json.task;
-await call("ask_human", { task_id: t5.id, question: "続ける?", options: ["はい", "いいえ"] });
+await call("ask_human", { purpose: "画面の流れを試すため", task_id: t5.id, question: "続ける?", options: ["はい", "いいえ"] });
 await req("PATCH", `/api/tasks/${t5.id}`, { status: "done" });
 await req("PATCH", `/api/tasks/${t5.id}`, { revert: true });
 check("A7: revert goes to todo, not waiting", (await get(t5.id)).task.status === "todo", (await get(t5.id)).task.status);
 
 // A8: 人間が引き取った差し戻しはAIの rejected に出ない
 const t6 = (await req("POST", "/api/tasks", { title: "R5 差し戻し引き取り", status: "doing", assigneeType: "ai" }, AI)).json.task;
-await call("complete_task", { id: t6.id, report: "何の話か: テストの報告です。やった。あなたの分は、ありません" });
+await call("complete_task", { purpose: "画面の流れを試すため", id: t6.id, report: "何の話か: テストの報告です。やった。あなたの分は、ありません" });
 await req("POST", `/api/review/${t6.id}`, { action: "reject", reason: "やり直し" });
 ss = (await call("start_session")).json;
 check("A8: rejected listed while AI", ss.rejected.some((r) => r.task.id === t6.id));
@@ -94,7 +94,7 @@ check("C4: priority ordered", order.every((v, i) => i === 0 || order[i - 1] <= v
 check("C4: stale only AI bundle", ss.stale.every((s) => ["claim_expired", "ai_unstarted"].includes(s.kind)), JSON.stringify(ss.stale.map((s) => s.kind)));
 check("C4: humanStaleCount present", typeof ss.humanStaleCount === "number");
 check("C4: guide mentions auto-claim", ss.guide.includes("自動で作業占有"));
-const ask = await call("ask_human", { task_id: t1.id, question: "確認?" });
+const ask = await call("ask_human", { purpose: "画面の流れを試すため", task_id: t1.id, question: "確認?" });
 check("ask_human note", ask.json?.note?.includes("回答が付くまで"));
 db.close();
 console.log(fail ? `FAILED ${fail}` : "ALL PASS");

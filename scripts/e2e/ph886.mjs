@@ -51,12 +51,12 @@ const overflow = () =>
       .slice(0, 4)
       .map((el) => `${el.tagName}.${el.className}`.slice(0, 60) + " r=" + Math.round(el.getBoundingClientRect().right));
   });
-const buttonsFit = () =>
-  p.evaluate(() => {
+const buttonsFit = (where = ".detail-question.report") =>
+  p.evaluate((root) => {
     const vw = document.documentElement.clientWidth;
-    const bs = [...document.querySelectorAll(".detail-question.report .question-option")];
+    const bs = [...document.querySelectorAll(`${root} .question-option`)];
     return bs.length === 4 && bs.every((b) => b.getBoundingClientRect().right <= vw);
-  });
+  }, where);
 
 // 1. ページで開く
 await p.goto(`${B}/tasks/${t.id}`);
@@ -74,7 +74,10 @@ await p.evaluate((id) => window.dispatchEvent(new CustomEvent("todo:open-task", 
 await p.locator(".modal-overlay .detail-question.report").waitFor({ timeout: 15_000 });
 const o2 = await overflow();
 check("2 重ねて開く: 報告の枠が画面の幅に収まる", o2.length === 0, JSON.stringify(o2));
-check("2 重ねて開く: 4つの選ぶボタンが画面に収まる", await buttonsFit());
+// 重ねた窓では、返事が画面の下に浮く(#1632)。畳んだ所を開くと4つ出る
+await p.locator(".reply-dock-toggle").click();
+await p.locator(".reply-dock .question-option").nth(3).waitFor({ timeout: 5_000 });
+check("2 重ねて開く: 4つの選ぶボタンが画面に収まる", await buttonsFit(".reply-dock"));
 await p.screenshot({ path: `${SP}/ph886-modal.png` });
 
 await browser.close();

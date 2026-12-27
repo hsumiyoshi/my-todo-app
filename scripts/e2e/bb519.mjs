@@ -39,7 +39,7 @@ await req("PATCH", `/api/tasks/${rej.id}`, { status: "done", report: "やった"
 await req("POST", `/api/review/${rej.id}`, { action: "reject", reason: "前提が終わってからやり直して" });
 const ans = await task("BB519 回答");
 await req("PATCH", `/api/tasks/${ans.id}`, { status: "doing" }, AI);
-const asked = await mcp("ask_human", { task_id: ans.id, question: "どっち?", options: ["X", "Y"] });
+const asked = await mcp("ask_human", { purpose: "画面の流れを試すため", task_id: ans.id, question: "どっち?", options: ["X", "Y"] });
 await req("POST", `/api/questions/${asked.question.id}/answer`, { answer: "X" });
 const del = await task("BB519 委任");
 const nr = await task("BB519 返信待ち");

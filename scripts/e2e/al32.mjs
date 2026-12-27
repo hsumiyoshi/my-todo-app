@@ -87,11 +87,11 @@ await call(AI, "add_comment", { id: n.id, text: "始めました。作業用の�
 const claimed = await call(CHILD, "claim_task", { task_id: n.id });
 check("the child can claim the parent's named task", !claimed.error, claimed.text.slice(0, 200));
 await call(CHILD, "update_task", { id: n.id, status: "doing" });
-const asked = await call(CHILD, "ask_human", { task_id: n.id, question: "A と B のどちらで出しますか", options: ["A", "B"] });
+const asked = await call(CHILD, "ask_human", { purpose: "画面の流れを試すため", task_id: n.id, question: "A と B のどちらで出しますか", options: ["A", "B"] });
 check("the child can ask_human on the named task", !asked.error, asked.text.slice(0, 200));
 check("the AI screen shows the question in your turn", (await feedPhase(n.id)) === "ask", String(await feedPhase(n.id)));
 const stranger = (await req("POST", "/api/tasks", { title: "AL32 他人は聞けない", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
-const refused = await call("claude-code:al32w1", "ask_human", { task_id: stranger.id, question: "聞きます" });
+const refused = await call("claude-code:al32w1", "ask_human", { purpose: "画面の流れを試すため", task_id: stranger.id, question: "聞きます" });
 check("an AI whose name only looks alike is still refused", refused.error && /名指し/.test(refused.text), refused.text.slice(0, 200));
 
 check("no page errors", errors.length === 0, errors.join(" | "));

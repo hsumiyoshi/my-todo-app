@@ -19,6 +19,10 @@ export interface Decision {
   pick: number | null;
   /** なぜ勧めるか(1行)。勧めが無い時は null */
   why: string | null;
+  /** 背景。なぜ決める事になったか(1行・#1742)。前の記録には無い */
+  background?: string;
+  /** 決めないとどうなるか(1行・#1742)。前の記録には無い */
+  undecided?: string;
   /** 秘書が足した選択肢の番号(options の最後)。足していない時は無い */
   added?: number;
 }
@@ -43,6 +47,10 @@ export const OPTIONS_MAX = MARKS.length;
 export const ASK_MAX = 80;
 export const OPTION_MAX = 60;
 export const WHY_MAX = 80;
+/** 決める事の背景(#1742)の上限(字) */
+export const BACKGROUND_MAX = 120;
+/** 決めないとどうなるか(#1742)の上限(字) */
+export const UNDECIDED_MAX = 80;
 /** 選んだ返事に添える一言の上限(字) */
 export const NOTE_MAX = 2000;
 /** 「何のため」の1行の上限(字) */
@@ -88,7 +96,12 @@ export function parseDecisions(input: unknown): { decisions: Decision[] } | { er
     const pick = recommended ? options.indexOf(recommended) : -1;
     if (recommended && pick < 0) return { error: `${at}: recommended は、options の1つと同じ文で書いてください` };
     if (why.length > WHY_MAX) return { error: `${at}: recommended_reason は${WHY_MAX}字までです` };
-    decisions.push({ ask, options, pick: pick < 0 ? null : pick, why: why || null });
+    // 背景と、決めないとどうなるか(#1742)。無い時の断りは、MCP の側でする(lib/reportRules.ts の decisionProblems)
+    const background = line(d.background);
+    const undecided = line(d.if_undecided);
+    if (background.length > BACKGROUND_MAX) return { error: `${at}: background は${BACKGROUND_MAX}字までです。くわしい訳は報告の文に書いてください` };
+    if (undecided.length > UNDECIDED_MAX) return { error: `${at}: if_undecided は${UNDECIDED_MAX}字までです` };
+    decisions.push({ ask, options, pick: pick < 0 ? null : pick, why: why || null, ...(background ? { background } : {}), ...(undecided ? { undecided } : {}) });
   }
   return { decisions };
 }
@@ -106,6 +119,8 @@ export function readDecisions(stored: unknown): Decision[] {
     options: d.options,
     pick: typeof d.pick === "number" && d.pick >= 0 && d.pick < d.options.length ? d.pick : null,
     why: typeof d.why === "string" ? d.why : null,
+    ...(typeof d.background === "string" ? { background: d.background } : {}),
+    ...(typeof d.undecided === "string" ? { undecided: d.undecided } : {}),
   }));
 }
 
