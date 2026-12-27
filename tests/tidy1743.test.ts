@@ -17,6 +17,8 @@ import { MERGED_MAX, parseTitleIdea, readTidy, TITLE_IDEA_MAX, TOPIC_CHOICES, TO
 import { POST } from "../app/api/tasks/[id]/tidy/route";
 import { GET as taskGet, PATCH as taskPatch } from "../app/api/tasks/[id]/route";
 import { setNightOn } from "../lib/night";
+import { prerequisitesOf, setPrerequisites } from "../lib/deps";
+import { runningPlans } from "../lib/plans";
 
 const AI = "ai:claude-code:haruki";
 const REPORT = "## 何の話か\n棚を選ぶ件です。\n\n## あなたの分\nあなたの分は、ありません";
@@ -198,3 +200,69 @@ test("決まりは、作業指示書と、道具の説明の文に載る", () =>
   assert.ok(topicRulesMarkdown().includes("終わりの形"));
   for (const s of ["title_idea", "merged_from", "閉じるのは、人間だけ"]) assert.ok(md.includes(s) && TOPIC_RULES_BRIEF.includes(s), s);
 });
+
+const waits = (id: string) => prerequisitesOf(id).map((p) => p.id).sort();
+const same = (got: string[], want: string[]) => assert.deepEqual(got, [...want].sort());
+
+test("合流した元を閉じても、それを待っていた物は動き出さない。合流先を待つ(36回目のレビュー)", () => {
+  const keep = byHuman("棚を買う");
+  const color = byHuman("色を決める");
+  const size = byHuman("幅を測る");
+  const cloth = byHuman("色に合わせて布を注文する");
+  const both = byHuman("布を縫う");
+  const finished = byHuman("前に済んだ物");
+  setPrerequisites(cloth.id, [color.id, size.id], "human");
+  // 前から合流先も待っている物・もう済んだ物には、何も足さない
+  setPrerequisites(both.id, [color.id, keep.id], "human");
+  setPrerequisites(finished.id, [color.id], "human");
+  updateTask(finished.id, { status: "done" }, "human");
+  report(keep.id, { merged_from: [color.seq] });
+  closeMerged(keep.id, [color.id], "human");
+  same(waits(cloth.id), [color.id, size.id, keep.id]);
+  same(waits(both.id), [color.id, keep.id]);
+  same(waits(finished.id), [color.id]);
+  assert.ok(getTaskActivity(color.id).some((a) => a.action === "deps" && (a.detail ?? "").includes(`このタスクを待っていた1件は、#${keep.seq} も待つ形にした`)));
+
+  // 取り消すと、足した前提だけを外す。前から待っていた物は残す
+  assert.deepEqual(reopenMerged(keep.id, [color.id], "human"), [color.id]);
+  same(waits(cloth.id), [color.id, size.id]);
+  same(waits(both.id), [color.id, keep.id]);
+});
+
+test("一緒に閉じる物・合流先・輪になる物には、前提を足さない(36回目のレビュー)", () => {
+  const keep = byHuman("棚を買う");
+  const a = byHuman("色を決める");
+  const b = byHuman("色の見本を取り寄せる");
+  const before = byHuman("部屋を片付ける");
+  setPrerequisites(b.id, [a.id], "human");
+  // 合流先は片付けを待ち、片付けは色を待つ。片付けに合流先を待たせると、輪になる
+  setPrerequisites(keep.id, [a.id, before.id], "human");
+  setPrerequisites(before.id, [a.id], "human");
+  report(keep.id, { merged_from: [a.seq, b.seq] });
+  assert.deepEqual(closeMerged(keep.id, [a.id, b.id], "human"), [a.id, b.id], "輪になっても、閉じる事は止めない");
+  same(waits(b.id), [a.id]);
+  same(waits(before.id), [a.id]);
+  same(waits(keep.id), [a.id, before.id]);
+});
+
+test("題名の案は、計画の【名前】を引き継ぐ。段が計画から落ちない(36回目のレビュー)", () => {
+  const one = byHuman("【棚】色を決める");
+  byHuman("【棚】棚を買う");
+  const plans = () => runningPlans().filter((p) => p.kind === "label").map((p) => p.steps.length);
+  assert.deepEqual(plans(), [2]);
+  report(one.id, { title_idea: "色と幅を決める" });
+  assert.equal(tidyView(getTask(one.id)!)!.titleIdea, "【棚】色と幅を決める", "押す前から、直した後の題名を見せる");
+  applyTitleIdea(one.id, "【棚】色と幅を決める", "human");
+  assert.deepEqual(plans(), [2]);
+  // 別の【名前】を書いた案は、移すつもりなので、そのまま使う
+  assert.deepEqual(parseTidy(one.id, { title_idea: "【台所】色を決める" }), { tidy: { titleIdea: "【台所】色を決める" }, rename: null });
+  // 【名前】を足すと今の題名と同じになる案は、無いのと同じ
+  assert.deepEqual(parseTidy(one.id, { title_idea: "色と幅を決める" }), { tidy: {}, rename: null });
+  // AI が作った題名は、押さなくても直る。同じく引き継ぐ
+  const made = byAi("【棚】板を切る");
+  assert.equal(parseTidyRename(made.id, "板を切って磨く"), "【棚】板を切って磨く");
+});
+const parseTidyRename = (id: string, idea: string) => {
+  const r = parseTidy(id, { title_idea: idea });
+  return "error" in r ? r.error : r.rename;
+};

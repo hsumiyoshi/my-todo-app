@@ -6,22 +6,26 @@
 import { sql } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
-import { resolveTaskRef } from "./deps";
+import { dependentsOf, prerequisitesOf, resolveTaskRef, setPrerequisites } from "./deps";
+import { planLabel } from "./planLabel";
 import type { TaskRow } from "./schema";
-import { addNote, aiMayRename, getTask, isReportPending, revertStatus, updateTask, ValidationError, type Task } from "./tasks";
+import { addNote, aiMayRename, getTask, isReportPending, logActivity, revertStatus, updateTask, ValidationError, type Task } from "./tasks";
 import { MERGED_MAX, parseTitleIdea, readTidy, type Tidy, type TidyView } from "./topicRules";
 
 const CLOSED = ["done", "archived"];
 
 /**
  * AI が渡した2つの欄を確かめる。rename は、AI がその場で直してよい題名(AI が作った物)。
- * もう閉じている元のタスクは、閉じる物が無いので数えない
+ * もう閉じている元のタスクは、閉じる物が無いので数えない。
+ * 今の題名の頭に計画の【名前】があり、案に無ければ、引き継ぐ(落とすと、知らせ無しで計画から外れる)
  */
 export function parseTidy(taskId: string, input: { title_idea?: unknown; merged_from?: unknown }): { tidy: Tidy; rename: string | null } | { error: string } {
   const task = getTask(taskId);
   const idea = parseTitleIdea(input.title_idea);
   if ("error" in idea) return idea;
-  const title = task && idea.title !== task.title ? idea.title : null;
+  const label = task && planLabel(task.title);
+  const named = idea.title && label && !planLabel(idea.title) ? `【${label}】${idea.title}` : idea.title;
+  const title = task && named !== task.title ? named : null;
   const refs = input.merged_from ?? [];
   if (!Array.isArray(refs)) return { error: "merged_from は、元のタスクの番号の配列で渡してください(例 [12, 34])" };
   if (refs.length > MERGED_MAX) return { error: `merged_from は${MERGED_MAX}件までです` };
@@ -81,6 +85,38 @@ export function applyTitleIdea(taskId: string, seen: unknown, actor: Actor): Tas
 }
 
 /**
+ * 元のタスクの後ろで待っていた物に、合流先も待たせる。閉じただけだと、まだ決まっていないのに前提が済んだ事になり、動き出す。
+ * 合流先のほうが相手を待っている時は、足すと輪になるので、そのままにする。足した物は、取り消しに使うので元のタスクに記録する
+ */
+function passDependents(from: Task, kept: Task, closing: Set<string>, actor: Actor) {
+  const moved: string[] = [];
+  for (const d of dependentsOf(from.id)) {
+    if (d.id === kept.id || closing.has(d.id) || CLOSED.includes(d.status)) continue;
+    const now = prerequisitesOf(d.id).map((p) => p.id);
+    if (now.includes(kept.id)) continue;
+    try {
+      setPrerequisites(d.id, [...now, kept.id], actor);
+      moved.push(d.id);
+    } catch (e) {
+      if (!(e instanceof ValidationError)) throw e;
+    }
+  }
+  if (moved.length) logActivity(from.id, actor, "deps", { text: `🔗 このタスクを待っていた${moved.length}件は、#${kept.seq} も待つ形にした`, passedTo: kept.id, moved });
+}
+
+/** 閉じた時に足した前提を、取り消しで外す */
+function takeBackDependents(fromId: string, keptId: string, actor: Actor) {
+  const r = getDb().get<{ moved: string } | undefined>(
+    sql`SELECT json_extract(detail, '$.moved') AS moved FROM activity_log WHERE task_id = ${fromId} AND action = 'deps' AND json_extract(detail, '$.passedTo') = ${keptId}
+      ORDER BY created_at DESC, id DESC LIMIT 1`
+  );
+  for (const id of r ? (JSON.parse(r.moved) as string[]) : []) {
+    const now = getTask(id) ? prerequisitesOf(id).map((p) => p.id) : [];
+    if (now.includes(keptId)) setPrerequisites(id, now.filter((p) => p !== keptId), actor);
+  }
+}
+
+/**
  * 合流した元のタスクを、まとめて完了にする。画面に出ていた物(ids)だけを閉じる。
  * 報告に付いていない物が混じっていれば、1件も閉じない。閉じた物の id を返す(取り消しに使う)
  */
@@ -98,6 +134,7 @@ export function closeMerged(taskId: string, ids: unknown, actor: Actor): string[
     for (const id of wanted as string[]) {
       const t = getTask(id);
       if (!t || CLOSED.includes(t.status)) continue;
+      passDependents(t, kept, new Set(wanted as string[]), actor);
       // 報告待ちの物も、人間が完了にすると「完了にする」を選んだ扱いになる(#459)
       updateTask(id, { status: "done" }, actor);
       addNote(id, `🔗 #${kept.seq}「${kept.title}」に合流したので、まとめて完了にした`, actor);
@@ -112,5 +149,11 @@ export function reopenMerged(taskId: string, ids: unknown, actor: Actor): string
   humanOnly(actor);
   const listed = latest(taskId).merged ?? [];
   const wanted = (Array.isArray(ids) ? [...new Set(ids)] : []).filter((id): id is string => typeof id === "string" && listed.includes(id));
-  return getDb().transaction(() => wanted.filter((id) => getTask(id)?.status === "done" && !!revertStatus(id, actor, "done")));
+  return getDb().transaction(() =>
+    wanted.filter((id) => {
+      if (getTask(id)?.status !== "done" || !revertStatus(id, actor, "done")) return false;
+      takeBackDependents(id, taskId, actor);
+      return true;
+    })
+  );
 }

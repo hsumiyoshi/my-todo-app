@@ -509,7 +509,7 @@ const handler = createMcpHandler(
             .string()
             .optional()
             .describe(
-              `話が題名から変わった時だけ付ける、新しい題名(#1743)。1行・${TITLE_IDEA_MAX}字まで。人間が書いた題名には案として出て、人間が1回押すと直る。AI が作った題名は、その場で直る`
+              `話が題名から変わった時だけ付ける、新しい題名(#1743)。1行・${TITLE_IDEA_MAX}字まで。人間が書いた題名には案として出て、人間が1回押すと直る。AI が作った題名は、その場で直る。題名の頭の【計画名】は、書かなければアプリが引き継ぐ`
             ),
           merged_from: z
             .array(z.union([z.number(), z.string()]))

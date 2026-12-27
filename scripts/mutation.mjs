@@ -4082,7 +4082,7 @@ const MUTANTS = [
   ["lib/tidy.ts", "if (!CLOSED.includes(row.status) && !merged.includes(row.id)) merged.push(row.id);", "if (!merged.includes(row.id)) merged.push(row.id);", "#1743: もう閉じているタスクも、元のタスクに数える"],
   ["lib/tidy.ts", "if (!CLOSED.includes(row.status) && !merged.includes(row.id)) merged.push(row.id);", "if (!CLOSED.includes(row.status)) merged.push(row.id);", "#1743: 同じタスクを2回数える"],
   ["lib/tidy.ts", "if (refs.length > MERGED_MAX)", "if (refs.length > MERGED_MAX * 10)", "#1743: 合流した元のタスクを、いくつでも受ける"],
-  ["lib/tidy.ts", "ORDER BY created_at DESC, id DESC LIMIT 1", "ORDER BY created_at ASC, id ASC LIMIT 1", "#1743: 新しい報告でなく、最初の報告の案を使う"],
+  ["lib/tidy.ts", "json_extract(detail, '$.kind') = 'report'\n      ORDER BY created_at DESC, id DESC LIMIT 1", "json_extract(detail, '$.kind') = 'report'\n      ORDER BY created_at ASC, id ASC LIMIT 1", "#1743: 新しい報告でなく、最初の報告の案を使う"],
   ["lib/tidy.ts", "return t && !CLOSED.includes(t.status) ? [{", "return t ? [{", "#1743: 閉じた元のタスクも、出し続ける"],
   ["lib/tidy.ts", "  if (isReportPending(task)) return tidyView(task);\n", "  if (task.reportedAt) return tidyView(task);\n", "#1743: 完了にした後や続けて頼んだ後も、題名の案を出す"],
   ["lib/tidy.ts", "  return view?.merged.length ? { titleIdea: null, merged: view.merged } : null;", "  return null;", "#1743: 先に完了にすると、元のタスクを閉じる所が消える"],
@@ -4095,6 +4095,15 @@ const MUTANTS = [
   ["lib/aiFeed.ts", "...(needsReview ? { tidy: tidyView(row) } : {}),", "", "#1743: AI の画面に、題名の案が出ない"],
   ["app/api/tasks/[id]/route.ts", "      if (\"error\" in tidy) return NextResponse.json({ error: tidy.error }, { status: 400 });\n", "      if (\"error\" in tidy) return NextResponse.json({ error: tidy.error }, { status: 200 });\n", "#1743: 形の違う案を、うまくいったと返す"],
   ["lib/briefing.ts", "  md += topicRulesMarkdown();\n", "", "#1743: 作業指示書に、話がそれた時の決まりが載らない"],
+  ["lib/tidy.ts", "      passDependents(t, kept, new Set(wanted as string[]), actor);\n", "", "#1743(36回目): 合流した元を閉じると、それを待っていた物が動き出す"],
+  ["lib/tidy.ts", "d.id === kept.id || closing.has(d.id) || CLOSED", "d.id === kept.id || CLOSED", "#1743(36回目): 一緒に閉じる物にも、合流先を待たせる"],
+  ["lib/tidy.ts", "closing.has(d.id) || CLOSED.includes(d.status)) continue;", "closing.has(d.id)) continue;", "#1743(36回目): 済んだ物にも、合流先を待たせる"],
+  ["lib/tidy.ts", "    if (now.includes(kept.id)) continue;\n", "", "#1743(36回目): 前から合流先を待っていた前提も、取り消しで外す"],
+  ["lib/tidy.ts", "      if (!(e instanceof ValidationError)) throw e;", "      throw e;", "#1743(36回目): 輪になる時に、まとめて閉じる事ごと断る"],
+  ["lib/tidy.ts", "      takeBackDependents(id, taskId, actor);\n", "", "#1743(36回目): 取り消しても、足した前提が残る"],
+  ["lib/tidy.ts", "now.filter((p) => p !== keptId)", "[]", "#1743(36回目): 取り消すと、ほかの前提も外れる"],
+  ["lib/tidy.ts", "label && !planLabel(idea.title) ? `【${label}】${idea.title}` : idea.title", "false ? `【${label}】${idea.title}` : idea.title", "#1743(36回目): 題名の案で、段が計画から落ちる"],
+  ["lib/tidy.ts", "label && !planLabel(idea.title) ?", "label ?", "#1743(36回目): 別の計画の【名前】を書いた案に、前の【名前】を重ねる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)
