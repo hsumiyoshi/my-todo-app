@@ -2198,6 +2198,9 @@ textarea.title-input {
 .evening-fold {
   border-top: 1px solid var(--border);
 }
+.evening-now + .evening-fold {
+  margin-top: 14px;
+}
 .evening-fold summary {
   display: flex;
   align-items: center;
