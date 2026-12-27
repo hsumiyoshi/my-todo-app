@@ -13,7 +13,8 @@ export async function GET(req: NextRequest) {
   // 滞留の数はサイドバーだけが使う。stale=0 の呼び出し(スマホのメニュー・ホライズン)では数えない(#457)
   const withStale = req.nextUrl.searchParams.get("stale") !== "0";
   // あなたの番(報告・質問)は、手続きを待っている物と「あとで」にしまった物を数えない。数は waiting・aside で別に返す(#460・#998)
-  const turn = yourTurnCounts();
+  // 人間の画面では、夜の間に預かっている物も数えない(#1748)
+  const turn = yourTurnCounts(Date.now(), { night: actor === "human" });
   return NextResponse.json({
     counts: countsByStatus(assignee),
     review: turn.review,

@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { notificationLog, taskDeps, tasks } from "./schema";
 import { pushEnabled, sendPushToAll } from "./push";
 import { notifyHuman, sendAlertNow } from "./pushQueue";
+import { nightHold } from "./night";
 import type { Task } from "./tasks";
 import { aiDisplayName, getAiAliases } from "./aliases";
 
@@ -64,6 +65,8 @@ export async function dispatchAiTask(task: Task, actor?: string, opts: { reason?
     // 秘書長(#1348)が任せた種類の振り分けを当てた時も、プッシュしない(通知は人間が選ぶ。当てた事はクローンの画面と札で見る)
     if (actor === "chief") return;
     if (!pushEnabled()) return;
+    // 夜の0時〜朝7時は鳴らさない(#1748)。朝まで持たない(朝には、AI が拾って進めている事が多い。止まっていれば朝のリマインドに出る)
+    if (nightHold()) return;
     // プッシュは同じタスクにつき1日1回まで
     const db = getDb();
     const today = new Date().toLocaleDateString("sv-SE");
@@ -112,7 +115,7 @@ const firstLine = (text: string) => {
 /**
  * AIが報告を出した時に、人間へ知らせる(質問しか届かず、報告に気づけなかった)。
  * 報告は人間が「完了にする」を選ぶまで閉じないので、どれも知らせる(#268)。
- * 知らせ方は、まとめる(#646): 最初の1通はすぐ、続きは30分ごとに1通。夜と、画面を見ている最中は持っておく
+ * 知らせ方は、まとめる(#646): 最初の1通はすぐ、続きは30分ごとに1通。夜の0時〜朝7時(#1748)と、画面を見ている最中は持っておく
  */
 export function notifyDelivered(
   task: { id: string; seq: number | null; title: string },

@@ -5,6 +5,7 @@ import { listUnreviewed, promoteScheduled, releaseStaleAssignments, STALE_BUNDLE
 import { listOpenQuestions } from "./questions";
 import { pushEnabled, sendPushToAll } from "./push";
 import { flushDuePushes, prunePushLog } from "./pushQueue";
+import { nightHold } from "./night";
 import { purgeCapturePhotos } from "./attachments";
 import { purgeChatImages } from "./chat/images";
 import { markNotified } from "./suggest/store";
@@ -224,7 +225,7 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
 
   // AIのおすすめ(#401): 開きそうな時刻に1日1回。おすすめが出た後に開いていれば、画面で見えたので送らない
   let suggestSent = false;
-  if (pushEnabled() && !alreadySent("suggestions", today)) {
+  if (pushEnabled() && !nightHold() && !alreadySent("suggestions", today)) {
     const r = suggestionNotice();
     if ("notice" in r) {
       pushDelivered += await sendPushToAll({ title: r.notice.title, body: r.notice.body, url: r.notice.url, tag: "suggestions" });

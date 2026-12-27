@@ -24,7 +24,7 @@ export interface CardStep {
   dueDate: string | null;
   blocked: boolean;
   openPrereqs: string[];
-  waitingOn?: "report" | "question" | "other" | null;
+  waitingOn?: "report" | "question" | "other" | "morning" | null;
   waitingFor?: string | null;
   reportedAt?: string | null;
   reportedBy?: string | null;
@@ -128,6 +128,7 @@ export function waitAfter(plan: CardPlan, s: CardStep): string | null {
 export function turnOf(plan: CardPlan, s: CardStep): { text: string; tone: TurnTone } {
   if (s.waitingOn === "report") return { text: "あなたの番: 報告を読む", tone: "you" };
   if (s.waitingOn === "question") return { text: "あなたの番: 質問に答える", tone: "you" };
+  if (s.waitingOn === "morning") return { text: "朝7時に届く", tone: "wait" };
   if (s.waitingOn === "other") return { text: `${s.waitingFor || "ほかの人"}の返事待ち`, tone: "wait" };
   const pre = s.blocked ? waitAfter(plan, s) : null;
   if (pre) return { text: `${pre} の後に始める`, tone: "wait" };

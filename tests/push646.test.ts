@@ -1,5 +1,6 @@
 /**
- * 通知の出し方(#646)。アプリで見た物は送らない・報告と返信は30分ごとにまとめる。夜も、昼と同じに送る。
+ * 通知の出し方(#646)。アプリで見た物は送らない・報告と返信は30分ごとにまとめる。
+ * 夜の0時〜朝7時に預かる決まり(#1748)は、tests/night1748.test.ts で確かめる
  * 決まり(lib/pushPolicy.ts)と、持っておく仕組み(lib/pushQueue.ts)を確かめる
  */
 import "./setup";
@@ -124,7 +125,7 @@ test("持っている物の振り分け: 見た物は捨てる・質問は1通�
   // 出来事の後にアプリを開いていれば、捨てる(時刻が来ていなくても)
   const seen = planFlush([q, r1, later], { nowMs: now, lastBundleMs: null, seenAfter: (ms) => ms >= now - 4 * MIN });
   assert.deepEqual([ids(seen.seen), ids(seen.bundle)], [[q.id, later.id], [r1.id]]);
-  // 夜の時刻でも、同じに振り分ける(時刻で分けない)
+  // 夜の時刻でも、預かっていなければ(「今夜は続ける」の夜・決まりを使わない時)、同じに振り分ける
   const lateNow = at(2, 0, 16).getTime();
   const nq = item("question", "active", lateNow - 4 * MIN, lateNow - MIN);
   const nr = item("report", "bundle", lateNow - 20 * MIN, lateNow - MIN);
@@ -132,7 +133,7 @@ test("持っている物の振り分け: 見た物は捨てる・質問は1通�
   assert.deepEqual([ids(night.seen), ids(night.singles), ids(night.bundle), ids(night.keep)], [[], [nq.id], [nr.id], []]);
 });
 
-test("次に確かめる時刻: いちばん早い物。報告と返信はまとめの間隔も待つ。夜に掛かっても、朝まで延ばさない", () => {
+test("次に確かめる時刻: いちばん早い物。報告と返信はまとめの間隔も待つ。預かっていない夜は、朝まで延ばさない", () => {
   const now = at(14).getTime();
   const s = { nowMs: now, lastBundleMs: null as number | null };
   assert.equal(nextCheckMs([], s), null);
@@ -224,37 +225,14 @@ test("昼: 質問は、まとめの間隔を待たずに、すぐ送る", async 
   assert.equal(await notifyHuman("report", text(2), at(10, 31)), "send");
 });
 
-test("夜も、昼と同じに送る: 質問はすぐ届き、報告と返信は30分ごとにまとまる(時刻で扱いを変えない)", async () => {
-  clear();
-  // 利用者が決めた(2026年11月12日):「夜の通知は止めなくて良い、夜間も作業進められるaiの特性が殺されてしまう」
-  assert.equal(await notifyHuman("report", text(1), at(23, 5)), "send");
-  const q = text(2, "質問");
-  assert.equal(await notifyHuman("question", q, at(1, 0, 16)), "send");
-  assert.deepEqual(sent, [text(1), q], "夜の報告も質問も、朝を待たずに届く");
-  // 夜の報告と返信も、最初の1通はすぐ送り、続く30分の分は1通にまとめる
-  assert.equal(await notifyHuman("report", text(3), at(3, 0, 16)), "send");
-  assert.equal(await notifyHuman("report", text(4), at(3, 10, 16)), "hold-bundle");
-  assert.equal(await notifyHuman("reply", text(5, "返信"), at(3, 20, 16)), "hold-bundle");
-  assert.equal(await flushDuePushes(at(3, 29, 16)), 0);
-  assert.equal(await flushDuePushes(at(3, 30, 16)), 1, "朝を待たずに、30分後にまとめを送る");
-  assert.deepEqual(sent.at(-1), { title: "AIから 報告1件・返信1件", body: "#4 題名4\n#5 題名5", url: "/ai", tag: BUNDLE_TAG });
-  assert.deepEqual(pendingPushes(), []);
-  // 夜に画面を見ている最中の質問は、昼と同じに3分だけ持ち、見ていなければ送る
-  markHumanSeen(at(4, 0, 16).getTime() - 30_000, true);
-  assert.equal(await notifyHuman("question", text(6, "質問"), at(4, 0, 16)), "hold-active");
-  assert.equal(await flushDuePushes(at(4, 2, 16)), 0);
-  assert.equal(await flushDuePushes(at(4, 3, 16)), 1);
-  assert.deepEqual(sent.at(-1), text(6, "質問"));
-  // 朝のリマインドへ回す物は、残らない
-  assert.deepEqual(pendingPushes(), []);
-  // どの時刻でも、扱いは同じ(昼か夜かで分けない)
-  for (let hour = 0; hour < 24; hour++) {
+test("朝7時から夜の0時までは、どの時刻でも扱いが同じ: 質問はすぐ、報告と返信は30分ごと", async () => {
+  for (let hour = 7; hour < 24; hour++) {
     clear();
-    assert.equal(await notifyHuman("question", text(hour, "質問"), at(hour, 15, 20)), "send", `${hour}時の質問`);
-    assert.equal(await notifyHuman("report", text(100 + hour), at(hour, 16, 20)), "send", `${hour}時の報告`);
-    assert.equal(await notifyHuman("report", text(200 + hour), at(hour, 17, 20)), "hold-bundle", `${hour}時の続きの報告`);
-    assert.equal(await flushDuePushes(at(hour, 45, 20)), 0, `${hour}時のまとめは、30分の手前では送らない`);
-    assert.equal(await flushDuePushes(at(hour, 46, 20)), 1, `${hour}時のまとめ`);
+    assert.equal(await notifyHuman("question", text(hour, "質問"), at(hour, 0, 20)), "send", `${hour}時の質問`);
+    assert.equal(await notifyHuman("report", text(100 + hour), at(hour, 1, 20)), "send", `${hour}時の報告`);
+    assert.equal(await notifyHuman("report", text(200 + hour), at(hour, 2, 20)), "hold-bundle", `${hour}時の続きの報告`);
+    assert.equal(await flushDuePushes(at(hour, 30, 20)), 0, `${hour}時のまとめは、30分の手前では送らない`);
+    assert.equal(await flushDuePushes(at(hour, 31, 20)), 1, `${hour}時のまとめ`);
     assert.equal(sent.length, 3);
   }
 });
@@ -355,7 +333,7 @@ test("数の記録: 出来事・送った通知・まとめた数・見て捨て
   assert.equal(await flushDuePushes(day(23, 40)), 0);
   assert.deepEqual(pushCounts(7, at(8, 0, 21)), { events: 6, pushes: 4, seen: 1, bundled: 2, undelivered: 0 });
   // 期間で絞る
-  await notifyHuman("report", text(7), at(1, 0, 22));
+  await notifyHuman("report", text(7), at(7, 10, 22));
   assert.deepEqual(pushCounts(7, at(8, 0, 22)), { events: 7, pushes: 5, seen: 1, bundled: 2, undelivered: 0 });
   assert.deepEqual(pushCounts(1, at(8, 0, 22)), { events: 1, pushes: 1, seen: 0, bundled: 0, undelivered: 0 });
   // 持っていた1件を、後から1通で送った時も、通知の数に入れる(まとめには数えない)

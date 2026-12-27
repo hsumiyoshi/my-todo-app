@@ -8,6 +8,7 @@ import { setPinned } from "@/lib/pins";
 import { setToday, toggleTodayNo } from "@/lib/todayMark";
 import { purposeLine } from "@/lib/purpose";
 import { parseDecisions, parsePurpose } from "@/lib/reportDecisions";
+import { parseTidy, tidyForTask } from "@/lib/tidy";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -27,6 +28,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     prep: prepReports(id),
     // 何のためのタスクか(#1625)。計画の目的・AI が書いた1行・親の題名から選ぶ
     purposeLine: purposeLine(task),
+    // 報告に付いた、題名の案と、合流した元のタスク(#1743)
+    tidy: tidyForTask(task),
   });
 }
 
@@ -49,8 +52,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     // note: 更新と同時に残す定型の記録(📅 予定に合わせて締切を変更 など)。
     // 画面のタイマーで後から送ると、iOS が PWA を裏で止めた時に記録が欠ける
-    // decisions・purpose は、AI の報告に付ける「決める事」と「何のため」(#1625)。MCP の complete_task と同じ形で受ける
-    const { report, note, noteKey, pinned, today, todayNo, decisions, purpose, ...patch } = body as Record<string, unknown>;
+    // decisions・purpose は、AI の報告に付ける「決める事」と「何のため」(#1625)。title_idea・merged_from は、題名の案と合流した元のタスク(#1743)。
+    // MCP の complete_task と同じ形で受ける
+    const { report, note, noteKey, pinned, today, todayNo, decisions, purpose, title_idea, merged_from, ...patch } = body as Record<string, unknown>;
     // 今日やる(#1477)。旗は { today: true|false }、番号の丸は { todayNo: "toggle" }。ピンと同じく更新に数えない。付け外しは人間だけ
     if (today !== undefined || todayNo !== undefined) {
       if (today !== undefined && typeof today !== "boolean") return NextResponse.json({ error: "today は true か false で送ってください" }, { status: 400 });
@@ -81,10 +85,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if ("error" in asked) return NextResponse.json({ error: asked.error }, { status: 400 });
       const why = parsePurpose(purpose);
       if ("error" in why) return NextResponse.json({ error: why.error }, { status: 400 });
+      const tidy = parseTidy(id, { title_idea, merged_from });
+      if ("error" in tidy) return NextResponse.json({ error: tidy.error }, { status: 400 });
       // 他の欄も完了と1回の更新で書く。先に書くと、完了が拒否された時に他の欄だけ書き換わって残った
       const result = completeTask(id, report, actor, {
         actualMin: typeof actualMin === "number" ? actualMin : undefined,
-        fields: rest as Partial<TaskInput>,
+        fields: { ...(tidy.rename ? { title: tidy.rename } : {}), ...(rest as Partial<TaskInput>) },
+        tidy: tidy.tidy,
         decisions: asked.decisions,
         purpose: why.purpose,
       });

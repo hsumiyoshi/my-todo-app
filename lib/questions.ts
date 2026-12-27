@@ -311,8 +311,8 @@ export function askQuestion(
     .returning()
     .get();
 
-  // 人間の判断がボトルネックなので、質問は昼はすぐ知らせる(デイリーとは別枠)。
-  // 夜と、画面を見ている最中は持っておく(#646。決まりは lib/pushPolicy.ts)
+  // 人間の判断がボトルネックなので、質問はすぐ知らせる(デイリーとは別枠)。
+  // 夜の0時〜朝7時(#1748)と、画面を見ている最中は持っておく(#646。決まりは lib/pushPolicy.ts)
   void notifyHuman("question", {
     // 画面と同じ「AI <名前>」で出す(セッションが人の名前を名乗っても、人間からの通知に見えないように)
     title: `❓ ${askerLabel(actor)} からの質問`,
@@ -349,15 +349,17 @@ const openQuestionWhere = () => and(isNull(questions.answeredAt), notInArray(tas
 /**
  * 判断待ちの質問の、タスクの id。質問ごとに1つ入る(重ねた質問は、その数だけ入る)。
  * 質問の一覧(listOpenQuestions)と同じく、終わったタスク(done・archived)の質問は入れない。
+ * skip を付けると、当てはまる質問を除く(夜の間に預かっている質問。#1748)。
  * あなたの番の数(/api/counts)が、答えの無いまま終わったタスクの質問を数え、AI の画面の数より1つ多かった(#1052)
  */
-export function openQuestionTaskIds(): string[] {
+export function openQuestionTaskIds(skip: (taskId: string, askedBy: string, at: string) => boolean = () => false): string[] {
   return getDb()
-    .select({ taskId: questions.taskId })
+    .select({ taskId: questions.taskId, askedBy: questions.askedBy, at: questions.createdAt })
     .from(questions)
     .innerJoin(tasks, eq(questions.taskId, tasks.id))
     .where(openQuestionWhere())
     .all()
+    .filter((r) => !skip(r.taskId, r.askedBy, r.at))
     .map((r) => r.taskId);
 }
 

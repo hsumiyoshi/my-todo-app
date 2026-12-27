@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { humanSeenState } from "./humanSeen";
+import { nightHold, openTonight, setNightOn, shownBy } from "./night";
 import { pushEnabled, sendPushToAll, type PushPayload } from "./push";
 import {
   bundleText,
@@ -22,7 +23,7 @@ import {
  * 通知の出し方(#646)。質問・報告・返信の通知は、ここを通す。決まりは lib/pushPolicy.ts。
  * - すぐ送る物は、そのまま送る
  * - 持つ物は push_pending に置き、時刻が来たら確かめる(見ていれば捨て、見ていなければ送る)
- * - 夜も、昼と同じに扱う(時刻で分けない。理由は lib/pushPolicy.ts の頭)
+ * - 夜の0時〜朝7時の分は、朝まで持つ(#1748。lib/night.ts)
  * 確かめるのは、次の出来事が来た時・サーバーの中のタイマー・毎時の処理の3つ。
  * サーバーは使われていない間は眠るので、タイマーだけには頼らない
  */
@@ -56,7 +57,7 @@ function setLastBundle(now: Date): void {
  * 記録に残す結果。sent = すぐ送った / held_* = 持った / seen = 見たので捨てた / late = 後から1通で送った / bundled = まとめに入れた / push = まとめの通知そのもの
  * nobody = 送ったが、どの届け先にも届かなかった(#1122。前は送った事だけを数え、届いていない事に気付けなかった)
  */
-export type PushOutcome = "sent" | "held_active" | "held_bundle" | "seen" | "late" | "bundled" | "push" | "nobody";
+export type PushOutcome = "sent" | "held_active" | "held_bundle" | "held_night" | "seen" | "late" | "bundled" | "push" | "nobody";
 function log(kind: PushKind | "bundle" | "alert", outcome: PushOutcome, now: Date): void {
   getDb().run(sql`INSERT INTO push_log (at, kind, outcome) VALUES (${now.toISOString()}, ${kind}, ${outcome})`);
 }
@@ -119,6 +120,43 @@ function seenAfter(createdMs: number): boolean {
   return !!row;
 }
 
+const nightUntil = (now: Date): number | null => nightHold(now.getTime())?.untilMs ?? null;
+
+/**
+ * 人間が「今夜は続ける」とした(#1748)。朝7時まで、昼と同じに届ける。効く終わりを返す。
+ * 預かっていた物は、画面にすぐ全部出るので、通知を送らない。ただし、朝までは持っておく。
+ * すぐ「朝にまとめる」に戻した時に、朝の1通から抜けていた(36回目のレビュー)。朝に捨てるかは flushDuePushes が決める
+ */
+export function keepGoingTonight(now: Date = new Date()): string {
+  const until = openTonight(now.getTime());
+  schedule(now);
+  return until;
+}
+/** 夜の決まりを使うかを切り替える。夜に外した時に預かっていた物は、外したまま朝になれば捨てる(画面に出ているため) */
+export function switchNight(on: boolean, now: Date = new Date()): void {
+  setNightOn(on);
+  schedule(now);
+}
+
+/**
+ * 朝に届ける時に、もう済んでいる物か(夜に自分で開いて答えた・AI が取り下げた・閉じた・消した物)。
+ * 朝の1通の件数に、済んだ物まで数えていた(36回目のレビュー)。何の通知かは札(tag)で見る。知らない札は、済んでいないとする
+ */
+function doneByMorning(p: PendingPush): boolean {
+  const [, kind, id] = /^(question|delivered|reply)-(.+)$/.exec(p.tag) ?? [];
+  if (!kind) return false;
+  const open = sql`t.status NOT IN ('done', 'archived')`;
+  const quiet = sql`NOT EXISTS (SELECT 1 FROM activity_log a WHERE a.task_id = t.id AND a.action = 'comment' AND a.actor = 'human' AND a.created_at > ${new Date(p.createdMs).toISOString()})`;
+  const row = getDb().get(
+    kind === "question"
+      ? sql`SELECT 1 AS n FROM questions q JOIN tasks t ON t.id = q.task_id WHERE q.id = ${id} AND q.answered_at IS NULL AND ${open}`
+      : kind === "delivered"
+        ? sql`SELECT 1 AS n FROM tasks t WHERE t.id = ${id} AND t.status = 'doing' AND t.reported_at IS NOT NULL AND ${quiet}`
+        : sql`SELECT 1 AS n FROM tasks t WHERE t.id = ${id} AND ${open} AND ${quiet}`
+  );
+  return !row;
+}
+
 let timer: ReturnType<typeof setTimeout> | null = null;
 let timerAtMs: number | null = null;
 /** テスト用: タイマーを掛けてある時刻(掛けていなければ null) */
@@ -130,7 +168,7 @@ function schedule(now: Date): void {
   if (timer) clearTimeout(timer);
   timer = null;
   timerAtMs = null;
-  const at = nextCheckMs(pendingPushes(), { nowMs: now.getTime(), lastBundleMs: lastBundleMs() });
+  const at = nextCheckMs(pendingPushes(), { nowMs: now.getTime(), lastBundleMs: lastBundleMs(), nightUntilMs: nightUntil(now) });
   if (at === null) return;
   timerAtMs = at;
   // setTimeout の上限(約24日)を超えない。1日より先には掛けない
@@ -148,11 +186,14 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
   await flushDuePushes(now);
   const last = lastBundleMs();
   const human = humanSeenState();
+  const night = nightUntil(now);
   const decision = decide(kind, {
     nowMs: now.getTime(),
     watching: isWatching(now.getTime(), human.pollMs, human.actMs),
     lastBundleMs: last,
-    pendingBundle: pendingPushes().some((p) => p.kind !== "question"),
+    // 「今夜は続ける」の前に預かった物は、朝まで置いてあるだけなので、次の通知を待たせない
+    pendingBundle: pendingPushes().some((p) => p.kind !== "question" && p.hold !== "night"),
+    nightUntilMs: night,
   });
   if (decision === "send") {
     log(kind, "sent", now);
@@ -161,7 +202,7 @@ export async function notifyHuman(kind: PushKind, payload: PushText, now: Date =
     return decision;
   }
   const hold = decision.slice("hold-".length) as Hold;
-  const due = new Date(dueAtFor(decision, now.getTime(), last)).toISOString();
+  const due = new Date(dueAtFor(decision, now.getTime(), last, night)).toISOString();
   getDb().run(
     sql`INSERT INTO push_pending (kind, hold, title, body, url, tag, due_at, created_at) VALUES (${kind}, ${hold}, ${payload.title}, ${payload.body}, ${payload.url}, ${payload.tag}, ${due}, ${now.toISOString()})`
   );
@@ -183,7 +224,7 @@ export async function sendAlertNow(payload: PushPayload, now: Date = new Date())
 
 let flushing = false;
 /**
- * 持っている通知のうち、時刻の来た物を片付ける。見た物は捨て、質問は1通ずつ、報告と返信はまとめて1通で送る。
+ * 持っている通知のうち、時刻の来た物を片付ける。見た物は捨て、質問は1通ずつ、報告と返信と夜の分はまとめて1通で送る。
  * 戻り値は、送った通知の数
  */
 export async function flushDuePushes(now: Date = new Date()): Promise<number> {
@@ -192,7 +233,7 @@ export async function flushDuePushes(now: Date = new Date()): Promise<number> {
   try {
     const items = pendingPushes();
     if (items.length === 0) return 0;
-    const plan = planFlush(items, { nowMs: now.getTime(), lastBundleMs: lastBundleMs(), seenAfter });
+    const plan = planFlush(items, { nowMs: now.getTime(), lastBundleMs: lastBundleMs(), seenAfter, nightUntilMs: nightUntil(now), settled: (p) => shownBy(p.dueMs) || doneByMorning(p) });
     // 先に台帳から外す(送っている間に、次の確かめが同じ物を拾わないように)
     remove([...plan.seen, ...plan.singles, ...plan.bundle]);
     for (const i of plan.seen) log(i.kind, "seen", now);

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { yourTurnCounts } from "./waitOn";
+import { nightHeldTasks } from "./night";
 
 /**
  * おかえりのまとめ(#1122 の A)。人間は「間が空くと状況を忘れる」と書いた。
@@ -102,10 +103,14 @@ export function welcomeCard(now: Date = new Date(), today: string = now.toLocale
   const gap = awayGap(closedAt && closedAt >= from ? [...times, closedAt].sort() : times, now);
   if (!shouldShow(gap, now, closedAt)) return null;
 
-  const reportRows = db.all<{ id: string; seq: number | null; title: string }>(
-    sql`SELECT id, seq, title FROM tasks WHERE reported_at > ${gap.since} AND reported_by LIKE 'ai:%' AND status != 'archived' ORDER BY reported_at DESC`
-  );
-  const turn = yourTurnCounts();
+  // 夜の間に預かっている物(#1748)は、朝7時まで出さない
+  const held = nightHeldTasks(now.getTime());
+  const reportRows = db
+    .all<{ id: string; seq: number | null; title: string }>(
+      sql`SELECT id, seq, title FROM tasks WHERE reported_at > ${gap.since} AND reported_by LIKE 'ai:%' AND status != 'archived' ORDER BY reported_at DESC`
+    )
+    .filter((r) => !held.has(r.id));
+  const turn = yourTurnCounts(now.getTime(), { night: true });
   const due = db.all<{ id: string; seq: number | null; title: string; due_date: string }>(
     sql`SELECT id, seq, title, due_date FROM tasks
         WHERE due_date IS NOT NULL AND due_date <= ${addDays(today, DUE_SOON_DAYS)}

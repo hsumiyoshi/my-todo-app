@@ -25,7 +25,7 @@ export interface PlanStep {
   blocked: boolean;
   openPrereqs: string[];
   /** 誰の何を待って止まっているか(#1122 の C) */
-  waitingOn?: "report" | "question" | "other" | null;
+  waitingOn?: "report" | "question" | "other" | "morning" | null;
   waitingFor?: string | null;
   /** 報告待ちの時の、報告した時刻と AI(#1524。カードに「事業AI が今日報告」と出す) */
   reportedAt?: string | null;

@@ -11,6 +11,7 @@ import { prerequisitesOf, resolveTaskRef, setPrerequisites } from "./deps";
 import { activityLog, questions, taskDeps, tasks } from "./schema";
 import { addComment, awaitingAiReply, createTask, getTask, listUnreviewed, ValidationError, type Task } from "./tasks";
 import { asideItems } from "./aside";
+import { heldAtNight, nightView } from "./night";
 import { openQuestionTaskIds } from "./questions";
 
 const CLOSED = ["done", "archived"];
@@ -64,13 +65,15 @@ export function waitingItems(ids: string[]): Map<string, { since: string; on: nu
 /**
  * あなたの番の数(サイドバー・ホーム・メニュー)。待っている物は数えず、別に数える。
  * あなたの番 = 選ぶ前の報告と、未回答の質問。報告にコメントで返し、AIの返事を待つ間の物は除く(#714)。
- * AI の画面で「あとで」にしまった物(#998)も、戻るまで数えない。しまった数は aside で別に返す
+ * AI の画面で「あとで」にしまった物(#998)も、戻るまで数えない。しまった数は aside で別に返す。
+ * night を付けると、夜の間に預かっている物(#1748)も数えない(人間の画面だけ)
  */
-export function yourTurnCounts(now = Date.now()): { review: number; questions: number; waiting: number; aside: number } {
-  const reports = listUnreviewed().map((t) => t.id);
+export function yourTurnCounts(now = Date.now(), opts: { night?: boolean } = {}): { review: number; questions: number; waiting: number; aside: number } {
+  const night = opts.night ? nightView(now) : null;
+  const reports = listUnreviewed().map((t) => t.id).filter((id) => !night?.held.has(id));
   // 未回答の質問は質問ごとに数える(重ねた質問は、その数だけ答える)。
   // 終わったタスクの質問は数えない。質問の一覧と AI の画面に出ないのに、数だけ残っていた(#1052)
-  const asked = openQuestionTaskIds();
+  const asked = openQuestionTaskIds((id, by, at) => !!night && heldAtNight(night, id, by, at));
   const waiting = waitingItems([...new Set([...reports, ...asked])]);
   // 報告に返し、AIの返事を待っている物(#714)は、AIが返すまで あなたの番に数えない
   const replied = awaitingAiReply(reports);

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
 import { getFrameSettings } from "@/lib/frames";
+import { nightHeldTasks } from "@/lib/night";
+import { holdPlans } from "@/lib/plans";
 import { readThemeFixes } from "@/lib/themeFixes";
 import { themeOverview } from "@/lib/themes";
 
@@ -14,5 +16,7 @@ export async function GET(req: NextRequest) {
   // 手で直した物(#752)。画面は「手で直した」の印を付ける
   const f = readThemeFixes();
   const fixed = { tasks: Object.keys(f.tasks), labels: Object.keys(f.labels), plans: f.plans.map((p) => p.taskId) };
-  return NextResponse.json({ themes: themeOverview(settings), categories: settings.categories, fixed });
+  const held = actor === "human" ? nightHeldTasks() : new Set<string>();
+  const themes = themeOverview(settings).map((t) => ({ ...t, plans: holdPlans(t.plans, held) }));
+  return NextResponse.json({ themes, categories: settings.categories, fixed });
 }

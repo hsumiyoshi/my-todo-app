@@ -17,6 +17,8 @@ export E2E_TOKEN="testtoken"
 # UTC のままだと、日本時間の0〜9時にサーバーと画面で「今日」がずれ、画面の組み立てで文字が食い違う(React のエラー #418)。
 # サーバーだけ日本時間にすると、台本が UTC で数えた「明日」とずれる(r2ui が落ちた)
 export TZ=Asia/Tokyo
+# 夜の届け方(#1748)の組だけは、今が夜の3時台になる時刻の地域で動かす(いつ流しても、夜の画面を確かめられるように)
+NIGHT_TZ="$(node -e 'const o = ((3 - new Date().getUTCHours() + 36) % 24) - 12; console.log(o === 0 ? "Etc/GMT" : `Etc/GMT${o > 0 ? "-" : "+"}${Math.abs(o)}`)')"
 mkdir -p "$ROOT/scripts/e2e/out"
 FAILED=0
 # 途中で止めても(Ctrl-C・ポートが使用中で抜けた時)、組のサーバーと DB のフォルダを残さない
@@ -200,6 +202,8 @@ SETS=(
   "e2e:cm1564"
   "e2e:cw1590"
   "e2e:hf1597"
+  "e2e:nt1748"
+  "e2e:td1743"
   "ui:r4ui"
 )
 # どの組にも入っていないテストは失敗にする(新しいテストを足して SETS に書き忘れると、黙って流れない)
@@ -224,6 +228,7 @@ for group in "${SETS[@]}"; do
   fi
   dir="$(mktemp -d)"
   export E2E_DB="$dir/e2e.db"
+  if [ "$suites" = "nt1748" ]; then export TZ="$NIGHT_TZ"; else export TZ=Asia/Tokyo; fi
   (cd "$ROOT/.next/standalone" && PORT="$PORT" HOSTNAME=127.0.0.1 DATABASE_PATH="$E2E_DB" \
     APP_PASSWORD="$E2E_PASSWORD" API_TOKEN="$E2E_TOKEN" SESSION_SECRET="e2e-secret-e2e-secret-e2e-secret-12" VOICE_GAP_SEC=3 LIFELOG_WEATHER=off LIFELOG_PLACES_FILE="$ROOT/places/kanto.bin.gz" \
     DUO_VIEW_KEY="e2e-view-key" DUO_BASE_URL="http://127.0.0.1:${DUO_MOCK_PORT:-4025}" \
@@ -240,6 +245,10 @@ for group in "${SETS[@]}"; do
       node "$ROOT/scripts/ui-check/seed.mjs" > /dev/null
   else
     node "$ROOT/scripts/e2e/seed.mjs" > /dev/null 2>&1
+  fi
+  # 日本時間の0〜7時に流すと、AI の書いた物を朝まで預かる決まり(#1748)で、画面に出なくなる。その組のほかは、決まりを外して流す
+  if [ "$suites" != "nt1748" ]; then
+    (cd "$ROOT" && node -e 'const D = require("better-sqlite3"); const db = new D(process.env.E2E_DB); db.pragma("busy_timeout = 5000"); db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run("night.off", "1")')
   fi
   for t in $suites; do
     out="$(cd "$ROOT" && node "scripts/e2e/$t.mjs" 2>&1)"

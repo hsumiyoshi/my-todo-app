@@ -52,6 +52,9 @@ import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, AI_PICK_REASON_MAX, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
 import { ALERT_TEXT_MAX, raiseAlert } from "@/lib/urgent";
+import { nightHold } from "@/lib/night";
+import { parseTidy } from "@/lib/tidy";
+import { MERGED_MAX, TITLE_IDEA_MAX, TOPIC_RULES_BRIEF } from "@/lib/topicRules";
 import { markRead } from "@/lib/aiReads";
 import { parseQuickInput } from "@/lib/quickparse";
 import { aiFamilyRoot, getAiAliases } from "@/lib/aliases";
@@ -92,6 +95,9 @@ import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/res
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
 
+/** 夜の間に start_session へ付ける知らせ(#1748) */
+const NIGHT_NOTE =
+  "夜の0時〜朝7時(日本時間)なので、報告・質問・返信をアプリが預かっている。人間には朝7時にまとめて届く。自分でためずに、いつもどおり書いてよい。答えは朝になるので、答えを待たない仕事を先に進める。急ぎの知らせ(alert_human)は、夜もすぐ届く";
 /** 何のためのタスクか(#1625)の欄の説明。complete_task と ask_human で同じ */
 const PURPOSE_HELP = `何のためのタスクか(#1625)。1行・${PURPOSE_MAX}字まで。例「会社のページを1月に公開するため」。人間の画面は、題名の上に出す(報告を見て「これ何のタスク?」と聞き返していたため)。作業の中身でなく、終わると何に役立つかを書く。計画に「目的」が書いてあれば、画面はそちらを出す。前に書いた物でよければ省く。どこにも無いまま報告・質問すると、受け付けない(#1742)`;
 
@@ -251,7 +257,8 @@ const handler = createMcpHandler(
       {
         description:
           "タスクを作成する(デフォルトで inbox に入る)。quick を使うと簡易記法(#タグ due:tomorrow sched:today 明日15:00 30分 every:week @ai p1 ac:条件)を解釈する。@事業 @開発 のようにAIの呼び名を書くと、そのAIの名指しになる。時刻は時間枠になる。置き場は status 引数で指定する(@ai か日付付きなら既定で todo)。注意: assigneeType=ai のタスクは status=todo でないと自動では拾われない(backlogに置くなら scheduled_date で浮上日を設定すること)。" +
-          STEP_RULES_BRIEF,
+          STEP_RULES_BRIEF +
+          TOPIC_RULES_BRIEF,
         inputSchema: {
           quick: z
             .string()
@@ -472,6 +479,7 @@ const handler = createMcpHandler(
         description:
           "タスクの作業を報告する。report に「何をしたか・受け入れ条件を満たした根拠」を必ず書くこと(コメントとして記録され、人間が判断する材料になる)。報告してもタスクは作業中のまま「報告待ち」になり、占有は外れる。人間が選ぶまで、状態も欄も変えられない(補足は add_comment。説明と手順の欄だけは、報告したAIがコメントで届いた詳しい事を写せる。#876)。前提の解除と日課の次の回は、人間が「完了にする」を選んだ時に起きる。AIの報告は人間に届き、人間が「完了にする」「続けて依頼する」「自分で続ける」「取り下げる」から選ぶ。「自分で続ける」は、人の分が残る時に人間がタスクを開いたまま引き取る選択肢(日課には出ない)。人の分が残る依頼(例: AIが調べ、書類は人が取る)では、report の最後に「残り(あなたの分): …」と書く。日課・相談・調査・取り込みも同じで、自動承認は無い。「続けて依頼する」は差し戻しとして次の start_session の rejected に届く(理由の欄が、人間が続けて頼んだ内容)。未回答の質問が残っていると完了できない(update_task で status=todo に戻すと取り下げられる)。答えを求める依頼(相談・調査)は、答えを report にそのまま書く(人間はAI画面で report を読む)。" +
           REPORT_RULES_BRIEF +
+          TOPIC_RULES_BRIEF +
           "report と同じ文を、先に add_comment で書かない(人間には同じ答えが2通届く)。相談か作業かはタグでなく、依頼の中身から読む。" +
           "このタスクに結び付いたブックマーク(自分の家族が足し、task_id がこのタスクの物。しまった物を除く)があれば、返り値の bookmarks に出る。ページや状態が変わったなら、その場で bookmark_update で state を書き直す(#1018)",
         inputSchema: {
@@ -497,21 +505,39 @@ const handler = createMcpHandler(
               `人間が決める事と選択肢(#1625)。「あなたの分」に決める事がある報告には、必ず付ける(${DECISIONS_MAX}つまで)。人間は、文を打たずに押して返す。返事は「1ア 2イ」の短い形で届き、下に「${LEGEND_HEAD}」が付く。「もっと分かりやすく」などの聞き返しと「あとで」は、画面がどの決める事にも付けるので、選択肢に入れない。report の文にも、選ぶのに要る違い(費用・手間・戻せるか)を書く。人間のやる事(作業)は入れない。本番に出す許可はここで聞けない(ask_human で聞く)`
             ),
           purpose: z.string().optional().describe(PURPOSE_HELP),
+          title_idea: z
+            .string()
+            .optional()
+            .describe(
+              `話が題名から変わった時だけ付ける、新しい題名(#1743)。1行・${TITLE_IDEA_MAX}字まで。人間が書いた題名には案として出て、人間が1回押すと直る。AI が作った題名は、その場で直る。題名の頭の【計画名】は、書かなければアプリが引き継ぐ`
+            ),
+          merged_from: z
+            .array(z.union([z.number(), z.string()]))
+            .optional()
+            .describe(`このタスクへ合流した、元のタスクの番号(#1743。例 [12, 34])。${MERGED_MAX}件まで。人間が1回押すと、まとめて完了になる。結論・まだ決めていない事・リンクを、このタスクへ写してから渡す`),
         },
       },
-      async ({ id, report, actualMin, today_status, decisions, purpose }) => {
+      async ({ id, report, actualMin, today_status, decisions, purpose, title_idea, merged_from }) => {
         try {
           // 報告の形(#653)。足りない所があれば、台帳に書かずに返す。AI は書き直して、もう一度呼ぶ
           const asked = parseDecisions(decisions);
           const why = parsePurpose(purpose);
+          const tidy = parseTidy(id, { title_idea, merged_from });
           const problems = [
             ...reportProblems(report),
             ...("error" in asked ? [asked.error] : decisionProblems(asked.decisions)),
             ...("error" in why ? [why.error] : lacksPurpose(id, why.purpose) ? [PURPOSE_PROBLEM] : []),
+            ...("error" in tidy ? [tidy.error] : []),
           ];
-          if ("error" in asked || "error" in why || problems.length > 0) return fail(new Error(reportRejection(problems)));
+          if ("error" in asked || "error" in why || "error" in tidy || problems.length > 0) return fail(new Error(reportRejection(problems)));
           const me = writer();
-          const result = completeTask(id, report, me, { actualMin, decisions: asked.decisions, purpose: why.purpose });
+          const result = completeTask(id, report, me, {
+            actualMin,
+            decisions: asked.decisions,
+            purpose: why.purpose,
+            tidy: tidy.tidy,
+            ...(tidy.rename ? { fields: { title: tidy.rename } } : {}),
+          });
           if (!result) return fail(new Error("not found"));
           // 今日の現況(#1531)。報告と一緒に書き直す。書けなかった時は訳を、添え忘れた時は頼む一言を返す
           const statusNote = todayStatusFromAi(result.task.id, today_status, me);
@@ -542,7 +568,7 @@ const handler = createMcpHandler(
       "ask_human",
       {
         description:
-          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間の秘書(#1261・#1371。前の名前はクローン)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。勧める選択肢があれば、選択肢の文に「(勧め)」と書かず、recommended と recommended_reason で渡す(#1338。人間の画面は、その選択肢に「AI の案」の印と訳を出す。答えが付くと aiPickHit で当たったかが分かる)。人間が自分で決める種類の質問(お金が動く・外に出す・家族・決まりそのもの・売買・本線の向き・健康・アカウントの安全)には human_only: true を付ける(#1336。質問の頭に【本人だけ】と書かない。秘書は答えず、下書きも作らない)。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。" +
+          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼はすぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の0時〜朝7時(日本時間)の質問は、アプリが預かり、朝7時にまとめて届ける(#1748)。自分でためずに、いつでも出してよい。答えは朝になるので、夜は答えを待たない仕事を先に進める。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間の秘書(#1261・#1371。前の名前はクローン)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。勧める選択肢があれば、選択肢の文に「(勧め)」と書かず、recommended と recommended_reason で渡す(#1338。人間の画面は、その選択肢に「AI の案」の印と訳を出す。答えが付くと aiPickHit で当たったかが分かる)。人間が自分で決める種類の質問(お金が動く・外に出す・家族・決まりそのもの・売買・本線の向き・健康・アカウントの安全)には human_only: true を付ける(#1336。質問の頭に【本人だけ】と書かない。秘書は答えず、下書きも作らない)。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。" +
           QUESTION_RULES_BRIEF,
         inputSchema: {
           task_id: z.string(),
@@ -854,6 +880,8 @@ const handler = createMcpHandler(
           inProgress,
           answered,
           openQuestions: listOpenQuestions(),
+          // 夜の0時〜朝7時に、報告・質問・返信を預かっている間だけ付ける(#1748)
+          ...(nightHold() ? { night: NIGHT_NOTE } : {}),
           unreviewedCount: unreviewedTasks.length,
           unreviewedByOrigin: {
             aiCreated: unreviewedTasks.filter((t) => t.createdBy.startsWith("ai:")).length,
@@ -1071,7 +1099,7 @@ const handler = createMcpHandler(
       "add_comment",
       {
         description:
-          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(昼も夜も同じ。#646)。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。30分遅れると困る知らせは、add_comment でなく alert_human で出す(コメントの通知はまとめられ、アプリが開いていると届かない。#877)。最後に読んだ後(start_session がそのタスクの人間の発言を返した時・get_task・get_briefing)に人間のコメントが届いていると、書かずに断り、届いたコメントを返す(#879。AI のコメントは人間への返事に数えるので、読まずに別の件を書くと、人間のコメントが未応答の欄から消えていた)。読んで、答えも含めて書き直す。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
+          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(#646)。夜の0時〜朝7時(日本時間)の分は、アプリが預かり、朝7時にまとめて届ける(#1748)。自分でためずに、いつでも書いてよい。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。30分遅れると困る知らせは、add_comment でなく alert_human で出す(コメントの通知はまとめられ、アプリが開いていると届かない。#877)。最後に読んだ後(start_session がそのタスクの人間の発言を返した時・get_task・get_briefing)に人間のコメントが届いていると、書かずに断り、届いたコメントを返す(#879。AI のコメントは人間への返事に数えるので、読まずに別の件を書くと、人間のコメントが未応答の欄から消えていた)。読んで、答えも含めて書き直す。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
         inputSchema: {
           id: z.string(),
           text: z.string().describe(`コメントの文。${MD_HELP}`),
