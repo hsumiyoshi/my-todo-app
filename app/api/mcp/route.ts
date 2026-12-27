@@ -72,6 +72,8 @@ import { registerOkaeshiTools } from "@/lib/okaeshi/mcp";
 import { registerBookmarkTools } from "@/lib/bookmarks/mcp";
 import { bookmarksForTask } from "@/lib/bookmarks/store";
 import { registerItemTools } from "@/lib/items/mcp";
+import { pathNudge, pathsDue, pathWanted } from "@/lib/paths";
+import { registerPathTools } from "@/lib/pathTools";
 import { registerGlossaryTools } from "@/lib/glossary/mcp";
 import { sessionGlossary } from "@/lib/glossary/store";
 import { planKeyFor, setPlanNote } from "@/lib/planNotes";
@@ -580,6 +582,11 @@ const handler = createMcpHandler(
                 }
               : {}),
             ...(statusNote ? { todayStatusNote: statusNote } : {}),
+            // このタスクの話の道筋に、まだ書いていない人間の答えがある(#1757)
+            ...(() => {
+              const pathNote = pathNudge(result.task.seq);
+              return pathNote ? { pathNote } : {};
+            })(),
             // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
             ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
             ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
@@ -902,11 +909,16 @@ const handler = createMcpHandler(
         const bottlenecks = peek ? [] : bottlenecksForAi(me, aiFamilyRoot);
         // 秘書が、止まっているタスクの訳をこの AI に聞いている物(#1754)。見張りが起こせるよう、のぞきでも返す
         const consults = consultsForAi(me);
+        // 道筋(#1757)。人間が答えたのに、まだ書き足していない話と、やりとりが重なったのに道筋の無い話(1つだけ)。急がないので、のぞきでは省く
+        const paths = peek ? [] : pathsDue(me);
+        const wanted = peek ? null : pathWanted(me);
         return ok({
           ...(lessons.length ? { lessons } : {}),
           ...(glossary ? { glossary } : {}),
           ...(bottlenecks.length ? { bottlenecks } : {}),
           ...(consults.length ? { consults } : {}),
+          ...(paths.length ? { paths, pathsNote: "人間が答えたのに、まだ道筋に入っていない話です。get_path で読み、話が進んでいれば write_path で段を1つ足してください。足す段が無ければ、path だけを渡すと消えます" } : {}),
+          ...(wanted ? { pathWanted: wanted, pathWantedNote: "やりとりが重なったのに、道筋(なぜ今これをやっているかを、人間が思い出すための話)がまだ無い話です。ほかの依頼が無い時に、タスクの記録を読んで write_path で1本書いてください。急ぎません" } : {}),
           delegatedTodo: delegatedSummary,
           rejected,
           needsResponse,
@@ -1404,6 +1416,8 @@ const handler = createMcpHandler(
     registerVoiceTools(server, { actor: currentActor });
     // ブックマーク(#518)。どのAIも資料のリンクを足せる。読む・直すのは自分が足した物だけ
     registerBookmarkTools(server, { actor: currentActor });
+    // 道筋(#1757)。担当の AI が書き、人間が読む
+    registerPathTools(server, { writer });
     // もの・こと・人(#893)。どの AI も読み書きできる。消すのと週の見直しの選択は、人間が画面で行う
     registerItemTools(server, { actor: currentActor, today: todayStr });
     // 言葉の表(#766)。どの AI も探せる。案を出すのは共通の表と自分の表だけ。承認は人間の画面だけ

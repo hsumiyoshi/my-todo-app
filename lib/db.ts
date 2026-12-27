@@ -597,6 +597,21 @@ CREATE TABLE IF NOT EXISTS chief_consults (
   answered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chief_consults_task ON chief_consults(task_id, asked_at);
+-- 道筋(#1757)。目的から今までを、何に困っていたか → 考えた案 → 決めた事 → だから次は、の段で並べた話(lib/paths.ts)。
+-- steps と ahead は JSON(形は lib/pathRules.ts)。計画とは、段に書いたタスクの番号でつながる。
+-- checked_at は、AI が人間の答えと見比べた時刻。この後に来た答えが、まだ道筋に入っていない物
+CREATE TABLE IF NOT EXISTS paths (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  steps TEXT NOT NULL,
+  ahead TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  checked_at TEXT NOT NULL
+);
 -- 今夜の順番(#1759)。秘書が毎晩、夜にやる物へ順番と訳を付ける(lib/evening/)。day は日付。note は、見立てを作れなかった時の訳。
 -- rest_at は、人間が「今夜は休む」を押した時刻
 CREATE TABLE IF NOT EXISTS evening_orders (

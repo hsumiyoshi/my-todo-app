@@ -18,7 +18,7 @@ const KEEP_QUERY: Record<string, { key: string; re: RegExp }> = {
 export const OTHER_PAGE = "/other";
 
 /** 記録に出てくる画面の一覧。使われていない画面を見つけるために使う */
-export const KNOWN_PAGES = [...FIXED_PAGES, ...STATUS_PAGES.map((s) => `/${s}`), "/tasks/:id", "/tags/:tag", "/items/:id", "/themes/:id", "/work/:id"];
+export const KNOWN_PAGES = [...FIXED_PAGES, ...STATUS_PAGES.map((s) => `/${s}`), "/tasks/:id", "/tags/:tag", "/items/:id", "/paths/:id", "/themes/:id", "/work/:id"];
 
 /** URL(または道)を、記録に残す画面の道にする */
 export function pagePath(raw: string): string {
@@ -32,6 +32,7 @@ export function pagePath(raw: string): string {
   if (/^\/tasks\/[^/]+$/.test(p)) return "/tasks/:id";
   if (/^\/tags\/[^/]+$/.test(p)) return "/tags/:tag";
   if (/^\/items\/\d+$/.test(p)) return "/items/:id";
+  if (/^\/paths\/\d+$/.test(p)) return "/paths/:id";
   // テーマの名前と、作業の画面のタスクの番号も伏せる(#906 の A6。前は記録に出なかった)
   if (/^\/themes\/[^/]+$/.test(p)) return "/themes/:id";
   if (/^\/work\/[^/]+$/.test(p)) return "/work/:id";

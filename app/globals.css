@@ -20603,3 +20603,471 @@ button.attention-strip-item {
     padding-bottom: calc(48px + var(--dock-h, 0px));
   }
 }
+
+/* ---- 道筋(#1757)。文が主。線・番号・枝は、文の左に添える ---- */
+.path-page {
+  --road: var(--accent);
+  --cut: var(--border-strong);
+  max-width: 1080px;
+  container-type: inline-size;
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 1.75;
+}
+.path-page p {
+  margin: 0 0 10px;
+}
+.path-page :is(h2, h3, h4) {
+  margin: 0;
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+.path-head > .link-btn {
+  margin-left: 0;
+  font-size: var(--fs-sm);
+}
+.path-head h2 {
+  margin: 8px 0;
+  font-size: var(--fs-2xl);
+  line-height: 1.4;
+}
+.path-goal {
+  margin-right: 0.6em;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--accent);
+}
+.path-page .path-when {
+  margin: 2px 0 8px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-page .path-waiting {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--me-bg);
+  color: var(--me-text);
+  font-size: var(--fs-md);
+}
+/* 30秒で読む */
+.path-map {
+  margin: 14px 0 22px;
+  padding: 14px 14px 8px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.path-map h3 {
+  margin-bottom: 6px;
+  font-size: var(--fs-lg);
+}
+.path-map ol {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.path-map ol::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 11px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--road);
+}
+.path-map a {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: start;
+  min-height: 44px;
+  padding: 6px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.path-map b {
+  display: block;
+  line-height: 1.6;
+  word-break: auto-phrase;
+}
+.path-map a[aria-current] b {
+  color: var(--road);
+}
+.path-no {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--road);
+  color: var(--surface);
+  font-size: calc(15px * var(--fs, 1));
+  font-weight: 700;
+  line-height: 1;
+}
+.path-twig {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 0 -26px;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.path-twig::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 2px;
+  margin-top: 0.75em;
+  background: var(--cut);
+}
+.path-twig.rest {
+  color: var(--warning-text);
+}
+.path-twig.rest::before {
+  background: var(--warning);
+}
+.path-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 0.2em;
+  color: var(--text-3);
+}
+.path-mark:is(.chosen, .elsewhere, .open) {
+  color: var(--road);
+}
+.path-mark.rest {
+  color: var(--warning-text);
+}
+/* 今どこを読んでいるか */
+.path-bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.path-bar a {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 48px;
+  text-decoration: none;
+}
+.path-bar a::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--border);
+}
+.path-bar a.done::before {
+  background: var(--road);
+}
+.path-bar a:first-child::before {
+  left: 50%;
+}
+.path-bar a:last-child::before {
+  right: 50%;
+}
+.path-bar i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+}
+.path-bar a.done i {
+  border-color: var(--road);
+  color: var(--road);
+}
+.path-bar a[aria-current] i {
+  width: 32px;
+  height: 32px;
+  background: var(--road);
+  color: var(--surface);
+  font-size: var(--fs-lg);
+}
+.path-page .path-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-bottom: 18px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.path-key .path-mark {
+  margin: 0;
+}
+/* 段 */
+.path-step {
+  position: relative;
+  padding: 0 0 24px 44px;
+  scroll-margin-top: 62px;
+}
+.path-step::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: -14px;
+  left: 10px;
+  width: 8px;
+  background: var(--road);
+}
+.path-step:last-of-type::before {
+  display: none;
+}
+/* いまここの段は、まだ決まっていない道なので、点線で延ばす */
+.path-step.here::before {
+  display: block;
+  bottom: 24px;
+  background: repeating-linear-gradient(180deg, var(--road) 0 7px, transparent 7px 13px);
+}
+.path-step > .path-no {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  outline: 4px solid var(--bg);
+}
+.path-step > h3 {
+  font-size: calc(20px * var(--fs, 1));
+  line-height: 1.5;
+}
+.path-page .path-label {
+  margin: 16px 0 6px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.path-ideas,
+.path-ahead,
+.path-tasks,
+.path-links {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.path-idea {
+  position: relative;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.path-idea::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  right: 100%;
+  width: 28px;
+  height: 3px;
+  background: var(--cut);
+}
+.path-idea.rest::before {
+  background: var(--warning);
+}
+.path-idea:is(.chosen, .elsewhere)::before {
+  background: var(--road);
+}
+.path-idea.open::before {
+  background: repeating-linear-gradient(90deg, var(--road) 0 5px, transparent 5px 9px);
+}
+.path-idea.chosen {
+  border: 2px solid var(--road);
+}
+.path-idea h4 {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 3px;
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 1.55;
+}
+.path-idea h4 > span:nth-of-type(1) {
+  flex: 1;
+  min-width: 0;
+}
+.path-fate {
+  flex: none;
+  margin-top: 0.2em;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.path-idea p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.path-idea .path-why {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.path-why b {
+  margin-right: 0.6em;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-idea:is(.chosen, .elsewhere, .open) .path-why b {
+  color: var(--road);
+}
+.path-idea.rest .path-why b {
+  color: var(--warning-text);
+}
+.path-decided {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.path-decided b {
+  display: block;
+  font-size: var(--fs-md);
+  color: var(--accent);
+}
+.path-decided p {
+  margin: 0;
+}
+.path-ahead li {
+  padding: 9px 12px;
+  border: 2px dashed var(--road);
+  border-radius: 12px;
+}
+.path-ahead :is(small, b) {
+  display: block;
+}
+.path-ahead small {
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-more {
+  margin-top: 8px;
+}
+.path-more summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.path-more summary::before {
+  content: "▸";
+}
+.path-more[open] > summary::before {
+  content: "▾";
+}
+.path-more summary::-webkit-details-marker {
+  display: none;
+}
+.path-more blockquote {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--me-bg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.path-more blockquote span {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--me-text);
+}
+.path-tasks {
+  gap: 0;
+}
+.path-ask {
+  min-height: 44px;
+  margin-left: 0;
+  font-size: var(--fs-sm);
+}
+.path-page .path-next {
+  margin: 6px 0 0;
+  font-weight: 700;
+}
+.path-next > span {
+  display: block;
+  font-size: var(--fs-md);
+  font-weight: 400;
+  color: var(--text-2);
+}
+.path-foot {
+  padding: 14px 0 24px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+/* 広い所では、30秒で読む欄を左に留める。上の番号は要らない */
+@container (min-width: 860px) {
+  .path-cols {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+  .path-map {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    margin-bottom: 0;
+    overflow-y: auto;
+  }
+  .path-bar {
+    display: none;
+  }
+  .path-step {
+    scroll-margin-top: 16px;
+  }
+}
+/* 道筋を開くリンク(頭の地図・タスクの詳細) */
+.path-links {
+  gap: 6px;
+}
+.path-links a {
+  display: block;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.path-links-label {
+  display: block;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--accent);
+}
+.detail-main > .path-links {
+  margin: 0 0 12px;
+}

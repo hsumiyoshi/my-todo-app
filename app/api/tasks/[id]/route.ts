@@ -6,6 +6,7 @@ import { dependentsOf, prerequisitesOf } from "@/lib/deps";
 import { prepReports } from "@/lib/prep";
 import { setPinned } from "@/lib/pins";
 import { setToday, toggleTodayNo } from "@/lib/todayMark";
+import { pathsOfTask } from "@/lib/paths";
 import { purposeLine } from "@/lib/purpose";
 import { parseDecided, parseDecisions, parsePurpose } from "@/lib/reportDecisions";
 import { parseTidy, tidyForTask } from "@/lib/tidy";
@@ -28,6 +29,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     prep: prepReports(id),
     // 何のためのタスクか(#1625)。計画の目的・AI が書いた1行・親の題名から選ぶ
     purposeLine: purposeLine(task),
+    // なぜ今これをやっているかの話(#1757)
+    paths: pathsOfTask(task.seq),
     // 報告に付いた、題名の案と、合流した元のタスク(#1743)
     tidy: tidyForTask(task),
   });

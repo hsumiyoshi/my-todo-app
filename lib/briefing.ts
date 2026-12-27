@@ -4,6 +4,7 @@ import { activityLog, tasks } from "./schema";
 import { archiveRequestPending, getTask, latestReviewResult, toApi, type Task } from "./tasks";
 import { questionsForTask } from "./questions";
 import { dependentsOf, prerequisitesOf } from "./deps";
+import { pathsOfTask } from "./paths";
 import { STATUS_LABEL_JA } from "./labels";
 import { reportRulesMarkdown } from "./reportRules";
 import { topicRulesMarkdown } from "./topicRules";
@@ -34,6 +35,8 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   resolveFinished();
   const neck = bottleneckOfTask(id);
   if (neck) md += `> このタスクは、計画「${neck.planTitle}」の今の詰まりです(${neck.setBy === "chief" ? "秘書が選んだ" : "人間が決めた"}${neck.why ? `。${neck.why}` : ""})。計画の中で、先に進める段です\n\n`;
+  // この話の道筋(#1757)。やめた案と訳が残っているので、同じ検討をやり直す前に読む
+  for (const l of pathsOfTask(task.seq)) md += `> この話には、道筋「${l.title}」があります(get_path の path: ${l.id})。やめた案と訳が書いてあります。人間の答えで話が進んだら、write_path で段を足してください\n\n`;
   // 今日やる(#1477)と今日の現況(#1531)。人間が今日手を付けると決めたタスク
   const today = todayForAi(task, todayKey());
   if (today) {

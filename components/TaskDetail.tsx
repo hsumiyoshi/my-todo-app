@@ -22,9 +22,11 @@ import AskSheet from "./AskSheet";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
 import { useDraft } from "./useDraft";
 import { readDecided, readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
+import type { PathLink } from "@/lib/pathRules";
 import type { TidyView } from "@/lib/topicRules";
 import { guardLastTap } from "./tapGuard";
 import ReportTidy from "./ReportTidy";
+import { PathLinks } from "./PathPage";
 import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
@@ -330,6 +332,8 @@ export default function TaskDetail({
   const [purpose, setPurpose] = useState<string | null>(null);
   // 選ぶ前の報告に付いた、題名の案と、合流した元のタスク(#1743)
   const [tidy, setTidy] = useState<TidyView | null>(null);
+  // なぜ今これをやっているかの話(#1757)
+  const [paths, setPaths] = useState<PathLink[]>([]);
   // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
   const comments = useMemo(() => {
     if (!activity) return null;
@@ -562,6 +566,7 @@ export default function TaskDetail({
       setPrep(data.prep ?? []);
       setPurpose(data.purposeLine ?? null);
       setTidy(data.tidy ?? null);
+      setPaths(data.paths ?? []);
       if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
@@ -1594,6 +1599,14 @@ export default function TaskDetail({
           onStatus={(t) => setTask((cur) => (cur ? { ...cur, todayStatus: t.todayStatus, todayStatusAt: t.todayStatusAt, todayStatusBy: t.todayStatusBy } : cur))}
         />
       )}
+      {/* なぜ今これをやっているかの話(#1757)。このタスクが出てくる段から開く */}
+      <PathLinks
+        paths={paths}
+        onGo={(href) => {
+          onClose?.();
+          router.push(href);
+        }}
+      />
       {/* 手順(#666)。人間がやる動作を、題名のすぐ下に、番号つきで出す。AI が人間に渡すタスクには、必ず書かせる(lib/stepRules.ts)。
           手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
           直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い)。

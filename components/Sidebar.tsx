@@ -246,7 +246,7 @@ export default function Sidebar() {
         </Link>
         <Link
           href="/themes"
-          className={`nav-item ${pathname.startsWith("/themes") ? "active" : ""}`}
+          className={`nav-item ${/^\/(themes|paths)/.test(pathname) ? "active" : ""}`}
         >
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
             <rect x="1.5" y="2" width="13" height="3.5" rx="1" /><rect x="1.5" y="7" width="8" height="3" rx="1" /><rect x="1.5" y="11.5" width="10.5" height="3" rx="1" />
