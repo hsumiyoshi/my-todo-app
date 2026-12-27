@@ -71,10 +71,13 @@ check("1 ページ: 長いリンクは枠の中で「…」に縮む", link.w < 
 await p.goto(`${B}/`);
 await p.waitForTimeout(1500);
 await p.evaluate((id) => window.dispatchEvent(new CustomEvent("todo:open-task", { detail: { id } })), t.id);
-await p.locator(".modal-overlay .detail-question.report").waitFor({ timeout: 15_000 });
+// 報告は、下の帯を押すとせり上がる面に出る(#1758)。開いた指で続けて押した物は1.5秒捨てるので、待つ
+await p.locator(".ask-bar-open").click();
+await p.locator(".ask-sheet.open .detail-question.report").waitFor({ timeout: 15_000 });
+await p.waitForTimeout(1_600);
 const o2 = await overflow();
 check("2 重ねて開く: 報告の枠が画面の幅に収まる", o2.length === 0, JSON.stringify(o2));
-// 重ねた窓では、返事が画面の下に浮く(#1632)。畳んだ所を開くと4つ出る
+// 返事は、面の下に留まる。畳んだ所を開くと4つ出る
 await p.locator(".reply-dock-toggle").click();
 await p.locator(".reply-dock .question-option").nth(3).waitFor({ timeout: 5_000 });
 check("2 重ねて開く: 4つの選ぶボタンが画面に収まる", await buttonsFit(".reply-dock"));

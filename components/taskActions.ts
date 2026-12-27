@@ -65,10 +65,11 @@ export const modalLayer = {
 /**
  * initial: 手元にある値(サブタスクの一覧など)。渡すと読み込みを待たずに描く(白紙の「読み込み中…」が出ていた)。
  * queue: 続けて進めるタスクの並び(#632)。渡すと、詳細に「前へ」「次へ」が出て、閉じずに次のタスクへ移れる。
- * opts.stack: 開いている詳細の上に重ねて開く(#633。文の中の番号から開いた時)。元のタスクへ「戻る」で帰れる
+ * opts.stack: 開いている詳細の上に重ねて開く(#633。文の中の番号から開いた時)。元のタスクへ「戻る」で帰れる。
+ * opts.moved: 前へ/次へで移った時(#1758)。スマホで、報告と質問の全文を開いた形で始める
  */
-export function openTask(id: string, initial?: ApiTask, queue?: string[], opts?: { stack?: boolean }) {
-  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial, queue, stack: opts?.stack } }));
+export function openTask(id: string, initial?: ApiTask, queue?: string[], opts?: { stack?: boolean; moved?: boolean }) {
+  window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial, queue, stack: opts?.stack, moved: opts?.moved } }));
 }
 
 /**
@@ -87,6 +88,8 @@ export interface ModalState {
   id: string | null;
   queue: string[];
   trail: string[];
+  /** 前へ/次へで移って来た(#1758) */
+  moved?: boolean;
 }
 /** 戻れる深さの上限(番号を行き来し続けても、覚えを増やし続けない) */
 export const MODAL_TRAIL_MAX = 20;
@@ -95,13 +98,14 @@ export const MODAL_TRAIL_MAX = 20;
  * 詳細を開く時の、次の状態。
  * - 重ねて開く(stack)時は、今のタスクを trail に積み、並び(queue)は保つ。同じタスクなら何も変えない
  * - ふつうに開く時は、trail を空にし、並びは渡された物に替える(渡されなければ外す)
+ * - 前へ/次へで移った時だけ、moved の印を付ける。番号から開いた時・戻った時・一覧から開いた時は付けない
  */
-export function openModalState(s: ModalState, open: { id: string; queue?: string[]; stack?: boolean }): ModalState {
+export function openModalState(s: ModalState, open: { id: string; queue?: string[]; stack?: boolean; moved?: boolean }): ModalState {
   if (open.stack && s.id) {
     if (open.id === s.id) return s;
     return { id: open.id, queue: s.queue, trail: [...s.trail, s.id].slice(-MODAL_TRAIL_MAX) };
   }
-  return { id: open.id, queue: open.queue ?? [], trail: [] };
+  return { id: open.id, queue: open.queue ?? [], trail: [], ...(open.moved ? { moved: true } : {}) };
 }
 
 /** 「戻る」: trail の最後のタスクへ帰る。帰る先が無ければ、そのまま */

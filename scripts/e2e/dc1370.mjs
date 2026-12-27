@@ -51,7 +51,13 @@ const reported = async (title) => {
 };
 const openIn = async (p, id) => {
   await p.evaluate((tid) => window.dispatchEvent(new CustomEvent("todo:open-task", { detail: { id: tid } })), id);
-  await p.locator(".task-modal .detail-question.report").waitFor({ timeout: 10_000 });
+  // スマホの窓は、下の帯を押すと報告がせり上がる(#1758)。開いた指で続けて押した物は1.5秒捨てるので、待つ
+  const bar = p.locator(".ask-bar-open");
+  await p.locator(".ask-bar-open, .side-dock .reply-dock").first().waitFor({ timeout: 10_000 });
+  if (await bar.count()) {
+    await bar.click();
+    await p.waitForTimeout(1_100);
+  }
   await p.waitForTimeout(600);
 };
 const newTask = async (title) => (await req("POST", "/api/tasks", { title, status: "todo", scheduledDate: today, assigneeType: "human" })).task;
@@ -128,8 +134,8 @@ for (const [label, opts] of [
   await p.goto(`${B}/`);
   await p.waitForTimeout(800);
   await openIn(p, r1.id);
-  // スマホの窓では、返す所は画面の下に浮く(#1632)
-  const replies = p.locator(label === "phone" ? ".modal-overlay .reply-dock" : ".task-modal .detail-question.report");
+  // 返す所は、スマホはせり上がる面の下、PC は右の欄の下(#1758)
+  const replies = p.locator(label === "phone" ? ".ask-sheet .reply-dock" : ".task-modal .side-dock .reply-dock");
   await replies.locator(".question-option", { hasText: "完了にする" }).first().click();
   check(`${label}: approving an AI report closes the window`, await closed(p));
   check(`${label}: the reported task is done`, (await waitStatus(r1.id, "done")) === "done");

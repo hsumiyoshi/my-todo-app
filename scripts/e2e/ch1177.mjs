@@ -186,6 +186,8 @@ try {
   await send.tap();
   await chat.locator(".ai-chat-msg.ai", { hasText: "写真を読みました。" }).waitFor({ timeout: 15000 });
   const lastMe = chat.locator(".ai-chat-msg.me").last();
+  // 返事の文が出た時に、自分の発言の写真はまだ読み込み中の事がある
+  await lastMe.locator(".ai-chat-photos img").waitFor({ timeout: 8000 }).catch(() => {});
   check("5. 写真だけでも送れる", (await lastMe.locator(".ai-chat-photos img").count()) === 1);
   check("5. 写真だけの発言には「タスクにする」を出さない", (await lastMe.locator("button", { hasText: "タスクにする" }).count()) === 0);
   const photoOnly = lastUser(requests.at(-1)).content.map((b) => b.type);
