@@ -36,6 +36,7 @@ const { task } = await req("POST", "/api/tasks", { title: "RF807 申込の出し
 const half = await mcp("e2e:seed", "ask_human", { purpose: "画面の流れを試すため", task_id: task.id, question: "窓口と郵送のどちらにしますか", options: ["窓口", "郵送"], pattern_id: pattern?.id });
 check("a pattern without its reason is refused", (half.error ?? "").includes("pattern_note"), JSON.stringify(half).slice(0, 160));
 const asked = await mcp("e2e:seed", "ask_human", {
+  purpose: "画面の流れを試すため",
   task_id: task.id,
   question: "窓口と郵送のどちらにしますか",
   options: ["窓口", "郵送"],
