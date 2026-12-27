@@ -109,10 +109,14 @@ try {
   await band.waitFor({ timeout: 10000 });
   // 一覧に無い質問(預かっている物)を、タスクの行の「質問に答える」から開いた時は、タスクが開き、そこで答えられる
   await page.evaluate((taskId) => window.dispatchEvent(new CustomEvent("todo:open-question", { detail: { taskId } })), asked.id);
-  const asking = page.locator(".task-modal .detail-questions");
+  // スマホの窓は、下の帯の「質問に答える」を押すと、全文と選択肢がせり上がる(#1758)。続けての押下は1.5秒捨てるので、待つ
+  await page.locator(".ask-bar-open").click();
+  const asking = page.locator(".ask-sheet.open .detail-questions");
   await asking.waitFor({ timeout: 10000 });
-  await page.locator(".reply-dock-root button", { hasText: "答える" }).first().click();
-  await page.locator(".reply-dock-root button", { hasText: "青" }).first().waitFor({ timeout: 10000 });
+  await page.waitForTimeout(1600);
+  const choice = page.locator(".ask-sheet-dock button", { hasText: "青" }).first();
+  if (!(await choice.isVisible())) await page.locator(".ask-sheet-dock .reply-dock-toggle").first().click();
+  await choice.waitFor({ timeout: 10000 });
   check("預かっている質問も、自分でタスクを開けば読めて、選べる", /どの色にしますか/.test((await asking.textContent()) ?? ""));
   // 「守り」で外すと、帯が消えて全部出る
   await page.goto(`${B}/security`);

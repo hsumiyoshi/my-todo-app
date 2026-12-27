@@ -15,7 +15,7 @@ export default function TaskModalHost() {
   const [initial, setInitial] = useState<ApiTask | undefined>(undefined);
   useEffect(() => {
     const onOpen = (e: Event) => {
-      const d = (e as CustomEvent<{ id: string; initial?: ApiTask; queue?: string[]; stack?: boolean }>).detail;
+      const d = (e as CustomEvent<{ id: string; initial?: ApiTask; queue?: string[]; stack?: boolean; moved?: boolean }>).detail;
       setInitial(d.initial);
       setState((s) => openModalState(s, d));
     };
@@ -35,12 +35,13 @@ export default function TaskModalHost() {
   if (!state.id) return null;
   const near = queueNeighbors(state.queue, state.id);
   // 移る時も openTask を通す(画面の行き来の記録に、開いた数として残る)
-  const go = (to: string | null) => (to ? () => openTask(to, undefined, state.queue) : null);
+  const go = (to: string | null) => (to ? () => openTask(to, undefined, state.queue, { moved: true }) : null);
   return (
     <TaskModal
       id={state.id}
       initial={initial}
       onClose={() => setState(CLOSED)}
+      answerFirst={state.moved}
       nav={near.total > 0 && (near.prev || near.next) ? { prev: go(near.prev), next: go(near.next), at: near.at, total: near.total } : undefined}
       onBack={
         state.trail.length > 0

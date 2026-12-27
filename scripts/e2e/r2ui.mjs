@@ -198,7 +198,8 @@ await d.waitForTimeout(1500);
 check("report: undo puts the choices back", (await th.locator("button", { hasText: "完了にする" }).count()) === 1);
 await th.locator(".ai-thread-head").click();
 await d.waitForTimeout(1200);
-const panel = d.locator(".modal-panel .detail-question.report");
+// PC の窓では、返事の欄は右のコメントの欄の下にある(#1758)
+const panel = d.locator(".task-modal .side-dock .reply-dock");
 check(
   "report: detail shows the same 3 choices",
   (await panel.count()) === 1 && (await panel.locator(".question-option").allTextContents()).join("/") === "完了にする/続けて依頼する/自分で続ける/取り下げる",

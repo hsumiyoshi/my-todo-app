@@ -110,25 +110,37 @@ try {
   await p.locator(`#ai-thread-${reader.id}`).waitFor({ timeout: 10_000 });
   await p.evaluate((id) => window.dispatchEvent(new CustomEvent("todo:open-task", { detail: { id } })), reader.id);
   await p.locator(".task-modal").waitFor({ timeout: 10_000 });
-  const ref = p.locator(".task-modal .task-ref", { hasText: `#${second.seq}` }).first();
+  // 報告は、下の帯を押すとせり上がる面で読む(#1758)
+  const askBar = p.locator(".ask-bar-open");
+  await askBar.tap();
+  const ref = p.locator(".ask-sheet.open .task-ref", { hasText: `#${second.seq}` }).first();
   await ref.waitFor({ timeout: 10_000 });
   await ref.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await wait(400);
-  const place = await p.evaluate(() => document.querySelector(".modal-overlay").scrollTop);
+  const place = await p.evaluate(() => document.querySelector(".ask-sheet-body").scrollTop);
   await ref.tap();
   const go = p.getByRole("button", { name: "タスクを開く" });
   await go.waitFor({ timeout: 5_000 });
   await wait(300);
   const [gx, gy] = await center(go);
   await p.touchscreen.tap(gx, gy);
-  const dockSend = p.locator(".reply-dock .decisions-send");
+  const dockSend = p.locator(".ask-sheet .reply-dock .decisions-send");
+  const sheetOpen = () => p.locator(".ask-sheet.open").count();
   for (const ms of [350, 350, 400]) {
     await wait(ms);
     await p.touchscreen.tap(gx, gy);
   }
   const under = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent ?? "", [gx, gy]);
-  check("(前提)押した場所に、下の欄の送るボタンが来ている", /送る/.test(under), under);
-  check("小さな窓: 続けて押しても、開いた報告に返事をしない", (await p.locator(".decisions.held").count()) === 0 && (await dockSend.count()) === 1);
+  check("小さな窓: 続けて押しても、開いた窓の下の帯に当たらず、返事もしない", (await sheetOpen()) === 0 && (await p.locator(".decisions.held").count()) === 0, under);
+  await wait(1_600);
+  const [bx, by] = await center(askBar);
+  for (const ms of [0, 350, 350, 400]) {
+    await wait(ms);
+    await p.touchscreen.tap(bx, by);
+  }
+  const risen = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent ?? "", [bx, by]);
+  check("(前提)帯を押した場所に、送るボタンが来ている", /送る/.test(risen), risen);
+  check("下の帯: 続けて押しても、開いた報告に返事をしない", (await sheetOpen()) === 1 && (await p.locator(".decisions.held").count()) === 0 && (await dockSend.count()) === 1);
   await wait(1_600);
   const [dx, dy] = await center(dockSend, 0.85);
   await p.touchscreen.tap(dx, dy);
@@ -142,8 +154,8 @@ try {
 
   // 戻る
   await p.getByRole("button", { name: "元のタスクへ戻る" }).tap();
-  await p.waitForFunction((y) => Math.abs(document.querySelector(".modal-overlay").scrollTop - y) < 40, place, { timeout: 8_000 }).catch(() => {});
-  const now = await p.evaluate(() => document.querySelector(".modal-overlay").scrollTop);
+  await p.waitForFunction((y) => Math.abs((document.querySelector(".ask-sheet.open .ask-sheet-body")?.scrollTop ?? 0) - y) < 40, place, { timeout: 8_000 }).catch(() => {});
+  const now = await p.evaluate(() => document.querySelector(".ask-sheet.open .ask-sheet-body")?.scrollTop ?? 0);
   check("「戻る」で、読んでいた所に戻る", place > 300 && Math.abs(now - place) < 40, `${place} → ${now}`);
 
   // 完了にする → 窓が閉じる

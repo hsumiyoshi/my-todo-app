@@ -19825,48 +19825,19 @@ button.attention-strip-item {
   color: var(--text-2);
 }
 
-/* 報告の頭だけを出した時の「続きを読む」(#1639) */
-.report-more {
-  display: block;
-  min-height: 32px;
-  margin-top: 4px;
-}
-@media (max-width: 768px) {
-  .report-more {
-    min-height: 44px;
-  }
-}
-
-/* ---- 返事を、スマホの窓の下に浮かせる(#1632) ---- */
-.reply-dock-note {
-  margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--text-3);
-}
+/* ---- 報告と質問への返事を、全文の下の端に留める(#1632・#1758) ---- */
 .reply-dock {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: var(--kb-inset, 0px);
-  z-index: 4;
-  padding: 8px 14px max(8px, calc(8px + env(safe-area-inset-bottom, 0px) - var(--kb-inset, 0px)));
+  padding: 8px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface);
-  box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08);
 }
-/* 窓の中のほかの欄(コメントなど)に書いている間は隠す。キーボードの上の狭い所を、書く欄に使う。
-   戻す時だけ少し待つ(欄の下のボタンを押した指の下に、急に出さない) */
-.modal-overlay .reply-dock {
-  transition: visibility 0s 0.4s;
-}
-.modal-overlay:has(.task-modal textarea:focus, .task-modal input:not([type="checkbox"], [type="radio"], [type="file"]):focus) .reply-dock {
-  visibility: hidden;
-  transition: none;
+.reply-dock-row {
+  min-width: 0;
 }
 .reply-dock-body:empty {
   display: none;
 }
-.reply-dock.closed {
+.reply-dock.closed .reply-dock-row {
   display: flex;
   align-items: stretch;
   gap: 8px;
@@ -19899,7 +19870,7 @@ button.attention-strip-item {
   text-align: center;
 }
 .reply-dock.open .reply-dock-body {
-  max-height: min(55dvh, calc(100dvh - var(--kb-inset, 0px) - 140px));
+  max-height: min(50dvh, calc(100dvh - var(--kb-inset, 0px) - 200px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -19920,12 +19891,246 @@ button.attention-strip-item {
   color: var(--accent);
   font-weight: 600;
 }
-.reply-dock.open .reply-dock-toggle {
+.reply-dock-row > .reply-dock-toggle {
   display: block;
+}
+.reply-dock.open .reply-dock-row > .reply-dock-toggle {
   width: 100%;
   margin-top: 8px;
 }
-/* 窓の終わりが、下の欄に隠れないようにする */
+
+/* PC の右の欄(#1758)。全文とコメントの並びの下に留め、何への返事かを1行添える */
+.side-dock {
+  flex: none;
+}
+.reply-dock.side {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 -6px 16px -8px rgb(0 0 0 / 0.18);
+}
+.reply-dock-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+}
+.reply-dock-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.reply-dock.side .question-options {
+  margin: 0 0 8px;
+}
+/* 「完了にする」などの4つは1行に並べる。縦に積むと、上の「決める事」の選択肢が、初めから見える高さに収まらない */
+.reply-dock.side .report-actions {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px;
+  margin: 0;
+}
+.reply-dock.side .report-actions .question-option {
+  flex: 1 1 auto;
+  width: auto;
+  margin: 0;
+  justify-content: center;
+}
+.reply-dock.side .report-actions + .question-free {
+  margin-top: 8px;
+}
+.reply-dock.side .question-free {
+  margin-bottom: 0;
+}
+.reply-dock.side.closed .reply-dock-toggle {
+  min-height: 36px;
+}
+.reply-dock.side.closed .decisions-send {
+  min-height: 36px;
+}
+.reply-dock-head .reply-dock-toggle {
+  display: inline;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+}
+/* 答え待ちの間、コメントを書く欄は1行だけ出す。押すと開く */
+.comment-box.folded > :not(.md-edit),
+.comment-box.folded .md-edit > :not(textarea) {
+  display: none;
+}
+
+/* 答え待ちの報告・質問の全文(#1758)。右のコメントの欄の一番新しい所に出す */
+.ask-here {
+  scroll-margin-top: 70px;
+}
+.ask-here .detail-questions {
+  margin: 0 0 12px;
+}
+/* 誰から・いつ・コピー */
+.detail-question-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+/* 答え待ちの報告の、コメントの並びの中の場所だけを示す1行 */
+.comment-card.ask-place {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+/* 窓でない所(タスクのページなど)の頭に置く、1行の案内 */
+.ask-jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: var(--fs-md);
+}
+
+/* スマホの窓(1列の窓)。下の端のボタンと、下からせり上がる面(#1758) */
+.ask-bar {
+  position: fixed;
+  left: var(--ask-left, 0px);
+  width: var(--ask-width, 100%);
+  bottom: 0;
+  z-index: 4;
+  padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08);
+}
+.ask-bar-open {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+/* 窓の中のほかの欄(コメントなど)に書いている間は隠す。キーボードの上の狭い所を、書く欄に使う。
+   戻す時だけ少し待つ(欄の下のボタンを押した指の下に、急に出さない) */
+.modal-overlay .ask-bar {
+  transition: visibility 0s 0.4s;
+}
+.modal-overlay:has(.task-modal textarea:focus, .task-modal input:not([type="checkbox"], [type="radio"], [type="file"]):focus) .ask-bar {
+  visibility: hidden;
+  transition: none;
+}
+.ask-sheet {
+  position: fixed;
+  left: var(--ask-left, 0px);
+  width: var(--ask-width, 100%);
+  /* 窓の上の帯(題名・前へ/次へ・×)は隠さない。面を開いたまま、次へ移れる */
+  top: var(--ask-top, 96px);
+  /* 書く時は、キーボードの上までに縮む */
+  bottom: var(--kb-inset, 0px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px 16px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -6px 28px rgb(0 0 0 / 0.28);
+  transform: translateY(105%);
+  visibility: hidden;
+  transition:
+    transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1),
+    visibility 0s 0.24s;
+}
+.ask-sheet.open {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-sheet,
+  .ask-sheet.open {
+    transition: none;
+  }
+}
+.ask-sheet-head {
+  position: relative;
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 10px 0 14px;
+}
+.ask-sheet-grip {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.ask-sheet-close {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.ask-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 14px 20px;
+}
+/* 面そのものが枠なので、中の枠は付けない(スマホの幅を、文に使う) */
+.ask-sheet-body .detail-questions {
+  margin: 0;
+}
+.ask-sheet-body .detail-question {
+  padding: 0;
+  border: 0;
+}
+.ask-sheet-body .detail-question + .detail-question {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.ask-sheet-dock {
+  flex: none;
+}
+.ask-sheet-dock .reply-dock {
+  box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08);
+  padding-bottom: max(8px, calc(8px + env(safe-area-inset-bottom, 0px) - var(--kb-inset, 0px)));
+}
+/* 面を開いている間は、後ろの窓を送らない。閉じると、読んでいた所に戻る */
+.modal-overlay.ask-open {
+  overflow: hidden;
+}
+/* 窓の終わりが、下のボタンに隠れないようにする */
+.modal-overlay .task-modal {
+  padding-bottom: calc(20px + var(--dock-h, 0px));
+}
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .modal-overlay .task-modal {
     padding-bottom: calc(48px + var(--dock-h, 0px));

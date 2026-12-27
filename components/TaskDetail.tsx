@@ -18,8 +18,9 @@ import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
-import ReplyDock, { useReplyFloating } from "./ReplyDock";
-import { reportHead } from "@/lib/reportHead";
+import AskSheet from "./AskSheet";
+import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
+import { useDraft } from "./useDraft";
 import { readDecided, readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
 import type { TidyView } from "@/lib/topicRules";
 import { guardLastTap } from "./tapGuard";
@@ -300,6 +301,7 @@ export default function TaskDetail({
   onClose,
   work = false,
   onTaskChange,
+  answerFirst = false,
 }: {
   id: string;
   initial?: ApiTask;
@@ -308,6 +310,8 @@ export default function TaskDetail({
   onTaskChange?: (task: ApiTask | null) => void;
   /** 作業モード(#743)。手順・説明・コメントを上に、設定は下にたたむ(app/work) */
   work?: boolean;
+  /** スマホの窓で、報告と質問の全文を開いた形で始める(前へ/次へで続けて片付けている時。#1758) */
+  answerFirst?: boolean;
 }) {
   const router = useRouter();
   // 秘書の書き込みとつつきは、秘書の呼び名で出す(#1371)
@@ -489,6 +493,12 @@ export default function TaskDetail({
   // 詳細ページで「Archive する」と答えて片付いた(ページでは遷移せずに知らせる)
   // 未回答の質問(コメント欄の回答先の見通しに使う)。台帳と同じ順で決める: 片付けの語 → 選択肢が1つの質問と一致 → 最も古い質問
   const [openQs, setOpenQs] = useState<OpenQuestion[]>([]);
+  // 報告と質問の全文を出す所(#1758)。PC は右の欄、スマホの窓は下からせり上がる面、窓でない所は流れの中
+  const askPlace = useAskPlace();
+  const [sideDock, setSideDock] = useState<HTMLElement | null>(null);
+  // PC で答え待ちの物がある間、コメントを書く欄は1行に畳んでおく(全文を読む所を残す)。押して書き始めると、いつもの形に開く
+  const [writing, setWriting] = useState(false);
+  const askRef = useRef<HTMLDivElement>(null);
   // コメント欄で答えた質問(質問カードをすぐ読み直す)
   const [commentAnswered, setCommentAnswered] = useState<{ id: number; n: number } | null>(null);
   // 台帳と同じ関数で決める(画面だけ別の判定にすると、予告と実際の回答先が食い違った)。空欄の時は出さない
@@ -1367,6 +1377,45 @@ export default function TaskDetail({
 
   // AIの報告を選ぶ欄を出すか。報告待ち(作業中のまま。#459)と、AIの報告を完了にした物
   const showReport = isReportPending(task) || (task.status === "done" && !!task.completedBy?.startsWith("ai:") && !!task.reviewedAt);
+  // 答え待ちの物(#1758)。全文と答える所を1つにまとめ、置き場だけを替える
+  const asking: "report" | "question" | null =
+    showReport && !task.reviewedAt ? "report" : task.status === "waiting" && form.status === "waiting" ? "question" : null;
+  const reported = latestReport(activity);
+  const reportPanel = (
+    <ReportPanel
+      task={task}
+      report={reported?.text ?? ""}
+      at={reported?.at ?? task.reportedAt ?? null}
+      decisions={readDecisions(reported?.detail.decisions)}
+      decided={readDecided(reported?.detail.decided)}
+      purpose={purpose}
+      tidy={tidy}
+      lastReview={latestReview(activity)}
+      onChanged={() => load(true)}
+      // #1370: 報告の「完了にする」も、窓(モーダル・一覧の展開)の中なら、送れた後に閉じる
+      onApproved={onClose}
+    />
+  );
+  const askBody =
+    asking === "report" ? (
+      reportPanel
+    ) : asking === "question" ? (
+      <>
+        <PurposeLine text={purpose} />
+        <QuestionCards
+          taskId={task.id}
+          onList={setOpenQs}
+          answeredViaComment={commentAnswered}
+          onAnswered={() => load(true)}
+          onAnsweredElsewhere={() => {
+            if (!withdrawingRef.current) setAnsweredElsewhere(true);
+          }}
+          onArchived={handleArchived}
+        />
+      </>
+    ) : null;
+  const commentFolded = !!asking && askPlace === "side" && !writing && !comment.trim() && picks.items.length === 0;
+  const askLabel = asking === "report" ? "📦 報告を読む" : `❓ 質問に答える${openQs.length > 1 ? `(${openQs.length}件)` : ""}`;
 
   // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
   // 作業モード(#743)では、手順・説明・コメントを上に置き、設定の欄を下にたたむ(並べ替えは CSS の .detail-work)
@@ -1476,42 +1525,29 @@ export default function TaskDetail({
             ⚙ {actorInfo(task.claimedBy).label} が作業中(24時間で自動解除)。編集は作業と衝突することがあります
           </div>
         )}
-      {/* AIの報告は、質問と同じ形でその場で選ぶ(#268。AIの画面と同じ3つ) */}
-      {/* 報告待ち(作業中のまま。#459)と、AIの報告を完了にした物 */}
-      {showReport && (
-        <ReportPanel
-          task={task}
-          report={latestReport(activity)}
-          decisions={readDecisions(latestReportDetail(activity).decisions)}
-          decided={readDecided(latestReportDetail(activity).decided)}
-          purpose={purpose}
-          tidy={tidy}
-          lastReview={latestReview(activity)}
-          onChanged={() => load(true)}
-          // #1370: 報告の「完了にする」も、窓(モーダル・一覧の展開)の中なら、送れた後に閉じる
-          onApproved={onClose}
-        />
+      {/* 答え待ちの報告と質問は、右のコメントの欄(スマホの窓では、下からせり上がる面)に出す(#1758。長い質問が、説明を下へ押し出していた)。
+          窓でない所では、頭から離れるので、1行の案内だけを置く */}
+      {asking && askPlace === "flow" && (
+        <div className="ask-jump" role="status">
+          {asking === "report" ? "📦 AI の報告が届いています" : `❓ AI の質問が${Math.max(1, openQs.length)}件あります`}
+          <button type="button" className="btn small" onClick={() => askRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            {asking === "report" ? "報告を読む" : "質問に答える"}
+          </button>
+        </div>
       )}
+      {asking && askPlace === "sheet" && (
+        <AskSheet key={asking} label={askLabel} name={asking === "report" ? "AI の報告" : "AI の質問"} startOpen={answerFirst}>
+          {askBody}
+        </AskSheet>
+      )}
+      {/* 完了にした後は「完了にしました」の1行だけ */}
+      {showReport && !asking && reportPanel}
       {/* 返した後(続けて依頼する・自分で続ける)も、合流した元のタスクは、ここからまとめて閉じられる(#1743) */}
       {!showReport && <ReportTidy key={task.id} taskId={task.id} title={task.title} tidy={tidy} onChanged={() => load(true)} />}
       {pendingMove && (
         <div className="question-notice" role="status">
           送信待ちの変更があります: {pendingMove} へ(つながったら送ります)
         </div>
-      )}
-      {/* 判断待ちは、その場で質問に答えられるようにする(ベルを探しに行かせない) */}
-      {task.status === "waiting" && form.status === "waiting" && <PurposeLine text={purpose} />}
-      {task.status === "waiting" && form.status === "waiting" && (
-        <QuestionCards
-          taskId={task.id}
-          onList={setOpenQs}
-          answeredViaComment={commentAnswered}
-          onAnswered={() => load(true)}
-          onAnsweredElsewhere={() => {
-            if (!withdrawingRef.current) setAnsweredElsewhere(true);
-          }}
-          onArchived={handleArchived}
-        />
       )}
       {/* 仕事の節目に、逆引きリファレンスのその場面の型を出す(使ったら履歴に1行残る) */}
       {/* 状態を戻したら消す(Todo に戻した後も「Archive しました」が残っていた) */}
@@ -2122,7 +2158,7 @@ export default function TaskDetail({
         </div>
         {/* 入力中も流れの中に置き、フォーカス時にキーボードの上へスクロールする(TaskModal)。
             画面下に固定すると、iOS ではキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れる */}
-        <div className="comment-box">
+        <div className={`comment-box ${commentFolded ? "folded" : ""}`} onFocus={() => setWriting(true)}>
           <div className="md-edit">
           {commentPreview ? (
             // 送る前の見た目(#806 の D)。送るのは書いた文のまま
@@ -2136,8 +2172,8 @@ export default function TaskDetail({
             onChange={(e) => setComment(e.target.value)}
             // 画面のコピー(スクショ)をそのまま貼ると、写真として添える(#713)
             onPaste={(e) => pastePhotos(e, picks)}
-            placeholder="コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / 画像は貼り付けで添える / Ctrl+Enterで送信)"
-            minHeight={60}
+            placeholder={commentFolded ? "コメントを書く…" : "コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / 画像は貼り付けで添える / Ctrl+Enterで送信)"}
+            minHeight={commentFolded ? 36 : 60}
             onKeyDown={(e) => {
               // Ctrl/Cmd+Enterで送信(IME変換確定は除外)。Enter単独は改行
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
@@ -2254,6 +2290,12 @@ export default function TaskDetail({
         {/* 読む所(コメントの並びと変更履歴)。広い画面では、ここだけを送る。
             上の書く欄は留まり、AI の長い回答を読み進めながら書ける(#664) */}
         <div className="activity-scroll">
+        {/* 答え待ちの報告・質問(#1758)。コメントの一番新しい所に、全文を1回だけ出す。返事は、PC ではこの欄の下の端に留める */}
+        {asking && askPlace !== "sheet" && (
+          <div className="ask-here" ref={askRef}>
+            <DockRootContext.Provider value={sideDock}>{askBody}</DockRootContext.Provider>
+          </div>
+        )}
         {comments === null ? (
           <div className="activity-item">{loadFailed ? "オフラインのため未取得です(接続すると読み込みます)" : "読み込み中…"}</div>
         ) : (
@@ -2263,6 +2305,17 @@ export default function TaskDetail({
               .map((item) => {
                 const who = actorInfo(item.actor, secretary);
                 const text = commentText(item);
+                // 答え待ちの報告は、上(スマホの窓では面)に全文がある。同じ全文を2回出さない(#1758)
+                if (asking === "report" && item.id === reported?.id) {
+                  if (askPlace !== "sheet" && item === comments[0]) return null;
+                  return (
+                    <div key={item.id} className="comment-card ai ask-place">
+                      <span className={`actor-badge ${who.kind}`}>{who.label}</span>
+                      <span className="comment-time">{relativeTime(item.createdAt)}</span>
+                      <span>{askPlace === "sheet" ? "報告は、画面の下の「報告を読む」で開きます" : "この時の報告は、この欄の一番上にあります"}</span>
+                    </div>
+                  );
+                }
                 return (
                   <div key={item.id} className={`comment-card ${who.kind}`}>
                     <div className="comment-head">
@@ -2309,6 +2362,8 @@ export default function TaskDetail({
           )}
         </details>
         </div>
+        {/* PC の返事の置き場(#1758)。全文とコメントをどこまで送っても、答え待ちの物がここに見える */}
+        {asking && askPlace === "side" && <div className="side-dock" ref={setSideDock} />}
       </div>
       </div>
       <div className="danger-zone">
@@ -2360,6 +2415,7 @@ interface OpenQuestion {
   humanOnly?: boolean;
   /** クローンの答えの下書き(#1261 の段2) */
   draft?: CloneDraftData;
+  createdAt?: string;
 }
 
 /** タスク詳細の中で答える質問カード。選択肢は2回押しで確定(質問箱と同じ。回答は取り消せない) */
@@ -2382,7 +2438,8 @@ function QuestionCards({
 }) {
   const [list, setList] = useState<OpenQuestion[] | null>(null);
   const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
-  const [text, setText] = useState("");
+  // 書きかけは端末に控える(#1758)。面や窓を閉じても残る
+  const [text, setText] = useDraft(list?.length ? `todo:draft:answer:${list[0].id}` : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // クローンの下書き(#1261)の「直して送る」で書く欄に入れた時の、質問と下書きの番号(送る時に添え、直したかを数える)
@@ -2492,10 +2549,16 @@ function QuestionCards({
   };
 
   if (!list || list.length === 0) return error ? <div className="question-notice">{error}</div> : null;
-  /** 一番上の質問の答える所だけを、スマホの窓の下に浮かせる(#1632)。答えると、次の質問が一番上になる */
-  const floatingFirst = (at: number, answerPart: ReactNode) =>
+  /** 一番上の質問の答える所だけを、全文の下の端に留める(#1632)。答えると、次の質問が一番上になる */
+  const pinFirst = (q: OpenQuestion, at: number, answerPart: ReactNode) =>
     at === 0 ? (
-      <ReplyDock openLabel={list.length > 1 ? "上の質問に答える" : "答える"} note="答えは、画面の下からいつでも選べます">
+      <ReplyDock
+        openLabel={list.length > 1 ? "上の質問に答える" : "答える"}
+        title={list.length > 1 ? `❓ 上の質問への答え(${list.length}件が答え待ち)` : "❓ 質問への答え"}
+        named={list.length > 1}
+        start="open"
+        sizeKey={`${q.id}-${q.draft?.id ?? 0}`}
+      >
         {({ closed }) => (closed ? null : answerPart)}
       </ReplyDock>
     ) : (
@@ -2509,7 +2572,9 @@ function QuestionCards({
         return (
         <div key={q.id} className="detail-question">
           <div className="detail-question-head">
-            ❓ {actorInfo(q.askedBy).label} からの質問
+            <span>❓ {actorInfo(q.askedBy).label} からの質問</span>
+            {q.createdAt && <span className="comment-time">{relativeTime(q.createdAt)}</span>}
+            <CopyButton text={q.text} title="質問をコピー" />
           </div>
           <div className="question-text">
             {/* 質問の文も、コメントと同じ書式で読む(#806。AIは手順や比べる物を箇条書きや表で書く) */}
@@ -2518,7 +2583,7 @@ function QuestionCards({
           <QuestionHint hint={q.hint} />
           <HumanOnlyLine on={q.humanOnly} />
           <AiPickLine pick={q.aiPick} reason={q.aiPickReason} />
-          {floatingFirst(qi, (
+          {pinFirst(q, qi, (
           <>
           {q.draft && (
             <CloneDraft
@@ -2593,18 +2658,18 @@ function QuestionCards({
   );
 }
 
-/** 最新の完了報告の本文。履歴は新しい順 */
-function latestReport(activity: ApiActivity[] | null): string {
+/** 最新の報告。文のほかに「決める事」と「決まった事」も読む(#1625・#1744)。履歴は新しい順 */
+function latestReport(activity: ApiActivity[] | null): { id: number; text: string; at: string; detail: Record<string, unknown> } | null {
   for (const a of activity ?? []) {
     if (a.action !== "comment") continue;
     try {
       const d = a.detail ? (JSON.parse(a.detail) as Record<string, unknown>) : {};
-      if (d.kind === "report") return String(d.text ?? "");
+      if (d.kind === "report") return { id: a.id, text: String(d.text ?? ""), at: a.createdAt, detail: d };
     } catch {
       // 読めない行は飛ばす
     }
   }
-  return "";
+  return null;
 }
 
 /** AIの要約・現状の行。番号には、報告や説明と同じに、今の題名と状態を添える(#1753) */
@@ -2615,20 +2680,6 @@ function DigestLines({ text }: { text: string }) {
       {refNodes(l, seen)}
     </span>
   ));
-}
-
-/** 最新の報告の記録(「決める事」と「決まった事」を読む。#1625・#1744)。履歴は新しい順 */
-function latestReportDetail(activity: ApiActivity[] | null): Record<string, unknown> {
-  for (const a of activity ?? []) {
-    if (a.action !== "comment") continue;
-    try {
-      const d = a.detail ? (JSON.parse(a.detail) as Record<string, unknown>) : {};
-      if (d.kind === "report") return d;
-    } catch {
-      // 読めない行は飛ばす
-    }
-  }
-  return {};
 }
 
 /** 直近の報告への判断(approve / reject / withdraw / undo …)。履歴は新しい順 */
@@ -2651,6 +2702,7 @@ function latestReview(activity: ApiActivity[] | null): string | null {
 function ReportPanel({
   task,
   report,
+  at,
   decisions,
   decided,
   purpose,
@@ -2661,6 +2713,8 @@ function ReportPanel({
 }: {
   task: ApiTask;
   report: string;
+  /** 報告の時刻 */
+  at: string | null;
   /** 報告に付いた「決める事」(#1625)と、何のためのタスクかの1行 */
   decisions: Decision[];
   decided: string | null;
@@ -2673,7 +2727,14 @@ function ReportPanel({
 }) {
   const [busy, setBusy] = useState(false);
   const [fixing, setFixing] = useState(false);
-  const [text, setText] = useState("");
+  // 書きかけは端末に控える(#1758)。面や窓を閉じても残る。新しい報告には、前の書きかけを出さない
+  const [text, setText] = useDraft(`todo:draft:reply:${task.id}:${task.reportedAt ?? ""}`);
+  // 書きかけが残っている時は、書く欄を出しておく。その時は、開いただけで欄へ移らない
+  const asked = useRef(false);
+  const kept = !!text;
+  useEffect(() => {
+    if (kept) setFixing(true);
+  }, [kept]);
   const [error, setError] = useState("");
   // クローンの答えの下書き(#1261 の段2)。選ぶ前の報告の時だけ読む
   const [cloneDraft, setCloneDraft] = useState<CloneDraftData | null>(null);
@@ -2681,9 +2742,6 @@ function ReportPanel({
   const [cloneFrom, setCloneFrom] = useState<number | null>(null);
   // 「決める事」で押して、送る前に待っている間(#1625)
   const [pickHeld, setPickHeld] = useState(false);
-  // スマホの窓では、初めから全文を出す(#1639)。毎回コメント欄まで送り直していた。PC は右に全文が並ぶので、頭だけを出し、押すと開く
-  const floating = useReplyFloating();
-  const [full, setFull] = useState(false);
   const pending = !task.reviewedAt && isReportPending(task);
   const draftFor = pending ? `${task.id}|${task.reportedAt}` : "";
   const draftNow = useRef(draftFor);
@@ -2812,29 +2870,31 @@ function ReportPanel({
     }
   };
 
-  const head = floating ? report : reportHead(report);
-  const cut = head.length < report.length;
   return (
     <div className="detail-questions">
       <div className="detail-question report">
         <PurposeLine text={purpose} />
         <DecidedLine text={decided} />
         <div className="detail-question-head">
-          📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)
+          <span>📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)</span>
+          {at && <span className="comment-time">{relativeTime(at)}</span>}
+          {report && <CopyButton text={report} title="報告をコピー" />}
         </div>
+        {/* 全文を、いつも最後まで出す(#1639)。返事は下の端に留まるので、読み終えた所で押せる */}
         {report && (
           <div className="question-text">
-            <CommentBody text={full ? report : head} />
-            {cut && (
-              <button type="button" className="link-btn report-more" aria-expanded={full} onClick={() => setFull(!full)}>
-                {full ? "短くする" : `続きを読む(あと${(report.length - head.length).toLocaleString()}字)`}
-              </button>
-            )}
+            <CommentBody text={report} />
           </div>
         )}
         <ReportTidy key={`tidy-${task.reportedAt}`} taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />
-        {/* 返事は、スマホの窓では下に浮かせる(#1632)。読み進めてもいつも押せる */}
-        <ReplyDock openLabel={decisions.length > 0 ? "選ぶ" : "ほか"} note="返事は、画面の下からいつでも選べます">
+        {/* 返事は、全文の下の端に留める(#1632・#1758)。読み進めてもいつも押せる */}
+        <ReplyDock
+          openLabel={decisions.length > 0 ? "選ぶ" : "ほか"}
+          title={decisions.length > 0 ? `📦 報告への返事(決める事 ${decisions.length}つ)` : "📦 報告への返事"}
+          start="closed"
+          fold={decisions.length > 0}
+          sizeKey={`${task.reportedAt}-${decisions.length}`}
+        >
           {({ closed, expand }) => (
           <>
         {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} task={task} decisions={decisions} draft={cloneDraft} quick={closed} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
@@ -2863,13 +2923,14 @@ function ReportPanel({
         )}
         {/* 畳んでいる時は、よく押す2つだけを出す。決める事のある報告では、上の「送る」だけにする */}
         {!(closed && decisions.length > 0) && (
-        <div className="question-options">
+        <div className="question-options report-actions">
           <button className="question-option" disabled={busy} onClick={() => decide("approve", `#${task.seq} を完了にしました`)}>
             完了にする
           </button>
           <button className={`question-option ${fixing ? "selected" : ""}`} disabled={busy}
             onClick={() => {
               // 畳んでいる時は、書く欄を出すために開く
+              asked.current = true;
               setFixing(closed || !fixing);
               if (closed) expand();
             }}
@@ -2902,7 +2963,7 @@ function ReportPanel({
               onChange={(e) => setText(e.target.value)}
               placeholder="続けて頼むこと(次のAIセッションに全文が渡ります)"
               enterKeyHint="send"
-              autoFocus
+              autoFocus={asked.current}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
               }}
