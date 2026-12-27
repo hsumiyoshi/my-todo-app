@@ -11,8 +11,7 @@ import { lastReview, listNotes, listRuns, listWants, pendingCount, WANT_TEXT_MAX
 import { DRAFT_TEXT_MAX, expireDrafts, kindStats, listCloneAnswers, OFFER_USED, OFFER_WINDOW, REJECT_TEXT_MAX } from "./drafts";
 import { ASKS_DAY_MS, ASKS_OPEN_MAX, asksCreatedSince, asksRoom, asksStoppedToday, openAskCount, recentAsks } from "./asks";
 import { chiefKindStats, CHIEF_OFFER_USED, CHIEF_OFFER_WINDOW } from "../chief/cards";
-import { nudgeCounts } from "../chief/nudge";
-import { chiefCardCounts, chiefLog } from "../chief/log";
+import { chiefCounts, chiefLog } from "../chief/log";
 
 export function cloneState(now = new Date()) {
   const review = lastReview();
@@ -67,14 +66,13 @@ export function cloneState(now = new Date()) {
       recent: recentAsks(10),
     },
     /**
-     * 秘書長がした事(#1348)。任せる種類(振り分け・順番決め)と「任せますか」・つついた数・札の数・新しい20件。
-     * どれにも印を付け、つつきと秘書長が当てた札には「違う」を出す
+     * 秘書長がした事(#1348)。任せる種類(振り分け・順番決め)と「任せますか」・これまでの数・新しい20件。
+     * 朝の報告(#1754)で聞いた物も並べる。秘書が当てた札には「違う」を出す
      */
     chief: {
       kinds: chiefKinds,
       offers: chiefKinds.filter((k) => k.offer),
-      nudges: nudgeCounts(now),
-      cards: chiefCardCounts(),
+      counts: chiefCounts(),
       log: chiefLog(20),
       offerWindow: CHIEF_OFFER_WINDOW,
       offerUsed: CHIEF_OFFER_USED,

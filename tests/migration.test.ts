@@ -41,6 +41,12 @@ function buildOldDb() {
       input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL,
       cache_write_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL
     );
+    -- #1754 の前の、今の詰まり(誰が決めたかの set_by と、訳の why が無い)
+    CREATE TABLE chief_bottlenecks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, plan_key TEXT NOT NULL, plan_title TEXT NOT NULL, task_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active', set_at TEXT NOT NULL, ended_at TEXT, quiet_at TEXT
+    );
+    INSERT INTO chief_bottlenecks (plan_key, plan_title, task_id, set_at) VALUES ('parent:x', '旧 計画', 't-old-1', '2026-12-01T00:00:00.000Z');
   `);
   old
     .prepare("INSERT INTO chat_usage (at, conversation_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, 1, 'claude-opus-5-5', 1, 1, 0, 0, 0.5)")
@@ -103,6 +109,10 @@ test("古い形式の DB を開くと、列・状態・コメントの種類が�
   // 受付の費用の記録に source(#1261)。前の行は受付(chat)の物
   const usage = sqlite.prepare("SELECT source FROM chat_usage").all() as { source: string }[];
   assert.deepEqual(usage, [{ source: "chat" }]);
+
+  // 今の詰まりの、決めた人と訳(#1754)。前の行は、人間が決めた物
+  const neck = sqlite.prepare("SELECT set_by, why, status FROM chief_bottlenecks").all();
+  assert.deepEqual(neck, [{ set_by: "human", why: null, status: "active" }]);
 
   // コメントの種類: 本文の接頭辞から一度だけ付ける。人間の 📅 で始まる指示は会話のまま
   const kinds = (

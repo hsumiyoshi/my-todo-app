@@ -14,7 +14,8 @@
  * - 人間が質問に答え終えた時: 秘書がまだ確かめたい事があれば、次の質問の回をすぐ動かす(#1371。kickAsksChain)。
  *   1日の数は決めない。秘書が「今はこれで十分」と言うか、人間が「今日はここまで」を押すまで続く。費用の上限は、ほかの回と同じ
  * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。決まり文に呼び名を入れ、最初の発言に窓で人間が決めた事を渡す
- * - 毎時: 今の詰まりを2回つついても動かない時に、具体提案の回(#1348。propose)を動かす。1回に1つの詰まり(lib/chief/propose.ts)
+ * - 毎朝: 止まったタスクから、きょう人間に聞く物を選ぶ回(#1754。stall)を、5時から1日に1回動かす(lib/chief/stallDraft.ts)。
+ *   動かせない時・続けて失敗した時も、数えて分かる事だけの報告を残す
  * - クローンが書くのは、案(clone_wants・clone_notes・clone_drafts)と記録(clone_runs・chat_usage)だけ。
  *   段3で人間が任せた種類の質問だけは、人間の答えと同じ道で答える(lib/clone/drafts.ts の answerEnabled)
  */
@@ -26,7 +27,7 @@ import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
 import { answerIsOption } from "../questions";
-import { cloneAsksSystem, cloneDraftsSystem, cloneProposeSystem, cloneReviewSystem, cloneTriageSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
+import { cloneAsksSystem, cloneDraftsSystem, cloneReviewSystem, cloneStallSystem, cloneTriageSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
 import { proposeTriage, recentSkips, triageQueue, TRIAGE_LABEL, type TriageOutcome, type TriageTarget } from "./triage";
 import { listGoals } from "../three/store";
 import { goalWeekOf } from "../todayThree";
@@ -35,20 +36,22 @@ import { getFrameSettings } from "../frames";
 import { decisionsSection } from "./digest";
 import type { Decision } from "../reportDecisions";
 import { hasSecret } from "./chiefRules";
-import { acceptProposal, modelTargets, proposeContext } from "../chief/propose";
+import { acceptStall, stallCandidates, stallContext } from "../chief/stallDraft";
+import { hasReport, savePlainReport, stallQueue } from "../chief/stallReport";
+import { STALL_MAKE_HOUR, STALL_SHOW_HOUR } from "../chief/stallRules";
 import {
   ASKS_TOOLS,
   DRAFTS_TOOLS,
   PROPOSE_ASKS,
   PROPOSE_DRAFTS,
-  PROPOSE_NEXT,
   PROPOSE_NOTES,
-  PROPOSE_TOOLS,
+  PROPOSE_STALL,
   PROPOSE_TRIAGE,
   PROPOSE_WANTS,
   READ_TOOL_NAMES,
   REVIEW_TOOLS,
   runCloneRead,
+  STALL_TOOLS,
   TRIAGE_TOOLS,
   WANTS_TOOLS,
 } from "./tools";
@@ -86,6 +89,7 @@ import {
   addRunCost,
   claimRun,
   EDITS_READ,
+  failedRuns,
   finishRun,
   hasMoney,
   lastActiveRun,
@@ -650,28 +654,33 @@ async function runAsks(run: CloneRun, now: Date, clock: () => Date): Promise<Clo
   return finishRun(run.id, { status: "ok", summary: asksSummary(got.outcome!, reads, got.satisfied), satisfied: got.satisfied }, clock());
 }
 
-// ---- 今の詰まりへの具体提案の回(#1348) ----
+// ---- 止まったタスクの朝の報告の回(#1754) ----
 
-/** 提案の回。いちばん先に決めた詰まりの1つに、提案を1つ出す。家族の事は、ここでは扱わない(毎時の仕事が「家族に聞く」の札を出す) */
-async function runPropose(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
-  const target = modelTargets(now)[0];
-  // 提案する詰まりが無い時は、Claude API を呼ばない(費用を使わない)
-  if (!target) return finishRun(run.id, { status: "ok", summary: "提案する詰まりはありませんでした。" }, clock());
-  const got: { cardId: number | null } = { cardId: null };
+async function runStall(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
+  if (hasReport(tokyoDay(now))) return finishRun(run.id, { status: "ok", summary: "今日の朝の報告は、もうあります。" }, clock());
+  const q = stallQueue(now);
+  const candidates = stallCandidates(q);
+  // 聞く物が無い時は、Claude API を呼ばない(費用を使わない)
+  if (!candidates.length) return finishRun(run.id, { status: "ok", summary: "止まっているタスクに、人間に聞く物はありませんでした。" }, clock());
+  const got = { shown: [] as number[], asked: 0 };
+  let fixes = 0;
   const { reads } = await toolLoop({
     run,
-    system: cloneProposeSystem(secretaryName()),
-    tools: PROPOSE_TOOLS,
-    first: proposeContext(now, target),
-    final: PROPOSE_NEXT.name,
+    system: cloneStallSystem(secretaryName()),
+    tools: STALL_TOOLS,
+    first: stallContext(now, candidates),
+    final: PROPOSE_STALL.name,
     clock,
     onFinal: (input, at) => {
-      const r = acceptProposal(input, target, at);
-      if (r.cardId) got.cardId = r.cardId;
+      const r = acceptStall(input, q, run.id, fixes, at);
+      if (!r.done) fixes++;
+      got.shown = r.shown ?? [];
+      got.asked = r.asked ?? 0;
       return r;
     },
   });
-  return finishRun(run.id, { status: "ok", summary: `#${target.task.seq} の詰まりに、提案を1つ出しました(窓の札)。読む道具を${reads}回使いました。` }, clock());
+  const more = got.asked ? `担当の AI に、もう1回聞いた物が${got.asked}件あります。` : "";
+  return finishRun(run.id, { status: "ok", summary: `止まっている${candidates.length}件から、きょう聞く事を${got.shown.length}件選びました(${got.shown.map((n) => `#${n}`).join("・")})。${more}読む道具を${reads}回使いました。` }, clock());
 }
 
 // ---- 日付なしの仕分けの下書きの回(#1485) ----
@@ -762,7 +771,7 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
   try {
     if (run.kind === "drafts") return await runDrafts(run, now, clock);
     if (run.kind === "asks") return await runAsks(run, now, clock);
-    if (run.kind === "propose") return await runPropose(run, now, clock);
+    if (run.kind === "stall") return await runStall(run, now, clock);
     if (run.kind === "triage") return await runTriage(run, now, clock);
     return run.kind === "wants" ? await runWants(run, now, clock) : await runReview(run, now, clock);
   } catch (e) {
@@ -780,7 +789,7 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
  * 質問は、1日の上限か答えていない数の上限に届いていれば、動かさずに残す(費用を使わない)。
  * 回はすぐ返し、続きは後ろで動かす(done で終わりを待てる)
  */
-export function startButtonRun(now = new Date(), kind: "wants" | "drafts" | "asks" | "propose" | "triage" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
+export function startButtonRun(now = new Date(), kind: "wants" | "drafts" | "asks" | "stall" | "triage" = "wants"): { run: CloneRun; done: Promise<CloneRun> } {
   if (runningRun(now)) throw new CloneBusyError(`${secretaryName()}が前の回を動かしています。終わってから押してください`);
   const skip = skipReason(now) ?? (kind === "asks" ? asksFullReason(now) : null);
   if (skip) {
@@ -1062,29 +1071,37 @@ export function asksBox(now = new Date()): AsksBox {
   return { asks, stoppedToday, thinking, done, stop: stoppedToday ? null : skipReason(now) };
 }
 
-// ---- 毎時(今の詰まりへの具体提案。#1348) ----
+// ---- 毎朝(止まったタスクの報告。#1754) ----
 
-/**
- * 毎時の提案の回の時が来たか。Claude API で提案する詰まりがあり、前の毎時の提案の回が6時間の内に失敗していない
- */
-export function proposeDue(now = new Date()): boolean {
-  const last = lastRun("propose", "hourly");
-  if (last?.status === "failed" && Date.parse(last.startedAt) + DRAFTS_RETRY_MS > now.getTime()) return false;
-  return modelTargets(now).length > 0;
+const tokyoHour = (d: Date) => Number(d.toLocaleString("en-US", { timeZone: "Asia/Tokyo", hour: "2-digit", hourCycle: "h23" }));
+/** 朝の報告の回を、1日に試す回数 */
+export const STALL_TRIES = 2;
+
+/** 朝の報告の回の時が来たか。5時から、今日の報告が無く、人間に聞く物がある時だけ */
+export function stallDue(now = new Date()): boolean {
+  return tokyoHour(now) >= STALL_MAKE_HOUR && !hasReport(tokyoDay(now)) && stallQueue(now).ask.length > 0;
 }
 
-/** 毎時の提案の回。動かさない時(鍵が無い・上限に近い)の記録は、24時間に1つだけ残す */
-export async function runHourlyPropose(now = new Date()): Promise<CloneRun[]> {
+/**
+ * 朝の報告の回。動かせない時(鍵が無い・上限に近い)と、2回失敗した時(7時を過ぎていれば1回)は、
+ * 数えて分かる事だけの報告を残す。朝に何も出ないと、止まった物が無い日と見分けが付かないため
+ */
+export async function runHourlyStall(now = new Date()): Promise<CloneRun[]> {
   if (runningRun(now)) return [];
   const skip = skipReason(now);
   if (skip) {
-    const last = lastRun("propose", "hourly");
-    const skippedLately = last?.status === "skipped" && now.getTime() - Date.parse(last.startedAt) < RETRY_MS;
-    return skippedLately ? [] : [recordSkip("propose", "hourly", skip, now)];
+    savePlainReport("秘書の見立てを作れませんでした(費用の上限か、鍵の設定)。数えて分かる事だけを出します", now);
+    return [recordSkip("stall", "hourly", skip, now)];
   }
-  const run = claimRun("propose", "hourly", now);
+  const run = claimRun("stall", "hourly", now);
   if (!run) return [];
-  return [await execute(run, now)];
+  const r = await execute(run, now);
+  if (r.status === "failed") {
+    const since = `${tokyoDay(now)}T00:00:00+09:00`;
+    const tries = failedRuns("stall", new Date(since).toISOString());
+    if (tries >= STALL_TRIES || tokyoHour(now) >= STALL_SHOW_HOUR) savePlainReport("秘書の見立てを作れませんでした。数えて分かる事だけを出します", now);
+  }
+  return [r];
 }
 
 /**
@@ -1113,7 +1130,7 @@ export async function runHourlyTriage(now = new Date()): Promise<CloneRun[]> {
 }
 
 /**
- * 毎時の確かめ: 週の回(時が来ていれば)→ 下書きの回(下書きの無い物があれば)。後ろで動かし始め、待たない。動かし始めたら true。
+ * 毎時の確かめ: 朝の報告の回 → 週の回(時が来ていれば)→ 下書きの回(下書きの無い物があれば)。後ろで動かし始め、待たない。動かし始めたら true。
  * 毎時の仕事(lib/reminderJob.ts)とタイマーから呼ぶ。最初の回の印は、返る前に付く
  */
 export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {}): boolean {
@@ -1123,19 +1140,19 @@ export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {
   const due = weeklyDue(now);
   const drafts = draftsDue(now);
   const asks = asksDue(now);
-  const propose = proposeDue(now);
+  const stall = stallDue(now);
   const triage = triageDue(now);
-  if (due.busy || (!due.review && !due.wants && !drafts && !asks && !propose && !triage)) return false;
+  if (due.busy || (!due.review && !due.wants && !drafts && !asks && !stall && !triage)) return false;
   const startedReal = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
   const p = (async () => {
     const out: CloneRun[] = [];
-    if (due.review || due.wants) out.push(...(await runWeekly(now)));
+    // 止まったタスクの朝の報告(#1754)。7時の画面とまとめに間に合うよう、いちばん先に動かす
+    if (stall) out.push(...(await runHourlyStall(now)));
+    if (due.review || due.wants) out.push(...(await runWeekly(clock())));
     if (draftsDue(clock())) out.push(...(await runHourlyDrafts(clock())));
     // 秘書長からの質問(#1336)。下書きの後に動かす(下書きと違った物が、質問の材料になる)
     if (asksDue(clock())) out.push(...(await runHourlyAsks(clock())));
-    // 今の詰まりへの具体提案(#1348)。つつきは毎時の仕事(lib/reminderJob.ts)が先に済ませている
-    if (proposeDue(clock())) out.push(...(await runHourlyPropose(clock())));
     // 日付なしの仕分けの下書き(#1485)。1日に1回
     if (triageDue(clock())) out.push(...(await runHourlyTriage(clock())));
     return out;

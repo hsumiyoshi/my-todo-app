@@ -12,7 +12,7 @@
  *   覚える札(#1336。kind=note)は、押すと人間の言葉として、クローンの採った決まりになる(lib/chat/chief.ts)
  *   秘書長の判断の札(#1336。kind=judgment)は、人間が「そのとおり」「違う」で答える。何も変えない(lib/chat/chief.ts)
  *   振り分けの札(#1348。kind=route)・順番の札(kind=order)は、人間が「このとおりにする」か「違う」で答える(lib/chief/cards.ts)
- *   秘書長がアプリから出す札(#1348。今の詰まりへの提案)は、発言に付けず message_id = 0 で残す。話が替わる時は、新しい話へ移す
+ *   秘書長がアプリから出した札(#1348。今の詰まりへの提案)は、発言に付けず message_id = 0 で残っている。#1754 で出すのをやめた。答えの無い物は、話が替わる時に新しい話へ移す
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
  * - 人間の発言に添えた写真(#1177)は chat_images。決まりは lib/chat/images.ts
  */
@@ -147,7 +147,7 @@ export function conversationForTurn(now = new Date(), promptHash: string | null 
 
 /**
  * 話が替わる時に、前の話から新しい話へ移す物(閉じた話に残すと、画面から消える)。
- * - 秘書長がアプリから出した札(#1348。message_id = 0)で、まだ答えの無い物
+ * - 秘書がアプリから出した札(message_id = 0)で、まだ答えの無い物。今は出していないが、前(#1348)に出した札が残る
  * - 育ちの1行(#1371)のうち、人間が前の話で最後に書いた後に出した物(まだ話していない間に出た1行)。
  *   1行は二度出さない(clone_growth_lines の key)ので、移さないと見えなくなる
  */
@@ -564,40 +564,6 @@ export function judgmentState(changes: string | null): JudgmentState {
   }
 }
 
-/**
- * 秘書長の判断の札の changes に足す、アプリから出した印(#1348)。今の詰まりへの提案の札にだけ付く
- */
-export interface ChiefJudgmentMeta {
-  source: "chief";
-  bottleneckId: number;
-  taskId: string;
-}
-
-/**
- * 秘書長がアプリから、判断の札を出す(#1348。今の詰まりへの提案)。受付の返事に付けず message_id = 0 で残す。
- * 開いている話が無ければ、新しい話を作る。決まり文の印は、人間の次の話しかけで付く(lib/chat/store.ts の conversationForTurn)
- */
-export function addChiefJudgment(j: JudgmentCard, meta: Omit<ChiefJudgmentMeta, "source">, now = new Date()): number {
-  const db = getDb();
-  return db.transaction(() => {
-    const at = now.toISOString();
-    const convId = openConversation()?.id ?? db.get<{ id: number }>(sql`INSERT INTO chat_conversations (started_at, last_at) VALUES (${at}, ${at}) RETURNING id`)!.id;
-    const state: JudgmentState & ChiefJudgmentMeta = { why: j.why, source: "chief", ...meta };
-    return db.get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, kind, target_task_id, changes, created_at)
-      VALUES (${convId}, 0, ${j.what}, ${j.pick}, ${"human"}, ${"judgment"}, ${meta.taskId}, ${JSON.stringify(state)}, ${at}) RETURNING id`)!.id;
-  });
-}
-
-/** 判断の札が、秘書長がアプリから出した物か(#1348) */
-const chiefMeta = (changes: string | null): ChiefJudgmentMeta | null => {
-  try {
-    const v = JSON.parse(changes ?? "{}") as Partial<ChiefJudgmentMeta>;
-    return v.source === "chief" && typeof v.bottleneckId === "number" && typeof v.taskId === "string" ? (v as ChiefJudgmentMeta) : null;
-  } catch {
-    return null;
-  }
-};
-
 // ---- 振り分けと順番の札(#1348) ----
 
 /** 振り分けの札で渡せる先。人間には渡さない(人間に戻すのは人間が決める) */
@@ -863,14 +829,6 @@ export function takeDecisions(convId: number, now = new Date()): string[] {
   const props = db.all<PropRow>(
     sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} AND told_at IS NULL AND (task_id IS NOT NULL OR dismissed_at IS NOT NULL OR applied_at IS NOT NULL) ORDER BY id`
   );
-  // 秘書長がアプリから出した札(#1348)。答える前に、出した事を1回だけ伝える(人間が札の事を受付に聞いても答えられるように)
-  const fromChief = db.all<PropRow>(
-    sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} AND message_id = 0 AND told_at IS NULL AND applied_at IS NULL AND dismissed_at IS NULL ORDER BY id`
-  );
-  for (const p of fromChief) {
-    db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
-    out.push(`窓の外で、今の詰まりへの判断の札を出しました:「${clip(p.title, 60)}」→「${clip(p.description ?? "", 80)}」。人間が答えたら伝えます。`);
-  }
   for (const p of props) {
     db.run(sql`UPDATE chat_proposals SET told_at = ${at} WHERE id = ${p.id}`);
     if (p.kind === "update") {
@@ -994,8 +952,6 @@ export type ChatItem =
       why: string;
       verdict: "agreed" | "differed" | null;
       answer: string | null;
-      /** 秘書長がアプリから出した、今の詰まりへの提案の札(#1348)。詰まりのタスク */
-      chief: TaskRef | null;
       at: string;
     }
   | {
@@ -1058,8 +1014,7 @@ function propItems(p: PropRow): ChatItem[] {
   if (p.kind === "note") return [{ kind: "note", id: p.id, text: p.title, why: p.description ?? "", applied: !!p.applied_at, dismissed: !!p.dismissed_at, at }];
   if (p.kind === "judgment") {
     const st = judgmentState(p.changes);
-    const meta = chiefMeta(p.changes);
-    return [{ kind: "judgment", id: p.id, what: p.title, pick: p.description ?? "", why: st.why, verdict: st.verdict ?? null, answer: st.answer ?? null, chief: meta ? ref(meta.taskId) : null, at }];
+    return [{ kind: "judgment", id: p.id, what: p.title, pick: p.description ?? "", why: st.why, verdict: st.verdict ?? null, answer: st.answer ?? null, at }];
   }
   if (p.kind === "route") {
     const st = routeState(p.changes);

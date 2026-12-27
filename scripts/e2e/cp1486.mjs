@@ -50,11 +50,14 @@ const draft = db.prepare(
   "INSERT INTO clone_drafts (target_kind, target_id, task_id, ai, draft, reason, status, created_at, resolved_at) VALUES ('question', ?, ?, 'ai:claude-code:app-dev', '{}', '訳', ?, ?, ?)"
 );
 for (let i = 0; i < 10; i++) draft.run(String(860000 + i), `cp1486-${i}`, i === 0 ? "other" : "used", iso(nowMs - 3 * MIN), iso(nowMs - 3 * MIN));
-// 秘書がした事: 代わりに答えた物1つ(新しい)と、つついた物1つ(古い)
+// 秘書がした事: 代わりに答えた物1つ(新しい)と、朝の報告で聞いた物1つ(古い)
 const tA = (await req("POST", "/api/tasks", { title: "CP1486 並びを決める", status: "todo", assigneeType: "ai" })).json.task;
 const tN = (await req("POST", "/api/tasks", { title: "CP1486 止まっている用事", status: "todo", assigneeType: "ai" })).json.task;
 db.prepare("INSERT INTO clone_answers (question_id, task_id, kind, option, reason, at) VALUES (0, ?, 'ai:claude-code:app-dev|question', '新しい順', '前に同じ形で決めた', ?)").run(tA.id, iso(nowMs - 1 * MIN));
-db.prepare("INSERT INTO chief_nudges (bottleneck_id, task_id, owner, line, at) VALUES (0, ?, 'ai', '24時間動いていません', ?)").run(tN.id, iso(nowMs - 2 * MIN));
+// 朝の報告は1日に1つ。ほかの組が残した今日の報告は消して、作り直す
+for (const t of ["stall_items", "stall_reports"]) db.prepare(`DELETE FROM ${t}`).run();
+const report = db.prepare("INSERT INTO stall_reports (day, made_by, created_at) VALUES (?, 'ai', ?)").run(new Date(nowMs).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }), iso(nowMs - 2 * MIN)).lastInsertRowid;
+db.prepare("INSERT INTO stall_items (report_id, pos, task_id, facts, why, plan, step) VALUES (?, 1, ?, '予定日 12/1 を過ぎた', '並びが決まっていない', 'go', '1つ選ぶ')").run(report, tN.id);
 // 日付なしの仕分けの下書き(答えていない物1つ)
 const tT = (await req("POST", "/api/tasks", { title: "CP1486 日付の無い用事", status: "todo" })).json.task;
 db.prepare("INSERT INTO triage_drafts (task_id, dest, why, created_at, status) VALUES (?, 'later', '急がない', ?, 'pending')").run(tT.id, iso(nowMs - 3 * MIN));
@@ -102,15 +105,15 @@ try {
   // 3. 秘書の今週: 合った割合・今週した事の数・した事(新しい順。答えた物が先)
   const week = p.locator("section.clone-growth");
   const done = await textOf(week.locator(".clone-week-done"));
-  check("3. 今週した事の数(下書き10・代わりに答えた1・質問1・つついた1・仕分けの下書き1)", /下書き 10/.test(done) && /代わりに答えた 1/.test(done) && /質問 1/.test(done) && /つついた 1/.test(done) && /仕分けの下書き 1/.test(done), done);
+  check("3. 今週した事の数(下書き10・代わりに答えた1・質問1・朝に聞いた1・仕分けの下書き1)", /下書き 10/.test(done) && /代わりに答えた 1/.test(done) && /質問 1/.test(done) && /朝に聞いた 1/.test(done) && /仕分けの下書き 1/.test(done), done);
   const doneRows = week.locator("section[aria-label='秘書がした事'] .clone-list > li");
-  check("3. した事は新しい順(代わりに答えた → つついた)", (await doneRows.count()) === 2 && (await doneRows.nth(0).getAttribute("class"))?.includes("clone-answer") && (await doneRows.nth(1).getAttribute("class"))?.includes("clone-chief"));
+  check("3. した事は新しい順(代わりに答えた → 朝に聞いた)", (await doneRows.count()) === 2 && (await doneRows.nth(0).getAttribute("class"))?.includes("clone-answer") && (await doneRows.nth(1).getAttribute("class"))?.includes("clone-chief"));
   check("3. 代わりに答えた行は、取り消せない事と「違う」", (await textOf(doneRows.nth(0))).includes("取り消せません") && (await doneRows.nth(0).locator("button.clone-wrong").count()) === 1);
 
   // 4. 秘書の動き方: 6行(質問・報告が来たら/毎日の質問/毎時/毎日の仕分け/週に1回/窓で話した時)と、しない事
   const how = p.locator("section[aria-label='秘書の動き方']");
   const rows = await how.locator(".clone-how-row").evaluateAll((els) => els.map((e) => e.getAttribute("data-how")));
-  check("4. 動き方は6行", JSON.stringify(rows) === JSON.stringify(["drafts", "asks", "nudge", "triage", "weekly", "chat"]), JSON.stringify(rows));
+  check("4. 動き方は6行", JSON.stringify(rows) === JSON.stringify(["drafts", "asks", "stall", "triage", "weekly", "chat"]), JSON.stringify(rows));
   check("4. 下書きと質問は、今すぐ動かすボタン", (await how.locator("button.clone-drafts-run").count()) === 1 && (await how.locator("button.clone-asks-run").count()) === 1);
   check("4. 仕分けの行に、答えていない数", (await textOf(how.locator("[data-how='triage']"))).includes("答えていない仕分けの下書き 1件"));
   const not = await how.locator(".clone-how-not li").allTextContents();
@@ -167,6 +170,8 @@ try {
   console.log("FAIL 例外", e?.message ?? e);
 } finally {
   await browser.close();
+  // 朝の報告が残ると、後に流す組のホームの頭に札が出る
+  for (const t of ["stall_items", "stall_reports"]) db.prepare(`DELETE FROM ${t}`).run();
   db.close();
 }
 check("ページのエラーが無い", errors.length === 0, errors.join(" | "));

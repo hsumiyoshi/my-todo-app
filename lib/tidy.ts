@@ -139,12 +139,18 @@ export function closeMerged(taskId: string, ids: unknown, actor: Actor): string[
   if (wanted.length === 0 || wanted.some((id) => typeof id !== "string" || !listed.includes(id))) {
     throw new ValidationError("合流した元のタスクが新しくなっています。読み直して、もう一度押してください");
   }
+  return closeInto(kept, wanted as string[], actor);
+}
+
+/** 元のタスク(ids)を、合流先(kept)へまとめて完了にする。秘書の「合流する」の案(#1754)も、ここを通る */
+export function closeInto(kept: Task, ids: string[], actor: Actor): string[] {
+  humanOnly(actor);
   return getDb().transaction(() => {
     const closed: string[] = [];
-    for (const id of wanted as string[]) {
+    for (const id of ids) {
       const t = getTask(id);
       if (!t || CLOSED.includes(t.status)) continue;
-      passDependents(t, kept, new Set(wanted as string[]), actor);
+      passDependents(t, kept, new Set(ids), actor);
       // 報告待ちの物も、人間が完了にすると「完了にする」を選んだ扱いになる(#459)
       updateTask(id, { status: "done" }, actor);
       addNote(id, `🔗 #${kept.seq}「${kept.title}」に合流したので、まとめて完了にした`, actor);
@@ -159,10 +165,16 @@ export function reopenMerged(taskId: string, ids: unknown, actor: Actor): string
   humanOnly(actor);
   const listed = latest(taskId).merged ?? [];
   const wanted = (Array.isArray(ids) ? [...new Set(ids)] : []).filter((id): id is string => typeof id === "string" && listed.includes(id));
+  return reopenFrom(taskId, wanted, actor);
+}
+
+/** closeInto の取り消し。戻した物の id を返す */
+export function reopenFrom(keptId: string, ids: string[], actor: Actor): string[] {
+  humanOnly(actor);
   return getDb().transaction(() =>
-    wanted.filter((id) => {
+    ids.filter((id) => {
       if (getTask(id)?.status !== "done" || !revertStatus(id, actor, "done")) return false;
-      takeBackDependents(id, taskId, actor);
+      takeBackDependents(id, keptId, actor);
       return true;
     })
   );

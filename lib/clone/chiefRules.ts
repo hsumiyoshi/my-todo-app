@@ -18,7 +18,7 @@ export const HUMAN_NOTE_TEXT_MAX = 400;
 
 /**
  * 秘書長(#1348)が自分で書く時の actor。人間("human")ともAI("ai:…")ともクローンの答え("clone")とも違う名前にする。
- * 今の詰まりをつつくコメントと、任せた種類の札を直接当てた時の履歴に残る。人間のコメントにも、AI の返事にも数えない
+ * 任せた種類の札を直接当てた時の履歴に残る。人間のコメントにも、AI の返事にも数えない
  */
 export const CHIEF_ACTOR = "chief";
 
@@ -26,10 +26,6 @@ export const CHIEF_ACTOR = "chief";
 export const CHIEF_WHY_MAX = 120;
 /** 順番の札1枚に載せる行の上限 */
 export const ORDER_ITEMS_MAX = 10;
-
-/** 今の詰まりへの提案(#1348)の長さの上限(字)。「A がよい」の A と、「次は B」の B。札では「A。次は B」の1行(120字まで)になる */
-export const PROPOSE_PICK_MAX = 60;
-export const PROPOSE_NEXT_MAX = 50;
 
 /** 秘書長の判断の札の長さの上限(字)。決める事・選ぶ物・訳 */
 export const JUDGE_WHAT_MAX = 80;
@@ -78,3 +74,10 @@ export const hasSecret = (s: string) => {
   const t = s.normalize("NFKC");
   return SECRET.some((r) => r.test(t));
 };
+
+/**
+ * お金の額。家計の金額とトレードの数字を、秘書の書く文に写さない(#1160 の「写す所は絞る」)。
+ * 全角は NFKC で半角にそろえてから見る
+ */
+const MONEY = /[¥$]\s*\d|\d[\d,.]*\s*(?:[万千億]\s*)?(?:円|ドル)/;
+export const hasMoney = (s: string) => MONEY.test(s.normalize("NFKC"));

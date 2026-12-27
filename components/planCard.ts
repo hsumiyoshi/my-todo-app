@@ -30,7 +30,7 @@ export interface CardStep {
   reportedBy?: string | null;
 }
 
-/** 人間が決めた今の詰まり(lib/chief/view.ts の BottleneckView の一部) */
+/** 今の詰まり(lib/chief/view.ts の BottleneckView の一部)。選ぶのは秘書で、違う時は人間が直す(#1754) */
 export interface CardNeck {
   taskId: string;
   seq: number | null;
@@ -40,6 +40,7 @@ export interface CardNeck {
   assigneeType?: string | null;
   assigneeId?: string | null;
   claimedBy?: string | null;
+  setBy?: "chief" | "human";
 }
 
 export interface CardPlan {
@@ -58,12 +59,14 @@ export type TurnTone = "you" | "ai" | "wait";
 const yourTurn = (s: CardStep) => s.waitingOn === "report" || s.waitingOn === "question";
 
 /**
- * 今の1件。人間が決めた今の詰まり → あなたの番で止まっている段(報告・質問) → 次の段、の順に1つ選ぶ。
+ * 今の1件。人間が決めた今の詰まり → あなたの番で止まっている段(報告・質問) → 秘書が選んだ今の詰まり → 次の段、の順に1つ選ぶ。
+ * 報告と質問は、答えればすぐ動くので、秘書が選んだ詰まりより先に出す(#1754)
  * 詰まりの段が計画の段に無い時(段の並びが変わった時)は、詰まりの欄から段の形を作る。neck は詰まりかどうか
  */
 export function nowStep(plan: CardPlan): { step: CardStep; neck: boolean } | null {
   const b = plan.chief?.bottleneck;
-  if (b) {
+  const yours = (plan.stuck ?? []).find(yourTurn);
+  if (b && (b.setBy !== "chief" || !yours || yours.id === b.taskId)) {
     const s = plan.steps.find((x) => x.id === b.taskId);
     return {
       step: s ?? {
@@ -82,7 +85,6 @@ export function nowStep(plan: CardPlan): { step: CardStep; neck: boolean } | nul
       neck: true,
     };
   }
-  const yours = (plan.stuck ?? []).find(yourTurn);
   if (yours) return { step: yours, neck: false };
   return plan.next ? { step: plan.next, neck: false } : null;
 }
@@ -160,12 +162,8 @@ export function moreYours(plan: CardPlan, nowId: string | null): number {
   return (plan.stuck ?? []).filter((s) => yourTurn(s) && s.id !== nowId).length;
 }
 
-/**
- * 詰まりのつつきの1行(「止まって 3日・資料が無い・期限 12/20」)から、カードのほかの札と重なる所を外す。
- * 止まった日数は「N日 動きなし」に、期限は締切の札に出るので、残るのは「資料が無い」などの足りない物だけ
- */
-export function nudgeExtra(nudge: string | null | undefined): string | null {
-  if (!nudge) return null;
-  const rest = nudge.split("・").filter((x) => x && !/^止まって/.test(x) && !/^期限/.test(x));
+/** 今の詰まりの訳(「締切 12/20 を過ぎた・後ろで8件が待つ・6日 進んでいない」)から、カードの締切の札と重なる所を外す */
+export function neckWhy(why: string | null | undefined): string | null {
+  const rest = (why ?? "").split("・").filter((x) => x && !x.startsWith("締切"));
   return rest.length ? rest.join("・") : null;
 }

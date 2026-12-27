@@ -134,6 +134,9 @@ try {
     else push("delegatedTodo", t);
   }
 
+  // 秘書が、止まっているタスクの訳を聞いている(#1754)。answer_secretary で答える
+  for (const c of view.consults ?? []) items.push({ bucket: "consults", seq: c.seq, title: `秘書の問い: ${c.title}`, at: c.askedAt });
+
   // 聞き取りからの引き継ぎ(#1202 その2)。自分宛ての、まだ読んでいない物があれば起こす。
   // 読んだ印は付けない(peek)。宛先の無い AI と、道具の無い古いサーバーは断るので、黙って数えない。TODO_HANDOFF=0 で見ない
   if (process.env.TODO_HANDOFF !== "0") {

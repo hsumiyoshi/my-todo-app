@@ -133,7 +133,7 @@ export function feedAis(): { id: string; label: string }[] {
 }
 const rank = (order: string[], id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
 
-function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null; decisions?: unknown; decided?: unknown } {
+function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null; decisions?: unknown; decided?: unknown; to?: unknown } {
   try {
     const v = JSON.parse(detail ?? "{}");
     return v && typeof v === "object" ? v : {};
@@ -222,6 +222,14 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
       .where(and(eq(activityLog.actor, actor), eq(activityLog.action, "comment"), gte(activityLog.createdAt, since)))
       .all()
   );
+  // 秘書の朝の報告(#1754)から、人間がこのAIあてに書いた物。このAIがまだ何も書いていない人間の担当のタスクも、頼んだ事が見えるように
+  add(
+    db
+      .select({ id: activityLog.taskId })
+      .from(activityLog)
+      .where(and(eq(activityLog.action, "comment"), eq(activityLog.actor, "human"), like(activityLog.detail, `%"to":${JSON.stringify(aiId)}%`), gte(activityLog.createdAt, since)))
+      .all()
+  );
   add(db.select({ id: questions.taskId }).from(questions).where(and(eq(questions.askedBy, actor), gte(questions.createdAt, since))).all());
   // 未回答の質問は窓に関係なく出す(古い質問ほど答えを待たせている)
   add(db.select({ id: questions.taskId }).from(questions).where(and(eq(questions.askedBy, actor), isNull(questions.answeredAt))).all());
@@ -289,7 +297,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
       row.reportedBy === actor ||
       released ||
       tq.some((q) => q.askedBy === actor) ||
-      cs.some((c) => c.actor === actor);
+      cs.some((c) => c.actor === actor || (c.actor === "human" && parseDetail(c.detail).to === aiId));
     if (!mine) continue;
     // 担当のAIが決まっている物は、そのAIの列にだけ出す。
     // 前に書いたAIの列にも残り、そこでは別のAIの番なのに「受け取り待ち」と出ていた(#210)
@@ -358,8 +366,10 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
     // このAIが急ぎの知らせを出した後に、人間がコメントで返し、AIがまだ書いていない(人間の担当でもAIの番。32回目)
     const alert = alerts.get(row.id);
     const lastHumanComment = humanMsgs.filter((m) => m.kind === "comment").map((m) => m.at).pop();
+    // 秘書の報告(#1754)から、人間がこの AI あてに書いた物も同じ
+    const sentHere = cs.some((c) => c.actor === "human" && c.createdAt === lastHumanComment && parseDetail(c.detail).to === aiId);
     const alertAwaiting =
-      alert?.actor === actor && !!lastHumanComment && repliesToAlert(alert, lastHumanComment) && (lastAiAt ?? "") < lastHumanComment;
+      !!lastHumanComment && (sentHere || (alert?.actor === actor && repliesToAlert(alert, lastHumanComment))) && (lastAiAt ?? "") < lastHumanComment;
     const turn: FeedPhase = needsReview
       ? replied.has(row.id)
         ? "replied"

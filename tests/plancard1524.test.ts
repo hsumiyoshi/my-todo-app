@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterOf, idleTag, moreYours, nowStep, nudgeExtra, reportLine, shortName, turnOf, waitAfter, type CardPlan, type CardStep } from "../components/planCard";
+import { afterOf, idleTag, moreYours, neckWhy, nowStep, reportLine, shortName, turnOf, waitAfter, type CardPlan, type CardStep } from "../components/planCard";
 import { actorInfo } from "../components/types";
 
 let n = 0;
@@ -166,12 +166,31 @@ test("ほかに あなたの番: 今の1件を除いた、報告・質問を待�
   assert.equal(moreYours(plan([r1], { stuck: undefined }), null), 0);
 });
 
-test("つつきの1行から、ほかの札と重なる所(止まった日数・期限)を外す", () => {
-  assert.equal(nudgeExtra("止まって 3日・資料が無い・期限 12/20"), "資料が無い");
-  assert.equal(nudgeExtra("止まって 3日・期限 12/20 を過ぎた"), null);
-  assert.equal(nudgeExtra("止まって 5日・予定日 12/20・終わりの条件が無い"), "予定日 12/20・終わりの条件が無い");
-  assert.equal(nudgeExtra("止まって 3日"), null);
-  assert.equal(nudgeExtra(null), null);
-  assert.equal(nudgeExtra(undefined), null);
-  assert.equal(nudgeExtra(""), null);
+test("今の詰まりの訳から、カードの締切の札と重なる所を外す", () => {
+  assert.equal(neckWhy("締切 12/20 を過ぎた・後ろで8件が待つ・6日 進んでいない"), "後ろで8件が待つ・6日 進んでいない");
+  assert.equal(neckWhy("締切が今日"), null);
+  assert.equal(neckWhy("予定日 12/20 を過ぎた・予定日を4回動かした"), "予定日 12/20 を過ぎた・予定日を4回動かした");
+  assert.equal(neckWhy(null), null);
+  assert.equal(neckWhy(undefined), null);
+  assert.equal(neckWhy(""), null);
+});
+
+test("今の1件: 秘書が選んだ詰まりより、あなたの番の段(報告・質問)を先に出す。人間が決めた詰まりは、いちばん先(#1754)", () => {
+  const neck = st("詰まりの段");
+  const yours = st("報告を読む段", { waitingOn: "report" });
+  const next = st("次の段");
+  const p = (setBy: "chief" | "human", stuck: CardStep[]): CardPlan => ({
+    kind: "label",
+    steps: [neck, yours, next],
+    next,
+    after: null,
+    stuck,
+    chief: { bottleneck: { taskId: neck.id, seq: neck.seq, title: neck.title, dueDate: null, setBy } },
+  });
+  assert.deepEqual([nowStep(p("chief", [yours]))!.step.id, nowStep(p("chief", [yours]))!.neck], [yours.id, false]);
+  assert.deepEqual([nowStep(p("chief", []))!.step.id, nowStep(p("chief", []))!.neck], [neck.id, true]);
+  assert.deepEqual([nowStep(p("human", [yours]))!.step.id, nowStep(p("human", [yours]))!.neck], [neck.id, true]);
+  // 詰まりの段そのものがあなたの番なら、詰まりの印を付けて出す
+  const both = { ...p("chief", [{ ...neck, waitingOn: "question" as const }]) };
+  assert.deepEqual([nowStep(both)!.step.id, nowStep(both)!.neck], [neck.id, true]);
 });

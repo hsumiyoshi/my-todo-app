@@ -4,12 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { REFRESH_EVENT } from "./QuickAdd";
-import { toggleChat } from "./ChatDock";
-import { useSecretaryName } from "./secretaryName";
 import { DueChip } from "./RowParts";
 import { whoOf } from "./planNext";
 import { markToday } from "./todayData";
-import { afterOf, idleTag, moreYours, nowStep, nudgeExtra, reportLine, turnOf, waitAfter } from "./planCard";
+import { afterOf, idleTag, moreYours, neckWhy, nowStep, reportLine, turnOf, waitAfter } from "./planCard";
 import { planDisplayName } from "@/lib/planNoteFields";
 
 export interface PlanStep {
@@ -56,7 +54,7 @@ export interface RunningPlan {
   name?: string | null;
 }
 
-/** 今の詰まり(#1348)。決める・外すのは人間だけ。アプリは候補を出し、解けたかだけを見る */
+/** 今の詰まり(#1348)。選ぶのは秘書で、違う時だけ人間が直す(#1754) */
 export interface PlanChief {
   bottleneck: {
     id: number;
@@ -69,17 +67,16 @@ export interface PlanChief {
     assigneeType?: string | null;
     assigneeId?: string | null;
     claimedBy?: string | null;
-    /** 人間の番のつつきの1行(「止まって 3日・資料が無い」) */
-    nudge: string | null;
-    /** まだ答えていない、秘書長の提案の札 */
-    proposalId: number | null;
+    /** 選んだのは秘書(chief)か、人間(human)か */
+    setBy: "chief" | "human";
+    /** 秘書が選んだ訳(「後ろで8件が待つ・6日 進んでいない」)。人間が決めた物は null */
+    why: string | null;
   } | null;
-  candidate: { id: string; seq: number | null; title: string } | null;
   resolved: { seq: number | null; title: string } | null;
 }
 
-/** 今の詰まりを決める・外す(#1348)。人間の口。済んだら、計画を読み直す */
-async function sendNeck(body: { action: "set" | "clear"; plan: string; task?: string }, done: string) {
+/** 今の詰まりを直す(#1348・#1754)。人間の口。済んだら、計画を読み直す */
+async function sendNeck(body: { action: "set" | "wrong"; plan: string; task?: string }, done: string) {
   try {
     const res = await fetchWithTimeout("/api/chief/bottleneck", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -115,11 +112,10 @@ async function addToday(plan: RunningPlan, s: PlanStep) {
 }
 
 /**
- * 今の1件(#1524)。頭の札で誰の番かを書き、題名を1行で出す。下の行に、締切・報告した AI・足りない物・今日やるを並べる。
+ * 今の1件(#1524)。頭の札で誰の番かを書き、題名を1行で出す。下の行に、締切・報告した AI・詰まりの訳・今日やるを並べる。
  * 赤は「N日 動きなし」の1か所だけ。今の詰まり(#1348)は、題名の横の「詰まり」の印で分かる
  */
 function PlanCur({ plan, today, onOpenSteps }: { plan: RunningPlan; today: string; onOpenSteps: () => void }) {
-  const secretary = useSecretaryName();
   const cur = nowStep(plan);
   const idle = idleTag(plan.lastMovedAt);
   if (!cur) {
@@ -133,10 +129,10 @@ function PlanCur({ plan, today, onOpenSteps }: { plan: RunningPlan; today: strin
   const turn = turnOf(plan, s);
   const b = neck ? plan.chief?.bottleneck ?? null : null;
   const reported = reportLine(s);
-  const lack = nudgeExtra(b?.nudge);
+  const why = neckWhy(b?.why);
   const more = moreYours(plan, s.id);
   const add = startable(s as PlanStep);
-  const hasMeta = !!(reported || s.dueDate || lack || b?.proposalId || add || more);
+  const hasMeta = !!(reported || s.dueDate || why || add || more);
   return (
     <span className="plan-cur" data-now={s.id}>
       <span className={`plan-turn ${turn.tone}`}>{turn.text}</span>
@@ -155,12 +151,7 @@ function PlanCur({ plan, today, onOpenSteps }: { plan: RunningPlan; today: strin
         <span className="plan-meta">
           {reported && <span className="plan-reported">{reported}</span>}
           {s.dueDate && <DueChip date={s.dueDate} today={today} />}
-          {lack && <span className="plan-lack">{lack}</span>}
-          {b?.proposalId && (
-            <button type="button" className="link-btn plan-meta-act" onClick={() => toggleChat(true)}>
-              {secretary}の提案
-            </button>
-          )}
+          {why && <span className="plan-lack">{why}</span>}
           {add && (
             <button type="button" className="link-btn plan-add-today" onClick={() => void addToday(plan, s as PlanStep)}>
               ⚑ 今日やる
@@ -199,12 +190,12 @@ function AfterLine({ plan, s }: { plan: RunningPlan; s: PlanStep }) {
 
 /**
  * 段の一覧(計画の名前を押すと開く)。止まっている段には誰の番かを、前提を待つ段には何の後かを書く。
- * 今の詰まりを決める・外す(#1348。人間だけ)は、#1524 でカードからここへ移した。詰まりの候補には印を付ける
+ * 今の詰まりは秘書が選ぶ(#1754)。違う時だけ、人間が「違う」か、ほかの段の「詰まりにする」を押す
  */
 function PlanSteps({ p, today }: { p: RunningPlan; today: string }) {
   const c = p.chief;
   const b = c?.bottleneck ?? null;
-  const clear = () => void sendNeck({ action: "clear", plan: p.key }, "今の詰まりを外しました");
+  const wrong = () => void sendNeck({ action: "wrong", plan: p.key }, "わかりました。この段は、もう詰まりに選びません");
   const inSteps = !!b && p.steps.some((s) => s.id === b.taskId);
   return (
     <ol className="plan-steps">
@@ -218,8 +209,8 @@ function PlanSteps({ p, today }: { p: RunningPlan; today: string }) {
             {b.seq ? `#${b.seq} ` : ""}
             {stepTitle(p, b)}
           </button>
-          <button type="button" className="link-btn plan-step-neck" onClick={clear}>
-            外す
+          <button type="button" className="link-btn plan-step-neck" onClick={wrong}>
+            違う
           </button>
         </li>
       )}
@@ -238,16 +229,15 @@ function PlanSteps({ p, today }: { p: RunningPlan; today: string }) {
             {pre && <span className="plan-step-blocked">({pre} の後)</span>}
             {turn && <span className={`plan-step-turn ${turn.tone}`}>{turn.text}</span>}
             {open && s.dueDate && <DueChip date={s.dueDate} today={today} />}
-            {c?.candidate?.id === s.id && <span className="plan-step-cand">詰まりの候補</span>}
             {b?.taskId === s.id ? (
               <>
                 <span className="plan-step-neck-mark">今の詰まり</span>
-                <button type="button" className="link-btn plan-step-neck" onClick={clear}>
-                  外す
+                <button type="button" className="link-btn plan-step-neck" onClick={wrong}>
+                  違う
                 </button>
               </>
             ) : (
-              // 候補のほかの段も、今の詰まりに決められる(#1348)。人間だけ
+              // ほかの段を、人間が今の詰まりに決められる(#1348)。決めた物は、済むまで秘書が替えない
               open &&
               c && (
                 <button

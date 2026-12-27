@@ -1,11 +1,10 @@
 import http from "node:http";
 import Database from "better-sqlite3";
 import { chromium } from "playwright-core";
-// #1348: 秘書長の作る順の3(振り分け・順番決め・催促)と、今の詰まり・つつく・具体提案(質問621)。
+// #1348: 秘書の振り分け・順番決めと、計画ごとの今の詰まり(質問621。#1754 で、詰まりは秘書が選ぶ形に替えた)。
 // Claude API は偽の物(CHAT_API_BASE。scripts/e2e/run.sh が向ける)で受け、本物の SDK の流れ(SSE)で返す。
-// 確かめる事: ホームの計画の行で詰まりの候補を1回押して決める・AI の鍵では決められない・
-// 毎時の仕事(/api/cron)で、AI の番の詰まりに秘書長のコメント・人間の番の詰まりに「止まって N日・資料が無い」の1行・
-// 2回つついても動かない詰まりに提案の札(「今の詰まりへの提案」)・家族の事は「家族に聞く」・
+// 確かめる事: 毎時の仕事(/api/cron)で、秘書が止まっている段を今の詰まりに選び、訳を付ける・AI の鍵では決められない・
+// ホームの段の一覧で「違う」を押すと選び直す・ほかの段を「詰まりにする」と、秘書は替えない・
 // 振り分けと順番の札(「秘書長が決めた」の印・このとおりにする・違う)・10件のうち9件で「任せますか」・任せた振り分けは秘書長が当て、
 // 「違う(戻す)」で戻して任せるのをやめる・クローンの画面の「秘書長がした事」と「違う」・AI の start_session と get_briefing で読める・
 // PC と スマホ(390px)で横に動かない・ページのエラーが無い
@@ -99,8 +98,8 @@ const mock = http.createServer(async (rq, res) => {
     const names = toolNames(body);
     const model = body.model;
     // クローンの回
-    if (names.includes("propose_next"))
-      return sse(res, { model, blocks: [tool("toolu_next", "propose_next", { pick: "見積もりは2社に絞る", next: "事業AI が2社に問い合わせ文を下書きする", why: "CB1348 の説明" })], stop: "tool_use" });
+    if (names.includes("propose_stall"))
+      return sse(res, { model, blocks: [tool("toolu_stall", "propose_stall", { items: [], ask_more: [] })], stop: "tool_use" });
     if (names.includes("propose_asks")) return sse(res, { model, blocks: [tool("toolu_a", "propose_asks", { items: [] })], stop: "tool_use" });
     if (names.includes("propose_notes")) return sse(res, { model, blocks: [tool("toolu_n", "propose_notes", { summary: "まとめ", notes: [] })], stop: "tool_use" });
     if (names.includes("propose_wants")) return sse(res, { model, blocks: [tool("toolu_w", "propose_wants", { items: [{ text: "週の案", reason: "#1", weight: "low" }] })], stop: "tool_use" });
@@ -152,11 +151,13 @@ const age = (taskId, h) => {
   db.prepare("UPDATE tasks SET created_at = ?, updated_at = ? WHERE id = ?").run(hoursAgo(h + 1), hoursAgo(h + 1), taskId);
 };
 
-// 種まき: 計画を3つ。【引っ越し】は人間の段が詰まり(資料が無い)、【見積もり】は AI の段が詰まり、【家族旅行】は家族の事
+// 種まき: 計画を3つ。【引っ越し】は2件が待つ人間の段、【見積もり】は予定日を過ぎた AI の段が止まっている。【家族旅行】は人間が決める
 const moveA = await add("【CB1348 引っ越し】書類を集める");
 const moveB = await add("【CB1348 引っ越し】業者を決める");
 db.prepare("INSERT INTO task_deps (task_id, depends_on, created_at, created_by) VALUES (?, ?, ?, 'human')").run(moveB.id, moveA.id, new Date().toISOString());
-const estA = await add("【CB1348 見積もり】見積もりを集める", { assigneeType: "ai", assigneeId: AI, description: "2社から取る" });
+const moveC = await add("【CB1348 引っ越し】荷物を詰める");
+db.prepare("INSERT INTO task_deps (task_id, depends_on, created_at, created_by) VALUES (?, ?, ?, 'human')").run(moveC.id, moveA.id, new Date().toISOString());
+const estA = await add("【CB1348 見積もり】見積もりを集める", { assigneeType: "ai", assigneeId: AI, description: "2社から取る", scheduledDate: "2026-01-05" });
 await add("【CB1348 見積もり】比べる");
 const famA = await add("【CB1348 家族旅行】妻と宿を決める", { assigneeType: "ai", assigneeId: AI });
 await add("【CB1348 家族旅行】予約する");
@@ -170,16 +171,11 @@ check("0. 種まき", !!moveA?.id && !!estA?.id && !!famA?.id && !!inbox2?.id, J
 // 詰まりの口は人間だけ。AI は読める
 const plans = (await req("GET", "/api/plans", null, AI)).json.plans;
 const movePlan = plans.find((p) => p.key === "label:CB1348 引っ越し");
-check("0. AI の鍵でも計画の詰まりの候補を読める", movePlan?.chief?.candidate?.id === moveA.id, JSON.stringify(movePlan?.chief));
+check("0. AI の鍵でも、計画の今の詰まりの欄を読める(選ぶ前は空)", !!movePlan?.chief && movePlan.chief.bottleneck === null, JSON.stringify(movePlan?.chief));
 const aiSet = await req("POST", "/api/chief/bottleneck", { action: "set", plan: "label:CB1348 引っ越し", task: moveA.id }, AI);
 check("0. AI の鍵では、今の詰まりを決められない(403)", aiSet.status === 403 && !neckOf(moveA.id), JSON.stringify(aiSet.json));
-for (const [plan, task] of [
-  ["label:CB1348 見積もり", estA.id],
-  ["label:CB1348 家族旅行", famA.id],
-]) {
-  const r = await req("POST", "/api/chief/bottleneck", { action: "set", plan, task });
-  check(`0. 人間は決められる(${plan})`, r.status === 200, JSON.stringify(r.json));
-}
+const famSet = await req("POST", "/api/chief/bottleneck", { action: "set", plan: "label:CB1348 家族旅行", task: famA.id });
+check("0. 人間は決められる", famSet.status === 200, JSON.stringify(famSet.json));
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const ymd = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 const morning = new Date(`${ymd}T10:00:00+09:00`);
@@ -190,22 +186,35 @@ try {
   const p = await pc.newPage();
   p.on("pageerror", (e) => errors.push(`PC: ${String(e)}`));
 
-  // 1. ホームの計画の行: 段の一覧で、詰まりの候補を1回押して決める(#1524 で、カードから段の一覧へ移した)
+  // 1. 毎時の仕事: 止まっている段を、秘書が今の詰まりに選び、訳を付ける(鍵はまだ入れない。Claude API は呼ばない)
+  for (const t of [moveA.id, moveB.id, moveC.id, estA.id]) age(t, 80);
+  const cron1 = await req("GET", "/api/cron", null, AI);
+  check("1. 毎時の仕事が動く", cron1.status === 200, JSON.stringify(cron1.json));
+  check("1. 2件が待つ段を選び、訳を付ける", neckOf(moveA.id)?.set_by === "chief" && neckOf(moveA.id)?.why === "後ろで2件が待つ・3日 進んでいない", JSON.stringify(neckOf(moveA.id)));
+  check("1. AI の番の段も選ぶ", (neckOf(estA.id)?.why ?? "").startsWith("予定日 1/5 を過ぎた"), JSON.stringify(neckOf(estA.id)));
+  check("1. 人間が決めた段は替えない", neckOf(famA.id)?.set_by === "human");
+  check("1. タスクにコメントを書かない・通知も送らない", db.prepare("SELECT count(*) AS n FROM activity_log WHERE actor = 'chief' AND task_id IN (?, ?)").get(moveA.id, estA.id).n === 0 && db.prepare("SELECT count(*) AS n FROM push_pending").get().n === 0);
   await p.goto(`${B}/`);
   const strip = await openPlans(p);
   const moveRow = strip.locator(".plan-row", { hasText: "CB1348 引っ越し" });
-  check("1. カードには候補の行もボタンも出さない", (await moveRow.locator(".plan-cur").textContent().catch(() => ""))?.includes("書類を集める") && (await moveRow.getByRole("button", { name: /これが詰まり|詰まりにする/ }).count()) === 0);
-  await moveRow.locator(".plan-title").click();
-  const candStep = moveRow.locator(".plan-steps .plan-step", { hasText: "書類を集める" });
-  await candStep.waitFor({ timeout: 10_000 });
-  check("1. 段の一覧で、候補の段に「詰まりの候補」の印", ((await candStep.locator(".plan-step-cand").textContent().catch(() => "")) ?? "") === "詰まりの候補");
-  await candStep.getByRole("button", { name: "詰まりにする" }).click();
-  await waitFor(() => neckOf(moveA.id));
-  check("1. 「詰まりにする」で今の詰まりになる", !!neckOf(moveA.id));
   const neck = moveRow.locator(".plan-cur", { has: p.locator(".plan-neck-mark") });
   await neck.waitFor({ timeout: 10_000 });
   check("1. 今の1件が詰まりの段になり、題名の横に「詰まり」の印", ((await neck.locator(".plan-cur-title").textContent()) ?? "").includes("書類を集める") && (await neck.locator(".plan-neck-mark").textContent()) === "詰まり", await neck.textContent());
-  check("1. 段の一覧に「今の詰まり」と「外す」", (await candStep.locator(".plan-step-neck-mark").textContent().catch(() => "")) === "今の詰まり" && (await candStep.getByRole("button", { name: "外す" }).count()) === 1);
+  check("1. 訳の1行が出る", (await neck.locator(".plan-lack").textContent().catch(() => "")) === "後ろで2件が待つ・3日 進んでいない", await neck.textContent());
+  await p.screenshot({ path: `${SP}/cb1348-home-neck-PC.png` });
+  await moveRow.locator(".plan-title").click();
+  const stepOf = (t) => moveRow.locator(".plan-steps .plan-step", { hasText: t });
+  await stepOf("書類を集める").waitFor({ timeout: 10_000 });
+  check("1. 段の一覧に「今の詰まり」と「違う」", (await stepOf("書類を集める").locator(".plan-step-neck-mark").textContent().catch(() => "")) === "今の詰まり" && (await stepOf("書類を集める").getByRole("button", { name: "違う" }).count()) === 1);
+  await stepOf("書類を集める").getByRole("button", { name: "違う" }).click();
+  await waitFor(() => !neckOf(moveA.id));
+  check("1. 「違う」で外れ、秘書はもう選ばない", !neckOf(moveA.id) && db.prepare("SELECT status FROM chief_bottlenecks WHERE task_id = ? ORDER BY id DESC LIMIT 1").get(moveA.id).status === "wrong");
+  await req("GET", "/api/cron", null, AI);
+  check("1. 次の毎時の仕事でも選ばない", !neckOf(moveA.id));
+  await stepOf("業者を決める").getByRole("button", { name: "詰まりにする" }).click();
+  await waitFor(() => neckOf(moveB.id));
+  await req("GET", "/api/cron", null, AI);
+  check("1. 人間が「詰まりにする」を押した段は、秘書が替えない", neckOf(moveB.id)?.set_by === "human");
   await moveRow.locator(".plan-title").click();
   const estRow = strip.locator(".plan-row", { hasText: "CB1348 見積もり" });
   const estCur = estRow.locator(".plan-cur");
@@ -214,73 +223,20 @@ try {
   await moveRow.scrollIntoViewIfNeeded();
   await p.screenshot({ path: `${SP}/cb1348-plans-PC.png` });
 
-  // 2. 毎時の仕事: 24時間動いていない詰まりをつつく(鍵はまだ入れない。Claude API は呼ばない)
-  for (const t of [moveA.id, estA.id, famA.id]) age(t, 30);
-  const cron1 = await req("GET", "/api/cron", null, AI);
-  check("2. 毎時の仕事が動く", cron1.status === 200, JSON.stringify(cron1.json));
-  const nudges = db.prepare("SELECT * FROM chief_nudges ORDER BY id").all();
-  check("2. 3つの詰まりを1回ずつつつく", nudges.length === 3, JSON.stringify(nudges.map((n) => [n.owner, n.line])));
-  const chiefComment = db.prepare("SELECT actor, detail FROM activity_log WHERE task_id = ? AND action = 'comment' ORDER BY id DESC LIMIT 1").get(estA.id);
-  check(
-    "2. AI の番の詰まりには、秘書長のコメント(actor chief・人間のコメントではない)",
-    chiefComment?.actor === "chief" && chiefComment.detail.includes("秘書より(人間のコメントではありません)") && JSON.parse(chiefComment.detail).kind === "note",
-    JSON.stringify(chiefComment)
-  );
-  const humanComment = db.prepare("SELECT count(*) AS n FROM activity_log WHERE task_id = ? AND action = 'comment'").get(moveA.id).n;
-  check("2. 人間の番の詰まりには、コメントを書かない", humanComment === 0);
-  check("2. 通知は送らない", db.prepare("SELECT count(*) AS n FROM push_pending").get().n === 0);
-  const cron2 = await req("GET", "/api/cron", null, AI);
-  check("2. 24時間の内には、もうつつかない", cron2.status === 200 && db.prepare("SELECT count(*) AS n FROM chief_nudges").get().n === 3);
-  // AI が読む: start_session の bottlenecks と、get_briefing の1行
+  // 2. AI が読む: start_session の bottlenecks と、get_briefing の1行
   const session = await mcp(AI, "start_session", {});
-  check("2. start_session に自分の担当の詰まり(つついた回数つき)", session.includes('"bottlenecks"') && session.includes("見積もりを集める") && session.includes('"asked": 1'), session.slice(0, 200));
+  check("2. start_session に自分の担当の詰まりと訳", session.includes('"bottlenecks"') && session.includes("見積もりを集める") && session.includes("予定日 1/5 を過ぎた"), session.slice(0, 200));
   const brief = await mcp(AI, "get_briefing", { task_id: estA.id });
-  check("2. get_briefing に「今の詰まり」の1行と、秘書長のコメントの印", brief.includes("今の詰まりです(人間が決めた)") && brief.includes("[秘書(人間のコメントではない"), brief.slice(0, 300));
-
-  // 3. ホーム: 人間の番の1行(今日の3つの案で詰まりを先に出すのは、#1477 で今日の3つと一緒にやめた)
-  await p.reload();
-  await openPlans(p);
-  await neck.waitFor({ timeout: 15_000 });
-  await neck.locator(".plan-lack").waitFor({ timeout: 10_000 }).catch(() => {});
-  // 止まった日数は「N日 動きなし」に出るので、つつきの1行からは足りない物だけを出す(#1524)
-  check("3. 計画の行に「資料が無い」", ((await neck.locator(".plan-lack").textContent()) ?? "") === "資料が無い", await neck.textContent());
-  check("3. 赤い札は出さない(7日動いていない計画だけ赤)", (await neck.locator(".plan-idle.warn").count()) === 0, await neck.textContent());
-  await p.screenshot({ path: `${SP}/cb1348-home-nudge-PC.png` });
-
-  // 4. 2回目のつつき → 家族の事は「家族に聞く」の札。ほかは提案の回(Claude API)で札
-  db.prepare("UPDATE chief_nudges SET at = ?").run(hoursAgo(25));
-  await req("GET", "/api/cron", null, AI);
-  check("4. 24時間たつと、もう一度つつく", db.prepare("SELECT count(*) AS n FROM chief_nudges").get().n === 6);
-  const fam = db.prepare("SELECT * FROM chat_proposals WHERE kind = 'judgment' AND description = '家族に聞く'").get();
-  check("4. 家族の事は、Claude API を呼ばずに「家族に聞く」の札", !!fam && JSON.parse(fam.changes).source === "chief" && requests.length === 0, JSON.stringify(fam));
+  check("2. get_briefing に「今の詰まり」の1行と訳", brief.includes("今の詰まりです(秘書が選んだ。予定日 1/5 を過ぎた"), brief.slice(0, 300));
   const keyR = await req("POST", "/api/chat/key", { key: GOOD_KEY });
-  check("4. 鍵を入れる", keyR.status === 200, JSON.stringify(keyR.json));
-  const aiRun = await req("POST", "/api/clone/run", { kind: "propose" }, AI);
-  check("4. 提案の回は人間だけ(AI の鍵は 403)", aiRun.status === 403);
-  const run = await req("POST", "/api/clone/run", { kind: "propose" });
-  check("4. 提案の回を動かす", run.status === 202 || run.status === 200, JSON.stringify(run.json).slice(0, 200));
-  const prop = await waitFor(() => db.prepare("SELECT * FROM chat_proposals WHERE kind = 'judgment' AND description LIKE '見積もりは2社に絞る%'").get(), 20_000);
-  check("4. 提案は「A。次は B」の判断の札", prop?.description === "見積もりは2社に絞る。次は 事業AI が2社に問い合わせ文を下書きする", JSON.stringify(prop));
-  const proposeReq = requests.find((r) => toolNames(r).includes("propose_next"));
-  check("4. 提案の回には、読む道具と propose_next だけを渡す", !!proposeReq && !toolNames(proposeReq).includes("propose_task") && toolNames(proposeReq).includes("get_task"), JSON.stringify(proposeReq && toolNames(proposeReq)));
-  check("4. 提案の回に、詰まり・つついた回数・説明を渡す", firstText(proposeReq).includes("答えの無いつつき: 2回") && firstText(proposeReq).includes("2社から取る"), firstText(proposeReq).slice(0, 300));
+  check("2. 鍵を入れる", keyR.status === 200, JSON.stringify(keyR.json));
 
-  // 5. 受付の窓: 提案の札(「今の詰まりへの提案」)・振り分けと順番の札
-  await p.goto(`${B}/`);
-  await openPlans(p);
-  await estRow.locator(".plan-neck-mark").waitFor({ timeout: 15_000 });
-  const toProposal = estRow.getByRole("button", { name: "秘書の提案" });
-  check("5. 計画の行に「秘書の提案」", (await toProposal.count()) === 1);
-  await toProposal.click();
+  // 5. 受付の窓: 振り分けと順番の札
+  await p.goto(`${B}/ai`);
   const chat = p.locator("section.ai-chat");
+  await p.locator(".header-tools button", { hasText: "秘書と話す" }).waitFor({ timeout: 15_000 });
+  if (!(await chat.isVisible())) await p.locator(".header-tools button", { hasText: "秘書と話す" }).click();
   await chat.waitFor({ timeout: 10_000 });
-  const propCard = chat.locator(".ai-chat-card.judgment.from-chief", { hasText: "見積もりは2社に絞る" });
-  await propCard.waitFor({ timeout: 10_000 });
-  check("5. 提案の札に「秘書長の判断」と「今の詰まりへの提案」の印", ((await propCard.locator(".ai-chat-card-from").textContent()) ?? "") === "今の詰まりへの提案");
-  await p.screenshot({ path: `${SP}/cb1348-chat-proposal-PC.png` });
-  await propCard.getByRole("button", { name: "そのとおり" }).click();
-  await propCard.locator(".ai-hint", { hasText: "「そのとおり」と答えました" }).waitFor({ timeout: 8000 }).catch(() => {});
-  check("5. 「そのとおり」で答える(札の印は残る)", JSON.parse(db.prepare("SELECT changes FROM chat_proposals WHERE id = ?").get(prop.id).changes).verdict === "agreed" && JSON.parse(db.prepare("SELECT changes FROM chat_proposals WHERE id = ?").get(prop.id).changes).source === "chief");
   const box = chat.locator(".ai-chat-compose textarea");
   const send = chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" });
   await box.fill("CB1348 振り分けて");
@@ -325,18 +281,12 @@ try {
   await offer.getByRole("button", { name: "任せる" }).click();
   await waitFor(() => db.prepare("SELECT enabled FROM clone_kinds WHERE kind = 'chief|route'").get()?.enabled === 1);
   check("6. 「任せる」で任せた種類になる", db.prepare("SELECT enabled FROM clone_kinds WHERE kind = 'chief|route'").get()?.enabled === 1);
-  // クローンの画面の「秘書長がした事」: つつきの「違う」
+  // クローンの画面の「秘書長がした事」
   const sec = p.locator("section[aria-label='秘書がした事']");
   await sec.waitFor({ timeout: 10_000 });
   // これまでの数の1行は「数とふり返り」に畳んだ(#1486)。した事の並びは「秘書の今週」に残る
-  check("6. 数の1行(つついた 6回)", ((await p.locator(".clone-chief-counts").textContent()) ?? "").includes("つついた 6回"), await p.locator(".clone-chief-counts").textContent());
-  check("6. はじめは新しい5件だけ", (await sec.locator(".clone-chief").count()) === 5, String(await sec.locator(".clone-chief").count()));
-  await sec.getByRole("button", { name: /^ほか \d+件を見る$/ }).click();
-  check("6. 「ほか N件を見る」で全部(20件まで)", (await sec.locator(".clone-chief").count()) > 5);
-  const nudgeRow = sec.locator(".clone-chief", { hasText: "つついた" }).first();
-  await nudgeRow.locator("button.clone-wrong").click();
-  await waitFor(() => db.prepare("SELECT count(*) AS n FROM chief_nudges WHERE wrong_at IS NOT NULL").get().n === 1);
-  check("6. つつきの「違う」で、その詰まりをもうつつかない", db.prepare("SELECT count(*) AS n FROM chief_bottlenecks WHERE quiet_at IS NOT NULL").get().n === 1);
+  check("6. 数の1行(振り分け・順番)", /振り分け \d+・順番 \d+/.test((await p.locator(".clone-chief-counts").textContent()) ?? ""), await p.locator(".clone-chief-counts").textContent());
+  check("6. した事に、振り分けと順番の行が出る", (await sec.locator(".clone-chief", { hasText: "振り分け" }).count()) > 0 && (await sec.locator(".clone-chief", { hasText: "順番" }).count()) > 0, await sec.textContent());
   check("PC: クローンの画面は横に動かない", (await noOverflow(p)) <= 0);
   await sec.scrollIntoViewIfNeeded();
   await p.screenshot({ path: `${SP}/cb1348-clone-PC.png` });
@@ -423,7 +373,7 @@ try {
   // 同じ台帳で続けて流す組の数を変えないよう、この組のタスク・詰まり・札・任せる種類を片付ける
   db.prepare("UPDATE tasks SET status = 'archived' WHERE title LIKE '%CB1348%'").run();
   db.prepare("DELETE FROM chief_bottlenecks").run();
-  db.prepare("DELETE FROM chief_nudges").run();
+  for (const t of ["stall_items", "stall_reports", "chief_consults"]) db.prepare(`DELETE FROM ${t}`).run();
   db.prepare("DELETE FROM clone_kinds").run();
   db.prepare("DELETE FROM chat_proposals").run();
   // 「違う」で覚えた決まり(あなたの言葉)も消す。同じ台帳で続けて流す cs1336 が、出どころ judgment の決まりを数える

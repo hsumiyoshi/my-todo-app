@@ -2386,7 +2386,8 @@ export function addComment(
   // decisions: 報告に付ける「決める事」と選択肢(#1625。completeTask だけが渡す)。報告の記録に一緒に残す
   // tidy: 報告に付ける「題名の案」と「合流した元のタスク」(#1743。completeTask だけが渡す)
   // decided: 最後に決まった事の1行(#1744。completeTask だけが渡す)
-  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string } = {}
+  // to: 秘書の報告から、人間がこの AI あてに書いた(#1754)。人間の担当のタスクでも、その AI の返信待ちに出す
+  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
@@ -2412,7 +2413,7 @@ export function addComment(
     id,
     actor,
     "comment",
-    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim() }
+    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim(), ...(opts.to && actor === "human" ? { to: opts.to } : {}) }
   );
   if (replying) notifyReply(existing, actor, text);
   // 人間が「今夜は続ける」と書いた夜は、朝まで預からない(#1748)
@@ -3341,23 +3342,23 @@ export function relaysSince(taskId: string, me: Actor, since: string | null): { 
  */
 const liveTaskLogs = () => sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived'))`;
 
-export function latestCommentByTask(): Map<string, { actor: string; text: string; at: string; kind?: string }> {
+export function latestCommentByTask(): Map<string, { actor: string; text: string; at: string; kind?: string; to?: string }> {
   const comments = getDb()
     .select()
     .from(activityLog)
     .where(and(eq(activityLog.action, "comment"), liveTaskLogs()))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
-  const latestByTask = new Map<string, { actor: string; text: string; at: string; kind?: string }>();
+  const latestByTask = new Map<string, { actor: string; text: string; at: string; kind?: string; to?: string }>();
   for (const c of comments) {
     if (latestByTask.has(c.taskId)) continue;
     try {
       // 台帳の自動記録(system)と定型記録(📅 締切変更・📣 催促・🔓 共有プールへ・📝 週次の判断)は
       // 会話ではないので「最新コメント」に数えない。数えると人間の指示や回答が埋もれる
-      const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
+      const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string; to?: unknown };
       if (c.actor === SYSTEM_ACTOR || isAutoNote(detail)) continue;
       const text = String(detail.text ?? "");
-      latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt, kind: detail.kind });
+      latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt, kind: detail.kind, ...(typeof detail.to === "string" ? { to: detail.to } : {}) });
     } catch {
       // 壊れたコメントは無視
     }
@@ -3780,6 +3781,8 @@ export function listNeedsResponse(
   commentCount: number;
   /** 人間の担当のタスクで、急ぎの知らせ(#877)の後に人間が返した。知らせたAI(32回目) */
   alertedBy?: string;
+  /** 人間の担当のタスクで、秘書の報告から、人間がこの AI あてに書いた(#1754) */
+  sentTo?: string;
 }[] {
   const db = getDb();
   const latestByTask = pre?.latest ?? latestCommentByTask();
@@ -3791,7 +3794,7 @@ export function listNeedsResponse(
   if (humanLatest.length === 0) return [];
   // 急ぎの知らせの後に人間が返した物(32回目)。人間の担当でも、知らせたAIにだけ届ける(aiView の needsResponse)
   const alerts = latestAlertByTask();
-  const alertReplied = humanLatest.filter(([id, v]) => repliesToAlert(alerts.get(id), v.at)).map(([id]) => id);
+  const alertReplied = humanLatest.filter(([id, v]) => v.to || repliesToAlert(alerts.get(id), v.at)).map(([id]) => id);
   const rows = db
     .select()
     .from(tasks)
@@ -3824,10 +3827,10 @@ export function listNeedsResponse(
     const all = (threads.get(row.id) ?? []).filter((c) => !c.kind).map((c) => c.text);
     const more = omitted.get(row.id);
     // AI担当と報告待ちは今までどおりの届け先。それ以外(人間の担当)は知らせたAIにだけ届ける
-    const alertedBy =
-      row.assigneeType !== "ai" && !isReportPending(row) && repliesToAlert(alerts.get(row.id), info.at)
-        ? alerts.get(row.id)!.actor
-        : undefined;
+    const mine = row.assigneeType !== "ai" && !isReportPending(row);
+    // 秘書の報告から書いた物(#1754)は、書いた時に選んだAIにだけ届ける
+    const sentTo = mine && info.to ? `ai:${info.to}` : undefined;
+    const alertedBy = mine && !sentTo && repliesToAlert(alerts.get(row.id), info.at) ? alerts.get(row.id)!.actor : undefined;
     return {
       task: toApi(row),
       comment: info.text,
@@ -3836,6 +3839,7 @@ export function listNeedsResponse(
       ...(more ? { omittedComments: more } : {}),
       commentCount: Math.max(all.length, 1) + (more ?? 0),
       ...(alertedBy ? { alertedBy } : {}),
+      ...(sentTo ? { sentTo } : {}),
     };
   });
 }

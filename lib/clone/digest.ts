@@ -2,8 +2,8 @@
  * 秘書(#1371)の、窓と窓の外の知り合わせ。受付・秘書長・クローンを1人にまとめたので、どちらも相手のした事を知る。
  *
  * - 窓で話す時(lib/chat/turn.ts): 前に話してから、窓の外でした事を【アプリ】の文で短く伝える(backgroundDigest)。
- *   下書き・任された質問への答え・人間への質問と答え・今の詰まりへの提案・つつき・表と決まりの案・育ちの1行
- * - 窓の外の回(lib/clone/run.ts・lib/chief/propose.ts): この7日に、窓で人間が決めた事を渡す(chatDecisions)。
+ *   下書き・任された質問への答え・人間への質問と答え・朝の報告・表と決まりの案・育ちの1行
+ * - 窓の外の回(lib/clone/run.ts・lib/chief/stallDraft.ts): この7日に、窓で人間が決めた事を渡す(chatDecisions)。
  *   覚えた事・判断の札の答え・振り分けと順番の札がどうなったか。決めた事だけで、話の文は渡さない
  */
 import { sql } from "drizzle-orm";
@@ -15,7 +15,7 @@ import { assigneeLabel, judgmentState, orderState, priorityText, routeState } fr
 export const DIGEST_DEFAULT_MS = 24 * 3_600_000;
 /** 窓の外でした事を数える、いちばん長い間(ミリ秒)。長く空いても、文を長くしない */
 export const DIGEST_MAX_MS = 7 * 86_400_000;
-/** 番号を添える物の数(任された答え・つつき) */
+/** 番号を添える物の数(任された答え・朝の報告) */
 export const DIGEST_REFS = 3;
 /** 窓の外の回に渡す、窓で決めた事の新しさ(日)と数 */
 export const DECISION_DAYS = 7;
@@ -61,15 +61,11 @@ export function backgroundDigest(since: string | null, now = new Date()): string
   const answered = count(sql`SELECT count(*) AS n FROM clone_asks WHERE status = 'answered' AND answered_at >= ${from}`);
   const open = count(sql`SELECT count(*) AS n FROM clone_asks WHERE status = 'open'`);
   if (asked + answered > 0) lines.push(`- 人間への質問: 作った ${asked}件・答えてもらった ${answered}件・まだ答えの無い物 ${open}件(答えは get_mind の「あなたの言葉」)`);
-  const proposals = count(sql`SELECT count(*) AS n FROM chat_proposals WHERE kind = 'judgment' AND message_id = 0 AND created_at >= ${from}`);
-  if (proposals > 0) lines.push(`- 今の詰まりへの判断の札: ${proposals}枚(窓に出した)`);
-  const nudges = db.all<{ seq: number | null; owner: string }>(
-    sql`SELECT t.seq, n.owner FROM chief_nudges n LEFT JOIN tasks t ON t.id = n.task_id WHERE n.at >= ${from} ORDER BY n.at DESC, n.id DESC`
+  // 止まったタスクの朝の報告(#1754)。中身は get_day の「秘書の朝の報告」で読める
+  const stall = db.all<{ seq: number | null }>(
+    sql`SELECT t.seq FROM stall_items i JOIN stall_reports r ON r.id = i.report_id LEFT JOIN tasks t ON t.id = i.task_id WHERE r.created_at >= ${from} ORDER BY i.id DESC`
   );
-  if (nudges.length > 0) {
-    const refs = nudges.slice(0, DIGEST_REFS).map((n) => `#${n.seq ?? "?"}${n.owner === "ai" ? "(AI にコメント)" : "(人間の画面に1行)"}`);
-    lines.push(`- 今の詰まりをつついた: ${nudges.length}回(${refs.join("・")}${nudges.length > DIGEST_REFS ? "ほか" : ""})`);
-  }
+  if (stall.length > 0) lines.push(`- 朝の報告で人間に聞いた物: ${stall.length}件(${stall.slice(0, DIGEST_REFS).map((x) => `#${x.seq ?? "?"}`).join("・")}${stall.length > DIGEST_REFS ? "ほか" : ""})`);
   const wants = count(sql`SELECT count(*) AS n FROM clone_wants WHERE created_by = 'clone' AND created_at >= ${from}`);
   const notes = count(sql`SELECT count(*) AS n FROM clone_notes WHERE source = 'clone' AND created_at >= ${from}`);
   if (wants + notes > 0) lines.push(`- やりたい事の表の案 ${wants}件・自分の決まりの案 ${notes}件(秘書の画面で人間が決める)`);

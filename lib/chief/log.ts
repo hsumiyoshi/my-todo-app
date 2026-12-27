@@ -1,29 +1,28 @@
 /**
- * 秘書長がした事(#1348)の一覧。クローンの画面に出す。どれにも印を付け、人間は「違う」を押せる。
- * - つついた(chief_nudges): 「違う」で、その詰まりをもうつつかない
- * - 提案した(秘書長がアプリから出した判断の札): 「違う」は受付の窓の札で押す
+ * 秘書がした事(#1348)の一覧。秘書の画面に出す。
+ * - 朝の報告(#1754)で聞いた物と、人間の答え。答えるのは、ホームの朝の報告
  * - 振り分け・順番の札(chat_proposals の route・order): 秘書長が任されて当てた物は「違う」で戻し、任せるのをやめる
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { getTask } from "../tasks";
-import { assigneeLabel, judgmentState, orderState, priorityText, routeState } from "../chat/store";
-import { recentNudges } from "./nudge";
+import { assigneeLabel, orderState, priorityText, routeState } from "../chat/store";
+import { isStallPlan, STALL_PLAN_LABEL } from "./stallRules";
 
-export type ChiefLogKind = "nudge" | "propose" | "route" | "order";
+export type ChiefLogKind = "stall" | "route" | "order";
 
 export interface ChiefLogItem {
   key: string;
   kind: ChiefLogKind;
-  /** つつきの番号か、札の番号 */
+  /** 報告の1件の番号か、札の番号 */
   id: number;
   at: string;
   task: { id: string; seq: number | null; title: string } | null;
   /** 何をしたかの1行 */
   text: string;
-  /** 今どうなっているか(「AI にコメントした」「まだ答えていない」「秘書長が当てた」など) */
+  /** 今どうなっているか(「まだ答えていない」「秘書が当てた」など) */
   state: string;
-  /** この画面で「違う」を押せる(つつきと、秘書長が当てた札) */
+  /** この画面で「違う」を押せる(秘書が当てた札) */
   canWrong: boolean;
 }
 
@@ -50,38 +49,34 @@ function cardState(st: { outcome?: string | null; revertNote?: string | null; st
 
 type CardRow = { id: number; kind: string; title: string; description: string | null; target_task_id: string | null; changes: string | null; created_at: string; applied_at: string | null };
 
-/** 新しい順に limit 件。つつきと、秘書長の札(振り分け・順番・アプリから出した判断) */
+type StallRow = { id: number; task_id: string; facts: string; why: string | null; plan: string | null; outcome: string | null; reply: string | null; done: string | null; created_at: string };
+
+/** 朝の報告の1件に、人間がどう答えたか */
+function stallState(r: StallRow): string {
+  if (r.outcome === "used") return `「この案で進める」と答えた: ${r.done ?? ""}`;
+  if (r.outcome === "replied") return `返事を書いた: ${r.reply ?? ""}`;
+  if (r.outcome === "wrong") return "「違う」と答えた(もう聞かない)";
+  return "まだ答えていない";
+}
+
+/** 新しい順に limit 件。朝の報告で聞いた物と、秘書の札(振り分け・順番) */
 export function chiefLog(limit = 20): ChiefLogItem[] {
-  const items: ChiefLogItem[] = recentNudges(limit).map((n) => ({
-    key: `nudge:${n.id}`,
-    kind: "nudge",
-    id: n.id,
-    at: n.at,
-    task: ref(n.taskId),
-    text: `つついた: ${n.line}`,
-    state: n.wrongAt ? "「違う」と言われた(もうつつかない)" : n.owner === "ai" ? "AI にコメントした" : "画面に1行を出した(通知は送らない)",
-    canWrong: !n.wrongAt,
+  const db = getDb();
+  const asked = db.all<StallRow>(sql`SELECT i.id, i.task_id, i.facts, i.why, i.plan, i.outcome, i.reply, i.done, r.created_at FROM stall_items i JOIN stall_reports r ON r.id = i.report_id ORDER BY i.id DESC LIMIT ${limit}`);
+  const items: ChiefLogItem[] = asked.map((r) => ({
+    key: `stall:${r.id}`,
+    kind: "stall",
+    id: r.id,
+    at: r.created_at,
+    task: ref(r.task_id),
+    text: isStallPlan(r.plan) ? `案は「${STALL_PLAN_LABEL[r.plan]}」。訳: ${r.why ?? r.facts}` : r.facts,
+    state: stallState(r),
+    canWrong: false,
   }));
-  const cards = getDb().all<CardRow>(
-    sql`SELECT id, kind, title, description, target_task_id, changes, created_at, applied_at FROM chat_proposals
-      WHERE kind IN ('route', 'order') OR (kind = 'judgment' AND json_valid(changes) AND json_extract(changes, '$.source') = 'chief')
-      ORDER BY id DESC LIMIT ${limit}`
+  const cards = db.all<CardRow>(
+    sql`SELECT id, kind, title, description, target_task_id, changes, created_at, applied_at FROM chat_proposals WHERE kind IN ('route', 'order') ORDER BY id DESC LIMIT ${limit}`
   );
   for (const c of cards) {
-    if (c.kind === "judgment") {
-      const st = judgmentState(c.changes);
-      items.push({
-        key: `card:${c.id}`,
-        kind: "propose",
-        id: c.id,
-        at: c.created_at,
-        task: ref(c.target_task_id),
-        text: `提案した: ${c.description ?? ""}`,
-        state: st.verdict === "agreed" ? "人間が「そのとおり」と答えた" : st.verdict === "differed" ? "人間が「違う」と答えた" : "まだ答えていない(窓の札)",
-        canWrong: false,
-      });
-      continue;
-    }
     if (c.kind === "route") {
       const st = routeState(c.changes);
       items.push({
@@ -111,11 +106,9 @@ export function chiefLog(limit = 20): ChiefLogItem[] {
   return items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, limit);
 }
 
-/** 秘書長の札の数(提案・振り分け・順番) */
-export function chiefCardCounts(): { propose: number; route: number; order: number } {
-  const r = getDb().get<{ propose: number | null; route: number | null; order: number | null }>(
-    sql`SELECT SUM(kind = 'judgment' AND json_valid(changes) AND json_extract(changes, '$.source') = 'chief') AS propose,
-      SUM(kind = 'route') AS route, SUM(kind = 'order') AS "order" FROM chat_proposals`
-  );
-  return { propose: r?.propose ?? 0, route: r?.route ?? 0, order: r?.order ?? 0 };
+/** これまでの数(朝の報告で聞いた物・振り分け・順番) */
+export function chiefCounts(): { stall: number; route: number; order: number } {
+  const db = getDb();
+  const r = db.get<{ route: number | null; order: number | null }>(sql`SELECT SUM(kind = 'route') AS route, SUM(kind = 'order') AS "order" FROM chat_proposals`);
+  return { stall: db.get<{ n: number }>(sql`SELECT COUNT(*) AS n FROM stall_items`)!.n, route: r?.route ?? 0, order: r?.order ?? 0 };
 }
