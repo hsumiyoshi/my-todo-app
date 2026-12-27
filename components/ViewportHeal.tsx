@@ -29,6 +29,9 @@ export const STUCK_MARGIN = 40;
  */
 export const MODE_GAP = 80;
 
+/** 画面が止まってから直すまでの間(ms)。動いている途中に直すと、なめらかな移動がその場で止まる(#1758) */
+const STILL_MS = 150;
+
 /** ボタンを下へ送る量(px)。表示領域の下端が、固定の基準(レイアウトの表示領域)の下端より下にある分。キーボード表示中(上にある時)は送らない */
 export function vvShift(innerHeight: number, vvHeight: number, vvOffsetTop: number): number {
   return Math.max(0, Math.round(vvOffsetTop + vvHeight - innerHeight));
@@ -256,8 +259,18 @@ export default function ViewportHeal() {
         root.style.setProperty("--vv-shift", `${shiftNow()}px`);
       });
     };
+    // 画面を開いた直後に「報告を読む」を押すと、下の 1px の送りが移動を打ち消し、報告まで届かなかった(#1758)
+    let movedAt = -Infinity;
+    const noteMove = () => {
+      movedAt = performance.now();
+    };
     const heal = (why: string) => {
       if (editableFocused()) return; // 次の欄へ移っただけ(キーボードは出たまま)
+      const wait = STILL_MS - (performance.now() - movedAt);
+      if (wait > 0) {
+        timers.push(window.setTimeout(() => heal(why), Math.ceil(wait)));
+        return;
+      }
       log(why);
       if (stuck() > 0) {
         // 一番外側の箱を出し入れして、WebKit に表示領域を測り直させる(スクロールの位置は戻す)
@@ -320,6 +333,8 @@ export default function ViewportHeal() {
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("scroll", onScrollEnd, { passive: true });
+    window.addEventListener("scroll", noteMove, { passive: true });
+    window.addEventListener("click", noteMove, true);
     document.addEventListener("focusout", onFocusOut);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -337,6 +352,8 @@ export default function ViewportHeal() {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", update);
       window.removeEventListener("scroll", onScrollEnd);
+      window.removeEventListener("scroll", noteMove);
+      window.removeEventListener("click", noteMove, true);
       document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("visibilitychange", onVisible);
       root.style.removeProperty("--vv-shift");

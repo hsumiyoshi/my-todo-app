@@ -372,10 +372,13 @@ try {
   await pg.p.goto(`${B}/tasks/${T4.id}`);
   await pg.p.locator(".ask-jump .btn").waitFor({ timeout: 10_000 });
   check("9. ページ: 頭に案内があり、全文は1か所", (await pg.p.locator(".detail-question.report").count()) === 1 && (await pg.p.locator(".ask-sheet, .reply-dock").count()) === 0);
+  // 開いてすぐ押す。画面のずれを直す 1px の送り(ViewportHeal。開いて 0.3秒と1秒)が、移動を途中で止めない
+  const topOf = () => pg.p.locator(".ask-here").evaluate((el) => el.getBoundingClientRect().top);
   await pg.p.locator(".ask-jump .btn").tap();
-  await pg.p.waitForTimeout(900);
-  const top = await pg.p.locator(".ask-here").evaluate((el) => el.getBoundingClientRect().top);
-  check("9. ページ: 押すと、報告の頭へ移る", top >= -5 && top < 400, String(top));
+  await waitFor(async () => (await topOf()) < 400, 4_000);
+  await pg.p.waitForTimeout(1_200);
+  const top = await topOf();
+  check("9. ページ: 開いてすぐ押しても、報告の頭へ移る", top >= -5 && top < 400, String(top));
   await pg.ctx.close();
 } finally {
   await browser.close();

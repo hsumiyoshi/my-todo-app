@@ -99,7 +99,8 @@ try {
   check("3 直すのボタンは、ページの線に隠れない", btnHit);
   await tile(p, "PT891 本線の今").locator(".bm-task").click();
   const modal = p.locator(".modal-overlay").first();
-  await modal.waitFor({ timeout: 10_000 }).catch(() => {});
+  // 窓は、中身を読む前に開く。題名が出るまで待つ
+  await modal.filter({ hasText: "PT891 本線の計画" }).waitFor({ timeout: 10_000 }).catch(() => {});
   check("3 関係するタスクが開く", ((await modal.textContent().catch(() => "")) ?? "").includes("PT891 本線の計画"));
   await p.keyboard.press("Escape");
   await modal.waitFor({ state: "detached", timeout: 5_000 }).catch(() => {});
@@ -133,7 +134,8 @@ try {
   await form.locator('input[type="date"]').fill(TODAY);
   await form.getByPlaceholder("例: 880").fill(String(plan.seq));
   await form.getByRole("button", { name: "直す" }).click();
-  await p.locator(".bm-tile.editing").waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+  // 欄は、一覧を読み直す前に閉じる。直した字が出るまで待ってから数える(重い時に、前の一覧を数えて落ちた)
+  await tile(p, "PT891 自分で貼った物").filter({ hasText: "PT891 二つ目を足した" }).waitFor({ timeout: 10_000 }).catch(() => {});
   const et = (await tile(p, "PT891 自分で貼った物").textContent()) ?? "";
   check("6 直した欄がカードに出る", ["いつ開くPT891 月末に見る", "いまPT891 二つ目を足した", "準備中", "今日に直した・自分", `#${plan.seq}`].every((s) => et.includes(s)), et);
   const s2 = await p.locator(".bm-shelf-title").allTextContents();
