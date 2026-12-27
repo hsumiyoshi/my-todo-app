@@ -29,7 +29,8 @@ const req = async (m, p, b, ai) => {
   return { status: r.status, json: await r.json().catch(() => null) };
 };
 const REPORT = "## 何の話か\nトップの見出しを2つ作りました。\n\n## あなたの分\n決める事を、下から選んでください。";
-const HEAD = { ask: "見出しは、どちらにするか", options: ["小さな力で動かす", "毎日を軽くする"], recommended: "小さな力で動かす", recommended_reason: "名前の由来と合うため" };
+const GROUND = { background: "名前が決まり、トップに置く言葉が要る", if_undecided: "ほかのページを作り始められない" };
+const HEAD = { ...GROUND, ask: "見出しは、どちらにするか", options: ["小さな力で動かす", "毎日を軽くする"], recommended: "小さな力で動かす", recommended_reason: "名前の由来と合うため" };
 const PHOTO = { ask: "写真を撮り直すか", options: ["今の写真で出す", "撮り直す", "写真を外す"] };
 const PHOTO_REC = { ...PHOTO, recommended: "今の写真で出す", recommended_reason: "後から替えられるため" };
 async function reported(title, decisions, purpose) {
@@ -96,6 +97,10 @@ try {
   const above = await th(T1).evaluate((el) => el.querySelector(".purpose-line").getBoundingClientRect().bottom <= el.querySelector(".ai-thread-title").getBoundingClientRect().top + 1);
   check("1. 「何のため」は題名より上にある", above);
   check("1. 記号と勧めの印と訳が出る", ((await opt(T1, 0, 0).textContent()) ?? "") === "ア小さな力で動かす名前の由来と合うため勧め", await opt(T1, 0, 0).textContent());
+  // 背景と、決めないとどうなるか(#1742)。選択肢の上に出る。書いていない決める事(前の記録)には出ない
+  const ground = await th(T1).locator(".decision").evaluateAll((els) => els.map((el) => el.querySelector(".decision-ground")?.innerText.replace(/\s+/g, " ") ?? null));
+  check("1. 背景と、決めないとどうなるかが、決める事の下に出る", ground[0] === `背景 ${GROUND.background} 決めないと ${GROUND.if_undecided}` && ground[1] === null, JSON.stringify(ground));
+  check("1. 背景は、選択肢より上にある", await th(T1).evaluate((el) => el.querySelector(".decision-ground").getBoundingClientRect().bottom <= el.querySelector(".decision-options").getBoundingClientRect().top));
   check("1. 勧めの無い決める事があると、まとめて送れない", (await send(T1).isDisabled()) && (await send(T1).textContent()) === "1つずつ選んでください");
   await opt(T1, 0, 0).click();
   check("1. 1つ押すと、残りの数が出る", (await send(T1).isDisabled()) && (await send(T1).textContent()) === "あと1つ選んでください", await send(T1).textContent());

@@ -182,7 +182,7 @@ test("MCP: add_comment と complete_task の today_status で書く。今日や�
   assert.equal(getTask(t.id)!.todayStatusBy, AI);
   // 報告と一緒に書き直す
   claimTask(t.id, AI);
-  const done = await mcp(AI, "complete_task", { id: t.id, report: REPORT, today_status: "3社そろった。報告を見てください" });
+  const done = await mcp(AI, "complete_task", { id: t.id, report: REPORT, purpose: "屋根の直しを頼む先を決めるため", today_status: "3社そろった。報告を見てください" });
   assert.equal(done.isError, undefined, JSON.stringify(done.data));
   assert.equal(done.data.todayStatusNote, undefined);
   assert.equal(getTask(t.id)!.todayStatus, "3社そろった。報告を見てください");
@@ -194,7 +194,7 @@ test("MCP: add_comment と complete_task の today_status で書く。今日や�
   assert.equal(bad.isError, true);
   assert.equal(getTask(u.id)!.todayStatus, null);
   // 添え忘れの報告にも一言
-  const forgotDone = await mcp(AI, "complete_task", { id: u.id, report: REPORT });
+  const forgotDone = await mcp(AI, "complete_task", { id: u.id, report: REPORT, purpose: "春の旅の宿を決めるため" });
   assert.equal(forgotDone.data.todayStatusNote, TODAY_STATUS_NUDGE);
 });
 

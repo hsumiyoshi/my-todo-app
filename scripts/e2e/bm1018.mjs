@@ -49,7 +49,7 @@ check("1 ほかの AI は直せない", /見つかりません/.test(other.error
 // 2. 報告の返り値に、結び付いたブックマーク
 await mcp(KID, "claim_task", { task_id: task.id });
 await mcp(KID, "update_task", { id: task.id, status: "doing" });
-const done = await mcp(KID, "complete_task", { id: task.id, report: REPORT });
+const done = await mcp(KID, "complete_task", { purpose: "画面の流れを試すため", id: task.id, report: REPORT });
 check(
   "2 報告の返り値に結び付いたブックマーク",
   done.bookmarks?.length === 1 && done.bookmarks[0].id === door.bookmark.id && done.bookmarks[0].state === "11/29 の今" && /bookmark_update/.test(done.bookmarkNote ?? ""),
@@ -58,7 +58,7 @@ check(
 const plain = (await req("POST", "/api/tasks", { title: "BM1018 結び付きなし", status: "todo", assigneeType: "ai", assigneeId: KID })).json.task;
 await mcp(KID, "claim_task", { task_id: plain.id });
 await mcp(KID, "update_task", { id: plain.id, status: "doing" });
-const done2 = await mcp(KID, "complete_task", { id: plain.id, report: REPORT });
+const done2 = await mcp(KID, "complete_task", { purpose: "画面の流れを試すため", id: plain.id, report: REPORT });
 check("2 結び付きが無ければ出さない", done2.task && done2.bookmarks === undefined && done2.bookmarkNote === undefined, JSON.stringify(done2).slice(0, 120));
 
 // 入口の状態を20日前に書いた事にする(画面で古い印を見るため)

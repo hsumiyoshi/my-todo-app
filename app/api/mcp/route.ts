@@ -73,6 +73,7 @@ import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 import {
   ASK_MAX,
+  BACKGROUND_MAX,
   DECISIONS_MAX,
   LEGEND_HEAD,
   OPTION_MAX,
@@ -81,17 +82,21 @@ import {
   parseDecisions,
   parsePurpose,
   PURPOSE_MAX,
+  UNDECIDED_MAX,
   WHY_MAX,
 } from "@/lib/reportDecisions";
-import { purposeLine } from "@/lib/purpose";
-import { REPORT_RULES_BRIEF, reportProblems, reportRejection } from "@/lib/reportRules";
+import { purposesOf } from "@/lib/purpose";
+import { decisionProblems, PURPOSE_PROBLEM, QUESTION_RULES_BRIEF, questionRejection, REPORT_RULES_BRIEF, reportProblems, reportRejection, tableProblems } from "@/lib/reportRules";
 import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
 
 /** 何のためのタスクか(#1625)の欄の説明。complete_task と ask_human で同じ */
-const PURPOSE_HELP = `何のためのタスクか(#1625)。1行・${PURPOSE_MAX}字まで。例「会社のページを1月に公開するため」。人間の画面は、題名の上に出す(報告を見て「これ何のタスク?」と聞き返していたため)。作業の中身でなく、終わると何に役立つかを書く。計画に「目的」が書いてあれば、画面はそちらを出す。前に書いた物でよければ省く`;
+const PURPOSE_HELP = `何のためのタスクか(#1625)。1行・${PURPOSE_MAX}字まで。例「会社のページを1月に公開するため」。人間の画面は、題名の上に出す(報告を見て「これ何のタスク?」と聞き返していたため)。作業の中身でなく、終わると何に役立つかを書く。計画に「目的」が書いてあれば、画面はそちらを出す。前に書いた物でよければ省く。どこにも無いまま報告・質問すると、受け付けない(#1742)`;
+
+/** 何のためのタスクかの1行が、データベースにも、今の呼び出しにも無いか(#1742)。タスクが見つからない時は、後の「見つからない」に任せる */
+const lacksPurpose = (id: string, given: string | undefined): boolean => !given && !purposesOf([id]).has(id) && getTask(id) !== null;
 
 /** 今日の現況(#1531)の欄の説明。add_comment と complete_task で同じ */
 const TODAY_STATUS_HELP =
@@ -483,6 +488,8 @@ const handler = createMcpHandler(
                 options: z.array(z.string()).describe(`選択肢を${OPTIONS_MIN}〜${OPTIONS_MAX}個(1つ${OPTION_MAX}字まで)。頭に「ア」「A.」などの記号を付けない(画面が付ける)`),
                 recommended: z.string().optional().describe("勧める選択肢。options の1つと同じ文で書く。勧める物が無い時は付けない"),
                 recommended_reason: z.string().optional().describe(`recommended を付ける時に必ず書く。なぜ勧めるか(1行・${WHY_MAX}字まで)`),
+                background: z.string().optional().describe(`必ず書く。背景(1行・${BACKGROUND_MAX}字まで)。なぜ決める事になったかを、前のやり取りを覚えていない人間に向けて書く(#1742)`),
+                if_undecided: z.string().optional().describe(`必ず書く。決めないとどうなるか(1行・${UNDECIDED_MAX}字まで)。例「1月5日の申し込みに間に合わない」。何も起きないなら、今は聞かない。いつ決めるかを report に書く(#1742)`),
               })
             )
             .optional()
@@ -495,12 +502,14 @@ const handler = createMcpHandler(
       async ({ id, report, actualMin, today_status, decisions, purpose }) => {
         try {
           // 報告の形(#653)。足りない所があれば、台帳に書かずに返す。AI は書き直して、もう一度呼ぶ
-          const problems = reportProblems(report);
-          if (problems.length > 0) return fail(new Error(reportRejection(problems)));
           const asked = parseDecisions(decisions);
-          if ("error" in asked) return fail(new Error(`報告を受け付けませんでした。${asked.error}`));
           const why = parsePurpose(purpose);
-          if ("error" in why) return fail(new Error(`報告を受け付けませんでした。${why.error}`));
+          const problems = [
+            ...reportProblems(report),
+            ...("error" in asked ? [asked.error] : decisionProblems(asked.decisions)),
+            ...("error" in why ? [why.error] : lacksPurpose(id, why.purpose) ? [PURPOSE_PROBLEM] : []),
+          ];
+          if ("error" in asked || "error" in why || problems.length > 0) return fail(new Error(reportRejection(problems)));
           const me = writer();
           const result = completeTask(id, report, me, { actualMin, decisions: asked.decisions, purpose: why.purpose });
           if (!result) return fail(new Error("not found"));
@@ -519,8 +528,6 @@ const handler = createMcpHandler(
                 }
               : {}),
             ...(statusNote ? { todayStatusNote: statusNote } : {}),
-            // 何のためのタスクかが、画面に出ない時だけ頼む(#1625)
-            ...(purposeLine(result.task) ? {} : { purposeNote: "この報告には「何のため」の1行が出ていません。次に報告・質問する時は、purpose に1行で書いてください" }),
             // 着手後の人間の指示に返さないまま完了した。読み落としていないか確かめ、add_comment で返す
             ...(result.unreadHumanComment ? { unreadHumanComment: result.unreadHumanComment } : {}),
             ...(result.humanChangedFields ? { humanChangedFields: result.humanChangedFields } : {}),
@@ -535,7 +542,8 @@ const handler = createMcpHandler(
       "ask_human",
       {
         description:
-          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間の秘書(#1261・#1371。前の名前はクローン)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。勧める選択肢があれば、選択肢の文に「(勧め)」と書かず、recommended と recommended_reason で渡す(#1338。人間の画面は、その選択肢に「AI の案」の印と訳を出す。答えが付くと aiPickHit で当たったかが分かる)。人間が自分で決める種類の質問(お金が動く・外に出す・家族・決まりそのもの・売買・本線の向き・健康・アカウントの安全)には human_only: true を付ける(#1336。質問の頭に【本人だけ】と書かない。秘書は答えず、下書きも作らない)。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く(#653): 最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない",
+          "人間の判断が必要なとき、構造化された質問を発行する。タスクは自動で「判断待ち」になり、人間に通知される(昼も夜も、すぐ届く。人間が画面を見ている最中だけは持っておき、見ていなければ数分後に届く。#646)。夜の作業でも、質問を朝まで待たずに出してよい。回答が付くとタスクは自動でTodoに戻り、次のセッションが start_session の answered と get_briefing で回答を見て再開できる。不要になった質問は update_task で status=todo に戻すと取り下げられる。人間が任せた種類の質問には、人間の秘書(#1261・#1371。前の名前はクローン)が選択肢から1つ選んで答える事がある(answeredBy が clone。本番・反映・送る・払う・予約・消す・片付け・取り下げ・自分でやるの話と、選択肢の無い質問には答えない)。本番に出す許可は、人間の答えだけを数える。勧める選択肢があれば、選択肢の文に「(勧め)」と書かず、recommended と recommended_reason で渡す(#1338。人間の画面は、その選択肢に「AI の案」の印と訳を出す。答えが付くと aiPickHit で当たったかが分かる)。人間が自分で決める種類の質問(お金が動く・外に出す・家族・決まりそのもの・売買・本線の向き・健康・アカウントの安全)には human_only: true を付ける(#1336。質問の頭に【本人だけ】と書かない。秘書は答えず、下書きも作らない)。options に「Archive する」を入れて人間が選ぶと台帳が片付け、「自分でやる」を入れて人間が選ぶと台帳が担当を人間に戻す(頭に A. などを付けない)。コメントに質問を埋めるより必ずこちらを使うこと。" +
+          QUESTION_RULES_BRIEF,
         inputSchema: {
           task_id: z.string(),
           question: z.string().describe(`判断してほしい内容(具体的に)。${MD_HELP}`),
@@ -577,6 +585,10 @@ const handler = createMcpHandler(
       },
       async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason, human_only, purpose }) => {
         try {
+          // 質問の形(#1742)。何のためか分からない質問と、表の欄が長い質問は、出す前に返す
+          const why = parsePurpose(purpose);
+          const problems = [...tableProblems(question), ...("error" in why ? [why.error] : lacksPurpose(task_id, why.purpose) ? [PURPOSE_PROBLEM] : [])];
+          if (problems.length > 0) return fail(new Error(questionRejection(problems)));
           return ok({
             question: askQuestion(task_id, question, options, writer(), {
               patternId: pattern_id,

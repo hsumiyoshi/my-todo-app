@@ -1448,17 +1448,18 @@ textarea.title-input {
   color: var(--text-3);
 }
 
+/* 書いている間も、読む表示(.desc-render)と同じ大きさ・濃さにする(#1740。押した時に字が縮まないように) */
 .desc-input {
   width: 100%;
   border: none;
   outline: none;
   background: none;
   font: inherit;
-  font-size: var(--fs-md);
-  color: var(--text-2);
+  font-size: var(--fs-lg);
+  line-height: 1.75;
   min-height: 44px;
   padding: 0;
-  margin-bottom: 10px;
+  margin: 6px 0 10px;
 }
 
 .desc-input::placeholder {
@@ -3966,16 +3967,18 @@ html.tl-max .three-banner {
 
 /* 「| 」の表。幅が足りない時は表だけ横に送る(本文を横に広げない) */
 .comment-body .md-table-wrap {
-  margin: 6px 0;
+  margin: 8px 0;
   overflow-x: auto;
 }
 .comment-body .md-table {
   border-collapse: collapse;
   font-size: var(--fs-sm);
 }
+/* 長い文の列の下限の幅は、欄の style の min-width(em)で付く(#1741。lib/mdTable.ts)。余白を除いた、文字の幅で数える */
 .comment-body .md-table th,
 .comment-body .md-table td {
-  padding: 3px 8px;
+  box-sizing: content-box;
+  padding: 5px 8px;
   border: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
@@ -3983,7 +3986,14 @@ html.tl-max .three-banner {
 .comment-body .md-table th {
   background: var(--surface-2);
   font-weight: 600;
+}
+/* 短い列は折り返さない(#1741。スマホで「使う候補」が1文字ずつ縦に並んでいた) */
+.comment-body .md-table .md-nw {
   white-space: nowrap;
+}
+/* 表の中の長い URL は、列を画面の外まで広げない。文字は全部置いたまま「…」に縮める */
+.comment-body .md-table a.long-url {
+  max-width: 16em;
 }
 
 .comment-body a {
@@ -4069,7 +4079,7 @@ html.tl-max .three-banner {
 .desc-render,
 .acc-render {
   min-height: 24px;
-  margin-bottom: 10px;
+  margin-bottom: 14px;
   border-radius: 6px;
   cursor: text;
 }
@@ -4086,9 +4096,30 @@ html.tl-max .three-banner {
   margin-bottom: 0;
 }
 
+/* 説明は、人間がタスクを開いて最初に読む文(#1740)。コメントより一段大きく、濃い字で、行と段落の間を広く取る */
+.desc-render {
+  margin-top: 12px;
+}
 .desc-render .comment-body {
+  font-size: var(--fs-lg);
+  line-height: 1.75;
+}
+.desc-render .comment-body .md-table {
   font-size: var(--fs-md);
-  color: var(--text-2);
+  line-height: 1.6;
+}
+.desc-render .comment-body code {
+  font-size: var(--fs-sm);
+}
+.desc-render .comment-body .comment-para-gap {
+  height: 10px;
+}
+.desc-render .comment-body li {
+  margin: 6px 0;
+}
+.desc-render .comment-body ul,
+.desc-render .comment-body ol {
+  margin: 4px 0;
 }
 
 /* ===== UXレビュー対応の調整 ===== */
@@ -4647,12 +4678,30 @@ html.tl-max .three-banner {
   }
 }
 
-/* コメントの見出し(##)対応 */
+/* コメントの見出し(##)対応。上を広く空けて、どこからが次の話かを見せる(#1740。太字の文と見分けにくかった) */
 .comment-body .md-head {
-  font-weight: 600;
-  margin-top: 6px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 14px 0 6px;
 }
-/* #806: 見出しの大きさを3段にする(# が一番大きい)。本文より少しだけ大きくし、カードの中で浮かせすぎない */
+/* 頭の見出しと、空の行のすぐ後の見出しは、上の間を二重に取らない */
+.comment-body > .md-head:first-child,
+.comment-body blockquote > .md-head:first-child {
+  margin-top: 0;
+}
+.comment-body .comment-para-gap + .md-head {
+  margin-top: 8px;
+}
+.comment-body .md-head + .comment-para-gap {
+  display: none;
+}
+/* #806: 見出しの大きさを3段にする(# が一番大きい)。タスクの題名(16px)より大きくしない。
+   大と中は、左の色の線で、流し読みの目印にする(#1740) */
+.comment-body .md-h1,
+.comment-body .md-h2 {
+  padding-left: 8px;
+  border-left: 4px solid var(--accent);
+}
 .comment-body .md-h1 {
   font-size: 1.15em;
 }
@@ -4687,14 +4736,17 @@ html.tl-max .three-banner {
 .comment-body li.md-task.done {
   color: var(--text-2);
 }
+/* 引用は、面の付いた囲みにする(#1740。細い灰色の線だけで、大事な文に見えなかった) */
 .comment-body blockquote {
-  margin: 6px 0;
-  padding: 2px 0 2px 10px;
-  border-left: 3px solid var(--border);
-  color: var(--text-2);
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
 }
 .comment-body hr {
-  margin: 8px 0;
+  margin: 12px 0;
   border: none;
   border-top: 1px solid var(--border);
 }
@@ -19117,6 +19169,29 @@ button.attention-strip-item {
 }
 .decision-no {
   font-variant-numeric: tabular-nums;
+}
+/* 決める事の背景と、決めないとどうなるか(#1742)。選択肢を見る前に、なぜ聞かれているかを読めるようにする */
+.decision-ground {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.decision-ground > div {
+  display: flex;
+  gap: 8px;
+}
+.decision-ground dt {
+  flex: none;
+  width: 5em;
+  color: var(--text-3);
+}
+.decision-ground dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-2);
 }
 .decision-options {
   display: flex;

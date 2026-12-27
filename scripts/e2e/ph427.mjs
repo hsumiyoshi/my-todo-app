@@ -25,12 +25,12 @@ const mcp = new Client({ name: "ph", version: "1" });
 await mcp.connect(new StreamableHTTPClientTransport(new URL(`${B}/api/mcp`), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": AI } } }));
 await mcp.callTool({ name: "claim_task", arguments: { task_id: done.id } });
 await mcp.callTool({ name: "update_task", arguments: { id: done.id, status: "doing" } });
-await mcp.callTool({ name: "complete_task", arguments: { id: done.id, report: "何の話か: テストの報告です。直しました。あなたの分は、ありません" } });
+await mcp.callTool({ name: "complete_task", arguments: { purpose: "画面の流れを試すため", id: done.id, report: "何の話か: テストの報告です。直しました。あなたの分は、ありません" } });
 // 質問の出た依頼(#440: ほかの答えを書く欄に写真を添えるため)。質問は MCP の ask_human で出す
 const quizzed = (await req("POST", "/api/tasks", { title: "PH 質問の出た依頼", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
 await mcp.callTool({ name: "claim_task", arguments: { task_id: quizzed.id } });
 await mcp.callTool({ name: "update_task", arguments: { id: quizzed.id, status: "doing" } });
-await mcp.callTool({ name: "ask_human", arguments: { task_id: quizzed.id, question: "どちらの色にしますか", options: ["青", "赤"] } });
+await mcp.callTool({ name: "ask_human", arguments: { purpose: "画面の流れを試すため", task_id: quizzed.id, question: "どちらの色にしますか", options: ["青", "赤"] } });
 await mcp.close();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });

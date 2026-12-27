@@ -446,7 +446,7 @@ const oneLineClip = (s: string, n: number) => clipText(s.replace(/\s+/g, " ").tr
 const decisionsText = (decisions: Decision[]) =>
   [
     "決める事(reject の時は picks に、この順で選択肢の番号を入れる):",
-    ...decisions.map((d, i) => `決める事${i + 1}. ${d.ask}\n${d.options.map((o, k) => `  ${k + 1}. ${o}${d.pick === k ? `(報告した AI の勧め: ${d.why ?? ""})` : ""}`).join("\n")}`),
+    ...decisions.map((d, i) => `決める事${i + 1}. ${d.ask}\n${d.background ? `  背景: ${d.background}\n` : ""}${d.undecided ? `  決めないと: ${d.undecided}\n` : ""}${d.options.map((o, k) => `  ${k + 1}. ${o}${d.pick === k ? `(報告した AI の勧め: ${d.why ?? ""})` : ""}`).join("\n")}`),
   ].join("\n");
 
 /** 下書きの回の最初の発言。下書きを作る物・人間の前の答えと選び方・前の下書きの結果・人間の一言・やりたい事・自分の決まりを渡す */

@@ -163,6 +163,22 @@ export default function DecisionPicks({
           <div className="decision-ask" id={`${uid}-${i}`}>
             {decisions.length > 1 && <span className="decision-no">{i + 1}.</span>} {d.ask}
           </div>
+          {(d.background || d.undecided) && (
+            <dl className="decision-ground">
+              {d.background && (
+                <div>
+                  <dt>背景</dt>
+                  <dd>{d.background}</dd>
+                </div>
+              )}
+              {d.undecided && (
+                <div>
+                  <dt>決めないと</dt>
+                  <dd>{d.undecided}</dd>
+                </div>
+              )}
+            </dl>
+          )}
           <div className="decision-options">
             {d.options.map((o, k) => (
               <button key={k} type="button" className="decision-option" aria-pressed={same(picks[i], { opt: k })} disabled={busy} onClick={() => tap(i, { opt: k })}>

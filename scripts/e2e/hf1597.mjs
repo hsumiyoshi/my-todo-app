@@ -67,7 +67,7 @@ try {
   const today = (await human("GET", "/api/today")).json;
   for (const th of today?.themes ?? []) await human("PUT", "/api/three/goals", { kind: "week", period: weekStart, category: th.id, text: `HF1597 ${th.name}の目標` });
   const q = await mk("HF1597 AI に頼んだ下調べ", { assigneeType: "ai", assigneeId: "claude-code:app-dev" });
-  const asked = await mcp("claude-code:app-dev", "ask_human", { task_id: q.id, question: "HF1597 どちらで進めますか", options: ["A", "B"] });
+  const asked = await mcp("claude-code:app-dev", "ask_human", { purpose: "画面の流れを試すため", task_id: q.id, question: "HF1597 どちらで進めますか", options: ["A", "B"] });
   const sug = await mcp("claude-code:app-dev", "add_suggestions", {
     items: [
       { kind: "new", title: "HF1597 週末の予定を決める", reason: "来週の予定がまだ空いています" },

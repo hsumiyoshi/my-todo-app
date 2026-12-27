@@ -31,7 +31,7 @@ const approved = async (title, extra = {}) => {
   const t = (await req("POST", "/api/tasks", { title, status: "todo", assigneeType: "ai", assigneeId: BIZ, ...extra })).json.task;
   await mcp(BIZ, "claim_task", { task_id: t.id });
   await mcp(BIZ, "update_task", { id: t.id, status: "doing" });
-  await mcp(BIZ, "complete_task", { id: t.id, report: REPORT });
+  await mcp(BIZ, "complete_task", { purpose: "画面の流れを試すため", id: t.id, report: REPORT });
   await req("POST", `/api/review/${t.id}`, { action: "approve" });
   return (await req("GET", `/api/tasks/${t.id}`)).json.task;
 };

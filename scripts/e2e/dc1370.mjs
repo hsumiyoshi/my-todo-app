@@ -45,7 +45,7 @@ const reported = async (title) => {
   const t = (await req("POST", "/api/tasks", { title, status: "todo", assigneeType: "ai", assigneeId: BIZ })).task;
   await mcp(BIZ, "claim_task", { task_id: t.id });
   await mcp(BIZ, "update_task", { id: t.id, status: "doing" });
-  const done = await mcp(BIZ, "complete_task", { id: t.id, report: REPORT });
+  const done = await mcp(BIZ, "complete_task", { purpose: "画面の流れを試すため", id: t.id, report: REPORT });
   if (done.error) throw new Error(done.error);
   return t;
 };

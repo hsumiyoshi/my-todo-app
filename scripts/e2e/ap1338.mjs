@@ -32,14 +32,14 @@ const WHY = "締切まで5日あり、窓口は平日しか開いていないた
 
 // 道具(MCP)で聞く。選択肢に無い案と、訳の無い案は断る
 const task = await newTask("AP1338 申込の出し方を決める");
-const wrong = await mcp(AI, "ask_human", { task_id: task.id, question: "どちらで出しますか", options: OPTS, recommended: "持って行く", recommended_reason: WHY });
+const wrong = await mcp(AI, "ask_human", { purpose: "画面の流れを試すため", task_id: task.id, question: "どちらで出しますか", options: OPTS, recommended: "持って行く", recommended_reason: WHY });
 check("an AI's pick that is not an option is refused", (wrong.error ?? "").includes("options にありません"), JSON.stringify(wrong).slice(0, 160));
-const half = await mcp(AI, "ask_human", { task_id: task.id, question: "どちらで出しますか", options: OPTS, recommended: "郵送で出す" });
+const half = await mcp(AI, "ask_human", { purpose: "画面の流れを試すため", task_id: task.id, question: "どちらで出しますか", options: OPTS, recommended: "郵送で出す" });
 check("an AI's pick without a reason is refused", (half.error ?? "").includes("recommended_reason"), JSON.stringify(half).slice(0, 160));
-const asked = await mcp(AI, "ask_human", { task_id: task.id, question: "どちらで出しますか", options: OPTS, recommended: "郵送で出す", recommended_reason: WHY });
+const asked = await mcp(AI, "ask_human", { purpose: "画面の流れを試すため", task_id: task.id, question: "どちらで出しますか", options: OPTS, recommended: "郵送で出す", recommended_reason: WHY });
 check("the AI asks with its pick", asked.question?.aiPick === "郵送で出す" && asked.question?.aiPickReason === WHY, JSON.stringify(asked).slice(0, 200));
 const plainTask = await newTask("AP1338 案の無い質問");
-const plain = await mcp(AI, "ask_human", { task_id: plainTask.id, question: "どちらにしますか", options: ["左", "右"] });
+const plain = await mcp(AI, "ask_human", { purpose: "画面の流れを試すため", task_id: plainTask.id, question: "どちらにしますか", options: ["左", "右"] });
 check("a question without a pick has none", plain.question?.aiPick === null, JSON.stringify(plain).slice(0, 160));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });

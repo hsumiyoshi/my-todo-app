@@ -117,7 +117,7 @@ check("D: the sent comment reads as a numbered list", (await card.locator("ol li
 check("D: the box is empty after sending and the preview is off", (await box.inputValue()) === "" && (await p.locator(".comment-box .md-preview").count()) === 0);
 
 // A: AI の質問の文も、書式つきで読む
-const asked = await mcp("ask_human", { task_id: task.id, question: "どちらで出しますか\n1. **窓口**で出す\n2. 郵送する", options: ["窓口", "郵送"] });
+const asked = await mcp("ask_human", { purpose: "画面の流れを試すため", task_id: task.id, question: "どちらで出しますか\n1. **窓口**で出す\n2. 郵送する", options: ["窓口", "郵送"] });
 check("the AI asked", !asked.error, JSON.stringify(asked).slice(0, 120));
 await p.reload();
 const q = p.locator(".detail-question .question-text").first();
@@ -132,7 +132,7 @@ const human = async (method, path, data) =>
 const { task: t2 } = await human("POST", "/api/tasks", { title: "MD806 続けての依頼の書式", status: "todo", assigneeType: "ai" });
 await mcp("claim_task", { task_id: t2.id });
 await mcp("update_task", { id: t2.id, status: "doing" });
-const done = await mcp("complete_task", { id: t2.id, report: "何の話か: 試しの報告です。\n\nあなたの分は、ありません。" });
+const done = await mcp("complete_task", { purpose: "画面の流れを試すため", id: t2.id, report: "何の話か: 試しの報告です。\n\nあなたの分は、ありません。" });
 check("the AI reported", !done.error, JSON.stringify(done).slice(0, 120));
 const rej = await human("POST", `/api/review/${t2.id}`, { action: "reject", reason: "1. test\n- [ ] test" });
 check("the human asked to continue", !rej.error, JSON.stringify(rej).slice(0, 120));
