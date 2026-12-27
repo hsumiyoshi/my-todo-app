@@ -23,7 +23,8 @@ const setMeta = (key: string, value: string) =>
   getDb().run(sql`INSERT INTO meta (key, value) VALUES (${key}, ${value}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
 const dropMeta = (key: string) => getDb().run(sql`DELETE FROM meta WHERE key = ${key}`);
 
-export const nightOn = (): boolean => meta(META_OFF) !== "1";
+/** 環境変数 NIGHT_HOLD=off は、試験のための物。流す時刻で結果が変わらないようにする(tests/setup.ts) */
+export const nightOn = (): boolean => process.env.NIGHT_HOLD !== "off" && meta(META_OFF) !== "1";
 export const setNightOn = (on: boolean): void => void (on ? dropMeta(META_OFF) : setMeta(META_OFF, "1"));
 
 /** その夜を、人間が「今夜は続ける」にしているか */

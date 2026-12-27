@@ -23,6 +23,7 @@ import { flushDuePushes, keepGoingTonight, nextTimerMs, notifyHuman, pendingPush
 import type { PushPayload } from "../lib/push";
 import { GET as nightGet, POST as nightPost } from "../app/api/night/route";
 
+delete process.env.NIGHT_HOLD;
 const MIN = 60_000;
 const AI = "ai:claude-code:haruki";
 /** その日の、その時刻(サーバーの時刻) */
