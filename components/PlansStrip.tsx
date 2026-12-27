@@ -339,7 +339,7 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
       </button>
       {/* テーマごとに、計画の目的・切り方・計画に入っていないタスクを見る(#736) */}
       <Link href="/themes" className="link-btn plans-strip-themes">
-        テーマで見る
+        頭の地図で見る
       </Link>
       {open && (
         <ul className="plans-list">

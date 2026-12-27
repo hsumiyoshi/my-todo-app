@@ -63,18 +63,18 @@ test("表示: 説明・コメントの中の番号がボタンになる。太字
       text: "本線は **タスク#616** です。次は #617。\n- 予備は #602\n\n| 段 | 番号 |\n|---|---|\n| 1 | #618 |\n\n`#999` と PR #129 と ## は番号にしない\n\n```\n#777\n```",
     })
   );
-  const linked = [...html.matchAll(/<button[^>]*class="task-ref"[^>]*>#(\d+)<\/button>/g)].map((m) => Number(m[1]));
+  const linked = [...html.matchAll(/<span[^>]*class="task-ref"[^>]*>#(\d+)<\/span>/g)].map((m) => Number(m[1]));
   assert.deepEqual(linked, [616, 617, 602, 618]);
-  assert.match(html, /<strong>タスク<button[^>]*class="task-ref"/, "太字の中の番号");
-  assert.match(html, /<\/strong> です。次は <button/, "太字の後ろの文も、順のまま出る(太字の中を読んだ後に、外側の読みが狂わない)");
+  assert.match(html, /<strong>タスク<span[^>]*class="task-ref"/, "太字の中の番号");
+  assert.match(html, /<\/strong> です。次は <span role="button"/, "太字の後ろの文も、順のまま出る(太字の中を読んだ後に、外側の読みが狂わない)");
   assert.match(html, /<code>#999<\/code>/);
   assert.match(html, /PR #129 と ## は番号にしない/);
-  assert.match(html, /aria-label="タスク #616 を開く"/);
+  assert.match(html, /aria-label="タスク #616の中身を見る"/);
 });
 
 test("表示: 飾りの無い文(質問の文)は、番号だけをボタンにして、ほかはそのまま出す", () => {
   const html = renderToStaticMarkup(React.createElement(TextWithTaskRefs, { text: "タスク#603 も **同じ形** で訊きます\n- 2行目 #5" }));
-  assert.equal(html.replace(/<button[^>]*>(#\d+)<\/button>/g, "[$1]"), "タスク[#603] も **同じ形** で訊きます\n- 2行目 [#5]");
+  assert.equal(html.replace(/<span role="button"[^>]*>(#\d+)<\/span>/g, "[$1]"), "タスク[#603] も **同じ形** で訊きます\n- 2行目 [#5]");
 });
 
 test("戻る: 番号から開くと、元のタスクを覚える。ふつうに開き直すと、覚えを消す", () => {

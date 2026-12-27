@@ -94,9 +94,9 @@ test("画面: 番号はリンクになり、横に短い題名が出る。文に
   const html = renderToStaticMarkup(
     React.createElement(TextWithTaskRefs, { text: "#12 を先に。#13「十三の題名」は後。#14 も見る", refs })
   );
-  assert.match(html, /<button[^>]*class="task-ref"[^>]*>#12<span class="task-ref-title">「あ{20}…」<\/span><\/button>/, "番号と題名を一緒に押せる");
-  assert.match(html, /<button[^>]*class="task-ref"[^>]*>#13<\/button>「十三の題名」/, "文に題名があれば重ねない");
-  assert.match(html, /<button[^>]*class="task-ref"[^>]*>#14<\/button>/, "題名の無い番号もリンクにする");
+  assert.match(html, /<span[^>]*class="task-ref"[^>]*>#12<span class="task-ref-title">「あ{20}…」<\/span><\/span>/, "番号と題名を一緒に押せる");
+  assert.match(html, /<span[^>]*class="task-ref"[^>]*>#13<\/span>「十三の題名」/, "文に題名があれば重ねない");
+  assert.match(html, /<span[^>]*class="task-ref"[^>]*>#14<\/span>/, "題名の無い番号もリンクにする");
   assert.equal((html.match(/task-ref-title/g) ?? []).length, 1);
   const plain = renderToStaticMarkup(React.createElement(TextWithTaskRefs, { text: "#12 を先に" }));
   assert.doesNotMatch(plain, /task-ref-title/, "refs が無い所(ほかの画面)は今までどおり");

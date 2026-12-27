@@ -14183,13 +14183,16 @@ body {
   line-height: inherit;
   cursor: pointer;
   text-decoration: none;
+  /* 行をまたいでも、どの行にも札の色と角を付ける(#1753) */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .task-ref:hover {
   text-decoration: underline;
 }
-.task-ref:disabled {
-  opacity: 0.6;
-  cursor: progress;
+.task-ref:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 /* 番号から開いたタスクから、元のタスクへ帰るボタン。前へ/次へと並べ、少し間を空ける */
 .modal-back {
@@ -15505,35 +15508,172 @@ button.rail-block:hover {
 }
 .theme-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  align-items: start;
   gap: 12px;
 }
 .theme-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-left: 4px solid var(--frame-c, var(--border-strong));
   border-radius: 10px;
   background: var(--surface);
+}
+.theme-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   color: var(--text);
   text-decoration: none;
 }
-.theme-card:hover {
-  border-color: var(--border-strong);
-  border-left-color: var(--frame-c, var(--border-strong));
+.theme-card-head:hover .theme-card-name {
+  text-decoration: underline;
 }
 .theme-card-name {
   font-size: var(--fs-xl);
   font-weight: 700;
 }
-.theme-card-counts,
-.theme-card-next {
-  font-size: var(--fs-sm);
+/* 頭の地図(#1744)。テーマの下に、計画を縦に並べる。畳んだ行だけで「次に決まれば進む事」まで読める */
+.map-sum {
+  margin: 0 0 12px;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+.map-branches {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.map-branch {
+  border-top: 1px solid var(--border);
+}
+.map-branch-head {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.map-branch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.map-branch-name {
+  flex: 1 1 60%;
+  min-width: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.map-branch-next {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-md);
+  line-height: 1.5;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+.map-tags {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.map-tag {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.map-tag.you {
+  border-color: var(--me-text);
+  background: var(--me-bg);
+  color: var(--me-text);
+}
+.map-tag.ai {
+  color: var(--ai-text);
+}
+.map-tag.stuck {
+  border-color: var(--danger);
+  color: var(--danger-strong);
+}
+.map-branch-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 0 14px;
+}
+.map-stuck,
+.map-link,
+.map-done {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.map-done,
+.map-link {
+  color: var(--text-2);
+}
+.map-leaves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.map-leaf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px dashed var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.map-leaf-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-leaf-no {
+  color: var(--accent);
+}
+.map-next-open {
+  min-height: 44px;
+  padding-inline: 0;
+}
+.map-singles-yours {
+  margin-left: 4px;
+  color: var(--me-text);
+}
+.map-singles {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: -8px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-md);
+  color: var(--accent);
+  text-decoration: none;
 }
 .theme-meter {
   display: flex;
@@ -15544,6 +15684,7 @@ button.rail-block:hover {
   font-variant-numeric: tabular-nums;
 }
 .theme-meter-track {
+  display: block;
   flex: 1;
   max-width: 200px;
   height: 6px;
@@ -15552,6 +15693,7 @@ button.rail-block:hover {
   overflow: hidden;
 }
 .theme-meter-fill {
+  display: block;
   height: 100%;
   border-radius: 3px;
   background: var(--frame-c, var(--accent));
@@ -18472,7 +18614,121 @@ span.three-title {
 /* ===== #1429: 秘書からの質問の中のタスクの番号に添える、短い題名。番号と一緒に押せる ===== */
 .task-ref-title {
   font-weight: 400;
+  color: var(--text);
+}
+/* 番号に添える状態(#1753)。色だけに頼らず、いつも言葉で出す */
+.task-ref-state {
+  font-size: var(--fs-xs);
+  font-weight: 600;
   color: var(--text-2);
+  white-space: nowrap;
+}
+.task-ref-state.you {
+  color: var(--me-text);
+}
+.task-ref-state.ai {
+  color: var(--ai-text);
+}
+
+/* 番号を押した時の小さな窓(#1753)。タスクの窓(100)と返事の欄より上、失敗の知らせ(125)より下 */
+.ref-peek-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 118;
+}
+.ref-peek {
+  position: absolute;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: 60vh;
+  max-height: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+}
+.ref-peek:focus {
+  outline: none;
+}
+.ref-peek.sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-width: none;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 16px 16px 0 0;
+}
+.ref-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ref-peek-no {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.ref-peek-close {
+  width: 44px;
+  height: 44px;
+  margin: -6px -12px -6px auto;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-xl);
+  cursor: pointer;
+}
+.ref-peek-title {
+  margin: 0 0 10px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ref-peek-note {
+  margin: 8px 0;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.ref-peek-open {
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+}
+/* 思い出すための3行(#1744・#1753) */
+.gist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.gist dt {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.gist dd {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.gist dd.none {
+  color: var(--text-2);
+}
+.gist-old {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--warning-text);
+}
+.gist-day {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
 /* ---- 秘書の案と違う返事に添える一言の訳(#1439)。どの画面で返事をしても、画面の上に出す ---- */
@@ -19378,13 +19634,20 @@ button.attention-strip-item {
   text-underline-offset: 3px;
 }
 .decisions.held {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
+  box-sizing: border-box;
   border-radius: 8px;
   background: var(--accent-soft);
+}
+.decisions-held-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px;
+}
+.decisions.held.flip .decisions-held-row {
+  flex-direction: row-reverse;
 }
 .decisions-held-text {
   min-width: 0;

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
 import { FRAME_COLORS } from "./FrameCard";
+import MindMap from "./MindMap";
 import { fmtShort } from "./dates";
 import type { ThemePlan, ThemeSummary, SingleTask } from "@/lib/themes";
 import { NOTE_FIELDS, NOTE_LABELS, noteMax, planDisplayName, type NoteField } from "@/lib/planNoteFields";
@@ -14,7 +15,7 @@ import { dayOf, goalWeekOf } from "@/lib/todayThree";
  * テーマのページ(#736)。テーマごとに、走っている計画(段の並び・進み具合・次の段・メモ)と、
  * 計画に入っていないタスクをまとめて見る。人間は「どういう計画でタスクを切るか・切っているかを、
  * テーマ単体の切り口で整理・閲覧できる場所がない」と書いた。各タスクには番号とリンクを付ける(人間の注文)。
- * theme が無い時は一覧、ある時はそのテーマの1枚
+ * theme が無い時は頭の地図(#1744。MindMap)、ある時はそのテーマの1枚
  */
 
 interface Data {
@@ -143,38 +144,6 @@ const planName = (p: ThemePlan) => planDisplayName(p, p.note);
 /** 名前の欄がある時の、段の題名での呼び方(【目利き】など)。名前と段を結び付けるために、薄く添える */
 const origName = (p: ThemePlan) => (p.note?.name ? (p.kind === "label" ? `【${p.title}】` : p.title) : null);
 const isDone = (status: string) => status === "done" || status === "archived";
-
-/** テーマの一覧 */
-function ThemeList({ data, goals }: { data: Data; goals: Goals | null }) {
-  return (
-    <div className="theme-list">
-      {data.themes.map((t) => {
-        const next = t.plans.find((p) => p.next);
-        return (
-          <Link key={slug(t)} href={`/themes/${slug(t)}`} className={`theme-card ${colorOf(data, t.id)}`}>
-            <span className="theme-card-name">{t.name}</span>
-            <span className="theme-card-counts">
-              走っている計画 {t.plans.length} ・ 計画に入っていないタスク {t.singles.length}
-            </span>
-            {goals && t.id && (
-              <span className="theme-card-goals">
-                <span>今年: {goals.year.get(t.id) ?? "まだ書いていません"}</span>
-                <span>今週: {goals.week.get(t.id) ?? "まだ選んでいません"}</span>
-              </span>
-            )}
-            {t.total > 0 && <Meter done={t.done} total={t.total} />}
-            {next?.next && (
-              <span className="theme-card-next">
-                次 {planName(next)} {next.next.seq !== null ? `#${next.next.seq} ` : ""}
-                {next.next.title}
-              </span>
-            )}
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
 
 /** 計画のメモの1欄。押すと1行の入力になる */
 function NoteLine({ plan, field, onSaved }: { plan: ThemePlan; field: NoteField; onSaved: () => void }) {
@@ -421,7 +390,7 @@ function ThemePage({ data, theme, goals, reload }: { data: Data; theme: ThemeSum
     <div className={`theme-page ${colorOf(data, theme.id)}`}>
       <div className="theme-page-head">
         <Link href="/themes" className="link-btn">
-          ‹ テーマの一覧
+          ‹ 頭の地図
         </Link>
         <h2 className="theme-page-name">{theme.name}</h2>
         {theme.total > 0 && <Meter done={theme.done} total={theme.total} />}
@@ -452,14 +421,21 @@ function ThemePage({ data, theme, goals, reload }: { data: Data; theme: ThemeSum
   );
 }
 
-export default function ThemesView({ theme }: { theme?: string }) {
+/** テーマの1枚。読み込みは、この画面を開いた時だけ(一覧は、頭の地図が自分で読む) */
+function OneTheme({ theme, goals }: { theme: string; goals: Goals | null }) {
   const { data, failed, reload } = useThemes();
+  if (!data) return <p className="theme-empty">{failed ? "読み込めませんでした。接続を確かめてください" : "読み込み中…"}</p>;
+  const current = data.themes.find((t) => slug(t) === theme);
+  if (!current) return <p className="theme-empty">そのテーマはありません</p>;
+  return <ThemePage data={data} theme={current} goals={goals} reload={reload} />;
+}
+
+export default function ThemesView({ theme }: { theme?: string }) {
   const goals = useGoals();
-  const current = data && theme ? data.themes.find((t) => slug(t) === theme) : undefined;
   return (
     <div className="themes-view">
       <div className="page-header">
-        <h1 className="view-title">テーマ</h1>
+        <h1 className="view-title">{theme ? "テーマ" : "頭の地図"}</h1>
         <div className="header-tools">
           {/* テーマの名前・ルール・週の枠を決める画面(#751 の A で「テーマの枠」から呼び直した) */}
           <Link href="/frames" className="header-link theme-settings-link">
@@ -467,10 +443,7 @@ export default function ThemesView({ theme }: { theme?: string }) {
           </Link>
         </div>
       </div>
-      {!data && <p className="theme-empty">{failed ? "読み込めませんでした。接続を確かめてください" : "読み込み中…"}</p>}
-      {data && !theme && <ThemeList data={data} goals={goals} />}
-      {data && theme && !current && <p className="theme-empty">そのテーマはありません</p>}
-      {data && current && <ThemePage data={data} theme={current} goals={goals} reload={reload} />}
+      {theme ? <OneTheme theme={theme} goals={goals} /> : <MindMap goals={goals} />}
     </div>
   );
 }

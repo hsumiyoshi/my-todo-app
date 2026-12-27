@@ -1,47 +1,60 @@
 "use client";
 
 // React を名前で読み込む(単体テストは JSX を React.createElement に直して動かす。CommentBody と同じ)
-import React, { useState } from "react";
-import { fetchWithTimeout, openTask, showToast } from "./taskActions";
-
-/** 番号から引いた ID の覚え(同じ番号を何度も引かない)。タスクの ID は変わらない */
-const idBySeq = new Map<number, string>();
+import React from "react";
+import type { RefInfo } from "@/lib/refState";
+import { REF_TITLE_SHORT, REF_TITLE_SHOW, shortRefTitle, thisTitleNear, titleWrittenNear } from "@/lib/taskRefs";
+import { openRefPeek } from "./RefPeekHost";
+import { useTaskRef } from "./refStore";
 
 /**
- * 文の中のタスクの番号(#633)。押すと、そのタスクを今の画面の上に開く。
- * 詳細の中で押した時は、元のタスクへ「戻る」で帰れる(openTask の stack)
+ * 文の中のタスクの番号(#633)。今の題名と状態を添える(#1753)。番号だけでは、人間は中身を思い出せないため。
+ * 押すと、今の画面を離れずに、小さな窓で中身を見せる(RefPeekHost)。タスクは、その窓から開く。
+ * - 前後の文に題名が書いてあれば、重ねて出さない。同じ文の2回目からと、表の中は、番号だけ(bare)
+ * - 番号の多い行では、題名を短く切る(short)
+ * - 文の中で行をまたぐので、button でなく span で出す。button は、中の文を文字の並びとして折り返せない(1つの箱になり、中央に寄る)
  */
-export default function TaskRefLink({ seq, id, children }: { seq: number; id?: string; children?: React.ReactNode }) {
-  const [busy, setBusy] = useState(false);
-  // 返事に ID が添えてあれば(#1429)、押した時に番号から引き直さない
-  if (id && !idBySeq.has(seq)) idBySeq.set(seq, id);
-  const open = async (e: React.MouseEvent) => {
-    // 説明の欄は押すと編集に入る。番号を押した時は、編集に入らず開く
+export interface TaskRefProps {
+  seq: number;
+  /** 返事に添えてあった題名(#1429)。引けるまでの間に出す */
+  title?: string;
+  before?: string;
+  after?: string;
+  bare?: boolean;
+  short?: boolean;
+}
+
+export default function TaskRefLink(props: TaskRefProps) {
+  return <TaskRefView {...props} info={useTaskRef(props.seq)} />;
+}
+
+/** 見た目だけ。info は、まだ引いていなければ undefined、無い番号は null */
+export function TaskRefView({ seq, title: given, before = "", after = "", bare = false, short = false, info }: TaskRefProps & { info: RefInfo | null | undefined }) {
+  // 無い番号(消したタスク・ほかの物の番号)は、押しても何も見られないので、ただの文字にする
+  if (info === null) return <>#{seq}</>;
+  const title = info?.title ?? given;
+  const show = !bare && !!title && !titleWrittenNear(before, after) && !thisTitleNear(title, before, after);
+  const name = `タスク #${seq}${title ? `「${title}」` : ""}${info ? `(${info.label})` : ""}の中身を見る`;
+  // 説明の欄は押すと編集に入る。番号を押した時は、編集に入らず窓を出す
+  const open = (e: React.SyntheticEvent<HTMLElement>) => {
     e.stopPropagation();
     e.preventDefault();
-    if (busy) return;
-    const known = idBySeq.get(seq);
-    if (known) return openTask(known, undefined, undefined, { stack: true });
-    setBusy(true);
-    try {
-      const res = await fetchWithTimeout(`/api/tasks/ref?n=${seq}`);
-      if (res.status === 404) {
-        showToast({ text: `#${seq} のタスクは見つかりません(削除されたか、タスクの番号ではありません)`, tone: "error" });
-        return;
-      }
-      if (!res.ok) throw new Error(String(res.status));
-      const d = (await res.json()) as { id: string };
-      idBySeq.set(seq, d.id);
-      openTask(d.id, undefined, undefined, { stack: true });
-    } catch {
-      showToast({ text: `#${seq} を開けませんでした。電波の良い所で、もう一度押してください`, tone: "error" });
-    } finally {
-      setBusy(false);
-    }
+    openRefPeek(seq, e.currentTarget);
   };
   return (
-    <button type="button" className="task-ref" onClick={open} title={`タスク #${seq} を開く`} aria-label={`タスク #${seq} を開く`} disabled={busy}>
-      {children ?? `#${seq}`}
-    </button>
+    <span
+      role="button"
+      tabIndex={0}
+      className="task-ref"
+      onClick={open}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && open(e)}
+      title={name}
+      aria-label={name}
+      aria-haspopup="dialog"
+    >
+      #{seq}
+      {show && <span className="task-ref-title">「{shortRefTitle(title, short ? REF_TITLE_SHORT : REF_TITLE_SHOW)}」</span>}
+      {show && info && <span className={`task-ref-state ${info.tone}`}>({info.label})</span>}
+    </span>
   );
 }

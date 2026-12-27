@@ -140,18 +140,21 @@ test("まとめて完了にする: 報告待ちも、ふつうの物も閉じ、
   assert.ok(getTask(waiting.id)!.reportedAt && !getTask(waiting.id)!.reviewedAt, "報告待ちに戻る");
 });
 
-test("新しい報告を出すと、前の報告の案は使えない", () => {
+test("新しい報告を出すと、前の題名の案は消える。合流した元のタスクは、書き忘れても引き継ぎ、空の並びでやめる", () => {
   const t = byHuman("棚を買う");
   const old = byHuman("棚の幅を測る");
   report(t.id, { title_idea: "棚の色を選ぶ", merged_from: [old.seq] });
   reviewTask(t.id, "reject", "続けて", "human");
   report(t.id, {});
-  assert.equal(tidyView(getTask(t.id)!), null);
+  assert.deepEqual(tidyView(getTask(t.id)!), { titleIdea: null, merged: [{ id: old.id, seq: old.seq, title: old.title }] });
   assert.throws(() => applyTitleIdea(t.id, "棚の色を選ぶ", "human"), /新しくなっています/);
+  reviewTask(t.id, "reject", "続けて", "human");
+  report(t.id, { merged_from: [] });
+  assert.equal(tidyView(getTask(t.id)!), null);
   assert.throws(() => closeMerged(t.id, [old.id], "human"), /新しくなっています/);
 });
 
-test("出す所: 選ぶ前は両方。先に完了にした後は、開いている元のタスクだけ。続けて頼んだ後は出さない", () => {
+test("出す所: 選ぶ前は両方。返した後は、開いている元のタスクだけ", () => {
   const t = byHuman("棚を買う");
   const old = byHuman("棚の幅を測る");
   assert.equal(tidyForTask(getTask(t.id)!), null);
@@ -166,7 +169,14 @@ test("出す所: 選ぶ前は両方。先に完了にした後は、開いてい
   const u = byHuman("机を買う");
   report(u.id, { title_idea: "机の幅を決める" });
   reviewTask(u.id, "reject", "続けて", "human");
-  assert.equal(tidyForTask(getTask(u.id)!), null);
+  assert.equal(tidyForTask(getTask(u.id)!), null, "題名の案は、返した後は出さない");
+  const v = byHuman("机を買う");
+  const src = byHuman("机の幅を測る");
+  report(v.id, { merged_from: [src.seq] });
+  reviewTask(v.id, "takeover", undefined, "human");
+  assert.deepEqual(tidyForTask(getTask(v.id)!)?.merged.map((m) => m.id), [src.id], "自分で続けても、元のタスクを閉じる所は残る");
+  updateTask(v.id, { status: "archived" }, "human");
+  assert.equal(tidyForTask(getTask(v.id)!), null);
 });
 
 test("API: 人間だけが使える。タスクの GET に付き、AI の PATCH の報告でも受ける", async () => {

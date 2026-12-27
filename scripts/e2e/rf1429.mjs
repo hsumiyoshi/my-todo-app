@@ -58,12 +58,13 @@ try {
   await ask.waitFor({ timeout: 8000 });
   const link = ask.locator(".ai-chat-ask-text .task-ref");
   check("1. 質問の文の番号がリンクになる", (await link.count()) === 1);
-  check("1. 番号の横に題名", (await textOf(link)) === `#${t1.seq}「RF1429 窓で開くタスク」`, await textOf(link));
+  check("1. 番号の横に題名", (await textOf(link)).startsWith(`#${t1.seq}「RF1429 窓で開くタスク」`), await textOf(link));
   const whyLink = ask.locator(".ai-chat-ask-why .task-ref");
   check("1. 聞く訳の番号もリンクになる", (await textOf(whyLink)) === `#${t2.seq}`, await textOf(whyLink));
   check("1. 文に題名がある番号には、題名を重ねない", (await whyLink.locator(".task-ref-title").count()) === 0 && (await textOf(ask.locator(".ai-chat-ask-why"))).includes("「RF1429 題名を書いた方」と重なるため"));
   await ask.screenshot({ path: `${SP}/rf1429-ask-PC.png` });
   await link.click();
+  await p.locator(".ref-peek-open").click();
   await p.locator(".task-modal .title-input").waitFor({ timeout: 8000 });
   check("1. 押すと、そのタスクの詳細が開く", (await p.locator(".task-modal .title-input").inputValue()) === "RF1429 窓で開くタスク");
   await p.locator(".task-modal .modal-close").click();
@@ -91,6 +92,7 @@ try {
   check("2. スマホの窓は横に動かない", (await noOverflow(m)) <= 0, String(await noOverflow(m)));
   await m.screenshot({ path: `${SP}/rf1429-ask-phone.png` });
   await mLink.tap();
+  await m.locator(".ref-peek-open").tap();
   await m.locator(".task-modal .title-input").waitFor({ timeout: 8000 });
   check("2. スマホでも押すと、そのタスクの詳細が開く", (await m.locator(".task-modal .title-input").inputValue()) === "RF1429 窓で開くタスク");
   await phone.close();

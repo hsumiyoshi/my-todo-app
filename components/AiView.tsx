@@ -32,7 +32,7 @@ import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks, type 
 import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
-import DecisionPicks, { PurposeLine, type DecisionSend } from "./DecisionPicks";
+import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import { shortReply, type Decision } from "@/lib/reportDecisions";
 import { HumanOnlyLine } from "./HumanOnly";
 import { useSecretaryName } from "./secretaryName";
@@ -58,6 +58,8 @@ interface FeedMessage {
   };
   /** 報告に付いた「決める事」と選択肢(#1625) */
   decisions?: Decision[];
+  /** 報告に書いた「最後に決まった事」(#1744) */
+  decided?: string;
 }
 type Phase = "ask" | "review" | "replied" | "released" | "waiting" | "ai" | "later" | "done" | "yours" | "aside";
 /** 「あとで」にしまえる番(#998。lib/aiFeed.ts の ASIDE_FROM と同じ)。ほかの欄は、元からたたんである */
@@ -995,6 +997,7 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
           元の #{originTask.seq} を開く
         </button>
       )}
+      <DecidedLine text={m.decided} />
       {/* たたんだ本文は、どこを押しても開く(小さな「続きを読む」を毎回狙わせていた。#273) */}
       <div
         className={`ai-msg-body${folded ? " clamp" : ""}`}
@@ -1195,7 +1198,7 @@ function Thread({
   };
   // 報告の「決める事」を押して返す(#1625)。文はサーバーが報告の選択肢から作る
   const sendPicks = (s: DecisionSend) =>
-    void run(
+    run(
       () => call(`/api/review/${task.id}`, "POST", { action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving),
       `#${task.seq} に「${shortReply(s.picks)}」で返しました`
     );
@@ -1402,7 +1405,7 @@ function Thread({
             // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
             <>
             <ReportTidy key={`tidy-${lastReport?.key}`} taskId={task.id} title={task.title} tidy={t.tidy ?? null} onChanged={onDone} />
-            {lastReport?.decisions && <DecisionPicks key={lastReport.key} decisions={lastReport.decisions} draft={t.draft} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
+            {lastReport?.decisions && <DecisionPicks key={lastReport.key} task={task} decisions={lastReport.decisions} draft={t.draft} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
             {!pickHeld && (
             <>
             {t.draft?.kind === "report" && !t.draft.picks && (

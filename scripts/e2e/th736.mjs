@@ -78,18 +78,18 @@ try {
   const bad = await mcp("set_plan_note", { plan: `#${single.seq}`, purpose: "x" });
   check("mcp: a plain task is not a plan", /サブタスクを持つ親でも/.test(bad.error ?? ""), bad.error);
 
-  // 1. 左のメニューの「テーマ」から一覧へ。テーマごとのカード
+  // 1. 左のメニューの「頭の地図」(#1744。前は「テーマ」)から一覧へ。テーマごとのカード
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(`${B}/`);
-  await p.locator(".sidebar a.nav-item", { hasText: "テーマ" }).click();
+  await p.locator(".sidebar a.nav-item", { hasText: "頭の地図" }).click();
   await p.waitForURL(/\/themes$/, { timeout: 10_000 });
   const robotCard = p.locator(".theme-card", { hasText: "TH736ロボ" });
   await robotCard.waitFor({ timeout: 10_000 });
-  check("list: the menu entry is marked active", (await p.locator(".sidebar a.nav-item.active", { hasText: "テーマ" }).count()) === 1);
+  check("list: the menu entry is marked active", (await p.locator(".sidebar a.nav-item.active", { hasText: "頭の地図" }).count()) === 1);
   check("list: one card per theme", (await p.locator(".theme-card").count()) >= 2, String(await p.locator(".theme-card").count()));
   const robotText = (await robotCard.textContent()) ?? "";
-  check("list: the card counts running plans and tasks outside plans", robotText.includes("走っている計画 1") && robotText.includes("計画に入っていないタスク 1"), robotText);
+  check("list: the card counts running plans and tasks outside plans", (await robotCard.locator(".map-branch").count()) === 1 && robotText.includes("計画に入っていないタスク 1件"), robotText);
   check("list: the card shows progress", robotText.includes("済み 1 / 3"), robotText);
   check("list: the card shows the next step with its number", robotText.includes(`#${steps[1].seq}`) && robotText.includes("TH736 組む"), robotText);
   check("list: the card has the theme color", /frame-c\d/.test((await robotCard.getAttribute("class")) ?? ""));
@@ -103,7 +103,7 @@ try {
   await p.screenshot({ path: `${SP}/th736-list.png` });
 
   // 2. テーマのページ。計画は畳んだ形で、目的・進み具合・次の段
-  await robotCard.click();
+  await robotCard.locator(".theme-card-head").click();
   await p.waitForURL(/\/themes\/th-robot$/, { timeout: 10_000 });
   const plan = p.locator(".theme-plan", { hasText: "TH736 腕の試作" });
   await plan.waitFor({ timeout: 10_000 });
@@ -180,9 +180,9 @@ try {
   await p.locator(".modal-head").waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
 
   // 7. 計画名のルールで入るテーマ。AI の書いた「終わりの形」が出る
-  await p.locator(".theme-page-head .link-btn", { hasText: "テーマの一覧" }).click();
+  await p.locator(".theme-page-head .link-btn", { hasText: "頭の地図" }).click();
   await p.waitForURL(/\/themes$/, { timeout: 10_000 });
-  await p.locator(".theme-card", { hasText: "TH736家" }).click();
+  await p.locator(".theme-card", { hasText: "TH736家" }).locator(".theme-card-head").click();
   await p.waitForURL(/\/themes\/th-home$/, { timeout: 10_000 });
   const homePlan = p.locator(".theme-plan", { hasText: "【TH736片付け】" });
   await homePlan.waitFor({ timeout: 10_000 });
@@ -198,22 +198,22 @@ try {
   await p.locator(".theme-empty", { hasText: "そのテーマはありません" }).waitFor({ timeout: 10_000 }).catch(() => {});
   check("unknown theme says it does not exist", (await p.locator(".theme-empty", { hasText: "そのテーマはありません" }).count()) === 1);
 
-  // 9. ホームの目標の欄(走っている計画を入れた。#1483 の D)から「テーマで見る」
+  // 9. ホームの目標の欄(走っている計画を入れた。#1483 の D)から「頭の地図で見る」
   await p.goto(`${B}/`);
   await p.locator(".plans-strip-themes").first().click();
   await p.waitForURL(/\/themes$/, { timeout: 10_000 }).catch(() => {});
-  check("home: 'テーマで見る' opens the theme list", p.url().endsWith("/themes"), p.url());
+  check("home: '頭の地図で見る' opens the map", p.url().endsWith("/themes"), p.url());
 
-  // 10. スマホの幅: メニューのシートに「テーマ」。テーマのページは横にはみ出さない
+  // 10. スマホの幅: メニューのシートに「頭の地図」。テーマのページは横にはみ出さない
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo", isMobile: true, hasTouch: true });
   await phone.addCookies(await ctx.cookies());
   const q = await phone.newPage();
   q.on("pageerror", (e) => errors.push(String(e)));
   await q.goto(`${B}/`);
   await q.getByRole("button", { name: /^メニュー/ }).click();
-  await q.locator(".sheet-item", { hasText: "テーマ" }).click();
+  await q.locator(".sheet-item", { hasText: "頭の地図" }).click();
   await q.waitForURL(/\/themes$/, { timeout: 10_000 }).catch(() => {});
-  check("phone: the menu sheet has テーマ", q.url().endsWith("/themes"), q.url());
+  check("phone: the menu sheet has 頭の地図", q.url().endsWith("/themes"), q.url());
   await q.goto(`${B}/themes/th-robot`);
   const qPlan = q.locator(".theme-plan", { hasText: "TH736 腕の試作" });
   await qPlan.waitFor({ timeout: 10_000 });

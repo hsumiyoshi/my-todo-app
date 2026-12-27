@@ -169,6 +169,24 @@ export function parsePurpose(input: unknown): { purpose: string | undefined } | 
   return { purpose };
 }
 
+/** 「最後に決まった事」の1行の長さ(#1744)。頭の地図と、番号の小さな窓に出す */
+export const DECIDED_MAX = 60;
+
+/** 返事をもらったが、決まった事は増えていない時に、AI が decided に書く言葉。前に決まった事を残す */
+export const DECIDED_NONE = "なし";
+
+/** 報告に書いた「最後に決まった事」。無い・「なし」なら null */
+export const readDecided = (v: unknown): string | null => (typeof v === "string" && v && v !== DECIDED_NONE ? v : null);
+
+/** 「最後に決まった事」の1行を確かめる(#1744)。渡していない時は undefined */
+export function parseDecided(input: unknown): { decided: string | undefined } | { error: string } {
+  if (input === undefined || input === null) return { decided: undefined };
+  const decided = line(input);
+  if (!decided) return { error: "decided は、最後に決まった事を1行で書いてください" };
+  if (decided.length > DECIDED_MAX) return { error: `decided は${DECIDED_MAX}字までです(今は${decided.length}字)` };
+  return { decided };
+}
+
 /** 押した物が、その決める事に合うか */
 export function validPick(d: Decision, p: unknown): p is Pick {
   if (!p || typeof p !== "object") return false;
@@ -237,6 +255,15 @@ export function replyInWords(text: string): string {
     });
   const note = text.slice(0, at).trim().split("\n").slice(1).join(" ").trim();
   return [...words, ...(note ? [note] : [])].join(" ");
+}
+
+/** 押して返した文のうち、選んだ選択肢の文だけ(#1753)。聞き返しと「あとで」は、まだ決まっていないので入れない */
+export function chosenWords(text: string): string[] {
+  if (!isTapped(text)) return [];
+  return text
+    .slice(text.indexOf(`\n${LEGEND_HEAD}\n`) + LEGEND_HEAD.length + 2)
+    .split("\n")
+    .flatMap((l) => /^\d+\. .*? → [アイウエ]「(.+)」で進める/.exec(l)?.[1] ?? []);
 }
 
 /**

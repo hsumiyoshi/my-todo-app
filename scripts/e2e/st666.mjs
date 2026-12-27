@@ -120,10 +120,11 @@ for (const [tag, viewport, extra] of [["pc", { width: 1440, height: 900 }, {}], 
   const steps = p.locator(".task-modal .task-steps");
   check(`${tag}: the steps block is shown once`, (await steps.count()) === 1);
   check(`${tag}: the block is labelled`, (await steps.locator(".task-steps-label").textContent()) === "手順" && (await steps.getAttribute("aria-label")) === "手順");
+  await steps.locator(".task-ref-title").waitFor({ timeout: 10_000 }).catch(() => {});
   const items = await steps.locator("ol > li").allTextContents();
-  check(`${tag}: each step is one numbered line, in order`, JSON.stringify(items) === JSON.stringify([WANT[0], WANT[1], `値段は タスク#${other.seq} で決める`, WANT[3]]), JSON.stringify(items));
+  check(`${tag}: each step is one numbered line, in order`, JSON.stringify(items) === JSON.stringify([WANT[0], WANT[1], `値段は タスク#${other.seq}「ST666 値段を決める」(あなたがやる) で決める`, WANT[3]]), JSON.stringify(items));
   check(`${tag}: the list numbers its lines`, (await steps.locator("ol").evaluate((el) => getComputedStyle(el.querySelector("li")).listStyleType)) === "decimal");
-  check(`${tag}: a task number inside a step is a link`, JSON.stringify(await steps.locator(".task-ref").allTextContents()) === JSON.stringify([`#${other.seq}`]));
+  check(`${tag}: a task number inside a step is a link`, JSON.stringify(await steps.locator(".task-ref").allTextContents()) === JSON.stringify([`#${other.seq}「ST666 値段を決める」(あなたがやる)`]));
   const titleBox = await boxOf(p, ".task-modal .title-input");
   const stepsBox = await steps.boundingBox();
   const descBox = await boxOf(p, ".task-modal .desc-render");
@@ -145,6 +146,7 @@ for (const [tag, viewport, extra] of [["pc", { width: 1440, height: 900 }, {}], 
   await p.screenshot({ path: `${SP}/st666-${tag}.png` });
   // 番号を押すと、そのタスクが開く(編集には入らない)
   await steps.locator(".task-ref").click();
+  await p.locator(".ref-peek-open").click();
   await p.locator(".modal-back").waitFor({ timeout: 5000 }).catch(() => {});
   check(`${tag}: pressing the number opens that task`, (await p.locator(".task-modal .title-input").inputValue()) === "ST666 値段を決める", await p.locator(".task-modal .title-input").inputValue());
   check(`${tag}: the opened task shows its own steps`, JSON.stringify(await p.locator(".task-modal .task-steps ol > li").allTextContents()) === JSON.stringify(["候補の値段を3つ書き出す"]));

@@ -157,9 +157,13 @@ check("pc: previous goes back to the head", (await title()) === a.title && (awai
 
 // --- #633: 文の中の番号から開く ---
 const refs = p.locator(".task-modal .desc-render .task-ref");
-check("pc: task numbers in the description become links, PR numbers do not", JSON.stringify(await refs.allTextContents()) === JSON.stringify([`#${b.seq}`, "#99999"]), JSON.stringify(await refs.allTextContents()));
+await refs.first().locator(".task-ref-title").waitFor({ timeout: 10_000 }).catch(() => {});
+const refTexts = await refs.allTextContents();
+check("pc: task numbers in the description become links, PR numbers and unknown numbers do not", refTexts.length === 1 && refTexts[0].startsWith(`#${b.seq}`), JSON.stringify(refTexts));
+check("pc: an unknown number stays as plain text", ((await p.locator(".task-modal .desc-render").textContent()) ?? "").includes("#99999"));
 check("pc: a number inside bold text is a link too", (await p.locator(".task-modal .desc-render strong .task-ref").count()) === 1);
 await refs.first().click();
+await p.locator(".ref-peek-open").click();
 await settle();
 check("pc: clicking a number opens that task", (await title()) === b.title, await title());
 check("pc: the opened task offers a way back", (await p.locator(".modal-back").count()) === 1);
@@ -169,9 +173,6 @@ await settle();
 check("pc: back returns to the task that held the number", (await title()) === a.title && (await p.locator(".modal-back").count()) === 0, await title());
 check("pc: clicking a number did not start editing the description", (await p.locator(".task-modal .desc-input").count()) === 0 && (await p.locator(".task-modal .desc-render").count()) === 1);
 check("pc: the queue survives the detour", (await navAt()) === "1 / 3", await navAt());
-await refs.nth(1).click();
-await p.locator(".app-toast", { hasText: "見つかりません" }).waitFor({ timeout: 5000 }).catch(() => {});
-check("pc: an unknown number says so and stays", (await p.locator(".app-toast", { hasText: "#99999 のタスクは見つかりません" }).count()) === 1 && (await title()) === a.title);
 
 // --- 送って AI に渡す ---
 const handBtn = p.locator(".task-modal .hand-over-btn");
@@ -284,8 +285,9 @@ await openById(p, c.id);
 await p.locator(".task-modal .question-text").first().waitFor();
 await settle();
 check("pc: a task the AI holds has no hand-over button", (await p.locator(".task-modal .hand-over").count()) === 0);
-check("pc: task numbers in a question are links", JSON.stringify(await p.locator(".task-modal .question-text .task-ref").allTextContents()) === JSON.stringify([`#${a.seq}`]));
+check("pc: task numbers in a question are links", (await p.locator(".task-modal .question-text .task-ref").allTextContents()).join("|").startsWith(`#${a.seq}`));
 await p.locator(".task-modal .question-text .task-ref").click();
+await p.locator(".ref-peek-open").click();
 await settle();
 check("pc: a number in a question opens that task, with a way back", (await title()) === a.title && (await p.locator(".modal-back").count()) === 1, await title());
 await p.locator(".modal-close").click();
