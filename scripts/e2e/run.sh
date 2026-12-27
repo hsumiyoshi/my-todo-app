@@ -17,8 +17,9 @@ export E2E_TOKEN="testtoken"
 # UTC のままだと、日本時間の0〜9時にサーバーと画面で「今日」がずれ、画面の組み立てで文字が食い違う(React のエラー #418)。
 # サーバーだけ日本時間にすると、台本が UTC で数えた「明日」とずれる(r2ui が落ちた)
 export TZ=Asia/Tokyo
-# 夜の届け方(#1748)の組だけは、今が夜の3時台になる時刻の地域で動かす(いつ流しても、夜の画面を確かめられるように)
-NIGHT_TZ="$(node -e 'const o = ((3 - new Date().getUTCHours() + 36) % 24) - 12; console.log(o === 0 ? "Etc/GMT" : `Etc/GMT${o > 0 ? "-" : "+"}${Math.abs(o)}`)')"
+# 夜の届け方(#1748)の組だけは、今が夜の3時台になる時刻の地域で動かす(いつ流しても、夜の画面を確かめられるように)。
+# その組を始める時に数える(初めに1回だけ数えると、全部を流す間に時刻が進み、4時台になって落ちた)
+night_tz() { node -e 'const o = ((3 - new Date().getUTCHours() + 36) % 24) - 12; console.log(o === 0 ? "Etc/GMT" : `Etc/GMT${o > 0 ? "-" : "+"}${Math.abs(o)}`)'; }
 mkdir -p "$ROOT/scripts/e2e/out"
 FAILED=0
 # 途中で止めても(Ctrl-C・ポートが使用中で抜けた時)、組のサーバーと DB のフォルダを残さない
@@ -204,6 +205,11 @@ SETS=(
   "e2e:hf1597"
   "e2e:nt1748"
   "e2e:td1743"
+  # 文の中の番号の題名(#1753)・頭の地図(#1744)
+  "e2e:rt1753"
+  "e2e:mp1744"
+  # 続けて押した時の押し間違い(36回目のレビュー)
+  "e2e:tg36"
   "ui:r4ui"
 )
 # どの組にも入っていないテストは失敗にする(新しいテストを足して SETS に書き忘れると、黙って流れない)
@@ -228,7 +234,7 @@ for group in "${SETS[@]}"; do
   fi
   dir="$(mktemp -d)"
   export E2E_DB="$dir/e2e.db"
-  if [ "$suites" = "nt1748" ]; then export TZ="$NIGHT_TZ"; else export TZ=Asia/Tokyo; fi
+  if [ "$suites" = "nt1748" ]; then TZ="$(night_tz)"; export TZ; else export TZ=Asia/Tokyo; fi
   (cd "$ROOT/.next/standalone" && PORT="$PORT" HOSTNAME=127.0.0.1 DATABASE_PATH="$E2E_DB" \
     APP_PASSWORD="$E2E_PASSWORD" API_TOKEN="$E2E_TOKEN" SESSION_SECRET="e2e-secret-e2e-secret-e2e-secret-12" VOICE_GAP_SEC=3 LIFELOG_WEATHER=off LIFELOG_PLACES_FILE="$ROOT/places/kanto.bin.gz" \
     DUO_VIEW_KEY="e2e-view-key" DUO_BASE_URL="http://127.0.0.1:${DUO_MOCK_PORT:-4025}" \

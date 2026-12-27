@@ -10,6 +10,7 @@ import MobileQuickAdd from "./MobileQuickAdd";
 import OfflineBanner from "./OfflineBanner";
 import PushResync from "./PushResync";
 import QuickAddDialog from "./QuickAddDialog";
+import RefPeekHost from "./RefPeekHost";
 import Sidebar from "./Sidebar";
 import { TodayBanner } from "./TodayMark";
 import TaskModalHost from "./TaskModalHost";
@@ -49,6 +50,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       {/* 秘書の案と違う返事に、一言の訳を添える欄(#1439)。どの画面で返事をしても、画面の上に出す */}
       <DraftReasonHost />
       <TaskModalHost />
+      {/* 文の中の番号を押した時の、小さな窓(#1753)。タスクの窓の上に出す */}
+      <RefPeekHost />
       {/* この端末の通知の届け先を、サーバーへ送り直す(#1122。画面には出さない) */}
       <PushResync />
     </div>

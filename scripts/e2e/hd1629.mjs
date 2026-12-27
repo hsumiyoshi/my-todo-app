@@ -92,6 +92,7 @@ try {
     // 説明の中の番号から開くと、「← 戻る」も帯に並ぶ
     const { ctx, p } = await open({ width: 390, height: 844 }, phone, true);
     await p.locator(".task-modal .task-ref", { hasText: `#${c.seq}` }).first().tap();
+    await p.locator(".ref-peek-open").tap();
     await p.locator(".task-modal .modal-back").waitFor({ timeout: 10_000 });
     await p.waitForFunction((t) => document.querySelector(".task-modal .modal-name")?.textContent?.startsWith(t), `#${c.seq}`, { timeout: 10_000 }).catch(() => {});
     const s = await bar(p);

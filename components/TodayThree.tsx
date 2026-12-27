@@ -379,7 +379,7 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
           {/* テーマごとに、計画の目的・切り方・計画に入っていないタスクを見る(#736)。前は走っている計画の欄にあった */}
           {home && (
             <Link href="/themes" className="link-btn plans-strip-themes">
-              テーマで見る
+              頭の地図で見る
             </Link>
           )}
           {homeFoldBtn}

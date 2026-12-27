@@ -52,7 +52,7 @@ export function topicRulesMarkdown(): string {
   return md;
 }
 
-/** 報告の記録に一緒に残す物。merged はタスクの id */
+/** 報告の記録に一緒に残す物。merged はタスクの id。空の並びは「前の報告で合流した物も、もう出さない」 */
 export interface Tidy {
   titleIdea?: string;
   merged?: string[];
@@ -74,7 +74,7 @@ export function readTidy(input: unknown): Tidy {
   const merged = Array.isArray(v.merged) ? v.merged.filter((x): x is string => typeof x === "string" && !!x) : [];
   return {
     ...(typeof v.titleIdea === "string" && v.titleIdea ? { titleIdea: v.titleIdea } : {}),
-    ...(merged.length ? { merged } : {}),
+    ...(merged.length || (Array.isArray(v.merged) && v.merged.length === 0) ? { merged } : {}),
   };
 }
 

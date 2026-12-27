@@ -53,6 +53,8 @@ import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, AI_PICK_REASON_MAX, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
 import { ALERT_TEXT_MAX, raiseAlert } from "@/lib/urgent";
 import { nightHold } from "@/lib/night";
+import { needsDecided } from "@/lib/gist";
+import { parseSplitFrom, recordSplit } from "@/lib/topicLinks";
 import { parseTidy } from "@/lib/tidy";
 import { MERGED_MAX, TITLE_IDEA_MAX, TOPIC_RULES_BRIEF } from "@/lib/topicRules";
 import { markRead } from "@/lib/aiReads";
@@ -85,6 +87,8 @@ import {
   parseDecisions,
   parsePurpose,
   PURPOSE_MAX,
+  DECIDED_MAX, DECIDED_NONE,
+  parseDecided,
   UNDECIDED_MAX,
   WHY_MAX,
 } from "@/lib/reportDecisions";
@@ -94,6 +98,9 @@ import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
+
+/** 答えをもらった後の報告に、「最後に決まった事」が無い時(#1744) */
+const DECIDED_PROBLEM = `前の報告の後に、人間の答えか返信が届いています。decided に、最後に決まった事を1行(${DECIDED_MAX}字まで)で書いてください。例「一覧の形で作る。図の形は作らない」。新しく決まった事が無ければ「${DECIDED_NONE}」と書いてください`;
 
 /** 夜の間に start_session へ付ける知らせ(#1748) */
 const NIGHT_NOTE =
@@ -268,10 +275,14 @@ const handler = createMcpHandler(
             .string()
             .optional()
             .describe("写真の取り込み(#取り込み)から作る時、その取り込みのタスクID。作ったタスクから元の写真を開けるようになる"),
+          split_from: z
+            .string()
+            .optional()
+            .describe("話を分けて作る時の、元のタスクの番号(#1743・#1744。例「#12」)。両方のタスクに相手の番号が残り、人間の頭の地図に「#12 から分かれた話」と出る"),
           ...taskFieldShapes,
         },
       },
-      async ({ quick, sourceTaskId, ...fields }) => {
+      async ({ quick, sourceTaskId, split_from, ...fields }) => {
         const opts = sourceTaskId ? { sourceTaskId } : {};
         try {
           let task: Task;
@@ -283,6 +294,8 @@ const handler = createMcpHandler(
             steps: (fields as Partial<TaskInput>).steps,
           });
           if (stepIssues.length) return fail(new Error(stepsRejection(stepIssues)));
+          const split = parseSplitFrom(split_from);
+          if ("error" in split) return fail(new Error(split.error));
           if (quick) {
             const parsed = parsedQuick!;
             task = createTask(
@@ -313,6 +326,7 @@ const handler = createMcpHandler(
           } else {
             task = createTask(fields as TaskInput, writer(), opts);
           }
+          if (split.from) recordSplit(split.from, task);
           // quick の起票でも同じ警告を返す(以前は quick の経路だけ警告の前に返していた)
           if (task.assigneeType === "ai" && task.status === "backlog" && !task.scheduledDate) {
             return ok({
@@ -505,37 +519,46 @@ const handler = createMcpHandler(
               `人間が決める事と選択肢(#1625)。「あなたの分」に決める事がある報告には、必ず付ける(${DECISIONS_MAX}つまで)。人間は、文を打たずに押して返す。返事は「1ア 2イ」の短い形で届き、下に「${LEGEND_HEAD}」が付く。「もっと分かりやすく」などの聞き返しと「あとで」は、画面がどの決める事にも付けるので、選択肢に入れない。report の文にも、選ぶのに要る違い(費用・手間・戻せるか)を書く。人間のやる事(作業)は入れない。本番に出す許可はここで聞けない(ask_human で聞く)`
             ),
           purpose: z.string().optional().describe(PURPOSE_HELP),
+          decided: z
+            .string()
+            .optional()
+            .describe(
+              `最後に決まった事(#1744)。1行・${DECIDED_MAX}字まで。例「一覧の形で作る。図の形は作らない」。人間の頭の地図と、番号を押した時の小さな窓に出る。前の報告の後に人間が答えか返信を書いていたら、必ず書く(無いと受け付けない)。記号(「1ア」)でなく、後で読んで分かる言葉で書く。新しく決まった事が無ければ「${DECIDED_NONE}」と書く(前に決まった事が残る)`
+            ),
           title_idea: z
             .string()
             .optional()
             .describe(
-              `話が題名から変わった時だけ付ける、新しい題名(#1743)。1行・${TITLE_IDEA_MAX}字まで。人間が書いた題名には案として出て、人間が1回押すと直る。AI が作った題名は、その場で直る。題名の頭の【計画名】は、書かなければアプリが引き継ぐ`
+              `話が題名から変わった時だけ付ける、新しい題名(#1743)。1行・${TITLE_IDEA_MAX}字まで。人間が書いた題名には案として出て、人間が1回押すと直る。AI が作った題名は、その場で直る。題名の頭の【計画名】は、書かなければアプリが引き継ぐ。案は次の報告に残らないので、まだ直っていなければ、もう一度付ける`
             ),
           merged_from: z
             .array(z.union([z.number(), z.string()]))
             .optional()
-            .describe(`このタスクへ合流した、元のタスクの番号(#1743。例 [12, 34])。${MERGED_MAX}件まで。人間が1回押すと、まとめて完了になる。結論・まだ決めていない事・リンクを、このタスクへ写してから渡す`),
+            .describe(`このタスクへ合流した、元のタスクの番号(#1743。例 [12, 34])。${MERGED_MAX}件まで。人間が1回押すと、まとめて完了になる。結論・まだ決めていない事・リンクを、このタスクへ写してから渡す。書かなければ、前の報告の物を引き継ぐ。合流をやめた時は [] を渡す`),
         },
       },
-      async ({ id, report, actualMin, today_status, decisions, purpose, title_idea, merged_from }) => {
+      async ({ id, report, actualMin, today_status, decisions, purpose, title_idea, merged_from, decided }) => {
         try {
           // 報告の形(#653)。足りない所があれば、台帳に書かずに返す。AI は書き直して、もう一度呼ぶ
           const asked = parseDecisions(decisions);
           const why = parsePurpose(purpose);
           const tidy = parseTidy(id, { title_idea, merged_from });
+          const settled = parseDecided(decided);
           const problems = [
             ...reportProblems(report),
             ...("error" in asked ? [asked.error] : decisionProblems(asked.decisions)),
             ...("error" in why ? [why.error] : lacksPurpose(id, why.purpose) ? [PURPOSE_PROBLEM] : []),
             ...("error" in tidy ? [tidy.error] : []),
+            ...("error" in settled ? [settled.error] : !settled.decided && needsDecided(id) ? [DECIDED_PROBLEM] : []),
           ];
-          if ("error" in asked || "error" in why || "error" in tidy || problems.length > 0) return fail(new Error(reportRejection(problems)));
+          if ("error" in asked || "error" in why || "error" in tidy || "error" in settled || problems.length > 0) return fail(new Error(reportRejection(problems)));
           const me = writer();
           const result = completeTask(id, report, me, {
             actualMin,
             decisions: asked.decisions,
             purpose: why.purpose,
             tidy: tidy.tidy,
+            decided: settled.decided,
             ...(tidy.rename ? { fields: { title: tidy.rename } } : {}),
           });
           if (!result) return fail(new Error("not found"));

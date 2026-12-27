@@ -46,7 +46,7 @@ const ss1 = (await call("start_session")).json;
 check("redo: rejected list shows the occurrence", ss1.rejected.some((x) => x.task.id === t1.id));
 // re-complete after reject → not auto
 await req("PATCH", `/api/tasks/${t1.id}`, { status: "doing" }, AI);
-c = await call("complete_task", { purpose: "画面の流れを試すため", id: next1.id, report: "何の話か: テストの報告です。ログ確認した。あなたの分は、ありません" });
+c = await call("complete_task", { purpose: "画面の流れを試すため", id: next1.id, decided: "なし", report: "何の話か: テストの報告です。ログ確認した。あなたの分は、ありません" });
 const rv = (await req("GET", "/api/review")).json;
 check("A1: redo after reject goes to manual review", rv.tasks.some((x) => x.id === next1.id) && !c.text.includes("自動承認"), c.text.slice(0, 60));
 // A4 needsResponse

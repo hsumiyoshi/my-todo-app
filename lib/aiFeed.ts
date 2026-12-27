@@ -13,7 +13,7 @@ import type { TidyView } from "./topicRules";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
 import { CLONE_ACTOR } from "./clone/outcome";
 import { purposeLines } from "./purpose";
-import { readDecisions, stripLegend, type Decision } from "./reportDecisions";
+import { readDecided, readDecisions, stripLegend, type Decision } from "./reportDecisions";
 
 /**
  * AI画面(/ai)の材料: 呼び名のあるAIごとに、人間とのやりとりをタスク単位で並べる(#196)。
@@ -46,6 +46,8 @@ export interface FeedMessage {
   };
   /** kind=report の時だけ。報告に付いた「決める事」と選択肢(#1625)。無い報告は付けない */
   decisions?: Decision[];
+  /** 報告に書いた「最後に決まった事」(#1744)。頭の地図に残る文なので、人間が報告と一緒に確かめる */
+  decided?: string;
 }
 
 /**
@@ -131,7 +133,7 @@ export function feedAis(): { id: string; label: string }[] {
 }
 const rank = (order: string[], id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
 
-function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null; decisions?: unknown } {
+function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null; decisions?: unknown; decided?: unknown } {
   try {
     const v = JSON.parse(detail ?? "{}");
     return v && typeof v === "object" ? v : {};
@@ -319,6 +321,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
         text: kind === "reject" ? stripLegend(String(d.text ?? "")) : String(d.text ?? ""),
         at: c.createdAt,
         ...(decisions.length ? { decisions } : {}),
+        ...(kind === "report" && readDecided(d.decided) ? { decided: readDecided(d.decided)! } : {}),
       });
     }
     let openQuestion: FeedMessage | null = null;

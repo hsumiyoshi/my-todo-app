@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { TEXT_SIZE_BOOT } from "@/lib/textSize";
 import { VIEWPORT } from "@/lib/viewport";
 import { Noto_Sans_JP } from "next/font/google";
+import HeldReplies from "@/components/HeldReplies";
 import PageLog from "@/components/PageLog";
 import { LAUNCH_BOOT } from "@/lib/launch";
 import "./globals.css";
@@ -42,6 +43,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className={notoSansJP.variable}>
         {/* 画面の行き来の記録(#359)。画面を移っても作り直されないよう、ここに置く */}
         <PageLog />
+        {/* 前のページで押し、届いていない返事を送り直す(#1625) */}
+        <HeldReplies />
         {children}
       </body>
     </html>

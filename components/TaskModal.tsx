@@ -130,10 +130,43 @@ export default function TaskModal({
     };
   }, []);
 
-  // 前へ/次へで別のタスクに替わったら、先頭から読めるよう上へ戻す(#632)
+  // 前へ/次へで別のタスクに替わったら、先頭から読めるよう上へ戻す(#632)。
+  // 文の中の番号から開いて「戻る」で帰った時は、読んでいた所へ戻す(36回目のレビュー)
+  const places = useRef(new Map<string, number>());
+  const idRef = useRef(id);
+  idRef.current = id;
+  const comingBack = useRef(false);
   useEffect(() => {
-    overlayRef.current?.scrollTo({ top: 0 });
+    const overlay = overlayRef.current;
+    const y = comingBack.current ? (places.current.get(id) ?? 0) : 0;
+    comingBack.current = false;
+    if (!overlay) return;
+    overlay.scrollTo({ top: y });
+    if (!y) return;
+    // 中身を読み終えるまでは短くて届かないので、届くまで待つ。先に指で動かしたら、やめる
+    let frame = 0;
+    const until = Date.now() + 5_000;
+    const stop = () => cancelAnimationFrame(frame);
+    const seek = () => {
+      if (overlay.scrollHeight - overlay.clientHeight >= y) overlay.scrollTo({ top: y });
+      else if (Date.now() < until) frame = requestAnimationFrame(seek);
+    };
+    frame = requestAnimationFrame(seek);
+    overlay.addEventListener("pointerdown", stop, { once: true });
+    overlay.addEventListener("wheel", stop, { once: true, passive: true });
+    return () => {
+      stop();
+      overlay.removeEventListener("pointerdown", stop);
+      overlay.removeEventListener("wheel", stop);
+    };
   }, [id]);
+  useEffect(() => {
+    const overlay = overlayRef.current;
+    if (!overlay) return;
+    const note = () => places.current.set(idRef.current, overlay.scrollTop);
+    overlay.addEventListener("scroll", note, { passive: true });
+    return () => overlay.removeEventListener("scroll", note);
+  }, []);
 
   // ソフトウェアキーボード対策: キーボードの高さ分だけ下に余白を足し、
   // フォーカスした入力欄をキーボードの上まで自動スクロールする
@@ -337,7 +370,7 @@ export default function TaskModal({
             <div className="modal-nav" role="group" aria-label="タスクを移る">
               {/* 番号から開いたタスクから、元のタスクへ帰る(#633) */}
               {onBack && (
-                <button type="button" className="btn small modal-back" onClick={onBack} aria-label="元のタスクへ戻る">
+                <button type="button" className="btn small modal-back" onClick={() => { comingBack.current = true; onBack(); }} aria-label="元のタスクへ戻る">
                   ← 戻る
                 </button>
               )}

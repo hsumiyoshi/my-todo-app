@@ -63,7 +63,14 @@ await p.screenshot({ path: `${SP}/tl473-day.png` });
 // 月: 先の週に点線の札が並ぶ
 await p.goto(`${B}/timeline?mode=month`);
 await p.locator(".cal-chip", { hasText: "TL473 毎週の会議" }).first().waitFor({ timeout: 10_000 });
-const monthGhosts = await p.locator(".cal-chip.projected", { hasText: "TL473 毎週の会議" }).count();
+const inMonth = p.locator(".cal-chip.projected", { hasText: "TL473 毎週の会議" });
+let monthGhosts = await inMonth.count();
+if (monthGhosts < 2) {
+  // 月末は、先の週が今月の画面に残らない。次の月も見る
+  await p.getByRole("button", { name: "次の月" }).click();
+  await inMonth.nth(1).waitFor({ timeout: 10_000 }).catch(() => {});
+  monthGhosts = await inMonth.count();
+}
 check("the month shows the coming weeks as dashed chips", monthGhosts >= 2, String(monthGhosts));
 await p.screenshot({ path: `${SP}/tl473-month.png` });
 check("no page errors", errors.length === 0, errors.join(" | "));

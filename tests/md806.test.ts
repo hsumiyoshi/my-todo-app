@@ -59,7 +59,7 @@ test("A: 見出しは大きさを3段に分ける(4段目より深い物は3段�
   assert.equal(html("# 大"), '<p class="md-head md-h1">大</p>');
   assert.equal(html("## 中"), '<p class="md-head md-h2">中</p>');
   assert.equal(html("###### 小"), '<p class="md-head md-h3">小</p>');
-  assert.match(html("#616 は見出しでない"), /^<p><button type="button" class="task-ref"/, "番号は押せる番号のまま");
+  assert.match(html("#616 は見出しでない"), /^<p><span role="button" tabindex="0" class="task-ref"/, "番号は押せる番号のまま");
 });
 
 test("A: [名前](URL) のリンク。外の URL は新しい画面で、アプリの中の道はそのまま開く", () => {
@@ -102,7 +102,7 @@ test("A: 前からの読み方は変えない(「・」の箇条書き・URL・�
   assert.equal(html("・ 中点の項目"), "<ul><li>中点の項目</li></ul>");
   assert.equal(html("・空白の無い中点\n・二つ目"), "<ul><li>空白の無い中点</li><li>二つ目</li></ul>", "「・」は空白が無くても箇条書き");
   assert.match(html("見る https://example.com/x"), /<a href="https:\/\/example\.com\/x"/);
-  assert.match(html("#616 を見る"), /^<p><button type="button" class="task-ref"/);
+  assert.match(html("#616 を見る"), /^<p><span role="button" tabindex="0" class="task-ref"/);
   assert.match(html("段落1\n\n段落2"), /<p>段落1<\/p><span class="comment-para-gap"><\/span><p>段落2<\/p>/);
   assert.equal(html("2026年は*良い年*"), "<p>2026年は<em>良い年</em></p>");
 });
@@ -116,7 +116,7 @@ test("A: 差し戻し・回答の札の後に箇条書きが続く時は、札�
   assert.match(html("🔙 差し戻し: > 引いた文"), /^<p>🔙 差し戻し:<\/p><blockquote>/);
   assert.match(html("🔙 差し戻し: ## 見出し"), /^<p>🔙 差し戻し:<\/p><p class="md-head md-h2">見出し/);
   assert.equal(html("🔙 差し戻し: 単価の根拠が無い"), "<p>🔙 差し戻し: 単価の根拠が無い</p>", "ふつうの文は1行のまま");
-  assert.match(html("🔙 差し戻し: #616 を見る"), /^<p>🔙 差し戻し: <button/, "タスクの番号は見出しにしない");
+  assert.match(html("🔙 差し戻し: #616 を見る"), /^<p>🔙 差し戻し: <span role="button"/, "タスクの番号は見出しにしない");
   assert.equal(html("前置き: 1. 項目"), "<p>前置き: 1. 項目</p>", "札でない行は分けない");
 });
 

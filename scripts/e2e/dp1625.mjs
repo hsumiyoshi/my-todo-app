@@ -44,6 +44,7 @@ const rejectText = (id) => {
   const r = db.prepare("SELECT detail FROM activity_log WHERE task_id = ? AND action = 'comment' AND json_extract(detail, '$.kind') = 'reject' ORDER BY id DESC LIMIT 1").get(id);
   return r ? JSON.parse(r.detail).text : null;
 };
+const rejects = (id) => db.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE task_id = ? AND action = 'comment' AND json_extract(detail, '$.kind') = 'reject'").get(id).n;
 const statusOf = (id) => db.prepare("SELECT status, reported_at FROM tasks WHERE id = ?").get(id);
 const waitFor = async (fn, ms = 10_000) => {
   const end = Date.now() + ms;
@@ -76,6 +77,8 @@ const T3 = await reported("DP1625 全部に勧め", [HEAD, PHOTO_REC]);
 const T4 = await reported("DP1625 選択肢なし");
 const T5 = await reported("DP1625 窓で返す", [HEAD, PHOTO], "窓で確かめるため");
 const T6 = await reported("DP1625 スマホ", [HEAD, PHOTO], "スマホで確かめるため");
+const T7 = await reported("DP1625 要求が捨てられる", [HEAD]);
+const T8 = await reported("DP1625 取り消して読み直す", [HEAD]);
 const Q = (await req("POST", "/api/tasks", { title: "DP1625 質問", status: "todo", assigneeType: "ai", assigneeId: AI })).json.task;
 const qid = (await req("POST", "/api/questions", { taskId: Q.id, text: "会議はいつにしますか", options: ["朝", "夕方"], purpose: "引っ越しの日を決めるため" }, true)).json.question.id;
 
@@ -131,8 +134,42 @@ try {
   await th(T2).locator(".decisions.held").waitFor({ timeout: 2_000 });
   check("2. 押した直後は、まだ送っていない", rejectText(T2.id) === null);
   await p.goto(`${B}/timeline`);
-  await waitFor(() => rejectText(T2.id), 3_000);
+  await waitFor(() => rejectText(T2.id));
   check("2. 待つ間に画面を離れても届く", (rejectText(T2.id) ?? "").startsWith("🔙 差し戻し: 1イ\n"), String(rejectText(T2.id)));
+  await p.waitForTimeout(1_500);
+  check("2. 二重には届かない", rejects(T2.id) === 1, String(rejects(T2.id)));
+
+  // 2b. 離れる時の要求を、ブラウザが捨てる事がある(読み直しと URL での移動で、32回のうち7回)。次のページが送り直す
+  const lossy = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Asia/Tokyo" });
+  await lossy.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
+  await lossy.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = (u, i) => {
+      if (!i?.keepalive || !String(u).includes("/api/review/")) return real(u, i);
+      sessionStorage.setItem("swallowed", "1");
+      return new Promise(() => {});
+    };
+  });
+  const lp = await lossy.newPage();
+  lp.on("pageerror", (e) => errors.push(`lossy: ${String(e)}`));
+  await lp.goto(`${B}/ai`);
+  const lopt = (t, k) => lp.locator(`#ai-thread-${t.id} .decision-option`).nth(k);
+  await lopt(T7, 0).waitFor({ timeout: 15_000 });
+  await listSettled(lp);
+  // 取り消した物は、読み直しても送らない
+  await lopt(T8, 0).click();
+  await lp.locator(`#ai-thread-${T8.id}`).getByRole("button", { name: "取り消す" }).click();
+  await lopt(T7, 1).click();
+  await lp.locator(`#ai-thread-${T7.id} .decisions.held`).waitFor({ timeout: 2_000 });
+  await lp.reload();
+  await waitFor(() => rejectText(T7.id));
+  check("2b. 捨てられた返事を、次のページが送り直す", (await lp.evaluate(() => sessionStorage.getItem("swallowed"))) === "1" && (rejectText(T7.id) ?? "").startsWith("🔙 差し戻し: 1イ\n"), String(rejectText(T7.id)));
+  const told = lp.locator(".app-toast", { hasText: `#${T7.seq} に「1イ」で返しました` });
+  await told.waitFor({ timeout: 5_000 }).catch(() => {});
+  check("2b. 送り直した事を知らせる", (await told.count()) === 1);
+  await lp.waitForTimeout(1_000);
+  check("2b. 控えを残さない・取り消した物は送らない", (await lp.evaluate(() => localStorage.getItem("todo:held-replies"))) === null && rejects(T7.id) === 1 && rejects(T8.id) === 0);
+  await lossy.close();
 
   // 3. 全部に勧めがあれば、1回で送れる
   await p.goto(`${B}/ai`);

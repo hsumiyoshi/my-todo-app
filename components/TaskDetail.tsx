@@ -11,17 +11,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useRouter } from "next/navigation";
 import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
-import CommentBody from "./CommentBody";
+import CommentBody, { newRefSeen, refNodes } from "./CommentBody";
 import MdToolbar from "./MdToolbar";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
-import DecisionPicks, { PurposeLine, type DecisionSend } from "./DecisionPicks";
+import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import ReplyDock, { useReplyFloating } from "./ReplyDock";
 import { reportHead } from "@/lib/reportHead";
-import { readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
+import { readDecided, readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
 import type { TidyView } from "@/lib/topicRules";
+import { guardLastTap } from "./tapGuard";
 import ReportTidy from "./ReportTidy";
 import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
@@ -1364,6 +1365,8 @@ export default function TaskDetail({
     setField("blockStart", value);
   };
 
+  // AIの報告を選ぶ欄を出すか。報告待ち(作業中のまま。#459)と、AIの報告を完了にした物
+  const showReport = isReportPending(task) || (task.status === "done" && !!task.completedBy?.startsWith("ai:") && !!task.reviewedAt);
 
   // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
   // 作業モード(#743)では、手順・説明・コメントを上に置き、設定の欄を下にたたむ(並べ替えは CSS の .detail-work)
@@ -1475,11 +1478,12 @@ export default function TaskDetail({
         )}
       {/* AIの報告は、質問と同じ形でその場で選ぶ(#268。AIの画面と同じ3つ) */}
       {/* 報告待ち(作業中のまま。#459)と、AIの報告を完了にした物 */}
-      {(isReportPending(task) || (task.status === "done" && task.completedBy?.startsWith("ai:") && task.reviewedAt)) && (
+      {showReport && (
         <ReportPanel
           task={task}
           report={latestReport(activity)}
-          decisions={latestDecisions(activity)}
+          decisions={readDecisions(latestReportDetail(activity).decisions)}
+          decided={readDecided(latestReportDetail(activity).decided)}
           purpose={purpose}
           tidy={tidy}
           lastReview={latestReview(activity)}
@@ -1488,6 +1492,8 @@ export default function TaskDetail({
           onApproved={onClose}
         />
       )}
+      {/* 返した後(続けて依頼する・自分で続ける)も、合流した元のタスクは、ここからまとめて閉じられる(#1743) */}
+      {!showReport && <ReportTidy key={task.id} taskId={task.id} title={task.title} tidy={tidy} onChanged={() => load(true)} />}
       {pendingMove && (
         <div className="question-notice" role="status">
           送信待ちの変更があります: {pendingMove} へ(つながったら送ります)
@@ -1576,11 +1582,7 @@ export default function TaskDetail({
       {task?.aiDigest && (
         <div className="ai-digest" aria-label="AIの要約・現状">
           <span className="ai-digest-label">AIの要約・現状</span>
-          {task.aiDigest.split("\n").map((l, i) => (
-            <span key={i} className="ai-digest-line">
-              {l}
-            </span>
-          ))}
+          <DigestLines text={task.aiDigest} />
         </div>
       )}
       {editingDesc || !form.description.trim() ? (
@@ -2605,18 +2607,28 @@ function latestReport(activity: ApiActivity[] | null): string {
   return "";
 }
 
-/** 最新の報告に付いた「決める事」(#1625)。履歴は新しい順 */
-function latestDecisions(activity: ApiActivity[] | null): Decision[] {
+/** AIの要約・現状の行。番号には、報告や説明と同じに、今の題名と状態を添える(#1753) */
+function DigestLines({ text }: { text: string }) {
+  const seen = newRefSeen();
+  return text.split("\n").map((l, i) => (
+    <span key={i} className="ai-digest-line">
+      {refNodes(l, seen)}
+    </span>
+  ));
+}
+
+/** 最新の報告の記録(「決める事」と「決まった事」を読む。#1625・#1744)。履歴は新しい順 */
+function latestReportDetail(activity: ApiActivity[] | null): Record<string, unknown> {
   for (const a of activity ?? []) {
     if (a.action !== "comment") continue;
     try {
       const d = a.detail ? (JSON.parse(a.detail) as Record<string, unknown>) : {};
-      if (d.kind === "report") return readDecisions(d.decisions);
+      if (d.kind === "report") return d;
     } catch {
       // 読めない行は飛ばす
     }
   }
-  return [];
+  return {};
 }
 
 /** 直近の報告への判断(approve / reject / withdraw / undo …)。履歴は新しい順 */
@@ -2640,6 +2652,7 @@ function ReportPanel({
   task,
   report,
   decisions,
+  decided,
   purpose,
   tidy,
   lastReview,
@@ -2650,6 +2663,7 @@ function ReportPanel({
   report: string;
   /** 報告に付いた「決める事」(#1625)と、何のためのタスクかの1行 */
   decisions: Decision[];
+  decided: string | null;
   purpose: string | null;
   tidy: TidyView | null;
   lastReview: string | null;
@@ -2757,7 +2771,11 @@ function ReportPanel({
             }),
       });
       // 完了にした時だけ閉じる(取り下げ・続けて依頼する・自分で続けるは、今までどおり窓に残る)。失敗した時は catch に行き、閉じない
-      if (action === "approve") onApproved?.();
+      if (action === "approve" && onApproved) {
+        // 窓が閉じると、この指の下は、後ろの画面のボタンになる
+        guardLastTap();
+        onApproved();
+      }
     } catch (e) {
       // 失敗した時も読み直す(他の端末で済んでいた時に、古い表示のまま押し直させない)
       setError(
@@ -2772,7 +2790,7 @@ function ReportPanel({
   };
 
   // 報告の「決める事」を押して返す(#1625)。文はサーバーが報告の選択肢から作る
-  const sendPicks = async (s: DecisionSend) => {
+  const sendPicks = async (s: DecisionSend): Promise<boolean> => {
     setBusy(true);
     setError("");
     try {
@@ -2780,12 +2798,14 @@ function ReportPanel({
       askDraftReason(data, task.seq);
       setCloneDraft(null);
       showToast({ text: `#${task.seq} に「${shortReply(s.picks)}」で返しました` });
+      return true;
     } catch (e) {
       setError(
         e instanceof DOMException && e.name === "AbortError"
           ? "応答がありません。届いているかもしれません。表示が変わらなければもう一度押してください"
           : `送れませんでした: ${(e as Error).message}`
       );
+      return false;
     } finally {
       setBusy(false);
       refresh();
@@ -2798,6 +2818,7 @@ function ReportPanel({
     <div className="detail-questions">
       <div className="detail-question report">
         <PurposeLine text={purpose} />
+        <DecidedLine text={decided} />
         <div className="detail-question-head">
           📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)
         </div>
@@ -2816,7 +2837,7 @@ function ReportPanel({
         <ReplyDock openLabel={decisions.length > 0 ? "選ぶ" : "ほか"} note="返事は、画面の下からいつでも選べます">
           {({ closed, expand }) => (
           <>
-        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} decisions={decisions} draft={cloneDraft} quick={closed} busy={busy} onSend={(s) => void sendPicks(s)} onHeld={setPickHeld} />}
+        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} task={task} decisions={decisions} draft={cloneDraft} quick={closed} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
         {!pickHeld && (
         <>
         {!closed && cloneDraft?.kind === "report" && !cloneDraft.picks && (

@@ -37,16 +37,26 @@ export function parseTidy(taskId: string, input: { title_idea?: unknown; merged_
     if (!CLOSED.includes(row.status) && !merged.includes(row.id)) merged.push(row.id);
   }
   const rename = title && task && aiMayRename(taskId) ? title : null;
-  return { tidy: { ...(title && !rename ? { titleIdea: title } : {}), ...(merged.length ? { merged } : {}) }, rename };
+  return { tidy: { ...(title && !rename ? { titleIdea: title } : {}), ...(input.merged_from !== undefined && input.merged_from !== null ? { merged } : {}) }, rename };
 }
 
-/** 最新の報告に付いた物(もう使った物も含む) */
+/**
+ * 報告に付いた物(もう使った物も含む)。
+ * - 題名の案: 最新の報告の物だけ。話はその後も変わるので、古い案は出さない
+ * - 合流した元のタスク: 最後に merged_from を書いた報告の物。「続けて依頼する」の後の報告に書き忘れても、
+ *   元のタスクが知らせ無しで開いたまま残らないように、引き継ぐ(36回目のレビュー)。やめる時は、空の並びを渡す
+ */
 function latest(taskId: string): Tidy {
-  const r = getDb().get<{ detail: string } | undefined>(
-    sql`SELECT detail FROM activity_log WHERE task_id = ${taskId} AND action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.kind') = 'report'
-      ORDER BY created_at DESC, id DESC LIMIT 1`
-  );
-  return r ? readTidy((JSON.parse(r.detail) as { tidy?: unknown }).tidy) : {};
+  const read = (only: ReturnType<typeof sql>) => {
+    const r = getDb().get<{ detail: string } | undefined>(
+      sql`SELECT detail FROM activity_log WHERE task_id = ${taskId} AND action = 'comment' AND json_valid(detail) AND json_extract(detail, '$.kind') = 'report' ${only}
+        ORDER BY created_at DESC, id DESC LIMIT 1`
+    );
+    return r ? readTidy((JSON.parse(r.detail) as { tidy?: unknown }).tidy) : {};
+  };
+  const { titleIdea } = read(sql``);
+  const { merged } = read(sql`AND json_extract(detail, '$.tidy.merged') IS NOT NULL`);
+  return { ...(titleIdea ? { titleIdea } : {}), ...(merged ? { merged } : {}) };
 }
 
 /** 画面に出す物。もう直した題名と、もう閉じたタスクは出さない。何も無ければ null */
@@ -60,12 +70,12 @@ export function tidyView(task: Pick<Task | TaskRow, "id" | "title">, tidy: Tidy 
 }
 
 /**
- * タスクの窓に出す物。選ぶ前の報告では両方。先に「完了にする」を押した後は、まだ開いている元のタスクだけを出す
- * (押す所が消えると、元のタスクを1つずつ閉じる事になる)
+ * タスクの窓に出す物。選ぶ前の報告では両方。返した後(完了にする・続けて依頼する・自分で続ける)は、
+ * まだ開いている元のタスクだけを出す(押す所が消えると、元のタスクを1つずつ閉じる事になる)
  */
 export function tidyForTask(task: Task): TidyView | null {
   if (isReportPending(task)) return tidyView(task);
-  if (task.status !== "done" || !task.reportedAt) return null;
+  if (task.status === "archived") return null;
   const view = tidyView(task);
   return view?.merged.length ? { titleIdea: null, merged: view.merged } : null;
 }

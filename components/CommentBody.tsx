@@ -4,7 +4,7 @@ import React from "react";
 import CopyButton from "./CopyButton";
 import ExternalLink from "./ExternalLink";
 import TaskRefLink from "./TaskRefLink";
-import { isTaskRefAt, shortRefTitle, splitTaskRefs, titleWrittenNear } from "@/lib/taskRefs";
+import { isTaskRefAt, REF_MANY, splitTaskRefs } from "@/lib/taskRefs";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
 import { isRuleRow, isTableLine, mdColumns, tableRow } from "@/lib/mdTable";
 
@@ -33,28 +33,49 @@ export function safeHref(url: string): string | null {
 }
 
 /**
+ * 1つの文の中で、もう出した番号の覚え(#1753)。2回目からは番号だけを出す。
+ * bare は、題名を添えない所(表の中。列の幅が崩れるため)。many は、番号の多い行
+ */
+export interface RefSeen {
+  seen: Set<number>;
+  bare?: boolean;
+  many?: boolean;
+}
+export const newRefSeen = (): RefSeen => ({ seen: new Set() });
+/** その番号を、題名なしで出すか。出した印も付ける */
+const refProps = (refs: RefSeen, seq: number) => {
+  const bare = !!refs.bare || refs.seen.has(seq);
+  if (!refs.bare) refs.seen.add(seq);
+  return { bare, short: refs.many };
+};
+/** 1つの行に、違う番号がいくつも並ぶか */
+const manyRefs = (text: string) => new Set(splitTaskRefs(text).flatMap((p) => (p.seq === null ? [] : [p.seq]))).size >= REF_MANY;
+
+/**
  * 飾りの無い文(質問の文・報告の頭)の中の、タスクの番号だけをリンクにする(#633)。
- * refs(番号 → 題名と ID)があれば、番号の横に短い題名も出す(#1429)。人間は番号だけでは中身を思い出せないため。
- * 文に題名がもう書いてある所(番号のすぐ後の「…」・すぐ前の「…」)には、重ねて出さない
+ * 番号の横に、今の題名と状態を添える(#1753)。refs(番号 → 題名。#1429)があれば、引けるまでの間に出す
  */
 export function TextWithTaskRefs({ text, refs }: { text: string; refs?: Record<string, { id: string; title: string }> }) {
+  return <>{refNodes(text, newRefSeen(), refs)}</>;
+}
+
+/** 上の中身。いくつかの行に分けて出す所は、同じ seen を渡して呼ぶ(2回目の番号に、題名を重ねない) */
+export function refNodes(text: string, seen: RefSeen, refs?: Record<string, { title: string }>): React.ReactNode[] {
   const parts = splitTaskRefs(hideAttachmentHint(text));
-  return (
-    <>
-      {parts.map((part, i) => {
-        if (part.seq === null) return <React.Fragment key={i}>{part.text}</React.Fragment>;
-        const ref = refs?.[String(part.seq)];
-        const before = i > 0 ? parts[i - 1].text : "";
-        const after = i + 1 < parts.length ? parts[i + 1].text : "";
-        if (!ref || titleWrittenNear(before, after)) return <TaskRefLink key={i} seq={part.seq} id={ref?.id} />;
-        return (
-          <TaskRefLink key={i} seq={part.seq} id={ref.id}>
-            #{part.seq}
-            <span className="task-ref-title">「{shortRefTitle(ref.title)}」</span>
-          </TaskRefLink>
-        );
-      })}
-    </>
+  const ctx = { ...seen, many: manyRefs(text) };
+  return parts.map((part, i) =>
+    part.seq === null ? (
+      <React.Fragment key={i}>{part.text}</React.Fragment>
+    ) : (
+      <TaskRefLink
+        key={i}
+        seq={part.seq}
+        title={refs?.[String(part.seq)]?.title}
+        before={i > 0 ? parts[i - 1].text : ""}
+        after={i + 1 < parts.length ? parts[i + 1].text : ""}
+        {...refProps(ctx, part.seq)}
+      />
+    )
   );
 }
 
@@ -62,7 +83,7 @@ export function TextWithTaskRefs({ text, refs }: { text: string; refs?: Record<s
  * 行の中の飾りを読む。inLink の時はリンクの名前の中なので、番号・URL・リンクは文字のまま出す
  * (リンクの中にリンクや押す物を入れ子にすると、どちらが開くか分からず、HTML としても誤り)
  */
-function renderInline(text: string, keyBase: string, inLink = false): React.ReactNode[] {
+function renderInline(text: string, keyBase: string, refs: RefSeen, inLink = false, around = { before: "", after: "" }): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -73,6 +94,8 @@ function renderInline(text: string, keyBase: string, inLink = false): React.Reac
     if (m.index > last) nodes.push(text.slice(last, m.index));
     const tok = m[0];
     const key = `${keyBase}-${i++}`;
+    // 飾りの中の番号も、飾りの外に書いた題名を見る(「**#12**「棚を買う」」)
+    const near = { before: around.before + text.slice(0, m.index), after: text.slice(m.index + tok.length) + around.after };
     const link = tok.match(/^(!?)\[([^\]\n]*)\]\(([^)\s]+)\)$/);
     if (tok.startsWith("`")) {
       nodes.push(<code key={key}>{tok.slice(1, -1)}</code>);
@@ -86,25 +109,25 @@ function renderInline(text: string, keyBase: string, inLink = false): React.Reac
       else if (href.startsWith("/"))
         nodes.push(
           <a key={key} href={href}>
-            {label ?? renderInline(link[2], key, true)}
+            {label ?? renderInline(link[2], key, refs, true)}
           </a>
         );
       else
         nodes.push(
           <ExternalLink key={key} href={href}>
-            {label ?? renderInline(link[2], key, true)}
+            {label ?? renderInline(link[2], key, refs, true)}
           </ExternalLink>
         );
     } else if (tok.startsWith("**")) {
       // 太字の中の番号や URL もリンクにする(AIは「**タスク#616**」のように強調して書く)
-      nodes.push(<strong key={key}>{renderInline(tok.slice(2, -2), key, inLink)}</strong>);
+      nodes.push(<strong key={key}>{renderInline(tok.slice(2, -2), key, refs, inLink, near)}</strong>);
     } else if (tok.startsWith("~~")) {
-      nodes.push(<del key={key}>{renderInline(tok.slice(2, -2), key, inLink)}</del>);
+      nodes.push(<del key={key}>{renderInline(tok.slice(2, -2), key, refs, inLink, near)}</del>);
     } else if (tok.startsWith("*") || tok.startsWith("_")) {
-      nodes.push(<em key={key}>{renderInline(tok.slice(1, -1), key, inLink)}</em>);
+      nodes.push(<em key={key}>{renderInline(tok.slice(1, -1), key, refs, inLink, near)}</em>);
     } else if (tok.startsWith("#")) {
       // 「##」・色の指定・PR の番号は、番号と見ない(文字のまま出す)
-      nodes.push(isTaskRefAt(text, m.index) ? <TaskRefLink key={key} seq={Number(tok.slice(1))} /> : tok);
+      nodes.push(isTaskRefAt(text, m.index) ? <TaskRefLink key={key} seq={Number(tok.slice(1))} {...near} {...refProps(refs, Number(tok.slice(1)))} /> : tok);
     } else {
       nodes.push(
         // 長い URL も、文字は縮めずに全部置く。見た目だけを CSS で「…」に縮める(#740。
@@ -119,6 +142,9 @@ function renderInline(text: string, keyBase: string, inLink = false): React.Reac
   if (last < text.length) nodes.push(text.slice(last));
   return nodes;
 }
+
+/** 1行を読む。番号がいくつも並ぶ行では、添える題名を短く切る(#1753) */
+const renderLine = (text: string, keyBase: string, refs: RefSeen) => renderInline(text, keyBase, { ...refs, many: manyRefs(text) });
 
 /** 箇条書きの1項目。indent は字下げの幅(タブは4つの空白に数える) */
 interface ListLine {
@@ -155,7 +181,7 @@ function listTree(lines: ListLine[]): ListNode[] {
 }
 
 /** 同じ深さの項目を、番号付きと記号の続きごとに <ol> と <ul> にする */
-function renderList(nodes: ListNode[], keyBase: string): React.ReactNode[] {
+function renderList(nodes: ListNode[], keyBase: string, refs: RefSeen): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let i = 0;
   while (i < nodes.length) {
@@ -170,14 +196,14 @@ function renderList(nodes: ListNode[], keyBase: string): React.ReactNode[] {
       return (
         <li key={ni} className={check ? `md-task${check[1] === " " ? "" : " done"}` : undefined}>
           {check && <input type="checkbox" className="md-check" checked={check[1] !== " "} disabled readOnly aria-label={check[1] === " " ? "まだ" : "済み"} />}
-          {renderInline(body, k)}
+          {renderLine(body, k, refs)}
           {n.line.more.map((l, li) => (
             <React.Fragment key={li}>
               <br />
-              {renderInline(l, `${k}-m${li}`)}
+              {renderLine(l, `${k}-m${li}`, refs)}
             </React.Fragment>
           ))}
-          {n.kids.length > 0 && renderList(n.kids, `${k}-c`)}
+          {n.kids.length > 0 && renderList(n.kids, `${k}-c`, refs)}
         </li>
       );
     });
@@ -197,7 +223,7 @@ function renderList(nodes: ListNode[], keyBase: string): React.ReactNode[] {
   return out;
 }
 
-function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
+function renderTextBlock(text: string, keyBase: string, refs: RefSeen): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   const lines = text.split("\n");
   let list: ListLine[] = [];
@@ -226,7 +252,7 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
               <tr>
                 {head.map((c, ci) => (
                   <th key={ci} {...colProps[ci]}>
-                    {renderInline(c, `${keyBase}-th${i}-${ci}`)}
+                    {renderInline(c, `${keyBase}-th${i}-${ci}`, { ...refs, bare: true })}
                   </th>
                 ))}
               </tr>
@@ -237,7 +263,7 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
               <tr key={ri}>
                 {r.map((c, ci) => (
                   <td key={ci} {...colProps[ci]}>
-                    {renderInline(c, `${keyBase}-td${i}-${ri}-${ci}`)}
+                    {renderInline(c, `${keyBase}-td${i}-${ri}-${ci}`, { ...refs, bare: true })}
                   </td>
                 ))}
               </tr>
@@ -251,14 +277,14 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
 
   const flushList = () => {
     if (list.length === 0) return;
-    out.push(...renderList(listTree(list), `${keyBase}-l${i}`));
+    out.push(...renderList(listTree(list), `${keyBase}-l${i}`, refs));
     list = [];
   };
 
   // 「> 」の引用は、中身を同じ読み方で読む(引用の中の箇条書きや太字も効く)
   const flushQuote = () => {
     if (quote.length === 0) return;
-    out.push(<blockquote key={`${keyBase}-q${i}`}>{renderTextBlock(quote.join("\n"), `${keyBase}-q${i}`)}</blockquote>);
+    out.push(<blockquote key={`${keyBase}-q${i}`}>{renderTextBlock(quote.join("\n"), `${keyBase}-q${i}`, refs)}</blockquote>);
     quote = [];
   };
 
@@ -302,14 +328,14 @@ function renderTextBlock(text: string, keyBase: string): React.ReactNode[] {
       const level = Math.min(heading[1].length, 3);
       out.push(
         <p key={`${keyBase}-h${i}`} className={`md-head md-h${level}`}>
-          {renderInline(heading[2], `${keyBase}-h${i}`)}
+          {renderLine(heading[2], `${keyBase}-h${i}`, refs)}
         </p>
       );
     } else if (line.trim() === "") {
       out.push(<span key={`${keyBase}-sp${i}`} className="comment-para-gap" />);
     } else {
       out.push(
-        <p key={`${keyBase}-p${i}`}>{renderInline(line, `${keyBase}-p${i}`)}</p>
+        <p key={`${keyBase}-p${i}`}>{renderLine(line, `${keyBase}-p${i}`, refs)}</p>
       );
     }
   }
@@ -359,6 +385,7 @@ export function splitLabel(text: string): string {
 export default function CommentBody({ text }: { text: string }) {
   // ```で分割すると奇数番目がコードブロック
   // 写真の行の、AI への読み方の案内は出さない(#906 の A4)
+  const refs = newRefSeen();
   const parts = splitLabel(hideAttachmentHint(text)).split(/```(?:[a-z]*\n?)?/);
   return (
     <div className="comment-body">
@@ -366,7 +393,7 @@ export default function CommentBody({ text }: { text: string }) {
         pi % 2 === 1 ? (
           <CodeBlock key={pi} body={part.replace(/\n$/, "")} />
         ) : (
-          <React.Fragment key={pi}>{renderTextBlock(part, `b${pi}`)}</React.Fragment>
+          <React.Fragment key={pi}>{renderTextBlock(part, `b${pi}`, refs)}</React.Fragment>
         )
       )}
     </div>

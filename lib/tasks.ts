@@ -2385,7 +2385,8 @@ export function addComment(
   // requireRead: 最後に読んだ後に届いた人間のコメントがあれば断る(#879。MCP の add_comment だけが渡す)
   // decisions: 報告に付ける「決める事」と選択肢(#1625。completeTask だけが渡す)。報告の記録に一緒に残す
   // tidy: 報告に付ける「題名の案」と「合流した元のタスク」(#1743。completeTask だけが渡す)
-  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy } = {}
+  // decided: 最後に決まった事の1行(#1744。completeTask だけが渡す)
+  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
@@ -2411,7 +2412,7 @@ export function addComment(
     id,
     actor,
     "comment",
-    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}) } : { text: text.trim() }
+    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim() }
   );
   if (replying) notifyReply(existing, actor, text);
   // 人間が「今夜は続ける」と書いた夜は、朝まで預からない(#1748)
@@ -4241,7 +4242,7 @@ export function completeTask(
   report: unknown,
   actor: Actor,
   /** decisions は報告の「決める事」と選択肢、purpose は何のためのタスクか(#1625。形は lib/reportDecisions.ts で確かめてから渡す) */
-  extra: { actualMin?: number; fields?: Partial<TaskInput>; decisions?: Decision[]; purpose?: string; tidy?: Tidy } = {}
+  extra: { actualMin?: number; fields?: Partial<TaskInput>; decisions?: Decision[]; purpose?: string; tidy?: Tidy; decided?: string } = {}
 ): { task: Task; unreadHumanComment?: string; humanChangedFields?: string[] } | null {
   const text = assertText(report, "report", 20_000);
   // 記録する本文(接頭辞つき)で長さを確かめてから書く。完了だけ書いて報告が長さで落ちると、報告の無い完了が残った。
@@ -4308,7 +4309,7 @@ export function completeTask(
       actor
     );
     if (!doing) return null;
-    addComment(id, body, actor, "report", { decisions: extra.decisions, tidy: extra.tidy });
+    addComment(id, body, actor, "report", { decisions: extra.decisions, tidy: extra.tidy, decided: extra.decided });
     if (extra.purpose) db.update(tasks).set({ purpose: extra.purpose }).where(eq(tasks.id, id)).run();
     // 占有は外す(報告したAIは手を離した。残すと24時間後に「止まった作業」として Todo へ戻された)
     db.update(tasks)
