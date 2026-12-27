@@ -2705,7 +2705,7 @@ function ReportPanel({
       <>
         <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>
         {/* 先に完了にしても、合流した元のタスクは、ここからまとめて閉じられる(#1743) */}
-        {tidy && <ReportTidy taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />}
+        <ReportTidy key={`tidy-${task.reportedAt}`} taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />
       </>
     );
   }
@@ -2811,7 +2811,7 @@ function ReportPanel({
             )}
           </div>
         )}
-        {tidy && <ReportTidy taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />}
+        <ReportTidy key={`tidy-${task.reportedAt}`} taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />
         {/* 返事は、スマホの窓では下に浮かせる(#1632)。読み進めてもいつも押せる */}
         <ReplyDock openLabel={decisions.length > 0 ? "選ぶ" : "ほか"} note="返事は、画面の下からいつでも選べます">
           {({ closed, expand }) => (

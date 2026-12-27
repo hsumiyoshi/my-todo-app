@@ -1401,7 +1401,7 @@ function Thread({
           ) : (
             // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
             <>
-            {t.tidy && <ReportTidy taskId={task.id} title={task.title} tidy={t.tidy} onChanged={onDone} />}
+            <ReportTidy key={`tidy-${lastReport?.key}`} taskId={task.id} title={task.title} tidy={t.tidy ?? null} onChanged={onDone} />
             {lastReport?.decisions && <DecisionPicks key={lastReport.key} decisions={lastReport.decisions} draft={t.draft} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
             {!pickHeld && (
             <>

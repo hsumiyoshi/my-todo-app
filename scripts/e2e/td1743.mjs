@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 // - 「この題名にする」で直り、「取り消す」で前の題名に戻る
 // - 「○件をまとめて完了にする」で元のタスクが完了になり、「取り消す」で戻る
 // - 長い題名でも、スマホの幅(320・390)で横にはみ出さない。押す所は高さ32px以上
-// - 済んだ物は、もう出ない
+// - 済んだ物は、押せない形で同じ場所に残る。続けて同じ所を押しても、下の「完了にする」に当たらない
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
@@ -101,11 +101,19 @@ check("元のタスクの題名を押すと、そのタスクが開く", await p
 
 await p.goto(`${B}/tasks/${keep.id}`);
 await p.waitForSelector(".report-tidy");
-await p.getByRole("button", { name: "この題名にする" }).click();
+const renameBtn = p.getByRole("button", { name: "この題名にする" });
+await renameBtn.scrollIntoViewIfNeeded();
+check("今の題名と、案を並べて比べられる", (await p.locator(".report-tidy").innerText()).includes("今の題名: TD1743 棚を買う"));
+const at = await renameBtn.boundingBox();
+const spot = [at.x + at.width / 2, at.y + at.height / 2];
+await renameBtn.click();
 await p.getByText("題名を直しました").waitFor();
 check("押すと、題名が直る", (await get(keep.id)).title === IDEA);
-await p.waitForFunction(() => !document.querySelector(".report-tidy")?.textContent.includes("題名の案"));
-check("直した案は、もう出ない。元のタスクは残る", (await p.locator(".report-tidy-open").count()) === 2);
+await p.getByRole("button", { name: "✔ 直しました" }).waitFor();
+check("直した案は、押せない形で残る。前の題名も読める", (await p.getByRole("button", { name: "✔ 直しました" }).isDisabled()) && (await p.locator(".report-tidy").innerText()).includes("前の題名: TD1743 棚を買う"));
+await p.waitForTimeout(1500);
+const under = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent ?? "", spot);
+check("続けて同じ所を押しても、別のボタンに当たらない", under === "✔ 直しました", under);
 await p.getByRole("button", { name: "取り消す" }).click();
 await p.getByText("前の題名に戻しました").waitFor();
 check("取り消すと、前の題名に戻る", (await get(keep.id)).title === "TD1743 棚を買う");
@@ -117,8 +125,21 @@ await p.getByRole("button", { name: "取り消す" }).last().click();
 await p.getByText("2件を元に戻しました").waitFor();
 check("取り消すと、2件とも戻る", (await get(old1.id)).status === "todo" && (await get(old2.id)).status === "todo");
 await p.getByRole("button", { name: "2件をまとめて完了にする" }).click();
-await p.waitForFunction(() => !document.querySelector(".report-tidy")?.textContent.includes("合流した"));
-check("閉じた後は、元のタスクの行が消える", (await get(old1.id)).status === "done");
+await p.getByRole("button", { name: "✔ 完了にしました" }).waitFor();
+check("閉じた後は、押せない形で残る", (await p.getByRole("button", { name: "✔ 完了にしました" }).isDisabled()) && (await get(old1.id)).status === "done");
+await p.reload();
+await p.waitForSelector(".report-tidy, .detail-question.report");
+await p.waitForTimeout(500);
+check("読み直すと、済んだ行は出ない", (await p.locator(".report-tidy-open").count()) === 0);
+
+// 合流が1件の時は、番号を出す(下の「完了にする」と取り違えない)
+const one = await mk("TD1743 机を買う");
+const src = await mk("TD1743 机の高さを決める");
+await mcp("complete_task", { id: one.id, purpose: "題名の案を試すため", report: REPORT, merged_from: [src.seq] });
+await p.goto(`${B}/tasks/${one.id}`);
+await p.getByRole("button", { name: `#${src.seq} を完了にする` }).click();
+await p.getByText("合流した1件を完了にしました").waitFor();
+check("1件の時は、番号つきのボタンで閉じる。合流先は開いたまま", (await get(src.id)).status === "done" && (await get(one.id)).status === "doing");
 await p.context().close();
 
 const key = await fetch(`${B}/api/tasks/${keep.id}/tidy`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": ME, "content-type": "application/json" }, body: JSON.stringify({ action: "title", title: IDEA }) });
