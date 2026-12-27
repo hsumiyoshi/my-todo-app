@@ -26,6 +26,7 @@ import { readEquity, readNotes, readSummary, readTrades, tradeConfig } from "../
 import { getConversation, searchConversations } from "../voice/store";
 import { nowLabel, tokyoDay } from "./time";
 import { stallLines } from "../chief/stallReport";
+import { eveningLines } from "../evening/draft";
 
 /** 1回に返す文の長さの上限(字) */
 export const READ_LIMIT = 20_000;
@@ -185,8 +186,8 @@ export function getDay(input: { date: string }, now = Date.now()): string {
   const recur = projectRecurrences(input.date, input.date)
     .filter((p) => p.dates.includes(input.date))
     .map((p) => `繰り返しの先の回: #${p.task.seq} ${p.task.title}`);
-  // 秘書の朝の報告(#1754)。人間が「きょう聞く事」の話をした時に、自分が何を聞いたかを読めるように
-  const report = input.date === tokyoDay(new Date(now)) ? stallLines(new Date(now)) : [];
+  // 秘書の朝の報告(#1754)。人間が「きょう聞く事」の話をした時に、自分が何を聞いたかを読めるように。今夜の順番(#1759)も添える
+  const report = input.date === tokyoDay(new Date(now)) ? [...stallLines(new Date(now)), ...eveningLines(new Date(now))] : [];
   const all = [...labels, ...lines, ...draftLines(input.date, now), ...recur, ...report];
   return all.length ? clip(`${input.date} の予定\n${all.join("\n")}`, READ_LIMIT) : `${input.date} の予定はありません。`;
 }

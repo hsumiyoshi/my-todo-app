@@ -1867,6 +1867,470 @@ textarea.title-input {
   }
 }
 
+/* 今夜の順番(#1759)。20時から 23:45 まで、ホームのいちばん上に出す。1件目だけを大きく出し、後ろは1行ずつ */
+.evening {
+  --ev-on: #ffffff;
+  margin-bottom: 14px;
+  padding: 14px 14px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+  scroll-margin-top: 12px;
+}
+.evening.finished {
+  border-left-color: var(--me-text);
+}
+.evening.making,
+.evening.resting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  color: var(--text-2);
+}
+.evening p {
+  margin: 0;
+}
+.evening-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.evening-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+.evening-left {
+  font-weight: 600;
+}
+.evening-left b {
+  font-size: var(--fs-xl);
+}
+.evening-bar {
+  display: flex;
+  gap: 3px;
+  height: 24px;
+  margin: 8px 0 2px;
+}
+.evening-bar i {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 700;
+}
+.evening-bar i.cur {
+  background: var(--accent);
+  color: var(--ev-on);
+}
+.evening-bar i.free {
+  border: 1px dashed var(--border);
+  background: none;
+  color: var(--text-2);
+  font-weight: 400;
+}
+.evening-note,
+.evening-hint,
+.evening-sub,
+.evening-prep {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-said {
+  color: var(--me-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.evening-said:empty {
+  display: none;
+}
+.evening-now {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.evening-kick {
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.evening-kick.choose {
+  color: var(--warning-text);
+}
+.evening-task,
+.evening-name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.evening-task {
+  margin: 2px 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.45;
+}
+.evening-seq {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.evening-why {
+  margin-top: 2px;
+  color: var(--text-2);
+}
+.evening-box {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.evening-box > b {
+  display: block;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+}
+.evening-box ol {
+  margin: 4px 0 0;
+  padding-left: 1.5em;
+}
+.evening-box li {
+  margin: 3px 0;
+}
+.evening .btn {
+  justify-content: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+.evening .btn.primary {
+  background: var(--accent);
+  color: var(--ev-on);
+}
+.evening .btn.evening-main {
+  width: 100%;
+  margin-top: 8px;
+  font-size: var(--fs-lg);
+}
+.evening .btn.primary:disabled {
+  opacity: 0.5;
+}
+.evening-stuck {
+  color: var(--warning-text);
+}
+.evening-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.evening-opt {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.evening-opt.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+.evening-opt b,
+.evening-opt small,
+.evening-opt em {
+  display: block;
+}
+.evening-opt small {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-opt em {
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 700;
+}
+.evening-text {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.evening-stuck-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: 10px;
+}
+.evening-stuck-box > .evening-hint {
+  display: block;
+}
+.evening-chips {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.evening-chips button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.evening-chips button[aria-pressed="true"] {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  font-weight: 600;
+}
+.evening .btn.evening-ask {
+  width: 100%;
+  margin-top: 8px;
+}
+.evening .evening-label,
+.evening-quiet .evening-label {
+  margin: 14px 0 2px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.evening-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.evening-rows li {
+  border-top: 1px solid var(--border);
+}
+.evening-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.evening-row > i {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 700;
+}
+.evening-row b,
+.evening-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.evening-row b {
+  font-weight: 600;
+}
+.evening-row small {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  color: var(--warning-text);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.evening-min {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.evening-pull {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 0 10px 32px;
+}
+.evening-fold {
+  border-top: 1px solid var(--border);
+}
+.evening-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.evening-fold summary::-webkit-details-marker {
+  display: none;
+}
+.evening-fold summary::before {
+  content: "▸";
+  width: 1em;
+}
+.evening-fold[open] summary::before {
+  content: "▾";
+}
+.evening-fold summary > :first-child {
+  flex: 1;
+}
+.evening-count {
+  font-size: var(--fs-sm);
+}
+.evening-fold ul {
+  margin: 0;
+  padding: 0 0 10px 1.2em;
+  list-style: none;
+}
+.evening-fold li {
+  margin: 8px 0;
+}
+.evening-fold li .evening-hint {
+  margin-right: 10px;
+}
+.evening-sum {
+  margin-top: 4px !important;
+}
+.evening-nights {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.evening-nights span {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.evening-nights i {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+.evening-nights .on i {
+  border-color: var(--me-text);
+  background: var(--me-text);
+}
+.evening-rest {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+/* 順番が済むまでの、AI の画面 */
+.evening.strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.evening.strip > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.evening.strip .btn {
+  flex: none;
+}
+.evening-gate {
+  max-width: 640px;
+  margin: 12px auto 0;
+}
+.evening-quiet {
+  padding: 18px 14px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+}
+.evening-quiet p {
+  margin: 0 0 4px;
+}
+.evening-quiet .evening-n {
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+}
+.evening-quiet .evening-urgent {
+  margin-bottom: 8px;
+  text-align: left;
+}
+.evening-urgent .evening-row > i {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  color: var(--danger);
+}
+.evening-peek {
+  min-height: 44px;
+}
+.evening-peeking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 8px 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-peeking .link-btn {
+  min-height: 44px;
+}
+.today-group.quiet {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+@media (prefers-color-scheme: dark) {
+  .evening {
+    --ev-on: #11131b;
+  }
+}
+
 /* 秘書の朝の報告(#1754)。止まっている物から、きょうあなたに聞く事。答えた物は1行になる */
 .stall-card {
   margin-bottom: 12px;

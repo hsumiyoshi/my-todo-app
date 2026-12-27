@@ -16,6 +16,7 @@
  * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。決まり文に呼び名を入れ、最初の発言に窓で人間が決めた事を渡す
  * - 毎朝: 止まったタスクから、きょう人間に聞く物を選ぶ回(#1754。stall)を、5時から1日に1回動かす(lib/chief/stallDraft.ts)。
  *   動かせない時・続けて失敗した時も、数えて分かる事だけの報告を残す
+ * - 毎夕: 今夜の順番を作る回(#1759。evening)を、17時から1日に1回動かす(lib/evening/draft.ts)。残し方は朝の報告と同じ
  * - クローンが書くのは、案(clone_wants・clone_notes・clone_drafts)と記録(clone_runs・chat_usage)だけ。
  *   段3で人間が任せた種類の質問だけは、人間の答えと同じ道で答える(lib/clone/drafts.ts の answerEnabled)
  */
@@ -27,7 +28,7 @@ import type { ApiMessage } from "../chat/store";
 import { getAiAliases } from "../aliases";
 import { aiDisplayName } from "../aiName";
 import { answerIsOption } from "../questions";
-import { cloneAsksSystem, cloneDraftsSystem, cloneReviewSystem, cloneStallSystem, cloneTriageSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
+import { cloneAsksSystem, cloneDraftsSystem, cloneEveningSystem, cloneReviewSystem, cloneStallSystem, cloneTriageSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
 import { proposeTriage, recentSkips, triageQueue, TRIAGE_LABEL, type TriageOutcome, type TriageTarget } from "./triage";
 import { listGoals } from "../three/store";
 import { goalWeekOf } from "../todayThree";
@@ -39,11 +40,17 @@ import { hasSecret } from "./chiefRules";
 import { acceptStall, stallCandidates, stallContext } from "../chief/stallDraft";
 import { hasReport, savePlainReport, stallQueue } from "../chief/stallReport";
 import { STALL_MAKE_HOUR, STALL_SHOW_HOUR } from "../chief/stallRules";
+import { acceptEvening, eveningContext } from "../evening/draft";
+import { eveningOff, hasOrder, savePlainOrder } from "../evening/order";
+import { eveningCandidates, eveningPool } from "../evening/pool";
+import { EVENING_MAKE_HOUR, eveningPhase } from "../evening/rules";
 import {
   ASKS_TOOLS,
   DRAFTS_TOOLS,
+  EVENING_TOOLS,
   PROPOSE_ASKS,
   PROPOSE_DRAFTS,
+  PROPOSE_EVENING,
   PROPOSE_NOTES,
   PROPOSE_STALL,
   PROPOSE_TRIAGE,
@@ -763,6 +770,36 @@ async function runTriage(run: CloneRun, now: Date, clock: () => Date): Promise<C
   return finishRun(run.id, { status: "ok", summary: triageSummary(got.outcome!, targets.length) }, clock());
 }
 
+// ---- 今夜の順番の回(#1759) ----
+
+const localDay = (d: Date) => d.toLocaleDateString("sv-SE");
+
+async function runEvening(run: CloneRun, now: Date, clock: () => Date): Promise<CloneRun> {
+  if (hasOrder(localDay(now))) return finishRun(run.id, { status: "ok", summary: "今夜の順番は、もうあります。" }, clock());
+  const candidates = eveningCandidates(eveningPool(now));
+  // 並べる物が無い時は、Claude API を呼ばない(費用を使わない)
+  if (!candidates.length) return finishRun(run.id, { status: "ok", summary: "今夜できる物は、ありませんでした。" }, clock());
+  const got = { count: 0, preps: 0 };
+  let fixes = 0;
+  await toolLoop({
+    run,
+    system: cloneEveningSystem(secretaryName()),
+    tools: EVENING_TOOLS,
+    first: eveningContext(now, candidates),
+    final: PROPOSE_EVENING.name,
+    clock,
+    onFinal: (input, at) => {
+      const r = acceptEvening(input, candidates, run.id, fixes, at);
+      if (!r.done) fixes++;
+      got.count = r.count ?? 0;
+      got.preps = r.preps ?? 0;
+      return r;
+    },
+  });
+  const preps = got.preps ? `考えが要る${got.preps}件は、担当の AI に下ごしらえを頼みました。` : "";
+  return finishRun(run.id, { status: "ok", summary: `今夜の順番に、${got.count}件を並べました。${preps}` }, clock());
+}
+
 /** 印を付けた回を動かす。失敗しても投げずに、失敗の記録を返す */
 async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
   const startedReal = Date.now();
@@ -773,6 +810,7 @@ async function execute(run: CloneRun, now: Date): Promise<CloneRun> {
     if (run.kind === "asks") return await runAsks(run, now, clock);
     if (run.kind === "stall") return await runStall(run, now, clock);
     if (run.kind === "triage") return await runTriage(run, now, clock);
+    if (run.kind === "evening") return await runEvening(run, now, clock);
     return run.kind === "wants" ? await runWants(run, now, clock) : await runReview(run, now, clock);
   } catch (e) {
     console.error("clone: run failed", e instanceof Error ? e.message : e);
@@ -1104,6 +1142,54 @@ export async function runHourlyStall(now = new Date()): Promise<CloneRun[]> {
   return [r];
 }
 
+// ---- 毎夕(今夜の順番。#1759) ----
+
+/** 今夜の順番の回を、1日に試す回数 */
+export const EVENING_TRIES = 2;
+const EVENING_FAILED = "秘書の見立てを作れませんでした。日付と旗から分かる順に出します";
+
+/** 今夜の順番を作る時が来たか。17時から 23:45 まで、今日の順番が無く、今夜できる物がある時だけ */
+export function eveningDue(now = new Date()): boolean {
+  return now.getHours() >= EVENING_MAKE_HOUR && eveningPhase(now) !== "after" && !eveningOff() && !hasOrder(localDay(now)) && eveningPool(now).ready.length > 0;
+}
+
+/**
+ * 今夜の順番の回。動かせない時(鍵が無い・上限に近い)と、2回失敗した時(20時を過ぎていれば1回)は、
+ * 日付と旗から分かる順だけを残す。順番が出ない夜を作らないため
+ */
+export async function runHourlyEvening(now = new Date()): Promise<CloneRun[]> {
+  if (runningRun(now)) return [];
+  const skip = skipReason(now);
+  if (skip) {
+    savePlainOrder(EVENING_FAILED, now);
+    return [recordSkip("evening", "hourly", skip, now)];
+  }
+  const run = claimRun("evening", "hourly", now);
+  if (!run) return [];
+  const r = await execute(run, now);
+  if (r.status === "failed") {
+    const midnight = new Date(now);
+    midnight.setHours(0, 0, 0, 0);
+    if (failedRuns("evening", midnight.toISOString()) >= EVENING_TRIES || eveningPhase(now) === "on") savePlainOrder(EVENING_FAILED, now);
+  }
+  return [r];
+}
+
+/**
+ * 20時を過ぎて順番がまだ無い時に、画面から作り始める(反映した日の夜・サーバーが止まっていた夕方)。
+ * 作り始めたか、ほかの回が動いていて待つ時は true。テストの中など、自分から動かさない時は、分かる順だけを残して false
+ */
+export function startEvening(now = new Date()): boolean {
+  if (!eveningDue(now)) return false;
+  if (runningRun(now)) return true;
+  if (autoOff()) {
+    savePlainOrder(EVENING_FAILED, now);
+    return false;
+  }
+  void runHourlyEvening(now).catch((e) => console.error("clone: evening failed", e instanceof Error ? e.message : e));
+  return !hasOrder(localDay(now));
+}
+
 /**
  * 日付なしの仕分けの回を動かすか(#1485)。1日(東京の日)に1回。うまくいった回が今日あれば動かさない。
  * 失敗した後は6時間あける。下書きを待つ日付なしのタスクがある時だけ
@@ -1130,7 +1216,7 @@ export async function runHourlyTriage(now = new Date()): Promise<CloneRun[]> {
 }
 
 /**
- * 毎時の確かめ: 朝の報告の回 → 週の回(時が来ていれば)→ 下書きの回(下書きの無い物があれば)。後ろで動かし始め、待たない。動かし始めたら true。
+ * 毎時の確かめ: 朝の報告の回 → 今夜の順番の回 → 週の回(時が来ていれば)→ 下書きの回(下書きの無い物があれば)。後ろで動かし始め、待たない。動かし始めたら true。
  * 毎時の仕事(lib/reminderJob.ts)とタイマーから呼ぶ。最初の回の印は、返る前に付く
  */
 export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {}): boolean {
@@ -1142,13 +1228,16 @@ export function kickHourly(now = new Date(), opts: { evenInTests?: boolean } = {
   const asks = asksDue(now);
   const stall = stallDue(now);
   const triage = triageDue(now);
-  if (due.busy || (!due.review && !due.wants && !drafts && !asks && !stall && !triage)) return false;
+  const evening = eveningDue(now);
+  if (due.busy || (!due.review && !due.wants && !drafts && !asks && !stall && !triage && !evening)) return false;
   const startedReal = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - startedReal));
   const p = (async () => {
     const out: CloneRun[] = [];
     // 止まったタスクの朝の報告(#1754)。7時の画面とまとめに間に合うよう、いちばん先に動かす
     if (stall) out.push(...(await runHourlyStall(now)));
+    // 今夜の順番(#1759)。20時までに AI の下ごしらえが届くよう、先に動かす
+    if (evening) out.push(...(await runHourlyEvening(clock())));
     if (due.review || due.wants) out.push(...(await runWeekly(clock())));
     if (draftsDue(clock())) out.push(...(await runHourlyDrafts(clock())));
     // 秘書長からの質問(#1336)。下書きの後に動かす(下書きと違った物が、質問の材料になる)

@@ -17,6 +17,7 @@ import { setGoal } from "../lib/three/store";
 import { goalWeekOf } from "../lib/todayThree";
 import { getDay } from "../lib/chat/reads";
 import { monthPlan } from "../lib/monthPlanData";
+import { saveOrder } from "../lib/evening/order";
 import {
   PLAN_DAYS,
   planAddDays,
@@ -280,6 +281,7 @@ test("同じ入力からは、いつも同じ下書き(入力の並びに左右�
 });
 
 test("札の言葉: 下書きの訳と、入らない訳", () => {
+  assert.equal(whyLabel("evening", { dueDate: null }), "今夜の順番");
   assert.equal(whyLabel("scheduled", { dueDate: null }), "予定日");
   assert.equal(whyLabel("due", { dueDate: "2026-12-12" }), "期限 12/12");
   assert.equal(whyLabel("goal", { dueDate: null, goal: "week" }), "今週の目標");
@@ -291,6 +293,9 @@ test("札の言葉: 下書きの訳と、入らない訳", () => {
     month_full: "1か月の枠に入らない",
     too_long: "長すぎて枠に入らない",
     no_slot: "テーマの枠が無い",
+    today_full: "今日の枠に空きが無い",
+    waiting_other: "相手の返事を待っている",
+    reply_ai: "AI に答えると進む",
   });
 });
 
@@ -358,6 +363,60 @@ test("台帳から組む: 候補は自分の Todo と作業中。待ち・AI担�
   assert.equal(getTask(a.id)!.timeBlockStart, null);
   assert.equal(getTask(fixed.id)!.timeBlockStart, `${DD(1)}T20:00:00`);
   assert.equal(getTask(leftover.id)!.timeBlockStart, `${DD(-2)}T20:00:00`);
+});
+
+test("今夜の順番(#1759): 今日の 20:00〜23:45 に、枠によらず上から入れる。予定とは重ねず、順番は入れ替えない", () => {
+  const T = (id: string, extra: Partial<PlanTask> = {}): PlanTask => ({ id, seq: null, title: id, status: "todo", dueDate: null, scheduledDate: null, priority: null, waiting: 0, estimateMin: null, categoryId: null, goal: null, ...extra });
+  const settings = { ...DB_S, restId: null } as unknown as FrameSettings;
+  const plan = (tonight: { id: string; minutes: number }[], over: Partial<PlanInput> = {}) =>
+    planMonth({ tasks: ["a", "b", "c", "d"].map((id) => T(id)), busy: [{ date: DB_TODAY, startMin: h(21), endMin: h(22) }], settings, today: DB_TODAY, nowMin: h(18), days: 2, tonight, ...over });
+  const p = plan([{ id: "b", minutes: 60 }, { id: "a", minutes: 30 }, { id: "c", minutes: 90 }, { id: "d", minutes: 45 }, { id: "x", minutes: 5 }]);
+  assert.deepEqual(p.drafts.map((d) => [d.taskId, d.date, d.startMin, d.endMin, d.why]), [
+    ["b", DB_TODAY, h(20), h(21), "evening"],
+    ["a", DB_TODAY, h(22), h(22) + 30, "evening"],
+    ["d", DB_TODAY, h(22) + 30, h(23) + 15, "evening"],
+  ]);
+  assert.deepEqual(p.unplaced, [{ taskId: "c", reason: "no_slot" }], "入らない物は、ふつうの決まりで入れ直す");
+  assert.deepEqual(plan([{ id: "a", minutes: 30 }], { nowMin: h(22) + 50 }).drafts.map((d) => [d.startMin, d.endMin]), [[h(23), h(23) + 30]], "今より前に置かない");
+  assert.deepEqual(plan([{ id: "a", minutes: 30 }], { nowMin: h(23) + 20 }).drafts, [], "23:45 を越えない");
+});
+
+test("台帳から組む(#1759): AI の担当でも、人間の手が要る物は今日の候補に。外した物は、日付が近い物だけ訳を添える", () => {
+  reset();
+  for (const t of ["evening_items", "evening_orders"]) getDb().run(sql.raw(`DELETE FROM ${t}`));
+  const ai = "ai:claude-code:p1228";
+  const rep = (title: string, extra: Record<string, unknown> = {}) => {
+    const t = mk(title, { assigneeType: "ai", assigneeId: "claude-code:p1228", ...extra });
+    updateTask(t.id, { status: "doing" }, ai);
+    completeTask(t.id, "何の話か: 試しの報告です。あなたの分は、ありません", ai);
+    return t;
+  };
+  const steps = rep("【計画1228】手順のある物", { steps: ["開く"] });
+  const judged = rep("【計画1228】秘書が見分けた物");
+  const later = rep("【計画1228】先の日の物", { steps: ["開く"], scheduledDate: DD(3) });
+  const only = rep("【計画1228】選ぶだけの物", { dueDate: DD(3) });
+  rep("【計画1228】日付の無い、選ぶだけの物");
+  const shop = mk("【計画1228】店の返事待ち", { waitingFor: "店", dueDate: DD(5) });
+  saveOrder([{ taskId: judged.id, kind: "hands", minutes: 45 }], { runId: null, note: null }, new Date(2031, 2, 1, 17));
+  const p = monthPlan(DB_TODAY, h(8));
+  assert.deepEqual(new Set(p.drafts.map((d) => d.taskId)), new Set([steps.id, judged.id]));
+  assert.ok(p.drafts.every((d) => d.date === DB_TODAY), "AI の担当の物は、今日にだけ入れる");
+  assert.ok(!p.unplaced.some((u) => u.taskId === later.id), "先の日の物は、その日になってから");
+  assert.deepEqual(new Map(p.unplaced.map((u) => [u.taskId, u.reason])), new Map([[only.id, "reply_ai"], [shop.id, "waiting_other"]]));
+  // 今日の順番があれば、その順で夜へ入れる
+  saveOrder([{ taskId: steps.id, kind: "hands", minutes: 30 }, { taskId: judged.id, kind: "think", minutes: 45 }], { runId: null, note: null }, new Date(2031, 2, 2, 17));
+  const q = monthPlan(DB_TODAY, h(18));
+  assert.deepEqual(q.drafts.map((d) => [d.taskId, d.startMin, d.endMin, d.why]), [[steps.id, h(20), h(20) + 30, "evening"]], "考えが要る物は、手を動かす時間に入れない");
+  // 済んだ物と「今夜はやらない」にした物は、今夜の並びに置かない
+  for (const state of ["done", "later"]) {
+    getDb().run(sql`UPDATE evening_items SET state = ${state} WHERE day = ${DB_TODAY}`);
+    assert.ok(!monthPlan(DB_TODAY, h(18)).drafts.some((d) => d.why === "evening"), state);
+  }
+  getDb().run(sql`UPDATE evening_items SET state = NULL`);
+  // 枠に入らない時の訳
+  const full = monthPlan(DB_TODAY, h(23) + 50);
+  assert.deepEqual(full.unplaced.find((u) => u.taskId === steps.id)?.reason, "today_full");
+  for (const t of ["evening_items", "evening_orders"]) getDb().run(sql.raw(`DELETE FROM ${t}`));
 });
 
 test("台帳から組む: 時刻のある予定は担当を問わず埋まった時間。済んだ物は数えない。時刻のある繰り返しの先の回も数える", () => {

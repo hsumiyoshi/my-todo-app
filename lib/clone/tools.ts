@@ -24,6 +24,7 @@ import { OPTION_MAX } from "../reportDecisions";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
 import { CONSULT_QUESTION_MAX, STALL_AI_PART_MAX, STALL_PLANS, STALL_SHOWN, STALL_STEP_MAX, STALL_WHY_MAX } from "../chief/stallRules";
 import { TRIAGE_PER_RUN, TRIAGE_WHY_MAX } from "./triage";
+import { EVENING_FIRST_MAX, EVENING_KINDS, EVENING_WHY_MAX, PREP_QUESTION_MAX } from "../evening/rules";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
 export const SHARED_READ_TOOLS = ["get_day", "get_kakei", "get_lifelog", "get_task", "get_trade", "get_voice", "search_tasks", "search_voice"] as const;
@@ -323,6 +324,44 @@ export const PROPOSE_TRIAGE = {
 };
 /** 仕分けの回の道具(一覧は最初の発言で渡すので、読む道具は要らない。費用を抑える) */
 export const TRIAGE_TOOLS = [PROPOSE_TRIAGE];
+
+/** 今夜の順番を出す道具(#1759)。この回の最後に1回だけ呼ぶ */
+export const PROPOSE_EVENING = {
+  name: "propose_evening",
+  description: `今夜(20:00〜23:45)の順番を作る。【アプリ】の一覧の全部を1回ずつ、やる順に並べて書く。人間は、上から順にやる。時間に入る分だけを画面に出し、入らない物は件数だけを出すので、先にやる物ほど上に置く。考えないと進まない物(think)は、アプリが担当の AI に下ごしらえを頼み、済むまで順番に出さない。`,
+  strict: true,
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      items: {
+        type: "array",
+        description: "一覧の全部。今夜やる順(先にやる物から)。reply と day は、最後にまとめて書いてよい",
+        items: {
+          type: "object",
+          properties: {
+            seq: { type: "integer", description: "【アプリ】の一覧のタスクの番号(#の後の数)" },
+            kind: {
+              type: "string",
+              enum: [...EVENING_KINDS],
+              description:
+                "見分け。hands = 手を動かせば進む / think = 考えないと進まない(何を決めるか・どう作るかが、まだ決まっていない)/ pick = AI の質問か報告に答えれば進み、今夜答えると大事な物が動く / reply = AI への返事で、順番の後でよい / day = 昼や外でやる物(店・役所・電話・人に会う・朝の習慣)",
+            },
+            minutes: { type: "integer", description: "今夜かかる分(5〜180。5分刻み)。大きい物は、今夜やる分だけを数える。見積が無ければ、手順と説明から見る" },
+            why: { type: "string", description: `なぜこの順か(${EVENING_WHY_MAX}字まで。1行)。hands・think・pick には必ず書く。ほかは空の文字。例: 締切が明日で、これが済むと、後ろの2件が動く` },
+            first: { type: "string", description: `最初の一歩(${EVENING_FIRST_MAX}字まで。1行)。hands には必ず書く。ほかは空の文字。座って5分で始められる動作を1つ。例: ノートを開き、2つ目の図の数字を写す` },
+            ask: { type: "string", description: `担当の AI に頼む下ごしらえ(${PREP_QUESTION_MAX}字まで。1行)。think には必ず書く。ほかは空の文字。何を決めれば進むかを、選択肢と勧めで出してもらう。例: 比べる軸を2つに絞り、先に作る方の案を2つ出してください` },
+          },
+          required: ["seq", "kind", "minutes", "why", "first", "ask"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+};
+/** 今夜の順番の回の道具(候補は最初の発言で渡すので、読む道具は要らない。費用を抑える) */
+export const EVENING_TOOLS = [PROPOSE_EVENING];
 
 /** 週のふり返りの回の道具(数と直しは決まり文の後の文で渡すので、読む道具は要らない) */
 export const REVIEW_TOOLS = [PROPOSE_NOTES];

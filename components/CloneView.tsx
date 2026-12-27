@@ -49,7 +49,7 @@ interface ReviewStats {
 }
 interface Run {
   id: number;
-  kind: "wants" | "review" | "drafts" | "asks" | "stall" | "triage";
+  kind: "wants" | "review" | "drafts" | "asks" | "stall" | "triage" | "evening";
   trigger: "weekly" | "button" | "hourly" | "chain";
   status: "running" | "ok" | "failed" | "skipped";
   startedAt: string;
@@ -174,7 +174,7 @@ interface State {
 
 const WEIGHTS: Weight[] = ["high", "mid", "low"];
 const WEIGHT_LABEL: Record<Weight, string> = { high: "高", mid: "中", low: "低" };
-const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", stall: "止まったタスクの朝の報告", triage: "日付なしの仕分け" };
+const KIND_LABEL: Record<Run["kind"], string> = { wants: "表を見直す", review: "週のふり返り", drafts: "下書き", asks: "質問", stall: "止まったタスクの朝の報告", triage: "日付なしの仕分け", evening: "今夜の順番" };
 /** 決まりの出どころ(#1336)。あなたが自分で言った事には「あなたの言葉」を付ける */
 const SOURCE_LABEL: Record<string, string> = { chat: "窓で覚えた", answer: "質問への答え", judgment: "判断を直した", reply: "返事に添えた訳" };
 const ASK_STATUS: Record<Ask["status"], string> = { open: "まだ答えていません", answered: "答えた", dismissed: "今は答えない" };
@@ -820,6 +820,12 @@ export default function CloneView() {
               </div>
             </li>
           )}
+          <li className="clone-how-row" data-how="evening">
+            <div className="clone-how-when">毎日 17時</div>
+            <div className="clone-how-what">
+              今夜やる物へ、順番と訳を付けます。考えないと進まない物は、担当の AI に下ごしらえを頼みます。20時から、ホームの頭に出ます。
+            </div>
+          </li>
           <li className="clone-how-row" data-how="triage">
             <div className="clone-how-when">毎日</div>
             <div className="clone-how-what">日付の無いタスクの行き先(今週やる・いつか・AI に下調べ・やめる候補)を下書きします。答えるのは、ホームの「日付なし」です。</div>
@@ -1031,7 +1037,7 @@ export default function CloneView() {
                     <span className="clone-run-status">{STATUS_LABEL[r.status]}</span>
                     <span className="clone-cost">{usd(r.usd)}</span>
                   </div>
-                  {(r.kind === "wants" || r.kind === "drafts" || r.kind === "asks" || r.kind === "triage") && r.summary && <div className="clone-sub">{r.summary}</div>}
+                  {(r.kind === "wants" || r.kind === "drafts" || r.kind === "asks" || r.kind === "triage" || r.kind === "evening") && r.summary && <div className="clone-sub">{r.summary}</div>}
                   {r.error && <div className="clone-sub">{r.error}</div>}
                 </li>
               ))}

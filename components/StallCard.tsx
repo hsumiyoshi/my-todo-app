@@ -15,9 +15,12 @@ const FOLD_KEY = "todo:stall-folded";
  * 秘書の朝の報告(#1754)。止まっているタスクから、きょうあなたに聞く事を多くて3件、ホームの頭に出す。
  * どれが止まっているかは、秘書が見つける。人間は「この案で進める」「返事を書く」「違う」のどれかを押すだけ
  */
-export default function StallCard() {
+export default function StallCard({ quiet = false }: { /** 今夜の順番を出している間は、頭の1行だけにする(#1759) */ quiet?: boolean }) {
   const [report, setReport] = useState<StallReportView | null>(null);
-  const [folded, setFolded] = useState(false);
+  const [closed, setFolded] = useState(false);
+  // 夜に開いた時は、その場だけ開く
+  const [peek, setPeek] = useState(false);
+  const folded = quiet ? !peek : closed;
   const load = useCallback(async () => {
     const res = await fetch("/api/stall").catch(() => null);
     if (!res?.ok) return;
@@ -53,6 +56,10 @@ export default function StallCard() {
   if (!report?.items.length) return null;
   const left = report.items.filter((it) => !it.outcome).length;
   const fold = (on: boolean) => {
+    if (quiet) {
+      setPeek(!on);
+      return;
+    }
     setFolded(on);
     if (on) localStorage.setItem(FOLD_KEY, report.day);
     else localStorage.removeItem(FOLD_KEY);

@@ -597,6 +597,34 @@ CREATE TABLE IF NOT EXISTS chief_consults (
   answered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chief_consults_task ON chief_consults(task_id, asked_at);
+-- 今夜の順番(#1759)。秘書が毎晩、夜にやる物へ順番と訳を付ける(lib/evening/)。day は日付。note は、見立てを作れなかった時の訳。
+-- rest_at は、人間が「今夜は休む」を押した時刻
+CREATE TABLE IF NOT EXISTS evening_orders (
+  day TEXT PRIMARY KEY,
+  run_id INTEGER,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  rest_at TEXT
+);
+-- 順番の1件。kind は秘書の見分け(hands / think / pick / reply / day)。moved は、人間が「これを先にやる」を押した印(秘書が次の晩に読む)。
+-- state は NULL(まだ)/ running(やっている)/ done(済んだ)/ later(今夜はやらない)。done_text は何が起きたかの1行、undo は元に戻すための前の値(JSON)
+CREATE TABLE IF NOT EXISTS evening_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  day TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  pos INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  minutes INTEGER NOT NULL,
+  why TEXT,
+  first_step TEXT,
+  moved INTEGER NOT NULL DEFAULT 0,
+  state TEXT,
+  state_at TEXT,
+  done_text TEXT,
+  undo TEXT,
+  UNIQUE(day, task_id)
+);
+CREATE INDEX IF NOT EXISTS idx_evening_items_task ON evening_items(task_id, day);
 -- 秘書を1人にまとめる(#1371)。育ちの記録で、窓に出した1行(一致率が上がった・新しく任された)。lib/clone/growth.ts が書く。
 -- key は同じ事を二度出さないための印(rate:週の始まり・kind:種類:任せた時刻)。通知は送らない。窓の話の中に、出した時刻の所で出す
 CREATE TABLE IF NOT EXISTS clone_growth_lines (
@@ -803,6 +831,10 @@ function createDb(): DB {
   const bcols = sqlite.prepare("PRAGMA table_info(chief_bottlenecks)").all() as { name: string }[];
   if (!bcols.some((c) => c.name === "set_by")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN set_by TEXT NOT NULL DEFAULT 'human'");
   if (!bcols.some((c) => c.name === "why")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN why TEXT");
+  // 秘書が AI に頼む下ごしらえ(#1759)。kind は stall(止まった訳を聞く)か prep(下ごしらえ)。decision は、選ぶだけの形か最初の一歩(JSON)
+  const cscols = sqlite.prepare("PRAGMA table_info(chief_consults)").all() as { name: string }[];
+  if (!cscols.some((c) => c.name === "kind")) sqlite.exec("ALTER TABLE chief_consults ADD COLUMN kind TEXT NOT NULL DEFAULT 'stall'");
+  if (!cscols.some((c) => c.name === "decision")) sqlite.exec("ALTER TABLE chief_consults ADD COLUMN decision TEXT");
   // 計画の名前(#1501)。計画カードとテーマのページに出す名前。段の題名の【名前】は変えない
   const pncols = sqlite.prepare("PRAGMA table_info(plan_notes)").all() as { name: string }[];
   if (!pncols.some((c) => c.name === "name")) sqlite.exec("ALTER TABLE plan_notes ADD COLUMN name TEXT NOT NULL DEFAULT ''");

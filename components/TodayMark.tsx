@@ -118,12 +118,28 @@ const timeOf = (t: ApiTask, day: string) => {
  * ホームの一番上の「今日やる」。旗を付けた物を、番号の順(番号の無い物はその下に旗を付けた順)で出す。
  * others: ホームの一覧(ほかの予定の時間枠を、空きから引くのに使う)
  */
-export function TodayGroup({ others }: { others: ApiTask[] | null }) {
+export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null; /** 今夜の順番を出している間は、1行にたたむ(#1759) */ quiet?: boolean }) {
   const { day, tasks, themes } = useToday();
   const themeName = (id: string | null | undefined) => (id ? themes.find((x) => x.id === id)?.name ?? null : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hideDone, setHideDone] = useHideDone();
+  const [peek, setPeek] = useState(false);
   if (tasks === null) return null;
+  if (quiet && !peek) {
+    if (!tasks.length) return null;
+    const left = tasks.filter((t) => t.status !== "done").length;
+    return (
+      <section className="today-group quiet" aria-label="今日やる">
+        <span className="today-group-title">今日やる</span>
+        <span className="today-group-count">
+          残り{left}件{tasks.length > left && `・${tasks.length - left}件済み`}(今夜の順番に入れてあります)
+        </span>
+        <button type="button" className="link-btn today-group-open" onClick={() => setPeek(true)}>
+          開く
+        </button>
+      </section>
+    );
+  }
   if (tasks.length === 0) {
     return (
       <section className="today-group empty" aria-label="今日やる">
