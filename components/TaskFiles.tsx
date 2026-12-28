@@ -13,6 +13,8 @@ export interface TaskFile {
   /** 中身を取る口。秘書の窓のファイルだけが違う(app/api/chat/files) */
   url?: string;
   position: number;
+  /** どれかのコメントに添えた物。無ければ、依頼の時に添えた物か、秘書の窓から写した物で、説明の下に出す(説明の知らせの行を消しても、無くならない) */
+  said?: boolean;
   name: string;
   kind: FileKind;
   bytes: number;
@@ -138,12 +140,6 @@ function SaveLink({ file, className, label }: { file: TaskFile; className: strin
 export function filesOf(text: string, files: TaskFile[]): TaskFile[] {
   const at = notedPositions(text);
   return files.filter((f) => at.includes(f.position));
-}
-
-/** どの文にも出てこないファイル。依頼の時に添えた物と、秘書の窓から写した物は、説明の下に出す(説明の知らせの行を消しても、無くならない) */
-export function filesOutside(texts: string[], files: TaskFile[]): TaskFile[] {
-  const said = new Set(texts.flatMap(notedPositions));
-  return files.filter((f) => !said.has(f.position));
 }
 
 /** コメントに添えたファイルの札 */

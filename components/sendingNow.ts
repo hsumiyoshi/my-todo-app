@@ -10,6 +10,8 @@ import { useSyncExternalStore } from "react";
 export interface Sending {
   /** 大きい物の、送れた割合(%)。写真や PDF だけの時は null */
   ratio: number | null;
+  /** 返事が切れたので、届いたかを確かめている */
+  checking?: boolean;
 }
 
 const now = new Map<string, Sending>();

@@ -30,6 +30,7 @@ import { CHAT_WIDE_KEY, chatWide, type ChatPlace } from "./chatPlace";
 import CommentBody, { TextWithTaskRefs } from "./CommentBody";
 import { AttachButtons, AttachList } from "./AttachBox";
 import { FileChips } from "./TaskFiles";
+import { askSent, closeTry, sendIdOf, tryFor, type Already } from "./sendTry";
 import { useAttach, useDropGuard } from "./useAttach";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
@@ -234,6 +235,9 @@ async function readEvents(res: Response, on: (type: string, data: Record<string,
   }
 }
 
+/** 送っている間の印と、送りの番号の鍵(components/sendingNow.ts・components/sendTry.ts)。秘書の話は1つなので、どの置き場所の窓も同じ */
+const CHAT_KEY = "chat";
+
 /** 置き場所ごとの見た目の印(app/globals.css)。sheet は重ねる窓の決まりを使い、画面いっぱいに広げる */
 const PLACE_CLASS: Record<ChatPlace | "tab", string> = { tab: "phone", pane: "pane", drawer: "drawer", sheet: "drawer sheet" };
 
@@ -251,12 +255,16 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const [showKey, setShowKey] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
   // 発言に添える写真とファイル(#1177・#1794)。ファイルは、秘書が読める PDF と文字だけ
-  const attach = useAttach("chat", {
+  const attach = useAttach(CHAT_KEY, {
     chat: true,
     button: "送る",
     lost: "",
-    unsure: "",
-    onSentElsewhere: () => setText(readDraft()),
+    lostUnsure: "",
+    // 閉じる前の窓が送った発言も出す(読み直さないと、話の欄に出なかった)
+    onSentElsewhere: () => {
+      setText(readDraft());
+      void load();
+    },
   });
   useDropGuard();
   // 秘書の呼び名(#1371)。読んだ state の名前で置き換える
@@ -396,44 +404,71 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     setTool(null);
     setNotices([]);
     stick.current = true;
-    let accepted = false;
-    try {
-      let res: Response;
-      if (attached) {
-        // 写真とファイルは、本文と一緒に1回で送る(#1177・#1794。写真だけ届いて本文が届かない、を作らない)
-        const form = new FormData();
-        form.append("text", t);
-        attach.picks.appendTo(form);
-        attach.files.appendTo(form);
-        res = await fetch("/api/chat", { method: "POST", body: form });
-      } else {
-        res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t }) });
-      }
-      if (!(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `送れませんでした(${res.status})`);
-      }
-      accepted = true;
+    const tried = tryFor(CHAT_KEY, JSON.stringify([t, attach.sig()]));
+    let stream: Response | null = null;
+    const accept = () => {
+      closeTry(CHAT_KEY);
       changeText("");
       attach.clear();
       attach.hold(false);
-      await readEvents(res, (type, d) => {
-        if (type === "delta") {
-          setLiveText((s) => s + String(d.text ?? ""));
-          setTool(null);
-        } else if (type === "tool") setTool(String(d.name ?? ""));
-        else if (type === "proposal") void load();
-        else if (type === "notice") setNotices((n) => [...n, String(d.text ?? "")]);
-        else if (type === "error") setNotices((n) => [...n, String(d.message ?? "返事を受け取れませんでした")]);
-      });
-    } catch (e) {
-      if (!accepted) {
+      return null;
+    };
+    /** 前に届いていた時。直す前の発言が届いていたなら、今の物を残す */
+    const settle = (before: Already) => {
+      if (before.same) return accept();
+      closeTry(CHAT_KEY);
+      return "直す前の発言が、先に届いていました。今の物は、まだ送っていません。もう一度「送る」を押すと、続けて送ります";
+    };
+    /** 送る。受け付けられたら null、受け付けられなければ訳を返す */
+    const post = async (): Promise<string | null> => {
+      try {
+        let init: RequestInit;
+        if (attached) {
+          // 写真とファイルは、本文と一緒に1回で送る(#1177・#1794。写真だけ届いて本文が届かない、を作らない)
+          const form = new FormData();
+          form.append("text", t);
+          form.append("sendId", sendIdOf(tried));
+          attach.picks.appendTo(form);
+          attach.files.appendTo(form);
+          init = { method: "POST", body: form };
+        } else init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, sendId: sendIdOf(tried) }) };
+        const res = await fetch("/api/chat", init);
+        if ((res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+          stream = res;
+          return accept();
+        }
+        const data = (await res.json().catch(() => ({}))) as Already & { error?: string };
+        if (data.already) return settle(data);
+        if (data.error || res.status < 500) return data.error ?? `送れませんでした(${res.status})`;
+      } catch {
+        // 返事が切れた。下で確かめる
+      }
+      // 届いた後に切れたのかもしれない(「もう一度押してください」とだけ出すと、同じ発言が2つになった)
+      attach.checking();
+      const got = await askSent(tried);
+      if (got === "unknown") return "返事が無く、届いたか分かりません。電波の良い所で、もう一度「送る」を押してください。届いていれば、同じ発言は2つになりません";
+      return got ? settle(got) : "電波が切れて、届いていませんでした。もう一度「送る」を押してください";
+    };
+    try {
+      const why = await post();
+      if (why) {
         attach.hold(false);
-        const why = e instanceof TypeError ? "通信できませんでした。電波の良い所でもう一度押してください" : e instanceof Error ? e.message : "送れませんでした";
         // 添えた物を断られた訳は、直すまで見えるように、欄の中に出す
         if (attached) attach.fail(why);
         else showToast({ text: why, tone: "error" });
       }
+      if (stream) {
+        await readEvents(stream, (type, d) => {
+          if (type === "delta") {
+            setLiveText((s) => s + String(d.text ?? ""));
+            setTool(null);
+          } else if (type === "tool") setTool(String(d.name ?? ""));
+          else if (type === "proposal") void load();
+          else if (type === "notice") setNotices((n) => [...n, String(d.text ?? "")]);
+          else if (type === "error") setNotices((n) => [...n, String(d.message ?? "返事を受け取れませんでした")]);
+        });
+      }
+    } catch {
       // 受け付けた後に切れた時は、受付が続けて書いている。読み直しで続きを出す
     } finally {
       await load();
@@ -532,7 +567,8 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       className={`ai-col ai-chat ${PLACE_CLASS[place]}${wide ? " wide" : ""}`}
       aria-label={name}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && onClose) onClose();
+        // PDF を画面いっぱいに開いた面は、この窓の外に描く。そこで押した Escape では、窓を閉じない
+        if (e.key === "Escape" && onClose && e.currentTarget.contains(e.target as Node)) onClose();
       }}
     >
       <div className="ai-chat-head">

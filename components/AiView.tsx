@@ -35,6 +35,7 @@ import { fmtShort } from "./dates";
 import { compactMessages } from "./feedMessages";
 import { AttachButtons, AttachList } from "./AttachBox";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
+import { newClientId } from "./sendTry";
 import { sendingLabel, useAttach, useDropGuard, type Attach } from "./useAttach";
 import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
@@ -194,14 +195,6 @@ function netError(e: unknown): string {
   if (e instanceof DOMException && e.name === "AbortError") return "応答がありません。届いたかもしれないので、読み直した一覧で確かめてください";
   if (e instanceof TypeError) return "通信できませんでした。電波の良い所でもう一度押してください";
   return jaError((e as Error).message);
-}
-
-function newClientId(): string {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  }
 }
 
 /** 「あとで」から戻る時刻(#998)。タスクの窓でも使う(#1138。lib/asideRule.ts) */
@@ -888,7 +881,7 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
   const attach = useAttach(key, {
     button: "頼む",
     lost: `${col.label}への依頼を送れませんでした。書いた文は残っています。もう一度添えて送ってください`,
-    unsure: "もう一度「頼む」を押しても、同じ依頼は2件になりません",
+    lostUnsure: `${col.label}への依頼が、届いたか分かりません。AI の画面で、出ているかを確かめてください`,
     onSentElsewhere: reloadText,
   });
   const busy = posting || attach.locked;
@@ -916,7 +909,6 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
       status: "todo",
       assigneeType: "ai",
       assigneeId: col.id,
-      clientId: clientId.current,
       ...(project ? { project } : {}),
       ...(aiModel ? { aiModel } : {}),
       ...(aiEffort ? { aiEffort } : {}),
@@ -934,15 +926,16 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     };
     try {
-      if (attach.any) {
+      if (attach.any || attach.unsure) {
         // 送れなかった訳は、欄の中に出る
+        // 2件にしない番号は、送りの番号から作る(app/api/tasks/route.ts)
         await attach.send("/api/tasks", { task: JSON.stringify(task) }, sent);
         return;
       }
       const res = await fetchWithTimeout("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(task),
+        body: JSON.stringify({ ...task, clientId: clientId.current }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? String(res.status));
@@ -1128,7 +1121,7 @@ function Thread({
   const attach = useAttach(task.id, {
     button: "送る",
     lost: `#${task.seq} に送れませんでした。書いた文は残っています。もう一度添えて送ってください`,
-    unsure: "やりとりに出ていないかを確かめてから、送り直してください",
+    lostUnsure: `#${task.seq} に届いたか分かりません。開いて、出ているかを確かめてください`,
     onSentElsewhere: reloadDraft,
   });
   const busy = posting || attach.locked;
@@ -1145,8 +1138,7 @@ function Thread({
   };
   /** 写真やファイルを添えて送る(#427・#430・#440・#1794)。文と一緒に1回で送る。送れなかった訳は、欄の中に出る */
   const sendAttached = async (url: string, fields: Record<string, string>, ok: (what: string) => string) => {
-    if (busy || attach.blocked) return;
-    const text = ok(`(${attach.words()}を添えた)`);
+    const text = ok(attach.any ? `(${attach.words()}を添えた)` : "");
     setPosting(true);
     try {
       await attach.send(url, fields, (data) => {
@@ -1213,11 +1205,14 @@ function Thread({
     done(await run(() => call(`/api/questions/${t.openQuestionId}/answer`, "POST", { answer: text, ...(fromDraft ? { fromDraft } : {}) }), `#${task.seq} に答えました`));
   // 「ほかの答えを書く」は写真とファイルも添えられる(#440・#1794)
   const sendAnswer = async () => {
-    if (attach.any) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: draft.trim() }, (what) => `#${task.seq} に答えました${what}`);
+    // 写真を縮めている間も止める(Ctrl+Enter で、文だけが先に届いた)
+    if (busy || attach.blocked) return;
+    if (attach.any || attach.unsure) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: draft.trim() }, (what) => `#${task.seq} に答えました${what}`);
     if (draft.trim()) await answer(draft.trim(), cloneFrom);
   };
   const sendReply = async () => {
-    if (attach.any) return sendAttached(`/api/tasks/${task.id}/comments`, { text: draft.trim() }, (what) => `#${task.seq} に返信しました${what}`);
+    if (busy || attach.blocked) return;
+    if (attach.any || attach.unsure) return sendAttached(`/api/tasks/${task.id}/comments`, { text: draft.trim() }, (what) => `#${task.seq} に返信しました${what}`);
     if (draft.trim()) done(await run(() => call(`/api/tasks/${task.id}/comments`, "POST", { text: draft.trim() }), `#${task.seq} に返信しました`));
   };
   // 報告への判断(#268)。完了にする・取り下げるは数秒だけ取り消せる。fromDraft はクローンの下書き(#1261)から選んだ時
@@ -1242,7 +1237,8 @@ function Thread({
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
   const reject = async (text = draft, fromDraft: number | null = cloneFrom) => {
-    if (attach.any) return sendAttached(`/api/review/${task.id}`, { action: "reject", reason: text.trim() }, (what) => `#${task.seq} を続けて依頼しました${what}。次のAIセッションに渡ります`);
+    if (busy || attach.blocked) return;
+    if (attach.any || attach.unsure) return sendAttached(`/api/review/${task.id}`, { action: "reject", reason: text.trim() }, (what) => `#${task.seq} を続けて依頼しました${what}。次のAIセッションに渡ります`);
     if (!text.trim()) return;
     done(
       await run(

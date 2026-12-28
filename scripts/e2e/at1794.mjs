@@ -4,6 +4,7 @@ import { chromium } from "playwright-core";
 // - 依頼に zip を添えると、タスクの説明の下に札が出て、担当の AI が受け取れる
 // - 返信・答え・続けて依頼は、文が無くても送れる。送っている間は、書き足せず、閉じられない
 // - 送っている間に別の画面へ移って戻っても、もう一度送れない。終わると書きかけが消える
+// - 届いた後に返事だけが切れても、押し直しても、同じ物は2つにならない。直した分を、届いたように見せない
 // - 秘書の窓は PDF と文字だけ。中身が Claude API に届き、札を押すとタスクに写る。動画は、選んだ時に断る
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -118,7 +119,13 @@ try {
     const phone = name === "phone";
     const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, timezoneId: "Asia/Tokyo", ...(phone ? { isMobile: true, hasTouch: true } : {}) });
     await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
-    await ctx.addInitScript(() => localStorage.setItem("todo:ios-hint-dismissed", "1"));
+    await ctx.addInitScript(() => {
+      try {
+        localStorage.setItem("todo:ios-hint-dismissed", "1");
+      } catch {
+        // PDF を開く枠の中では、端末の覚え書きを使えない
+      }
+    });
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(`${name}: ${String(e)}`));
     await p.goto(`${B}/ai?task=${work.id}`);
@@ -148,6 +155,22 @@ try {
     check(`${name} 1 タスクに付き、説明に AI への案内が残る`, String(await names(asked.id)) === "図面.zip" && asked.description.endsWith("📎 ファイル 1個を添えました(get_files で from=1 から読む): 図面.zip"), asked.description);
     check(`${name} 1 担当の AI が受け取れる`, JSON.stringify(await mcp("get_files", { task_id: asked.id, from: 1 })).includes("寸法.txt"));
     check(`${name} 1 欄は空に戻る`, (await ask.locator("textarea").inputValue()) === "" && (await ask.locator(".file-chip").count()) === 0);
+
+    // 1b. 頼んだ後に返事だけが切れても、届いていれば、頼めた事にする。依頼は1件
+    const lose = (glob, method = "POST") => p.route(glob, async (r) => {
+      if (r.request().method() !== method) return r.fallback();
+      await r.fetch();
+      return r.abort();
+    });
+    await lose("**/api/tasks");
+    await picker(ask).setInputFiles([file("裏板.zip", ZIP, "application/zip")]);
+    await ask.locator("textarea").fill(`AT1794 ${name} 裏板を切る`);
+    await send.click();
+    await toast("裏板").or(toast("に頼みました")).last().waitFor({ timeout: 15_000 }).catch(() => {});
+    for (let i = 0; i < 40 && (await ask.locator("textarea").inputValue()); i++) await p.waitForTimeout(250);
+    await p.unroute("**/api/tasks");
+    const cutAsk = (await req("GET", "/api/tasks?q=" + encodeURIComponent(`AT1794 ${name} 裏板を切る`))).json.tasks;
+    check(`${name} 1 返事だけが切れた時は、届いた事を確かめて、頼めた事にする。依頼は1件`, cutAsk.length === 1 && (await ask.locator("textarea").inputValue()) === "" && (await ask.locator(".file-chip").count()) === 0 && (await ask.locator(".question-notice").count()) === 0, JSON.stringify([cutAsk.length, await ask.locator("textarea").inputValue()]));
 
     // 2. 断る物は、選んだ時に分かる。欄が閉じていても見える
     await picker(ask).setInputFiles([file("道具.exe", "MZ")]);
@@ -216,6 +239,66 @@ try {
     await box.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
     check(`${name} 4 もう一度押すと届く`, (await names(work.id)).length === 3);
 
+    // 4b. 届いた後に切れて、確かめる口にもつながらない時。もう一度押しても2つにならず、直した分は別の物として送る
+    const wrote = async (head) => (await req("GET", `/api/tasks/${work.id}`)).json.activity.filter((a) => a.action === "comment" && JSON.parse(a.detail).text.startsWith(head)).length;
+    const deaf = async () => {
+      await lose(`**/api/tasks/${work.id}/comments`);
+      await p.route("**/api/sent", (r) => r.abort());
+    };
+    const hear = async () => {
+      await p.unroute(`**/api/tasks/${work.id}/comments`);
+      await p.unroute("**/api/sent");
+    };
+    box = await open(work, "返信");
+    await deaf();
+    await picker(box).setInputFiles([file("四枚目.csv", "a,b\n", "text/csv")]);
+    await box.locator("textarea").fill("届いた返信");
+    await go(box);
+    await p.waitForFunction((id) => document.querySelector(`#ai-thread-${id} .ai-reply .btn.primary`)?.textContent === "確かめています…", work.id, { timeout: 8_000 }).catch(() => {});
+    check(`${name} 4 返事が切れたら、届いたかを確かめていると出す`, (await box.locator("button.primary").textContent().catch(() => "")) === "確かめています…");
+    await why.waitFor({ timeout: 20_000 }).catch(() => {});
+    const unsure = (await why.textContent().catch(() => "")) ?? "";
+    check(`${name} 4 確かめられない時は、届いたか分からないと正直に出す`, /届いたか分かりません/.test(unsure) && /2つになりません/.test(unsure), unsure);
+    await hear();
+    await go(box);
+    await box.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+    check(`${name} 4 同じ物をもう一度押しても、1つだけ残る`, (await wrote("届いた返信")) === 1 && (await names(work.id)).length === 4, String(await wrote("届いた返信")));
+    box = await open(work, "返信");
+    await deaf();
+    await picker(box).setInputFiles([file("五枚目.csv", "a,b\n", "text/csv")]);
+    await box.locator("textarea").fill("直す前の返信");
+    await go(box);
+    await why.waitFor({ timeout: 20_000 }).catch(() => {});
+    await hear();
+    await box.locator("textarea").fill("直した後の返信");
+    await go(box);
+    await p.waitForFunction((id) => /先に届いていました/.test(document.querySelector(`#ai-thread-${id} .ai-reply .question-notice`)?.textContent ?? ""), work.id, { timeout: 15_000 }).catch(() => {});
+    const early = (await why.textContent().catch(() => "")) ?? "";
+    check(`${name} 4 直して押すと、直す前の物が届いていた事と、今の物はまだだという事を出す`, /直す前の物が、先に届いていました/.test(early) && (await wrote("直した後の返信")) === 0 && (await box.locator("textarea").inputValue()) === "直した後の返信", early);
+    await go(box);
+    await box.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+    check(`${name} 4 もう一度押すと、直した分が別に届く`, (await wrote("直す前の返信")) === 1 && (await wrote("直した後の返信")) === 1);
+
+    // 4c. 写真を縮めている間に Ctrl+Enter を押しても、文だけを先に送らない
+    box = await open(work, "返信");
+    await p.evaluate(() => {
+      const real = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...a) {
+        window.__shrink = () => ((HTMLCanvasElement.prototype.toBlob = real), real.apply(this, a));
+      };
+    });
+    await box.locator("input[type=file][accept='image/*']").setInputFiles([{ name: "棚.png", mimeType: "image/png", buffer: await p.screenshot() }]);
+    await p.waitForFunction(() => !!window.__shrink, null, { timeout: 8_000 }).catch(() => {});
+    await box.locator("textarea").fill("写真つきの返信");
+    await box.locator("textarea").press("Control+Enter");
+    await p.waitForTimeout(700);
+    check(`${name} 4 写真を縮めている間は、Ctrl+Enter でも送らない`, (await wrote("写真つきの返信")) === 0 && (await box.locator("textarea").inputValue()) === "写真つきの返信");
+    await p.evaluate(() => window.__shrink());
+    await box.locator(".photo-picks-thumbs li").first().waitFor({ timeout: 8_000 }).catch(() => {});
+    await box.locator("textarea").press("Control+Enter");
+    await box.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+    check(`${name} 4 縮め終わると、写真と文が一緒に届く`, (await wrote("写真つきの返信")) === 1);
+
     // 5. 続けて依頼・ほかの答え
     box = await open(reported, "続けて依頼する");
     await picker(box).setInputFiles([file("色見本.pdf", PDF, "application/pdf")]);
@@ -245,7 +328,7 @@ try {
     await p.screenshot({ path: `${SP}/at1794-${name}-detail.png` });
     await p.goto(`${B}/tasks/${work.id}`);
     await p.locator(".comment-card .file-chip").first().waitFor({ timeout: 15_000 }).catch(() => {});
-    check(`${name} 6 返信に添えた物は、コメントの下だけに出る`, (await p.locator(".comment-card .file-chip").count()) === 3 && (await p.locator(".file-chip").count()) === 3, String(await p.locator(".file-chip").count()));
+    check(`${name} 6 返信に添えた物は、コメントの下だけに出る`, (await p.locator(".comment-card .file-chip").count()) === 6 && (await p.locator(".file-chip").count()) === 6, String(await p.locator(".file-chip").count()));
 
     // 7. 秘書の窓: PDF と文字だけ
     await req("POST", "/api/chat/key", { key: KEY });
@@ -284,11 +367,49 @@ try {
     check(`${name} 7 文字のファイルは、その場で読める`, (await chat.locator(".file-text").textContent().catch(() => "")) === "締切は金曜日");
     await p.waitForTimeout(1_000);
     await p.screenshot({ path: `${SP}/at1794-${name}-chat.png` });
+    // PDF は、アプリの中の枠で開く。Escape では、開いた面だけを閉じる
+    const pdfAt = p.waitForResponse((r) => /\/api\/chat\/files\//.test(r.url()), { timeout: 10_000 }).catch(() => null);
+    await chat.locator(".ai-msg.me").last().locator(".file-chip", { hasText: "用紙.pdf" }).locator(".file-open").click();
+    const head = (await pdfAt)?.headers() ?? {};
+    await p.waitForTimeout(500);
+    check(`${name} 7 PDF を、アプリの中の枠で開ける`, head["x-frame-options"] === "SAMEORIGIN" && head["content-security-policy"]?.includes("frame-ancestors 'self'") && (await p.locator(".pdf-view iframe").count()) === 1 && !p.frames().some((f) => f.url().startsWith("chrome-error")), JSON.stringify([head["x-frame-options"], p.frames().map((f) => f.url())]));
+    await p.locator(".pdf-view .btn", { hasText: "閉じる" }).press("Escape");
+    await p.locator(".pdf-view").waitFor({ state: "detached", timeout: 5_000 }).catch(() => {});
+    check(`${name} 7 Escape は、PDF の面だけを閉じ、秘書の窓は開いたまま`, (await p.locator(".pdf-view").count()) === 0 && (await chat.count()) === 1);
     await card.getByRole("button", { name: "タスクにする" }).click();
     await card.locator(".ai-link").waitFor({ timeout: 10_000 }).catch(() => {});
     const cut = (await req("GET", "/api/tasks?q=" + encodeURIComponent(`AT1794 ${who} 用紙を出す`))).json.tasks.at(0);
     check(`${name} 7 札を押すと、ファイルもタスクに写る`, String(await names(cut.id)) === "用紙.pdf,覚え.txt" && ((await card.locator(".ai-chat-card-photos").textContent()) ?? "") === "ファイル 2個を付けました", String(await names(cut.id)));
     await req("PATCH", `/api/tasks/${cut.id}`, { status: "archived", title: "済" });
+
+    // 7b. 届いた後に返事だけが切れても、発言は1つ。送っている間に窓を閉じて開き直しても、送った発言が出る
+    const spoke = (s) => chat.locator(".ai-msg.me", { hasText: s }).count();
+    await lose("**/api/chat");
+    await cpick.setInputFiles([file("追記.txt", "机も", "text/plain")]);
+    await compose.locator("textarea").fill(`途中で切れる発言 ${name}`);
+    await compose.locator("button.primary").click();
+    for (let i = 0; i < 60 && (await compose.locator("textarea").inputValue()); i++) await p.waitForTimeout(250);
+    await p.waitForTimeout(800);
+    await p.unroute("**/api/chat");
+    check(`${name} 7 返事だけが切れても、届いた事を確かめて欄を空にし、発言は1つだけ`, (await spoke(`途中で切れる発言 ${name}`)) === 1 && (await compose.locator("textarea").inputValue()) === "" && (await compose.locator(".file-chip").count()) === 0 && (await compose.locator(".question-notice").count()) === 0, String(await spoke(`途中で切れる発言 ${name}`)));
+    let pass2 = null;
+    wait = new Promise((r) => (pass2 = r));
+    await cpick.setInputFiles([file("続き.txt", "椅子も", "text/plain")]);
+    await compose.locator("textarea").fill(`閉じている間の発言 ${name}`);
+    await compose.locator("button.primary").click();
+    await p.waitForTimeout(400);
+    await chat.locator(".ai-chat-head button[aria-label$='の窓を閉じる']").click();
+    await chat.waitFor({ state: "detached", timeout: 5_000 }).catch(() => {});
+    if (phone) await p.locator(".chat-fab").tap();
+    else await p.locator(".sidebar .nav-button", { hasText: "秘書と話す" }).click();
+    await chat.waitFor({ timeout: 10_000 });
+    await p.waitForTimeout(600);
+    const mid = [await compose.locator("textarea").getAttribute("readonly"), await spoke(`閉じている間の発言 ${name}`)];
+    pass2();
+    wait = null;
+    await chat.locator(".ai-msg.me", { hasText: `閉じている間の発言 ${name}` }).waitFor({ timeout: 10_000 }).catch(() => {});
+    check(`${name} 7 送っている間に閉じて開き直しても、送った発言が話の欄に出る`, mid[0] !== null && mid[1] === 0 && (await spoke(`閉じている間の発言 ${name}`)) === 1 && (await compose.locator("textarea").inputValue()) === "", JSON.stringify([mid, await spoke(`閉じている間の発言 ${name}`)]));
+    await p.waitForTimeout(3_500);
 
     // 8. 長すぎる物は、送る前に止まる。訳は欄の中に残り、文と物も残る
     tokens = 150_000;
@@ -303,7 +424,7 @@ try {
     check(`${name} 8 AI の鍵では、秘書の窓のファイルを読めない`, (await fetch(`${B}/api/chat/files/x`, { headers: { Authorization: `Bearer ${TOKEN}` } })).status === 403);
     await compose.locator(".file-remove").click();
     await compose.locator("textarea").fill("");
-    for (const t of [work, reported, quiz, asked]) await req("PATCH", `/api/tasks/${t.id}`, { status: "archived" });
+    for (const t of [work, reported, quiz, asked, ...cutAsk]) await req("PATCH", `/api/tasks/${t.id}`, { status: "archived" });
     await req("POST", "/api/chat/key", { key: null });
     requests.length = 0;
     await ctx.close();

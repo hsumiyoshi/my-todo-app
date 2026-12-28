@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { clipboardFiles } from "./clipboardImages";
 import { pastePhotos, postPhotos, usePhotoPicks, type PhotoPicks } from "./PhotoPicks";
 import { setSending, useSending, type Sending } from "./sendingNow";
+import { askSent, closeTry, fileSig, isOpen, sendIdOf, SendRefused, tryFor, type Already } from "./sendTry";
 import { jaError, showToast } from "./taskActions";
 import { UploadRefused } from "./uploadFile";
 import { splitImages, useFilePicks, type FilePicks } from "./useFilePicks";
@@ -20,6 +21,8 @@ export interface Attach {
   files: FilePicks;
   /** 何か添えている */
   any: boolean;
+  /** 前の送りが、届いたか分からないまま。添えた物を外していても、send で送る(届いたかを確かめてから送る) */
+  unsure: boolean;
   /** まだ送れない(写真を縮めている・場面の絵を作っている・多すぎる) */
   blocked: boolean;
   /** 添えた物を送っている。画面を開き直しても、送り終えるまで残る */
@@ -44,8 +47,12 @@ export interface Attach {
    */
   send: (url: string, fields: Record<string, string>, sent: (data: Record<string, unknown>) => void) => Promise<boolean>;
   clear: () => void;
-  /** 送りを自分で組む画面(秘書の窓)が、送っている間の留めだけを使う */
+  /** 送りを自分で組む画面(秘書の窓)が使う、送っている間の留め */
   hold: (on: boolean) => void;
+  /** 添えた物のしるし(同じ物を送り直したかを見る) */
+  sig: () => string;
+  /** 返事が切れた後、届いたかを確かめている間の字に替える */
+  checking: () => void;
   /** 送れなかった訳を、欄の中に出す。画面を閉じていれば、下の知らせに出す */
   fail: (message: string) => void;
 }
@@ -55,8 +62,8 @@ export interface AttachOptions {
   button: string;
   /** 送っている間に画面を閉じていて、送れなかった時の知らせ */
   lost: string;
-  /** 応答が無かった時に、何を確かめるか */
-  unsure: string;
+  /** 送っている間に画面を閉じていて、届いたか分からない時の知らせ */
+  lostUnsure: string;
   /** 閉じる前の画面が送り終えた時。書きかけの文を読み直す(届いていれば空、送れなければ残っている) */
   onSentElsewhere?: () => void;
   /** 秘書の窓。PDF と文字のファイルだけを受け取る */
@@ -131,18 +138,44 @@ export function useAttach(key: string, o: AttachOptions): Attach {
     files.clear();
     setError("");
   };
+  const sig = () => JSON.stringify([picks.items.map((it) => `${it.name}/${it.part}/${it.blob.size}`), files.items.map((it) => fileSig(it.file))]);
   const busy = (on: boolean) => {
     mineRef.current = on;
     setMine(on);
     setSending(key, on ? { ratio: null } : null);
   };
   const send: Attach["send"] = async (url, fields, sent) => {
+    const kept = "(書いた文と、添えた物は残してあります)";
+    // 送っている間に、画面を閉じていた。書いた文は下書きに残るが、添えた物は選び直しになる
+    const fail = (message: string, toast = o.lost) => {
+      setError(message);
+      if (!mounted.current) showToast({ text: toast, tone: "error" });
+      return false;
+    };
+    /** 届いていた。直す前の物が届いていた時は、今の物を残す */
+    const settle = (data: Already) => {
+      closeTry(key);
+      if (data.already && !data.same) return fail(`直す前の物が、先に届いていました。今の物は、まだ送っていません。もう一度「${o.button}」を押すと、別の物として送ります`, o.lostUnsure);
+      sent(data);
+      return true;
+    };
+    const again = isOpen(key);
+    // continue(報告への返事にする)は、前の送りが届いた後に画面が読み直すと変わる。書いた物が同じなら、同じ送りとする
+    const t = tryFor(key, JSON.stringify([url, { ...fields, continue: undefined }, sig()]));
     setError("");
     busy(true);
     // 動画などを先に送っている間の割合。この間に止まったなら、文はまだ届いていない
     let upTo: number | null = null as number | null;
     try {
+      if (again) {
+        // 前の送りが、届いたか分からないまま。大きい物を送り直す前に確かめる
+        setSending(key, { ratio: null, checking: true });
+        const before = await askSent(t, [0]);
+        if (before && before !== "unknown") return settle(before);
+        setSending(key, { ratio: null });
+      }
       const form = new FormData();
+      form.append("sendId", sendIdOf(t));
       for (const [k, v] of Object.entries(fields)) form.append(k, v);
       picks.appendTo(form);
       // 動画や zip は、先に少しずつ送る。途中で切れたら、もう一度押すと続きから送る
@@ -150,20 +183,22 @@ export function useAttach(key: string, o: AttachOptions): Attach {
       await files.upload((r) => setSending(key, { ratio: (upTo = Math.floor(r * 100)) }));
       upTo = null;
       files.appendTo(form);
-      sent(await postPhotos(url, form, files.items.length ? FILE_TIMEOUT_MS : undefined));
-      return true;
+      t.open = true;
+      const data = await postPhotos(url, form, files.items.length ? FILE_TIMEOUT_MS : undefined);
+      return settle(data);
     } catch (err) {
-      const kept = "(書いた文と、添えた物は残してあります)";
-      if (upTo !== null) {
-        setError(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${upTo}% まで送った所で、電波が切れました。もう一度「${o.button}」を押すと、続きから送ります${kept}`);
-      } else if (err instanceof DOMException && err.name === "AbortError") {
-        setError(`応答がありません。届いているかもしれません。${o.unsure}`);
-      } else {
-        setError(`送れませんでした: ${err instanceof TypeError ? "電波の良い所でもう一度押してください" : jaError(err instanceof Error ? err.message : "")}${kept}`);
+      if (upTo !== null) return fail(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${upTo}% まで送った所で、電波が切れました。もう一度「${o.button}」を押すと、続きから送ります${kept}`);
+      if (err instanceof SendRefused) {
+        t.open = false;
+        return fail(`送れませんでした: ${jaError(err.message)}${kept}`);
       }
-      // 送っている間に、画面を閉じていた。書いた文は下書きに残るが、添えた物は選び直しになる
-      if (!mounted.current) showToast({ text: o.lost, tone: "error" });
-      return false;
+      // 返事が切れた。届いた後に切れたのかもしれないので、確かめる(「もう一度押してください」とだけ出すと、同じ物が2つできた)
+      setSending(key, { ratio: null, checking: true });
+      const got = await askSent(t);
+      if (got === "unknown") return fail(`返事が無く、届いたか分かりません。電波の良い所で、もう一度「${o.button}」を押してください。届いていれば、同じ物は2つになりません${kept}`, o.lostUnsure);
+      if (got) return settle(got);
+      t.open = false;
+      return fail(`電波が切れて、届いていませんでした。もう一度「${o.button}」を押してください${kept}`);
     } finally {
       busy(false);
     }
@@ -173,6 +208,7 @@ export function useAttach(key: string, o: AttachOptions): Attach {
     picks,
     files,
     any: picks.items.length + files.items.length > 0,
+    unsure: isOpen(key),
     blocked: picks.busy || picks.over || files.busy || !!files.over,
     sending,
     locked,
@@ -186,12 +222,14 @@ export function useAttach(key: string, o: AttachOptions): Attach {
     send,
     clear,
     hold: busy,
+    sig,
+    checking: () => setSending(key, { ratio: null, checking: true }),
     fail: (message) => (mounted.current ? setError(message) : showToast({ text: message, tone: "error" })),
   };
 }
 
 /** 送っている間のボタンの字。大きい物は、送れた割合を出す */
-export const sendingLabel = (s: Sending | null): string => (s?.ratio == null ? "送信中…" : `送信中… ${s.ratio}%`);
+export const sendingLabel = (s: Sending | null): string => (s?.checking ? "確かめています…" : s?.ratio == null ? "送信中…" : `送信中… ${s.ratio}%`);
 
 /** 書く欄を外して落とすと、ブラウザがそのファイルを開き、書きかけの画面が消える。欄の外では何もしない */
 export function useDropGuard(): void {

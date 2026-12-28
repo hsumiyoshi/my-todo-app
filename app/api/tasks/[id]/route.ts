@@ -9,7 +9,7 @@ import { setToday, toggleTodayNo } from "@/lib/todayMark";
 import { pathsOfTask } from "@/lib/paths";
 import { purposeLine } from "@/lib/purpose";
 import { askedInFull } from "@/lib/questions";
-import { listFiles } from "@/lib/files";
+import { filesForPage } from "@/lib/files";
 import { sendInfo } from "@/lib/reach";
 import { parseDecided, parseDecisions, parsePurpose } from "@/lib/reportDecisions";
 import { parseTidy, tidyForTask } from "@/lib/tidy";
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     // 「AI に送る」の送り先の初めの値と、返事待ちの印(#1792)。人間の画面だけが使う
     ...(actor === "human" ? { send: sendInfo(task) } : {}),
     // 添えたファイルの、名前・種類・大きさ(#1794)。中身は /api/files/<id>
-    files: listFiles(id),
+    files: filesForPage(id),
   });
 }
 

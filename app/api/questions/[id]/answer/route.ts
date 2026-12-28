@@ -4,6 +4,7 @@ import { answerQuestion, questionTaskId } from "@/lib/questions";
 import { ValidationError } from "@/lib/tasks";
 import { attachAll, notByHuman, sentCount, unreadable, withNote, type Attached } from "@/lib/attachAll";
 import { readPhotoForm } from "@/lib/photoForm";
+import { once } from "@/lib/sentOnce";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -27,25 +28,28 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
   const refused = notByHuman(photoForm, actor);
   if (refused) return refused;
-  // 回答が断られたら、添えた物も戻す
-  let added: Attached | null = null;
-  try {
-    if (attached) {
-      const taskId = questionTaskId(Number(id));
-      if (!taskId) return NextResponse.json({ error: "not found" }, { status: 404 });
-      added = attachAll(taskId, photoForm, actor);
-      // AIへは、答えの文の末尾で知らせる(文が空なら、知らせだけを答えにする)
-      body.answer = withNote(String(body.answer ?? ""), added.note);
+  // 返事が切れて、同じ送りがもう一度来た時は、前の返事を返す(#1794)
+  return once(photoForm?.form.get("sendId"), async () => {
+    // 回答が断られたら、添えた物も戻す
+    let added: Attached | null = null;
+    try {
+      if (attached) {
+        const taskId = questionTaskId(Number(id));
+        if (!taskId) return NextResponse.json({ error: "not found" }, { status: 404 });
+        added = attachAll(taskId, photoForm, actor);
+        // AIへは、答えの文の末尾で知らせる(文が空なら、知らせだけを答えにする)
+        body.answer = withNote(String(body.answer ?? ""), added.note);
+      }
+      // 型は台帳で確かめる(String() で包むと、オブジェクトが "[object Object]" として回答になっていた)
+      const fromDraft = !photoForm && Number.isInteger(body.fromDraft) ? (body.fromDraft as number) : null;
+      const result = answerQuestion(Number(id), body.answer, actor, { fromDraft });
+      return NextResponse.json({ ...result, ...added?.counts });
+    } catch (err) {
+      added?.undo();
+      if (err instanceof ValidationError) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+      throw err;
     }
-    // 型は台帳で確かめる(String() で包むと、オブジェクトが "[object Object]" として回答になっていた)
-    const fromDraft = !photoForm && Number.isInteger(body.fromDraft) ? (body.fromDraft as number) : null;
-    const result = answerQuestion(Number(id), body.answer, actor, { fromDraft });
-    return NextResponse.json({ ...result, ...added?.counts });
-  } catch (err) {
-    added?.undo();
-    if (err instanceof ValidationError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
-    }
-    throw err;
-  }
+  });
 }

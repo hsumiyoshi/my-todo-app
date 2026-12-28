@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BlankImageError, prepareImage, type PreparedImage } from "./captureImage";
 import { clipboardImages, pasteNotice } from "./clipboardImages";
+import { SendRefused } from "./sendTry";
 
 /**
  * 頼む欄・返信に添える写真(#427)。写真の取り込み(#239)と同じく、送る前に縮めて区切る。
@@ -80,15 +81,21 @@ export function usePhotoPicks(): PhotoPicks {
   return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy, error, add, remove, clear, appendTo, warn: setError };
 }
 
-/** 写真を添えた送り。応答の本文(JSON)を返し、断られたら台帳の言葉で投げる */
+/** 写真を添えた送り。応答の本文(JSON)を返し、断られたら台帳の言葉で SendRefused を投げる。ほかの投げ方は、届いたか分からない時 */
 export async function postPhotos(url: string, form: FormData, timeoutMs = PHOTO_TIMEOUT_MS): Promise<Record<string, unknown>> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { method: "POST", body: form, signal: ctrl.signal });
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!res.ok) throw new Error(typeof data?.error === "string" ? data.error : String(res.status));
-    return data ?? {};
+    if (!res.ok) {
+      if (typeof data?.error === "string") throw new SendRefused(data.error);
+      // 途中の機械が返した断り。500番台は、アプリが受け取った後かもしれない
+      throw res.status < 500 ? new SendRefused(String(res.status)) : new Error(String(res.status));
+    }
+    // 返事の途中で切れた時。届いているが、何が返ったか分からない
+    if (!data) throw new TypeError("empty reply");
+    return data;
   } finally {
     clearTimeout(timer);
   }

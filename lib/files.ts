@@ -3,7 +3,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { sniffImage } from "./attachments";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
-import { bigKind, cleanName, FILE_KEEP_DAYS, FILE_MAX, isBig, kindLabel, lengthLabel, MAX_SCENES, MAX_STORE_BYTES, MAX_TOTAL_BYTES, mb, refusal, sizeLabel, tooBig, ZIP_IT, type BigKind, type FileKind } from "./fileRules";
+import { bigKind, cleanName, FILE_KEEP_DAYS, FILE_MAX, isBig, kindLabel, lengthLabel, MAX_SCENES, MAX_STORE_BYTES, MAX_TOTAL_BYTES, mb, notedPositions, refusal, sizeLabel, tooBig, ZIP_IT, type BigKind, type FileKind } from "./fileRules";
 import { adoptUpload, appendUpload, dropStored, freeBytes, KEEP_FREE_BYTES, newUpload, readPart, returnUpload, saveScene, storedBytes, storedPath, sweepStore, uploadPath, uploadSize } from "./fileStore";
 import { purgedUpTo } from "./purgeMark";
 import { taskFiles, tasks } from "./schema";
@@ -266,6 +266,21 @@ export function listFiles(taskId: string): FileMeta[] {
 }
 
 /** 次に足すファイルの番号。30日たって消した物の番号も、使い回さない */
+/**
+ * 画面に出す一覧。コメントに添えた物には said を付ける(どのコメントにも無い物は、説明の下に出す)。
+ * 画面が読むコメントは新しい200件までなので、画面では古いコメントに添えた物を見分けられない
+ */
+export function filesForPage(taskId: string): (FileMeta & { said?: true })[] {
+  const files = listFiles(taskId);
+  if (!files.length) return [];
+  const said = new Set(
+    getDb()
+      .all<{ text: string | null }>(sql`SELECT json_extract(detail, '$.text') AS text FROM activity_log WHERE task_id = ${taskId} AND action IN ('comment', 'memo') AND detail LIKE '%📎 ファイル%'`)
+      .flatMap((r) => notedPositions(r.text ?? ""))
+  );
+  return files.map((f) => (said.has(f.position) ? { ...f, said: true } : f));
+}
+
 export const nextFilePosition = (taskId: string) => Math.max(listFiles(taskId).at(-1)?.position ?? 0, purgedUpTo(taskId, "filesUpTo")) + 1;
 
 /** 1つを開く。大きい物は、中身の代わりに、ディスクの道(path)と形(mime)を返す */

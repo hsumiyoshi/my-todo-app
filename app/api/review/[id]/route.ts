@@ -3,6 +3,7 @@ import { authenticateApi } from "@/lib/auth";
 import { getTask, rejectTarget, reviewTaskWithDraft, ValidationError } from "@/lib/tasks";
 import { attachAll, notByHuman, sentCount, unreadable, withNote, type Attached } from "@/lib/attachAll";
 import { readPhotoForm } from "@/lib/photoForm";
+import { once } from "@/lib/sentOnce";
 import { replyFromPicks } from "@/lib/reportReply";
 
 type Params = { params: Promise<{ id: string }> };
@@ -36,31 +37,34 @@ export async function POST(req: NextRequest, { params }: Params) {
   const refused = notByHuman(photoForm, actor);
   if (refused) return refused;
   if (attached && body.action !== "reject") return NextResponse.json({ error: "写真とファイルを添えられるのは「続けて依頼する」だけです" }, { status: 400 });
-  // 判断が断られたら、添えた物も戻す
-  let added: Attached | null = null;
-  try {
-    if (attached) {
-      if (!getTask(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
-      // 日課は次の回でやり直すので、添えた物もそちらへ付ける
-      added = attachAll(rejectTarget(id), photoForm, actor);
-      // AIへは、続けて頼む文の末尾で知らせる(文が空なら、知らせだけを頼む文にする)
-      body.reason = withNote(String(body.reason ?? ""), added.note);
-    }
-    const fromDraft = !photoForm && Number.isInteger((body as { fromDraft?: unknown }).fromDraft) ? ((body as { fromDraft: number }).fromDraft) : null;
-    if (picked && !getTask(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
-    const reply = picked ? replyFromPicks(id, body as { picks?: unknown; note?: unknown; reportedAt?: unknown }) : null;
-    const { task, differedDraft } = reviewTaskWithDraft(id, body.action, reply?.text ?? body.reason, actor, { fromDraft, picks: reply?.picks });
-    if (!task) {
+  // 返事が切れて、同じ送りがもう一度来た時は、前の返事を返す(#1794)
+  return once(photoForm?.form.get("sendId"), async () => {
+    // 判断が断られたら、添えた物も戻す
+    let added: Attached | null = null;
+    try {
+      if (attached) {
+        if (!getTask(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
+        // 日課は次の回でやり直すので、添えた物もそちらへ付ける
+        added = attachAll(rejectTarget(id), photoForm, actor);
+        // AIへは、続けて頼む文の末尾で知らせる(文が空なら、知らせだけを頼む文にする)
+        body.reason = withNote(String(body.reason ?? ""), added.note);
+      }
+      const fromDraft = !photoForm && Number.isInteger((body as { fromDraft?: unknown }).fromDraft) ? ((body as { fromDraft: number }).fromDraft) : null;
+      if (picked && !getTask(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
+      const reply = picked ? replyFromPicks(id, body as { picks?: unknown; note?: unknown; reportedAt?: unknown }) : null;
+      const { task, differedDraft } = reviewTaskWithDraft(id, body.action, reply?.text ?? body.reason, actor, { fromDraft, picks: reply?.picks });
+      if (!task) {
+        added?.undo();
+        return NextResponse.json({ error: "not found" }, { status: 404 });
+      }
+      // differedDraft は、秘書の下書きと違う選び方にした時の下書きの番号。画面が一言の訳の欄を出す(#1439)
+      return NextResponse.json({ task, ...added?.counts, ...(differedDraft ? { differedDraft } : {}) });
+    } catch (err) {
       added?.undo();
-      return NextResponse.json({ error: "not found" }, { status: 404 });
+      if (err instanceof ValidationError) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+      throw err;
     }
-    // differedDraft は、秘書の下書きと違う選び方にした時の下書きの番号。画面が一言の訳の欄を出す(#1439)
-    return NextResponse.json({ task, ...added?.counts, ...(differedDraft ? { differedDraft } : {}) });
-  } catch (err) {
-    added?.undo();
-    if (err instanceof ValidationError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
-    }
-    throw err;
-  }
+  });
 }

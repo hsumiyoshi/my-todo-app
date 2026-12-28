@@ -8,6 +8,7 @@ import { maskNight } from "@/lib/night";
 import { attachAll, firstNote, notByHuman, sentCount, unreadable } from "@/lib/attachAll";
 import { getDb } from "@/lib/db";
 import { readPhotoForm } from "@/lib/photoForm";
+import { once, readSendId } from "@/lib/sentOnce";
 import {
   createTask,
   findTaskByClientId,
@@ -80,72 +81,77 @@ export async function POST(req: NextRequest) {
   const body = photoForm ? (() => { try { return JSON.parse(String(photoForm.form.get("task") ?? "")); } catch { return null; } })() : await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "invalid json body" }, { status: 400 });
 
-  try {
-    // 端末が付けた識別子が同じなら、作り直さずに前に作った物を返す(再送で二重に作らない)
-    const clientId = typeof body.clientId === "string" ? body.clientId : undefined;
-    if (clientId) {
-      const prior = findTaskByClientId(clientId);
-      if (prior) return NextResponse.json({ task: prior }, { status: 200 });
+  // 返事が切れて、同じ送りがもう一度来た時は、前の返事を返す(#1794)
+  return once(photoForm?.form.get("sendId"), async () => {
+    try {
+      // 端末が付けた識別子が同じなら、作り直さずに前に作った物を返す(再送で二重に作らない)
+      // 添えた物のある依頼は、送りの番号から作る。中身を直して送り直した時は、別の依頼にする(#1794)
+      const sentAs = readSendId(photoForm?.form.get("sendId"));
+      const clientId = sentAs ? `${sentAs.id}-${sentAs.round}` : typeof body.clientId === "string" ? body.clientId : undefined;
+      if (clientId) {
+        const prior = findTaskByClientId(clientId);
+        if (prior) return NextResponse.json({ task: prior }, { status: 200 });
+      }
+      // AIへは、説明の末尾で知らせる
+      if (photoForm && sentCount(photoForm) > 0) body.description = [typeof body.description === "string" ? body.description : "", firstNote(photoForm)].filter(Boolean).join("\n\n");
+      // 添えた物を受け取れない時は、タスクも作らない(添えた物の無い依頼だけが残ると、送り直しても前の依頼が返り、添えた物が消える)
+      const create = (input: TaskInput) =>
+        getDb().transaction(() => {
+          const task = createTask(input, actor, { clientId });
+          attachAll(task.id, photoForm, actor);
+          return task;
+        });
+      // { quick: "買い物 #home due:tomorrow" } 形式は簡易記法として解釈する
+      if (typeof body.quick === "string") {
+        const parsed = parseQuickInput(body.quick, todayStr(), getAiAliases());
+        // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
+        const { quick: _q, clientId: _c, preferFields: preferRaw, ...extra } = body as Record<string, unknown>;
+        void _q;
+        void _c;
+        const more = extra as Partial<TaskInput>;
+        // 追加の画面で、記法を読んだ後に日時を選び直した時は、選んだ日時を記法より優先する
+        const preferFields = preferRaw === true;
+        const pick = <T,>(fromText: T | undefined, fromField: T | undefined) =>
+          preferFields && fromField !== undefined ? fromField : (fromText ?? fromField);
+        const task = create(
+          {
+            ...more,
+            title: parsed.title,
+            tags: [...parsed.tags, ...(Array.isArray(more.tags) ? more.tags : [])],
+            dueDate: parsed.dueDate ?? more.dueDate,
+            scheduledDate: pick(parsed.scheduledDate, more.scheduledDate),
+            // 置き場の優先順: 追加UIでの選択(body.status) > 人間の起票・@ai・日付付きなら Todo > Inbox
+            status:
+              (typeof body.status === "string" && body.status ? body.status : undefined) ??
+              // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる。
+              // 人間が自分で書いた物も Todo から始める(#1484。人間は「デフォルトを inbox ではなく todo にして欲しい」と書いた)
+              (actor === "human" || parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
+            assigneeType: parsed.assigneeType ?? more.assigneeType,
+            // `@事業` などの呼び名で書いた名指しは、記法を優先する
+            assigneeId: parsed.assigneeId ?? more.assigneeId,
+            priority: parsed.priority ?? more.priority,
+            acceptance: parsed.acceptance ?? more.acceptance,
+            recur: parsed.recur ?? more.recur,
+            // `明日15:00 30分` などの時刻は時間枠と見積りにする
+            timeBlockStart: pick(parsed.timeBlockStart, more.timeBlockStart),
+            timeBlockEnd: preferFields && more.timeBlockStart ? more.timeBlockEnd : parsed.timeBlockStart ? parsed.timeBlockEnd : more.timeBlockEnd,
+            estimateMin: pick(parsed.estimateMin, more.estimateMin),
+            // 追加先が他者待ちの時の待ち相手(追加の画面で聞く)
+            waitingFor: typeof body.waitingFor === "string" ? body.waitingFor : undefined,
+          }
+        );
+        return NextResponse.json({ task }, { status: 201 });
+      }
+      const { clientId: _clientId, ...input } = body;
+      void _clientId;
+      return NextResponse.json({ task: create(input) }, { status: 201 });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+      throw err;
     }
-    // AIへは、説明の末尾で知らせる
-    if (photoForm && sentCount(photoForm) > 0) body.description = [typeof body.description === "string" ? body.description : "", firstNote(photoForm)].filter(Boolean).join("\n\n");
-    // 添えた物を受け取れない時は、タスクも作らない(添えた物の無い依頼だけが残ると、送り直しても前の依頼が返り、添えた物が消える)
-    const create = (input: TaskInput) =>
-      getDb().transaction(() => {
-        const task = createTask(input, actor, { clientId });
-        attachAll(task.id, photoForm, actor);
-        return task;
-      });
-    // { quick: "買い物 #home due:tomorrow" } 形式は簡易記法として解釈する
-    if (typeof body.quick === "string") {
-      const parsed = parseQuickInput(body.quick, todayStr(), getAiAliases());
-      // quick と一緒に渡した欄(説明・リンク・名指しなど)も生かす。記法で決まる欄だけ記法を優先する
-      const { quick: _q, clientId: _c, preferFields: preferRaw, ...extra } = body as Record<string, unknown>;
-      void _q;
-      void _c;
-      const more = extra as Partial<TaskInput>;
-      // 追加の画面で、記法を読んだ後に日時を選び直した時は、選んだ日時を記法より優先する
-      const preferFields = preferRaw === true;
-      const pick = <T,>(fromText: T | undefined, fromField: T | undefined) =>
-        preferFields && fromField !== undefined ? fromField : (fromText ?? fromField);
-      const task = create(
-        {
-          ...more,
-          title: parsed.title,
-          tags: [...parsed.tags, ...(Array.isArray(more.tags) ? more.tags : [])],
-          dueDate: parsed.dueDate ?? more.dueDate,
-          scheduledDate: pick(parsed.scheduledDate, more.scheduledDate),
-          // 置き場の優先順: 追加UIでの選択(body.status) > 人間の起票・@ai・日付付きなら Todo > Inbox
-          status:
-            (typeof body.status === "string" && body.status ? body.status : undefined) ??
-            // @ai はワークオーダー、日付付きは「やると決めた物」なので、どちらもTodoに直行させる。
-            // 人間が自分で書いた物も Todo から始める(#1484。人間は「デフォルトを inbox ではなく todo にして欲しい」と書いた)
-            (actor === "human" || parsed.assigneeType === "ai" || parsed.scheduledDate || parsed.dueDate ? "todo" : undefined),
-          assigneeType: parsed.assigneeType ?? more.assigneeType,
-          // `@事業` などの呼び名で書いた名指しは、記法を優先する
-          assigneeId: parsed.assigneeId ?? more.assigneeId,
-          priority: parsed.priority ?? more.priority,
-          acceptance: parsed.acceptance ?? more.acceptance,
-          recur: parsed.recur ?? more.recur,
-          // `明日15:00 30分` などの時刻は時間枠と見積りにする
-          timeBlockStart: pick(parsed.timeBlockStart, more.timeBlockStart),
-          timeBlockEnd: preferFields && more.timeBlockStart ? more.timeBlockEnd : parsed.timeBlockStart ? parsed.timeBlockEnd : more.timeBlockEnd,
-          estimateMin: pick(parsed.estimateMin, more.estimateMin),
-          // 追加先が他者待ちの時の待ち相手(追加の画面で聞く)
-          waitingFor: typeof body.waitingFor === "string" ? body.waitingFor : undefined,
-        }
-      );
-      return NextResponse.json({ task }, { status: 201 });
-    }
-    const { clientId: _clientId, ...input } = body;
-    void _clientId;
-    return NextResponse.json({ task: create(input) }, { status: 201 });
-  } catch (err) {
-    if (err instanceof ValidationError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
-    }
-    throw err;
-  }
+  });
 }
 
 /** カレンダーの期間。日付の形で、from <= to、最長 62 日(月表示の6週)に限る */

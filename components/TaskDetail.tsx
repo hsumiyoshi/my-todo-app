@@ -43,7 +43,7 @@ import DepsSection, { type TaskDeps } from "./DepsSection";
 import WorkHead, { enterWork } from "./WorkHead";
 import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
-import { CommentFiles, FileChips, filesOf, filesOutside, type TaskFile } from "./TaskFiles";
+import { CommentFiles, FileChips, filesOf, type TaskFile } from "./TaskFiles";
 import { withoutFileNote } from "@/lib/fileRules";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { canTakeBack, movesToTodo } from "./handOver";
@@ -412,7 +412,7 @@ export default function TaskDetail({
     return list.filter((a) => !echoed.has(a.id));
   }, [activity]);
   // 依頼の時に添えたファイル(#1794)。コメントに出ない物を、説明の下に出す。履歴を読むまでは、どれか分からないので出さない
-  const askedFiles = useMemo(() => (activity ? filesOutside(activity.filter(isSpoken).map(commentText), files) : []), [activity, files]);
+  const askedFiles = useMemo(() => files.filter((f) => !f.said), [files]);
   const [children, setChildren] = useState<ApiTask[]>([]);
   const [deps, setDeps] = useState<TaskDeps>({ prerequisites: [], dependents: [] });
   const [subtaskTitle, setSubtaskTitle] = useState("");
@@ -1092,7 +1092,7 @@ export default function TaskDetail({
   const attach = useAttach(id, {
     button: "送る",
     lost: `#${task?.seq ?? ""} のコメントを送れませんでした。タスクを開いて、もう一度添えて送ってください`,
-    unsure: "下のコメントに出ていないかを確かめてから、送り直してください",
+    lostUnsure: `#${task?.seq ?? ""} にコメントが届いたか分かりません。タスクを開いて、出ているかを確かめてください`,
     onSentElsewhere: () => {
       try {
         setCommentRaw(localStorage.getItem(draftKey) ?? "");
@@ -1194,7 +1194,7 @@ export default function TaskDetail({
   const sendWith = () => (memoOn ? { memo: true } : { ...(continuesReport(task) ? { continue: true } : {}), ...(sendAi ? { to: sendAi } : {}) });
   /**
    * 写真やファイルを添えたコメント(#713・#1794)。文と一緒に1回で送る(写真だけ届いて文が届かない、を作らない)。
-   * 文が空でも送れる。応答が切れた時は、届いたかを確かめずに知らせる(送り直すと2回付くため)
+   * 文が空でも送れる。返事が切れた時は、届いたかをサーバーに確かめる(components/useAttach.ts)
    */
   const postAttached = async (text: string): Promise<boolean> => {
     setPosting(true);
@@ -1210,7 +1210,7 @@ export default function TaskDetail({
   const postComment = async (): Promise<boolean> => {
     const text = comment.trim();
     if (posting || locked || attach.blocked) return false;
-    if (attach.any) return postAttached(text);
+    if (attach.any || attach.unsure) return postAttached(text);
     if (!text) return false;
     setPosting(true);
     setPostError("");
