@@ -6,6 +6,7 @@ import { isReportPending } from "@/lib/transitions";
 import AsideControl from "./AsideControl";
 import ResumeNote from "./ResumeNote";
 import { continuesReport, isSentComment } from "./continueReport";
+import type { CommentReach } from "@/lib/reachRules";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -22,9 +23,11 @@ import AskSheet from "./AskSheet";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
 import { useDraft } from "./useDraft";
 import { readDecided, readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
+import type { PathLink } from "@/lib/pathRules";
 import type { TidyView } from "@/lib/topicRules";
 import { guardLastTap } from "./tapGuard";
 import ReportTidy from "./ReportTidy";
+import { PathLinks } from "./PathPage";
 import { askDraftReason } from "./DraftReason";
 import ExternalLink from "./ExternalLink";
 import CopyButton, { copyText } from "./CopyButton";
@@ -135,6 +138,16 @@ function commentText(item: ApiActivity): string {
     return stripLegend(String(detail.text ?? ""));
   } catch {
     return "";
+  }
+}
+
+/** 人間の担当のタスクで、届けた AI(#1777)。覚え書きと、ほかの道で届いた物は null */
+function commentTo(item: ApiActivity): string | null {
+  try {
+    const to = (JSON.parse(item.detail ?? "{}") as { to?: unknown }).to;
+    return typeof to === "string" && to ? to : null;
+  } catch {
+    return null;
   }
 }
 
@@ -326,10 +339,15 @@ export default function TaskDetail({
     onTaskChangeRef.current?.(task);
   }, [task]);
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
+  // 人間の担当のタスクに書くコメントの届け先(#1777)。reachPick は、送る前に人間が変えた値(送ったら、初めの値に戻す)
+  const [reach, setReach] = useState<CommentReach | null>(null);
+  const [reachPick, setReachPick] = useState<boolean | null>(null);
   // 何のためのタスクか(#1625)の1行。報告と質問の上に出す
   const [purpose, setPurpose] = useState<string | null>(null);
   // 選ぶ前の報告に付いた、題名の案と、合流した元のタスク(#1743)
   const [tidy, setTidy] = useState<TidyView | null>(null);
+  // なぜ今これをやっているかの話(#1757)
+  const [paths, setPaths] = useState<PathLink[]>([]);
   // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
   const comments = useMemo(() => {
     if (!activity) return null;
@@ -561,7 +579,9 @@ export default function TaskDetail({
       setChildren(data.children ?? []);
       setPrep(data.prep ?? []);
       setPurpose(data.purposeLine ?? null);
+      setReach(data.reach ?? null);
       setTidy(data.tidy ?? null);
+      setPaths(data.paths ?? []);
       if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
       // 送信待ちの編集が残っていれば、その値を重ねる(開き直すと古い値が出て、編集が消えたように見えた)
@@ -1061,6 +1081,7 @@ export default function TaskDetail({
     commentTimedOut.current = null;
     setComment("");
     setCommentPreview(false);
+    setReachPick(null);
     picks.clear();
     // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
     const postedTask = posted?.task as { status?: string } | undefined;
@@ -1083,6 +1104,7 @@ export default function TaskDetail({
     // 報告待ちへのコメントは、続けての依頼になった(#1058)。報告の「続けて依頼する」と同じ知らせを出す
     if (posted?.continued) showToast({ text: `#${task?.seq} を続けて依頼しました。次のAIセッションに渡ります` });
     if (posted?.photos) showToast({ text: `写真 ${Number(posted.photos)}枚を添えて送りました` });
+    if (posted?.sentTo) showToast({ text: `「${String(posted.sentTo)}」に届けました${posted.photos ? `(写真 ${Number(posted.photos)}枚)` : ""}` });
     // 後ろの画面も読み直す(この詳細も、知らせを受けて読み直す)。報告に返すと AIの番に移るので(#714)、
     // ふつうのコメントでも知らせる。知らせていなかったので、AI画面は次の読み直し(15秒)まで「あなたの番」のままだった
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -1092,6 +1114,7 @@ export default function TaskDetail({
    * 写真を添えたコメント(#713)。本文と写真を multipart で1回に送る(写真だけ届いて本文が届かない、を作らない)。
    * 文が空でも、写真だけで送れる。応答が切れた時は、届いたかを確かめずに知らせる(写真は送り直すと2回付くため)
    */
+  const reachOn = reachPick ?? reach?.on ?? false;
   const postWithPhotos = async (text: string): Promise<boolean> => {
     setPosting(true);
     setPostError("");
@@ -1100,6 +1123,7 @@ export default function TaskDetail({
       form.append("text", text);
       // 報告待ちなら、続けての依頼として送る(#1058)
       if (continuesReport(task)) form.append("continue", "1");
+      if (reach) form.append("to", reachOn ? reach.ai : "");
       picks.appendTo(form);
       return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form));
     } catch (err) {
@@ -1171,7 +1195,7 @@ export default function TaskDetail({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // 報告待ちなら、続けての依頼として送る(#1058)。台帳も報告待ちかを見直し、外れていればふつうのコメントにする
-        body: JSON.stringify(continuesReport(task) ? { text, continue: true } : { text }),
+        body: JSON.stringify({ text, ...(continuesReport(task) ? { continue: true } : {}), ...(reach ? { to: reachOn ? reach.ai : null } : {}) }),
       });
       if (res.ok) {
         return afterPosted(await res.json().catch(() => null));
@@ -1484,7 +1508,7 @@ export default function TaskDetail({
           </button>
         )}
         {/* 今日やる(#1477)。ホームの一番上の「今日やる」に上げる。朝4時に外れる。済んだ・Archive には新しく付けない */}
-        <TodayFlag task={task} label onChange={(t) => setTask((cur) => (cur ? { ...cur, todayOn: t.todayOn, todayAt: t.todayAt, todayNo: t.todayNo } : cur))} />
+        <TodayFlag task={task} label onChange={(t) => setTask((cur) => (cur ? { ...cur, todayOn: t.todayOn, todayAt: t.todayAt, todayNo: t.todayNo, todayBy: t.todayBy } : cur))} />
         {/* あとで(#1138)。AI の画面の「あとで」にしまう。しまえる物(AI の番・質問・報告)を開いた時だけ出す。
             窓の中では、しまえたら窓を閉じる(#1497)。未保存の編集は、閉じる時のアンマウントで保存される */}
         <AsideControl task={task} onAside={onClose} />
@@ -1594,6 +1618,14 @@ export default function TaskDetail({
           onStatus={(t) => setTask((cur) => (cur ? { ...cur, todayStatus: t.todayStatus, todayStatusAt: t.todayStatusAt, todayStatusBy: t.todayStatusBy } : cur))}
         />
       )}
+      {/* なぜ今これをやっているかの話(#1757)。このタスクが出てくる段から開く */}
+      <PathLinks
+        paths={paths}
+        onGo={(href) => {
+          onClose?.();
+          router.push(href);
+        }}
+      />
       {/* 手順(#666)。人間がやる動作を、題名のすぐ下に、番号つきで出す。AI が人間に渡すタスクには、必ず書かせる(lib/stepRules.ts)。
           手順の無いタスク(人間が自分で作った物・前に作られた物)では、欄を出さない。
           直すのは AI(update_task の steps)。1段目では、画面からは直せない(AIの要約・現状と同じ扱い)。
@@ -2227,6 +2259,16 @@ export default function TaskDetail({
               )}
             </div>
           )}
+          {/* 担当があなたのタスクのコメントは、AI に届く時と、覚え書きになる時がある。送る前に見えるようにし、ここで変えられる(#1777) */}
+          {reach && task && form.assigneeType === "human" && !["done", "archived", "waiting"].includes(form.status) && (
+            <label className={`comment-reach${reachOn ? " on" : ""}`}>
+              <input type="checkbox" checked={reachOn} onChange={(e) => setReachPick(e.target.checked)} />
+              <span>
+                「{reach.name}」に届ける
+                <small>{reachOn ? "担当は、あなたのまま変わりません" : "今は、あなたの覚え書きになります。AI には届きません"}</small>
+              </span>
+            </label>
+          )}
           <div className="comment-actions">
             {/* 写真のボタンは包んでおく。行のすぐ下のボタンは「コメント」だけにする(#632 の並びの確かめが、それを手がかりにする) */}
             <span className="comment-photo">
@@ -2323,6 +2365,7 @@ export default function TaskDetail({
                       <span className="comment-time" title={new Date(item.createdAt).toLocaleString("ja-JP")}>
                         {relativeTime(item.createdAt)}
                       </span>
+                      {commentTo(item) && <span className="comment-to">{actorInfo(`ai:${commentTo(item)}`, secretary).label} あて</span>}
                       <CopyButton text={text} title="コメントをコピー" />
                     </div>
                     <CommentBody text={text} />

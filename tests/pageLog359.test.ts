@@ -41,6 +41,7 @@ test("画面の道: タスクの番号とタグの名前を伏せ、知らない
   assert.equal(pagePath("/themes"), "/themes");
   assert.equal(pagePath("/themes/ロボット"), "/themes/:id");
   assert.equal(pagePath("/work/12"), "/work/:id");
+  assert.equal(pagePath("/paths/3#step-2"), "/paths/:id", "道筋(#1757)。段の番号も残さない");
 });
 
 test("アプリの画面(app の page.tsx)は、ログインを除いて、すべて記録に出る(#906 の A6。足した画面を書き忘れない)", () => {

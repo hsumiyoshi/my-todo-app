@@ -1,6 +1,7 @@
 import { FILL_DEFAULT_MIN, FILL_SNAP_MIN } from "./fillGaps";
 import { bandsOn, type FrameSettings } from "./frameRules";
 import { rankTurns } from "./turnRank";
+import { EVENING_FROM_MIN, EVENING_UNTIL_MIN } from "./evening/rules";
 
 /**
  * 1か月の下書き(#1228)。開いているタスクを、テーマの枠(#640)の空き時間へ、約1か月先まで並べる。
@@ -10,6 +11,7 @@ import { rankTurns } from "./turnRank";
  * 2. 予定日だけある物は、その日の空きに入れる
  * 3. 期限のある物は、期限より前のどこかに入れる
  * 4. ほかは、計画にそって入れる(今週の目標 → 今年の目標 → 依存図のやる順)
+ * 今日の夜(20:00〜23:45)は、秘書が付けた今夜の順番(#1759)があれば、その順で先に入れる(決まりの 1 だけは変えない)
  * 下書きはタスクを変えない。人間が日ごとに確定した時に、時刻を書く(#346 の placeBlocks)。
  * ここは台帳を読まない(画面・サーバー・テストから使う)
  */
@@ -35,6 +37,8 @@ export interface PlanTask {
   categoryId: string | null;
   /** 今週の目標・今年の目標につながるか */
   goal: "week" | "year" | null;
+  /** 今日にだけ入れる物。担当が AI で、次に人間の手が要る物(#1759)。先の日に置くと、AI の作業中が解ける */
+  todayOnly?: boolean;
 }
 
 /** 埋まっている時間。date の 0時からの分 */
@@ -44,8 +48,8 @@ export interface PlanBusy {
   endMin: number;
 }
 
-/** なぜその日に入れたか。scheduled=予定日、due=期限の前、goal=目標、plan=やる順 */
-export type PlanWhy = "scheduled" | "due" | "goal" | "plan";
+/** なぜその日に入れたか。evening=今夜の順番(#1759)、scheduled=予定日、due=期限の前、goal=目標、plan=やる順 */
+export type PlanWhy = "evening" | "scheduled" | "due" | "goal" | "plan";
 
 export interface PlanDraft {
   taskId: string;
@@ -55,8 +59,8 @@ export interface PlanDraft {
   why: PlanWhy;
 }
 
-/** 入らなかった訳 */
-export type UnplacedReason = "date_full" | "before_due" | "month_full" | "too_long" | "no_slot";
+/** 入らなかった訳。waiting_other と reply_ai は、組む前に外した物(#1759) */
+export type UnplacedReason = "date_full" | "before_due" | "month_full" | "too_long" | "no_slot" | "today_full" | "waiting_other" | "reply_ai";
 
 export interface PlanUnplaced {
   taskId: string;
@@ -67,6 +71,8 @@ export interface PlanInput {
   tasks: PlanTask[];
   busy: PlanBusy[];
   settings: FrameSettings;
+  /** 今夜の順番(#1759)の、手を動かす物。やる順 */
+  tonight?: { id: string; minutes: number }[];
   /** 見ている人の今日(YYYY-MM-DD) */
   today: string;
   /** 今の時刻(0時からの分)。今日は、これより前に置かない */
@@ -107,12 +113,16 @@ export const UNPLACED_LABELS: Record<UnplacedReason, string> = {
   month_full: "1か月の枠に入らない",
   too_long: "長すぎて枠に入らない",
   no_slot: "テーマの枠が無い",
+  today_full: "今日の枠に空きが無い",
+  waiting_other: "相手の返事を待っている",
+  reply_ai: "AI に答えると進む",
 };
 
 const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
-/** 下書きの訳を、短い札にする(予定日 / 期限 12/12 / 今週の目標 / 今年の目標 / 計画) */
+/** 下書きの訳を、短い札にする(今夜の順番 / 予定日 / 期限 12/12 / 今週の目標 / 今年の目標 / 計画) */
 export function whyLabel(why: PlanWhy, task: { dueDate: string | null; goal?: "week" | "year" | null }): string {
+  if (why === "evening") return "今夜の順番";
   if (why === "scheduled") return "予定日";
   if (why === "due") return task.dueDate ? `期限 ${md(task.dueDate)}` : "期限";
   if (why === "goal") return task.goal === "year" ? "今年の目標" : "今週の目標";
@@ -162,6 +172,7 @@ function subtract(spans: Span[], taken: Span[]): Span[] {
  * - 空き = 枠 − 埋まっている時間 − 先に入れた下書き。始まりは15分刻みに切り上げる。今日は今より前に置かない
  * - 長さは見積もり(無ければ60分)。そのテーマのどの枠より長い物は入れない
  * - 入れる順: 予定日のある物 → 期限のある物(期限の早い順) → ほか(今週の目標 → 今年の目標 → やる順)
+ * - 今夜の順番(tonight)は、いちばん先に、今日の 20:00〜23:45 へ、枠によらず上から入れる。入らない物は、下の決まりで入れ直す
  * - 作業中は今日にだけ入れる。先の日に時刻を置くと、作業中が解けるため(#275)
  * - 予定日が組む日より先の物は、まだ組まない(入らない物にも数えない)
  */
@@ -216,18 +227,33 @@ export function planMonth(input: PlanInput): PlanResult {
     const dur = lengthOf(t);
     if (dur > longest(cat)) return void unplaced.push({ taskId: t.id, reason: "too_long" });
     // 作業中は今日だけ
-    for (const date of t.status === "doing" ? dates.filter((d) => d === today) : dates) {
+    for (const date of t.status === "doing" || t.todayOnly ? dates.filter((d) => d === today) : dates) {
       const s = fitOn(date, cat, dur);
       if (s === null) continue;
       drafts.push({ taskId: t.id, date, startMin: s, endMin: s + dur, why });
       taken.get(date)!.push([s, s + dur]);
       return;
     }
-    unplaced.push({ taskId: t.id, reason: miss });
+    unplaced.push({ taskId: t.id, reason: t.todayOnly ? "today_full" : miss });
   };
 
+  // 0. 今夜の順番(#1759)。1つ前の物の後ろにだけ置く(順番が入れ替わらないように)
+  const byId = new Map(input.tasks.map((t) => [t.id, t]));
+  const placed = new Set<string>();
+  let from = Math.max(nowMin, EVENING_FROM_MIN);
+  for (const { id, minutes } of input.tonight ?? []) {
+    if (!byId.has(id) || placed.has(id)) continue;
+    const gap = subtract([[from, EVENING_UNTIL_MIN]], taken.get(today)!).find(([s, e]) => snapUp(s) + minutes <= e);
+    if (!gap) continue;
+    const s = snapUp(gap[0]);
+    drafts.push({ taskId: id, date: today, startMin: s, endMin: s + minutes, why: "evening" });
+    taken.get(today)!.push([s, s + minutes]);
+    placed.add(id);
+    from = s + minutes;
+  }
+
   // 入力の並びに左右されないよう、番号の順にそろえてから分ける
-  const all = [...input.tasks].sort((a, b) => sq(a) - sq(b) || a.id.localeCompare(b.id));
+  const all = input.tasks.filter((t) => !placed.has(t.id)).sort((a, b) => sq(a) - sq(b) || a.id.localeCompare(b.id));
 
   // 1. 予定日のある物。過ぎた予定日(やり残し)は今日にする。その日だけに入れる
   const scheduled = all

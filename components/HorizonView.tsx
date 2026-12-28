@@ -16,6 +16,8 @@ import TriagePanel from "./TriagePanel";
 import NightBand from "./NightBand";
 import WelcomeBack from "./WelcomeBack";
 import StallCard from "./StallCard";
+import EveningCard, { eveningOn } from "./EveningCard";
+import { useEvening } from "./useEvening";
 import RecallCard from "./RecallCard";
 import { PinStrip } from "./PinList";
 import { useHomeFold } from "./useHomeFold";
@@ -96,6 +98,7 @@ function doDate(t: ApiTask): string | null {
 export default function HorizonView() {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
+  const evening = useEvening();
   const [stale, setStale] = useState<StaleItem[]>([]);
   const [modalTask, setModalTask] = useState<ApiTask | null>(null);
   // オフラインで一度も読み込めていない(空と誤認させない)
@@ -305,10 +308,12 @@ export default function HorizonView() {
           <AttentionBell />
         </div>
       </div>
+      {/* 今夜の順番(#1759)。20時から 23:45 まで、いちばん上に出す。出ている間は、同じ役目の下の札をたたむ */}
+      <EveningCard evening={evening} />
       {/* 夜の0時〜朝7時は、AI の報告と質問を朝まで預かる(#1748) */}
       <NightBand />
       {/* 秘書の朝の報告(#1754)。止まっている物から、きょうあなたに聞く事。無い日は何も出さない */}
-      <StallCard />
+      <StallCard quiet={eveningOn(evening)} />
       {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、一番上に1枚出す */}
       <WelcomeBack today={today} />
       {/* きのうの会話(#1215)。毎日思い出すための札。1度見た後は1行にたたむ */}
@@ -320,7 +325,7 @@ export default function HorizonView() {
           走っている計画(#878)も、テーマの行の下に入れて1枚にした(#1483 の D。人間が「統合できない？」と書き、D を選んだ) */}
       <GoalsCard plans={plans} date={today} />
       {/* 今日やる(#1477)。行の旗で上がった物を、押した順の番号で並べる。今日の3つのカードを置き換えた */}
-      <TodayGroup others={tasks} />
+      <TodayGroup others={tasks} quiet={eveningOn(evening)} />
       {/* テーマの枠(#640)。枠の時間に、そのテーマのタスクを、やる順に出す */}
       <FrameCard />
       {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}

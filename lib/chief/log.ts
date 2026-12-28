@@ -7,7 +7,8 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { getTask } from "../tasks";
 import { assigneeLabel, orderState, priorityText, routeState } from "../chat/store";
-import { isStallPlan, STALL_PLAN_LABEL } from "./stallRules";
+import { getAiAliases } from "../aliases";
+import { isStallPlan, stallPlanLine } from "./stallRules";
 
 export type ChiefLogKind = "stall" | "route" | "order";
 
@@ -49,27 +50,27 @@ function cardState(st: { outcome?: string | null; revertNote?: string | null; st
 
 type CardRow = { id: number; kind: string; title: string; description: string | null; target_task_id: string | null; changes: string | null; created_at: string; applied_at: string | null };
 
-type StallRow = { id: number; task_id: string; facts: string; why: string | null; plan: string | null; outcome: string | null; reply: string | null; done: string | null; created_at: string };
+type StallRow = { id: number; task_id: string; facts: string; why: string | null; plan: string | null; ai_part: string | null; ai_id: string | null; outcome: string | null; reply: string | null; done: string | null; created_at: string };
 
 /** 朝の報告の1件に、人間がどう答えたか */
 function stallState(r: StallRow): string {
-  if (r.outcome === "used") return `「この案で進める」と答えた: ${r.done ?? ""}`;
+  if (r.outcome === "used") return `案のボタンを押した: ${r.done ?? ""}`;
   if (r.outcome === "replied") return `返事を書いた: ${r.reply ?? ""}`;
-  if (r.outcome === "wrong") return "「違う」と答えた(もう聞かない)";
+  if (r.outcome === "wrong") return "「もう聞かない」を押した";
   return "まだ答えていない";
 }
 
 /** 新しい順に limit 件。朝の報告で聞いた物と、秘書の札(振り分け・順番) */
 export function chiefLog(limit = 20): ChiefLogItem[] {
   const db = getDb();
-  const asked = db.all<StallRow>(sql`SELECT i.id, i.task_id, i.facts, i.why, i.plan, i.outcome, i.reply, i.done, r.created_at FROM stall_items i JOIN stall_reports r ON r.id = i.report_id ORDER BY i.id DESC LIMIT ${limit}`);
+  const asked = db.all<StallRow>(sql`SELECT i.id, i.task_id, i.facts, i.why, i.plan, i.ai_part, i.ai_id, i.outcome, i.reply, i.done, r.created_at FROM stall_items i JOIN stall_reports r ON r.id = i.report_id ORDER BY i.id DESC LIMIT ${limit}`);
   const items: ChiefLogItem[] = asked.map((r) => ({
     key: `stall:${r.id}`,
     kind: "stall",
     id: r.id,
     at: r.created_at,
     task: ref(r.task_id),
-    text: isStallPlan(r.plan) ? `案は「${STALL_PLAN_LABEL[r.plan]}」。訳: ${r.why ?? r.facts}` : r.facts,
+    text: isStallPlan(r.plan) ? `案: ${stallPlanLine({ plan: r.plan, into: null, aiPart: r.ai_part, aiName: r.ai_id ? (getAiAliases()[r.ai_id] ?? null) : null, waits: null })}。訳: ${r.why ?? r.facts}` : r.facts,
     state: stallState(r),
     canWrong: false,
   }));

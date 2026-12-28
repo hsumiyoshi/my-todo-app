@@ -251,6 +251,8 @@ const dayGeo = await geo(p, ".timeline-body .frame-band", ".timeline-body");
 check("pc: the band sits at the frame's time", Math.abs(dayGeo.top - 21 * 60 * PX) <= 1 && Math.abs(dayGeo.height - 120 * PX) <= 1, JSON.stringify(dayGeo));
 check("pc: the band keeps clear of the hour labels", dayGeo.left >= 40 && dayGeo.right >= 0, JSON.stringify(dayGeo));
 check("pc: the band does not take clicks", (await dayBands.first().evaluate((el) => getComputedStyle(el).pointerEvents)) === "none");
+// 帯と予定は、別々に読み込む。帯だけが先に出た瞬間に見ると、予定がまだ無い
+await p.locator(".timeline-body .time-block").first().waitFor({ timeout: 10_000 }).catch(() => {});
 check("pc: appointments are drawn over the band", await p.evaluate(() => {
   const band = document.querySelector(".timeline-body .frame-band");
   const block = document.querySelector(".timeline-body .time-block");

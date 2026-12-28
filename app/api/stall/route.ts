@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /**
  * 秘書の朝の報告(#1754)。止まっているタスクから、きょう人間に聞く事(多くて3件)。人間の画面だけが使う。
  * GET: 今日の報告。朝7時より前と、報告の無い日は null。
- * POST { id, act: "use" } = この案で進める / { id, act: "reply", text } = 返事を書く / { id, act: "wrong" } = 違う(もう聞かない)
+ * POST { id, act: "use" } = 案のボタン / { id, act: "reply", text } = 返事を書く / { id, act: "wrong" } = もう聞かない
  *      { id, act: "undo" } = 元に戻す
  */
 export async function GET(req: NextRequest) {

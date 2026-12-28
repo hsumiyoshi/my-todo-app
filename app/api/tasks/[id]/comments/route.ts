@@ -4,6 +4,7 @@ import { addComment, addNote, archiveByFollowUp, getTask, reviewTask, Validation
 import { isReportPending } from "@/lib/transitions";
 import { addAttachments, attachmentNote, nextPosition, removeAttachments, typedImages } from "@/lib/attachments";
 import { readPhotoForm } from "@/lib/photoForm";
+import { writeHumanComment } from "@/lib/reach";
 import { answerViaCommentWithTask, questionsForTask } from "@/lib/questions";
 
 const listOpenCount = (id: string) => questionsForTask(id).filter((q) => !q.answeredAt).length;
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const photoForm = await readPhotoForm(req).catch(() => undefined);
   if (photoForm === undefined) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });
   const body = photoForm
-    ? { text: String(photoForm.form.get("text") ?? ""), continue: photoForm.form.get("continue") === "1" }
+    ? { text: String(photoForm.form.get("text") ?? ""), continue: photoForm.form.get("continue") === "1", to: photoForm.form.get("to") ?? undefined }
     : await req.json().catch(() => null);
   if (!body || typeof body.text !== "string") {
     return NextResponse.json({ error: "text is required" }, { status: 400 });
@@ -66,12 +67,16 @@ export async function POST(req: NextRequest, { params }: Params) {
       const archived = archiveByFollowUp(id, body.text, actor);
       if (archived) return NextResponse.json({ ok: true, task: archived, archivedByComment: true }, { status: 201 });
     }
-    const ok = body.kind === "note" ? addNote(id, body.text, actor) : addComment(id, body.text, actor);
+    // 人間の担当のタスクのコメントは、画面で選んだ AI に届ける(#1777)。to が無ければ、アプリの決めた初めの値にする
+    const mine = actor === "human" && body.kind !== "note" ? getTask(id) : null;
+    const to = body.to === null || typeof body.to === "string" ? (body.to as string | null) : undefined;
+    const sent = mine ? writeHumanComment(mine, body.text, to) : undefined;
+    const ok = mine ? !!sent : body.kind === "note" ? addNote(id, body.text, actor) : addComment(id, body.text, actor);
     if (!ok) {
       removeAttachments(added);
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, ...(added.length ? { photos: added.length } : {}) }, { status: 201 });
+    return NextResponse.json({ ok: true, ...(added.length ? { photos: added.length } : {}), ...(sent?.sentTo ? { sentTo: sent.sentTo } : {}) }, { status: 201 });
   } catch (err) {
     removeAttachments(added);
     if (err instanceof ValidationError) {

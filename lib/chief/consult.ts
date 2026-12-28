@@ -7,6 +7,7 @@
  * - 往復は2回まで。2回目は、朝の報告を作る回(lib/clone/run.ts の stall)が、足りない所を1つだけ聞く
  * - 聞く相手は、タスクの担当の AI。人間の担当の物は、いちばん新しく書いた AI(無ければ、起票した AI)。
  *   タスクを読まない AI(lib/taskless.ts)には聞かない。相手がいない物は、記録だけから見立てる
+ * - 同じ口で、今夜の順番(#1759)の下ごしらえも頼む(kind が prep)。答えは、選ぶだけの形か、最初の一歩。止まった訳を聞く往復とは、数も日数も別に数える
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
@@ -25,6 +26,10 @@ import {
   CONSULTS_PER_DAY,
 } from "./stallRules";
 import type { Stalled } from "./stall";
+import { parsePrepAnswer, PREP_HOW, readPrepAnswer } from "../evening/prepAnswer";
+import { PREP_WAIT_DAYS, type PrepAnswer } from "../evening/rules";
+
+export type ConsultKind = "stall" | "prep";
 
 export interface Consult {
   id: number;
@@ -37,6 +42,10 @@ export interface Consult {
   answer: string | null;
   answeredBy: string | null;
   answeredAt: string | null;
+  /** stall = 止まった訳を聞く / prep = 今夜の順番の下ごしらえ */
+  kind: ConsultKind;
+  /** 下ごしらえの答え(選ぶだけの形か、最初の一歩) */
+  prep: PrepAnswer | null;
 }
 
 type Row = {
@@ -49,6 +58,8 @@ type Row = {
   answer: string | null;
   answered_by: string | null;
   answered_at: string | null;
+  kind: string;
+  decision: string | null;
 };
 const toConsult = (r: Row): Consult => ({
   id: r.id,
@@ -60,6 +71,8 @@ const toConsult = (r: Row): Consult => ({
   answer: r.answer,
   answeredBy: r.answered_by,
   answeredAt: r.answered_at,
+  kind: r.kind === "prep" ? "prep" : "stall",
+  prep: readPrepAnswer(r.decision),
 });
 
 const rootId = (id: string) => aiFamilyRoot(id.startsWith("ai:") ? id : `ai:${id}`).slice(3);
@@ -91,17 +104,17 @@ export function firstQuestion(s: Pick<Stalled, "line">): string {
   return `止まっています(${s.line})。1) 何で止まっていますか。2) 何が有れば進みますか。`;
 }
 
-/** そのタスクに聞いた事(古い順)。since より後の物だけ */
+/** そのタスクに、止まった訳を聞いた事(古い順)。since より後の物だけ */
 export function consultsOf(taskId: string, since = ""): Consult[] {
-  return getDb().all<Row>(sql`SELECT * FROM chief_consults WHERE task_id = ${taskId} AND asked_at >= ${since} ORDER BY id`).map(toConsult);
+  return getDb().all<Row>(sql`SELECT * FROM chief_consults WHERE task_id = ${taskId} AND kind = 'stall' AND asked_at >= ${since} ORDER BY id`).map(toConsult);
 }
 
 /** 今の往復(3日の内に聞いた事)が始まった時刻 */
 export const consultWindow = (now: Date) => new Date(now.getTime() - CONSULT_SPACING_DAYS * 86_400_000).toISOString();
 
-function ask(taskId: string, aiId: string, round: number, question: string, now: Date): Consult {
+function ask(taskId: string, aiId: string, round: number, question: string, now: Date, kind: ConsultKind = "stall"): Consult {
   const id = getDb().get<{ id: number }>(
-    sql`INSERT INTO chief_consults (task_id, ai_id, round, question, asked_at) VALUES (${taskId}, ${aiId}, ${round}, ${question}, ${now.toISOString()}) RETURNING id`
+    sql`INSERT INTO chief_consults (task_id, ai_id, round, question, asked_at, kind) VALUES (${taskId}, ${aiId}, ${round}, ${question}, ${now.toISOString()}, ${kind}) RETURNING id`
   )!.id;
   return toConsult(getDb().get<Row>(sql`SELECT * FROM chief_consults WHERE id = ${id}`)!);
 }
@@ -116,7 +129,7 @@ export function askConsults(stalled: Stalled[], now = new Date()): Consult[] {
   if (tokyoHour(now) < CONSULT_HOUR) return [];
   const since = consultWindow(now);
   const today = tokyoDay(now);
-  const recent = getDb().all<Row>(sql`SELECT * FROM chief_consults WHERE asked_at >= ${since}`).map(toConsult);
+  const recent = getDb().all<Row>(sql`SELECT * FROM chief_consults WHERE kind = 'stall' AND asked_at >= ${since}`).map(toConsult);
   let left = CONSULTS_PER_DAY - recent.filter((c) => c.round === 1 && tokyoDay(new Date(c.askedAt)) === today).length;
   const out: Consult[] = [];
   for (const s of [...stalled.filter((x) => x.turn === "human"), ...stalled.filter((x) => x.turn === "ai")]) {
@@ -144,14 +157,31 @@ export function askAgain(taskId: string, question: unknown, now = new Date()): {
   return { consult: ask(taskId, last.aiId, last.round + 1, text, now) };
 }
 
-/** 答えを待っている問い(その AI あて)。開いているタスクの、36時間の内の物だけ */
+const prepWindow = (now: Date) => new Date(now.getTime() - PREP_WAIT_DAYS * 86_400_000).toISOString();
+
+/** 下ごしらえを頼む(#1759)。まだ答えの無い前の頼みは、新しい頼みに替える */
+export function askPrep(taskId: string, aiId: string, question: string, now = new Date()): Consult {
+  getDb().run(sql`DELETE FROM chief_consults WHERE task_id = ${taskId} AND kind = 'prep' AND answered_at IS NULL`);
+  return ask(taskId, aiId, 1, question, now, "prep");
+}
+
+/** そのタスクの、いちばん新しい下ごしらえ。頼んでから7日を過ぎた物は、無い物として扱う */
+export function lastPrep(taskId: string, now = new Date()): Consult | null {
+  const r = getDb().get<Row>(sql`SELECT * FROM chief_consults WHERE task_id = ${taskId} AND kind = 'prep' AND asked_at >= ${prepWindow(now)} ORDER BY id DESC LIMIT 1`);
+  return r ? toConsult(r) : null;
+}
+
+/** 頼んだ下ごしらえを取り消す(人間が「考えが要る」を元に戻した時)。もう答えがあれば残す */
+export const withdrawPrep = (id: number): void => void getDb().run(sql`DELETE FROM chief_consults WHERE id = ${id} AND kind = 'prep' AND answered_at IS NULL`);
+
+/** 答えを待っている問い(その AI あて)。開いているタスクの、36時間(下ごしらえは7日)の内の物だけ */
 export function openConsultsFor(actor: string, now = new Date()): Consult[] {
   if (!actor.startsWith("ai:")) return [];
   const since = new Date(now.getTime() - CONSULT_WAIT_MS).toISOString();
   return getDb()
     .all<Row>(
       sql`SELECT c.* FROM chief_consults c JOIN tasks t ON t.id = c.task_id
-        WHERE c.answered_at IS NULL AND c.asked_at >= ${since} AND c.ai_id = ${rootId(actor)} AND t.status NOT IN ('done', 'archived') ORDER BY c.id`
+        WHERE c.answered_at IS NULL AND c.asked_at >= CASE c.kind WHEN 'prep' THEN ${prepWindow(now)} ELSE ${since} END AND c.ai_id = ${rootId(actor)} AND t.status NOT IN ('done', 'archived') ORDER BY c.id`
     )
     .map(toConsult);
 }
@@ -163,18 +193,21 @@ export interface ConsultView {
   round: number;
   question: string;
   askedAt: string;
+  /** 下ごしらえの頼み(#1759)だけに付く、印と答え方 */
+  kind?: "prep";
+  how?: string;
 }
 
 /** start_session の consults */
 export function consultsForAi(actor: string, now = new Date()): ConsultView[] {
   return openConsultsFor(actor, now).map((c) => {
     const t = getTask(c.taskId)!;
-    return { id: c.id, seq: t.seq, title: t.title, round: c.round, question: c.question, askedAt: c.askedAt };
+    return { id: c.id, seq: t.seq, title: t.title, round: c.round, question: c.question, askedAt: c.askedAt, ...(c.kind === "prep" ? { kind: "prep" as const, how: PREP_HOW } : {}) };
   });
 }
 
-/** 秘書の問いに答える(聞かれた AI と、その作業用の子だけ)。1つの問いに1回だけ */
-export function answerConsult(id: unknown, answer: unknown, actor: string, now = new Date()): Consult {
+/** 秘書の問いに答える(聞かれた AI と、その作業用の子だけ)。1つの問いに1回だけ。下ごしらえの頼みには、prep(選ぶだけの形か最初の一歩)も要る */
+export function answerConsult(id: unknown, answer: unknown, actor: string, now = new Date(), prep?: unknown): Consult {
   const db = getDb();
   const row = typeof id === "number" ? db.get<Row>(sql`SELECT * FROM chief_consults WHERE id = ${id}`) : undefined;
   if (!row || !actor.startsWith("ai:") || rootId(actor) !== row.ai_id) throw new ValidationError("あなたあての秘書の問いに、その番号はありません。start_session の consults の id を渡してください");
@@ -183,6 +216,7 @@ export function answerConsult(id: unknown, answer: unknown, actor: string, now =
   if (!text) throw new ValidationError("答え(answer)を書いてください");
   if (text.length > CONSULT_ANSWER_MAX) throw new ValidationError(`答えは${CONSULT_ANSWER_MAX}字までです(今 ${text.length}字)`);
   if (hasSecret(text)) throw new ValidationError("答えに、パスワード・カード番号・口座番号・鍵を書かないでください");
-  db.run(sql`UPDATE chief_consults SET answer = ${text}, answered_by = ${actor}, answered_at = ${now.toISOString()} WHERE id = ${row.id}`);
+  const decision = row.kind === "prep" ? JSON.stringify(parsePrepAnswer(prep)) : null;
+  db.run(sql`UPDATE chief_consults SET answer = ${text}, answered_by = ${actor}, answered_at = ${now.toISOString()}, decision = ${decision} WHERE id = ${row.id}`);
   return toConsult(db.get<Row>(sql`SELECT * FROM chief_consults WHERE id = ${row.id}`)!);
 }

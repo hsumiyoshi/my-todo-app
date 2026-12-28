@@ -287,8 +287,9 @@ export default function MobileQuickAdd() {
     }
   };
 
-  // タスク詳細ではコメント入力と重なる。週次・今日の始め・Inbox整理は判断の画面で、操作ボタンと重なる
-  if (pathname.startsWith("/tasks/") || pathname === "/weekly" || pathname === "/start" || pathname === "/process") {
+  // タスク詳細ではコメント入力と重なる。週次・今日の始め・Inbox整理は判断の画面で、操作ボタンと重なる。
+  // 道筋(#1757)は読む画面で、左の番号の道と文に重なる
+  if (pathname.startsWith("/tasks/") || pathname.startsWith("/paths/") || pathname === "/weekly" || pathname === "/start" || pathname === "/process") {
     return null;
   }
 

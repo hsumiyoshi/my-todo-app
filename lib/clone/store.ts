@@ -42,9 +42,9 @@ export type WantStatus = "proposed" | "decided" | "dropped";
 export type NoteStatus = "proposed" | "adopted" | "dropped";
 /**
  * drafts は段2の下書き(と、段3の答え)。lib/clone/drafts.ts。asks は秘書長からの質問(#1336)。lib/clone/asks.ts。
- * stall は止まったタスクの朝の報告(#1754)。lib/chief/stallDraft.ts
+ * stall は止まったタスクの朝の報告(#1754)。lib/chief/stallDraft.ts。evening は今夜の順番(#1759)。lib/evening/draft.ts
  */
-export type RunKind = "wants" | "review" | "drafts" | "asks" | "stall" | "triage";
+export type RunKind = "wants" | "review" | "drafts" | "asks" | "stall" | "triage" | "evening";
 /** hourly は、下書きの毎時の回。chain は、人間が質問に答えた後に続けて動く質問の回(#1371) */
 export type RunTrigger = "weekly" | "button" | "hourly" | "chain";
 export type RunStatus = "running" | "ok" | "failed" | "skipped";

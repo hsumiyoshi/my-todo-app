@@ -6,6 +6,7 @@ import { fetchWithTimeout, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
 import type { ApiTask } from "./types";
 import { todayKey } from "@/lib/todayMarkRules";
+import type { DailySeries } from "@/lib/dailyMarkRules";
 
 /**
  * 今日やる(#1477)の読み込み。ホームの今日やる・目標の欄(#1483)・タイムラインの番号の丸が使う。
@@ -32,12 +33,12 @@ export interface TodayTheme {
 /** その日の今日やる(済んだ物を含む)。旗や番号を変えた合図(REFRESH_EVENT)で読み直す */
 export function useToday(active = true) {
   const day = useTodayKey();
-  const [data, setData] = useState<{ date: string; tasks: ApiTask[]; themes?: TodayTheme[] } | null>(null);
+  const [data, setData] = useState<{ date: string; tasks: ApiTask[]; themes?: TodayTheme[]; daily?: DailySeries[] } | null>(null);
   const load = useCallback(async () => {
     if (!active) return;
     try {
       const r = await fetchWithTimeout("/api/today");
-      if (r.ok) setData((await r.json()) as { date: string; tasks: ApiTask[]; themes?: TodayTheme[] });
+      if (r.ok) setData((await r.json()) as NonNullable<typeof data>);
     } catch {
       // つながらない時は、前に読んだ物のまま
     }
@@ -49,7 +50,7 @@ export function useToday(active = true) {
   }, [load, day]);
   usePolling(load, 60_000);
   // 日はサーバーが返した物を使う(画面の時計が朝4時を跨いだら、上の effect が読み直す)
-  return { day: data?.date ?? day, tasks: data?.tasks ?? null, themes: data?.themes ?? [], reload: load };
+  return { day: data?.date ?? day, tasks: data?.tasks ?? null, themes: data?.themes ?? [], daily: data?.daily ?? [], reload: load };
 }
 
 /** 今日やるの口へ送る。失敗はトーストで知らせ、成功したら一覧を読み直す合図を出す */
@@ -69,6 +70,8 @@ export async function sendToday(url: string, init: RequestInit): Promise<ApiTask
   }
 }
 
+/** 毎日の物(#1783)に、自動で旗を立てるかを、名前ごとに変える */
+export const setDaily = (name: string, on: boolean) => sendToday("/api/today", { method: "POST", body: JSON.stringify({ daily: { name, on } }) });
 /** 旗を付ける・外す */
 export const markToday = (id: string, on: boolean) => sendToday(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ today: on }) });
 /** 番号の丸を押す(無ければ次の番号、あれば外す) */

@@ -1867,6 +1867,473 @@ textarea.title-input {
   }
 }
 
+/* 今夜の順番(#1759)。20時から 23:45 まで、ホームのいちばん上に出す。1件目だけを大きく出し、後ろは1行ずつ */
+.evening {
+  --ev-on: #ffffff;
+  margin-bottom: 14px;
+  padding: 14px 14px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+  scroll-margin-top: 12px;
+}
+.evening.finished {
+  border-left-color: var(--me-text);
+}
+.evening.making,
+.evening.resting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  color: var(--text-2);
+}
+.evening p {
+  margin: 0;
+}
+.evening-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.evening-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+.evening-left {
+  font-weight: 600;
+}
+.evening-left b {
+  font-size: var(--fs-xl);
+}
+.evening-bar {
+  display: flex;
+  gap: 3px;
+  height: 24px;
+  margin: 8px 0 2px;
+}
+.evening-bar i {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 700;
+}
+.evening-bar i.cur {
+  background: var(--accent);
+  color: var(--ev-on);
+}
+.evening-bar i.free {
+  border: 1px dashed var(--border);
+  background: none;
+  color: var(--text-2);
+  font-weight: 400;
+}
+.evening-note,
+.evening-hint,
+.evening-sub,
+.evening-prep {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-said {
+  color: var(--me-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.evening-said:empty {
+  display: none;
+}
+.evening-now {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.evening-kick {
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.evening-kick.choose {
+  color: var(--warning-text);
+}
+.evening-task,
+.evening-name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.evening-task {
+  margin: 2px 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.45;
+}
+.evening-seq {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.evening-why {
+  margin-top: 2px;
+  color: var(--text-2);
+}
+.evening-box {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.evening-box > b {
+  display: block;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+}
+.evening-box ol {
+  margin: 4px 0 0;
+  padding-left: 1.5em;
+}
+.evening-box li {
+  margin: 3px 0;
+}
+.evening .btn {
+  justify-content: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+.evening .btn.primary {
+  background: var(--accent);
+  color: var(--ev-on);
+}
+.evening .btn.evening-main {
+  width: 100%;
+  margin-top: 8px;
+  font-size: var(--fs-lg);
+}
+.evening .btn.primary:disabled {
+  opacity: 0.5;
+}
+.evening-stuck {
+  color: var(--warning-text);
+}
+.evening-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.evening-opt {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.evening-opt.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+.evening-opt b,
+.evening-opt small,
+.evening-opt em {
+  display: block;
+}
+.evening-opt small {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-opt em {
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 700;
+}
+.evening-text {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.evening-stuck-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: 10px;
+}
+.evening-stuck-box > .evening-hint {
+  display: block;
+}
+.evening-chips {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.evening-chips button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.evening-chips button[aria-pressed="true"] {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  font-weight: 600;
+}
+.evening .btn.evening-ask {
+  width: 100%;
+  margin-top: 8px;
+}
+.evening .evening-label,
+.evening-quiet .evening-label {
+  margin: 14px 0 2px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.evening-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.evening-rows li {
+  border-top: 1px solid var(--border);
+}
+.evening-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.evening-row > i {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 700;
+}
+.evening-row b,
+.evening-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.evening-row b {
+  font-weight: 600;
+}
+.evening-row small {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  color: var(--warning-text);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.evening-min {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.evening-pull {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 0 10px 32px;
+}
+.evening-fold {
+  border-top: 1px solid var(--border);
+}
+.evening-now + .evening-fold {
+  margin-top: 14px;
+}
+.evening-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.evening-fold summary::-webkit-details-marker {
+  display: none;
+}
+.evening-fold summary::before {
+  content: "▸";
+  width: 1em;
+}
+.evening-fold[open] summary::before {
+  content: "▾";
+}
+.evening-fold summary > :first-child {
+  flex: 1;
+}
+.evening-count {
+  font-size: var(--fs-sm);
+}
+.evening-fold ul {
+  margin: 0;
+  padding: 0 0 10px 1.2em;
+  list-style: none;
+}
+.evening-fold li {
+  margin: 8px 0;
+}
+.evening-fold li .evening-hint {
+  margin-right: 10px;
+}
+.evening-sum {
+  margin-top: 4px !important;
+}
+.evening-nights {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.evening-nights span {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.evening-nights i {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+.evening-nights .on i {
+  border-color: var(--me-text);
+  background: var(--me-text);
+}
+.evening-rest {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+/* 順番が済むまでの、AI の画面 */
+.evening.strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.evening.strip > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.evening.strip .btn {
+  flex: none;
+}
+.evening-gate {
+  max-width: 640px;
+  margin: 12px auto 0;
+}
+.evening-quiet {
+  padding: 18px 14px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+}
+.evening-quiet p {
+  margin: 0 0 4px;
+}
+.evening-quiet .evening-n {
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+}
+.evening-quiet .evening-urgent {
+  margin-bottom: 8px;
+  text-align: left;
+}
+.evening-urgent .evening-row > i {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  color: var(--danger);
+}
+.evening-peek {
+  min-height: 44px;
+}
+.evening-peeking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 8px 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.evening-peeking .link-btn {
+  min-height: 44px;
+}
+.today-group.quiet {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+@media (prefers-color-scheme: dark) {
+  .evening {
+    --ev-on: #11131b;
+  }
+}
+
 /* 秘書の朝の報告(#1754)。止まっている物から、きょうあなたに聞く事。答えた物は1行になる */
 .stall-card {
   margin-bottom: 12px;
@@ -1947,6 +2414,15 @@ textarea.title-input {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* 誰の分か。人間は青緑、AI は紫(タスクの担当の色と同じ) */
+.stall-body .stall-who.me {
+  color: var(--me-text);
+  font-weight: 600;
+}
+.stall-body .stall-who.ai {
+  color: var(--ai-text);
+  font-weight: 600;
+}
 .stall-guess {
   color: var(--text-3);
   font-size: var(--fs-xs);
@@ -1959,6 +2435,12 @@ textarea.title-input {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+/* 押すと何が起きるか(#1775)。ボタンのすぐ下に置く */
+.stall-press {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 .stall-reply-box {
   display: flex;
@@ -6782,6 +7264,37 @@ button.horizon-head {
   border: 1px solid var(--warning);
   color: var(--warning-text);
   font-size: var(--fs-md);
+}
+
+/* 担当が人間のタスクのコメントを、AI に届けるか(#1777)。届ける時は AI の色 */
+.comment-reach {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.comment-reach.on {
+  border-color: var(--ai-text);
+  color: var(--ai-text);
+}
+.comment-reach input {
+  flex: none;
+  margin-top: 3px;
+}
+.comment-reach small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.comment-to {
+  color: var(--ai-text);
+  font-size: var(--fs-xs);
 }
 
 /* 詳細の待ち相手(他者待ちの間だけ出す) */
@@ -18951,6 +19464,11 @@ span.three-title {
   border-color: var(--warning);
   background: color-mix(in srgb, var(--warning) 14%, var(--surface));
 }
+/* 自動で立てた旗(#1783)。色を塗らず、点線の輪郭にする */
+.today-flag.on.auto {
+  border-style: dashed;
+  background: var(--surface);
+}
 .today-flag.labeled {
   height: auto;
   padding: 3px 9px;
@@ -19075,6 +19593,50 @@ span.three-title {
   .today-no {
     width: 40px;
     height: 40px;
+  }
+}
+/* 毎日の物(#1783)。人間が付けた物の下に、線で分けて出す */
+.today-daily {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+}
+.today-daily-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+}
+.today-daily-title {
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.today-daily-open {
+  margin-left: auto;
+}
+.today-daily-choose {
+  display: grid;
+  flex-basis: 100%;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.today-daily-choose p {
+  margin: 0;
+}
+.today-daily-choose label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+  .today-daily-choose label {
+    min-height: 44px;
   }
 }
 .today-row-main {
@@ -20135,4 +20697,472 @@ button.attention-strip-item {
   .modal-overlay .task-modal {
     padding-bottom: calc(48px + var(--dock-h, 0px));
   }
+}
+
+/* ---- 道筋(#1757)。文が主。線・番号・枝は、文の左に添える ---- */
+.path-page {
+  --road: var(--accent);
+  --cut: var(--border-strong);
+  max-width: 1080px;
+  container-type: inline-size;
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 1.75;
+}
+.path-page p {
+  margin: 0 0 10px;
+}
+.path-page :is(h2, h3, h4) {
+  margin: 0;
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+.path-head > .link-btn {
+  margin-left: 0;
+  font-size: var(--fs-sm);
+}
+.path-head h2 {
+  margin: 8px 0;
+  font-size: var(--fs-2xl);
+  line-height: 1.4;
+}
+.path-goal {
+  margin-right: 0.6em;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--accent);
+}
+.path-page .path-when {
+  margin: 2px 0 8px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-page .path-waiting {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--me-bg);
+  color: var(--me-text);
+  font-size: var(--fs-md);
+}
+/* 30秒で読む */
+.path-map {
+  margin: 14px 0 22px;
+  padding: 14px 14px 8px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.path-map h3 {
+  margin-bottom: 6px;
+  font-size: var(--fs-lg);
+}
+.path-map ol {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.path-map ol::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 11px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--road);
+}
+.path-map a {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: start;
+  min-height: 44px;
+  padding: 6px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.path-map b {
+  display: block;
+  line-height: 1.6;
+  word-break: auto-phrase;
+}
+.path-map a[aria-current] b {
+  color: var(--road);
+}
+.path-no {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--road);
+  color: var(--surface);
+  font-size: calc(15px * var(--fs, 1));
+  font-weight: 700;
+  line-height: 1;
+}
+.path-twig {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 0 -26px;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.path-twig::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 2px;
+  margin-top: 0.75em;
+  background: var(--cut);
+}
+.path-twig.rest {
+  color: var(--warning-text);
+}
+.path-twig.rest::before {
+  background: var(--warning);
+}
+.path-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 0.2em;
+  color: var(--text-3);
+}
+.path-mark:is(.chosen, .elsewhere, .open) {
+  color: var(--road);
+}
+.path-mark.rest {
+  color: var(--warning-text);
+}
+/* 今どこを読んでいるか */
+.path-bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.path-bar a {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 48px;
+  text-decoration: none;
+}
+.path-bar a::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--border);
+}
+.path-bar a.done::before {
+  background: var(--road);
+}
+.path-bar a:first-child::before {
+  left: 50%;
+}
+.path-bar a:last-child::before {
+  right: 50%;
+}
+.path-bar i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+}
+.path-bar a.done i {
+  border-color: var(--road);
+  color: var(--road);
+}
+.path-bar a[aria-current] i {
+  width: 32px;
+  height: 32px;
+  background: var(--road);
+  color: var(--surface);
+  font-size: var(--fs-lg);
+}
+.path-page .path-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-bottom: 18px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.path-key .path-mark {
+  margin: 0;
+}
+/* 段 */
+.path-step {
+  position: relative;
+  padding: 0 0 24px 44px;
+  scroll-margin-top: 62px;
+}
+.path-step::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: -14px;
+  left: 10px;
+  width: 8px;
+  background: var(--road);
+}
+.path-step:last-of-type::before {
+  display: none;
+}
+/* いまここの段は、まだ決まっていない道なので、点線で延ばす */
+.path-step.here::before {
+  display: block;
+  bottom: 24px;
+  background: repeating-linear-gradient(180deg, var(--road) 0 7px, transparent 7px 13px);
+}
+.path-step > .path-no {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  outline: 4px solid var(--bg);
+}
+.path-step > h3 {
+  font-size: calc(20px * var(--fs, 1));
+  line-height: 1.5;
+}
+.path-page .path-label {
+  margin: 16px 0 6px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.path-ideas,
+.path-ahead,
+.path-tasks,
+.path-links {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.path-idea {
+  position: relative;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.path-idea::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  right: 100%;
+  width: 28px;
+  height: 3px;
+  background: var(--cut);
+}
+.path-idea.rest::before {
+  background: var(--warning);
+}
+.path-idea:is(.chosen, .elsewhere)::before {
+  background: var(--road);
+}
+.path-idea.open::before {
+  background: repeating-linear-gradient(90deg, var(--road) 0 5px, transparent 5px 9px);
+}
+.path-idea.chosen {
+  border: 2px solid var(--road);
+}
+.path-idea h4 {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 3px;
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 1.55;
+}
+.path-idea h4 > span:nth-of-type(1) {
+  flex: 1;
+  min-width: 0;
+}
+.path-fate {
+  flex: none;
+  margin-top: 0.2em;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.path-idea p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.path-idea .path-why {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.path-why b {
+  margin-right: 0.6em;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-idea:is(.chosen, .elsewhere, .open) .path-why b {
+  color: var(--road);
+}
+.path-idea.rest .path-why b {
+  color: var(--warning-text);
+}
+.path-decided {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.path-decided b {
+  display: block;
+  font-size: var(--fs-md);
+  color: var(--accent);
+}
+.path-decided p {
+  margin: 0;
+}
+.path-ahead li {
+  padding: 9px 12px;
+  border: 2px dashed var(--road);
+  border-radius: 12px;
+}
+.path-ahead :is(small, b) {
+  display: block;
+}
+.path-ahead small {
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.path-more {
+  margin-top: 8px;
+}
+.path-more summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.path-more summary::before {
+  content: "▸";
+}
+.path-more[open] > summary::before {
+  content: "▾";
+}
+.path-more summary::-webkit-details-marker {
+  display: none;
+}
+.path-more blockquote {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--me-bg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.path-more blockquote span {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--me-text);
+}
+.path-tasks {
+  gap: 0;
+}
+.path-ask {
+  min-height: 44px;
+  margin-left: 0;
+  font-size: var(--fs-sm);
+}
+.path-page .path-next {
+  margin: 6px 0 0;
+  font-weight: 700;
+}
+.path-next > span {
+  display: block;
+  font-size: var(--fs-md);
+  font-weight: 400;
+  color: var(--text-2);
+}
+.path-foot {
+  padding: 14px 0 24px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+/* 広い所では、30秒で読む欄を左に留める。上の番号は要らない */
+@container (min-width: 860px) {
+  .path-cols {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+  .path-map {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    margin-bottom: 0;
+    overflow-y: auto;
+  }
+  .path-bar {
+    display: none;
+  }
+  .path-step {
+    scroll-margin-top: 16px;
+  }
+}
+/* 道筋を開くリンク(頭の地図・タスクの詳細) */
+.path-links {
+  gap: 6px;
+}
+.path-links a {
+  display: block;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.path-links-label {
+  display: block;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--accent);
+}
+.detail-main > .path-links {
+  margin: 0 0 12px;
 }

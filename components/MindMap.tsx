@@ -3,8 +3,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { MapBranch, MapTheme } from "@/lib/mindMap";
+import type { PathLink } from "@/lib/pathRules";
 import { newRefSeen, refNodes } from "./CommentBody";
 import { FRAME_COLORS } from "./FrameCard";
+import { PathLinks } from "./PathPage";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { GistLines } from "./RefPeekHost";
 import { openTask } from "./taskActions";
@@ -17,6 +19,8 @@ import { openTask } from "./taskActions";
 interface Data {
   themes: MapTheme[];
   categories: { id: string; name: string }[];
+  /** どの計画にも出ない道筋(#1757) */
+  paths?: PathLink[];
 }
 export interface MapGoals {
   year: Map<string, string>;
@@ -55,6 +59,7 @@ function Branch({ b }: { b: MapBranch }) {
               ) : undefined
             }
           />
+          <PathLinks paths={b.paths} />
           {b.stuck && (
             <p className="map-stuck">
               今の詰まり: {refNodes(`#${b.stuck.seq}`, newRefSeen())}
@@ -168,6 +173,14 @@ export default function MindMap({ goals }: { goals: MapGoals | null }) {
           return <Theme key={t.id ?? "none"} t={t} color={i < 0 ? "" : `frame-c${i % FRAME_COLORS}`} goals={goals} />;
         })}
       </div>
+      {!!data.paths?.length && (
+        <section aria-labelledby="map-paths">
+          <h3 id="map-paths" className="theme-sec">
+            計画の外の道筋
+          </h3>
+          <PathLinks paths={data.paths} />
+        </section>
+      )}
     </>
   );
 }

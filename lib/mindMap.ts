@@ -14,6 +14,8 @@ import { getDb } from "./db";
 import type { FrameSettings } from "./frameRules";
 import { decidedOf, maybeOld, nextOf } from "./gist";
 import { nightView } from "./night";
+import type { PathLink } from "./pathRules";
+import { allPaths, pathsWith, type Path } from "./paths";
 import { planLabel, withoutPlanLabel } from "./planLabel";
 import { planDisplayName } from "./planNoteFields";
 import { waitingOnOf } from "./plans";
@@ -47,6 +49,8 @@ export interface MapBranch {
   done: number;
   /** 分かれた話・合流した話の文 */
   links: string[];
+  /** なぜ今これをやっているかの話(#1757)。段のタスクが出てくる物 */
+  paths: PathLink[];
 }
 
 export interface MapTheme {
@@ -69,6 +73,7 @@ interface Ctx {
   /** 計画ごとの、片付けた段 */
   filed: ReadonlyMap<string, TaskRow[]>;
   links: ReadonlyMap<string, string[]>;
+  paths: readonly Path[];
   /** 済んでいない前提があるタスク */
   waits: ReadonlyMap<string, number[]>;
   /** 夜に預かった物と、その始まり(昼なら空と null) */
@@ -118,6 +123,7 @@ function branch(p: ThemePlan, c: Ctx): MapBranch {
     leaves: [...(yours(parent) ? [parent!] : []), ...open].map((r) => ({ id: r.id, seq: r.seq, title: bare(r.title), ...stateOf(r) })),
     done: p.done,
     links: c.links.get(p.key) ?? [],
+    paths: pathsWith(all.flatMap((id) => rowOf(id)?.seq ?? []), c.paths),
   };
 }
 
@@ -150,6 +156,7 @@ export function mindMap(settings?: FrameSettings): MapTheme[] {
     rows,
     filed,
     links: linkLines(new Map(plans.map((p) => [p.key, new Set(ids(p))]))),
+    paths: allPaths(),
     waits: openPrerequisiteMap(),
     held: night.held,
     nightFrom: night.from,

@@ -29,7 +29,7 @@ import { answerConsult, askAgain, askConsults, consultsForAi, consultsOf, firstQ
 import { contactsFamily } from "../lib/chief/family";
 import { acceptStall, STALL_FIXES_MAX, stallCandidates, stallContext } from "../lib/chief/stallDraft";
 import { answerStall, hasReport, pastItems, resting, savePlainReport, saveReport, stallDigestLine, stallLines, stallQueue, stallReport, type StallPick } from "../lib/chief/stallReport";
-import { stallActLabel, stallFactLine, stallScore, stallSignals, stallStepLabel, type StallFacts } from "../lib/chief/stallRules";
+import { STALL_PLANS, stallActLabel, stallFactLine, stallPlanLine, stallPressLine, stallRows, stallScore, stallSignals, type StallFacts, type StallItemView } from "../lib/chief/stallRules";
 import { runChiefHourly } from "../lib/chief/hourly";
 import { chiefCounts } from "../lib/chief/log";
 import { plansWithChief } from "../lib/chief/view";
@@ -115,24 +115,46 @@ test("数えて分かる訳の1行", () => {
   assert.equal(line({ moves: 2, idleDays: 1 }), "");
 });
 
-test("ボタンの言葉: 押すと何が起きるかを書く", () => {
-  const l = (plan: "go" | "split" | "merge" | "rest" | "drop" | null, into: { id: string; seq: number; title: string } | null = null) => stallActLabel({ plan, into });
-  assert.deepEqual([l("go"), l("split"), l("merge", { id: "x", seq: 12, title: "t" }), l("rest"), l("drop"), l(null)], [
-    "この案で進める",
-    "分けて、AI に渡す",
-    "#12 に合流する",
-    "いつか(Backlog)へ下げる",
-    "やめる(取り下げる)",
-    "今日やるに上げる",
-  ]);
-  assert.deepEqual([stallStepLabel("go"), stallStepLabel("split"), stallStepLabel("merge"), stallStepLabel("rest"), stallStepLabel("drop"), stallStepLabel(null)], [
-    "5分の一歩",
-    "5分の一歩",
-    "合流先に残す事",
-    "進めるなら、5分の一歩",
-    "進めるなら、5分の一歩",
-    "5分の一歩",
-  ]);
+type Words = Pick<StallItemView, "plan" | "into" | "aiPart" | "aiName" | "waits" | "step">;
+const words = (over: Partial<Words> = {}): Words => ({ plan: "go", into: null, aiPart: null, aiName: null, waits: null, step: "日を1つ返す", ...over });
+const INTO = { id: "x", seq: 12, title: "棚を作る" };
+const AI_SIDE = { aiPart: "空きを調べる", aiName: "事業AI" };
+
+test("案の言葉(#1775): 一語で出さず、誰が何をするかの文と行にする", () => {
+  const line = (over: Partial<Words>) => stallPlanLine(words(over));
+  assert.deepEqual(
+    [line({}), line(AI_SIDE), line({ plan: "split", ...AI_SIDE }), line({ plan: "nudge", ...AI_SIDE }), line({ plan: "merge", into: INTO }), line({ plan: "rest" }), line({ plan: "drop" }), line({ plan: null })],
+    ["きょう始める。まず、5分で出来る事だけ", "きょう始める。事業AIにも手伝いを頼む", "事業AIに、先に一部をやってもらう", "事業AIに、返事を頼む", "同じ話のタスクと、1つにまとめる", "今はやらない。「いつか」に移しておく", "もうやらない事にする", null]
+  );
+  const rows = (over: Partial<Words>) => stallRows(words(over)).map((r) => `${r.label}: ${r.text}`);
+  assert.deepEqual(rows(AI_SIDE), ["あなたの分: 日を1つ返す", "事業AIの分: 空きを調べる"]);
+  // AI が先に動く案は、AI の分を上に出す
+  assert.deepEqual(rows({ plan: "split", ...AI_SIDE }), ["事業AIの分: 空きを調べる", "あなたの分: 日を1つ返す"]);
+  assert.deepEqual(rows({ plan: "nudge", ...AI_SIDE }), ["事業AIの分: 空きを調べる", "あなたの分: 日を1つ返す"]);
+  assert.deepEqual([rows({ plan: "merge", into: INTO }), rows({ plan: "rest" }), rows({ plan: "drop" }), rows({ step: null })], [["#12 に書き足す事: 日を1つ返す"], ["それでも続けるなら: 日を1つ返す"], ["それでも続けるなら: 日を1つ返す"], []]);
+});
+
+test("ボタンの言葉(#1775): 押すと何が起きるかを、ボタンの下に書く", () => {
+  const act = (over: Partial<Words>) => [stallActLabel(words(over)), stallPressLine(words(over))];
+  assert.deepEqual(act({}), ["きょう始める", "押すと、このタスクがホームの「今日やる」に入ります"]);
+  assert.deepEqual(act(AI_SIDE), ["きょう始めて、事業AIにも頼む", "押すと、このタスクがホームの「今日やる」に入ります。事業AIには、手伝いの頼みが届きます"]);
+  assert.deepEqual(act({ plan: "split", ...AI_SIDE }), ["事業AIに任せる", "押すと、上の「事業AIの分」だけが新しいタスクになって届きます。あなたの分は、このタスクに残ります"]);
+  assert.deepEqual(act({ plan: "nudge", ...AI_SIDE }), ["事業AIに返事を頼む", "押すと、「返事をください」というコメントが事業AIに届きます。担当と予定日は変わりません"]);
+  assert.deepEqual(act({ plan: "merge", into: INTO }), ["#12 にまとめる", "押すと、残りを #12 に書き写し、このタスクは完了になります。後で元に戻せます"]);
+  assert.deepEqual(act({ plan: "rest" }), ["「いつか」に移す", "押すと、このタスクは「いつか」(Backlog)に移り、予定日が消えます。後で元に戻せます"]);
+  assert.deepEqual(act({ plan: "drop" }), ["取り下げる", "押すと、このタスクは取り下げになり、一覧から消えます。後で元に戻せます"]);
+  assert.deepEqual(act({ plan: null }), ["「今日やる」に入れる", "押すと、このタスクがホームの「今日やる」に入ります"]);
+  // AI の質問・報告を待つ物は、開いて答える事が案になる。ほかの案なら、その案のまま
+  assert.match(stallPlanLine(words({ waits: "question" }))!, /あなたが質問に答える/);
+  assert.match(stallPlanLine(words({ waits: "report" }))!, /あなたが報告を読んで選ぶ/);
+  assert.match(stallPressLine(words({ waits: "question" })), /タスクが開きます。質問は/);
+  assert.match(stallPressLine(words({ waits: "report", plan: null })), /タスクが開きます。報告は/);
+  assert.equal(stallPlanLine(words({ waits: "report", plan: "rest" })), "今はやらない。「いつか」に移しておく");
+  // 人間が読めなかった一語(分ける・進める・合流・寝かせる)を、どの案の文にも残さない
+  for (const plan of STALL_PLANS) {
+    const w = words({ plan, into: INTO, ...AI_SIDE });
+    assert.ok(!/分ける|進める|合流|寝かせ|一歩/.test([stallPlanLine(w), stallActLabel(w), stallPressLine(w), ...stallRows(w).map((r) => r.label)].join()), plan);
+  }
 });
 
 // ---- 見つける ----
@@ -494,7 +516,7 @@ test("断る: 一覧に無い番号・同じ番号・4件・長すぎる文・�
   bad([item(a.seq, { why: "あ".repeat(81) })], /80字/);
   bad([item(a.seq, { step: "あ".repeat(61) })], /60字/);
   bad([item(a.seq, { why: "予算の10万円が決まっていない" })], /額/);
-  bad([item(a.seq, { plan: "later" })], /5つから/);
+  bad([item(a.seq, { plan: "later" })], /6つから/);
   bad([item(a.seq, { plan: "split" })], /ai_part/);
   bad([item(a.seq, { ai_part: "空きを調べる" })], /ai_to/);
   for (const part of ["申込みの文を送る", "宿を予約する", "代金を支払う", "記事を公開する", "古い記録を削除する"]) bad([item(a.seq, { ai_part: part, ai_to: "private" })], /人間がします/);
@@ -579,7 +601,7 @@ test("答える前に動いた物は「済みました」などと出し、聞�
   stamp(jst(9).toISOString());
   assert.deepEqual(say(), ["closed", "この報告の後に、動きがありました"]);
   assert.equal(stallDigestLine(NOON), null);
-  for (const [status, line] of [["backlog", "いつか(Backlog)へ下げました"], ["archived", "取り下げました"], ["done", "済みました"]]) {
+  for (const [status, line] of [["backlog", "「いつか」に移しました"], ["archived", "取り下げました"], ["done", "済みました"]]) {
     getDb().run(sql`UPDATE tasks SET status = ${status} WHERE id = ${t.id}`);
     assert.deepEqual(say(), ["closed", line]);
   }
@@ -596,7 +618,7 @@ test("朝のまとめの1行と、窓の秘書が読む文: 答えていない�
   assert.equal(stallDigestLine(at7), `🧭 秘書から、きょう聞く事 1件: #${b.seq} 棚を捨てる`);
   const lines = stallLines(at7);
   assert.equal(lines[0], "秘書の朝の報告(きょう人間に聞いた事):");
-  assert.ok(lines[1].includes("訳: 日付がまだ / 案: 進める / 最初の一歩: 日を1つ返す / AI がする事: 空きを調べる / 今: この物は、もう聞きません"), lines[1]);
+  assert.ok(lines[1].includes("訳: 日付がまだ / 案: きょう始める。プライベートAIにも手伝いを頼む / あなたの分: 日を1つ返す / プライベートAIの分: 空きを調べる / 今: この物は、もう聞きません"), lines[1]);
   assert.ok(lines[2].endsWith("まだ答えていない"));
   assert.deepEqual(stallLines(jst(6)), []);
 });
@@ -619,7 +641,7 @@ const lastComment = (id: string) => {
 test("進める: 今日やるに上げ、AI がする事を担当の AI に頼む(人間のコメント)。AI の番になるまで、状態と担当は変えない", () => {
   const t = late("宿を決める");
   const it = act(one({ aiPart: "空きを調べる", aiId: PRIV }), "use");
-  assert.deepEqual([it.outcome, it.done, it.canUndo], ["used", "今日やるに上げました。プライベートAIに頼みました", false]);
+  assert.deepEqual([it.outcome, it.done, it.canUndo], ["used", "「今日やる」に入れました。プライベートAIに頼みました", false]);
   const now = getTask(t.id)!;
   assert.deepEqual([isTodayOn(now, todayKey(NOON)), now.status, now.assigneeType], [true, "todo", "human"]);
   const c = lastComment(t.id)!;
@@ -637,12 +659,12 @@ test("進める: 今日やるに上げ、AI がする事を担当の AI に頼�
 
 test("進める: AI がする事が無ければ、今日やるに上げるだけ。AI の質問を待つ物には、コメントを書かない", () => {
   const t = late("宿を決める");
-  assert.equal(act(one(), "use").done, "今日やるに上げました");
+  assert.equal(act(one(), "use").done, "「今日やる」に入れました");
   assert.equal(lastComment(t.id), null);
   getDb().run(sql`DELETE FROM stall_reports`);
   getDb().run(sql`DELETE FROM stall_items`);
   getDb().run(sql`UPDATE tasks SET status = 'waiting', today_on = NULL WHERE id = ${t.id}`);
-  assert.equal(act(one({ aiPart: "空きを調べる", aiId: PRIV }), "use").done, "今日やるに上げました");
+  assert.equal(act(one({ aiPart: "空きを調べる", aiId: PRIV }), "use").done, "「今日やる」に入れました");
   assert.equal(lastComment(t.id), null);
 });
 
@@ -651,18 +673,80 @@ test("分ける: AI の分を子のタスクにして渡す", () => {
   const it = act(one({ plan: "split", aiPart: "板の値段を比べる", aiId: BIZ }), "use");
   const child = getDb().get<{ seq: number; assignee_id: string; status: string }>(sql`SELECT seq, assignee_id, status FROM tasks WHERE parent_id = ${t.id}`)!;
   assert.deepEqual([child.assignee_id, child.status], [BIZ, "todo"]);
-  assert.equal(it.done, `#${child.seq} に分けて、事業AIに渡しました`);
+  assert.equal(it.done, `事業AIに任せました(#${child.seq} の新しいタスク)。あなたの分は、このタスクに残っています`);
   assert.equal(it.canUndo, false);
+});
+
+/** 人間が「始める」と書いたのに、担当の AI が返していないタスク(#1775 のきっかけの形) */
+function unanswered() {
+  const t = late("練習を始める", { steps: ["このタスクのコメントに `始める` と書く(AI が案内を返す)", "案内の通りに動かす"] });
+  addComment(t.id, "案内を作れます", `ai:${PRIV}`);
+  stamp(ago(4));
+  addComment(t.id, "始める", "human");
+  stamp(ago(3));
+  return t;
+}
+
+test("返事を頼む(#1775): AI あてのコメントだけを書く。担当・状態・予定日は変えず、今日やるにも入れない", () => {
+  const t = unanswered();
+  const it = act(one({ plan: "nudge", aiPart: "始める手順を書く", aiId: PRIV }), "use");
+  assert.deepEqual([it.done, it.canUndo], ["プライベートAIに、返事を頼みました", false]);
+  const c = lastComment(t.id)!;
+  assert.deepEqual([c.actor, c.to], ["human", PRIV]);
+  assert.match(c.text, /^返事をください。[\s\S]*頼みたい事: 始める手順を書く$/);
+  const now = getTask(t.id)!;
+  assert.deepEqual([now.status, now.assigneeType, now.scheduledDate, isTodayOn(now, todayKey(NOON))], ["todo", "human", "2026-12-18", false]);
+  assert.ok(sessionView(`ai:${PRIV}`).buckets.needsResponse.some((v) => v.id === t.id));
+  assert.ok(!getDb().get(sql`SELECT id FROM tasks WHERE parent_id = ${t.id}`), "新しいタスクは作らない");
+});
+
+test("返事を頼む(#1775): AI の質問が届いた後と、頼む AI がいない時は断る", () => {
+  const t = unanswered();
+  const id = one({ plan: "nudge", aiPart: "始める手順を書く", aiId: PRIV });
+  getDb().run(sql`UPDATE tasks SET status = 'waiting' WHERE id = ${t.id}`);
+  throwsWith(() => act(id, "use"), /質問に答えて/);
+  getDb().run(sql`UPDATE tasks SET status = 'todo' WHERE id = ${t.id}`);
+  getDb().run(sql`UPDATE stall_items SET ai_id = NULL WHERE id = ${id}`);
+  throwsWith(() => act(id, "use"), /AI が見つかりません/);
+});
+
+test("訳と案をつなぐ(#1775): AI の返事を待つ物に、進める・AI の分の切り出しは受け取らない", () => {
+  const t = unanswered();
+  assert.match(stallContext(NOON, stalled()), /人間が .+ に書いた「始める」に、AI がまだ返していない\(案は nudge\)/);
+  for (const plan of ["go", "split"]) {
+    const r = accept([item(t.seq, { plan, ai_part: "手順を書く" })]);
+    assert.ok(r.isError && /nudge/.test(r.content), r.content);
+  }
+  assert.match(accept([item(t.seq, { plan: "nudge" })]).content, /何を返してほしいか/);
+  const ok = accept([item(t.seq, { plan: "nudge", ai_part: "始める手順を書く" })]);
+  assert.ok(ok.done && !ok.isError, ok.content);
+  const v = stallReport(NOON)!.items[0];
+  assert.deepEqual([v.plan, v.aiPart, v.aiName], ["nudge", "始める手順を書く", "プライベートAI"]);
+});
+
+test("訳と案をつなぐ(#1775): 訳に「AI の返事が無い」と書いた時も同じ。ほかの訳は、今までどおり受け取る", () => {
+  const t = late("宿を決める");
+  addComment(t.id, "材料です", `ai:${PRIV}`);
+  stamp(ago(3));
+  assert.doesNotMatch(stallContext(NOON, stalled()), /AI がまだ返していない/);
+  for (const why of ["AI の案内が見当たらない", "担当からの返事を待っている", "AI の回答がまだ来ていない"]) assert.match(accept([item(t.seq, { why, plan: "split", ai_part: "空きを調べる" })]).content, /nudge/, why);
+  assert.ok(accept([item(t.seq, { why: "AI の案内を読んだが、日付が決まっていない", plan: "split", ai_part: "空きを調べる" })]).done);
+});
+
+test("返事を頼む(#1775): 人間が質問に答える番の物には、選べない", () => {
+  const t = late("宿を比べる", { assigneeType: "ai", assigneeId: BIZ, dueDate: "2026-12-18" });
+  askQuestion(t.id, "どちらにしますか", ["A", "B"], `ai:${BIZ}`);
+  assert.match(accept([item(t.seq, { plan: "nudge", ai_part: "比べた表を書く" })]).content, /人間が答える番/);
 });
 
 test("合流する: 合流先に残りを書いて片付け、元に戻せる。合流先が済んでいたら断る", () => {
   const t = late("棚の色を決める");
   const into = mk("棚を作る");
   const id = one({ plan: "merge", intoId: into.id, step: "色は白にする" });
-  assert.deepEqual([act(id, "use").done, only().canUndo], [`#${into.seq} に合流しました`, true]);
+  assert.deepEqual([act(id, "use").done, only().canUndo], [`#${into.seq} にまとめました`, true]);
   assert.equal(getTask(t.id)!.status, "done");
   const said = getDb().all<{ detail: string }>(sql`SELECT detail FROM activity_log WHERE task_id = ${into.id} AND action = 'comment'`).map((r) => r.detail).join();
-  assert.ok(said.includes(`#${t.seq}「棚の色を決める」を、ここに合流しました。残り: 色は白にする`), said);
+  assert.ok(said.includes(`#${t.seq}「棚の色を決める」を、ここにまとめました。残り: 色は白にする`), said);
   assert.equal(act(id, "undo").outcome, null);
   assert.equal(getTask(t.id)!.status, "todo");
   updateTask(into.id, { status: "done" }, "human");
@@ -672,7 +756,7 @@ test("合流する: 合流先に残りを書いて片付け、元に戻せる。
 test("寝かせる: いつか(Backlog)へ下げ、予定日を外す。元に戻すと、状態と予定日が戻る。その後に動いた物は戻さない", () => {
   const t = late("棚を捨てる");
   const id = one({ plan: "rest" });
-  assert.equal(act(id, "use").done, "いつか(Backlog)へ下げました");
+  assert.equal(act(id, "use").done, "「いつか」に移しました");
   assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.scheduledDate], ["backlog", null]);
   assert.equal(act(id, "undo").outcome, null, "戻した記録を「動きがありました」と数えない");
   assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.scheduledDate], ["todo", "2026-12-18"]);
@@ -717,7 +801,7 @@ test("返事を書く: AI の担当のタスクは、ふつうのコメント(�
   assert.equal(lastComment(lone.id)!.to, undefined);
 });
 
-test("違う: もう聞かない。元に戻せば、また聞ける。答えるのは人間だけ", () => {
+test("もう聞かない: 押した物は、もう聞かない。元に戻せば、また聞ける。答えるのは人間だけ", () => {
   const t = late("棚を捨てる");
   const id = one();
   assert.throws(() => answerStall(id, "wrong", undefined, `ai:${BIZ}`, NOON), /人間だけ/);

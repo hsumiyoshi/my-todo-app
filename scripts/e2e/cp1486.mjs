@@ -3,7 +3,7 @@ import { chromium } from "playwright-core";
 // #1486: 秘書の画面の並び(A。1枚のまま、上を「あなたの番」にして残りを畳む。質問657)。
 // 人間は「どういう情報があるのか・何をみたらいいのか・どう活かせばいいのか・秘書がどう動いてるのか分からなくなった」と書いた。
 // 確かめる事: 欄の順(あなたの番 → 秘書の今週 → 秘書の動き方 → 畳んだ3つ)・あなたの番の中身(任せますか・案・決まりの案・
-// 窓で答える質問・ホームで答える仕分け)と件数・今週した事の数・した事の並び(新しい順)・動き方の6行としない事・
+// 窓で答える質問・ホームで答える仕分け)と件数・今週した事の数・した事の並び(新しい順)・動き方の7行としない事・
 // 畳んだ欄は閉じて件数だけ・開いた欄は読み直しても開いたまま・前の名前(クローン・秘書長・1日に3つ)を出さない・スマホの幅。
 // Claude API は呼ばない(週の回は済んだ事にする)。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -110,10 +110,10 @@ try {
   check("3. した事は新しい順(代わりに答えた → 朝に聞いた)", (await doneRows.count()) === 2 && (await doneRows.nth(0).getAttribute("class"))?.includes("clone-answer") && (await doneRows.nth(1).getAttribute("class"))?.includes("clone-chief"));
   check("3. 代わりに答えた行は、取り消せない事と「違う」", (await textOf(doneRows.nth(0))).includes("取り消せません") && (await doneRows.nth(0).locator("button.clone-wrong").count()) === 1);
 
-  // 4. 秘書の動き方: 6行(質問・報告が来たら/毎日の質問/毎時/毎日の仕分け/週に1回/窓で話した時)と、しない事
+  // 4. 秘書の動き方: 7行(質問・報告が来たら/毎日の質問/毎朝の報告/今夜の順番/毎日の仕分け/週に1回/窓で話した時)と、しない事
   const how = p.locator("section[aria-label='秘書の動き方']");
   const rows = await how.locator(".clone-how-row").evaluateAll((els) => els.map((e) => e.getAttribute("data-how")));
-  check("4. 動き方は6行", JSON.stringify(rows) === JSON.stringify(["drafts", "asks", "stall", "triage", "weekly", "chat"]), JSON.stringify(rows));
+  check("4. 動き方は7行", JSON.stringify(rows) === JSON.stringify(["drafts", "asks", "stall", "evening", "triage", "weekly", "chat"]), JSON.stringify(rows));
   check("4. 下書きと質問は、今すぐ動かすボタン", (await how.locator("button.clone-drafts-run").count()) === 1 && (await how.locator("button.clone-asks-run").count()) === 1);
   check("4. 仕分けの行に、答えていない数", (await textOf(how.locator("[data-how='triage']"))).includes("答えていない仕分けの下書き 1件"));
   const not = await how.locator(".clone-how-not li").allTextContents();

@@ -8,7 +8,7 @@ import { actorInfo, type ApiTask, type TodayPrep } from "./types";
 import { useSecretaryName } from "./secretaryName";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { useThree } from "./TodayThree";
-import { markToday, pressTodayNo, sendToday as send, useToday, useTodayKey } from "./todayData";
+import { markToday, pressTodayNo, sendToday as send, setDaily, useToday, useTodayKey } from "./todayData";
 import { holdRowUnderFinger } from "./holdRow";
 
 export { markToday, pressTodayNo, useToday, useTodayKey, type TodayTheme } from "./todayData";
@@ -28,11 +28,13 @@ import {
   todayNoOf,
   todayStatusOf,
 } from "@/lib/todayMarkRules";
+import { isAutoMark, type DailySeries } from "@/lib/dailyMarkRules";
 
 /**
  * 今日やる(#1477)の画面の部品。決まりは lib/todayMarkRules.ts。
  * - 旗(⚑): ホームとタスク一覧の各行・タスクの窓の上の段。押すと、ホームの一番上の「今日やる」に上がる
  * - 番号の丸: 今日やるの行。押した順に 1, 2, 3…。番号の付いた丸を押すと外れ、後ろが詰まる
+ * - 毎日の物(#1783): アプリが自動で旗を立てた物。人間が付けた物の下に分けて出し、件数・見積・上の1行には数えない
  * - ほかの画面の上の1行: 「今日やる 2/5 済み ・ 次: …」(今日の3つの1行を置き換えた)
  */
 
@@ -83,14 +85,16 @@ export function TodayFlag({ task, label = false, onChange }: { task: ApiTask; la
   const [on, setOn] = useState(isTodayOn(task, day));
   useEffect(() => setOn(isTodayOn(task, day)), [task.todayOn, day]); // eslint-disable-line react-hooks/exhaustive-deps
   const closed = task.status === "done" || task.status === "archived";
+  // 自動で立てた旗(#1783)は、輪郭だけにして、人間が付けた旗と見分ける
+  const auto = on && isTodayOn(task, day) && isAutoMark(task);
   if (closed && !on) return null;
   return (
     <button
       type="button"
-      className={`today-flag ${on ? "on" : ""} ${label ? "labeled" : ""}`}
+      className={`today-flag ${on ? "on" : ""} ${auto ? "auto" : ""} ${label ? "labeled" : ""}`}
       aria-pressed={on}
       aria-label={on ? "今日やるから外す" : "今日やるに入れる"}
-      title={on ? "今日やるから外します(番号も外れます)" : "ホームの一番上の「今日やる」に上げます。朝4時に外れます"}
+      title={auto ? "毎日の物なので、自動で入りました。押すと、今日は外れます" : on ? "今日やるから外します(番号も外れます)" : "ホームの一番上の「今日やる」に上げます。朝4時に外れます"}
       onClick={async (e) => {
         e.stopPropagation();
         // ホームの一覧では、押した所に次の行を残す(#1512。上の「今日やる」が伸びても、指の下がずれない)
@@ -104,7 +108,7 @@ export function TodayFlag({ task, label = false, onChange }: { task: ApiTask; la
       }}
     >
       <span aria-hidden="true">⚑</span>
-      {label && <span>{on ? "今日やる ✓" : "今日やる"}</span>}
+      {label && <span>{auto ? "今日やる(自動)" : on ? "今日やる ✓" : "今日やる"}</span>}
     </button>
   );
 }
@@ -118,18 +122,47 @@ const timeOf = (t: ApiTask, day: string) => {
  * ホームの一番上の「今日やる」。旗を付けた物を、番号の順(番号の無い物はその下に旗を付けた順)で出す。
  * others: ホームの一覧(ほかの予定の時間枠を、空きから引くのに使う)
  */
-export function TodayGroup({ others }: { others: ApiTask[] | null }) {
-  const { day, tasks, themes } = useToday();
+export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null; /** 今夜の順番を出している間は、1行にたたむ(#1759) */ quiet?: boolean }) {
+  const { day, tasks: all, themes, daily: series } = useToday();
   const themeName = (id: string | null | undefined) => (id ? themes.find((x) => x.id === id)?.name ?? null : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hideDone, setHideDone] = useHideDone();
-  if (tasks === null) return null;
-  if (tasks.length === 0) {
+  const [peek, setPeek] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  if (all === null) return null;
+  // 毎日の物(#1783)は、下に分けて出す。件数・見積・空きは、人間が付けた物だけで数える
+  const tasks = all.filter((t) => !isAutoMark(t));
+  const daily = all.filter(isAutoMark);
+  const leftOf = (list: ApiTask[]) => list.filter((t) => t.status !== "done").length;
+  if (quiet && !peek) {
+    if (!all.length) return null;
+    const left = leftOf(tasks);
+    return (
+      <section className="today-group quiet" aria-label="今日やる">
+        <span className="today-group-title">今日やる</span>
+        <span className="today-group-count">
+          {tasks.length > 0 && `残り${left}件${tasks.length > left ? `・${tasks.length - left}件済み` : ""}(今夜の順番に入れてあります)`}
+          {daily.length > 0 && `${tasks.length ? "・" : ""}毎日の物 残り${leftOf(daily)}件`}
+        </span>
+        <button type="button" className="link-btn today-group-open" onClick={() => setPeek(true)}>
+          開く
+        </button>
+      </section>
+    );
+  }
+  const choose = series.length > 0 && (
+    <button type="button" className="link-btn today-daily-open" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+      {choosing ? "閉じる" : "毎日の物を選ぶ"}
+    </button>
+  );
+  if (all.length === 0) {
     return (
       <section className="today-group empty" aria-label="今日やる">
         <span className="today-group-title">今日やる</span>
         <span className="today-group-hint">行の ⚑ を押すと、ここに上がります。朝4時に外れます</span>
         <StartLink />
+        {choose}
+        {choosing && <DailyChoose series={series} />}
       </section>
     );
   }
@@ -143,22 +176,66 @@ export function TodayGroup({ others }: { others: ApiTask[] | null }) {
   const bad = orderMismatch(tasks, day);
   const numbered = tasks.some((t) => todayNoOf(t, day) !== null);
   // 済んだ物を隠す(#1477 の後の要望)。番号・見積・食い違いの数え方は変えず、行だけを隠す
-  const shown = hideDone ? open : tasks;
+  const shownOf = (list: ApiTask[]) => (hideDone ? list.filter((t) => t.status !== "done") : list);
+  const anyDone = all.some((t) => t.status === "done");
   const press = async (t: ApiTask) => {
     if (busy) return;
     setBusy(t.id);
     await pressTodayNo(t.id);
     setBusy(null);
   };
+  const row = (t: ApiTask) => {
+    const no = todayNoOf(t, day);
+    const isDone = t.status === "done";
+    const time = timeOf(t, day);
+    const auto = isAutoMark(t);
+    return (
+      <li key={t.id} className={`today-row ${isDone ? "done" : ""} ${auto ? "daily" : ""}`}>
+        <button
+          type="button"
+          className={`today-no ${no ? "set" : ""}`}
+          aria-label={no ? `${no}番。押すと番号を外す` : "番号を付ける(押した順に 1, 2, 3…)"}
+          disabled={isDone || busy === t.id}
+          onClick={() => void press(t)}
+        >
+          {isDone ? "✓" : no ?? "番号"}
+        </button>
+        <div className="today-row-body">
+        <button type="button" className="today-row-main" onClick={() => openTask(t.id, t)}>
+          <span className="today-row-title">
+            {/* タスクの番号(ID)。今日やるの番号(丸)とは別の物 */}
+            {t.seq !== null && t.seq !== undefined && <span className="task-id today-row-id">#{t.seq}</span>}
+            {t.title}
+          </span>
+          <span className="today-row-meta">
+            {/* 分野の札(#1483)。目標の欄の分野と同じ名前。どの目標につながるかを見せる */}
+            {themeName(t.todayTheme) && <span className="chip today-theme">{themeName(t.todayTheme)}</span>}
+            {time ? <span className="chip today-time">{time}〜</span> : !auto && <span className="chip">時間 未定</span>}
+            {(!auto || !!t.estimateMin) && <span>{t.estimateMin ? fmtMinutes(t.estimateMin) : "見積なし"}</span>}
+            {t.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
+            {bad.has(t.id) && (
+              <span className="chip today-mismatch" title="上の番号の物より、早い時刻の時間枠です">
+                時間の順と違う
+              </span>
+            )}
+          </span>
+        </button>
+        {/* 今日やりたい事と、AI の準備の様子(#1478) */}
+        {(!auto || !!t.todayNote || !!t.todayPrep || !!todayStatusOf(t, day)) && <TodayWish task={t} day={day} />}
+        </div>
+        <TodayFlag task={t} />
+      </li>
+    );
+  };
   return (
     <section className="today-group" aria-label="今日やる">
       <div className="today-group-head">
         <span className="today-group-title">今日やる</span>
         <span className="today-group-count">
-          {tasks.length}件{done > 0 && `・${done}件済み`}
+          {tasks.length ? `${tasks.length}件${done > 0 ? `・${done}件済み` : ""}` : "行の ⚑ を押すと、ここに上がります"}
         </span>
         <span className="today-group-tools">
-          {done > 0 && (
+          {anyDone && (
             <button type="button" className="link-btn today-group-hide" aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)}>
               {hideDone ? "済みを出す" : "済みを隠す"}
             </button>
@@ -181,53 +258,58 @@ export function TodayGroup({ others }: { others: ApiTask[] | null }) {
           {est.noEstimate > 0 && <span className="today-group-note">見積の無い{est.noEstimate}件は、1時間で数えた</span>}
         </p>
       )}
-      {hideDone && open.length === 0 && <p className="today-group-hint">済んだ{done}件を隠しています。全部済みました</p>}
+      {hideDone && done > 0 && open.length === 0 && <p className="today-group-hint">済んだ{done}件を隠しています。全部済みました</p>}
       <ol className="today-group-rows">
-        {shown.map((t) => {
-          const no = todayNoOf(t, day);
-          const isDone = t.status === "done";
-          const time = timeOf(t, day);
-          return (
-            <li key={t.id} className={`today-row ${isDone ? "done" : ""}`}>
-              <button
-                type="button"
-                className={`today-no ${no ? "set" : ""}`}
-                aria-label={no ? `${no}番。押すと番号を外す` : "番号を付ける(押した順に 1, 2, 3…)"}
-                disabled={isDone || busy === t.id}
-                onClick={() => void press(t)}
-              >
-                {isDone ? "✓" : no ?? "番号"}
-              </button>
-              <div className="today-row-body">
-              <button type="button" className="today-row-main" onClick={() => openTask(t.id, t)}>
-                <span className="today-row-title">
-                  {/* タスクの番号(ID)。今日やるの番号(丸)とは別の物 */}
-                  {t.seq !== null && t.seq !== undefined && <span className="task-id today-row-id">#{t.seq}</span>}
-                  {t.title}
-                </span>
-                <span className="today-row-meta">
-                  {/* 分野の札(#1483)。目標の欄の分野と同じ名前。どの目標につながるかを見せる */}
-                  {themeName(t.todayTheme) && <span className="chip today-theme">{themeName(t.todayTheme)}</span>}
-                  {time ? <span className="chip today-time">{time}〜</span> : <span className="chip">時間 未定</span>}
-                  <span>{t.estimateMin ? fmtMinutes(t.estimateMin) : "見積なし"}</span>
-                  {t.assigneeType === "ai" && <span className="chip chip-ai">AI</span>}
-                  {bad.has(t.id) && (
-                    <span className="chip today-mismatch" title="上の番号の物より、早い時刻の時間枠です">
-                      時間の順と違う
-                    </span>
-                  )}
-                </span>
-              </button>
-              {/* 今日やりたい事と、AI の準備の様子(#1478) */}
-              <TodayWish task={t} day={day} />
-              </div>
-              <TodayFlag task={t} />
-            </li>
-          );
-        })}
+        {shownOf(tasks).map(row)}
       </ol>
+      {(daily.length > 0 || series.length > 0) && (
+        <div className="today-daily">
+          <p className="today-daily-head">
+            {daily.length > 0 && (
+              <>
+                <span className="today-daily-title">毎日の物</span>
+                <span className="today-group-count">
+                  {daily.length}件{leftOf(daily) < daily.length && `・${daily.length - leftOf(daily)}件済み`}(自動で入りました)
+                </span>
+              </>
+            )}
+            {choose}
+          </p>
+          {choosing && <DailyChoose series={series} />}
+          {daily.length > 0 && <ol className="today-group-rows">{shownOf(daily).map(row)}</ol>}
+        </div>
+      )}
       <StartLink />
     </section>
+  );
+}
+
+/**
+ * 毎日の物(#1783)を選ぶ欄。名前ごとに、自動で今日やるに入れるかを決める。
+ * 外した名前もここに残るので、いつでも戻せる
+ */
+function DailyChoose({ series }: { series: DailySeries[] }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="today-daily-choose" role="group" aria-label="毎日の物を選ぶ">
+      <p className="today-group-hint">印のある物を、毎日、自動で「今日やる」に入れます</p>
+      {series.map((d) => (
+        <label key={d.name}>
+          <input
+            type="checkbox"
+            checked={d.on}
+            disabled={busy}
+            onChange={async (e) => {
+              setBusy(true);
+              await setDaily(d.name, e.target.checked);
+              setBusy(false);
+            }}
+          />
+          <span>{d.name}</span>
+          <span className="today-group-count">{d.kind === "recur" ? "毎日の繰り返し" : "AI が毎日作る物"}</span>
+        </label>
+      ))}
+    </div>
   );
 }
 
@@ -465,7 +547,7 @@ const BANNER_LATER_KEY = "todo:today:banner-later";
 export function TodayBanner() {
   const pathname = usePathname();
   const off = NO_BANNER.test(pathname);
-  const { tasks } = useToday(!off);
+  const { tasks: all } = useToday(!off);
   const { data: three } = useThree(!off);
   const [later, setLater] = useState(true);
   useEffect(() => {
@@ -475,7 +557,9 @@ export function TodayBanner() {
       setLater(false);
     }
   }, [pathname]);
-  if (off || later || tasks === null) return null;
+  if (off || later || all === null) return null;
+  // 毎日の物(#1783)は数えない。人間が付けた物を全部済ませたら、この行は消える
+  const tasks = all.filter((t) => !isAutoMark(t));
   const done = tasks.filter((t) => t.status === "done").length;
   const next = tasks.find((t) => t.status !== "done");
   const weekText = (three?.weekGoals ?? []).map((g) => g.text).join(" ・ ");

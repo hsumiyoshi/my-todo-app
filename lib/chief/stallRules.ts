@@ -6,11 +6,13 @@
  */
 
 /** 案の種類。1件に1つだけ付ける */
-export const STALL_PLANS = ["go", "split", "merge", "rest", "drop"] as const;
+export const STALL_PLANS = ["go", "split", "nudge", "merge", "rest", "drop"] as const;
 export type StallPlan = (typeof STALL_PLANS)[number];
+/** AI に渡す文の中の短い名前。人間の画面には、一語で出さず stallPlanLine の文で出す(#1775) */
 export const STALL_PLAN_LABEL: Record<StallPlan, string> = {
   go: "進める",
-  split: "分ける",
+  split: "AI の分を切り出す",
+  nudge: "AI に返事を頼む",
   merge: "合流する",
   rest: "寝かせる",
   drop: "やめる",
@@ -32,7 +34,7 @@ export const STALL_MOVES_DAYS = 30;
 /** 答えの無いまま続けて載せたのがこの回数になったら、少し休む(同じ物を毎朝聞き続けない) */
 export const STALL_ASKS_MAX = 3;
 export const STALL_REST_DAYS = 3;
-/** 「この案で進める」「書いて返す」の後、同じタスクをもう一度聞くまでの日数 */
+/** 案のボタン・「返事を書く」の後、同じタスクをもう一度聞くまでの日数 */
 export const STALL_ANSWERED_DAYS = 2;
 
 /** 報告を作り始める時刻と、人間の画面に出す時刻(夜の決まり #1748 の終わりと同じ) */
@@ -158,27 +160,94 @@ export interface StallReportView {
   note: string | null;
 }
 
-/** 案ごとの、押すボタンの言葉。何が起きるかが、押す前に分かるように書く */
-export function stallActLabel(it: Pick<StallItemView, "plan" | "into">): string {
+/** 言葉を作る材料。題名や日付は使わない(文が長くなり、案が読み取れなくなるため) */
+type StallWords = Pick<StallItemView, "plan" | "into" | "aiPart" | "aiName" | "waits">;
+
+const aiOf = (it: Pick<StallItemView, "aiName">) => it.aiName ?? "AI";
+const intoOf = (it: Pick<StallItemView, "into">) => (it.into?.seq ? `#${it.into.seq}` : "そのタスク");
+
+/** AI の質問・報告を待つ物は、開いて答えれば動く。案が「進める」なら、答えるのが一歩そのもの */
+export function stallAnswerOnly(it: Pick<StallItemView, "waits" | "plan">): boolean {
+  return !!it.waits && (it.plan === null || it.plan === "go");
+}
+
+/**
+ * 案を、1つの文で書く(#1775)。前は「分ける」「進める」の一語だけで、何をどう分けるのかが読み取れなかった。
+ * 誰が何をするかは、下の「◯◯の分」「あなたの分」に書く
+ */
+export function stallPlanLine(it: StallWords): string | null {
+  const ai = aiOf(it);
+  if (stallAnswerOnly(it) && it.plan) return it.waits === "question" ? "あなたが質問に答える。答えれば、AI が続きをする" : "あなたが報告を読んで選ぶ。選べば、先に進む";
   switch (it.plan) {
-    case "split":
-      return "分けて、AI に渡す";
-    case "merge":
-      return it.into?.seq ? `#${it.into.seq} に合流する` : "合流する";
-    case "rest":
-      return "いつか(Backlog)へ下げる";
-    case "drop":
-      return "やめる(取り下げる)";
     case "go":
-      return "この案で進める";
+      return it.aiPart ? `きょう始める。${ai}にも手伝いを頼む` : "きょう始める。まず、5分で出来る事だけ";
+    case "split":
+      return `${ai}に、先に一部をやってもらう`;
+    case "nudge":
+      return `${ai}に、返事を頼む`;
+    case "merge":
+      return "同じ話のタスクと、1つにまとめる";
+    case "rest":
+      return "今はやらない。「いつか」に移しておく";
+    case "drop":
+      return "もうやらない事にする";
     default:
-      // 見立ての無い朝。案が無いので、今日やるに上げるだけ
-      return "今日やるに上げる";
+      return null;
   }
 }
 
-/** 一歩の欄の名前。寝かせる・やめる案では、それでも進めたい時の一歩を出す */
-export function stallStepLabel(plan: StallPlan | null): string {
-  if (plan === "merge") return "合流先に残す事";
-  return plan === "rest" || plan === "drop" ? "進めるなら、5分の一歩" : "5分の一歩";
+/** 案の下に並べる行。誰の分かを名前にし、先に動く人を上に出す */
+export function stallRows(it: StallWords & Pick<StallItemView, "step">): { key: "ai" | "me"; label: string; text: string }[] {
+  const me = it.step ? [{ key: "me" as const, label: stallStepLabel(it), text: it.step }] : [];
+  const ai = it.aiPart ? [{ key: "ai" as const, label: `${aiOf(it)}の分`, text: it.aiPart }] : [];
+  return it.plan === "split" || it.plan === "nudge" ? [...ai, ...me] : [...me, ...ai];
+}
+
+/** あなたの分の欄の名前。やらない案では、それでも続けたい時の一歩を出す */
+export function stallStepLabel(it: Pick<StallItemView, "plan" | "into">): string {
+  if (it.plan === "merge") return `${intoOf(it)} に書き足す事`;
+  return it.plan === "rest" || it.plan === "drop" ? "それでも続けるなら" : "あなたの分";
+}
+
+/** 案ごとの、押すボタンの言葉 */
+export function stallActLabel(it: StallWords): string {
+  switch (it.plan) {
+    case "split":
+      return `${aiOf(it)}に任せる`;
+    case "nudge":
+      return `${aiOf(it)}に返事を頼む`;
+    case "merge":
+      return `${intoOf(it)} にまとめる`;
+    case "rest":
+      return "「いつか」に移す";
+    case "drop":
+      return "取り下げる";
+    case "go":
+      return it.aiPart ? `きょう始めて、${aiOf(it)}にも頼む` : "きょう始める";
+    default:
+      // 見立ての無い朝。案が無いので、今日やるに入れるだけ
+      return "「今日やる」に入れる";
+  }
+}
+
+/** ボタンの下に書く、押すと何が起きるか(#1775) */
+export function stallPressLine(it: StallWords): string {
+  const ai = aiOf(it);
+  if (stallAnswerOnly(it)) return `押すと、タスクが開きます。${it.waits === "question" ? "質問" : "報告"}は、そこで読めます`;
+  switch (it.plan) {
+    case "split":
+      return `押すと、上の「${ai}の分」だけが新しいタスクになって届きます。あなたの分は、このタスクに残ります`;
+    case "nudge":
+      return `押すと、「返事をください」というコメントが${ai}に届きます。担当と予定日は変わりません`;
+    case "merge":
+      return `押すと、残りを ${intoOf(it)} に書き写し、このタスクは完了になります。後で元に戻せます`;
+    case "rest":
+      return "押すと、このタスクは「いつか」(Backlog)に移り、予定日が消えます。後で元に戻せます";
+    case "drop":
+      return "押すと、このタスクは取り下げになり、一覧から消えます。後で元に戻せます";
+    case "go":
+      return `押すと、このタスクがホームの「今日やる」に入ります${it.aiPart ? `。${ai}には、手伝いの頼みが届きます` : ""}`;
+    default:
+      return "押すと、このタスクがホームの「今日やる」に入ります";
+  }
 }

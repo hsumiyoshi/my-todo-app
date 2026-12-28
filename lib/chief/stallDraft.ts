@@ -22,6 +22,7 @@ import { askAgain, consultsOf, consultWindow, linkedAi } from "./consult";
 import { contactsFamily, familyMatter } from "./family";
 import { pastItems, saveReport, type StallItem, type StallPick, type StallQueue } from "./stallReport";
 import type { Stalled } from "./stall";
+import { awaitsAi } from "../reach";
 import { isStallPlan, STALL_AI_PART_MAX, STALL_CANDIDATES, STALL_PLAN_LABEL, STALL_SHOWN, STALL_STEP_MAX, STALL_WHY_MAX } from "./stallRules";
 
 /** 1件の説明・コメントの1つを渡す長さ(字) */
@@ -55,7 +56,7 @@ function comments(taskId: string): string[] {
     .slice(0, COMMENTS_READ);
 }
 
-const OUTCOME: Record<string, string> = { used: "人間が「この案で進める」を押した", replied: "人間が返事を書いた", wrong: "人間が「違う」と言った" };
+const OUTCOME: Record<string, string> = { used: "人間が案のボタンを押した", replied: "人間が返事を書いた", wrong: "人間が「もう聞かない」を押した" };
 const pastLine = (p: StallItem) =>
   [
     `${p.day} の報告`,
@@ -74,6 +75,7 @@ function section(s: Stalled, now: Date): string {
   const consults = consultsOf(t.id, consultWindow(now));
   const question = t.status === "waiting" ? openQuestion(t.id) : null;
   const said = comments(t.id);
+  const waiting = awaitsAi(t);
   const past = pastItems(t.id, 3);
   const sub = (title: string, items: string[]) => (items.length ? [`${title}:`, ...items.map((x) => `  - ${x}`)] : []);
   return [
@@ -87,6 +89,8 @@ function section(s: Stalled, now: Date): string {
     ...(s.progress.materials ? [`- 最後に進んだ後に、AI が材料を${s.progress.materials}回足した`] : []),
     `- 担当の AI: ${ai ? `${who(ai)}${aiKey ? `(ai_to は ${aiKey})` : ""}` : "(いません)"}`,
     ...(question ? [`- 答えていない AI の質問がある: ${clip(flat(question), 200)}`] : []),
+    // 人間は書いたのに、AI が返していない。足りないのは人間の一歩でなく、AI の返事(#1775)
+    ...(waiting ? [`- 人間が ${nowLabel(new Date(waiting.at))} に書いた「${clip(flat(waiting.text), 120)}」に、AI がまだ返していない(案は nudge)`] : []),
     ...sub("後ろで待つ物", behind.slice(0, 5).map((d) => `#${d.seq} ${clip(flat(d.title), 60)}`)),
     `説明: ${clip(flat(t.description ?? "") || "(ありません)", STALL_TEXT_READ)}`,
     ...(t.acceptance ? [`終わりの条件: ${clip(flat(t.acceptance), 200)}`] : []),
@@ -131,19 +135,26 @@ export function stallContext(now: Date, candidates: Stalled[]): string {
 const HUMAN_WORK =
   /(?:送る|送って|送信(?:する|して)|投稿(?:する|して)|公開(?:する|して)|支払(?:う|って)|払(?:う|って)|振り?込(?:む|んで)|購入(?:する|して)|買(?:う|って)|注文(?:する|して)|予約(?:する|して)|契約(?:する|して)|解約(?:する|して)|申し?込(?:む|んで)|消す|消して|削除(?:する|して)|電話(?:する|して)|連絡(?:する|して)|本番に(?:出す|出して|反映)|デプロイ)/;
 
+/** 「AI の返事が無い」と読める訳(#1775) */
+const AI_OWES = /(?:AI|担当)[^。]{0,20}(?:返事|返信|案内|答え|回答|報告)[^。]{0,12}(?:無い|ない|まだ|待ち|待って|見当たら)/;
+
 type Raw = { seq?: unknown; why?: unknown; plan?: unknown; step?: unknown; ai_part?: unknown; ai_to?: unknown; merge_into?: unknown };
 
 function checkItem(raw: Raw, by: Map<number, Stalled>, now: Date): StallPick {
   const s = typeof raw.seq === "number" ? by.get(raw.seq) : undefined;
   if (!s) throw new ValidationError("一覧に無い番号です。");
-  if (!isStallPlan(raw.plan)) throw new ValidationError("案(plan)は、決まった5つから選んでください。");
+  if (!isStallPlan(raw.plan)) throw new ValidationError("案(plan)は、決まった6つから選んでください。");
   const plan = raw.plan;
   const why = checkLine(raw.why, "訳(why)", STALL_WHY_MAX);
-  const step = checkLine(raw.step, "5分の一歩(step)", STALL_STEP_MAX);
+  const step = checkLine(raw.step, "あなたの分(step)", STALL_STEP_MAX);
   const part = typeof raw.ai_part === "string" ? raw.ai_part.trim() : "";
-  const wantsAi = plan === "go" || plan === "split";
+  const wantsAi = plan === "go" || plan === "split" || plan === "nudge";
   const aiPart = part && wantsAi ? checkLine(part, "AI がする事(ai_part)", STALL_AI_PART_MAX) : null;
-  if (plan === "split" && !aiPart) throw new ValidationError("分ける時は、AI に渡す分(ai_part)を書いてください。");
+  if (plan === "split" && !aiPart) throw new ValidationError("AI の分を切り出す時は、AI に渡す分(ai_part)を書いてください。");
+  if (plan === "nudge" && !aiPart) throw new ValidationError("AI に返事を頼む時は、何を返してほしいか(ai_part)を書いてください。");
+  // 訳と案をつなぐ(#1775)。足りないのが AI の返事なら、人間の仕事を分けても進まない
+  if ((plan === "go" || plan === "split") && (awaitsAi(s.task) || AI_OWES.test(why))) throw new ValidationError("AI の返事を待って止まっています。案は nudge(AI に返事を頼む)にしてください。");
+  if (plan === "nudge" && s.task.status === "waiting") throw new ValidationError("AI の質問に、人間が答える番です。返事を頼む案(nudge)は選べません。");
   if (aiPart && contactsFamily(aiPart)) throw new ValidationError("家族への連絡は人間がします。AI がする事は、調べ物か下書きまでにしてください。");
   if (aiPart && HUMAN_WORK.test(aiPart)) throw new ValidationError("送る・払う・予約・公開・消す事は人間がします。AI がする事は、調べ物か下書きまでにしてください。");
   const to = typeof raw.ai_to === "string" && raw.ai_to in ASSIGNEES ? ASSIGNEES[raw.ai_to as keyof typeof ASSIGNEES] : null;
