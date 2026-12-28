@@ -7125,6 +7125,11 @@ button.horizon-head {
   flex: none;
   margin: 0;
 }
+/* 添えた物を送っている間(#1794)。選び直しは届かないので、押せない事を見せる */
+.send-kind label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
 .send-to {
   display: flex;
   align-items: center;
@@ -21656,6 +21661,46 @@ button.mile-plan-name:hover {
   font-size: var(--fs-xs);
   line-height: 1.6;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* その場で再生する動画と音声。動画は、欄の幅か画面の高さの6割に収める(縦の動画が画面からはみ出さない) */
+.file-video {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0 auto;
+  border-radius: 8px;
+  background: #000;
+}
+.file-audio {
+  display: block;
+  width: 100%;
+}
+.file-zip {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.file-zip ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 10px;
+  max-height: 40vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.file-zip li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: var(--fs-xs);
+}
+.file-zip li > span:first-child {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .file-note {

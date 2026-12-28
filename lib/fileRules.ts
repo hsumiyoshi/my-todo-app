@@ -1,28 +1,65 @@
 /**
  * タスクに添えるファイル(#1794)の決まり。画面とサーバーの両方が読むので、データベースは読まない。
- * 1つ目に作ったのは、PDF と文字のファイル(txt・md・csv・ログなど)。zip・動画・Word・Excel・音声は、まだ受け取らない
+ * PDF と文字のファイルは小さいので、コメントと一緒に送り、データベースに置く。
+ * zip・動画・音声・Office(Word・Excel・PowerPoint)は大きいので、先に少しずつ送り、ディスクに置く
  */
 
-export type FileKind = "pdf" | "text";
+export type FileKind = "pdf" | "text" | "zip" | "video" | "audio" | "office";
+export type BigKind = Exclude<FileKind, "pdf" | "text">;
 
-/** 1つの上限。文字のファイルは AI が全部読めるように、PDF は AI に1回で渡せるように決めた */
-export const FILE_MAX: Record<FileKind, number> = { text: 2_000_000, pdf: 10_000_000 };
+/** 1つの上限。文字のファイルは AI が全部読めるように、PDF は AI に1回で渡せるように決めた。大きい物は、人間が選んだ大きさ */
+export const FILE_MAX: Record<FileKind, number> = { text: 2_000_000, pdf: 10_000_000, zip: 30_000_000, video: 50_000_000, audio: 30_000_000, office: 30_000_000 };
 /** 1回に添えられる数と、合わせた大きさ(サーバーのメモリの空きが約250MBのため) */
 export const MAX_FILES = 5;
 export const MAX_SEND_BYTES = 20_000_000;
+/** 1回に送れる動画の数と、大きい物(zip・動画・音声・Office)を合わせた大きさ */
+export const MAX_VIDEOS = 1;
+export const MAX_BIG_SEND_BYTES = 60_000_000;
 /** データベースに置くファイルの合計。週1回の控えに毎回入るので、控えが重くならない大きさにする */
 export const MAX_TOTAL_BYTES = 100_000_000;
+/** ディスクに置くファイルの合計。データベースの分と合わせて500MB(人間が選んだ「今の保存場所のまま作る」の上限) */
+export const MAX_STORE_BYTES = 400_000_000;
+/** 大きい物を、少しずつ送る時の1切れ。サーバーのメモリに載るのは、この大きさだけ */
+export const UPLOAD_PIECE = 2_000_000;
+/** 動画に付ける場面の絵の数。AI は動画をそのまま見られないので、画面が送る前に作る */
+export const MAX_SCENES = 8;
 export const FILE_NAME_MAX = 100;
 /** 片付いてから残す日数。写真(#239)と同じ */
 export const FILE_KEEP_DAYS = 30;
 
-export const KIND_LABEL: Record<FileKind, string> = { pdf: "PDF", text: "文字" };
+const LABEL: Record<FileKind, string> = { pdf: "PDF", text: "文字", zip: "zip", video: "動画", audio: "音声", office: "Office" };
+
+/** 札と AI に出す種類の名前。Office は、名前の末尾から Word・Excel・PowerPoint に分ける */
+export function kindLabel(kind: FileKind, name = ""): string {
+  if (kind !== "office") return LABEL[kind];
+  const ext = /\.(doc|xls|ppt)[xm]?$/i.exec(name)?.[1]?.toLowerCase();
+  return ext === "doc" ? "Word" : ext === "xls" ? "Excel" : ext === "ppt" ? "PowerPoint" : LABEL.office;
+}
 
 /** 選ぶ窓に出す種類。iPhone は、ここに無い種類を選べなくする */
-export const FILE_ACCEPT = ".pdf,.txt,.md,.csv,.tsv,.log,.json,.yaml,.yml,.xml,.html,.srt,.vtt,application/pdf,text/*,application/json";
+export const FILE_ACCEPT =
+  ".pdf,.txt,.md,.csv,.tsv,.log,.json,.yaml,.yml,.xml,.html,.srt,.vtt,application/pdf,text/*,application/json,.zip,application/zip,.mp4,.m4v,.mov,.webm,video/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,audio/*,.doc,.docx,.docm,.xls,.xlsx,.xlsm,.ppt,.pptx,.pptm";
+
+/** 大きい物の種類と、名前の末尾。どの道で送るかは、名前で決める(中身は、サーバーが確かめる) */
+const BIG_EXT: Record<BigKind, RegExp> = {
+  zip: /\.zip$/i,
+  video: /\.(mp4|m4v|mov|webm)$/i,
+  audio: /\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i,
+  office: /\.(doc|xls|ppt)[xm]?$/i,
+};
+
+/** 名前の末尾から分かる、大きい物の種類。PDF・文字・分からない物は null */
+export function bigKind(name: string): BigKind | null {
+  return (Object.keys(BIG_EXT) as BigKind[]).find((k) => BIG_EXT[k].test(name)) ?? null;
+}
+
+/** 中身をディスクに置く種類か */
+export const isBig = (kind: FileKind): kind is BigKind => kind !== "pdf" && kind !== "text";
 
 /** 名前だけで、受け取れないと分かる種類。大きい物を送ってから断られないように、画面で先に止める */
-const NOT_YET = /\.(zip|7z|rar|gz|tar|mp4|mov|m4v|webm|avi|mkv|mp3|m4a|wav|aac|docx?|xlsx?|pptx?|pages|numbers|key|exe|dmg|apk)$/i;
+const NEVER = /\.(7z|rar|gz|tgz|bz2|xz|tar|lzh|avi|mkv|wmv|flv|mpg|mpeg|wma|aiff?|pages|numbers|key|exe|msi|dmg|pkg|apk|iso|psd|ai)$/i;
+/** 受け取れない時の、次の手 */
+export const ZIP_IT = "zip にまとめると添えられます";
 
 export const mb = (bytes: number) => `${bytes / 1_000_000}MB`;
 
@@ -32,17 +69,22 @@ export function sizeLabel(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1000))}KB`;
 }
 
+/** 制御の字と、文字の向きを変える字を消す(zip の中の名前にも使う) */
+export function plainName(raw: string): string {
+  return raw
+    .normalize("NFC")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * 名前を整える。道(フォルダ)を落とし、制御の字と、文字の向きを変える字を消す(「fdp.exe」を「exe.pdf」に見せる手がある)。
  * 長い名前は、末尾の種類(.pdf など)を残して縮める
  */
 export function cleanName(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? "";
-  const name = base
-    .normalize("NFC")
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const name = plainName(base);
   if (!name || /^\.+$/.test(name)) return "名前なし";
   const chars = [...name];
   if (chars.length <= FILE_NAME_MAX) return name;
@@ -53,18 +95,33 @@ export function cleanName(raw: string): string {
 /** 送る前に、名前と大きさだけで分かる断り。無ければ null(中身は、サーバーが確かめる) */
 export function refusal(name: string, bytes: number): string | null {
   const shown = cleanName(name);
-  if (NOT_YET.test(name)) return `「${shown}」は、まだ添えられません(今は PDF と、文字のファイルだけです)`;
+  if (NEVER.test(name)) return `「${shown}」は、この形のままでは添えられません(${ZIP_IT})`;
   if (bytes === 0) return `「${shown}」は、中身が空です`;
-  const kind: FileKind = /\.pdf$/i.test(name) ? "pdf" : "text";
-  if (bytes > FILE_MAX[kind]) return `「${shown}」が大きすぎます(${kind === "pdf" ? "PDF" : "文字のファイル"}は1つ ${mb(FILE_MAX[kind])} まで)`;
+  const kind: FileKind = bigKind(name) ?? (/\.pdf$/i.test(name) ? "pdf" : "text");
+  if (bytes > FILE_MAX[kind]) return tooBig(shown, kind);
   return null;
 }
 
-/** 1回に送る数と、合わせた大きさの断り */
-export function tooMany(files: { bytes: number }[]): string | null {
+/** 大きすぎる時の断り。shown は、整えた後の名前 */
+export function tooBig(shown: string, kind: FileKind): string {
+  return `「${shown}」が大きすぎます(${kind === "text" ? "文字のファイル" : kindLabel(kind, shown)}は1つ ${mb(FILE_MAX[kind])} まで)`;
+}
+
+/** 1回に送る数と、合わせた大きさの断り。PDF・文字と、大きい物は、通る道が違うので分けて数える */
+export function tooMany(files: { bytes: number; name?: string }[]): string | null {
   if (files.length > MAX_FILES) return `ファイルは1回に${MAX_FILES}個までです`;
-  if (files.reduce((n, f) => n + f.bytes, 0) > MAX_SEND_BYTES) return `ファイルは、1回に合わせて ${mb(MAX_SEND_BYTES)} までです`;
+  const kinds = files.map((f) => bigKind(f.name ?? ""));
+  if (kinds.filter((k) => k === "video").length > MAX_VIDEOS) return `動画は1回に${MAX_VIDEOS}本までです`;
+  const sum = (big: boolean) => files.reduce((n, f, i) => n + ((kinds[i] !== null) === big ? f.bytes : 0), 0);
+  if (sum(false) > MAX_SEND_BYTES) return `PDF と文字のファイルは、1回に合わせて ${mb(MAX_SEND_BYTES)} までです`;
+  if (sum(true) > MAX_BIG_SEND_BYTES) return `動画・zip・音声・Office は、1回に合わせて ${mb(MAX_BIG_SEND_BYTES)} までです`;
   return null;
+}
+
+/** 長さの出し方(動画と音声)。「1:05」 */
+export function lengthLabel(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /** 返信の末尾に付ける1行。AI は get_files の from を、括弧の中から読む。人間の画面は、括弧を落として、下に札を並べる */

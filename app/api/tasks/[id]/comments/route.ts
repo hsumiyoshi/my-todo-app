@@ -3,8 +3,8 @@ import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { addComment, addMemo, addNote, archiveByFollowUp, getTask, nextRound, reviewTask, ValidationError } from "@/lib/tasks";
 import { isReportPending } from "@/lib/transitions";
 import { addAttachments, attachmentNote, nextPosition, removeAttachments, typedImages } from "@/lib/attachments";
-import { addFiles, nextFilePosition, removeFiles } from "@/lib/files";
-import { fileNote } from "@/lib/fileRules";
+import { addBigFiles, addFiles, nextFilePosition, removeFiles, undoBigFiles, type FileMeta } from "@/lib/files";
+import { fileNote, tooMany } from "@/lib/fileRules";
 import { readPhotoForm } from "@/lib/photoForm";
 import { writeHumanComment } from "@/lib/reach";
 import { answerViaCommentWithTask, questionsForTask } from "@/lib/questions";
@@ -33,21 +33,31 @@ export async function POST(req: NextRequest, { params }: Params) {
   const images = photoForm?.images ?? [];
   // PDF・文字のファイル(#1794)
   const files = photoForm?.files ?? [];
-  if (images.length + files.length > 0 && actor !== "human") return NextResponse.json({ error: "写真とファイルは、人間が添えます" }, { status: 403 });
+  // 先に送り終えた、動画・zip・音声・Office(#1794)
+  const big = photoForm?.big ?? [];
+  const count = images.length + files.length + big.length;
+  if (count > 0 && actor !== "human") return NextResponse.json({ error: "写真とファイルは、人間が添えます" }, { status: 403 });
   // 自分用の覚え書き(#1792)。AI は呼ばない。質問への答え・報告への返事にもしない
   const memo = body.memo === true;
   if (memo && actor !== "human") return NextResponse.json({ error: "自分用の覚え書きは、人間だけが書けます" }, { status: 403 });
   // 足した写真の番号。コメントが断られたら、写真も消す(写真だけが残ると、AIが読む手がかりが無い)
   let added: string[] = [];
   let addedFiles: string[] = [];
+  let addedBig: FileMeta[] = [];
   const undo = () => {
     removeAttachments(added);
     removeFiles(addedFiles);
+    undoBigFiles(addedBig, big);
   };
-  const counts = () => ({ ...(added.length ? { photos: added.length } : {}), ...(addedFiles.length ? { files: addedFiles.length } : {}) });
+  const counts = () => {
+    const n = addedFiles.length + addedBig.length;
+    return { ...(added.length ? { photos: added.length } : {}), ...(n ? { files: n } : {}) };
+  };
 
   try {
-    if (images.length + files.length > 0) {
+    if (count > 0) {
+      const many = tooMany([...files.map((f) => ({ name: f.name, bytes: f.data.length })), ...big]);
+      if (many) throw new ValidationError(many);
       const at = getTask(id);
       if (!at) return NextResponse.json({ error: "not found" }, { status: 404 });
       typedImages(images);
@@ -58,8 +68,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (images.length) added = addAttachments(home, images, actor).map((m) => m.id);
       const metas = files.length ? addFiles(home, files, actor) : [];
       addedFiles = metas.map((m) => m.id);
+      addedBig = big.length ? addBigFiles(home, big, actor) : [];
       // AIへは、返信の末尾で知らせる(本文が空なら、写真の知らせだけを返信にする)
-      body.text = [body.text.trim(), attachmentNote(images.length, from), fileNote(metas.map((m) => m.name), fileFrom)].filter(Boolean).join("\n\n");
+      body.text = [body.text.trim(), attachmentNote(images.length, from), fileNote([...metas, ...addedBig].map((m) => m.name), fileFrom)].filter(Boolean).join("\n\n");
     }
     if (memo) {
       if (!addMemo(id, body.text)) {

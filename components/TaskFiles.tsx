@@ -3,7 +3,7 @@
 // React を名前で読み込む(単体テストは JSX を React.createElement に直して動かす)
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FILE_ACCEPT, KIND_LABEL, notedPositions, sizeLabel, type FileKind } from "@/lib/fileRules";
+import { FILE_ACCEPT, kindLabel, lengthLabel, notedPositions, sizeLabel, type FileKind } from "@/lib/fileRules";
 import { useIosStandalone } from "./ExternalLink";
 import { splitImages, type FilePicks } from "./useFilePicks";
 import { useLayer } from "./useLayer";
@@ -14,14 +14,19 @@ export interface TaskFile {
   name: string;
   kind: FileKind;
   bytes: number;
+  seconds?: number;
+  scenes?: number[];
 }
 
+/** 札の右に出す、大きさと長さ */
+const facts = (bytes: number, seconds?: number) => `${sizeLabel(bytes)}${seconds !== undefined ? `・${lengthLabel(seconds)}` : ""}`;
+
 /** 「ファイル」ボタン。写真を選んだ時は、写真として添える(選び直させない) */
-export function FileButton({ files, onImages, label }: { files: FilePicks; onImages: (images: File[]) => void; label: string }) {
+export function FileButton({ files, onImages, label, disabled }: { files: FilePicks; onImages: (images: File[]) => void; label: string; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="btn small photo-pick-btn file-pick-btn" onPointerDown={(e) => e.preventDefault()} onClick={() => input.current?.click()} aria-label={label}>
+      <button type="button" className="btn small photo-pick-btn file-pick-btn" onPointerDown={(e) => e.preventDefault()} onClick={() => input.current?.click()} disabled={disabled} aria-label={label}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
         </svg>
@@ -44,8 +49,8 @@ export function FileButton({ files, onImages, label }: { files: FilePicks; onIma
   );
 }
 
-/** 送る前のファイルの並び。× で外す */
-export function FilePickList({ files }: { files: FilePicks }) {
+/** 送る前のファイルの並び。× で外す。locked は、送っている間 */
+export function FilePickList({ files, locked }: { files: FilePicks; locked?: boolean }) {
   if (!files.items.length && !files.error) return null;
   return (
     <div className="photo-picks">
@@ -54,13 +59,24 @@ export function FilePickList({ files }: { files: FilePicks }) {
           {files.items.map((it) => (
             <li key={it.key} className="file-chip">
               <span className="file-name">{it.file.name}</span>
-              <span className="file-size">{sizeLabel(it.file.size)}</span>
-              <button type="button" className="file-remove" onClick={() => files.remove(it.key)} aria-label={`「${it.file.name}」を外す`}>
+              <span className="file-size">{facts(it.file.size, it.scenes?.seconds)}</span>
+              <button type="button" className="file-remove" onClick={() => files.remove(it.key)} disabled={locked} aria-label={`「${it.file.name}」を外す`}>
                 ×
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {files.items.map((it) =>
+        it.scenes === undefined ? null : (
+          <p key={it.key} className="file-note" role="status">
+            {it.scenes === null
+              ? "AI に見せる場面の絵を作っています…"
+              : it.scenes.shots.length
+                ? `場面の絵 ${it.scenes.shots.length}枚も一緒に送ります(AI は、絵で動画の中を見ます)`
+                : "場面の絵は作れませんでした。動画はこのまま送れます。見てほしい所を、文か写真でも書いてください"}
+          </p>
+        )
       )}
       {files.over && <p className="photo-picks-error">{files.over}。いくつか外してください</p>}
       {files.error && (
@@ -86,7 +102,7 @@ function SaveLink({ file, className, label }: { file: TaskFile; className: strin
         setState("loading");
         const res = await fetch(`/api/files/${file.id}?download=1`);
         if (!res.ok) throw new Error(String(res.status));
-        ready.current = new File([await res.blob()], file.name, { type: file.kind === "pdf" ? "application/pdf" : "text/plain" });
+        ready.current = new File([await res.blob()], file.name, { type: file.kind === "pdf" ? "application/pdf" : file.kind === "text" ? "text/plain" : "" });
       }
       await navigator.share({ files: [ready.current] });
       setState("idle");
@@ -120,7 +136,7 @@ export function filesOf(text: string, files: TaskFile[]): TaskFile[] {
   return files.filter((f) => at.includes(f.position));
 }
 
-/** コメントに添えたファイルの札。文字のファイルは押すとその場に開き、PDF は画面いっぱいに開く */
+/** コメントに添えたファイルの札。押すと、文字・動画・音声・zip の一覧はその場に、PDF は画面いっぱいに開く */
 export function CommentFiles({ text, files }: { text: string; files: TaskFile[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const mine = filesOf(text, files);
@@ -132,9 +148,9 @@ export function CommentFiles({ text, files }: { text: string; files: TaskFile[] 
         {mine.map((f) => (
           <li key={f.id} className="file-chip">
             <button type="button" className="file-open" aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? null : f.id)}>
-              <span className="file-kind">{KIND_LABEL[f.kind]}</span>
+              <span className="file-kind">{kindLabel(f.kind, f.name)}</span>
               <span className="file-name">{f.name}</span>
-              <span className="file-size">{sizeLabel(f.bytes)}</span>
+              <span className="file-size">{facts(f.bytes, f.seconds)}</span>
             </button>
             <SaveLink file={f} className="file-save" label="保存" />
           </li>
@@ -142,22 +158,73 @@ export function CommentFiles({ text, files }: { text: string; files: TaskFile[] 
       </ul>
       {shown?.kind === "text" && <TextPreview key={shown.id} file={shown} />}
       {shown?.kind === "pdf" && <PdfView file={shown} onClose={() => setOpen(null)} />}
+      {shown && (shown.kind === "video" || shown.kind === "audio") && <Player key={shown.id} file={shown} />}
+      {shown?.kind === "zip" && <ZipNames key={shown.id} file={shown} />}
+      {shown?.kind === "office" && <p className="file-note">この画面では開けません。「保存」を押して、{kindLabel(shown.kind, shown.name)} などのアプリで開いてください</p>}
     </div>
   );
 }
 
-function TextPreview({ file }: { file: TaskFile }) {
-  const [state, setState] = useState<{ text: string; cut: boolean } | "failed" | null>(null);
+/** その場で再生する。端末が読めない形の時は、保存に案内する */
+function Player({ file }: { file: TaskFile }) {
+  const [failed, setFailed] = useState(false);
+  const src = `/api/files/${file.id}`;
+  if (failed) return <p className="file-note">この端末では再生できない形です。「保存」を押して、ほかのアプリで開いてください</p>;
+  const common = { src, controls: true, preload: "metadata", onError: () => setFailed(true), "aria-label": `「${file.name}」を再生` } as const;
+  return file.kind === "video" ? <video className="file-video" playsInline poster={file.scenes?.length ? `${src}?scene=1` : undefined} {...common} /> : <audio className="file-audio" {...common} />;
+}
+
+interface ZipNamesData {
+  count: number;
+  bytes: number;
+  locked: boolean;
+  entries: { name: string; bytes: number }[];
+}
+
+/** zip の中の、名前と大きさ。中身は開かない */
+function ZipNames({ file }: { file: TaskFile }) {
+  const state = useFileJson<ZipNamesData>(file.id, "zip");
+  if (state === null) return <p className="file-note">読み込み中…</p>;
+  if (state === "failed") return <p className="file-note">中の一覧を読めませんでした。「保存」で開いてください</p>;
+  return (
+    <div className="file-zip">
+      <p className="file-note">
+        中のファイル {state.count}個・広げると {sizeLabel(state.bytes)}
+        {state.locked && "。パスワードが付いているので、AI は開けません"}
+      </p>
+      {state.entries.length > 0 && (
+        <ul tabIndex={0} aria-label={`「${file.name}」の中のファイル`}>
+          {state.entries.map((e, i) => (
+            <li key={i}>
+              <span>{e.name}</span>
+              <span className="file-size">{sizeLabel(e.bytes)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {state.count > state.entries.length && <p className="file-note">ほか {state.count - state.entries.length}個</p>}
+    </div>
+  );
+}
+
+/** 札を押した時に、中身(文字・zip の一覧)を取りに行く */
+function useFileJson<T>(id: string, view: "text" | "zip"): T | "failed" | null {
+  const [state, setState] = useState<T | "failed" | null>(null);
   useEffect(() => {
     let alive = true;
-    void fetch(`/api/files/${file.id}?view=text`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { text: string; cut: boolean }) => alive && setState(d))
+    void fetch(`/api/files/${id}?view=${view}`)
+      .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(String(r.status)))))
+      .then((d) => alive && setState(d))
       .catch(() => alive && setState("failed"));
     return () => {
       alive = false;
     };
-  }, [file.id]);
+  }, [id, view]);
+  return state;
+}
+
+function TextPreview({ file }: { file: TaskFile }) {
+  const state = useFileJson<{ text: string; cut: boolean }>(file.id, "text");
   if (state === null) return <p className="file-note">読み込み中…</p>;
   if (state === "failed") return <p className="file-note">開けませんでした。電波の良い所で、もう一度押してください</p>;
   return (

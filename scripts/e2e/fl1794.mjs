@@ -3,7 +3,7 @@ import { chromium } from "playwright-core";
 // - 「ファイル」で選ぶ・PC では貼る・落とす。送る前に名前と大きさが並び、× で外せる
 // - 送ると、名前・種類・大きさの札が付く。文字はその場に、PDF は「閉じる」のある面で開く
 // - 担当の AI は、返信待ちの文から get_files で読める
-// - まだ添えられない種類(zip・動画)は、送る前に断る。書いた文は消えない
+// - 添えられない種類(7z など)は、送る前に断る。書いた文は消えない(動画・zip は mv1794 で確かめる)
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
@@ -54,10 +54,10 @@ try {
     const sendBtn = p.locator(".send-btn");
     const wide = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-    // 1. 選ぶ。まだ添えられない種類は、その場で断り、書いた文と選んだ物は残る
+    // 1. 選ぶ。添えられない種類は、その場で断り、書いた文と選んだ物は残る
     await box.fill("この中から選んでください");
-    await picker.setInputFiles([file("見積 とても長い名前の書類 とても長い名前の書類 とても長い名前の書類.pdf", PDF, "application/pdf"), file("寸法.txt", LOG, "text/plain"), file("旅行.zip", "PK", "application/zip")]);
-    check(`${name} 1 選んだ2つが並び、zip だけを断る`, (await picked.count()) === 2 && /「旅行\.zip」は、まだ添えられません/.test(await errorLine.textContent()), await errorLine.allTextContents().then(String));
+    await picker.setInputFiles([file("見積 とても長い名前の書類 とても長い名前の書類 とても長い名前の書類.pdf", PDF, "application/pdf"), file("寸法.txt", LOG, "text/plain"), file("旅行.7z", "7z", "application/x-7z-compressed")]);
+    check(`${name} 1 選んだ2つが並び、7z だけを断る`, (await picked.count()) === 2 && /「旅行\.7z」は、この形のままでは添えられません\(zip にまとめると添えられます\)/.test(await errorLine.textContent()), await errorLine.allTextContents().then(String));
     check(`${name} 1 書いた文は残り、横にはみ出さない`, (await box.inputValue()) === "この中から選んでください" && (await wide()) <= 0, String(await wide()));
     const size = (sel) => p.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
     const [x, fileBtn, photoBtn] = [await size(".comment-box .file-remove"), await size(".comment-box .file-pick-btn"), await size(".comment-box .photo-pick-btn")];

@@ -319,6 +319,7 @@ CREATE TABLE IF NOT EXISTS task_files (
   bytes INTEGER NOT NULL,
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL,
+  info TEXT,
   data BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_task_files_task ON task_files(task_id);
@@ -849,6 +850,9 @@ function createDb(): DB {
   // 受付のチャットの話に、始めた時の決まり文と道具の一覧の印を持つ(#1160。変わったら新しい話にする)
   const ccols = sqlite.prepare("PRAGMA table_info(chat_conversations)").all() as { name: string }[];
   if (!ccols.some((c) => c.name === "prompt_hash")) sqlite.exec("ALTER TABLE chat_conversations ADD COLUMN prompt_hash TEXT");
+  // 添えたファイルに、大きい物の形・長さ・場面の絵の時刻を持つ(#1794)
+  const fcols = sqlite.prepare("PRAGMA table_info(task_files)").all() as { name: string }[];
+  if (!fcols.some((c) => c.name === "info")) sqlite.exec("ALTER TABLE task_files ADD COLUMN info TEXT");
   // 受付の札に「直す札」(#1161)。kind=update の札は、target_task_id のタスクを changes のとおりに直す。押した時刻は applied_at
   const pcols2 = sqlite.prepare("PRAGMA table_info(chat_proposals)").all() as { name: string }[];
   if (!pcols2.some((c) => c.name === "kind")) sqlite.exec("ALTER TABLE chat_proposals ADD COLUMN kind TEXT NOT NULL DEFAULT 'create'");

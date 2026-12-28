@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, max } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getAiAliases } from "./aliases";
 import { getDb } from "./db";
+import { purgedUpTo } from "./purgeMark";
 import { attachments, tasks } from "./schema";
 import { createTask, findTaskByClientId, logActivity, SYSTEM_ACTOR, ValidationError, type Task } from "./tasks";
 
@@ -183,13 +184,13 @@ export function addAttachments(taskId: string, images: CaptureImage[], actor: Ac
   const typed = typedImages(images);
   const db = getDb();
   return db.transaction(() => {
-    const last = listAttachments(taskId).at(-1)?.position ?? 0;
+    const from = nextPosition(taskId);
     const now = new Date().toISOString();
     return typed.map((img, i) => {
       const row = {
         id: randomUUID(),
         taskId,
-        position: last + i + 1,
+        position: from + i,
         mime: img.mime,
         width: Number.isFinite(img.width) ? Math.round(img.width as number) : null,
         height: Number.isFinite(img.height) ? Math.round(img.height as number) : null,
@@ -214,8 +215,8 @@ export function attachmentNote(count: number, from: number): string {
 }
 // 人間の画面で、この行の括弧(AI への読み方の案内)を落とすのは lib/attachmentNoteText.ts(#906 の A4)
 
-/** 次に足す写真の番号 */
-export const nextPosition = (taskId: string) => (listAttachments(taskId).at(-1)?.position ?? 0) + 1;
+/** 次に足す写真の番号。30日たって消した物の番号も、使い回さない(#1794) */
+export const nextPosition = (taskId: string) => Math.max(listAttachments(taskId).at(-1)?.position ?? 0, purgedUpTo(taskId, "photosUpTo")) + 1;
 
 export function listAttachments(taskId: string): AttachmentMeta[] {
   return getDb().select(META).from(attachments).where(eq(attachments.taskId, taskId)).orderBy(asc(attachments.position)).all();
@@ -285,12 +286,16 @@ export function purgeCapturePhotos(now = Date.now(), days = PHOTO_KEEP_DAYS): nu
     if (!all.every((t) => CLOSED.includes(t.status))) continue;
     const lastClosed = all.map((t) => t.completedAt ?? t.updatedAt).sort().at(-1)!;
     if (lastClosed > cutoff) continue;
-    const n = db.delete(attachments).where(eq(attachments.taskId, id)).run().changes;
+    // 片付いた後に添えた物は、添えてから数える(前に片付いたタスクに添えると、AI が読む前に消えていた。#1794)
+    const old = and(eq(attachments.taskId, id), lte(attachments.createdAt, cutoff));
+    const upTo = db.select({ n: max(attachments.position) }).from(attachments).where(old).get()?.n ?? 0;
+    const n = db.delete(attachments).where(old).run().changes;
     if (n > 0) {
       purged += n;
       logActivity(id, SYSTEM_ACTOR, "comment", {
         kind: "note",
         text: `🗑 写真 ${n}枚を消しました(${derived.length ? "取り込みと作ったタスクが" : ""}片付いて${days}日たったため)`,
+        photosUpTo: upTo,
       });
     }
   }

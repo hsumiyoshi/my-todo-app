@@ -4,7 +4,7 @@
 import "./setup";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
 import { tasks as tasksT } from "../lib/schema";
 import { claimTask, completeTask, createTask, deleteTask, getTask, updateTask, ValidationError } from "../lib/tasks";
@@ -17,6 +17,8 @@ import {
   MAX_CAPTURE_IMAGES,
   purgeCapturePhotos,
   sniffImage,
+  addAttachments,
+  nextPosition,
 } from "../lib/attachments";
 import { buildBriefing } from "../lib/briefing";
 
@@ -103,6 +105,22 @@ test("写真を消す日課: 取り込みと作ったタスクが全部片付い
   purgeCapturePhotos(now + 31 * 86_400_000);
   assert.equal(listAttachments(intake.id).length, 0);
   assert.ok(getTask(intake.id));
+});
+
+test("写真を消す日課: 前に片付いたタスクに後から添えた写真は、添えてから30日残す。消した番号は使い回さない(#1794)", () => {
+  const { task } = capture("", 2);
+  updateTask(task.id, { status: "done" }, "human");
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  getDb().run(sql`UPDATE attachments SET created_at = ${day(60)} WHERE task_id = ${task.id}`);
+  getDb().run(sql`UPDATE tasks SET completed_at = ${day(45)} WHERE id = ${task.id}`);
+  addAttachments(task.id, [{ data: jpeg(9) }], "human");
+  purgeCapturePhotos();
+  assert.deepEqual(listAttachments(task.id).map((a) => a.position), [3]);
+  getDb().run(sql`UPDATE attachments SET created_at = ${day(31)} WHERE task_id = ${task.id}`);
+  purgeCapturePhotos();
+  assert.equal(listAttachments(task.id).length, 0);
+  assert.equal(nextPosition(task.id), 4);
+  assert.equal(addAttachments(task.id, [{ data: jpeg(9) }], "human")[0].position, 4);
 });
 
 test("取り込みを消すと、付けた写真も消える", () => {
