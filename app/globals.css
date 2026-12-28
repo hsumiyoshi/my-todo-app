@@ -19469,6 +19469,29 @@ span.three-title {
   border-style: dashed;
   background: var(--surface);
 }
+/* AI の画面の行に出す、旗が付いている印(#1784)。押せないので、旗のボタンより小さくする */
+.today-sign {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid var(--warning);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  color: var(--warning-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.today-sign.auto {
+  border-style: dashed;
+  background: var(--surface);
+}
+.today-sign .rail-today-no {
+  margin-right: -2px;
+}
 .today-flag.labeled {
   height: auto;
   padding: 3px 9px;
