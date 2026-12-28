@@ -8,6 +8,7 @@ import { setPinned } from "@/lib/pins";
 import { setToday, toggleTodayNo } from "@/lib/todayMark";
 import { pathsOfTask } from "@/lib/paths";
 import { purposeLine } from "@/lib/purpose";
+import { askedInFull } from "@/lib/questions";
 import { commentReach } from "@/lib/reach";
 import { parseDecided, parseDecisions, parsePurpose } from "@/lib/reportDecisions";
 import { parseTidy, tidyForTask } from "@/lib/tidy";
@@ -32,6 +33,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     purposeLine: purposeLine(task),
     // なぜ今これをやっているかの話(#1757)
     paths: pathsOfTask(task.seq),
+    // 答えた長い質問の全文(#1785)。答えのコメントには、頭だけが残っている
+    asked: askedInFull(id),
     // 報告に付いた、題名の案と、合流した元のタスク(#1743)
     tidy: tidyForTask(task),
     // いまコメントを書くと、どの AI に届くか(#1777)。人間の画面だけが使う
