@@ -43,6 +43,7 @@ import WorkHead, { enterWork } from "./WorkHead";
 import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
 import { clipboardFiles } from "./clipboardImages";
+import { UploadRefused } from "./uploadFile";
 import { CommentFiles, FileButton, FilePickList, filesOf, type TaskFile } from "./TaskFiles";
 import { withoutFileNote } from "@/lib/fileRules";
 import { splitImages, useFilePicks } from "./useFilePicks";
@@ -1088,14 +1089,25 @@ export default function TaskDetail({
   };
 
   const [posting, setPosting] = useState(false);
+  // 動画などを先に送っている間の、送れた割合(%)。送っていなければ null(#1794)
+  const [sentRatio, setSentRatio] = useState<number | null>(null);
+  // 送り終わるまで何十秒もかかる事がある。その間に書き足した文や、添えた物は届かないので、変えられなくする
+  const uploading = sentRatio !== null;
+  useEffect(() => {
+    if (!uploading) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [uploading]);
   // コメントに添える写真(#713)。貼り付け・写真のボタンで足す。AI画面の返信と同じ部品(#427)
   const picks = usePhotoPicks();
-  // PDF と文字のファイル(#1794)
+  // PDF・文字・zip・動画など(#1794)
   const filePicks = useFilePicks();
   const attached = picks.items.length + filePicks.items.length > 0;
   const [dropping, setDropping] = useState(false);
   /** 選んだ・貼った・落とした物を、写真とファイルに分けて添える */
   const attach = (list: File[]) => {
+    if (uploading) return;
     const { images, others } = splitImages(list);
     if (images.length) void picks.add(images);
     if (others.length) filePicks.add(others);
@@ -1211,27 +1223,39 @@ export default function TaskDetail({
   const postWithPhotos = async (text: string): Promise<boolean> => {
     setPosting(true);
     setPostError("");
+    // 動画などを先に送っている間の割合。この間に止まったなら、コメントはまだ届いていない
+    let sending: number | null = null as number | null;
     try {
       const form = new FormData();
       form.append("text", text);
       for (const [k, v] of Object.entries(sendWith())) form.append(k, v === true ? "1" : String(v));
       picks.appendTo(form);
+      // 動画や zip は、先に少しずつ送る。途中で切れたら、もう一度「送る」を押すと続きから送る
+      sending = 0;
+      await filePicks.upload((r) => setSentRatio((sending = Math.floor(r * 100))));
+      sending = null;
+      setSentRatio(null);
       filePicks.appendTo(form);
       return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form, filePicks.items.length ? FILE_TIMEOUT_MS : undefined));
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (sending !== null) {
+        setPostError(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${sending}% まで送った所で、電波が切れました。もう一度「送る」を押すと、続きから送ります(書いた文と、添えた物は残してあります)`);
+      } else if (err instanceof DOMException && err.name === "AbortError") {
         setPostError("応答がありません。届いているかもしれません。下のコメントに出ていないかを確かめてから、送り直してください");
       } else {
         setPostError(`送れませんでした: ${jaError(err instanceof Error ? err.message : "")}(書いた文と、添えた物は残してあります)`);
       }
+      // 送っている間に、このタスクを閉じていた。書いた文は下書きに残るが、添えた物は選び直しになる
+      if (!mountedRef.current) showToast({ text: `#${task?.seq} のコメントを送れませんでした。タスクを開いて、もう一度添えて送ってください` });
       return false;
     } finally {
       setPosting(false);
+      setSentRatio(null);
     }
   };
   const postComment = async (): Promise<boolean> => {
     const text = comment.trim();
-    if (posting || picks.busy || picks.over || filePicks.over) return false;
+    if (posting || picks.busy || picks.over || filePicks.over || filePicks.busy) return false;
     if (attached) return postWithPhotos(text);
     if (!text) return false;
     setPosting(true);
@@ -2229,6 +2253,7 @@ export default function TaskDetail({
             ref={commentRef}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
+            readOnly={uploading}
             // 画面のコピー(スクショ)をそのまま貼ると、写真として添える(#713)
             onPaste={(e) => {
               const copied = clipboardFiles(e.clipboardData);
@@ -2261,7 +2286,7 @@ export default function TaskDetail({
           />
           </div>
           <PhotoThumbs picks={picks} />
-          <FilePickList files={filePicks} />
+          <FilePickList files={filePicks} locked={uploading} />
           {postError && <div className="question-notice">{postError}</div>}
           {/* だれに書くか(#1792)。人間が選ぶのは、この2つだけにする。担当や完了がどう変わるかは、下の1行に出す */}
           <div className="send-kind" role="radiogroup" aria-label="だれに書くか">
@@ -2302,15 +2327,15 @@ export default function TaskDetail({
           <div className="comment-actions">
             <span className="comment-photo">
               <PhotoButton picks={picks} label="コメントに写真を添える" />
-              <FileButton files={filePicks} onImages={(images) => void picks.add(images)} label="コメントに PDF か文字のファイルを添える" />
+              <FileButton files={filePicks} disabled={uploading} onImages={(images) => void picks.add(images)} label="コメントにファイルを添える(PDF・動画・zip など)" />
             </span>
             <span className="comment-hint">Ctrl+Enterで送信</span>
             <button
               className={`btn send-btn${memoOn ? "" : " primary"}`}
               onClick={() => void postComment()}
-              disabled={posting || picks.busy || picks.over || !!filePicks.over || (!comment.trim() && !attached)}
+              disabled={posting || picks.busy || picks.over || !!filePicks.over || filePicks.busy || (!comment.trim() && !attached)}
             >
-              {posting ? "送信中…" : memoOn ? "覚え書きを残す" : "送る"}
+              {posting ? (sentRatio === null ? "送信中…" : `送信中… ${sentRatio}%`) : memoOn ? "覚え書きを残す" : "送る"}
             </button>
           </div>
         </div>

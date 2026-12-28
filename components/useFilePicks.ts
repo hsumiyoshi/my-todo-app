@@ -1,15 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { refusal, tooMany } from "@/lib/fileRules";
+import { useRef, useState } from "react";
+import { bigKind, refusal, tooMany } from "@/lib/fileRules";
+import { uploadFile, type UploadJob } from "./uploadFile";
+import { videoScenes, type Scenes } from "./videoScenes";
 
 /**
- * コメントに添える PDF と文字のファイル(#1794)。写真(usePhotoPicks)と並べて使う。
- * 名前と大きさで分かる断りは、選んだ時に出す(大きい物を送ってから断られないように)
+ * コメントに添えるファイル(#1794)。写真(usePhotoPicks)と並べて使う。
+ * 名前と大きさで分かる断りは、選んだ時に出す(大きい物を送ってから断られないように)。
+ * PDF と文字のファイルは、コメントと一緒に送る。動画・zip・音声・Office は大きいので、コメントの前に少しずつ送る
  */
 export interface FilePick {
   key: string;
   file: File;
+  /** 大きい物だけ。どこまで送ったか(送り直す時は続きから) */
+  job?: UploadJob;
+  /** 動画だけ。作っている間は null */
+  scenes?: Scenes | null;
 }
 
 export interface FilePicks {
@@ -17,10 +24,22 @@ export interface FilePicks {
   error: string;
   /** 数か合わせた大きさが上限を超えている。外すまで送れない */
   over: string | null;
+  /** 動画の場面の絵を作っている */
+  busy: boolean;
   add: (files: File[]) => void;
   remove: (key: string) => void;
   clear: () => void;
+  /** 大きい物を先に送る。done は、送れた割合(0〜1) */
+  upload: (done: (ratio: number) => void) => Promise<void>;
   appendTo: (form: FormData) => void;
+}
+
+const EXT: Record<string, string> = { "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/wav": ".wav", "application/zip": ".zip" };
+
+/** 名前に末尾の種類が無い動画など(Android の写真の窓が渡す事がある)に、種類を付ける。どの道で送るかを名前で決めるため */
+export function withExt(f: File): File {
+  const ext = EXT[f.type];
+  return ext && !/\.[A-Za-z0-9]{1,8}$/.test(f.name) ? new File([f], `${f.name || "名前なし"}${ext}`, { type: f.type }) : f;
 }
 
 let serial = 0;
@@ -28,22 +47,53 @@ let serial = 0;
 export function useFilePicks(): FilePicks {
   const [items, setItems] = useState<FilePick[]>([]);
   const [error, setError] = useState("");
-  const add = (files: File[]) => {
+  // 送っている間に描き直しても、送りかけの所を見失わないように、並びは ref にも持つ
+  const now = useRef(items);
+  const change = (next: (prev: FilePick[]) => FilePick[]) => {
+    now.current = next(now.current);
+    setItems(now.current);
+  };
+  const add = (raw: File[]) => {
+    const files = raw.map(withExt);
     const bad = files.map((f) => refusal(f.name, f.size)).filter((r): r is string => !!r);
     const good = files.filter((f) => !refusal(f.name, f.size));
-    setItems((prev) => [...prev, ...good.map((file) => ({ key: `f${++serial}`, file }))]);
+    const picked = good.map((file): FilePick => {
+      const kind = bigKind(file.name);
+      return { key: `f${++serial}`, file, ...(kind ? { job: { id: null, sent: 0 } } : {}), ...(kind === "video" ? { scenes: null } : {}) };
+    });
+    change((prev) => [...prev, ...picked]);
     setError(bad.join("。"));
+    for (const p of picked) {
+      if (p.scenes === null) void videoScenes(p.file).then((scenes) => change((prev) => prev.map((x) => (x.key === p.key ? { ...x, scenes } : x))));
+    }
   };
   const remove = (key: string) => {
-    setItems((prev) => prev.filter((p) => p.key !== key));
+    change((prev) => prev.filter((p) => p.key !== key));
     setError("");
   };
   const clear = () => {
-    setItems([]);
+    change(() => []);
     setError("");
   };
-  const appendTo = (form: FormData) => items.forEach((it) => form.append("files", it.file, it.file.name));
-  return { items, error, over: tooMany(items.map((it) => ({ bytes: it.file.size }))), add, remove, clear, appendTo };
+  const big = () => now.current.filter((it) => it.job);
+  const upload = async (done: (ratio: number) => void) => {
+    const list = big();
+    const total = list.reduce((n, it) => n + it.file.size, 0);
+    const tell = () => done(total ? list.reduce((n, it) => n + it.job!.sent, 0) / total : 1);
+    for (const it of list) {
+      tell();
+      await uploadFile(it.file, it.job!, tell);
+    }
+    tell();
+  };
+  const appendTo = (form: FormData) => {
+    for (const it of now.current) if (!it.job) form.append("files", it.file, it.file.name);
+    const list = big();
+    if (!list.length) return;
+    form.append("uploads", JSON.stringify(list.map((it) => ({ id: it.job!.id, name: it.file.name, bytes: it.file.size, ...(it.scenes?.seconds !== undefined ? { seconds: it.scenes.seconds } : {}), ...(it.scenes?.shots.length ? { at: it.scenes.shots.map((s) => s.at) } : {}) }))));
+    list.forEach((it, i) => it.scenes?.shots.forEach((s, n) => form.append(`scenes-${i}`, s.blob, `scene-${n + 1}.jpg`)));
+  };
+  return { items, error, over: tooMany(items.map((it) => ({ bytes: it.file.size, name: it.file.name }))), busy: items.some((it) => it.scenes === null), add, remove, clear, upload, appendTo };
 }
 
 /** 選んだ・貼った・落とした物を、写真とそれ以外に分ける */

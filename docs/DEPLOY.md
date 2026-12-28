@@ -14,6 +14,7 @@ Docker イメージ1つで動く構成(Next.js standalone + SQLite)。
 | `APP_PASSWORD` | UI ログイン用パスワード。**未設定だと認証なしで公開されるので実環境では必須** |
 | `API_TOKEN` | AI / API クライアント用トークン。`openssl rand -hex 32` などで生成 |
 | `DATABASE_PATH` | SQLite の場所。Docker イメージでは `/data/todo.db` を設定済み |
+| `TASK_FILES_DIR` | 任意。コメントに添えた動画・zip などの置き場(#1794)。設定が無ければ、データベースと同じフォルダの `task-files`。合わせて400MB まで使う |
 | `DUO_VIEW_KEY` | トレードの画面(#892)が、二人三脚のサーバーを読む「見る鍵」。二人三脚のサーバーに入れた値と同じ値を、人間が `fly secrets set` で入れる。無ければ、トレードの画面はつなぎ方の案内だけを出す |
 | `DUO_BASE_URL` | 二人三脚のサーバーの場所(省略可)。既定は `https://my-trade-little-overbrook-3439.fly.dev`。https だけを受ける(試しの 127.0.0.1 を除く) |
 | `ANTHROPIC_API_KEY` | 受付のチャット(#1156)の Claude API の鍵(省略可)。ふつうは人間が AI の画面の受付の窓に貼る(画面の鍵はデータベースに入り、バックアップの写しからは消す)。この変数があれば、画面の鍵より先に使う |
@@ -154,6 +155,7 @@ AIセッションはデプロイ先の `/api/mcp`(リモートMCP)に接続す�
 
 `GET /api/export`(要認証)で全データが JSON で取れる。cron で定期取得するか、
 Fly.io なら `fly ssh sftp get /data/todo.db` でファイルごと取得できる。
+コメントに添えた動画・zip・音声・Office は、どちらにも入らない(`/data/task-files` にある。#1794)。片付いて30日で消える物なので、控えの対象にしていない。
 
 ## 通知(Web Push)とリマインダーの構成
 

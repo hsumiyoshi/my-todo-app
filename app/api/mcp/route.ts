@@ -51,7 +51,8 @@ import { MD_HELP } from "@/lib/mdEdit";
 import { WATCH_HELP } from "@/lib/watchHelp";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { decodeText, FILE_RULES, getFile, listFiles } from "@/lib/files";
-import { KIND_LABEL, sizeLabel } from "@/lib/fileRules";
+import { AI_PIECE, bigFileContent } from "@/lib/fileForAi";
+import { isBig, kindLabel, lengthLabel, mb, sizeLabel } from "@/lib/fileRules";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, AI_PICK_REASON_MAX, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
 import { ALERT_TEXT_MAX, raiseAlert } from "@/lib/urgent";
@@ -410,18 +411,19 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_files",
       {
-        description: `タスクに添えられたファイル(PDF と文字のファイル。#1794)を読む。人間がコメントに添えると、文の末尾に「📎 ファイル N個を添えました(get_files で from=M から読む)」と出る。\nfrom を渡さなければ、名前・種類・大きさの一覧を返す。from を渡すと、その番号のファイルを1つ読む。続きの番号も1つずつ読む。文字のファイルは${TEXT_PAGE.toLocaleString()}字ずつ返すので、続きは char に次の字の位置を渡す。長いログや表を手元の道具で調べる時は whole: true で全部を一度に受け取る(Claude Code は、長い結果をファイルに保存して場所を返す)。PDF は、そのまま返す(Claude Code は保存して場所を返すので、Read で開く)。\n${FILE_RULES}。写真は get_attachments で読む`,
+        description: `タスクに添えられたファイル(PDF・文字・zip・動画・音声・Word・Excel・PowerPoint。#1794)を読む。人間がコメントに添えると、文の末尾に「📎 ファイル N個を添えました(get_files で from=M から読む)」と出る。\nfrom を渡さなければ、名前・種類・大きさの一覧を返す。from を渡すと、その番号のファイルを1つ読む。続きの番号も1つずつ読む。\n- 文字: ${TEXT_PAGE.toLocaleString()}字ずつ返すので、続きは char に次の字の位置を渡す。長いログや表を手元の道具で調べる時は whole: true で全部を一度に受け取る(Claude Code は、長い結果をファイルに保存して場所を返す)\n- PDF: そのまま返す(Claude Code は保存して場所を返すので、Read で開く)\n- 動画: 場面の絵を時刻つきで返す。動画そのものは part で受け取る\n- zip: 中の名前と大きさの一覧を返す\n- zip・音声・Word・Excel・PowerPoint と、動画そのもの: ${mb(AI_PIECE)}ずつの切れに分けて渡す。part=1 から順に受け取り、保存された場所のファイルを、番号の順に cat でつなぐ(1切れだけの物は、from だけで渡る)。つないだ大きさが bytes と同じかを確かめてから開く\n${FILE_RULES}。写真は get_attachments で読む`,
         inputSchema: {
           task_id: z.string(),
           from: z.number().int().min(1).optional().describe("何番のファイルを読むか。省くと一覧"),
           char: z.number().int().min(0).optional().describe("文字のファイルの、何字目から読むか(既定 0)"),
           whole: z.boolean().optional().describe("文字のファイルを、区切らずに全部返す"),
+          part: z.number().int().min(1).optional().describe("動画・zip・音声・Office の、何切れ目を受け取るか(1から)"),
         },
       },
-      async ({ task_id, from, char, whole }) => {
+      async ({ task_id, from, char, whole, part }) => {
         const files = listFiles(task_id);
         if (!files.length) return fail(new Error("このタスクに、添えられたファイルはありません(写真は get_attachments で読む)"));
-        const row = (f: (typeof files)[number]) => ({ from: f.position, name: f.name, kind: KIND_LABEL[f.kind], size: sizeLabel(f.bytes) });
+        const row = (f: (typeof files)[number]) => ({ from: f.position, name: f.name, kind: kindLabel(f.kind, f.name), size: sizeLabel(f.bytes), ...(f.seconds !== undefined ? { length: lengthLabel(f.seconds) } : {}) });
         if (from === undefined) return ok({ taskId: task_id, files: files.map(row), note: "from に番号を渡すと、中身を読む" });
         const meta = files.find((f) => f.position === from);
         const f = meta && getFile(meta.id);
@@ -429,6 +431,7 @@ const handler = createMcpHandler(
         track("attachment", { actor: currentActor(), detail: `file ${f.id}` });
         const next = files.find((x) => x.position > from);
         const head = { taskId: task_id, ...row(meta), rule: FILE_RULES, ...(next ? { nextFile: next.position } : {}) };
+        if (isBig(f.kind)) return bigFileContent(f, head, part);
         if (f.kind === "pdf") {
           const uri = `todo-file:///${f.id}/${encodeURIComponent(f.name)}`;
           return { content: [{ type: "text" as const, text: JSON.stringify(head, null, 2) }, { type: "resource" as const, resource: { uri, mimeType: "application/pdf", blob: f.data.toString("base64") } }] };

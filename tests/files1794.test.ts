@@ -93,10 +93,10 @@ test("大きさの出し方", () => {
   assert.deepEqual([1, 1499, 45_300, 999_499, 999_500, 9_960_000].map(sizeLabel), ["1KB", "1KB", "45KB", "999KB", "1.0MB", "10.0MB"]);
 });
 
-test("送る前の断り: まだ受け取らない種類・空・大きすぎる物を、名前と大きさだけで断る", () => {
-  assert.match(refusal("旅行.zip", 10)!, /「旅行\.zip」は、まだ添えられません/);
-  assert.match(refusal("動き.MOV", 10)!, /まだ添えられません/);
-  assert.match(refusal("表.xlsx", 10)!, /まだ添えられません/);
+test("送る前の断り: 受け取らない種類・空・大きすぎる物を、名前と大きさだけで断る", () => {
+  assert.match(refusal("旅行.7z", 10)!, /「旅行\.7z」は、この形のままでは添えられません\(zip にまとめると添えられます\)/);
+  assert.match(refusal("動き.MKV", 10)!, /この形のままでは添えられません/);
+  assert.match(refusal("動き.exe", 10)!, /この形のままでは添えられません/);
   assert.match(refusal("空.txt", 0)!, /中身が空/);
   assert.equal(refusal("a.pdf", FILE_MAX.pdf), null);
   assert.match(refusal("a.pdf", FILE_MAX.pdf + 1)!, /PDFは1つ 10MB まで/);
@@ -179,12 +179,12 @@ test("写真とファイルを一緒に送れる。写真の番号・枚数は�
 test("1つでも受け取れなければ、文も写真もほかのファイルも残さない", async () => {
   const t = mk();
   const cases: [Part[], RegExp][] = [
-    [[txt("a.txt", "a"), { name: "b.zip", data: PDF }], /「b\.zip」は、まだ添えられません/],
+    [[txt("a.txt", "a"), { name: "b.7z", data: PDF }], /「b\.7z」は、この形のままでは添えられません/],
     [[txt("a.txt", "a"), { name: "b.txt", data: JPEG }], /「b\.txt」は、文字として読めませんでした/],
     [[{ name: "b.txt", data: Buffer.alloc(0) }], /中身が空/],
     [Array.from({ length: 6 }, (_, i) => txt(`${i}.txt`, "a")), /1回に5個まで/],
     // 名前は PDF でも、中身が文字なら文字の上限で見る
-    [[{ name: "大きい.pdf", data: Buffer.alloc(FILE_MAX.text + 1, 97) }], /大きすぎます\(文字は1つ 2MB まで\)/],
+    [[{ name: "大きい.pdf", data: Buffer.alloc(FILE_MAX.text + 1, 97) }], /大きすぎます\(文字のファイルは1つ 2MB まで\)/],
   ];
   for (const [files, why] of cases) {
     const r = await post(t.id, { text: "だめな送り" }, files, [JPEG]);

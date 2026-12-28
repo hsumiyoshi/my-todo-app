@@ -1,4 +1,5 @@
 import { blob, sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import type { FileKind } from "./fileRules";
 
 export const tasks = sqliteTable("tasks", {
   id: text("id").primaryKey(),
@@ -127,16 +128,21 @@ export const attachments = sqliteTable("attachments", {
   createdBy: text("created_by").notNull(),
 });
 
-/** タスクに添えたファイル(#1794)。PDF と文字のファイル。番号(position)は写真とは別に、タスクごとに1から振る */
+/**
+ * タスクに添えたファイル(#1794)。番号(position)は写真とは別に、タスクごとに1から振る。
+ * PDF と文字のファイルは、中身を data に持つ。大きい物(zip・動画・音声・Office)は data を空にし、中身はディスクに置く(lib/fileStore.ts)。
+ * info は大きい物だけが持つ JSON(形の名前・長さ・場面の絵の時刻)
+ */
 export const taskFiles = sqliteTable("task_files", {
   id: text("id").primaryKey(),
   taskId: text("task_id").notNull(),
   position: integer("position").notNull(),
   name: text("name").notNull(),
-  kind: text("kind").$type<"pdf" | "text">().notNull(),
+  kind: text("kind").$type<FileKind>().notNull(),
   bytes: integer("bytes").notNull(),
   createdAt: text("created_at").notNull(),
   createdBy: text("created_by").notNull(),
+  info: text("info"),
   data: blob("data", { mode: "buffer" }).notNull(),
 });
 
