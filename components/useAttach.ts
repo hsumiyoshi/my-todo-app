@@ -43,9 +43,10 @@ export interface Attach {
   drop: { onDragOver: (e: React.DragEvent) => void; onDragLeave: (e: React.DragEvent) => void; onDrop: (e: React.DragEvent) => void };
   /**
    * 文(fields)と一緒に送る。送れたら sent を呼び、送れなければ訳を error に入れて false を返す。
+   * button は、欄ごとに送るボタンの名前が違う画面(返信・答える)が渡す。
    * 書きかけを消すのは sent の中でする。留めを外した後に消すと、開き直した画面が、消す前の文を読み直して残す
    */
-  send: (url: string, fields: Record<string, string>, sent: (data: Record<string, unknown>) => void) => Promise<boolean>;
+  send: (url: string, fields: Record<string, string>, sent: (data: Record<string, unknown>) => void, button?: string) => Promise<boolean>;
   clear: () => void;
   /** 送りを自分で組む画面(秘書の窓)が使う、送っている間の留め */
   hold: (on: boolean) => void;
@@ -144,7 +145,7 @@ export function useAttach(key: string, o: AttachOptions): Attach {
     setMine(on);
     setSending(key, on ? { ratio: null } : null);
   };
-  const send: Attach["send"] = async (url, fields, sent) => {
+  const send: Attach["send"] = async (url, fields, sent, button = o.button) => {
     const kept = "(書いた文と、添えた物は残してあります)";
     // 送っている間に、画面を閉じていた。書いた文は下書きに残るが、添えた物は選び直しになる
     const fail = (message: string, toast = o.lost) => {
@@ -155,7 +156,7 @@ export function useAttach(key: string, o: AttachOptions): Attach {
     /** 届いていた。直す前の物が届いていた時は、今の物を残す */
     const settle = (data: Already) => {
       closeTry(key);
-      if (data.already && !data.same) return fail(`直す前の物が、先に届いていました。今の物は、まだ送っていません。もう一度「${o.button}」を押すと、別の物として送ります`, o.lostUnsure);
+      if (data.already && !data.same) return fail(`直す前の物が、先に届いていました。今の物は、まだ送っていません。もう一度「${button}」を押すと、別の物として送ります`, o.lostUnsure);
       sent(data);
       return true;
     };
@@ -187,7 +188,7 @@ export function useAttach(key: string, o: AttachOptions): Attach {
       const data = await postPhotos(url, form, files.items.length ? FILE_TIMEOUT_MS : undefined);
       return settle(data);
     } catch (err) {
-      if (upTo !== null) return fail(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${upTo}% まで送った所で、電波が切れました。もう一度「${o.button}」を押すと、続きから送ります${kept}`);
+      if (upTo !== null) return fail(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${upTo}% まで送った所で、電波が切れました。もう一度「${button}」を押すと、続きから送ります${kept}`);
       if (err instanceof SendRefused) {
         t.open = false;
         return fail(`送れませんでした: ${jaError(err.message)}${kept}`);
@@ -195,10 +196,10 @@ export function useAttach(key: string, o: AttachOptions): Attach {
       // 返事が切れた。届いた後に切れたのかもしれないので、確かめる(「もう一度押してください」とだけ出すと、同じ物が2つできた)
       setSending(key, { ratio: null, checking: true });
       const got = await askSent(t);
-      if (got === "unknown") return fail(`返事が無く、届いたか分かりません。電波の良い所で、もう一度「${o.button}」を押してください。届いていれば、同じ物は2つになりません${kept}`, o.lostUnsure);
+      if (got === "unknown") return fail(`返事が無く、届いたか分かりません。電波の良い所で、もう一度「${button}」を押してください。届いていれば、同じ物は2つになりません${kept}`, o.lostUnsure);
       if (got) return settle(got);
       t.open = false;
-      return fail(`電波が切れて、届いていませんでした。もう一度「${o.button}」を押してください${kept}`);
+      return fail(`電波が切れて、届いていませんでした。もう一度「${button}」を押してください${kept}`);
     } finally {
       busy(false);
     }

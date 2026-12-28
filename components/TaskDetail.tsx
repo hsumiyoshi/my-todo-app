@@ -1201,7 +1201,7 @@ export default function TaskDetail({
     setPostError("");
     try {
       let open = false;
-      await attach.send(`/api/tasks/${id}/comments`, { text, ...Object.fromEntries(Object.entries(sendWith()).map(([k, v]) => [k, v === true ? "1" : String(v)])) }, (data) => (open = afterPosted(data)));
+      await attach.send(`/api/tasks/${id}/comments`, { text, ...Object.fromEntries(Object.entries(sendWith()).map(([k, v]) => [k, v === true ? "1" : String(v)])) }, (data) => (open = afterPosted(data)), memoOn ? "覚え書きを残す" : "送る");
       return open;
     } finally {
       setPosting(false);

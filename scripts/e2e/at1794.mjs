@@ -258,7 +258,7 @@ try {
     check(`${name} 4 返事が切れたら、届いたかを確かめていると出す`, (await box.locator("button.primary").textContent().catch(() => "")) === "確かめています…");
     await why.waitFor({ timeout: 20_000 }).catch(() => {});
     const unsure = (await why.textContent().catch(() => "")) ?? "";
-    check(`${name} 4 確かめられない時は、届いたか分からないと正直に出す`, /届いたか分かりません/.test(unsure) && /2つになりません/.test(unsure), unsure);
+    check(`${name} 4 確かめられない時は、届いたか分からないと正直に出す`, /届いたか分かりません/.test(unsure) && /もう一度「返信」/.test(unsure) && /2つになりません/.test(unsure), unsure);
     await hear();
     await go(box);
     await box.waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});

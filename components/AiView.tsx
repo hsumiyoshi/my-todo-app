@@ -1137,7 +1137,7 @@ function Thread({
     return data;
   };
   /** 写真やファイルを添えて送る(#427・#430・#440・#1794)。文と一緒に1回で送る。送れなかった訳は、欄の中に出る */
-  const sendAttached = async (url: string, fields: Record<string, string>, ok: (what: string) => string) => {
+  const sendAttached = async (url: string, fields: Record<string, string>, button: string, ok: (what: string) => string) => {
     const text = ok(attach.any ? `(${attach.words()}を添えた)` : "");
     setPosting(true);
     try {
@@ -1147,7 +1147,7 @@ function Thread({
         showToast({ text });
         setDraft("");
         closeBox();
-      });
+      }, button);
     } finally {
       setPosting(false);
       onDone();
@@ -1207,12 +1207,12 @@ function Thread({
   const sendAnswer = async () => {
     // 写真を縮めている間も止める(Ctrl+Enter で、文だけが先に届いた)
     if (busy || attach.blocked) return;
-    if (attach.any || attach.unsure) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: draft.trim() }, (what) => `#${task.seq} に答えました${what}`);
+    if (attach.any || attach.unsure) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: draft.trim() }, "答える", (what) => `#${task.seq} に答えました${what}`);
     if (draft.trim()) await answer(draft.trim(), cloneFrom);
   };
   const sendReply = async () => {
     if (busy || attach.blocked) return;
-    if (attach.any || attach.unsure) return sendAttached(`/api/tasks/${task.id}/comments`, { text: draft.trim() }, (what) => `#${task.seq} に返信しました${what}`);
+    if (attach.any || attach.unsure) return sendAttached(`/api/tasks/${task.id}/comments`, { text: draft.trim() }, "返信", (what) => `#${task.seq} に返信しました${what}`);
     if (draft.trim()) done(await run(() => call(`/api/tasks/${task.id}/comments`, "POST", { text: draft.trim() }), `#${task.seq} に返信しました`));
   };
   // 報告への判断(#268)。完了にする・取り下げるは数秒だけ取り消せる。fromDraft はクローンの下書き(#1261)から選んだ時
@@ -1238,7 +1238,7 @@ function Thread({
     );
   const reject = async (text = draft, fromDraft: number | null = cloneFrom) => {
     if (busy || attach.blocked) return;
-    if (attach.any || attach.unsure) return sendAttached(`/api/review/${task.id}`, { action: "reject", reason: text.trim() }, (what) => `#${task.seq} を続けて依頼しました${what}。次のAIセッションに渡ります`);
+    if (attach.any || attach.unsure) return sendAttached(`/api/review/${task.id}`, { action: "reject", reason: text.trim() }, "送る", (what) => `#${task.seq} を続けて依頼しました${what}。次のAIセッションに渡ります`);
     if (!text.trim()) return;
     done(
       await run(
