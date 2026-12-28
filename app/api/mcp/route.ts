@@ -856,7 +856,7 @@ const handler = createMcpHandler(
           awaitingReview: v.detail?.awaitingReview,
           // 急ぎの知らせ(#877)への人間の返事。人間の担当なので、返信だけ(32回目)
           alertReply: v.detail?.alertReply,
-          // 秘書の朝の報告(#1754)から、人間があなたあてに書いた物。人間の担当なので、状態と担当は変えない
+          // 人間が自分の担当のタスクで、あなたあてに書いた物(秘書の朝の報告 #1754・コメントの「届ける」 #1777)。状態と担当は変えない
           sentByHuman: v.detail?.sentByHuman,
           archiveRequested: v.detail?.archiveRequested,
           deferredUntil: v.detail?.deferredUntil,
@@ -868,7 +868,7 @@ const handler = createMcpHandler(
             : v.detail?.alertReply
               ? { hint: "あなたの急ぎの知らせに、人間がコメントで返しました。add_comment で答えてください。人間の担当なので、状態と担当は変えません" }
             : v.detail?.sentByHuman
-              ? { hint: "秘書の朝の報告を見て、人間があなたあてに書きました。「AI がする事」があれば進め、結果を add_comment で返してください。人間の担当なので、状態と担当は変えません" }
+              ? { hint: "人間が、自分の担当のタスクで、あなたあてに書きました(タスクのコメントか、秘書の朝の報告から)。頼みがあれば進め、結果を add_comment で返してください。覚え書きだけなら、短く1回返してください。人間の担当なので、状態と担当は変えません" }
             : v.detail?.blockedBy
               ? { hint: `前提(${(v.detail.blockedBy as number[]).map((n) => `#${n}`).join("・")})が終わるまで着手しません。返信だけしてください` }
               : v.detail?.deferredUntil
@@ -1273,7 +1273,7 @@ const handler = createMcpHandler(
             nextStep: v.detail?.alertReply
               ? "人間が、急ぎの知らせにコメントで返しました。読んで add_comment で答えてください。人間の担当なので、状態と担当は変えません"
               : v.detail?.sentByHuman
-              ? "秘書の朝の報告を見て、人間があなたあてに書きました。「AI がする事」があれば進め、結果を add_comment で返してください。人間の担当なので、状態と担当は変えません"
+              ? "人間が、自分の担当のタスクで、あなたあてに書きました(タスクのコメントか、秘書の朝の報告から)。頼みがあれば進め、結果を add_comment で返してください。覚え書きだけなら、短く1回返してください。人間の担当なので、状態と担当は変えません"
               : "人間が、選ぶ前の報告にコメントで返しました。読んで add_comment で答えてください。状態は変えません(選ぶのは人間)",
           }));
         const blocked = startable

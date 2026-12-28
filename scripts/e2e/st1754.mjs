@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { chromium } from "playwright-core";
 // #1754: 秘書の朝の報告。止まっているタスクから、きょう人間に聞く事を多くて3件、ホームの頭に出す。
-// 確かめる事: 3件の中身(後ろで待つ物・訳・案・5分の一歩・AI がする事)・「この案で進める」「返事を書く」「違う」「元に戻す」・
+// 確かめる事: 3件の中身(後ろで待つ物・訳・案の文・あなたの分・AI の分・押すと起きる事(#1775))・案のボタン・「返事を書く」「もう聞かない」「元に戻す」・AI に返事を頼む案・
 // AI の質問を待つ物は「質問に答える」だけ・答えた後は1行・たたむと覚える・報告の無い日は何も出さない・AI の鍵は 403・
 // 見立ての無い朝(鍵が無い)の札・PC とスマホ(390px)で横に動かない・ページのエラーが無い
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -91,11 +91,15 @@ try {
     check("1. 見出しは「きょう、あなたに聞くのは3件です」", (await textOf(card.locator(".stall-title"))) === "きょう、あなたに聞くのは3件です");
     const item = (n) => card.locator(".stall-item").nth(n);
     const first = await textOf(item(0));
-    for (const s of ["ST1754 本棚の置き場を決める", "後ろで4件が待つ", "待っている物: ST1754 棚板を買う / ST1754 本を運ぶ / ST1754 箱を捨てる", "止まっている訳", "置ける壁の幅を測っていない", "進める", "5分の一歩", "窓の横の壁の幅を測り", "事業AI がする事", "幅に入る棚を3つ比べる"])
+    for (const s of ["ST1754 本棚の置き場を決める", "後ろで4件が待つ", "待っている物: ST1754 棚板を買う / ST1754 本を運ぶ / ST1754 箱を捨てる", "止まっている訳", "置ける壁の幅を測っていない", "きょう始める。事業AIにも手伝いを頼む", "あなたの分", "窓の横の壁の幅を測り", "事業AIの分", "幅に入る棚を3つ比べる"])
       check(`1. 1件目に「${s}」`, first.includes(s), first);
     check("1. 担当の AI に聞いた物と、秘書の見立てだけの物を書き分ける", first.includes("(担当の AI に聞いた)") && !first.includes("の見立て") && (await textOf(item(1))).includes("の見立て"), await textOf(item(1)));
-    check("1. ボタンは、案ごとに何が起きるかを書く", (await textOf(item(0).locator(".stall-use"))) === "この案で進める" && (await textOf(item(1).locator(".stall-use"))) === "いつか(Backlog)へ下げる");
-    check("1. AI の質問を待つ物は「質問に答える」と「違う」だけ", JSON.stringify(await item(2).locator(".stall-acts button").allTextContents()) === JSON.stringify(["質問に答える", "違う"]), JSON.stringify(await item(2).locator(".stall-acts button").allTextContents()));
+    check("1. ボタンは、案ごとに何が起きるかを書く", (await textOf(item(0).locator(".stall-use"))) === "きょう始めて、事業AIにも頼む" && (await textOf(item(1).locator(".stall-use"))) === "「いつか」に移す");
+    check("1. 押すと起きる事を、ボタンのすぐ下に書く", (await textOf(item(0).locator(".stall-press"))) === "押すと、このタスクがホームの「今日やる」に入ります。事業AIには、手伝いの頼みが届きます" && (await textOf(item(1).locator(".stall-press"))).startsWith("押すと、このタスクは「いつか」(Backlog)に移り"), await textOf(item(0).locator(".stall-press")));
+    const gap = await item(0).evaluate((el) => el.querySelector(".stall-press").getBoundingClientRect().top - el.querySelector(".stall-use").getBoundingClientRect().bottom);
+    check("1. 説明は、案のボタンのすぐ下", gap >= 0 && gap <= 12, String(gap));
+    check("1. 一語の案(進める・分ける)と「違う」を出さない", (await card.locator("dd, button").allTextContents()).every((s) => !["進める", "分ける", "違う", "合流する", "寝かせる"].includes(s.trim())));
+    check("1. AI の質問を待つ物は「質問に答える」と「もう聞かない」だけ", JSON.stringify(await item(2).locator(".stall-acts button").allTextContents()) === JSON.stringify(["質問に答える", "もう聞かない"]), JSON.stringify(await item(2).locator(".stall-acts button").allTextContents()));
     check("1. 終わりの1行に、AI だけで進む物と前の段を待つ物の数", (await textOf(card.locator(".stall-foot"))).includes("AI だけで進む 4件・前の段が済めば動く 6件"));
     check("1. PC は横に動かない", (await noOverflow(p)) <= 0);
     await card.screenshot({ path: `${SP}/st1754-PC.png` });
@@ -103,7 +107,7 @@ try {
     // 2. 進める: 今日やるに上がり、AI に頼むコメントが付く
     await item(0).locator(".stall-use").click();
     await item(0).locator(".stall-done").waitFor({ timeout: 10_000 });
-    check("2. 答えた物は1行になる", (await textOf(item(0).locator(".stall-done"))) === "今日やるに上げました。事業AIに頼みました" && (await item(0).locator(".stall-acts").count()) === 0, await textOf(item(0)));
+    check("2. 答えた物は1行になる", (await textOf(item(0).locator(".stall-done"))) === "「今日やる」に入れました。事業AIに頼みました" && (await item(0).locator(".stall-acts").count()) === 0, await textOf(item(0)));
     check("2. 今日やるに上がる", !!db.prepare("SELECT today_on FROM tasks WHERE id = ?").get(T.go.id).today_on);
     const said = db.prepare("SELECT actor, detail FROM activity_log WHERE task_id = ? AND action = 'comment' ORDER BY id DESC LIMIT 1").get(T.go.id);
     check("2. AI あてのコメントを、人間として書く", said?.actor === "human" && JSON.parse(said.detail).to === AI && JSON.parse(said.detail).text.includes("AI がする事: 幅に入る棚を3つ比べる"), JSON.stringify(said));
@@ -112,10 +116,10 @@ try {
     // 3. 寝かせる → 元に戻す → 返事を書く
     await item(1).locator(".stall-use").click();
     await waitFor(() => statusOf(T.rest.id) === "backlog");
-    check("3. 「いつかへ下げる」で Backlog になる", statusOf(T.rest.id) === "backlog");
+    check("3. 「いつかに移す」で Backlog になる", statusOf(T.rest.id) === "backlog");
     await item(1).locator(".stall-undo").click();
     await waitFor(() => statusOf(T.rest.id) === "todo");
-    await item(1).locator(".stall-acts").waitFor({ timeout: 10_000 });
+    await item(1).locator(".stall-reply").waitFor({ timeout: 10_000 });
     check("3. 「元に戻す」で Todo に戻り、また答えられる", statusOf(T.rest.id) === "todo");
     await item(1).locator(".stall-reply").click();
     check("3. 空のままでは送れない", await item(1).locator(".stall-send").isDisabled());
@@ -125,7 +129,7 @@ try {
     const back = db.prepare("SELECT detail FROM activity_log WHERE task_id = ? AND action = 'comment' ORDER BY id DESC LIMIT 1").get(T.rest.id);
     check("3. 返事は、タスクのコメントになる", JSON.parse(back?.detail ?? "{}").text === "部品は1月に入る。それまで待つ", JSON.stringify(back));
 
-    // 4. 質問の物は、タスクが開く。「違う」でもう聞かない
+    // 4. 質問の物は、タスクが開く。「もう聞かない」を押すと、もう聞かない
     await item(2).locator(".stall-answer").click();
     const detail = p.locator(".detail-main").first();
     check("4. 「質問に答える」でタスクが開く", await detail.waitFor({ timeout: 10_000 }).then(() => true, () => false));
@@ -133,7 +137,7 @@ try {
     await card.waitFor({ timeout: 15_000 });
     await item(2).locator(".stall-wrong").click();
     await item(2).locator(".stall-done").waitFor({ timeout: 10_000 });
-    check("4. 「違う」で「この物は、もう聞きません」", (await textOf(item(2).locator(".stall-done"))).startsWith("この物は、もう聞きません"));
+    check("4. 「もう聞かない」で「この物は、もう聞きません」", (await textOf(item(2).locator(".stall-done"))).startsWith("この物は、もう聞きません"));
     check("4. 全部答えると「きょう聞く事は、終わりました」", (await textOf(card.locator(".stall-title"))) === "きょう聞く事は、終わりました");
     await card.screenshot({ path: `${SP}/st1754-done-PC.png` });
 
@@ -163,7 +167,7 @@ try {
     await m.goto(`${B}/`);
     const mc = m.locator(".stall-card");
     await mc.waitFor({ timeout: 15_000 });
-    check("7. 見立ての無い朝は、訳の1行と「今日やるに上げる」", (await textOf(mc.locator(".stall-note"))).startsWith("秘書の見立てを作れませんでした") && (await textOf(mc.locator(".stall-use"))) === "今日やるに上げる" && (await mc.locator(".stall-body dt").count()) === 0, await textOf(mc));
+    check("7. 見立ての無い朝は、訳の1行と「「今日やる」に入れる」", (await textOf(mc.locator(".stall-note"))).startsWith("秘書の見立てを作れませんでした") && (await textOf(mc.locator(".stall-use"))) === "「今日やる」に入れる" && (await mc.locator(".stall-body dt").count()) === 0, await textOf(mc));
     seed(THREE);
     db.prepare("DELETE FROM activity_log WHERE task_id = ? AND action = 'comment'").run(T.go.id);
     await m.reload();
@@ -174,6 +178,22 @@ try {
     const stacked = await mc.locator(".stall-body").first().evaluate((el) => el.querySelector("dd").getBoundingClientRect().top >= el.querySelector("dt").getBoundingClientRect().bottom - 1);
     check("7. 名前と文を縦に積む", stacked);
     await mc.screenshot({ path: `${SP}/st1754-phone.png` });
+
+    // 8. AI の返事を待つ物(#1775): 案は「返事を頼む」。押すと、AI あてのコメントだけが付く
+    seed([{ task: T.rest, facts: "予定日を4回動かした・3日 進んでいない", why: "コメントに「始める」と書いたのに、AI の案内がまだ無い", plan: "nudge", step: "案内が届いたら、写真を1枚撮る", aiPart: "直す手順を、3つに分けて書く", aiId: AI }]);
+    await m.reload();
+    await mc.locator(".stall-item").first().waitFor({ timeout: 15_000 });
+    const nudge = await textOf(mc);
+    for (const s of ["事業AIに、返事を頼む", "事業AIの分", "直す手順を、3つに分けて書く", "あなたの分", "案内が届いたら、写真を1枚撮る", "「返事をください」というコメントが事業AIに届きます"]) check(`8. 返事を頼む案に「${s}」`, nudge.includes(s), nudge);
+    const rows = (await mc.locator(".stall-who").allTextContents()).map((s) => s.trim());
+    check("8. 先に動く AI の分が上", JSON.stringify(rows) === JSON.stringify(["事業AIの分", "あなたの分"]), JSON.stringify(rows));
+    await mc.screenshot({ path: `${SP}/st1754-nudge-phone.png` });
+    await m.waitForTimeout(1600);
+    await mc.locator(".stall-use").click();
+    await mc.locator(".stall-done").waitFor({ timeout: 10_000 });
+    const asked = JSON.parse(db.prepare("SELECT detail FROM activity_log WHERE task_id = ? AND action = 'comment' ORDER BY id DESC LIMIT 1").get(T.rest.id)?.detail ?? "{}");
+    check("8. 押すと、AI あてに「返事をください」と書く", asked.to === AI && asked.text.startsWith("返事をください。") && (await textOf(mc.locator(".stall-done"))) === "事業AIに、返事を頼みました", JSON.stringify(asked));
+    check("8. 担当・状態は変わらず、今日やるにも入らない", JSON.stringify(db.prepare("SELECT status, assignee_type AS a, today_on AS d FROM tasks WHERE id = ?").get(T.rest.id)) === JSON.stringify({ status: "todo", a: "human", d: null }));
     await phone.close();
   }
 } catch (e) {

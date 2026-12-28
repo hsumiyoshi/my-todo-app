@@ -559,8 +559,8 @@ CREATE TABLE IF NOT EXISTS stall_reports (
   waiting INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
--- 報告の1件(多くて3件)。facts は数えて分かる訳、why は見立て、plan は案(go / split / merge / rest / drop)、into_id は合流する先、
--- step は5分の一歩、ai_part は AI がする事、ai_id は頼む AI。asked は、担当の AI に聞いて作ったか。
+-- 報告の1件(多くて3件)。facts は数えて分かる訳、why は見立て、plan は案(go / split / nudge / merge / rest / drop)、into_id はまとめる先、
+-- step は人間の分(5分の一歩)、ai_part は AI の分、ai_id は頼む AI。asked は、担当の AI に聞いて作ったか。
 -- outcome は人間の答え(used / replied / wrong。まだなら NULL)。done は何が起きたかの1行、undo は元に戻すための前の値(JSON)
 CREATE TABLE IF NOT EXISTS stall_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

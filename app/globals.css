@@ -2414,6 +2414,15 @@ textarea.title-input {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* 誰の分か。人間は青緑、AI は紫(タスクの担当の色と同じ) */
+.stall-body .stall-who.me {
+  color: var(--me-text);
+  font-weight: 600;
+}
+.stall-body .stall-who.ai {
+  color: var(--ai-text);
+  font-weight: 600;
+}
 .stall-guess {
   color: var(--text-3);
   font-size: var(--fs-xs);
@@ -2426,6 +2435,12 @@ textarea.title-input {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+/* 押すと何が起きるか(#1775)。ボタンのすぐ下に置く */
+.stall-press {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 .stall-reply-box {
   display: flex;
@@ -7249,6 +7264,37 @@ button.horizon-head {
   border: 1px solid var(--warning);
   color: var(--warning-text);
   font-size: var(--fs-md);
+}
+
+/* 担当が人間のタスクのコメントを、AI に届けるか(#1777)。届ける時は AI の色 */
+.comment-reach {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.comment-reach.on {
+  border-color: var(--ai-text);
+  color: var(--ai-text);
+}
+.comment-reach input {
+  flex: none;
+  margin-top: 3px;
+}
+.comment-reach small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.comment-to {
+  color: var(--ai-text);
+  font-size: var(--fs-xs);
 }
 
 /* 詳細の待ち相手(他者待ちの間だけ出す) */

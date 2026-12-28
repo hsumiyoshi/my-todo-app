@@ -2386,7 +2386,7 @@ export function addComment(
   // decisions: 報告に付ける「決める事」と選択肢(#1625。completeTask だけが渡す)。報告の記録に一緒に残す
   // tidy: 報告に付ける「題名の案」と「合流した元のタスク」(#1743。completeTask だけが渡す)
   // decided: 最後に決まった事の1行(#1744。completeTask だけが渡す)
-  // to: 秘書の報告から、人間がこの AI あてに書いた(#1754)。人間の担当のタスクでも、その AI の返信待ちに出す
+  // to: 人間がこの AI あてに書いた(秘書の報告 #1754・コメントの「届ける」 #1777)。人間の担当のタスクでも、その AI の返信待ちに出す
   opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
@@ -3781,7 +3781,7 @@ export function listNeedsResponse(
   commentCount: number;
   /** 人間の担当のタスクで、急ぎの知らせ(#877)の後に人間が返した。知らせたAI(32回目) */
   alertedBy?: string;
-  /** 人間の担当のタスクで、秘書の報告から、人間がこの AI あてに書いた(#1754) */
+  /** 人間の担当のタスクで、人間がこの AI あてに書いた(#1754・#1777) */
   sentTo?: string;
 }[] {
   const db = getDb();
@@ -3807,7 +3807,7 @@ export function listNeedsResponse(
         // 判断待ちは「回答まで触らない」。質問中のコメントは回答の経路(質問箱)で扱う。
         // 報告待ち(#459)への人間の確認は、選ぶ前の会話なので返信を求める(報告待ちは作業中なので、この条件に入る)
         notInArray(tasks.status, ["done", "archived", "waiting"]),
-        // 人間担当タスクへのコメントは自分用メモ。AIの返信対象はAI担当タスクだけ。
+        // 人間担当タスクへのコメントは、届け先(to)の無い物は自分用メモ(届け先は lib/reach.ts。#1777)。
         // ただしAIが報告した報告待ちへの確認は、人間担当でも報告したAIへ届ける。
         // 急ぎの知らせの後の返事も、知らせたAIへ届ける(32回目)
         or(
@@ -3828,7 +3828,7 @@ export function listNeedsResponse(
     const more = omitted.get(row.id);
     // AI担当と報告待ちは今までどおりの届け先。それ以外(人間の担当)は知らせたAIにだけ届ける
     const mine = row.assigneeType !== "ai" && !isReportPending(row);
-    // 秘書の報告から書いた物(#1754)は、書いた時に選んだAIにだけ届ける
+    // 届け先を付けて書いた物(#1754・#1777)は、書いた時に選んだAIにだけ届ける
     const sentTo = mine && info.to ? `ai:${info.to}` : undefined;
     const alertedBy = mine && !sentTo && repliesToAlert(alerts.get(row.id), info.at) ? alerts.get(row.id)!.actor : undefined;
     return {

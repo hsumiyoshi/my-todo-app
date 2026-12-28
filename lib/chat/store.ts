@@ -22,7 +22,8 @@ import { getAiAliases } from "../aliases";
 import { homeProject } from "../aiFeed";
 import { parseQuickInput } from "../quickparse";
 import { STATUS_LABEL_JA } from "../labels";
-import { addComment, createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
+import { writeHumanComment } from "../reach";
+import { createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
 import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
 import { findSkill, saveSkillByName, type Skill } from "./skills";
 import { movesToTodo } from "@/components/handOver";
@@ -406,7 +407,7 @@ export function applyChange(id: number, now = new Date()): Task {
     // 現況の札(#1531)。文は秘書が書いた物なので、書いた人は秘書にする(人間の書き込みと取り違えない)。
     // 押す前に朝4時を越えたり、今日やるから外れたりしていれば、断る
     for (const l of lines ?? []) if (l.field === "today_status") setTodayStatus(current.id, l.to, CLONE_ACTOR, now);
-    if (p.description) addComment(current.id, p.description, "human");
+    if (p.description) writeHumanComment(task, p.description);
     db.run(sql`UPDATE chat_proposals SET applied_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
     return getTask(current.id) ?? task;
   });

@@ -22,7 +22,8 @@ import {
   isStallPlan,
   STALL_ANSWERED_DAYS,
   STALL_ASKS_MAX,
-  STALL_PLAN_LABEL,
+  stallPlanLine,
+  stallRows,
   STALL_REPLY_MAX,
   STALL_REST_DAYS,
   STALL_SHOW_HOUR,
@@ -181,7 +182,7 @@ const refOf = (t: Task | null) => (t ? { id: t.id, seq: t.seq, title: t.title } 
 function settled(t: Task, movedAt: string, since: string): string | null {
   if (t.status === "done") return "済みました";
   if (t.status === "archived") return "取り下げました";
-  if (t.status === "backlog") return "いつか(Backlog)へ下げました";
+  if (t.status === "backlog") return "「いつか」に移しました";
   return movedAt > since ? "この報告の後に、動きがありました" : null;
 }
 
@@ -245,7 +246,7 @@ export function stallLines(now = new Date()): string[] {
   const r = stallReport(now);
   if (!r?.items.length) return [];
   const say = (it: StallItemView) =>
-    [`#${it.seq} ${it.title}(${it.facts})`, it.why ? `訳: ${it.why}` : "", it.plan ? `案: ${STALL_PLAN_LABEL[it.plan]}` : "", it.step ? `最初の一歩: ${it.step}` : "", it.aiPart ? `AI がする事: ${it.aiPart}` : "", it.done ? `今: ${it.done}` : "まだ答えていない"]
+    [`#${it.seq} ${it.title}(${it.facts})`, it.why ? `訳: ${it.why}` : "", it.plan ? `案: ${stallPlanLine(it)}` : "", ...stallRows(it).map((r) => `${r.label}: ${r.text}`), it.done ? `今: ${it.done}` : "まだ答えていない"]
       .filter(Boolean)
       .join(" / ");
   return ["秘書の朝の報告(きょう人間に聞いた事):", ...r.items.map(say)];
@@ -267,24 +268,30 @@ function tell(t: Task, text: string, aiId: string | null): boolean {
 
 const nameOf = (aiId: string | null | undefined) => (aiId && getAiAliases()[aiId]) || "AI";
 
-/** 「この案で進める」。案ごとに、人間として1つだけ動かす。何が起きたかの1行と、元に戻すための値を返す */
+/** 案のボタン。案ごとに、人間として1つだけ動かす。何が起きたかの1行と、元に戻すための値を返す */
 function usePlan(it: StallItem, t: Task, now: Date): { done: string; undo?: Record<string, unknown> } {
   const plan = it.plan ?? "go";
   if (plan === "split") {
     const r = requestPrep(t.id, it.aiPart ?? undefined, "human", it.aiId ?? undefined)!;
-    return { done: `#${r.child.seq} に分けて、${nameOf(it.aiId)}に渡しました` };
+    return { done: `${nameOf(it.aiId)}に任せました(#${r.child.seq} の新しいタスク)。あなたの分は、このタスクに残っています` };
+  }
+  if (plan === "nudge") {
+    // 人間が書いたのに AI が返していない物(#1775)。担当と予定日は変えず、その AI に返事だけを頼む
+    if (t.status === "waiting") throw new ValidationError("AI の質問が届いています。タスクを開いて、質問に答えてください");
+    if (!tell(t, ["返事をください。このタスクは、あなたの返事を待って止まっています。", ...(it.aiPart ? [`頼みたい事: ${it.aiPart}`] : [])].join("\n"), it.aiId)) throw new ValidationError("返事を頼む AI が見つかりません。タスクを開いて、担当を選んでください");
+    return { done: `${nameOf(it.aiId)}に、返事を頼みました` };
   }
   if (plan === "merge") {
     const into = it.intoId ? getTask(it.intoId) : null;
     if (!into || CLOSED.includes(into.status)) throw new ValidationError("合流する先のタスクが、もう済んでいます。タスクを開いて決めてください");
-    addComment(into.id, `#${t.seq}「${t.title}」を、ここに合流しました。${it.step ? `残り: ${it.step}` : ""}`.trim(), "human");
+    addComment(into.id, `#${t.seq}「${t.title}」を、ここにまとめました。${it.step ? `残り: ${it.step}` : ""}`.trim(), "human");
     closeInto(into, [t.id], "human");
-    return { done: `#${into.seq} に合流しました`, undo: { into: into.id } };
+    return { done: `#${into.seq} にまとめました`, undo: { into: into.id } };
   }
   if (plan === "rest") {
     // 予定日が残っていると、過ぎた予定日で、すぐ Todo に戻る(promoteScheduled)
     updateTask(t.id, { status: "backlog", scheduledDate: "" }, "human");
-    return { done: "いつか(Backlog)へ下げました", undo: { status: t.status, scheduledDate: t.scheduledDate } };
+    return { done: "「いつか」に移しました", undo: { status: t.status, scheduledDate: t.scheduledDate } };
   }
   if (plan === "drop") {
     updateTask(t.id, { status: "archived" }, "human");
@@ -293,14 +300,14 @@ function usePlan(it: StallItem, t: Task, now: Date): { done: string; undo?: Reco
   const done: string[] = [];
   if (!isTodayOn(t, todayKey(now))) {
     setToday(t.id, true, "human", now);
-    done.push("今日やるに上げました");
+    done.push("「今日やる」に入れました");
   }
   // AI の質問を待つタスクのコメントは、答えるまで AI に届かないので書かない
   if (it.aiPart && t.status !== "waiting") {
     const text = ["秘書の案で進めます。", ...(it.step ? [`最初の一歩: ${it.step}`] : []), `AI がする事: ${it.aiPart}`].join("\n");
     if (tell(t, text, it.aiId)) done.push(`${nameOf(it.aiId)}に頼みました`);
   }
-  return { done: done.join("。") || "この案で進めます" };
+  return { done: done.join("。") || "きょう始めます" };
 }
 
 function takeBack(it: StallItem): void {
@@ -321,7 +328,7 @@ function takeBack(it: StallItem): void {
 
 /**
  * 報告の1件への、人間の答え。
- * use = この案で進める / reply = 書いて返す(タスクのコメントになり、担当の AI にも届く)/ wrong = 違う(もう聞かない)/ undo = 元に戻す
+ * use = 案のボタン / reply = 書いて返す(タスクのコメントになり、担当の AI にも届く)/ wrong = もう聞かない / undo = 元に戻す
  */
 export function answerStall(id: unknown, act: unknown, text: unknown, actor: Actor, now = new Date()): void {
   humanOnly(actor);

@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { STALL_PLAN_LABEL, STALL_REPLY_MAX, stallActLabel, stallStepLabel, type StallItemView, type StallReportView } from "@/lib/chief/stallRules";
+import React, { Fragment, useCallback, useEffect, useState } from "react";
+import { STALL_REPLY_MAX, stallActLabel, stallAnswerOnly, stallPlanLine, stallPressLine, stallRows, type StallItemView, type StallReportView } from "@/lib/chief/stallRules";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { useSecretaryName } from "./secretaryName";
@@ -13,7 +13,8 @@ const FOLD_KEY = "todo:stall-folded";
 
 /**
  * 秘書の朝の報告(#1754)。止まっているタスクから、きょうあなたに聞く事を多くて3件、ホームの頭に出す。
- * どれが止まっているかは、秘書が見つける。人間は「この案で進める」「返事を書く」「違う」のどれかを押すだけ
+ * どれが止まっているかは、秘書が見つける。人間は、案のボタン・「返事を書く」・「もう聞かない」のどれかを押すだけ。
+ * 案は一語でなく、誰が何をするかの文で出し、押すと何が起きるかをボタンの下に書く(#1775)
  */
 export default function StallCard({ quiet = false }: { /** 今夜の順番を出している間は、頭の1行だけにする(#1759) */ quiet?: boolean }) {
   const [report, setReport] = useState<StallReportView | null>(null);
@@ -77,7 +78,7 @@ export default function StallCard({ quiet = false }: { /** 今夜の順番を出
           {report.note && <p className="stall-note">{report.note}</p>}
           <ol className="stall-items">
             {report.items.map((it) => (
-              <Item key={it.id} it={it} send={send} />
+              <StallItem key={it.id} it={it} send={send} />
             ))}
           </ol>
           {(report.aiOnly > 0 || report.waiting > 0) && (
@@ -91,7 +92,8 @@ export default function StallCard({ quiet = false }: { /** 今夜の順番を出
   );
 }
 
-function Item({ it, send }: { it: StallItemView; send: (id: number, act: Act, text?: string) => Promise<boolean> }) {
+/** 1件。見本のページ(#1775)も、この部品で作る */
+export function StallItem({ it, send }: { it: StallItemView; send: (id: number, act: Act, text?: string) => Promise<boolean> }) {
   const secretary = useSecretaryName();
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
@@ -100,8 +102,8 @@ function Item({ it, send }: { it: StallItemView; send: (id: number, act: Act, te
     if (await send(it.id, a, text)) setReply(null);
     setBusy(false);
   };
-  // AI の質問・報告を待つ物は、開いて答えれば動く。案が「進める」なら、答えるのが一歩そのもの
-  const answerOnly = !!it.waits && (it.plan === null || it.plan === "go");
+  const answerOnly = stallAnswerOnly(it);
+  const plan = stallPlanLine(it);
   return (
     <li className={`stall-item${it.outcome ? " answered" : ""}`} data-stall={it.id} data-outcome={it.outcome ?? undefined}>
       <button type="button" className="stall-task" onClick={() => openTask(it.taskId)}>
@@ -131,11 +133,11 @@ function Item({ it, send }: { it: StallItemView; send: (id: number, act: Act, te
                 </dd>
               </>
             )}
-            {it.plan && (
+            {plan && (
               <>
                 <dt>案</dt>
                 <dd>
-                  <b className={`stall-plan ${it.plan}`}>{STALL_PLAN_LABEL[it.plan]}</b>
+                  <b className={`stall-plan ${it.plan}`}>{plan}</b>
                   {it.into && (
                     <>
                       {" "}
@@ -148,18 +150,12 @@ function Item({ it, send }: { it: StallItemView; send: (id: number, act: Act, te
                 </dd>
               </>
             )}
-            {it.step && (
-              <>
-                <dt>{stallStepLabel(it.plan)}</dt>
-                <dd>{it.step}</dd>
-              </>
-            )}
-            {it.aiPart && (
-              <>
-                <dt>{it.aiName ?? "AI"} がする事</dt>
-                <dd>{it.aiPart}</dd>
-              </>
-            )}
+            {stallRows(it).map((r) => (
+              <Fragment key={r.key}>
+                <dt className={`stall-who ${r.key}`}>{r.label}</dt>
+                <dd>{r.text}</dd>
+              </Fragment>
+            ))}
           </dl>
           <div className="stall-acts">
             {it.waits && (
@@ -172,13 +168,17 @@ function Item({ it, send }: { it: StallItemView; send: (id: number, act: Act, te
                 {stallActLabel(it)}
               </button>
             )}
+          </div>
+          {/* 押すと何が起きるか。ほかのボタンの話に見えないように、案のボタンのすぐ下に置く(#1775) */}
+          <p className="stall-press">{stallPressLine(it)}</p>
+          <div className="stall-acts">
             {it.waits !== "question" && (
               <button type="button" className="btn small stall-reply" aria-expanded={reply !== null} disabled={busy} onClick={() => setReply((v) => (v === null ? "" : null))}>
                 返事を書く
               </button>
             )}
-            <button type="button" className="btn small stall-wrong" disabled={busy} title="この物は止まっていません。もう聞きません" onClick={() => void act("wrong")}>
-              違う
+            <button type="button" className="btn small stall-wrong" disabled={busy} title="この物は止まっていない・聞かなくてよい時に押します" onClick={() => void act("wrong")}>
+              もう聞かない
             </button>
           </div>
           {reply !== null && (

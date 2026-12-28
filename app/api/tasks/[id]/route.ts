@@ -8,6 +8,7 @@ import { setPinned } from "@/lib/pins";
 import { setToday, toggleTodayNo } from "@/lib/todayMark";
 import { pathsOfTask } from "@/lib/paths";
 import { purposeLine } from "@/lib/purpose";
+import { commentReach } from "@/lib/reach";
 import { parseDecided, parseDecisions, parsePurpose } from "@/lib/reportDecisions";
 import { parseTidy, tidyForTask } from "@/lib/tidy";
 
@@ -33,6 +34,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     paths: pathsOfTask(task.seq),
     // 報告に付いた、題名の案と、合流した元のタスク(#1743)
     tidy: tidyForTask(task),
+    // いまコメントを書くと、どの AI に届くか(#1777)。人間の画面だけが使う
+    ...(actor === "human" ? { reach: commentReach(task) } : {}),
   });
 }
 
