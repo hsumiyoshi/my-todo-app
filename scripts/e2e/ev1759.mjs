@@ -129,7 +129,7 @@ check("残り時間・訳・最初の一歩が出る", /23:45 まで/.test(text)
 check("この後の3件が、順番のとおりに出る", (await p.locator(".evening-rows > li b").allInnerTexts()).map((s) => s.slice(7)).join() === "教材の1章を試す,棚の部品を組み立てる,棚の置き場所を決める", (await p.locator(".evening-rows > li b").allInnerTexts()).join());
 check("選ぶだけの物に、札が付く", (await p.locator(".evening-rows .evening-tag").count()) === 1);
 const folds = (await p.locator(".evening-fold summary").allInnerTexts()).map((s) => s.replace(/\s+/g, " "));
-check("時間に入らない物・昼の物・前の段を待つ物は、件数だけ", ["時間に入らない 1件", "昼や外でやる物 1件", "前の段が済むと始められる 1件"].every((s) => folds.some((f) => f.includes(s))), folds.join(" / "));
+check("時間に入らない物・昼の物・前の段を待つ物は、件数だけ", ["時間に入らない 1件", "昼や外でやる物 1件", "前のタスクが済むと始められる 1件"].every((s) => folds.some((f) => f.includes(s))), folds.join(" / "));
 check("今日やるは、1行にたたまれる", (await p.locator(".today-group:not(.quiet)").count()) === 0);
 check("夜は、今日やるの候補(#1781)を出さない", (await human("GET", "/api/today")).json.cands === null && (await p.locator(".cands, .cands-fold").count()) === 0);
 check("390 で、横にはみ出さない", await inside(p));

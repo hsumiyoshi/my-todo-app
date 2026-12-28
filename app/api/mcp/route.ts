@@ -100,7 +100,7 @@ import {
   WHY_MAX,
 } from "@/lib/reportDecisions";
 import { purposesOf } from "@/lib/purpose";
-import { decisionProblems, PURPOSE_PROBLEM, QUESTION_RULES_BRIEF, questionRejection, REPORT_RULES_BRIEF, reportProblems, reportRejection, tableProblems } from "@/lib/reportRules";
+import { decisionProblems, PURPOSE_PROBLEM, QUESTION_RULES_BRIEF, questionRejection, REPORT_RULES_BRIEF, reportProblems, reportRejection, stepWordProblems, tableProblems } from "@/lib/reportRules";
 import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
@@ -217,7 +217,7 @@ const taskFieldShapes = {
     .string()
     .optional()
     .describe(
-      "親タスクのID。指定するとそのタスクのサブタスクになる(空文字で外す)。段は作った順に並び、人間のホームに「走っている計画」として出る。何段かある仕事は、サブタスクにしなくても、題名の頭に同じ【計画名】を付ければ計画として出る。計画を作ったら、set_plan_note で目的・終わりの形・切り方の考えを書く(人間のテーマのページに出る。#736)。段が3つ以上なら、set_plan_milestones で節目(いつまでに、何ができているか)も書く。同じ話の単発のタスクが3件たまったら、計画にまとめるかを人間に1回だけ聞く(#1776)"
+      "親タスクのID。指定するとそのタスクのサブタスクになる(空文字で外す)。子タスクは作った順に並び、人間のホームに「走っている計画」として出る。タスクが何件かある仕事は、サブタスクにしなくても、題名の頭に同じ【計画名】を付ければ計画として出る。計画を作ったら、set_plan_note で目的・終わりの形・切り方の考えを書く(人間のテーマのページに出る。#736)。タスクが3件以上なら、set_plan_milestones で節目(いつまでに、何ができているか)も書く。同じ話の単発のタスクが3件たまったら、計画にまとめるかを人間に1回だけ聞く(#1776)"
     ),
   recur: z
     .string()
@@ -646,9 +646,9 @@ const handler = createMcpHandler(
       },
       async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason, human_only, purpose }) => {
         try {
-          // 質問の形(#1742)。何のためか分からない質問と、表の欄が長い質問は、出す前に返す
+          // 質問の形(#1742・#1793)。何のためか分からない質問・表の欄が長い質問・計画の中の1件を「段」と書いた質問は、出す前に返す
           const why = parsePurpose(purpose);
-          const problems = [...tableProblems(question), ...("error" in why ? [why.error] : lacksPurpose(task_id, why.purpose) ? [PURPOSE_PROBLEM] : [])];
+          const problems = [...tableProblems(question), ...stepWordProblems([question, ...(options ?? []), recommended_reason ?? ""].join("\n")), ...("error" in why ? [why.error] : lacksPurpose(task_id, why.purpose) ? [PURPOSE_PROBLEM] : [])];
           if (problems.length > 0) return fail(new Error(questionRejection(problems)));
           return ok({
             question: askQuestion(task_id, question, options, writer(), {
@@ -921,7 +921,7 @@ const handler = createMcpHandler(
           ...(glossary ? { glossary } : {}),
           ...(bottlenecks.length ? { bottlenecks } : {}),
           ...(consults.length ? { consults } : {}),
-          ...(paths.length ? { paths, pathsNote: "人間が答えたのに、まだ道筋に入っていない話です。get_path で読み、話が進んでいれば write_path で段を1つ足してください。足す段が無ければ、path だけを渡すと消えます" } : {}),
+          ...(paths.length ? { paths, pathsNote: "人間が答えたのに、まだ道筋に入っていない話です。get_path で読み、話が進んでいれば write_path で話の区切りを1つ足してください。足す区切りが無ければ、path だけを渡すと消えます" } : {}),
           ...(wanted ? { pathWanted: wanted, pathWantedNote: "やりとりが重なったのに、道筋(なぜ今これをやっているかを、人間が思い出すための話)がまだ無い話です。ほかの依頼が無い時に、タスクの記録を読んで write_path で1本書いてください。急ぎません" } : {}),
           ...(milestones.length ? { milestones, milestonesNote: "あなたが担当の計画に、節目(いつまでに、何ができているか)の案が要ります。set_plan_milestones で書いてください。人間の「今週の目標」は、節目から自動で出ます。why が redo の物は、人間が「違う」と答えた物です。note(人間の訳)を読んで書き直します。ほかの依頼が無い時でよく、急ぎません" } : {}),
           delegatedTodo: delegatedSummary,
@@ -956,7 +956,7 @@ const handler = createMcpHandler(
             ? {}
             : {
                 guide:
-                  `各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。humanCommentCount は返事を待つ人間のコメントの件数(humanComment は最後の1件だけ)。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す。earlierInstructions があれば前のセッションへの指示なので一緒に対応する。otherAiComments があれば、ほかのAIが占有中に書いた申し送りなので読む(返事は要らない)。humanStarted があれば人間が自分で作業中にしたので、続ける前に ask_human で「手伝いを続ける」「自分でやる」を聞く(add_comment は人間に通知されない)。続けるなら claim_task で取り直す(印が消える)。手を引くなら update_task で status=todo(人間の作業中のまま占有だけ外れる)。人間が「自分でやる」を選ぶと、台帳が担当を人間に戻して占有も外す) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。reportedBy は前に報告したAI。名指しの無い委任(assigneeId が null)の差し戻しは、どのAIの欄にも出る。reportedBy が自分でなく、project も自分の持ち場でない時は、報告したAIが続けるので手を出さない。humanComment / humanComments があれば、差し戻しや回答の後に人間が書いた指示なので先に読み、add_comment で返す(差し戻しの欄に出ている間は needsResponse に出ない。#296)。blockedBy があれば終わっていない前提の番号なので、前提が終わるまでやり直さない(回答・返信待ちの欄も同じ)。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す) 2) answered(質問への回答を読む。answers があればすべて。answeredBy が "clone" なら、人間が任せた種類の質問に人間の秘書が選んだ答え(履歴は「💬 回答(秘書)」で始まる。前は「💬 回答(クローン)」)。答えとして従ってよいが、人間の答えではないので、本番に出す許可(#1062)には数えない。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。archiveRequested があれば人間は片付けを望んだ可能性があるので、着手せず ask_human で「Archive する」「続ける」を聞き直す。nextStep があれば従う。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。add_comment が「人間のコメントが届いています」と断ったら、返ったコメントを読み、答えも含めて書き直す(#879)。comments は返事を待つコメントの全部(古い順。1件でも入る)で、commentCount がその件数。comment は最後の1件だけなので、comments のすべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は人間が選ぶ前の報告への確認なので、返信と、詳しい事の写しだけ(続きが要れば、人間は「続けて依頼する」を選ぶ)。返すまで、人間の画面ではAIの番(AIの返事待ち)に出て、あなたの番に戻らないので、早めに返す(#714)。deferredUntil があれば予定日が先なので、返信・受け取りだけ返し、着手は予定日から(差し戻し・回答の欄も同じ)。コメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す。要れば手順の欄も直す(#876。人間はタスクを開くと、まず説明を読む。作業中・差し戻しの欄に届いた物も同じ)。パスワード・カードや口座の番号・病名などは写さない。報告待ちの間も、報告したAI(と受付の親)は説明と手順の欄だけ直せる。直したら、コメントで「説明に写しました」と返す) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順。前提待ちは末尾)から claim_task → get_briefing → update_taskでdoing。blockedBy があれば終わっていない前提の番号なので、前提が終わるまで着手しない。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)。担当を人間に戻す提案は options に「自分でやる」を入れる(人間が選ぶと台帳が担当を人間に戻す。AIは人間が決めた担当を変えられない)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。報告するとタスクは作業中のまま報告待ちになり、人間が選ぶまで状態も欄も変えられない(説明と手順の欄だけは、報告したAIが写せる。#876)。作業中の人間の指示に対応したら、完了の前に add_comment で返す(返さないと、人間は報告と返事の無い指示を見比べることになる)。その add_comment は「報告に書きました」のような短い受け取りにし、本文は report だけに書く(同じ文を両方に書くと、人間に2通届く。#270)。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る。着手前に手を引く時は update_task で status=todo にすると占有が外れる 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける 8) 長い作業は、作業用の子のセッションに任せてよい(#814 の C)。子は「自分の名前-札」と名乗る(例: claude-code:haruki-work)。子が claim して作業し、子の名前で報告する。受付の自分は「始めました」とコメントで返し、受け取り・返事・振り分けを続ける。子が報告した物への人間のコメントと、人間担当の物の差し戻しは、受付の自分の欄にも出る(#872。子は報告すると終わる事が多い)。担当が子の名前の物への差し戻し・人間のコメント・質問への回答も、受付の自分の欄に出る(#1665)。先に返した方で欄から消える。workers は子が着手中のタスクなので、手を出さない 9) ${AI_RUN_RULE} 10) resumeNotesDue(タスクのしおり。#1122 の B)があれば、自分の持ち場(project)の分だけ、手の空いた時に resume_note_candidates で読む。1件ずつ get_briefing でコメントと報告を読み、「どこまで済んだ・次は何をするか」を set_resume_note で1行(80字まで)に書く。ほかの持ち場の分は読まない。人間が書いたしおりは書き換えられない 11) bottlenecks(#1348)があれば、計画の「今の詰まり」(後ろの段を待たせて止まっている段。秘書か人間が選ぶ)のうち、自分の担当の物。why は選んだ訳。ほかの委任より先に進める 12) consults(#1754)があれば、秘書(人間の代わりに動く AI。人間ではない)が、止まっているタスクの訳をあなたに聞いている。get_briefing で読み直し、answer_secretary で答える(${CONSULT_ANSWER_MAX}字まで): 何で止まっているか・何が有れば進むか・あなたが先にできる事。自分だけで進む物なら、答えた後に進める。答えは、秘書が朝に人間へ出す報告の材料になる。タスクのコメント・状態・担当は変えない。36時間で閉じるので、手の空いた時に早めに答える。kind が prep の物は、人間が今夜手を付ける物の下ごしらえ(#1759)。要る調べ物を済ませ、選ぶだけの形か最初の一歩を prep で渡す。できるだけ20時までに答える`,
+                  `各タスクは1つの欄にだけ出る(上の欄が優先)。優先順: 0) inProgress(自分が着手中の続き。humanComment / answer / rejection があれば作業中に届いた人間の指示・回答・差し戻しなので先に読む。humanComments / answers があれば、連投された指示・重ねた質問の回答なのですべて読む。humanCommentCount は返事を待つ人間のコメントの件数(humanComment は最後の1件だけ)。changedFields があれば人間が受け入れ条件などを書き換えたので get_briefing で読み直す。earlierInstructions があれば前のセッションへの指示なので一緒に対応する。otherAiComments があれば、ほかのAIが占有中に書いた申し送りなので読む(返事は要らない)。humanStarted があれば人間が自分で作業中にしたので、続ける前に ask_human で「手伝いを続ける」「自分でやる」を聞く(add_comment は人間に通知されない)。続けるなら claim_task で取り直す(印が消える)。手を引くなら update_task で status=todo(人間の作業中のまま占有だけ外れる)。人間が「自分でやる」を選ぶと、台帳が担当を人間に戻して占有も外す) 1) rejected(差し戻し理由に対応。get_briefingに理由全文が載る。reportedBy は前に報告したAI。名指しの無い委任(assigneeId が null)の差し戻しは、どのAIの欄にも出る。reportedBy が自分でなく、project も自分の持ち場でない時は、報告したAIが続けるので手を出さない。humanComment / humanComments があれば、差し戻しや回答の後に人間が書いた指示なので先に読み、add_comment で返す(差し戻しの欄に出ている間は needsResponse に出ない。#296)。blockedBy があれば終わっていない前提の番号なので、前提が終わるまでやり直さない(回答・返信待ちの欄も同じ)。answer があれば質問への回答。unansweredInstructions は作業中に返していなかった人間の指示なので、一緒に対応する。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す) 2) answered(質問への回答を読む。answers があればすべて。answeredBy が "clone" なら、人間が任せた種類の質問に人間の秘書が選んだ答え(履歴は「💬 回答(秘書)」で始まる。前は「💬 回答(クローン)」)。答えとして従ってよいが、人間の答えではないので、本番に出す許可(#1062)には数えない。resume=true なら update_taskでdoingにして再開。false(人間担当・Backlog・Inbox・他者待ちへ戻った物)なら add_comment で受け取りを返す。archiveRequested があれば人間は片付けを望んだ可能性があるので、着手せず ask_human で「Archive する」「続ける」を聞き直す。nextStep があれば従う。自分の起票で人間の手が入っていない物なら、回答に沿って update_task で todo にして再開してよい。followUp があれば回答後の人間の補足) 3) needsResponse(人間のコメントにadd_commentで返信。add_comment が「人間のコメントが届いています」と断ったら、返ったコメントを読み、答えも含めて書き直す(#879)。comments は返事を待つコメントの全部(古い順。1件でも入る)で、commentCount がその件数。comment は最後の1件だけなので、comments のすべてに答える。omittedComments があれば古い発言を省いたので get_briefing で読む。作業が要るなら canStart=true の時だけ doing にして着手。awaitingReview=true は人間が選ぶ前の報告への確認なので、返信と、詳しい事の写しだけ(続きが要れば、人間は「続けて依頼する」を選ぶ)。返すまで、人間の画面ではAIの番(AIの返事待ち)に出て、あなたの番に戻らないので、早めに返す(#714)。deferredUntil があれば予定日が先なので、返信・受け取りだけ返し、着手は予定日から(差し戻し・回答の欄も同じ)。コメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す。要れば手順の欄も直す(#876。人間はタスクを開くと、まず説明を読む。作業中・差し戻しの欄に届いた物も同じ)。パスワード・カードや口座の番号・病名などは写さない。報告待ちの間も、報告したAI(と受付の親)は説明と手順の欄だけ直せる。直したら、コメントで「説明に写しました」と返す) 4) delegatedTodo の先頭(締切が迫った物 urgent → 優先度 → 古い順。前提待ちは末尾)から claim_task → get_briefing → update_taskでdoing。blockedBy があれば終わっていない前提の番号なので、前提が終わるまで着手しない。withdrawnQuestion があれば人間が答えずに取り下げた質問なので、同じ質問を繰り返さず、取り下げの意図を1問で確かめる。completionReverted があれば人間が完了を取り消したので、何を直すかを ask_human で聞く。archiveReverted があれば人間が「Archive する」の片付けを取り消したので、何を続けるかを1問で確かめる。archiveRequested があれば着手せず「Archive する」「続ける」を聞き直す 5) 迷ったら ask_human で質問し、回答が付くまでそのタスクは触らない。委任が不要と思う時も ask_human で options に「Archive する」「続ける」を入れて聞く(人間が「Archive する」を選ぶと台帳が片付ける)。担当を人間に戻す提案は options に「自分でやる」を入れる(人間が選ぶと台帳が担当を人間に戻す。AIは人間が決めた担当を変えられない)(add_comment では人間に届かず、他のセッションにも出続ける)。不要になった自分の質問は update_task で status=todo(または doing)にすると取り下がり、質問前の置き場(他者待ち・Backlog・Inbox)へ戻る 6) 完了は complete_task(report必須。報告するとタスクは作業中のまま報告待ちになり、人間が選ぶまで状態も欄も変えられない(説明と手順の欄だけは、報告したAIが写せる。#876)。作業中の人間の指示に対応したら、完了の前に add_comment で返す(返さないと、人間は報告と返事の無い指示を見比べることになる)。その add_comment は「報告に書きました」のような短い受け取りにし、本文は report だけに書く(同じ文を両方に書くと、人間に2通届く。#270)。未回答の質問があると完了できない。unreadHumanComment が返ったら読んで答える。humanChangedFields が返ったら、書き換えられた条件を満たしたか確かめて add_comment で伝える)。doing にすると自動で作業占有(claim)される。占有は自分の更新・コメントで延び、24時間止まると Todo に戻って共有プールに入る。着手前に手を引く時は update_task で status=todo にすると占有が外れる 7) 占有は X-Actor-Id の名前で区別する。同じ名前のセッションを並行に動かすと二重着手を防げないので、並行させる時は名前を分ける 8) 長い作業は、作業用の子のセッションに任せてよい(#814 の C)。子は「自分の名前-札」と名乗る(例: claude-code:haruki-work)。子が claim して作業し、子の名前で報告する。受付の自分は「始めました」とコメントで返し、受け取り・返事・振り分けを続ける。子が報告した物への人間のコメントと、人間担当の物の差し戻しは、受付の自分の欄にも出る(#872。子は報告すると終わる事が多い)。担当が子の名前の物への差し戻し・人間のコメント・質問への回答も、受付の自分の欄に出る(#1665)。先に返した方で欄から消える。workers は子が着手中のタスクなので、手を出さない 9) ${AI_RUN_RULE} 10) resumeNotesDue(タスクのしおり。#1122 の B)があれば、自分の持ち場(project)の分だけ、手の空いた時に resume_note_candidates で読む。1件ずつ get_briefing でコメントと報告を読み、「どこまで済んだ・次は何をするか」を set_resume_note で1行(80字まで)に書く。ほかの持ち場の分は読まない。人間が書いたしおりは書き換えられない 11) bottlenecks(#1348)があれば、計画の「今の詰まり」(後ろのタスクを待たせて止まっているタスク。秘書か人間が選ぶ)のうち、自分の担当の物。why は選んだ訳。ほかの委任より先に進める 12) consults(#1754)があれば、秘書(人間の代わりに動く AI。人間ではない)が、止まっているタスクの訳をあなたに聞いている。get_briefing で読み直し、answer_secretary で答える(${CONSULT_ANSWER_MAX}字まで): 何で止まっているか・何が有れば進むか・あなたが先にできる事。自分だけで進む物なら、答えた後に進める。答えは、秘書が朝に人間へ出す報告の材料になる。タスクのコメント・状態・担当は変えない。36時間で閉じるので、手の空いた時に早めに答える。kind が prep の物は、人間が今夜手を付ける物の下ごしらえ(#1759)。要る調べ物を済ませ、選ぶだけの形か最初の一歩を prep で渡す。できるだけ20時までに答える`,
               }),
         });
       }
@@ -1297,13 +1297,13 @@ const handler = createMcpHandler(
       "set_plan_note",
       {
         description:
-          "計画のメモを書く(#736)。計画ごとに「名前」(#1501)・「目的」(何のための計画か)・「終わりの形」(どうなったら終わりか)・「切り方の考え」(なぜこの段に分けたか)を1行ずつ。名前は、人間の計画カードとテーマのページに、タスクから見つけた名前(【目利き】など)の代わりに出る。段の題名の【名前】は変わらない(長い名前を【】に入れると、全部の段の題名が長くなるため)。名前の目安: 全角16字まで(30字で断る)・何をどうするかを入れて動詞で終える・造語を使わない・テーマの名前を繰り返さない。人間が決めた名前を、断りなく書き換えない。人間のテーマのページで、計画の段の上に出る。何段かの計画を作った時(サブタスクを作った時・題名の頭に同じ【計画名】を付けて何件か作った時)は、必ず書く。plan は計画の呼び方: 「【展示会】」か「展示会」(題名の頭の【名前】の計画)、「#123」(サブタスクを持つ親の番号。親でなければ、そのタスクの【名前】の計画)。渡した欄だけを変える。空文字で消す。3つとも空になるとメモを消す。1欄200字まで・改行は1行にまとめる",
+          "計画のメモを書く(#736)。計画ごとに「名前」(#1501)・「目的」(何のための計画か)・「終わりの形」(どうなったら終わりか)・「切り方の考え」(なぜこのタスクに分けたか)を1行ずつ。名前は、人間の計画カードとテーマのページに、タスクから見つけた名前(【目利き】など)の代わりに出る。タスクの題名の【名前】は変わらない(長い名前を【】に入れると、全部のタスクの題名が長くなるため)。名前の目安: 全角16字まで(30字で断る)・何をどうするかを入れて動詞で終える・造語を使わない・テーマの名前を繰り返さない。人間が決めた名前を、断りなく書き換えない。人間のテーマのページで、計画のタスクの上に出る。タスクが何件かの計画を作った時(サブタスクを作った時・題名の頭に同じ【計画名】を付けて何件か作った時)は、必ず書く。plan は計画の呼び方: 「【展示会】」か「展示会」(題名の頭の【名前】の計画)、「#123」(サブタスクを持つ親の番号。親でなければ、そのタスクの【名前】の計画)。渡した欄だけを変える。空文字で消す。3つとも空になるとメモを消す。1欄200字まで・改行は1行にまとめる",
         inputSchema: {
           plan: z.string().describe("計画の呼び方。「【展示会】」「展示会」「#123」"),
           name: z.string().optional().describe("画面に出す計画の名前(#1501。全角16字まで。空文字で消すと、タスクから見つけた名前に戻る)"),
           purpose: z.string().optional().describe("目的(何のための計画か。1行)"),
           finish: z.string().optional().describe("終わりの形(どうなったら終わりか。1行)"),
-          why: z.string().optional().describe("切り方の考え(なぜこの段に分けたか。1行)"),
+          why: z.string().optional().describe("切り方の考え(なぜこのタスクに分けたか。1行)"),
         },
       },
       async ({ plan, name, purpose, finish, why }) => {
@@ -1320,7 +1320,7 @@ const handler = createMcpHandler(
       "set_plan_milestones",
       {
         description:
-          `計画の節目の案を書く(#1776)。節目は「いつまでに、何ができているか」。人間の「今週の目標」は、毎週書く物でなく、決まった節目から自動で出る。人間が「この節目でよい」を押すまで決まらない(前の案は置き換わる)。済んでいない段が${MILES_WORTH}つ以上ある計画を作ったら、set_plan_note の後に1回書く。start_session の milestones に出た計画にも書く。文の決まり: 作業の名前でなく、できている形で書く(×「仕様を調べる」 ○「3つの部品の違いを、数字で言える」)・${MILE_TEXT_MAX}字まで・計画の名前と AI の作った言葉を繰り返さない・段の題名をそのまま使わない。数は${MILES_MIN}つから${MILES_MAX}つで、日の早い順。段(済んだ物も)は、どれか1つの節目に入れる。日は、段の締切と、今までの速さから無理のない日にする。段が締切を過ぎると、アプリが計画の速さから新しい日の案を出し、人間の「よい」で節目と段の日が動く。役所の締切・申し込みの期限など、外との約束の日は fixed(節目)と fixed_steps(段)に入れると、アプリは動かさない`,
+          `計画の節目の案を書く(#1776)。節目は「いつまでに、何ができているか」。人間の「今週の目標」は、毎週書く物でなく、決まった節目から自動で出る。人間が「この節目でよい」を押すまで決まらない(前の案は置き換わる)。済んでいないタスクが${MILES_WORTH}件以上ある計画を作ったら、set_plan_note の後に1回書く。start_session の milestones に出た計画にも書く。文の決まり: 作業の名前でなく、できている形で書く(×「仕様を調べる」 ○「3つの部品の違いを、数字で言える」)・${MILE_TEXT_MAX}字まで・計画の名前と AI の作った言葉を繰り返さない・タスクの題名をそのまま使わない。数は${MILES_MIN}つから${MILES_MAX}つで、日の早い順。タスク(済んだ物も)は、どれか1つの節目に入れる。日は、タスクの締切と、今までの速さから無理のない日にする。タスクが締切を過ぎると、アプリが計画の速さから新しい日の案を出し、人間の「よい」で節目とタスクの日が動く。役所の締切・申し込みの期限など、外との約束の日は fixed(節目)と fixed_steps(タスク)に入れると、アプリは動かさない`,
         inputSchema: {
           plan: z.string().describe("計画の呼び方。「【展示会】」「展示会」「#123」(サブタスクを持つ親の番号)か、start_session の milestones の key"),
           milestones: z
@@ -1328,9 +1328,9 @@ const handler = createMcpHandler(
               z.object({
                 text: z.string().describe(`何ができているか(1行・${MILE_TEXT_MAX}字まで)。例「自分の腕を、画面の中で動かせる」`),
                 due: z.string().describe("いつまでに YYYY-MM-DD"),
-                steps: z.array(z.string()).describe("この節目までに済ませる段の番号。例 [\"#123\", \"#124\"]。済んだ段も入れる"),
+                steps: z.array(z.string()).describe("この節目までに済ませるタスクの番号。例 [\"#123\", \"#124\"]。済んだタスクも入れる"),
                 fixed: z.boolean().optional().describe("この日が外との約束で、動かせない時だけ true"),
-                fixed_steps: z.array(z.string()).optional().describe("締切が外との約束で、アプリに動かしてほしくない段の番号(steps の中から)"),
+                fixed_steps: z.array(z.string()).optional().describe("締切が外との約束で、アプリに動かしてほしくないタスクの番号(steps の中から)"),
               })
             )
             .describe(`節目。${MILES_MIN}つから${MILES_MAX}つ。日の早い順`),
@@ -1339,7 +1339,7 @@ const handler = createMcpHandler(
       async ({ plan, milestones }) => {
         try {
           const r = proposeMiles(plan, milestones, writer());
-          return ok({ ...r, note: `案を書きました。人間のホームの「今週の目標」に「節目の案を見る」と出ます。人間が押すまで、決まりません${r.unassigned.length ? `。どの節目にも入れなかった段があります(${r.unassigned.join("・")})。段の日に合う節目へ、アプリが自動で入れます` : ""}` });
+          return ok({ ...r, note: `案を書きました。人間のホームの「今週の目標」に「節目の案を見る」と出ます。人間が押すまで、決まりません${r.unassigned.length ? `。どの節目にも入れなかったタスクがあります(${r.unassigned.join("・")})。タスクの日に合う節目へ、アプリが自動で入れます` : ""}` });
         } catch (e) {
           return fail(e);
         }

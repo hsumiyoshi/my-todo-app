@@ -129,7 +129,7 @@ test("段は終わりに足し、番号を付けると書き直し、drop で消
   const two = writePath({ path: p.id, steps: [step([t.seq!], { ask: "何色にするか" }), step([t.seq!], { no: 1, ask: "どの壁に置くか" })], ahead: [{ when: "1/12", what: "買う" }] }, DEV);
   assert.deepEqual(two.steps.map((s) => s.ask), ["どの壁に置くか", "何色にするか"]);
   assert.deepEqual(two.ahead.map((a) => a.what), ["買う"]);
-  for (const w of [{ steps: [step([t.seq!], { no: 3 })] }, { drop: [0] }, { drop: [3] }, { drop: [1, 2] }]) bad(() => writePath({ path: p.id, ...w }, BIZ), /段がありません|1つから/);
+  for (const w of [{ steps: [step([t.seq!], { no: 3 })] }, { drop: [0] }, { drop: [3] }, { drop: [1, 2] }]) bad(() => writePath({ path: p.id, ...w }, BIZ), /区切りがありません|1つから/);
   assert.equal(getPath(p.id)!.steps.length, 2);
   const one = writePath({ path: p.id, drop: [1], title: "棚の色の話" }, BIZ);
   assert.deepEqual([one.title, one.steps.map((s) => s.ask), one.ahead.length], ["棚の色の話", ["何色にするか"], 1]);
@@ -137,7 +137,7 @@ test("段は終わりに足し、番号を付けると書き直し、drop で消
   bad(() => writePath({ path: 999 }, BIZ), /道筋 999 がありません/);
   bad(() => writePath({ ...base([t.seq!]), purpose: "" }, BIZ), /目的/);
   const many = Array(L.steps).fill(step([t.seq!]));
-  bad(() => writePath({ path: p.id, steps: many }, BIZ), /20まで/);
+  bad(() => writePath({ path: p.id, steps: many }, BIZ), /20個まで/);
 });
 
 test("同じ話の道筋を、2本作らない", () => {
@@ -253,20 +253,20 @@ test("全部のタスクが済むと、「いまここ」を出さない", () =>
   assert.equal(getPath(999), null);
 });
 
-test("「この段が分からない」は、動いている AI のタスクに、人間のコメントとして届く", () => {
+test("「この話が分からない」は、動いている AI のタスクに、人間のコメントとして届く", () => {
   const [a, b, c] = [mk("棚を選ぶ"), mk("板を買う"), mk("壁を塗る", { assigneeType: "human", assigneeId: null })];
   const p = writePath(base([], { steps: [step([a.seq!, c.seq!]), step([b.seq!])] }), BIZ, EARLY);
   assert.deepEqual(askAboutStep(p.id, 1), { task: `#${a.seq}` }, "人間の担当のタスクには書かない");
   const row = getDb().get<{ actor: string; text: string }>(sql`SELECT actor, json_extract(detail, '$.text') AS text FROM activity_log WHERE task_id = ${a.id} AND action = 'comment'`)!;
   assert.equal(row.actor, "human");
-  assert.match(row.text, new RegExp(`1段目「どこに置くか」が分かりません.*path: ${p.id}・no: 1`));
+  assert.match(row.text, new RegExp(`1番目の話「どこに置くか」が分かりません.*path: ${p.id}・no: 1`));
   assert.equal(pathsDue(BIZ).length, 1, "道筋の知らせにも出る");
   updateTask(a.id, { status: "done" }, "human");
   assert.deepEqual(askAboutStep(p.id, 1), { task: `#${b.seq}` }, "段のタスクが済んでいれば、話の中の動いている物へ");
   updateTask(b.id, { status: "done" }, "human");
   assert.equal(askAboutStep(p.id, 1), null);
-  bad(() => askAboutStep(p.id, 3), /段がありません/);
-  bad(() => askAboutStep(999, 1), /段がありません/);
+  bad(() => askAboutStep(p.id, 3), /話がありません/);
+  bad(() => askAboutStep(999, 1), /話がありません/);
 });
 
 test("API は人間の画面だけ。無い物は404、間違った段は400、届く先が無ければ409", async () => {

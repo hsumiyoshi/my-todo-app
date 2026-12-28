@@ -145,10 +145,10 @@ export function refreshBottleneck(b: Bottleneck, plan: Pick<RunningPlan, "key" |
  */
 export function setBottleneck(planKey: unknown, taskId: unknown, now = new Date(), plans: RunningPlan[] = runningPlans()): Bottleneck {
   const plan = planOf(planKey, plans);
-  if (typeof taskId !== "string" || !taskId) throw new ValidationError("詰まりにする段(task)を送ってください");
+  if (typeof taskId !== "string" || !taskId) throw new ValidationError("詰まりにするタスク(task)を送ってください");
   const step = plan.steps.find((s) => s.id === taskId);
-  if (!step) throw new ValidationError("その計画の段ではありません");
-  if (step.status === "done" || step.status === "archived") throw new ValidationError("済んだ段は、詰まりにできません");
+  if (!step) throw new ValidationError("その計画のタスクではありません");
+  if (step.status === "done" || step.status === "archived") throw new ValidationError("済んだタスクは、詰まりにできません");
   return getDb().transaction(() => {
     const rows = activeRowsOfPlan(plan);
     // 人間がもう決めてある段なら、そのまま(キーと名前だけ今の値に直す)

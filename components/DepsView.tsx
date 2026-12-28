@@ -735,7 +735,7 @@ export default function DepsView() {
                   );
                 })}
                 {r.rest.length > 0 && (
-                  <div className="deps-region-rest" aria-label={`${name} の、矢印の無い段`}>
+                  <div className="deps-region-rest" aria-label={`${name} の、矢印の無いタスク`}>
                     <div className="deps-region-rest-title">矢印なし {r.rest.length}件</div>
                     <div className="deps-singles-grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${S.w}px, 1fr))` }}>
                       {r.rest.map((n) => card(n, undefined, shown(n)))}

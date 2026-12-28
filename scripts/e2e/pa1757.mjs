@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 // - 30秒で読む欄を押すと、その段へ動く。今読んでいる段の番号が変わる(スマホと、右の欄が出ている PC は上、もっと広い画面は左に留まる)
 // - 案には「何の事か」と訳が出る。訳の無い物は「訳は残っていません」。あなたの言葉と元のタスクは、押すと出る
 // - あなたが答えると「まだ入っていない答え」の数が出て、担当の AI に知らせる
-// - 「この段が分からない」で、担当の AI に書き直しを頼める
+// - 「この話が分からない」で、担当の AI に書き直しを頼める
 // - スマホの幅(320・390)と暗い画面で、横にはみ出さない。押す所は高さ44px以上
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -166,7 +166,7 @@ try {
       await more.locator(".map-leaf").tap();
       await p.locator(".task-modal .title-input").waitFor({ timeout: 10_000 });
       const link = p.locator(".task-modal .path-links a");
-      check("元のタスクが開き、そこにも道筋のリンクがある", (await link.innerText()).includes("3段のうち3段目"), await link.innerText().catch(() => ""));
+      check("元のタスクが開き、そこにも道筋のリンクがある", (await link.innerText()).includes("話の区切り3個のうち3番目"), await link.innerText().catch(() => ""));
       await p.locator(".task-modal .modal-close").tap();
       await p.locator(".task-modal").waitFor({ state: "detached", timeout: 10_000 });
       const aside = p.locator("#step-1 .path-more", { hasText: "別の話" });
@@ -175,7 +175,7 @@ try {
       await p.locator("#step-2 .path-ask").tap();
       await p.locator("#step-2 .path-ask", { hasText: "書き直しを頼みました" }).waitFor({ timeout: 10_000 });
       const log = (await human("GET", `/api/tasks/${kind.id}`)).activity.filter((a) => a.actor === "human" && a.action === "comment").map((a) => JSON.stringify(a.detail));
-      check("「この段が分からない」が、担当の AI のタスクに届く", log.some((d) => d.includes("2段目「どの壁に置くか」が分かりません")), log.join(" | "));
+      check("「この話が分からない」が、担当の AI のタスクに届く", log.some((d) => d.includes("2番目の話「どの壁に置くか」が分かりません")), log.join(" | "));
     }
     await p.context().close();
   }

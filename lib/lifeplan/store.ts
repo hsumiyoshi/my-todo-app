@@ -180,7 +180,7 @@ export function cleanMoney(raw: unknown): MoneySettings {
     if (!PERSON_KEY.test(k) || !v || typeof v !== "object") throw new LifeplanInputError("学校の人の指定が読めません");
     const sv: Partial<Record<Stage, SchoolKind>> = {};
     for (const [stage, kind] of Object.entries(v as Record<string, unknown>)) {
-      if (!(STAGES as readonly string[]).includes(stage) || !(SCHOOL_KINDS as readonly unknown[]).includes(kind)) throw new LifeplanInputError("学校の段は 公立・私立・行かない から選んでください");
+      if (!(STAGES as readonly string[]).includes(stage) || !(SCHOOL_KINDS as readonly unknown[]).includes(kind)) throw new LifeplanInputError("学校は 公立・私立・行かない から選んでください");
       sv[stage as Stage] = kind as SchoolKind;
     }
     out.schools[k] = sv;

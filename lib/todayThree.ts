@@ -109,7 +109,7 @@ export function linksGoal(t: Pick<ThreeTask, "id" | "title">, goals: Goal[]): Go
 }
 
 /** 計画の次の段の理由(#878)。走っている計画の次の段で、前提が済み、自分が今すぐ始められる物 */
-export const PLAN_NEXT_REASON = "計画の次の段";
+export const PLAN_NEXT_REASON = "計画の次のタスク";
 /** 今の詰まり(#1348)の理由。人間が計画ごとに決めた、先に解く段。案のいちばん先に置く */
 export const BOTTLENECK_REASON = "今の詰まり";
 

@@ -62,7 +62,7 @@ export async function sendMiles<T>(body: unknown): Promise<T | null> {
 export async function undoMiles(answer: number) {
   const r = await sendMiles<{ kept: number }>({ undo: { answer } });
   if (!r) return;
-  showToast({ id: MILES_TOAST, text: r.kept ? `元に戻しました。その後に動かした${r.kept}段は、そのままです` : "元に戻しました" });
+  showToast({ id: MILES_TOAST, text: r.kept ? `元に戻しました。その後に動かしたタスク${r.kept}件は、そのままです` : "元に戻しました" });
   reloadAll();
 }
 
@@ -95,7 +95,7 @@ export function WhyBox({ answer, label, onClose }: { answer: number; label: stri
 /** 段の数だけ区切った棒。済んだ段を塗る */
 export function MileBar({ total, done }: { total: number; done: number }) {
   return (
-    <span className="mile-bar" role="img" aria-label={`${total}段のうち${done}段が済み`}>
+    <span className="mile-bar" role="img" aria-label={`タスク${total}件のうち${done}件が済み`}>
       {Array.from({ length: total }, (_, i) => (
         <i key={i} className={i < done ? "done" : ""} />
       ))}
@@ -115,7 +115,7 @@ export function AskBox({ plan, ask, today, hold }: { plan: string; ask: MileAsk;
     setBusy(false);
     if (!r) return reloadAll();
     if (ok) {
-      showToast({ id: MILES_TOAST, text: ask.moves.length ? "節目と段の日を動かしました" : "段の日を置き直しました", action: { label: "元に戻す", run: () => void undoMiles(r.answer) } });
+      showToast({ id: MILES_TOAST, text: ask.moves.length ? "節目とタスクの日を動かしました" : "タスクの日を置き直しました", action: { label: "元に戻す", run: () => void undoMiles(r.answer) } });
       reloadAll();
       return;
     }
@@ -169,7 +169,7 @@ function Goal({ w }: { w: WeekPlan }) {
           {MILE_NO[m.no]} {m.text}
         </p>
         <p className="mile-meta">
-          {md(m.due)} まで ・ {m.total}段のうち{m.done}段が済み
+          {md(m.due)} まで ・ タスク{m.total}件のうち{m.done}件が済み
           {w.week !== "hit" && "。今週に当たる節目はありません"}
         </p>
         <MileBar total={m.total} done={m.done} />
@@ -187,15 +187,15 @@ function Goal({ w }: { w: WeekPlan }) {
       <>
         <p className="mile-goal">{w.end.text}</p>
         <p className="mile-meta">
-          {w.end.due ? `${md(w.end.due)} まで ・ ` : ""}残り{w.end.left}段
+          {w.end.due ? `${md(w.end.due)} まで ・ ` : ""}残りのタスク{w.end.left}件
         </p>
       </>
     );
   const shown = all ? w.steps : w.steps.slice(0, STEPS_SHOWN);
   return (
     <>
-      <p className="mile-goal">{w.steps.length ? `今週の段が${w.steps.length}つ` : "今週の日付が付いた段は、ありません"}</p>
-      <p className="mile-meta">{w.steps.length ? "節目がまだ無いので、段の予定日から仮に出しています" : "節目もまだありません"}</p>
+      <p className="mile-goal">{w.steps.length ? `今週のタスク${w.steps.length}件` : "今週の日付が付いたタスクは、ありません"}</p>
+      <p className="mile-meta">{w.steps.length ? "節目がまだ無いので、タスクの予定日から仮に出しています" : "節目もまだありません"}</p>
       {w.steps.length > 0 && (
         <ul className="mile-steps">
           {shown.map((s) => (
@@ -230,9 +230,9 @@ function DraftButton({ k }: { k: string }) {
 /** 計画の名前。押すと、今の1件と段の一覧が開く(#1524 の計画のカードと同じ中身) */
 function PlanName({ w, plan, open, onToggle }: { w: WeekPlan; plan?: RunningPlan; open: boolean; onToggle: () => void }) {
   // 名前を付けた計画は、段の題名での呼び方を説明に添える(#1501)
-  const orig = plan?.name ? `(段の題名では ${plan.kind === "label" ? `【${plan.title}】` : plan.title})` : "";
+  const orig = plan?.name ? `(タスクの題名では ${plan.kind === "label" ? `【${plan.title}】` : plan.title})` : "";
   return plan ? (
-    <button type="button" className="mile-plan-name" aria-expanded={open} title={`段の一覧を開く${orig}`} onClick={onToggle}>
+    <button type="button" className="mile-plan-name" aria-expanded={open} title={`タスクの一覧を開く${orig}`} onClick={onToggle}>
       <span aria-hidden="true">{open ? "▾" : "▸"}</span> {w.name}
     </button>
   ) : (

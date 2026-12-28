@@ -102,7 +102,7 @@ export function ParentRef({ task }: { task: ApiTask }) {
   if (task.parentSeq == null) return null;
   const pos = task.parentTotal ? ` ${task.parentStep}/${task.parentTotal}` : "";
   return (
-    <span className="parent-ref" title={`計画 #${task.parentSeq} ${task.parentTitle ?? ""}${pos ? ` の${task.parentStep}段目(全${task.parentTotal}段)` : ""}`}>
+    <span className="parent-ref" title={`計画 #${task.parentSeq} ${task.parentTitle ?? ""}${pos ? ` の${task.parentStep}番目(全${task.parentTotal}件)` : ""}`}>
       {" "}↳ <span className="parent-ref-title">{task.parentTitle ?? `#${task.parentSeq}`}</span>
       {pos}
     </span>

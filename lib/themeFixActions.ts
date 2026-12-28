@@ -21,7 +21,7 @@ const nowIso = () => new Date().toISOString();
 
 function planByKey(key: string): RunningPlan {
   const plan = runningPlans().find((p) => p.key === key);
-  if (!plan) throw new ValidationError("その計画は見つかりません(済んだか、段が1つになった計画は、直せません)");
+  if (!plan) throw new ValidationError("その計画は見つかりません(済んだか、タスクが1件になった計画は、直せません)");
   return plan;
 }
 
@@ -107,7 +107,7 @@ export function leavePlan(taskId: string, planKey: string): ThemeFixes {
   const task = getTask(taskId);
   if (!task) throw new ValidationError("そのタスクはありません");
   const plan = planByKey(planKey);
-  if (!plan.steps.some((s) => s.id === taskId)) throw new ValidationError("そのタスクは、その計画の段ではありません");
+  if (!plan.steps.some((s) => s.id === taskId)) throw new ValidationError("そのタスクは、その計画のタスクではありません");
   if (plan.kind === "deps") throw new ValidationError("前提のつながりの計画からは、ここから外せません(前提の欄で外します)");
   if (plan.kind === "label" && planLabel(task.title) !== plan.title) throw new ValidationError("題名の頭に、その計画の【名前】がありません");
   const theme = shownTheme(taskId, planKey);

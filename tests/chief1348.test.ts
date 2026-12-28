@@ -213,7 +213,7 @@ test("詰まりを決める・外すのは人間だけ(AI の鍵は 403)。決�
     assert.equal((await post({ action: "clear", plan: p.key })).status, 400, "前の言葉は受けない");
     assert.equal((await post({ action: "nope", plan: p.key })).status, 400);
   });
-  throwsWith(() => setBottleneck(p.key, "無いタスク"), /計画の段ではありません/);
+  throwsWith(() => setBottleneck(p.key, "無いタスク"), /計画のタスクではありません/);
 });
 
 test("解けたか: 詰まりのタスクが済んだ・片付いたら resolved にし、7日の間「解けました」と出す", () => {

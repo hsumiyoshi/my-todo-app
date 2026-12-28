@@ -43,7 +43,7 @@ function DraftCard({ plan, onDone }: { plan: PlanMiles; onDone: () => void }) {
               {MILE_NO[m.no]} {m.text}
             </p>
             <p className="mile-meta">
-              {md(m.due)} まで ・ {m.total}段{m.done > 0 ? `(${m.done}段は済み)` : ""}
+              {md(m.due)} まで ・ タスク{m.total}件{m.done > 0 ? `(${m.done}件は済み)` : ""}
               {m.fixed && " ・ 外との約束の日"}
             </p>
             {m.left.length > 0 && <p className="mile-note">残り: {m.left.join("・")}</p>}
@@ -109,7 +109,7 @@ function Schedule({ plan, today }: { plan: PlanMiles; today: string }) {
             </p>
             <Track m={m} seg={segOf(miles, i, start)} pct={pct} today={today} />
             <p className="mile-meta">
-              {m.finished ? `済み ${m.doneOn ? mdFrom(m.doneOn, today) : ""}` : `${mdFrom(m.due, today)} まで`} ・ {m.total}段のうち{m.done}段
+              {m.finished ? `済み ${m.doneOn ? mdFrom(m.doneOn, today) : ""}` : `${mdFrom(m.due, today)} まで`} ・ タスク{m.total}件のうち{m.done}件
               {m.fixed && " ・ 外との約束の日(アプリは動かしません)"}
             </p>
             {!m.finished && m.firstDue !== m.due && (

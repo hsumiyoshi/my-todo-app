@@ -99,7 +99,7 @@ function Step({ s, no, path, last }: { s: PathStepBody; no: number; path: PathVi
       const j = (await res.json().catch(() => ({}))) as { task?: string; error?: string };
       if (!res.ok) throw new Error(j.error ?? "送れませんでした。接続を確かめてください");
       setAsked("sent");
-      showToast({ text: `${j.task} の担当の AI に、${no}段目の書き直しを頼みました` });
+      showToast({ text: `${j.task} の担当の AI に、${no}番目の話の書き直しを頼みました` });
     } catch (e) {
       setAsked("no");
       showToast({ text: e instanceof Error && e.message ? e.message : "送れませんでした", tone: "error" });
@@ -182,7 +182,7 @@ function Step({ s, no, path, last }: { s: PathStepBody; no: number; path: PathVi
         </details>
       )}
       <button type="button" className="link-btn path-ask" disabled={asked !== "no"} onClick={() => void ask()}>
-        {asked === "sent" ? "書き直しを頼みました" : asked === "sending" ? "頼んでいます…" : "この段が分からない(AI に書き直しを頼む)"}
+        {asked === "sent" ? "書き直しを頼みました" : asked === "sending" ? "頼んでいます…" : "この話が分からない(AI に書き直しを頼む)"}
       </button>
       {!last && s.next && (
         <p className="path-next">
@@ -352,7 +352,7 @@ export function PathLinks({ paths, onGo }: { paths: readonly PathLink[]; onGo?: 
             }}
           >
             <span className="path-links-label">
-              ここまでの道筋を読む({p.no ? `${p.steps}段のうち${p.no}段目` : `${p.steps}段`})
+              ここまでの道筋を読む({p.no ? `話の区切り${p.steps}個のうち${p.no}番目` : `話の区切り${p.steps}個`})
             </span>
             <span>{p.title}</span>
           </Link>

@@ -506,7 +506,7 @@ function Hidden({ view, over, act }: { view: EveningView; over: EveningItemView[
           ))}
         </ul>
       </Fold>
-      <Fold label="前の段が済むと始められる" n={view.next.length}>
+      <Fold label="前のタスクが済むと始められる" n={view.next.length}>
         <ul>
           {view.next.map((r) => (
             <li key={r.taskId}>

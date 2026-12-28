@@ -120,7 +120,7 @@ test("AI の読む計画の一覧: 名前があれば名前で呼び、段の題
   setPlanNote("label:NM1501 目利き", { name: "腕の部品の良し悪しを見分ける" }, "human");
   setPlanNote(parent.id, { name: "子どもの絵の館を家族で試す" }, "human");
   const text = getPlans();
-  assert.ok(text.includes("計画「腕の部品の良し悪しを見分ける」(段の題名では 【NM1501 目利き】)(0/2 段が済み)"), text);
-  assert.ok(text.includes("計画「子どもの絵の館を家族で試す」(段の題名では 「NM1501 絵の館」)"), text);
-  assert.ok(text.includes("計画「NM1501 古い」(0/2 段が済み)"), "名前の無い計画は前のまま");
+  assert.ok(text.includes("計画「腕の部品の良し悪しを見分ける」(タスクの題名では 【NM1501 目利き】)(タスク2件のうち0件が済み)"), text);
+  assert.ok(text.includes("計画「子どもの絵の館を家族で試す」(タスクの題名では 「NM1501 絵の館」)"), text);
+  assert.ok(text.includes("計画「NM1501 古い」(タスク2件のうち0件が済み)"), "名前の無い計画は前のまま");
 });

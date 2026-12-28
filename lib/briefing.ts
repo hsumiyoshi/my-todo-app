@@ -35,12 +35,12 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
   // 今の詰まり(#1348・#1754)。秘書か人間が計画ごとに選んだ、先に解く段
   resolveFinished();
   const neck = bottleneckOfTask(id);
-  if (neck) md += `> このタスクは、計画「${neck.planTitle}」の今の詰まりです(${neck.setBy === "chief" ? "秘書が選んだ" : "人間が決めた"}${neck.why ? `。${neck.why}` : ""})。計画の中で、先に進める段です\n\n`;
+  if (neck) md += `> このタスクは、計画「${neck.planTitle}」の今の詰まりです(${neck.setBy === "chief" ? "秘書が選んだ" : "人間が決めた"}${neck.why ? `。${neck.why}` : ""})。計画の中で、先に進めるタスクです\n\n`;
   // 計画の節目(#1776)。この段が、いつまでの何のためにあるか
   const mile = mileOfTask(id);
-  if (mile) md += `> このタスクは、計画の節目「${mile}」の段です。間に合わないと分かったら、日を黙って動かさず、コメントで知らせてください\n\n`;
+  if (mile) md += `> このタスクは、計画の節目「${mile}」に入るタスクです。間に合わないと分かったら、日を黙って動かさず、コメントで知らせてください\n\n`;
   // この話の道筋(#1757)。やめた案と訳が残っているので、同じ検討をやり直す前に読む
-  for (const l of pathsOfTask(task.seq)) md += `> この話には、道筋「${l.title}」があります(get_path の path: ${l.id})。やめた案と訳が書いてあります。人間の答えで話が進んだら、write_path で段を足してください\n\n`;
+  for (const l of pathsOfTask(task.seq)) md += `> この話には、道筋「${l.title}」があります(get_path の path: ${l.id})。やめた案と訳が書いてあります。人間の答えで話が進んだら、write_path で話の区切りを足してください\n\n`;
   // 今日やる(#1477)と今日の現況(#1531)。人間が今日手を付けると決めたタスク
   const today = todayForAi(task, todayKey());
   if (today) {

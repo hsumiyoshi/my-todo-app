@@ -83,7 +83,7 @@ function section(s: Stalled, now: Date): string {
     `- 止まっている印(アプリが数えた): ${s.line}`,
     `- 状態: ${STATUS_LABEL_JA[t.status] ?? t.status} / 担当: ${t.assigneeType === "ai" ? "AI" : "人間"} / 次に動くのは: 人間`,
     ...(t.scheduledDate || t.dueDate ? [`- 日付: ${[t.scheduledDate ? `予定日 ${t.scheduledDate}` : "", t.dueDate ? `締切 ${t.dueDate}` : ""].filter(Boolean).join(" / ")}`] : []),
-    ...(s.plan ? [`- 計画: ${clip(flat(s.plan.title), 60)}(${s.plan.done}/${s.plan.total}段)`] : []),
+    ...(s.plan ? [`- 計画: ${clip(flat(s.plan.title), 60)}(タスク${s.plan.total}件のうち${s.plan.done}件が済み)`] : []),
     ...(t.purpose ? [`- 目的: ${t.purpose}`] : []),
     ...(familyMatter(t) ? ["- 家族と決める事。家族への連絡は、人間がする"] : []),
     ...(s.progress.materials ? [`- 最後に進んだ後に、AI が材料を${s.progress.materials}回足した`] : []),

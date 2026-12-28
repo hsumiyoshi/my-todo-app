@@ -20,7 +20,7 @@ const idea = z.object({
   back: z.string().optional().describe(`fate が rest の時だけ。いつ・何があったら戻すか(${L.back}字まで)`),
 });
 const step = z.object({
-  no: z.number().int().optional().describe("書き直す段の番号。無ければ、終わりに足す"),
+  no: z.number().int().optional().describe("書き直す区切りの番号。無ければ、終わりに足す"),
   line: z.string().describe(`「30秒で読む」の1行(${L.line}字まで)。上から順に読むと、話の流れになる言葉`),
   ask: z.string().describe(`その時の問い(${L.ask}字まで)。例「どの壁に置くか」`),
   from: z.string().describe("始まった日 YYYY-MM-DD"),
@@ -28,7 +28,7 @@ const step = z.object({
   story: z.array(z.string()).describe(`何に困っていたか。1つが1段落(${L.story}字まで)・${L.stories}つまで`),
   ideas: z.array(idea).optional().describe(`考えた案(${L.ideas}件まで)。やめた案も残す`),
   decided: z.string().optional().describe(`決めた事(${L.decided}字まで)`),
-  next: z.string().optional().describe(`だから、次は(${L.next}字まで)。次の段の問いへつながる文`),
+  next: z.string().optional().describe(`だから、次は(${L.next}字まで)。次の区切りの問いへつながる文`),
   tasks: z.array(z.union([z.number(), z.string()])).describe(`元のタスクの番号(${L.seqs}件まで)`),
   said: z
     .array(z.object({ task: z.union([z.number(), z.string()]), text: z.string() }))
@@ -42,14 +42,14 @@ const step = z.object({
 
 const HOW =
   "人間は、これを読んで「なぜ今これをやっているか」を思い出す。短い言葉を並べただけの物は、何の事か分からず使えなかった。" +
-  "守る事: (1) 初めて読む人にも分かる、短い文で書く (2) 出てくる物には必ず「何の事か」を付ける (3) 記録に無い訳を作らない (4) 段は、問いが変わった所で分ける。返事1つごとに分けない。";
+  "守る事: (1) 初めて読む人にも分かる、短い文で書く (2) 出てくる物には必ず「何の事か」を付ける (3) 記録に無い訳を作らない (4) 話の区切りは、問いが変わった所で分ける。返事1つごとに分けない。";
 
 export function registerPathTools(server: McpServer, ctx: { writer: () => string }) {
   server.registerTool(
     "get_path",
     {
       description:
-        "道筋(#1757)を読む。目的から今までの考えの流れを、段(何に困っていたか → 考えた案と訳 → 決めた事 → だから次は)で並べた話。やめた案と訳も残っているので、同じ検討をやり直す前に読む。path(道筋の番号)か task(タスクの番号)のどちらかを渡す",
+        "道筋(#1757)を読む。目的から今までの考えの流れを、話の区切り(何に困っていたか → 考えた案と訳 → 決めた事 → だから次は)で並べた話。やめた案と訳も残っているので、同じ検討をやり直す前に読む。path(道筋の番号)か task(タスクの番号)のどちらかを渡す",
       inputSchema: { path: z.number().int().optional(), task: z.union([z.number(), z.string()]).optional() },
     },
     async ({ path, task }) => {
@@ -72,15 +72,15 @@ export function registerPathTools(server: McpServer, ctx: { writer: () => string
     {
       description:
         `道筋(#1757)を書く・足す。${HOW}` +
-        "新しく作る時は path を付けず、title・purpose・steps を渡す。人間の答えで話が進んだら、path と、足す段(steps に1つ)と、この先(ahead)を渡す。" +
-        "答えを見たが足す段が無い時は、path だけを渡す(見直した印になり、start_session の paths から消える)。" +
-        "前の段は、間違いを直す時と、人間に「分からない」と言われた時だけ書き直す(no を付ける)。後から決まった事で、前の段の案の fate を変えない(その時どう考えたかを残す)",
+        "新しく作る時は path を付けず、title・purpose・steps を渡す。人間の答えで話が進んだら、path と、足す区切り(steps に1つ)と、この先(ahead)を渡す。" +
+        "答えを見たが足す区切りが無い時は、path だけを渡す(見直した印になり、start_session の paths から消える)。" +
+        "前の区切りは、間違いを直す時と、人間に「分からない」と言われた時だけ書き直す(no を付ける)。後から決まった事で、前の区切りの案の fate を変えない(その時どう考えたかを残す)",
       inputSchema: {
         path: z.number().int().optional().describe("直す道筋の番号。無ければ、新しく作る"),
         title: z.string().optional().describe(`題名(${L.title}字まで)。例「なぜ今、浅い棚を2つから選んでいるのか」`),
         purpose: z.string().optional().describe(`この話の目的(${L.purpose}字まで)。画面の一番上に出る`),
-        steps: z.array(step).optional().describe(`段。全部で${L.steps}まで。古い順`),
-        drop: z.array(z.number().int()).optional().describe("消す段の番号(重なった段をまとめた時)"),
+        steps: z.array(step).optional().describe(`話の区切り。全部で${L.steps}個まで。古い順`),
+        drop: z.array(z.number().int()).optional().describe("消す区切りの番号(重なった区切りをまとめた時)"),
         ahead: z
           .array(z.object({ when: z.string(), what: z.string(), detail: z.string().optional() }))
           .optional()
