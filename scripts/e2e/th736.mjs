@@ -78,12 +78,14 @@ try {
   const bad = await mcp("set_plan_note", { plan: `#${single.seq}`, purpose: "x" });
   check("mcp: a plain task is not a plan", /サブタスクを持つ親でも/.test(bad.error ?? ""), bad.error);
 
-  // 1. 左のメニューの「頭の地図」(#1744。前は「テーマ」)から一覧へ。テーマごとのカード
+  // 1. 左のメニューの「頭の地図」(#1744。前は「テーマ」)は、窓で開く(#1757。詳しくは mw1757)。テーマごとのカードは、一覧のページで確かめる
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(`${B}/`);
   await p.locator(".sidebar a.nav-item", { hasText: "頭の地図" }).click();
-  await p.waitForURL(/\/themes$/, { timeout: 10_000 });
+  await p.locator(".map-window").waitFor({ timeout: 10_000 });
+  check("menu: 頭の地図 opens as a window over the same page", new URL(p.url()).pathname === "/", p.url());
+  await p.goto(`${B}/themes`);
   const robotCard = p.locator(".theme-card", { hasText: "TH736ロボ" });
   await robotCard.waitFor({ timeout: 10_000 });
   check("list: the menu entry is marked active", (await p.locator(".sidebar a.nav-item.active", { hasText: "頭の地図" }).count()) === 1);
