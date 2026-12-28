@@ -52,7 +52,7 @@ try {
     await p.locator(".goals-card").first().waitFor({ timeout: 10_000 });
     await p.waitForTimeout(800);
     // AI画面では、今週の目標は1行の文だけ(#1776。前は週の始めに選ぶ欄があり、開くと約250pxで列を押し出した)
-    check(`${name}: this week's goal is one line of text on the AI screen`, /^(今週: |今週の段が|今週に当たる節目はありません)/.test((await p.locator(".today-three .three-yesterday").textContent()) ?? "") && (await p.locator(".goals-card .mile-week").count()) === 0);
+    check(`${name}: this week's goal is one line of text on the AI screen`, /^(今週: |今週のタスク\d|今週に当たる節目はありません)/.test((await p.locator(".today-three .three-yesterday").textContent()) ?? "") && (await p.locator(".goals-card .mile-week").count()) === 0);
     const measure = () =>
       p.evaluate(() => {
         const cols = [...document.querySelectorAll(".ai-col")].map((c) => {

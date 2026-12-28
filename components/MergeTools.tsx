@@ -178,7 +178,7 @@ function MergeDialog({ selected, onClose, onDone }: { selected: ApiTask[]; onClo
           </>
         ) : (
           <>
-            <p className="merge-note">選んだ物を、計画の段(子タスク)にします。どのタスクも残ります。</p>
+            <p className="merge-note">選んだ物を、計画の中のタスク(子タスク)にします。どのタスクも残ります。</p>
             <ul className="merge-list">
               <li>
                 <label>

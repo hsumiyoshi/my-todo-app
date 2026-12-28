@@ -47,7 +47,7 @@ const GET_COMMENTS = {
 const GET_PLANS = {
   name: "get_plans",
   description:
-    "走っている計画(親子のタスク・題名の頭の【名前】・前提でつながったタスク)を読む。計画ごとに、済んだ段の数・次の段・止まっている段と、計画のメモ(目的・終わりの形・切り方の考え)を返す。",
+    "走っている計画(親子のタスク・題名の頭の【名前】・前提でつながったタスク)を読む。計画ごとに、済んだタスクの数・次のタスク・止まっているタスクと、計画のメモ(目的・終わりの形・切り方の考え)を返す。",
   strict: true,
   input_schema: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
 };
@@ -406,13 +406,13 @@ export function getPlans(): string {
   const out = plans.slice(0, 40).map((p) => {
     const n = notes.get(p.key);
     // 人間・AI が付けた名前(#1501)があれば、その名前で呼ぶ。段の題名での呼び方も添える(段の題名は変えないため)
-    const head = n?.name ? `計画「${n.name}」(段の題名では ${p.kind === "label" ? `【${p.title}】` : `「${p.title}」`})` : `計画「${p.title}」`;
-    const lines = [`${head}(${p.done}/${p.total} 段が済み${p.dueDate ? `・締切 ${p.dueDate}` : ""})`];
+    const head = n?.name ? `計画「${n.name}」(タスクの題名では ${p.kind === "label" ? `【${p.title}】` : `「${p.title}」`})` : `計画「${p.title}」`;
+    const lines = [`${head}(タスク${p.total}件のうち${p.done}件が済み${p.dueDate ? `・締切 ${p.dueDate}` : ""})`];
     if (n?.purpose) lines.push(`  目的: ${clip(n.purpose, 200)}`);
     if (n?.finish) lines.push(`  終わりの形: ${clip(n.finish, 200)}`);
     if (n?.why) lines.push(`  切り方の考え: ${clip(n.why, 200)}`);
-    if (p.next) lines.push(`  次の段: ${step(p.next)}`);
-    if (p.stuck.length) lines.push(`  止まっている段: ${p.stuck.map(step).join("、")}`);
+    if (p.next) lines.push(`  次のタスク: ${step(p.next)}`);
+    if (p.stuck.length) lines.push(`  止まっているタスク: ${p.stuck.map(step).join("、")}`);
     if (p.lastMovedAt) lines.push(`  最後に動いた: ${nowLabel(new Date(p.lastMovedAt))}`);
     return lines.join("\n");
   });

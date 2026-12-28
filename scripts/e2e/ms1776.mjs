@@ -108,7 +108,7 @@ try {
   check("1. 見出しに「計画から自動で出ています」", (await text(card.locator(".goals-head"))).includes("計画から自動で出ています"));
   check("1. 毎週えらぶ欄・書く欄は無い", (await p.locator(".three-week, .goals-card input").count()) === 0);
   const s0 = row(p, shelf.key);
-  check("1. 節目の無い計画は、今週の段を仮に出す", (await text(s0)).includes("節目がまだ無いので、段の予定日から仮に出しています"), await text(s0));
+  check("1. 節目の無い計画は、今週の段を仮に出す", (await text(s0)).includes("節目がまだ無いので、タスクの予定日から仮に出しています"), await text(s0));
   await p.locator(".goals-card").screenshot({ path: `${SP}/ms1776-before.png` });
   await s0.locator(".mile-draft").click();
   const win = p.locator(".miles-body");
@@ -127,9 +127,9 @@ try {
   const s1 = row(p, shelf.key);
   await s1.locator(".mile-goal", { hasText: "② 棚が立ち、物を置ける" }).waitFor({ timeout: 10_000 });
   const t1 = await text(s1);
-  check("2. 節目の文・締切・段の数・その次", t1.includes(`${md(D(0))} まで ・ 2段のうち0段が済み`) && t1.includes(`その次: ③ ${md(D(20))}`), t1);
+  check("2. 節目の文・締切・段の数・その次", t1.includes(`${md(D(0))} まで ・ タスク2件のうち0件が済み`) && t1.includes(`その次: ③ ${md(D(20))}`), t1);
   check("2. 棒は段の数だけ区切る", (await s1.locator(".mile-bar i").count()) === 2);
-  check("2. 遅れている訳と、日を直す案", t1.includes("2段のうち1段が、締切を1日過ぎています") && t1.includes(`②の日を、${md(D(0))} から ${md(D(12))} に動かしますか`) && t1.includes("1段に約6日"), t1);
+  check("2. 遅れている訳と、日を直す案", t1.includes("タスク2件のうち1件が、締切を1日過ぎています") && t1.includes(`②の日を、${md(D(0))} から ${md(D(12))} に動かしますか`) && t1.includes("タスク1件に約6日"), t1);
   check("2. 外との約束でない後ろの節目も動く事を書く", t1.includes(`③は ${md(D(24))} になります`), t1);
 
   // 3. 上に3つまで。残りはたたむ
@@ -138,7 +138,7 @@ try {
   check("3. 上に出す計画は3つまで", top === 3, String(top));
   const folds = (await card.locator(".mile-fold").allTextContents()).map((t) => t.replace(/\s+/g, " "));
   check("3. 残りの計画と、計画に入っていない今週の物は、1行にたたむ", folds.some((f) => /今週は動かない計画 \d+つ/.test(f)) && folds.some((f) => /計画に入っていない今週の物: あなた\d+件・AI \d+件/.test(f)), JSON.stringify(folds));
-  check("3. 段が5つの計画は、2つと「ほか3つ」", (await text(g)).includes("今週の段が5つ") && (await g.locator(".mile-steps li").count()) === 3 && (await text(g)).includes("ほか3つ"), await text(g));
+  check("3. 段が5つの計画は、2つと「ほか3つ」", (await text(g)).includes("今週のタスク5件") && (await g.locator(".mile-steps li").count()) === 3 && (await text(g)).includes("ほか3つ"), await text(g));
   await g.getByRole("button", { name: "ほか3つ" }).click();
   check("3. 押すと、5つ全部が出る", (await g.locator(".mile-steps li").count()) === 6);
   for (const f of await card.locator('.mile-fold[aria-expanded="false"]').elementHandles()) {
@@ -156,7 +156,7 @@ try {
   // 4. 「よい」で動く → 元に戻す
   await sleep(1600);
   await s1.locator(".mile-ask .btn.primary").click();
-  await p.locator(".app-toast", { hasText: "節目と段の日を動かしました" }).waitFor({ timeout: 10_000 });
+  await p.locator(".app-toast", { hasText: "節目とタスクの日を動かしました" }).waitFor({ timeout: 10_000 });
   await s1.locator(".mile-meta", { hasText: `${md(D(12))} まで` }).first().waitFor({ timeout: 10_000 }).catch(() => {});
   const due = async (i) => (await req("GET", `/api/tasks/${shelf.steps[i].id}`)).json.task.dueDate;
   check("4. 「よい」で、節目と過ぎた段の日が動く", (await due(2)) === D(12) && (await due(3)) === D(0) && (await due(4)) === D(16), JSON.stringify([await due(2), await due(3), await due(4)]));

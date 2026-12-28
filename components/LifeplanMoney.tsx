@@ -193,7 +193,7 @@ export default function LifeplanMoney({
 
       {kids.length > 0 && (
         <>
-          <h3 className="lp-h3">学校(書いていない段は公立)</h3>
+          <h3 className="lp-h3">学校(書いていない学校は公立)</h3>
           <table className="lp-school">
             <thead>
               <tr>

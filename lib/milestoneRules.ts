@@ -108,10 +108,10 @@ export function paceOf(startedAt: string | null, doneAts: string[]): number | nu
   const days = Math.max(1, daysBetween(startedAt, last));
   return Math.min(30, Math.max(0.5, days / doneAts.length));
 }
-/** 「1段に約3日」。1日より短い時は「1日に約2段」 */
+/** 「タスク1件に約3日」。1日より短い時は「1日に約2件」 */
 export function paceLabel(pace: number): string {
-  if (pace < 0.75) return `1日に約${Math.round(1 / pace)}段`;
-  return `1段に約${Math.round(pace)}日`;
+  if (pace < 0.75) return `1日に約${Math.round(1 / pace)}件`;
+  return `タスク1件に約${Math.round(pace)}日`;
 }
 
 /** 節目の新しい日 */
@@ -227,15 +227,15 @@ export function askTexts(a: MileAsk, today: string): { late: string; question: s
     a.kind === "early"
       ? `前の節目が、${a.days}日早く済みました`
       : a.kind === "over"
-        ? `${a.total}段のうち${a.lateSteps}段の予定が、${no}の日より後です`
+        ? `タスク${a.total}件のうち${a.lateSteps}件の予定が、${no}の日より後です`
         : a.lateSteps > 0
-          ? `${a.total}段のうち${a.lateSteps}段が、締切を${a.days}日過ぎています`
+          ? `タスク${a.total}件のうち${a.lateSteps}件が、締切を${a.days}日過ぎています`
           : `${no}の日を、${a.days}日過ぎています`;
   const shortNote = a.short.map((s) => `${MILE_NO[s.no]}の ${mdFrom(s.due, today)} は、外との約束の日なので動かしません。今の速さだと、${s.days}日足りません。`).join("");
   if (a.stuck) return { late, question: null, note: `${no}は、外との約束の日です。アプリは日を動かしません。担当の AI か相手と、どうするかを決めてください`, yes: "" };
   const [first, ...rest] = a.moves;
-  if (!first) return { late, question: a.short.length ? "過ぎた段の日だけ、置き直しますか" : `${no}の日には、間に合いそうです。過ぎた段の日だけ、置き直しますか`, note: shortNote || null, yes: "よい" };
-  const pace = a.kind === "over" ? "" : a.pace === null ? "済んだ段がまだ少ないので、遅れた日数だけ後ろへ動かします。" : `この計画は、今まで${paceLabel(a.pace)}かかっています。`;
+  if (!first) return { late, question: a.short.length ? "過ぎたタスクの日だけ、置き直しますか" : `${no}の日には、間に合いそうです。過ぎたタスクの日だけ、置き直しますか`, note: shortNote || null, yes: "よい" };
+  const pace = a.kind === "over" ? "" : a.pace === null ? "済んだタスクがまだ少ないので、遅れた日数だけ後ろへ動かします。" : `この計画は、今まで${paceLabel(a.pace)}かかっています。`;
   const tail = rest.length ? `後ろも動き、${rest.map((m) => `${MILE_NO[m.no]}は ${mdFrom(m.to, today)}`).join("、")} になります。` : "";
   const verb = a.kind === "early" ? "早めますか" : "動かしますか";
   return { late, question: `${no}の日を、${mdFrom(first.from, today)} から ${mdFrom(first.to, today)} に${verb}`, note: `${pace}${tail}${shortNote}` || null, yes: "よい" };
@@ -337,7 +337,7 @@ export function weekSummary(plans: WeekPlan[]): string {
   const line = weekLine(plans);
   if (line) return `今週: ${line}`;
   const steps = plans.reduce((n, p) => n + (p.kind === "steps" ? p.steps.length : 0), 0);
-  return steps ? `今週の段が${steps}つ` : "今週に当たる節目はありません";
+  return steps ? `今週のタスク${steps}件` : "今週に当たる節目はありません";
 }
 
 /** 人間の答えを待つ案がある計画(節目の案と、日を直す案)。たたんだ1行に、数を札で出す */
@@ -346,7 +346,7 @@ export const asksOf = (plans: WeekPlan[]): WeekPlan[] => plans.filter((p) => p.d
 /** たたんだ計画の、名前の下の1行 */
 export function smallLine(p: WeekPlan): string {
   if (p.kind === "mile" && p.mile) return `${MILE_NO[p.mile.no]} ${p.mile.text}(${md(p.mile.due)} まで)`;
-  if (p.week === "none") return p.nextDate ? `次は ${md(p.nextDate)}` : "日付の付いた段はありません";
+  if (p.week === "none") return p.nextDate ? `次は ${md(p.nextDate)}` : "日付の付いたタスクはありません";
   if (p.kind === "end" && p.end) return `${p.end.text}${p.end.due ? `(${md(p.end.due)} まで)` : ""}`;
   if (p.steps.length) return `${p.steps[0].title}(${md(p.steps[0].date)})${p.steps.length > 1 ? ` ほか${p.steps.length - 1}つ` : ""}`;
   return "AI が作業中";

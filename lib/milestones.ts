@@ -126,7 +126,7 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 function stepId(p: RunningPlan, ref: string): string {
   const n = /^#?(\d{1,6})$/.exec(ref.trim());
   const s = p.steps.find((x) => (n ? x.seq === Number(n[1]) : x.id === ref.trim()));
-  if (!s) throw new ValidationError(`${ref} は、この計画の段ではありません`);
+  if (!s) throw new ValidationError(`${ref} は、この計画のタスクではありません`);
   return s.id;
 }
 
@@ -137,7 +137,7 @@ function stepId(p: RunningPlan, ref: string): string {
 export function proposeMiles(planRef: string, input: MileInput[], actor: string, now = new Date()): { key: string; plan: string; miles: number; unassigned: string[] } {
   const key = planKeyFor(planRef);
   const p = findPlan(key);
-  if (!p) throw new ValidationError("走っている計画の中に見つかりません(段が2つ以上あり、まだ済んでいない段がある計画だけに書けます)");
+  if (!p) throw new ValidationError("走っている計画の中に見つかりません(タスクが2件以上あり、まだ済んでいないタスクがある計画だけに書けます)");
   if (!Array.isArray(input) || input.length < MILES_MIN || input.length > MILES_MAX) throw new ValidationError(`節目は${MILES_MIN}つから${MILES_MAX}つまでです`);
   const seen = new Set<string>();
   let prev = "";
@@ -145,18 +145,18 @@ export function proposeMiles(planRef: string, input: MileInput[], actor: string,
     const text = flat(m.text ?? "");
     if (!text) throw new ValidationError(`${i + 1}つ目の節目の文が空です`);
     if (text.length > MILE_TEXT_MAX) throw new ValidationError(`${i + 1}つ目の節目の文は${MILE_TEXT_MAX}字までです(今は${text.length}字)`);
-    if (p.steps.some((s) => flat(stepTitleOf(p, s.title)) === text)) throw new ValidationError(`${i + 1}つ目の節目が、段の題名と同じです。作業の名前でなく「何ができているか」で書いてください`);
+    if (p.steps.some((s) => flat(stepTitleOf(p, s.title)) === text)) throw new ValidationError(`${i + 1}つ目の節目が、タスクの題名と同じです。作業の名前でなく「何ができているか」で書いてください`);
     if (!realDay(m.due ?? "")) throw new ValidationError(`${i + 1}つ目の節目の日は YYYY-MM-DD で書いてください`);
     if (m.due < prev) throw new ValidationError(`${i + 1}つ目の節目の日が、前の節目より早くなっています`);
     prev = m.due;
     const ids = (m.steps ?? []).map((r) => stepId(p, r));
-    if (!ids.length) throw new ValidationError(`${i + 1}つ目の節目に、段がありません。段の番号を steps に入れてください(まだ段が無ければ、先にタスクを作る)`);
+    if (!ids.length) throw new ValidationError(`${i + 1}つ目の節目に、タスクがありません。タスクの番号を steps に入れてください(まだ無ければ、先にタスクを作る)`);
     for (const id of ids) {
-      if (seen.has(id)) throw new ValidationError(`${i + 1}つ目の節目の段が、ほかの節目にも入っています`);
+      if (seen.has(id)) throw new ValidationError(`${i + 1}つ目の節目のタスクが、ほかの節目にも入っています`);
       seen.add(id);
     }
     const fixedIds = (m.fixed_steps ?? []).map((r) => stepId(p, r));
-    if (fixedIds.some((id) => !ids.includes(id))) throw new ValidationError(`${i + 1}つ目の節目の fixed_steps は、同じ節目の steps にある段から選んでください`);
+    if (fixedIds.some((id) => !ids.includes(id))) throw new ValidationError(`${i + 1}つ目の節目の fixed_steps は、同じ節目の steps にあるタスクから選んでください`);
     return { text, due: m.due, fixed: !!m.fixed, ids, fixedIds };
   });
   const db = getDb();
@@ -406,7 +406,7 @@ function weekPlan(p: RunningPlan, on: Row[] | undefined, draft: boolean, name: s
   }
   if (open.length < MILES_WORTH) {
     const due = p.dueDate?.slice(0, 10) ?? dated.at(-1)?.d ?? null;
-    return { ...base, kind: "end", end: { text: finish || `残りの${open.length}段を済ませて、終わりにする`, due, left: open.length }, week: due && due <= weekEnd ? "hit" : moves };
+    return { ...base, kind: "end", end: { text: finish || `残りのタスク${open.length}件を済ませて、終わりにする`, due, left: open.length }, week: due && due <= weekEnd ? "hit" : moves };
   }
   return {
     ...base,
@@ -461,7 +461,7 @@ export function mileOfTask(taskId: string): string | null {
   const p = runningPlans().find((x) => x.steps.some((s) => s.id === taskId));
   const on = p && rowsOf("on").get(p.key);
   const m = on && mileStates(on.map(toMile), p.steps).find((x) => x.steps.some((s) => s.id === taskId));
-  return m ? `${m.text}(${m.due} まで。${m.total}段のうち${m.done}段が済み)` : null;
+  return m ? `${m.text}(${m.due} まで。タスク${m.total}件のうち${m.done}件が済み)` : null;
 }
 
 // ---- 計画の日程と、節目を決める窓 ----

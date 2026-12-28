@@ -162,7 +162,7 @@ test("計画から外す: 【名前】か親を外し、今出ているテーマ
   assert.equal(getTask(s2.id)!.parentId, null);
   assert.equal(readThemeFixes().tasks[s2.id], undefined, "テーマが変わらない時は、テーマを付けない");
   const lone = createTask({ title: "単発", status: "todo" }, "human");
-  assert.throws(() => leavePlan(lone.id, parent.id), /段ではありません/);
+  assert.throws(() => leavePlan(lone.id, parent.id), /タスクではありません/);
 });
 
 test("戻す: テーマの直しは消す。計画の出入りは題名と親を前に戻し、足したテーマも消す。後で人間が書き換えた欄はそのまま", () => {

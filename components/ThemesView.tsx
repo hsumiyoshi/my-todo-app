@@ -243,7 +243,7 @@ function PlanCard({ plan, onSaved }: { plan: ThemePlan; onSaved: () => void }) {
               <NoteLine key={f} plan={plan} field={f} onSaved={onSaved} />
             ))}
           </div>
-          <ol className="theme-steps" aria-label="段(作った順)">
+          <ol className="theme-steps" aria-label="タスク(作った順)">
             {plan.steps.map((s) => {
               const done = isDone(s.status);
               const next = plan.next?.id === s.id;

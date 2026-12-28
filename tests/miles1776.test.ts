@@ -77,7 +77,7 @@ test("速さ: 始まりから最後に済んだ日までを、済んだ段の数
   assert.equal(paceOf(null, ["2026-12-05", "2026-12-13"]), null);
   assert.equal(paceOf("2026-12-01", ["2026-12-01", "2026-12-01", "2026-12-01", "2026-12-01"]), 0.5, "1日に何段も済んだ計画は、0.5日まで");
   assert.equal(paceOf("2026-01-01", ["2026-06-01", "2026-12-01"]), 30, "長く止まった計画は、30日まで");
-  assert.deepEqual([paceLabel(0.5), paceLabel(1), paceLabel(2.6)], ["1日に約2段", "1段に約1日", "1段に約3日"]);
+  assert.deepEqual([paceLabel(0.5), paceLabel(1), paceLabel(2.6)], ["1日に約2件", "タスク1件に約1日", "タスク1件に約3日"]);
 });
 
 const late = () => mileStates([mile(0, "2026-12-31", ["s1", "s2", "s3"]), mile(1, "2027-01-05", ["s4", "s5"]), mile(2, "2027-03-01", ["s6"])], [
@@ -94,15 +94,15 @@ test("遅れの案: 段が締切を過ぎたら、今日から「1段の日数 �
   assert.deepEqual([a.kind, a.no, a.lateSteps, a.total, a.days, a.stuck], ["late", 0, 1, 3, 3, false]);
   assert.deepEqual(a.moves.map((m) => [m.id, m.from, m.to]), [["m0", "2026-12-31", "2027-01-06"], ["m1", "2027-01-05", "2027-01-14"]]);
   const t = askTexts(a, TODAY);
-  assert.equal(t.late, "3段のうち1段が、締切を3日過ぎています");
+  assert.equal(t.late, "タスク3件のうち1件が、締切を3日過ぎています");
   assert.equal(t.question, "①の日を、12/31 から 1/6 に動かしますか");
-  assert.equal(t.note, "この計画は、今まで1段に約4日かかっています。後ろも動き、②は 1/14 になります。");
+  assert.equal(t.note, "この計画は、今までタスク1件に約4日かかっています。後ろも動き、②は 1/14 になります。");
 });
 
 test("遅れの案: 節目の日に間に合うなら、節目は動かさず、過ぎた段だけ置き直す", () => {
   const a = mileAsk(late(), TODAY, 1)!;
   assert.deepEqual([a.kind, a.moves.length], ["late", 0]);
-  assert.equal(askTexts(a, TODAY).question, "①の日には、間に合いそうです。過ぎた段の日だけ、置き直しますか");
+  assert.equal(askTexts(a, TODAY).question, "①の日には、間に合いそうです。過ぎたタスクの日だけ、置き直しますか");
   assert.deepEqual(stepMoves(late(), a, TODAY), [{ id: "s2", dueDate: "2026-12-31" }]);
 });
 
@@ -111,7 +111,7 @@ test("遅れの案: 速さが分からない計画は、残りの日が段の数
   assert.deepEqual(a.moves, [], "残り2日で2段なので、間に合うと見る");
   const b = mileAsk(late(), "2026-12-30", null)!;
   assert.deepEqual(b.moves.map((m) => m.to), ["2027-01-04", "2027-01-09", "2027-03-05"]);
-  assert.match(askTexts(b, "2026-12-30").note!, /^済んだ段がまだ少ないので、遅れた日数だけ後ろへ動かします。/);
+  assert.match(askTexts(b, "2026-12-30").note!, /^済んだタスクがまだ少ないので、遅れた日数だけ後ろへ動かします。/);
   const over = mileStates([mile(0, "2026-12-28", ["s1"])], [step("s1")]);
   assert.deepEqual(mileAsk(over, TODAY, null)!.moves.map((m) => m.to), ["2026-12-30"], "1日過ぎた節目でも、新しい日は明日から先");
 });
@@ -134,7 +134,7 @@ test("予定が節目の日より後なら、超えた日数だけ節目を後�
   const a = mileAsk(list, TODAY, 4)!;
   assert.equal(a.kind, "over");
   assert.deepEqual(a.moves.map((m) => [m.id, m.to]), [["m0", "2027-01-03"], ["m1", "2027-01-05"]]);
-  assert.equal(askTexts(a, TODAY).late, "2段のうち1段の予定が、①の日より後です");
+  assert.equal(askTexts(a, TODAY).late, "タスク2件のうち1件の予定が、①の日より後です");
   assert.equal(mileAsk(list.map((m) => ({ ...m, fixed: m.id === "m0" })), TODAY, 4), null, "外との約束の日は、段の予定に合わせて動かさない");
   assert.deepEqual(stepMoves(list, a, TODAY), [], "段の予定は、人間か AI が置いた物なので変えない(日の無い段も)");
 });
@@ -197,12 +197,12 @@ test("1行の文: 今週に当たる節目だけを並べる。無ければ段�
   const later = wp("後", { week: "moves", mile: { id: "x", no: 2, text: "後の物", due: "2027-02-01", total: 1, done: 0 } });
   assert.equal(weekLine([wp("棚"), steps, later]), "棚ができる(12/31)");
   assert.equal(weekSummary([wp("棚"), steps]), "今週: 棚ができる(12/31)");
-  assert.equal(weekSummary([steps, later]), "今週の段が2つ");
+  assert.equal(weekSummary([steps, later]), "今週のタスク2件");
   assert.equal(weekSummary([later]), "今週に当たる節目はありません");
   assert.equal(smallLine(later), "③ 後の物(2/1 まで)");
   assert.equal(smallLine(steps), "棚を測る(12/30) ほか1つ");
   assert.equal(smallLine(wp("止", { ...none, week: "none", nextDate: "2027-01-15" })), "次は 1/15");
-  assert.equal(smallLine(wp("止", { ...none, week: "none" })), "日付の付いた段はありません");
+  assert.equal(smallLine(wp("止", { ...none, week: "none" })), "日付の付いたタスクはありません");
   assert.equal(smallLine(wp("終", { ...none, kind: "end", end: { text: "棚が立っている", due: "2027-01-02", left: 2 } })), "棚が立っている(1/2 まで)");
   assert.equal(smallLine(wp("AI", { ...none, week: "moves" })), "AI が作業中");
   const stuck = { ...mileAsk(late(), TODAY, 4)!, stuck: true };
@@ -260,13 +260,13 @@ test("AI が案を書く: 形の決まりを外れた物は断る", () => {
   bad((x) => [...x, ...x], /2つから5つ/);
   bad((x) => ((x[0].text = " "), x), /1つ目の節目の文が空/);
   bad((x) => ((x[1].text = "あ".repeat(41)), x), /2つ目の節目の文は40字まで/);
-  bad((x) => ((x[1].text = "板を切る"), x), /段の題名と同じ/);
+  bad((x) => ((x[1].text = "板を切る"), x), /タスクの題名と同じ/);
   bad((x) => ((x[1].due = "12/31"), x), /YYYY-MM-DD/);
   bad((x) => ((x[2].due = "2027-02-30"), x), /YYYY-MM-DD/);
   bad((x) => ((x[2].due = "2026-12-30"), x), /前の節目より早く/);
-  bad((x) => ((x[2].steps = []), x), /段がありません/);
+  bad((x) => ((x[2].steps = []), x), /タスクがありません/);
   bad((x) => ((x[2].steps = [p.ref(2)]), x), /ほかの節目にも/);
-  bad((x) => ((x[2].steps = ["#99999"]), x), /この計画の段ではありません/);
+  bad((x) => ((x[2].steps = ["#99999"]), x), /この計画のタスクではありません/);
   bad((x) => (((x[2] as { fixed_steps?: string[] }).fixed_steps = [p.ref(0)]), x), /fixed_steps/);
   throwsWith(() => proposeMiles("無い計画", d, `ai:${DEV}`, NOW), /走っている計画の中に/);
   assert.equal(milePlans().length, 0);
@@ -316,7 +316,7 @@ test("ホーム: 節目が決まるまでは、今週の段を仮に出す。決
   assert.deepEqual([w.kind, w.mile, w.after, w.week], ["mile", { id: w.mile!.id, no: 1, text: "棚が立っている", due: "2026-12-31", total: 2, done: 0 }, [{ no: 2, due: "2027-01-08" }], "hit"]);
   assert.deepEqual(weekGoalTexts(NOW), [`${p.label}: 棚が立っている(12/31 まで)`]);
   assert.deepEqual([...weekMileTasks(TODAY)].sort(), [p.tasks[2].id, p.tasks[3].id].sort());
-  assert.match(buildBriefing(p.tasks[2].id)!.markdown, /計画の節目「棚が立っている\(2026-12-31 まで。2段のうち0段が済み\)」の段です/);
+  assert.match(buildBriefing(p.tasks[2].id)!.markdown, /計画の節目「棚が立っている\(2026-12-31 まで。タスク2件のうち0件が済み\)」に入るタスクです/);
 });
 
 test("日を直す案に「よい」: 節目と段の日が動き、はじめに決めた日は残る。元に戻せる", () => {

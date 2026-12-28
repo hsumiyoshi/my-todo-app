@@ -727,7 +727,7 @@ export function triageContext(now: Date, targets: TriageTarget[]): string {
     list(goals, "(今週に当たる節目はありません)"),
     "",
     `## 走っている計画(${plans.length}件)`,
-    list(plans.slice(0, 20).map((p) => `${oneLineClip(p.title, 60)}(${p.done}/${p.total}段)${p.next ? ` 次: #${p.next.seq} ${oneLineClip(p.next.title, 40)}` : ""}`), "(ありません)"),
+    list(plans.slice(0, 20).map((p) => `${oneLineClip(p.title, 60)}(タスク${p.total}件のうち${p.done}件が済み)${p.next ? ` 次: #${p.next.seq} ${oneLineClip(p.next.title, 40)}` : ""}`), "(ありません)"),
     "",
     `## 前に外された下書き(人間が「違う」とした行き先。同じタスクに同じ行き先を出さない。${skips.length}件)`,
     list(skips.map((x) => `#${x.seq} ${oneLineClip(x.title, 60)} → ${TRIAGE_LABEL[x.dest]}(訳: ${oneLineClip(x.why, 40)})`), "(ありません)"),

@@ -198,7 +198,7 @@ function AfterLine({ plan, s }: { plan: RunningPlan; s: PlanStep }) {
 export function PlanSteps({ p, today }: { p: RunningPlan; today: string }) {
   const c = p.chief;
   const b = c?.bottleneck ?? null;
-  const wrong = () => void sendNeck({ action: "wrong", plan: p.key }, "わかりました。この段は、もう詰まりに選びません");
+  const wrong = () => void sendNeck({ action: "wrong", plan: p.key }, "わかりました。このタスクは、もう詰まりに選びません");
   const inSteps = !!b && p.steps.some((s) => s.id === b.taskId);
   return (
     <ol className="plan-steps">
@@ -280,11 +280,11 @@ export function PlanRow({ p, today, isOpen, onToggle }: { p: RunningPlan; today:
         className="plan-title"
         aria-expanded={isOpen}
         onClick={onToggle}
-        title={p.name ? `段の一覧を開く(段の題名では ${p.kind === "label" ? `【${p.title}】` : p.title})` : "段の一覧を開く"}
+        title={p.name ? `タスクの一覧を開く(タスクの題名では ${p.kind === "label" ? `【${p.title}】` : p.title})` : "タスクの一覧を開く"}
       >
         {planDisplayName(p, p, false)}
       </button>
-      <span className="plan-progress" title={`${p.total}段のうち${p.done}段が済み`}>
+      <span className="plan-progress" title={`タスク${p.total}件のうち${p.done}件が済み`}>
         <span className="plan-bar" aria-hidden="true">
           <span style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} />
         </span>

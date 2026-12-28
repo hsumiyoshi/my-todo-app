@@ -128,7 +128,7 @@ export function writePath(w: PathWrite, actor: string, now = new Date()): PathVi
   const steps: (PathStepBody | null)[] = [...(before?.steps ?? [])];
   const at1 = (n: unknown, label: string): number => {
     const i = Number(n);
-    if (!Number.isInteger(i) || i < 1 || i > (before?.steps.length ?? 0)) throw new PathError(`${label} ${String(n)} の段がありません(今は${before?.steps.length ?? 0}段)`);
+    if (!Number.isInteger(i) || i < 1 || i > (before?.steps.length ?? 0)) throw new PathError(`${label}: ${String(n)}番目の区切りがありません(今は${before?.steps.length ?? 0}個)`);
     return i - 1;
   };
   for (const r of rows) {
@@ -139,8 +139,8 @@ export function writePath(w: PathWrite, actor: string, now = new Date()): PathVi
   }
   for (const n of Array.isArray(w.drop) ? w.drop : []) steps[at1(n, "drop")] = null;
   const next = steps.filter((s): s is PathStepBody => s !== null);
-  if (next.length === 0) throw new PathError("段(steps)を、1つから書いてください");
-  if (next.length > PATH_LIMITS.steps) throw new PathError(`段は${PATH_LIMITS.steps}までです。古い段をまとめてください`);
+  if (next.length === 0) throw new PathError("話の区切り(steps)を、1つから書いてください");
+  if (next.length > PATH_LIMITS.steps) throw new PathError(`話の区切りは${PATH_LIMITS.steps}個までです。古い区切りをまとめてください`);
 
   const title = w.title === undefined && before ? before.title : parseTitle(w.title);
   const purpose = w.purpose === undefined && before ? before.purpose : parsePathPurpose(w.purpose);
@@ -221,7 +221,7 @@ export const pathLinks = (): PathLink[] => {
 export function pathNudge(seq: number | null): string | null {
   const p = pathsOfTask(seq).map((l) => getPath(l.id)!).find((v) => v.waiting > 0);
   return p
-    ? `このタスクの話の道筋「${p.title}」(path: ${p.id})に、まだ書いていない人間の答えが${p.waiting}件あります。話が進んでいれば write_path で段を1つ足し、足す段が無ければ path だけを渡してください`
+    ? `このタスクの話の道筋「${p.title}」(path: ${p.id})に、まだ書いていない人間の答えが${p.waiting}件あります。話が進んでいれば write_path で話の区切りを1つ足し、足す区切りが無ければ path だけを渡してください`
     : null;
 }
 
@@ -307,11 +307,11 @@ export function pathWanted(me: string, nowMs: number = Date.now()): PathWanted |
   return null;
 }
 
-/** 人間が「この段が分からない」を押した。担当の AI が読めるよう、その話のタスクに人間のコメントとして残す。書ける先が無ければ null */
+/** 人間が「この話が分からない」を押した。担当の AI が読めるよう、その話のタスクに人間のコメントとして残す。書ける先が無ければ null */
 export function askAboutStep(id: number, no: number): { task: string } | null {
   const p = pathOf(id);
   const step = p?.steps[no - 1];
-  if (!p || !step) throw new PathError("その段がありません");
+  if (!p || !step) throw new PathError("その話がありません");
   // 済んだタスクに書いても AI に届かない。段のタスク → 話の全部のタスクの順に、番号の新しい、動いている物を探す
   const live = (seqs: readonly number[]) =>
     refs(seqs)
@@ -320,6 +320,6 @@ export function askAboutStep(id: number, no: number): { task: string } | null {
       .at(-1);
   const to = live(step.seqs) ?? live(seqsOf(p));
   if (!to) return null;
-  addComment(to.id, `道筋「${p.title}」の${no}段目「${step.ask}」が分かりません。初めて読む人にも分かるように、書き直してください(write_path の path: ${p.id}・no: ${no})。`, "human");
+  addComment(to.id, `道筋「${p.title}」の${no}番目の話「${step.ask}」が分かりません。初めて読む人にも分かるように、書き直してください(write_path の path: ${p.id}・no: ${no})。`, "human");
   return { task: `#${to.seq}` };
 }

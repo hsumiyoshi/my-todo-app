@@ -30,7 +30,7 @@ export const REPORT_RULES_ALWAYS: string[] = [
   "全体の長さは問わない。分かりやすさを先にする(一文は短く切る)",
   `最初に「${REPORT_TOPIC_LABEL}」を書く。何のためのタスクかを1文で書き(大きな目的とのつながりも)、何の件か・どこまで済んだかを続ける`,
   `人間のやる事・決める事は「${REPORT_PART_LABEL}」に、1つずつ分けて書く。無ければ「${REPORT_PART_LABEL}は、ありません」と書く`,
-  "AI が作った呼び名や略語を、説明なしで使わない。ふつうの言葉で言い直す",
+  "AI が作った呼び名や略語を、説明なしで使わない。ふつうの言葉で言い直す。計画の中の1件は「段」でなく「タスク」と書く(例「残りのタスク2件」)",
   `表は、短い言葉を比べる時だけ使う(1つの欄は${TABLE_CELL_MAX}字まで)。長い文は表に入れず、箇条書きにする`,
   "話が題名から変わったら、題名も直す。人間が書いた題名は AI が変えられないので、新しい題名の案を title_idea に付ける(人間が1回押すと直る)",
 ];
@@ -62,13 +62,15 @@ export const REPORT_REFUSED: string[] = [
   `表の1つの欄が${TABLE_CELL_MAX}字より長い`,
   "decisions に、背景か、決めないとどうなるかが無い",
   "decisions に、決めなくても何も起きない事が有る",
+  "計画の中の1件を「段」と書いている(「タスク」と書く)",
 ];
 
 /** ask_human の説明に足す文。質問も、機械で確かめられる2つ(何のため・表の欄の長さ)を確かめる */
 export const QUESTION_RULES_BRIEF =
   `【質問の書き方(人間が決めた。#653・#1742)】質問文は、前のやり取りを覚えていない人間がスマホで読む前提で書く。最初に何の話かを書き、決めてほしい事を先に、1つずつ書く。AI が作った呼び名を、説明なしで使わない。` +
   `${REPORT_RULES_DECIDING.join("。")}。表の1つの欄は${TABLE_CELL_MAX}字までにし、長い文は箇条書きにする。` +
-  `何のためのタスクかの1行(purpose)がまだどこにも無い質問と、表の欄が長い質問は、受け付けない(書き直して、もう一度呼ぶ)。`;
+  `計画の中の1件は「段」でなく「タスク」と書く。` +
+  `何のためのタスクかの1行(purpose)がまだどこにも無い質問・表の欄が長い質問・計画の中の1件を「段」と書いた質問は、受け付けない(書き直して、もう一度呼ぶ)。`;
 
 /** complete_task の説明に足す文(1段落) */
 export const REPORT_RULES_BRIEF =
@@ -111,7 +113,28 @@ export function reportProblems(report: string): string[] {
   if (!text.includes(REPORT_PART_LABEL)) {
     out.push(`「${REPORT_PART_LABEL}」が有りません。人間のやる事・決める事を「${REPORT_PART_LABEL}」に1つずつ書いてください。無ければ「${REPORT_PART_LABEL}は、ありません」と書いてください`);
   }
-  return [...out, ...tableProblems(text)];
+  return [...out, ...tableProblems(text), ...stepWordProblems(text)];
+}
+
+/**
+ * 計画の中の1件を「段」と書いていないか(#1793)。
+ * 人間は「残り2段」を読んで、タスク1件の事か、もっと大きなまとまりの事か迷った。計画の中の1件は「タスク」と書く。
+ * 「段1・段2」(作る順の大きな区切り)も、同じ迷いになるので断る。
+ * 階段・段落・棚の2段目などは断らない。「」と ` の中は、題名や人の言葉の引用なので見ない
+ */
+const STEP_WORDS: RegExp[] = [
+  /(?:残り(?:の)?|あと|全部で|全)\s*\d+\s*段(?![階落取差々目])/u,
+  /\d+\s*段(?:の?うち|が済|は済|を済)/u,
+  /(?:次|前|後ろ|今週|今日|済んだ|残り|計画|止まっている|動ける|始められる)の?段(?![階落取差々])/u,
+  /(?<![一-龠々])段[がは]\s*\d+\s*(?:つ|件|個)/u,
+  /(?<![一-龠々])段\s*\d+(?!\s*[階段落])/u,
+];
+export function stepWordProblems(text: string): string[] {
+  const plain = text.normalize("NFKC").replace(/「[^」]*」|『[^』]*』|`[^`]*`/gu, "「」");
+  const hit = STEP_WORDS.map((r) => r.exec(plain)?.[0]).find(Boolean);
+  return hit
+    ? [`「${hit}」の「段」は、タスク1件の事か、もっと大きなまとまりの事かが、人間に伝わりません(#1793)。計画の中の1件なら「タスク」と書いてください(例「残りのタスク2件」「次のタスク」)。作る順の区切りなら「1つ目に作る物」のように書いてください`]
+    : [];
 }
 
 /** 表の欄が長すぎないか(#1742)。長い欄が何個あっても、いちばん長い物で1つだけ返す */
@@ -132,6 +155,7 @@ export function decisionProblems(decisions: readonly Decision[]): string[] {
   return decisions.flatMap((d, i) => {
     const at = `decisions の${i + 1}つ目「${d.ask}」`;
     const out: string[] = [];
+    out.push(...stepWordProblems([d.ask, d.background, d.undecided, ...d.options].filter(Boolean).join("\n")).map((p) => `${at}: ${p}`));
     if (!d.background) out.push(`${at}に、背景が有りません。なぜ決める事になったかを、background に1行で書いてください`);
     if (!d.undecided) out.push(`${at}に、決めないとどうなるかが有りません。if_undecided に1行で書いてください`);
     else if (NOTHING_HAPPENS.test(d.undecided.normalize("NFKC").replace(/[\s。、.]/gu, ""))) {
