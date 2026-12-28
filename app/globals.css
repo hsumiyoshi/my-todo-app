@@ -364,6 +364,30 @@ textarea {
   margin-bottom: 0;
 }
 
+/* ホームの上の帯は、下へ送っても上に残す(#1791)。頭の地図・ブックマーク・知らせを、どこからでも押せる。
+   スマホは画面が低いので残さない(下のタブがある)。
+   - 重なりは、一覧の中の物とまとめる帯(40)より手前、行の小さな箱(62)・窓(100)より奥
+   - 圏外・送信待ちの帯が出ている間は、そちらが同じ所に残る。重ならないよう、この帯は流す */
+@media (min-width: 701px) and (min-height: 501px), (min-width: 701px) and (pointer: fine) {
+  .page-header.stay {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 50;
+    background: var(--bg);
+  }
+  .offline-banner ~ .page-header.stay {
+    position: static;
+  }
+  /* 画面を動かして合わせる時(今夜の順番の次の1件・キーで選んだ行)、行き先の頭を帯の下に出す */
+  html:has(.page-header.stay) {
+    scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px));
+  }
+  /* 帯の中のボタンは、いつも見えている。上の空きの分を打ち消さないと、キーで移った時に画面が約370px 動いた */
+  .page-header.stay :is(a, button) {
+    scroll-margin-top: calc(-56px - env(safe-area-inset-top, 0px));
+  }
+}
+
 /* セクション見出し(仕様: 11px/600/letter-spacing .04em/faint) */
 .section-heading {
   font-size: var(--fs-xs);

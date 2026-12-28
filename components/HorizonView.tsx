@@ -264,7 +264,8 @@ export default function HorizonView() {
 
   return (
     <>
-      <div className="page-header">
+      {/* PC では、下へ送ってもこの帯を上に残す(#1791) */}
+      <div className="page-header stay">
         <h1 className="view-title">ホライズン</h1>
         <div className="header-tools">
           {/* 頭の地図の窓(#1757)。前は目標の欄の中にあり、スマホで欄をたたむと見えなかった */}
