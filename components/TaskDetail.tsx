@@ -6,7 +6,7 @@ import { isReportPending } from "@/lib/transitions";
 import AsideControl from "./AsideControl";
 import ResumeNote from "./ResumeNote";
 import { continuesReport, isSentComment } from "./continueReport";
-import type { CommentReach } from "@/lib/reachRules";
+import { memoLine, picksTo, sendCase, sendLine, type SendInfo } from "@/lib/sendRules";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -42,8 +42,12 @@ import DepsSection, { type TaskDeps } from "./DepsSection";
 import WorkHead, { enterWork } from "./WorkHead";
 import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
+import { clipboardFiles } from "./clipboardImages";
+import { CommentFiles, FileButton, FilePickList, filesOf, type TaskFile } from "./TaskFiles";
+import { withoutFileNote } from "@/lib/fileRules";
+import { splitImages, useFilePicks } from "./useFilePicks";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
-import { askAgainTo, canAskAgain, canHandOver, canTakeBack, defaultHandTo, HAND_TO_KEY, movesToTodo } from "./handOver";
+import { canTakeBack, movesToTodo } from "./handOver";
 import { conflictNote, mergeForm } from "./formMerge";
 import { REFRESH_EVENT } from "./QuickAdd";
 import PrepForm from "./PrepForm";
@@ -174,7 +178,20 @@ function commentText(item: ApiActivity): string {
   }
 }
 
-/** 人間の担当のタスクで、届けた AI(#1777)。覚え書きと、ほかの道で届いた物は null */
+/** コメント欄に出す物か。自分用の覚え書き(#1792)は、コメントとは別の種類の記録で残る */
+const isSpoken = (a: { action: string }): boolean => a.action === "comment" || a.action === "memo";
+
+/** コメントの種類(読みました・報告・答えなど)。ふつうのコメントは null */
+function commentKind(item: ApiActivity): string | null {
+  try {
+    const kind = (JSON.parse(item.detail ?? "{}") as { kind?: unknown }).kind;
+    return typeof kind === "string" ? kind : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 担当でない AI あてに送った物の、送り先(#1777・#1792)。担当の AI あての物と、覚え書きは null */
 function commentTo(item: ApiActivity): string | null {
   try {
     const to = (JSON.parse(item.detail ?? "{}") as { to?: unknown }).to;
@@ -192,6 +209,8 @@ const RENAME_AI = "__rename_ai__";
 
 /** 開いている詳細を読み直す間隔(#1023) */
 const DETAIL_POLL_MS = 15_000;
+/** PDF(10MB まで)を電波の弱い所から送る時は、写真(60秒)より長く待つ */
+const FILE_TIMEOUT_MS = 180_000;
 
 /** 選択肢に出すAI。今の担当が一覧に無くても(新しいセッションなど)選択中として出す */
 function aiChoices(sessions: string[], current: string): string[] {
@@ -372,11 +391,16 @@ export default function TaskDetail({
     onTaskChangeRef.current?.(task);
   }, [task]);
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
-  // 人間の担当のタスクに書くコメントの届け先(#1777)。reachPick は、送る前に人間が変えた値(送ったら、初めの値に戻す)
-  const [reach, setReach] = useState<CommentReach | null>(null);
+  // 「AI に送る」の送り先の初めの値と、返事待ちの印(#1792)。サーバーが決める
+  const [send, setSend] = useState<SendInfo | null>(null);
+  // 添えたファイルの、名前・種類・大きさ(#1794)
+  const [files, setFiles] = useState<TaskFile[]>([]);
+  // 書いた文を、AI に送るか、自分用の覚え書きにするか。送るたびに「AI に送る」へ戻す(覚え書きのまま忘れて、AI に届かないのを防ぐ)
+  const [sendMode, setSendMode] = useState<"ai" | "memo">("ai");
+  // 送る前に選び直した送り先。送ったら、初めの値に戻す(続けて書く時は、サーバーが前の送り先を覚えている)
+  const [toPick, setToPick] = useState<string | null>(null);
   // 答えた長い質問の全文(#1785)
   const [asked, setAsked] = useState<AskedFull[]>([]);
-  const [reachPick, setReachPick] = useState<boolean | null>(null);
   // 何のためのタスクか(#1625)の1行。報告と質問の上に出す
   const [purpose, setPurpose] = useState<string | null>(null);
   // 選ぶ前の報告に付いた、題名の案と、合流した元のタスク(#1743)
@@ -386,7 +410,7 @@ export default function TaskDetail({
   // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
   const comments = useMemo(() => {
     if (!activity) return null;
-    const list = activity.filter((a) => a.action === "comment");
+    const list = activity.filter(isSpoken);
     const echoed = echoedReportIds(list);
     return list.filter((a) => !echoed.has(a.id));
   }, [activity]);
@@ -502,15 +526,6 @@ export default function TaskDetail({
   // 担当の付け替えは、確かめてから残す(#384)。確かめる前の選び先
   const [assigneeAsk, setAssigneeAsk] = useState<{ type: "human" | "ai"; id: string } | null>(null);
   const { sessions: aiSessions, others: otherAiSessions, reload: reloadAiSessions } = useAiSessions();
-  // 「送って AI に渡す」の渡す先(#632)。選び直した先は端末に覚え、次に開いたタスクの初期値にする
-  const [handPick, setHandPick] = useState<string | null>(null);
-  const [handRemembered] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(HAND_TO_KEY);
-    } catch {
-      return null;
-    }
-  });
   // 閉じた後に押された「取り消す」は、欄ではなく台帳へ直接送る
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -614,7 +629,8 @@ export default function TaskDetail({
       setChildren(data.children ?? []);
       setPrep(data.prep ?? []);
       setPurpose(data.purposeLine ?? null);
-      setReach(data.reach ?? null);
+      setSend(data.send ?? null);
+      setFiles(data.files ?? []);
       setAsked(data.asked ?? []);
       setTidy(data.tidy ?? null);
       setPaths(data.paths ?? []);
@@ -1074,6 +1090,30 @@ export default function TaskDetail({
   const [posting, setPosting] = useState(false);
   // コメントに添える写真(#713)。貼り付け・写真のボタンで足す。AI画面の返信と同じ部品(#427)
   const picks = usePhotoPicks();
+  // PDF と文字のファイル(#1794)
+  const filePicks = useFilePicks();
+  const attached = picks.items.length + filePicks.items.length > 0;
+  const [dropping, setDropping] = useState(false);
+  /** 選んだ・貼った・落とした物を、写真とファイルに分けて添える */
+  const attach = (list: File[]) => {
+    const { images, others } = splitImages(list);
+    if (images.length) void picks.add(images);
+    if (others.length) filePicks.add(others);
+  };
+  // コメントの欄を外して落とすと、ブラウザがそのファイルを開き、書きかけの画面が消える。欄の外では何もしない
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
   const [postError, setPostError] = useState("");
   // 打ち切った(届いたか分からない)コメントの本文
   // after は送る前に見えていた最新の記録の時刻(台帳の時計)。それより後の同じ本文だけを「届いた」と見なす
@@ -1088,7 +1128,7 @@ export default function TaskDetail({
       return;
     }
     const arrived = activity.some((a) => {
-      if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= rec.after) return false;
+      if (!isSpoken(a) || a.actor !== "human" || a.createdAt <= rec.after) return false;
       try {
         const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
         return isSentComment(body, rec.text);
@@ -1117,8 +1157,10 @@ export default function TaskDetail({
     commentTimedOut.current = null;
     setComment("");
     setCommentPreview(false);
-    setReachPick(null);
+    setSendMode("ai");
+    setToPick(null);
     picks.clear();
+    filePicks.clear();
     // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
     const postedTask = posted?.task as { status?: string } | undefined;
     if ((posted?.answeredQuestion || posted?.archivedByComment) && postedTask?.status === "archived") {
@@ -1133,14 +1175,18 @@ export default function TaskDetail({
       const head = q ? `「${q.length > 20 ? `${q.slice(0, 20)}…` : q}」への` : "質問への";
       const rest = Number(posted.remainingQuestions ?? 0);
       showToast({ text: `${head}回答として送りました${rest ? `(残りの質問 ${rest}件)` : ""}` });
-    } else if (task?.status === "waiting") {
+    } else if (task?.status === "waiting" && !posted?.memo) {
       // 入力中に別の所で回答されていた: 回答にはならず、コメントとして残った
       showToast({ text: "質問は既に別の所で回答済みでした。書いた文はコメントとして残しました" });
     }
     // 報告待ちへのコメントは、続けての依頼になった(#1058)。報告の「続けて依頼する」と同じ知らせを出す
     if (posted?.continued) showToast({ text: `#${task?.seq} を続けて依頼しました。次のAIセッションに渡ります` });
-    if (posted?.photos) showToast({ text: `写真 ${Number(posted.photos)}枚を添えて送りました` });
-    if (posted?.sentTo) showToast({ text: `「${String(posted.sentTo)}」に届けました${posted.photos ? `(写真 ${Number(posted.photos)}枚)` : ""}` });
+    const what = [posted?.photos ? `写真 ${Number(posted.photos)}枚` : "", posted?.files ? `ファイル ${Number(posted.files)}個` : ""].filter(Boolean).join("・");
+    const withPhotos = what ? `(${what})` : "";
+    if (posted?.memo) showToast({ text: `自分用の覚え書きを残しました${withPhotos}` });
+    else if (posted?.next) showToast({ text: `次の回(#${Number(posted.next)})の「${String(posted.sentTo)}」に送りました${withPhotos}` });
+    else if (posted?.sentTo) showToast({ text: `「${String(posted.sentTo)}」に送りました${withPhotos}` });
+    else if (withPhotos) showToast({ text: `${what}を添えて送りました` });
     // 後ろの画面も読み直す(この詳細も、知らせを受けて読み直す)。報告に返すと AIの番に移るので(#714)、
     // ふつうのコメントでも知らせる。知らせていなかったので、AI画面は次の読み直し(15秒)まで「あなたの番」のままだった
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -1150,23 +1196,33 @@ export default function TaskDetail({
    * 写真を添えたコメント(#713)。本文と写真を multipart で1回に送る(写真だけ届いて本文が届かない、を作らない)。
    * 文が空でも、写真だけで送れる。応答が切れた時は、届いたかを確かめずに知らせる(写真は送り直すと2回付くため)
    */
-  const reachOn = reachPick ?? reach?.on ?? false;
+  // 今の様子で、送った文がどう届くか(#1792)。様子はサーバーと同じ関数で決める。保存を待つ間の付け替えも見えるように、欄の値で見る
+  const sendTask = task && { ...task, status: form.status, assigneeType: form.assigneeType, assigneeId: form.assigneeId, steps: task.steps ?? [], waitingFor: task.status === form.status ? task.waitingFor : null };
+  const pendingReport = !!task && isReportPending(task);
+  const holder = send?.holder ?? null;
+  // 相手が決まっている時(質問した AI・報告した AI・作業中の AI)は、その AI。担当の AI がいれば、その AI。無ければ、サーバーの初めの値
+  const fixedTo = !!holder || pendingReport || form.status === "waiting";
+  const sendAi = fixedTo ? (send?.ai ?? "") : (toPick ?? (form.assigneeType === "ai" && form.assigneeId ? form.assigneeId : (send?.ai ?? "")));
+  const how = sendTask ? sendCase(sendTask, { to: sendAi, pending: pendingReport, holder, next: !!send?.next }) : "mine";
+  const memoOn = sendMode === "memo" || how === "closed";
+  const aiName = (sid: string | null | undefined) => (sid ? actorInfo(`ai:${sid}`).label : "AI");
+  /** 送る時に付ける印。覚え書きは AI を呼ばない。報告待ちは、続けての依頼として送る(#1058) */
+  const sendWith = () => (memoOn ? { memo: true } : { ...(continuesReport(task) ? { continue: true } : {}), ...(sendAi ? { to: sendAi } : {}) });
   const postWithPhotos = async (text: string): Promise<boolean> => {
     setPosting(true);
     setPostError("");
     try {
       const form = new FormData();
       form.append("text", text);
-      // 報告待ちなら、続けての依頼として送る(#1058)
-      if (continuesReport(task)) form.append("continue", "1");
-      if (reach) form.append("to", reachOn ? reach.ai : "");
+      for (const [k, v] of Object.entries(sendWith())) form.append(k, v === true ? "1" : String(v));
       picks.appendTo(form);
-      return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form));
+      filePicks.appendTo(form);
+      return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form, filePicks.items.length ? FILE_TIMEOUT_MS : undefined));
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setPostError("応答がありません。届いているかもしれません。下のコメントに出ていないかを確かめてから、送り直してください");
       } else {
-        setPostError(`写真を添えたコメントを送れませんでした: ${jaError(err instanceof Error ? err.message : "")}(本文と写真は残してあります)`);
+        setPostError(`送れませんでした: ${jaError(err instanceof Error ? err.message : "")}(書いた文と、添えた物は残してあります)`);
       }
       return false;
     } finally {
@@ -1175,8 +1231,8 @@ export default function TaskDetail({
   };
   const postComment = async (): Promise<boolean> => {
     const text = comment.trim();
-    if (posting || picks.busy || picks.over) return false;
-    if (picks.items.length > 0) return postWithPhotos(text);
+    if (posting || picks.busy || picks.over || filePicks.over) return false;
+    if (attached) return postWithPhotos(text);
     if (!text) return false;
     setPosting(true);
     setPostError("");
@@ -1196,7 +1252,7 @@ export default function TaskDetail({
         }
         // 同じ本文の古いコメント(別の日の「OK」など)を、届いた物と取り違えない
         const arrived = (recent?.activity ?? []).some((a: { action: string; actor: string; detail: string | null; createdAt: string }) => {
-          if (a.action !== "comment" || a.actor !== "human" || a.createdAt <= pendingCheck.after) return false;
+          if (!isSpoken(a) || a.actor !== "human" || a.createdAt <= pendingCheck.after) return false;
           try {
             const body = String(JSON.parse(a.detail ?? "{}").text ?? "");
             // 判断待ちへのコメントは回答、報告待ちへのコメントは続けての依頼として残る(#1058)
@@ -1231,7 +1287,7 @@ export default function TaskDetail({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // 報告待ちなら、続けての依頼として送る(#1058)。台帳も報告待ちかを見直し、外れていればふつうのコメントにする
-        body: JSON.stringify({ text, ...(continuesReport(task) ? { continue: true } : {}), ...(reach ? { to: reachOn ? reach.ai : null } : {}) }),
+        body: JSON.stringify({ text, ...sendWith() }),
       });
       if (res.ok) {
         return afterPosted(await res.json().catch(() => null));
@@ -1291,30 +1347,21 @@ export default function TaskDetail({
   };
 
   const assigneeName = (a: { type: "human" | "ai"; id: string }) => (a.type === "human" ? "自分" : a.id ? actorInfo(`ai:${a.id}`).label : "AI(どれでも)");
-  /** 確かめた担当の付け替えを残し、誰にしたかを知らせる(#384) */
-  const confirmAssignee = () => {
-    if (!assigneeAsk) return;
-    setField("assigneeType", assigneeAsk.type);
-    setField("assigneeId", assigneeAsk.id);
-    showToast({ text: `担当を「${assigneeName(assigneeAsk)}」に変えました` });
-    setAssigneeAsk(null);
-  };
-
-  // 渡す先。選び直していなければ、タスクを作ったAI → 前に選び直したAI → AI(どれでも)
-  const handTo = handPick ?? defaultHandTo(task.createdBy, handRemembered, aiSessions);
-  /** 書いた文を送り、担当をAIに替える(#632)。確かめる小窓は出さず、数秒だけ取り消せるようにする */
-  const sendAndHandOver = async () => {
-    if (posting) return;
-    if ((comment.trim() || picks.items.length > 0) && !(await postComment())) return;
+  /**
+   * 担当を変え、誰にしたかを知らせる。数秒だけ取り消せる(#632)。
+   * AI に変える時、Inbox と Backlog の物は Todo へ移す(そのままだと、AI が拾わない)
+   */
+  const changeAssignee = (next: { type: "human" | "ai"; id: string }) => {
     const before = { type: form.assigneeType, id: form.assigneeId, status: form.status };
-    const moved = movesToTodo(before.status);
+    const moved = next.type === "ai" && movesToTodo(before.status);
     setAssigneeAsk(null);
-    setField("assigneeType", "ai");
-    setField("assigneeId", handTo);
+    setToPick(null);
+    setField("assigneeType", next.type);
+    setField("assigneeId", next.id);
     if (moved) setField("status", "todo");
     showToast({
-      id: `hand-${id}`,
-      text: `担当を「${assigneeName({ type: "ai", id: handTo })}」に変えました${moved ? "(Todo に移しました)" : ""}`,
+      id: `assignee-${id}`,
+      text: `担当を「${assigneeName(next)}」に変えました${moved ? "(Todo に移しました)" : ""}`,
       action: {
         label: "取り消す",
         run: () => {
@@ -1331,97 +1378,10 @@ export default function TaskDetail({
       },
     });
   };
-
-  /**
-   * 「AIに頼み直す」(#1016)。完了したタスクに、書いた文を送り、Todo に戻して AI の担当にする。
-   * 完了のままでは、コメントも担当の付け替えも AI に届かなかった(AI は完了したタスクを読まない)。
-   * 頼む先は、AI の担当なら同じ AI。人間の担当なら「送って渡す」と同じ初期値で、選び直せる
-   */
-  const askTo = handPick ?? askAgainTo({ assigneeType: form.assigneeType, assigneeId: form.assigneeId }, handTo);
-  const sendAndAskAgain = async () => {
-    if (posting) return;
-    if ((comment.trim() || picks.items.length > 0) && !(await postComment())) return;
-    const before = { type: form.assigneeType, id: form.assigneeId, status: form.status };
-    setAssigneeAsk(null);
-    setField("assigneeType", "ai");
-    setField("assigneeId", askTo);
-    setField("status", "todo");
-    showToast({
-      id: `ask-again-${id}`,
-      text: `「${assigneeName({ type: "ai", id: askTo })}」に頼み直しました(Todo に戻しました)`,
-      action: {
-        label: "取り消す",
-        run: () => {
-          if (mountedRef.current) {
-            setField("assigneeType", before.type);
-            setField("assigneeId", before.id);
-            setField("status", before.status);
-            return;
-          }
-          void patchTask(id, { assigneeType: before.type, assigneeId: before.id, status: before.status }, { label: `#${task.seq ?? ""} の頼み直しの取り消し` }).then(() =>
-            window.dispatchEvent(new CustomEvent(REFRESH_EVENT))
-          );
-        },
-      },
-    });
-  };
-
-  /** 渡す先・頼み直す先の AI を選ぶ小さな選択(#632・#1016)。選び直した先は端末に覚える */
-  const aiPick = (value: string, label: string) => (
-    <span className="hand-over-pick" title={label}>
-      <span aria-hidden>▾</span>
-      <select
-        className="hand-over-to"
-        aria-label={label}
-        value={value}
-        onChange={(e) => {
-          setHandPick(e.target.value);
-          try {
-            localStorage.setItem(HAND_TO_KEY, e.target.value);
-          } catch {
-            // 覚えられなくても、このタスクでは効く
-          }
-        }}
-      >
-        <option value="">AI(どれでも)</option>
-        {aiChoices(aiSessions, value).map((sid) => (
-          <option key={sid} value={sid}>
-            {aiOptionLabel(sid)}
-          </option>
-        ))}
-      </select>
-    </span>
-  );
-
-  /**
-   * 「自分の担当にする」(#823)。AI が着手していない AI の担当のタスクを、書いた文があれば送ってから、自分の担当に戻す。
-   * 「送って渡す」と対にする。前は担当の欄を選び直すしかなく、人間はボタンが消えたと感じた
-   */
-  const sendAndTakeBack = async () => {
-    if (posting) return;
-    if ((comment.trim() || picks.items.length > 0) && !(await postComment())) return;
-    const before = { type: form.assigneeType, id: form.assigneeId };
-    setAssigneeAsk(null);
-    setField("assigneeType", "human");
-    setField("assigneeId", "");
-    showToast({
-      id: `take-${id}`,
-      text: "担当を「自分」に戻しました",
-      action: {
-        label: "取り消す",
-        run: () => {
-          if (mountedRef.current) {
-            setField("assigneeType", before.type);
-            setField("assigneeId", before.id);
-            return;
-          }
-          void patchTask(id, { assigneeType: before.type, assigneeId: before.id }, { label: `#${task.seq ?? ""} の担当の取り消し` }).then(() =>
-            window.dispatchEvent(new CustomEvent(REFRESH_EVENT))
-          );
-        },
-      },
-    });
-  };
+  // AI の担当の物を、1回で自分に戻すボタンを出すか。AI が着手していない物(#823)と、送った文の作業を AI が始めて担当が変わった物(#1792)
+  const takeBackOn =
+    canTakeBack({ assigneeType: form.assigneeType, status: form.status, claimedBy: task.claimedBy, reportPending: pendingReport }) ||
+    (form.assigneeType === "ai" && !!send?.taken && !["done", "archived", "waiting"].includes(form.status) && !pendingReport);
 
   // 開始を動かしたら、終わりも同じだけ動かす(長さを保つ)。初めて置く時は、その時点の予定日の日に置く
   const setBlockStart = (value: string) => {
@@ -1474,7 +1434,7 @@ export default function TaskDetail({
         />
       </>
     ) : null;
-  const commentFolded = !!asking && askPlace === "side" && !writing && !comment.trim() && picks.items.length === 0;
+  const commentFolded = !!asking && askPlace === "side" && !writing && !comment.trim() && !attached;
   const askLabel = asking === "report" ? "📦 報告を読む" : `❓ 質問に答える${openQs.length > 1 ? `(${openQs.length}件)` : ""}`;
 
   // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
@@ -1937,6 +1897,17 @@ export default function TaskDetail({
             {form.assigneeType === "ai" && form.assigneeId && <option value={RENAME_AI}>このAIの呼び名を付ける…</option>}
           </select>
         </label>
+        {/* 担当を自分に戻す(#823)。前はコメントの欄にあったが、文を送る事と関わりが無いので、担当の隣に置く(#1792) */}
+        {takeBackOn && (
+          <button type="button" className="btn small take-back-btn" onClick={() => changeAssignee({ type: "human", id: "" })} title="担当を自分に戻します(数秒は取り消せます)">
+            自分の担当に戻す
+          </button>
+        )}
+        {send?.waiting.map((w) => (
+          <span key={w.ai} className="reply-wait">
+            {w.name}の返事待ち
+          </span>
+        ))}
         {/* AI のモデルと effort(#1061)。AI の担当の時だけ出す。決めると、受けた AI がその設定で作業用の子の会話を立てる */}
         {form.assigneeType === "ai" && (
           <>
@@ -1969,7 +1940,7 @@ export default function TaskDetail({
             担当を「{assigneeName(assigneeAsk)}」に変えますか{assigneeAsk.type === "ai" && form.assigneeType === "human" ? "(AIへの委任になります)" : ""}
           </span>
           <span className="assignee-confirm-actions">
-            <button type="button" className="btn small primary" onClick={confirmAssignee}>
+            <button type="button" className="btn small primary" onClick={() => changeAssignee(assigneeAsk)}>
               変える
             </button>
             <button type="button" className="btn small" onClick={() => setAssigneeAsk(null)}>
@@ -2226,7 +2197,27 @@ export default function TaskDetail({
         </div>
         {/* 入力中も流れの中に置き、フォーカス時にキーボードの上へスクロールする(TaskModal)。
             画面下に固定すると、iOS ではキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れる */}
-        <div className={`comment-box ${commentFolded ? "folded" : ""}`} onFocus={() => setWriting(true)}>
+        <div
+          className={`comment-box ${commentFolded ? "folded" : ""}${dropping ? " dropping" : ""}`}
+          onFocus={() => setWriting(true)}
+          // PC では、ファイルをこの欄へ引いて落としても添えられる(#1794)
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            setDropping(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+          }}
+          onDrop={(e) => {
+            setDropping(false);
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setWriting(true);
+            attach([...e.dataTransfer.files]);
+          }}
+        >
           <div className="md-edit">
           {commentPreview ? (
             // 送る前の見た目(#806 の D)。送るのは書いた文のまま
@@ -2239,8 +2230,14 @@ export default function TaskDetail({
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             // 画面のコピー(スクショ)をそのまま貼ると、写真として添える(#713)
-            onPaste={(e) => pastePhotos(e, picks)}
-            placeholder={commentFolded ? "コメントを書く…" : "コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / 画像は貼り付けで添える / Ctrl+Enterで送信)"}
+            onPaste={(e) => {
+              const copied = clipboardFiles(e.clipboardData);
+              if (!copied.length) return pastePhotos(e, picks);
+              // フォルダでコピーした PDF など(#1794)。名前だけが文として入らないように、添える方を取る
+              e.preventDefault();
+              attach([...e.clipboardData.files]);
+            }}
+            placeholder={commentFolded ? "コメントを書く…" : "コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / 画像・ファイルは貼り付けで添える / Ctrl+Enterで送信)"}
             minHeight={commentFolded ? 36 : 60}
             onKeyDown={(e) => {
               // Ctrl/Cmd+Enterで送信(IME変換確定は除外)。Enter単独は改行
@@ -2264,105 +2261,57 @@ export default function TaskDetail({
           />
           </div>
           <PhotoThumbs picks={picks} />
+          <FilePickList files={filePicks} />
           {postError && <div className="question-notice">{postError}</div>}
-          {/* 完了にした報告へのコメントはAIに届かない。頼んだつもりにならないよう伝える */}
-          {/* 頼み直した後(保存を待つ間)は出さない(#1016) */}
-          {task?.status === "done" && form.status === "done" && task.reviewedAt && task.completedBy?.startsWith("ai:") && (
-            <div className="comment-answer-note" role="note">
-              {latestReview(activity) === "reject"
-                ? "やり直しを次の回に引き継いだため、このコメントはAIには届きません。次の回にコメントしてください"
-                : task.recur
-                  ? "完了にしたため、このコメントはAIには届きません。続きは新しい委任で頼んでください"
-                  : // 繰り返しでなければ、同じタスクのまま頼み直せる(#1016)
-                    "完了のままでは、このコメントはAIに届きません。下の「頼み直す」で送ると、Todo に戻してAIに届きます"}
-            </div>
-          )}
-          {/* 報告待ちのコメントは、続けての依頼になる(#1058)。送る前に分かるように出す */}
-          {continuesReport(task) && (
-            <div className="comment-answer-note continue-note" role="note">
-              この報告へのコメントは「続けて依頼する」として送ります。タスクは AI の Todo に戻り、AI が続きをします
-            </div>
-          )}
-          {/* 判断待ちの案内は iPhone でも出す(Ctrl+Enter の案内はタッチ端末で隠すので、別の要素にする) */}
-          {task?.status === "waiting" && form.status === "waiting" && (
-            <div className="comment-answer-note" role="note">
-              判断待ちの間のコメントは、未回答の質問への回答として送ります(取り消せません)
-              {/* 質問が2件以上なら、送る前に回答先を出す(送った後のトーストで初めて分かった) */}
-              {commentTarget && (
-                <>
-                  。この文は「{commentTarget.text.length > 20 ? `${commentTarget.text.slice(0, 20)}…` : commentTarget.text}」への回答になります
-                </>
+          {/* だれに書くか(#1792)。人間が選ぶのは、この2つだけにする。担当や完了がどう変わるかは、下の1行に出す */}
+          <div className="send-kind" role="radiogroup" aria-label="だれに書くか">
+            {how !== "closed" && (
+              <label>
+                <input type="radio" name={`send-${id}`} checked={!memoOn} onChange={() => setSendMode("ai")} />
+                AI に送る
+              </label>
+            )}
+            <label className="memo">
+              <input type="radio" name={`send-${id}`} checked={memoOn} onChange={() => setSendMode("memo")} />
+              自分用の覚え書き
+            </label>
+          </div>
+          {!memoOn && (
+            <div className="send-to">
+              <span>送り先</span>
+              {picksTo(how, holder) ? (
+                <select value={sendAi} onChange={(e) => setToPick(e.target.value)} aria-label="送り先の AI">
+                  {aiChoices(aiSessions, sendAi).map((sid) => (
+                    <option key={sid} value={sid}>
+                      {aiOptionLabel(sid)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <b>{aiName(sendAi)}</b>
               )}
             </div>
           )}
-          {/* 担当があなたのタスクのコメントは、AI に届く時と、覚え書きになる時がある。送る前に見えるようにし、ここで変えられる(#1777) */}
-          {reach && task && form.assigneeType === "human" && !["done", "archived", "waiting"].includes(form.status) && (
-            <label className={`comment-reach${reachOn ? " on" : ""}`}>
-              <input type="checkbox" checked={reachOn} onChange={(e) => setReachPick(e.target.checked)} />
-              <span>
-                「{reach.name}」に届ける
-                <small>{reachOn ? "担当は、あなたのまま変わりません" : "今は、あなたの覚え書きになります。AI には届きません"}</small>
-              </span>
-            </label>
-          )}
+          <p className="send-note" role="note">
+            {memoOn ? memoLine(how) : sendLine(how, aiName(sendAi), aiName(holder ?? form.assigneeId))}
+            {/* 質問が2件以上なら、送る前に回答先を出す(送った後のトーストで初めて分かった) */}
+            {!memoOn && how === "question" && commentTarget && (
+              <>「{commentTarget.text.length > 20 ? `${commentTarget.text.slice(0, 20)}…` : commentTarget.text}」への答えになります。</>
+            )}
+          </p>
           <div className="comment-actions">
-            {/* 写真のボタンは包んでおく。行のすぐ下のボタンは「コメント」だけにする(#632 の並びの確かめが、それを手がかりにする) */}
             <span className="comment-photo">
               <PhotoButton picks={picks} label="コメントに写真を添える" />
+              <FileButton files={filePicks} onImages={(images) => void picks.add(images)} label="コメントに PDF か文字のファイルを添える" />
             </span>
             <span className="comment-hint">Ctrl+Enterで送信</span>
             <button
-              className="btn"
+              className={`btn send-btn${memoOn ? "" : " primary"}`}
               onClick={() => void postComment()}
-              disabled={posting || picks.busy || picks.over || (!comment.trim() && picks.items.length === 0)}
+              disabled={posting || picks.busy || picks.over || !!filePicks.over || (!comment.trim() && !attached)}
             >
-              {posting ? "送信中…" : "コメント"}
+              {posting ? "送信中…" : memoOn ? "覚え書きを残す" : "送る"}
             </button>
-            {/* AI に渡した物を、自分の担当に戻す(#823)。「渡す」と同じ所に出す */}
-            {canTakeBack({ assigneeType: form.assigneeType, status: form.status, claimedBy: task.claimedBy, reportPending: isReportPending(task) }) && (
-              <span className="take-back">
-                <button
-                  type="button"
-                  className="btn take-back-btn"
-                  onClick={() => void sendAndTakeBack()}
-                  disabled={posting}
-                  title="書いた文があれば送り、担当を自分に戻します(数秒は取り消せます)"
-                >
-                  {comment.trim() || picks.items.length > 0 ? "送って" : ""}自分の担当にする
-                </button>
-              </span>
-            )}
-            {/* 読む→書く→AIに渡す、を1回で済ませる(#632。送った後に上へ戻り、担当を選んで確かめていた) */}
-            {canHandOver(form) && (
-              <span className="hand-over">
-                <button
-                  type="button"
-                  className="btn hand-over-btn"
-                  onClick={() => void sendAndHandOver()}
-                  disabled={posting}
-                  title="書いた文を送り、担当をAIに変えます(数秒は取り消せます)"
-                >
-                  {comment.trim() || picks.items.length > 0 ? "送って" : ""}「{assigneeName({ type: "ai", id: handTo })}」に渡す
-                </button>
-                {/* 渡す先を変える小さな選択。名前はボタンに出ているので、ここは印だけを見せる(選択の文字が切れて見えた) */}
-                {aiPick(handTo, "渡す先のAIを変える")}
-              </span>
-            )}
-            {/* 完了したタスクを、同じタスクのまま AI に頼み直す(#1016)。「送って渡す」と同じ所・同じ形に出す */}
-            {canAskAgain({ status: form.status, recur: task.recur }) && (
-              <span className="hand-over ask-again">
-                <button
-                  type="button"
-                  className="btn hand-over-btn ask-again-btn"
-                  onClick={() => void sendAndAskAgain()}
-                  disabled={posting}
-                  title="書いた文を送り、Todo に戻して AI に頼みます(数秒は取り消せます)"
-                >
-                  {comment.trim() || picks.items.length > 0 ? "送って" : ""}「{assigneeName({ type: "ai", id: askTo })}」に頼み直す
-                </button>
-                {aiPick(askTo, "頼み直す先のAIを変える")}
-              </span>
-            )}
           </div>
         </div>
         {/* 読む所(コメントの並びと変更履歴)。広い画面では、ここだけを送る。
@@ -2395,17 +2344,29 @@ export default function TaskDetail({
                     </div>
                   );
                 }
+                // 「読みました」の印(#1792)。返事ではないので、1行だけ小さく出す
+                if (commentKind(item) === "read") {
+                  return (
+                    <div key={item.id} className="read-mark">
+                      {who.label}が読みました <span className="comment-time">{relativeTime(item.createdAt)}</span>
+                    </div>
+                  );
+                }
+                const memo = item.action === "memo";
                 return (
-                  <div key={item.id} className={`comment-card ${who.kind}`}>
+                  <div key={item.id} className={`comment-card ${who.kind}${memo ? " memo" : ""}`}>
                     <div className="comment-head">
                       <span className={`actor-badge ${who.kind}`}>{who.label}</span>
+                      {memo && <span className="memo-mark">自分用の覚え書き</span>}
                       <span className="comment-time" title={new Date(item.createdAt).toLocaleString("ja-JP")}>
                         {relativeTime(item.createdAt)}
                       </span>
                       {commentTo(item) && <span className="comment-to">{actorInfo(`ai:${commentTo(item)}`, secretary).label} あて</span>}
+                      {send?.waiting.some((w) => w.at === item.createdAt) && item.actor === "human" && !memo && <span className="reply-wait">返事待ち</span>}
                       <CopyButton text={text} title="コメントをコピー" />
                     </div>
-                    {full ? <AskedComment text={text} q={full} /> : <CommentBody text={text} />}
+                    {full ? <AskedComment text={text} q={full} /> : <CommentBody text={filesOf(text, files).length ? withoutFileNote(text) : text} />}
+                    <CommentFiles text={text} files={files} />
                   </div>
                 );
               })}
@@ -2419,10 +2380,10 @@ export default function TaskDetail({
         )}
         <details className="history-fold">
           <summary>
-            変更履歴({activity === null ? "…" : activity.filter((a) => a.action !== "comment").length})
+            変更履歴({activity === null ? "…" : activity.filter((a) => !isSpoken(a)).length})
           </summary>
           {activity
-            ?.filter((a) => a.action !== "comment")
+            ?.filter((a) => !isSpoken(a))
             .slice(0, historyLimit)
             .map((item) => {
               const who = actorInfo(item.actor, secretary);
@@ -2435,7 +2396,7 @@ export default function TaskDetail({
                 </div>
               );
             })}
-          {(activity?.filter((a) => a.action !== "comment").length ?? 0) > historyLimit && (
+          {(activity?.filter((a) => !isSpoken(a)).length ?? 0) > historyLimit && (
             <button className="ghost-btn" onClick={() => setHistoryLimit((v) => v + 100)}>
               さらに表示
             </button>

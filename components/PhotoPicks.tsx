@@ -81,9 +81,9 @@ export function usePhotoPicks(): PhotoPicks {
 }
 
 /** 写真を添えた送り。応答の本文(JSON)を返し、断られたら台帳の言葉で投げる */
-export async function postPhotos(url: string, form: FormData): Promise<Record<string, unknown>> {
+export async function postPhotos(url: string, form: FormData, timeoutMs = PHOTO_TIMEOUT_MS): Promise<Record<string, unknown>> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), PHOTO_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { method: "POST", body: form, signal: ctrl.signal });
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;

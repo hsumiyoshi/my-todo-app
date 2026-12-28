@@ -11,6 +11,7 @@ import { reportRulesMarkdown } from "./reportRules";
 import { topicRulesMarkdown } from "./topicRules";
 import { STEPS_LABEL, stepsNumbered } from "./stepRules";
 import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
+import { filesBriefing } from "./files";
 import { bottleneckOfTask, resolveFinished } from "./chief/bottleneck";
 import { todayForAi, todayKey } from "./todayMarkRules";
 
@@ -71,6 +72,8 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
       ? `\n## 写真(${capture.attachments.length}枚。get_attachments で読む)\n${CAPTURE_RULES}\n`
       : `\n## 写真(${capture.attachments.length}枚。get_attachments で読む)\n人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真。依頼や返信の資料として読む(写真から起票はしない)。どれに添えたかは「📎 写真」の行に書いてある\n`;
   }
+  // 添えられた PDF・文字のファイル(#1794)
+  md += filesBriefing(id);
   if (capture.derived.length) {
     md += `\n## この取り込みから作ったタスク\n${capture.derived
       .map((d) => `- #${d.seq} ${d.title}(${STATUS_LABEL_JA[d.status] ?? d.status})`)
@@ -150,6 +153,24 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
       md += `### [${c.actor === "chief" ? "秘書(人間のコメントではない)" : c.actor}]\n${body}\n`;
     }
   }
+
+  // 人間の自分用の覚え書き(#1792)。AI は呼ばれていないが、作業の手がかりになるので、分けて出す
+  const memos = db
+    .select({ detail: activityLog.detail })
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "memo")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(5)
+    .all()
+    .flatMap((m) => {
+      try {
+        const text = String(JSON.parse(m.detail ?? "{}").text ?? "");
+        return text ? [text.length > 600 ? `${text.slice(0, 600)}…` : text] : [];
+      } catch {
+        return [];
+      }
+    });
+  if (memos.length) md += `\n## 人間の自分用の覚え書き(あなたあてではない。返事はしない)\n${memos.map((m) => `- ${m.replace(/\n/g, "\n  ")}`).join("\n")}\n`;
 
   if (task.tags.length) {
     const siblings = db

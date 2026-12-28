@@ -127,6 +127,19 @@ export const attachments = sqliteTable("attachments", {
   createdBy: text("created_by").notNull(),
 });
 
+/** タスクに添えたファイル(#1794)。PDF と文字のファイル。番号(position)は写真とは別に、タスクごとに1から振る */
+export const taskFiles = sqliteTable("task_files", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull(),
+  position: integer("position").notNull(),
+  name: text("name").notNull(),
+  kind: text("kind").$type<"pdf" | "text">().notNull(),
+  bytes: integer("bytes").notNull(),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+  data: blob("data", { mode: "buffer" }).notNull(),
+});
+
 /** 日付の注記(その日がどういう日か)。yearly は毎年の同じ月日に出す */
 export const dayNotes = sqliteTable("day_notes", {
   id: integer("id").primaryKey({ autoIncrement: true }),

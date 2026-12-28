@@ -1,7 +1,7 @@
 /**
  * #823: 人間が質問のつもりで AI に渡したタスクが、AI の答えの後に他の AI の拾う所へ流れ、自分の物に戻せなかった。
  * 人間は「直して、直感的じゃない」と頼んだ。
- * - 「自分の担当にする」ボタン: AI が着手していない AI の担当のタスクに出す(「送って渡す」と対)
+ * - 「自分の担当に戻す」ボタン: AI が着手していない AI の担当のタスクに出す(担当の欄の隣。#1792)
  * - 人間が渡した AI が、答えただけで24時間着手しなかった時は、担当を人間に戻す(共有プールへ移さない)
  */
 import "./setup";
@@ -42,10 +42,10 @@ function handedOver(title: string) {
   return t;
 }
 
-test("ボタン: AI の担当で、AI が着手していない物にだけ「自分の担当にする」を出す", () => {
+test("ボタン: AI の担当で、AI が着手していない物にだけ「自分の担当に戻す」を出す", () => {
   assert.equal(canTakeBack({ assigneeType: "ai", status: "todo" }), true);
   assert.equal(canTakeBack({ assigneeType: "ai", status: "doing", claimedBy: null }), true, "占有の外れた作業中も戻せる");
-  assert.equal(canTakeBack({ assigneeType: "human", status: "todo" }), false, "自分の担当には出さない(「渡す」が出る)");
+  assert.equal(canTakeBack({ assigneeType: "human", status: "todo" }), false, "自分の担当には出さない");
   assert.equal(canTakeBack({ assigneeType: "ai", status: "doing", claimedBy: `ai:${BIZ}` }), false, "AI が作業中の物には出さない");
   assert.equal(canTakeBack({ assigneeType: "ai", status: "doing", reportPending: true }), false, "報告待ちは「自分で続ける」で引き取る");
   for (const status of ["done", "archived", "waiting"]) assert.equal(canTakeBack({ assigneeType: "ai", status }), false, status);

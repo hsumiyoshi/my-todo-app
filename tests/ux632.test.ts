@@ -3,7 +3,7 @@
  * - カードに「あなたの番」を出す(番かどうかを確かめるために、カードを次々に開いていた)
  * - 矢印の無いタスク(単発)も、同じ画面に出せる
  * - 詳細に「前へ」「次へ」を出し、閉じずに次のタスクへ移る
- * - 「送って AI に渡す」で、書いた文を送って担当を替えるまでを1回にする
+ * - 担当を AI に変えると、Inbox と Backlog の物は Todo へ移る(前は「送って AI に渡す」のボタンだった。#1792 で外した)
  */
 import "./setup";
 import { test } from "node:test";
@@ -16,7 +16,7 @@ import { askQuestion } from "../lib/questions";
 import { dependencyGraph, MAX_SINGLES, setPrerequisites } from "../lib/deps";
 import { GET as depsGet } from "../app/api/deps/route";
 import { queueNeighbors } from "../components/taskActions";
-import { canHandOver, defaultHandTo, movesToTodo } from "../components/handOver";
+import { movesToTodo } from "../components/handOver";
 
 const AI = "ai:claude-code:haruki";
 const clear = () => {
@@ -144,22 +144,6 @@ test("前へ/次へ: 並びの中の位置で決める。並びに無いタス�
   assert.deepEqual(queueNeighbors(["a", "b", "a", "c"], "b"), { prev: "a", next: "c", at: 1, total: 3 });
 });
 
-test("送って AI に渡す: 人間の担当で、動いているタスクにだけ出す", () => {
-  for (const status of ["inbox", "backlog", "todo", "doing"]) assert.equal(canHandOver({ assigneeType: "human", status }), true, status);
-  for (const status of ["done", "archived", "waiting"]) assert.equal(canHandOver({ assigneeType: "human", status }), false, status);
-  assert.equal(canHandOver({ assigneeType: "ai", status: "todo" }), false, "もうAIの担当");
-});
-
-test("送って AI に渡す: 渡す先は、呼び名のあるAIの中から、作ったAI → 前に選んだAI → どれでも", () => {
-  const named = ["claude-code:haruki", "claude-code:app-dev"];
-  assert.equal(defaultHandTo("ai:claude-code:haruki", "claude-code:app-dev", named), "claude-code:haruki", "作ったAIへ返す");
-  assert.equal(defaultHandTo("human", "claude-code:app-dev", named), "claude-code:app-dev", "人間が作った物は、前に選んだAI");
-  assert.equal(defaultHandTo("ai:claude-code:mail", "claude-code:app-dev", named), "claude-code:app-dev", "呼び名の無いAI(拾う側でない)は選ばない");
-  assert.equal(defaultHandTo("ai:claude-code:mail", "claude-code:gone", named), "", "覚えた先が一覧に無ければ、どれでも");
-  assert.equal(defaultHandTo(null, null, named), "");
-  assert.equal(defaultHandTo("ai:claude-code:haruki", null, []), "", "一覧を読めていない間は、どれでも");
-});
-
-test("送って AI に渡す: Inbox と Backlog は、AIが拾える Todo へ移す", () => {
+test("担当を AI に変える: Inbox と Backlog は、AIが拾える Todo へ移す", () => {
   assert.deepEqual(["inbox", "backlog", "todo", "doing"].map(movesToTodo), [true, true, false, false]);
 });

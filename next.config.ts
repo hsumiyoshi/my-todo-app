@@ -22,7 +22,17 @@ const nextConfig: NextConfig = {
   // 画像の変換(/_next/image)は使っていない。入口ごと閉じる(過去に重大な脆弱性が出た所。#329)
   images: { unoptimized: true },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // 添えた PDF(#1794)だけは、このアプリの中の枠で開く。ほかのサイトの枠には、今までどおり入れさせない
+      {
+        source: "/api/files/:id",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; object-src 'none'; base-uri 'none'" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
+    ];
   },
 };
 

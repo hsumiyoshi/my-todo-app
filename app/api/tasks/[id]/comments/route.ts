@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
-import { addComment, addNote, archiveByFollowUp, getTask, reviewTask, ValidationError } from "@/lib/tasks";
+import { addComment, addMemo, addNote, archiveByFollowUp, getTask, nextRound, reviewTask, ValidationError } from "@/lib/tasks";
 import { isReportPending } from "@/lib/transitions";
 import { addAttachments, attachmentNote, nextPosition, removeAttachments, typedImages } from "@/lib/attachments";
+import { addFiles, nextFilePosition, removeFiles } from "@/lib/files";
+import { fileNote } from "@/lib/fileRules";
 import { readPhotoForm } from "@/lib/photoForm";
 import { writeHumanComment } from "@/lib/reach";
 import { answerViaCommentWithTask, questionsForTask } from "@/lib/questions";
@@ -19,27 +21,52 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const { id } = await params;
   // 返信に写真を添えた時は multipart で届く(#427)。text と images・sizes
-  const photoForm = await readPhotoForm(req).catch(() => undefined);
+  const photoForm = await readPhotoForm(req).catch((err) => (err instanceof ValidationError ? err : undefined));
+  if (photoForm instanceof ValidationError) return NextResponse.json({ error: photoForm.message }, { status: 413 });
   if (photoForm === undefined) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });
   const body = photoForm
-    ? { text: String(photoForm.form.get("text") ?? ""), continue: photoForm.form.get("continue") === "1", to: photoForm.form.get("to") ?? undefined }
+    ? { text: String(photoForm.form.get("text") ?? ""), continue: photoForm.form.get("continue") === "1", to: photoForm.form.get("to") ?? undefined, memo: photoForm.form.get("memo") === "1" }
     : await req.json().catch(() => null);
   if (!body || typeof body.text !== "string") {
     return NextResponse.json({ error: "text is required" }, { status: 400 });
   }
   const images = photoForm?.images ?? [];
-  if (images.length > 0 && actor !== "human") return NextResponse.json({ error: "写真は人間が添えます" }, { status: 403 });
+  // PDF・文字のファイル(#1794)
+  const files = photoForm?.files ?? [];
+  if (images.length + files.length > 0 && actor !== "human") return NextResponse.json({ error: "写真とファイルは、人間が添えます" }, { status: 403 });
+  // 自分用の覚え書き(#1792)。AI は呼ばない。質問への答え・報告への返事にもしない
+  const memo = body.memo === true;
+  if (memo && actor !== "human") return NextResponse.json({ error: "自分用の覚え書きは、人間だけが書けます" }, { status: 403 });
   // 足した写真の番号。コメントが断られたら、写真も消す(写真だけが残ると、AIが読む手がかりが無い)
   let added: string[] = [];
+  let addedFiles: string[] = [];
+  const undo = () => {
+    removeAttachments(added);
+    removeFiles(addedFiles);
+  };
+  const counts = () => ({ ...(added.length ? { photos: added.length } : {}), ...(addedFiles.length ? { files: addedFiles.length } : {}) });
 
   try {
-    if (images.length > 0) {
-      if (!getTask(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if (images.length + files.length > 0) {
+      const at = getTask(id);
+      if (!at) return NextResponse.json({ error: "not found" }, { status: 404 });
       typedImages(images);
-      const from = nextPosition(id);
-      added = addAttachments(id, images, actor).map((m) => m.id);
+      // 完了した繰り返しに送る写真は、文と同じ次の回に付ける(#1792)
+      const home = (!memo && body.to && at.status === "done" && nextRound(id)?.id) || id;
+      const from = nextPosition(home);
+      const fileFrom = nextFilePosition(home);
+      if (images.length) added = addAttachments(home, images, actor).map((m) => m.id);
+      const metas = files.length ? addFiles(home, files, actor) : [];
+      addedFiles = metas.map((m) => m.id);
       // AIへは、返信の末尾で知らせる(本文が空なら、写真の知らせだけを返信にする)
-      body.text = [body.text.trim(), attachmentNote(images.length, from)].filter(Boolean).join("\n\n");
+      body.text = [body.text.trim(), attachmentNote(images.length, from), fileNote(metas.map((m) => m.name), fileFrom)].filter(Boolean).join("\n\n");
+    }
+    if (memo) {
+      if (!addMemo(id, body.text)) {
+        undo();
+        return NextResponse.json({ error: "not found" }, { status: 404 });
+      }
+      return NextResponse.json({ ok: true, memo: true, ...counts() }, { status: 201 });
     }
     // タスクの詳細で、報告待ちのタスクに人間が書いたコメントは、「続けて依頼する」と同じにする(#1058)。
     // 人間は「タスクを開いてコメントを打った時も、続けて依頼すると同じ動きにしてほしい」と頼んだ。
@@ -49,7 +76,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       const current = getTask(id);
       if (current && isReportPending(current)) {
         const task = reviewTask(id, "reject", body.text, actor);
-        return NextResponse.json({ ok: true, continued: true, task, ...(added.length ? { photos: added.length } : {}) }, { status: 201 });
+        return NextResponse.json({ ok: true, continued: true, task, ...counts() }, { status: 201 });
       }
     }
     // 画面の定型ボタン(週次の「このまま」・催促・締切変更)は kind=note で記録する。
@@ -73,12 +100,12 @@ export async function POST(req: NextRequest, { params }: Params) {
     const sent = mine ? writeHumanComment(mine, body.text, to) : undefined;
     const ok = mine ? !!sent : body.kind === "note" ? addNote(id, body.text, actor) : addComment(id, body.text, actor);
     if (!ok) {
-      removeAttachments(added);
+      undo();
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, ...(added.length ? { photos: added.length } : {}), ...(sent?.sentTo ? { sentTo: sent.sentTo } : {}) }, { status: 201 });
+    return NextResponse.json({ ok: true, ...counts(), ...(sent?.sentTo ? { sentTo: sent.sentTo } : {}), ...(sent?.next ? { next: sent.next } : {}) }, { status: 201 });
   } catch (err) {
-    removeAttachments(added);
+    undo();
     if (err instanceof ValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }

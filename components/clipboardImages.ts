@@ -26,6 +26,11 @@ export function clipboardImages(dt: ClipboardLike | null | undefined): File[] {
   return out;
 }
 
+/** 貼り付けた中の、画像でないファイル(#1794。フォルダでコピーした PDF など)。文だけの貼り付けは空 */
+export function clipboardFiles(dt: ClipboardLike | null | undefined): File[] {
+  return Array.from(dt?.files ?? []).filter((f) => !f.type.startsWith("image/"));
+}
+
 /** 画像のファイル名に見える1行(フォルダでコピーした画像の、名前だけが届く事がある) */
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|hei[cf]|bmp|tiff?)$/i;
 

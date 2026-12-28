@@ -7089,41 +7089,93 @@ button.horizon-head {
   cursor: default;
 }
 
-/* 判断待ちのコメント欄の案内(タッチ端末でも隠さない) */
-.comment-answer-note {
-  margin-top: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--warning);
-  color: var(--warning-text);
-  font-size: var(--fs-md);
-}
-
-/* 担当が人間のタスクのコメントを、AI に届けるか(#1777)。届ける時は AI の色 */
-.comment-reach {
+/* コメントを、AI に送るか、自分用の覚え書きにするか(#1792)。選ぶ物は、どのタスクでもこの2つだけ */
+.send-kind {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
   margin-top: 6px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
+  overflow: hidden;
+}
+.send-kind label {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
   color: var(--text-2);
   font-size: var(--fs-md);
   cursor: pointer;
 }
-.comment-reach.on {
-  border-color: var(--ai-text);
+.send-kind label + label {
+  border-left: 1px solid var(--border-strong);
+}
+.send-kind label:has(input:checked) {
+  background: var(--ai-bg);
   color: var(--ai-text);
+  font-weight: 600;
 }
-.comment-reach input {
+.send-kind label.memo:has(input:checked) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.send-kind input {
   flex: none;
-  margin-top: 3px;
+  margin: 0;
 }
-.comment-reach small {
-  display: block;
+.send-to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+.send-to select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.send-to b {
+  color: var(--text);
+}
+.send-note {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+/* 送った文に、AI がまだ返していない印(#1792) */
+.reply-wait {
+  align-self: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ai-bg);
+  color: var(--ai-text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.memo-mark {
   color: var(--text-2);
   font-size: var(--fs-xs);
+}
+.comment-card.memo {
+  border-style: dashed;
+  background: var(--surface-2);
+}
+.read-mark {
+  margin: 4px 0;
+  padding: 0 12px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 .comment-to {
   color: var(--ai-text);
@@ -11255,12 +11307,17 @@ html[data-chat-over="drawer"] .modal-overlay {
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
     z-index: 59;
     translate: 0 var(--vv-shift, 0px);
+    /* 書く欄から外れても、すぐには戻さない(#1792)。「送る」を押した瞬間に欄から外れ、指を離す前にこのボタンが重なって、押した事にならなかった */
+    transition: visibility 0s linear 0.35s;
   }
   .chat-fab:active {
     transform: scale(0.95);
   }
   /* 書いている間は隠す(キーボードの上で、送るボタンに重なる)。時間の表を広げた時も隠す */
-  body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), [contenteditable="true"]):focus) .chat-fab,
+  body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="color"]), [contenteditable="true"]):focus) .chat-fab {
+    visibility: hidden;
+    transition: none;
+  }
   html.tl-max .chat-fab {
     display: none;
   }
@@ -14497,60 +14554,8 @@ body {
   margin-top: 30px;
 }
 
-/* コメントの欄: 送って AI に渡す。ボタンと、渡す先を変える小さな選択を1つにまとめる */
 .comment-actions {
   flex-wrap: wrap;
-}
-.hand-over {
-  display: inline-flex;
-  align-items: stretch;
-}
-/* 渡すボタンは、いつも「コメント」の下の行に置く(30回目のレビュー)。
-   同じ行に並べていた時は、文を書くと名前が「送って…」に伸びて折り返し、「コメント」が右へ動いた(2列の右の欄は幅が狭い)。
-   送ると元の並びへ戻り、押した位置の下に渡すボタンが来た。「コメント」の二度押しで、担当が AI に替わった */
-.comment-actions .hand-over {
-  flex: 0 0 100%;
-  justify-content: flex-end;
-}
-/* 「自分の担当にする」(#823)も、渡すボタンと同じく「コメント」の下の行に置く(文を書くと「送って…」に伸びるため) */
-.comment-actions .take-back {
-  display: flex;
-  flex: 0 0 100%;
-  justify-content: flex-end;
-}
-.hand-over .hand-over-btn {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.hand-over-pick {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  border: 1px solid var(--border);
-  border-left: 0;
-  border-radius: 0 6px 6px 0;
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.hand-over-pick:hover {
-  background: var(--surface-2);
-}
-.hand-over-pick:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-/* 選択そのものは透かして、印の上に重ねる(押す所は印の全体) */
-.hand-over-to {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  font: inherit;
 }
 
 /* 広い画面のモーダル: 読む欄(題名・説明・欄)を左に、書く欄(コメント)を右に並べる。
@@ -14653,11 +14658,11 @@ body {
   .task-modal:not(:has(.modal-nav)) .modal-head {
     margin-top: 48px;
   }
-  .hand-over .hand-over-btn {
+  .send-kind label,
+  .send-to select,
+  .send-btn,
+  .take-back-btn {
     min-height: 44px;
-  }
-  .hand-over-pick {
-    width: 44px;
   }
 }
 
@@ -21552,4 +21557,155 @@ button.mile-plan-name:hover {
   border-radius: 0;
   background: none;
   transform: rotate(45deg);
+}
+
+/* ---- 添えたファイル(#1794)。写真と違って絵が無いので、名前・種類・大きさの札にする ---- */
+.file-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.file-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.photo-picks .file-chip {
+  padding-left: 10px;
+}
+.file-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-kind {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.file-size {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.file-save,
+.file-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 40px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.file-save {
+  padding: 0 10px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.comment-files {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 6px;
+}
+.file-text {
+  margin: 0;
+  max-height: 50vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.comment-photo {
+  display: inline-flex;
+  gap: 6px;
+}
+.comment-box.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+/* PDF は画面いっぱいの面で開く(写真の拡大と同じ層) */
+.pdf-view {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  /* 列の幅も画面に収める。書かないと、長い名前の分だけ広がり、「閉じる」が画面の外へ出る */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.pdf-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.pdf-bar .btn {
+  flex: none;
+  min-height: 40px;
+}
+.pdf-view .file-note {
+  padding: 6px 12px;
+  background: var(--surface);
+}
+.pdf-view iframe {
+  grid-row: 3;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--surface-2);
 }

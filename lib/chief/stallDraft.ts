@@ -23,6 +23,7 @@ import { contactsFamily, familyMatter } from "./family";
 import { pastItems, saveReport, type StallItem, type StallPick, type StallQueue } from "./stallReport";
 import type { Stalled } from "./stall";
 import { awaitsAi } from "../reach";
+import { MEMO_BY } from "../sendRules";
 import { isStallPlan, STALL_AI_PART_MAX, STALL_CANDIDATES, STALL_PLAN_LABEL, STALL_SHOWN, STALL_STEP_MAX, STALL_WHY_MAX } from "./stallRules";
 
 /** 1件の説明・コメントの1つを渡す長さ(字) */
@@ -38,17 +39,17 @@ const list = (items: string[], empty: string) => (items.length ? items.map((s) =
 
 const who = (actor: string) => (actor === "human" ? "人間" : actor === "chief" ? "あなた" : actor === "system" ? "アプリ" : aiDisplayName(actor.replace(/^ai:/, ""), getAiAliases()));
 
-/** 新しいコメント(アプリの覚え書きは除く) */
+/** 新しいコメント(アプリの覚え書きは除く)。人間の自分用の覚え書きは、AI への頼みと取り違えないように分けて書く(#1792) */
 function comments(taskId: string): string[] {
-  const rows = getDb().all<{ actor: string; detail: string | null; created_at: string }>(
-    sql`SELECT actor, detail, created_at FROM activity_log WHERE task_id = ${taskId} AND action = 'comment' AND actor <> 'system' ORDER BY id DESC LIMIT 12`
+  const rows = getDb().all<{ actor: string; action: string; detail: string | null; created_at: string }>(
+    sql`SELECT actor, action, detail, created_at FROM activity_log WHERE task_id = ${taskId} AND action IN ('comment', 'memo') AND actor <> 'system' ORDER BY id DESC LIMIT 12`
   );
   return rows
     .flatMap((c) => {
       try {
         const d = JSON.parse(c.detail ?? "{}") as { text?: unknown; kind?: string };
         const text = flat(String(d.text ?? ""));
-        return text && d.kind !== "note" ? [`${nowLabel(new Date(c.created_at))} ${who(c.actor)}: ${clip(text, COMMENT_READ)}`] : [];
+        return text && d.kind !== "note" && d.kind !== "read" ? [`${nowLabel(new Date(c.created_at))} ${c.action === "memo" ? MEMO_BY : who(c.actor)}: ${clip(text, COMMENT_READ)}`] : [];
       } catch {
         return [];
       }

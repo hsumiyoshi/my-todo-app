@@ -4,17 +4,19 @@ import { aiFamilyRoot, getAiAliases } from "./aliases";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
 import { linkedAi } from "./chief/consult";
 import { stepsAskComment, type CommentReach } from "./reachRules";
-import { addComment, isAutoNote, isReportPending, type Task } from "./tasks";
+import { homeAi, type SendInfo } from "./sendRules";
+import { pendingSends, takenBySend } from "./sent";
+import { addComment, claimActive, isAutoNote, isReportPending, nextRound, type Task } from "./tasks";
 
-/** 会話の最後の発言(アプリと秘書の記録・定型の記録は除く) */
-export function lastWord(taskId: string): { actor: string; text: string; at: string; to: string | null; kind: string | null } | null {
+/** 会話の最後の発言(アプリと秘書の記録・定型の記録は除く)。withCross: 担当でない AI とのやりとり(#1792)も見る */
+export function lastWord(taskId: string, withCross = false): { actor: string; text: string; at: string; to: string | null; kind: string | null } | null {
   const rows = getDb().all<{ actor: string; detail: string | null; created_at: string }>(
     sql`SELECT actor, detail, created_at FROM activity_log WHERE task_id = ${taskId} AND action = 'comment' AND (actor = 'human' OR actor LIKE 'ai:%') ORDER BY created_at DESC, id DESC`
   );
   for (const r of rows) {
     try {
-      const d = JSON.parse(r.detail ?? "{}") as { text?: string; kind?: string; to?: unknown };
-      if (isAutoNote(d)) continue;
+      const d = JSON.parse(r.detail ?? "{}") as { text?: string; kind?: string; to?: unknown; cross?: unknown };
+      if (isAutoNote(d) || (!withCross && d.cross === true)) continue;
       return { actor: r.actor, text: String(d.text ?? ""), at: r.created_at, to: typeof d.to === "string" ? d.to : null, kind: d.kind ?? null };
     } catch {
       // 壊れた記録は飛ばす
@@ -38,17 +40,71 @@ export function commentReach(t: Task, now = new Date()): CommentReach | null {
   return { ai, name: getAiAliases()[ai] ?? ai, on: stepsAskComment(t.steps) || !!last?.actor.startsWith("ai:") || !!last?.to };
 }
 
+const named = (id: string): string => getAiAliases()[id] ?? id;
+const rootOf = (id: string): string => aiFamilyRoot(id.startsWith("ai:") ? id : `ai:${id}`).slice(3);
+
+/** 画面の「AI に送る」(#1792)に渡す、送り先の初めの値と、返事待ちの印 */
+export function sendInfo(t: Task): SendInfo {
+  const holder = t.claimedBy?.startsWith("ai:") && claimActive(t) && !["done", "archived"].includes(t.status) ? rootOf(t.claimedBy) : null;
+  const next = t.status === "done" ? nextRound(t.id) : null;
+  return { ai: sendTo(t), holder, next: next?.seq ?? null, taken: t.assigneeType === "ai" && !isReportPending(t) && t.status !== "done" && takenBySend(t.id), waiting: replyFrom(t) };
+}
+
+/** 送り先。質問した AI・報告した AI・作業中の AI がいれば、その AI。続けて書く時は、前に送った相手。無ければ、つながる AI → 持ち場の AI */
+export function sendTo(t: Task, now = new Date()): string {
+  if (t.status === "waiting") {
+    const asker = getDb().get<{ by: string } | undefined>(sql`SELECT asked_by AS by FROM questions WHERE task_id = ${t.id} AND answered_at IS NULL ORDER BY created_at, id LIMIT 1`)?.by;
+    if (asker?.startsWith("ai:")) return rootOf(asker);
+  }
+  if (isReportPending(t) && t.reportedBy?.startsWith("ai:")) return rootOf(t.reportedBy);
+  if (t.claimedBy?.startsWith("ai:") && claimActive(t)) return rootOf(t.claimedBy);
+  if (t.assigneeType === "ai" && t.assigneeId) return rootOf(t.assigneeId);
+  // 急ぎの知らせ(#877)への返事は、知らせた AI に
+  const alert = latestAlertByTask().get(t.id);
+  if (alert && t.assigneeType !== "ai" && repliesToAlert(alert, now.toISOString())) return rootOf(alert.actor);
+  return lastWord(t.id, true)?.to ?? linkedAi(t) ?? homeAi(t.project);
+}
+
 /**
- * 人間のコメントを書く。人間の担当のタスクでは、届ける AI の印を付ける。
- * to: 画面で選んだ相手。null か空は「届けない」。渡さなければ、上の初めの値に従う(届け先を出さない画面・前の版の画面)。
- * 返り値は、届けた AI の呼び名(届けていなければ null)。タスクが無ければ undefined
+ * 人間のコメントを書く。送り先(to)の印を付けると、その AI の返信待ちに出る。
+ * to: 画面で選んだ相手。null か空は「届けない」。渡さなければ、上の初めの値に従う(送り先を出さない画面・前の版の画面)。
+ * 完了した繰り返しに送った文は、開いている次の回に書く(この回を開き直すと、2本になる)。
+ * 返り値は、届けた AI の呼び名(届けていなければ null)と、次の回に書いた時の番号。タスクが無ければ undefined
  */
-export function writeHumanComment(t: Task, text: string, to?: string | null): { sentTo: string | null } | undefined {
+export function writeHumanComment(t: Task, text: string, to?: string | null): { sentTo: string | null; next?: number | null } | undefined {
+  const root = to ? rootOf(to) : "";
+  if (root && getAiAliases()[root]) {
+    const next = t.status === "done" ? nextRound(t.id) : null;
+    const at = next ?? t;
+    if (!addComment(at.id, text, "human", undefined, sendMark(at, root))) return undefined;
+    return { sentTo: named(root), ...(next ? { next: next.seq } : {}) };
+  }
   const reach = commentReach(t);
-  const root = to ? aiFamilyRoot(`ai:${to}`).slice(3) : "";
-  const ai = !reach ? null : to === undefined ? (reach.on ? reach.ai : null) : !to ? null : getAiAliases()[root] ? root : reach.ai;
+  const ai = !reach || to === null || to === "" ? null : to !== undefined || reach.on ? reach.ai : null;
   if (!addComment(t.id, text, "human", undefined, ai ? { to: ai } : {})) return undefined;
-  return { sentTo: ai ? (getAiAliases()[ai] ?? ai) : null };
+  return { sentTo: ai ? named(ai) : null };
+}
+
+/** 送り先の印。担当の AI あてなら印は要らない(今までどおり届く)。担当でない AI あてには cross を付け、送り先にだけ届ける */
+function sendMark(t: Task, to: string): { to?: string; cross?: boolean } {
+  if (t.assigneeType !== "ai" || t.status === "done") return { to };
+  return t.assigneeId && rootOf(t.assigneeId) === to ? {} : { to, cross: true };
+}
+
+/**
+ * 人間が送った文に、まだ返していない AI(#1792)。人間の画面の「○○の返事待ち」。
+ * 届く決まり(lib/tasks.ts の listNeedsResponse)と同じに見る。質問の答え・報告への返事は、別の印(判断待ち・続けて依頼)で分かるので出さない
+ */
+export function replyFrom(t: Task): SendInfo["waiting"] {
+  const out = pendingSends(t.id).map((p) => ({ ai: p.to, name: named(p.to), at: p.at }));
+  if (["done", "archived", "waiting"].includes(t.status)) return out;
+  // 送り先の印の無い物(担当の AI あて・報告した AI あて・急ぎの知らせへの返事)
+  const last = lastWord(t.id);
+  if (last?.actor !== "human" || last.kind || (last.to && t.assigneeType !== "ai")) return out;
+  const alert = t.assigneeType !== "ai" ? latestAlertByTask().get(t.id) : undefined;
+  const ai = isReportPending(t) ? t.reportedBy?.slice(3) : t.assigneeType === "ai" ? t.assigneeId : repliesToAlert(alert, last.at) ? alert!.actor.slice(3) : null;
+  if (ai && !out.some((p) => p.ai === rootOf(ai))) out.push({ ai: rootOf(ai), name: named(rootOf(ai)), at: last.at });
+  return out;
 }
 
 /** 人間が AI に書き、AI がまだ返していないか(#1775)。人間の担当のタスクだけ。覚え書きは数えない */
