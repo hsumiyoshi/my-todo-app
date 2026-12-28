@@ -94,7 +94,7 @@ try {
   const under = await card.locator(`${where} .plan-title`, { hasText: "GL1483 計画" }).count();
   check("8. 計画は、そのテーマの行の下に入る", under === 1, `${where}: ${under}`);
   check("8. 前の「走っている計画」の欄は無い", (await p.locator("section.plans-strip").count()) === 0);
-  check("8. 「頭の地図で見る」は目標の欄の見出しにある", (await card.locator(".goals-head .plans-strip-themes").count()) === 1);
+  check("8. 頭の地図の入口は、ホームの見出しの行にある(#1757)", (await p.locator(".page-header .header-link", { hasText: "頭の地図" }).count()) === 1);
   await p.screenshot({ path: `${SP}/gl1483-plans.png`, fullPage: false });
 
   // 6. AI画面の目標の欄は前のまま(見出しも数も出さない)

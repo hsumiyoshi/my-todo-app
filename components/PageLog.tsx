@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { pagePath } from "@/lib/pagePath";
-import { OPEN_TASK_EVENT } from "./taskActions";
+import { OPEN_MAP_EVENT, OPEN_TASK_EVENT } from "./taskActions";
 import { PHONE_MQ } from "./phone";
 import { isStandalone, NEW_VISIT_MS, stateAtLoad, writeVisitState } from "./visit";
 
@@ -108,6 +108,10 @@ export default function PageLog() {
     const onModal = () => {
       if (current) push({ kind: "modal", path: "/tasks/:id", from: current.path });
     };
+    // 頭の地図の窓は、ページで開いた時と同じ道で数える。下の画面にいるままなので、滞在は切らない
+    const onMap = () => {
+      if (current) push({ kind: "view", path: "/themes", from: current.path });
+    };
     const onPageHide = () => {
       save(document.visibilityState === "hidden");
       send();
@@ -115,10 +119,12 @@ export default function PageLog() {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener(OPEN_TASK_EVENT, onModal);
+    window.addEventListener(OPEN_MAP_EVENT, onMap);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener(OPEN_TASK_EVENT, onModal);
+      window.removeEventListener(OPEN_MAP_EVENT, onMap);
       send();
     };
   }, []);

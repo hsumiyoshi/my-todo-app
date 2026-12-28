@@ -12,6 +12,7 @@ import StatusIcon from "./StatusIcon";
 import AttentionBell, { OPEN_ATTENTION_EVENT } from "./AttentionBell";
 import { usePolling } from "./usePolling";
 import { NAV_STATUSES, STATUS_LABELS, type PinnedItem } from "./types";
+import { MapLink } from "./MapWindow";
 import { PinNavList } from "./PinList";
 import { DESKTOP_MQ } from "./phone";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
@@ -330,8 +331,7 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">依存図</span>
             </Link>
-            <Link
-              href="/themes"
+            <MapLink
               className={`sheet-item ${/^(themes|paths)/.test(current) ? "active" : ""}`}
               onClick={() => setOpen(false)}
             >
@@ -339,7 +339,7 @@ export default function MobileNav() {
                 <rect x="1.5" y="2" width="13" height="3.5" rx="1" /><rect x="1.5" y="7" width="8" height="3" rx="1" /><rect x="1.5" y="11.5" width="10.5" height="3" rx="1" />
               </svg>
               <span className="sheet-label">頭の地図</span>
-            </Link>
+            </MapLink>
             <Link
               href="/reference"
               className={`sheet-item ${current === "reference" ? "active" : ""}`}

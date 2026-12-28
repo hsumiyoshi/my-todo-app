@@ -27,6 +27,8 @@ import WaitForm from "./WaitForm";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { askDraftReason } from "./DraftReason";
 import { useSettleGuard } from "./useSettleGuard";
+import TodaySign from "./TodaySign";
+import { useTodayKey } from "./todayData";
 import { actorInfo, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 import { fmtShort } from "./dates";
@@ -36,7 +38,7 @@ import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
-import { shortReply, type Decision } from "@/lib/reportDecisions";
+import { type Decision } from "@/lib/reportDecisions";
 import { HumanOnlyLine } from "./HumanOnly";
 import { useSecretaryName } from "./secretaryName";
 
@@ -439,7 +441,7 @@ export default function AiView() {
   const shown = columns ? (phone ? (chatTab ? [] : columns.filter((c) => c.id === active)) : columns) : [];
 
   /** 今夜の順番に入れてある物。件数に数えない */
-  const inOrder = useMemo(() => new Set(evening.view?.items.map((it) => it.taskId)), [evening.view]);
+  const inOrder = useMemo(() => new Set([...(evening.view?.items ?? []), ...(evening.view?.last ?? []).flatMap((l) => l.task ?? [])].map((it) => it.taskId)), [evening.view]);
 
   // 定期の仕事の記録(#596)。上の欄に最後の時刻を出し、押すと一覧を開く
   const jobRuns = useJobRuns();
@@ -702,6 +704,8 @@ function Column({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // 今日やる(#1477)の日。朝4時を跨いだら、前の日の旗の印が消える(#1784)
+  const day = useTodayKey();
   const secId = (key: string) => `ai-sec-${col.id.replace(/[^\w-]/g, "_")}-${key}`;
   const sections = [
     { key: "mine", label: "あなたの番", list: mineList },
@@ -722,7 +726,7 @@ function Column({
    */
   const openRow = (list: FeedThread[], t: FeedThread) => openTask(t.task.id, t.task, list.map((x) => x.task.id));
   const thread = (t: FeedThread, compact: boolean) => (
-    <Thread key={t.task.id} col={col} t={t} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
+    <Thread key={t.task.id} col={col} t={t} day={day} compact={compact} unread={isUnread(t)} flash={flash === t.task.id} bySeq={bySeq} onDone={onChange} settled={settled} />
   );
 
   return (
@@ -775,6 +779,7 @@ function Column({
               <li key={t.task.id}>
                 <button type="button" className="ai-jump-row" onClick={() => openRow(open.list, t)}>
                   <span className="ai-thread-seq">#{t.task.seq}</span>
+                  <TodaySign task={t.task} day={day} />
                   <span className="ai-jump-title">{t.task.title}</span>
                   <span className={`ai-jump-turn turn-${t.phase}`}>{shortTurn(t)}</span>
                   <span className="ai-count">{t.counts?.total ?? 0}回</span>
@@ -824,6 +829,7 @@ function Column({
                       <li key={t.task.id} className="ai-aside-item">
                         <button type="button" className="ai-jump-row ai-aside-row" aria-expanded={shown} onClick={() => toggleAside(t.task.id)}>
                           <span className="ai-thread-seq">#{t.task.seq}</span>
+                          <TodaySign task={t.task} day={day} />
                           <span className="ai-jump-title">{t.task.title}</span>
                           <span className={`ai-jump-turn turn-${t.heldPhase ?? "ai"}`}>{shortTurn({ ...t, phase: t.heldPhase ?? "ai" })}</span>
                         </button>
@@ -1079,6 +1085,7 @@ type Box = null | "reply" | "answer" | "reject" | "follow" | "prep" | "wait";
 function Thread({
   col,
   t,
+  day,
   compact,
   unread,
   flash,
@@ -1088,6 +1095,8 @@ function Thread({
 }: {
   col: FeedColumn;
   t: FeedThread;
+  /** 今日やる(#1477)の日。旗が今日の物かを見る */
+  day: string;
   compact: boolean;
   unread: boolean;
   flash: boolean;
@@ -1242,7 +1251,7 @@ function Thread({
   const sendPicks = (s: DecisionSend) =>
     run(
       () => call(`/api/review/${task.id}`, "POST", { action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving),
-      `#${task.seq} に「${shortReply(s.picks)}」で返しました`
+      `#${task.seq} に返しました: ${s.words}`
     );
   const lastReport = t.messages.filter((m) => m.kind === "report").pop();
   const setStatus = (status: "done" | "archived", ok: string) =>
@@ -1290,6 +1299,7 @@ function Thread({
         {unread && <span className="ai-dot" role="img" aria-label="新着" />}
       </button>
       <div className="ai-thread-meta">
+        <TodaySign task={task} day={day} label />
         <span className={`ai-turn turn-${t.phase}`}>{turnLabel(t)}</span>
         {t.counts && t.counts.total > 0 && <span className="ai-count">やり取り {t.counts.total}回</span>}
         {t.counts && t.counts.rejects > 0 && <span className="ai-count">続けて依頼 {t.counts.rejects}回</span>}

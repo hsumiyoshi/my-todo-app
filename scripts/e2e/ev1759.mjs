@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 // - 選ぶだけの物は、選んでから「これに決める」で送る
 // - 済むまで AI の画面は件数だけ。急ぎの物は題名が出る。「それでも、いま開く」で開き、「件数だけに戻す」で戻る
 // - 知らせから開いた1件(/ai?task=)は、そのまま開く
+// - 毎晩 AI が作る物は、順番の最後に置く。届く前も場所が出て、届いたら印が変わる。AI の画面でも名前ごと出る
 // - 済んだら、済んだ数・夜の丸・残り時間で返せる物が出て、AI の画面がふつうに戻る
 // - 幅 320・390・1280 で、横にはみ出さない
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -215,6 +216,40 @@ check("済むと、済んだ数と、夜の丸と、残り時間で返せる物�
 await p.screenshot({ path: `${SP}/ev1759-done-390.png`, fullPage: true });
 await a.goto(`${B}/ai`);
 check("済んだ後は、AI の画面がふつうに戻る", await a.waitForSelector(".ai-cols", { timeout: 8000 }).then(() => a.locator(".evening-gate").count().then((n) => n === 0), () => false));
+
+// ---- 夜の締めに読む物(毎晩、AI が作る物)。順番の最後に置く ----
+const HARU = "claude-code:haruki";
+const ai = async (method, path, data) => {
+  const r = await fetch(`${B}${path}`, { method, headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": HARU, "content-type": "application/json" }, body: data ? JSON.stringify(data) : undefined });
+  return r.json();
+};
+const sheet = async (d) => (await ai("POST", "/api/tasks", { title: `夜の便り ${local(d)}`, status: "todo", assigneeType: "human", steps: ["便りを読む"], description: "きょうの1枚です(作り物)" })).task;
+const last = new Date(Date.now() - 86_400_000);
+last.setHours(23, 4, 0, 0);
+const before = await sheet(last);
+db.prepare("UPDATE tasks SET created_at = ?, status = 'archived' WHERE id = ?").run(last.toISOString(), before.id);
+await p.goto(`${B}/`);
+await p.waitForSelector(".evening-last .wait");
+check("届く前も、最後に読む物の場所と、きのうの時刻が出る", /夜の便り/.test(await p.locator(".evening-last").innerText()) && /まだ届いていません。きのうは 23:04/.test(await p.locator(".evening-last").innerText()));
+check("届く前は、押せる物にしない", (await p.locator(".evening-last button").count()) === 0);
+await p.locator(".evening-last").scrollIntoViewIfNeeded();
+await p.screenshot({ path: `${SP}/ev1759-last-wait-390.png` });
+const tonight = await sheet(new Date());
+await ai("POST", "/api/questions", { taskId: tonight.id, text: "明日の一手は、どれにしますか", options: ["本を読む", "明日は休む"], purpose: "夜の締めを決めるため" });
+check("届いたら、開いたままの画面でも、読む印に変わる", await p.waitForSelector(".evening-last .here", { timeout: 25_000 }).then(() => true, () => false));
+check("締めに読む物は、返事の欄に重ねて出さない", !(await p.locator(".evening-replies").allInnerTexts()).join().includes("夜の便り"));
+await p.screenshot({ path: `${SP}/ev1759-last-here-390.png` });
+db.prepare("UPDATE evening_items SET state = NULL, state_at = NULL WHERE task_id = ?").run(parts.id);
+await a.goto(`${B}/ai`);
+await a.waitForSelector(".evening-gate");
+check("件数だけの AI の画面でも、締めに読む物は名前ごと出る", /夜の便り/.test(await a.locator(".evening-gate .evening-last").innerText()));
+await a.screenshot({ path: `${SP}/ev1759-last-ai-390.png` });
+await a.locator(".evening-gate .evening-last button").click();
+check("押すと、そのまま開いて選べる", await a.waitForSelector(".task-modal", { timeout: 8000 }).then(() => true, () => false));
+const q = (await human("GET", `/api/tasks/${tonight.id}`)).json;
+const open1 = db.prepare("SELECT id FROM questions WHERE task_id = ? AND answered_at IS NULL").get(tonight.id);
+await human("POST", `/api/questions/${open1.id}/answer`, { answer: "明日は休む" });
+check("選ぶと、読んだ物になる", !!q.task && (await p.waitForSelector(".evening-last .read", { timeout: 25_000 }).then(() => true, () => false)));
 
 // ---- 休む・ほかの幅 ----
 db.prepare("UPDATE evening_items SET state = NULL, state_at = NULL WHERE task_id = ?").run(parts.id);

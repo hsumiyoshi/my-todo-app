@@ -31,6 +31,7 @@ import { CLONE_ACTOR, kindEnabled, kindKey, resolveQuestionDraft } from "./clone
 import { draftsSoon } from "./clone/soon";
 import { cloneAnswerRefusal } from "./clone/guard";
 import { parsePurpose } from "./reportDecisions";
+import { QUOTE_MAX, quoteQuestion, type AskedFull } from "./questionQuote";
 
 // 「Archive する」の判定は、回答済みの欄でも使うので lib/tasks.ts に置く
 export { ARCHIVE_OPTION, archivesTask, isArchiveAnswer } from "./tasks";
@@ -384,6 +385,13 @@ export function questionTaskId(questionId: number): string | null {
   return getDb().select({ taskId: questions.taskId }).from(questions).where(eq(questions.id, questionId)).get()?.taskId ?? null;
 }
 
+/** 答えの済んだ、長い質問の全文(#1785)。答えのコメントには頭だけが残るので、画面が全文を引けるように渡す */
+export function askedInFull(taskId: string): AskedFull[] {
+  return questionsForTask(taskId).flatMap((q) =>
+    q.answeredAt && q.text.length > QUOTE_MAX ? [{ id: q.id, text: q.text, options: q.options, answer: q.answer ?? "", answeredAt: q.answeredAt }] : []
+  );
+}
+
 export function questionsForTask(taskId: string): ApiQuestion[] {
   return getDb()
     .select()
@@ -416,7 +424,7 @@ export function answerQuestion(
   if (row.answeredAt) throw new ValidationError("この質問は別の場所で回答済みです");
   // 履歴に残す本文を先に組み立てて確かめる(質問は長いと頭だけ添える)。
   // 質問を回答済みにした後で本文が長さで落ちると、質問ゼロの判断待ちが残った
-  const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
+  const quoted = quoteQuestion(row.text);
   const body = `💬 回答: ${answer.trim()}\n(質問: ${quoted})`;
   assertText(body, "answer", RECORD_MAX);
 
@@ -542,7 +550,7 @@ export function answerQuestionAsClone<T>(
     const refusal = cloneAnswerRefusal({ text: row.text, options: parseJsonOptions(row.options).map(String), humanOnly: row.humanOnly }, option);
     if (refusal) throw new ValidationError(refusal);
     const why = reason.replace(/\s+/g, " ").trim();
-    const quoted = row.text.length > 200 ? `${row.text.slice(0, 200)}…` : row.text;
+    const quoted = quoteQuestion(row.text);
     const body = `💬 回答(秘書): ${option}\n訳: ${why}\n(質問: ${quoted})\n(人間の秘書が、人間の代わりに選びました。人間の答えではありません)`;
     assertText(body, "answer", RECORD_MAX);
     const result = answerInTransaction(row, option, body, CLONE_ACTOR, null);

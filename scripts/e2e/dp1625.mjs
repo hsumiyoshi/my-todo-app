@@ -91,6 +91,8 @@ try {
   await p.goto(`${B}/ai`);
   const th = (t) => p.locator(`#ai-thread-${t.id}`);
   const send = (t) => th(t).locator(".decisions-send");
+  /** 送る物の並び(#1788)。記号でなく、選んだ文が出る */
+  const sum = async (t) => (await th(t).locator(".decisions-sum li").allTextContents()).join(" ");
   const opt = (t, i, k) => th(t).locator(".decision").nth(i).locator(".decision-option").nth(k);
 
   // 1. 2つ決める報告
@@ -108,16 +110,16 @@ try {
   await opt(T1, 0, 0).click();
   check("1. 1つ押すと、残りの数が出る", (await send(T1).isDisabled()) && (await send(T1).textContent()) === "あと1つ選んでください", await send(T1).textContent());
   await opt(T1, 1, 2).click();
-  check("1. 全部押すと、短い返事で送れる", (await send(T1).isEnabled()) && (await send(T1).textContent()) === "送る: 1ア 2ウ", await send(T1).textContent());
+  check("1. 全部押すと、選んだ文を見て送れる", (await send(T1).isEnabled()) && (await send(T1).textContent()) === "送る" && (await sum(T1)) === "1.小さな力で動かす 2.写真を外す", await sum(T1));
   await th(T1).locator(".decision").nth(1).locator(".decision-chip", { hasText: "違いは何?" }).click();
-  check("1. 押し直すと入れ替わる(聞き返す)", (await send(T1).textContent()) === "送る: 1ア 2「違いは何?」", await send(T1).textContent());
+  check("1. 押し直すと入れ替わる(聞き返す)", (await sum(T1)) === "1.小さな力で動かす 2.聞き返す「違いは何?」", await sum(T1));
   await p.screenshot({ path: `${SP}/dp1625-pc.png` });
   await send(T1).click();
-  check("1. 送る前に、取り消せる間を置く", ((await th(T1).locator(".decisions.held").textContent()) ?? "").includes("「1ア 2「違いは何?」」で返します"), await th(T1).locator(".decisions").textContent());
+  check("1. 送る前に、取り消せる間を置く", ((await th(T1).locator(".decisions.held").textContent()) ?? "").includes("返します: 1. 小さな力で動かす 2. 聞き返す「違いは何?」"), await th(T1).locator(".decisions").textContent());
   check("1. 待つ間は、ほかの返し方を隠す", (await th(T1).getByRole("button", { name: "完了にする" }).count()) === 0);
   await th(T1).getByRole("button", { name: "取り消す" }).click();
   await p.waitForTimeout(5_000);
-  check("1. 取り消すと送らない。選んだ物は残る", rejectText(T1.id) === null && !!statusOf(T1.id).reported_at && (await send(T1).textContent()) === "送る: 1ア 2「違いは何?」", String(rejectText(T1.id)));
+  check("1. 取り消すと送らない。選んだ物は残る", rejectText(T1.id) === null && !!statusOf(T1.id).reported_at && (await sum(T1)) === "1.小さな力で動かす 2.聞き返す「違いは何?」", String(rejectText(T1.id)));
   await send(T1).click();
   // 文を残した少し後に、置き場が変わる
   await waitFor(() => rejectText(T1.id) && statusOf(T1.id).status === "todo");
@@ -164,7 +166,7 @@ try {
   await lp.reload();
   await waitFor(() => rejectText(T7.id));
   check("2b. 捨てられた返事を、次のページが送り直す", (await lp.evaluate(() => sessionStorage.getItem("swallowed"))) === "1" && (rejectText(T7.id) ?? "").startsWith("🔙 差し戻し: 1イ\n"), String(rejectText(T7.id)));
-  const told = lp.locator(".app-toast", { hasText: `#${T7.seq} に「1イ」で返しました` });
+  const told = lp.locator(".app-toast", { hasText: `#${T7.seq} に返しました(前の画面で押した返事): 毎日を軽くする` });
   await told.waitFor({ timeout: 5_000 }).catch(() => {});
   check("2b. 送り直した事を知らせる", (await told.count()) === 1);
   await lp.waitForTimeout(1_000);
@@ -175,7 +177,7 @@ try {
   await p.goto(`${B}/ai`);
   await send(T3).waitFor({ timeout: 15_000 });
   await listSettled(p);
-  check("3. 勧めのとおり送るボタンが出る", (await send(T3).textContent()) === "勧めのとおり送る: 1ア 2ア", await send(T3).textContent());
+  check("3. 勧めのとおり送るボタンが出る", (await send(T3).textContent()) === "勧めのとおり送る" && (await sum(T3)) === "1.小さな力で動かす 2.今の写真で出す", await sum(T3));
   await send(T3).click();
   await waitFor(() => rejectText(T3.id));
   check("3. 1回押すだけで届く", (rejectText(T3.id) ?? "").startsWith("🔙 差し戻し: 1ア 2ア\n"), String(rejectText(T3.id)));

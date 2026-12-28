@@ -22,7 +22,7 @@ import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./De
 import AskSheet from "./AskSheet";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
 import { useDraft } from "./useDraft";
-import { readDecided, readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
+import { readDecided, readDecisions, stripLegend, type Decision } from "@/lib/reportDecisions";
 import type { PathLink } from "@/lib/pathRules";
 import type { TidyView } from "@/lib/topicRules";
 import { guardLastTap } from "./tapGuard";
@@ -75,6 +75,7 @@ import TaskItemLink from "./TaskItemLink";
 import { useSecretaryName } from "./secretaryName";
 import { askAboutTask } from "./chatOpen";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
+import { askedOf, withoutQuote, type AskedFull } from "@/lib/questionQuote";
 
 const ACTION_LABELS: Record<string, string> = {
   create: "作成",
@@ -129,6 +130,38 @@ function relativeTime(iso: string): string {
   if (days === 1) return "昨日";
   if (days < 7) return `${days}日前`;
   return d.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** 答えた質問の全文(#1785)。答えのコメントには頭だけが残るので、押すと、そこが全文と選べた物に替わる */
+function AskedComment({ text, q }: { text: string; q: AskedFull }) {
+  const [open, setOpen] = useState(false);
+  const picked = q.answer.split("\n")[0].trim();
+  return (
+    <>
+      <CommentBody text={open ? withoutQuote(text, q) : text} />
+      <button type="button" className="asked-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? "▾ 質問をたたむ" : "▸ 質問の全文を読む"}
+      </button>
+      {open && (
+        <div className="asked-full">
+          <CommentBody text={q.text} />
+          {q.options.length > 0 && (
+            <>
+              <p className="asked-full-label">選べた物</p>
+              <ul>
+                {q.options.map((o) => (
+                  <li key={o} className={o.trim() === picked ? "picked" : undefined}>
+                    {o}
+                    {o.trim() === picked && <span>(選んだ答え)</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
 function commentText(item: ApiActivity): string {
@@ -341,6 +374,8 @@ export default function TaskDetail({
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   // 人間の担当のタスクに書くコメントの届け先(#1777)。reachPick は、送る前に人間が変えた値(送ったら、初めの値に戻す)
   const [reach, setReach] = useState<CommentReach | null>(null);
+  // 答えた長い質問の全文(#1785)
+  const [asked, setAsked] = useState<AskedFull[]>([]);
   const [reachPick, setReachPick] = useState<boolean | null>(null);
   // 何のためのタスクか(#1625)の1行。報告と質問の上に出す
   const [purpose, setPurpose] = useState<string | null>(null);
@@ -580,6 +615,7 @@ export default function TaskDetail({
       setPrep(data.prep ?? []);
       setPurpose(data.purposeLine ?? null);
       setReach(data.reach ?? null);
+      setAsked(data.asked ?? []);
       setTidy(data.tidy ?? null);
       setPaths(data.paths ?? []);
       if (data.deps) setDeps(data.deps);
@@ -2347,6 +2383,7 @@ export default function TaskDetail({
               .map((item) => {
                 const who = actorInfo(item.actor, secretary);
                 const text = commentText(item);
+                const full = askedOf({ text, at: item.createdAt }, asked);
                 // 答え待ちの報告は、上(スマホの窓では面)に全文がある。同じ全文を2回出さない(#1758)
                 if (asking === "report" && item.id === reported?.id) {
                   if (askPlace !== "sheet" && item === comments[0]) return null;
@@ -2368,7 +2405,7 @@ export default function TaskDetail({
                       {commentTo(item) && <span className="comment-to">{actorInfo(`ai:${commentTo(item)}`, secretary).label} あて</span>}
                       <CopyButton text={text} title="コメントをコピー" />
                     </div>
-                    <CommentBody text={text} />
+                    {full ? <AskedComment text={text} q={full} /> : <CommentBody text={text} />}
                   </div>
                 );
               })}
@@ -2898,7 +2935,7 @@ function ReportPanel({
       const data = await send({ action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving);
       askDraftReason(data, task.seq);
       setCloneDraft(null);
-      showToast({ text: `#${task.seq} に「${shortReply(s.picks)}」で返しました` });
+      showToast({ text: `#${task.seq} に返しました: ${s.words}` });
       return true;
     } catch (e) {
       setError(

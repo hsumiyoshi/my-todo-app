@@ -205,6 +205,17 @@ export function shortReply(picks: readonly (Pick | null)[]): string {
   return picks.flatMap((p, i) => (p ? [`${i + 1}${short(p)}`] : [])).join(" ");
 }
 
+/** 押した物の中身。人間に見せる所では、記号でなく、この文を出す(#1788) */
+export const pickText = (d: Decision, p: Pick): string => ("opt" in p ? d.options[p.opt] : "back" in p ? `聞き返す「${ASK_BACK[p.back]}」` : "あとで決める");
+
+/** 返事の中身を、選んだ文で書く(#1788)。1つなら文だけ、2つ以上は番号を付ける。例「1. 直してから出す 2. 見送る」 */
+export const replyWords = (decisions: readonly Decision[], picks: readonly Pick[]): string =>
+  picks.length === 1 ? pickText(decisions[0], picks[0]) : picks.map((p, i) => `${i + 1}. ${pickText(decisions[i], p)}`).join(" ");
+
+/** その決める事で、いちばん長くなる中身。押すたびに欄の高さが変わらないように、場所を先に取る */
+export const longestPick = (d: Decision): string =>
+  [...d.options, ...ASK_BACK.map((_, back) => pickText(d, { back }))].reduce((a, b) => (b.length > a.length ? b : a));
+
 /** 勧めのとおりの押し方。勧めの無い決める事が1つでもあれば null(まとめて送るボタンを出さない) */
 export function recommendedPicks(decisions: readonly Decision[]): Pick[] | null {
   if (decisions.length === 0 || decisions.some((d) => d.pick === null)) return null;

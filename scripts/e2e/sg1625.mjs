@@ -98,6 +98,7 @@ try {
   await p.goto(`${B}/ai`);
   const th = (t) => p.locator(`#ai-thread-${t.id}`);
   const send = (t) => th(t).locator(".decisions-send");
+  const sum = async (t) => (await th(t).locator(".decisions-sum li").allTextContents()).join(" ");
   const opt = (t, i, k) => th(t).locator(".decision").nth(i).locator(".decision-option").nth(k);
   await th(T1).locator(".decision").first().waitFor({ timeout: 15_000 });
   await listSettled(p);
@@ -107,7 +108,7 @@ try {
   check("1. 秘書が足した選択肢が最後に出る", (await opt(T1, 1, 3).textContent()) === "エ知人に頼む秘書が足した選択肢秘書の勧め", await opt(T1, 1, 3).textContent());
   check("1. 同じ案を、別の枠では出さない", (await th(T1).locator(".clone-draft").count()) === 0);
   check("1. 秘書の訳が出る", ((await th(T1).locator(".decisions-advice").textContent()) ?? "").includes(`秘書の訳: ${WHY}`));
-  check("1. 秘書の案のとおりに、1回で送れる", (await send(T1).textContent()) === "秘書の勧めのとおり送る: 1イ 2エ", await send(T1).textContent());
+  check("1. 秘書の案のとおりに、1回で送れる", (await send(T1).textContent()) === "秘書の勧めのとおり送る" && (await sum(T1)) === "1.毎日を軽くする 2.知人に頼む", `${await send(T1).textContent()} ${await sum(T1)}`);
   await th(T1).scrollIntoViewIfNeeded();
   await p.screenshot({ path: `${SP}/sg1625-pc.png` });
   await send(T1).click();
@@ -123,12 +124,12 @@ try {
   await waitFor(() => draftStatus(D2) === "dismissed");
   await th(T2).locator(".decisions-advice").waitFor({ state: "detached", timeout: 5_000 });
   check("2. 1回押すと消える。足した選択肢も消える", draftStatus(D2) === "dismissed" && (await th(T2).locator(".decision").nth(1).locator(".decision-option").count()) === 3);
-  check("2. 報告した AI の勧めに戻る", (await send(T2).textContent()) === "勧めのとおり送る: 1ア 2ア", await send(T2).textContent());
+  check("2. 報告した AI の勧めに戻る", (await send(T2).textContent()) === "勧めのとおり送る" && (await sum(T2)) === "1.小さな力で動かす 2.今の写真で出す", await sum(T2));
   check("2. 報告は人間の番のまま", rejectText(T2.id) === null && !!statusOf(T2.id).reported_at);
 
   // 3. 案と違う物を押しても、訳を聞かない
   await listSettled(p);
-  check("3. 2人の勧めが同じ時は、1つの札で出す", ((await opt(T3, 0, 0).textContent()) ?? "").endsWith("AI と秘書の勧め") && (await send(T3).textContent()) === "勧めのとおり送る: 1ア 2ア", await opt(T3, 0, 0).textContent());
+  check("3. 2人の勧めが同じ時は、1つの札で出す", ((await opt(T3, 0, 0).textContent()) ?? "").endsWith("AI と秘書の勧め") && (await send(T3).textContent()) === "勧めのとおり送る", await opt(T3, 0, 0).textContent());
   await opt(T3, 0, 1).click();
   await opt(T3, 1, 1).click();
   await send(T3).click();

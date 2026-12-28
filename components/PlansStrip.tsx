@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { REFRESH_EVENT } from "./QuickAdd";
@@ -327,10 +326,6 @@ export default function PlansStrip({ plans, today }: { plans: RunningPlan[]; tod
       <button className="plans-strip-head" aria-expanded={open} onClick={toggle}>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> 走っている計画 <b>{plans.length}</b>
       </button>
-      {/* テーマごとに、計画の目的・切り方・計画に入っていないタスクを見る(#736) */}
-      <Link href="/themes" className="link-btn plans-strip-themes">
-        頭の地図で見る
-      </Link>
       {open && (
         <ul className="plans-list">
           {(all ? plans : plans.slice(0, PLANS_SHOWN)).map((p) => {

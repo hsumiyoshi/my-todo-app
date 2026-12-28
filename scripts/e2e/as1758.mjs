@@ -196,7 +196,7 @@ try {
   await show(p, T2);
   await bar.waitFor({ timeout: 10_000 });
   await raise();
-  check("2. 畳んだ時は、勧めのとおり送るボタンと「選ぶ」", (await names(dock)) === "勧めのとおり送る: 1ア 2ア|選ぶ ▴", await names(dock));
+  check("2. 畳んだ時は、勧めのとおり送るボタンと「選ぶ」", (await names(dock)) === "勧めのとおり送る|選ぶ ▴", await names(dock));
   await btn("選ぶ").tap();
   await dock.locator(".decision").first().waitFor();
   check("2. 開いても、報告が見える所を残す", (await dock.boundingBox()).y >= 844 * 0.3, String((await dock.boundingBox()).y));
@@ -206,7 +206,7 @@ try {
   await btn("たたむ").tap();
   await lower();
   await raise();
-  check("2. 選びかけの物は、面を閉じても残る", (await dock.locator(".decisions-send").textContent()) === "送る: 1イ 2ウ", await dock.locator(".decisions-send").textContent());
+  check("2. 選びかけの物は、面を閉じても残る", (await dock.locator(".decisions-sum").innerText()).replace(/\s+/g, " ") === "1. 見出しは、どちらにするか → 長い方 2. 写真を替えるか → 外す", await dock.locator(".decisions-sum").innerText());
   await dock.locator(".decisions-send").tap();
   await dock.locator(".decisions.held").waitFor({ timeout: 2_000 });
   check("2. 取り消せる4秒の間も、同じ所に出る", (await reachable(btn("取り消す"))) && rejectText(T2.id) === null);
@@ -268,7 +268,7 @@ try {
   await raise();
   await p.locator(".task-modal .modal-nav .btn", { hasText: "次へ" }).tap();
   await p.locator(".ask-sheet .decisions-send").waitFor({ timeout: 10_000 });
-  check("6. 面を開いたまま「次へ」で移れ、次も開いて始まる", (await isOpen()) && (await dock.locator(".decisions-send").textContent()).includes("5ア"));
+  check("6. 面を開いたまま「次へ」で移れ、次も開いて始まる", (await isOpen()) && (await dock.locator(".decisions-sum li").count()) === 5);
   await lower();
   await p.locator(".task-modal .modal-nav .btn", { hasText: "次へ" }).tap();
   await p.waitForTimeout(900);
@@ -321,7 +321,8 @@ try {
     check(`7. 幅${w}: 決める事が2つの報告も、ボタンは1行分の高さ`, two.buttons.every((x) => x >= 44 && x <= 48), JSON.stringify(two));
     check(`7. 幅${w}: 横に動かない`, (await over(p7)) <= 0, String(await over(p7)));
     const body7 = await p7.locator(".ask-sheet-body").boundingBox();
-    check(`7. 幅${w}: 全文を読む所が、画面の半分より広い`, body7.height >= h * 0.5, JSON.stringify(body7));
+    // 送る物の並び(#1788)が2行入る。いちばん低い窓でだけ、半分を少し切ってよい
+    check(`7. 幅${w}: 全文を読む所が、画面の${h < 600 ? "44%" : "半分"}より広い`, body7.height >= h * (h < 600 ? 0.44 : 0.5), JSON.stringify(body7));
     await d7.locator(".decisions-send").tap();
     await d7.locator(".decisions.held").waitFor({ timeout: 3_000 });
     const held = await heights();

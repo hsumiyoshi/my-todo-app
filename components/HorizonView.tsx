@@ -17,6 +17,7 @@ import NightBand from "./NightBand";
 import WelcomeBack from "./WelcomeBack";
 import StallCard from "./StallCard";
 import EveningCard, { eveningOn } from "./EveningCard";
+import { MapLink } from "./MapWindow";
 import { useEvening } from "./useEvening";
 import RecallCard from "./RecallCard";
 import { PinStrip } from "./PinList";
@@ -298,6 +299,15 @@ export default function HorizonView() {
       <div className="page-header">
         <h1 className="view-title">ホライズン</h1>
         <div className="header-tools">
+          {/* 頭の地図の窓(#1757)。前は目標の欄の中にあり、スマホで欄をたたむと見えなかった */}
+          <MapLink className="header-link" title="頭の地図">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="1.5" y="2" width="13" height="3.5" rx="1" />
+              <rect x="1.5" y="7" width="8" height="3" rx="1" />
+              <rect x="1.5" y="11.5" width="10.5" height="3" rx="1" />
+            </svg>
+            頭の地図
+          </MapLink>
           {/* 資料のリンク(#518)。タスクが終わった後も、ホームから1回で開ける */}
           <Link href="/bookmarks" className="header-link" title="資料のリンク">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

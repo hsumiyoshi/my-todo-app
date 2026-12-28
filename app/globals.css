@@ -2189,6 +2189,37 @@ textarea.title-input {
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
+/* 夜の締めに読む物(順番の最後)。届いたら、枠と色で気づけるようにする */
+.evening-last {
+  width: 100%;
+}
+.evening-last .evening-row {
+  cursor: default;
+}
+.evening-last button.evening-row {
+  cursor: pointer;
+}
+.evening-last .wait .evening-row > i,
+.evening-last .read .evening-row > i {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.evening-last .here {
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.evening-last .here .evening-row > i {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.evening-last .here .evening-min {
+  align-self: center;
+  color: var(--accent);
+  font-weight: 700;
+}
 .evening-pull {
   display: flex;
   flex-wrap: wrap;
@@ -16141,11 +16172,83 @@ button.rail-block:hover {
   vertical-align: bottom;
 }
 
-/* テーマのページ(#736)。テーマの色は、テーマの枠と同じ .frame-c0〜5 の --frame-c を使う */
-.plans-strip-themes {
-  margin-left: 12px;
+/* 答えた質問の全文(#1785)。答えのコメントの下のボタンで開く */
+.asked-toggle {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  border-top: 1px dashed var(--border);
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.asked-full {
+  padding-left: 10px;
+  border-left: 3px solid var(--border-strong);
+}
+.asked-full ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: var(--fs-md);
+}
+.asked-full .picked {
+  font-weight: 700;
+}
+.asked-full .picked span {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-weight: 400;
+}
+.asked-full-label {
+  margin: 10px 0 2px;
+  color: var(--text-2);
   font-size: var(--fs-sm);
 }
+
+/* 頭の地図の窓。題名と × は、下へ送っても上に留める。スマホは、タスクの窓と同じ、下から出るシートの帯に載せる */
+.modal-panel.map-window {
+  max-width: 1040px;
+}
+.map-window .map-window-name {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+.map-window .map-sum {
+  margin-top: 4px;
+}
+@media (min-width: 701px) and (pointer: fine), (min-width: 701px) and (min-height: 501px) {
+  .map-window {
+    max-height: 86vh;
+    padding-top: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .map-window .modal-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    top: 0;
+    height: auto;
+    margin: 0 -20px 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .map-window .map-window-name {
+    display: block;
+  }
+  .map-window .modal-close {
+    position: static;
+  }
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .map-window .modal-grip {
+    margin-bottom: 54px;
+  }
+}
+
+/* テーマのページ(#736)。テーマの色は、テーマの枠と同じ .frame-c0〜5 の --frame-c を使う */
 .theme-empty {
   color: var(--text-2);
   font-size: var(--fs-md);
@@ -19469,6 +19572,29 @@ span.three-title {
   border-style: dashed;
   background: var(--surface);
 }
+/* AI の画面の行に出す、旗が付いている印(#1784)。押せないので、旗のボタンより小さくする */
+.today-sign {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid var(--warning);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  color: var(--warning-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.today-sign.auto {
+  border-style: dashed;
+  background: var(--surface);
+}
+.today-sign .rail-today-no {
+  margin-right: -2px;
+}
 .today-flag.labeled {
   height: auto;
   padding: 3px 9px;
@@ -19774,9 +19900,6 @@ span.three-title {
 }
 .goals-card.strong .goals-plans {
   margin-top: 0;
-}
-.goals-head .plans-strip-themes {
-  margin-left: auto;
 }
 .goals-card.strong .three-goals-week.unset {
   color: var(--text-3);
@@ -20312,7 +20435,62 @@ button.attention-strip-item {
 }
 .decisions-send {
   flex: 1 1 200px;
+  flex-wrap: wrap;
+  row-gap: 0;
   min-height: 40px;
+  line-height: 1.4;
+}
+/* 選ぶ物の文(#1788)。途中で切ると意味が変わるので、切らずに折り返す */
+.send-lead {
+  flex: none;
+}
+.send-pick {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* 決める事が2つ以上の時に、送る物を並べる(#1788) */
+.decisions-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.decisions-sum > li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.decisions-sum b {
+  color: var(--text);
+}
+.sum-no {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+/* いちばん長い中身の場所を、見えない文字で取っておく。選ぶたびに欄の高さが変わると、続けて押す指がずれる */
+.sum-keep {
+  display: grid;
+  min-width: 0;
+}
+.sum-keep > *,
+.sum-keep::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.sum-keep::after {
+  content: attr(data-longest);
+  font-weight: 700;
+  visibility: hidden;
+}
+.sum-none {
+  color: var(--text-3);
 }
 .decisions-note {
   padding: 6px 4px;
@@ -20339,6 +20517,13 @@ button.attention-strip-item {
 }
 .decisions-held-text {
   min-width: 0;
+  padding: 4px 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.decisions-held-row .btn {
+  flex: none;
 }
 @media (max-width: 768px) {
   .decision-option,
@@ -20430,6 +20615,31 @@ button.attention-strip-item {
   width: 100%;
   justify-content: center;
   text-align: center;
+}
+/* 決める事が2つ以上の時は、送る物の並びを幅いっぱいに出し、「選ぶ」をボタンの行の右に置く(#1788) */
+.reply-dock.closed .decisions.quick {
+  gap: 8px;
+}
+.reply-dock.closed .reply-dock-row:has(.decisions-sum) {
+  position: relative;
+}
+.reply-dock.closed .reply-dock-row:has(.decisions-sum) > .reply-dock-toggle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 84px;
+  padding: 0;
+}
+.reply-dock.closed .decisions-sum + .decisions-send {
+  width: calc(100% - 92px);
+}
+.reply-dock.closed .decisions-sum {
+  max-height: 32dvh;
+  overflow-y: auto;
+}
+/* 返事を待つ間は、選び直せない。「取り消す」だけにする */
+.reply-dock.closed .reply-dock-row:has(.decisions.held) > .reply-dock-toggle {
+  display: none;
 }
 .reply-dock.open .reply-dock-body {
   max-height: min(50dvh, calc(100dvh - var(--kb-inset, 0px) - 200px));
