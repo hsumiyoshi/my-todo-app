@@ -3,9 +3,10 @@ import { chromium } from "playwright-core";
 // 前は(390×844・作り物のデータ)、今週の目標のカードが 495px・AIのおすすめが 270px・日付の点検が 88px あり、
 // 今日やるは見出しだけ、タスクの一覧は2画面ほど下(1670px)だった。
 // 確かめる事:
-// - スマホ: 目標・AIのおすすめは1行のカード、日付の点検は要対応の行の数だけ。今日やるが最初の画面に丸ごと見える
+// #1781 で、今日やるを一番上に移し、日付の点検を1行の欄にし、AIのおすすめと日付の点検を PC でも1行にした。
+// - スマホ: 目標・AIのおすすめ・日付の点検は1行。今日やるが一番上で、最初の画面に丸ごと見える
 // - 押すと開き、「1行にする」で戻る。開け閉めは端末に覚える(読み直しても同じ)。日付で絞っている間は、点検の欄を開いておく
-// - PC は前のまま(いつも開く。「1行にする」を出さない)
+// - PC: 目標はいつも開く(「1行にする」を出さない)。AIのおすすめと日付の点検は1行
 // - AI 画面の目標のカードは、前からの鍵で開け閉めする(ホライズンの鍵に引きずられない)
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -51,7 +52,6 @@ const textOf = async (page, sel) => ((await page.locator(sel).first().textConten
 const count = (page, sel) => page.locator(sel).count();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
-let weekStart = "";
 try {
   // ---- 準備: 前に測った時と同じ形の台帳(今日の用事・今日やる・計画2つ・ピン・目標・AI の質問・おすすめ) ----
   for (const t of ["HF1597 資料を読む", "HF1597 返事を書く", "HF1597 請求書を確かめる", "HF1597 買い物リストを作る"]) await mk(t, { scheduledDate: day });
@@ -62,10 +62,18 @@ try {
   for (const t of ["【HF資料】目次を決める", "【HF資料】図を描く", "【HF片付け】棚を空ける", "【HF片付け】要らない物を出す"]) await mk(t);
   const pin = await mk("HF1597 ピン留めした作業");
   await human("PATCH", `/api/tasks/${pin.id}`, { pinned: true });
-  const three = (await human("GET", `/api/three?date=${day}`)).json;
-  weekStart = three.weekStart;
   const today = (await human("GET", "/api/today")).json;
-  for (const th of today?.themes ?? []) await human("PUT", "/api/three/goals", { kind: "week", period: weekStart, category: th.id, text: `HF1597 ${th.name}の目標` });
+  for (const th of today?.themes ?? []) await human("PUT", "/api/three/goals", { kind: "year", period: day.slice(0, 4), category: th.id, text: `HF1597 ${th.name}の目標` });
+  // 今週に当たる節目(#1776)。案を AI が書き、人間が決めた後の形にする
+  const step = (t) => `#${made.find((x) => x.title === t).seq}`;
+  const miles = await mcp("claude-code:app-dev", "set_plan_milestones", {
+    plan: "HF資料",
+    milestones: [
+      { text: "HF1597 目次が決まり、書き始められる", due: day, steps: [step("【HF資料】目次を決める")] },
+      { text: "HF1597 図が入っている", due: new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10), steps: [step("【HF資料】図を描く")] },
+    ],
+  });
+  const agreed = await human("POST", "/api/milestones", { draft: { plan: "label:HF資料", ok: true } });
   const q = await mk("HF1597 AI に頼んだ下調べ", { assigneeType: "ai", assigneeId: "claude-code:app-dev" });
   const asked = await mcp("claude-code:app-dev", "ask_human", { purpose: "画面の流れを試すため", task_id: q.id, question: "HF1597 どちらで進めますか", options: ["A", "B"] });
   const sug = await mcp("claude-code:app-dev", "add_suggestions", {
@@ -74,20 +82,10 @@ try {
       { kind: "new", title: "HF1597 古いメモを片付ける", reason: "1か月さわっていないメモが増えています" },
     ],
   });
-  check("0. 台帳の準備(目標・AI の質問・おすすめ)", (today?.themes?.length ?? 0) >= 2 && !!asked?.question && !sug.error, JSON.stringify({ themes: today?.themes?.length, asked: !!asked?.question, sug: sug.error ?? "ok" }));
-  // 日曜は「今週の目標を選ぶ」が先に出るので、決めた事にしておく(目標が決まった後の形を測る)
-  const weekDone = (w) => {
-    try {
-      localStorage.setItem(`todo:three:week:${w}`, "done");
-    } catch {
-      // 覚えられない時は、そのまま
-    }
-  };
-
+  check("0. 台帳の準備(目標・AI の質問・おすすめ)", (today?.themes?.length ?? 0) >= 2 && !!asked?.question && !sug.error && !miles.error && agreed.status === 200, JSON.stringify({ themes: today?.themes?.length, asked: !!asked?.question, sug: sug.error ?? "ok" }));
   // ---- スマホ(iPhone の縦向き) ----
   const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo", isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await pctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
-  await pctx.addInitScript(weekDone, weekStart);
   const m = await pctx.newPage();
   m.on("pageerror", (e) => errors.push(String(e)));
   const home = async () => {
@@ -106,7 +104,7 @@ try {
   check("1. 目標は1行のカード(高さ 64px 以下)", !!goals && goals.height <= 64, JSON.stringify(goals));
   // 計画の数は、画面と同じ口(/api/plans)で数える(種の台帳にも計画がある)
   const planN = (await human("GET", "/api/plans")).json?.plans?.length ?? -1;
-  check("1. 1行に今週の目標", goalsText.startsWith("今週: HF1597"), goalsText.slice(0, 40));
+  check("1. 1行に今週の節目", goalsText.startsWith("今週: HF1597 目次が決まり"), goalsText.slice(0, 40));
   const plansLabel = await textOf(m, ".goals-card.home-folded .home-fold-plans");
   const plansFits = await m.evaluate(() => {
     const card = document.querySelector(".goals-card.home-folded")?.getBoundingClientRect();
@@ -119,14 +117,22 @@ try {
   const sugBox = await boxOf(m, ".suggest-panel.folded");
   check("1. AIのおすすめは1行(高さ 56px 以下)で、数が出る", !!sugBox && sugBox.height <= 56 && (await textOf(m, ".suggest-panel.folded")).includes("AIのおすすめ2"), JSON.stringify({ sugBox, t: await textOf(m, ".suggest-panel.folded") }));
   check("1. おすすめの札は出さない", (await count(m, ".suggest-panel .suggest-section, .suggest-panel .suggest-card")) === 0);
-  const chip = m.locator(".attention-strip .date-check-open");
-  check("1. 日付の点検の欄は出さず、要対応の行に数だけ出す", (await count(m, ".date-check")) === 0 && (await chip.count()) === 1);
-  const chipN = Number((await chip.locator("b").textContent()) ?? -1);
+  const line = m.locator(".date-check.folded");
+  const lineBox = await boxOf(m, ".date-check.folded");
+  check("1. 日付の点検も1行(高さ 56px 以下)で、中の札は出さない", (await line.count()) === 1 && !!lineBox && lineBox.height <= 56 && (await count(m, ".date-check-item")) === 0, JSON.stringify(lineBox));
+  check("1. 要対応・停滞の欄は出さない", (await count(m, ".attention-strip, .radar, .stall-card")) === 0);
+  const chipN = Number((await line.locator(".nav-count").textContent()) ?? -1);
   check("1. 数は、日付の抜けのあるタスクの数", chipN > 0, String(chipN));
   const todayDo = await boxOf(m, ".today-group");
-  check("1. 今日やるが、最初の画面に丸ごと見える(下のタブより上)", !!todayDo && todayDo.bottom <= fold, JSON.stringify({ todayDo, fold }));
+  // #1781 で、決めた物の下に候補が入った。決めた3件と、候補の1件目までは、送らずに見える
+  const lastMine = await m.locator(".today-group-rows .today-row").last().evaluate((el) => el.getBoundingClientRect().bottom);
+  const firstCand = await boxOf(m, ".cands .cand");
+  // 候補は、朝4時から20時までだけ出る
+  const candTime = await m.evaluate(() => new Date().getHours() >= 4 && new Date().getHours() < 20);
+  check("1. 決めた3件と、候補の1件目が、最初の画面に見える(下のタブより上)", (await count(m, ".today-group-rows .today-row")) === 3 && lastMine <= fold && (!candTime || (!!firstCand && firstCand.bottom <= fold)), JSON.stringify({ lastMine, firstCand, fold }));
+  check("1. 今日やるは、目標・AIのおすすめ・日付の点検より上", !!todayDo && [goals, sugBox, lineBox].every((b) => !!b && b.top >= todayDo.bottom - 1), JSON.stringify([goals?.top, sugBox?.top, lineBox?.top]));
   const firstRow = await boxOf(m, ".horizon-group .row");
-  check("1. タスクの一覧の始まりが、前(1670px)より 500px 以上上がる", !!firstRow && firstRow.top <= 1170, JSON.stringify(firstRow));
+  check("1. タスクの一覧の始まりが、前(1670px)より 400px 以上上がる(候補の3件を足しても)", !!firstRow && firstRow.top <= 1270, JSON.stringify(firstRow));
   const scrollX = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("1. 横に動かない", scrollX <= 0, String(scrollX));
   await m.screenshot({ path: `${SP}/hf1597-phone.png` });
@@ -134,7 +140,7 @@ try {
   // 2. 目標: 開く → 大きいカードと「1行にする」。覚える
   await m.locator(".goals-card.home-folded .three-fold").tap();
   await m.locator(".goals-card.strong").waitFor({ timeout: 5000 });
-  check("2. 「開く」で前のカード(見出し・テーマの行・計画)が出る", (await count(m, ".goals-card.strong .goals-head")) === 1 && (await count(m, ".goals-card.strong .three-goals-row")) >= 2);
+  check("2. 「開く」で大きいカード(見出し・計画・今年の目標)が出る", (await count(m, ".goals-card.strong .goals-head")) === 1 && (await count(m, ".goals-card.strong .mile-plan")) >= 1 && (await count(m, ".goals-card.strong .three-goals-row")) >= 2);
   check("2. 開いたカードに「1行にする」", (await textOf(m, ".goals-card.strong .home-fold-btn")) === "1行にする");
   await home();
   check("2. 読み直しても、開いたまま", (await count(m, ".goals-card.strong")) === 1 && (await count(m, ".goals-card.home-folded")) === 0);
@@ -153,9 +159,9 @@ try {
   check("3. 「1行にする」で1行に戻る", (await count(m, ".suggest-panel.folded")) === 1);
 
   // 4. 日付の点検: 数を押す → 欄が開く。絞っている間は開いたまま。1行に戻す
-  await chip.tap();
-  await m.locator(".date-check").waitFor({ timeout: 5000 });
-  check("4. 数を押すと、日付の点検の欄が開く", (await count(m, ".date-check .date-check-item")) >= 1 && (await count(m, ".attention-strip .date-check-open")) === 0);
+  await line.tap();
+  await m.locator(".date-check:not(.folded)").waitFor({ timeout: 5000 });
+  check("4. 1行を押すと、日付の点検の欄が開く", (await count(m, ".date-check .date-check-item")) >= 1 && (await line.count()) === 0);
   await m.locator(".date-check .date-check-item").first().tap();
   await sleep(300);
   check("4. 絞っている間は「1行にする」を出さない(「すべて表示」で戻る)", (await count(m, ".date-check .date-check-fold")) === 0 && (await count(m, ".date-check .date-check-clear")) === 1);
@@ -163,7 +169,7 @@ try {
   await sleep(300);
   await m.locator(".date-check .date-check-fold").tap();
   await sleep(300);
-  check("4. 「1行にする」で、要対応の行の数に戻る", (await count(m, ".date-check")) === 0 && (await count(m, ".attention-strip .date-check-open")) === 1);
+  check("4. 「1行にする」で、1行に戻る", (await count(m, ".date-check-item")) === 0 && (await line.count()) === 1);
 
   // 5. AI 画面の目標のカードは、前からの鍵で開け閉めする(ホライズンで開いても、AI 画面はたたんだまま)
   await m.locator(".goals-card.home-folded .three-fold").tap();
@@ -173,10 +179,9 @@ try {
   check("5. AI 画面の目標は、前のとおりたたんだ形", (await count(m, ".ai-page .goals-card.folded")) === 1 && (await count(m, ".ai-page .goals-card .home-fold-btn")) === 0);
   await pctx.close();
 
-  // ---- PC: 前のまま(いつも開く) ----
+  // ---- PC: 目標は開いたまま。おすすめと日付の点検は1行 ----
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Asia/Tokyo" });
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
-  await ctx.addInitScript(weekDone, weekStart);
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(`${B}/`);
@@ -184,8 +189,15 @@ try {
   await p.locator(".suggest-panel").waitFor({ timeout: 10_000 });
   await sleep(400);
   check("6. PC: 目標のカードは開いたまま。「1行にする」を出さない", (await count(p, ".goals-card.home-folded")) === 0 && (await count(p, ".home-fold-btn")) === 0);
-  check("6. PC: AIのおすすめは札まで出す。「1行にする」を出さない", (await count(p, ".suggest-panel.folded")) === 0 && (await count(p, ".suggest-panel-unfold")) === 0);
-  check("6. PC: 日付の点検の欄を出し、要対応の行に数を足さない", (await count(p, ".date-check")) === 1 && (await count(p, ".date-check-open")) === 0 && (await count(p, ".date-check-fold")) === 0);
+  check("6. PC: AIのおすすめは1行で、数だけ出す", (await textOf(p, ".suggest-panel.folded")).includes("AIのおすすめ2") && (await count(p, ".suggest-panel .suggest-card")) === 0);
+  check("6. PC: 日付の点検も1行で、数だけ出す", (await count(p, ".date-check.folded")) === 1 && (await count(p, ".date-check-item")) === 0);
+  await p.locator(".suggest-panel.folded .suggest-panel-fold").click();
+  await p.locator(".date-check.folded").click();
+  check("6. PC: 押すと、その場で開く", (await p.locator(".suggest-panel").textContent())?.includes("HF1597 週末の予定を決める") === true && (await count(p, ".date-check .date-check-item")) >= 1);
+  await p.reload();
+  await p.locator(".suggest-panel").waitFor({ timeout: 20_000 });
+  await sleep(400);
+  check("6. PC: 開いた事を覚える", (await count(p, ".suggest-panel.folded")) === 0 && (await count(p, ".date-check.folded")) === 0);
   await ctx.close();
 
   check("画面のエラーが無い", errors.length === 0, errors.join(" | "));

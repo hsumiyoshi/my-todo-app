@@ -4,7 +4,8 @@ import { tasks } from "./schema";
 import { frameTasks, getFrameSettings } from "./frames";
 import { projectRecurrences } from "./tasks";
 import { listGoals } from "./three/store";
-import { goalWeekOf, linksGoal } from "./todayThree";
+import { linksGoal } from "./todayThree";
+import { weekMileTasks } from "./milestones";
 import { FILL_DEFAULT_MIN } from "./fillGaps";
 import { latestKinds, orderItems } from "./evening/order";
 import { PLAN_DAYS, planAddDays, planMonth, type MonthPlan, type PlanBusy, type PlanTask, type PlanTaskInfo, type PlanUnplaced } from "./monthPlan";
@@ -88,7 +89,8 @@ export function monthPlan(today: string, nowMin: number, days = PLAN_DAYS): Mont
           .all()
           .map((r) => [r.id, r])
   );
-  const weekGoals = listGoals("week", goalWeekOf(today));
+  // 今週の目標は、計画の節目から出る(#1776)。今週に当たる節目の段を、先に置く
+  const weekTasks = weekMileTasks(today);
   const yearGoals = listGoals("year", today.slice(0, 4));
   const info = new Map<string, PlanTaskInfo>();
   const candidates: PlanTask[] = [];
@@ -98,7 +100,7 @@ export function monthPlan(today: string, nowMin: number, days = PLAN_DAYS): Mont
     const row = extra.get(t.id);
     if (!row) continue;
     if (t.timeBlockStart && t.timeBlockStart.slice(0, 10) >= today) continue;
-    const goal = linksGoal(t, weekGoals) ? "week" : linksGoal(t, yearGoals) ? "year" : null;
+    const goal = weekTasks.has(t.id) ? "week" : linksGoal(t, yearGoals) ? "year" : null;
     info.set(t.id, { seq: t.seq, title: t.title, categoryId: t.categoryId, dueDate: t.dueDate, scheduledDate: t.scheduledDate, goal });
     const near = [t.dueDate, t.scheduledDate].some((d) => !!d && d.slice(0, 10) <= last);
     const ai = row.assigneeType === "ai";

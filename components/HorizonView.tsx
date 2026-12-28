@@ -15,7 +15,6 @@ import { type RunningPlan } from "./PlansStrip";
 import TriagePanel from "./TriagePanel";
 import NightBand from "./NightBand";
 import WelcomeBack from "./WelcomeBack";
-import StallCard from "./StallCard";
 import EveningCard, { eveningOn } from "./EveningCard";
 import { MapLink } from "./MapWindow";
 import { useEvening } from "./useEvening";
@@ -35,7 +34,6 @@ import {
   completeWithUndo,
   dueFollows,
   fetchTasksCached,
-  moveStatus,
   patchTask,
   QUEUE_EVENT,
   rescheduleTask,
@@ -47,14 +45,6 @@ import { countGaps, DATE_GAPS, doDateChoices, GAP_HINTS, GAP_LABELS, GAP_NOTES, 
 import { useSettleGuard } from "./useSettleGuard";
 import { sortHorizonGroup, undatedGroup } from "./horizonOrder";
 import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
-
-interface StaleItem {
-  kind: string;
-  label: string;
-  bundle: "ai" | "me" | "idle";
-  bundleLabel: string;
-  task: ApiTask;
-}
 
 type GroupKey = "overdue" | "today" | "span" | "tomorrow" | "progress" | "anytime" | "week" | "nextweek" | "later" | "waiting";
 
@@ -95,29 +85,24 @@ function doDate(t: ApiTask): string | null {
   return t.scheduledDate ?? t.dueDate;
 }
 
-/** やる日(予定日・締切の早い方)を軸にしたデフォルトビュー + 停滞レーダー */
+/** やる日(予定日・締切の早い方)を軸にしたデフォルトビュー。いちばん上に「今日やる」を置く */
 export default function HorizonView() {
   const router = useRouter();
   const [tasks, setTasks] = useState<ApiTask[] | null>(null);
   const evening = useEvening();
-  const [stale, setStale] = useState<StaleItem[]>([]);
   const [modalTask, setModalTask] = useState<ApiTask | null>(null);
   // オフラインで一度も読み込めていない(空と誤認させない)
   const [offlineEmpty, setOfflineEmpty] = useState(false);
   // グループの開閉は端末ごとに覚える
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(new Set(DEFAULT_COLLAPSED));
-  const [radarOpen, setRadarOpen] = useState(false);
   // 日付の点検で絞っている抜け(#331)。覚えない(開き直すと、いつもの全部の表示に戻る)
   const [gapFilter, setGapFilter] = useState<DateGap | null>(null);
-  // スマホでは、日付の点検を要対応の行の数だけにたたむ(#1597 の案A。決まりは lib/homeFold.ts)
+  // 日付の点検は、件数だけの1行にたたむ(#1597 の案A・#1781。決まりは lib/homeFold.ts)
   const dateFold = useHomeFold("dates");
   const compact = useCompactRow();
-  const [pending, setPending] = useState({ questions: 0, review: 0 });
   const [plans, setPlans] = useState<RunningPlan[]>([]);
   // ピン留め(#705)。担当の絞り込みに関わらず、置いた物を全部出す
   const [pins, setPins] = useState<PinnedItem[]>([]);
-  // 共有プールで順番待ちのAI委任(停滞ではない)
-  const [aiQueue, setAiQueue] = useState(0);
   // まとめる物を選ぶ(#397)。選んでいる間は、行を押すと開かずに選ぶ
   const pick = usePick();
   useEffect(() => {
@@ -158,10 +143,9 @@ export default function HorizonView() {
       } catch {
         // ストレージ不可なら全部
       }
-      const [tRes, rRes, cRes, pRes] = await Promise.all([
+      const [tRes, cRes, pRes] = await Promise.all([
         fetchTasksCached(`/api/tasks?${params}`),
-        fetch("/api/radar").catch(() => null),
-        // 使うのは質問と検収の数だけ。滞留はレーダーから取るので、サーバーに数えさせない(#457)
+        // 使うのはピン留めだけ。滞留の数は、サーバーに数えさせない(#457)
         fetch("/api/counts?stale=0").catch(() => null),
         fetch("/api/plans").catch(() => null),
       ]);
@@ -176,16 +160,7 @@ export default function HorizonView() {
       } else if (tRes.offline) {
         setOfflineEmpty(true);
       }
-      if (rRes?.ok) {
-        const r = await rRes.json();
-        setStale(r.stale);
-        setAiQueue(r.aiQueue ?? 0);
-      }
-      if (cRes?.ok) {
-        const c = await cRes.json();
-        setPending({ questions: c.questions ?? 0, review: c.review ?? 0 });
-        setPins(c.pins ?? []);
-      }
+      if (cRes?.ok) setPins((await cRes.json()).pins ?? []);
       if (pRes?.ok) setPlans((await pRes.json()).plans ?? []);
     } catch {
       // ポーリングで回復する
@@ -231,14 +206,8 @@ export default function HorizonView() {
     later: [],
     waiting: [],
   };
-  // レーダーは1行の要約。該当タスクはグループにも残し、行に「停滞」の印を付ける
-  const staleById = new Map(stale.map((s) => [s.task.id, s.label]));
-  const bundles = (["ai", "me", "idle"] as const)
-    .map((b) => ({ id: b, items: stale.filter((s) => s.bundle === b) }))
-    .filter((b) => b.items.length > 0);
   // Inbox もホームに出す。日付の無い物は「日付なし」の末尾、日付のある物はその日の欄へ。
-  // 前は件数だけで、Inbox から Todo に変えると行が別の画面へ消えた(#203)。件数は「要対応」にも出す
-  let inboxCount = 0;
+  // 前は件数だけで、Inbox から Todo に変えると行が別の画面へ消えた(#203)
   /** どのグループに入るか。ホームに出さない物は null */
   const classify = (t: ApiTask): GroupKey | null => {
     // オフラインで完了・アーカイブにした行はその場で外す
@@ -264,7 +233,6 @@ export default function HorizonView() {
   // 日付の点検の件数は、ホライズンに出る物で数える(絞っても件数は変えない)
   const shown: ApiTask[] = [];
   for (const t of applyQueued(tasks ?? [], { restore: true })) {
-    if (t.status === "inbox") inboxCount++;
     const key = classify(t);
     if (!key) continue;
     shown.push(t);
@@ -320,55 +288,40 @@ export default function HorizonView() {
       </div>
       {/* 今夜の順番(#1759)。20時から 23:45 まで、いちばん上に出す。出ている間は、同じ役目の下の札をたたむ */}
       <EveningCard evening={evening} />
+      {/* 今日やる(#1477)。見る所を1つにするため、いちばん上に置く(#1781)。行の旗で上がった物を番号の順に並べ、
+          アプリが気づいた物(前に決めて残った物・締切・止まっている物)は、その下に候補として3件まで出す。
+          秘書の朝の報告(#1754)も、候補の1つになる。前は、要対応・停滞・朝の報告が別の欄で、どれを見ればよいか分からなかった */}
+      <TodayGroup others={tasks} quiet={eveningOn(evening)} />
       {/* 夜の0時〜朝7時は、AI の報告と質問を朝まで預かる(#1748) */}
       <NightBand />
-      {/* 秘書の朝の報告(#1754)。止まっている物から、きょうあなたに聞く事。無い日は何も出さない */}
-      <StallCard quiet={eveningOn(evening)} />
-      {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、一番上に1枚出す */}
+      {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、1枚出す */}
       <WelcomeBack today={today} />
       {/* きのうの会話(#1215)。毎日思い出すための札。1度見た後は1行にたたむ */}
       <RecallCard today={today} />
-      {/* ピン留め(#705)。一時の作業台に置いたタスクを、一番上に付けた順で出す */}
+      {/* ピン留め(#705)。一時の作業台に置いたタスクを、付けた順で出す */}
       <PinStrip pins={pins} />
       <QuickAdd />
       {/* 今週と今年の目標(#730・#1171)。今日の3つと夜の締めは #1477 でやめ、目標だけを残した。
           走っている計画(#878)も、テーマの行の下に入れて1枚にした(#1483 の D。人間が「統合できない？」と書き、D を選んだ) */}
       <GoalsCard plans={plans} date={today} />
-      {/* 今日やる(#1477)。行の旗で上がった物を、押した順の番号で並べる。今日の3つのカードを置き換えた */}
-      <TodayGroup others={tasks} quiet={eveningOn(evening)} />
       {/* テーマの枠(#640)。枠の時間に、そのテーマのタスクを、やる順に出す */}
       <FrameCard />
-      {/* AIのおすすめ(#401)。答え待ちがある時だけ、その場で答えられる形で出す(#434)。今日の一覧を押しやらないよう3件から先はたたむ */}
-      <SuggestPanel shown={3} phoneFold />
+      {/* AIのおすすめ(#401)。答え待ちがある時だけ、件数の1行で出す。開くと、その場で答えられる(#434)。3件から先はたたむ */}
+      <SuggestPanel shown={3} fold />
       {/* 朝と夜に出していたリファレンスの型は、素通りされていたので外した(#807。型は AI が質問に添える) */}
 
       {/* 圏外で追加して送信待ちの物。一覧に出ないと同じ思いつきをもう一度追加しやすい */}
       <QueuedAdds />
 
-      {/* 自分が判断すべきこと(あなたの番・未整理)を先頭の1行にまとめる。0件の項目は出さない。
-          AIの質問と報告は1つの数にまとめ、AIの画面で同じ形で選ぶ(#268) */}
-      {(pending.questions + pending.review + inboxCount > 0 || datesFolded) && (
-        <div className="attention-strip">
-          <span className="attention-strip-label">要対応</span>
-          {pending.questions + pending.review > 0 && (
-            <Link href="/ai" className="attention-strip-item" title={`AIの質問 ${pending.questions}件・報告 ${pending.review}件`}>
-              あなたの番 <b>{pending.questions + pending.review}</b>
-            </Link>
-          )}
-          {inboxCount > 0 && (
-            <Link href="/process" className="attention-strip-item">
-              Inbox <b>{inboxCount}</b>
-            </Link>
-          )}
-          {datesFolded && (
-            <button type="button" className="attention-strip-item date-check-open" aria-expanded={false} onClick={dateFold.toggle} title="予定日・締切の抜けを開いて見る">
-              日付の点検 <b>{gapTotal(gapCounts)}</b>
-            </button>
-          )}
-        </div>
+      {/* 日付の点検(#331)。予定日・締切の抜けを数え、開いて種類を押すと、その抜けだけに絞る。急ぐ物ではないので、ふだんは1行にする(#1781) */}
+      {datesFolded && (
+        <button type="button" className="date-check folded" aria-expanded={false} onClick={dateFold.toggle} title="予定日・締切の抜けを開いて見る">
+          <span className="date-check-label">
+            日付の点検<span className="nav-count">{gapTotal(gapCounts)}</span>
+          </span>
+          <span className="link-btn">見る</span>
+        </button>
       )}
-
-      {/* 日付の点検(#331)。予定日・締切の抜けを数え、押すとその抜けだけに絞る */}
       {tasks !== null && (anyGap || gapFilter) && !datesFolded && (
         <div className="date-check">
           <span className="date-check-label">日付の点検</span>
@@ -389,7 +342,7 @@ export default function HorizonView() {
               すべて表示
             </button>
           )}
-          {dateFold.phone && !gapFilter && (
+          {!gapFilter && (
             <button type="button" className="link-btn date-check-fold" aria-expanded={true} onClick={dateFold.toggle}>
               1行にする
             </button>
@@ -397,49 +350,6 @@ export default function HorizonView() {
         </div>
       )}
       {gapFilter && <p className="date-check-note">{GAP_NOTES[gapFilter]}</p>}
-
-
-      {stale.length === 0 && aiQueue > 0 && (
-        <div className="radar">
-          <div className="radar-summary">
-            <span className="radar-label">停滞なし</span>
-            <span className="radar-bundles radar-queue">AI待ち {aiQueue}件(誰でも拾える委任の順番待ち)</span>
-          </div>
-        </div>
-      )}
-      {stale.length > 0 && (
-        <div className={`radar ${radarOpen ? "open" : ""}`}>
-          <button className="radar-summary" onClick={() => setRadarOpen((v) => !v)} aria-expanded={radarOpen}>
-            <span className="radar-label">停滞 {stale.length}件</span>
-            <span className="radar-bundles">
-              {bundles.map((b) => `${b.items[0].bundleLabel} ${b.items.length}`).join(" / ")}
-              {aiQueue > 0 && <span className="radar-queue" title="誰でも拾えるAI委任の順番待ち(止まっているわけではない)"> ・AI待ち {aiQueue}</span>}
-            </span>
-            <span className="radar-toggle">{radarOpen ? "閉じる" : "見る"}</span>
-          </button>
-          {radarOpen &&
-            bundles.map((b) => (
-              <div key={b.id} className="radar-bundle">
-                <div className="radar-bundle-head">{b.items[0].bundleLabel}</div>
-                {b.items.map((item) => (
-                  <div key={item.task.id} className="radar-item-row">
-                    <button className="radar-item" onClick={() => setModalTask(item.task)} title={item.label}>
-                      <span className="task-id">#{item.task.seq}</span>
-                      <span className="radar-title">{item.task.title}</span>
-                      <span className="radar-kind">{item.label}</span>
-                    </button>
-                    {/* Backlog に置いたAI委任は、1タップで Todo へ出せばAIが拾う */}
-                    {item.kind === "ai_backlog" && (
-                      <button className="btn radar-act" onClick={() => moveStatus(item.task, "todo")}>
-                        Todoへ出す
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ))}
-        </div>
-      )}
 
       {tasks !== null && tasks.length > 0 && (
         <div className="merge-head">
@@ -510,11 +420,6 @@ export default function HorizonView() {
                         {isSnoozed(task) && (
                           <span className="chip chip-snoozed" title="Backlogで寝かせ中。予定日にTodoへ自動で浮上する">
                             浮上待ち
-                          </span>
-                        )}
-                        {staleById.has(task.id) && (
-                          <span className="chip chip-stale" title={staleById.get(task.id)}>
-                            停滞
                           </span>
                         )}
                         <ClaimChip task={task} />

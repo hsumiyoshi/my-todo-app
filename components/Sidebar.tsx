@@ -32,7 +32,6 @@ export default function Sidebar() {
   const listActive = pathname === "/tasks" || NAV_STATUSES.some((st) => st !== "inbox" && pathname === `/${st}`);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [turnCount, setTurnCount] = useState(0);
-  const [staleCount, setStaleCount] = useState(0);
   const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
   // ピン留め(#705)。件数と同じ取得で受け取る
   const [pins, setPins] = useState<PinnedItem[]>([]);
@@ -58,13 +57,13 @@ export default function Sidebar() {
       } catch {
         // ストレージ不可なら全部
       }
-      const params = filter !== "all" ? `?assignee_type=${filter}` : "";
+      // 滞留の数は使わないので、サーバーに数えさせない(#457・#1781)
+      const params = filter !== "all" ? `?assignee_type=${filter}&stale=0` : "?stale=0";
       const res = await fetch(`/api/counts${params}`);
       if (res.ok) {
         const data = await res.json();
         setCounts(data.counts);
         setTurnCount(yourTurnTotal(data));
-        setStaleCount(data.stale ?? 0);
         if (data.news) setNews(data.news);
         setPins(data.pins ?? []);
         setGlossaryDrafts(data.glossaryDrafts ?? 0);
@@ -126,11 +125,6 @@ export default function Sidebar() {
             <path d="M2 13.5h12" />
           </svg>
           <span className="nav-label">ホライズン</span>
-          {staleCount > 0 && (
-            <span className="nav-count stale" title={`停滞レーダー: ${staleCount}件`}>
-              {staleCount}
-            </span>
-          )}
         </Link>
         <Link href="/ai" className={`nav-item ${pathname === "/ai" ? "active" : ""}`}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">

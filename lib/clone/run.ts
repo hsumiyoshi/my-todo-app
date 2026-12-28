@@ -30,7 +30,7 @@ import { aiDisplayName } from "../aiName";
 import { answerIsOption } from "../questions";
 import { cloneAsksSystem, cloneDraftsSystem, cloneEveningSystem, cloneReviewSystem, cloneStallSystem, cloneTriageSystem, cloneWantsSystem, LEARNED_LINE_MAX, LEARNED_MAX } from "./prompt";
 import { proposeTriage, recentSkips, triageQueue, TRIAGE_LABEL, type TriageOutcome, type TriageTarget } from "./triage";
-import { listGoals } from "../three/store";
+import { weekGoalTexts } from "../milestones";
 import { goalWeekOf } from "../todayThree";
 import { runningPlans } from "../plans";
 import { getFrameSettings } from "../frames";
@@ -696,7 +696,7 @@ async function runStall(run: CloneRun, now: Date, clock: () => Date): Promise<Cl
 export function triageContext(now: Date, targets: TriageTarget[]): string {
   const week = goalWeekOf(tokyoDay(now));
   const themes = new Map(getFrameSettings().categories.map((c) => [c.id, c.name]));
-  const goals = listGoals("week", week);
+  const goals = weekGoalTexts(now);
   const plans = runningPlans();
   const decided = listWants("decided");
   const notes = promptNotes();
@@ -723,8 +723,8 @@ export function triageContext(now: Date, targets: TriageTarget[]): string {
       "(ありません)",
     ),
     "",
-    `## 今週の目標(テーマごと。${goals.length}件)`,
-    list(goals.map((g) => `${themes.get(g.category) ?? g.category}: ${g.text}`), "(まだありません)"),
+    `## 今週の目標(計画の節目のうち、今週に当たる物。${goals.length}件)`,
+    list(goals, "(今週に当たる節目はありません)"),
     "",
     `## 走っている計画(${plans.length}件)`,
     list(plans.slice(0, 20).map((p) => `${oneLineClip(p.title, 60)}(${p.done}/${p.total}段)${p.next ? ` 次: #${p.next.seq} ${oneLineClip(p.next.title, 40)}` : ""}`), "(ありません)"),

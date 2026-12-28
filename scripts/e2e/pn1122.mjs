@@ -19,6 +19,22 @@ await add("PN1122 管理会社に聞く", { parentId: parent.id, waitingFor: "�
 await add("PN1122 荷物を減らす", { parentId: parent.id });
 check("setup: a plan with a step waiting on someone", !!parent?.id);
 
+/** ホームの計画を全部出す(#1776: 上に3つまで出し、残りは1行にたたむ) */
+const openPlans = async (page) => {
+  const card = page.locator(".goals-card.strong");
+  await card.locator(".mile-week").waitFor({ timeout: 15_000 });
+  for (const f of await card.locator('.mile-fold[aria-expanded="false"]').elementHandles()) await f.click();
+  return card;
+};
+/** 計画の名前を押し、今の1件と段の一覧を開く。返すのは計画の行 */
+const openPlan = async (page, key) => {
+  const row = page.locator(`.goals-card.strong li[data-plan="${key}"]`);
+  const name = row.locator("button.mile-plan-name");
+  await name.waitFor({ timeout: 10_000 });
+  if ((await name.getAttribute("aria-expanded")) !== "true") await name.click();
+  await row.locator(".mile-inside").waitFor({ timeout: 10_000 });
+  return row;
+};
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 try {
   for (const [label, options] of [
@@ -32,30 +48,24 @@ try {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(String(e)));
     await p.goto(`${B}/`);
-    // 計画は目標の欄のテーマの行の下(#1483 の D)。日曜に目標を選んでいる間は、前の別の欄
-    const strip = p.locator(".goals-card.strong, section.plans-strip").first();
-    await strip.waitFor({ timeout: 10_000 });
-    // 計画が多い時は、たたまれた所にある事がある(テーマごとに「ほかの計画」がある)
-    const more = strip.locator('.plan-more button[aria-expanded="false"]');
-    for (let i = await more.count(); i > 0; i--) await more.first().click();
-    const title = strip.locator(".plan-title", { hasText: "PN1122 引っ越しの準備" });
-    check(`${label}: the plan is listed`, await title.waitFor({ timeout: 5_000 }).then(() => true, () => false));
-    // 計画の行の後ろにある、今の1件(#1524)
-    const now = title.locator("xpath=following-sibling::span[contains(@class,'plan-cur')][1]");
+    // 計画は今週の目標の欄(#1776)。名前を押すと、今の1件と段の一覧が開く
+    const strip = await openPlans(p);
+    const row = strip.locator("li[data-plan]", { hasText: "PN1122 引っ越しの準備" });
+    check(`${label}: the plan is listed`, await row.waitFor({ timeout: 5_000 }).then(() => true, () => false));
+    await openPlan(p, parent.id);
+    // 今の1件(#1524)
+    const now = row.locator(".plan-cur");
     const text = (await now.textContent().catch(() => "")) ?? "";
     check(`${label}: it shows where the plan is stuck and on whom`, text.startsWith("管理会社の返事待ち") && text.includes("管理会社に聞く"), text);
     check(`${label}: a plan that moved today shows no idle tag`, !text.includes("動きなし") && (await now.locator(".plan-idle").count()) === 0, text);
-    const after = (await title.locator("xpath=following-sibling::span[contains(@class,'plan-next')][1]").textContent().catch(() => "")) ?? "";
-    check(`${label}: the next step follows once`, after.startsWith("その次: PN1122 荷物を減らす") && !text.includes("荷物を減らす"), after);
+    check(`${label}: the next step is in the list once, not in the current line`, (await row.locator(".plan-steps .plan-step", { hasText: "PN1122 荷物を減らす" }).count()) === 1 && !text.includes("荷物を減らす"), text);
     const fits = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     check(`${label}: no sideways scroll`, fits);
     await now.scrollIntoViewIfNeeded().catch(() => {});
     await p.screenshot({ path: `${SP}/pn1122-${label}.png` });
     // 段の一覧を開くと、止まっている段に誰の番かが付く(#1524)
-    await title.click();
-    const stepRow = strip.locator(".plan-steps .plan-step", { hasText: "PN1122 管理会社に聞く" });
+    const stepRow = row.locator(".plan-steps .plan-step", { hasText: "PN1122 管理会社に聞く" });
     check(`${label}: the step list marks the waiting step`, ((await stepRow.locator(".plan-step-turn").textContent().catch(() => "")) ?? "") === "管理会社の返事待ち");
-    await title.click();
     // 今の1件を押すと開く
     await now.locator(".plan-cur-title", { hasText: "管理会社に聞く" }).click();
     check(`${label}: clicking the stuck step opens it`, await p.locator(".task-modal").waitFor({ timeout: 5_000 }).then(() => true, () => false));

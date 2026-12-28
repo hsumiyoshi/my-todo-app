@@ -91,7 +91,7 @@ async function sendNeck(body: { action: "set" | "wrong"; plan: string; task?: st
 }
 
 /** 段の題名から、計画の名前と同じ頭の【名前】を外す(一覧で同じ言葉が並ぶため) */
-function stepTitle(plan: RunningPlan, s: { title: string }): string {
+export function stepTitle(plan: RunningPlan, s: { title: string }): string {
   return plan.kind === "label" ? s.title.replace(/^\s*【[^】]*】\s*/, "") : s.title;
 }
 
@@ -114,7 +114,7 @@ async function addToday(plan: RunningPlan, s: PlanStep) {
  * 今の1件(#1524)。頭の札で誰の番かを書き、題名を1行で出す。下の行に、締切・報告した AI・詰まりの訳・今日やるを並べる。
  * 赤は「N日 動きなし」の1か所だけ。今の詰まり(#1348)は、題名の横の「詰まり」の印で分かる
  */
-function PlanCur({ plan, today, onOpenSteps }: { plan: RunningPlan; today: string; onOpenSteps: () => void }) {
+export function PlanCur({ plan, today, onOpenSteps }: { plan: RunningPlan; today: string; onOpenSteps?: () => void }) {
   const cur = nowStep(plan);
   const idle = idleTag(plan.lastMovedAt);
   if (!cur) {
@@ -156,11 +156,15 @@ function PlanCur({ plan, today, onOpenSteps }: { plan: RunningPlan; today: strin
               ⚑ 今日やる
             </button>
           )}
-          {more > 0 && (
-            <button type="button" className="link-btn plan-meta-act plan-more-yours" onClick={onOpenSteps}>
-              ほかに あなたの番 {more}件
-            </button>
-          )}
+          {/* 段の一覧がもう下に出ている時は、押す物にしない */}
+          {more > 0 &&
+            (onOpenSteps ? (
+              <button type="button" className="link-btn plan-meta-act plan-more-yours" onClick={onOpenSteps}>
+                ほかに あなたの番 {more}件
+              </button>
+            ) : (
+              <span className="plan-more-yours">ほかに あなたの番 {more}件</span>
+            ))}
         </span>
       )}
     </span>
@@ -191,7 +195,7 @@ function AfterLine({ plan, s }: { plan: RunningPlan; s: PlanStep }) {
  * 段の一覧(計画の名前を押すと開く)。止まっている段には誰の番かを、前提を待つ段には何の後かを書く。
  * 今の詰まりは秘書が選ぶ(#1754)。違う時だけ、人間が「違う」か、ほかの段の「詰まりにする」を押す
  */
-function PlanSteps({ p, today }: { p: RunningPlan; today: string }) {
+export function PlanSteps({ p, today }: { p: RunningPlan; today: string }) {
   const c = p.chief;
   const b = c?.bottleneck ?? null;
   const wrong = () => void sendNeck({ action: "wrong", plan: p.key }, "わかりました。この段は、もう詰まりに選びません");

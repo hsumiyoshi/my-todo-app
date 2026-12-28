@@ -81,6 +81,8 @@ export interface ApiTask {
   aiEffort?: string | null;
   /** 終わっていない前提の番号(一覧の取得で、前提がある物にだけ付く) */
   blockedBy?: number[];
+  /** 相手を待っている日数(#1781)。待っている物だけに付く */
+  waitDays?: number;
   /** これの終わりを待っている、終わっていないタスクの数(一覧の取得で、待たせている物にだけ付く。#644) */
   waiting?: number;
   subtaskTotal?: number;

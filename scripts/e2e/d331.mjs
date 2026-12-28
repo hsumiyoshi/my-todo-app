@@ -20,6 +20,8 @@ const tomorrow = day(1);
 
 const browser = await chromium.launch({ executablePath: __E2E.chromium });
 const p = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+// #1781: 日付の点検は、PC でもふだんは1行。このテストは開いた中身を見るので、開いた事にしておく
+await p.context().addInitScript(() => { try { localStorage.setItem("todo:home-fold:dates", "1"); } catch { /* 覚えられない時は、そのまま */ } });
 await p.context().request.post(`${B}/api/login`, { data: { password: __E2E.password } });
 const count = async (label) => {
   const item = p.locator(".date-check-item", { hasText: label });
@@ -81,6 +83,10 @@ await p.locator(".date-check-clear").click();
 await p.waitForTimeout(300);
 check("「すべて表示」で戻す", (await p.locator(".date-check-item.on").count()) === 0 && (await p.locator(".pick-do").count()) === 0);
 await p.screenshot({ path: `${__E2E.out}/d331-pc.png` });
+await p.locator(".date-check-fold").click();
+const line = p.locator(".date-check.folded");
+await line.waitFor({ timeout: 5000 }).catch(() => {});
+check("PC も「1行にする」で1行になり、数だけ残る", (await p.locator(".date-check-item").count()) === 0 && Number(await line.locator(".nav-count").textContent()) >= 4, await line.textContent());
 
 // スマホ: 帯が出て、絞った時の「やる日」が指で押せる大きさ
 const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

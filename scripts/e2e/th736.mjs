@@ -61,14 +61,20 @@ try {
   // 長い題名(スマホの幅で折り返す事を確かめる)
   const single = (await human("POST", "/api/tasks", { title: "TH736 単発のロボ:部品の在庫を数えて足りない物を書き出し、発注先ごとに分けて見積もりを頼む", status: "todo", tags: ["th736r"], dueDate: day(3) })).task;
   const inbox = (await human("POST", "/api/tasks", { title: "TH736 Inboxの物", status: "inbox", tags: ["th736r"] })).task;
-  // テーマの目標(#751 の B)。家には今年の目標、ロボには今週の目標だけを置く。日は朝4時で区切る(今日の3つと同じ)
+  // テーマの目標(#751 の B)。家には今年の目標、ロボには今週に当たる計画の節目(#1776)だけを置く。日は朝4時で区切る
   const today = new Date(Date.now() - 4 * 3600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-  // 今週の目標の週は日曜〜土曜(#1164)。目標は、その週の日曜の日付で残す
-  const sun = new Date(`${today}T00:00:00Z`);
-  sun.setUTCDate(sun.getUTCDate() - sun.getUTCDay());
-  GOALS.push({ kind: "year", period: today.slice(0, 4), category: "th-home" }, { kind: "week", period: sun.toISOString().slice(0, 10), category: "th-robot" });
+  GOALS.push({ kind: "year", period: today.slice(0, 4), category: "th-home" });
   await human("PUT", "/api/three/goals", { ...GOALS[0], text: "TH736 家を片付ける" });
-  await human("PUT", "/api/three/goals", { ...GOALS[1], text: "TH736 部品を決める" });
+  const miles = await mcp("set_plan_milestones", {
+    plan: `#${parent.seq}`,
+    milestones: [
+      { text: "TH736 部品が決まっている", due: today, steps: [steps[0], steps[1]].map((t) => `#${t.seq}`) },
+      { text: "TH736 腕が動く", due: day(30), steps: [`#${steps[2].seq}`] },
+    ],
+  });
+  await human("POST", "/api/milestones", { draft: { plan: parent.id, ok: true } });
+  check("mcp: set_plan_milestones writes a draft for the parent plan", !miles.error, miles.error ?? "");
+  const weekText = `TH736 部品が決まっている(${Number(today.slice(5, 7))}/${Number(today.slice(8, 10))})`;
 
   // AI が計画のメモを書く(MCP の set_plan_note。番号で親子の計画を指せる)
   const note = await mcp("set_plan_note", { plan: `#${parent.seq}`, purpose: "TH736 展示会で動く腕を見せる", why: "部品・組立・試運転で切った" });
@@ -96,7 +102,7 @@ try {
   check("list: the card shows the next step with its number", robotText.includes(`#${steps[1].seq}`) && robotText.includes("TH736 組む"), robotText);
   check("list: the card has the theme color", /frame-c\d/.test((await robotCard.getAttribute("class")) ?? ""));
   // 目標の2行(#751 の B)。無い物は「まだ」と出す
-  check("list: the card shows this week's goal", ((await robotCard.locator(".theme-card-goals").textContent()) ?? "").includes("今週: TH736 部品を決める"), (await robotCard.locator(".theme-card-goals").textContent()) ?? "");
+  check("list: the card shows this week's goal", ((await robotCard.locator(".theme-card-goals").textContent()) ?? "").includes(`今週: ${weekText}`), (await robotCard.locator(".theme-card-goals").textContent()) ?? "");
   check("list: a missing yearly goal says so", ((await robotCard.locator(".theme-card-goals").textContent()) ?? "").includes("今年: まだ書いていません"));
   check("list: the other theme shows its yearly goal", ((await p.locator(".theme-card", { hasText: "TH736家" }).locator(".theme-card-goals").textContent()) ?? "").includes("今年: TH736 家を片付ける"));
   // 設定の画面は「テーマの設定」と呼び、一覧の上から行ける(#751 の A)
@@ -115,7 +121,7 @@ try {
   check("page: one mini cell per step, the done one filled", (await plan.locator(".theme-plan-mini span").count()) === 3 && (await plan.locator(".theme-plan-mini span.done").count()) === 1);
   check("page: other themes' plans are not here", (await p.locator(".theme-plan", { hasText: "TH736片付け" }).count()) === 0);
   const goalsBox = p.locator(".theme-goals");
-  check("page: this week's goal is under the heading", ((await goalsBox.locator("div", { hasText: "今週の目標" }).locator("dd").textContent()) ?? "") === "TH736 部品を決める");
+  check("page: this week's goal is under the heading", ((await goalsBox.locator("div", { hasText: "今週の目標" }).locator("dd").textContent()) ?? "") === weekText);
   check("page: a missing yearly goal points to the lifeplan page", (await goalsBox.locator("a[href='/lifeplan']").count()) === 1 && ((await goalsBox.textContent()) ?? "").includes("まだ書いていません"));
 
   // 3. 次の段の番号を押すと、そのタスクが開く
@@ -193,7 +199,7 @@ try {
   check("label plan: the AI's finish line is shown", ((await homePlan.locator(".theme-note-line").filter({ has: p.locator(".theme-note-label", { hasText: "終わりの形" }) }).locator(".theme-note-value").textContent()) ?? "") === "床が見える");
   check("label plan: no parent row for a label plan", (await homePlan.locator(".theme-plan-parent").count()) === 0);
   check("page: link to the theme settings", ((await p.locator(".theme-foot a[href='/frames']").textContent()) ?? "") === "テーマの設定");
-  check("page: the yearly goal of this theme is shown", ((await p.locator(".theme-goals").textContent()) ?? "").includes("TH736 家を片付ける") && ((await p.locator(".theme-goals").textContent()) ?? "").includes("まだ選んでいません"));
+  check("page: the yearly goal of this theme is shown", ((await p.locator(".theme-goals").textContent()) ?? "").includes("TH736 家を片付ける") && ((await p.locator(".theme-goals").textContent()) ?? "").includes("今週(日曜〜土曜)に当たる節目はありません"));
 
   // 8. 無いテーマは、無いと言う
   await p.goto(`${B}/themes/zzz-none`);

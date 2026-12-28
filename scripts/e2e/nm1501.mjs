@@ -51,13 +51,21 @@ const plans = (await req("GET", "/api/plans")).json?.plans ?? [];
 check("0. 計画の口に name が付く。名前の無い計画は null", plans.find((x) => x.key === "label:NM1501 目利き")?.name === NAME && plans.find((x) => x.key === parent.id)?.name === null);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
+/** ホームの計画を全部出す(#1776: 上に3つまで出し、残りは1行にたたむ) */
 const openPlans = async (page) => {
-  const strip = page.locator(".goals-card.strong, section.plans-strip").first();
-  await strip.waitFor({ timeout: 15_000 });
-  await page.locator(".plans-list").first().waitFor({ timeout: 15_000 });
-  const more = strip.locator('.plan-more button[aria-expanded="false"]');
-  for (let i = await more.count(); i > 0; i--) await more.first().click();
-  return strip;
+  const card = page.locator(".goals-card.strong");
+  await card.locator(".mile-week").waitFor({ timeout: 15_000 });
+  for (const f of await card.locator('.mile-fold[aria-expanded="false"]').elementHandles()) await f.click();
+  return card;
+};
+/** 計画の名前を押し、今の1件と段の一覧を開く。返すのは計画の行 */
+const openPlan = async (page, key) => {
+  const row = page.locator(`.goals-card.strong li[data-plan="${key}"]`);
+  const name = row.locator("button.mile-plan-name");
+  await name.waitFor({ timeout: 10_000 });
+  if ((await name.getAttribute("aria-expanded")) !== "true") await name.click();
+  await row.locator(".mile-inside").waitFor({ timeout: 10_000 });
+  return row;
 };
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -70,14 +78,14 @@ try {
   // 1. ホームの計画カード: 名前を出す。段の題名は変えない
   await p.goto(`${B}/`);
   await openPlans(p);
-  const row = p.locator('li.plan-row[data-plan="label:NM1501 目利き"]');
-  await row.waitFor({ timeout: 10_000 });
-  const title = row.locator(".plan-title");
-  check("1. 計画カードの題名は名前", ((await title.textContent()) ?? "").trim() === NAME, await title.textContent());
+  const row = await openPlan(p, "label:NM1501 目利き");
+  const nameOf = async (r) => ((await r.locator(".mile-plan-name").textContent()) ?? "").replace(/^[▸▾]\s*/, "").trim();
+  const title = row.locator(".mile-plan-name");
+  check("1. 計画カードの題名は名前", (await nameOf(row)) === NAME, await title.textContent());
   check("1. 題名の説明に、段の題名での呼び方", ((await title.getAttribute("title")) ?? "").includes("【NM1501 目利き】"), await title.getAttribute("title"));
   check("1. 今の1件の題名は、段の題名のまま(【】は外して出す)", ((await row.locator(".plan-cur-title").textContent()) ?? "").trim() === "1-4 腕を比べる");
-  const pRow = p.locator(`li.plan-row[data-plan="${parent.id}"]`);
-  check("1. 名前の無い計画は、前のとおりの名前", ((await pRow.locator(".plan-title").textContent()) ?? "").trim() === "NM1501 絵の館");
+  const pRow = p.locator(`.goals-card li[data-plan="${parent.id}"]`);
+  check("1. 名前の無い計画は、前のとおりの名前", (await nameOf(pRow)) === "NM1501 絵の館");
 
   // 2. テーマのページ: 名前と、段の題名での呼び方
   // 計画がどのテーマに入るかは、テーマの枠の設定で決まる。テーマの口で探す(どこにも入らなければ「テーマなし」)
@@ -147,11 +155,11 @@ try {
   mp.on("pageerror", (e) => errors.push(`phone: ${String(e)}`));
   await mp.goto(`${B}/`);
   await openPlans(mp);
-  const mRow = mp.locator(`li.plan-row[data-plan="${parent.id}"]`);
+  const mRow = mp.locator(`.goals-card li[data-plan="${parent.id}"]`);
   await mRow.waitFor({ timeout: 10_000 });
-  check("4. スマホのホームに長い名前", ((await mRow.locator(".plan-title").textContent()) ?? "").trim().length === 30);
+  check("4. スマホのホームに長い名前", (await nameOf(mRow)).length === 30);
   check("4. スマホのホームは横にはみ出さない", (await noOverflow(mp)) <= 0, String(await noOverflow(mp)));
-  await mRow.locator(".plan-title").scrollIntoViewIfNeeded();
+  await mRow.locator(".mile-plan-name").scrollIntoViewIfNeeded();
   await mp.screenshot({ path: `${SP}/nm1501-home-phone.png` });
   await mp.goto(`${B}/themes/${slugOf(pHome)}`);
   await mp.locator(".theme-plan").first().waitFor({ timeout: 10_000 });

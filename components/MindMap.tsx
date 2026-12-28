@@ -99,7 +99,7 @@ function Theme({ t, color, goals }: { t: MapTheme; color: string; goals: MapGoal
         {goals && t.id && (
           <span className="theme-card-goals">
             <span>今年: {goals.year.get(t.id) ?? "まだ書いていません"}</span>
-            <span>今週: {goals.week.get(t.id) ?? "まだ選んでいません"}</span>
+            <span>今週: {goals.week.get(t.id) ?? "当たる節目はありません"}</span>
           </span>
         )}
         {t.total > 0 && (

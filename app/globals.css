@@ -396,8 +396,6 @@ textarea {
   min-width: 0;
 }
 
-
-
 /* 「空きに詰める」(#346): 範囲と時刻を選ぶ欄、格子の範囲の帯、点線の下書き */
 .fill-bar {
   display: grid;
@@ -1148,7 +1146,6 @@ a.link-add {
   color: var(--danger);
   opacity: 1;
 }
-
 
 a.link-text:hover {
   text-decoration: underline;
@@ -2365,43 +2362,17 @@ textarea.title-input {
   }
 }
 
-/* 秘書の朝の報告(#1754)。止まっている物から、きょうあなたに聞く事。答えた物は1行になる */
-.stall-card {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--me-text);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.stall-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-.stall-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 700;
-}
-.stall-note,
-.stall-foot {
-  margin: 6px 0 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.stall-items {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+/* 秘書の朝の報告(#1754)の1件。今日やるの候補(#1781)の中で開く。答えた物は1行になる */
 .stall-item {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
+}
+.stall-item.bare {
+  margin-top: 4px;
+  padding: 0 0 0 10px;
+  border-top: 0;
+  border-left: 2px solid var(--border-strong);
 }
 .stall-task {
   display: block;
@@ -3166,7 +3137,6 @@ textarea.title-input {
   }
 }
 
-
 /* ステータスの選択: 4つを横に並べ、片付ける・待ちにするは下に小さく(24回目。縦7行は探しにくかった) */
 .status-grid {
   display: grid;
@@ -3264,8 +3234,6 @@ textarea.title-input {
   border-color: var(--accent);
   font-weight: 600;
 }
-
-
 
 .chip-ai {
   color: var(--ai-text);
@@ -4157,7 +4125,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 }
 
-
 /* ---- タッチ端末の操作サイズ(タップ前提) ---- */
 @media (pointer: coarse) {
   /* iOS Safariは16px未満の入力欄フォーカスで画面をズームし、それが残り続ける。
@@ -4252,8 +4219,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     padding: 2px 6px;
   }
 }
-
-
 
 /* ---- タイムラインを広げる(#1096) ----
    見出しの「広げる」で、左の一覧と今日の3つをしまい、タイムラインに画面を使う。スマホは下のタブと浮かぶボタンもしまう。
@@ -4797,8 +4762,6 @@ html.tl-max .three-banner {
 
 /* クイック追加のフィードバックトースト */
 
-
-
 /* デスクトップの一覧は1行表示でタイトルを省略(メタ情報を画面外に押し出さない) */
 @media (min-width: 701px) and (pointer: fine), (min-width: 701px) and (min-height: 501px) {
   .row-title {
@@ -4895,59 +4858,6 @@ html.tl-max .three-banner {
 .nav-count.review {
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-.nav-count.stale {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-@media (prefers-color-scheme: dark) {
-  .nav-count.stale {
-    background: #452f0a;
-    color: #fbbf24;
-  }
-}
-
-/* 停滞レーダー */
-.radar {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 14px;
-}
-
-.radar-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--warning);
-  border-radius: 8px;
-  background: var(--surface);
-  font-size: var(--fs-sm);
-  min-width: 0;
-}
-
-.radar-item:hover {
-  background: var(--surface-2);
-}
-
-.radar-label {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--warning-text);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.radar-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
 }
 
 /* ホライズンのグループ */
@@ -5685,6 +5595,11 @@ html.tl-max .three-banner {
   max-width: 100%;
 }
 
+/* 相手を待っている日数(#1781) */
+.waiting-days {
+  font-weight: 600;
+}
+
 button.waiting-line.question {
   color: var(--warning);
   cursor: pointer;
@@ -6420,11 +6335,6 @@ body {
   color: var(--text-2);
 }
 
-.chip.chip-stale {
-  color: var(--warning);
-  border-color: var(--warning);
-}
-
 /* ===== 週次: 締切の決め直し ===== */
 
 .weekly-date {
@@ -6599,59 +6509,6 @@ button.horizon-head {
   margin-bottom: 8px;
 }
 
-.radar-summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  text-align: left;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--warning);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: var(--fs-md);
-  color: var(--text);
-}
-
-.radar-bundles {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.radar-toggle {
-  color: var(--accent);
-  font-weight: 600;
-  font-size: var(--fs-sm);
-  flex-shrink: 0;
-}
-
-.radar-bundle {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.radar-bundle-head {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--warning);
-  padding: 2px 4px;
-}
-
-.radar-kind {
-  margin-left: auto;
-  flex-shrink: 0;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   /* 行を詰める: タグは1つまで、作業中があれば「AI」チップは省く */
   .horizon-group .row {
@@ -6663,15 +6520,6 @@ button.horizon-head {
   }
   .horizon-group .chip-claimed ~ .chip-ai {
     display: none;
-  }
-  /* 狭い画面では種類の説明を2行目に出す(隠すと、なぜ止まっているのか分からない) */
-  .radar-item {
-    flex-wrap: wrap;
-  }
-  .radar-kind {
-    width: 100%;
-    margin-left: 0;
-    white-space: normal;
   }
 }
 
@@ -6789,52 +6637,6 @@ button.horizon-head {
   }
 }
 
-/* ホーム先頭の「要対応」: 自分が判断すべきこと(質問・検収・未整理)を1行に */
-.attention-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: var(--fs-md);
-}
-
-.attention-strip-label {
-  font-weight: 600;
-  color: var(--text);
-  margin-right: 2px;
-}
-
-.attention-strip-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--accent);
-  font-size: var(--fs-md);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.attention-strip-item b {
-  font-variant-numeric: tabular-nums;
-}
-
-@media (pointer: coarse) {
-  .attention-strip-item {
-    min-height: 36px;
-    padding: 6px 12px;
-  }
-}
-
 /* ホームのAI担当行: 人間がその場で動かす行より一段控えめに(末尾に寄せた上で薄く)。
    色は変えない。color を上書きすると締切超過の赤まで消える(scripts/ui-check/css.mjs で禁止)。
    締切超過の行は薄くしない。薄くすると赤の実効コントラストが 3.0 を割る */
@@ -6907,7 +6709,6 @@ button.horizon-head {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-
 /* ===== v65: 6回目のレビュー対応 ===== */
 
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
@@ -6966,11 +6767,6 @@ button.horizon-head {
   .question-options {
     gap: 8px;
   }
-}
-
-/* 停滞レーダーの「AI待ち」: 止まっているのではなく順番待ちなので、停滞より控えめに */
-.radar-queue {
-  color: var(--text-3);
 }
 
 /* ===== v67: 7回目のレビュー対応 ===== */
@@ -7165,23 +6961,6 @@ button.horizon-head {
   }
 }
 
-/* 停滞レーダーの行と、その場で直す操作(Backlog のAI委任を Todo へ) */
-.radar-item-row {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-}
-.radar-item-row .radar-item {
-  flex: 1;
-  min-width: 0;
-}
-.radar-act {
-  flex: none;
-  font-size: var(--fs-sm);
-  padding: 0 10px;
-}
-
-
 /* 週次の日付ボタンは1行で(押すとその日に移して次へ進む) */
 .weekly-date .btn {
   white-space: nowrap;
@@ -7235,7 +7014,6 @@ button.horizon-head {
 .queued-adds-item {
   opacity: 0.75;
 }
-
 
 /* タスク詳細: 送信待ちに回った編集(電波が戻ったら送る) */
 .save-state.queued {
@@ -11922,7 +11700,7 @@ body:has(.ai-page textarea:focus) .capture-fab {
   color: var(--text-3);
 }
 
-/* 日付の点検(#331)。要対応の帯と同じ形で、色は控えめにする(判断を求める帯ではないため) */
+/* 日付の点検(#331)。判断を求める帯ではないので、色は控えめにする */
 .date-check {
   display: flex;
   align-items: center;
@@ -11934,6 +11712,20 @@ body:has(.ai-page textarea:focus) .capture-fab {
   border-radius: 10px;
   background: var(--surface);
   font-size: var(--fs-sm);
+}
+/* 件数だけの1行(#1781) */
+.date-check.folded {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  width: 100%;
+  min-height: 44px;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.date-check.folded .nav-count {
+  margin-left: 6px;
 }
 .date-check-label {
   font-weight: 600;
@@ -17191,8 +16983,7 @@ span.three-title {
   font: inherit;
   cursor: pointer;
 }
-.three-dump input,
-.three-week-input {
+.three-dump input {
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--border-strong);
@@ -17220,7 +17011,7 @@ span.three-title {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
-/* 今年と今週の目標(#1171)。テーマごとに1行。前は今週だけを小さな文字で出していた */
+/* 今年の目標(#1171)。テーマごとに1行。今週の目標は計画の節目から出す(.mile-week) */
 .three-goals {
   margin: 0;
   padding: 0;
@@ -17250,92 +17041,6 @@ span.three-title {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-}
-.three-goals-week {
-  color: var(--text);
-}
-.three-week {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-.three-week-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* AI画面では、今週の目標の欄を1行にたたんでおく。押すとその場で開く(#750) */
-.three-week-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.three-week-open {
-  margin-left: auto;
-  color: var(--accent);
-  font-size: var(--fs-sm);
-}
-.three-week-last {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.three-week-theme {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-.three-week-name {
-  min-width: 6em;
-  font-weight: 700;
-}
-.three-week-year {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.three-week-set {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  color: var(--me-text);
-  font-weight: 600;
-}
-.three-week-cands {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  flex: 1 1 16em;
-  min-width: 0;
-}
-.three-week-input {
-  flex: 1 1 10em;
-}
-/* 候補の札と、元のタスクを開く「中身」(#1169)。折り返す時も、札と「中身」は離さない */
-.three-week-cand {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-}
-.three-week-peek {
-  min-height: 32px;
-  margin-left: 4px;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
 }
 .year-goal-row {
   display: flex;
@@ -19721,6 +19426,112 @@ span.three-title {
     height: 40px;
   }
 }
+/* 候補(#1781)。アプリが出した物なので、点線の枠で、人間が決めた物(青い番号の丸)と見分ける */
+.cands {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.cands-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.cands-more {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.cands-head .link-btn {
+  margin-left: auto;
+}
+.cand {
+  min-width: 0;
+}
+.cand + .cand,
+.cands-back {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.cand-why {
+  margin: 0;
+  color: var(--warning-text);
+  font-size: var(--fs-sm);
+}
+.cand-note {
+  margin: 2px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.cand-title {
+  display: block;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cand-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 4px;
+}
+/* 訳と案を開いている時は、案のボタンと取り違えないよう、間を空ける */
+.stall-item + .cand-acts {
+  margin-top: 12px;
+}
+.cand-go {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.cands-back {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+.cands-back .stall-item:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.cands-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .cand-acts .btn,
+  .cand-acts .link-btn,
+  .cands-head .link-btn {
+    min-height: 40px;
+  }
+}
 /* 毎日の物(#1783)。人間が付けた物の下に、線で分けて出す */
 .today-daily {
   display: grid;
@@ -19819,7 +19630,7 @@ span.three-title {
   margin: 0;
 }
 /* ホームの今週の目標を目立たせる(#1483 の A)。見出しと、緑の太い枠と薄い色の面。
-   下の今日やる(橙の枠)に負けないように。目標の文は大きく太くし、分野ごとの今日やるの数を右に添える */
+   節目の文は大きく太くし(#1776)、今年の目標の行には、分野ごとの今日やるの数を右に添える */
 .goals-card.strong {
   border: 1.5px solid var(--me-text);
   border-left-width: 5px;
@@ -19862,11 +19673,6 @@ span.three-title {
   flex-direction: column;
   gap: 1px;
 }
-.goals-card.strong .three-goals-week {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  line-height: 1.4;
-}
 .goals-card.strong .three-goals-year {
   font-size: var(--fs-sm);
   color: var(--text-3);
@@ -19887,23 +19693,6 @@ span.three-title {
   background: color-mix(in srgb, var(--warning) 12%, var(--surface));
   color: var(--warning-text);
   font-weight: 700;
-}
-/* 走っている計画を、テーマの行の下に入れる(#1483 の D)。計画の行は前の欄と同じ並び(.plans-list) */
-.goals-card.strong .goals-plans-cell {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 2px 0 0;
-  padding: 4px 10px 6px;
-  border: 1px solid color-mix(in srgb, var(--me-text) 25%, transparent);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.goals-card.strong .goals-plans {
-  margin-top: 0;
-}
-.goals-card.strong .three-goals-week.unset {
-  color: var(--text-3);
-  font-weight: 400;
 }
 /* 今日やるの行の分野の札(#1483)。目標の欄の分野の名前と同じ色 */
 .today-theme {
@@ -20030,6 +19819,19 @@ span.three-title {
 .today-status-add {
   align-self: flex-start;
   font-size: var(--fs-sm);
+}
+.today-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  min-width: 0;
+}
+.today-adds:empty {
+  display: none;
+}
+/* 書いてある現況と、書く欄は、1行を丸ごと使う */
+.today-adds > :not(button) {
+  flex: 1 1 100%;
 }
 .today-status-edit {
   display: flex;
@@ -20227,7 +20029,7 @@ span.three-title {
 
 /* ===== スマホのホライズンで、上の欄を1行にたたむ(#1597 の案A。決まりは lib/homeFold.ts) =====
    人間は「ホライズンの上の方が長くて、毎回スクロールするのが大変」と書き、見本から案A を選んだ。
-   目標・AIのおすすめは1行のカード、日付の点検は要対応の行の数だけにする。押すと開き、開け閉めは端末に覚える */
+   目標・AIのおすすめ・日付の点検を1行にする(後の2つは PC でも。#1781)。押すと開き、開け閉めは端末に覚える */
 .goals-card.home-folded .three-head {
   flex-wrap: nowrap;
   align-items: center;
@@ -20279,11 +20081,6 @@ span.three-title {
   margin-left: auto;
   font-size: var(--fs-sm);
   font-weight: 400;
-}
-/* 要対応の行に入れる「日付の点検 N」はボタン(ほかの項目はリンク)。見た目をそろえる */
-button.attention-strip-item {
-  font: inherit;
-  font-size: var(--fs-md);
 }
 .date-check-fold {
   margin-left: auto;
@@ -21375,4 +21172,360 @@ button.attention-strip-item {
 }
 .detail-main > .path-links {
   margin: 0 0 12px;
+}
+
+/* ===== 今週の目標を、計画の節目から出す(#1776。決まりは lib/milestoneRules.ts) ===== */
+.goals-schedule {
+  margin-left: auto;
+  min-height: 32px;
+  font-size: var(--fs-sm);
+}
+.goals-schedule + .home-fold-btn {
+  margin-left: 14px;
+}
+.mile-week {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.mile-week p,
+.miles-body p {
+  margin: 0;
+}
+.mile-plans,
+.mile-smalls,
+.mile-loose,
+.miles-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mile-plan {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 0 12px;
+  border-top: 1px solid color-mix(in srgb, var(--me-text) 22%, transparent);
+}
+.mile-plan-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+button.mile-plan-name {
+  min-height: 28px;
+  cursor: pointer;
+}
+button.mile-plan-name:hover {
+  color: var(--accent);
+}
+.mile-goal {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.mile-meta,
+.mile-note,
+.mile-small-line {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.mile-none {
+  padding: 8px 0;
+}
+.mile-week .mile-open,
+.mile-week .mile-step,
+.mile-steps .link-btn {
+  margin-left: 0;
+}
+.mile-step {
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+.mile-step:hover {
+  color: var(--accent);
+}
+/* 段の数だけ区切った棒。済んだ段を塗る */
+.mile-bar {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  max-width: 420px;
+}
+.mile-bar i {
+  flex: 1;
+  height: 7px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.mile-bar i.done {
+  background: var(--me-text);
+  box-shadow: none;
+}
+.mile-steps {
+  margin: 0;
+  padding-left: 1.3em;
+  font-size: var(--fs-md);
+}
+.mile-steps li {
+  padding: 2px 0;
+}
+.mile-steps .mile-more {
+  list-style: none;
+}
+/* 日を直す案。答えるまで点線の枠で目に付かせる */
+.mile-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: stretch;
+  max-width: 520px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--warning);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.mile-late,
+.mile-moved {
+  font-size: var(--fs-sm);
+  color: var(--warning-text);
+}
+.mile-late,
+.mile-q {
+  font-weight: 700;
+}
+.mile-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.mile-acts .btn {
+  min-height: 40px;
+  padding: 4px 18px;
+}
+.mile-done {
+  color: var(--me-text);
+  font-weight: 700;
+}
+.mile-why {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.mile-why input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+/* 計画の名前を押すと開く、今の1件と段の一覧(#1524 の計画のカードの中身) */
+.mile-inside {
+  align-self: stretch;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--me-text) 25%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+/* 押すと開く1行 */
+.mile-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--me-text) 22%, transparent);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.mile-fold-act {
+  flex: none;
+  color: var(--accent);
+}
+.mile-small,
+.mile-loose li {
+  padding: 5px 0;
+  border-top: 1px dotted var(--border);
+}
+.mile-small {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.mile-small .mile-plan-name {
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+.goals-card.strong .three-goals {
+  border-top: 1px solid color-mix(in srgb, var(--me-text) 22%, transparent);
+}
+/* 答えを待つ案の数。押すと、その計画の窓が開く */
+.mile-asks {
+  min-height: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--warning);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--warning-text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 計画の日程と、節目を決める窓 */
+.miles-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.miles-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.miles-pick .chip-btn {
+  min-height: 36px;
+  text-align: left;
+}
+.miles-pick .chip-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.miles-pick-draft {
+  margin-left: 6px;
+  color: var(--warning-text);
+  font-weight: 700;
+}
+.miles-card {
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+.miles-head {
+  margin: 0 0 4px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.miles-plan {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.miles-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.miles-card .mile-scale + .miles-list .miles-row:first-child {
+  border-top: 0;
+}
+.miles-text {
+  font-weight: 700;
+}
+.mile-scale {
+  position: relative;
+  height: 18px;
+  margin-top: 10px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.mile-scale span {
+  position: absolute;
+  white-space: nowrap;
+}
+.mile-track {
+  position: relative;
+  height: 22px;
+}
+.mile-track > span {
+  position: absolute;
+}
+.mile-track-line {
+  inset: 10px 0 auto;
+  height: 2px;
+  background: var(--border);
+}
+.mile-seg {
+  top: 7px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.mile-seg.done {
+  background: var(--me-text);
+}
+/* はじめに決めた日(ひし形)と、今日(赤い縦の線) */
+.mile-was {
+  top: 5px;
+  width: 11px;
+  height: 11px;
+  margin-left: -6px;
+  transform: rotate(45deg);
+  border: 2px solid var(--text-3);
+  background: var(--bg);
+}
+.mile-now {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--danger);
+}
+.mile-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.mile-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mile-key i {
+  width: 16px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.mile-key i.done {
+  background: var(--me-text);
+}
+.mile-key i.now {
+  width: 2px;
+  height: 13px;
+  background: var(--danger);
+}
+.mile-key i.was {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--text-3);
+  border-radius: 0;
+  background: none;
+  transform: rotate(45deg);
 }

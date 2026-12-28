@@ -438,12 +438,19 @@ test("台帳から組む: 時刻のある予定は担当を問わず埋まった
   assert.deepEqual(p.unplaced.map((u) => [u.taskId, u.reason]), [[wide.id, "month_full"]]);
 });
 
+/** 決まった節目を1つ置く */
+const milestone = (key: string, taskId: string, due: string) =>
+  getDb().run(sql`INSERT INTO plan_miles (id, plan_key, state, pos, text, due, first_due, fixed, task_ids, fixed_ids, created_by, created_at)
+    VALUES (${`m-${taskId}`}, ${key}, 'on', 0, '週の節目', ${due}, ${due}, 0, ${JSON.stringify([taskId])}, '[]', 'ai:test', '2026-01-01')`);
+
 test("台帳から組む: 今週・今年の目標につながる物を先に。期限と予定日の札を添える", () => {
   reset();
   const plain = mk("【計画1228】ふつうの段", { estimateMin: 120 });
   const yearTask = mk("【年目標1228】段", { estimateMin: 120 });
+  // 今週に当たる節目の段(#1776)。節目は、段が2つ以上ある計画にだけ決められる
   const weekTask = mk("【週目標1228】段", { estimateMin: 120 });
-  setGoal({ kind: "week", period: goalWeekOf(DB_TODAY), category: "other", text: "週の目標", plan: "週目標1228" });
+  mk("【週目標1228】後の段", { scheduledDate: DD(200) });
+  milestone("label:週目標1228", weekTask.id, DB_TODAY);
   setGoal({ kind: "year", period: DB_TODAY.slice(0, 4), category: "other", text: "年の目標", taskId: yearTask.id });
   const due = mk("P1228 期限の物", { dueDate: DD(3) });
   const p = monthPlan(DB_TODAY, 0);

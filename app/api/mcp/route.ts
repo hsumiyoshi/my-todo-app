@@ -76,6 +76,8 @@ import { pathNudge, pathsDue, pathWanted } from "@/lib/paths";
 import { registerPathTools } from "@/lib/pathTools";
 import { registerGlossaryTools } from "@/lib/glossary/mcp";
 import { sessionGlossary } from "@/lib/glossary/store";
+import { milesWanted, proposeMiles } from "@/lib/milestones";
+import { MILE_TEXT_MAX, MILES_MAX, MILES_MIN, MILES_WORTH } from "@/lib/milestoneRules";
 import { planKeyFor, setPlanNote } from "@/lib/planNotes";
 import { todayStatusFromAi } from "@/lib/todayMark";
 import { todayForAi, todayKey } from "@/lib/todayMarkRules";
@@ -215,7 +217,7 @@ const taskFieldShapes = {
     .string()
     .optional()
     .describe(
-      "親タスクのID。指定するとそのタスクのサブタスクになる(空文字で外す)。段は作った順に並び、人間のホームに「走っている計画」として出る。何段かある仕事は、サブタスクにしなくても、題名の頭に同じ【計画名】を付ければ計画として出る。計画を作ったら、set_plan_note で目的・終わりの形・切り方の考えを書く(人間のテーマのページに出る。#736)"
+      "親タスクのID。指定するとそのタスクのサブタスクになる(空文字で外す)。段は作った順に並び、人間のホームに「走っている計画」として出る。何段かある仕事は、サブタスクにしなくても、題名の頭に同じ【計画名】を付ければ計画として出る。計画を作ったら、set_plan_note で目的・終わりの形・切り方の考えを書く(人間のテーマのページに出る。#736)。段が3つ以上なら、set_plan_milestones で節目(いつまでに、何ができているか)も書く。同じ話の単発のタスクが3件たまったら、計画にまとめるかを人間に1回だけ聞く(#1776)"
     ),
   recur: z
     .string()
@@ -912,6 +914,8 @@ const handler = createMcpHandler(
         // 道筋(#1757)。人間が答えたのに、まだ書き足していない話と、やりとりが重なったのに道筋の無い話(1つだけ)。急がないので、のぞきでは省く
         const paths = peek ? [] : pathsDue(me);
         const wanted = peek ? null : pathWanted(me);
+        // 計画の節目(#1776)。担当の計画のうち、節目の案がまだ無い物と、人間が「違う」と答えた物(3件まで)。急がないので、のぞきでは省く
+        const milestones = peek ? [] : milesWanted(me);
         return ok({
           ...(lessons.length ? { lessons } : {}),
           ...(glossary ? { glossary } : {}),
@@ -919,6 +923,7 @@ const handler = createMcpHandler(
           ...(consults.length ? { consults } : {}),
           ...(paths.length ? { paths, pathsNote: "人間が答えたのに、まだ道筋に入っていない話です。get_path で読み、話が進んでいれば write_path で段を1つ足してください。足す段が無ければ、path だけを渡すと消えます" } : {}),
           ...(wanted ? { pathWanted: wanted, pathWantedNote: "やりとりが重なったのに、道筋(なぜ今これをやっているかを、人間が思い出すための話)がまだ無い話です。ほかの依頼が無い時に、タスクの記録を読んで write_path で1本書いてください。急ぎません" } : {}),
+          ...(milestones.length ? { milestones, milestonesNote: "あなたが担当の計画に、節目(いつまでに、何ができているか)の案が要ります。set_plan_milestones で書いてください。人間の「今週の目標」は、節目から自動で出ます。why が redo の物は、人間が「違う」と答えた物です。note(人間の訳)を読んで書き直します。ほかの依頼が無い時でよく、急ぎません" } : {}),
           delegatedTodo: delegatedSummary,
           rejected,
           needsResponse,
@@ -1305,6 +1310,36 @@ const handler = createMcpHandler(
         try {
           const key = planKeyFor(plan);
           return ok({ key, note: setPlanNote(key, { name, purpose, finish, why }, writer()) });
+        } catch (e) {
+          return fail(e);
+        }
+      }
+    );
+
+    server.registerTool(
+      "set_plan_milestones",
+      {
+        description:
+          `計画の節目の案を書く(#1776)。節目は「いつまでに、何ができているか」。人間の「今週の目標」は、毎週書く物でなく、決まった節目から自動で出る。人間が「この節目でよい」を押すまで決まらない(前の案は置き換わる)。済んでいない段が${MILES_WORTH}つ以上ある計画を作ったら、set_plan_note の後に1回書く。start_session の milestones に出た計画にも書く。文の決まり: 作業の名前でなく、できている形で書く(×「仕様を調べる」 ○「3つの部品の違いを、数字で言える」)・${MILE_TEXT_MAX}字まで・計画の名前と AI の作った言葉を繰り返さない・段の題名をそのまま使わない。数は${MILES_MIN}つから${MILES_MAX}つで、日の早い順。段(済んだ物も)は、どれか1つの節目に入れる。日は、段の締切と、今までの速さから無理のない日にする。段が締切を過ぎると、アプリが計画の速さから新しい日の案を出し、人間の「よい」で節目と段の日が動く。役所の締切・申し込みの期限など、外との約束の日は fixed(節目)と fixed_steps(段)に入れると、アプリは動かさない`,
+        inputSchema: {
+          plan: z.string().describe("計画の呼び方。「【展示会】」「展示会」「#123」(サブタスクを持つ親の番号)か、start_session の milestones の key"),
+          milestones: z
+            .array(
+              z.object({
+                text: z.string().describe(`何ができているか(1行・${MILE_TEXT_MAX}字まで)。例「自分の腕を、画面の中で動かせる」`),
+                due: z.string().describe("いつまでに YYYY-MM-DD"),
+                steps: z.array(z.string()).describe("この節目までに済ませる段の番号。例 [\"#123\", \"#124\"]。済んだ段も入れる"),
+                fixed: z.boolean().optional().describe("この日が外との約束で、動かせない時だけ true"),
+                fixed_steps: z.array(z.string()).optional().describe("締切が外との約束で、アプリに動かしてほしくない段の番号(steps の中から)"),
+              })
+            )
+            .describe(`節目。${MILES_MIN}つから${MILES_MAX}つ。日の早い順`),
+        },
+      },
+      async ({ plan, milestones }) => {
+        try {
+          const r = proposeMiles(plan, milestones, writer());
+          return ok({ ...r, note: `案を書きました。人間のホームの「今週の目標」に「節目の案を見る」と出ます。人間が押すまで、決まりません${r.unassigned.length ? `。どの節目にも入れなかった段があります(${r.unassigned.join("・")})。段の日に合う節目へ、アプリが自動で入れます` : ""}` });
         } catch (e) {
           return fail(e);
         }

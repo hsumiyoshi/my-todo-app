@@ -34,10 +34,10 @@ try {
   const A = await mk("TD1477 提案を直す", { estimateMin: 90, scheduledDate: day, timeBlockStart: `${day}T13:00:00`, timeBlockEnd: `${day}T14:30:00` });
   const Bt = await mk("TD1477 見積の比較表", { estimateMin: 45, scheduledDate: day, timeBlockStart: `${day}T10:30:00`, timeBlockEnd: `${day}T11:15:00` });
   const C = await mk("TD1477 振り返りを書く");
-  // 目標のカードは残る(今週の目標を1つ置く)
+  // 目標のカードは残る(今年の目標を1つ置く。今週の目標は計画の節目から出す。#1776)
   const three = (await human("GET", `/api/three?date=${day}`)).json;
   const theme = three?.themes?.[0]?.id ?? null;
-  if (theme) await human("PUT", "/api/three/goals", { kind: "week", period: three.weekStart, category: theme, text: "TD1477 提案を出し切る" });
+  if (theme) await human("PUT", "/api/three/goals", { kind: "year", period: day.slice(0, 4), category: theme, text: "TD1477 提案を出し切る" });
 
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
@@ -46,8 +46,9 @@ try {
   await group.first().waitFor({ timeout: 15_000 });
   // 0. 今日の3つのカードは無い。目標は残る
   check("0. 今日の3つのカード・これでいくは無い", (await p.locator(".today-three .three-list, .three-row").count()) === 0 && (await p.getByRole("button", { name: "これでいく" }).count()) === 0);
-  if (theme) check("0. 目標のカードは残る", ((await p.locator(".goals-card").textContent()) ?? "").includes("TD1477 提案を出し切る"));
-  check("0. 旗の無い日は、今日やるに一言の案内", (await group.textContent())?.includes("行の ⚑ を押すと") ?? false);
+  // 目標は、今日やるとは別に読む。届くまで待つ
+  if (theme) check("0. 目標のカードは残る", await p.locator(".goals-card", { hasText: "TD1477 提案を出し切る" }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  check("0. 旗の無い日は、今日やるに一言の案内", /行の ⚑ を押すと|まだ決めていません。下の候補から選べます/.test((await group.textContent()) ?? "")); // 候補(#1781)がある時は、候補から選べると書く
 
   // 1. 一覧の行の旗を押すと、一番上の「今日やる」に上がる。下の欄からは消える
   const rowOf = (title) => p.locator(".horizon-group .row", { hasText: title });

@@ -226,7 +226,7 @@ export default function LifeplanView() {
         </div>
       </div>
 
-      {/* 今年の目標(#730 の段3)。テーマごとに1行。今週の目標の候補の元になる */}
+      {/* 今年の目標(#730 の段3)。テーマごとに1行。ホームの「今週の目標」の下に出る */}
       <YearGoals />
 
       <section className="lp-card" aria-label="家族">

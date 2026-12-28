@@ -67,6 +67,10 @@ export const tasks = sqliteTable("tasks", {
   todayBy: text("today_by"),
   /** 自動で旗を立てた日か、人間が旗を外した日(#1783)。その日は、自動で立てない(lib/dailyMark.ts) */
   todayAuto: text("today_auto"),
+  /** 旗を付け直す前の、前の旗の日(#1781)。今日の旗を外すと、ここへ戻す(前に決めて残った物として、候補に戻る) */
+  todayPrev: text("today_prev"),
+  /** 今日やるの候補(#1781)で「きょうは出さない」を押した日。その日は候補に出さない(lib/todayCands.ts) */
+  todaySkip: text("today_skip"),
   /** 今日やりたい事(#1478)。今日やるの物に人間が書く一言。旗の日だけ効く(前の日の物は読む時に無い物として扱う) */
   todayNote: text("today_note"),
   /**

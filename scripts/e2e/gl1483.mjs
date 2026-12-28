@@ -1,7 +1,8 @@
 import { chromium } from "playwright-core";
 // #1483: ホームの今週の目標を目立たせる(A)。見出し「今週の目標」と週の範囲、太い枠。
+// #1776 から、中身は計画の節目(ms1776)。テーマの行は今年の目標だけになった。ここでは見出し・テーマの行・計画の置き場所を見る。
 // テーマの行の右に今日やるの数(「今日やる 1件」)、今日やるに無いテーマは「今日やる なし」(#1524 で言葉を直した)。今日やるの行にテーマの札。
-// 走っている計画は、そのテーマの行の下に入れて1枚にする(D。前の「走っている計画」の欄は無い)。
+// 走っている計画は、同じ1枚に入れる(D。前の「走っている計画」の欄は無い)。
 // AI画面の目標の欄は前のまま(見出しも数も出さない)。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -35,23 +36,14 @@ try {
   check("0. 一覧の口はテーマの名前と、各行のテーマを返す", Array.isArray(today.themes) && today.themes.length >= 2 && !!mine?.todayTheme, JSON.stringify({ themes: today.themes?.length, theme: mine?.todayTheme }));
   const hit = today.themes.find((x) => x.id === mine?.todayTheme);
   const other = today.themes.find((x) => x.id !== mine?.todayTheme);
-  const three = (await human("GET", `/api/three?date=${day}`)).json;
   for (const [th, text] of [[hit, "GL1483 つながる目標"], [other, "GL1483 今日やるの無い目標"]]) {
     if (!th) continue;
-    await human("PUT", "/api/three/goals", { kind: "week", period: three.weekStart, category: th.id, text });
-    goals.push({ period: three.weekStart, category: th.id });
+    await human("PUT", "/api/three/goals", { kind: "year", period: day.slice(0, 4), category: th.id, text });
+    goals.push({ category: th.id });
   }
 
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
-  // 日曜は「今週の目標を選ぶ」が先に出るので、決めた事にしておく(この見出しは、目標が決まった後の形に出す)
-  await p.addInitScript((w) => {
-    try {
-      localStorage.setItem(`todo:three:week:${w}`, "done");
-    } catch {
-      // 覚えられない時は、そのまま
-    }
-  }, three.weekStart);
   await p.goto(`${B}/`);
   const card = p.locator(".goals-card.strong");
   await card.waitFor({ timeout: 15_000 });
@@ -74,13 +66,13 @@ try {
   // 4. 今日やるの行にテーマの札
   const chip = ((await p.locator(".today-row", { hasText: t.title }).locator(".today-theme").textContent()) ?? "").trim();
   check("4. 今日やるの行に、テーマの名前の札", chip === hit.name, `${chip} / ${hit.name}`);
-  // 5. 目標の欄は今日やるより上にあり、見出しが目に入る大きさ
+  // 5. 目標の欄は今日やるのすぐ下(#1781 で並びを入れ替えた)にあり、見出しが目に入る大きさ
   const gBox = await card.boundingBox();
   const tBox = await p.locator(".today-group").boundingBox();
-  check("5. 目標の欄は今日やるの上", !!gBox && !!tBox && gBox.y < tBox.y);
+  check("5. 目標の欄は今日やるの下", !!gBox && !!tBox && gBox.y >= tBox.y + tBox.height - 1);
   await p.screenshot({ path: `${SP}/gl1483-home.png`, fullPage: false });
 
-  // 8. 走っている計画は、そのテーマの行の下に入る(D)。前の別の欄は無い
+  // 8. 走っている計画は、同じ1枚の中に入る(D)。前の別の欄は無い
   const parent = (await human("POST", "/api/tasks", { title: "GL1483 計画", status: "todo" })).json.task;
   made.push(parent);
   for (const n of ["一", "二"]) made.push((await human("POST", "/api/tasks", { title: `GL1483 計画の${n}`, status: "todo", parentId: parent.id })).json.task);
@@ -88,11 +80,9 @@ try {
   check("8. 計画の口は、計画のテーマを添える", !!pl && "theme" in pl, JSON.stringify(pl?.theme));
   await p.reload();
   await card.waitFor({ timeout: 15_000 });
-  const more = card.locator('.plan-more button[aria-expanded="false"]');
-  for (let i = await more.count(); i > 0; i--) await more.first().click();
-  const where = pl?.theme ? `.three-goals-row[data-theme="${pl.theme}"]` : ".three-goals-row.loose";
-  const under = await card.locator(`${where} .plan-title`, { hasText: "GL1483 計画" }).count();
-  check("8. 計画は、そのテーマの行の下に入る", under === 1, `${where}: ${under}`);
+  await card.locator(".mile-week").waitFor({ timeout: 10_000 });
+  for (const f of await card.locator('.mile-fold[aria-expanded="false"]').elementHandles()) await f.click();
+  check("8. 計画は、同じ1枚の中に1回だけ入る", (await card.locator(`li[data-plan="${pl?.key}"]`).count()) === 1);
   check("8. 前の「走っている計画」の欄は無い", (await p.locator("section.plans-strip").count()) === 0);
   check("8. 頭の地図の入口は、ホームの見出しの行にある(#1757)", (await p.locator(".page-header .header-link", { hasText: "頭の地図" }).count()) === 1);
   await p.screenshot({ path: `${SP}/gl1483-plans.png`, fullPage: false });
@@ -107,13 +97,6 @@ try {
   m.on("pageerror", (e) => errors.push(String(e)));
   // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
   await m.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
-  await m.addInitScript((w) => {
-    try {
-      localStorage.setItem(`todo:three:week:${w}`, "done");
-    } catch {
-      // 覚えられない時は、そのまま
-    }
-  }, three.weekStart);
   await m.setViewportSize({ width: 390, height: 844 });
   await m.goto(`${B}/`);
   await m.locator(".goals-card.strong .goals-today").first().waitFor({ timeout: 15_000 });
@@ -124,7 +107,7 @@ try {
   await m.close();
 } finally {
   for (const t of made.slice().reverse()) await human("DELETE", `/api/tasks/${t.id}`);
-  for (const g of goals) await human("PUT", "/api/three/goals", { kind: "week", period: g.period, category: g.category, text: "" });
+  for (const g of goals) await human("PUT", "/api/three/goals", { kind: "year", period: day.slice(0, 4), category: g.category, text: "" });
 }
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();

@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-// #705: ピン留め。詳細の「ピン」で一時の作業台に置き、ホライズンの一番上・スマホのメニュー・PCのサイドバーから開く。
+// #705: ピン留め。詳細の「ピン」で一時の作業台に置き、ホライズンの「今日やる」の下・スマホのメニュー・PCのサイドバーから開く。
 // 状態・担当・やる日は変えない。外すと列から消え、完了すると列から消える。AIは付け外しできない。scripts/e2e/run.sh から起動する
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -81,12 +81,13 @@ const humanPin = await req("PATCH", `/api/tasks/${ais.id}`, { pinned: true });
 check("the human pins an AI task without taking it over", humanPin.status === 200 && humanPin.json.task.assigneeType === "ai" && humanPin.json.task.status === "todo" && !humanPin.json.task.claimedBy,
   JSON.stringify(humanPin.json?.task?.status));
 
-// ホライズンの一番上に、付けた順で並ぶ
+// ホライズンの「今日やる」のすぐ下に、付けた順で並ぶ(#1781 で「今日やる」を一番上にした)
 await p.goto(`${B}/`);
 const strip = p.locator(".pin-strip");
 await strip.locator(".pin-strip-item").nth(1).waitFor({ timeout: 10_000 });
-const first = await p.evaluate(() => document.querySelector(".page-header")?.nextElementSibling?.className ?? "");
-check("the pin strip sits right under the page title", first.includes("pin-strip"), first);
+await p.locator(".today-group").waitFor({ timeout: 10_000 });
+const above = await p.evaluate(() => [".page-header", ".today-group", ".pin-strip", ".task-group"].map((s) => document.querySelector(s)?.getBoundingClientRect().top ?? null));
+check("the pin strip sits under 今日やる, above the task list", above.slice(0, 3).every((t, i) => t !== null && (i === 0 || t > above[i - 1])) && (above[3] === null || above[3] > above[2]), JSON.stringify(above));
 const titles = await strip.locator(".pin-title").allTextContents();
 check("pins show in the order they were pinned", titles.join("|") === "PIN705 見積りの返事を書く|PIN705 AIに頼んだ下調べ", titles.join("|"));
 check("the strip counts the pins", ((await strip.locator(".pin-strip-head .nav-count").textContent()) ?? "") === "2");

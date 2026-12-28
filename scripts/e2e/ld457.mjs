@@ -81,8 +81,8 @@ check("a moved row that stays on screen is still read on each poll", reads(moved
 check("the moved row stays where it was (#203)", (await q.locator(".row", { hasText: "LD457 Backlog へ動かす物" }).count()) === 1);
 check("the finished row is not shown", (await q.locator(".row", { hasText: "LD457 終える物" }).count()) === 0);
 check(
-  "desktop: the sidebar still asks for the stale count",
-  qu.some((u) => u.startsWith("/api/counts") && !u.includes("stale=0")),
+  "desktop: no screen asks for the stale count (#1781)",
+  qu.some((u) => u.startsWith("/api/counts")) && qu.filter((u) => u.startsWith("/api/counts")).every((u) => u.includes("stale=0")),
   JSON.stringify(qu.filter((u) => u.startsWith("/api/counts"))),
 );
 // 完了の一覧は、新しく閉じた順に20件。「もっと見る」で20件ずつ増やす
