@@ -114,6 +114,18 @@ export interface EveningRef {
   title: string;
 }
 
+/** 夜に届く、毎日の物(lib/evening/nightly.ts)。順番の最後に置く */
+export interface EveningLast {
+  name: string;
+  /** 今夜の分。まだ届いていなければ null */
+  task: EveningRef | null;
+  /** 前の回が届いた時刻 */
+  before: { yesterday: boolean; time: string };
+  /** 選ぶ物が付いている(AI の質問が開いている) */
+  ask: boolean;
+  read: boolean;
+}
+
 /** GET /api/evening の返事 */
 export interface EveningView {
   day: string;
@@ -139,6 +151,8 @@ export interface EveningView {
   daytime: EveningRef[];
   /** AI への返事(短い順) */
   replies: (EveningRef & { minutes: number; urgent: boolean })[];
+  /** 夜の締めに読む物。順番の最後に置く */
+  last: EveningLast[];
   /** この7日の、1件でも済ませた夜(古い順。今日が最後) */
   nights: { day: string; done: boolean }[];
 }

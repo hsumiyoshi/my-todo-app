@@ -17,6 +17,7 @@ import { runningPlans, type RunningPlan } from "../plans";
 import { busyBlocks } from "../todayMarkRules";
 import { planAddDays } from "../monthPlan";
 import { askPrep, lastPrep, linkedAi, withdrawPrep, type Consult } from "../chief/consult";
+import { nightlyLast } from "./nightly";
 import { eveningPool, humanTurn, waitsOf, type EveningPool, type PoolTask } from "./pool";
 import {
   atMinute,
@@ -250,11 +251,15 @@ export function eveningView(now = new Date()): EveningView | null {
   const db = getDb();
   const order = db.get<{ note: string | null; rest_at: string | null }>(sql`SELECT note, rest_at FROM evening_orders WHERE day = ${day}`);
   if (phase === "before" || !order || eveningOff()) return null;
-  const pool = eveningPool(now);
+  const last = nightlyLast(now);
+  // 締めに読む物は、最後の場所にだけ出す。順番と、AI への返事の欄には重ねない
+  const atLast = new Set(last.map((l) => l.task?.taskId));
+  const whole = eveningPool(now);
+  const pool: EveningPool = { ...whole, ready: whole.ready.filter((p) => !atLast.has(p.task.id)) };
   sync(day, now, pool);
   const all = orderItems(day);
   const byId = tasksOf(all.map((i) => i.taskId));
-  const rows = all.flatMap((it) => (byId.has(it.taskId) ? [{ it, t: byId.get(it.taskId)! }] : []));
+  const rows = all.flatMap((it) => (byId.has(it.taskId) && !atLast.has(it.taskId) ? [{ it, t: byId.get(it.taskId)! }] : []));
   const plans = planTitles(runningPlans());
   const purposes = purposeLines(rows.map((r) => r.t));
   const items: EveningItemView[] = [];
@@ -295,6 +300,7 @@ export function eveningView(now = new Date()): EveningView | null {
       .filter((p) => p.waits && !shown.has(p.task.id) && owed(kindOf.get(p.task.id)))
       .map((p) => ({ ...ref(p.task), minutes: kindOf.get(p.task.id)?.minutes ?? EVENING_REPLY_MIN, urgent: p.task.priority === 0 || (!!p.task.dueDate && p.task.dueDate <= day) }))
       .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.minutes - b.minutes),
+    last,
     nights: nights(day),
   };
 }

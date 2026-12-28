@@ -8,6 +8,7 @@ import {
   repliesThatFit,
   STUCK_REASONS,
   type EveningItemView,
+  type EveningLast,
   type EveningRef,
   type EveningView,
 } from "@/lib/evening/rules";
@@ -51,6 +52,7 @@ export default function EveningCard({ evening }: { evening: Evening }) {
         <button type="button" className="link-btn evening-wake" onClick={() => void send({ act: "wake" })}>
           やっぱり順番を出す
         </button>
+        <Last rows={view.last.filter((l) => l.task && !l.read)} />
       </section>
     );
   }
@@ -89,6 +91,7 @@ export default function EveningCard({ evening }: { evening: Evening }) {
       ) : (
         <Finished view={view} left={plan.left} now={now} />
       )}
+      <Last rows={view.last} />
       <Hidden view={view} over={plan.over} act={act} />
       {view.phase === "on" && head && (
         <button type="button" className="link-btn evening-rest" onClick={() => void send({ act: "rest" })}>
@@ -351,6 +354,50 @@ function Rest({ rows, act }: { rows: EveningItemView[]; act: Act }) {
   );
 }
 
+/**
+ * 夜の締めに読む物。順番の最後に置く。届く前も場所を出し、届いたら色を付けて、1回で開けるようにする。
+ * 「これを先にやる」や「今夜はやらない」は付けない(読むだけの物で、時間は決まっている)
+ */
+function Last({ rows }: { rows: EveningLast[] }) {
+  if (!rows.length) return null;
+  return (
+    <div className="evening-last">
+      <p className="evening-label">最後に読む物</p>
+      <ul className="evening-rows">
+        {rows.map((l) => {
+          const body = (
+            <>
+              <i aria-hidden="true">{l.read ? "✓" : "終"}</i>
+              <span>
+                <b>{l.name}</b>
+                <small>
+                  {l.read
+                    ? "読みました"
+                    : l.task
+                      ? `届きました。${l.ask ? "読んで、1つ選ぶと終わりです" : "読んだら、済んだ印を付けると終わりです"}`
+                      : `まだ届いていません。${l.before.yesterday ? "きのう" : "前"}は ${l.before.time} に届きました`}
+                </small>
+              </span>
+            </>
+          );
+          return (
+            <li key={l.name} className={l.read ? "read" : l.task ? "here" : "wait"}>
+              {l.task ? (
+                <button type="button" className="evening-row" onClick={() => openTask(l.task!.taskId)}>
+                  {body}
+                  <span className="evening-min">{l.read ? "開く" : "読む"}</span>
+                </button>
+              ) : (
+                <div className="evening-row">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /** 順番の物が残っていない時。済んだ数・続いた夜・残り時間で返せる AI への返事 */
 function Finished({ view, left, now }: { view: EveningView; left: number; now: number }) {
   const spent = view.done.reduce((n, d) => n + d.minutes, 0);
@@ -540,6 +587,7 @@ export function EveningGate({ evening, waiting, onBack, onPeek }: { evening: Eve
         ) : (
           <p className="evening-hint">急ぎは、ありません。急ぎの物は、ここに題名ごと出ます</p>
         )}
+        <Last rows={view.last.filter((l) => l.task && !l.read)} />
         <p className="evening-hint">今夜の順番が済むと、残り時間で返せる物から出します</p>
         {inOrder > 0 && <p className="evening-hint">AI から届いた物のうち{inOrder}件は、もう今夜の順番に入れてあります</p>}
         <button type="button" className="link-btn evening-peek" onClick={onPeek}>

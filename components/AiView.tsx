@@ -441,7 +441,7 @@ export default function AiView() {
   const shown = columns ? (phone ? (chatTab ? [] : columns.filter((c) => c.id === active)) : columns) : [];
 
   /** 今夜の順番に入れてある物。件数に数えない */
-  const inOrder = useMemo(() => new Set(evening.view?.items.map((it) => it.taskId)), [evening.view]);
+  const inOrder = useMemo(() => new Set([...(evening.view?.items ?? []), ...(evening.view?.last ?? []).flatMap((l) => l.task ?? [])].map((it) => it.taskId)), [evening.view]);
 
   // 定期の仕事の記録(#596)。上の欄に最後の時刻を出し、押すと一覧を開く
   const jobRuns = useJobRuns();

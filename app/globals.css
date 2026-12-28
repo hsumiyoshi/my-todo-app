@@ -2189,6 +2189,37 @@ textarea.title-input {
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
+/* 夜の締めに読む物(順番の最後)。届いたら、枠と色で気づけるようにする */
+.evening-last {
+  width: 100%;
+}
+.evening-last .evening-row {
+  cursor: default;
+}
+.evening-last button.evening-row {
+  cursor: pointer;
+}
+.evening-last .wait .evening-row > i,
+.evening-last .read .evening-row > i {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.evening-last .here {
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.evening-last .here .evening-row > i {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.evening-last .here .evening-min {
+  align-self: center;
+  color: var(--accent);
+  font-weight: 700;
+}
 .evening-pull {
   display: flex;
   flex-wrap: wrap;
