@@ -45,6 +45,7 @@ import { skillLines } from "./skills";
 import { CHAT_TOOLS, type ToolOutcome } from "./tools";
 import { applyDirect, runReceptionTool } from "./chief";
 import { checkChatImages, imageBlocks, saveChatImages } from "./images";
+import { fetchWithPdfs, holding } from "./fileBody";
 import { CHAT_FILE_TOKENS, chatFileBlocks, checkChatFiles, documentBlock, latestAttachedMessage, markUnreadable, saveChatFiles, type ChatFileIn } from "./files";
 import type { CaptureImage } from "../attachments";
 import { ASK_AI_INSTEAD } from "../fileRules";
@@ -97,7 +98,7 @@ export type ModelCall = (params: Record<string, unknown>, on: { text: (d: string
  * timeout はミリ秒。クローン(#1261)は考える量が多いので、長くして使う
  */
 export function sdkCall(apiKey: string, timeout = 120_000): ModelCall {
-  const client = new Anthropic({ apiKey, baseURL: chatApiBase(), timeout, maxRetries: 2 });
+  const client = new Anthropic({ apiKey, baseURL: chatApiBase(), timeout, maxRetries: 2, fetch: fetchWithPdfs });
   return async (params, on) => {
     const stream = client.beta.messages.stream(params as unknown as Parameters<typeof client.beta.messages.stream>[0]);
     stream.on("text", (d) => on.text(d));
@@ -114,7 +115,7 @@ export type CountCall = (block: Record<string, unknown>) => Promise<number>;
 
 /** 本物の数え方。数えるだけなら費用はかからない */
 function sdkCount(apiKey: string): CountCall {
-  const client = new Anthropic({ apiKey, baseURL: chatApiBase(), timeout: 60_000, maxRetries: 2 });
+  const client = new Anthropic({ apiKey, baseURL: chatApiBase(), timeout: 60_000, maxRetries: 2, fetch: fetchWithPdfs });
   return async (block) => {
     const content = [block, { type: "text", text: "." }] as unknown as Anthropic.ContentBlockParam[];
     return (await client.messages.countTokens({ model: CHAT_MODEL, messages: [{ role: "user", content }] })).input_tokens;
@@ -221,7 +222,7 @@ async function measure(files: ChatFileIn[], count: CountCall): Promise<number> {
   let tokens = 0;
   for (const f of files) {
     try {
-      tokens += await count(documentBlock(f));
+      tokens += await holding(f.id, f.data, () => count(documentBlock(f)));
     } catch (err) {
       if (badInput(err)) throw new ValidationError(`「${f.name}」を読めませんでした(${CANT_READ})`);
       console.error("chat: count failed", err instanceof Error ? err.message : err);

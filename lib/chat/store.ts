@@ -741,7 +741,7 @@ export function taskFromLine(messageId: number): Task {
     const m = db.get<MsgRow>(sql`SELECT * FROM chat_messages WHERE id = ${messageId}`);
     if (!m || m.role !== "user" || m.text == null) throw new ValidationError("あなたの発言が見つかりません");
     // 写真やファイルだけの発言(#1177・#1794)は、題名にする文が無い
-    if (!m.text.trim()) throw new ValidationError("写真やファイルだけの発言は、題名にする文がありません。受付に札を出してもらってください");
+    if (!m.text.trim()) throw new ValidationError("写真やファイルだけの発言は、題名にする文がありません。秘書に札を出してもらってください");
     if (m.task_id) {
       const t = getTask(m.task_id);
       if (t) return t;

@@ -411,7 +411,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_files",
       {
-        description: `タスクに添えられたファイル(PDF・文字・zip・動画・音声・Word・Excel・PowerPoint。#1794)を読む。人間がコメントに添えると、文の末尾に「📎 ファイル N個を添えました(get_files で from=M から読む)」と出る。\nfrom を渡さなければ、名前・種類・大きさの一覧を返す。from を渡すと、その番号のファイルを1つ読む。続きの番号も1つずつ読む。\n- 文字: ${TEXT_PAGE.toLocaleString()}字ずつ返すので、続きは char に次の字の位置を渡す。長いログや表を手元の道具で調べる時は whole: true で全部を一度に受け取る(Claude Code は、長い結果をファイルに保存して場所を返す)\n- PDF: そのまま返す(Claude Code は保存して場所を返すので、Read で開く)\n- 動画: 場面の絵を時刻つきで返す。動画そのものは part で受け取る\n- zip: 中の名前と大きさの一覧を返す\n- zip・音声・Word・Excel・PowerPoint と、動画そのもの: ${mb(AI_PIECE)}ずつの切れに分けて渡す。part=1 から順に受け取り、保存された場所のファイルを、番号の順に cat でつなぐ(1切れだけの物は、from だけで渡る)。つないだ大きさが bytes と同じかを確かめてから開く\n${FILE_RULES}。写真は get_attachments で読む`,
+        description: `タスクに添えられたファイル(PDF・文字・zip・動画・音声・Word・Excel・PowerPoint。#1794)を読む。人間がコメント・依頼・返信・質問の答えに添えるか、秘書の窓のファイルをタスクに写すと、文の末尾に「📎 ファイル N個を添えました(get_files で from=M から読む)」と出る。\nfrom を渡さなければ、名前・種類・大きさの一覧を返す。from を渡すと、その番号のファイルを1つ読む。続きの番号も1つずつ読む。\n- 文字: ${TEXT_PAGE.toLocaleString()}字ずつ返すので、続きは char に次の字の位置を渡す。長いログや表を手元の道具で調べる時は whole: true で全部を一度に受け取る(Claude Code は、長い結果をファイルに保存して場所を返す)\n- PDF: そのまま返す(Claude Code は保存して場所を返すので、Read で開く)\n- 動画: 場面の絵を時刻つきで返す。動画そのものは part で受け取る\n- zip: 中の名前と大きさの一覧を返す\n- zip・音声・Word・Excel・PowerPoint と、動画そのもの: ${mb(AI_PIECE)}ずつの切れに分けて渡す。part=1 から順に受け取り、保存された場所のファイルを、番号の順に cat でつなぐ(1切れだけの物は、from だけで渡る)。つないだ大きさが bytes と同じかを確かめてから開く\n${FILE_RULES}。写真は get_attachments で読む`,
         inputSchema: {
           task_id: z.string(),
           from: z.number().int().min(1).optional().describe("何番のファイルを読むか。省くと一覧"),

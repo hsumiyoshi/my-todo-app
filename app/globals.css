@@ -21708,11 +21708,15 @@ button.mile-plan-name:hover {
   color: var(--text-2);
   font-size: var(--fs-xs);
 }
-.comment-photo {
+.attach-btns {
+  flex: none;
   display: inline-flex;
   gap: 6px;
 }
-.comment-box.dropping {
+.comment-box.dropping,
+.ai-ask.dropping,
+.ai-reply.dropping,
+.ai-chat-compose.dropping {
   outline: 2px dashed var(--accent);
   outline-offset: 4px;
   border-radius: 8px;

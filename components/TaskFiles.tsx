@@ -3,13 +3,15 @@
 // React を名前で読み込む(単体テストは JSX を React.createElement に直して動かす)
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FILE_ACCEPT, kindLabel, lengthLabel, notedPositions, sizeLabel, type FileKind } from "@/lib/fileRules";
+import { FILE_ACCEPT, SMALL_ACCEPT, kindLabel, lengthLabel, notedPositions, sizeLabel, type FileKind } from "@/lib/fileRules";
 import { useIosStandalone } from "./ExternalLink";
 import { splitImages, type FilePicks } from "./useFilePicks";
 import { useLayer } from "./useLayer";
 
 export interface TaskFile {
   id: string;
+  /** 中身を取る口。秘書の窓のファイルだけが違う(app/api/chat/files) */
+  url?: string;
   position: number;
   name: string;
   kind: FileKind;
@@ -18,24 +20,26 @@ export interface TaskFile {
   scenes?: number[];
 }
 
+const urlOf = (f: TaskFile) => f.url ?? `/api/files/${f.id}`;
+
 /** 札の右に出す、大きさと長さ */
 const facts = (bytes: number, seconds?: number) => `${sizeLabel(bytes)}${seconds !== undefined ? `・${lengthLabel(seconds)}` : ""}`;
 
-/** 「ファイル」ボタン。写真を選んだ時は、写真として添える(選び直させない) */
-export function FileButton({ files, onImages, label, disabled }: { files: FilePicks; onImages: (images: File[]) => void; label: string; disabled?: boolean }) {
+/** 「ファイル」ボタン。写真を選んだ時は、写真として添える(選び直させない)。compact は絵だけの小さいボタン */
+export function FileButton({ files, onImages, label, compact = false, disabled }: { files: FilePicks; onImages: (images: File[]) => void; label: string; compact?: boolean; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="btn small photo-pick-btn file-pick-btn" onPointerDown={(e) => e.preventDefault()} onClick={() => input.current?.click()} disabled={disabled} aria-label={label}>
+      <button type="button" className={`btn small photo-pick-btn file-pick-btn${compact ? " compact" : ""}`} onPointerDown={(e) => e.preventDefault()} onClick={() => input.current?.click()} disabled={disabled} aria-label={label}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
         </svg>
-        ファイル
+        {compact ? null : "ファイル"}
       </button>
       <input
         ref={input}
         type="file"
-        accept={FILE_ACCEPT}
+        accept={files.chat ? SMALL_ACCEPT : FILE_ACCEPT}
         multiple
         hidden
         onChange={(e) => {
@@ -100,7 +104,7 @@ function SaveLink({ file, className, label }: { file: TaskFile; className: strin
     try {
       if (!ready.current) {
         setState("loading");
-        const res = await fetch(`/api/files/${file.id}?download=1`);
+        const res = await fetch(`${urlOf(file)}?download=1`);
         if (!res.ok) throw new Error(String(res.status));
         ready.current = new File([await res.blob()], file.name, { type: file.kind === "pdf" ? "application/pdf" : file.kind === "text" ? "text/plain" : "" });
       }
@@ -115,7 +119,7 @@ function SaveLink({ file, className, label }: { file: TaskFile; className: strin
   return (
     <a
       className={className}
-      href={`/api/files/${file.id}?download=1`}
+      href={`${urlOf(file)}?download=1`}
       download={file.name}
       // 「もう一度押す」などに変わった時は、その字を読み上げる
       aria-label={state === "idle" ? `「${file.name}」を保存` : undefined}
@@ -136,10 +140,18 @@ export function filesOf(text: string, files: TaskFile[]): TaskFile[] {
   return files.filter((f) => at.includes(f.position));
 }
 
-/** コメントに添えたファイルの札。押すと、文字・動画・音声・zip の一覧はその場に、PDF は画面いっぱいに開く */
-export function CommentFiles({ text, files }: { text: string; files: TaskFile[] }) {
+/** どの文にも出てこないファイル。依頼の時に添えた物と、秘書の窓から写した物は、説明の下に出す(説明の知らせの行を消しても、無くならない) */
+export function filesOutside(texts: string[], files: TaskFile[]): TaskFile[] {
+  const said = new Set(texts.flatMap(notedPositions));
+  return files.filter((f) => !said.has(f.position));
+}
+
+/** コメントに添えたファイルの札 */
+export const CommentFiles = ({ text, files }: { text: string; files: TaskFile[] }) => <FileChips files={filesOf(text, files)} />;
+
+/** ファイルの札。押すと、文字・動画・音声・zip の一覧はその場に、PDF は画面いっぱいに開く */
+export function FileChips({ files: mine }: { files: TaskFile[] }) {
   const [open, setOpen] = useState<string | null>(null);
-  const mine = filesOf(text, files);
   if (!mine.length) return null;
   const shown = mine.find((f) => f.id === open);
   return (
@@ -168,7 +180,7 @@ export function CommentFiles({ text, files }: { text: string; files: TaskFile[] 
 /** その場で再生する。端末が読めない形の時は、保存に案内する */
 function Player({ file }: { file: TaskFile }) {
   const [failed, setFailed] = useState(false);
-  const src = `/api/files/${file.id}`;
+  const src = urlOf(file);
   if (failed) return <p className="file-note">この端末では再生できない形です。「保存」を押して、ほかのアプリで開いてください</p>;
   const common = { src, controls: true, preload: "metadata", onError: () => setFailed(true), "aria-label": `「${file.name}」を再生` } as const;
   return file.kind === "video" ? <video className="file-video" playsInline poster={file.scenes?.length ? `${src}?scene=1` : undefined} {...common} /> : <audio className="file-audio" {...common} />;
@@ -183,7 +195,7 @@ interface ZipNamesData {
 
 /** zip の中の、名前と大きさ。中身は開かない */
 function ZipNames({ file }: { file: TaskFile }) {
-  const state = useFileJson<ZipNamesData>(file.id, "zip");
+  const state = useFileJson<ZipNamesData>(urlOf(file), "zip");
   if (state === null) return <p className="file-note">読み込み中…</p>;
   if (state === "failed") return <p className="file-note">中の一覧を読めませんでした。「保存」で開いてください</p>;
   return (
@@ -208,23 +220,23 @@ function ZipNames({ file }: { file: TaskFile }) {
 }
 
 /** 札を押した時に、中身(文字・zip の一覧)を取りに行く */
-function useFileJson<T>(id: string, view: "text" | "zip"): T | "failed" | null {
+function useFileJson<T>(url: string, view: "text" | "zip"): T | "failed" | null {
   const [state, setState] = useState<T | "failed" | null>(null);
   useEffect(() => {
     let alive = true;
-    void fetch(`/api/files/${id}?view=${view}`)
+    void fetch(`${url}?view=${view}`)
       .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(String(r.status)))))
       .then((d) => alive && setState(d))
       .catch(() => alive && setState("failed"));
     return () => {
       alive = false;
     };
-  }, [id, view]);
+  }, [url, view]);
   return state;
 }
 
 function TextPreview({ file }: { file: TaskFile }) {
-  const state = useFileJson<{ text: string; cut: boolean }>(file.id, "text");
+  const state = useFileJson<{ text: string; cut: boolean }>(urlOf(file), "text");
   if (state === null) return <p className="file-note">読み込み中…</p>;
   if (state === "failed") return <p className="file-note">開けませんでした。電波の良い所で、もう一度押してください</p>;
   return (
@@ -266,7 +278,7 @@ function PdfView({ file, onClose }: { file: TaskFile; onClose: () => void }) {
         </button>
       </div>
       {/iPhone|iPad|iPod/.test(navigator.userAgent) && <p className="file-note">iPhone では、1ページ目だけが見える事があります。全部を読む時は「保存」を押してください</p>}
-      <iframe src={`/api/files/${file.id}`} title={file.name} />
+      <iframe src={urlOf(file)} title={file.name} />
     </div>,
     document.body
   );

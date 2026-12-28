@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { bigKind, refusal, tooMany } from "@/lib/fileRules";
+import { bigKind, chatRefusal, chatTooMany, refusal, tooMany } from "@/lib/fileRules";
 import { uploadFile, type UploadJob } from "./uploadFile";
 import { videoScenes, type Scenes } from "./videoScenes";
 
@@ -22,6 +22,8 @@ export interface FilePick {
 export interface FilePicks {
   items: FilePick[];
   error: string;
+  /** 秘書の窓。PDF と文字のファイルだけを受け取る */
+  chat: boolean;
   /** 数か合わせた大きさが上限を超えている。外すまで送れない */
   over: string | null;
   /** 動画の場面の絵を作っている */
@@ -44,7 +46,8 @@ export function withExt(f: File): File {
 
 let serial = 0;
 
-export function useFilePicks(): FilePicks {
+export function useFilePicks(chat = false): FilePicks {
+  const refuse = chat ? chatRefusal : refusal;
   const [items, setItems] = useState<FilePick[]>([]);
   const [error, setError] = useState("");
   // 送っている間に描き直しても、送りかけの所を見失わないように、並びは ref にも持つ
@@ -55,8 +58,8 @@ export function useFilePicks(): FilePicks {
   };
   const add = (raw: File[]) => {
     const files = raw.map(withExt);
-    const bad = files.map((f) => refusal(f.name, f.size)).filter((r): r is string => !!r);
-    const good = files.filter((f) => !refusal(f.name, f.size));
+    const bad = files.map((f) => refuse(f.name, f.size)).filter((r): r is string => !!r);
+    const good = files.filter((f) => !refuse(f.name, f.size));
     const picked = good.map((file): FilePick => {
       const kind = bigKind(file.name);
       return { key: `f${++serial}`, file, ...(kind ? { job: { id: null, sent: 0 } } : {}), ...(kind === "video" ? { scenes: null } : {}) };
@@ -91,7 +94,7 @@ export function useFilePicks(): FilePicks {
     form.append("uploads", JSON.stringify(list.map((it) => ({ id: it.job!.id, name: it.file.name, bytes: it.file.size, ...(it.scenes?.seconds !== undefined ? { seconds: it.scenes.seconds } : {}), ...(it.scenes?.shots.length ? { at: it.scenes.shots.map((s) => s.at) } : {}) }))));
     list.forEach((it, i) => it.scenes?.shots.forEach((s, n) => form.append(`scenes-${i}`, s.blob, `scene-${n + 1}.jpg`)));
   };
-  return { items, error, over: tooMany(items.map((it) => ({ bytes: it.file.size, name: it.file.name }))), busy: items.some((it) => it.scenes === null), add, remove, clear, upload, appendTo };
+  return { items, error, chat, over: (chat ? chatTooMany : tooMany)(items.map((it) => ({ bytes: it.file.size, name: it.file.name }))), busy: items.some((it) => it.scenes === null), add, remove, clear, upload, appendTo };
 }
 
 /** 選んだ・貼った・落とした物を、写真とそれ以外に分ける */

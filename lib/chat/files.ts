@@ -14,6 +14,7 @@ import { getDb } from "../db";
 import { chatRefusal, chatTooMany, fileNote, type FileKind } from "../fileRules";
 import { addFiles, assertRoom, checkedFiles, decodeText, type NewFile } from "../files";
 import { ValidationError } from "../tasks";
+import { pdfMark } from "./fileBody";
 import { CHAT_PHOTO_KEEP_DAYS } from "./images";
 
 /** 1回の発言に添えられるファイルの長さ(トークン)。文字だけなら約6万字、PDF なら15〜30ページほど。長い話の上限(120,000)の半分にして、続きを話せるようにする */
@@ -54,10 +55,10 @@ export function checkChatFiles(files: NewFile[]): ChatFileIn[] {
 
 export const chatFileBlocks = (files: ChatFileIn[]): ChatFileBlock[] => files.map((f) => ({ type: "chat_file", id: f.id, name: f.name }));
 
-/** API に送る形。同じファイルは毎回同じ文字になるので、キャッシュが効く */
-export function documentBlock(f: { name: string; kind: string; data: Buffer }): Record<string, unknown> {
+/** API に送る形。PDF の中身は、送る直前に差し込む(lib/chat/fileBody.ts)。同じファイルは毎回同じ文字になるので、キャッシュが効く */
+export function documentBlock(f: { id: string; name: string; kind: string; data: Buffer | null }): Record<string, unknown> {
   const source =
-    f.kind === "pdf" ? { type: "base64", media_type: "application/pdf", data: f.data.toString("base64") } : { type: "text", media_type: "text/plain", data: decodeText(f.data) ?? "" };
+    f.kind === "pdf" ? { type: "base64", media_type: "application/pdf", data: pdfMark(f.id) } : { type: "text", media_type: "text/plain", data: (f.data && decodeText(f.data)) ?? "" };
   return { type: "document", title: f.name, source };
 }
 
@@ -94,8 +95,8 @@ export function expandFiles(content: unknown[]): unknown[] {
   return content.map((b) => {
     if ((b as { type?: string } | null)?.type !== "chat_file") return b;
     const { id, name } = b as ChatFileBlock;
-    const r = getDb().get<{ name: string; kind: string; data: Uint8Array }>(sql`SELECT name, kind, data FROM chat_files WHERE id = ${id} AND readable = 1`);
-    if (r) return documentBlock({ ...r, data: Buffer.from(r.data) });
+    const r = getDb().get<{ name: string; kind: string; data: Uint8Array | null }>(sql`SELECT name, kind, CASE WHEN kind = 'pdf' THEN NULL ELSE data END AS data FROM chat_files WHERE id = ${id} AND readable = 1`);
+    if (r) return documentBlock({ id, ...r, data: r.data && Buffer.from(r.data) });
     return without(name, getDb().get(sql`SELECT 1 FROM chat_files WHERE id = ${id}`) ? "中身を読めませんでした" : "日がたったので消しました");
   });
 }
