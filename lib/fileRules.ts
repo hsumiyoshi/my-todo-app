@@ -36,9 +36,12 @@ export function kindLabel(kind: FileKind, name = ""): string {
   return ext === "doc" ? "Word" : ext === "xls" ? "Excel" : ext === "ppt" ? "PowerPoint" : LABEL.office;
 }
 
-/** 選ぶ窓に出す種類。iPhone は、ここに無い種類を選べなくする */
+/** 選ぶ窓に出す種類(PDF と文字のファイル)。iPhone は、ここに無い種類を選べなくする */
+export const SMALL_ACCEPT = ".pdf,.txt,.md,.csv,.tsv,.log,.json,.yaml,.yml,.xml,.html,.srt,.vtt,application/pdf,text/*,application/json";
+/** 選ぶ窓に出す種類の全部 */
 export const FILE_ACCEPT =
-  ".pdf,.txt,.md,.csv,.tsv,.log,.json,.yaml,.yml,.xml,.html,.srt,.vtt,application/pdf,text/*,application/json,.zip,application/zip,.mp4,.m4v,.mov,.webm,video/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,audio/*,.doc,.docx,.docm,.xls,.xlsx,.xlsm,.ppt,.pptx,.pptm";
+  SMALL_ACCEPT +
+  ",.zip,application/zip,.mp4,.m4v,.mov,.webm,video/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,audio/*,.doc,.docx,.docm,.xls,.xlsx,.xlsm,.ppt,.pptx,.pptm";
 
 /** 大きい物の種類と、名前の末尾。どの道で送るかは、名前で決める(中身は、サーバーが確かめる) */
 const BIG_EXT: Record<BigKind, RegExp> = {
@@ -118,6 +121,25 @@ export function tooMany(files: { bytes: number; name?: string }[]): string | nul
   return null;
 }
 
+// ---- 秘書の窓 ----
+
+/** 秘書の窓で1回に送れる、ファイルを合わせた大きさ。話すたびに、前のファイルも Claude へ送り直すので、タスクより小さくする */
+export const CHAT_SEND_BYTES = 10_000_000;
+/** 秘書の窓で読めない物の、次の手 */
+export const ASK_AI_INSTEAD = "AI の画面の依頼か、タスクのコメントに添えると、担当の AI が読みます";
+
+/** 秘書の窓の断り。秘書は中身をその場で読むので、PDF と文字のファイルだけを受け取る */
+export function chatRefusal(name: string, bytes: number): string | null {
+  const kind = bigKind(name);
+  if (kind) return `「${cleanName(name)}」は、秘書の窓では読めません(PDF と文字のファイルだけ)。${ASK_AI_INSTEAD}`;
+  return refusal(name, bytes);
+}
+
+export function chatTooMany(files: { bytes: number; name?: string }[]): string | null {
+  if (files.reduce((n, f) => n + f.bytes, 0) > CHAT_SEND_BYTES) return `秘書の窓では、1回に合わせて ${mb(CHAT_SEND_BYTES)} までです`;
+  return tooMany(files);
+}
+
 /** 長さの出し方(動画と音声)。「1:05」 */
 export function lengthLabel(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
@@ -129,21 +151,22 @@ export function fileNote(names: string[], from: number): string {
   return names.length ? `📎 ファイル ${names.length}個を添えました(get_files で from=${from} から読む): ${names.join("・")}` : "";
 }
 
-const NOTE_RE = /^📎 ファイル (\d{1,2})個を添えました\(get_files で from=(\d{1,6}) から読む\)(?:: .*)?$/gm;
+/** 文を書かずにファイルだけで答えた時は、答えと続けての依頼の頭の印(lib/tasks.ts・lib/questions.ts が付ける)と、同じ行に並ぶ */
+const NOTE_RE = /^(💬 回答: |🔙 差し戻し: )?📎 ファイル (\d{1,2})個を添えました\(get_files で from=(\d{1,6}) から読む\)(?:: .*)?$/gm;
 
 /** 文の中の「添えました」の行が指す、ファイルの番号(古い順) */
 export function notedPositions(text: string): number[] {
   const out: number[] = [];
   for (const m of text.matchAll(NOTE_RE)) {
-    const n = Math.min(Number(m[1]), MAX_FILES);
-    for (let i = 0; i < n; i++) out.push(Number(m[2]) + i);
+    const n = Math.min(Number(m[2]), MAX_FILES);
+    for (let i = 0; i < n; i++) out.push(Number(m[3]) + i);
   }
   return [...new Set(out)];
 }
 
 /** 札を並べる時に、同じ名前を二重に出さないよう、「添えました」の行を落とす。30日たって消した後は、行の名前だけが残る */
 export function withoutFileNote(text: string): string {
-  return text.replace(NOTE_RE, "").trimEnd();
+  return text.replace(NOTE_RE, "$1").trimEnd();
 }
 
 /** 人間の画面では、AI への読み方の案内を落とす */

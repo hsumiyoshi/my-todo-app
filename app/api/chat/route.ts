@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
+import { chatRefusal } from "@/lib/fileRules";
 import { readPhotoForm } from "@/lib/photoForm";
 import { ValidationError } from "@/lib/tasks";
 import { chatState } from "@/lib/chat/state";
@@ -30,8 +31,8 @@ export async function GET(req: NextRequest) {
 const PING_MS = 10_000;
 
 /**
- * POST { text }: 話しかける。写真を添える時(#1177)は multipart/form-data で text・images・sizes を送る
- * (頼む欄の写真と同じ形。lib/photoForm.ts)。受け付けたら、返事を Server-Sent Events で流す
+ * POST { text }: 話しかける。写真(#1177)や PDF・文字のファイル(#1794)を添える時は multipart/form-data で送る
+ * (頼む欄と同じ形。lib/photoForm.ts)。受け付けたら、返事を Server-Sent Events で流す
  * (start → delta・tool・proposal・notice → done か error)。
  * 受け付けられない時(空・鍵なし・上限・前の返事を書いている)は、JSON の誤りで返す
  */
@@ -39,8 +40,13 @@ export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (actor !== "human") return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  const photo = await readPhotoForm(req).catch(() => undefined);
-  if (photo === undefined) return NextResponse.json({ error: "写真を読めませんでした。送り直してください" }, { status: 400 });
+  const photo = await readPhotoForm(req).catch((err) =>
+    err instanceof ValidationError ? NextResponse.json({ error: err.message }, { status: 413 }) : NextResponse.json({ error: "添えた物を読めませんでした。送り直してください" }, { status: 400 })
+  );
+  if (photo instanceof NextResponse) return photo;
+  // 動画や zip は、画面が先に断る。先に送り終えた物(uploads)で届いても、受け取らない
+  const refusedBig = photo?.big.map((f) => chatRefusal(f.name, f.bytes)).find((r) => r);
+  if (refusedBig) return NextResponse.json({ error: refusedBig }, { status: 400 });
   const body = photo
     ? { text: String(photo.form.get("text") ?? "") }
     : ((await req.json().catch(() => null)) as { text?: unknown } | null);
@@ -84,7 +90,8 @@ export async function POST(req: NextRequest) {
       if (e.type === "start") onStart();
     },
     new Date(),
-    photo?.images ?? []
+    photo?.images ?? [],
+    photo?.files ?? []
   );
   const first = await Promise.race([started, turn.then(() => "finished" as const, (err: unknown) => err)]);
   if (first !== "started" && first !== "finished") {

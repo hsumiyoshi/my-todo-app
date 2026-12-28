@@ -73,7 +73,7 @@ const mock = http.createServer(async (req, res) => {
       return sse(res, {
         blocks: [
           { type: "text", text: "チラシの説明会ですね。" },
-          { type: "tool_use", id: "toolu_flyer", name: "propose_task", input: { title: "CH1177 説明会に申し込む", description: "チラシの説明会。締切までに申し込む", assignee: "human", with_photos: true } },
+          { type: "tool_use", id: "toolu_flyer", name: "propose_task", input: { title: "CH1177 説明会に申し込む", description: "チラシの説明会。締切までに申し込む", assignee: "human", with_attachments: true } },
         ],
         stop: "tool_use",
       });

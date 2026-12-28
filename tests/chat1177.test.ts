@@ -96,7 +96,7 @@ test("#1177 写真だけ: 文が空でも送れる。空の文の欄は送らな
   const h = humans()[0];
   assert.equal(h.text, "");
   assert.equal(h.images.length, 1);
-  assert.throws(() => taskFromLine(h.id), /写真だけの発言は、題名にする文がありません/);
+  assert.throws(() => taskFromLine(h.id), /写真やファイルだけの発言は、題名にする文がありません/);
 });
 
 test("#1177 断る: 文も写真も無い・画像でない物・多すぎる写真は、何も残さずに断る", async () => {
@@ -129,14 +129,14 @@ test("#1177 自分の発言をタスクにする: 写真もタスクに写し、
   assert.equal(listAttachments(task.id).length, 1);
 });
 
-test("#1177 札: 写真から読んだ札(with_photos)だけ、押すと写真をタスクに写す。印の無い札には付けない", async () => {
+test("#1177 札: 写真から読んだ札(with_attachments)だけ、押すと写真をタスクに写す。印の無い札には付けない", async () => {
   reset();
   setChatModelForTest(
     script([
       reply(
         [
           text("札を出します。"),
-          use("a", "propose_task", { title: "回覧板を回す", description: "写真の回覧板。隣の家へ", assignee: "human", with_photos: true }),
+          use("a", "propose_task", { title: "回覧板を回す", description: "写真の回覧板。隣の家へ", assignee: "human", with_attachments: true }),
           use("b", "propose_task", { title: "牛乳を買う", description: "帰りにスーパーで1本", assignee: "human" }),
         ],
         "tool_use"
@@ -166,7 +166,7 @@ test("#1177 札: 前の発言の写真でも付けられる(この話でいち�
     script([
       reply([text("チラシですね")]),
       reply([text("こちらもチラシですね")]),
-      reply([use("a", "propose_task", { title: "説明会に申し込む", description: "チラシの説明会。12/20 まで", assignee: "human", with_photos: true })], "tool_use"),
+      reply([use("a", "propose_task", { title: "説明会に申し込む", description: "チラシの説明会。12/20 まで", assignee: "human", with_attachments: true })], "tool_use"),
       reply([text("札を出しました")]),
     ]).call
   );
@@ -180,17 +180,17 @@ test("#1177 札: 前の発言の写真でも付けられる(この話でいち�
   reset();
   const none = await runChatTool(
     "propose_task",
-    { title: "掃除をする", description: "週末に台所", assignee: "human", with_photos: true },
-    { conversationId: 1, photoMessageId: null }
+    { title: "掃除をする", description: "週末に台所", assignee: "human", with_attachments: true },
+    { conversationId: 1, attachedMessageId: null }
   );
   assert.equal(none.isError, false);
-  assert.equal(none.photoMessageId, null);
-  assert.match(none.content, /この話に写真が無いので、写真は付けません/);
-  const some = await runChatTool("propose_task", { title: "洗車する", description: "日曜の朝", assignee: "human", with_photos: true }, { conversationId: 1, photoMessageId: 42 });
-  assert.equal(some.photoMessageId, 42);
-  assert.match(some.content, /押すと、写真もタスクに付きます/);
-  const off = await runChatTool("propose_task", { title: "庭の草取り", description: "土曜の午後", assignee: "human" }, { conversationId: 1, photoMessageId: 42 });
-  assert.equal(off.photoMessageId, null, "印の無い札には付けない");
+  assert.equal(none.attachedMessageId, null);
+  assert.match(none.content, /この話に写真もファイルも無いので、何も付けません/);
+  const some = await runChatTool("propose_task", { title: "洗車する", description: "日曜の朝", assignee: "human", with_attachments: true }, { conversationId: 1, attachedMessageId: 42 });
+  assert.equal(some.attachedMessageId, 42);
+  assert.match(some.content, /押すと、添えた写真とファイルもタスクに付きます/);
+  const off = await runChatTool("propose_task", { title: "庭の草取り", description: "土曜の午後", assignee: "human" }, { conversationId: 1, attachedMessageId: 42 });
+  assert.equal(off.attachedMessageId, null, "印の無い札には付けない");
 });
 
 test("#1177 消す: 閉じて30日たった話の写真だけ消す。消した写真は、決まった文で送る", async () => {
@@ -213,12 +213,12 @@ test("#1177 消す: 閉じて30日たった話の写真だけ消す。消した�
   assert.equal(old[1].text, GONE_PHOTO);
 });
 
-test("#1177 決まり文と道具: 写真の読み方を受付に伝え、札の道具に with_photos がある", () => {
+test("#1177 決まり文と道具: 写真の読み方を受付に伝え、札の道具に with_attachments がある", () => {
   assert.match(CHAT_SYSTEM, /# 写真/);
-  assert.match(CHAT_SYSTEM, /写真から読んだ用事の札は、with_photos を true にする/);
+  assert.match(CHAT_SYSTEM, /写真から読んだ用事の札は、with_attachments を true にする/);
   assert.match(CHAT_SYSTEM, /推測で埋めずに人間に聞く/);
   const propose = CHAT_TOOLS.find((t) => t.name === "propose_task")!;
   const schema = propose.input_schema as unknown as { properties: Record<string, { type: string }>; required: string[] };
-  assert.equal(schema.properties.with_photos.type, "boolean");
-  assert.ok(!schema.required.includes("with_photos"), "省ける欄");
+  assert.equal(schema.properties.with_attachments.type, "boolean");
+  assert.ok(!schema.required.includes("with_attachments"), "省ける欄");
 });

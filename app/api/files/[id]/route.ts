@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { decodeText, getFile } from "@/lib/files";
+import { encodeName, smallFileResponse } from "@/lib/fileResponse";
+import { getFile } from "@/lib/files";
 import { isBig } from "@/lib/fileRules";
 import { readScene, streamPart } from "@/lib/fileStore";
 import { track } from "@/lib/security";
@@ -8,13 +9,9 @@ import { listZip } from "@/lib/zipList";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** 画面でその場に出す長さ。長いログで画面が固まらないようにする(全部は「保存」で開く) */
-const PREVIEW_CHARS = 100_000;
-
 /**
  * タスクに添えたファイルの中身(#1794)。
- * - そのまま: PDF は PDF として、文字のファイルは必ずただの文字として返す(HTML や SVG を渡されても、画面として動かさない)
- * - ?view=text: 画面でその場に出す文字(JSON)
+ * - PDF と文字のファイル: lib/fileResponse.ts
  * - ?download=1: 元のファイルを、元の名前で保存する
  * - ?view=zip: zip の中の名前と大きさ(JSON)。中身は広げない
  * - ?scene=1〜: 動画の場面の絵
@@ -31,23 +28,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   if (isBig(f.kind)) return big(req, f);
 
-  if (req.nextUrl.searchParams.get("view") === "text") {
-    const text = f.kind === "text" ? decodeText(f.data) : null;
-    if (text === null) return NextResponse.json({ error: "文字のファイルではありません" }, { status: 400 });
-    return NextResponse.json({ name: f.name, text: text.slice(0, PREVIEW_CHARS), cut: text.length > PREVIEW_CHARS }, { headers: { "Cache-Control": "private, no-store" } });
-  }
-
-  const save = req.nextUrl.searchParams.get("download") === "1";
-  const body = save || f.kind === "pdf" ? f.data : Buffer.from(decodeText(f.data) ?? "", "utf8");
-  return new NextResponse(new Uint8Array(body), {
-    headers: {
-      "Content-Type": save ? "application/octet-stream" : f.kind === "pdf" ? "application/pdf" : "text/plain; charset=utf-8",
-      "Content-Length": String(body.length),
-      "Content-Disposition": `${save ? "attachment" : "inline"}; filename="file"; filename*=UTF-8''${encodeName(f.name)}`,
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return smallFileResponse(req, f);
 }
 
 type Big = NonNullable<ReturnType<typeof getFile>>;
@@ -91,9 +72,4 @@ function readRange(raw: string | null, size: number): [number, number] | null | 
   const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
   const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
   return start > end ? "bad" : [start, end];
-}
-
-/** 見出しに入れる名前(RFC 5987)。encodeURIComponent が残す記号のうち、使えない物も直す */
-function encodeName(name: string): string {
-  return encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }

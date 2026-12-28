@@ -8,6 +8,7 @@ import { flushDuePushes, prunePushLog } from "./pushQueue";
 import { nightHold } from "./night";
 import { purgeCapturePhotos } from "./attachments";
 import { purgeFiles } from "./files";
+import { purgeChatFiles } from "./chat/files";
 import { purgeChatImages } from "./chat/images";
 import { markNotified } from "./suggest/store";
 import { suggestionNotice } from "./suggest/timing";
@@ -138,6 +139,8 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   purgeFiles();
   // 受付のチャットの写真は、話を閉じて30日たったら消す(#1177。タスクに写した写真は、上の決まりで残る)
   purgeChatImages();
+  // 秘書の窓に添えたファイルも、同じ決まりで消す(#1794)
+  purgeChatFiles();
   // 消した写真などの空きが溜まっていれば、ファイルを詰める(#457)
   const compacted = compactIfSparse();
   // Omi の開発者API から、届いていない会話と全文を取り込む(#1131 の B)。失敗しても、ほかの仕事は続ける

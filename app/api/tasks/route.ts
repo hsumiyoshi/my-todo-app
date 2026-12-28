@@ -5,7 +5,8 @@ import { getAiAliases } from "@/lib/aliases";
 import { withBlockedBy, withWaiting } from "@/lib/deps";
 import { withWaitDays } from "@/lib/todayCands";
 import { maskNight } from "@/lib/night";
-import { addAttachments, attachmentNote, typedImages } from "@/lib/attachments";
+import { attachAll, firstNote, notByHuman, sentCount, unreadable } from "@/lib/attachAll";
+import { getDb } from "@/lib/db";
 import { readPhotoForm } from "@/lib/photoForm";
 import {
   createTask,
@@ -70,12 +71,12 @@ export async function POST(req: NextRequest) {
   const anonymous = anonymousWriteError(actor);
   if (anonymous) return NextResponse.json({ error: anonymous }, { status: 400 });
 
-  // 頼む欄に写真を添えた時は multipart で届く(#427)。本文の欄は task に JSON で入る
-  const photoForm = await readPhotoForm(req).catch(() => undefined);
-  if (photoForm === undefined) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });
-  const images = photoForm?.images ?? [];
-  // 写真を添えるのは人間だけ(写真の取り込みと同じ。AIが作ると、人間が撮っていない物が並ぶ)
-  if (images.length > 0 && actor !== "human") return NextResponse.json({ error: "写真は人間が添えます" }, { status: 403 });
+  // 頼む欄に写真やファイルを添えた時は multipart で届く(#427・#1794)。本文の欄は task に JSON で入る
+  const photoForm = await readPhotoForm(req).catch(unreadable);
+  if (photoForm instanceof NextResponse) return photoForm;
+  // 添えるのは人間だけ(写真の取り込みと同じ。AIが作ると、人間が渡していない物が並ぶ)
+  const refused = notByHuman(photoForm, actor);
+  if (refused) return refused;
   const body = photoForm ? (() => { try { return JSON.parse(String(photoForm.form.get("task") ?? "")); } catch { return null; } })() : await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "invalid json body" }, { status: 400 });
 
@@ -86,15 +87,15 @@ export async function POST(req: NextRequest) {
       const prior = findTaskByClientId(clientId);
       if (prior) return NextResponse.json({ task: prior }, { status: 200 });
     }
-    if (images.length > 0) {
-      // 写真を先に確かめる(作った後に断ると、写真の無い依頼だけが残る)。AIへは説明の末尾で知らせる
-      typedImages(images);
-      body.description = [typeof body.description === "string" ? body.description : "", attachmentNote(images.length, 1)].filter(Boolean).join("\n\n");
-    }
-    const withPhotos = (task: { id: string }) => {
-      if (images.length > 0) addAttachments(task.id, images, actor);
-      return task;
-    };
+    // AIへは、説明の末尾で知らせる
+    if (photoForm && sentCount(photoForm) > 0) body.description = [typeof body.description === "string" ? body.description : "", firstNote(photoForm)].filter(Boolean).join("\n\n");
+    // 添えた物を受け取れない時は、タスクも作らない(添えた物の無い依頼だけが残ると、送り直しても前の依頼が返り、添えた物が消える)
+    const create = (input: TaskInput) =>
+      getDb().transaction(() => {
+        const task = createTask(input, actor, { clientId });
+        attachAll(task.id, photoForm, actor);
+        return task;
+      });
     // { quick: "買い物 #home due:tomorrow" } 形式は簡易記法として解釈する
     if (typeof body.quick === "string") {
       const parsed = parseQuickInput(body.quick, todayStr(), getAiAliases());
@@ -107,7 +108,7 @@ export async function POST(req: NextRequest) {
       const preferFields = preferRaw === true;
       const pick = <T,>(fromText: T | undefined, fromField: T | undefined) =>
         preferFields && fromField !== undefined ? fromField : (fromText ?? fromField);
-      const task = createTask(
+      const task = create(
         {
           ...more,
           title: parsed.title,
@@ -132,16 +133,13 @@ export async function POST(req: NextRequest) {
           estimateMin: pick(parsed.estimateMin, more.estimateMin),
           // 追加先が他者待ちの時の待ち相手(追加の画面で聞く)
           waitingFor: typeof body.waitingFor === "string" ? body.waitingFor : undefined,
-        },
-        actor,
-        { clientId }
+        }
       );
-      return NextResponse.json({ task: withPhotos(task) }, { status: 201 });
+      return NextResponse.json({ task }, { status: 201 });
     }
     const { clientId: _clientId, ...input } = body;
     void _clientId;
-    const task = createTask(input, actor, { clientId });
-    return NextResponse.json({ task: withPhotos(task) }, { status: 201 });
+    return NextResponse.json({ task: create(input) }, { status: 201 });
   } catch (err) {
     if (err instanceof ValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });

@@ -106,9 +106,18 @@ export function checkedFiles(files: NewFile[]): { name: string; data: Buffer; ki
   });
 }
 
-/** データベースに置いたファイル(PDF・文字)の合計。ディスクの分は storedBytes で数える */
+/** データベースに置いたファイル(PDF・文字)の合計。秘書の窓に添えた物も数える。ディスクの分は storedBytes で数える */
 export function totalBytes(): number {
-  return getDb().select({ n: sql<number>`coalesce(sum(${taskFiles.bytes}), 0)` }).from(taskFiles).where(inArray(taskFiles.kind, ["pdf", "text"])).get()?.n ?? 0;
+  const inTasks = getDb().select({ n: sql<number>`coalesce(sum(${taskFiles.bytes}), 0)` }).from(taskFiles).where(inArray(taskFiles.kind, ["pdf", "text"])).get()?.n ?? 0;
+  const inChat = getDb().get<{ n: number }>(sql`SELECT coalesce(sum(bytes), 0) AS n FROM chat_files`)?.n ?? 0;
+  return inTasks + inChat;
+}
+
+/** データベースの置き場所に、あと bytes が入るかを確かめる */
+export function assertRoom(bytes: number): void {
+  if (totalBytes() + bytes > MAX_TOTAL_BYTES) {
+    throw new ValidationError(`ファイルの置き場所がいっぱいです(合わせて ${mb(MAX_TOTAL_BYTES)} まで)。片付いたタスクのファイルは、${FILE_KEEP_DAYS}日たつと消えて空きます`);
+  }
 }
 
 /** ファイルを足す。番号は、そのタスクのファイルの続きから振る。合計の上限を超える時は、1つも足さない */
@@ -116,10 +125,7 @@ export function addFiles(taskId: string, files: NewFile[], actor: Actor): FileMe
   const typed = checkedFiles(files);
   const db = getDb();
   return db.transaction(() => {
-    const size = typed.reduce((n, f) => n + f.data.length, 0);
-    if (totalBytes() + size > MAX_TOTAL_BYTES) {
-      throw new ValidationError(`ファイルの置き場所がいっぱいです(合わせて ${mb(MAX_TOTAL_BYTES)} まで)。片付いたタスクのファイルは、${FILE_KEEP_DAYS}日たつと消えて空きます`);
-    }
+    assertRoom(typed.reduce((n, f) => n + f.data.length, 0));
     const from = nextFilePosition(taskId);
     const now = new Date().toISOString();
     return typed.map((f, i) => {
