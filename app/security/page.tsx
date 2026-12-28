@@ -19,7 +19,7 @@ const LABEL: Record<SecurityKind, string> = {
   token_fail: "鍵の違う API の呼び出し",
   export: "書き出し",
   backup: "暗号化したバックアップ",
-  attachment: "AIが写真を読んだ",
+  attachment: "AIが写真・ファイルを読んだ",
   app_alert: "ほかのアプリからの知らせ",
 };
 

@@ -16,6 +16,7 @@ import {
   type TaskRow,
   type TaskStatus,
   taskDeps,
+  taskFiles,
   dayNotes,
   referenceItems,
   referenceUses,
@@ -2371,6 +2372,7 @@ export function deleteTask(id: string, actor: Actor): boolean {
   db.delete(tasks).where(eq(tasks.id, id)).run();
   // 付けた写真も消す(取り込みを消したら、元の写真も要らない。#239)
   db.delete(attachments).where(eq(attachments.taskId, id)).run();
+  db.delete(taskFiles).where(eq(taskFiles.taskId, id)).run();
   // 消したタスクに付いた依存関係も消す(図に行き先の無い矢印を残さない)
   db.delete(taskDeps).where(or(eq(taskDeps.taskId, id), eq(taskDeps.dependsOn, id))).run();
   logActivity(id, actor, "delete", { title: existing.title });

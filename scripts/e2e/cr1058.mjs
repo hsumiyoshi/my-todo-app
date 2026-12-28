@@ -97,7 +97,7 @@ try {
         return c.toDataURL("image/png");
       });
       const png = Buffer.from(dataUrl.split(",")[1], "base64");
-      await p.locator('.task-modal .comment-box input[type="file"]').setInputFiles([{ name: "shot.png", mimeType: "image/png", buffer: png }]);
+      await p.locator('.task-modal .comment-box input[type="file"][accept="image/*"]').setInputFiles([{ name: "shot.png", mimeType: "image/png", buffer: png }]);
       await p.locator(".task-modal .comment-box .capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
       check("pc 3b 写真の札が出る", (await p.locator(".task-modal .comment-box .capture-thumb").count()) === 1);
       await box().fill("CR1058 この写真の所を直して");

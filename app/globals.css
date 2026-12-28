@@ -21558,3 +21558,154 @@ button.mile-plan-name:hover {
   background: none;
   transform: rotate(45deg);
 }
+
+/* ---- 添えたファイル(#1794)。写真と違って絵が無いので、名前・種類・大きさの札にする ---- */
+.file-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.file-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.photo-picks .file-chip {
+  padding-left: 10px;
+}
+.file-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-kind {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.file-size {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.file-save,
+.file-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 40px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.file-save {
+  padding: 0 10px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.comment-files {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 6px;
+}
+.file-text {
+  margin: 0;
+  max-height: 50vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.comment-photo {
+  display: inline-flex;
+  gap: 6px;
+}
+.comment-box.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+/* PDF は画面いっぱいの面で開く(写真の拡大と同じ層) */
+.pdf-view {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  /* 列の幅も画面に収める。書かないと、長い名前の分だけ広がり、「閉じる」が画面の外へ出る */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.pdf-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.pdf-bar .btn {
+  flex: none;
+  min-height: 40px;
+}
+.pdf-view .file-note {
+  padding: 6px 12px;
+  background: var(--surface);
+}
+.pdf-view iframe {
+  grid-row: 3;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--surface-2);
+}

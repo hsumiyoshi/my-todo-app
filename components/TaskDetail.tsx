@@ -42,6 +42,10 @@ import DepsSection, { type TaskDeps } from "./DepsSection";
 import WorkHead, { enterWork } from "./WorkHead";
 import WorkSteps from "./WorkSteps";
 import PhotoSection from "./PhotoSection";
+import { clipboardFiles } from "./clipboardImages";
+import { CommentFiles, FileButton, FilePickList, filesOf, type TaskFile } from "./TaskFiles";
+import { withoutFileNote } from "@/lib/fileRules";
+import { splitImages, useFilePicks } from "./useFilePicks";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { canTakeBack, movesToTodo } from "./handOver";
 import { conflictNote, mergeForm } from "./formMerge";
@@ -205,6 +209,8 @@ const RENAME_AI = "__rename_ai__";
 
 /** 開いている詳細を読み直す間隔(#1023) */
 const DETAIL_POLL_MS = 15_000;
+/** PDF(10MB まで)を電波の弱い所から送る時は、写真(60秒)より長く待つ */
+const FILE_TIMEOUT_MS = 180_000;
 
 /** 選択肢に出すAI。今の担当が一覧に無くても(新しいセッションなど)選択中として出す */
 function aiChoices(sessions: string[], current: string): string[] {
@@ -387,6 +393,8 @@ export default function TaskDetail({
   const [activity, setActivity] = useState<ApiActivity[] | null>(null);
   // 「AI に送る」の送り先の初めの値と、返事待ちの印(#1792)。サーバーが決める
   const [send, setSend] = useState<SendInfo | null>(null);
+  // 添えたファイルの、名前・種類・大きさ(#1794)
+  const [files, setFiles] = useState<TaskFile[]>([]);
   // 書いた文を、AI に送るか、自分用の覚え書きにするか。送るたびに「AI に送る」へ戻す(覚え書きのまま忘れて、AI に届かないのを防ぐ)
   const [sendMode, setSendMode] = useState<"ai" | "memo">("ai");
   // 送る前に選び直した送り先。送ったら、初めの値に戻す(続けて書く時は、サーバーが前の送り先を覚えている)
@@ -622,6 +630,7 @@ export default function TaskDetail({
       setPrep(data.prep ?? []);
       setPurpose(data.purposeLine ?? null);
       setSend(data.send ?? null);
+      setFiles(data.files ?? []);
       setAsked(data.asked ?? []);
       setTidy(data.tidy ?? null);
       setPaths(data.paths ?? []);
@@ -1081,6 +1090,30 @@ export default function TaskDetail({
   const [posting, setPosting] = useState(false);
   // コメントに添える写真(#713)。貼り付け・写真のボタンで足す。AI画面の返信と同じ部品(#427)
   const picks = usePhotoPicks();
+  // PDF と文字のファイル(#1794)
+  const filePicks = useFilePicks();
+  const attached = picks.items.length + filePicks.items.length > 0;
+  const [dropping, setDropping] = useState(false);
+  /** 選んだ・貼った・落とした物を、写真とファイルに分けて添える */
+  const attach = (list: File[]) => {
+    const { images, others } = splitImages(list);
+    if (images.length) void picks.add(images);
+    if (others.length) filePicks.add(others);
+  };
+  // コメントの欄を外して落とすと、ブラウザがそのファイルを開き、書きかけの画面が消える。欄の外では何もしない
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
   const [postError, setPostError] = useState("");
   // 打ち切った(届いたか分からない)コメントの本文
   // after は送る前に見えていた最新の記録の時刻(台帳の時計)。それより後の同じ本文だけを「届いた」と見なす
@@ -1127,6 +1160,7 @@ export default function TaskDetail({
     setSendMode("ai");
     setToPick(null);
     picks.clear();
+    filePicks.clear();
     // 判断待ちへのコメントは、台帳が未回答の質問への回答にする。どちらになったかを知らせる
     const postedTask = posted?.task as { status?: string } | undefined;
     if ((posted?.answeredQuestion || posted?.archivedByComment) && postedTask?.status === "archived") {
@@ -1147,11 +1181,12 @@ export default function TaskDetail({
     }
     // 報告待ちへのコメントは、続けての依頼になった(#1058)。報告の「続けて依頼する」と同じ知らせを出す
     if (posted?.continued) showToast({ text: `#${task?.seq} を続けて依頼しました。次のAIセッションに渡ります` });
-    const withPhotos = posted?.photos ? `(写真 ${Number(posted.photos)}枚)` : "";
+    const what = [posted?.photos ? `写真 ${Number(posted.photos)}枚` : "", posted?.files ? `ファイル ${Number(posted.files)}個` : ""].filter(Boolean).join("・");
+    const withPhotos = what ? `(${what})` : "";
     if (posted?.memo) showToast({ text: `自分用の覚え書きを残しました${withPhotos}` });
     else if (posted?.next) showToast({ text: `次の回(#${Number(posted.next)})の「${String(posted.sentTo)}」に送りました${withPhotos}` });
     else if (posted?.sentTo) showToast({ text: `「${String(posted.sentTo)}」に送りました${withPhotos}` });
-    else if (withPhotos) showToast({ text: `写真 ${Number(posted?.photos)}枚を添えて送りました` });
+    else if (withPhotos) showToast({ text: `${what}を添えて送りました` });
     // 後ろの画面も読み直す(この詳細も、知らせを受けて読み直す)。報告に返すと AIの番に移るので(#714)、
     // ふつうのコメントでも知らせる。知らせていなかったので、AI画面は次の読み直し(15秒)まで「あなたの番」のままだった
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
@@ -1181,12 +1216,13 @@ export default function TaskDetail({
       form.append("text", text);
       for (const [k, v] of Object.entries(sendWith())) form.append(k, v === true ? "1" : String(v));
       picks.appendTo(form);
-      return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form));
+      filePicks.appendTo(form);
+      return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form, filePicks.items.length ? FILE_TIMEOUT_MS : undefined));
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setPostError("応答がありません。届いているかもしれません。下のコメントに出ていないかを確かめてから、送り直してください");
       } else {
-        setPostError(`写真を添えたコメントを送れませんでした: ${jaError(err instanceof Error ? err.message : "")}(本文と写真は残してあります)`);
+        setPostError(`送れませんでした: ${jaError(err instanceof Error ? err.message : "")}(書いた文と、添えた物は残してあります)`);
       }
       return false;
     } finally {
@@ -1195,8 +1231,8 @@ export default function TaskDetail({
   };
   const postComment = async (): Promise<boolean> => {
     const text = comment.trim();
-    if (posting || picks.busy || picks.over) return false;
-    if (picks.items.length > 0) return postWithPhotos(text);
+    if (posting || picks.busy || picks.over || filePicks.over) return false;
+    if (attached) return postWithPhotos(text);
     if (!text) return false;
     setPosting(true);
     setPostError("");
@@ -1398,7 +1434,7 @@ export default function TaskDetail({
         />
       </>
     ) : null;
-  const commentFolded = !!asking && askPlace === "side" && !writing && !comment.trim() && picks.items.length === 0;
+  const commentFolded = !!asking && askPlace === "side" && !writing && !comment.trim() && !attached;
   const askLabel = asking === "report" ? "📦 報告を読む" : `❓ 質問に答える${openQs.length > 1 ? `(${openQs.length}件)` : ""}`;
 
   // 広い画面のモーダルでは、読む欄(左)と書く欄(右)を横に並べる(#632。説明を読みながら書けるように)。狭い画面と一覧の中では、今までどおり縦に並ぶ
@@ -2161,7 +2197,27 @@ export default function TaskDetail({
         </div>
         {/* 入力中も流れの中に置き、フォーカス時にキーボードの上へスクロールする(TaskModal)。
             画面下に固定すると、iOS ではキーボードの高さの計測がずれ、浮いた入力補助バーにも隠れる */}
-        <div className={`comment-box ${commentFolded ? "folded" : ""}`} onFocus={() => setWriting(true)}>
+        <div
+          className={`comment-box ${commentFolded ? "folded" : ""}${dropping ? " dropping" : ""}`}
+          onFocus={() => setWriting(true)}
+          // PC では、ファイルをこの欄へ引いて落としても添えられる(#1794)
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            setDropping(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+          }}
+          onDrop={(e) => {
+            setDropping(false);
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setWriting(true);
+            attach([...e.dataTransfer.files]);
+          }}
+        >
           <div className="md-edit">
           {commentPreview ? (
             // 送る前の見た目(#806 の D)。送るのは書いた文のまま
@@ -2174,8 +2230,14 @@ export default function TaskDetail({
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             // 画面のコピー(スクショ)をそのまま貼ると、写真として添える(#713)
-            onPaste={(e) => pastePhotos(e, picks)}
-            placeholder={commentFolded ? "コメントを書く…" : "コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / 画像は貼り付けで添える / Ctrl+Enterで送信)"}
+            onPaste={(e) => {
+              const copied = clipboardFiles(e.clipboardData);
+              if (!copied.length) return pastePhotos(e, picks);
+              // フォルダでコピーした PDF など(#1794)。名前だけが文として入らないように、添える方を取る
+              e.preventDefault();
+              attach([...e.clipboardData.files]);
+            }}
+            placeholder={commentFolded ? "コメントを書く…" : "コメントを追加…(**太字** `code` ```ブロック``` - 箇条書き / 画像・ファイルは貼り付けで添える / Ctrl+Enterで送信)"}
             minHeight={commentFolded ? 36 : 60}
             onKeyDown={(e) => {
               // Ctrl/Cmd+Enterで送信(IME変換確定は除外)。Enter単独は改行
@@ -2199,6 +2261,7 @@ export default function TaskDetail({
           />
           </div>
           <PhotoThumbs picks={picks} />
+          <FilePickList files={filePicks} />
           {postError && <div className="question-notice">{postError}</div>}
           {/* だれに書くか(#1792)。人間が選ぶのは、この2つだけにする。担当や完了がどう変わるかは、下の1行に出す */}
           <div className="send-kind" role="radiogroup" aria-label="だれに書くか">
@@ -2239,12 +2302,13 @@ export default function TaskDetail({
           <div className="comment-actions">
             <span className="comment-photo">
               <PhotoButton picks={picks} label="コメントに写真を添える" />
+              <FileButton files={filePicks} onImages={(images) => void picks.add(images)} label="コメントに PDF か文字のファイルを添える" />
             </span>
             <span className="comment-hint">Ctrl+Enterで送信</span>
             <button
               className={`btn send-btn${memoOn ? "" : " primary"}`}
               onClick={() => void postComment()}
-              disabled={posting || picks.busy || picks.over || (!comment.trim() && picks.items.length === 0)}
+              disabled={posting || picks.busy || picks.over || !!filePicks.over || (!comment.trim() && !attached)}
             >
               {posting ? "送信中…" : memoOn ? "覚え書きを残す" : "送る"}
             </button>
@@ -2301,7 +2365,8 @@ export default function TaskDetail({
                       {send?.waiting.some((w) => w.at === item.createdAt) && item.actor === "human" && !memo && <span className="reply-wait">返事待ち</span>}
                       <CopyButton text={text} title="コメントをコピー" />
                     </div>
-                    {full ? <AskedComment text={text} q={full} /> : <CommentBody text={text} />}
+                    {full ? <AskedComment text={text} q={full} /> : <CommentBody text={filesOf(text, files).length ? withoutFileNote(text) : text} />}
+                    <CommentFiles text={text} files={files} />
                   </div>
                 );
               })}

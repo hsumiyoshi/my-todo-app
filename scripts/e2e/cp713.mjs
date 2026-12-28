@@ -47,7 +47,7 @@ const drawPng = (label) =>
 
 // 1. 画面のコピーを貼り付ける: 写真の札が出て、本文と一緒に送れる
 check("the comment box has a photo button", (await box.getByRole("button", { name: /写真/ }).count()) >= 1);
-check("the placeholder says images can be pasted", ((await box.locator("textarea").getAttribute("placeholder")) ?? "").includes("画像は貼り付けで添える"));
+check("the placeholder says images can be pasted", ((await box.locator("textarea").getAttribute("placeholder")) ?? "").includes("画像・ファイルは貼り付けで添える"));
 const pasted = await drawPng("paste");
 await box.locator("textarea").focus();
 await box.locator("textarea").evaluate(async (el, dataUrl) => {
@@ -70,7 +70,7 @@ check("the box is cleared after sending", (await box.locator("textarea").inputVa
 
 // 2. 写真のボタンで選ぶ。文が空でも、写真だけで送れる
 const png2 = Buffer.from((await drawPng("button")).split(",")[1], "base64");
-await box.locator('input[type="file"]').setInputFiles([{ name: "button.png", mimeType: "image/png", buffer: png2 }]);
+await box.locator('input[type="file"][accept="image/*"]').setInputFiles([{ name: "button.png", mimeType: "image/png", buffer: png2 }]);
 await box.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
 const send = box.getByRole("button", { name: "送る", exact: true });
 check("a photo alone enables the send button", await send.isEnabled());

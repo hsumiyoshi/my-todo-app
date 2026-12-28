@@ -308,6 +308,21 @@ CREATE TABLE IF NOT EXISTS attachments (
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);
 
+-- タスクに添えたファイル(#1794)。PDF と文字のファイル。写真の表とは分ける(写真の枚数・番号・AI への渡し方が変わらないように)。
+-- 中身(data)は最後に置く。前の列だけを読めば、重い中身を読まずに済む(#457)
+CREATE TABLE IF NOT EXISTS task_files (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_files_task ON task_files(task_id);
+
 -- 画面の行き来の記録(#359)。画面の道・時刻・滞在の長さ・端末の別だけで、タスクの中身は入れない(lib/pageLog.ts)
 CREATE TABLE IF NOT EXISTS page_views (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

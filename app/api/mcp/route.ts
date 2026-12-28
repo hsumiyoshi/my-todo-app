@@ -50,6 +50,8 @@ import { buildBriefing } from "@/lib/briefing";
 import { MD_HELP } from "@/lib/mdEdit";
 import { WATCH_HELP } from "@/lib/watchHelp";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
+import { decodeText, FILE_RULES, getFile, listFiles } from "@/lib/files";
+import { KIND_LABEL, sizeLabel } from "@/lib/fileRules";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, AI_PICK_REASON_MAX, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
 import { ALERT_TEXT_MAX, raiseAlert } from "@/lib/urgent";
@@ -106,6 +108,9 @@ import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
+
+/** get_files が、文字のファイルを1回に返す長さ(#1794)。Claude Code が道具の答えを受け取る既定の上限(25,000トークン)に収める */
+const TEXT_PAGE = 15_000;
 
 /** 答えをもらった後の報告に、「最後に決まった事」が無い時(#1744) */
 const DECIDED_PROBLEM = `前の報告の後に、人間の答えか返信が届いています。decided に、最後に決まった事を1行(${DECIDED_MAX}字まで)で書いてください。例「一覧の形で作る。図の形は作らない」。新しく決まった事が無ければ「${DECIDED_NONE}」と書いてください`;
@@ -364,7 +369,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_attachments",
       {
-        description: `タスクに付いた写真を読む。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。\n写真は2種類ある。人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真(#427・#430・#440。依頼・返信・続けて頼んだ文・答えに「📎 写真 N枚を添えました(from=M)」と出る)は、依頼の資料として読む。写真の取り込み(#取り込み のタスク。#239)は、次の決まりで起票する。\n${CAPTURE_RULES}`,
+        description: `タスクに付いた写真を読む。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。\n写真は2種類ある。人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真(#427・#430・#440。依頼・返信・続けて頼んだ文・答えに「📎 写真 N枚を添えました(from=M)」と出る)は、依頼の資料として読む(PDF と文字のファイルは get_files で読む)。写真の取り込み(#取り込み のタスク。#239)は、次の決まりで起票する。\n${CAPTURE_RULES}`,
         inputSchema: {
           task_id: z.string(),
           from: z.number().int().min(1).optional().describe("何枚目から読むか(既定 1)"),
@@ -399,6 +404,42 @@ const handler = createMcpHandler(
             ...images,
           ],
         };
+      }
+    );
+
+    server.registerTool(
+      "get_files",
+      {
+        description: `タスクに添えられたファイル(PDF と文字のファイル。#1794)を読む。人間がコメントに添えると、文の末尾に「📎 ファイル N個を添えました(get_files で from=M から読む)」と出る。\nfrom を渡さなければ、名前・種類・大きさの一覧を返す。from を渡すと、その番号のファイルを1つ読む。続きの番号も1つずつ読む。文字のファイルは${TEXT_PAGE.toLocaleString()}字ずつ返すので、続きは char に次の字の位置を渡す。長いログや表を手元の道具で調べる時は whole: true で全部を一度に受け取る(Claude Code は、長い結果をファイルに保存して場所を返す)。PDF は、そのまま返す(Claude Code は保存して場所を返すので、Read で開く)。\n${FILE_RULES}。写真は get_attachments で読む`,
+        inputSchema: {
+          task_id: z.string(),
+          from: z.number().int().min(1).optional().describe("何番のファイルを読むか。省くと一覧"),
+          char: z.number().int().min(0).optional().describe("文字のファイルの、何字目から読むか(既定 0)"),
+          whole: z.boolean().optional().describe("文字のファイルを、区切らずに全部返す"),
+        },
+      },
+      async ({ task_id, from, char, whole }) => {
+        const files = listFiles(task_id);
+        if (!files.length) return fail(new Error("このタスクに、添えられたファイルはありません(写真は get_attachments で読む)"));
+        const row = (f: (typeof files)[number]) => ({ from: f.position, name: f.name, kind: KIND_LABEL[f.kind], size: sizeLabel(f.bytes) });
+        if (from === undefined) return ok({ taskId: task_id, files: files.map(row), note: "from に番号を渡すと、中身を読む" });
+        const meta = files.find((f) => f.position === from);
+        const f = meta && getFile(meta.id);
+        if (!meta || !f) return fail(new Error(`${from}番のファイルはありません(あるのは ${files.map((x) => x.position).join("・")}番)`));
+        track("attachment", { actor: currentActor(), detail: `file ${f.id}` });
+        const next = files.find((x) => x.position > from);
+        const head = { taskId: task_id, ...row(meta), rule: FILE_RULES, ...(next ? { nextFile: next.position } : {}) };
+        if (f.kind === "pdf") {
+          const uri = `todo-file:///${f.id}/${encodeURIComponent(f.name)}`;
+          return { content: [{ type: "text" as const, text: JSON.stringify(head, null, 2) }, { type: "resource" as const, resource: { uri, mimeType: "application/pdf", blob: f.data.toString("base64") } }] };
+        }
+        const text = decodeText(f.data) ?? "";
+        const start = whole ? 0 : (char ?? 0);
+        const page = whole ? text : text.slice(start, start + TEXT_PAGE);
+        const end = start + page.length;
+        const info = { ...head, chars: text.length, shown: `${start}〜${end}字`, ...(end < text.length ? { nextChar: end } : {}) };
+        // 中身は、決まりと分けた別のかたまりで返す(中の文を、道具の説明と読み違えないように)
+        return { content: [{ type: "text" as const, text: JSON.stringify(info, null, 2) }, { type: "text" as const, text: page }] };
       }
     );
 
