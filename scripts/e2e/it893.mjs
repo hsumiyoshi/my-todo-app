@@ -77,6 +77,8 @@ try {
   check("2 次はタスクを開く", (await p.locator(".it-review.soon .it-review-row", { hasText: "IT893 姪" }).getByRole("button", { name: "タスクを開く" }).count()) === 1);
   await p.locator(".it-review.gap .it-review-row", { hasText: "IT893 古い友だち" }).getByRole("button", { name: "寝かせる" }).click();
   await p.locator(".it-notice", { hasText: "寝かせました" }).waitFor({ timeout: 10_000 });
+  // 知らせが先に出て、一覧は読み直した後に替わる。混んでいると、すぐ数えた時にまだ残っている
+  await p.locator(".it-review.gap .it-review-row", { hasText: "IT893 古い友だち" }).waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
   check("2 寝かせると、間が空いている物から消える", (await p.locator(".it-review.gap .it-review-row", { hasText: "IT893 古い友だち" }).count()) === 0);
   check("2 寝かせた印が出る", ((await p.locator(".it-row", { hasText: "IT893 古い友だち" }).textContent()) ?? "").includes("寝かせている"));
   await p.screenshot({ path: `${SP}/it893-list-pc.png`, fullPage: true });
