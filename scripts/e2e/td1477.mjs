@@ -46,7 +46,8 @@ try {
   await group.first().waitFor({ timeout: 15_000 });
   // 0. 今日の3つのカードは無い。目標は残る
   check("0. 今日の3つのカード・これでいくは無い", (await p.locator(".today-three .three-list, .three-row").count()) === 0 && (await p.getByRole("button", { name: "これでいく" }).count()) === 0);
-  if (theme) check("0. 目標のカードは残る", ((await p.locator(".goals-card").textContent()) ?? "").includes("TD1477 提案を出し切る"));
+  // 目標は、今日やるとは別に読む。届くまで待つ
+  if (theme) check("0. 目標のカードは残る", await p.locator(".goals-card", { hasText: "TD1477 提案を出し切る" }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
   check("0. 旗の無い日は、今日やるに一言の案内", /行の ⚑ を押すと|まだ決めていません。下の候補から選べます/.test((await group.textContent()) ?? "")); // 候補(#1781)がある時は、候補から選べると書く
 
   // 1. 一覧の行の旗を押すと、一番上の「今日やる」に上がる。下の欄からは消える
