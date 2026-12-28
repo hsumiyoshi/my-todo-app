@@ -2,6 +2,7 @@ import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { tasks } from "./schema";
+import { isAutoMark } from "./dailyMarkRules";
 import { getChildren, toApi, ValidationError, type Task } from "./tasks";
 import { PREP_TAG, requestPrep } from "./prep";
 import { categoryOf } from "./frameRules";
@@ -11,7 +12,7 @@ import { prepState, sortToday, TODAY_NOTE_MAX, TODAY_STATUS_MAX, todayKey, type 
 /**
  * 今日やる(#1477)の読み書き。決まりは lib/todayMarkRules.ts。
  * - 旗は tasks.today_on(その日)・today_at(付けた時刻)、番号は today_no に持つ。前の日の旗は、読む時に無い物として扱う
- * - 付け外しは人間だけ。タスクの更新に数えない(更新日時も履歴も動かさない)。停滞の数え方やAIへの知らせを動かさないため(ピン留め #705 と同じ)
+ * - 付け外しは人間だけ(毎日の物にだけ、アプリが自動で立てる。#1783。lib/dailyMark.ts)。タスクの更新に数えない(更新日時も履歴も動かさない)。停滞の数え方やAIへの知らせを動かさないため(ピン留め #705 と同じ)
  * - 済んだ物の旗は残す(今日やるの「何件済んだか」に数える)。済んだ物・Archive には、新しく旗を付けられない
  */
 
@@ -43,7 +44,7 @@ function dropNo(day: string, no: number) {
 
 /**
  * 旗を付ける・外す。付け直しても、最初に付けた時刻と番号のまま(並びが動かない)。
- * 外すと番号も外し、後ろの番号を詰める
+ * 外すと番号も外し、後ろの番号を詰める。外した日は、毎日の物でも自動で立て直さない(#1783)
  */
 export function setToday(id: string, on: boolean, actor: Actor, now = new Date()): Task | null {
   humanOnly(actor);
@@ -54,15 +55,15 @@ export function setToday(id: string, on: boolean, actor: Actor, now = new Date()
     if (!row) return null;
     const onToday = row.todayOn === day;
     if (on) {
-      if (onToday) return toApi(row);
+      if (onToday && !isAutoMark(row)) return toApi(row);
       if (TODAY_CLOSED_STATUSES.includes(row.status)) throw new ValidationError("済んだ・Archive のタスクには、今日やるの旗を付けられません");
-      const set = { todayOn: day, todayAt: now.toISOString(), todayNo: null };
+      const set = { todayOn: day, todayAt: now.toISOString(), todayNo: null, todayBy: "human" };
       db.update(tasks).set(set).where(eq(tasks.id, id)).run();
       return toApi({ ...row, ...set });
     }
     if (!row.todayOn) return toApi(row);
     if (onToday && row.todayNo) dropNo(day, row.todayNo);
-    const set = { todayOn: null, todayAt: null, todayNo: null };
+    const set = { todayOn: null, todayAt: null, todayNo: null, todayBy: null, todayAuto: day };
     db.update(tasks).set(set).where(eq(tasks.id, id)).run();
     return toApi({ ...row, ...set });
   });
@@ -85,9 +86,10 @@ export function toggleTodayNo(id: string, actor: Actor, now = new Date()): Task 
       db.update(tasks).set({ todayNo: null }).where(eq(tasks.id, id)).run();
       return toApi({ ...row, todayNo: null });
     }
-    const todayNo = maxNo(day) + 1;
-    db.update(tasks).set({ todayNo }).where(eq(tasks.id, id)).run();
-    return toApi({ ...row, todayNo });
+    // 番号を付けた毎日の物は、人間が選んだ物になる(#1783)
+    const set = { todayNo: maxNo(day) + 1, todayBy: "human" };
+    db.update(tasks).set(set).where(eq(tasks.id, id)).run();
+    return toApi({ ...row, ...set });
   });
 }
 

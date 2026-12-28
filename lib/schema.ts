@@ -63,6 +63,10 @@ export const tasks = sqliteTable("tasks", {
   todayOn: text("today_on"),
   todayAt: text("today_at"),
   todayNo: integer("today_no"),
+  /** 旗を付けた者(#1783)。auto は、毎日の物に自動で立てた旗。人間が付けた旗は human(前からの旗は空) */
+  todayBy: text("today_by"),
+  /** 自動で旗を立てた日か、人間が旗を外した日(#1783)。その日は、自動で立てない(lib/dailyMark.ts) */
+  todayAuto: text("today_auto"),
   /** 今日やりたい事(#1478)。今日やるの物に人間が書く一言。旗の日だけ効く(前の日の物は読む時に無い物として扱う) */
   todayNote: text("today_note"),
   /**

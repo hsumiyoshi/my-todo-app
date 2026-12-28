@@ -14,6 +14,7 @@ import { openPrerequisiteMap, waitingCountMap } from "../deps";
 import { asideItems } from "../aside";
 import { isWaitingOn } from "../place";
 import { ownerOf } from "../chief/bottleneck";
+import { isAutoMark } from "../dailyMarkRules";
 import { isTodayOn, todayKey, todayNoOf } from "../todayMarkRules";
 import { planAddDays } from "../monthPlan";
 import { EVENING_CANDIDATES } from "./rules";
@@ -28,8 +29,10 @@ export interface PoolTask {
   waits: "question" | "report" | null;
   /** 後ろで待つ、開いているタスクの数 */
   behind: number;
-  /** 今日やる(#1477)の旗が付いている */
+  /** 今日やる(#1477)の旗を、人間が付けた */
   today: boolean;
+  /** 毎日の物(#1783)。アプリが自動で旗を立てた。読むだけの物が多いので、手を動かす物の下に置く */
+  daily: boolean;
 }
 
 export const waitsOf = (t: Pick<Task, "status" | "reportedAt">): "question" | "report" | null =>
@@ -40,6 +43,7 @@ export const humanTurn = (t: Task, replying: Set<string>): boolean => !INACTIVE.
 
 /** 並べる目安の点。秘書の回が動かせない夜は、この順に出す */
 function scoreOf(p: Omit<PoolTask, "score">, today: string): number {
+  if (p.daily) return 0;
   const t = p.task;
   const by = (d: string | null, days: number) => !!d && d <= planAddDays(today, days);
   let n = 0;
@@ -104,7 +108,7 @@ export function eveningPool(now = new Date()): EveningPool {
       continue;
     }
     if (!waits && parents.has(task.id)) continue;
-    const p = { task, waits, behind: behind.get(task.id) ?? 0, today: isTodayOn(task, key) };
+    const p = { task, waits, behind: behind.get(task.id) ?? 0, today: isTodayOn(task, key) && !isAutoMark(task), daily: isTodayOn(task, key) && isAutoMark(task) };
     ready.push({ ...p, score: scoreOf(p, today) });
   }
   const no = (p: PoolTask) => todayNoOf(p.task, key) ?? 99;

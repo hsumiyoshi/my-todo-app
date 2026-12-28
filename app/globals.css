@@ -19464,6 +19464,11 @@ span.three-title {
   border-color: var(--warning);
   background: color-mix(in srgb, var(--warning) 14%, var(--surface));
 }
+/* 自動で立てた旗(#1783)。色を塗らず、点線の輪郭にする */
+.today-flag.on.auto {
+  border-style: dashed;
+  background: var(--surface);
+}
 .today-flag.labeled {
   height: auto;
   padding: 3px 9px;
@@ -19588,6 +19593,50 @@ span.three-title {
   .today-no {
     width: 40px;
     height: 40px;
+  }
+}
+/* 毎日の物(#1783)。人間が付けた物の下に、線で分けて出す */
+.today-daily {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+}
+.today-daily-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+}
+.today-daily-title {
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.today-daily-open {
+  margin-left: auto;
+}
+.today-daily-choose {
+  display: grid;
+  flex-basis: 100%;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.today-daily-choose p {
+  margin: 0;
+}
+.today-daily-choose label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+  .today-daily-choose label {
+    min-height: 44px;
   }
 }
 .today-row-main {

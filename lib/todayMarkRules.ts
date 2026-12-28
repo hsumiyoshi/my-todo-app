@@ -1,3 +1,4 @@
+import { isAutoMark } from "./dailyMarkRules";
 import { dayOf } from "./todayThree";
 
 /**
@@ -7,6 +8,7 @@ import { dayOf } from "./todayThree";
  * - 旗を付けた物は、一覧の一番上の「今日やる」に上がる
  * - 上がった物の丸を押すと、押した順に 1, 2, 3… が付く。もう一度押すと外れ、後ろの番号が1つずつ詰まる
  * - 旗と番号は、その日だけ。朝4時に新しい日になると、全部外れる(dayOf と同じ区切り)。予定日は変えない
+ * - 毎日の物(#1783)には、朝、アプリが自動で立てる。番号は付けず、人間が付けた物の下に並べる(lib/dailyMarkRules.ts)
  * - 付け外しは人間だけ。AI は読むだけ(#1478 の準備の順に使う)
  * 読み書きは lib/todayMark.ts
  */
@@ -25,6 +27,8 @@ export interface TodayFields {
   todayOn?: string | null;
   todayNo?: number | null;
   todayAt?: string | null;
+  /** 旗を付けた者(#1783)。auto は、毎日の物に自動で立てた旗 */
+  todayBy?: string | null;
 }
 
 /** その日の旗が付いているか。前の日の旗は、付いていない物として扱う(朝に外す処理を持たない) */
@@ -39,7 +43,8 @@ export function todayNoOf(t: TodayFields, day: string): number | null {
 
 /**
  * 今日やるの並び。番号の付いた物を番号の順に先に、番号の無い物はその下に、旗を付けた順で。
- * 優先度と今の詰まりは、この並びに効かない(人間が付けた順だけ)
+ * 優先度と今の詰まりは、この並びに効かない(人間が付けた順だけ)。
+ * 自動で立てた毎日の物(#1783)は、いちばん下。読むだけの物が、手を動かす物より上に来ないようにする
  */
 export function sortToday<T extends TodayFields & { seq?: number | null }>(list: T[], day: string): T[] {
   return [...list].sort((a, b) => {
@@ -48,6 +53,7 @@ export function sortToday<T extends TodayFields & { seq?: number | null }>(list:
     if (na !== null && nb !== null) return na - nb;
     if (na !== null) return -1;
     if (nb !== null) return 1;
+    if (isAutoMark(a) !== isAutoMark(b)) return isAutoMark(a) ? 1 : -1;
     const ta = a.todayAt ?? "";
     const tb = b.todayAt ?? "";
     if (ta !== tb) return ta < tb ? -1 : 1;
@@ -216,12 +222,13 @@ export const PREP_STATE_LABEL: Record<PrepState, string> = {
 
 /**
  * 分野(テーマ)ごとの今日やるの数(#1483)。済んだ物も数え、済みの数を添える。分野の決まらない物は数えない。
- * 目標の欄が「今日 2件」「今日やるに無し」を出すのに使う
+ * 目標の欄が「今日 2件」「今日やるに無し」を出すのに使う。自動で立てた毎日の物(#1783)は数えない
+ * (読む物だけの日に、目標に手を付けたように見えるため)
  */
-export function themeCounts(list: { todayTheme?: string | null; status: string }[]): Record<string, { total: number; done: number }> {
+export function themeCounts(list: { todayTheme?: string | null; status: string; todayBy?: string | null }[]): Record<string, { total: number; done: number }> {
   const out: Record<string, { total: number; done: number }> = {};
   for (const t of list) {
-    if (!t.todayTheme) continue;
+    if (!t.todayTheme || isAutoMark(t)) continue;
     const c = (out[t.todayTheme] ??= { total: 0, done: 0 });
     c.total++;
     if (t.status === "done") c.done++;

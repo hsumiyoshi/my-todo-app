@@ -92,6 +92,7 @@ function section(p: PoolTask, day: string, planOf: Map<string, string>, now: Dat
       t.estimateMin ? `見積 ${t.estimateMin}分` : "",
       p.behind ? `後ろで${p.behind}件が待つ` : "",
       p.today ? "人間が「今日やる」の旗を付けた" : "",
+      p.daily ? "毎日の物(手を動かす物の後に置く)" : "",
     ]
       .filter(Boolean)
       .join(" / "),

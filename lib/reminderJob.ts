@@ -14,6 +14,7 @@ import { backupStaleLine } from "./backupWatch";
 import { omiSyncStaleLine, syncOmi, type SyncResult } from "./voice/omiApi";
 import { kickHourly } from "./clone/run";
 import { runChiefHourly } from "./chief/hourly";
+import { raiseDailyMarks } from "./dailyMark";
 import { stallDigestLine } from "./chief/stallReport";
 import { postGrowthLines } from "./clone/growth";
 
@@ -127,6 +128,8 @@ export interface ReminderJobResult {
  */
 export async function runReminderJob(): Promise<ReminderJobResult> {
   const promoted = promoteScheduled();
+  // 毎日の物に、今日やるの旗を立てる(#1783)
+  raiseDailyMarks();
   releaseStaleAssignments();
   // 取り込みと作ったタスクが片付いて30日たった写真を消す(#239)
   purgeCapturePhotos();

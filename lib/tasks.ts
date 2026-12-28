@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { holidayName } from "./holidays";
+import { raiseDailyMarks } from "./dailyMark";
 import { DOW_RECUR, NTH_RECUR, nextCalendarDay, onCalendarDay, RECUR_PATTERN } from "./recur";
 import { and, asc, desc, eq, gt, inArray, lt, lte, isNotNull, isNull, like, ne, notInArray, notLike, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -1455,10 +1456,12 @@ export function createTask(
     steps: stepsColumn(input.steps),
     // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)
     pinnedAt: null,
-    // 今日やる(#1477)も、起票では付けない(人間が一覧と詳細から付ける)
+    // 今日やる(#1477)も、起票では付けない(人間が一覧と詳細から付ける)。毎日の物だけは、下で自動で立てる(#1783)
     todayOn: null,
     todayAt: null,
     todayNo: null,
+    todayBy: null,
+    todayAuto: null,
     todayNote: null,
     todayStatus: null,
     todayStatusAt: null,
@@ -1470,6 +1473,7 @@ export function createTask(
   };
   if ("waitingFor" in plan.changes) row.waitingFor = null;
   db.insert(tasks).values(row).run();
+  Object.assign(row, raiseDailyMarks(new Date(), row.id).get(row.id));
   logActivity(row.id, actor, "create", opts.clientId ? { title: row.title, clientId: opts.clientId } : { title: row.title });
   // AI が人間の担当のタスクを足した記録(#1227)。AI の担当は AI 自身の仕事なので残さない
   if (row.assigneeType !== "ai") recordAiChange({ kind: "task_add", actor, taskId: row.id, seq: row.seq, title: row.title, after: taskAddFields(row) });

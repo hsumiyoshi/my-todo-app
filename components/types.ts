@@ -60,6 +60,8 @@ export interface ApiTask {
   todayOn?: string | null;
   todayAt?: string | null;
   todayNo?: number | null;
+  /** 旗を付けた者(#1783)。auto は、毎日の物に自動で立てた旗 */
+  todayBy?: string | null;
   /** 今日やりたい事(#1478)。旗の日だけ効く */
   todayNote?: string | null;
   /** 今日の現況(#1531)。今どこまで進んだかの1行と、書いた人・時刻。旗の日に、その日に書いた物だけ効く */
