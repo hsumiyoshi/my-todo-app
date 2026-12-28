@@ -3,6 +3,7 @@ import { anonymousWriteError, authenticateApi } from "@/lib/auth";
 import { parseQuickInput } from "@/lib/quickparse";
 import { getAiAliases } from "@/lib/aliases";
 import { withBlockedBy, withWaiting } from "@/lib/deps";
+import { withWaitDays } from "@/lib/todayCands";
 import { maskNight } from "@/lib/night";
 import { addAttachments, attachmentNote, typedImages } from "@/lib/attachments";
 import { readPhotoForm } from "@/lib/photoForm";
@@ -48,7 +49,8 @@ export async function GET(req: NextRequest) {
   };
   // 終わっていない前提がある物には、その番号を添える(一覧の「前提待ち #22」)。
   // ほかを待たせている物には、その件数を添える(「タスク一覧」のやる順。#644)
-  const all = withWaiting(withBlockedBy(listTasks(filters)));
+  // 相手を待っている物には、待っている日数を添える(#1781)
+  const all = withWaitDays(withWaiting(withBlockedBy(listTasks(filters))));
   // 夜の間に来た質問の文は、人間の一覧の行に出さない(#1748)
   const list = actor === "human" ? maskNight(all) : all;
   // タイムラインの日・週・月には、繰り返しのまだ作られていない先の回も添える(#473。点線で出す)

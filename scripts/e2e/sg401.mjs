@@ -47,6 +47,8 @@ const errors = [];
 p.on("pageerror", (e) => errors.push(String(e)));
 
 // ホライズンに、おすすめをその場で答えられる形で出す(#434)。3件から先はたたむ
+// #1781: ふだんは1行。このテストは開いた中身を見るので、開いた事にしておく(1行の形は hf1597 が見る)
+await ctx.addInitScript(() => { try { localStorage.setItem("todo:home-fold:suggest", "1"); } catch { /* 覚えられない時は、そのまま */ } });
 await p.goto(`${B}/`);
 const panel = p.locator(".suggest-panel");
 await panel.locator(".suggest-item").first().waitFor({ timeout: 10_000 });

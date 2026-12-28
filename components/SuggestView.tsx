@@ -170,13 +170,13 @@ export default function SuggestView() {
  * ホライズンと、今日の始めの「全体を見渡す」に出すおすすめ(#434)。答え待ちがある時だけ出し、その場で答えられる。
  * shown を渡すと、その件数から先はたたんでおく(ホライズンで、今日の一覧を下へ押しやらない)
  */
-export function SuggestPanel({ shown, onAnswered, phoneFold = false }: { shown?: number; onAnswered?: () => void; phoneFold?: boolean }) {
+export function SuggestPanel({ shown, onAnswered, fold = false }: { shown?: number; onAnswered?: () => void; fold?: boolean }) {
   const { items, busy, answer } = useSuggestions(onAnswered);
   const [all, setAll] = useState(false);
-  // スマホのホライズンでは、1行にたたむ(#1597 の案A。決まりは lib/homeFold.ts)。今日の始めの画面(phoneFold なし)は前のまま
+  // ホライズンでは、1行にたたむ(#1597 の案A・#1781。決まりは lib/homeFold.ts)。今日の始めの画面(fold なし)は前のまま
   const homeFold = useHomeFold("suggest");
   if (!items || items.length === 0) return null;
-  if (phoneFold && homeFold.folded)
+  if (fold && homeFold.folded)
     return (
       <section className="suggest-panel folded" aria-label="AIのおすすめ">
         <button type="button" className="suggest-panel-fold" aria-expanded={false} onClick={homeFold.toggle}>
@@ -194,7 +194,7 @@ export function SuggestPanel({ shown, onAnswered, phoneFold = false }: { shown?:
     <section className="suggest-panel" aria-label="AIのおすすめ">
       <h2 className="suggest-panel-title">
         AIのおすすめ<span className="nav-count">{items.length}</span>
-        {phoneFold && homeFold.phone && (
+        {fold && (
           /* 「ほかN件を見る」を開いた後の「たたむ」(3件に戻す)と取り違えないよう、文を分ける */
           <button type="button" className="link-btn suggest-panel-unfold" aria-expanded={true} onClick={homeFold.toggle}>
             1行にする

@@ -57,13 +57,16 @@ export function setToday(id: string, on: boolean, actor: Actor, now = new Date()
     if (on) {
       if (onToday && !isAutoMark(row)) return toApi(row);
       if (TODAY_CLOSED_STATUSES.includes(row.status)) throw new ValidationError("済んだ・Archive のタスクには、今日やるの旗を付けられません");
-      const set = { todayOn: day, todayAt: now.toISOString(), todayNo: null, todayBy: "human" };
+      // 前の日の旗は覚えておく。押し間違えて外した時に、候補(#1781)の「前に決めて、残った物」へ戻せるように
+      const todayPrev = row.todayOn && row.todayOn < day && !isAutoMark(row) ? row.todayOn : row.todayPrev;
+      const set = { todayOn: day, todayAt: now.toISOString(), todayNo: null, todayBy: "human", todayPrev };
       db.update(tasks).set(set).where(eq(tasks.id, id)).run();
       return toApi({ ...row, ...set });
     }
     if (!row.todayOn) return toApi(row);
     if (onToday && row.todayNo) dropNo(day, row.todayNo);
-    const set = { todayOn: null, todayAt: null, todayNo: null, todayBy: null, todayAuto: day };
+    const back = onToday && !isAutoMark(row) ? row.todayPrev : null;
+    const set = { todayOn: back, todayAt: null, todayNo: null, todayBy: back ? "human" : null, todayAuto: day, todayPrev: null };
     db.update(tasks).set(set).where(eq(tasks.id, id)).run();
     return toApi({ ...row, ...set });
   });
@@ -90,6 +93,20 @@ export function toggleTodayNo(id: string, actor: Actor, now = new Date()): Task 
     const set = { todayNo: maxNo(day) + 1, todayBy: "human" };
     db.update(tasks).set(set).where(eq(tasks.id, id)).run();
     return toApi({ ...row, ...set });
+  });
+}
+
+/**
+ * 候補(#1781)から今日やるに入れる。旗を付け、決めた物に番号が付いていれば、続きの番号も付ける。
+ * 番号の無い物が残っている日は、旗だけにする(番号を付けると、先に決めた物より上に出てしまう)
+ */
+export function pickToday(id: string, actor: Actor, now = new Date()): Task | null {
+  humanOnly(actor);
+  return getDb().transaction(() => {
+    const task = setToday(id, true, actor, now);
+    if (!task || task.todayNo) return task;
+    const loose = todayTasks(now).some((t) => t.id !== id && !isAutoMark(t) && t.status !== "done" && !t.todayNo);
+    return loose ? task : toggleTodayNo(id, actor, now);
   });
 }
 

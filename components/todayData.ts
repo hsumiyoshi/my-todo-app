@@ -7,6 +7,7 @@ import { usePolling } from "./usePolling";
 import type { ApiTask } from "./types";
 import { todayKey } from "@/lib/todayMarkRules";
 import type { DailySeries } from "@/lib/dailyMarkRules";
+import type { TodayCands } from "@/lib/todayCandRules";
 
 /**
  * 今日やる(#1477)の読み込み。ホームの今日やる・目標の欄(#1483)・タイムラインの番号の丸が使う。
@@ -33,7 +34,7 @@ export interface TodayTheme {
 /** その日の今日やる(済んだ物を含む)。旗や番号を変えた合図(REFRESH_EVENT)で読み直す */
 export function useToday(active = true) {
   const day = useTodayKey();
-  const [data, setData] = useState<{ date: string; tasks: ApiTask[]; themes?: TodayTheme[]; daily?: DailySeries[] } | null>(null);
+  const [data, setData] = useState<{ date: string; tasks: ApiTask[]; themes?: TodayTheme[]; daily?: DailySeries[]; cands?: TodayCands | null } | null>(null);
   const load = useCallback(async () => {
     if (!active) return;
     try {
@@ -50,11 +51,11 @@ export function useToday(active = true) {
   }, [load, day]);
   usePolling(load, 60_000);
   // 日はサーバーが返した物を使う(画面の時計が朝4時を跨いだら、上の effect が読み直す)
-  return { day: data?.date ?? day, tasks: data?.tasks ?? null, themes: data?.themes ?? [], daily: data?.daily ?? [], reload: load };
+  return { day: data?.date ?? day, tasks: data?.tasks ?? null, themes: data?.themes ?? [], daily: data?.daily ?? [], cands: data?.cands ?? null, reload: load };
 }
 
-/** 今日やるの口へ送る。失敗はトーストで知らせ、成功したら一覧を読み直す合図を出す */
-export async function sendToday(url: string, init: RequestInit): Promise<ApiTask | null> {
+/** 今日やるの口へ送る。失敗はトーストで知らせて null を返し、成功したら一覧を読み直す合図を出す */
+async function post(url: string, init: RequestInit): Promise<{ task?: ApiTask } | null> {
   try {
     const r = await fetchWithTimeout(url, { ...init, headers: { "content-type": "application/json" } });
     const body = (await r.json().catch(() => null)) as { task?: ApiTask; error?: string } | null;
@@ -63,13 +64,21 @@ export async function sendToday(url: string, init: RequestInit): Promise<ApiTask
       return null;
     }
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-    return body?.task ?? null;
+    return body ?? {};
   } catch {
     showToast({ text: "つながらないため、今日やるを変えられませんでした。つながってから、もう一度押してください", tone: "error" });
     return null;
   }
 }
 
+/** 送って、変わったタスクを返す。失敗した時と、タスクを返さない口では null */
+export const sendToday = async (url: string, init: RequestInit): Promise<ApiTask | null> => (await post(url, init))?.task ?? null;
+
+const act = async (body: object): Promise<boolean> => (await post("/api/today", { method: "POST", body: JSON.stringify(body) })) !== null;
+/** 候補(#1781)を今日やるに入れる */
+export const pickToday = (id: string) => act({ pick: { id } });
+/** 候補をきょうは出さない・戻す */
+export const skipToday = (id: string, on: boolean) => act({ skip: { id, on } });
 /** 毎日の物(#1783)に、自動で旗を立てるかを、名前ごとに変える */
 export const setDaily = (name: string, on: boolean) => sendToday("/api/today", { method: "POST", body: JSON.stringify({ daily: { name, on } }) });
 /** 旗を付ける・外す */

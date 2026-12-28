@@ -74,10 +74,10 @@ try {
   // 4. 今日やるの行にテーマの札
   const chip = ((await p.locator(".today-row", { hasText: t.title }).locator(".today-theme").textContent()) ?? "").trim();
   check("4. 今日やるの行に、テーマの名前の札", chip === hit.name, `${chip} / ${hit.name}`);
-  // 5. 目標の欄は今日やるより上にあり、見出しが目に入る大きさ
+  // 5. 目標の欄は今日やるのすぐ下(#1781 で並びを入れ替えた)にあり、見出しが目に入る大きさ
   const gBox = await card.boundingBox();
   const tBox = await p.locator(".today-group").boundingBox();
-  check("5. 目標の欄は今日やるの上", !!gBox && !!tBox && gBox.y < tBox.y);
+  check("5. 目標の欄は今日やるの下", !!gBox && !!tBox && gBox.y >= tBox.y + tBox.height - 1);
   await p.screenshot({ path: `${SP}/gl1483-home.png`, fullPage: false });
 
   // 8. 走っている計画は、そのテーマの行の下に入る(D)。前の別の欄は無い

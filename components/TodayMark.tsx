@@ -8,6 +8,7 @@ import { actorInfo, type ApiTask, type TodayPrep } from "./types";
 import { useSecretaryName } from "./secretaryName";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { useThree } from "./TodayThree";
+import CandBox from "./CandBox";
 import { markToday, pressTodayNo, sendToday as send, setDaily, useToday, useTodayKey } from "./todayData";
 import { holdRowUnderFinger } from "./holdRow";
 
@@ -34,6 +35,7 @@ import { isAutoMark, type DailySeries } from "@/lib/dailyMarkRules";
  * 今日やる(#1477)の画面の部品。決まりは lib/todayMarkRules.ts。
  * - 旗(⚑): ホームとタスク一覧の各行・タスクの窓の上の段。押すと、ホームの一番上の「今日やる」に上がる
  * - 番号の丸: 今日やるの行。押した順に 1, 2, 3…。番号の付いた丸を押すと外れ、後ろが詰まる
+ * - 候補(#1781): アプリが気づいた物。人間が付けた物のすぐ下に、点線の枠で3件まで出す(components/CandBox.tsx)
  * - 毎日の物(#1783): アプリが自動で旗を立てた物。人間が付けた物の下に分けて出し、件数・見積・上の1行には数えない
  * - ほかの画面の上の1行: 「今日やる 2/5 済み ・ 次: …」(今日の3つの1行を置き換えた)
  */
@@ -123,7 +125,7 @@ const timeOf = (t: ApiTask, day: string) => {
  * others: ホームの一覧(ほかの予定の時間枠を、空きから引くのに使う)
  */
 export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null; /** 今夜の順番を出している間は、1行にたたむ(#1759) */ quiet?: boolean }) {
-  const { day, tasks: all, themes, daily: series } = useToday();
+  const { day, tasks: all, themes, daily: series, cands } = useToday();
   const themeName = (id: string | null | undefined) => (id ? themes.find((x) => x.id === id)?.name ?? null : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hideDone, setHideDone] = useHideDone();
@@ -155,7 +157,9 @@ export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null
       {choosing ? "閉じる" : "毎日の物を選ぶ"}
     </button>
   );
-  if (all.length === 0) {
+  // 候補(#1781)。夜に1行へたたんだ物を開いた時は出さない(夜は「今夜の順番」が選ぶ)
+  const box = !quiet && cands && (cands.items.length > 0 || cands.answered.some((it) => it.canUndo)) ? <CandBox cands={cands} decided={leftOf(tasks)} /> : null;
+  if (all.length === 0 && !box) {
     return (
       <section className="today-group empty" aria-label="今日やる">
         <span className="today-group-title">今日やる</span>
@@ -232,7 +236,7 @@ export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null
       <div className="today-group-head">
         <span className="today-group-title">今日やる</span>
         <span className="today-group-count">
-          {tasks.length ? `${tasks.length}件${done > 0 ? `・${done}件済み` : ""}` : "行の ⚑ を押すと、ここに上がります"}
+          {tasks.length ? `${tasks.length}件${done > 0 ? `・${done}件済み` : ""}` : cands?.items.length ? "まだ決めていません。下の候補から選べます" : "行の ⚑ を押すと、ここに上がります"}
         </span>
         <span className="today-group-tools">
           {anyDone && (
@@ -259,9 +263,8 @@ export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null
         </p>
       )}
       {hideDone && done > 0 && open.length === 0 && <p className="today-group-hint">済んだ{done}件を隠しています。全部済みました</p>}
-      <ol className="today-group-rows">
-        {shownOf(tasks).map(row)}
-      </ol>
+      {tasks.length > 0 && <ol className="today-group-rows">{shownOf(tasks).map(row)}</ol>}
+      {box}
       {(daily.length > 0 || series.length > 0) && (
         <div className="today-daily">
           <p className="today-daily-head">
@@ -415,20 +418,23 @@ function TodayWish({ task, day }: { task: ApiTask; day: string }) {
           )}
         </p>
       )}
-      {!note && !isDone && (
-        <button
-          type="button"
-          className="link-btn today-wish-add"
-          onClick={() => {
-            setText("");
-            setEditing(true);
-          }}
-        >
-          ✎ 今日やりたい事
-        </button>
-      )}
-      {/* 今日の現況(#1531)。今どこまで進んだかの1行。人間・AI・秘書の誰でも書き、上書きする。今日やりたい事の下に出す */}
-      <TodayStatusLine task={task} day={day} />
+      {/* まだ書いていない時は、足すボタンを横に並べる。縦に積むと行が高くなり、下の候補が画面の外へ出る(#1781) */}
+      <div className="today-adds">
+        {!note && !isDone && (
+          <button
+            type="button"
+            className="link-btn today-wish-add"
+            onClick={() => {
+              setText("");
+              setEditing(true);
+            }}
+          >
+            ✎ 今日やりたい事
+          </button>
+        )}
+        {/* 今日の現況(#1531)。今どこまで進んだかの1行。人間・AI・秘書の誰でも書き、上書きする。今日やりたい事の下に出す */}
+        <TodayStatusLine task={task} day={day} />
+      </div>
       {prep && <PrepLine prep={prep} />}
     </>
   );

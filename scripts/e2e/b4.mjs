@@ -24,8 +24,8 @@ const d = await (await browser.newContext({ viewport: { width: 1280, height: 800
 await d.context().request.post(`${B}/api/login`, { data: { password: __E2E.password } });
 await d.goto(`${B}/`);
 await d.waitForTimeout(1200);
-// 5回目: Inbox の帯は「要対応」の1行にまとめた
-check("horizon has inbox in attention strip", (await d.locator(".attention-strip-item", { hasText: "Inbox" }).textContent()).includes(String(inbox.length)));
+// #1781: 「要対応」の行をやめた。Inbox の数は、左のメニューに出る
+check("horizon has no attention strip; the menu counts the inbox", (await d.locator(".attention-strip").count()) === 0 && (await d.locator('.sidebar a[href="/inbox"] .nav-count').textContent()) === String(inbox.length));
 const horizonIds = await d.locator(".horizon-group .task-id").allTextContents();
 // #203: Inbox もホームに出す(日付の無い物は「日付なし」の欄の、決めた物の後ろ)
 check("horizon shows inbox tasks", inbox.every((t) => horizonIds.includes(`#${t.seq}`)));

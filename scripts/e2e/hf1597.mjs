@@ -3,9 +3,10 @@ import { chromium } from "playwright-core";
 // 前は(390×844・作り物のデータ)、今週の目標のカードが 495px・AIのおすすめが 270px・日付の点検が 88px あり、
 // 今日やるは見出しだけ、タスクの一覧は2画面ほど下(1670px)だった。
 // 確かめる事:
-// - スマホ: 目標・AIのおすすめは1行のカード、日付の点検は要対応の行の数だけ。今日やるが最初の画面に丸ごと見える
+// #1781 で、今日やるを一番上に移し、日付の点検を1行の欄にし、AIのおすすめと日付の点検を PC でも1行にした。
+// - スマホ: 目標・AIのおすすめ・日付の点検は1行。今日やるが一番上で、最初の画面に丸ごと見える
 // - 押すと開き、「1行にする」で戻る。開け閉めは端末に覚える(読み直しても同じ)。日付で絞っている間は、点検の欄を開いておく
-// - PC は前のまま(いつも開く。「1行にする」を出さない)
+// - PC: 目標はいつも開く(「1行にする」を出さない)。AIのおすすめと日付の点検は1行
 // - AI 画面の目標のカードは、前からの鍵で開け閉めする(ホライズンの鍵に引きずられない)
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -119,14 +120,22 @@ try {
   const sugBox = await boxOf(m, ".suggest-panel.folded");
   check("1. AIのおすすめは1行(高さ 56px 以下)で、数が出る", !!sugBox && sugBox.height <= 56 && (await textOf(m, ".suggest-panel.folded")).includes("AIのおすすめ2"), JSON.stringify({ sugBox, t: await textOf(m, ".suggest-panel.folded") }));
   check("1. おすすめの札は出さない", (await count(m, ".suggest-panel .suggest-section, .suggest-panel .suggest-card")) === 0);
-  const chip = m.locator(".attention-strip .date-check-open");
-  check("1. 日付の点検の欄は出さず、要対応の行に数だけ出す", (await count(m, ".date-check")) === 0 && (await chip.count()) === 1);
-  const chipN = Number((await chip.locator("b").textContent()) ?? -1);
+  const line = m.locator(".date-check.folded");
+  const lineBox = await boxOf(m, ".date-check.folded");
+  check("1. 日付の点検も1行(高さ 56px 以下)で、中の札は出さない", (await line.count()) === 1 && !!lineBox && lineBox.height <= 56 && (await count(m, ".date-check-item")) === 0, JSON.stringify(lineBox));
+  check("1. 要対応・停滞の欄は出さない", (await count(m, ".attention-strip, .radar, .stall-card")) === 0);
+  const chipN = Number((await line.locator(".nav-count").textContent()) ?? -1);
   check("1. 数は、日付の抜けのあるタスクの数", chipN > 0, String(chipN));
   const todayDo = await boxOf(m, ".today-group");
-  check("1. 今日やるが、最初の画面に丸ごと見える(下のタブより上)", !!todayDo && todayDo.bottom <= fold, JSON.stringify({ todayDo, fold }));
+  // #1781 で、決めた物の下に候補が入った。決めた3件と、候補の1件目までは、送らずに見える
+  const lastMine = await m.locator(".today-group-rows .today-row").last().evaluate((el) => el.getBoundingClientRect().bottom);
+  const firstCand = await boxOf(m, ".cands .cand");
+  // 候補は、朝4時から20時までだけ出る
+  const candTime = await m.evaluate(() => new Date().getHours() >= 4 && new Date().getHours() < 20);
+  check("1. 決めた3件と、候補の1件目が、最初の画面に見える(下のタブより上)", (await count(m, ".today-group-rows .today-row")) === 3 && lastMine <= fold && (!candTime || (!!firstCand && firstCand.bottom <= fold)), JSON.stringify({ lastMine, firstCand, fold }));
+  check("1. 今日やるは、目標・AIのおすすめ・日付の点検より上", !!todayDo && [goals, sugBox, lineBox].every((b) => !!b && b.top >= todayDo.bottom - 1), JSON.stringify([goals?.top, sugBox?.top, lineBox?.top]));
   const firstRow = await boxOf(m, ".horizon-group .row");
-  check("1. タスクの一覧の始まりが、前(1670px)より 500px 以上上がる", !!firstRow && firstRow.top <= 1170, JSON.stringify(firstRow));
+  check("1. タスクの一覧の始まりが、前(1670px)より 400px 以上上がる(候補の3件を足しても)", !!firstRow && firstRow.top <= 1270, JSON.stringify(firstRow));
   const scrollX = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("1. 横に動かない", scrollX <= 0, String(scrollX));
   await m.screenshot({ path: `${SP}/hf1597-phone.png` });
@@ -153,9 +162,9 @@ try {
   check("3. 「1行にする」で1行に戻る", (await count(m, ".suggest-panel.folded")) === 1);
 
   // 4. 日付の点検: 数を押す → 欄が開く。絞っている間は開いたまま。1行に戻す
-  await chip.tap();
-  await m.locator(".date-check").waitFor({ timeout: 5000 });
-  check("4. 数を押すと、日付の点検の欄が開く", (await count(m, ".date-check .date-check-item")) >= 1 && (await count(m, ".attention-strip .date-check-open")) === 0);
+  await line.tap();
+  await m.locator(".date-check:not(.folded)").waitFor({ timeout: 5000 });
+  check("4. 1行を押すと、日付の点検の欄が開く", (await count(m, ".date-check .date-check-item")) >= 1 && (await line.count()) === 0);
   await m.locator(".date-check .date-check-item").first().tap();
   await sleep(300);
   check("4. 絞っている間は「1行にする」を出さない(「すべて表示」で戻る)", (await count(m, ".date-check .date-check-fold")) === 0 && (await count(m, ".date-check .date-check-clear")) === 1);
@@ -163,7 +172,7 @@ try {
   await sleep(300);
   await m.locator(".date-check .date-check-fold").tap();
   await sleep(300);
-  check("4. 「1行にする」で、要対応の行の数に戻る", (await count(m, ".date-check")) === 0 && (await count(m, ".attention-strip .date-check-open")) === 1);
+  check("4. 「1行にする」で、1行に戻る", (await count(m, ".date-check-item")) === 0 && (await line.count()) === 1);
 
   // 5. AI 画面の目標のカードは、前からの鍵で開け閉めする(ホライズンで開いても、AI 画面はたたんだまま)
   await m.locator(".goals-card.home-folded .three-fold").tap();
@@ -173,7 +182,7 @@ try {
   check("5. AI 画面の目標は、前のとおりたたんだ形", (await count(m, ".ai-page .goals-card.folded")) === 1 && (await count(m, ".ai-page .goals-card .home-fold-btn")) === 0);
   await pctx.close();
 
-  // ---- PC: 前のまま(いつも開く) ----
+  // ---- PC: 目標は開いたまま。おすすめと日付の点検は1行 ----
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Asia/Tokyo" });
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   await ctx.addInitScript(weekDone, weekStart);
@@ -184,8 +193,15 @@ try {
   await p.locator(".suggest-panel").waitFor({ timeout: 10_000 });
   await sleep(400);
   check("6. PC: 目標のカードは開いたまま。「1行にする」を出さない", (await count(p, ".goals-card.home-folded")) === 0 && (await count(p, ".home-fold-btn")) === 0);
-  check("6. PC: AIのおすすめは札まで出す。「1行にする」を出さない", (await count(p, ".suggest-panel.folded")) === 0 && (await count(p, ".suggest-panel-unfold")) === 0);
-  check("6. PC: 日付の点検の欄を出し、要対応の行に数を足さない", (await count(p, ".date-check")) === 1 && (await count(p, ".date-check-open")) === 0 && (await count(p, ".date-check-fold")) === 0);
+  check("6. PC: AIのおすすめは1行で、数だけ出す", (await textOf(p, ".suggest-panel.folded")).includes("AIのおすすめ2") && (await count(p, ".suggest-panel .suggest-card")) === 0);
+  check("6. PC: 日付の点検も1行で、数だけ出す", (await count(p, ".date-check.folded")) === 1 && (await count(p, ".date-check-item")) === 0);
+  await p.locator(".suggest-panel.folded .suggest-panel-fold").click();
+  await p.locator(".date-check.folded").click();
+  check("6. PC: 押すと、その場で開く", (await p.locator(".suggest-panel").textContent())?.includes("HF1597 週末の予定を決める") === true && (await count(p, ".date-check .date-check-item")) >= 1);
+  await p.reload();
+  await p.locator(".suggest-panel").waitFor({ timeout: 20_000 });
+  await sleep(400);
+  check("6. PC: 開いた事を覚える", (await count(p, ".suggest-panel.folded")) === 0 && (await count(p, ".date-check.folded")) === 0);
   await ctx.close();
 
   check("画面のエラーが無い", errors.length === 0, errors.join(" | "));

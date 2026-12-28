@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const assignee = req.nextUrl.searchParams.get("assignee_type") ?? undefined;
-  // 滞留の数はサイドバーだけが使う。stale=0 の呼び出し(スマホのメニュー・ホライズン)では数えない(#457)
+  // 滞留の数は、画面では使わなくなった(#1781)。画面は stale=0 で呼び、数えさせない(#457)
   const withStale = req.nextUrl.searchParams.get("stale") !== "0";
   // あなたの番(報告・質問)は、手続きを待っている物と「あとで」にしまった物を数えない。数は waiting・aside で別に返す(#460・#998)
   // 人間の画面では、夜の間に預かっている物も数えない(#1748)

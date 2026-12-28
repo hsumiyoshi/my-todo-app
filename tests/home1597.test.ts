@@ -6,17 +6,28 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HOME_FOLD_KEYS, gapTotal, goalsSummary, homeFolded, homeFoldNext, planCountLabel } from "../lib/homeFold";
+import { HOME_FOLD_KEYS, gapTotal, goalsSummary, homeFoldable, homeFolded, homeFoldNext, planCountLabel } from "../lib/homeFold";
 
 test("スマホ: 覚えていない時はたたむ。「開く」を押した後は開く。「たたむ」を押した後はたたむ", () => {
-  assert.equal(homeFolded(true, null), true);
-  assert.equal(homeFolded(true, "1"), false);
-  assert.equal(homeFolded(true, "0"), true);
-  assert.equal(homeFolded(true, "on"), true, "読めない値は、覚えていない時と同じ");
+  assert.equal(homeFolded("goals", true, null), true);
+  assert.equal(homeFolded("goals", true, "1"), false);
+  assert.equal(homeFolded("goals", true, "0"), true);
+  assert.equal(homeFolded("goals", true, "on"), true, "読めない値は、覚えていない時と同じ");
 });
 
 test("PC: 覚えた値に関わらず、たたまない", () => {
-  for (const stored of [null, "1", "0", "x"]) assert.equal(homeFolded(false, stored), false, String(stored));
+  for (const stored of [null, "1", "0", "x"]) assert.equal(homeFolded("goals", false, stored), false, String(stored));
+});
+
+test("AIのおすすめと日付の点検は、PC でも1行にたたむ(#1781)。目標は、PC ではいつも開く", () => {
+  for (const part of ["suggest", "dates"] as const) {
+    assert.equal(homeFoldable(part, false), true, part);
+    assert.equal(homeFolded(part, false, null), true, part);
+    assert.equal(homeFolded(part, false, "1"), false, part);
+    assert.equal(homeFolded(part, true, null), true, part);
+  }
+  assert.equal(homeFoldable("goals", false), false);
+  assert.equal(homeFoldable("goals", true), true);
 });
 
 test("押した後に覚える値: たたんでいれば開く、開いていればたたむ", () => {

@@ -26,7 +26,7 @@ for (let i = 0; i < 9; i++) await req("POST", "/api/tasks", { title: `R3 いつ�
 const dow = new Date().getDay();
 const toSunday = (7 - dow) % 7;
 const nw = (await req("POST", "/api/tasks", { title: "R3 来週の物", status: "todo", scheduledDate: day(toSunday + 3) })).task;
-// 停滞レーダー用に古いInboxを作る
+// 10日前の Inbox(前は停滞レーダーに出た)
 const oldInbox = (await req("POST", "/api/tasks", { title: "R3 古いInbox" })).task;
 {
   const db = new Database(__E2E.db);
@@ -60,10 +60,8 @@ await d.waitForTimeout(200);
 // 日付なしは畳まずに全部出す(#203。前は7件で畳んでいた)
 const anyRows = await d.locator(".horizon-group", { has: d.locator(".horizon-head", { hasText: "日付なし" }) }).locator(".row").count();
 check("home: 日付なし shows all", anyRows >= 9, String(anyRows));
-check("home: radar is one-line summary", (await d.locator(".radar-summary").count()) === 1 && (await d.locator(".radar-item").count()) === 0);
-await d.locator(".radar-summary").click();
-await d.waitForTimeout(200);
-check("home: radar expands by bundle", (await d.locator(".radar-bundle-head").count()) >= 1);
+// #1781: 停滞のまとめの行と「停滞」の印をやめた。待ちの物は、行に日数を出す
+check("home: no radar, no stale chip", (await d.locator(".radar, .chip-stale").count()) === 0);
 await d.screenshot({ path: `${SP}/r3-home.png` });
 // desktop popover has no 判断待ち
 await d.locator(".row .status-btn").first().click();

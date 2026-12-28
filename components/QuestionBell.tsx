@@ -127,7 +127,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       return;
     }
     if (questions.length === 0) return;
-    // 質問IDもタスクIDも無い呼び出し(ホームの「要対応: 質問」)は先頭の質問を開く
+    // 質問IDもタスクIDも無い呼び出し(週次レビューの「未回答の質問」)は先頭の質問を開く
     const i = questions.findIndex((q) =>
       target.questionId ? q.id === target.questionId : target.taskId ? q.taskId === target.taskId : true
     );

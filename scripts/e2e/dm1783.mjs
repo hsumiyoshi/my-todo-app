@@ -140,7 +140,7 @@ try {
   await req("PATCH", `/api/tasks/${work.id}`, { today: false });
   await mp.reload();
   await mp.locator(".today-daily .today-row", { hasText: walk.title }).waitFor({ timeout: 15_000 });
-  check("9. 毎日の物だけの日は、案内が出る", ((await mp.locator(".today-group-head").textContent()) ?? "").includes("行の ⚑ を押すと") && (await mp.locator(".today-group-sum").count()) === 0);
+  check("9. 毎日の物だけの日は、案内が出る", /行の ⚑ を押すと|まだ決めていません。下の候補から選べます/.test((await mp.locator(".today-group-head").textContent()) ?? "") && (await mp.locator(".today-group-sum").count()) === 0);
   check("画面のエラーが無い", errors.length === 0, errors.join(" / "));
 } catch (e) {
   fail++;

@@ -162,6 +162,11 @@ test("人間が外したら、その日は立て直さない。次の日は立�
   setToday(h.id, true, "human", at("2026-12-28T04:10:00"));
   assert.equal(raiseDailyMarks(at("2026-12-28T04:24:00")).has(h.id), false);
   assert.equal(getTask(h.id)!.todayBy, "human");
+  // 先に人間が付けて外した物も、その日は立てない(自動で立てた印が、まだ無い)
+  const early = made("2026-12-28T02:00:00", "水やり", { recur: "day" }, "human");
+  setToday(early.id, true, "human", at("2026-12-28T04:05:00"));
+  setToday(early.id, false, "human", at("2026-12-28T04:10:00"));
+  assert.equal(raiseDailyMarks(at("2026-12-28T04:24:00")).has(early.id), false);
   // 自動の旗のまま「入れる」を送ると、人間が選んだ物になる
   setToday(t.id, true, "human", at("2026-12-29T09:00:00"));
   assert.equal(getTask(t.id)!.todayBy, "human");

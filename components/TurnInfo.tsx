@@ -1,5 +1,6 @@
 "use client";
 
+import React from "react";
 import { NIGHT_QUESTION } from "@/lib/nightRule";
 import { isWaitingOn } from "@/lib/place";
 import { isReportPending } from "@/lib/transitions";
@@ -65,7 +66,11 @@ export function WaitingLine({ task }: { task: ApiTask }) {
   }
   // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
   if (isWaitingOn(task)) {
-    return <span className="waiting-line">⏳ {task.waitingFor}</span>;
+    return (
+      <span className="waiting-line">
+        ⏳ {!!task.waitDays && <b className="waiting-days">{task.waitDays}日</b>} {task.waitingFor}
+      </span>
+    );
   }
   return null;
 }

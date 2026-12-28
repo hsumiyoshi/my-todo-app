@@ -65,8 +65,8 @@ try {
   check("1. 現況の文が出る", ((await stA.locator(".today-status-text").textContent()) ?? "").trim() === "A社に電話した。折り返し待ち");
   check("1. 名前の札は「自分」", ((await stA.locator(".actor-badge.human").textContent()) ?? "").trim() === "自分");
   check("1. 時刻が出る", hhmm.test(((await stA.locator(".today-status-time").textContent()) ?? "").trim()));
-  const order = await rowA.locator(".today-row-body > *").evaluateAll((els) => els.map((e) => e.className));
-  check("1. 今日やりたい事の下に出る", order.indexOf("today-wish") >= 0 && order.findIndex((c) => c.includes("today-status")) === order.indexOf("today-wish") + 1, JSON.stringify(order));
+  const [wish, status] = [await rowA.locator(".today-wish").boundingBox(), await stA.boundingBox()];
+  check("1. 今日やりたい事の下に出る", !!wish && !!status && status.y >= wish.y + wish.height - 1 && status.y <= wish.y + wish.height + 12, JSON.stringify([wish, status]));
   const saved = (await call("GET", `/api/tasks/${A.id}`)).json.task;
   check("1. 書いた人は human", saved.todayStatus === "A社に電話した。折り返し待ち" && saved.todayStatusBy === "human", JSON.stringify([saved.todayStatus, saved.todayStatusBy]));
 

@@ -209,6 +209,11 @@ export function stallStepLabel(it: Pick<StallItemView, "plan" | "into">): string
   return it.plan === "rest" || it.plan === "drop" ? "それでも続けるなら" : "あなたの分";
 }
 
+/** 案のボタンが、今日やるに入れるだけか(#1781)。候補の行の「⚑ 今日やる」と同じなので、開いた中には出さない */
+export function stallSameAsFlag(it: Pick<StallItemView, "waits" | "plan" | "aiPart">): boolean {
+  return !it.waits && (it.plan === null || (it.plan === "go" && !it.aiPart));
+}
+
 /** 案ごとの、押すボタンの言葉 */
 export function stallActLabel(it: StallWords): string {
   switch (it.plan) {

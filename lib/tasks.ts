@@ -1462,6 +1462,8 @@ export function createTask(
     todayNo: null,
     todayBy: null,
     todayAuto: null,
+    todayPrev: null,
+    todaySkip: null,
     todayNote: null,
     todayStatus: null,
     todayStatusAt: null,

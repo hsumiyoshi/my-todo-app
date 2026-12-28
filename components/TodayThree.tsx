@@ -363,7 +363,7 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
   }
   // スマホのホライズンで開いている時は、1行に戻すボタンを出す(AIのおすすめの「たたむ」と取り違えないよう、文を分ける)
   const homeFoldBtn =
-    home && homeFold.phone ? (
+    home && homeFold.can ? (
       <button type="button" className="link-btn three-fold home-fold-btn" aria-expanded={true} onClick={homeFold.toggle}>
         1行にする
       </button>
