@@ -94,7 +94,7 @@ await p.waitForFunction(() => document.querySelectorAll(".bm-tile").length === 1
 check("the human deletes a link", (await p.locator(".bm-tile").count()) === 1);
 
 await p.goto(`${B}/`);
-await p.locator(".page-header .header-link").waitFor({ timeout: 10_000 });
+await p.locator(".page-header .header-link", { hasText: "ブックマーク" }).waitFor({ timeout: 10_000 });
 check("no horizontal overflow on home", (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
 await p.goto(`${B}/bookmarks`);
 await p.locator(".bm-tile").first().waitFor({ timeout: 10_000 });

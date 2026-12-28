@@ -22,7 +22,7 @@ import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./De
 import AskSheet from "./AskSheet";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
 import { useDraft } from "./useDraft";
-import { readDecided, readDecisions, shortReply, stripLegend, type Decision } from "@/lib/reportDecisions";
+import { readDecided, readDecisions, stripLegend, type Decision } from "@/lib/reportDecisions";
 import type { PathLink } from "@/lib/pathRules";
 import type { TidyView } from "@/lib/topicRules";
 import { guardLastTap } from "./tapGuard";
@@ -2935,7 +2935,7 @@ function ReportPanel({
       const data = await send({ action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving);
       askDraftReason(data, task.seq);
       setCloneDraft(null);
-      showToast({ text: `#${task.seq} に「${shortReply(s.picks)}」で返しました` });
+      showToast({ text: `#${task.seq} に返しました: ${s.words}` });
       return true;
     } catch (e) {
       setError(

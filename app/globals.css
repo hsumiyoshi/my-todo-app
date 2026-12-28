@@ -20435,7 +20435,62 @@ button.attention-strip-item {
 }
 .decisions-send {
   flex: 1 1 200px;
+  flex-wrap: wrap;
+  row-gap: 0;
   min-height: 40px;
+  line-height: 1.4;
+}
+/* 選ぶ物の文(#1788)。途中で切ると意味が変わるので、切らずに折り返す */
+.send-lead {
+  flex: none;
+}
+.send-pick {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* 決める事が2つ以上の時に、送る物を並べる(#1788) */
+.decisions-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.decisions-sum > li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.decisions-sum b {
+  color: var(--text);
+}
+.sum-no {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+/* いちばん長い中身の場所を、見えない文字で取っておく。選ぶたびに欄の高さが変わると、続けて押す指がずれる */
+.sum-keep {
+  display: grid;
+  min-width: 0;
+}
+.sum-keep > *,
+.sum-keep::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.sum-keep::after {
+  content: attr(data-longest);
+  font-weight: 700;
+  visibility: hidden;
+}
+.sum-none {
+  color: var(--text-3);
 }
 .decisions-note {
   padding: 6px 4px;
@@ -20462,6 +20517,13 @@ button.attention-strip-item {
 }
 .decisions-held-text {
   min-width: 0;
+  padding: 4px 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.decisions-held-row .btn {
+  flex: none;
 }
 @media (max-width: 768px) {
   .decision-option,
@@ -20553,6 +20615,31 @@ button.attention-strip-item {
   width: 100%;
   justify-content: center;
   text-align: center;
+}
+/* 決める事が2つ以上の時は、送る物の並びを幅いっぱいに出し、「選ぶ」をボタンの行の右に置く(#1788) */
+.reply-dock.closed .decisions.quick {
+  gap: 8px;
+}
+.reply-dock.closed .reply-dock-row:has(.decisions-sum) {
+  position: relative;
+}
+.reply-dock.closed .reply-dock-row:has(.decisions-sum) > .reply-dock-toggle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 84px;
+  padding: 0;
+}
+.reply-dock.closed .decisions-sum + .decisions-send {
+  width: calc(100% - 92px);
+}
+.reply-dock.closed .decisions-sum {
+  max-height: 32dvh;
+  overflow-y: auto;
+}
+/* 返事を待つ間は、選び直せない。「取り消す」だけにする */
+.reply-dock.closed .reply-dock-row:has(.decisions.held) > .reply-dock-toggle {
+  display: none;
 }
 .reply-dock.open .reply-dock-body {
   max-height: min(50dvh, calc(100dvh - var(--kb-inset, 0px) - 200px));

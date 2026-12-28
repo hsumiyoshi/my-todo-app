@@ -38,7 +38,7 @@ import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
-import { shortReply, type Decision } from "@/lib/reportDecisions";
+import { type Decision } from "@/lib/reportDecisions";
 import { HumanOnlyLine } from "./HumanOnly";
 import { useSecretaryName } from "./secretaryName";
 
@@ -1251,7 +1251,7 @@ function Thread({
   const sendPicks = (s: DecisionSend) =>
     run(
       () => call(`/api/review/${task.id}`, "POST", { action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving),
-      `#${task.seq} に「${shortReply(s.picks)}」で返しました`
+      `#${task.seq} に返しました: ${s.words}`
     );
   const lastReport = t.messages.filter((m) => m.kind === "report").pop();
   const setStatus = (status: "done" | "archived", ok: string) =>

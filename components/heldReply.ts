@@ -11,7 +11,7 @@ import type { Pick } from "@/lib/reportDecisions";
 export interface KeptReply {
   taskId: string;
   seq: number | null;
-  /** 知らせに出す短い返事(「1ア 2イ」) */
+  /** 知らせに出す、選んだ物の中身(「直してから出す」。#1788) */
   label: string;
   body: { action: "reject"; picks: Pick[]; note: string; reportedAt: string | null };
   /** 押した時刻(ミリ秒) */

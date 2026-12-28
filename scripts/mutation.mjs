@@ -4428,6 +4428,10 @@ const MUTANTS = [
   ["components/TodaySign.tsx", "const auto = isAutoMark(task);", "const auto = false;", "#1784: 自動の旗を、人間が選んだ旗と同じに出す"],
   ["components/TodaySign.tsx", "{no !== null && (", "{false && (", "#1784: 番号を出さない"],
   ["components/TodaySign.tsx", "{label && <span", "{<span", "#1784: 一覧の行にも言葉を出し、題名を狭める"],
+  ["lib/reportDecisions.ts", "(\"opt\" in p ? d.options[p.opt] : \"back\" in p ? `聞き返す", "(\"opt\" in p ? MARKS[p.opt] : \"back\" in p ? `聞き返す", "#1788: 送るボタンに、文でなく記号を出す"],
+  ["lib/reportDecisions.ts", "picks.length === 1 ? pickText(decisions[0], picks[0]) : picks.map", "picks.map", "#1788: 決める事が1つでも、番号を付けて出す"],
+  ["lib/reportDecisions.ts", "`${i + 1}. ${pickText(decisions[i], p)}`", "pickText(decisions[i], p)", "#1788: 2つ以上の時に、どの問いへの答えか分からない"],
+  ["lib/reportDecisions.ts", "(b.length > a.length ? b : a)", "(b.length < a.length ? b : a)", "#1788: 並びの場所を短い中身で取り、選ぶたびに高さが変わる"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

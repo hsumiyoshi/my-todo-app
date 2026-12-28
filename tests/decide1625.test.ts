@@ -23,13 +23,16 @@ import {
   composeReply,
   DECISIONS_MAX,
   LEGEND_HEAD,
+  longestPick,
   NOTE_MAX,
   OPTION_MAX,
   parseDecisions,
   parsePurpose,
+  pickText,
   PURPOSE_MAX,
   readDecisions,
   recommendedPicks,
+  replyWords,
   shortReply,
   stripLegend,
   validPick,
@@ -363,4 +366,26 @@ test("MCP: complete_task に選択肢と「何のため」を付けられ、形�
   const q = mk();
   assert.ok(!(await mcp("ask_human", { task_id: q.id, question: "どちらにしますか", options: ["A", "B"], purpose: "秋の展示のため" })).isError);
   assert.equal(getTask(q.id)!.purpose, "秋の展示のため");
+});
+
+test("#1788 人間に見せる所では、記号でなく選んだ文を出す", () => {
+  const [head, photo] = parsed(TWO);
+  assert.equal(pickText(head, { opt: 1 }), "毎日を軽くする");
+  assert.equal(pickText(head, { back: 1 }), `聞き返す「${ASK_BACK[1]}」`);
+  assert.equal(pickText(head, { later: true }), "あとで決める");
+  // 1つなら文だけ。2つ以上は、どの問いへの答えかが分かるように番号を付ける
+  assert.equal(replyWords([head], [{ opt: 0 }]), "小さな力で動かす");
+  assert.equal(replyWords([head, photo], [{ opt: 0 }, { opt: 2 }]), "1. 小さな力で動かす 2. 写真を外す");
+  // AI へ送る文は、短い形のまま
+  const sent = composeReply([head, photo], [{ opt: 0 }, { opt: 2 }]);
+  assert.ok("text" in sent && sent.text.startsWith("1ア 2ウ\n"));
+});
+
+test("#1788 並びの場所は、いちばん長くなる中身に合わせて取る", () => {
+  const long = "写真を全部撮り直してから、次の週に出す";
+  assert.equal(longestPick(parsed([{ ask: "写真", options: ["今のまま", long] }])[0]), long);
+  // 選択肢が短い時は、聞き返す言葉のほうが長い
+  const short = longestPick(parsed([{ ask: "色", options: ["赤", "青"] }])[0]);
+  assert.ok(ASK_BACK.some((_, back) => pickText({ ask: "色", options: ["赤", "青"], pick: null, why: null }, { back }) === short));
+  assert.ok(short.length >= "まだ選んでいません".length);
 });

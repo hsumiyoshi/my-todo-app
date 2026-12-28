@@ -26,7 +26,7 @@ export default function HeldReplies() {
           const res = await fetchWithTimeout(`/api/review/${k.taskId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(k.body) });
           if (settled(res.status)) dropReply(k.taskId, k.at);
           if (res.ok) {
-            showToast({ text: `${k.seq === null ? "タスク" : `#${k.seq}`} に「${k.label}」で返しました(前の画面で押した返事)` });
+            showToast({ text: `${k.seq === null ? "タスク" : `#${k.seq}`} に返しました(前の画面で押した返事): ${k.label}` });
             window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
           }
         } catch {
