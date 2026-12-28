@@ -7125,6 +7125,11 @@ button.horizon-head {
   flex: none;
   margin: 0;
 }
+/* 添えた物を送っている間(#1794)。選び直しは届かないので、押せない事を見せる */
+.send-kind label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
 .send-to {
   display: flex;
   align-items: center;

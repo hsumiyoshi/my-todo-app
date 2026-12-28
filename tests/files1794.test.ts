@@ -10,8 +10,8 @@ import { NextRequest } from "next/server";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getDb } from "../lib/db";
-import { completeTask, createTask, deleteTask, getTaskActivity, updateTask, type Task } from "../lib/tasks";
-import { addFiles, decodeText, FILE_RULES, getFile, listFiles, purgeFiles, sniffFile, totalBytes } from "../lib/files";
+import { addComment, completeTask, createTask, deleteTask, getTaskActivity, updateTask, type Task } from "../lib/tasks";
+import { addFiles, decodeText, FILE_RULES, getFile, listFiles, nextFilePosition, purgeFiles, sniffFile, totalBytes } from "../lib/files";
 import { cleanName, FILE_MAX, fileNote, withoutFileNote, hideFileHint, MAX_FILES, MAX_SEND_BYTES, MAX_TOTAL_BYTES, notedPositions, refusal, sizeLabel, tooMany } from "../lib/fileRules";
 import { hideAttachmentHint } from "../lib/attachmentNoteText";
 import { listAttachments } from "../lib/attachments";
@@ -320,10 +320,29 @@ test("片付いて30日たったら消し、履歴に残す。開いているタ
   getDb().run(sql`UPDATE tasks SET status = 'done', completed_at = ${day(29)} WHERE id = ${fresh.id}`);
   getDb().run(sql`UPDATE tasks SET status = 'done', completed_at = ${day(31)} WHERE id = ${old.id}`);
   getDb().run(sql`UPDATE tasks SET updated_at = ${day(90)} WHERE id = ${open_.id}`);
+  getDb().run(sql`UPDATE task_files SET created_at = ${day(40)}`);
   assert.equal(purgeFiles(), 2);
   assert.deepEqual([open_, fresh, old].map((t) => listFiles(t.id).length), [2, 2, 0]);
   assert.equal(spoken(old.id)[0], "🗑 添えたファイル 2個を消しました(片付いて30日たったため)");
   assert.equal(purgeFiles(), 0);
+});
+
+test("前に片付いたタスクに、後から添えた物は、添えてから30日残す。消した番号は使い回さない", () => {
+  const t = mk();
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  addFiles(t.id, [txt("a.txt", "a"), txt("b.txt", "b")], "human");
+  getDb().run(sql`UPDATE task_files SET created_at = ${day(60)}`);
+  getDb().run(sql`UPDATE tasks SET status = 'done', completed_at = ${day(45)} WHERE id = ${t.id}`);
+  addFiles(t.id, [txt("c.txt", "c")], "human");
+  assert.equal(purgeFiles(), 2);
+  assert.deepEqual(listFiles(t.id).map((f) => [f.position, f.name]), [[3, "c.txt"]]);
+  // 全部消えた後に添えても、前のコメントの「from=1」が別の物を指さない
+  getDb().run(sql`UPDATE task_files SET created_at = ${day(31)}`);
+  assert.equal(purgeFiles(), 1);
+  assert.equal(addFiles(t.id, [txt("d.txt", "d")], "human")[0].position, 4);
+  // 人間が書いた文に同じ言葉があっても、番号には数えない
+  addComment(t.id, '"filesUpTo":90', "human");
+  assert.equal(nextFilePosition(t.id), 5);
 });
 
 test("タスクを消すと、ファイルも消える", () => {

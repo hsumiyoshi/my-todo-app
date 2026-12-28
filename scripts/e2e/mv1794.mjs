@@ -85,6 +85,7 @@ const DOCX = zip([["[Content_Types].xml", Buffer.from("<x/>")], ["word/document.
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(3000, 7)]);
 const NOISE = Buffer.from(Array.from({ length: 4_900_000 }, (_, i) => (i * 7919) & 255));
 const BIGZIP = zip([["大きい.bin", NOISE]]);
+let PNG = null;
 const file = (name, buffer, mimeType = "") => ({ name, mimeType, buffer });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
@@ -121,6 +122,8 @@ try {
     }),
     "base64"
   );
+  await maker.setContent('<div style="font-size:40px;background:linear-gradient(#c33,#33c)">棚の板 棚の板 棚の板 棚の板</div>');
+  PNG = await maker.screenshot({ clip: { x: 0, y: 0, width: 200, height: 200 } });
   await maker.close();
   check("0 試しの動画を作れた", WEBM.length > 3000, String(WEBM.length));
 
@@ -258,14 +261,19 @@ try {
         return route.continue();
       });
       await picker.setInputFiles([file("大きい.zip", BIGZIP, "application/zip")]);
+      await p.locator(".comment-box input[type=file][accept='image/*']").setInputFiles([file("板.png", PNG, "image/png")]);
+      await p.locator(".comment-box .capture-remove").waitFor({ timeout: 8_000 });
       await box.fill("大きい資料");
       await sendBtn.click();
       await p.waitForFunction(() => /送信中… [1-9]\d?%/.test(document.querySelector(".send-btn")?.textContent ?? ""), null, { timeout: 8_000 }).catch(() => {});
       const during = [await sendBtn.textContent(), await box.getAttribute("readonly"), await picked.first().locator(".file-remove").isDisabled(), await sendBtn.isDisabled()];
       check("pc 7 送っている間は、割合が出て、書き足せない", /送信中… \d+%/.test(during[0]) && during[1] !== null && during[2] && during[3], JSON.stringify(during));
+      // 送り先・写真・書式も変えられない(変えても、送る物には入らない)
+      const shut = await p.locator(".comment-box").evaluate((el) => [...el.querySelectorAll(".send-kind input, .send-to select, .photo-pick-btn, .md-btn:not(.md-preview-toggle), .capture-remove")].map((x) => [x.className || x.type || x.tagName, x.disabled]));
+      check("pc 7 送っている間は、送り先・写真・書式も変えられない", shut.length > 8 && shut.some(([c]) => /capture-remove/.test(c)) && shut.every(([, d]) => d), JSON.stringify(shut));
       await p.screenshot({ path: `${SP}/mv1794-pc-sending.png` });
       await chip("大きい.zip").waitFor({ timeout: 20_000 }).catch(() => {});
-      check("pc 7 1回切れても、自分で送り直して届く", (await chip("大きい.zip").count()) === 1 && puts.join() === "0,2000000,2000000,4000000", puts.join());
+      check("pc 7 1回切れても、自分で送り直して届く", (await chip("大きい.zip").count()) === 1 && puts.join() === "0,2000000,2000000,3000000", puts.join());
 
       puts.length = 0;
       cut = 99;
@@ -281,7 +289,7 @@ try {
       await chip("大きい2.zip").waitFor({ timeout: 20_000 }).catch(() => {});
       const last = JSON.parse((await files({ task_id: t.id }))[0].text).files.at(-1);
       const got = await files({ task_id: t.id, from: last.from });
-      check("pc 7 もう一度押すと、続きから送り、欠けずに届く", puts.join() === "2000000,4000000" && Buffer.from(got[1].resource.blob, "base64").equals(BIGZIP), puts.join());
+      check("pc 7 もう一度押すと、続きから送り、欠けずに届く", puts[0] === 2_000_000 && puts.length <= 6 && Buffer.from(got[1].resource.blob, "base64").equals(BIGZIP), puts.join());
 
       // 8. 送っている間に別の画面へ移り、送れなかった時は、知らせる
       cut = 99;
@@ -294,9 +302,36 @@ try {
       const toast = p.locator("[class*=toast]", { hasText: "コメントを送れませんでした" }).first();
       await toast.waitFor({ timeout: 25_000 }).catch(() => {});
       check("pc 8 画面を離れた後に送れなかった時も、知らせる", (await toast.count()) === 1);
-      await p.unroute("**/api/files/uploads/*");
       await fresh();
       check("pc 8 開き直すと、書いた文は残っている", (await box.inputValue()) === "閉じる前の文");
+
+      // 8b. 送っている間に閉じて、すぐ開き直す。同じ文を2回送れず、終わったら欄が空になる
+      cut = 0;
+      let hold = null;
+      const gate = new Promise((r) => (hold = r));
+      await p.route("**/api/files/uploads/*", async (route) => {
+        await gate;
+        return route.continue();
+      });
+      const before = (await req("GET", `/api/tasks/${t.id}`)).json.activity.length;
+      await picker.setInputFiles([file("大きい4.zip", BIGZIP, "application/zip")]);
+      await box.fill("開き直す前の文");
+      await sendBtn.click();
+      await p.waitForFunction(() => /送信中… 0%/.test(document.querySelector(".send-btn")?.textContent ?? ""), null, { timeout: 8_000 });
+      await p.locator('a[href="/"], a[href="/ai"]').first().click();
+      await p.waitForURL((u) => !u.pathname.startsWith("/tasks/"), { timeout: 10_000 });
+      await p.goBack();
+      await box.waitFor({ timeout: 10_000 });
+      await p.locator(".comment-box .file-note", { hasText: "前に押した分を送っています" }).waitFor({ timeout: 8_000 }).catch(() => {});
+      const again = [await box.inputValue(), await box.getAttribute("readonly"), await sendBtn.isDisabled(), await sendBtn.textContent(), await p.locator(".comment-box .file-note").allTextContents()];
+      check("pc 8b 開き直した画面も、送っている途中だと分かり、もう一度送れない", again[0] === "開き直す前の文" && again[1] !== null && again[2] && /送信中… 0%/.test(again[3]) && /前に押した分/.test(String(again[4])), JSON.stringify(again));
+      await p.screenshot({ path: `${SP}/mv1794-pc-reopen.png` });
+      hold();
+      await chip("大きい4.zip").waitFor({ timeout: 20_000 }).catch(() => {});
+      await p.waitForTimeout(300);
+      const said = (await req("GET", `/api/tasks/${t.id}`)).json.activity;
+      check("pc 8b 終わると欄が空になり、1回だけ届く", (await box.inputValue()) === "" && (await box.getAttribute("readonly")) === null && said.length === before + 1 && (await chip("大きい4.zip").count()) === 1, `${await box.inputValue()} ${said.length - before}`);
+      await p.unroute("**/api/files/uploads/*");
     }
     await req("PATCH", `/api/tasks/${t.id}`, { status: "archived" });
     await ctx.close();

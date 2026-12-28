@@ -14,12 +14,15 @@ export default function MdToolbar({
   onChange,
   preview,
   onPreview,
+  locked,
 }: {
   target: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (value: string) => void;
   preview?: boolean;
   onPreview?: (on: boolean) => void;
+  /** 送っている間。書き足した分は届かないので、押せなくする */
+  locked?: boolean;
 }) {
   const apply = (action: MdAction) => {
     const el = target.current;
@@ -45,7 +48,7 @@ export default function MdToolbar({
           className={`md-btn md-${b.action}`}
           aria-label={b.name}
           title={b.name}
-          disabled={!!preview}
+          disabled={!!preview || locked}
           onPointerDown={keep}
           onMouseDown={keep}
           onClick={() => apply(b.action)}

@@ -226,6 +226,14 @@ test("末尾の無い動画には、種類を付ける。種類のある名前�
 
 // ---- 送る口 ----
 
+test("Office: 決まった名前が、何百個も後ろにあっても見つける(スライドの多い資料)", () => {
+  const slides = Array.from({ length: ZIP_SHOWN + 20 }, (_, i) => ({ name: `ppt/slides/slide${i}.xml`, body: "<x/>" }));
+  const pptx = zip([...slides, { name: "[Content_Types].xml", body: "<x/>" }]);
+  assert.equal(sniffBig("長い資料.pptx", tmp(pptx), pptx.length)?.kind, "office");
+  const other = zip([...slides, { name: "[Content_Types].xml.bak", body: "<x/>" }]);
+  assert.equal(sniffBig("長い資料.pptx", tmp(other), other.length), null);
+});
+
 test("少しずつ送る: 続きを書き足し、同じ切れの送り直しは二重に書かず、今の大きさを返す", async () => {
   const s = await start("旅行.zip", 5);
   assert.deepEqual([s.status, s.json.piece], [201, UPLOAD_PIECE]);
@@ -339,6 +347,26 @@ test("受け取れない時は、文もファイルも残さない。送り終�
   // 同じ番号では、2回添えられない(応答が切れて送り直した時に、2つ付かない)
   assert.match(String((await post(t.id, "もう一度", [up])).json.error), /見つかりません/);
   assert.equal(listFiles(t.id).length, 1);
+});
+
+test("添える途中でディスクが止まっても、送り終えた物を失わない。もう一度押すと届く", async () => {
+  const t = mk();
+  const ups = [{ id: await send("a.mp4", MP4), name: "a.mp4", bytes: MP4.length, at: [1] }, { id: await send("b.zip", DOCX), name: "b.zip", bytes: DOCX.length }];
+  const real = fs.renameSync;
+  let n = 0;
+  fs.renameSync = ((a: string, b: string) => {
+    if (++n === 2) throw new Error("EIO");
+    real(a, b);
+  }) as typeof fs.renameSync;
+  try {
+    await assert.rejects(post(t.id, "見て", ups, { scenes: [JPEG] }), /EIO/);
+  } finally {
+    fs.renameSync = real;
+  }
+  assert.deepEqual(onDisk(), ups.map((u) => `up-${u.id}`).sort(), "場面の絵も残さない");
+  assert.deepEqual([listFiles(t.id).length, spoken(t.id).length], [0, 0]);
+  assert.equal((await post(t.id, "見て", ups, { scenes: [JPEG] })).status, 201);
+  assert.equal(listFiles(t.id).length, 2);
 });
 
 test("AI の鍵では添えられない。覚え書きには添えられる", async () => {
@@ -469,6 +497,7 @@ test("片付いて30日で、ディスクの中身と場面の絵も消える。
   await attach(gone, "a.mp4", MP4, { at: [1], scenes: [JPEG] });
   updateTask(old.id, { status: "done" }, "human");
   getDb().run(sql`UPDATE tasks SET completed_at = ${new Date(Date.now() - 31 * 86_400_000).toISOString()} WHERE id = ${old.id}`);
+  getDb().run(sql`UPDATE task_files SET created_at = ${new Date(Date.now() - 32 * 86_400_000).toISOString()} WHERE task_id = ${old.id}`);
   assert.equal(purgeFiles(), 1);
   assert.match(spoken(old.id)[0], /ファイル 1個を消しました/);
   deleteTask(gone.id, "human");
@@ -578,6 +607,39 @@ test("端末の送り: 切れたら続きから送り直し、断られたら待
     const fresh = await uploadFile(file, second, () => {}, [0, 0]);
     assert.notEqual(fresh, kept);
     assert.equal(uploadSize(fresh), body.length);
+
+    // 返事の途中で切れた時も、届いた所を聞き直して続ける(前は、どこまで届いたか分からなくなり、選び直すまで送れなかった)
+    let torn = 1;
+    const whole = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      const res = await whole(url, init);
+      if (init.method !== "PUT" || torn-- <= 0) return res;
+      return new Response(new ReadableStream({ start: (c) => c.error(new TypeError("network error")) }), { status: 200 });
+    }) as typeof fetch;
+    const third: UploadJob = { id: null, sent: 0 };
+    const torned = await uploadFile(file, third, () => {}, [0, 0]);
+    assert.deepEqual([uploadSize(torned), third.sent], [body.length, body.length]);
+
+    // 細い電波: 大きい切れは打ち切られる。半分ずつに減らして進め、減らした大きさを次も使う
+    const sizes: number[] = [];
+    let limit = 600_000;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      if (init.method === "PUT") {
+        const size = (init.body as Blob).size;
+        sizes.push(size);
+        if (size > limit) throw new DOMException("timeout", "TimeoutError");
+      }
+      return whole(url, init);
+    }) as typeof fetch;
+    const thin: UploadJob = { id: null, sent: 0 };
+    const slow = await uploadFile(file, thin, () => {}, [0, 0, 0]);
+    assert.equal(uploadSize(slow), body.length);
+    assert.deepEqual(sizes.slice(0, 5), [UPLOAD_PIECE, UPLOAD_PIECE / 2, UPLOAD_PIECE / 4, UPLOAD_PIECE / 2, UPLOAD_PIECE / 4]);
+    limit = 0;
+    sizes.length = 0;
+    await assert.rejects(uploadFile(file, { id: null, sent: 0 }, () => {}, [0, 0, 0, 0, 0]));
+    assert.equal(Math.min(...sizes), 125_000, "小さくしすぎない");
+    globalThis.fetch = whole;
 
     // 置き場所がいっぱいの断りは、待っても同じなので、すぐに出す
     fs.writeFileSync(path.join(DIR, "up-full"), "");

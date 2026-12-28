@@ -5,9 +5,10 @@ import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { bigKind, cleanName, FILE_KEEP_DAYS, FILE_MAX, isBig, kindLabel, lengthLabel, MAX_SCENES, MAX_STORE_BYTES, MAX_TOTAL_BYTES, mb, refusal, sizeLabel, tooBig, ZIP_IT, type BigKind, type FileKind } from "./fileRules";
 import { adoptUpload, appendUpload, dropStored, freeBytes, KEEP_FREE_BYTES, newUpload, readPart, returnUpload, saveScene, storedBytes, storedPath, sweepStore, uploadPath, uploadSize } from "./fileStore";
+import { purgedUpTo } from "./purgeMark";
 import { taskFiles, tasks } from "./schema";
 import { logActivity, SYSTEM_ACTOR, ValidationError } from "./tasks";
-import { listZip } from "./zipList";
+import { zipHas } from "./zipList";
 
 /**
  * タスクに添えるファイル(#1794)。人間がコメントに添えたファイルを、担当の AI が道具(get_files)で読む。
@@ -187,8 +188,7 @@ export function sniffBig(name: string, path: string, size: number): { kind: BigK
     if (magic(0, "PK\u0003\u0004")) {
       if (want !== "office") return { kind: "zip", mime: "application/zip" };
       // 新しい形の Office は、決まった名前のファイルが入った zip である
-      const names = listZip(path, size)?.entries.map((e) => e.name) ?? [];
-      return names.includes("[Content_Types].xml") ? { kind: "office", mime: officeMime(name) } : null;
+      return zipHas(path, size, "[Content_Types].xml") ? { kind: "office", mime: officeMime(name) } : null;
     }
     if (b.subarray(0, 8).equals(Buffer.from("d0cf11e0a1b11ae1", "hex"))) return { kind: "office", mime: officeMime(name) };
     // iPhone の動画・ボイスメモと、mp4。声だけの物も同じ入れ物なので、名前の末尾で分ける
@@ -229,15 +229,24 @@ export function addBigFiles(taskId: string, files: BigFile[], actor: Actor): Fil
   const from = nextFilePosition(taskId);
   const now = new Date().toISOString();
   const db = getDb();
-  return db.transaction(() =>
-    checked.map((f, i) => {
-      const row = { id: randomUUID(), position: from + i, name: f.name, kind: f.kind, bytes: f.bytes, createdAt: now, info: JSON.stringify(f.info) };
-      db.insert(taskFiles).values({ ...row, taskId, createdBy: actor, data: Buffer.alloc(0) }).run();
-      adoptUpload(f.id, row.id);
-      f.scenes.forEach((s, n) => saveScene(row.id, n + 1, s.data));
-      return metaOf(row);
-    })
-  );
+  const moved: { row: string; upload: string }[] = [];
+  try {
+    return db.transaction(() =>
+      checked.map((f, i) => {
+        const row = { id: randomUUID(), position: from + i, name: f.name, kind: f.kind, bytes: f.bytes, createdAt: now, info: JSON.stringify(f.info) };
+        db.insert(taskFiles).values({ ...row, taskId, createdBy: actor, data: Buffer.alloc(0) }).run();
+        adoptUpload(f.id, row.id);
+        moved.push({ row: row.id, upload: f.id });
+        f.scenes.forEach((s, n) => saveScene(row.id, n + 1, s.data));
+        return metaOf(row);
+      })
+    );
+  } catch (err) {
+    // データベースは元に戻るが、ディスクの名前は戻らない。送り終えた物に戻して、もう一度「送る」を押せるようにする
+    for (const m of moved) returnUpload(m.row, m.upload);
+    dropStored(moved.map((m) => m.row));
+    throw err;
+  }
 }
 
 /** 後のコメントが断られた時に、添える前に戻す。送り終えた物は残す */
@@ -250,7 +259,8 @@ export function listFiles(taskId: string): FileMeta[] {
   return getDb().select(META).from(taskFiles).where(eq(taskFiles.taskId, taskId)).orderBy(asc(taskFiles.position)).all().map(metaOf);
 }
 
-export const nextFilePosition = (taskId: string) => (listFiles(taskId).at(-1)?.position ?? 0) + 1;
+/** 次に足すファイルの番号。30日たって消した物の番号も、使い回さない */
+export const nextFilePosition = (taskId: string) => Math.max(listFiles(taskId).at(-1)?.position ?? 0, purgedUpTo(taskId, "filesUpTo")) + 1;
 
 /** 1つを開く。大きい物は、中身の代わりに、ディスクの道(path)と形(mime)を返す */
 export function getFile(id: string): (FileMeta & { taskId: string; data: Buffer; path: string | null; mime: string | null }) | null {
@@ -286,11 +296,12 @@ export function purgeFiles(now = Date.now(), days = FILE_KEEP_DAYS): number {
   for (const id of ids) {
     const t = db.select().from(tasks).where(eq(tasks.id, id)).get();
     if (t && (!CLOSED.includes(t.status) || (t.completedAt ?? t.updatedAt) > cutoff)) continue;
-    const gone = listFiles(id).map((f) => f.id);
-    removeFiles(gone);
+    // 片付いた後に添えた物は、添えてから数える(前に片付いたタスクに添えると、AI が読む前に消えていた)
+    const gone = listFiles(id).filter((f) => !t || f.createdAt <= cutoff);
+    removeFiles(gone.map((f) => f.id));
     const n = gone.length;
     purged += n;
-    if (t && n > 0) logActivity(id, SYSTEM_ACTOR, "comment", { kind: "note", text: `🗑 添えたファイル ${n}個を消しました(片付いて${days}日たったため)` });
+    if (t && n > 0) logActivity(id, SYSTEM_ACTOR, "comment", { kind: "note", text: `🗑 添えたファイル ${n}個を消しました(片付いて${days}日たったため)`, filesUpTo: gone.at(-1)!.position });
   }
   // 送りかけのまま残った物と、持ち主のいない物も片付ける
   sweepStore(new Set(db.select({ id: taskFiles.id }).from(taskFiles).all().map((r) => r.id)), now);

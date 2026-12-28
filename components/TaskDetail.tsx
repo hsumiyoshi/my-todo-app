@@ -21,6 +21,7 @@ import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import AskSheet from "./AskSheet";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
+import { setSending, useSending } from "./sendingNow";
 import { useDraft } from "./useDraft";
 import { readDecided, readDecisions, stripLegend, type Decision } from "@/lib/reportDecisions";
 import type { PathLink } from "@/lib/pathRules";
@@ -1089,16 +1090,27 @@ export default function TaskDetail({
   };
 
   const [posting, setPosting] = useState(false);
-  // 動画などを先に送っている間の、送れた割合(%)。送っていなければ null(#1794)
-  const [sentRatio, setSentRatio] = useState<number | null>(null);
-  // 送り終わるまで何十秒もかかる事がある。その間に書き足した文や、添えた物は届かないので、変えられなくする
-  const uploading = sentRatio !== null;
+  // 送っているのが、この画面か(開き直した画面と見分ける)
+  const postingRef = useRef(false);
+  // 添えた物のあるコメントを送っている間(#1794)。何十秒もかかる事がある。その間に書き足した文・足した写真・選び直した送り先は
+  // 届かないので、変えられなくする。送っている途中で閉じて開き直した時も、同じに見える
+  const sending = useSending(id);
+  const locked = sending !== null;
+  // 前の画面が送り終えたら、下書きを読み直す(届いていれば空、送れなければ書いた文が残っている)
+  const watched = useRef(false);
   useEffect(() => {
-    if (!uploading) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [uploading]);
+    if (locked) {
+      watched.current = !postingRef.current;
+      return;
+    }
+    if (!watched.current) return;
+    watched.current = false;
+    try {
+      setCommentRaw(localStorage.getItem(draftKey) ?? "");
+    } catch {
+      // 読めなければ、今の文を残す
+    }
+  }, [locked, draftKey]);
   // コメントに添える写真(#713)。貼り付け・写真のボタンで足す。AI画面の返信と同じ部品(#427)
   const picks = usePhotoPicks();
   // PDF・文字・zip・動画など(#1794)
@@ -1107,7 +1119,7 @@ export default function TaskDetail({
   const [dropping, setDropping] = useState(false);
   /** 選んだ・貼った・落とした物を、写真とファイルに分けて添える */
   const attach = (list: File[]) => {
-    if (uploading) return;
+    if (locked) return;
     const { images, others } = splitImages(list);
     if (images.length) void picks.add(images);
     if (others.length) filePicks.add(others);
@@ -1223,23 +1235,24 @@ export default function TaskDetail({
   const postWithPhotos = async (text: string): Promise<boolean> => {
     setPosting(true);
     setPostError("");
+    postingRef.current = true;
+    setSending(id, { ratio: null });
     // 動画などを先に送っている間の割合。この間に止まったなら、コメントはまだ届いていない
-    let sending: number | null = null as number | null;
+    let upTo: number | null = null as number | null;
     try {
       const form = new FormData();
       form.append("text", text);
       for (const [k, v] of Object.entries(sendWith())) form.append(k, v === true ? "1" : String(v));
       picks.appendTo(form);
       // 動画や zip は、先に少しずつ送る。途中で切れたら、もう一度「送る」を押すと続きから送る
-      sending = 0;
-      await filePicks.upload((r) => setSentRatio((sending = Math.floor(r * 100))));
-      sending = null;
-      setSentRatio(null);
+      upTo = 0;
+      await filePicks.upload((r) => setSending(id, { ratio: (upTo = Math.floor(r * 100)) }));
+      upTo = null;
       filePicks.appendTo(form);
       return afterPosted(await postPhotos(`/api/tasks/${id}/comments`, form, filePicks.items.length ? FILE_TIMEOUT_MS : undefined));
     } catch (err) {
-      if (sending !== null) {
-        setPostError(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${sending}% まで送った所で、電波が切れました。もう一度「送る」を押すと、続きから送ります(書いた文と、添えた物は残してあります)`);
+      if (upTo !== null) {
+        setPostError(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${upTo}% まで送った所で、電波が切れました。もう一度「送る」を押すと、続きから送ります(書いた文と、添えた物は残してあります)`);
       } else if (err instanceof DOMException && err.name === "AbortError") {
         setPostError("応答がありません。届いているかもしれません。下のコメントに出ていないかを確かめてから、送り直してください");
       } else {
@@ -1250,12 +1263,13 @@ export default function TaskDetail({
       return false;
     } finally {
       setPosting(false);
-      setSentRatio(null);
+      setSending(id, null);
+      postingRef.current = false;
     }
   };
   const postComment = async (): Promise<boolean> => {
     const text = comment.trim();
-    if (posting || picks.busy || picks.over || filePicks.over || filePicks.busy) return false;
+    if (posting || locked || picks.busy || picks.over || filePicks.over || filePicks.busy) return false;
     if (attached) return postWithPhotos(text);
     if (!text) return false;
     setPosting(true);
@@ -2253,9 +2267,10 @@ export default function TaskDetail({
             ref={commentRef}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            readOnly={uploading}
+            readOnly={locked}
             // 画面のコピー(スクショ)をそのまま貼ると、写真として添える(#713)
             onPaste={(e) => {
+              if (locked) return;
               const copied = clipboardFiles(e.clipboardData);
               if (!copied.length) return pastePhotos(e, picks);
               // フォルダでコピーした PDF など(#1794)。名前だけが文として入らないように、添える方を取る
@@ -2277,6 +2292,7 @@ export default function TaskDetail({
             target={commentRef}
             value={comment}
             onChange={setComment}
+            locked={locked}
             preview={commentPreview}
             onPreview={(on) => {
               setCommentPreview(on);
@@ -2285,19 +2301,24 @@ export default function TaskDetail({
             }}
           />
           </div>
-          <PhotoThumbs picks={picks} />
-          <FilePickList files={filePicks} locked={uploading} />
+          <PhotoThumbs picks={picks} locked={locked} />
+          <FilePickList files={filePicks} locked={locked} />
+          {locked && !posting && (
+            <p className="file-note" role="status">
+              前に押した分を送っています(写真やファイルを添えた物)。終わると、下のコメントに出ます
+            </p>
+          )}
           {postError && <div className="question-notice">{postError}</div>}
           {/* だれに書くか(#1792)。人間が選ぶのは、この2つだけにする。担当や完了がどう変わるかは、下の1行に出す */}
           <div className="send-kind" role="radiogroup" aria-label="だれに書くか">
             {how !== "closed" && (
               <label>
-                <input type="radio" name={`send-${id}`} checked={!memoOn} onChange={() => setSendMode("ai")} />
+                <input type="radio" name={`send-${id}`} checked={!memoOn} disabled={locked} onChange={() => setSendMode("ai")} />
                 AI に送る
               </label>
             )}
             <label className="memo">
-              <input type="radio" name={`send-${id}`} checked={memoOn} onChange={() => setSendMode("memo")} />
+              <input type="radio" name={`send-${id}`} checked={memoOn} disabled={locked} onChange={() => setSendMode("memo")} />
               自分用の覚え書き
             </label>
           </div>
@@ -2305,7 +2326,7 @@ export default function TaskDetail({
             <div className="send-to">
               <span>送り先</span>
               {picksTo(how, holder) ? (
-                <select value={sendAi} onChange={(e) => setToPick(e.target.value)} aria-label="送り先の AI">
+                <select value={sendAi} disabled={locked} onChange={(e) => setToPick(e.target.value)} aria-label="送り先の AI">
                   {aiChoices(aiSessions, sendAi).map((sid) => (
                     <option key={sid} value={sid}>
                       {aiOptionLabel(sid)}
@@ -2326,16 +2347,16 @@ export default function TaskDetail({
           </p>
           <div className="comment-actions">
             <span className="comment-photo">
-              <PhotoButton picks={picks} label="コメントに写真を添える" />
-              <FileButton files={filePicks} disabled={uploading} onImages={(images) => void picks.add(images)} label="コメントにファイルを添える(PDF・動画・zip など)" />
+              <PhotoButton picks={picks} disabled={locked} label="コメントに写真を添える" />
+              <FileButton files={filePicks} disabled={locked} onImages={(images) => void picks.add(images)} label="コメントにファイルを添える(PDF・動画・zip など)" />
             </span>
             <span className="comment-hint">Ctrl+Enterで送信</span>
             <button
               className={`btn send-btn${memoOn ? "" : " primary"}`}
               onClick={() => void postComment()}
-              disabled={posting || picks.busy || picks.over || !!filePicks.over || filePicks.busy || (!comment.trim() && !attached)}
+              disabled={posting || locked || picks.busy || picks.over || !!filePicks.over || filePicks.busy || (!comment.trim() && !attached)}
             >
-              {posting ? (sentRatio === null ? "送信中…" : `送信中… ${sentRatio}%`) : memoOn ? "覚え書きを残す" : "送る"}
+              {posting || locked ? (sending?.ratio == null ? "送信中…" : `送信中… ${sending.ratio}%`) : memoOn ? "覚え書きを残す" : "送る"}
             </button>
           </div>
         </div>

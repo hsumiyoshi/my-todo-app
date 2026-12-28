@@ -29,7 +29,7 @@ export interface FilePicks {
   add: (files: File[]) => void;
   remove: (key: string) => void;
   clear: () => void;
-  /** 大きい物を先に送る。done は、送れた割合(0〜1) */
+  /** 大きい物を先に送る。done は、送れた割合(0〜1)。大きい物が無ければ、呼ばない */
   upload: (done: (ratio: number) => void) => Promise<void>;
   appendTo: (form: FormData) => void;
 }
@@ -78,13 +78,11 @@ export function useFilePicks(): FilePicks {
   const big = () => now.current.filter((it) => it.job);
   const upload = async (done: (ratio: number) => void) => {
     const list = big();
+    if (!list.length) return;
     const total = list.reduce((n, it) => n + it.file.size, 0);
-    const tell = () => done(total ? list.reduce((n, it) => n + it.job!.sent, 0) / total : 1);
-    for (const it of list) {
-      tell();
-      await uploadFile(it.file, it.job!, tell);
-    }
+    const tell = () => done(list.reduce((n, it) => n + it.job!.sent, 0) / total);
     tell();
+    for (const it of list) await uploadFile(it.file, it.job!, tell);
   };
   const appendTo = (form: FormData) => {
     for (const it of now.current) if (!it.job) form.append("files", it.file, it.file.name);

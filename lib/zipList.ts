@@ -41,8 +41,14 @@ function nameOf(raw: Buffer, utf8: boolean): string {
   return raw.toString("latin1");
 }
 
-/** 一覧を読む。zip として読めなければ null */
-export function listZip(path: string, size: number): ZipList | null {
+interface RawEntry {
+  raw: Buffer;
+  bytes: number;
+  flags: number;
+}
+
+/** 一覧の部分を、頭から1つずつ見せる。zip として読めなければ false */
+function eachEntry(path: string, size: number, see: (e: RawEntry) => void): boolean {
   // 末尾の印(22バイト)の後ろに、最大65,535バイトの覚え書きが付く
   const tailLen = Math.min(size, 65_557);
   const tail = readPart(path, size - tailLen, tailLen);
@@ -53,12 +59,11 @@ export function listZip(path: string, size: number): ZipList | null {
       break;
     }
   }
-  if (end < 0) return null;
+  if (end < 0) return false;
   const dirLen = tail.readUInt32LE(end + 12);
   const dirAt = tail.readUInt32LE(end + 16);
-  if (dirLen > DIR_MAX || dirAt + dirLen > size) return null;
+  if (dirLen > DIR_MAX || dirAt + dirLen > size) return false;
   const dir = readPart(path, dirAt, dirLen);
-  const out: ZipList = { count: 0, bytes: 0, locked: false, entries: [] };
   for (let i = 0; i + 46 <= dir.length && dir.readUInt32LE(i) === 0x02014b50; ) {
     const flags = dir.readUInt16LE(i + 8);
     const bytes = dir.readUInt32LE(i + 24);
@@ -66,12 +71,28 @@ export function listZip(path: string, size: number): ZipList | null {
     const raw = dir.subarray(i + 46, i + 46 + n);
     i += 46 + n + extra + note;
     // フォルダの名前は「/」で終わる
-    if (raw.at(-1) === 0x2f) continue;
+    if (raw.at(-1) !== 0x2f) see({ raw, bytes, flags });
+  }
+  return true;
+}
+
+/** 一覧を読む。zip として読めなければ null */
+export function listZip(path: string, size: number): ZipList | null {
+  const out: ZipList = { count: 0, bytes: 0, locked: false, entries: [] };
+  const ok = eachEntry(path, size, ({ raw, bytes, flags }) => {
     out.count++;
     out.bytes += bytes;
     if (flags & 1) out.locked = true;
     // 名前を文字に直すのは、一覧に出す分だけ(中に何万個もある zip で、サーバーを止めない)
     if (out.entries.length < ZIP_SHOWN) out.entries.push({ name: [...plainName(nameOf(raw, (flags & 0x800) !== 0))].slice(0, NAME_MAX).join(""), bytes });
-  }
-  return out;
+  });
+  return ok ? out : null;
+}
+
+/** その名前のファイルが入っているか。一覧に出す数で止めない(大きい資料では、決まった名前が何百個も後ろにある事がある) */
+export function zipHas(path: string, size: number, name: string): boolean {
+  const want = Buffer.from(name);
+  let found = false;
+  eachEntry(path, size, ({ raw }) => (found ||= raw.equals(want)));
+  return found;
 }

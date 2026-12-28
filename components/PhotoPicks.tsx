@@ -113,7 +113,7 @@ export function pastePhotos(e: React.ClipboardEvent, picks: PhotoPicks) {
  * 「写真」ボタン。押すと写真を選ぶ(スマホではその場で撮るも選べる)。
  * compact は絵だけの小さいボタン(たたんだ頼む欄の横に、書く前から出す。#428)
  */
-export function PhotoButton({ picks, label, compact = false }: { picks: PhotoPicks; label: string; compact?: boolean }) {
+export function PhotoButton({ picks, label, compact = false, disabled = false }: { picks: PhotoPicks; label: string; compact?: boolean; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -123,7 +123,7 @@ export function PhotoButton({ picks, label, compact = false }: { picks: PhotoPic
         // 押した瞬間に本文の欄からフォーカスが外れ、欄が縮んで押した所がずれないようにする
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => input.current?.click()}
-        disabled={picks.busy}
+        disabled={picks.busy || disabled}
         aria-label={label}
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -147,8 +147,8 @@ export function PhotoButton({ picks, label, compact = false }: { picks: PhotoPic
   );
 }
 
-/** 添える写真の並び。× で外す */
-export function PhotoThumbs({ picks }: { picks: PhotoPicks }) {
+/** 添える写真の並び。× で外す。locked は、送っている間 */
+export function PhotoThumbs({ picks, locked }: { picks: PhotoPicks; locked?: boolean }) {
   const groups = picks.items.filter((it) => it.part === 1);
   if (!groups.length && !picks.error) return null;
   return (
@@ -165,7 +165,7 @@ export function PhotoThumbs({ picks }: { picks: PhotoPicks }) {
                   {it.parts}枚
                 </span>
               )}
-              <button type="button" className="capture-remove" onClick={() => picks.remove(it.group)} aria-label={`「${it.name}」を外す`}>
+              <button type="button" className="capture-remove" onClick={() => picks.remove(it.group)} disabled={locked} aria-label={`「${it.name}」を外す`}>
                 ×
               </button>
             </li>
