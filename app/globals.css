@@ -10586,9 +10586,14 @@ div.ai-col-active {
 }
 .ai-reply-btns {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
   margin-left: auto;
+}
+/* 狭い画面では、文字を折らずに、ボタンごと次の行へ送る(「送信中… 42%」で幅が増える。#1794) */
+.ai-reply-btns .btn {
+  white-space: nowrap;
 }
 /* 指で押す端末は、押す所を44pxにする */
 @media (pointer: coarse) {
@@ -21648,6 +21653,9 @@ button.mile-plan-name:hover {
   min-width: 0;
   margin-top: 6px;
 }
+.comment-files + .ai-msg-body {
+  margin-top: 6px;
+}
 .file-text {
   margin: 0;
   max-height: 50vh;
@@ -21708,11 +21716,15 @@ button.mile-plan-name:hover {
   color: var(--text-2);
   font-size: var(--fs-xs);
 }
-.comment-photo {
+.attach-btns {
+  flex: none;
   display: inline-flex;
   gap: 6px;
 }
-.comment-box.dropping {
+.comment-box.dropping,
+.ai-ask.dropping,
+.ai-reply.dropping,
+.ai-chat-compose.dropping {
   outline: 2px dashed var(--accent);
   outline-offset: 4px;
   border-radius: 8px;

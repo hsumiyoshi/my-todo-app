@@ -33,7 +33,10 @@ import { actorInfo, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 import { fmtShort } from "./dates";
 import { compactMessages } from "./feedMessages";
-import { PhotoButton, PhotoThumbs, pastePhotos, postPhotos, usePhotoPicks, type PhotoPicks } from "./PhotoPicks";
+import { AttachButtons, AttachList } from "./AttachBox";
+import { hideAttachmentHint } from "@/lib/attachmentNoteText";
+import { newClientId } from "./sendTry";
+import { sendingLabel, useAttach, useDropGuard, type Attach } from "./useAttach";
 import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
@@ -143,16 +146,17 @@ function writeSeen(ids: string[], at: string) {
   }
 }
 
-/** 書きかけを端末に残す(読み直しや区分の移動で部品が作り直されても消えない) */
-function useDraft(key: string): [string, (v: string) => void] {
+/** 書きかけを端末に残す(読み直しや区分の移動で部品が作り直されても消えない)。3つ目は、端末に残した文の読み直し */
+function useDraft(key: string): [string, (v: string) => void, () => void] {
   const full = DRAFT_PREFIX + key;
-  const [value, setValue] = useState(() => {
+  const read = () => {
     try {
       return sessionStorage.getItem(full) ?? "";
     } catch {
       return "";
     }
-  });
+  };
+  const [value, setValue] = useState(read);
   const set = useCallback(
     (v: string) => {
       setValue(v);
@@ -165,7 +169,7 @@ function useDraft(key: string): [string, (v: string) => void] {
     },
     [full]
   );
-  return [value, set];
+  return [value, set, () => setValue(read())];
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -191,14 +195,6 @@ function netError(e: unknown): string {
   if (e instanceof DOMException && e.name === "AbortError") return "応答がありません。届いたかもしれないので、読み直した一覧で確かめてください";
   if (e instanceof TypeError) return "通信できませんでした。電波の良い所でもう一度押してください";
   return jaError((e as Error).message);
-}
-
-function newClientId(): string {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  }
 }
 
 /** 「あとで」から戻る時刻(#998)。タスクの窓でも使う(#1138。lib/asideRule.ts) */
@@ -272,6 +268,7 @@ function turnLabel(t: FeedThread): string {
  */
 export default function AiView() {
   const router = useRouter();
+  useDropGuard();
   const [columns, setColumns] = useState<FeedColumn[] | null>(null);
   const [failed, setFailed] = useState(false);
   // AI が変えた物(#1227)のうち、まだ見ていない数。上の「AI が変えた物(N)」に出す
@@ -877,12 +874,19 @@ function Column({
 
 /** 列の上の「頼む」欄。書くと、そのAIの名指しタスクになる。触るまでは1行にたたむ */
 function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: () => void; followUp?: ApiTask; onCancel?: () => void }) {
-  const [text, setText] = useDraft(followUp ? `follow:${followUp.id}` : `ask:${col.id}`);
-  const [busy, setBusy] = useState(false);
-  // 添える写真(#427)。本文と一緒に1回で送る
-  const picks = usePhotoPicks();
+  const key = followUp ? `follow:${followUp.id}` : `ask:${col.id}`;
+  const [text, setText, reloadText] = useDraft(key);
+  const [posting, setPosting] = useState(false);
+  // 添える写真とファイル(#427・#1794)。本文と一緒に1回で送る
+  const attach = useAttach(key, {
+    button: "頼む",
+    lost: `${col.label}への依頼を送れませんでした。書いた文は残っています。もう一度添えて送ってください`,
+    lostUnsure: `${col.label}への依頼が、届いたか分かりません。AI の画面で、出ているかを確かめてください`,
+    onSentElsewhere: reloadText,
+  });
+  const busy = posting || attach.locked;
   // 書き始めたら送るボタンを出す。フォーカスの出入りでは開閉しない(外を押した瞬間に縮み、押した所がずれた)
-  const expanded = !!followUp || !!text.trim() || picks.items.length > 0;
+  const expanded = !!followUp || !!text.trim() || attach.any || attach.locked || !!attach.files.error || !!attach.picks.error;
   // この依頼で使う AI のモデルと effort(#1061)。空は「指定なし」。頼んだら空に戻す(次の依頼に黙って引き継がない)
   const [aiModel, setAiModel] = useState("");
   const [aiEffort, setAiEffort] = useState("");
@@ -891,8 +895,8 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
   const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault() };
 
   const send = async () => {
-    if (!text.trim() || busy || picks.busy || picks.over) return;
-    setBusy(true);
+    if (!text.trim() || busy || attach.blocked) return;
+    setPosting(true);
     const { title, description } = splitAsk(text);
     // 終わったタスクの続きは、新しいタスクにして元の番号を書く(終わった物へのコメントは、AIの作業キューに出ない)
     const desc = followUp ? [`#${followUp.seq}「${followUp.title}」の続き`, description].filter(Boolean).join("\n\n") : description;
@@ -905,54 +909,54 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
       status: "todo",
       assigneeType: "ai",
       assigneeId: col.id,
-      clientId: clientId.current,
       ...(project ? { project } : {}),
       ...(aiModel ? { aiModel } : {}),
       ...(aiEffort ? { aiEffort } : {}),
     };
-    const photos = picks.items.length;
-    try {
-      let data: { task?: { seq?: number } } | null;
-      if (photos > 0) {
-        // 写真を添えた時は、依頼と写真を multipart で1回に送る(#427)
-        const form = new FormData();
-        form.append("task", JSON.stringify(task));
-        picks.appendTo(form);
-        data = await postPhotos("/api/tasks", form);
-      } else {
-        const res = await fetchWithTimeout("/api/tasks", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(task),
-        });
-        data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? String(res.status));
-      }
+    const attached = attach.any ? `(${attach.words()}を添えた)` : "";
+    const sent = (data: { task?: { seq?: number } } | null) => {
       clientId.current = null;
       setText("");
-      picks.clear();
+      attach.clear();
       const run = aiRunLabel({ aiModel, aiEffort });
       setAiModel("");
       setAiEffort("");
-      showToast({ text: `#${data?.task?.seq ?? ""} を${col.label}に頼みました${run ? `(${run})` : ""}${photos > 0 ? `(写真 ${picks.count}枚を添えた)` : ""}` });
+      showToast({ text: `#${data?.task?.seq ?? ""} を${col.label}に頼みました${run ? `(${run})` : ""}${attached}` });
       onSent();
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    };
+    try {
+      if (attach.any || attach.unsure) {
+        // 送れなかった訳は、欄の中に出る
+        // 2件にしない番号は、送りの番号から作る(app/api/tasks/route.ts)
+        await attach.send("/api/tasks", { task: JSON.stringify(task) }, sent);
+        return;
+      }
+      const res = await fetchWithTimeout("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...task, clientId: clientId.current }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? String(res.status));
+      sent(data);
     } catch (e) {
       showToast({ text: `頼めませんでした: ${netError(e)}`, tone: "error" });
       onSent();
     } finally {
-      setBusy(false);
+      setPosting(false);
     }
   };
   return (
-    <div className={`ai-ask${followUp ? " follow" : ""}${expanded ? " open" : ""}`}>
-      {/* たたんだ欄の横にも写真のボタンを出す。書く前に写真から始められる(#428)。フォーカスでは開かない(外を押すと縮み、押した所がずれた) */}
+    <div className={`ai-ask${followUp ? " follow" : ""}${expanded ? " open" : ""}${attach.dropping ? " dropping" : ""}`} {...attach.drop}>
+      {/* たたんだ欄の横にも写真とファイルのボタンを出す。書く前に写真から始められる(#428)。フォーカスでは開かない(外を押すと縮み、押した所がずれた) */}
       <div className="ai-ask-row">
         <AutoTextarea
           value={text}
           autoFocus={!!followUp}
           onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => pastePhotos(e, picks)}
+          readOnly={attach.locked}
+          onPaste={attach.paste}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
@@ -963,9 +967,9 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
           aria-label={followUp ? `#${followUp.seq} の続きを${col.label}に頼む` : `${col.label}に頼む`}
           minHeight={expanded ? 64 : 40}
         />
-        {!expanded && <PhotoButton picks={picks} label={`${col.label}への依頼に写真を添える`} compact />}
+        {!expanded && <AttachButtons attach={attach} what={`${col.label}への依頼`} compact />}
       </div>
-      {expanded && <PhotoThumbs picks={picks} />}
+      {expanded && <AttachList attach={attach} />}
       {expanded && (
         <div className="ai-ask-foot">
           <span className="ai-hint">
@@ -974,7 +978,7 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
           </span>
           {/* この依頼で使うモデルと effort(#1061)。受けた AI が、その設定で作業用の子の会話を立てる */}
           <span className="ai-run-picks">
-            <select value={aiModel} onChange={(e) => setAiModel(e.target.value)} aria-label="この依頼で使う AI のモデル" title="指定なしは、受けた AI の設定のまま">
+            <select value={aiModel} disabled={attach.locked} onChange={(e) => setAiModel(e.target.value)} aria-label="この依頼で使う AI のモデル" title="指定なしは、受けた AI の設定のまま">
               <option value="">モデル: 指定なし</option>
               {AI_MODELS.map((m) => (
                 <option key={m} value={m}>
@@ -982,7 +986,7 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
                 </option>
               ))}
             </select>
-            <select value={aiEffort} onChange={(e) => setAiEffort(e.target.value)} aria-label="この依頼で使う effort" title="上げると、時間も使用量も増えます">
+            <select value={aiEffort} disabled={attach.locked} onChange={(e) => setAiEffort(e.target.value)} aria-label="この依頼で使う effort" title="上げると、時間も使用量も増えます">
               <option value="">effort: 指定なし</option>
               {AI_EFFORTS.map((x) => (
                 <option key={x} value={x}>
@@ -992,14 +996,14 @@ function AskBox({ col, onSent, followUp, onCancel }: { col: FeedColumn; onSent: 
             </select>
           </span>
           <span className="ai-reply-btns">
-            <PhotoButton picks={picks} label={`${col.label}への依頼に写真を添える`} />
+            <AttachButtons attach={attach} what={`${col.label}への依頼`} />
             {onCancel && (
-              <button type="button" className="btn small" onClick={onCancel}>
+              <button type="button" className="btn small" onClick={onCancel} disabled={attach.mine}>
                 やめる
               </button>
             )}
-            <button type="button" {...keep} className="btn small primary" disabled={!text.trim() || busy || picks.busy || picks.over} onClick={() => void send()}>
-              {busy ? "送っています…" : "頼む"}
+            <button type="button" {...keep} className="btn small primary" disabled={!text.trim() || busy || attach.blocked} onClick={() => void send()}>
+              {busy ? sendingLabel(attach.sending) : "頼む"}
             </button>
           </span>
         </div>
@@ -1073,7 +1077,7 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
       )}
       {m.question?.answer != null && (
         <div className="ai-answered">
-          {m.question.answeredBy === "clone" ? `${secretary}の答え` : "あなたの答え"}: {m.question.answer}
+          {m.question.answeredBy === "clone" ? `${secretary}の答え` : "あなたの答え"}: {hideAttachmentHint(m.question.answer)}
         </div>
       )}
     </div>
@@ -1106,15 +1110,21 @@ function Thread({
   settled: () => boolean;
 }) {
   const task = t.task;
-  const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useDraft(`thread:${task.id}`);
+  const [posting, setPosting] = useState(false);
+  const [draft, setDraft, reloadDraft] = useDraft(`thread:${task.id}`);
   const [box, setBox] = useState<Box>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   // クローンの下書き(#1261)の「直して送る」で開いた時の、下書きの番号(送る時に添え、直したかを数える)
   const [cloneFrom, setCloneFrom] = useState<number | null>(null);
-  // 返信に添える写真(#427)
-  const picks = usePhotoPicks();
+  // 返信・答え・続けての依頼に添える写真とファイル(#427・#1794)。留めは、タスクの窓のコメントと同じ鍵にする(両方から同時に送らせない)
+  const attach = useAttach(task.id, {
+    button: "送る",
+    lost: `#${task.seq} に送れませんでした。書いた文は残っています。もう一度添えて送ってください`,
+    lostUnsure: `#${task.seq} に届いたか分かりません。開いて、出ているかを確かめてください`,
+    onSentElsewhere: reloadDraft,
+  });
+  const busy = posting || attach.locked;
   // 報告の「決める事」(#1625)で押して、送る前に待っている間
   const [pickHeld, setPickHeld] = useState(false);
 
@@ -1126,16 +1136,28 @@ function Thread({
     askDraftReason(data, task.seq);
     return data;
   };
-  /** 写真を添えた答え・続けて依頼する(#430・#440)。案と違えば、上と同じく訳の欄を出す */
-  const postWithPhotos = async (url: string, form: FormData) => {
-    const data = await postPhotos(url, form);
-    askDraftReason(data, task.seq);
-    return data;
+  /** 写真やファイルを添えて送る(#427・#430・#440・#1794)。文と一緒に1回で送る。送れなかった訳は、欄の中に出る */
+  const sendAttached = async (url: string, fields: Record<string, string>, button: string, ok: (what: string) => string) => {
+    const text = ok(attach.any ? `(${attach.words()}を添えた)` : "");
+    setPosting(true);
+    try {
+      await attach.send(url, fields, (data) => {
+        // 秘書の案と違えば、上と同じく訳の欄を出す
+        askDraftReason(data, task.seq);
+        showToast({ text });
+        setDraft("");
+        closeBox();
+      }, button);
+    } finally {
+      setPosting(false);
+      onDone();
+      window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    }
   };
   /** 送って、知らせて、読み直す。失敗した時も読み直す(他の端末で済んでいた時に、古い表示のまま押し直させない) */
   const run = async (fn: () => Promise<unknown>, ok: string, undo?: () => Promise<unknown>) => {
     if (busy) return false;
-    setBusy(true);
+    setPosting(true);
     try {
       await fn();
       showToast({
@@ -1162,7 +1184,7 @@ function Thread({
       showToast({ text: netError(e), tone: "error" });
       return false;
     } finally {
-      setBusy(false);
+      setPosting(false);
       onDone();
       window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
     }
@@ -1171,7 +1193,7 @@ function Thread({
     setBox(null);
     setPick(null);
     setCloneFrom(null);
-    picks.clear();
+    attach.clear();
   };
   const done = async (ok: boolean) => {
     if (!ok) return;
@@ -1181,31 +1203,17 @@ function Thread({
 
   const answer = async (text: string, fromDraft: number | null = null) =>
     done(await run(() => call(`/api/questions/${t.openQuestionId}/answer`, "POST", { answer: text, ...(fromDraft ? { fromDraft } : {}) }), `#${task.seq} に答えました`));
-  // 「ほかの答えを書く」は写真も添えられる(#440)。返信と同じく、文と写真を multipart で1回に送る
+  // 「ほかの答えを書く」は写真とファイルも添えられる(#440・#1794)
   const sendAnswer = async () => {
-    const photos = picks.items.length;
-    if ((!draft.trim() && !photos) || picks.busy || picks.over) return;
-    if (photos > 0) {
-      const form = new FormData();
-      form.append("answer", draft.trim());
-      picks.appendTo(form);
-      done(await run(() => postWithPhotos(`/api/questions/${t.openQuestionId}/answer`, form), `#${task.seq} に答えました(写真 ${picks.count}枚を添えた)`));
-      return;
-    }
-    await answer(draft.trim(), cloneFrom);
+    // 写真を縮めている間も止める(Ctrl+Enter で、文だけが先に届いた)
+    if (busy || attach.blocked) return;
+    if (attach.any || attach.unsure) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: draft.trim() }, "答える", (what) => `#${task.seq} に答えました${what}`);
+    if (draft.trim()) await answer(draft.trim(), cloneFrom);
   };
   const sendReply = async () => {
-    const photos = picks.items.length;
-    if ((!draft.trim() && !photos) || picks.busy || picks.over) return;
-    if (photos > 0) {
-      // 写真を添えた返信は、本文と写真を multipart で1回に送る(#427)
-      const form = new FormData();
-      form.append("text", draft.trim());
-      picks.appendTo(form);
-      done(await run(() => postPhotos(`/api/tasks/${task.id}/comments`, form), `#${task.seq} に返信しました(写真 ${picks.count}枚を添えた)`));
-      return;
-    }
-    done(await run(() => call(`/api/tasks/${task.id}/comments`, "POST", { text: draft.trim() }), `#${task.seq} に返信しました`));
+    if (busy || attach.blocked) return;
+    if (attach.any || attach.unsure) return sendAttached(`/api/tasks/${task.id}/comments`, { text: draft.trim() }, "返信", (what) => `#${task.seq} に返信しました${what}`);
+    if (draft.trim()) done(await run(() => call(`/api/tasks/${task.id}/comments`, "POST", { text: draft.trim() }), `#${task.seq} に返信しました`));
   };
   // 報告への判断(#268)。完了にする・取り下げるは数秒だけ取り消せる。fromDraft はクローンの下書き(#1261)から選んだ時
   const fromDraftOf = (id: number | null | undefined) => (id ? { fromDraft: id } : {});
@@ -1229,17 +1237,9 @@ function Thread({
       () => call(`/api/review/${task.id}`, "POST", { action: "undo" })
     );
   const reject = async (text = draft, fromDraft: number | null = cloneFrom) => {
-    const photos = picks.items.length;
-    if ((!text.trim() && !photos) || picks.busy || picks.over) return;
-    if (photos > 0) {
-      // 続けて頼む時も写真を添えられる(#430)。返信と同じく、文と写真を multipart で1回に送る
-      const form = new FormData();
-      form.append("action", "reject");
-      form.append("reason", text.trim());
-      picks.appendTo(form);
-      done(await run(() => postWithPhotos(`/api/review/${task.id}`, form), `#${task.seq} を続けて依頼しました(写真 ${picks.count}枚を添えた)。次のAIセッションに渡ります`));
-      return;
-    }
+    if (busy || attach.blocked) return;
+    if (attach.any || attach.unsure) return sendAttached(`/api/review/${task.id}`, { action: "reject", reason: text.trim() }, "送る", (what) => `#${task.seq} を続けて依頼しました${what}。次のAIセッションに渡ります`);
+    if (!text.trim()) return;
     done(
       await run(
         () => call(`/api/review/${task.id}`, "POST", { action: "reject", reason: text.trim(), ...fromDraftOf(fromDraft) }),
@@ -1286,8 +1286,8 @@ function Thread({
   const msgs = compact && !showAll ? compactMessages(t.messages, t.lastHumanAt) : t.messages;
   const hidden = t.messages.length - msgs.length;
 
-  const replyBox = (label: string, placeholder: string, onSend: () => void, danger = false, photos?: PhotoPicks, photoLabel?: string) => (
-    <ReplyBox value={draft} onChange={setDraft} placeholder={placeholder} busy={busy} label={label} danger={danger} onSend={onSend} onCancel={closeBox} photos={photos} photoLabel={photoLabel} />
+  const replyBox = (label: string, what: string, placeholder: string, onSend: () => void, danger = false) => (
+    <ReplyBox value={draft} onChange={setDraft} placeholder={placeholder} busy={busy} label={label} danger={danger} onSend={onSend} onCancel={closeBox} attach={attach} what={what} />
   );
 
   return (
@@ -1372,7 +1372,7 @@ function Thread({
       ) : ph === "ask" && openQ?.question ? (
         <div className="ai-act">
           {box === "answer" ? (
-            replyBox("答える", "ほかの答えを書く", () => void sendAnswer(), false, picks, "答えに写真を添える")
+            replyBox("答える", "答え", "ほかの答えを書く", () => void sendAnswer())
           ) : pick && isWriteInOption(pick) ? (
             // 「〜を書いて答える」の選択肢は、書く欄を開く(#707)。書いた文は2行目から添える。書かずに送ることもできる
             <div className="ai-confirm ai-writein">
@@ -1452,7 +1452,7 @@ function Thread({
       ) : ph === "review" || ph === "replied" ? (
         <div className="ai-act">
           {box === "reject" ? (
-            replyBox("送る", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true, picks, "続けて頼むことに写真を添える")
+            replyBox("送る", "続けて頼むこと", "続けて頼むこと(次のAIセッションに全文が渡ります)", () => void reject(), true)
           ) : (
             // 報告の選択肢は同じ並びで出す(#268)。日課の次の回は完了にした時にできるので、日課にも「自分で続ける」を出す(#279・#459)
             <>
@@ -1525,7 +1525,7 @@ function Thread({
       ) : (
         <div className="ai-act">
           {box === "reply" ? (
-            replyBox("返信", `${col.label}に返信`, () => void sendReply(), false, picks)
+            replyBox("返信", "返信", `${col.label}に返信`, () => void sendReply())
           ) : box === "prep" ? (
             // 先に下調べを頼む(#458)。頼む AI を選べる(最初はこの列の AI)。このタスクは自分の担当に移り、予定日は残る
             <PrepForm
@@ -1590,8 +1590,8 @@ function ReplyBox({
   danger,
   onSend,
   onCancel,
-  photos,
-  photoLabel = "返信に写真を添える",
+  attach,
+  what,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -1601,42 +1601,38 @@ function ReplyBox({
   danger?: boolean;
   onSend: () => void;
   onCancel: () => void;
-  /** 写真を添えられる欄(返信・続けて依頼する・ほかの答えを書く。#427・#430・#440) */
-  photos?: PhotoPicks;
-  photoLabel?: string;
+  /** 添える写真とファイル(返信・続けて依頼する・ほかの答えを書く。#427・#430・#440・#1794) */
+  attach: Attach;
+  /** 何に添えるか(「返信」など) */
+  what: string;
 }) {
-  const hasPhotos = !!photos && photos.items.length > 0;
   return (
-    <div className="ai-reply">
+    <div className={`ai-reply${attach.dropping ? " dropping" : ""}`} {...attach.drop}>
       <AutoTextarea
         value={value}
         autoFocus
         onChange={(e) => onChange(e.target.value)}
-        onPaste={photos ? (e) => pastePhotos(e, photos) : undefined}
+        readOnly={attach.locked}
+        onPaste={attach.paste}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
             onSend();
           }
-          if (e.key === "Escape") onCancel();
+          if (e.key === "Escape" && !attach.mine) onCancel();
         }}
         placeholder={placeholder}
         aria-label={placeholder}
         minHeight={64}
       />
-      {photos && <PhotoThumbs picks={photos} />}
+      <AttachList attach={attach} after="終わると、やりとりに出ます" />
       <div className="ai-reply-btns">
-        {photos && <PhotoButton picks={photos} label={photoLabel} />}
-        <button type="button" className="btn small" onClick={onCancel}>
+        <AttachButtons attach={attach} what={what} />
+        <button type="button" className="btn small" onClick={onCancel} disabled={attach.mine}>
           やめる
         </button>
-        <button
-          type="button"
-          className={`btn small ${danger ? "danger" : "primary"}`}
-          disabled={(!value.trim() && !hasPhotos) || busy || !!photos?.busy || !!photos?.over}
-          onClick={onSend}
-        >
-          {busy ? "送っています…" : label}
+        <button type="button" className={`btn small ${danger ? "danger" : "primary"}`} disabled={(!value.trim() && !attach.any) || busy || attach.blocked} onClick={onSend}>
+          {busy ? sendingLabel(attach.sending) : label}
         </button>
       </div>
     </div>

@@ -73,7 +73,7 @@ const mock = http.createServer(async (req, res) => {
       return sse(res, {
         blocks: [
           { type: "text", text: "チラシの説明会ですね。" },
-          { type: "tool_use", id: "toolu_flyer", name: "propose_task", input: { title: "CH1177 説明会に申し込む", description: "チラシの説明会。締切までに申し込む", assignee: "human", with_photos: true } },
+          { type: "tool_use", id: "toolu_flyer", name: "propose_task", input: { title: "CH1177 説明会に申し込む", description: "チラシの説明会。締切までに申し込む", assignee: "human", with_attachments: true } },
         ],
         stop: "tool_use",
       });
@@ -131,7 +131,7 @@ try {
   await chat.waitFor({ timeout: 8000 });
   const photoBtn = chat.locator("button[aria-label='秘書への発言に写真を添える']");
   check("1. スマホ: 書く欄の下に「写真」のボタン", await photoBtn.isVisible());
-  await chat.locator(".ai-chat-compose input[type=file]").setInputFiles([flyer]);
+  await chat.locator(".ai-chat-compose input[type=file][accept='image/*']").setInputFiles([flyer]);
   await chat.locator(".ai-chat-compose .capture-thumb").first().waitFor({ timeout: 10000 });
   check("1. 選んだ写真を、書く欄の上に小さく並べる", (await chat.locator(".ai-chat-compose .capture-thumb").count()) === 1);
   const send = chat.locator(".ai-chat-send .btn.primary");
@@ -181,7 +181,7 @@ try {
   check("4. タスクの説明に、写真の1行が入る", (made?.description ?? "").includes("📎 写真 1枚を添えました"), made?.description);
 
   // 写真だけの発言: 文が無いので「タスクにする」は出さない
-  await chat.locator(".ai-chat-compose input[type=file]").setInputFiles([flyer]);
+  await chat.locator(".ai-chat-compose input[type=file][accept='image/*']").setInputFiles([flyer]);
   await chat.locator(".ai-chat-compose .capture-thumb").first().waitFor({ timeout: 10000 });
   await send.tap();
   await chat.locator(".ai-chat-msg.ai", { hasText: "写真を読みました。" }).waitFor({ timeout: 15000 });

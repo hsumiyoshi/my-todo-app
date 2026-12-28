@@ -25,13 +25,13 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: securityHeaders },
       // 添えた PDF(#1794)だけは、このアプリの中の枠で開く。ほかのサイトの枠には、今までどおり入れさせない
-      {
-        source: "/api/files/:id",
+      ...["/api/files/:id", "/api/chat/files/:id"].map((source) => ({
+        source,
         headers: [
           { key: "Content-Security-Policy", value: "frame-ancestors 'self'; object-src 'none'; base-uri 'none'" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
         ],
-      },
+      })),
     ];
   },
 };

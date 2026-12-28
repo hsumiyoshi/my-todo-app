@@ -5,7 +5,7 @@
  * - 写真は chat_images に置き、発言の content には {"type":"chat_image","id"} だけを置く。
  *   API に送る時に、画像(base64)へ広げる。発言の JSON を軽く保ち、画面で読む時に画像を読まない
  * - 人間が自分の発言を「タスクにする」と、その写真をタスクに写す。受付の札は、受付が
- *   「写真から読んだ用事」と印を付けた札(with_photos)だけに写す
+ *   「添えた物から読んだ用事」と印を付けた札(with_attachments)だけに写す
  * - 閉じてから30日たった話の写真は消す(タスクに写した写真は、タスクの写真の決まりで残る)
  */
 import { randomUUID } from "node:crypto";
@@ -93,15 +93,6 @@ export function expandImages(content: unknown[]): unknown[] {
     if (!r) return { type: "text", text: GONE_PHOTO };
     return { type: "image", source: { type: "base64", media_type: r.mime, data: Buffer.from(r.data).toString("base64") } };
   });
-}
-
-/** この話で、いちばん新しい「写真を添えた人間の発言」。受付が札に写真を付ける時の元 */
-export function latestPhotoMessage(convId: number): number | null {
-  const r = getDb().get<{ id: number }>(
-    sql`SELECT m.id FROM chat_messages m WHERE m.conversation_id = ${convId} AND m.role = 'user'
-      AND EXISTS (SELECT 1 FROM chat_images i WHERE i.message_id = m.id) ORDER BY m.id DESC LIMIT 1`
-  );
-  return r?.id ?? null;
 }
 
 /** 発言の写真の数 */

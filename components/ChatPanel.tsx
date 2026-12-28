@@ -13,6 +13,7 @@
  * - どの画面からも開く窓(#1170。components/ChatDock.tsx)は onClose で閉じる(Esc でも閉じる)。
  *   PC は本文の右の列(pane。#1178)か、狭い PC は右側に重ねる窓(drawer)。スマホは画面いっぱいに重ねる(sheet)
  * - 発言に写真を添えられる(#1177)。頼む欄の写真(#427)と同じく、縮めてから本文と一緒に1回で送る。PC は貼り付けでも添えられる
+ * - PDF と文字のファイルも添えられる(#1794)。秘書がその場で読む。動画や zip は、AI へのコメントか依頼に添える
  * - よく頼む事を「頼み」として名前と手順で残す(#1225)。上の「頼み」で足す・直す・消す。
  *   書く欄の上のボタンを押すと、頼みの名前を送る(書きかけの文は残す)。受付が出す頼みの札は、押すと登録する
  * - 受付は、見積もり(分)をまとめて付ける札を出す(#1245)。行ごとに選び、「選んだ物に付ける」で選んだ行だけに付く。
@@ -27,7 +28,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
 import { CHAT_WIDE_KEY, chatWide, type ChatPlace } from "./chatPlace";
 import CommentBody, { TextWithTaskRefs } from "./CommentBody";
-import { PhotoButton, PhotoThumbs, pastePhotos, usePhotoPicks } from "./PhotoPicks";
+import { AttachButtons, AttachList } from "./AttachBox";
+import { FileChips } from "./TaskFiles";
+import { askSent, closeTry, sendIdOf, tryFor, type Already } from "./sendTry";
+import { useAttach, useDropGuard } from "./useAttach";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
 import { setChiefAskCount } from "./chiefAsks";
@@ -42,7 +46,7 @@ interface TaskRef {
   title: string;
 }
 type ChatItem =
-  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null; images?: { id: string; width: number | null; height: number | null }[] }
+  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null; images?: { id: string; width: number | null; height: number | null }[]; files?: { id: string; name: string; kind: "pdf" | "text"; bytes: number }[] }
   | { kind: "ai"; id: number; text: string; at: string }
   | {
       kind: "proposal";
@@ -57,6 +61,8 @@ type ChatItem =
       dismissed: boolean;
       /** 押すとタスクに写す写真の数(#1177) */
       photos?: number;
+      /** 押すとタスクに写すファイルの数(#1794) */
+      files?: number;
       /** 押すとタスクに付ける見積もり(分。#1245) */
       estimateMin?: number | null;
       /** 押すとタスクに置く時間枠(#1510。YYYY-MM-DDTHH:MM:00) */
@@ -229,6 +235,9 @@ async function readEvents(res: Response, on: (type: string, data: Record<string,
   }
 }
 
+/** 送っている間の印と、送りの番号の鍵(components/sendingNow.ts・components/sendTry.ts)。秘書の話は1つなので、どの置き場所の窓も同じ */
+const CHAT_KEY = "chat";
+
 /** 置き場所ごとの見た目の印(app/globals.css)。sheet は重ねる窓の決まりを使い、画面いっぱいに広げる */
 const PLACE_CLASS: Record<ChatPlace | "tab", string> = { tab: "phone", pane: "pane", drawer: "drawer", sheet: "drawer sheet" };
 
@@ -245,7 +254,19 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [showKey, setShowKey] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
-  const picks = usePhotoPicks();
+  // 発言に添える写真とファイル(#1177・#1794)。ファイルは、秘書が読める PDF と文字だけ
+  const attach = useAttach(CHAT_KEY, {
+    chat: true,
+    button: "送る",
+    lost: "",
+    lostUnsure: "",
+    // 閉じる前の窓が送った発言も出す(読み直さないと、話の欄に出なかった)
+    onSentElsewhere: () => {
+      setText(readDraft());
+      void load();
+    },
+  });
+  useDropGuard();
   // 秘書の呼び名(#1371)。読んだ state の名前で置き換える
   const name = useSecretaryName();
   const logRef = useRef<HTMLDivElement>(null);
@@ -372,44 +393,82 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
 
   const send = async () => {
     const t = text.trim();
-    const photos = picks.items.length;
-    if ((!t && !photos) || sending || picks.busy || picks.over) return;
+    const attached = attach.any;
+    if ((!t && !attached) || sending || attach.locked || attach.blocked) return;
     setSending(true);
-    setPendingText([t, photos ? `(写真 ${picks.count}枚)` : ""].filter(Boolean).join("\n"));
+    // 受付が受け取るまで、文も添えた物も変えられなくする(PDF は、長さを確かめるのに何秒もかかる。その間に足した物は届かない)
+    attach.hold(true);
+    attach.fail("");
+    setPendingText([t, attached ? `(${attach.words()})` : ""].filter(Boolean).join("\n"));
     setLiveText("");
     setTool(null);
     setNotices([]);
     stick.current = true;
-    let accepted = false;
-    try {
-      let res: Response;
-      if (photos) {
-        // 写真は本文と一緒に1回で送る(#1177。写真だけ届いて本文が届かない、を作らない)
-        const form = new FormData();
-        form.append("text", t);
-        picks.appendTo(form);
-        res = await fetch("/api/chat", { method: "POST", body: form });
-      } else {
-        res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t }) });
-      }
-      if (!(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `送れませんでした(${res.status})`);
-      }
-      accepted = true;
+    const tried = tryFor(CHAT_KEY, JSON.stringify([t, attach.sig()]));
+    let stream: Response | null = null;
+    const accept = () => {
+      closeTry(CHAT_KEY);
       changeText("");
-      picks.clear();
-      await readEvents(res, (type, d) => {
-        if (type === "delta") {
-          setLiveText((s) => s + String(d.text ?? ""));
-          setTool(null);
-        } else if (type === "tool") setTool(String(d.name ?? ""));
-        else if (type === "proposal") void load();
-        else if (type === "notice") setNotices((n) => [...n, String(d.text ?? "")]);
-        else if (type === "error") setNotices((n) => [...n, String(d.message ?? "返事を受け取れませんでした")]);
-      });
-    } catch (e) {
-      if (!accepted) showToast({ text: e instanceof Error ? e.message : "送れませんでした", tone: "error" });
+      attach.clear();
+      attach.hold(false);
+      return null;
+    };
+    /** 前に届いていた時。直す前の発言が届いていたなら、今の物を残す */
+    const settle = (before: Already) => {
+      if (before.same) return accept();
+      closeTry(CHAT_KEY);
+      return "直す前の発言が、先に届いていました。今の物は、まだ送っていません。もう一度「送る」を押すと、続けて送ります";
+    };
+    /** 送る。受け付けられたら null、受け付けられなければ訳を返す */
+    const post = async (): Promise<string | null> => {
+      try {
+        let init: RequestInit;
+        if (attached) {
+          // 写真とファイルは、本文と一緒に1回で送る(#1177・#1794。写真だけ届いて本文が届かない、を作らない)
+          const form = new FormData();
+          form.append("text", t);
+          form.append("sendId", sendIdOf(tried));
+          attach.picks.appendTo(form);
+          attach.files.appendTo(form);
+          init = { method: "POST", body: form };
+        } else init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, sendId: sendIdOf(tried) }) };
+        const res = await fetch("/api/chat", init);
+        if ((res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+          stream = res;
+          return accept();
+        }
+        const data = (await res.json().catch(() => ({}))) as Already & { error?: string };
+        if (data.already) return settle(data);
+        if (data.error || res.status < 500) return data.error ?? `送れませんでした(${res.status})`;
+      } catch {
+        // 返事が切れた。下で確かめる
+      }
+      // 届いた後に切れたのかもしれない(「もう一度押してください」とだけ出すと、同じ発言が2つになった)
+      attach.checking();
+      const got = await askSent(tried);
+      if (got === "unknown") return "返事が無く、届いたか分かりません。電波の良い所で、もう一度「送る」を押してください。届いていれば、同じ発言は2つになりません";
+      return got ? settle(got) : "電波が切れて、届いていませんでした。もう一度「送る」を押してください";
+    };
+    try {
+      const why = await post();
+      if (why) {
+        attach.hold(false);
+        // 添えた物を断られた訳は、直すまで見えるように、欄の中に出す
+        if (attached) attach.fail(why);
+        else showToast({ text: why, tone: "error" });
+      }
+      if (stream) {
+        await readEvents(stream, (type, d) => {
+          if (type === "delta") {
+            setLiveText((s) => s + String(d.text ?? ""));
+            setTool(null);
+          } else if (type === "tool") setTool(String(d.name ?? ""));
+          else if (type === "proposal") void load();
+          else if (type === "notice") setNotices((n) => [...n, String(d.text ?? "")]);
+          else if (type === "error") setNotices((n) => [...n, String(d.message ?? "返事を受け取れませんでした")]);
+        });
+      }
+    } catch {
       // 受け付けた後に切れた時は、受付が続けて書いている。読み直しで続きを出す
     } finally {
       await load();
@@ -497,7 +556,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const keyMissing = state && !state.key.set;
   const stopped = !!state?.spend.stopped;
   const canTalk = !sending && !elsewhere && !keyMissing && !stopped;
-  const canSend = (!!text.trim() || picks.items.length > 0) && !picks.busy && !picks.over && canTalk;
+  const canSend = (!!text.trim() || attach.any) && !attach.locked && !attach.blocked && canTalk;
   const skills = state?.skills ?? [];
   const live = sending ? liveText : (state?.live?.text ?? "");
   const liveTool = sending ? tool : (state?.live?.tool ?? null);
@@ -508,7 +567,8 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       className={`ai-col ai-chat ${PLACE_CLASS[place]}${wide ? " wide" : ""}`}
       aria-label={name}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && onClose) onClose();
+        // PDF を画面いっぱいに開いた面は、この窓の外に描く。そこで押した Escape では、窓を閉じない
+        if (e.key === "Escape" && onClose && e.currentTarget.contains(e.target as Node)) onClose();
       }}
     >
       <div className="ai-chat-head">
@@ -641,7 +701,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           </div>
         ))}
       </div>
-      <div className="ai-chat-compose">
+      <div className={`ai-chat-compose${attach.dropping ? " dropping" : ""}`} {...(keyMissing || stopped ? {} : attach.drop)}>
         {stopped && <div className="ai-chat-notice">今月の上限({state?.spend.cap}ドル)に近いので止めています。来月の1日に戻ります。自分の発言をタスクにする事はできます</div>}
         {skills.length > 0 && (
           <div className="ai-chat-skill-chips" role="group" aria-label="登録した頼み(押すと書く欄に名前を入れる)">
@@ -660,12 +720,13 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
             ))}
           </div>
         )}
-        <PhotoThumbs picks={picks} />
+        <AttachList attach={attach} />
         <AutoTextarea
           ref={composeRef}
           value={text}
           onChange={(e) => changeText(e.target.value)}
-          onPaste={(e) => pastePhotos(e, picks)}
+          onPaste={attach.paste}
+          readOnly={attach.locked}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
@@ -678,10 +739,10 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           minHeight={phone ? 44 : 56}
         />
         <div className="ai-chat-send">
-          {!keyMissing && !stopped && <PhotoButton picks={picks} label={`${name}への発言に写真を添える`} />}
+          {!keyMissing && !stopped && <AttachButtons attach={attach} what={`${name}への発言`} />}
           <span className="ai-hint">{phone ? "札を押すとタスクになります" : "⌘/Ctrl+Enter で送る。札を押すとタスクになります"}</span>
           <button type="button" className="btn small primary" disabled={!canSend} onClick={() => void send()} onPointerDown={(e) => e.preventDefault()}>
-            {sending ? "返事を待っています…" : "送る"}
+            {attach.locked ? "送信中…" : sending ? "返事を待っています…" : "送る"}
           </button>
         </div>
       </div>
@@ -727,6 +788,7 @@ function Item({
           <time dateTime={it.at}>{when(it.at)}</time>
         </div>
         {it.images && it.images.length > 0 && <ChatPhotos images={it.images} />}
+        {it.files && it.files.length > 0 && <FileChips files={it.files.map((f, i) => ({ ...f, position: i + 1, url: `/api/chat/files/${f.id}` }))} />}
         {it.text && <div className="ai-msg-body">{it.text}</div>}
         <div className="ai-chat-actions">
           {it.task ? (
@@ -857,7 +919,11 @@ function Item({
           <CommentBody text={it.description} />
         </details>
       )}
-      {!!it.photos && !it.dismissed && <div className="ai-chat-card-photos">{it.task ? `写真 ${it.photos}枚を付けました` : `押すと、写真 ${it.photos}枚も付けます`}</div>}
+      {!!(it.photos || it.files) && !it.dismissed && (
+        <div className="ai-chat-card-photos">
+          {it.task ? `${attachedWords(it.photos, it.files)}を付けました` : `押すと、${attachedWords(it.photos, it.files)}も付けます`}
+        </div>
+      )}
       <div className="ai-chat-actions">
         {it.task ? (
           <button type="button" className="ai-link" onClick={() => openTask(it.task!.id)}>
@@ -1422,6 +1488,8 @@ function EstimatesCard({
     </div>
   );
 }
+
+const attachedWords = (photos = 0, files = 0) => [photos ? `写真 ${photos}枚` : "", files ? `ファイル ${files}個` : ""].filter(Boolean).join("と");
 
 /** 発言に添えた写真(#1177)。押すと、大きく開く */
 function ChatPhotos({ images }: { images: { id: string; width: number | null; height: number | null }[] }) {

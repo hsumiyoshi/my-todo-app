@@ -3,7 +3,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { sniffImage } from "./attachments";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
-import { bigKind, cleanName, FILE_KEEP_DAYS, FILE_MAX, isBig, kindLabel, lengthLabel, MAX_SCENES, MAX_STORE_BYTES, MAX_TOTAL_BYTES, mb, refusal, sizeLabel, tooBig, ZIP_IT, type BigKind, type FileKind } from "./fileRules";
+import { bigKind, cleanName, FILE_KEEP_DAYS, FILE_MAX, isBig, kindLabel, lengthLabel, MAX_SCENES, MAX_STORE_BYTES, MAX_TOTAL_BYTES, mb, notedPositions, refusal, sizeLabel, tooBig, ZIP_IT, type BigKind, type FileKind } from "./fileRules";
 import { adoptUpload, appendUpload, dropStored, freeBytes, KEEP_FREE_BYTES, newUpload, readPart, returnUpload, saveScene, storedBytes, storedPath, sweepStore, uploadPath, uploadSize } from "./fileStore";
 import { purgedUpTo } from "./purgeMark";
 import { taskFiles, tasks } from "./schema";
@@ -106,9 +106,18 @@ export function checkedFiles(files: NewFile[]): { name: string; data: Buffer; ki
   });
 }
 
-/** データベースに置いたファイル(PDF・文字)の合計。ディスクの分は storedBytes で数える */
+/** データベースに置いたファイル(PDF・文字)の合計。秘書の窓に添えた物も数える。ディスクの分は storedBytes で数える */
 export function totalBytes(): number {
-  return getDb().select({ n: sql<number>`coalesce(sum(${taskFiles.bytes}), 0)` }).from(taskFiles).where(inArray(taskFiles.kind, ["pdf", "text"])).get()?.n ?? 0;
+  const inTasks = getDb().select({ n: sql<number>`coalesce(sum(${taskFiles.bytes}), 0)` }).from(taskFiles).where(inArray(taskFiles.kind, ["pdf", "text"])).get()?.n ?? 0;
+  const inChat = getDb().get<{ n: number }>(sql`SELECT coalesce(sum(bytes), 0) AS n FROM chat_files`)?.n ?? 0;
+  return inTasks + inChat;
+}
+
+/** データベースの置き場所に、あと bytes が入るかを確かめる */
+export function assertRoom(bytes: number): void {
+  if (totalBytes() + bytes > MAX_TOTAL_BYTES) {
+    throw new ValidationError(`ファイルの置き場所がいっぱいです(合わせて ${mb(MAX_TOTAL_BYTES)} まで)。片付いたタスクのファイルは、${FILE_KEEP_DAYS}日たつと消えて空きます`);
+  }
 }
 
 /** ファイルを足す。番号は、そのタスクのファイルの続きから振る。合計の上限を超える時は、1つも足さない */
@@ -116,10 +125,7 @@ export function addFiles(taskId: string, files: NewFile[], actor: Actor): FileMe
   const typed = checkedFiles(files);
   const db = getDb();
   return db.transaction(() => {
-    const size = typed.reduce((n, f) => n + f.data.length, 0);
-    if (totalBytes() + size > MAX_TOTAL_BYTES) {
-      throw new ValidationError(`ファイルの置き場所がいっぱいです(合わせて ${mb(MAX_TOTAL_BYTES)} まで)。片付いたタスクのファイルは、${FILE_KEEP_DAYS}日たつと消えて空きます`);
-    }
+    assertRoom(typed.reduce((n, f) => n + f.data.length, 0));
     const from = nextFilePosition(taskId);
     const now = new Date().toISOString();
     return typed.map((f, i) => {
@@ -260,6 +266,21 @@ export function listFiles(taskId: string): FileMeta[] {
 }
 
 /** 次に足すファイルの番号。30日たって消した物の番号も、使い回さない */
+/**
+ * 画面に出す一覧。コメントに添えた物には said を付ける(どのコメントにも無い物は、説明の下に出す)。
+ * 画面が読むコメントは新しい200件までなので、画面では古いコメントに添えた物を見分けられない
+ */
+export function filesForPage(taskId: string): (FileMeta & { said?: true })[] {
+  const files = listFiles(taskId);
+  if (!files.length) return [];
+  const said = new Set(
+    getDb()
+      .all<{ text: string | null }>(sql`SELECT json_extract(detail, '$.text') AS text FROM activity_log WHERE task_id = ${taskId} AND action IN ('comment', 'memo') AND detail LIKE '%📎 ファイル%'`)
+      .flatMap((r) => notedPositions(r.text ?? ""))
+  );
+  return files.map((f) => (said.has(f.position) ? { ...f, said: true } : f));
+}
+
 export const nextFilePosition = (taskId: string) => Math.max(listFiles(taskId).at(-1)?.position ?? 0, purgedUpTo(taskId, "filesUpTo")) + 1;
 
 /** 1つを開く。大きい物は、中身の代わりに、ディスクの道(path)と形(mime)を返す */

@@ -15,6 +15,7 @@
  *   秘書長がアプリから出した札(#1348。今の詰まりへの提案)は、発言に付けず message_id = 0 で残っている。#1754 で出すのをやめた。答えの無い物は、話が替わる時に新しい話へ移す
  *   どうなったかは、人間の次の発言の頭に【アプリ】の文で受付に伝える(前の発言は書き換えない)
  * - 人間の発言に添えた写真(#1177)は chat_images。決まりは lib/chat/images.ts
+ * - 人間の発言に添えたファイル(#1794)は chat_files。決まりは lib/chat/files.ts
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
@@ -24,6 +25,7 @@ import { parseQuickInput } from "../quickparse";
 import { STATUS_LABEL_JA } from "../labels";
 import { writeHumanComment } from "../reach";
 import { createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
+import { CHAT_FILE_BYTES, chatFileCount, chatFileNote, chatFilesOf, conversationFileBytes, copyChatFilesToTask, expandFiles, type ChatFileMeta } from "./files";
 import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
 import { findSkill, saveSkillByName, type Skill } from "./skills";
 import { movesToTodo } from "@/components/handOver";
@@ -89,7 +91,7 @@ interface PropRow {
   target_task_id: string | null;
   changes: string | null;
   applied_at: string | null;
-  /** 札から作るタスクに写す写真の、人間の発言(#1177) */
+  /** 札から作るタスクに写す、写真とファイルの、人間の発言(#1177・#1794) */
   photo_message_id: number | null;
 }
 
@@ -122,15 +124,18 @@ export function closeConversation(now = new Date()): void {
 
 /**
  * 話しかける先の話。開いている話が無いか、6時間あいたか、長くなりすぎたか、
- * 決まり文と道具の一覧が変わった時(promptHash が違う)は、新しい話を作る。rolled は、新しくした訳(画面に1行で出す)
+ * 決まり文と道具の一覧が変わった時(promptHash が違う)は、新しい話を作る。rolled は、新しくした訳(画面に1行で出す)。
+ * files は、この発言に添えるファイルの長さと大きさ(#1794)。足すと長くなりすぎる時は、先に新しい話にする
+ * (足した後に話が替わると、添えたばかりのファイルが次の発言で読めなくなる)
  */
-export function conversationForTurn(now = new Date(), promptHash: string | null = null): { id: number; rolled: "idle" | "long" | "rules" | null } {
+export function conversationForTurn(now = new Date(), promptHash: string | null = null, files = { tokens: 0, bytes: 0 }): { id: number; rolled: "idle" | "long" | "rules" | null } {
   const db = getDb();
   const open = openConversation();
   let rolled: "idle" | "long" | "rules" | null = null;
   if (open && hasMessages(open.id)) {
     if (now.getTime() - new Date(open.last_at).getTime() > IDLE_HOURS * 3_600_000) rolled = "idle";
-    else if (lastContextTokens(open.id) > MAX_CONTEXT_TOKENS) rolled = "long";
+    else if (lastContextTokens(open.id) + files.tokens > MAX_CONTEXT_TOKENS) rolled = "long";
+    else if (files.bytes > 0 && conversationFileBytes(open.id) + files.bytes > CHAT_FILE_BYTES) rolled = "long";
     else if (promptHash && open.prompt_hash !== promptHash) rolled = "rules";
     if (!rolled) return { id: open.id, rolled: null };
     db.run(sql`UPDATE chat_conversations SET closed_at = ${now.toISOString()} WHERE id = ${open.id}`);
@@ -186,8 +191,8 @@ export function apiMessages(convId: number): ApiMessage[] {
   );
   const out: ApiMessage[] = [];
   for (const r of rows) {
-    // 写真の印は、ここで画像に広げる(#1177)
-    const content = expandImages(JSON.parse(r.content) as unknown[]);
+    // 写真とファイルの印は、ここで画像と書類に広げる(#1177・#1794)
+    const content = expandFiles(expandImages(JSON.parse(r.content) as unknown[]));
     const last = out[out.length - 1];
     if (last && last.role === r.role) last.content = [...last.content, ...content];
     else out.push({ role: r.role, content });
@@ -210,17 +215,17 @@ export interface ProposalInput {
 }
 
 /**
- * photoMessageId は、札から作るタスクに写す写真の、人間の発言(#1177。受付が with_photos を付けた札だけ)。
+ * attachedMessageId は、札から作るタスクに写す、写真とファイルの、人間の発言(#1177・#1794。受付が with_attachments を付けた札だけ)。
  * 見積もり(#1245)と時間枠(#1510)は changes に置く(タスクの札では使っていない欄のため)
  */
-export function addProposal(convId: number, messageId: number, p: ProposalInput, now = new Date(), photoMessageId: number | null = null): number {
+export function addProposal(convId: number, messageId: number, p: ProposalInput, now = new Date(), attachedMessageId: number | null = null): number {
   const more = {
     ...(p.estimate_min ? { estimateMin: p.estimate_min } : {}),
     ...(p.block ? { timeBlockStart: p.block.start, timeBlockEnd: p.block.end } : {}),
   };
   const extra = Object.keys(more).length ? JSON.stringify(more) : null;
   const r = getDb().get<{ id: number }>(sql`INSERT INTO chat_proposals (conversation_id, message_id, title, description, assignee, scheduled_date, due_date, photo_message_id, changes, created_at)
-    VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${photoMessageId}, ${extra}, ${now.toISOString()}) RETURNING id`);
+    VALUES (${convId}, ${messageId}, ${p.title}, ${p.description ?? null}, ${p.assignee}, ${p.scheduled_date ?? null}, ${p.due_date ?? null}, ${attachedMessageId}, ${extra}, ${now.toISOString()}) RETURNING id`);
   return r!.id;
 }
 
@@ -666,7 +671,8 @@ const FROM_CHAT = "(秘書との話から)";
 /**
  * 札からタスクを作る(人間が押した時)。作った後に押し直しても、同じタスクを返す。
  * 人間の分は Todo(#1484。前は日付が無ければ Inbox)。AI の分は、その AI への依頼(Todo・名指し・その AI のいつものプロジェクト)。
- * 写真から読んだ札(#1177)は、元の写真をタスクに写し、説明に写真の1行を足す(AI は get_attachments で読む)
+ * 写真から読んだ札(#1177)は、元の写真をタスクに写し、説明に写真の1行を足す(AI は get_attachments で読む)。
+ * ファイルから読んだ札(#1794)も同じ(AI は get_files で読む)
  */
 export function taskFromProposal(id: number, now = new Date()): Task {
   const db = getDb();
@@ -690,7 +696,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
     const task = createTask(
       {
         title: p.title,
-        description: [p.description, photoNote(p.photo_message_id), FROM_CHAT].filter(Boolean).join("\n\n"),
+        description: [p.description, photoNote(p.photo_message_id), chatFileNote(p.photo_message_id), FROM_CHAT].filter(Boolean).join("\n\n"),
         // 人間が押して作る物なので、Todo から始める(#1484。前は日付も AI も無ければ Inbox)
         status: "todo",
         assigneeType: aiId ? "ai" : "human",
@@ -705,6 +711,7 @@ export function taskFromProposal(id: number, now = new Date()): Task {
       "human"
     );
     copyChatImagesToTask(p.photo_message_id, task.id);
+    copyChatFilesToTask(p.photo_message_id, task.id);
     db.run(sql`UPDATE chat_proposals SET task_id = ${task.id}, told_at = NULL WHERE id = ${id}`);
     return task;
   });
@@ -726,15 +733,15 @@ export function dismissProposal(id: number, now = new Date()): void {
 
 /**
  * 人間の発言を、1回押してタスクにする(受付を待たない)。1行目は追加の欄と同じ記法で読む(日付・@AI など)。
- * 2行目からは説明。押し直しても、同じタスクを返す。写真を添えた発言は、写真もタスクに写す(#1177)
+ * 2行目からは説明。押し直しても、同じタスクを返す。写真やファイルを添えた発言は、それもタスクに写す(#1177・#1794)
  */
 export function taskFromLine(messageId: number): Task {
   const db = getDb();
   return db.transaction(() => {
     const m = db.get<MsgRow>(sql`SELECT * FROM chat_messages WHERE id = ${messageId}`);
     if (!m || m.role !== "user" || m.text == null) throw new ValidationError("あなたの発言が見つかりません");
-    // 写真だけの発言(#1177)は、題名にする文が無い
-    if (!m.text.trim()) throw new ValidationError("写真だけの発言は、題名にする文がありません。受付に札を出してもらってください");
+    // 写真やファイルだけの発言(#1177・#1794)は、題名にする文が無い
+    if (!m.text.trim()) throw new ValidationError("写真やファイルだけの発言は、題名にする文がありません。秘書に札を出してもらってください");
     if (m.task_id) {
       const t = getTask(m.task_id);
       if (t) return t;
@@ -742,7 +749,7 @@ export function taskFromLine(messageId: number): Task {
     const [first, ...rest] = m.text.trim().split("\n");
     const parsed = parseQuickInput(first, todayStr(), getAiAliases());
     if (!parsed.title.trim()) throw new ValidationError("題名にする文がありません");
-    const description = [rest.join("\n").trim(), photoNote(messageId), FROM_CHAT].filter(Boolean).join("\n\n");
+    const description = [rest.join("\n").trim(), photoNote(messageId), chatFileNote(messageId), FROM_CHAT].filter(Boolean).join("\n\n");
     const task = createTask(
       {
         title: parsed.title,
@@ -764,6 +771,7 @@ export function taskFromLine(messageId: number): Task {
       "human"
     );
     copyChatImagesToTask(messageId, task.id);
+    copyChatFilesToTask(messageId, task.id);
     db.run(sql`UPDATE chat_messages SET task_id = ${task.id}, told_at = NULL WHERE id = ${messageId}`);
     return task;
   });
@@ -880,7 +888,7 @@ export interface TaskRef {
 }
 
 export type ChatItem =
-  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null; images: ChatImageMeta[] }
+  | { kind: "human"; id: number; text: string; at: string; task: TaskRef | null; images: ChatImageMeta[]; files: ChatFileMeta[] }
   | { kind: "ai"; id: number; text: string; at: string }
   | {
       kind: "proposal";
@@ -895,6 +903,8 @@ export type ChatItem =
       dismissed: boolean;
       /** 押すとタスクに写す写真の数(#1177) */
       photos: number;
+      /** 押すとタスクに写すファイルの数(#1794) */
+      files: number;
       /** 押すとタスクに付ける見積もり(分。#1245) */
       estimateMin: number | null;
       /** 押すとタスクに置く時間枠(#1510。YYYY-MM-DDTHH:MM:00)。無ければ null */
@@ -1100,6 +1110,7 @@ function propItems(p: PropRow): ChatItem[] {
       task: ref(p.task_id),
       dismissed: !!p.dismissed_at,
       photos: photoCount(p.photo_message_id),
+      files: chatFileCount(p.photo_message_id),
       estimateMin: cardEstimate(p),
       timeStart: cardBlock(p)?.start ?? null,
       timeEnd: cardBlock(p)?.end ?? null,
@@ -1114,7 +1125,9 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
   const props = db.all<PropRow>(sql`SELECT * FROM chat_proposals WHERE conversation_id = ${convId} ORDER BY id`);
   const byMsg = new Map<number, PropRow[]>();
   for (const p of props) byMsg.set(p.message_id, [...(byMsg.get(p.message_id) ?? []), p]);
-  const images = chatImagesOf(msgs.filter((m) => m.role === "user" && m.text != null).map((m) => m.id));
+  const said = msgs.filter((m) => m.role === "user" && m.text != null).map((m) => m.id);
+  const images = chatImagesOf(said);
+  const files = chatFilesOf(said);
   const items: ChatItem[] = [];
   // 秘書長がアプリから出した札(#1348。message_id = 0)と、育ちの1行(#1371)は、出した時刻の所に置く
   const growth: ChatItem[] = db
@@ -1131,7 +1144,7 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
     placeLoose(m.created_at);
     if (m.role === "user") {
       // 道具の結果だけの発言(text が null)は出さない
-      if (m.text != null) items.push({ kind: "human", id: m.id, text: m.text, at: m.created_at, task: ref(m.task_id), images: images.get(m.id) ?? [] });
+      if (m.text != null) items.push({ kind: "human", id: m.id, text: m.text, at: m.created_at, task: ref(m.task_id), images: images.get(m.id) ?? [], files: files.get(m.id) ?? [] });
     } else {
       const text = assistantText(JSON.parse(m.content) as unknown[]);
       if (text) items.push({ kind: "ai", id: m.id, text, at: m.created_at });

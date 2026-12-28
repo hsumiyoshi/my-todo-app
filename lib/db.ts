@@ -221,6 +221,20 @@ CREATE TABLE IF NOT EXISTS chat_images (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_images_msg ON chat_images(message_id, position);
+-- 秘書の窓の発言に添えた、PDF と文字のファイル(#1794)。写真と同じく、発言の content には {"type":"chat_file","id":...} だけを置く(lib/chat/files.ts)。
+-- readable=0 は、Claude が中身を受け付けなかった物。続けて送ると話が毎回断られるので、名前だけを送る
+CREATE TABLE IF NOT EXISTS chat_files (
+  id TEXT PRIMARY KEY,
+  message_id INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  readable INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_files_msg ON chat_files(message_id, position);
 -- 窓の設定(画面で入れた API の鍵・秘書の呼び名・質問の今日はここまで)。バックアップの写しからは、鍵など秘密の行を消す(app/api/backup。残す物は lib/chat/settings.ts の BACKUP_KEEP_SETTINGS)
 CREATE TABLE IF NOT EXISTS chat_settings (
   key TEXT PRIMARY KEY,
@@ -859,7 +873,7 @@ function createDb(): DB {
   for (const col of ["target_task_id", "changes", "applied_at"]) {
     if (!pcols2.some((c) => c.name === col)) sqlite.exec(`ALTER TABLE chat_proposals ADD COLUMN ${col} TEXT`);
   }
-  // 札から作るタスクに付ける写真(#1177)。人間が写真を添えた発言の id。受付が「写真から読んだ用事」と印を付けた札だけに入る
+  // 札から作るタスクに付ける写真とファイル(#1177・#1794)。人間がそれを添えた発言の id。受付が「添えた物から読んだ用事」と印を付けた札だけに入る
   if (!pcols2.some((c) => c.name === "photo_message_id")) sqlite.exec("ALTER TABLE chat_proposals ADD COLUMN photo_message_id INTEGER");
   // 費用の記録に、誰が使ったかを持つ(#1261)。chat = 受付、clone = クローン。月の上限は両方を合わせて数える
   const ucols = sqlite.prepare("PRAGMA table_info(chat_usage)").all() as { name: string }[];
