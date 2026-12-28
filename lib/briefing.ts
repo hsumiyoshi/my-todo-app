@@ -151,6 +151,24 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     }
   }
 
+  // 人間の自分用の覚え書き(#1792)。AI は呼ばれていないが、作業の手がかりになるので、分けて出す
+  const memos = db
+    .select({ detail: activityLog.detail })
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "memo")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(5)
+    .all()
+    .flatMap((m) => {
+      try {
+        const text = String(JSON.parse(m.detail ?? "{}").text ?? "");
+        return text ? [text.length > 600 ? `${text.slice(0, 600)}…` : text] : [];
+      } catch {
+        return [];
+      }
+    });
+  if (memos.length) md += `\n## 人間の自分用の覚え書き(あなたあてではない。返事はしない)\n${memos.map((m) => `- ${m.replace(/\n/g, "\n  ")}`).join("\n")}\n`;
+
   if (task.tags.length) {
     const siblings = db
       .select()

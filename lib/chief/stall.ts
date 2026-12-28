@@ -59,7 +59,9 @@ const parse = (raw: string | null): Record<string, unknown> => {
 function moved(log: Log, d: Record<string, unknown>, owner: "ai" | "human"): boolean {
   const ai = log.actor.startsWith("ai:");
   if (log.actor !== "human" && !ai) return false;
-  if (log.action === "comment") return d.kind !== "note" && (!ai || owner === "ai" || d.kind === "report");
+  // 自分用の覚え書き(#1792)も、人間が手を動かした印に数える
+  if (log.action === "memo") return !ai;
+  if (log.action === "comment") return d.kind !== "note" && d.kind !== "read" && (!ai || owner === "ai" || d.kind === "report");
   if (log.action === "update") return (!ai || owner === "ai") && Object.keys(d).some((k) => !FILING_KEYS.has(k));
   if (log.action === "status_change") return d.to !== "backlog" && d.to !== "inbox";
   return log.action === "claim" || log.action === "review";
@@ -96,7 +98,7 @@ export function progressOf(list: Pick<Task, "id" | "createdAt" | "status" | "ass
         lastMove = l.created_at;
       }
       if (moved(l, d, owner)) at = l.created_at > at ? l.created_at : at;
-      else if (l.action === "comment" && l.actor.startsWith("ai:") && d.kind !== "note") said.push(l.created_at);
+      else if (l.action === "comment" && l.actor.startsWith("ai:") && d.kind !== "note" && d.kind !== "read") said.push(l.created_at);
     }
     out.set(t.id, { at, moves, movedSince: lastMove > at, materials: said.filter((x) => x > at).length });
   }

@@ -55,6 +55,7 @@ import { assertEstimateFits, blockText, parseSlot, slotBlock } from "./slot";
 import { bottleneckOfTask } from "../chief/bottleneck";
 import type { JudgmentCard, NoteCard, OrderCard, RouteCard } from "./store";
 import { isTodayOn, todayKey, todayStatusOf, TODAY_STATUS_MAX } from "../todayMarkRules";
+import { MEMO_BY } from "../sendRules";
 import { CHIEF_WHY_MAX, JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX, ORDER_ITEMS_MAX } from "../clone/chiefRules";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -699,8 +700,8 @@ function getTaskBySeq(seq: number, now: number): string {
   }
   if (t.description) out.push(`説明:\n${clip(t.description, 1500)}`);
   if (t.acceptance) out.push(`終わりの条件: ${clip(t.acceptance, 300)}`);
-  const comments = getDb().all<{ actor: string; detail: string | null; created_at: string }>(
-    sql`SELECT actor, detail, created_at FROM activity_log WHERE task_id = ${t.id} AND action = 'comment' ORDER BY id DESC LIMIT 5`
+  const comments = getDb().all<{ actor: string; action: string; detail: string | null; created_at: string }>(
+    sql`SELECT actor, action, detail, created_at FROM activity_log WHERE task_id = ${t.id} AND action IN ('comment', 'memo') ORDER BY id DESC LIMIT 5`
   );
   if (comments.length) {
     out.push("新しいコメント(新しい順):");
@@ -711,7 +712,7 @@ function getTaskBySeq(seq: number, now: number): string {
       } catch {
         // 読めないコメントは飛ばす
       }
-      const by = c.actor === "human" ? "人間" : c.actor === "system" ? "アプリ" : (aliases[c.actor.replace(/^ai:/, "")] ?? "AI");
+      const by = c.action === "memo" ? MEMO_BY : c.actor === "human" ? "人間" : c.actor === "system" ? "アプリ" : (aliases[c.actor.replace(/^ai:/, "")] ?? "AI");
       out.push(`- ${nowLabel(new Date(c.created_at))} ${by}: ${clip(text, 500)}`);
     }
   }

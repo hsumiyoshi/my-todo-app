@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { anonymousWriteError, authenticateApi } from "@/lib/auth";
-import { addComment, addNote, archiveByFollowUp, getTask, reviewTask, ValidationError } from "@/lib/tasks";
+import { addComment, addMemo, addNote, archiveByFollowUp, getTask, nextRound, reviewTask, ValidationError } from "@/lib/tasks";
 import { isReportPending } from "@/lib/transitions";
 import { addAttachments, attachmentNote, nextPosition, removeAttachments, typedImages } from "@/lib/attachments";
 import { readPhotoForm } from "@/lib/photoForm";
@@ -22,24 +22,37 @@ export async function POST(req: NextRequest, { params }: Params) {
   const photoForm = await readPhotoForm(req).catch(() => undefined);
   if (photoForm === undefined) return NextResponse.json({ error: "写真を multipart/form-data で送ってください" }, { status: 400 });
   const body = photoForm
-    ? { text: String(photoForm.form.get("text") ?? ""), continue: photoForm.form.get("continue") === "1", to: photoForm.form.get("to") ?? undefined }
+    ? { text: String(photoForm.form.get("text") ?? ""), continue: photoForm.form.get("continue") === "1", to: photoForm.form.get("to") ?? undefined, memo: photoForm.form.get("memo") === "1" }
     : await req.json().catch(() => null);
   if (!body || typeof body.text !== "string") {
     return NextResponse.json({ error: "text is required" }, { status: 400 });
   }
   const images = photoForm?.images ?? [];
   if (images.length > 0 && actor !== "human") return NextResponse.json({ error: "写真は人間が添えます" }, { status: 403 });
+  // 自分用の覚え書き(#1792)。AI は呼ばない。質問への答え・報告への返事にもしない
+  const memo = body.memo === true;
+  if (memo && actor !== "human") return NextResponse.json({ error: "自分用の覚え書きは、人間だけが書けます" }, { status: 403 });
   // 足した写真の番号。コメントが断られたら、写真も消す(写真だけが残ると、AIが読む手がかりが無い)
   let added: string[] = [];
 
   try {
     if (images.length > 0) {
-      if (!getTask(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
+      const at = getTask(id);
+      if (!at) return NextResponse.json({ error: "not found" }, { status: 404 });
       typedImages(images);
-      const from = nextPosition(id);
-      added = addAttachments(id, images, actor).map((m) => m.id);
+      // 完了した繰り返しに送る写真は、文と同じ次の回に付ける(#1792)
+      const home = (!memo && body.to && at.status === "done" && nextRound(id)?.id) || id;
+      const from = nextPosition(home);
+      added = addAttachments(home, images, actor).map((m) => m.id);
       // AIへは、返信の末尾で知らせる(本文が空なら、写真の知らせだけを返信にする)
       body.text = [body.text.trim(), attachmentNote(images.length, from)].filter(Boolean).join("\n\n");
+    }
+    if (memo) {
+      if (!addMemo(id, body.text)) {
+        removeAttachments(added);
+        return NextResponse.json({ error: "not found" }, { status: 404 });
+      }
+      return NextResponse.json({ ok: true, memo: true, ...(added.length ? { photos: added.length } : {}) }, { status: 201 });
     }
     // タスクの詳細で、報告待ちのタスクに人間が書いたコメントは、「続けて依頼する」と同じにする(#1058)。
     // 人間は「タスクを開いてコメントを打った時も、続けて依頼すると同じ動きにしてほしい」と頼んだ。
@@ -76,7 +89,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       removeAttachments(added);
       return NextResponse.json({ error: "not found" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, ...(added.length ? { photos: added.length } : {}), ...(sent?.sentTo ? { sentTo: sent.sentTo } : {}) }, { status: 201 });
+    return NextResponse.json({ ok: true, ...(added.length ? { photos: added.length } : {}), ...(sent?.sentTo ? { sentTo: sent.sentTo } : {}), ...(sent?.next ? { next: sent.next } : {}) }, { status: 201 });
   } catch (err) {
     removeAttachments(added);
     if (err instanceof ValidationError) {

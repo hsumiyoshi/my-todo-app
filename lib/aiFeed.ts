@@ -10,6 +10,7 @@ import { asideItems } from "./aside";
 import { deliveredAt, heldAtNight, nightView, type NightView } from "./night";
 import { tidyView } from "./tidy";
 import type { TidyView } from "./topicRules";
+import { pendingSends } from "./sent";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
 import { CLONE_ACTOR } from "./clone/outcome";
 import { purposeLines } from "./purpose";
@@ -133,7 +134,7 @@ export function feedAis(): { id: string; label: string }[] {
 }
 const rank = (order: string[], id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
 
-function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null; decisions?: unknown; decided?: unknown; to?: unknown } {
+function parseDetail(detail: string | null): { text?: string; kind?: string; releasedAssignee?: string | null; decisions?: unknown; decided?: unknown; to?: unknown; cross?: unknown } {
   try {
     const v = JSON.parse(detail ?? "{}");
     return v && typeof v === "object" ? v : {};
@@ -243,6 +244,9 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
       .map((r) => r.id)
   );
   releasedIds.forEach((id) => ids.add(id));
+  // 人間がこの AI あてに送り、まだ返していない物(#1792)は、窓に関係なく出す
+  const sentToMe = new Set(pendingSends().filter((p) => p.to === aiId).map((p) => p.taskId));
+  sentToMe.forEach((id) => ids.add(id));
   if (!ids.size) return { id: aiId, label, project: homeProject(aiId, now), lastActiveAt: lastActive(actor), waiting: null, threads: [], more: 0 };
 
   const idList = [...ids];
@@ -303,8 +307,14 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
     // 前に書いたAIの列にも残り、そこでは別のAIの番なのに「受け取り待ち」と出ていた(#210)
     const owner =
       row.assigneeType === "ai" && row.assigneeId ? row.assigneeId : row.claimedBy?.startsWith("ai:") ? row.claimedBy.slice(3) : null;
-    if (owner && owner !== aiId) continue;
+    // 担当でない AI あてに送った物(#1792)は、返すまで、送り先の列にも出す
+    const sentHere = sentToMe.has(row.id);
+    if (owner && owner !== aiId && !sentHere) continue;
 
+    // 担当でない AI とのやりとりは、担当の AI の列では、読めるだけにする(片方の返事で、もう片方の返事待ちを消さない)
+    const elsewhere = new Set<string>();
+    // 「読みました」の印(#1792)。返事として見せず、聞いた時刻だけに数える
+    const readAt: string[] = [];
     const msgs: FeedMessage[] = [];
     // 依頼の題名は見出しに出るので、説明だけを依頼として出す(題名を2回読ませていた)
     if (humanAsked && row.description?.trim()) {
@@ -319,6 +329,11 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
       if (echoed.has(c.id)) continue;
       // 昼の質問・報告に、夜に AI が足した分(#1748)。昼の分だけを出す
       if (night?.kept.has(row.id) && heldAtNight(night, row.id, c.actor, c.createdAt)) continue;
+      if (d.kind === "read") {
+        readAt.push(c.createdAt);
+        continue;
+      }
+      if (d.cross === true && (c.actor === "human" ? d.to !== aiId : c.actor !== actor)) elsewhere.add(`c${c.id}`);
       const kind: FeedKind = d.kind === "report" ? "report" : d.kind === "reject" ? "reject" : "comment";
       const decisions = kind === "report" ? readDecisions(d.decisions) : [];
       msgs.push({
@@ -357,20 +372,22 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
     // 同じ時刻なら依頼を先に置く(起票と同じ瞬間に書かれたコメントより前)
     msgs.sort((a, b) => a.at.localeCompare(b.at) || Number(b.kind === "request") - Number(a.kind === "request") || a.key.localeCompare(b.key));
     const lastAt = msgs.length ? msgs[msgs.length - 1].at : row.updatedAt;
-    const aiMsgs = msgs.filter((m) => m.actor.startsWith("ai:"));
-    const humanMsgs = msgs.filter((m) => m.actor === "human");
+    const aiMsgs = msgs.filter((m) => m.actor.startsWith("ai:") && !elsewhere.has(m.key));
+    const humanMsgs = msgs.filter((m) => m.actor === "human" && !elsewhere.has(m.key));
     // 回答も人間の発言として数える(答えた後に、質問を未読として出さない)。クローンの答え(#1261 の段3)も、人間の側の答えとして数える
     const answeredAt = tq.filter((q) => q.answeredAt && (q.answeredBy === "human" || q.answeredBy === CLONE_ACTOR)).map((q) => q.answeredAt!);
     const lastHumanAt = [...humanMsgs.map((m) => m.at), ...answeredAt].sort().pop() ?? null;
     const lastAiAt = aiMsgs.length ? aiMsgs[aiMsgs.length - 1].at : null;
+    // AI が最後に聞いた時刻。「読みました」の印も数える(新しい返事の印には数えない)
+    const heardAt = [lastAiAt ?? "", ...readAt].sort().pop() || null;
     // このAIが急ぎの知らせを出した後に、人間がコメントで返し、AIがまだ書いていない(人間の担当でもAIの番。32回目)
     const alert = alerts.get(row.id);
     const lastHumanComment = humanMsgs.filter((m) => m.kind === "comment").map((m) => m.at).pop();
-    // 秘書の報告(#1754)から、人間がこの AI あてに書いた物も同じ
-    const sentHere = cs.some((c) => c.actor === "human" && c.createdAt === lastHumanComment && parseDetail(c.detail).to === aiId);
-    const alertAwaiting =
-      !!lastHumanComment && (sentHere || (alert?.actor === actor && repliesToAlert(alert, lastHumanComment))) && (lastAiAt ?? "") < lastHumanComment;
-    const turn: FeedPhase = needsReview
+    const alertAwaiting = !!lastHumanComment && alert?.actor === actor && repliesToAlert(alert, lastHumanComment) && (heardAt ?? "") < lastHumanComment;
+    // 人間がこの AI あてに送り、まだ返していない物(#1754・#1777・#1792)は、担当や完了に関わらず、この AI の番
+    const turn: FeedPhase = sentHere
+      ? "ai"
+      : needsReview
       ? replied.has(row.id)
         ? "replied"
         : "review"
@@ -382,7 +399,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
             ? "released"
             : humanOwned(row) && !alertAwaiting
               ? "yours"
-              : !alertAwaiting && waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), lastAiAt)
+              : !alertAwaiting && waitsForDate(row, lastSaidAt(humanMsgs, answeredAt), heardAt)
                 ? "later"
                 : "ai";
     // あなたの番(質問・報告・名指し外れ)のうち、手続きを待っている物は「待っている」へ(#460)
@@ -399,7 +416,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
     const humanLast = [humanAsked ? row.createdAt : "", lastHumanAt ?? ""].sort().pop()!;
     // 返事の遅れ(#814 の D): AIの番で、AIの最後の発言より後に人間がコメントか続けての依頼を書いた物。最初に書いた時刻から数える
     if (turn === "ai" || turn === "replied") {
-      const from = msgs.find((m) => m.actor === "human" && (m.kind === "comment" || m.kind === "reject") && m.at > (lastAiAt ?? ""))?.at;
+      const from = msgs.find((m) => m.actor === "human" && (m.kind === "comment" || m.kind === "reject") && !elsewhere.has(m.key) && m.at > (heardAt ?? ""))?.at;
       if (from) waitingFrom.push(from);
     }
     threads.push({
@@ -417,7 +434,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
       // 報告待ちは人間が選ぶ番。返信は「続けて依頼する」で届ける
       canReply: row.assigneeType === "ai" && (!row.assigneeId || row.assigneeId === aiId) && OPEN(row.status) && !needsReview,
       // 状態が作業中なだけでは受け取りに数えない。人間が作業中にした物や、作業中のまま置かれた物があった(#275)
-      started: !!row.claimedBy?.startsWith("ai:") || (!!lastAiAt && lastAiAt > humanLast),
+      started: !!row.claimedBy?.startsWith("ai:") || (!!heardAt && heardAt > humanLast),
       working: row.claimedBy === actor && claimActive(row),
       counts: { total: msgs.length, rejects: msgs.filter((m) => m.kind === "reject").length, questions: tq.length },
       ...(wait ? { waitingOn: wait.on, heldPhase: turn } : {}),

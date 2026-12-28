@@ -13,6 +13,7 @@ import { isWaitingOn, placeOf } from "./place";
 import { openPrerequisiteMap } from "./deps";
 import { reportedByMine } from "./transitions";
 import { CLONE_ACTOR } from "./clone/outcome";
+import { sentCall } from "./sent";
 export { reportedByMine };
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
@@ -303,11 +304,14 @@ export function sessionView(me: Actor): SessionView {
   // 作業用の子が報告した物は、受付の親にも届ける(#872。子は報告すると終わる事が多い。先に返した方で欄から消える)
   // 人間の担当で、急ぎの知らせ(#877)の後に人間が返した物は、知らせたAI(と子が出した時は受付の親)にだけ届ける(32回目)
   const needsResponse = listNeedsResponse({ latest, thread })
+    // 人間がこの AI あてに送った物(#1792)は、ほかの AI が作業中でも、報告待ちでも、送り先に届ける
     .filter((n) =>
-      isReportPending(n.task)
+      n.sentTo
+        ? reportedByMine(n.sentTo, me) && take(n.task)
+        : isReportPending(n.task)
         ? reportedByMine(n.task.reportedBy, me) && take(n.task)
-        : (n.alertedBy ?? n.sentTo)
-          ? reportedByMine((n.alertedBy ?? n.sentTo)!, me) && !heldByOther(n.task, me) && take(n.task)
+        : n.alertedBy
+          ? reportedByMine(n.alertedBy, me) && !heldByOther(n.task, me) && take(n.task)
           : respondable(n.task, n.commentAt) && take(n.task)
     )
     // 着手できるか(Todo・作業中)と、検収待ちの完了への確認か(返信だけで状態は動かさない)を添える
@@ -324,8 +328,12 @@ export function sessionView(me: Actor): SessionView {
         ...(isReportPending(n.task) ? { awaitingReview: true } : {}),
         // 急ぎの知らせへの返事。人間の担当なので、返信だけで、状態と担当は変えない
         ...(n.alertedBy ? { alertReply: true, canStart: false } : {}),
-        // 秘書の報告(#1754)から、人間がこの AI あてに書いた。人間の担当なので、状態と担当は変えない
-        ...(n.sentTo ? { sentByHuman: true, canStart: false } : {}),
+        // 人間がこの AI あてに送った(コメントの「AI に送る」 #1792・秘書の報告 #1754)。答えるだけか、作業するかは AI が読んで決める。
+        // onClaim: 作業を始めると変わる物(take = 担当がこの AI に変わる・reopen = 完了から戻る)。無ければ、担当と状態は変わらない。
+        // 名指しの無い委任に送った物は、ふつうの委任と同じに着手できる
+        ...(n.sentTo && !(n.task.assigneeType === "ai" && !n.task.assigneeId && n.task.status !== "done")
+          ? { sentByHuman: true, canStart: false, ...(sentCall(n.task, me) ? { onClaim: sentCall(n.task, me) } : {}) }
+          : {}),
       })
     );
 

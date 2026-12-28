@@ -110,7 +110,7 @@ await p.screenshot({ path: `${SP}/md806-preview.png` });
 await bar.getByRole("button", { name: "書く" }).tap();
 await box.waitFor({ timeout: 5_000 });
 check("D: going back keeps the text", (await box.inputValue()) === "1. **りんご**\n2. みかん");
-await p.locator(".comment-box").getByRole("button", { name: "コメント", exact: true }).tap();
+await p.locator(".comment-box").getByRole("button", { name: "送る", exact: true }).tap();
 const card = p.locator(".comment-card", { hasText: "みかん" });
 await card.waitFor({ timeout: 10_000 });
 check("D: the sent comment reads as a numbered list", (await card.locator("ol li").count()) === 2 && (await card.locator("ol strong").count()) === 1);

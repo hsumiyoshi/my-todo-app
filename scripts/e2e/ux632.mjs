@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-// #632: 依存図からタスクを続けて進める(あなたの番・単発のタスク・前へ/次へ・読む欄と書く欄の2列・送って AI に渡す)
+// #632: 依存図からタスクを続けて進める(あなたの番・単発のタスク・前へ/次へ・読む欄と書く欄の2列・担当の付け替え)
 // #633: 文の中のタスクの番号(#616)から、そのタスクを開く(元のタスクへ戻れる)
 // #664: 2列の右の欄は、書く欄を留めて、コメントの並びだけを送る(AI の長い回答を読みながら書ける)
 // #667: 2列のモーダルは窓の上へ寄せる。左の欄を送っても、右の欄は動かず、上に空きを作らない
@@ -174,28 +174,19 @@ check("pc: back returns to the task that held the number", (await title()) === a
 check("pc: clicking a number did not start editing the description", (await p.locator(".task-modal .desc-input").count()) === 0 && (await p.locator(".task-modal .desc-render").count()) === 1);
 check("pc: the queue survives the detour", (await navAt()) === "1 / 3", await navAt());
 
-// --- 送って AI に渡す ---
-const handBtn = p.locator(".task-modal .hand-over-btn");
-check("pc: a task made by a named AI is handed back to that AI", (await handBtn.textContent()) === "「事業AI」に渡す", await handBtn.textContent());
-
-// 30回目のレビュー: 渡すボタンは、いつも「コメント」の下の行に置く。文を書いても、送っても、「コメント」は動かない。
-// 同じ行に並べていた時は、「コメント」の二度押しの2回目が渡すボタンに当たり、担当が AI に替わった
-const sendBtn = p.locator(".task-modal .comment-actions > button");
+// --- 送るボタンと、担当の付け替え(#1792。前は「送って AI に渡す」のボタンがあった) ---
+const commentsOf = (t) => (t.activity ?? []).filter((x) => x.action === "comment").map((x) => JSON.parse(x.detail ?? "{}").text);
+const sendBtn = p.locator(".task-modal .send-btn");
 const rectOf = async (l) => {
   const r = await l.boundingBox();
   return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
 };
-const underPoint = (x, y) => p.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("button")?.className ?? "", [x, y]);
+// 30回目のレビュー: 文を書いても、送っても、「送る」は動かない。二度押しの2回目が、ほかのボタンに当たらない
 const sendEmpty = await rectOf(sendBtn);
-const handEmpty = await rectOf(handBtn);
-check("pc: the hand-over button sits on its own row under the comment button", handEmpty.y >= sendEmpty.y + sendEmpty.h, JSON.stringify({ sendEmpty, handEmpty }));
 for (const [gap, text] of [[null, "先に、一言だけ送ります"], [150, "急いで、もう一言送ります"]]) {
   await p.locator(".task-modal .comment-box textarea").fill(text);
   const sendTyped = await rectOf(sendBtn);
-  const handTyped = await rectOf(handBtn);
-  check(`pc: writing does not move the comment button (${gap ?? "slow"})`, sendTyped.x === sendEmpty.x && sendTyped.y === sendEmpty.y, JSON.stringify({ sendEmpty, sendTyped }));
-  check(`pc: the longer hand-over label stays on its own row (${gap ?? "slow"})`, (await handBtn.textContent()) === "送って「事業AI」に渡す" && handTyped.y === handEmpty.y, JSON.stringify({ handEmpty, handTyped }));
-  // 「コメント」を、同じ位置で2回押す。1つ目は送り終わるのを待ってから、2つ目は急いだ二度押し(150ms)
+  check(`pc: writing does not move the send button (${gap ?? "slow"})`, sendTyped.x === sendEmpty.x && sendTyped.y === sendEmpty.y, JSON.stringify({ sendEmpty, sendTyped }));
   const px = sendTyped.x + sendTyped.w / 2;
   const py = sendTyped.y + sendTyped.h / 2;
   await p.mouse.click(px, py);
@@ -204,87 +195,75 @@ for (const [gap, text] of [[null, "先に、一言だけ送ります"], [150, "�
   await p.mouse.click(px, py);
   await p.waitForFunction(() => document.querySelector(".task-modal .comment-box textarea")?.value === "");
   await settle(p, 800);
-  const hit = await underPoint(px, py);
-  check(`pc: after sending, the pressed spot is still the comment button (${gap ?? "slow"})`, hit.split(" ").includes("btn") && !hit.includes("hand-over"), hit);
   const twice = await getTask(a.id);
-  const posted = (twice.activity ?? []).filter((x) => x.action === "comment" && JSON.parse(x.detail ?? "{}").text === text).length;
-  check(`pc: pressing the comment button twice does not hand the task over (${gap ?? "slow"})`, twice.task.assigneeType === "human" && (await p.locator(".app-toast", { hasText: "担当を" }).count()) === 0, JSON.stringify([twice.task.assigneeType, twice.task.assigneeId]));
-  check(`pc: pressing the comment button twice posts the text once (${gap ?? "slow"})`, posted === 1, String(posted));
+  const posted = commentsOf(twice).filter((x) => x === text).length;
+  check(`pc: pressing send twice posts the text once and keeps the assignee (${gap ?? "slow"})`, posted === 1 && twice.task.assigneeType === "human", JSON.stringify([posted, twice.task.assigneeType]));
 }
-await p.locator(".task-modal .comment-box textarea").fill("売る物は、革の小物にします");
-check("pc: the button says it sends the text too", (await handBtn.textContent()) === "送って「事業AI」に渡す", await handBtn.textContent());
 await p.screenshot({ path: `${SP}/ux632-pc-modal.png` });
-await handBtn.click();
-await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).waitFor();
+// 担当の欄で AI に変えると、数秒は取り消せる
+const assignee = p.locator(".task-modal .meta-chip select", { has: p.locator('option[value="human"]') }).first();
+// 担当の欄は、選んだ後に「変える」で確かめる(#384)
+const giveTo = async (ai) => {
+  await assignee.selectOption(`ai:${ai}`);
+  await p.locator(".task-modal .assignee-confirm").getByRole("button", { name: "変える" }).click();
+};
+await giveTo(BIZ);
+const changed = p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" });
+await changed.waitFor();
 await settle(p, 1500);
 let ta = await getTask(a.id);
-const commentsOf = (t) => (t.activity ?? []).filter((x) => x.action === "comment").map((x) => JSON.parse(x.detail ?? "{}").text);
-check("pc: the text is posted as a comment", commentsOf(ta).includes("売る物は、革の小物にします"), JSON.stringify(commentsOf(ta)));
-check("pc: the task is handed to the business AI", ta.task.assigneeType === "ai" && ta.task.assigneeId === BIZ && ta.task.status === "todo", JSON.stringify([ta.task.assigneeType, ta.task.assigneeId, ta.task.status]));
-check("pc: the hand-over button leaves once the AI has the task", (await p.locator(".task-modal .hand-over").count()) === 0);
-check("pc: the comment box is emptied", (await p.locator(".task-modal .comment-box textarea").inputValue()) === "");
-await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).getByRole("button", { name: "取り消す" }).click();
+check("pc: the assignee field gives the task to the business AI", ta.task.assigneeType === "ai" && ta.task.assigneeId === BIZ && ta.task.status === "todo", JSON.stringify([ta.task.assigneeType, ta.task.assigneeId, ta.task.status]));
+await changed.getByRole("button", { name: "取り消す" }).click();
 await settle(p, 1500);
 ta = await getTask(a.id);
-check("pc: undo gives the task back to the human", ta.task.assigneeType === "human" && (await p.locator(".task-modal .hand-over").count()) === 1, JSON.stringify([ta.task.assigneeType, ta.task.assigneeId]));
-check("pc: undo keeps the comment", commentsOf(ta).includes("売る物は、革の小物にします"));
+check("pc: undo gives the task back to the human", ta.task.assigneeType === "human", JSON.stringify([ta.task.assigneeType, ta.task.assigneeId]));
 
-// 人間が作った単発: 渡す先は AI(どれでも)。選び直すと覚える
+// #823: AI の担当にした物を、隣の「自分の担当に戻す」で戻せる
 await p.getByLabel("次のタスクへ").click();
 await settle();
 await p.getByLabel("次のタスクへ").click();
 await settle();
 check("pc: the queue reaches the single task again", (await title()) === s1.title, await title());
-check("pc: a task made by the human goes to any AI at first", (await handBtn.textContent()) === "「AI(どれでも)」に渡す", await handBtn.textContent());
-await p.locator(".task-modal .hand-over-to").selectOption(BIZ);
-check("pc: picking another AI renames the button", (await handBtn.textContent()) === "「事業AI」に渡す", await handBtn.textContent());
-check("pc: the pick is remembered on this device", (await p.evaluate(() => localStorage.getItem("todo:hand-to"))) === BIZ);
-await handBtn.click();
-await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).waitFor();
+const takeBtn = p.locator(".task-modal .take-back-btn");
+check("pc: the human's own task has no take-back button", (await takeBtn.count()) === 0);
+await giveTo(BIZ);
+await takeBtn.waitFor({ timeout: 5_000 });
 await settle(p, 1500);
 const ts1 = await getTask(s1.id);
-check("pc: handing over without text only changes the assignee", ts1.task.assigneeType === "ai" && ts1.task.assigneeId === BIZ && commentsOf(ts1).length === 0, JSON.stringify([ts1.task.assigneeType, commentsOf(ts1)]));
-// #823: AI に渡した物を、同じ所の「自分の担当にする」で戻せる(前は担当の欄を選び直すしかなかった)
-const takeBtn = p.locator(".task-modal .take-back-btn");
-await takeBtn.waitFor({ timeout: 5_000 });
-check("pc: a task the AI has not started offers taking it back", (await takeBtn.textContent()) === "自分の担当にする" && (await p.locator(".task-modal .hand-over").count()) === 0, await takeBtn.textContent());
-await p.locator(".task-modal .comment-box textarea").fill("やっぱり自分で決めます");
-check("pc: the take-back button says it sends the text too", (await takeBtn.textContent()) === "送って自分の担当にする", await takeBtn.textContent());
+check("pc: changing the assignee posts nothing", ts1.task.assigneeId === BIZ && commentsOf(ts1).length === 0, JSON.stringify([ts1.task.assigneeId, commentsOf(ts1)]));
+await p.locator(".task-modal .comment-box textarea").fill("書きかけの文です");
 await takeBtn.click();
-await p.locator(".app-toast", { hasText: "担当を「自分」に戻しました" }).waitFor();
+await p.locator(".app-toast", { hasText: "担当を「自分」に変えました" }).waitFor();
 await settle(p, 1500);
 const back = await getTask(s1.id);
-check("pc: taking back makes the task the human's and posts the text", back.task.assigneeType === "human" && commentsOf(back).includes("やっぱり自分で決めます"), JSON.stringify([back.task.assigneeType, commentsOf(back)]));
-check("pc: after taking back, the hand-over button returns", (await p.locator(".task-modal .hand-over-btn").count()) === 1 && (await takeBtn.count()) === 0);
+check("pc: taking back makes the task the human's, and leaves the draft unsent", back.task.assigneeType === "human" && commentsOf(back).length === 0 && (await p.locator(".task-modal .comment-box textarea").inputValue()) === "書きかけの文です", JSON.stringify([back.task.assigneeType, commentsOf(back)]));
+await p.locator(".task-modal .comment-box textarea").fill("");
 await p.screenshot({ path: `${SP}/ux632-take-back.png` });
-await handBtn.click();
-await p.locator(".app-toast", { hasText: "担当を「事業AI」に変えました" }).last().waitFor();
+await giveTo(BIZ);
 await settle(p, 1500);
 await p.locator(".modal-close").click();
 await settle(p, 300);
 
-// Inbox の物は、渡すと Todo へ移る。並びを渡さずに開いた詳細には、前へ/次へが出ない
+// Inbox の物は、AI の担当にすると Todo へ移る。並びを渡さずに開いた詳細には、前へ/次へが出ない
 const openById = (page, id) => page.evaluate((id) => window.dispatchEvent(new CustomEvent("todo:open-task", { detail: { id } })), id);
 await openById(p, s2.id);
-await p.locator(".task-modal .hand-over-btn").waitFor();
+await p.locator(".task-modal .send-btn").waitFor();
 await settle();
 check("pc: a task opened without a queue has no previous/next", (await p.locator(".modal-nav").count()) === 0);
-check("pc: the remembered AI is offered for the next task", (await handBtn.textContent()) === "「事業AI」に渡す", await handBtn.textContent());
-await handBtn.click();
+await giveTo(BIZ);
 await p.locator(".app-toast", { hasText: "Todo に移しました" }).waitFor();
 await settle(p, 1500);
 const ts2 = await getTask(s2.id);
-check("pc: an inbox task moves to Todo when handed over", ts2.task.status === "todo" && ts2.task.assigneeType === "ai", JSON.stringify([ts2.task.status, ts2.task.assigneeType]));
+check("pc: an inbox task moves to Todo when given to an AI", ts2.task.status === "todo" && ts2.task.assigneeType === "ai", JSON.stringify([ts2.task.status, ts2.task.assigneeType]));
 await p.locator(".modal-close").click();
 await settle(p, 300);
 
-// AI の担当の物には、渡すボタンを出さない。質問の文の番号もリンクになる
+// 質問の文の番号もリンクになる
 const asked = await mcp(BIZ, "ask_human", { purpose: "画面の流れを試すため", task_id: c.id, question: `タスク#${a.seq} を先に決めてください。どちらにしますか`, options: ["A", "B"] });
 check("the business AI asks a question that names another task", !asked.error, JSON.stringify(asked).slice(0, 200));
 await openById(p, c.id);
 await p.locator(".task-modal .question-text").first().waitFor();
 await settle();
-check("pc: a task the AI holds has no hand-over button", (await p.locator(".task-modal .hand-over").count()) === 0);
 check("pc: task numbers in a question are links", (await p.locator(".task-modal .question-text .task-ref").allTextContents()).join("|").startsWith(`#${a.seq}`));
 await p.locator(".task-modal .question-text .task-ref").click();
 await p.locator(".ref-peek-open").click();
@@ -431,13 +410,11 @@ check("phone: previous/next sits above the heading row without overlap", navBox.
 check("phone: previous/next does not cover the close button", navBox.x + navBox.width <= closeBox.x + 1, JSON.stringify({ navBox, closeBox }));
 const nextBox = await m.getByLabel("次のタスクへ").boundingBox();
 check("phone: the next button is at least 44px tall", nextBox.height >= 44, JSON.stringify(nextBox));
-await m.locator(".task-modal .hand-over-btn").scrollIntoViewIfNeeded();
-const hb = await m.locator(".task-modal .hand-over-btn").boundingBox();
-const pick = await m.locator(".task-modal .hand-over-pick").boundingBox();
-check("phone: the hand-over button and its picker are at least 44px", hb.height >= 44 && pick.width >= 44 && pick.height >= 44, JSON.stringify({ hb, pick }));
-check("phone: the hand-over row stays inside the screen", hb.x >= 0 && pick.x + pick.width <= 390, JSON.stringify({ hb, pick }));
-const sendPhone = await m.locator(".task-modal .comment-actions > button").boundingBox();
-check("phone: the hand-over button sits on its own row under the comment button", hb.y >= sendPhone.y + sendPhone.height, JSON.stringify({ sendPhone, hb }));
+await m.locator(".task-modal .send-btn").scrollIntoViewIfNeeded();
+const hb = await m.locator(".task-modal .send-btn").boundingBox();
+const kinds = await m.locator(".task-modal .send-kind label").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ h: Math.round(r.height), right: Math.round(r.right) })));
+check("phone: the send button and the two choices are at least 44px", hb.height >= 44 && kinds.length === 2 && kinds.every((k) => k.h >= 44), JSON.stringify({ hb, kinds }));
+check("phone: the send row stays inside the screen", hb.x >= 0 && hb.x + hb.width <= 390 && kinds.every((k) => k.right <= 390), JSON.stringify({ hb, kinds }));
 check("phone: the modal is not widened", (await scrollW()) <= 390, String(await scrollW()));
 await m.screenshot({ path: `${SP}/ux632-phone-modal.png` });
 // #664: スマホでは、書く欄を留めない(画面ごと送る)

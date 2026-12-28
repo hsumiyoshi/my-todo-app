@@ -96,7 +96,7 @@ try {
     const aiNote = p.locator(".task-modal .resume-note-text");
     check(`${label}: the AI note shows at the top`, ((await aiNote.textContent().catch(() => "")) ?? "") === "次は2社目に電話する");
     await p.locator(".task-modal .comment-box textarea").fill("2社目にも電話した。次は見積りが来たら比べる");
-    await p.locator(".task-modal .comment-actions").getByRole("button", { name: "コメント", exact: true }).click();
+    await p.locator(".task-modal .comment-actions").getByRole("button", { name: "送る", exact: true }).click();
     check(`${label}: after your comment, the old AI note is gone`, await aiNote.waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false));
     check(`${label}: it is gone from the task too`, (await human("GET", `/api/tasks/${aiTask.id}`)).task?.resumeNote === null);
     await ctx.close();

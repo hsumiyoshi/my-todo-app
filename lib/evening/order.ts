@@ -16,6 +16,7 @@ import { purposeLines } from "../purpose";
 import { runningPlans, type RunningPlan } from "../plans";
 import { busyBlocks } from "../todayMarkRules";
 import { planAddDays } from "../monthPlan";
+import { homeAi } from "../sendRules";
 import { askPrep, lastPrep, linkedAi, withdrawPrep, type Consult } from "../chief/consult";
 import { nightlyLast } from "./nightly";
 import { eveningPool, humanTurn, waitsOf, type EveningPool, type PoolTask } from "./pool";
@@ -306,8 +307,7 @@ export function eveningView(now = new Date()): EveningView | null {
 }
 
 /** 頼む AI。タスクにつながる AI が無ければ、持ち場の AI */
-export const prepAi = (t: Task): string =>
-  linkedAi(t) ?? (t.project === "private" ? "claude-code:private" : t.project === "my-todo-app" ? "claude-code:app-dev" : "claude-code:haruki");
+export const prepAi = (t: Task): string => linkedAi(t) ?? homeAi(t.project);
 
 const line = (v: unknown, max: number, label: string): string => {
   const s = typeof v === "string" ? v.trim() : "";

@@ -41,6 +41,7 @@ import type { Decision, Pick as DecisionPick } from "./reportDecisions";
 import { CLONE_ACTOR, differedReportDraft, reopenReportDraft, resolveReportDraft } from "./clone/outcome";
 import { draftsSoon } from "./clone/soon";
 import { isTaskless, tasklessError } from "./taskless";
+import { pendingFor, pendingSends, sentCall, sentOwner, takenBySend } from "./sent";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -224,12 +225,16 @@ export function releaseStaleAssignments(): Task[] {
     const t = item.task;
     const aiOwned = t.assigneeType === "ai";
     // 人間が渡したAIが、答えただけで着手しない(#823)。繰り返しの物は、次の回の名指しの決まりがあるので今までどおり
-    const backToHuman = item.kind === "ai_unstarted" && aiOwned && !!t.assigneeId && !t.recur && answeredAfterHumanHandOver(t.id, t.assigneeId);
+    // 送った文(#1792)で担当が AI に変わった物は、AI が止まったら人間に戻す。人間は担当を選んでいないので、共有プールへは流さない
+    const sentBack = aiOwned && takenBySend(t.id);
+    const backToHuman = sentBack || (item.kind === "ai_unstarted" && aiOwned && !!t.assigneeId && !t.recur && answeredAfterHumanHandOver(t.id, t.assigneeId));
     // 状態と担当の変更は updateTask を通す(副作用の表 lib/transitions.ts を自動の戻しにも効かせる)。
     // - 占有が切れたAIの作業中(セッションが途中で落ちた): Todo に戻して共有プールへ。途中経過はコメントに残っている前提
     // - 人間担当をAIが占有したまま止まった: 占有だけ外す(状態と担当は人間の物なので触らない)
     // - 名指しのAIが着手しない: 名指しだけ外す
-    if (item.kind === "claim_expired" && aiOwned) {
+    if (sentBack) {
+      updateTask(t.id, { status: "todo", assigneeType: "human", assigneeId: "" }, SYSTEM_ACTOR);
+    } else if (item.kind === "claim_expired" && aiOwned) {
       updateTask(t.id, { status: "todo", assigneeId: "" }, SYSTEM_ACTOR);
     } else if (item.kind === "claim_expired" && t.status === "doing" && t.claimedBy && lastDoingBy(t.id) === t.claimedBy) {
       // 人間担当をAIが作業中にしたまま止まった: 人間が始めていない「作業中」を残さず Todo へ戻す
@@ -259,7 +264,9 @@ export function releaseStaleAssignments(): Task[] {
     logActivity(t.id, SYSTEM_ACTOR, "comment", {
       kind: "note",
       text:
-        backToHuman
+        sentBack
+          ? `🔓 AI の作業が24時間止まったため、担当をあなたに戻した。途中の作業はコメントを参照`
+          : backToHuman
           ? `🔓 担当AI ai:${t.assigneeId} は答えを返したが、24時間着手しなかったため、担当をあなたに戻した`
           : item.kind === "ai_unstarted"
           ? t.scheduledDate && t.scheduledDate > todayStr()
@@ -608,7 +615,7 @@ export function listTasks(filters: TaskFilters): Task[] {
             sql`instr(norm_text(${tasks.description}), ${token}) > 0`,
             // 手順(#666)の中の語でも探せる
             sql`instr(norm_text(${tasks.steps}), ${token}) > 0`,
-            sql`${tasks.id} IN (SELECT task_id FROM activity_log WHERE action = 'comment' AND instr(norm_text(detail), ${token}) > 0)`
+            sql`${tasks.id} IN (SELECT task_id FROM activity_log WHERE action IN ('comment', 'memo') AND instr(norm_text(detail), ${token}) > 0)`
           )!
         );
       }
@@ -916,6 +923,13 @@ function openSuccessor(id: string): TaskRow | undefined {
     cur = (all.find((t) => t.status === "done") ?? all[all.length - 1]).id;
   }
   return undefined;
+}
+
+/** 完了した繰り返しの、開いている次の回。無ければ null(#1792: この回に送った文は、次の回に書く) */
+export function nextRound(id: string): Task | null {
+  const row = getDb().select({ recur: tasks.recur }).from(tasks).where(eq(tasks.id, id)).get();
+  const next = row?.recur ? openSuccessor(id) : undefined;
+  return next && !["done", "archived"].includes(next.status) ? toApi(next) : null;
 }
 
 /**
@@ -1787,10 +1801,17 @@ export function updateTask(
   rawPatch: Partial<TaskInput>,
   actor: Actor,
   // reason: 回答・差し戻しによる自動の移動の印。人間が置き場を決めた記録(humanOwns)と区別する
-  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" | "takeover" | "undo" } = {}
+  // sent: 人間が送った文(#1792)の作業を、AI が始めた。担当と状態を変えてよいかは claimTask が確かめてある
+  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" | "takeover" | "undo" | "sent" } = {}
 ): Task | null {
   const db = getDb();
-  const existing = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  let found = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  // 送った文(#1792)の作業を、claim_task を呼ばずに「作業中」にして始めた時も、claim と同じに担当を変える
+  if (found && rawPatch.status === "doing" && !opts.reason && !isReportPending(found) && !heldByOtherAi(found, actor) && sentCall(toApi(found), actor)) {
+    claimTask(id, actor);
+    found = db.select().from(tasks).where(eq(tasks.id, id)).get();
+  }
+  const existing = found;
   if (!existing) return null;
   const patch = parseTaskFields(rawPatch);
   // 前から名指しになっている物は、ほかの欄を直せるようにそのまま通す
@@ -1848,7 +1869,7 @@ export function updateTask(
   if (actor.startsWith("ai:") && patch.status === "done" && existing.status !== "done") {
     throw new ValidationError("完了は complete_task(report必須)を使ってください");
   }
-  if (actor.startsWith("ai:")) assertAiMayUpdate(existing, patch, actor, opts);
+  if (actor.startsWith("ai:") && opts.reason !== "sent") assertAiMayUpdate(existing, patch, actor, opts);
   // 報告待ち(#459)を状態の選択で開いた置き場(Inbox・Backlog・Todo・他者待ち)へ動かさない(29回目)。
   // 動かすと報告の印が黙って消え、判断の記録も残らなかった。AIには理由も印も無いふつうの依頼として届き、作業をやり直した。
   // 選ぶのは報告の4択(完了にする・続けて依頼する・自分で続ける・取り下げる)で、それぞれ reason を付けて通る。
@@ -2115,7 +2136,7 @@ export function updateTask(
   );
   // 回答で台帳が動かした欄(待ち相手の付け替え)は、人間が書き換えた記録に残さない
   if (Object.keys(nonStatusDiff).length > 0 && !noiseOnly && opts.reason !== "answer") {
-    logUpdate(id, actor, nonStatusDiff);
+    logUpdate(id, actor, opts.reason === "sent" ? { ...nonStatusDiff, sent: true } : nonStatusDiff);
   }
 
   let updated = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -2186,6 +2207,8 @@ export function updateTask(
     !isWaitingOn(result) &&
     // 手を引いた委任も、次のセッションを起こす(webhook で動かす運用では次の巡回まで止まった)
     (existing.status !== "todo" || existing.assigneeType !== "ai" || unclaiming) &&
+    // 送った文の作業を始めた AI 自身は、もう起きている(#1792)
+    opts.reason !== "sent" &&
     // 片付けを望んだらしい回答の委任では起こさない(起こされたセッションが指示書だけ読んで着手した)
     !archiveRequestPending(id)
   ) {
@@ -2366,7 +2389,8 @@ export function deleteTask(id: string, actor: Actor): boolean {
  * コメントの種類。会話(未指定)と、台帳の判定に使う記録を区別する。
  * 絵文字の接頭辞は表示用で、判定には使わない
  */
-export type CommentKind = "note" | "answer" | "withdraw" | "reject" | "report";
+/** read は、AI が返事を書かずに付ける「読みました」の印(#1792)。返した事に数えるが、人間には知らせない */
+export type CommentKind = "note" | "answer" | "withdraw" | "reject" | "report" | "read";
 
 /** 文字列の入力を確かめる(型の違う値で 500 にしない。巨大な本文で履歴と画面を埋めない) */
 export function assertText(value: unknown, field: string, max: number, required = true): string {
@@ -2393,7 +2417,8 @@ export function addComment(
   // tidy: 報告に付ける「題名の案」と「合流した元のタスク」(#1743。completeTask だけが渡す)
   // decided: 最後に決まった事の1行(#1744。completeTask だけが渡す)
   // to: 人間がこの AI あてに書いた(秘書の報告 #1754・コメントの「届ける」 #1777)。人間の担当のタスクでも、その AI の返信待ちに出す
-  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string } = {}
+  // cross: AI の担当のタスクで、担当でない AI あてに書いた(#1792)。担当には届けず、送り先にだけ届ける
+  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string; cross?: boolean } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
@@ -2402,11 +2427,13 @@ export function addComment(
   // 占有中のタスクにも、ほかのAIはふつうのコメントを書ける(#275)。状態や欄は変えられないので、二重着手にはならない。
   // 書けなかったので、手がかりを渡すために別のタスク(#275)を立てていた。
   // 占有しているAIへの申し送りとして記録する(kind: note)。人間への返事にも、AIの受け取りにも数えない
-  const relay = !kind && heldByOtherAi(existing, actor);
-  if (!relay) assertNotHeldByOther(existing, actor, "comment");
+  // 人間がこの AI あてに送った文(#1792)への返事は、ほかの AI が作業中でも、人間への返事として届ける
+  const toMe = !kind || kind === "read" ? pendingFor(id, actor) : null;
+  const relay = !kind && !toMe && heldByOtherAi(existing, actor);
+  if (!relay && !toMe) assertNotHeldByOther(existing, actor, "comment");
   // 読まずに書くと、別の件でも人間のコメントへの返事に数え、未応答の欄から消えた(#879)。
   // 断って、届いたコメントを見せる。見せた時点で読んだとし、書き直しは通す
-  if (opts.requireRead && !relay && !kind && actor.startsWith("ai:")) {
+  if (opts.requireRead && !relay && (!kind || kind === "read") && actor.startsWith("ai:")) {
     const unread = unreadHumanComments(id, actor);
     if (unread.length) {
       markRead([id], actor);
@@ -2414,12 +2441,12 @@ export function addComment(
     }
   }
   // 人間が書いた後のAIの発言は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
-  const replying = !relay && actor.startsWith("ai:") && !kind && humanAwaitsReply(id);
+  const replying = !relay && actor.startsWith("ai:") && !kind && (!!toMe || humanAwaitsReply(id));
   logActivity(
     id,
     actor,
     "comment",
-    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim(), ...(opts.to && actor === "human" ? { to: opts.to } : {}) }
+    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(toMe?.cross ? { cross: true } : {}), ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim(), ...(toMe?.cross ? { cross: true } : {}), ...(opts.to && actor === "human" ? { to: opts.to, ...(opts.cross ? { cross: true } : {}) } : {}) }
   );
   if (replying) notifyReply(existing, actor, text);
   // 人間が「今夜は続ける」と書いた夜は、朝まで預からない(#1748)
@@ -2429,6 +2456,32 @@ export function addComment(
     db.update(tasks).set({ claimedAt: nowIso() }).where(eq(tasks.id, id)).run();
   }
   return true;
+}
+
+/**
+ * 人間が、自分用の覚え書き(#1792)を残す。コメントとは別の種類の記録にする。
+ * コメントを読む所(返事を待つ一覧・通知・報告への返事・質問への答え)は60か所あり、印だけで分けると、どこかで AI を呼んでしまう
+ */
+export function addMemo(id: string, text: string): boolean {
+  assertText(text, "comment text", 20_000);
+  if (!getDb().select({ id: tasks.id }).from(tasks).where(eq(tasks.id, id)).get()) return false;
+  logActivity(id, "human", "memo", { text: text.trim() });
+  return true;
+}
+
+export const READ_MARK = "読みました";
+
+/**
+ * 返事も作業も要らない人間の文(「ありがとう」「了解」)に、AI が「読みました」の印だけを付ける(#1792)。
+ * 一覧からは消え、人間の画面の「返事待ち」も消える。通知は出さない。答える文が無い時は断る(読んだ印だけが増えないように)
+ */
+export function markReadOnly(id: string, actor: Actor): boolean {
+  if (!actor.startsWith("ai:")) throw new ValidationError("「読みました」の印は、AI が付けます");
+  const row = getDb().select().from(tasks).where(eq(tasks.id, id)).get();
+  if (!row) return false;
+  const last = latestCommentByTask().get(id);
+  if (!pendingFor(id, actor) && (heldByOtherAi(row, actor) || last?.actor !== "human" || last.kind)) throw new ValidationError("返事を待っている人間のコメントは、ありません");
+  return addComment(id, READ_MARK, actor, "read", { requireRead: true });
 }
 
 /**
@@ -2967,7 +3020,9 @@ export function claimTask(
   if (!actor.startsWith("ai:")) {
     throw new ValidationError("claim はAIセッション専用です");
   }
-  if (["done", "archived"].includes(existing.status)) {
+  // 人間がこの AI あてに送った文(#1792)の作業を始める時は、担当を AI に変える。完了した物は、完了から戻す
+  const call = sentCall(toApi(existing), actor);
+  if (["done", "archived"].includes(existing.status) && !call) {
     throw new ValidationError("完了/アーカイブ済みのタスクはclaimできません");
   }
   // 報告待ち(#459)は人間が選ぶまで誰も取らない。取ると、選ぶ前の報告に別の作業が重なった
@@ -2978,7 +3033,7 @@ export function claimTask(
     return { ok: false, heldBy: existing.claimedBy!, task: toApi(existing) };
   }
   // AIが取れるのは Todo・作業中(と自分の質問の判断待ち)だけ。Backlog・他者待ちを取ると、他のAIのコメントまで止めてしまう
-  if (actor.startsWith("ai:") && ["inbox", "backlog", WAITING_PLACE].includes(placeOf(existing))) {
+  if (!call && ["inbox", "backlog", WAITING_PLACE].includes(placeOf(existing))) {
     throw new ValidationError(
       humanOwns(existing, "status")
         ? `${STATUS_NAME[placeOf(existing)] ?? existing.status}のタスクは claim できません。人間が Todo に出すまで待ってください`
@@ -2992,6 +3047,11 @@ export function claimTask(
   // 自分の占有の取り直しは延長だけにし、記録を残さない(着手の時刻が進み、読み落としの知らせが消えていた)
   // ただし人間が引き取った後の取り直しは記録する(手伝いを続けると決めた印。残さないと「人間が着手した」が消えなかった)
   const renewing = existing.claimedBy === actor && claimActive(existing) && !humanTookOver(id, actor);
+  if (call) {
+    // 自分で作業中にしていた物は、作業中のまま。ほかは Todo に置き、AI が「作業中」にした時刻を着手の記録にする
+    const stay = existing.status === "todo" || (existing.status === "doing" && existing.claimedBy === actor);
+    updateTask(id, { assigneeType: "ai", assigneeId: sentOwner(actor), ...(stay ? {} : { status: "todo" }) }, actor, { reason: "sent" });
+  }
   db.update(tasks)
     .set({ claimedBy: actor, claimedAt: nowIso() })
     .where(eq(tasks.id, id))
@@ -3361,8 +3421,9 @@ export function latestCommentByTask(): Map<string, { actor: string; text: string
     try {
       // 台帳の自動記録(system)と定型記録(📅 締切変更・📣 催促・🔓 共有プールへ・📝 週次の判断)は
       // 会話ではないので「最新コメント」に数えない。数えると人間の指示や回答が埋もれる
-      const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string; to?: unknown };
-      if (c.actor === SYSTEM_ACTOR || isAutoNote(detail)) continue;
+      const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string; to?: unknown; cross?: unknown };
+      // 担当でない AI とのやりとり(#1792)は、担当の AI との会話の最後に数えない(担当の返事待ちが消える)
+      if (c.actor === SYSTEM_ACTOR || isAutoNote(detail) || detail.cross === true) continue;
       const text = String(detail.text ?? "");
       latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt, kind: detail.kind, ...(typeof detail.to === "string" ? { to: detail.to } : {}) });
     } catch {
@@ -3593,13 +3654,14 @@ export function humanThreadByTask(): {
       if (c.actor.startsWith("ai:")) closed.add(c.taskId);
       continue;
     }
-    let detail: { text?: string; kind?: string } = {};
+    let detail: { text?: string; kind?: string; cross?: boolean } = {};
     try {
       detail = JSON.parse(c.detail ?? "{}");
     } catch {
       continue;
     }
-    if (c.actor === SYSTEM_ACTOR || isAutoNote(detail)) continue;
+    // cross: 担当でない AI とのやりとり(#1792)
+    if (c.actor === SYSTEM_ACTOR || isAutoNote(detail) || detail.cross) continue;
     // クローンの答え(#1261 の段3)は、人間の答えと同じに届ける(区切りにしない)
     if (c.actor !== "human" && !(c.actor === CLONE_ACTOR && detail.kind === "answer")) {
       closed.add(c.taskId);
@@ -3787,7 +3849,7 @@ export function listNeedsResponse(
   commentCount: number;
   /** 人間の担当のタスクで、急ぎの知らせ(#877)の後に人間が返した。知らせたAI(32回目) */
   alertedBy?: string;
-  /** 人間の担当のタスクで、人間がこの AI あてに書いた(#1754・#1777) */
+  /** 人間がこの AI あてに送った(#1754・#1777・#1792)。人間の担当・完了・ほかの AI の担当のタスクでも、送り先にだけ届ける */
   sentTo?: string;
 }[] {
   const db = getDb();
@@ -3797,10 +3859,17 @@ export function listNeedsResponse(
   const humanLatest = [...latestByTask.entries()].filter(
     ([, v]) => v.actor === "human" && !["reject", "answer", "withdraw"].includes(v.kind ?? "")
   );
-  if (humanLatest.length === 0) return [];
+  // 送り先を選んで送った物(#1792)は、送り先ごとに、その AI が返すまで届ける
+  const sent = pendingSends();
+  const sentRows = sent.length ? new Map(db.select().from(tasks).where(inArray(tasks.id, [...new Set(sent.map((p) => p.taskId))])).all().map((r) => [r.id, r])) : null;
+  const sends = sent.flatMap((p) => {
+    const row = sentRows?.get(p.taskId);
+    return row ? [{ task: toApi(row), comment: p.text, commentAt: p.at, comments: p.texts, commentCount: p.texts.length, sentTo: `ai:${p.to}` }] : [];
+  });
+  if (humanLatest.length === 0) return sends;
   // 急ぎの知らせの後に人間が返した物(32回目)。人間の担当でも、知らせたAIにだけ届ける(aiView の needsResponse)
   const alerts = latestAlertByTask();
-  const alertReplied = humanLatest.filter(([id, v]) => v.to || repliesToAlert(alerts.get(id), v.at)).map(([id]) => id);
+  const alertReplied = humanLatest.filter(([id, v]) => !v.to && repliesToAlert(alerts.get(id), v.at)).map(([id]) => id);
   const rows = db
     .select()
     .from(tasks)
@@ -3813,7 +3882,7 @@ export function listNeedsResponse(
         // 判断待ちは「回答まで触らない」。質問中のコメントは回答の経路(質問箱)で扱う。
         // 報告待ち(#459)への人間の確認は、選ぶ前の会話なので返信を求める(報告待ちは作業中なので、この条件に入る)
         notInArray(tasks.status, ["done", "archived", "waiting"]),
-        // 人間担当タスクへのコメントは、届け先(to)の無い物は自分用メモ(届け先は lib/reach.ts。#1777)。
+        // 人間担当タスクへのコメントは、送り先(to)の無い物は自分用メモ。送り先のある物は、上の sends が届ける(#1777・#1792)。
         // ただしAIが報告した報告待ちへの確認は、人間担当でも報告したAIへ届ける。
         // 急ぎの知らせの後の返事も、知らせたAIへ届ける(32回目)
         or(
@@ -3826,7 +3895,7 @@ export function listNeedsResponse(
     .all();
   const infoMap = new Map(humanLatest);
   const { threads, omitted } = pre?.thread ?? humanThreadByTask();
-  return rows.map((row) => {
+  const general = rows.map((row) => {
     const info = infoMap.get(row.id)!;
     // 連投された指示はすべて渡す(最新1件だけだと、前の指示が検収で初めて見つかった)。
     // 1件の時も comments に入れ、件数を添える(#814。comment だけを読む見張りが、前の2件を読み落とした)
@@ -3834,9 +3903,7 @@ export function listNeedsResponse(
     const more = omitted.get(row.id);
     // AI担当と報告待ちは今までどおりの届け先。それ以外(人間の担当)は知らせたAIにだけ届ける
     const mine = row.assigneeType !== "ai" && !isReportPending(row);
-    // 届け先を付けて書いた物(#1754・#1777)は、書いた時に選んだAIにだけ届ける
-    const sentTo = mine && info.to ? `ai:${info.to}` : undefined;
-    const alertedBy = mine && !sentTo && repliesToAlert(alerts.get(row.id), info.at) ? alerts.get(row.id)!.actor : undefined;
+    const alertedBy = mine && repliesToAlert(alerts.get(row.id), info.at) ? alerts.get(row.id)!.actor : undefined;
     return {
       task: toApi(row),
       comment: info.text,
@@ -3845,9 +3912,9 @@ export function listNeedsResponse(
       ...(more ? { omittedComments: more } : {}),
       commentCount: Math.max(all.length, 1) + (more ?? 0),
       ...(alertedBy ? { alertedBy } : {}),
-      ...(sentTo ? { sentTo } : {}),
     };
   });
+  return [...general, ...sends];
 }
 
 /**
@@ -4166,12 +4233,14 @@ export function unrepliedInstructions(id: string, since: string | null, until?: 
   const releasedAt = lastReleaseAt(id, since, until ?? null);
   const out: string[] = [];
   for (const c of rows) {
-    let d: { text?: string; kind?: string } = {};
+    let d: { text?: string; kind?: string; cross?: boolean } = {};
     try {
       d = JSON.parse(c.detail ?? "{}");
     } catch {
       continue;
     }
+    // 担当でない AI とのやりとり(#1792)
+    if (d.cross) continue;
     // 区切りより後の記録は飛ばす。人間の指摘は別の欄で届け、AIの返信(検収中の確認への返事など)は
     // 作業中の指示への返事ではない(返したと見なし、作業中の指示が差し戻しの欄から消えた)
     if (until && c.createdAt > until) continue;

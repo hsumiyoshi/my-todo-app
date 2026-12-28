@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<string, string> = {
   status_change: "ステータス変更",
   delete: "削除",
   comment: "コメント",
+  memo: "覚え書き",
   review: "報告への判断",
   claim: "着手宣言",
   release: "自動の戻し",
@@ -40,7 +41,7 @@ const ACTION_LABELS: Record<string, string> = {
 function describe(item: FeedItem): string {
   try {
     const detail = item.detail ? (JSON.parse(item.detail) as Record<string, unknown>) : {};
-    if (item.action === "comment") return stripLegend(String(detail.text ?? ""));
+    if (item.action === "comment" || item.action === "memo") return stripLegend(String(detail.text ?? ""));
     if (item.action === "status_change") {
       return `${STATUS_LABELS[String(detail.from)] ?? detail.from} → ${
         STATUS_LABELS[String(detail.to)] ?? detail.to

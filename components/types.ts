@@ -214,10 +214,10 @@ export function describeAssignee(detail: Record<string, unknown>): string | null
 export function describeUpdate(detail: Record<string, unknown>): string {
   const assignee = describeAssignee(detail);
   const names = Object.keys(detail)
-    .filter((k) => k !== "reason" && k !== "from" && !(assignee && (k === "assigneeType" || k === "assigneeId")))
+    .filter((k) => k !== "reason" && k !== "from" && k !== "sent" && !(assignee && (k === "assigneeType" || k === "assigneeId")))
     .map((k) => FIELD_LABELS[k] ?? k);
   const text = [...new Set(names), ...(assignee ? [assignee] : [])].join("・");
-  return detail.reason === "auto_release" ? `${text}(共有プールへ戻した)` : text;
+  return detail.reason === "auto_release" ? `${text}(共有プールへ戻した)` : detail.sent ? `${text}(送った文の作業を始めた)` : text;
 }
 
 /** 自動の戻し(占有や名指しが24時間止まった)の履歴を、外した物の説明にする */

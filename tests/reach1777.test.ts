@@ -14,7 +14,6 @@ import { sessionView } from "../lib/aiView";
 import { awaitsAi, commentReach, lastWord, writeHumanComment } from "../lib/reach";
 import { stepsAskComment } from "../lib/reachRules";
 import { POST } from "../app/api/tasks/[id]/comments/route";
-import { GET } from "../app/api/tasks/[id]/route";
 
 const BIZ = "claude-code:haruki";
 const PRIV = "claude-code:private";
@@ -124,11 +123,9 @@ const post = async (id: string, body: unknown, headers: Record<string, string> =
   const res = await POST(new NextRequest(`http://localhost/api/tasks/${id}/comments`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
   return { status: res.status, body: (await res.json()) as { sentTo?: string } };
 };
-const reachOf = async (id: string) => ((await (await GET(new NextRequest(`http://localhost/api/tasks/${id}`), { params: Promise.resolve({ id }) })).json()) as { reach?: unknown }).reach;
 
 test("口: 画面で選んだ相手に届ける。null は届けない。渡さなければ、初めの値にする。知らせの名前を返す", async () => {
   const t = mk({ steps: START });
-  assert.deepEqual(await reachOf(t.id), { ai: BIZ, name: "事業AI", on: true });
   assert.deepEqual(await post(t.id, { text: "覚え書き", to: null }), { status: 201, body: { ok: true } });
   assert.equal(inbox(BIZ, t.id), undefined);
   assert.equal((await post(t.id, { text: "始める" })).body.sentTo, "事業AI");

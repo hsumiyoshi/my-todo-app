@@ -68,10 +68,10 @@ await ctx.request.post(`${B}/api/login`, { data: { password: __E2E.password } })
   await m.waitForTimeout(1500);
   const box = m.locator(".activity textarea").first();
   await box.fill("最初のコメント");
-  await m.getByRole("button", { name: "コメント", exact: true }).click();
+  await m.locator(".send-btn").click();
   await m.waitForTimeout(9500);
   await box.fill("まったく別の話を書きます");
-  await m.getByRole("button", { name: "コメント", exact: true }).click();
+  await m.locator(".send-btn").click();
   await m.waitForTimeout(2500);
   const texts = (await api(`/api/tasks/${t.id}`)).activity
     .filter((a) => a.action === "comment" && a.actor === "human")

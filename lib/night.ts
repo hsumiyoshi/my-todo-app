@@ -127,7 +127,7 @@ export function maskNight<T extends { id: string; status: string; waitingFor: st
   const { asked } = nightView(nowMs);
   return asked.size === 0 ? list : list.map((t) => (asked.has(t.id) && t.status === "waiting" ? { ...t, waitingFor: NIGHT_QUESTION } : t));
 }
-const notNote = sql.raw(`COALESCE(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.kind') END, '') NOT IN ('note', 'answer', 'withdraw')`);
+const notNote = sql.raw(`COALESCE(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.kind') END, '') NOT IN ('note', 'answer', 'withdraw', 'read')`);
 
 /**
  * 預かっている物のうち、人間に見せる物の数(帯に出す)。

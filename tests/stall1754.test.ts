@@ -1012,5 +1012,5 @@ test("MCP: 人間が秘書の報告から頼んだ事は、返信待ちの欄に
   const row = v.needsResponse?.find((x) => x.task.seq === t.seq);
   assert.ok(row, JSON.stringify(v).slice(0, 800));
   assert.deepEqual([row.sentByHuman, row.canStart], [true, false]);
-  assert.match(row.hint ?? "", /人間の担当なので、状態と担当は変えません/);
+  assert.match(row.hint ?? "", /人間が、あなたあてに送りました.*mark_read/);
 });

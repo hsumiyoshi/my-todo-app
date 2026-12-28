@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 // #1058: タスクの詳細で、報告待ちのタスクにコメントを打つと「続けて依頼する」と同じ動きにする。scripts/e2e/run.sh から起動する
-// - 送る前に、続けての依頼になると知らせる
+// - 送る前に、報告への返事になると、下の1行で知らせる(#1792)
 // - 送ると Todo に戻り、AI に差し戻しとして届く(報告の「続けて依頼する」と同じ記録)
 // - 報告待ちでないタスクには、知らせを出さず、ふつうのコメントのまま
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -42,13 +42,13 @@ try {
       await p.keyboard.press("Escape");
       await p.waitForTimeout(500);
     };
-    const note = () => p.locator(".task-modal .continue-note");
+    const note = () => p.locator(".task-modal .send-note");
     const box = () => p.locator(".task-modal .comment-box textarea");
-    const sendBtn = () => p.locator(".task-modal .comment-actions").getByRole("button", { name: "コメント", exact: true });
+    const sendBtn = () => p.locator(".task-modal .comment-actions").getByRole("button", { name: "送る", exact: true });
 
     // 1. 報告の無い依頼: 知らせを出さず、ふつうのコメントのまま
     await open(plain.id);
-    check(`${name} 1 報告の無い依頼には、続けての依頼の知らせを出さない`, (await note().count()) === 0);
+    check(`${name} 1 報告の無い依頼には、続けての依頼の知らせを出さない`, !((await note().textContent()) ?? "").includes("続けて依頼する"));
     await box().fill(`CR1058 ${name} 急ぎでお願い`);
     await sendBtn().click();
     await p.waitForTimeout(1200);
@@ -59,7 +59,7 @@ try {
     // 2. 報告待ち: 送る前に知らせる
     const t = name === "pc" ? rep : await reported("CR1058 スマホから続けて頼む");
     await open(t.id);
-    check(`${name} 2 報告待ちには、続けての依頼になると知らせる`, (await note().count()) === 1 && ((await note().textContent()) ?? "").includes("「続けて依頼する」として送ります"), (await note().textContent().catch(() => "")) ?? "");
+    check(`${name} 2 報告待ちには、続けての依頼になると知らせる`, ((await note().textContent()) ?? "").includes("「続けて依頼する」と同じ"), (await note().textContent().catch(() => "")) ?? "");
     if (name === "phone") await p.screenshot({ path: `${SP}/cr1058-phone.png` });
 
     // 3. 送ると、続けての依頼になる
@@ -74,7 +74,7 @@ try {
     const rv = s3.activity.filter((a) => a.action === "review").map((a) => JSON.parse(a.detail ?? "{}"));
     check(`${name} 3 Todo に戻り、AI の担当のまま`, s3.task.status === "todo" && s3.task.assigneeId === AI && !s3.task.reportedAt, JSON.stringify([s3.task.status, s3.task.assigneeId, s3.task.reportedAt]));
     check(`${name} 3 報告の「続けて依頼する」と同じ記録(理由が書いた文)`, rv.length === 1 && rv[0].result === "reject" && rv[0].reason === text, JSON.stringify(rv));
-    check(`${name} 3 書く欄は空になり、知らせは消える`, (await box().inputValue()) === "" && (await note().count()) === 0);
+    check(`${name} 3 書く欄は空になり、知らせは消える`, (await box().inputValue()) === "" && !((await note().textContent()) ?? "").includes("続けて依頼する"));
     const cards = (await p.locator(".task-modal .comments").textContent()) ?? "";
     check(`${name} 3 コメント欄に「差し戻し」として出る`, cards.includes(`🔙 差し戻し: ${text}`) || cards.includes(text), cards.slice(0, 120));
     if (name === "pc") await p.screenshot({ path: `${SP}/cr1058-pc.png` });
