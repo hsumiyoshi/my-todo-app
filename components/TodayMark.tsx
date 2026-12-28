@@ -7,7 +7,7 @@ import { openTask } from "./taskActions";
 import { actorInfo, type ApiTask, type TodayPrep } from "./types";
 import { useSecretaryName } from "./secretaryName";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
-import { useThree } from "./TodayThree";
+import { useWeekView } from "./WeekMiles";
 import CandBox from "./CandBox";
 import { markToday, pressTodayNo, sendToday as send, setDaily, useToday, useTodayKey } from "./todayData";
 import { holdRowUnderFinger } from "./holdRow";
@@ -30,6 +30,7 @@ import {
   todayStatusOf,
 } from "@/lib/todayMarkRules";
 import { isAutoMark, type DailySeries } from "@/lib/dailyMarkRules";
+import { weekLine } from "@/lib/milestoneRules";
 
 /**
  * 今日やる(#1477)の画面の部品。決まりは lib/todayMarkRules.ts。
@@ -544,7 +545,7 @@ function StartLink() {
 }
 
 /**
- * ホーム以外の画面の上の1行(今日の3つの1行を置き換えた)。済んだ数と次の1つ、今週の目標。
+ * ホーム以外の画面の上の1行(今日の3つの1行を置き換えた)。済んだ数と次の1つ、今週の目標(今週に当たる計画の節目。#1776)。
  * 全部済んだ日は出さない(今週の目標がある時は、目標を見せるために出す。#1171)。「後で」は3時間隠す
  */
 const NO_BANNER = /^\/(start|weekly|process|capture|security|suggest|tasks\/.*)?$/;
@@ -554,7 +555,7 @@ export function TodayBanner() {
   const pathname = usePathname();
   const off = NO_BANNER.test(pathname);
   const { tasks: all } = useToday(!off);
-  const { data: three } = useThree(!off);
+  const { data: week } = useWeekView(!off);
   const [later, setLater] = useState(true);
   useEffect(() => {
     try {
@@ -568,7 +569,7 @@ export function TodayBanner() {
   const tasks = all.filter((t) => !isAutoMark(t));
   const done = tasks.filter((t) => t.status === "done").length;
   const next = tasks.find((t) => t.status !== "done");
-  const weekText = (three?.weekGoals ?? []).map((g) => g.text).join(" ・ ");
+  const weekText = week ? weekLine([...week.top, ...week.moving]) : "";
   if (tasks.length > 0 && !next && !weekText) return null;
   const hide = () => {
     try {

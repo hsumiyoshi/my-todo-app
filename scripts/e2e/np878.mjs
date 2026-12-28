@@ -33,74 +33,62 @@ const hei = await plan("NP878 計画丙", [["NP878 丙の一"], ["NP878 丙の�
 const tei = await plan("NP878 計画丁", [["NP878 丁の一"], ["NP878 丁の二"]]);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
-// 日曜は「今週の目標を選ぶ」が先に出て、計画は別の欄に出る。決めた事にしておく
-const weekStart = (await req("GET", `/api/three?date=${new Date(Date.now() - 4 * 3600_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })}`)).json?.weekStart;
 const open = async (vp) => {
   const ctx = await browser.newContext({ viewport: vp, timezoneId: "Asia/Tokyo" });
   // #1597: スマホのホライズンは、目標・AIのおすすめ・日付の点検を1行にたたむ(覚えていない時)。このテストは開いた中身を見るので、開いた事にしておく
   await ctx.addInitScript((() => { try { for (const k of ["goals", "suggest", "dates"]) localStorage.setItem(`todo:home-fold:${k}`, "1"); } catch { /* 覚えられない時は、そのまま */ } }));
-  await ctx.addInitScript((w) => {
-    try {
-      if (w) localStorage.setItem(`todo:three:week:${w}`, "done");
-    } catch {
-      // 覚えられない時は、そのまま
-    }
-  }, weekStart);
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(B + "/");
   await p.locator(".today-group").first().waitFor({ timeout: 15_000 });
-  // 走っている計画は、目標の欄のテーマの行の下に入った(#1483 の D)
-  await p.locator(".goals-card .plans-list").first().waitFor({ timeout: 15_000 });
+  // 走っている計画は、今週の目標の欄に入った(#1483 の D → #1776)。たたんだ計画も開いておく
+  await openPlans(p);
   return { ctx, p };
 };
-/** 計画の行(はじめは3つだけ出すので、無ければ「ほかの計画」を開く) */
+/** ホームの計画を全部出す(#1776: 上に3つまで出し、残りは1行にたたむ) */
+const openPlans = async (page) => {
+  const card = page.locator(".goals-card.strong");
+  await card.locator(".mile-week").waitFor({ timeout: 15_000 });
+  for (const f of await card.locator('.mile-fold[aria-expanded="false"]').elementHandles()) await f.click();
+  return card;
+};
+/** 計画の名前を押し、今の1件と段の一覧を開く。返すのは計画の行 */
+const openPlan = async (page, key) => {
+  const row = page.locator(`.goals-card.strong li[data-plan="${key}"]`);
+  const name = row.locator("button.mile-plan-name");
+  await name.waitFor({ timeout: 10_000 });
+  if ((await name.getAttribute("aria-expanded")) !== "true") await name.click();
+  await row.locator(".mile-inside").waitFor({ timeout: 10_000 });
+  return row;
+};
+/** 計画の行を、名前で探して開く */
 const planRow = async (p, name) => {
-  const title = p.locator(".plans-list .plan-title", { hasText: name });
-  if (!(await title.count())) {
-    // テーマごとに「ほかの計画」がある。まだ開いていない物を全部開く
-    const more = p.locator('.plan-more button[aria-expanded="false"]');
-    for (let i = await more.count(); i > 0; i--) await more.first().click();
-  }
-  return title;
+  const key = ((await req("GET", "/api/plans")).json?.plans ?? []).find((x) => x.title.includes(name))?.key;
+  return openPlan(p, key);
 };
-/** 計画の題名の後に続く「今の1件」「その次」の行(grid の中で、行は兄弟として並ぶ) */
-const linesOf = (p, name) =>
-  p.evaluate((n) => {
-    const t = [...document.querySelectorAll(".plans-list .plan-title")].find((el) => el.textContent.includes(n));
-    const out = [];
-    for (let el = t?.nextElementSibling; el && !el.classList.contains("plan-title"); el = el.nextElementSibling)
-      if (el.classList.contains("plan-cur") || el.classList.contains("plan-next")) out.push(el.textContent.replace(/\s+/g, " ").trim());
-    return out;
-  }, name);
-const addToday = async (p, name) => {
-  await planRow(p, name);
-  const btn = p.locator(".plans-list .plan-cur", { hasText: name.replace("計画", "") }).getByRole("button", { name: "⚑ 今日やる" });
-  return btn;
-};
+const curOf = async (row) => ((await row.locator(".plan-cur").textContent()) ?? "").replace(/\s+/g, " ").trim();
+const addToday = async (p, name) => (await planRow(p, name)).locator(".plan-cur").getByRole("button", { name: "⚑ 今日やる" });
 // 題名の頭のタスクの番号(#37 など)は外して比べる
 const rows = async (p) => (await p.locator(".today-row .today-row-title").allTextContents()).map((t) => t.trim().replace(/^#\d+\s*/, ""));
 
 try {
   const { ctx, p } = await open({ width: 1280, height: 900 });
 
-  // 1. 置き場所: 目標の欄の中(テーマの行の下)。前の「走っている計画」の欄は無い(#1483 の D)
-  check("1 走っている計画は、目標の欄の中。別の欄は無い", (await p.locator(".goals-card .plans-list").count()) >= 1 && (await p.locator("section.plans-strip").count()) === 0);
+  // 1. 置き場所: 今週の目標の欄の中。前の「走っている計画」の欄は無い(#1483 の D)
   const plans = (await req("GET", "/api/plans")).json?.plans ?? [];
-  check("1 計画の口は、各計画にテーマを添える", plans.length > 0 && plans.every((x) => "theme" in x), JSON.stringify(plans.slice(0, 3).map((x) => x.theme)));
-  // テーマごとに2つまで。残りは「ほかの計画 n件」。出ている数と、たたんだ数を足すと全部
-  const shown = await p.locator(".goals-card .plans-list .plan-title").count();
-  const folded = (await p.locator(".goals-card .plan-more button").allTextContents()).reduce((n, t) => n + Number(t.match(/(\d+)件/)?.[1] ?? 0), 0);
-  check("1 テーマごとに2つまで。残りは「ほかの計画」", shown + folded === plans.length, `${shown}+${folded}/${plans.length}`);
+  const keys = await p.locator(".goals-card li[data-plan]").evaluateAll((l) => l.map((e) => e.dataset.plan));
+  check("1 走っている計画は、全部が今週の目標の欄の中に1回ずつ。別の欄は無い", plans.length > 0 && JSON.stringify([...keys].sort()) === JSON.stringify(plans.map((x) => x.key).sort()) && (await p.locator("section.plans-strip").count()) === 0, `${keys.length}/${plans.length}`);
+  check("1 計画の口は、各計画にテーマを添える", plans.every((x) => "theme" in x), JSON.stringify(plans.slice(0, 3).map((x) => x.theme)));
+  check("1 上に出すのは3つまで", (await p.locator(".goals-card .mile-plans > li").count()) <= 3);
 
-  // 2. 今の1件とその次(#1524)。頭の札で誰の番か。AI の段には「今日やる」を出さない
-  await planRow(p, "NP878 計画甲");
-  const kl = await linesOf(p, "NP878 計画甲");
-  check("2 甲: 今の1件とその次", kl.length === 2 && kl[0].startsWith("あなたがやる") && kl[0].includes("NP878 甲の一") && kl[0].includes("今日やる") && kl[1].startsWith("その次: NP878 甲の二"), JSON.stringify(kl));
-  check("2 甲: 同じタスクは1回だけ", kl.join(" ").split("甲の一").length === 2 && kl.join(" ").split("甲の二").length === 2, JSON.stringify(kl));
-  const ol = await linesOf(p, "NP878 計画乙");
-  check("2 乙: 頭の札は事業AI の番・今日やるは無い", ol[0]?.startsWith("事業AI の番") && ol[0]?.includes("NP878 乙の一") && !ol[0]?.includes("今日やる") && ol[1]?.startsWith("その次: NP878 乙の二"), JSON.stringify(ol));
+  // 2. 今の1件(#1524)と段の一覧。頭の札で誰の番か。AI の段には「今日やる」を出さない
+  const kou = await planRow(p, "NP878 計画甲");
+  const kl = await curOf(kou);
+  check("2 甲: 今の1件", kl.startsWith("あなたがやる") && kl.includes("NP878 甲の一") && kl.includes("今日やる") && !kl.includes("甲の二"), kl);
+  check("2 甲: 後の段は、段の一覧に1回だけ", (await kou.locator(".plan-steps .plan-step", { hasText: "NP878 甲の二" }).count()) === 1);
+  const ol = await curOf(await planRow(p, "NP878 計画乙"));
+  check("2 乙: 頭の札は事業AI の番・今日やるは無い", ol.startsWith("事業AI の番") && ol.includes("NP878 乙の一") && !ol.includes("今日やる"), ol);
 
   // 3. 「⚑ 今日やる」で、次の段が今日やるに上がる。押した順に並ぶ
   await (await addToday(p, "NP878 計画甲")).click();
@@ -121,23 +109,14 @@ try {
 
   // 6. スマホ: 横にはみ出さない。次とその次が読める
   const m = await open({ width: 390, height: 844 });
-  await planRow(m.p, "NP878 計画甲");
+  const mr = await planRow(m.p, "NP878 計画甲");
   const wide = await m.p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("6 スマホで横にはみ出さない", wide <= 0, String(wide));
-  const ml = await linesOf(m.p, "NP878 計画甲");
-  check("6 スマホでも今の1件とその次", ml.length === 2, JSON.stringify(ml));
-  // 題名の列が細らない(その次を3つ目の列に置くと、題名が1文字ずつの縦書きになった)
-  const tw = await m.p.locator(".plans-list .plan-title", { hasText: "NP878 計画甲" }).evaluate((el) => el.getBoundingClientRect().width);
-  check("6 スマホで題名の列が細らない", tw > 150, String(tw));
-  // その次は、同じ並びの題名と同じ左端から始まる(目標の欄の中に入ったので、画面の左端からの距離では見ない。#1483 の D)
-  const aw = await m.p.evaluate(() =>
-    [...document.querySelectorAll(".plans-list .plan-next.after")].map((el) => {
-      const title = el.closest(".plans-list")?.querySelector(".plan-title");
-      return Math.round(el.getBoundingClientRect().left - (title?.getBoundingClientRect().left ?? 0));
-    })
-  );
-  check("6 スマホでその次は行の左から", aw.length > 0 && aw.every((x) => Math.abs(x) <= 2), JSON.stringify(aw.slice(0, 3)));
-  await m.p.locator(".goals-card .plans-list").first().scrollIntoViewIfNeeded();
+  check("6 スマホでも今の1件", (await curOf(mr)).includes("NP878 甲の一"));
+  // 題名の列が細らない(1文字ずつの縦書きにならない)
+  const tw = await mr.locator(".plan-cur-title").evaluate((el) => el.getBoundingClientRect().height);
+  check("6 スマホで今の1件の題名が細らない(2行まで)", tw <= 60, String(tw));
+  await mr.scrollIntoViewIfNeeded();
   await m.p.screenshot({ path: `${SP}/np878-phone.png` });
   await m.ctx.close();
 } finally {

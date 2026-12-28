@@ -16983,8 +16983,7 @@ span.three-title {
   font: inherit;
   cursor: pointer;
 }
-.three-dump input,
-.three-week-input {
+.three-dump input {
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--border-strong);
@@ -17012,7 +17011,7 @@ span.three-title {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
-/* 今年と今週の目標(#1171)。テーマごとに1行。前は今週だけを小さな文字で出していた */
+/* 今年の目標(#1171)。テーマごとに1行。今週の目標は計画の節目から出す(.mile-week) */
 .three-goals {
   margin: 0;
   padding: 0;
@@ -17042,92 +17041,6 @@ span.three-title {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-}
-.three-goals-week {
-  color: var(--text);
-}
-.three-week {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-.three-week-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-/* AI画面では、今週の目標の欄を1行にたたんでおく。押すとその場で開く(#750) */
-.three-week-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.three-week-open {
-  margin-left: auto;
-  color: var(--accent);
-  font-size: var(--fs-sm);
-}
-.three-week-last {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.three-week-theme {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-.three-week-name {
-  min-width: 6em;
-  font-weight: 700;
-}
-.three-week-year {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.three-week-set {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  color: var(--me-text);
-  font-weight: 600;
-}
-.three-week-cands {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  flex: 1 1 16em;
-  min-width: 0;
-}
-.three-week-input {
-  flex: 1 1 10em;
-}
-/* 候補の札と、元のタスクを開く「中身」(#1169)。折り返す時も、札と「中身」は離さない */
-.three-week-cand {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-}
-.three-week-peek {
-  min-height: 32px;
-  margin-left: 4px;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
 }
 .year-goal-row {
   display: flex;
@@ -19717,7 +19630,7 @@ span.three-title {
   margin: 0;
 }
 /* ホームの今週の目標を目立たせる(#1483 の A)。見出しと、緑の太い枠と薄い色の面。
-   下の今日やる(橙の枠)に負けないように。目標の文は大きく太くし、分野ごとの今日やるの数を右に添える */
+   節目の文は大きく太くし(#1776)、今年の目標の行には、分野ごとの今日やるの数を右に添える */
 .goals-card.strong {
   border: 1.5px solid var(--me-text);
   border-left-width: 5px;
@@ -19760,11 +19673,6 @@ span.three-title {
   flex-direction: column;
   gap: 1px;
 }
-.goals-card.strong .three-goals-week {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  line-height: 1.4;
-}
 .goals-card.strong .three-goals-year {
   font-size: var(--fs-sm);
   color: var(--text-3);
@@ -19785,23 +19693,6 @@ span.three-title {
   background: color-mix(in srgb, var(--warning) 12%, var(--surface));
   color: var(--warning-text);
   font-weight: 700;
-}
-/* 走っている計画を、テーマの行の下に入れる(#1483 の D)。計画の行は前の欄と同じ並び(.plans-list) */
-.goals-card.strong .goals-plans-cell {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 2px 0 0;
-  padding: 4px 10px 6px;
-  border: 1px solid color-mix(in srgb, var(--me-text) 25%, transparent);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.goals-card.strong .goals-plans {
-  margin-top: 0;
-}
-.goals-card.strong .three-goals-week.unset {
-  color: var(--text-3);
-  font-weight: 400;
 }
 /* 今日やるの行の分野の札(#1483)。目標の欄の分野の名前と同じ色 */
 .today-theme {
@@ -21281,4 +21172,360 @@ span.three-title {
 }
 .detail-main > .path-links {
   margin: 0 0 12px;
+}
+
+/* ===== 今週の目標を、計画の節目から出す(#1776。決まりは lib/milestoneRules.ts) ===== */
+.goals-schedule {
+  margin-left: auto;
+  min-height: 32px;
+  font-size: var(--fs-sm);
+}
+.goals-schedule + .home-fold-btn {
+  margin-left: 14px;
+}
+.mile-week {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.mile-week p,
+.miles-body p {
+  margin: 0;
+}
+.mile-plans,
+.mile-smalls,
+.mile-loose,
+.miles-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mile-plan {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 0 12px;
+  border-top: 1px solid color-mix(in srgb, var(--me-text) 22%, transparent);
+}
+.mile-plan-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+button.mile-plan-name {
+  min-height: 28px;
+  cursor: pointer;
+}
+button.mile-plan-name:hover {
+  color: var(--accent);
+}
+.mile-goal {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.mile-meta,
+.mile-note,
+.mile-small-line {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.mile-none {
+  padding: 8px 0;
+}
+.mile-week .mile-open,
+.mile-week .mile-step,
+.mile-steps .link-btn {
+  margin-left: 0;
+}
+.mile-step {
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+.mile-step:hover {
+  color: var(--accent);
+}
+/* 段の数だけ区切った棒。済んだ段を塗る */
+.mile-bar {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  max-width: 420px;
+}
+.mile-bar i {
+  flex: 1;
+  height: 7px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.mile-bar i.done {
+  background: var(--me-text);
+  box-shadow: none;
+}
+.mile-steps {
+  margin: 0;
+  padding-left: 1.3em;
+  font-size: var(--fs-md);
+}
+.mile-steps li {
+  padding: 2px 0;
+}
+.mile-steps .mile-more {
+  list-style: none;
+}
+/* 日を直す案。答えるまで点線の枠で目に付かせる */
+.mile-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: stretch;
+  max-width: 520px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--warning);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.mile-late,
+.mile-moved {
+  font-size: var(--fs-sm);
+  color: var(--warning-text);
+}
+.mile-late,
+.mile-q {
+  font-weight: 700;
+}
+.mile-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.mile-acts .btn {
+  min-height: 40px;
+  padding: 4px 18px;
+}
+.mile-done {
+  color: var(--me-text);
+  font-weight: 700;
+}
+.mile-why {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.mile-why input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+/* 計画の名前を押すと開く、今の1件と段の一覧(#1524 の計画のカードの中身) */
+.mile-inside {
+  align-self: stretch;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--me-text) 25%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+/* 押すと開く1行 */
+.mile-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--me-text) 22%, transparent);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.mile-fold-act {
+  flex: none;
+  color: var(--accent);
+}
+.mile-small,
+.mile-loose li {
+  padding: 5px 0;
+  border-top: 1px dotted var(--border);
+}
+.mile-small {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.mile-small .mile-plan-name {
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+.goals-card.strong .three-goals {
+  border-top: 1px solid color-mix(in srgb, var(--me-text) 22%, transparent);
+}
+/* 答えを待つ案の数。押すと、その計画の窓が開く */
+.mile-asks {
+  min-height: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--warning);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--warning-text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 計画の日程と、節目を決める窓 */
+.miles-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.miles-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.miles-pick .chip-btn {
+  min-height: 36px;
+  text-align: left;
+}
+.miles-pick .chip-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.miles-pick-draft {
+  margin-left: 6px;
+  color: var(--warning-text);
+  font-weight: 700;
+}
+.miles-card {
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+.miles-head {
+  margin: 0 0 4px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+.miles-plan {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.miles-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.miles-card .mile-scale + .miles-list .miles-row:first-child {
+  border-top: 0;
+}
+.miles-text {
+  font-weight: 700;
+}
+.mile-scale {
+  position: relative;
+  height: 18px;
+  margin-top: 10px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.mile-scale span {
+  position: absolute;
+  white-space: nowrap;
+}
+.mile-track {
+  position: relative;
+  height: 22px;
+}
+.mile-track > span {
+  position: absolute;
+}
+.mile-track-line {
+  inset: 10px 0 auto;
+  height: 2px;
+  background: var(--border);
+}
+.mile-seg {
+  top: 7px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.mile-seg.done {
+  background: var(--me-text);
+}
+/* はじめに決めた日(ひし形)と、今日(赤い縦の線) */
+.mile-was {
+  top: 5px;
+  width: 11px;
+  height: 11px;
+  margin-left: -6px;
+  transform: rotate(45deg);
+  border: 2px solid var(--text-3);
+  background: var(--bg);
+}
+.mile-now {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--danger);
+}
+.mile-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.mile-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mile-key i {
+  width: 16px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.mile-key i.done {
+  background: var(--me-text);
+}
+.mile-key i.now {
+  width: 2px;
+  height: 13px;
+  background: var(--danger);
+}
+.mile-key i.was {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--text-3);
+  border-radius: 0;
+  background: none;
+  transform: rotate(45deg);
 }

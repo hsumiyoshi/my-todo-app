@@ -76,6 +76,10 @@ export function openTask(id: string, initial?: ApiTask, queue?: string[], opts?:
 export const OPEN_MAP_EVENT = "todo:open-map";
 export const openMap = () => void window.dispatchEvent(new CustomEvent(OPEN_MAP_EVENT));
 
+/** 計画の日程と、節目を決める窓を、今いる画面の上に開く(components/MilesWindow.tsx。#1776)。key が空なら、最初の計画 */
+export const OPEN_MILES_EVENT = "todo:open-miles";
+export const openMiles = (key = "") => void window.dispatchEvent(new CustomEvent(OPEN_MILES_EVENT, { detail: { key } }));
+
 /**
  * 並びの中の、前と次のタスク(#632)。開いているタスクが並びに無い時は、「次へ」で並びの先頭へ入る
  * (あなたの番でないカードを開いた後も、番のカードへ進めるように)

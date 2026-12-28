@@ -101,7 +101,8 @@ function line(v: unknown, label: string, max: number, need = true): string {
 const orNull = (s: string): string | null => s || null;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const realDay = (s: string): boolean => {
+/** 暦にある日付か(2/30 のような日を断る) */
+export const realDay = (s: string): boolean => {
   const d = new Date(`${s}T00:00:00Z`);
   return DAY.test(s) && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
 };

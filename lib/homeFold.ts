@@ -35,17 +35,6 @@ export function homeFoldNext(folded: boolean): "1" | "0" {
   return folded ? "1" : "0";
 }
 
-/**
- * 1行にたたんだ目標のカードの文。
- * 週の始めに目標を選ぶ間は「今週の目標を選ぶ」。目標があれば並べ、無ければそう書く。
- * 文は画面の幅で … に切るので、計画の数は別の札(planCountLabel)にする(文の後ろに足すと、目標が長い時に切れて見えなかった)
- */
-export function goalsSummary(weekGoals: string[], choosing: boolean): string {
-  const texts = weekGoals.map((t) => t.trim()).filter(Boolean);
-  if (choosing) return "今週の目標を選ぶ";
-  return texts.length ? `今週: ${texts.join(" ・ ")}` : "今週はまだ選んでいません";
-}
-
 /** たたんだ目標のカードに添える、走っている計画の数の札。計画が無ければ出さない(null) */
 export function planCountLabel(plans: number): string | null {
   return Number.isInteger(plans) && plans > 0 ? `計画 ${plans}件` : null;

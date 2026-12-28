@@ -51,9 +51,8 @@ try {
     await col.waitFor({ timeout: 15_000 });
     await p.locator(".goals-card").first().waitFor({ timeout: 10_000 });
     await p.waitForTimeout(800);
-    // AI画面では、今週の目標の欄は1行にたたんである(開いたままだと約250pxあり、列を押し出した)
-    const weekLine = p.locator(".today-three .three-week-line");
-    check(`${name}: the week goal section is one line on the AI screen`, (await weekLine.isVisible()) && (await p.locator(".three-week").count()) === 0);
+    // AI画面では、今週の目標は1行の文だけ(#1776。前は週の始めに選ぶ欄があり、開くと約250pxで列を押し出した)
+    check(`${name}: this week's goal is one line of text on the AI screen`, /^(今週: |今週の段が|今週に当たる節目はありません)/.test((await p.locator(".today-three .three-yesterday").textContent()) ?? "") && (await p.locator(".goals-card .mile-week").count()) === 0);
     const measure = () =>
       p.evaluate(() => {
         const cols = [...document.querySelectorAll(".ai-col")].map((c) => {
@@ -85,18 +84,6 @@ try {
     await p.waitForTimeout(600);
     const m3 = await measure();
     check(`${name}: opening again shrinks the columns back`, m3.over <= 1 && m3.top === m1.top, `${m3.top} over ${m3.over}`);
-
-    // 今週の目標の1行を押すと、その場で開く。列は残りの高さに縮む(低い画面では 240px で止め、ページを動かす)
-    await weekLine.click();
-    await p.locator(".today-three .three-week").waitFor({ timeout: 10_000 });
-    await p.waitForTimeout(600);
-    const m4 = await measure();
-    const long4 = m4.cols.reduce((a, c) => (c.sh > a.sh ? c : a), m4.cols[0]);
-    check(`${name}: tapping the line opens the week goals`, (await p.locator(".today-three .three-week-theme").count()) >= 2 && (await weekLine.count()) === 0);
-    check(`${name}: opening the week goals moves the columns down`, parseInt(m4.top) > parseInt(m1.top), `${m1.top} -> ${m4.top}`);
-    if (vp.height >= 1000) check(`${name}: tall screen still fits with the week goals open`, m4.over <= 1, JSON.stringify(m4));
-    // 下限は 240px(#1477 で今週の目標の欄が1行短くなり、低い画面でも 240px より高く残る事がある)
-    else check(`${name}: short screen keeps the column at 240px or more`, long4.h >= 240, JSON.stringify(long4));
     await ctx.close();
   }
 

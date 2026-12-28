@@ -52,7 +52,6 @@ const textOf = async (page, sel) => ((await page.locator(sel).first().textConten
 const count = (page, sel) => page.locator(sel).count();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
-let weekStart = "";
 try {
   // ---- 準備: 前に測った時と同じ形の台帳(今日の用事・今日やる・計画2つ・ピン・目標・AI の質問・おすすめ) ----
   for (const t of ["HF1597 資料を読む", "HF1597 返事を書く", "HF1597 請求書を確かめる", "HF1597 買い物リストを作る"]) await mk(t, { scheduledDate: day });
@@ -63,10 +62,18 @@ try {
   for (const t of ["【HF資料】目次を決める", "【HF資料】図を描く", "【HF片付け】棚を空ける", "【HF片付け】要らない物を出す"]) await mk(t);
   const pin = await mk("HF1597 ピン留めした作業");
   await human("PATCH", `/api/tasks/${pin.id}`, { pinned: true });
-  const three = (await human("GET", `/api/three?date=${day}`)).json;
-  weekStart = three.weekStart;
   const today = (await human("GET", "/api/today")).json;
-  for (const th of today?.themes ?? []) await human("PUT", "/api/three/goals", { kind: "week", period: weekStart, category: th.id, text: `HF1597 ${th.name}の目標` });
+  for (const th of today?.themes ?? []) await human("PUT", "/api/three/goals", { kind: "year", period: day.slice(0, 4), category: th.id, text: `HF1597 ${th.name}の目標` });
+  // 今週に当たる節目(#1776)。案を AI が書き、人間が決めた後の形にする
+  const step = (t) => `#${made.find((x) => x.title === t).seq}`;
+  const miles = await mcp("claude-code:app-dev", "set_plan_milestones", {
+    plan: "HF資料",
+    milestones: [
+      { text: "HF1597 目次が決まり、書き始められる", due: day, steps: [step("【HF資料】目次を決める")] },
+      { text: "HF1597 図が入っている", due: new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10), steps: [step("【HF資料】図を描く")] },
+    ],
+  });
+  const agreed = await human("POST", "/api/milestones", { draft: { plan: "label:HF資料", ok: true } });
   const q = await mk("HF1597 AI に頼んだ下調べ", { assigneeType: "ai", assigneeId: "claude-code:app-dev" });
   const asked = await mcp("claude-code:app-dev", "ask_human", { purpose: "画面の流れを試すため", task_id: q.id, question: "HF1597 どちらで進めますか", options: ["A", "B"] });
   const sug = await mcp("claude-code:app-dev", "add_suggestions", {
@@ -75,20 +82,10 @@ try {
       { kind: "new", title: "HF1597 古いメモを片付ける", reason: "1か月さわっていないメモが増えています" },
     ],
   });
-  check("0. 台帳の準備(目標・AI の質問・おすすめ)", (today?.themes?.length ?? 0) >= 2 && !!asked?.question && !sug.error, JSON.stringify({ themes: today?.themes?.length, asked: !!asked?.question, sug: sug.error ?? "ok" }));
-  // 日曜は「今週の目標を選ぶ」が先に出るので、決めた事にしておく(目標が決まった後の形を測る)
-  const weekDone = (w) => {
-    try {
-      localStorage.setItem(`todo:three:week:${w}`, "done");
-    } catch {
-      // 覚えられない時は、そのまま
-    }
-  };
-
+  check("0. 台帳の準備(目標・AI の質問・おすすめ)", (today?.themes?.length ?? 0) >= 2 && !!asked?.question && !sug.error && !miles.error && agreed.status === 200, JSON.stringify({ themes: today?.themes?.length, asked: !!asked?.question, sug: sug.error ?? "ok" }));
   // ---- スマホ(iPhone の縦向き) ----
   const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo", isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await pctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
-  await pctx.addInitScript(weekDone, weekStart);
   const m = await pctx.newPage();
   m.on("pageerror", (e) => errors.push(String(e)));
   const home = async () => {
@@ -107,7 +104,7 @@ try {
   check("1. 目標は1行のカード(高さ 64px 以下)", !!goals && goals.height <= 64, JSON.stringify(goals));
   // 計画の数は、画面と同じ口(/api/plans)で数える(種の台帳にも計画がある)
   const planN = (await human("GET", "/api/plans")).json?.plans?.length ?? -1;
-  check("1. 1行に今週の目標", goalsText.startsWith("今週: HF1597"), goalsText.slice(0, 40));
+  check("1. 1行に今週の節目", goalsText.startsWith("今週: HF1597 目次が決まり"), goalsText.slice(0, 40));
   const plansLabel = await textOf(m, ".goals-card.home-folded .home-fold-plans");
   const plansFits = await m.evaluate(() => {
     const card = document.querySelector(".goals-card.home-folded")?.getBoundingClientRect();
@@ -143,7 +140,7 @@ try {
   // 2. 目標: 開く → 大きいカードと「1行にする」。覚える
   await m.locator(".goals-card.home-folded .three-fold").tap();
   await m.locator(".goals-card.strong").waitFor({ timeout: 5000 });
-  check("2. 「開く」で前のカード(見出し・テーマの行・計画)が出る", (await count(m, ".goals-card.strong .goals-head")) === 1 && (await count(m, ".goals-card.strong .three-goals-row")) >= 2);
+  check("2. 「開く」で大きいカード(見出し・計画・今年の目標)が出る", (await count(m, ".goals-card.strong .goals-head")) === 1 && (await count(m, ".goals-card.strong .mile-plan")) >= 1 && (await count(m, ".goals-card.strong .three-goals-row")) >= 2);
   check("2. 開いたカードに「1行にする」", (await textOf(m, ".goals-card.strong .home-fold-btn")) === "1行にする");
   await home();
   check("2. 読み直しても、開いたまま", (await count(m, ".goals-card.strong")) === 1 && (await count(m, ".goals-card.home-folded")) === 0);
@@ -185,7 +182,6 @@ try {
   // ---- PC: 目標は開いたまま。おすすめと日付の点検は1行 ----
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Asia/Tokyo" });
   await ctx.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
-  await ctx.addInitScript(weekDone, weekStart);
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));
   await p.goto(`${B}/`);

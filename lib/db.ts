@@ -366,6 +366,42 @@ CREATE TABLE IF NOT EXISTS plan_notes (
   updated_at TEXT NOT NULL
 );
 
+-- 計画の節目(#1776)。「いつまでに、何ができているか」を、計画ごとに2つから5つ。担当の AI が案を書き、人間が決める(lib/milestones.ts)。
+-- state は draft(案)/ on(決まった)/ no(人間が「違う」と答えた案)/ old(前に決めていた物)。first_due は、はじめに決めた日で、動かしても消さない。
+-- fixed は外との約束の日(動かさない)。task_ids と fixed_ids は段のタスクの ID(JSON)
+CREATE TABLE IF NOT EXISTS plan_miles (
+  id TEXT PRIMARY KEY,
+  plan_key TEXT NOT NULL,
+  state TEXT NOT NULL,
+  pos INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  due TEXT NOT NULL,
+  first_due TEXT NOT NULL,
+  fixed INTEGER NOT NULL DEFAULT 0,
+  task_ids TEXT NOT NULL DEFAULT '[]',
+  fixed_ids TEXT NOT NULL DEFAULT '[]',
+  moved_at TEXT,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  approved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_plan_miles_key ON plan_miles(plan_key, state);
+-- 節目の案と、日を直す案への、人間の答え(#1776)。kind は draft(節目の案)/ late / over / early(日を直す案)。
+-- detail は出した案の中身、undo は元に戻すための前の値(どちらも JSON)。note は「違う」に添えた訳
+CREATE TABLE IF NOT EXISTS plan_mile_answers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plan_key TEXT NOT NULL,
+  mile_id TEXT,
+  kind TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  note TEXT,
+  detail TEXT NOT NULL DEFAULT '{}',
+  undo TEXT NOT NULL DEFAULT '{}',
+  at TEXT NOT NULL,
+  undone_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_plan_mile_answers_key ON plan_mile_answers(plan_key, at);
+
 -- 一度きりのマイグレーションを一度きりにするためのフラグ置き場
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,

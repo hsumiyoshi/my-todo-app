@@ -132,14 +132,21 @@ const waitFor = async (fn, ms = 10_000) => {
     await new Promise((ok) => setTimeout(ok, 200));
   }
 };
-/** ホームの計画が多い時は、たたまれた所にある。開く */
+/** ホームの計画を全部出す(#1776: 上に3つまで出し、残りは1行にたたむ) */
 const openPlans = async (page) => {
-  // 計画は目標の欄のテーマの行の下(#1483 の D)。日曜に目標を選んでいる間は、前の別の欄
-  const strip = page.locator(".goals-card.strong, section.plans-strip").first();
-  await strip.waitFor({ timeout: 15_000 });
-  const more = strip.locator('.plan-more button[aria-expanded="false"]');
-  for (let i = await more.count(); i > 0; i--) await more.first().click();
-  return strip;
+  const card = page.locator(".goals-card.strong");
+  await card.locator(".mile-week").waitFor({ timeout: 15_000 });
+  for (const f of await card.locator('.mile-fold[aria-expanded="false"]').elementHandles()) await f.click();
+  return card;
+};
+/** 計画の名前を押し、今の1件と段の一覧を開く。返すのは計画の行 */
+const openPlan = async (page, key) => {
+  const row = page.locator(`.goals-card.strong li[data-plan="${key}"]`);
+  const name = row.locator("button.mile-plan-name");
+  await name.waitFor({ timeout: 10_000 });
+  if ((await name.getAttribute("aria-expanded")) !== "true") await name.click();
+  await row.locator(".mile-inside").waitFor({ timeout: 10_000 });
+  return row;
 };
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const neckOf = (taskId) => db.prepare("SELECT * FROM chief_bottlenecks WHERE task_id = ? AND status = 'active'").get(taskId);
@@ -195,14 +202,13 @@ try {
   check("1. 人間が決めた段は替えない", neckOf(famA.id)?.set_by === "human");
   check("1. タスクにコメントを書かない・通知も送らない", db.prepare("SELECT count(*) AS n FROM activity_log WHERE actor = 'chief' AND task_id IN (?, ?)").get(moveA.id, estA.id).n === 0 && db.prepare("SELECT count(*) AS n FROM push_pending").get().n === 0);
   await p.goto(`${B}/`);
-  const strip = await openPlans(p);
-  const moveRow = strip.locator(".plan-row", { hasText: "CB1348 引っ越し" });
+  await openPlans(p);
+  const moveRow = await openPlan(p, "label:CB1348 引っ越し");
   const neck = moveRow.locator(".plan-cur", { has: p.locator(".plan-neck-mark") });
   await neck.waitFor({ timeout: 10_000 });
   check("1. 今の1件が詰まりの段になり、題名の横に「詰まり」の印", ((await neck.locator(".plan-cur-title").textContent()) ?? "").includes("書類を集める") && (await neck.locator(".plan-neck-mark").textContent()) === "詰まり", await neck.textContent());
   check("1. 訳の1行が出る", (await neck.locator(".plan-lack").textContent().catch(() => "")) === "後ろで2件が待つ・3日 進んでいない", await neck.textContent());
   await p.screenshot({ path: `${SP}/cb1348-home-neck-PC.png` });
-  await moveRow.locator(".plan-title").click();
   const stepOf = (t) => moveRow.locator(".plan-steps .plan-step", { hasText: t });
   await stepOf("書類を集める").waitFor({ timeout: 10_000 });
   check("1. 段の一覧に「今の詰まり」と「違う」", (await stepOf("書類を集める").locator(".plan-step-neck-mark").textContent().catch(() => "")) === "今の詰まり" && (await stepOf("書類を集める").getByRole("button", { name: "違う" }).count()) === 1);
@@ -215,8 +221,7 @@ try {
   await waitFor(() => neckOf(moveB.id));
   await req("GET", "/api/cron", null, AI);
   check("1. 人間が「詰まりにする」を押した段は、秘書が替えない", neckOf(moveB.id)?.set_by === "human");
-  await moveRow.locator(".plan-title").click();
-  const estRow = strip.locator(".plan-row", { hasText: "CB1348 見積もり" });
+  const estRow = await openPlan(p, "label:CB1348 見積もり");
   const estCur = estRow.locator(".plan-cur");
   check("1. ほかの計画の詰まりも出る", ((await estCur.textContent()) ?? "").includes("見積もりを集める") && (await estCur.locator(".plan-neck-mark").count()) === 1);
   check("PC: ホームは横に動かない", (await noOverflow(p)) <= 0);
@@ -338,7 +343,7 @@ try {
   m.on("pageerror", (e) => errors.push(`phone: ${String(e)}`));
   await m.goto(`${B}/`);
   const mStrip = await openPlans(m);
-  const mNeck = mStrip.locator(".plan-row", { hasText: "CB1348 引っ越し" }).locator(".plan-cur");
+  const mNeck = (await openPlan(m, "label:CB1348 引っ越し")).locator(".plan-cur");
   await mNeck.waitFor({ timeout: 10_000 });
   check("7. スマホのホームは横に動かない", (await noOverflow(m)) <= 0);
   const neckInside = await mStrip.evaluate((el) => [...el.querySelectorAll(".plan-cur, .plan-cur button, .plan-cur span")].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5));

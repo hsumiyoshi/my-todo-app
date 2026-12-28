@@ -335,7 +335,7 @@ function GoalsBlock({ goals, id }: { goals: Goals; id: string }) {
       </div>
       <div>
         <dt>今週の目標</dt>
-        <dd>{week ?? "まだ選んでいません。週は日曜〜土曜で、日曜の夜(かその週の朝)にホームの上で選びます"}</dd>
+        <dd>{week ?? "このテーマの計画に、今週(日曜〜土曜)に当たる節目はありません"}</dd>
       </div>
     </dl>
   );

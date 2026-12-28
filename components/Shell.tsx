@@ -6,6 +6,7 @@ import CommandPalette from "./CommandPalette";
 import DraftReasonHost from "./DraftReason";
 import KeyNav from "./KeyNav";
 import MapWindowHost from "./MapWindow";
+import MilesWindowHost from "./MilesWindow";
 import MobileNav from "./MobileNav";
 import MobileQuickAdd from "./MobileQuickAdd";
 import OfflineBanner from "./OfflineBanner";
@@ -52,6 +53,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <DraftReasonHost />
       {/* 頭の地図の窓。タスクの窓は、この上に重なる */}
       <MapWindowHost />
+      <MilesWindowHost />
       <TaskModalHost />
       {/* 文の中の番号を押した時の、小さな窓(#1753)。タスクの窓の上に出す */}
       <RefPeekHost />

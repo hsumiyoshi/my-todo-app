@@ -34,10 +34,10 @@ try {
   const A = await mk("TD1477 提案を直す", { estimateMin: 90, scheduledDate: day, timeBlockStart: `${day}T13:00:00`, timeBlockEnd: `${day}T14:30:00` });
   const Bt = await mk("TD1477 見積の比較表", { estimateMin: 45, scheduledDate: day, timeBlockStart: `${day}T10:30:00`, timeBlockEnd: `${day}T11:15:00` });
   const C = await mk("TD1477 振り返りを書く");
-  // 目標のカードは残る(今週の目標を1つ置く)
+  // 目標のカードは残る(今年の目標を1つ置く。今週の目標は計画の節目から出す。#1776)
   const three = (await human("GET", `/api/three?date=${day}`)).json;
   const theme = three?.themes?.[0]?.id ?? null;
-  if (theme) await human("PUT", "/api/three/goals", { kind: "week", period: three.weekStart, category: theme, text: "TD1477 提案を出し切る" });
+  if (theme) await human("PUT", "/api/three/goals", { kind: "year", period: day.slice(0, 4), category: theme, text: "TD1477 提案を出し切る" });
 
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(String(e)));

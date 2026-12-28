@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState, type ComponentProps } from "react";
+import React, { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import MindMap from "./MindMap";
@@ -9,13 +9,10 @@ import { useGoals } from "./useGoals";
 import { useSwipeToClose } from "./useSwipeToClose";
 
 /**
- * 頭の地図を、今いる画面の上に重ねる窓(#1757 への追加の頼み)。
- * 前は別のページへ移ったので、見ていた所へ戻る手間があった。
- * ホームの中で折り畳む形は採らなかった。全部のテーマの計画が並ぶので長く、開くと「今日やる」が下へ押し出される。
- * 窓なら、どの画面からも開ける。タスクを開いてもこの窓の上に重なり、閉じると地図の、見ていた所に戻る
+ * 今いる画面の上に重ねる窓の枠(頭の地図 #1757・計画の日程 #1776)。
+ * タスクを開いてもこの窓の上に重なり、閉じると窓の、見ていた所に戻る。スマホは、下から出るシートになる
  */
-function MapWindow({ onClose }: { onClose: () => void }) {
-  const goals = useGoals();
+export function OverWindow({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const overlay = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const x = useRef<HTMLButtonElement>(null);
@@ -45,17 +42,30 @@ function MapWindow({ onClose }: { onClose: () => void }) {
   useSwipeToClose({ panel, scroller: overlay, onSlidAway: () => close.current() });
   return (
     <div className="modal-overlay map-overlay" ref={overlay} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-panel map-window" ref={panel} role="dialog" aria-modal="true" aria-label="頭の地図">
+      <div className="modal-panel map-window" ref={panel} role="dialog" aria-modal="true" aria-label={label}>
         <div className="modal-tools">
-          <h2 className="modal-name map-window-name">頭の地図</h2>
+          <h2 className="modal-name map-window-name">{label}</h2>
           <button type="button" className="modal-close" ref={x} aria-label="閉じる" onClick={onClose}>
             ×
           </button>
         </div>
         <div className="modal-grip" />
-        <MindMap goals={goals} />
+        {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * 頭の地図の窓(#1757 への追加の頼み)。前は別のページへ移ったので、見ていた所へ戻る手間があった。
+ * ホームの中で折り畳む形は採らなかった。全部のテーマの計画が並ぶので長く、開くと「今日やる」が下へ押し出される
+ */
+function MapWindow({ onClose }: { onClose: () => void }) {
+  const goals = useGoals();
+  return (
+    <OverWindow label="頭の地図" onClose={onClose}>
+      <MindMap goals={goals} />
+    </OverWindow>
   );
 }
 
