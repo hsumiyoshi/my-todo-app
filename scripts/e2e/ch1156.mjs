@@ -201,7 +201,8 @@ try {
   await chat.locator(".ai-chat-send .btn.primary", { hasText: "送る" }).click();
   const card = chat.locator(".ai-chat-card", { hasText: "CH1156 牛乳を買う" });
   await card.waitFor({ timeout: 10000 });
-  await chat.locator(".ai-chat-msg.ai", { hasText: "押すとタスクになります。" }).waitFor({ timeout: 10000 });
+  // 書いている途中の吹き出し(.live)は、保存した返事と一瞬だけ並ぶ。保存した方を待つ
+  await chat.locator(".ai-chat-msg.ai:not(.live)", { hasText: "押すとタスクになります。" }).waitFor({ timeout: 10000 });
   check("5. 受付が出した札が、担当と一緒に出る", (await card.locator(".ai-chat-card-who").textContent()) === "あなた");
   await card.locator("button", { hasText: "タスクにする" }).click();
   await card.locator(".ai-link", { hasText: /^#\d+ にしました$/ }).waitFor({ timeout: 8000 });

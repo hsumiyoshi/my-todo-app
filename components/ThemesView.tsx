@@ -9,7 +9,7 @@ import MindMap from "./MindMap";
 import { fmtShort } from "./dates";
 import type { ThemePlan, ThemeSummary, SingleTask } from "@/lib/themes";
 import { NOTE_FIELDS, NOTE_LABELS, noteMax, planDisplayName, type NoteField } from "@/lib/planNoteFields";
-import { dayOf, goalWeekOf } from "@/lib/todayThree";
+import { useGoals, type Goals } from "./useGoals";
 
 /**
  * テーマのページ(#736)。テーマごとに、走っている計画(段の並び・進み具合・次の段・メモ)と、
@@ -81,34 +81,6 @@ function useThemes() {
     return () => window.removeEventListener(REFRESH_EVENT, load);
   }, [load]);
   return { data, failed, reload: load };
-}
-
-/** テーマごとの今年と今週の目標(#730)。テーマのページにも出す(#751 の B)。目標は人間の画面だけが読む */
-interface Goals {
-  year: Map<string, string>;
-  week: Map<string, string>;
-}
-function useGoals(): Goals | null {
-  const [goals, setGoals] = useState<Goals | null>(null);
-  useEffect(() => {
-    // 今日の3つと同じく、朝4時で日を区切る
-    const { date } = dayOf(new Date());
-    const read = async (kind: "year" | "week", period: string) => {
-      const res = await fetch(`/api/three/goals?kind=${kind}&period=${period}`);
-      if (!res.ok) throw new Error(String(res.status));
-      const j = (await res.json()) as { goals: { category: string; text: string }[] };
-      return new Map(j.goals.map((g) => [g.category, g.text]));
-    };
-    void (async () => {
-      try {
-        const [year, week] = await Promise.all([read("year", date.slice(0, 4)), read("week", goalWeekOf(date))]);
-        setGoals({ year, week });
-      } catch {
-        // 読めない時は、目標の行を出さない(計画とタスクは、そのまま見られる)
-      }
-    })();
-  }, []);
-  return goals;
 }
 
 function colorOf(data: Data, id: string | null): string {

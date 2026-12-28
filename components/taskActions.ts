@@ -72,6 +72,10 @@ export function openTask(id: string, initial?: ApiTask, queue?: string[], opts?:
   window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { id, initial, queue, stack: opts?.stack, moved: opts?.moved } }));
 }
 
+/** 頭の地図を、今いる画面の上に開く(components/MapWindow.tsx) */
+export const OPEN_MAP_EVENT = "todo:open-map";
+export const openMap = () => void window.dispatchEvent(new CustomEvent(OPEN_MAP_EVENT));
+
 /**
  * 並びの中の、前と次のタスク(#632)。開いているタスクが並びに無い時は、「次へ」で並びの先頭へ入る
  * (あなたの番でないカードを開いた後も、番のカードへ進めるように)

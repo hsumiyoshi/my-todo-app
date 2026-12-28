@@ -198,11 +198,10 @@ try {
   await p.locator(".theme-empty", { hasText: "そのテーマはありません" }).waitFor({ timeout: 10_000 }).catch(() => {});
   check("unknown theme says it does not exist", (await p.locator(".theme-empty", { hasText: "そのテーマはありません" }).count()) === 1);
 
-  // 9. ホームの目標の欄(走っている計画を入れた。#1483 の D)から「頭の地図で見る」
+  // 9. ホームの見出しの行の「頭の地図」。画面を移らずに、窓で開く(#1757。くわしくは mw1757)
   await p.goto(`${B}/`);
-  await p.locator(".plans-strip-themes").first().click();
-  await p.waitForURL(/\/themes$/, { timeout: 10_000 }).catch(() => {});
-  check("home: '頭の地図で見る' opens the map", p.url().endsWith("/themes"), p.url());
+  await p.locator(".page-header .header-link", { hasText: "頭の地図" }).click();
+  check("home: '頭の地図' opens the map window", await p.locator(".map-window .theme-list").waitFor({ timeout: 10_000 }).then(() => true, () => false), p.url());
 
   // 10. スマホの幅: メニューのシートに「頭の地図」。テーマのページは横にはみ出さない
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Tokyo", isMobile: true, hasTouch: true });
@@ -212,8 +211,7 @@ try {
   await q.goto(`${B}/`);
   await q.getByRole("button", { name: /^メニュー/ }).click();
   await q.locator(".sheet-item", { hasText: "頭の地図" }).click();
-  await q.waitForURL(/\/themes$/, { timeout: 10_000 }).catch(() => {});
-  check("phone: the menu sheet has 頭の地図", q.url().endsWith("/themes"), q.url());
+  check("phone: the menu sheet has 頭の地図", await q.locator(".map-window .theme-list").waitFor({ timeout: 10_000 }).then(() => true, () => false), q.url());
   await q.goto(`${B}/themes/th-robot`);
   const qPlan = q.locator(".theme-plan", { hasText: "TH736 腕の試作" });
   await qPlan.waitFor({ timeout: 10_000 });

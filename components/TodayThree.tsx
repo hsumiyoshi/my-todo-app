@@ -12,7 +12,6 @@ import { themeCounts } from "@/lib/todayMarkRules";
 import { useToday } from "./todayData";
 import type { ApiTask } from "./types";
 import PlansStrip, { PlanRow, type RunningPlan } from "./PlansStrip";
-import Link from "next/link";
 import type { GoalCandidate, ThreeOverview } from "@/lib/three/overview";
 
 /**
@@ -376,12 +375,6 @@ export default function GoalsCard({ fold = false, plans, date }: { fold?: boolea
         <div className="goals-head">
           <h2 className="goals-title">今週の目標</h2>
           <span className="goals-range">{weekRange(d.weekStart)}</span>
-          {/* テーマごとに、計画の目的・切り方・計画に入っていないタスクを見る(#736)。前は走っている計画の欄にあった */}
-          {home && (
-            <Link href="/themes" className="link-btn plans-strip-themes">
-              頭の地図で見る
-            </Link>
-          )}
           {homeFoldBtn}
         </div>
       )}

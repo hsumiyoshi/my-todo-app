@@ -16205,6 +16205,50 @@ button.rail-block:hover {
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
+
+/* 頭の地図の窓。題名と × は、下へ送っても上に留める。スマホは、タスクの窓と同じ、下から出るシートの帯に載せる */
+.modal-panel.map-window {
+  max-width: 1040px;
+}
+.map-window .map-window-name {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+.map-window .map-sum {
+  margin-top: 4px;
+}
+@media (min-width: 701px) and (pointer: fine), (min-width: 701px) and (min-height: 501px) {
+  .map-window {
+    max-height: 86vh;
+    padding-top: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .map-window .modal-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    top: 0;
+    height: auto;
+    margin: 0 -20px 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .map-window .map-window-name {
+    display: block;
+  }
+  .map-window .modal-close {
+    position: static;
+  }
+}
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .map-window .modal-grip {
+    margin-bottom: 54px;
+  }
+}
+
+/* テーマのページ(#736)。テーマの色は、テーマの枠と同じ .frame-c0〜5 の --frame-c を使う */
 .theme-empty {
   color: var(--text-2);
   font-size: var(--fs-md);
@@ -19856,9 +19900,6 @@ span.three-title {
 }
 .goals-card.strong .goals-plans {
   margin-top: 0;
-}
-.goals-head .plans-strip-themes {
-  margin-left: auto;
 }
 .goals-card.strong .three-goals-week.unset {
   color: var(--text-3);

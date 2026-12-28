@@ -5,6 +5,7 @@ import ChatDock from "./ChatDock";
 import CommandPalette from "./CommandPalette";
 import DraftReasonHost from "./DraftReason";
 import KeyNav from "./KeyNav";
+import MapWindowHost from "./MapWindow";
 import MobileNav from "./MobileNav";
 import MobileQuickAdd from "./MobileQuickAdd";
 import OfflineBanner from "./OfflineBanner";
@@ -49,6 +50,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <ToastHost />
       {/* 秘書の案と違う返事に、一言の訳を添える欄(#1439)。どの画面で返事をしても、画面の上に出す */}
       <DraftReasonHost />
+      {/* 頭の地図の窓。タスクの窓は、この上に重なる */}
+      <MapWindowHost />
       <TaskModalHost />
       {/* 文の中の番号を押した時の、小さな窓(#1753)。タスクの窓の上に出す */}
       <RefPeekHost />
