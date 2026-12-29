@@ -22,6 +22,11 @@ export function MovedAt({ task }: { task: MovedTask }) {
   const who = actorInfo(task.movedBy, secretary).label;
   return (
     <span className="moved-at" title={`最後に動いた: ${stamp(task.movedAt)} ${who}(${task.movedWhat ?? ""})`}>
+      {/* 時計の印。予定や締切の日付の隣に並んでも、別の物と分かるように */}
+      <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.2" />
+        <path d="M8 4.6V8l2.3 1.5" />
+      </svg>
       <span className="moved-when">{shortWhen(task.movedAt)}・</span>
       <span className="moved-who">{who}</span>
     </span>

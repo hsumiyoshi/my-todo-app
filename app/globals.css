@@ -3293,6 +3293,11 @@ textarea.title-input {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.moved-at svg {
+  flex-shrink: 0;
+  align-self: center;
+  margin-right: 3px;
+}
 .moved-when {
   flex-shrink: 0;
 }
