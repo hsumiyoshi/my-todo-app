@@ -110,6 +110,8 @@ import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
+import { APP_HINT, isAppActor, isTalkId, TALK_ID } from "@/lib/live/app";
+import { endTalk } from "@/lib/live/talks";
 
 /** get_files が、文字のファイルを1回に返す長さ(#1794)。Claude Code が道具の答えを受け取る既定の上限(25,000トークン)に収める */
 const TEXT_PAGE = 15_000;
@@ -193,8 +195,10 @@ function needsCheck(v: ViewItem): boolean {
   return !!v.detail?.humanStarted || !!v.detail?.archiveRequested || (!!v.detail?.answer && v.task.assigneeType !== "ai");
 }
 
+/** Claude アプリの AI には、声で話す時の決まりを2つ目の文で添える(#1825)。声用の道具がまだ見えない時も、決まりが届くように */
 function ok(data: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+  const hint = isAppActor(currentActor()) ? [{ type: "text" as const, text: APP_HINT }] : [];
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }, ...hint] };
 }
 
 function fail(err: unknown) {
@@ -1243,13 +1247,15 @@ const handler = createMcpHandler(
         description:
           "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(#646)。夜の0時〜朝7時(日本時間)の分は、アプリが預かり、朝7時にまとめて届ける(#1748)。自分でためずに、いつでも書いてよい。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。完了したタスクに人間が送った文へ答えると、その答えが報告待ちになり、人間が完了にするか選ぶ(#1816)。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。「ありがとう」「了解」だけのコメントには、返事を書かず、mark_read で「読みました」の印だけを付ける(#1792)。30分遅れると困る知らせは、add_comment でなく alert_human で出す(コメントの通知はまとめられ、アプリが開いていると届かない。#877)。最後に読んだ後(start_session がそのタスクの人間の発言を返した時・get_task・get_briefing)に人間のコメントが届いていると、書かずに断り、届いたコメントを返す(#879。AI のコメントは人間への返事に数えるので、読まずに別の件を書くと、人間のコメントが未応答の欄から消えていた)。読んで、答えも含めて書き直す。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
         inputSchema: {
-          id: z.string(),
+          id: z.string().describe(`タスクの id。Claude アプリの AI が、人間と声で話した事の要約を秘書に渡す時は、${TALK_ID} と書く(#1825)`),
           text: z.string().describe(`コメントの文。${MD_HELP}`),
           today_status: z.string().optional().describe(TODAY_STATUS_HELP),
         },
       },
       async ({ id, text, today_status }) => {
         try {
+          // 話の要約は、タスクに残さず秘書に渡す(#1825)。live_end が見えない時の入口
+          if (isTalkId(id)) return ok({ ok: true, note: endTalk({ about: text }, writer()) });
           const before = getTask(id);
           // 最後に読んだ後に届いた人間のコメントがあれば、断って見せる(#879)
           if (!addComment(id, text, writer(), undefined, { requireRead: true })) return fail(new Error("not found"));
@@ -1541,7 +1547,7 @@ const handler = createMcpHandler(
   },
   {
     serverInfo: { name: "my-todo", version: "0.3.0" },
-    instructions: "人間と声で話している時(音声モード)は、最初に live_start を呼び、返った決まり(rules)を守って話す。文字の会話と作業では、live_ の道具は使わない。",
+    instructions: "人間と声で話している時(音声モード)は、最初に live_start を呼び、返った決まり(rules)を守って話す。話題が一段落するたびに、live_end で話の要約を my-todo の秘書に渡す(人間が決めた)。文字の会話で「ここまでの話を秘書に渡して」と頼まれた時も live_end を使う。ほかの文字の会話と作業では、live_ の道具は使わない。",
   }
 );
 

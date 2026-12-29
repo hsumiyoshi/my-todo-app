@@ -19037,7 +19037,7 @@ span.three-title {
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
-/* 声の会話(#1825)のカード。まとめと、声で変えた物(戻せる) */
+/* Claude アプリとの会話(#1825)のカード。話の要約・決まった事・変えた物(戻せる) */
 .talk-card {
   gap: 10px;
 }
@@ -19081,6 +19081,20 @@ span.three-title {
   font: inherit;
   text-align: left;
   overflow-wrap: anywhere;
+  cursor: pointer;
+}
+span.talk-card-open {
+  cursor: default;
+}
+.talk-card-more {
+  min-height: 36px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
   cursor: pointer;
 }
 .talk-card-acts .undone .talk-card-open {

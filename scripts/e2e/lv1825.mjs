@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 // #1825: Claude アプリの音声モードで話す時の道具と、秘書の窓のカード。
 // 音声モードの代わりに、同じ口(/api/mcp)へ AI として道具を呼ぶ。
-// 確かめる事: 道具の一覧に4つ出る・最初の案内(instructions)・短い一覧・声で決めた物・新しいタスクの案・まとめ、
+// 確かめる事: 道具の一覧に4つ出る・話の要約を渡す(live_end と、add_comment の id「talk」)・ふつうの道具で変えた物・最初の案内(instructions)・短い一覧・声で決めた物・新しいタスクの案・まとめ、
 // 秘書の窓のカード(スマホと PC)・「戻す」で元に戻る・タスクが開く・横にはみ出さない・ページのエラーが無い
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -21,10 +21,10 @@ const req = async (m, p, b) => {
   const r = await fetch(B + p, { method: m, headers: { Cookie: COOKIE, "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
   return { status: r.status, json: await r.json().catch(() => null) };
 };
-const rpc = async (method, params) => {
+const rpc = async (method, params, as = "VoiceTalk") => {
   const r = await fetch(`${B}/api/mcp`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": "VoiceTalk", "content-type": "application/json", accept: "application/json, text/event-stream" },
+    headers: { Authorization: `Bearer ${TOKEN}`, "X-Actor-Id": as, "content-type": "application/json", accept: "application/json, text/event-stream" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
   const text = await r.text();
@@ -61,8 +61,18 @@ check("新しいタスクは案で出す", /案として出しました/.test(aw
 check("違う印は断る", /^Error: talk/.test(await tool("live_do", { talk: "t0", what: "today_on", seq: shelf.seq, said: "はい" })));
 check(
   "まとめを残す",
-  /残しました/.test(await tool("live_end", { talk, decided: ["棚のねじは今日締める", "種は、日陰でも育つ物にする"], ideas: ["入口に花台を置く"], next: ["明日10時に、種の候補を3つ見る"] }))
+  /秘書に渡しました/.test(await tool("live_end", { talk, decided: ["棚のねじは今日締める", "種は、日陰でも育つ物にする"], ideas: ["入口に花台を置く"], next: ["明日10時に、種の候補を3つ見る"] }))
 );
+
+// 声用の道具が見えない時: Claude アプリの名前で、前からある道具だけを使う
+const app = async (name, args) => (await rpc("tools/call", { name, arguments: args }, "ClaudeTalk"))?.content ?? [];
+const fence = await make({ title: "LV1825 柵の板を選ぶ", scheduledDate: day(1) });
+const listed = await app("list_tasks", { q: "LV1825 柵" });
+check("読む道具の返事に、声で話す時の決まりが付く", listed.length === 2 && listed[1].text.includes("add_comment を id「talk」"), listed[1]?.text.slice(0, 60));
+await app("update_task", { id: fence.id, scheduledDate: day(2) });
+const LINES = ["柵の板は、木にするか金属にするかで迷っていた", "塗り直しは2年に1回なら平気なので、木に決めた", "板は明後日に選ぶ", "入口の戸は、軽い方がいい", "色は、家の壁に合わせたい", "道具は、去年の物を使う", "余った板で花台を作る案が出た"];
+check("add_comment の id「talk」で、話の要約を渡せる", (await app("add_comment", { id: "talk", text: LINES.slice(0, 3).join("\n") }))[0]?.text.includes("秘書に渡しました"));
+check("live_end でも、続きを渡せる", (await app("live_end", { about: LINES.slice(3).join("\n") }))[0]?.text.includes("秘書に渡しました"));
 
 // ---- 窓の側 ----
 const browser = await chromium.launch();
@@ -77,11 +87,11 @@ async function open(opts, phone) {
     await p.locator(".row-wrap").first().waitFor();
     await p.evaluate(() => window.dispatchEvent(new CustomEvent("todo:chat-toggle", { detail: { open: true } })));
   }
-  await p.locator(".talk-card").waitFor();
+  await p.locator(".talk-card").nth(1).waitFor();
   return { ctx, p };
 }
 const m = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ja-JP", timezoneId: "Asia/Tokyo" }, true);
-const card = m.p.locator(".talk-card");
+const card = m.p.locator(".talk-card", { hasText: "決まった事" });
 const text = await card.innerText();
 check("カードに、決まった事・思いつき・次の一歩が出る", ["決まった事", "種は、日陰でも育つ物にする", "思いつき", "入口に花台を置く", "次の一歩", "候補を3つ見る"].every((s) => text.includes(s)));
 check("カードに、声で変えた物が3つと、言った言葉が出る", (await card.locator(".talk-card-acts li").count()) === 3 && text.includes("「棚のねじは今日やっちゃう」"));
@@ -92,6 +102,21 @@ check("「戻す」は、指で押せる高さ", heights.length === 3 && heights
 await card.scrollIntoViewIfNeeded();
 await m.p.screenshot({ path: `${SP}/lv1825-phone.png` });
 
+// 話の要約と、ふつうの道具で変えた物
+const told = m.p.locator(".talk-card", { hasText: "話した事" });
+const ttext = await told.innerText();
+check("話の要約のカードは1枚。ふつうの道具で変えた物も、同じカードに出る", (await told.count()) === 1 && ttext.includes(LINES[1]) && ttext.includes("柵の板を選ぶ」の予定日を"));
+const more = told.locator(".talk-card-more");
+check("要約は5つまで出て、残りは「続きを読む」", !ttext.includes(LINES[5]) && (await more.innerText()) === "続きを読む(あと2つ)" && (await more.boundingBox()).height >= 32);
+await more.click();
+check("押すと、全部出る", (await told.innerText()).includes(LINES[6]) && (await more.innerText()) === "短くする");
+check("要約を開いても、横にはみ出さない", await m.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".talk-card, .talk-card *")].every((e) => e.getBoundingClientRect().right <= innerWidth)));
+await told.scrollIntoViewIfNeeded();
+await m.p.screenshot({ path: `${SP}/lv1825-about-phone.png` });
+await told.getByRole("button", { name: "戻す" }).click();
+await told.locator("li.undone").waitFor();
+check("ふつうの道具で変えた日も、「戻す」で前に戻る", (await req("GET", `/api/tasks/${fence.id}`)).json.task.scheduledDate === day(1));
+
 const before = (await req("GET", `/api/tasks/${shelf.id}`)).json.task;
 await card.locator("li", { hasText: "棚のねじを締める" }).getByRole("button", { name: "戻す" }).click();
 await card.locator("li.undone").waitFor();
@@ -100,9 +125,9 @@ check("「戻す」で、今日やるの印が消える", before.todayOn === day
 await m.ctx.close();
 
 const w = await open({ viewport: { width: 1280, height: 860 }, locale: "ja-JP", timezoneId: "Asia/Tokyo", colorScheme: "dark" }, false);
-const pc = w.p.locator(".talk-card");
+const pc = w.p.locator(".talk-card", { hasText: "決まった事" });
 await pc.locator("li", { hasText: "春にまく種を選ぶ」を" }).getByRole("button", { name: "戻す" }).click();
-await w.p.waitForFunction(() => document.querySelectorAll(".talk-card li.undone").length === 2);
+await w.p.waitForFunction(() => document.querySelectorAll(".talk-card li.undone").length === 3);
 const back = (await req("GET", `/api/tasks/${seeds.id}`)).json.task;
 check("「戻す」で、日と時刻が前に戻る", !back.timeBlockStart && !back.scheduledDate && back.dueDate === day(1), JSON.stringify([back.scheduledDate, back.timeBlockStart]));
 await pc.scrollIntoViewIfNeeded();

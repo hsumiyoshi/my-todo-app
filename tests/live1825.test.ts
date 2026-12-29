@@ -148,7 +148,7 @@ test("決める: 印の違う会話・無い番号・言葉の無い物・作業
   assert.throws(() => say({ seq: t.seq!, said: "  " }), /said/);
   assert.throws(() => say({ seq: t.seq!, said: "あ".repeat(201) }), /200字/);
   assert.throws(() => liveDo({ talk: KEY, what: "today_on", seq: t.seq!, said: "お願い" }, "ai:claude-code:app-dev", NOW), /声の会話だけ/);
-  assert.throws(() => endTalk(KEY, "ai:claude-code:app-dev", { decided: ["a"] }, NOW), /声の会話だけ/);
+  assert.throws(() => endTalk({ talk: KEY, decided: ["a"] }, "ai:claude-code:app-dev", NOW), /声の会話だけ/);
   assert.equal(isTodayOn(getTask(t.id)!, todayKey(NOW)), false);
   assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM live_talks`)!.n, 0);
   reset();
@@ -163,7 +163,7 @@ test("決める: 今日やるに入れる・外す。戻すと前の形になり
   assert.match(say({ seq: t.seq!, said: "本を返すのは今日やる" }), /「本を返す」を今日やるに入れました。秘書の窓の「戻す」/);
   assert.deepEqual([on(), isTodayOn(getTask(other.id)!, todayKey(NOW))], [true, false]);
   const first = acts()[0];
-  assert.deepEqual({ ...first, id: 0 }, { id: 0, taskId: t.id, text: "「本を返す」を今日やるに入れました", said: "本を返すのは今日やる", undone: false });
+  assert.deepEqual({ ...first, id: 0 }, { id: 0, taskId: t.id, text: "「本を返す」を今日やるに入れました", said: "本を返すのは今日やる", undone: false, canUndo: true, open: true });
   assert.match(say({ seq: t.seq! }), /もうその形/);
   assert.equal(acts().length, 1);
   assert.equal(undoAct(first.id, NOW).undone, true);
@@ -272,20 +272,20 @@ test("新しいタスクは案だけ。押すとタスクになり、同じ題�
 
 // ---- まとめ ----
 
-test("まとめ: 秘書の窓に1枚出る。呼び直すと書き直し、空なら書かない", () => {
+test("まとめ: 秘書の窓に1枚出る。呼び直すと後ろに足し、空なら書かない", () => {
   reset();
-  assert.match(endTalk(KEY, DUET, {}, NOW), /書きませんでした/);
-  assert.match(endTalk(KEY, DUET, { decided: [" "] }, NOW), /書きませんでした/);
-  assert.throws(() => endTalk("x", DUET, {}, NOW), /talk/);
+  assert.match(endTalk({ talk: KEY }, DUET, NOW), /書きませんでした/);
+  assert.match(endTalk({ talk: KEY, decided: [" "] }, DUET, NOW), /書きませんでした/);
+  assert.throws(() => endTalk({ talk: "x" }, DUET, NOW), /talk/);
   assert.equal(cards().length, 0);
-  endTalk(KEY, DUET, { decided: ["棚は白にする"], next: ["ねじの大きさを測る"] }, NOW);
-  endTalk(KEY, DUET, { decided: ["棚は\n黒にする"], ideas: ["花台も作る"] }, later(5));
+  endTalk({ talk: KEY, decided: ["棚は白にする"], next: ["ねじの大きさを測る"] }, DUET, NOW);
+  endTalk({ talk: KEY, decided: ["棚は\n黒にする"], ideas: ["花台も作る"] }, DUET, later(5));
   const [c, ...rest] = cards();
   assert.equal(rest.length, 0);
-  assert.deepEqual(c.summary, { decided: ["棚は 黒にする"], ideas: ["花台も作る"], next: [] });
+  assert.deepEqual(c.summary, { decided: ["棚は白にする", "棚は 黒にする"], ideas: ["花台も作る"], next: ["ねじの大きさを測る"] });
   assert.equal(new Date(c.startedAt).getTime(), talkStart(KEY, NOW)!.getTime());
-  assert.throws(() => endTalk(KEY, DUET, { decided: Array(6).fill("a") }, NOW), /5つまで/);
-  assert.throws(() => endTalk(KEY, DUET, { ideas: ["あ".repeat(101)] }, NOW), /100字まで/);
+  assert.throws(() => endTalk({ talk: KEY, decided: Array(6).fill("a") }, DUET, NOW), /5つまで/);
+  assert.throws(() => endTalk({ talk: KEY, ideas: ["あ".repeat(101)] }, DUET, NOW), /100字まで/);
   reset();
 });
 
@@ -316,10 +316,10 @@ test("秘書にも伝わる: まとめと変えた物。戻した物は入れな
   say({ seq: t.seq! });
   say({ seq: t.seq!, what: "memo", text: "白がいい" });
   undoAct(acts()[0].id, NOW);
-  endTalk(KEY, DUET, { decided: ["棚は白にする"] }, later(5));
+  endTalk({ talk: KEY, decided: ["棚は白にする"] }, DUET, later(5));
   const [line, ...rest] = talkDigest("2031-01-01");
   assert.equal(rest.length, 0);
-  assert.match(line, /Claude アプリの AI と声で話した.*決まった事: 棚は白にする。声で変えた物: 「棚を直す」にメモを足しました: 白がいい$/);
+  assert.match(line, /Claude アプリの AI と話した.*決まった事: 棚は白にする。変えた物: 「棚を直す」にメモを足しました: 白がいい$/);
   assert.deepEqual(talkDigest("2031-03-01"), []);
   reset();
 });
@@ -373,6 +373,6 @@ test("道具: 4つを登録し、読むだけの2つに印を付ける。断る�
   const bad = await tools.get("live_do")!({ talk: "x", what: "today_on", seq: t.seq, said: "今日やる" });
   assert.deepEqual([bad.isError, /^Error: talk/.test(bad.content[0].text)], [true, true]);
   assert.equal(JSON.parse((await tools.get("live_task")!({ seq: t.seq })).content[0].text).say, "棚を直す");
-  assert.match((await tools.get("live_end")!({ talk: start.talk, decided: ["白にする"] })).content[0].text, /残しました/);
+  assert.match((await tools.get("live_end")!({ talk: start.talk, decided: ["白にする"] })).content[0].text, /秘書に渡しました/);
   reset();
 });
