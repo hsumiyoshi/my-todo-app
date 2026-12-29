@@ -23,6 +23,7 @@
  * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。名前は人間が変えられる(components/secretaryName.ts)。
  *   質問は1つずつ出し、答えると、秘書がまだ確かめたい事があれば次の質問がすぐ来る。「今日はここまで」で、その日は止まる。
  *   育ちの1行(合った割合が上がった・新しく任された)も、話の中に出す
+ * - マイクのボタンを1回押すと、声で話せる(#1825。components/ChatVoice.tsx)。話し終わると文にして送る
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -34,6 +35,7 @@ import { askSent, closeTry, sendIdOf, tryFor, type Already } from "./sendTry";
 import { useAttach, useDropGuard } from "./useAttach";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { openTask, showToast } from "./taskActions";
+import { MicIcon, SpeechKeyBox, useChatVoice, VoicePanel } from "./ChatVoice";
 import { setChiefAskCount } from "./chiefAsks";
 import { setSecretaryName, useSecretaryName } from "./secretaryName";
 import { textWithSkill } from "@/lib/chat/skillInsert";
@@ -157,6 +159,8 @@ interface ChatState {
   key: { set: boolean; source: "env" | "screen" | null; setAt: string | null };
   spend: { usd: number; cap: number; stopped: boolean; calls: number };
   live: { conversationId: number | null; since: string; text: string; tool: string | null } | null;
+  /** 声で話す(#1825)ための OpenAI の鍵の有無と、今月の費用 */
+  speech?: { key: { set: boolean }; spend: { usd: number; cap: number; stopped: boolean } };
   /** 登録した頼み(#1225) */
   skills?: SkillView[];
   skillLimits?: SkillLimits;
@@ -391,8 +395,11 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     return () => ro.disconnect();
   }, []);
 
-  const send = async () => {
-    const t = text.trim();
+  // 声で話して文になった分(#1825)。送り直しでも、声の発言だと秘書に伝える
+  const spoken = useRef<string | null>(null);
+  const send = async (given?: string) => {
+    const t = (given ?? text).trim();
+    const bySpeech = !!t && t === spoken.current;
     const attached = attach.any;
     if ((!t && !attached) || sending || attach.locked || attach.blocked) return;
     setSending(true);
@@ -428,10 +435,11 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           const form = new FormData();
           form.append("text", t);
           form.append("sendId", sendIdOf(tried));
+          if (bySpeech) form.append("voice", "1");
           attach.picks.appendTo(form);
           attach.files.appendTo(form);
           init = { method: "POST", body: form };
-        } else init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, sendId: sendIdOf(tried) }) };
+        } else init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, sendId: sendIdOf(tried), ...(bySpeech ? { voice: true } : {}) }) };
         const res = await fetch("/api/chat", init);
         if ((res.headers.get("content-type") ?? "").includes("text/event-stream")) {
           stream = res;
@@ -478,6 +486,15 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
       setTool(null);
     }
   };
+
+  // 声で話す(#1825)。文になったら、書きかけの文の後ろに足して、そのまま送る(送れなければ、書く欄に残る)
+  const voice = useChatVoice((heard) => {
+    const t = [text.trim(), heard].filter(Boolean).join("\n");
+    spoken.current = t;
+    changeText(t);
+    void send(t);
+  });
+  const [showSpeechKey, setShowSpeechKey] = useState(false);
 
   const mark = (key: string, on: boolean) =>
     setBusyIds((s) => {
@@ -599,7 +616,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
             頼み
           </button>
         )}
-        {state?.key.set && state.key.source === "screen" && (
+        {((state?.key.set && state.key.source === "screen") || state?.speech?.key.set) && (
           <button type="button" className="btn small" aria-expanded={showKey} onClick={() => setShowKey((v) => !v)}>
             鍵
           </button>
@@ -611,7 +628,10 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
         )}
       </div>
       {failed && !state && <div className="ai-empty">読み込めませんでした。電波の良い所で開き直してください</div>}
-      {(keyMissing || showKey) && <KeyBox onDone={() => (setShowKey(false), void load())} hasKey={!!state?.key.set} />}
+      {(keyMissing || (showKey && state?.key.source !== "env")) && <KeyBox onDone={() => (setShowKey(false), void load())} hasKey={!!state?.key.set} />}
+      {state?.speech && (showSpeechKey || (showKey && state.speech.key.set)) && (
+        <SpeechKeyBox info={state.speech} onDone={() => (setShowKey(false), setShowSpeechKey(false), void load())} />
+      )}
       {showSkills && state && (
         <SkillBox skills={skills} limits={state.skillLimits ?? { name: 20, steps: 1000, max: 20 }} onChanged={() => void load()} onClose={() => setShowSkills(false)} />
       )}
@@ -701,7 +721,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           </div>
         ))}
       </div>
-      <div className={`ai-chat-compose${attach.dropping ? " dropping" : ""}`} {...(keyMissing || stopped ? {} : attach.drop)}>
+      <div className={`ai-chat-compose${attach.dropping ? " dropping" : ""}${voice.active ? " talking" : ""}`} {...(keyMissing || stopped ? {} : attach.drop)}>
         {stopped && <div className="ai-chat-notice">今月の上限({state?.spend.cap}ドル)に近いので止めています。来月の1日に戻ります。自分の発言をタスクにする事はできます</div>}
         {skills.length > 0 && (
           <div className="ai-chat-skill-chips" role="group" aria-label="登録した頼み(押すと書く欄に名前を入れる)">
@@ -721,6 +741,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
           </div>
         )}
         <AttachList attach={attach} />
+        {voice.active && <VoicePanel voice={voice} />}
         <AutoTextarea
           ref={composeRef}
           value={text}
@@ -741,6 +762,18 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
         <div className="ai-chat-send">
           {!keyMissing && !stopped && <AttachButtons attach={attach} what={`${name}への発言`} />}
           <span className="ai-hint">{phone ? "札を押すとタスクになります" : "⌘/Ctrl+Enter で送る。札を押すとタスクになります"}</span>
+          {!keyMissing && !stopped && state?.speech && (
+            <button
+              type="button"
+              className="mic-btn"
+              aria-label="声で話す"
+              title="声で話す(話し終わると送ります)"
+              disabled={!canTalk || attach.locked}
+              onClick={() => (state.speech?.key.set ? void voice.start() : setShowSpeechKey((v) => !v))}
+            >
+              <MicIcon />
+            </button>
+          )}
           <button type="button" className="btn small primary" disabled={!canSend} onClick={() => void send()} onPointerDown={(e) => e.preventDefault()}>
             {attach.locked ? "送信中…" : sending ? "返事を待っています…" : "送る"}
           </button>

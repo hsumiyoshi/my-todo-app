@@ -561,6 +561,16 @@ CREATE TABLE IF NOT EXISTS favor_links (
   item_id INTEGER NOT NULL,
   PRIMARY KEY (favor_id, item_id)
 );
+-- 声の聞き取り(#1825)で使った長さ(秒)と費用(ドル)。月の合計で止める(lib/speech/cost.ts)。音も文も残さない
+CREATE TABLE IF NOT EXISTS speech_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  model TEXT NOT NULL,
+  seconds REAL NOT NULL,
+  cost_usd REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_speech_usage_at ON speech_usage(at);
 -- クローン(#1261)の段2: AI の質問と報告への答えの下書き。lib/clone/drafts.ts と lib/clone/outcome.ts が使う。
 -- target_kind は question / report。target_id は、質問なら質問の番号、報告なら報告の時刻(tasks.reported_at)。
 -- ai は聞いた・報告した AI(作業用の子は受付の親)。draft は答えの中身(JSON)。

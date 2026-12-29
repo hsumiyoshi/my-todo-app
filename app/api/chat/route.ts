@@ -36,6 +36,7 @@ const PING_MS = 10_000;
  * (頼む欄と同じ形。lib/photoForm.ts)。受け付けたら、返事を Server-Sent Events で流す
  * (start → delta・tool・proposal・notice → done か error)。
  * 受け付けられない時(空・鍵なし・上限・前の返事を書いている)は、JSON の誤りで返す。
+ * voice は、声で話した物を文にした発言の印(#1825)。
  * sendId(送りの番号)が前に届いた物と同じなら、返事を流さずに JSON の { already: true, same } を返す
  */
 export async function POST(req: NextRequest) {
@@ -52,8 +53,8 @@ export async function POST(req: NextRequest) {
     : photo?.big.map((f) => chatRefusal(f.name, f.bytes) ?? `「${f.name}」は、秘書の窓に送れませんでした。${ASK_AI_INSTEAD}`)[0];
   if (refusedBig) return NextResponse.json({ error: refusedBig }, { status: 400 });
   const body = photo
-    ? { text: String(photo.form.get("text") ?? ""), sendId: photo.form.get("sendId") }
-    : ((await req.json().catch(() => null)) as { text?: unknown; sendId?: unknown } | null);
+    ? { text: String(photo.form.get("text") ?? ""), sendId: photo.form.get("sendId"), voice: photo.form.get("voice") === "1" }
+    : ((await req.json().catch(() => null)) as { text?: unknown; sendId?: unknown; voice?: unknown } | null);
   if (!body) return NextResponse.json({ error: "invalid json body" }, { status: 400 });
   // 返事が切れて、同じ発言がもう一度来た時は、受けた事だけを返す(#1794。lib/sentOnce.ts)
   const { before, settle } = await openSend(body.sendId);
@@ -98,7 +99,8 @@ export async function POST(req: NextRequest) {
     },
     new Date(),
     photo?.images ?? [],
-    photo?.files ?? []
+    photo?.files ?? [],
+    { voice: body.voice === true }
   );
   const first = await Promise.race([started, turn.then(() => "finished" as const, (err: unknown) => err)]);
   settle(first === "started" || first === "finished" ? { ok: true } : null);
