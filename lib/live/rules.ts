@@ -1,0 +1,77 @@
+/**
+ * 声の会話(#1825)の決まり。Claude アプリの音声モードで人間と話す AI に、live_start が渡す。
+ * 声そのものは Claude アプリが受け持つ。アプリは、短い一覧と、声で決めてよい物の入口だけを持つ
+ */
+
+/** 1つの会話の長さの上限。始めた時の印は、これを過ぎると使えない */
+export const LIVE_HOURS = 6;
+/** live_start の一覧に出す数 */
+export const LIVE_ROWS = 7;
+/** 声で言う題名の長さ */
+export const LIVE_TITLE = 40;
+/** live_task で返す説明・質問・報告の長さ */
+export const LIVE_ABOUT = 300;
+export const MEMO_MAX = 1000;
+export const SAID_MAX = 200;
+/** 終わりのまとめの、1つの欄の数と、1行の長さ */
+export const SUMMARY_LINES = 5;
+export const SUMMARY_LINE = 100;
+
+/** live_end の入力 */
+export interface TalkArgs {
+  talk: string;
+  decided?: string[];
+  ideas?: string[];
+  next?: string[];
+}
+
+export const LIVE_RULES = [
+  "1回に話すのは1〜3文。話し言葉で、結論から言う。聞く事は、一度に1つ",
+  "一覧は、件数を言ってから1件ずつ。1件言ったら待つ。タスクは題名で呼び、番号・URL・記号は読まない",
+  "お金の額・健康・家族の細かい事は、自分からは言わない。周りに人がいるかもしれない。聞かれた時だけ「声に出していい?」と確かめてから言う",
+  "数字・日付・人の名前は、短く読み返す。聞き取れない言葉は、似た題名を思い浮かべ、それでも分からなければ聞き返す",
+  "声で決めてよいのは3つだけ: 今日やるの印・自分用のメモ・やる時刻(live_do)。人間がはっきり頼んだか、「はい」と答えた時だけ使う",
+  "新しいタスクは、live_do の card で案にする。完了・削除・担当・締切・AI への頼み・質問への答えは、ほかの道具を使っても、声では決めない。「後で画面で押してね」と言う",
+  "人間は手がふさがっている事が多い。話の途中で、画面を見て・押して、と頼まない",
+  "煮詰まった相談では、答えを並べず、考えが進む短い問いを1つ返す",
+  "目的の無い雑談の間は、結論を急がず、タスクの話に引き戻さない",
+  "人間が「終わり」と言ったら、live_end で決まった事・思いつき・次の一歩を残し、声では一言で締める",
+];
+
+/** 声で言う題名。頭の【計画名】とお金の額を外し、短くする(額は、聞かれた時に live_task で読む) */
+export function sayTitle(title: string): string {
+  const bare = title.replace(/^(?:【[^】]*】\s*)+/, "").trim() || title.trim();
+  const s = bare
+    .replace(/[¥¥]\s*[\d,,.0-9]+(?:\s*[万億千])?/g, "(金額)")
+    .replace(/[\d,,.0-9]+\s*[万億千]?\s*(?:円|ドル)/g, "(金額)")
+    .replace(/\s+/g, " ");
+  const chars = Array.from(s);
+  return chars.length > LIVE_TITLE ? `${chars.slice(0, LIVE_TITLE - 1).join("")}…` : s;
+}
+
+/** 書式の記号を外した、声で読める1続きの文 */
+export function sayText(text: string, max = LIVE_ABOUT): string {
+  const s = text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/^\s*(?:#{1,6}|[-*・>]|\d+\.|- \[[ x]\])\s+/gm, "")
+    .replace(/^\s*[-|=:\s]+$/gm, " ")
+    .replace(/[*`~]/g, "")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(s);
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : s;
+}
+
+/** 会話を始めた時の印。始めた時刻を入れておき、後の道具で、いつ始めた会話かを確かめる(読むだけの道具に、書き込みをさせない) */
+export const talkKey = (now: Date): string => `t${now.getTime().toString(36)}`;
+
+/** 印から、始めた時刻。読めない・先の時刻・6時間より前なら null */
+export function talkStart(key: string, now: Date): Date | null {
+  const m = /^t([0-9a-z]{6,10})$/.exec(key);
+  const at = m ? parseInt(m[1], 36) : NaN;
+  const age = now.getTime() - at;
+  return age >= 0 && age <= LIVE_HOURS * 3_600_000 ? new Date(at) : null;
+}

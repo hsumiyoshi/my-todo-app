@@ -73,6 +73,31 @@ export function setToday(id: string, on: boolean, actor: Actor, now = new Date()
   });
 }
 
+/** 旗を外す前の形。声で外した旗(#1825)を、元の番号と並びに戻すために使う */
+export type TodayWas = Pick<Task, "todayAt" | "todayNo" | "todayBy" | "todayPrev">;
+
+/** 外した旗を、外す前の形に戻す。番号は元の所へ入れ、後ろの番号を1つずつ下げる。もう付いていれば、何もしない */
+export function putBackToday(id: string, was: TodayWas, actor: Actor, now = new Date()): Task | null {
+  humanOnly(actor);
+  const db = getDb();
+  const day = todayKey(now);
+  return db.transaction(() => {
+    const row = db.select().from(tasks).where(eq(tasks.id, id)).get();
+    if (!row || row.todayOn === day) return row ? toApi(row) : null;
+    setToday(id, true, actor, now);
+    // その間に番号が減っていたら、いちばん後ろに付ける(間の空いた番号を作らない)
+    const todayNo = was.todayNo ? Math.min(was.todayNo, maxNo(day) + 1) : null;
+    if (todayNo) {
+      db.update(tasks)
+        .set({ todayNo: sql`${tasks.todayNo} + 1` })
+        .where(and(eq(tasks.todayOn, day), sql`${tasks.todayNo} >= ${todayNo}`))
+        .run();
+    }
+    db.update(tasks).set({ ...was, todayNo }).where(eq(tasks.id, id)).run();
+    return toApi(db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+  });
+}
+
 /**
  * 番号の丸を押す。番号が無ければ、その日の次の番号(いちばん大きい番号 + 1)を付ける。
  * 番号があれば外し、後ろの番号を1つずつ詰める(押すたびに増える。人間が決めた。質問646)

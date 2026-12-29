@@ -87,6 +87,7 @@ import { todayStatusFromAi } from "@/lib/todayMark";
 import { todayForAi, todayKey } from "@/lib/todayMarkRules";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
+import { registerLiveTools } from "@/lib/live/mcp";
 import {
   ASK_MAX,
   BACKGROUND_MAX,
@@ -1535,8 +1536,13 @@ const handler = createMcpHandler(
     registerItemTools(server, { actor: currentActor, today: todayStr });
     // 言葉の表(#766)。どの AI も探せる。案を出すのは共通の表と自分の表だけ。承認は人間の画面だけ
     registerGlossaryTools(server, { actor: currentActor });
+    // 声の会話(#1825)。Claude アプリの音声モードで話す AI が、短い一覧を読み、戻せる物だけを当てる
+    registerLiveTools(server, { writer });
   },
-  { serverInfo: { name: "my-todo", version: "0.3.0" } }
+  {
+    serverInfo: { name: "my-todo", version: "0.3.0" },
+    instructions: "人間と声で話している時(音声モード)は、最初に live_start を呼び、返った決まり(rules)を守って話す。文字の会話と作業では、live_ の道具は使わない。",
+  }
 );
 
 async function authedHandler(req: NextRequest) {

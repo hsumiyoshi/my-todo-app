@@ -20,6 +20,8 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { getAiAliases } from "../aliases";
+import { actsOf, type LiveAct } from "../live/acts";
+import { summaryOf, type TalkRow, type TalkSummary } from "../live/talks";
 import { homeProject } from "../aiFeed";
 import { parseQuickInput } from "../quickparse";
 import { STATUS_LABEL_JA } from "../labels";
@@ -154,14 +156,15 @@ export function conversationForTurn(now = new Date(), promptHash: string | null 
 /**
  * 話が替わる時に、前の話から新しい話へ移す物(閉じた話に残すと、画面から消える)。
  * - 秘書がアプリから出した札(message_id = 0)で、まだ答えの無い物。今は出していないが、前(#1348)に出した札が残る
- * - 育ちの1行(#1371)のうち、人間が前の話で最後に書いた後に出した物(まだ話していない間に出た1行)。
- *   1行は二度出さない(clone_growth_lines の key)ので、移さないと見えなくなる
+ * - 育ちの1行(#1371)と声の会話のカード(#1825)のうち、人間が前の話で最後に書いた後に出した物(まだ話していない間に出た物)。
+ *   どちらも二度出さないので、移さないと見えなくなる
  */
 function carryOver(fromId: number, toId: number): void {
   const db = getDb();
   db.run(sql`UPDATE chat_proposals SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
   const lastSaid = db.get<{ at: string | null }>(sql`SELECT max(created_at) AS at FROM chat_messages WHERE conversation_id = ${fromId} AND role = 'user' AND text IS NOT NULL`)?.at ?? "";
   db.run(sql`UPDATE clone_growth_lines SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND created_at > ${lastSaid}`);
+  db.run(sql`UPDATE live_talks SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND created_at > ${lastSaid}`);
 }
 
 // ---- 発言 ----
@@ -994,6 +997,15 @@ export type ChatItem =
       at: string;
     }
   | {
+      /** 声の会話(#1825)の1回分。声で変えた物(戻せる)と、終わりのまとめ */
+      kind: "talk";
+      id: number;
+      startedAt: string;
+      acts: LiveAct[];
+      summary: TalkSummary;
+      at: string;
+    }
+  | {
       /** 順番の札(#1348)。行は「#番号 題名: P3 → P1」 */
       kind: "order";
       id: number;
@@ -1133,7 +1145,13 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
   const growth: ChatItem[] = db
     .all<{ id: number; text: string; created_at: string }>(sql`SELECT id, text, created_at FROM clone_growth_lines WHERE conversation_id = ${convId} ORDER BY created_at, id`)
     .map((g) => ({ kind: "growth", id: g.id, text: g.text, at: g.created_at }));
+  // 声の会話(#1825)のカードも、出した時刻の所に置く。新しいタスクの案(札)だけの会話は、カードを出さない
+  const talks = db
+    .all<TalkRow>(sql`SELECT * FROM live_talks WHERE conversation_id = ${convId} ORDER BY created_at, id`)
+    .map((t): ChatItem & { kind: "talk" } => ({ kind: "talk", id: t.id, startedAt: t.started_at, acts: actsOf(t.id), summary: summaryOf(t), at: t.created_at }))
+    .filter((t) => t.acts.length > 0 || Object.values(t.summary).some((l) => l.length > 0));
   const loose: { at: string; items: () => ChatItem[] }[] = [
+    ...talks.map((t) => ({ at: t.at, items: () => [t] })),
     ...props.filter((p) => p.message_id === 0).map((p) => ({ at: p.created_at, items: () => propItems(p) })),
     ...growth.map((g) => ({ at: g.at, items: () => [g] })),
   ].sort((a, b) => a.at.localeCompare(b.at));
