@@ -11,8 +11,9 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { chatRefusal, chatTooMany, fileNote, type FileKind } from "../fileRules";
-import { addFiles, assertRoom, checkedFiles, decodeText, type NewFile } from "../files";
+import { chatRefusal, chatTooBig, chatTooMany, fileNote, type FileKind } from "../fileRules";
+import { addFiles, checkedFiles, decodeText, type NewFile } from "../files";
+import { assertRoom } from "../room";
 import { ValidationError } from "../tasks";
 import { pdfMark } from "./fileBody";
 import { CHAT_PHOTO_KEEP_DAYS } from "./images";
@@ -50,7 +51,11 @@ export function checkChatFiles(files: NewFile[]): ChatFileIn[] {
   const many = chatTooMany(files.map((f) => ({ name: f.name, bytes: f.data.length })));
   if (many) throw new ValidationError(many);
   assertRoom(files.reduce((n, f) => n + f.data.length, 0));
-  return checkedFiles(files).map((f) => ({ id: randomUUID(), name: f.name, kind: f.kind, bytes: f.data.length, data: f.data }));
+  const typed = checkedFiles(files);
+  // 名前が .txt でも中身が PDF の物がある。大きさは、中身の種類で見直す
+  const big = typed.map((f) => chatTooBig(f.name, f.kind, f.data.length)).find((r) => r);
+  if (big) throw new ValidationError(big);
+  return typed.map((f) => ({ id: randomUUID(), name: f.name, kind: f.kind, bytes: f.data.length, data: f.data }));
 }
 
 export const chatFileBlocks = (files: ChatFileIn[]): ChatFileBlock[] => files.map((f) => ({ type: "chat_file", id: f.id, name: f.name }));

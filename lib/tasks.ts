@@ -2393,11 +2393,12 @@ export function deleteTask(id: string, actor: Actor): boolean {
   }
   db.delete(tasks).where(eq(tasks.id, id)).run();
   // 付けた写真も消す(取り込みを消したら、元の写真も要らない。#239)
+  const photos = db.select({ id: attachments.id }).from(attachments).where(eq(attachments.taskId, id)).all();
   db.delete(attachments).where(eq(attachments.taskId, id)).run();
   const files = db.select({ id: taskFiles.id }).from(taskFiles).where(eq(taskFiles.taskId, id)).all();
   db.delete(taskFiles).where(eq(taskFiles.taskId, id)).run();
-  // 動画や zip の中身は、ディスクにある(#1794)
-  dropStored(files.map((f) => f.id));
+  // 動画や zip と、多い時の写真の中身は、ディスクにある(#1794・#1818)
+  dropStored([...photos, ...files].map((f) => f.id));
   // 消したタスクに付いた依存関係も消す(図に行き先の無い矢印を残さない)
   db.delete(taskDeps).where(or(eq(taskDeps.taskId, id), eq(taskDeps.dependsOn, id))).run();
   logActivity(id, actor, "delete", { title: existing.title });

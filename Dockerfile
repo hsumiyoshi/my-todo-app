@@ -18,6 +18,9 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 # SQLite は永続ボリューム /data に置く
 ENV DATABASE_PATH=/data/todo.db
+# 大きい写真やファイルを続けて扱うと、使い終わったメモリが OS に戻らず、メモリ512MB の機械では落ちる事がある。
+# メモリを分けて持つ数を2つまでにして、膨らみを抑える(#1818)
+ENV MALLOC_ARENA_MAX=2
 
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static

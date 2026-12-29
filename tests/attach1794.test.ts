@@ -15,8 +15,9 @@ import { addComment, completeTask, createTask, getTask, getTaskActivity, type Ta
 import { once, readSendId } from "../lib/sentOnce";
 import { askSent as askServer, closeTry, fileSig, isOpen, sendIdOf, tryFor } from "../components/sendTry";
 import { askQuestion } from "../lib/questions";
-import { filesForPage, getFile, listFiles, totalBytes } from "../lib/files";
-import { CHAT_SEND_BYTES, chatRefusal, chatTooMany, hideFileHint, MAX_TOTAL_BYTES, notedPositions, withoutFileNote } from "../lib/fileRules";
+import { filesForPage, getFile, listFiles } from "../lib/files";
+import { dbMediaBytes } from "../lib/room";
+import { CHAT_SEND_BYTES, chatRefusal, chatTooMany, hideFileHint, notedPositions, withoutFileNote } from "../lib/fileRules";
 import { listAttachments } from "../lib/attachments";
 import { POST as createRoute } from "../app/api/tasks/route";
 import { POST as answerRoute } from "../app/api/questions/[id]/answer/route";
@@ -420,11 +421,13 @@ test("秘書の窓の断り: 動画や zip・多すぎる物・合わせて10MB�
   assert.match(chatRefusal("a.txt", 0)!, /中身が空/);
   assert.equal(chatTooMany([{ bytes: CHAT_SEND_BYTES }]), null);
   assert.match(chatTooMany([{ bytes: CHAT_SEND_BYTES }, { bytes: 1 }])!, /1回に合わせて 10MB まで/);
-  assert.match(chatTooMany(Array(6).fill({ bytes: 1 }))!, /1回に5個まで/);
+  assert.equal(chatTooMany(Array(20).fill({ bytes: 1 })), null);
   const s = script([reply([say("x")])]);
   setChatModelForTest(s.call);
   await assert.rejects(turn("見て", [{ name: "まとめ.zip", data: PDF }]), /秘書の窓では読めません/);
-  await assert.rejects(turn("見て", Array(6).fill(txt("a.txt"))), /1回に5個まで/);
+  // 名前は PDF でも、中身が文字なら文字の上限で見る
+  await assert.rejects(turn("見て", [{ name: "長い.pdf", data: Buffer.alloc(2_000_001, 97) }]), /「長い\.pdf」が大きすぎます\(秘書の窓では、文字のファイルは1つ 2MB まで\)。AI の画面の依頼か/);
+  await assert.rejects(turn("見て", [], { images: Array(9).fill(JPEG) }), /秘書の窓では、写真は1回に8枚までです/);
   await assert.rejects(turn("見て", [{ name: "読めない.txt", data: Buffer.from([0, 1, 2, 0xff]) }]), /文字として読めませんでした/);
   assert.deepEqual([count("chat_messages"), count("chat_files"), count("chat_conversations"), s.sent.length], [0, 0, 0, 0]);
 });
@@ -547,13 +550,10 @@ test("札に付くのは、写真かファイルを添えた、いちばん新�
   assert.deepEqual([cards()[0].photos, cards()[0].files], [0, 1]);
 });
 
-test("置き場所の合計は、秘書の窓に添えた物も数える", async () => {
+test("データベースに置いた合計は、秘書の窓に添えた物も数える", async () => {
   setChatModelForTest(script([reply([say("はい")])]).call);
   await turn("見て", [pdf()]);
-  assert.equal(totalBytes(), PDF.length);
-  getDb().run(sql`UPDATE chat_files SET bytes = ${MAX_TOTAL_BYTES}`);
-  await assert.rejects(turn("もう1つ", [txt("a.txt", "a")]), /ファイルの置き場所がいっぱいです/);
-  assert.equal((await ask([txt("a.txt", "a")])).status, 400);
+  assert.equal(dbMediaBytes(), PDF.length);
 });
 
 test("閉じて30日たった話のファイルだけを消す。消した後は、名前だけを送る", async () => {

@@ -11,8 +11,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getDb } from "../lib/db";
 import { addComment, completeTask, createTask, deleteTask, getTaskActivity, updateTask, type Task } from "../lib/tasks";
-import { addFiles, decodeText, FILE_RULES, getFile, listFiles, nextFilePosition, purgeFiles, sniffFile, totalBytes } from "../lib/files";
-import { cleanName, FILE_MAX, fileNote, withoutFileNote, hideFileHint, MAX_FILES, MAX_SEND_BYTES, MAX_TOTAL_BYTES, notedPositions, refusal, sizeLabel, tooMany } from "../lib/fileRules";
+import { addFiles, decodeText, FILE_RULES, getFile, listFiles, nextFilePosition, purgeFiles, sniffFile } from "../lib/files";
+import { cleanName, fileNote, withoutFileNote, hideFileHint, notedPositions, refusal, sizeLabel } from "../lib/fileRules";
 import { hideAttachmentHint } from "../lib/attachmentNoteText";
 import { listAttachments } from "../lib/attachments";
 import { MAX_FORM_BYTES } from "../lib/photoForm";
@@ -90,22 +90,15 @@ test("名前: 道・制御の字・向きを変える字を落とし、長い名
 });
 
 test("大きさの出し方", () => {
-  assert.deepEqual([1, 1499, 45_300, 999_499, 999_500, 9_960_000].map(sizeLabel), ["1KB", "1KB", "45KB", "999KB", "1.0MB", "10.0MB"]);
+  assert.deepEqual([1, 1499, 45_300, 999_499, 999_500, 9_960_000, 999_949_999, 999_950_000, 2_340_000_000].map(sizeLabel), ["1KB", "1KB", "45KB", "999KB", "1.0MB", "10.0MB", "999.9MB", "1.0GB", "2.3GB"]);
 });
 
-test("送る前の断り: 受け取らない種類・空・大きすぎる物を、名前と大きさだけで断る", () => {
+test("送る前の断り: 受け取らない種類と空を、名前と大きさだけで断る。大きさの上限は無い(#1818)", () => {
   assert.match(refusal("旅行.7z", 10)!, /「旅行\.7z」は、この形のままでは添えられません\(zip にまとめると添えられます\)/);
   assert.match(refusal("動き.MKV", 10)!, /この形のままでは添えられません/);
   assert.match(refusal("動き.exe", 10)!, /この形のままでは添えられません/);
   assert.match(refusal("空.txt", 0)!, /中身が空/);
-  assert.equal(refusal("a.pdf", FILE_MAX.pdf), null);
-  assert.match(refusal("a.pdf", FILE_MAX.pdf + 1)!, /PDFは1つ 10MB まで/);
-  assert.equal(refusal("a.log", FILE_MAX.text), null);
-  assert.match(refusal("a.log", FILE_MAX.text + 1)!, /文字のファイルは1つ 2MB まで/);
-  assert.equal(tooMany(Array(MAX_FILES).fill({ bytes: 1 })), null);
-  assert.match(tooMany(Array(MAX_FILES + 1).fill({ bytes: 1 }))!, /1回に5個まで/);
-  assert.equal(tooMany([{ bytes: MAX_SEND_BYTES }]), null);
-  assert.match(tooMany([{ bytes: MAX_SEND_BYTES }, { bytes: 1 }])!, /合わせて 20MB まで/);
+  assert.deepEqual(["a.pdf", "a.log", "a.zip", "a.mov"].map((n) => refusal(n, 5_000_000_000)), [null, null, null, null]);
 });
 
 test("「添えました」の行: 番号を読み取り、人間の画面では読み方の案内だけを落とす", () => {
@@ -120,8 +113,9 @@ test("「添えました」の行: 番号を読み取り、人間の画面では
   assert.equal(withoutFileNote(`📎 写真 1枚を添えました\n\n${line}`), "📎 写真 1枚を添えました");
   // 写真の行と同じ関数で、両方落とす
   assert.equal(hideAttachmentHint(`📎 写真 1枚を添えました(get_attachments で from=1 から読む)\n\n${line}`), "📎 写真 1枚を添えました\n\n📎 ファイル 2個を添えました: 見積(改).pdf・寸法.txt");
-  // 大きな数を書かれても、並べる数は1回の上限まで
-  assert.equal(notedPositions("📎 ファイル 99個を添えました(get_files で from=1 から読む)").length, MAX_FILES);
+  // 数の上限は無いので、添えた数だけ並べる。人間が書けるおかしな数は、読まない
+  assert.equal(notedPositions("📎 ファイル 99個を添えました(get_files で from=1 から読む)").length, 99);
+  assert.deepEqual(notedPositions("📎 ファイル 99999個を添えました(get_files で from=1 から読む)"), []);
   assert.deepEqual(notedPositions("文の途中の 📎 ファイル 1個を添えました(get_files で from=1 から読む)"), []);
 });
 
@@ -182,9 +176,6 @@ test("1つでも受け取れなければ、文も写真もほかのファイル�
     [[txt("a.txt", "a"), { name: "b.7z", data: PDF }], /「b\.7z」は、この形のままでは添えられません/],
     [[txt("a.txt", "a"), { name: "b.txt", data: JPEG }], /「b\.txt」は、文字として読めませんでした/],
     [[{ name: "b.txt", data: Buffer.alloc(0) }], /中身が空/],
-    [Array.from({ length: 6 }, (_, i) => txt(`${i}.txt`, "a")), /1回に5個まで/],
-    // 名前は PDF でも、中身が文字なら文字の上限で見る
-    [[{ name: "大きい.pdf", data: Buffer.alloc(FILE_MAX.text + 1, 97) }], /大きすぎます\(文字のファイルは1つ 2MB まで\)/],
   ];
   for (const [files, why] of cases) {
     const r = await post(t.id, { text: "だめな送り" }, files, [JPEG]);
@@ -202,18 +193,6 @@ test("送り全体が大きすぎる時は、読み込む前に断る", async ()
   assert.equal(r.status, 413);
   assert.match(String(r.json.error), /大きすぎます/);
   assert.equal(listFiles(t.id).length, 0);
-});
-
-test("置き場所の合計の上限を超える時は、1つも足さず、コメントも残さない", async () => {
-  const t = mk();
-  addFiles(t.id, [txt("a.txt", "a")], "human");
-  getDb().run(sql`UPDATE task_files SET bytes = ${MAX_TOTAL_BYTES - 1}`);
-  assert.equal(totalBytes(), MAX_TOTAL_BYTES - 1);
-  const full = await post(t.id, { text: "入らない" }, [txt("b.txt", "b"), txt("c.txt", "c")]);
-  assert.equal(full.status, 400);
-  assert.match(String(full.json.error), /置き場所がいっぱい.*30日/);
-  assert.deepEqual([spoken(t.id).length, listFiles(t.id).length], [0, 1]);
-  assert.equal((await post(t.id, { text: "ちょうど入る" }, [txt("b.txt", "b")])).status, 201);
 });
 
 test("覚え書きにも添えられる(AI は呼ばない)。AI の鍵では添えられない", async () => {

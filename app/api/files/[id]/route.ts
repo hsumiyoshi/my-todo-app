@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { encodeName, smallFileResponse } from "@/lib/fileResponse";
-import { getFile } from "@/lib/files";
-import { isBig } from "@/lib/fileRules";
-import { readScene, streamPart } from "@/lib/fileStore";
+import { encodeName, PREVIEW_CHARS, smallFileResponse } from "@/lib/fileResponse";
+import { decodeText, getFile } from "@/lib/files";
+import { readPart, readScene, streamPart } from "@/lib/fileStore";
 import { track } from "@/lib/security";
 import { listZip } from "@/lib/zipList";
 
@@ -11,11 +10,12 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * タスクに添えたファイルの中身(#1794)。
- * - PDF と文字のファイル: lib/fileResponse.ts
+ * - 小さい PDF と文字のファイル: lib/fileResponse.ts
  * - ?download=1: 元のファイルを、元の名前で保存する
+ * - ?view=text: 文字のファイルの頭(JSON)
  * - ?view=zip: zip の中の名前と大きさ(JSON)。中身は広げない
  * - ?scene=1〜: 動画の場面の絵
- * 動画と音声は、その場で再生できる形で返し、頼まれた所だけを返す(Range)。iPhone は、これが無いと再生しない
+ * 動画・音声・大きい PDF は、その場で開ける形で返し、頼まれた所だけを返す(Range)。iPhone は、これが無いと再生しない
  */
 export async function GET(req: NextRequest, { params }: Params) {
   const actor = authenticateApi(req);
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   // 書類なので、AI の鍵で読んだ時は残す(写真と同じ。#329)
   if (actor !== "human") track("attachment", { headers: req.headers, actor, detail: `file ${id}` });
 
-  if (isBig(f.kind)) return big(req, f);
+  if (f.onDisk) return big(req, f);
 
   return smallFileResponse(req, f);
 }
@@ -47,8 +47,14 @@ function big(req: NextRequest, f: Big): NextResponse {
     if (!list) return NextResponse.json({ error: "中の一覧を読めませんでした" }, { status: 400 });
     return NextResponse.json({ name: f.name, ...list }, { headers: { "Cache-Control": "private, no-store" } });
   }
-  // 再生できる物だけを、その場で開く形にする。ほかは必ず保存になる(中身を、画面として動かさない)
-  const play = ask.get("download") !== "1" && (f.kind === "video" || f.kind === "audio");
+  if (ask.get("view") === "text") {
+    // 全部を読むとサーバーのメモリが足りなくなるので、出す分だけを読む。1字は、長くて4バイト
+    const head = f.kind === "text" ? decodeText(readPart(f.path, 0, PREVIEW_CHARS * 4), true) : null;
+    if (head === null) return NextResponse.json({ error: "文字のファイルではありません" }, { status: 400 });
+    return NextResponse.json({ name: f.name, text: head.slice(0, PREVIEW_CHARS), cut: true }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  // 再生できる物と PDF だけを、その場で開く形にする。ほかは必ず保存になる(中身を、画面として動かさない)
+  const play = ask.get("download") !== "1" && (f.kind === "video" || f.kind === "audio" || f.kind === "pdf");
   const headers: Record<string, string> = {
     "Content-Type": play && f.mime ? f.mime : "application/octet-stream",
     "Content-Disposition": `${play ? "inline" : "attachment"}; filename="file"; filename*=UTF-8''${encodeName(f.name)}`,

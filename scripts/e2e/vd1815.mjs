@@ -6,7 +6,7 @@ import { chromium } from "playwright-core";
 // #1815: 写真アプリの動画を、「写真」のボタンから選べるようにする。scripts/e2e/run.sh から起動する
 // - 選ぶ窓に image/* だけを伝えると、iPhone は写真の一覧から動画を外す。書く欄の全部で、動画も伝える
 // - 写真と動画を一緒に選ぶと、写真は縮めた写真、動画はファイルとして添い、担当の AI が受け取れる
-// - 大きすぎる動画は、選んだ時に、大きさ・切り方・何秒まで入るかを出す
+// - サーバーの空きに入らない動画は、選んだ時に、空き・切り方・何秒まで入るかを出す(#1818)
 // - 秘書の窓は、読めない訳と、代わりに添える所を出す
 // この端末のブラウザは iPhone の選ぶ窓を出せない。伝える種類と、選んだ後の動きを確かめる
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
@@ -141,16 +141,22 @@ try {
     await p.waitForTimeout(700);
     await cbox.locator("textarea").first().click();
     await look("コメント", cbox, null);
-    // 大きすぎる動画。写真と、入る動画は残る
+    // サーバーの空きに入らない動画。外せば、写真と、入る動画はそのまま送れる
     if (long && n !== "small") {
+      await p.route("**/api/files/uploads", (r) => (r.request().method() === "GET" ? r.fulfill({ json: { room: 45_000_000 } }) : r.continue()));
       await pick(cbox).setInputFiles([LONG]);
       const why = cbox.locator(".photo-picks-error", { hasText: "秒くらいまでなら" });
       await why.waitFor({ timeout: 15_000 }).catch(() => {});
       const words = String(await cbox.locator(".photo-picks-error").allTextContents());
-      check(`${n} コメント: 大きすぎる動画は、選んだ時に、大きさ・切り方・何秒まで入るかを出す`, /「IMG_0900\.webm」が大きすぎます\(51\.0MB。動画は1本 50MB まで\)/.test(words) && /ビデオを新規クリップとして保存/.test(words) && /この動画は、8秒くらいまでなら入ります/.test(words), words);
-      check(`${n} コメント: 断った物は並ばず、先に選んだ物は残る`, (await cbox.locator(".file-chip").count()) === 1 && (await cbox.locator(".capture-thumb").count()) === 1);
+      check(`${n} コメント: 空きに入らない動画は、選んだ時に、空き・切り方・何秒まで入るかを出す`, /サーバーの空きが足りません\(空き 45\.0MB。添えた物は合わせて 51\.0MB\)/.test(words) && /ビデオを新規クリップとして保存/.test(words) && /「IMG_0900\.webm」は、7秒くらいまでなら入ります/.test(words), words);
+      check(`${n} コメント: 入らない間は送れず、先に選んだ物は残る`, (await cbox.locator(".file-chip").count()) === 2 && (await cbox.locator(".capture-thumb").count()) === 1);
       await why.scrollIntoViewIfNeeded();
       await p.screenshot({ path: `${SP}/vd1815-${n}-大きい.png` });
+      await cbox.locator("textarea").first().fill("入らない");
+      check(`${n} コメント: 入らない間は、「送る」を押せない`, await p.locator(".send-btn").isDisabled());
+      await cbox.locator(".file-chip", { hasText: "IMG_0900" }).locator(".file-remove").click();
+      check(`${n} コメント: 入らない動画を外すと、知らせが消える`, (await cbox.locator(".photo-picks-error").count()) === 0 && (await cbox.locator(".file-chip").count()) === 1);
+      await p.unroute("**/api/files/uploads");
     }
     await cbox.locator("textarea").first().fill("この動きを見て");
     await p.locator(".send-btn").click();

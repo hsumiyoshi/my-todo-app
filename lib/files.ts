@@ -3,17 +3,19 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { sniffImage } from "./attachments";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
-import { bigKind, cleanName, FILE_KEEP_DAYS, FILE_MAX, isBig, kindLabel, lengthLabel, MAX_SCENES, MAX_STORE_BYTES, MAX_TOTAL_BYTES, mb, notedPositions, refusal, sizeLabel, tooBig, ZIP_IT, type BigKind, type FileKind } from "./fileRules";
-import { adoptUpload, appendUpload, dropStored, freeBytes, KEEP_FREE_BYTES, newUpload, readPart, returnUpload, saveScene, storedBytes, storedPath, sweepStore, uploadPath, uploadSize } from "./fileStore";
+import fs from "node:fs";
+import { bigKind, cleanName, DB_MEDIA_BYTES, FILE_KEEP_DAYS, INLINE_MAX, kindLabel, lengthLabel, MAX_SCENES, notedPositions, refusal, sizeLabel, ZIP_IT, type FileKind } from "./fileRules";
+import { adoptUpload, appendUpload, dropStored, dropUpload, newUpload, readPart, returnUpload, saveScene, saveStored, storedPath, sweepStore, uploadPath, uploadSize } from "./fileStore";
 import { purgedUpTo } from "./purgeMark";
-import { taskFiles, tasks } from "./schema";
+import { assertPieceRoom, assertRoom, dbMediaBytes } from "./room";
+import { attachments, taskFiles, tasks } from "./schema";
 import { logActivity, SYSTEM_ACTOR, ValidationError } from "./tasks";
 import { zipHas } from "./zipList";
 
 /**
  * タスクに添えるファイル(#1794)。人間がコメントに添えたファイルを、担当の AI が道具(get_files)で読む。
  * 写真(lib/attachments.ts)と同じく、開けるのは本人のログインと AI の鍵だけ。アプリは中身を動かさず、zip も広げない。
- * PDF と文字のファイルは、中身をデータベースに持つ。zip・動画・音声・Office は大きいので、中身をディスクに置く(lib/fileStore.ts)
+ * 小さい PDF と文字のファイルは、中身をデータベースに持つ。ほかは中身をディスクに置き(lib/fileStore.ts)、行の data を空にする
  */
 
 export interface FileMeta {
@@ -29,7 +31,7 @@ export interface FileMeta {
   scenes?: number[];
 }
 
-/** 大きい物だけが持つ、形の名前・長さ・場面の絵の時刻 */
+/** 動画・zip・音声・Office だけが持つ、形の名前・長さ・場面の絵の時刻 */
 interface FileInfo {
   mime: string;
   seconds?: number;
@@ -38,7 +40,7 @@ interface FileInfo {
 
 /**
  * 一覧で読む項目。中身(data)は読まない。
- * info は、前からあるデータベースでは data の後ろにある。PDF の行で読むと、中身の続きまで読むので、大きい物の行だけで読む
+ * info は、前からあるデータベースでは data の後ろにある。PDF の行で読むと、中身の続きまで読むので、PDF と文字の行では読まない
  */
 const META = {
   id: taskFiles.id,
@@ -63,12 +65,12 @@ export const FILE_RULES =
 
 /**
  * 文字のファイルを読む。UTF-8 か、Excel が書き出す Shift_JIS、BOM の付いた UTF-16。どれでもなければ null。
- * 送られた種類名や末尾(.txt)は信じず、中身で決める
+ * 送られた種類名や末尾(.txt)は信じず、中身で決める。cut は、頭だけを渡した時(終わりの字が切れていても、読めた物とする)
  */
-export function decodeText(data: Buffer): string | null {
+export function decodeText(data: Buffer, cut = false): string | null {
   const read = (enc: string) => {
     try {
-      const text = new TextDecoder(enc, { fatal: true }).decode(data);
+      const text = new TextDecoder(enc, { fatal: true }).decode(data, { stream: cut });
       // 文字のファイルに、改行・タブ・改頁・色付けの記号(ESC。ログに入る)のほかの制御の字は無い。NUL が1つでもあれば、文字のファイルではない
       return /[\u0000-\u0008\u000e-\u001a\u001c-\u001f]/.test(text) ? null : text;
     } catch {
@@ -80,60 +82,59 @@ export function decodeText(data: Buffer): string | null {
   return read("utf-8") ?? read("shift_jis");
 }
 
-/** 中身から種類を決める。どちらでもなければ null */
-export function sniffFile(data: Buffer): FileKind | null {
+/** 中身から種類を決める。どちらでもなければ null。cut は、頭だけを渡した時 */
+export function sniffFile(data: Buffer, cut = false): "pdf" | "text" | null {
   // PDF の印は、頭の1024バイトの中にあればよい(前に余分な字が付く PDF がある)
   if (data.subarray(0, 1024).includes("%PDF-")) return "pdf";
-  return decodeText(data) === null ? null : "text";
+  return decodeText(data, cut) === null ? null : "text";
 }
+
+const SMALL_MIME = { pdf: "application/pdf", text: "text/plain" };
 
 export interface NewFile {
   name: string;
   data: Buffer;
 }
 
-/** 送られたファイルを確かめる。1つでも受け取れなければ、全部を断る。数と合わせた大きさは、大きい物と一緒に、受け口が tooMany で見る */
-export function checkedFiles(files: NewFile[]): { name: string; data: Buffer; kind: FileKind }[] {
+/** 送られたファイルを確かめる。1つでも受け取れなければ、全部を断る */
+export function checkedFiles(files: NewFile[]): { name: string; data: Buffer; kind: "pdf" | "text" }[] {
   return files.map((f) => {
     const no = refusal(f.name, f.data.length);
     if (no) throw new ValidationError(no);
     const name = cleanName(f.name);
     const kind = sniffFile(f.data);
     if (!kind) throw new ValidationError(`「${name}」は、文字として読めませんでした(${ZIP_IT})`);
-    // 名前が .txt でも、中身が PDF なら PDF の上限で見る(逆も)
-    if (f.data.length > FILE_MAX[kind]) throw new ValidationError(tooBig(name, kind, f.data.length));
     return { name, data: f.data, kind };
   });
 }
 
-/** データベースに置いたファイル(PDF・文字)の合計。秘書の窓に添えた物も数える。ディスクの分は storedBytes で数える */
-export function totalBytes(): number {
-  const inTasks = getDb().select({ n: sql<number>`coalesce(sum(${taskFiles.bytes}), 0)` }).from(taskFiles).where(inArray(taskFiles.kind, ["pdf", "text"])).get()?.n ?? 0;
-  const inChat = getDb().get<{ n: number }>(sql`SELECT coalesce(sum(bytes), 0) AS n FROM chat_files`)?.n ?? 0;
-  return inTasks + inChat;
-}
-
-/** データベースの置き場所に、あと bytes が入るかを確かめる */
-export function assertRoom(bytes: number): void {
-  if (totalBytes() + bytes > MAX_TOTAL_BYTES) {
-    throw new ValidationError(`ファイルの置き場所がいっぱいです(合わせて ${mb(MAX_TOTAL_BYTES)} まで)。片付いたタスクのファイルは、${FILE_KEEP_DAYS}日たつと消えて空きます`);
-  }
-}
-
-/** ファイルを足す。番号は、そのタスクのファイルの続きから振る。合計の上限を超える時は、1つも足さない */
+/** ファイルを足す。番号は、そのタスクのファイルの続きから振る。空きに入らない時は、1つも足さない */
 export function addFiles(taskId: string, files: NewFile[], actor: Actor): FileMeta[] {
   const typed = checkedFiles(files);
+  assertRoom(typed.reduce((n, f) => n + f.data.length, 0));
   const db = getDb();
-  return db.transaction(() => {
-    assertRoom(typed.reduce((n, f) => n + f.data.length, 0));
-    const from = nextFilePosition(taskId);
-    const now = new Date().toISOString();
-    return typed.map((f, i) => {
-      const meta: FileMeta = { id: randomUUID(), position: from + i, name: f.name, kind: f.kind, bytes: f.data.length, createdAt: now };
-      db.insert(taskFiles).values({ ...meta, taskId, createdBy: actor, data: f.data }).run();
-      return meta;
+  const onDisk: string[] = [];
+  try {
+    return db.transaction(() => {
+      const from = nextFilePosition(taskId);
+      const now = new Date().toISOString();
+      let inDb = dbMediaBytes();
+      return typed.map((f, i) => {
+        const meta: FileMeta = { id: randomUUID(), position: from + i, name: f.name, kind: f.kind, bytes: f.data.length, createdAt: now };
+        const small = f.data.length <= INLINE_MAX[f.kind] && inDb + f.data.length <= DB_MEDIA_BYTES;
+        if (small) inDb += f.data.length;
+        else {
+          onDisk.push(meta.id);
+          saveStored(meta.id, f.data);
+        }
+        db.insert(taskFiles).values({ ...meta, taskId, createdBy: actor, data: small ? f.data : Buffer.alloc(0) }).run();
+        return meta;
+      });
     });
-  });
+  } catch (err) {
+    dropStored(onDisk);
+    throw err;
+  }
 }
 
 /** ファイルを消す(後のコメントが断られた時に、ファイルだけ残さない)。ディスクの物も一緒に消す */
@@ -143,31 +144,41 @@ export function removeFiles(ids: string[]): void {
   dropStored(ids);
 }
 
-// ---- 大きい物(zip・動画・音声・Office) ----
+// ---- 先に少しずつ送る物(zip・動画・音声・Office と、大きい PDF・文字) ----
 
-const FULL = `片付いたタスクのファイルは、${FILE_KEEP_DAYS}日たつと消えて空きます`;
-
-/** 置き場所の空きを確かめる。ディスクは、データベースが書ける分を必ず残す */
-function roomFor(bytes: number): void {
-  if (storedBytes() + bytes > MAX_STORE_BYTES) throw new ValidationError(`動画や zip の置き場所がいっぱいです(合わせて ${mb(MAX_STORE_BYTES)} まで)。${FULL}`);
-  if (freeBytes() - bytes < KEEP_FREE_BYTES) throw new ValidationError(`サーバーのディスクの空きが足りません。${FULL}`);
-}
-
-/** 送り始める。名前と大きさで断れる物は、送る前に断る */
-export function startUpload(input: { name: string; bytes: number }): string {
+/**
+ * 送り始める。名前と空きで断れる物は、送る前に断る。rest は、続けて送る物も合わせた残りの大きさ。
+ * 1つずつ比べると、2つ目で入らない事が、1つ目を送り終えてから分かる。mine は、同じ送りの中で、もう送った物の番号
+ */
+export function startUpload(input: { name: string; bytes: number; rest?: number; mine?: string[] }): string {
   const no = refusal(input.name, input.bytes);
   if (no) throw new ValidationError(no);
-  if (!bigKind(input.name)) throw new ValidationError(`「${cleanName(input.name)}」は、コメントと一緒に送ってください`);
-  roomFor(input.bytes);
+  assertRoom(Math.max(input.bytes, input.rest ?? 0), input.mine);
   return newUpload();
 }
 
-/** 続きを書き足す。1つの上限(動画の50MB)を超える分は断る */
-export function continueUpload(id: string, from: number, data: Buffer): { ok: boolean; size: number } | null {
-  if (from + data.length > Math.max(...Object.values(FILE_MAX))) throw new ValidationError("送る物が大きすぎます");
-  roomFor(data.length);
-  return appendUpload(id, from, data);
+/**
+ * 続きを書き足す。送っている間に空きが減る事があるので、1切れごとに確かめる。
+ * name は、頭の1切れに画面が付ける。中身を見て受け取れない物は、残りを送らせずに断る(全部を送った後に断っていた)
+ */
+export function continueUpload(id: string, from: number, data: Buffer, name?: string): { ok: boolean; size: number } | null {
+  assertPieceRoom(data.length, id);
+  const r = appendUpload(id, from, data);
+  if (r?.ok && from === 0 && name && !headFits(name, uploadPath(id)!, data)) {
+    dropUpload(id);
+    throw new ValidationError(unreadable(cleanName(name)));
+  }
+  return r;
 }
+
+/** 頭の1切れから、受け取れる物と見てよいか。先に送る写真も、同じ口を通る。Office は、終わりまで届かないと分からない */
+function headFits(name: string, path: string, head: Buffer): boolean {
+  const want = bigKind(name);
+  if (want === "office" || sniffImage(head)) return true;
+  return (want ? sniffBig(name, path, head.length) : sniffFile(head.subarray(0, HEAD_BYTES), true)) !== null;
+}
+
+const unreadable = (name: string): string => (bigKind(name) ? `「${name}」は、名前と中身の種類が合いません(${ZIP_IT})` : `「${name}」は、文字としても PDF としても読めませんでした(${ZIP_IT})`);
 
 export interface BigFile {
   /** 送り終えた物の番号(startUpload が返した物) */
@@ -185,12 +196,20 @@ function officeMime(name: string): string {
   return `application/${{ doc: "msword", xls: "vnd.ms-excel", ppt: "vnd.ms-powerpoint" }[app!] ?? "octet-stream"}`;
 }
 
-/** 頭の印と名前から、大きい物の種類と形を決める。名前と中身が合わなければ null */
-export function sniffBig(name: string, path: string, size: number): { kind: BigKind; mime: string } | null {
+/** PDF か文字かを見分けるのに読む、頭の大きさ。全部を読むと、大きい物でサーバーのメモリが足りなくなる */
+const HEAD_BYTES = 1_000_000;
+
+/** 頭の印と名前から、先に送った物の種類と形を決める。名前と中身が合わなければ null */
+export function sniffBig(name: string, path: string, size: number): { kind: FileKind; mime: string } | null {
   const want = bigKind(name);
+  if (!want) {
+    const head = readPart(path, 0, Math.min(size, HEAD_BYTES));
+    const kind = sniffFile(head, size > HEAD_BYTES);
+    return kind && { kind, mime: SMALL_MIME[kind] };
+  }
   const b = readPart(path, 0, 16);
   const magic = (at: number, text: string) => b.subarray(at, at + text.length).toString("latin1") === text;
-  const found = ((): { kind: BigKind; mime: string } | null => {
+  const found = ((): { kind: FileKind; mime: string } | null => {
     if (magic(0, "PK\u0003\u0004")) {
       if (want !== "office") return { kind: "zip", mime: "application/zip" };
       // 新しい形の Office は、決まった名前のファイルが入った zip である
@@ -215,7 +234,7 @@ const MAX_SCENE_BYTES = 1_000_000;
 /** 画面が測った秒。おかしな数は、無い物として扱う */
 const secondsOf = (n: unknown): number | undefined => (typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 360_000 ? Math.round(n * 10) / 10 : undefined);
 
-/** 送り終えた大きい物を、タスクに添える。1つでも受け取れなければ、全部を断る(送り終えた物は残るので、送り直さなくてよい) */
+/** 先に送り終えた物を、タスクに添える。1つでも受け取れなければ、全部を断る(送り終えた物は残るので、送り直さなくてよい) */
 export function addBigFiles(taskId: string, files: BigFile[], actor: Actor): FileMeta[] {
   const checked = files.map((f) => {
     const no = refusal(f.name, f.bytes);
@@ -225,7 +244,7 @@ export function addBigFiles(taskId: string, files: BigFile[], actor: Actor): Fil
     if (!path) throw new ValidationError(`「${name}」が見つかりません。前の送りで届いているかもしれません。下のコメントに出ていないかを確かめてから、選び直してください`);
     if (uploadSize(f.id) !== f.bytes) throw new ValidationError(`「${name}」が、途中までしか届いていません。もう一度送ってください`);
     const type = sniffBig(name, path, f.bytes);
-    if (!type) throw new ValidationError(`「${name}」は、名前と中身の種類が合いません(${ZIP_IT})`);
+    if (!type) throw new ValidationError(unreadable(name));
     const scenes = type.kind === "video" ? (f.scenes ?? []) : [];
     if (scenes.length > MAX_SCENES || scenes.some((s) => s.data.length > MAX_SCENE_BYTES || sniffImage(s.data) !== "image/jpeg")) throw new ValidationError(`「${name}」の場面の絵を受け取れませんでした`);
     const seconds = secondsOf(f.seconds);
@@ -265,7 +284,6 @@ export function listFiles(taskId: string): FileMeta[] {
   return getDb().select(META).from(taskFiles).where(eq(taskFiles.taskId, taskId)).orderBy(asc(taskFiles.position)).all().map(metaOf);
 }
 
-/** 次に足すファイルの番号。30日たって消した物の番号も、使い回さない */
 /**
  * 画面に出す一覧。コメントに添えた物には said を付ける(どのコメントにも無い物は、説明の下に出す)。
  * 画面が読むコメントは新しい200件までなので、画面では古いコメントに添えた物を見分けられない
@@ -281,14 +299,22 @@ export function filesForPage(taskId: string): (FileMeta & { said?: true })[] {
   return files.map((f) => (said.has(f.position) ? { ...f, said: true } : f));
 }
 
+/** 次に足すファイルの番号。30日たって消した物の番号も、使い回さない */
 export const nextFilePosition = (taskId: string) => Math.max(listFiles(taskId).at(-1)?.position ?? 0, purgedUpTo(taskId, "filesUpTo")) + 1;
 
-/** 1つを開く。大きい物は、中身の代わりに、ディスクの道(path)と形(mime)を返す */
-export function getFile(id: string): (FileMeta & { taskId: string; data: Buffer; path: string | null; mime: string | null }) | null {
+/**
+ * 1つを開く。小さい PDF と文字は、どこに置いた物でも中身(data)を返す。
+ * ほかは中身を読まず(onDisk)、ディスクの道(path。消えていれば null)と形(mime)を返す
+ */
+export function getFile(id: string): (FileMeta & { taskId: string; data: Buffer; onDisk: boolean; path: string | null; mime: string | null }) | null {
   const row = getDb().select().from(taskFiles).where(eq(taskFiles.id, id)).get();
   if (!row) return null;
   const { taskId, data, createdBy: _by, ...meta } = row;
-  return { ...metaOf(meta), taskId, data: Buffer.from(data), path: isBig(row.kind) ? storedPath(id) : null, mime: infoOf(row.info)?.mime ?? null };
+  const small = row.kind === "pdf" || row.kind === "text" ? row.kind : null;
+  const base = { ...metaOf(meta), taskId, mime: small ? SMALL_MIME[small] : (infoOf(row.info)?.mime ?? null) };
+  if (data.length) return { ...base, data: Buffer.from(data), onDisk: false, path: null };
+  const path = storedPath(id);
+  return small && path && row.bytes <= INLINE_MAX[small] ? { ...base, data: fs.readFileSync(path), onDisk: false, path: null } : { ...base, data: Buffer.alloc(0), onDisk: true, path };
 }
 
 /** 一覧の1行に出す、種類・大きさ・長さ */
@@ -325,6 +351,7 @@ export function purgeFiles(now = Date.now(), days = FILE_KEEP_DAYS): number {
     if (t && n > 0) logActivity(id, SYSTEM_ACTOR, "comment", { kind: "note", text: `🗑 添えたファイル ${n}個を消しました(片付いて${days}日たったため)`, filesUpTo: gone.at(-1)!.position });
   }
   // 送りかけのまま残った物と、持ち主のいない物も片付ける
-  sweepStore(new Set(db.select({ id: taskFiles.id }).from(taskFiles).all().map((r) => r.id)), now);
+  const owned = [...db.select({ id: taskFiles.id }).from(taskFiles).all(), ...db.select({ id: attachments.id }).from(attachments).all()];
+  sweepStore(new Set(owned.map((r) => r.id)), now);
   return purged;
 }

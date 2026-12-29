@@ -7,10 +7,10 @@ import { pastePhotos, postPhotos, usePhotoPicks, type PhotoPicks } from "./Photo
 import { setSending, useSending, type Sending } from "./sendingNow";
 import { askSent, closeTry, fileSig, isOpen, sendIdOf, SendRefused, tryFor, type Already } from "./sendTry";
 import { jaError, showToast } from "./taskActions";
-import { UploadRefused } from "./uploadFile";
+import { uploadAll, UploadRefused } from "./uploadFile";
 import { splitImages, useFilePicks, type FilePicks } from "./useFilePicks";
 
-/** PDF や動画を添えた送りの打ち切り。10MB の PDF を遅い電波で送る時間を見込む。先に送る動画などは、切れごとに別に数える */
+/** PDF や動画・たくさんの写真を添えた送りの打ち切り。10MB の PDF を遅い電波で送る時間を見込む。先に送る動画などは、切れごとに別に数える */
 const FILE_TIMEOUT_MS = 180_000;
 
 /**
@@ -24,7 +24,7 @@ export interface Attach {
   any: boolean;
   /** 前の送りが、届いたか分からないまま。添えた物を外していても、send で送る(届いたかを確かめてから送る) */
   unsure: boolean;
-  /** まだ送れない(写真を縮めている・場面の絵を作っている・多すぎる) */
+  /** まだ送れない(写真を縮めている・場面の絵を作っている・サーバーの空きに入らない) */
   blocked: boolean;
   /** 添えた物を送っている。画面を開き直しても、送り終えるまで残る */
   sending: Sending | null;
@@ -79,7 +79,7 @@ export interface AttachOptions {
 
 export function useAttach(key: string, o: AttachOptions): Attach {
   const slot = o.slot ?? "";
-  const picks = usePhotoPicks(slot);
+  const picks = usePhotoPicks(slot, o.chat);
   const files = useFilePicks(o.chat, slot);
   const sending = useSending(key);
   const locked = sending !== null;
@@ -195,17 +195,17 @@ export function useAttach(key: string, o: AttachOptions): Attach {
       const form = new FormData();
       form.append("sendId", sendIdOf(t));
       for (const [k, v] of Object.entries(fields)) form.append(k, v);
-      picks.appendTo(form);
-      // 動画や zip は、先に少しずつ送る。途中で切れたら、もう一度押すと続きから送る
+      // 動画や zip と、多い時の写真は、先に少しずつ送る。途中で切れたら、もう一度押すと続きから送る
       upTo = 0;
-      await files.upload((r) => setSending(key, { ratio: (upTo = Math.floor(r * 100)) }));
+      await uploadAll([...picks.ahead(), ...files.ahead()], (r) => setSending(key, { ratio: (upTo = Math.floor(r * 100)) }));
       upTo = null;
+      picks.appendTo(form);
       files.appendTo(form);
       t.open = true;
-      const data = await postPhotos(url, form, files.items.length ? FILE_TIMEOUT_MS : undefined);
+      const data = await postPhotos(url, form, files.items.length || picks.items.length > 8 ? FILE_TIMEOUT_MS : undefined);
       return settle(data);
     } catch (err) {
-      if (upTo !== null) return fail(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `ファイルを ${upTo}% まで送った所で、電波が切れました。もう一度「${button}」を押すと、続きから送ります${kept}`);
+      if (upTo !== null) return fail(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : `${upTo}% まで送った所で、電波が切れました。もう一度「${button}」を押すと、続きから送ります${kept}`);
       if (err instanceof SendRefused) {
         t.open = false;
         return fail(`送れませんでした: ${jaError(err.message)}${kept}`);

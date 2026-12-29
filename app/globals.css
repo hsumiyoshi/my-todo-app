@@ -10571,6 +10571,9 @@ div.ai-col-active {
   grid-template-columns: repeat(auto-fill, 56px);
   gap: 6px;
   max-width: 280px;
+  /* 枚数の上限が無い(#1818)ので、2行と少しで区切る。全部を並べると「送る」が画面の外へ出る */
+  max-height: 152px;
+  overflow-y: auto;
 }
 .photo-picks-thumbs .capture-thumb {
   width: 56px;
@@ -11454,9 +11457,6 @@ body:has(.ai-page textarea:focus) .capture-fab {
   font-weight: 600;
   color: var(--text-2);
 }
-.capture-count.over {
-  color: var(--danger-strong);
-}
 .capture-thumbs,
 .photo-grid {
   list-style: none;
@@ -11505,6 +11505,12 @@ body:has(.ai-page textarea:focus) .capture-fab {
   line-height: 1;
   display: grid;
   place-items: center;
+}
+/* 送っている間は、変えられない事が見て分かるように薄くする(#1818) */
+.capture-remove:disabled,
+.capture-readers .chip-btn:disabled,
+.capture-note:read-only {
+  opacity: 0.5;
 }
 .capture-hint,
 .photo-note {
@@ -21630,7 +21636,13 @@ button.mile-plan-name:hover {
   background: var(--surface);
   font-size: var(--fs-sm);
 }
+/* 数の上限が無い(#1818)ので、4つと少しで区切る */
+.photo-picks .file-chips {
+  max-height: 208px;
+  overflow-y: auto;
+}
 .photo-picks .file-chip {
+  flex: none;
   padding-left: 10px;
 }
 .file-open {

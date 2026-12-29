@@ -55,21 +55,51 @@ const patiently = async <T>(run: () => Promise<T>, waits = RETRY_MS): Promise<T>
 
 const refused = (r: { status: number; json: Record<string, unknown> }) => new UploadRefused(typeof r.json.error === "string" ? r.json.error : String(r.status));
 
-export async function uploadFile(file: File, job: UploadJob, onSent: (bytes: number) => void, waits = RETRY_MS): Promise<string> {
+/** 先に送る1つ。file は、名前と大きさと中身を持つ物(写真は、縮めた後の物) */
+export interface Ahead {
+  file: File;
+  job: UploadJob;
+}
+
+/** 先に送る物を順に送る。done は、送れた割合(0〜1)。何も無ければ、呼ばない */
+export async function uploadAll(list: Ahead[], done: (ratio: number) => void): Promise<void> {
+  if (!list.length) return;
+  const total = list.reduce((n, a) => n + a.file.size, 0);
+  const tell = () => done(list.reduce((n, a) => n + a.job.sent, 0) / total);
+  tell();
+  const batch = () => ({ rest: list.reduce((n, a) => n + a.file.size - a.job.sent, 0), mine: list.flatMap((a) => a.job.id ?? []) });
+  for (const a of list) await uploadFile(a.file, a.job, tell, RETRY_MS, batch);
+}
+
+/** 送る前に外した物の、送りかけを消してもらう。届かなくても、1日たてば消える */
+export function forgetUpload(job?: UploadJob): void {
+  if (job?.id) void fetch(`/api/files/uploads/${job.id}`, { method: "DELETE", keepalive: true }).catch(() => {});
+}
+
+/** batch は、一緒に送る物の残りの大きさと、もう送った物の番号。サーバーが、全部が入るかを初めに確かめる */
+export async function uploadFile(file: File, job: UploadJob, onSent: (bytes: number) => void, waits = RETRY_MS, batch?: () => { rest: number; mine: string[] }): Promise<string> {
   const start = async () => {
-    const r = await patiently(() => call("/api/files/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, bytes: file.size }) }), waits);
+    job.id = null;
+    job.sent = 0;
+    const r = await patiently(() => call("/api/files/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, bytes: file.size, ...batch?.() }) }), waits);
     if (r.status !== 201 || typeof r.json.id !== "string") throw refused(r);
     job.id = r.json.id;
-    job.sent = 0;
   };
   let again = false;
+  if (job.id && job.sent >= file.size) {
+    // 前に送り終えた物。先に届いた送りが使ったか、日がたって消えていれば、初めから送る(選び直すまで、何度押しても断られていた)
+    const r = await patiently(() => call(`/api/files/uploads/${job.id}`, {}), waits);
+    if (r.status === 404) job.id = null;
+    else if (r.status === 200 && typeof r.json.size === "number") job.sent = r.json.size;
+    else throw refused(r);
+  }
   if (!job.id) await start();
   while (job.sent < file.size) {
     const r = await patiently(async () => {
       const piece = job.piece ?? UPLOAD_PIECE;
       const began = Date.now();
       try {
-        const got = await call(`/api/files/uploads/${job.id}?at=${job.sent}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: file.slice(job.sent, job.sent + piece) });
+        const got = await call(`/api/files/uploads/${job.id}?at=${job.sent}${job.sent ? "" : `&name=${encodeURIComponent(file.name)}`}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: file.slice(job.sent, job.sent + piece) });
         if (Date.now() - began < QUICK_MS) job.piece = Math.min(UPLOAD_PIECE, piece * 2);
         return got;
       } catch (err) {

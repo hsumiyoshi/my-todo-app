@@ -3,7 +3,7 @@ import type { FileKind } from "./fileRules";
 import { decodeText } from "./files";
 
 /** 画面でその場に出す長さ。長いログで画面が固まらないようにする(全部は「保存」で開く) */
-const PREVIEW_CHARS = 100_000;
+export const PREVIEW_CHARS = 100_000;
 
 /**
  * PDF と文字のファイルの返し方(#1794)。タスクに添えた物と、秘書の窓に添えた物で同じにする。

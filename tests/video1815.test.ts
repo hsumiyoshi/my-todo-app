@@ -1,10 +1,10 @@
 /**
  * #1815: スマホの写真アプリにある動画を、添付で選べるようにする。
- * 選ぶ窓に伝える種類と、大きすぎる時・秘書の窓で読めない時の文を見る。画面の動きは scripts/e2e/vd1815.mjs
+ * 選ぶ窓に伝える種類と、空きに入らない時・秘書の窓で読めない時の文を見る。画面の動きは scripts/e2e/vd1815.mjs
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatRefusal, FILE_ACCEPT, FILE_MAX, fitSeconds, PHOTO_ACCEPT, refusal, SMALL_ACCEPT, tooBig } from "../lib/fileRules";
+import { chatRefusal, FILE_ACCEPT, fitSeconds, PHOTO_ACCEPT, refusal, roomShort, SMALL_ACCEPT } from "../lib/fileRules";
 
 test("選ぶ窓に伝える種類: 「写真・動画」も「ファイル」も、写真と動画の両方。秘書の窓の「ファイル」は、PDF と文字だけ", () => {
   assert.deepEqual(PHOTO_ACCEPT.split(","), ["image/*", "video/*"]);
@@ -13,21 +13,21 @@ test("選ぶ窓に伝える種類: 「写真・動画」も「ファイル」も
   assert.ok(!/image|video/.test(SMALL_ACCEPT));
 });
 
-test("大きすぎる動画は、今の大きさ・上限・切り方を書く。上限ちょうどは通る", () => {
-  assert.equal(refusal("IMG_1.MOV", FILE_MAX.video), null);
-  const why = refusal("IMG_1.MOV", 82_400_000)!;
-  assert.match(why, /^「IMG_1\.MOV」が大きすぎます\(82\.4MB。動画は1本 50MB まで\)。短く切ってから、選び直してください。/);
-  assert.match(why, /「完了」→「ビデオを新規クリップとして保存」で切れます\(元の動画も残ります\)$/);
-  assert.match(tooBig("a.mp4", "video"), /^「a\.mp4」が大きすぎます\(動画は1本 50MB まで\)。/);
-  // 動画のほかは、今までの文のまま
-  assert.equal(refusal("a.zip", FILE_MAX.zip + 1), "「a.zip」が大きすぎます(zipは1つ 30MB まで)");
+test("空きに入らない時(#1818): 空きと合計を書く。動画なら、切り方と、入る秒数も書く", () => {
+  const MB = 1_000_000;
+  assert.equal(roomShort(500 * MB, 500 * MB), null);
+  assert.equal(roomShort(500 * MB + 1, 500 * MB), "サーバーの空きが足りません(空き 500.0MB。添えた物は合わせて 500.0MB)。いくつか外してください");
+  const one = roomShort(800 * MB, 600 * MB, { name: "旅.mov", bytes: 700 * MB, seconds: 100 })!;
+  assert.match(one, /「完了」→「ビデオを新規クリップとして保存」で切れます\(元の動画も残ります\)。「旅\.mov」は、64秒くらいまでなら入ります$/, "ほかの100MB を引いた空きで数える");
+  // 長さが分からない・2本以上・1秒も入らない時は、秒数を書かない
+  for (const v of [{ name: "旅.mov", bytes: 700 * MB }, { name: "旅.mov", bytes: 700 * MB, seconds: 1 }]) assert.match(roomShort(800 * MB, 600 * MB, v)!, /\(元の動画も残ります\)$/);
 });
 
 test("何秒まで切れば入るか: 1割の余りを見る。1秒も入らない・長さが分からない時は出さない", () => {
-  assert.equal(fitSeconds(100_000_000, 60), 27);
-  assert.equal(fitSeconds(51_000_000, 10), 8);
-  assert.equal(fitSeconds(45_000_000, 1), 1);
-  assert.deepEqual([fitSeconds(100_000_000, 2), fitSeconds(100_000_000, 0), fitSeconds(100_000_000, Infinity), fitSeconds(100_000_000, NaN)], [null, null, null, null]);
+  const room = 50_000_000;
+  assert.equal(fitSeconds(100_000_000, 60, room), 27);
+  assert.equal(fitSeconds(45_000_000, 1, room), 1);
+  assert.deepEqual([fitSeconds(100_000_000, 2, room), fitSeconds(100_000_000, 0, room), fitSeconds(100_000_000, Infinity, room), fitSeconds(100_000_000, NaN, room), fitSeconds(100_000_000, 60, -5)], [null, null, null, null, null]);
 });
 
 test("Android の古い形とビデオカメラの形は、文字のファイルと取り違えずに断る", () => {

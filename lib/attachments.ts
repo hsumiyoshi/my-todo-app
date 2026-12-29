@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { and, asc, eq, inArray, lte, max } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getAiAliases } from "./aliases";
 import { getDb } from "./db";
+import { DB_MEDIA_BYTES } from "./fileRules";
+import { adoptUpload, dropStored, readPart, returnUpload, saveStored, storedPath, uploadPath, uploadSize } from "./fileStore";
 import { purgedUpTo } from "./purgeMark";
+import { assertRoom, dbMediaBytes } from "./room";
 import { attachments, tasks } from "./schema";
 import { createTask, findTaskByClientId, logActivity, SYSTEM_ACTOR, ValidationError, type Task } from "./tasks";
 
@@ -16,9 +20,10 @@ import { createTask, findTaskByClientId, logActivity, SYSTEM_ACTOR, ValidationEr
  */
 
 export const CAPTURE_TAG = "取り込み";
-/** 1回に送れる写真の数(縦長のスクショは区切って数枚になる) */
-export const MAX_CAPTURE_IMAGES = 8;
-/** 1枚の上限。スマホで幅 1280px の JPEG に縮めてから送るので、ふつうは数百KB */
+/**
+ * 1枚の上限。人間が選ぶ写真の大きさの上限ではない。画面が幅 1280px の JPEG に縮めてから送るので、ふつうは数百KB で、当たらない。
+ * 枚数の上限は無い(#1818)
+ */
 export const MAX_IMAGE_BYTES = 3_000_000;
 /** 片付いてから写真を残す日数 */
 export const PHOTO_KEEP_DAYS = 30;
@@ -54,6 +59,15 @@ export function sniffImage(data: Buffer): string | null {
 
 export interface CaptureImage {
   data: Buffer;
+  width?: number | null;
+  height?: number | null;
+}
+
+/** 先に少しずつ送り終えた写真(#1818)。1回に送る写真が多い時、超えた分をこの形で受け取る */
+export interface PhotoUpload {
+  /** 送り終えた物の番号(startUpload が返した物) */
+  id: string;
+  bytes: number;
   width?: number | null;
   height?: number | null;
 }
@@ -109,7 +123,7 @@ export function captureTitle(note: string, count: number): string {
 
 /** 写真を送って、取り込みのタスクを作る。写真は取り込みに付ける */
 export function createCapture(
-  input: { note?: string; reader?: string; images: CaptureImage[]; clientId?: string },
+  input: { note?: string; reader?: string; images: CaptureImage[]; photoUploads?: PhotoUpload[]; clientId?: string },
   actor: Actor
 ): { task: Task; attachments: AttachmentMeta[] } {
   // 同じ clientId の2回目は作らずに返す(応答が切れて押し直すと、取り込みが2件できていた。26回目)
@@ -118,8 +132,13 @@ export function createCapture(
     if (prior) return { task: prior, attachments: listAttachments(prior.id) };
   }
   const images = input.images ?? [];
-  if (images.length === 0) throw new ValidationError("写真がありません。撮るか選んでから送ってください");
-  const typed = typedImages(images);
+  const uploads = input.photoUploads ?? [];
+  const count = images.length + uploads.length;
+  if (count === 0) throw new ValidationError("写真がありません。撮るか選んでから送ってください");
+  assertRoom(
+    images.reduce((n, img) => n + img.data.length, 0),
+    uploads.map((u) => u.id)
+  );
   const reader = (input.reader ?? "").trim().replace(/^ai:/, "") || DEFAULT_READER;
   if (!captureReaders().some((r) => r.id === reader)) throw new ValidationError(`読むAIが見つかりません: ${reader}`);
   const note = (input.note ?? "").trim();
@@ -129,10 +148,10 @@ export function createCapture(
   return db.transaction(() => {
     const task = createTask(
       {
-        title: captureTitle(note, typed.length),
+        title: captureTitle(note, count),
         description: [
           note ? `AIへの一言: ${note}` : "",
-          `写真 ${typed.length}枚。AIが get_attachments で読み、やることを1件ずつ Inbox に起票する(sourceTaskId にこのタスクのIDを入れる)。`,
+          `写真 ${count}枚。AIが get_attachments で読み、やることを1件ずつ Inbox に起票する(sourceTaskId にこのタスクのIDを入れる)。`,
         ]
           .filter(Boolean)
           .join("\n\n"),
@@ -145,29 +164,12 @@ export function createCapture(
       actor,
       input.clientId ? { clientId: input.clientId } : {}
     );
-    const now = new Date().toISOString();
-    const metas: AttachmentMeta[] = typed.map((img, i) => {
-      const row = {
-        id: randomUUID(),
-        taskId: task.id,
-        position: i + 1,
-        mime: img.mime,
-        width: Number.isFinite(img.width) ? Math.round(img.width as number) : null,
-        height: Number.isFinite(img.height) ? Math.round(img.height as number) : null,
-        bytes: img.data.length,
-        createdAt: now,
-        createdBy: actor,
-      };
-      db.insert(attachments).values({ ...row, data: img.data }).run();
-      return row;
-    });
-    return { task, attachments: metas };
+    return { task, attachments: addAttachments(task.id, images, actor, uploads) };
   });
 }
 
 /** 写真の種類を確かめる(送られた種類名は信じない)。並びは送った順 */
 export function typedImages(images: CaptureImage[]): (CaptureImage & { mime: string })[] {
-  if (images.length > MAX_CAPTURE_IMAGES) throw new ValidationError(`写真は1回に${MAX_CAPTURE_IMAGES}枚までです`);
   return images.map((img, i) => {
     if (img.data.length > MAX_IMAGE_BYTES) throw new ValidationError(`${i + 1}枚目が大きすぎます(1枚 ${MAX_IMAGE_BYTES / 1_000_000}MB まで)`);
     const mime = sniffImage(img.data);
@@ -176,37 +178,75 @@ export function typedImages(images: CaptureImage[]): (CaptureImage & { mime: str
   });
 }
 
-/**
- * 頼む欄・返信に添えた写真を、タスクに足す(#427)。番号は、そのタスクの写真の続きから振る。
- * 送る前に確かめるので、画像でない物・大きすぎる物があれば1枚も足さない
- */
-export function addAttachments(taskId: string, images: CaptureImage[], actor: Actor): AttachmentMeta[] {
-  const typed = typedImages(images);
-  const db = getDb();
-  return db.transaction(() => {
-    const from = nextPosition(taskId);
-    const now = new Date().toISOString();
-    return typed.map((img, i) => {
-      const row = {
-        id: randomUUID(),
-        taskId,
-        position: from + i,
-        mime: img.mime,
-        width: Number.isFinite(img.width) ? Math.round(img.width as number) : null,
-        height: Number.isFinite(img.height) ? Math.round(img.height as number) : null,
-        bytes: img.data.length,
-        createdAt: now,
-        createdBy: actor,
-      };
-      db.insert(attachments).values({ ...row, data: img.data }).run();
-      return row;
-    });
+/** 先に送り終えた写真の種類を確かめる。中身は頭だけを読む。from は、何枚目から数えるか */
+function typedUploads(uploads: PhotoUpload[], from: number): (PhotoUpload & { mime: string })[] {
+  return uploads.map((u, i) => {
+    const path = uploadPath(u.id);
+    if (!path) throw new ValidationError(`${from + i}枚目の写真が見つかりません。前の送りで届いているかもしれません。届いていなければ、選び直してください`);
+    if (uploadSize(u.id) !== u.bytes) throw new ValidationError(`${from + i}枚目の写真が、途中までしか届いていません。もう一度送ってください`);
+    if (u.bytes > MAX_IMAGE_BYTES) throw new ValidationError(`${from + i}枚目が大きすぎます(1枚 ${MAX_IMAGE_BYTES / 1_000_000}MB まで)`);
+    const mime = sniffImage(readPart(path, 0, 16));
+    if (!mime) throw new ValidationError(`${from + i}枚目は画像ではありません(JPEG・PNG・WebP を送ってください)`);
+    return { ...u, mime };
   });
 }
 
-/** 足した写真を消す(写真の後のコメントや依頼が断られた時に、写真だけ残さない) */
-export function removeAttachments(ids: string[]): void {
-  if (ids.length) getDb().delete(attachments).where(inArray(attachments.id, ids)).run();
+const side = (n?: number | null) => (Number.isFinite(n) ? Math.round(n as number) : null);
+
+/**
+ * 頼む欄・返信に添えた写真を、タスクに足す(#427)。番号は、そのタスクの写真の続きから振る。
+ * 送る前に確かめるので、画像でない物・大きすぎる物があれば1枚も足さない。
+ * uploads(先に送り終えた写真)は images の後に並べ、中身をディスクに置く。images も、データベースに置く分(DB_MEDIA_BYTES)が
+ * いっぱいの時は、ディスクに置く。全部をデータベースに入れると、週1回の控えが重くなる
+ */
+export function addAttachments(taskId: string, images: CaptureImage[], actor: Actor, uploads: PhotoUpload[] = []): AttachmentMeta[] {
+  const typed = typedImages(images);
+  const sent = typedUploads(uploads, images.length + 1);
+  const db = getDb();
+  const moved: { row: string; upload: string }[] = [];
+  const stored: string[] = [];
+  try {
+    return db.transaction(() => {
+      let used = dbMediaBytes();
+      const from = nextPosition(taskId);
+      const now = new Date().toISOString();
+      const put = (img: { mime: string; width?: number | null; height?: number | null }, i: number, bytes: number, data: Buffer): AttachmentMeta => {
+        const row = { id: randomUUID(), taskId, position: from + i, mime: img.mime, width: side(img.width), height: side(img.height), bytes };
+        db.insert(attachments).values({ ...row, createdAt: now, createdBy: actor, data }).run();
+        return row;
+      };
+      const inline = typed.map((img, i) => {
+        const small = used + img.data.length <= DB_MEDIA_BYTES;
+        const row = put(img, i, img.data.length, small ? img.data : Buffer.alloc(0));
+        if (small) used += img.data.length;
+        else {
+          stored.push(row.id);
+          saveStored(row.id, img.data);
+        }
+        return row;
+      });
+      const onDisk = sent.map((u, i) => {
+        const row = put(u, typed.length + i, u.bytes, Buffer.alloc(0));
+        adoptUpload(u.id, row.id);
+        moved.push({ row: row.id, upload: u.id });
+        return row;
+      });
+      return [...inline, ...onDisk];
+    });
+  } catch (err) {
+    // データベースは元に戻るが、ディスクの名前は戻らない。送り終えた物に戻して、もう一度「送る」を押せるようにする
+    for (const m of moved) returnUpload(m.row, m.upload);
+    dropStored(stored);
+    throw err;
+  }
+}
+
+/** 足した写真を消す(写真の後のコメントや依頼が断られた時に、写真だけ残さない)。先に送り終えた物(uploads)は、送り終えた所に戻す */
+export function removeAttachments(ids: string[], uploads: PhotoUpload[] = []): void {
+  if (!ids.length) return;
+  ids.slice(ids.length - uploads.length).forEach((id, i) => returnUpload(id, uploads[i].id));
+  getDb().delete(attachments).where(inArray(attachments.id, ids)).run();
+  dropStored(ids);
 }
 
 /** 頼む欄・返信に添えた写真を、AIに知らせる1行(#427)。AIは get_attachments の from で、その写真から読む */
@@ -224,7 +264,11 @@ export function listAttachments(taskId: string): AttachmentMeta[] {
 
 export function getAttachment(id: string): (AttachmentMeta & { data: Buffer }) | null {
   const row = getDb().select().from(attachments).where(eq(attachments.id, id)).get();
-  return row ? { ...row, data: Buffer.from(row.data) } : null;
+  if (!row) return null;
+  if (row.data.length) return { ...row, data: Buffer.from(row.data) };
+  // 先に送り終えた写真などは、ディスクにある。データベースを控えから戻すと、中身だけが無い事がある
+  const path = storedPath(id);
+  return path ? { ...row, data: fs.readFileSync(path) } : null;
 }
 
 /** 写真の数(タスクごと)。一覧の札・指示書に使う */
@@ -278,7 +322,9 @@ export function purgeCapturePhotos(now = Date.now(), days = PHOTO_KEEP_DAYS): nu
     const intake = db.select().from(tasks).where(eq(tasks.id, id)).get();
     if (!intake) {
       // 取り込みが消えた写真(消す前の版で残った物)
-      purged += db.delete(attachments).where(eq(attachments.taskId, id)).run().changes;
+      const lost = listAttachments(id).map((a) => a.id);
+      removeAttachments(lost);
+      purged += lost.length;
       continue;
     }
     const derived = db.select().from(tasks).where(eq(tasks.sourceTaskId, id)).all();
@@ -289,7 +335,9 @@ export function purgeCapturePhotos(now = Date.now(), days = PHOTO_KEEP_DAYS): nu
     // 片付いた後に添えた物は、添えてから数える(前に片付いたタスクに添えると、AI が読む前に消えていた。#1794)
     const old = and(eq(attachments.taskId, id), lte(attachments.createdAt, cutoff));
     const upTo = db.select({ n: max(attachments.position) }).from(attachments).where(old).get()?.n ?? 0;
-    const n = db.delete(attachments).where(old).run().changes;
+    const gone = db.select({ id: attachments.id }).from(attachments).where(old).all().map((r) => r.id);
+    removeAttachments(gone);
+    const n = gone.length;
     if (n > 0) {
       purged += n;
       logActivity(id, SYSTEM_ACTOR, "comment", {

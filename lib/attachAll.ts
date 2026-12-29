@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { addAttachments, attachmentNote, nextPosition, removeAttachments, typedImages, type CaptureImage } from "./attachments";
+import { addAttachments, attachmentNote, nextPosition, removeAttachments, type CaptureImage, type PhotoUpload } from "./attachments";
 import type { Actor } from "./auth";
-import { cleanName, fileNote, tooMany } from "./fileRules";
+import { cleanName, fileNote } from "./fileRules";
 import { addBigFiles, addFiles, nextFilePosition, removeFiles, undoBigFiles, type BigFile, type FileMeta, type NewFile } from "./files";
+import { assertRoom } from "./room";
 import { ValidationError } from "./tasks";
 
 /**
@@ -12,9 +13,11 @@ import { ValidationError } from "./tasks";
 
 export interface Sent {
   images: CaptureImage[];
+  /** 先に送り終えた写真。images の後に並べる(1回に送る写真が多い時。#1818) */
+  photoUploads: PhotoUpload[];
   /** PDF・文字のファイル */
   files: NewFile[];
-  /** 先に送り終えた、動画・zip・音声・Office */
+  /** 先に送り終えた、動画・zip・音声・Office と、大きい PDF・文字 */
   big: BigFile[];
 }
 
@@ -29,7 +32,8 @@ export interface Attached {
 
 const NONE: Attached = { note: "", counts: {}, undo: () => {} };
 
-export const sentCount = (s: Sent | null): number => (s ? s.images.length + s.files.length + s.big.length : 0);
+const photosIn = (s: Sent) => s.images.length + s.photoUploads.length;
+export const sentCount = (s: Sent | null): number => (s ? photosIn(s) + s.files.length + s.big.length : 0);
 
 /** 送った物を読めなかった時の返事。readPhotoForm の catch に渡す */
 export function unreadable(err: unknown): NextResponse {
@@ -44,7 +48,7 @@ export function notByHuman(sent: Sent | null, actor: Actor): NextResponse | null
 
 /** 新しく作るタスクの説明に付ける知らせ。番号は、どちらも 1 から始まる */
 export function firstNote(sent: Sent): string {
-  return [attachmentNote(sent.images.length, 1), fileNote([...sent.files, ...sent.big].map((f) => cleanName(f.name)), 1)].filter(Boolean).join("\n\n");
+  return [attachmentNote(photosIn(sent), 1), fileNote([...sent.files, ...sent.big].map((f) => cleanName(f.name)), 1)].filter(Boolean).join("\n\n");
 }
 
 /** 文と知らせをつなぐ。文が空なら、知らせだけにする */
@@ -53,21 +57,22 @@ export const withNote = (text: string, note: string): string => [text.trim(), no
 /** 添えた物を付ける。1つでも受け取れなければ、何も付けずに断る */
 export function attachAll(taskId: string, sent: Sent | null, actor: Actor): Attached {
   if (!sent || sentCount(sent) === 0) return NONE;
-  const many = tooMany([...sent.files.map((f) => ({ name: f.name, bytes: f.data.length })), ...sent.big]);
-  if (many) throw new ValidationError(many);
-  typedImages(sent.images);
+  assertRoom(
+    [...sent.images, ...sent.files].reduce((n, f) => n + f.data.length, 0),
+    [...sent.photoUploads, ...sent.big].map((u) => u.id)
+  );
   const from = nextPosition(taskId);
   const fileFrom = nextFilePosition(taskId);
   let photos: string[] = [];
   let small: FileMeta[] = [];
   let big: FileMeta[] = [];
   const undo = () => {
-    removeAttachments(photos);
+    removeAttachments(photos, sent.photoUploads);
     removeFiles(small.map((f) => f.id));
     undoBigFiles(big, sent.big);
   };
   try {
-    if (sent.images.length) photos = addAttachments(taskId, sent.images, actor).map((m) => m.id);
+    if (photosIn(sent)) photos = addAttachments(taskId, sent.images, actor, sent.photoUploads).map((m) => m.id);
     if (sent.files.length) small = addFiles(taskId, sent.files, actor);
     if (sent.big.length) big = addBigFiles(taskId, sent.big, actor);
   } catch (err) {

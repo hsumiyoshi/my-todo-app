@@ -51,8 +51,8 @@ import { MD_HELP } from "@/lib/mdEdit";
 import { WATCH_HELP } from "@/lib/watchHelp";
 import { CAPTURE_RULES, getAttachment, listAttachments } from "@/lib/attachments";
 import { decodeText, FILE_RULES, getFile, listFiles } from "@/lib/files";
-import { AI_PIECE, bigFileContent } from "@/lib/fileForAi";
-import { isBig, kindLabel, lengthLabel, mb, sizeLabel } from "@/lib/fileRules";
+import { AI_PIECE, bigFileContent, photoPage } from "@/lib/fileForAi";
+import { INLINE_MAX, kindLabel, lengthLabel, mb, sizeLabel } from "@/lib/fileRules";
 import { sessionView, type ViewItem } from "@/lib/aiView";
 import { askQuestion, listOpenQuestions, AI_PICK_REASON_MAX, PATTERN_NOTE_MAX, questionsForTask } from "@/lib/questions";
 import { ALERT_TEXT_MAX, raiseAlert } from "@/lib/urgent";
@@ -370,7 +370,7 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_attachments",
       {
-        description: `タスクに付いた写真を読む。写真は4枚ずつ返す。続きは from に次の枚数目を渡して読む。\n写真は2種類ある。人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真(#427・#430・#440。依頼・返信・続けて頼んだ文・答えに「📎 写真 N枚を添えました(from=M)」と出る)は、依頼の資料として読む(PDF と文字のファイルは get_files で読む)。写真の取り込み(#取り込み のタスク。#239)は、次の決まりで起票する。\n${CAPTURE_RULES}`,
+        description: `タスクに付いた写真を読む。写真は4枚ずつ(大きい写真は、入る枚数ずつ)返す。続きがあれば next に次の枚数目が出るので、from に渡して読む。\n写真は2種類ある。人間が頼む欄・返信・続けて依頼・質問の答えに添えた写真(#427・#430・#440。依頼・返信・続けて頼んだ文・答えに「📎 写真 N枚を添えました(from=M)」と出る)は、依頼の資料として読む(PDF と文字のファイルは get_files で読む)。写真の取り込み(#取り込み のタスク。#239)は、次の決まりで起票する。\n${CAPTURE_RULES}`,
         inputSchema: {
           task_id: z.string(),
           from: z.number().int().min(1).optional().describe("何枚目から読むか(既定 1)"),
@@ -380,11 +380,14 @@ const handler = createMcpHandler(
         const metas = listAttachments(task_id);
         if (!metas.length) return fail(new Error("このタスクに写真はありません"));
         track("attachment", { actor: currentActor(), detail: `${task_id} from ${from ?? 1}` });
-        const page = metas.filter((m) => m.position >= (from ?? 1)).slice(0, 4);
+        const page = photoPage(metas, from ?? 1);
         const last = page.at(-1)?.position ?? 0;
         const rest = metas.filter((m) => m.position > last);
+        // 中身がもう無い写真は、番号で知らせる(黙って抜くと、AI が次の写真をその番号の物と取り違える)
+        const gone: number[] = [];
         const images = page.flatMap((m) => {
           const a = getAttachment(m.id);
+          if (!a) gone.push(m.position);
           return a ? [{ type: "image" as const, data: a.data.toString("base64"), mimeType: a.mime }] : [];
         });
         return {
@@ -395,7 +398,8 @@ const handler = createMcpHandler(
                 {
                   taskId: task_id,
                   total: metas.length,
-                  shown: page.map((m) => ({ position: m.position, width: m.width, height: m.height })),
+                  shown: page.filter((m) => !gone.includes(m.position)).map((m) => ({ position: m.position, width: m.width, height: m.height })),
+                  ...(gone.length ? { gone, goneNote: "この番号の写真は、中身がもう残っていません。人間に、もう一度添えてもらってください" } : {}),
                   ...(rest.length ? { next: rest[0].position, note: `残り ${rest.length}枚は from=${rest[0].position} で読む` } : {}),
                 },
                 null,
@@ -411,13 +415,13 @@ const handler = createMcpHandler(
     server.registerTool(
       "get_files",
       {
-        description: `タスクに添えられたファイル(PDF・文字・zip・動画・音声・Word・Excel・PowerPoint。#1794)を読む。人間がコメント・依頼・返信・質問の答えに添えるか、秘書の窓のファイルをタスクに写すと、文の末尾に「📎 ファイル N個を添えました(get_files で from=M から読む)」と出る。\nfrom を渡さなければ、名前・種類・大きさの一覧を返す。from を渡すと、その番号のファイルを1つ読む。続きの番号も1つずつ読む。\n- 文字: ${TEXT_PAGE.toLocaleString()}字ずつ返すので、続きは char に次の字の位置を渡す。長いログや表を手元の道具で調べる時は whole: true で全部を一度に受け取る(Claude Code は、長い結果をファイルに保存して場所を返す)\n- PDF: そのまま返す(Claude Code は保存して場所を返すので、Read で開く)\n- 動画: 場面の絵を時刻つきで返す。動画そのものは part で受け取る\n- zip: 中の名前と大きさの一覧を返す\n- zip・音声・Word・Excel・PowerPoint と、動画そのもの: ${mb(AI_PIECE)}ずつの切れに分けて渡す。part=1 から順に受け取り、保存された場所のファイルを、番号の順に cat でつなぐ(1切れだけの物は、from だけで渡る)。つないだ大きさが bytes と同じかを確かめてから開く\n${FILE_RULES}。写真は get_attachments で読む`,
+        description: `タスクに添えられたファイル(PDF・文字・zip・動画・音声・Word・Excel・PowerPoint。#1794)を読む。人間がコメント・依頼・返信・質問の答えに添えるか、秘書の窓のファイルをタスクに写すと、文の末尾に「📎 ファイル N個を添えました(get_files で from=M から読む)」と出る。\nfrom を渡さなければ、名前・種類・大きさの一覧を返す。from を渡すと、その番号のファイルを1つ読む。続きの番号も1つずつ読む。\n- 文字: ${TEXT_PAGE.toLocaleString()}字ずつ返すので、続きは char に次の字の位置を渡す。長いログや表を手元の道具で調べる時は whole: true で全部を一度に受け取る(Claude Code は、長い結果をファイルに保存して場所を返す)\n- PDF: そのまま返す(Claude Code は保存して場所を返すので、Read で開く)\n- 動画: 場面の絵を時刻つきで返す。動画そのものは part で受け取る\n- zip: 中の名前と大きさの一覧を返す\n- zip・音声・Word・Excel・PowerPoint・大きい PDF と文字(PDF は ${mb(INLINE_MAX.pdf)}、文字は ${mb(INLINE_MAX.text)} を超える物)と、動画そのもの: ${mb(AI_PIECE)}ずつの切れに分けて渡す。part=1 から順に受け取り、保存された場所のファイルを、番号の順に cat でつなぐ(1切れだけの物は、from だけで渡る)。つないだ大きさが bytes と同じかを確かめてから開く\n${FILE_RULES}。写真は get_attachments で読む`,
         inputSchema: {
           task_id: z.string(),
           from: z.number().int().min(1).optional().describe("何番のファイルを読むか。省くと一覧"),
           char: z.number().int().min(0).optional().describe("文字のファイルの、何字目から読むか(既定 0)"),
           whole: z.boolean().optional().describe("文字のファイルを、区切らずに全部返す"),
-          part: z.number().int().min(1).optional().describe("動画・zip・音声・Office の、何切れ目を受け取るか(1から)"),
+          part: z.number().int().min(1).optional().describe("動画・zip・音声・Office・大きい PDF と文字の、何切れ目を受け取るか(1から)"),
         },
       },
       async ({ task_id, from, char, whole, part }) => {
@@ -431,7 +435,7 @@ const handler = createMcpHandler(
         track("attachment", { actor: currentActor(), detail: `file ${f.id}` });
         const next = files.find((x) => x.position > from);
         const head = { taskId: task_id, ...row(meta), rule: FILE_RULES, ...(next ? { nextFile: next.position } : {}) };
-        if (isBig(f.kind)) return bigFileContent(f, head, part);
+        if (f.onDisk) return bigFileContent(f, head, part);
         if (f.kind === "pdf") {
           const uri = `todo-file:///${f.id}/${encodeURIComponent(f.name)}`;
           return { content: [{ type: "text" as const, text: JSON.stringify(head, null, 2) }, { type: "resource" as const, resource: { uri, mimeType: "application/pdf", blob: f.data.toString("base64") } }] };

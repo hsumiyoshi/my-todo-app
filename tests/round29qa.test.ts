@@ -10,7 +10,7 @@ import { getDb } from "../lib/db";
 import { activityLog, tasks } from "../lib/schema";
 import { completeTask, createTask, getTask, listUnreviewed, logActivity, reviewTask, updateTask, ValidationError } from "../lib/tasks";
 import { releasedRecently } from "../lib/reminderJob";
-import { addAttachments, listAttachments, MAX_CAPTURE_IMAGES, MAX_IMAGE_BYTES, typedImages } from "../lib/attachments";
+import { addAttachments, listAttachments, MAX_IMAGE_BYTES, typedImages } from "../lib/attachments";
 import { addPerson, cleanPerson } from "../lib/lifeplan/store";
 import { adultYear, ageOn, placementOf } from "../lib/lifeplan/model";
 import { saveQuestions, setAnswer } from "../lib/lifeplan/review";
@@ -73,10 +73,7 @@ test("共有プールへ戻した知らせ: 戻した後に拾われて報告待
   assert.ok(!ids.includes(picked.id), "報告待ちは人間の番なので、戻した知らせに数えない");
 });
 
-test("写真: 1回8枚ちょうど・1枚 3,000,000バイトちょうどは受ける。9枚・1バイト超は断る", () => {
-  assert.equal(MAX_CAPTURE_IMAGES, 8);
-  assert.equal(typedImages(Array.from({ length: 8 }, () => ({ data: jpeg(10) }))).length, 8);
-  assert.throws(() => typedImages(Array.from({ length: 9 }, () => ({ data: jpeg(10) }))), /8枚まで/);
+test("写真: 1枚 3,000,000バイトちょうどは受ける。1バイト超は断る", () => {
   assert.equal(typedImages([{ data: jpeg(MAX_IMAGE_BYTES) }]).length, 1);
   assert.throws(() => typedImages([{ data: jpeg(MAX_IMAGE_BYTES + 1) }]), /大きすぎ/);
 });

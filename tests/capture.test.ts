@@ -14,7 +14,6 @@ import {
   captureTitle,
   createCapture,
   listAttachments,
-  MAX_CAPTURE_IMAGES,
   purgeCapturePhotos,
   sniffImage,
   addAttachments,
@@ -54,10 +53,9 @@ test("取り込み: 読むAIを選べる(開発AIも選べる。#241)。呼び�
   throwsWith(() => createCapture({ reader: "claude-code:nobody", images: [{ data: jpeg() }] }, "human"), /読むAIが見つかりません/);
 });
 
-test("取り込み: 写真が無い・多すぎる・画像でない物は断り、タスクを残さない", () => {
+test("取り込み: 写真が無い・画像でない物は断り、タスクを残さない", () => {
   const before = getDb().select().from(tasksT).all().length;
   throwsWith(() => createCapture({ images: [] }, "human"), /写真がありません/);
-  throwsWith(() => createCapture({ images: Array.from({ length: MAX_CAPTURE_IMAGES + 1 }, () => ({ data: jpeg() })) }, "human"), /8枚まで/);
   throwsWith(() => createCapture({ images: [{ data: jpeg() }, { data: Buffer.from("<html>not an image</html>") }] }, "human"), /2枚目は画像ではありません/);
   assert.equal(getDb().select().from(tasksT).all().length, before);
   assert.equal(sniffImage(Buffer.from("RIFF0000WEBPVP8 ")), "image/webp");

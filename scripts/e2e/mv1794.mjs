@@ -282,7 +282,7 @@ try {
       await sendBtn.click();
       const stop = p.locator(".question-notice", { hasText: "電波が切れました" });
       await stop.waitFor({ timeout: 30_000 }).catch(() => {});
-      check("pc 7 切れたままなら止まり、文と選んだ物が残る", /ファイルを 40% まで送った所で/.test(String(await stop.allTextContents())) && (await box.inputValue()) === "もう一度の資料" && (await picked.count()) === 1 && !(await sendBtn.isDisabled()), String(await stop.allTextContents()));
+      check("pc 7 切れたままなら止まり、文と選んだ物が残る", /40% まで送った所で/.test(String(await stop.allTextContents())) && (await box.inputValue()) === "もう一度の資料" && (await picked.count()) === 1 && !(await sendBtn.isDisabled()), String(await stop.allTextContents()));
       cut = 0;
       puts.length = 0;
       await sendBtn.click();
@@ -337,7 +337,7 @@ try {
     await ctx.close();
   }
 
-  // 9. 上限の動画(50MB)が、少しずつ届いて、欠けずに戻る
+  // 9. 長い動画(50MB)が、少しずつ届いて、欠けずに戻る
   const big = (await req("POST", "/api/tasks", { title: "MV1794 長い動画", status: "todo" })).json.task;
   const body = Buffer.concat([MP4, Buffer.alloc(50_000_000 - MP4.length, 3)]);
   const st = (await req("POST", "/api/files/uploads", { name: "長い.mp4", bytes: body.length })).json;

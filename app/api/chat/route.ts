@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApi } from "@/lib/auth";
-import { chatRefusal } from "@/lib/fileRules";
+import { ASK_AI_INSTEAD, chatRefusal, CHAT_PHOTOS } from "@/lib/fileRules";
 import { readPhotoForm } from "@/lib/photoForm";
 import { openSend } from "@/lib/sentOnce";
 import { ValidationError } from "@/lib/tasks";
@@ -46,8 +46,10 @@ export async function POST(req: NextRequest) {
     err instanceof ValidationError ? NextResponse.json({ error: err.message }, { status: 413 }) : NextResponse.json({ error: "添えた物を読めませんでした。送り直してください" }, { status: 400 })
   );
   if (photo instanceof NextResponse) return photo;
-  // 動画や zip は、画面が先に断る。先に送り終えた物(uploads)で届いても、受け取らない
-  const refusedBig = photo?.big.map((f) => chatRefusal(f.name, f.bytes)).find((r) => r);
+  // 動画や zip・多すぎる写真は、画面が先に断る。先に送り終えた物(uploads・photoUploads)で届いても、受け取らない
+  const refusedBig = photo?.photoUploads.length
+    ? `秘書の窓では、写真は1回に${CHAT_PHOTOS}枚までです`
+    : photo?.big.map((f) => chatRefusal(f.name, f.bytes) ?? `「${f.name}」は、秘書の窓に送れませんでした。${ASK_AI_INSTEAD}`)[0];
   if (refusedBig) return NextResponse.json({ error: refusedBig }, { status: 400 });
   const body = photo
     ? { text: String(photo.form.get("text") ?? ""), sendId: photo.form.get("sendId") }

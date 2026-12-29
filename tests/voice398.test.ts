@@ -2,6 +2,7 @@
 import "./setup";
 import { tempDir } from "./tmpdir";
 import { test } from "node:test";
+import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -320,7 +321,7 @@ test("F: バックアップには残す会話が入り、動いている台帳�
     d.addIdentity(identity);
     const plain = await d.decrypt(new Uint8Array(await r.arrayBuffer()));
     const file = path.join(tempDir("voice-backup-"), "b.db");
-    fs.writeFileSync(file, plain);
+    fs.writeFileSync(file, gunzipSync(plain));
     const out = new Database(file, { readonly: true });
     try {
       assert.deepEqual(out.prepare("SELECT text FROM voice_kept_segments").all(), [{ text: "残す会話の全文" }]);
