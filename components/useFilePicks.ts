@@ -30,7 +30,8 @@ export interface FilePicks {
   busy: boolean;
   add: (files: File[]) => void;
   remove: (key: string) => void;
-  clear: () => void;
+  /** slot を渡すと、その相手の分だけを外す */
+  clear: (slot?: string) => void;
   /** 大きい物を先に送る。done は、送れた割合(0〜1)。大きい物が無ければ、呼ばない */
   upload: (done: (ratio: number) => void) => Promise<void>;
   appendTo: (form: FormData) => void;
@@ -45,16 +46,22 @@ export function withExt(f: File): File {
 }
 
 let serial = 0;
+const NONE: FilePick[] = [];
 
-export function useFilePicks(chat = false): FilePicks {
+/** slot は、1つの欄で相手を切り替える画面(質問箱。#1811)が渡す。相手ごとに分けて持つ */
+export function useFilePicks(chat = false, slot = ""): FilePicks {
   const refuse = chat ? chatRefusal : refusal;
-  const [items, setItems] = useState<FilePick[]>([]);
-  const [error, setError] = useState("");
+  const [all, setAll] = useState<Record<string, FilePick[]>>({});
+  const items = all[slot] ?? NONE;
+  const [said, setSaid] = useState({ at: "", text: "" });
+  const error = said.at === slot ? said.text : "";
+  const setError = (text: string) => setSaid({ at: slot, text });
   // 送っている間に描き直しても、送りかけの所を見失わないように、並びは ref にも持つ
-  const now = useRef(items);
-  const change = (next: (prev: FilePick[]) => FilePick[]) => {
-    now.current = next(now.current);
-    setItems(now.current);
+  const now = useRef(all);
+  const mine = () => now.current[slot] ?? NONE;
+  const change = (next: (prev: FilePick[]) => FilePick[], at = slot) => {
+    now.current = { ...now.current, [at]: next(now.current[at] ?? NONE) };
+    setAll(now.current);
   };
   const add = (raw: File[]) => {
     const files = raw.map(withExt);
@@ -74,11 +81,11 @@ export function useFilePicks(chat = false): FilePicks {
     change((prev) => prev.filter((p) => p.key !== key));
     setError("");
   };
-  const clear = () => {
-    change(() => []);
-    setError("");
+  const clear = (at = slot) => {
+    change(() => NONE, at);
+    setSaid((prev) => (prev.at === at ? { at, text: "" } : prev));
   };
-  const big = () => now.current.filter((it) => it.job);
+  const big = () => mine().filter((it) => it.job);
   const upload = async (done: (ratio: number) => void) => {
     const list = big();
     if (!list.length) return;
@@ -88,7 +95,7 @@ export function useFilePicks(chat = false): FilePicks {
     for (const it of list) await uploadFile(it.file, it.job!, tell);
   };
   const appendTo = (form: FormData) => {
-    for (const it of now.current) if (!it.job) form.append("files", it.file, it.file.name);
+    for (const it of mine()) if (!it.job) form.append("files", it.file, it.file.name);
     const list = big();
     if (!list.length) return;
     form.append("uploads", JSON.stringify(list.map((it) => ({ id: it.job!.id, name: it.file.name, bytes: it.file.size, ...(it.scenes?.seconds !== undefined ? { seconds: it.scenes.seconds } : {}), ...(it.scenes?.shots.length ? { at: it.scenes.shots.map((s) => s.at) } : {}) }))));

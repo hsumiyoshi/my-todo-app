@@ -10,7 +10,7 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * 回答: { answer, fromDraft? } — 回答後、未回答が残っていなければタスクは自動でTodoへ。
- * 「ほかの答えを書く」で写真やファイルを添えると multipart で届く(#440・#1794)。answer と、lib/photoForm.ts の欄。
+ * 写真やファイルを添えると multipart で届く(#440・#1794・#1811)。answer・fromDraft と、lib/photoForm.ts の欄。
  * fromDraft は、クローンの下書き(#1261)の「この答えで送る」「直して送る」から送った時の、下書きの番号(直したかを数える)。
  * 下書きと違う答えにした時は、返事に differedDraft(下書きの番号)が付く(#1439。一言の訳は app/api/clone/drafts/[id]/reason)
  */
@@ -20,7 +20,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const photoForm = await readPhotoForm(req).catch(unreadable);
   if (photoForm instanceof NextResponse) return photoForm;
-  const body = photoForm ? { answer: String(photoForm.form.get("answer") ?? "") } : await req.json().catch(() => null);
+  const body = photoForm
+    ? { answer: String(photoForm.form.get("answer") ?? ""), fromDraft: Number(photoForm.form.get("fromDraft") ?? NaN) }
+    : await req.json().catch(() => null);
   const attached = sentCount(photoForm) > 0;
   // 写真やファイルだけの答えも受ける(文は知らせだけになる)
   if (!body?.answer && !attached) {
@@ -32,6 +34,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   return once(photoForm?.form.get("sendId"), async () => {
     // 回答が断られたら、添えた物も戻す
     let added: Attached | null = null;
+    // 選んだ物が秘書の案と同じかは、添えた物の知らせを付ける前の文で比べる(#1811。付けた後だと、同じ答えでも訳を聞いていた)
+    const words = attached ? String(body.answer ?? "") : undefined;
     try {
       if (attached) {
         const taskId = questionTaskId(Number(id));
@@ -41,8 +45,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         body.answer = withNote(String(body.answer ?? ""), added.note);
       }
       // 型は台帳で確かめる(String() で包むと、オブジェクトが "[object Object]" として回答になっていた)
-      const fromDraft = !photoForm && Number.isInteger(body.fromDraft) ? (body.fromDraft as number) : null;
-      const result = answerQuestion(Number(id), body.answer, actor, { fromDraft });
+      const fromDraft = Number.isInteger(body.fromDraft) ? (body.fromDraft as number) : null;
+      const result = answerQuestion(Number(id), body.answer, actor, { fromDraft, words });
       return NextResponse.json({ ...result, ...added?.counts });
     } catch (err) {
       added?.undo();

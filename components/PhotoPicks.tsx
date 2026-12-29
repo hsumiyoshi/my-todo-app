@@ -26,21 +26,29 @@ export interface PhotoPicks {
   error: string;
   add: (files: File[]) => Promise<void>;
   remove: (group: string) => void;
-  clear: () => void;
+  /** slot を渡すと、その相手の分だけを外す */
+  clear: (slot?: string) => void;
   /** 写真を form に足す(images と sizes) */
   appendTo: (form: FormData) => void;
   /** 欄の下に知らせを出す(貼り付けで画像を拾えなかった時。#871)。次に写真を足すと消える */
   warn: (message: string) => void;
 }
 
-export function usePhotoPicks(): PhotoPicks {
-  const [items, setItems] = useState<Pick[]>([]);
+const NONE: Pick[] = [];
+
+/** slot は、1つの欄で相手を切り替える画面(質問箱。#1811)が渡す。相手ごとに分けて持ち、縮めている間に切り替えても、選んだ時の相手に付く */
+export function usePhotoPicks(slot = ""): PhotoPicks {
+  const [all, setAll] = useState<Record<string, Pick[]>>({});
+  const items = all[slot] ?? NONE;
+  const setItems = (next: (prev: Pick[]) => Pick[], at = slot) => setAll((prev) => ({ ...prev, [at]: next(prev[at] ?? NONE) }));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
+  const [said, setSaid] = useState({ at: "", text: "" });
+  const error = said.at === slot ? said.text : "";
+  const setError = (text: string) => setSaid({ at: slot, text });
+  const allRef = useRef(all);
+  allRef.current = all;
   // 画面を離れたら、縮めた写真の URL を返す
-  useEffect(() => () => itemsRef.current.forEach((it) => URL.revokeObjectURL(it.url)), []);
+  useEffect(() => () => Object.values(allRef.current).forEach((list) => list.forEach((it) => URL.revokeObjectURL(it.url))), []);
 
   const add = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/") || f.type === "");
@@ -67,12 +75,13 @@ export function usePhotoPicks(): PhotoPicks {
       for (const it of prev) if (it.group === group) URL.revokeObjectURL(it.url);
       return prev.filter((p) => p.group !== group);
     });
-  const clear = () =>
+  const clear = (at = slot) => {
     setItems((prev) => {
       for (const it of prev) URL.revokeObjectURL(it.url);
-      setError("");
-      return [];
-    });
+      return NONE;
+    }, at);
+    setSaid((prev) => (prev.at === at ? { at, text: "" } : prev));
+  };
   const appendTo = (form: FormData) =>
     items.forEach((it, i) => {
       form.append("images", it.blob, `photo-${i + 1}.jpg`);

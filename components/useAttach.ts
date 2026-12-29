@@ -47,7 +47,8 @@ export interface Attach {
    * 書きかけを消すのは sent の中でする。留めを外した後に消すと、開き直した画面が、消す前の文を読み直して残す
    */
   send: (url: string, fields: Record<string, string>, sent: (data: Record<string, unknown>) => void, button?: string) => Promise<boolean>;
-  clear: () => void;
+  /** slot を渡すと、その相手の分だけを外す */
+  clear: (slot?: string) => void;
   /** 送りを自分で組む画面(秘書の窓)が使う、送っている間の留め */
   hold: (on: boolean) => void;
   /** 添えた物のしるし(同じ物を送り直したかを見る) */
@@ -69,15 +70,20 @@ export interface AttachOptions {
   onSentElsewhere?: () => void;
   /** 秘書の窓。PDF と文字のファイルだけを受け取る */
   chat?: boolean;
+  /** 1つの欄で相手を切り替える画面(質問箱。#1811)が渡す、今の相手。添えた物と訳を、相手ごとに分けて持つ */
+  slot?: string;
 }
 
 export function useAttach(key: string, o: AttachOptions): Attach {
-  const picks = usePhotoPicks();
-  const files = useFilePicks(o.chat);
+  const slot = o.slot ?? "";
+  const picks = usePhotoPicks(slot);
+  const files = useFilePicks(o.chat, slot);
   const sending = useSending(key);
   const locked = sending !== null;
   const [mine, setMine] = useState(false);
-  const [error, setError] = useState("");
+  const [said, setSaid] = useState({ at: "", text: "" });
+  const error = said.at === slot ? said.text : "";
+  const setError = (text: string) => setSaid({ at: slot, text });
   const [dropping, setDropping] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -134,10 +140,10 @@ export function useAttach(key: string, o: AttachOptions): Attach {
   };
 
   const words = () => [picks.count ? `写真 ${picks.count}枚` : "", files.items.length ? `ファイル ${files.items.length}個` : ""].filter(Boolean).join("・");
-  const clear = () => {
-    picks.clear();
-    files.clear();
-    setError("");
+  const clear = (at = slot) => {
+    picks.clear(at);
+    files.clear(at);
+    setSaid((prev) => (prev.at === at ? { at, text: "" } : prev));
   };
   const sig = () => JSON.stringify([picks.items.map((it) => `${it.name}/${it.part}/${it.blob.size}`), files.items.map((it) => fileSig(it.file))]);
   const busy = (on: boolean) => {
@@ -233,8 +239,9 @@ export function useAttach(key: string, o: AttachOptions): Attach {
 export const sendingLabel = (s: Sending | null): string => (s?.checking ? "確かめています…" : s?.ratio == null ? "送信中…" : `送信中… ${s.ratio}%`);
 
 /** 書く欄を外して落とすと、ブラウザがそのファイルを開き、書きかけの画面が消える。欄の外では何もしない */
-export function useDropGuard(): void {
+export function useDropGuard(on = true): void {
   useEffect(() => {
+    if (!on) return;
     const guard = (e: DragEvent) => {
       if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
       e.preventDefault();
@@ -246,5 +253,5 @@ export function useDropGuard(): void {
       window.removeEventListener("dragover", guard);
       window.removeEventListener("drop", guard);
     };
-  }, []);
+  }, [on]);
 }

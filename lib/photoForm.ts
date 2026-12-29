@@ -17,6 +17,8 @@ export async function readPhotoForm(req: NextRequest): Promise<{ form: FormData;
   if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) return null;
   if (Number(req.headers.get("content-length") ?? 0) > MAX_FORM_BYTES) throw new ValidationError("送る物が大きすぎます。いくつかに分けて送ってください");
   const form = await req.formData();
+  // multipart で送ると、ブラウザが文の改行を CRLF に替える。JSON の送りと同じ LF に戻す(#1811。選択肢を選んだ答えの見分けが、1行目の終わりで外れた)
+  for (const [key, v] of [...form.entries()]) if (typeof v === "string" && v.includes("\r\n")) form.set(key, v.replace(/\r\n/g, "\n"));
   const pick = (key: string) => form.getAll(key).filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f);
   const sizes = form.getAll("sizes").map((s) => String(s).split("x").map(Number));
   const images = await Promise.all(

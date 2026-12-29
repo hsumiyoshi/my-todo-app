@@ -411,7 +411,7 @@ export function answerQuestion(
   answer: string,
   actor: Actor,
   /** クローンの下書き(#1261)の「この答えで送る」「直して送る」から送った時の、下書きの番号。直したかを数えるため */
-  opts: { fromDraft?: number | null } = {}
+  opts: { fromDraft?: number | null; words?: string } = {}
 ): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number; differedDraft?: number } {
   assertText(answer, "answer", 20_000);
   // 質問は「人間の判断」を求めるもの。AIの自己回答でループを閉じさせない
@@ -428,7 +428,7 @@ export function answerQuestion(
   const body = `💬 回答: ${answer.trim()}\n(質問: ${quoted})`;
   assertText(body, "answer", RECORD_MAX);
 
-  return db.transaction(() => answerInTransaction(row, answer, body, actor, opts.fromDraft ?? null));
+  return db.transaction(() => answerInTransaction(row, answer, body, actor, opts.fromDraft ?? null, opts.words));
 }
 
 /** 回答の書き込み(質問・履歴・タスクの状態)。途中で失敗したら全部書かない */
@@ -437,7 +437,9 @@ function answerInTransaction(
   answer: string,
   body: string,
   actor: Actor,
-  fromDraft: number | null
+  fromDraft: number | null,
+  /** 添えた物の知らせを付ける前の文。秘書の案とは、こちらで比べる(#1811) */
+  words = answer
 ): { question: ApiQuestion; task: Task | null; withdrawnOthers?: number; differedDraft?: number } {
   const db = getDb();
   const questionId = row.id;
@@ -448,7 +450,7 @@ function answerInTransaction(
     .run();
   // クローンの下書き(#1261)を閉じる(そのまま・直した・ほかの答え・クローンが答えた)。どの道で答えても、ここを通る。
   // 下書きと違う答えなら、その番号を返す(画面が一言の訳の欄を出す。#1439)
-  const differedDraft = resolveQuestionDraft(questionId, answer, actor, fromDraft, answeredAt);
+  const differedDraft = resolveQuestionDraft(questionId, words.trim() ? words : answer, actor, fromDraft, answeredAt);
 
   // 履歴にも回答を残す(コメントとして)
   addComment(row.taskId, body, actor, "answer");
