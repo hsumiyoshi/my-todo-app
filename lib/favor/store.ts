@@ -10,8 +10,10 @@ import { sql } from "drizzle-orm";
 import { addAttachments, typedImages, type CaptureImage } from "../attachments";
 import { favorMonthlyCap, monthStart, spendSince } from "../chat/cost";
 import { chatSetting, putChatSetting } from "../chat/settings";
+import { hasSecret } from "../clone/chiefRules";
 import { getDb } from "../db";
 import { nightHold } from "../night";
+import { assertRoom } from "../room";
 import { safeEqual } from "../auth";
 import { addComment, createTask, getTask, ValidationError, type Task } from "../tasks";
 import { FAVOR_KEEP_DAYS, FAVOR_TEXT_MAX, MARK_WAIT_MIN, MARKS, type Favor, type FavorBox, type FavorIntake, type FavorItem, type IsAsk } from "./model";
@@ -53,19 +55,27 @@ export type Via = "phone" | "page";
 /** 同じ物をもう一度渡されても、足さない間(ミリ秒)。返事が届かずに押し直した時に、2つ並ばないように */
 const SAME_MS = 10 * 60_000;
 
-/** 渡された物を残す。target は、足す先の札(「一言足す」)。戻り値は、新しく残した物の番号(同じ物がもう有れば、空) */
+/**
+ * 渡された物を残す。target は、足す先の札(「一言足す」)。戻り値は、新しく残した物の番号(同じ物がもう有れば、空)。
+ * 整えられずに文のまま残っている物を、もう一度渡された時は、その札を読み直す(渡し直しが、何も起こさずに終わらないように)
+ */
 export function addItems(input: { text?: unknown; images?: CaptureImage[]; via: Via; target?: number }, now = new Date()): number[] {
   const text = typeof input.text === "string" ? input.text.replace(/\r\n?/g, "\n").trim() : "";
   const images = typedImages(input.images ?? []);
   if (!text && images.length === 0) throw new ValidationError("渡す文か写真がありません");
   if (text.length > FAVOR_TEXT_MAX) throw new ValidationError(`長すぎます(${FAVOR_TEXT_MAX}字まで)`);
   if (input.target !== undefined && !openFavor(input.target)) throw new ValidationError("この頼み事は、もう片付いています");
+  if (images.length) assertRoom(images.reduce((n, img) => n + img.data.length, 0));
   const db = getDb();
   const at = now.toISOString();
   const target = input.target ?? null;
   const since = new Date(now.getTime() - SAME_MS).toISOString();
-  const had = (body: string, data: Buffer | null) =>
-    !!db.get(sql`SELECT id FROM favor_items WHERE at >= ${since} AND text = ${body} AND data IS ${data} AND target IS ${target} LIMIT 1`);
+  const had = (body: string, data: Buffer | null): boolean => {
+    const same = db.get<{ id: number } | undefined>(sql`SELECT id FROM favor_items WHERE at >= ${since} AND text = ${body} AND data IS ${data} AND target IS ${target} LIMIT 1`);
+    if (!same) return false;
+    for (const f of db.all<{ id: number }>(sql`SELECT f.id FROM favors f JOIN favor_links l ON l.favor_id = f.id WHERE l.item_id = ${same.id} AND f.state = 'open' AND f.plain IS NOT NULL`)) redoFavor(f.id);
+    return true;
+  };
   return db.transaction(() => {
     const ids: number[] = [];
     if (text && !had(text, null)) ids.push(db.get<{ id: number }>(sql`INSERT INTO favor_items (at, text, via, target) VALUES (${at}, ${text}, ${input.via}, ${target}) RETURNING id`)!.id);
@@ -74,6 +84,9 @@ export function addItems(input: { text?: unknown; images?: CaptureImage[]; via: 
   });
 }
 
+/** 同じ印をもう一度押されても、足さない間(ミリ秒)。返事が届かずに押し直した時に、2つ並ばないように */
+const SAME_MARK_MS = 60_000;
+
 /** 「頼まれた」とだけ残す。中身は、少し後に聞く。夜の0時〜朝7時に当たる時は、朝に聞く */
 export function addMark(raw: unknown, now = new Date()): number {
   const mark = typeof raw === "string" ? MARKS.find((m) => m === raw.trim()) : undefined;
@@ -81,6 +94,8 @@ export function addMark(raw: unknown, now = new Date()): number {
   const due = now.getTime() + MARK_WAIT_MIN * 60_000;
   const at = now.toISOString();
   const remind = new Date(nightHold(due)?.untilMs ?? due).toISOString();
+  const again = getDb().get<{ id: number } | undefined>(sql`SELECT id FROM favors WHERE state = 'open' AND mark = ${mark} AND remind_at IS NOT NULL AND created_at > ${new Date(now.getTime() - SAME_MARK_MS).toISOString()} LIMIT 1`);
+  if (again) return again.id;
   return getDb().get<{ id: number }>(
     sql`INSERT INTO favors (mark, is_ask, what, remind_at, created_at, updated_at) VALUES (${mark}, 'yes', ${`頼まれた事(${mark})`}, ${remind}, ${at}, ${at}) RETURNING id`
   )!.id;
@@ -102,6 +117,8 @@ interface FavorRow {
   like_task: string | null;
   task_id: string | null;
   remind_at: string | null;
+  redo: number;
+  tries: number;
   created_at: string;
   updated_at: string;
 }
@@ -112,16 +129,31 @@ export interface RawItem {
   mime: string | null;
   via: Via;
   target: number | null;
+  /** Claude に読ませ始めた回数 */
+  tries: number;
 }
 
 export const openFavor = (id: number): FavorRow | null => getDb().get<FavorRow | undefined>(sql`SELECT * FROM favors WHERE id = ${id} AND state = 'open'`) ?? null;
 
 export function itemsOf(favorId: number): RawItem[] {
-  return getDb().all<RawItem>(sql`SELECT i.id, i.at, i.text, i.mime, i.via, i.target FROM favor_items i JOIN favor_links l ON l.item_id = i.id WHERE l.favor_id = ${favorId} ORDER BY i.id`);
+  return getDb().all<RawItem>(sql`SELECT i.id, i.at, i.text, i.mime, i.via, i.target, i.tries FROM favor_items i JOIN favor_links l ON l.item_id = i.id WHERE l.favor_id = ${favorId} ORDER BY i.id`);
+}
+/** 札の物の全部。「一言足す」の直後で、まだ読んでいない物も入れる(片付ける時に、足した文が消えないように) */
+const allOf = (id: number): RawItem[] => [...itemsOf(id), ...waitingItems().filter((i) => i.target === id)];
+/** 同じ文から出来た、ほかの札の用事(タスクにした物も)。1枚だけを読み直す時に、ほかの札の用事を入れないために渡す */
+export const siblingWhats = (id: number): string[] =>
+  getDb()
+    .all<{ what: string }>(sql`SELECT DISTINCT f.what FROM favors f JOIN favor_links l ON l.favor_id = f.id WHERE f.id <> ${id} AND l.item_id IN (SELECT item_id FROM favor_links WHERE favor_id = ${id})`)
+    .map((r) => r.what);
+/** Claude に読ませ始めた印。読ませる前に書く */
+export function countTry(itemIds: number[], favorId?: number): void {
+  const db = getDb();
+  for (const id of itemIds) db.run(sql`UPDATE favor_items SET tries = tries + 1 WHERE id = ${id}`);
+  if (favorId !== undefined) db.run(sql`UPDATE favors SET tries = tries + 1 WHERE id = ${favorId}`);
 }
 /** まだ整えていない物(古い順) */
 export function waitingItems(): RawItem[] {
-  return getDb().all<RawItem>(sql`SELECT id, at, text, mime, via, target FROM favor_items WHERE sorted_at IS NULL ORDER BY id`);
+  return getDb().all<RawItem>(sql`SELECT id, at, text, mime, via, target, tries FROM favor_items WHERE sorted_at IS NULL ORDER BY id`);
 }
 export function itemPhoto(id: number): { mime: string; data: Buffer } | null {
   const r = getDb().get<{ mime: string; data: Uint8Array } | undefined>(sql`SELECT mime, data FROM favor_items WHERE id = ${id} AND data IS NOT NULL`);
@@ -134,6 +166,7 @@ const taskRef = (id: string | null): Favor["task"] => {
 };
 function toFavor(r: FavorRow): Favor {
   const like = r.state === "open" ? getTask(r.like_task ?? "") : null;
+  const items = r.state === "open" ? itemsOf(r.id) : [];
   return {
     id: r.id,
     state: r.state,
@@ -145,11 +178,12 @@ function toFavor(r: FavorRow): Favor {
     lack: JSON.parse(r.lack) as string[],
     say: r.say,
     plain: r.plain,
+    secret: items.some((i) => hasSecret(i.text)),
     like: like && !["done", "archived"].includes(like.status) ? taskRef(like.id) : null,
     task: taskRef(r.task_id),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
-    items: itemsOf(r.id).map((i): FavorItem => ({ id: i.id, at: i.at, text: i.text, photo: !!i.mime })),
+    items: items.map((i): FavorItem => ({ id: i.id, at: i.at, text: i.text, photo: !!i.mime })),
   };
 }
 
@@ -208,22 +242,29 @@ export function insertFavor(f: FavorFields, itemIds: number[], now: Date): numbe
 export function rewriteFavor(id: number, f: FavorFields, itemIds: number[], now: Date): void {
   getDb().run(
     sql`UPDATE favors SET is_ask = ${f.isAsk}, what = ${f.what}, due = ${f.due}, when_text = ${f.when}, lack = ${JSON.stringify(f.lack)}, say = ${f.say},
-      plain = ${f.plain}, like_task = ${f.likeTask}, remind_at = NULL, updated_at = ${now.toISOString()} WHERE id = ${id}`
+      plain = ${f.plain}, like_task = ${f.likeTask}, remind_at = NULL, tries = 0, updated_at = ${now.toISOString()} WHERE id = ${id}`
   );
   link(id, itemIds);
 }
 /** 物をつなぐだけ(整えられなかった時に、足した文を失わない) */
 export function appendRaw(id: number, itemIds: number[], plain: string, now: Date): void {
-  getDb().run(sql`UPDATE favors SET plain = ${plain}, remind_at = NULL, updated_at = ${now.toISOString()} WHERE id = ${id}`);
+  getDb().run(sql`UPDATE favors SET plain = ${plain}, remind_at = NULL, tries = 0, updated_at = ${now.toISOString()} WHERE id = ${id}`);
   link(id, itemIds);
 }
 export function markSorted(itemIds: number[], now: Date): void {
   for (const id of itemIds) getDb().run(sql`UPDATE favor_items SET sorted_at = ${now.toISOString()} WHERE id = ${id}`);
 }
 
-/** どの札にもつながっていない、整え終えた物を消す */
+/** 足す先の札が片付いていた物を、足す先の無い物に戻す(次の回で、ふつうに読む) */
+export function freeItems(favorId: number): void {
+  getDb().run(sql`UPDATE favor_items SET target = NULL WHERE target = ${favorId} AND sorted_at IS NULL`);
+}
+
+/** 開いている札につながっていない、整え終えた物を消す。タスクにした札のつながりは、同じ文の札が残っている間だけ持つ(siblingWhats) */
 function dropLoose(): void {
-  getDb().run(sql`DELETE FROM favor_items WHERE sorted_at IS NOT NULL AND id NOT IN (SELECT item_id FROM favor_links)`);
+  const db = getDb();
+  db.run(sql`DELETE FROM favor_items WHERE sorted_at IS NOT NULL AND id NOT IN (SELECT l.item_id FROM favor_links l JOIN favors f ON f.id = l.favor_id WHERE f.state = 'open')`);
+  db.run(sql`DELETE FROM favor_links WHERE item_id NOT IN (SELECT id FROM favor_items)`);
 }
 function mustOpen(id: number): FavorRow {
   const r = openFavor(id);
@@ -252,6 +293,8 @@ export function splitFavor(id: number, itemId: number, now = new Date()): void {
   db.transaction(() => {
     db.run(sql`DELETE FROM favor_links WHERE favor_id = ${id} AND item_id = ${itemId}`);
     const alone = insertFavor(rawFields(items.filter((i) => i.id === itemId), null), [itemId], now);
+    // 元の札の題名には、外した物の用事が入っている。読み直すまでは、残った文を題名にする
+    db.run(sql`UPDATE favors SET what = ${rawFields(items.filter((i) => i.id !== itemId), null).what} WHERE id = ${id}`);
     redoFavor(alone);
     redoFavor(id);
   });
@@ -264,7 +307,12 @@ export function mergeFavor(id: number, into: number): void {
   if (id === into) throw new ValidationError("同じ頼み事です");
   const db = getDb();
   db.transaction(() => {
-    link(into, itemsOf(id).map((i) => i.id));
+    const moved = itemsOf(id).map((i) => i.id);
+    // 読み直すまでの題名にも、両方の用事を入れる(読み直せなかった時に、片方が見えなくならないように)
+    if (moved.length && itemsOf(into).length && from.what !== to.what) db.run(sql`UPDATE favors SET what = ${`${to.what}、${from.what}`} WHERE id = ${into}`);
+    link(into, moved);
+    // まだ読んでいない物も、移した先に足す
+    db.run(sql`UPDATE favor_items SET target = ${into} WHERE target = ${id} AND sorted_at IS NULL`);
     if (from.mark && !to.mark) db.run(sql`UPDATE favors SET mark = ${from.mark} WHERE id = ${into}`);
     db.run(sql`DELETE FROM favors WHERE id = ${id}`);
     db.run(sql`DELETE FROM favor_links WHERE favor_id = ${id}`);
@@ -276,14 +324,15 @@ export function mergeFavor(id: number, into: number): void {
 export function redoFavor(id: number): void {
   mustOpen(id);
   if (itemsOf(id).length === 0) return;
-  getDb().run(sql`UPDATE favors SET redo = 1 WHERE id = ${id}`);
+  getDb().run(sql`UPDATE favors SET redo = redo + 1 WHERE id = ${id}`);
 }
-export const redoIds = (): number[] => getDb().all<{ id: number }>(sql`SELECT id FROM favors WHERE state = 'open' AND redo = 1 ORDER BY id`).map((r) => r.id);
-export const clearRedo = (id: number): void => void getDb().run(sql`UPDATE favors SET redo = 0 WHERE id = ${id}`);
+export const redoIds = (): number[] => getDb().all<{ id: number }>(sql`SELECT id FROM favors WHERE state = 'open' AND redo > 0 ORDER BY id`).map((r) => r.id);
+/** 読み直した印を外す。読んでいる間にまた頼まれていたら(数が増えていたら)、外さない */
+export const clearRedo = (id: number, seen: number): void => void getDb().run(sql`UPDATE favors SET redo = 0 WHERE id = ${id} AND redo = ${seen}`);
 
-/** 整えずに、文のまま札にする時の中身 */
+/** 整えずに、文のまま札にする時の中身。題名は通知とホームに出るので、秘密らしき物のある文は写さない */
 export function rawFields(items: Pick<RawItem, "text">[], plain: string | null): FavorFields {
-  const first = items.map((i) => i.text.split("\n")[0].trim()).find(Boolean) ?? "写真の頼み事";
+  const first = items.some((i) => hasSecret(i.text)) ? "パスワードか番号らしき物のある頼み事" : (items.map((i) => i.text.split("\n")[0].trim()).find(Boolean) ?? "写真の頼み事");
   return { isAsk: "unsure", what: first.length > 60 ? `${first.slice(0, 59)}…` : first, due: null, when: "", lack: [], say: "", plain, likeTask: null };
 }
 
@@ -308,18 +357,18 @@ const photosOf = (items: RawItem[]): CaptureImage[] => items.flatMap((i) => (i.m
 function settle(id: number, taskId: string, now: Date): void {
   const db = getDb();
   db.run(sql`UPDATE favors SET state = 'tasked', task_id = ${taskId}, remind_at = NULL, redo = 0, updated_at = ${now.toISOString()} WHERE id = ${id}`);
-  db.run(sql`DELETE FROM favor_links WHERE favor_id = ${id}`);
+  db.run(sql`DELETE FROM favor_items WHERE target = ${id} AND sorted_at IS NULL`);
   dropLoose();
 }
 
 /** タスクにする。期日・確認する事・返す一言・元の文・写真を写す */
 export function favorToTask(id: number, now = new Date()): Task {
   const f = mustOpen(id);
-  const items = itemsOf(id);
+  const items = allOf(id);
   const lack = JSON.parse(f.lack) as string[];
   const description = [
     `人から受けた頼み事(${hm(f.created_at)})`,
-    f.when_text && !f.due ? `いつまで: ${f.when_text}` : "",
+    f.when_text ? `いつまで: ${f.when_text}` : "",
     lack.length ? `確認する事:\n${lack.map((l) => `- ${l}`).join("\n")}` : "",
     f.say ? `返す一言(案):\n${quote(f.say)}` : "",
     origin(items),
@@ -340,7 +389,7 @@ export function favorToLikeTask(id: number, now = new Date()): Task {
   const f = mustOpen(id);
   const like = f.like_task ? getTask(f.like_task) : null;
   if (!like || ["done", "archived"].includes(like.status)) throw new ValidationError("足す先のタスクが、もう開いていません");
-  const items = itemsOf(id);
+  const items = allOf(id);
   return getDb().transaction(() => {
     const photos = photosOf(items);
     if (photos.length) addAttachments(like.id, photos, "human");

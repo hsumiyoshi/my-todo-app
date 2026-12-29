@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sniffImage, type CaptureImage } from "@/lib/attachments";
-import { addItems, addMark, favorKeyMatches, MARK_WAIT_MIN, noteFavorOk, noteFavorRefused } from "@/lib/favor/store";
+import { addItems, addMark, favorKeyMatches, MARK_WAIT_MIN, noteFavorOk, noteFavorRefused, redoIds } from "@/lib/favor/store";
 import { favorSoon } from "@/lib/favor/soon";
 import { ValidationError } from "@/lib/tasks";
 
@@ -84,9 +84,9 @@ export async function POST(req: NextRequest) {
     if (given.mark) addMark(given.mark);
     const fresh = given.text || given.images.length || !given.mark ? addItems({ text: given.text, images: given.images, via: "phone" }) : [];
     noteFavorOk();
-    favorSoon("phone");
+    favorSoon();
     if (given.mark) return say(`残しました。${MARK_WAIT_MIN}分ほど後に、中身を聞きます`);
-    return say(fresh.length ? "渡しました" : "同じ物を、もう受け取っています");
+    return say(fresh.length ? "渡しました" : redoIds().length ? "同じ物を、もう受け取っています。秘書が読み直します" : "同じ物を、もう受け取っています");
   } catch (e) {
     if (e instanceof ValidationError) return refuse(400, e.message);
     noteFavorRefused("受け口の失敗");

@@ -147,8 +147,8 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   // Omi の開発者API から、届いていない会話と全文を取り込む(#1131 の B)。失敗しても、ほかの仕事は続ける
   const omi = await syncOmi().catch(() => undefined);
 
-  // 頼み事(#1826)。眠っていた間に残った物を整え、印の中身を聞き、古い物を消す。失敗しても、ほかの仕事は続ける
-  await favorHourly().catch((e) => console.error("favor: hourly failed", e instanceof Error ? e.message : e));
+  // 頼み事(#1826)。眠っていた間に残った物を整え、印の中身を聞き、古い物を消す。Claude を待つので、後ろで動かす(朝のまとめと通知を遅らせない)
+  void favorHourly().catch((e) => console.error("favor: hourly failed", e instanceof Error ? e.message : e));
 
   const today = todayStr();
   const hour = new Date().getHours();

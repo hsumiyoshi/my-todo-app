@@ -21,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     else if (b.action === "merge") mergeFavor(n, idOf(b.into));
     else if (b.action === "redo") redoFavor(n);
     else throw new ValidationError("その操作はありません");
-    favorSoon("page");
+    favorSoon();
     return favorBox();
   });
 }

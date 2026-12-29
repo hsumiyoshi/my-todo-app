@@ -22,7 +22,7 @@ const timeOf = (iso: string) => {
 };
 const dayOf = (ymd: string) => new Date(`${ymd}T00:00:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short" });
 
-type Act = (url: string, body: unknown) => Promise<(FavorBox & { task?: { id: string; seq: number | null; title: string } }) | null>;
+type Act = (url: string, body: unknown) => Promise<(FavorBox & { task?: { id: string; seq: number | null; title: string }; same?: boolean }) | null>;
 
 async function copy(text: string, what: string) {
   if (await copyText(text)) showToast({ text: `${what}をコピーしました` });
@@ -35,16 +35,23 @@ function Give({ act, onBox }: { act: Act; onBox: (b: FavorBox) => void }) {
   const picks = usePhotoPicks("", true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [same, setSame] = useState(false);
   const send = async () => {
     setBusy(true);
     setError("");
+    setSame(false);
     const form = new FormData();
     form.set("text", text);
     picks.appendTo(form);
     try {
-      onBox((await postPhotos("/api/favors", form)) as unknown as FavorBox);
-      setText("");
-      picks.clear();
+      const box = (await postPhotos("/api/favors", form)) as unknown as FavorBox & { same?: boolean };
+      onBox(box);
+      // もう受け取っている物は、書いた文を残す(別の人からの同じ文なら、書き足して渡せるように)
+      setSame(!!box.same);
+      if (!box.same) {
+        setText("");
+        picks.clear();
+      }
     } catch (e) {
       setError(e instanceof SendRefused ? e.message : "渡せませんでした。電波を確かめて、もう一度押してください");
     }
@@ -60,11 +67,16 @@ function Give({ act, onBox }: { act: Act; onBox: (b: FavorBox) => void }) {
       <label className="favor-label" htmlFor="favor-text">
         頼まれた文を貼るか、聞いた事を一言で書く
       </label>
-      <textarea id="favor-text" rows={3} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} onPaste={(e) => pastePhotos(e, picks)} placeholder="1通ずつでも、続けて何通でも渡せます" />
+      <textarea id="favor-text" rows={3} value={text} disabled={busy} onChange={(e) => (setSame(false), setText(e.target.value))} onPaste={(e) => pastePhotos(e, picks)} placeholder="1通ずつでも、続けて何通でも渡せます" />
       <PhotoThumbs picks={picks} locked={busy} />
       {error && (
         <p className="favor-error" role="alert">
           {error}
+        </p>
+      )}
+      {same && (
+        <p className="favor-note" role="status">
+          同じ物を、さっき受け取っています。別の頼みなら、だれの事かを書き足して渡してください
         </p>
       )}
       <div className="favor-row">
@@ -174,6 +186,7 @@ function Card({ f, others, act, focus }: { f: Favor; others: Favor[]; act: Act; 
   const url = `/api/favors/${f.id}`;
   const run = async (action: "task" | "like" | "drop") => {
     if (action === "drop" && !window.confirm(`「${f.what}」を消しますか。元の文も消えます`)) return;
+    if (action !== "drop" && f.secret && !window.confirm("元の文に、パスワードか番号らしき物があります。タスクに写すと、ほかの AI も読めます。このまま写しますか")) return;
     setBusy(true);
     const r = await act(url, { action });
     setBusy(false);
@@ -191,7 +204,19 @@ function Card({ f, others, act, focus }: { f: Favor; others: Favor[]; act: Act; 
       </div>
       <h2 className="favor-what">{f.what}</h2>
       {empty && <p className="favor-note">中身はまだありません。一言足すと、秘書が整えます</p>}
-      {f.plain && <p className="favor-note">{f.plain}</p>}
+      {f.plain && (
+        <p className="favor-note">
+          {f.plain}
+          {!f.secret && (
+            <>
+              {" "}
+              <button type="button" className="link-btn" disabled={busy} onClick={() => void act(url, { action: "redo" })}>
+                もう一度読んでもらう
+              </button>
+            </>
+          )}
+        </p>
+      )}
       <dl className="favor-facts">
         {(f.when || f.due) && (
           <div>
@@ -291,13 +316,22 @@ function Phone() {
           </button>
         </div>
       ))}
-      <h3>「秘書に渡す」の作り方</h3>
+      <h3>「秘書に渡す」の作り方(文を渡す)</h3>
       <ol>
         <li>新しいショートカットを作り、名前を「秘書に渡す」にする</li>
-        <li>詳細(ⓘ)で「共有シートに表示」を入れる。入力がない場合は「クリップボードを取得」にする</li>
+        <li>詳細(ⓘ)で「共有シートに表示」を入れる。受け取る種類は「テキスト」だけにする</li>
+        <li>入力がない場合は「クリップボードを取得」にする</li>
         <li>「URLの内容を取得」を足し、送り先の URL を貼る。方法は POST にする</li>
         <li>ヘッダに、見出しの名前と鍵を貼る。本文を要求は「ファイル」にし、「ショートカットの入力」を選ぶ</li>
         <li>「通知を表示」を足し、「URLの内容」を選ぶ。「渡しました」と出れば成功</li>
+      </ol>
+      <h3>「写真を秘書に渡す」の作り方</h3>
+      <ol>
+        <li>「秘書に渡す」を複製し、名前を「写真を秘書に渡す」にする</li>
+        <li>受け取る種類を「イメージ」だけにする</li>
+        <li>いちばん上に「イメージのサイズを変更」を足し、幅を 1600 にする</li>
+        <li>その下に「イメージを変換」を足し、JPEG を選ぶ</li>
+        <li>「URLの内容を取得」の本文を、「変換済みのイメージ」に選び直す</li>
       </ol>
       <h3>「頼まれた」の作り方</h3>
       <ol>

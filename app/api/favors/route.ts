@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { answer, humanOnly, idOf } from "@/lib/favor/http";
-import { favorResume, favorSoon } from "@/lib/favor/soon";
+import { favorSoon } from "@/lib/favor/soon";
 import { addItems, addMark, favorBox } from "@/lib/favor/store";
 import { readPhotoForm } from "@/lib/photoForm";
 
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
   const denied = humanOnly(req);
   if (denied) return denied;
   // 眠っていた間に止まった物があれば、ここで動かし直す
-  favorResume();
+  favorSoon();
   return answer(() => favorBox());
 }
 
@@ -24,11 +24,12 @@ export async function POST(req: NextRequest) {
     const body = sent ? { text: sent.form.get("text"), target: sent.form.get("target") } : ((await req.json().catch(() => ({}))) as { text?: unknown; target?: unknown; mark?: unknown });
     if (!sent && "mark" in body) {
       const id = addMark(body.mark);
-      favorSoon("page");
+      favorSoon();
       return { id, ...favorBox() };
     }
-    addItems({ text: body.text, images: sent?.images, via: "page", ...(body.target ? { target: idOf(body.target) } : {}) });
-    favorSoon("page");
-    return favorBox();
+    const fresh = addItems({ text: body.text, images: sent?.images, via: "page", ...(body.target ? { target: idOf(body.target) } : {}) });
+    favorSoon();
+    // 同じ物をもう受け取っていた時は、画面がそう出す(黙って消さない)
+    return { ...favorBox(), same: fresh.length === 0 };
   });
 }

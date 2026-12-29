@@ -48,7 +48,7 @@ function cardsFor(body) {
     else cards.push({ topic: hit.topic, from: [it.id], ask: hit.ask ?? "yes", what: hit.what ?? it.text, when: hit.when ?? "", lack: hit.lack ?? [], say: hit.say ?? "", ...(hit.due ? { due: hit.due } : {}), ...(hit.same ? { same: likeSeq } : {}) });
   }
   if (photos.length) (cards[0] ?? (cards.push({ topic: "p", from: [], ask: "yes", what: "写真の件", when: "", lack: [], say: "" }), cards[0])).from.push(...photos);
-  const one = head.includes("全部で1つの頼み事");
+  const one = head.includes("全部で1枚の札の物");
   if (one) return [{ ...cards[0], from: [...items.map((i) => i.id), ...photos], what: items.length > 1 ? `${cards[0].what}(直した)` : cards[0].what }];
   return cards;
 }
@@ -123,10 +123,16 @@ try {
   // 鍵の口は、画面からの送りだけを受ける
   const key = await setKey(p, "POST");
   check("1. 秘書の鍵を入れる", key === 200, String(key));
-  await card("回覧板").locator(".favor-origin > summary").click();
-  await card("回覧板").getByText("秘書に整え直してもらう").click();
+  await card("回覧板").getByRole("button", { name: "もう一度読んでもらう" }).click();
   await card("回覧板を隣に渡す").waitFor({ timeout: 15000 });
   check("1. 整え直すと、秘書がまとめた札になる", (await card("回覧板を隣に渡す").locator(".favor-note").count()) === 0);
+
+  // 同じ文をもう一度渡すと、増やさずにそう出す(文は欄に残す)
+  await p.fill("#favor-text", "回覧板を回しておいて");
+  await p.click(".favor-send");
+  await p.locator(".favor-give [role=status]").waitFor({ timeout: 15000 });
+  check("1. 同じ文は、増やさずに伝える", (await cards().count()) === 1 && (await p.inputValue("#favor-text")) === "回覧板を回しておいて");
+  await p.fill("#favor-text", "");
 
   // ---- 2. iPhone から続けて2通 ----
   const like = (await api("/api/tasks", { title: "荷物を出す準備", status: "todo" })).task;
@@ -224,7 +230,16 @@ try {
   await card("台所の電球").waitFor({ timeout: 15000 });
   check("4. 一言足すと、印の札が頼み事になる", (await card("台所の電球").locator(".favor-tag.quiet").innerText()) === "買う" && (await cards().count()) === 2);
 
-  // ---- 5. 頼み事でない物・設定 ----
+  // ---- 5. パスワードらしき物・頼み事でない物・設定 ----
+  const calls = asked.length;
+  await p.fill("#favor-text", "動画の会員のパスワードは hogehoge99 だよ");
+  await p.click(".favor-send");
+  const locked = card("パスワードか番号らしき物のある頼み事");
+  await locked.waitFor({ timeout: 15000 });
+  check("5. パスワードらしき物は、秘書に送らず、題名に出さない", asked.length === calls && !(await locked.locator(".favor-what").innerText()).includes("hogehoge"));
+  check("5. パスワードらしき物に「もう一度読んでもらう」を出さない", (await locked.getByRole("button", { name: "もう一度読んでもらう" }).count()) === 0);
+  await locked.getByRole("button", { name: "いらない" }).click();
+  await locked.waitFor({ state: "detached" });
   await p.fill("#favor-text", "今日は寒いね");
   await p.click(".favor-send");
   await p.locator(".favor-more summary", { hasText: "頼み事ではない" }).waitFor({ timeout: 15000 });

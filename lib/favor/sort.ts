@@ -13,7 +13,7 @@ import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, SCHEMA_FAILED, SCHEMA_
 import { nowLabel } from "../chat/time";
 import { hasSecret } from "../clone/chiefRules";
 import { getDb } from "../db";
-import { appendRaw, clearRedo, insertFavor, itemPhoto, itemsOf, markSorted, openFavor, openFavors, rawFields, redoIds, rewriteFavor, waitingItems, type Favor, type FavorFields, type RawItem } from "./store";
+import { appendRaw, clearRedo, countTry, freeItems, insertFavor, itemPhoto, itemsOf, markSorted, openFavor, openFavors, rawFields, redoIds, rewriteFavor, siblingWhats, waitingItems, type Favor, type FavorFields, type RawItem } from "./store";
 
 /** 1回の呼び出しで使いうる額の見込み(ドル)。今月の分にこれを足して上限を越えるなら、呼ばない */
 export const FAVOR_RESERVE_USD = 0.2;
@@ -26,6 +26,27 @@ const OPEN_TASKS = 150;
 const PHOTO_BYTES = 8_000_000;
 /** 1回にまとめて読む物の数 */
 const BATCH = 20;
+/** 同じ物を読ませる回数の上限。読んだ後に止まり続けても、費用が増え続けないように */
+const MAX_TRIES = 3;
+
+/** 続けて渡される物を待つ間(ミリ秒)。コピーして渡すのに、1通で10秒ほどかかる */
+export const QUIET_MS = 12_000;
+export const MAX_WAIT_MS = 60_000;
+/** 画面から渡した時の間。画面の前で待っているので、短くする */
+export const PAGE_WAIT_MS = 1_500;
+
+/**
+ * 読み始める時刻(ミリ秒)。待っている物が無ければ null。
+ * 渡された時刻だけから決める。ほかの操作・毎時の処理・前の回の終わりが重なっても、続けて渡している途中で読み始めない
+ */
+export function startMs(nowMs: number): number | null {
+  const waiting = waitingItems();
+  if (redoIds().length || waiting.some((i) => i.target !== null)) return nowMs;
+  const last = waiting.at(-1);
+  if (!last) return null;
+  const quiet = Date.parse(last.at) + (last.via === "page" ? PAGE_WAIT_MS : QUIET_MS);
+  return Math.max(nowMs, Math.min(quiet, Date.parse(waiting[0].at) + MAX_WAIT_MS));
+}
 
 export const FAVOR_SYSTEM = `あなたは、日本語で働く秘書です。人間(あなたの雇い主)が、ほかの人から受けた頼み事を渡してきます。
 渡される物は、チャットで届いた1通、その場で聞いた事の一言、写真です。人間は、自分で選んで1つずつ渡します。続けて何通も渡す事があります。
@@ -117,15 +138,18 @@ export function favorSkip(now = new Date()): string | null {
   return null;
 }
 const SECRET_NOTE = "パスワードか番号らしき物があるので、Claude に送らず、文のまま残しました";
+const TIRED_NOTE = "何度か読みましたが、うまく書き込めませんでした。文のまま残しました";
 
 interface TaskLine {
   id: string;
   seq: number;
   title: string;
 }
-/** 開いているタスク(動いた順)。同じ用事のタスクを見つけるために、題名だけを渡す */
+/** 開いているタスク(動いた順)。同じ用事のタスクを見つけるために、題名だけを渡す。秘密らしき物のある題名は渡さない */
 const openTasks = (): TaskLine[] =>
-  getDb().all<TaskLine>(sql`SELECT id, seq, title FROM tasks WHERE status NOT IN ('done', 'archived') AND seq IS NOT NULL ORDER BY updated_at DESC LIMIT ${OPEN_TASKS}`);
+  getDb()
+    .all<TaskLine>(sql`SELECT id, seq, title FROM tasks WHERE status NOT IN ('done', 'archived') AND seq IS NOT NULL ORDER BY updated_at DESC LIMIT ${OPEN_TASKS}`)
+    .filter((t) => !hasSecret(t.title));
 
 const hm = (iso: string) => new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -185,6 +209,9 @@ async function ask(content: unknown[], now: Date): Promise<Card[]> {
     messages: [{ role: "user", content }],
   };
   for (let tries = 0; tries <= SCHEMA_RETRIES; tries++) {
+    // 頼み直しでも、上限を越えない
+    const stop = tries ? favorSkip(now) : null;
+    if (stop) throw new SortError(stop);
     const reply = await call(params, { text: () => {}, tool: () => {} });
     const { usd, tokens } = costOf(reply.usage, CHAT_MODEL, reply.model);
     recordUsage({ at: now.toISOString(), conversationId: null, model: reply.model || CHAT_MODEL, tokens, usd, source: "favor" });
@@ -218,28 +245,40 @@ function fields(c: Card, tasks: TaskLine[]): FavorFields {
 /** 人間が頼み事として扱っている札は、「ちがう」と読んでも、一覧に残す */
 const kept = (f: FavorFields): FavorFields => ({ ...f, isAsk: f.isAsk === "no" ? "unsure" : f.isAsk });
 
-/** 1回分の結果。画面の外から渡された物が動かした札だけを、通知に使う */
+/** 1回分の結果。ids は、通知する札(画面の外から渡された物が動かした札だけ)。画面から渡した物は、画面に出るので入れない */
 export interface Sorted {
   ids: number[];
-  quiet: boolean;
 }
+const fromPhone = (items: RawItem[]) => items.some((i) => i.via !== "page");
 
 /** 決まった札に足した物(「一言足す」)と、整え直す札。1枚ずつ読む */
 async function refine(id: number, fresh: RawItem[], now: Date): Promise<void> {
   const card = openFavor(id);
   const db = getDb();
   const freshIds = fresh.map((i) => i.id);
-  if (!card) return markSorted(freshIds, now);
-  const items = [...itemsOf(id), ...fresh];
-  const stop = items.some((i) => hasSecret(i.text)) ? SECRET_NOTE : favorSkip(now);
+  if (!card) return freeItems(id);
+  const had = itemsOf(id);
+  const items = [...had, ...fresh];
+  const stop = items.some((i) => hasSecret(i.text)) ? SECRET_NOTE : card.tries >= MAX_TRIES ? TIRED_NOTE : favorSkip(now);
   let next: FavorFields | null = null;
   let plain = stop ?? "";
   if (!stop) {
+    countTry([], id);
     const tasks = openTasks();
+    // 1通に用事が2つ有った時は、ほかの札の用事が、同じ文に書いてある
+    const others = siblingWhats(id);
+    const about = [
+      "次の物は、全部で1枚の札の物です(人間がそう決めた)。put_favors の札は1枚だけ出してください。into は入れません。",
+      card.mark ? `その場で残した印: 「${card.mark}」` : "",
+      had.length ? `この札は、今「${card.what}」${card.when_text ? `(${card.when_text})` : ""}と読んでいます。元の文から読み直し、後から足した物に合わせて書き直してください。` : "",
+      others.length ? `同じ文から、ほかの札も出来ています: ${others.map((w) => `「${w}」`).join("")}。その用事は、この札に入れないでください。` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
     try {
       const cards = await ask(
         [
-          { type: "text", text: `${nowText(now)}\n\n${taskText(tasks)}\n\n次の物は、全部で1つの頼み事です(人間がそう決めた)。put_favors の札は1枚だけ出してください。into は入れません。${card.mark ? `その場で残した印: 「${card.mark}」` : ""}` },
+          { type: "text", text: `${nowText(now)}\n\n${taskText(tasks)}\n\n${about}` },
           ...blocks(items),
         ],
         now
@@ -250,9 +289,9 @@ async function refine(id: number, fresh: RawItem[], now: Date): Promise<void> {
     }
   }
   db.transaction(() => {
+    if (!openFavor(id)) return freeItems(id); // 読んでいる間に、人間が片付けた
     markSorted(freshIds, now);
-    if (!openFavor(id)) return; // 読んでいる間に、人間が片付けた
-    clearRedo(id);
+    clearRedo(id, card.redo);
     if (next) rewriteFavor(id, kept(next), freshIds, now);
     // 印だけの札は、中身の題名が無いので、足した文を題名にする
     else if (!itemsOf(id).length) rewriteFavor(id, rawFields(fresh, plain), freshIds, now);
@@ -264,23 +303,31 @@ const taskText = (tasks: TaskLine[]) => `# 開いているタスク(題名だけ
 function failed(e: unknown): string {
   if (e instanceof SortError) return e.message;
   console.error("favor: sort failed", e instanceof Error ? e.message : e);
-  return `${friendlyError(e)}。文のまま残しました`;
+  // 訳だけを使う。「少し待ってから送ってください」は、もう渡し終えた物には合わない
+  return `${friendlyError(e).replace(/。[^。]*待ってから送ってください$/, "")}。文のまま残しました。少し待って「もう一度読んでもらう」を押すと、読み直します`;
 }
 
-/** 渡された物を、まとめて札にする。戻り値は、動いた札の番号 */
+/** 渡された物を、まとめて札にする。戻り値は、通知する札の番号 */
 async function sortBatch(items: RawItem[], now: Date): Promise<number[]> {
   const db = getDb();
-  const open = items.filter((i) => !hasSecret(i.text));
   const secret = items.filter((i) => hasSecret(i.text));
+  const tired = items.filter((i) => !secret.includes(i) && i.tries >= MAX_TRIES);
+  const open = items.filter((i) => !secret.includes(i) && !tired.includes(i));
   const ids: number[] = [];
+  const loud: number[] = [];
+  const moved = (id: number, from: RawItem[]) => {
+    ids.push(id);
+    if (fromPhone(from)) loud.push(id);
+  };
   const raw = (list: RawItem[], why: string) => {
-    for (const i of list) ids.push(insertFavor(rawFields([i], why), [i.id], now));
+    for (const i of list) moved(insertFavor(rawFields([i], why), [i.id], now), [i]);
   };
   let cards: Card[] = [];
   let why = open.length ? favorSkip(now) : null;
   const tasks = openTasks();
   const prev = openFavors(PREV_FAVORS, PREV_DAYS, now).filter((f) => !f.items.some((i) => hasSecret(i.text)));
   if (open.length && !why) {
+    countTry(open.map((i) => i.id));
     const first = `${nowText(now)}\n\n# 前の札(まだ片付いていない物)\n${prev.map(prevLine).join("\n") || "(ありません)"}\n\n${taskText(tasks)}\n\n# 新しく渡された物(${open.length}つ)`;
     try {
       cards = await ask([{ type: "text", text: first }, ...blocks(open)], now);
@@ -291,6 +338,7 @@ async function sortBatch(items: RawItem[], now: Date): Promise<number[]> {
   db.transaction(() => {
     markSorted(items.map((i) => i.id), now);
     raw(secret, SECRET_NOTE);
+    raw(tired, TIRED_NOTE);
     const known = new Set(open.map((i) => i.id));
     const used = new Set<number>();
     for (const c of cards) {
@@ -302,35 +350,35 @@ async function sortBatch(items: RawItem[], now: Date): Promise<number[]> {
       const into = prev.find((p) => p.id === c.into && openFavor(p.id) && !ids.includes(p.id));
       // 前の札に足した時は、「ちがう」にしない(取り消しの1通で、前の頼み事が一覧から消えないように)
       if (into) rewriteFavor(into.id, kept(f), from, now);
-      ids.push(into ? into.id : insertFavor(f, from, now));
+      moved(into ? into.id : insertFavor(f, from, now), open.filter((i) => from.includes(i.id)));
     }
     // どの札にも入らなかった物は、文のまま残す
     raw(open.filter((i) => !used.has(i.id)), why ?? "どの頼み事か分からなかったので、文のまま残しました");
   });
-  return ids;
+  return loud;
 }
 
 /**
- * まだ整えていない物を、全部整える。1度に1つだけ動かす(lib/favor/soon.ts が守る)。
- * done は、札が動くたびに呼ぶ(通知のため)
+ * まだ整えていない物を、整える。1度に1つだけ動かす(lib/favor/soon.ts が守る)。
+ * 続けて渡している途中の物は、読まずに残す(終わった後に、soon.ts が予定を掛け直す)。done は、札が動くたびに呼ぶ(通知のため)
  */
 export async function sortWaiting(now: () => Date, done: (r: Sorted) => Promise<void>): Promise<void> {
-  for (const id of redoIds()) {
-    if (openFavor(id)) await refine(id, [], now());
-    clearRedo(id);
-  }
   for (;;) {
     const waiting = waitingItems();
-    if (!waiting.length) return;
     const target = waiting.find((i) => i.target !== null)?.target;
     if (target != null) {
       const fresh = waiting.filter((i) => i.target === target);
       await refine(target, fresh, now());
-      await done({ ids: [target], quiet: fresh.every((i) => i.via === "page") });
+      await done({ ids: fromPhone(fresh) ? [target] : [] });
       continue;
     }
-    const batch = waiting.slice(0, BATCH);
-    const ids = await sortBatch(batch, now());
-    await done({ ids, quiet: batch.every((i) => i.via === "page") });
+    const redo = redoIds()[0];
+    if (redo !== undefined) {
+      await refine(redo, [], now());
+      continue;
+    }
+    const at = startMs(now().getTime());
+    if (at === null || at > now().getTime()) return;
+    await done({ ids: await sortBatch(waiting.slice(0, BATCH), now()) });
   }
 }

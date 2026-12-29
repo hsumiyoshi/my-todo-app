@@ -529,9 +529,11 @@ CREATE TABLE IF NOT EXISTS favor_items (
   data BLOB,
   via TEXT NOT NULL,
   target INTEGER,
-  sorted_at TEXT
+  sorted_at TEXT,
+  tries INTEGER NOT NULL DEFAULT 0
 );
--- 札。1つの頼み事に1枚。plain は、整えずに文のまま残した訳。remind_at は、印だけの札の中身を聞く時刻。redo は、次の回で整え直す印
+-- 札。1つの頼み事に1枚。plain は、整えずに文のまま残した訳。remind_at は、印だけの札の中身を聞く時刻。redo は、次の回で整え直す印(頼まれた回数)。
+-- tries は、Claude に読ませ始めた回数。読んだ後の書き込みに失敗し続けても、同じ物に何度も費用を掛けないために数える
 CREATE TABLE IF NOT EXISTS favors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   state TEXT NOT NULL DEFAULT 'open',
@@ -547,6 +549,7 @@ CREATE TABLE IF NOT EXISTS favors (
   task_id TEXT,
   remind_at TEXT,
   redo INTEGER NOT NULL DEFAULT 0,
+  tries INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

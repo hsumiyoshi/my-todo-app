@@ -41,6 +41,8 @@ export interface Favor {
   say: string;
   /** 秘書が整えず、文のまま残した訳。整えた物は null */
   plain: string | null;
+  /** 元の文に、パスワードか番号らしき物がある。タスクに写す前に、画面で確かめる */
+  secret: boolean;
   /** 似た、開いているタスク */
   like: { id: string; seq: number; title: string } | null;
   /** タスクにした時の、そのタスク */
