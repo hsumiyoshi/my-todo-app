@@ -217,6 +217,8 @@ export const questions = sqliteTable("questions", {
    * クローンと秘書長は答えず、下書きも作らない(lib/clone/guard.ts)
    */
   humanOnly: integer("human_only", { mode: "boolean" }).notNull().default(false),
+  /** 次の日にやる物を選ぶ質問(#1834)。人間が選んだ選択肢の #番号 のタスクを、次の朝、今日やるに入れる(lib/nextDay.ts) */
+  nextDay: integer("next_day", { mode: "boolean" }).notNull().default(false),
 });
 
 /** Web Push の購読(ブラウザごとに1行) */

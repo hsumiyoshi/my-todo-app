@@ -42,7 +42,7 @@ import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import { type Decision } from "@/lib/reportDecisions";
-import { HumanOnlyLine } from "./HumanOnly";
+import { HumanOnlyLine, NextDayLine } from "./HumanOnly";
 import { useSecretaryName } from "./secretaryName";
 
 /** サーバーの FeedMessage / FeedThread / FeedColumn と同じ形(lib/aiFeed.ts) */
@@ -63,6 +63,8 @@ interface FeedMessage {
     aiPickReason?: string | null;
     /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
     humanOnly?: boolean;
+    /** 次の日にやる物を選ぶ質問か(#1834) */
+    nextDay?: boolean;
   };
   /** 報告に付いた「決める事」と選択肢(#1625) */
   decisions?: Decision[];
@@ -1431,6 +1433,7 @@ function Thread({
               />
             )}
             <HumanOnlyLine on={openQ.question.humanOnly} />
+            <NextDayLine on={openQ.question.nextDay} />
             <AiPickLine pick={openQ.question.aiPick} reason={openQ.question.aiPickReason} />
             <div className="ai-options">
               {openQ.question.options.map((o) => (

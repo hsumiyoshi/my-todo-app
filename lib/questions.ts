@@ -26,6 +26,8 @@ import { pickAnswerTarget } from "./answerTarget";
 import { aiDisplayName, aiFamilyRoot, getAiAliases } from "./aliases";
 import type { Actor } from "./auth";
 import { placeOf } from "./place";
+import { raiseNextDay } from "./nextDay";
+import { optionSeq } from "./nextDayRules";
 import { readTalk, talkPutBack } from "./talk";
 import { isReportPending, reportedByMine } from "./transitions";
 import { CLONE_ACTOR, kindEnabled, kindKey, resolveQuestionDraft } from "./clone/outcome";
@@ -116,6 +118,20 @@ function humanOnlyOf(hint: { humanOnly?: unknown } | undefined): boolean {
   return v;
 }
 
+/**
+ * 次の日にやる物を選ぶ質問(#1834)か。付けない時は false。
+ * #番号 の付いた選択肢が1つも無い物は断る(選んでも、何も今日やるに入らない)
+ */
+function nextDayOf(options: string[] | undefined, hint: { nextDay?: unknown } | undefined): boolean {
+  const v = hint?.nextDay;
+  if (v === undefined || v === null || v === false) return false;
+  if (v !== true) throw new ValidationError("next_day は true か false で送ってください");
+  if (!options?.some((o) => optionSeq(o) !== null)) {
+    throw new ValidationError("next_day を付ける質問は、選択肢(options)に、タスクの番号を「#123」の形で入れてください(例「見出しを決める(#123・5分)」)。番号の無い選択肢が混ざるのは構いません");
+  }
+  return true;
+}
+
 function hintOf(row: QuestionRow): QuestionHint | undefined {
   if (row.patternId == null || !row.patternNote) return undefined;
   const r = getDb().select().from(referenceItems).where(eq(referenceItems.id, row.patternId)).get();
@@ -171,9 +187,9 @@ export function askQuestion(
   actor: Actor,
   /**
    * 質問に効く型(#807)。pattern_id と pattern_note を一緒に送る。AI の案(#1338)は recommended と recommended_reason を一緒に送る。
-   * 本人だけ(#1336)は human_only
+   * 本人だけ(#1336)は human_only。次の日にやる物を選ぶ質問(#1834)は next_day
    */
-  hint?: { patternId?: unknown; patternNote?: unknown; recommended?: unknown; recommendedReason?: unknown; humanOnly?: unknown; purpose?: unknown }
+  hint?: { patternId?: unknown; patternNote?: unknown; recommended?: unknown; recommendedReason?: unknown; humanOnly?: unknown; nextDay?: unknown; purpose?: unknown }
 ): ApiQuestion {
   assertText(text, "question text", 5_000);
   assertText(taskId, "taskId", 100);
@@ -207,6 +223,7 @@ export function askQuestion(
   const pattern = patternOf(hint);
   const pick = aiPickOf(options, hint);
   const humanOnly = humanOnlyOf(hint);
+  const nextDay = nextDayOf(options, hint);
   // 何のためのタスクか(#1625)。質問と一緒に書くと、タスクに残る
   const purpose = parsePurpose(hint?.purpose);
   if ("error" in purpose) throw new ValidationError(purpose.error);
@@ -309,6 +326,7 @@ export function askQuestion(
       aiPick: pick.aiPick,
       aiPickReason: pick.aiPickReason,
       humanOnly,
+      nextDay,
     })
     .returning()
     .get();
@@ -526,6 +544,13 @@ function answerInTransaction(
   // 待っている(#460)で足した前提は、答えた時点で待ち終わり。残すと、AIは前提待ちとして手を止め、
   // 人間の AI画面は「AIの番」と出した(29回目)。片付けた物は外さない(閉じたタスクの前提は誰も見ない)
   if (actor === "human" && !archivesTask(row.options, answer)) endWaitOnPrereqs(row.taskId, actor, "質問に答えたため");
+
+  // 次の日にやる物を、朝になってから選んだ時は、その場で今日やるに入れる(#1834)。前の晩に選んだ分は、毎時の仕事が朝に入れる
+  if (row.nextDay && actor === "human") {
+    raiseNextDay(new Date(answeredAt));
+    const now = task && db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
+    if (now) task = toApi(now);
+  }
 
   const updated = db.select().from(questions).where(eq(questions.id, questionId)).get()!;
   return { question: toApiQuestion(updated), task, ...(withdrawnOthers ? { withdrawnOthers } : {}), ...(differedDraft ? { differedDraft } : {}) };

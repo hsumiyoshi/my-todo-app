@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { tasks } from "./schema";
 import { isWaitingOn } from "./place";
 import { calendarDay, DAILY_BACK_DAYS, isDailyRecur, isDailyRun, seriesName, shiftDay, type DailySeries } from "./dailyMarkRules";
+import { EVENING_FROM_MIN } from "./evening/rules";
 import { todayKey } from "./todayMarkRules";
 
 /**
@@ -10,7 +11,7 @@ import { todayKey } from "./todayMarkRules";
  * - 毎時の仕事(lib/reminderJob.ts)が、朝4時の後に立てる。昼に作った物は、作った時に立てる(lib/tasks.ts の createTask)
  * - 立てた物には today_by = auto を残す。人間が付けた旗と見分け、下に分けて出す
  * - その日に立てた事と、人間が外した事は today_auto(日)に残す。その日は、もう立てない
- * - 前の日に作った物には立てない。読めなかった日の分は、飛ばす
+ * - 前の日に作った物には立てない。読めなかった日の分は、飛ばす。ただし、前の晩(20時の後)に届いて旗が付いたままの物は、次の朝も残す(#1834)
  * - 人間が外した名前は meta に持つ。タスクの更新に数えない(旗と同じ)
  */
 
@@ -49,6 +50,13 @@ function madeDays(from: string): Map<string, Set<string>> {
 
 const recurName = (title: string) => seriesName(title) ?? title.normalize("NFKC").trim();
 
+/** 前の晩に届き、前の日の旗が付いたままの物か。人間が旗を外した物は入らない */
+function isLastNight(row: Row, day: string): boolean {
+  const at = new Date(row.createdAt);
+  const eve = shiftDay(day, -1);
+  return calendarDay(at) === eve && at.getHours() * 60 >= EVENING_FROM_MIN && row.todayOn === eve;
+}
+
 /** 開いている人間の担当の物で、毎日の物に当たる物と、その名前 */
 function dailyRows(day: string, id?: string): { row: Row; name: string }[] {
   const rows = getDb()
@@ -68,9 +76,13 @@ function dailyRows(day: string, id?: string): { row: Row; name: string }[] {
   return rows.flatMap((row) => {
     if (isDailyRecur(row.recur, day)) return [{ row, name: recurName(row.title) }];
     const name = seriesName(row.title);
-    if (!name || !row.createdBy.startsWith("ai:") || calendarDay(new Date(row.createdAt)) !== day) return [];
-    made ??= madeDays(shiftDay(day, -DAILY_BACK_DAYS));
-    return [...(made.get(name) ?? [])].some((d) => d < day) ? [{ row, name }] : [];
+    const born = calendarDay(new Date(row.createdAt));
+    if (!name || !row.createdBy.startsWith("ai:") || (born !== day && !isLastNight(row, day))) return [];
+    made ??= madeDays(shiftDay(day, -DAILY_BACK_DAYS - 1));
+    const days = [...(made.get(name) ?? [])];
+    // 今日の分がもう届いていれば、前の晩の分は立てない
+    if (born !== day && days.includes(day)) return [];
+    return days.some((d) => d < born && d >= shiftDay(born, -DAILY_BACK_DAYS)) ? [{ row, name }] : [];
   });
 }
 

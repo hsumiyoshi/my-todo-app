@@ -17,6 +17,7 @@ import { omiSyncStaleLine, syncOmi, type SyncResult } from "./voice/omiApi";
 import { kickHourly } from "./clone/run";
 import { runChiefHourly } from "./chief/hourly";
 import { raiseDailyMarks } from "./dailyMark";
+import { raiseNextDay } from "./nextDay";
 import { stallDigestLine } from "./chief/stallReport";
 import { postGrowthLines } from "./clone/growth";
 import { favorHourly } from "./favor/soon";
@@ -131,6 +132,8 @@ export interface ReminderJobResult {
  */
 export async function runReminderJob(): Promise<ReminderJobResult> {
   const promoted = promoteScheduled();
+  // 前の晩に選んだタスクに、今日やるの旗を立てる(#1834)。毎日の物より先にする(どちらにも当たる物は、人間が選んだ物になる)
+  raiseNextDay();
   // 毎日の物に、今日やるの旗を立てる(#1783)
   raiseDailyMarks();
   releaseStaleAssignments();

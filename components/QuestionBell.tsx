@@ -4,7 +4,7 @@ import CommentBody from "./CommentBody";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { PurposeLine } from "./DecisionPicks";
-import { HumanOnlyLine } from "./HumanOnly";
+import { HumanOnlyLine, NextDayLine } from "./HumanOnly";
 import { fetchWithTimeout, modalLayer, openTask, readJson, showToast } from "./taskActions";
 import { askDraftReason } from "./DraftReason";
 import type { ApiTask } from "./types";
@@ -39,6 +39,8 @@ interface Question {
   aiPickReason?: string | null;
   /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
   humanOnly?: boolean;
+  /** 次の日にやる物を選ぶ質問か(#1834) */
+  nextDay?: boolean;
   /** 何のためのタスクか(#1625)の1行 */
   purpose?: string;
   /** クローンの答えの下書き(#1261 の段2) */
@@ -458,6 +460,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
               </div>
               <QuestionHint hint={current.hint} />
               <HumanOnlyLine on={current.humanOnly} />
+              <NextDayLine on={current.nextDay} />
               <AiPickLine pick={current.aiPick} reason={current.aiPickReason} />
               {current.draft && (
                 <CloneDraft

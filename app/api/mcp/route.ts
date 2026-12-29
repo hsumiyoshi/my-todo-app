@@ -706,10 +706,16 @@ const handler = createMcpHandler(
             .describe(
               "本人だけ(#1336。任意)。人間が自分で決める種類の質問に true を付ける: お金が動く・外に出す(公開・送る・連絡)・家族・決まりそのもの(守る線・任せる範囲・権限)・売買・本線の向き・健康(受診・施術・薬)・アカウントの安全。秘書は答えず、下書きも作らない。人間の画面に「本人だけ」の印が出る。質問の頭に【本人だけ】とは書かない"
             ),
+          next_day: z
+            .boolean()
+            .optional()
+            .describe(
+              "次の日にやる物を選ぶ質問(#1834。任意)。寝る前に「明日やる物を1つ選ぶ」質問に true を付ける。人間が選んだ選択肢に「#123」の形でタスクの番号があれば、次の朝4時の後、アプリがそのタスクを「今日やる」に入れる(朝になってから答えた時は、その場で入れる)。1つの選択肢に入れる番号は1つ。番号の無い選択肢(例「明日は休む」)を選んだ時は、何も入れない。済んだタスクも入れない。人間が外したら、その日は入れ直さない"
+            ),
           purpose: z.string().optional().describe(PURPOSE_HELP),
         },
       },
-      async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason, human_only, purpose }) => {
+      async ({ task_id, question, options, pattern_id, pattern_note, recommended, recommended_reason, human_only, next_day, purpose }) => {
         try {
           // 質問の形(#1742・#1793)。何のためか分からない質問・表の欄が長い質問・計画の中の1件を「段」と書いた質問は、出す前に返す
           const why = parsePurpose(purpose);
@@ -722,6 +728,7 @@ const handler = createMcpHandler(
               recommended,
               recommendedReason: recommended_reason,
               humanOnly: human_only,
+              nextDay: next_day,
               purpose,
             }),
             note: "タスクは判断待ちになった。回答が付くまでこのタスクは触らず、別のタスクへ移るかセッションを終える。回答は次の start_session の answered に届く",
