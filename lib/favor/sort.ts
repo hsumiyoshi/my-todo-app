@@ -12,8 +12,9 @@ import { costOf, favorMonthlyCap, monthSpend, monthStart, recordUsage, spendSinc
 import { CHAT_BETAS, CHAT_MODEL, echoable, friendlyError, SCHEMA_FAILED, SCHEMA_RETRIES, sdkCall, type ModelCall } from "../chat/turn";
 import { nowLabel } from "../chat/time";
 import { hasSecret } from "../clone/chiefRules";
+import { FAVOR_TEXT_MAX } from "./model";
 import { getDb } from "../db";
-import { appendRaw, clearRedo, countTry, freeItems, insertFavor, itemPhoto, itemsOf, markSorted, openFavor, openFavors, rawFields, redoIds, rewriteFavor, siblingWhats, waitingItems, type Favor, type FavorFields, type RawItem } from "./store";
+import { appendRaw, clearRedo, countTry, dropScreens, freeItems, insertFavor, isScreen, itemPhoto, itemsOf, keepQuote, markSorted, openFavor, openFavors, rawFields, redoIds, requeueScreens, rewriteFavor, siblingWhats, waitingItems, type Favor, type FavorFields, type RawItem } from "./store";
 
 /** 1回の呼び出しで使いうる額の見込み(ドル)。今月の分にこれを足して上限を越えるなら、呼ばない */
 export const FAVOR_RESERVE_USD = 0.2;
@@ -49,7 +50,7 @@ export function startMs(nowMs: number): number | null {
 }
 
 export const FAVOR_SYSTEM = `あなたは、日本語で働く秘書です。人間(あなたの雇い主)が、ほかの人から受けた頼み事を渡してきます。
-渡される物は、チャットで届いた1通、その場で聞いた事の一言、写真です。人間は、自分で選んで1つずつ渡します。続けて何通も渡す事があります。
+渡される物は、チャットで届いた1通、その場で聞いた事の一言、写真、画面の写しです。人間は、自分で選んで1つずつ渡します。続けて何通も渡す事があります。
 それを読み、put_favors を1回だけ呼んで、「頼み事の札」にまとめてください。
 
 # まとめ方
@@ -59,7 +60,17 @@ export const FAVOR_SYSTEM = `あなたは、日本語で働く秘書です。人
 - 「頼まれた」とだけ残した札(中身がまだ無い札)は、その場で押した印です。種類と時刻から見て、新しい物がその中身だと思える時は、into にその番号を入れます。合う印が無ければ、新しい札にします。
 - 前の札の頼み事が取り消された時も、into にその番号を入れます。what の頭に「(取り消し)」と付け、ask は unsure、due・when・lack は空にします。
 - 「一緒」か「別」かに迷ったら、別の札にします。人間は、後から1回押すとまとめられます。
-- 渡された物は、どれも必ず、どこかの札の from に入れます。
+- 渡された物は、どれも必ず、どこかの札の from に入れます(札にする頼み事の無い「画面の写し」だけは、入れなくてよい)。
+
+# 画面の写し
+「画面の写し」は、人間がチャットの画面を、そのまま撮った物です。頼み事のほかに、関係の無い会話も写っています。
+- 相手の吹き出し(多くは左側)から、人間への頼み事を探します。人間の吹き出し(多くは右側)と、その前後は、何の話かを知るためだけに読みます。
+- 人間が渡したいのは、下の方の、新しい話です。人間がもう引き受けて済んだ話や、前の札にもう入っていて新しい事の無い頼みは、札にしません。
+- 札の quote に、その頼み事の文と、片付けるのに要る相手の答え(店の閉まる時刻など)だけを、写っているとおりに書き写します。写しは読んだ後に消すので、quote が、元の文として残ります。前の札の続きなら、まだ札に無い文だけを書きます。
+- 頼み事でない会話は、quote にも、ほかの欄にも書きません。
+- 「明日」「今日中」などは、その吹き出しが届いた日から数えます。日付の区切り(「昨日」「12/28(月)」など)と、吹き出しの時刻を見ます。区切りが写っていなければ、撮った日に届いた物とします。
+- 同じ話を続けて撮った写しは、話の途中だけが写っている物も、その札の from に入れます。重なって写っている吹き出しは、1つの物として読みます。
+- 札にする頼み事が1つも無ければ、favors を空にして呼びます。
 
 # 札の中身
 - ask: 人間にしてほしい事があれば yes(「〜がなくなりそう」のような遠回しな頼みも yes)。相づち・あいさつ・感想・もう済んだ話だけなら no。どちらか分からなければ unsure。
@@ -96,6 +107,7 @@ const TOOL = {
             when: { type: "string", description: "いつまで・いつの話か。書いていなければ空" },
             lack: { type: "array", items: { type: "string" }, description: "確認する事。3つまで" },
             say: { type: "string", description: "頼んだ人へ返す一言の案" },
+            quote: { type: "string", description: "画面の写しから読んだ札だけ: その頼み事の文を、写っているとおりに。ほかの会話は入れない" },
             same: { type: "integer", description: "同じ用事の、開いているタスクの番号" },
           },
           required: ["from", "ask", "what", "when", "lack", "say"],
@@ -117,6 +129,7 @@ interface Card {
   when: string;
   lack: string[];
   say: string;
+  quote?: string;
   same?: number;
 }
 
@@ -159,43 +172,64 @@ const dayList = (now: Date) => Array.from({ length: 14 }, (_, i) => nowLabel(new
 const nowText = (now: Date) => `今は ${nowLabel(now)} です(日本時間)。\n今日から2週間: ${dayList(now)}`;
 
 function prevLine(f: Favor): string {
-  const texts = f.items.map((i) => (i.photo ? "(写真)" : JSON.stringify(cut(i.text, 200)))).join(" ");
+  const texts = f.items.map((i) => (i.photo ? `(${i.screen ? "画面の写し" : "写真"})` : JSON.stringify(cut(i.text, 200)))).join(" ");
   if (!f.items.length) return `- 札 ${f.id}: ${hm(f.createdAt)} に「${f.mark}」とだけ残した印。中身はまだ無い`;
   return `- 札 ${f.id}: ${f.what}${f.when ? `(${f.when})` : ""} ${hm(f.updatedAt)}${f.mark ? ` 印「${f.mark}」` : ""}。元の文: ${texts}`;
 }
 
+/** 1回に見せられる物。写真は、合わせた大きさが上限に収まる分だけ */
+function shown(items: RawItem[]): RawItem[] {
+  let bytes = 0;
+  return items.filter((i) => {
+    const size = i.mime ? (itemPhoto(i.id)?.data.length ?? 0) : 0;
+    if (bytes + size > PHOTO_BYTES) return false;
+    bytes += size;
+    return true;
+  });
+}
+/** 1回に読む分。写真が入り切らなければ、その手前で切り、残りは次の回に読む */
+function batchOf(waiting: RawItem[]): RawItem[] {
+  const list = waiting.slice(0, BATCH);
+  const fit = shown(list);
+  const over = list.findIndex((i) => !fit.includes(i));
+  return over > 0 ? list.slice(0, over) : list;
+}
 /** 渡す物を、番号の付いた文と写真に並べる */
 function blocks(items: RawItem[]): unknown[] {
   const out: unknown[] = [];
-  let bytes = 0;
+  const fit = shown(items);
   for (const i of items) {
     const head = `[${i.id}] ${hm(i.at)}`;
     if (!i.mime) {
       out.push({ type: "text", text: `${head} の文: ${JSON.stringify(i.text)}` });
       continue;
     }
-    const photo = itemPhoto(i.id);
-    if (!photo || bytes + photo.data.length > PHOTO_BYTES) {
-      out.push({ type: "text", text: `${head} の写真(大きいので、ここでは見せられない)` });
+    const kind = i.screen ? "画面の写し" : "写真";
+    const photo = fit.includes(i) ? itemPhoto(i.id) : null;
+    if (!photo) {
+      out.push({ type: "text", text: `${head} の${kind}(大きいので、ここでは見せられない)` });
       continue;
     }
-    bytes += photo.data.length;
-    out.push({ type: "text", text: `${head} の写真:` }, { type: "image", source: { type: "base64", media_type: photo.mime, data: photo.data.toString("base64") } });
+    out.push({ type: "text", text: `${head} の${kind}:` }, { type: "image", source: { type: "base64", media_type: photo.mime, data: photo.data.toString("base64") } });
   }
   return out;
 }
 
-/** 札の形を確かめる。読めない札は捨てる(元の物は、文のまま札にする) */
-function readCards(input: unknown): Card[] {
+/** 札の形を確かめる。読めない札は捨てる(元の物は、文のまま札にする)。札が1枚も無ければ null。空で出した時だけ、空のまま返す */
+function readCards(input: unknown): Card[] | null {
   const list = (input as { favors?: unknown } | null)?.favors;
-  if (!Array.isArray(list)) return [];
-  return list.filter((c): c is Card => {
-    const x = c as Partial<Card> | null;
-    return !!x && Array.isArray(x.from) && typeof x.what === "string" && !!x.what.trim() && ["yes", "unsure", "no"].includes(String(x.ask));
-  });
+  if (!Array.isArray(list)) return null;
+  if (!list.length) return [];
+  const cards = list.filter(isCard);
+  return cards.length ? cards : null;
+}
+function isCard(c: unknown): c is Card {
+  const x = c as Partial<Card> | null;
+  return !!x && Array.isArray(x.from) && typeof x.what === "string" && !!x.what.trim() && ["yes", "unsure", "no"].includes(String(x.ask));
 }
 
-async function ask(content: unknown[], now: Date): Promise<Card[]> {
+/** 読ませて、札を受け取る。none は、札が無くてもよい印(画面の写しだけを渡した時。頼み事が写っていない事がある) */
+async function ask(content: unknown[], now: Date, none = false): Promise<Card[]> {
   const call = callForTest ?? sdkCall(chatApiKey() ?? "", 90_000);
   const params = {
     model: CHAT_MODEL,
@@ -220,7 +254,7 @@ async function ask(content: unknown[], now: Date): Promise<Card[]> {
     if (reply.stop_reason === SCHEMA_FAILED || reply.stop_reason === "max_tokens") continue;
     const use = echoable(reply.content).find((b) => (b as { type?: string; name?: string })?.type === "tool_use" && (b as { name?: string }).name === TOOL.name) as { input?: unknown } | undefined;
     const cards = readCards(use?.input);
-    if (cards.length) return cards;
+    if (cards && (cards.length || none)) return cards;
   }
   throw new SortError("うまく整えられなかったので、文のまま残しました");
 }
@@ -242,6 +276,23 @@ function fields(c: Card, tasks: TaskLine[]): FavorFields {
   };
 }
 
+/** 画面の写しから書き写した文。書き忘れていれば、用事を元の文の代わりにする */
+function quoteOf(c: Card): string {
+  const q = cut((typeof c.quote === "string" && c.quote.trim()) || one(c.what, 60), FAVOR_TEXT_MAX - 1);
+  return hasSecret(q) ? "(パスワードか番号らしき物があるので、書き写していません)" : q;
+}
+/** 画面の写しに、新しい頼み事が無かった札(もう札に有る頼みだけの時も)。会話の中身は書かない */
+const LOST: FavorFields = {
+  isAsk: "no",
+  what: "新しい頼み事が無かった画面の写し",
+  due: null,
+  when: "",
+  lack: [],
+  say: "",
+  plain: "写しは消しました。読み落としていたら、その文を「頼み事」の画面に貼ってください",
+  likeTask: null,
+};
+
 /** 人間が頼み事として扱っている札は、「ちがう」と読んでも、一覧に残す */
 const kept = (f: FavorFields): FavorFields => ({ ...f, isAsk: f.isAsk === "no" ? "unsure" : f.isAsk });
 
@@ -261,6 +312,7 @@ async function refine(id: number, fresh: RawItem[], now: Date): Promise<void> {
   const items = [...had, ...fresh];
   const stop = items.some((i) => hasSecret(i.text)) ? SECRET_NOTE : card.tries >= MAX_TRIES ? TIRED_NOTE : favorSkip(now);
   let next: FavorFields | null = null;
+  let quote = "";
   let plain = stop ?? "";
   if (!stop) {
     countTry([], id);
@@ -284,6 +336,7 @@ async function refine(id: number, fresh: RawItem[], now: Date): Promise<void> {
         now
       );
       next = fields(cards[0], tasks);
+      quote = quoteOf(cards[0]);
     } catch (e) {
       plain = failed(e);
     }
@@ -292,7 +345,13 @@ async function refine(id: number, fresh: RawItem[], now: Date): Promise<void> {
     if (!openFavor(id)) return freeItems(id); // 読んでいる間に、人間が片付けた
     markSorted(freshIds, now);
     clearRedo(id, card.redo);
-    if (next) rewriteFavor(id, kept(next), freshIds, now);
+    if (next) {
+      rewriteFavor(id, kept(next), freshIds, now);
+      const read = shown(items);
+      const shot = read.findLast(isScreen);
+      if (shot) keepQuote(id, quote, shot.at, now);
+      dropScreens(read);
+    }
     // 印だけの札は、中身の題名が無いので、足した文を題名にする
     else if (!itemsOf(id).length) rewriteFavor(id, rawFields(fresh, plain), freshIds, now);
     else appendRaw(id, freshIds, plain, now);
@@ -325,12 +384,13 @@ async function sortBatch(items: RawItem[], now: Date): Promise<number[]> {
   let cards: Card[] = [];
   let why = open.length ? favorSkip(now) : null;
   const tasks = openTasks();
-  const prev = openFavors(PREV_FAVORS, PREV_DAYS, now).filter((f) => !f.items.some((i) => hasSecret(i.text)));
+  // 頼み事の見つからなかった写しの札(元の物も印も無い)は、続きの相手にならない
+  const prev = openFavors(PREV_FAVORS, PREV_DAYS, now).filter((f) => (f.items.length || f.mark) && !f.items.some((i) => hasSecret(i.text)));
   if (open.length && !why) {
     countTry(open.map((i) => i.id));
     const first = `${nowText(now)}\n\n# 前の札(まだ片付いていない物)\n${prev.map(prevLine).join("\n") || "(ありません)"}\n\n${taskText(tasks)}\n\n# 新しく渡された物(${open.length}つ)`;
     try {
-      cards = await ask([{ type: "text", text: first }, ...blocks(open)], now);
+      cards = await ask([{ type: "text", text: first }, ...blocks(open)], now, open.every(isScreen));
     } catch (e) {
       why = failed(e);
     }
@@ -344,16 +404,26 @@ async function sortBatch(items: RawItem[], now: Date): Promise<number[]> {
     for (const c of cards) {
       const from = [...new Set(c.from)].filter((n) => known.has(n));
       if (!from.length) continue;
-      from.forEach((n) => used.add(n));
+      const src = open.filter((i) => from.includes(i.id));
+      const shot = src.findLast(isScreen);
       const f = fields(c, tasks);
       // 読んでいる間に片付いた札と、同じ回で2度目の札には足さない
       const into = prev.find((p) => p.id === c.into && openFavor(p.id) && !ids.includes(p.id));
+      // 画面の写しの、頼み事でない会話は残さない
+      if (f.isAsk === "no" && !into && src.every(isScreen)) continue;
+      from.forEach((n) => used.add(n));
       // 前の札に足した時は、「ちがう」にしない(取り消しの1通で、前の頼み事が一覧から消えないように)
       if (into) rewriteFavor(into.id, kept(f), from, now);
-      moved(into ? into.id : insertFavor(f, from, now), open.filter((i) => from.includes(i.id)));
+      const id = into ? into.id : insertFavor(f, from, now);
+      if (shot) keepQuote(id, quoteOf(c), shot.at, now);
+      moved(id, src);
     }
-    // どの札にも入らなかった物は、文のまま残す
-    raw(open.filter((i) => !used.has(i.id)), why ?? "どの頼み事か分からなかったので、文のまま残しました");
+    // どの札にも入らなかった物は、文のまま残す。読み終えた画面の写しは、残さずに消す
+    const left = open.filter((i) => !used.has(i.id));
+    const lost = why ? [] : left.filter(isScreen);
+    raw(left.filter((i) => !lost.includes(i)), why ?? "どの頼み事か分からなかったので、文のまま残しました");
+    if (lost.length) moved(insertFavor(LOST, [], now), lost);
+    if (!why) dropScreens(open);
   });
   return loud;
 }
@@ -374,11 +444,11 @@ export async function sortWaiting(now: () => Date, done: (r: Sorted) => Promise<
     }
     const redo = redoIds()[0];
     if (redo !== undefined) {
-      await refine(redo, [], now());
+      if (!requeueScreens(redo)) await refine(redo, [], now());
       continue;
     }
     const at = startMs(now().getTime());
     if (at === null || at > now().getTime()) return;
-    await done({ ids: await sortBatch(waiting.slice(0, BATCH), now()) });
+    await done({ ids: await sortBatch(batchOf(waiting), now()) });
   }
 }

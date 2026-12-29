@@ -142,10 +142,13 @@ function Origin({ f, others, act }: { f: Favor; others: Favor[]; act: Act }) {
             {i.photo ? (
               <a href={`/api/favors/photo/${i.id}`} target="_blank" rel="noreferrer">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/favors/photo/${i.id}`} alt="渡した写真" loading="lazy" />
+                <img src={`/api/favors/photo/${i.id}`} alt={i.screen ? "渡した画面の写し" : "渡した写真"} loading="lazy" />
               </a>
             ) : (
-              <p>{i.text}</p>
+              <p>
+                {i.text}
+                {i.screen && <small className="favor-from">画面の写しから書き写した文(写しは消しました)</small>}
+              </p>
             )}
             {f.items.length > 1 && (
               <button type="button" className="link-btn" onClick={() => void act(url, { action: "split", item: i.id })}>
@@ -203,11 +206,11 @@ function Card({ f, others, act, focus }: { f: Favor; others: Favor[]; act: Act; 
         <span className="favor-time">{timeOf(f.updatedAt)}</span>
       </div>
       <h2 className="favor-what">{f.what}</h2>
-      {empty && <p className="favor-note">中身はまだありません。一言足すと、秘書が整えます</p>}
+      {empty && !f.plain && <p className="favor-note">中身はまだありません。一言足すと、秘書が整えます</p>}
       {f.plain && (
         <p className="favor-note">
           {f.plain}
-          {!f.secret && (
+          {!f.secret && !empty && (
             <>
               {" "}
               <button type="button" className="link-btn" disabled={busy} onClick={() => void act(url, { action: "redo" })}>
@@ -295,16 +298,18 @@ function Phone() {
       .then((d) => d && setData(d as { key: string; intake: FavorIntake }))
       .catch(() => {});
   }, []);
-  const url = typeof window === "undefined" ? "" : `${window.location.origin}/api/favors/in`;
+  // サーバーが描く時は、自分の住所が分からない。設定を読んだ後に入れる(初めから入れると、コピーのボタンが押せないまま残る)
+  const url = data ? `${window.location.origin}/api/favors/in` : "";
   const fields: [string, string][] = [
-    ["送り先の URL", url],
+    ["画面の写しの送り先", url && `${url}?as=screen`],
+    ["文・写真の送り先", url],
     ["見出しの名前", "X-Favor-Key"],
     ["鍵", data?.key ?? ""],
   ];
   return (
     <details className="favor-phone" onToggle={(e) => e.currentTarget.open && !data && load()}>
       <summary>iPhone から渡す設定</summary>
-      <p className="favor-note">ショートカット(iPhone に初めから入っているアプリ)に、次の3つを写します。この鍵では、渡す事だけができます。</p>
+      <p className="favor-note">ショートカット(iPhone に初めから入っているアプリ)に、次の物を写します。この鍵では、渡す事だけができます。</p>
       {fields.map(([name, value]) => (
         <div key={name} className="favor-field">
           <label>
@@ -316,12 +321,26 @@ function Phone() {
           </button>
         </div>
       ))}
-      <h3>「秘書に渡す」の作り方(文を渡す)</h3>
+      <h3>「画面を秘書に渡す」の作り方(いちばん速い)</h3>
+      <p className="favor-note">チャットを開いたまま、iPhone の横のアクションボタンを長く押すと、画面を撮って秘書に送ります。秘書は頼み事の文だけを書き写し、写しは消します。写っている前後の会話も、読むために Claude へ送ります。</p>
+      <ol>
+        <li>新しいショートカットを作り、名前を「画面を秘書に渡す」にする</li>
+        <li>「スクリーンショットを撮る」を足す</li>
+        <li>「イメージを変換」を足し、JPEG を選ぶ</li>
+        <li>「URLの内容を取得」を足し、「画面の写しの送り先」を貼る。方法は POST にする</li>
+        <li>ヘッダに、見出しの名前と鍵を貼る。本文を要求は「ファイル」にする</li>
+        <li>「ファイル」の欄を押し、「変数を選択」を押す。「イメージを変換」の下に出る青い文字を選ぶ</li>
+        <li>「通知を表示」を足し、「URLの内容」を選ぶ</li>
+        <li>iPhone の「設定」→「アクションボタン」を開き、「ショートカット」が出るまで横にめくる。下の「ショートカットを選択」から「画面を秘書に渡す」を選ぶ</li>
+        <li>頼み事の写った画面で、アクションボタンを長く押す。初めの1回は、送ってよいかを聞かれたら「常に許可」を選ぶ。「渡しました」と出れば成功</li>
+      </ol>
+      <p className="favor-note">アクションボタンは、音量ボタンの上にあります(iPhone 15 Pro から後の機種)。無い機種は、「設定」→「アクセシビリティ」→「タッチ」→「背面タップ」→「トリプルタップ」で選ぶと、背中を3回たたいて渡せます。</p>
+      <h3>「秘書に渡す」の作り方(選んだ文だけを渡す)</h3>
       <ol>
         <li>新しいショートカットを作り、名前を「秘書に渡す」にする</li>
         <li>詳細(ⓘ)で「共有シートに表示」を入れる。受け取る種類は「テキスト」だけにする</li>
         <li>入力がない場合は「クリップボードを取得」にする</li>
-        <li>「URLの内容を取得」を足し、送り先の URL を貼る。方法は POST にする</li>
+        <li>「URLの内容を取得」を足し、「文・写真の送り先」を貼る。方法は POST にする</li>
         <li>ヘッダに、見出しの名前と鍵を貼る。本文を要求は「ファイル」にし、「ショートカットの入力」を選ぶ</li>
         <li>「通知を表示」を足し、「URLの内容」を選ぶ。「渡しました」と出れば成功</li>
       </ol>
@@ -331,7 +350,7 @@ function Phone() {
         <li>受け取る種類を「イメージ」だけにする</li>
         <li>いちばん上に「イメージのサイズを変更」を足し、幅を 1600 にする</li>
         <li>その下に「イメージを変換」を足し、JPEG を選ぶ</li>
-        <li>「URLの内容を取得」の本文を、「変換済みのイメージ」に選び直す</li>
+        <li>「URLの内容を取得」の「ファイル」の欄を押し、「変数を選択」から、「イメージを変換」の下に出る青い文字に選び直す</li>
       </ol>
       <h3>「頼まれた」の作り方</h3>
       <ol>

@@ -2,6 +2,7 @@
  * 頼み事(#1826)の置き場。人間が自分で選んで渡した物(文・写真)と「頼まれた」の印を受け、札にして持つ。
  *
  * - 渡された物は、まず favor_items にそのまま残す。整えるのは後(lib/favor/sort.ts)。整えられなくても、文は消えない
+ * - 画面の写し(チャットの画面を撮った物)には、頼み事でない会話も写る。読み終えたら写しを消し、頼み事の文だけを残す
  * - 読めるのは人間の画面だけ。AI の道具(MCP)には出さない
  * - タスクにした時は、元の文と写真をタスクに写し、こちらの写しは消す。「いらない」を押した物は、元の文ごと消す
  */
@@ -56,10 +57,10 @@ export type Via = "phone" | "page";
 const SAME_MS = 10 * 60_000;
 
 /**
- * 渡された物を残す。target は、足す先の札(「一言足す」)。戻り値は、新しく残した物の番号(同じ物がもう有れば、空)。
+ * 渡された物を残す。target は、足す先の札(「一言足す」)。screen は、写真が画面の写しの印。戻り値は、新しく残した物の番号(同じ物がもう有れば、空)。
  * 整えられずに文のまま残っている物を、もう一度渡された時は、その札を読み直す(渡し直しが、何も起こさずに終わらないように)
  */
-export function addItems(input: { text?: unknown; images?: CaptureImage[]; via: Via; target?: number }, now = new Date()): number[] {
+export function addItems(input: { text?: unknown; images?: CaptureImage[]; via: Via; target?: number; screen?: boolean }, now = new Date()): number[] {
   const text = typeof input.text === "string" ? input.text.replace(/\r\n?/g, "\n").trim() : "";
   const images = typedImages(input.images ?? []);
   if (!text && images.length === 0) throw new ValidationError("渡す文か写真がありません");
@@ -79,7 +80,7 @@ export function addItems(input: { text?: unknown; images?: CaptureImage[]; via: 
   return db.transaction(() => {
     const ids: number[] = [];
     if (text && !had(text, null)) ids.push(db.get<{ id: number }>(sql`INSERT INTO favor_items (at, text, via, target) VALUES (${at}, ${text}, ${input.via}, ${target}) RETURNING id`)!.id);
-    for (const img of images) if (!had("", img.data)) ids.push(db.get<{ id: number }>(sql`INSERT INTO favor_items (at, mime, data, via, target) VALUES (${at}, ${img.mime}, ${img.data}, ${input.via}, ${target}) RETURNING id`)!.id);
+    for (const img of images) if (!had("", img.data)) ids.push(db.get<{ id: number }>(sql`INSERT INTO favor_items (at, mime, data, via, target, screen) VALUES (${at}, ${img.mime}, ${img.data}, ${input.via}, ${target}, ${input.screen ? 1 : 0}) RETURNING id`)!.id);
     return ids;
   });
 }
@@ -131,12 +132,16 @@ export interface RawItem {
   target: number | null;
   /** Claude に読ませ始めた回数 */
   tries: number;
+  /** 画面の写しから来た物 */
+  screen: number;
 }
+/** まだ読んでいない画面の写し。頼み事でない会話も写っているので、読み終えたら消し、タスクにも写さない */
+export const isScreen = (i: Pick<RawItem, "mime" | "screen">): boolean => !!i.mime && !!i.screen;
 
 export const openFavor = (id: number): FavorRow | null => getDb().get<FavorRow | undefined>(sql`SELECT * FROM favors WHERE id = ${id} AND state = 'open'`) ?? null;
 
 export function itemsOf(favorId: number): RawItem[] {
-  return getDb().all<RawItem>(sql`SELECT i.id, i.at, i.text, i.mime, i.via, i.target, i.tries FROM favor_items i JOIN favor_links l ON l.item_id = i.id WHERE l.favor_id = ${favorId} ORDER BY i.id`);
+  return getDb().all<RawItem>(sql`SELECT i.id, i.at, i.text, i.mime, i.via, i.target, i.tries, i.screen FROM favor_items i JOIN favor_links l ON l.item_id = i.id WHERE l.favor_id = ${favorId} ORDER BY i.id`);
 }
 /** 札の物の全部。「一言足す」の直後で、まだ読んでいない物も入れる(片付ける時に、足した文が消えないように) */
 const allOf = (id: number): RawItem[] => [...itemsOf(id), ...waitingItems().filter((i) => i.target === id)];
@@ -153,7 +158,7 @@ export function countTry(itemIds: number[], favorId?: number): void {
 }
 /** まだ整えていない物(古い順) */
 export function waitingItems(): RawItem[] {
-  return getDb().all<RawItem>(sql`SELECT id, at, text, mime, via, target, tries FROM favor_items WHERE sorted_at IS NULL ORDER BY id`);
+  return getDb().all<RawItem>(sql`SELECT id, at, text, mime, via, target, tries, screen FROM favor_items WHERE sorted_at IS NULL ORDER BY id`);
 }
 export function itemPhoto(id: number): { mime: string; data: Buffer } | null {
   const r = getDb().get<{ mime: string; data: Uint8Array } | undefined>(sql`SELECT mime, data FROM favor_items WHERE id = ${id} AND data IS NOT NULL`);
@@ -183,7 +188,7 @@ function toFavor(r: FavorRow): Favor {
     task: taskRef(r.task_id),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
-    items: items.map((i): FavorItem => ({ id: i.id, at: i.at, text: i.text, photo: !!i.mime })),
+    items: items.map((i): FavorItem => ({ id: i.id, at: i.at, text: i.text, photo: !!i.mime, screen: !!i.screen })),
   };
 }
 
@@ -253,6 +258,34 @@ export function appendRaw(id: number, itemIds: number[], plain: string, now: Dat
 }
 export function markSorted(itemIds: number[], now: Date): void {
   for (const id of itemIds) getDb().run(sql`UPDATE favor_items SET sorted_at = ${now.toISOString()} WHERE id = ${id}`);
+}
+
+/** 画面の写しから書き写した、頼み事の文を札に残す。同じ文がもう有れば足さない(同じ所を2度撮った時) */
+export function keepQuote(favorId: number, quote: string, at: string, now: Date): void {
+  if (itemsOf(favorId).some((i) => i.text === quote)) return;
+  link(favorId, [getDb().get<{ id: number }>(sql`INSERT INTO favor_items (at, text, via, sorted_at, screen) VALUES (${at}, ${quote}, 'phone', ${now.toISOString()}, 1) RETURNING id`)!.id]);
+}
+/** 読み終えた画面の写しを消す */
+export function dropScreens(items: RawItem[]): void {
+  for (const i of items.filter(isScreen)) {
+    getDb().run(sql`DELETE FROM favor_links WHERE item_id = ${i.id}`);
+    getDb().run(sql`DELETE FROM favor_items WHERE id = ${i.id}`);
+  }
+}
+/**
+ * 読めずに残した画面の写しだけの札を、渡された時の形に戻す(戻したら true)。
+ * 1枚に頼み事がいくつも写っている事があるので、1枚の札としては読み直さない。人間が画面で押した物なので、通知はしない
+ */
+export function requeueScreens(id: number): boolean {
+  const items = itemsOf(id);
+  if (!items.length || !items.every(isScreen) || mustOpen(id).mark) return false;
+  getDb().transaction(() => {
+    const db = getDb();
+    for (const i of items) db.run(sql`UPDATE favor_items SET sorted_at = NULL, target = NULL, tries = 0, via = 'page' WHERE id = ${i.id}`);
+    db.run(sql`DELETE FROM favors WHERE id = ${id}`);
+    db.run(sql`DELETE FROM favor_links WHERE favor_id = ${id}`);
+  });
+  return true;
 }
 
 /** 足す先の札が片付いていた物を、足す先の無い物に戻す(次の回で、ふつうに読む) */
@@ -331,8 +364,8 @@ export const redoIds = (): number[] => getDb().all<{ id: number }>(sql`SELECT id
 export const clearRedo = (id: number, seen: number): void => void getDb().run(sql`UPDATE favors SET redo = 0 WHERE id = ${id} AND redo = ${seen}`);
 
 /** 整えずに、文のまま札にする時の中身。題名は通知とホームに出るので、秘密らしき物のある文は写さない */
-export function rawFields(items: Pick<RawItem, "text">[], plain: string | null): FavorFields {
-  const first = items.some((i) => hasSecret(i.text)) ? "パスワードか番号らしき物のある頼み事" : (items.map((i) => i.text.split("\n")[0].trim()).find(Boolean) ?? "写真の頼み事");
+export function rawFields(items: Pick<RawItem, "text" | "screen">[], plain: string | null): FavorFields {
+  const first = items.some((i) => hasSecret(i.text)) ? "パスワードか番号らしき物のある頼み事" : (items.map((i) => i.text.split("\n")[0].trim()).find(Boolean) ?? (items.some((i) => i.screen) ? "画面の写しの頼み事" : "写真の頼み事"));
   return { isAsk: "unsure", what: first.length > 60 ? `${first.slice(0, 59)}…` : first, due: null, when: "", lack: [], say: "", plain, likeTask: null };
 }
 
@@ -348,10 +381,16 @@ const quote = (text: string) =>
 /** 元の文を、タスクの説明やコメントに写す形にする */
 function origin(items: RawItem[]): string {
   const texts = items.filter((i) => i.text).map((i) => quote(i.text));
-  const photos = items.filter((i) => i.mime).length;
-  return [texts.length ? `元の文:\n${texts.join("\n>\n")}` : "", photos ? `元の写真: ${photos}枚(このタスクの写真に入れました)` : ""].filter(Boolean).join("\n\n");
+  const photos = items.filter((i) => i.mime && !isScreen(i)).length;
+  return [
+    texts.length ? `元の文:\n${texts.join("\n>\n")}` : "",
+    photos ? `元の写真: ${photos}枚(このタスクの写真に入れました)` : "",
+    items.some(isScreen) ? "元は、画面の写しです。ほかの会話も写っているので、ここには入れていません" : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
-const photosOf = (items: RawItem[]): CaptureImage[] => items.flatMap((i) => (i.mime ? [{ data: itemPhoto(i.id)!.data }] : []));
+const photosOf = (items: RawItem[]): CaptureImage[] => items.flatMap((i) => (i.mime && !isScreen(i) ? [{ data: itemPhoto(i.id)!.data }] : []));
 
 /** 片付いた札にする。元の文と写真は、タスクに写したので消す */
 function settle(id: number, taskId: string, now: Date): void {
