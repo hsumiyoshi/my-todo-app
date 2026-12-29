@@ -441,7 +441,8 @@ export async function runChatTurn(rawText: unknown, emit: (e: ChatEvent) => void
       addMessage(convId, "assistant", [{ type: "text", text: "(この話には答えられませんでした)" }], null, clock());
       safeEmit({ type: "notice", text: "Claude がこの話に答えませんでした。続けて断られる時は「新しい話」を押してください" });
     }
-    if (r.how === "done") talks?.done();
+    // 断られた時も、要約は渡し終えた事にする。残すと、次の発言にも「新しい話」にも付いて行き、続けて断られる
+    if (r.how === "done" || r.how === "refused") talks?.done();
     safeEmit({ type: "done" });
   } finally {
     end();

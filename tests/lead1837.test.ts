@@ -109,6 +109,11 @@ test("鍵が無い時と、月の上限に近い時は、自分からは動か�
 
 test("要約を渡すと、札とまとめが窓に並ぶ。人間の発言は増えず、費用は仕切る番として残る", async () => {
   reset();
+  script([reply([text("まとめ")])]);
+  await runChatTurn("おはよう", () => {}, later(-600));
+  assert.equal(await runLeadTurn(NOW), "none");
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM chat_conversations`)!.n, 1, "仕切る物が無ければ、前の話を閉じず、新しい話も作らない");
+  reset();
   tell("花壇の柵は木にする", NOW, { decided: ["柵は木"], next: ["板の長さを測る"] });
   const sent = script([reply([look("u1", "板")], "tool_use"), reply([card("u2", "花壇の板の長さを測る")], "tool_use"), reply([text("花壇の話でした。\n\n**押してほしい物**\n- 板の長さを測る")])]);
   assert.equal(await runLeadTurn(later(3)), "done");
@@ -203,6 +208,39 @@ test("人間への返事が途中で止まったら、要約はまだのまま�
   script([new Error("届かない")]);
   await runChatTurn("明日の予定は?", () => {}, later(1));
   assert.equal(waitingTalks().length, 1);
+  script([reply([card("u1", "板の長さを測る")], "max_tokens")]);
+  await runChatTurn("明日の予定は?", () => {}, later(2));
+  assert.deepEqual([waitingTalks().length, kinds().includes("proposal")], [1, false], "長すぎて切れた時も、次に回る");
+});
+
+test("人間への返事が断られたら、要約はもう渡さない。次の発言まで断られ続けない", async () => {
+  reset();
+  tell("花壇の柵は木にする", NOW);
+  script([reply([], "refusal")]);
+  await runChatTurn("明日の予定は?", () => {}, later(1));
+  assert.equal(waitingTalks().length, 0);
+  closeConversation(later(2));
+  const sent = script([reply([text("はい")])]);
+  await runChatTurn("明日の予定は?", () => {}, later(3));
+  assert.equal(JSON.stringify(sent[0].messages).includes("花壇"), false);
+});
+
+test("秘書が仕切った後に人間が話しかけても、同じ話の中では要約を繰り返さない。話が替わった時と、その後に変えた物は伝える", async () => {
+  const t = () => createTask({ title: "柵の板を買う" }, "human");
+  const talked = async (between: () => void) => {
+    reset();
+    script([reply([text("はい")])]);
+    await runChatTurn("おはよう", () => {}, later(-30));
+    tell("花壇の柵は木にする", NOW);
+    await runLeadTurn(later(3));
+    between();
+    const sent = script([reply([text("はい")])]);
+    await runChatTurn("1つ目はやめておく", () => {}, later(10));
+    return appText(sent[0]);
+  };
+  assert.doesNotMatch(await talked(() => {}), /花壇の柵/);
+  assert.match(await talked(() => closeConversation(later(5))), /花壇の柵は木にする/);
+  assert.match(await talked(() => moved(t().id, later(5))), /「柵の板を買う」の予定日を なし → 2\/5 にした/);
 });
 
 test("秘書がほかの返事を書いている間は、待つ", async () => {
@@ -246,6 +284,8 @@ test("Claude が断った要約は、同じ形で送り直さない", async () =
   script([reply([], "refusal")]);
   assert.equal(await runLeadTurn(later(3)), "failed");
   assert.deepEqual([leadDue(LEAD_QUIET_MS), kinds()], [null, ["talk"]]);
+  tell("水やりは朝だけにする", later(10));
+  assert.equal(leadDue(LEAD_QUIET_MS), later(13).getTime(), "同じ会話でも、新しい要約が届けば数え直す");
 });
 
 test("最初の返事が届かなかった番で伝えた「札をどうしたか」は、次の番でもう一度伝える", async () => {

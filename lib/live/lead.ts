@@ -34,8 +34,8 @@ const failedOf = (r: TalkRow) => {
   return f && f.told === r.told_at ? f : null;
 };
 
-/** まだ仕切っていない要約のある会話。古い順 */
-export const waitingTalks = (): TalkRow[] => getDb().all<TalkRow>(sql`SELECT * FROM live_talks WHERE told_at IS NOT NULL AND led_at IS NOT told_at ORDER BY told_at, id`);
+/** まだ仕切っていない要約のある会話。古い順。要約の無い会話と、この仕組みの前に届いた物は、どちらの時刻も空なので入らない */
+export const waitingTalks = (): TalkRow[] => getDb().all<TalkRow>(sql`SELECT * FROM live_talks WHERE led_at IS NOT told_at ORDER BY told_at, id`);
 
 /** この窓の話で、もう全部を仕切ったか。その後に変えた物があれば、まだ伝えていない */
 export const ledHere = (r: TalkRow, convId: number | null): boolean => convId !== null && !!r.told_at && r.led_at === r.told_at && ledOf(r).conv === convId && (r.last_at ?? "") <= r.told_at;
