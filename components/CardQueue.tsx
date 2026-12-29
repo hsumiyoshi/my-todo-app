@@ -24,7 +24,8 @@ import {
 } from "./taskActions";
 import { DueChip, SchedChip } from "./RowParts";
 import { useSettleGuard } from "./useSettleGuard";
-import { fmtLong, fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
+import { fmtShort, nextMonday, todayLocal, weekEnd } from "./dates";
+import { stamp } from "./when";
 
 /**
  * 1件ずつ判断するカードの手順。週次レビュー(components/WeeklyReview.tsx)と、
@@ -389,7 +390,7 @@ export function CardQueue({
             </span>
           ))}
           <span className="weekly-age">
-            最終更新: {fmtLong(current.updatedAt.slice(0, 10))}
+            最後に動いた: {current.movedAt ? stamp(current.movedAt) : "分かりません"}
           </span>
         </div>
         {actions.some((a) => a.needsDate) && (

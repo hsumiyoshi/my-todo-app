@@ -99,6 +99,12 @@ export function cloneMonthlyCap(): number {
   return Number.isFinite(v) && v > 0 ? v : 50;
 }
 
+/** 頼み事(#1826)を整える費用の、月の上限(ドル)。人間が5ドルと決めた。FAVOR_MONTHLY_CAP_USD で変えられる。monthlyCap の中に置く */
+export function favorMonthlyCap(): number {
+  const v = Number(process.env.FAVOR_MONTHLY_CAP_USD);
+  return Number.isFinite(v) && v > 0 ? v : 5;
+}
+
 /** 1回の話しかけで使いうる量の見込み。月の合計にこれを足して上限を越えるなら、話しかけを断る */
 export const TURN_RESERVE_USD = 2;
 
@@ -107,8 +113,8 @@ export function monthStart(now = new Date()): Date {
   return new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
-/** 誰が使ったか(#1261)。chat = 受付、clone = クローン。月の上限は両方を合わせて数える */
-export type UsageSource = "chat" | "clone";
+/** 誰が使ったか(#1261)。chat = 受付、clone = クローン、favor = 頼み事(#1826)。月の上限は全部を合わせて数える */
+export type UsageSource = "chat" | "clone" | "favor";
 
 export function recordUsage(r: { at: string; conversationId: number | null; model: string; tokens: Tokens; usd: number; source?: UsageSource }): void {
   getDb().run(sql`INSERT INTO chat_usage (at, conversation_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, source)

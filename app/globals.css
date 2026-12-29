@@ -3283,6 +3283,35 @@ textarea.title-input {
   color: var(--danger);
 }
 
+/* 最後に動いた(#1831)。行のいちばん後ろに、小さく薄く「12分前・事業AI」。名前が長い時は、名前だけを切る */
+.moved-at {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 170px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.moved-at svg {
+  flex-shrink: 0;
+  align-self: center;
+  margin-right: 3px;
+}
+.moved-when {
+  flex-shrink: 0;
+}
+.moved-who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moved-line {
+  margin: 0 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .ghost-btn {
   font-size: var(--fs-xs);
   color: var(--text-2);
@@ -4045,6 +4074,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     grid-column: 2 / -1;
     margin-left: 0;
     justify-content: flex-start;
+  }
+  /* 今日やるの旗を、札と時刻の行の左に置く(旗だけの行が増えて、1件が縦に長くなっていた。#1831) */
+  .row:has(> .today-flag) {
+    grid-auto-flow: dense;
+  }
+  .row > .today-flag {
+    margin-left: 0;
+    justify-self: start;
+  }
+  /* 札と同じ行の右の端に置く。題名の行には置かない(題名の幅を削らない) */
+  .row-meta .moved-at {
+    margin-left: auto;
   }
   .ghost-btn {
     padding: 6px 10px;
@@ -21819,4 +21860,301 @@ button.mile-plan-name:hover {
   height: 100%;
   border: 0;
   background: var(--surface-2);
+}
+
+/* ===== 頼み事(#1826) ===== */
+.favor-page {
+  max-width: 640px;
+  margin: 12px auto 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.favor-give,
+.favor-card,
+.favor-phone {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.favor-give {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.favor-label {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-give textarea,
+.favor-add textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  resize: vertical;
+}
+.favor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.favor-row .btn {
+  min-height: 40px;
+}
+.favor-send {
+  margin-left: auto;
+  padding-inline: 24px;
+}
+.favor-drop {
+  margin-left: auto;
+  min-height: 40px;
+}
+.favor-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.favor-marks .chip-btn {
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: 22px;
+  color: var(--text);
+}
+.favor-waiting,
+.favor-note,
+.favor-like {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--danger-strong);
+}
+.favor-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.favor-list:empty {
+  display: none;
+}
+.favor-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.favor-card.focus {
+  border-color: var(--accent);
+}
+.favor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.favor-tag {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+}
+.favor-tag.quiet {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.favor-time {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.favor-what {
+  margin: 0;
+  font-size: var(--fs-xl);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.favor-facts {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.favor-facts:empty {
+  display: none;
+}
+.favor-facts > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: 8px;
+}
+.favor-facts dt {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  line-height: 1.7;
+}
+.favor-facts dd {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.favor-facts ul {
+  margin: 0;
+  padding-left: 1.1em;
+}
+.favor-due {
+  margin-left: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-say {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.favor-say > span {
+  flex: 1;
+  min-width: 0;
+}
+.favor-say .btn {
+  flex: none;
+  min-height: 36px;
+}
+.favor-add {
+  display: grid;
+  gap: 8px;
+}
+.favor-origin > summary,
+.favor-more > summary,
+.favor-phone > summary {
+  min-height: 32px;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-origin > ul,
+.favor-done {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.favor-origin li p {
+  margin: 2px 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.favor-origin img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  margin: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.favor-merge {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-merge select {
+  width: 100%;
+  min-height: 40px;
+  font-size: var(--fs-lg);
+}
+.favor-more > .favor-list {
+  margin-top: 8px;
+}
+.favor-phone h3 {
+  margin: 14px 0 4px;
+  font-size: var(--fs-md);
+}
+.favor-phone ol {
+  margin: 0;
+  padding-left: 1.4em;
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+}
+.favor-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.favor-field label {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  font-size: var(--fs-md);
+}
+.favor-field .btn {
+  flex: none;
+  min-height: 36px;
+}
+.favor-intake {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-intake p {
+  flex-basis: 100%;
+  margin: 0;
+}
+/* ホームの1行。中身は1行に収め、続きは画面で読む */
+.favor-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-md);
+  text-decoration: none;
+}
+.favor-line-head {
+  flex: none;
+  font-weight: 600;
+}
+.favor-line-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
 }

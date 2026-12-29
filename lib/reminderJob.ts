@@ -19,6 +19,7 @@ import { runChiefHourly } from "./chief/hourly";
 import { raiseDailyMarks } from "./dailyMark";
 import { stallDigestLine } from "./chief/stallReport";
 import { postGrowthLines } from "./clone/growth";
+import { favorHourly } from "./favor/soon";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -145,6 +146,9 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
   const compacted = compactIfSparse();
   // Omi の開発者API から、届いていない会話と全文を取り込む(#1131 の B)。失敗しても、ほかの仕事は続ける
   const omi = await syncOmi().catch(() => undefined);
+
+  // 頼み事(#1826)。眠っていた間に残った物を整え、印の中身を聞き、古い物を消す。Claude を待つので、後ろで動かす(朝のまとめと通知を遅らせない)
+  void favorHourly().catch((e) => console.error("favor: hourly failed", e instanceof Error ? e.message : e));
 
   const today = todayStr();
   const hour = new Date().getHours();

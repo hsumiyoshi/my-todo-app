@@ -51,6 +51,10 @@ export const tasks = sqliteTable("tasks", {
   resumeNote: text("resume_note"),
   resumeNoteAt: text("resume_note_at"),
   resumeNoteBy: text("resume_note_by"),
+  /** 最後に動いた(#1831)。人間か AI が中身を変えた時刻・だれが・何を。決まりは lib/moved.ts。自動の処理では変えない */
+  movedAt: text("moved_at"),
+  movedBy: text("moved_by"),
+  movedWhat: text("moved_what"),
   /** 写真の取り込み(#239)から作ったタスクの、元の取り込みのタスクID */
   sourceTaskId: text("source_task_id"),
   /** 手順(#666)。人間がやる動作を、やる順に並べた JSON の配列。無い時は NULL。AI が人間に渡すタスクには必ず書く(lib/stepRules.ts) */

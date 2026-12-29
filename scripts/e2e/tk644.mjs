@@ -77,7 +77,7 @@ check("pc: closed places show no count", (await p.locator('.task-filter[data-vie
 
 // --- 並び: やる順(初め) ---
 const order = await p.locator(".task-order button").evaluateAll((els) => els.map((e) => [e.textContent.trim(), e.getAttribute("aria-selected")]));
-check("pc: the order switch offers turn order and date order, turn order first", same(order, [["やる順", "true"], ["日付順", "false"]]), JSON.stringify(order));
+check("pc: the order switch offers turn, date and last-moved order, turn order first", same(order, [["やる順", "true"], ["日付順", "false"], ["動いた順", "false"]]), JSON.stringify(order));
 const turn = await mine();
 check(
   "pc: turn order groups my rows under the four headings",

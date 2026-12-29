@@ -34,6 +34,7 @@ import { latestAlertByTask, repliesToAlert } from "./alertReply";
 import { isWaitingOn, placeOf, WAITING_PLACE } from "./place";
 import { stepPositions } from "./plans";
 import { normText, searchTokens } from "./graphSearch";
+import { noteMoved } from "./movedStore";
 import { normalizeSteps } from "./stepRules";
 import { planLabel } from "./planLabel";
 import { planPinOf } from "./themeFixes";
@@ -1266,6 +1267,7 @@ function assertStatus(status: string): asserts status is TaskStatus {
 export class ValidationError extends Error {}
 
 export function logActivity(taskId: string, actor: Actor, action: string, detail?: unknown) {
+  const at = nowIso();
   getDb()
     .insert(activityLog)
     .values({
@@ -1273,9 +1275,10 @@ export function logActivity(taskId: string, actor: Actor, action: string, detail
       actor,
       action,
       detail: detail === undefined ? null : JSON.stringify(detail),
-      createdAt: nowIso(),
+      createdAt: at,
     })
     .run();
+  noteMoved(taskId, { actor, action, detail: (detail ?? {}) as Record<string, unknown>, at });
   if (actor === "human" && MOVES_PAST_AI_NOTE.has(action)) dropAiResumeNote(taskId);
 }
 
@@ -1334,10 +1337,13 @@ function logUpdate(taskId: string, actor: Actor, diff: Record<string, unknown>) 
     } catch {
       // 壊れた記録は上書きする
     }
+    const detail = { ...prev, ...diff };
+    const at = nowIso();
     db.update(activityLog)
-      .set({ detail: JSON.stringify({ ...prev, ...diff }), createdAt: nowIso() })
+      .set({ detail: JSON.stringify(detail), createdAt: at })
       .where(eq(activityLog.id, last.id))
       .run();
+    noteMoved(taskId, { actor, action: "update", detail, at });
     return;
   }
   logActivity(taskId, actor, "update", diff);
@@ -1491,6 +1497,10 @@ export function createTask(
     todayStatusAt: null,
     todayStatusBy: null,
     purpose: opts.purpose ?? null,
+    // 作った記録(下の logActivity)が書く物と同じ。返す値にも入れる
+    movedAt: now,
+    movedBy: actor,
+    movedWhat: "作成",
     span: !!input.span,
     aiModel: run.aiModel ?? null,
     aiEffort: run.aiEffort ?? null,

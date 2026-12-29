@@ -234,7 +234,7 @@ export function PhotoThumbs({ picks, locked }: { picks: PhotoPicks; locked?: boo
       )}
       {/* 並びは2行と少しで区切り、残りは送って見る。何枚あるかは数で出す(#1818) */}
       {groups.length > MANY_PHOTOS && <p className="file-note">写真 {groups.length}枚</p>}
-      {picks.over && <p className="photo-picks-error">秘書の窓では、分けた分を含めて1回に{CHAT_PHOTOS}枚までです。いくつか外してください</p>}
+      {picks.over && <p className="photo-picks-error">1回に{CHAT_PHOTOS}枚までです(分けた分を含む)。いくつか外してください</p>}
       {picks.error && <p className="photo-picks-error">{picks.error}</p>}
     </div>
   );

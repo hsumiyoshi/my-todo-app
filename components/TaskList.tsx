@@ -17,6 +17,7 @@ import { applyQueued, completeWithUndo, fetchTasksCached, isModalOpen, patchTask
 import { STATUS_LABELS, STATUS_ORDER, type ApiTask } from "./types";
 import { PHONE_MQ } from "./phone";
 import { ALL_VIEW, inPlaceView, OPEN_PLACES, viewStatuses } from "@/lib/place";
+import { MovedAt } from "./MovedAt";
 import { DEFAULT_LIST_ORDER, sectionsFor, type ListOrder, type ListSection } from "@/lib/listOrder";
 import { MergeBar, PickBox, PickToggle, canPick, usePick } from "./MergeTools";
 import { aiRunLabel } from "@/lib/aiRun";
@@ -377,6 +378,7 @@ export default function TaskList({ status, query, tag, order = DEFAULT_LIST_ORDE
               )}
               {task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} task={task} />}
               {task.dueDate && <DueChip date={task.dueDate} today={today} />}
+              <MovedAt task={task} />
             </span>
             {/* 今日やるの旗(#1477) */}
             <TodayFlag task={task} />

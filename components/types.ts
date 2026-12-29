@@ -53,6 +53,10 @@ export interface ApiTask {
   resumeNote?: string | null;
   resumeNoteAt?: string | null;
   resumeNoteBy?: string | null;
+  /** 最後に動いた(#1831)。人間か AI が中身を変えた時刻・だれが・何を(lib/moved.ts) */
+  movedAt?: string | null;
+  movedBy?: string | null;
+  movedWhat?: string | null;
   /** 手順(#666)。人間がやる動作を、やる順に。無い時は空か、欄が無い */
   steps?: string[];
   /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない */

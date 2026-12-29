@@ -14,6 +14,7 @@ import { SuggestPanel } from "./SuggestView";
 import { type RunningPlan } from "./PlansStrip";
 import TriagePanel from "./TriagePanel";
 import NightBand from "./NightBand";
+import FavorLine from "./FavorLine";
 import WelcomeBack from "./WelcomeBack";
 import EveningCard, { eveningOn } from "./EveningCard";
 import { MapLink } from "./MapWindow";
@@ -24,6 +25,7 @@ import { useHomeFold } from "./useHomeFold";
 import { gapTotal } from "@/lib/homeFold";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
+import { MovedAt } from "./MovedAt";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
@@ -295,6 +297,8 @@ export default function HorizonView() {
       <TodayGroup others={tasks} quiet={eveningOn(evening)} />
       {/* 夜の0時〜朝7時は、AI の報告と質問を朝まで預かる(#1748) */}
       <NightBand />
+      {/* 待っている頼み事(#1826)。無い時は出さない */}
+      <FavorLine />
       {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、1枚出す */}
       <WelcomeBack today={today} />
       {/* きのうの会話(#1215)。毎日思い出すための札。1度見た後は1行にたたむ */}
@@ -443,6 +447,7 @@ export default function HorizonView() {
                           task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} task={task} />
                         )}
                         {task.dueDate && <DueChip date={task.dueDate} today={today} />}
+                        <MovedAt task={task} />
                         {/* 動かすのは予定日(やる日)。締切は過ぎている時だけやる日に揃える(締切超過に残り続けないように) */}
                         <span className="resched" onClick={(e) => e.stopPropagation()}>
                           <button title="予定日を今日に" onClick={() => resched(task, today)}>今日</button>
