@@ -1,4 +1,5 @@
 import { isAutoMark } from "./dailyMarkRules";
+import { settled } from "./talk";
 import { dayOf } from "./todayThree";
 
 /**
@@ -87,12 +88,12 @@ export function orderMismatch<T extends TodayFields & { id: string; timeBlockSta
 }
 
 /** 見積の合計。済んだ物は数えない。見積の無い物は TODAY_DEFAULT_MIN で数え、その件数も返す */
-export function estimateTotal(list: { status: string; estimateMin?: number | null }[]): { total: number; noEstimate: number; open: number } {
+export function estimateTotal(list: { status: string; talk?: unknown; estimateMin?: number | null }[]): { total: number; noEstimate: number; open: number } {
   let total = 0;
   let noEstimate = 0;
   let open = 0;
   for (const t of list) {
-    if (t.status === "done" || t.status === "archived") continue;
+    if (settled(t)) continue;
     open++;
     if (t.estimateMin && t.estimateMin > 0) total += t.estimateMin;
     else {
@@ -225,13 +226,13 @@ export const PREP_STATE_LABEL: Record<PrepState, string> = {
  * 目標の欄が「今日 2件」「今日やるに無し」を出すのに使う。自動で立てた毎日の物(#1783)は数えない
  * (読む物だけの日に、目標に手を付けたように見えるため)
  */
-export function themeCounts(list: { todayTheme?: string | null; status: string; todayBy?: string | null }[]): Record<string, { total: number; done: number }> {
+export function themeCounts(list: { todayTheme?: string | null; status: string; talk?: unknown; todayBy?: string | null }[]): Record<string, { total: number; done: number }> {
   const out: Record<string, { total: number; done: number }> = {};
   for (const t of list) {
     if (!t.todayTheme || isAutoMark(t)) continue;
     const c = (out[t.todayTheme] ??= { total: 0, done: 0 });
     c.total++;
-    if (t.status === "done") c.done++;
+    if (settled(t)) c.done++;
   }
   return out;
 }

@@ -1,5 +1,6 @@
 import type { ApiTask } from "./types";
 import { STEPS_LABEL, stepsNumbered } from "@/lib/stepRules";
+import { settled } from "@/lib/talk";
 
 /**
  * タスクの中身を、チャットに貼って相談できる文にする(#435)。
@@ -17,11 +18,12 @@ export function consultText({ task, children = [] }: { task: ApiTask; children?:
   section("説明", task.description);
   section("受け入れ条件", task.acceptance);
   if (children.length) {
-    const done = children.filter((c) => c.status === "done").length;
+    const isDone = (c: ApiTask) => c.status !== "archived" && settled(c);
+    const done = children.filter(isDone).length;
     lines.push(
       "",
       `【サブタスク(${done}/${children.length} 済み)】`,
-      ...children.map((c) => `- [${c.status === "done" ? "x" : " "}] ${c.title}`)
+      ...children.map((c) => `- [${isDone(c) ? "x" : " "}] ${c.title}`)
     );
   }
   return lines.join("\n") + "\n";

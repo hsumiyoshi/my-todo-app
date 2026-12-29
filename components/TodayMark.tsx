@@ -31,6 +31,7 @@ import {
 } from "@/lib/todayMarkRules";
 import { isAutoMark, type DailySeries } from "@/lib/dailyMarkRules";
 import { weekLine } from "@/lib/milestoneRules";
+import { settled } from "@/lib/talk";
 
 /**
  * 今日やる(#1477)の画面の部品。決まりは lib/todayMarkRules.ts。
@@ -136,7 +137,7 @@ export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null
   // 毎日の物(#1783)は、下に分けて出す。件数・見積・空きは、人間が付けた物だけで数える
   const tasks = all.filter((t) => !isAutoMark(t));
   const daily = all.filter(isAutoMark);
-  const leftOf = (list: ApiTask[]) => list.filter((t) => t.status !== "done").length;
+  const leftOf = (list: ApiTask[]) => list.filter((t) => !settled(t)).length;
   if (quiet && !peek) {
     if (!all.length) return null;
     const left = leftOf(tasks);
@@ -172,7 +173,8 @@ export function TodayGroup({ others, quiet = false }: { others: ApiTask[] | null
     );
   }
   const ids = new Set(tasks.map((t) => t.id));
-  const open = tasks.filter((t) => t.status !== "done");
+  // 完了した後のやり取りの途中(#1816)は、済んだ物に数える。行は、済んでいない見た目で残す
+  const open = tasks.filter((t) => !settled(t));
   const done = tasks.length - open.length;
   const est = estimateTotal(tasks);
   const now = new Date();
@@ -567,8 +569,8 @@ export function TodayBanner() {
   if (off || later || all === null) return null;
   // 毎日の物(#1783)は数えない。人間が付けた物を全部済ませたら、この行は消える
   const tasks = all.filter((t) => !isAutoMark(t));
-  const done = tasks.filter((t) => t.status === "done").length;
-  const next = tasks.find((t) => t.status !== "done");
+  const done = tasks.filter(settled).length;
+  const next = tasks.find((t) => !settled(t));
   const weekText = week ? weekLine([...week.top, ...week.moving]) : "";
   if (tasks.length > 0 && !next && !weekText) return null;
   const hide = () => {

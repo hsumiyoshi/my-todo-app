@@ -83,9 +83,11 @@ export function pendingSends(taskId?: string): PendingSend[] {
         WHERE a.action = 'comment' AND a.actor = 'human' AND a.detail LIKE '%"to":"%' ${only}
           AND t.status <> 'archived' AND (t.status <> 'done' OR a.created_at > COALESCE(t.completed_at, ''))
           AND (t.talk IS NULL OR a.created_at > COALESCE(json_extract(t.talk, '$.completedAt'), ''))
-          -- 答えを待たずに、人間が完了に戻した物(#1816)。もう答えは要らない。残すと、閉じたタスクに答えが届き、誰も気付かない
-          AND (t.status <> 'done' OR NOT EXISTS (SELECT 1 FROM activity_log c WHERE c.task_id = a.task_id AND c.id > a.id AND c.actor = 'human'
-            AND c.action = 'status_change' AND c.detail LIKE '%"to":"done"%' AND c.detail LIKE '%"talk":true%'))
+          -- 答えを待たずに、人間が完了に戻した物(#1816)。もう答えは要らない。残すと、閉じたタスクに答えが届き、誰も気付かない。
+          -- 後でまた送った時も、前の文は戻さない。完了を取り消した時だけ、また待つ
+          AND NOT EXISTS (SELECT 1 FROM activity_log c WHERE c.task_id = a.task_id AND c.id > a.id AND c.actor = 'human'
+            AND c.action = 'status_change' AND c.detail LIKE '%"to":"done"%' AND c.detail LIKE '%"talk":true%'
+            AND NOT EXISTS (SELECT 1 FROM activity_log u WHERE u.task_id = c.task_id AND u.id > c.id AND u.action = 'status_change' AND json_extract(u.detail, '$.undoOf') = c.id))
         ORDER BY a.created_at, a.id`
   );
   const groups = new Map<string, PendingSend & { rows: { id: number; at: string; text: string }[] }>();

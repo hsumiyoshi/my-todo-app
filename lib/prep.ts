@@ -8,6 +8,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { activityLog } from "./schema";
+import { settled } from "./talk";
 import { addComment, createTask, getChildren, getTask, todayStr, updateTask, ValidationError, type Task } from "./tasks";
 
 /** 下調べの子タスクの印 */
@@ -31,7 +32,7 @@ export function prepWorkDate(t: { scheduledDate: string | null; dueDate: string 
 
 /** 開いている下調べの子タスク。2度押しても増やさない */
 function openPrep(parentId: string): Task | null {
-  return getChildren(parentId).find((c) => c.tags.includes(PREP_TAG) && !CLOSED.includes(c.status)) ?? null;
+  return getChildren(parentId).find((c) => c.tags.includes(PREP_TAG) && !settled(c)) ?? null;
 }
 
 /**

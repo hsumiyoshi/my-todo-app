@@ -1,6 +1,7 @@
 import { planLabel } from "./planLabel";
 import { isWaitingOn } from "./place";
 import { inSpan } from "./span";
+import { settled } from "./talk";
 
 /**
  * 今日の3つ(#730)。毎朝、アプリが出す案を押して選び、「これでいく」で1日の3つを決める。
@@ -195,7 +196,7 @@ export function suggest(
     .map(({ t, r }) => toPick(t, r.reason));
   const rankedIds = new Set(ranked.map((p) => p.taskId));
   const others = tasks
-    .filter((t) => !rankedIds.has(t.id) && !isWaitingOn(t) && t.status !== "done" && t.status !== "archived")
+    .filter((t) => !rankedIds.has(t.id) && !isWaitingOn(t) && !settled(t))
     .map((t) => ({ t, s: stateOf(t, ctx.date) }))
     // 状況ごとに固める(進んでいる途中の物を上に。stateOf)。同じ状況の中は、タスクの一覧と同じ順(手で並べた順 → 新しい順)
     .sort(

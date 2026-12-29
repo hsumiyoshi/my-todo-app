@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
 import { activityLog } from "../lib/schema";
-import { addComment, addMemo, claimTask, completeTask, createTask, getTask, isReportPending, listAnswered, listNeedsResponse, listRejectedOpen, listTasks, listUnreviewed, markReadOnly, revertStatus, reviewTask, staleTasks, updateTask, type Task } from "../lib/tasks";
+import { addComment, addMemo, claimTask, completeTask, createTask, getTask, isReportPending, listAnswered, listNeedsResponse, listRejectedOpen, listTasks, listUnreviewed, listReminders, markReadOnly, projectRecurrences, revertStatus, reviewTask, staleTasks, todayStr, updateTask, type Task } from "../lib/tasks";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { queueLengthOf, sessionView } from "../lib/aiView";
 import { aiFeedColumn } from "../lib/aiFeed";
@@ -21,6 +21,19 @@ import { stalledTasks } from "../lib/chief/stall";
 import { readTalk, takeTalk, talkLine } from "../lib/talk";
 import { planTransition } from "../lib/transitions";
 import { waitingItems } from "../lib/waitOn";
+import { pendingSends } from "../lib/sent";
+import { threeOverview } from "../lib/three/overview";
+import { decideDay } from "../lib/three/store";
+import { eveningPool } from "../lib/evening/pool";
+import { triageTargets } from "../lib/clone/triage";
+import { setToday, todayPrepOf, todayTasks } from "../lib/todayMark";
+import { estimateTotal, themeCounts } from "../lib/todayMarkRules";
+import { refState } from "../lib/refState";
+import { requestPrep } from "../lib/prep";
+import { resumeNoteCandidates } from "../lib/resumeNote";
+import { addItem, itemDetail, linkTask } from "../lib/items/store";
+import { suggestionContext } from "../lib/suggest/context";
+import { consultText } from "../components/consultText";
 
 const BIZ = "claude-code:haruki";
 const DEV = "claude-code:app-dev";
@@ -28,7 +41,7 @@ const REPORT = "何の話か: 練習です。あなたの分は、ありませ�
 const OLD = "2026-01-05T03:00:00.000Z";
 
 beforeEach(() => {
-  for (const t of ["urgent_alerts", "questions", "activity_log", "ai_reads", "task_deps", "tasks"]) getDb().run(sql.raw(`DELETE FROM ${t}`));
+  for (const t of ["urgent_alerts", "questions", "activity_log", "ai_reads", "task_deps", "day_plans", "tasks"]) getDb().run(sql.raw(`DELETE FROM ${t}`));
 });
 
 const mk = (extra: Record<string, unknown> = {}): Task => createTask({ title: "棚を直す", status: "todo", assigneeType: "human", ...extra }, "human");
@@ -152,16 +165,19 @@ test("AI が作業を始めた時だけ、やり直しになる: 担当がその
   assert.ok(getTask(t.id)!.completedAt! > OLD);
 });
 
-test("先の締切は、話の間も出す。話の間に付け直した締切は、完了に戻しても残る", () => {
-  const t = done({ dueDate: "2099-01-01" });
+test("話の間は、日付を外す(済んだ物を、締切の知らせや今日の案に出さない)。話の間に付け直した締切は、完了に戻しても残る", () => {
+  const today = todayStr();
+  const t = done({ dueDate: today, scheduledDate: "2099-01-01" });
   send(t.id, "色は?");
-  assert.equal(getTask(t.id)!.dueDate, "2099-01-01");
-  const late = done({ dueDate: "2026-01-04" });
-  send(late.id, "色は?");
-  updateTask(late.id, { dueDate: "2099-02-02" }, "human");
-  reply(late.id, "白です");
-  reviewTask(late.id, "approve", undefined, "human");
-  assert.equal(getTask(late.id)!.dueDate, "2099-02-02");
+  assert.deepEqual([getTask(t.id)!.dueDate, getTask(t.id)!.scheduledDate, listReminders().dueSoon.length], [null, null, 0]);
+  updateTask(t.id, { dueDate: "2099-02-01" }, "human");
+  reply(t.id, "白です");
+  reviewTask(t.id, "approve", undefined, "human");
+  assert.deepEqual([getTask(t.id)!.dueDate, getTask(t.id)!.scheduledDate], ["2099-02-01", "2099-01-01"]);
+  const redo = done({ dueDate: today });
+  send(redo.id, "色を直して");
+  claimTask(redo.id, `ai:${BIZ}`);
+  assert.equal(getTask(redo.id)!.dueDate, today, "作業を始めたら、日付も戻る");
 });
 
 test("2つの AI に順に書いた後でも、先に送った AI は作業を始められる", () => {
@@ -188,7 +204,7 @@ test("担当でない AI に送った話も、その AI の答えで報告待ち
 });
 
 test("状態の決まり: 話で動いた物は、占有も「完了の取り消し」の後始末もしない", () => {
-  const kept = takeTalk({ completedAt: OLD }, OLD, "2026-01-05");
+  const kept = takeTalk({ completedAt: OLD }, OLD);
   const base = { claimedBy: null, claimedAt: null, waitingFor: null, assigneeType: "ai" };
   const open = planTransition({ existing: { ...base, status: "done", completedAt: OLD }, next: { status: "todo" }, actor: "human", now: OLD, talking: true });
   assert.equal(open.after.reopened, false);
@@ -238,6 +254,60 @@ test("取り消し: 「完了にする」を取り消すと、答えが届いた
   updateTask(c.id, { status: "done" }, "human");
   revertStatus(c.id, "human", "done");
   assert.deepEqual([getTask(c.id)!.status, getTask(c.id)!.talk?.completedAt], ["todo", OLD]);
+});
+
+test("取り消し: 話の前に「完了にする」を選んでいても、話の途中で閉じた事だけを取り消す", () => {
+  const t = reported();
+  send(t.id, "色は?");
+  updateTask(t.id, { status: "done" }, "human");
+  revertStatus(t.id, "human", "done");
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.reportedAt, getTask(t.id)!.talk?.completedAt], ["todo", null, OLD]);
+  assert.ok(inbox(t.id), "閉じた事を取り消したら、また答えを待つ");
+  reply(t.id, "白です");
+  reviewTask(t.id, "approve", undefined, "human");
+  assert.equal(getTask(t.id)!.completedAt, OLD);
+  // 前の答えを選んだ後に、また送り、待たずに閉じた物
+  send(t.id, "寸法は?");
+  updateTask(t.id, { status: "done" }, "human");
+  revertStatus(t.id, "human", "done");
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.talk?.completedAt], ["todo", OLD]);
+  updateTask(t.id, { status: "archived" }, "human");
+  revertStatus(t.id, "human", "archived");
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.talk?.completedAt], ["todo", OLD]);
+});
+
+test("取り消し: 答えが届いた物を行のチェックで閉じた時は、報告待ちに戻る", () => {
+  const t = reported();
+  send(t.id, "色は?");
+  reply(t.id, "白です");
+  updateTask(t.id, { status: "done" }, "human");
+  assert.equal(getTask(t.id)!.completedAt, OLD);
+  revertStatus(t.id, "human", "done");
+  assert.deepEqual([isReportPending(getTask(t.id)!), getTask(t.id)!.talk?.completedAt], [true, OLD]);
+});
+
+test("取り消し: 話の答えに「自分で続ける」を選んで取り消しても、元の完了の控えと、外した日付は同じに戻る", () => {
+  const t = reported();
+  getDb().run(sql`UPDATE tasks SET due_date = '2026-01-04' WHERE id = ${t.id}`);
+  send(t.id, "色は?");
+  reply(t.id, "白です");
+  reviewTask(t.id, "takeover", undefined, "human");
+  assert.deepEqual([getTask(t.id)!.talk, getTask(t.id)!.dueDate], [null, "2026-01-04"]);
+  reviewTask(t.id, "undo", undefined, "human");
+  assert.deepEqual([isReportPending(getTask(t.id)!), getTask(t.id)!.talk?.completedAt, getTask(t.id)!.dueDate], [true, OLD, null]);
+  reviewTask(t.id, "approve", undefined, "human");
+  assert.deepEqual([getTask(t.id)!.completedAt, getTask(t.id)!.dueDate], [OLD, "2026-01-04"]);
+});
+
+test("答えを待たずに閉じた文は、後でほかの AI に送った時も出し直さない。お礼だけなら、完了に戻る", () => {
+  const t = done();
+  send(t.id, "古い質問", DEV);
+  updateTask(t.id, { status: "done" }, "human");
+  send(t.id, "ありがとう", BIZ);
+  assert.deepEqual(pendingSends(t.id).map((p) => p.to), [BIZ]);
+  getDb().run(sql`INSERT INTO ai_reads (task_id, actor, at) VALUES (${t.id}, ${`ai:${BIZ}`}, '2099-01-01T00:00:00.000Z')`);
+  markReadOnly(t.id, `ai:${BIZ}`);
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.completedAt], ["done", OLD]);
 });
 
 // ---- 動かさない物 ----
@@ -335,7 +405,53 @@ test("完了する前に、返されずに残っていた差し戻しと答え�
   assert.equal(listAnswered().length, 0);
 });
 
+test("話の途中の質問に「自分でやる」と答えた時・人間が作業中にした時は、人間のやり直しになる", () => {
+  const t = done({ dueDate: "2026-01-04" });
+  send(t.id, "色も直せる?");
+  answerQuestion(askQuestion(t.id, "何の話か: 棚の色です。どちらにしますか?", ["AI がやる", "自分でやる"], `ai:${BIZ}`).id, "自分でやる", "human");
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.assigneeType, getTask(t.id)!.talk, getTask(t.id)!.dueDate], ["todo", "human", null, "2026-01-04"]);
+  const w = done();
+  send(w.id, "色は?");
+  askQuestion(w.id, "何の話か: 棚の色です。どちらにしますか?", ["白", "青"], `ai:${BIZ}`);
+  updateTask(w.id, { status: "doing" }, "human");
+  assert.deepEqual([getTask(w.id)!.status, getTask(w.id)!.talk], ["doing", null]);
+});
+
 // ---- 集計・前提・計画 ----
+
+test("済んだ物を、残っている物に数え直さない: 今日の案・今日やる・今夜の順番・日付なしの下書き・先の回・下調べ・もの", () => {
+  const today = todayStr();
+  const parent = mk({ title: "棚の計画" });
+  const child = mk({ title: "測る", parentId: parent.id, estimateMin: 60, dueDate: today, priority: 0 });
+  setToday(child.id, true, "human");
+  updateTask(child.id, { status: "done" }, "human");
+  const week = mk({ title: "週の掃除", recur: "week", dueDate: today, timeBlockStart: `${today}T10:00` });
+  updateTask(week.id, { status: "done" }, "human");
+  updateTask(listTasks({}).find((x) => x.recurFrom === week.id)!.id, { status: "archived" }, "human");
+  const look = () => {
+    const o = threeOverview(today, false).suggestion;
+    const ids = [...(o?.picks ?? []), ...(o?.more ?? []), ...(o?.rest ?? [])].map((p) => p.taskId);
+    return {
+      suggested: ids.includes(child.id) || ids.includes(week.id),
+      left: estimateTotal(todayTasks()),
+      tonight: eveningPool().ready.map((p) => p.task.title),
+      triage: triageTargets().map((x) => x.task.title),
+      ahead: projectRecurrences(today, "2099-01-01").length,
+      stalled: stalledTasks().map((s) => s.task.title),
+    };
+  };
+  const before = look();
+  assert.deepEqual([before.suggested, before.left.open, before.tonight, before.ahead], [false, 0, ["棚の計画"], 0]);
+  send(child.id, "何センチ?");
+  send(week.id, "次はいつ?");
+  assert.deepEqual(look(), before);
+  // 前の日の3つの、済みの数
+  const next = new Date(Date.now() + 86_400_000).toLocaleDateString("sv-SE");
+  decideDay(today, [{ taskId: child.id, title: "測る" }]);
+  assert.deepEqual([threeOverview(next, false).yesterday?.picked, threeOverview(next, false).yesterday?.done], [1, 1]);
+  assert.deepEqual(themeCounts([{ ...getTask(child.id)!, todayTheme: "家" }]), { 家: { total: 1, done: 1 } });
+  assert.equal(refState(getTask(child.id)!, today).label, "AIの番");
+});
 
 test("集計: 話の間も、閉じた後も、完了の数・報告を選んだ数は変わらない", () => {
   const t = reported();
@@ -377,6 +493,35 @@ test("前提と計画: 話の間も、済んだタスクとして数える", () 
   assert.deepEqual(look(), [2, 1, "切る", false, 0]);
   reply(first.id, "90センチ");
   assert.deepEqual(look(), [2, 1, "切る", false, 0]);
+});
+
+test("済んだ物のまま扱う: 下調べ・再開の一言・もの・こと・人・おすすめ・相談の文・親の止まり", () => {
+  const long = new Date(Date.now() - 20 * 86_400_000).toISOString();
+  // 下調べ: 済んだ下調べに話しかけても、新しい下調べを頼める
+  const trip = mk({ title: "旅の支度", project: "tabi", dueDate: "2026-01-04" });
+  const { child } = requestPrep(trip.id, undefined, "human", BIZ)!;
+  updateTask(child.id, { status: "done" }, "human");
+  send(child.id, "色は?");
+  assert.equal(todayPrepOf({ id: trip.id, todayAt: "2099-01-01T00:00:00.000Z" }), null, "前に済んだ下調べを、今日の準備に出さない");
+  // 子が話の途中でも、親は「子を待っている」に数えない
+  getDb().run(sql`UPDATE activity_log SET created_at = ${long} WHERE task_id = ${trip.id}`);
+  getDb().run(sql`UPDATE tasks SET created_at = ${long}, updated_at = ${long} WHERE id = ${trip.id}`);
+  assert.deepEqual(stalledTasks().map((s) => [s.task.title, s.turn]), [["旅の支度", "human"]], "済んだ下調べを待っている事にしない");
+  assert.match(consultText({ task: trip as never, children: [getTask(child.id)!] as never }), /1\/1[\s\S]*\[x\]/);
+  assert.equal(requestPrep(trip.id, undefined, "human", BIZ)!.created, true);
+  // 再開の一言
+  const shelf = done({ title: "棚を塗る", project: "tana" });
+  getDb().run(sql`UPDATE activity_log SET created_at = ${long}`);
+  const item = addItem({ name: "棚" }, "human");
+  linkTask(shelf.id, item.id, "human");
+  send(shelf.id, "色は?");
+  getDb().run(sql`UPDATE activity_log SET created_at = ${long}`);
+  getDb().run(sql`UPDATE tasks SET created_at = ${long}, updated_at = ${long}`);
+  assert.deepEqual(resumeNoteCandidates("tana"), []);
+  // もの・こと・人のカード
+  assert.deepEqual(itemDetail(item.id, todayStr())!.tasks.map((x) => [x.status, x.completedOn]), [["done", "2026-01-05"]]);
+  // おすすめの材料(1年前の今ごろ)
+  assert.deepEqual(suggestionContext("2027-01-05", new Date("2027-01-05T03:00:00.000Z")).lastYear.map((x) => x.title), ["棚を塗る"]);
 });
 
 test("止まった作業・AI の順番待ち・秘書の「止まっている物」には出さない。長く待っても、担当は外れない", () => {

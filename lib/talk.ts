@@ -9,7 +9,10 @@
  * AI が作業を始めた時・人間が置き場を変えた時は、やり直しになるので、控えを捨てる(次に完了にした日が、新しい完了日になる)
  */
 
-/** 話をする間は外す欄。過ぎた日付を残すと「締切超過」、待ち相手を残すと「他者待ち」と出る */
+/**
+ * 話をする間は外す欄。日付を残すと、終わった物が締切の知らせ・今日の案・カレンダーの先の回に出る(先の日付なら、先送りとして隠れる)。
+ * 待ち相手を残すと「他者待ち」と出る。話の間に人間が付けた日付は、付けたとおりに働く
+ */
 const PUT = ["dueDate", "scheduledDate", "waitingFor"] as const;
 type PutKey = (typeof PUT)[number];
 const RECORD = ["completedAt", "completedBy", "reviewedAt", "reviewedBy", "reportedAt", "reportedBy"] as const;
@@ -43,12 +46,12 @@ export function readTalk(raw: string | null | undefined): Talk | null {
   }
 }
 
-/** 完了から戻す時の控え。today より前の予定日・締切と、待ち相手も控える */
-export function takeTalk(row: Row, now: string, today: string): Talk {
+/** 完了から戻す時の控え。予定日・締切・待ち相手も控える */
+export function takeTalk(row: Row, now: string): Talk {
   return {
     ...(Object.fromEntries(RECORD.map((k) => [k, row[k] ?? null])) as Record<RecordKey, string | null>),
     at: now,
-    put: Object.fromEntries(PUT.flatMap((k) => (row[k] && (k === "waitingFor" || row[k]! < today) ? [[k, row[k]!]] : []))),
+    put: Object.fromEntries(PUT.flatMap((k) => (row[k] ? [[k, row[k]!]] : []))),
   };
 }
 

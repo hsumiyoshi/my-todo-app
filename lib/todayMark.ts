@@ -3,6 +3,7 @@ import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { tasks } from "./schema";
 import { isAutoMark } from "./dailyMarkRules";
+import { settled } from "./talk";
 import { getChildren, toApi, ValidationError, type Task } from "./tasks";
 import { PREP_TAG, requestPrep } from "./prep";
 import { categoryOf } from "./frameRules";
@@ -136,7 +137,7 @@ export interface TodayPrep {
  */
 export function todayPrepOf(t: Pick<Task, "id" | "todayAt">): TodayPrep | null {
   const kids = getChildren(t.id).filter((c) => c.tags.includes(PREP_TAG));
-  const open = kids.find((c) => c.status !== "done" && c.status !== "archived");
+  const open = kids.find((c) => !settled(c));
   const since = t.todayAt ?? "";
   const pick = open ?? kids.filter((c) => c.createdAt >= since).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
   if (!pick) return null;

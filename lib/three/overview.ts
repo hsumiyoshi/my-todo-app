@@ -77,8 +77,9 @@ const parseTags = (raw: string | null): string[] => {
 
 function statuses(ids: string[]): Record<string, string> {
   if (!ids.length) return {};
-  const rows = getDb().select({ id: tasks.id, status: tasks.status }).from(tasks).where(inArray(tasks.id, ids)).all();
-  return Object.fromEntries(rows.map((r) => [r.id, r.status]));
+  const rows = getDb().select({ id: tasks.id, status: tasks.status, talk: tasks.talk }).from(tasks).where(inArray(tasks.id, ids)).all();
+  // 完了した後のやり取りの途中(#1816)は、済んだ物に数える
+  return Object.fromEntries(rows.map((r) => [r.id, r.talk ? "done" : r.status]));
 }
 const pickIds = (...plans: (DayPlan | null)[]) => plans.flatMap((p) => (p?.picks ?? []).map((x) => x.taskId).filter((x): x is string => !!x));
 
@@ -110,6 +111,7 @@ export function threeOverview(date: string, evening: boolean): ThreeOverview {
       priority: r.priority,
       createdAt: r.createdAt,
       reportedAt: r.reportedAt,
+      talk: r.talk,
       span: r.span,
       sortOrder: r.sortOrder,
     }));

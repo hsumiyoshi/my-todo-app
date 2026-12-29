@@ -137,16 +137,16 @@ interface DoneRow {
 
 /** 済ませた人間のタスク(繰り返しの設定で自動で次が出る物は除く) */
 function doneRows(since: string): DoneRow[] {
-  return getDb().all<DoneRow>(sql`SELECT title, completed_at FROM tasks
-    WHERE status = 'done' AND completed_at IS NOT NULL AND completed_at >= ${since}
+  return getDb().all<DoneRow>(sql`SELECT title, coalesce(completed_at, json_extract(talk, '$.completedAt')) AS completed_at FROM tasks
+    WHERE (status = 'done' OR talk IS NOT NULL) AND coalesce(completed_at, json_extract(talk, '$.completedAt')) >= ${since}
       AND assignee_type != 'ai' AND recur IS NULL AND recur_from IS NULL
-    ORDER BY completed_at`);
+    ORDER BY 2`);
 }
 
 function openTitleKeys(): Set<string> {
   return new Set(
     getDb()
-      .all<{ title: string }>(sql`SELECT title FROM tasks WHERE status IN ('inbox', 'backlog', 'todo', 'doing', 'waiting')`)
+      .all<{ title: string }>(sql`SELECT title FROM tasks WHERE status IN ('inbox', 'backlog', 'todo', 'doing', 'waiting') AND talk IS NULL`)
       .map((r) => normalize(r.title))
   );
 }

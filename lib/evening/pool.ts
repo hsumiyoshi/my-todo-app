@@ -92,7 +92,7 @@ export function eveningPool(now = new Date()): EveningPool {
       ? db
           .select({ id: tasks.parentId })
           .from(tasks)
-          .where(and(inArray(tasks.parentId, ids), sql`${tasks.status} NOT IN ('done', 'archived')`))
+          .where(and(inArray(tasks.parentId, ids), sql`${tasks.status} NOT IN ('done', 'archived') AND ${tasks.talk} IS NULL`))
           .all()
           .map((r) => r.id)
       : []

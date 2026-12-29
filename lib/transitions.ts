@@ -23,7 +23,7 @@
  * | 報告待ち → archived  | 「取り下げる」: 完了にせず、人間の選んだ記録を付ける                   |
  * | 報告待ち → 他の置き場 | 報告の印を外す(差し戻し・自分で続ける・手で戻した)                  |
  * | done/archived → 他   | 報告の印も消す(Archive の取り消しで、古い報告が報告待ちに戻らないように)|
- * | done → 話をする      | 完了の記録と過ぎた日付を控える。次の回は消さない(#1816)              |
+ * | done → 話をする      | 完了の記録と日付を控える。次の回は消さない(#1816)                      |
  * | 話の途中 → done など | 控えた完了の記録に戻す。次の回は作らない。やり直しの時は控えを捨てる   |
  *
  * 報告待ち = 作業中 + 報告の印(reportedAt)。AIの報告では完了にせず、人間が選ぶまで作業中のまま持つ(#459)
@@ -72,8 +72,6 @@ export interface TransitionInput {
   next: { status?: string; waitingFor?: string | null; assigneeType?: string };
   /** 完了した後のやり取り(#1816)で動かす。人間が送った(done → todo)・AI が答えた(todo → doing)・また送った(doing → todo) */
   talking?: boolean;
-  /** 今日の日付(YYYY-MM-DD)。やり取りの間に外す、過ぎた日付を決める */
-  today?: string;
   actor: string;
   now: string;
 }
@@ -115,7 +113,7 @@ export function reportedByMine(reporter: string | null | undefined, me: string):
 /** 報告待ちの間も、報告したAI(と受付の親)が直せる欄(#876)。コメントで届いた詳しい事を写すため */
 export const REPORT_PENDING_EDITABLE = ["description", "steps"] as const;
 
-export function planTransition({ existing, next, actor, now, talking = false, today = now.slice(0, 10) }: TransitionInput): TransitionPlan {
+export function planTransition({ existing, next, actor, now, talking = false }: TransitionInput): TransitionPlan {
   const who = actorKind(actor);
   const changes: Record<string, unknown> = {};
   const logged: string[] = [];
@@ -159,13 +157,13 @@ export function planTransition({ existing, next, actor, now, talking = false, to
       changes.reportedBy = null;
     }
     if (talking && closed(existing.status) && !closed(to!)) {
-      const kept = takeTalk(existing, now, today);
+      const kept = takeTalk(existing, now);
       changes.talk = JSON.stringify(kept);
       for (const k of Object.keys(kept.put)) changes[k] = null;
     } else if (talk && closed(to!)) {
       Object.assign(changes, talkRecord(talk, pending), pending ? { reviewedAt: now, reviewedBy: actor } : {}, talkPutBack(talk, existing, true), { talk: null });
-    } else if (talk && !talking && to !== "waiting" && existing.status !== "waiting") {
-      // AI が作業を始めた・人間が置き場を変えた。やり直しなので、控えを捨てる(質問と答えの行き来では捨てない)
+    } else if (talk && !talking && to !== "waiting" && !(existing.status === "waiting" && to === "todo")) {
+      // AI が作業を始めた・人間が置き場を変えた。やり直しなので、控えを捨てる(質問と、答えて Todo に戻る行き来では捨てない)
       Object.assign(changes, talkPutBack(talk, existing, false), { talk: null });
     }
     if (to !== "doing") {

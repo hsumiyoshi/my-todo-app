@@ -1219,7 +1219,8 @@ export function projectRecurrences(from: string, to: string, today = todayStr())
   const open = getDb()
     .select()
     .from(tasks)
-    .where(and(isNotNull(tasks.recur), notInArray(tasks.status, ["done", "archived"])))
+    // 完了した後のやり取りの途中(#1816)の回は、済んでいる
+    .where(and(isNotNull(tasks.recur), notInArray(tasks.status, ["done", "archived"]), isNull(tasks.talk)))
     .all();
   const superseded = new Set(open.map((r) => r.recurFrom).filter((id): id is string => !!id));
   const out: ProjectedRecurrence[] = [];
@@ -1810,7 +1811,8 @@ export function updateTask(
   // reason: 回答・差し戻しによる自動の移動の印。人間が置き場を決めた記録(humanOwns)と区別する
   // sent: 人間が送った文(#1792)の作業を、AI が始めた。担当と状態を変えてよいかは claimTask が確かめてある
   // talk: 完了した後のやり取り(#1816)で動かした。完了の記録は控える(lib/talk.ts)
-  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" | "takeover" | "undo" | "sent" | "talk" } = {}
+  // undoOf: 取り消した記録の番号(revertStatus が渡す)
+  opts: { allowWaiting?: boolean; reason?: "answer" | "reject" | "takeover" | "undo" | "sent" | "talk"; undoOf?: number } = {}
 ): Task | null {
   const db = getDb();
   let found = db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -2053,7 +2055,6 @@ export function updateTask(
   const plan = planTransition({
     existing: { ...existing, talk: readTalk(existing.talk) },
     talking: opts.reason === "talk",
-    today: todayStr(),
     next: {
       // 今と同じ状態でも渡す(AIが作業中を宣言したら、既に作業中でも占有する)
       status: patch.status,
@@ -2123,6 +2124,7 @@ export function updateTask(
       ...(plan.after.reportClosed && existing.reportedBy ? { reportedBy: existing.reportedBy } : {}),
       // 話をしただけの物を閉じた(#1816)。取り消すと、話の途中へ戻す
       ...(existing.talk && patch.status && ["done", "archived"].includes(patch.status) ? { talk: true } : {}),
+      ...(opts.undoOf ? { undoOf: opts.undoOf } : {}),
     });
   }
   if (autoClaimed) {
@@ -2279,6 +2281,30 @@ export function revertStatus(id: string, actor: Actor, from?: string): Task | nu
   if (carriedRejection(id)) {
     throw new ValidationError("差し戻しを次回分へ引き継いだ完了は取り消せません。やり直しは次回分で行ってください");
   }
+  const logs = db
+    .select()
+    .from(activityLog)
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "status_change")))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(20)
+    .all();
+  let previous: string | undefined;
+  let talkClosed = 0;
+  for (const log of logs) {
+    try {
+      const detail = JSON.parse(log.detail ?? "{}") as { from?: string; to?: string; talk?: boolean };
+      if (detail.to === existing.status && detail.from) {
+        previous = detail.from;
+        if (detail.talk) talkClosed = log.id;
+        break;
+      }
+    } catch {
+      // 壊れたdetailは飛ばす
+    }
+  }
+  // 完了した後のやり取り(#1816)の途中で閉じた物は、話の途中へ戻す(完了の記録は控えたまま)。
+  // 下の取り消しより先に見る。後にすると、やり取りの前の「完了にする」を取り消し、元の完了日が消えた。答えが届いてから閉じた物は、下で報告待ちへ戻す
+  if (talkClosed && previous !== "doing") return updateTask(id, { status: "todo" }, actor, { reason: "talk", undoOf: talkClosed });
   // 報告待ちを閉じた直後の取り消し(行のチェック・置き場の選択のトースト)は、報告待ちへ戻す(#459)。
   // ふつうに戻すと報告の印が外れ、選ぶ前の報告がAIの委任に戻った。「完了にする」の取り消しと同じにする
   const last = latestReviewResult(id);
@@ -2288,27 +2314,6 @@ export function revertStatus(id: string, actor: Actor, from?: string): Task | nu
     ((existing.status === "done" && last === "approve") || (existing.status === "archived" && last === "withdraw"))
   ) {
     return reviewTask(id, "undo", undefined, actor);
-  }
-  const logs = db
-    .select()
-    .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "status_change")))
-    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
-    .limit(20)
-    .all();
-  let previous: string | undefined;
-  let talking = false;
-  for (const log of logs) {
-    try {
-      const detail = JSON.parse(log.detail ?? "{}") as { from?: string; to?: string; talk?: boolean };
-      if (detail.to === existing.status && detail.from) {
-        previous = detail.from;
-        talking = detail.talk === true;
-        break;
-      }
-    } catch {
-      // 壊れたdetailは飛ばす
-    }
   }
   let target =
     previous && (TASK_STATUSES as readonly string[]).includes(previous) ? previous : "todo";
@@ -2322,8 +2327,6 @@ export function revertStatus(id: string, actor: Actor, from?: string): Task | nu
   }
   // 他者待ちは「Todo + 待ち相手」で持つ。完了でも待ち相手は残すので、Todo へ戻す時は相手ごと戻す
   const keepWho = target === "todo" && !!existing.waitingFor?.trim() && !existing.waitingFor.startsWith("質問:");
-  // 完了した後のやり取り(#1816)の途中で閉じた物は、話の途中へ戻す(完了の記録は控えたまま)
-  if (talking && target === "todo") return updateTask(id, { status: "todo" }, actor, { reason: "talk" });
   return updateTask(id, { status: target, ...(keepWho ? { waitingFor: existing.waitingFor! } : {}) }, actor, {
     allowWaiting: target === "waiting",
   });
@@ -2927,6 +2930,8 @@ function reviewTaskOnce(
       reportedAt: existing.reportedAt,
       assigneeType: existing.assigneeType,
       assigneeId: existing.assigneeId,
+      // 完了した後のやり取り(#1816)の答えなら、元の完了の控えも残す
+      ...(existing.talk ? { talked: existing.talk } : {}),
     });
     return updateTask(id, { status: "todo", assigneeType: "human" }, actor, { reason: "takeover" });
   }
@@ -3034,10 +3039,13 @@ function undoReview(existing: TaskRow, actor: Actor): Task | null {
     if (existing.status !== "todo" || latestStatusReason(id) !== "takeover" || !report) {
       throw new ValidationError("取り消せる「自分で続ける」がありません(引き取った後に動かしています)");
     }
+    const talked = typeof prev!.talked === "string" ? prev!.talked : null;
     db.update(tasks)
       .set({
         status: "doing",
         ...report,
+        // 話の途中へ戻す。引き取った時に戻した日付も、また外す(消えると、次の「完了にする」が新しい完了になった)
+        ...(talked ? { talk: talked, ...Object.fromEntries(Object.entries(readTalk(talked)?.put ?? {}).flatMap(([k, v]) => (existing[k as "dueDate"] === v ? [[k, null]] : []))) } : {}),
         assigneeType: prev!.assigneeType === "ai" ? "ai" : "human",
         assigneeId: typeof prev!.assigneeId === "string" ? prev!.assigneeId : null,
         claimedBy: null,

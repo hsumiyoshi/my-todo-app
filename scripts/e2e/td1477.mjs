@@ -59,7 +59,9 @@ try {
   // 題名の頭のタスクの番号(#37 など)は外して比べる
   const titles = async () => (await p.locator(".today-row .today-row-title").allTextContents()).map((s) => s.trim().replace(/^#\d+\s*/, ""));
   check("1. 旗を付けた順に、今日やるに上がる", JSON.stringify(await titles()) === JSON.stringify([A.title, Bt.title, C.title]), JSON.stringify(await titles()));
-  check("1. 下の欄からは消える", (await rowOf(A.title).count()) === 0 && (await rowOf(C.title).count()) === 0);
+  // 上の「今日やる」と下の欄は、別々に読み直す。下の欄が追いつくまで待つ
+  const left = p.locator(".horizon-group .row", { hasText: /TD1477 (提案を直す|振り返りを書く)/ });
+  check("1. 下の欄からは消える", await left.first().waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false));
 
   // 2. 丸を押した順に 1, 2。番号の順と時間枠の順が食い違う行に印
   const no = (title) => p.locator(".today-row", { hasText: title }).locator(".today-no");

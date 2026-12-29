@@ -168,7 +168,7 @@ export function stalledTasks(now = new Date(), plans: RunningPlan[] = runningPla
   const skip = new Set<string>([...asideItems(list, now.getTime()).keys(), ...humanOnlyAsked(list), ...saidWrong(), ...hobbySteps(plans)]);
   const blocked = new Set<string>(openPrerequisiteMap().keys());
   // 開いている子のタスク(下調べ・分けた段)がある物は、子が先に動く
-  for (const r of db.all<{ id: string }>(sql`SELECT DISTINCT parent_id AS id FROM tasks WHERE parent_id IN (${ids(list)}) AND status NOT IN ('done', 'archived')`)) blocked.add(r.id);
+  for (const r of db.all<{ id: string }>(sql`SELECT DISTINCT parent_id AS id FROM tasks WHERE parent_id IN (${ids(list)}) AND status NOT IN ('done', 'archived') AND talk IS NULL`)) blocked.add(r.id);
   const out: Stalled[] = [];
   for (const task of open) {
     if (skip.has(task.id)) continue;
