@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { bigKind, chatRefusal, chatTooMany, refusal, tooMany } from "@/lib/fileRules";
+import { bigKind, chatRefusal, chatTooMany, FILE_MAX, fitSeconds, refusal, tooMany } from "@/lib/fileRules";
 import { uploadFile, type UploadJob } from "./uploadFile";
-import { videoScenes, type Scenes } from "./videoScenes";
+import { videoScenes, videoSeconds, type Scenes } from "./videoScenes";
 
 /**
  * コメントに添えるファイル(#1794)。写真(usePhotoPicks)と並べて使う。
@@ -72,7 +72,15 @@ export function useFilePicks(chat = false, slot = ""): FilePicks {
       return { key: `f${++serial}`, file, ...(kind ? { job: { id: null, sent: 0 } } : {}), ...(kind === "video" ? { scenes: null } : {}) };
     });
     change((prev) => [...prev, ...picked]);
-    setError(bad.join("。"));
+    const why = bad.join("。");
+    setError(why);
+    // 大きすぎる動画は、何秒まで切れば入るかも足す(#1815)。長さは、開いてみないと分からない
+    const long = chat ? undefined : files.find((f) => bigKind(f.name) === "video" && f.size > FILE_MAX.video);
+    if (long)
+      void videoSeconds(long).then((s) => {
+        const fit = s === undefined ? null : fitSeconds(long.size, s);
+        if (fit) setSaid((prev) => (prev.at === slot && prev.text === why ? { at: slot, text: `${why}。この動画は、${fit}秒くらいまでなら入ります` } : prev));
+      });
     for (const p of picked) {
       if (p.scenes === null) void videoScenes(p.file).then((scenes) => change((prev) => prev.map((x) => (x.key === p.key ? { ...x, scenes } : x))));
     }

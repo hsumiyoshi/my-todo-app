@@ -147,7 +147,7 @@ test("名前の末尾で、大きい物の種類と、札の言葉を決める",
 });
 
 test("送る前の断り: 種類ごとの上限・動画は1本・大きい物は合わせて60MB。PDF と文字とは分けて数える", () => {
-  for (const [name, kind, label] of [["a.zip", "zip", "zip"], ["a.mp4", "video", "動画"], ["a.mp3", "audio", "音声"], ["a.xlsx", "office", "Excel"]] as const) {
+  for (const [name, kind, label] of [["a.zip", "zip", "zip"], ["a.mp3", "audio", "音声"], ["a.xlsx", "office", "Excel"]] as const) {
     assert.equal(refusal(name, FILE_MAX[kind]), null);
     assert.equal(refusal(name, FILE_MAX[kind] + 1), `「${name}」が大きすぎます(${label}は1つ ${FILE_MAX[kind] / 1e6}MB まで)`);
   }

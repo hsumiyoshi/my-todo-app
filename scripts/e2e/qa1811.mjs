@@ -103,7 +103,7 @@ try {
       form,
       text: form.locator("input:not([type=file])"),
       pickFile: form.locator("input[type=file][accept*='.csv']"),
-      pickPhoto: form.locator("input[type=file][accept='image/*']"),
+      pickPhoto: form.locator("input[type=file][accept^='image/*']"),
       send: form.locator("button[type=submit]"),
       chip: (s) => form.locator(".file-chip", { hasText: s }),
     });

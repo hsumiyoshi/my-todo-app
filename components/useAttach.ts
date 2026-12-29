@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { bigKind } from "@/lib/fileRules";
 import { clipboardFiles } from "./clipboardImages";
 import { pastePhotos, postPhotos, usePhotoPicks, type PhotoPicks } from "./PhotoPicks";
 import { setSending, useSending, type Sending } from "./sendingNow";
@@ -38,6 +39,8 @@ export interface Attach {
   /** 「写真 2枚・ファイル 1個」 */
   words: () => string;
   add: (list: File[]) => void;
+  /** 「写真・動画」のボタンで選んだ物。種類の分からない物は、写真として開いてみる */
+  addPhotos: (list: File[]) => void;
   paste: (e: React.ClipboardEvent) => void;
   /** 書く欄に付ける。PC では、ファイルをこの欄へ引いて落としても添えられる */
   drop: { onDragOver: (e: React.DragEvent) => void; onDragLeave: (e: React.DragEvent) => void; onDrop: (e: React.DragEvent) => void };
@@ -112,6 +115,14 @@ export function useAttach(key: string, o: AttachOptions): Attach {
     const { images, others } = splitImages(list);
     if (images.length) void picks.add(images);
     if (others.length) files.add(others);
+  };
+  const addPhotos = (list: File[]) => {
+    if (locked) return;
+    const { images, others } = splitImages(list);
+    const unknown = others.filter((f) => f.type === "" && !bigKind(f.name));
+    if (images.length + unknown.length) void picks.add([...images, ...unknown]);
+    const rest = others.filter((f) => !unknown.includes(f));
+    if (rest.length) files.add(rest);
   };
   const paste = (e: React.ClipboardEvent) => {
     if (locked) return;
@@ -224,6 +235,7 @@ export function useAttach(key: string, o: AttachOptions): Attach {
     dropping,
     words,
     add,
+    addPhotos,
     paste,
     drop,
     send,

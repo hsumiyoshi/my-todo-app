@@ -70,7 +70,7 @@ check("the box is cleared after sending", (await box.locator("textarea").inputVa
 
 // 2. 写真のボタンで選ぶ。文が空でも、写真だけで送れる
 const png2 = Buffer.from((await drawPng("button")).split(",")[1], "base64");
-await box.locator('input[type="file"][accept="image/*"]').setInputFiles([{ name: "button.png", mimeType: "image/png", buffer: png2 }]);
+await box.locator('input[type="file"][accept^="image/*"]').setInputFiles([{ name: "button.png", mimeType: "image/png", buffer: png2 }]);
 await box.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
 const send = box.getByRole("button", { name: "送る", exact: true });
 check("a photo alone enables the send button", await send.isEnabled());

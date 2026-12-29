@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PHOTO_ACCEPT } from "@/lib/fileRules";
 import { BlankImageError, prepareImage, type PreparedImage } from "./captureImage";
 import { clipboardImages, pasteNotice } from "./clipboardImages";
 import { SendRefused } from "./sendTry";
@@ -126,10 +127,11 @@ export function pastePhotos(e: React.ClipboardEvent, picks: PhotoPicks) {
 }
 
 /**
- * 「写真」ボタン。押すと写真を選ぶ(スマホではその場で撮るも選べる)。
+ * 「写真・動画」ボタン。押すと、写真アプリの写真と動画を選ぶ(スマホではその場で撮るも選べる)。
+ * 選んだ物は onFiles に渡す(写真か、動画のファイルかは、受け取る側が分ける。#1815)。
  * compact は絵だけの小さいボタン(たたんだ頼む欄の横に、書く前から出す。#428)
  */
-export function PhotoButton({ picks, label, compact = false, disabled = false }: { picks: PhotoPicks; label: string; compact?: boolean; disabled?: boolean }) {
+export function PhotoButton({ picks, onFiles, word, label, compact = false, disabled = false }: { picks: PhotoPicks; onFiles: (files: File[]) => void; word: string; label: string; compact?: boolean; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -146,16 +148,16 @@ export function PhotoButton({ picks, label, compact = false, disabled = false }:
           <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
           <circle cx="12" cy="13" r="3.5" />
         </svg>
-        {compact ? null : picks.busy ? "縮めています…" : "写真"}
+        {compact ? null : picks.busy ? "縮めています…" : word}
       </button>
       <input
         ref={input}
         type="file"
-        accept="image/*"
+        accept={PHOTO_ACCEPT}
         multiple
         hidden
         onChange={(e) => {
-          void picks.add([...(e.target.files ?? [])]);
+          onFiles([...(e.target.files ?? [])]);
           e.target.value = "";
         }}
       />
