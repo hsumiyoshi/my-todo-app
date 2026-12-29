@@ -172,20 +172,20 @@ try {
   // 書きかけは、面を閉じても、窓を閉じて開き直しても残る
   await raise();
   await btn("続けて依頼する").tap();
-  await dock.locator(".question-free input").fill("色を青にして");
+  await dock.locator(".question-free input:not([type=file])").fill("色を青にして");
   await lower();
   await raise();
-  check("1. 書きかけの文は、面を閉じても残る", (await dock.locator(".question-free input").inputValue()) === "色を青にして");
+  check("1. 書きかけの文は、面を閉じても残る", (await dock.locator(".question-free input:not([type=file])").inputValue()) === "色を青にして");
   await show(p, T3);
   await bar.waitFor({ timeout: 10_000 });
   await raise();
-  check("1. 別の報告には、書きかけを出さない", (await dock.locator(".question-free input").count()) === 0 || (await dock.locator(".question-free input").inputValue()) === "");
+  check("1. 別の報告には、書きかけを出さない", (await dock.locator(".question-free input:not([type=file])").count()) === 0 || (await dock.locator(".question-free input:not([type=file])").inputValue()) === "");
   await show(p, T1);
   await bar.waitFor({ timeout: 10_000 });
   await raise();
   await btn("ほか").tap();
-  check("1. 書きかけの文は、窓を閉じて開き直しても残る", (await dock.locator(".question-free input").inputValue()) === "色を青にして");
-  await dock.locator(".question-free input").fill("");
+  check("1. 書きかけの文は、窓を閉じて開き直しても残る", (await dock.locator(".question-free input:not([type=file])").inputValue()) === "色を青にして");
+  await dock.locator(".question-free input:not([type=file])").fill("");
   await btn("完了にする").tap();
   await waitFor(() => statusOf(T1.id) === "done");
   check("1. 面から、そのまま完了にできる", statusOf(T1.id) === "done");
@@ -221,7 +221,7 @@ try {
   await bar.waitFor({ timeout: 10_000 });
   await raise();
   await btn("続けて依頼する").tap();
-  const input = dock.locator(".question-free input");
+  const input = dock.locator(".question-free input:not([type=file])");
   await input.waitFor({ timeout: 5_000 });
   check("3. 押すと、書く欄が開いて書き始められる", await input.evaluate((el) => el === document.activeElement));
   await p.evaluate(() => document.documentElement.style.setProperty("--kb-inset", "300px"));
