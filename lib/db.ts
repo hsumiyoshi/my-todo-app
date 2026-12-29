@@ -761,6 +761,33 @@ CREATE TABLE IF NOT EXISTS clone_growth_lines (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_clone_growth_lines_conv ON clone_growth_lines(conversation_id, created_at);
+-- 声の会話(#1825)。Claude アプリの音声モードから、MCP の live_* の道具で使う(lib/live)。
+-- key は、会話を始めた時に渡した印。最初に何かを変えた時か、まとめを残した時に1行できる(聞いただけの会話は残さない)。
+-- summary は終わりのまとめ(JSON)。conversation_id は、カードを出す秘書の窓の話。音も、話した言葉の全文も残さない
+CREATE TABLE IF NOT EXISTS live_talks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  conversation_id INTEGER NOT NULL,
+  summary TEXT,
+  UNIQUE(key, actor)
+);
+CREATE INDEX IF NOT EXISTS idx_live_talks_conv ON live_talks(conversation_id, created_at);
+-- 声で決めた物(今日やるの印・メモ・やる時刻)。said は人間が言った言葉、undo は戻す時に使う前の値(JSON)
+CREATE TABLE IF NOT EXISTS live_acts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  talk_id INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  said TEXT NOT NULL,
+  undo TEXT NOT NULL,
+  undone_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_live_acts_talk ON live_acts(talk_id);
 
 -- 旧ステータス体系からの移行(next/in_progress/someday → todo/doing/backlog)
 UPDATE tasks SET status = 'todo'    WHERE status = 'next';

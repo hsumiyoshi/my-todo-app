@@ -497,6 +497,43 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
 3. 出す: `add_suggestions` でリマインド3件・提案2件まで出す。0件なら出さない
 4. 報告: 出した件数と題名だけを書く
 
+## F. 声の会話(#1825)
+
+人間が Claude アプリの音声モードで話す時は、my-todo の `live_` で始まる4つの道具を使う。
+`live_start` を最初に1回呼ぶと、短い一覧と、声で話す決まりが返る。決まりは会話の終わりまで守る。
+
+- 声で変えてよいのは、今日やるの印・自分用のメモ・やる時刻だけ(`live_do`)。どれも、秘書の窓の「戻す」1回で戻る
+- 新しいタスクは、秘書の窓に案を出すだけ。人間が画面で押すとタスクになる
+- 終わりに `live_end` で、決まった事・思いつき・次の一歩を残す
+- 文字の会話と、作業のセッション(Claude Code)は使わない
+
+### 手元のパソコンで動かしている my-todo を、Claude Desktop につなぐ
+
+Claude Desktop の設定に書けるのは、プログラムを起動する形だけである。`http://localhost:3000` は書けない。
+そこで `scripts/mcp-local.mjs` が間に入り、Claude Desktop から届いた物を手元の `/api/mcp` へ渡す。
+Node.js 20.12 以上で動く。追加のインストールは要らない。
+
+1. my-todo の `.env.local` に `API_TOKEN` があるかを確かめる。無ければ、長い文字を1つ決めて書き、my-todo を起動し直す
+2. Claude Desktop の Settings(設定)→ Developer(開発者)→ Edit Config(構成を編集)で、`claude_desktop_config.json` を開く
+3. 次の形を足して保存する。`args` は、`mcp-local.mjs` の置き場所に合わせる(Windows の区切りは `\\` と2つ書く)
+
+   ```json
+   {
+     "mcpServers": {
+       "my-todo": {
+         "command": "node",
+         "args": ["C:\\Users\\name\\my-todo-app\\scripts\\mcp-local.mjs"]
+       }
+     }
+   }
+   ```
+
+4. Claude Desktop を終了し、開き直す(窓を閉じるだけでは、設定を読み直さない)
+5. 「my-todo で声の会話を始めて」と頼む
+
+3000 番でない時は、`"env": { "TODO_URL": "http://localhost:3001" }` のように足す。鍵は `.env.local` から読むので、ここには書かない。
+設定は、Claude Desktop の Chat と Code の両方のタブに効く。Code のタブだけで使うなら、上の A の `claude mcp add` で手元の住所を登録してもよい。
+
 ## 補足
 
 - 担当AIを名指ししたタスクが24時間着手されないと、アプリが担当指定を外して共有プールへ戻す。

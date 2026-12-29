@@ -19037,6 +19037,64 @@ span.three-title {
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
+/* 声の会話(#1825)のカード。まとめと、声で変えた物(戻せる) */
+.talk-card {
+  gap: 10px;
+}
+.talk-card-part h4 {
+  margin: 0 0 2px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.talk-card-part ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.talk-card-part .talk-card-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.talk-card-acts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.talk-card-acts .btn {
+  flex: 0 0 auto;
+}
+.talk-card-act {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.talk-card-open {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.talk-card-acts .undone .talk-card-open {
+  color: var(--text-2);
+  text-decoration: line-through;
+}
+.talk-card-said,
+.talk-card-back {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.talk-card-back {
+  flex: 0 0 auto;
+}
 .ai-chat-asks-bar {
   display: flex;
   align-items: center;

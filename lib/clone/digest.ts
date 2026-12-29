@@ -2,7 +2,7 @@
  * 秘書(#1371)の、窓と窓の外の知り合わせ。受付・秘書長・クローンを1人にまとめたので、どちらも相手のした事を知る。
  *
  * - 窓で話す時(lib/chat/turn.ts): 前に話してから、窓の外でした事を【アプリ】の文で短く伝える(backgroundDigest)。
- *   下書き・任された質問への答え・人間への質問と答え・朝の報告・表と決まりの案・育ちの1行
+ *   下書き・任された質問への答え・人間への質問と答え・朝の報告・表と決まりの案・育ちの1行・声の会話のまとめ(#1825)
  * - 窓の外の回(lib/clone/run.ts・lib/chief/stallDraft.ts): この7日に、窓で人間が決めた事を渡す(chatDecisions)。
  *   覚えた事・判断の札の答え・振り分けと順番の札がどうなったか。決めた事だけで、話の文は渡さない
  */
@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { nowLabel } from "../chat/time";
 import { assigneeLabel, judgmentState, orderState, priorityText, routeState } from "../chat/store";
+import { talkDigest } from "../live/digest";
 
 /** 前の話を覚えていない時(初めて話す時)に、窓の外でした事を数える長さ(ミリ秒) */
 export const DIGEST_DEFAULT_MS = 24 * 3_600_000;
@@ -71,6 +72,7 @@ export function backgroundDigest(since: string | null, now = new Date()): string
   if (wants + notes > 0) lines.push(`- やりたい事の表の案 ${wants}件・自分の決まりの案 ${notes}件(秘書の画面で人間が決める)`);
   const growth = db.all<{ text: string }>(sql`SELECT text FROM clone_growth_lines WHERE created_at >= ${from} ORDER BY created_at, id`);
   for (const g of growth) lines.push(`- 窓に出した育ちの1行: ${g.text}`);
+  lines.push(...talkDigest(from));
   if (lines.length === 0) return [];
   return [`窓の外でした事(${nowLabel(new Date(from))} から):`, ...lines];
 }

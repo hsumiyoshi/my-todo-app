@@ -23,6 +23,7 @@
  * - 受付・秘書長・クローンは、1人の「秘書」にまとめた(#1371)。名前は人間が変えられる(components/secretaryName.ts)。
  *   質問は1つずつ出し、答えると、秘書がまだ確かめたい事があれば次の質問がすぐ来る。「今日はここまで」で、その日は止まる。
  *   育ちの1行(合った割合が上がった・新しく任された)も、話の中に出す
+ * - Claude アプリの音声モードで話した時(#1825)は、終わりのまとめと、声で変えた物のカードを出す。変えた物は「戻す」1回で前に戻る
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import AutoTextarea from "./AutoTextarea";
@@ -33,6 +34,7 @@ import { FileChips } from "./TaskFiles";
 import { askSent, closeTry, sendIdOf, tryFor, type Already } from "./sendTry";
 import { useAttach, useDropGuard } from "./useAttach";
 import { REFRESH_EVENT } from "./QuickAdd";
+import TalkCard, { type TalkItem } from "./TalkCard";
 import { openTask, showToast } from "./taskActions";
 import { setChiefAskCount } from "./chiefAsks";
 import { setSecretaryName, useSecretaryName } from "./secretaryName";
@@ -111,6 +113,8 @@ type ChatItem =
   /** 秘書長の順番の札(#1348) */
   /** 育ちの1行(#1371)。押す物は無い */
   | { kind: "growth"; id: number; text: string; at: string }
+  /** 声の会話(#1825)の1回分 */
+  | TalkItem
   | {
       kind: "order";
       id: number;
@@ -530,6 +534,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     });
   const newTalk = () => act("new", "/api/chat/new", {}, () => "新しい話にしました");
   // 秘書長(#1336): 覚える札・判断の札・秘書長からの質問
+  const undoTalkAct = (id: number) => act(`act-${id}`, `/api/live/acts/${id}`, {}, () => "元に戻しました");
   const saveNote = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "note" }, () => `覚えました。${name}が次から読みます`);
   const judge = (id: number, verdict: "agree" | "differ", note?: string) =>
     act(`card-${id}`, `/api/chat/proposals/${id}`, { action: verdict, text: note ?? "" }, (data) => {
@@ -644,6 +649,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
                 onNote={saveNote}
                 onJudge={judge}
                 onChief={chiefCard}
+                onUndoAct={undoTalkAct}
                 judgeMax={state.chief?.limits.judgeAnswer ?? 300}
               />
             ))}
@@ -669,6 +675,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
             onNote={saveNote}
             onJudge={judge}
             onChief={chiefCard}
+            onUndoAct={undoTalkAct}
             judgeMax={state?.chief?.limits.judgeAnswer ?? 300}
           />
         ))}
@@ -762,6 +769,7 @@ function Item({
   onNote,
   onJudge,
   onChief,
+  onUndoAct,
   judgeMax,
 }: {
   it: ChatItem;
@@ -775,8 +783,10 @@ function Item({
   onNote: (id: number) => void;
   onJudge: (id: number, verdict: "agree" | "differ", note?: string) => void;
   onChief: (id: number, action: "apply" | "differ", opts?: { to?: string; text?: string }) => void;
+  onUndoAct: (id: number) => void;
   judgeMax: number;
 }) {
+  if (it.kind === "talk") return <TalkCard it={it} busy={busy} onUndo={onUndoAct} />;
   if (it.kind === "route" || it.kind === "order") return <ChiefCard it={it} busy={busy} max={judgeMax} onChief={onChief} />;
   if (it.kind === "growth") return <GrowthLine it={it} />;
   if (it.kind === "ai") return <AiItem it={it} />;
