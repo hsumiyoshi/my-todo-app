@@ -13,7 +13,7 @@ import { getDb } from "../db";
 import { sendFavorNow } from "../pushQueue";
 import type { PushPayload } from "../push";
 import { FAVOR_RESERVE_USD, sortWaiting, startMs, type Sorted } from "./sort";
-import { favorKey, favorSpend, nextMarkMs, openFavors, purgeFavors, redoIds, takeDueMarks, waitingItems, type Favor } from "./store";
+import { cues, dayOf, favorKey, favorsOf, favorSpend, nextMarkMs, purgeFavors, redoIds, takeDueMarks, waitingItems, whenWord, type Favor } from "./store";
 
 const g = globalThis as unknown as { __favorTimer?: ReturnType<typeof setTimeout> | null; __favorMark?: ReturnType<typeof setTimeout> | null; __favorBusy?: boolean; __favorAwake?: boolean };
 
@@ -44,17 +44,40 @@ export function favorSoon(now = new Date()): void {
 
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "numeric", minute: "2-digit" });
 
-/** 1回分の結果を、1通の通知にする */
-export function sortedPush(favors: Favor[]): PushPayload {
+/** 題名の後ろに、いつやるかを付ける(「クリーニングを受け取る → 土曜の午前」) */
+const headOf = (f: Favor, today: string) => (whenWord(f, today) ? `${f.what} → ${whenWord(f, today)}` : f.what);
+/** 人間が決める事のある札を、1行で書く */
+function needOf(f: Favor): string {
+  if (f.plain) return f.plain;
+  if (f.lack.length) return `聞く事: ${f.lack.join("、")}`;
+  if (f.like) return `同じ用事のタスク(#${f.like.seq})が、もう有ります。足すか、新しく作るかを選んでください`;
+  if (f.held) return "前にタスクから戻した頼み事に、続きが来ました";
+  if (f.isAsk === "unsure") return "頼み事か、はっきりしません。画面で見てください";
+  return "「タスクにする」を押してください";
+}
+
+/** 1回分の結果を、1通の通知にする。more は、前からあるタスクに続きを足した札 */
+export function sortedPush(favors: Favor[], now = new Date(), more: number[] = []): PushPayload {
   const asks = favors.filter((f) => f.isAsk !== "no");
-  if (!asks.length) return { title: "頼み事は、見つかりませんでした", body: favors.find((f) => f.plain)?.plain ?? (favors[0] ? `「${favors[0].what}」など。7日の間は、画面に残します` : ""), url: "/favors", tag: "favor" };
+  const url = asks.length === 1 ? `/favors?id=${asks[0].id}` : "/favors";
+  const push = (title: string, lines: string[]): PushPayload => ({ title, body: lines.filter(Boolean).join("\n"), url, tag: "favor" });
+  if (!asks.length) return push("新しい頼み事は、見つかりませんでした", [favors.find((f) => f.plain)?.plain ?? (favors[0] ? `「${favors[0].what}」など。7日の間は、画面に残します` : "")]);
+  const today = dayOf(now);
+  // 続きで、人間が決める事の出来たタスクは、決める方に並べる
+  const done = asks.filter((f) => f.made && !f.plain);
+  const need = asks.filter((f) => !done.includes(f));
   // 読み違えた頼み事が、知らないうちに7日で消えないように、一緒に知らせる
   const not = favors.length - asks.length;
   const rest = not ? [`ほかに、頼み事ではないと読んだ物が${not}つあります`] : [];
-  if (asks.length > 1) return { title: `頼み事が ${asks.length}つあります`, body: [asks.map((f) => f.what).join(" / "), ...rest].join("\n"), url: "/favors", tag: "favor" };
-  const f = asks[0];
-  const lines = [...(f.plain ? [f.plain] : [`いつまで: ${f.when || "書いていません"}`, ...(f.lack.length ? [`確認する事: ${f.lack[0]}`] : [])]), ...rest];
-  return { title: f.what, body: lines.join("\n"), url: `/favors?id=${f.id}`, tag: "favor" };
+  if (!done.length) {
+    if (need.length > 1) return push(`頼み事が ${need.length}つあります`, [...need.map((f) => `${f.what}(${needOf(f)})`), ...rest]);
+    return push(need[0].what, [needOf(need[0]), ...rest]);
+  }
+  const also = need.map((f) => `${need.length > 1 ? "・" : "もう1つ: "}${f.what}(${needOf(f)})`);
+  const talk = asks.some((f) => f.items.some((i) => i.talk)) ? ["写したのは、頼まれた文だけです"] : [];
+  if (done.length > 1) return push(`${done.length}つを、タスクにしました`, [done.map((f) => headOf(f, today)).join(" / "), ...also, ...talk, ...rest]);
+  const f = done[0];
+  return push(headOf(f, today), [more.includes(f.id) ? "タスクに、続きを足しました" : "タスクにしました", f.why, ...also, ...talk, ...rest]);
 }
 
 const WARNED = "favor.warned";
@@ -76,8 +99,8 @@ async function warnSpend(now: Date): Promise<void> {
 }
 
 async function tell(r: Sorted, now: Date): Promise<void> {
-  const favors = openFavors().filter((f) => r.ids.includes(f.id));
-  if (favors.length) await sendFavorNow(sortedPush(favors), now);
+  const favors = favorsOf(r.ids);
+  if (favors.length) await sendFavorNow(sortedPush(favors, now, r.more), now);
   await warnSpend(now);
 }
 
@@ -124,8 +147,8 @@ function markSoon(nowMs: number): boolean {
   const mark = nextMarkMs();
   return mark !== null && mark - nowMs <= STAY_MS;
 }
-/** まだ起きている用があるか。整えていない物がある・もうすぐ印の中身を聞く */
-export const busyUntil = (nowMs: number): boolean => !!g.__favorBusy || waitingItems().length > 0 || redoIds().length > 0 || markSoon(nowMs);
+/** まだ起きている用があるか。整えていない物か、読んでいない合図がある・もうすぐ印の中身を聞く */
+export const busyUntil = (nowMs: number): boolean => !!g.__favorBusy || waitingItems().length > 0 || cues().length > 0 || redoIds().length > 0 || markSoon(nowMs);
 
 /**
  * 用が済むまで、サーバーを眠らせない。fly は、つながりが1つも無いと数分で眠らせる。

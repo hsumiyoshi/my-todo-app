@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isOmiConversation, receiveOmiConversation, receiveSegments, webhookKeyMatches } from "@/lib/voice/store";
+import { favorSoon } from "@/lib/favor/soon";
+import { noteOmiEnd } from "@/lib/favor/talk";
 import { ValidationError } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
@@ -30,8 +32,11 @@ export async function POST(req: NextRequest) {
   const conversation = isOmiConversation(body);
   if (!conversation && raw.length > MAX_BODY) return tooLarge;
   try {
-    if (conversation) receiveOmiConversation(body);
-    else receiveSegments(body);
+    if (conversation) {
+      receiveOmiConversation(body);
+      // ボタンで終えた会話は、「今の会話から拾って」の合図として受ける(#1826。設定を入れている間だけ)
+      if (noteOmiEnd(body)) favorSoon();
+    } else receiveSegments(body);
   } catch (e) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;

@@ -359,12 +359,15 @@ test("道具: 4つを登録し、読むだけの2つに印を付ける。断る�
       if (meta.annotations.readOnlyHint) read.push(name);
     },
   };
-  registerLiveTools(server as never, { writer: () => DUET });
+  registerLiveTools(server as never, { actor: () => DUET, writer: () => DUET });
   assert.deepEqual([...tools.keys()], ["live_start", "live_task", "live_do", "live_end"]);
   assert.deepEqual(read, ["live_start", "live_task"]);
   const t = createTask({ title: "棚を直す", status: "todo" }, "human");
   const start = JSON.parse((await tools.get("live_start")!({})).content[0].text) as { talk: string; rules: string[] };
   assert.ok(start.rules.length >= 8);
+  // 始めた事だけを残す(時刻と名前)。まとめが出ない時に、道具が使われたかを見分けるため
+  const note = JSON.parse(getDb().get<{ value: string }>(sql`SELECT value FROM meta WHERE key = 'live.last_start'`)!.value) as Record<string, string>;
+  assert.deepEqual([Object.keys(note), note.actor, Date.now() - Date.parse(note.at) < 60_000], [["at", "actor"], DUET, true]);
   const done = await tools.get("live_do")!({ talk: start.talk, what: "today_on", seq: t.seq, said: "今日やる" });
   assert.deepEqual([done.isError, /今日やるに入れました/.test(done.content[0].text)], [undefined, true]);
   const bad = await tools.get("live_do")!({ talk: "x", what: "today_on", seq: t.seq, said: "今日やる" });

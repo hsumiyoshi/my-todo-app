@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MARK_WAIT_MIN, MARKS, type Favor, type FavorBox, type FavorIntake } from "@/lib/favor/model";
+import { askLine, dayChoices, dayOf, dayWord, FAVOR_FRESH_HOURS, MARK_WAIT_MIN, MARKS, type Favor, type FavorBox, type FavorIntake, type TalkSetting } from "@/lib/favor/model";
 import AttentionBell from "./AttentionBell";
 import { copyText } from "./CopyButton";
 import { pastePhotos, PhotoButton, PhotoThumbs, postPhotos, usePhotoPicks } from "./PhotoPicks";
@@ -20,7 +20,7 @@ const timeOf = (iso: string) => {
   const time = d.toLocaleTimeString("ja-JP", { hour: "numeric", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 };
-const dayOf = (ymd: string) => new Date(`${ymd}T00:00:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short" });
+const dayText = (ymd: string) => new Date(`${ymd}T00:00:00`).toLocaleDateString("ja-JP", { month: "long", day: "numeric", weekday: "short" });
 
 type Act = (url: string, body: unknown) => Promise<(FavorBox & { task?: { id: string; seq: number | null; title: string }; same?: boolean }) | null>;
 
@@ -148,6 +148,7 @@ function Origin({ f, others, act }: { f: Favor; others: Favor[]; act: Act }) {
               <p>
                 {i.text}
                 {i.screen && <small className="favor-from">画面の写しから書き写した文(写しは消しました)</small>}
+                {i.talk && <small className="favor-from">会話から書き写した文</small>}
               </p>
             )}
             {f.items.length > 1 && (
@@ -178,39 +179,159 @@ function Origin({ f, others, act }: { f: Favor; others: Favor[]; act: Act }) {
   );
 }
 
+/** 札の並びと見せ方。上から、あなたが動く物 → 返事を待つ物 → 済んだ物 */
+type Look = "ask" | "ready" | "wait" | "made" | "off";
+const ORDER: Look[] = ["ask", "ready", "wait", "made", "off"];
+const lookOf = (f: Favor): Look => (f.state === "tasked" ? "made" : f.held ? "off" : f.plain || !f.lack.length ? "ready" : f.asked ? "wait" : "ask");
+
+const TAG: Record<Look, (f: Favor) => string> = {
+  ask: (f) => `聞く事が${f.lack.length}つ`,
+  ready: (f) => (f.like ? "同じ用事のタスクがあります" : f.isAsk === "unsure" && !f.plain ? "頼み事か、確かめてください" : ""),
+  wait: () => "返事待ち",
+  made: () => "タスクにしました",
+  off: () => "戻しました",
+};
+
+/** 日を選び直す。今日・明日・次の土日のほかは、日付の欄で選ぶ */
+function Days({ f, busy, onPick }: { f: Favor; busy: boolean; onPick: (day: string | null) => void }) {
+  const today = dayOf(new Date());
+  return (
+    <div className="favor-days" role="group" aria-label="やる日を選ぶ">
+      {dayChoices(today).map((d) => (
+        <button key={d} type="button" className={`chip-btn${f.day === d ? " on" : ""}`} aria-pressed={f.day === d} disabled={busy} onClick={() => onPick(d)}>
+          {dayWord(d, today)}
+        </button>
+      ))}
+      <button type="button" className={`chip-btn${f.day ? "" : " on"}`} aria-pressed={!f.day} disabled={busy} onClick={() => onPick(null)}>
+        日を決めない
+      </button>
+      <label>
+        ほかの日
+        <input type="date" min={today} disabled={busy} onChange={(e) => e.target.value >= today && onPick(e.target.value)} />
+      </label>
+    </div>
+  );
+}
+
+/** 1枚の札。大きなボタンは1つだけにし、ほかの操作は小さく並べる */
 function Card({ f, others, act, focus }: { f: Favor; others: Favor[]; act: Act; focus: boolean }) {
   const empty = f.items.length === 0;
-  const [adding, setAdding] = useState(focus && empty);
+  const look = lookOf(f);
+  const [adding, setAdding] = useState(focus && empty && !f.plain && look === "ready");
+  const [days, setDays] = useState(false);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (focus) ref.current?.scrollIntoView({ block: "center" });
   }, [focus]);
   const url = `/api/favors/${f.id}`;
+  const send = async (body: { action: string; day?: string | null }) => {
+    setBusy(true);
+    const r = await act(url, body);
+    setBusy(false);
+    if (r) window.dispatchEvent(new Event(REFRESH_EVENT));
+    return r;
+  };
   const run = async (action: "task" | "like" | "drop") => {
     if (action === "drop" && !window.confirm(`「${f.what}」を消しますか。元の文も消えます`)) return;
     if (action !== "drop" && f.secret && !window.confirm("元の文に、パスワードか番号らしき物があります。タスクに写すと、ほかの AI も読めます。このまま写しますか")) return;
-    setBusy(true);
-    const r = await act(url, { action });
-    setBusy(false);
-    if (!r?.task) return;
-    const task = r.task;
-    showToast({ text: action === "task" ? `#${task.seq} 「${task.title}」を作りました` : `#${task.seq} に足しました`, action: { label: "開く", run: () => openTask(task.id) } });
-    window.dispatchEvent(new Event(REFRESH_EVENT));
+    const task = (await send({ action }))?.task;
+    if (task) showToast({ text: action === "task" ? `#${task.seq} 「${task.title}」を作りました` : `#${task.seq} に足しました`, action: { label: "開く", run: () => openTask(task.id) } });
   };
+  const askCopy = async () => {
+    await copy(askLine(f), "聞く文");
+    if (!f.asked) await send({ action: "asked" });
+  };
+  const link = (label: string, onClick: () => void) => (
+    <button key={label} type="button" className="link-btn" disabled={busy} onClick={onClick}>
+      {label}
+    </button>
+  );
+  const drop = link("いらない", () => void run("drop"));
+  const big = (label: string, onClick: () => void) => (
+    <button type="button" className="btn primary favor-big" disabled={busy} onClick={onClick}>
+      {label}
+    </button>
+  );
+  const parts: Record<Look, () => React.ReactNode> = {
+    ask: () => (
+      <>
+        <p className="favor-note">聞く事: {f.lack.join("、")}</p>
+        <p className="favor-quote">{askLine(f)}</p>
+        {big("聞く文をコピー", () => void askCopy())}
+        <div className="favor-links">
+          {link("分かっている(一言足す)", () => setAdding(true))}
+          {link("分からないままタスクにする", () => void run("task"))}
+          {drop}
+        </div>
+      </>
+    ),
+    wait: () => (
+      <>
+        <p className="favor-note">聞いた事: {f.lack.join("、")}</p>
+        <p className="favor-note">返事が来たら、その画面でもう一度、横のボタンを押します。秘書が続きとして足します</p>
+        <div className="favor-links">
+          {link("口で聞いた(一言足す)", () => setAdding(true))}
+          {link("聞く文をもう一度コピー", () => void askCopy())}
+          {link("分からないままタスクにする", () => void run("task"))}
+          {drop}
+        </div>
+      </>
+    ),
+    ready: () => (
+      <>
+        {!empty && <Facts f={f} />}
+        {f.like && (
+          <p className="favor-note">
+            <button type="button" className="link-btn" onClick={() => openTask(f.like!.id)}>
+              #{f.like.seq} {f.like.title}
+            </button>
+          </p>
+        )}
+        {empty ? !f.plain && big("一言足す", () => setAdding(true)) : f.like ? big(`#${f.like.seq} に足す`, () => void run("like")) : big("タスクにする", () => void run("task"))}
+        <div className="favor-links">
+          {f.like && link("新しいタスクにする", () => void run("task"))}
+          {!empty && link("一言足す", () => setAdding(true))}
+          {drop}
+        </div>
+      </>
+    ),
+    made: () => (
+      <>
+        <Facts f={f} />
+        {f.task && !f.task.done ? (
+          <div className="favor-links">
+            {link("日を変える", () => setDays(!days))}
+            {link("戻す(タスクにしない)", () => void send({ action: "undo" }).then((r) => r && showToast({ text: "タスクを消して、頼み事に戻しました" })))}
+            {link(`#${f.task.seq} を開く`, () => openTask(f.task!.id))}
+          </div>
+        ) : (
+          <p className="favor-note">{f.task ? "このタスクは、もう終わっています" : "このタスクは、もう消えています"}</p>
+        )}
+        {days && f.task && !f.task.done && <Days f={f} busy={busy} onPick={(day) => void send({ action: "day", day })} />}
+      </>
+    ),
+    off: () => (
+      <div className="favor-links">
+        {link("やっぱりタスクにする", () => void run("task"))}
+        {drop}
+      </div>
+    ),
+  };
+  const tag = TAG[look](f);
   return (
-    <li ref={ref} className={`favor-card${focus ? " focus" : ""}`}>
+    <li ref={ref} className={`favor-card${focus ? " focus" : ""}`} data-look={look}>
       <div className="favor-head">
-        {f.isAsk === "unsure" && !f.plain && <span className="favor-tag">頼み事か、確かめてください</span>}
+        {tag && <span className={`favor-tag ${look}`}>{tag}</span>}
         {f.mark && !empty && <span className="favor-tag quiet">{f.mark}</span>}
         <span className="favor-time">{timeOf(f.updatedAt)}</span>
       </div>
       <h2 className="favor-what">{f.what}</h2>
-      {empty && !f.plain && <p className="favor-note">中身はまだありません。一言足すと、秘書が整えます</p>}
+      {empty && !f.plain && look === "ready" && <p className="favor-note">中身はまだありません。一言足すと、秘書が整えます</p>}
       {f.plain && (
-        <p className="favor-note">
+        <p className={`favor-note${look === "made" ? " warn" : ""}`}>
           {f.plain}
-          {!f.secret && !empty && (
+          {!f.secret && !empty && look !== "made" && (
             <>
               {" "}
               <button type="button" className="link-btn" disabled={busy} onClick={() => void act(url, { action: "redo" })}>
@@ -220,83 +341,100 @@ function Card({ f, others, act, focus }: { f: Favor; others: Favor[]; act: Act; 
           )}
         </p>
       )}
+      {adding ? <AddWord id={f.id} act={act} first={empty} onDone={() => setAdding(false)} /> : parts[look]()}
+      {look !== "made" && <Origin f={f} others={others} act={act} />}
+    </li>
+  );
+}
+
+/** いつ・手順・元の文。書く事が無い行は出さない */
+function Facts({ f }: { f: Favor }) {
+  const until = [f.when, f.due && !f.when ? dayText(f.due) : ""].filter(Boolean).join("");
+  const texts = f.items.map((i) => i.text).filter(Boolean);
+  const made = f.state === "tasked";
+  return (
+    <>
       <dl className="favor-facts">
-        {(f.when || f.due) && (
+        {(made || f.day) && (
+          <div>
+            <dt>いつ</dt>
+            <dd>{f.day ? `${dayText(f.day)}${f.part ? ` ${f.part}` : ""}` : "日は決めていません(Inbox に入れました)"}</dd>
+          </div>
+        )}
+        {until && (
           <div>
             <dt>いつまで</dt>
             <dd>
-              {f.when || dayOf(f.due!)}
-              {f.when && f.due && <span className="favor-due">{dayOf(f.due)}</span>}
+              {until}
+              {f.when && f.due && <span className="favor-due">{dayText(f.due)}</span>}
             </dd>
           </div>
         )}
-        {f.lack.length > 0 && (
+        {f.steps.length > 0 && (
           <div>
-            <dt>確認する事</dt>
+            <dt>手順</dt>
             <dd>
-              <ul>
-                {f.lack.map((l) => (
-                  <li key={l}>{l}</li>
+              <ol>
+                {f.steps.map((l, i) => (
+                  <li key={i}>{l}</li>
                 ))}
-              </ul>
+              </ol>
             </dd>
           </div>
         )}
-        {f.say && (
+        {made && texts.length > 0 && (
           <div>
-            <dt>返す一言</dt>
-            <dd className="favor-say">
-              <span>{f.say}</span>
-              <button type="button" className="btn small" onClick={() => void copy(f.say, "返す一言")}>
-                コピー
-              </button>
-            </dd>
+            <dt>元の文</dt>
+            <dd className="favor-words">{texts.join("\n")}</dd>
           </div>
         )}
       </dl>
-      {f.like && (
-        <p className="favor-like">
-          同じ用事のタスクがあります:{" "}
-          <button type="button" className="link-btn" onClick={() => openTask(f.like!.id)}>
-            #{f.like.seq} {f.like.title}
-          </button>
-        </p>
-      )}
-      {adding ? (
-        <AddWord id={f.id} act={act} first={empty} onDone={() => setAdding(false)} />
-      ) : (
-        <div className="favor-row">
-          {f.like && (
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void run("like")}>
-              #{f.like.seq} に足す
-            </button>
-          )}
-          {!empty && (
-            <button type="button" className={`btn${f.like ? "" : " primary"}`} disabled={busy} onClick={() => void run("task")}>
-              {f.like ? "新しいタスクにする" : "タスクにする"}
-            </button>
-          )}
-          <button type="button" className={`btn${empty ? " primary" : ""}`} disabled={busy} onClick={() => setAdding(true)}>
-            一言足す
-          </button>
-          <button type="button" className="link-btn favor-drop" disabled={busy} onClick={() => void run("drop")}>
-            いらない
-          </button>
-        </div>
-      )}
-      <Origin f={f} others={others} act={act} />
-    </li>
+      {f.day && f.why && <p className="favor-note">{f.why}</p>}
+      {made && f.items.some((i) => i.talk) && <p className="favor-note">会話から写したのは、この文だけです</p>}
+    </>
+  );
+}
+
+interface Settings {
+  key: string;
+  intake: FavorIntake;
+  talk: TalkSetting;
+}
+
+/** 会話の中の頼み事を拾う設定。家族の声を使うので、初めは切ってある */
+function Talk({ talk, onSet }: { talk: TalkSetting; onSet: (on: boolean) => void }) {
+  const turn = () => {
+    if (!talk.on && !window.confirm("家族の声の文字も Claude へ送るので、先に家族の了解をもらってください。了解はもらいましたか")) return;
+    onSet(!talk.on);
+  };
+  return (
+    <section className="favor-talk" aria-label="会話の中の頼み事を拾う">
+      <h3>会話の中の頼み事を拾う(今は{talk.on ? "入れています" : "切っています"})</h3>
+      <p className="favor-note">目の前で頼まれた時に、話を続けたまま、合図だけで渡せます。秘書は、合図の前の5分と後の30秒の会話(Omi の文字)を読み、頼まれた文だけを書き写します。合図の無い会話は読みません。</p>
+      <ul>
+        <li>iPhone で合図する: ホーム画面かロック画面のまま、横のアクションボタンを長く押す(「画面を秘書に渡す」のまま使えます)</li>
+        <li>Omi で合図する: 本体のボタンを2回押して、会話を終える</li>
+      </ul>
+      <p className="favor-note">
+        {talk.last
+          ? `最後に Omi の会話が届いた時(${timeOf(talk.last.at)}): 話し終わりから${talk.last.gapSec}秒でした。${talk.last.cue ? "ボタンで終えたと見ました" : "静かになって終わったと見ました"}`
+          : "Omi の会話が届くと、ボタンで終えたと見分けられたかが、ここに出ます。切っている間も確かめられます"}
+      </p>
+      <button type="button" className="btn small" onClick={turn}>
+        {talk.on ? "切る" : "入れる"}
+      </button>
+    </section>
   );
 }
 
 /** iPhone のショートカットに書く、送り先と鍵。作り方の全文は docs/FAVORS.md */
 function Phone() {
-  const [data, setData] = useState<{ key: string; intake: FavorIntake } | null>(null);
-  const load = useCallback((method = "GET") => {
-    void fetch("/api/favors/settings", { method })
+  const [data, setData] = useState<Settings | null>(null);
+  const load = useCallback((method = "GET", body?: { talk: boolean }) => {
+    void fetch("/api/favors/settings", { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setData(d as { key: string; intake: FavorIntake }))
-      .catch(() => {});
+      .then((d) => (d ? setData(d as Settings) : showToast({ text: "設定を読めませんでした。電波を確かめて、もう一度押してください", tone: "error" })))
+      .catch(() => showToast({ text: "設定を読めませんでした。電波を確かめて、もう一度押してください", tone: "error" }));
   }, []);
   // サーバーが描く時は、自分の住所が分からない。設定を読んだ後に入れる(初めから入れると、コピーのボタンが押せないまま残る)
   const url = data ? `${window.location.origin}/api/favors/in` : "";
@@ -334,7 +472,17 @@ function Phone() {
         <li>iPhone の「設定」→「アクションボタン」を開き、「ショートカット」が出るまで横にめくる。下の「ショートカットを選択」から「画面を秘書に渡す」を選ぶ</li>
         <li>頼み事の写った画面で、アクションボタンを長く押す。初めの1回は、送ってよいかを聞かれたら「常に許可」を選ぶ。「渡しました」と出れば成功</li>
       </ol>
-      <p className="favor-note">アクションボタンは、音量ボタンの上にあります(iPhone 15 Pro から後の機種)。無い機種は、「設定」→「アクセシビリティ」→「タッチ」→「背面タップ」→「トリプルタップ」で選ぶと、背中を3回たたいて渡せます。</p>
+      <p className="favor-note">アクションボタンは、音量ボタンの上にあります(iPhone 15 Pro から後の機種)。無い機種は、「設定」→「アクセシビリティ」→「タッチ」→「背面タップ」→「ダブルタップ」で選ぶと、背中を2回たたいて渡せます。</p>
+      <h3>「頼まれ事を話す」の作り方(離れてから、一言話して渡す)</h3>
+      <p className="favor-note">目の前で頼まれた後、その場を離れてから、iPhone の背中を3回たたいて一言話します。例「明日、荷物を出す。玄関の箱」。録音の道具は使わないので、家族の声は送りません。</p>
+      <ol>
+        <li>新しいショートカットを作り、名前を「頼まれ事を話す」にする</li>
+        <li>「テキストを音声入力」を足す。言語は日本語、聞き取りの停止は「一時停止後」にする</li>
+        <li>「URLの内容を取得」を足し、「文・写真の送り先」を貼る。方法は POST にする</li>
+        <li>ヘッダに、見出しの名前と鍵を貼る。本文を要求は「ファイル」にし、「音声入力されたテキスト」を選ぶ</li>
+        <li>「通知を表示」を足し、「URLの内容」を選ぶ</li>
+        <li>iPhone の「設定」→「アクセシビリティ」→「タッチ」→「背面タップ」→「トリプルタップ」で、「頼まれ事を話す」を選ぶ</li>
+      </ol>
       <h3>「秘書に渡す」の作り方(選んだ文だけを渡す)</h3>
       <ol>
         <li>新しいショートカットを作り、名前を「秘書に渡す」にする</li>
@@ -360,6 +508,7 @@ function Phone() {
         <li>本文を要求は「JSON」にし、テキストの欄を1つ足す。キーは mark、値は「選択した項目」にする</li>
         <li>「通知を表示」を足し、「URLの内容」を選ぶ</li>
       </ol>
+      {data && <Talk talk={data.talk} onSet={(on) => load("POST", { talk: on })} />}
       {data && (
         <div className="favor-intake">
           <p>最後に受けた送り: {data.intake.lastOk ? timeOf(data.intake.lastOk) : "まだありません"}</p>
@@ -376,7 +525,7 @@ function Phone() {
   );
 }
 
-/** 頼み事(#1826)。渡した1通を秘書が札にまとめ、人間が押した時だけタスクになる */
+/** 頼み事(#1826)。渡した1通を秘書が札にまとめる。足りない事が無ければ、そのままタスクになる(後から戻せる) */
 export default function FavorView() {
   const [box, setBox] = useState<FavorBox | null>(null);
   const [failed, setFailed] = useState(false);
@@ -413,8 +562,12 @@ export default function FavorView() {
   const favors = box?.favors ?? [];
   const open = favors.filter((f) => f.state === "open" && f.isAsk !== "no");
   const not = favors.filter((f) => f.state === "open" && f.isAsk === "no");
-  const tasked = favors.filter((f) => f.state === "tasked" && f.task);
-  const card = (f: Favor) => <Card key={`${f.id}-${focus === f.id}`} f={f} others={open.filter((o) => o.id !== f.id && o.items.length > 0)} act={act} focus={focus === f.id} />;
+  // タスクにした物は、1日はそのまま出し、その後はたたむ(通知から開いた物は、いつでも出す)
+  const freshFrom = new Date(Date.now() - FAVOR_FRESH_HOURS * 3_600_000).toISOString();
+  const fresh = favors.filter((f) => f.made && (f.updatedAt >= freshFrom || f.id === focus));
+  const tasked = favors.filter((f) => f.state === "tasked" && !fresh.includes(f) && f.task);
+  const shown = [...open, ...fresh].sort((a, b) => ORDER.indexOf(lookOf(a)) - ORDER.indexOf(lookOf(b)));
+  const card = (f: Favor) => <Card key={`${f.id}-${focus === f.id}`} f={f} others={open.filter((o) => o.id !== f.id && o.items.length > 0 && !o.held)} act={act} focus={focus === f.id} />;
   return (
     <>
       <div className="page-header">
@@ -437,8 +590,8 @@ export default function FavorView() {
         )}
         {failed && <p className="favor-error">読み込めませんでした。電波を確かめてください</p>}
         {!box && !failed && <div className="empty">読み込み中…</div>}
-        {box && !open.length && !waiting && <div className="empty">待っている頼み事はありません</div>}
-        <ul className="favor-list">{open.map(card)}</ul>
+        {box && !shown.length && !waiting && <div className="empty">待っている頼み事はありません</div>}
+        <ul className="favor-list">{shown.map(card)}</ul>
         {not.length > 0 && (
           <details className="favor-more" open={not.some((f) => f.id === focus) || undefined}>
             <summary>頼み事ではないと読んだ物({not.length}つ)</summary>

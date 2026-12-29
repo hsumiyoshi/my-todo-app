@@ -1,0 +1,11 @@
+{
+  "language": "japanese",
+  "voice": { "enabled": true, "mode": "tap" },
+  "permissions": {
+    "allow": ["mcp__my-todo__live_start", "mcp__my-todo__live_task", "mcp__my-todo__live_do", "mcp__my-todo__live_end"]
+  },
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/scripts/voice/speak.mjs"], "async": true }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/scripts/voice/speak.mjs", "stop"] }] }]
+  }
+}

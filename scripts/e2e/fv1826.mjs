@@ -4,7 +4,10 @@ import { chromium } from "playwright-core";
 // 確かめる事:
 // - 鍵が無い時: 渡した文は、文のまま札に残る。鍵を入れて「整え直してもらう」と、札になる
 // - iPhone のショートカットの代わりに、受け口へ続けて2通送る。まとめて1回で読み、画面に札が2枚出る
-// - 札: 何を・いつまで・確認する事・返す一言。コピー・タスクにする・似たタスクに足す・一言足す・分ける・まとめる・いらない
+// - 足りない事の無い頼み事は、そのままタスクになる。日を変える・戻す・やっぱりタスクにする
+// - 聞く事が有る頼み事は、聞く文をコピーすると返事待ちになり、返事を渡すと続きとしてタスクになる
+// - 似たタスクに足す・一言足す・分ける・まとめる・いらない
+// - 会話の合図: 設定を入れるとホーム画面の写しが合図になり、Omi の会話から頼まれた文だけを写す
 // - 「頼まれた」の印: 1回押すと札になり、通知のリンク(?id=)で開くと、一言を書く欄が開いている
 // - ホームの1行とメニューの数。スマホで横にはみ出さず、押す所が小さすぎない
 // 秘書は、偽の Claude API(CHAT_API_BASE。scripts/e2e/run.sh が向ける)で確かめる
@@ -24,13 +27,21 @@ const errors = [];
 const asked = [];
 let likeSeq = 0;
 let screenReads = 0;
+/** 東京の日付。n 日後 */
+const dayAfter = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+const TOMORROW = dayAfter(1);
+/** ホーム画面の写しだと答える(会話の合図の試し) */
+let homeNext = false;
+const EMPTY = { day: "", part: "", why: "", steps: [] };
 /** 文ごとの読み方。同じ topic の文は、1枚にまとめる */
 const READ = [
   [/電球/, { topic: "bulb", what: "台所の電球を2つ買う", when: "土曜まで", due: "2031-01-11", lack: ["どの部屋の電球か"], say: "台所のでいい? 土曜までに買っておくね" }],
   [/2つお願い/, { topic: "bulb" }],
   [/歯医者/, { topic: "dentist", what: "歯医者の予約を取る", when: "来週のどこか", lack: ["午前と午後のどちらがよいか", "だれの予約か"], say: "午前と午後、どっちがいい?" }],
   [/荷物/, { topic: "parcel", what: "荷物を出す", same: true }],
-  [/回覧板/, { topic: "board", what: "回覧板を隣に渡す" }],
+  [/回覧板/, { topic: "board", what: "回覧板を隣に渡す", day: TOMORROW, part: "午前", why: "日が書いていないので、早い日にしました", steps: ["名前の欄に印を付ける", "隣のポストに入れる"] }],
+  [/電池/, { topic: "cell", what: "電池を買う", lack: ["電池の種類と本数"], say: "電池、単3と単4どっちを何本?" }],
+  [/単3を4本/, { topic: "cell4", what: "単3の電池を4本買う", into: "電池", day: TOMORROW, part: "夜", why: "日が書いていないので、早い日にしました" }],
   [/寒い/, { topic: "cold", ask: "no", what: "寒いという話" }],
 ];
 function cardsFor(body) {
@@ -46,12 +57,23 @@ function cardsFor(body) {
     const hit = READ.find(([re]) => re.test(it.text))?.[1] ?? { topic: it.text, what: it.text.slice(0, 20) };
     const same = cards.find((c) => c.topic === hit.topic);
     if (same) same.from.push(it.id);
-    else cards.push({ topic: hit.topic, from: [it.id], ask: hit.ask ?? "yes", what: hit.what ?? it.text, when: hit.when ?? "", lack: hit.lack ?? [], say: hit.say ?? "", ...(hit.due ? { due: hit.due } : {}), ...(hit.same ? { same: likeSeq } : {}) });
+    else
+      cards.push({
+        topic: hit.topic, from: [it.id], ask: hit.ask ?? "yes", what: hit.what ?? it.text, when: hit.when ?? "", lack: hit.lack ?? [], say: hit.say ?? "", day: hit.day ?? "", part: hit.part ?? "", why: hit.why ?? "", steps: hit.steps ?? [],
+        ...(hit.due ? { due: hit.due } : {}),
+        ...(hit.same ? { same: likeSeq } : {}),
+        // 続き: 渡された前の札の一覧から、題名で番号を選ぶ
+        ...(hit.into ? { into: Number(new RegExp(`札 (\\d+): [^\\n]*${hit.into}`).exec(head)?.[1]) } : {}),
+      });
   }
   // 画面の写し。1枚目には頼み事が1つ写っていて、2枚目には写っていない事にする
   const screens = content.flatMap((b) => (b.type === "text" && /^\[(\d+)\] .* の画面の写し:/.test(b.text) ? [Number(/^\[(\d+)\]/.exec(b.text)[1])] : []));
-  if (screens.length) return ++screenReads === 1 ? [{ from: screens, ask: "yes", what: "空気入れを借りてくる", when: "日曜まで", lack: [], say: "日曜までに借りておくね", quote: "空気入れ、日曜までに借りといてー" }] : [];
-  if (photos.length) (cards[0] ?? (cards.push({ topic: "p", from: [], ask: "yes", what: "写真の件", when: "", lack: [], say: "" }), cards[0])).from.push(...photos);
+  if (screens.length && homeNext) return { home: screens };
+  if (screens.length) return ++screenReads === 1 ? [{ from: screens, ask: "yes", what: "空気入れを借りてくる", when: "日曜まで", lack: ["だれに借りるか"], say: "空気入れ、だれに借りればいい?", quote: "空気入れ、日曜までに借りといてー", ...EMPTY }] : [];
+  // 会話の文字起こし。頼まれた文だけを写す
+  const talk = /合図の番号 (\d+)/.exec(head);
+  if (talk) return [{ from: [Number(talk[1])], ask: "yes", what: "宅配の荷物を出す", when: "明日", lack: [], say: "", day: TOMORROW, part: "", why: "「明日」と言っていたため", steps: ["玄関の箱を持つ"], quote: "明日、宅配のを代わりに出しといて。玄関の箱" }];
+  if (photos.length) (cards[0] ?? (cards.push({ topic: "p", from: [], ask: "yes", what: "写真の件", when: "", lack: ["写真の事"], say: "", ...EMPTY }), cards[0])).from.push(...photos);
   const one = head.includes("全部で1枚の札の物");
   if (one) return [{ ...cards[0], from: [...items.map((i) => i.id), ...photos], what: items.length > 1 ? `${cards[0].what}(直した)` : cards[0].what }];
   return cards;
@@ -80,7 +102,8 @@ const mock = http.createServer((req, res) => {
     const body = JSON.parse(raw);
     if (!body.tools?.some((t) => t.name === "put_favors")) return res.writeHead(404).end("no");
     asked.push(body);
-    sse(res, { favors: cardsFor(body).map(({ topic: _t, ...c }) => c) });
+    const out = cardsFor(body);
+    sse(res, Array.isArray(out) ? { favors: out.map(({ topic: _t, ...c }) => c), home: [] } : { favors: [], home: out.home });
   });
 });
 await new Promise((ok) => mock.listen(MOCK_PORT, "127.0.0.1", ok));
@@ -99,6 +122,9 @@ try {
   const api = (url, data) =>
     p.evaluate(async ([u, d]) => (await fetch(u, d ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) } : undefined)).json(), [url, data ?? null]);
   const card = (what) => p.locator(".favor-list > .favor-card", { has: p.locator(".favor-what", { hasText: what }) });
+  /** 見え方で絞る: ask=聞く事が有る・ready=押すとタスクになる・wait=返事待ち・made=タスクにした・off=戻した */
+  const look = (what, kind) => p.locator(`.favor-list > .favor-card[data-look=${kind}]`, { has: p.locator(".favor-what", { hasText: what }) });
+  const made = (what) => look(what, "made");
   const cards = () => p.locator(".favor-page > .favor-list > .favor-card");
   const shot = (name) => p.screenshot({ path: `${SP}/fv1826-${name}.png`, fullPage: true });
   /** 横のはみ出しと、押す所の小ささ */
@@ -128,8 +154,12 @@ try {
   const key = await setKey(p, "POST");
   check("1. 秘書の鍵を入れる", key === 200, String(key));
   await card("回覧板").getByRole("button", { name: "もう一度読んでもらう" }).click();
-  await card("回覧板を隣に渡す").waitFor({ timeout: 15000 });
-  check("1. 整え直すと、秘書がまとめた札になる", (await card("回覧板を隣に渡す").locator(".favor-note").count()) === 0);
+  await made("回覧板を隣に渡す").waitFor({ timeout: 15000 });
+  const first1 = await made("回覧板を隣に渡す").innerText();
+  check("1. 読み直すと、足りない事が無いので、そのままタスクになる", first1.includes("タスクにしました") && first1.includes("午前") && first1.includes("隣のポストに入れる") && first1.includes("回覧板を回しておいて"), first1.replace(/\n/g, " ").slice(0, 200));
+  const boardOf = async () => (await api(`/api/tasks?q=${encodeURIComponent("回覧板を隣に渡す")}`)).tasks;
+  const board = (await boardOf())[0];
+  check("1. 予定日と手順の入ったタスクが出来る", board?.scheduledDate === TOMORROW && board.status === "todo" && board.assigneeType === "human" && board.steps?.length === 2, JSON.stringify({ d: board?.scheduledDate, s: board?.steps }));
 
   // 同じ文をもう一度渡すと、増やさずにそう出す(文は欄に残す)
   await p.fill("#favor-text", "回覧板を回しておいて");
@@ -137,6 +167,32 @@ try {
   await p.locator(".favor-give [role=status]").waitFor({ timeout: 15000 });
   check("1. 同じ文は、増やさずに伝える", (await cards().count()) === 1 && (await p.inputValue("#favor-text")) === "回覧板を回しておいて");
   await p.fill("#favor-text", "");
+
+  // 日を変える・戻す
+  await layout("1. タスクにした札");
+  await shot("made");
+  await made("回覧板").getByRole("button", { name: "日を変える" }).click();
+  await made("回覧板").getByRole("button", { name: "今日", exact: true }).click();
+  await p.waitForFunction(() => document.querySelector(".favor-days .chip-btn.on")?.textContent === "今日");
+  check("1. 日を変えると、タスクの予定日も変わる", (await boardOf())[0]?.scheduledDate === dayAfter(0));
+  await made("回覧板").locator("input[type=date]").fill("2031-01-11");
+  await p.waitForFunction(() => document.querySelector(".favor-card[data-look=made] dd")?.textContent.includes("1月11日"));
+  await layout("1. 日を選ぶ欄を開いた札");
+  await shot("days");
+  await made("回覧板").getByRole("button", { name: "日を決めない" }).click();
+  await p.waitForFunction(() => document.querySelector(".favor-card[data-look=made] dd")?.textContent.includes("決めていません"));
+  check("1. 日を決めない時は、Inbox に入る", (await boardOf())[0]?.status === "inbox");
+  await made("回覧板").getByRole("button", { name: "戻す(タスクにしない)" }).click();
+  await look("回覧板", "off").waitFor({ timeout: 15000 });
+  check("1. 戻すと、タスクが消え、頼み事に残る", (await boardOf()).length === 0);
+  await p.goto(`${B}/`);
+  await p.waitForSelector(".view-title");
+  await p.waitForLoadState("networkidle");
+  check("1. 戻した物は、ホームの1行に出さない", (await p.locator(".favor-line").count()) === 0);
+  await p.goto(`${B}/favors`);
+  await look("回覧板", "off").getByRole("button", { name: "やっぱりタスクにする" }).click();
+  await made("回覧板").waitFor({ timeout: 15000 });
+  check("1. もう一度タスクにできる", (await boardOf()).length === 1);
 
   // ---- 2. iPhone から続けて2通 ----
   const like = (await api("/api/tasks", { title: "荷物を出す準備", status: "todo" })).task;
@@ -148,14 +204,16 @@ try {
   check("2. 受け口は、通知に出せる短い文を返す", (await first.text()) === "渡しました");
   await phone("2つお願いね");
   await phone("あと、来週の歯医者を取っておいて");
-  await p.locator(".favor-waiting").waitFor({ timeout: 20000 });
+  // 画面の取り直しは15秒おき、まとめて読むのは12秒後なので、すれ違わないように開き直す
+  await p.reload();
+  await p.locator(".favor-waiting").waitFor({ timeout: 10000 });
   check("2. 読んでいる間、そう出す", true);
   await card("電球").waitFor({ timeout: 40000 });
   await card("歯医者").waitFor({ timeout: 5000 });
   check("2. 3通でも、読むのは1回", asked.length === before + 1, `${asked.length - before}回`);
-  check("2. 札は3枚", (await cards().count()) === 3);
+  check("2. 札は3枚(タスクにした物は、下に並ぶ)", (await cards().count()) === 3 && (await cards().last().getAttribute("data-look")) === "made");
   const bulb = await card("電球").innerText();
-  check("2. いつまで・確認する事・返す一言が出る", ["土曜まで", "1/11", "どの部屋の電球か", "台所のでいい?"].every((w) => bulb.includes(w)), bulb.replace(/\n/g, " ").slice(0, 200));
+  check("2. 聞く事と、聞く文が出る", ["聞く事が1つ", "どの部屋の電球か", "台所のでいい?"].every((w) => bulb.includes(w)), bulb.replace(/\n/g, " ").slice(0, 200));
   check("2. 2通を1枚にまとめた", bulb.includes("元の文(2つ)"));
   await layout("2. 札が3枚");
   await shot("phone");
@@ -163,21 +221,36 @@ try {
   check("2. 違う鍵は断り、訳を返す", bad.status === 401 && (await bad.text()).startsWith("渡せませんでした"));
 
   // ---- 3. 片付ける ----
-  await card("電球").getByRole("button", { name: "コピー" }).click();
-  check("3. 返す一言をコピーできる", (await p.evaluate(() => navigator.clipboard.readText())) === "台所のでいい? 土曜までに買っておくね");
-  await card("電球").getByRole("button", { name: "タスクにする" }).click();
+  await card("電球").getByRole("button", { name: "聞く文をコピー" }).click();
+  await look("電球", "wait").waitFor({ timeout: 15000 });
+  check("3. 聞く文をコピーすると、返事待ちになる", (await p.evaluate(() => navigator.clipboard.readText())) === "台所のでいい? 土曜までに買っておくね" && (await card("電球").innerText()).includes("返事待ち"));
+  await layout("3. 返事待ちの札");
+  await shot("wait");
+  await card("電球").getByRole("button", { name: "分からないままタスクにする" }).click();
   await p.locator(".app-toast", { hasText: "を作りました" }).waitFor();
-  await card("電球").waitFor({ state: "detached" });
+  await made("電球").waitFor();
   await p.locator(".app-toast", { hasText: "を作りました" }).getByText("開く").click();
   await p.locator(".modal-overlay, .detail-page, .task-window").first().waitFor();
-  const made = (await api(`/api/tasks?q=${encodeURIComponent("台所の電球を2つ買う")}`)).tasks[0];
-  check("3. 期日と元の文が、タスクに入る", made?.dueDate === "2031-01-11" && made.description.includes("2つお願いね") && made.assigneeType === "human", JSON.stringify({ d: made?.dueDate }));
+  const bulbTask = (await api(`/api/tasks?q=${encodeURIComponent("台所の電球を2つ買う")}`)).tasks[0];
+  check("3. 期日と元の文が、タスクに入る。聞く事は、手順の1つ目になる", bulbTask?.dueDate === "2031-01-11" && bulbTask.description.includes("2つお願いね") && bulbTask.assigneeType === "human" && bulbTask.steps?.[0]?.includes("どの部屋の電球か"), JSON.stringify({ d: bulbTask?.dueDate, s: bulbTask?.steps }));
   await p.goto(`${B}/favors`);
   await card("歯医者").waitFor();
-  check("3. タスクにした物は、下にたたんで残る", (await p.locator(".favor-more summary", { hasText: "タスクにした物(1つ)" }).count()) === 1);
+  // 聞いて、返事を渡す。頼み事の続きとして、同じ札がタスクになる
+  await phone("あと電池もお願い");
+  await look("電池を買う", "ask").waitFor({ timeout: 40000 });
+  await look("電池を買う", "ask").getByRole("button", { name: "聞く文をコピー" }).click();
+  await look("電池を買う", "wait").waitFor({ timeout: 15000 });
+  await p.goto(`${B}/`);
+  await p.locator(".favor-line", { hasText: "電池を買う(返事待ち)" }).waitFor({ timeout: 15000 });
+  check("3. ホームの1行に、返事待ちと出る", true);
+  await p.goto(`${B}/favors`);
+  await phone("単3を4本");
+  await made("単3の電池を4本買う").waitFor({ timeout: 40000 });
+  const cell = (await api(`/api/tasks?q=${encodeURIComponent("電池")}`)).tasks;
+  check("3. 返事を渡すと、同じ札がタスクになる。2つ目は出来ない", cell.length === 1 && cell[0].title === "単3の電池を4本買う" && cell[0].scheduledDate === TOMORROW && (await card("電池").count()) === 1, JSON.stringify(cell.map((t) => t.title)));
 
   // 分ける・まとめる
-  await card("歯医者").getByRole("button", { name: "一言足す" }).click();
+  await card("歯医者").getByRole("button", { name: "分かっている(一言足す)" }).click();
   await card("歯医者").locator(".favor-add textarea").fill("午前がいいって");
   await shot("add");
   await card("歯医者").locator(".favor-add button[type=submit]").click();
@@ -188,18 +261,21 @@ try {
   await shot("origin");
   await card("歯医者").getByText("別の頼み事に分ける").last().click();
   await card("午前がいいって").waitFor({ timeout: 15000 });
-  check("3. 別の頼み事に分けると、札が増える", (await cards().count()) === 3, `${await cards().count()}枚`);
+  // 分けた文には足りない事が無いので、そのままタスクになる。1つに戻す時は、先にタスクから戻す
+  await made("午前がいいって").getByRole("button", { name: "戻す(タスクにしない)" }).click();
+  await look("午前がいいって", "off").waitFor({ timeout: 15000 });
+  check("3. 別の頼み事に分けると、札が増える", (await cards().count()) === 5, `${await cards().count()}枚`);
   await p.waitForFunction(() => !document.querySelector(".favor-waiting"), null, { timeout: 15000 });
   const target = card("午前がいいって");
   if (!(await target.locator(".favor-origin").evaluate((d) => d.open))) await target.locator(".favor-origin > summary").click();
   await target.locator("select").selectOption({ label: "歯医者の予約を取る" });
   await card("歯医者の予約を取る(直した)").waitFor({ timeout: 15000 });
-  check("3. まとめると、1枚に戻る", (await cards().count()) === 2, `${await cards().count()}枚`);
+  check("3. まとめると、1枚に戻る", (await cards().count()) === 4 && (await look("午前がいいって", "off").count()) === 0, `${await cards().count()}枚`);
 
   // 似たタスク
   await phone("荷物もよろしく");
   await card("荷物を出す").waitFor({ timeout: 40000 });
-  check("3. 同じ用事のタスクがあれば、題名を出す", (await card("荷物を出す").locator(".favor-like").innerText()).includes("荷物を出す準備"));
+  check("3. 同じ用事のタスクがあれば、題名を出す", (await card("荷物を出す").innerText()).includes("荷物を出す準備"));
   await card("荷物を出す").getByRole("button", { name: `#${likeSeq} に足す` }).click();
   await card("荷物を出す").waitFor({ state: "detached" });
   const act = await api(`/api/tasks/${like.id}`);
@@ -208,7 +284,7 @@ try {
   // いらない
   await card("歯医者").getByRole("button", { name: "いらない" }).click();
   await card("歯医者").waitFor({ state: "detached" });
-  check("3. 「いらない」で消える", (await cards().count()) === 1);
+  check("3. 「いらない」で消える。残りは、タスクにした3つ", (await cards().count()) === 3 && (await p.locator(".favor-card[data-look=made]").count()) === 3);
 
   // ---- 画面の写し ----
   const shotOf = async () => p.screenshot({ type: "jpeg", quality: 60 });
@@ -235,13 +311,13 @@ try {
   await p.locator(".favor-marks .chip-btn", { hasText: "買う" }).click();
   await card("頼まれた事(買う)").waitFor();
   check("4. 1回押すと、中身の無い札ができる", (await card("頼まれた事").innerText()).includes("中身はまだありません"));
-  check("4. 中身の無い札は、タスクにできない", (await card("頼まれた事").getByRole("button", { name: "タスクにする" }).count()) === 0);
+  check("4. 中身の無い札は、タスクにできない", (await card("頼まれた事").getByRole("button", { name: /タスクにする/ }).count()) === 0);
   const box = await api("/api/favors");
   const mark = box.favors.find((f) => f.mark === "買う");
   await p.goto(`${B}/`);
   await p.locator(".favor-line").waitFor();
   const line = await p.locator(".favor-line").innerText();
-  check("4. ホームに、待っている数と中身を1行で出す", line.includes("2") && line.includes("回覧板"), line.replace(/\n/g, " "));
+  check("4. ホームに、待っている数と中身を1行で出す。タスクにした物は数えない", line.includes("頼み事 1") && line.includes("買う") && !line.includes("回覧板"), line.replace(/\n/g, " "));
   await p.screenshot({ path: `${SP}/fv1826-home.png` });
   await p.goto(`${B}/favors?id=${mark.id}`);
   await p.locator(".favor-card.focus .favor-add textarea").waitFor();
@@ -252,8 +328,8 @@ try {
   check("4. 通知から開くと、書く欄が開いて、目の前に出る", seen);
   await p.locator(".favor-card.focus .favor-add textarea").fill("電球をひとつ");
   await p.locator(".favor-card.focus .favor-add button[type=submit]").click();
-  await card("台所の電球").waitFor({ timeout: 15000 });
-  check("4. 一言足すと、印の札が頼み事になる", (await card("台所の電球").locator(".favor-tag.quiet").innerText()) === "買う" && (await cards().count()) === 2);
+  await look("台所の電球", "ask").waitFor({ timeout: 15000 });
+  check("4. 一言足すと、印の札が頼み事になる", (await look("台所の電球", "ask").locator(".favor-tag.quiet").innerText()) === "買う");
 
   // ---- 5. パスワードらしき物・頼み事でない物・設定 ----
   const calls = asked.length;
@@ -268,7 +344,7 @@ try {
   await p.fill("#favor-text", "今日は寒いね");
   await p.click(".favor-send");
   await p.locator(".favor-more summary", { hasText: "頼み事ではない" }).waitFor({ timeout: 15000 });
-  check("5. 頼み事でない物は、下にたたむ", (await cards().count()) === 2);
+  check("5. 頼み事でない物は、下にたたむ", (await p.locator(".favor-page > .favor-list > .favor-card", { hasText: "寒い" }).count()) === 0);
   await p.locator(".favor-phone > summary").click();
   await p.waitForFunction((k) => [...document.querySelectorAll(".favor-field input")].some((i) => i.value === k), favorKey);
   check("5. 設定に、送り先・見出し・鍵と、最後に届いた時刻が出る", (await p.locator(".favor-field").count()) === 4 && (await p.locator(".favor-field input").first().inputValue()).endsWith("/api/favors/in?as=screen") && /最後に受けた送り: \d/.test(await p.locator(".favor-intake").innerText()));
@@ -283,6 +359,34 @@ try {
   await p.setViewportSize({ width: 320, height: 640 });
   await layout("5. 幅320px");
 
+  await p.setViewportSize({ width: 390, height: 844 });
+
+  // ---- 5b. 会話の中の頼み事 ----
+  const talkBox = p.locator(".favor-talk");
+  check("5b. 会話を拾う設定は、初めは切ってある", (await talkBox.innerText()).includes("今は切っています"));
+  await talkBox.getByRole("button", { name: "入れる" }).click();
+  await talkBox.getByText("今は入れています").waitFor({ timeout: 15000 });
+  await shot("talk");
+  const { key: omiKey } = await api("/api/voice/settings");
+  const say = (id, text, me = false) => ({ id, text, is_user: me, start: 0, end: 1 });
+  const heard = await fetch(`${B}/api/voice/omi?key=${omiKey}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: "fv1826", segments: [say("a", "あの店、また混んでたよ"), say("b", "明日、宅配のを代わりに出しといて。玄関の箱"), say("c", "うん、分かった", true)] }),
+  });
+  homeNext = true;
+  const reads = asked.length;
+  check("5b. Omi の会話が届き、ホーム画面の写しを渡せる", heard.ok && (await screen()) === "渡しました");
+  // 写しを読む(12秒後)→ ホーム画面と分かる → 後の30秒を待って、会話を読む
+  await made("宅配の荷物を出す").waitFor({ timeout: 90000 });
+  homeNext = false;
+  const parcel = await made("宅配の荷物を出す").innerText();
+  check("5b. 会話から、頼まれた文だけを写してタスクにする", asked.length === reads + 2 && parcel.includes("代わりに出しといて") && parcel.includes("会話から写したのは、この文だけです"), parcel.replace(/\n/g, " ").slice(0, 200));
+  check("5b. ほかの会話は、画面にもタスクにも残らない", !JSON.stringify(await api("/api/favors")).includes("混んで") && !JSON.stringify((await api(`/api/tasks?q=${encodeURIComponent("宅配の荷物")}`)).tasks).includes("混んで"));
+  await talkBox.scrollIntoViewIfNeeded();
+  await talkBox.getByRole("button", { name: "切る" }).click();
+  await talkBox.getByText("今は切っています").waitFor({ timeout: 15000 });
+
   // ---- 6. PC ----
   const pc = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Asia/Tokyo" });
   await pc.request.post(`${B}/api/login`, { data: { password: PASSWORD } });
@@ -291,7 +395,7 @@ try {
   await q.goto(`${B}/favors`);
   await q.locator(".favor-page > .favor-list > .favor-card").first().waitFor();
   const nav = q.locator('.sidebar a[href="/favors"], nav a[href="/favors"]').first();
-  await q.waitForFunction(() => [...document.querySelectorAll('a[href="/favors"] .nav-count')].some((n) => n.textContent === "2"));
+  await q.waitForFunction(() => [...document.querySelectorAll('a[href="/favors"] .nav-count')].some((n) => n.textContent === "1"));
   check("6. PC のメニューに数が出る", (await nav.innerText()).includes("頼み事"));
   await q.screenshot({ path: `${SP}/fv1826-pc.png` });
   check("画面のエラーが無い", errors.length === 0, errors.join(" / ").slice(0, 300));

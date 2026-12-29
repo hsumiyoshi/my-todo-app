@@ -1537,7 +1537,7 @@ const handler = createMcpHandler(
     // 言葉の表(#766)。どの AI も探せる。案を出すのは共通の表と自分の表だけ。承認は人間の画面だけ
     registerGlossaryTools(server, { actor: currentActor });
     // 声の会話(#1825)。Claude アプリの音声モードで話す AI が、短い一覧を読み、戻せる物だけを当てる
-    registerLiveTools(server, { writer });
+    registerLiveTools(server, { actor: currentActor, writer });
   },
   {
     serverInfo: { name: "my-todo", version: "0.3.0" },
