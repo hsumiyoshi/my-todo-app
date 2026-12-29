@@ -6858,6 +6858,30 @@ button.horizon-head {
 .question-free .btn {
   flex: none;
 }
+/* 写真とファイルを添えられる欄(#1811)。書く欄・添えた物・ボタンを、縦に並べる */
+.question-free.attachable {
+  flex-direction: column;
+  align-items: stretch;
+}
+.question-free.attachable > input {
+  flex: none;
+}
+.question-free-foot {
+  scroll-margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+/* 窓でない所(タスクのページなど)では、下のタブに隠れない所まで送る */
+.ask-here .question-free-foot {
+  scroll-margin-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+@media (pointer: coarse) {
+  .question-free-foot .btn {
+    min-height: 44px;
+  }
+}
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
   .question-body.typing .question-options,
   .question-body.typing .clone-draft,
@@ -21724,6 +21748,7 @@ button.mile-plan-name:hover {
 .comment-box.dropping,
 .ai-ask.dropping,
 .ai-reply.dropping,
+.question-free.dropping,
 .ai-chat-compose.dropping {
   outline: 2px dashed var(--accent);
   outline-offset: 4px;

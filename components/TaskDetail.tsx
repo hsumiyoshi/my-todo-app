@@ -2725,12 +2725,37 @@ function ReportPanel({
   /** 「完了にする」を送れた後に呼ぶ(窓を閉じる。#1370)。ページでは無い */
   onApproved?: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [posting, setPosting] = useState(false);
   const [fixing, setFixing] = useState(false);
   // 書きかけは端末に控える(#1758)。面や窓を閉じても残る。新しい報告には、前の書きかけを出さない
-  const [text, setText] = useDraft(`todo:draft:reply:${task.id}:${task.reportedAt ?? ""}`);
+  const [text, setText, reloadText] = useDraft(`todo:draft:reply:${task.id}:${task.reportedAt ?? ""}`);
+  // 続けて頼む文に添える写真とファイル(#1811)。AI の画面の同じ欄(#1794)と、同じ部品・同じ鍵で送る(窓のコメントの欄とも、同時に送らせない)
+  const attach = useAttach(task.id, {
+    button: "送る",
+    lost: `#${task.seq} に送れませんでした。書いた文は残っています。タスクを開いて、もう一度添えて送ってください`,
+    lostUnsure: `#${task.seq} に届いたか分かりません。タスクを開いて、出ているかを確かめてください`,
+    onSentElsewhere: reloadText,
+  });
+  const busy = posting || attach.locked;
   // 書きかけが残っている時は、書く欄を出しておく。その時は、開いただけで欄へ移らない
   const asked = useRef(false);
+  // 添えた物や断りで欄が伸びると、低い画面では「送る」が下に隠れる(#1811)。伸びたら、見える所まで送る
+  const foot = useRef<HTMLDivElement>(null);
+  const said = [attach.picks.error, attach.files.error, attach.error].join("");
+  const added = attach.picks.items.length + attach.files.items.length;
+  useEffect(() => {
+    if (fixing && (asked.current || added || said)) foot.current?.scrollIntoView({ block: "nearest" });
+  }, [fixing, added, said]);
+  // キーボードが出ると、返事の欄が低くなる。書いている間は、低くなった後も「送る」を見せる
+  useEffect(() => {
+    const box = fixing ? foot.current?.closest(".reply-dock-body") : null;
+    if (!box) return;
+    const ro = new ResizeObserver(() => {
+      if (foot.current?.parentElement?.contains(document.activeElement)) foot.current.scrollIntoView({ block: "nearest" });
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [fixing]);
   const kept = !!text;
   useEffect(() => {
     if (kept) setFixing(true);
@@ -2798,20 +2823,33 @@ function ReportPanel({
     window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
   };
   const decide = async (action: "approve" | "withdraw" | "reject" | "takeover", ok: string, from: { id: number; text?: string } | null = null) => {
-    if (busy) return;
-    setBusy(true);
+    if (busy || (action === "reject" && attach.blocked)) return;
+    setPosting(true);
     setError("");
     // クローンの下書き(#1261)から選んだ時は、下書きの番号を添える(直して送った時は、書く欄から)
     const fromDraft = from?.id ?? (action === "reject" ? cloneFrom : null);
     const reason = (from?.text ?? text).trim();
-    try {
-      const data = await send({ ...(action === "reject" ? { action, reason } : { action }), ...(fromDraft ? { fromDraft } : {}) });
+    /** 送れた後の片付け */
+    const sent = (data: unknown) => {
       // 秘書の案と違う選び方なら、一言の訳を書ける欄を出す(#1439。完了にして窓が閉じても、画面の上に残る)
       askDraftReason(data, task.seq);
       setText("");
+      attach.clear();
       setFixing(false);
       setCloneFrom(null);
       setCloneDraft(null);
+    };
+    try {
+      if (action === "reject" && (attach.any || attach.unsure)) {
+        // 文と添えた物を、1回で送る。送れなかった訳は、欄の中に出る
+        const what = attach.any ? `(${attach.words()}を添えた)` : "";
+        await attach.send(`/api/review/${task.id}`, { action, reason }, (data) => {
+          sent(data);
+          showToast({ text: `#${task.seq} を続けて依頼しました${what}。次のAIセッションに渡ります` });
+        });
+        return;
+      }
+      sent(await send({ ...(action === "reject" ? { action, reason } : { action }), ...(fromDraft ? { fromDraft } : {}) }));
       showToast({
         text: ok,
         ...(action === "reject"
@@ -2842,14 +2880,14 @@ function ReportPanel({
           : `送れませんでした: ${(e as Error).message}`
       );
     } finally {
-      setBusy(false);
+      setPosting(false);
       refresh();
     }
   };
 
   // 報告の「決める事」を押して返す(#1625)。文はサーバーが報告の選択肢から作る
   const sendPicks = async (s: DecisionSend): Promise<boolean> => {
-    setBusy(true);
+    setPosting(true);
     setError("");
     try {
       const data = await send({ action: "reject", picks: s.picks, note: s.note, reportedAt: task.reportedAt }, s.leaving);
@@ -2865,7 +2903,7 @@ function ReportPanel({
       );
       return false;
     } finally {
-      setBusy(false);
+      setPosting(false);
       refresh();
     }
   };
@@ -2897,7 +2935,9 @@ function ReportPanel({
         >
           {({ closed, expand }) => (
           <>
-        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} task={task} decisions={decisions} draft={cloneDraft} quick={closed} busy={busy} onSend={sendPicks} onHeld={setPickHeld} />}
+        {decisions.length > 0 && <DecisionPicks key={task.reportedAt ?? ""} task={task} decisions={decisions} draft={cloneDraft} quick={closed} busy={busy || attach.any} onSend={sendPicks} onHeld={setPickHeld} />}
+        {/* 選択肢で返すと、添えた物は届かない。黙って落とさず、下の「送る」へ案内する */}
+        {decisions.length > 0 && attach.any && <p className="file-note">選択肢で返すと、添えた物は届きません。選ぶ物も下の欄に書いて「送る」を押すか、添えた物を外してください</p>}
         {!pickHeld && (
         <>
         {!closed && cloneDraft?.kind === "report" && !cloneDraft.picks && (
@@ -2952,15 +2992,18 @@ function ReportPanel({
         )}
         {!closed && fixing && (
           <form
-            className="question-free"
+            className={`question-free attachable${attach.dropping ? " dropping" : ""}`}
+            {...attach.drop}
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) decide("reject", `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`);
+              if (text.trim() || attach.any) void decide("reject", `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`);
             }}
           >
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
+              readOnly={attach.locked}
+              onPaste={attach.paste}
               placeholder="続けて頼むこと(次のAIセッションに全文が渡ります)"
               enterKeyHint="send"
               autoFocus={asked.current}
@@ -2968,12 +3011,22 @@ function ReportPanel({
                 if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
               }}
             />
-            <button className="btn primary" type="submit" disabled={busy || !text.trim()}>
-              送る
-            </button>
+            <AttachList attach={attach} after="終わると、コメントに出ます" />
+            <div className="question-free-foot" ref={foot}>
+              <AttachButtons attach={attach} what="続けて頼むこと" disabled={busy} />
+              <button className="btn primary" type="submit" disabled={busy || attach.blocked || (!text.trim() && !attach.any)}>
+                {attach.locked ? sendingLabel(attach.sending) : "送る"}
+              </button>
+            </div>
           </form>
         )}
         </>
+        )}
+        {/* 書く欄を出していない時も、押せない訳が分かるようにする(送っている間に窓を閉じて、開き直した時など) */}
+        {attach.locked && !attach.mine && (closed || !fixing) && (
+          <p className="file-note" role="status">
+            前に押した分を送っています(写真やファイルを添えた物)
+          </p>
         )}
         {error && <div className="question-notice">{error}</div>}
           </>
