@@ -25,6 +25,7 @@ import { useHomeFold } from "./useHomeFold";
 import { gapTotal } from "@/lib/homeFold";
 import { useRouter } from "next/navigation";
 import QuickAdd, { REFRESH_EVENT } from "./QuickAdd";
+import { MovedAt } from "./MovedAt";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import { ASSIGNEE_KEY } from "./Sidebar";
@@ -446,6 +447,7 @@ export default function HorizonView() {
                           task.scheduledDate && <SchedChip date={task.scheduledDate} today={today} task={task} />
                         )}
                         {task.dueDate && <DueChip date={task.dueDate} today={today} />}
+                        <MovedAt task={task} />
                         {/* 動かすのは予定日(やる日)。締切は過ぎている時だけやる日に揃える(締切超過に残り続けないように) */}
                         <span className="resched" onClick={(e) => e.stopPropagation()}>
                           <button title="予定日を今日に" onClick={() => resched(task, today)}>今日</button>

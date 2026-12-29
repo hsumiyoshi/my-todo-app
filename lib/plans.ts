@@ -31,7 +31,7 @@ type Row = Pick<
   | "reportedAt"
   | "reportedBy"
   | "waitingFor"
-  | "updatedAt"
+  | "movedAt"
 >;
 
 /**
@@ -118,7 +118,7 @@ const columns = {
   reportedAt: tasks.reportedAt,
   reportedBy: tasks.reportedBy,
   waitingFor: tasks.waitingFor,
-  updatedAt: tasks.updatedAt,
+  movedAt: tasks.movedAt,
 };
 
 const isDone = (s: string) => s === "done";
@@ -218,7 +218,7 @@ function build(key: string, kind: RunningPlan["kind"], title: string, list: Row[
     after: null,
     steps,
     stuck: stuckSteps(steps),
-    lastMovedAt: [...list, ...(parent ? [parent] : [])].reduce<string | null>((m, r) => (r.updatedAt && (!m || r.updatedAt > m) ? r.updatedAt : m), null),
+    lastMovedAt: [...list, ...(parent ? [parent] : [])].reduce<string | null>((m, r) => (r.movedAt && (!m || r.movedAt > m) ? r.movedAt : m), null),
   };
   plan.after = plan.next ? afterStep(plan, plan.next.id) : null;
   return plan;

@@ -125,16 +125,17 @@ export default function WeeklyReview() {
     if (!res.ok) return;
     const all = (await res.json()).tasks as ApiTask[];
     const today = todayLocal();
-    const byUpdated = (a: ApiTask, b: ApiTask) => a.updatedAt.localeCompare(b.updatedAt);
+    // 長く動いていない物から(#1831)
+    const byMoved = (a: ApiTask, b: ApiTask) => (a.movedAt ?? a.updatedAt).localeCompare(b.movedAt ?? b.updatedAt);
     // 他者待ちは手順3(催促)で扱い、AI委任は停滞レーダーとAIの画面で扱う。今日の始めと同じ選び方(lib/dailyStart.ts)
     const overdue = startOverdue(all, today);
     const overdueIds = new Set(overdue.map((t) => t.id));
     // 他者待ちは「Todo + 待ち相手」で持つ(lib/place.ts)
-    const waiting = all.filter((t) => isWaitingOn(t) && !overdueIds.has(t.id)).sort(byUpdated);
+    const waiting = all.filter((t) => isWaitingOn(t) && !overdueIds.has(t.id)).sort(byMoved);
     // 浮上待ち(予定日が未来)は既に判断済みなので毎週蒸し返さない
     const backlog = all
       .filter((t) => t.status === "backlog" && !overdueIds.has(t.id) && !(t.scheduledDate && t.scheduledDate > today))
-      .sort(byUpdated);
+      .sort(byMoved);
     setData({ inbox: all.filter((t) => t.status === "inbox").length, overdue, waiting, backlog });
     // 振り返りの数字はおまけなので、待たずに手順を出し、届いたら足す(統計の応答待ちで手順が出なかった)
     void fetchWithTimeout("/api/stats")

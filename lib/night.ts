@@ -10,6 +10,7 @@
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
+import { movedBefore } from "./movedStore";
 import { NIGHT_QUESTION, nextNightEnd, nightOf, type Night, type NightState } from "./nightRule";
 
 /** 「今夜は続ける」が効く終わり(7時の時刻)と、そう決めた時刻 */
@@ -122,10 +123,21 @@ export const nightHeldTasks = (nowMs: number = Date.now()): Set<string> => night
 export const heldAtNight = (view: NightView, taskId: string, actor: string, at: string): boolean =>
   view.held.has(taskId) || (view.kept.has(taskId) && actor.startsWith("ai:") && at >= view.from!);
 
-/** タスクの行に出る質問の文を、夜の間だけ伏せる。行と「判断待ち」の印は残す(行まで消すと、タスクが無くなったように見えるため) */
-export function maskNight<T extends { id: string; status: string; waitingFor: string | null }>(list: T[], nowMs: number = Date.now()): T[] {
-  const { asked } = nightView(nowMs);
-  return asked.size === 0 ? list : list.map((t) => (asked.has(t.id) && t.status === "waiting" ? { ...t, waitingFor: NIGHT_QUESTION } : t));
+type Masked = { id: string; status: string; waitingFor: string | null; createdAt: string; createdBy: string; movedAt: string | null; movedBy: string | null; movedWhat: string | null };
+/**
+ * タスクの行に出る質問の文を、夜の間だけ伏せる。行と「判断待ち」の印は残す(行まで消すと、タスクが無くなったように見えるため)。
+ * 「最後に動いた」(#1831)も、預かっているタスクでは、夜に AI が動かす前の物を出す
+ */
+export function maskNight<T extends Masked>(list: T[], nowMs: number = Date.now()): T[] {
+  const { from, asked, held, kept } = nightView(nowMs);
+  if (from === null) return list;
+  return list.map((t) => {
+    const ask = asked.has(t.id) && t.status === "waiting" ? { waitingFor: NIGHT_QUESTION } : null;
+    const late = (held.has(t.id) || kept.has(t.id)) && !!t.movedBy?.startsWith("ai:");
+    if (!ask && !late) return t;
+    const was = late ? movedBefore(t.id, from) : null;
+    return { ...t, ...ask, ...(late ? { movedAt: was?.at ?? t.createdAt, movedBy: was?.by ?? t.createdBy, movedWhat: was?.what ?? "作成" } : {}) };
+  });
 }
 const notNote = sql.raw(`COALESCE(CASE WHEN json_valid(detail) THEN json_extract(detail, '$.kind') END, '') NOT IN ('note', 'answer', 'withdraw', 'read')`);
 

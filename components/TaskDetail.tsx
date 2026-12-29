@@ -77,6 +77,8 @@ import {
 } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, PRIORITY_LABELS, PRIORITY_NONE_LABEL, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
 import { fmtShort, todayLocal } from "./dates";
+import { MovedAt, MovedLine } from "./MovedAt";
+import { fullWhen } from "./when";
 import { echoedReportIds } from "@/lib/reportEcho";
 import TaskItemLink from "./TaskItemLink";
 import { useSecretaryName } from "./secretaryName";
@@ -122,21 +124,6 @@ function describeActivity(item: ApiActivity): string {
   if (item.action === "release") return describeRelease(detail);
   if (item.action === "deps" || item.action === "reference") return String(detail.text ?? "");
   return "";
-}
-
-/** 「たった今 / n分前 / n時間前 / 昨日 / M/D HH:mm」の相対表示 */
-function relativeTime(iso: string): string {
-  const d = new Date(iso);
-  const diff = Date.now() - d.getTime();
-  const min = Math.floor(diff / 60000);
-  if (min < 1) return "たった今";
-  if (min < 60) return `${min}分前`;
-  const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours}時間前`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "昨日";
-  if (days < 7) return `${days}日前`;
-  return d.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 /** 答えた質問の全文(#1785)。答えのコメントには頭だけが残るので、押すと、そこが全文と選べた物に替わる */
@@ -1522,6 +1509,7 @@ export default function TaskDetail({
           </span>
         )}
       </div>
+      <MovedLine task={task} />
       {task.claimedBy &&
         task.claimedAt &&
         Date.now() - new Date(task.claimedAt).getTime() < 24 * 3600_000 &&
@@ -2138,6 +2126,7 @@ export default function TaskDetail({
             >
               {child.title}
             </button>
+            <MovedAt task={child} />
           </div>
         ))}
         <div className="subtask-add">
@@ -2306,7 +2295,7 @@ export default function TaskDetail({
                   return (
                     <div key={item.id} className="comment-card ai ask-place">
                       <span className={`actor-badge ${who.kind}`}>{who.label}</span>
-                      <span className="comment-time">{relativeTime(item.createdAt)}</span>
+                      <span className="comment-time">{fullWhen(item.createdAt)}</span>
                       <span>{askPlace === "sheet" ? "報告は、画面の下の「報告を読む」で開きます" : "この時の報告は、この欄の一番上にあります"}</span>
                     </div>
                   );
@@ -2315,7 +2304,7 @@ export default function TaskDetail({
                 if (commentKind(item) === "read") {
                   return (
                     <div key={item.id} className="read-mark">
-                      {who.label}が読みました <span className="comment-time">{relativeTime(item.createdAt)}</span>
+                      {who.label}が読みました <span className="comment-time">{fullWhen(item.createdAt)}</span>
                     </div>
                   );
                 }
@@ -2325,9 +2314,7 @@ export default function TaskDetail({
                     <div className="comment-head">
                       <span className={`actor-badge ${who.kind}`}>{who.label}</span>
                       {memo && <span className="memo-mark">自分用の覚え書き</span>}
-                      <span className="comment-time" title={new Date(item.createdAt).toLocaleString("ja-JP")}>
-                        {relativeTime(item.createdAt)}
-                      </span>
+                      <span className="comment-time">{fullWhen(item.createdAt)}</span>
                       {commentTo(item) && <span className="comment-to">{actorInfo(`ai:${commentTo(item)}`, secretary).label} あて</span>}
                       {send?.waiting.some((w) => w.at === item.createdAt) && item.actor === "human" && !memo && <span className="reply-wait">返事待ち</span>}
                       <CopyButton text={text} title="コメントをコピー" />
@@ -2359,7 +2346,7 @@ export default function TaskDetail({
                   <span className={`actor-badge ${who.kind}`}>{who.label}</span>{" "}
                   {ACTION_LABELS[item.action] ?? item.action}
                   {describeActivity(item) && <> — {describeActivity(item)}</>}{" "}
-                  <span className="comment-time">{relativeTime(item.createdAt)}</span>
+                  <span className="comment-time">{fullWhen(item.createdAt)}</span>
                 </div>
               );
             })}
@@ -2708,7 +2695,7 @@ function QuestionCard({
     <div className="detail-question">
       <div className="detail-question-head">
         <span>❓ {actorInfo(q.askedBy).label} からの質問</span>
-        {q.createdAt && <span className="comment-time">{relativeTime(q.createdAt)}</span>}
+        {q.createdAt && <span className="comment-time">{fullWhen(q.createdAt)}</span>}
         <CopyButton text={q.text} title="質問をコピー" />
       </div>
       <div className="question-text">
@@ -2854,14 +2841,14 @@ function ReportPanel({
     if (lastReview === "reject") {
       return (
         <div className="review-state pending">
-          ↩ 続けて依頼しました({relativeTime(task.reviewedAt)})。依頼は次の回に引き継ぎました
+          ↩ 続けて依頼しました({fullWhen(task.reviewedAt)})。依頼は次の回に引き継ぎました
         </div>
       );
     }
     const auto = task.reviewedBy === "policy:auto";
     return (
       <>
-        <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({relativeTime(task.reviewedAt)})</div>
+        <div className="review-state ok">✔ {auto ? "自動で完了" : "完了にしました"}({fullWhen(task.reviewedAt)})</div>
         {/* 先に完了にしても、合流した元のタスクは、ここからまとめて閉じられる(#1743) */}
         <ReportTidy key={`tidy-${task.reportedAt}`} taskId={task.id} title={task.title} tidy={tidy} onChanged={onChanged} />
       </>
@@ -2976,7 +2963,7 @@ function ReportPanel({
         <DecidedLine text={decided} />
         <div className="detail-question-head">
           <span>📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} {task.talk ? "からの答え。完了にするか選んでください" : "からの報告。完了にするか選んでください(選ぶまで作業中のまま)"}</span>
-          {at && <span className="comment-time">{relativeTime(at)}</span>}
+          {at && <span className="comment-time">{fullWhen(at)}</span>}
           {report && <CopyButton text={report} title="報告をコピー" />}
         </div>
         {/* 全文を、いつも最後まで出す(#1639)。返事は下の端に留まるので、読み終えた所で押せる */}

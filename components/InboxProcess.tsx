@@ -24,7 +24,8 @@ import {
 } from "./taskActions";
 import { actorInfo, clientAliases, STATUS_LABELS, type ApiTask } from "./types";
 import { useSettleGuard } from "./useSettleGuard";
-import { addDays, fmtLong, todayLocal } from "./dates";
+import { addDays, todayLocal } from "./dates";
+import { stamp } from "./when";
 import { parseQuickInput } from "@/lib/quickparse";
 import { aiOptionLabel, useAiSessions } from "./useAiSessions";
 import { revealAboveBar, useFixedBarHeight, useKeyboardInset } from "./useKeyboardInset";
@@ -600,7 +601,7 @@ export default function InboxProcess() {
               </span>
             ))}
             <span className="weekly-age">
-              追加: {fmtLong(current.createdAt.slice(0, 10))}・{actorInfo(current.createdBy).label}
+              追加: {stamp(current.createdAt)}・{actorInfo(current.createdBy).label}
             </span>
           </div>
           {asking && (

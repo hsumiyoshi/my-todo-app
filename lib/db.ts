@@ -13,6 +13,7 @@ import { setupThree } from "./three/schema";
 import { setupLifeplan } from "./lifeplan/schema";
 import { setupSuggest } from "./suggest/schema";
 import { normText } from "./graphSearch";
+import { nextMoved, readDetail, type Moved } from "./moved";
 
 const BOOTSTRAP_SQL = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -819,7 +820,8 @@ function createDb(): DB {
   // 何のためのタスクか(#1625)
   // 毎日の物の旗(#1783)
   // 今日やるの候補(#1781)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by", "today_on", "today_at", "today_note", "today_status", "today_status_at", "today_status_by", "purpose", "today_by", "today_auto", "today_prev", "today_skip", "talk"]) {
+  // 最後に動いた(#1831)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by", "today_on", "today_at", "today_note", "today_status", "today_status_at", "today_status_by", "purpose", "today_by", "today_auto", "today_prev", "today_skip", "talk", "moved_at", "moved_by", "moved_what"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }
@@ -1035,6 +1037,21 @@ function createDb(): DB {
         .run(r.id, JSON.stringify({ assigneeType: "human", assigneeId: null, reason: "take_back_v364" }), now);
     }
     markDone("take_back_answers_v364");
+  }
+  // 移行(一度きり): 「最後に動いた」(#1831)を、履歴から埋める。履歴の無い古いタスクは、作った時刻にする
+  if (!done("moved_v1831")) {
+    const last = new Map<string, Moved>();
+    const logs = sqlite.prepare("SELECT task_id, actor, action, detail, created_at FROM activity_log ORDER BY created_at, id").iterate() as IterableIterator<{ task_id: string; actor: string; action: string; detail: string | null; created_at: string }>;
+    for (const l of logs) {
+      const next = nextMoved(last.get(l.task_id) ?? null, { actor: l.actor, action: l.action, detail: readDetail(l.detail), at: l.created_at });
+      if (next) last.set(l.task_id, next);
+    }
+    const put = sqlite.prepare("UPDATE tasks SET moved_at = ?, moved_by = ?, moved_what = ? WHERE id = ?");
+    sqlite.transaction(() => {
+      for (const [id, m] of last) put.run(m.at, m.by, m.what, id);
+      sqlite.exec("UPDATE tasks SET moved_at = created_at, moved_by = created_by, moved_what = '作成' WHERE moved_at IS NULL");
+      markDone("moved_v1831");
+    })();
   }
 
   return drizzle(sqlite, { schema });

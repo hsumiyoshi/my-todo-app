@@ -114,6 +114,13 @@ test("古い形式の DB を開くと、列・状態・コメントの種類が�
   const neck = sqlite.prepare("SELECT set_by, why, status FROM chief_bottlenecks").all();
   assert.deepEqual(neck, [{ set_by: "human", why: null, status: "active" }]);
 
+  // 最後に動いた(#1831)は、履歴から埋める。最後の記録が同じ時刻なら後の物、履歴の無いタスクは作った時刻
+  const moved = (id: string) => sqlite.prepare("SELECT moved_at AS at, moved_by AS by, moved_what AS what FROM tasks WHERE id = ?").get(id);
+  const at = "2026-09-01T00:00:00.000Z";
+  assert.deepEqual(moved("t-old-1"), { at, by: "human", what: "コメント" });
+  assert.deepEqual(moved("t-old-2"), { at, by: "ai:claude-code:x", what: "完了" });
+  assert.deepEqual(moved("t-old-3"), { at, by: "human", what: "作成" });
+
   // コメントの種類: 本文の接頭辞から一度だけ付ける。人間の 📅 で始まる指示は会話のまま
   const kinds = (
     sqlite

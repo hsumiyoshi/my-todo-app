@@ -112,7 +112,7 @@ export function triageTargets(now = new Date()): TriageTarget[] {
         task: t,
         theme: theme ? (names.get(theme) ?? null) : null,
         plan: planLabel(t.title),
-        idleDays: Math.max(0, Math.floor((now.getTime() - Date.parse(t.updatedAt)) / DAY_MS)),
+        idleDays: Math.max(0, Math.floor((now.getTime() - Date.parse(t.movedAt ?? t.updatedAt)) / DAY_MS)),
       };
     })
     .sort((a, b) => b.idleDays - a.idleDays || (a.task.seq ?? 0) - (b.task.seq ?? 0));

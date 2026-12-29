@@ -159,8 +159,8 @@ test("下書きの対象は、長く動いていない順", () => {
   reset();
   const fresh = mk("昨日触った物");
   const old = mk("30日触っていない物");
-  getDb().run(sql`UPDATE tasks SET updated_at = ${"2026-12-16T00:00:00.000Z"} WHERE id = ${fresh.id}`);
-  getDb().run(sql`UPDATE tasks SET updated_at = ${"2026-11-17T00:00:00.000Z"} WHERE id = ${old.id}`);
+  getDb().run(sql`UPDATE tasks SET moved_at = ${"2026-12-16T00:00:00.000Z"} WHERE id = ${fresh.id}`);
+  getDb().run(sql`UPDATE tasks SET moved_at = ${"2026-11-17T00:00:00.000Z"} WHERE id = ${old.id}`);
   assert.deepEqual(triageTargets(NOW).map((t) => t.task.title), ["30日触っていない物", "昨日触った物"]);
 });
 

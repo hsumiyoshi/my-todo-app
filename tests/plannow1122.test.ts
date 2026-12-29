@@ -53,8 +53,8 @@ test("走っている計画に、止まっている段と、最後に動いた�
   const b = createTask({ title: "PN 管理会社に聞く", status: "todo", parentId: parent.id, waitingFor: "管理会社" }, "human");
   const c = createTask({ title: "PN 荷物を減らす", status: "todo", parentId: parent.id }, "human");
   completeTask(a.id, "3社から集めました", "ai:claude-code:pn");
-  getDb().run(sql`UPDATE tasks SET updated_at = '2031-02-01T00:00:00.000Z' WHERE id IN (${b.id}, ${c.id}, ${parent.id})`);
-  getDb().run(sql`UPDATE tasks SET updated_at = '2031-02-03T05:00:00.000Z' WHERE id = ${a.id}`);
+  getDb().run(sql`UPDATE tasks SET moved_at = '2031-02-01T00:00:00.000Z' WHERE id IN (${b.id}, ${c.id}, ${parent.id})`);
+  getDb().run(sql`UPDATE tasks SET moved_at = '2031-02-03T05:00:00.000Z' WHERE id = ${a.id}`);
   const plan = runningPlans().find((p) => p.parentId === parent.id);
   assert.ok(plan);
   assert.deepEqual(

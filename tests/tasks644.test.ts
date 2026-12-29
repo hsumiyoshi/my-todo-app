@@ -28,11 +28,11 @@ const row = (name: string, extra: Partial<Listable> = {}): Listable & { name: st
 });
 const names = (rows: { name: string }[]) => rows.map((r) => r.name);
 
-test("並びの種類: やる順と日付順の2つ。初めは、やる順", () => {
-  assert.deepEqual(LIST_ORDERS, ["turn", "date"]);
+test("並びの種類: やる順・日付順・動いた順(#1831)の3つ。初めは、やる順", () => {
+  assert.deepEqual(LIST_ORDERS, ["turn", "date", "moved"]);
   assert.equal(DEFAULT_LIST_ORDER, "turn");
-  assert.deepEqual(LIST_ORDER_LABELS, { turn: "やる順", date: "日付順" });
-  assert.deepEqual(["turn", "date", "name", "", null, undefined].map(isListOrder), [true, true, false, false, false, false]);
+  assert.deepEqual(LIST_ORDER_LABELS, { turn: "やる順", date: "日付順", moved: "動いた順" });
+  assert.deepEqual(["turn", "date", "moved", "name", "", null, undefined].map(isListOrder), [true, true, true, false, false, false, false]);
 });
 
 test("やる順: 4つの段に分けて見出しを付ける。空の段は出さない。段の中は、依存図の「あなたの番」と同じ順", () => {

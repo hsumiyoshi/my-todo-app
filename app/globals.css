@@ -3283,6 +3283,30 @@ textarea.title-input {
   color: var(--danger);
 }
 
+/* 最後に動いた(#1831)。行のいちばん後ろに、小さく薄く「12分前・事業AI」。名前が長い時は、名前だけを切る */
+.moved-at {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 170px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.moved-when {
+  flex-shrink: 0;
+}
+.moved-who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moved-line {
+  margin: 0 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .ghost-btn {
   font-size: var(--fs-xs);
   color: var(--text-2);
@@ -4045,6 +4069,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     grid-column: 2 / -1;
     margin-left: 0;
     justify-content: flex-start;
+  }
+  /* 今日やるの旗を、札と時刻の行の左に置く(旗だけの行が増えて、1件が縦に長くなっていた。#1831) */
+  .row:has(> .today-flag) {
+    grid-auto-flow: dense;
+  }
+  .row > .today-flag {
+    margin-left: 0;
+    justify-self: start;
+  }
+  /* 札と同じ行の右の端に置く。題名の行には置かない(題名の幅を削らない) */
+  .row-meta .moved-at {
+    margin-left: auto;
   }
   .ghost-btn {
     padding: 6px 10px;

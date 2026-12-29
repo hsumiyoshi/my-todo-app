@@ -57,7 +57,7 @@ const o1 = await add("【PC1524 古い】O1 本を選ぶ");
 const o2 = await add("【PC1524 古い】O2 読む");
 const db = new Database(process.env.E2E_DB ?? "");
 const old = new Date(Date.now() - 12 * 86_400_000).toISOString();
-db.prepare("UPDATE tasks SET updated_at = ? WHERE id IN (?, ?)").run(old, o1.id, o2.id);
+db.prepare("UPDATE tasks SET moved_at = ? WHERE id IN (?, ?)").run(old, o1.id, o2.id);
 check("0. 種まき", neckSet.status === 200 && !m2c.err && !m8.err && !!o2?.id, JSON.stringify({ neck: neckSet.status, m2c: m2c.err, m8: m8.err }));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
