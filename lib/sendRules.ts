@@ -2,7 +2,8 @@
  * コメントの送り方(#1792)。人間が選ぶのは「AI に送る」と「自分用の覚え書き」の2つだけにする。画面とサーバーの両方が使う。
  *
  * 前は、同じ「AI に読んでほしい」でも、担当・状態ごとに押す物が違った(コメント・届ける・渡す・頼み直す)。
- * 押し間違えると、どの AI にも届かなかった。担当を変えるか、完了から戻すかは、人間に選ばせず、AI が作業を始めた時に決まる
+ * 押し間違えると、どの AI にも届かなかった。担当を変えるかは、人間に選ばせず、AI が作業を始めた時に決まる。
+ * 完了したタスクは、送った時に Todo へ戻す(#1816。やり取りの控えは lib/talk.ts)
  */
 import { placeOf } from "./place";
 
@@ -20,8 +21,10 @@ export type SendCase =
   | "report"
   /** 完了した繰り返し。開いている次の回へ届く */
   | "next"
-  /** 完了。AI が作業を始めた時に、完了から戻る */
+  /** 完了。送ると、完了から Todo に戻る(#1816) */
   | "done"
+  /** 完了した後のやり取りの途中(#1816) */
+  | "talk"
   /** 送り先が担当の AI(作業中の AI も同じ) */
   | "ai"
   /** 担当は別の AI。送り先は、答えるだけ */
@@ -38,6 +41,8 @@ export interface SendTask {
   assigneeId?: string | null;
   steps: readonly string[];
   recur?: string | null;
+  /** 完了した後のやり取り(#1816)の途中 */
+  talk?: unknown;
 }
 
 /**
@@ -54,6 +59,7 @@ export function sendCase(t: SendTask, o: { to: string; pending?: boolean; holder
   if (t.status === "waiting") return "question";
   if (o.pending) return "report";
   if (t.status === "done") return o.next ? "next" : "done";
+  if (t.talk) return "talk";
   if (o.holder) return o.holder === o.to ? "ai" : "other";
   if (t.assigneeType === "ai") return !t.assigneeId || t.assigneeId === o.to ? "ai" : "other";
   return movesToAi(t) ? "mine" : "keep";
@@ -72,7 +78,9 @@ export function sendLine(c: SendCase, name: string, owner = "別の AI"): string
     case "next":
       return `この回は完了しているので、次の回に届きます。${name}が読みます。`;
     case "done":
-      return `${name}が読みます。作業が要る時は、${name}が完了から戻して続けます。`;
+      return `完了から Todo に戻り、${name}が読んで答えます。答えが届いたら、完了にするか選んでください。完了した日は変わりません。お礼だけなら、${name}が読んだ後に、完了へ戻ります。`;
+    case "talk":
+      return `${name}が読んで、答えます。答えが届いたら、完了にするか選んでください。`;
     case "ai":
       return `${name}が読んで、今の作業に入れます。`;
     case "other":
@@ -96,6 +104,7 @@ export function memoLine(c: SendCase): string {
     report: "報告は、まだ選んでいないままです。",
     next: "完了のままです。",
     done: "完了のままです。",
+    talk: "やり取りは、このまま続きます。",
     ai: "作業は、このまま続きます。",
     closed: "片付けたままです。",
   };

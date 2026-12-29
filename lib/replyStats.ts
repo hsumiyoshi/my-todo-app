@@ -104,7 +104,7 @@ function replies(from: string, to: string, includePrivate: boolean): Reply[] {
   const db = getDb();
   const reported = db.all<{ task_id: string }>(
     sql`SELECT DISTINCT task_id FROM activity_log WHERE action = 'comment' AND actor LIKE 'ai:%' AND created_at >= ${from} AND created_at < ${to}
-      AND json_valid(detail) AND json_extract(detail, '$.kind') = 'report'`
+      AND json_valid(detail) AND json_extract(detail, '$.kind') = 'report' AND json_extract(detail, '$.talk') IS NULL`
   );
   if (reported.length === 0) return [];
   const ids = mark(reported.map((r) => r.task_id));
@@ -117,7 +117,7 @@ function replies(from: string, to: string, includePrivate: boolean): Reply[] {
   const events = db.all<Event>(
     sql`SELECT id, task_id, created_at, action, json_extract(detail, '$.kind') AS kind, json_extract(detail, '$.result') AS result, json_extract(detail, '$.reason') AS reason,
         json_extract(detail, '$.carriedFrom') AS carried
-      FROM activity_log WHERE task_id IN (${ids}) AND created_at >= ${from} AND json_valid(detail)
+      FROM activity_log WHERE task_id IN (${ids}) AND created_at >= ${from} AND json_valid(detail) AND json_extract(detail, '$.talk') IS NULL
         AND ((action = 'comment' AND actor LIKE 'ai:%' AND json_extract(detail, '$.kind') = 'report') OR (action = 'review' AND actor = 'human'))
       ORDER BY created_at, id`
   );

@@ -2,7 +2,7 @@ import { chromium } from "playwright-core";
 // #1792: コメントの送り方を「AI に送る」と「自分用の覚え書き」の2つにまとめる。scripts/e2e/run.sh から起動する
 // - どのタスクでも、欄の形とボタンは同じ。どう届くかは、下の1行だけが変わる
 // - 送ると、送り先の AI の一覧(start_session)に出る。担当は変わらない。AI が始めた時に変わり、1回で自分に戻せる
-// - 完了したタスクは、完了のまま届く。AI が始めた時に完了から戻る。繰り返しは、次の回に届く
+// - 完了したタスクは、送ると Todo に戻って届く(#1816)。担当は、AI が始めた時に変わる。繰り返しは、次の回に届く
 // - 覚え書きは、どの AI の一覧にも出ない。質問の答えにも、報告への返事にもならない
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -133,14 +133,15 @@ try {
     await send("店の番号を教えて");
     check(`${name} 3 事業AI に届き、開発AI の一覧には出ない`, !!(await inbox(byDev.id)) && !(await inbox(byDev.id, DEV)));
 
-    // 4. 完了したタスク: 完了のまま届く。始めると戻る
+    // 4. 完了したタスク: 送ると Todo に戻って届く(#1816。やり取りの全部は tk1816)。始めると、担当が AI に変わる
     await open(fin.id);
-    check(`${name} 4 完了から戻して続ける、と書く`, /完了から戻して続けます/.test(await note()), await note());
+    check(`${name} 4 完了から Todo に戻る、と書く`, /完了から Todo に戻り、事業AIが読んで答えます/.test(await note()), await note());
     await send("色も直して");
-    check(`${name} 4 完了のまま、事業AI に届く`, (await server(fin.id)).task.status === "done" && (await inbox(fin.id))?.onClaim === "reopen");
+    t = (await server(fin.id)).task;
+    check(`${name} 4 Todo に戻って、事業AI に届く。担当は変わらない`, t.status === "todo" && t.assigneeType === "human" && (await inbox(fin.id))?.onClaim === "reopen", JSON.stringify([t.status, t.assigneeType]));
     await mcp(BIZ, "claim_task", { task_id: fin.id });
     t = (await server(fin.id)).task;
-    check(`${name} 4 始めると、完了から戻って AI の担当になる`, t.status === "todo" && t.assigneeId === BIZ, JSON.stringify([t.status, t.assigneeId]));
+    check(`${name} 4 始めると、AI の担当になる`, t.status === "todo" && t.assigneeId === BIZ, JSON.stringify([t.status, t.assigneeId]));
 
     // 5. 完了した繰り返し: 次の回に届く
     await open(week.id);

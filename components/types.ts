@@ -1,4 +1,5 @@
 import { aiDisplayName } from "@/lib/aiName";
+import type { Talk } from "@/lib/talk";
 // クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
 /** 今日の準備(#1478)。下調べ(#458)の子タスクの様子。決まりは lib/todayMarkRules.ts の prepState */
 export interface TodayPrep {
@@ -68,6 +69,8 @@ export interface ApiTask {
   todayStatus?: string | null;
   todayStatusAt?: string | null;
   todayStatusBy?: string | null;
+  /** 完了した後のやり取り(#1816)の途中だけある、元の完了の控え(lib/talk.ts) */
+  talk?: Talk | null;
   /** 何のためのタスクか(#1625)。AI が報告・質問と一緒に書く1行 */
   purpose?: string | null;
   /** 今日やるの一覧(/api/today)だけが付ける、今日の準備(下調べの子タスク)の様子 */

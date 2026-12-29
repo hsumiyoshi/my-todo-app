@@ -6,7 +6,7 @@ import { linkedAi } from "./chief/consult";
 import { stepsAskComment, type CommentReach } from "./reachRules";
 import { homeAi, type SendInfo } from "./sendRules";
 import { pendingSends, takenBySend } from "./sent";
-import { addComment, claimActive, isAutoNote, isReportPending, nextRound, type Task } from "./tasks";
+import { addComment, claimActive, isAutoNote, isReportPending, nextRound, openTalk, type Task } from "./tasks";
 
 /** 会話の最後の発言(アプリと秘書の記録・定型の記録は除く)。withCross: 担当でない AI とのやりとり(#1792)も見る */
 export function lastWord(taskId: string, withCross = false): { actor: string; text: string; at: string; to: string | null; kind: string | null } | null {
@@ -75,8 +75,12 @@ export function writeHumanComment(t: Task, text: string, to?: string | null): { 
   const root = to ? rootOf(to) : "";
   if (root && getAiAliases()[root]) {
     const next = t.status === "done" ? nextRound(t.id) : null;
-    const at = next ?? t;
-    if (!addComment(at.id, text, "human", undefined, sendMark(at, root))) return undefined;
+    // 完了した物は、送った時に完了から Todo へ戻す(#1816)。文が断られたら、戻した事も取り消す
+    const ok = getDb().transaction(() => {
+      const at = next ?? openTalk(t.id);
+      return !!at && addComment(at.id, text, "human", undefined, sendMark(at, root));
+    });
+    if (!ok) return undefined;
     return { sentTo: named(root), ...(next ? { next: next.seq } : {}) };
   }
   const reach = commentReach(t);
@@ -87,7 +91,7 @@ export function writeHumanComment(t: Task, text: string, to?: string | null): { 
 
 /** 送り先の印。担当の AI あてなら印は要らない(今までどおり届く)。担当でない AI あてには cross を付け、送り先にだけ届ける */
 function sendMark(t: Task, to: string): { to?: string; cross?: boolean } {
-  if (t.assigneeType !== "ai" || t.status === "done") return { to };
+  if (t.assigneeType !== "ai" || t.status === "done" || t.talk) return { to };
   return t.assigneeId && rootOf(t.assigneeId) === to ? {} : { to, cross: true };
 }
 
@@ -100,7 +104,7 @@ export function replyFrom(t: Task): SendInfo["waiting"] {
   if (["done", "archived", "waiting"].includes(t.status)) return out;
   // 送り先の印の無い物(担当の AI あて・報告した AI あて・急ぎの知らせへの返事)
   const last = lastWord(t.id);
-  if (last?.actor !== "human" || last.kind || (last.to && t.assigneeType !== "ai")) return out;
+  if (last?.actor !== "human" || last.kind || (last.to && (t.assigneeType !== "ai" || t.talk))) return out;
   const alert = t.assigneeType !== "ai" ? latestAlertByTask().get(t.id) : undefined;
   const ai = isReportPending(t) ? t.reportedBy?.slice(3) : t.assigneeType === "ai" ? t.assigneeId : repliesToAlert(alert, last.at) ? alert!.actor.slice(3) : null;
   if (ai && !out.some((p) => p.ai === rootOf(ai))) out.push({ ai: rootOf(ai), name: named(rootOf(ai)), at: last.at });

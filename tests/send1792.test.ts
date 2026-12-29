@@ -1,7 +1,7 @@
 /**
  * #1792: コメントの送り方を「AI に送る」と「自分用の覚え書き」の2つにまとめる。
  * 前は、同じ「AI に読んでほしい」でも、担当と状態ごとに押す物が違い、押し間違えるとどの AI にも届かなかった。
- * 担当を変えるか・完了から戻すかは、AI が作業を始めた時に決まる。題名と文は作り物
+ * 担当を変えるかは、AI が作業を始めた時に決まる。完了した物は、送った時に Todo へ戻る(#1816。tests/talk1816.test.ts)。題名と文は作り物
  */
 import "./setup";
 import { beforeEach, test } from "node:test";
@@ -96,11 +96,12 @@ test("1行の説明: 担当が変わるか・完了から戻るか・取り消�
   assert.match(sendLine("mine", "事業AI"), /作業を始めた時だけ、担当が事業AIに変わります/);
   assert.match(sendLine("keep", "事業AI"), /担当は、ずっとあなたのまま/);
   assert.match(sendLine("other", "事業AI", "開発AI"), /担当は、開発AIのまま/);
-  assert.match(sendLine("done", "事業AI"), /完了から戻して続けます/);
+  assert.match(sendLine("done", "事業AI"), /完了から Todo に戻り.*完了した日は変わりません/);
+  assert.match(sendLine("talk", "事業AI"), /答えが届いたら、完了にするか選んでください/);
   assert.match(sendLine("next", "事業AI"), /次の回に届きます/);
   assert.match(sendLine("question", "事業AI"), /質問への答え.*取り消せません/);
   assert.match(sendLine("report", "事業AI"), /続けて依頼する/);
-  for (const c of ["mine", "keep", "ai", "other", "done", "next", "question", "report", "closed"] as const) assert.match(memoLine(c), /^自分用の覚え書きです。AI は呼びません/, c);
+  for (const c of ["mine", "keep", "ai", "other", "done", "talk", "next", "question", "report", "closed"] as const) assert.match(memoLine(c), /^自分用の覚え書きです。AI は呼びません/, c);
   assert.match(memoLine("question"), /質問は、答え待ちのまま/);
   assert.match(memoLine("report"), /報告は、まだ選んでいないまま/);
 });
@@ -180,24 +181,18 @@ test("AI が24時間止まった時: 送った文で変わった担当は、人�
 
 // ---- 完了したタスク ----
 
-test("完了したタスク: 完了のまま届き、答えるだけなら完了のまま。始めると、完了から戻って報告できる", () => {
+test("完了したタスク: 送ると Todo に戻り、送り先だけに届く。始めると、担当が変わって報告できる", () => {
   const t = mk({ steps: ["棚を外す"] });
   done(t);
   send(t.id, "色も直して", BIZ);
   const row = inbox(BIZ, t.id)!;
   assert.deepEqual([row.detail!.onClaim, row.detail!.canStart], ["reopen", false]);
-  assert.equal(getTask(t.id)!.status, "done");
-  assert.throws(() => claim(t.id, DEV), /完了/);
+  assert.deepEqual(now(t.id), ["human", null, "todo"], "送っただけでは、担当は変わらない");
+  assert.equal(inbox(DEV, t.id), undefined);
   assert.equal(claim(t.id, BIZ).ok, true);
   assert.deepEqual([...now(t.id), getTask(t.id)!.completedAt], ["ai", BIZ, "todo", null]);
   updateTask(t.id, { status: "doing" }, `ai:${BIZ}`);
   assert.ok(completeTask(t.id, REPORT, `ai:${BIZ}`));
-  const other = mk();
-  done(other);
-  send(other.id, "何色にした?", BIZ);
-  addComment(other.id, "白です", `ai:${BIZ}`);
-  assert.equal(getTask(other.id)!.status, "done");
-  assert.equal(inbox(BIZ, other.id), undefined);
 });
 
 test("完了の前に送った文では、完了から戻せない。Archive した物にも届かない", () => {
@@ -407,7 +402,7 @@ test("AI の画面: 送った物は、担当や完了に関わらず、返すま
   const phase = (ai: string, id: string) => aiFeedColumn(ai, ai).threads.find((x) => x.task.id === id)?.phase;
   assert.deepEqual([phase(BIZ, mine.id), phase(BIZ, fin.id), phase(BIZ, dev.id)], ["ai", "ai", "ai"]);
   for (const t of [mine, fin, dev]) addComment(t.id, "返事です", `ai:${BIZ}`);
-  assert.deepEqual([phase(BIZ, mine.id), phase(BIZ, fin.id), phase(BIZ, dev.id)], ["yours", "done", undefined]);
+  assert.deepEqual([phase(BIZ, mine.id), phase(BIZ, fin.id), phase(BIZ, dev.id)], ["yours", "review", undefined], "完了した物への答えは、あなたの番に出る(#1816)");
 });
 
 // ---- 画面に渡す物 ----
@@ -500,7 +495,7 @@ test("MCP: 送った物に、始めると何が変わるかの案内が付く。
   const got = await rows("start_session");
   assert.deepEqual([got.get(open.id)?.onClaim, got.get(fin.id)?.onClaim, got.get(steps.id)?.onClaim], ["take", "reopen", undefined]);
   assert.match(got.get(open.id)!.hint!, /担当が人間からあなたに変わる/);
-  assert.match(got.get(fin.id)!.hint!, /完了から戻り/);
+  assert.match(got.get(fin.id)!.hint!, /答えが報告待ちになり/);
   assert.match(got.get(steps.id)!.hint!, /担当と状態は変えません/);
   const next = await mcp(BIZ, "next_ai_tasks", {});
   assert.match(next.text, /mark_read/);

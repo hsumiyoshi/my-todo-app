@@ -6,6 +6,7 @@ import { notifyHuman, sendAlertNow } from "./pushQueue";
 import { nightHold } from "./night";
 import type { Task } from "./tasks";
 import { aiDisplayName, getAiAliases } from "./aliases";
+import { settled } from "./talk";
 
 /**
  * ディスパッチ: AI委任タスク(assignee=ai)が着手可能(todo)になった瞬間に実行系を呼ぶ。
@@ -165,11 +166,11 @@ function hasOpenPrerequisite(id: string): boolean {
   const pre = db.select({ id: taskDeps.dependsOn }).from(taskDeps).where(eq(taskDeps.taskId, id)).all();
   if (pre.length === 0) return false;
   return db
-    .select({ status: tasks.status })
+    .select({ status: tasks.status, talk: tasks.talk })
     .from(tasks)
     .where(inArray(tasks.id, pre.map((p) => p.id)))
     .all()
-    .some((t) => t.status !== "done" && t.status !== "archived");
+    .some((t) => !settled(t));
 }
 
 /**

@@ -159,7 +159,8 @@ export function stalledTasks(now = new Date(), plans: RunningPlan[] = runningPla
     )
     .all()
     .map(toApi)
-    .filter((t) => !isWaitingOn(t));
+    // 完了した後のやり取りの途中(#1816)は、作業は済んでいる
+    .filter((t) => !isWaitingOn(t) && !t.talk);
   if (!open.length) return [];
   const list = open.map((t) => t.id);
   const progress = progressOf(open, now);

@@ -80,7 +80,7 @@ export function todayCands(now = new Date()): TodayCands | null {
   for (const t of rows) {
     if (aside.has(t.id)) continue;
     const stall = open.get(t.id);
-    const mine = t.assigneeType !== "ai" && t.status !== "waiting" && !t.reportedAt;
+    const mine = t.assigneeType !== "ai" && !t.talk && t.status !== "waiting" && !t.reportedAt;
     const ready = mine && !blocked.has(t.id) && !isDailyRecur(t.recur, day) && !daily.has(seriesName(t.title) ?? "");
     if (ready && isWaitingOn(t)) {
       if (waitIsNear(waits.get(t.id) ?? 0, t.dueDate, day)) stuck.push({ t, why: waitWhy(waits.get(t.id) ?? 0, t.dueDate!, day) });

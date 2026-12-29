@@ -237,7 +237,8 @@ export function draftTargets(limit = DRAFTS_PER_RUN): DraftTargetItem[] {
     });
   }
   for (const t of listUnreviewed()) {
-    if (!t.reportedAt || !t.reportedBy?.startsWith("ai:") || t.seq === null) continue;
+    // 完了した後のやり取りへの答え(#1816)は、選ぶ事の無い会話なので、案を作らない
+    if (!t.reportedAt || !t.reportedBy?.startsWith("ai:") || t.seq === null || t.talk) continue;
     if (drafted.has(`report|${t.id}|${t.reportedAt}`)) continue;
     out.push({
       target: "report",

@@ -15,6 +15,8 @@ export interface FillTask {
   timeBlockEnd: string | null;
   assigneeType: string;
   waitingFor: string | null;
+  /** 完了した後のやり取り(#1816)の途中 */
+  talk?: unknown;
 }
 
 export interface FillSlot<T extends FillTask = FillTask> {
@@ -44,7 +46,7 @@ const minutesOf = (local: string) => Number(local.slice(11, 13)) * 60 + Number(l
  * - 先の日に作業中を置くと作業中が解ける(#275)ので、先の日には作業中を詰めない
  */
 export function fillable(t: FillTask, date: string, today: string): boolean {
-  if (t.assigneeType === "ai") return false;
+  if (t.assigneeType === "ai" || t.talk) return false;
   if (t.status === "doing") {
     if (date > today) return false;
   } else if (t.status !== "todo" || t.waitingFor) {

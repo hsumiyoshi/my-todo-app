@@ -77,7 +77,7 @@ function candidates(today: string, now: Date): Candidate[] {
     updated_at: string;
     created_at: string;
   }>(sql`SELECT id, seq, title, status, project, priority, due_date, scheduled_date, updated_at, created_at FROM tasks
-    WHERE status IN ('inbox', 'backlog', 'todo', 'doing') AND assignee_type != 'ai'`);
+    WHERE status IN ('inbox', 'backlog', 'todo', 'doing') AND talk IS NULL AND assignee_type != 'ai'`);
   const soon = addDays(today, 7);
   const out: (Candidate & { rank: number })[] = [];
   for (const r of rows) {

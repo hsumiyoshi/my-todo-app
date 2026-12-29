@@ -7,6 +7,7 @@ import AsideControl from "./AsideControl";
 import ResumeNote from "./ResumeNote";
 import { continuesReport, isSentComment } from "./continueReport";
 import { memoLine, picksTo, sendCase, sendLine, type SendInfo } from "@/lib/sendRules";
+import { talkLine } from "@/lib/talk";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -75,7 +76,7 @@ import {
   showToast,
 } from "./taskActions";
 import { actorInfo, describeRelease, describeUpdate, PRIORITY_LABELS, PRIORITY_NONE_LABEL, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
-import { todayLocal } from "./dates";
+import { fmtShort, todayLocal } from "./dates";
 import { echoedReportIds } from "@/lib/reportEcho";
 import TaskItemLink from "./TaskItemLink";
 import { useSecretaryName } from "./secretaryName";
@@ -1544,6 +1545,7 @@ export default function TaskDetail({
           {askBody}
         </AskSheet>
       )}
+      {task.talk && <div className="review-state pending">{talkLine(task.talk, (at) => fmtShort(new Date(at).toLocaleDateString("sv-SE")))}</div>}
       {/* 完了にした後は「完了にしました」の1行だけ */}
       {showReport && !asking && reportPanel}
       {/* 返した後(続けて依頼する・自分で続ける)も、合流した元のタスクは、ここからまとめて閉じられる(#1743) */}
@@ -2973,7 +2975,7 @@ function ReportPanel({
         <PurposeLine text={purpose} />
         <DecidedLine text={decided} />
         <div className="detail-question-head">
-          <span>📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} からの報告。完了にするか選んでください(選ぶまで作業中のまま)</span>
+          <span>📦 {actorInfo(task.reportedBy ?? task.completedBy ?? "").label} {task.talk ? "からの答え。完了にするか選んでください" : "からの報告。完了にするか選んでください(選ぶまで作業中のまま)"}</span>
           {at && <span className="comment-time">{relativeTime(at)}</span>}
           {report && <CopyButton text={report} title="報告をコピー" />}
         </div>

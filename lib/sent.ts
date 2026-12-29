@@ -6,16 +6,18 @@ import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { aiFamilyRoot } from "./aliases";
 import { movesToAi, type SendTask } from "./sendRules";
+import type { Talk } from "./talk";
 
 const root = (actor: string) => aiFamilyRoot(actor.startsWith("ai:") ? actor : `ai:${actor}`).slice(3);
 
 /** 担当が AI に変わる物: take = 人間の担当 → AI、reopen = 完了から戻す */
 export type SentCall = "take" | "reopen";
 
-/** at の後に、人間が担当か状態を動かしたか。動かしていれば、送った文より、その操作を先にする */
-function movedByHuman(taskId: string, at: string): boolean {
+/** at の後に、人間が担当か状態を動かしたか。動かしていれば、送った文より、その操作を先にする。talk: 話の続きと、質問への答えで動いた物は除く(#1816) */
+function movedByHuman(taskId: string, at: string, talk: boolean): boolean {
+  const auto = talk ? sql`AND detail NOT LIKE '%"reason":"talk"%' AND detail NOT LIKE '%"reason":"answer"%'` : sql``;
   return !!getDb().get(
-    sql`SELECT 1 AS n FROM activity_log WHERE task_id = ${taskId} AND actor = 'human' AND created_at > ${at}
+    sql`SELECT 1 AS n FROM activity_log WHERE task_id = ${taskId} AND actor = 'human' AND created_at > ${at} ${auto}
         AND (action = 'status_change' OR (action = 'update' AND (detail LIKE '%"assigneeId"%' OR detail LIKE '%"assigneeType"%'))) LIMIT 1`
   );
 }
@@ -24,14 +26,18 @@ function movedByHuman(taskId: string, at: string): boolean {
  * この AI が作業を始める時に、担当と状態を変えてよいか。人間が最後に、この AI あてに送っていた時だけ。
  * 送った文が、質問なのか作業の頼みなのかは、読んだ AI が決める(答えるだけなら、着手しない)
  */
-export function sentCall(t: SendTask & { id: string; completedAt?: string | null }, actor: string): SentCall | null {
+export function sentCall(t: SendTask & { id: string; completedAt?: string | null; talk?: Talk | null }, actor: string): SentCall | null {
   if (!actor.startsWith("ai:")) return null;
-  const kind: SentCall | null = t.status === "done" ? "reopen" : movesToAi(t) ? "take" : null;
+  // 完了した後のやり取りの途中(#1816)は、もう Todo に戻っている。作業を始める時に担当が変わるのは、完了のままの物と同じ
+  const kind: SentCall | null = t.status === "done" || t.talk ? "reopen" : movesToAi(t) ? "take" : null;
   if (!kind) return null;
   const at = sentAt(t.id, root(actor));
-  if (!at || movedByHuman(t.id, at)) return null;
-  return kind === "reopen" && at <= (t.completedAt ?? "") ? null : kind;
+  if (!at || movedByHuman(t.id, at, !!t.talk)) return null;
+  return kind === "reopen" && at <= ((t.talk ?? t).completedAt ?? "") ? null : kind;
 }
+
+/** 人間が、この AI あてに、since より後に送ったか */
+export const sentSince = (taskId: string, actor: string, since: string): boolean => (sentAt(taskId, root(actor)) ?? "") > since;
 
 /** 人間が、この AI あてに最後に送った時刻 */
 function sentAt(taskId: string, to: string): string | null {
@@ -72,10 +78,14 @@ export function pendingSends(taskId?: string): PendingSend[] {
   const db = getDb();
   const only = taskId ? sql`AND a.task_id = ${taskId}` : sql``;
   const sent = db.all<{ id: number; taskId: string; detail: string; at: string; ai: number }>(
-    sql`SELECT a.id AS id, a.task_id AS taskId, a.detail AS detail, a.created_at AS at, (t.assignee_type = 'ai' AND t.status <> 'done') AS ai
+    sql`SELECT a.id AS id, a.task_id AS taskId, a.detail AS detail, a.created_at AS at, (t.assignee_type = 'ai' AND t.status <> 'done' AND t.talk IS NULL) AS ai
         FROM activity_log a JOIN tasks t ON t.id = a.task_id
         WHERE a.action = 'comment' AND a.actor = 'human' AND a.detail LIKE '%"to":"%' ${only}
           AND t.status <> 'archived' AND (t.status <> 'done' OR a.created_at > COALESCE(t.completed_at, ''))
+          AND (t.talk IS NULL OR a.created_at > COALESCE(json_extract(t.talk, '$.completedAt'), ''))
+          -- 答えを待たずに、人間が完了に戻した物(#1816)。もう答えは要らない。残すと、閉じたタスクに答えが届き、誰も気付かない
+          AND (t.status <> 'done' OR NOT EXISTS (SELECT 1 FROM activity_log c WHERE c.task_id = a.task_id AND c.id > a.id AND c.actor = 'human'
+            AND c.action = 'status_change' AND c.detail LIKE '%"to":"done"%' AND c.detail LIKE '%"talk":true%'))
         ORDER BY a.created_at, a.id`
   );
   const groups = new Map<string, PendingSend & { rows: { id: number; at: string; text: string }[] }>();

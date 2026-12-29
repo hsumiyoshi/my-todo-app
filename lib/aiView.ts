@@ -97,12 +97,15 @@ export function isQueued(task: {
   scheduledDate: string | null;
   dueDate?: string | null;
   waitingFor?: string | null;
+  /** 完了した後のやり取り(#1816)の途中。作業の委任ではない */
+  talk?: unknown;
   claimedBy: string | null;
   claimedAt: string | null;
 }): boolean {
   return (
     task.assigneeType === "ai" &&
     task.status === "todo" &&
+    !task.talk &&
     !isWaitingOn(task) &&
     !task.assigneeId &&
     notDeferred(task) &&
@@ -329,9 +332,9 @@ export function sessionView(me: Actor): SessionView {
         // 急ぎの知らせへの返事。人間の担当なので、返信だけで、状態と担当は変えない
         ...(n.alertedBy ? { alertReply: true, canStart: false } : {}),
         // 人間がこの AI あてに送った(コメントの「AI に送る」 #1792・秘書の報告 #1754)。答えるだけか、作業するかは AI が読んで決める。
-        // onClaim: 作業を始めると変わる物(take = 担当がこの AI に変わる・reopen = 完了から戻る)。無ければ、担当と状態は変わらない。
+        // onClaim: 作業を始めると変わる物(take = 担当がこの AI に変わる・reopen = 完了した物のやり直しになる)。無ければ、担当と状態は変わらない。
         // 名指しの無い委任に送った物は、ふつうの委任と同じに着手できる
-        ...(n.sentTo && !(n.task.assigneeType === "ai" && !n.task.assigneeId && n.task.status !== "done")
+        ...(n.sentTo && !(n.task.assigneeType === "ai" && !n.task.assigneeId && n.task.status !== "done" && !n.task.talk)
           ? { sentByHuman: true, canStart: false, ...(sentCall(n.task, me) ? { onClaim: sentCall(n.task, me) } : {}) }
           : {}),
       })
@@ -342,7 +345,9 @@ export function sessionView(me: Actor): SessionView {
   const candidates = listTasks({ assigneeType: "ai", statuses: ["todo", "doing"] }).filter(
     // 待ち相手のある Todo は他者待ち(lib/place.ts)。着手できる委任に数えない
     // 報告待ち(#459)は人間が選ぶ番。占有が無くても拾わない(拾うと、選ぶ前の報告をやり直していた)
-    (t) => (t.status === "todo" || !claimActive(t)) && !isWaitingOn(t) && actionable(t) && !isReportPending(t)
+    (t) => (t.status === "todo" || !claimActive(t)) && !isWaitingOn(t) && actionable(t) && !isReportPending(t) &&
+      // 完了した後のやり取り(#1816)は、作業の委任ではない。返信待ち(needsResponse)に出る
+      !t.talk
   );
   // 締切超過・3日以内の物を先頭に置く(優先度と起票順だけだと、締切の迫った委任が下に沈む)
   const soon = addDaysStr(todayStr(), AI_UNSTARTED_DUE_WINDOW_DAYS);

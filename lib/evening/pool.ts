@@ -39,7 +39,7 @@ export const waitsOf = (t: Pick<Task, "status" | "reportedAt">): "question" | "r
   t.status === "waiting" ? "question" : t.status === "doing" && t.reportedAt ? "report" : null;
 
 /** 人間の番の物か(AI の返事待ちは除く)。replying は awaitingAiReply の答え */
-export const humanTurn = (t: Task, replying: Set<string>): boolean => !INACTIVE.includes(t.status) && ownerOf(t) === "human" && !replying.has(t.id);
+export const humanTurn = (t: Task, replying: Set<string>): boolean => !INACTIVE.includes(t.status) && !(t.talk && t.status === "todo") && ownerOf(t) === "human" && !replying.has(t.id);
 
 /** 並べる目安の点。秘書の回が動かせない夜は、この順に出す */
 function scoreOf(p: Omit<PoolTask, "score">, today: string): number {

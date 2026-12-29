@@ -71,6 +71,8 @@ export interface ThreeTask {
   span?: boolean | null;
   /** 一覧で人間が手で並べた順(#946。「ほかの Todo」を一覧と同じ順に出す) */
   sortOrder?: number | null;
+  /** 完了した後のやり取り(#1816)の途中 */
+  talk?: unknown;
 }
 
 /** 今週・今年の目標。テーマ(時間の枠の設定のテーマ)ごとに1つ */
@@ -98,7 +100,7 @@ export interface ThreePick {
 
 /** 自分が動く物だけ。AIの担当・他者待ち・AIの報告待ちは、ほかの所で扱う */
 const mine = (t: ThreeTask) =>
-  t.assigneeType !== "ai" && !isWaitingOn(t) && !(t.status === "doing" && t.reportedAt) && (t.status === "todo" || t.status === "doing");
+  t.assigneeType !== "ai" && !isWaitingOn(t) && !t.talk && !(t.status === "doing" && t.reportedAt) && (t.status === "todo" || t.status === "doing");
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
