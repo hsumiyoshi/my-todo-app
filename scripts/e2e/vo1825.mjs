@@ -145,6 +145,8 @@ try {
   const size = await p.locator(mic).boundingBox();
   check("1. スマホのマイクのボタンは、大きい", size.width >= 56 && size.height >= 56, `${size.width}×${size.height}`);
   await fits(p, "1. 書く欄");
+  const tall = (pg) => pg.evaluate(() => [...document.querySelectorAll(".ai-chat-send > *")].filter((e) => e.offsetParent && e.getBoundingClientRect().height > 64).map((e) => e.className));
+  check("1. マイクのボタンの行で、文が縦に潰れない", (await tall(p)).length === 0, (await tall(p)).join());
   await p.click(mic);
   await p.locator(".speech-key").waitFor();
   check("1. 鍵が無い時は、鍵の欄が開く(マイクは開かない)", (await openMics(p)) === 0);
@@ -245,6 +247,8 @@ try {
   await q.waitForTimeout(500);
   await q.evaluate(() => window.dispatchEvent(new CustomEvent("todo:chat-toggle", { detail: { open: true } })));
   await q.locator(mic).waitFor();
+  check("6. PC でも、マイクのボタンの行で文が縦に潰れない", (await tall(q)).length === 0, (await tall(q)).join());
+  await q.locator(".ai-chat-compose").screenshot({ path: `${SP}/vo1825-pc-rest.png` });
   await q.click(mic);
   await q.locator(".voice-panel.heard").waitFor({ timeout: 6000 });
   await fits(q, "6. PC");

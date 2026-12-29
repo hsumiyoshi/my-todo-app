@@ -11362,6 +11362,10 @@ html[data-chat-over="drawer"] .modal-overlay {
     width: 60px;
     height: 60px;
   }
+  /* 案内の文は、マイクのボタンに場所を譲る(残すと、1字ずつ縦に潰れる)。同じ事は、話の頭に書いてある */
+  .ai-chat-send:has(.mic-btn) .ai-hint {
+    display: none;
+  }
   /* 頼みのボタン(#1225)は指で押すので、高さを足す */
   .ai-chat-skill-chip {
     min-height: 36px;
