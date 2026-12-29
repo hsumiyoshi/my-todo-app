@@ -42,7 +42,8 @@ export function usePhotoPicks(slot = ""): PhotoPicks {
   const [all, setAll] = useState<Record<string, Pick[]>>({});
   const items = all[slot] ?? NONE;
   const setItems = (next: (prev: Pick[]) => Pick[], at = slot) => setAll((prev) => ({ ...prev, [at]: next(prev[at] ?? NONE) }));
-  const [busy, setBusy] = useState(false);
+  // 縮めている回の数。印だけで持つと、後から足した小さい写真が先に終わった時に、縮めている途中の写真を残して送れた
+  const [working, setWorking] = useState(0);
   const [said, setSaid] = useState({ at: "", text: "" });
   const error = said.at === slot ? said.text : "";
   const setError = (text: string) => setSaid({ at: slot, text });
@@ -54,7 +55,7 @@ export function usePhotoPicks(slot = ""): PhotoPicks {
   const add = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/") || f.type === "");
     if (!images.length) return;
-    setBusy(true);
+    setWorking((n) => n + 1);
     setError("");
     const added: Pick[] = [];
     const bad: string[] = [];
@@ -67,7 +68,7 @@ export function usePhotoPicks(slot = ""): PhotoPicks {
         bad.push(e instanceof BlankImageError ? `${f.name || "写真"}(真っ白)` : f.name || "写真");
       }
     }
-    setBusy(false);
+    setWorking((n) => n - 1);
     setItems((prev) => [...prev, ...added]);
     if (bad.length) setError(`添えられない写真がありました: ${bad.join("・")}。撮り直すか、スクショにしてください`);
   };
@@ -88,7 +89,7 @@ export function usePhotoPicks(slot = ""): PhotoPicks {
       form.append("images", it.blob, `photo-${i + 1}.jpg`);
       form.append("sizes", `${it.width}x${it.height}`);
     });
-  return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy, error, add, remove, clear, appendTo, warn: setError };
+  return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy: working > 0, error, add, remove, clear, appendTo, warn: setError };
 }
 
 /** 写真を添えた送り。応答の本文(JSON)を返し、断られたら台帳の言葉で SendRefused を投げる。ほかの投げ方は、届いたか分からない時 */

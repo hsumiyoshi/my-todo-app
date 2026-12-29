@@ -267,6 +267,73 @@ try {
     const s5 = (await answered(T5.q)) ?? "";
     check(`${n} 5 書いて答える選択肢と、添えた物が一緒に届く`, s5.startsWith("その他(書いて答える)\n") && /get_files/.test(s5), s5);
 
+    // 5b. 選択肢を1回押しただけで「送る」を押しても、選択肢が落ちない。送れなかった後の押し直しでも同じ
+    const T5b = await make("天板", ["天板はどうしますか", PICK]);
+    await show(T5b);
+    const eb = formOf(T5b.q);
+    await eb.pickFile.setInputFiles([file("天板.csv", "枚,1\n", "text/csv")]);
+    await eb.chip("天板.csv").waitFor({ timeout: 5_000 });
+    await opt(T5b.q, "木の色").click();
+    const url5 = `**/api/questions/${T5b.q.id}/answer`;
+    await p.route(url5, (r) => r.abort());
+    await opt(T5b.q, "木の色").click();
+    await eb.form.locator(".question-notice").waitFor({ timeout: 15_000 }).catch(() => {});
+    check(`${n} 5b 送れなかった後も、選んだ選択肢が残る`, /selected/.test((await opt(T5b.q, "木の色").getAttribute("class")) ?? "") && answerOf(T5b.q.id).answer === null);
+    await p.unroute(url5);
+    await eb.send.click();
+    const s5b = (await answered(T5b.q)) ?? "";
+    check(`${n} 5b 「送る」で、選んだ選択肢と物が一緒に届く`, s5b.startsWith("木の色\n") && /get_files/.test(s5b), s5b);
+
+    // 5c. 写真を縮めている間に、もう1枚選ぶ。両方が並ぶまで送れない
+    const T5c = await make("引き手", ["引き手はどうしますか"]);
+    await show(T5c);
+    const ec = formOf(T5c.q);
+    const shot = await p.screenshot();
+    await p.evaluate(() => {
+      const real = HTMLCanvasElement.prototype.toBlob;
+      let first = true;
+      HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) {
+        const slow = first;
+        first = false;
+        return real.call(this, (b) => (slow ? setTimeout(() => cb(b), 2500) : cb(b)), ...rest);
+      };
+    });
+    await ec.pickPhoto.setInputFiles([{ name: "1枚目.png", mimeType: "image/png", buffer: shot }]);
+    await p.waitForTimeout(150);
+    await ec.pickFile.setInputFiles([{ name: "2枚目.png", mimeType: "image/png", buffer: shot }]);
+    const thumbs = ec.form.locator(".photo-picks-thumbs li");
+    await thumbs.first().waitFor({ timeout: 8_000 });
+    check(`${n} 5c 1枚目を縮めている間は、2枚目が並んでも送れない`, (await thumbs.count()) === 1 && (await ec.send.isDisabled()), `${await thumbs.count()}`);
+    await until(async () => (await thumbs.count()) === 2, 6_000);
+    check(`${n} 5c 2枚とも並ぶと、送れる`, (await thumbs.count()) === 2 && (await ec.send.isEnabled()));
+    await ec.send.click();
+    check(`${n} 5c 2枚とも届く`, /写真 2枚/.test((await answered(T5c.q)) ?? ""), answerOf(T5c.q.id)?.answer);
+
+    // 5d. 「Archive する」を送っている間に、窓を閉じて別のタスクを開く。別のタスクの窓は閉じない
+    if (!v.page) {
+      const T5d = await make("やめる棚", ["この棚は続けますか", ["Archive する", "続ける"]]);
+      const other = await make("別の棚", ["別の棚の色はどうしますか"]);
+      await show(T5d);
+      const ed = formOf(T5d.q);
+      await ed.pickFile.setInputFiles([file("訳.csv", "訳,古い\n", "text/csv")]);
+      await ed.chip("訳.csv").waitFor({ timeout: 5_000 });
+      let pass = null;
+      const held = new Promise((r) => (pass = r));
+      await p.route(`**/api/questions/${T5d.q.id}/answer`, async (r) => {
+        await held;
+        return r.continue();
+      });
+      await opt(T5d.q, "Archive する").click();
+      await opt(T5d.q, "Archive する").click();
+      await p.waitForTimeout(300);
+      await show(other);
+      pass();
+      await until(async () => (await detail(T5d.id)).task.status === "archived");
+      await toast("Archive しました").first().waitFor({ timeout: 8_000 }).catch(() => {});
+      check(`${n} 5d 知らせが出て、後から開いた別のタスクの窓は開いたまま`, (await toast(`#${T5d.seq} を Archive しました`).count()) >= 1 && (await formOf(other.q).form.count()) === 1);
+      await p.unroute(`**/api/questions/${T5d.q.id}/answer`);
+    }
+
     // 6. 文だけ・選択肢だけの答えは、今までどおり
     const T6 = await make("文だけ", ["ねじは何本にしますか", PICK], ["板の厚さはどうしますか"]);
     await show(T6);
@@ -345,6 +412,40 @@ try {
       await toast(`#${T8.seq} の質問に答えました`).first().waitFor({ timeout: 8_000 }).catch(() => {});
       check(`${n} 7 箱を閉じている間に送り終えると、知らせが出る。選択肢と物が一緒に届く`, s8.startsWith("木の色\n") && (await toast(`#${T8.seq} の質問に答えました(ファイル 1個を添えた)`).count()) >= 1, s8);
       await p.unroute(`**/api/questions/${T8.q.id}/answer`);
+
+      // 7b. 質問箱でも、選んだ選択肢が落ちない。添えた物が多すぎる間は、押しても黙らない
+      const T7b = await make("箱で答える3", ["棚の幅はどうしますか", PICK]);
+      await openBell(T7b);
+      const o2 = panel.locator(".question-option", { hasText: "木の色" });
+      await bell.pickFile.setInputFiles([1, 2, 3, 4, 5, 6].map((i) => file(`幅${i}.csv`, "幅,60\n", "text/csv")));
+      await bell.chip("幅6.csv").waitFor({ timeout: 5_000 });
+      check(`${n} 7b 多すぎる間は、選択肢も「送る」も押せない`, (await o2.isDisabled()) && (await bell.send.isDisabled()));
+      if (!v.phone) {
+        await p.evaluate(() => document.activeElement?.blur?.());
+        await p.keyboard.press("2");
+        await p.keyboard.press("2");
+        await p.waitForTimeout(300);
+        const box = await o2.boundingBox();
+        check(`${n} 7b 選んだ選択肢の字が、縦1列に潰れない`, box.height <= 56, JSON.stringify(box));
+        check(`${n} 7b キーで確定しても、まだ送っていないと出て、選んだ物が残る`, ((await panel.textContent()) ?? "").includes("まだ送っていません") && /selected/.test((await o2.getAttribute("class")) ?? "") && answerOf(T7b.q.id).answer === null);
+        await p.screenshot({ path: `${SP}/qa1811-${n}-bell-held.png` });
+        const x = bell.chip("幅6.csv").locator("button").last();
+        await x.focus();
+        await p.keyboard.press("Enter");
+        await p.waitForTimeout(500);
+        check(`${n} 7b × で Enter を押すと、外れるだけで、答えは送らない`, (await bell.form.locator(".file-chip").count()) === 5 && answerOf(T7b.q.id).answer === null && !((await panel.textContent()) ?? "").includes("まだ送っていません"));
+      } else {
+        await bell.chip("幅6.csv").locator("button").last().click();
+        await o2.click();
+      }
+      await p.route(`**/api/questions/${T7b.q.id}/answer`, (r) => r.abort());
+      await o2.click();
+      await bell.form.locator(".question-notice").waitFor({ timeout: 15_000 }).catch(() => {});
+      check(`${n} 7b 送れなかった後も、選んだ選択肢が残る`, /selected/.test((await o2.getAttribute("class")) ?? ""));
+      await p.unroute(`**/api/questions/${T7b.q.id}/answer`);
+      await bell.send.click();
+      const s7b = (await answered(T7b.q)) ?? "";
+      check(`${n} 7b 質問箱の「送る」で、選択肢と物が一緒に届く`, s7b.startsWith("木の色\n") && /ファイル 5個/.test(s7b), s7b);
 
       // 8. AI の画面の、書いて答える選択肢
       const T9 = await make("画面で書く", ["金具はどれにしますか", PICK]);

@@ -91,3 +91,13 @@ export function withWrittenText(option: string, text: string): string {
   const t = text.trim();
   return t ? `${option}\n${t}` : option;
 }
+
+/**
+ * 「送る」で送る答え(#1811)。選択肢を選んだだけで、文が空なら、その選択肢を送る。
+ * 添えた物があると、文が空でも送れる。文だけを送ると、選んだ選択肢が落ちて、ファイルだけが答えとして届いた(答えは取り消せない)
+ */
+export function answerToSend(option: string | null, text: string): { answer: string; byOption: boolean } {
+  if (option === null) return { answer: text, byOption: false };
+  if (isWriteInOption(option)) return { answer: withWrittenText(option, text), byOption: true };
+  return text.trim() ? { answer: text, byOption: false } : { answer: option, byOption: true };
+}

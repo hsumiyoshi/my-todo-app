@@ -23,7 +23,7 @@ import {
   referenceUses,
 } from "./schema";
 import type { Actor } from "./auth";
-import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
+import { ARCHIVE_OPTION, archivesWithOptions, isArchiveAnswer, isTakeBackAnswer, isWriteInOption, normalizeAnswer, TAKE_BACK_OPTION, takesBackWithOptions } from "./answerTarget";
 import { dispatchAiTask, dispatchDependents, notifyDelivered, notifyReply } from "./dispatch";
 import { keepGoingTonight } from "./pushQueue";
 import { saysKeepGoing } from "./nightRule";
@@ -44,6 +44,7 @@ import { CLONE_ACTOR, differedReportDraft, reopenReportDraft, resolveReportDraft
 import { draftsSoon } from "./clone/soon";
 import { isTaskless, tasklessError } from "./taskless";
 import { pendingFor, pendingSends, sentCall, sentOwner, takenBySend } from "./sent";
+import { withoutAttachmentNotes } from "./attachmentNoteText";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -2623,7 +2624,10 @@ function answeredInOwnWords(id: string, at: string): boolean {
   } catch {
     // 壊れた選択肢は、選択肢の無い質問として扱う
   }
-  return !options.some((o) => o.trim() === q.answer!.trim());
+  // 選択肢に写真やファイルを添えただけ(#1811)の答えは、選択肢を選んだ答え。「書いて答える」に添えた物は、書いた中身と同じに見る
+  const said = withoutAttachmentNotes(q.answer);
+  if (said !== q.answer.trim() && isWriteInOption(said)) return true;
+  return !options.some((o) => o.trim() === said);
 }
 
 /**

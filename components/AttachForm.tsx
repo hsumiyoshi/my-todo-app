@@ -33,7 +33,7 @@ export default function AttachForm({
   value: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
-  /** 文も添えた物も無くても送れる(書いて答える選択肢を選んでいる時) */
+  /** 文も添えた物も無くても送れる(選択肢を選んでいる時) */
   ready?: boolean;
   busy: boolean;
   placeholder: string;
@@ -108,5 +108,5 @@ export default function AttachForm({
  */
 export function OptionConfirm({ write, attach }: { write: boolean; attach: Attach }) {
   const too = attach.any ? `(${attach.words()}も一緒に送る)` : "";
-  return <span className={`option-confirm ${write ? "writein" : ""}`}>{write ? `下の欄に書いて送る。書かずに送る時は、もう一度押す${too}` : `もう一度押して確定${too}`}</span>;
+  return <span className={`option-confirm ${write ? "writein" : too ? "too" : ""}`}>{write ? `下の欄に書いて送る。書かずに送る時は、もう一度押す${too}` : `もう一度押して確定${too}`}</span>;
 }

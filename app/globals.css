@@ -5415,6 +5415,12 @@ html.tl-max .three-banner {
   margin-left: 0;
   white-space: normal;
 }
+/* 添えた物も一緒に送る案内(#1811)は長い。先に案内を折り返し、選択肢の文が縦1列に潰れないようにする */
+.option-confirm.too {
+  flex: 0 1000 auto;
+  min-width: 9em;
+  white-space: normal;
+}
 
 /* 質問の俯瞰リスト */
 .question-list {

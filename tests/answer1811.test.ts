@@ -8,9 +8,9 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { createTask, getTask, getTaskActivity } from "../lib/tasks";
+import { createTask, getTask, getTaskActivity, humanAwaitsReply } from "../lib/tasks";
 import { answerIsOption, askQuestion, type ApiQuestion } from "../lib/questions";
-import { ARCHIVE_OPTION } from "../lib/answerTarget";
+import { answerToSend, ARCHIVE_OPTION } from "../lib/answerTarget";
 import { draftTargets, getDraft, proposeDrafts } from "../lib/clone/drafts";
 import { POST as answerRoute } from "../app/api/questions/[id]/answer/route";
 import { POST as commentRoute } from "../app/api/tasks/[id]/comments/route";
@@ -84,4 +84,23 @@ test("「Archive する」に物を添えても、片付く", async () => {
   const { t, q } = ask([ARCHIVE_OPTION, "残す"]);
   await post(q, { answer: ARCHIVE_OPTION });
   assert.equal(getTask(t.id)?.status, "archived");
+});
+
+test("「送る」で送る答え: 選択肢を選んで文が空なら、その選択肢。文があれば、書いた文", () => {
+  assert.deepEqual(answerToSend(null, "木の色"), { answer: "木の色", byOption: false });
+  assert.deepEqual(answerToSend(null, ""), { answer: "", byOption: false });
+  assert.deepEqual(answerToSend("白", " "), { answer: "白", byOption: true });
+  assert.deepEqual(answerToSend("白", "角だけ木の色"), { answer: "角だけ木の色", byOption: false });
+  assert.deepEqual(answerToSend("その他(書いて答える)", "黒"), { answer: "その他(書いて答える)\n黒", byOption: true });
+  assert.deepEqual(answerToSend("その他(書いて答える)", ""), { answer: "その他(書いて答える)", byOption: true });
+});
+
+test("選択肢に物を添えただけの答えには、AI の受け取りの返事を通知しない。自分の言葉か、物で答えた時は通知する", async () => {
+  const W = "その他(書いて答える)";
+  const cases: [string, boolean][] = [["木の色", false], ["木の色にして、角は白", true], ["", true], [W, true], [`${W}\n黒`, true]];
+  for (const [answer, awaits] of cases) {
+    const { t, q } = ask(["白", "木の色", W]);
+    await post(q, { answer });
+    assert.equal(humanAwaitsReply(t.id), awaits, answer);
+  }
 });

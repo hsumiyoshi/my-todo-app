@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { bigKind, chatRefusal, chatTooMany, FILE_MAX, fitSeconds, refusal, tooMany } from "@/lib/fileRules";
+import { bigKind, chatRefusal, chatTooMany, FILE_MAX, fitSeconds, knownByName, refusal, tooMany } from "@/lib/fileRules";
 import { uploadFile, type UploadJob } from "./uploadFile";
 import { videoScenes, videoSeconds, type Scenes } from "./videoScenes";
 
@@ -37,12 +37,15 @@ export interface FilePicks {
   appendTo: (form: FormData) => void;
 }
 
-const EXT: Record<string, string> = { "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/wav": ".wav", "application/zip": ".zip" };
+const EXT: Record<string, string> = { "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "video/3gpp": ".3gp", "video/x-matroska": ".mkv", "video/x-msvideo": ".avi", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/wav": ".wav", "application/zip": ".zip" };
 
-/** 名前に末尾の種類が無い動画など(Android の写真の窓が渡す事がある)に、種類を付ける。どの道で送るかを名前で決めるため */
+/**
+ * 名前から種類の分からない動画など(Android の写真の窓が渡す事がある)に、種類を付ける。どの道で送るかを名前で決めるため。
+ * 「VID.2024」のように、種類でない末尾の付いた物もある。受け取れない形(3gp など)にも付け、訳を正しく出す
+ */
 export function withExt(f: File): File {
   const ext = EXT[f.type];
-  return ext && !/\.[A-Za-z0-9]{1,8}$/.test(f.name) ? new File([f], `${f.name || "名前なし"}${ext}`, { type: f.type }) : f;
+  return ext && !knownByName(f.name) ? new File([f], `${f.name || "名前なし"}${ext}`, { type: f.type }) : f;
 }
 
 let serial = 0;

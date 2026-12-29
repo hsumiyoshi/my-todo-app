@@ -69,6 +69,8 @@ export const isBig = (kind: FileKind): kind is BigKind => kind !== "pdf" && kind
 
 /** 名前だけで、受け取れないと分かる種類。大きい物を送ってから断られないように、画面で先に止める */
 const NEVER = /\.(7z|rar|gz|tgz|bz2|xz|tar|lzh|avi|mkv|wmv|flv|mpg|mpeg|3gp|3g2|mts|m2ts|wma|aiff?|pages|numbers|key|exe|msi|dmg|pkg|apk|iso|psd|ai)$/i;
+/** 名前から種類が分かるか。受け取れないと分かる種類も含む */
+export const knownByName = (name: string): boolean => bigKind(name) !== null || NEVER.test(name);
 /** 受け取れない時の、次の手 */
 export const ZIP_IT = "zip にまとめると添えられます";
 

@@ -10,14 +10,14 @@ import { memoLine, picksTo, sendCase, sendLine, type SendInfo } from "@/lib/send
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
+import { answerToSend, isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody, { newRefSeen, refNodes } from "./CommentBody";
 import MdToolbar from "./MdToolbar";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
-import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
+import CloneDraft, { DRAFT_SEND, draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import AskSheet from "./AskSheet";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
@@ -583,7 +583,10 @@ export default function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.status]);
   const handleArchived = (others: number) => {
-    if (onClose) {
+    // 添えた物を送っている間に、この窓を閉じていた(#1811)。onClose は、今開いている別のタスクの窓を閉じてしまう
+    if (onClose && !mountedRef.current) {
+      showToast({ text: `${task?.seq ? `#${task.seq} を` : "タスクを"} Archive しました${others ? `。他の質問 ${others}件も取り下げました` : ""}` });
+    } else if (onClose) {
       showToast({
         text: `タスクを Archive しました(Archived の一覧で見られます)${others ? `。他の質問 ${others}件も取り下げました` : ""}`,
       });
@@ -2506,7 +2509,7 @@ function QuestionCards({
     else onAnswered();
   };
 
-  const answer: AnswerCard = async (q, value, fromDraft, attach, card) => {
+  const answer: AnswerCard = async (q, value, fromDraft, attach, card, button) => {
     if (busy || attach.locked || attach.blocked || (!value.trim() && !attach.any)) return;
     setBusy(true);
     setError("");
@@ -2517,7 +2520,7 @@ function QuestionCards({
         const ok = await attach.send(`/api/questions/${q.id}/answer`, { answer: value, ...(fromDraft ? { fromDraft: String(fromDraft) } : {}) }, (data) => {
           arrived(q, data as { task?: ApiTask; withdrawnOthers?: number }, card);
           showToast({ text: `質問に答えました${what}` });
-        });
+        }, button);
         // 返事が切れて、届いたか分からない。後で読み直して質問が消えていたら、自分の答えが届いていた
         if (!ok && isOpen(taskId)) timedOut.current.add(q.id);
         await load();
@@ -2588,8 +2591,8 @@ function dropAnswerDraft(questionId: number): void {
   }
 }
 
-/** 答えを送る。添えた物があれば、文と一緒に1回で送る。card は、届いた後のカードの片付け */
-type AnswerCard = (q: OpenQuestion, value: string, fromDraft: number | null, attach: Attach, card: () => void) => Promise<void>;
+/** 答えを送る。添えた物があれば、文と一緒に1回で送る。card は、届いた後のカードの片付け。button は、送れなかった時に、もう一度押すボタンの名前 */
+type AnswerCard = (q: OpenQuestion, value: string, fromDraft: number | null, attach: Attach, card: () => void, button?: string) => Promise<void>;
 
 /**
  * 質問1件と、その答え。書いた文と添えた物(#1811)は、質問ごとに持つ。
@@ -2630,20 +2633,28 @@ function QuestionCard({
   const busy = posting || attach.locked || attach.blocked;
   // 書いて答える選択肢を選んでいる時(#707)。下の欄に書いた文を、2行目から添えて送る
   const writeIn = picked !== null && isWriteInOption(q.options[picked] ?? "") ? q.options[picked] : null;
-  const send = (value: string, fromDraft: number | null = null) =>
-    void onAnswer(q, value, fromDraft, attach, () => {
-      setText("");
-      setPicked(null);
-      setCloneFrom(null);
-      attach.clear();
-    });
+  const send = (value: string, fromDraft: number | null = null, button?: string) =>
+    void onAnswer(
+      q,
+      value,
+      fromDraft,
+      attach,
+      () => {
+        setText("");
+        setPicked(null);
+        setCloneFrom(null);
+        attach.clear();
+      },
+      button
+    );
+  const bySend = answerToSend(picked === null ? null : q.options[picked] ?? null, text);
   const answerPart = (
     <>
       {q.draft && (
         <CloneDraft
           draft={q.draft}
           busy={busy}
-          onSend={() => send(q.draft!.answer ?? "", q.draft!.id)}
+          onSend={() => send(q.draft!.answer ?? "", q.draft!.id, DRAFT_SEND)}
           onEdit={() => {
             setText(draftEditText(q.draft!) ?? "");
             setCloneFrom(q.draft!.id);
@@ -2684,8 +2695,8 @@ function QuestionCard({
         id={`question-free-${q.id}`}
         value={text}
         onChange={setText}
-        onSubmit={() => send(writeIn ? withWrittenText(writeIn, text) : text, writeIn ? null : cloneFrom)}
-        ready={!!writeIn}
+        onSubmit={() => send(bySend.answer, bySend.byOption ? null : cloneFrom)}
+        ready={picked !== null}
         busy={posting}
         placeholder={writeIn ? `「${writeIn}」の中身を書く…` : q.options.length ? "または自由に回答…" : "回答を入力…"}
       />
