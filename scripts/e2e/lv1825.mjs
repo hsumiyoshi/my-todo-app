@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 // #1825: Claude アプリの音声モードで話す時の道具と、秘書の窓のカード。
 // 音声モードの代わりに、同じ口(/api/mcp)へ AI として道具を呼ぶ。
@@ -111,6 +112,18 @@ await w.p.waitForFunction((id) => location.href.includes(id) || !!document.query
 check("変えた物の文を押すと、タスクが開く", true);
 await w.ctx.close();
 await browser.close();
+
+// 手元の my-todo を Claude Desktop につなぐ橋(scripts/mcp-local.mjs)が、本物のアプリと話せる
+const bridge = spawn(process.execPath, [new URL("../mcp-local.mjs", import.meta.url).pathname], { env: { PATH: process.env.PATH, TODO_URL: B, TODO_API_TOKEN: TOKEN } });
+let said = "";
+bridge.stdout.on("data", (d) => (said += d));
+bridge.stderr.on("data", (d) => console.log("bridge:", String(d)));
+const hello = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } };
+for (const m of [{ id: 1, method: "initialize", params: hello }, { method: "notifications/initialized" }, { id: 2, method: "tools/list" }, { id: 3, method: "tools/call", params: { name: "live_start", arguments: {} } }]) bridge.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+bridge.stdin.end();
+await new Promise((r) => bridge.on("close", r));
+const replies = Object.fromEntries(said.split("\n").filter(Boolean).map((l) => JSON.parse(l)).map((r) => [r.id, r.result]));
+check("手元の橋: 案内・道具の一覧・声の一覧が、標準入出力で読める", replies[1]?.instructions?.includes("live_start") && replies[2]?.tools?.some((t) => t.name === "live_do") && replies[3]?.content?.[0]?.text?.includes('"rules"'), said.slice(0, 200));
 
 check("ページのエラーが無い", errors.length === 0, errors.join(" | "));
 void pay;
