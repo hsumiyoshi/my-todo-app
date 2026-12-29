@@ -11,7 +11,7 @@ export default function FavorLine() {
   const [whats, setWhats] = useState<string[]>([]);
   const load = useCallback(async () => {
     const r = await fetch("/api/favors").catch(() => null);
-    if (r?.ok) setWhats(((await r.json()) as FavorBox).favors.filter((f) => f.state === "open" && f.isAsk !== "no").map((f) => f.what));
+    if (r?.ok) setWhats(((await r.json()) as FavorBox).favors.filter((f) => f.state === "open" && f.isAsk !== "no" && !f.held).map((f) => (f.asked ? `${f.what}(返事待ち)` : f.what)));
   }, []);
   useEffect(() => {
     void load();

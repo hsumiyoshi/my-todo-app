@@ -21972,9 +21972,48 @@ button.mile-plan-name:hover {
   margin-left: auto;
   padding-inline: 24px;
 }
-.favor-drop {
-  margin-left: auto;
+/* 札の、いちばん大きいボタン。1枚に1つだけ */
+.favor-big {
+  width: 100%;
+  min-height: 48px;
+  font-size: var(--fs-lg);
+}
+.favor-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.favor-links .link-btn {
   min-height: 40px;
+}
+.favor-quote {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: var(--fs-lg);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.favor-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.favor-days .chip-btn {
+  min-height: 40px;
+}
+.favor-days label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.favor-days input {
+  min-height: 40px;
+  font-size: var(--fs-lg);
 }
 .favor-marks {
   display: flex;
@@ -21993,11 +22032,14 @@ button.mile-plan-name:hover {
   font-size: var(--fs-xs);
   color: var(--text-2);
 }
-.favor-note,
-.favor-like {
+.favor-note {
   margin: 0;
   font-size: var(--fs-sm);
+  line-height: 1.6;
   color: var(--text-2);
+}
+.favor-note.warn {
+  color: var(--warning-text);
 }
 .favor-error {
   margin: 0;
@@ -22033,9 +22075,16 @@ button.mile-plan-name:hover {
   padding: 1px 8px;
   border-radius: 10px;
   background: var(--accent-soft);
-  color: var(--accent-text);
+  color: var(--text);
   font-size: var(--fs-xs);
+  font-weight: 600;
 }
+.favor-tag.made {
+  background: var(--me-bg);
+  color: var(--me-text);
+}
+.favor-tag.wait,
+.favor-tag.off,
 .favor-tag.quiet {
   background: var(--surface-2);
   color: var(--text-2);
@@ -22074,27 +22123,23 @@ button.mile-plan-name:hover {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.favor-facts ul {
+.favor-facts ol {
   margin: 0;
-  padding-left: 1.1em;
+  padding-left: 1.4em;
+}
+/* 元の文は、長くても4行まで。全部は、タスクを開いて読む */
+.favor-words {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
 }
 .favor-due {
   margin-left: 8px;
   font-size: var(--fs-sm);
   color: var(--text-2);
-}
-.favor-say {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.favor-say > span {
-  flex: 1;
-  min-width: 0;
-}
-.favor-say .btn {
-  flex: none;
-  min-height: 36px;
 }
 .favor-add {
   display: grid;
@@ -22153,7 +22198,8 @@ button.mile-plan-name:hover {
   margin: 14px 0 4px;
   font-size: var(--fs-md);
 }
-.favor-phone ol {
+.favor-phone ol,
+.favor-talk ul {
   margin: 0;
   padding-left: 1.4em;
   font-size: var(--fs-sm);
@@ -22182,6 +22228,14 @@ button.mile-plan-name:hover {
 .favor-field .btn {
   flex: none;
   min-height: 36px;
+}
+.favor-talk {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 14px;
+  padding-top: 2px;
+  border-top: 1px solid var(--border);
 }
 .favor-intake {
   display: flex;

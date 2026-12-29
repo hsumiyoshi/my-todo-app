@@ -522,7 +522,8 @@ CREATE INDEX IF NOT EXISTS idx_clone_runs_started ON clone_runs(started_at);
 
 -- 頼み事(#1826)。人間が自分で選んで渡した1通(文か写真)と、「頼まれた」の印。lib/favor/ が使う。読めるのは人間の画面だけ。
 -- favor_items は渡された物そのもの。sorted_at が空なら、まだ整えていない。target は、足す先の札が決まっている時だけ入れる。
--- screen は画面の写し(チャットの画面を撮った物)の印。読み終えると写しは消し、頼み事の文だけの行を残す
+-- screen は画面の写し(チャットの画面を撮った物)の印。読み終えると写しは消し、頼み事の文だけの行を残す。
+-- via は phone・page・talk。talk で sorted_at が空の行は、「今の会話から拾って」の合図(文は持たない)
 CREATE TABLE IF NOT EXISTS favor_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -536,7 +537,9 @@ CREATE TABLE IF NOT EXISTS favor_items (
   screen INTEGER NOT NULL DEFAULT 0
 );
 -- 札。1つの頼み事に1枚。plain は、整えずに文のまま残した訳。remind_at は、印だけの札の中身を聞く時刻。redo は、次の回で整え直す印(頼まれた回数)。
--- tries は、Claude に読ませ始めた回数。読んだ後の書き込みに失敗し続けても、同じ物に何度も費用を掛けないために数える
+-- tries は、Claude に読ませ始めた回数。読んだ後の書き込みに失敗し続けても、同じ物に何度も費用を掛けないために数える。
+-- day・part・why・steps は、いつやるか・その訳・手順。asked_at は、相手に聞く文を写した時刻(返事待ち)。
+-- made は、この頼み事から作ったタスクの印(戻すと消すタスク)。held は、人間がタスクから戻した印(もう自分からはタスクにしない)
 CREATE TABLE IF NOT EXISTS favors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   state TEXT NOT NULL DEFAULT 'open',
@@ -553,6 +556,13 @@ CREATE TABLE IF NOT EXISTS favors (
   remind_at TEXT,
   redo INTEGER NOT NULL DEFAULT 0,
   tries INTEGER NOT NULL DEFAULT 0,
+  day TEXT,
+  part TEXT NOT NULL DEFAULT '',
+  why TEXT NOT NULL DEFAULT '',
+  steps TEXT NOT NULL DEFAULT '[]',
+  asked_at TEXT,
+  made INTEGER NOT NULL DEFAULT 0,
+  held INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -989,6 +999,19 @@ function createDb(): DB {
   // 頼み事の、画面の写しの印(#1826)
   const ficols = sqlite.prepare("PRAGMA table_info(favor_items)").all() as { name: string }[];
   if (!ficols.some((c) => c.name === "screen")) sqlite.exec("ALTER TABLE favor_items ADD COLUMN screen INTEGER NOT NULL DEFAULT 0");
+  // 頼み事を、いつやるか・手順まで付けてタスクにする(#1826)
+  const fvcols = sqlite.prepare("PRAGMA table_info(favors)").all() as { name: string }[];
+  for (const [name, type] of [
+    ["day", "TEXT"],
+    ["part", "TEXT NOT NULL DEFAULT ''"],
+    ["why", "TEXT NOT NULL DEFAULT ''"],
+    ["steps", "TEXT NOT NULL DEFAULT '[]'"],
+    ["asked_at", "TEXT"],
+    ["made", "INTEGER NOT NULL DEFAULT 0"],
+    ["held", "INTEGER NOT NULL DEFAULT 0"],
+  ]) {
+    if (!fvcols.some((c) => c.name === name)) sqlite.exec(`ALTER TABLE favors ADD COLUMN ${name} ${type}`);
+  }
   // 今の詰まりを秘書が選ぶ(#1754)。誰が決めたかと、選んだ訳の1行
   const bcols = sqlite.prepare("PRAGMA table_info(chief_bottlenecks)").all() as { name: string }[];
   if (!bcols.some((c) => c.name === "set_by")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN set_by TEXT NOT NULL DEFAULT 'human'");

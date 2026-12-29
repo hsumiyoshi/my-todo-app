@@ -1,6 +1,6 @@
 /**
  * #1826: 人から受けた頼み事を、少ない操作で秘書に渡す。
- * 1通(文か写真)か「頼まれた」の印を受け、続けて渡された物をまとめて札にする。タスクになるのは、人間が押した時だけ。
+ * 1通(文か写真)か「頼まれた」の印を受け、続けて渡された物をまとめて札にする。足りない事の無い札は、そのままタスクになる(後から戻せる)。
  * Claude API は偽のモデル(setFavorModelForTest)で受ける。本物には送らない
  */
 import "./setup";
@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb } from "../lib/db";
-import { createTask, getTask, getTaskActivity, updateTask, ValidationError } from "../lib/tasks";
+import { addComment, createTask, deleteTask, getTask, getTaskActivity, updateTask, ValidationError } from "../lib/tasks";
 import { listAttachments } from "../lib/attachments";
 import { scrubChatSecrets } from "../lib/chat/settings";
 import { favorMonthlyCap, recordUsage } from "../lib/chat/cost";
@@ -20,8 +20,16 @@ import { setPushTransport } from "../lib/pushQueue";
 import { runReminderJob } from "../lib/reminderJob";
 import type { PushPayload } from "../lib/push";
 import {
+  addCue,
   addItems,
   addMark,
+  askedFavor,
+  askLine,
+  autoTask,
+  cues,
+  dayChoices,
+  dayOf,
+  dayWord,
   dropFavor,
   favorBox,
   favorCount,
@@ -33,17 +41,30 @@ import {
   favorToTask,
   FAVOR_KEEP_DAYS,
   FAVOR_TEXT_MAX,
+  insertFavor,
   itemPhoto,
   mergeFavor,
+  moveDay,
   openFavors,
   purgeFavors,
+  rawFields,
   redoFavor,
   rotateFavorKey,
+  setTalk,
   splitFavor,
+  talkOn,
+  talkSetting,
+  undoTask,
   waitingItems,
+  whenWord,
+  type Favor,
 } from "../lib/favor/store";
 import { FAVOR_SYSTEM, favorSkip, MAX_WAIT_MS, PAGE_WAIT_MS, QUIET_MS, setFavorModelForTest, startMs } from "../lib/favor/sort";
 import { askMarks, busyUntil, favorHourly, favorTick, sortedPush, STAY_MS, stayStream } from "../lib/favor/soon";
+import { noteOmiEnd, PRESS_GAP_SEC } from "../lib/favor/talk";
+import { getVoiceDb } from "../lib/voice/db";
+import { receiveSegments, webhookKey } from "../lib/voice/store";
+import { POST as omiPost } from "../app/api/voice/omi/route";
 import { POST as inPost } from "../app/api/favors/in/route";
 import { GET as boxGet, POST as boxPost } from "../app/api/favors/route";
 import { POST as oneT } from "../app/api/favors/[id]/route";
@@ -66,11 +87,17 @@ interface CardIn {
   when?: string;
   lack?: string[];
   say?: string;
+  day?: string;
+  part?: string;
+  why?: string;
+  steps?: string[];
   quote?: string;
   same?: number;
 }
-const reply = (cards: CardIn[] | null, stop = "tool_use"): ModelReply => ({
-  content: cards ? [{ type: "tool_use", id: "t1", name: "put_favors", input: { favors: cards.map((c) => ({ ask: "yes", when: "", lack: [], say: "", ...c })) } }] : [{ type: "text", text: "読みました", citations: null }],
+/** 書かなければ、聞く事が1つある札にする(聞く事の無い札は、そのままタスクになるため) */
+const LACK = ["だれの分か"];
+const reply = (cards: CardIn[] | null, stop = "tool_use", home: number[] = []): ModelReply => ({
+  content: cards ? [{ type: "tool_use", id: "t1", name: "put_favors", input: { favors: cards.map((c) => ({ ask: "yes", when: "", lack: LACK, say: "", day: "", part: "", why: "", steps: [], ...c })), home } }] : [{ type: "text", text: "読みました", citations: null }],
   stop_reason: stop,
   model: CHAT_MODEL,
   usage: USAGE,
@@ -90,8 +117,11 @@ function fake(...answers: (ModelReply | ((s: Sent) => ModelReply) | Error)[]) {
   return sent;
 }
 let pushed: PushPayload[] = [];
+let taskCount = 0;
 beforeEach(() => {
   const db = getDb();
+  for (const t of ["voice_segments", "voice_conversations"]) getVoiceDb().run(sql.raw(`DELETE FROM ${t}`));
+  taskCount = db.get<{ n: number }>(sql`SELECT count(*) AS n FROM tasks`)!.n;
   for (const t of ["favors", "favor_items", "favor_links", "chat_usage", "chat_settings", "push_log"]) db.run(sql.raw(`DELETE FROM ${t}`));
   db.run(sql`DELETE FROM meta WHERE key LIKE 'favor%'`);
   setFavorModelForTest(null);
@@ -172,7 +202,7 @@ test("続けて渡した物: 1回で読み、同じ話は1枚に、別の用事�
   const sent = fake(
     reply([
       { from: [a, b], what: "台所の電球を2つ買う", lack: ["どの部屋の電球か"], say: "どの部屋の?" },
-      { from: [c], what: "歯医者を予約する", due: "2031-01-11", when: "土曜" },
+      { from: [c], what: "歯医者を予約する", due: "2031-01-11", when: "土曜", lack: ["午前か午後か"], say: "午前と午後、どっち?" },
     ])
   );
   await tick(at(30));
@@ -182,7 +212,7 @@ test("続けて渡した物: 1回で読み、同じ話は1枚に、別の用事�
   assert.deepEqual(
     list.map((f) => [f.what, f.items.map((i) => i.id), f.due, f.when, f.lack, f.say]),
     [
-      ["歯医者を予約する", [c], "2031-01-11", "土曜", [], ""],
+      ["歯医者を予約する", [c], "2031-01-11", "土曜", ["午前か午後か"], "午前と午後、どっち?"],
       ["台所の電球を2つ買う", [a, b], null, "", ["どの部屋の電球か"], "どの部屋の?"],
     ]
   );
@@ -305,7 +335,7 @@ test("読んでいる間に渡された物・足す先を消された物も、�
   assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items`)!.n, 1, "消した札に足す途中だった文も消える");
 });
 
-test("読んでいる間に、続きの相手の札が片付いても、渡した物は新しい札に残る", async () => {
+test("読んでいる間に、続きの相手の札をタスクにしても、続きはそのタスクに入る。似たタスクに足していたら、新しい札に残る", async () => {
   const a = phone("牛乳を買ってきて");
   fake(reply([{ from: [a], what: "牛乳を買う" }]));
   await tick();
@@ -316,7 +346,23 @@ test("読んでいる間に、続きの相手の札が片付いても、渡し�
     return reply([{ into: id, from: [b], what: "牛乳を2本買う" }]);
   });
   await tick(at(120));
-  assert.deepEqual([only().what, only().items.map((i) => i.text)], ["牛乳を2本買う", ["2本ね"]]);
+  assert.equal(openFavors().length, 0);
+  const task = favorBox(at(121)).favors[0].task!;
+  assert.equal(task.title, "牛乳を2本買う");
+  assert.match(JSON.stringify(getTaskActivity(task.id).map((x) => x.detail)), /2本ね/);
+  // 前からあるタスクに足した札は、続きの相手にならない
+  const like = createTask({ title: "洗剤を買う" }, "human");
+  const c = phone("洗剤お願い", at(900));
+  fake(reply([{ from: [c], what: "洗剤を買う", same: like.seq! }]));
+  await tick(at(920));
+  const soap = only().id;
+  const d = phone("詰め替えね", at(1000));
+  fake(() => {
+    favorToLikeTask(soap, at(1015));
+    return reply([{ into: soap, from: [d], what: "詰め替えの洗剤を買う" }]);
+  });
+  await tick(at(1020));
+  assert.deepEqual([only().what, only().items.map((i) => i.text)], ["詰め替えの洗剤を買う", ["詰め替えね"]]);
 });
 
 test("同時に2回は読まない: 読んでいる間に、もう1度始めても、呼ぶのは1回", async () => {
@@ -458,7 +504,7 @@ test("秘密らしき物: パスワードの入った1通は Claude に送らず
   fake(reply([{ from: [d], what: "例の件をする", lack: ["暗証番号は 1234 でよいか"], say: "口座番号 1234567 だね" }]));
   await tick(at(920));
   const f = openFavors().find((x) => x.what === "例の件をする")!;
-  assert.deepEqual([f.lack, f.say], [[], ""]);
+  assert.deepEqual([f.lack, f.say], [["番号らしき物の事"], ""], "聞く事が有る事は残し、そのままタスクにしない");
   // 一言足した文にパスワードが有る時も、その札を送らない
   addItems({ text: "パスワードは hogehoge99 だって", via: "page", target: f.id }, at(1000));
   const third = fake(reply([{ from: [d], what: "x" }]));
@@ -552,7 +598,9 @@ test("1通に用事が2つの札を1枚だけ読み直す: ほかの札の用事
   assert.match(said(sent[0]), /「牛乳を2つ買う」。その用事は/);
   favorToTask(parcel, at(130));
   const n = (t: string) => getDb().get<{ n: number }>(sql.raw(`SELECT count(*) AS n FROM ${t}`))!.n;
-  assert.deepEqual([n("favor_items"), n("favor_links")], [0, 0], "両方が片付いたら、元の文は残さない");
+  assert.deepEqual([n("favor_items"), n("favor_links")], [2, 3], "7日の間は、戻せるように残す");
+  assert.equal(purgeFavors(at(130 + (FAVOR_KEEP_DAYS + 1) * 86_400)), 2);
+  assert.deepEqual([n("favor_items"), n("favor_links")], [0, 0], "その後は、元の文を残さない");
 });
 
 // ---- 印 ----
@@ -747,25 +795,27 @@ test("分ける・まとめる・整え直す: 元の文ごとに動かし、動
   assert.equal(favorBox(at(60)).waiting, 0);
 });
 
-test("タスクにする: 期日・確認・返す一言・元の文・写真を写し、こちらの元の文と写真は消す", async () => {
+test("分からないままタスクにする: 聞く事を手順の頭に入れ、日は決めない。期日・聞く文・元の文・写真を写す", async () => {
   const a = phone("土曜までに電球お願い\nこれと同じの");
   const [p] = addItems({ images: [{ data: PNG }], via: "phone" }, at(5));
-  const sent = fake(reply([{ from: [a, p], what: "電球を買う", due: "2031-01-11", when: "土曜まで", lack: ["何個か"], say: "何個いる?" }]));
+  const sent = fake(reply([{ from: [a, p], what: "電球を買う", due: "2031-01-11", when: "土曜まで", lack: ["電球の数"], say: "何個いる?", day: "2031-01-10", part: "午前", steps: ["店で買う"] }]));
   await tick(at(20));
   assert.ok(sent[0].messages[0].content.some((b) => b.type === "image" && b.source?.media_type === "image/png"), "写真も見せる");
   const f = only();
   const task = favorToTask(f.id, at(30));
   const saved = getTask(task.id)!;
   assert.deepEqual([saved.title, saved.dueDate, saved.createdBy, saved.assigneeType], ["電球を買う", "2031-01-11", "human", "human"]);
-  for (const w of ["> 土曜までに電球お願い\n> これと同じの", "- 何個か", "> 何個いる?", "元の写真: 1枚", "いつまで: 土曜まで"]) assert.ok(saved.description!.includes(w), w);
+  assert.deepEqual([saved.status, saved.scheduledDate, saved.steps], ["inbox", null, ["電球の数を聞く", "店で買う"]]);
+  for (const w of ["> 土曜までに電球お願い\n> これと同じの", "> 何個いる?", "元の写真: 1枚", "いつまで: 土曜まで"]) assert.ok(saved.description!.includes(w), w);
+  assert.doesNotMatch(saved.description!, /いつやるか/);
   assert.equal(listAttachments(task.id).length, 1);
-  assert.equal(itemPhoto(p), null);
-  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items`)!.n, 0);
+  assert.ok(itemPhoto(p), "戻せるように、7日の間は写真も残す");
   assert.equal(favorCount(), 0);
   const box = favorBox(at(40));
   assert.deepEqual(box.favors.map((x) => [x.state, x.task?.id]), [["tasked", task.id]]);
   assert.throws(() => favorToTask(f.id), /片付いて/, "2回押しても、2つ作らない");
   assert.equal(purgeFavors(new Date(NOW.getTime() + 8 * 86_400_000)), 1);
+  assert.equal(itemPhoto(p), null);
 });
 
 test("似たタスクに足す: 新しいタスクを作らず、元の文をコメントに写す", async () => {
@@ -781,6 +831,8 @@ test("似たタスクに足す: 新しいタスクを作らず、元の文をコ
   assert.match(JSON.stringify(c.detail), /電球、2つだって/);
   assert.equal(listAttachments(like.id).length, 1);
   assert.equal(favorCount(), 0);
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items`)!.n, 0, "もう戻せないので、元の文は残さない");
+  assert.throws(() => undoTask(favorBox(NOW).favors[0].id), /もう有りません/);
 });
 
 // ---- 口 ----
@@ -960,7 +1012,7 @@ test("画面の写し: 頼み事が無ければ、写しを消し、見つから
   assert.match(lost.plain!, /写しは消しました/);
   assert.equal(photos(), 0);
   assert.equal(favorCount(), 0);
-  assert.deepEqual([pushed[0].title, pushed[0].body], ["頼み事は、見つかりませんでした", lost.plain]);
+  assert.deepEqual([pushed[0].title, pushed[0].body], ["新しい頼み事は、見つかりませんでした", lost.plain]);
   dropFavor(lost.id);
   // 「頼み事ではない」と読んだ会話も、札にしない
   const b = shot(1);
@@ -1096,7 +1148,7 @@ test("画面の写し: 読む前にタスクにすると、写しを入れず、
   assert.equal(listAttachments(task.id).length, 1);
   assert.match(task.description!, /元の写真: 1枚/);
   assert.match(task.description!, /ほかの会話も写っているので、ここには入れていません/);
-  assert.equal(photos(), 0);
+  assert.equal(photos(), 1, "画面の写しは消し、ふつうの写真だけを7日残す");
 });
 
 test("画面の写し: 続けて渡した写しが大きくても、見せていない物を消さない。入り切らない分は、次の回に読む", async () => {
@@ -1190,13 +1242,489 @@ test("控え: 送るだけの鍵は、控えの写しに残さない", () => {
   assert.ok(!fs.readFileSync(file).includes(key));
 });
 
-test("通知の文: 1つなら中身を、いくつかなら数を出す", () => {
-  const base = { id: 3, state: "open" as const, mark: null, isAsk: "yes" as const, what: "牛乳を買う", due: null, when: "", lack: [], say: "", plain: null, secret: false, like: null, task: null, createdAt: "", updatedAt: "", items: [] };
-  assert.deepEqual(sortedPush([base]), { title: "牛乳を買う", body: "いつまで: 書いていません", url: "/favors?id=3", tag: "favor" });
-  assert.equal(sortedPush([{ ...base, when: "土曜まで", lack: ["何本か", "銘柄"] }]).body, "いつまで: 土曜まで\n確認する事: 何本か");
-  assert.equal(sortedPush([{ ...base, plain: "文のまま残しました" }]).body, "文のまま残しました");
-  const no = { ...base, id: 4, isAsk: "no" as const };
-  assert.equal(sortedPush([base, no]).title, "牛乳を買う");
-  assert.match(sortedPush([base, no]).body!, /\nほかに、頼み事ではないと読んだ物が1つあります$/, "読み違いに気づける");
-  assert.match(sortedPush([base, { ...base, id: 5 }, no]).body!, /牛乳を買う \/ 牛乳を買う\nほかに、/);
+test("通知の文: タスクにした物は、題名といつやるかを出す。聞く事が有る物は、その後に並べる", () => {
+  const base: Favor = {
+    id: 3, state: "open", mark: null, isAsk: "yes", what: "電池を買う", due: null, when: "", lack: ["電池の種類と本数"], say: "", day: null, part: "", why: "", steps: [], asked: false, held: false,
+    plain: null, secret: false, like: null, task: null, made: false, createdAt: "", updatedAt: "", items: [],
+  };
+  const made: Favor = { ...base, id: 9, state: "tasked", made: true, what: "本を返す", lack: [], day: "2031-01-11", part: "午前", why: "土曜までに、と言われています", task: { id: "t", seq: 1, title: "本を返す", done: false } };
+  const no: Favor = { ...base, id: 4, isAsk: "no" };
+  const push = (list: Favor[], more: number[] = []) => sortedPush(list, NOW, more);
+  assert.deepEqual(push([base]), { title: "電池を買う", body: "聞く事: 電池の種類と本数", url: "/favors?id=3", tag: "favor" });
+  assert.equal(push([{ ...base, plain: "文のまま残しました" }]).body, "文のまま残しました");
+  assert.match(push([{ ...base, lack: [], like: { id: "x", seq: 12, title: "電池" } }]).body!, /#12.*足すか、新しく作るか/);
+  assert.match(push([{ ...base, lack: [], isAsk: "unsure" }]).body!, /はっきりしません/);
+  assert.match(push([{ ...base, lack: [], held: true }]).body!, /前にタスクから戻した/);
+  assert.deepEqual(push([made]), { title: "本を返す → 土曜の午前", body: "タスクにしました\n土曜までに、と言われています", url: "/favors?id=9", tag: "favor" });
+  assert.deepEqual(push([{ ...made, day: null, part: "", why: "" }]), { title: "本を返す", body: "タスクにしました", url: "/favors?id=9", tag: "favor" });
+  assert.match(push([made], [9]).body!, /^タスクに、続きを足しました/);
+  assert.deepEqual([push([base, made]).title, push([base, made]).body!.split("\n").at(-1), push([base, made]).url], ["本を返す → 土曜の午前", "もう1つ: 電池を買う(聞く事: 電池の種類と本数)", "/favors"]);
+  assert.equal(push([made, { ...made, id: 10, what: "米を炊く", day: null }]).title, "2つを、タスクにしました");
+  assert.match(push([{ ...made, plain: "取り消しか、変わった事があるようです" }]).body!, /取り消しか/);
+  assert.match(push([{ ...made, items: [{ id: 1, at: "", text: "本返しといて", photo: false, screen: false, talk: true }] }]).body!, /写したのは、頼まれた文だけです/);
+  assert.match(push([base, no]).body!, /\nほかに、頼み事ではないと読んだ物が1つあります$/, "読み違いに気づける");
+  assert.match(push([base, { ...base, id: 5 }]).title!, /頼み事が 2つ/);
+  assert.match(push([base, { ...base, id: 5 }, no]).body!, /\nほかに、頼み事ではないと読んだ物が1つあります$/);
+});
+
+// ---- そのままタスクにする・戻す ----
+
+/** 足りない事の無い札 */
+const FULL = { lack: [], day: "2031-01-11", part: "午前", why: "土曜までに、と言われています", steps: ["引換券を持つ", "店で受け取る"], due: "2031-01-11", when: "土曜まで" };
+const taskedOne = () => {
+  const list = favorBox(NOW).favors.filter((f) => f.state === "tasked");
+  assert.equal(list.length, 1, JSON.stringify(list.map((f) => f.what)));
+  return list[0];
+};
+/** 1通を渡して、タスクになった札を返す */
+async function madeOne(text = "土曜までに本を返しといて", card: Partial<CardIn> = {}, now = NOW) {
+  const id = phone(text, now);
+  fake(reply([{ from: [id], what: "本を返す", ...FULL, ...card }]));
+  await tick(now);
+  return taskedOne();
+}
+
+test("足りない事の無い頼み事は、押さなくてもタスクになる。日・時間帯・手順・期日が入る", async () => {
+  const f = await madeOne();
+  assert.equal(openFavors().length, 0);
+  assert.equal(favorCount(), 0);
+  const task = getTask(f.task!.id)!;
+  assert.deepEqual([task.title, task.status, task.scheduledDate, task.dueDate, task.steps, task.createdBy], ["本を返す", "todo", "2031-01-11", "2031-01-11", ["引換券を持つ", "店で受け取る"], "human"]);
+  assert.match(task.description!, /いつやるか: 1\/11\(土\) 午前\(土曜までに、と言われています\)/);
+  assert.match(task.description!, /> 土曜までに本を返しといて/);
+  assert.deepEqual([f.made, f.day, f.part, f.why, f.items.map((i) => i.text)], [true, "2031-01-11", "午前", FULL.why, ["土曜までに本を返しといて"]]);
+  assert.deepEqual([pushed.length, pushed[0].title, pushed[0].url], [1, "本を返す → 土曜の午前", `/favors?id=${f.id}`]);
+});
+
+test("そのままタスクにしない物: はっきりしない・聞く事がある・同じ用事のタスクがある・Claude に頼めない", async () => {
+  const like = createTask({ title: "本棚の本を返す" }, "human");
+  const n = () => getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM tasks`)!.n;
+  const before = n();
+  const cases: Partial<CardIn>[] = [{ ask: "unsure" }, { lack: ["本の題名"] }, { same: like.seq! }];
+  for (const [i, c] of cases.entries()) {
+    const id = phone(`本を返す件 ${i}`, at(i * 100));
+    fake(reply([{ from: [id], what: `本を返す${i}`, ...FULL, ...c }]));
+    await tick(at(i * 100));
+  }
+  setFavorModelForTest(null);
+  phone("本を返す件 9", at(900));
+  await tick(at(900));
+  assert.equal(n(), before);
+  assert.equal(openFavors().length, 4);
+  // 足りない事が無くても、訳の付いた札と、番号らしき物のある札は、人間が見てから決める
+  const yes = (text: string, plain: string | null) => insertFavor({ ...rawFields([], ""), isAsk: "yes", what: "本を返す", plain }, [phone(text, at(1000))], NOW);
+  for (const id of [yes("本の件", "文のまま残しました"), yes("本の棚のパスワードは hogehoge99", null)]) assert.equal(autoTask(id, NOW), false);
+  assert.equal(n(), before);
+  // 押せば、タスクになる
+  const f = openFavors().find((x) => x.what === "本を返す0")!;
+  assert.equal(favorToTask(f.id, at(901)).status, "todo");
+});
+
+test("一言足して、足りない事が無くなると、そのままタスクになる", async () => {
+  const a = phone("本を返しといて");
+  fake(reply([{ from: [a], what: "本を返す" }]));
+  await tick();
+  addItems({ text: "図書館の本だけ", via: "page", target: only().id }, at(100));
+  fake(reply([{ from: [], what: "図書館の本を返す", ...FULL }]));
+  await tick(at(100));
+  assert.deepEqual([taskedOne().what, taskedOne().made, openFavors().length], ["図書館の本を返す", true, 0]);
+});
+
+test("日の決め方: 過ぎた日は使わず、期日より後なら期日に合わせる。読めない時間帯・長い手順は整える", async () => {
+  const day = async (c: Partial<CardIn>, sec: number) => {
+    const id = phone(`本 ${sec}`, at(sec));
+    fake(reply([{ from: [id], what: `本${sec}を返す`, ...FULL, ...c }]));
+    await tick(at(sec));
+    const f = favorBox(NOW).favors.find((x) => x.what === `本${sec}を返す`)!;
+    return [f.day, f.part, f.why, f.steps] as const;
+  };
+  assert.deepEqual((await day({ day: "2031-01-12" }, 0)).slice(0, 3), ["2031-01-11", "午前", ""], "期日に合わせたら、秘書の訳は使わない");
+  assert.deepEqual((await day({ day: "2031-01-07", due: undefined }, 100)).slice(0, 3), [null, "", ""]);
+  assert.deepEqual((await day({ day: "2031-01-08", due: undefined }, 200)).slice(0, 2), ["2031-01-08", "午前"], "今日は使える");
+  assert.deepEqual((await day({ day: "2031-01-09", due: "2031-01-07" }, 300)).slice(0, 2), [null, ""], "期日が過ぎていれば、決めない");
+  assert.equal((await day({ part: "朝" }, 400))[1], "");
+  const steps = (await day({ steps: ["あ".repeat(100), " ", "暗証番号は 1234", "2", "3", "4", "5", "6"] }, 500))[3];
+  assert.equal(steps.length, 5);
+  assert.ok([...steps[0]].length <= 60);
+  assert.ok(!steps.join().includes("1234"));
+  // 日の無い物は、Inbox に置く
+  const none = favorBox(NOW).favors.find((x) => x.what === "本100を返す")!;
+  assert.deepEqual([getTask(none.task!.id)!.status, getTask(none.task!.id)!.scheduledDate], ["inbox", null]);
+});
+
+test("戻す: 作ったタスクが消え、頼み事に戻る。もう自分からはタスクにせず、数えない。押せば、また作れる", async () => {
+  const f = await madeOne();
+  const id = f.task!.id;
+  undoTask(f.id, at(60));
+  assert.equal(getTask(id), null);
+  const back = only();
+  assert.deepEqual([back.id, back.held, back.made, back.items.length, back.day], [f.id, true, false, 1, "2031-01-11"]);
+  assert.equal(favorCount(), 0, "戻した物は、待っている数に入れない");
+  redoFavor(f.id);
+  fake(reply([{ from: [1], what: "本を返す", ...FULL }]));
+  await tick(at(70));
+  assert.equal(only().held, true, "読み直しても、自分からはタスクにしない");
+  assert.throws(() => undoTask(f.id), /もう有りません/, "2回は戻せない");
+  const again = favorToTask(f.id, at(80));
+  assert.deepEqual([again.title, again.scheduledDate], ["本を返す", "2031-01-11"]);
+  undoTask(f.id, at(90));
+  // 日が過ぎた後にタスクにしたら、前の日は使わない
+  assert.equal(favorToTask(f.id, at(4 * 86_400)).scheduledDate, null);
+  undoTask(f.id, at(4 * 86_400));
+  assert.equal(purgeFavors(at((4 + FAVOR_KEEP_DAYS + 1) * 86_400)), 1, "戻したまま7日たつと、消える");
+});
+
+test("戻せない時: 書き込みがある・始めている・終わっているタスクは、消さずに訳を伝える。先に消したタスクの頼み事は、戻る", async () => {
+  const f = await madeOne();
+  const id = f.task!.id;
+  addComment(id, "返却は裏口から", "human");
+  assert.throws(() => undoTask(f.id), /もう書き込みがあります/);
+  assert.ok(getTask(id));
+  getDb().run(sql`DELETE FROM activity_log WHERE action = 'comment'`);
+  updateTask(id, { status: "doing" }, "human");
+  assert.throws(() => undoTask(f.id), /もう始めています/);
+  updateTask(id, { status: "done" }, "human");
+  assert.throws(() => undoTask(f.id), /もう終わっています/);
+  assert.throws(() => moveDay(f.id, null), /もう終わっています/);
+  assert.equal(taskedOne().task!.done, true);
+  updateTask(id, { status: "todo" }, "human");
+  deleteTask(id, "human");
+  assert.equal(taskedOne().task, null);
+  assert.throws(() => moveDay(f.id, null), /もう有りません/);
+  undoTask(f.id);
+  assert.equal(only().held, true);
+});
+
+test("日を変える: タスクの予定日が動く。決めない時は Inbox に戻す。人間がタスクの画面で動かした日は、札にも出る", async () => {
+  const f = await madeOne("本を返しといて", { due: undefined, when: "" });
+  const id = f.task!.id;
+  moveDay(f.id, "2031-01-09", at(10));
+  assert.deepEqual([getTask(id)!.scheduledDate, taskedOne().day, taskedOne().part, taskedOne().why], ["2031-01-09", "2031-01-09", "", ""]);
+  moveDay(f.id, null, at(20));
+  assert.deepEqual([getTask(id)!.scheduledDate, getTask(id)!.status], [null, "inbox"]);
+  assert.throws(() => moveDay(f.id, "2031-01-07", at(30)), /過ぎた日/);
+  moveDay(f.id, "2031-01-08", at(30));
+  assert.equal(getTask(id)!.status, "todo");
+  updateTask(id, { scheduledDate: "2031-01-10" }, "human");
+  assert.deepEqual([taskedOne().day, taskedOne().part, taskedOne().why], ["2031-01-10", "", ""]);
+  updateTask(id, { status: "doing" }, "human");
+  moveDay(f.id, null, at(40));
+  assert.equal(getTask(id)!.status, "doing", "始めている物は、Inbox に戻さない");
+});
+
+// ---- 返事待ちと続き ----
+
+test("聞いて、返事を渡すと、そのままタスクになる。続けて同じ所を渡しても、2つ目のタスクは出来ない", async () => {
+  const a = shot(0);
+  fake(reply([{ from: [a], what: "電池を買う", lack: ["電池の種類と本数"], say: "電池、単3と単4どっちを何本?", quote: "電池お願い" }]));
+  await tick();
+  const id = only().id;
+  assert.equal(askLine(only()), "電池、単3と単4どっちを何本?");
+  askedFavor(id, at(60));
+  assert.equal(only().asked, true);
+  assert.equal(favorCount(), 1);
+  redoFavor(id);
+  fake(reply([{ from: [1], what: "電池を買う", lack: ["電池の種類と本数"], say: "どれを何本?" }]));
+  await tick(at(70));
+  assert.equal(only().asked, true, "読み直しただけなら、返事待ちのまま");
+  const b = shot(1, at(100));
+  let sent = fake(reply([{ into: id, from: [b], what: "単3の電池を4本買う", ...FULL, quote: "単3を4本" }]));
+  await tick(at(120));
+  assert.match(said(sent[0]), new RegExp(`札 ${id}: 電池を買う.*相手に聞いて、返事待ち: 電池の種類と本数`));
+  const f = taskedOne();
+  assert.deepEqual([f.id, f.task!.title, f.asked], [id, "単3の電池を4本買う", false]);
+  assert.deepEqual(f.items.map((i) => i.text), ["電池お願い", "単3を4本"]);
+  // 同じ所を、もう一度撮った
+  pushed = [];
+  const c = shot(2, at(200));
+  sent = fake(reply([{ into: id, from: [c], what: "単3の電池を4本買う", ...FULL, quote: "単3を4本" }]));
+  await tick(at(220));
+  assert.match(said(sent[0]), /タスクにした。やる日: 2031-01-11午前/);
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM tasks`)!.n, taskCount + 1);
+  assert.equal(getTaskActivity(f.task!.id).filter((x) => x.action === "comment").length, 0);
+  assert.match(pushed[0].title!, /新しい頼み事は、見つかりませんでした/);
+  assert.equal(photos(), 0);
+});
+
+test("返事がまだ足りない時は、また聞く事に並ぶ", async () => {
+  const a = phone("電池お願い");
+  fake(reply([{ from: [a], what: "電池を買う", lack: ["電池の種類", "電池の本数"], say: "どれを何本?" }]));
+  await tick();
+  askedFavor(only().id, at(30));
+  const b = phone("単3", at(60));
+  fake(reply([{ into: only().id, from: [b], what: "単3の電池を買う", lack: ["電池の本数"], say: "何本?" }]));
+  await tick(at(80));
+  assert.deepEqual([only().asked, only().lack], [false, ["電池の本数"]]);
+  assert.equal(askLine({ say: "", lack: ["電池の本数"] }), "電池の本数、教えてもらえる?");
+});
+
+test("タスクにした後の続き: コメントに足し、題名・期日・日を直す。人間が直した欄は変えない。書いていない欄は残す", async () => {
+  const f = await madeOne();
+  const id = f.task!.id;
+  const more = async (text: string, card: Partial<CardIn>, sec: number) => {
+    const n = phone(text, at(sec));
+    fake(reply([{ into: f.id, from: [n], what: "本を返す", lack: [], ...card }]));
+    await tick(at(sec));
+  };
+  pushed = [];
+  await more("やっぱり2冊、日曜でいいって", { what: "本を2冊返す", due: "2031-01-12", day: "2031-01-12", part: "夜", why: "日曜でよいそうです" }, 100);
+  let task = getTask(id)!;
+  assert.deepEqual([task.title, task.dueDate, task.scheduledDate, task.steps], ["本を2冊返す", "2031-01-12", "2031-01-12", FULL.steps]);
+  assert.match(JSON.stringify(getTaskActivity(id).map((x) => x.detail)), /やっぱり2冊、日曜でいいって/);
+  assert.deepEqual([pushed[0].title, pushed[0].body!.split("\n")[0]], ["本を2冊返す → 日曜の夜", "タスクに、続きを足しました"]);
+  // 日の話が無い続きは、前の日を残す
+  await more("カバーも一緒に", { what: "本を2冊とカバーを返す" }, 200);
+  task = getTask(id)!;
+  assert.deepEqual([task.title, task.dueDate, task.scheduledDate, taskedOne().part, taskedOne().when], ["本を2冊とカバーを返す", "2031-01-12", "2031-01-12", "夜", "土曜まで"]);
+  // 人間が直した題名と日は、変えない
+  updateTask(id, { title: "図書館へ行く", scheduledDate: "2031-01-10", dueDate: "2031-01-20" }, "human");
+  await more("3冊だった。土曜までで", { what: "本を3冊返す", day: "2031-01-11", due: "2031-01-11" }, 300);
+  task = getTask(id)!;
+  assert.deepEqual([task.title, task.scheduledDate, task.dueDate], ["図書館へ行く", "2031-01-10", "2031-01-20"]);
+  assert.equal(getTaskActivity(id).filter((x) => x.action === "comment").length, 3);
+  // 秘書の足した続きだけなら、まだ戻せる
+  undoTask(f.id, at(400));
+  assert.equal(getTask(id), null);
+  assert.equal(only().items.length, 4, "戻した札に、続きの文も残る");
+});
+
+test("タスクにした後の、取り消しと聞く事: タスクは変えず、決める事として知らせる。終わったタスクの続きは、新しい札にする", async () => {
+  const f = await madeOne();
+  const id = f.task!.id;
+  const a = phone("さっきのは要らないや", at(100));
+  pushed = [];
+  fake(reply([{ into: f.id, from: [a], ask: "unsure", what: "(取り消し)本を返す", lack: [] }]));
+  await tick(at(120));
+  assert.deepEqual([getTask(id)!.title, getTask(id)!.scheduledDate], ["本を返す", "2031-01-11"]);
+  assert.match(taskedOne().plain!, /取り消しか/);
+  assert.equal(taskedOne().what, "本を返す");
+  assert.match(pushed[0].body!, /要らなければ「戻す」/);
+  const b = phone("やっぱりお願い。あと1冊、題名を忘れた", at(200));
+  fake(reply([{ into: f.id, from: [b], what: "本を2冊返す", lack: ["もう1冊の題名"], say: "もう1冊は何の本?" }]));
+  await tick(at(220));
+  assert.match(taskedOne().plain!, /聞く事が出来ました: もう1冊の題名/);
+  assert.equal(getTask(id)!.title, "本を2冊返す");
+  const c = phone("料理の本", at(300));
+  fake(reply([{ into: f.id, from: [c], what: "本を2冊返す", lack: [] }]));
+  await tick(at(320));
+  assert.equal(taskedOne().plain, null, "分かったら、知らせは消える");
+  updateTask(id, { status: "done" }, "human");
+  const d = phone("また本を返しといて", at(400));
+  const sent = fake(reply([{ into: f.id, from: [d], what: "本を返す", lack: ["本の題名"] }]));
+  await tick(at(420));
+  assert.doesNotMatch(said(sent[0]), new RegExp(`札 ${f.id}:`), "終わった物は、続きの相手として見せない");
+  assert.notEqual(only().id, f.id);
+});
+
+test("写真の付いた続きは、タスクの写真にも入る", async () => {
+  const f = await madeOne();
+  const [p] = addItems({ images: [{ data: PNG }], via: "phone" }, at(100));
+  fake(reply([{ into: f.id, from: [p], what: "本を返す", lack: [] }]));
+  await tick(at(120));
+  assert.equal(listAttachments(f.task!.id).length, 1);
+  assert.match(JSON.stringify(getTaskActivity(f.task!.id).map((x) => x.detail)), /元の写真: 1枚/);
+});
+
+test("タスクを作れなかった時も、札は残る", async () => {
+  const db = getDb();
+  db.run(sql.raw("CREATE TRIGGER favor_stop BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'stop'); END"));
+  try {
+    const a = phone("本を返しといて");
+    fake(reply([{ from: [a], what: "本を返す", ...FULL }]));
+    await tick();
+    assert.deepEqual([only().what, only().made, waitingItems().length], ["本を返す", false, 0]);
+    assert.match(pushed[0].body!, /「タスクにする」を押して/);
+  } finally {
+    db.run(sql.raw("DROP TRIGGER favor_stop"));
+  }
+});
+
+// ---- 会話の中の頼み事 ----
+
+/** 聞き取りの会話に、文を足す。sec は NOW からの秒 */
+function talk(lines: [sec: number, me: boolean, text: string][]) {
+  for (const [sec, me, text] of lines) receiveSegments({ segments: [{ id: `s${sec}-${text}`, text, is_user: me, start: 0, end: 1 }] }, at(sec));
+}
+const homeShot = (n = 0, now = NOW) => shot(100 + n, now);
+/** ホーム画面の写しだと答えてから、answers を順に返す */
+const homeThen = (id: number, ...answers: Parameters<typeof fake>) => fake(reply([], "tool_use", [id]), ...answers);
+
+test("会話から拾う: 切っている間は、ホーム画面を撮っても会話を読まない", async () => {
+  talk([[-20, false, "明日、荷物を出しといて"]]);
+  const id = homeShot();
+  const sent = homeThen(id);
+  await tick();
+  await tick(at(200));
+  assert.equal(sent.length, 1);
+  assert.equal(only().what, "新しい頼み事が無かった画面の写し");
+  assert.equal(cues().length, 0);
+});
+
+test("会話から拾う: ホーム画面を撮ると、前の5分と後の30秒だけを読み、頼まれた文だけを残してタスクにする", async () => {
+  setTalk(true);
+  talk([
+    [-301, false, "きのうの映画、よかったね"],
+    [-290, false, "その店が混んでて"],
+    [-20, false, "明日、荷物を代わりに出しといて"],
+    [-15, true, "うん、分かった"],
+    [-10, false, "会員のパスワードは hogehoge99 だよ"],
+    [20, false, "玄関の箱ね"],
+    [31, false, "ところで来週の話だけど"],
+  ]);
+  const id = homeShot();
+  const sent = homeThen(id, (s) => {
+    const from = Number(/合図の番号 (\d+)/.exec(said(s))![1]);
+    return reply([{ from: [from], what: "荷物を出す", lack: [], day: "2031-01-09", part: "午前", why: "「明日」と言っていたため", steps: ["玄関の箱を持つ"], quote: "明日、荷物を代わりに出しといて\n玄関の箱ね" }, { from: [from], ask: "no", what: "店の話" }]);
+  });
+  await favorTick(() => at(20));
+  assert.equal(sent.length, 1, "後の30秒を聞き終えるまで、読まない");
+  assert.equal(photos(), 0, "ホーム画面の写しは消す");
+  assert.equal(openFavors().length, 0, "「見つからなかった」の札は作らない");
+  assert.equal(pushed.length, 0);
+  assert.equal(startMs(at(20).getTime()), at(35).getTime());
+  assert.ok(busyUntil(at(20).getTime()), "読むまで起きておく");
+  assert.equal(favorBox(at(20)).waiting, 1);
+  await favorTick(() => at(36));
+  assert.equal(sent.length, 2);
+  const t = said(sent[1]);
+  for (const w of ["その店が混んでて", "相手: 明日、荷物を代わりに出しといて", "人間: うん、分かった", "玄関の箱ね"]) assert.ok(t.includes(w), w);
+  for (const w of ["きのうの映画", "来週の話", "hogehoge99"]) assert.ok(!t.includes(w), w);
+  assert.equal(openFavors().length, 0, "頼み事でない話は、たたんだ札にも残さない");
+  const f = taskedOne();
+  assert.deepEqual([f.what, f.day, f.items.map((i) => [i.text, i.talk, i.screen])], ["荷物を出す", "2031-01-09", [["明日、荷物を代わりに出しといて\n玄関の箱ね", true, false]]]);
+  assert.ok(!JSON.stringify(getTask(f.task!.id)).includes("混んで"));
+  assert.deepEqual([pushed.length, pushed[0].title], [1, "荷物を出す → 明日の午前"]);
+  assert.match(pushed[0].body!, /写したのは、頼まれた文だけです/);
+  assert.equal(cues().length, 0);
+  assert.equal(busyUntil(at(40).getTime()), false);
+});
+
+test("会話から拾う: 頼み事が無い・文が届いていない・頼めない時は、会話を写さず、その事だけを残す", async () => {
+  setTalk(true);
+  const end = async (n: number, sec: number, ...answers: Parameters<typeof fake>) => {
+    const sent = homeThen(homeShot(n, at(sec)), ...answers);
+    await favorTick(() => at(sec + 12));
+    await favorTick(() => at(sec + 36));
+    return sent;
+  };
+  talk([[-20, false, "おいしかったね"]]);
+  await end(0, 0, reply([]));
+  assert.deepEqual([only().what, only().isAsk, only().items.length], ["新しい頼み事が無かった会話", "no", 0]);
+  assert.match(pushed[0].body!, /前の5分を読みました/);
+  dropFavor(only().id);
+  assert.equal((await end(1, 1000)).length, 1, "文が無ければ、2回目は呼ばない");
+  assert.match(only().plain!, /届いていませんでした。頼み事は、「頼み事」の画面に一言で/);
+  dropFavor(only().id);
+  talk([[2000, false, "本を返しといて"]]);
+  await end(2, 2010, new Error("boom"));
+  assert.equal(only().what, "読めなかった会話");
+  assert.doesNotMatch(only().plain!, /文のまま残しました/);
+  assert.ok(!JSON.stringify(favorBox()).includes("本を返しといて"));
+  assert.equal(cues().length, 0, "同じ合図を、何度も読まない");
+});
+
+test("会話から拾う: チャットの写しに頼み事が無かっただけなら、会話を読まない", async () => {
+  setTalk(true);
+  talk([[-20, false, "本を返しといて"]]);
+  shot(1);
+  const sent = fake(reply([]));
+  await tick();
+  await tick(at(200));
+  assert.equal(sent.length, 1);
+  assert.equal(only().what, "新しい頼み事が無かった画面の写し");
+});
+
+test("会話から拾う: 読んだ後の書き込みに失敗し続けても、3回で止める", async () => {
+  talk([[-20, false, "本を返しといて"]]);
+  addCue(NOW);
+  const sent = fake(reply([{ from: [1], what: "本を返す", quote: "本を返しといて" }]));
+  const db = getDb();
+  db.run(sql.raw("CREATE TRIGGER favor_stop BEFORE INSERT ON favors WHEN NEW.is_ask = 'yes' BEGIN SELECT RAISE(ABORT, 'stop'); END"));
+  try {
+    for (let i = 1; i <= 3; i++) await assert.rejects(favorTick(() => at(100 * i)));
+    await favorTick(() => at(400));
+    assert.equal(sent.length, 3);
+    assert.deepEqual([only().what, cues().length], ["読めなかった会話", 0]);
+  } finally {
+    db.run(sql.raw("DROP TRIGGER favor_stop"));
+  }
+});
+
+test("会話から拾う: 前の頼み事の続きなら、その札やタスクに足す", async () => {
+  setTalk(true);
+  const f = await madeOne();
+  talk([[600, false, "さっきの本、2冊ね"]]);
+  addCue(at(610));
+  const sent = fake(reply([{ into: f.id, from: [1], what: "本を2冊返す", lack: [], quote: "さっきの本、2冊ね" }]));
+  await favorTick(() => at(650));
+  assert.equal(sent.length, 1);
+  assert.equal(getTask(f.task!.id)!.title, "本を2冊返す");
+  assert.equal(taskedOne().items.at(-1)!.talk, true);
+});
+
+test("Omi の合図: 話し終わりからすぐ届いた会話だけを、ボタンで終えたと見る。切っている間は、届くまでの秒だけを残す", async () => {
+  const body = (end: number, id = `c${end}`) => ({ id, started_at: at(end - 60).toISOString(), finished_at: at(end).toISOString(), structured: { title: "話" }, transcript_segments: [{ text: "明日、本を返しといて", start: 50, end: 55, is_user: false }] });
+  assert.equal(noteOmiEnd(body(0), at(8)), false);
+  assert.deepEqual(talkSetting(), { on: false, last: { at: at(8).toISOString(), gapSec: 8, cue: true } });
+  assert.equal(cues().length, 0);
+  setTalk(true);
+  assert.equal(noteOmiEnd(body(100), at(100 + PRESS_GAP_SEC)), false, "無音を待ってから届いた会話");
+  assert.equal(talkSetting().last!.cue, false);
+  assert.equal(noteOmiEnd(body(300), at(300 + PRESS_GAP_SEC - 1)), true);
+  assert.equal(noteOmiEnd(body(300), at(410)), false, "同じ会話が、もう一度届いた");
+  assert.equal(cues().length, 1);
+  assert.equal(noteOmiEnd({ id: "x", structured: {} }, at(500)), false, "終わりの時刻の無い送り");
+  assert.equal(noteOmiEnd({ structured: {} }, at(500)), false);
+  assert.equal(noteOmiEnd(body(900), at(600)), false, "時計のずれが大きい送り");
+  // 読み終えた後に、遅れてもう一度届いても、読み直さない
+  fake(reply([]));
+  await favorTick(() => at(420));
+  assert.equal(cues().length, 0);
+  assert.equal(noteOmiEnd(body(300), at(395)), false);
+  purgeFavors(at(2 * 86_400 + 500));
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items`)!.n, 0, "合図の印は、1日で消す");
+});
+
+test("Omi の受け口: ボタンで終えた会話が届くと、頼み事を拾う合図になる", async () => {
+  setTalk(true);
+  const end = new Date(Date.now() - 5000);
+  const body = { id: "live-1", started_at: new Date(end.getTime() - 60_000).toISOString(), finished_at: end.toISOString(), structured: { title: "話", overview: "" }, transcript_segments: [{ text: "明日、本を返しといて", start: 50, end: 55, is_user: false }] };
+  const r = await omiPost(new NextRequest(`${B}/api/voice/omi?key=${webhookKey()}`, { method: "POST", body: JSON.stringify(body) }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(cues().map((c) => c.at), [end.toISOString()]);
+  const sent = fake(reply([{ from: [1], what: "本を返す", ...FULL, quote: "明日、本を返しといて" }]));
+  await favorTick(() => new Date(end.getTime() + 36_000));
+  assert.match(said(sent[0]), /相手: 明日、本を返しといて/);
+});
+
+test("画面の口: 聞いた・戻す・日を変える・会話の設定", async () => {
+  const act = async (id: number, body: unknown) => oneT(human(`/api/favors/${id}`, { method: "POST", body }), p(id));
+  const f = await madeOne("本を返しといて", { due: undefined });
+  const day = dayOf(new Date(Date.now() + 86_400_000));
+  // 札の日は試験の時計(2031年)、口は今の時計で動く
+  assert.equal((await act(f.id, { action: "day", day })).status, 200);
+  assert.equal(getTask(f.task!.id)!.scheduledDate, day);
+  assert.equal((await act(f.id, { action: "day", day: "2020-01-01" })).status, 400);
+  assert.equal((await act(f.id, { action: "day", day: "" })).status, 200);
+  assert.equal(getTask(f.task!.id)!.scheduledDate, null);
+  assert.equal((await act(f.id, { action: "asked" })).status, 400, "タスクにした物は、返事待ちにできない");
+  assert.equal((await act(f.id, { action: "undo" })).status, 200);
+  assert.equal((await act(f.id, { action: "asked" })).status, 200);
+  assert.equal(only().asked, true);
+  const key = favorKey();
+  const set = async (body?: unknown) => (await (await setPost(human("/api/favors/settings", { method: "POST", body }))).json()) as { key: string; talk: { on: boolean } };
+  assert.deepEqual([(await set({ talk: true })).talk.on, talkOn(), favorKey() === key], [true, true, true], "設定を変えても、鍵は変えない");
+  assert.equal((await set({ talk: false })).talk.on, false);
+  assert.equal(((await (await setGet(human("/api/favors/settings"))).json()) as { talk: { on: boolean } }).talk.on, false);
+});
+
+test("日の言い方と、選び直す日の候補", () => {
+  const today = "2031-01-08"; // 水
+  assert.deepEqual(["2031-01-08", "2031-01-09", "2031-01-10", "2031-01-14", "2031-01-15", "2031-01-07"].map((d) => dayWord(d, today)), ["今日", "明日", "金曜", "火曜", "1/15(水)", "1/7(火)"]);
+  assert.equal(dayWord("2031-01-08", today, true), "1/8(水)");
+  assert.deepEqual([whenWord({ day: null, part: "午前" }, today), whenWord({ day: "2031-01-09", part: "" }, today), whenWord({ day: "2031-01-09", part: "夜" }, today)], ["", "明日", "明日の夜"]);
+  assert.deepEqual(dayChoices(today), ["2031-01-08", "2031-01-09", "2031-01-11"]);
+  assert.deepEqual(dayChoices("2031-01-10"), ["2031-01-10", "2031-01-11", "2031-01-12"], "金曜は、明日が土曜なので日曜を出す");
+  assert.deepEqual(dayChoices("2031-01-11"), ["2031-01-11", "2031-01-12", "2031-01-18"]);
+  assert.equal(dayOf(new Date("2031-01-08T15:00:00Z")), "2031-01-09", "日本時間の日付");
 });
