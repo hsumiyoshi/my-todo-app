@@ -23,9 +23,13 @@
  * | 報告待ち → archived  | 「取り下げる」: 完了にせず、人間の選んだ記録を付ける                   |
  * | 報告待ち → 他の置き場 | 報告の印を外す(差し戻し・自分で続ける・手で戻した)                  |
  * | done/archived → 他   | 報告の印も消す(Archive の取り消しで、古い報告が報告待ちに戻らないように)|
+ * | done → 話をする      | 完了の記録と日付を控える。次の回は消さない(#1816)                      |
+ * | 話の途中 → done など | 控えた完了の記録に戻す。次の回は作らない。やり直しの時は控えを捨てる   |
  *
  * 報告待ち = 作業中 + 報告の印(reportedAt)。AIの報告では完了にせず、人間が選ぶまで作業中のまま持つ(#459)
  */
+
+import { takeTalk, talkPutBack, talkRecord, type Talk } from "./talk";
 
 export type ActorKind = "human" | "ai" | "system";
 
@@ -54,12 +58,20 @@ export interface TransitionInput {
     completedAt?: string | null;
     reportedAt?: string | null;
     reportedBy?: string | null;
+    reviewedAt?: string | null;
+    reviewedBy?: string | null;
+    dueDate?: string | null;
+    scheduledDate?: string | null;
+    /** 完了した後のやり取り(#1816)の途中なら、元の完了の控え */
+    talk?: Talk | null;
   };
   /**
    * 今回の更新で決まった列(status と waitingFor・assigneeType だけを見る)。
    * status は今と同じ値でもよい(AIが「作業中にする」と言ったら、既に作業中でも占有する)
    */
   next: { status?: string; waitingFor?: string | null; assigneeType?: string };
+  /** 完了した後のやり取り(#1816)で動かす。人間が送った(done → todo)・AI が答えた(todo → doing)・また送った(doing → todo) */
+  talking?: boolean;
   actor: string;
   now: string;
 }
@@ -101,7 +113,7 @@ export function reportedByMine(reporter: string | null | undefined, me: string):
 /** 報告待ちの間も、報告したAI(と受付の親)が直せる欄(#876)。コメントで届いた詳しい事を写すため */
 export const REPORT_PENDING_EDITABLE = ["description", "steps"] as const;
 
-export function planTransition({ existing, next, actor, now }: TransitionInput): TransitionPlan {
+export function planTransition({ existing, next, actor, now, talking = false }: TransitionInput): TransitionPlan {
   const who = actorKind(actor);
   const changes: Record<string, unknown> = {};
   const logged: string[] = [];
@@ -112,7 +124,9 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
   const closed = (st: string) => st === "done" || st === "archived";
   const pending = isReportPending(existing);
   // Archive から完了に戻すだけなら、完了の記録はそのまま(次回分を作り直さない)
-  const completing = statusChanged && to === "done" && !(existing.status === "archived" && !!existing.completedAt);
+  const talk = existing.talk ?? null;
+  // 話をしただけの物(#1816)を完了に戻すのは、完了のやり直しではない
+  const completing = statusChanged && to === "done" && !(existing.status === "archived" && !!existing.completedAt) && !talk;
   if (statusChanged) {
     if (completing && pending) {
       // 報告待ちを完了にする = 人間が「完了にする」を選んだ。完了者は報告したAIのまま残す(AIの分担の数え方・報告の表示)
@@ -142,6 +156,16 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
       changes.reportedAt = null;
       changes.reportedBy = null;
     }
+    if (talking && closed(existing.status) && !closed(to!)) {
+      const kept = takeTalk(existing, now);
+      changes.talk = JSON.stringify(kept);
+      for (const k of Object.keys(kept.put)) changes[k] = null;
+    } else if (talk && closed(to!)) {
+      Object.assign(changes, talkRecord(talk, pending), pending ? { reviewedAt: now, reviewedBy: actor } : {}, talkPutBack(talk, existing, true), { talk: null });
+    } else if (talk && !talking && to !== "waiting" && !(existing.status === "waiting" && to === "todo")) {
+      // AI が作業を始めた・人間が置き場を変えた。やり直しなので、控えを捨てる(質問と、答えて Todo に戻る行き来では捨てない)
+      Object.assign(changes, talkPutBack(talk, existing, false), { talk: null });
+    }
     if (to !== "doing") {
       // 占有は「AIが今触っている」の表明。doing 以外へ移ったら外す(明示の解放を故障点にしない)
       changes.claimedBy = null;
@@ -156,6 +180,7 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
     to === "doing" &&
     who === "ai" &&
     !toHuman &&
+    !talking &&
     !(existing.claimedBy === actor && claimActive(existing, Date.parse(now)))
   ) {
     changes.claimedBy = actor;
@@ -198,7 +223,8 @@ export function planTransition({ existing, next, actor, now }: TransitionInput):
     autoClaimed,
     after: {
       completed: completing,
-      reopened: statusChanged && closed(existing.status) && !closed(to!),
+      // 話をするだけ(#1816)なら、次の回はそのまま残す
+      reopened: statusChanged && closed(existing.status) && !closed(to!) && !talking,
       // 判断待ちを抜けた時は誰が動かしても取り下げる。人間が完了にした時も残った質問は意味を失う。
       // (AIの完了は未回答の質問があると拒否するので、ここには来ない)
       withdrawQuestions: statusChanged && (existing.status === "waiting" || (to === "done" && who === "human")),

@@ -19,6 +19,8 @@ export interface WorkTask {
   timeBlockStart: string | null;
   priority: number | null;
   span?: boolean | null;
+  /** 完了した後のやり取り(#1816)の途中 */
+  talk?: unknown;
 }
 
 /** 手順の済みの印を、端末に覚える鍵。タスクには書かない(人間が決めた) */
@@ -43,7 +45,7 @@ export function nextStep(checked: number[], count: number): number | null {
 
 /** 今日の作業に数える物。人間の担当で、Todo か Doing。他者待ち・AIの報告待ちは、人間が手を動かす物でないので外す */
 function workable(t: WorkTask): boolean {
-  return (t.status === "todo" || t.status === "doing") && t.assigneeType !== "ai" && !isWaitingOn(t) && !(t.status === "doing" && t.reportedAt);
+  return (t.status === "todo" || t.status === "doing") && t.assigneeType !== "ai" && !isWaitingOn(t) && !t.talk && !(t.status === "doing" && t.reportedAt);
 }
 
 /**

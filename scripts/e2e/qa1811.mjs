@@ -382,6 +382,8 @@ try {
       await p.waitForTimeout(400);
       await panel.locator(".question-list-item", { hasText: `#${T8.seq}` }).click();
       await panel.locator(".question-task", { hasText: T8.title }).waitFor({ timeout: 5_000 });
+      // 文は、質問が替わった後に入れ替わる。混んだ時は、1コマ早く読んでしまう
+      await until(async () => (await bell.text.inputValue()) === "", 3_000);
       check(`${n} 7 別の質問の欄には、添えた物も文も出ない`, (await bell.form.locator(".file-chip").count()) === 0 && (await bell.text.inputValue()) === "");
       await panel.locator(".question-list-item", { hasText: `#${T7.seq}` }).click();
       await panel.locator(".question-task", { hasText: T7.title }).waitFor({ timeout: 5_000 });

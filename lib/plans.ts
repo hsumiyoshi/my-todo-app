@@ -1,4 +1,4 @@
-import { and, asc, inArray, isNotNull, isNull, like, ne } from "drizzle-orm";
+import { and, asc, inArray, isNotNull, isNull, like, ne, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { planLabel } from "./planLabel";
 import { taskDeps, tasks, type TaskRow } from "./schema";
@@ -98,11 +98,14 @@ export interface RunningPlan {
   lastMovedAt: string | null;
 }
 
+/** 完了した後のやり取りの途中(#1816)は、作業は済んでいるので、済んだタスクに数える */
+const settledStatus = sql<string>`CASE WHEN ${tasks.talk} IS NOT NULL THEN 'done' ELSE ${tasks.status} END`;
+
 const columns = {
   id: tasks.id,
   seq: tasks.seq,
   title: tasks.title,
-  status: tasks.status,
+  status: settledStatus,
   parentId: tasks.parentId,
   assigneeType: tasks.assigneeType,
   assigneeId: tasks.assigneeId,
@@ -343,7 +346,7 @@ export function runningPlans(): RunningPlan[] {
     ? db
         .select(columns)
         .from(tasks)
-        .where(and(inArray(tasks.id, parentIds), ne(tasks.status, "done"), ne(tasks.status, "archived")))
+        .where(and(inArray(tasks.id, parentIds), ne(settledStatus, "done"), ne(tasks.status, "archived")))
         .all()
     : [];
   const children = stepsOf(parents.map((p) => p.id));

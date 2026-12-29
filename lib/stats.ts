@@ -1,10 +1,11 @@
-import { and, eq, gte, inArray, isNotNull, isNull, like, notInArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, like, notInArray, or } from "drizzle-orm";
 import { getDb } from "./db";
 import { activityLog, OPEN_STATUSES, questions, tasks } from "./schema";
 import { listUnreviewed, todayStr } from "./tasks";
 import { CLOSED_TASK_STATUSES } from "./questions";
 import { pushCounts, type PushCounts } from "./pushQueue";
 import { replyStats, type ReplyStats } from "./replyStats";
+import { readTalk } from "./talk";
 
 /** ISO datetime(UTC) をサーバーローカルの YYYY-MM-DD に変換 */
 function localDate(iso: string): string {
@@ -73,13 +74,13 @@ function completionEvents(): { taskId: string; actor: string; date: string }[] {
   return getDb()
     .select()
     .from(tasks)
-    .where(and(eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
+    .where(or(and(eq(tasks.status, "done"), isNotNull(tasks.completedAt)), isNotNull(tasks.talk)))
     .all()
-    .map((row) => ({
-      taskId: row.id,
-      actor: row.completedBy ?? row.updatedBy,
-      date: localDate(row.completedAt!),
-    }));
+    .flatMap((row) => {
+      // 完了した後のやり取りの途中(#1816)は、元の完了の記録で数える
+      const done = row.status === "done" ? row : readTalk(row.talk);
+      return done?.completedAt ? [{ taskId: row.id, actor: done.completedBy ?? row.updatedBy, date: localDate(done.completedAt) }] : [];
+    });
 }
 
 /** includePrivate は、AI の報告への返し方(replies)に私用のタスクを入れるか。人間の画面だけが入れる */
@@ -161,7 +162,7 @@ export function computeStats(opts: { includePrivate?: boolean } = {}): Stats {
   }
   for (const log of reviewLogs) {
     // 待ち時間は人間の判断(完了にする・続けて依頼する・取り下げる)だけで測る
-    if (!/"result":"(approve|reject|withdraw|takeover)"/.test(log.detail ?? "")) continue;
+    if (!/"result":"(approve|reject|withdraw|takeover)"/.test(log.detail ?? "") || /"talk":true/.test(log.detail ?? "")) continue;
     const reportAt = (reportsById.get(log.taskId) ?? []).filter((at) => at <= log.createdAt).sort().pop();
     if (reportAt) reviewWaitHours.push((new Date(log.createdAt).getTime() - new Date(reportAt).getTime()) / 3600000);
   }
@@ -169,7 +170,8 @@ export function computeStats(opts: { includePrivate?: boolean } = {}): Stats {
     try {
       const detail = JSON.parse(log.detail ?? "{}");
       // 繰り返しの差し戻しは元と次回分の両方に記録するので、引き継ぎ側は数えない
-      if (detail.carriedFrom) continue;
+      // 完了した後のやり取りの答え(#1816)を閉じた物も、数えない
+      if (detail.carriedFrom || detail.talk === true) continue;
       const result = detail.result;
       if (result === "approve") reviewApproved30d++;
       // 取り消しは、取り消した判断の数から引く(取り下げの取り消しは of=withdraw)

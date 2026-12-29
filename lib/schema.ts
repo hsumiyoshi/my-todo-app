@@ -81,6 +81,8 @@ export const tasks = sqliteTable("tasks", {
   todayStatus: text("today_status"),
   todayStatusAt: text("today_status_at"),
   todayStatusBy: text("today_status_by"),
+  /** 完了した後のやり取り(#1816)の控え(JSON)。話をしている間だけある。完了に戻す時に、元の完了の記録へ戻す(lib/talk.ts) */
+  talk: text("talk"),
   /** 何のためのタスクか(#1625)。AI が報告・質問と一緒に書く1行。計画の「目的」があれば、画面はそちらを先に出す(lib/purpose.ts) */
   purpose: text("purpose"),
   /**

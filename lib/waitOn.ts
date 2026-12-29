@@ -13,6 +13,7 @@ import { addComment, awaitingAiReply, createTask, getTask, listUnreviewed, Valid
 import { asideItems } from "./aside";
 import { heldAtNight, nightView } from "./night";
 import { openQuestionTaskIds } from "./questions";
+import { settled } from "./talk";
 
 const CLOSED = ["done", "archived"];
 
@@ -28,7 +29,7 @@ export function waitingItems(ids: string[]): Map<string, { since: string; on: nu
   if (edges.length === 0) return out;
   const pre = new Map(
     db
-      .select({ id: tasks.id, seq: tasks.seq, status: tasks.status })
+      .select({ id: tasks.id, seq: tasks.seq, status: tasks.status, talk: tasks.talk })
       .from(tasks)
       .where(inArray(tasks.id, [...new Set(edges.map((e) => e.dependsOn))]))
       .all()
@@ -37,7 +38,7 @@ export function waitingItems(ids: string[]): Map<string, { since: string; on: nu
   const open = new Map<string, { since: string; on: number[] }>();
   for (const e of edges) {
     const p = pre.get(e.dependsOn);
-    if (!p || CLOSED.includes(p.status) || p.seq === null) continue;
+    if (!p || settled(p) || p.seq === null) continue;
     const cur = open.get(e.taskId) ?? { since: "", on: [] };
     open.set(e.taskId, { since: e.createdAt > cur.since ? e.createdAt : cur.since, on: [...cur.on, p.seq].sort((a, b) => a - b) });
   }

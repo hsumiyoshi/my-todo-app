@@ -15,6 +15,7 @@ interface Row {
   reportedAt?: string | null;
   waitingFor?: string | null;
   scheduledDate?: string | null;
+  talk?: unknown;
 }
 
 /** today は YYYY-MM-DD(サーバーの日付)。blocked は、済んでいない前提がある印 */
@@ -22,6 +23,8 @@ export function refState(t: Row, today: string, blocked = false): RefState {
   if (t.status === "done") return { label: "済み", tone: "done" };
   if (t.status === "archived") return { label: "片付けた", tone: "done" };
   if (t.status === "waiting" || (t.status === "doing" && t.reportedAt)) return { label: "あなたの番", tone: "you" };
+  // 完了した後のやり取り(#1816)で、AI の答えを待っている
+  if (t.talk) return { label: "AIの番", tone: "ai" };
   if (t.waitingFor) return { label: "返事待ち", tone: "rest" };
   if (t.status === "doing") return t.assigneeType === "ai" ? { label: "AIが作業中", tone: "ai" } : { label: "あなたが作業中", tone: "you" };
   if (t.scheduledDate && t.scheduledDate > today) return { label: `${Number(t.scheduledDate.slice(5, 7))}/${Number(t.scheduledDate.slice(8, 10))}から`, tone: "rest" };

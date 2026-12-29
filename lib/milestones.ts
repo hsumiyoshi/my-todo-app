@@ -30,6 +30,7 @@ import {
   type MileState,
   type WeekPlan,
 } from "./milestoneRules";
+import { readTalk } from "./talk";
 
 /**
  * 計画の節目(#1776)の読み書き。決まり(日の計算・文・並び)は lib/milestoneRules.ts。
@@ -91,13 +92,17 @@ const findPlan = (key: string) => runningPlans().find((p) => p.key === key) ?? n
 /** 計画の始まり(最初の段を作った日)と、段ごとの済んだ日 */
 function timesOf(p: RunningPlan): { start: string | null; doneAt: Map<string, string> } {
   const rows = getDb()
-    .select({ id: tasks.id, createdAt: tasks.createdAt, completedAt: tasks.completedAt, status: tasks.status })
+    .select({ id: tasks.id, createdAt: tasks.createdAt, completedAt: tasks.completedAt, status: tasks.status, talk: tasks.talk })
     .from(tasks)
     .where(inArray(tasks.id, p.steps.map((s) => s.id)))
     .all();
   const day = (iso: string) => new Date(iso).toLocaleDateString("sv-SE");
   const start = rows.map((r) => day(r.createdAt)).sort()[0] ?? null;
-  return { start, doneAt: new Map(rows.flatMap((r) => (r.status === "done" && r.completedAt ? [[r.id, day(r.completedAt)] as const] : []))) };
+  return { start, doneAt: new Map(rows.flatMap((r) => {
+    // 完了した後のやり取りの途中(#1816)は、元の完了した日で数える
+    const at = r.status === "done" ? r.completedAt : readTalk(r.talk)?.completedAt;
+    return at ? [[r.id, day(at)] as const] : [];
+  })) };
 }
 
 /** 計画1つの、節目・速さ・日を直す案 */
@@ -433,7 +438,7 @@ export function weekView(now = new Date()): WeekView {
   const inPlan = new Set(runningPlans().flatMap((p) => [...p.steps.map((s) => s.id), ...(p.parentId ? [p.parentId] : [])]));
   const rows = getDb().all<{ id: string; seq: number | null; title: string; due_date: string | null; scheduled_date: string | null; assignee_type: string | null }>(
     sql`SELECT id, seq, title, due_date, scheduled_date, assignee_type FROM tasks
-      WHERE status IN ('todo', 'doing', 'waiting') AND recur IS NULL AND recur_from IS NULL AND (due_date <= ${weekEnd} OR scheduled_date <= ${weekEnd}) ORDER BY COALESCE(due_date, scheduled_date), seq`
+      WHERE status IN ('todo', 'doing', 'waiting') AND talk IS NULL AND recur IS NULL AND recur_from IS NULL AND (due_date <= ${weekEnd} OR scheduled_date <= ${weekEnd}) ORDER BY COALESCE(due_date, scheduled_date), seq`
   );
   const loose = rows.filter((r) => !inPlan.has(r.id)).map((r) => ({ id: r.id, seq: r.seq, title: r.title, date: firstDate({ dueDate: r.due_date, scheduledDate: r.scheduled_date })!, ai: r.assignee_type === "ai" }));
   return { weekStart, weekEnd, ...weekOrder(weekPlans(today)), loose };

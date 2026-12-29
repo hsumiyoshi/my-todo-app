@@ -15,6 +15,9 @@ import { planLabel } from "./planLabel";
 /** 前提として待ちを解く状態 */
 const RESOLVED = ["done", "archived"];
 
+/** 完了した後のやり取りの途中(#1816)は、作業は済んでいるので、完了のままの物として見る */
+const asSettled = <T extends { status: string; talk: string | null }>(t: T): T => (t.talk ? { ...t, status: "done" } : t);
+
 /** 1つのタスクに付けられる前提の上限(図が読めなくなる前に止める) */
 export const MAX_DEPS = 20;
 
@@ -27,12 +30,12 @@ export interface DepTask {
   resolved: boolean;
 }
 
-const toDep = (t: Pick<TaskRow, "id" | "seq" | "title" | "status">): DepTask => ({
+const toDep = (t: Pick<TaskRow, "id" | "seq" | "title" | "status" | "talk">): DepTask => ({
   id: t.id,
   seq: t.seq,
   title: t.title,
-  status: t.status,
-  resolved: RESOLVED.includes(t.status),
+  status: asSettled(t).status,
+  resolved: RESOLVED.includes(asSettled(t).status),
 });
 
 /** 「#22」「22」・UUID のどれでもタスクを引く。無ければ null */
@@ -74,11 +77,11 @@ export function openPrerequisiteMap(): Map<string, number[]> {
   const ids = [...new Set(edges.flatMap((e) => [e.taskId, e.dependsOn]))];
   const rows = new Map(
     db
-      .select({ id: tasks.id, seq: tasks.seq, status: tasks.status })
+      .select({ id: tasks.id, seq: tasks.seq, status: tasks.status, talk: tasks.talk })
       .from(tasks)
       .where(inArray(tasks.id, ids))
       .all()
-      .map((r) => [r.id, r])
+      .map((r) => [r.id, asSettled(r)])
   );
   const out = new Map<string, number[]>();
   for (const e of edges) {
@@ -306,11 +309,12 @@ function planBuckets(opts: { project?: string }): Map<string, PlanBucket> {
     )
     .orderBy(asc(tasks.createdAt), asc(tasks.seq))
     .all()
+    .map(asSettled)
     .filter((t) => !linked.has(t.id));
   const parentIds = [...new Set(rows.map((r) => r.parentId).filter((id): id is string => !!id))];
   const parents = new Map(
     (parentIds.length ? db.select().from(tasks).where(inArray(tasks.id, parentIds)).all() : [])
-      .filter((p) => !RESOLVED.includes(p.status))
+      .filter((p) => !RESOLVED.includes(asSettled(p).status))
       .map((p) => [p.id, p])
   );
   const byKey = new Map<string, PlanBucket>();
@@ -456,7 +460,7 @@ function singleTasks(project?: string, grouped: Set<string> = new Set()): GraphN
     .orderBy(desc(tasks.seq))
     .all()
     // 計画の枠に入れた物は、単発の並びに重ねて出さない(#638)
-    .filter((t) => !linked.has(t.id) && !grouped.has(t.id));
+    .filter((t) => !linked.has(t.id) && !grouped.has(t.id) && !t.talk);
   const nodes = rows.map((t) => toNode(t, false, 0));
   return [...nodes.filter((n) => n.mine), ...nodes.filter((n) => !n.mine)].slice(0, MAX_SINGLES);
 }
@@ -500,7 +504,7 @@ export function dependencyGraph(opts: { project?: string; includeDone?: boolean;
   const all = db.select({ taskId: taskDeps.taskId, dependsOn: taskDeps.dependsOn }).from(taskDeps).all();
   if (all.length === 0) return finish([], [], new Map());
   const ids = [...new Set(all.flatMap((e) => [e.taskId, e.dependsOn]))];
-  const rows = new Map(db.select().from(tasks).where(inArray(tasks.id, ids)).all().map((r) => [r.id, r]));
+  const rows = new Map(db.select().from(tasks).where(inArray(tasks.id, ids)).all().map((r) => [r.id, asSettled(r)]));
   const inScope = all.filter((e) => {
     const a = rows.get(e.dependsOn);
     const b = rows.get(e.taskId);
@@ -566,11 +570,11 @@ export function waitingCountMap(): Map<string, number> {
   const ids = [...new Set(edges.flatMap((e) => [e.taskId, e.dependsOn]))];
   const status = new Map(
     db
-      .select({ id: tasks.id, status: tasks.status })
+      .select({ id: tasks.id, status: tasks.status, talk: tasks.talk })
       .from(tasks)
       .where(inArray(tasks.id, ids))
       .all()
-      .map((r) => [r.id, r.status])
+      .map((r) => [r.id, asSettled(r).status])
   );
   const open = (id: string) => status.has(id) && !RESOLVED.includes(status.get(id)!);
   const next = new Map<string, string[]>();

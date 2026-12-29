@@ -21,6 +21,8 @@ export interface StartTask {
   reportedAt?: string | null;
   /** 期間の印(#737)。期間の間は持ち越しに数えない */
   span?: boolean | null;
+  /** 完了した後のやり取り(#1816)の途中。AI の返事を待つ物なので、候補に出さない */
+  talk?: unknown;
 }
 
 const addDays = (date: string, days: number) => {
@@ -33,7 +35,7 @@ const addDays = (date: string, days: number) => {
  * 自分が動く物(AI委任と他者待ちは、停滞レーダーと AI画面・週次レビューの催促で扱う)。
  * 報告待ち(#459)は AI画面の「あなたの番」で選ぶので、作業中の候補に重ねない
  */
-const mine = (t: StartTask) => t.assigneeType !== "ai" && !isWaitingOn(t) && !(t.status === "doing" && t.reportedAt);
+const mine = (t: StartTask) => t.assigneeType !== "ai" && !isWaitingOn(t) && !t.talk && !(t.status === "doing" && t.reportedAt);
 
 /**
  * 締切超過・持ち越し(やる日を過ぎた Todo・作業中)。週次レビューの手順2と同じ顔ぶれ

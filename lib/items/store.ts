@@ -111,7 +111,12 @@ const toLinked = (r: LinkRow): LinkedTask => ({
 
 /** 結び付いたタスク(消したタスクは出さない)。itemId を渡すと、その項目の分だけ */
 function linkedTasks(itemId?: number): Map<number, LinkedTask[]> {
-  const rows = getDb().all<LinkRow>(sql`SELECT l.item_id, t.id, t.seq, t.title, t.status, t.due_date, t.scheduled_date, t.created_at, t.completed_at
+  const rows = getDb().all<LinkRow>(sql`SELECT l.item_id, t.id, t.seq, t.title, t.created_at,
+      -- 完了した後のやり取りの途中(#1816)は、済んだ物のまま出す
+      CASE WHEN t.talk IS NULL THEN t.status ELSE 'done' END AS status,
+      coalesce(t.due_date, json_extract(t.talk, '$.put.dueDate')) AS due_date,
+      coalesce(t.scheduled_date, json_extract(t.talk, '$.put.scheduledDate')) AS scheduled_date,
+      coalesce(t.completed_at, json_extract(t.talk, '$.completedAt')) AS completed_at
     FROM item_links l JOIN tasks t ON t.id = l.task_id
     WHERE (${itemId ?? null} IS NULL OR l.item_id = ${itemId ?? null})
     ORDER BY t.created_at DESC`);

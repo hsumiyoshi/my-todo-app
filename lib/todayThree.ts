@@ -1,6 +1,7 @@
 import { planLabel } from "./planLabel";
 import { isWaitingOn } from "./place";
 import { inSpan } from "./span";
+import { settled } from "./talk";
 
 /**
  * 今日の3つ(#730)。毎朝、アプリが出す案を押して選び、「これでいく」で1日の3つを決める。
@@ -71,6 +72,8 @@ export interface ThreeTask {
   span?: boolean | null;
   /** 一覧で人間が手で並べた順(#946。「ほかの Todo」を一覧と同じ順に出す) */
   sortOrder?: number | null;
+  /** 完了した後のやり取り(#1816)の途中 */
+  talk?: unknown;
 }
 
 /** 今週・今年の目標。テーマ(時間の枠の設定のテーマ)ごとに1つ */
@@ -98,7 +101,7 @@ export interface ThreePick {
 
 /** 自分が動く物だけ。AIの担当・他者待ち・AIの報告待ちは、ほかの所で扱う */
 const mine = (t: ThreeTask) =>
-  t.assigneeType !== "ai" && !isWaitingOn(t) && !(t.status === "doing" && t.reportedAt) && (t.status === "todo" || t.status === "doing");
+  t.assigneeType !== "ai" && !isWaitingOn(t) && !t.talk && !(t.status === "doing" && t.reportedAt) && (t.status === "todo" || t.status === "doing");
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
@@ -193,7 +196,7 @@ export function suggest(
     .map(({ t, r }) => toPick(t, r.reason));
   const rankedIds = new Set(ranked.map((p) => p.taskId));
   const others = tasks
-    .filter((t) => !rankedIds.has(t.id) && !isWaitingOn(t) && t.status !== "done" && t.status !== "archived")
+    .filter((t) => !rankedIds.has(t.id) && !isWaitingOn(t) && !settled(t))
     .map((t) => ({ t, s: stateOf(t, ctx.date) }))
     // 状況ごとに固める(進んでいる途中の物を上に。stateOf)。同じ状況の中は、タスクの一覧と同じ順(手で並べた順 → 新しい順)
     .sort(

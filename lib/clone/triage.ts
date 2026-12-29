@@ -82,6 +82,8 @@ export function triageTargets(now = new Date()): TriageTarget[] {
         isNull(tasks.scheduledDate),
         isNull(tasks.dueDate),
         isNull(tasks.pinnedAt),
+        // 完了した後のやり取りの途中(#1816)は、済んだ物。日付は控えて外してある
+        isNull(tasks.talk),
         notInArray(tasks.assigneeType, ["ai"]),
       ),
     )

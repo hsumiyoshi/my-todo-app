@@ -17,8 +17,16 @@ export function ClaimChip({ task }: { task: ApiTask }) {
   // AIが報告し、あなたが選ぶのを待っている(#459)。作業中のまま、AIは動かない
   if (isReportPending(task)) {
     return (
-      <span className="chip chip-unreviewed" title="AIが報告しました。完了にするか選んでください(選ぶまで作業中のまま)">
+      <span className="chip chip-unreviewed" title={task.talk ? "完了した後のやり取りに、AIが答えました。完了にするか選んでください" : "AIが報告しました。完了にするか選んでください(選ぶまで作業中のまま)"}>
         報告待ち
+      </span>
+    );
+  }
+  // 完了した後に「AI に送る」で書き、答えを待っている(#1816)
+  if (task.talk) {
+    return (
+      <span className="chip chip-claimed" title="完了した後に、AIへ送りました。答えが届くと「報告待ち」になります">
+        完了後のやり取り
       </span>
     );
   }

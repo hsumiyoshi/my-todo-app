@@ -26,6 +26,7 @@ import { pickAnswerTarget } from "./answerTarget";
 import { aiDisplayName, aiFamilyRoot, getAiAliases } from "./aliases";
 import type { Actor } from "./auth";
 import { placeOf } from "./place";
+import { readTalk, talkPutBack } from "./talk";
 import { isReportPending, reportedByMine } from "./transitions";
 import { CLONE_ACTOR, kindEnabled, kindKey, resolveQuestionDraft } from "./clone/outcome";
 import { draftsSoon } from "./clone/soon";
@@ -510,6 +511,9 @@ function answerInTransaction(
   if (takeBack) {
     // 重ねた質問も取り下げる(判断待ちのまま人間担当にすると、誰も答えない質問が残る)
     withdrawnOthers = withdrawOtherQuestions(row.taskId, actor, answeredAt, TAKE_BACK_WITHDRAWN);
+    // 完了した後のやり取り(#1816)の途中なら、人間のやり直しになる。控えを残すと「AI の答えを待っている」と出続けた
+    const talk = readTalk(db.select().from(tasks).where(eq(tasks.id, row.taskId)).get()?.talk);
+    if (talk) db.update(tasks).set({ talk: null, ...talkPutBack(talk, task ?? {}, false) }).where(eq(tasks.id, row.taskId)).run();
     const now = db.select().from(tasks).where(eq(tasks.id, row.taskId)).get();
     if (now) {
       // AIが進めていた作業中は Todo へ(人間はまだ始めていない)。人間が自分で作業中にした物はそのまま
