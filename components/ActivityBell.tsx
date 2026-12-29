@@ -5,7 +5,7 @@ import { REFRESH_EVENT } from "./QuickAdd";
 import TaskModal from "./TaskModal";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
-import { actorInfo, describeRelease, describeUpdate, STATUS_LABELS } from "./types";
+import { describeRelease, describeUpdate, STATUS_LABELS, writerInfo } from "./types";
 import { useSecretaryName } from "./secretaryName";
 import { useLayer } from "./useLayer";
 import { hideAttachmentHint } from "@/lib/attachmentNoteText";
@@ -203,8 +203,8 @@ export default function ActivityBell({ embedded = false, visible = false, onClos
                 <span className="bell-dot" />
                 <span className="bell-body">
                   <span className="bell-line1">
-                    <span className={`actor-badge ${actorInfo(item.actor).kind}`} title={item.actor}>
-                      {actorInfo(item.actor, secretary).label}
+                    <span className={`actor-badge ${writerInfo(item).kind}`} title={item.actor}>
+                      {writerInfo(item, secretary).label}
                     </span>{" "}
                     {ACTION_LABELS[item.action] ?? item.action}
                     {item.taskSeq !== null && <span className="task-id"> #{item.taskSeq}</span>}

@@ -26,6 +26,7 @@ import { homeProject } from "../aiFeed";
 import { parseQuickInput } from "../quickparse";
 import { STATUS_LABEL_JA } from "../labels";
 import { writeHumanComment } from "../reach";
+import { SECRETARY_PEN } from "../pen";
 import { createTask, getTask, todayStr, updateTask, ValidationError, type Task } from "../tasks";
 import { CHAT_FILE_BYTES, chatFileCount, chatFileNote, chatFilesOf, conversationFileBytes, copyChatFilesToTask, expandFiles, type ChatFileMeta } from "./files";
 import { chatImagesOf, copyChatImagesToTask, expandImages, photoCount, photoNote, type ChatImageMeta } from "./images";
@@ -37,6 +38,8 @@ import { CLONE_ACTOR } from "../clone/outcome";
 
 /** この時間あけて話しかけたら、新しい話にする */
 export const IDLE_HOURS = 6;
+/** 秘書が自分の番で出したまとめ(#1837)に、人間がまだ答えていない話を、続ける時間 */
+export const LEAD_KEEP_HOURS = 24;
 /** 1回の呼び出しで読む量がこれを越えたら、次は新しい話にする(トークン) */
 export const MAX_CONTEXT_TOKENS = 120_000;
 /** 画面に出す発言の数(1つの話の新しい方から) */
@@ -111,6 +114,15 @@ function hasMessages(convId: number): boolean {
   return !!getDb().get(sql`SELECT 1 FROM chat_messages WHERE conversation_id = ${convId} LIMIT 1`);
 }
 
+/**
+ * 人間が最後に書いた後に、秘書が自分の番で仕切った(#1837)話か。人間は、まだそのまとめに答えていない。
+ * 夜に話した事のまとめに朝答えられるように、時間では話を替えない
+ */
+function awaitsHuman(convId: number): boolean {
+  return !!getDb().get(sql`SELECT 1 FROM chat_usage WHERE conversation_id = ${convId} AND source = 'lead'
+    AND at > coalesce((SELECT max(created_at) FROM chat_messages WHERE conversation_id = ${convId} AND role = 'user' AND text IS NOT NULL), '') LIMIT 1`);
+}
+
 /** 直近の呼び出しで読んだ量(入力・キャッシュ・出力の合計)。まだ呼んでいなければ 0 */
 export function lastContextTokens(convId: number): number {
   const r = getDb().get<{ n: number }>(
@@ -125,7 +137,7 @@ export function closeConversation(now = new Date()): void {
 }
 
 /**
- * 話しかける先の話。開いている話が無いか、6時間あいたか、長くなりすぎたか、
+ * 話しかける先の話。開いている話が無いか、6時間あいたか(秘書のまとめに答えていない時は24時間)、長くなりすぎたか、
  * 決まり文と道具の一覧が変わった時(promptHash が違う)は、新しい話を作る。rolled は、新しくした訳(画面に1行で出す)。
  * files は、この発言に添えるファイルの長さと大きさ(#1794)。足すと長くなりすぎる時は、先に新しい話にする
  * (足した後に話が替わると、添えたばかりのファイルが次の発言で読めなくなる)
@@ -135,7 +147,7 @@ export function conversationForTurn(now = new Date(), promptHash: string | null 
   const open = openConversation();
   let rolled: "idle" | "long" | "rules" | null = null;
   if (open && hasMessages(open.id)) {
-    if (now.getTime() - new Date(open.last_at).getTime() > IDLE_HOURS * 3_600_000) rolled = "idle";
+    if (now.getTime() - new Date(open.last_at).getTime() > (awaitsHuman(open.id) ? LEAD_KEEP_HOURS : IDLE_HOURS) * 3_600_000) rolled = "idle";
     else if (lastContextTokens(open.id) + files.tokens > MAX_CONTEXT_TOKENS) rolled = "long";
     else if (files.bytes > 0 && conversationFileBytes(open.id) + files.bytes > CHAT_FILE_BYTES) rolled = "long";
     else if (promptHash && open.prompt_hash !== promptHash) rolled = "rules";
@@ -155,13 +167,15 @@ export function conversationForTurn(now = new Date(), promptHash: string | null 
 
 /**
  * 話が替わる時に、前の話から新しい話へ移す物(閉じた話に残すと、画面から消える)。
- * - 秘書がアプリから出した札(message_id = 0)で、まだ答えの無い物。今は出していないが、前(#1348)に出した札が残る
+ * - 秘書がアプリから出した札(message_id = 0)で、まだ答えの無い物。今は出していないが、前(#1348)に出した札が残る。
+ *   秘書が自分の番で出した札(lead。#1837)も同じ。人間がまだ見ていない間に話が替わると、見えなくなる
  * - 育ちの1行(#1371)と声の会話のカード(#1825)のうち、人間が前の話で最後に書いた後に出した物(まだ話していない間に出た物)。
  *   どちらも二度出さないので、移さないと見えなくなる
  */
 function carryOver(fromId: number, toId: number): void {
   const db = getDb();
   db.run(sql`UPDATE chat_proposals SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
+  db.run(sql`UPDATE chat_proposals SET conversation_id = ${toId}, message_id = 0 WHERE conversation_id = ${fromId} AND lead = 1 AND task_id IS NULL AND applied_at IS NULL AND dismissed_at IS NULL`);
   const lastSaid = db.get<{ at: string | null }>(sql`SELECT max(created_at) AS at FROM chat_messages WHERE conversation_id = ${fromId} AND role = 'user' AND text IS NOT NULL`)?.at ?? "";
   db.run(sql`UPDATE clone_growth_lines SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND created_at > ${lastSaid}`);
   db.run(sql`UPDATE live_talks SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND coalesce(last_at, created_at) > ${lastSaid}`);
@@ -177,6 +191,24 @@ export function addMessage(convId: number, role: "user" | "assistant", content: 
   );
   db.run(sql`UPDATE chat_conversations SET last_at = ${at} WHERE id = ${convId}`);
   return r!.id;
+}
+
+/**
+ * 返事を1つも受け取れなかった、秘書の番の頭の文を外す(#1837)。後ろにまだ何も無いので、前の考えた跡は変わらない。
+ * その文で伝えた「札をどうしたか」(takeDecisions)は、まだ伝えていない事に戻す
+ */
+export function dropMessage(id: number): void {
+  const db = getDb();
+  const m = db.get<{ conversation_id: number; created_at: string }>(sql`DELETE FROM chat_messages WHERE id = ${id} RETURNING conversation_id, created_at`);
+  if (!m) return;
+  db.run(sql`UPDATE chat_proposals SET told_at = NULL WHERE conversation_id = ${m.conversation_id} AND told_at = ${m.created_at}`);
+  db.run(sql`UPDATE chat_messages SET told_at = NULL WHERE conversation_id = ${m.conversation_id} AND told_at = ${m.created_at}`);
+}
+export const lastMessageId = (convId: number): number | null => getDb().get<{ id: number | null }>(sql`SELECT max(id) AS id FROM chat_messages WHERE conversation_id = ${convId}`)?.id ?? null;
+
+/** 秘書が自分の番で出した札の印(#1837)。人間がまだ見ていない間に話が替わっても、新しい話へ移す(carryOver) */
+export function markLeadCards(ids: number[]): void {
+  for (const id of ids) getDb().run(sql`UPDATE chat_proposals SET lead = 1 WHERE id = ${id}`);
 }
 
 export interface ApiMessage {
@@ -415,7 +447,8 @@ export function applyChange(id: number, now = new Date()): Task {
     // 現況の札(#1531)。文は秘書が書いた物なので、書いた人は秘書にする(人間の書き込みと取り違えない)。
     // 押す前に朝4時を越えたり、今日やるから外れたりしていれば、断る
     for (const l of lines ?? []) if (l.field === "today_status") setTodayStatus(current.id, l.to, CLONE_ACTOR, now);
-    if (p.description) writeHumanComment(task, p.description);
+    // 文は秘書が書いた。人間が押して認めた頼みなので、届け方は人間のコメントと同じにし、書いた人の印だけを付ける(#1838)
+    if (p.description) writeHumanComment(task, p.description, undefined, SECRETARY_PEN);
     db.run(sql`UPDATE chat_proposals SET applied_at = ${now.toISOString()}, told_at = NULL WHERE id = ${id}`);
     return getTask(current.id) ?? task;
   });
@@ -1177,7 +1210,7 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
 
 export interface ChatView {
   conversation: { id: number; startedAt: string; items: ChatItem[] } | null;
-  /** 今の話がまだ空の時だけ、前の話の終わりの方を出す(続きを思い出せるように) */
+  /** 今の話で人間がまだ何も書いていない時だけ、前の話の終わりの方を出す(続きを思い出せるように) */
   previous: { id: number; startedAt: string; items: ChatItem[] } | null;
 }
 
@@ -1186,7 +1219,8 @@ export function chatView(): ChatView {
   const items = open ? conversationItems(open.id) : [];
   const conversation = open && items.length > 0 ? { id: open.id, startedAt: open.started_at, items } : null;
   let previous: ChatView["previous"] = null;
-  if (!conversation) {
+  // 秘書が自分から始めた話(#1837)でも、人間が前に見ていた返事と札を、画面から消さない
+  if (!conversation || !items.some((i) => i.kind === "human")) {
     const prev = lastClosed();
     if (prev) previous = { id: prev.id, startedAt: prev.started_at, items: conversationItems(prev.id, 20) };
   }

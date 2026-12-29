@@ -20,6 +20,7 @@ import { askPrep, lastPrep } from "../chief/consult";
 import { plainPick, prepAi, saveOrder, type EveningPick } from "./order";
 import type { PoolTask } from "./pool";
 import { MEMO_BY } from "../sendRules";
+import { isPenned, PEN_FOR_SELF } from "../pen";
 import { cleanMinutes, EVENING_DEFAULT_MIN, EVENING_FIRST_MAX, EVENING_PREPS_PER_DAY, EVENING_REPLY_MIN, EVENING_WHY_MAX, isEveningKind, PREP_QUESTION_MAX } from "./rules";
 
 const TEXT_READ = 260;
@@ -40,9 +41,9 @@ function lastComment(taskId: string): string | null {
   );
   for (const r of rows) {
     try {
-      const d = JSON.parse(r.detail ?? "{}") as { text?: unknown; kind?: string };
+      const d = JSON.parse(r.detail ?? "{}") as { text?: unknown; kind?: string; pen?: unknown };
       const text = flat(String(d.text ?? ""));
-      if (text && d.kind !== "note" && d.kind !== "read") return `${r.action === "memo" ? MEMO_BY : r.actor === "human" ? "人間" : "AI"}: ${clip(text, COMMENT_READ)}`;
+      if (text && d.kind !== "note" && d.kind !== "read") return `${r.action === "memo" ? MEMO_BY : isPenned(d) ? PEN_FOR_SELF : r.actor === "human" ? "人間" : "AI"}: ${clip(text, COMMENT_READ)}`;
     } catch {
       // 壊れた記録は飛ばす
     }

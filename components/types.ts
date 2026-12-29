@@ -1,4 +1,5 @@
 import { aiDisplayName } from "@/lib/aiName";
+import { isPenned } from "@/lib/pen";
 import type { Talk } from "@/lib/talk";
 // クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
 /** 今日の準備(#1478)。下調べ(#458)の子タスクの様子。決まりは lib/todayMarkRules.ts の prepState */
@@ -282,6 +283,14 @@ export function actorInfo(actor: string, secretary = "秘書"): {
     return { kind: "ai", label: aiDisplayName(actor.slice(3), clientAliases()) };
   }
   return { kind: "system", label: actor };
+}
+
+/**
+ * コメントを書いた人の名前(#1838)。秘書が文を書き、人間が押して足した物は、記録の書き手が人間のままなので、印を見て秘書と出す。
+ * pressed は、人間が押して認めた事を横に出す時の合図
+ */
+export function writerInfo(item: { actor: string; detail?: string | null }, secretary = "秘書"): ReturnType<typeof actorInfo> & { pressed: boolean } {
+  return isPenned(item.detail) ? { kind: "system", label: secretary, pressed: true } : { ...actorInfo(item.actor, secretary), pressed: false };
 }
 
 /** クリックでの巡回順: なし → P1 → P2 → P3 → P0 → なし */

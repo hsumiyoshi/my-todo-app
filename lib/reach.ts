@@ -6,6 +6,7 @@ import { linkedAi } from "./chief/consult";
 import { stepsAskComment, type CommentReach } from "./reachRules";
 import { homeAi, type SendInfo } from "./sendRules";
 import { pendingSends, takenBySend } from "./sent";
+import type { SECRETARY_PEN } from "./pen";
 import { addComment, claimActive, isAutoNote, isReportPending, nextRound, openTalk, type Task } from "./tasks";
 
 /** 会話の最後の発言(アプリと秘書の記録・定型の記録は除く)。withCross: 担当でない AI とのやりとり(#1792)も見る */
@@ -69,23 +70,24 @@ export function sendTo(t: Task, now = new Date()): string {
  * 人間のコメントを書く。送り先(to)の印を付けると、その AI の返信待ちに出る。
  * to: 画面で選んだ相手。null か空は「届けない」。渡さなければ、上の初めの値に従う(送り先を出さない画面・前の版の画面)。
  * 完了した繰り返しに送った文は、開いている次の回に書く(この回を開き直すと、2本になる)。
+ * pen: 文は秘書が書き、人間が札を押して足した(#1838)。届け方は、人間が自分で書いた時と同じ。
  * 返り値は、届けた AI の呼び名(届けていなければ null)と、次の回に書いた時の番号。タスクが無ければ undefined
  */
-export function writeHumanComment(t: Task, text: string, to?: string | null): { sentTo: string | null; next?: number | null } | undefined {
+export function writeHumanComment(t: Task, text: string, to?: string | null, pen?: typeof SECRETARY_PEN): { sentTo: string | null; next?: number | null } | undefined {
   const root = to ? rootOf(to) : "";
   if (root && getAiAliases()[root]) {
     const next = t.status === "done" ? nextRound(t.id) : null;
     // 完了した物は、送った時に完了から Todo へ戻す(#1816)。文が断られたら、戻した事も取り消す
     const ok = getDb().transaction(() => {
       const at = next ?? openTalk(t.id);
-      return !!at && addComment(at.id, text, "human", undefined, sendMark(at, root));
+      return !!at && addComment(at.id, text, "human", undefined, { ...sendMark(at, root), pen });
     });
     if (!ok) return undefined;
     return { sentTo: named(root), ...(next ? { next: next.seq } : {}) };
   }
   const reach = commentReach(t);
   const ai = !reach || to === null || to === "" ? null : to !== undefined || reach.on ? reach.ai : null;
-  if (!addComment(t.id, text, "human", undefined, ai ? { to: ai } : {})) return undefined;
+  if (!addComment(t.id, text, "human", undefined, { ...(ai ? { to: ai } : {}), pen })) return undefined;
   return { sentTo: ai ? named(ai) : null };
 }
 

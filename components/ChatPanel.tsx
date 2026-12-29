@@ -160,7 +160,9 @@ interface ChatState {
   previous: { id: number; startedAt: string; items: ChatItem[] } | null;
   key: { set: boolean; source: "env" | "screen" | null; setAt: string | null };
   spend: { usd: number; cap: number; stopped: boolean; calls: number };
-  live: { conversationId: number | null; since: string; text: string; tool: string | null } | null;
+  live: { conversationId: number | null; since: string; text: string; tool: string | null; lead?: boolean } | null;
+  /** 声の会話の要約が届いていて、もうすぐ秘書が仕切る(#1837) */
+  leading?: boolean;
   /** 登録した頼み(#1225) */
   skills?: SkillView[];
   skillLimits?: SkillLimits;
@@ -368,11 +370,13 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
   const elsewhere = !sending && !!state?.live;
   // 次の質問を考えている間(#1371。答えた後に続けて聞く回)も、出来るまで読み直す
   const thinking = !!state?.chief?.box?.thinking;
+  // 声の会話の要約(#1837)を、秘書がこれから仕切る。まとめが出るまで読み直す
+  const leading = !sending && !!state?.leading;
   useEffect(() => {
-    if (!elsewhere && !thinking) return;
+    if (!elsewhere && !thinking && !leading) return;
     const t = setInterval(() => void load(), 3000);
     return () => clearInterval(t);
-  }, [elsewhere, thinking, load]);
+  }, [elsewhere, thinking, leading, load]);
 
   // 下にいる間は、新しい発言と書いている文に合わせて下へ送る
   const items = state?.conversation?.items ?? [];
@@ -698,8 +702,13 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
               </div>
             ) : null}
             <div className="ai-chat-typing" role="status">
-              {liveTool ? (TOOL_LABEL[liveTool] ?? "調べています…") : live ? "" : "考えています…"}
+              {elsewhere && state?.live?.lead ? "声の会話を、タスクに照らしています…" : liveTool ? (TOOL_LABEL[liveTool] ?? "調べています…") : live ? "" : "考えています…"}
             </div>
+          </div>
+        )}
+        {leading && !writing && (
+          <div className="ai-chat-notice" role="status">
+            声の会話の要約が届きました。まもなく、タスクに照らしてまとめます。待たずに話しかけても構いません
           </div>
         )}
         {notices.map((n, i) => (

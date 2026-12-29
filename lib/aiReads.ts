@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
+import { textForAi } from "./pen";
 
 /**
  * AI がタスクの人間のコメントを読んだ時刻(#879)。
@@ -53,10 +54,10 @@ export function unreadHumanComments(taskId: string, actor: string): UnreadCommen
           ORDER BY created_at, id`
     )
     .filter((r) => kindOf(r.detail) === undefined)
-    .map((r) => ({ at: r.createdAt, text: textOf(r.detail) }));
+    .map((r) => ({ at: r.createdAt, text: textForAi(r.detail) }));
 }
 
-function parse(detail: string | null): { kind?: string; text?: string } {
+function parse(detail: string | null): { kind?: string } {
   try {
     return JSON.parse(detail ?? "{}") ?? {};
   } catch {
@@ -64,7 +65,6 @@ function parse(detail: string | null): { kind?: string; text?: string } {
   }
 }
 const kindOf = (detail: string | null) => parse(detail).kind;
-const textOf = (detail: string | null) => String(parse(detail).text ?? "");
 
 const MAX_SHOWN = 5;
 const MAX_LEN = 300;

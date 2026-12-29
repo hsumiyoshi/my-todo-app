@@ -44,7 +44,7 @@ export function digestFrom(since: string | null, now: Date): string {
  * 窓で話す時に【アプリ】の文で渡す、窓の外でした事。何も無ければ空(文を足さない)。
  * 数と番号だけを書き、質問の文や下書きの中身は写さない(要る時は、秘書が道具で読む)
  */
-export function backgroundDigest(since: string | null, now = new Date()): string[] {
+export function backgroundDigest(since: string | null, now = new Date(), convId: number | null = null): string[] {
   const from = digestFrom(since, now);
   const db = getDb();
   const lines: string[] = [];
@@ -72,7 +72,7 @@ export function backgroundDigest(since: string | null, now = new Date()): string
   if (wants + notes > 0) lines.push(`- やりたい事の表の案 ${wants}件・自分の決まりの案 ${notes}件(秘書の画面で人間が決める)`);
   const growth = db.all<{ text: string }>(sql`SELECT text FROM clone_growth_lines WHERE created_at >= ${from} ORDER BY created_at, id`);
   for (const g of growth) lines.push(`- 窓に出した育ちの1行: ${g.text}`);
-  lines.push(...talkDigest(from));
+  lines.push(...talkDigest(from, convId));
   if (lines.length === 0) return [];
   return [`窓の外でした事(${nowLabel(new Date(from))} から):`, ...lines];
 }

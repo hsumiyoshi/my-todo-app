@@ -9,6 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import { monthStart } from "../chat/cost";
+import { leadNear } from "../chat/leadSoon";
 import { getDb } from "../db";
 import { sendFavorNow } from "../pushQueue";
 import type { PushPayload } from "../push";
@@ -147,14 +148,14 @@ function markSoon(nowMs: number): boolean {
   const mark = nextMarkMs();
   return mark !== null && mark - nowMs <= STAY_MS;
 }
-/** まだ起きている用があるか。整えていない物か、読んでいない合図がある・もうすぐ印の中身を聞く */
-export const busyUntil = (nowMs: number): boolean => !!g.__favorBusy || waitingItems().length > 0 || cues().length > 0 || redoIds().length > 0 || markSoon(nowMs);
+/** まだ起きている用があるか。整えていない物か、読んでいない合図がある・もうすぐ印の中身を聞く・もうすぐ声の会話を仕切る(#1837) */
+export const busyUntil = (nowMs: number): boolean => !!g.__favorBusy || waitingItems().length > 0 || cues().length > 0 || redoIds().length > 0 || markSoon(nowMs) || leadNear(new Date(nowMs));
 
 /**
  * 用が済むまで、サーバーを眠らせない。fly は、つながりが1つも無いと数分で眠らせる。
  * そこで、外から見える自分の住所に1本つなぎ、用が済むまで少しずつ流す(app/api/favors/stay)。fly の上でだけ動かす
  */
-async function stayAwake(): Promise<void> {
+export async function stayAwake(): Promise<void> {
   const app = process.env.FLY_APP_NAME;
   if (!app || g.__favorAwake) return;
   g.__favorAwake = true;

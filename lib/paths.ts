@@ -52,7 +52,7 @@ const pathOf = (id: number): Path | null => {
 const seqsOf = (p: Pick<Path, "steps">): number[] => [...new Set(p.steps.flatMap((s) => s.seqs))];
 const numbers = (list: readonly number[]) => sql.join(list.map((n) => sql`${n}`), sql`, `);
 
-/** 人間の言葉。コメント・差し戻し・質問への答え。注記と、質問の答えの写しは除く(答えは questions から数える) */
+/** 人間の言葉。コメント・差し戻し・質問への答え。注記と、質問の答えの写しは除く(答えは questions から数える)。秘書が書いて人間が押した物(#1838)も除く */
 interface Word {
   seq: number;
   at: string;
@@ -64,7 +64,7 @@ function humanWords(seqs: readonly number[]): Word[] {
     SELECT t.seq AS seq, a.created_at AS at, coalesce(json_extract(a.detail, '$.text'), '') AS text
       FROM activity_log a JOIN tasks t ON t.id = a.task_id
       WHERE t.seq IN (${numbers(seqs)}) AND a.actor = 'human' AND a.action = 'comment' AND json_valid(a.detail)
-        AND coalesce(json_extract(a.detail, '$.kind'), '') NOT IN ('note', 'answer', 'withdraw')
+        AND coalesce(json_extract(a.detail, '$.kind'), '') NOT IN ('note', 'answer', 'withdraw') AND json_extract(a.detail, '$.pen') IS NULL
     UNION ALL
     SELECT t.seq, q.answered_at, q.answer
       FROM questions q JOIN tasks t ON t.id = q.task_id
@@ -273,7 +273,7 @@ export function pathWanted(me: string, nowMs: number = Date.now()): PathWanted |
         sql`SELECT seq, SUM(n) AS n, MAX(last) AS last FROM (
           SELECT t.seq AS seq, COUNT(*) AS n, MAX(a.created_at) AS last FROM activity_log a JOIN tasks t ON t.id = a.task_id
             WHERE t.seq IS NOT NULL AND t.recur IS NULL AND t.recur_from IS NULL AND a.actor = 'human' AND a.action = 'comment' AND json_valid(a.detail)
-              AND coalesce(json_extract(a.detail, '$.kind'), '') NOT IN ('note', 'answer', 'withdraw') GROUP BY t.seq
+              AND coalesce(json_extract(a.detail, '$.kind'), '') NOT IN ('note', 'answer', 'withdraw') AND json_extract(a.detail, '$.pen') IS NULL GROUP BY t.seq
           UNION ALL
           SELECT t.seq, COUNT(*), MAX(q.answered_at) FROM questions q JOIN tasks t ON t.id = q.task_id
             WHERE t.seq IS NOT NULL AND t.recur IS NULL AND t.recur_from IS NULL AND q.answered_by = 'human' AND q.answer NOT LIKE '(取り下げ:%' GROUP BY t.seq

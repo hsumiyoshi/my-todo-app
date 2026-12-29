@@ -47,6 +47,7 @@ import { isTaskless, tasklessError } from "./taskless";
 import { pendingFor, pendingSends, sentCall, sentOwner, sentSince, takenBySend } from "./sent";
 import { withoutAttachmentNotes } from "./attachmentNoteText";
 import { readTalk, talkPutBack, type Talk } from "./talk";
+import { SECRETARY_PEN, textForAi } from "./pen";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -2456,7 +2457,8 @@ export function addComment(
   // decided: 最後に決まった事の1行(#1744。completeTask だけが渡す)
   // to: 人間がこの AI あてに書いた(秘書の報告 #1754・コメントの「届ける」 #1777)。人間の担当のタスクでも、その AI の返信待ちに出す
   // cross: AI の担当のタスクで、担当でない AI あてに書いた(#1792)。担当には届けず、送り先にだけ届ける
-  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string; cross?: boolean } = {}
+  // pen: 文は秘書が書き、人間が札を押して足した(#1838。lib/pen.ts)
+  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string; cross?: boolean; pen?: typeof SECRETARY_PEN } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
@@ -2494,7 +2496,7 @@ export function addComment(
     id,
     actor,
     "comment",
-    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(toMe?.cross ? { cross: true } : {}), ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim(), ...(toMe?.cross ? { cross: true } : {}), ...(opts.to && actor === "human" ? { to: opts.to, ...(opts.cross ? { cross: true } : {}) } : {}) }
+    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(toMe?.cross ? { cross: true } : {}), ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim(), ...(toMe?.cross ? { cross: true } : {}), ...(opts.to && actor === "human" ? { to: opts.to, ...(opts.cross ? { cross: true } : {}) } : {}), ...(opts.pen && actor === "human" ? { pen: opts.pen } : {}) }
   );
   if (replying) notifyReply(existing, actor, text);
   // 人間が「今夜は続ける」と書いた夜は、朝まで預からない(#1748)
@@ -2972,7 +2974,7 @@ function reviewTaskOnce(
           .flatMap((c) => {
             try {
               const d = JSON.parse(c.detail ?? "{}");
-              return d.kind ? [] : [String(d.text ?? "")];
+              return d.kind ? [] : [textForAi(d)];
             } catch {
               return [];
             }
@@ -3516,7 +3518,7 @@ export function latestCommentByTask(): Map<string, { actor: string; text: string
       const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string; to?: unknown; cross?: unknown };
       // 担当でない AI とのやりとり(#1792)は、担当の AI との会話の最後に数えない(担当の返事待ちが消える)
       if (c.actor === SYSTEM_ACTOR || isAutoNote(detail) || detail.cross === true) continue;
-      const text = String(detail.text ?? "");
+      const text = textForAi(detail);
       latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt, kind: detail.kind, ...(typeof detail.to === "string" ? { to: detail.to } : {}) });
     } catch {
       // 壊れたコメントは無視
@@ -3761,7 +3763,7 @@ export function humanThreadByTask(): {
     }
     const list = threads.get(c.taskId) ?? [];
     // 新しい20件まで。超えた分は件数だけ返す(古い指示が黙って落ちていた)
-    if (list.length < 20) list.unshift({ text: String(detail.text ?? ""), at: c.createdAt, kind: detail.kind });
+    if (list.length < 20) list.unshift({ text: textForAi(detail), at: c.createdAt, kind: detail.kind });
     else omitted.set(c.taskId, (omitted.get(c.taskId) ?? 0) + 1);
     threads.set(c.taskId, list);
   }
@@ -3807,7 +3809,7 @@ export function listAnswered(onlyTaskId?: string): {
       const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
       if (detail.kind) continue;
       const list = followUps.get(c.taskId) ?? [];
-      list.push({ text: String(detail.text ?? ""), at: c.createdAt });
+      list.push({ text: textForAi(detail), at: c.createdAt });
       followUps.set(c.taskId, list);
     } catch {
       // 壊れたコメントは無視
@@ -4344,7 +4346,7 @@ export function unrepliedInstructions(id: string, since: string | null, until?: 
       if (releasedAt && c.createdAt < releasedAt) continue;
       break; // AIが返した。それより前は読んだ物とする
     }
-    if (c.actor === "human" && !d.kind) out.unshift(String(d.text ?? ""));
+    if (c.actor === "human" && !d.kind) out.unshift(textForAi(d));
   }
   return out;
 }
@@ -4469,7 +4471,7 @@ export function completeTask(
     if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする
     // 前のセッションが着手より前に返していれば、それより前は読んだ物とする
     if (c.actor.startsWith("ai:") && c.createdAt < since) break;
-    if (c.actor === "human" && !detail.kind) pending.unshift(String(detail.text ?? ""));
+    if (c.actor === "human" && !detail.kind) pending.unshift(textForAi(detail));
   }
   if (pending.length > 0) unread = pending.join("\n");
   // 着手の後に人間が受け入れ条件・説明などを書き換えていたら知らせる(古い条件のまま完了し、差し戻しで1往復増えた)
