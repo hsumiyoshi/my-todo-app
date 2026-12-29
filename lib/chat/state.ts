@@ -9,8 +9,6 @@ import { CHAT_MODEL, liveTurn } from "./turn";
 import { JUDGE_ANSWER_MAX } from "./chief";
 import { ASK_LIMITS } from "../clone/asks";
 import { asksBox } from "../clone/run";
-import { speechSpend } from "../speech/cost";
-import { speechKeyInfo } from "../speech/settings";
 import { withRefTitles } from "../taskRefTitles";
 
 export function chatState(now = new Date()) {
@@ -22,8 +20,6 @@ export function chatState(now = new Date()) {
     name: secretaryName(),
     key: chatKeyInfo(),
     spend: monthSpend(now),
-    /** 声で話す(#1825)ための OpenAI の鍵の有無と、今月の費用 */
-    speech: { key: speechKeyInfo(), spend: speechSpend(now) },
     model: CHAT_MODEL,
     /** 登録した頼み(#1225)。書く欄の上のボタンと「頼み」の欄に出す */
     skills: listSkills().map((s) => ({ id: s.id, name: s.name, steps: s.steps })),
