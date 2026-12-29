@@ -10,7 +10,8 @@
     "test": "tsx --test tests/*.test.ts",
     "check:css": "node scripts/ui-check/css.mjs",
     "test:e2e": "bash scripts/e2e/run.sh",
-    "test:mutation": "node scripts/mutation.mjs"
+    "test:mutation": "node scripts/mutation.mjs",
+    "voice": "claude \"Start a my-todo voice talk: call live_start now, then speak Japanese.\" --settings scripts/voice/settings.json --strict-mcp-config --mcp-config scripts/voice/mcp.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

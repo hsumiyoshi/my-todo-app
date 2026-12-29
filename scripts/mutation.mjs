@@ -5104,6 +5104,15 @@ const MUTANTS = [
   ["lib/favor/talk.ts", "return cue && talkOn() && addCue(", "return cue && addCue(", "Omi の合図: 切っているのに、会話を読む"],
   ["lib/favor/soon.ts", "waitingItems().length > 0 || cues().length > 0 ||", "waitingItems().length > 0 ||", "会話から拾う: 後の30秒を待つ間に眠る"],
   ["lib/favor/soon.ts", "const done = asks.filter((f) => f.made && !f.plain);", "const done = asks.filter((f) => f.made);", "通知: 取り消しらしい続きを、決める事として出さない"],
+  ["lib/live/mcp.ts", "        noteStart(ctx.actor());\n", "", "声の会話: 始めた時刻が残らず、まとめが出ない訳を見分けられない"],
+  // Claude Code の返事を読み上げる(#1825)
+  ["scripts/voice/speak.mjs", ".replace(/```[\\s\\S]*?(```|$)/g, \"\\n\")", "", "読み上げ: コードまで読む"],
+  ["scripts/voice/speak.mjs", ".filter((l) => !/^\\s*(\\||([-*_]\\s*){3,}$)/.test(l))", "", "読み上げ: 表を読む"],
+  ["scripts/voice/speak.mjs", "if (chars.length <= SPEAK_MAX) return body;", "return body;", "読み上げ: 長い返事を、終わりまで読み続ける"],
+  ["scripts/voice/speak.mjs", "function speak(text) {\n  hush();", "function speak(text) {", "読み上げ: 前の返事と声が重なる"],
+  ["scripts/voice/speak.mjs", "if (mode === \"stop\") return hush();", "if (mode === \"stop\") return;", "読み上げ: 次の言葉を送っても止まらない"],
+  ["scripts/voice/speak.mjs", "if (reading() === p.pid) rmSync(PID, { force: true });", "", "読み上げ: 読み終えた番号が残り、別のプログラムを止める"],
+  ["scripts/voice/speak.mjs", "input: \"\", env: { SPEAK_TEXT: text }", "input: \"\", env: {}", "読み上げ: Windows で、文を渡さない"],
 ];
 const tests = fs.readdirSync(path.join(ROOT, "tests")).filter((f) => f.endsWith(".test.ts")).map((f) => `tests/${f}`);
 // --from=N --to=M で範囲を区切って測る(全体は2時間を超えるので、分けて回せるように。番号は0始まり)

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "my-todo": {
+      "command": "node",
+      "args": ["scripts/mcp-local.mjs"],
+      "env": { "TODO_ACTOR": "claude-voice" }
+    }
+  }
+}

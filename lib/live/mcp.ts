@@ -3,7 +3,7 @@ import { z } from "zod";
 import { LIVE_WHAT, type LiveInput, liveDo } from "./acts";
 import { liveStart, liveTask } from "./list";
 import { SUMMARY_LINE, SUMMARY_LINES, type TalkArgs } from "./rules";
-import { endTalk } from "./talks";
+import { endTalk, noteStart } from "./talks";
 
 /** 声の会話(#1825)の MCP の道具。Claude アプリの音声モードで人間と話す AI が使う */
 type McpServer = Parameters<Parameters<typeof createMcpHandler>[0]>[0];
@@ -22,7 +22,7 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 const talk = z.string().describe("live_start が返した talk");
 const list = (what: string) => z.array(z.string()).optional().describe(`${what}。1つ${SUMMARY_LINE}字まで・${SUMMARY_LINES}つまで。人間の言葉に近い、短い文で`);
 
-export function registerLiveTools(server: McpServer, ctx: { writer: () => string }) {
+export function registerLiveTools(server: McpServer, ctx: { actor: () => string; writer: () => string }) {
   server.registerTool(
     "live_start",
     {
@@ -32,7 +32,11 @@ export function registerLiveTools(server: McpServer, ctx: { writer: () => string
       inputSchema: {},
       annotations: READ,
     },
-    () => run(() => liveStart())
+    () =>
+      run(() => {
+        noteStart(ctx.actor());
+        return liveStart();
+      })
   );
 
   server.registerTool(

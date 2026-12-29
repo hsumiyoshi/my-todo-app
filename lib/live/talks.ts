@@ -23,6 +23,15 @@ export interface TalkSummary {
 }
 export const EMPTY_SUMMARY: TalkSummary = { decided: [], ideas: [], next: [] };
 
+/**
+ * live_start が呼ばれた時刻と、呼んだ AI の名前だけを残す(新しい1回分)。会話の中身は残さない。
+ * まとめが出ない時に、「道具が見えていなかった」のか「始めたのに終わりを残さなかった」のかを見分ける(Claude アプリは、道具の一覧を古いまま持つ事がある)
+ */
+export function noteStart(actor: string, now = new Date()): void {
+  const value = JSON.stringify({ at: now.toISOString(), actor });
+  getDb().run(sql`INSERT INTO meta (key, value) VALUES ('live.last_start', ${value}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+}
+
 /** 作業のセッション(Claude Code)。声では話さないので、声で決める道具は使わせない */
 const WORKER = /^ai:claude-code:/;
 
