@@ -11,7 +11,8 @@ const check = (n, ok, info = "") => {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
 const day = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+// 今年でない日付には、画面が年を付ける(年末に、来年の日付で落ちた)
+const md = (d) => `${d.slice(0, 4) === day(0).slice(0, 4) ? "" : `${d.slice(0, 4)}/`}${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const today = day(0);
 // 週の画面で、予定日と締切が同じ週に入るよう、今日の週(日曜始まり)の中で日を選ぶ
 const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
