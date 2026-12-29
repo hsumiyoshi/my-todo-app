@@ -772,8 +772,9 @@ CREATE TABLE IF NOT EXISTS clone_growth_lines (
 );
 CREATE INDEX IF NOT EXISTS idx_clone_growth_lines_conv ON clone_growth_lines(conversation_id, created_at);
 -- 声の会話(#1825)。Claude アプリの音声モードから、MCP の live_* の道具で使う(lib/live)。
--- key は、会話を始めた時に渡した印。最初に何かを変えた時か、まとめを残した時に1行できる(聞いただけの会話は残さない)。
--- summary は終わりのまとめ(JSON)。conversation_id は、カードを出す秘書の窓の話。音も、話した言葉の全文も残さない
+-- key は、会話を始めた時に渡した印。話の要約を受け取った時か、何かを変えた時に1行できる。
+-- about は話の要約、summary は決まった事・思いつき・次の一歩(どちらも JSON。話し相手の AI が書いて送る。音と、話した言葉の全文は受け取らない)。
+-- conversation_id は、カードを出す秘書の窓の話。last_at は、最後に何かが届いた時刻
 CREATE TABLE IF NOT EXISTS live_talks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   key TEXT NOT NULL,
@@ -782,6 +783,8 @@ CREATE TABLE IF NOT EXISTS live_talks (
   created_at TEXT NOT NULL,
   conversation_id INTEGER NOT NULL,
   summary TEXT,
+  about TEXT,
+  last_at TEXT,
   UNIQUE(key, actor)
 );
 CREATE INDEX IF NOT EXISTS idx_live_talks_conv ON live_talks(conversation_id, created_at);
@@ -1012,6 +1015,9 @@ function createDb(): DB {
   ]) {
     if (!fvcols.some((c) => c.name === name)) sqlite.exec(`ALTER TABLE favors ADD COLUMN ${name} ${type}`);
   }
+  // 話の要約(#1825)
+  const ltcols = sqlite.prepare("PRAGMA table_info(live_talks)").all() as { name: string }[];
+  for (const name of ["about", "last_at"]) if (!ltcols.some((c) => c.name === name)) sqlite.exec(`ALTER TABLE live_talks ADD COLUMN ${name} TEXT`);
   // 今の詰まりを秘書が選ぶ(#1754)。誰が決めたかと、選んだ訳の1行
   const bcols = sqlite.prepare("PRAGMA table_info(chief_bottlenecks)").all() as { name: string }[];
   if (!bcols.some((c) => c.name === "set_by")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN set_by TEXT NOT NULL DEFAULT 'human'");

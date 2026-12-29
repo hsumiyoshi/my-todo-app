@@ -1,8 +1,9 @@
 import type { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
+import { ABOUT_HOW } from "./app";
 import { LIVE_WHAT, type LiveInput, liveDo } from "./acts";
 import { liveStart, liveTask } from "./list";
-import { SUMMARY_LINE, SUMMARY_LINES, type TalkArgs } from "./rules";
+import { ABOUT_PIECE, SUMMARY_LINE, SUMMARY_LINES, type TalkArgs } from "./rules";
 import { endTalk, noteStart } from "./talks";
 
 /** 声の会話(#1825)の MCP の道具。Claude アプリの音声モードで人間と話す AI が使う */
@@ -34,8 +35,9 @@ export function registerLiveTools(server: McpServer, ctx: { actor: () => string;
     },
     () =>
       run(() => {
-        noteStart(ctx.actor());
-        return liveStart();
+        const now = new Date();
+        noteStart(ctx.actor(), now);
+        return liveStart(now);
       })
   );
 
@@ -71,12 +73,17 @@ export function registerLiveTools(server: McpServer, ctx: { actor: () => string;
   server.registerTool(
     "live_end",
     {
-      title: "声の会話のまとめを残す",
-      description:
-        "声の会話の終わりに1回使う(#1825)。決まった事・思いつき・次の一歩を、秘書の窓に残す。無い欄は省く。話した言葉の全文・お金の額・病名・家族の細かい事は書かない。呼んだ後、声では一言で締める",
-      inputSchema: { talk, decided: list("決まった事"), ideas: list("思いつき(まだ決めていない事)"), next: list("次の一歩") },
+      title: "話の要約を秘書に渡す",
+      description: `声で話した事の要約を、my-todo の秘書に渡す(#1825。人間が決めた)。話題が一段落するたびと、話の終わりに呼ぶ(会話が急に切れても、そこまでが残るように)。about に、${ABOUT_HOW}。1回${ABOUT_PIECE}字まで。はっきり決まった事・思いつき・次の一歩は、それぞれの欄にも書く。無い欄は省く。パスワードと番号は書かない。渡す事は、声に出さない。文字の会話で「ここまでの話を秘書に渡して」と頼まれた時も、この道具で渡す`,
+      inputSchema: {
+        about: z.string().optional().describe("話の要約。1行に1つの話題"),
+        decided: list("決まった事"),
+        ideas: list("思いつき(まだ決めていない事)"),
+        next: list("次の一歩"),
+        talk: talk.optional().describe("live_start が返した talk。無ければ省く"),
+      },
       annotations: { ...WRITE, idempotentHint: true },
     },
-    ({ talk: key, ...rest }: TalkArgs) => run(() => endTalk(key, ctx.writer(), rest))
+    (input: TalkArgs) => run(() => endTalk(input, ctx.writer()))
   );
 }

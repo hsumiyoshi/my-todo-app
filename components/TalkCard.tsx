@@ -1,18 +1,20 @@
 "use client";
 
 /**
- * 声の会話(#1825)の1回分のカード。Claude アプリの音声モードで話した事の、まとめと、声で変えた物を出す。
+ * Claude アプリの AI と話した1回分のカード(#1825)。話の要約・決まった事・変えた物を出す。
  * 手がふさがったまま話した後に、画面で1回だけ見る所。変えた物は「戻す」1回で前の形に戻る
  */
-import React from "react";
+import React, { useState } from "react";
 import { openTask } from "./taskActions";
 
 export interface TalkItem {
   kind: "talk";
   id: number;
   startedAt: string;
-  acts: { id: number; taskId: string; text: string; said: string; undone: boolean }[];
+  acts: { id: number; taskId: string; text: string; said: string; undone: boolean; canUndo: boolean; open: boolean }[];
   summary: { decided: string[]; ideas: string[]; next: string[] };
+  /** 話の要約。1行に1つの話題 */
+  about: string[];
   at: string;
 }
 
@@ -27,13 +29,38 @@ const PARTS = [
   ["next", "次の一歩"],
 ] as const;
 
+/** 要約の、初めに出す行の数。多い時は「続きを読む」で開く */
+const ABOUT_ROWS = 5;
+
+/** 話の要約 */
+function About({ lines }: { lines: string[] }) {
+  const [all, setAll] = useState(false);
+  const rest = lines.length - ABOUT_ROWS;
+  return (
+    <div className="talk-card-part">
+      <h4>話した事</h4>
+      <ul>
+        {(all ? lines : lines.slice(0, ABOUT_ROWS)).map((s, i) => (
+          <li key={i}>{s}</li>
+        ))}
+      </ul>
+      {rest > 0 && (
+        <button type="button" className="talk-card-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "短くする" : `続きを読む(あと${rest}つ)`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function TalkCard({ it, busy, onUndo }: { it: TalkItem; busy: Set<string>; onUndo: (id: number) => void }) {
   return (
-    <section className="ai-chat-card talk-card" aria-label="声の会話のまとめ" data-talk={it.id}>
+    <section className="ai-chat-card talk-card" aria-label="Claude との会話" data-talk={it.id}>
       <div className="ai-chat-card-head">
-        <span className="ai-chat-card-tag">声の会話</span>
+        <span className="ai-chat-card-tag">Claude との会話</span>
         <time dateTime={it.startedAt}>{when(it.startedAt)}〜</time>
       </div>
+      {it.about.length > 0 && <About lines={it.about} />}
       {PARTS.map(([key, label]) =>
         it.summary[key].length > 0 ? (
           <div key={key} className="talk-card-part">
@@ -48,23 +75,27 @@ export default function TalkCard({ it, busy, onUndo }: { it: TalkItem; busy: Set
       )}
       {it.acts.length > 0 && (
         <div className="talk-card-part">
-          <h4>声で変えた物</h4>
+          <h4>変えた物</h4>
           <ul className="talk-card-acts">
             {it.acts.map((a) => (
               <li key={a.id} className={a.undone ? "undone" : undefined} data-act={a.id}>
                 <div className="talk-card-act">
-                  <button type="button" className="talk-card-open" onClick={() => openTask(a.taskId)}>
-                    {a.text}
-                  </button>
-                  <span className="talk-card-said">あなたの言葉「{a.said}」</span>
+                  {a.open ? (
+                    <button type="button" className="talk-card-open" onClick={() => openTask(a.taskId)}>
+                      {a.text}
+                    </button>
+                  ) : (
+                    <span className="talk-card-open">{a.text}</span>
+                  )}
+                  {a.said && <span className="talk-card-said">あなたの言葉「{a.said}」</span>}
                 </div>
                 {a.undone ? (
                   <span className="talk-card-back">戻しました</span>
-                ) : (
+                ) : a.canUndo ? (
                   <button type="button" className="btn small" disabled={busy.has(`act-${a.id}`)} onClick={() => onUndo(a.id)}>
                     戻す
                   </button>
-                )}
+                ) : null}
               </li>
             ))}
           </ul>

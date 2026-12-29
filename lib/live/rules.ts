@@ -1,7 +1,9 @@
 /**
  * 声の会話(#1825)の決まり。Claude アプリの音声モードで人間と話す AI に、live_start が渡す。
- * 声そのものは Claude アプリが受け持つ。アプリは、短い一覧と、声で決めてよい物の入口だけを持つ
+ * 声そのものは Claude アプリが受け持つ。my-todo は、短い一覧・声で決めてよい物の入口・話の要約の受け口を持つ
  */
+
+import { ABOUT_HOW } from "./app";
 
 /** 1つの会話の長さの上限。始めた時の印は、これを過ぎると使えない */
 export const LIVE_HOURS = 6;
@@ -16,10 +18,20 @@ export const SAID_MAX = 200;
 /** 終わりのまとめの、1つの欄の数と、1行の長さ */
 export const SUMMARY_LINES = 5;
 export const SUMMARY_LINE = 100;
+/** 話の要約を1回に渡せる字数と、1つの会話の合計 */
+export const ABOUT_PIECE = 2_000;
+export const ABOUT_MAX = 20_000;
+/** 1つの会話で残す、決まった事・思いつき・次の一歩の数(それぞれ) */
+export const SUMMARY_TOTAL = 20;
+/** 印の無い書き込みを、同じ会話と見る間(分) */
+export const TALK_GAP_MIN = 60;
 
 /** live_end の入力 */
 export interface TalkArgs {
-  talk: string;
+  /** live_start の印。無ければ、今の会話に足す */
+  talk?: string;
+  /** 話の要約。1行に1つの話題 */
+  about?: string;
   decided?: string[];
   ideas?: string[];
   next?: string[];
@@ -35,7 +47,8 @@ export const LIVE_RULES = [
   "人間は手がふさがっている事が多い。話の途中で、画面を見て・押して、と頼まない",
   "煮詰まった相談では、答えを並べず、考えが進む短い問いを1つ返す",
   "目的の無い雑談の間は、結論を急がず、タスクの話に引き戻さない",
-  "人間が「終わり」と言ったら、live_end で決まった事・思いつき・次の一歩を残し、声では一言で締める",
+  `話の要約を、秘書に渡す。話題が一段落するたびに、live_end を about つきで呼ぶ。${ABOUT_HOW}。渡す事は、声に出さない`,
+  "人間が「終わり」と言ったら、live_end で残りの要約と、決まった事・思いつき・次の一歩を渡し、声では一言で締める",
 ];
 
 /** 声で言う題名。頭の【計画名】とお金の額を外し、短くする(額は、聞かれた時に live_task で読む) */

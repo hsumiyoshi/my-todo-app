@@ -21,7 +21,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { getAiAliases } from "../aliases";
 import { actsOf, type LiveAct } from "../live/acts";
-import { summaryOf, type TalkRow, type TalkSummary } from "../live/talks";
+import { aboutLines, summaryOf, type TalkRow, type TalkSummary } from "../live/talks";
 import { homeProject } from "../aiFeed";
 import { parseQuickInput } from "../quickparse";
 import { STATUS_LABEL_JA } from "../labels";
@@ -164,7 +164,7 @@ function carryOver(fromId: number, toId: number): void {
   db.run(sql`UPDATE chat_proposals SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND message_id = 0 AND applied_at IS NULL AND dismissed_at IS NULL`);
   const lastSaid = db.get<{ at: string | null }>(sql`SELECT max(created_at) AS at FROM chat_messages WHERE conversation_id = ${fromId} AND role = 'user' AND text IS NOT NULL`)?.at ?? "";
   db.run(sql`UPDATE clone_growth_lines SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND created_at > ${lastSaid}`);
-  db.run(sql`UPDATE live_talks SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND created_at > ${lastSaid}`);
+  db.run(sql`UPDATE live_talks SET conversation_id = ${toId} WHERE conversation_id = ${fromId} AND coalesce(last_at, created_at) > ${lastSaid}`);
 }
 
 // ---- 発言 ----
@@ -1003,6 +1003,8 @@ export type ChatItem =
       startedAt: string;
       acts: LiveAct[];
       summary: TalkSummary;
+      /** 話の要約。1行に1つの話題 */
+      about: string[];
       at: string;
     }
   | {
@@ -1145,11 +1147,11 @@ export function conversationItems(convId: number, limit = SHOW_ITEMS): ChatItem[
   const growth: ChatItem[] = db
     .all<{ id: number; text: string; created_at: string }>(sql`SELECT id, text, created_at FROM clone_growth_lines WHERE conversation_id = ${convId} ORDER BY created_at, id`)
     .map((g) => ({ kind: "growth", id: g.id, text: g.text, at: g.created_at }));
-  // 声の会話(#1825)のカードも、出した時刻の所に置く。新しいタスクの案(札)だけの会話は、カードを出さない
+  // Claude アプリとの会話(#1825)のカードは、最後に何かが届いた時刻の所に置く。新しいタスクの案(札)だけの会話は、カードを出さない
   const talks = db
-    .all<TalkRow>(sql`SELECT * FROM live_talks WHERE conversation_id = ${convId} ORDER BY created_at, id`)
-    .map((t): ChatItem & { kind: "talk" } => ({ kind: "talk", id: t.id, startedAt: t.started_at, acts: actsOf(t.id), summary: summaryOf(t), at: t.created_at }))
-    .filter((t) => t.acts.length > 0 || Object.values(t.summary).some((l) => l.length > 0));
+    .all<TalkRow>(sql`SELECT * FROM live_talks WHERE conversation_id = ${convId} ORDER BY coalesce(last_at, created_at), id`)
+    .map((t): ChatItem & { kind: "talk" } => ({ kind: "talk", id: t.id, startedAt: t.started_at, acts: actsOf(t.id), summary: summaryOf(t), about: aboutLines(t), at: t.last_at ?? t.created_at }))
+    .filter((t) => t.about.length > 0 || t.acts.length > 0 || Object.values(t.summary).some((l) => l.length > 0));
   const loose: { at: string; items: () => ChatItem[] }[] = [
     ...talks.map((t) => ({ at: t.at, items: () => [t] })),
     ...props.filter((p) => p.message_id === 0).map((p) => ({ at: p.created_at, items: () => propItems(p) })),

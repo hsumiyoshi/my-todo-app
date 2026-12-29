@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { AI_CHANGE_FIELDS, type AiChangeKind } from "./aiChangeText";
+import { noteAppChange } from "./live/changes";
 
 /**
  * AI が変えた物(#1227)の記録を書く側。人間は「AI が裏で足したり変えたりして、何がどこで変わったか追えない」と書いた。
@@ -27,6 +28,9 @@ export function recordAiChange(input: AiChangeInput): void {
   getDb().run(sql`INSERT INTO ai_changes (at, actor, kind, task_id, seq, title, note_id, date, before, after)
     VALUES (${new Date().toISOString()}, ${input.actor}, ${input.kind}, ${input.taskId ?? null}, ${input.seq ?? null}, ${input.title ?? null},
       ${input.noteId ?? null}, ${input.date ?? null}, ${json(input.before)}, ${json(input.after)})`);
+  // 声の相手(Claude アプリ)が変えた物は、秘書の窓のカードにも載せる(#1825)
+  const { kind, taskId } = input;
+  if (taskId && (kind === "task_add" || kind === "task_change" || kind === "task_delete")) noteAppChange({ ...input, kind, taskId, title: input.title ?? "" });
 }
 
 /**
