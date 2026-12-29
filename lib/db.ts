@@ -521,7 +521,8 @@ CREATE TABLE IF NOT EXISTS clone_runs (
 CREATE INDEX IF NOT EXISTS idx_clone_runs_started ON clone_runs(started_at);
 
 -- 頼み事(#1826)。人間が自分で選んで渡した1通(文か写真)と、「頼まれた」の印。lib/favor/ が使う。読めるのは人間の画面だけ。
--- favor_items は渡された物そのもの。sorted_at が空なら、まだ整えていない。target は、足す先の札が決まっている時だけ入れる
+-- favor_items は渡された物そのもの。sorted_at が空なら、まだ整えていない。target は、足す先の札が決まっている時だけ入れる。
+-- screen は画面の写し(チャットの画面を撮った物)の印。読み終えると写しは消し、頼み事の文だけの行を残す
 CREATE TABLE IF NOT EXISTS favor_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -531,7 +532,8 @@ CREATE TABLE IF NOT EXISTS favor_items (
   via TEXT NOT NULL,
   target INTEGER,
   sorted_at TEXT,
-  tries INTEGER NOT NULL DEFAULT 0
+  tries INTEGER NOT NULL DEFAULT 0,
+  screen INTEGER NOT NULL DEFAULT 0
 );
 -- 札。1つの頼み事に1枚。plain は、整えずに文のまま残した訳。remind_at は、印だけの札の中身を聞く時刻。redo は、次の回で整え直す印(頼まれた回数)。
 -- tries は、Claude に読ませ始めた回数。読んだ後の書き込みに失敗し続けても、同じ物に何度も費用を掛けないために数える
@@ -967,6 +969,9 @@ function createDb(): DB {
   const dcols2 = sqlite.prepare("PRAGMA table_info(clone_drafts)").all() as { name: string }[];
   if (!dcols2.some((c) => c.name === "human_reason")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN human_reason TEXT");
   if (!dcols2.some((c) => c.name === "reason_note_id")) sqlite.exec("ALTER TABLE clone_drafts ADD COLUMN reason_note_id INTEGER");
+  // 頼み事の、画面の写しの印(#1826)
+  const ficols = sqlite.prepare("PRAGMA table_info(favor_items)").all() as { name: string }[];
+  if (!ficols.some((c) => c.name === "screen")) sqlite.exec("ALTER TABLE favor_items ADD COLUMN screen INTEGER NOT NULL DEFAULT 0");
   // 今の詰まりを秘書が選ぶ(#1754)。誰が決めたかと、選んだ訳の1行
   const bcols = sqlite.prepare("PRAGMA table_info(chief_bottlenecks)").all() as { name: string }[];
   if (!bcols.some((c) => c.name === "set_by")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN set_by TEXT NOT NULL DEFAULT 'human'");

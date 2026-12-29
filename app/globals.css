@@ -22109,6 +22109,11 @@ button.mile-plan-name:hover {
   color: var(--text);
 }
 .favor-waiting,
+.favor-from {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
 .favor-note,
 .favor-like {
   margin: 0;

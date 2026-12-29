@@ -72,6 +72,7 @@ async function read(req: NextRequest): Promise<Given> {
 /**
  * 頼み事(#1826)の受け口。iPhone のショートカットが、鍵を見出し X-Favor-Key に入れて送る。送り方は docs/FAVORS.md。
  * - 本文がそのまま文か写真なら、1通として受ける。{ "mark": "買う" } なら、「頼まれた」の印だけを残す
+ * - 送り先に ?as=screen を付けると、写真を画面の写しとして読む(頼み事だけを書き写し、写しは消す)
  * - すぐ返事をし、整えるのは後(lib/favor/soon.ts)
  * - 平文(http)の送りは、fly の上では断る(記録庫の受け口と同じ)
  */
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
   try {
     const given = await read(req);
     if (given.mark) addMark(given.mark);
-    const fresh = given.text || given.images.length || !given.mark ? addItems({ text: given.text, images: given.images, via: "phone" }) : [];
+    const fresh = given.text || given.images.length || !given.mark ? addItems({ text: given.text, images: given.images, via: "phone", screen: req.nextUrl.searchParams.get("as") === "screen" }) : [];
     noteFavorOk();
     favorSoon();
     if (given.mark) return say(`残しました。${MARK_WAIT_MIN}分ほど後に、中身を聞きます`);

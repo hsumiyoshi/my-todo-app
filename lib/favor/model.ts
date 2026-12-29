@@ -22,6 +22,8 @@ export interface FavorItem {
   at: string;
   text: string;
   photo: boolean;
+  /** 画面の写し(チャットの画面を撮った物)。読み終えた後は、そこから書き写した文 */
+  screen: boolean;
 }
 
 export interface Favor {

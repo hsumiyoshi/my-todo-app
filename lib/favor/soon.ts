@@ -47,7 +47,7 @@ const hm = (iso: string) => new Date(iso).toLocaleTimeString("ja-JP", { timeZone
 /** 1回分の結果を、1通の通知にする */
 export function sortedPush(favors: Favor[]): PushPayload {
   const asks = favors.filter((f) => f.isAsk !== "no");
-  if (!asks.length) return { title: "頼み事は、見つかりませんでした", body: favors[0] ? `「${favors[0].what}」など。7日の間は、画面に残します` : "", url: "/favors", tag: "favor" };
+  if (!asks.length) return { title: "頼み事は、見つかりませんでした", body: favors.find((f) => f.plain)?.plain ?? (favors[0] ? `「${favors[0].what}」など。7日の間は、画面に残します` : ""), url: "/favors", tag: "favor" };
   // 読み違えた頼み事が、知らないうちに7日で消えないように、一緒に知らせる
   const not = favors.length - asks.length;
   const rest = not ? [`ほかに、頼み事ではないと読んだ物が${not}つあります`] : [];

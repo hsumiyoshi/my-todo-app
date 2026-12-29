@@ -23,6 +23,7 @@ const errors = [];
 // ---- 偽の Claude API。渡された文を見て、札を返す ----
 const asked = [];
 let likeSeq = 0;
+let screenReads = 0;
 /** 文ごとの読み方。同じ topic の文は、1枚にまとめる */
 const READ = [
   [/電球/, { topic: "bulb", what: "台所の電球を2つ買う", when: "土曜まで", due: "2031-01-11", lack: ["どの部屋の電球か"], say: "台所のでいい? 土曜までに買っておくね" }],
@@ -47,6 +48,9 @@ function cardsFor(body) {
     if (same) same.from.push(it.id);
     else cards.push({ topic: hit.topic, from: [it.id], ask: hit.ask ?? "yes", what: hit.what ?? it.text, when: hit.when ?? "", lack: hit.lack ?? [], say: hit.say ?? "", ...(hit.due ? { due: hit.due } : {}), ...(hit.same ? { same: likeSeq } : {}) });
   }
+  // 画面の写し。1枚目には頼み事が1つ写っていて、2枚目には写っていない事にする
+  const screens = content.flatMap((b) => (b.type === "text" && /^\[(\d+)\] .* の画面の写し:/.test(b.text) ? [Number(/^\[(\d+)\]/.exec(b.text)[1])] : []));
+  if (screens.length) return ++screenReads === 1 ? [{ from: screens, ask: "yes", what: "空気入れを借りてくる", when: "日曜まで", lack: [], say: "日曜までに借りておくね", quote: "空気入れ、日曜までに借りといてー" }] : [];
   if (photos.length) (cards[0] ?? (cards.push({ topic: "p", from: [], ask: "yes", what: "写真の件", when: "", lack: [], say: "" }), cards[0])).from.push(...photos);
   const one = head.includes("全部で1枚の札の物");
   if (one) return [{ ...cards[0], from: [...items.map((i) => i.id), ...photos], what: items.length > 1 ? `${cards[0].what}(直した)` : cards[0].what }];
@@ -206,6 +210,27 @@ try {
   await card("歯医者").waitFor({ state: "detached" });
   check("3. 「いらない」で消える", (await cards().count()) === 1);
 
+  // ---- 画面の写し ----
+  const shotOf = async () => p.screenshot({ type: "jpeg", quality: 60 });
+  const screen = async () => (await fetch(`${B}/api/favors/in?as=screen`, { method: "POST", headers: { "x-favor-key": favorKey }, body: await shotOf() })).text();
+  check("3b. 画面の写しを渡せる", (await screen()) === "渡しました");
+  await card("空気入れを借りてくる").waitFor({ timeout: 40000 });
+  await card("空気入れ").locator(".favor-origin > summary").click();
+  const from = await card("空気入れ").locator(".favor-origin").innerText();
+  check("3b. 書き写した文だけが残り、写しは残らない", from.includes("日曜までに借りといてー") && from.includes("写しは消しました") && (await card("空気入れ").locator("img").count()) === 0, from.replace(/\n/g, " "));
+  await layout("3b. 画面の写しから出来た札");
+  await shot("screen");
+  await card("空気入れ").getByRole("button", { name: "いらない" }).click();
+  await card("空気入れ").waitFor({ state: "detached" });
+  await p.fill("#favor-text", "");
+  await screen();
+  await p.locator(".favor-more summary", { hasText: "頼み事ではない" }).waitFor({ timeout: 40000 });
+  await p.locator(".favor-more summary", { hasText: "頼み事ではない" }).click();
+  const lost = p.locator(".favor-more .favor-card", { hasText: "新しい頼み事が無かった画面の写し" });
+  check("3b. 頼み事が写っていなければ、写しを消した事と、次にする事を出す", (await lost.innerText()).includes("写しは消しました") && (await lost.getByRole("button", { name: "もう一度読んでもらう" }).count()) === 0 && (await lost.getByRole("button", { name: "タスクにする" }).count()) === 0);
+  await lost.getByRole("button", { name: "いらない" }).click();
+  await lost.waitFor({ state: "detached" });
+
   // ---- 4. 印 ----
   await p.locator(".favor-marks .chip-btn", { hasText: "買う" }).click();
   await card("頼まれた事(買う)").waitFor();
@@ -246,7 +271,13 @@ try {
   check("5. 頼み事でない物は、下にたたむ", (await cards().count()) === 2);
   await p.locator(".favor-phone > summary").click();
   await p.waitForFunction((k) => [...document.querySelectorAll(".favor-field input")].some((i) => i.value === k), favorKey);
-  check("5. 設定に、送り先・見出し・鍵と、最後に届いた時刻が出る", (await p.locator(".favor-field").count()) === 3 && /最後に受けた送り: \d/.test(await p.locator(".favor-intake").innerText()));
+  check("5. 設定に、送り先・見出し・鍵と、最後に届いた時刻が出る", (await p.locator(".favor-field").count()) === 4 && (await p.locator(".favor-field input").first().inputValue()).endsWith("/api/favors/in?as=screen") && /最後に受けた送り: \d/.test(await p.locator(".favor-intake").innerText()));
+  const copied = [];
+  for (const b of await p.locator(".favor-field .btn").all()) {
+    await b.click({ timeout: 3000 });
+    copied.push(await p.evaluate(() => navigator.clipboard.readText()));
+  }
+  check("5. 設定の4つを、どれもボタンでコピーできる", copied[0] === `${B}/api/favors/in?as=screen` && copied[1] === `${B}/api/favors/in` && copied[2] === "X-Favor-Key" && copied[3] === favorKey, copied.slice(0, 3).join(" "));
   await layout("5. 設定を開いた画面");
   await shot("settings");
   await p.setViewportSize({ width: 320, height: 640 });

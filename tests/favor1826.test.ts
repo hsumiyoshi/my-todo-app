@@ -66,6 +66,7 @@ interface CardIn {
   when?: string;
   lack?: string[];
   say?: string;
+  quote?: string;
   same?: number;
 }
 const reply = (cards: CardIn[] | null, stop = "tool_use"): ModelReply => ({
@@ -919,7 +920,218 @@ test("画面の口: 渡す・印・足す・片付けるを、1つずつ返す",
 
 // ---- 起きておく・毎時・控え ----
 
-test("起きておく: 用がある間だけ流し、済むと閉じる。鍵が無いと断る", async () => {
+// ---- 画面の写し ----
+
+/** 画面の写しを渡す。n で中身を変える(同じ写しは、2度受けないため) */
+const shot = (n = 0, now = NOW) => addItems({ images: [{ data: Buffer.concat([PNG, Buffer.from([n])]) }], via: "phone", screen: true }, now)[0];
+const photos = () => getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items WHERE data IS NOT NULL`)!.n;
+const loose = () => getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_links WHERE item_id NOT IN (SELECT id FROM favor_items)`)!.n;
+
+test("画面の写し: 頼み事の文だけを書き写して残し、写しは消す。1枚に2つ写っていれば、2枚の札にする", async () => {
+  const id = shot();
+  const sent = fake(
+    reply([
+      { from: [id], what: "空気入れを借りる", quote: " 空気入れ、日曜までに借りといてー\nなければいいよ " },
+      { from: [id], what: "米を炊く", quote: "あと、お米お願い" },
+    ])
+  );
+  await tick();
+  assert.match(said(sent[0]), new RegExp(`\\[${id}\\] .* の画面の写し:\\n\\(image\\)`));
+  assert.equal(said(sent[0]).includes("の写真"), false);
+  const [rice, pump] = openFavors();
+  assert.deepEqual([pump.what, rice.what], ["空気入れを借りる", "米を炊く"]);
+  assert.deepEqual(pump.items.map((i) => [i.text, i.photo, i.screen, i.at]), [["空気入れ、日曜までに借りといてー\nなければいいよ", false, true, NOW.toISOString()]]);
+  assert.deepEqual(rice.items.map((i) => i.text), ["あと、お米お願い"], "ほかの札の文は入れない");
+  assert.equal(photos(), 0, "写しは残さない");
+  assert.equal(loose(), 0);
+  assert.equal(waitingItems().length, 0);
+  assert.equal(pushed.length, 1);
+  const task = favorToTask(pump.id, NOW);
+  assert.match(task.description!, /> 空気入れ、日曜までに借りといてー/);
+  assert.equal(listAttachments(task.id).length, 0);
+});
+
+test("画面の写し: 頼み事が無ければ、写しを消し、見つからなかった事だけを残す。会話の中身は残さない", async () => {
+  const id = shot();
+  fake(reply([]));
+  await tick();
+  const lost = only();
+  assert.deepEqual([lost.isAsk, lost.items.length, lost.mark], ["no", 0, null]);
+  assert.match(lost.plain!, /写しは消しました/);
+  assert.equal(photos(), 0);
+  assert.equal(favorCount(), 0);
+  assert.deepEqual([pushed[0].title, pushed[0].body], ["頼み事は、見つかりませんでした", lost.plain]);
+  dropFavor(lost.id);
+  // 「頼み事ではない」と読んだ会話も、札にしない
+  const b = shot(1);
+  assert.notEqual(b, id);
+  fake(reply([{ from: [b], ask: "no", what: "晩ごはんの感想", quote: "おいしかったね" }]));
+  await tick();
+  assert.equal(only().what, lost.what);
+  assert.equal(JSON.stringify(favorBox()).includes("おいしかった"), false);
+  // その札は、続きの相手として渡さない
+  const c = phone("牛乳お願い");
+  const sent = fake(reply([{ from: [c], what: "牛乳を買う" }]));
+  await tick();
+  assert.match(said(sent[0]), /前の札\(まだ片付いていない物\)\n\(ありません\)/);
+});
+
+test("画面の写し: 文や、続けて撮った写しと一緒に読む。読んだ写しは全部消し、1枚の札に文は1つ", async () => {
+  const [a, b] = [shot(0), shot(1, at(3))];
+  const t = phone("これ、金曜でいいって", at(6));
+  const c = shot(2, at(8));
+  fake(reply([{ from: [a, b, t], what: "本を返す", quote: "本返しといて" }]));
+  await tick();
+  const [lost, book] = openFavors().sort((x, y) => (x.isAsk === "no" ? -1 : 1));
+  assert.ok(c);
+  assert.equal(lost.isAsk, "no", "頼み事の無かった写しが有った事も、残す");
+  assert.deepEqual(book.items.map((i) => [i.text, i.screen]), [["これ、金曜でいいって", false], ["本返しといて", true]]);
+  assert.equal(book.items[1].at, at(3).toISOString(), "その札の、最後の写しの時刻");
+  assert.equal(photos(), 0);
+  // 文が混ざった回では、空の返事を受けず、頼み直す
+  const d = phone("洗剤お願い");
+  shot(4);
+  const sent = fake(reply([]), reply([{ from: [d], what: "洗剤を買う" }]));
+  await tick();
+  assert.equal(sent.length, 2);
+});
+
+test("画面の写し: 前の札の続きなら、その札に文を足す。同じ所をもう一度撮っても、同じ文は増えない", async () => {
+  const a = shot(0);
+  fake(reply([{ from: [a], what: "本を返す", quote: "本返しといて" }]));
+  await tick();
+  const id = only().id;
+  // 読み終えた札の整え直しは、書き写した文から、1枚のまま読む
+  redoFavor(id);
+  const again = fake(reply([{ from: [1], what: "本を返す" }]));
+  await tick();
+  assert.match(said(again[0]), /"本返しといて"/);
+  assert.deepEqual([only().id, only().items.map((i) => [i.text, i.screen])], [id, [["本返しといて", true]]]);
+  const b = shot(1);
+  fake(reply([{ into: id, from: [b], what: "本を返す(金曜)", quote: "本返しといて" }]));
+  await tick();
+  assert.deepEqual([only().what, only().items.map((i) => i.text)], ["本を返す(金曜)", ["本返しといて"]]);
+  const c = shot(2);
+  // 取り消しを「ちがう」と読んでも、前の札に足した物は残す
+  fake(reply([{ into: id, from: [c], ask: "no", what: "(取り消し)本を返す", quote: "やっぱりいいや" }]));
+  await tick();
+  assert.deepEqual([only().isAsk, only().items.map((i) => i.text)], ["unsure", ["本返しといて", "やっぱりいいや"]]);
+});
+
+test("画面の写し: 書き写しが無い・秘密らしき物が有る・長すぎる時も、札は崩れない", async () => {
+  const [a, b, c] = [shot(0), shot(1), shot(2)];
+  fake(
+    reply([
+      { from: [a], what: "本を返す" },
+      { from: [b], what: "会員の手続きをする", quote: "パスワードは hogehoge99 だよ" },
+      { from: [c], what: "長い頼み", quote: "あ".repeat(FAVOR_TEXT_MAX + 10) },
+    ])
+  );
+  await tick();
+  const by = (w: string) => openFavors().find((f) => f.what === w)!.items[0].text;
+  assert.equal(by("本を返す"), "本を返す");
+  assert.equal(by("会員の手続きをする"), "(パスワードか番号らしき物があるので、書き写していません)");
+  assert.equal(by("長い頼み").length, FAVOR_TEXT_MAX);
+});
+
+test("画面の写し: 読めなかった時は写しを残す。もう一度読む時は、1枚から何枚でも札を作り、通知しない", async () => {
+  const id = shot();
+  fake(new Error("boom"));
+  await tick();
+  const raw = only();
+  assert.deepEqual([raw.what, raw.items[0].photo, raw.items[0].screen], ["画面の写しの頼み事", true, true]);
+  assert.ok(raw.plain);
+  assert.equal(photos(), 1);
+  // 読む前の写しは、タスクに写さない(ほかの会話も写っているため)
+  getDb().run(sql`UPDATE favor_items SET tries = 3`);
+  pushed = [];
+  redoFavor(raw.id);
+  const sent = fake(
+    reply([
+      { from: [id], what: "本を返す", quote: "本返しといて" },
+      { from: [id], what: "米を炊く", quote: "お米お願い" },
+    ])
+  );
+  await tick();
+  assert.equal(sent.length, 1);
+  assert.equal(said(sent[0]).includes("全部で1枚の札の物"), false);
+  assert.deepEqual(openFavors().map((f) => f.what).sort(), ["本を返す", "米を炊く"]);
+  assert.equal(photos(), 0);
+  assert.equal(loose(), 0);
+  assert.equal(pushed.length, 0, "画面で押した物は、画面に出る");
+});
+
+test("画面の写し: 読めずに残した札に一言足すと、写しと一緒に1枚として読み、写しを消す。印の札は、1枚のまま読む", async () => {
+  const id = shot();
+  fake(new Error("boom"));
+  await tick();
+  const card = only();
+  addItems({ text: "金曜でいいって", via: "page", target: card.id }, NOW);
+  const sent = fake(reply([{ from: [id], what: "本を返す", quote: "本返しといて" }]));
+  await tick();
+  assert.match(said(sent[0]), /全部で1枚の札の物/);
+  assert.equal(only().id, card.id);
+  assert.deepEqual(only().items.map((i) => i.text).sort(), ["本返しといて", "金曜でいいって"]);
+  assert.equal(photos(), 0);
+  assert.equal(loose(), 0);
+  dropFavor(card.id);
+  // 「頼まれた」の印にまとめた写しは、印の札のまま読み直す
+  const m = addMark("買う", NOW);
+  shot(1);
+  fake(new Error("boom"));
+  await tick();
+  mergeFavor(openFavors().find((f) => f.id !== m)!.id, m);
+  fake(reply([{ from: [1], what: "電池を買う", quote: "電池お願い" }]));
+  await tick();
+  assert.deepEqual([only().id, only().mark, only().what, photos()], [m, "買う", "電池を買う", 0]);
+});
+
+test("画面の写し: 読む前にタスクにすると、写しを入れず、その事を書く。ふつうの写真は入れる", async () => {
+  shot();
+  fake(new Error("boom"));
+  await tick();
+  const card = only();
+  addItems({ images: [{ data: PNG }], via: "page", target: card.id }, NOW);
+  const task = favorToTask(card.id, NOW);
+  assert.equal(listAttachments(task.id).length, 1);
+  assert.match(task.description!, /元の写真: 1枚/);
+  assert.match(task.description!, /ほかの会話も写っているので、ここには入れていません/);
+  assert.equal(photos(), 0);
+});
+
+test("画面の写し: 続けて渡した写しが大きくても、見せていない物を消さない。入り切らない分は、次の回に読む", async () => {
+  const big = (n: number) => addItems({ images: [{ data: Buffer.concat([PNG, Buffer.alloc(2_900_000, n)]) }], via: "phone", screen: true }, at(n))[0];
+  const ids = [big(1), big(2), big(3), big(4), phone("5合ね", at(5))];
+  const sent = fake(reply([{ from: ids.slice(0, 2), what: "本を返す", quote: "本返しといて" }]), reply([{ from: ids.slice(2), what: "米を炊く", quote: "お米お願い" }]));
+  await tick();
+  assert.equal(sent.length, 2);
+  assert.equal(sent.some((p) => said(p).includes("ここでは見せられない")), false);
+  assert.equal(said(sent[0]).includes("5合ね"), false, "渡した順のまま読む");
+  assert.match(said(sent[1]), new RegExp(`\\[${ids[2]}\\][\\s\\S]*\\[${ids[3]}\\]`));
+  assert.deepEqual(openFavors().map((f) => f.what).sort(), ["本を返す", "米を炊く"]);
+  assert.equal(photos(), 0);
+  // 1枚の札にまとめて足した時は、1回では見せ切れない。見せていない写しは、札に残す
+  const card = openFavors()[0].id;
+  for (const n of [5, 6, 7]) addItems({ images: [{ data: Buffer.concat([PNG, Buffer.alloc(2_900_000, n)]) }], via: "page", target: card, screen: true }, at(n));
+  const more = fake(reply([{ from: [1], what: "米を2合炊く", quote: "2合ね" }]));
+  await tick();
+  assert.match(said(more[0]), /ここでは見せられない/);
+  assert.equal(photos(), 1);
+});
+
+test("画面の写し: 受け口は ?as=screen の時だけ、写しとして受ける。決まりを秘書に渡す", async () => {
+  const send = (q: string, body: Buffer) => inPost(new NextRequest(`http://x/api/favors/in${q}`, { method: "POST", headers: { "x-favor-key": favorKey() }, body: new Uint8Array(body) }));
+  assert.equal(await (await send("?as=screen", PNG)).text(), "渡しました");
+  assert.equal((await send("", Buffer.concat([PNG, Buffer.from([1])]))).status, 200);
+  assert.equal((await send("?as=screen", Buffer.from("本返しといて"))).status, 200);
+  assert.deepEqual(waitingItems().map((i) => [i.text, i.screen]), [["", 1], ["", 0], ["本返しといて", 0]]);
+  for (const w of ["画面の写し", "quote", "届いた日から数えます", "favors を空にして"]) assert.ok(FAVOR_SYSTEM.includes(w), w);
+});
+
+test("起きておく: 用がある間だけ流し、済むと閉じる。鍵が無いと断る", async (t) => {
+  // 流す側のタイマーは、サーバーを引き止めない形(unref)。本番ではつながりが引き止める。ここには無いので、試験の間だけ引き止める
+  const hold = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(hold));
   assert.equal(busyUntil(Date.now()), false);
   const read = async () => {
     const reader = stayStream(5).getReader();
@@ -939,7 +1151,7 @@ test("起きておく: 用がある間だけ流し、済むと閉じる。鍵が
   assert.equal(busyUntil(Date.now() - STAY_MS), false, "まだ先の印では、起きておかない");
   assert.equal(await read(), 3);
   addMark("買う", new Date());
-  assert.equal(await new Response(stayStream(5, Date.now() - STAY_MS - 1)).text(), "", "長くても15分");
+  assert.equal((await stayStream(5, Date.now() - STAY_MS - 1).getReader().read()).done, true, "長くても15分");
   assert.equal((await stayGet(new NextRequest(`${B}/api/favors/stay`))).status, 401);
 });
 
