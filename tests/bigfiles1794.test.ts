@@ -13,9 +13,10 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getDb } from "../lib/db";
 import { createTask, deleteTask, getTaskActivity, updateTask, type Task } from "../lib/tasks";
-import { getFile, listFiles, purgeFiles, sniffBig, startUpload, totalBytes } from "../lib/files";
-import { bigKind, FILE_ACCEPT, FILE_MAX, kindLabel, lengthLabel, MAX_BIG_SEND_BYTES, MAX_STORE_BYTES, refusal, tooMany, UPLOAD_PIECE } from "../lib/fileRules";
-import { dropStored, freeBytes, KEEP_FREE_BYTES, STALE_MS, storedBytes, sweepStore, uploadSize } from "../lib/fileStore";
+import { getFile, listFiles, purgeFiles, sniffBig, startUpload } from "../lib/files";
+import { bigKind, FILE_ACCEPT, kindLabel, lengthLabel, UPLOAD_PIECE } from "../lib/fileRules";
+import { dropStored, KEEP_FREE_BYTES, roomBytes, STALE_MS, sweepStore, uploadSize } from "../lib/fileStore";
+import { dbMediaBytes } from "../lib/room";
 import { AI_PIECE } from "../lib/fileForAi";
 import { listZip, ZIP_SHOWN } from "../lib/zipList";
 import { buildBriefing } from "../lib/briefing";
@@ -136,6 +137,17 @@ const read = async (args: Record<string, unknown>) =>
     return JSON.parse(raw.startsWith("{") ? raw : raw.split("\n").find((l) => l.startsWith("data: "))!.slice(6)).result as { isError?: boolean; content: Content[] };
   });
 
+/** ディスクの空きを、決めた数に見せる */
+const withFree = async (bytes: number, run: () => unknown) => {
+  const real = fs.statfsSync;
+  (fs as { statfsSync: unknown }).statfsSync = () => ({ bavail: bytes, bsize: 1 });
+  try {
+    await run();
+  } finally {
+    (fs as { statfsSync: unknown }).statfsSync = real;
+  }
+};
+
 // ---- 決まり ----
 
 test("名前の末尾で、大きい物の種類と、札の言葉を決める", () => {
@@ -144,18 +156,6 @@ test("名前の末尾で、大きい物の種類と、札の言葉を決める",
   assert.deepEqual([0, 5.4, 59.6, 65, 3600].map(lengthLabel), ["0:00", "0:05", "1:00", "1:05", "60:00"]);
   // 受け取る種類は、選ぶ窓にも出る(iPhone は、無い種類を選べない)
   for (const e of [".zip", ".mp4", ".mov", ".m4v", ".webm", ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".opus", ".flac", ".doc", ".docx", ".docm", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx", ".pptm"]) assert.ok(FILE_ACCEPT.split(",").includes(e) && bigKind(`a${e}`), e);
-});
-
-test("送る前の断り: 種類ごとの上限・動画は1本・大きい物は合わせて60MB。PDF と文字とは分けて数える", () => {
-  for (const [name, kind, label] of [["a.zip", "zip", "zip"], ["a.mp3", "audio", "音声"], ["a.xlsx", "office", "Excel"]] as const) {
-    assert.equal(refusal(name, FILE_MAX[kind]), null);
-    assert.equal(refusal(name, FILE_MAX[kind] + 1), `「${name}」が大きすぎます(${label}は1つ ${FILE_MAX[kind] / 1e6}MB まで)`);
-  }
-  assert.deepEqual([FILE_MAX.video, FILE_MAX.zip, FILE_MAX.audio, FILE_MAX.office], [50_000_000, 30_000_000, 30_000_000, 30_000_000]);
-  assert.equal(tooMany([{ name: "a.mp4", bytes: 50_000_000 }, { name: "a.pdf", bytes: 10_000_000 }, { name: "b.pdf", bytes: 10_000_000 }]), null);
-  assert.match(tooMany([{ name: "a.mp4", bytes: 1 }, { name: "b.mov", bytes: 1 }])!, /動画は1回に1本まで/);
-  assert.equal(tooMany([{ name: "a.zip", bytes: 30_000_000 }, { name: "b.zip", bytes: MAX_BIG_SEND_BYTES - 30_000_000 }]), null);
-  assert.match(tooMany([{ name: "a.zip", bytes: 30_000_000 }, { name: "b.zip", bytes: MAX_BIG_SEND_BYTES - 29_999_999 }])!, /合わせて 60MB まで/);
 });
 
 test("種類は、頭の印で決める。名前と中身が合わなければ受け取らない", () => {
@@ -254,15 +254,13 @@ test("少しずつ送る: 続きを書き足し、同じ切れの送り直しは
   assert.equal((await put(s.json.id, 5, Buffer.alloc(0))).status, 400);
 });
 
-test("送る前と途中の断り: 種類・大きさ・1切れの大きさ・本人でない・置き場所の上限", async () => {
+test("送る前と途中の断り: 種類・1切れの大きさ・本人でない・ディスクの空き。大きさでは断らない", async () => {
   assert.match((await start("a.7z", 5)).json.error!, /この形のままでは/);
-  assert.match((await start("a.mp4", FILE_MAX.video + 1)).json.error!, /大きすぎます/);
-  assert.match((await start("a.pdf", 5)).json.error!, /コメントと一緒に/);
+  await withFree(5_000_000_000, async () => assert.deepEqual([(await start("a.mp4", 4_000_000_000)).status, (await start("a.pdf", 4_000_000_000)).status], [201, 201]));
   assert.equal((await start("a.zip", "5")).status, 400);
   const { json } = await start("a.zip", 5);
   assert.equal((await put(json.id, 0, Buffer.alloc(UPLOAD_PIECE + 1))).status, 413);
   assert.equal((await put(json.id, 0, Buffer.from("a"), { "content-length": String(UPLOAD_PIECE + 1) })).status, 413);
-  assert.equal((await put(json.id, FILE_MAX.video, Buffer.from("a"))).status, 400);
   await asAi(async () => {
     assert.equal((await start("a.zip", 5, AI_HEADERS)).status, 403);
     assert.equal((await put(json.id, 0, Buffer.from("a"), AI_HEADERS)).status, 403);
@@ -270,25 +268,20 @@ test("送る前と途中の断り: 種類・大きさ・1切れの大きさ・�
     assert.equal((await put(json.id, 0, Buffer.from("a"), { authorization: "Bearer wrong" })).status, 401);
   });
   assert.equal(uploadSize(json.id), 0);
-  // 置き場所がいっぱい。中身の無い、大きさだけのファイルで確かめる
-  fs.truncateSync(path.join(DIR, `up-${json.id}`), MAX_STORE_BYTES - 10);
-  assert.equal(storedBytes(), MAX_STORE_BYTES - 10);
-  assert.equal((await start("a.zip", 10)).status, 201);
-  assert.match((await start("a.zip", 11)).json.error!, /置き場所がいっぱいです\(合わせて 400MB まで\)。.*30日/);
-  assert.match((await put((await start("a.zip", 1)).json.id, 0, Buffer.alloc(11))).json.error!, /いっぱい/);
 });
 
-test("ディスクの空きが少ない時は、データベースの分を残して断る", () => {
-  const real = fs.statfsSync;
-  const free = (bytes: number) => ((fs as { statfsSync: unknown }).statfsSync = () => ({ bavail: bytes, bsize: 1 }));
-  try {
-    free(KEEP_FREE_BYTES + 100);
-    assert.equal(freeBytes(), KEEP_FREE_BYTES + 100);
-    assert.ok(startUpload({ name: "a.zip", bytes: 100 }));
-    assert.throws(() => startUpload({ name: "a.zip", bytes: 101 }), /空きが足りません/);
-  } finally {
-    (fs as { statfsSync: unknown }).statfsSync = real;
-  }
+test("ディスクの空きが少ない時は、データベースの分を残して断る。送っている途中で減った時も断る", async () => {
+  await withFree(KEEP_FREE_BYTES + 100_000, async () => {
+    assert.equal(roomBytes(), 100_000);
+    assert.ok(startUpload({ name: "a.zip", bytes: 100_000 }));
+    assert.throws(() => startUpload({ name: "a.zip", bytes: 100_001 }), /^.*サーバーの空きが足りません\(空き 100KB。添えた物は合わせて 100KB\)。いくつか外してください。片付いたタスクの写真とファイルは、30日たつと消えて空きます$/);
+  });
+  const { json } = await start("a.zip", 5);
+  await withFree(KEEP_FREE_BYTES - 1, async () => {
+    assert.equal(roomBytes(), 0);
+    assert.match((await put(json.id, 0, Buffer.from("a"))).json.error!, /^送っている途中で、サーバーの空きが足りなくなりました/);
+  });
+  assert.equal(uploadSize(json.id), 0);
 });
 
 // ---- コメントに添える ----
@@ -312,7 +305,7 @@ test("動画・zip・文字を一緒に添える: 番号が続き、AI に知ら
   assert.deepEqual(onDisk(), [list[1].id, `${list[1].id}.1.jpg`, `${list[1].id}.2.jpg`, list[2].id].sort());
   assert.deepEqual(fs.readFileSync(path.join(DIR, list[1].id)), MP4);
   assert.equal(getDb().get<{ n: number }>(sql`SELECT sum(length(data)) AS n FROM task_files WHERE kind IN ('video', 'zip')`)!.n, 0);
-  assert.equal(totalBytes(), 5, "データベースの合計には、ディスクの分を数えない");
+  assert.equal(dbMediaBytes(), 5, "データベースの合計には、ディスクの分を数えない");
   assert.match(buildBriefing(t.id)!.markdown, /- 2\. 動き\.mp4\(動画・1KB・長さ 1:05\)\n- 3\. 材料\.zip\(zip・1KB\)/);
   const detail = (await (await detailRoute(new NextRequest(`http://localhost/api/tasks/${t.id}`), { params: Promise.resolve({ id: t.id }) })).json()) as { files: Record<string, unknown>[] };
   assert.deepEqual([detail.files[1].seconds, detail.files[1].scenes, "info" in detail.files[1]], [65, [1.5, 4.5], false]);
@@ -327,8 +320,6 @@ test("受け取れない時は、文もファイルも残さない。送り終�
     [[{ ...up, bytes: MP4.length + 1 }], {}, /途中までしか届いていません/],
     [[{ ...up, name: "a.zip" }], {}, /名前と中身の種類が合いません/],
     [[{ ...up, name: "a.7z" }], {}, /この形のままでは/],
-    [[up, { ...up, name: "b.mp4" }], {}, /動画は1回に1本まで/],
-    [[up], { files: Array.from({ length: 5 }, (_, i) => ({ name: `${i}.txt`, body: "a" })) }, /1回に5個まで/],
     [[up], { scenes: [Buffer.from("絵でない")] }, /場面の絵を受け取れませんでした/],
     [[up], { scenes: Array(9).fill(JPEG) }, /場面の絵を受け取れませんでした/],
     [[up], { scenes: [Buffer.concat([JPEG, Buffer.alloc(1_000_000)])] }, /場面の絵を受け取れませんでした/],
@@ -562,6 +553,7 @@ test("動画の途中で受け手が切っても、エラーを残さず、フ�
 test("端末の送り: 切れたら続きから送り直し、断られたら待たずに止める", async () => {
   const real = globalThis.fetch;
   const body = Buffer.alloc(UPLOAD_PIECE * 2 + 5, 9);
+  MP4.copy(body); // 頭の1切れで、名前と中身が合うかを確かめる
   const file = new File([new Uint8Array(body)], "a.mp4");
   let drop = 0;
   const calls: string[] = [];
@@ -643,11 +635,9 @@ test("端末の送り: 切れたら続きから送り直し、断られたら待
     assert.equal(Math.min(...sizes), 125_000, "小さくしすぎない");
     globalThis.fetch = whole;
 
-    // 置き場所がいっぱいの断りは、待っても同じなので、すぐに出す
-    fs.writeFileSync(path.join(DIR, "up-full"), "");
-    fs.truncateSync(path.join(DIR, "up-full"), MAX_STORE_BYTES);
+    // 空きが足りない断りは、待っても同じなので、すぐに出す
     calls.length = 0;
-    await assert.rejects(uploadFile(file, { id: null, sent: 0 }, () => {}, [0, 0]), (e: unknown) => e instanceof UploadRefused && /いっぱい/.test(e.message));
+    await withFree(KEEP_FREE_BYTES, () => assert.rejects(uploadFile(file, { id: null, sent: 0 }, () => {}, [0, 0]), (e: unknown) => e instanceof UploadRefused && /空きが足りません/.test(e.message)));
     assert.equal(calls.length, 1);
   } finally {
     globalThis.fetch = real;

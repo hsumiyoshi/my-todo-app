@@ -5,27 +5,55 @@ name: backup
 
 on:
   schedule:
-    # 週1回(月曜 3:41 日本時間)。成果物は90日(13回分)残る。無料の枠(500MB)に収めるため毎日にはしない
+    # 週1回(月曜 3:41 日本時間)。無料の枠(500MB)に収めるため、毎日にはせず、新しい8回分だけを残す(#1818)
     - cron: "41 18 * * 0"
   workflow_dispatch:
+
+permissions:
+  contents: read
+  # 古い控えを消すのに使う
+  actions: write
 
 jobs:
   backup:
     runs-on: ubuntu-latest
     steps:
       - name: 暗号化したバックアップを取る
+        id: take
         env:
           TOKEN: ${{ secrets.TODO_BACKUP_TOKEN }}
         run: |
           # 鍵が無い時は失敗にする(GitHub から失敗の知らせが届く)。前は警告だけで「成功」になり、止まっても気づけなかった(#906)
           if [ -z "$TOKEN" ]; then echo "::error::TODO_BACKUP_TOKEN が未設定のため、バックアップを取れませんでした"; exit 1; fi
-          curl -fsS --max-time 900 -H "Authorization: Bearer $TOKEN" -o todo.db.age https://sumiyoshi-todo.fly.dev/api/backup
+          curl -fsS --max-time 900 -H "Authorization: Bearer $TOKEN" -o todo.db.gz.age https://sumiyoshi-todo.fly.dev/api/backup
           # 暗号になっていない物を控えない
-          head -c 21 todo.db.age | grep -q "age-encryption.org/v1"
-          ls -l todo.db.age
+          head -c 21 todo.db.gz.age | grep -q "age-encryption.org/v1"
+          ls -l todo.db.gz.age
+      - name: 古い控えを消す
+        # 今回の分と合わせて8回分・450MB までを残す。大きくなっても、前の1回分は必ず残す
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cat > keep.jq <<'JQ'
+          [.artifacts[] | select((.expired | not) and (.name | startswith("todo-backup-")))]
+          | sort_by(.created_at) | reverse
+          | reduce .[] as $a ({n: 1, sum: $new, stop: false, drop: []};
+              if (.stop | not) and (.n < 2 or (.n < 8 and .sum + $a.size_in_bytes <= 450000000))
+              then .n += 1 | .sum += $a.size_in_bytes
+              else .stop = true | .drop += [$a.id] end)
+          | .drop[]
+          JQ
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > list.json
+          jq --argjson new "$(stat -c %s todo.db.gz.age)" -f keep.jq list.json | while read -r id; do
+            echo "古い控えを消す: $id"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
       - uses: actions/upload-artifact@v4
+        # 古い控えを消せなくても、今回の分は控える(実行は失敗になり、知らせが届く)
+        if: ${{ !cancelled() && steps.take.outcome == 'success' }}
         with:
           name: todo-backup-${{ github.run_id }}
-          path: todo.db.age
-          retention-days: 90
+          path: todo.db.gz.age
+          retention-days: 63
           if-no-files-found: ignore

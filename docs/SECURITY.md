@@ -44,7 +44,7 @@
 
 ### 倒れ方(突破されても被害を抑える)
 - パスワードの設定が消えたら、誰も入れない(開いたままにしない)
-- 暗号化したバックアップを週1回、fly の外(GitHub Actions の成果物、90日)に控える。fly の自動の控え(5日分)とは別
+- 暗号化したバックアップを週1回、fly の外(GitHub Actions の成果物。新しい8回分)に控える。大きいファイル(動画など)はディスクだけにあり、fly の自動の控えにだけ入る。fly の自動の控え(5日分)とは別
 - 漏れた鍵は、その鍵だけを取り消せる
 
 ## 3. 非常時の手順
@@ -61,7 +61,7 @@
 4. **止める(最後の手段)**: fly の画面でマシンを止める(または `fly scale count 0 -a <アプリ>`)。データは消えない
 5. **戻す**
    - fly の自動の控え(5日分): `fly volumes snapshots list <ボリューム>` で選び、`fly volumes create <名前> --snapshot-id <ID>` で新しいボリュームに戻す
-   - 暗号化したバックアップ: GitHub の Actions の backup の成果物を落とし、`age -d -i <秘密鍵のファイル> todo.db.age > todo.db` で戻す
+   - 暗号化したバックアップ: GitHub の Actions の backup の成果物を落とし、`age -d -i <秘密鍵のファイル> todo.db.gz.age | gunzip > todo.db` で戻す(名前が todo.db.age の前の控えは縮めていないので、`age -d -i <秘密鍵のファイル> todo.db.age > todo.db`)
 
 ## 4. ハルキの分(アプリの外)
 

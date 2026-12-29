@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { createGzip } from "node:zlib";
 import { Readable } from "node:stream";
 import { Encrypter } from "age-encryption";
 import { sql } from "drizzle-orm";
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * 暗号化したバックアップ(#329)。データベースを丸ごと写し、age の公開鍵(BACKUP_AGE_RECIPIENT)で暗号にして返す。
+ * 暗号にした後は縮まないので、先に gzip で縮める(#1818。控えの置き場は500MBで、縮めないと8回分が入らない)。
  * 秘密鍵はハルキの手元だけにあり、アプリにも GitHub にも置かない。fly の外(GitHub Actions)へ週1回控える
  * 呼べるのは用途「backup」か「full」の鍵と、ハルキのログイン。
  * 聞き取り(#398)の会話は、人間が「残す」にした物だけを写しに足す(voice_kept_* の表。動いている todo.db には足さない)
@@ -49,7 +51,12 @@ export async function GET(req: NextRequest) {
     // 開いたまま名前を消す。送り終えても、途中で切れても、止まっても、写しはディスクに残らない
     const fd = fs.openSync(tmp, "r");
     fs.rmSync(tmp, { force: true });
-    body = await e.encrypt(Readable.toWeb(fs.createReadStream("", { fd })) as ReadableStream<Uint8Array>);
+    const copy = fs.createReadStream("", { fd });
+    const gz = createGzip();
+    // pipe は、読みそこねを次へ伝えない。伝えないと、途中までの控えが「できた」事になる。受け手が切った時は、読むのも止める
+    copy.on("error", (err) => gz.destroy(err));
+    gz.on("close", () => copy.destroy());
+    body = await e.encrypt(Readable.toWeb(copy.pipe(gz)) as ReadableStream<Uint8Array>);
   } finally {
     fs.rmSync(tmp, { force: true });
   }
@@ -58,7 +65,7 @@ export async function GET(req: NextRequest) {
   return new NextResponse(body, {
     headers: {
       "Content-Type": "application/octet-stream",
-      "Content-Disposition": `attachment; filename="todo-${day}.db.age"`,
+      "Content-Disposition": `attachment; filename="todo-${day}.db.gz.age"`,
       "Cache-Control": "no-store",
       "X-Voice-Kept": kept,
     },

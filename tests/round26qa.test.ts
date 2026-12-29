@@ -13,7 +13,7 @@ import { AUTO_REVIEWER, completeTask, createTask, getTask, listUnreviewed, revie
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { computeStats } from "../lib/stats";
 import { aiFeed, aiFeedColumn, MAX_THREADS } from "../lib/aiFeed";
-import { createCapture, listAttachments, MAX_CAPTURE_IMAGES, MAX_IMAGE_BYTES, purgeCapturePhotos, sniffImage } from "../lib/attachments";
+import { createCapture, listAttachments, MAX_IMAGE_BYTES, purgeCapturePhotos, sniffImage } from "../lib/attachments";
 import { runningPlans } from "../lib/plans";
 import { setPrerequisites } from "../lib/deps";
 import {
@@ -128,10 +128,8 @@ test("r26qa AI画面: 選ぶ前の報告は、新しいやりとりが25件を�
   assert.ok(col.more > 0, "上限で省いた物がある");
 });
 
-test("r26qa 取り込み: 写真の数と大きさは上限ちょうどまで通し、WebP でない RIFF は断る。一言は2000文字まで", () => {
+test("r26qa 取り込み: 写真の大きさは上限ちょうどまで通し、WebP でない RIFF は断る。一言は2000文字まで", () => {
   const jpeg = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(Math.max(0, n - 4), 1)]);
-  const eight = createCapture({ images: Array.from({ length: MAX_CAPTURE_IMAGES }, () => ({ data: jpeg(32) })) }, "human");
-  assert.equal(eight.attachments.length, MAX_CAPTURE_IMAGES);
   const big = createCapture({ images: [{ data: jpeg(MAX_IMAGE_BYTES) }] }, "human");
   assert.equal(big.attachments[0].bytes, MAX_IMAGE_BYTES);
   throwsWith(() => createCapture({ images: [{ data: jpeg(MAX_IMAGE_BYTES + 1) }] }, "human"), /大きすぎます/);

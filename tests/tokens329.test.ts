@@ -3,6 +3,7 @@
  */
 import "./setup";
 import { test } from "node:test";
+import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
@@ -70,7 +71,9 @@ test("バックアップ: 公開鍵で暗号にした写しを返す。秘密鍵
   assert.equal(new TextDecoder().decode(enc.slice(0, 21)), "age-encryption.org/v1");
   const d = new Decrypter();
   d.addIdentity(identity);
-  const plain = await d.decrypt(enc);
+  // 暗号にする前に縮めてある(#1818)。名前の末尾で分かるようにする
+  assert.match(r.headers.get("content-disposition")!, /todo-\d{4}-\d\d-\d\d\.db\.gz\.age"$/);
+  const plain = gunzipSync(await d.decrypt(enc));
   assert.equal(new TextDecoder().decode(plain.slice(0, 15)), "SQLite format 3");
   delete process.env.BACKUP_AGE_RECIPIENT;
 });

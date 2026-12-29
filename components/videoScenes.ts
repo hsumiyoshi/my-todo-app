@@ -49,24 +49,23 @@ async function lengthOf(v: HTMLVideoElement): Promise<number | undefined> {
   return Number.isFinite(v.duration) ? v.duration : undefined;
 }
 
-/** 動画の長さ(秒)だけを読む。開けなければ undefined */
-export async function videoSeconds(file: Blob): Promise<number | undefined> {
-  const url = URL.createObjectURL(file);
-  const v = document.createElement("video");
-  v.preload = "metadata";
-  try {
-    await wait(v, "loadedmetadata", () => {
-      v.src = url;
-      v.load();
-    });
-    return await lengthOf(v);
-  } catch {
-    return undefined;
-  } finally {
-    v.removeAttribute("src");
-    v.load();
-    URL.revokeObjectURL(url);
+/** 並びから、等しい間隔で n 個を取る */
+const spread = <T,>(list: T[], n: number): T[] => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) / n) * list.length)]));
+
+/**
+ * 動画が多い時に、場面の絵を減らす(#1818)。絵は文と一緒に1回で送るので、合わせて max までにする。
+ * どの動画にも同じ数まで残す。1本1枚でも入らない時は、入る所までの動画に1枚ずつ付ける
+ */
+export function thinScenes<T extends { scenes?: Scenes | null }>(items: T[], max: number): T[] {
+  const bytes = (list: (Scenes | null | undefined)[]) => list.reduce((n, s) => n + (s?.shots ?? []).reduce((m, x) => m + x.blob.size, 0), 0);
+  if (bytes(items.map((it) => it.scenes)) <= max) return items;
+  const cut = (n: number) => items.map((it) => (it.scenes ? { ...it, scenes: { ...it.scenes, shots: spread(it.scenes.shots, n) } } : it));
+  for (let n = MAX_SCENES - 1; n > 1; n--) {
+    const list = cut(n);
+    if (bytes(list.map((it) => it.scenes)) <= max) return list;
   }
+  let sum = 0;
+  return cut(1).map((it) => (it.scenes && (sum += bytes([it.scenes])) > max ? { ...it, scenes: { ...it.scenes, shots: [] } } : it));
 }
 
 /** 場面の絵を作る。作れない時は、絵の無いまま返す(動画は送れる) */

@@ -1,24 +1,25 @@
 /**
  * タスクに添えるファイル(#1794)の決まり。画面とサーバーの両方が読むので、データベースは読まない。
- * PDF と文字のファイルは小さいので、コメントと一緒に送り、データベースに置く。
- * zip・動画・音声・Office(Word・Excel・PowerPoint)は大きいので、先に少しずつ送り、ディスクに置く
+ * 小さい PDF と文字のファイルは、コメントと一緒に送り、データベースに置く。
+ * zip・動画・音声・Office(Word・Excel・PowerPoint)と、大きい PDF・文字は、先に少しずつ送り、ディスクに置く。
+ * 大きさと数に、アプリが決めた上限は置かない(#1818。人間が決めた)。限りは、ディスクの空きだけ
  */
 
 export type FileKind = "pdf" | "text" | "zip" | "video" | "audio" | "office";
 export type BigKind = Exclude<FileKind, "pdf" | "text">;
 
-/** 1つの上限。文字のファイルは AI が全部読めるように、PDF は AI に1回で渡せるように決めた。大きい物は、人間が選んだ大きさ */
-export const FILE_MAX: Record<FileKind, number> = { text: 2_000_000, pdf: 10_000_000, zip: 30_000_000, video: 50_000_000, audio: 30_000_000, office: 30_000_000 };
-/** 1回に添えられる数と、合わせた大きさ(サーバーのメモリの空きが約250MBのため) */
-export const MAX_FILES = 5;
-export const MAX_SEND_BYTES = 20_000_000;
-/** 1回に送れる動画の数と、大きい物(zip・動画・音声・Office)を合わせた大きさ */
-export const MAX_VIDEOS = 1;
-export const MAX_BIG_SEND_BYTES = 60_000_000;
-/** データベースに置くファイルの合計。週1回の控えに毎回入るので、控えが重くならない大きさにする */
-export const MAX_TOTAL_BYTES = 100_000_000;
-/** ディスクに置くファイルの合計。データベースの分と合わせて500MB(人間が選んだ「今の保存場所のまま作る」の上限) */
-export const MAX_STORE_BYTES = 400_000_000;
+/** 文と一緒に送り、データベースに置く大きさ。これより大きい物は、先に少しずつ送り、ディスクに置く。文字は、AI が全部を1回で読める大きさ */
+export const INLINE_MAX: Record<"pdf" | "text", number> = { text: 2_000_000, pdf: 10_000_000 };
+/**
+ * 文と一緒に、1回で送る大きさ(ファイル・写真・動画の場面の絵)。全部を一度にサーバーのメモリに載せるので、
+ * 空き(約250MB)に合わせて決めた。超えた分は、先に少しずつ送る。合わせて lib/photoForm.ts の MAX_FORM_BYTES に収まる
+ */
+export const INLINE_BYTES = { files: 20_000_000, photos: 14_000_000, scenes: 10_000_000 };
+/**
+ * データベースに置く、写真とファイルの合計(秘書の窓の物も数える)。超えた分は、ディスクに置く。
+ * データベースの中身は、週1回の控えに毎回入る。控えの置き場(500MB)に8回分を残すには、控えを1回60MBほどに抑える(#1818)
+ */
+export const DB_MEDIA_BYTES = 50_000_000;
 /** 大きい物を、少しずつ送る時の1切れ。サーバーのメモリに載るのは、この大きさだけ */
 export const UPLOAD_PIECE = 2_000_000;
 /** 動画に付ける場面の絵の数。AI は動画をそのまま見られないので、画面が送る前に作る */
@@ -64,8 +65,11 @@ export function bigKind(name: string): BigKind | null {
   return (Object.keys(BIG_EXT) as BigKind[]).find((k) => BIG_EXT[k].test(name)) ?? null;
 }
 
-/** 中身をディスクに置く種類か */
-export const isBig = (kind: FileKind): kind is BigKind => kind !== "pdf" && kind !== "text";
+/** 先に少しずつ送る物か。inline は、文と一緒に送ると決めた物の合計 */
+export function goesAhead(name: string, bytes: number, inline: number): boolean {
+  const small = /\.pdf$/i.test(name) ? "pdf" : "text";
+  return bigKind(name) !== null || bytes > INLINE_MAX[small] || inline + bytes > INLINE_BYTES.files;
+}
 
 /** 名前だけで、受け取れないと分かる種類。大きい物を送ってから断られないように、画面で先に止める */
 const NEVER = /\.(7z|rar|gz|tgz|bz2|xz|tar|lzh|avi|mkv|wmv|flv|mpg|mpeg|3gp|3g2|mts|m2ts|wma|aiff?|pages|numbers|key|exe|msi|dmg|pkg|apk|iso|psd|ai)$/i;
@@ -78,6 +82,7 @@ export const mb = (bytes: number) => `${bytes / 1_000_000}MB`;
 
 /** 画面に出す大きさ。1MB 以上は小数1桁、それより小さい物は KB(1KB より小さい物は「1KB」) */
 export function sizeLabel(bytes: number): string {
+  if (bytes >= 999_950_000) return `${(bytes / 1_000_000_000).toFixed(1)}GB`;
   if (bytes >= 999_500) return `${(bytes / 1_000_000).toFixed(1)}MB`;
   return `${Math.max(1, Math.round(bytes / 1000))}KB`;
 }
@@ -105,46 +110,46 @@ export function cleanName(raw: string): string {
   return `${chars.slice(0, FILE_NAME_MAX - ext.length - 1).join("")}…${ext}`;
 }
 
-/** 送る前に、名前と大きさだけで分かる断り。無ければ null(中身は、サーバーが確かめる) */
+/** 送る前に、名前と大きさだけで分かる断り。無ければ null(中身は、サーバーが確かめる)。大きさの上限は無い(#1818) */
 export function refusal(name: string, bytes: number): string | null {
   const shown = cleanName(name);
   if (NEVER.test(name)) return `「${shown}」は、この形のままでは添えられません(${ZIP_IT})`;
   if (bytes === 0) return `「${shown}」は、中身が空です`;
-  const kind: FileKind = bigKind(name) ?? (/\.pdf$/i.test(name) ? "pdf" : "text");
-  if (bytes > FILE_MAX[kind]) return tooBig(shown, kind, bytes);
   return null;
 }
 
-/** 大きすぎる動画の、次の手(#1815)。iPhone の写真アプリのボタンの名前で書く */
-export const TRIM_IT = "短く切ってから、選び直してください。iPhone は、写真アプリの編集で端を縮め、「完了」→「ビデオを新規クリップとして保存」で切れます(元の動画も残ります)";
+/** 空きが足りない時の、動画の次の手(#1815)。iPhone の写真アプリのボタンの名前で書く */
+export const TRIM_IT = "動画は、短く切ってから選び直せます。iPhone は、写真アプリの編集で端を縮め、「完了」→「ビデオを新規クリップとして保存」で切れます(元の動画も残ります)";
 
-/** 大きすぎる動画を、何秒まで切れば入るか。切り方で大きさが少し変わるので、1割の余りを見る。1秒も入らなければ null */
-export function fitSeconds(bytes: number, seconds: number): number | null {
-  const s = Math.floor((FILE_MAX.video * 0.9 * seconds) / bytes);
+/** 空き(room)に入れるには、動画を何秒まで切ればよいか。切り方で大きさが少し変わるので、1割の余りを見る。1秒も入らなければ null */
+export function fitSeconds(bytes: number, seconds: number, room: number): number | null {
+  const s = Math.floor((room * 0.9 * seconds) / bytes);
   return Number.isFinite(s) && s >= 1 ? s : null;
 }
 
-/** 大きすぎる時の断り。shown は、整えた後の名前。動画は、今の大きさと、どうすればよいかも書く */
-export function tooBig(shown: string, kind: FileKind, bytes?: number): string {
-  if (kind === "video") return `「${shown}」が大きすぎます(${bytes ? `${sizeLabel(bytes)}。` : ""}動画は1本 ${mb(FILE_MAX.video)} まで)。${TRIM_IT}`;
-  return `「${shown}」が大きすぎます(${kind === "text" ? "文字のファイル" : kindLabel(kind, shown)}は1つ ${mb(FILE_MAX[kind])} まで)`;
-}
-
-/** 1回に送る数と、合わせた大きさの断り。PDF・文字と、大きい物は、通る道が違うので分けて数える */
-export function tooMany(files: { bytes: number; name?: string }[]): string | null {
-  if (files.length > MAX_FILES) return `ファイルは1回に${MAX_FILES}個までです`;
-  const kinds = files.map((f) => bigKind(f.name ?? ""));
-  if (kinds.filter((k) => k === "video").length > MAX_VIDEOS) return `動画は1回に${MAX_VIDEOS}本までです`;
-  const sum = (big: boolean) => files.reduce((n, f, i) => n + ((kinds[i] !== null) === big ? f.bytes : 0), 0);
-  if (sum(false) > MAX_SEND_BYTES) return `PDF と文字のファイルは、1回に合わせて ${mb(MAX_SEND_BYTES)} までです`;
-  if (sum(true) > MAX_BIG_SEND_BYTES) return `動画・zip・音声・Office は、1回に合わせて ${mb(MAX_BIG_SEND_BYTES)} までです`;
-  return null;
+/**
+ * サーバーの空きに入らない時の断り(#1818)。入るなら null。video は、添えた物のうち、いちばん大きい動画。
+ * held は、送りかけのまま空きを使っている大きさ。画面を閉じて止まった物なら、待てば空く
+ */
+export function roomShort(bytes: number, room: number, video?: { name: string; bytes: number; seconds?: number }, held = 0): string | null {
+  if (bytes <= room) return null;
+  const wait = held ? `。送りかけの物が ${sizeLabel(held)} あります。途中でやめた物なら、5分ほどで消えて空きます` : "";
+  const said = `サーバーの空きが足りません(空き ${sizeLabel(room)}。添えた物は合わせて ${sizeLabel(bytes)})。いくつか外してください${wait}`;
+  if (!video) return said;
+  const fit = video.seconds === undefined ? null : fitSeconds(video.bytes, video.seconds, room - (bytes - video.bytes));
+  return `${said}。${TRIM_IT}${fit ? `。「${video.name}」は、${fit}秒くらいまでなら入ります` : ""}`;
 }
 
 // ---- 秘書の窓 ----
 
-/** 秘書の窓で1回に送れる、ファイルを合わせた大きさ。話すたびに、前のファイルも Claude へ送り直すので、タスクより小さくする */
+/**
+ * 秘書の窓の上限。ここだけは残す(#1818)。秘書は話すたびに、前に添えた物も全部 Claude へ送り直す。
+ * 大きくすると、1回話すごとの費用が増え、サーバーのメモリも足りなくなる
+ */
+export const CHAT_MAX: Record<"pdf" | "text", number> = { text: 2_000_000, pdf: 10_000_000 };
+/** 秘書の窓で1回に送れる、ファイルを合わせた大きさと、写真の数 */
 export const CHAT_SEND_BYTES = 10_000_000;
+export const CHAT_PHOTOS = 8;
 /** 秘書の窓で読めない物の、次の手 */
 export const ASK_AI_INSTEAD = "AI の画面の依頼か、タスクのコメントに添えると、担当の AI が読みます";
 
@@ -152,12 +157,17 @@ export const ASK_AI_INSTEAD = "AI の画面の依頼か、タスクのコメン�
 export function chatRefusal(name: string, bytes: number): string | null {
   const kind = bigKind(name);
   if (kind) return `「${cleanName(name)}」は、秘書の窓では読めません(読めるのは、写真・PDF・文字のファイル)。${ASK_AI_INSTEAD}`;
-  return refusal(name, bytes);
+  return refusal(name, bytes) ?? chatTooBig(name, /\.pdf$/i.test(name) ? "pdf" : "text", bytes);
+}
+
+/** 秘書の窓の、1つの大きさの断り。名前が .txt でも中身が PDF の物があるので、サーバーは中身の種類で見直す */
+export function chatTooBig(name: string, kind: FileKind, bytes: number): string | null {
+  const max = kind === "pdf" ? CHAT_MAX.pdf : CHAT_MAX.text;
+  return bytes > max ? `「${cleanName(name)}」が大きすぎます(秘書の窓では、${kind === "pdf" ? "PDF" : "文字のファイル"}は1つ ${mb(max)} まで)。${ASK_AI_INSTEAD}` : null;
 }
 
 export function chatTooMany(files: { bytes: number; name?: string }[]): string | null {
-  if (files.reduce((n, f) => n + f.bytes, 0) > CHAT_SEND_BYTES) return `秘書の窓では、1回に合わせて ${mb(CHAT_SEND_BYTES)} までです`;
-  return tooMany(files);
+  return files.reduce((n, f) => n + f.bytes, 0) > CHAT_SEND_BYTES ? `秘書の窓では、1回に合わせて ${mb(CHAT_SEND_BYTES)} までです。いくつか外してください` : null;
 }
 
 /** 長さの出し方(動画と音声)。「1:05」 */
@@ -166,20 +176,23 @@ export function lengthLabel(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** 知らせの1行に並べる名前の数。数百個を添えると、名前だけでコメントの長さの上限(2万字)を超えた(#1818) */
+export const NOTE_NAMES = 20;
+
 /** 返信の末尾に付ける1行。AI は get_files の from を、括弧の中から読む。人間の画面は、括弧を落として、下に札を並べる */
 export function fileNote(names: string[], from: number): string {
-  return names.length ? `📎 ファイル ${names.length}個を添えました(get_files で from=${from} から読む): ${names.join("・")}` : "";
+  const more = names.length > NOTE_NAMES ? `・ほか ${names.length - NOTE_NAMES}個` : "";
+  return names.length ? `📎 ファイル ${names.length}個を添えました(get_files で from=${from} から読む): ${names.slice(0, NOTE_NAMES).join("・")}${more}` : "";
 }
 
 /** 文を書かずにファイルだけで答えた時は、答えと続けての依頼の頭の印(lib/tasks.ts・lib/questions.ts が付ける)と、同じ行に並ぶ */
-const NOTE_RE = /^(💬 回答: |🔙 差し戻し: )?📎 ファイル (\d{1,2})個を添えました\(get_files で from=(\d{1,6}) から読む\)(?:: .*)?$/gm;
+const NOTE_RE = /^(💬 回答: |🔙 差し戻し: )?📎 ファイル (\d{1,4})個を添えました\(get_files で from=(\d{1,6}) から読む\)(?:: .*)?$/gm;
 
 /** 文の中の「添えました」の行が指す、ファイルの番号(古い順) */
 export function notedPositions(text: string): number[] {
   const out: number[] = [];
   for (const m of text.matchAll(NOTE_RE)) {
-    const n = Math.min(Number(m[2]), MAX_FILES);
-    for (let i = 0; i < n; i++) out.push(Number(m[3]) + i);
+    for (let i = 0; i < Number(m[2]); i++) out.push(Number(m[3]) + i);
   }
   return [...new Set(out)];
 }

@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FILE_ACCEPT, SMALL_ACCEPT, kindLabel, lengthLabel, notedPositions, sizeLabel, type FileKind } from "@/lib/fileRules";
 import { useIosStandalone } from "./ExternalLink";
-import { splitImages, type FilePicks } from "./useFilePicks";
+import { splitImages, type FilePick, type FilePicks } from "./useFilePicks";
 import { useLayer } from "./useLayer";
 
 export interface TaskFile {
@@ -55,13 +55,34 @@ export function FileButton({ files, onImages, label, compact = false, disabled }
   );
 }
 
+/** これより大きいと、スマホの電波では何分もかかる */
+const SLOW_BYTES = 50_000_000;
+/** 大きい物を添えた時の案内。iPhone は、画面を消すか、ほかのアプリへ移ると、送りが止まる */
+function SlowNote({ files }: { files: FilePicks }) {
+  const bytes = files.items.reduce((n, it) => (it.job ? n + it.file.size : n), 0);
+  return bytes > SLOW_BYTES ? <p className="file-note">合わせて {sizeLabel(bytes)} あり、送り終えるまで時間がかかります。終わるまで、この画面を開いたままにしてください(途中で止まっても、続きから送れます)</p> : null;
+}
+
+/** 動画の場面の絵の知らせ。動画が何本あっても、1つずつは書かない(#1818) */
+export function scenesNote(items: Pick<FilePick, "file" | "scenes">[]): string[] {
+  const videos = items.filter((it) => it.scenes !== undefined);
+  if (videos.some((it) => it.scenes === null)) return ["AI に見せる場面の絵を作っています…"];
+  const shots = videos.reduce((n, it) => n + it.scenes!.shots.length, 0);
+  const none = videos.filter((it) => !it.scenes!.shots.length);
+  const which = videos.length > 1 ? `${none.map((it) => `「${it.file.name}」`).join("")}の` : "";
+  return [
+    ...(shots ? [`場面の絵 ${shots}枚も一緒に送ります(AI は、絵で動画の中を見ます)`] : []),
+    ...(none.length ? [`${which}場面の絵は作れませんでした。動画はこのまま送れます。見てほしい所を、文か写真でも書いてください`] : []),
+  ];
+}
+
 /** 送る前のファイルの並び。× で外す。locked は、送っている間 */
 export function FilePickList({ files, locked }: { files: FilePicks; locked?: boolean }) {
   if (!files.items.length && !files.error) return null;
   return (
     <div className="photo-picks">
       {files.items.length > 0 && (
-        <ul className="file-chips" aria-label="添えるファイル">
+        <ul className="file-chips" aria-label={`添えるファイル ${files.items.length}個`}>
           {files.items.map((it) => (
             <li key={it.key} className="file-chip">
               <span className="file-name">{it.file.name}</span>
@@ -73,18 +94,12 @@ export function FilePickList({ files, locked }: { files: FilePicks; locked?: boo
           ))}
         </ul>
       )}
-      {files.items.map((it) =>
-        it.scenes === undefined ? null : (
-          <p key={it.key} className="file-note" role="status">
-            {it.scenes === null
-              ? "AI に見せる場面の絵を作っています…"
-              : it.scenes.shots.length
-                ? `場面の絵 ${it.scenes.shots.length}枚も一緒に送ります(AI は、絵で動画の中を見ます)`
-                : "場面の絵は作れませんでした。動画はこのまま送れます。見てほしい所を、文か写真でも書いてください"}
-          </p>
-        )
-      )}
-      {files.over && <p className="photo-picks-error">{files.over}。いくつか外してください</p>}
+      {scenesNote(files.items).map((text) => (
+        <p key={text} className="file-note" role="status">
+          {text}
+        </p>
+      ))}
+      {files.over ? <p className="photo-picks-error">{files.over}</p> : <SlowNote files={files} />}
       {files.error && (
         <p className="photo-picks-error" role="alert">
           {files.error}

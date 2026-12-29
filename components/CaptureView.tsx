@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import AttentionBell from "./AttentionBell";
 import { BlankImageError, prepareImage, type PreparedImage } from "./captureImage";
+import { appendPhotos, photosAhead } from "./PhotoPicks";
 import { openTask, showToast } from "./taskActions";
+import { forgetUpload, uploadAll, UploadRefused, type Ahead } from "./uploadFile";
 
 const READER_KEY = "todo:capture-reader";
 
@@ -22,14 +24,24 @@ export default function CaptureView() {
   const [note, setNote] = useState("");
   const [readers, setReaders] = useState<Reader[]>([]);
   const [reader, setReader] = useState<string>("");
-  const [maxImages, setMaxImages] = useState(8);
+  /** 写真を縮めている */
   const [busy, setBusy] = useState(false);
+  /** 送っている。写真が多いと長くかかるので、その間は、一言も写真も変えられなくする(変えても届かず、送り終えると消えていた。#1818) */
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const hold = (on: boolean) => {
+    sendingRef.current = on;
+    setSending(on);
+  };
   const [error, setError] = useState("");
   const [online, setOnline] = useState(true);
   const [sent, setSent] = useState<{ id: string; seq: number | null } | null>(null);
   const [dragging, setDragging] = useState(false);
   const takeRef = useRef<HTMLInputElement>(null);
   const pickRef = useRef<HTMLInputElement>(null);
+  /** 先に送った分の割合(写真が多い時だけ。#1818) */
+  const [ratio, setRatio] = useState<number | null>(null);
+  const jobs = useRef(new Map<string, Ahead>());
   const itemsRef = useRef(items);
   itemsRef.current = items;
   // 同じ写真の押し直しは1件にまとめる。応答が切れて押し直すと、取り込みが2件でき、AIが2回読んでいた(26回目)。
@@ -42,10 +54,9 @@ export default function CaptureView() {
   useEffect(() => {
     void fetch("/api/capture")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { readers: Reader[]; maxImages: number } | null) => {
+      .then((d: { readers: Reader[] } | null) => {
         if (!d) return;
         setReaders(d.readers);
-        setMaxImages(d.maxImages);
         let saved = "";
         try {
           saved = localStorage.getItem(READER_KEY) ?? "";
@@ -70,6 +81,7 @@ export default function CaptureView() {
   const addFiles = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/") || f.type === "");
     if (!images.length) return;
+    if (sendingRef.current) return showToast({ text: "送っている途中です。送り終えてから、もう一度入れてください", tone: "error" });
     setError("");
     setBusy(true);
     const added: (PreparedImage & { key: string; group: string })[] = [];
@@ -110,21 +122,21 @@ export default function CaptureView() {
   /** 元の1枚ごと外す(区切った分もまとめて) */
   const remove = (group: string) =>
     setItems((prev) => {
-      for (const it of prev) if (it.group === group) URL.revokeObjectURL(it.url);
+      for (const it of prev) {
+        if (it.group !== group) continue;
+        URL.revokeObjectURL(it.url);
+        forgetUpload(jobs.current.get(it.key)?.job);
+        jobs.current.delete(it.key);
+      }
       return prev.filter((p) => p.group !== group);
     });
 
   const groups = items.filter((it) => it.part === 1);
-  const over = items.length > maxImages;
   const send = async () => {
-    if (!items.length || over || busy) return;
-    setBusy(true);
+    if (!items.length || busy || sendingRef.current) return;
+    hold(true);
     setError("");
     const form = new FormData();
-    items.forEach((it, i) => {
-      form.append("images", it.blob, `photo-${i + 1}.jpg`);
-      form.append("sizes", `${it.width}x${it.height}`);
-    });
     form.append("note", note);
     if (reader) form.append("reader", reader);
     clientId.current ??=
@@ -133,6 +145,10 @@ export default function CaptureView() {
         : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     form.append("clientId", clientId.current);
     try {
+      const ahead = photosAhead(items, jobs.current);
+      await uploadAll(ahead, (r) => setRatio(Math.floor(r * 100)));
+      setRatio(null);
+      appendPhotos(form, items, ahead);
       const res = await fetch("/api/capture", { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -140,14 +156,16 @@ export default function CaptureView() {
         return;
       }
       for (const it of items) URL.revokeObjectURL(it.url);
+      jobs.current.clear();
       setItems([]);
       setNote("");
       setSent({ id: data.task.id, seq: data.task.seq });
       showToast({ text: `取り込みを頼みました(#${data.task.seq})。1〜2分で Inbox に入ります` });
-    } catch {
-      setError("送れませんでした。つながっているか確かめて、もう一度送ってください");
+    } catch (err) {
+      setError(err instanceof UploadRefused ? `送れませんでした: ${err.message}` : "送れませんでした。つながっているか確かめて、もう一度送ってください");
     } finally {
-      setBusy(false);
+      setRatio(null);
+      hold(false);
     }
   };
 
@@ -179,14 +197,14 @@ export default function CaptureView() {
           メールのスクショや紙を撮って送ると、{readerLabel}が読んで、やることを1件ずつ Inbox に入れます。PC は貼り付け(Ctrl+V)とドラッグでも入れられます。
         </p>
         <div className="capture-pick">
-          <button type="button" className="btn primary capture-take" onClick={() => takeRef.current?.click()} disabled={busy}>
+          <button type="button" className="btn primary capture-take" onClick={() => takeRef.current?.click()} disabled={busy || sending}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
               <circle cx="12" cy="13" r="3.5" />
             </svg>
             その場で撮る
           </button>
-          <button type="button" className="btn capture-choose" onClick={() => pickRef.current?.click()} disabled={busy}>
+          <button type="button" className="btn capture-choose" onClick={() => pickRef.current?.click()} disabled={busy || sending}>
             写真・スクショから選ぶ
           </button>
           <input
@@ -217,10 +235,9 @@ export default function CaptureView() {
 
         {items.length > 0 && (
           <section className="capture-section" aria-label="送る写真">
-            <div className={`capture-count ${over ? "over" : ""}`}>
+            <div className="capture-count">
               送る写真 {groups.length}枚
               {items.length > groups.length ? `(長い写真を分けて、${items.length}枚で送ります)` : ""}
-              {over ? `。分けた分を含めて、1回に${maxImages}枚までです。いくつか外してください` : ""}
             </div>
             <ul className="capture-thumbs">
               {groups.map((it) => (
@@ -228,7 +245,7 @@ export default function CaptureView() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={it.url} alt={it.name} />
                   {it.parts > 1 && <span className="capture-part">{it.parts}枚に分けて送る</span>}
-                  <button type="button" className="capture-remove" onClick={() => remove(it.group)} aria-label={`「${it.name}」を外す`}>
+                  <button type="button" className="capture-remove" disabled={sending} onClick={() => remove(it.group)} aria-label={`「${it.name}」を外す`}>
                     ×
                   </button>
                 </li>
@@ -248,6 +265,7 @@ export default function CaptureView() {
               className="capture-note"
               rows={2}
               value={note}
+              readOnly={sending}
               onChange={(e) => setNote(e.target.value)}
               placeholder="例: PTAのプリント。提出物と締切だけ拾って"
             />
@@ -260,6 +278,7 @@ export default function CaptureView() {
                     type="button"
                     className={`chip-btn ${reader === r.id ? "on" : ""}`}
                     aria-pressed={reader === r.id}
+                    disabled={sending}
                     onClick={() => {
                       setReader(r.id);
                       try {
@@ -281,8 +300,8 @@ export default function CaptureView() {
         {!online && <p className="capture-error">圏外では送れません。写真はこのまま残るので、つながってから送ってください。</p>}
 
         {items.length > 0 && (
-          <button type="button" className="btn primary capture-send" disabled={busy || over || !online} onClick={() => void send()}>
-            {busy ? "送っています…" : `${readerLabel}に読んでもらう(${groups.length}枚)`}
+          <button type="button" className="btn primary capture-send" disabled={busy || sending || !online} onClick={() => void send()}>
+            {sending ? `送っています…${ratio === null ? "" : ` ${ratio}%`}` : busy ? "縮めています…" : `${readerLabel}に読んでもらう(${groups.length}枚)`}
           </button>
         )}
 

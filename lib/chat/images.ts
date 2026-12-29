@@ -11,6 +11,8 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { CHAT_PHOTOS } from "../fileRules";
+import { ValidationError } from "../tasks";
 import { addAttachments, attachmentNote, typedImages, type CaptureImage } from "../attachments";
 
 /** 閉じた話の写真を残す日数(写真の取り込みと同じ) */
@@ -39,8 +41,9 @@ export interface ChatImageBlock {
 
 const size = (v: number | null | undefined) => (Number.isFinite(v) ? Math.round(v as number) : null);
 
-/** 写真を確かめる(画像の種類・1枚の大きさ・枚数。頼む欄の写真と同じ決まり)。残す前に呼ぶ */
+/** 写真を確かめる(画像の種類・1枚の大きさ。頼む欄の写真と同じ決まり)。枚数の上限は、秘書の窓だけに残す(#1818)。残す前に呼ぶ */
 export function checkChatImages(images: CaptureImage[]): ChatImageIn[] {
+  if (images.length > CHAT_PHOTOS) throw new ValidationError(`秘書の窓では、写真は1回に${CHAT_PHOTOS}枚までです`);
   return typedImages(images).map((img) => ({ id: randomUUID(), mime: img.mime, data: img.data, width: size(img.width), height: size(img.height) }));
 }
 

@@ -415,13 +415,15 @@ try {
       check(`${n} 7 箱を閉じている間に送り終えると、知らせが出る。選択肢と物が一緒に届く`, s8.startsWith("木の色\n") && (await toast(`#${T8.seq} の質問に答えました(ファイル 1個を添えた)`).count()) >= 1, s8);
       await p.unroute(`**/api/questions/${T8.q.id}/answer`);
 
-      // 7b. 質問箱でも、選んだ選択肢が落ちない。添えた物が多すぎる間は、押しても黙らない
+      // 7b. 質問箱でも、選んだ選択肢が落ちない。添えた物がサーバーの空きに入らない間は、押しても黙らない
       const T7b = await make("箱で答える3", ["棚の幅はどうしますか", PICK]);
       await openBell(T7b);
       const o2 = panel.locator(".question-option", { hasText: "木の色" });
-      await bell.pickFile.setInputFiles([1, 2, 3, 4, 5, 6].map((i) => file(`幅${i}.csv`, "幅,60\n", "text/csv")));
-      await bell.chip("幅6.csv").waitFor({ timeout: 5_000 });
-      check(`${n} 7b 多すぎる間は、選択肢も「送る」も押せない`, (await o2.isDisabled()) && (await bell.send.isDisabled()));
+      await p.route("**/api/files/uploads", (r) => (r.request().method() === "GET" ? r.fulfill({ json: { room: 1_000 } }) : r.continue()));
+      await bell.pickFile.setInputFiles([...[1, 2, 3, 4, 5].map((i) => file(`幅${i}.csv`, "幅,60\n", "text/csv")), file("材料.zip", "PK\u0003\u0004".padEnd(5_000, "a"), "application/zip")]);
+      await bell.chip("材料.zip").waitFor({ timeout: 5_000 });
+      await until(() => bell.send.isDisabled(), 5_000);
+      check(`${n} 7b 空きに入らない間は、選択肢も「送る」も押せない`, (await o2.isDisabled()) && (await bell.send.isDisabled()));
       if (!v.phone) {
         await p.evaluate(() => document.activeElement?.blur?.());
         await p.keyboard.press("2");
@@ -431,13 +433,13 @@ try {
         check(`${n} 7b 選んだ選択肢の字が、縦1列に潰れない`, box.height <= 56, JSON.stringify(box));
         check(`${n} 7b キーで確定しても、まだ送っていないと出て、選んだ物が残る`, ((await panel.textContent()) ?? "").includes("まだ送っていません") && /selected/.test((await o2.getAttribute("class")) ?? "") && answerOf(T7b.q.id).answer === null);
         await p.screenshot({ path: `${SP}/qa1811-${n}-bell-held.png` });
-        const x = bell.chip("幅6.csv").locator("button").last();
+        const x = bell.chip("材料.zip").locator("button").last();
         await x.focus();
         await p.keyboard.press("Enter");
         await p.waitForTimeout(500);
         check(`${n} 7b × で Enter を押すと、外れるだけで、答えは送らない`, (await bell.form.locator(".file-chip").count()) === 5 && answerOf(T7b.q.id).answer === null && !((await panel.textContent()) ?? "").includes("まだ送っていません"));
       } else {
-        await bell.chip("幅6.csv").locator("button").last().click();
+        await bell.chip("材料.zip").locator("button").last().click();
         await o2.click();
       }
       await p.route(`**/api/questions/${T7b.q.id}/answer`, (r) => r.abort());
@@ -445,6 +447,7 @@ try {
       await bell.form.locator(".question-notice").waitFor({ timeout: 15_000 }).catch(() => {});
       check(`${n} 7b 送れなかった後も、選んだ選択肢が残る`, /selected/.test((await o2.getAttribute("class")) ?? ""));
       await p.unroute(`**/api/questions/${T7b.q.id}/answer`);
+      await p.unroute("**/api/files/uploads");
       await bell.send.click();
       const s7b = (await answered(T7b.q)) ?? "";
       check(`${n} 7b 質問箱の「送る」で、選択肢と物が一緒に届く`, s7b.startsWith("木の色\n") && /ファイル 5個/.test(s7b), s7b);
