@@ -147,7 +147,7 @@ test("名前の末尾で、大きい物の種類と、札の言葉を決める",
 });
 
 test("送る前の断り: 種類ごとの上限・動画は1本・大きい物は合わせて60MB。PDF と文字とは分けて数える", () => {
-  for (const [name, kind, label] of [["a.zip", "zip", "zip"], ["a.mp4", "video", "動画"], ["a.mp3", "audio", "音声"], ["a.xlsx", "office", "Excel"]] as const) {
+  for (const [name, kind, label] of [["a.zip", "zip", "zip"], ["a.mp3", "audio", "音声"], ["a.xlsx", "office", "Excel"]] as const) {
     assert.equal(refusal(name, FILE_MAX[kind]), null);
     assert.equal(refusal(name, FILE_MAX[kind] + 1), `「${name}」が大きすぎます(${label}は1つ ${FILE_MAX[kind] / 1e6}MB まで)`);
   }
@@ -222,6 +222,8 @@ test("場面の絵の時刻: 等しく分けた真ん中。短い動画は数を
 test("末尾の無い動画には、種類を付ける。種類のある名前と、知らない種類は変えない", () => {
   const f = (name: string, type: string) => withExt(new File(["a"], name, { type })).name;
   assert.deepEqual([f("1234", "video/mp4"), f("", "video/quicktime"), f("a.MOV", "video/quicktime"), f("a.mkv", "video/x-matroska"), f("memo", "text/plain")], ["1234.mp4", "名前なし.mov", "a.MOV", "a.mkv", "memo"]);
+  // 種類でない末尾(日付など)の付いた動画も、動画として扱う。受け取れない形は、文字のファイルと言わずに断る
+  assert.deepEqual([f("VID.2024", "video/mp4"), f("a.3GP", "video/3gpp"), f("VID_1", "video/3gpp"), f("a.apk", "application/zip"), f("a.docx", "application/zip")], ["VID.2024.mp4", "a.3GP", "VID_1.3gp", "a.apk", "a.docx"]);
 });
 
 // ---- 送る口 ----

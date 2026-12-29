@@ -1207,8 +1207,15 @@ function Thread({
   const sendAnswer = async () => {
     // 写真を縮めている間も止める(Ctrl+Enter で、文だけが先に届いた)
     if (busy || attach.blocked) return;
-    if (attach.any || attach.unsure) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: draft.trim() }, "答える", (what) => `#${task.seq} に答えました${what}`);
+    if (attach.any || attach.unsure) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: draft.trim(), ...(cloneFrom ? { fromDraft: String(cloneFrom) } : {}) }, "答える", (what) => `#${task.seq} に答えました${what}`);
     if (draft.trim()) await answer(draft.trim(), cloneFrom);
+  };
+  // 書いて答える選択肢(#707)にも、写真とファイルを添えられる(#1811)
+  const sendWriteIn = async (option: string) => {
+    if (busy || attach.blocked) return;
+    const text = withWrittenText(option, draft);
+    if (attach.any || attach.unsure) return sendAttached(`/api/questions/${t.openQuestionId}/answer`, { answer: text }, "送る", (what) => `#${task.seq} に答えました${what}`);
+    await answer(text);
   };
   const sendReply = async () => {
     if (busy || attach.blocked) return;
@@ -1379,29 +1386,20 @@ function Thread({
               <span>
                 「<strong>{pick}</strong>」で答えます。中身を書いてください
               </span>
-              <AutoTextarea
+              <ReplyBox
                 value={draft}
-                autoFocus
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    void answer(withWrittenText(pick, draft));
-                  }
-                  if (e.key === "Escape") setPick(null);
-                }}
+                onChange={setDraft}
                 placeholder="ここに書く(書かずに送ることもできます)"
-                aria-label={`「${pick}」の中身`}
-                minHeight={64}
+                name={`「${pick}」の中身`}
+                busy={busy}
+                label="送る"
+                cancel="選び直す"
+                ready
+                onSend={() => void sendWriteIn(pick)}
+                onCancel={closeBox}
+                attach={attach}
+                what="答え"
               />
-              <span className="ai-reply-btns">
-                <button type="button" className="btn small" onClick={() => setPick(null)}>
-                  選び直す
-                </button>
-                <button type="button" className="btn small primary" disabled={busy} onClick={() => void answer(withWrittenText(pick, draft))}>
-                  {busy ? "送っています…" : "送る"}
-                </button>
-              </span>
             </div>
           ) : pick ? (
             // 選択肢は押し間違えると取り消せないので、選んでから送る
@@ -1592,10 +1590,18 @@ function ReplyBox({
   onCancel,
   attach,
   what,
+  name = placeholder,
+  cancel = "やめる",
+  ready = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  /** 欄の名前(読み上げに使う)。無ければ、欄の中の薄い字 */
+  name?: string;
+  cancel?: string;
+  /** 文も添えた物も無くても送れる(書いて答える選択肢を選んでいる時) */
+  ready?: boolean;
   busy: boolean;
   label: string;
   danger?: boolean;
@@ -1622,16 +1628,16 @@ function ReplyBox({
           if (e.key === "Escape" && !attach.mine) onCancel();
         }}
         placeholder={placeholder}
-        aria-label={placeholder}
+        aria-label={name}
         minHeight={64}
       />
       <AttachList attach={attach} after="終わると、やりとりに出ます" />
       <div className="ai-reply-btns">
         <AttachButtons attach={attach} what={what} />
         <button type="button" className="btn small" onClick={onCancel} disabled={attach.mine}>
-          やめる
+          {cancel}
         </button>
-        <button type="button" className={`btn small ${danger ? "danger" : "primary"}`} disabled={(!value.trim() && !attach.any) || busy || attach.blocked} onClick={onSend}>
+        <button type="button" className={`btn small ${danger ? "danger" : "primary"}`} disabled={(!ready && !value.trim() && !attach.any) || busy || attach.blocked} onClick={onSend}>
           {busy ? sendingLabel(attach.sending) : label}
         </button>
       </div>

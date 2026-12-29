@@ -5415,6 +5415,12 @@ html.tl-max .three-banner {
   margin-left: 0;
   white-space: normal;
 }
+/* 添えた物も一緒に送る案内(#1811)は長い。先に案内を折り返し、選択肢の文が縦1列に潰れないようにする */
+.option-confirm.too {
+  flex: 0 1000 auto;
+  min-width: 9em;
+  white-space: normal;
+}
 
 /* 質問の俯瞰リスト */
 .question-list {
@@ -10618,6 +10624,17 @@ div.ai-col-active {
 /* 狭い画面では、文字を折らずに、ボタンごと次の行へ送る(「送信中… 42%」で幅が増える。#1794) */
 .ai-reply-btns .btn {
   white-space: nowrap;
+}
+/* 幅375pxの iPhone でも「写真・動画」「ファイル」「やめる」「返信」を1行に収める(#1815)。字があるので、横の絵を省く */
+@media (max-width: 380px) {
+  .ai-reply-btns .photo-pick-btn:not(.compact) svg {
+    display: none;
+  }
+}
+@media (max-width: 340px) {
+  .attach-btns .photo-pick-btn:not(.compact) svg {
+    display: none;
+  }
 }
 /* 指で押す端末は、押す所を44pxにする */
 @media (pointer: coarse) {

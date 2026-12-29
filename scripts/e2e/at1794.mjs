@@ -287,7 +287,7 @@ try {
         window.__shrink = () => ((HTMLCanvasElement.prototype.toBlob = real), real.apply(this, a));
       };
     });
-    await box.locator("input[type=file][accept='image/*']").setInputFiles([{ name: "棚.png", mimeType: "image/png", buffer: await p.screenshot() }]);
+    await box.locator("input[type=file][accept^='image/*']").setInputFiles([{ name: "棚.png", mimeType: "image/png", buffer: await p.screenshot() }]);
     await p.waitForFunction(() => !!window.__shrink, null, { timeout: 8_000 }).catch(() => {});
     await box.locator("textarea").fill("写真つきの返信");
     await box.locator("textarea").press("Control+Enter");

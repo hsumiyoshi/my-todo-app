@@ -10,14 +10,14 @@ import { memoLine, picksTo, sendCase, sendLine, type SendInfo } from "@/lib/send
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
+import { answerToSend, isWriteInOption, pickAnswerTarget, withWrittenText } from "@/lib/answerTarget";
 import AutoTextarea from "./AutoTextarea";
 import CommentBody, { newRefSeen, refNodes } from "./CommentBody";
 import MdToolbar from "./MdToolbar";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { HumanOnlyLine } from "./HumanOnly";
-import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
+import CloneDraft, { DRAFT_SEND, draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import AskSheet from "./AskSheet";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
@@ -37,7 +37,10 @@ import { PinIcon, togglePin } from "./PinList";
 import { TodayFlag, TodayStatusLine } from "./TodayMark";
 import { isTodayOn, todayKey, todayNoteOf } from "@/lib/todayMarkRules";
 import { AttachButtons, AttachList } from "./AttachBox";
-import { sendingLabel, useAttach, useDropGuard } from "./useAttach";
+import { sendingLabel, useAttach, useDropGuard, type Attach } from "./useAttach";
+import AttachForm, { OptionConfirm } from "./AttachForm";
+import { isOpen } from "./sendTry";
+import { isSending } from "./sendingNow";
 import { STEPS_LABEL, stepsPlain } from "@/lib/stepRules";
 import DepsSection, { type TaskDeps } from "./DepsSection";
 import WorkHead, { enterWork } from "./WorkHead";
@@ -580,7 +583,10 @@ export default function TaskDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.status]);
   const handleArchived = (others: number) => {
-    if (onClose) {
+    // 添えた物を送っている間に、この窓を閉じていた(#1811)。onClose は、今開いている別のタスクの窓を閉じてしまう
+    if (onClose && !mountedRef.current) {
+      showToast({ text: `${task?.seq ? `#${task.seq} を` : "タスクを"} Archive しました${others ? `。他の質問 ${others}件も取り下げました` : ""}` });
+    } else if (onClose) {
       showToast({
         text: `タスクを Archive しました(Archived の一覧で見られます)${others ? `。他の質問 ${others}件も取り下げました` : ""}`,
       });
@@ -2437,13 +2443,8 @@ function QuestionCards({
   answeredViaComment?: { id: number; n: number } | null;
 }) {
   const [list, setList] = useState<OpenQuestion[] | null>(null);
-  const [picked, setPicked] = useState<{ id: number; i: number } | null>(null);
-  // 書きかけは端末に控える(#1758)。面や窓を閉じても残る
-  const [text, setText] = useDraft(list?.length ? `todo:draft:answer:${list[0].id}` : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // クローンの下書き(#1261)の「直して送る」で書く欄に入れた時の、質問と下書きの番号(送る時に添え、直したかを数える)
-  const [cloneFrom, setCloneFrom] = useState<{ qid: number; id: number } | null>(null);
   // 表示中の質問と、ここで回答した質問。別の所(ベル・他の端末)で回答されて消えた時だけ知らせる
   const shown = useRef<Set<number>>(new Set());
   const answeredHere = useRef<Set<number>>(new Set());
@@ -2455,6 +2456,9 @@ function QuestionCards({
       const res = await fetch(`/api/questions?task=${encodeURIComponent(taskId)}`);
       if (!res.ok) return;
       const mine = (await res.json()).questions as OpenQuestion[];
+      // 添えた物を送っている間は、読み直した物を使わない(届いて消えた質問を「別の所で回答」と言わないように)。送り終えたら読み直す。
+      // 送っている間に開いた窓の、初めの読み込みは使う
+      if (shown.current.size > 0 && isSending(taskId)) return;
       const now = new Set(mine.map((q) => q.id));
       const goneAll = [...shown.current].filter((id) => !now.has(id) && !answeredHere.current.has(id));
       // 応答が返らなかった回答が届いていた物は「別の所」でなく、自分の回答として扱う
@@ -2467,15 +2471,13 @@ function QuestionCards({
         for (const id of mineArrived) {
           timedOut.current.delete(id);
           answeredHere.current.add(id);
+          dropAnswerDraft(id);
         }
-        setPicked(null);
-        setText("");
         setError("先ほどの回答が届いていました");
         onAnswered();
       }
       if (gone.length > 0) {
         // 状態チップが「判断待ち」のまま残らないよう、タスクも読み直す
-        setPicked(null);
         onAnsweredElsewhere();
         onAnswered();
       }
@@ -2495,11 +2497,35 @@ function QuestionCards({
   // ベルや別の端末で回答されたら消す(開いた時の1回だけだと、回答済みの質問に答えられてしまう)
   usePolling(load);
 
-  const answer = async (q: OpenQuestion, value: string, fromDraft: number | null = null) => {
-    if (!value.trim() || busy) return;
+  /** 答えが届いた後。card は、答えたカードの片付け(書いた文・添えた物・選んだ物) */
+  const arrived = (q: OpenQuestion, data: { task?: ApiTask; withdrawnOthers?: number } | null, card: () => void) => {
+    answeredHere.current.add(q.id);
+    card();
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    // 秘書の案と違う答えなら、一言の訳を書ける欄を出す(#1439。窓を閉じても、画面の上に残る)
+    askDraftReason(data, data?.task?.seq);
+    // 「Archive する」と答えて片付いた時は、そう知らせて詳細を閉じる(Archive 済みの編集画面が残っていた)
+    if (data?.task?.status === "archived" && onArchived) onArchived(data?.withdrawnOthers ?? 0);
+    else onAnswered();
+  };
+
+  const answer: AnswerCard = async (q, value, fromDraft, attach, card, button) => {
+    if (busy || attach.locked || attach.blocked || (!value.trim() && !attach.any)) return;
     setBusy(true);
     setError("");
     try {
+      if (attach.any || attach.unsure) {
+        // 文と添えた物を、1回で送る(#1811)。送れなかった訳は、欄の中に出る
+        const what = attach.any ? `(${attach.words()}を添えた)` : "";
+        const ok = await attach.send(`/api/questions/${q.id}/answer`, { answer: value, ...(fromDraft ? { fromDraft: String(fromDraft) } : {}) }, (data) => {
+          arrived(q, data as { task?: ApiTask; withdrawnOthers?: number }, card);
+          showToast({ text: `質問に答えました${what}` });
+        }, button);
+        // 返事が切れて、届いたか分からない。後で読み直して質問が消えていたら、自分の答えが届いていた
+        if (!ok && isOpen(taskId)) timedOut.current.add(q.id);
+        await load();
+        return;
+      }
       const res = await fetchWithTimeout(`/api/questions/${q.id}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2510,8 +2536,7 @@ function QuestionCards({
         if (err.includes("回答済み") && timedOut.current.has(q.id)) {
           answeredHere.current.add(q.id);
           setError("先ほどの回答が届いていました");
-          setText("");
-          setPicked(null);
+          card();
           onAnswered();
           await load();
           return;
@@ -2520,20 +2545,9 @@ function QuestionCards({
         // 別の所で回答済みなら、タスクの状態も読み直す(判断待ちのまま残さない)
         if (err.includes("回答済み")) onAnswered();
       } else {
-        answeredHere.current.add(q.id);
-        setText("");
-        setPicked(null);
-        setCloneFrom(null);
-        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
-        // 「Archive する」と答えて片付いた時は、そう知らせて詳細を閉じる(Archive 済みの編集画面が残っていた)
         const data = await res.json().catch(() => null);
-        // 秘書の案と違う答えなら、一言の訳を書ける欄を出す(#1439。窓を閉じても、画面の上に残る)
-        askDraftReason(data, data?.task?.seq);
-        if (data?.task?.status === "archived" && onArchived) {
-          onArchived(data?.withdrawnOthers ?? 0);
-          return;
-        }
-        onAnswered();
+        arrived(q, data, card);
+        if (data?.task?.status === "archived" && onArchived) return;
       }
       await load();
     } catch (err) {
@@ -2547,113 +2561,175 @@ function QuestionCards({
       setBusy(false);
     }
   };
+  // 閉じる前の窓か、コメントの欄が送り終えた。今の読み直しで質問が消えていれば、自分の答えが届いた
+  const sentElsewhere = (id: number) => {
+    const unsure = timedOut.current.has(id);
+    timedOut.current.add(id);
+    void load().finally(() => {
+      if (!unsure) timedOut.current.delete(id);
+    });
+  };
 
   if (!list || list.length === 0) return error ? <div className="question-notice">{error}</div> : null;
-  /** 一番上の質問の答える所だけを、全文の下の端に留める(#1632)。答えると、次の質問が一番上になる */
-  const pinFirst = (q: OpenQuestion, at: number, answerPart: ReactNode) =>
-    at === 0 ? (
-      <ReplyDock
-        openLabel={list.length > 1 ? "上の質問に答える" : "答える"}
-        title={list.length > 1 ? `❓ 上の質問への答え(${list.length}件が答え待ち)` : "❓ 質問への答え"}
-        named={list.length > 1}
-        start="open"
-        sizeKey={`${q.id}-${q.draft?.id ?? 0}`}
-      >
-        {({ closed }) => (closed ? null : answerPart)}
-      </ReplyDock>
-    ) : (
-      answerPart
-    );
   return (
     <div className="detail-questions">
-      {list.map((q, qi) => {
-        // 書いて答える選択肢を選んでいる時(#707)。下の欄に書いた文を、2行目から添えて送る
-        const writeIn = picked?.id === q.id && isWriteInOption(q.options[picked.i] ?? "") ? q.options[picked.i] : null;
-        return (
-        <div key={q.id} className="detail-question">
-          <div className="detail-question-head">
-            <span>❓ {actorInfo(q.askedBy).label} からの質問</span>
-            {q.createdAt && <span className="comment-time">{relativeTime(q.createdAt)}</span>}
-            <CopyButton text={q.text} title="質問をコピー" />
-          </div>
-          <div className="question-text">
-            {/* 質問の文も、コメントと同じ書式で読む(#806。AIは手順や比べる物を箇条書きや表で書く) */}
-            <CommentBody text={q.text} />
-          </div>
-          <QuestionHint hint={q.hint} />
-          <HumanOnlyLine on={q.humanOnly} />
-          <AiPickLine pick={q.aiPick} reason={q.aiPickReason} />
-          {pinFirst(q, qi, (
-          <>
-          {q.draft && (
-            <CloneDraft
-              draft={q.draft}
-              busy={busy}
-              onSend={() => void answer(q, q.draft!.answer ?? "", q.draft!.id)}
-              onEdit={() => {
-                setText(draftEditText(q.draft!) ?? "");
-                setCloneFrom({ qid: q.id, id: q.draft!.id });
-                setPicked(null);
-                document.getElementById(`question-free-${q.id}`)?.focus();
-              }}
-            />
-          )}
-          {q.options.length > 0 && (
-            <div className="question-options">
-              {q.options.map((opt, i) => {
-                const on = picked?.id === q.id && picked.i === i;
-                const write = isWriteInOption(opt);
-                return (
-                  <button
-                    key={i}
-                    className={`question-option ${on ? "selected" : ""} ${on && write ? "writein-picked" : ""}`}
-                    disabled={busy}
-                    onClick={() => {
-                      if (on) return answer(q, write ? withWrittenText(opt, text) : opt);
-                      setPicked({ id: q.id, i });
-                      // 書いて答える選択肢は、押したら下の欄へ移る(#707)
-                      if (write) document.getElementById(`question-free-${q.id}`)?.focus();
-                    }}
-                  >
-                    {opt}
-                    <AiPickMark on={!!q.aiPickReason && q.aiPick === opt} />
-                    {on && (
-                      <span className={`option-confirm ${write ? "writein" : ""}`}>
-                        {write ? "下の欄に書いて送る。書かずに送る時は、もう一度押す" : "もう一度押して確定"}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <form
-            className="question-free"
-            onSubmit={(e) => {
-              e.preventDefault();
-              answer(q, writeIn ? withWrittenText(writeIn, text) : text, !writeIn && cloneFrom?.qid === q.id ? cloneFrom.id : null);
-            }}
-          >
-            <input
-              id={`question-free-${q.id}`}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={writeIn ? `「${writeIn}」の中身を書く…` : q.options.length ? "または自由に回答…" : "回答を入力…"}
-              enterKeyHint="send"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
-              }}
-            />
-            <button className="btn primary" type="submit" disabled={busy || (!text.trim() && !writeIn)}>
-              送る
-            </button>
-          </form>
-          </>
-          ))}
-        </div>
-        );
-      })}
+      {list.map((q, qi) => (
+        <QuestionCard key={q.id} q={q} taskId={taskId} first={qi === 0} count={list.length} busy={busy} onAnswer={answer} onSentElsewhere={sentElsewhere} />
+      ))}
       {error && <div className="question-notice">{error}</div>}
+    </div>
+  );
+}
+
+/** 書きかけの答えの控え(#1758)。質問ごとに分ける */
+const answerDraftKey = (questionId: number) => `todo:draft:answer:${questionId}`;
+function dropAnswerDraft(questionId: number): void {
+  try {
+    localStorage.removeItem(answerDraftKey(questionId));
+  } catch {
+    // 控えられない端末には、控えも無い
+  }
+}
+
+/** 答えを送る。添えた物があれば、文と一緒に1回で送る。card は、届いた後のカードの片付け。button は、送れなかった時に、もう一度押すボタンの名前 */
+type AnswerCard = (q: OpenQuestion, value: string, fromDraft: number | null, attach: Attach, card: () => void, button?: string) => Promise<void>;
+
+/**
+ * 質問1件と、その答え。書いた文と添えた物(#1811)は、質問ごとに持つ。
+ * 1つにまとめて持つと、質問が2件ある時に、片方に書いた文と添えた物が、もう片方の欄にも出る
+ */
+function QuestionCard({
+  q,
+  taskId,
+  first,
+  count,
+  busy: posting,
+  onAnswer,
+  onSentElsewhere,
+}: {
+  q: OpenQuestion;
+  taskId: string;
+  first: boolean;
+  count: number;
+  busy: boolean;
+  onAnswer: AnswerCard;
+  onSentElsewhere: (questionId: number) => void;
+}) {
+  const [picked, setPicked] = useState<number | null>(null);
+  // 書きかけは端末に控える(#1758)。面や窓を閉じても残る
+  const [text, setText, reloadText] = useDraft(answerDraftKey(q.id));
+  // クローンの下書き(#1261)の「直して送る」で書く欄に入れた時の、下書きの番号(送る時に添え、直したかを数える)
+  const [cloneFrom, setCloneFrom] = useState<number | null>(null);
+  // 答えに添える写真とファイル(#1811)。留めは、コメントの欄・AI の画面と同じ鍵にする(同時に送らせない)
+  const attach = useAttach(taskId, {
+    button: "送る",
+    lost: "質問の答えを送れませんでした。書いた文は残っています。タスクを開いて、もう一度添えて送ってください",
+    lostUnsure: "質問の答えが届いたか分かりません。タスクを開いて、出ているかを確かめてください",
+    onSentElsewhere: () => {
+      reloadText();
+      onSentElsewhere(q.id);
+    },
+  });
+  const busy = posting || attach.locked || attach.blocked;
+  // 書いて答える選択肢を選んでいる時(#707)。下の欄に書いた文を、2行目から添えて送る
+  const writeIn = picked !== null && isWriteInOption(q.options[picked] ?? "") ? q.options[picked] : null;
+  const send = (value: string, fromDraft: number | null = null, button?: string) =>
+    void onAnswer(
+      q,
+      value,
+      fromDraft,
+      attach,
+      () => {
+        setText("");
+        setPicked(null);
+        setCloneFrom(null);
+        attach.clear();
+      },
+      button
+    );
+  const bySend = answerToSend(picked === null ? null : q.options[picked] ?? null, text);
+  const answerPart = (
+    <>
+      {q.draft && (
+        <CloneDraft
+          draft={q.draft}
+          busy={busy}
+          onSend={() => send(q.draft!.answer ?? "", q.draft!.id, DRAFT_SEND)}
+          onEdit={() => {
+            setText(draftEditText(q.draft!) ?? "");
+            setCloneFrom(q.draft!.id);
+            setPicked(null);
+            document.getElementById(`question-free-${q.id}`)?.focus();
+          }}
+        />
+      )}
+      {q.options.length > 0 && (
+        <div className="question-options">
+          {q.options.map((opt, i) => {
+            const on = picked === i;
+            const write = isWriteInOption(opt);
+            return (
+              <button
+                key={i}
+                className={`question-option ${on ? "selected" : ""} ${on && write ? "writein-picked" : ""}`}
+                disabled={busy}
+                onClick={() => {
+                  if (on) return send(write ? withWrittenText(opt, text) : opt);
+                  setPicked(i);
+                  // 書いて答える選択肢は、押したら下の欄へ移る(#707)
+                  if (write) document.getElementById(`question-free-${q.id}`)?.focus();
+                }}
+              >
+                {opt}
+                <AiPickMark on={!!q.aiPickReason && q.aiPick === opt} />
+                {on && <OptionConfirm write={write} attach={attach} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <AttachForm
+        attach={attach}
+        what="質問の答え"
+        after="終わると、コメントに出ます"
+        id={`question-free-${q.id}`}
+        value={text}
+        onChange={setText}
+        onSubmit={() => send(bySend.answer, bySend.byOption ? null : cloneFrom)}
+        ready={picked !== null}
+        busy={posting}
+        placeholder={writeIn ? `「${writeIn}」の中身を書く…` : q.options.length ? "または自由に回答…" : "回答を入力…"}
+      />
+    </>
+  );
+  return (
+    <div className="detail-question">
+      <div className="detail-question-head">
+        <span>❓ {actorInfo(q.askedBy).label} からの質問</span>
+        {q.createdAt && <span className="comment-time">{relativeTime(q.createdAt)}</span>}
+        <CopyButton text={q.text} title="質問をコピー" />
+      </div>
+      <div className="question-text">
+        {/* 質問の文も、コメントと同じ書式で読む(#806。AIは手順や比べる物を箇条書きや表で書く) */}
+        <CommentBody text={q.text} />
+      </div>
+      <QuestionHint hint={q.hint} />
+      <HumanOnlyLine on={q.humanOnly} />
+      <AiPickLine pick={q.aiPick} reason={q.aiPickReason} />
+      {/* 一番上の質問の答える所だけを、全文の下の端に留める(#1632)。答えると、次の質問が一番上になる */}
+      {first ? (
+        <ReplyDock
+          openLabel={count > 1 ? "上の質問に答える" : "答える"}
+          title={count > 1 ? `❓ 上の質問への答え(${count}件が答え待ち)` : "❓ 質問への答え"}
+          named={count > 1}
+          start="open"
+          sizeKey={`${q.id}-${q.draft?.id ?? 0}`}
+        >
+          {({ closed }) => (closed ? null : answerPart)}
+        </ReplyDock>
+      ) : (
+        answerPart
+      )}
     </div>
   );
 }
@@ -2739,23 +2815,6 @@ function ReportPanel({
   const busy = posting || attach.locked;
   // 書きかけが残っている時は、書く欄を出しておく。その時は、開いただけで欄へ移らない
   const asked = useRef(false);
-  // 添えた物や断りで欄が伸びると、低い画面では「送る」が下に隠れる(#1811)。伸びたら、見える所まで送る
-  const foot = useRef<HTMLDivElement>(null);
-  const said = [attach.picks.error, attach.files.error, attach.error].join("");
-  const added = attach.picks.items.length + attach.files.items.length;
-  useEffect(() => {
-    if (fixing && (asked.current || added || said)) foot.current?.scrollIntoView({ block: "nearest" });
-  }, [fixing, added, said]);
-  // キーボードが出ると、返事の欄が低くなる。書いている間は、低くなった後も「送る」を見せる
-  useEffect(() => {
-    const box = fixing ? foot.current?.closest(".reply-dock-body") : null;
-    if (!box) return;
-    const ro = new ResizeObserver(() => {
-      if (foot.current?.parentElement?.contains(document.activeElement)) foot.current.scrollIntoView({ block: "nearest" });
-    });
-    ro.observe(box);
-    return () => ro.disconnect();
-  }, [fixing]);
   const kept = !!text;
   useEffect(() => {
     if (kept) setFixing(true);
@@ -2991,34 +3050,18 @@ function ReportPanel({
         </div>
         )}
         {!closed && fixing && (
-          <form
-            className={`question-free attachable${attach.dropping ? " dropping" : ""}`}
-            {...attach.drop}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (text.trim() || attach.any) void decide("reject", `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`);
-            }}
-          >
-            <input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              readOnly={attach.locked}
-              onPaste={attach.paste}
-              placeholder="続けて頼むこと(次のAIセッションに全文が渡ります)"
-              enterKeyHint="send"
-              autoFocus={asked.current}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
-              }}
-            />
-            <AttachList attach={attach} after="終わると、コメントに出ます" />
-            <div className="question-free-foot" ref={foot}>
-              <AttachButtons attach={attach} what="続けて頼むこと" disabled={busy} />
-              <button className="btn primary" type="submit" disabled={busy || attach.blocked || (!text.trim() && !attach.any)}>
-                {attach.locked ? sendingLabel(attach.sending) : "送る"}
-              </button>
-            </div>
-          </form>
+          <AttachForm
+            attach={attach}
+            what="続けて頼むこと"
+            after="終わると、コメントに出ます"
+            value={text}
+            onChange={setText}
+            onSubmit={() => void decide("reject", `#${task.seq} を続けて依頼しました。次のAIセッションに渡ります`)}
+            busy={busy}
+            placeholder="続けて頼むこと(次のAIセッションに全文が渡ります)"
+            follow={asked.current}
+            autoFocus={asked.current}
+          />
         )}
         </>
         )}

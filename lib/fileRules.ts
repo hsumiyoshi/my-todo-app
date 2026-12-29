@@ -38,10 +38,18 @@ export function kindLabel(kind: FileKind, name = ""): string {
 
 /** 選ぶ窓に出す種類(PDF と文字のファイル)。iPhone は、ここに無い種類を選べなくする */
 export const SMALL_ACCEPT = ".pdf,.txt,.md,.csv,.tsv,.log,.json,.yaml,.yml,.xml,.html,.srt,.vtt,application/pdf,text/*,application/json";
-/** 選ぶ窓に出す種類の全部 */
+/**
+ * 選ぶ窓に出す種類の全部。写真も入れる(選んだ写真は、写真として添える)。
+ * 入れないと、iPhone で「ファイル」→「写真ライブラリ」と進んだ時に、動画だけが並び、写真が消える(#1815)
+ */
 export const FILE_ACCEPT =
   SMALL_ACCEPT +
-  ",.zip,application/zip,.mp4,.m4v,.mov,.webm,video/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,audio/*,.doc,.docx,.docm,.xls,.xlsx,.xlsm,.ppt,.pptx,.pptm";
+  ",.zip,application/zip,.mp4,.m4v,.mov,.webm,video/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,audio/*,.doc,.docx,.docm,.xls,.xlsx,.xlsm,.ppt,.pptx,.pptm,image/*";
+/**
+ * 「写真・動画」のボタンが選ぶ窓に出す種類(#1815)。image/* だけだと、iPhone と Android の写真の一覧から動画が消え、選べなかった。
+ * 秘書の窓でも動画を出し、選んだ時に、読めない訳と代わりの場所を言う(一覧に出ないと、訳が分からない)
+ */
+export const PHOTO_ACCEPT = "image/*,video/*";
 
 /** 大きい物の種類と、名前の末尾。どの道で送るかは、名前で決める(中身は、サーバーが確かめる) */
 const BIG_EXT: Record<BigKind, RegExp> = {
@@ -60,7 +68,9 @@ export function bigKind(name: string): BigKind | null {
 export const isBig = (kind: FileKind): kind is BigKind => kind !== "pdf" && kind !== "text";
 
 /** 名前だけで、受け取れないと分かる種類。大きい物を送ってから断られないように、画面で先に止める */
-const NEVER = /\.(7z|rar|gz|tgz|bz2|xz|tar|lzh|avi|mkv|wmv|flv|mpg|mpeg|wma|aiff?|pages|numbers|key|exe|msi|dmg|pkg|apk|iso|psd|ai)$/i;
+const NEVER = /\.(7z|rar|gz|tgz|bz2|xz|tar|lzh|avi|mkv|wmv|flv|mpg|mpeg|3gp|3g2|mts|m2ts|wma|aiff?|pages|numbers|key|exe|msi|dmg|pkg|apk|iso|psd|ai)$/i;
+/** 名前から種類が分かるか。受け取れないと分かる種類も含む */
+export const knownByName = (name: string): boolean => bigKind(name) !== null || NEVER.test(name);
 /** 受け取れない時の、次の手 */
 export const ZIP_IT = "zip にまとめると添えられます";
 
@@ -101,12 +111,22 @@ export function refusal(name: string, bytes: number): string | null {
   if (NEVER.test(name)) return `「${shown}」は、この形のままでは添えられません(${ZIP_IT})`;
   if (bytes === 0) return `「${shown}」は、中身が空です`;
   const kind: FileKind = bigKind(name) ?? (/\.pdf$/i.test(name) ? "pdf" : "text");
-  if (bytes > FILE_MAX[kind]) return tooBig(shown, kind);
+  if (bytes > FILE_MAX[kind]) return tooBig(shown, kind, bytes);
   return null;
 }
 
-/** 大きすぎる時の断り。shown は、整えた後の名前 */
-export function tooBig(shown: string, kind: FileKind): string {
+/** 大きすぎる動画の、次の手(#1815)。iPhone の写真アプリのボタンの名前で書く */
+export const TRIM_IT = "短く切ってから、選び直してください。iPhone は、写真アプリの編集で端を縮め、「完了」→「ビデオを新規クリップとして保存」で切れます(元の動画も残ります)";
+
+/** 大きすぎる動画を、何秒まで切れば入るか。切り方で大きさが少し変わるので、1割の余りを見る。1秒も入らなければ null */
+export function fitSeconds(bytes: number, seconds: number): number | null {
+  const s = Math.floor((FILE_MAX.video * 0.9 * seconds) / bytes);
+  return Number.isFinite(s) && s >= 1 ? s : null;
+}
+
+/** 大きすぎる時の断り。shown は、整えた後の名前。動画は、今の大きさと、どうすればよいかも書く */
+export function tooBig(shown: string, kind: FileKind, bytes?: number): string {
+  if (kind === "video") return `「${shown}」が大きすぎます(${bytes ? `${sizeLabel(bytes)}。` : ""}動画は1本 ${mb(FILE_MAX.video)} まで)。${TRIM_IT}`;
   return `「${shown}」が大きすぎます(${kind === "text" ? "文字のファイル" : kindLabel(kind, shown)}は1つ ${mb(FILE_MAX[kind])} まで)`;
 }
 
@@ -131,7 +151,7 @@ export const ASK_AI_INSTEAD = "AI の画面の依頼か、タスクのコメン�
 /** 秘書の窓の断り。秘書は中身をその場で読むので、PDF と文字のファイルだけを受け取る */
 export function chatRefusal(name: string, bytes: number): string | null {
   const kind = bigKind(name);
-  if (kind) return `「${cleanName(name)}」は、秘書の窓では読めません(PDF と文字のファイルだけ)。${ASK_AI_INSTEAD}`;
+  if (kind) return `「${cleanName(name)}」は、秘書の窓では読めません(読めるのは、写真・PDF・文字のファイル)。${ASK_AI_INSTEAD}`;
   return refusal(name, bytes);
 }
 

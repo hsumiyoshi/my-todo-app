@@ -111,7 +111,7 @@ d.on("pageerror", (e) => errors.push(String(e)));
 await d.goto(`${B}/?q=${onBell.qid}`);
 await d.locator(".question-text", { hasText: "WI ベルで書く" }).waitFor({ timeout: 10_000 });
 await d.keyboard.press("2");
-const bellInput = d.locator(".bell-panel .question-free input");
+const bellInput = d.locator(".bell-panel .question-free input:not([type=file])");
 await d.waitForTimeout(200);
 check("the bell moves to the answer field on key 2", await bellInput.evaluate((el) => el === document.activeElement).catch(() => false));
 check("the bell field says what to write", ((await bellInput.getAttribute("placeholder")) ?? "") === `「${WRITE}」の中身を書く…`, await bellInput.getAttribute("placeholder"));

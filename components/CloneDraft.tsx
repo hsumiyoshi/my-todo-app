@@ -66,6 +66,9 @@ export function useDismissDraft(id: number | null) {
   return { gone: id !== null && dismissedHere.has(id), dismissing: busy, dismiss };
 }
 
+/** 案をそのまま送るボタンの名前。送れなかった時の「もう一度〜」にも使う */
+export const DRAFT_SEND = "この答えで送る";
+
 export default function CloneDraft({
   draft,
   busy,
@@ -95,7 +98,7 @@ export default function CloneDraft({
       )}
       <div className="clone-draft-btns">
         <button type="button" className="btn small primary clone-draft-send" disabled={busy} onClick={onSend}>
-          この答えで送る
+          {DRAFT_SEND}
         </button>
         {onEdit && (
           <button type="button" className="btn small clone-draft-edit" disabled={busy} onClick={onEdit}>

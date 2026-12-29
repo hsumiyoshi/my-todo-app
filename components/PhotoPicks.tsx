@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PHOTO_ACCEPT } from "@/lib/fileRules";
 import { BlankImageError, prepareImage, type PreparedImage } from "./captureImage";
 import { clipboardImages, pasteNotice } from "./clipboardImages";
 import { SendRefused } from "./sendTry";
@@ -26,26 +27,35 @@ export interface PhotoPicks {
   error: string;
   add: (files: File[]) => Promise<void>;
   remove: (group: string) => void;
-  clear: () => void;
+  /** slot を渡すと、その相手の分だけを外す */
+  clear: (slot?: string) => void;
   /** 写真を form に足す(images と sizes) */
   appendTo: (form: FormData) => void;
   /** 欄の下に知らせを出す(貼り付けで画像を拾えなかった時。#871)。次に写真を足すと消える */
   warn: (message: string) => void;
 }
 
-export function usePhotoPicks(): PhotoPicks {
-  const [items, setItems] = useState<Pick[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
+const NONE: Pick[] = [];
+
+/** slot は、1つの欄で相手を切り替える画面(質問箱。#1811)が渡す。相手ごとに分けて持ち、縮めている間に切り替えても、選んだ時の相手に付く */
+export function usePhotoPicks(slot = ""): PhotoPicks {
+  const [all, setAll] = useState<Record<string, Pick[]>>({});
+  const items = all[slot] ?? NONE;
+  const setItems = (next: (prev: Pick[]) => Pick[], at = slot) => setAll((prev) => ({ ...prev, [at]: next(prev[at] ?? NONE) }));
+  // 縮めている回の数。印だけで持つと、後から足した小さい写真が先に終わった時に、縮めている途中の写真を残して送れた
+  const [working, setWorking] = useState(0);
+  const [said, setSaid] = useState({ at: "", text: "" });
+  const error = said.at === slot ? said.text : "";
+  const setError = (text: string) => setSaid({ at: slot, text });
+  const allRef = useRef(all);
+  allRef.current = all;
   // 画面を離れたら、縮めた写真の URL を返す
-  useEffect(() => () => itemsRef.current.forEach((it) => URL.revokeObjectURL(it.url)), []);
+  useEffect(() => () => Object.values(allRef.current).forEach((list) => list.forEach((it) => URL.revokeObjectURL(it.url))), []);
 
   const add = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/") || f.type === "");
     if (!images.length) return;
-    setBusy(true);
+    setWorking((n) => n + 1);
     setError("");
     const added: Pick[] = [];
     const bad: string[] = [];
@@ -58,7 +68,7 @@ export function usePhotoPicks(): PhotoPicks {
         bad.push(e instanceof BlankImageError ? `${f.name || "写真"}(真っ白)` : f.name || "写真");
       }
     }
-    setBusy(false);
+    setWorking((n) => n - 1);
     setItems((prev) => [...prev, ...added]);
     if (bad.length) setError(`添えられない写真がありました: ${bad.join("・")}。撮り直すか、スクショにしてください`);
   };
@@ -67,18 +77,19 @@ export function usePhotoPicks(): PhotoPicks {
       for (const it of prev) if (it.group === group) URL.revokeObjectURL(it.url);
       return prev.filter((p) => p.group !== group);
     });
-  const clear = () =>
+  const clear = (at = slot) => {
     setItems((prev) => {
       for (const it of prev) URL.revokeObjectURL(it.url);
-      setError("");
-      return [];
-    });
+      return NONE;
+    }, at);
+    setSaid((prev) => (prev.at === at ? { at, text: "" } : prev));
+  };
   const appendTo = (form: FormData) =>
     items.forEach((it, i) => {
       form.append("images", it.blob, `photo-${i + 1}.jpg`);
       form.append("sizes", `${it.width}x${it.height}`);
     });
-  return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy, error, add, remove, clear, appendTo, warn: setError };
+  return { items, count: items.filter((it) => it.part === 1).length, over: items.length > MAX_PICKS, busy: working > 0, error, add, remove, clear, appendTo, warn: setError };
 }
 
 /** 写真を添えた送り。応答の本文(JSON)を返し、断られたら台帳の言葉で SendRefused を投げる。ほかの投げ方は、届いたか分からない時 */
@@ -117,10 +128,11 @@ export function pastePhotos(e: React.ClipboardEvent, picks: PhotoPicks) {
 }
 
 /**
- * 「写真」ボタン。押すと写真を選ぶ(スマホではその場で撮るも選べる)。
+ * 「写真・動画」ボタン。押すと、写真アプリの写真と動画を選ぶ(スマホではその場で撮るも選べる)。
+ * 選んだ物は onFiles に渡す(写真か、動画のファイルかは、受け取る側が分ける。#1815)。
  * compact は絵だけの小さいボタン(たたんだ頼む欄の横に、書く前から出す。#428)
  */
-export function PhotoButton({ picks, label, compact = false, disabled = false }: { picks: PhotoPicks; label: string; compact?: boolean; disabled?: boolean }) {
+export function PhotoButton({ picks, onFiles, word, label, compact = false, disabled = false }: { picks: PhotoPicks; onFiles: (files: File[]) => void; word: string; label: string; compact?: boolean; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -137,16 +149,16 @@ export function PhotoButton({ picks, label, compact = false, disabled = false }:
           <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
           <circle cx="12" cy="13" r="3.5" />
         </svg>
-        {compact ? null : picks.busy ? "縮めています…" : "写真"}
+        {compact ? null : picks.busy ? "縮めています…" : word}
       </button>
       <input
         ref={input}
         type="file"
-        accept="image/*"
+        accept={PHOTO_ACCEPT}
         multiple
         hidden
         onChange={(e) => {
-          void picks.add([...(e.target.files ?? [])]);
+          onFiles([...(e.target.files ?? [])]);
           e.target.value = "";
         }}
       />

@@ -27,6 +27,9 @@ export function setSending(taskId: string, next: Sending | null): void {
   watchers.forEach((w) => w());
 }
 
+/** そのタスクへ、添えた物を送っているか(どの画面からでも) */
+export const isSending = (taskId: string): boolean => now.has(taskId);
+
 const watch = (w: () => void) => {
   watchers.add(w);
   return () => void watchers.delete(w);

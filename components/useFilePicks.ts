@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { bigKind, chatRefusal, chatTooMany, refusal, tooMany } from "@/lib/fileRules";
+import { bigKind, chatRefusal, chatTooMany, FILE_MAX, fitSeconds, knownByName, refusal, tooMany } from "@/lib/fileRules";
 import { uploadFile, type UploadJob } from "./uploadFile";
-import { videoScenes, type Scenes } from "./videoScenes";
+import { videoScenes, videoSeconds, type Scenes } from "./videoScenes";
 
 /**
  * コメントに添えるファイル(#1794)。写真(usePhotoPicks)と並べて使う。
@@ -30,31 +30,41 @@ export interface FilePicks {
   busy: boolean;
   add: (files: File[]) => void;
   remove: (key: string) => void;
-  clear: () => void;
+  /** slot を渡すと、その相手の分だけを外す */
+  clear: (slot?: string) => void;
   /** 大きい物を先に送る。done は、送れた割合(0〜1)。大きい物が無ければ、呼ばない */
   upload: (done: (ratio: number) => void) => Promise<void>;
   appendTo: (form: FormData) => void;
 }
 
-const EXT: Record<string, string> = { "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/wav": ".wav", "application/zip": ".zip" };
+const EXT: Record<string, string> = { "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "video/3gpp": ".3gp", "video/x-matroska": ".mkv", "video/x-msvideo": ".avi", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/wav": ".wav", "application/zip": ".zip" };
 
-/** 名前に末尾の種類が無い動画など(Android の写真の窓が渡す事がある)に、種類を付ける。どの道で送るかを名前で決めるため */
+/**
+ * 名前から種類の分からない動画など(Android の写真の窓が渡す事がある)に、種類を付ける。どの道で送るかを名前で決めるため。
+ * 「VID.2024」のように、種類でない末尾の付いた物もある。受け取れない形(3gp など)にも付け、訳を正しく出す
+ */
 export function withExt(f: File): File {
   const ext = EXT[f.type];
-  return ext && !/\.[A-Za-z0-9]{1,8}$/.test(f.name) ? new File([f], `${f.name || "名前なし"}${ext}`, { type: f.type }) : f;
+  return ext && !knownByName(f.name) ? new File([f], `${f.name || "名前なし"}${ext}`, { type: f.type }) : f;
 }
 
 let serial = 0;
+const NONE: FilePick[] = [];
 
-export function useFilePicks(chat = false): FilePicks {
+/** slot は、1つの欄で相手を切り替える画面(質問箱。#1811)が渡す。相手ごとに分けて持つ */
+export function useFilePicks(chat = false, slot = ""): FilePicks {
   const refuse = chat ? chatRefusal : refusal;
-  const [items, setItems] = useState<FilePick[]>([]);
-  const [error, setError] = useState("");
+  const [all, setAll] = useState<Record<string, FilePick[]>>({});
+  const items = all[slot] ?? NONE;
+  const [said, setSaid] = useState({ at: "", text: "" });
+  const error = said.at === slot ? said.text : "";
+  const setError = (text: string) => setSaid({ at: slot, text });
   // 送っている間に描き直しても、送りかけの所を見失わないように、並びは ref にも持つ
-  const now = useRef(items);
-  const change = (next: (prev: FilePick[]) => FilePick[]) => {
-    now.current = next(now.current);
-    setItems(now.current);
+  const now = useRef(all);
+  const mine = () => now.current[slot] ?? NONE;
+  const change = (next: (prev: FilePick[]) => FilePick[], at = slot) => {
+    now.current = { ...now.current, [at]: next(now.current[at] ?? NONE) };
+    setAll(now.current);
   };
   const add = (raw: File[]) => {
     const files = raw.map(withExt);
@@ -65,7 +75,15 @@ export function useFilePicks(chat = false): FilePicks {
       return { key: `f${++serial}`, file, ...(kind ? { job: { id: null, sent: 0 } } : {}), ...(kind === "video" ? { scenes: null } : {}) };
     });
     change((prev) => [...prev, ...picked]);
-    setError(bad.join("。"));
+    const why = bad.join("。");
+    setError(why);
+    // 大きすぎる動画は、何秒まで切れば入るかも足す(#1815)。長さは、開いてみないと分からない
+    const long = chat ? undefined : files.find((f) => bigKind(f.name) === "video" && f.size > FILE_MAX.video);
+    if (long)
+      void videoSeconds(long).then((s) => {
+        const fit = s === undefined ? null : fitSeconds(long.size, s);
+        if (fit) setSaid((prev) => (prev.at === slot && prev.text === why ? { at: slot, text: `${why}。この動画は、${fit}秒くらいまでなら入ります` } : prev));
+      });
     for (const p of picked) {
       if (p.scenes === null) void videoScenes(p.file).then((scenes) => change((prev) => prev.map((x) => (x.key === p.key ? { ...x, scenes } : x))));
     }
@@ -74,11 +92,11 @@ export function useFilePicks(chat = false): FilePicks {
     change((prev) => prev.filter((p) => p.key !== key));
     setError("");
   };
-  const clear = () => {
-    change(() => []);
-    setError("");
+  const clear = (at = slot) => {
+    change(() => NONE, at);
+    setSaid((prev) => (prev.at === at ? { at, text: "" } : prev));
   };
-  const big = () => now.current.filter((it) => it.job);
+  const big = () => mine().filter((it) => it.job);
   const upload = async (done: (ratio: number) => void) => {
     const list = big();
     if (!list.length) return;
@@ -88,7 +106,7 @@ export function useFilePicks(chat = false): FilePicks {
     for (const it of list) await uploadFile(it.file, it.job!, tell);
   };
   const appendTo = (form: FormData) => {
-    for (const it of now.current) if (!it.job) form.append("files", it.file, it.file.name);
+    for (const it of mine()) if (!it.job) form.append("files", it.file, it.file.name);
     const list = big();
     if (!list.length) return;
     form.append("uploads", JSON.stringify(list.map((it) => ({ id: it.job!.id, name: it.file.name, bytes: it.file.size, ...(it.scenes?.seconds !== undefined ? { seconds: it.scenes.seconds } : {}), ...(it.scenes?.shots.length ? { at: it.scenes.shots.map((s) => s.at) } : {}) }))));

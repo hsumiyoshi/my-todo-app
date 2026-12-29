@@ -97,7 +97,7 @@ try {
     const area = v.page ? p.locator(".detail-question.report") : p.locator(".reply-dock");
     const form = area.locator("form.question-free");
     const pickFile = form.locator("input[type=file][accept*='.csv']");
-    const pickPhoto = form.locator("input[type=file][accept='image/*']");
+    const pickPhoto = form.locator("input[type=file][accept^='image/*']");
     const send = form.locator("button[type=submit]");
     const chip = (s) => form.locator(".file-chip", { hasText: s });
     const show = async (t) => {

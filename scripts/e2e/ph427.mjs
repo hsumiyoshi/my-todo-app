@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-// AI画面の頼む欄・返信・続けて依頼・ほかの答えに写真を添える(#427・#428・#430・#440)。scripts/e2e/run.sh から起動する
+// AI画面の頼む欄・返信・続けて依頼・ほかの答えに写真か動画を添える(#427・#428・#430・#440)。scripts/e2e/run.sh から起動する
 // - 頼む欄で写真を選ぶと縮めて並べ、依頼と一緒に送る。依頼に写真が付き、説明の末尾で AI に知らせる
 // - 返信でも写真を添えられる。本文が空でも、写真だけで返信できる
 // - 報告への「続けて依頼する」でも写真を添えられる。続けて頼む文の末尾で AI に知らせる
@@ -76,12 +76,12 @@ const compact = ask.locator(".photo-pick-btn.compact:not(.file-pick-btn)");
 check("the photo button shows before typing", (await compact.count()) === 1 && (await compact.isVisible()), String(await compact.count()));
 const cbox = await compact.boundingBox();
 check("the collapsed photo button is big enough to tap", !!cbox && cbox.width >= 40 && cbox.height >= 40, JSON.stringify(cbox));
-await ask.locator('input[type="file"][accept="image/*"]').setInputFiles([await photo("ask")]);
+await ask.locator('input[type="file"][accept^="image/*"]').setInputFiles([await photo("ask")]);
 await ask.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
 check("picking a photo first opens the ask box", (await col.locator(".ai-ask.open").count()) === 1 && (await compact.count()) === 0);
 await ask.locator("textarea").fill("PH 写真つきの依頼\nこの画面の下のずれを見て");
 check("the picked photo shows as a thumbnail in the ask box", (await ask.locator(".capture-thumb").count()) === 1);
-check("the ask box has a photo button", (await ask.getByRole("button", { name: /依頼に写真を添える/ }).count()) === 1);
+check("the ask box has a photo button", (await ask.getByRole("button", { name: /依頼に写真か動画を添える/ }).count()) === 1);
 await p.screenshot({ path: `${SP}/ph427-ask.png`, fullPage: true });
 await ask.getByRole("button", { name: "頼む" }).click();
 const toast = p.locator(".app-toast", { hasText: "に頼みました" });
@@ -101,7 +101,7 @@ const reply = thread.locator(".ai-reply");
 await reply.waitFor({ timeout: 5000 }).catch(() => {});
 const sendBtn = reply.locator("button.primary");
 check("reply cannot be sent empty", await sendBtn.isDisabled());
-await reply.locator('input[type="file"][accept="image/*"]').setInputFiles([await photo("reply")]);
+await reply.locator('input[type="file"][accept^="image/*"]').setInputFiles([await photo("reply")]);
 await reply.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
 check("a photo alone enables the reply", !(await sendBtn.isDisabled()));
 // 列の一番下の返信は、右下の AI のボタンと重なることがある。答えの欄(#440)と同じく、中ほどへ送ってから押す
@@ -121,8 +121,8 @@ const doneThread = p.locator(`#ai-thread-${done.id}`);
 await doneThread.getByRole("button", { name: "続けて依頼する" }).click();
 const rejectBox = doneThread.locator(".ai-reply");
 await rejectBox.waitFor({ timeout: 5000 }).catch(() => {});
-check("the follow-up box has a photo button", (await rejectBox.getByRole("button", { name: "続けて頼むことに写真を添える" }).count()) === 1);
-await rejectBox.locator('input[type="file"][accept="image/*"]').setInputFiles([await photo("again")]);
+check("the follow-up box has a photo button", (await rejectBox.getByRole("button", { name: "続けて頼むことに写真か動画を添える" }).count()) === 1);
+await rejectBox.locator('input[type="file"][accept^="image/*"]').setInputFiles([await photo("again")]);
 await rejectBox.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
 await rejectBox.locator("textarea").fill("まだ下がずれている");
 await p.screenshot({ path: `${SP}/ph430-reject.png`, fullPage: true });
@@ -144,8 +144,8 @@ const quizThread = p.locator(`#ai-thread-${quizzed.id}`);
 await quizThread.getByRole("button", { name: "ほかの答えを書く" }).click();
 const answerBox = quizThread.locator(".ai-reply");
 await answerBox.waitFor({ timeout: 5000 }).catch(() => {});
-check("the other-answer box has a photo button", (await answerBox.getByRole("button", { name: "答えに写真を添える" }).count()) === 1);
-await answerBox.locator('input[type="file"][accept="image/*"]').setInputFiles([await photo("answer")]);
+check("the other-answer box has a photo button", (await answerBox.getByRole("button", { name: "答えに写真か動画を添える" }).count()) === 1);
+await answerBox.locator('input[type="file"][accept^="image/*"]').setInputFiles([await photo("answer")]);
 await answerBox.locator(".capture-thumb").first().waitFor({ timeout: 10_000 }).catch(() => {});
 await answerBox.locator("textarea").fill("この写真の色にしたい");
 await p.screenshot({ path: `${SP}/ph440-answer.png`, fullPage: true });
@@ -161,7 +161,7 @@ check("the AI's briefing has the answer with the photo note", quizMd.includes("�
 // 最後に、写真を6枚選んでも、札は小さいまま並び、「頼む」が画面に残る(29回目。.capture-thumbs の 96px が打ち消し、
 // 札が約140×190pxの2列になって、上に貼り付く頼む欄が「頼む」を画面の下へ押し出した)
 await p.evaluate(() => window.scrollTo(0, 0));
-await ask.locator('input[type="file"][accept="image/*"]').setInputFiles(await Promise.all([1, 2, 3, 4, 5, 6].map((i) => photo(`many${i}`))));
+await ask.locator('input[type="file"][accept^="image/*"]').setInputFiles(await Promise.all([1, 2, 3, 4, 5, 6].map((i) => photo(`many${i}`))));
 await ask.locator(".capture-thumb").nth(5).waitFor({ timeout: 10_000 }).catch(() => {});
 const tb = await ask.locator(".capture-thumb").first().boundingBox();
 check("photo thumbnails in the ask box stay small", !!tb && tb.width <= 60 && tb.height <= 60, JSON.stringify(tb));

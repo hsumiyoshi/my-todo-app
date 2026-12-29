@@ -5,7 +5,7 @@ import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import { PurposeLine } from "./DecisionPicks";
 import { HumanOnlyLine } from "./HumanOnly";
-import { fetchWithTimeout, modalLayer, openTask, readJson } from "./taskActions";
+import { fetchWithTimeout, modalLayer, openTask, readJson, showToast } from "./taskActions";
 import { askDraftReason } from "./DraftReason";
 import type { ApiTask } from "./types";
 
@@ -16,9 +16,12 @@ import { OPEN_QUESTION_EVENT } from "./TurnInfo";
 import { usePolling } from "./usePolling";
 import type { EmbedProps } from "./bellTypes";
 import { actorInfo, STATUS_LABELS } from "./types";
-import { isWriteInOption, withWrittenText } from "@/lib/answerTarget";
+import { answerToSend, isWriteInOption, withWrittenText } from "@/lib/answerTarget";
 import { useLayer } from "./useLayer";
-import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
+import CloneDraft, { DRAFT_SEND, draftEditText, type CloneDraftData } from "./CloneDraft";
+import AttachForm, { OptionConfirm } from "./AttachForm";
+import { isOpen } from "./sendTry";
+import { useAttach, useDropGuard } from "./useAttach";
 
 interface Question {
   id: number;
@@ -156,8 +159,84 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     };
   }, [open]);
 
-  const answer = async (q: Question, text: string, fromDraft: number | null = null) => {
-    if (!text.trim() || busy) return;
+  const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
+  // 答えに添える写真とファイル(#1811)。留めは、タスクの窓・AI の画面と同じ鍵にし、添えた物は質問ごとに分けて持つ
+  const attach = useAttach(current?.taskId ?? "", {
+    button: "送る",
+    lost: `#${current?.taskSeq} の質問の答えを送れませんでした。もう一度添えて送ってください`,
+    lostUnsure: `#${current?.taskSeq} の質問の答えが届いたか分かりません。タスクを開いて、出ているかを確かめてください`,
+    slot: String(current?.id ?? ""),
+  });
+  // 欄を外して落とすと、ブラウザがそのファイルを開き、画面が消える。箱を開いている間だけ防ぐ
+  useDropGuard(open);
+  const openNow = useRef(open);
+  openNow.current = open;
+  /** 添えた物を送っている質問。その間に一覧から消えても、「別の所で回答」とは言わない */
+  const sendingFiles = useRef<number | null>(null);
+  const [sendingSeq, setSendingSeq] = useState<number | null>(null);
+
+  /** 答えが届いた後の片付けと、✓ のカード */
+  const arrived = (q: Question, data: { task?: ApiTask; withdrawnOthers?: number; differedDraft?: number } | null) => {
+    drafts.current.delete(q.id);
+    // 送っている間に別の質問へ移っていたら、そちらの書きかけは消さない
+    if (shownId.current === q.id || shownId.current === null) {
+      setFreeText("");
+      setCloneFrom(null);
+      // 選んだ状態を次の質問へ持ち越さない
+      setSelectedOpt(null);
+    }
+    if (data) {
+      const task = data.task;
+      setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor, others: data.withdrawnOthers });
+      // 秘書の案と違う答えなら、一言の訳を書ける欄を出す(#1439)
+      askDraftReason(data, q.taskSeq);
+    } else {
+      showArrived(q.taskSeq, q.taskId);
+    }
+    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+  };
+  /** 応答が返らなかった答え。後で一覧から消えたら、自分の答えが届いていた */
+  const markUnsure = (q: Question) => {
+    timedOut.current.add(q.id);
+    timedOutSeq.current.set(q.id, { seq: q.taskSeq, taskId: q.taskId });
+  };
+  /** 文と添えた物を、1回で送る(#1811)。送れなかった訳は、欄の中に出る */
+  const answerWithFiles = async (q: Question, text: string, fromDraft: number | null, button?: string) => {
+    setBusy(true);
+    setNotice("");
+    sendingFiles.current = q.id;
+    setSendingSeq(q.taskSeq ?? null);
+    const what = attach.any ? `(${attach.words()}を添えた)` : "";
+    try {
+      const ok = await attach.send(`/api/questions/${q.id}/answer`, { answer: text, ...(fromDraft ? { fromDraft: String(fromDraft) } : {}) }, (data) => {
+        attach.clear();
+        arrived(q, data as { task?: ApiTask; withdrawnOthers?: number; differedDraft?: number });
+        // 送っている間に箱を閉じていたら、✓ のカードが見えない
+        if (!openNow.current) showToast({ text: `#${q.taskSeq} の質問に答えました${what}` });
+      }, button);
+      if (!ok) {
+        if (isOpen(q.taskId)) markUnsure(q);
+        // 送れなかった訳は、その質問の欄に出る。箱を閉じている時と、別の質問を見ている時は、下の知らせに出す
+        if (!openNow.current || shownId.current !== q.id) showToast({ text: `#${q.taskSeq} の質問の答えを送れませんでした。質問箱かタスクを開いて、確かめてください`, tone: "error" });
+      }
+    } finally {
+      sendingFiles.current = null;
+      setSendingSeq(null);
+      setBusy(false);
+      load();
+    }
+  };
+
+  // 添えた物の支度が終わっていないか、送っている間。黙って何もしないと、答えたと思って箱を閉じる
+  const wait = busy || attach.locked || attach.blocked;
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!wait) setHeld(false);
+  }, [wait]);
+  const answer = async (q: Question, text: string, fromDraft: number | null = null, button?: string) => {
+    if (wait && !busy) setHeld(true);
+    if (wait || (!text.trim() && !attach.any)) return;
+    if (attach.any || attach.unsure) return answerWithFiles(q, text, fromDraft, button);
     setBusy(true);
     setNotice("");
     try {
@@ -167,22 +246,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
         body: JSON.stringify({ answer: text, ...(fromDraft ? { fromDraft } : {}) }),
       });
       if (res.ok) {
-        drafts.current.delete(q.id);
-        setFreeText("");
-        setCloneFrom(null);
         // 本文も8秒で打ち切る(本文が止まると busy が戻らず、質問箱が固まった)。読めなければ台帳から読み直して ✓ を出す
-        const data = (await readJson(res)) as { task?: ApiTask; withdrawnOthers?: number; differedDraft?: number } | null;
-        // 選んだ状態を次の質問へ持ち越さない
-        setSelectedOpt(null);
-        if (data) {
-          const task = data.task;
-          setAnswered({ seq: q.taskSeq, status: task?.status, waitingFor: task?.waitingFor, others: data.withdrawnOthers });
-          // 秘書の案と違う答えなら、一言の訳を書ける欄を出す(#1439)
-          askDraftReason(data, q.taskSeq);
-        } else {
-          showArrived(q.taskSeq, q.taskId);
-        }
-        window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+        arrived(q, (await readJson(res)) as { task?: ApiTask; withdrawnOthers?: number; differedDraft?: number } | null);
       } else {
         // 二重回答・競合を握りつぶさない
         const err = (await readJson(res))?.error ?? "回答に失敗しました";
@@ -200,8 +265,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
-        timedOut.current.add(q.id);
-        timedOutSeq.current.set(q.id, { seq: q.taskSeq, taskId: q.taskId });
+        markUnsure(q);
         // 選んだ選択肢を残す(選び直さないと押し直せず、2回押す必要があった)。書いて答える選択肢は、1行目で見分ける(#707)
         const oi = q.options.findIndex((o) => text === o || text.startsWith(`${o}\n`));
         if (oi >= 0) setSelectedOpt(oi);
@@ -214,9 +278,10 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     }
   };
 
-  const current = questions[Math.min(idx, Math.max(questions.length - 1, 0))];
   // 書いて答える選択肢を選んでいる時(#707)。下の欄に書いた文を、2行目から添えて送る
   const writeIn = current && selectedOpt !== null && isWriteInOption(current.options[selectedOpt] ?? "") ? current.options[selectedOpt] : null;
+
+  const bySend = answerToSend(selectedOpt === null ? null : current?.options[selectedOpt] ?? null, freeText);
 
   // 表示中の質問は id で追う。再取得で前の質問が消えて並びがずれても、同じ質問を出し続ける
   const shownId = useRef<number | null>(null);
@@ -251,7 +316,11 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     if (prev !== null && prev !== current?.id) {
       if (freeText.trim()) drafts.current.set(prev, freeText);
       if (!questions.some((q) => q.id === prev)) {
-        if (timedOut.current.has(prev)) {
+        const added = hadFiles.current;
+        attach.clear(String(prev));
+        if (sendingFiles.current === prev) {
+          // 添えた物を送っている間に消えた。届いたかは、送り終えた所(answerWithFiles)が知らせる
+        } else if (timedOut.current.has(prev)) {
           // 応答が返らなかった回答が、実は届いていた(再取得で一覧から消えた)
           timedOut.current.delete(prev);
           drafts.current.delete(prev);
@@ -259,7 +328,7 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
           // 押し直しで分かった時と同じく、どの質問に答えたかを ✓ のカードで出す
           const info = timedOutSeq.current.get(prev);
           showArrived(info?.seq, info?.taskId);
-        } else if (freeText.trim()) {
+        } else if (freeText.trim() || added) {
           drafts.current.delete(prev);
           setNotice("書きかけの回答を送る前に、その質問は別の所で回答されました。書きかけは送っていません");
         }
@@ -269,14 +338,19 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     setFreeText(current ? drafts.current.get(current.id) ?? "" : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
+  // 上の所が読む、替わる前の質問に添えた物があったか。上より後に書き換える
+  const hadFiles = useRef(false);
+  useEffect(() => {
+    hadFiles.current = attach.any;
+  });
 
   // 書いて答える選択肢(#707)は、押したら下の欄へ移る。欄に書いた文を、2行目から添えて送る
   const freeRef = useRef<HTMLInputElement>(null);
   const optionAnswer = (q: Question, i: number) => (isWriteInOption(q.options[i]) ? withWrittenText(q.options[i], freeText) : q.options[i]);
   const pickOption = (q: Question, i: number) => {
     if (selectedOpt === i) {
-      answer(q, optionAnswer(q, i));
-      setSelectedOpt(null);
+      // 選んだ物は、届くまで残す(arrived が外す)。先に外すと、送れなかった時の「送る」が、選択肢を落として添えた物だけを送った
+      void answer(q, optionAnswer(q, i));
     } else {
       setSelectedOpt(i);
       if (isWriteInOption(q.options[i])) freeRef.current?.focus();
@@ -290,6 +364,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
       if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      // 箱の中のほかのボタン(添えた物の × や ▶)を選んでいる時の Enter は、そのボタンの物。答えを送ると、取り消せない
+      if (e.key === "Enter" && el?.closest(".question-panel button:not(.question-option)")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       // 上にモーダルなどの層が重なっている間は答えない(裏のベルに判断が送られた)
       if (embedded ? modalLayer.count() > 0 : !isTopLayer()) return;
@@ -301,15 +377,14 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
         pickOption(current, n - 1);
       } else if (e.key === "Enter" && selectedOpt !== null) {
         e.preventDefault();
-        answer(current, optionAnswer(current, selectedOpt));
-        setSelectedOpt(null);
+        void answer(current, optionAnswer(current, selectedOpt));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    // freeText: 書いて答える選択肢を Enter で送る時に、書いた今の文を使う(#707)
-  }, [open, current?.id, busy, selectedOpt, answered, freeText]);
+    // freeText: 書いて答える選択肢を Enter で送る時に、書いた今の文を使う(#707)。attach の物: 添えた今の物を送る(#1811)
+  }, [open, current?.id, busy, selectedOpt, answered, freeText, attach.any, attach.unsure, attach.blocked, attach.locked, attach.picks.items, attach.files.items]);
 
 
   useEffect(() => {
@@ -387,8 +462,8 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
               {current.draft && (
                 <CloneDraft
                   draft={current.draft}
-                  busy={busy}
-                  onSend={() => answer(current, current.draft!.answer ?? "", current.draft!.id)}
+                  busy={wait}
+                  onSend={() => void answer(current, current.draft!.answer ?? "", current.draft!.id, DRAFT_SEND)}
                   onEdit={() => {
                     setFreeText(draftEditText(current.draft!) ?? "");
                     setCloneFrom(current.draft!.id);
@@ -403,45 +478,40 @@ export default function QuestionBell({ embedded = false, visible = false, onClos
                     <button
                       key={i}
                       className={`question-option ${selectedOpt === i ? "selected" : ""} ${selectedOpt === i && isWriteInOption(opt) ? "writein-picked" : ""}`}
-                      disabled={busy}
+                      disabled={wait}
                       onClick={() => pickOption(current, i)}
                     >
                       <span className="keycap">{i + 1}</span> {opt}
                       <AiPickMark on={!!current.aiPickReason && current.aiPick === opt} />
-                      {selectedOpt === i && (
-                        <span className={`option-confirm ${isWriteInOption(opt) ? "writein" : ""}`}>
-                          {isWriteInOption(opt) ? "下の欄に書いて送る。書かずに送る時は、もう一度押す" : "もう一度押して確定"}
-                        </span>
-                      )}
+                      {selectedOpt === i && <OptionConfirm write={isWriteInOption(opt)} attach={attach} />}
                     </button>
                   ))}
                 </div>
               )}
-              <form
-                className="question-free"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  answer(current, writeIn ? withWrittenText(writeIn, freeText) : freeText, writeIn ? null : cloneFrom);
-                }}
-              >
-                <input
-                  ref={freeRef}
-                  value={freeText}
-                  onChange={(e) => setFreeText(e.target.value)}
-                  onKeyDown={(e) => {
-                    // IME変換確定の Enter で送らない(Safari は確定時に isComposing=false・keyCode 229 を出すことがある)
-                    if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
-                  }}
-                  onFocus={() => setTyping(true)}
-                  onBlur={() => setTimeout(() => setTyping(false), 200)}
-                  placeholder={writeIn ? `「${writeIn}」の中身を書く…` : current.options.length ? "または自由に回答…" : "回答を入力…"}
-                  enterKeyHint="send"
-                />
-                {/* スマホのキーボードは Enter が「改行」に見えて送れると気づきにくい。送る操作を目に見える所に置く */}
-                <button className="btn primary" type="submit" disabled={busy || (!freeText.trim() && !writeIn)}>
-                  送る
-                </button>
-              </form>
+              <AttachForm
+                attach={attach}
+                what="質問の答え"
+                after="終わると、タスクのコメントに出ます"
+                inputRef={freeRef}
+                value={freeText}
+                onChange={setFreeText}
+                onSubmit={() => void answer(current, bySend.answer, bySend.byOption ? null : cloneFrom)}
+                ready={selectedOpt !== null}
+                busy={busy}
+                placeholder={writeIn ? `「${writeIn}」の中身を書く…` : current.options.length ? "または自由に回答…" : "回答を入力…"}
+                onFocus={() => setTyping(true)}
+                onBlur={() => setTimeout(() => setTyping(false), 200)}
+              />
+              {sendingSeq !== null && sendingSeq !== current.taskSeq && (
+                <p className="file-note" role="status">
+                  #{sendingSeq} の答えを送っています(写真やファイルを添えた物)。終わると、この質問にも答えられます
+                </p>
+              )}
+              {held && !busy && wait && (
+                <div className="question-notice" role="alert">
+                  まだ送っていません。{attach.locked ? "前に押した分を送っています。終わってから、もう一度押してください" : "添えた物の所の知らせを見て、済んだら、もう一度押してください"}
+                </div>
+              )}
               {notice && <div className="question-notice">{notice}</div>}
               {questions.length > 1 && (
                 <>

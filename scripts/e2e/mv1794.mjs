@@ -261,7 +261,7 @@ try {
         return route.continue();
       });
       await picker.setInputFiles([file("大きい.zip", BIGZIP, "application/zip")]);
-      await p.locator(".comment-box input[type=file][accept='image/*']").setInputFiles([file("板.png", PNG, "image/png")]);
+      await p.locator(".comment-box input[type=file][accept^='image/*']").setInputFiles([file("板.png", PNG, "image/png")]);
       await p.locator(".comment-box .capture-remove").waitFor({ timeout: 8_000 });
       await box.fill("大きい資料");
       await sendBtn.click();

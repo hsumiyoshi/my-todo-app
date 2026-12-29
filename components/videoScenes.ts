@@ -43,6 +43,32 @@ const wait = (v: HTMLVideoElement, event: string, start: () => void, ms = STEP_M
     start();
   });
 
+/** 録画したばかりの webm は、長さが分からない(Infinity)。端まで送ると分かる */
+async function lengthOf(v: HTMLVideoElement): Promise<number | undefined> {
+  if (!Number.isFinite(v.duration)) await wait(v, "durationchange", () => (v.currentTime = 1e7)).catch(() => {});
+  return Number.isFinite(v.duration) ? v.duration : undefined;
+}
+
+/** 動画の長さ(秒)だけを読む。開けなければ undefined */
+export async function videoSeconds(file: Blob): Promise<number | undefined> {
+  const url = URL.createObjectURL(file);
+  const v = document.createElement("video");
+  v.preload = "metadata";
+  try {
+    await wait(v, "loadedmetadata", () => {
+      v.src = url;
+      v.load();
+    });
+    return await lengthOf(v);
+  } catch {
+    return undefined;
+  } finally {
+    v.removeAttribute("src");
+    v.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** 場面の絵を作る。作れない時は、絵の無いまま返す(動画は送れる) */
 export async function videoScenes(file: Blob): Promise<Scenes> {
   const url = URL.createObjectURL(file);
@@ -63,9 +89,7 @@ export async function videoScenes(file: Blob): Promise<Scenes> {
       await wait(v, "loadeddata", () => {}, 1_500).catch(() => wait(v, "loadeddata", () => void v.play().catch(() => {})).catch(() => {}));
       v.pause();
     }
-    // 録画したばかりの webm は、長さが分からない(Infinity)。端まで送ると分かる
-    if (!Number.isFinite(v.duration)) await wait(v, "durationchange", () => (v.currentTime = 1e7)).catch(() => {});
-    if (Number.isFinite(v.duration)) seconds = v.duration;
+    seconds = await lengthOf(v);
     const scale = Math.min(1, LONG_SIDE / Math.max(v.videoWidth, v.videoHeight, 1));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(v.videoWidth * scale));

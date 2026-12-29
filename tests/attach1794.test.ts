@@ -414,7 +414,7 @@ test("秘書の窓: ファイルだけでも送れる。文の無い発言は「
 });
 
 test("秘書の窓の断り: 動画や zip・多すぎる物・合わせて10MBを超える物。何も残さない", async () => {
-  assert.match(chatRefusal("動き.mp4", 10)!, /「動き\.mp4」は、秘書の窓では読めません\(PDF と文字のファイルだけ\)。AI の画面の依頼か、タスクのコメントに添えると/);
+  assert.match(chatRefusal("動き.mp4", 10)!, /「動き\.mp4」は、秘書の窓では読めません\(読めるのは、写真・PDF・文字のファイル\)。AI の画面の依頼か、タスクのコメントに添えると/);
   assert.match(chatRefusal("まとめ.zip", 10)!, /秘書の窓では読めません/);
   assert.equal(chatRefusal("a.pdf", 10), null);
   assert.match(chatRefusal("a.txt", 0)!, /中身が空/);

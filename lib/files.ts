@@ -101,7 +101,7 @@ export function checkedFiles(files: NewFile[]): { name: string; data: Buffer; ki
     const kind = sniffFile(f.data);
     if (!kind) throw new ValidationError(`「${name}」は、文字として読めませんでした(${ZIP_IT})`);
     // 名前が .txt でも、中身が PDF なら PDF の上限で見る(逆も)
-    if (f.data.length > FILE_MAX[kind]) throw new ValidationError(tooBig(name, kind));
+    if (f.data.length > FILE_MAX[kind]) throw new ValidationError(tooBig(name, kind, f.data.length));
     return { name, data: f.data, kind };
   });
 }
