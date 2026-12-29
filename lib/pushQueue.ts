@@ -58,11 +58,11 @@ function setLastBundle(now: Date): void {
  * nobody = 送ったが、どの届け先にも届かなかった(#1122。前は送った事だけを数え、届いていない事に気付けなかった)
  */
 export type PushOutcome = "sent" | "held_active" | "held_bundle" | "held_night" | "seen" | "late" | "bundled" | "push" | "nobody";
-function log(kind: PushKind | "bundle" | "alert", outcome: PushOutcome, now: Date): void {
+function log(kind: PushKind | "bundle" | "alert" | "favor", outcome: PushOutcome, now: Date): void {
   getDb().run(sql`INSERT INTO push_log (at, kind, outcome) VALUES (${now.toISOString()}, ${kind}, ${outcome})`);
 }
 /** 送って、どこにも届かなかった時は nobody を残す。戻り値は届いた数 */
-async function deliver(kind: PushKind | "bundle" | "alert", payload: PushPayload, now: Date): Promise<number> {
+async function deliver(kind: PushKind | "bundle" | "alert" | "favor", payload: PushPayload, now: Date): Promise<number> {
   const n = await transport.send(payload).catch(() => 0);
   if (n === 0) log(kind, "nobody", now);
   return n;
@@ -219,6 +219,17 @@ export async function sendAlertNow(payload: PushPayload, now: Date = new Date())
   if (!transport.enabled()) return false;
   log("alert", "sent", now);
   await deliver("alert", payload, now);
+  return true;
+}
+
+/**
+ * 人間が自分で渡した頼み事(#1826)への返事を、すぐ送る。本人が押した直後の結果なので、まとめず、夜も朝まで持たない。
+ * 同じ札(tag)の通知は、後の物が前の物を置き換える
+ */
+export async function sendFavorNow(payload: PushPayload, now: Date = new Date()): Promise<boolean> {
+  if (!transport.enabled()) return false;
+  log("favor", "sent", now);
+  await deliver("favor", payload, now);
   return true;
 }
 

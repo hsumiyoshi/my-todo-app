@@ -45,6 +45,8 @@ export default function Sidebar() {
   const [news, setNews] = useState<NavNews>({ suggest: 0, voice: 0 });
   // 言葉の表の承認待ちの案(#766)
   const [glossaryDrafts, setGlossaryDrafts] = useState(0);
+  // 待っている頼み事(#1826)
+  const [favors, setFavors] = useState(0);
 
   const load = async () => {
     // スマホでは非表示(右下のメニューに置き換え)。見えない件数・タグを取りに行かない(#457)
@@ -67,6 +69,7 @@ export default function Sidebar() {
         if (data.news) setNews(data.news);
         setPins(data.pins ?? []);
         setGlossaryDrafts(data.glossaryDrafts ?? 0);
+        setFavors(data.favors ?? 0);
       }
       const tagRes = await fetch("/api/tags");
       if (tagRes.ok) setTags((await tagRes.json()).tags.slice(0, 6));
@@ -296,6 +299,14 @@ export default function Sidebar() {
             <path d="M1.5 13.5h13M2.5 11l3.5-4 3 2.5 4.5-6" />
           </svg>
           <span className="nav-label">トレード</span>
+        </Link>
+        {/* 頼み事(#1826)。人から受けた1通を渡し、秘書が札にまとめる */}
+        <Link href="/favors" className={`nav-item ${pathname === "/favors" ? "active" : ""}`}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2 3.5h12v8H7l-3 2.5v-2.5H2z" /><path d="M5 7.5l2 2 4-4" />
+          </svg>
+          <span className="nav-label">頼み事</span>
+          {favors > 0 && <span className="nav-count" title={`待っている頼み事 ${favors}件`}>{favors}</span>}
         </Link>
         <Link
           href="/okaeshi"

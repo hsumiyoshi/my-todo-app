@@ -518,6 +518,45 @@ CREATE TABLE IF NOT EXISTS clone_runs (
   stats TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clone_runs_started ON clone_runs(started_at);
+
+-- 頼み事(#1826)。人間が自分で選んで渡した1通(文か写真)と、「頼まれた」の印。lib/favor/ が使う。読めるのは人間の画面だけ。
+-- favor_items は渡された物そのもの。sorted_at が空なら、まだ整えていない。target は、足す先の札が決まっている時だけ入れる
+CREATE TABLE IF NOT EXISTS favor_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  mime TEXT,
+  data BLOB,
+  via TEXT NOT NULL,
+  target INTEGER,
+  sorted_at TEXT
+);
+-- 札。1つの頼み事に1枚。plain は、整えずに文のまま残した訳。remind_at は、印だけの札の中身を聞く時刻。redo は、次の回で整え直す印
+CREATE TABLE IF NOT EXISTS favors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  state TEXT NOT NULL DEFAULT 'open',
+  mark TEXT,
+  is_ask TEXT NOT NULL,
+  what TEXT NOT NULL,
+  due TEXT,
+  when_text TEXT NOT NULL DEFAULT '',
+  lack TEXT NOT NULL DEFAULT '[]',
+  say TEXT NOT NULL DEFAULT '',
+  plain TEXT,
+  like_task TEXT,
+  task_id TEXT,
+  remind_at TEXT,
+  redo INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_favors_state ON favors(state, updated_at);
+-- どの札が、どの物から出来たか。1通に頼み事が2つあれば、2枚の札から同じ物へつながる
+CREATE TABLE IF NOT EXISTS favor_links (
+  favor_id INTEGER NOT NULL,
+  item_id INTEGER NOT NULL,
+  PRIMARY KEY (favor_id, item_id)
+);
 -- クローン(#1261)の段2: AI の質問と報告への答えの下書き。lib/clone/drafts.ts と lib/clone/outcome.ts が使う。
 -- target_kind は question / report。target_id は、質問なら質問の番号、報告なら報告の時刻(tasks.reported_at)。
 -- ai は聞いた・報告した AI(作業用の子は受付の親)。draft は答えの中身(JSON)。

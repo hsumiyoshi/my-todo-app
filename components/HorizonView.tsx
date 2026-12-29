@@ -14,6 +14,7 @@ import { SuggestPanel } from "./SuggestView";
 import { type RunningPlan } from "./PlansStrip";
 import TriagePanel from "./TriagePanel";
 import NightBand from "./NightBand";
+import FavorLine from "./FavorLine";
 import WelcomeBack from "./WelcomeBack";
 import EveningCard, { eveningOn } from "./EveningCard";
 import { MapLink } from "./MapWindow";
@@ -295,6 +296,8 @@ export default function HorizonView() {
       <TodayGroup others={tasks} quiet={eveningOn(evening)} />
       {/* 夜の0時〜朝7時は、AI の報告と質問を朝まで預かる(#1748) */}
       <NightBand />
+      {/* 待っている頼み事(#1826)。無い時は出さない */}
+      <FavorLine />
       {/* おかえりのまとめ(#1122 の A)。12時間以上あけて開いた時だけ、1枚出す */}
       <WelcomeBack today={today} />
       {/* きのうの会話(#1215)。毎日思い出すための札。1度見た後は1行にたたむ */}

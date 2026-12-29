@@ -1,0 +1,681 @@
+/**
+ * #1826: 人から受けた頼み事を、少ない操作で秘書に渡す。
+ * 1通(文か写真)か「頼まれた」の印を受け、続けて渡された物をまとめて札にする。タスクになるのは、人間が押した時だけ。
+ * Claude API は偽のモデル(setFavorModelForTest)で受ける。本物には送らない
+ */
+import "./setup";
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
+import { sql } from "drizzle-orm";
+import { getDb } from "../lib/db";
+import { createTask, getTask, getTaskActivity, updateTask, ValidationError } from "../lib/tasks";
+import { listAttachments } from "../lib/attachments";
+import { scrubChatSecrets } from "../lib/chat/settings";
+import { favorMonthlyCap, recordUsage } from "../lib/chat/cost";
+import { CHAT_MODEL, type ModelCall, type ModelReply } from "../lib/chat/turn";
+import { setPushTransport } from "../lib/pushQueue";
+import type { PushPayload } from "../lib/push";
+import {
+  addItems,
+  addMark,
+  dropFavor,
+  favorBox,
+  favorCount,
+  favorIntake,
+  favorKey,
+  favorKeyMatches,
+  favorSpend,
+  favorToLikeTask,
+  favorToTask,
+  FAVOR_KEEP_DAYS,
+  FAVOR_TEXT_MAX,
+  itemPhoto,
+  mergeFavor,
+  openFavors,
+  purgeFavors,
+  redoFavor,
+  rotateFavorKey,
+  splitFavor,
+  waitingItems,
+} from "../lib/favor/store";
+import { FAVOR_SYSTEM, favorSkip, setFavorModelForTest } from "../lib/favor/sort";
+import { askMarks, busyUntil, favorHourly, favorTick, MAX_WAIT_MS, PAGE_WAIT_MS, QUIET_MS, sortedPush, startMs, STAY_MS, stayStream } from "../lib/favor/soon";
+import { POST as inPost } from "../app/api/favors/in/route";
+import { GET as boxGet, POST as boxPost } from "../app/api/favors/route";
+import { POST as oneT } from "../app/api/favors/[id]/route";
+import { GET as photoGet } from "../app/api/favors/photo/[id]/route";
+import { GET as setGet, POST as setPost } from "../app/api/favors/settings/route";
+import { GET as stayGet } from "../app/api/favors/stay/route";
+import { GET as countsGet } from "../app/api/counts/route";
+
+const NOW = new Date("2031-01-08T03:00:00Z"); // 日本時間 1/8(水) 12:00
+const at = (sec: number) => new Date(NOW.getTime() + sec * 1000);
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const USAGE = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+
+interface CardIn {
+  into?: number;
+  from: number[];
+  ask?: string;
+  what: string;
+  due?: string;
+  when?: string;
+  lack?: string[];
+  say?: string;
+  same?: number;
+}
+const reply = (cards: CardIn[] | null, stop = "tool_use"): ModelReply => ({
+  content: cards ? [{ type: "tool_use", id: "t1", name: "put_favors", input: { favors: cards.map((c) => ({ ask: "yes", when: "", lack: [], say: "", ...c })) } }] : [{ type: "text", text: "読みました", citations: null }],
+  stop_reason: stop,
+  model: CHAT_MODEL,
+  usage: USAGE,
+});
+type Sent = { model: string; tools: { name: string; strict: boolean }[]; system: { text: string }[]; messages: { content: { type: string; text?: string; source?: { media_type: string } }[] }[] };
+const said = (s: Sent) => s.messages[0].content.map((b) => b.text ?? `(${b.type})`).join("\n");
+/** 偽のモデル。呼ばれるたびに answers を順に返す。関数なら、送った物を見て返す */
+function fake(...answers: (ModelReply | ((s: Sent) => ModelReply) | Error)[]) {
+  const sent: Sent[] = [];
+  const call: ModelCall = async (params) => {
+    sent.push(params as unknown as Sent);
+    const a = answers[Math.min(sent.length - 1, answers.length - 1)];
+    if (a instanceof Error) throw a;
+    return typeof a === "function" ? a(params as unknown as Sent) : a;
+  };
+  setFavorModelForTest(call);
+  return sent;
+}
+let pushed: PushPayload[] = [];
+beforeEach(() => {
+  const db = getDb();
+  for (const t of ["favors", "favor_items", "favor_links", "chat_usage", "chat_settings", "push_log"]) db.run(sql.raw(`DELETE FROM ${t}`));
+  db.run(sql`DELETE FROM meta WHERE key LIKE 'favor%'`);
+  setFavorModelForTest(null);
+  pushed = [];
+  setPushTransport({ enabled: () => true, send: async (p) => (pushed.push(p), 1) });
+  delete process.env.FAVOR_MONTHLY_CAP_USD;
+  delete process.env.FLY_APP_NAME;
+});
+const tick = (d = NOW) => favorTick(() => d);
+const only = () => {
+  const list = openFavors();
+  assert.equal(list.length, 1, JSON.stringify(list.map((f) => f.what)));
+  return list[0];
+};
+const phone = (text: string, now = NOW) => addItems({ text, via: "phone" }, now)[0];
+
+// ---- 受ける ----
+
+test("待つ間: 続けて渡されると、最後の1通から数え直す。ただし、1通目から1分までで読み始める", () => {
+  assert.equal(startMs("phone", NOW.getTime()), null, "渡された物が無ければ動かない");
+  phone("電球が切れたみたい");
+  assert.equal(startMs("phone", NOW.getTime()), NOW.getTime() + QUIET_MS);
+  assert.equal(startMs("page", NOW.getTime()), NOW.getTime() + PAGE_WAIT_MS, "画面の前では短く待つ");
+  phone("2つお願い", at(10));
+  assert.equal(startMs("phone", at(10).getTime()), at(10).getTime() + QUIET_MS);
+  assert.equal(startMs("phone", at(55).getTime()), NOW.getTime() + MAX_WAIT_MS, "待ち続けない");
+  assert.equal(startMs("phone", at(300).getTime()), at(300).getTime(), "過ぎていれば、すぐ読む");
+});
+
+test("受ける物: 空・長すぎる文・知らない種類は断る。同じ物を続けて渡しても1つ", () => {
+  assert.throws(() => addItems({ text: "  ", via: "phone" }, NOW), ValidationError);
+  assert.throws(() => addItems({ text: "あ".repeat(FAVOR_TEXT_MAX + 1), via: "phone" }, NOW), /長すぎます/);
+  assert.throws(() => addMark("たのまれた", NOW), ValidationError);
+  assert.equal(addItems({ text: "牛乳を買ってきて", via: "phone" }, NOW).length, 1);
+  assert.equal(addItems({ text: "牛乳を買ってきて", via: "phone" }, at(60)).length, 0, "押し直し");
+  assert.equal(addItems({ text: "牛乳を買ってきて", via: "phone" }, at(3600)).length, 1, "1時間後は、別の1通");
+  assert.equal(addItems({ images: [{ data: PNG }], via: "phone" }, NOW).length, 1);
+  assert.equal(addItems({ images: [{ data: PNG }], via: "phone" }, at(5)).length, 0);
+});
+
+// ---- まとめる ----
+
+test("続けて渡した物: 1回で読み、同じ話は1枚に、別の用事は分ける。通知は1通", async () => {
+  const a = phone("電球が切れたみたい");
+  const b = phone("2つお願い", at(8));
+  const c = phone("土曜の歯医者、予約できる?", at(16));
+  const sent = fake(
+    reply([
+      { from: [a, b], what: "台所の電球を2つ買う", lack: ["どの部屋の電球か"], say: "どの部屋の?" },
+      { from: [c], what: "歯医者を予約する", due: "2031-01-11", when: "土曜" },
+    ])
+  );
+  await tick(at(30));
+  assert.equal(sent.length, 1, "3通でも、読むのは1回");
+  assert.equal(waitingItems().length, 0);
+  const list = openFavors();
+  assert.deepEqual(
+    list.map((f) => [f.what, f.items.map((i) => i.id), f.due, f.when, f.lack, f.say]),
+    [
+      ["歯医者を予約する", [c], "2031-01-11", "土曜", [], ""],
+      ["台所の電球を2つ買う", [a, b], null, "", ["どの部屋の電球か"], "どの部屋の?"],
+    ]
+  );
+  assert.equal(pushed.length, 1);
+  assert.match(pushed[0].title!, /頼み事が 2つ/);
+  assert.equal(pushed[0].tag, "favor");
+  // 渡した物と、今日の日付が伝わっている
+  const t = said(sent[0]);
+  assert.match(t, /今は 2031-01-08\(水\) 12:00/);
+  assert.match(t, /2031-01-11\(土\).*2031-01-21\(火\)\n/, "曜日を数え違えないよう、2週間の日付を渡す");
+  for (const w of ["電球が切れたみたい", "2つお願い", "歯医者"]) assert.ok(t.includes(w), w);
+  assert.equal(sent[0].model, CHAT_MODEL);
+  assert.deepEqual(sent[0].tools.map((x) => [x.name, x.strict]), [["put_favors", true]], "札を出す道具だけを渡す");
+  assert.equal(sent[0].system[0].text, FAVOR_SYSTEM);
+});
+
+test("後から来た続き: 前の札に足して書き直す。前の札の中身を、番号と一緒に渡す", async () => {
+  const a = phone("牛乳を買ってきて");
+  fake(reply([{ from: [a], what: "牛乳を買う" }]));
+  await tick();
+  const first = only();
+  const b = phone("やっぱり2本で", at(600));
+  const sent = fake(reply([{ into: first.id, from: [b], what: "牛乳を2本買う" }]));
+  await tick(at(620));
+  assert.match(said(sent[0]), new RegExp(`札 ${first.id}: 牛乳を買う`));
+  const f = only();
+  assert.equal(f.id, first.id);
+  assert.equal(f.what, "牛乳を2本買う");
+  assert.deepEqual(f.items.map((i) => i.text), ["牛乳を買ってきて", "やっぱり2本で"]);
+  assert.equal(pushed.length, 2);
+  assert.equal(pushed[1].url, `/favors?id=${f.id}`);
+});
+
+test("前の札の取り消し: 「ちがう」と読まれても、一覧に残す", async () => {
+  const a = phone("牛乳を買ってきて");
+  fake(reply([{ from: [a], what: "牛乳を買う" }]));
+  await tick();
+  const id = only().id;
+  const b = phone("さっきのは要らないや", at(600));
+  fake(reply([{ into: id, from: [b], ask: "no", what: "(取り消し)牛乳は要らない" }]));
+  await tick(at(620));
+  assert.equal(only().isAsk, "unsure");
+  assert.equal(favorCount(), 1);
+});
+
+test("1通に用事が2つ: 2枚の札から、同じ文へつながる。片方を消しても、もう片方の文は残る", async () => {
+  const a = phone("牛乳を買って、帰りに荷物も出してきて");
+  fake(reply([{ from: [a], what: "牛乳を買う" }, { from: [a], what: "荷物を出す" }]));
+  await tick();
+  const [x, y] = openFavors();
+  assert.deepEqual([x.items[0].id, y.items[0].id], [a, a]);
+  dropFavor(x.id);
+  assert.deepEqual(only().items.map((i) => i.id), [a]);
+  dropFavor(y.id);
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items`)!.n, 0, "最後の札を消すと、元の文も消える");
+});
+
+test("読み残し・知らない番号・片付いた札: 渡した物は、必ずどこかの札に残る", async () => {
+  const a = phone("荷物を出してきて");
+  const b = phone("あと、窓の件もよろしく", at(5));
+  fake(reply([{ from: [a, 9999], into: 777, what: "荷物を出す" }, { from: [8888], what: "幻の用事" }]));
+  await tick(at(20));
+  const list = openFavors();
+  assert.equal(list.length, 2);
+  const left = list.find((f) => f.items[0].id === b)!;
+  assert.equal(left.what, "あと、窓の件もよろしく");
+  assert.match(left.plain!, /文のまま/);
+  assert.equal(list.find((f) => f.items[0].id === a)!.what, "荷物を出す");
+});
+
+test("同じ回で、1つの前の札に2度は足さない(2度目は新しい札にし、中身を上書きしない)", async () => {
+  const a = phone("牛乳を買ってきて");
+  fake(reply([{ from: [a], what: "牛乳を買う" }]));
+  await tick();
+  const id = only().id;
+  const b = phone("2本で", at(100));
+  const c = phone("洗剤もお願い", at(105));
+  fake(reply([{ into: id, from: [b], what: "牛乳を2本買う" }, { into: id, from: [c], what: "洗剤を買う" }]));
+  await tick(at(130));
+  assert.deepEqual(openFavors().map((f) => f.what).sort(), ["洗剤を買う", "牛乳を2本買う"].sort());
+});
+
+test("読んでいる間に渡された物・足す先を消された物も、その回の続きで片付く", async () => {
+  const a = phone("牛乳を買ってきて");
+  let b = 0;
+  const sent = fake(
+    () => {
+      b = phone("卵も", at(20));
+      return reply([{ from: [a], what: "牛乳を買う" }]);
+    },
+    () => reply([{ from: [b], what: "卵を買う" }])
+  );
+  await tick(at(15));
+  assert.equal(sent.length, 2);
+  assert.equal(openFavors().length, 2);
+  const id = openFavors()[0].id;
+  addItems({ text: "3つ", via: "page", target: id }, at(60));
+  fake(() => {
+    dropFavor(id);
+    return reply([{ from: [1], what: "消した札" }]);
+  });
+  await tick(at(61));
+  assert.equal(waitingItems().length, 0);
+  assert.equal(openFavors().length, 1, "読んでいる間に消した札は、戻らない");
+});
+
+test("頼み事でない物: 数えず、7日で消す。通知で、そう伝える", async () => {
+  const a = phone("今日は寒いね");
+  fake(reply([{ from: [a], ask: "no", what: "寒いという話" }]));
+  await tick();
+  assert.equal(favorCount(), 0);
+  assert.match(pushed[0].title!, /見つかりませんでした/);
+  assert.equal(purgeFavors(new Date(NOW.getTime() + (FAVOR_KEEP_DAYS - 1) * 86_400_000)), 0);
+  assert.equal(purgeFavors(new Date(NOW.getTime() + (FAVOR_KEEP_DAYS + 1) * 86_400_000)), 1);
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items`)!.n, 0);
+  // 開いている頼み事は、古くても消さない
+  const b = phone("荷物を出してきて");
+  fake(reply([{ from: [b], what: "荷物を出す" }]));
+  await tick();
+  assert.equal(purgeFavors(new Date(NOW.getTime() + 90 * 86_400_000)), 0);
+});
+
+test("札の中身: 形の違う日付・長い文・多すぎる確認は、整えて残す。同じ用事のタスクは、開いている物だけ", async () => {
+  const open = createTask({ title: "台所の電球を替える" }, "human");
+  const done = createTask({ title: "玄関の電球を替える" }, "human");
+  updateTask(done.id, { status: "done" }, "human");
+  const a = phone("電球お願い");
+  const sent = fake(reply([{ from: [a], what: `電球を\n買う${"あ".repeat(100)}`, due: "2031-02-30", lack: ["1", "2", "3", "4"], say: "い".repeat(200), same: open.seq! }]));
+  await tick();
+  let f = only();
+  assert.equal(f.due, null);
+  assert.equal(f.lack.length, 3);
+  assert.ok(f.what.length <= 61 && f.what.startsWith("電球を 買う") && f.what.endsWith("…"), f.what);
+  assert.ok(f.say.length <= 101);
+  assert.equal(f.like?.id, open.id);
+  assert.ok(said(sent[0]).includes(`#${open.seq} 台所の電球を替える`));
+  assert.ok(!said(sent[0]).includes("玄関の電球"), "終わったタスクは渡さない");
+  updateTask(open.id, { status: "done" }, "human");
+  f = only();
+  assert.equal(f.like, null, "終わったら、足す先に出さない");
+  assert.throws(() => favorToLikeTask(f.id), /もう開いていません/);
+});
+
+// ---- Claude に頼めない時 ----
+
+test("鍵が無い・上限・断り・失敗: 文のまま札に残し、訳を書く。渡した物は消えない", async () => {
+  phone("牛乳を買ってきて");
+  await tick();
+  assert.match(only().plain!, /鍵がまだ無い/);
+  assert.equal(only().what, "牛乳を買ってきて");
+  assert.equal(pushed.length, 1);
+
+  const cases: [Parameters<typeof fake>[0], RegExp, number][] = [
+    [reply(null, "refusal"), /読みませんでした/, 1],
+    [reply(null, "end_turn"), /うまく整えられなかった/, 2],
+    [reply([{ from: [1], what: "途中" }], "max_tokens"), /うまく整えられなかった/, 2],
+    [new Error("boom"), /文のまま残しました/, 1],
+  ];
+  for (const [answer, why, calls] of cases) {
+    dropFavor(only().id);
+    phone("牛乳を買ってきて");
+    const sent = fake(answer);
+    await tick();
+    assert.match(only().plain!, why);
+    assert.equal(sent.length, calls);
+  }
+});
+
+test("費用: 頼み事だけの上限(5ドル)で止め、文のまま残す。近づいた時と届いた時に、月に1回ずつ知らせる", async () => {
+  assert.equal(favorMonthlyCap(), 5);
+  const spend = (usd: number) => recordUsage({ at: NOW.toISOString(), conversationId: null, model: CHAT_MODEL, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, usd, source: "favor" });
+  const go = async (n: number) => {
+    const id = phone(`用事${n}`, at(n * 700));
+    const sent = fake(reply([{ from: [id], what: `用事${n}をする` }]));
+    await tick(at(n * 700));
+    return sent.length;
+  };
+  // ほかの使い道の費用は、頼み事の上限に数えない
+  recordUsage({ at: NOW.toISOString(), conversationId: null, model: CHAT_MODEL, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, usd: 30, source: "chat" });
+  assert.equal(await go(1), 1);
+  assert.ok(Math.abs(favorSpend(NOW).usd - 0.014) < 1e-9, "使った分を書く");
+  assert.equal(favorSpend(NOW).near, false);
+  spend(4);
+  pushed = [];
+  assert.equal(await go(2), 1);
+  assert.deepEqual(pushed.map((p) => p.tag), ["favor", "favor-spend"]);
+  assert.match(pushed[1].title!, /4\.0ドル/);
+  pushed = [];
+  await go(3);
+  assert.deepEqual(pushed.map((p) => p.tag), ["favor"], "同じ知らせは、月に1回");
+  spend(0.9);
+  pushed = [];
+  assert.equal(await go(4), 0, "上限に届いたら、呼ばない");
+  assert.match(favorSkip(NOW)!, /5ドル/);
+  assert.match(openFavors().find((f) => f.what === "用事4")!.plain!, /上限/);
+  assert.match(pushed[1].title!, /届きました/);
+  process.env.FAVOR_MONTHLY_CAP_USD = "10";
+  assert.equal(await go(5), 1, "上限を上げると、また動く");
+});
+
+test("秘密らしき物: パスワードの入った1通は Claude に送らず、文のまま残す。ほかの1通は読む", async () => {
+  phone("パスワードは hogehoge99 だよ、入っておいて");
+  const b = phone("牛乳を買ってきて", at(5));
+  const sent = fake(reply([{ from: [b], what: "牛乳を買う" }]));
+  await tick(at(20));
+  assert.ok(!said(sent[0]).includes("hogehoge99"));
+  const list = openFavors();
+  assert.match(list.find((f) => f.what.startsWith("パスワード"))!.plain!, /送らず/);
+  // 後の1通を読む時も、前の札としては見せない
+  const c = phone("卵も", at(100));
+  const again = fake(reply([{ from: [c], what: "卵を買う" }]));
+  await tick(at(120));
+  assert.ok(!said(again[0]).includes("hogehoge99"));
+  // 秘書が写そうとしても、札には残さない
+  const d = phone("例の件よろしく", at(900));
+  fake(reply([{ from: [d], what: "例の件をする", lack: ["暗証番号は 1234 でよいか"], say: "口座番号 1234567 だね" }]));
+  await tick(at(920));
+  const f = openFavors().find((x) => x.what === "例の件をする")!;
+  assert.deepEqual([f.lack, f.say], [[], ""]);
+});
+
+// ---- 印 ----
+
+test("「頼まれた」の印: すぐ札になり、10分後に中身を聞く。来た中身は、その札に入る", async () => {
+  const id = addMark("買う", NOW);
+  assert.equal(only().mark, "買う");
+  assert.equal(favorCount(), 1);
+  assert.equal(await askMarks(at(9 * 60)), 0, "10分までは聞かない");
+  assert.equal(await askMarks(at(10 * 60)), 1);
+  assert.match(pushed[0].title!, /中身は/);
+  assert.match(pushed[0].body!, /12:00 に「買う」/);
+  assert.equal(pushed[0].url, `/favors?id=${id}`);
+  assert.equal(await askMarks(at(3600)), 0, "聞くのは1回だけ");
+  const a = phone("電球を2つね", at(700));
+  const sent = fake(reply([{ into: id, from: [a], what: "電球を2つ買う" }]));
+  await tick(at(720));
+  assert.match(said(sent[0]), new RegExp(`札 ${id}: .*「買う」とだけ残した印`));
+  assert.deepEqual([only().id, only().what, only().mark], [id, "電球を2つ買う", "買う"]);
+});
+
+test("印の中身が先に届いたら、もう聞かない。夜の間に当たる時は、朝に聞く", async () => {
+  const id = addMark("連絡する", NOW);
+  const a = phone("山田さんに電話して", at(60));
+  fake(reply([{ into: id, from: [a], what: "山田さんに電話する" }]));
+  await tick(at(80));
+  pushed = [];
+  assert.equal(await askMarks(at(3600)), 0);
+  delete process.env.NIGHT_HOLD;
+  try {
+    addMark("買う", new Date(2031, 0, 8, 23, 55));
+    assert.equal(await askMarks(new Date(2031, 0, 9, 6, 59)), 0);
+    assert.equal(await askMarks(new Date(2031, 0, 9, 7, 0)), 1, "朝7時に聞く");
+  } finally {
+    process.env.NIGHT_HOLD = "off";
+  }
+});
+
+test("一言足す: 決まった札に入れて、1枚だけを読み直す。画面から足した時は、通知しない", async () => {
+  const id = addMark("あとで思い出す", NOW);
+  addItems({ text: "回覧板を隣に渡す", via: "page", target: id }, at(60));
+  const sent = fake(reply([{ from: [1], ask: "no", what: "回覧板を隣に渡す" }]));
+  await tick(at(62));
+  assert.match(said(sent[0]), /全部で1つの頼み事/);
+  assert.match(said(sent[0]), /あとで思い出す/);
+  const f = only();
+  assert.deepEqual([f.id, f.what, f.isAsk, f.items.length], [id, "回覧板を隣に渡す", "unsure", 1]);
+  assert.equal(pushed.length, 0);
+  // Claude に頼めない時も、足した文は札に残る
+  setFavorModelForTest(null);
+  addItems({ text: "木曜までに", via: "page", target: id }, at(700));
+  await tick(at(702));
+  assert.equal(only().what, "回覧板を隣に渡す", "前に整えた題名は残す");
+  assert.deepEqual(only().items.map((i) => i.text), ["回覧板を隣に渡す", "木曜までに"]);
+  assert.match(only().plain!, /鍵/);
+  // 印だけの札に足した時は、足した文を題名にする
+  dropFavor(id);
+  const m = addMark("買う", at(800));
+  addItems({ text: "電球を2つ", via: "page", target: m }, at(810));
+  await tick(at(812));
+  assert.equal(only().what, "電球を2つ");
+  assert.throws(() => addItems({ text: "x", via: "page", target: 999_999 }, NOW), /片付いて/);
+});
+
+// ---- 人間の直し ----
+
+test("分ける・まとめる・整え直す: 元の文ごとに動かし、動いた札を読み直す", async () => {
+  const a = phone("牛乳を買ってきて");
+  const b = phone("荷物も出してきて", at(5));
+  fake(reply([{ from: [a, b], what: "牛乳と荷物" }]));
+  await tick(at(20));
+  const id = only().id;
+  assert.throws(() => splitFavor(id, 9999), ValidationError);
+  splitFavor(id, b, at(30));
+  assert.equal(favorBox(at(30)).waiting, 2, "分けた2枚を読み直す");
+  const byText = (s: Sent) => (said(s).includes("荷物") ? reply([{ from: [b], what: "荷物を出す" }]) : reply([{ from: [a], what: "牛乳を買う" }]));
+  let sent = fake(byText);
+  await tick(at(31));
+  assert.equal(sent.length, 2);
+  assert.deepEqual(openFavors().map((f) => [f.what, f.items.length]).sort(), [["牛乳を買う", 1], ["荷物を出す", 1]].sort());
+  assert.throws(() => splitFavor(id, a, at(32)), /分けられる物/);
+  const other = openFavors().find((f) => f.id !== id)!;
+  assert.throws(() => mergeFavor(id, id), /同じ/);
+  mergeFavor(other.id, id);
+  sent = fake(reply([{ from: [a, b], what: "牛乳を買い、荷物を出す" }]));
+  await tick(at(40));
+  assert.equal(sent.length, 1);
+  assert.deepEqual([only().id, only().items.length, only().what], [id, 2, "牛乳を買い、荷物を出す"]);
+  redoFavor(id);
+  sent = fake(reply([{ from: [a, b], what: "整え直した" }]));
+  await tick(at(50));
+  assert.equal(only().what, "整え直した");
+  await tick(at(60));
+  assert.equal(sent.length, 1, "整え直しは1回だけ");
+  assert.equal(favorBox(at(60)).waiting, 0);
+});
+
+test("タスクにする: 期日・確認・返す一言・元の文・写真を写し、こちらの元の文と写真は消す", async () => {
+  const a = phone("土曜までに電球お願い\nこれと同じの");
+  const [p] = addItems({ images: [{ data: PNG }], via: "phone" }, at(5));
+  const sent = fake(reply([{ from: [a, p], what: "電球を買う", due: "2031-01-11", when: "土曜まで", lack: ["何個か"], say: "何個いる?" }]));
+  await tick(at(20));
+  assert.ok(sent[0].messages[0].content.some((b) => b.type === "image" && b.source?.media_type === "image/png"), "写真も見せる");
+  const f = only();
+  const task = favorToTask(f.id, at(30));
+  const saved = getTask(task.id)!;
+  assert.deepEqual([saved.title, saved.dueDate, saved.createdBy, saved.assigneeType], ["電球を買う", "2031-01-11", "human", "human"]);
+  for (const w of ["> 土曜までに電球お願い\n> これと同じの", "- 何個か", "> 何個いる?", "元の写真: 1枚"]) assert.ok(saved.description!.includes(w), w);
+  assert.equal(listAttachments(task.id).length, 1);
+  assert.equal(itemPhoto(p), null);
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM favor_items`)!.n, 0);
+  assert.equal(favorCount(), 0);
+  const box = favorBox(at(40));
+  assert.deepEqual(box.favors.map((x) => [x.state, x.task?.id]), [["tasked", task.id]]);
+  assert.throws(() => favorToTask(f.id), /片付いて/, "2回押しても、2つ作らない");
+  assert.equal(purgeFavors(new Date(NOW.getTime() + 8 * 86_400_000)), 1);
+});
+
+test("似たタスクに足す: 新しいタスクを作らず、元の文をコメントに写す", async () => {
+  const like = createTask({ title: "台所の電球を替える" }, "human");
+  const a = phone("電球、2つだって");
+  fake(reply([{ from: [a], what: "電球を2つにする", same: like.seq! }]));
+  await tick();
+  const before = getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM tasks`)!.n;
+  favorToLikeTask(only().id, at(30));
+  assert.equal(getDb().get<{ n: number }>(sql`SELECT count(*) AS n FROM tasks`)!.n, before);
+  const c = getTaskActivity(like.id).find((x) => x.action === "comment")!;
+  assert.match(JSON.stringify(c.detail), /電球、2つだって/);
+  assert.equal(favorCount(), 0);
+});
+
+// ---- 口 ----
+
+const B = "http://localhost";
+const send = (body: BodyInit, headers: Record<string, string> = {}, key = favorKey()) =>
+  inPost(new NextRequest(`${B}/api/favors/in`, { method: "POST", headers: { "x-favor-key": key, ...headers }, body, duplex: "half" } as never));
+
+test("受け口: 鍵が要る。断った訳は、通知に出せる文で返し、画面でも見える", async () => {
+  const key = favorKey();
+  assert.equal(favorKey(), key);
+  assert.ok(key.length >= 30);
+  assert.ok(!favorKeyMatches("") && !favorKeyMatches(null) && !favorKeyMatches("x") && favorKeyMatches(key));
+  const ng = await send("牛乳", {}, "bad");
+  assert.equal(ng.status, 401);
+  assert.match(await ng.text(), /渡せませんでした: 鍵が違います/);
+  assert.match(favorIntake().lastRefused!.reason, /鍵/);
+  assert.equal(waitingItems().length, 0);
+  assert.ok(!favorKeyMatches(null));
+  const ok = await send("牛乳を買ってきて");
+  assert.equal(ok.status, 200);
+  assert.equal(await ok.text(), "渡しました");
+  assert.match(ok.headers.get("content-type")!, /text\/plain/);
+  assert.ok(favorIntake().lastOk);
+  assert.equal(await (await send("牛乳を買ってきて")).text(), "同じ物を、もう受け取っています");
+  const bearer = await inPost(new NextRequest(`${B}/api/favors/in`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: "卵も" }));
+  assert.equal(bearer.status, 200);
+  const next = rotateFavorKey();
+  assert.notEqual(next, key);
+  assert.equal((await send("前の鍵", {}, key)).status, 401);
+});
+
+test("受け口: 文・写真・JSON・フォームのどれでも受け、中身で見分ける。読めない物は断る", async () => {
+  await send(PNG, { "content-type": "text/plain" });
+  await send(Buffer.from("本文で送った文"), { "content-type": "application/octet-stream" });
+  await send(JSON.stringify({ text: "JSON の文" }), { "content-type": "application/json" });
+  const form = new FormData();
+  form.set("any", "欄の文");
+  form.set("file", new Blob([new Uint8Array(PNG), "x"]), "a.bin");
+  await send(form);
+  await send(new URLSearchParams({ text: "フォームの文" }));
+  const items = waitingItems();
+  assert.deepEqual(items.map((i) => i.text || i.mime), ["image/png", "本文で送った文", "JSON の文", "欄の文", "image/png", "フォームの文"]);
+  assert.ok(items.every((i) => i.via === "phone"));
+  for (const [body, type, why] of [
+    [Buffer.from([0xff, 0xfe, 0x00, 0xd8]), "text/plain", /JPEG/],
+    ["{\\rtf1 abc}", "text/plain", /書式の付いた/],
+    ["{壊れた", "application/json", /JSON/],
+    ["{}", "application/json", /ありません/],
+    ["", "text/plain", /ありません/],
+    [JSON.stringify({ mark: "なにか" }), "application/json", /種類/],
+  ] as [BodyInit, string, RegExp][]) {
+    const r = await send(body, { "content-type": type });
+    assert.equal(r.status, 400, String(why));
+    assert.match(await r.text(), why);
+  }
+  assert.equal((await send("x", { "content-length": "99999999" })).status, 413);
+  const mark = await send(JSON.stringify({ mark: "買う" }), { "content-type": "application/json" });
+  assert.match(await mark.text(), /10分ほど後/);
+  assert.equal(openFavors()[0].mark, "買う");
+});
+
+test("受け口: fly の上では、平文の送りを断る", async () => {
+  process.env.FLY_APP_NAME = "x";
+  assert.equal((await send("牛乳")).status, 403);
+  assert.equal(waitingItems().length, 0);
+});
+
+const human = (url: string, init: { method?: string; body?: unknown } = {}) =>
+  new NextRequest(`${B}${url}`, { method: init.method ?? "GET", headers: { "content-type": "application/json" }, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) } as never);
+const p = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
+/** この中だけ、AI の鍵で呼んだ事にする */
+async function asAi<T>(f: (h: Record<string, string>) => Promise<T>): Promise<T> {
+  process.env.API_TOKEN = "k-test";
+  try {
+    return await f({ authorization: "Bearer k-test", "x-actor-id": "claude-code:someone" });
+  } finally {
+    delete process.env.API_TOKEN;
+  }
+}
+
+test("読む・動かす口は、人間の画面だけ。AI の鍵では断り、件数も渡さない", async () => {
+  phone("牛乳を買ってきて");
+  await tick();
+  const id = only().id;
+  await asAi(async (headers) => {
+    const req = (url: string, method = "GET") => new NextRequest(`${B}${url}`, { method, headers, ...(method === "POST" ? { body: "{}" } : {}) });
+    const all = [
+      boxGet(req("/api/favors")),
+      boxPost(req("/api/favors", "POST")),
+      oneT(req(`/api/favors/${id}`, "POST"), p(id)),
+      photoGet(req("/api/favors/photo/1"), p(1)),
+      setGet(req("/api/favors/settings")),
+      setPost(req("/api/favors/settings", "POST")),
+    ];
+    for (const r of await Promise.all(all)) assert.equal(r.status, 403);
+    assert.equal((await (await countsGet(req("/api/counts"))).json()).favors, undefined);
+  });
+  assert.equal(openFavors().length, 1);
+  assert.equal((await (await countsGet(human("/api/counts"))).json()).favors, 1);
+});
+
+test("画面の口: 渡す・印・足す・片付けるを、1つずつ返す", async () => {
+  const post = async (body: unknown) => boxPost(human("/api/favors", { method: "POST", body }));
+  const act = async (id: number, body: unknown) => oneT(human(`/api/favors/${id}`, { method: "POST", body }), p(id));
+  assert.equal((await post({ text: "" })).status, 400);
+  assert.equal((await post({ mark: "買う" })).status, 200);
+  const m = only().id;
+  assert.equal((await post({ text: "電球を2つ", target: m })).status, 200);
+  assert.equal((await post({ text: "x", target: "abc" })).status, 400);
+  const form = new FormData();
+  form.set("text", "写真のとおり");
+  form.append("images", new Blob([new Uint8Array(PNG)]), "a.png");
+  const r = await boxPost(new NextRequest(`${B}/api/favors`, { method: "POST", body: form }));
+  assert.equal(((await r.json()) as { waiting: number }).waiting, 3);
+  await tick(new Date());
+  assert.equal(pushed.length, 0, "画面から渡した物は、通知しない");
+  const list = openFavors();
+  const photo = list.flatMap((f) => f.items).find((i) => i.photo)!;
+  const img = await photoGet(human(`/api/favors/photo/${photo.id}`), p(photo.id));
+  assert.deepEqual([img.status, img.headers.get("content-type"), img.headers.get("x-content-type-options")], [200, "image/png", "nosniff"]);
+  assert.equal((await photoGet(human("/x"), p("zz"))).status, 404);
+  assert.equal((await act(m, { action: "nazo" })).status, 400);
+  assert.equal((await act(m, { action: "redo" })).status, 200);
+  const made = (await (await act(m, { action: "task" })).json()) as { task: { id: string }; favors: unknown[] };
+  assert.equal(getTask(made.task.id)!.title, "電球を2つ");
+  for (const f of openFavors()) assert.equal((await act(f.id, { action: "drop" })).status, 200);
+  assert.equal(favorCount(), 0);
+  const s = (await (await setGet(human("/api/favors/settings"))).json()) as { key: string };
+  assert.equal(s.key, favorKey());
+  await setPost(human("/api/favors/settings", { method: "POST" }));
+  assert.notEqual(favorKey(), s.key);
+});
+
+// ---- 起きておく・毎時・控え ----
+
+test("起きておく: 用がある間だけ流し、済むと閉じる。鍵が無いと断る", async () => {
+  assert.equal(busyUntil(Date.now()), false);
+  const read = async () => {
+    const reader = stayStream(5).getReader();
+    let n = 0;
+    while (!(await reader.read()).done) {
+      n++;
+      if (n === 3) getDb().run(sql`DELETE FROM favors`);
+    }
+    return n;
+  };
+  assert.equal(await read(), 0);
+  addMark("買う", new Date());
+  assert.equal(busyUntil(Date.now()), true);
+  assert.equal(busyUntil(Date.now() - STAY_MS), false, "まだ先の印では、起きておかない");
+  assert.equal(await read(), 3);
+  addMark("買う", new Date());
+  assert.equal(await new Response(stayStream(5, Date.now() - STAY_MS - 1)).text(), "", "長くても15分");
+  assert.equal((await stayGet(new NextRequest(`${B}/api/favors/stay`))).status, 401);
+});
+
+test("毎時の処理: 眠っていた間の物を整え、印の中身を聞き、古い物を消す", async () => {
+  addMark("買う", NOW);
+  phone("荷物を出してきて", at(100));
+  await favorHourly(at(3600));
+  assert.equal(waitingItems().length, 0);
+  assert.deepEqual(pushed.map((x) => x.tag).sort(), ["favor", `favor-mark-${openFavors().find((f) => f.mark)!.id}`].sort());
+});
+
+test("控え: 送るだけの鍵は、控えの写しに残さない", () => {
+  const key = favorKey();
+  const file = path.join(path.dirname(process.env.DATABASE_PATH!), "copy.db");
+  getDb().run(sql.raw(`VACUUM INTO '${file}'`));
+  assert.ok(fs.readFileSync(file).includes(key), "写した直後は入っている");
+  scrubChatSecrets(file);
+  assert.ok(!fs.readFileSync(file).includes(key));
+});
+
+test("通知の文: 1つなら中身を、いくつかなら数を出す", () => {
+  const base = { id: 3, state: "open" as const, mark: null, isAsk: "yes" as const, what: "牛乳を買う", due: null, when: "", lack: [], say: "", plain: null, like: null, task: null, createdAt: "", updatedAt: "", items: [] };
+  assert.deepEqual(sortedPush([base]), { title: "牛乳を買う", body: "いつまで: 書いていません", url: "/favors?id=3", tag: "favor" });
+  assert.equal(sortedPush([{ ...base, when: "土曜まで", lack: ["何本か", "銘柄"] }]).body, "いつまで: 土曜まで\n確認する事: 何本か");
+  assert.equal(sortedPush([{ ...base, plain: "文のまま残しました" }]).body, "文のまま残しました");
+  assert.equal(sortedPush([base, { ...base, id: 4, isAsk: "no" }]).title, "牛乳を買う");
+});
