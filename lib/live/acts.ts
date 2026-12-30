@@ -1,5 +1,6 @@
 /**
- * 声で決めてよい物(#1825。人間が決めた): 今日やるの印・自分用のメモ・やる時刻。どれも、秘書の窓の「戻す」1回で前の形に戻せる。
+ * 声で決めてよい物(#1825。人間が決めた): 今日やるの印・自分用のメモ・やる日と時刻。どれも、秘書の窓の「戻す」1回で前の形に戻せる。
+ * AI の担当のタスクも同じ(#1846。人間が決めた)。AI は予定日まで始めないので、始める日が変わる事を声でも言う。
  * 新しいタスクは、秘書の窓に札(案)を出すだけ。完了・担当・AI への頼みは、声では決めない。
  *
  * 人間の声で決めた事なので、人間の操作として書く(札を押した時と同じ)。書くのは話し相手の AI なので、
@@ -12,6 +13,7 @@ import { getDb } from "../db";
 import { addMemo, deleteTask, getTask, getTaskActivity, listTasks, type Task, updateTask, ValidationError } from "../tasks";
 import { putBackToday, setToday, type TodayWas } from "../todayMark";
 import { isTodayOn, todayKey } from "../todayMarkRules";
+import { isWaitingOn } from "../place";
 import type { AppChangeKind } from "./changes";
 import { MEMO_MAX, SAID_MAX } from "./rules";
 import { type TalkRow, talkFor } from "./talks";
@@ -33,11 +35,11 @@ interface TimeWas {
   timeBlockEnd: string;
   estimateMin: number;
 }
-/** 戻す時に使う前の値。mark が null なら、旗は無かった。time の put は、声で置いた形(その後に人間が変えていたら、戻さない) */
+/** 戻す時に使う前の値。mark が null なら、旗は無かった。time の put は、声で置いた形(その後に人間が変えていたら、戻さない)。doing は、日を先にして解けた「作業中」と、作業していた AI */
 type Undo =
   | { mark: TodayWas | null }
   | { memo: number }
-  | { was: TimeWas; put: TimeWas }
+  | { was: TimeWas; put: TimeWas; doing?: { by: string | null; at: string | null } }
   /** ふつうの道具で変えた物(lib/live/changes.ts)。変えた欄の前と後・足した物・戻せない物(消した) */
   | { change: { before: Record<string, unknown>; after: Record<string, unknown> } }
   | { add: true }
@@ -139,17 +141,40 @@ function apply(task: Task, what: Exclude<LiveWhat, "card">, text: string, now: D
     const row = getDb().get<{ id: number }>(sql`SELECT max(id) AS id FROM activity_log WHERE task_id = ${task.id} AND action = 'memo'`)!;
     return { text: `${name}にメモを足しました: ${text}`, undo: { memo: row.id } };
   }
-  if (task.assigneeType === "ai") throw new ValidationError("AI の担当のタスクの時刻は、声では変えられません");
-  if (["done", "archived"].includes(task.status)) throw new ValidationError("済んだタスクには、時刻を付けられません");
-  const m = /^(\d{4}-\d{2}-\d{2})\s+(\S.*)$/.exec(text);
-  if (!m) throw new ValidationError("time は、text に「2026-01-05 15:00」か「2026-01-05 15:00-16:00」の形で書いてください");
-  const b = slotBlock(m[1], parseSlot(m[2]), hasEstimate(task) ? task.estimateMin : null);
-  if (task.timeBlockStart === b.start && (task.timeBlockEnd ?? null) === b.end) return null;
+  if (["done", "archived"].includes(task.status)) throw new ValidationError("済んだタスクの日と時刻は、変えられません");
+  const m = /^(\d{4}-\d{2}-\d{2})(?:\s+(\S.*))?$/.exec(text);
+  if (!m) throw new ValidationError("time は、text に日だけの「2027-01-05」か、時刻も付けた「2027-01-05 15:00」「2027-01-05 15:00-16:00」の形で書いてください");
+  const [, date, slot] = m;
+  // 年の替わり目に「1月4日」と言われた時の、年の取り違えを止める
+  if (date < todayKey(now)) throw new ValidationError(`${date} は、もう過ぎた日です。年と日を確かめてください`);
+  const b = slot ? slotBlock(date, parseSlot(slot), hasEstimate(task) ? task.estimateMin : null) : null;
+  if (b ? task.timeBlockStart === b.start && (task.timeBlockEnd ?? null) === b.end : task.scheduledDate === date) return null;
   const was = timeOf(task);
-  const next = updateTask(task.id, { scheduledDate: m[1], timeBlockStart: b.start, timeBlockEnd: b.end ?? "" }, "human")!;
+  // 日だけの時は、前の時刻を新しい日へ移す(アプリが揃える)
+  const next = updateTask(task.id, { scheduledDate: date, ...(b ? { timeBlockStart: b.start, timeBlockEnd: b.end ?? "" } : {}) }, "human")!;
   const put = timeOf(next);
+  const stopped = task.status === "doing" && next.status !== "doing";
   const moved = put.dueDate !== was.dueDate ? `。締切も${Number(put.dueDate.slice(5, 7))}月${Number(put.dueDate.slice(8))}日に動きました` : "";
-  return { text: `${name}を ${blockText(b.start, b.end)} にやる事にしました${moved}`, undo: { was, put } };
+  const when = next.timeBlockStart ? `を ${blockText(next.timeBlockStart, next.timeBlockEnd)} にやる事にしました` : `の予定日を ${Number(date.slice(5, 7))}/${Number(date.slice(8))} にしました`;
+  return {
+    text: `${name}${when}${moved}${aiStart(next, stopped, now)}`,
+    undo: { was, put, ...(stopped ? { doing: { by: task.claimedBy, at: task.claimedAt } } : {}) },
+  };
+}
+
+/** AI の担当の物を先の日にした時に添える文。報告待ち・判断待ち・他者待ちは、始める日が変わらないので添えない */
+function aiStart(t: Task, stopped: boolean, now: Date): string {
+  if (t.assigneeType !== "ai" || !["todo", "backlog"].includes(t.status) || isWaitingOn(t) || t.scheduledDate! <= todayKey(now)) return "";
+  return stopped ? "。AI は作業を止めて、その日から続けます" : "。AI が始めるのは、その日からです";
+}
+
+/** 声で動かした日と時刻を、前の形に戻す。日を先にして解けた「作業中」も戻す(その後に誰かが動かしていたら、日だけを戻す) */
+function putBackTime(task: Task, { was, put, doing }: { was: TimeWas; put: TimeWas; doing?: { by: string | null; at: string | null } }) {
+  if (JSON.stringify(timeOf(task)) !== JSON.stringify(put)) throw new ValidationError("この後に、日か時刻が変わっています。タスクを開いて直してください");
+  const resume = !!doing && task.status === "todo" && !task.claimedBy;
+  // 作業中の物は、状態も一緒に送る(日だけを先の日へ戻すと、また作業中が解ける)
+  updateTask(task.id, { ...was, ...(resume || task.status === "doing" ? { status: "doing" } : {}) }, "human", resume ? { reason: "undo" } : {});
+  if (resume && doing.by) getDb().run(sql`UPDATE tasks SET claimed_by = ${doing.by}, claimed_at = ${doing.at} WHERE id = ${task.id}`);
 }
 
 /** ふつうの道具で変えた欄を、前の値に戻す。その後に変わっていたら、上書きしないで断る */
@@ -190,10 +215,8 @@ export function undoAct(id: unknown, now = new Date()): LiveAct {
       else setToday(row.task_id, false, "human", now);
     }
     else if ("memo" in undo) db.run(sql`DELETE FROM activity_log WHERE id = ${undo.memo} AND task_id = ${row.task_id} AND action = 'memo'`);
-    else if ("was" in undo) {
-      if (JSON.stringify(timeOf(task)) !== JSON.stringify(undo.put)) throw new ValidationError("この後に、日か時刻が変わっています。タスクを開いて直してください");
-      updateTask(row.task_id, undo.was, "human");
-    } else if ("change" in undo) putBack(task, undo.change);
+    else if ("was" in undo) putBackTime(task, undo);
+    else if ("change" in undo) putBack(task, undo.change);
     else dropAdded(task);
     db.run(sql`UPDATE live_acts SET undone_at = ${now.toISOString()} WHERE id = ${id as number}`);
     return view({ ...row, undone_at: now.toISOString() });

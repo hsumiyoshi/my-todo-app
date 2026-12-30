@@ -58,6 +58,14 @@ const talk = start.talk;
 check("今日やるに入れる", /今日やるに入れました/.test(await tool("live_do", { talk, what: "today_on", seq: shelf.seq, said: "棚のねじは今日やっちゃう" })));
 check("メモを足す", /メモを足しました/.test(await tool("live_do", { talk, what: "memo", seq: seeds.seq, text: "日当たりの悪い所でも育つ物にする", said: "日陰でも育つのがいいってメモしといて" })));
 check("やる時刻を付ける", /にやる事にしました/.test(await tool("live_do", { talk, what: "time", seq: seeds.seq, text: `${day(1)} 10:00-10:30`, said: "明日の10時から30分" })));
+// AI の担当で、報告が済んで人間を待つ物(#1846)
+const reply = await make({ title: "LV1825 庭師に返事を書く", assigneeType: "ai", assigneeId: "claude-code:e2e", scheduledDate: day(0) });
+await rpc("tools/call", { name: "claim_task", arguments: { task_id: reply.id } }, "claude-code:e2e");
+await rpc("tools/call", { name: "complete_task", arguments: { id: reply.id, report: "**何の話か**: 庭師への返事の文を書きました。\n\nあなたの分は、ありません", purpose: "庭の手入れを頼むため" } }, "claude-code:e2e");
+check("AI の担当の物も、日だけで変えられる", /の予定日を \d+\/\d+ にしました。秘書/.test(await tool("live_do", { talk, what: "time", seq: reply.seq, text: day(5), said: "これは5日後でいいや" })));
+const sent = (await req("GET", `/api/tasks/${reply.id}`)).json.task;
+check("予定日だけが動き、報告は残る", sent.scheduledDate === day(5) && sent.status === "doing" && !!sent.reportedAt, JSON.stringify([sent.scheduledDate, sent.status, sent.reportedAt]));
+check("過ぎた日は断る", /過ぎた日/.test(await tool("live_do", { talk, what: "time", seq: reply.seq, text: day(-360), said: "5日後" })));
 check("新しいタスクは案で出す", /案として出しました/.test(await tool("live_do", { talk, what: "card", text: "LV1825 植木鉢を洗う", said: "そういえば植木鉢も洗わないと" })));
 check("違う印は断る", /^Error: talk/.test(await tool("live_do", { talk: "t0", what: "today_on", seq: shelf.seq, said: "はい" })));
 check(
@@ -95,11 +103,11 @@ const m = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor:
 const card = m.p.locator(".talk-card", { hasText: "決まった事" });
 const text = await card.innerText();
 check("カードに、決まった事・思いつき・次の一歩が出る", ["決まった事", "種は、日陰でも育つ物にする", "思いつき", "入口に花台を置く", "次の一歩", "候補を3つ見る"].every((s) => text.includes(s)));
-check("カードに、声で変えた物が3つと、言った言葉が出る", (await card.locator(".talk-card-acts li").count()) === 3 && text.includes("「棚のねじは今日やっちゃう」"));
+check("カードに、声で変えた物が4つと、言った言葉が出る", (await card.locator(".talk-card-acts li").count()) === 4 && text.includes("「棚のねじは今日やっちゃう」"));
 check("新しいタスクの案が、札で出る", await m.p.locator(".ai-chat-card:not(.talk-card)", { hasText: "植木鉢を洗う" }).getByRole("button", { name: "タスクにする" }).isVisible());
 check("スマホで横にはみ出さない", await m.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".talk-card, .talk-card *")].every((e) => e.getBoundingClientRect().right <= innerWidth)));
 const heights = await card.getByRole("button", { name: "戻す" }).evaluateAll((l) => l.map((b) => b.getBoundingClientRect().height));
-check("「戻す」は、指で押せる高さ", heights.length === 3 && heights.every((h) => h >= 32), heights.join());
+check("「戻す」は、指で押せる高さ", heights.length === 4 && heights.every((h) => h >= 32), heights.join());
 await card.scrollIntoViewIfNeeded();
 await m.p.screenshot({ path: `${SP}/lv1825-phone.png` });
 
@@ -131,6 +139,10 @@ await pc.locator("li", { hasText: "春にまく種を選ぶ」を" }).getByRole(
 await w.p.waitForFunction(() => document.querySelectorAll(".talk-card li.undone").length === 3);
 const back = (await req("GET", `/api/tasks/${seeds.id}`)).json.task;
 check("「戻す」で、日と時刻が前に戻る", !back.timeBlockStart && !back.scheduledDate && back.dueDate === day(1), JSON.stringify([back.scheduledDate, back.timeBlockStart]));
+await pc.locator("li", { hasText: "庭師に返事を書く」の予定日" }).getByRole("button", { name: "戻す" }).click();
+await w.p.waitForFunction(() => document.querySelectorAll(".talk-card li.undone").length === 4);
+const kept = (await req("GET", `/api/tasks/${reply.id}`)).json.task;
+check("AI の担当の物も、「戻す」で前の日に戻り、報告は残る", kept.scheduledDate === day(0) && kept.status === "doing" && !!kept.reportedAt, JSON.stringify([kept.scheduledDate, kept.status]));
 await pc.scrollIntoViewIfNeeded();
 await w.p.screenshot({ path: `${SP}/lv1825-pc.png` });
 await pc.locator(".talk-card-open", { hasText: "メモを足しました" }).click();

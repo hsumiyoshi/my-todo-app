@@ -247,11 +247,121 @@ test("決める: やる時刻を付ける。戻すと、前の日・時刻・見
   assert.equal(getTask(t.id)!.timeBlockEnd, "2031-02-04T17:00:00");
   undoAct(acts()[1].id);
   assert.equal(getTask(t.id)!.estimateMin, 45);
-  for (const text of ["15:00", "2031-02-05", "明日の3時", ""]) assert.throws(() => say({ seq: t.seq!, what: "time", text }), /「/, text);
-  const ai = createTask({ title: "表を作る", status: "todo", assigneeType: "ai", assigneeId: "claude-code:app-dev" }, "human");
-  assert.throws(() => say({ seq: ai.seq!, what: "time", text: "2031-02-05 15:00" }), /AI の担当/);
+  for (const text of ["15:00", "2031-02-05x", "明日の3時", ""]) assert.throws(() => say({ seq: t.seq!, what: "time", text }), /「/, text);
+  // 過ぎた日は断る(年末に「1月4日」と言われた時の、年の取り違え)。今日はよい
+  for (const text of ["2030-02-05", "2031-02-02 15:00"]) assert.throws(() => say({ seq: t.seq!, what: "time", text }), /過ぎた日/, text);
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-03 15:00" }), /2\/3 15:00/);
   updateTask(t.id, { status: "archived" }, "human");
   assert.throws(() => say({ seq: t.seq!, what: "time", text: "2031-02-05 15:00" }), /済んだタスク/);
+  reset();
+});
+
+test("決める: 日だけでもよい。前の時刻は新しい日へ移り、戻すと元の日に戻る", () => {
+  reset();
+  const t = createTask({ title: "苗を植える", status: "todo" }, "human");
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-06" }), /「苗を植える」の予定日を 2\/6 にしました。秘書/);
+  assert.deepEqual([getTask(t.id)!.scheduledDate, getTask(t.id)!.timeBlockStart], ["2031-02-06", null]);
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-06" }), /もうその形/);
+  say({ seq: t.seq!, what: "time", text: "2031-02-06 10:00-11:00" });
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-08" }), /2\/8 10:00〜11:00 にやる事に/);
+  assert.equal(getTask(t.id)!.timeBlockEnd, "2031-02-08T11:00:00");
+  undoAct(acts()[2].id);
+  assert.deepEqual([getTask(t.id)!.scheduledDate, getTask(t.id)!.timeBlockStart], ["2031-02-06", "2031-02-06T10:00:00"]);
+  undoAct(acts()[1].id);
+  undoAct(acts()[0].id);
+  assert.deepEqual([getTask(t.id)!.scheduledDate, getTask(t.id)!.timeBlockStart], [null, null]);
+  reset();
+});
+
+// ---- AI の担当のタスク(#1846) ----
+
+const BOT = "ai:claude-code:app-dev";
+const forAi = (title: string) => createTask({ title, status: "todo", assigneeType: "ai", assigneeId: "claude-code:app-dev" }, "human");
+
+test("AI の担当: 報告が済んで人間を待つ物の日と時刻を変えられ、報告は残る。戻せる", () => {
+  reset();
+  const t = forAi("返事の文を書く");
+  claimTask(t.id, BOT);
+  completeTask(t.id, "**何の話か**: 返事の文。あなたの分は、ありません", BOT, { purpose: "返事を早く出すため" });
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-06" }), /予定日を 2\/6 にしました。秘書/);
+  const moved = getTask(t.id)!;
+  assert.deepEqual([moved.scheduledDate, moved.status, !!moved.reportedAt, moved.assigneeId], ["2031-02-06", "doing", true, "claude-code:app-dev"]);
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-06 15:00-16:00" }), /2\/6 15:00〜16:00 にやる事にしました。秘書/);
+  undoAct(acts()[1].id);
+  undoAct(acts()[0].id);
+  const back = getTask(t.id)!;
+  assert.deepEqual([back.scheduledDate, back.timeBlockStart, back.status, !!back.reportedAt], [null, null, "doing", true]);
+  reset();
+});
+
+test("AI の担当: 始める前の物は、AI が始める日が変わる事も言う。今日にした時と、人間の担当では言わない", () => {
+  reset();
+  const t = forAi("表を作る");
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-06" }), /2\/6 にしました。AI が始めるのは、その日からです。秘書/);
+  assert.equal(getTask(t.id)!.status, "todo");
+  assert.ok(!say({ seq: t.seq!, what: "time", text: "2031-02-03" }).includes("AI が"));
+  // 答え待ちの物は、答えるまで動かない。始める日の話はしない
+  const q = forAi("色を決める");
+  askQuestion(q.id, "**何の話か**: 棚の色。どちらにしますか", ["白", "黒"], BOT, { purpose: "棚を仕上げるため" });
+  assert.ok(!say({ seq: q.seq!, what: "time", text: "2031-02-06" }).includes("AI が"));
+  assert.equal(getTask(q.id)!.status, "waiting");
+  const me = createTask({ title: "種を買う", status: "doing" }, "human");
+  assert.ok(!say({ seq: me.seq!, what: "time", text: "2031-02-06" }).includes("AI "));
+  updateTask(t.id, { status: "archived" }, "human");
+  assert.throws(() => say({ seq: t.seq!, what: "time", text: "2031-02-07" }), /済んだタスク/);
+  reset();
+});
+
+test("AI の担当: 作業中の物を先の日にすると止まる。戻すと、同じ AI の作業中に戻る", () => {
+  reset();
+  const t = forAi("絵を描く");
+  claimTask(t.id, BOT);
+  updateTask(t.id, { status: "doing" }, BOT);
+  const { claimedAt } = getTask(t.id)!;
+  assert.match(say({ seq: t.seq!, what: "time", text: "2031-02-06" }), /AI は作業を止めて、その日から続けます/);
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.claimedBy], ["todo", null]);
+  undoAct(acts()[0].id);
+  const back = getTask(t.id)!;
+  assert.deepEqual([back.status, back.claimedBy, back.claimedAt, back.scheduledDate], ["doing", BOT, claimedAt, null]);
+  // 止めた後に、AI がまた着手していたら、日だけを戻す
+  say({ seq: t.seq!, what: "time", text: "2031-02-06" });
+  claimTask(t.id, BOT);
+  undoAct(acts()[1].id);
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.claimedBy, getTask(t.id)!.scheduledDate], ["todo", BOT, null]);
+  // 今日にするだけなら、作業は止まらない(作業中が解けるかは、今の時計で決まる)
+  updateTask(t.id, { status: "doing" }, BOT);
+  const now = new Date();
+  const text = `${now.toLocaleDateString("sv-SE")} 15:00`;
+  assert.ok(!liveDo({ talk: talkKey(now), what: "time", seq: t.seq!, text, said: "今日の3時" }, DUET, now).includes("AI "));
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.claimedBy], ["doing", BOT]);
+  reset();
+});
+
+test("人間の担当: 作業中の物を先の日にしてから戻すと、作業中に戻る。先の日に作業中だった物も、作業中のまま", () => {
+  reset();
+  const t = createTask({ title: "壁を塗る", status: "doing" }, "human");
+  say({ seq: t.seq!, what: "time", text: "2031-02-06" });
+  assert.equal(getTask(t.id)!.status, "todo");
+  undoAct(acts()[0].id);
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.claimedBy, getTask(t.id)!.scheduledDate], ["doing", null, null]);
+  // 先の日のまま始めていた物を今日にして、戻す(作業中が解けるかは、今の時計で決まる)
+  updateTask(t.id, { scheduledDate: "2031-02-09", status: "doing" }, "human");
+  const now = new Date();
+  liveDo({ talk: talkKey(now), what: "time", seq: t.seq!, text: now.toLocaleDateString("sv-SE"), said: "今日にして" }, DUET, now);
+  assert.equal(getTask(t.id)!.status, "doing");
+  undoAct(getDb().get<{ id: number }>(sql`SELECT max(id) AS id FROM live_acts`)!.id, now);
+  assert.deepEqual([getTask(t.id)!.status, getTask(t.id)!.scheduledDate], ["doing", "2031-02-09"]);
+  reset();
+});
+
+test("AI の担当: 今日やるの印とメモも、人間の担当と同じに使える", () => {
+  reset();
+  const t = forAi("表を作る");
+  assert.match(say({ seq: t.seq!, what: "today_on" }), /今日やるに入れました/);
+  assert.match(say({ seq: t.seq!, what: "memo", text: "色は後で" }), /メモを足しました/);
+  undoAct(acts()[1].id, NOW);
+  undoAct(acts()[0].id, NOW);
+  assert.deepEqual([memos(t.id), isTodayOn(getTask(t.id)!, todayKey(NOW))], [0, false]);
   reset();
 });
 
