@@ -5,6 +5,7 @@ import { addNote, assertText, completeTask, deleteTask, getChildren, getTask, ge
 import { dependentsOf, prerequisitesOf } from "@/lib/deps";
 import { prepReports } from "@/lib/prep";
 import { setPinned } from "@/lib/pins";
+import { setVoiceMark, voiceKind } from "@/lib/voiceMark";
 import { setToday, toggleTodayNo } from "@/lib/todayMark";
 import { pathsOfTask } from "@/lib/paths";
 import { purposeLine } from "@/lib/purpose";
@@ -38,6 +39,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     asked: askedInFull(id),
     // 報告に付いた、題名の案と、合流した元のタスク(#1743)
     tidy: tidyForTask(task),
+    // 「声で話す」の印(#1852)が、今の質問か報告に効いているか
+    voice: !!voiceKind(task),
     // 「AI に送る」の送り先の初めの値と、返事待ちの印(#1792)。人間の画面だけが使う
     ...(actor === "human" ? { send: sendInfo(task) } : {}),
     // 添えたファイルの、名前・種類・大きさ(#1794)。中身は /api/files/<id>
@@ -66,7 +69,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // 画面のタイマーで後から送ると、iOS が PWA を裏で止めた時に記録が欠ける
     // decisions・purpose は、AI の報告に付ける「決める事」と「何のため」(#1625)。title_idea・merged_from は、題名の案と合流した元のタスク(#1743)。
     // MCP の complete_task と同じ形で受ける
-    const { report, note, noteKey, pinned, today, todayNo, decisions, purpose, title_idea, merged_from, decided, ...patch } = body as Record<string, unknown>;
+    const { report, note, noteKey, pinned, voice, today, todayNo, decisions, purpose, title_idea, merged_from, decided, ...patch } = body as Record<string, unknown>;
     // 今日やる(#1477)。旗は { today: true|false }、番号の丸は { todayNo: "toggle" }。ピンと同じく更新に数えない。付け外しは人間だけ
     if (today !== undefined || todayNo !== undefined) {
       if (today !== undefined && typeof today !== "boolean") return NextResponse.json({ error: "today は true か false で送ってください" }, { status: 400 });
@@ -75,7 +78,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       let marked = today !== undefined ? setToday(id, today as boolean, actor) : null;
       if (todayNo !== undefined) marked = toggleTodayNo(id, actor);
       if (!marked) return NextResponse.json({ error: "not found" }, { status: 404 });
-      if (Object.keys(patch).length === 0 && pinned === undefined) return NextResponse.json({ task: marked });
+      if (Object.keys(patch).length === 0 && pinned === undefined && voice === undefined) return NextResponse.json({ task: marked });
     }
     // ピン留め(#705)。タスクの更新とは別に持つ(更新日時も履歴も動かさない)。付け外しは人間だけ
     if (pinned !== undefined) {
@@ -83,7 +86,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (actor !== "human") return NextResponse.json({ error: "ピン留めは、人間だけが付け外しできます" }, { status: 403 });
       const pinnedTask = setPinned(id, pinned, actor);
       if (!pinnedTask) return NextResponse.json({ error: "not found" }, { status: 404 });
-      if (Object.keys(patch).length === 0) return NextResponse.json({ task: pinnedTask });
+      if (Object.keys(patch).length === 0 && voice === undefined) return NextResponse.json({ task: pinnedTask });
+    }
+    // 「声で話す」の印(#1852)。ピンと同じく更新に数えない。付け外しは人間だけ
+    if (voice !== undefined) {
+      if (typeof voice !== "boolean") return NextResponse.json({ error: "voice は true か false で送ってください" }, { status: 400 });
+      if (actor !== "human") return NextResponse.json({ error: "「声で話す」の印は、人間だけが付け外しできます" }, { status: 403 });
+      const voiced = setVoiceMark(id, voice, actor);
+      if (!voiced) return NextResponse.json({ error: "not found" }, { status: 404 });
+      if (Object.keys(patch).length === 0) return NextResponse.json({ task: voiced, voice });
     }
     const existing = getTask(id);
     if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });

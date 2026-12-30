@@ -22,6 +22,7 @@ import { HumanOnlyLine, NextDayLine } from "./HumanOnly";
 import CloneDraft, { DRAFT_SEND, draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import AskSheet from "./AskSheet";
+import VoiceMark from "./VoiceMark";
 import ReplyDock, { DockRootContext, useAskPlace } from "./ReplyDock";
 import { useDraft } from "./useDraft";
 import { readDecided, readDecisions, stripLegend, type Decision } from "@/lib/reportDecisions";
@@ -394,6 +395,8 @@ export default function TaskDetail({
   const [purpose, setPurpose] = useState<string | null>(null);
   // 選ぶ前の報告に付いた、題名の案と、合流した元のタスク(#1743)
   const [tidy, setTidy] = useState<TidyView | null>(null);
+  // 「声で話す」の印(#1852)
+  const [voice, setVoice] = useState(false);
   // なぜ今これをやっているかの話(#1757)
   const [paths, setPaths] = useState<PathLink[]>([]);
   // コメント欄に出す物。報告と同じ文の、AIの先のコメントは外す(同じ答えが2通並んでいた。#270)
@@ -627,6 +630,7 @@ export default function TaskDetail({
       setFiles(data.files ?? []);
       setAsked(data.asked ?? []);
       setTidy(data.tidy ?? null);
+      setVoice(!!data.voice);
       setPaths(data.paths ?? []);
       if (data.deps) setDeps(data.deps);
       // initial(一覧のキャッシュ)が古い可能性があるため、未編集ならサーバー値で更新する。
@@ -1389,7 +1393,7 @@ export default function TaskDetail({
       onApproved={onClose}
     />
   );
-  const askBody =
+  const askPanel =
     asking === "report" ? (
       reportPanel
     ) : asking === "question" ? (
@@ -1407,6 +1411,15 @@ export default function TaskDetail({
         />
       </>
     ) : null;
+  // 画面で答えづらい時は、印だけ付けて、声でまとめて話す(#1852)
+  const askBody = askPanel && (
+    <>
+      <div className="voice-mark-row">
+        <VoiceMark task={task} on={voice} onChanged={setVoice} />
+      </div>
+      {askPanel}
+    </>
+  );
   const commentFolded = !!asking && askPlace === "side" && !writing && !comment.trim() && !attach.any;
   const askLabel = asking === "report" ? "📦 報告を読む" : `❓ 質問に答える${openQs.length > 1 ? `(${openQs.length}件)` : ""}`;
 

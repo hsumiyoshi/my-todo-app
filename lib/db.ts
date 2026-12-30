@@ -868,7 +868,8 @@ function createDb(): DB {
   // 毎日の物の旗(#1783)
   // 今日やるの候補(#1781)
   // 最後に動いた(#1831)
-  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by", "today_on", "today_at", "today_note", "today_status", "today_status_at", "today_status_by", "purpose", "today_by", "today_auto", "today_prev", "today_skip", "talk", "moved_at", "moved_by", "moved_what"]) {
+  // 「声で話す」の印(#1852)
+  for (const col of ["completed_by", "reviewed_at", "reviewed_by", "claimed_by", "claimed_at", "assignee_id", "recur", "recur_from", "ai_digest", "ai_digest_at", "source_task_id", "reported_at", "reported_by", "steps", "pinned_at", "ai_model", "ai_effort", "resume_note", "resume_note_at", "resume_note_by", "today_on", "today_at", "today_note", "today_status", "today_status_at", "today_status_by", "purpose", "today_by", "today_auto", "today_prev", "today_skip", "talk", "moved_at", "moved_by", "moved_what", "voice_at"]) {
     if (!columns.some((c) => c.name === col)) {
       sqlite.exec(`ALTER TABLE tasks ADD COLUMN ${col} TEXT`);
     }

@@ -1,6 +1,6 @@
 /**
  * #1846: 声ではっきり頼んだ事は、画面で押したのと同じ扱いにする。戻せる物はその場で行い、「戻す」1回で前の形に戻る。
- * 戻せない物(削除・質問への答え・続けて依頼)は、読み上げて「はい」を待つ。題名は作り物
+ * 削除と、戻せない事につながる答え(本番など)は、読み上げて「はい」を待つ。ふつうの答えは tests/reply1859.test.ts。題名は作り物
  */
 import "./setup";
 import assert from "node:assert/strict";
@@ -286,7 +286,7 @@ test("順番: 言った順に1番から付き、今日やるに無い物も入�
   for (const t of [a, b, c]) toggleTodayNo(t.id, "human", NOW);
   assert.equal(say({ what: "order", seqs: [seq(d), seq(c), seq(d)] }), "今日やるの順番を決めました。1番「え」、2番「う」、3番「あ」、4番「い」。秘書の窓の「戻す」で、元に戻せます");
   assert.deepEqual(flags(a, b, c, d, e), [[true, 3], [true, 4], [true, 2], [true, 1], [true, null]]);
-  assert.deepEqual(liveStart(NOW).today.rows.map((r) => [r.say, r.no]), [["え", 1], ["う", 2], ["あ", 3], ["い", 4], ["お", undefined]]);
+  assert.deepEqual(liveStart(NOW).today.marked!.map((r) => [r.say, r.no]), [["え", 1], ["う", 2], ["あ", 3], ["い", 4], ["お", undefined]]);
   assert.match(say({ what: "order", seqs: [seq(d), seq(c)] }), /もうその形/);
   undo();
   assert.deepEqual(flags(a, b, c, d, e), [[true, 1], [true, 2], [true, 3], [false, null], [true, null]]);
@@ -341,31 +341,18 @@ test("削除: 読み上げる文を返すだけで、まだ消さない。「は
   assert.throws(undo, /消したタスクは、戻せません/);
 });
 
-test("質問への答え: 質問と答えを読み上げ、「はい」の後に答えになる。間に質問が変わっていたら、やり直す", () => {
+test("読み上げる答え: 読み上げ直したら前の印は使えず、間にタスクが変わっていたら、やり直す", () => {
   const t = theirs();
   claimTask(t.id, AI);
-  askQuestion(t.id, "棚は何枚にしますか", ["2枚", "3枚"], AI, { purpose: "棚を注文するため" });
-  const first = token(say({ what: "answer", seq: seq(t), text: "3枚", said: "3枚で" }));
-  const r = say({ what: "answer", seq: seq(t), text: "2枚", said: "やっぱり2枚" });
-  assert.match(r, /「見積もりを比べる」の質問「棚は何枚にしますか」に、「2枚」と答えます。いいですか/);
+  askQuestion(t.id, "どちらで払いますか", ["カードで払う", "振り込む"], AI, { purpose: "棚を注文するため" });
+  liveTask(seq(t));
+  const first = token(say({ what: "answer", seq: seq(t), text: "振り込む" }));
+  const r = liveDo({ talk: KEY, what: "answer", seq: seq(t), text: "カードで払う", said: "やっぱりカード" }, DUET, sec(1));
+  assert.match(r, /「見積もりを比べる」の質問「どちらで払いますか」に、「カードで払う」と答えます。いいですか/);
+  assert.throws(() => yes(first), /見つかりません/);
+  updateTask(t.id, { title: "窓の色" }, "human");
+  assert.throws(() => yes(token(r), {}, sec(6)), /タスクが変わりました/);
   assert.equal(questionsForTask(t.id)[0].answeredAt, null);
-  if (first !== token(r)) assert.throws(() => yes(first), /見つかりません/, "読み上げ直したら、前の印は使えない");
-  assert.equal(yes(token(r)), "「見積もりを比べる」の質問に答えました: 2枚");
-  assert.deepEqual([questionsForTask(t.id)[0].answer, questionsForTask(t.id)[0].answeredBy, now(t).status], ["2枚", "human", "todo"]);
-  assert.deepEqual(comments(t.id).filter((c) => c.kind === "answer").map((c) => c.pen), ["voice"], "声で答えた事が、記録で分かる");
-  assert.ok(sessionView(AI).buckets.answered.some((v) => v.id === t.id));
-  assert.deepEqual([acts()[0].canUndo, acts()[0].open], [false, true]);
-  assert.throws(undo, /送った返事は、戻せません/);
-  assert.throws(() => say({ what: "answer", seq: seq(t), text: "2枚" }), /答えを待つ質問はありません/);
-
-  const u = theirs({ title: "棚の色" });
-  claimTask(u.id, AI);
-  askQuestion(u.id, "色は?", ["白", "黒"], AI, { purpose: "棚を選ぶため" });
-  assert.throws(() => say({ what: "answer", seq: seq(u) }), /質問の答え/);
-  const c = token(say({ what: "answer", seq: seq(u), text: "白" }));
-  updateTask(u.id, { title: "窓の色" }, "human");
-  assert.throws(() => yes(c), /タスクが変わりました/);
-  assert.equal(questionsForTask(u.id)[0].answeredAt, null);
 });
 
 test("質問への答え: 本番に出してよいかの質問も、声で答えられる。読み上げるまでは答えにならず、答えは人間の物として残る", () => {
@@ -373,38 +360,13 @@ test("質問への答え: 本番に出してよいかの質問も、声で答え
   claimTask(t.id, AI);
   askQuestion(t.id, "新しい版を出してよいですか", ["本番に出す", "まだ出さない"], AI, { purpose: "使えるようにするため" });
   const answer = () => questionsForTask(t.id)[0];
+  liveTask(seq(t));
   const r = say({ what: "answer", seq: seq(t), text: "本番に出す", said: "それ、出しちゃって" });
   assert.match(r, /^まだ何も変えていません。.*質問「新しい版を出してよいですか」に、「本番に出す」と答えます。いいですか/);
   assert.throws(() => yes(token(r), {}, sec(1)), /まだ読み上げていません/);
   assert.throws(() => yes(token(r), { said: "いや、まだ待って" }), /「はい」と言っていません/);
   assert.equal(answer().answeredAt, null);
-  yes(token(r));
+  assert.equal(yes(token(r)), "「見積もりを比べる」の質問「新しい版を出してよいですか」に、声で答えました: 「本番に出す」。秘書の窓の「戻す」で、元に戻せます");
   assert.deepEqual([answer().answer, answer().answeredBy], ["本番に出す", "human"]);
   assert.deepEqual(comments(t.id).filter((c) => c.kind === "answer").map((c) => c.pen), ["voice"], "声で許可した事が、記録で分かる");
-});
-
-test("続けて依頼: 報告が返事を待つ物だけ。「はい」の後に、差し戻しとして AI に届く", () => {
-  const t = theirs();
-  assert.throws(() => say({ what: "redo", seq: seq(t), text: "送料も" }), /返事を待つ報告がありません/);
-  claimTask(t.id, AI);
-  report(t);
-  assert.throws(() => say({ what: "redo", seq: seq(t) }), /続けて頼む事/);
-  const r = say({ what: "redo", seq: seq(t), text: "送料も入れて比べて", said: "送料も入れてって言って" });
-  assert.match(r, /の報告に、続けて頼みます: 送料も入れて比べて。いいですか/);
-  assert.equal(isReportPending(now(t)), true);
-  yes(token(r));
-  assert.deepEqual(sessionView(AI).buckets.rejected.map((v) => v.id), [t.id]);
-  assert.deepEqual(comments(t.id).filter((c) => c.kind === "reject").map((c) => [c.text, c.pen]), [["🔙 差し戻し: 送料も入れて比べて", "voice"]]);
-  assert.deepEqual([acts()[0].said, acts()[0].canUndo], ["送料も入れてって言って", false]);
-
-  // 完了した後の話の続き(#1816)では、差し戻しでなく、話の続きとして届く
-  const u = theirs({ title: "棚の色" });
-  claimTask(u.id, AI);
-  report(u);
-  say({ seq: seq(u) });
-  say({ what: "ask", seq: seq(u), text: "黒も見たい" });
-  addComment(u.id, "黒は在庫がありません", AI);
-  yes(token(say({ what: "redo", seq: seq(u), text: "では灰色は?" })));
-  assert.deepEqual([comments(u.id)[0].text, comments(u.id)[0].pen], ["では灰色は?", "voice"]);
-  assert.match(String(sessionView(AI).buckets.needsResponse.find((v) => v.id === u.id)?.detail?.comment), /では灰色は/);
 });

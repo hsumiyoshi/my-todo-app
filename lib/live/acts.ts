@@ -1,7 +1,8 @@
 /**
- * 声で頼まれた事を当てる(#1825・#1846。人間が決めた): 声ではっきり頼んだ事は、画面で押したのと同じ扱いにする。
- * - 戻せる物は、その場で行う: 今日やるの印と順番・メモ・やる日と時刻・締切・完了・片付け・新しいタスク・担当・AI への頼み。秘書の窓の「戻す」1回で前の形に戻る
- * - 戻せない物(削除・質問への答え・続けて依頼)は、読み上げて「はい」を待つ(live_yes。lib/live/confirm.ts)
+ * 声で頼まれた事を当てる(#1825・#1846・#1859。人間が決めた): 声ではっきり頼んだ事は、画面で押したのと同じ扱いにする。
+ * - 戻せる物は、その場で行う: 今日やるの印と順番・メモ・やる日と時刻・締切・完了・片付け・新しいタスク・担当・AI への頼み・
+ *   AI の質問と報告への返事(lib/live/reply.ts)。秘書の窓の「戻す」1回で前の形に戻る
+ * - 削除と、戻せない事につながる返事(お金・外への送信・公開・本番など)は、読み上げて「はい」を待つ(live_yes。lib/live/confirm.ts)
  * - まだ決めていない思いつきは、秘書の窓に案を出すだけ(card)
  *
  * 人間の声で決めた事なので、人間の操作として書く(案を押した時と同じ)。書くのは話し相手の AI なので、
@@ -15,13 +16,15 @@ import { addMemo, deleteTask, getTask, getTaskActivity, type Task, updateTask, V
 import { putBackToday, setToday, type TodayWas, undoOrder } from "../todayMark";
 import { isTodayOn, todayKey } from "../todayMarkRules";
 import { isWaitingOn } from "../place";
+import { putBackVoice, setVoiceMark, voiceKind } from "../voiceMark";
 import type { AppChangeKind } from "./changes";
-import { askYes, CONFIRM_WHAT, needsYes, runYes } from "./confirm";
+import { askYes, CONFIRM_WHAT, runYes } from "./confirm";
 import { add, ask, assign, type Change, close, type Done, isShut, type MoveUndo, order, reopen, setDue, short, taskOf, unask } from "./moves";
+import { isUnsure, planReply, type Sent, unread, unsend } from "./reply";
 import { MEMO_MAX, SAID_MAX } from "./rules";
 import { type TalkRow, talkFor } from "./talks";
 
-export const LIVE_WHAT = ["today_on", "today_off", "order", "memo", "time", "due", "done", "archive", "add", "assign", "ask", "card", ...CONFIRM_WHAT] as const;
+export const LIVE_WHAT = ["today_on", "today_off", "order", "memo", "time", "due", "done", "archive", "add", "assign", "ask", "voice_on", "voice_off", "card", ...CONFIRM_WHAT] as const;
 export type LiveWhat = (typeof LIVE_WHAT)[number];
 export interface LiveInput {
   talk: string;
@@ -30,6 +33,8 @@ export interface LiveInput {
   /** order の時の、やる順に並べた番号 */
   seqs?: number[];
   text?: string;
+  /** 報告の決める事ごとに選んだ、選択肢の文 */
+  picks?: string[];
   /** 頼む相手・新しい担当 */
   to?: string;
   said: string;
@@ -51,9 +56,13 @@ interface TimeWas {
 type Undo =
   | { mark: TodayWas | null }
   | { memo: number }
+  /** 「声で話す」の印(#1852)の、前の時刻と、声で付け外しした後の時刻 */
+  | { voice: string | null; set: string | null }
   | { was: TimeWas; put: TimeWas; doing?: { by: string | null; at: string | null } }
   /** 完了・新しいタスク・締切など(lib/live/moves.ts)。ふつうの道具で変えた物(lib/live/changes.ts)も、同じ形 */
   | MoveUndo
+  /** 質問の答え・報告への返事(lib/live/reply.ts) */
+  | Sent
   /** 戻せない物 */
   | { none: true };
 
@@ -78,20 +87,26 @@ export interface LiveAct {
   undone: boolean;
   /** 1回で戻せるか */
   canUndo: boolean;
+  /** 戻した時に、AI がもう受け取っていたので、取り消しを伝えた */
+  told?: true;
   /** タスクがまだ有り、開けるか */
   open: boolean;
 }
 /** タスクが無くなった物 */
 const isGone = (r: ActRow) => r.kind === "task_delete" || r.kind === "delete";
-const view = (r: ActRow): LiveAct => ({
-  id: r.id,
-  taskId: r.task_id,
-  text: r.text,
-  said: r.said,
-  undone: !!r.undone_at,
-  canUndo: !isGone(r) && !needsYes(r.kind),
-  open: !isGone(r) && !((r.kind === "task_add" || r.kind === "add") && !!r.undone_at),
-});
+function view(r: ActRow): LiveAct {
+  const undo = JSON.parse(r.undo) as Undo;
+  return {
+    id: r.id,
+    taskId: r.task_id,
+    text: r.text,
+    said: r.said,
+    undone: !!r.undone_at,
+    canUndo: !("none" in undo),
+    ...("told" in undo ? { told: true as const } : {}),
+    open: !isGone(r) && !((r.kind === "task_add" || r.kind === "add") && !!r.undone_at),
+  };
+}
 
 export const actsOf = (talkId: number): LiveAct[] => getDb().all<ActRow>(sql`SELECT * FROM live_acts WHERE talk_id = ${talkId} ORDER BY id`).map(view);
 
@@ -102,14 +117,17 @@ function saidOf(raw: string): string {
   return said;
 }
 
-/** 「はい」と答えた後に、読み上げたとおりの事を行う(戻せない物) */
+/** 声で返す1文 */
+const tell = ({ text, note, undo }: Done<Undo>) => `${text}${note ? `。${note}` : ""}${"none" in undo ? "" : "。秘書の窓の「戻す」で、元に戻せます"}`;
+
+/** 「はい」と答えた後に、読み上げたとおりの事を行う */
 export function liveYes(input: YesInput, actor: string, now = new Date()): string {
   const yes = saidOf(input.said);
   return getDb().transaction(() => {
     const talk = talkFor(input.talk, actor, now);
     const { task, what, said, done } = runYes(input.confirm.trim(), talk.key, yes, now);
     save(talk, task.id, what, done, said, now);
-    return done.text;
+    return tell(done);
   });
 }
 
@@ -134,7 +152,7 @@ export function liveDo(input: LiveInput, actor: string, now = new Date()): strin
     if (!hit) return "もうその形です。何も変えていません";
     if (typeof hit === "string") return hit;
     save(talk, hit.task.id, input.what, hit.done, said, now);
-    return `${hit.done.text}${hit.done.note ? `。${hit.done.note}` : ""}。秘書の窓の「戻す」で、元に戻せます`;
+    return tell(hit.done);
   });
 }
 
@@ -145,19 +163,35 @@ function act(input: LiveInput, text: string, said: string, talk: TalkRow, now: D
   if (what === "order") return order(input.seqs ?? (input.seq ? [input.seq] : []), now);
   const task = taskOf(input.seq);
   if (what === "ask") return ask(task, text, input.to);
-  if (needsYes(what)) return askYes(task, what, text, talk.key, said, now);
+  if (what === "delete") return askYes(task, what, { text }, talk.key, said, now);
+  if (what === "answer" || what === "redo") return reply(task, what, { text, picks: input.picks?.map((p) => p.trim()) }, said, talk, now);
   const done =
     what === "done" ? close(task, "done")
     : what === "archive" ? close(task, "archived")
     : what === "due" ? setDue(task, text, now)
     : what === "assign" ? assign(task, input.to)
+    : what === "voice_on" || what === "voice_off" ? markVoice(task, what === "voice_on", now)
     : apply(task, what as "today_on" | "today_off" | "memo" | "time", text, now);
   return done && { task, done };
+}
+
+/** 質問の答え・報告への返事。はっきり選んだ物は、その場で送る。戻せない事につながる物は、読み上げる文を返す */
+function reply(task: Task, what: "answer" | "redo", input: { text: string; picks?: string[] }, said: string, talk: TalkRow, now: Date): { task: Task; done: Done<Undo> } | string {
+  if (what === "answer" && isUnsure(said)) throw new ValidationError("人間は、まだ迷っています。答えていません。「〜と答えていい?」と1回だけ聞き、はっきりした返事をもらってから呼んでください");
+  const plan = planReply(task, what, input);
+  return unread(task, plan) ?? (plan.risky ? askYes(task, what, input, talk.key, said, now) : { task, done: plan.send() });
 }
 
 function save(talk: TalkRow, taskId: string, what: LiveWhat, done: Done<Undo>, said: string, now: Date) {
   getDb().run(sql`INSERT INTO live_acts (talk_id, at, kind, task_id, text, said, undo)
     VALUES (${talk.id}, ${now.toISOString()}, ${what}, ${taskId}, ${done.text}, ${said}, ${JSON.stringify(done.undo)})`);
+}
+
+/** 「声で話す」の印を付ける・外す(#1852)。もうその形なら null */
+function markVoice(task: Task, on: boolean, now: Date): Done<Undo> | null {
+  if (!!voiceKind(task) === on) return null;
+  const { voiceAt } = setVoiceMark(task.id, on, "human", now)!;
+  return { text: on ? `「${short(task)}」に「声で話す」の印を付けました` : `「${short(task)}」の「声で話す」の印を外しました`, undo: { voice: task.voiceAt, set: voiceAt } };
 }
 
 const timeOf = (t: Task): TimeWas => ({
@@ -248,8 +282,8 @@ export function undoAct(id: unknown, now = new Date()): LiveAct {
     const row = Number.isInteger(id) ? db.get<ActRow>(sql`SELECT * FROM live_acts WHERE id = ${id as number}`) : undefined;
     if (!row) throw new ValidationError("戻す物が見つかりません");
     if (row.undone_at) return view(row);
-    const undo = JSON.parse(row.undo) as Undo;
-    if ("none" in undo) throw new ValidationError(needsYes(row.kind) && !isGone(row) ? "送った返事は、戻せません" : "消したタスクは、戻せません");
+    let undo = JSON.parse(row.undo) as Undo;
+    if ("none" in undo) throw new ValidationError(isGone(row) ? "消したタスクは、戻せません" : "この返事は、戻せません。タスクを開いて直してください");
     const task = getTask(row.task_id);
     if (!task) throw new ValidationError("タスクが見つかりません");
     if ("mark" in undo || "order" in undo) {
@@ -260,6 +294,7 @@ export function undoAct(id: unknown, now = new Date()): LiveAct {
       else setToday(row.task_id, false, "human", now);
     }
     else if ("memo" in undo) db.run(sql`DELETE FROM activity_log WHERE id = ${undo.memo} AND task_id = ${row.task_id} AND action = 'memo'`);
+    else if ("voice" in undo) putBackVoice(task.id, undo.voice, undo.set);
     else if ("was" in undo) putBackTime(task, undo);
     else if ("change" in undo) {
       putBack(task, undo.change);
@@ -267,8 +302,12 @@ export function undoAct(id: unknown, now = new Date()): LiveAct {
     }
     else if ("closed" in undo) reopen(task, undo);
     else if ("ask" in undo) unask(task, undo);
+    else if ("sent" in undo) {
+      if (unsend(task, undo, now)) undo = { ...undo, told: true };
+    }
     else dropAdded(task);
-    db.run(sql`UPDATE live_acts SET undone_at = ${now.toISOString()} WHERE id = ${id as number}`);
-    return view({ ...row, undone_at: now.toISOString() });
+    const next = { ...row, undone_at: now.toISOString(), undo: JSON.stringify(undo) };
+    db.run(sql`UPDATE live_acts SET undone_at = ${next.undone_at}, undo = ${next.undo} WHERE id = ${id as number}`);
+    return view(next);
   });
 }

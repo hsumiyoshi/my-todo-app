@@ -70,6 +70,12 @@ export function waitingItems(ids: string[]): Map<string, { since: string; on: nu
  * night を付けると、夜の間に預かっている物(#1748)も数えない(人間の画面だけ)
  */
 export function yourTurnCounts(now = Date.now(), opts: { night?: boolean } = {}): { review: number; questions: number; waiting: number; aside: number } {
+  const turn = yourTurn(now, opts);
+  return { ...turn, review: turn.review.length, questions: turn.questions.length };
+}
+
+/** 「あなたの番」に数えるタスク。questions は質問ごとなので、同じタスクが2回入る事がある */
+export function yourTurn(now = Date.now(), opts: { night?: boolean } = {}): { review: string[]; questions: string[]; waiting: number; aside: number } {
   const night = opts.night ? nightView(now) : null;
   const reports = listUnreviewed().map((t) => t.id).filter((id) => !night?.held.has(id));
   // 未回答の質問は質問ごとに数える(重ねた質問は、その数だけ答える)。
@@ -82,8 +88,8 @@ export function yourTurnCounts(now = Date.now(), opts: { night?: boolean } = {})
   const aside = asideItems([...new Set([...reports, ...asked])], now);
   const counted = (id: string) => !waiting.has(id) && !aside.has(id);
   return {
-    review: reports.filter((id) => counted(id) && !replied.has(id)).length,
-    questions: asked.filter(counted).length,
+    review: reports.filter((id) => counted(id) && !replied.has(id)),
+    questions: asked.filter(counted),
     waiting: waiting.size,
     aside: new Set([...reports.filter((id) => !replied.has(id)), ...asked].filter((id) => aside.has(id) && !waiting.has(id))).size,
   };

@@ -1,7 +1,7 @@
 /**
  * 声ではっきり頼まれた事のうち、画面で押すのと同じに、その場で行う物(#1846。人間が決めた):
  * 完了・片付け・新しいタスク・締切・担当・AI への頼み・今日やるの順番。どれも、秘書の窓の「戻す」1回で前の形に戻せる。
- * 戻せない物(削除・質問への答え・続けて依頼)は lib/live/confirm.ts
+ * AI の質問と報告への返事は lib/live/reply.ts、読み上げてから行う物(削除など)は lib/live/confirm.ts
  */
 import { sql } from "drizzle-orm";
 import { getAiAliases } from "../aliases";

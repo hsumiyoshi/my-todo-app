@@ -9,6 +9,7 @@ import { waitingItems } from "./waitOn";
 import { asideItems } from "./aside";
 import { deliveredAt, heldAtNight, nightView, type NightView } from "./night";
 import { tidyView } from "./tidy";
+import { voiceKind } from "./voiceMark";
 import type { TidyView } from "./topicRules";
 import { pendingSends } from "./sent";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
@@ -104,6 +105,8 @@ export interface FeedThread {
    */
   waitingOn?: number[];
   heldPhase?: FeedPhase;
+  /** 「声で話す」の印(#1852)。返事を待つ質問か報告にだけ付く */
+  voice?: boolean;
   /** 「あとで」にしまった物(#998)が、次の朝に戻る時刻 */
   asideUntil?: string;
 }
@@ -448,6 +451,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
       ...(aside ? { heldPhase: turn, asideUntil: aside.until } : {}),
       // 報告に付いた題名の案と、合流した元のタスク(#1743)
       ...(needsReview ? { tidy: tidyView(row) } : {}),
+      ...(voiceKind(row) ? { voice: true } : {}),
     });
   }
 

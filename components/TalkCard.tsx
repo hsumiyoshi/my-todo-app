@@ -11,7 +11,7 @@ export interface TalkItem {
   kind: "talk";
   id: number;
   startedAt: string;
-  acts: { id: number; taskId: string; text: string; said: string; undone: boolean; canUndo: boolean; open: boolean }[];
+  acts: { id: number; taskId: string; text: string; said: string; undone: boolean; canUndo: boolean; told?: true; open: boolean }[];
   summary: { decided: string[]; ideas: string[]; next: string[] };
   /** 話の要約。1行に1つの話題 */
   about: string[];
@@ -88,9 +88,10 @@ export default function TalkCard({ it, busy, onUndo }: { it: TalkItem; busy: Set
                     <span className="talk-card-open">{a.text}</span>
                   )}
                   {a.said && <span className="talk-card-said">あなたの言葉「{a.said}」</span>}
+                  {a.told && <span className="talk-card-said">AI がもう受け取っていたので、「取り消す」と伝えました。どこまで進んだかは、AI がタスクに書きます</span>}
                 </div>
                 {a.undone ? (
-                  <span className="talk-card-back">戻しました</span>
+                  <span className="talk-card-back">{a.told ? "伝えました" : "戻しました"}</span>
                 ) : a.canUndo ? (
                   <button type="button" className="btn small" disabled={busy.has(`act-${a.id}`)} onClick={() => onUndo(a.id)}>
                     戻す
