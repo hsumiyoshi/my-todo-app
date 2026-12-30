@@ -2,6 +2,7 @@
  * 秘書の窓(#1156・#1371)の画面に返す形。GET /api/chat と、操作の後の返事が使う
  */
 import { monthSpend } from "./cost";
+import { leadNear } from "./leadSoon";
 import { chatKeyInfo, secretaryName } from "./settings";
 import { listSkills, SKILL_MAX, SKILL_NAME_MAX, SKILL_STEPS_MAX } from "./skills";
 import { chatView } from "./store";
@@ -34,7 +35,9 @@ export function chatState(now = new Date()) {
       limits: { askAnswer: ASK_LIMITS.answer, judgeAnswer: JUDGE_ANSWER_MAX },
     },
     /** 返事を書いている最中なら、そこまでの文と、使っている道具 */
-    live: live ? { conversationId: live.conversationId, since: live.since, text: live.text, tool: live.tool } : null,
+    live: live ? { conversationId: live.conversationId, since: live.since, text: live.text, tool: live.tool, lead: live.lead } : null,
+    /** 声の会話の要約が届いていて、もうすぐ仕切る(#1837)。窓は、出来るまで読み直す */
+    leading: leadNear(now, true),
   };
 }
 export type ChatState = ReturnType<typeof chatState>;

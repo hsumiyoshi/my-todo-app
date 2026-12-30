@@ -88,6 +88,7 @@ import { todayForAi, todayKey } from "@/lib/todayMarkRules";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 import { registerLiveTools } from "@/lib/live/mcp";
+import { isPenned, PEN_FOR_AI } from "@/lib/pen";
 import {
   ASK_MAX,
   BACKGROUND_MAX,
@@ -472,7 +473,8 @@ const handler = createMcpHandler(
           task,
           ...(today ? { today } : {}),
           questions: questionsForTask(id),
-          activity: getTaskActivity(id),
+          // 秘書が書いて人間が押したコメント(#1838)は、書き手(actor)が human のまま残る。文を書いた人を添える
+          activity: getTaskActivity(id).map((a) => (isPenned(a.detail) ? { ...a, writtenBy: PEN_FOR_AI } : a)),
           deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
         });
       }

@@ -5,6 +5,7 @@ import { readPhotoForm } from "@/lib/photoForm";
 import { openSend } from "@/lib/sentOnce";
 import { ValidationError } from "@/lib/tasks";
 import { chatState } from "@/lib/chat/state";
+import { leadSoon } from "@/lib/chat/leadSoon";
 import { postGrowthLines } from "@/lib/clone/growth";
 import { ChatBusyError, ChatStoppedError, runChatTurn, type ChatEvent } from "@/lib/chat/turn";
 
@@ -25,6 +26,8 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     console.error("growth: post failed", e instanceof Error ? e.message : e);
   }
+  // 声の会話の、まだ仕切っていない要約(#1837)。窓で待っている人がいるので、短い間で始める
+  leadSoon(new Date(), true);
   return NextResponse.json(chatState());
 }
 

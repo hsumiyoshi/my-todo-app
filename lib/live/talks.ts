@@ -4,6 +4,7 @@
  */
 import { sql } from "drizzle-orm";
 import { hasSecret } from "../clone/chiefRules";
+import { leadSoon } from "../chat/leadSoon";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { ABOUT_MAX, ABOUT_PIECE, LIVE_HOURS, SUMMARY_LINE, SUMMARY_LINES, SUMMARY_TOTAL, TALK_GAP_MIN, type TalkArgs, talkKey, talkStart } from "./rules";
@@ -20,6 +21,10 @@ export interface TalkRow {
   about: string | null;
   /** 最後に、要約か、変えた物が届いた時刻 */
   last_at: string | null;
+  /** 最後に要約が届いた時刻と、秘書が仕切った所まで(#1837。lib/live/lead.ts) */
+  told_at: string | null;
+  led_at: string | null;
+  led: string | null;
 }
 export interface TalkSummary {
   decided: string[];
@@ -135,7 +140,7 @@ export function endTalk(raw: Partial<TalkArgs>, actor: string, now = new Date())
   const s: TalkSummary = { decided: lines(raw.decided, "decided"), ideas: lines(raw.ideas, "ideas"), next: lines(raw.next, "next") };
   if (raw.talk !== undefined && !talkStart(raw.talk, now)) throw new ValidationError(TALK_WRONG);
   if (!about.length && !s.decided.length && !s.ideas.length && !s.next.length) return "残す物は無いので、書きませんでした";
-  return getDb().transaction(() => {
+  getDb().transaction(() => {
     const talk = raw.talk === undefined ? talkNow(actor, now) : talkFor(raw.talk, actor, now);
     const was = summaryOf(talk);
     const sum: TalkSummary = { decided: join(was.decided, s.decided), ideas: join(was.ideas, s.ideas), next: join(was.next, s.next) };
@@ -144,7 +149,10 @@ export function endTalk(raw: Partial<TalkArgs>, actor: string, now = new Date())
     const fresh = about.filter((l) => !had.has(l));
     if (fresh.length) pieces.push({ at: now.toISOString(), lines: fresh });
     if (pieces.flatMap((p) => p.lines).join("").length > ABOUT_MAX) throw new ValidationError("この会話の要約は、いっぱいです。新しい会話で続けてください");
-    getDb().run(sql`UPDATE live_talks SET summary = ${JSON.stringify(sum)}, about = ${pieces.length ? JSON.stringify(pieces) : null} WHERE id = ${talk.id}`);
-    return "秘書に渡しました。この後の話も、一段落するたびに、続きの要約だけを渡してください";
+    // 前に届いた物と同じ文だけなら、仕切る物は増えていない
+    const more = fresh.length > 0 || JSON.stringify(sum) !== JSON.stringify(was);
+    getDb().run(sql`UPDATE live_talks SET summary = ${JSON.stringify(sum)}, about = ${pieces.length ? JSON.stringify(pieces) : null}, told_at = ${more ? now.toISOString() : talk.told_at} WHERE id = ${talk.id}`);
   });
+  leadSoon();
+  return "秘書に渡しました。話が止まると、秘書がタスクに照らして、窓にまとめと案を並べます。この後の話も、一段落するたびに、続きの要約だけを渡してください";
 }

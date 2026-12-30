@@ -39,6 +39,8 @@ const statusOf = (id) => db.prepare("SELECT status FROM tasks WHERE id = ?").get
 
 // 種まき。報告は、5時に秘書の回が作る。ここでは、できた報告を置く
 const today = new Date().toLocaleDateString("sv-SE");
+// 報告の日は、日本の日付で見る(lib/chief/stallReport.ts)。run.sh が変えた時計の日付とは、夜に1日ずれる
+const reportDay = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 const T = {
   go: await add("ST1754 本棚の置き場を決める", { scheduledDate: "2026-01-05" }),
   rest: await add("ST1754 古い机を直す"),
@@ -53,7 +55,7 @@ const wipe = () => {
 };
 const seed = (items, over = {}) => {
   wipe();
-  const id = db.prepare("INSERT INTO stall_reports (day, made_by, note, ai_only, waiting, created_at) VALUES (?, 'ai', ?, ?, ?, ?)").run(today, over.note ?? null, over.aiOnly ?? 4, over.waiting ?? 6, new Date().toISOString()).lastInsertRowid;
+  const id = db.prepare("INSERT INTO stall_reports (day, made_by, note, ai_only, waiting, created_at) VALUES (?, 'ai', ?, ?, ?, ?)").run(reportDay, over.note ?? null, over.aiOnly ?? 4, over.waiting ?? 6, new Date().toISOString()).lastInsertRowid;
   items.forEach((it, i) =>
     db
       .prepare("INSERT INTO stall_items (report_id, pos, task_id, facts, why, plan, into_id, step, ai_part, ai_id, asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -70,8 +72,8 @@ const THREE = [
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 try {
-  // 朝7時より前は、報告があっても出さない(サーバーの時計で見る)。この組は、run.sh が10時台の時計で流す
-  const hour = new Date().getHours();
+  // 朝7時より前は、報告があっても出さない(日本の時刻で見る。lib/chief/stallReport.ts)。候補の欄は、run.sh が10時台にした時計で見る
+  const hour = Number(new Date().toLocaleString("en-US", { timeZone: "Asia/Tokyo", hour: "2-digit", hourCycle: "h23" }));
   seed(THREE);
   const aiGet = await req("GET", "/api/stall", null, AI);
   const aiPost = await req("POST", "/api/stall", { id: 1, act: "use" }, AI);

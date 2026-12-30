@@ -14,6 +14,7 @@ import { setupLifeplan } from "./lifeplan/schema";
 import { setupSuggest } from "./suggest/schema";
 import { normText } from "./graphSearch";
 import { nextMoved, readDetail, type Moved } from "./moved";
+import { SECRETARY_PEN } from "./pen";
 
 const BOOTSTRAP_SQL = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -774,7 +775,8 @@ CREATE INDEX IF NOT EXISTS idx_clone_growth_lines_conv ON clone_growth_lines(con
 -- 声の会話(#1825)。Claude アプリの音声モードから、MCP の live_* の道具で使う(lib/live)。
 -- key は、会話を始めた時に渡した印。話の要約を受け取った時か、何かを変えた時に1行できる。
 -- about は話の要約、summary は決まった事・思いつき・次の一歩(どちらも JSON。話し相手の AI が書いて送る。音と、話した言葉の全文は受け取らない)。
--- conversation_id は、カードを出す秘書の窓の話。last_at は、最後に何かが届いた時刻
+-- conversation_id は、カードを出す秘書の窓の話。last_at は、最後に何かが届いた時刻。
+-- told_at は最後に要約が届いた時刻、led_at と led は秘書が仕切った所まで(#1837。led_at が told_at と違えば、まだの分がある)
 CREATE TABLE IF NOT EXISTS live_talks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   key TEXT NOT NULL,
@@ -785,6 +787,9 @@ CREATE TABLE IF NOT EXISTS live_talks (
   summary TEXT,
   about TEXT,
   last_at TEXT,
+  told_at TEXT,
+  led_at TEXT,
+  led TEXT,
   UNIQUE(key, actor)
 );
 CREATE INDEX IF NOT EXISTS idx_live_talks_conv ON live_talks(conversation_id, created_at);
@@ -961,6 +966,8 @@ function createDb(): DB {
   }
   // 札から作るタスクに付ける写真とファイル(#1177・#1794)。人間がそれを添えた発言の id。受付が「添えた物から読んだ用事」と印を付けた札だけに入る
   if (!pcols2.some((c) => c.name === "photo_message_id")) sqlite.exec("ALTER TABLE chat_proposals ADD COLUMN photo_message_id INTEGER");
+  // 秘書が自分の番(#1837。声の会話を仕切る番)で出した札。話が替わっても、答えの無い物は新しい話へ移す
+  if (!pcols2.some((c) => c.name === "lead")) sqlite.exec("ALTER TABLE chat_proposals ADD COLUMN lead INTEGER NOT NULL DEFAULT 0");
   // 費用の記録に、誰が使ったかを持つ(#1261)。chat = 受付、clone = クローン。月の上限は両方を合わせて数える
   const ucols = sqlite.prepare("PRAGMA table_info(chat_usage)").all() as { name: string }[];
   if (!ucols.some((c) => c.name === "source")) sqlite.exec("ALTER TABLE chat_usage ADD COLUMN source TEXT NOT NULL DEFAULT 'chat'");
@@ -1019,7 +1026,7 @@ function createDb(): DB {
   }
   // 話の要約(#1825)
   const ltcols = sqlite.prepare("PRAGMA table_info(live_talks)").all() as { name: string }[];
-  for (const name of ["about", "last_at"]) if (!ltcols.some((c) => c.name === name)) sqlite.exec(`ALTER TABLE live_talks ADD COLUMN ${name} TEXT`);
+  for (const name of ["about", "last_at", "told_at", "led_at", "led"]) if (!ltcols.some((c) => c.name === name)) sqlite.exec(`ALTER TABLE live_talks ADD COLUMN ${name} TEXT`);
   // 今の詰まりを秘書が選ぶ(#1754)。誰が決めたかと、選んだ訳の1行
   const bcols = sqlite.prepare("PRAGMA table_info(chief_bottlenecks)").all() as { name: string }[];
   if (!bcols.some((c) => c.name === "set_by")) sqlite.exec("ALTER TABLE chief_bottlenecks ADD COLUMN set_by TEXT NOT NULL DEFAULT 'human'");
@@ -1116,8 +1123,38 @@ function createDb(): DB {
       markDone("moved_v1831");
     })();
   }
+  // 移行(一度きり): 秘書の直す札から足した前のコメントに、書いた人の印を付ける(#1838)
+  if (!done("pen_v1838")) {
+    sqlite.transaction(() => {
+      penOldComments(sqlite);
+      markDone("pen_v1838");
+    })();
+  }
 
   return drizzle(sqlite, { schema });
+}
+
+/**
+ * 秘書の直す札から足した、前のコメントに印を付ける(#1838)。付けた件数を返す。
+ * 札とコメントは1つの書き込みで残るので、押した時刻の前後5秒に、同じ文の人間のコメントが1つだけある物に限る(確実な物だけ)
+ */
+export function penOldComments(sqlite: Database.Database): number {
+  const cards = sqlite
+    .prepare("SELECT description, applied_at FROM chat_proposals WHERE kind = 'update' AND applied_at IS NOT NULL AND TRIM(COALESCE(description, '')) <> ''")
+    .all() as { description: string; applied_at: string }[];
+  const near = sqlite.prepare(
+    `SELECT id FROM activity_log WHERE action = 'comment' AND actor = 'human' AND created_at BETWEEN ? AND ? AND json_valid(detail)
+       AND json_extract(detail, '$.kind') IS NULL AND json_extract(detail, '$.text') = ?`
+  );
+  const mark = sqlite.prepare("UPDATE activity_log SET detail = json_set(detail, '$.pen', ?) WHERE id = ?");
+  let n = 0;
+  for (const c of cards) {
+    const at = Date.parse(c.applied_at);
+    if (!Number.isFinite(at)) continue;
+    const hit = near.all(new Date(at - 5000).toISOString(), new Date(at + 5000).toISOString(), c.description.trim()) as { id: number }[];
+    if (hit.length === 1) n += mark.run(SECRETARY_PEN, hit[0].id).changes;
+  }
+  return n;
 }
 
 /**

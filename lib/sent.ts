@@ -7,6 +7,7 @@ import { getDb } from "./db";
 import { aiFamilyRoot } from "./aliases";
 import { movesToAi, type SendTask } from "./sendRules";
 import type { Talk } from "./talk";
+import { textForAi } from "./pen";
 
 const root = (actor: string) => aiFamilyRoot(actor.startsWith("ai:") ? actor : `ai:${actor}`).slice(3);
 
@@ -51,7 +52,7 @@ function sentAt(taskId: string, to: string): string | null {
 function sentDetail(raw: string): { to: string; text: string; cross: boolean } | null {
   try {
     const d = JSON.parse(raw) as { to?: unknown; text?: unknown; kind?: unknown; cross?: unknown };
-    return typeof d.to === "string" && d.to && !d.kind ? { to: root(d.to), text: String(d.text ?? ""), cross: d.cross === true } : null;
+    return typeof d.to === "string" && d.to && !d.kind ? { to: root(d.to), text: textForAi(d), cross: d.cross === true } : null;
   } catch {
     return null;
   }

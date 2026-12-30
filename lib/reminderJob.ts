@@ -21,6 +21,7 @@ import { raiseNextDay } from "./nextDay";
 import { stallDigestLine } from "./chief/stallReport";
 import { postGrowthLines } from "./clone/growth";
 import { favorHourly } from "./favor/soon";
+import { leadSoon } from "./chat/leadSoon";
 
 /** 通知ダイジェストを送り始める時刻(ローカル時刻)。深夜のプッシュを避ける */
 const DIGEST_HOUR = 7;
@@ -152,6 +153,8 @@ export async function runReminderJob(): Promise<ReminderJobResult> {
 
   // 頼み事(#1826)。眠っていた間に残った物を整え、印の中身を聞き、古い物を消す。Claude を待つので、後ろで動かす(朝のまとめと通知を遅らせない)
   void favorHourly().catch((e) => console.error("favor: hourly failed", e instanceof Error ? e.message : e));
+  // 眠っていた間に仕切れなかった、声の会話の要約(#1837)
+  leadSoon();
 
   const today = todayStr();
   const hour = new Date().getHours();

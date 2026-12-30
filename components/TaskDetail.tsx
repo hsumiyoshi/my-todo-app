@@ -75,7 +75,7 @@ import {
   readQueue,
   showToast,
 } from "./taskActions";
-import { actorInfo, describeRelease, describeUpdate, PRIORITY_LABELS, PRIORITY_NONE_LABEL, rememberAiAliases, STATUS_LABELS, type ApiActivity, type ApiTask } from "./types";
+import { actorInfo, describeRelease, describeUpdate, PRIORITY_LABELS, PRIORITY_NONE_LABEL, rememberAiAliases, STATUS_LABELS, writerInfo, type ApiActivity, type ApiTask } from "./types";
 import { fmtShort, todayLocal } from "./dates";
 import { MovedAt, MovedLine } from "./MovedAt";
 import { fullWhen } from "./when";
@@ -2286,7 +2286,7 @@ export default function TaskDetail({
             {comments
               .slice(0, commentLimit)
               .map((item) => {
-                const who = actorInfo(item.actor, secretary);
+                const who = writerInfo(item, secretary);
                 const text = commentText(item);
                 const full = askedOf({ text, at: item.createdAt }, asked);
                 // 答え待ちの報告は、上(スマホの窓では面)に全文がある。同じ全文を2回出さない(#1758)
@@ -2310,9 +2310,10 @@ export default function TaskDetail({
                 }
                 const memo = item.action === "memo";
                 return (
-                  <div key={item.id} className={`comment-card ${who.kind}${memo ? " memo" : ""}`}>
+                  <div key={item.id} className={`comment-card ${who.kind}${memo ? " memo" : ""}${who.pressed ? " penned" : ""}`}>
                     <div className="comment-head">
                       <span className={`actor-badge ${who.kind}`}>{who.label}</span>
+                      {who.pressed && <span className="pen-mark">あなたが押した</span>}
                       {memo && <span className="memo-mark">自分用の覚え書き</span>}
                       <span className="comment-time">{fullWhen(item.createdAt)}</span>
                       {commentTo(item) && <span className="comment-to">{actorInfo(`ai:${commentTo(item)}`, secretary).label} あて</span>}

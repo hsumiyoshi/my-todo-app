@@ -113,8 +113,8 @@ export function monthStart(now = new Date()): Date {
   return new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
-/** 誰が使ったか(#1261)。chat = 受付、clone = クローン、favor = 頼み事(#1826)。月の上限は全部を合わせて数える */
-export type UsageSource = "chat" | "clone" | "favor";
+/** 誰が使ったか(#1261)。chat = 受付、clone = クローン、favor = 頼み事(#1826)、lead = 声の会話を仕切る番(#1837)。月の上限は全部を合わせて数える */
+export type UsageSource = "chat" | "clone" | "favor" | "lead";
 
 export function recordUsage(r: { at: string; conversationId: number | null; model: string; tokens: Tokens; usd: number; source?: UsageSource }): void {
   getDb().run(sql`INSERT INTO chat_usage (at, conversation_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, source)

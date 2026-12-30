@@ -14,6 +14,7 @@ import { pendingSends } from "./sent";
 import { latestAlertByTask, repliesToAlert } from "./alertReply";
 import { CLONE_ACTOR } from "./clone/outcome";
 import { purposeLines } from "./purpose";
+import { isPenned } from "./pen";
 import { readDecided, readDecisions, stripLegend, type Decision } from "./reportDecisions";
 
 /**
@@ -30,6 +31,8 @@ export interface FeedMessage {
   key: string;
   /** "human" か "ai:<セッション名>" */
   actor: string;
+  /** 秘書が文を書き、人間が押して足した物(#1838)。書いた人の名前だけを変えて出す */
+  penned?: true;
   kind: FeedKind;
   text: string;
   at: string;
@@ -344,6 +347,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
         // 記号の意味は AI のための文(#1625)。人間の画面には、短い返事だけを出す
         text: kind === "reject" ? stripLegend(String(d.text ?? "")) : String(d.text ?? ""),
         at: c.createdAt,
+        ...(isPenned(d) ? { penned: true as const } : {}),
         ...(decisions.length ? { decisions } : {}),
         ...(kind === "report" && readDecided(d.decided) ? { decided: readDecided(d.decided)! } : {}),
       });

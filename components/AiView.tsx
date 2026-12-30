@@ -49,6 +49,8 @@ import { useSecretaryName } from "./secretaryName";
 interface FeedMessage {
   key: string;
   actor: string;
+  /** 秘書が文を書き、人間が押して足した物(#1838) */
+  penned?: true;
   kind: "request" | "comment" | "report" | "question" | "reject";
   text: string;
   at: string;
@@ -1034,7 +1036,9 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
           ? `${ai}の完了報告`
           : m.kind === "question"
             ? `${ai}の質問`
-            : m.actor === "human"
+            : m.penned
+              ? `${secretary}(あなたが押した)`
+              : m.actor === "human"
               ? "あなた"
               : ai;
   // 続きの依頼は、元のやりとりを開けるようにする

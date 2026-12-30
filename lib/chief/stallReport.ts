@@ -32,6 +32,7 @@ import {
   type StallPlan,
   type StallReportView,
 } from "./stallRules";
+import { SECRETARY_PEN } from "../pen";
 
 const DAY_MS = 86_400_000;
 const CLOSED = ["done", "archived"];
@@ -260,9 +261,12 @@ function finish(id: number, outcome: "used" | "replied" | "wrong", done: string,
   getDb().run(sql`UPDATE stall_items SET outcome = ${outcome}, outcome_at = ${now.toISOString()}, done = ${done}, reply = ${extra.reply ?? null}, undo = ${extra.undo ? JSON.stringify(extra.undo) : null} WHERE id = ${id}`);
 }
 
-/** 人間の言葉を、タスクのコメントに書く。人間の担当のタスクでは、頼む AI あての印を付ける(付けないと、どの AI にも届かない) */
-function tell(t: Task, text: string, aiId: string | null): boolean {
-  addComment(t.id, text, "human", undefined, t.assigneeType !== "ai" && aiId ? { to: aiId } : {});
+/**
+ * 人間の言葉を、タスクのコメントに書く。人間の担当のタスクでは、頼む AI あての印を付ける(付けないと、どの AI にも届かない)。
+ * pen: 案のボタンで書く文は秘書の物なので、書いた人の印を付ける(#1838)
+ */
+function tell(t: Task, text: string, aiId: string | null, pen?: typeof SECRETARY_PEN): boolean {
+  addComment(t.id, text, "human", undefined, { ...(t.assigneeType !== "ai" && aiId ? { to: aiId } : {}), pen });
   return t.assigneeType === "ai" || !!aiId;
 }
 
@@ -278,13 +282,13 @@ function usePlan(it: StallItem, t: Task, now: Date): { done: string; undo?: Reco
   if (plan === "nudge") {
     // 人間が書いたのに AI が返していない物(#1775)。担当と予定日は変えず、その AI に返事だけを頼む
     if (t.status === "waiting") throw new ValidationError("AI の質問が届いています。タスクを開いて、質問に答えてください");
-    if (!tell(t, ["返事をください。このタスクは、あなたの返事を待って止まっています。", ...(it.aiPart ? [`頼みたい事: ${it.aiPart}`] : [])].join("\n"), it.aiId)) throw new ValidationError("返事を頼む AI が見つかりません。タスクを開いて、担当を選んでください");
+    if (!tell(t, ["返事をください。このタスクは、あなたの返事を待って止まっています。", ...(it.aiPart ? [`頼みたい事: ${it.aiPart}`] : [])].join("\n"), it.aiId, SECRETARY_PEN)) throw new ValidationError("返事を頼む AI が見つかりません。タスクを開いて、担当を選んでください");
     return { done: `${nameOf(it.aiId)}に、返事を頼みました` };
   }
   if (plan === "merge") {
     const into = it.intoId ? getTask(it.intoId) : null;
     if (!into || CLOSED.includes(into.status)) throw new ValidationError("合流する先のタスクが、もう済んでいます。タスクを開いて決めてください");
-    addComment(into.id, `#${t.seq}「${t.title}」を、ここにまとめました。${it.step ? `残り: ${it.step}` : ""}`.trim(), "human");
+    addComment(into.id, `#${t.seq}「${t.title}」を、ここにまとめました。${it.step ? `残り: ${it.step}` : ""}`.trim(), "human", undefined, { pen: SECRETARY_PEN });
     closeInto(into, [t.id], "human");
     return { done: `#${into.seq} にまとめました`, undo: { into: into.id } };
   }
