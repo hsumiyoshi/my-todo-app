@@ -61,6 +61,8 @@ export const tasks = sqliteTable("tasks", {
   steps: text("steps"),
   /** ピン留め(#705)。人間が一時の作業台に置いた時刻。完了・Archive の間は効かない(開き直すと戻る)。付け外しは人間だけ(lib/pins.ts) */
   pinnedAt: text("pinned_at"),
+  /** 「声で話す」の印を付けた時刻(#1852)。効くのは、今の質問か報告が返事を待つ間だけ(lib/voiceMark.ts) */
+  voiceAt: text("voice_at"),
   /**
    * 今日やる(#1477)。旗を付けた日(朝4時で区切る)・付けた時刻・その日の番号(押した順に 1, 2, 3…)。
    * 前の日の旗は、読む時に無い物として扱う。付け外しは人間だけ(lib/todayMark.ts)

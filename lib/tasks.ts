@@ -1486,6 +1486,7 @@ export function createTask(
     steps: stepsColumn(input.steps),
     // ピン留め(#705)は、起票では付けない(人間が詳細から付ける)
     pinnedAt: null,
+    voiceAt: null,
     // 今日やる(#1477)も、起票では付けない(人間が一覧と詳細から付ける)。毎日の物だけは、下で自動で立てる(#1783)
     todayOn: null,
     todayAt: null,
@@ -3549,7 +3550,7 @@ export function relaysSince(taskId: string, me: Actor, since: string | null): { 
 const liveTaskLogs = () => sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived'))`;
 
 /** 声の会話の AI が、人間の頼みとして書いた物(#1848)。書き手は AI だが、返事を待つ所では人間の発言と同じに数える */
-const talkPenned = () => and(like(activityLog.actor, "ai:%"), like(activityLog.detail, `%"pen":"${TALK_PEN}"%`));
+export const talkPenned = () => and(like(activityLog.actor, "ai:%"), like(activityLog.detail, `%"pen":"${TALK_PEN}"%`));
 
 /** タスクごとの最新コメント。actor は、声の会話の AI が人間の頼みとして書いた物(#1848)も "human" で返す */
 export function latestCommentByTask(): Map<string, { actor: string; text: string; at: string; kind?: string; to?: string }> {

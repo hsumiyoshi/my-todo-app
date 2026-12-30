@@ -13,8 +13,9 @@ import { getTask, getTaskActivity, listTasks, type Task, ValidationError } from 
 import { todayTasks } from "../todayMark";
 import { isTodayOn, todayKey } from "../todayMarkRules";
 import { decisionsOf } from "./moves";
+import { voiceKind, voiceMarked } from "../voiceMark";
 import { yourTurnCounts } from "../waitOn";
-import { LIVE_ROWS, LIVE_RULES, sayText, sayTitle, talkKey } from "./rules";
+import { LIVE_FULL, LIVE_ROWS, LIVE_RULES, sayText, sayTitle, talkKey } from "./rules";
 
 const day = (d: string) => `${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日`;
 const clock = (local: string | null) => (local ? local.slice(11, 16) : null);
@@ -47,6 +48,7 @@ export function liveStart(now = new Date()) {
   const turn = yourTurnCounts(now.getTime(), { night: true });
   const held = nightHeldTasks(now.getTime());
   const questions = listOpenQuestions().filter((q) => !held.has(q.taskId));
+  const voice = voiceMarked();
   return {
     talk: talkKey(now),
     now: nowLabel(now),
@@ -58,6 +60,8 @@ export function liveStart(now = new Date()) {
       reports: turn.review,
       first: questions.slice(0, 3).map((q) => ({ seq: q.taskSeq ?? null, say: sayTitle(q.taskTitle ?? "") })),
     },
+    // 「声で話す」の印の付いた物(#1852)。付けた順
+    voice: { count: voice.length, rows: voice.slice(0, LIVE_ROWS).map(({ task: t, kind }) => ({ seq: t.seq, say: sayTitle(t.title), kind: kind === "question" ? "質問" : "報告" })) },
   };
 }
 
@@ -67,7 +71,9 @@ export function liveTask(seq: number) {
   const t = hit ? getTask(hit.id) : null;
   if (!t) throw new ValidationError(`#${seq} のタスクは見つかりませんでした`);
   const q = questionsForTask(t.id).find((x) => !x.answeredAt);
-  const report = t.reportedAt ? lastReport(t.id) : null;
+  const full = t.reportedAt ? lastReport(t.id) : null;
+  const report = full && sayText(plainFirstLine(full));
+  const voice = voiceKind(t);
   return {
     seq: t.seq,
     say: sayTitle(t.title),
@@ -83,18 +89,20 @@ export function liveTask(seq: number) {
     question: q ? { ask: sayText(askLine(q.text)), options: q.options ?? [] } : null,
     report,
     decide: report ? decisionsOf(t.id).map((d) => ({ ask: sayText(d.ask), options: d.options })) : [],
+    // 印の付いた物は、画面で答えづらかった物。話せるように、全文も渡す
+    ...(voice ? { voice: true, full: sayText(voice === "question" ? (q?.text ?? "") : (full ?? ""), LIVE_FULL) } : {}),
     note: "お金の額・健康・家族の細かい事が入っている事がある。聞かれた時だけ、確かめてから声に出す",
   };
 }
 
 const REPORT_HEAD = "✅ 完了報告";
 
-/** いちばん新しい完了報告の、頭の1文 */
+/** いちばん新しい完了報告の文 */
 function lastReport(id: string): string | null {
   for (const a of getTaskActivity(id)) {
     if (a.action !== "comment") continue;
     const text = (JSON.parse(a.detail ?? "{}") as { text?: string }).text ?? "";
-    if (text.startsWith(REPORT_HEAD)) return sayText(plainFirstLine(text.slice(REPORT_HEAD.length)));
+    if (text.startsWith(REPORT_HEAD)) return text.slice(REPORT_HEAD.length);
   }
   return null;
 }

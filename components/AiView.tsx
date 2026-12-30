@@ -28,6 +28,7 @@ import { fetchWithTimeout, jaError, openTask, showToast } from "./taskActions";
 import { askDraftReason } from "./DraftReason";
 import { useSettleGuard } from "./useSettleGuard";
 import TodaySign from "./TodaySign";
+import VoiceMark, { VoiceSign } from "./VoiceMark";
 import { useTodayKey } from "./todayData";
 import { actorInfo, type ApiTask, TALK_MARK, VOICE_MARK } from "./types";
 import { PHONE_MQ } from "./phone";
@@ -101,6 +102,8 @@ interface FeedThread {
   /** 手続きを待っている物(#460)。待っている前提の番号と、元の番(質問・報告・名指し外れ) */
   waitingOn?: number[];
   heldPhase?: Phase;
+  /** 「声で話す」の印(#1852) */
+  voice?: boolean;
   /** 「あとで」にしまった物(#998)が、次の朝に戻る時刻 */
   asideUntil?: string;
   /** クローンの答えの下書き(#1261 の段2)。未回答の質問か、選ぶ前の報告に付く */
@@ -782,6 +785,7 @@ function Column({
                 <button type="button" className="ai-jump-row" onClick={() => openRow(open.list, t)}>
                   <span className="ai-thread-seq">#{t.task.seq}</span>
                   <TodaySign task={t.task} day={day} />
+                  <VoiceSign on={t.voice} />
                   <span className="ai-jump-title">{t.task.title}</span>
                   <span className={`ai-jump-turn turn-${t.phase}`}>{shortTurn(t)}</span>
                   <span className="ai-count">{t.counts?.total ?? 0}回</span>
@@ -832,6 +836,7 @@ function Column({
                         <button type="button" className="ai-jump-row ai-aside-row" aria-expanded={shown} onClick={() => toggleAside(t.task.id)}>
                           <span className="ai-thread-seq">#{t.task.seq}</span>
                           <TodaySign task={t.task} day={day} />
+                          <VoiceSign on={t.voice} />
                           <span className="ai-jump-title">{t.task.title}</span>
                           <span className={`ai-jump-turn turn-${t.heldPhase ?? "ai"}`}>{shortTurn({ ...t, phase: t.heldPhase ?? "ai" })}</span>
                         </button>
@@ -1324,6 +1329,8 @@ function Thread({
             #{tag}
           </span>
         ))}
+        {/* 画面で答えづらい質問と報告は、印だけ付けて、声でまとめて話す(#1852) */}
+        {(ph === "ask" || ph === "review") && <VoiceMark task={task} on={!!t.voice} onChanged={onDone} />}
         <time dateTime={t.lastAt}>{when(t.lastAt)}</time>
         {ASIDE_FROM.includes(t.phase) && (
           <button

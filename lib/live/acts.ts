@@ -15,13 +15,14 @@ import { addMemo, deleteTask, getTask, getTaskActivity, type Task, updateTask, V
 import { putBackToday, setToday, type TodayWas, undoOrder } from "../todayMark";
 import { isTodayOn, todayKey } from "../todayMarkRules";
 import { isWaitingOn } from "../place";
+import { putBackVoice, setVoiceMark, voiceKind } from "../voiceMark";
 import type { AppChangeKind } from "./changes";
 import { askYes, CONFIRM_WHAT, needsYes, runYes } from "./confirm";
 import { add, ask, assign, type Change, close, type Done, isShut, type MoveUndo, order, reopen, setDue, short, taskOf, unask } from "./moves";
 import { MEMO_MAX, SAID_MAX } from "./rules";
 import { type TalkRow, talkFor } from "./talks";
 
-export const LIVE_WHAT = ["today_on", "today_off", "order", "memo", "time", "due", "done", "archive", "add", "assign", "ask", "card", ...CONFIRM_WHAT] as const;
+export const LIVE_WHAT = ["today_on", "today_off", "order", "memo", "time", "due", "done", "archive", "add", "assign", "ask", "voice_on", "voice_off", "card", ...CONFIRM_WHAT] as const;
 export type LiveWhat = (typeof LIVE_WHAT)[number];
 export interface LiveInput {
   talk: string;
@@ -51,6 +52,8 @@ interface TimeWas {
 type Undo =
   | { mark: TodayWas | null }
   | { memo: number }
+  /** 「声で話す」の印(#1852)の、前の時刻と、声で付け外しした後の時刻 */
+  | { voice: string | null; set: string | null }
   | { was: TimeWas; put: TimeWas; doing?: { by: string | null; at: string | null } }
   /** 完了・新しいタスク・締切など(lib/live/moves.ts)。ふつうの道具で変えた物(lib/live/changes.ts)も、同じ形 */
   | MoveUndo
@@ -151,6 +154,7 @@ function act(input: LiveInput, text: string, said: string, talk: TalkRow, now: D
     : what === "archive" ? close(task, "archived")
     : what === "due" ? setDue(task, text, now)
     : what === "assign" ? assign(task, input.to)
+    : what === "voice_on" || what === "voice_off" ? markVoice(task, what === "voice_on", now)
     : apply(task, what as "today_on" | "today_off" | "memo" | "time", text, now);
   return done && { task, done };
 }
@@ -158,6 +162,13 @@ function act(input: LiveInput, text: string, said: string, talk: TalkRow, now: D
 function save(talk: TalkRow, taskId: string, what: LiveWhat, done: Done<Undo>, said: string, now: Date) {
   getDb().run(sql`INSERT INTO live_acts (talk_id, at, kind, task_id, text, said, undo)
     VALUES (${talk.id}, ${now.toISOString()}, ${what}, ${taskId}, ${done.text}, ${said}, ${JSON.stringify(done.undo)})`);
+}
+
+/** 「声で話す」の印を付ける・外す(#1852)。もうその形なら null */
+function markVoice(task: Task, on: boolean, now: Date): Done<Undo> | null {
+  if (!!voiceKind(task) === on) return null;
+  const { voiceAt } = setVoiceMark(task.id, on, "human", now)!;
+  return { text: on ? `「${short(task)}」に「声で話す」の印を付けました` : `「${short(task)}」の「声で話す」の印を外しました`, undo: { voice: task.voiceAt, set: voiceAt } };
 }
 
 const timeOf = (t: Task): TimeWas => ({
@@ -260,6 +271,7 @@ export function undoAct(id: unknown, now = new Date()): LiveAct {
       else setToday(row.task_id, false, "human", now);
     }
     else if ("memo" in undo) db.run(sql`DELETE FROM activity_log WHERE id = ${undo.memo} AND task_id = ${row.task_id} AND action = 'memo'`);
+    else if ("voice" in undo) putBackVoice(task.id, undo.voice, undo.set);
     else if ("was" in undo) putBackTime(task, undo);
     else if ("change" in undo) {
       putBack(task, undo.change);
