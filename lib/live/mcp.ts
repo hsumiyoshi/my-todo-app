@@ -57,12 +57,12 @@ export function registerLiveTools(server: McpServer, ctx: { actor: () => string;
     {
       title: "声で頼まれた事を当てる",
       description:
-        "声の会話の間に、人間が声で頼んだか「はい」と答えた時だけ使う(#1825)。today_on=今日やるに入れる / today_off=今日やるから外す / memo=自分用のメモを足す(AI には届かない) / time=やる日と時刻を決める / card=新しいタスクの案を、秘書の窓に出す(人間が画面で押すとタスクになる)。変えた事は秘書の窓に出て、人間が1回で戻せる。人間が頼んでいないのに使わない。ほかの事(完了・削除・担当・締切・AI への頼み・質問への答え)は、声では決めない",
+        "声の会話の間に、人間が声で頼んだか「はい」と答えた時だけ使う(#1825)。today_on=今日やるに入れる / today_off=今日やるから外す / memo=自分用のメモを足す(AI には届かない) / time=やる日か、日と時刻を決める(AI の担当のタスクも、報告が済んで人間を待つ物も変えられる) / card=新しいタスクの案を、秘書の窓に出す(人間が画面で押すとタスクになる)。変えた事は秘書の窓に出て、人間が1回で戻せる。人間が頼んでいないのに使わない。ほかの事(完了・削除・担当・締切・AI への頼み・質問への答え)は、声では決めない",
       inputSchema: {
         talk,
         what: z.enum(LIVE_WHAT),
         seq: z.number().int().positive().optional().describe("タスクの番号。card には要らない"),
-        text: z.string().optional().describe("memo はメモの文、time は「2026-01-05 15:00」か「2026-01-05 15:00-16:00」、card はタスクの題名(動詞で終える)。today_on と today_off には要らない"),
+        text: z.string().optional().describe("memo はメモの文、time は日だけの「2027-01-05」か、時刻も付けた「2027-01-05 15:00」「2027-01-05 15:00-16:00」(年は live_start の now から数える)、card はタスクの題名(動詞で終える)。today_on と today_off には要らない"),
         said: z.string().describe("人間が言った言葉。頼まれた所だけを、そのまま書く。人間の画面に出る"),
       },
       annotations: WRITE,
