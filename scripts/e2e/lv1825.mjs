@@ -32,7 +32,8 @@ const rpc = async (method, params, as = "VoiceTalk") => {
   return JSON.parse(data).result;
 };
 const tool = async (name, args) => (await rpc("tools/call", { name, arguments: args }))?.content?.[0]?.text ?? "";
-const day = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+// アプリの1日は朝4時に替わる(lib/todayMarkRules.ts)。0時〜4時に流しても落ちないように、4時間ずらして数える
+const day = (n) => new Date(Date.now() - 4 * 3_600_000 + n * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 const make = async (b) => (await req("POST", "/api/tasks", { status: "todo", ...b })).json.task;
 
 // ---- 声の側 ----

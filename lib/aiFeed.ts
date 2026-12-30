@@ -44,6 +44,7 @@ export interface FeedMessage {
     aiPickReason?: string | null;
     /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
     humanOnly?: boolean;
+    nextDay?: boolean;
   };
   /** kind=report の時だけ。報告に付いた「決める事」と選択肢(#1625)。無い報告は付けない */
   decisions?: Decision[];
@@ -364,6 +365,7 @@ export function aiFeedColumn(aiId: string, label: string, now = Date.now(), nigh
           aiPick: q.aiPick,
           aiPickReason: q.aiPickReason,
           humanOnly: q.humanOnly,
+          nextDay: q.nextDay,
         },
       };
       if (!q.answeredAt) openQuestion = m;

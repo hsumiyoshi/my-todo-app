@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-/** 質問を発行: { taskId, text, options?, pattern_id?, pattern_note?, recommended?, recommended_reason?, human_only?, purpose? } */
+/** 質問を発行: { taskId, text, options?, pattern_id?, pattern_note?, recommended?, recommended_reason?, human_only?, next_day?, purpose? } */
 export async function POST(req: NextRequest) {
   const actor = authenticateApi(req);
   if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -57,6 +57,7 @@ export async function POST(req: NextRequest) {
         recommended: body.recommended,
         recommendedReason: body.recommended_reason,
         humanOnly: body.human_only,
+        nextDay: body.next_day,
         purpose: body.purpose,
       }
     );

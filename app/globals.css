@@ -19231,6 +19231,12 @@ span.talk-card-open {
   color: var(--accent);
   font-weight: 600;
 }
+/* 次の日にやる物を選ぶ質問(#1834)の、選ぶとどうなるかの1行 */
+.question-nextday {
+  margin: -4px 0 10px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
 /* 本人だけ。クローンと秘書長が答えない質問 */
 .question-humanonly {
   display: flex;

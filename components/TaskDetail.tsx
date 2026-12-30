@@ -17,7 +17,7 @@ import CommentBody, { newRefSeen, refNodes } from "./CommentBody";
 import MdToolbar from "./MdToolbar";
 import QuestionHint, { type QuestionHintData } from "./QuestionHint";
 import { AiPickLine, AiPickMark } from "./AiPick";
-import { HumanOnlyLine } from "./HumanOnly";
+import { HumanOnlyLine, NextDayLine } from "./HumanOnly";
 import CloneDraft, { DRAFT_SEND, draftEditText, type CloneDraftData } from "./CloneDraft";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import AskSheet from "./AskSheet";
@@ -2408,6 +2408,8 @@ interface OpenQuestion {
   aiPickReason?: string | null;
   /** 本人だけ(#1336)。クローンと秘書長が答えない質問 */
   humanOnly?: boolean;
+  /** 次の日にやる物を選ぶ質問か(#1834) */
+  nextDay?: boolean;
   /** クローンの答えの下書き(#1261 の段2) */
   draft?: CloneDraftData;
   createdAt?: string;
@@ -2704,6 +2706,7 @@ function QuestionCard({
       </div>
       <QuestionHint hint={q.hint} />
       <HumanOnlyLine on={q.humanOnly} />
+      <NextDayLine on={q.nextDay} />
       <AiPickLine pick={q.aiPick} reason={q.aiPickReason} />
       {/* 一番上の質問の答える所だけを、全文の下の端に留める(#1632)。答えると、次の質問が一番上になる */}
       {first ? (
