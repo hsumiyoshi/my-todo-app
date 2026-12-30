@@ -1,5 +1,6 @@
 /**
  * 声で頼まれた事のうち、戻せない物(#1846。人間が決めた): 削除・質問への答え・報告に続けて依頼。
+ * 本番に出してよいかの質問も、同じ形で答えられる(人間が決めた)。
  * 中身を読み上げ、人間が「はい」と答えてから行う。話し相手の AI が読み上げを飛ばせないよう、道具を2つに分ける:
  * live_do は、読み上げる文と印(confirm)を返すだけで、何も変えない。live_yes が、印の物を、読み上げたとおりに行う
  */
@@ -17,11 +18,6 @@ import { sayText } from "./rules";
 export const CONFIRM_WHAT = ["answer", "redo", "delete"] as const;
 export type ConfirmWhat = (typeof CONFIRM_WHAT)[number];
 export const needsYes = (what: string): what is ConfirmWhat => (CONFIRM_WHAT as readonly string[]).includes(what);
-
-/** 本番に出す許可も、声で受けるか。切り替える時は、人間に聞く */
-export const RELEASE_BY_VOICE = false;
-/** 本番に出してよいかを聞く質問か */
-const asksRelease = (q: ApiQuestion) => q.options.some((o) => /本番|デプロイ|deploy/i.test(o)) || /本番に(?:出|反映|公開)|デプロイ/.test(q.text);
 
 const KEY = "live.ask";
 /** 印が効く間(分)と、読み上げにかかる、いちばん短い時間(秒) */
@@ -49,7 +45,6 @@ function questionOf(task: Task, text: string): ApiQuestion {
     .reverse();
   const q = pickAnswerTarget(open, text);
   if (!q) throw new ValidationError("このタスクに、答えを待つ質問はありません");
-  if (!RELEASE_BY_VOICE && asksRelease(q)) throw new ValidationError("本番に出してよいかの質問は、声では答えられません。画面で答えるよう伝えてください");
   return q;
 }
 

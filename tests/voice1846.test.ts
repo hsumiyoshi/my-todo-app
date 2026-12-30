@@ -368,17 +368,19 @@ test("質問への答え: 質問と答えを読み上げ、「はい」の後に
   assert.equal(questionsForTask(u.id)[0].answeredAt, null);
 });
 
-test("質問への答え: 本番に出してよいかの質問は、声では受けない", () => {
+test("質問への答え: 本番に出してよいかの質問も、声で答えられる。読み上げるまでは答えにならず、答えは人間の物として残る", () => {
   const t = theirs();
   claimTask(t.id, AI);
   askQuestion(t.id, "新しい版を出してよいですか", ["本番に出す", "まだ出さない"], AI, { purpose: "使えるようにするため" });
-  for (const text of ["本番に出す", "まだ出さない", "いいよ"]) assert.throws(() => say({ what: "answer", seq: seq(t), text }), /本番に出してよいかの質問は、声では答えられません/);
-  assert.equal(questionsForTask(t.id)[0].answeredAt, null);
-  // 選択肢に書いていなくても、質問の文で分かる
-  const u = theirs({ title: "棚の色" });
-  claimTask(u.id, AI);
-  askQuestion(u.id, "新しい版を本番に出してよいですか", ["はい", "いいえ"], AI, { purpose: "使えるようにするため" });
-  assert.throws(() => say({ what: "answer", seq: seq(u), text: "はい" }), /声では答えられません/);
+  const answer = () => questionsForTask(t.id)[0];
+  const r = say({ what: "answer", seq: seq(t), text: "本番に出す", said: "それ、出しちゃって" });
+  assert.match(r, /^まだ何も変えていません。.*質問「新しい版を出してよいですか」に、「本番に出す」と答えます。いいですか/);
+  assert.throws(() => yes(token(r), {}, sec(1)), /まだ読み上げていません/);
+  assert.throws(() => yes(token(r), { said: "いや、まだ待って" }), /「はい」と言っていません/);
+  assert.equal(answer().answeredAt, null);
+  yes(token(r));
+  assert.deepEqual([answer().answer, answer().answeredBy], ["本番に出す", "human"]);
+  assert.deepEqual(comments(t.id).filter((c) => c.kind === "answer").map((c) => c.pen), ["voice"], "声で許可した事が、記録で分かる");
 });
 
 test("続けて依頼: 報告が返事を待つ物だけ。「はい」の後に、差し戻しとして AI に届く", () => {
