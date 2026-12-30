@@ -20,6 +20,7 @@ import { aiWeekSummary, getWeeklySettings, resolveWeekStart } from "@/lib/lifelo
 import { refreshWeekWeather } from "@/lib/lifelog/weather";
 import {
   addComment,
+  besideNote,
   claimActive,
   claimTask,
   createTask,
@@ -88,7 +89,7 @@ import { todayForAi, todayKey } from "@/lib/todayMarkRules";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 import { registerLiveTools } from "@/lib/live/mcp";
-import { isPenned, PEN_FOR_AI } from "@/lib/pen";
+import { penForAi } from "@/lib/pen";
 import {
   ASK_MAX,
   BACKGROUND_MAX,
@@ -183,6 +184,8 @@ function helpStep(v: ViewItem, me: Actor): string | undefined {
 /** 作業中の欄のうち、そのまま続けず確かめさせる物 */
 /** 人間が「AI に送る」で、この AI あてに書いた物(#1792)の次の一手。start_session と next_ai_tasks で同じ文にする */
 function sentHint(d: ViewItem["detail"]): string {
+  if (d?.openQuestion)
+    return "あなたの質問の答えを待っている間に、人間が声の会話で頼んだ物です。読んで add_comment で返してください。状態と担当は変えません。頼みの中に質問の答えがある時は、update_task で status を todo に戻して質問を取り下げてから、claim_task で続けます";
   const start =
     d?.onClaim === "take"
       ? "作業が要る時は claim_task で始める(担当が人間からあなたに変わる)。終わったら complete_task で報告する"
@@ -473,8 +476,11 @@ const handler = createMcpHandler(
           task,
           ...(today ? { today } : {}),
           questions: questionsForTask(id),
-          // 秘書が書いて人間が押したコメント(#1838)は、書き手(actor)が human のまま残る。文を書いた人を添える
-          activity: getTaskActivity(id).map((a) => (isPenned(a.detail) ? { ...a, writtenBy: PEN_FOR_AI } : a)),
+          // 秘書が書いて人間が押した物(#1838)と、人間が声で頼んだ物(#1846)は、書き手(actor)が human のまま残る。文を書いた人を添える
+          activity: getTaskActivity(id).map((a) => {
+            const by = penForAi(a.detail);
+            return by ? { ...a, writtenBy: by } : a;
+          }),
           deps: { prerequisites: prerequisitesOf(id), dependents: dependentsOf(id) },
         });
       }
@@ -1254,7 +1260,7 @@ const handler = createMcpHandler(
       "add_comment",
       {
         description:
-          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(#646)。夜の0時〜朝7時(日本時間)の分は、アプリが預かり、朝7時にまとめて届ける(#1748)。自分でためずに、いつでも書いてよい。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。完了したタスクに人間が送った文へ答えると、その答えが報告待ちになり、人間が完了にするか選ぶ(#1816)。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。「ありがとう」「了解」だけのコメントには、返事を書かず、mark_read で「読みました」の印だけを付ける(#1792)。30分遅れると困る知らせは、add_comment でなく alert_human で出す(コメントの通知はまとめられ、アプリが開いていると届かない。#877)。最後に読んだ後(start_session がそのタスクの人間の発言を返した時・get_task・get_briefing)に人間のコメントが届いていると、書かずに断り、届いたコメントを返す(#879。AI のコメントは人間への返事に数えるので、読まずに別の件を書くと、人間のコメントが未応答の欄から消えていた)。読んで、答えも含めて書き直す。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
+          "タスクにコメントを残す(作業報告・引き継ぎメモなど)。人間の最後の発言が、ふつうのコメントか、回答欄に自分で書いた文(選択肢以外)なら、人間に通知が届く。人間がまた書くまで毎回、通知の対象になる。返信と報告の通知は、最初の1通はすぐ届き、続く30分の分は1通にまとまる(#646)。夜の0時〜朝7時(日本時間)の分は、アプリが預かり、朝7時にまとめて届ける(#1748)。自分でためずに、いつでも書いてよい。選択肢を選んだだけの回答の後は届かない。ほかのAIが作業占有中のタスクにも書ける。その時は占有しているAIへの申し送りになり(start_session の otherAiComments)、人間への返事には数えない。Claude アプリの AI が、人間と声で話している間に、ほかの AI の受け持つタスクへ書いた物は、人間の頼みとしてその AI に届く(#1848。会話の外で書いた物は、覚え書きになる)。完了したタスクに人間が送った文へ答えると、その答えが報告待ちになり、人間が完了にするか選ぶ(#1816)。手がかりを渡すために別のタスクを立てなくてよい。人間が名指しして渡したタスクに答えただけで24時間着手しないと、担当は人間に戻る(人間は質問のつもりで渡す事がある。作業も頼まれたら、答えた後に claim_task で着手する。#823)。「ありがとう」「了解」だけのコメントには、返事を書かず、mark_read で「読みました」の印だけを付ける(#1792)。30分遅れると困る知らせは、add_comment でなく alert_human で出す(コメントの通知はまとめられ、アプリが開いていると届かない。#877)。最後に読んだ後(start_session がそのタスクの人間の発言を返した時・get_task・get_briefing)に人間のコメントが届いていると、書かずに断り、届いたコメントを返す(#879。AI のコメントは人間への返事に数えるので、読まずに別の件を書くと、人間のコメントが未応答の欄から消えていた)。読んで、答えも含めて書き直す。人間のコメントで日時・場所・手順・条件などの詳しい事が届いたら、返事に加えて update_task で説明の欄にも写す(#876)",
         inputSchema: {
           id: z.string().describe(`タスクの id。Claude アプリの AI が、人間と声で話した事の要約を秘書に渡す時は、${TALK_ID} と書く(#1825)`),
           text: z.string().describe(`コメントの文。${MD_HELP}`),
@@ -1271,6 +1277,9 @@ const handler = createMcpHandler(
           // 今日の現況(#1531)。書けなかった時は訳を、今日やるのタスクに添え忘れた時は頼む一言を返す(コメントは残っている)
           const statusNote = todayStatusFromAi(id, today_status, writer());
           const skippedNote = statusNote ? { todayStatusNote: statusNote } : {};
+          // 声で話す相手の AI が、ほかの AI の受け持つタスクに書いた(#1848)。人間の頼みとして届いたか、覚え書きになったかを返す
+          const beside = besideNote(id);
+          if (beside) return ok({ ok: true, note: beside, ...skippedNote });
           // ほかのAIの占有中に書いた物は、申し送りとして記録した(#275)
           if (before?.claimedBy && before.claimedBy !== writer() && claimActive(before)) {
             return ok({ ok: true, note: `${before.claimedBy} が作業占有中なので、申し送りとして記録しました。占有しているAIの start_session に届きます(人間への返事には数えません)`, ...skippedNote });

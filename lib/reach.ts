@@ -6,11 +6,11 @@ import { linkedAi } from "./chief/consult";
 import { stepsAskComment, type CommentReach } from "./reachRules";
 import { homeAi, type SendInfo } from "./sendRules";
 import { pendingSends, takenBySend } from "./sent";
-import type { SECRETARY_PEN } from "./pen";
+import { fromHuman, type Pen, voiced } from "./pen";
 import { addComment, claimActive, isAutoNote, isReportPending, nextRound, openTalk, type Task } from "./tasks";
 
-/** 会話の最後の発言(アプリと秘書の記録・定型の記録は除く)。withCross: 担当でない AI とのやりとり(#1792)も見る */
-export function lastWord(taskId: string, withCross = false): { actor: string; text: string; at: string; to: string | null; kind: string | null } | null {
+/** 会話の最後の発言(アプリと秘書の記録・定型の記録は除く)。声の会話の AI が人間の頼みとして書いた物(#1848)は、人間の発言として返す。withCross: 担当でない AI とのやりとり(#1792)も見る */
+export function lastWord(taskId: string, withCross = false): { actor: string; text: string; at: string; to: string | null; kind: string | null; voiced: boolean } | null {
   const rows = getDb().all<{ actor: string; detail: string | null; created_at: string }>(
     sql`SELECT actor, detail, created_at FROM activity_log WHERE task_id = ${taskId} AND action = 'comment' AND (actor = 'human' OR actor LIKE 'ai:%') ORDER BY created_at DESC, id DESC`
   );
@@ -18,7 +18,7 @@ export function lastWord(taskId: string, withCross = false): { actor: string; te
     try {
       const d = JSON.parse(r.detail ?? "{}") as { text?: string; kind?: string; to?: unknown; cross?: unknown };
       if (isAutoNote(d) || (!withCross && d.cross === true)) continue;
-      return { actor: r.actor, text: String(d.text ?? ""), at: r.created_at, to: typeof d.to === "string" ? d.to : null, kind: d.kind ?? null };
+      return { actor: fromHuman(r.actor, d) ? "human" : r.actor, text: String(d.text ?? ""), at: r.created_at, to: typeof d.to === "string" ? d.to : null, kind: d.kind ?? null, voiced: voiced(d) };
     } catch {
       // 壊れた記録は飛ばす
     }
@@ -70,10 +70,10 @@ export function sendTo(t: Task, now = new Date()): string {
  * 人間のコメントを書く。送り先(to)の印を付けると、その AI の返信待ちに出る。
  * to: 画面で選んだ相手。null か空は「届けない」。渡さなければ、上の初めの値に従う(送り先を出さない画面・前の版の画面)。
  * 完了した繰り返しに送った文は、開いている次の回に書く(この回を開き直すと、2本になる)。
- * pen: 文は秘書が書き、人間が札を押して足した(#1838)。届け方は、人間が自分で書いた時と同じ。
+ * pen: 文を書いた人の印(秘書 #1838・声で頼まれた AI #1846)。届け方は、人間が自分で書いた時と同じ。
  * 返り値は、届けた AI の呼び名(届けていなければ null)と、次の回に書いた時の番号。タスクが無ければ undefined
  */
-export function writeHumanComment(t: Task, text: string, to?: string | null, pen?: typeof SECRETARY_PEN): { sentTo: string | null; next?: number | null } | undefined {
+export function writeHumanComment(t: Task, text: string, to?: string | null, pen?: Pen): { sentTo: string | null; next?: number | null } | undefined {
   const root = to ? rootOf(to) : "";
   if (root && getAiAliases()[root]) {
     const next = t.status === "done" ? nextRound(t.id) : null;
@@ -103,7 +103,13 @@ function sendMark(t: Task, to: string): { to?: string; cross?: boolean } {
  */
 export function replyFrom(t: Task): SendInfo["waiting"] {
   const out = pendingSends(t.id).map((p) => ({ ai: p.to, name: named(p.to), at: p.at }));
-  if (["done", "archived", "waiting"].includes(t.status)) return out;
+  if (["done", "archived"].includes(t.status)) return out;
+  // 質問の答えを待つ間は、声の会話で届いた頼み(#1848)だけが、質問した AI に届く
+  if (t.status === "waiting") {
+    const ask = lastWord(t.id);
+    const to = sendTo(t);
+    return ask?.actor === "human" && ask.voiced && !ask.kind && !ask.to && !out.some((p) => p.ai === to) ? [...out, { ai: to, name: named(to), at: ask.at }] : out;
+  }
   // 送り先の印の無い物(担当の AI あて・報告した AI あて・急ぎの知らせへの返事)
   const last = lastWord(t.id);
   if (last?.actor !== "human" || last.kind || (last.to && (t.assigneeType !== "ai" || t.talk))) return out;

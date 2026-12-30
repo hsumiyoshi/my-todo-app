@@ -47,7 +47,9 @@ import { isTaskless, tasklessError } from "./taskless";
 import { pendingFor, pendingSends, sentCall, sentOwner, sentSince, takenBySend } from "./sent";
 import { withoutAttachmentNotes } from "./attachmentNoteText";
 import { readTalk, talkPutBack, type Talk } from "./talk";
-import { SECRETARY_PEN, textForAi } from "./pen";
+import { fromHuman, type Pen, TALK_PEN, textForAi, voiced } from "./pen";
+import { isAppActor } from "./live/app";
+import { inTalk } from "./live/talks";
 
 export { CLAIM_TTL_MS, claimActive, isReportPending };
 
@@ -2457,8 +2459,8 @@ export function addComment(
   // decided: 最後に決まった事の1行(#1744。completeTask だけが渡す)
   // to: 人間がこの AI あてに書いた(秘書の報告 #1754・コメントの「届ける」 #1777)。人間の担当のタスクでも、その AI の返信待ちに出す
   // cross: AI の担当のタスクで、担当でない AI あてに書いた(#1792)。担当には届けず、送り先にだけ届ける
-  // pen: 文は秘書が書き、人間が札を押して足した(#1838。lib/pen.ts)
-  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string; cross?: boolean; pen?: typeof SECRETARY_PEN } = {}
+  // pen: 文を書いた人の印。秘書(#1838)か、声で頼まれた AI(#1846。lib/pen.ts)
+  opts: { requireRead?: boolean; decisions?: Decision[]; tidy?: Tidy; decided?: string; to?: string; cross?: boolean; pen?: Pen } = {}
 ): boolean {
   assertText(text, "comment text", kind === "report" || kind === "answer" ? RECORD_MAX : 20_000);
   const db = getDb();
@@ -2469,11 +2471,15 @@ export function addComment(
   // 占有しているAIへの申し送りとして記録する(kind: note)。人間への返事にも、AIの受け取りにも数えない
   // 人間がこの AI あてに送った文(#1792)への返事は、ほかの AI が作業中でも、人間への返事として届ける
   const toMe = !kind || kind === "read" ? pendingFor(id, actor) : null;
-  const relay = !kind && !toMe && heldByOtherAi(existing, actor);
-  if (!relay && !toMe) assertNotHeldByOther(existing, actor, "comment");
+  // 声で話す相手の AI が、ほかの AI の受け持つタスクに書いた物(#1848)。会話の間なら人間の頼みとして届け、外なら覚え書きにする。
+  // どちらも、受け持ちの AI の返事には数えない(前は返事に数え、返していない人間のコメントが、返信待ちから消えた)
+  const beside = kind || toMe ? null : besideOwner(existing, actor);
+  const ask = beside === "ask";
+  const relay = !kind && !toMe && !ask && heldByOtherAi(existing, actor);
+  if (!relay && !toMe && !ask) assertNotHeldByOther(existing, actor, "comment");
   // 読まずに書くと、別の件でも人間のコメントへの返事に数え、未応答の欄から消えた(#879)。
   // 断って、届いたコメントを見せる。見せた時点で読んだとし、書き直しは通す
-  if (opts.requireRead && !relay && (!kind || kind === "read") && actor.startsWith("ai:")) {
+  if (opts.requireRead && !relay && !beside && (!kind || kind === "read") && actor.startsWith("ai:")) {
     const unread = unreadHumanComments(id, actor);
     if (unread.length) {
       markRead([id], actor);
@@ -2481,9 +2487,9 @@ export function addComment(
     }
   }
   // 人間が書いた後のAIの発言は、人間へ知らせる(add_comment は届かず、返事に気づけなかった)
-  const replying = !relay && actor.startsWith("ai:") && !kind && (!!toMe || humanAwaitsReply(id));
+  const replying = !relay && !beside && actor.startsWith("ai:") && !kind && (!!toMe || humanAwaitsReply(id));
   // 完了した後のやり取り(#1816)に答えた。答えを報告待ちにし、人間が「完了にする」を選ぶまで、あなたの番に出す
-  if (!relay && !kind && answersTalk(existing, actor, !!toMe)) {
+  if (!relay && !beside && !kind && answersTalk(existing, actor, !!toMe)) {
     db.transaction(() => {
       if (existing.status !== "doing") updateTask(id, { status: "doing" }, actor, { reason: "talk" });
       logActivity(id, actor, "comment", { text: text.trim(), kind: "report", talk: true, ...(toMe?.cross ? { cross: true } : {}) });
@@ -2496,7 +2502,7 @@ export function addComment(
     id,
     actor,
     "comment",
-    relay ? { text: text.trim(), kind: "note", relay: true } : kind ? { text: text.trim(), kind, ...(toMe?.cross ? { cross: true } : {}), ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim(), ...(toMe?.cross ? { cross: true } : {}), ...(opts.to && actor === "human" ? { to: opts.to, ...(opts.cross ? { cross: true } : {}) } : {}), ...(opts.pen && actor === "human" ? { pen: opts.pen } : {}) }
+    relay ? { text: text.trim(), kind: "note", relay: true } : beside ? { text: text.trim(), ...(ask ? { pen: TALK_PEN } : { cross: true }) } : kind ? { text: text.trim(), kind, ...(toMe?.cross ? { cross: true } : {}), ...(opts.decisions?.length ? { decisions: opts.decisions } : {}), ...(opts.tidy && Object.keys(opts.tidy).length ? { tidy: opts.tidy } : {}), ...(opts.decided ? { decided: opts.decided } : {}) } : { text: text.trim(), ...(toMe?.cross ? { cross: true } : {}), ...(opts.to && actor === "human" ? { to: opts.to, ...(opts.cross ? { cross: true } : {}) } : {}), ...(opts.pen && actor === "human" ? { pen: opts.pen } : {}) }
   );
   if (replying) notifyReply(existing, actor, text);
   // 人間が「今夜は続ける」と書いた夜は、朝まで預からない(#1748)
@@ -2506,6 +2512,43 @@ export function addComment(
     db.update(tasks).set({ claimedAt: nowIso() }).where(eq(tasks.id, id)).run();
   }
   return true;
+}
+
+/** 声で話す相手の AI が、会話の外で、ほかの AI の受け持つタスクに書いた覚え書き(#1848)。受け持ちの AI の返事に数えない */
+const isAsideNote = (actor: string, d: { cross?: unknown }): boolean => d.cross === true && isAppActor(actor);
+
+/**
+ * 声で話す相手の AI(Claude アプリ)が、ほかの AI の受け持つタスクに書く時の扱い(#1848)。
+ * ask: 声の会話の間。人間の頼みとして、受け持ちの AI の返信待ちに出す / aside: 会話の外(時刻で動く仕事など)。覚え書き / null: ふつうのコメント
+ */
+function besideOwner(t: TaskRow, actor: Actor): "ask" | "aside" | null {
+  if (!isAppActor(actor) || ["done", "archived"].includes(t.status)) return null;
+  const asker = t.status === "waiting" ? openAskers([t.id]).get(t.id) : undefined;
+  const holder = asker ?? (isReportPending(t) ? t.reportedBy : claimActive(t) ? t.claimedBy : null);
+  const owner = holder?.startsWith("ai:") ? holder : t.assigneeType === "ai" ? (t.assigneeId ?? "") : null;
+  if (owner === null || (owner && sentOwner(owner) === sentOwner(actor))) return null;
+  return inTalk(actor) ? "ask" : "aside";
+}
+
+/** add_comment の返事に添える、どこに届いたか。声で話す相手の AI が、ほかの AI の受け持つタスクに書いた時だけ */
+export function besideNote(id: string): string | null {
+  const c = getDb().select().from(activityLog).where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"))).orderBy(desc(activityLog.id)).limit(1).get();
+  if (!c || !isAppActor(c.actor)) return null;
+  if (getTask(id)?.status === "done") return "完了したタスクなので、AI には届きません。人間の頼みなら、live_do の ask で頼んでください";
+  const d = JSON.parse(c.detail ?? "{}") as { pen?: unknown; cross?: unknown; relay?: unknown };
+  if (d.pen === TALK_PEN) return "このタスクを受け持つ AI に、人間の頼みとして届きます。返事が来るまで、その AI の一覧に出続けます";
+  return d.cross || d.relay ? "覚え書きとして残しました。受け持ちの AI の返信待ちには出ません。人間の頼みなら、live_do の ask で頼んでください" : null;
+}
+
+/** 未回答の質問を出した AI(タスクごと。最初の質問) */
+function openAskers(ids?: string[]): Map<string, string> {
+  const rows = getDb()
+    .select({ taskId: questions.taskId, by: questions.askedBy })
+    .from(questions)
+    .where(and(isNull(questions.answeredAt), ids ? inArray(questions.taskId, ids) : undefined))
+    .orderBy(desc(questions.createdAt), desc(questions.id))
+    .all();
+  return new Map(rows.map((r) => [r.taskId, r.by]));
 }
 
 /** 完了した後のやり取り(#1816)で、この AI の発言が答えになるか。話しかけた相手の AI(担当の AI も)の物だけ。横から書いた AI の物は、ふつうのコメント */
@@ -2650,7 +2693,7 @@ export function humanAwaitsReply(id: string): boolean {
   const rows = getDb()
     .select({ actor: activityLog.actor, detail: activityLog.detail, createdAt: activityLog.createdAt })
     .from(activityLog)
-    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), inArray(activityLog.actor, ["human", CLONE_ACTOR])))
+    .where(and(eq(activityLog.taskId, id), eq(activityLog.action, "comment"), or(inArray(activityLog.actor, ["human", CLONE_ACTOR]), talkPenned())))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(20)
     .all();
@@ -2850,16 +2893,19 @@ export function awaitingAiReply(ids?: string[]): Set<string> {
   for (const c of rows) {
     if (seen.has(c.taskId)) continue;
     let kind: string | undefined;
+    let human = false;
     try {
-      const d = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
-      if (isAutoNote(d)) continue;
+      const d = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string; cross?: unknown };
+      // 声の会話の AI が、会話の外で書いた覚え書き(#1848)も飛ばす
+      if (isAutoNote(d) || isAsideNote(c.actor, d)) continue;
       kind = d.kind;
+      human = fromHuman(c.actor, d);
     } catch {
       // 壊れたコメントは飛ばす(latestCommentByTask と同じ)
       continue;
     }
     seen.add(c.taskId);
-    if (c.actor === "human" && !["reject", "answer", "withdraw"].includes(kind ?? "")) out.add(c.taskId);
+    if (human && !["reject", "answer", "withdraw"].includes(kind ?? "")) out.add(c.taskId);
   }
   return out;
 }
@@ -3502,6 +3548,10 @@ export function relaysSince(taskId: string, me: Actor, since: string | null): { 
  */
 const liveTaskLogs = () => sql`${activityLog.taskId} IN (SELECT id FROM tasks WHERE status NOT IN ('done', 'archived'))`;
 
+/** 声の会話の AI が、人間の頼みとして書いた物(#1848)。書き手は AI だが、返事を待つ所では人間の発言と同じに数える */
+const talkPenned = () => and(like(activityLog.actor, "ai:%"), like(activityLog.detail, `%"pen":"${TALK_PEN}"%`));
+
+/** タスクごとの最新コメント。actor は、声の会話の AI が人間の頼みとして書いた物(#1848)も "human" で返す */
 export function latestCommentByTask(): Map<string, { actor: string; text: string; at: string; kind?: string; to?: string }> {
   const comments = getDb()
     .select()
@@ -3519,7 +3569,7 @@ export function latestCommentByTask(): Map<string, { actor: string; text: string
       // 担当でない AI とのやりとり(#1792)は、担当の AI との会話の最後に数えない(担当の返事待ちが消える)
       if (c.actor === SYSTEM_ACTOR || isAutoNote(detail) || detail.cross === true) continue;
       const text = textForAi(detail);
-      latestByTask.set(c.taskId, { actor: c.actor, text, at: c.createdAt, kind: detail.kind, ...(typeof detail.to === "string" ? { to: detail.to } : {}) });
+      latestByTask.set(c.taskId, { actor: fromHuman(c.actor, detail) ? "human" : c.actor, text, at: c.createdAt, kind: detail.kind, ...(typeof detail.to === "string" ? { to: detail.to } : {}) });
     } catch {
       // 壊れたコメントは無視
     }
@@ -3727,7 +3777,7 @@ export function latestRejectionByTask(): Map<string, { text: string; at: string 
  * 連投された指示・重ねた質問の回答を、最新1件だけでなくすべてAIへ届けるために使う
  */
 export function humanThreadByTask(): {
-  threads: Map<string, { text: string; at: string; kind?: string }[]>;
+  threads: Map<string, { text: string; at: string; kind?: string; voiced?: true }[]>;
   omitted: Map<string, number>;
 } {
   // AIの発言だけでなく、AIの着手・状態の移動(質問・作業中にする)も区切りにする
@@ -3739,7 +3789,7 @@ export function humanThreadByTask(): {
     .where(and(inArray(activityLog.action, ["comment", "status_change"]), liveTaskLogs()))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .all();
-  const threads = new Map<string, { text: string; at: string; kind?: string }[]>();
+  const threads = new Map<string, { text: string; at: string; kind?: string; voiced?: true }[]>();
   const omitted = new Map<string, number>();
   const closed = new Set<string>();
   for (const c of comments) {
@@ -3757,13 +3807,13 @@ export function humanThreadByTask(): {
     // cross: 担当でない AI とのやりとり(#1792)
     if (c.actor === SYSTEM_ACTOR || isAutoNote(detail) || detail.cross) continue;
     // クローンの答え(#1261 の段3)は、人間の答えと同じに届ける(区切りにしない)
-    if (c.actor !== "human" && !(c.actor === CLONE_ACTOR && detail.kind === "answer")) {
+    if (!fromHuman(c.actor, detail) && !(c.actor === CLONE_ACTOR && detail.kind === "answer")) {
       closed.add(c.taskId);
       continue;
     }
     const list = threads.get(c.taskId) ?? [];
     // 新しい20件まで。超えた分は件数だけ返す(古い指示が黙って落ちていた)
-    if (list.length < 20) list.unshift({ text: textForAi(detail), at: c.createdAt, kind: detail.kind });
+    if (list.length < 20) list.unshift({ text: textForAi(detail), at: c.createdAt, kind: detail.kind, ...(voiced(detail) ? { voiced: true as const } : {}) });
     else omitted.set(c.taskId, (omitted.get(c.taskId) ?? 0) + 1);
     threads.set(c.taskId, list);
   }
@@ -3796,7 +3846,7 @@ export function listAnswered(onlyTaskId?: string): {
     .where(
       and(
         eq(activityLog.action, "comment"),
-        inArray(activityLog.actor, ["human", CLONE_ACTOR]),
+        or(inArray(activityLog.actor, ["human", CLONE_ACTOR]), talkPenned()),
         onlyTaskId ? eq(activityLog.taskId, onlyTaskId) : liveTaskLogs()
       )
     )
@@ -3804,7 +3854,7 @@ export function listAnswered(onlyTaskId?: string): {
     .all();
   const followUps = new Map<string, { text: string; at: string }[]>();
   for (const c of [...humanComments].reverse()) {
-    if (c.actor !== "human") continue;
+    if (c.actor === CLONE_ACTOR) continue;
     try {
       const detail = JSON.parse(c.detail ?? "{}") as { text?: string; kind?: string };
       if (detail.kind) continue;
@@ -3963,6 +4013,18 @@ export function listNeedsResponse(
     return row ? [{ task: toApi(row), comment: p.text, commentAt: p.at, comments: p.texts, commentCount: p.texts.length, sentTo: `ai:${p.to}` }] : [];
   });
   if (humanLatest.length === 0) return sends;
+  const { threads, omitted } = pre?.thread ?? humanThreadByTask();
+  // 質問の答えを待っている間に、声の会話で届いた頼み(#1848)。答えを待たずに、質問した AI に届ける。
+  // 人間が画面で書いた物は、今までどおり、質問の答えと一緒に読む
+  const asks = humanLatest.filter(([id, v]) => !v.to && (threads.get(id) ?? []).some((c) => !c.kind && c.voiced)).map(([id]) => id);
+  if (asks.length) {
+    const askers = openAskers(asks);
+    for (const row of db.select().from(tasks).where(and(inArray(tasks.id, asks), eq(tasks.status, "waiting"))).all()) {
+      const by = askers.get(row.id);
+      const texts = threads.get(row.id)!.filter((c) => !c.kind).map((c) => c.text);
+      if (by?.startsWith("ai:")) sends.push({ task: toApi(row), comment: texts.at(-1)!, commentAt: latestByTask.get(row.id)!.at, comments: texts, commentCount: texts.length, sentTo: by });
+    }
+  }
   // 急ぎの知らせの後に人間が返した物(32回目)。人間の担当でも、知らせたAIにだけ届ける(aiView の needsResponse)
   const alerts = latestAlertByTask();
   const alertReplied = humanLatest.filter(([id, v]) => !v.to && repliesToAlert(alerts.get(id), v.at)).map(([id]) => id);
@@ -3990,7 +4052,6 @@ export function listNeedsResponse(
     )
     .all();
   const infoMap = new Map(humanLatest);
-  const { threads, omitted } = pre?.thread ?? humanThreadByTask();
   // 完了した後のやり取り(#1816)で、送り先を選んで送った物は、上の sends が届ける
   const general = rows.filter((row) => !(row.talk && infoMap.get(row.id)?.to)).map((row) => {
     const info = infoMap.get(row.id)!;
@@ -4279,7 +4340,7 @@ function unreadStart(row: TaskRow, since: string): string {
   // (受け取りだけ返して手放した指示が、引き継いだ側に届かず自動承認で閉じた)
   const lastRelease = lastReleaseAt(row.id, null, since);
   const aiComments = getDb()
-    .select({ at: activityLog.createdAt, detail: activityLog.detail })
+    .select({ at: activityLog.createdAt, actor: activityLog.actor, detail: activityLog.detail })
     .from(activityLog)
     .where(
       and(
@@ -4293,8 +4354,9 @@ function unreadStart(row: TaskRow, since: string): string {
     .all()
     .filter((c) => {
       try {
-        const kind = JSON.parse(c.detail ?? "{}").kind;
-        return kind !== "withdraw" && kind !== "note";
+        const d = JSON.parse(c.detail ?? "{}");
+        // 声の会話の AI が横から書いた物(#1848)は、作業していた AI の返事ではない
+        return d.kind !== "withdraw" && d.kind !== "note" && !fromHuman(c.actor, d) && !isAsideNote(c.actor, d);
       } catch {
         return false;
       }
@@ -4342,11 +4404,12 @@ export function unrepliedInstructions(id: string, since: string | null, until?: 
     // 作業中の指示への返事ではない(返したと見なし、作業中の指示が差し戻しの欄から消えた)
     if (until && c.createdAt > until) continue;
     if (c.actor === SYSTEM_ACTOR || d.kind === "note" || d.kind === "report" || d.kind === "withdraw") continue;
-    if (c.actor.startsWith("ai:")) {
+    const human = fromHuman(c.actor, d);
+    if (!human && c.actor.startsWith("ai:")) {
       if (releasedAt && c.createdAt < releasedAt) continue;
       break; // AIが返した。それより前は読んだ物とする
     }
-    if (c.actor === "human" && !d.kind) out.unshift(textForAi(d));
+    if (human && !d.kind) out.unshift(textForAi(d));
   }
   return out;
 }
@@ -4459,19 +4522,22 @@ export function completeTask(
   const releasedAt = lastReleaseAt(id, unreadSince, since);
   const pending: string[] = [];
   for (const c of recent) {
-    let detail: { text?: string; kind?: string } = {};
+    let detail: { text?: string; kind?: string; cross?: unknown } = {};
     try {
       detail = JSON.parse(c.detail ?? "{}");
     } catch {
       continue;
     }
     // 定型記録と、自分の質問の取り下げの記録は返事に数えない(取り下げの後の完了で、質問前の指示が隠れていた)
-    if (detail.kind === "note" || detail.kind === "withdraw" || c.actor === SYSTEM_ACTOR) continue;
+    if (detail.kind === "note" || detail.kind === "withdraw" || c.actor === SYSTEM_ACTOR || isAsideNote(c.actor, detail)) continue;
+    if (fromHuman(c.actor, detail)) {
+      if (!detail.kind) pending.unshift(textForAi(detail));
+      continue;
+    }
     if (c.actor.startsWith("ai:") && releasedAt && c.createdAt < releasedAt) continue;
     if (c.actor === actor) break; // このAIが返した。それより前の指示は読んだ物とする
     // 前のセッションが着手より前に返していれば、それより前は読んだ物とする
     if (c.actor.startsWith("ai:") && c.createdAt < since) break;
-    if (c.actor === "human" && !detail.kind) pending.unshift(textForAi(detail));
   }
   if (pending.length > 0) unread = pending.join("\n");
   // 着手の後に人間が受け入れ条件・説明などを書き換えていたら知らせる(古い条件のまま完了し、差し戻しで1往復増えた)

@@ -51,7 +51,7 @@ export function noteStart(actor: string, now = new Date()): void {
 /** 作業のセッション(Claude Code)。声では話さないので、声で決める道具は使わせない */
 const WORKER = /^ai:claude-code:/;
 const notWorker = (actor: string) => {
-  if (WORKER.test(actor)) throw new ValidationError("live_do と live_end は、声の会話だけで使います。作業のセッションは update_task や add_comment を使ってください");
+  if (WORKER.test(actor)) throw new ValidationError("live_do・live_yes・live_end は、声の会話だけで使います。作業のセッションは update_task や add_comment を使ってください");
 };
 
 /**
@@ -80,12 +80,8 @@ export function talkFor(key: string, actor: string, now: Date): TalkRow {
   return place(key, actor, start, now);
 }
 
-/**
- * 印の無い書き込みを、どの会話に入れるか。この AI が最後に何かを残した会話か、最後に始めた会話のうち、新しい方。
- * どちらも TALK_GAP_MIN 分より前なら、新しい会話にする
- */
-export function talkNow(actor: string, now: Date): TalkRow {
-  notWorker(actor);
+/** この AI との、今の声の会話。最後に何かを残した会話か、最後に始めた会話のうち、新しい方。どちらも TALK_GAP_MIN 分より前なら null */
+function nowTalk(actor: string, now: Date): { key: string; start: Date } | null {
   const db = getDb();
   const near = (at: string | undefined) => {
     const age = now.getTime() - Date.parse(at ?? "");
@@ -95,9 +91,18 @@ export function talkNow(actor: string, now: Date): TalkRow {
   const lastAt = last ? (last.last_at ?? last.created_at) : "";
   const raw = db.get<{ value: string }>(sql`SELECT value FROM meta WHERE key = ${LAST_START}`)?.value;
   const start = raw ? (JSON.parse(raw) as { at: string; actor: string }) : null;
-  if (start?.actor === actor && start.at > lastAt && near(start.at)) return place(talkKey(new Date(start.at)), actor, new Date(start.at), now);
-  if (last && near(lastAt)) return place(last.key, actor, new Date(last.started_at), now);
-  return place(talkKey(now), actor, now, now);
+  if (start?.actor === actor && start.at > lastAt && near(start.at)) return { key: talkKey(new Date(start.at)), start: new Date(start.at) };
+  return last && near(lastAt) ? { key: last.key, start: new Date(last.started_at) } : null;
+}
+
+/** この AI と、今、声で話しているか(#1848)。見るだけで、会話の行は作らない */
+export const inTalk = (actor: string, now = new Date()): boolean => nowTalk(actor, now) !== null;
+
+/** 印の無い書き込みを、どの会話に入れるか。話している会話が無ければ、新しい会話にする */
+export function talkNow(actor: string, now: Date): TalkRow {
+  notWorker(actor);
+  const t = nowTalk(actor, now) ?? { key: talkKey(now), start: now };
+  return place(t.key, actor, t.start, now);
 }
 
 export const summaryOf = (r: Pick<TalkRow, "summary">): TalkSummary => (r.summary ? (JSON.parse(r.summary) as TalkSummary) : EMPTY_SUMMARY);

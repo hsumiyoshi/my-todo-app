@@ -29,7 +29,7 @@ import { askDraftReason } from "./DraftReason";
 import { useSettleGuard } from "./useSettleGuard";
 import TodaySign from "./TodaySign";
 import { useTodayKey } from "./todayData";
-import { actorInfo, type ApiTask } from "./types";
+import { actorInfo, type ApiTask, TALK_MARK, VOICE_MARK } from "./types";
 import { PHONE_MQ } from "./phone";
 import { fmtShort } from "./dates";
 import { compactMessages } from "./feedMessages";
@@ -42,6 +42,7 @@ import CloneDraft, { draftEditText, type CloneDraftData } from "./CloneDraft";
 import { AiPickLine, AiPickMark } from "./AiPick";
 import DecisionPicks, { DecidedLine, PurposeLine, type DecisionSend } from "./DecisionPicks";
 import { type Decision } from "@/lib/reportDecisions";
+import type { Pen } from "@/lib/pen";
 import { HumanOnlyLine, NextDayLine } from "./HumanOnly";
 import { useSecretaryName } from "./secretaryName";
 
@@ -49,8 +50,8 @@ import { useSecretaryName } from "./secretaryName";
 interface FeedMessage {
   key: string;
   actor: string;
-  /** 秘書が文を書き、人間が押して足した物(#1838) */
-  penned?: true;
+  /** 文を書いた印(lib/pen.ts) */
+  penned?: Pen;
   kind: "request" | "comment" | "report" | "question" | "reject";
   text: string;
   at: string;
@@ -1036,8 +1037,10 @@ function Message({ m, bySeq, full = false }: { m: FeedMessage; bySeq: Map<number
           ? `${ai}の完了報告`
           : m.kind === "question"
             ? `${ai}の質問`
-            : m.penned
+            : m.penned === "secretary"
               ? `${secretary}(あなたが押した)`
+            : m.penned
+              ? `あなた(${m.penned === "talk" ? TALK_MARK : VOICE_MARK})`
               : m.actor === "human"
               ? "あなた"
               : ai;

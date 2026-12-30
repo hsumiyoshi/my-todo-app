@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { Actor } from "./auth";
 import { getDb } from "./db";
 import { tasks } from "./schema";
@@ -119,6 +119,66 @@ export function toggleTodayNo(id: string, actor: Actor, now = new Date()): Task 
     const set = { todayNo: maxNo(day) + 1, todayBy: "human" };
     db.update(tasks).set(set).where(eq(tasks.id, id)).run();
     return toApi({ ...row, ...set });
+  });
+}
+
+/** 並べ替える前と後の番号(#1846)。added は、並べた時に旗を立てた物。by は、番号を付けて人間が選んだ物になった、毎日の物 */
+export interface OrderWas {
+  added: string[];
+  by: string[];
+  before: Record<string, number>;
+  after: Record<string, number>;
+}
+
+/** その日の番号(タスクの id → 番号) */
+const nosOf = (day: string): Record<string, number> =>
+  Object.fromEntries(
+    getDb()
+      .select({ id: tasks.id, no: tasks.todayNo })
+      .from(tasks)
+      .where(and(eq(tasks.todayOn, day), isNotNull(tasks.todayNo)))
+      .orderBy(tasks.todayNo)
+      .all()
+      .map((r) => [r.id, r.no!])
+  );
+const sameNos = (a: Record<string, number>, b: Record<string, number>) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([id, no]) => b[id] === no);
+
+/**
+ * 渡した順に、1番から番号を付ける(#1846。声で「この順番で」と頼まれた時)。今日やるに無い物は、旗も立てる。
+ * 前から番号のある残りは、前の順のまま後ろに続ける(済んだ物は、いちばん後ろ)。番号の付いた物を、順に返す。もうその順なら null
+ */
+export function orderToday(ids: string[], actor: Actor, now = new Date()): { list: Task[]; was: OrderWas } | null {
+  humanOnly(actor);
+  const db = getDb();
+  const day = todayKey(now);
+  return db.transaction(() => {
+    const rows = ids.map((id) => db.select().from(tasks).where(eq(tasks.id, id)).get()!);
+    const shut = rows.find((r) => TODAY_CLOSED_STATUSES.includes(r.status));
+    if (shut) throw new ValidationError(`「${shut.title.slice(0, 40)}」は、もう済んでいます。順番から外してください`);
+    const before = nosOf(day);
+    const added = rows.filter((r) => r.todayOn !== day).map((r) => r.id);
+    const by = rows.filter((r) => r.todayOn === day && isAutoMark(r)).map((r) => r.id);
+    for (const id of added) setToday(id, true, actor, now);
+    const closed = new Set(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.todayOn, day), inArray(tasks.status, TODAY_CLOSED_STATUSES))).all().map((r) => r.id));
+    const rest = Object.keys(before).filter((id) => !ids.includes(id));
+    const after = Object.fromEntries([...ids, ...rest.filter((id) => !closed.has(id)), ...rest.filter((id) => closed.has(id))].map((id, i) => [id, i + 1]));
+    if (!added.length && sameNos(before, after)) return null;
+    for (const [id, no] of Object.entries(after)) db.update(tasks).set({ todayNo: no, ...(ids.includes(id) ? { todayBy: "human" } : {}) }).where(eq(tasks.id, id)).run();
+    return { list: todayTasks(now).filter((t) => t.todayNo), was: { added, by, before, after } };
+  });
+}
+
+/** 並べ替える前の番号に戻す。その後に番号が変わっていたら、上書きしないで断る */
+export function undoOrder(was: OrderWas, actor: Actor, now = new Date()): void {
+  humanOnly(actor);
+  const db = getDb();
+  const day = todayKey(now);
+  db.transaction(() => {
+    if (!sameNos(nosOf(day), was.after)) throw new ValidationError("この後に、順番が変わっています。ホームの「今日やる」で直してください");
+    for (const id of was.added) setToday(id, false, actor, now);
+    clearTodayNos(actor, now);
+    for (const [id, no] of Object.entries(was.before)) db.update(tasks).set({ todayNo: no }).where(eq(tasks.id, id)).run();
+    for (const id of was.by) db.update(tasks).set({ todayBy: "auto" }).where(eq(tasks.id, id)).run();
   });
 }
 

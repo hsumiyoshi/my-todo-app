@@ -459,19 +459,21 @@ test("戻す口: 人間だけ。AI は 403、鍵なしは 401、無い番号は 
   reset();
 });
 
-test("道具: 4つを登録し、読むだけの2つに印を付ける。断る時は訳を返す", async () => {
+test("道具: 5つを登録し、読むだけの2つと、戻せない事をする1つに印を付ける。断る時は訳を返す", async () => {
   reset();
   const tools = new Map<string, (i: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>>();
   const read: string[] = [];
+  const risky: string[] = [];
   const server = {
-    registerTool: (name: string, meta: { annotations: { readOnlyHint: boolean } }, fn: never) => {
+    registerTool: (name: string, meta: { annotations: { readOnlyHint: boolean; destructiveHint?: boolean } }, fn: never) => {
       tools.set(name, fn);
       if (meta.annotations.readOnlyHint) read.push(name);
+      if (meta.annotations.destructiveHint) risky.push(name);
     },
   };
   registerLiveTools(server as never, { actor: () => DUET, writer: () => DUET });
-  assert.deepEqual([...tools.keys()], ["live_start", "live_task", "live_do", "live_end"]);
-  assert.deepEqual(read, ["live_start", "live_task"]);
+  assert.deepEqual([...tools.keys()], ["live_start", "live_task", "live_do", "live_yes", "live_end"]);
+  assert.deepEqual([read, risky], [["live_start", "live_task"], ["live_yes"]]);
   const t = createTask({ title: "棚を直す", status: "todo" }, "human");
   const start = JSON.parse((await tools.get("live_start")!({})).content[0].text) as { talk: string; rules: string[] };
   assert.ok(start.rules.length >= 8);
@@ -483,6 +485,8 @@ test("道具: 4つを登録し、読むだけの2つに印を付ける。断る�
   const bad = await tools.get("live_do")!({ talk: "x", what: "today_on", seq: t.seq, said: "今日やる" });
   assert.deepEqual([bad.isError, /^Error: talk/.test(bad.content[0].text)], [true, true]);
   assert.equal(JSON.parse((await tools.get("live_task")!({ seq: t.seq })).content[0].text).say, "棚を直す");
+  const early = await tools.get("live_yes")!({ talk: start.talk, confirm: "y0", said: "はい" });
+  assert.deepEqual([early.isError, /読み上げた物が見つかりません/.test(early.content[0].text)], [true, true]);
   assert.match((await tools.get("live_end")!({ talk: start.talk, decided: ["白にする"] })).content[0].text, /秘書に渡しました/);
   reset();
 });
