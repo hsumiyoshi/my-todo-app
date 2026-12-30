@@ -335,7 +335,7 @@ export function sessionView(me: Actor): SessionView {
         // onClaim: 作業を始めると変わる物(take = 担当がこの AI に変わる・reopen = 完了した物のやり直しになる)。無ければ、担当と状態は変わらない。
         // 名指しの無い委任に送った物は、ふつうの委任と同じに着手できる
         ...(n.sentTo && !(n.task.assigneeType === "ai" && !n.task.assigneeId && n.task.status !== "done" && !n.task.talk)
-          ? { sentByHuman: true, canStart: false, ...(sentCall(n.task, me) ? { onClaim: sentCall(n.task, me) } : {}) }
+          ? { sentByHuman: true, canStart: false, ...(n.task.status === "waiting" ? { openQuestion: true } : {}), ...(sentCall(n.task, me) ? { onClaim: sentCall(n.task, me) } : {}) }
           : {}),
       })
     );

@@ -18,10 +18,12 @@ import { addChangeProposal, applyChange, conversationForTurn } from "../lib/chat
 import { CHAT_TOOLS, runChatTool } from "../lib/chat/tools";
 import { getComments } from "../lib/clone/tools";
 import { getDb, penOldComments } from "../lib/db";
-import { isPenned, PEN_FOR_AI, PEN_FOR_SELF, SECRETARY_PEN, textForAi } from "../lib/pen";
+import { penForAi, penForSelf, penOf, SECRETARY_PEN, textForAi } from "../lib/pen";
 import { replyFrom, writeHumanComment } from "../lib/reach";
 import { addComment, claimTask, completeTask, createTask, getTask, getTaskActivity, reviewTask, updateTask, type Task } from "../lib/tasks";
 
+const PEN_FOR_AI = penForAi({ pen: SECRETARY_PEN })!;
+const PEN_FOR_SELF = penForSelf({ pen: SECRETARY_PEN })!;
 const BIZ = "claude-code:haruki";
 const AI = `ai:${BIZ}` as const;
 const WORDS = "棚の板は、2枚にしてください";
@@ -51,19 +53,19 @@ test("札から足したコメントは、書き手は人間のまま、秘書�
   assert.deepEqual(JSON.parse(last(t.id).detail!), { text: "自分で書いた" });
   // 印は、人間の記録にだけ付く
   addComment(t.id, "AI の文", AI, undefined, { pen: SECRETARY_PEN });
-  assert.equal(isPenned(last(t.id).detail), false);
+  assert.equal(penOf(last(t.id).detail), null);
 });
 
 test("画面の名前: 秘書の呼び名と「あなたが押した」。自分で書いた物は「自分」", async () => {
   const t = mk();
   await press(t, WORDS);
-  assert.deepEqual(writerInfo(last(t.id), "ふくろう"), { kind: "system", label: "ふくろう", pressed: true });
+  assert.deepEqual(writerInfo(last(t.id), "ふくろう"), { kind: "system", label: "ふくろう", mark: "あなたが押した" });
   assert.deepEqual(writerInfo(last(t.id)).label, "秘書");
-  assert.deepEqual(writerInfo({ actor: "human", detail: JSON.stringify({ text: "x" }) }, "ふくろう"), { kind: "human", label: "自分", pressed: false });
-  assert.deepEqual([isPenned("壊れた"), isPenned(null), isPenned(undefined), isPenned("null"), isPenned({ pen: "だれか" })], [false, false, false, false, false]);
+  assert.deepEqual(writerInfo({ actor: "human", detail: JSON.stringify({ text: "x" }) }, "ふくろう"), { kind: "human", label: "自分", mark: null });
+  assert.deepEqual(["壊れた", null, undefined, "null", { pen: "だれか" }, { pen: "toString" }].map(penOf), [null, null, null, null, null, null]);
   // AI の画面のやりとりにも、印を渡す。並びは人間の側のまま
   const msgs = aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === t.id)!.messages;
-  assert.deepEqual(msgs.filter((m) => m.kind === "comment").map((m) => [m.actor, m.text, m.penned]), [["human", WORDS, true]]);
+  assert.deepEqual(msgs.filter((m) => m.kind === "comment").map((m) => [m.actor, m.text, m.penned]), [["human", WORDS, SECRETARY_PEN]]);
   writeHumanComment(getTask(t.id)!, "自分で書いた");
   const own = aiFeedColumn(BIZ, "事業AI").threads.find((x) => x.task.id === t.id)!.messages.at(-1)!;
   assert.deepEqual([own.text, "penned" in own], ["自分で書いた", false]);
@@ -120,7 +122,7 @@ test("作業中・人間の担当・差し戻しでも、同じ所に届く", as
   addComment(mine.id, "どの店にしますか", AI);
   await press(mine, WORDS);
   assert.equal(JSON.parse(last(mine.id).detail!).to, BIZ);
-  assert.equal(isPenned(last(mine.id).detail), true);
+  assert.equal(penOf(last(mine.id).detail), SECRETARY_PEN);
   assert.deepEqual([waiting(mine.id)?.detail?.comment, waiting(mine.id)?.detail?.sentByHuman], [MARKED, true]);
 });
 
@@ -165,7 +167,7 @@ test("前の分: 押した時刻に、同じ文の人間のコメントが1つ�
   const raw = new Database(process.env.DATABASE_PATH!);
   assert.equal(penOldComments(raw), 1);
   raw.close();
-  const penned = getTaskActivity(t.id).filter((a) => isPenned(a.detail));
+  const penned = getTaskActivity(t.id).filter((a) => penOf(a.detail));
   assert.deepEqual(penned.map((a) => JSON.parse(a.detail!)), [{ text: "印が付く", to: BIZ, pen: SECRETARY_PEN }]);
 });
 

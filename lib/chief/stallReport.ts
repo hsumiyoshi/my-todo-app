@@ -32,7 +32,7 @@ import {
   type StallPlan,
   type StallReportView,
 } from "./stallRules";
-import { SECRETARY_PEN } from "../pen";
+import { type Pen, SECRETARY_PEN } from "../pen";
 
 const DAY_MS = 86_400_000;
 const CLOSED = ["done", "archived"];
@@ -265,7 +265,7 @@ function finish(id: number, outcome: "used" | "replied" | "wrong", done: string,
  * 人間の言葉を、タスクのコメントに書く。人間の担当のタスクでは、頼む AI あての印を付ける(付けないと、どの AI にも届かない)。
  * pen: 案のボタンで書く文は秘書の物なので、書いた人の印を付ける(#1838)
  */
-function tell(t: Task, text: string, aiId: string | null, pen?: typeof SECRETARY_PEN): boolean {
+function tell(t: Task, text: string, aiId: string | null, pen?: Pen): boolean {
   addComment(t.id, text, "human", undefined, { ...(t.assigneeType !== "ai" && aiId ? { to: aiId } : {}), pen });
   return t.assigneeType === "ai" || !!aiId;
 }

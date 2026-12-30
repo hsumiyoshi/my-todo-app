@@ -8,6 +8,7 @@ import ResumeNote from "./ResumeNote";
 import { continuesReport, isSentComment } from "./continueReport";
 import { memoLine, picksTo, sendCase, sendLine, type SendInfo } from "@/lib/sendRules";
 import { talkLine } from "@/lib/talk";
+import { fromHuman } from "@/lib/pen";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS } from "@/lib/aiRun";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -2310,14 +2311,14 @@ export default function TaskDetail({
                 }
                 const memo = item.action === "memo";
                 return (
-                  <div key={item.id} className={`comment-card ${who.kind}${memo ? " memo" : ""}${who.pressed ? " penned" : ""}`}>
+                  <div key={item.id} className={`comment-card ${who.kind}${memo ? " memo" : ""}${who.mark ? " penned" : ""}`}>
                     <div className="comment-head">
                       <span className={`actor-badge ${who.kind}`}>{who.label}</span>
-                      {who.pressed && <span className="pen-mark">あなたが押した</span>}
+                      {who.mark && <span className="pen-mark">{who.mark}</span>}
                       {memo && <span className="memo-mark">自分用の覚え書き</span>}
                       <span className="comment-time">{fullWhen(item.createdAt)}</span>
                       {commentTo(item) && <span className="comment-to">{actorInfo(`ai:${commentTo(item)}`, secretary).label} あて</span>}
-                      {send?.waiting.some((w) => w.at === item.createdAt) && item.actor === "human" && !memo && <span className="reply-wait">返事待ち</span>}
+                      {send?.waiting.some((w) => w.at === item.createdAt) && fromHuman(item.actor, item.detail) && !memo && <span className="reply-wait">返事待ち</span>}
                       <CopyButton text={text} title="コメントをコピー" />
                     </div>
                     {full ? <AskedComment text={text} q={full} /> : <CommentBody text={filesOf(text, files).length ? withoutFileNote(text) : text} />}

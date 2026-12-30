@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { textForAi } from "./pen";
+import { fromHuman, textForAi } from "./pen";
 
 /**
  * AI がタスクの人間のコメントを読んだ時刻(#879)。
@@ -48,12 +48,12 @@ export function unreadHumanComments(taskId: string, actor: string): UnreadCommen
       .find((r) => kindOf(r.detail) !== "note")?.createdAt ?? "";
   const since = read > mine ? read : mine;
   return db
-    .all<{ createdAt: string; detail: string | null }>(
-      sql`SELECT created_at AS createdAt, detail FROM activity_log
-          WHERE task_id = ${taskId} AND actor = 'human' AND action = 'comment' AND created_at > ${since}
+    .all<{ createdAt: string; detail: string | null; actor: string }>(
+      sql`SELECT created_at AS createdAt, detail, actor FROM activity_log
+          WHERE task_id = ${taskId} AND (actor = 'human' OR actor LIKE 'ai:%') AND action = 'comment' AND created_at > ${since}
           ORDER BY created_at, id`
     )
-    .filter((r) => kindOf(r.detail) === undefined)
+    .filter((r) => fromHuman(r.actor, r.detail) && kindOf(r.detail) === undefined)
     .map((r) => ({ at: r.createdAt, text: textForAi(r.detail) }));
 }
 

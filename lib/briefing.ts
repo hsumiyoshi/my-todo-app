@@ -14,7 +14,7 @@ import { CAPTURE_RULES, CAPTURE_TAG, captureInfo } from "./attachments";
 import { filesBriefing } from "./files";
 import { bottleneckOfTask, resolveFinished } from "./chief/bottleneck";
 import { todayForAi, todayKey } from "./todayMarkRules";
-import { isPenned, PEN_FOR_AI } from "./pen";
+import { penForAi } from "./pen";
 
 function line(label: string, value: string | null | undefined): string {
   return value ? `- ${label}: ${value}\n` : "";
@@ -124,7 +124,7 @@ export function buildBriefing(id: string): { task: Task; markdown: string } | nu
     .map((c) => {
       try {
         const detail = JSON.parse(c.detail ?? "{}");
-        return { actor: isPenned(detail) ? PEN_FOR_AI : c.actor, text: String(detail.text ?? ""), kind: detail.kind as string | undefined };
+        return { actor: penForAi(detail) ?? c.actor, text: String(detail.text ?? ""), kind: detail.kind as string | undefined };
       } catch {
         return { actor: c.actor, text: "", kind: undefined };
       }

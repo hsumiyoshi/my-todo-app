@@ -11,7 +11,8 @@ import { listOpenQuestions, questionsForTask } from "../questions";
 import { nightHeldTasks } from "../night";
 import { getTask, getTaskActivity, listTasks, type Task, ValidationError } from "../tasks";
 import { todayTasks } from "../todayMark";
-import { todayKey } from "../todayMarkRules";
+import { isTodayOn, todayKey } from "../todayMarkRules";
+import { decisionsOf } from "./moves";
 import { yourTurnCounts } from "../waitOn";
 import { LIVE_ROWS, LIVE_RULES, sayText, sayTitle, talkKey } from "./rules";
 
@@ -23,11 +24,13 @@ export interface LiveRow {
   say: string;
   due?: string;
   time?: string;
+  /** 今日やるの順番の番号 */
+  no?: number;
 }
 function row(t: Task, today: string): LiveRow {
   const due = t.dueDate ? (t.dueDate < today ? `${day(t.dueDate)}(過ぎた)` : t.dueDate === today ? "今日" : day(t.dueDate)) : undefined;
   const time = t.timeBlockStart?.startsWith(today) ? clock(t.timeBlockStart)! : undefined;
-  return { seq: t.seq, say: sayTitle(t.title), ...(due ? { due } : {}), ...(time ? { time } : {}) };
+  return { seq: t.seq, say: sayTitle(t.title), ...(due ? { due } : {}), ...(time ? { time } : {}), ...(t.todayNo && isTodayOn(t, today) ? { no: t.todayNo } : {}) };
 }
 const pack = (list: Task[], today: string) => ({ count: list.length, rows: list.slice(0, LIVE_ROWS).map((t) => row(t, today)) });
 
@@ -79,6 +82,7 @@ export function liveTask(seq: number) {
     steps: t.steps.slice(0, 7).map((s) => sayText(s, 60)),
     question: q ? { ask: sayText(askLine(q.text)), options: q.options ?? [] } : null,
     report,
+    decide: report ? decisionsOf(t.id).map((d) => ({ ask: sayText(d.ask), options: d.options })) : [],
     note: "お金の額・健康・家族の細かい事が入っている事がある。聞かれた時だけ、確かめてから声に出す",
   };
 }

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 // #1825: Claude アプリの音声モードで話す時の道具と、秘書の窓のカード。
 // 音声モードの代わりに、同じ口(/api/mcp)へ AI として道具を呼ぶ。
-// 確かめる事: 道具の一覧に4つ出る・話の要約を渡す(live_end と、add_comment の id「talk」)・ふつうの道具で変えた物・最初の案内(instructions)・短い一覧・声で決めた物・新しいタスクの案・まとめ、
+// 確かめる事: 道具の一覧に5つ出る・話の要約を渡す(live_end と、add_comment の id「talk」)・ふつうの道具で変えた物・最初の案内(instructions)・短い一覧・声で決めた物・新しいタスクの案・まとめ、
 // 秘書の窓のカード(スマホと PC)・「戻す」で元に戻る・タスクが開く・横にはみ出さない・ページのエラーが無い
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -45,7 +45,7 @@ const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabiliti
 check("最初の案内に live_start が出る", /live_start/.test(init?.instructions ?? ""));
 const { tools } = await rpc("tools/list", {});
 const live = tools.filter((t) => t.name.startsWith("live_"));
-check("声の道具が4つ・読むだけの印は2つ", live.length === 4 && live.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).join() === "live_start,live_task", live.map((t) => t.name).join());
+check("声の道具が5つ・読むだけの印は2つ", live.length === 5 && live.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).join() === "live_start,live_task", live.map((t) => t.name).join());
 
 const start = JSON.parse(await tool("live_start", {}));
 const due = start.due.rows.map((r) => r.say);

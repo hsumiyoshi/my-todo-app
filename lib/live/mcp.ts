@@ -1,7 +1,7 @@
 import type { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
 import { ABOUT_HOW } from "./app";
-import { LIVE_WHAT, type LiveInput, liveDo } from "./acts";
+import { LIVE_WHAT, type LiveInput, liveDo, liveYes, type YesInput } from "./acts";
 import { liveStart, liveTask } from "./list";
 import { ABOUT_PIECE, SUMMARY_LINE, SUMMARY_LINES, type TalkArgs } from "./rules";
 import { endTalk, noteStart } from "./talks";
@@ -45,7 +45,7 @@ export function registerLiveTools(server: McpServer, ctx: { actor: () => string;
     "live_task",
     {
       title: "タスク1件を短く読む",
-      description: "声の会話の間に、タスク1件の事を聞かれた時に使う(#1825)。get_task や get_briefing の代わりの、短い版。何のためか・説明の頭・手順・待っている質問・最後の報告の頭だけを返す",
+      description: "声の会話の間に、タスク1件の事を聞かれた時に使う(#1825)。get_task や get_briefing の代わりの、短い版。何のためか・説明の頭・手順・待っている質問・最後の報告の頭と決める事だけを返す",
       inputSchema: { seq: z.number().int().positive().describe("タスクの番号(live_start の seq)") },
       annotations: READ,
     },
@@ -57,17 +57,35 @@ export function registerLiveTools(server: McpServer, ctx: { actor: () => string;
     {
       title: "声で頼まれた事を当てる",
       description:
-        "声の会話の間に、人間が声で頼んだか「はい」と答えた時だけ使う(#1825)。today_on=今日やるに入れる / today_off=今日やるから外す / memo=自分用のメモを足す(AI には届かない) / time=やる日か、日と時刻を決める(AI の担当のタスクも、報告が済んで人間を待つ物も変えられる) / card=新しいタスクの案を、秘書の窓に出す(人間が画面で押すとタスクになる)。変えた事は秘書の窓に出て、人間が1回で戻せる。人間が頼んでいないのに使わない。ほかの事(完了・削除・担当・締切・AI への頼み・質問への答え)は、声では決めない",
+        "声の会話の間に、人間が声で頼んだ事を、画面で押したのと同じに行う(#1825・#1846。人間が決めた)。AI の担当のタスクも、報告が済んで人間を待つ物も変えられる。【すぐ行う物】はっきり頼まれたら、確かめ直さずに行い、返った文の変わった所を短く読み返す。秘書の窓に出て、人間が1回で戻せる: today_on=今日やるに入れる / today_off=今日やるから外す / order=今日やるの順番を付ける(seqs の順に1番から。今日やるに無い物も入る) / memo=自分用のメモを足す(AI には届かない) / time=やる日か、日と時刻を決める / due=締切だけを変える・外す(予定日は動かない) / done=完了にする(AI の報告が返事を待つ物は、報告を「完了にする」) / archive=やらない事にして片付ける / add=新しいタスクを作る / assign=担当を変える / ask=AI に頼む(作業や質問。その AI に届く)。【読み上げてから行う物】元に戻せないので、ここでは何も変えず、読み上げる文を返す。人間が「はい」と答えたら、live_yes を呼ぶ: answer=AI の質問に答える / redo=AI の報告に、続けて頼む / delete=タスクを消す。【案だけ】card=まだ決めていない思いつきを、秘書の窓に案として出す(人間が押すとタスクになる)。「〜しようかな」は頼みではない。行わずに「やっておく?」と聞く。人間が頼んでいない事には使わない",
       inputSchema: {
         talk,
         what: z.enum(LIVE_WHAT),
-        seq: z.number().int().positive().optional().describe("タスクの番号。card には要らない"),
-        text: z.string().optional().describe("memo はメモの文、time は日だけの「2027-01-05」か、時刻も付けた「2027-01-05 15:00」「2027-01-05 15:00-16:00」(年は live_start の now から数える)、card はタスクの題名(動詞で終える)。today_on と today_off には要らない"),
+        seq: z.number().int().positive().optional().describe("タスクの番号。add・order・card には要らない"),
+        seqs: z.array(z.number().int().positive()).optional().describe("order の時だけ。タスクの番号を、やる順に並べる。書かなかった物は、今の順のまま後ろに続く"),
+        text: z.string().optional().describe("memo はメモの文、time は日だけの「2027-01-05」か、時刻も付けた「2027-01-05 15:00」「2027-01-05 15:00-16:00」(年は live_start の now から数える)、due は締切の日「2027-01-05」か「なし」、add は1行目が題名(動詞で終える)・2行目からが説明、ask と redo は頼む事、answer は答え(選択肢があれば、その文のまま)、card はタスクの題名"),
+        to: z.string().optional().describe("assign・add・ask の時だけ。相手の AI の呼び名(例「開発AI」)か、人間なら human。ask で省くと、そのタスクの AI に届く"),
         said: z.string().describe("人間が言った言葉。頼まれた所だけを、そのまま書く。人間の画面に出る"),
       },
       annotations: WRITE,
     },
     (input: LiveInput) => run(() => liveDo(input, ctx.writer()))
+  );
+
+  server.registerTool(
+    "live_yes",
+    {
+      title: "「はい」の後に、戻せない事を行う",
+      description:
+        "声の会話の間に、live_do が返した文を読み上げ、人間が「はい」と答えた後だけ使う(#1846。人間が決めた)。読み上げたとおりの事(質問への答え・続けて依頼・削除)を行う。元に戻せない。人間が答える前・「いいえ」や、あいまいな答えの時は、呼ばない",
+      inputSchema: {
+        talk,
+        confirm: z.string().describe("live_do が返した印"),
+        said: z.string().describe("人間が答えた言葉。そのまま書く"),
+      },
+      annotations: { ...WRITE, destructiveHint: true },
+    },
+    (input: YesInput) => run(() => liveYes(input, ctx.writer()))
   );
 
   server.registerTool(

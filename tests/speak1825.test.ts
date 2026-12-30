@@ -96,7 +96,7 @@ test("声の試し: 読めない時は、訳を出して失敗にする", async 
 test("設定: 動かすプログラムと置き場所が合い、声で使う4つの道具だけを、押さずに使える", () => {
   const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8"));
   const settings = read("scripts/voice/settings.json") as { permissions: { allow: string[] }; hooks: Record<string, { hooks: { args: string[] }[] }[]> };
-  assert.deepEqual(settings.permissions.allow, ["live_start", "live_task", "live_do", "live_end"].map((n) => `mcp__my-todo__${n}`));
+  assert.deepEqual(settings.permissions.allow, ["live_start", "live_task", "live_do", "live_yes", "live_end"].map((n) => `mcp__my-todo__${n}`));
   for (const event of ["Stop", "UserPromptSubmit"]) assert.equal(settings.hooks[event][0].hooks[0].args[0].replace("${CLAUDE_PROJECT_DIR}", ROOT), SCRIPT);
   const { mcpServers } = read("scripts/voice/mcp.json") as { mcpServers: Record<string, { args: string[]; env: Record<string, string> }> };
   assert.ok(fs.existsSync(path.join(ROOT, mcpServers["my-todo"].args[0])));

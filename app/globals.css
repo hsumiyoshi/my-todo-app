@@ -4537,7 +4537,7 @@ html.tl-max .three-banner {
   border-left: 3px solid var(--ai-text);
 }
 
-/* 秘書が書き、人間が押した物(#1838)は、人間の側の色にする */
+/* 秘書が書き、人間が押した物(#1838)と、声で頼んだ物(#1846)は、人間の側の色にする */
 .comment-card.human,
 .comment-card.penned {
   border-left: 3px solid var(--me-text);

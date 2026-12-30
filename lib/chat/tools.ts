@@ -56,7 +56,7 @@ import { bottleneckOfTask } from "../chief/bottleneck";
 import type { JudgmentCard, NoteCard, OrderCard, RouteCard } from "./store";
 import { isTodayOn, todayKey, todayStatusOf, TODAY_STATUS_MAX } from "../todayMarkRules";
 import { MEMO_BY } from "../sendRules";
-import { isPenned, PEN_FOR_SELF } from "../pen";
+import { penForSelf } from "../pen";
 import { CHIEF_WHY_MAX, JUDGE_PICK_MAX, JUDGE_WHAT_MAX, JUDGE_WHY_MAX, NOTE_TEXT_MAX, NOTE_WHY_MAX, ORDER_ITEMS_MAX } from "../clone/chiefRules";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -713,7 +713,7 @@ function getTaskBySeq(seq: number, now: number): string {
       } catch {
         // 読めないコメントは飛ばす
       }
-      const by = c.action === "memo" ? MEMO_BY : isPenned(c.detail) ? PEN_FOR_SELF : c.actor === "human" ? "人間" : c.actor === "system" ? "アプリ" : (aliases[c.actor.replace(/^ai:/, "")] ?? "AI");
+      const by = c.action === "memo" ? MEMO_BY : penForSelf(c.detail) ? penForSelf(c.detail) : c.actor === "human" ? "人間" : c.actor === "system" ? "アプリ" : (aliases[c.actor.replace(/^ai:/, "")] ?? "AI");
       out.push(`- ${nowLabel(new Date(c.created_at))} ${by}: ${clip(text, 500)}`);
     }
   }

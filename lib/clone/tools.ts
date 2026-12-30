@@ -24,7 +24,7 @@ import { OPTION_MAX } from "../reportDecisions";
 import { ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_TEXT_MAX, ASK_WHY_MAX, ASKS_OPEN_MAX } from "./asks";
 import { CONSULT_QUESTION_MAX, STALL_AI_PART_MAX, STALL_PLANS, STALL_SHOWN, STALL_STEP_MAX, STALL_WHY_MAX } from "../chief/stallRules";
 import { TRIAGE_PER_RUN, TRIAGE_WHY_MAX } from "./triage";
-import { isPenned } from "../pen";
+import { penOf } from "../pen";
 import { EVENING_FIRST_MAX, EVENING_KINDS, EVENING_WHY_MAX, PREP_QUESTION_MAX } from "../evening/rules";
 
 /** 受付の読む道具のうち、クローンが使う物(受付の札の道具と、頼みの道具は入れない) */
@@ -375,7 +375,7 @@ export const READ_TOOL_NAMES = new Set(WANTS_TOOLS.map((t) => t.name).filter((n)
 const CommentsInput = z.object({ days: z.number().int().min(1).max(60).optional() });
 const ReflectionsInput = z.object({ weeks: z.number().int().min(1).max(26).optional() });
 
-/** 人間のコメント(新しい順)。消したタスクのコメントと、秘書が書いて人間が押した物(#1838)は読まない(人間の言葉ではない) */
+/** 人間のコメント(新しい順)。消したタスクのコメントと、秘書や話し相手の AI が文にした物(#1838・#1846)は読まない(人間の言葉ではない) */
 export function getComments(input: { days?: number }, now = Date.now()): string {
   const days = input.days ?? 14;
   const since = new Date(now - days * 86_400_000).toISOString();
@@ -391,7 +391,7 @@ export function getComments(input: { days?: number }, now = Date.now()): string 
       } catch {
         // 読めないコメントは飛ばす
       }
-      return text.trim() && !isPenned(r.detail) ? `${nowLabel(new Date(r.created_at))} #${r.seq ?? "?"} ${r.title}: ${clip(text.replace(/\s+/g, " ").trim(), 300)}` : null;
+      return text.trim() && !penOf(r.detail) ? `${nowLabel(new Date(r.created_at))} #${r.seq ?? "?"} ${r.title}: ${clip(text.replace(/\s+/g, " ").trim(), 300)}` : null;
     })
     .filter((l): l is string => !!l);
   if (lines.length === 0) return `この${days}日に、人間が書いたコメントはありません。`;

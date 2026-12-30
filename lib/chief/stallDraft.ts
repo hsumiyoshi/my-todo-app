@@ -24,7 +24,7 @@ import { pastItems, saveReport, type StallItem, type StallPick, type StallQueue 
 import type { Stalled } from "./stall";
 import { awaitsAi } from "../reach";
 import { MEMO_BY } from "../sendRules";
-import { isPenned, PEN_FOR_SELF } from "../pen";
+import { penForSelf } from "../pen";
 import { isStallPlan, STALL_AI_PART_MAX, STALL_CANDIDATES, STALL_PLAN_LABEL, STALL_SHOWN, STALL_STEP_MAX, STALL_WHY_MAX } from "./stallRules";
 
 /** 1件の説明・コメントの1つを渡す長さ(字) */
@@ -50,7 +50,7 @@ function comments(taskId: string): string[] {
       try {
         const d = JSON.parse(c.detail ?? "{}") as { text?: unknown; kind?: string };
         const text = flat(String(d.text ?? ""));
-        return text && d.kind !== "note" && d.kind !== "read" ? [`${nowLabel(new Date(c.created_at))} ${c.action === "memo" ? MEMO_BY : isPenned(d) ? PEN_FOR_SELF : who(c.actor)}: ${clip(text, COMMENT_READ)}`] : [];
+        return text && d.kind !== "note" && d.kind !== "read" ? [`${nowLabel(new Date(c.created_at))} ${c.action === "memo" ? MEMO_BY : (penForSelf(d) ?? who(c.actor))}: ${clip(text, COMMENT_READ)}`] : [];
       } catch {
         return [];
       }

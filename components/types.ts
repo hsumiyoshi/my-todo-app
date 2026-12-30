@@ -1,5 +1,5 @@
 import { aiDisplayName } from "@/lib/aiName";
-import { isPenned } from "@/lib/pen";
+import { penOf } from "@/lib/pen";
 import type { Talk } from "@/lib/talk";
 // クライアント側で使う API レスポンスの型(lib/ はサーバー専用のため別定義)
 /** 今日の準備(#1478)。下調べ(#458)の子タスクの様子。決まりは lib/todayMarkRules.ts の prepState */
@@ -285,12 +285,18 @@ export function actorInfo(actor: string, secretary = "秘書"): {
   return { kind: "system", label: actor };
 }
 
+/** 声の会話で言った物(#1846)と、声の会話の AI が人間の頼みとして書いた物(#1848)に添える印 */
+export const VOICE_MARK = "声の会話で";
+export const TALK_MARK = "声の頼み";
+
 /**
- * コメントを書いた人の名前(#1838)。秘書が文を書き、人間が押して足した物は、記録の書き手が人間のままなので、印を見て秘書と出す。
- * pressed は、人間が押して認めた事を横に出す時の合図
+ * コメントを書いた人の名前。秘書が文を書き、人間が押して足した物(#1838)は、記録の書き手が人間のままなので、印を見て秘書と出す。
+ * 人間が声で言い、話し相手の AI が文にした物(#1846)は人間の名前、声の会話の AI が書いた物(#1848)はその AI の名前のまま出す。mark は、名前の横に添える印
  */
-export function writerInfo(item: { actor: string; detail?: string | null }, secretary = "秘書"): ReturnType<typeof actorInfo> & { pressed: boolean } {
-  return isPenned(item.detail) ? { kind: "system", label: secretary, pressed: true } : { ...actorInfo(item.actor, secretary), pressed: false };
+export function writerInfo(item: { actor: string; detail?: string | null }, secretary = "秘書"): ReturnType<typeof actorInfo> & { mark: string | null } {
+  const pen = penOf(item.detail);
+  if (pen === "secretary") return { kind: "system", label: secretary, mark: "あなたが押した" };
+  return { ...actorInfo(item.actor, secretary), mark: pen === "voice" ? VOICE_MARK : pen === "talk" ? TALK_MARK : null };
 }
 
 /** クリックでの巡回順: なし → P1 → P2 → P3 → P0 → なし */
