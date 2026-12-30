@@ -48,6 +48,14 @@ export function noteStart(actor: string, now = new Date()): void {
   getDb().run(sql`INSERT INTO meta (key, value) VALUES (${LAST_START}, ${value}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
 }
 
+/** この AI が、TALK_GAP_MIN 分のうちに live_start を呼んだか。呼んだ時に、声で話す決まりを渡してある */
+export function startedWithin(actor: string, now: Date): boolean {
+  const raw = getDb().get<{ value: string }>(sql`SELECT value FROM meta WHERE key = ${LAST_START}`)?.value;
+  const start = raw ? (JSON.parse(raw) as { at: string; actor: string }) : null;
+  const age = now.getTime() - Date.parse(start?.at ?? "");
+  return start?.actor === actor && age >= 0 && age <= TALK_GAP_MIN * 60_000;
+}
+
 /** 作業のセッション(Claude Code)。声では話さないので、声で決める道具は使わせない */
 const WORKER = /^ai:claude-code:/;
 const notWorker = (actor: string) => {

@@ -19147,6 +19147,9 @@ span.talk-card-open {
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
+.talk-card-said {
+  display: block;
+}
 .talk-card-back {
   flex: 0 0 auto;
 }

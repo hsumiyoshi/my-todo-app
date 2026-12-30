@@ -2,20 +2,20 @@
  * 声の会話(#1825)で読む、短い一覧と、タスク1件の短い話。
  * ふつうの一覧(list_tasks・get_task)は長く、声で使うと、待たせた上に説明や金額まで読み上げた
  */
+import { TODAY_PARTS, todayParts } from "../briefList";
 import { isAutoMark } from "../dailyMarkRules";
 import { STATUS_LABEL_JA } from "../labels";
 import { nowLabel } from "../chat/time";
-import { askLine, plainFirstLine } from "../gist";
+import { plainFirstLine } from "../gist";
 import { purposesOf } from "../purpose";
 import { listOpenQuestions, questionsForTask } from "../questions";
 import { nightHeldTasks } from "../night";
 import { getTask, getTaskActivity, listTasks, type Task, ValidationError } from "../tasks";
-import { todayTasks } from "../todayMark";
 import { isTodayOn, todayKey } from "../todayMarkRules";
-import { decisionsOf } from "./moves";
 import { voiceKind, voiceMarked } from "../voiceMark";
 import { yourTurnCounts } from "../waitOn";
-import { LIVE_FULL, LIVE_ROWS, LIVE_RULES, sayText, sayTitle, talkKey } from "./rules";
+import { toAnswer } from "./reply";
+import { LIVE_FULL, LIVE_ROWS, LIVE_RULES, LIVE_TODAY, sayText, sayTitle, talkKey } from "./rules";
 
 const day = (d: string) => `${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日`;
 const clock = (local: string | null) => (local ? local.slice(11, 16) : null);
@@ -24,26 +24,43 @@ export interface LiveRow {
   seq: number | null;
   say: string;
   due?: string;
+  /** 予定日を過ぎた物だけに付く */
+  planned?: string;
   time?: string;
   /** 今日やるの順番の番号 */
   no?: number;
+  /** 毎日の物(アプリが自動で今日やるに入れた) */
+  daily?: true;
 }
+const past = (d: string, today: string) => (d < today ? `${day(d)}(過ぎた)` : d === today ? "今日" : day(d));
 function row(t: Task, today: string): LiveRow {
-  const due = t.dueDate ? (t.dueDate < today ? `${day(t.dueDate)}(過ぎた)` : t.dueDate === today ? "今日" : day(t.dueDate)) : undefined;
-  const time = t.timeBlockStart?.startsWith(today) ? clock(t.timeBlockStart)! : undefined;
-  return { seq: t.seq, say: sayTitle(t.title), ...(due ? { due } : {}), ...(time ? { time } : {}), ...(t.todayNo && isTodayOn(t, today) ? { no: t.todayNo } : {}) };
+  const on = isTodayOn(t, today);
+  return {
+    seq: t.seq,
+    say: sayTitle(t.title),
+    ...(t.dueDate ? { due: past(t.dueDate, today) } : {}),
+    ...(t.scheduledDate && t.scheduledDate < today && !t.span ? { planned: past(t.scheduledDate, today) } : {}),
+    ...(t.timeBlockStart?.startsWith(today) ? { time: clock(t.timeBlockStart)! } : {}),
+    ...(on && t.todayNo ? { no: t.todayNo } : {}),
+    ...(on && isAutoMark(t) ? { daily: true as const } : {}),
+  };
 }
-const pack = (list: Task[], today: string) => ({ count: list.length, rows: list.slice(0, LIVE_ROWS).map((t) => row(t, today)) });
+
+/** 今日の物を、急ぐ順に。件数が先頭(#1860)。AI の担当の物は、今日やるの印の付いた物だけ */
+function liveToday(now: Date, today: string) {
+  const { counts, parts } = todayParts(now, (t) => t.assigneeType !== "ai" || isTodayOn(t, today));
+  let left = LIVE_TODAY;
+  const shown = TODAY_PARTS.flatMap((p) => {
+    const rows = parts[p].slice(0, left).map((t) => row(t, today));
+    left -= rows.length;
+    return rows.length ? [[p, rows] as const] : [];
+  });
+  return { counts, ...(counts.all > LIVE_TODAY ? { more: counts.all - LIVE_TODAY } : {}), ...(Object.fromEntries(shown) as Partial<Record<(typeof TODAY_PARTS)[number], LiveRow[]>>) };
+}
 
 /** 会話の始まり。読むだけ */
 export function liveStart(now = new Date()) {
   const today = todayKey(now);
-  const all = todayTasks(now);
-  const open = all.filter((t) => t.status !== "done");
-  const shown = new Set(all.map((t) => t.id));
-  const due = listTasks({ statuses: ["inbox", "todo", "doing", "waiting"] })
-    .filter((t) => t.assigneeType !== "ai" && !t.span && !!t.dueDate && t.dueDate <= today && !shown.has(t.id))
-    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!) || (a.seq ?? 0) - (b.seq ?? 0));
   // 数は、画面の「あなたの番」と同じ(夜の間に預かっている物・待っている物は数えない)
   const turn = yourTurnCounts(now.getTime(), { night: true });
   const held = nightHeldTasks(now.getTime());
@@ -53,8 +70,7 @@ export function liveStart(now = new Date()) {
     talk: talkKey(now),
     now: nowLabel(now),
     rules: LIVE_RULES,
-    today: { ...pack(open.filter((t) => !isAutoMark(t)), today), done: all.length - open.length, daily: open.filter((t) => isAutoMark(t)).length },
-    due: pack(due, today),
+    today: liveToday(now, today),
     answers: {
       questions: turn.questions,
       reports: turn.review,
@@ -70,10 +86,10 @@ export function liveTask(seq: number) {
   const hit = listTasks({ q: `#${seq}` })[0];
   const t = hit ? getTask(hit.id) : null;
   if (!t) throw new ValidationError(`#${seq} のタスクは見つかりませんでした`);
-  const q = questionsForTask(t.id).find((x) => !x.answeredAt);
   const full = t.reportedAt ? lastReport(t.id) : null;
   const report = full && sayText(plainFirstLine(full));
   const voice = voiceKind(t);
+  const asked = voice === "question" ? questionsForTask(t.id).filter((x) => !x.answeredAt).at(-1) : null;
   return {
     seq: t.seq,
     say: sayTitle(t.title),
@@ -86,11 +102,11 @@ export function liveTask(seq: number) {
     purpose: purposesOf([t.id]).get(t.id) ?? null,
     about: sayText(t.description ?? ""),
     steps: t.steps.slice(0, 7).map((s) => sayText(s, 60)),
-    question: q ? { ask: sayText(askLine(q.text)), options: q.options ?? [] } : null,
     report,
-    decide: report ? decisionsOf(t.id).map((d) => ({ ask: sayText(d.ask), options: d.options })) : [],
+    // 全文を渡す時は、質問の背景を2度渡さない
+    ...toAnswer(t, !voice),
     // 印の付いた物は、画面で答えづらかった物。話せるように、全文も渡す
-    ...(voice ? { voice: true, full: sayText(voice === "question" ? (q?.text ?? "") : (full ?? ""), LIVE_FULL) } : {}),
+    ...(voice ? { voice: true, full: sayText(asked?.text ?? full ?? "", LIVE_FULL) } : {}),
     note: "お金の額・健康・家族の細かい事が入っている事がある。聞かれた時だけ、確かめてから声に出す",
   };
 }

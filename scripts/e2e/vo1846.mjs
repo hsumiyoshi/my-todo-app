@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 // #1846・#1848: 声ではっきり頼んだ事を、画面で押したのと同じに行う。戻せない事は、読み上げて「はい」を待つ。声の会話の AI が書いた頼みが、担当の AI に届く。
-// 確かめる事: 完了・今日の順番・締切・新しいタスク・AI への頼みと、秘書の窓の「戻す」。削除と質問への答えの2段。
+// 確かめる事: 完了・今日の順番・締切・新しいタスク・AI への頼みと、秘書の窓の「戻す」。削除の2段。質問への答えは vr1859.mjs。
 // 秘書の窓のカード(スマホと PC)・コメントの書いた人の印・AI の画面・横にはみ出さない・ページのエラーが無い。題名は作り物
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -67,9 +67,8 @@ check("削除: 1回目は、読み上げる文を返すだけ", /まだ何も変
 check("削除: 読み上げる間を置かずに「はい」とは言えない", /まだ読み上げていません/.test(await voice("live_yes", { talk, confirm: token, said: "はい" })));
 await new Promise((r) => setTimeout(r, 3_200));
 check("削除: 「はい」の後に消える", /削除しました/.test(await voice("live_yes", { talk, confirm: token, said: "はい" })) && (await req("GET", `/api/tasks/${old.id}`)).status === 404);
-const color = /confirm「(y[0-9a-z]+)」/.exec(await say({ what: "answer", seq: paint.seq, text: "白", said: "白で" }))?.[1];
-await new Promise((r) => setTimeout(r, 3_200));
-check("質問への答え: 「はい」の後に、答えになる", /質問に答えました: 白/.test(await voice("live_yes", { talk, confirm: color, said: "うん" })));
+await voice("live_task", { seq: paint.seq });
+check("質問への答え: 読んだ後なら、その場で答えになる", /声で答えました: 「白」/.test(await say({ what: "answer", seq: paint.seq, text: "白", said: "白で" })));
 
 // ---- 担当の AI の側 ----
 const s1 = await session();
@@ -106,7 +105,7 @@ const card = m.p.locator(".talk-card", { hasText: "VO1846" });
 const li = (t) => card.locator(".talk-card-acts li", { hasText: t });
 const lines = await card.locator(".talk-card-acts li").allInnerTexts();
 check("カードは1枚。変えた物が7つ、言った言葉と一緒に並ぶ", (await card.count()) === 1 && lines.length === 7 && lines.every((l) => /「.+」/.test(l)) && lines.some((l) => l.includes("植木鉢はもう洗った")), JSON.stringify(lines));
-check("戻せない2つには「戻す」が無く、ほかの5つには有る", (await card.getByRole("button", { name: "戻す" }).count()) === 5 && (await li("を削除しました").getByRole("button", { name: "戻す" }).count()) === 0 && (await li("質問に答えました").getByRole("button", { name: "戻す" }).count()) === 0);
+check("消した物には「戻す」が無く、ほかの6つには有る", (await card.getByRole("button", { name: "戻す" }).count()) === 6 && (await li("を削除しました").getByRole("button", { name: "戻す" }).count()) === 0);
 check("スマホで横にはみ出さない", await fits(m.p, ".talk-card"));
 await card.scrollIntoViewIfNeeded();
 await card.screenshot({ path: `${SP}/vo1846-phone.png` });

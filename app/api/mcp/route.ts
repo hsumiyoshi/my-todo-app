@@ -112,7 +112,9 @@ import { AI_RUN_RULE, aiRunOf } from "@/lib/aiRun";
 import { resumeNoteCandidates, resumeNoteCounts, setResumeNote } from "@/lib/resumeNote";
 import { createStepProblems, STEP_RULES_BRIEF, STEPS_FIELD_HINT, stepsRejection, updateStepProblems } from "@/lib/stepRules";
 import { lessonsFor } from "@/lib/aiChanges";
-import { APP_HINT, isAppActor, isTalkId, TALK_ID } from "@/lib/live/app";
+import { isTalkId, TALK_ID } from "@/lib/live/app";
+import { hintFor } from "@/lib/live/hint";
+import { briefReplies, briefRow, briefToday } from "@/lib/briefList";
 import { endTalk } from "@/lib/live/talks";
 
 /** get_files が、文字のファイルを1回に返す長さ(#1794)。Claude Code が道具の答えを受け取る既定の上限(25,000トークン)に収める */
@@ -199,11 +201,13 @@ function needsCheck(v: ViewItem): boolean {
   return !!v.detail?.humanStarted || !!v.detail?.archiveRequested || (!!v.detail?.answer && v.task.assigneeType !== "ai");
 }
 
-/** Claude アプリの AI には、声で話す時の決まりを2つ目の文で添える(#1825)。声用の道具がまだ見えない時も、決まりが届くように */
-function ok(data: unknown) {
-  const hint = isAppActor(currentActor()) ? [{ type: "text" as const, text: APP_HINT }] : [];
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }, ...hint] };
+/** Claude アプリの AI には、声で話す時の決まりを2つ目の文で添える(#1825)。声用の道具がまだ見えない時も、決まりが届くように。続けて呼ぶ間は短い形(#1860) */
+function ok(data: unknown, indent: number | undefined = 2) {
+  const hint = hintFor(currentActor());
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, indent) }, ...(hint ? [{ type: "text" as const, text: hint }] : [])] };
 }
+/** 短い一覧(#1860)。字下げも省く */
+const okShort = (data: unknown) => ok(data, 0);
 
 function fail(err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
@@ -264,9 +268,15 @@ const handler = createMcpHandler(
       "list_tasks",
       {
         description:
-          "タスクを一覧・検索する。view: horizon(人間のホーム画面と同じ母集合=未完了すべて。やる日・締切の軸で見るならこれ) / today(予定日・締切が今日以前。Inboxは除く) / inbox(未整理) / due(締切順) / timeline(指定日のタイムブロック+候補)",
+          "タスクを一覧・検索する。view: horizon(人間のホーム画面と同じ母集合=未完了すべて。やる日・締切の軸で見るならこれ) / today(予定日・締切が今日以前。Inboxは除く) / inbox(未整理) / due(締切順) / timeline(指定日のタイムブロック+候補) / replies(人間の返事を待っている質問と報告。いつも短い形で返す)。中身まで要らない時は brief: true を付ける。題名・状態・日付・担当だけの短い形で返る(#1860)",
         inputSchema: {
-          view: z.enum(["today", "inbox", "due", "timeline", "horizon"]).optional(),
+          view: z.enum(["today", "inbox", "due", "timeline", "horizon", "replies"]).optional(),
+          brief: z
+            .boolean()
+            .optional()
+            .describe(
+              "true で、題名と日付だけの短い形にする(#1860)。説明と手順と空の欄は返さない。view=today の時は、急ぐ順の4つに分け、先頭の counts に件数を入れる: overdue=締切を過ぎた物 / dueToday=今日が締切 / planned=予定が今日か過ぎた物 / marked=今日やるの印だけの物。中身が要る物は get_task で1件ずつ読む"
+            ),
           date: z.string().optional().describe("view=timeline の対象日 YYYY-MM-DD"),
           status: z.string().optional().describe("カンマ区切り可(例: todo,doing)"),
           tag: z.string().optional(),
@@ -277,8 +287,10 @@ const handler = createMcpHandler(
       },
       async (args) => {
         try {
+          const { view } = args;
+          const special = view === "replies" || (view === "today" && args.brief);
           const filters: TaskFilters = {
-            view: args.view as ViewName | undefined,
+            view: special ? undefined : (view as ViewName | undefined),
             date: args.date,
             statuses: args.status?.split(",").filter(Boolean),
             tag: args.tag,
@@ -286,7 +298,15 @@ const handler = createMcpHandler(
             assigneeType: args.assignee_type,
             q: args.q,
           };
-          return ok({ tasks: withBlockedBy(listTasks(filters)) });
+          if (special) {
+            // ほかの絞り込みも一緒に使える
+            const only = args.status || args.tag || args.project || args.assignee_type || args.q ? new Set(listTasks(filters).map((t) => t.id)) : null;
+            const keep = (t: Task) => !only || only.has(t.id);
+            return okShort(view === "replies" ? briefReplies(new Date(), keep) : briefToday(new Date(), keep));
+          }
+          const list = listTasks(filters);
+          if (args.brief) return okShort({ count: list.length, tasks: list.map((t) => briefRow(t)) });
+          return ok({ tasks: withBlockedBy(list) });
         } catch (err) {
           return fail(err);
         }

@@ -15,7 +15,7 @@ import { type LiveInput, liveDo, undoAct } from "../lib/live/acts";
 import { talkDigest } from "../lib/live/digest";
 import { liveStart, liveTask } from "../lib/live/list";
 import { registerLiveTools } from "../lib/live/mcp";
-import { LIVE_HOURS, LIVE_ROWS, sayText, sayTitle, talkKey, talkStart } from "../lib/live/rules";
+import { LIVE_HOURS, LIVE_TODAY, sayText, sayTitle, talkKey, talkStart } from "../lib/live/rules";
 import { endTalk } from "../lib/live/talks";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { addComment, claimTask, completeTask, createTask, getTask, getTaskActivity, updateTask } from "../lib/tasks";
@@ -64,7 +64,7 @@ test("印: 始めた時刻が入り、6時間を過ぎた物・先の時刻・�
   for (const bad of ["", "t", "abc", `${talkKey(NOW)} `, "t!!!!!!!!"]) assert.equal(talkStart(bad, NOW), null, bad);
 });
 
-test("一覧: 今日やる・締切が今日か過ぎた物・答え待ちを、短い形で返す", () => {
+test("一覧: 今日の物を、締切を過ぎた物から急ぐ順に。答え待ちも、短い形で返す", () => {
   reset();
   const today = todayKey(NOW);
   const a = createTask({ title: "【庭の計画】棚を直す", status: "todo", description: "長い説明".repeat(100) }, "human");
@@ -72,10 +72,14 @@ test("一覧: 今日やる・締切が今日か過ぎた物・答え待ちを、
   updateTask(a.id, { scheduledDate: today, timeBlockStart: `${today}T15:00:00`, timeBlockEnd: `${today}T15:30:00` }, "human");
   const late = createTask({ title: "本を返す", status: "todo", dueDate: "2031-02-01" }, "human");
   const due = createTask({ title: "代金 4,000円を払う", status: "todo", dueDate: today }, "human");
-  // 今日やるに入れた物は、締切の方では二度読まない
+  // 今日やるに入れた物は、締切の中でも先に言う。同じ物は1回だけ
   const both = createTask({ title: "窓を拭く", status: "todo", dueDate: today }, "human");
   setToday(both.id, true, "human", later(1));
   createTask({ title: "先の締切", status: "todo", dueDate: "2031-02-04" }, "human");
+  // 予定日を過ぎた物(毎週の物も同じ)と、今日やるの印だけの物
+  const weekly = createTask({ title: "床を磨く", status: "todo", scheduledDate: "2031-02-02", recur: "week" }, "human");
+  const only = createTask({ title: "花を植える", status: "todo" }, "human");
+  setToday(only.id, true, "human", later(2));
   createTask({ title: "AI の締切", status: "todo", dueDate: today, assigneeType: "ai", assigneeId: "claude-code:app-dev" }, "human");
   const q = createTask({ title: "色を決める", status: "todo", assigneeType: "ai", assigneeId: "claude-code:app-dev" }, "human");
   claimTask(q.id, "ai:claude-code:app-dev");
@@ -84,21 +88,19 @@ test("一覧: 今日やる・締切が今日か過ぎた物・答え待ちを、
   assert.equal(talkStart(v.talk, NOW)?.getTime(), NOW.getTime());
   assert.match(v.now, /^2031-02-03\(月\) \d\d:00$/);
   assert.deepEqual(v.today, {
-    count: 2,
-    rows: [
-      { seq: a.seq, say: "棚を直す", time: "15:00" },
+    counts: { all: 6, overdue: 1, dueToday: 2, planned: 2, marked: 1, done: 0 },
+    overdue: [{ seq: late.seq, say: "本を返す", due: "2月1日(過ぎた)" }],
+    dueToday: [
       { seq: both.seq, say: "窓を拭く", due: "今日" },
-    ],
-    done: 0,
-    daily: 0,
-  });
-  assert.deepEqual(v.due, {
-    count: 2,
-    rows: [
-      { seq: late.seq, say: "本を返す", due: "2月1日(過ぎた)" },
       { seq: due.seq, say: "代金 (金額)を払う", due: "今日" },
     ],
+    planned: [
+      { seq: a.seq, say: "棚を直す", time: "15:00" },
+      { seq: weekly.seq, say: "床を磨く", planned: "2月2日(過ぎた)" },
+    ],
+    marked: [{ seq: only.seq, say: "花を植える" }],
   });
+  assert.deepEqual(Object.keys(v.today), ["counts", "overdue", "dueToday", "planned", "marked"], "件数と、締切を過ぎた物が先頭");
   assert.deepEqual([v.answers.questions, v.answers.first], [1, [{ seq: q.seq, say: "色を決める" }]]);
   assert.ok(!JSON.stringify(v).includes("長い説明"));
   // 読むだけ。会話の行も、窓の話も作らない
@@ -106,12 +108,16 @@ test("一覧: 今日やる・締切が今日か過ぎた物・答え待ちを、
   reset();
 });
 
-test("一覧: 多い時は7件まで。件数は全部の数で、全体で4千字に収まる", () => {
+test("一覧: 多い時は40件まで。急ぐ物から残し、残りの数を言う。20件でも7千字に収まる", () => {
   reset();
-  for (let i = 0; i < 12; i++) createTask({ title: `${i}番目の、題名がとても長いので途中で切れるはずのタスクを片付ける${"る".repeat(40)}`, status: "todo", dueDate: "2031-02-02" }, "human");
-  const v = liveStart(NOW);
-  assert.deepEqual([v.due.count, v.due.rows.length], [12, LIVE_ROWS]);
-  assert.ok(JSON.stringify(v).length < 4000, String(JSON.stringify(v).length));
+  const many = (n: number, extra: object) => {
+    for (let i = 0; i < n; i++) createTask({ title: `${i}番目の、題名がとても長いので途中で切れるはずのタスクを片付ける${"る".repeat(40)}`, status: "todo", ...extra }, "human");
+  };
+  many(20, { scheduledDate: "2031-02-03" });
+  assert.ok(JSON.stringify(liveStart(NOW)).length < 7000, String(JSON.stringify(liveStart(NOW)).length));
+  many(LIVE_TODAY - 10, { dueDate: "2031-02-02" });
+  const { today } = liveStart(NOW);
+  assert.deepEqual([today.counts.all, today.more, today.overdue?.length, today.planned?.length, today.marked], [LIVE_TODAY + 10, 10, LIVE_TODAY - 10, 10, undefined]);
   reset();
 });
 
@@ -123,7 +129,7 @@ test("1件: 目的・説明の頭・手順・待っている質問・最後の�
   const v = liveTask(t.seq!);
   assert.deepEqual([v.say, v.who, v.due, v.steps], ["棚を直す", "AI の担当", "2月5日", ["ねじを買う", "締める"]]);
   assert.ok(v.about.startsWith("棚がぐらつく。") && Array.from(v.about).length === 300);
-  assert.deepEqual(v.question, { ask: "どの色にしますか?", options: ["白", "黒"] });
+  assert.deepEqual(v.question, { ask: "どの色にしますか?", options: ["白", "黒"], about: "何の話か: 棚の件です。 どの色にしますか?" });
   assert.equal(v.report, null);
   const r = createTask({ title: "壁を塗る", status: "todo", assigneeType: "ai", assigneeId: "claude-code:app-dev" }, "human");
   claimTask(r.id, "ai:claude-code:app-dev");

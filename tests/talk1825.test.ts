@@ -12,7 +12,7 @@ import { getDay } from "../lib/chat/reads";
 import { chatView, conversationForTurn } from "../lib/chat/store";
 import { getDb } from "../lib/db";
 import { undoAct } from "../lib/live/acts";
-import { APP_HINT, isAppActor, isTalkId } from "../lib/live/app";
+import { APP_HINT, APP_HINT_SHORT, isAppActor, isTalkId } from "../lib/live/app";
 import { noteAppChange } from "../lib/live/changes";
 import { talkDigest } from "../lib/live/digest";
 import { ABOUT_MAX, ABOUT_PIECE, SUMMARY_TOTAL, TALK_GAP_MIN, talkKey } from "../lib/live/rules";
@@ -256,6 +256,7 @@ test("前からある道具だけでも渡せる: 決まりが返事に付き、
   assert.equal(read.content.length, 2);
   assert.equal(read.content[1].text, APP_HINT);
   assert.match(APP_HINT, /add_comment を id「talk」/);
+  assert.equal((await call("ClaudeTalk", "list_tasks", { q: "板" })).content[1].text, APP_HINT_SHORT, "続けて呼ぶ間は、短い形(#1860)");
   const other = await call("claude-code:app-dev", "list_tasks", { q: "板" });
   assert.equal(other.content.length, 1);
   const sent = await call("ClaudeTalk", "add_comment", { id: "talk", text: "板は2枚でいい事にした\n釘の長さは迷っている" });

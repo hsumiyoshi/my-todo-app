@@ -48,9 +48,9 @@ const live = tools.filter((t) => t.name.startsWith("live_"));
 check("声の道具が5つ・読むだけの印は2つ", live.length === 5 && live.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).join() === "live_start,live_task", live.map((t) => t.name).join());
 
 const start = JSON.parse(await tool("live_start", {}));
-const due = start.due.rows.map((r) => r.say);
-check("一覧は題名と締切だけ・お金の額は出ない", due.some((s) => s.includes("棚のねじ")) && due.some((s) => s.includes("(金額)")) && !JSON.stringify(start).includes("1,200"), JSON.stringify(start.due.rows));
-check("明日の締切は、一覧に出ない", !due.some((s) => s.includes("種を選ぶ")));
+const due = [...(start.today.overdue ?? []), ...(start.today.dueToday ?? [])].map((r) => r.say);
+check("一覧は題名と締切だけ・お金の額は出ない", due.some((s) => s.includes("棚のねじ")) && due.some((s) => s.includes("(金額)")) && !JSON.stringify(start).includes("1,200"), JSON.stringify(start.today.counts));
+check("明日の締切は、一覧に出ない", !JSON.stringify(start.today).includes("種を選ぶ"));
 const one = JSON.parse(await tool("live_task", { seq: seeds.seq }));
 check("1件の短い話", one.say.includes("種を選ぶ") && one.due && one.about === "", JSON.stringify(one).slice(0, 120));
 

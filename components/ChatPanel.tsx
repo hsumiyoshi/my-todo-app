@@ -538,7 +538,7 @@ export default function ChatPanel({ phone, place = "tab", onClose }: { phone: bo
     });
   const newTalk = () => act("new", "/api/chat/new", {}, () => "新しい話にしました");
   // 秘書長(#1336): 覚える札・判断の札・秘書長からの質問
-  const undoTalkAct = (id: number) => act(`act-${id}`, `/api/live/acts/${id}`, {}, () => "元に戻しました");
+  const undoTalkAct = (id: number) => act(`act-${id}`, `/api/live/acts/${id}`, {}, (d) => ((d.act as { told?: true } | undefined)?.told ? "AI がもう受け取っていたので、取り消しを頼みました" : "元に戻しました"));
   const saveNote = (id: number) => act(`card-${id}`, `/api/chat/proposals/${id}`, { action: "note" }, () => `覚えました。${name}が次から読みます`);
   const judge = (id: number, verdict: "agree" | "differ", note?: string) =>
     act(`card-${id}`, `/api/chat/proposals/${id}`, { action: verdict, text: note ?? "" }, (data) => {
