@@ -28,7 +28,6 @@ import { parsePrepAnswer } from "../lib/evening/prepAnswer";
 import {
   atMinute,
   cleanMinutes,
-  eveningGate,
   eveningLeft,
   eveningPhase,
   eveningPlan,
@@ -430,18 +429,6 @@ test("押せるのは人間だけ。今夜の物だけ。知らない act は断
   throwsWith(() => actEvening({ act: "run", id: itemId(t) }, "human", at(20, 30, 21)), /見つかりません/);
   throwsWith(() => act("jump", t), /act が正しくありません/);
   throwsWith(() => act("undo", t), /元に戻せる物がありません/);
-});
-
-test("AI の画面を件数だけにする: 夜の間で、時間に入る物が残っている時だけ", () => {
-  const t = mk("写す");
-  order([pick(t, { minutes: 60 })]);
-  assert.equal(eveningGate(view(), NIGHT.getTime()), true);
-  assert.equal(eveningGate(null, NIGHT.getTime()), false);
-  assert.equal(eveningGate(view(at(23)), at(23).getTime()), false, "残り45分に、60分の物は入らない");
-  assert.equal(eveningGate({ ...view(), rest: true }, NIGHT.getTime()), false);
-  assert.equal(eveningGate(view(at(23, 50)), at(23, 50).getTime()), false);
-  act("done", t);
-  assert.equal(eveningGate(view(), NIGHT.getTime()), false);
 });
 
 // ---- 秘書の見立てが無い夜 ----

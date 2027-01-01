@@ -2179,8 +2179,7 @@ textarea.title-input {
   width: 100%;
   margin-top: 8px;
 }
-.evening .evening-label,
-.evening-quiet .evening-label {
+.evening .evening-label {
   margin: 14px 0 2px;
   color: var(--text-2);
   font-size: var(--fs-sm);
@@ -2355,62 +2354,6 @@ textarea.title-input {
 .evening-rest {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-}
-/* 順番が済むまでの、AI の画面 */
-.evening.strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-}
-.evening.strip > div {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.evening.strip .btn {
-  flex: none;
-}
-.evening-gate {
-  max-width: 640px;
-  margin: 12px auto 0;
-}
-.evening-quiet {
-  padding: 18px 14px 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  text-align: center;
-}
-.evening-quiet p {
-  margin: 0 0 4px;
-}
-.evening-quiet .evening-n {
-  font-size: var(--fs-2xl);
-  font-weight: 700;
-}
-.evening-quiet .evening-urgent {
-  margin-bottom: 8px;
-  text-align: left;
-}
-.evening-urgent .evening-row > i {
-  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
-  color: var(--danger);
-}
-.evening-peek {
-  min-height: 44px;
-}
-.evening-peeking {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 12px;
-  margin: 8px 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.evening-peeking .link-btn {
   min-height: 44px;
 }
 .today-group.quiet {

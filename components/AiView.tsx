@@ -15,9 +15,6 @@ import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { backAtLabel } from "@/lib/asideRule";
 import NightBand from "./NightBand";
-import { EveningGate } from "./EveningCard";
-import { useEvening } from "./useEvening";
-import { eveningPhase } from "@/lib/evening/rules";
 import ReportTidy from "./ReportTidy";
 import type { TidyView } from "@/lib/topicRules";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS, aiRunLabel } from "@/lib/aiRun";
@@ -314,16 +311,6 @@ export default function AiView() {
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  // 今夜の順番(#1759)が済むまで、AI の列の代わりに件数だけを出す。「それでも、いま開く」は、この画面にいる間だけ効く
-  const evening = useEvening();
-  const [peek, setPeek] = useState(false);
-  const gated = evening.gate && !peek;
-  // 夜の始めの1回は、順番が読めるまで列を出さない(読んだ後に列が消えると、目に付いた物を押してしまう)
-  const [night, setNight] = useState(false);
-  useEffect(() => setNight(eveningPhase(new Date()) === "on"), []);
-  const holding = night && !evening.ready;
-  const hidden = gated || holding;
-
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
     const my = ++loadSeq.current;
@@ -368,9 +355,8 @@ export default function AiView() {
   const chatTab = phone && tab === CHAT_TAB;
   const active = columns?.find((c) => c.id === tab)?.id ?? columns?.[0]?.id ?? null;
   const visibleIds = useMemo(
-    // 件数だけにしている間は、読んだことにしない
-    () => (columns && !hidden ? (phone ? (active && !chatTab ? [active] : []) : columns.map((c) => c.id)) : []),
-    [columns, phone, active, chatTab, hidden]
+    () => (columns ? (phone ? (active && !chatTab ? [active] : []) : columns.map((c) => c.id)) : []),
+    [columns, phone, active, chatTab]
   );
 
   // 見えている列は今読んだことにする。印は、その列を初めて見た時点の値で付ける
@@ -415,7 +401,7 @@ export default function AiView() {
 
   // 通知から開いた時: そのやりとりのある列を出し、そこまで送って印を付ける。列に無ければ詳細を開く
   useEffect(() => {
-    if (!focusTask || !columns || holding) return;
+    if (!focusTask || !columns) return;
     const col = columns.find((c) => c.threads.some((t) => t.task.id === focusTask));
     setFocusTask(null);
     try {
@@ -423,8 +409,7 @@ export default function AiView() {
     } catch {
       // 残っても害はない(開き直すと同じ所へ送るだけ)
     }
-    // 件数だけにしている間も、知らせから開いた1件は、そのまま開く
-    if (!col || gated) {
+    if (!col) {
       openTask(focusTask);
       return;
     }
@@ -434,7 +419,7 @@ export default function AiView() {
       requestAnimationFrame(() => document.getElementById(`ai-thread-${focusTask}`)?.scrollIntoView({ block: "center", behavior: "smooth" }))
     );
     window.setTimeout(() => setFlash(null), 2400);
-  }, [focusTask, columns, holding, gated]);
+  }, [focusTask, columns]);
 
   // 続きの依頼(#N「…」の続き)から、元のやりとりを開く
   const bySeq = useMemo(() => {
@@ -444,9 +429,6 @@ export default function AiView() {
   }, [columns]);
 
   const shown = columns ? (phone ? (chatTab ? [] : columns.filter((c) => c.id === active)) : columns) : [];
-
-  /** 今夜の順番に入れてある物。件数に数えない */
-  const inOrder = useMemo(() => new Set([...(evening.view?.items ?? []), ...(evening.view?.last ?? []).flatMap((l) => l.task ?? [])].map((it) => it.taskId)), [evening.view]);
 
   // 定期の仕事の記録(#596)。上の欄に最後の時刻を出し、押すと一覧を開く
   const jobRuns = useJobRuns();
@@ -470,7 +452,7 @@ export default function AiView() {
   // 上の今日の3つ(#730)・定期の仕事の一覧は高さが変わるので、列の上端の位置を測って CSS に渡す(--ai-top)。
   // 上の物の高さが変わったら測り直す(依存図の --deps-top と同じ)
   const colsRef = useRef<HTMLDivElement>(null);
-  const colsShown = !!columns && columns.length > 0 && (!hidden || chatTab);
+  const colsShown = !!columns && columns.length > 0;
   useEffect(() => {
     const el = colsRef.current;
     if (!el) return;
@@ -530,13 +512,7 @@ export default function AiView() {
             {secretary}
             <ChiefAskCount />
           </button>
-          {/* 件数だけにしている間は、相手ごとに分けても同じ札が出るだけなので、1つにまとめる */}
-          {hidden && (
-            <button type="button" role="tab" aria-selected={!chatTab} className={chatTab ? "" : "on"} onClick={() => pickTab(active ?? columns[0].id)}>
-              AI から届いた物
-            </button>
-          )}
-          {(hidden ? [] : columns).map((c) => {
+          {columns.map((c) => {
             const n = mineCount(c);
             const dot = tabHasNew(c);
             return (
@@ -557,14 +533,6 @@ export default function AiView() {
           })}
         </div>
       )}
-      {evening.gate && peek && !chatTab && (
-        <div className="evening-peeking" role="status">
-          今夜の順番が、まだ残っています
-          <button type="button" className="link-btn evening-hide" onClick={() => setPeek(false)}>
-            件数だけに戻す
-          </button>
-        </div>
-      )}
       {failed && columns && (
         <div className="ai-stale" role="status">
           最新の状態を読めませんでした
@@ -582,20 +550,10 @@ export default function AiView() {
             </button>
           </div>
         </div>
-      ) : !columns || (holding && !chatTab) ? (
+      ) : !columns ? (
         <div className="empty">読み込み中…</div>
       ) : columns.length === 0 ? (
         <div className="empty">呼び名のあるAIがいません。設定でAIに呼び名を付けると、ここに並びます</div>
-      ) : gated && !chatTab ? (
-        <EveningGate
-          evening={evening}
-          waiting={columns.flatMap((c) => c.threads).filter((t) => isMine(t) && !inOrder.has(t.task.id)).length}
-          onBack={() => router.push("/")}
-          onPeek={() => {
-            setPeek(true);
-            window.scrollTo(0, 0);
-          }}
-        />
       ) : (
         <div ref={colsRef} className="ai-cols" style={{ "--ai-cols": phone ? 1 : shown.length } as React.CSSProperties}>
           {chatTab && <ChatPanel phone />}

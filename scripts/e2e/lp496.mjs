@@ -47,8 +47,10 @@ await sec.waitFor();
 check("both plans come back after reload", (await sec.getByLabel("案1の名前").inputValue()) === "週4日にする" && (await sec.getByLabel("案2の名前").inputValue()) === "数か月休む" && (await sec.getByLabel("案2の区切り1の割合").inputValue()) === "0");
 const r = await rows();
 check("three rows: current way and two plans", r.length === 3 && r[1].startsWith("週4日にする") && r[2].startsWith("数か月休む"), JSON.stringify(r));
-// 65歳の年の終わりの残高: 今のまま 1000万 + 100万×29年 − 500万 = 3400万。週4日は来年から毎年 −20万(28年)なので 1100万 − 560万 − 500万 = 40万
-check("the table shows the balance at 65", cell(r[0], 2) === "3,400万円" && cell(r[1], 2) === "40万円", JSON.stringify(r));
+// 65歳(2055年)の終わりの残高。今のまま: 1000万 + 100万×今年から2054年までの年数 − 500万。週4日: 今年は +100万、来年から毎年 −20万
+const years = 2054 - thisYear + 1;
+const yen = (man) => `${man.toLocaleString("ja-JP")}万円`;
+check("the table shows the balance at 65", cell(r[0], 2) === yen(500 + 100 * years) && cell(r[1], 2) === yen(600 - 20 * (years - 1)), JSON.stringify(r));
 
 // グラフ: 凡例と線が3つ。触れると、その年の3つの残高を出す
 const chart = sec.locator(".lp-chart");

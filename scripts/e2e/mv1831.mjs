@@ -87,7 +87,7 @@ try {
   await rowOf(p, "本棚の寸法").locator(".moved-at").waitFor();
   const label = async (page, title) => (await rowOf(page, title).locator(".moved-at").innerText()).replace(/\s/g, "");
   check("2. スマホ: 「何分前・だれ」を出す", /^1[2-3]分前・/.test(await label(p, "本棚の寸法")), await label(p, "本棚の寸法"));
-  check("2. スマホ: 1日より前は日付で出す", /^\d\d\/\d\d・自分$/.test(await label(p, "棚板を注文")), await label(p, "棚板を注文"));
+  check("2. スマホ: 1日より前は日付で出す", /^(\d{4}\/)?\d\d\/\d\d・自分$/.test(await label(p, "棚板を注文")), await label(p, "棚板を注文"));
   const s1 = await shape(p);
   // 時刻を消した時と比べて、題名の幅が変わらない。1件の高さは、旗だけの行が無くなった分、前より低い
   const plain = await p.evaluate(() => {
@@ -127,7 +127,7 @@ try {
   const line = p.locator(".modal-panel .moved-line");
   await line.waitFor();
   check("4. 詳細: 正確な日時・だれが・何を", /^最後に動いた: 1[2-3]分前 · (\d\d\/\d\d )?\d{1,2}:\d\d・.+\(コメント\)$/.test(await line.innerText()), await line.innerText());
-  check("4. サブタスクの行にも出る", /^\d\d\/\d\d・自分$/.test((await p.locator(".modal-panel .subtask-row .moved-at").innerText()).replace(/\s/g, "")));
+  check("4. サブタスクの行にも出る", /^(\d{4}\/)?\d\d\/\d\d・自分$/.test((await p.locator(".modal-panel .subtask-row .moved-at").innerText()).replace(/\s/g, "")));
   const times = await p.locator(".modal-panel .comment-card .comment-time").allInnerTexts();
   check("4. コメントに、書いた時刻が文字で出る", times.length >= 1 && times.every((t) => /\d{1,2}:\d\d$/.test(t)), JSON.stringify(times));
   await p.screenshot({ path: `${SP}/mv1831-detail.png` });

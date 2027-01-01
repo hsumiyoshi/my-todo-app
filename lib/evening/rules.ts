@@ -5,7 +5,7 @@
  * 秘書が毎晩、順番と訳を付けて並べる。人間は選ばず、上からやる。違う時だけ入れ替える。
  * - 23:45 までの残り時間に入る分だけを出す。入らない物は件数だけ
  * - 考えないと進まない物は、担当の AI が先に「選ぶだけ」の形へ下ごしらえする。済むまで順番に入れない
- * - 順番が済むまで、AI の画面は件数だけにする(押せば開ける)
+ * - 出す所はホームだけ。AI の画面は、夜も昼と同じ(#1904)
  */
 import { freeMinutes } from "../todayMarkRules";
 
@@ -214,11 +214,6 @@ export function repliesThatFit<T extends { minutes: number }>(replies: T[], left
       rest -= r.minutes;
       return true;
     });
-}
-
-/** AI の画面を件数だけにするか。夜の間で、順番に、残り時間に入る物が残っている時だけ */
-export function eveningGate(view: EveningView | null, nowMs: number): boolean {
-  return !!view && view.phase === "on" && !view.rest && eveningPlan(view, nowMs).fit.length > 0;
 }
 
 /** 分を、5分刻みで範囲に収める */

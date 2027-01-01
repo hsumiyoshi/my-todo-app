@@ -11,7 +11,6 @@ import { createTask, updateTask, type Task } from "../lib/tasks";
 import { answerQuestion, askQuestion } from "../lib/questions";
 import { nightlyLast } from "../lib/evening/nightly";
 import { eveningView, saveOrder } from "../lib/evening/order";
-import { eveningGate } from "../lib/evening/rules";
 
 const BIZ = "ai:claude-code:haruki";
 const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m);
@@ -86,14 +85,13 @@ test("最後の場所にだけ出し、順番と、AI への返事の欄には�
   askQuestion(t.id, "どれにしますか", ["読む", "休む"], BIZ);
   v = eveningView(NIGHT)!;
   assert.deepEqual([v.replies.length, v.last[0].ask], [0, true]);
-  assert.equal(eveningGate(v, NIGHT.getTime()), true);
 });
 
-test("読む物が残っていても、順番が済めば、AI の画面はふつうに戻る", () => {
+test("順番の物が無い夜も、最後に読む物は出す", () => {
   sheet("夜の便り 12/19", at(19, 23, 4));
   getDb().run(sql`UPDATE tasks SET status = 'done'`);
   sheet("夜の便り 12/20", at(20, 21, 20));
   saveOrder([], { runId: 1, note: null }, at(20, 17));
   const v = eveningView(NIGHT)!;
-  assert.deepEqual([v.items.length, v.last.length, eveningGate(v, NIGHT.getTime())], [0, 1, false]);
+  assert.deepEqual([v.items.length, v.last.length], [0, 1]);
 });

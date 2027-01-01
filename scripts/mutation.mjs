@@ -4259,8 +4259,6 @@ const MUTANTS = [
   ["lib/evening/rules.ts", "Math.max(EVENING_MIN_MINUTES, it.minutes - Math.max(0,", "Math.max(0, it.minutes - Math.max(0,", "#1759: やっている物の残りが0分になる"],
   ["lib/evening/rules.ts", "minutes: stillMinutes(it, nowMs)", "minutes: it.minutes", "#1759: 始めてから過ぎた分を引かない"],
   ["lib/evening/rules.ts", ".sort((a, b) => a.minutes - b.minutes)\n    .filter", ".filter", "#1759: 残り時間で返せる物を、短い順に選ばない"],
-  ["lib/evening/rules.ts", "view.phase === \"on\" && !view.rest && eveningPlan", "view.phase === \"on\" && eveningPlan", "#1759: 休む夜も、AI の画面を件数だけにする"],
-  ["lib/evening/rules.ts", "eveningPlan(view, nowMs).fit.length > 0", "view.items.length > 0", "#1759: 入る物が無くても、AI の画面を件数だけにしたまま"],
   ["lib/evening/pool.ts", "ownerOf(t) === \"human\" && !replying.has(t.id)", "ownerOf(t) === \"human\"", "#1759: AI の返事待ちの物を、順番に入れる"],
   ["lib/evening/pool.ts", "if (aside.has(task.id)) continue;", "", "#1759: 「あとで」にした物を、順番に入れる"],
   ["lib/evening/pool.ts", "if (!waits && pre.has(task.id)) {", "if (pre.has(task.id)) {", "#1759: 前提の残る質問に、夜は答えられない"],
