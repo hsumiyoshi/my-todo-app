@@ -13,7 +13,7 @@ import { isWaitingOn, placeOf } from "./place";
 import { openPrerequisiteMap } from "./deps";
 import { reportedByMine } from "./transitions";
 import { CLONE_ACTOR } from "./clone/outcome";
-import { sentCall } from "./sent";
+import { pendingSends, sentCall, sentOwner } from "./sent";
 export { reportedByMine };
 import {
   AI_UNSTARTED_DUE_WINDOW_DAYS,
@@ -220,6 +220,31 @@ export function sessionView(me: Actor): SessionView {
     }
     return { humanComment: c.text, humanCommentAt: c.at, ...rejection, ...extra };
   };
+  // 人間が「AI に送る」で、この AI あてに書き、まだ返していない物(#1792)。作業用の子には、受付の親あての物も見せる
+  const sent = pendingSends();
+  const sentToMe = new Map(sent.filter((p) => p.to === sentOwner(me)).map((p) => [p.taskId, p]));
+  /**
+   * 作業中・差し戻し・回答の欄が先に取ったタスクに、この AI あてに送られた文と時刻を添える(#1916)。
+   * 1つのタスクは1つの欄にだけ出すので、送った物を届ける needsResponse には入らず、どの欄にも文が出なかった。
+   * 担当でない AI あての文(cross)は、humanNote が見ない。担当にも届く物は humanNote にもあるので、時刻と文で1つにする。
+   * この欄を見ているほかの AI には添えない(送り先の AI だけが返す)
+   */
+  const withSent = (t: Task, after: string | null | undefined, note = humanNote(t, after)): Record<string, unknown> => {
+    const p = sentToMe.get(t.id);
+    if (!p) return note;
+    const own = (threads.get(t.id) ?? []).filter((c) => !c.kind && (!after || c.at >= after));
+    const both = new Map([...own, ...p.texts.map((text, i) => ({ text, at: p.ats[i] }))].map((c) => [`${c.at} ${c.text}`, c]));
+    const list = [...both.values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    const last = list[list.length - 1];
+    return {
+      ...note,
+      humanComment: last.text,
+      humanCommentAt: last.at,
+      ...(list.length > 1 ? { humanComments: list.map((c) => c.text) } : {}),
+      humanCommentCount: list.length + (omitted.get(t.id) ?? 0),
+      sentToYou: true,
+    };
+  };
   const rejectionSince = (t: Task): Record<string, unknown> => {
     const start = startedAt(t.id);
     const r = rejectedById.get(t.id);
@@ -244,7 +269,7 @@ export function sessionView(me: Actor): SessionView {
       const relays = relaysSince(t.id, me, start);
       return item(t, {
         claimedAt: t.claimedAt,
-        ...humanNote(t, start, true),
+        ...withSent(t, start, humanNote(t, start, true)),
         ...(earlier.length ? { earlierInstructions: earlier } : {}),
         ...(relays.length ? { otherAiComments: relays } : {}),
         ...(changed.length ? { changedFields: changed } : {}),
@@ -264,7 +289,7 @@ export function sessionView(me: Actor): SessionView {
         // メール由来の Todo が共有プールを通るようになり、報告していないAIまで続きを書くおそれが出た
         ...(r.completedBy ? { reportedBy: r.completedBy } : {}),
         ...deferral(r.task),
-        ...humanNote(r.task, latestReportAt(r.task.id) ?? r.rejectedAt),
+        ...withSent(r.task, latestReportAt(r.task.id) ?? r.rejectedAt),
         // 作業中に書かれて返事の無い指示も添える(報告で発言の区切りが切れ、届かなかった)
         ...(() => {
           // 完了報告より後の指摘は humanComment で届けるので、報告より前に限る(同じ指摘が2回届いた)
@@ -297,6 +322,8 @@ export function sessionView(me: Actor): SessionView {
         // クローンが答えた(#1261 の段3)。人間の答えではないので、本番に出す許可には数えない
         ...(a.answeredBy ? { answeredBy: a.answeredBy } : {}),
         followUp: a.followUp,
+        // 回答の後に送られた文は followUp にも入るが、時刻と、この AI あてだと分かる印が無い(#1916)
+        ...withSent(a.task, a.answeredAt, {}),
         ...deferral(a.task),
         ...(answers.length > 1 ? { answers } : {}),
         ...(a.archiveRequested ? { archiveRequested: true } : {}),
@@ -306,7 +333,7 @@ export function sessionView(me: Actor): SessionView {
   // 報告待ち(#459)への確認は、報告したセッションにだけ届ける(作業していないセッションが返事をしないように)。
   // 作業用の子が報告した物は、受付の親にも届ける(#872。子は報告すると終わる事が多い。先に返した方で欄から消える)
   // 人間の担当で、急ぎの知らせ(#877)の後に人間が返した物は、知らせたAI(と子が出した時は受付の親)にだけ届ける(32回目)
-  const needsResponse = listNeedsResponse({ latest, thread })
+  const needsResponse = listNeedsResponse({ latest, thread, sent })
     // 人間がこの AI あてに送った物(#1792)は、ほかの AI が作業中でも、報告待ちでも、送り先に届ける
     .filter((n) =>
       n.sentTo
@@ -325,6 +352,7 @@ export function sessionView(me: Actor): SessionView {
         ...(n.comments ? { comments: n.comments } : {}),
         ...(n.omittedComments ? { omittedComments: n.omittedComments } : {}),
         commentCount: n.commentCount,
+        ...(n.sentTo ? { sentToYou: true } : {}),
         // 先送り中は返事だけ。着手は予定日から(deferredUntil)
         canStart: ["todo", "doing"].includes(placeOf(n.task)) && notDeferred(n.task) && !isReportPending(n.task),
         ...deferral(n.task),

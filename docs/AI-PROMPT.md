@@ -64,6 +64,8 @@ my-todoと連携して。まず start_session を呼び、返ってきた guide 
    停滞はAIに関係する物だけが載り、人間側は件数(humanStaleCount)、順番待ちは件数(queueLength)だけ。
    inProgress と rejected の項目に humanComment / answer があれば、作業中に届いた人間の指示・回答なので先に読む。
    差し戻しの欄に出ている間に人間が書いたコメントは、needsResponse には出ない。rejected の項目の humanComment / humanComments を読んで返す(#296)。
+   `sentToYou: true` は、人間が「AI に送る」であなたを選んで書いた文が入っている印(#1916)。作業中・差し戻し・回答・返信待ちのどの欄にも付く。
+   前提待ちの物や、ほかの AI が続ける物でも、文には add_comment で返す。送り先でない AI の項目には、文も印も出ない。
    humanComments / answers / comments は連投された指示・重ねた質問の回答(2件以上の時)なので、すべて読んで答える。
    changedFields は着手後に人間が書き換えた欄なので、get_briefing で読み直す。
    rejected の reportedBy は、前に報告したAI(#596)。名指しの無い委任(assigneeId が null)の差し戻しは、どのAIの欄にも出る。

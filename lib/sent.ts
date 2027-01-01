@@ -67,6 +67,8 @@ export interface PendingSend {
   at: string;
   text: string;
   texts: string[];
+  /** texts と同じ並びの、送った時刻 */
+  ats: string[];
 }
 
 /**
@@ -96,7 +98,7 @@ export function pendingSends(taskId?: string): PendingSend[] {
     const d = sentDetail(r.detail);
     if (!d || (r.ai && !d.cross)) continue;
     const key = `${r.taskId} ${d.to}`;
-    const g = groups.get(key) ?? { taskId: r.taskId, to: d.to, cross: d.cross, at: r.at, text: d.text, texts: [], rows: [] };
+    const g = groups.get(key) ?? { taskId: r.taskId, to: d.to, cross: d.cross, at: r.at, text: d.text, texts: [], ats: [], rows: [] };
     g.rows.push({ id: r.id, at: r.at, text: d.text });
     groups.set(key, g);
   }
@@ -113,7 +115,7 @@ export function pendingSends(taskId?: string): PendingSend[] {
     const left = rows.filter((r) => !mine.some((h) => h.at > r.at || (h.at === r.at && h.id > r.id)));
     if (!left.length) continue;
     const last = left[left.length - 1];
-    out.push({ ...g, at: last.at, text: last.text, texts: left.map((r) => r.text) });
+    out.push({ ...g, at: last.at, text: last.text, texts: left.map((r) => r.text), ats: left.map((r) => r.at) });
   }
   return out;
 }
