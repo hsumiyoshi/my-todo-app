@@ -3985,7 +3985,7 @@ export function listAnswered(onlyTaskId?: string): {
  */
 export function listNeedsResponse(
   /** start_session が作り済みの表。同じ全履歴を2度読まない(#457) */
-  pre?: { latest: ReturnType<typeof latestCommentByTask>; thread: ReturnType<typeof humanThreadByTask> }
+  pre?: { latest: ReturnType<typeof latestCommentByTask>; thread: ReturnType<typeof humanThreadByTask>; sent?: ReturnType<typeof pendingSends> }
 ): {
   task: Task;
   comment: string;
@@ -4007,7 +4007,7 @@ export function listNeedsResponse(
     ([, v]) => v.actor === "human" && !["reject", "answer", "withdraw"].includes(v.kind ?? "")
   );
   // 送り先を選んで送った物(#1792)は、送り先ごとに、その AI が返すまで届ける
-  const sent = pendingSends();
+  const sent = pre?.sent ?? pendingSends();
   const sentRows = sent.length ? new Map(db.select().from(tasks).where(inArray(tasks.id, [...new Set(sent.map((p) => p.taskId))])).all().map((r) => [r.id, r])) : null;
   const sends = sent.flatMap((p) => {
     const row = sentRows?.get(p.taskId);
