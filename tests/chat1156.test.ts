@@ -259,7 +259,7 @@ test("話しかけ: 人間の発言の頭に【アプリ】の今の日時を付
   const msgs = apiMessages(v.conversation!.id);
   assert.deepEqual(msgs[1], { role: "assistant", content: [thinking, text("はい。何を進めますか?")] });
   assert.equal(liveTurn(), null, "終われば、書いている途中の印は消える");
-  assert.equal(monthSpend().calls, 1);
+  assert.equal(monthSpend(now).calls, 1);
 });
 
 test("決まり文に、持ち主の名前と、名前の入った AI のセッション名を入れない(API へ送るため)", () => {

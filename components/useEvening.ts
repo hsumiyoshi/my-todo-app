@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { eveningGate, eveningPhase, type EveningView } from "@/lib/evening/rules";
+import { eveningPhase, eveningRemains, type EveningView } from "@/lib/evening/rules";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { fetchWithTimeout, jaError, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
@@ -18,12 +18,10 @@ export interface Evening {
   view: EveningView | null;
   /** 秘書が、いま順番を作っている */
   making: boolean;
-  /** 1度は読んだか(20時より前は、読まずに true) */
-  ready: boolean;
   /** 今の時刻。残り時間を数え直すのに使う */
   now: number;
-  /** 済むまで、AI の画面を件数だけにする間か */
-  gate: boolean;
+  /** 残り時間に入る物が、まだ残っているか。AI の画面の上に1行を出すのに使う */
+  remains: boolean;
   send: (body: EveningSend) => Promise<EveningView | null>;
 }
 
@@ -35,7 +33,6 @@ const MAKING_MS = 4_000;
 export function useEvening(): Evening {
   const [view, setView] = useState<EveningView | null>(null);
   const [making, setMaking] = useState(false);
-  const [ready, setReady] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const seq = useRef(0);
   const load = useCallback(async () => {
@@ -44,7 +41,6 @@ export function useEvening(): Evening {
     if (eveningPhase(new Date()) === "before") {
       setView(null);
       setMaking(false);
-      setReady(true);
       return;
     }
     const res = await fetchWithTimeout("/api/evening").catch(() => null);
@@ -55,7 +51,6 @@ export function useEvening(): Evening {
       setView(data.evening);
       setMaking(!!data.making);
     }
-    setReady(true);
   }, []);
   useEffect(() => {
     void load();
@@ -89,6 +84,6 @@ export function useEvening(): Evening {
     }
   }, []);
 
-  const gate = useMemo(() => eveningGate(view, now), [view, now]);
-  return { view, making, ready, now, gate, send };
+  const remains = useMemo(() => eveningRemains(view, now), [view, now]);
+  return { view, making, now, remains, send };
 }

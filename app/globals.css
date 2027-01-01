@@ -2179,8 +2179,7 @@ textarea.title-input {
   width: 100%;
   margin-top: 8px;
 }
-.evening .evening-label,
-.evening-quiet .evening-label {
+.evening .evening-label {
   margin: 14px 0 2px;
   color: var(--text-2);
   font-size: var(--fs-sm);
@@ -2357,61 +2356,54 @@ textarea.title-input {
   align-items: center;
   min-height: 44px;
 }
-/* 順番が済むまでの、AI の画面 */
+/* AI の画面の上の1行(#1904)。一覧を押し下げないように、低くする。題名は1行で切る */
 .evening.strip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 4px 12px;
+  margin: 8px 0;
+  padding: 3px 6px 3px 12px;
 }
-.evening.strip > div {
+.evening.strip > p {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
   min-width: 0;
-  overflow-wrap: anywhere;
+}
+.evening.strip b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .evening.strip .btn {
   flex: none;
 }
-.evening-gate {
-  max-width: 640px;
-  margin: 12px auto 0;
+@media (min-width: 701px) {
+  .evening.strip > p {
+    flex-wrap: nowrap;
+  }
+  .evening.strip span {
+    flex: none;
+  }
 }
-.evening-quiet {
-  padding: 18px 14px 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  text-align: center;
+@media (min-width: 701px) and (pointer: fine) {
+  .evening.strip .btn {
+    min-height: 30px;
+  }
 }
-.evening-quiet p {
-  margin: 0 0 4px;
-}
-.evening-quiet .evening-n {
-  font-size: var(--fs-2xl);
-  font-weight: 700;
-}
-.evening-quiet .evening-urgent {
-  margin-bottom: 8px;
-  text-align: left;
-}
-.evening-urgent .evening-row > i {
-  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
-  color: var(--danger);
-}
-.evening-peek {
-  min-height: 44px;
-}
-.evening-peeking {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 12px;
-  margin: 8px 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.evening-peeking .link-btn {
-  min-height: 44px;
+/* スマホは2段まで。残り時間は、ホームの今夜の順番で見る */
+@media (max-width: 700px) {
+  .evening.strip b {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .evening-until {
+    display: none;
+  }
 }
 .today-group.quiet {
   flex-direction: row;

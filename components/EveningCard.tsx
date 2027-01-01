@@ -541,59 +541,24 @@ function Hidden({ view, over, act }: { view: EveningView; over: EveningItemView[
 }
 
 /**
- * AI の画面の代わりに出す札。順番が済むまで、AI から届いた物は件数だけにする(押せば開ける)。
- * 急ぎの物(今日までの期限・最優先)だけは、題名ごと出す
+ * AI の画面の上に出す1行。順番が残っている間だけ、次の1件と「やる」を出す。下の一覧は、昼と同じに出る。
+ * 前は、済むまで一覧の代わりに件数だけを出していた。夜に届いた物を見るたびに1回余分に押すので、やめた(#1904)
  */
-export function EveningGate({ evening, waiting, onBack, onPeek }: { evening: Evening; /** AI から届いていて、今夜の順番に入れていない物の数 */ waiting: number; onBack: () => void; onPeek: () => void }) {
-  const view = evening.view!;
-  const plan = eveningPlan(view, evening.now);
-  const head = plan.fit[0];
-  const urgent = view.replies.filter((r) => r.urgent);
-  const inOrder = view.items.filter((it) => it.waits).length;
+export function EveningStrip({ evening, onBack }: { evening: Evening; onBack: () => void }) {
+  const { fit, left } = eveningPlan(evening.view!, evening.now);
+  const head = fit[0];
   return (
-    <div className="evening-gate">
-      <section className="evening strip" aria-label="今夜の順番">
-        <div>
-          <p className="evening-kick">今夜の順番・あと{plan.fit.length}件</p>
-          <b>{head?.title}</b>
-          <p className="evening-hint">
-            {head?.minutes}分・23:45 まで {fmtMinutes(plan.left)}
-          </p>
-        </div>
-        <button type="button" className="btn primary evening-back" onClick={onBack}>
-          {head?.running ? "戻る" : "やる"}
-        </button>
-      </section>
-      <section className="evening-quiet" aria-label="AI から届いている物">
-        <p>AI から届いている物</p>
-        <p className="evening-n">{waiting}件</p>
-        {urgent.length > 0 ? (
-          <>
-            <p className="evening-label">急ぎの物</p>
-            <ul className="evening-rows evening-urgent">
-              {urgent.map((r) => (
-                <li key={r.taskId}>
-                  <button type="button" className="evening-row" onClick={() => openTask(r.taskId)}>
-                    <i>!</i>
-                    <span>
-                      <b>{r.title}</b>
-                    </span>
-                    <span className="evening-min">{r.minutes}分</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="evening-hint">急ぎは、ありません。急ぎの物は、ここに題名ごと出ます</p>
-        )}
-        <Last rows={view.last.filter((l) => l.task && !l.read)} />
-        <p className="evening-hint">今夜の順番が済むと、残り時間で返せる物から出します</p>
-        {inOrder > 0 && <p className="evening-hint">AI から届いた物のうち{inOrder}件は、もう今夜の順番に入れてあります</p>}
-        <button type="button" className="link-btn evening-peek" onClick={onPeek}>
-          それでも、いま開く
-        </button>
-      </section>
-    </div>
+    <section className="evening strip" aria-label="今夜の順番">
+      <p>
+        <span className="evening-kick">今夜の順番・あと{fit.length}件</span>
+        <b>{head.title}</b>
+        <span className="evening-hint">
+          {head.minutes}分<span className="evening-until">・23:45 まで {fmtMinutes(left)}</span>
+        </span>
+      </p>
+      <button type="button" className="btn small evening-back" onClick={onBack}>
+        {head.running ? "戻る" : "やる"}
+      </button>
+    </section>
   );
 }
