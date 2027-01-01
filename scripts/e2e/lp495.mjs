@@ -64,14 +64,16 @@ check("a private high school year shows its education cost", ((await y2036.textC
 const y2055 = p.locator("#y2055 .lp-money");
 check("the pension year shows the pension", ((await y2055.textContent()) ?? "").includes("年金 180万円"), (await y2055.textContent()) ?? "");
 const sum = money.locator("[aria-label='見通しのまとめ']");
-check("the lowest year is shown", ((await sum.textContent()) ?? "").includes("残高が一番少ないのは 2026年(テスト本人 36歳)"), (await sum.textContent()) ?? "");
-check("the lowest year is marked in the roadmap", (await p.locator("#y2026 .lp-money.is-low").count()) === 1);
+// 見通しは今年から始まる。残高が一番少ないのは、その最初の年
+const year = Number(saved.today.slice(0, 4));
+check("the lowest year is shown", ((await sum.textContent()) ?? "").includes(`残高が一番少ないのは ${year}年(テスト本人 ${year - 1990}歳)`), (await sum.textContent()) ?? "");
+check("the lowest year is marked in the roadmap", (await p.locator(`#y${year} .lp-money.is-low`).count()) === 1);
 await p.screenshot({ path: `${SP}/lp495.png`, fullPage: false });
 
 // 書きかけで残高がマイナスになると知らせ、「残した値に戻す」で戻る
 await money.getByLabel("年間の生活費(教育費を除く)").fill("1000");
-check("a minus balance is warned while editing", ((await sum.textContent()) ?? "").includes("2026年に残高がマイナスになります") && ((await money.textContent()) ?? "").includes("まだ残していません"));
-check("the minus year is marked red in the roadmap", (await p.locator("#y2026 .lp-money.is-minus").count()) === 1);
+check("a minus balance is warned while editing", ((await sum.textContent()) ?? "").includes(`${year}年に残高がマイナスになります`) && ((await money.textContent()) ?? "").includes("まだ残していません"));
+check("the minus year is marked red in the roadmap", (await p.locator(`#y${year} .lp-money.is-minus`).count()) === 1);
 await money.getByLabel("年間の生活費(教育費を除く)").fill("三百");
 check("an unreadable field is named", ((await money.locator(".lp-error").textContent()) ?? "").includes("年間の生活費"));
 await money.getByRole("button", { name: "残した値に戻す" }).click();

@@ -11,8 +11,8 @@ const check = (n, ok, info = "") => {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium" });
 const TOKEN = process.env.E2E_TOKEN ?? "testtoken";
 const day = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-// 今年でない日付には、画面が年を付ける(年末に、来年の日付で落ちた)
-const md = (d) => `${d.slice(0, 4) === day(0).slice(0, 4) ? "" : `${d.slice(0, 4)}/`}${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+// 札を置いた日(seen)と違う年の日付には、画面が年を付ける(年末に来年の日付で、年始に去年の日付で落ちた)
+const md = (d, seen = day(0)) => `${d.slice(0, 4) === seen.slice(0, 4) ? "" : `${d.slice(0, 4)}/`}${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const today = day(0);
 // 週の画面で、予定日と締切が同じ週に入るよう、今日の週(日曜始まり)の中で日を選ぶ
 const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
@@ -105,7 +105,7 @@ const dl = q.getByRole("group", { name: "この日が締切の物" }).locator(".
 await plan.waitFor({ timeout: 10_000 });
 check(
   "the desktop week shows the counterpart date",
-  (await plan.locator(".cal-chip-pair").textContent()) === `締切 ${md(wDue)}` && (await plan.locator(".cal-chip-pair").isVisible()),
+  (await plan.locator(".cal-chip-pair").textContent()) === `締切 ${md(wDue, wPlan)}` && (await plan.locator(".cal-chip-pair").isVisible()),
 );
 await plan.hover();
 await q.waitForTimeout(100);
