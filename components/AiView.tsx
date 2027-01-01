@@ -15,8 +15,6 @@ import { AI_ACTIVE_KEY } from "./MobileQuickAdd";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { backAtLabel } from "@/lib/asideRule";
 import NightBand from "./NightBand";
-import { EveningStrip } from "./EveningCard";
-import { useEvening } from "./useEvening";
 import ReportTidy from "./ReportTidy";
 import type { TidyView } from "@/lib/topicRules";
 import { AI_EFFORTS, AI_MODEL_LABELS, AI_MODELS, aiRunLabel } from "@/lib/aiRun";
@@ -313,9 +311,6 @@ export default function AiView() {
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  // 今夜の順番(#1759)。残っている間は、列の上に1行だけ出す。列は、夜も昼と同じに出す(#1904)
-  const evening = useEvening();
-
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
     const my = ++loadSeq.current;
@@ -538,7 +533,6 @@ export default function AiView() {
           })}
         </div>
       )}
-      {evening.remains && !chatTab && <EveningStrip evening={evening} onBack={() => router.push("/")} />}
       {failed && columns && (
         <div className="ai-stale" role="status">
           最新の状態を読めませんでした
@@ -572,7 +566,6 @@ export default function AiView() {
               mine={mineCount(c)}
               isUnread={(t) => isUnread(c, t)}
               flash={flash}
-              strip={evening.remains}
               bySeq={bySeq}
               onChange={load}
             />
@@ -592,7 +585,6 @@ function Column({
   mine,
   isUnread,
   flash,
-  strip,
   bySeq,
   onChange,
 }: {
@@ -603,8 +595,6 @@ function Column({
   mine: number;
   isUnread: (t: FeedThread) => boolean;
   flash: string | null;
-  /** 列の上に、今夜の順番の1行が出ているか。出る・消えると、列が動く */
-  strip: boolean;
   bySeq: Map<number, ApiTask>;
   onChange: () => void;
 }) {
@@ -653,8 +643,7 @@ function Column({
   const waitingOpen = showWaiting || waitingList.some((t) => t.task.id === flash);
   const asideOpen = showAside || asideList.some((t) => t.task.id === flash);
   const asideShown = (t: FeedThread) => asideOpenIds.has(t.task.id) || t.task.id === flash;
-  // 列の並び。選んだ報告が消えて次が上がった直後や、読み直しで並びが替わった直後の押下を捨てる(26回目)。
-  // 上に今夜の順番の1行が出た・消えた直後も、列が動くので同じ(#1904)
+  // 列の並び。選んだ報告が消えて次が上がった直後や、読み直しで並びが替わった直後の押下を捨てる(26回目)
   const settled = useSettleGuard(
     [
       ...mineList,
@@ -666,7 +655,7 @@ function Column({
       ...(doneOpen ? doneList : []),
     ]
       .map((t) => `${t.task.id}:${t.phase}`)
-      .join(",") + (strip ? "|strip" : "")
+      .join(",")
   );
   // 上に残す欄の高さ。状況の一覧から飛んだ時、見出しがこの欄の下に隠れないようにする
   const topRef = useRef<HTMLDivElement>(null);

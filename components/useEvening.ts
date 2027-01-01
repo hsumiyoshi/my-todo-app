@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { eveningPhase, eveningRemains, type EveningView } from "@/lib/evening/rules";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { eveningPhase, type EveningView } from "@/lib/evening/rules";
 import { REFRESH_EVENT } from "./QuickAdd";
 import { fetchWithTimeout, jaError, showToast } from "./taskActions";
 import { usePolling } from "./usePolling";
@@ -20,8 +20,6 @@ export interface Evening {
   making: boolean;
   /** 今の時刻。残り時間を数え直すのに使う */
   now: number;
-  /** 残り時間に入る物が、まだ残っているか。AI の画面の上に1行を出すのに使う */
-  remains: boolean;
   send: (body: EveningSend) => Promise<EveningView | null>;
 }
 
@@ -29,7 +27,7 @@ const TICK_MS = 20_000;
 /** 順番を作っている間に、読み直す間隔 */
 const MAKING_MS = 4_000;
 
-/** 今夜の順番(#1759)を読み、押した事を送る。ホームと AI の画面で使う。20時より前は、サーバーに聞かない */
+/** 今夜の順番(#1759)を読み、押した事を送る。ホームで使う。20時より前は、サーバーに聞かない */
 export function useEvening(): Evening {
   const [view, setView] = useState<EveningView | null>(null);
   const [making, setMaking] = useState(false);
@@ -84,6 +82,5 @@ export function useEvening(): Evening {
     }
   }, []);
 
-  const remains = useMemo(() => eveningRemains(view, now), [view, now]);
-  return { view, making, now, remains, send };
+  return { view, making, now, send };
 }

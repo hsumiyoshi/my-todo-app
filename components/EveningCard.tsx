@@ -539,26 +539,3 @@ function Hidden({ view, over, act }: { view: EveningView; over: EveningItemView[
     </>
   );
 }
-
-/**
- * AI の画面の上に出す1行。順番が残っている間だけ、次の1件と「やる」を出す。下の一覧は、昼と同じに出る。
- * 前は、済むまで一覧の代わりに件数だけを出していた。夜に届いた物を見るたびに1回余分に押すので、やめた(#1904)
- */
-export function EveningStrip({ evening, onBack }: { evening: Evening; onBack: () => void }) {
-  const { fit, left } = eveningPlan(evening.view!, evening.now);
-  const head = fit[0];
-  return (
-    <section className="evening strip" aria-label="今夜の順番">
-      <p>
-        <span className="evening-kick">今夜の順番・あと{fit.length}件</span>
-        <b>{head.title}</b>
-        <span className="evening-hint">
-          {head.minutes}分<span className="evening-until">・23:45 まで {fmtMinutes(left)}</span>
-        </span>
-      </p>
-      <button type="button" className="btn small evening-back" onClick={onBack}>
-        {head.running ? "戻る" : "やる"}
-      </button>
-    </section>
-  );
-}

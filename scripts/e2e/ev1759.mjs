@@ -7,10 +7,10 @@ import { createRequire } from "node:module";
 // - 1件目だけが大きく出て、始める → 済んだ → 次の1件へ進む。済んだ物は元に戻せる
 // - 「これを先にやる」「今夜はやらない」「考えが要る」が効き、時間に入らない物は件数だけになる
 // - 選ぶだけの物は、選んでから「これに決める」で送る
-// - AI の画面は、夜も昼と同じ一覧がすぐ出る(#1904)。順番が残っている間だけ、上に1行が出る。件数だけの札は出ない
+// - AI の画面は、夜も昼と同じ一覧がすぐ出る(#1904)。件数だけの札も、今夜の順番も出ない
 // - 知らせから開いた1件(/ai?task=)は、一覧のその場所へ送る
 // - 毎晩 AI が作る物は、順番の最後に置く。届く前も場所が出て、届いたら印が変わる。質問の付いた物は、AI の画面の一覧にも出る
-// - 済んだら、済んだ数・夜の丸・残り時間で返せる物が出て、AI の画面の上の1行が消える
+// - 済んだら、済んだ数・夜の丸・残り時間で返せる物が出る
 // - 幅 320・390・1280 で、横にはみ出さない
 const B = process.env.E2E_BASE ?? "http://127.0.0.1:4024";
 const PASSWORD = process.env.E2E_PASSWORD ?? "testpass";
@@ -171,58 +171,22 @@ check("担当の AI に、止まった所の一言が届く", consults.some((c) 
 
 // ---- AI の画面は、夜も昼と同じ一覧(#1904) ----
 const a = await open(390);
-const gone = (w) => w.locator("text=/それでも、いま開く|件数だけに戻す|AI から届いている物/").count().then((n) => n === 0);
-const tabIs = (w, id) => w.addInitScript((v) => localStorage.getItem("todo:ai-tab") || localStorage.setItem("todo:ai-tab", v), id);
-await tabIs(a, DEV);
+const plain = (w) => w.locator(".evening, :text-matches('それでも、いま開く|件数だけに戻す|AI から届いている物|今夜の順番・あと')").count().then((n) => n === 0);
+await a.addInitScript((v) => localStorage.getItem("todo:ai-tab") || localStorage.setItem("todo:ai-tab", v), DEV);
+let asked = 0;
+a.on("request", (r) => new URL(r.url()).pathname === "/api/evening" && asked++);
 await a.goto(`${B}/ai`);
-await a.waitForSelector(".ai-cols");
-await a.waitForSelector(".evening.strip");
+await a.waitForSelector(`#ai-thread-${urgent.id}`);
+await a.waitForTimeout(1200);
 check("順番が残っていても、届いた物の一覧がすぐ出る", (await a.locator(`#ai-thread-${urgent.id}`).isVisible()) && (await a.locator(`#ai-thread-${calm.id}`).count()) === 1);
-check("件数だけの札も、それを開くボタンも出ない", await gone(a));
-const strip = (await a.locator(".evening.strip").innerText()).replace(/\s+/g, " ");
-check("上の1行に、残りの件数・次の1件・かかる分が出る", /今夜の順番・あと\d+件/.test(strip) && strip.includes("教材の1章を試す") && /20分/.test(strip), strip);
-const box = await a.locator(".evening.strip").boundingBox();
-check("390 で、上の1行は低い(54px まで)。題名は1行で切る", box.height <= 54, `${box.height}px`);
-check("「やる」は、指で押せる大きさ", await a.locator(".evening-back").boundingBox().then((b) => b.height >= 44 && b.width >= 44));
+check("件数だけの札も、それを開くボタンも、今夜の順番も出ない", await plain(a));
+check("AI の画面は、今夜の順番を読みに行かない", asked === 0, asked);
 check("相手ごとのタブは、昼と同じに並ぶ", (await a.locator(".ai-tabs button").count()) >= 2 && !(await a.locator(".ai-tabs").innerText()).includes("AI から届いた物"));
 check("見た列は、読んだ事になる(昼と同じ)", await a.waitForFunction(() => !!localStorage.getItem("todo:ai-seen"), null, { timeout: 4000 }).then(() => true, () => false));
 check("390 で、AI の画面も横にはみ出さない", await inside(a));
 await a.screenshot({ path: `${SP}/ev1759-ai-390.png` });
-await a.locator(".ai-tabs button").first().click();
-check("秘書のタブには、上の1行を出さない", await a.waitForSelector("section.ai-chat", { timeout: 8000 }).then(() => a.locator(".evening.strip").count().then((n) => n === 0), () => false));
 await a.goto(`${B}/ai?task=${calm.id}`);
 check("知らせから開いた1件は、一覧のその場所へ送る", await a.waitForSelector(`#ai-thread-${calm.id}`, { timeout: 8000 }).then(() => a.waitForTimeout(900)).then(() => a.locator(`#ai-thread-${calm.id}`).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }), () => false));
-await a.goto(`${B}/ai`);
-await a.waitForSelector(".evening.strip");
-await a.click(".evening-back");
-check("「やる」で、ホームの今夜の順番に移る", await a.waitForSelector(".evening-now", { timeout: 8000 }).then(() => new URL(a.url()).pathname === "/", () => false));
-
-// 順番が後から読めても、一覧は待たない。1行が出て一覧が動いた直後の押下は、捨てる
-const late = await open(390);
-await tabIs(late, DEV);
-let letGo;
-const held = new Promise((r) => (letGo = r));
-await late.route("**/api/evening", async (r) => {
-  await held;
-  await r.continue();
-});
-await late.goto(`${B}/ai`);
-check("順番が読めなくても、一覧は待たずに出る", await late.waitForSelector(`#ai-thread-${urgent.id}`, { timeout: 8000 }).then(() => late.locator(".evening.strip").count().then((n) => n === 0), () => false));
-await late.waitForTimeout(900);
-await late.evaluate((id) => {
-  const done = [...document.querySelectorAll(`#ai-thread-${id} button`)].find((b) => b.textContent.trim().startsWith("完了にする"));
-  window.__found = !!done;
-  new MutationObserver((_, o) => {
-    if (!document.querySelector(".evening.strip")) return;
-    o.disconnect();
-    setTimeout(() => done?.click(), 60);
-  }).observe(document.body, { childList: true, subtree: true });
-}, urgent.id);
-letGo();
-await late.waitForSelector(".evening.strip");
-await late.waitForTimeout(1200);
-check("1行が出た直後の押下は、捨てる", (await late.evaluate(() => window.__found)) && !(await human("GET", `/api/tasks/${urgent.id}`)).json.task.reviewedAt && (await human("GET", `/api/tasks/${urgent.id}`)).json.task.status === "doing");
-await late.context().close();
 
 // ---- AI が続きをする物・選ぶだけの物 ----
 await settle(p);
@@ -243,10 +207,6 @@ await p.waitForSelector(".evening.finished");
 const fin = await p.locator(".evening").innerText();
 check("済むと、済んだ数と、夜の丸と、残り時間で返せる物が出る", /今夜は、もう入る物がありません/.test(fin) && /2件・合わせて/.test(fin) && (await p.locator(".evening-nights .on").count()) === 1 && fin.includes("今日までの文面の確かめ"), fin.replace(/\s+/g, " ").slice(0, 200));
 await p.screenshot({ path: `${SP}/ev1759-done-390.png`, fullPage: true });
-await a.goto(`${B}/ai`);
-await a.waitForSelector(".ai-cols");
-await a.waitForTimeout(800);
-check("済んだ後は、AI の画面の上の1行が消える", (await a.locator(".evening.strip").count()) === 0);
 
 // ---- 夜の締めに読む物(毎晩、AI が作る物)。順番の最後に置く ----
 const HARU = "claude-code:haruki";
@@ -272,7 +232,6 @@ check("締めに読む物は、返事の欄に重ねて出さない", !(await p.
 await p.screenshot({ path: `${SP}/ev1759-last-here-390.png` });
 db.prepare("UPDATE evening_items SET state = NULL, state_at = NULL WHERE task_id = ?").run(parts.id);
 await a.goto(`${B}/ai`);
-await a.waitForSelector(".evening.strip");
 await a.locator(".ai-tabs button", { hasText: "事業AI" }).click();
 check("締めに読む物に質問が付くと、AI の画面の一覧にも出る", await a.waitForSelector(`#ai-thread-${tonight.id}`, { timeout: 8000 }).then(() => true, () => false), (await a.locator(".ai-tabs").innerText()).replace(/\s+/g, " "));
 await a.screenshot({ path: `${SP}/ev1759-last-ai-390.png` });
@@ -290,15 +249,9 @@ for (const [width, scheme] of [[320, "dark"], [1280, "light"], [1280, "dark"]]) 
   check(`${width}(${scheme})で、ホームが横にはみ出さない`, await inside(w));
   await w.screenshot({ path: `${SP}/ev1759-home-${width}-${scheme}.png` });
   await w.goto(`${B}/ai`);
-  await w.waitForSelector(".evening.strip");
   await w.waitForSelector(".ai-cols");
-  const low = await w.locator(".evening.strip").boundingBox();
-  check(`${width}(${scheme})で、一覧が出て、上の1行は低い`, (await gone(w)) && low.height <= (width > 700 ? 44 : 54), `${low.height}px`);
-  if (width > 700) {
-    const fit = await w.locator(".ai-cols").evaluate((el) => [Math.round(el.getBoundingClientRect().top + scrollY), parseInt(el.style.getPropertyValue("--ai-top"), 10), document.documentElement.scrollHeight <= innerHeight]);
-    check(`${width}(${scheme})で、1行が出た後も、列の高さが測り直される(画面の下へはみ出さない)`, fit[0] === fit[1] && fit[2], fit);
-  }
-  check(`${width}(${scheme})で、残り時間は PC だけに出る`, (await w.locator(".evening-until").isVisible()) === width > 700);
+  await w.waitForTimeout(800);
+  check(`${width}(${scheme})で、一覧がすぐ出て、今夜の順番は出ない`, await plain(w));
   check(`${width}(${scheme})で、AI の画面が横にはみ出さない`, await inside(w));
   await w.screenshot({ path: `${SP}/ev1759-ai-${width}-${scheme}.png` });
   await w.context().close();
@@ -307,10 +260,6 @@ await p.goto(`${B}/`);
 await p.waitForSelector(".evening-now");
 await p.click(".evening-rest");
 check("「今夜は休む」で、1行になる", await p.waitForSelector(".evening.resting").then(() => true, () => false));
-await a.goto(`${B}/ai`);
-await a.waitForSelector(".ai-cols");
-await a.waitForTimeout(800);
-check("休む夜は、AI の画面の上の1行を出さない", (await a.locator(".evening.strip").count()) === 0);
 await p.click(".evening-wake");
 check("「やっぱり順番を出す」で戻る", await p.waitForSelector(".evening-now").then(() => true, () => false));
 

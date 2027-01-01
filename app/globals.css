@@ -2356,55 +2356,6 @@ textarea.title-input {
   align-items: center;
   min-height: 44px;
 }
-/* AI の画面の上の1行(#1904)。一覧を押し下げないように、低くする。題名は1行で切る */
-.evening.strip {
-  display: flex;
-  align-items: center;
-  gap: 4px 12px;
-  margin: 8px 0;
-  padding: 3px 6px 3px 12px;
-}
-.evening.strip > p {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 10px;
-  min-width: 0;
-}
-.evening.strip b {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.evening.strip .btn {
-  flex: none;
-}
-@media (min-width: 701px) {
-  .evening.strip > p {
-    flex-wrap: nowrap;
-  }
-  .evening.strip span {
-    flex: none;
-  }
-}
-@media (min-width: 701px) and (pointer: fine) {
-  .evening.strip .btn {
-    min-height: 30px;
-  }
-}
-/* スマホは2段まで。残り時間は、ホームの今夜の順番で見る */
-@media (max-width: 700px) {
-  .evening.strip b {
-    flex-basis: 100%;
-    order: 3;
-  }
-  .evening-until {
-    display: none;
-  }
-}
 .today-group.quiet {
   flex-direction: row;
   flex-wrap: wrap;
