@@ -22,6 +22,8 @@ export interface Bookmark {
   shelf: string | null;
   /** 棚の入口(#1018)。棚の先頭に置き、「入口」の印を付ける */
   entrance: boolean;
+  /** アプリのメニューに出す時の名前(#1936)。null なら出さない */
+  menu: string | null;
   /** 関係するタスク(#891) */
   taskId: string | null;
   /** 関係するタスクの番号と題名(一覧で付ける。消したタスクなら null) */
@@ -43,7 +45,9 @@ export type BookmarkPhase = keyof typeof PHASES;
 export const STATE_STALE_DAYS = 14;
 
 /** 文の長さの上限 */
-export const LIMITS = { title: 100, url: 2000, note: 300, openWhen: 100, state: 140, shelf: 20 } as const;
+export const LIMITS = { title: 100, url: 2000, note: 300, openWhen: 100, state: 140, shelf: 20, menu: 12 } as const;
+/** メニューに出せる数(#1936)。メニューの行は画面の入口なので、増やしすぎない */
+export const MENU_MAX = 5;
 
 export class BookmarkInputError extends Error {}
 
@@ -57,6 +61,7 @@ export interface BookmarkInput {
   pageUpdatedOn?: string | null;
   shelf?: string | null;
   entrance?: boolean;
+  menu?: string | null;
   /** 関係するタスク。番号(880・"#880")か id。null で外す。読み替えは store.ts(台帳を読む) */
   task?: { seq: number } | { id: string } | null;
 }
@@ -89,14 +94,14 @@ export function hostOf(url: string): string {
   }
 }
 
-const FIELD_NAMES = { title: "題名", note: "説明", openWhen: "いつ開くか", state: "いまの状態", shelf: "棚" } as const;
+const FIELD_NAMES = { title: "題名", note: "説明", openWhen: "いつ開くか", state: "いまの状態", shelf: "棚", menu: "メニューに出す名前" } as const;
 
 function text(field: keyof typeof FIELD_NAMES, v: unknown): string | null {
   if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return null;
   const name = FIELD_NAMES[field];
   if (typeof v !== "string") throw new BookmarkInputError(`${name}は文字で送ってください`);
-  // 棚は見出しなので1行にする。ほかの欄の改行は、そのまま残す
-  const t = field === "shelf" ? v.trim().replace(/\s+/g, " ") : v.trim();
+  // 棚は見出し、メニューの名前は行の名前なので、1行にする。ほかの欄の改行は、そのまま残す
+  const t = field === "shelf" || field === "menu" ? v.trim().replace(/\s+/g, " ") : v.trim();
   if (t.length > LIMITS[field]) throw new BookmarkInputError(`${name}は${LIMITS[field]}字までです`);
   return t;
 }
@@ -148,6 +153,7 @@ export function cleanBookmarkInput(raw: unknown, adding: boolean): BookmarkInput
   if (r.openWhen !== undefined) out.openWhen = text("openWhen", r.openWhen);
   if (r.state !== undefined) out.state = text("state", r.state);
   if (r.shelf !== undefined) out.shelf = text("shelf", r.shelf);
+  if (r.menu !== undefined) out.menu = text("menu", r.menu);
   if (r.phase !== undefined) out.phase = cleanPhase(r.phase);
   if (r.entrance !== undefined) {
     if (typeof r.entrance !== "boolean") throw new BookmarkInputError("棚の入口は true か false で送ってください");

@@ -33,6 +33,8 @@ const ADDED = [
   // #1018: state_at=いまの状態(state)を最後に書いた時刻 / entrance=棚の入口(1 で棚の先頭に置く)
   ["state_at", "TEXT"],
   ["entrance", "INTEGER NOT NULL DEFAULT 0"],
+  // #1936: menu=アプリのメニューに出す時の名前(空なら出さない)
+  ["menu", "TEXT"],
 ] as const;
 
 export function setupBookmarks(sqlite: Database.Database) {

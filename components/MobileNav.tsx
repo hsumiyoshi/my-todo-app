@@ -14,6 +14,7 @@ import { usePolling } from "./usePolling";
 import { NAV_STATUSES, STATUS_LABELS, type PinnedItem } from "./types";
 import { MapLink } from "./MapWindow";
 import { PinNavList } from "./PinList";
+import MenuLinks, { type MenuLink } from "./MenuLinks";
 import { DESKTOP_MQ } from "./phone";
 import { NEWS_EVENT, newsLabel, type NavNews, type NewsScreen } from "./navNews";
 import { yourTurnTotal } from "./yourTurn";
@@ -46,6 +47,8 @@ export default function MobileNav() {
   const [glossaryDrafts, setGlossaryDrafts] = useState(0);
   // 待っている頼み事(#1826)
   const [favors, setFavors] = useState(0);
+  // メニューに出すと決めたブックマーク(#1936)
+  const [links, setLinks] = useState<MenuLink[]>([]);
 
   const load = async () => {
     // デスクトップでは非表示。件数はサイドバーが取るので二重に取らない
@@ -69,6 +72,7 @@ export default function MobileNav() {
         setPins(data.pins ?? []);
         setGlossaryDrafts(data.glossaryDrafts ?? 0);
         setFavors(data.favors ?? 0);
+        setLinks(data.links ?? []);
       }
     } catch {
       // 件数はベストエフォート
@@ -343,6 +347,7 @@ export default function MobileNav() {
               </svg>
               <span className="sheet-label">頭の地図</span>
             </MapLink>
+            <MenuLinks links={links} itemClass="sheet-item" labelClass="sheet-label" size={16} onOpen={() => setOpen(false)} />
             <Link
               href="/reference"
               className={`sheet-item ${current === "reference" ? "active" : ""}`}

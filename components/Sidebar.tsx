@@ -17,6 +17,7 @@ import { yourTurnTotal } from "./yourTurn";
 import StatusIcon from "./StatusIcon";
 import { NAV_STATUSES, STATUS_LABELS, type PinnedItem } from "./types";
 import { PinNavList } from "./PinList";
+import MenuLinks, { type MenuLink } from "./MenuLinks";
 
 export const ASSIGNEE_KEY = "todo:assignee";
 
@@ -47,6 +48,7 @@ export default function Sidebar() {
   const [glossaryDrafts, setGlossaryDrafts] = useState(0);
   // 待っている頼み事(#1826)
   const [favors, setFavors] = useState(0);
+  const [links, setLinks] = useState<MenuLink[]>([]);
 
   const load = async () => {
     // スマホでは非表示(右下のメニューに置き換え)。見えない件数・タグを取りに行かない(#457)
@@ -70,6 +72,7 @@ export default function Sidebar() {
         setPins(data.pins ?? []);
         setGlossaryDrafts(data.glossaryDrafts ?? 0);
         setFavors(data.favors ?? 0);
+        setLinks(data.links ?? []);
       }
       const tagRes = await fetch("/api/tags");
       if (tagRes.ok) setTags((await tagRes.json()).tags.slice(0, 6));
@@ -250,6 +253,8 @@ export default function Sidebar() {
           </svg>
           <span className="nav-label">頭の地図</span>
         </MapLink>
+        {/* メニューに出すと決めたブックマーク(#1936)。人間の枝の地図など、my-todo の外のページへの入口 */}
+        <MenuLinks links={links} itemClass="nav-item" labelClass="nav-label" />
         <Link
           href="/reference"
           className={`nav-item ${pathname === "/reference" ? "active" : ""}`}

@@ -14152,6 +14152,10 @@ body:has(.ai-page textarea:focus) .capture-fab {
 .bm-tag.fresh {
   color: var(--accent);
 }
+/* #1936: アプリのメニューにも出しているページ */
+.bm-tag.menu {
+  color: var(--text-2);
+}
 /* #1018: 棚の入口。棚の先頭に置き、枠を濃くする */
 .bm-tag.entrance {
   color: var(--accent);

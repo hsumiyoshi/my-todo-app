@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { aiFamilyRoot } from "../aliases";
 import { getDb } from "../db";
 import { reportedByMine } from "../transitions";
-import { type Bookmark, type BookmarkInput, type BookmarkPhase, BookmarkInputError, cleanBookmarkInput, hostOf } from "./model";
+import { type Bookmark, type BookmarkInput, type BookmarkPhase, BookmarkInputError, cleanBookmarkInput, hostOf, MENU_MAX } from "./model";
 
 export * from "./model";
 
@@ -24,6 +24,7 @@ type Row = {
   page_updated_on: string | null;
   shelf: string | null;
   entrance: number | null;
+  menu: string | null;
   task_id: string | null;
   created_at: string;
   created_by: string;
@@ -44,6 +45,7 @@ const toBookmark = (r: Row): Bookmark => ({
   pageUpdatedOn: r.page_updated_on,
   shelf: r.shelf,
   entrance: !!r.entrance,
+  menu: r.menu,
   taskId: r.task_id,
   createdAt: r.created_at,
   createdBy: r.created_by,
@@ -89,6 +91,20 @@ export function listBookmarks(f: { owner?: string; limit?: number; withTask?: bo
     });
 }
 
+/**
+ * アプリのメニューに出すリンク(#1936)。足した順。しまったページは出さない。
+ * URL は本人だけのページの物もあるので、コードに書かず、ここから出す(リポジトリは公開している)
+ */
+export const menuLinks = (): { id: number; name: string; url: string }[] =>
+  getDb().all(sql`SELECT id, menu AS name, url FROM bookmarks WHERE menu IS NOT NULL AND phase <> 'shelved' ORDER BY id`);
+
+/** メニューに出す物が多すぎないか。id は、いま直している行(自分は数えない)。しまってある物は、出す時に数える */
+function checkMenu(menu: string | null, phase: BookmarkPhase, id = 0) {
+  if (menu === null || phase === "shelved") return;
+  const others = menuLinks().filter((l) => l.id !== id);
+  if (others.length >= MENU_MAX) throw new BookmarkInputError(`メニューに出せるのは${MENU_MAX}つまでです。今は ${others.map((l) => `「${l.name}」`).join("")} が出ています`);
+}
+
 /** 関係するタスクの番号・id を、台帳のタスクの id に読み替える(無ければ断る) */
 function taskIdOf(ref: BookmarkInput["task"]): string | null {
   if (!ref) return null;
@@ -112,9 +128,10 @@ export function addBookmark(raw: unknown, actor: string, now = new Date()): { bo
   const at = now.toISOString();
   const db = getDb();
   const state = input.state ?? null;
-  db.run(sql`INSERT INTO bookmarks (title, url, note, open_when, state, state_at, phase, page_updated_on, shelf, entrance, task_id, created_at, created_by, updated_at, updated_by)
+  checkMenu(input.menu ?? null, input.phase ?? "live");
+  db.run(sql`INSERT INTO bookmarks (title, url, note, open_when, state, state_at, phase, page_updated_on, shelf, entrance, menu, task_id, created_at, created_by, updated_at, updated_by)
     VALUES (${input.title!}, ${url}, ${input.note ?? null}, ${input.openWhen ?? null}, ${state}, ${state === null ? null : at}, ${input.phase ?? "live"},
-      ${input.pageUpdatedOn ?? null}, ${input.shelf ?? null}, ${input.entrance ? 1 : 0}, ${taskId}, ${at}, ${actor}, ${at}, ${actor})`);
+      ${input.pageUpdatedOn ?? null}, ${input.shelf ?? null}, ${input.entrance ? 1 : 0}, ${input.menu ?? null}, ${taskId}, ${at}, ${actor}, ${at}, ${actor})`);
   const id = db.get<{ id: number }>(sql`SELECT last_insert_rowid() AS id`)!.id;
   return { bookmark: getBookmark(id)!, existing: false };
 }
@@ -135,12 +152,13 @@ export function updateBookmark(id: number, raw: unknown, actor: string, opts: { 
   const pick = <K extends keyof BookmarkInput & keyof Bookmark>(k: K) => (input[k] === undefined ? cur[k] : input[k]);
   const title = input.title === undefined ? cur.title : input.title || hostOf(url);
   const taskId = input.task === undefined ? cur.taskId : taskIdOf(input.task);
+  checkMenu(pick("menu"), pick("phase"), id);
   // 状態を送った時は、同じ文でも書いた時刻を進める(確かめ直して、今も同じと書いた事になる)。空で消すと時刻も消す
   const state = pick("state");
   const stateAt = input.state === undefined ? cur.stateAt : state === null ? null : now.toISOString();
   getDb().run(sql`UPDATE bookmarks SET title = ${title}, url = ${url}, note = ${pick("note")}, open_when = ${pick("openWhen")}, state = ${state},
     state_at = ${stateAt}, phase = ${pick("phase")}, page_updated_on = ${pick("pageUpdatedOn")}, shelf = ${pick("shelf")},
-    entrance = ${pick("entrance") ? 1 : 0}, task_id = ${taskId}, updated_at = ${now.toISOString()}, updated_by = ${actor} WHERE id = ${id}`);
+    entrance = ${pick("entrance") ? 1 : 0}, menu = ${pick("menu")}, task_id = ${taskId}, updated_at = ${now.toISOString()}, updated_by = ${actor} WHERE id = ${id}`);
   return getBookmark(id)!;
 }
 

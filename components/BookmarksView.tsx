@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AttentionBell from "./AttentionBell";
 import ExternalLink from "./ExternalLink";
+import { REFRESH_EVENT } from "./QuickAdd";
 import { dayLabel, FRESH_DAYS, groupByShelf, isFresh, isStateStale, stateDay } from "./bookmarkShelves";
 import { fmtShort, todayLocal, ymd } from "./dates";
 import { openTask } from "./taskActions";
 import { actorInfo } from "./types";
-import { type Bookmark, type BookmarkPhase, hostOf, LIMITS, PHASES, STATE_STALE_DAYS } from "@/lib/bookmarks/model";
+import { type Bookmark, type BookmarkPhase, hostOf, LIMITS, MENU_MAX, PHASES, STATE_STALE_DAYS } from "@/lib/bookmarks/model";
 
 /**
  * ブックマーク(#518): 資料のリンクを並べ、いつでも開ける画面。
@@ -33,6 +34,7 @@ interface Draft {
   pageUpdatedOn: string;
   task: string;
   entrance: boolean;
+  menu: string;
 }
 
 const draftOf = (b?: Bookmark): Draft => ({
@@ -46,6 +48,7 @@ const draftOf = (b?: Bookmark): Draft => ({
   pageUpdatedOn: b?.pageUpdatedOn ?? "",
   task: b?.task?.seq ? String(b.task.seq) : "",
   entrance: b?.entrance ?? false,
+  menu: b?.menu ?? "",
 });
 
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
@@ -141,6 +144,7 @@ function BookmarkForm({
             <input type="checkbox" checked={d.entrance} onChange={(e) => setD({ ...d, entrance: e.target.checked })} />
             棚の入口にする(棚の先頭に置く)
           </label>
+          {field("menu", `アプリのメニューに出す名前(空なら出さない。${MENU_MAX}つまで)`, LIMITS.menu, "例: マインドマップ")}
         </>
       )}
       {error && (
@@ -160,6 +164,9 @@ function BookmarkForm({
   );
 }
 
+/** メニューの行(#1936)を、次の定期の取り直しを待たずに直す */
+const refreshMenu = () => window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+
 /** 1枚のカード。題名の線がカード全体に広がり、どこを押しても開く(下の小さなボタンを除く) */
 function Tile({ b, today, onEdit, onPhase, onRemove }: { b: Bookmark; today: string; onEdit: () => void; onPhase: (p: BookmarkPhase) => void; onRemove: () => void }) {
   const fresh = isFresh(b, today);
@@ -174,6 +181,11 @@ function Tile({ b, today, onEdit, onPhase, onRemove }: { b: Bookmark; today: str
           </span>
         )}
         <span className="bm-host">{hostOf(b.url)}</span>
+        {b.menu && (
+          <span className="bm-tag menu" title={`アプリのメニューに「${b.menu}」の名前で出ています。「直す」で変えられます`}>
+            メニュー
+          </span>
+        )}
         {b.phase === "wip" && <span className="bm-tag wip">{PHASES.wip}</span>}
         {fresh && (
           <span className="bm-tag fresh" title={`この${FRESH_DAYS}日のうちに直したページ`}>
@@ -279,7 +291,7 @@ export default function BookmarksView() {
     note: d.note,
     openWhen: d.openWhen,
     shelf: d.shelf,
-    ...(full ? { state: d.state, phase: d.phase, pageUpdatedOn: d.pageUpdatedOn, task: d.task.trim(), entrance: d.entrance } : {}),
+    ...(full ? { state: d.state, phase: d.phase, pageUpdatedOn: d.pageUpdatedOn, task: d.task.trim(), entrance: d.entrance, menu: d.menu } : {}),
   });
   const add = async (d: Draft): Promise<string | null> => {
     const { ok, data } = await send("/api/bookmarks", "POST", body(d, false));
@@ -296,18 +308,21 @@ export default function BookmarksView() {
     const { ok, data } = await send(`/api/bookmarks/${b.id}`, "PATCH", d.state.trim() === (b.state ?? "") ? rest : { ...rest, state });
     if (!ok) return String(data.error ?? "直せませんでした。電波を確かめてください");
     setEditing(null);
+    if (d.menu.trim() !== (b.menu ?? "") || b.menu) refreshMenu();
     await load();
     return null;
   };
   const setPhase = async (b: Bookmark, phase: BookmarkPhase) => {
-    const { ok } = await send(`/api/bookmarks/${b.id}`, "PATCH", { phase });
-    setNotice(ok ? (phase === "shelved" ? `「${b.title}」をしまいました(下の「しまったページ」から出せます)` : `「${b.title}」を出しました`) : "直せませんでした。電波を確かめてください");
+    const { ok, data } = await send(`/api/bookmarks/${b.id}`, "PATCH", { phase });
+    setNotice(ok ? (phase === "shelved" ? `「${b.title}」をしまいました(下の「しまったページ」から出せます)` : `「${b.title}」を出しました`) : String(data.error ?? "直せませんでした。電波を確かめてください"));
+    if (b.menu) refreshMenu();
     await load();
   };
   const remove = async (b: Bookmark) => {
     if (!window.confirm(`「${b.title}」をブックマークから消しますか(リンク先の資料は消えません)`)) return;
     const { ok } = await send(`/api/bookmarks/${b.id}`, "DELETE");
     setNotice(ok ? `「${b.title}」を消しました` : "消せませんでした。電波を確かめてください");
+    if (b.menu) refreshMenu();
     await load();
   };
   const editForm = (b: Bookmark) => (
