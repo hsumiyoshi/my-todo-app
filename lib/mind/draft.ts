@@ -1,6 +1,7 @@
 /** 声で頼まれた直しを、地図の下書きに当てる(#1923)。データベースには書かない。1つでも出来なければ、ここで断る */
 import { ValidationError } from "../tasks";
-import { bare, below, type Branch, type Branches, branchOf, clean, isLive, kindCode, kindName, linkOf, MAX_BRANCHES, type MindMap, newId, nextN, quote, TEXT_MAX, treeOf, word } from "./model";
+import { bare, below, type Branch, type Branches, branchOf, clean, isLive, kindCode, kindName, LINK_NAME_MAX, linkOf, MAX_BRANCHES, type MindMap, newId, nextN, quote, TEXT_MAX, treeOf, word } from "./model";
+import { spoken, tagsOf, taskFrom, tasksIn, untag } from "./places";
 
 export const DO = ["add", "text", "move", "remove", "set", "undo", "redo", "new_map"] as const;
 export interface Op {
@@ -13,7 +14,9 @@ export interface Op {
   after?: number | string | null;
   text?: string;
   kind?: string;
+  /** https の住所か、タスクの番号(#12) */
   link?: string;
+  link_name?: string;
   fold?: boolean;
   ref?: string;
 }
@@ -25,9 +28,9 @@ interface Did {
 }
 
 /** 声で変える欄。戻す・やり直す時も、この欄だけを書く */
-export const FIELDS = ["t", "p", "o", "x", "y", "kd", "ln", "c", "d"] as const;
+export const FIELDS = ["t", "p", "o", "x", "y", "kd", "ln", "lt", "c", "d"] as const;
 /** 値が無い時に書く物。ページは重ね書きで保存するので、欄を消すと前の値が残る */
-export const EMPTY: Record<(typeof FIELDS)[number], unknown> = { t: "", p: null, o: 0, x: null, y: null, kd: "", ln: "", c: 0, d: 0 };
+export const EMPTY: Record<(typeof FIELDS)[number], unknown> = { t: "", p: null, o: 0, x: null, y: null, kd: "", ln: "", lt: "", c: 0, d: 0 };
 /** 欄が同じか。無い・空・0 は、同じと見る(ページと同じ) */
 export const sameField = (a: Branch, b: Branch, f: string): boolean => JSON.stringify(a[f] || 0) === JSON.stringify(b[f] || 0);
 
@@ -114,25 +117,59 @@ export class Draft {
   private add(op: Op) {
     const t = this.words(op.text);
     const kd = kindCode(op.kind ?? "");
-    const ln = linkOf(op.link ?? "");
     const { parent, after } = this.goal(op);
     if (this.nodes.size >= MAX_BRANCHES) throw new ValidationError(`1枚の地図に入るのは、消した枝も入れて${MAX_BRANCHES}本までです。新しい地図を作ってください`);
     const id = newId("b", this.now);
     const n = nextN(this.nodes);
     const o = parent ? this.place(parent, after) : 0;
-    this.nodes.set(id, { n, t, p: parent, o, by: "ai", x: null, y: null, c: 0, d: 0, ...(kd ? { kd } : {}), ...(ln ? { ln } : {}), u: 0 });
+    this.nodes.set(id, { n, t, p: parent, o, by: "ai", x: null, y: null, c: 0, d: 0, ...(kd ? { kd } : {}), u: 0 });
     if (parent) this.open(parent);
     if (op.ref) {
       if (this.refs.has(op.ref)) throw new ValidationError(`ref「${op.ref}」が2つ有ります`);
       this.refs.set(op.ref, id);
     }
-    this.did.push({ kind: "add", ns: [n], text: `${this.where(parent, after) || "離れた所"}に、${n}番${quote(t)}${kd ? `(${kindName(kd)})` : ""}を足しました` });
+    const link = this.link(id, op);
+    this.did.push({ kind: "add", ns: [n], text: `${this.where(parent, after) || "離れた所"}に、${n}番${quote(t)}${kd ? `(${kindName(kd)})` : ""}を足しました${link && `。同じ枝${link}`}` });
   }
   private text(op: Op) {
     const id = this.target(op);
     const t = this.words(op.text);
-    this.put(id, { t });
+    // 字を言い直しても、付いたタスクは残す(ページと同じ)。タスクは、字の中の番号で付いている
+    const kept = tagsOf(t).length ? [] : tasksIn(this.nodes.get(id)!.t);
+    this.put(id, { t: this.words([t, ...kept.map((k) => `#${k.seq}`)].join(" ")) });
     this.did.push({ kind: "text", ns: [op.n!], text: `${op.n}番を、${quote(t, 40)}に直しました` });
+  }
+  /**
+   * リンクかタスクを、付ける・外す(#1932)。した事の続きの文を返す(頼まれていなければ空)。
+   * タスクは、字の後ろに番号で付ける。ページが、題名と状態を出す。リンクの欄は、ほかのページのために空けておく
+   */
+  private link(id: string, op: Op): string {
+    const b = this.nodes.get(id)!;
+    const name = clean(op.link_name, LINK_NAME_MAX);
+    if (op.link === undefined) {
+      if (op.link_name === undefined) return "";
+      if (!b.ln) throw new ValidationError(`${b.n}番には、リンクが付いていません。link に住所を書いてください`);
+      this.put(id, { lt: name });
+      return name ? `のリンクの名前を、${quote(name)}にしました` : "のリンクの名前を外しました";
+    }
+    if (!op.link.trim()) {
+      const tasks = tasksIn(b.t);
+      if (b.ln || !tasks.length) {
+        this.put(id, { ln: "", lt: "" });
+        return "のリンクを外しました";
+      }
+      const t = untag(b.t, tasks.map((k) => k.seq));
+      this.put(id, { t: t || (b.im ? "" : tasks[0].title) });
+      return `から、タスク${tasks.map((k) => quote(k.title)).join("と")}を外しました`;
+    }
+    const task = taskFrom(op.link);
+    if (task === undefined) throw new ValidationError(`${op.link.trim()} というタスクは有りません`);
+    if (task) {
+      if (!tagsOf(b.t).includes(task.seq)) this.put(id, { t: this.words(`${b.t} #${task.seq}`) });
+      return `に、タスク${quote(task.title)}を付けました`;
+    }
+    this.put(id, { ln: linkOf(op.link), lt: name });
+    return name ? `に、リンク${quote(name)}を付けました` : "にリンクを付けました";
   }
   private move(op: Op) {
     const id = this.target(op);
@@ -140,7 +177,7 @@ export class Draft {
     if (op.under === undefined && (op.after === undefined || op.after === null)) throw new ValidationError("移す先が有りません。under に番号を書いてください(離す時は null)");
     const { parent, after } = this.goal(op);
     if (after === id || (parent && (parent === id || below(this.tree(), id).includes(parent)))) throw new ValidationError(`${op.n}番は、自分の下や隣へは移せません`);
-    const name = `${op.n}番${quote(word(this.nodes.get(id)!))}`;
+    const name = `${op.n}番${quote(spoken(this.nodes.get(id)!))}`;
     if (!parent) {
       this.put(id, { p: null, o: 0, x: null, y: null });
       this.did.push({ kind: "move", ns: [op.n!], text: `${name}を、どこにもつながない枝にしました` });
@@ -158,12 +195,13 @@ export class Draft {
     const id = this.target(op);
     this.notRoot(id, "消せません");
     const ids = [id, ...below(this.tree(), id)];
-    const name = `${op.n}番${quote(word(this.nodes.get(id)!))}`;
+    const name = `${op.n}番${quote(spoken(this.nodes.get(id)!))}`;
     for (const k of ids) this.put(k, { d: 1 });
     this.did.push({ kind: "remove", ns: ids.map((k) => this.nodes.get(k)!.n), text: `${name}${ids.length > 1 ? `と、その下の${ids.length - 1}本` : ""}を消しました` });
   }
   private set(op: Op) {
     const id = this.target(op);
+    const name = quote(spoken(this.nodes.get(id)!));
     const said: string[] = [];
     if (op.kind !== undefined) {
       const kd = kindCode(op.kind);
@@ -171,17 +209,14 @@ export class Draft {
       this.put(id, { kd });
       said.push(kd ? `を、${kindName(kd)}にしました` : "の種類を外しました");
     }
-    if (op.link !== undefined) {
-      const ln = linkOf(op.link);
-      this.put(id, { ln });
-      said.push(ln ? "にリンクを付けました" : "のリンクを外しました");
-    }
+    const link = this.link(id, op);
+    if (link) said.push(link);
     if (op.fold !== undefined) {
       this.put(id, { c: op.fold ? 1 : 0 });
       said.push(op.fold ? "を畳みました" : "を開きました");
     }
     if (!said.length) throw new ValidationError("set は、kind・link・fold のどれかを書いてください");
-    this.did.push({ kind: "set", ns: [op.n!], text: `${op.n}番${quote(word(this.nodes.get(id)!))}${said.join("。同じ枝")}` });
+    this.did.push({ kind: "set", ns: [op.n!], text: `${op.n}番${name}${said.join("。同じ枝")}` });
   }
 
   apply(ops: Op[]) {

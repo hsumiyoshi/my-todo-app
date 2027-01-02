@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { ValidationError } from "../tasks";
 import { type Branch, clean, isId, MAX_BRANCHES, MAX_BYTES, MAX_MAPS, type Top } from "./model";
+import { type Place, placesOf } from "./places";
 import { headOf, listMaps, type MapHead, noteDevice, saveBranch, saveHead } from "./store";
 
 /** 1回に返す枝の数と、大きさ(バイト) */
@@ -22,6 +23,8 @@ export interface SyncInput {
   cur?: string | null;
   sel?: number | null;
   maps: Record<string, unknown>[];
+  /** ページが名前を知りたいリンクの住所(#1932) */
+  names?: string[];
 }
 type Sent = Record<string, Record<string, unknown>>;
 type Back =
@@ -31,6 +34,8 @@ export interface SyncResult {
   v: 1;
   now: number;
   maps: Back[];
+  /** 訊かれた住所ごとの、タスクかページの名前。訊かれた時だけ */
+  names?: Record<string, Place>;
 }
 interface NodeRow {
   id: string;
@@ -157,6 +162,6 @@ export function syncMaps(input: SyncInput, at = Date.now()): SyncResult {
     for (const m of all) if (!listed.has(m.id)) answers.push({ m, known: 0, got: { took: new Set(), kept: [], full: false } });
     for (const { m, known, got } of answers) if (m.rev !== known || got.kept.length || got.full) out.push(give(m, known, got, room));
     if (isId(input.dev)) noteDevice(input.dev, isId(input.cur) ? input.cur : null, Number.isInteger(input.sel) ? input.sel! : null, at);
-    return { v: 1, now: at, maps: out };
+    return { v: 1, now: at, maps: out, ...(input.names?.length ? { names: placesOf(input.names) } : {}) };
   });
 }

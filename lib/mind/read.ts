@@ -1,5 +1,6 @@
 /** 枝の地図を声で読む(#1923)。短い文で返す。番号は、画面の番号と同じ */
 import { bare, below, type Branch, branchOf, isLive, kindCode, kindName, liveCount, type MindMap, quote, treeOf, word } from "./model";
+import { attached } from "./places";
 import { listMaps, loadMap, NO_MAPS, onScreen, resolveMap } from "./store";
 
 const LIST_MAPS = 10;
@@ -37,12 +38,12 @@ export function listMindMaps(): string {
   return [...rows, ...(open.length > LIST_MAPS ? [`ほかに${open.length - LIST_MAPS}枚`] : [])].join("\n");
 }
 
-/** 1本の枝の行。字の長い枝は、途中で切る(full の時は全文) */
-function row(b: Branch, full = false): string {
+/** 1本の枝の行。字の長い枝は、途中で切る(full の時は全文)。tail は、付いているタスクとリンクの名前 */
+function row(b: Branch, tail: string, full = false): string {
   const t = word(b);
   const chars = Array.from(t);
   const kind = kindName(b.kd);
-  return `${b.n} ${!full && chars.length > WORD_MAX ? `${chars.slice(0, WORD_MAX - 1).join("")}…` : t}${b.t && b.im ? "（写真）" : ""}${kind && `［${kind}］`}${b.ln ? "（リンク）" : ""}${b.c ? "（畳んである）" : ""}`;
+  return `${b.n} ${!full && chars.length > WORD_MAX ? `${chars.slice(0, WORD_MAX - 1).join("")}…` : t}${b.t && b.im ? "（写真）" : ""}${kind && `［${kind}］`}${tail}${b.c ? "（畳んである）" : ""}`;
 }
 
 export function readMap(input: ReadInput): string {
@@ -66,7 +67,9 @@ export function readMap(input: ReadInput): string {
       const p = b.p ? m.nodes.get(b.p) : undefined;
       return isLive(p) ? `(${p.n}番${quote(word(p))}の下)` : "";
     };
-    const rows = hits.slice(0, limit).map((id) => row(m.nodes.get(id)!) + parent(m.nodes.get(id)!));
+    const list = hits.slice(0, limit).map((id) => m.nodes.get(id)!);
+    const names = attached(list);
+    const rows = list.map((b) => row(b, names.get(b)!) + parent(b));
     return [`${top}・当たった枝は${hits.length}本`, ...rows, ...(hits.length > limit ? [`ほかに${hits.length - limit}本`] : []), foot].join("\n");
   }
 
@@ -78,11 +81,13 @@ export function readMap(input: ReadInput): string {
     for (const id of level.slice(0, limit - shown.size)) shown.add(id);
     level = level.filter((id) => shown.has(id)).flatMap((id) => tree.kids.get(id) ?? []);
   }
+  const names = attached([...shown].map((id) => m.nodes.get(id)!));
   const rows: string[] = [];
   const show = (id: string, d: number) => {
     const kids = tree.kids.get(id) ?? [];
     const hidden = kids.filter((k) => !shown.has(k)).reduce((a, k) => a + 1 + below(tree, k).length, 0);
-    rows.push(`${"  ".repeat(d)}${row(m.nodes.get(id)!, id === from)}${hidden ? `（${hidden === below(tree, id).length ? "下に" : "下に、ほかに"}${hidden}本）` : ""}`);
+    const b = m.nodes.get(id)!;
+    rows.push(`${"  ".repeat(d)}${row(b, names.get(b)!, id === from)}${hidden ? `（${hidden === below(tree, id).length ? "下に" : "下に、ほかに"}${hidden}本）` : ""}`);
     for (const k of kids) if (shown.has(k)) show(k, d + 1);
   };
   const roots = (from ? [from] : tree.roots).filter((id) => shown.has(id));
