@@ -8,6 +8,7 @@ import { takesBackWithOptions } from "./answerTarget";
 import { setupOkaeshi } from "./okaeshi/schema";
 import { setupBookmarks } from "./bookmarks/schema";
 import { setupItems } from "./items/schema";
+import { setupMind } from "./mind/schema";
 import { setupGlossary } from "./glossary/schema";
 import { setupThree } from "./three/schema";
 import { setupLifeplan } from "./lifeplan/schema";
@@ -845,6 +846,8 @@ function createDb(): DB {
   // 言葉の表(#766)。共通の表と AI ごとの表。AI の案は、人間が承認してから表に入る
   setupGlossary(sqlite);
   setupThree(sqlite);
+  // 枝の地図の写し(#1923)。声の会話の AI が、人間の地図を読み書きする
+  setupMind(sqlite);
 
   // seq(表示用の短いID T-<n>)の追加マイグレーション。既存行は挿入順で採番
   const columns = sqlite.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];

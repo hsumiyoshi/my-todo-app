@@ -89,6 +89,7 @@ import { todayForAi, todayKey } from "@/lib/todayMarkRules";
 import { registerSuggestTools } from "@/lib/suggest/mcp";
 import { registerVoiceTools } from "@/lib/voice/mcp";
 import { registerLiveTools } from "@/lib/live/mcp";
+import { registerMindTools } from "@/lib/mind/mcp";
 import { penForAi } from "@/lib/pen";
 import {
   ASK_MAX,
@@ -1598,6 +1599,8 @@ const handler = createMcpHandler(
     registerGlossaryTools(server, { actor: currentActor });
     // 声の会話(#1825)。Claude アプリの音声モードで話す AI が、短い一覧を読み、戻せる物だけを当てる
     registerLiveTools(server, { actor: currentActor, writer });
+    // 枝の地図(#1923)。人間が声で話す AI と、地図のページだけが使う
+    registerMindTools(server, { actor: currentActor });
   },
   {
     serverInfo: { name: "my-todo", version: "0.3.0" },
