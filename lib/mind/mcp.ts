@@ -5,6 +5,7 @@ import { canUseMind, NO_ACCESS } from "./access";
 import { DO, type Op } from "./draft";
 import { ASK_FROM, editMap, MAX_OPS, SAID_MAX } from "./edit";
 import { KIND_NAMES } from "./model";
+import { ASK_NAMES } from "./places";
 import { LIMIT_MAX, listMindMaps, type ReadInput, readMap } from "./read";
 import { type SyncInput, syncMaps } from "./sync";
 
@@ -67,9 +68,9 @@ export function registerMindTools(server: McpServer, ctx: { actor: () => string 
       title: "枝の地図を直す",
       description:
         `枝の地図(マインドマップ)を、人間に頼まれたとおりに直す(#1923)。ops(1〜${MAX_OPS}個)を上から順に行い、1つでも出来なければ、何も変えずに訳を返す。do は次のとおり。` +
-        "add=枝を足す(text・under・after・kind・link・ref)。under を省くと、どこにもつながない枝になる / text=字を直す(n・was・text) / move=移す(n・was・under・after。under が null なら離す) / remove=その枝と下を全部消す(n・was) / set=種類・リンク・畳む(n・was・kind・link・fold。空の字は「外す」) / undo・redo=声で直した最後の1回分を戻す・やり直す(1つだけで送る) / new_map=新しい地図(text にまん中の言葉。1つだけで送る)。" +
+        "add=枝を足す(text・under・after・kind・link・link_name・ref)。under を省くと、どこにもつながない枝になる / text=字を直す(n・was・text) / move=移す(n・was・under・after。under が null なら離す) / remove=その枝と下を全部消す(n・was) / set=種類・リンク・タスク・畳む(n・was・kind・link・link_name・fold。空の字は「外す」) / undo・redo=声で直した最後の1回分を戻す・やり直す(1つだけで送る) / new_map=新しい地図(text にまん中の言葉。1つだけで送る)。" +
         `消えるのが${ASK_FROM}本以上の時は、消さずに、読み上げる文と confirm の印が返る。人間が「はい」と言ったら、同じ ops に confirm を付けて呼ぶ。` +
-        "【声で話す時】(1) 番号と字を短く言い直してから直す(「5番、現場の下に、倉庫ですね」)。はっきりした頼みは、答えを待たずに直し、足した番号を言う。(2)「さっきの枝」は、この会話で最後に足した・直した枝。「この枝」は、画面で選んでいる枝。どちらか迷ったら、番号を1つ言って確かめる。(3) 聞き違えやすい番号(1番と7番など)と、消す時は、その枝の字も言う。(4) 種類は、頼まれた時だけ付ける。(5) 頼まれていない枝を足さない。案を頼まれたら、先に口で言い、選ばれた物だけを足す",
+        "【声で話す時】(1) 番号と字を短く言い直してから直す(「5番、現場の下に、倉庫ですね」)。はっきりした頼みは、答えを待たずに直し、足した番号を言う。(2)「さっきの枝」は、この会話で最後に足した・直した枝。「この枝」は、画面で選んでいる枝。どちらか迷ったら、番号を1つ言って確かめる。(3) 聞き違えやすい番号(1番と7番など)と、消す時は、その枝の字も言う。(4) 種類は、頼まれた時だけ付ける。枝に付いたタスクとリンクは、番号や住所でなく、名前で言う。(5) 頼まれていない枝を足さない。案を頼まれたら、先に口で言い、選ばれた物だけを足す",
       inputSchema: {
         map: z.string().optional().describe(`${MAP}。mind_read か mind_list を使った後は、返った id を必ず渡す。undo・redo で省くと、声で最後に直した地図`),
         ops: z
@@ -82,7 +83,11 @@ export function registerMindTools(server: McpServer, ctx: { actor: () => string 
               after: SPOT.describe("この番号の枝の次に置く。省くと最後"),
               text: z.string().optional().describe("枝の字"),
               kind: z.string().optional().describe(`種類(${KIND_NAMES})。空の字で外す`),
-              link: z.string().optional().describe("https:// で始まる住所。空の字で外す"),
+              link: z
+                .string()
+                .optional()
+                .describe("付ける物。my-todo のタスクは番号(例「#12」。枝の字の後ろに番号が付き、画面に題名と状態が出る)、ほかのページは https:// で始まる住所。空の字で、リンクを外す(リンクが無ければ、付いたタスクを外す)"),
+              link_name: z.string().optional().describe("link がページの住所の時の、ページの名前(20字くらいまで)。画面では、この名前が枝の下に出る。必ず付ける。付けたリンクの名前だけを替える時は、link を省く"),
               fold: z.boolean().optional().describe("true で畳む・false で開く"),
               ref: z.string().optional().describe("足す枝に付ける仮の名前。後の op の under で使う"),
             })
@@ -107,6 +112,7 @@ export function registerMindTools(server: McpServer, ctx: { actor: () => string 
         cur: z.string().nullable().optional().describe("画面で開いている地図の id"),
         sel: z.number().nullable().optional().describe("画面で選んでいる枝の番号"),
         maps: z.array(z.record(z.string(), z.unknown())).describe("ページが持っている地図の全部。{ id, rev, top?, nodes? }"),
+        names: z.array(z.string()).optional().describe(`名前を知りたいリンクの住所(#1932。${ASK_NAMES}個まで)。返事の names に、タスクなら { task }、ページなら { name }、分からなければ null が入る`),
       },
       annotations: WRITE,
     },

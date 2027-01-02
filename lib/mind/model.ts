@@ -27,6 +27,8 @@ export interface Branch {
   /** 種類(KINDS の1字)・リンク・写真の印・畳んでいるか */
   kd?: string;
   ln?: string;
+  /** リンクに付けた名前。無ければ、my-todo の中から探した名前か、住所を出す(#1932) */
+  lt?: string;
   im?: unknown;
   c?: number;
   /** 1なら消した枝。行は残す */
@@ -99,6 +101,7 @@ export function linkOf(raw: string): string {
   if (!u || u.protocol !== "https:" || u.username || u.password || !u.hostname.includes(".") || u.href.length > LINK_MAX) throw new ValidationError("リンクに付けられるのは、https:// で始まる住所だけです");
   return u.href;
 }
+export const LINK_NAME_MAX = 100;
 
 // ---------------------------------------------------------------- 木
 

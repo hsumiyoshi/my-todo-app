@@ -403,8 +403,8 @@ test("読む: 番号から下・深さ・行の数・離れた枝・写真・長
   const long = "あ".repeat(100);
   seed({ ...ROBO, b9: b(9, "", null, { im: { f: "x" } }), b10: b(10, long, "b6", { ln: "https://example.com", c: 1 }), b11: b(11, "絵", "b9", { im: { f: "y" } }) });
   assert.match(readMap({}), /\n（どこにもつながらない枝）\n9 （写真）\n  11 絵（写真）\n/);
-  assert.match(readMap({ under: 6 }), /^[^\n]*\n6 車輪\n  10 あ{79}…（リンク）（畳んである）\n地図の id/);
-  assert.ok(readMap({ under: 10 }).includes(`10 ${long}（リンク）`), "その枝そのものは、全文");
+  assert.match(readMap({ under: 6 }), /^[^\n]*\n6 車輪\n  10 あ{79}…（リンク example.com）（畳んである）\n地図の id/);
+  assert.ok(readMap({ under: 10 }).includes(`10 ${long}（リンク example.com）`), "その枝そのものは、全文");
   assert.match(readMap({ depth: 1 }), /  2 腕［案］（下に2本）\n  3 足（下に2本）\n  7 電池/);
   assert.match(readMap({ depth: 0 }), /\n1 ロボット（下に8本）\n/);
   assert.match(readMap({ depth: 9 }), /        5 指|      5 指/);
@@ -558,7 +558,7 @@ test("形の違う物は断る。読めない枝は、受け取らずに kept �
 // ---------------------------------------------------------------- ページのまね
 
 type Shelf = { rev: number; base: Nodes; top: string };
-const PARTS = [["t", "ut"], ["kd"], ["im"], ["ln"], ["p", "o", "x", "y"], ["c"], ["d"], ["n"], ["by"]];
+const PARTS = [["t", "ut"], ["kd"], ["im"], ["ln", "lt"], ["p", "o", "x", "y"], ["c"], ["d"], ["n"], ["by"]];
 const eq = (x: unknown, y: unknown) => JSON.stringify(x || 0) === JSON.stringify(y || 0);
 
 /** 受け渡しの決まりどおりに動く、地図のページのまね */
