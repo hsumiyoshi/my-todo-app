@@ -6,6 +6,7 @@ import { navNews } from "@/lib/navNews";
 import { pinnedTasks } from "@/lib/pins";
 import { draftCount } from "@/lib/glossary/store";
 import { favorCount } from "@/lib/favor/store";
+import { menuLinks } from "@/lib/bookmarks/store";
 
 export async function GET(req: NextRequest) {
   const actor = authenticateApi(req);
@@ -32,5 +33,7 @@ export async function GET(req: NextRequest) {
     ...(actor === "human" ? { glossaryDrafts: draftCount() } : {}),
     // 待っている頼み事(#1826)。人とのやり取りから来るので、数も人間の画面だけに返す
     ...(actor === "human" ? { favors: favorCount() } : {}),
+    // メニューに出すと決めたブックマーク(#1936)。本人だけのページの住所が入るので、人間の画面だけに返す
+    ...(actor === "human" ? { links: menuLinks() } : {}),
   });
 }

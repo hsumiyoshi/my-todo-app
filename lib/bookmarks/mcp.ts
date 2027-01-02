@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { createMcpHandler } from "mcp-handler";
-import { addBookmark, LIMITS, listBookmarks, ownsBookmark, PHASES, STATE_STALE_DAYS, updateBookmark } from "./store";
+import { addBookmark, LIMITS, listBookmarks, MENU_MAX, ownsBookmark, PHASES, STATE_STALE_DAYS, updateBookmark } from "./store";
 
 /**
  * ブックマーク(#518)の MCP の道具。どのAIも足せる。読む・直すのは、自分の家族(受付の親と作業用の子たち。#1018)が足した物だけ。
@@ -43,9 +43,14 @@ const pageFields = {
   shelf: z.string().max(LIMITS.shelf).optional().describe(`棚(${LIMITS.shelf}字まで)。同じ棚の物は1つの見出しの下に並ぶ。例: ロボット。人間か自分が付けた棚の名前に揃える。空で外す`),
   task_id: z.string().optional().describe("関係するタスク。番号(例: 880)か id。カードから、そのタスクを開ける。complete_task でこのタスクを報告すると、返り値にこのカードが出る。空で外す"),
   entrance: z.boolean().optional().describe("棚の入口(true で棚の先頭に「入口」の印で出す。false で外す)。棚の今と、どれを開くかを書いたカードに付ける"),
+  menu: z
+    .string()
+    .max(LIMITS.menu)
+    .optional()
+    .describe(`アプリのメニュー(パソコンの左・スマホの「メニュー」)にも出す時の、行の名前(${LIMITS.menu}字まで)。人間が「メニューから開きたい」と頼んだページだけに付ける(${MENU_MAX}つまで)。空で外す`),
 };
 type PageArgs = { [K in Exclude<keyof typeof pageFields, "entrance">]?: string } & { entrance?: boolean };
-const pageInput = (a: PageArgs) => ({ openWhen: a.open_when, state: a.state, phase: a.phase, pageUpdatedOn: a.page_updated_on, shelf: a.shelf, task: a.task_id, entrance: a.entrance });
+const pageInput = (a: PageArgs) => ({ openWhen: a.open_when, state: a.state, phase: a.phase, pageUpdatedOn: a.page_updated_on, shelf: a.shelf, task: a.task_id, entrance: a.entrance, menu: a.menu });
 
 export function registerBookmarkTools(server: McpServer, ctx: Context) {
   server.registerTool(

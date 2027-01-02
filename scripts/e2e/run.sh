@@ -169,6 +169,7 @@ SETS=(
   "e2e:sc992"
   "e2e:ad998"
   "e2e:bm1018"
+  "e2e:mn1936"
   "e2e:dd1021"
   "e2e:rf1023"
   "e2e:tb1052"
